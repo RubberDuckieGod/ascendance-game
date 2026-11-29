@@ -159,6 +159,18 @@ function validate(g,p,choice,outcome){
    for(const type of ['bone','used'])if(!same(copy[type],pieces?.[type])){if(type==='bone')for(const k of new Set([...Object.keys(copy.bone||{}),...Object.keys(pieces?.bone||{})])){const before=Number(copy.bone?.[k]||0),after=Number(pieces?.bone?.[k]||0);if(!Number.isInteger(after)||after<0||after>before)return {error:'Blight may only consume existing Bone Servants.'};}copy[type]=clone(pieces?.[type]||{})}
    if(!same(copy,pieces))return {error:'Blight cannot change unrelated summoned pieces.'};accepted.asc329=copy;
   }
+  const B=require('../public/battlefield-support-v1071.js');
+  if(!same(expected.heroCreatedPieces3294,out.heroCreatedPieces3294)||!same(expected.boneRetired1071,out.boneRetired1071)){
+   const sacrifices=['H014-012','H014-013'].reduce((n,id)=>n+party.reduce((sum,h)=>sum+spent.get(h).cards.filter(c=>c.id===id).length,0),0);
+   const trial=clone(expected);let removed=0;
+   for(const [k,n]of Object.entries(expected.asc329?.bone||{})){
+    const after=Number(out.asc329?.bone?.[k]||0),difference=Number(n)-after;
+    if(difference<0||!Number.isSafeInteger(difference))return {error:'Invalid Blight Servant reduction.'};
+    for(let i=0;i<difference;i++){if(!B.remove(trial,k))return {error:'Missing Blight Servant sacrifice.'};removed++}
+   }
+   if(!removed||removed>sacrifices||!same(trial.heroCreatedPieces3294,out.heroCreatedPieces3294)||!same(trial.boneRetired1071,out.boneRetired1071))return {error:'Blight may only remove Servants sacrificed by a printed Reaction.'};
+   copyField(accepted,trial,'heroCreatedPieces3294');copyField(accepted,trial,'boneRetired1071');
+  }
   if(!same(expected.equipped,out.equipped)){
    const gear=clone(expected.equipped||{});for(const h of party)if(equip(g,h,'EQ075')&&!equip(out,h,'EQ075')){const row=gear[h]||{};for(const k of ['Weapon','Offhand','Shield','Armor'])if(row[k]==='EQ075')row[k]=null;if(Array.isArray(row.Accessory))row.Accessory=row.Accessory.filter(id=>id!=='EQ075')}
    if(!same(gear,out.equipped))return {error:'Blight cannot change unrelated Equipment.'};accepted.equipped=gear;

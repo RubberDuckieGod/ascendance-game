@@ -814,6 +814,7 @@ button:active:not(:disabled){transform:translateY(1px)}
 @media(max-width:760px){.heroLoadoutVisual32914{grid-template-columns:58px minmax(0,1fr)!important}.heroAssetThumb32916{width:58px;height:48px}}
 </style>
 
+<script src="/battlefield-support-v1071.js?v=1071"></script>
 </head>
 <body>
 <div class="lobbyOverlay" id="gameLobby">
@@ -1462,7 +1463,7 @@ function aldricBaseAttackValue(){return HERO_BUILD.Aldric.baseAttack+equipmentAt
 function aldricBaseArmorValue(){return HERO_BUILD.Aldric.baseArmor+equipmentArmor('Aldric')}
 function lyraBaseAttackValue(){return HERO_BUILD.Lyra.baseAttack+equipmentAttack('Lyra')}
 function lyraBaseArmorValue(){return HERO_BUILD.Lyra.baseArmor+equipmentArmor('Lyra')}
-function ongoingArmorBonus(){return (g.armorBuff||0)+(g.holdLine?1:0)+(g.unyielding?2:0)+(g.lastBastion?2:0)+(g.holdFast?1:0)}
+function ongoingArmorBonus(){return (g.armorBuff||0)+(g.holdLine?1:0)+(window.ascBattlefieldSupport1071.standBonus(g,'Aldric'))+(g.lastBastion?2:0)+(g.holdFast?1:0)}
 function aldricArmor(){let guard=heroHasCondition('Aldric','Guard')?1:0;let lb=(g.locationArmorBuffExpiresRound>=g.round)?(g.locationArmorBuff||0):0;return aldricBaseArmorValue()+ongoingArmorBonus()+lb+guard}
 function playDefenseAction(c){
  if(g.phase!=='Hero Phase'||g.actions<c.cost||busy())return;
@@ -1534,7 +1535,7 @@ function heroStatuses(who){
  if(who==='Aldric'){
   if(g.inspired)s.push('Inspired (+1 Attack)');
   if(g.holdLine)s.push('Hold the Line (+1 Armor)');
-  if(g.unyielding)s.push('Unyielding Stand (+2 Armor)');
+  if(window.ascBattlefieldSupport1071.standBonus(g,'Aldric'))s.push('Unyielding Stand (+2 Armor)');
   if(g.lastBastion)s.push('Last Bastion (+2 Armor)');
   if(g.holdFast)s.push('Hold Fast (+1 Armor, Inspired)');
   if(g.armorBuff)s.push(`Armor Bonus (+${g.armorBuff})`);
@@ -1564,7 +1565,7 @@ function statusChips(list){
 function lyraCondAttackMod(){return -(heroHasCond(g.lyra,'Weakened')?1:0)}
 function lyraCondArmorMod(){return heroHasCond(g.lyra,'Guarded')?1:0}
 function lyraAttackValue(){let inspired=(g.lyra.inspired||heroHasCond(g.lyra,'Inspired'))?1:0;return Math.max(0,lyraBaseAttackValue()+inspired+lyraCondAttackMod())}
-function lyraArmor(){let same=g.lyra.x===g.hero.x&&g.lyra.y===g.hero.y;return Math.max(0,lyraBaseArmorValue()+lyraCondArmorMod()+(g.holdFast&&(g.holdFastHeroes||[]).includes('Lyra')?1:0)+(g.shieldEscort&&same?1:0)+(g.unyielding&&same?1:0))}
+function lyraArmor(){let same=g.lyra.x===g.hero.x&&g.lyra.y===g.hero.y;return Math.max(0,lyraBaseArmorValue()+lyraCondArmorMod()+(g.holdFast&&(g.holdFastHeroes||[]).includes('Lyra')?1:0)+(g.shieldEscort&&same?1:0)+window.ascBattlefieldSupport1071.standBonus(g,'Lyra'))}
 
 
 const SERAPHINE_CARDS=[
@@ -1574,7 +1575,7 @@ function buildSeraphineDeck(){let d=[];SERAPHINE_CARDS.forEach(c=>{for(let i=0;i
 function drawSeraphineCards(n){for(let i=0;i<n;i++){if(!g.seraphineDeck.length){if(!g.seraphineDiscard.length)break;g.seraphineDeck=shuffle(g.seraphineDiscard.splice(0));log('SERAPHINE DECK: discard pile reshuffled.')}let c=g.seraphineDeck.shift();if(c)g.seraphineHand.push(c)}}
 function discardSeraphineCard(c){let i=g.seraphineHand.findIndex(x=>x.uid===c.uid);if(i>=0)g.seraphineDiscard.push(g.seraphineHand.splice(i,1)[0])}
 function seraphineBaseAttackValue(){return HERO_BUILD.Seraphine.baseAttack+equipmentAttack('Seraphine')}
-function seraphineArmor(){let guard=heroHasCondition('Seraphine','Guarded')?1:0,lb=(g.seraphine.locationArmorBuffExpiresRound>=g.round)?(g.seraphine.locationArmorBuff||0):0,same=g.seraphine.x===g.hero.x&&g.seraphine.y===g.hero.y;return HERO_BUILD.Seraphine.baseArmor+equipmentArmor('Seraphine')+guard+lb+(g.holdFast&&(g.holdFastHeroes||[]).includes('Seraphine')?1:0)+(g.shieldEscort&&g.shieldEscortHero==='Seraphine'&&same?1:0)+(g.unyielding&&same?1:0)}
+function seraphineArmor(){let guard=heroHasCondition('Seraphine','Guarded')?1:0,lb=(g.seraphine.locationArmorBuffExpiresRound>=g.round)?(g.seraphine.locationArmorBuff||0):0,same=g.seraphine.x===g.hero.x&&g.seraphine.y===g.hero.y;return HERO_BUILD.Seraphine.baseArmor+equipmentArmor('Seraphine')+guard+lb+(g.holdFast&&(g.holdFastHeroes||[]).includes('Seraphine')?1:0)+(g.shieldEscort&&g.shieldEscortHero==='Seraphine'&&same?1:0)+window.ascBattlefieldSupport1071.standBonus(g,'Seraphine')}
 function seraphineAttackValue(){return seraphineBaseAttackValue()+(heroHasCondition('Seraphine','Inspired')?1:0)}
 function seraphineEngaged(){let t=g.tiles[key(g.seraphine.x,g.seraphine.y)];return t&&livingEnemies(t).length>0}
 function seraphineEnemyHere(label){let t=g.tiles[key(g.seraphine.x,g.seraphine.y)],a=livingEnemies(t);if(!a.length){log(`${label}: no Enemy in Seraphine's Location.`);return null}if(a.length===1)return a[0];let raw=prompt(`${label}: choose Enemy\n`+a.map((e,i)=>`${i+1}. ${e.name} — ${e.hp} HP`).join('\n'));return a[parseInt(raw,10)-1]||null}
@@ -3468,7 +3469,7 @@ function allyProtectionWindow(enemy,die,atk,target){
   let tp=heroPos(target.id),ap=heroPos('Aldric'),same=tp.x===ap.x&&tp.y===ap.y;
   let ip=findHandCard('Interpose'),choices=[];
   if(same&&ip&&g.actions>=1)choices.push({kind:'Interpose',card:ip,cost:1,bonus:1});
-  if(same&&g.unyielding)choices.push({kind:'Unyielding Stand',card:null,cost:0,bonus:0});
+  // Unyielding Stand's redirect is handled in the common Enemy Attack path.
   if(same&&g.lastBastion)choices.push({kind:'Last Bastion',card:null,cost:0,bonus:0});
   if(!choices.length){resolve(null);return}
   let ov=$('#reactionOverlay'),use=$('#useReaction'),decline=$('#declineReaction'),tArmor=target.id==='Seraphine'?seraphineArmor():lyraArmor();
@@ -3629,11 +3630,11 @@ async function endTurn(){
       // A Hero is guarding the Wagon: Goblin has reached its priority objective, then fights the guard.
       log(`${en.name} reaches Wagon ${wagonTarget.id}, but a Hero is guarding it.`);
     }else{
-      // Wagon remains the objective; do not abandon pursuit to attack a different Hero.
-      render();await new Promise(r=>setTimeout(r,150));continue;
+      // Servants can intercept pursuit; printed raids at the actual objective retain priority.
+      if(!window.ascBattlefieldSupport1071.engaged(g,p.x,p.y)){render();await new Promise(r=>setTimeout(r,150));continue;}
     }
   }
-  let target=chooseEnemyTarget(en,p.x,p.y);if(!target)continue;log(`${en.name} selects ${target.name} as its target.`);
+  let target=window.ascBattlefieldSupport1071.target(g,p.x,p.y)||chooseEnemyTarget(en,p.x,p.y);if(!target)continue;log(`${en.name} selects ${target.name} as its target.`);
   let effectiveEnemyRange=en.range+q003EnemyRange(en),d=distance(p.x,p.y,target.x,target.y),m=Math.max(0,en.move-q003EnemyMovePenalty(en)-((en.locationMovePenaltyRound===g.round)?(en.locationMovePenalty||0):0)-(hasCond(en,'Slowed')?1:0));
   if(enemyEngagedAt(p.x,p.y)&&d>effectiveEnemyRange){
     log(`${en.name} is Engaged at ${p.t.name} and cannot voluntarily leave to pursue ${target.name}.`);
@@ -3644,6 +3645,7 @@ async function endTurn(){
     if(en.hp<=0){p=findE(en);if(p)p.t.enemies=p.t.enemies.filter(x=>x!==en);log(`${en.name} is Defeated before completing its activation.`);break}
     if(p.t.caltrops>0){p.t.caltrops--;en.hp=Math.max(0,en.hp-1);m=0;log(`CALTROPS: ${en.name} suffers 1 damage and ends its movement entering ${p.t.name}.`);if(en.hp<=0){p.t.enemies=p.t.enemies.filter(x=>x!==en);log(`${en.name} is Defeated by Caltrops.`);break}}
     if(p.t.traps>0){p.t.traps--;addCond(en,'Rooted');en.rootedUntilActivation33627=true;m=0;log(`HUNTING TRAP: ${en.name} gains Rooted until end of its activation entering ${p.t.name}.`)}
+    const intercepted=window.ascBattlefieldSupport1071.target(g,p.x,p.y);if(intercepted){target=intercepted;d=0;break}
     let vanishedOnEntry=await lyraEnemyEntryReactionWindow(en);
     if(vanishedOnEntry){
       // The triggering movement against Lyra ends. Re-evaluate target from the Enemy's new Location.
@@ -3654,6 +3656,15 @@ async function endTurn(){
       break;
     }
     d=distance(p.x,p.y,target.x,target.y);}
+  if(d<=effectiveEnemyRange&&target.boneServant1071){
+    const die=1+Math.floor(Math.random()*6),atk=enemyAttackValue322(en,p,target),amount=Math.max(1,die+atk);if(hasCond(en,'Staggered'))removeCond(en,'Staggered');
+    const result=window.ascBattlefieldSupport1071.damage(g,target.id,amount);
+    if(!result.error)log('ENEMY ATTACK — '+en.name+' → Bone Servant: d6 '+die+' · Enemy Attack '+atk+' · Armor 0 · '+result.damage+' damage. '+(result.defeated?'Bone Servant defeated and removed.':result.hp+'/2 Health remains.'));
+    enemyEndActivation322(en,p,target);render();await new Promise(r=>setTimeout(r,150));continue;
+  }
+  if(d<=effectiveEnemyRange&&window.ascBattlefieldSupport1071.canRedirect(g,target.id)&&confirm('Unyielding Stand: redirect the Attack by '+en.name+' against '+heroDisplayName(target.id)+' to Aldric?')){
+    const ap=heroPos('Aldric');target={...target,id:'Aldric',name:heroDisplayName('Aldric'),x:ap.x,y:ap.y,hp:g.hp,armor:aldricArmor()};d=distance(p.x,p.y,target.x,target.y);log('PROTECTION: Aldric redirects the Attack using Unyielding Stand.');
+  }
   if(d<=effectiveEnemyRange){let targetTile=g.tiles[key(target.x,target.y)],hasCover=effectiveEnemyRange>0&&locationGrantsCover(targetTile);if(hasCover)log(`COVER: ${target.name} has Cover at ${targetTile.name}. The current source defines Cover as standardized but does not assign a numeric modifier here, so no invented modifier is applied.`);let die=1+Math.floor(Math.random()*6),atk=enemyAttackValue322(en,p,target),shieldWall=shieldWallRangedBonus(target.id,en),armor=Math.max(0,(target.id==='Aldric'?aldricArmor():target.id==='Seraphine'?seraphineArmor():lyraArmor())+shieldWall-enemyArmorIgnore322(en,p)),dmg=Math.max(1,die+atk-armor);
    if(hasCond(en,'Staggered'))removeCond(en,'Staggered');
    log(`ENEMY ATTACK — ${en.name} → ${heroDisplayName(target.id)}: d6 ${die} · Enemy Attack ${atk} · Effective Armor ${armor} · Pre-Reaction Damage ${dmg}.`);
@@ -3735,7 +3746,7 @@ function ensureFullHeroState(){
 }
 function equipExtraStartingItems(h){let d=HERO_RUNTIME_DATA[h],s=g.equipped[h];if(!d||!s)return;let ids=d.startingEquipment||[];for(const id of ids){let e=equipmentById(id);if(!e)continue;let cat=String(e.category||e.type||'').toLowerCase(),name=String(e.name||'').toLowerCase();if(cat.includes('weapon')||name.includes('staff')||name.includes('bow')||name.includes('crossbow')||name.includes('dagger')||name.includes('mace')){if(!s.Weapon)s.Weapon=id;else if(!s.Offhand)s.Offhand=id}else if(cat.includes('shield')||name.includes('shield'))s.Shield=id;else if(cat.includes('armor')||cat.includes('robe')||name.includes('mail')||name.includes('jerkin')||name.includes('robe'))s.Armor=id;else s.Accessory.push(id)}}
 function extraBaseAttack(h){return (HERO_RUNTIME_DATA[h]?.baseAttack||0)+equipmentAttack(h)}
-function extraArmor(h){let s=runtimeHeroState(h),guard=heroHasCondition(h,'Guarded')?1:0,loc=(s?.locationArmorBuffExpiresRound>=g.round)?(s.locationArmorBuff||0):0;return Math.max(0,(HERO_RUNTIME_DATA[h]?.baseArmor||0)+equipmentArmor(h)+guard+loc)}
+function extraArmor(h){let s=runtimeHeroState(h),guard=heroHasCondition(h,'Guarded')?1:0,loc=(s?.locationArmorBuffExpiresRound>=g.round)?(s.locationArmorBuff||0):0;return Math.max(0,(HERO_RUNTIME_DATA[h]?.baseArmor||0)+equipmentArmor(h)+guard+loc+window.ascBattlefieldSupport1071.standBonus(g,h))}
 function extraAttack(h){return Math.max(0,extraBaseAttack(h)+(heroHasCondition(h,'Inspired')?1:0)-(heroHasCondition(h,'Weakened')?1:0))}
 function runtimeHeroMove(x,y){let h=controlledHero(),s=runtimeHeroState(h);if(!s||g.phase!=='Hero Phase'||s.actions<=0||busy())return;let from=g.tiles[key(s.x,s.y)],to=g.tiles[key(x,y)];if(!to)return;let dx=x-s.x,dy=y-s.y;if(Math.abs(dx)+Math.abs(dy)!==1)return;let d=dx===1?'E':dx===-1?'W':dy===1?'S':'N';if(!from.edges[d]||!to.edges[OP[d]])return;if(livingEnemies(from).length){log(`${h} cannot voluntarily Move while Engaged.`);return}if(!spendDifficultMove33627(h,from))return;s.actions--;s.difficultPrepared=false;enterHeroLocation(h,x,y,'MOVE');render();mpScheduleState()}
 function chooseExtraEnemy(h,c){let s=runtimeHeroState(h),max=String(c.range||'').match(/(\d+)/),r=max?Number(max[1]):(String(c.range).toLowerCase().includes('connected')?1:0),opts=[];Object.entries(g.tiles).forEach(([k,t])=>{let [x,y]=k.split(',').map(Number),dist=graphDistance(s.x,s.y,x,y);if(dist<=r)livingEnemies(t).forEach(en=>opts.push({en,t,dist}))});if(!opts.length){log(`${c.name}: no legal Enemy target.`);return null}if(opts.length===1)return opts[0];let raw=prompt(`${c.name}: choose Enemy\n`+opts.map((q,i)=>`${i+1}. ${q.en.name} — ${q.t.name} — ${q.en.hp} HP`).join('\n'));return opts[parseInt(raw,10)-1]||null}
@@ -3853,7 +3864,7 @@ heroMaxHp=function(h){return h==='Aldric'?14:h==='Lyra'?(g.lyra?.maxHp||8):h==='
 const _startingEquipment315=startingEquipmentFor;startingEquipmentFor=function(h){if(!isRuntimeHero(h))return _startingEquipment315(h);let out={Weapon:null,Armor:null,Shield:null,Offhand:null,Accessory:[]};for(const id of HERO_RUNTIME_DATA[h].startingEquipment||[]){let e=equipmentById(id),cat=String(e?.category||e?.type||'').toLowerCase(),name=String(e?.name||'').toLowerCase();if(cat.includes('weapon')||name.includes('staff')||name.includes('bow')||name.includes('crossbow')||name.includes('dagger')||name.includes('mace')){if(!out.Weapon)out.Weapon=id;else out.Offhand=id}else if(cat.includes('shield')||name.includes('shield'))out.Shield=id;else if(cat.includes('armor')||cat.includes('robe')||name.includes('mail')||name.includes('jerkin')||name.includes('robe'))out.Armor=id;else out.Accessory.push(id)}return out};
 const _resetLost315=resetLostHeroForNextQuest;resetLostHeroForNextQuest=function(h){if(!isRuntimeHero(h))return _resetLost315(h);ensureCampaign();if(g.campaign.heroFates?.[h]?.status!=='Lost')return false;let s=runtimeHeroState(h);g.xp[h]=0;g.levels[h]=1;g.inventory[h]=[];g.equipped[h]=startingEquipmentFor(h);s.hp=s.maxHp;s.actions=3;s.conditions=[];s.deck=buildHeroRuntimeDeck(h);s.hand=[];s.discard=[];drawHeroRuntimeCards(h,5);addInventoryItem(h,'LT002','loot',1);g.campaign.heroFates[h]={status:'Replacement',quest:g.campaign.currentQuest,day:g.campaign.day};log(`HERO REPLACEMENT: ${h}'s player begins the next Quest at Level 1 with starting Equipment and 1 Common Healing Potion.`);return true};
 heroCandidates=function(enX=null,enY=null){return partyHeroes().filter(h=>!heroDefeated(h)).map((h,i)=>{let p=heroPos(h),hp=h==='Aldric'?g.hp:h==='Lyra'?g.lyra.hp:h==='Seraphine'?g.seraphine.hp:runtimeHeroState(h).hp;return {id:h,name:h,x:p.x,y:p.y,hp,armor:heroArmorValue(h),threat:(isRuntimeHero(h)?runtimeHeroState(h).threat:0)||0,order:i}}).filter(x=>(x.id!=='Lyra'||!g.lyra.vanishUntargetable)&&(!heroIsHidden(x.id)||(enX===x.x&&enY===x.y)))};
-enemyEngagedAt=function(x,y){return partyHeroes().some(h=>!heroDefeated(h)&&heroPos(h).x===x&&heroPos(h).y===y)};
+enemyEngagedAt=function(x,y){return partyHeroes().some(h=>!heroDefeated(h)&&heroPos(h).x===x&&heroPos(h).y===y)||window.ascBattlefieldSupport1071.engaged(g,x,y)};
 
 $('#restart').onclick=()=>init(g?.campaign?.currentQuest||'Q003',[...partyHeroes()]);$('#lightBeacon').onclick=lightQ003Beacon;$('#q001Fire').onclick=()=>q001SpendAction('fire');$('#q001Villager').onclick=()=>q001SpendAction('villager');$('#q002MoveWagon').onclick=q002MoveWagon;$('#q002Strongbox').onclick=q002OpenStrongbox;$('#campaignRetreatTop').onclick=()=>{let qid=g.campaign.currentQuest||'Q003';if(confirm(`Retreat from ${qid}? This ends the Quest attempt and consumes the current Campaign Day.`)){if(qid==='Q001')q001State().resolved=true;else if(qid==='Q002')q002State().resolved=true;else q003State().resolved=true;resolveQuestAttempt('Retreated')}};$('#mpConnect').onclick=mpConnect;$('#mpDisconnect').onclick=mpDisconnect;$('#mpForceSync').onclick=()=>{mpLastSent='';mpScheduleState();};$('#mpAudit').onclick=mpRunAudit;$('#explore').onclick=explore;$('#attack').onclick=attack;$('#search').onclick=search;$('#end').onclick=endTurn;$('#resolveSearch').onclick=resolveSearch;$('#cancelSearch').onclick=cancelSearch;$('#resolveEnc').onclick=resolveEnc;$('#closeEnemy').onclick=()=>{$('#enemyPanel').classList.add('hidden');selected=null};
 
@@ -4989,7 +5000,7 @@ mpEnsureLocalHero3256=function(){
   const _heroArmorValue32517=heroArmorValue;
   heroArmorValue=function(h){
     let v=_heroArmorValue32517(h);
-    if(g?.unyielding && h!=='Aldric' && !heroDefeated(h) && heroAtSameLocation('Aldric',h)) v+=1;
+    // Shared low-level Armor functions apply the aura exactly once.
     return v;
   };
 
@@ -7060,8 +7071,8 @@ if(typeof addHeroCondition==='function'){
  function moveOne(h,ignore=false,label='Move',alwaysChoose=false){let p=heroPos(h),a=neighbors(p.x,p.y);if(!a.length){log(`${label}: no connected revealed Location.`);return false}let n=null;if(a.length===1&&!alwaysChoose)n=a[0];else{let raw=prompt(label+'\\nChoose connected revealed Location (Cancel keeps the card):\\n'+a.map((q,i)=>`${i+1}. ${g.tiles[key(q.x,q.y)].name}`).join('\\n'));if(raw===null)return false;n=a[parseInt(raw,10)-1]||null}if(!n)return false;enterHeroLocation(h,n.x,n.y,label);let q=st(h);q.movedRound=g.round;q.movedTurn=true;if(h==='Lucien'&&q.tempoRound!==g.round){q.tempoRound=g.round;q.nextAttackBonus=(q.nextAttackBonus||0)+1}return true}
  function boneTotal(){return Object.values(S().bone).reduce((a,b)=>a+Number(b||0),0)}
  function boneMax(){return 1}
- function placeBone(k,label='Bone Servant'){if(boneTotal()>=boneMax()){log(`${label}: Mordren is already at his Bone Servant maximum.`);return false}S().bone[k]=(S().bone[k]||0)+1;log(`${label}: Bone Servant placed at ${g.tiles[k]?.name||k}.`);return true}
- function removeBone(k=null){let ks=Object.keys(S().bone).filter(x=>S().bone[x]>0);if(k&&S().bone[k]>0){S().bone[k]--;return k}if(!ks.length)return null;let q=ks.length===1?ks[0]:ks[parseInt(prompt('Choose Bone Servant to remove\\n'+ks.map((x,i)=>`${i+1}. ${g.tiles[x]?.name||x}`).join('\\n')),10)-1];if(!q)return null;S().bone[q]--;return q}
+ function placeBone(k,label='Bone Servant'){if(!window.ascBattlefieldSupport1071.place(g,k)){log(`${label}: Mordren cannot place another Bone Servant.`);return false}log(`${label}: Bone Servant placed at ${g.tiles[k]?.name||k}.`);return true}
+ function removeBone(k=null){let ks=Object.keys(S().bone).filter(x=>S().bone[x]>0);if(k&&S().bone[k]>0){return window.ascBattlefieldSupport1071.remove(g,k)?k:null}if(!ks.length)return null;let q=ks.length===1?ks[0]:ks[parseInt(prompt('Choose Bone Servant to remove\\n'+ks.map((x,i)=>`${i+1}. ${g.tiles[x]?.name||x}`).join('\\n')),10)-1];if(!q)return null;return window.ascBattlefieldSupport1071.remove(g,q)?q:null}
  function totemTotal(){return Object.values(S().totem).reduce((a,b)=>a+Number(b||0),0)}
  function placeTotem(k,extra=false){let max=extra?2:1;if(totemTotal()>=max){log('Spirit Totem: maximum already in play.');return false}S().totem[k]=(S().totem[k]||0)+1;log(`Spirit Totem placed at ${g.tiles[k]?.name||k}.`);return true}
  function usedOnce(c){let k=`${g.campaign?.currentQuest||'quest'}:${c.id}`;if(S().used[k]){log(`${c.name}: limit 1 per Quest already used.`);return true}S().used[k]=true;return false}
@@ -7095,7 +7106,7 @@ if(typeof addHeroCondition==='function'){
     case'H011-011':x.nextAttackBonus=(x.nextAttackBonus||0)+2;return true;case'H011-012':damageHeroBy(h,1,'Mana Burn');x.actions=Math.min(3,x.actions+1);x.manaBurnAttackOnly=true;return true;case'H011-013':return moveOne(h,true,c.name);case'H011-015':x.nextAttackBonus=(x.nextAttackBonus||0)+3;x.volatileAfter=true;return true;case'H011-016':q=chooseEnemy(h,3,c.name);if(!q)return false;x.conduitTarget=q.en;x.conduitBonus=3;return true;case'H011-019':drawCardsForHero(h,2);discardOne(h);if(confirm('Overcharged Casting: suffer 1 damage to draw 1 additional card?')){damageHeroBy(h,1,c.name);drawCardsForHero(h,1)}return true;
     case'H012-011':x.turnAttackBonus=1;return true;case'H012-012':damageHeroBy(h,1,c.name);drawCardsForHero(h,2);discardOne(h);return true;case'H012-015':if(!moveOne(h,false,c.name,true))return false;if(livingEnemies(tileAtHero(h)).length)x.nextAttackBonus=(x.nextAttackBonus||0)+1;return true;case'H012-016':for(const n of['Stunned','Rooted','Weakened']){let a=conds(h),i=a.findIndex(z=>(typeof z==='string'?z:z.name)===n);if(i>=0){a.splice(i,1);log(`Break Free removes ${n}.`);return true}}log('Break Free: no listed Status to remove.');return false;case'H012-017':q=chooseEnemy(h,0,c.name);if(!q)return false;addEnemyStatus(q.en,'Marked');x.challengeTarget=q.en;x.nextAttackBonus=(x.nextAttackBonus||0)+2;return true;case'H012-020':if(usedOnce(c))return false;x.avatarUntilRound=g.round+1;x.turnAttackBonus=3;return true;
     case'H013-009':q=chooseEnemy(h,2,c.name);if(!q)return false;addEnemyStatus(q.en,'Weakened');return true;case'H013-010':q=chooseEnemy(h,2,c.name);if(!q)return false;addEnemyStatus(q.en,'Marked');return true;case'H013-011':q=chooseEnemy(h,2,'Spread the Misery: afflicted source');if(!q||!hasHarmful(q.en))return false;let q2=chooseEnemy(h,2,'Spread the Misery: second Enemy',q.t,q.en);if(!q2)return false;let n=(q.en.conditions||[]).find(globalThis.ascStatusRules33627.isHarmful);if(n)addEnemyStatus(q2.en,globalThis.ascStatusRules33627.name(n));return !!n;case'H013-012':damageHeroBy(h,1,c.name);drawCardsForHero(h,3);discardOne(h);return true;case'H013-013':return moveOne(h,true,c.name);case'H013-016':drawCardsForHero(h,2);if(!livingEnemies(tileAtHero(h)).some(hasHarmful))discardOne(h);return true;case'H013-018':q=chooseEnemy(h,2,c.name);if(!q||!hasHarmful(q.en))return false;healHeroBy(h,1,c.name);x.conduitTarget=q.en;x.conduitBonus=1;return true;case'H013-019':t=chooseLocation(h,2,c.name,true);if(!t)return false;for(const en of livingEnemies(t.t)){addEnemyStatus(en,'Weakened');addEnemyStatus(en,'Marked')}return true;
-    case'H014-009':return placeBone(locKey(h),c.name);case'H014-010':{let old=locKey(h);if(!moveOne(h,false,c.name))return false;let neu=locKey(h);if((S().bone[old]||0)>0&&confirm('Grave March: move a Bone Servant with Mordren?')){S().bone[old]--;S().bone[neu]=(S().bone[neu]||0)+1}return true}case'H014-011':if(!removeBone())return false;x.nextAttackBonus=(x.nextAttackBonus||0)+4;return true;case'H014-014':{let k=removeBone();if(!k)return false;S().bone[locKey(h)]=(S().bone[locKey(h)]||0)+1;return true}case'H014-015':if(!removeBone())return false;drawCardsForHero(h,2);healHeroBy(h,1,c.name);return true;case'H014-016':x.deathPatience=true;return true;case'H014-017':q=chooseEnemy(h,2,c.name);if(!q)return false;addEnemyStatus(q.en,'Rooted');return true;case'H014-019':placeBone(locKey(h),c.name);for(const z of locationsWithin(h,1,false))placeBone(z.k,c.name);return true;
+    case'H014-009':return placeBone(locKey(h),c.name);case'H014-010':{let old=locKey(h);if(!moveOne(h,false,c.name))return false;let neu=locKey(h);if((S().bone[old]||0)>0&&confirm('Grave March: move a Bone Servant with Mordren?')){window.ascBattlefieldSupport1071.move(g,old,neu)}return true}case'H014-011':if(!removeBone())return false;x.nextAttackBonus=(x.nextAttackBonus||0)+4;return true;case'H014-014':{let ks=Object.keys(S().bone).filter(k=>S().bone[k]>0&&graphDistance(...k.split(',').map(Number),heroPos(h).x,heroPos(h).y)<=2);if(!ks.length)return false;return !!window.ascBattlefieldSupport1071.move(g,ks[0],locKey(h))}case'H014-015':if(!removeBone())return false;drawCardsForHero(h,2);healHeroBy(h,1,c.name);return true;case'H014-016':x.deathPatience=true;return true;case'H014-017':q=chooseEnemy(h,2,c.name);if(!q)return false;addEnemyStatus(q.en,'Rooted');return true;case'H014-019':placeBone(locKey(h),c.name);for(const z of locationsWithin(h,1,false))placeBone(z.k,c.name);return true;
     case'H015-011':return moveOne(h,true,c.name);case'H015-012':{let start=locKey(h);if(!moveOne(h,true,c.name))return false;moveOne(h,true,c.name);if(locKey(h)===start){log('Vault cannot end in the starting Location.');return false}return true}case'H015-015':q=chooseEnemy(h,0,c.name);if(!q)return false;addEnemyStatus(q.en,'Marked');x.tauntTarget=q.en;x.tauntBonus=1;return true;case'H015-016':x.nextAttackBonus=(x.nextAttackBonus||0)+2;x.openingDraw=true;return true;case'H015-017':healHeroBy(h,2,c.name);return true;case'H015-019':q=chooseEnemy(h,0,c.name);if(!q)return false;x.duelTarget=q.en;return true;
     case'H016-009':return placeTotem(locKey(h));case'H016-010':{let w=chooseHeroSame(h,c.name);if(!w)return false;healHeroBy(w,2,c.name);return true}case'H016-011':{let w=chooseHeroSame(h,c.name);if(!w)return false;addHeroStatus(w,'Inspired');return true}case'H016-012':{let w=chooseHeroSame(h,c.name);if(!w)return false;return removeHarmfulHero(w)}case'H016-013':if(!moveOne(h,false,c.name))return false;if((S().totem[locKey(h)]||0)>0)drawCardsForHero(h,1);return true;case'H016-014':{let ks=Object.keys(S().totem).filter(k=>S().totem[k]>0&&graphDistance(heroPos(h).x,heroPos(h).y,...k.split(',').map(Number))<=2);if(!ks.length)return false;let k=ks[0];S().totem[k]--;S().totem[locKey(h)]=(S().totem[locKey(h)]||0)+1;return true}case'H016-017':for(const w of partyHeroes()){let k=locKey(w);if(w===h||(S().totem[k]||0)>0)healHeroBy(w,1,c.name)}return true;case'H016-018':q=chooseEnemy(h,2,c.name);if(!q)return false;addEnemyStatus(q.en,'Rooted');return true;case'H016-019':if(!placeTotem(locKey(h),true))return false;for(const w of heroesAt(h,true))addHeroStatus(w,'Inspired');return true;case'H016-020':if(usedOnce(c))return false;for(const w of partyHeroes()){let p=heroPos(w),a=heroPos(h);if(graphDistance(a.x,a.y,p.x,p.y)<=1){healHeroBy(w,2,c.name);addHeroStatus(w,'Inspired')}}for(const z of locationsWithin(h,1,true))for(const en of livingEnemies(z.t))addEnemyStatus(en,'Weakened');return true;
    }return false;
@@ -7182,8 +7193,8 @@ if(typeof addHeroCondition==='function'){
  function mordrenKey(){if(!isPartyHero('Mordren'))return null;let p=heroPos('Mordren');return key(p.x,p.y)}
  function placeBone3292(k,label){
    const bones=boneState(),total=Object.values(bones).reduce((n,v)=>n+Number(v||0),0);
-   if(total>=1){log(`${label}: Mordren is already at his Bone Servant maximum.`);return false}
-   bones[k]=(bones[k]||0)+1;log(`${label}: Bone Servant placed at ${g.tiles?.[k]?.name||k}.`);return true;
+   if(!window.ascBattlefieldSupport1071.place(g,k)){log(`${label}: Mordren is already at his Bone Servant maximum.`);return false}
+   log(`${label}: Bone Servant placed at ${g.tiles?.[k]?.name||k}.`);return true;
  }
  function mordrenDefeat3292(en){
    if(!g||!isPartyHero('Mordren')||!en||en._mordrenDefeat3292)return;
@@ -8398,20 +8409,20 @@ body[data-asc-adventure-active="1"] #partyLobby32716{display:none!important}
  function migrate(){
    if(!g)return;ensure();if(g.heroCreatedPiecesMigrated3294)return;
    const asc=g.asc329||{};
-   for(const [k,n] of Object.entries(asc.bone||{}))for(let i=0;i<Number(n||0);i++)createPiece({type:'bone',name:'Bone Servant',owner:'Mordren',locationKey:k},{log:false});
-   for(const [k,n] of Object.entries(asc.totem||{}))for(let i=0;i<Number(n||0);i++)createPiece({type:'totem',name:'Spirit Totem',owner:'Asha',locationKey:k},{log:false});
+   window.ascBattlefieldSupport1071.reconcile(g);
+   window.ascBattlefieldSupport1071.reconcileTotems(g);
    const w=g.arcaneWard3259;if(w?.locationKey&&Number(w.triggers||0)<3)createPiece({type:'ward',name:`Arcane Ward ${Number(w.triggers||0)}/3`,owner:'Vaelis',locationKey:w.locationKey,data:{legacy:true}},{log:false});
    for(const [k,t] of Object.entries(g.tiles||{})){if(t?.snare32526)createPiece({type:'snare',name:'Snare',owner:t.snare32526.owner||'Rowan',locationKey:k,data:{legacy:true}},{log:false});if(t?.vineTerrain32526)createPiece({type:'vine',name:'Vine Terrain',owner:t.vineTerrain32526.owner||'Thorne',locationKey:k,data:{legacy:true}},{log:false});for(let i=0;i<Number(t?.miraTrap||0);i++)createPiece({type:'trap',name:'Mechanical Trap',owner:'Mira',locationKey:k,data:{legacy:true}},{log:false})}
    for(const h of (g.partyHeroes||[])){let s=null;try{s=runtimeHeroState(h)}catch(_){};if(h==='Thorne'&&s?.spiritWolf32526){const q=s.spiritWolf32526;createPiece({type:'wolf',name:'Spirit Wolf',owner:h,locationKey:key(q.x,q.y),hp:q.hp??2,data:{legacy:true}},{log:false})}if(h==='Mira'&&s?.turret){const q=s.turret;createPiece({type:'turret',name:'Turret',owner:h,locationKey:key(q.x,q.y),hp:q.hp??4,data:{legacy:true}},{log:false})}}
    g.heroCreatedPiecesMigrated3294=true;
  }
  // Compatibility: existing Mordren/Asha mechanics now mutate authoritative piece objects too.
- if(typeof placeBone==='function'){const f=placeBone;placeBone=function(k,l='Bone Servant'){const before=Number(g?.asc329?.bone?.[k]||0),r=f.apply(this,arguments),after=Number(g?.asc329?.bone?.[k]||0);if(r&&after>before)createPiece({type:'bone',name:'Bone Servant',owner:'Mordren',locationKey:k},{log:false});return r}}
- if(typeof removeBone==='function'){const f=removeBone;removeBone=function(k=null){const r=f.apply(this,arguments);if(r)removePiece({type:'bone',owner:'Mordren',locationKey:r},{log:false});return r}}
- if(typeof placeTotem==='function'){const f=placeTotem;placeTotem=function(k,extra=false){const before=Number(g?.asc329?.totem?.[k]||0),r=f.apply(this,arguments),after=Number(g?.asc329?.totem?.[k]||0);if(r&&after>before)createPiece({type:'totem',name:'Spirit Totem',owner:'Asha',locationKey:k},{log:false});return r}}
+ if(typeof placeBone==='function'){const f=placeBone;placeBone=function(k,l='Bone Servant'){const before=Number(g?.asc329?.bone?.[k]||0),r=f.apply(this,arguments),after=Number(g?.asc329?.bone?.[k]||0);if(r&&after>before)window.ascBattlefieldSupport1071.reconcile(g);return r}}
+ if(typeof removeBone==='function'){const f=removeBone;removeBone=function(k=null){const r=f.apply(this,arguments);if(r)window.ascBattlefieldSupport1071.reconcile(g);return r}}
+ if(typeof placeTotem==='function'){const f=placeTotem;placeTotem=function(k,extra=false){const before=Number(g?.asc329?.totem?.[k]||0),r=f.apply(this,arguments),after=Number(g?.asc329?.totem?.[k]||0);if(r&&after>before)window.ascBattlefieldSupport1071.reconcileTotems(g);return r}}
  // Reconcile direct legacy state edits (e.g. Grave March / Grave Recall) into authoritative objects after render.
  function reconcileCounts(type,owner,bucket,name){if(!g)return;const desired=bucket||{},current=ensure().filter(p=>p.type===type&&p.owner===owner);for(const [k,n0] of Object.entries(desired)){let n=Number(n0||0),here=current.filter(p=>p.locationKey===k).length;while(here<n){createPiece({type,name,owner,locationKey:k},{log:false});here++}while(here>n){removePiece({type,owner,locationKey:k},{log:false});here--}}for(const p of [...current])if(!Number(desired[p.locationKey]||0))removePiece({id:p.id},{log:false})}
- const oldRender=render;render=function(){migrate();reconcileCounts('bone','Mordren',g?.asc329?.bone,'Bone Servant');reconcileCounts('totem','Asha',g?.asc329?.totem,'Spirit Totem');const r=oldRender.apply(this,arguments);renderHeroCreatedPieces3294();return r};
+ const oldRender=render;render=function(){migrate();window.ascBattlefieldSupport1071.reconcile(g);window.ascBattlefieldSupport1071.reconcileTotems(g);const r=oldRender.apply(this,arguments);renderHeroCreatedPieces3294();return r};
  // Adventure Log synchronization: never let an incoming full-state snapshot erase valid local history.
  function mergeLogs(local,incoming){const out=[],seen=new Set();for(const x of [...(incoming||[]),...(local||[])]){const s=esc(typeof x==='string'?x:x?.message);if(!s||seen.has(s))continue;seen.add(s);out.push(s)}return out.slice(0,1000)}
  if(typeof applySerializedGameState==='function'){const f=applySerializedGameState;applySerializedGameState=function(payload){const local=Array.isArray(g?.adventureLog)?[...g.adventureLog]:[],r=f.apply(this,arguments);g.adventureLog=mergeLogs(local,g?.adventureLog);migrate();renderAdventureLog();renderHeroCreatedPieces3294();return r}}
@@ -9713,3 +9724,4 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
 <script src="first-visit-runtime-v1061.js"></script>
 <script src="/encounter-effects-v1070.js?v=1070"></script>
 <script src="/encounter-effects-runtime-v1070.js?v=1070"></script>
+<script src="/battlefield-support-runtime-v1071.js?v=1071"></script>

@@ -20,6 +20,7 @@ function applyRoomMetadata(message){
  if(Number.isInteger(message.revision)&&message.revision<Number(mpRoomRevision||0))return true;
  if(window.ascPhaseSync33625?.suppress?.(message))return true;
  if(message.statusOnly33627===true){
+  globalThis.ascBattlefieldSupport1071?.copyStand(source,gg);
   for(const h of gg.partyHeroes||[]){
    if(!(source.partyHeroes||[]).includes(h))continue;
    const target=R.body(gg,h),from=R.body(source,h);if(!target||!from)continue;
@@ -52,6 +53,7 @@ function heroStart(h,{extra=false}={}){
  const gg=G(),state=ledger(),b=R.body(gg,h);if(!gg||!state||!b||online())return null;
  if(state.started[h]&&!extra)return null;
  const token=`${scope()}:${h}:${state.serial[h]=Number(state.serial[h]||0)+1}`;state.tokens[h]=token;state.started[h]=true;delete state.ended[h];
+ if(h==='Aldric')globalThis.ascBattlefieldSupport1071?.expireStand(gg);
  window.ascHealingSummonsRules33627?.expireOnHeroStart?.(gg,h,{token});
  const out=R.heroStart(gg,h,{token,maxHp:heroMaxHp(h),baseActions:Number(b.actions||3),onDefeat:()=>handleHeroZero(h)});logEvents(heroDisplayName(h),out);
  b.actions=out.actions;

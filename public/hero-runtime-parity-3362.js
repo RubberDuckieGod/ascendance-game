@@ -49,8 +49,8 @@ function setQuarry(en){root().flags['Rowan::Quarry']=en;logA('Rowan','Quarry',`$
 function totemMax(){let L=lvl('Asha');return L>=7?3:L>=4?2:1}
 function boneMax(){let L=lvl('Mordren');return L>=11?6:L>=9?5:L>=7?4:L>=4?3:L>=2?2:1}
 function pieceCount(type){let d=G()?.asc329?.[type]||{};return Object.values(d).reduce((a,b)=>a+Number(b||0),0)}
-function placeBoneParity(kk,label='Raise Servant'){let gg=G();gg.asc329=gg.asc329||{};gg.asc329.bone=gg.asc329.bone||{};if(pieceCount('bone')>=boneMax()){log(`${label}: Mordren is at his Bone Servant maximum (${boneMax()}).`);return false}gg.asc329.bone[kk]=(gg.asc329.bone[kk]||0)+1;log(`${label}: Bone Servant placed at ${gg.tiles?.[kk]?.name||kk}. (${pieceCount('bone')}/${boneMax()})`);return true}
-function removeBoneParity(kk){let b=G()?.asc329?.bone;if(!b||!b[kk])return false;b[kk]--;if(b[kk]<=0)delete b[kk];return true}
+function placeBoneParity(kk,label='Raise Servant'){let gg=G();if(!globalThis.ascBattlefieldSupport1071.place(gg,kk,boneMax())){log(`${label}: Mordren is at his Bone Servant maximum (${boneMax()}).`);return false}log(`${label}: Bone Servant placed at ${gg.tiles?.[kk]?.name||kk}. (${pieceCount('bone')}/${boneMax()})`);return true}
+function removeBoneParity(kk){return !!globalThis.ascBattlefieldSupport1071.remove(G(),kk)}
 function totemKeys(){return Object.keys(G()?.asc329?.totem||{}).filter(x=>Number(G().asc329.totem[x])>0)}
 function vineKeys(){return Object.entries(G()?.tiles||{}).filter(([_,t])=>t?.vineTerrain32526||t?.worldroot3362).map(([x])=>x)}
 function heroesAtKey(kk){let [x,y]=kk.split(',').map(Number);return party().filter(h=>{let p=pos(h);return p.x===x&&p.y===y})}
