@@ -110,10 +110,10 @@
     function set(key,{retry=false}={}){
       if(!key)return stop();
       wanted=key;if(retry)failure=null;
-      if(pending?.key===key&&!retry)return pending.promise;
+      if(pending?.key===key&&(!retry||now()-pending.started<1600))return pending.promise;
       if(current===key&&element&&!element.paused&&!element.error){tell();return Promise.resolve(true)}
       if(failure?.key===key&&now()<failure.retryAt)return Promise.resolve(false);
-      const el=get(),changed=current!==key;const job={key,promise:null};pending=job;
+      const el=get(),changed=current!==key;const job={key,promise:null,started:now()};pending=job;
       if(changed){el.pause();el.src=urlFor(key);current=key}
       setVolume(volume);
       function failed(error){if(pending!==job)return false;pending=null;failure={key,retryAt:now()+15000,error:String(error?.name||error?.message||error||'Playback unavailable')};tell();return false}
@@ -184,7 +184,7 @@
   function running(c){if(c?.state!=='running')return false;unlockFailed=false;if(!preloaded){preloaded=true;void preloadSfx()}syncGains();applyVideoSettings();void updateScene();return true}
   function unlock(gesture=false){
     if(!state.enabled)return Promise.resolve(false);
-    if(mediaMode&&gesture)void updateScene(true,true);
+    if(mediaMode&&gesture)void updateScene(false,true);
     const c=ensure();
     if(!c){if(gesture&&!mediaMode)return enableCompatibility();return Promise.resolve(mediaMode)}
     if(running(c))return Promise.resolve(true);
