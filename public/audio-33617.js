@@ -1,7 +1,7 @@
 // Ascendance — adaptive score, natural soundscapes and device-local mixer (v10.60).
 (()=>{
   'use strict';
-  const V='3.36.17',REV='1060-audio-2',KEY='ascendance-audio-settings-v1';
+  const V='3.36.17',REV='1076-audio-recovery-1',KEY='ascendance-audio-settings-v1';
   const DEFAULTS=Object.freeze({enabled:true,master:.70,music:.32,sfx:.60,ambience:.20,cinematic:1,musicEnabled:true,ambienceEnabled:true,uiClicks:false,musicMode:'auto',ambienceMode:'auto'});
   const MUSIC=Object.freeze({
     menu:{label:'The Oath of the Frontier',src:'audio/score-v1060/music/menu.mp3'},
@@ -76,8 +76,8 @@
     function retire(old,duration){if(!old)return;const c=context();if(!c)return;const t=c.currentTime;
       try{const gain=old.gain.gain;if(typeof gain.cancelAndHoldAtTime==='function')gain.cancelAndHoldAtTime(t);else{gain.cancelScheduledValues(t);gain.setValueAtTime(gain.value,t)}gain.linearRampToValueAtTime(0,t+duration);old.src.onended=()=>{try{old.src.disconnect();old.gain.disconnect();old.src.buffer=null}catch(_){}};old.src.stop(t+duration+.04)}catch(_){try{old.src.disconnect();old.gain.disconnect()}catch(_){}}
     }
-    function set(key){
-      wanted=key||null;
+    function set(key,{retry=false}={}){
+      wanted=key||null;if(retry)failure=null;
       if(!wanted){cancel();if(current){retire(current,.4);current=null}failure=null;tell();return Promise.resolve(true)}
       if(current?.key===wanted){if(pending&&pending.key!==wanted)cancel();tell();return Promise.resolve(true)}
       if(pending?.key===wanted)return pending.promise;
@@ -98,7 +98,31 @@
     }
     return {set,snapshot,stop:()=>set(null)}
   }
-  const rules={DEFAULTS,MUSIC,AMBIENCE,normalize,regionFor,musicFor,sceneFor,createSceneGate,levels,softenLoop,createLayer};
+  // Reuse one media element per layer. A native play() must be called directly
+  // during the user's gesture when a browser blocks Web Audio initialization.
+  function createMediaLayer({makeAudio,urlFor,notify=()=>{},now=()=>Date.now()}){
+    let element=null,wanted=null,current=null,pending=null,failure=null,volume=1;
+    function snapshot(){return {current:element&&!element.paused?current:null,loading:pending?.key||null,wanted,failed:failure?.key===wanted?failure.key:null,error:failure?.error||null}}
+    function tell(){notify(snapshot())}
+    function get(){if(element)return element;element=makeAudio();element.loop=true;element.preload='none';element.playsInline=true;element.setAttribute?.('playsinline','');return element}
+    function setVolume(v){volume=clamp(v);if(element){element.muted=volume===0;try{element.volume=volume}catch(_){}}}
+    function stop(){wanted=null;pending=null;current=null;failure=null;if(element){try{element.pause();element.removeAttribute('src');element.load()}catch(_){}}tell();return Promise.resolve(true)}
+    function set(key,{retry=false}={}){
+      if(!key)return stop();
+      wanted=key;if(retry)failure=null;
+      if(pending?.key===key&&(!retry||now()-pending.started<1600))return pending.promise;
+      if(current===key&&element&&!element.paused&&!element.error){tell();return Promise.resolve(true)}
+      if(failure?.key===key&&now()<failure.retryAt)return Promise.resolve(false);
+      const el=get(),changed=current!==key;const job={key,promise:null,started:now()};pending=job;
+      if(changed){el.pause();el.src=urlFor(key);current=key}
+      setVolume(volume);
+      function failed(error){if(pending!==job)return false;pending=null;failure={key,retryAt:now()+15000,error:String(error?.name||error?.message||error||'Playback unavailable')};tell();return false}
+      try{job.promise=Promise.resolve(el.play()).then(()=>{if(pending!==job)return false;pending=null;failure=null;tell();return true},failed)}catch(error){job.promise=Promise.resolve(failed(error))}
+      tell();return job.promise
+    }
+    return {set,stop,snapshot,setVolume};
+  }
+  const rules={DEFAULTS,MUSIC,AMBIENCE,normalize,regionFor,musicFor,sceneFor,createSceneGate,levels,softenLoop,createLayer,createMediaLayer};
   if(typeof module==='object'&&module.exports){module.exports=rules;return}
   if(window.ascendanceAudio33617?.revision===REV)return;
   const state={...DEFAULTS};try{Object.assign(state,normalize(JSON.parse(localStorage.getItem(KEY)||'{}')||{}))}catch(_){}
@@ -110,17 +134,17 @@
     status:'audio/sfx/status.ogg',warning:'audio/sfx/warning.ogg'
   };
 
-  let ctx=null,masterGain=null,sfxGain=null,ambBus=null,musicBus=null,cinematicBus=null,unlocking=null,preloaded=false,cinematicActive=false,activeVideo=null,videoRoute=null,menuObserver=null,observedMenu=null,regionTimer=null;
+  let ctx=null,masterGain=null,sfxGain=null,ambBus=null,musicBus=null,cinematicBus=null,unlocking=null,preloaded=false,cinematicActive=false,activeVideo=null,videoRoute=null,menuObserver=null,observedMenu=null,regionTimer=null,mediaMode=false,unlockFailed=false;
   const sceneGate=createSceneGate();
   function record(name,detail={}){history.push({name,at:Date.now(),...detail});if(history.length>160)history.shift()}
   function AC(){return window.AudioContext||window.webkitAudioContext}
   function ensure(){
-    if(ctx)return ctx;const C=AC();if(!C)return null;
+    if(ctx?.state==='closed'){void musicLayer.stop();void ambLayer.stop();ctx=null;preloaded=false;bufferCache.clear();videoRoute=null}if(ctx)return ctx;const C=AC();if(!C)return null;
     try{ctx=new C();masterGain=ctx.createGain();sfxGain=ctx.createGain();ambBus=ctx.createGain();musicBus=ctx.createGain();cinematicBus=ctx.createGain();
-      for(const node of [sfxGain,ambBus,musicBus,cinematicBus])node.connect(masterGain);masterGain.connect(ctx.destination);syncGains();return ctx
+      for(const node of [sfxGain,ambBus,musicBus,cinematicBus])node.connect(masterGain);masterGain.connect(ctx.destination);ctx.addEventListener?.('statechange',()=>{syncNowPlaying();if(ctx?.state==='running'){syncGains();void updateScene()}});syncGains();return ctx
     }catch(_){return null}
   }
-  function syncGains(){if(!ctx||!masterGain)return;const l=levels(state,cinematicActive),t=ctx.currentTime;masterGain.gain.setTargetAtTime(l.master,t,.025);sfxGain.gain.setTargetAtTime(l.sfx,t,.04);ambBus.gain.setTargetAtTime(l.ambience,t,.10);musicBus.gain.setTargetAtTime(l.music,t,.12);cinematicBus.gain.setTargetAtTime(l.cinematic,t,.025)}
+  function syncGains(){const l=levels(state,cinematicActive);nativeMusic.setVolume(l.master*l.music);nativeAmbience.setVolume(l.master*l.ambience);if(!ctx||!masterGain||ctx.state==='closed')return;const t=ctx.currentTime;masterGain.gain.setTargetAtTime(l.master,t,.025);sfxGain.gain.setTargetAtTime(l.sfx,t,.04);ambBus.gain.setTargetAtTime(mediaMode?0:l.ambience,t,.10);musicBus.gain.setTargetAtTime(mediaMode?0:l.music,t,.12);cinematicBus.gain.setTargetAtTime(l.cinematic,t,.025)}
   function applyVideoSettings(){
     const v=activeVideo;if(!v)return;const value=state.enabled?state.master*state.cinematic:0;
     if(!videoRoute&&ctx?.state==='running'&&typeof ctx.createMediaElementSource==='function'){
@@ -133,6 +157,8 @@
   async function loadTrack(url,signal){const r=await fetch(url,{cache:'force-cache',signal});if(!r.ok)throw Error('Audio HTTP '+r.status);const bytes=await r.arrayBuffer();if(signal.aborted)return null;return await ctx.decodeAudioData(bytes)}
   const musicLayer=createLayer({context:()=>ctx,bus:()=>musicBus,load:(key,signal)=>loadTrack(MUSIC[key].src,signal),fade:2.2,loopFade:2,notify:()=>syncNowPlaying()});
   const ambLayer=createLayer({context:()=>ctx,bus:()=>ambBus,load:(key,signal)=>loadTrack(AMBIENCE[key].src,signal),fade:1.6,loopFade:.45,notify:()=>syncNowPlaying()});
+  const nativeMusic=createMediaLayer({makeAudio:()=>new Audio(),urlFor:key=>MUSIC[key].src,notify:()=>syncNowPlaying()});
+  const nativeAmbience=createMediaLayer({makeAudio:()=>new Audio(),urlFor:key=>AMBIENCE[key].src,notify:()=>syncNowPlaying()});
   function menuVisible(){
     const el=document.getElementById('gameLobby');if(!el)return !gameState();if(el.hidden||el.classList.contains('hidden')||el.style.display==='none')return false;
     try{const cs=window.getComputedStyle(el);return cs.display!=='none'&&cs.visibility!=='hidden'}catch(_){return true}
@@ -144,15 +170,34 @@
     return {menu,downtime,game}
   }
   function desired(){return sceneFor(state,sceneContext())}
-  function updateScene(force=false){if(!ctx||ctx.state!=='running')return Promise.resolve(false);const want=sceneGate.select(desired(),force===true||!state.enabled);return Promise.all([musicLayer.set(want.music),ambLayer.set(want.ambience)]).then(a=>a.every(Boolean))}
-  async function unlock(){
-    if(!state.enabled)return false;const c=ensure();if(!c)return false;
-    if(c.state==='running'){if(!preloaded){preloaded=true;void preloadSfx()}applyVideoSettings();void updateScene();return true}
-    if(!unlocking)unlocking=(async()=>{try{await c.resume();if(c.state==='running'){if(!preloaded){preloaded=true;void preloadSfx()}applyVideoSettings();void updateScene();return true}}catch(_){}return false})().finally(()=>unlocking=null);
-    return unlocking
+  function updateScene(force=false,retry=false){
+    const want=sceneGate.select(desired(),force===true||!state.enabled),opts={retry};
+    if(mediaMode)return Promise.all([nativeMusic.set(want.music,opts),nativeAmbience.set(want.ambience,opts)]).then(a=>a.every(Boolean));
+    if(!ctx||ctx.state!=='running')return Promise.resolve(false);
+    return Promise.all([musicLayer.set(want.music,opts),ambLayer.set(want.ambience,opts)]).then(a=>{if(!a.every(Boolean)){const m=musicLayer.snapshot(),b=ambLayer.snapshot();if(m.failed&&!m.current||b.failed&&!b.current){record('soundtrack-unavailable',{music:m.failed,ambience:b.failed});syncNowPlaying()}}return a.every(Boolean)});
+  }
+  function enableCompatibility(){
+    mediaMode=true;unlockFailed=false;void musicLayer.stop();void ambLayer.stop();syncGains();record('compatibility-playback');syncNowPlaying();
+    // Call play() now, not after awaiting resume(), to retain activation.
+    return updateScene(true,true)
+  }
+  function running(c){if(c?.state!=='running')return false;unlockFailed=false;if(!preloaded){preloaded=true;void preloadSfx()}syncGains();applyVideoSettings();void updateScene();return true}
+  function unlock(gesture=false){
+    if(!state.enabled)return Promise.resolve(false);
+    if(mediaMode&&gesture)void updateScene(false,true);
+    const c=ensure();
+    if(!c){if(gesture&&!mediaMode)return enableCompatibility();return Promise.resolve(mediaMode)}
+    if(running(c))return Promise.resolve(true);
+    // A Safari resume() begun on pointerdown can remain unresolved. A later
+    // trusted touchend/click must be permitted to attempt resume again.
+    if(unlocking&&!gesture)return unlocking;
+    let resume;try{resume=c.resume()}catch(e){resume=Promise.reject(e)}
+    let timeout;const bounded=new Promise(resolve=>{timeout=setTimeout(()=>resolve(false),1600)});
+    const attempt=Promise.race([Promise.resolve(resume).then(()=>running(c),()=>false),bounded]).then(ok=>{if(!ok&&c.state!=='running'){unlockFailed=true;record('audio-resume-blocked',{state:c.state});syncNowPlaying()}return ok||mediaMode||c.state==='running'}).finally(()=>{clearTimeout(timeout);if(unlocking===attempt)unlocking=null});
+    unlocking=attempt;return attempt;
   }
   function save(){try{localStorage.setItem(KEY,JSON.stringify(state))}catch(_){}syncGains();applyVideoSettings();syncButtons();syncNowPlaying()}
-  function change(k,value){state[k]=value;save();if(!state.enabled){sceneGate.select(desired(),true);void musicLayer.stop();void ambLayer.stop()}else{void unlock().then(()=>updateScene(true))}}
+  function change(k,value){state[k]=value;save();if(!state.enabled){sceneGate.select(desired(),true);void musicLayer.stop();void ambLayer.stop();void nativeMusic.stop();void nativeAmbience.stop()}else{if(mediaMode)void updateScene(true,true);void unlock(true).then(()=>updateScene(true))}}
   async function loadBuffer(url){
     if(bufferCache.has(url))return bufferCache.get(url);const promise=(async()=>{try{const r=await fetch(url,{cache:'force-cache'});if(!r.ok)throw Error(String(r.status));return await ctx.decodeAudioData(await r.arrayBuffer())}catch(e){record('asset-error',{url,error:String(e?.message||e)});return null}})();bufferCache.set(url,promise);return promise
   }
@@ -170,7 +215,7 @@
 
   async function play(name,opts={}){
     if(!state.enabled||cinematicActive||state.sfx===0||!SFX[name])return false;
-    const ok=await unlock();if(!ok||cinematicActive||!state.enabled)return false;
+    const ok=await unlock();if(!ok||ctx?.state!=='running'||cinematicActive||!state.enabled)return false;
     const path=SFX[name];record(name,{...opts,asset:path});
     try{const b=await loadBuffer(path);if(cinematicActive||!state.enabled)return false;if(b)return playBuffer(b,sfxGain,opts.volume??(name==='click'?.35:1));fallback[name]?.(opts);return true}catch(_){if(!cinematicActive&&state.enabled)fallback[name]?.(opts);return false}
   }
@@ -184,24 +229,24 @@
       '#audioBtn33617,#audioMenuBtn33617{white-space:nowrap}',
       '#audioMenuBtn33617{position:fixed;z-index:2147480000;right:max(16px,env(safe-area-inset-right));bottom:max(16px,env(safe-area-inset-bottom));min-height:44px;border:1px solid #987b4e;border-radius:9px;background:#1b211f;color:#edd8ae;box-shadow:0 4px 20px #0009;padding:10px 16px;font-weight:600}',
       '#audioMenuBtn33617[hidden],#audioBtn33617[hidden]{display:none!important}',
-      '#audioOverlay33617{color:#ede5d3;background:#171d1d;border:1px solid #987b4e;border-radius:14px;padding:0;box-shadow:0 20px 80px #000b;width:min(560px,calc(100% - 24px));max-height:90dvh;overflow:auto;z-index:2147481000}',
+      '#audioOverlay33617{box-sizing:border-box;color:#ede5d3;background:#171d1d;border:1px solid #987b4e;border-radius:14px;padding:0;box-shadow:0 20px 80px #000b;width:min(560px,calc(100% - 24px));max-width:calc(100% - 24px);max-height:calc(var(--asc-visual-vh,100dvh) - 24px - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px));overflow:auto;overscroll-behavior:contain;z-index:2147481000}',
       '#audioOverlay33617::backdrop{background:rgba(5,7,8,.83)}.audioPanel33617{padding:20px}.audioHead33617{display:flex;justify-content:space-between;align-items:center;gap:10px}',
-      '.audioRow33617{display:grid;grid-template-columns:minmax(100px,132px) 1fr 44px;align-items:center;gap:10px;margin:12px 0}.audioRow33617 input[type=range]{width:100%;accent-color:#bc9b60}.audioChecks33617{display:flex;gap:12px 18px;flex-wrap:wrap;margin:14px 0}.audioChecks33617 label{display:flex;align-items:center;gap:6px}',
+      '.audioRow33617{display:grid;grid-template-columns:minmax(100px,132px) minmax(0,1fr) 44px;align-items:center;gap:10px;margin:12px 0}.audioRow33617 input[type=range]{min-width:0;width:100%;accent-color:#bc9b60}.audioChecks33617{display:flex;gap:12px 18px;flex-wrap:wrap;margin:14px 0}.audioChecks33617 label{display:flex;align-items:center;gap:6px}.audioHead33617{position:sticky;top:0;background:#171d1d;z-index:2;padding:6px 0}.audioHead33617 button,.audioActions33617 button{min-height:44px;white-space:normal;overflow-wrap:anywhere}',
       '.audioRegion33617{display:grid;grid-template-columns:132px 1fr;gap:10px;align-items:center;margin:10px 0}.audioRegion33617 select{width:100%;min-width:0}.audioNow33617{padding:10px 12px;border:1px solid #4c493c;border-radius:9px;background:#111716;margin:12px 0;font-size:.9em;line-height:1.5;white-space:pre-line}.audioActions33617{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}.audioHint33617{font-size:.83em;opacity:.78;line-height:1.5}',
-      '@media(max-width:650px){.audioPanel33617{padding:15px}.audioRow33617{grid-template-columns:108px 1fr 38px;gap:7px}.audioRegion33617{grid-template-columns:108px 1fr}.audioRow33617 output{text-align:right}}'
+      '@media(max-width:760px),(orientation:landscape) and (max-height:500px){#audioOverlay33617{width:min(600px,calc(100% - 16px - env(safe-area-inset-left,0px) - env(safe-area-inset-right,0px)));max-width:none;max-height:calc(var(--asc-visual-vh,100dvh) - 16px - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px));margin:auto}.audioPanel33617{padding:12px}.audioRow33617{grid-template-columns:98px minmax(0,1fr) 38px;gap:7px}.audioRegion33617{grid-template-columns:98px minmax(0,1fr)}.audioRow33617 output{text-align:right}.audioActions33617{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.audioActions33617 button{min-width:0}.audioHead33617 h2{font-size:20px}}'
     ].join('\n');document.head.appendChild(st)
   }
   function syncButtons(){
     const menu=menuVisible();for(const [id,show] of [['audioBtn33617',!menu],['audioMenuBtn33617',menu]]){const b=document.getElementById(id);if(!b)continue;b.hidden=!show;b.textContent=(state.enabled?'🔊':'🔇')+' Sound Settings';b.title='Open sound settings';b.setAttribute('aria-label','Sound settings'+(state.enabled?'':' — muted'))}
   }
-  function layerText(layer,table,enabled){
-    if(!state.enabled||!enabled)return 'Off';const l=layer.snapshot();if(l.loading)return (table[l.loading]?.label||l.loading)+' — loading';if(l.failed)return 'Temporarily unavailable';if(l.current)return table[l.current]?.label||l.current;if(!l.wanted)return 'Off in this scene';return ctx?.state==='running'?'Preparing':'Tap to enable sound'
+  function layerText(layer,table,enabled,wanted){
+    if(!state.enabled||!enabled)return 'Off';if(!wanted)return 'Off in this scene';const l=layer.snapshot();if(!mediaMode&&ctx?.state!=='running')return 'Tap Enable / preview sound';if(l.loading)return (table[l.loading]?.label||l.loading)+' — loading';if(l.failed)return 'Playback unavailable — tap Enable / preview or compatibility playback';if(l.current)return table[l.current]?.label||l.current;return 'Preparing'
   }
-  function syncNowPlaying(){const e=document.getElementById('audioNow33617');if(!e)return;e.textContent=(cinematicActive?'Cinematic playing — background audio paused\n':'')+'Music: '+layerText(musicLayer,MUSIC,state.musicEnabled)+'\nAmbience: '+layerText(ambLayer,AMBIENCE,state.ambienceEnabled)}
+  function syncNowPlaying(){const e=document.getElementById('audioNow33617');if(!e)return;const want=desired();e.textContent=(cinematicActive?'Cinematic playing — background audio paused\n':'')+'Music: '+layerText(mediaMode?nativeMusic:musicLayer,MUSIC,state.musicEnabled,want.music)+'\nAmbience: '+layerText(mediaMode?nativeAmbience:ambLayer,AMBIENCE,state.ambienceEnabled,want.ambience)+'\nPlayback: '+(mediaMode?'Compatibility mode (use device volume if needed)':ctx?.state==='running'?'Web Audio ready':unlockFailed?'Interrupted or blocked — tap to resume':'Waiting for a tap')}
   function slider(label,key,value){const n=Math.round(value*100);return '<div class="audioRow33617"><label for="audio_'+key+'_33617">'+label+'</label><input id="audio_'+key+'_33617" type="range" min="0" max="100" value="'+n+'"><output id="audio_'+key+'_out33617" for="audio_'+key+'_33617">'+n+'%</output></div>'}
   function options(table,selected,automatic){return [['auto',automatic],...Object.entries(table).map(([k,v])=>[k,v.label])].map(([k,l])=>'<option value="'+k+'" '+(k===selected?'selected':'')+'>'+l+'</option>').join('')}
   function showSettings(){
-    void unlock();const existing=document.getElementById('audioOverlay33617');if(existing){try{existing.focus()}catch(_){}return}
+    void unlock(true);const existing=document.getElementById('audioOverlay33617');if(existing){try{existing.focus()}catch(_){}return}
     const o=document.createElement('dialog');o.id='audioOverlay33617';o.setAttribute('aria-labelledby','audioTitle33617');
     o.innerHTML='<div class="audioPanel33617"><div class="audioHead33617"><div class="muted">ASCENDANCE · SOUND MIXER<h2 id="audioTitle33617" style="margin:4px 0">Sound Settings</h2></div><button type="button" id="audioClose33617">Close</button></div>'+
     '<div class="audioChecks33617">'+[['enabled','Sound enabled'],['musicEnabled','Music'],['ambienceEnabled','Regional ambience'],['uiClicks','UI clicks']].map(([k,l])=>'<label><input type="checkbox" id="audioToggle_'+k+'" '+(state[k]?'checked':'')+'> '+l+'</label>').join('')+'</div>'+
@@ -209,15 +254,16 @@
     '<div class="audioRegion33617"><label for="audioMusicMode33617">Music theme</label><select id="audioMusicMode33617">'+options(MUSIC,state.musicMode,'Auto — steady adventure score')+'</select></div>'+
     '<div class="audioRegion33617"><label for="audioRegion33617">Ambience region</label><select id="audioRegion33617">'+options(AMBIENCE,state.ambienceMode,'Auto — campaign region')+'</select></div>'+
     '<div id="audioNow33617" class="audioNow33617" role="status"></div><p class="audioHint33617">Sound settings are saved on this device and apply to the main menu, solo and multiplayer games. Automatic music changes only between the main menu, adventure and downtime. Regional ambience stays steady throughout a campaign; choose any other theme manually. Music and ambience fade out during quest films so narration stays clear. Some browsers require a tap before sound can begin.</p>'+
-    '<div class="audioActions33617"><button type="button" id="audioTest33617">Test effects</button><button type="button" id="audioPreview33617">Enable / preview sound</button><button type="button" id="audioMute33617">'+(state.enabled?'Mute all':'Unmute')+'</button><button type="button" id="audioReset33617">Reset defaults</button></div></div>';
+    '<div class="audioActions33617"><button type="button" id="audioTest33617">Test effects</button><button type="button" id="audioPreview33617">Enable / preview sound</button><button type="button" id="audioMute33617">'+(state.enabled?'Mute all':'Unmute')+'</button><button type="button" id="audioReset33617">Reset defaults</button><button type="button" id="audioCompat33617">Compatibility playback</button></div></div>';
     document.body.appendChild(o);try{o.showModal()}catch(_){o.setAttribute('open','')};syncNowPlaying();
     function close(){try{o.close()}catch(_){}o.remove()}o.querySelector('#audioClose33617').onclick=close;o.addEventListener('close',()=>o.remove());o.addEventListener('cancel',e=>{e.preventDefault();close()});
     for(const k of ['enabled','musicEnabled','ambienceEnabled','uiClicks']){const el=o.querySelector('#audioToggle_'+k);el.onchange=()=>{change(k,el.checked);o.querySelector('#audioMute33617').textContent=state.enabled?'Mute all':'Unmute'}}
     o.querySelector('#audioMusicMode33617').onchange=e=>change('musicMode',e.target.value);o.querySelector('#audioRegion33617').onchange=e=>change('ambienceMode',e.target.value);
     for(const k of ['master','music','ambience','sfx','cinematic']){const input=o.querySelector('#audio_'+k+'_33617'),out=o.querySelector('#audio_'+k+'_out33617');input.oninput=()=>{state[k]=clamp(Number(input.value)/100);out.textContent=Math.round(state[k]*100)+'%';save()}}
     o.querySelector('#audioMute33617').onclick=()=>{change('enabled',!state.enabled);o.querySelector('#audioToggle_enabled').checked=state.enabled;o.querySelector('#audioMute33617').textContent=state.enabled?'Mute all':'Unmute'};
-    o.querySelector('#audioReset33617').onclick=()=>{Object.assign(state,DEFAULTS);save();void updateScene(true);close();showSettings()};
-    o.querySelector('#audioPreview33617').onclick=()=>{if(!state.enabled)change('enabled',true);o.querySelector('#audioToggle_enabled').checked=state.enabled;o.querySelector('#audioMute33617').textContent='Mute all';void unlock().then(()=>updateScene())};
+    o.querySelector('#audioReset33617').onclick=()=>{Object.assign(state,DEFAULTS);mediaMode=false;void nativeMusic.stop();void nativeAmbience.stop();save();void unlock(true).then(()=>updateScene(true,true));close();showSettings()};
+    o.querySelector('#audioPreview33617').onclick=()=>{if(!state.enabled){state.enabled=true;save()}o.querySelector('#audioToggle_enabled').checked=true;o.querySelector('#audioMute33617').textContent='Mute all';if(mediaMode||unlockFailed||musicLayer.snapshot().failed||ambLayer.snapshot().failed){void enableCompatibility();void unlock(true)}else void unlock(true).then(()=>updateScene(true,true))};
+    o.querySelector('#audioCompat33617').onclick=()=>{if(!state.enabled){state.enabled=true;save()}o.querySelector('#audioToggle_enabled').checked=true;o.querySelector('#audioMute33617').textContent='Mute all';void enableCompatibility();void unlock(true)};
     o.querySelector('#audioTest33617').onclick=async()=>{if(await unlock())['card','attack','heal','reward'].forEach((n,i)=>setTimeout(()=>play(n,{source:'test',volume:.75}),i*410))};
   }
   function installButtons(){
@@ -227,23 +273,24 @@
     syncButtons()
   }
   function installClicks(){if(document.documentElement.dataset.audioClicks33617)return;document.documentElement.dataset.audioClicks33617='1';
-    const wake=()=>{if(state.enabled)void unlock()};document.addEventListener('pointerdown',wake,{capture:true,passive:true});document.addEventListener('keydown',wake,true);
+    const wake=()=>{if(state.enabled)void unlock(true)};for(const type of ['pointerup','touchend','click'])document.addEventListener(type,wake,{capture:true,passive:true});document.addEventListener('keydown',wake,true);
+    const recover=()=>{if(document.visibilityState!=='hidden'&&state.enabled){void unlock();void updateScene()}};document.addEventListener('visibilitychange',recover);window.addEventListener('pageshow',recover);
     document.addEventListener('click',e=>{if(!state.enabled||!state.uiClicks||cinematicActive)return;const el=e.target?.closest?.('button,[role="button"],.tab,.heroChip');if(!el||el.disabled||el.closest('#audioOverlay33617')||el.id==='audioMenuBtn33617'||el.id==='audioBtn33617')return;playThrottled('click',{source:'ui'})},true)
   }
   function boot(){
     injectStyle();installButtons();installClicks();wrapLog();
     const menu=document.getElementById('gameLobby');if(menu&&menu!==observedMenu&&typeof MutationObserver==='function'){menuObserver?.disconnect();observedMenu=menu;menuObserver=new MutationObserver(()=>{syncButtons();void updateScene()});menuObserver.observe(menu,{attributes:true,attributeFilter:['class','style','hidden']})}
-    if(!regionTimer)regionTimer=setInterval(()=>{wrapLog();syncButtons();if(ctx?.state==='running')void updateScene()},1100);
+    if(!regionTimer)regionTimer=setInterval(()=>{wrapLog();syncButtons();if(cinematicActive&&(!activeVideo||!activeVideo.isConnected)){cinematicActive=false;detachCinematic();syncGains()}if(mediaMode||ctx?.state==='running')void updateScene();syncNowPlaying()},1100);
     if(ctx?.state==='running')void updateScene()
   }
   const regionLabel=k=>AMBIENCE[k]?.label||'Off';
-  window.ascendanceAudio33617={build:V,revision:REV,state,history,assets:{sfx:{...SFX},ambience:AMBIENCE,music:MUSIC},play,playEvent:playThrottled,classify,unlock,showSettings,
+  window.ascendanceAudio33617={build:V,revision:REV,state,history,assets:{sfx:{...SFX},ambience:AMBIENCE,music:MUSIC},play,playEvent:playThrottled,classify,unlock,showSettings,enableCompatibility,
     autoRegion:()=>regionFor(currentTile(),gameState()),requestedRegion:()=>desired().ambience,regionLabel,updateAmbience:()=>updateScene(),updateScene,previewRegion(k){if(!has(AMBIENCE,k))return false;change('ambienceMode',k);return true},preloadSfx,
     attachCinematic,detachCinematic,setCinematicActive(v){cinematicActive=!!v;syncGains();syncNowPlaying()},
     setEnabled(v){change('enabled',!!v)},setAmbience(v){change('ambienceEnabled',!!v)},setMusic(v){change('musicEnabled',!!v)},
     setAmbienceMode(v){if(v!=='auto'&&!has(AMBIENCE,v))return false;change('ambienceMode',v);return true},setMusicMode(v){if(v!=='auto'&&!has(MUSIC,v))return false;change('musicMode',v);return true},
     setVolume(k,v){if(!['master','music','sfx','ambience','cinematic'].includes(k))return false;state[k]=clamp(v);save();return true},
-    audit(){return {build:V,revision:REV,context:ctx?.state||'not-created',webAudio:!!AC(),...state,menu:menuVisible(),menuButton:!!document.getElementById('audioMenuBtn33617'),button:!!document.getElementById('audioBtn33617'),requestedRegion:desired().ambience,currentRegion:ambLayer.snapshot().current,currentRegionLabel:regionLabel(ambLayer.snapshot().current),musicScene:musicLayer.snapshot(),ambienceScene:ambLayer.snapshot(),cinematicActive,cinematicAttached:!!activeVideo,levels:levels(state,cinematicActive),assetCount:Object.keys(SFX).length+Object.keys(AMBIENCE).length+Object.keys(MUSIC).length,loadedAssets:bufferCache.size,events:history.slice(-16)}}
+    audit(){return {build:V,revision:REV,context:ctx?.state||'not-created',webAudio:!!AC(),...state,menu:menuVisible(),menuButton:!!document.getElementById('audioMenuBtn33617'),button:!!document.getElementById('audioBtn33617'),requestedRegion:desired().ambience,currentRegion:ambLayer.snapshot().current,currentRegionLabel:regionLabel(ambLayer.snapshot().current),playbackMode:mediaMode?'media':'web-audio',unlockFailed,musicScene:(mediaMode?nativeMusic:musicLayer).snapshot(),ambienceScene:(mediaMode?nativeAmbience:ambLayer).snapshot(),cinematicActive,cinematicAttached:!!activeVideo,levels:levels(state,cinematicActive),assetCount:Object.keys(SFX).length+Object.keys(AMBIENCE).length+Object.keys(MUSIC).length,loadedAssets:bufferCache.size,events:history.slice(-16)}}
   };
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',boot);else boot();[100,600,1800,4200,7600,12000].forEach(ms=>setTimeout(boot,ms));
 })();
