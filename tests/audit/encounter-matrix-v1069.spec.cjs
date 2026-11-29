@@ -22,7 +22,7 @@ function prepare({card,campaign,severity}){
  render();lobbyClose();
 }
 function measure(){
- const heroes=Object.fromEntries(partyHeroes().map(h=>{const b=ascStatusRules33627.body(g,h),pos=heroPos(h),hand=h==='Aldric'?g.heroHand:runtimeHeroState(h).hand,disc=h==='Aldric'?g.heroDiscard:runtimeHeroState(h).discard;return [h,{hp:b.hp,actions:heroActionCount(h),position:[pos.x,pos.y],conditions:(b.conditions||[]).map(ascStatusRules33627.name).sort(),hand:hand.length,discard:disc.length,items:(g.inventory?.[h]||[]).reduce((sum,x)=>sum+Number(x.qty||0),0)}]}));
+ const heroes=Object.fromEntries([...partyHeroes()].sort().map(h=>{const b=ascStatusRules33627.body(g,h),pos=heroPos(h),hand=h==='Aldric'?g.heroHand:runtimeHeroState(h).hand,disc=h==='Aldric'?g.heroDiscard:runtimeHeroState(h).discard;return [h,{hp:b.hp,actions:heroActionCount(h),position:[pos.x,pos.y],conditions:(b.conditions||[]).map(ascStatusRules33627.name).sort(),hand:hand.length,discard:disc.length,items:(g.inventory?.[h]||[]).reduce((sum,x)=>sum+Number(x.qty||0),0)}]}));
  const enemies=Object.entries(g.tiles).flatMap(([tile,t])=>(t.enemies||[]).map(e=>({tile,id:e.workbookId||e.enemyId||e.type||e.id,hp:e.hp,max:e.max??e.maxHp,conditions:(e.conditions||[]).map(ascStatusRules33627.name).sort()}))).sort((a,b)=>JSON.stringify(a).localeCompare(JSON.stringify(b)));
  return {gold:Number(g.gold||0),reputation:Number(g.reputation||0),resources:ascPartyResources1058.balances(g),heroes,enemies,discard:g.encDiscard.map(c=>c.id),deck:g.encDeck.map(c=>c.id),pending:pEnc?.card?.id||null};
 }
@@ -69,8 +69,11 @@ async function run(browser,scenario,mode){
    // Wait for the actual room acknowledgement and actor/peer discard rather
    // than crediting a local animation as a committed result.
    await expect.poll(async()=>{const v=await pages[1].evaluate(measure);return v.discard.filter(id=>id===scenario.card.id).length},{timeout:5000}).toBe(1).catch(()=>{});
-   await actor.evaluate(()=>mpSend('REQUEST_STATE',{}));
-   await pages[1].evaluate(()=>mpSend('REQUEST_STATE',{}));
+   const read=async page=>page.evaluate(async()=>{const before=mpHandleMessage;return new Promise((resolve,reject)=>{const timer=setTimeout(()=>{mpHandleMessage=before;reject(Error('Room state response timeout'))},4500);mpHandleMessage=function(m){const out=before.apply(this,arguments);if(m?.room===mpRoom&&m.type==='ROOM_STATE'){clearTimeout(timer);mpHandleMessage=before;resolve(true)}return out};mpSend('REQUEST_STATE',{})})});
+   // Wait for matching applied state, not just for a socket send to finish.
+   await Promise.all(pages.map(read));
+   const compared=v=>({gold:v.gold,reputation:v.reputation,resources:v.resources,heroes:v.heroes,enemies:v.enemies,discard:v.discard,deck:v.deck});
+   await expect.poll(async()=>JSON.stringify(compared(await actor.evaluate(measure)))===JSON.stringify(compared(await pages[1].evaluate(measure))),{timeout:4000}).toBe(true).catch(()=>{});
   }
   output.after=await actor.evaluate(measure);
   output.peer=mode==='multiplayer'?await pages[1].evaluate(measure):null;

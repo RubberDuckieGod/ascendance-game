@@ -1170,13 +1170,13 @@ function finishEncounter3305(r,hero,cmd={}){
  // "2 E034 + 1 E033" must actually submit enemy spawns before the room may
  // consume the First Visit. This guards against a client resolver regression.
  const pureSpawn3350=/^\s*(?:(?:\d+\s*[xX×]?\s*)?E\d{3})(?:\s*\+\s*(?:(?:\d+\s*[xX×]?\s*)?E\d{3}))*\s*$/.test(String(p.text||''));
- if(p.firstVisitTileKey&&pureSpawn3350&&(!Array.isArray(cmd.spawnedEnemies)||cmd.spawnedEnemies.length<1))return {error:'First Visit Encounter requires its Enemy spawns before resolution.'};
+ if(pureSpawn3350&&(!Array.isArray(cmd.spawnedEnemies)||cmd.spawnedEnemies.length<1))return {error:'Encounter requires its Enemy spawns before resolution.'};
  // 3.30.7: commit Encounter-created Enemies before clearing the prompt / consuming First Visit.
  // Each client spawn carries a one-shot nonce; the room returns the canonical Enemy ID so
  // the subsequent whole-state snapshot cannot duplicate the spawn.
  const merchantSpawns=(Array.isArray(cmd.spawnedEnemies)?cmd.spawnedEnemies:[]).filter(raw=>g.tiles?.[String(raw?.tileKey||'')]&&raw?.enemy&&typeof raw.enemy==='object');
  const merchantNonces=merchantSpawns.map(raw=>String(raw.enemy.roomSpawnNonce3306||raw.clientSpawnId||''));
- if(p.card?.id==='EN011'&&Number(p.severity)>=3&&merchantNonces.filter(Boolean).length!==new Set(merchantNonces.filter(Boolean)).size)return {error:'Merchant guard spawns must have distinct identities.'};
+ if(merchantNonces.filter(Boolean).length!==new Set(merchantNonces.filter(Boolean)).size)return {error:'Encounter Enemy spawns must have distinct identities. The pending Encounter was not consumed.'};
  const merchantPreview=merchantTerrain33627.encounterOffer(clone3301(g),p,merchantSpawns.map(raw=>({...raw.enemy,roomSpawnNonce3306:raw.enemy.roomSpawnNonce3306||raw.clientSpawnId||''})));if(merchantPreview?.error)return {error:merchantPreview.error};
  const spawned=[];let combatChanged=false;
  for(const raw of (Array.isArray(cmd.spawnedEnemies)?cmd.spawnedEnemies:[]).slice(0,20)){

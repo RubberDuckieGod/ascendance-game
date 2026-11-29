@@ -9407,9 +9407,14 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
    // a spawn expression could not be parsed/created), do NOT tell the room it resolved.
    // This also keeps an Encounter-backed First Visit eligible until resolution really succeeds.
    if(pEnc===beforeEnc){resolvingEncounter3306=false;diag('ENCOUNTER_LOCAL_UNRESOLVED_3350',{source:beforeEnc?.source,firstVisitTileKey:beforeEnc?.firstVisitTileKey||null});if(deferredState)try{scheduleNow.call(this)}catch(_){};return out}
-   const spawnedEnemies=[];for(const e of (g.tiles?.[tileKey]?.enemies||[])){
+   const spawnedEnemies=[],usedNonces=new Set();for(const e of (g.tiles?.[tileKey]?.enemies||[])){
      if(e?.roomEnemyId3301)continue;if(beforeSet.has(e))continue;
-     if(!e.roomSpawnNonce3306)e.roomSpawnNonce3306=`${mpRoom||'ROOM'}-${mpRole||'H'}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2,8)}`;
+     // Use the canonical pending serial and batch ordinal, never two calls to a shared clock/RNG.
+     if(!e.roomSpawnNonce3306||usedNonces.has(e.roomSpawnNonce3306)){
+       const identity=globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+'-'+String(globalThis.__encounterSpawnCounter1070=(globalThis.__encounterSpawnCounter1070||0)+1);
+       e.roomSpawnNonce3306=String(mpRoom||'ROOM')+'-'+String(mpRole||'H')+'-'+String(beforeEnc.encounterSerial33621||'legacy')+'-'+String(spawnedEnemies.length)+'-'+identity;
+     }
+     usedNonces.add(e.roomSpawnNonce3306);
      spawnedEnemies.push({tileKey,clientSpawnId:e.roomSpawnNonce3306,enemy:clone(e)});
    }
    const ack=await sendCommand('ENCOUNTER_RESOLVE',{spawnedEnemies,firstVisitTileKey:beforeEnc.firstVisitTileKey||null},true);
