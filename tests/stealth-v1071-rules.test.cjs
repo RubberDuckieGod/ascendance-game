@@ -4,6 +4,8 @@ const S=require('../public/status-rules-33627.js');
 const H=require('../public/healing-summons-rules-33627.js');
 const E=require('../public/encounter-effects-v1070.js');
 const R=require('../public/party-resources-v1058.js');
+const Blight=require('../public/blight-encounter-rules-33624.js');
+const BlightOutcome=require('../server/blight-outcome-rules-33624.js');
 
 function fixture(){
  const hero=()=>({hp:8,maxHp:8,actions:3,x:0,y:0,conditions:[],hand:[],deck:[],discard:[]});
@@ -41,6 +43,49 @@ test('revealing clears both concealment conditions, legacy flags and all alias d
  assert.deepEqual(b.conditions,['Guarded']);assert.equal(b.stealth,false);assert.equal(b.vanishUntargetable,true);
  assert.deepEqual(b.statusDurations33628,{Guarded:{duration:'Until removed.'}});
  assert.equal(S.isConcealed(b),false);assert.equal(S.breakConcealment(b),false);
+});
+
+test('concealment cleanup preserves absent legacy flags in every Hero storage layout',()=>{
+ const g=fixture();
+ for(const hero of g.partyHeroes){
+  const b=S.body(g,hero),before=structuredClone(b);
+  for(const alias of ['Stealth','Stealthed','SE102']){
+   assert.equal(S.remove(b,alias),false);
+   assert.deepEqual(b,before,hero+' cleanup must not create an unrelated flag');
+  }
+  b.conditions=['Hidden',{name:'Stealthed'}];
+  assert.equal(S.breakConcealment(b),true);
+  assert.deepEqual(b,before,hero+' removing Conditions must preserve legacy flag absence');
+  b.stealth=true;
+  assert.equal(S.breakConcealment(b),true);
+  assert.equal(Object.hasOwn(b,'stealth'),true);
+  assert.equal(b.stealth,false,'existing legacy flags remain explicit false for multiplayer diffs');
+  assert.equal(S.breakConcealment(b),false);
+  assert.equal(b.stealth,false);
+ }
+});
+
+for(const severity of [1,2,3,4,5,6,7])test('status cleanup preserves strict EN061 outcome at Severity '+severity,()=>{
+ const before=fixture();before.partyHeroes=['Rowan','Aldric'];before.activeHero='Rowan';
+ const pending={card:{id:'EN061'},hero:'Rowan',origin:{x:0,y:0},severity,encounterSerial33621:1};
+ const game=structuredClone(before),applied=Blight.apply(game,pending,{}, {damage:(hero,n)=>{
+  const b=S.body(game,hero),hp=b.hp;b.hp=Math.max(0,hp-n);return hp-b.hp;
+ }});
+ assert.equal(applied.ok,true);
+ for(const hero of game.partyHeroes)assert.equal(S.remove(S.body(game,hero),'Stealth'),false);
+ const result=BlightOutcome.validate(before,pending,{}, {game});
+ assert.equal(result.error,undefined);
+ assert.equal(Object.hasOwn(game,'stealth'),false);
+ assert.equal(Object.hasOwn(game.heroRuntimeStates.Rowan,'stealth'),false);
+ assert.deepEqual(result.trial,game);
+ // The outcome boundary remains strict: cleanup must avoid the mutation,
+ // rather than broadening the validator to permit unrelated flag changes.
+ for(const hero of game.partyHeroes){
+  const invented=structuredClone(game);S.body(invented,hero).stealth=false;
+  const rejected=BlightOutcome.validate(before,pending,{}, {game:invented});
+  assert.match(rejected.error,/outside its authored effect/);
+  assert.ok(rejected.error.includes(hero==='Aldric'?'game.stealth':'game.heroRuntimeStates.Rowan.stealth'));
+ }
 });
 
 test('attack effects reveal without depending on damage, after allowing the caller to snapshot ambush eligibility',()=>{

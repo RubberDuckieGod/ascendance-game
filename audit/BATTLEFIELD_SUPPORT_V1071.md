@@ -44,6 +44,12 @@ The browser run used Chromium through `CHROMIUM_PATH`. It included 19 concealmen
 
 The combined checks reproduced two defects and passed after their corrections. First, same-resolution postattack Stealth grants were being cleared when the server retired old condition metadata; flag changes now follow the explicit Hero ledger. Second, the delayed Hero-card parity installer overrode the canonical Totem wrapper. The battlefield runtime now installs only after card parity and the mechanics dispatcher are ready, so Place, Recall, and Grand Totem use the intended authoritative transaction. The previously failing solo Recall identity and multiplayer movement-persistence cases both pass.
 
+### Deployment preflight correction
+
+The wider Encounter CI found that removing absent Stealth materialized unrelated `stealth: false` fields, causing the strict EN061 Blight outcome boundary to reject valid resolutions. Cleanup now preserves the absence of the legacy flag and still writes explicit `false` when an existing flag is cleared. The server's canonical stale-snapshot protection and the strict Blight mutation boundary remain unchanged.
+
+Eight added regressions reproduced the failure before the correction: no-op cleanup across Hero storage layouts and EN061 Severities 1–7. They now pass, and control assertions prove the outcome validator still rejects invented flags. The focused shared-status, two-client concealment, and strict Blight outcome suites pass **86/86**, including same-resolution Stealth regrants and stale-snapshot rejection. Actual Encounter and concealment browser gates are recorded in the PR checks before deployment.
+
 This is validation of the patch branch, not a production deployment or a claim that every printed card and campaign has been manually played through.
 
 The editable Design Bible is maintained separately. Its v4.5 update records these approved v10.71 rule corrections while retaining the v10.59 master-workbook baseline; it does not imply that the master workbook or production game has been deployed.
