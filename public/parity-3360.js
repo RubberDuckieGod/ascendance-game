@@ -29,10 +29,10 @@ function spawnEncounterEnemy(id,o,n=1){let made=0;for(let i=0;i<n;i++){let e=enc
 function forcedMove(h,steps,label){for(let z=0;z<steps;z++){let p=heroPos(h),ns=neighbors(p.x,p.y).filter(n=>g.tiles[key(n.x,n.y)]);if(!ns.length)break;let raw=prompt(`${label}: move ${heroDisplayName(h)} ${z+1}/${steps}\n`+ns.map((n,i)=>`${i+1}. ${g.tiles[key(n.x,n.y)].name}`).join('\n'),'1');let n=ns[(Number(raw)||1)-1]||ns[0];if(!n)break;enterHeroLocation(h,n.x,n.y,label)}}
 
 function moveSurcharge(h,x,y){let from=tileForHero(h),to=g?.tiles?.[key(x,y)];if(!from||!to)return {n:0,why:[]};let n=0,why=[];
- if(from.c56Flood){n++;why.push('leave Flood')} if(to.c56Flood){n++;why.push('enter Flood')}
- if(from.c56Gale){n++;why.push('leave Gale')}
+ if(from.c56Flood&&!from.enemyFlood1074){n++;why.push('leave Flood')} if(to.c56Flood&&!to.enemyFlood1074){n++;why.push('enter Flood')}
+ if(from.c56Gale&&!from.enemyGale1074){n++;why.push('leave Gale')}
  if(from.c56Crushed){n++;why.push('leave Crushed route')} if(to.c56Crushed){n++;why.push('enter Crushed route')}
- if(to.c56Mirage){let mk=`${g.round}:${h}:${key(x,y)}`;if(!P().miragePaid[mk]){n++;why.push('enter Mirage');P().miragePending=mk}}
+ if(to.c56Mirage&&!to.enemyMirage1074){let mk=`${g.round}:${h}:${key(x,y)}`;if(!P().miragePaid[mk]){n++;why.push('enter Mirage');P().miragePending=mk}}
  return {n,why};
 }
 function installMovement(){for(const [name,hfn] of [['move',()=> 'Aldric'],['moveLyra',()=> 'Lyra'],['moveSeraphine',()=> 'Seraphine'],['runtimeHeroMove',()=>controlledHero()]]){let base=window[name];if(typeof base!=='function'||String(base).includes('PAR3360_MOVE'))continue;window[name]=function(x,y){/* PAR3360_MOVE */let h=hfn(),p0=heroPos(h),a0=heroActionCount(h),s=moveSurcharge(h,x,y);if(s.n&&a0<1+s.n){P().miragePending=null;logP(`${heroDisplayName(h)} needs ${1+s.n} Actions to Move (${s.why.join(', ')}).`);render();return false}let r=base.apply(this,arguments),p1=heroPos(h),moved=p0.x!==p1.x||p0.y!==p1.y;if(moved&&s.n){spendHeroActions(h,s.n);if(P().miragePending){P().miragePaid[P().miragePending]=true;P().miragePending=null}logP(`${heroDisplayName(h)} spends ${s.n} additional Action${s.n===1?'':'s'} for ${s.why.join(' + ')}.`);render();try{mpScheduleState()}catch(_){}}else P().miragePending=null;return r}}

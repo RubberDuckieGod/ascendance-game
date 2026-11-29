@@ -832,6 +832,7 @@ button:active:not(:disabled){transform:translateY(1px)}
 </style>
 
 <script src="/battlefield-support-v1071.js?v=1071"></script>
+<link rel="stylesheet" href="mobile-v1074.css?v=1074"/>
 </head>
 <body>
 <div class="lobbyOverlay" id="gameLobby">
@@ -1370,7 +1371,7 @@ function playAldricMultiCard(c){
    let d=chooseAldricDestination(c.name);if(!d)return;let t=g.tiles[key(d.x,d.y)],e=chooseEnemyAtTile(t,c.name);if(!e){log(`${c.name}: destination must contain an Enemy.`);return}
    g.actions-=c.cost;g.difficultPrepared=false;enterHeroLocation('Aldric',d.x,d.y,c.name);
    let dmg=aldricCardAttack(e,c.name),dead=e.hp<=0;
-   if(dmg>0&&!dead){let ns=neighbors(d.x,d.y).filter(n=>g.tiles[key(n.x,n.y)]);if(ns.length&&confirm(`${c.name}: move ${e.name} to a connected Location?`)){let raw=prompt(ns.map((x,i)=>`${i+1}. ${g.tiles[key(x.x,x.y)].name}`).join('\n'));let n=parseInt(raw,10)-1;if(ns[n]){if(preventLocationForcedMove(t,c.name)){log(`${c.name}: ${e.name} remains in ${t.name}.`)}else{t.enemies=t.enemies.filter(x=>x!==e);let nt=g.tiles[key(ns[n].x,ns[n].y)];nt.enemies=nt.enemies||[];nt.enemies.push(e);log(`${c.name}: ${e.name} moved to ${nt.name}.`);if(c.name==='Shield Charge'&&confirm(`Follow ${e.name} to ${nt.name}?`))enterHeroLocation('Aldric',ns[n].x,ns[n].y,'Shield Charge follow')}}}}
+   if(dmg>0&&!dead){let ns=neighbors(d.x,d.y).filter(n=>g.tiles[key(n.x,n.y)]);if(ns.length&&confirm(`${c.name}: move ${e.name} to a connected Location?`)){let raw=prompt(ns.map((x,i)=>`${i+1}. ${g.tiles[key(x.x,x.y)].name}`).join('\n'));let n=parseInt(raw,10)-1;if(ns[n]){if(preventLocationForcedMove(t,c.name)){log(`${c.name}: ${e.name} remains in ${t.name}.`)}else if(ascEnemyRuntime1074.forceEnemy(e,key(ns[n].x,ns[n].y),'Aldric')){let nt=g.tiles[key(ns[n].x,ns[n].y)];log(`${c.name}: ${e.name} moved to ${nt.name}.`);if(c.name==='Shield Charge'&&confirm(`Follow ${e.name} to ${nt.name}?`))enterHeroLocation('Aldric',ns[n].x,ns[n].y,'Shield Charge follow')}}}}
  }
  else if(c.name==='Rally'){
    // Roster-driven: choose up to 2 actual in-game Heroes in Aldric's Location, including Aldric.
@@ -1397,7 +1398,7 @@ function playAldricMultiCard(c){
      let ns=neighbors(p.x,p.y).filter(n=>g.tiles[key(n.x,n.y)]);
      if(ns.length&&confirm(`Coordinated Strike: ${e.name} took damage. Move it to a connected Location?`)){
        let raw=prompt(ns.map((x,i)=>`${i+1}. ${g.tiles[key(x.x,x.y)].name}`).join('\n'));let n=parseInt(raw,10)-1;
-       if(ns[n]){let q=findE(e);if(q){q.t.enemies=q.t.enemies.filter(x=>x!==e);let nt=g.tiles[key(ns[n].x,ns[n].y)];nt.enemies=nt.enemies||[];nt.enemies.push(e);log(`Coordinated Strike: ${e.name} moved to ${nt.name}.`)}}
+       if(ns[n]){let q=findE(e);if(q&&ascEnemyRuntime1074.forceEnemy(e,key(ns[n].x,ns[n].y))){let nt=g.tiles[key(ns[n].x,ns[n].y)];log(`Coordinated Strike: ${e.name} moved to ${nt.name}.`)}}
      }
    }
  }
@@ -1606,7 +1607,7 @@ function removeOneHarmful(hero){let bad=['Burning','Poisoned','Stunned','Rooted'
 function enemyDamagedHeroThisRound(e){return e&&e.damagedHeroRound===g.round}
 function enemyIsUnholy(e){let z=((e?.type||'')+' '+(e?.name||'')+' '+((e?.traits||[]).join(' '))).toLowerCase();return /undead|demon|corrupted/.test(z)}
 function chooseHarmfulHeroAtSeraphine(label){let choices=partyHeroes().filter(h=>!heroDefeated(h)).filter(h=>{let p=heroPos(h);return p.x===g.seraphine.x&&p.y===g.seraphine.y&&negativeHeroConditions().some(c=>heroHasCondition(h,c))});return chooseHeroFromList(choices,label)}
-function seraphinePushEnemy(e,label){let q=findE(e);if(!q)return false;let ns=neighbors(q.x,q.y).filter(n=>g.tiles[key(n.x,n.y)]);if(!ns.length)return false;let raw=prompt(`${label}: move ${e.name} to which connected Location?\n`+ns.map((n,i)=>`${i+1}. ${g.tiles[key(n.x,n.y)].name}`).join('\n'));if(raw===null)return false;let n=ns[parseInt(raw,10)-1];if(!n)return false;if(preventLocationForcedMove(q.t,label))return false;q.t.enemies=q.t.enemies.filter(x=>x!==e);let nt=g.tiles[key(n.x,n.y)];nt.enemies=nt.enemies||[];nt.enemies.push(e);log(`${label}: ${e.name} moved to ${nt.name}.`);return true}
+function seraphinePushEnemy(e,label){let q=findE(e);if(!q)return false;let ns=neighbors(q.x,q.y).filter(n=>g.tiles[key(n.x,n.y)]);if(!ns.length)return false;let raw=prompt(`${label}: move ${e.name} to which connected Location?\n`+ns.map((n,i)=>`${i+1}. ${g.tiles[key(n.x,n.y)].name}`).join('\n'));if(raw===null)return false;let n=ns[parseInt(raw,10)-1];if(!n)return false;if(preventLocationForcedMove(q.t,label))return false;if(window.ascEnemyRuntime1074?.ready()){if(!ascEnemyRuntime1074.forceEnemy(e,key(n.x,n.y),'Seraphine'))return false}else{q.t.enemies=q.t.enemies.filter(x=>x!==e);let dest=g.tiles[key(n.x,n.y)];(dest.enemies??=[]).push(e)}let nt=g.tiles[key(n.x,n.y)];log(`${label}: ${e.name} moved to ${nt.name}.`);return true}
 function playSeraphineCard(c){if(heroDefeated('Seraphine')){log('Seraphine is Downed and cannot play Hero cards.');return}if(controlledHero()!=='Seraphine'||g.phase!=='Hero Phase'||g.seraphine.actions<c.cost||busy()||c.speed!=='Action')return;let e,res;
  let attackNames=['Blessed Strike','Shield Bash','Smite Evil','Cleansing Blow','Divine Smite','Hammer of Judgment','Holy Retribution','Avenging Light'];
  if(attackNames.includes(c.name)){
@@ -2283,6 +2284,7 @@ function enemyAttackStyle1072(e){
  return enemyRange1071(e)>0?'ranged':'melee';
 }
 function enemyRangeLabel1072(e){const style=enemyAttackStyle1072(e),range=enemyRange1071(e);return style==='reach'?'Melee · Reach '+range:style==='mixed'?'Melee/Ranged · Range '+range:style==='ranged'?'Ranged · Range '+range:'Melee'}
+function enemyAttackStatLabel1074(e,data={}){const printed=String(data.attackText||data.attack||'').split('/').map(Number),base=Number(effAttack(e))||0;return printed.length===2&&printed.every(Number.isFinite)?'Melee '+base+' · Ranged '+Math.max(0,base+printed[1]-printed[0]):String(base)}
 function enemyRangeBadge1071(e){const style=enemyAttackStyle1072(e);return `<span class="enemyRange1071${style==='ranged'||style==='mixed'?' isRanged1071':''}">${enemyRangeLabel1072(e)}</span>`}
 function enemyText1071(value){return String(Array.isArray(value)?value.join('; '):value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 function enemyMapRangeBadge1073(e){
@@ -2328,7 +2330,7 @@ function showEnemy(e){
  const detail=(label,value)=>`<div class="enemyDetail1071"><b>${label}</b><div class="enemyDetailText1071">${enemyText1071(value)}</div></div>`;
  const behavior=String(data.behaviorText||e.behaviorText||'').trim(),profile=e.behavior||data.behavior||'Enemy';
  const behaviorHtml=behavior?`<ul class="enemyBehaviorList1072">${behavior.split(/\s*;\s*/).filter(Boolean).map(text=>`<li>${enemyText1071(text.charAt(0).toUpperCase()+text.slice(1))}</li>`).join('')}</ul>`:'<div>No behavior instructions supplied.</div>';
- $('#enemyStats').innerHTML=`<div class="enemyDetail1071">${enemyRangeBadge1071(e)}${id&&/^E\d{3}$/.test(id)?' · '+enemyText1071(id):''}${e.difficulty||data.difficulty?' · '+enemyText1071(e.difficulty||data.difficulty):''}</div><div>Health <b>${enemyText1071(e.hp)}/${enemyText1071(e.max??e.maxHp??data.hp??e.hp)}</b></div><div>Armor <b>${enemyText1071(effArmor(e))}</b></div><div>Attack <b>${enemyText1071(effAttack(e))}</b></div><div>Move <b>${enemyText1071(e.move??data.move??0)}</b></div><div>Range <b>${range>0?range+' connection'+(range===1?'':'s'):'0 · same Location'}</b></div><div>Type <b>${enemyText1071(e.enemyType||data.enemyType||'Enemy')}</b></div>${detail('Location',p?.t?.name||'Unknown')}<div class="enemyDetail1071"><b>Behavior · ${enemyText1071(profile)}</b>${behaviorHtml}${behavior?'<div class="enemyReference1072">Printed behavior · v10.59</div>':''}</div>${data.rangeText||e.rangeText?detail('Attack reach',data.rangeText||e.rangeText):''}${detail('Traits',e.traits?.length?e.traits:data.traits||'None')}${detail('Abilities',e.abilities?.length?e.abilities:data.abilities||'No special abilities.')}<div class="enemyDetail1071"><b>Conditions</b>${(e.conditions||[]).length?enemyConditionHtml(e.conditions):'None'}</div>`;
+ $('#enemyStats').innerHTML=`<div class="enemyDetail1071">${enemyRangeBadge1071(e)}${id&&/^E\d{3}$/.test(id)?' · '+enemyText1071(id):''}${e.difficulty||data.difficulty?' · '+enemyText1071(e.difficulty||data.difficulty):''}</div><div>Health <b>${enemyText1071(e.hp)}/${enemyText1071(e.max??e.maxHp??data.hp??e.hp)}</b></div><div>Armor <b>${enemyText1071(effArmor(e))}</b></div><div>Attack <b>${enemyText1071(enemyAttackStatLabel1074(e,data))}</b></div><div>Move <b>${enemyText1071(e.move??data.move??0)}</b></div><div>Range <b>${range>0?range+' connection'+(range===1?'':'s'):'0 · same Location'}</b></div><div>Type <b>${enemyText1071(e.enemyType||data.enemyType||'Enemy')}</b></div>${detail('Location',p?.t?.name||'Unknown')}${detail('Activation limit','One normal Attack per activation. Extra Attacks or activations require an explicit ability, card, or Quest rule. Attack is the combat stat, not a count of Attacks.')}<div class="enemyDetail1071"><b>Behavior · ${enemyText1071(profile)}</b>${behaviorHtml}${behavior?'<div class="enemyReference1072">Printed behavior · v10.59</div>':''}</div>${data.rangeText||e.rangeText?detail('Attack reach',data.rangeText||e.rangeText):''}${detail('Traits',e.traits?.length?e.traits:data.traits||'None')}${detail('Abilities',e.abilities?.length?e.abilities:data.abilities||'No special abilities.')}<div class="enemyDetail1071"><b>Conditions</b>${(e.conditions||[]).length?enemyConditionHtml(e.conditions):'None'}</div>`;
  panel.onkeydown=enemyInspectionEscape1072;
  wireEnemyConditionHovers(panel);
 }
@@ -2345,6 +2347,7 @@ function mpConnected(){return !!mpChannel||!!mpSocket}
 function mpCanControl(hero){return !mpConnected()||mpRole===hero}
 function mpSetStatus(txt){let e=$('#mpStatus');if(e)e.textContent=txt}
 function mpSend(type,data={}){
+ if(window.ascEnemyImmediateWorker1074&&!/^ENEMY_(?:ACTIVATION_(?:RESULT|ERROR)|CHOICE_(?:REQUEST|RESPONSE))1074$/.test(type))return;
  if(window.ascQuestTransition33626?.suppressesWire?.(type))return false;
  // 3.32.2: keep the historical caller contract, but retire direct whole-STATE writes on the wire.
  // Existing wrappers still see STATE and can flush their canonical ledgers first; the base transport
@@ -3506,8 +3509,8 @@ function attack(){
  checkQ003Objective();render();mpScheduleState();
 }
 function cardDestinations(){return neighbors(g.hero.x,g.hero.y).filter(n=>g.tiles[key(n.x,n.y)])}
-function optionalHeroMove(label){let ns=cardDestinations();if(!ns.length)return;let n=parseInt(prompt(`${label}: choose Location (Cancel to stay)\n`+ns.map((x,i)=>`${i+1}. ${g.tiles[key(x.x,x.y)].name}`).join('\n')),10)-1;if(ns[n]){let d=ns[n];g.hero={x:d.x,y:d.y};log(`${label}: Aldric moves to ${cur().name}.`);render()}}
-function playCard(card,e,handCard){let cost=handCard?handCard.cost:1;if(g.phase!=='Hero Phase'||g.actions<cost||!livingEnemies(cur()).includes(e))return;g.actions-=cost;g.difficultPrepared=false;let divine=g.divineBlessing_Aldric||0;g.divineBlessing_Aldric=0;let exposed=hasCond(e,'Exposed'),attackValue=aldricBaseAttackValue()+(g.inspired?1:0)+divine+(exposed?1:0)+(g.shadowSignal&&exposed?1:0);let dmg=Math.max(1,attackValue-effArmor(e));if(globalThis.ascStatusRules33627)dmg=ascStatusRules33627.damage(e,dmg);else e.hp=Math.max(0,e.hp-dmg);log(`CARD ${card}: Attack ${attackValue} − ${e.name} Armor ${effArmor(e)} = ${dmg} damage.${exposed?' Exposed +1 Attack.':''}${g.shadowSignal&&exposed?' Shadow Signal +1 Attack.':''}`);if(exposed)consumeExposed(e);let dead=e.hp<=0;if(card==='Pommel Strike'&&!dead&&dmg>0){addCond(e,'Stunned')}if(card==='Defensive Slash'){g.armorBuff=Math.max(g.armorBuff||0,1);log('Defensive Slash: Aldric gains +1 Armor until the start of his next turn.')}shadowSignalDefeatDraw('Aldric',exposed,dead);if(dead){g.kills++;cur().enemies=cur().enemies.filter(x=>x!==e);if(selected===e){selected=null;$('#enemyPanel').classList.add('hidden')}log(`${e.name} defeated. Kill Count: ${g.kills}.`);q001AfterEnemyDefeat()}render();if(card==='Shield Bash'&&!dead&&dmg>0&&confirm(`Move ${e.name} to a connected Location?`)){let ns=cardDestinations();let n=parseInt(prompt(ns.map((x,i)=>`${i+1}. ${g.tiles[key(x.x,x.y)].name}`).join('\n')),10)-1;if(ns[n]){cur().enemies=cur().enemies.filter(x=>x!==e);let t=g.tiles[key(ns[n].x,ns[n].y)];t.enemies=t.enemies||[];t.enemies.push(e);log(`Shield Bash moves ${e.name} to ${t.name}.`);render()}}if(card==='Longsword Strike'&&dead&&confirm('Move Aldric to a connected Location?'))optionalHeroMove('Longsword Strike');if(handCard){discardHeroCard(handCard);log(`${card} resolves and enters Aldric's discard pile.`);render()}}
+function optionalHeroMove(label){let ns=cardDestinations();if(!ns.length)return;let n=parseInt(prompt(`${label}: choose Location (Cancel to stay)\n`+ns.map((x,i)=>`${i+1}. ${g.tiles[key(x.x,x.y)].name}`).join('\n')),10)-1;if(ns[n]){let d=ns[n];enterHeroLocation('Aldric',d.x,d.y,label);render()}}
+function playCard(card,e,handCard){let cost=handCard?handCard.cost:1;if(g.phase!=='Hero Phase'||g.actions<cost||!livingEnemies(cur()).includes(e))return;g.actions-=cost;g.difficultPrepared=false;let divine=g.divineBlessing_Aldric||0;g.divineBlessing_Aldric=0;let exposed=hasCond(e,'Exposed'),attackValue=aldricBaseAttackValue()+(g.inspired?1:0)+divine+(exposed?1:0)+(g.shadowSignal&&exposed?1:0);let dmg=Math.max(1,attackValue-effArmor(e));if(globalThis.ascStatusRules33627)dmg=ascStatusRules33627.damage(e,dmg);else e.hp=Math.max(0,e.hp-dmg);log(`CARD ${card}: Attack ${attackValue} − ${e.name} Armor ${effArmor(e)} = ${dmg} damage.${exposed?' Exposed +1 Attack.':''}${g.shadowSignal&&exposed?' Shadow Signal +1 Attack.':''}`);if(exposed)consumeExposed(e);let dead=e.hp<=0;if(card==='Pommel Strike'&&!dead&&dmg>0){addCond(e,'Stunned')}if(card==='Defensive Slash'){g.armorBuff=Math.max(g.armorBuff||0,1);log('Defensive Slash: Aldric gains +1 Armor until the start of his next turn.')}shadowSignalDefeatDraw('Aldric',exposed,dead);if(dead){g.kills++;cur().enemies=cur().enemies.filter(x=>x!==e);if(selected===e){selected=null;$('#enemyPanel').classList.add('hidden')}log(`${e.name} defeated. Kill Count: ${g.kills}.`);q001AfterEnemyDefeat()}render();if(card==='Shield Bash'&&!dead&&dmg>0&&confirm(`Move ${e.name} to a connected Location?`)){let ns=cardDestinations();let n=parseInt(prompt(ns.map((x,i)=>`${i+1}. ${g.tiles[key(x.x,x.y)].name}`).join('\n')),10)-1;if(ns[n]&&ascEnemyRuntime1074.forceEnemy(e,key(ns[n].x,ns[n].y),'Aldric')){let t=g.tiles[key(ns[n].x,ns[n].y)];log(`Shield Bash moves ${e.name} to ${t.name}.`);render()}}if(card==='Longsword Strike'&&dead&&confirm('Move Aldric to a connected Location?'))optionalHeroMove('Longsword Strike');if(handCard){discardHeroCard(handCard);log(`${card} resolves and enters Aldric's discard pile.`);render()}}
 function resolveHeroAttack(e){
  if(g.actions<=0||!livingEnemies(cur()).includes(e))return;
  g.difficultPrepared=false;
@@ -3673,7 +3676,7 @@ const _healHeroBy_3142=healHeroBy;healHeroBy=function(hero,n,label){let before=h
 let questResolutionEpoch3283=0;
 async function endTurn(){
  const roundEpoch3283=questResolutionEpoch3283; // 3.28.4: terminal Quest resolution invalidates the active round even when g is reset in place.
- g.difficultPrepared=false;expireTimedExposed();g.phase='World Phase';render();let es=[];Object.values(g.tiles).forEach(t=>livingEnemies(t).forEach(en=>es.push(en)));
+ g.difficultPrepared=false;expireTimedExposed();g.phase='World Phase';render();if(window.ascEnemyRuntime1074?.ready())await ascEnemyRuntime1074.phaseStart();let es=[];Object.values(g.tiles).forEach(t=>livingEnemies(t).forEach(en=>es.push(en)));
  for(let en of es){let p=findE(en);if(!p)continue;
   en.activatedRound=g.round;
   const statusStart33627=window.ascStatus33627.enemyStart(en,p);
@@ -3681,7 +3684,7 @@ async function endTurn(){
   if(!statusStart33627.alive)continue;
   if(statusStart33627.standing){log(`${en.name} spends its Action to Stand.`);continue}
   if(statusStart33627.stunned){log(`${en.name} is Stunned and cannot activate.`);continue}
-  enemyStartActivation322(en,p);
+  if(window.ascEnemyRuntime1074?.ready()&&ascEnemyRuntime1074.handles(en))await ascEnemyRuntime1074.begin(en);else enemyStartActivation322(en,p);
   if(q002EnemyWagonRaid(en,p)){render();await new Promise(r=>setTimeout(r,150));continue}
   if(q001GoblinAttacksVillager(en,p)){if(questResolutionEpoch3283!==roundEpoch3283)return;render();await new Promise(r=>setTimeout(r,150));if(questResolutionEpoch3283!==roundEpoch3283)return;continue}
   // 3.25.59 Q002: Goblins prioritize active Wagons before Heroes.
@@ -3719,6 +3722,7 @@ async function endTurn(){
       if(!window.ascBattlefieldSupport1071.engaged(g,p.x,p.y)){render();await new Promise(r=>setTimeout(r,150));continue;}
     }
   }
+  if(window.ascEnemyRuntime1074?.ready()&&ascEnemyRuntime1074.handles(en)){await ascEnemyRuntime1074.activate(en,{started:true,statusAlreadyStarted:true});continue}
   let target=window.ascBattlefieldSupport1071.target(g,p.x,p.y)||chooseEnemyTarget(en,p.x,p.y);if(!target)continue;log(`${en.name} selects ${target.name} as its target.`);
   let effectiveEnemyRange=en.range+q003EnemyRange(en),d=distance(p.x,p.y,target.x,target.y),m=Math.max(0,en.move-q003EnemyMovePenalty(en)-((en.locationMovePenaltyRound===g.round)?(en.locationMovePenalty||0):0)-(hasCond(en,'Slowed')?1:0));
   if(enemyEngagedAt(p.x,p.y)&&d>effectiveEnemyRange){
@@ -3799,8 +3803,9 @@ async function endTurn(){
   }
   enemyEndActivation322(en,p,target);
   render();await new Promise(r=>setTimeout(r,150));
-  }finally{if(questResolutionEpoch3283===roundEpoch3283)window.ascStatus33627.enemyEnd(en,p);render()}
+  }finally{if(questResolutionEpoch3283===roundEpoch3283){if(window.ascEnemyRuntime1074?.ready())await ascEnemyRuntime1074.finish(en);window.ascStatus33627.enemyEnd(en,p)}render()}
  }
+ if(window.ascEnemyRuntime1074?.ready())await ascEnemyRuntime1074.phaseEnd();
  checkQ001Objective();if(questResolutionEpoch3283!==roundEpoch3283)return;q001EndWorldPhase();if(questResolutionEpoch3283!==roundEpoch3283)return;checkQ002Objective();if(questResolutionEpoch3283!==roundEpoch3283)return;q002EndWorldPhase();if(questResolutionEpoch3283!==roundEpoch3283)return;checkQ003Objective();if(questResolutionEpoch3283!==roundEpoch3283)return;q003EndWorldPhase();if(questResolutionEpoch3283!==roundEpoch3283)return;genericQuestEndWorldPhase();if(questResolutionEpoch3283!==roundEpoch3283)return;
  if(partyAllDefeated()){if(typeof window.victoryExplorationActive3352==='function'&&window.victoryExplorationActive3352()){log('VICTORY EXPLORATION ENDS: all participating Heroes are at 0 Health. The completed Quest remains Completed; normal Hero death/replacement rules apply.');g.phase='End Phase';try{if(typeof proceedAfterQuest32920==='function')proceedAfterQuest32920();else if(g.campaign)g.campaign.downtime=true}catch(_){if(g.campaign)g.campaign.downtime=true}}else g.phase='Defeat'}else{g.phase='End Phase';render();log('END PHASE: unused Hero Actions are lost.');if(isPartyHero('Aldric'))g.actions=0;if(isPartyHero('Lyra'))g.lyra.actions=0;if(isPartyHero('Seraphine'))g.seraphine.actions=0;for(const h of partyHeroes())if(isRuntimeHero(h))runtimeHeroState(h).actions=0;render();g.round++;g.phase='Hero Phase';let perHeroStart33621=(typeof mpMode!=='undefined'&&mpMode==='remote'&&typeof mpConnected==='function'&&mpConnected());if(isPartyHero('Aldric'))g.actions=perHeroStart33621?0:3;if(isPartyHero('Lyra'))g.lyra.actions=perHeroStart33621?0:3;if(isPartyHero('Seraphine'))g.seraphine.actions=perHeroStart33621?0:3;g.lyra.opportunistUsedThisTurn=false;g.lyra.difficultPrepared=false;g.lyra.travelersCharmUsed=false;g.activeHero=(partyHeroes()[0]||g.activeHero||'Aldric');g.armorBuff=0;g.holdLine=false;g.unyielding=false;g.lastBastion=false;if(g.rallyInspiredGranted?.Seraphine)removeHeroCondition('Seraphine','Inspired');g.rallyInspiredGranted={};g.inspired=false;if(g.holdFastInspiredGranted?.Seraphine)removeHeroCondition('Seraphine','Inspired');g.holdFast=false;g.holdFastHeroes=[];g.holdFastMoveProtected={};g.holdFastInspiredGranted={};g.shieldEscort=false;g.lyra.inspired=false;g.lyra.vanishUntargetable=false;g.shadowSignal=false;g.shadowSignalDefeatDrawUsed=false;if(g.seraphine.inspiredGranted?.Seraphine)removeHeroCondition('Seraphine','Inspired');g.seraphine.inspiredGranted={};g.seraphine.attackedSinceTurn=false;g.seraphine.difficultPrepared=false;g.seraphine.blessedAttack=0;g.divineBlessing_Aldric=0;g.divineBlessing_Lyra=0;if(!perHeroStart33621){if(isPartyHero('Aldric'))drawHeroCards(2);if(isPartyHero('Lyra'))drawLyraCards(2);if(isPartyHero('Seraphine'))drawSeraphineCards(2)}for(const h of partyHeroes()){if(isRuntimeHero(h)){let s=runtimeHeroState(h);s.actions=perHeroStart33621?0:3;s.difficultPrepared=false;if(!perHeroStart33621)drawHeroRuntimeCards(h,2)}}let ph=partyHeroes().join(', ');if(perHeroStart33621)log(`Round ${g.round} begins. Choose activation order; each Hero draws and gains 3 Actions when their own turn starts.`);else{log(`DRAW STEP: ${ph} draw 2 cards each.`);log(`Round ${g.round} begins. ${ph} gain 3 Actions each.`)}}render()
 }
@@ -3850,7 +3855,7 @@ function genericExtraSupport(h,c){
 function drawCardsForHero(h,n){if(h==='Aldric')drawHeroCards(n);else if(h==='Lyra')drawLyraCards(n);else if(h==='Seraphine')drawSeraphineCards(n);else drawHeroRuntimeCards(h,n)}
 function extraLegalEnemyTargets(h,c){let s=runtimeHeroState(h),txt=String(c.range||''),max=txt.match(/(\d+)/),r=max?Number(max[1]):(txt.toLowerCase().includes('connected')?1:0),out=[];Object.entries(g.tiles).forEach(([k,t])=>{let [x,y]=k.split(',').map(Number),dist=graphDistance(s.x,s.y,x,y);if(dist<=r)livingEnemies(t).forEach(en=>out.push({en,t,dist,x,y}))});return out}
 function chooseExtraLocation(h,c,requireEnemies=true){let s=runtimeHeroState(h),txt=String(c.range||''),max=txt.match(/(\d+)/),r=max?Number(max[1]):(txt.toLowerCase().includes('connected')?1:0),opts=[];Object.entries(g.tiles).forEach(([k,t])=>{let [x,y]=k.split(',').map(Number),dist=graphDistance(s.x,s.y,x,y);if(dist<=r&&(!requireEnemies||livingEnemies(t).length))opts.push({t,x,y,dist})});if(!opts.length){log(`${c.name}: no legal Location target.`);return null}if(opts.length===1)return opts[0];let raw=prompt(`${c.name}: choose Location\n`+opts.map((q,i)=>`${i+1}. ${q.t.name} — ${livingEnemies(q.t).length} enemies`).join('\n'));return opts[parseInt(raw,10)-1]||null}
-function moveDamagedEnemyPrompt(h,c,damaged,maxMoves=1){let s=runtimeHeroState(h),available=damaged.filter(q=>q.en.hp>0);for(let m=0;m<maxMoves&&available.length;m++){let q;if(available.length===1)q=available[0];else{let raw=prompt(`${c.name}: choose damaged Enemy to move${m?' (optional)':''}\n`+available.map((x,i)=>`${i+1}. ${x.en.name} — ${x.t.name}`).join('\n')+(m?'\n0. Done':''));if(m&&parseInt(raw,10)===0)break;q=available[parseInt(raw,10)-1]}if(!q)break;let [ex,ey]=tileXY(q.t),ns=neighbors(ex,ey).filter(n=>g.tiles[key(n.x,n.y)]);if(ns.length){let raw=prompt(`${c.name}: move ${q.en.name} to\n`+ns.map((n,i)=>`${i+1}. ${g.tiles[key(n.x,n.y)].name}`).join('\n'));let n=ns[parseInt(raw,10)-1];if(n){q.t.enemies=q.t.enemies.filter(e=>e!==q.en);g.tiles[key(n.x,n.y)].enemies.push(q.en);log(`${c.name}: ${q.en.name} moved to ${g.tiles[key(n.x,n.y)].name}.`)}}available=available.filter(x=>x!==q)}}
+function moveDamagedEnemyPrompt(h,c,damaged,maxMoves=1){let s=runtimeHeroState(h),available=damaged.filter(q=>q.en.hp>0);for(let m=0;m<maxMoves&&available.length;m++){let q;if(available.length===1)q=available[0];else{let raw=prompt(`${c.name}: choose damaged Enemy to move${m?' (optional)':''}\n`+available.map((x,i)=>`${i+1}. ${x.en.name} — ${x.t.name}`).join('\n')+(m?'\n0. Done':''));if(m&&parseInt(raw,10)===0)break;q=available[parseInt(raw,10)-1]}if(!q)break;let [ex,ey]=tileXY(q.t),ns=neighbors(ex,ey).filter(n=>g.tiles[key(n.x,n.y)]);if(ns.length){let raw=prompt(`${c.name}: move ${q.en.name} to\n`+ns.map((n,i)=>`${i+1}. ${g.tiles[key(n.x,n.y)].name}`).join('\n'));let n=ns[parseInt(raw,10)-1];if(n&&ascEnemyRuntime1074.forceEnemy(q.en,key(n.x,n.y),h)){log(`${c.name}: ${q.en.name} moved to ${g.tiles[key(n.x,n.y)].name}.`)}}available=available.filter(x=>x!==q)}}
 function tileXY(t){for(const [k,v] of Object.entries(g.tiles))if(v===t)return k.split(',').map(Number);return [0,0]}
 function resolveExtraAttackCard(h,c){let s=runtimeHeroState(h),bonus=Number((c.rules.match(/\+(\d+) Attack/i)||[])[1]||0),ignore=Number((c.rules.match(/Ignore (\d+) Armor/i)||[])[1]||0);if(/ignore all Armor/i.test(c.rules))ignore=99;let target=String(c.target||''),rules=String(c.rules||''),qs=[];
  if(/All Enemies/i.test(target)){if(/in (?:\w+'s|your) Location/i.test(rules)||/Your Location/i.test(c.range||'')){let t=g.tiles[key(s.x,s.y)];qs=livingEnemies(t).map(en=>({en,t,dist:0}))}else qs=extraLegalEnemyTargets(h,c)}
@@ -4025,7 +4030,7 @@ function resolveExtraNonAttack(h,c){let st=runtimeHeroState(h),id=c.id;
  if(id==='H004-013'){let who=chooseHeroHere(h,false,c.name+': choose allied Hero');if(who){let q=isRuntimeHero(who)?runtimeHeroState(who):(who==='Lyra'?g.lyra:who==='Seraphine'?g.seraphine:g);q.nextAttackBonus=(q.nextAttackBonus||0)+1}return true}
  if(id==='H004-014'){heroesAt(h,true).forEach(who=>{let q=isRuntimeHero(who)?runtimeHeroState(who):(who==='Lyra'?g.lyra:who==='Seraphine'?g.seraphine:g);q.nextCardDiscount=1});st.arcaneUntilRound=g.round+1;return true}
  if(['H003-015','H004-015','H005-015','H007-015','H008-016','H009-015','H010-015','H010-016'].includes(id)){moveExtraByCard(h,c,/up to 2/i.test(c.rules)?2:1,true);if(id==='H010-016'||id==='H009-016')st.nextAttackBonus=(st.nextAttackBonus||0)+1;return true}
- if(id==='H004-016'||id==='H003-016'){let ally=chooseHeroHere(h,false,c.name+': choose ally');let before=heroPos(h);moveExtraByCard(h,c,1,true);if(ally){let p=heroPos(h);if(isRuntimeHero(ally)){runtimeHeroState(ally).x=p.x;runtimeHeroState(ally).y=p.y}else if(ally==='Aldric'){g.hero.x=p.x;g.hero.y=p.y}else{g[ally.toLowerCase()].x=p.x;g[ally.toLowerCase()].y=p.y}log(`${heroDisplayName(ally)} moves with ${heroDisplayName(h)}.`)}return true}
+ if(id==='H004-016'||id==='H003-016'){let ally=chooseHeroHere(h,false,c.name+': choose ally');let before=heroPos(h);moveExtraByCard(h,c,1,true);if(ally){let p=heroPos(h);if(p.x!==before.x||p.y!==before.y)enterHeroLocation(ally,p.x,p.y,c.name)}return true}
  return false}
 const _playExtraCard318=playExtraCard;playExtraCard=function(c){let h=controlledHero(),st=runtimeHeroState(h);if(!st)return;if(c.speed==='Reaction'){log(`${c.name}: Reaction is available automatically during its printed trigger window.`);return}if(c.category==='Attack')return _playExtraCard318(c);if(g.phase!=='Hero Phase'||busy())return;let cost=c.cost;if(h==='Vaelis'&&/Spell/i.test(c.traits||'')&&st.playedSpellRound!==g.round)cost=Math.max(1,cost-1);if(st.nextCardDiscount)cost=Math.max(0,cost-st.nextCardDiscount);if(st.actions<cost)return;if(!resolveExtraNonAttack(h,c))return _playExtraCard318(c);st.actions-=cost;if(st.nextCardDiscount)st.nextCardDiscount=0;if(h==='Vaelis'&&/Spell/i.test(c.traits||''))st.playedSpellRound=g.round;discardExtraCard(h,c);if(h==='Elara'&&c.category==='Support'&&st.supportInnateRound!==g.round){st.supportInnateRound=g.round;let who=chooseHeroHere(h,true,'Divine Grace: choose Hero to recover 1 Health');if(who)healHeroBy(who,1,'Divine Grace')}if(h==='Cassian'&&c.category==='Support'&&st.supportInnateRound!==g.round){st.supportInnateRound=g.round;let who=chooseHeroHere(h,false,'Rousing Verse: choose another Hero');if(who)addHeroCondition(who,'Inspired')}log(`${c.name} resolves and enters ${h}'s discard pile.`);render();mpScheduleState()}
 
@@ -5402,7 +5407,7 @@ mpEnsureLocalHero3256=function(){
     let h=chooseHeroFromList(eligible,'Coordinated Strike: choose allied Hero');if(!h)return;
     let p=heroPos(h),t=g.tiles[key(p.x,p.y)],e=chooseEnemyAtTile(t,`Coordinated Strike — ${heroDisplayName(h)}`);if(!e){log(`Coordinated Strike: ${heroDisplayName(h)} has no Enemy in their Location.`);return}
     g.actions-=c.cost;let res=heroBasicAttackFor(h,e,'Coordinated Strike');
-    if(res.dmg>0&&!res.dead){let q=findE(e);if(q){let ns=neighbors(q.x,q.y);if(ns.length&&confirm(`Coordinated Strike: move ${e.name} to a connected Location?`)){let raw=prompt(ns.map((n,i)=>`${i+1}. ${g.tiles[key(n.x,n.y)].name}`).join('\n'));let n=ns[parseInt(raw,10)-1];if(n){q.t.enemies=q.t.enemies.filter(x=>x!==e);let nt=g.tiles[key(n.x,n.y)];nt.enemies=nt.enemies||[];nt.enemies.push(e);log(`Coordinated Strike: ${e.name} moved to ${nt.name}.`)}}}}
+    if(res.dmg>0&&!res.dead){let q=findE(e);if(q){let ns=neighbors(q.x,q.y);if(ns.length&&confirm(`Coordinated Strike: move ${e.name} to a connected Location?`)){let raw=prompt(ns.map((n,i)=>`${i+1}. ${g.tiles[key(n.x,n.y)].name}`).join('\n'));let n=ns[parseInt(raw,10)-1];if(n&&ascEnemyRuntime1074.forceEnemy(e,key(n.x,n.y))){let nt=g.tiles[key(n.x,n.y)];log(`Coordinated Strike: ${e.name} moved to ${nt.name}.`)}}}}
     discardHeroCard(c);log('Coordinated Strike resolves and enters Aldric’s discard pile.');render();mpScheduleState();
   };
 
@@ -5441,7 +5446,7 @@ mpEnsureLocalHero3256=function(){
     if(c?.id!=='H004-005')return _attackCard32521(h,c);
     let dest=chooseExtraLocation(h,{...c,target:'One Location'},false);if(!dest)return false;
     let candidates=[];for(const n of neighbors(dest.x,dest.y)){let t=g.tiles[key(n.x,n.y)];for(const en of livingEnemies(t))candidates.push({en,t,x:n.x,y:n.y})}
-    let moved=[];while(candidates.length&&moved.length<2){let raw=prompt(`Gravity Well: choose Enemy ${moved.length+1} of up to 2 to pull into ${dest.t.name}\n`+candidates.map((q,i)=>`${i+1}. ${q.en.name} — ${q.t.name}`).join('\n')+(moved.length?'\n0. Done':''));if(raw===null||parseInt(raw,10)===0)break;let q=candidates[parseInt(raw,10)-1];if(!q)continue;q.t.enemies=q.t.enemies.filter(x=>x!==q.en);dest.t.enemies=dest.t.enemies||[];dest.t.enemies.push(q.en);moved.push(q.en);candidates=candidates.filter(x=>x!==q);log(`Gravity Well: ${q.en.name} moved into ${dest.t.name}.`)}
+    let moved=[];while(candidates.length&&moved.length<2){let raw=prompt(`Gravity Well: choose Enemy ${moved.length+1} of up to 2 to pull into ${dest.t.name}\n`+candidates.map((q,i)=>`${i+1}. ${q.en.name} — ${q.t.name}`).join('\n')+(moved.length?'\n0. Done':''));if(raw===null||parseInt(raw,10)===0)break;let q=candidates[parseInt(raw,10)-1];if(!q)continue;if(!ascEnemyRuntime1074.forceEnemy(q.en,key(dest.x,dest.y),h)){candidates=candidates.filter(x=>x!==q);continue}moved.push(q.en);candidates=candidates.filter(x=>x!==q);log(`Gravity Well: ${q.en.name} moved into ${dest.t.name}.`)}
     if(!moved.length){log('Gravity Well: no Enemy was moved.');return true}
     let arcane=((dest.t.traits||[]).some(x=>/arcane/i.test(String(x)))||dest.t.arcaneSources32521?.length||((dest.t.arcaneUntilRound||0)>=g.round)||(g.arcaneWard3259?.locationKey===key(dest.x,dest.y)&&g.arcaneWard3259.triggers<3));
     for(const en of [...moved])if(en.hp>0)runtimeHeroAttackEnemy(h,c,{en,t:dest.t,dist:graphDistance(heroPos(h).x,heroPos(h).y,dest.x,dest.y)},arcane?1:0,0);
@@ -5698,7 +5703,7 @@ extraEnemyEntryReactionWindow=async function(en,p){let t=p?.t||g.tiles[key(p.x,p
      log(`${e.name} defeated by Aldric with ${card}.`);q001AfterEnemyDefeat();if(typeof checkQ003Objective==='function')checkQ003Objective();
    }
    render();
-   if(card==='Shield Bash'&&!dead&&dmg>0&&confirm(`Move ${e.name} to a connected Location?`)){let ns=cardDestinations();let n=parseInt(prompt(ns.map((x,i)=>`${i+1}. ${g.tiles[key(x.x,x.y)].name}`).join('\n')),10)-1;if(ns[n]){cur().enemies=cur().enemies.filter(x=>x!==e);let t=g.tiles[key(ns[n].x,ns[n].y)];t.enemies=t.enemies||[];t.enemies.push(e);log(`Shield Bash moves ${e.name} to ${t.name}.`);render()}}
+   if(card==='Shield Bash'&&!dead&&dmg>0&&confirm(`Move ${e.name} to a connected Location?`)){let ns=cardDestinations();let n=parseInt(prompt(ns.map((x,i)=>`${i+1}. ${g.tiles[key(x.x,x.y)].name}`).join('\n')),10)-1;if(ns[n]&&ascEnemyRuntime1074.forceEnemy(e,key(ns[n].x,ns[n].y),'Aldric')){let t=g.tiles[key(ns[n].x,ns[n].y)];log(`Shield Bash moves ${e.name} to ${t.name}.`);render()}}
    if(card==='Longsword Strike'&&dead&&confirm('Move Aldric to a connected Location?'))optionalHeroMove('Longsword Strike');
    if(handCard){discardHeroCard(handCard);log(`${card} resolves and enters Aldric's discard pile.`)}
    render();mpScheduleState();
@@ -8925,7 +8930,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
    const data={id:commandId3300(op),op,hero:mpRole,round:Number(roomTurn3300.round||g?.round||0),clientVersion:V,...extra};
    rawSend3300('TURN_COMMAND',data);diag3300('TURN_COMMAND_SENT_3300',data);return true;
  }
- function flushTurn3300(reason='sync'){
+ function flushTurn3300(reason='sync',completedSpend=false){
    if(window.ascApplyingRoom33621||window.ascQuestRewards33622?.resolving?.()||window.ascMechanics33621?.commandPending?.())return;
    if(!remote3300()||!roomTurn3300||!g||resolve3300||roomTurn3300.resolving||!adventureActive3300())return;
    if(Number(g.round||0)!==Number(roomTurn3300.round||0)){rawSend3300('REQUEST_TURN_STATE',{});return}
@@ -8935,7 +8940,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
    // does not own the current normal turn. WebSocket preserves message order.
    if(sig!==lastStatus3300){lastStatus3300=sig;sendCmd3300('STATUS',{pending,reason});roomTurn3300.pendingByHero[h]=pending}
    const guard33621=window.ascActionGuard33621;
-   if(!pending&&guard33621?.depth?.()>0)return; // a wrapped Action is still resolving; never snapshot a half-finished transaction.
+   if(!pending&&guard33621?.depth?.()>0&&!completedSpend)return; // a wrapped Action is still resolving; never snapshot a half-finished transaction.
    const auth=Number(roomTurn3300.actions?.[h]??localActions3300(h)),local=localActions3300(h),delta=local-auth;
    if(delta){
      const reactionAllowed=delta<0&&pending;
@@ -9047,6 +9052,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
  setInterval(()=>{if(remote3300()&&adventureActive3300()&&!roomTurn3300)rawSend3300('REQUEST_TURN_STATE',{})},1500);
  window.ascRoomTurn33618={
    online:()=>remote3300(),
+   commitSpent:(hero,reason='completed-card-payment')=>{if(hero!==mpRole)return false;const guard=window.ascActionGuard33621;if(guard?.depth?.()>0&&!guard.checkpoint?.(hero,reason))return false;flushTurn3300(reason,true);return true},
    state:()=>roomTurn3300?JSON.parse(JSON.stringify(roomTurn3300)):null,
    claim:()=>sendCmd3300('CLAIM_TURN',{reason:'manual-start'}),
    end:()=>sendCmd3300('PASS',{reason:'end-hero-turn',heldActions:localActions3300(mpRole)}),
@@ -9113,11 +9119,11 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
  function commandId3301(){cmd3301++;return `${mpRoom||'ROOM'}-R${g?.round||0}-${mpRole||'H'}-COMBAT-${Date.now().toString(36)}-${cmd3301.toString(36)}`}
  const sendBefore3301=mpSend;
  function flushCombat3301(reason='state-send'){
-   if(window.ascApplyingRoom33621||window.ascMechanics33621?.commandPending?.()||flushLock3301||!remote3301()||!g)return false;
-   const changes=diff3301(),weaponAttack33621=g.pendingWeaponAttack33621||null;if(!changes.length&&!weaponAttack33621)return false;
+   if(window.ascApplyingRoom33621||window.ascEnemyImmediateWorker1074||window.ascEnemyMoveTransaction1074||window.ascMechanics33621?.commandPending?.()||flushLock3301||!remote3301()||!g)return false;
+   const changes=diff3301(),weaponAttack33621=g.pendingWeaponAttack33621||null,enemyEvents1074=g.pendingEnemyEvents1074||[];if(!changes.length&&!weaponAttack33621&&!enemyEvents1074.length)return false;
    flushLock3301=true;
    try{
-     const data={id:commandId3301(),hero:mpRole,round:Number(g.round||0),clientVersion:V,reason,changes,weaponAttack33621};delete g.pendingWeaponAttack33621;
+     const data={id:commandId3301(),hero:mpRole,round:Number(g.round||0),clientVersion:V,reason,changes,weaponAttack33621,enemyEvents1074,sourceHash1074:globalThis.ascEnemyCatalog1074?.source.sha256};delete g.pendingWeaponAttack33621;delete g.pendingEnemyEvents1074;
      sendBefore3301.call(this,'COMBAT_COMMAND',data);
      diag3301('COMBAT_COMMAND_SENT_3301',{id:data.id,reason,round:data.round,changes});
      // Advance the local baseline immediately so repeated render/schedule calls cannot
@@ -9223,8 +9229,8 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
  function commandId(){cmd++;return `${mpRoom||'ROOM'}-R${g?.round||0}-${mpRole||'H'}-HERO-${Date.now().toString(36)}-${cmd.toString(36)}`}
  const sendBefore=mpSend;
  function flush(reason='sync'){
-   if(window.ascApplyingRoom33621||window.ascMechanics33621?.commandPending?.()||flushLock||!remote()||!g||resolving())return false;const changes=diff();if(!changes.length)return false;flushLock=true;
-   try{const data={id:commandId(),hero:mpRole,round:Number(g.round||0),clientVersion:V,reason,changes};sendBefore.call(this,'HERO_COMMAND',data);diag('HERO_COMMAND_SENT_3303',{id:data.id,round:data.round,reason,changes});baseline=scan();return true}finally{flushLock=false}
+   if(window.ascApplyingRoom33621||window.ascEnemyImmediateWorker1074||window.ascEnemyMoveTransaction1074||window.ascMechanics33621?.commandPending?.()||flushLock||!remote()||!g||resolving())return false;if(g.pendingEnemyEvents1074?.length)window.ascCombat33621?.flush('before-hero-enemy-effects');const changes=diff(),enemyMoves1074=g.pendingEnemyMoves1074||[],enemyDamageEvents1074=g.pendingEnemyHeroEffects1074||[];if(!changes.length&&!enemyMoves1074.length&&!enemyDamageEvents1074.length)return false;flushLock=true;
+   try{const data={id:commandId(),hero:mpRole,round:Number(g.round||0),clientVersion:V,reason,changes,enemyMoves1074,enemyDamageEvents1074,sourceHash1074:globalThis.ascEnemyCatalog1074?.source.sha256};delete g.pendingEnemyMoves1074;delete g.pendingEnemyHeroEffects1074;sendBefore.call(this,'HERO_COMMAND',data);diag('HERO_COMMAND_SENT_3303',{id:data.id,round:data.round,reason,changes});baseline=scan();return true}finally{flushLock=false}
  }
  mpSend=function(type,data={}){if(type==='STATE'&&remote())flush('before-state');return sendBefore.apply(this,arguments)};
  const scheduleBefore=mpScheduleState;mpScheduleState=function(){if(remote())flush('schedule-state');return scheduleBefore.apply(this,arguments)};
@@ -9803,6 +9809,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
 <script src="healing-summons-rules-33627.js"></script>
 <script src="healing-summons-runtime-33627.js"></script>
 
+<script src="enemy-catalog-v1074.js?v=1074"></script>
 <script src="workbook-parity-runtime-33628.js"></script>
 <script src="party-resources-v1058.js"></script>
 <script src="party-resource-sources-v1058.js"></script>
@@ -9814,3 +9821,10 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
 <script src="/encounter-effects-v1070.js?v=1070"></script>
 <script src="/encounter-effects-runtime-v1070.js?v=1070"></script>
 <script src="/battlefield-support-runtime-v1071.js?v=1071"></script>
+<script src="enemy-behavior-v1074.js?v=1074"></script>
+<script src="enemy-abilities-v1074.js?v=1074"></script>
+<script src="enemy-hero-attack-v1074.js?v=1074"></script>
+<script src="enemy-markers-v1074.js?v=1074"></script>
+<script src="enemy-world-v1074.js?v=1074"></script>
+<script src="enemy-runtime-v1074.js?v=1074"></script>
+<script src="mobile-v1074.js?v=1074"></script>

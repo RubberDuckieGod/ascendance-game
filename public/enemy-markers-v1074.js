@@ -1,0 +1,77 @@
+/* v10.74: source-defined Enemy structural and route markers.
+ * Raw-game adapter; no invented Shard damage, generic Cave-In rule, or Gale clear.
+ * Sources: Quests!J26/J27 (Q025/Q026), Locations!L96/L98/L99/L107,
+ * World Events!D11/D19/D23 (WE010/WE018/WE022), Quests!J56 (Q055).
+ * placed/removed/reconcile bridge owned Flood/Gale/Mirage pieces to legacy
+ * c56 flags. A pre-existing Quest marker survives removal of an Enemy marker.
+ * A legacy flag clear removes one marker; multiple pieces remain distinct.
+ * movementCost is a side-effect-free surcharge query: {cost,reasons}.
+ * entry commits receipts and returns standard damage effects. Its optional
+ * sixth argument {forced:true} waives/does not consume a Mirage Action tax.
+ * Durable receipts live under game.enemyRules1074.markerReceipts. Caller must
+ * establish the current Enemy-rules scope before invoking mutating hooks.
+ */
+(function(root,factory){
+ const node=typeof module==='object'&&module.exports;
+ const api=factory(node?require('./status-rules-33627.js'):root.ascStatusRules33627);
+ if(node)module.exports=api;else root.ascEnemyMarkers1074=api;
+})(globalThis,function(S){
+'use strict';
+const native={Flood:'c56Flood',Gale:'c56Gale',Mirage:'c56Mirage'};
+const num=(v,d=0)=>Number.isFinite(Number(v))?Number(v):d;
+function kind(piece){const k=String(piece?.kind||'').toLowerCase().replace(/[^a-z]/g,'');return {cavein:'CaveIn',fracture:'Fracture',flood:'Flood',gale:'Gale',mirage:'Mirage',shard:'Shard',shardhazard:'Shard'}[k]||null}
+function key(value,g){if(typeof value==='string')return value;if(value?.key!=null)return String(value.key);if(Number.isFinite(Number(value?.x))&&Number.isFinite(Number(value?.y)))return Number(value.x)+','+Number(value.y);return Object.entries(g?.tiles||{}).find(([,t])=>t===value)?.[0]||null}
+function heroId(h){return typeof h==='string'?h:String(h?.id||h?.heroId||h?.name||'')}
+function heroKey(g,h){return key(typeof h==='object'&&h.key!=null?h:S?.position?.(g,heroId(h)),g)}
+function active(p){return p&&p.active!==false&&(p.hp==null||num(p.hp)>0)}
+function at(pieces,k,type){return (pieces||[]).filter(p=>active(p)&&String(p.key)===String(k)&&kind(p)===type)}
+function receipts(g,create=false){if(!create)return g?.enemyRules1074?.markerReceipts||{};g.enemyRules1074??={};return g.enemyRules1074.markerReceipts??={}}
+function round(g){return String(g?.round??1)}
+function mirageKey(g,h,k){return round(g)+':'+heroId(h)+':'+k}
+function miragePaid(g,h,k){const mk=mirageKey(g,h,k);return !!(receipts(g).miragePaid?.[mk]||g?.campaign?.parity3360?.miragePaid?.[mk])}
+function ownerFlag(type){return 'enemy'+type+'1074'}
+function prior(g,k,type){return !!g.tiles?.[k]?.enemyMarkerNative1074?.[type]}
+function clearOwnership(tile,type,keepNative){const flag=native[type];if(keepNative)tile[flag]=true;else delete tile[flag];delete tile[ownerFlag(type)];if(tile.enemyMarkerNative1074){delete tile.enemyMarkerNative1074[type];if(!Object.keys(tile.enemyMarkerNative1074).length)delete tile.enemyMarkerNative1074}}
+function placed(g,piece){const type=kind(piece),tile=g?.tiles?.[piece?.key],flag=native[type];if(!tile||!flag||!active(piece))return false;if(!tile[ownerFlag(type)]){(tile.enemyMarkerNative1074??={})[type]=!!tile[flag];tile[ownerFlag(type)]=true}tile[flag]=true;return true}
+function removed(g,piece,remainingPieces=[]){const type=kind(piece),tile=g?.tiles?.[piece?.key],flag=native[type];if(!tile||!flag||!tile[ownerFlag(type)])return false;if(at(remainingPieces,piece.key,type).length){tile[flag]=true;return true}clearOwnership(tile,type,prior(g,piece.key,type));return true}
+function reconcile(g,pieces=[]){let kept=pieces.filter(active);for(const [k,tile] of Object.entries(g?.tiles||{}))for(const [type,flag] of Object.entries(native)){
+ let owned=at(kept,k,type);
+ if(!tile[ownerFlag(type)]){for(const p of owned)placed(g,p);continue}
+ if(!owned.length){clearOwnership(tile,type,!!tile[flag]&&prior(g,k,type));continue}
+ if(!tile[flag]){
+  if(prior(g,k,type))tile.enemyMarkerNative1074[type]=false;
+  else {const first=owned[0];kept=kept.filter(p=>p!==first);owned=owned.slice(1)}
+ }
+ if(owned.length)tile[flag]=true;else clearOwnership(tile,type,false);
+ }return kept}
+function tileText(t){return [t?.terrain,t?.type,t?.name,...(Array.isArray(t?.traits)?t.traits:[t?.traits])].filter(Boolean).join(' ')}
+function caveRule(g,tile){if(g?.campaign?.currentQuest==='Q025')return {enter:1,leave:1,clear:1,source:'Quests!J26'};if(tile?.id==='L094')return {enter:0,leave:1,clear:1,source:'Locations!L96'};if(tile?.id==='L096')return {enter:0,leave:1,clear:null,source:'Locations!L98'};if(tile?.id==='L097')return {enter:1,leave:0,clear:1,source:'Locations!L99'};return {enter:0,leave:0,clear:null,source:null}}
+function movementCost(g,h,from,to,pieces=[]){const f=key(from,g),t=key(to,g),reasons=[];if(!f||!t||f===t||!g?.tiles?.[f]||!g.tiles[t])return {cost:0,reasons};
+ const add=(type,k,direction,amount,source)=>{if(amount>0)reasons.push({kind:type,key:k,direction,amount,source})};
+ for(const [k,direction] of [[f,'leave'],[t,'enter']]){
+  const tile=g.tiles[k];
+  if(at(pieces,k,'CaveIn').length){const rule=caveRule(g,tile);add('CaveIn',k,direction,rule[direction],rule.source)}
+  if(at(pieces,k,'Fracture').length)add('Fracture',k,direction,1,'World Events!D11');
+  if(at(pieces,k,'Flood').length)add('Flood',k,direction,1,'World Events!D19');
+  if(direction==='leave'&&at(pieces,k,'Gale').length)add('Gale',k,direction,1,'Quests!J56');
+  if(direction==='enter'&&at(pieces,k,'Mirage').length&&!miragePaid(g,h,k))add('Mirage',k,direction,1,'World Events!D23');
+ }
+ return {cost:reasons.reduce((n,r)=>n+r.amount,0),reasons};
+}
+function entry(g,h,from,to,pieces=[],options={}){const f=key(from,g),t=key(to,g),effects=[];if(!f||!t||f===t||!g?.tiles?.[t])return effects;
+ if(!options.forced&&at(pieces,t,'Mirage').length){const mk=mirageKey(g,h,t),r=receipts(g,true);(r.miragePaid??={})[mk]=true;if(g?.campaign?.parity3360)(g.campaign.parity3360.miragePaid??={})[mk]=true}
+ const caves=at(pieces,t,'CaveIn');
+ if(g?.campaign?.currentQuest==='Q026'&&caves.length&&/mine|cavern/i.test(tileText(g.tiles[t]))&&receipts(g).q026EntryRound!==round(g)){
+  receipts(g,true).q026EntryRound=round(g);effects.push({type:'damage',targetId:heroId(h),amount:1,sourceId:'Q026',sourceUid:'marker:'+String(caves[0].id||t),ability:'Q026.UnstableRoute',sourceCell:'Quests!J27'});
+ }return effects;
+}
+function removalOptions(g,h,pieces=[]){const here=heroKey(g,h),tile=g?.tiles?.[here],out=[];if(!tile)return out;const enemies=(tile.enemies||[]).some(e=>num(e.hp)>0);for(const p of (pieces||[]).filter(p=>active(p)&&String(p.key)===String(here))){const type=kind(p);let cost=null,allowed=true,source;
+ if(type==='Flood'){cost=1;allowed=!enemies;source='World Events!D19'}
+ if(type==='Mirage'){cost=1;source='World Events!D23'}
+ if(type==='Fracture'){cost=1;source='World Events!D11'}
+ if(type==='CaveIn'){const rule=caveRule(g,tile);cost=rule.clear;source=rule.source}
+ if(cost!=null)out.push({pieceId:p.id,cost,label:(type==='Mirage'?'Dispel ':'Clear ')+(type==='CaveIn'?'Cave-In':type)+' — '+cost+' Action',allowed,source,...(!allowed?{reason:'An Enemy is present.'}:{})});
+ }return out;
+}
+return {version:'10.74',kind,placed,removed,reconcile,movementCost,entry,removalOptions};
+});

@@ -96,13 +96,15 @@ function withRecovery(unit,callback){
  const previous=recoveryScopes.get(unit),scope={remaining:has(unit,'Withered')?1:Infinity};recoveryScopes.set(unit,scope);
  try{return callback()}finally{if(previous)recoveryScopes.set(unit,previous);else recoveryScopes.delete(unit)}
 }
+let recoveryInterceptor1074=null;
+function setRecoveryInterceptor1074(fn){recoveryInterceptor1074=typeof fn==='function'?fn:null}
 function recoveryAmount(unit,amount,options={}){
  let value=Math.max(0,Number(amount)||0),capacity=Math.max(0,Number(options.capacity??Infinity));
  if(!value||!capacity||unit?.noHealUntilTurnEnd||options.round!=null&&unit?.noHealUntilRound===options.round)return 0;
  if(has(unit,'Diseased'))value=Math.max(0,value-1);
  if(has(unit,'Scorched')){value=Math.max(0,value-1);remove(unit,'Scorched')}
  const scope=recoveryScopes.get(unit);if(has(unit,'Withered'))value=Math.min(value,scope?.remaining??1);
- value=Math.min(value,capacity);if(scope&&has(unit,'Withered'))scope.remaining-=value;return value;
+ value=Math.min(value,capacity);if(value&&recoveryInterceptor1074)value=Math.max(0,Math.min(value,Number(recoveryInterceptor1074(unit,value,options))||0));if(scope&&has(unit,'Withered'))scope.remaining-=value;return value;
 }
 function additionalActions(unit,amount){
  const n=Math.max(0,Number(amount)||0);if(!n||has(unit,'Exhausted'))return 0;if(has(unit,'Shocked')){remove(unit,'Shocked');return 0}return n;
@@ -127,7 +129,10 @@ function killEffects(unit,options={}){
  const blood=conditions(unit).find(c=>name(c)==='Bloodthirsty'),token=String(options.token||'round:'+Number(options.round||0));
  if(blood&&(typeof blood!=='object'||blood.usedToken!==token)){stampCondition(unit,'Bloodthirsty',{usedToken:token});return {heal:1}}return {heal:0};
 }
+let damageInterceptor1074=null;
+function setDamageInterceptor1074(fn){damageInterceptor1074=typeof fn==='function'?fn:null}
 function damage(unit,amount,options={}){
+ if(!options.enemyRules1074&&damageInterceptor1074){const handled=damageInterceptor1074(unit,amount,options);if(handled!=null)return handled}
  if(!unit||Number(unit.hp)<=0)return 0;let value=Math.max(0,Number(amount)||0);if(!value)return 0;
  const type=String(options.damageType||'').toLowerCase();
  if(type==='lightning'&&has(unit,'Electrified')){value++;remove(unit,'Electrified')}
@@ -213,5 +218,5 @@ function attackModifier(unit){return (has(unit,'Berserk')?2:0)+Number(has(unit,'
 function armorValue(unit,base,options={}){let value=Number(base||0)-Number(has(unit,'Vulnerable'))-Number(has(unit,'Cracked Armor'))-Number(has(unit,'Berserk'));if(has(unit,'Corroded'))value=Math.min(value-1,Number(options.printedArmor??unit?.armor??base));return Math.max(0,value)}
 function movementError(unit){if(has(unit,'Frozen')||has(unit,'Restrained'))return 'Frozen or Restrained figures cannot Move.';if(has(unit,'Stunned'))return 'Stunned figures cannot Move.';if(has(unit,'Rooted')||has(unit,'Knocked Down'))return 'Rooted or Knocked Down figures cannot voluntarily Move.';return null}
 function actionError(unit,options={}){if(has(unit,'Stunned'))return 'Stunned figures cannot perform Actions or Reactions.';if(options.duringTurn!==false&&has(unit,'Knocked Down'))return 'Your first Action must be Stand while Knocked Down.';return null}
-return {TEXT,definitions,woundActive,woundPending,woundSetup,woundReconcile,woundPreserve,eclipseCheck,name,conditions,has,remove,body,position,isConcealed,ignoresEngagement,canEnemyTarget,breakConcealment,maxHp,activationToken,isHarmful,application,recordApplication,recordTemporaryApplication,expire,expireRound,withRecovery,recoveryAmount,additionalActions,attackModifier,armorValue,attackEffects,killEffects,damage,start,end,heroStart,heroEnd,markHeroDefeated,movementError,actionError};
+return {TEXT,definitions,woundActive,woundPending,woundSetup,woundReconcile,woundPreserve,eclipseCheck,name,conditions,has,remove,body,position,isConcealed,ignoresEngagement,canEnemyTarget,breakConcealment,maxHp,activationToken,isHarmful,application,recordApplication,recordTemporaryApplication,expire,expireRound,withRecovery,recoveryAmount,setRecoveryInterceptor1074,additionalActions,attackModifier,armorValue,attackEffects,killEffects,damage,setDamageInterceptor1074,start,end,heroStart,heroEnd,markHeroDefeated,movementError,actionError};
 });

@@ -29,7 +29,7 @@ function c2enemyId(e){return String(e?.workbookId||e?.enemyId||e?.type||e?.id||'
 function c2freshLoc(id){let x=LOCS.find(t=>t.id===id);return x?{...x,edges:{...x.edges},searchCount:0,visited:false,enemies:[]}:null}
 function c2addPool(id,front=false){if(!id||c2tile(id)||(g.pool||[]).some(t=>t.id===id))return;let t=c2freshLoc(id);if(!t)return;front?g.pool.unshift(t):g.pool.push(t)}
 function c2removePool(id){g.pool=(g.pool||[]).filter(t=>t.id!==id)}
-function c2spend(h,n=1){if(typeof spendHeroActions==='function')return spendHeroActions(h,n);if(heroActionCount(h)<n)return false;if(h==='Aldric')g.actions-=n;else if(h==='Lyra')g.lyra.actions-=n;else if(h==='Seraphine')g.seraphine.actions-=n;else runtimeHeroState(h).actions-=n;return true}
+function c2spend(h,n=1){const before=heroActionCount(h);if(before<n)return false;if(typeof spendHeroActions==='function'){spendHeroActions(h,n);return heroActionCount(h)===before-n;}if(h==='Aldric')g.actions-=n;else if(h==='Lyra')g.lyra.actions-=n;else if(h==='Seraphine')g.seraphine.actions-=n;else runtimeHeroState(h).actions-=n;return true}
 function c2at(h,id){let e=c2entry(id),p=heroPos(h);return !!e&&!!p&&p.x===e.x&&p.y===e.y}
 function c2anyHeroAt(id){return partyHeroes().some(h=>!heroDefeated(h)&&c2at(h,id))}
 function c2spawn(t,id,n=1){if(!t)return;for(let i=0;i<n;i++){let e=typeof encounterEnemy320==='function'?encounterEnemy320(id):enemy(id);if(e){e.enemyId=id;e.workbookId=id;t.enemies=t.enemies||[];t.enemies.push(e);c2protect(e)}}}

@@ -54,7 +54,7 @@ function miraTarget(g,ref){
  if(!en||identity(en)!==ref.id||Number(en.hp)<=0){en=t.enemies?.find(x=>x.roomEnemyId3301&&identity(x)===ref.id&&Number(x.hp)>0)}
  if(!en||Number(en.hp)<=0)return null;const [x,y]=ref.tileKey.split(',').map(Number);return {en,t,x,y,d:ref.d,dist:ref.d}
 }
-function preview(g,h,args={}){
+function previewBase(g,h,args={}){
  if(!record(args)||typeof args.cardId!=='string')return {error:'Provide one card and its structured choices.'};
  if(args.cardUid!=null&&typeof args.cardUid!=='string')return {error:'Choose an actual card UID.'};
  const authored=CARDS[args.cardId],b=body(g,h);
@@ -133,6 +133,18 @@ function preview(g,h,args={}){
  const q=options.enemies.find(q=>q.index===Number(args.enemyIndex)&&(!args.enemyId||String(q.en.roomEnemyId3301||q.en.uid||q.en.id||'')===String(args.enemyId)));
  if(!q)return {error:'Choose a living Enemy in Thorne’s Location.'};
  return {card:hand[index],index,cost,originKey,enemy:q.en};
+}
+// Card-granted Moves remain voluntary: Enemy penalties apply to each moving Hero.
+const enemyRules1074=()=>typeof module==='object'&&module.exports?require('./enemy-world-v1074.js'):globalThis.ascEnemyWorld1074;
+function preview(g,h,args={}){
+ const plan=previewBase(g,h,args);if(plan.error||!plan.tileKey||!['H003-015','H003-016','H003-017','H010-015','H010-016'].includes(args.cardId))return plan;
+ const W=enemyRules1074();if(!W)return plan;const moved=args.cardId==='H003-016'?[h,plan.allyHero]:[h];
+ for(const who of moved){const cost=W.moveCost(g,who,plan.tileKey,{free:true});if(!cost.allowed)return {error:cost.error};const b=body(g,who),available=Number(b.actions||0)-Number(b.attackOnlyActions||0)-(who===h?plan.cost:0);if(available<cost.cost)return {error:who+' needs '+cost.cost+' additional Action for this card-granted Move.'}}
+ return plan;
+}
+function moveHero1074(g,h,tileKey,context){
+ const W=enemyRules1074(),fromKey=key(position(g,h)),[x,y]=tileKey.split(',').map(Number);if(W){const cost=W.moveCost(g,h,tileKey,{free:true});body(g,h).actions=Math.max(0,Number(body(g,h).actions||0)-cost.cost)}
+ Object.assign(position(g,h),{x,y});if(W){W.heroMoved(g,h,fromKey);(context.enemyEntries1074??=[]).push({hero:h,fromKey,toKey:tileKey})}
 }
 function log(g,text,context){if(context.log)context.log(text);else(g.adventureLog??=[]).push(text)}
 function runtime(g){if(!record(g.heroAbilityRuntime3362))g.heroAbilityRuntime3362={};const r=g.heroAbilityRuntime3362;for(const k of ['round','quest','turn','buffs','counters','flags'])if(!record(r[k]))r[k]={};return r}
@@ -304,13 +316,14 @@ function expireOnHeroStart(g,h,options={}){
 }
 function rocketToken(g,h){return String(body(g,h)?.statusActivation33627?.start||'round:'+g.round)}
 function takeRocketBootsBonus(g,h){const b=body(g,h);if(h!=='Mira'||!b?.rocketBootsBonus1068)return 0;const bonus=b.rocketBootsBonus1068;delete b.rocketBootsBonus1068;return bonus.token===rocketToken(g,h)?1:0}
-function rocketHop(g,h,tileKey,args,context){const [x,y]=tileKey.split(',').map(Number);Object.assign(position(g,h),{x,y});log(g,'Rocket Boots: Mira moves to '+g.tiles[tileKey].name+'.',context);entryPassives(g,[h],tileKey,args,context,h);return makeEntryReceipt(g,h,tileKey,context)}
+function rocketHop(g,h,tileKey,args,context){moveHero1074(g,h,tileKey,context);log(g,'Rocket Boots: Mira moves to '+g.tiles[tileKey].name+'.',context);entryPassives(g,[h],tileKey,args,context,h);return makeEntryReceipt(g,h,tileKey,context)}
 function continueRocketBoots(g,h,args={},context={}){
  const b=body(g,h),move=b?.rocketBootsMove1068;if(h!=='Mira'||!alive(g,h)||g.phase!=='Hero Phase'||g.campaign?.downtime||!move||args.moveId!==move.id||move.token!==rocketToken(g,h))return {error:'No current Rocket Boots movement is available.'};
  if(g.healingEntries33627?.[h]||passiveChoices(g,h).length)return {error:'Resolve the first Location before choosing the second.'};
  const tileKey=args.tileKey??null;if(tileKey!==null){if(typeof tileKey!=='string'||!neighbors(g,h).some(q=>q.key===tileKey))return {error:'Choose a connected revealed Location.'};const error=moveError(g,h);if(error)return {error}}
- delete b.rocketBootsMove1068;const entryReceipt=tileKey!==null?rocketHop(g,h,tileKey,args,{...context,actor:h}):null;
- return {cardId:'H010-016',cost:0,stopped:tileKey===null,moved:tileKey===null?[]:[h],tileKey,entryReceipt,pendingChoices:passiveChoices(g,h).length>0};
+ if(tileKey!==null){const W=enemyRules1074(),cost=W?.moveCost(g,h,tileKey,{free:true});if(cost&&!cost.allowed)return {error:cost.error};if(cost&&Number(b.actions||0)-Number(b.attackOnlyActions||0)<cost.cost)return {error:'Rocket Boots needs '+cost.cost+' additional Action for this Move.'}}
+ context={...context,actor:h,enemyEntries1074:[]};delete b.rocketBootsMove1068;const entryReceipt=tileKey!==null?rocketHop(g,h,tileKey,args,context):null;
+ return {cardId:'H010-016',cost:0,stopped:tileKey===null,moved:tileKey===null?[]:[h],tileKey,entryReceipt,enemyEntries1074:context.enemyEntries1074,pendingChoices:passiveChoices(g,h).length>0};
 }
 function placeTurret(g,h,originKey,cardId,context={}){
  g.heroCreatedPieces3294??=[];g.healingSummonSequence33627=Number(g.healingSummonSequence33627||0)+1;
@@ -331,9 +344,9 @@ function miraAttackPlan(g,h,receipt,ref){
 }
 function playCard(g,h,args={},context={}){
  const plan=preview(g,h,args);if(plan.error)return plan;
- context={...context,actor:h};
+ context={...context,actor:h,enemyEntries1074:[]};
  const b=body(g,h),card=plan.card;b.actions-=plan.cost;b.nextCardDiscount=0;b.hand.splice(plan.index,1);
- const finish=result=>{(b.discard??=[]).push(card);return result};
+ const finish=result=>{(b.discard??=[]).push(card);return {...result,enemyEntries1074:context.enemyEntries1074}};
  if(MIRA_ATTACKS[args.cardId]){
   b.attackOnlyActions=Math.max(0,Number(b.attackOnlyActions||0)-plan.cost);
   b.miraAttack1069={id:context.commandId||'MIRA-'+g.round+'-'+String(card.uid||card.id),card:{...card},tileKey:plan.originKey,targets:plan.targets,secondary:plan.secondary,discardUid:plan.discardUid,round:g.round,attack1069:true};
@@ -386,7 +399,7 @@ function playCard(g,h,args={},context={}){
  if(['H003-015','H003-016','H003-017'].includes(args.cardId)){
   const [x,y]=plan.tileKey.split(',').map(Number);
   const moved=args.cardId==='H003-016'?[h,plan.allyHero]:[h];
-  for(const who of moved){Object.assign(position(g,who),{x,y});log(g,`${card.name}: ${who} moves to ${g.tiles[plan.tileKey].name||plan.tileKey}.`,context)}
+  for(const who of moved){moveHero1074(g,who,plan.tileKey,context);log(g,`${card.name}: ${who} moves to ${g.tiles[plan.tileKey].name||plan.tileKey}.`,context)}
   entryPassives(g,moved,plan.tileKey,args,context,h);
   let recovered=0,recipient=null;
   if(args.cardId==='H003-016'){recipient=plan.healHero;recovered=heal(g,recipient,1,context,h);log(g,`${card.name}: ${h} chooses ${recipient} to recover ${recovered} Health.`,context)}

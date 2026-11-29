@@ -12,9 +12,12 @@
  function authorize(hero,delta,label){if(!delta)return;authorized[hero]=(Number(authorized[hero]||0)+Number(delta));diag('ACTION_TRANSACTION_AUTHORIZED_33621',{hero,delta,label,pending:authorized[hero]})}
  function begin(hero,label){if(depth===0)outer={hero,before:actionCount(hero),label:String(label||'Action')};depth++;return outer}
  function finish(){if(depth<=0)return;depth--;if(depth!==0||!outer)return;const x=outer;outer=null;const after=actionCount(x.hero),delta=after-x.before;if(delta&&remote())authorize(x.hero,delta,x.label);if(remote()){try{if(delta)mpScheduleState();window.ascCombat33621?.flush('action-transaction-finished')}catch(_){}}}
+ // A printed card may finish its Action payment before resolving a granted Attack.
+ // Commit only the already-spent part of this same authorized transaction.
+ function checkpoint(hero,label){if(!outer||depth<=0||outer.hero!==hero)return false;const after=actionCount(hero),delta=after-outer.before;if(delta>0)return false;if(delta&&remote())authorize(hero,delta,label||outer.label);outer.before=after;return true}
  function consume(hero,delta,reason){let p=Number(authorized[hero]||0),d=Number(delta||0);if(!d)return true;if(!p||Math.sign(p)!==Math.sign(d)||Math.abs(p)<Math.abs(d))return false;authorized[hero]=p-d;if(Math.abs(authorized[hero])<1e-9)delete authorized[hero];diag('ACTION_TRANSACTION_COMMIT_33621',{hero,delta:d,reason,remaining:Number(authorized[hero]||0)});return true}
  function reset(){depth=0;outer=null;authorized={};diag('ACTION_TRANSACTION_RESET_33621',{})}
- window.ascActionGuard33621={depth:()=>depth,begin,finish,consume,pending:()=>({...authorized}),reset,reconcileServer:(hero)=>{if(outer?.hero===hero)outer.before=actionCount(hero)}};
+ window.ascActionGuard33621={depth:()=>depth,begin,finish,checkpoint,consume,pending:()=>({...authorized}),reset,reconcileServer:(hero)=>{if(outer?.hero===hero)outer.before=actionCount(hero)}};
  function wrap(name,heroFn){
   const old=window[name];if(typeof old!=='function'||old.__stability33621)return;
   const w=function(){let hero;try{hero=heroFn?heroFn.apply(this,arguments):controlledHero()}catch(_){hero=''};begin(hero,name);let out;

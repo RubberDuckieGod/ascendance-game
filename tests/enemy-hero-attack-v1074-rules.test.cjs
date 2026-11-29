@@ -1,0 +1,103 @@
+'use strict';
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const path=require('node:path');
+const A=require('../public/enemy-hero-attack-v1074.js');
+const H=require('../public/hero-reference-33628.js');
+const S=require('../public/status-rules-33627.js');
+const piece={id:'totem',kind:'TribalTotem',key:'0,0',hp:5,armor:0,hostile:true,destructible:true};
+function fixture(hero='Aldric'){
+ const g={round:2,phase:'Hero Phase',activeHero:hero,partyHeroes:[hero],hero:{x:0,y:0},hp:12,maxHp:12,actions:3,conditions:[],levels:{},equipped:{},heroRuntimeStates:{},tiles:{'0,0':{id:'L001',name:'Clearing',terrain:'Forest',enemies:[],edges:{}}},campaign:{currentQuest:'Q003',day:1}};
+ for(const h of Object.keys(H.table)){
+  const base=H.get(h,1);g.levels[h]=1;g.equipped[h]={Weapon:null,Offhand:null,Armor:null,Shield:null,Accessory:[]};
+  if(h==='Aldric')continue;
+  const b={x:0,y:0,hp:base.health,maxHp:base.health,actions:3,conditions:[]};
+  if(h==='Lyra')g.lyra=b;else if(h==='Seraphine')g.seraphine=b;else g.heroRuntimeStates[h]=b;
+ }
+ return g;
+}
+function b(g,h){return S.body(g,h)}
+
+test('portable equipment values exactly match the final deployed EQ3280 catalog, including all 144 rows',()=>{
+ const src=fs.readFileSync(path.join(__dirname,'../public/index.html'),'utf8');
+ const start=src.indexOf('const EQ3280=')+'const EQ3280='.length;
+ const line=src.slice(start,src.indexOf(';\n',start));
+ const rows=JSON.parse(line),expected=Object.fromEntries(rows.map(r=>[r.id,{attack:r.attack||0,weapon:r.type==='Weapon',range:r.range||''}]));
+ assert.deepEqual(A.equipment,expected);
+ assert.equal(Object.keys(A.equipment).length,144);
+});
+test('all 16 Heroes use the authoritative level-specific permanent Attack and retain explicit user balance overrides',()=>{
+ const expected={Aldric:1,Lyra:4,Elara:2,Vaelis:2,Rowan:3,Seraphine:3,Thorne:2,Cassian:2,Kael:2,Mira:2,Malachar:2,Garruk:2,Veyra:2,Mordren:2,Lucien:3,Asha:2};
+ for(const [h,value] of Object.entries(expected)){const g=fixture(h);assert.equal(A.attackValue(g,h,piece),value,h);g.levels[h]=2;assert.equal(A.attackValue(g,h,piece),['Aldric','Vaelis','Malachar'].includes(h)?value+1:value,h+' L2')}
+});
+test('read-only preview does not consume next-Attack bonuses or reveal a Hidden Hero',()=>{
+ const g=fixture('Lyra');g.lyra.conditions=['Hidden','Empowered','Blessed'];g.lyra.nextAttackBonus=2;
+ const before=JSON.stringify(g),first=A.attackValue(g,'Lyra',piece),second=A.attackValue(g,'Lyra',piece);
+ assert.equal(first,9);assert.equal(second,9);assert.equal(JSON.stringify(g),before);
+});
+test('resolution consumes next-Attack bonuses once and reveals even against an Object',()=>{
+ const g=fixture('Lyra');g.lyra.conditions=['Hidden','Stealth','Empowered','Blessed'];g.lyra.stealth=true;g.lyra.nextAttackBonus=2;
+ assert.equal(A.resolve(g,'Lyra',piece).attackValue,9);
+ assert.equal(S.isConcealed(g.lyra),false);assert.equal(S.has(g.lyra,'Empowered'),false);assert.equal(g.lyra.nextAttackBonus,0);
+ assert.equal(A.resolve(g,'Lyra',piece).attackValue,4);
+});
+test('weapon, offhand and Disarmed use the same equipment-stat inclusion rules',()=>{
+ const g=fixture('Lyra');g.equipped.Lyra.Weapon='EQ037';g.equipped.Lyra.Offhand='EQ037';
+ assert.equal(A.attackValue(g,'Lyra',piece),6);
+ g.lyra.conditions=['Disarmed'];assert.equal(A.attackValue(g,'Lyra',piece),4);
+});
+test('Inspired legacy flags do not double-count the named Condition; shared harmful modifiers apply',()=>{
+ const g=fixture('Aldric');g.equipped.Aldric.Weapon='EQ003';g.inspired=true;g.conditions=['Inspired','Weakened','Restrained','Berserk','Enraged'];
+ assert.equal(A.attackValue(g,'Aldric',piece),5); // 1+2 equipment +1−1−1+2+1.
+});
+test('Focused cancels one existing penalty and Staggered is consumed by the committed Attack',()=>{
+ const g=fixture('Aldric');g.conditions=['Weakened','Staggered','Focused'];
+ assert.equal(A.attackValue(g,'Aldric',piece),0);
+ A.resolve(g,'Aldric',piece);assert.equal(S.has(g,'Focused'),false);assert.equal(S.has(g,'Staggered'),false);assert.equal(S.has(g,'Weakened'),true);
+});
+test('Divine Blessing and Seraphine blessedAttack are consumed on one actual Attack',()=>{
+ for(const hero of ['Aldric','Lyra','Seraphine']){const g=fixture(hero),base=H.get(hero,1).attack;if(hero==='Seraphine')g.seraphine.blessedAttack=2;else g['divineBlessing_'+hero]=2;
+  assert.equal(A.resolve(g,hero,piece).attackValue,base+2);assert.equal(A.resolve(g,hero,piece).attackValue,base)}
+});
+test('next-Attack and phase buffs keep independent durations and do not multiply identical named Enemy penalties',()=>{
+ const g=fixture('Rowan');g.heroRuntimeStates.Rowan.nextAttackBonus=2;g.heroRuntimeStates.Rowan.cassianAttackBuffUntilRound=3;
+ g.enemyRules1074={effects:[{type:'buff',targetId:'Rowan',stat:'attack',amount:-1,stackingKey:'E050.SovereignsDecree',duration:'endNextHeroActivation'},{type:'buff',targetId:'Rowan',stat:'attack',amount:-1,stackingKey:'E050.SovereignsDecree',duration:'endNextHeroActivation'}]};
+ assert.equal(A.resolve(g,'Rowan',piece).attackValue,5);assert.equal(A.resolve(g,'Rowan',piece).attackValue,3);
+});
+test('first-Attack weapon bonuses retain the existing equipment receipts through JSON saves',()=>{
+ const g=fixture('Aldric');g.equipped.Aldric.Weapon='EQ001';
+ assert.equal(A.resolve(g,'Aldric',piece).attackValue,3);const saved=JSON.parse(JSON.stringify(g));assert.equal(A.resolve(saved,'Aldric',piece).attackValue,2);
+ saved.activeEncounter320={token:'new-encounter'};assert.equal(A.resolve(saved,'Aldric',piece).attackValue,3);
+});
+test('Nightglass snapshots Hidden before the shared reveal consumer runs',()=>{
+ const g=fixture('Lyra');g.equipped.Lyra.Weapon='EQ118';g.lyra.conditions=['Hidden'];
+ assert.equal(A.resolve(g,'Lyra',piece).breakdown.weapon,3);assert.equal(S.isConcealed(g.lyra),false);assert.equal(A.resolve(g,'Lyra',piece).breakdown.weapon,0);
+});
+test('Garruk Bloodrage and Pain into Power use existing source receipts and do not repeat',()=>{
+ const g=fixture('Garruk');g.levels.Garruk=3;g.heroRuntimeStates.Garruk.hp=6;g.heroAbilityRuntime3362={buffs:{'Garruk::Bloodrage':3}};
+ assert.equal(A.resolve(g,'Garruk',piece).attackValue,6);assert.equal(A.resolve(g,'Garruk',piece).attackValue,2);
+});
+test('level 13+ pending and persistent buffs match their Basic Attack consumers',()=>{
+ const g=fixture('Garruk');g.levels.Garruk=16;g.heroRuntimeStates.Garruk.hp=12;
+ g.campaign.levelRuntime3360={quest:'Q003',hero:{Garruk:{buff:{titanUntilRound:2,bloodMomentum:2}}}};
+ assert.equal(A.resolve(g,'Garruk',piece).attackValue,9);assert.equal(A.resolve(g,'Garruk',piece).attackValue,7);
+ g.round=3;assert.equal(A.resolve(g,'Garruk',piece).attackValue,2);
+});
+test('Asha Totemic Presence is a once-per-round Attack bonus and does not move its Totem',()=>{
+ const g=fixture('Aldric');g.partyHeroes.push('Asha');g.levels.Asha=2;g.asc329={totem:{'0,0':1}};
+ assert.equal(A.resolve(g,'Aldric',piece).attackValue,2);assert.equal(A.resolve(g,'Aldric',piece).attackValue,1);
+ assert.deepEqual(g.asc329.totem,{'0,0':1});
+});
+test('Banner of Unity first-Attack bonus is shared by solo/server state and survives replay',()=>{
+ const g=fixture('Aldric');g.inventory={Aldric:[{id:'LT142',kind:'loot',qty:1}]};
+ assert.equal(A.resolve(g,'Aldric',piece).attackValue,2);assert.equal(A.resolve(g,'Aldric',piece).attackValue,1);
+});
+test('Enemy-only target marks never increase damage against a hostile Object',()=>{
+ const g=fixture('Garruk');g.heroRuntimeStates.Garruk.challengeTarget=piece;g.heroRuntimeStates.Garruk.challengeBonus=99;g.heroRuntimeStates.Garruk.conduitTarget=piece;g.heroRuntimeStates.Garruk.conduitBonus=99;
+ assert.equal(A.attackValue(g,'Garruk',piece),2);
+});
+test('a validated Totem attack uses actual permanent stats, not client-supplied cached baseAttack',()=>{
+ const g=fixture('Aldric');g.baseAttack=999;g.cachedAttack=999;g.equipped.Aldric.Weapon='EQ003';
+ assert.equal(A.resolve(g,'Aldric',piece).attackValue,3);
+});
