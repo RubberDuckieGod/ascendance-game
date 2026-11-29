@@ -3,10 +3,11 @@ const test=require('node:test'),assert=require('node:assert/strict');
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),net=require('node:net');
 const {spawn}=require('node:child_process'),{once}=require('node:events'),WebSocket=require('ws');
 const S=require('../public/status-rules-33627.js'),R=require('../public/party-resources-v1058.js');
+const Blight=require('../public/blight-encounter-rules-33624.js'),EncounterDeck=require('../public/encounter-deck-rules-33624.js');
 const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 let proc,port,dir,serial=0,commandSerial=0;const clients=[];
 
-function fixture({conditions=['Hidden','Stealth',{name:'Stealthed'},'SE011',{name:'SE102'},'Guarded'],legacy=true,hazard=false}={}){
+function fixture({conditions=['Hidden','Stealth',{name:'Stealthed'},'SE011',{name:'SE102'},'Guarded'],legacy=true,hazard=false,blightSeverity=null}={}){
  const g={round:1,phase:'Hero Phase',activeHero:'Lyra',partyHeroes:['Lyra','Aldric'],hero:{x:0,y:0},hp:12,maxHp:12,actions:0,conditions:[],heroDeck:[],heroHand:[],heroDiscard:[],
   lyra:{hp:8,maxHp:8,actions:0,x:0,y:0,conditions:structuredClone(conditions)},lyraDeck:[],lyraHand:[],lyraDiscard:[],
   equipped:{Lyra:{Accessory:[]},Aldric:{Accessory:[]}},inventory:{Lyra:[],Aldric:[]},levels:{Lyra:1,Aldric:1},xp:{Lyra:0,Aldric:0},gold:0,reputation:0,
@@ -16,6 +17,11 @@ function fixture({conditions=['Hidden','Stealth',{name:'Stealthed'},'SE011',{nam
  if(legacy)g.lyra.stealth=true;
  if(conditions.length)g.lyra.statusDurations33628={Hidden:{duration:'Until you Attack.'},Stealth:{duration:'Until you Attack.'},Stealthed:{duration:'Until you Attack.'},SE011:{duration:'Until you Attack.'},SE102:{duration:'Until you Attack.'}};
  if(hazard)g.encounterHazards1070={flood:{scope:R.scope(g),receipt:'flood',source:'EN037',tokens:[{id:'flood:0',tileKey:'0,0',kind:'flood-exit'}]}};
+ if(blightSeverity!==null){
+  Object.assign(g.campaign,{currentQuest:'Q037',activeEvent:'WE013',c4Blight:2,questStatus:{Q037:'Available'}});
+  g.encDeck=[{...EncounterDeck.catalog(g).find(c=>c.id==='EN061'),fixedSeverity:blightSeverity}];
+  for(const tile of Object.values(g.tiles))tile.enemies=[];
+ }
  return g;
 }
 
@@ -89,6 +95,50 @@ test('canonical false overwrites stale legacy Stealth even when the save omitted
  const {a,b}=await room({conditions:[],legacy:false});let at=a.send('REQUEST_HERO_STATE',{}),hero=await a.wait(at,m=>m.type==='HERO_STATE');assert.equal(hero.data.heroes.Lyra.flags.stealth,false);
  const stale=structuredClone((await a.canonical()).data);stale.game.lyra.stealth=true;await patch(a,stale);
  for(const c of [a,b]){const g=(await c.canonical()).data.game;assert.equal(g.lyra.stealth,false);assert.equal(S.isConcealed(g.lyra),false);}
+});
+
+test('old-save ROOM_STATE and HERO_STATE agree on canonical legacy flags before any client projection',{timeout:20000},async()=>{
+ const {a}=await room({conditions:[],legacy:false});
+ // REQUEST_STATE can reload a pre-migration disk snapshot into an active room.
+ const file=path.join(dir,a.room+'.json'),saved=JSON.parse(fs.readFileSync(file,'utf8'));
+ for(const hero of saved.state.game.partyHeroes)delete S.body(saved.state.game,hero).stealth;
+ fs.writeFileSync(file,JSON.stringify(saved));
+ const at=a.send('REQUEST_STATE',{}),state=await a.wait(at,m=>m.type==='ROOM_STATE'),projection=await a.wait(at,m=>m.type==='HERO_STATE');
+ for(const hero of state.data.game.partyHeroes){
+  const b=S.body(state.data.game,hero);
+  assert.equal(Object.hasOwn(b,'stealth'),true,hero+' raw state must include its transmitted canonical default');
+  assert.equal(b.stealth,false);
+  assert.equal(projection.data.heroes[hero].flags.stealth,b.stealth);
+ }
+});
+
+for(const severity of [1,3,5,7])test('actual EN061 room command accepts a Hero snapshot projected onto an omitted-flag save at Severity '+severity,{timeout:20000},async()=>{
+ const {a,b}=await room({conditions:[],legacy:false,blightSeverity:severity});
+ const draw=await a.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{source:'Canonical flag regression',origin:{x:0,y:0},fixedSeverity:severity});
+ assert.equal(draw.type,'EXPLORATION_COMMAND_ACK',draw.data.reason);
+ const pending=draw.data.result.pending;assert.equal(pending.card.id,'EN061');
+ const canonical=(await a.canonical()).data.game;
+ let at=a.send('REQUEST_HERO_STATE',{});const heroes=(await a.wait(at,m=>m.type==='HERO_STATE')).data;
+ at=a.send('REQUEST_RESOURCE_STATE',{});const resources=(await a.wait(at,m=>m.type==='RESOURCE_STATE')).data;
+ at=a.send('REQUEST_EXPLORATION_STATE',{});const exploration=(await a.wait(at,m=>m.type==='EXPLORATION_STATE')).data;
+ // The browser overlays HERO_STATE flags before staging an Encounter outcome.
+ const game=structuredClone(canonical);
+ for(const [hero,snapshot]of Object.entries(heroes.heroes))Object.assign(S.body(game,hero),snapshot.flags);
+ const effect=Blight.apply(game,pending,{}, {damage:(hero,n)=>{const target=S.body(game,hero),hp=target.hp;target.hp=Math.max(0,hp-n);return hp-target.hp}});
+ assert.equal(effect.ok,true);
+ const resolved=await a.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{
+  encounterSerial33621:pending.encounterSerial33621,baseExploreSeq:exploration.seq,baseResourceSeq:resources.seq,baseHeroSeq:heroes.seq,
+  blightChoice:{},blightOutcome:{game}
+ });
+ assert.equal(resolved.type,'EXPLORATION_COMMAND_ACK',resolved.data.reason);
+ for(const client of [a,b]){
+  const committed=(await client.canonical()).data.game;
+  assert.equal(committed.encDiscard.filter(c=>c.id==='EN061').length,1);
+  assert.equal(committed.inventory.Lyra.find(item=>item.id===Blight.HERB_ID)?.qty,1);
+  assert.equal(committed.lyra.hp,canonical.lyra.hp-(severity>=3?1:0));
+  assert.equal(committed.hp,canonical.hp-(severity>=5?1:0));
+  assert.equal(committed.lyra.stealth,false);assert.equal(committed.stealth,false);
+ }
 });
 
 test('normal paid movement keeps concealment and spends one Action in the canonical room',{timeout:20000},async()=>{

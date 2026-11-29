@@ -50,6 +50,8 @@ The wider Encounter CI found that removing absent Stealth materialized unrelated
 
 Eight added regressions reproduced the failure before the correction: no-op cleanup across Hero storage layouts and EN061 Severities 1–7. They now pass, and control assertions prove the outcome validator still rejects invented flags. The focused shared-status, two-client concealment, and strict Blight outcome suites pass **86/86**, including same-resolution Stealth regrants and stale-snapshot rejection. Actual Encounter and concealment browser gates are recorded in the PR checks before deployment.
 
+The actual browser gate then exposed a second source of the same mismatch: `HERO_STATE` projected an absent flag as explicit `false` while the canonical room still omitted it. The Hero store now normalizes that default before publication, persistence, and strict outcome validation. Five additional real WebSocket regressions cover old-save snapshot consistency and authored EN061 commands at Severities 1, 3, 5, and 7. The expanded focused suites pass **91/91**, and the previously rejected two-player EN061 browser reproduction now resolves with its authored discard and Herb reward. Existing true flags, attack removals, and postattack grants remain intact; the outcome whitelist was not broadened.
+
 This is validation of the patch branch, not a production deployment or a claim that every printed card and campaign has been manually played through.
 
 The editable Design Bible is maintained separately. Its v4.5 update records these approved v10.71 rule corrections while retaining the v10.59 master-workbook baseline; it does not imply that the master workbook or production game has been deployed.

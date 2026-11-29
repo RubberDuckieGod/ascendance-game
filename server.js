@@ -573,6 +573,15 @@ const HERO_FLAG_KEYS_3303=['difficultPrepared','inspired','stealth','vanishUntar
 function ensureHeroStore3303(r){
  if(!r.processedHero3303)r.processedHero3303=new Map();
  if(!Number.isInteger(r.heroSeq3303))r.heroSeq3303=0;
+ // HERO_STATE explicitly publishes false to clear stale legacy concealment.
+ // Keep that default in the canonical game too: a browser-projected snapshot
+ // must not invent a field that strict Encounter outcomes cannot commit.
+ // saveRoomState also runs this after Quest/phase replacements, before sending.
+ const g=gameFromRoom3300(r);
+ if(g)for(const h of party3300(g)){
+  const st=heroObj3303(g,h);
+  if(st&&!Object.prototype.hasOwnProperty.call(st,'stealth'))st.stealth=false;
+ }
  // A browser keeps its monotonic Hero ledger across socket reconnects. Restore
  // the persisted sequence so a process restart cannot make every subsequent
  // encounter CAS stale while the browser rejects the room's lower packets.
@@ -2055,7 +2064,7 @@ wss.on('connection',ws=>{
   // Legacy request remains supported only after JOIN; disk remains authoritative.
   if(m.type==='REQUEST_STATE'){
    const diskState=loadRoomState(rn);if(diskState){r.latestState=diskState;if(!r.revision)r.revision=1}
-   if(r.latestState)ensureExploreStore3305(r);
+   if(r.latestState){ensureHeroStore3303(r);ensureExploreStore3305(r)}
    send(ws,{type:r.latestState?'ROOM_STATE':'ROOM_EMPTY',room:rn,from:'SERVER',revision:r.revision||0,data:r.latestState||null});if(r.latestState){send(ws,{type:'TURN_STATE',room:rn,from:'SERVER',data:turnPublic3300(r)});send(ws,{type:'HERO_STATE',room:rn,from:'SERVER',data:heroPublic3303(r)});send(ws,{type:'EXPLORATION_STATE',room:rn,from:'SERVER',data:explorationPublic3305(r)});send(ws,{type:'RESOURCE_STATE',room:rn,from:'SERVER',data:resourcePublic3310(r)});send(ws,{type:'PHASE_STATE',room:rn,from:'SERVER',data:phasePublic3311(r)});send(ws,{type:'CAMPAIGN_AUTH_STATE',room:rn,from:'SERVER',data:syncCampaignAuthority3321(r,rn,r.latestState)});send(ws,{type:'PHASE_JOB_STATE',room:rn,from:'SERVER',data:phaseJobPublic3320(r)})}return;
   }
   for(const peer of r.clients)if(peer!==ws)send(peer,m);
