@@ -112,6 +112,13 @@
   if(hazard?.actor===hero()){const keep=make('button','Keep '+hazard.source.replaceAll('_',' ')+' roll: '+hazard.result);keep.disabled=busy||!ready();keep.onclick=()=>useAbility('HAZARD_KEEP');panel.append(keep);}
   const add=(label,fn)=>{const b=make('button',label);b.disabled=busy||!ready();b.onclick=fn;panel.append(b);};
   const extra=gg.partyResourceSources1058?.extra1058||{},search=remote()?lastExploration?.pendingByHero?.[hero()]:localSearch;
+  const actor=hero(),turn=remote()?window.ascRoomTurn33618?.state?.():null;
+  for(const id of C.lostChildOffers(gg,actor)){
+   const btn=make('button','Search for Lost Child · 1 Action');btn.type='button';btn.id='lostChildSearch1064';btn.title='Gain +1 Reputation and 10 Gold. This is the drawing Hero’s next-Quest opportunity.';
+   btn.disabled=busy||!ready()||!!currentPending(gg,actor)||gg.phase!=='Hero Phase'||(remote()?(turn?.turnHero!==actor||turn.resolving||turn.passed?.[actor]):gg.passedHeroes32521?.[actor])||Number(window.ascStatusRules33627?.body(gg,actor)?.actions||0)-Number(window.ascStatusRules33627?.body(gg,actor)?.attackOnlyActions||0)<1;
+   btn.onclick=async()=>{if(busy)return;busy=true;try{const out=remote()?await window.ascMechanics33621.command('LOST_CHILD_SEARCH_1064',{opportunity:id},actor):C.lostChildSearch(gg,actor,id);if(out?.error)alert(out.error);else{window.render?.();if(!remote())window.mpScheduleState?.()}}finally{busy=false;show()}};panel.append(btn);
+  }
+  if(Object.values(gg.campaign?.lostChild1064||{}).some(row=>row.owner===actor&&row.state==='queued'))panel.append(make('div','Lost Child: your 1-Action search becomes available during the next Quest.'));
   if(search?.kind==='search-choice1058')search.cards.forEach((c,i)=>add('Choose '+(c.name||c.id),()=>explore('LOST_HISTORY_CHOOSE1058',{index:i})));
   else if(extra.lostHistory?.status==='available'&&!search){const tile=Object.entries(gg.tiles||{}).find(([,t])=>t.id==='L084');if(tile)add('Draw two Lost History Search cards',()=>explore('LOST_HISTORY_DRAW1058',{tileKey:tile[0]}));}
   for(const [id,r] of Object.entries(extra.searchRewards||{}))if(r.status==='available'&&r.actor===hero()&&!search)add('Resolve '+r.source+' Search reward',()=>explore('RESOURCE_SEARCH_REWARD1058',{rewardId:id}));

@@ -108,7 +108,7 @@ async function play(card){
   if(card.id==='H003-015'&&args.mode==='cleanse'){args.condition=conditionChoice(h,card.name+': choose your Condition');if(args.condition===null)return {cancelled:true}}
   if(card.id==='H003-017'){
    const allies=g.partyHeroes.filter(w=>w!==h&&R.alive(g,w)&&`${R.position(g,w).x},${R.position(g,w).y}`===destination.key);
-   if(args.mode==='heal'){args.healHero=choose(allies,card.name+': choose allied Hero in the destination to recover 2 Health',heroDisplayName,true);if(!args.healHero)return {cancelled:true}}
+   if(args.mode==='heal'){if(!allies.length){const error='Wings of Mercy: no living allied Hero occupies the selected destination. Choose a different Location or the cleanse effect.';log(error);return {error}}args.healHero=choose(allies,card.name+': choose allied Hero in the destination to recover 2 Health',who=>heroDisplayName(who)+' ('+R.body(g,who).hp+'/'+globalThis.ascStatusRules33627.maxHp(g,who)+' Health)',true);if(!args.healHero)return {cancelled:true}}
    else{args.cleanse={};for(const who of allies){const condition=conditionChoice(who,card.name+': choose Condition on '+heroDisplayName(who));if(condition===null)return {cancelled:true};if(condition)args.cleanse[who]=condition}}
   }
  }else if(card.id==='H003-016'){
@@ -132,7 +132,7 @@ async function play(card){
  try{
   const result=await globalThis.ascMechanics33621.command('PLAY_HEAL_SUMMON',args,h);
   if(!result?.error&&card.id==='H007-006'&&result.killed)window.q001AfterEnemyDefeat?.();
-  if(!result?.error){await resolvePassives(h);if(result.entryReceipt)await processEntry(result.entryReceipt)}
+  if(!result?.error){if(card.id==='H003-017'&&result.healHero)log('WINGS OF MERCY — '+heroDisplayName(result.healHero)+' recovered '+result.heal+' Health. Current Health: '+result.healHealth+'.');await resolvePassives(h);if(result.entryReceipt)await processEntry(result.entryReceipt)}
   return result;
  }finally{pending=false;render()}
 }
