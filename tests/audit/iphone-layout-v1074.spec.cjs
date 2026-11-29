@@ -124,3 +124,18 @@ test('Phone Quest and Menu keep campaign downtime and the next Quest reachable',
   await page.locator('#phoneQuest1074').click();await begin.click();await expect(page.locator('#questNarrativeModal3341')).toBeVisible();await page.locator('#questNarrativeBegin3341').scrollIntoViewIfNeeded();await bounds(page.locator('#questNarrativeBegin3341'),{width:375,height:667});await page.locator('#questNarrativeBegin3341').click();await expect.poll(()=>page.evaluate(()=>({quest:g.campaign.currentQuest,downtime:g.campaign.downtime}))).toEqual({quest:'Q001',downtime:false});expect(page.phoneErrors1074).toEqual([]);
  }finally{await context.close()}
 });
+
+test('Phone Sound Settings stay reachable in Location, full map, and Menu; the dialog fits narrow and landscape screens',async({browser})=>{
+ for(const size of [{width:320,height:568},{width:852,height:393},{width:390,height:844}]){
+  const {context,page}=await open(browser,size);try{
+   await page.waitForFunction(()=>!!window.ascendanceAudio33617);await page.evaluate(seed);await ready(page);
+   const before=await page.evaluate(snapshot),sound=page.locator('#phoneSound1074');await bounds(sound,size);await sound.click();const mixer=page.locator('#audioOverlay33617');await expect(mixer).toBeVisible();await bounds(mixer,size);
+   await expect(mixer.getByRole('checkbox',{name:'Music',exact:true})).toBeChecked();await expect(mixer.locator('#audioCompat33617')).toBeAttached();
+   await mixer.getByRole('button',{name:'Close',exact:true}).click();await expect(mixer).toHaveCount(0);
+   await page.locator('#phoneMiniMap1074').click();await bounds(page.locator('.boardwrap'),size);await bounds(page.locator('#phoneMapBar1074'),size);await sound.click();await expect(mixer).toBeVisible();await mixer.getByRole('button',{name:'Close',exact:true}).click();
+   await page.locator('#phoneMapBack1074').click();await page.locator('[data-phone-command="more"]').click();await page.locator('#phoneMoreBody1074').getByRole('button',{name:'Sound Settings',exact:true}).click();await expect(mixer).toBeVisible();await mixer.getByRole('button',{name:'Close',exact:true}).click();
+   await page.locator('#ascMobileDock3361 [data-pane="menu"]').click();await page.locator('#ascMobileMenuOverlay33610 [data-go="sound"]').click();await expect(mixer).toBeVisible();await mixer.getByRole('button',{name:'Close',exact:true}).click();expect(await page.evaluate(snapshot)).toEqual(before);
+   expect(await page.evaluate(()=>Math.max(document.body.scrollWidth,document.documentElement.scrollWidth))).toBeLessThanOrEqual(size.width);expect(page.phoneErrors1074).toEqual([]);
+  }finally{await context.close()}
+ }
+});

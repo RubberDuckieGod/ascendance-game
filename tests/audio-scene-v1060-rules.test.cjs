@@ -68,3 +68,15 @@ test('scene gate rejects flicker, accepts sustained major transitions and immedi
  assert.deepEqual(gate.select(menu),menu);now=100;assert.deepEqual(gate.select(quest),menu);now=600;assert.deepEqual(gate.select(menu),menu);
  now=700;assert.deepEqual(gate.select(quest),menu);now=2500;assert.deepEqual(gate.select(quest),quest);now=2600;assert.deepEqual(gate.select(down),quest);assert.deepEqual(gate.select(manual,true),manual);
 });
+
+test('native soundtrack fallback calls play synchronously, retains a single element and retries blocked playback',async()=>{
+ let made=0,calls=0,blocked=true;const audio={paused:true,volume:1,muted:false,src:'',pause(){this.paused=true},removeAttribute(){this.src=''},load(){},play(){calls++;if(blocked)return Promise.reject(Object.assign(Error('gesture required'),{name:'NotAllowedError'}));this.paused=false;return Promise.resolve()}};
+ const p=R.createMediaLayer({makeAudio:()=>{made++;return audio},urlFor:k=>'/'+k+'.mp3'});
+ const first=p.set('menu');assert.equal(calls,1);assert.equal(await first,false);assert.equal(p.snapshot().failed,'menu');
+ blocked=false;assert.equal(await p.set('menu'),false);assert.equal(calls,1);const resumed=p.set('menu',{retry:true});assert.equal(calls,2);assert.equal(await resumed,true);assert.equal(p.snapshot().current,'menu');await p.set('menu');assert.equal(calls,2);
+ p.setVolume(0);assert.equal(audio.muted,true);p.setVolume(.4);assert.equal(audio.muted,false);assert.equal(audio.volume,.4);await p.set('exploration');assert.equal(made,1);assert.equal(audio.src,'/exploration.mp3');await p.stop();assert.equal(audio.paused,true);assert.equal(p.snapshot().current,null);
+});
+test('manual preview clears the Web Audio download backoff without restarting an already playing scene',async()=>{
+ const {c,nodes}=fakeContext();let fail=true,count=0;const p=R.createLayer({context:()=>c,bus:()=>({}),load:async()=>{count++;if(fail)throw Error('blocked');return buffer()}});
+ assert.equal(await p.set('menu'),false);fail=false;assert.equal(await p.set('menu'),false);assert.equal(count,1);assert.equal(await p.set('menu',{retry:true}),true);assert.equal(count,2);await p.set('menu',{retry:true});assert.equal(nodes.length,1);
+});
