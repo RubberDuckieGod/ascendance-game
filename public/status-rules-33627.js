@@ -163,6 +163,7 @@ function end(unit,options={}){
  ensureDurations(unit,{token:unit?.statusActivation33627?.start||null,round:options.round});const events=[];tickDamage(unit,'Burning',options,events);
  if(has(unit,'Stunned')){if(options.removeStatus)options.removeStatus('Stunned');else remove(unit,'Stunned');events.push({status:'Stunned',kind:'remove'})}
  events.push(...expire(unit,'end',options));
+ if(unit?.encounterFirstAttack1070)delete unit.encounterFirstAttack1070;
  return result(unit,options,events);
 }
 function markHeroDefeated(g,h){

@@ -140,7 +140,7 @@ function install(){
   const old=window[name];if(typeof old!=='function')continue;
   window[name]=function(h){const hero=who||h,printed=globalThis.ascHeroStats33628?.get(hero,Number(G()?.levels?.[hero]||1))?.armor;return R.armorValue(R.body(G(),hero),old.apply(this,arguments),{printedArmor:printed==null?undefined:printed+Number(window.equipmentArmor?.(hero)||0)})};
  }
- const enemyAttack=window.effAttack;if(typeof enemyAttack==='function')window.effAttack=function(en){return Math.max(0,Number(enemyAttack.apply(this,arguments)||0)+R.attackModifier(en))};
+ const enemyAttack=window.effAttack;if(typeof enemyAttack==='function')window.effAttack=function(en){return Math.max(0,Number(enemyAttack.apply(this,arguments)||0)+R.attackModifier(en)+Number(en?.encounterFirstAttack1070||0))};
  const enemyArmor=window.effArmor;if(typeof enemyArmor==='function')window.effArmor=function(en){
   let armor=enemyArmor.apply(this,arguments);const ref=window.findE?.(en),id=window.enemyId322?.(en);
   if(id==='E018'&&(ref?.t?.enemies||[]).some(other=>other!==en&&other.hp>0&&(/\b(?:leader|boss)\b/i.test([other.traits,other.enemyType,other.type].flat().join(' '))||/^(?:Boss|Leader)$/i.test(other.difficulty||''))))armor++;

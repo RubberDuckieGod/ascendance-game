@@ -36,6 +36,23 @@ function install(){
    return result;
   }finally{busy=false;render()}
  };
+ const baseAction=window.ascMechanicsRules33621?.action;
+ if(typeof baseAction==='function')window.ascMechanicsRules33621.action=function(game,h,op,cmd,ctx){if(op==='CLEAR_ENCOUNTER_HAZARD')return R.clearHazard(game,h,cmd||{});if(op==='MOVE_ENCOUNTER_HAZARD')return R.moveHazard(game,h,cmd||{},{actor:h,commandId:'hazard-'+Date.now(),random:Math.random,...ctx});return baseAction.apply(this,arguments)};
+ async function hazardAction(op,cmd,h){
+  if(busy)return {error:'Finish the current Encounter first.'};busy=true;
+  try{
+   if(online())return await window.ascMechanics33621.command(op,cmd,h);
+   const old=g.goldLedger1067||window.ascHotfix1067.ledger(g),result=await window.ascMechanics33621.command(op,cmd,h);
+   if(result?.error){log(result.error);return result}
+   if(result.moved){const [fx,fy]=result.from.split(',').map(Number),[x,y]=result.to.split(',').map(Number),S=window.ascPartyResourceSources1058,C=window.ascPartyResourceExtras1058,die=n=>1+Math.floor(Math.random()*n);S?.migrate?.(g);S?.witnessStart?.(g,h,{x:fx,y:fy},{x,y},die);C?.entry?.(g,h,{x:fx,y:fy},{x,y},die);C?.escortArrival?.(g,h)}
+   window.ascHotfix1067.ledger(g,old,{source:'Encounter hazard',hero:h,cardId:result?.reward?'EN052':null,detail:op});mpScheduleState();return result;
+  }finally{busy=false;render()}
+ }
+ function tileKeyFor(h){const p=heroPos(h);return p&&p.x+','+p.y}
+ function destination(args){const x=args[0],y=args[1];if(typeof x==='string'&&x.includes(','))return x;if(x&&typeof x==='object'&&Number.isFinite(Number(x.x))&&Number.isFinite(Number(x.y)))return x.x+','+x.y;if(Number.isFinite(Number(x))&&Number.isFinite(Number(y)))return x+','+y;return null}
+ for(const name of ['move','moveLyra','moveSeraphine','runtimeHeroMove']){const orig=window[name];if(typeof orig!=='function')continue;window[name]=function(){const h=name==='moveLyra'?'Lyra':name==='moveSeraphine'?'Seraphine':controlledHero(),to=destination(arguments),from=tileKeyFor(h);if(!to||!from||!R.tax(g,from,to).cost)return orig.apply(this,arguments);const entry={};if(g.tiles[to]?.id==='L043'){const raw=prompt('Foggy Meadow: 1. Gain Hidden\n2. Gain +1 Armor','1');if(raw===null||!['1','2'].includes(raw))return;entry.fog=raw==='1'?'Hidden':'Armor'}const thorne=heroPos('Thorne');if(partyHeroes().includes('Thorne')&&!heroDefeated('Thorne')&&thorne&&thorne.x+','+thorne.y===to&&g.heroAbilityRuntime3362?.round?.['Thorne::Wild Growth']!==g.round)entry.wildGrowth=confirm('Wild Growth: gain Regenerating?');return hazardAction('MOVE_ENCOUNTER_HAZARD',{tileKey:to,entryChoices:{[h]:entry}},h).then(async result=>{if(result?.moved){await window.ascHealingSummons33627?.resolvePassives?.(h);if(result.entryReceipt)await window.ascHealingSummons33627?.processEntry?.(result.entryReceipt)}return result})}}
+ function hazardUI(){try{const host=document.querySelector('#attack')?.parentElement;if(!host||!g)return;let panel=document.getElementById('encounterHazards1070');if(!panel){panel=document.createElement('div');panel.id='encounterHazards1070';host.appendChild(panel)}const h=controlledHero(),k=tileKeyFor(h),tokens=R.hazardsAt(g,k);panel.replaceChildren();for(const t of tokens){const line=document.createElement('div');line.textContent=(t.kind==='cave-in'?'Cave-In':t.kind==='fracture'?'Fracture':'Flooded Passage')+' — movement +1 Action ';if(t.kind!=='flood-exit'){const clear=document.createElement('button');clear.textContent='Clear (1 Action)';clear.disabled=busy||g.phase!=='Hero Phase'||(online()&&h!==mpRole);clear.onclick=()=>{let reward;const row=g.encounterHazards1070?.[t.receipt];if(row?.source==='EN052'&&row.tokens.length===1){const raw=prompt('All Fractures cleared: 1. Gain 20 Gold\n2. Gain a Stone material','1');if(raw===null)return;if(raw!=='1'&&raw!=='2')return;reward=raw==='2'?'stone':'gold'}hazardAction('CLEAR_ENCOUNTER_HAZARD',{tokenId:t.id,reward},h)};line.appendChild(clear)}panel.appendChild(line)}panel.hidden=!tokens.length}catch(e){console.warn('Encounter hazard UI',e)}}
+ const originalRender=window.render;if(typeof originalRender==='function')window.render=function(){const result=originalRender.apply(this,arguments);hazardUI();return result};
  const button=document.getElementById('resolveEnc');if(button)button.onclick=()=>window.resolveEnc();
  window.ascEncounterEffectsRuntime1070={ready:()=>installed,pending:()=>busy};
 }

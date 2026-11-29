@@ -1,0 +1,19 @@
+name: Encounter hotfix targeted gameplay
+on:
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  targeted:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npx playwright test tests/audit/encounter-matrix-v1069.spec.cjs --grep 'EN-MATRIX C1 EN001 S5|EN-MATRIX C2 EN037 S3|EN-MATRIX C3 EN046 S7|EN-MATRIX C3 EN052 S1|EN-MATRIX C4 EN064 S7|EN-MATRIX C4 EN061 S3' --workers=2
+      - run: npx playwright test tests/audit/healing-summons-33627.spec.cjs --grep 'H010-002|Encounter batch' --workers=2
