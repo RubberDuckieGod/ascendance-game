@@ -99,8 +99,11 @@ function install(){
  if(installed)return;if(!R||!window.ascMechanics33621||!window.ascQuestTransition33626?.ready?.()){setTimeout(install,25);return}installed=true;
  window.q003OpenArmory3304=openArmory;
  installPortraitStyle();
+ if(!document.getElementById('rewardLedgerScript1067')){const script=document.createElement('script');script.id='rewardLedgerScript1067';script.src='/reward-ledger-1067.js?v=1067';script.onload=()=>{const ui=document.createElement('script');ui.src='/reward-ledger-runtime-1067.js?v=1067';document.head.appendChild(ui)};document.head.appendChild(script)}
  const legacyAward=window.encAward320;
  if(typeof legacyAward==='function')window.encAward320=function(a){
+  const choice=remote()&&a?.token&&Object.values(g?.encounterChoices1067||{}).some(e=>e.tokens?.includes(a.token));if(choice)return;
+  if(!remote()&&a?.id==='EN013'){const gold=confirm('Boar Charge reward: OK = 20 Party Gold; Cancel = draw 1 Item.');return legacyAward.call(this,{...a,reward:gold?'20 Gold':'1 Item'})}
   const managed=remote()&&a?.token&&Object.values(g?.encounterGold1065?.entries||{}).some(e=>e.tokens?.includes(a.token));
   if(!managed)return legacyAward.apply(this,arguments);
   return legacyAward.call(this,{...a,reward:String(a.reward||'').replace(/\d+\s+Gold\b/gi,'Gold (room award)')});
@@ -134,7 +137,24 @@ function install(){
   window[name]=function(){if(remote()||typeof g==='undefined'||!g)return before.apply(this,arguments);const game=g,previous=killSnapshot(),hero=controlledHero(),finish=()=>{if(g===game){const result=R.reconcileDefeats(previous,g,hero);if(result.awarded){announce(result);renderStatus();mpScheduleState()}}};let out;try{out=before.apply(this,arguments)}catch(error){finish();throw error}if(out&&typeof out.then==='function')return out.finally(finish);finish();return out};
  }
  const reveal=window.resolveLocationReveal;
- window.resolveLocationReveal=function(tile,x,y,h){if(!tile||tile.revealResolved||tile.firstReveal33627)return;const out=reveal.apply(this,arguments);if(tile.revealResolved){R.markReveal(g,`${x},${y}`,h);if(remote())window.ascExplorationCommand33615?.('REVEAL_RESOLVE',{tileKey:`${x},${y}`,resourceChoice1058:tile.resourceChoice1058||null},false);else{globalThis.ascPartyResourceSources1058?.migrate(g);const before=globalThis.ascPartyResources1058?.balances(g).evidence||0;globalThis.ascPartyResourceSources1058?.reveal(g,tile,tile.resourceChoice1058);globalThis.ascPartyResourceExtras1058?.revealExtra(g,tile,tile.resourceChoice1058);globalThis.ascPartyResourceExtras1058?.evidenceGain(g,before,'reveal');globalThis.ascPartyResourceSources1058?.exposeKiller(g)}mpScheduleState()}return out};
+ window.resolveLocationReveal=function(tile,x,y,h){
+  if(!tile||tile.revealResolved||tile.firstReveal33627)return;
+  const offer=remote()&&window.ascRewardLedger1067?.revealOffer(g,tile);
+  if(offer){
+   const alternative=offer.options[1],labels={supply:'1 Supply',evidence:'1 Evidence',item:'1 Item',search:'draw 1 Search card'};
+   const chosen=alternative&&!confirm(tile.name+': OK = '+offer.gold+' Party Gold; Cancel = '+labels[alternative]+'.')?alternative:'gold';
+   R.markReveal(g,`${x},${y}`,h);
+   const room=mpRoom,quest=g.campaign?.currentQuest;
+   Promise.resolve(window.ascExplorationCommand33615?.('REVEAL_RESOLVE',{tileKey:`${x},${y}`,goldChoice1067:chosen,resourceChoice1058:['evidence','supply'].includes(chosen)?chosen:null},true)).then(ack=>{
+    if(!ack||ack.rejected){log('Reveal reward was not committed. Refresh the room before continuing.');return}
+    if(ack.exploration)window.ascExplorationApply33615?.(ack.exploration,'authoritative-reveal-reward');
+    if(chosen==='search'&&mpRoom===room&&g.campaign?.currentQuest===quest)window.startFreeLocationSearch?.(h,x,y,{source:tile.name,consumeSearch:false});
+    render();
+   }).catch(err=>log('Reveal reward could not be confirmed: '+err.message));
+   return;
+  }
+  const out=reveal.apply(this,arguments);if(tile.revealResolved){R.markReveal(g,`${x},${y}`,h);if(remote())window.ascExplorationCommand33615?.('REVEAL_RESOLVE',{tileKey:`${x},${y}`,resourceChoice1058:tile.resourceChoice1058||null},false);else{globalThis.ascPartyResourceSources1058?.migrate(g);const before=globalThis.ascPartyResources1058?.balances(g).evidence||0;globalThis.ascPartyResourceSources1058?.reveal(g,tile,tile.resourceChoice1058);globalThis.ascPartyResourceExtras1058?.revealExtra(g,tile,tile.resourceChoice1058);globalThis.ascPartyResourceExtras1058?.evidenceGain(g,before,'reveal');globalThis.ascPartyResourceSources1058?.exposeKiller(g)}mpScheduleState()}return out
+ };
  const beforeRender=window.render;
  window.render=function(){
   if(typeof g!=='undefined'&&g&&!remote()&&g===lastGame&&tracked){const result=R.reconcileDefeats(tracked,g,controlledHero());announce(result)}
