@@ -1735,6 +1735,8 @@ wss.on('connection',ws=>{
    if(t?.turnHero===hero&&String(g.phase)==='Hero Phase'&&statusRules33627.has(statusRules33627.body(g,hero),'Knocked Down')){send(ws,{type:'COMBAT_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:'Stand before Attacking.',combat:combatPublic3301(r)}});return}
    if(statusRules33627.has(statusRules33627.body(g,hero),'Stunned')){send(ws,{type:'COMBAT_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:'Stunned Heroes cannot Attack or use combat Reactions.',combat:combatPublic3301(r)}});return}
    if(Number.isFinite(round)&&t&&round!==Number(t.round)){send(ws,{type:'COMBAT_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:`Round mismatch. Room is on Round ${t.round}.`,combat:combatPublic3301(r)}});return}
+   const grand=healingSummons33627.grandReceipt(g,hero),grandId=cmd.weaponAttack33621?.grandInventionId;
+   if(grandId||grand){if(!grand||grand.id!==grandId||t?.turnHero!==hero||grand.round!==g.round){send(ws,{type:'COMBAT_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:'Grand Invention requires its current unresolved card receipt.',combat:combatPublic3301(r)}});return}}
    const combatReaction33621=t?.pendingByHero?.[hero]===true;
    if(t&&!t.resolving&&String(g.phase||'')==='Hero Phase'&&t.turnHero!==hero&&!combatReaction33621){send(ws,{type:'COMBAT_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:t.turnHero?`It is ${t.turnHero}'s turn.`:"Start this Hero's turn before committing combat.",combat:combatPublic3301(r)}});return}
    const mechanicsState=mechanics33621.hero(g,hero);if(mechanicsState.combatPending){delete mechanicsState.combatPending;t.pendingByHero[hero]=!!mechanicsState.rapidPendingId}
@@ -1743,6 +1745,7 @@ wss.on('connection',ws=>{
    const battleBefore1058=C1058.battleBefore(g),beforeEvidence1058=partyResources1058.balances(g).evidence;
    const result=applyCombatChanges3301(r,cmd.changes,hero);
    if(cmd.weaponAttack33621&&healingSummons33627.takeRocketBootsBonus(g,hero))result.changed=true;
+   if(grand&&healingSummons33627.completeGrand(g,hero,grandId)){t.pendingByHero[hero]=healingSummons33627.hasPending(g,hero)||!!r.explorePending3305?.[hero];t.seq++;applyTurnAuthorityToGame3300(r);result.changed=true;r.revision=Number(r.revision||0)+1;}
    const reward1058=partyResourceSources1058.combat(g,result.applied),killer1058=partyResourceSources1058.exposeKiller(g);C1058.evidenceGain(g,beforeEvidence1058,'combat');C1058.afterCombat(g,battleBefore1058);const completedBattle1058=battleBefore1058.length!==C1058.battleBefore(g).length;
    const attacked1058=!!cmd.weaponAttack33621&&result.applied.some(x=>x.hpBefore>x.hpAfter);const heavy1058=['EQ011','EQ016','EQ020','EQ023','EQ025','EQ054','EQ129','EQ130'].some(eq=>mechanics33621.equipped(g,hero,eq));const hazard1058=attacked1058&&C1058.attack(g,hero,id,resourceDie1058,heavy1058);
    if(reward1058.granted||killer1058||completedBattle1058||hazard1058){result.changed=true;ensureResourceStore3310(r);r.resourceSeq3310++;r.latestState.resourceAuthority3310={version:ROOM_RESOURCE_VERSION_3310,seq:r.resourceSeq3310};g.resourceAuthority3310={...r.latestState.resourceAuthority3310};if(killer1058)ensureEnemyIds3301(g,r);}
@@ -1767,6 +1770,7 @@ wss.on('connection',ws=>{
    if(reward1058.granted||killer1058||completedBattle1058||hazard1058)broadcastResources3310(r,rn,{reason:'encounter-resource-victory',by:hero});
    if(killer1058){r.revision++;saveRoomState(rn,r.latestState);for(const peer of r.clients)send(peer,{type:'STATE',room:rn,from:'SERVER',revision:r.revision,data:r.latestState});}
    if(gold1065.granted)broadcastResources3310(r,rn,{reason:'encounter-gold-1065',by:hero});
+   if(grand){broadcastTurn3300(r,rn,{reason:'grand-invention-complete'});for(const peer of r.clients)send(peer,{type:'STATE',room:rn,from:'SERVER',revision:r.revision,data:r.latestState})}
    if(encounterClosed33627.closed||gold1065.granted)for(const peer of r.clients)send(peer,{type:'STATE',room:rn,from:'SERVER',revision:r.revision,encounterClosedOnly33627:true,data:r.latestState});
    maybeRequestRoundResolution3300(r,rn,'combat-command',hero);return;
   }
