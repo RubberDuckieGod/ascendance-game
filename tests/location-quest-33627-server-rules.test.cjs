@@ -65,3 +65,17 @@ test('actual two-client room: guest encounter victory credits party 15 Gold once
   assert.equal((await host.canonical()).data.game.gold,35);const saved=JSON.parse(fs.readFileSync(path.join(dir,room+'.json'),'utf8')).state.game;assert.equal(saved.gold,35);
  }finally{for(const c of clients)c.close();await stop(proc);fs.rmSync(dir,{recursive:true,force:true})}
 });
+
+test('actual room: guest Mira selects Masterwork; host and stale snapshots cannot choose or overwrite', {timeout:20000}, async()=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-masterwork-1066-')),p=await port(),room='MIRA-MASTERWORK',clients=[];let proc;
+ try{
+  proc=await start(dir,p);const initial=game(false);initial.partyHeroes=['Aldric','Mira'];initial.activeHero='Aldric';initial.heroRuntimeStates.Mira=initial.heroRuntimeStates.Rowan;delete initial.heroRuntimeStates.Rowan;initial.equipped.Mira={Weapon:'EQ054',Armor:'EQ081',Accessory:[]};initial.inventory.Mira=[];initial.heroRuntimeStates.Mira.x=0;initial.heroRuntimeStates.Mira.y=0;
+  const host=await client(p,room,'Aldric');clients.push(host);let at=host.send('NEW_GAME_JOIN',{game:initial});await host.wait(at,m=>m.type==='PARTY_LOBBY');const guest=await client(p,room,'Mira');clients.push(guest);at=guest.send('JOIN',{});await guest.wait(at,m=>m.type==='PARTY_LOBBY');host.send('LOBBY_READY',{ready:true});guest.send('LOBBY_READY',{ready:true});await host.wait(0,m=>m.type==='PARTY_LOBBY'&&m.data.players.length===2&&m.data.players.every(x=>x.ready));at=host.send('START_ADVENTURE',{});await host.wait(at,m=>m.type==='ADVENTURE_START');
+  const first=await host.canonical(),R=require('../public/masterwork-rules-1066.js'),scope=R.scope(first.data.game);
+  at=host.send('MASTERWORK_SELECT_1066',{id:'host',scope,slot:'Weapon'});assert.match((await host.wait(at,m=>m.type==='MASTERWORK_REJECTED_1066')).data.reason,/Only Mira/);
+  at=guest.send('MASTERWORK_SELECT_1066',{id:'mira',scope,slot:'Armor'});assert.equal((await guest.wait(at,m=>m.type==='MASTERWORK_ACK_1066')).data.receipt.slot,'Armor');
+  const current=await host.canonical();assert.equal(current.data.game.heroAbilityRuntime3362.flags[R.flag],'Armor');
+  const stale=structuredClone(current.data);stale.game.heroAbilityRuntime3362.flags[R.flag]='Weapon';delete stale.game.masterworkAuthority1066;at=host.send('GAME_PATCH_3322',{baseRevision:current.revision,state:stale});await host.wait(at,m=>m.type==='STATE'||m.type==='GAME_PATCH_REJECTED_3322');const after=(await guest.canonical()).data.game;assert.equal(after.heroAbilityRuntime3362.flags[R.flag],'Armor');
+  at=guest.send('MASTERWORK_SELECT_1066',{id:'mira-replay',scope,slot:'Armor'});assert.equal((await guest.wait(at,m=>m.type==='MASTERWORK_ACK_1066')).data.duplicate,true);assert.equal(JSON.parse(fs.readFileSync(path.join(dir,room+'.json'),'utf8')).state.game.masterworkAuthority1066.slot,'Armor');
+ }finally{for(const c of clients)c.close();await stop(proc);fs.rmSync(dir,{recursive:true,force:true})}
+});
