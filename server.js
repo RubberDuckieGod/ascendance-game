@@ -163,6 +163,7 @@ function loadRoomState(name){
 }
 function saveRoomState(name,state){
  const active=rooms.get(safeRoomName(name));
+ if(state?.game)questTransition33626.sealStartingItems(state.game);
  if(active&&state?.game===active.latestState?.game){const gg=state.game;const prior=active.goldLedger1067?.scope===hotfix1067.scope(gg)?active.goldLedger1067:gg.goldLedger1067||null;active.goldLedger1067=hotfix1067.ledger(gg,prior,active.goldContext1067||{});delete active.goldContext1067;}
  if(active&&state?.game===active.latestState?.game){
   if(typeof active.adventureStarted==='boolean'){state.adventureStarted32723=active.adventureStarted;state.game.adventureStarted32723=active.adventureStarted}
@@ -1061,6 +1062,7 @@ function downtimePublic33622(r){return {downtime:downtime33622.state(gameFromRoo
 function mergeCanonicalDowntime33622(r,incoming,{phaseResult=false,freshAttempt=false}={}){
  const current=gameFromRoom3300(r),next=incoming?.game;if(!current||!next)return incoming;
  next.campaign=next.campaign||{};
+ questTransition33626.sealStartingItems(next,current);
  preservePartyResources1058(current,next);
  firstVisit1061.preserve(current,next);
  C1058.preserveLostChild(current,next);
@@ -1541,9 +1543,8 @@ function ensureBuiltInHeroInRoomState(r, role){
  // Match the campaign-start potion behavior without inventing a second copy.
  g.inventory=g.inventory||{};g.inventory[role]=Array.isArray(g.inventory[role])?g.inventory[role]:[];
  if(g.startingHealingPotionsInitialized&&!g.inventory[role].some(x=>x&&x.id==='LT002')){
-   let sample=null;
-   for(const items of Object.values(g.inventory)){sample=(items||[]).find(x=>x&&x.id==='LT002');if(sample)break}
-   g.inventory[role].push(sample?JSON.parse(JSON.stringify(sample)):{id:'LT002',kind:'loot',qty:1});
+   // A genuinely new Hero receives exactly one Potion, never another Hero's stack.
+   g.inventory[role].push({key:'loot:LT002',kind:'loot',id:'LT002',qty:1});
  }
  g.xp=g.xp||{};g.levels=g.levels||{};if(g.xp[role]==null)g.xp[role]=0;if(g.levels[role]==null)g.levels[role]=1;
  return true;
