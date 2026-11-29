@@ -333,29 +333,12 @@ button.primary{background:linear-gradient(180deg,#d0a452,#a87830);color:#17130c;
 #board .tile{display:flex;flex-direction:column}
 #board .tile>.tname,#board .tile>.sub,#board .tile>.heroMark{flex:0 0 auto}
 #board .tile>.heroMark{margin-top:4px;font-size:11px;line-height:1.15}
-#board .tile>.enemyList{position:absolute;left:10px;right:10px;bottom:18px;display:flex;align-items:center;justify-content:center;gap:4px;height:44px;margin:0;padding:0;overflow:visible}
-#board .tile>.tname{line-height:1.15;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
-#board .tile>.sub{font-size:10px!important;line-height:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#board .tile>.heroMarkers1072{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1px;margin-top:2px;max-height:23px;flex:0 0 auto}
-#board .heroMarkers1072>.heroMark{margin:0;font-size:10px;line-height:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#board .heroMarkers1072>.heroMark:only-child{grid-column:1/-1}
-#board .tile .enemyToken1072{position:relative;flex:0 0 44px;width:44px!important;min-width:44px!important;height:44px!important;min-height:44px!important;margin:0;padding:0;border-radius:50%!important;overflow:visible;box-shadow:0 2px 5px #0008!important}
-.enemyTokenPortrait1072{position:relative;display:block;width:100%;height:100%;border-radius:inherit;overflow:hidden;background:#30241d}
-.enemyTokenPortrait1072 img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center 30%}
-.enemyTokenFallback1072{display:flex;align-items:center;justify-content:center;height:100%;color:#e7c182;font:700 17px Georgia,serif}
-.enemyTokenRange1072,.enemyTokenHp1072{position:absolute;z-index:1;padding:1px 4px;border:1px solid #a27d50;border-radius:6px;background:#211a13;color:#f3d6a7;font:700 9px/1.3 Arial,sans-serif;white-space:nowrap;pointer-events:none}
-.enemyTokenRange1072{bottom:-3px;left:-1px}.enemyTokenRange1072.isRanged1071{border-color:#6096b7;background:#142b3b;color:#caebff}
-.enemyTokenHp1072{top:-3px;right:-2px;border-color:#a5574e;background:#351c1b;color:#ffd7ce}
-.enemyTokenText1072{position:absolute!important;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-#board .tile .enemyOverflow1072{flex:0 0 28px;min-width:28px!important;width:28px;height:40px!important;min-height:40px!important;margin:0;padding:0;border:1px solid #80613b!important;border-radius:9px!important;background:#211e18!important;color:#e6c386;font-size:11px;box-shadow:none!important}
+#board .tile>.enemyList{flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;scrollbar-width:none;-ms-overflow-style:none;padding:0 1px 2px}
+#board .tile>.enemyList::-webkit-scrollbar{display:none;width:0;height:0}
+#board .tile .enemy{margin-top:4px;padding:4px;font-size:11px}
 #enemyPanel .enemyBehaviorList1072{margin:5px 0 0;padding-left:18px;line-height:1.6}
 #enemyPanel .enemyBehaviorList1072 li+li{margin-top:4px}
 #enemyPanel .enemyReference1072{margin-top:7px;font-size:10px;color:#a6a69d}
-#enemyPanel .enemyRoster1072{display:grid;gap:7px;grid-column:1/-1}
-#enemyPanel .enemyRosterEntry1072{display:grid;grid-template-columns:44px minmax(0,1fr);gap:10px;align-items:center;width:100%;margin:0;padding:8px;text-align:left;font-size:12px}
-#enemyPanel .enemyRosterEntry1072 .enemyTokenPortrait1072{height:44px;border-radius:50%}
-#enemyPanel .enemyRosterEntry1072 strong{display:block;color:#ead39c;overflow-wrap:anywhere}
-#enemyPanel .enemyRosterEntry1072 small{display:block;margin-top:4px;color:#c2bab0;font-weight:400}
 
 /* Adventure log: readable tactical feed */
 #adventureLogPanel{border-color:#5d513d!important;background:rgba(16,20,21,.97)!important}
@@ -2302,61 +2285,42 @@ function enemyAttackStyle1072(e){
 function enemyRangeLabel1072(e){const style=enemyAttackStyle1072(e),range=enemyRange1071(e);return style==='reach'?'Melee · Reach '+range:style==='mixed'?'Melee/Ranged · Range '+range:style==='ranged'?'Ranged · Range '+range:'Melee'}
 function enemyRangeBadge1071(e){const style=enemyAttackStyle1072(e);return `<span class="enemyRange1071${style==='ranged'||style==='mixed'?' isRanged1071':''}">${enemyRangeLabel1072(e)}</span>`}
 function enemyText1071(value){return String(Array.isArray(value)?value.join('; '):value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
-function enemyPortrait1072(e){
- const {id}=enemyReference1071(e),fallback=enemyText1071(String(e.name||'?').charAt(0));
- return `<span class="enemyTokenPortrait1072" aria-hidden="true"><span class="enemyTokenFallback1072">${fallback}</span>${/^E\d{3}$/.test(id)?`<img src="/assets/enemy-${id.toLowerCase()}.jpg" alt="" onerror="if(!this.dataset.fallback){this.dataset.fallback='1';this.src=this.src.replace(/\\.jpg$/,'.svg')}else{this.hidden=true}">`:''}</span>`;
+function enemyMapRangeBadge1073(e){
+ const style=enemyAttackStyle1072(e),ranged=style==='ranged'||style==='mixed',label=ranged?'R'+enemyRange1071(e):'M';
+ return `<span class="enemyRange1071${ranged?' isRanged1071':''}" title="${enemyText1071(enemyRangeLabel1072(e))}" aria-label="${enemyText1071(enemyRangeLabel1072(e))}">${label}</span>`;
 }
 function wireEnemyInspection1072(button,open){button.onclick=event=>{event.stopPropagation();open()};button.onkeydown=event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();event.stopPropagation();button.click()}}}
-function heroMarkers1072(heroes){
- if(!heroes.length)return '';
- const local=controlledHero(),order=heroes.includes(local)?[local,...heroes.filter(h=>h!==local)]:heroes,shown=order.length>4?order.slice(0,3):order;
- const names=enemyText1071(heroes.join(', ')),icons={Aldric:'🛡',Lyra:'🗡',Seraphine:'✦'};
- return `<div class="heroMarkers1072" role="img" aria-label="Heroes: ${names}" title="${names}">${shown.map(h=>`<div class="heroMark">${icons[h]||'◆'} ${enemyText1071(h)}</div>`).join('')}${order.length>4?`<div class="heroMark">+${order.length-3} Heroes</div>`:''}</div>`;
-}
-function renderLocationEnemyTokens1072(list,tile){
- const enemies=livingEnemies(tile);list.setAttribute('role','group');list.setAttribute('aria-label','Enemies at '+tile.name);
- for(const en of enemies.slice(0,2)){
-  const button=document.createElement('button'),range=enemyRange1071(en),style=enemyAttackStyle1072(en),label=enemyRangeLabel1072(en),hp=Number(en.hp||0),max=en.max??en.maxHp??enemyReference1071(en).data.hp??hp;
-  button.type='button';button.className='enemy enemyToken1072';button.enemy1072=en;button.setAttribute('role','button');button.setAttribute('aria-label',`Inspect ${en.name}. ${label}. Health ${hp} of ${max}.`);button.title=`${en.name} · ${label} · Health ${hp}/${max}`;
-  const marker=style==='ranged'?'R'+range:style==='mixed'?'M/R'+range:style==='reach'?'M'+range:'M';
-  button.innerHTML=`${enemyPortrait1072(en)}<span class="enemyTokenRange1072${style==='ranged'||style==='mixed'?' isRanged1071':''}" aria-hidden="true">${marker}</span><span class="enemyTokenHp1072" aria-hidden="true">${hp}</span><span class="enemyTokenText1072">${enemyText1071(en.name)} · ${label}</span>`;
-  wireEnemyInspection1072(button,()=>inspectEnemy1071(en));list.appendChild(button);
+function renderLocationEnemyRows1073(list,tile){
+ list.setAttribute('role','group');list.setAttribute('aria-label','Enemies at '+tile.name);
+ for(const en of livingEnemies(tile)){
+  const row=document.createElement('div');row.className='enemy';row.enemy1072=en;row.setAttribute('role','button');row.tabIndex=0;row.setAttribute('aria-label','Inspect '+en.name);
+  row.innerHTML=`<b>${enemyText1071(en.name)}</b><br>${enemyMapRangeBadge1073(en)}<br>♥${en.hp}/${en.max??en.maxHp??enemyReference1071(en).data.hp??en.hp} ⚔${effAttack(en)} 🛡${effArmor(en)}${(en.conditions||[]).length?'<br>['+enemyConditionHtml(en.conditions)+']':''}`;
+  wireEnemyInspection1072(row,()=>inspectEnemy1071(en));list.appendChild(row);
  }
- if(enemies.length>2){const more=document.createElement('button');more.type='button';more.className='enemy enemyOverflow1072';more.setAttribute('role','button');more.textContent='+'+(enemies.length-2);more.title=`Inspect all ${enemies.length} enemies at ${tile.name}`;more.setAttribute('aria-label',more.title);wireEnemyInspection1072(more,()=>inspectLocationEnemies1072(tile));list.appendChild(more)}
 }
-let enemyInspectionAnchor1071=null,enemyInspectionLocation1072=null,enemyInspectionAnchorInfo1072=null,enemyInspectionScope1072=null;
+let enemyInspectionAnchor1071=null,enemyInspectionAnchorInfo1072=null,enemyInspectionScope1072=null;
 function enemyInspectionScopeKey1072(){return JSON.stringify([g?.campaign?.instanceId32537||'',g?.campaign?.currentQuest||'',g?.campaign?.day||0,g?.questTransitionAuthority33626?.epoch||0])}
 function sameInspectedEnemy1072(a,b){return !!a&&!!b&&(a===b||!!a.roomEnemyId3301&&a.roomEnemyId3301===b.roomEnemyId3301)}
 function rememberEnemyInspectionFocus1072(){
  const active=document.activeElement;if($('#enemyPanel').contains(active))return;
  enemyInspectionAnchor1071=active;const tile=active?.closest?.('.tile'),hud=active?.closest?.('.enemy32920');
- enemyInspectionAnchorInfo1072=tile?{tileKey:tile.dataset.key,more:active.classList.contains('enemyOverflow1072'),enemy:active.enemy1072,index:[...tile.querySelectorAll('.enemyToken1072')].indexOf(active)}:hud?{hud:true,enemy:hud.enemy1072,index:[...document.querySelectorAll('.enemy32920')].indexOf(hud)}:null;
+ enemyInspectionAnchorInfo1072=tile?{tileKey:tile.dataset.key,enemy:active.enemy1072,index:[...tile.querySelectorAll('.enemyList > .enemy')].indexOf(active)}:hud?{hud:true,enemy:hud.enemy1072,index:[...document.querySelectorAll('.enemy32920')].indexOf(hud)}:null;
 }
 function closeEnemyInspection1072(restoreFocus=true){
- $('#enemyPanel').classList.add('hidden');selected=null;enemyInspectionLocation1072=null;enemyInspectionScope1072=null;
+ $('#enemyPanel').classList.add('hidden');selected=null;enemyInspectionScope1072=null;
  if(!restoreFocus)return;
  let target=enemyInspectionAnchor1071?.isConnected?enemyInspectionAnchor1071:null;const info=enemyInspectionAnchorInfo1072;
  if(!target&&info){
-  const tile=info.hud?null:[...document.querySelectorAll('#board .tile')].find(t=>t.dataset.key===info.tileKey),buttons=info.hud?[...document.querySelectorAll('.enemy32920')]:[...tile?.querySelectorAll('.enemyToken1072')||[]];
-  target=info.more?(tile?.querySelector('.enemyOverflow1072')||buttons[0]):buttons.find(b=>sameInspectedEnemy1072(b.enemy1072,info.enemy))||tile?.querySelector('.enemyOverflow1072')||buttons[info.index]||buttons[0];
+  const tile=info.hud?null:[...document.querySelectorAll('#board .tile')].find(t=>t.dataset.key===info.tileKey),buttons=info.hud?[...document.querySelectorAll('.enemy32920')]:[...tile?.querySelectorAll('.enemyList > .enemy')||[]];
+  target=buttons.find(b=>sameInspectedEnemy1072(b.enemy1072,info.enemy))||buttons[info.index]||buttons[0];
  }
  target?.focus({preventScroll:true});
 }
 function enemyInspectionEscape1072(event){if(event.key==='Escape'){event.stopPropagation();$('#closeEnemy').click()}}
-function inspectEnemy1071(e){rememberEnemyInspectionFocus1072();enemyInspectionLocation1072=null;enemyInspectionScope1072=enemyInspectionScopeKey1072();showEnemy(e);$('#enemyPanel').focus({preventScroll:true})}
-function inspectLocationEnemies1072(tile){rememberEnemyInspectionFocus1072();selected=null;enemyInspectionScope1072=enemyInspectionScopeKey1072();enemyInspectionLocation1072=Object.keys(g.tiles).find(k=>g.tiles[k]===tile)||null;showLocationEnemies1072(tile);$('#enemyPanel').focus({preventScroll:true})}
+function inspectEnemy1071(e){rememberEnemyInspectionFocus1072();enemyInspectionScope1072=enemyInspectionScopeKey1072();showEnemy(e);$('#enemyPanel').focus({preventScroll:true})}
 function refreshEnemyInspection1072(){
  if(enemyInspectionScope1072!==null&&enemyInspectionScope1072!==enemyInspectionScopeKey1072()){closeEnemyInspection1072(false);return}
- if(enemyInspectionLocation1072){const tile=g.tiles[enemyInspectionLocation1072];if(tile)showLocationEnemies1072(tile);else closeEnemyInspection1072(false)}
- else if(selected&&selected.hp>0)showEnemy(selected);
-}
-function showLocationEnemies1072(tile){
- const panel=$('#enemyPanel'),enemies=livingEnemies(tile),focused=document.activeElement?.closest?.('.enemyRosterEntry1072'),prior=focused?.enemy1072,index=focused?[...panel.querySelectorAll('.enemyRosterEntry1072')].indexOf(focused):-1;panel.classList.remove('hidden');$('#enemyName').textContent='Enemies at '+tile.name;
- $('#enemyStats').innerHTML=`<div class="enemyDetail1071">${enemies.length} living enem${enemies.length===1?'y':'ies'}. Select a portrait for details.</div><div class="enemyRoster1072"></div>`;
- const roster=panel.querySelector('.enemyRoster1072');
- for(const en of enemies){const button=document.createElement('button');button.type='button';button.className='enemy enemyRosterEntry1072';button.enemy1072=en;button.setAttribute('aria-label','Inspect '+en.name);button.innerHTML=`${enemyPortrait1072(en)}<span><strong>${enemyText1071(en.name)}</strong>${enemyRangeBadge1071(en)}<small>Health ${enemyText1071(en.hp)}/${enemyText1071(en.max??en.maxHp??enemyReference1071(en).data.hp??en.hp)}</small></span>`;wireEnemyInspection1072(button,()=>inspectEnemy1071(en));roster.appendChild(button)}
- if(index>=0){const buttons=[...roster.children],target=buttons.find(b=>sameInspectedEnemy1072(b.enemy1072,prior))||buttons[Math.min(index,buttons.length-1)];(target||panel).focus({preventScroll:true})}
- panel.onkeydown=enemyInspectionEscape1072;
+ if(selected&&selected.hp>0)showEnemy(selected);
 }
 function showEnemy(e){
  selected=e;const panel=$('#enemyPanel'),{id,data}=enemyReference1071(e),range=enemyRange1071(e),p=findE(e);
@@ -3270,7 +3234,7 @@ let bw=Math.max(760,(maxX-minX+1)*step+pad*2);
 let bh=Math.max(570,(maxY-minY+1)*step+pad*2);
 $('#board').style.width=bw+'px';
 $('#board').style.height=bh+'px';
-for(let [k,tile] of Object.entries(g.tiles)){let [x,y]=k.split(',').map(Number),d=document.createElement('div');d.className='tile';d.dataset.key=k;d.style.left=(pad+(x-minX)*step)+'px';d.style.top=(pad+(y-minY)*step)+'px';let ah=isPartyHero('Aldric')&&x===g.hero.x&&y===g.hero.y,lh=isPartyHero('Lyra')&&g.lyra&&x===g.lyra.x&&y===g.lyra.y,sh=isPartyHero('Seraphine')&&g.seraphine&&x===g.seraphine.x&&y===g.seraphine.y,eh=partyHeroes().filter(isRuntimeHero).filter(h=>{let p=heroPos(h);return p.x===x&&p.y===y});if(ah||lh||sh||eh.length)d.classList.add('hero');d.innerHTML=`<div class="tname">${tile.name}${((tile.traits||[]).some(v=>/arcane/i.test(String(v)))||(tile.arcaneUntilRound||0)>=g.round)?' · ✦ ARCANE':''}</div><div class="sub">${tile.terrain}${isDifficult(tile)?' · DIFFICULT':''} · Search ${tile.searchCount}/${tile.searchLimit}</div><span class="n">${tile.edges.N?'✔N':'✘N'}</span><span class="e">${tile.edges.E?'E✔':'E✘'}</span><span class="s">${tile.edges.S?'S✔':'S✘'}</span><span class="w">${tile.edges.W?'✔W':'✘W'}</span>${heroMarkers1072([...(ah?['Aldric']:[]),...(lh?['Lyra']:[]),...(sh?['Seraphine']:[]),...eh])}${(typeof q002Active==='function'&&q002Active()?(q002State().wagons||[]).filter(w=>!w.rescued&&!w.destroyed&&w.x===x&&w.y===y).map((w,i)=>`<div class="wagonMark32559" style="top:${64+i*25}px">▣ Wagon ${w.id} · Supply ${'●'.repeat(w.supply)}${'○'.repeat(Math.max(0,4-w.supply))} (${w.supply}/4)</div>`).join(''):'')}<div class="enemyList"></div>`;let list=d.querySelector('.enemyList');renderLocationEnemyTokens1072(list,tile);let localHero=controlledHero(),ap=activePos(),ax=ap.x,ay=ap.y,dx=x-ax,dy=y-ay,aa=activeActions(),ae=activeEngaged();if(Math.abs(dx)+Math.abs(dy)===1&&g.phase==='Hero Phase'&&aa&&(!ae||heroIsConcealed(localHero))&&!busy()){let dir=dx===1?'E':dx===-1?'W':dy===1?'S':'N',origin=g.tiles[key(ax,ay)];if(origin.edges[dir]&&tile.edges[OP[dir]]){d.style.cursor='pointer';d.onclick=()=>controlledHero()==='Lyra'?moveLyra(x,y):controlledHero()==='Seraphine'?moveSeraphine(x,y):isRuntimeHero(controlledHero())?runtimeHeroMove(x,y):move(x,y)}}$('#board').appendChild(d)}
+for(let [k,tile] of Object.entries(g.tiles)){let [x,y]=k.split(',').map(Number),d=document.createElement('div');d.className='tile';d.dataset.key=k;d.style.left=(pad+(x-minX)*step)+'px';d.style.top=(pad+(y-minY)*step)+'px';let ah=isPartyHero('Aldric')&&x===g.hero.x&&y===g.hero.y,lh=isPartyHero('Lyra')&&g.lyra&&x===g.lyra.x&&y===g.lyra.y,sh=isPartyHero('Seraphine')&&g.seraphine&&x===g.seraphine.x&&y===g.seraphine.y,eh=partyHeroes().filter(isRuntimeHero).filter(h=>{let p=heroPos(h);return p.x===x&&p.y===y});if(ah||lh||sh||eh.length)d.classList.add('hero');d.innerHTML=`<div class="tname">${tile.name}${((tile.traits||[]).some(v=>/arcane/i.test(String(v)))||(tile.arcaneUntilRound||0)>=g.round)?' · ✦ ARCANE':''}</div><div class="sub">${tile.terrain}${isDifficult(tile)?' · DIFFICULT':''} · Search ${tile.searchCount}/${tile.searchLimit}</div><span class="n">${tile.edges.N?'✔N':'✘N'}</span><span class="e">${tile.edges.E?'E✔':'E✘'}</span><span class="s">${tile.edges.S?'S✔':'S✘'}</span><span class="w">${tile.edges.W?'✔W':'✘W'}</span>${ah?'<div class="heroMark">🛡 Aldric</div>':''}${lh?'<div class="heroMark" style="top:98px">🗡 Lyra</div>':''}${sh?'<div class="heroMark" style="top:116px">✦ Seraphine</div>':''}${eh.map((h,i)=>`<div class="heroMark" style="top:${134+i*18}px">◆ ${h}</div>`).join('')}${(typeof q002Active==='function'&&q002Active()?(q002State().wagons||[]).filter(w=>!w.rescued&&!w.destroyed&&w.x===x&&w.y===y).map((w,i)=>`<div class="wagonMark32559" style="top:${64+i*25}px">▣ Wagon ${w.id} · Supply ${'●'.repeat(w.supply)}${'○'.repeat(Math.max(0,4-w.supply))} (${w.supply}/4)</div>`).join(''):'')}<div class="enemyList"></div>`;let list=d.querySelector('.enemyList');renderLocationEnemyRows1073(list,tile);let localHero=controlledHero(),ap=activePos(),ax=ap.x,ay=ap.y,dx=x-ax,dy=y-ay,aa=activeActions(),ae=activeEngaged();if(Math.abs(dx)+Math.abs(dy)===1&&g.phase==='Hero Phase'&&aa&&(!ae||heroIsConcealed(localHero))&&!busy()){let dir=dx===1?'E':dx===-1?'W':dy===1?'S':'N',origin=g.tiles[key(ax,ay)];if(origin.edges[dir]&&tile.edges[OP[dir]]){d.style.cursor='pointer';d.onclick=()=>controlledHero()==='Lyra'?moveLyra(x,y):controlledHero()==='Seraphine'?moveSeraphine(x,y):isRuntimeHero(controlledHero())?runtimeHeroMove(x,y):move(x,y)}}$('#board').appendChild(d)}
 wireEnemyConditionHovers($('#board'));
 let ready=g.phase==='Hero Phase'&&activeActions()>0&&!busy();$('#explore').disabled=!(ready&&!activeEngaged()&&g.pool.some(x=>legal(x,activePos()).length));$('#attack').disabled=!(ready&&enemiesInWeaponRange(controlledHero()).length);$('#search').disabled=!(ready&&!activeEngaged()&&t.searchCount<t.searchLimit);let endBtn32511=$('#end');if(endBtn32511)endBtn32511.disabled=g.phase!=='Hero Phase'||busy();
  renderLocationFacilities();let legalDraws=g.pool.filter(x=>legal(x,activePos()).length);

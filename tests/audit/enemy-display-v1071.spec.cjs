@@ -11,18 +11,27 @@ const behavior={
 };
 function gameSnapshot(){return {lyra:{x:g.lyra.x,y:g.lyra.y,hp:g.lyra.hp,actions:heroActionCount('Lyra')},aldric:{x:g.hero.x,y:g.hero.y,hp:g.hp,actions:heroActionCount('Aldric')},enemies:g.tiles['1,0'].enemies}}
 async function centerTile(page,tile){await page.locator('.boardwrap').evaluate(el=>el.scrollIntoView({block:'start',inline:'nearest'}));await tile.evaluate(el=>el.scrollIntoView({block:'center',inline:'center'}))}
-async function assertCompactTile(tile){
+async function assertOriginalRows(tile){
  const layout=await tile.evaluate(element=>{
-  const tile=element.getBoundingClientRect(),list=element.querySelector('.enemyList'),box=list.getBoundingClientRect();
+  const tile=element.getBoundingClientRect(),list=element.querySelector('.enemyList'),box=list.getBoundingClientRect(),style=getComputedStyle(list),webkit=getComputedStyle(list,'::-webkit-scrollbar');
   const contained=rect=>rect.left>=tile.left&&rect.right<=tile.right&&rect.top>=tile.top&&rect.bottom<=tile.bottom;
-  return {overflow:getComputedStyle(list).overflowY,listInside:contained(box),badgesInside:[...list.querySelectorAll('.enemyTokenRange1072,.enemyTokenHp1072')].every(el=>contained(el.getBoundingClientRect())),tokens:[...list.querySelectorAll('button')].map(button=>{const r=button.getBoundingClientRect();return {inside:contained(r),width:r.width,height:r.height}})};
+  return {overflow:style.overflowY,scrollbarWidth:style.scrollbarWidth,webkitHidden:webkit.display==='none'||webkit.width==='0px',listInside:contained(box),height:list.clientHeight,scrollHeight:list.scrollHeight,rows:[...list.querySelectorAll('.enemy')].map(row=>({fullWidth:row.getBoundingClientRect().width>=box.width*.85,radius:parseFloat(getComputedStyle(row).borderRadius)}))};
  });
- expect(layout.overflow).not.toMatch(/auto|scroll/);expect(layout.listInside).toBe(true);expect(layout.badgesInside).toBe(true);
- expect(layout.tokens).toHaveLength(3);for(const token of layout.tokens){expect(token.inside).toBe(true);expect(token.width).toBeLessThanOrEqual(48);expect(token.height).toBeLessThanOrEqual(48)}
+ expect(layout.overflow).toMatch(/auto|scroll/);expect(layout.scrollbarWidth).toBe('none');expect(layout.webkitHidden).toBe(true);
+ expect(layout.listInside).toBe(true);expect(layout.height).toBeGreaterThan(0);expect(layout.scrollHeight).toBeGreaterThan(layout.height);
+ expect(layout.rows).toHaveLength(4);for(const row of layout.rows){expect(row.fullWidth).toBe(true);expect(row.radius).toBeLessThanOrEqual(8)}
+ await expect(tile.locator('.enemyToken1072,.enemyOverflow1072,.enemyList img')).toHaveCount(0);
 }
 async function assertPanelBounds(panel,width,height){const b=await panel.boundingBox();expect(b).not.toBeNull();expect(b.x).toBeGreaterThanOrEqual(0);expect(b.y).toBeGreaterThanOrEqual(0);expect(b.x+b.width).toBeLessThanOrEqual(width);expect(b.y+b.height).toBeLessThanOrEqual(height)}
+async function swipeList(page,list){
+ const bounds=await list.boundingBox(),session=await page.context().newCDPSession(page),x=bounds.x+bounds.width/2,start=bounds.y+bounds.height-5,end=bounds.y+5;
+ await session.send('Emulation.setTouchEmulationEnabled',{enabled:true,maxTouchPoints:1});
+ await session.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y:start,id:0}]});
+ for(let step=1;step<=6;step++)await session.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x,y:start+(end-start)*step/6,id:0}]});
+ await session.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});await session.detach();
+}
 
-test('Compact enemy portraits and overflow roster expose v10.59 behavior and reach without changing the game',async({page},testInfo)=>{
+test('Original Location enemy rows hide scrollbar chrome while retaining scrolling, keyboard inspection, and v10.59 behavior',async({page},testInfo)=>{
  page.on('dialog',dialog=>dialog.dismiss());
  await page.goto('/',{waitUntil:'domcontentloaded'});
  await page.waitForFunction(()=>window.ascStatus33627?.ready()&&window.ascEncounterEffectsRuntime1070?.ready()&&window.ascWorkbookParity33628?.ready);
@@ -39,14 +48,16 @@ test('Compact enemy portraits and overflow roster expose v10.59 behavior and rea
  });
  const before=await page.evaluate(gameSnapshot),tile=page.locator('.tile[data-key="1,0"]');
  // v10.59 also has mixed attacks (E004) and a ranged enemy at numeric Range 0 (E079).
- expect(await page.evaluate(()=>['E004','E079'].map(id=>{const e=encounterEnemy320(id);return {id,range:enemyRange1071(e),label:enemyRangeLabel1072(e)}}))).toEqual([{id:'E004',range:1,label:'Melee/Ranged · Range 1'},{id:'E079',range:0,label:'Ranged · Range 0'}]);
- const melee=tile.getByRole('button',{name:/^Inspect Goblin Raider\./}),ranged=tile.getByRole('button',{name:/^Inspect Goblin Archer\./}),more=tile.locator('.enemyOverflow1072'),panel=page.locator('#enemyPanel');
- await expect(tile.locator('.enemyToken1072')).toHaveCount(2);await expect(more).toHaveText('+2');
- await expect(melee).toHaveAccessibleName(/Melee\. Health 6 of 6/);await expect(ranged).toHaveAccessibleName(/Ranged · Range 1\. Health 4 of 5/);
- await expect(melee.locator('.enemyTokenRange1072')).toHaveText('M');await expect(ranged.locator('.enemyTokenRange1072')).toHaveText('R1');
- for(const [token,id] of [[melee,'e001'],[ranged,'e002']]){await expect(token.locator('img')).toHaveAttribute('src',new RegExp('enemy-'+id+'\\.(jpg|svg)$'));await expect.poll(()=>token.locator('img').evaluate(img=>img.complete&&img.naturalWidth>0)).toBe(true)}
- await centerTile(page,tile);await assertCompactTile(tile);
+ expect(await page.evaluate(()=>['E004','E079','E003'].map(id=>{const e=encounterEnemy320(id),badge=document.createElement('span');badge.innerHTML=enemyMapRangeBadge1073(e);return {id,range:enemyRange1071(e),label:enemyRangeLabel1072(e),map:badge.textContent}}))).toEqual([{id:'E004',range:1,label:'Melee/Ranged · Range 1',map:'R1'},{id:'E079',range:0,label:'Ranged · Range 0',map:'R0'},{id:'E003',range:1,label:'Melee · Reach 1',map:'M'}]);
+ const list=tile.locator('.enemyList'),melee=tile.getByRole('button',{name:/^Inspect Goblin Raider(?:\.|$)/}),ranged=tile.getByRole('button',{name:/^Inspect Goblin Archer(?:\.|$)/}),spearman=tile.getByRole('button',{name:/^Inspect Goblin Spearman(?:\.|$)/}),shaman=tile.getByRole('button',{name:/^Inspect Goblin Shaman(?:\.|$)/}),panel=page.locator('#enemyPanel');
+ await expect(list.locator('.enemy')).toHaveCount(4);await expect(list.locator('.enemy b')).toHaveText(['Goblin Raider','Goblin Archer','Goblin Spearman','Goblin Shaman']);
+ await expect(melee.locator('.enemyRange1071')).toHaveText('M');await expect(ranged.locator('.enemyRange1071')).toHaveText('R1');await expect(spearman.locator('.enemyRange1071')).toHaveText('M');
+ await expect(melee).toContainText('♥6/6');await expect(melee).toContainText('⚔2');await expect(ranged).toContainText('♥4/5');await expect(ranged).toContainText('🛡1');
+ for(const row of [melee,ranged,spearman,shaman])await expect(row).toHaveAttribute('tabindex','0');
+ await centerTile(page,tile);await assertOriginalRows(tile);
  await page.screenshot({path:testInfo.outputPath('map-desktop.png')});await tile.screenshot({path:testInfo.outputPath('tile-desktop.png')});
+ // Hiding the scrollbar must not disable normal wheel scrolling to later enemies.
+ await list.hover();await page.mouse.wheel(0,180);await expect.poll(()=>list.evaluate(el=>el.scrollTop)).toBeGreaterThan(0);
 
  await ranged.click();await expect(panel).toBeVisible();await expect(page.locator('#enemyName')).toHaveText('Goblin Archer');
  await expect(panel.locator('.enemyBehaviorList1072 li')).toHaveText(behavior.archer);
@@ -57,37 +68,38 @@ test('Compact enemy portraits and overflow roster expose v10.59 behavior and rea
  await expect(panel.locator('.enemyBehaviorList1072 li')).toHaveText(behavior.raider);await expect(panel).toContainText('Reckless Assault');
  await panel.press('Escape');await expect(melee).toBeFocused();
 
- await more.focus();await more.press(' ');await expect(panel.locator('.enemyRosterEntry1072')).toHaveCount(4);
- await expect(panel.locator('.enemyRosterEntry1072 strong')).toHaveText(['Goblin Raider','Goblin Archer','Goblin Spearman','Goblin Shaman']);
- const spearman=panel.getByRole('button',{name:'Inspect Goblin Spearman',exact:true});
- await spearman.focus();await page.evaluate(()=>render());await expect(spearman).toBeFocused();await spearman.press('Enter');
+ // Tab reaches every original row, including enemies outside the initial visible area.
+ await melee.focus();await melee.press('Tab');await expect(ranged).toBeFocused();await ranged.press('Tab');await expect(spearman).toBeFocused();
+ await spearman.press('Enter');
  await expect(panel).toContainText('Melee · Reach 1');await expect(panel).toContainText('Reach (current or connected Location)');
- await panel.press('Escape');await expect(more).toBeFocused();
- await more.click();await panel.getByRole('button',{name:'Inspect Goblin Shaman',exact:true}).click();
+ await panel.press('Escape');await expect(spearman).toBeFocused();await spearman.press('Tab');await expect(shaman).toBeFocused();
+ await expect.poll(()=>list.evaluate(el=>el.scrollTop)).toBeGreaterThan(0);await shaman.press(' ');
  await expect(panel.locator('.enemyBehaviorList1072 li')).toHaveText(behavior.shaman);await expect(panel).toContainText('Behavior · Support');
- await page.getByRole('button',{name:'Close enemy details'}).click();await expect(more).toBeFocused();
+ // Peer updates rebuild map rows; closing inspection must restore focus to the new row.
+ await page.evaluate(()=>render());await expect(panel.locator('.enemyBehaviorList1072 li')).toHaveText(behavior.shaman);
+ await page.getByRole('button',{name:'Close enemy details'}).click();await expect(shaman).toBeFocused();
  const hudRanged=page.locator('.enemy32920').filter({hasText:'Goblin Archer'});
  await expect(hudRanged).toContainText('Ranged · Range 1');await hudRanged.click();await expect(panel.locator('.enemyBehaviorList1072 li')).toHaveText(behavior.archer);
  await panel.press('Escape');await expect(hudRanged).toBeFocused();
 
- await page.setViewportSize({width:375,height:812});await centerTile(page,tile);await assertCompactTile(tile);
+ await page.setViewportSize({width:375,height:812});await centerTile(page,tile);await list.evaluate(el=>el.scrollTop=0);await assertOriginalRows(tile);
  await page.screenshot({path:testInfo.outputPath('map-mobile.png')});await tile.screenshot({path:testInfo.outputPath('tile-mobile.png')});
- await more.click();await expect(panel.locator('.enemyRosterEntry1072')).toHaveCount(4);await assertPanelBounds(panel,375,812);
- await page.screenshot({path:testInfo.outputPath('enemy-roster-mobile.png')});
- await panel.getByRole('button',{name:'Inspect Goblin Shaman',exact:true}).click();await expect(panel.locator('.enemyBehaviorList1072 li')).toHaveText(behavior.shaman);await assertPanelBounds(panel,375,812);
+ await swipeList(page,list);await expect.poll(()=>list.evaluate(el=>el.scrollTop)).toBeGreaterThan(0);
+ await shaman.click();await expect(panel.locator('.enemyBehaviorList1072 li')).toHaveText(behavior.shaman);await assertPanelBounds(panel,375,812);
  await page.screenshot({path:testInfo.outputPath('enemy-details-mobile.png')});
- await page.getByRole('button',{name:'Close enemy details'}).click();await expect(panel).toBeHidden();await expect(more).toBeFocused();
+ await page.getByRole('button',{name:'Close enemy details'}).click();await expect(panel).toBeHidden();await expect(shaman).toBeFocused();
  expect(await page.evaluate(gameSnapshot)).toEqual(before);
- // A peer may defeat enemies while the roster is open, removing its +N opener.
- await more.click();await page.evaluate(()=>{g.tiles['1,0'].enemies.slice(2).forEach(enemy=>enemy.hp=0);render()});
- await expect(more).toHaveCount(0);await expect(panel.locator('.enemyRosterEntry1072')).toHaveCount(2);
+ // A peer may defeat the inspected enemy; closing still returns to a surviving row.
+ await shaman.click();await page.evaluate(()=>{g.tiles['1,0'].enemies[3].hp=0;render()});
+ await expect(shaman).toHaveCount(0);await expect(list.locator('.enemy')).toHaveCount(3);
  await panel.press('Escape');await expect(panel).toBeHidden();await expect(melee).toBeFocused();
  await page.evaluate(enemies=>{g.tiles['1,0'].enemies=enemies;render()},before.enemies);
- // All four Heroes may share a Location; the compact enemy row must still fit.
+ // The original Hero markers and scrollable rows must stay inside a crowded Location.
  await page.evaluate(()=>{const enemies=g.tiles['1,0'].enemies;init('Q003',['Lyra','Aldric','Seraphine','Mira']);g.tiles['0,0'].enemies=enemies;lobbyClose();render()});
- const crowded=page.locator('.tile[data-key="0,0"]');await expect(crowded.locator('.heroMark')).toHaveCount(4);await centerTile(page,crowded);await assertCompactTile(crowded);
+ const crowded=page.locator('.tile[data-key="0,0"]');await expect(crowded.locator(':scope > .heroMark')).toHaveCount(4);await expect(crowded.locator('.heroMarkers1072')).toHaveCount(0);await centerTile(page,crowded);await assertOriginalRows(crowded);
  await page.screenshot({path:testInfo.outputPath('crowded-mobile.png')});
+ const crowdedShaman=crowded.getByRole('button',{name:/^Inspect Goblin Shaman(?:\.|$)/});await crowdedShaman.focus();await crowdedShaman.press('Enter');await expect(page.locator('#enemyName')).toHaveText('Goblin Shaman');
  // A new adventure must not reopen an inspector for a coordinate from the old one.
- await crowded.locator('.enemyOverflow1072').click();await expect(panel).toBeVisible();
+ await expect(panel).toBeVisible();
  await page.evaluate(()=>init('Q003',['Lyra','Aldric']));await expect(panel).toBeHidden();
 });
