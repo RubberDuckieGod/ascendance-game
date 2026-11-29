@@ -144,6 +144,7 @@ function start(unit,options={}){
  const events=expire(unit,'start',options);
  if(!receipt(unit,'start',options.token))return result(unit,options,[],true);
  options={...options,startActionDelta:0};
+ const penalty=Math.max(0,Number(unit.encounterNextActionPenalty1070||0));if(penalty){options.startActionDelta-=penalty;delete unit.encounterNextActionPenalty1070;events.push({kind:'actionPenalty',amount:penalty,status:'Encounter'})}
  if(Number(unit.hp)<=0){unit.statusActivation33627.startActionDelta=0;return result(unit,options,events)}
  if(has(unit,'Hasted'))options.startActionDelta+=additionalActions(unit,1);
  if(has(unit,'Confused')){const roll=1+Math.floor((options.random||Math.random)()*6);if(roll<=2)options.startActionDelta--;events.push({status:'Confused',kind:'roll',roll})}

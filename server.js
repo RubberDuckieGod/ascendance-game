@@ -14,6 +14,8 @@ const partyResourceSources1058=require('./public/party-resource-sources-v1058.js
 const C1058=require('./public/party-resource-extras-v1058.js');
 const resourceEnemies1058=require('./server/party-resource-enemies-v1058.js');
 const resourceEnemy1058=id=>resourceEnemies1058[id]?clone3301(resourceEnemies1058[id]):null;
+const coreEncounterEnemies1070=require('./server/encounter-core-enemies-v1070.js');
+const encounterEnemy1070=id=>resourceEnemy1058(id)||(coreEncounterEnemies1070[id]?clone3301(coreEncounterEnemies1070[id]):null);
 const resourceDie1058=sides=>crypto.randomInt(1,sides+1);
 function resourceRollEnv1058(){return {roll:resourceDie1058,spawn:(t,id,n)=>{const es=Array.from({length:n},()=>resourceEnemy1058(id)).filter(Boolean);(t.enemies??=[]).push(...es);return es.length;},damage:(g,h,n,source)=>{const b=statusRules33627.body(g,h);statusRules33627.damage(b,n,{damageType:source==='L033_BURST'||source==='L035_FORGE'?'fire':'physical'});statusRules33627.markHeroDefeated(g,h);},heal:(g,h,n)=>{if(heroHpRead3303(g,h)>0)heroHpWrite3303(g,h,Math.min(questTransition33626.maxHealth(g,h),heroHpRead3303(g,h)+n));},status:(g,h,name)=>{const b=statusRules33627.body(g,h);if(statusRules33627.application(b,name).allowed&&!statusRules33627.has(b,name)){(b.conditions??=[]).push(name);statusRules33627.recordApplication(b,name,{round:g.round});}}};}
 const resourceRollPending1058=g=>C1058.pending(g)||((g.partyResourceSources1058?.scope===partyResources1058.scope(g)&&g.partyResourceSources1058.witness&&!g.partyResourceSources1058.witness.resolved)?g.partyResourceSources1058.witness:null);
@@ -30,6 +32,7 @@ const worldEventChain33627=require('./public/world-event-chain-rules-33627.js');
 const healingSummons33627=require('./public/healing-summons-rules-33627.js');
 const encounterCompletion33627=require('./server/encounter-completion-rules-33627.js');
 const encounterGold1065=require('./server/encounter-gold-1065.js');
+const encounterEffects1070=require('./public/encounter-effects-v1070.js');
 const masterwork1066=require('./public/masterwork-rules-1066.js');
 const hotfix1067=require('./public/hotfix-rules-v1067.js');
 const SERVER_BUILD_33621='3.36.21';
@@ -1149,6 +1152,15 @@ function finishEncounter3305(r,hero,cmd={}){
  let g=gameFromRoom3300(r);const p=r.explorePending3305?.[hero];if(!p||p.kind!=='encounter')return {error:'No room-owned Encounter is pending.'};
  if(p.card?.id==='EN028'){const choice=hotfix1067.hiddenTrail(g,Number(p.severity),cmd.hiddenTrail1067);if(choice.error)return choice;g.encDiscard??=[];g.encDiscard.push(clone3301(p.card));if(p.firstVisitTileKey&&g.tiles?.[p.firstVisitTileKey])g.tiles[p.firstVisitTileKey].visited=true;delete r.explorePending3305[hero];return {changed:true,firstVisitTileKey:p.firstVisitTileKey||null,hiddenTrail1067:choice};}
  if(p.truePaths33621&&p.truePaths33621.chosen===null)return {error:'Choose which True Paths roll to keep first.'};
+ if(encounterEffects1070.supports(p)){
+  if(cmd.encounterSerial33621!==undefined&&Number(cmd.encounterSerial33621)!==Number(p.encounterSerial33621))return {error:'The pending Encounter changed. Review it again.'};
+  const out=encounterEffects1070.resolve(g,p,cmd.encounterChoices1070||{},{makeEnemy:encounterEnemy1070,random:()=>crypto.randomInt(0,0x100000000)/0x100000000});
+  if(out.error||out.choice)return {error:out.error||'Choose '+out.choice.label+' before resolving.'};
+  const oldGold=Number(g.gold||0);g=out.game;r.latestState.game=g;
+  if(Number(g.gold||0)!==oldGold)r.goldContext1067={source:'Encounter reward / cost',hero,cardId:p.card.id,detail:p.card.name};
+  delete r.explorePending3305[hero];if(out.result.combatChanged)ensureEnemyIds3301(g,r);
+  return out.result;
+ }
  if(C1058.special(p)){
   const trial=clone3301(g),out=C1058.resolveSpecial(trial,p,cmd.resourceChoice1058,hero,{makeEnemy:resourceEnemy1058});if(out.error)return out;r.latestState.game=trial;delete r.explorePending3305[hero];if(out.combatChanged)ensureEnemyIds3301(trial,r);return {...out,firstVisitTileKey:p.firstVisitTileKey||null};
  }
