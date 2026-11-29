@@ -17,6 +17,13 @@ const body=(g,h)=>S.body(g,h),pos=(g,h)=>S.position(g,h),at=p=>p?.x+','+p?.y;
 const living=g=>(g.partyHeroes||[]).filter(h=>Number(body(g,h)?.hp)>0);
 const own=(o,k)=>Object.prototype.hasOwnProperty.call(o||{},k);
 const opt=(value,label=value)=>({value:String(value),label:String(label)});
+function seeded(seed){let n=2166136261;for(const ch of String(seed)){n=Math.imul(n^ch.charCodeAt(0),16777619)>>>0}return ()=>{n=(Math.imul(n,1664525)+1013904223)>>>0;return n/4294967296}}
+function sameAttempt(a,b){return R.scope(a)===R.scope(b)&&String(a?.campaign?.instanceId32537||'')===String(b?.campaign?.instanceId32537||'')}
+function preserve(before,next,{freshAttempt=false}={}){
+ if(freshAttempt||!sameAttempt(before,next)){delete next.encounterEffectReceipts1070;delete next.encounterHazards1070;return}
+ for(const field of ['encounterEffectReceipts1070','encounterHazards1070']){if(before[field])next[field]=copy(before[field]);else delete next[field]}
+ for(const h of next.partyHeroes||[]){const a=body(before,h),b=body(next,h);if(!b)continue;if(a?.encounterNextActionPenalty1070!==undefined)b.encounterNextActionPenalty1070=a.encounterNextActionPenalty1070;else delete b.encounterNextActionPenalty1070}
+}
 function resolve(current,p,choices={},env={}){
  if(!supports(p))return {error:'No explicit shared transition for this branch.'};
  if(!choices||typeof choices!=='object'||Array.isArray(choices))return {error:'Invalid Encounter choices.'};
@@ -26,7 +33,7 @@ function resolve(current,p,choices={},env={}){
  if(!Number.isSafeInteger(serial)||serial<1)return {error:'Invalid Encounter serial.'};
  const receipt=R.sourceReceipt(g,'encounter-effect-1070',String(serial));g.encounterEffectReceipts1070??={};
  if(own(g.encounterEffectReceipts1070,receipt))return {error:'This Encounter already resolved.'};
- const messages=[],spawned=[],log=m=>messages.push(String(m)),ctx={actor,log,random:env.random||Math.random};
+ const messages=[],spawned=[],log=m=>messages.push(String(m)),ctx={actor,log,random:seeded(p.effectSeed1070||receipt)};
  const choose=(key,label,options)=>{
   if(!options.length)return null;
   if(options.length===1)return options[0].value;
@@ -118,5 +125,5 @@ function resolve(current,p,choices={},env={}){
   return {game:g,result:{changed:true,resourceChanged:true,heroChanged:true,fullStateChanged:true,combatChanged:spawned.length>0,spawned,messages,firstVisitTileKey:p.firstVisitTileKey||null}};
  }catch(err){if(err?.choice)return {choice:err.choice};return {error:err?.error||String(err?.message||err)}}
 }
-return {supports,supported,resolve,LOOT};
+return {supports,supported,resolve,LOOT,preserve};
 });
