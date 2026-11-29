@@ -46,9 +46,9 @@ function install(){
  const merchantRender=window.renderMerchant;
  window.renderMerchant=function(){
   const out=merchantRender.apply(this,arguments),h=inventoryHero(),a=R.offer(g,h),list=document.querySelector('#merchantList'),filter=window.merchantFilter3351||{};
-  if(!(a?.sourceCard==='SD080'||a?.sourceCard==='EN029'&&a.freeItem&&!a.freeUsed)||!list||!['All','Consumable'].includes(filter.type||'All'))return out;
+  if(!R.access(g,h)||!list||!['All','Consumable'].includes(filter.type||'All'))return out;
   const query=String(filter.q||'').trim().toLowerCase();
-  const rows=LOOT_CARDS.filter(d=>d.consumable&&(a.rarities||['Common']).includes(d.rarity)&&!d.quest&&(!query||[d.id,d.name,d.effect].join(' ').toLowerCase().includes(query))&&(!filter.rarity||filter.rarity==='All'||d.rarity===filter.rarity)&&(!filter.family||filter.family==='All')).map(d=>({d,q:R.quote(g,h,d.id,'loot')})).filter(({q})=>!q.error&&(!filter.affordable||Number(g.gold||0)>=q.price));
+  const rows=LOOT_CARDS.filter(d=>d.consumable&&(R.access(g,h)?.rarities||[]).includes(d.rarity)&&!d.quest&&(!query||[d.id,d.name,d.effect].join(' ').toLowerCase().includes(query))&&(!filter.rarity||filter.rarity==='All'||d.rarity===filter.rarity)&&(!filter.family||filter.family==='All')).map(d=>({d,q:R.quote(g,h,d.id,'loot')})).filter(({q})=>!q.error&&(!filter.affordable||Number(g.gold||0)>=q.price));
   if(!rows.length)return out;
   list.querySelector('.merchantEmpty3351')?.remove();
   for(const {d,q}of rows){const card=document.createElement('div');card.className='invCard';const name=document.createElement('b');name.textContent=d.name;const detail=document.createElement('div');detail.className='muted';detail.textContent=`${d.id} · Consumable · ${d.rarity} · Buy ${q.price} Gold`;const text=document.createElement('div');text.className='merchantAbility3351';text.textContent=d.effect;const button=document.createElement('button');button.textContent=q.price?`Buy ${q.price}`:'Buy FREE';button.disabled=Number(g.gold||0)<q.price;button.onclick=()=>window.merchantBuyLoot33627(h,d.id);card.append(name,detail,text,button);list.appendChild(card)}

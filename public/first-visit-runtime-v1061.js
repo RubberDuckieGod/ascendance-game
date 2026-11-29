@@ -110,3 +110,80 @@ function install(){
 }
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',install);else install();
 })();
+
+
+/* v10.67 — shared treasury viewer, explicit Hidden Trail selections, and Q002 setup. */
+(()=>{
+'use strict';
+const online=()=>typeof mpMode!=='undefined'&&mpMode==='remote'&&!!mpRoom;
+const keyOf=c=>String(c?.id||c?.uid||c?.name||'');
+let installed=false,ledgerSeq=-1,ledgerGame=null,opening=null,dialog=null,hiddenBusy=false;
+function loadRules(){
+ if(globalThis.ascHotfix1067){install();return}
+ const script=document.createElement('script');script.src='/hotfix-rules-v1067.js';script.onload=install;document.head.append(script);
+}
+function localLedger(){
+ if(!g||online())return;
+ const R=globalThis.ascHotfix1067;
+ if(ledgerGame!==g){ledgerGame=g;opening=g.goldLedger1067||null;}
+ const last=Array.isArray(g.adventureLog)?g.adventureLog[0]:'';
+ opening=R.ledger(g,opening,{hero:typeof controlledHero==='function'?controlledHero():'',source:'Local gold adjustment',detail:last||''});
+}
+function showLedger(){
+ if(!g)return;localLedger();const l=g.goldLedger1067;
+ let d=document.createElement('dialog');d.style.cssText='max-width:min(92vw,760px);width:94%;max-height:85vh;overflow:auto;background:#20282a;color:#f4ead4;border:1px solid #b99d6b;padding:16px;z-index:99999';
+ const title=document.createElement('h2');title.textContent='Party Gold Ledger — '+Number(g.gold||0)+' Gold';
+ const note=document.createElement('p');note.textContent='Opening balance reflects existing saved gold; older transactions are not reconstructed. Entries show committed balance changes; some older resource handlers may have an unclassified source.';
+ const table=document.createElement('table');table.style.width='100%';let tr=document.createElement('tr');for(const t of ['Quest / Round','Hero','Source','Change','Balance']){const th=document.createElement('th');th.textContent=t;tr.append(th)}table.append(tr);
+ for(const e of [...(l?.entries||[])].reverse()){const row=document.createElement('tr');for(const t of [e.quest+' / '+e.round,e.hero||'Party',[e.source,e.cardId,e.detail].filter(Boolean).join(' · '),(e.delta>0?'+':'')+e.delta,e.balance]){const td=document.createElement('td');td.textContent=String(t);td.style.cssText='padding:6px;border-top:1px solid #655b48';row.append(td)}table.append(row)}
+ const close=document.createElement('button');close.textContent='Close';close.onclick=()=>d.close();d.append(title,note,table,close);d.onclose=()=>d.remove();document.body.append(d);d.showModal()
+}
+function button(){
+ for(const id of ['gold','invGold']){const el=document.getElementById(id);if(!el||el.dataset.ledger1067)continue;el.dataset.ledger1067='1';const b=document.createElement('button');b.type='button';b.textContent='Gold Ledger';b.style.cssText='margin-left:6px;font-size:11px;padding:4px 6px';b.onclick=showLedger;el.insertAdjacentElement('afterend',b)}
+}
+function chooseTrail(cards,severity){
+ const n=severity<=4?2:3,a=cards.slice(0,n),expected=a.map(keyOf);
+ if(!a.length)return Promise.resolve({expected,order:[]});
+ return new Promise(resolve=>{
+  const d=document.createElement('dialog');dialog=d;d.style.cssText='width:min(90vw,520px);background:#20282a;color:#f4ead4;border:1px solid #b99d6b;padding:18px';
+  const title=document.createElement('h2');title.textContent=severity<=4?'Hidden Trail — put one card on the bottom':'Hidden Trail — reorder the top cards';
+  const desc=document.createElement('p');desc.textContent=severity<=4?'Select the card to move to the bottom of the Encounter deck.':'Use the arrow buttons to arrange the cards, top of deck first.';
+  const rows=document.createElement('div');let order=a.map((_,i)=>i),bottom=null;
+  const ok=document.createElement('button');ok.textContent='Confirm';ok.disabled=severity<=4;
+  function refresh(){rows.replaceChildren();order.forEach((idx,i)=>{let line=document.createElement('div');line.style.cssText='display:flex;align-items:center;gap:8px;padding:8px;border:1px solid #655b48;margin:4px 0';let name=document.createElement('span');name.style.flex='1';name.textContent=(i+1)+'. '+a[idx].name+' ('+keyOf(a[idx])+')';line.append(name);if(severity<=4){const b=document.createElement('button');b.textContent=bottom===idx?'Selected':'Put on bottom';b.onclick=()=>{bottom=idx;ok.disabled=false;refresh()};line.append(b)}else for(const step of [-1,1]){const b=document.createElement('button');b.textContent=step===-1?'↑':'↓';b.disabled=i+step<0||i+step>=order.length;b.onclick=()=>{[order[i],order[i+step]]=[order[i+step],order[i]];refresh()};line.append(b)}rows.append(line)})}
+  let finished=false;const finish=v=>{if(finished)return;finished=true;d.close();d.remove();dialog=null;resolve(v)};
+  ok.onclick=()=>finish({expected,order,bottom});const cancel=document.createElement('button');cancel.textContent='Cancel';cancel.onclick=()=>finish(null);d.oncancel=e=>{e.preventDefault();finish(null)};
+  d.append(title,desc,rows,ok,cancel);refresh();document.body.append(d);d.showModal()
+ })
+}
+function install(){
+ if(installed||!globalThis.ascHotfix1067)return;installed=true;const R=globalThis.ascHotfix1067;
+ const priorRender=window.render;window.render=function(){localLedger();const out=priorRender.apply(this,arguments);button();return out};
+ const priorLog=window.log;window.log=function(message){const out=priorLog.apply(this,arguments);localLedger();return out};
+ const oldSetup=window.q002SetupCaravan;window.q002SetupCaravan=function(t,x,y){if(online())return;if(g?.campaign?.currentQuest==='Q002'&&t?.id==='L047'){const result=R.caravan(g,x+','+y,partyHeroes().length);if(result.changed)log('Q002 SETUP: 2 Wagons, 3 Supply each, '+result.spawned+' Enemies.');checkQ002Objective();return result}return oldSetup.apply(this,arguments)};
+ const priorReceive=mpHandleMessage;mpHandleMessage=function(m){const out=priorReceive.apply(this,arguments);if(m?.room===mpRoom&&g){const packet=m.type==='RESOURCE_STATE'?m.data:m.data?.resource;const l=packet?.resources?.goldLedger1067,seq=Number(packet?.seq??-1);if(l&&seq>=ledgerSeq){ledgerSeq=seq;g.goldLedger1067=l}if(['ADVENTURE_START','ADVENTURE_RESUME','ROOM_STATE'].includes(m.type))ledgerSeq=-1}return out};
+ const before=window.resolveEnc;window.resolveEnc=async function(){
+  const p=typeof pEnc!=='undefined'?pEnc:null;if(p?.card?.id!=='EN028')return before.apply(this,arguments);
+  if(hiddenBusy||p.roomWaiting3305)return false;
+  if(online()&&(!p.roomAuthority3305||p.roomHero3300!==mpRole))return false;
+  hiddenBusy=true;try{
+   const severity=Number(p.severity??p.roll),choice=severity>=3&&severity<=6?await chooseTrail(g.encDeck||[],severity):null;
+   if(severity>=3&&severity<=6&&!choice)return false;
+   if(pEnc!==p)return false;
+   if(online()){
+    const ack=await window.ascExplorationCommand33615('ENCOUNTER_RESOLVE',{hiddenTrail1067:choice},true);
+    if(!ack||ack.rejected){if(ack?.exploration)window.ascExplorationApply33615?.(ack.exploration,'hidden-trail-rejected');log(ack?.reason||'Hidden Trail did not resolve; try again.');return false}
+    if(ack.exploration)window.ascExplorationApply33615?.(ack.exploration,'hidden-trail-ack');
+   }else{
+    const result=R.hiddenTrail(g,severity,choice);if(result.error){log(result.error);return false}
+    (g.encDiscard??=[]).push(p.card);const k=p.firstVisitTileKey||(p.source==='First Visit'&&p.origin?p.origin.x+','+p.origin.y:null);if(k&&g.tiles[k]){g.tiles[k].visited=true;globalThis.ascFirstVisitRules1061?.finish?.(g,k)}
+    pEnc=null;document.getElementById('encPanel')?.classList.add('hidden');
+   }
+   log('Hidden Trail resolved.');render();mpScheduleState();return true
+  }finally{hiddenBusy=false}
+ };
+ const b=document.getElementById('resolveEnc');if(b)b.onclick=()=>window.resolveEnc();
+ button()
+}
+if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',loadRules,{once:true});else loadRules();
+})();
