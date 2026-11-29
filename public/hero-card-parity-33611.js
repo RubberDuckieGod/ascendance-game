@@ -106,7 +106,7 @@ function install(){
  // Shared runtime Attack path: consume generic next-Attack bonuses exactly once and repair target-specific effects.
  if(typeof globalThis.runtimeHeroAttackEnemy==='function'){
   const old=globalThis.runtimeHeroAttackEnemy;
-  globalThis.runtimeHeroAttackEnemy=function(h,c,q,b=0,ig=0){let s=st(h),saved=Number(s?.nextAttackBonus||0);if(s&&saved)s.nextAttackBonus=0;let add=saved;
+  globalThis.runtimeHeroAttackEnemy=function(h,c,q,b=0,ig=0){let s=st(h),saved=Number(s?.nextAttackBonus||0);if(s&&saved)s.nextAttackBonus=0;let add=saved;if(Number(q?.en?.hp)>0)add+=Number(globalThis.ascHealingSummonsRules33627?.takeRocketBootsBonus(G(),h)||0);
    if(q?.en&&beastLoreBonus(q.en))add+=1;
    if(c?.id==='H005-002')add-=1;
    if(h==='Veyra'&&s?.conduitTarget===q?.en&&s?.conduitBonus){add+=Number(s.conduitBonus);s.conduitTarget=null;s.conduitBonus=0}
@@ -124,7 +124,7 @@ function install(){
  globalThis.heroCardChooseBasicTarget33611=function(h){let s=st(h);if(h==='Kael'&&s?.connectedAttackThisTurn)return chooseEnemyWithin(h,1,'Crane Stance: choose Enemy in your Location or a connected Location');return undefined};
  globalThis.heroCardBasicAttackMods33611=function(h,en,q){let s=st(h),bonus=0,ignore=0;if(!s||!en)return{bonus,ignore};
   let savedNext=Number(s.nextAttackBonus||0),marked=enemyMarkedBonus(en)?1:0,beast=beastLoreBonus(en)?1:0;if(savedNext){bonus+=savedNext;s.nextAttackBonus=0}
-  bonus+=marked+beast;
+  bonus+=marked+beast+Number(globalThis.ascHealingSummonsRules33627?.takeRocketBootsBonus(G(),h)||0);
   if(h==='Garruk'){bonus+=Number(s.turnAttackBonus||0);if(Number(s.avatarCardUntilRound33611||0)>0&&Number(s.avatarCardUntilRound33611)>=Number(G()?.round||0))bonus+=3;if(s.challengeTarget===en&&s.challengeBonus){bonus+=Number(s.challengeBonus);s.challengeBonus=0;s.challengeTarget=null}}
   if(h==='Malachar'&&s.conduitTarget===en&&s.conduitBonus){bonus+=Number(s.conduitBonus);s.conduitTarget=null;s.conduitBonus=0}
   if(h==='Veyra'&&s.conduitTarget===en&&s.conduitBonus){bonus+=Number(s.conduitBonus);s.conduitTarget=null;s.conduitBonus=0}

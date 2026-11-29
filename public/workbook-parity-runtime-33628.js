@@ -28,7 +28,7 @@ function live(){
 }
 catalogs();
 function install(){
- if(!globalThis.ascStatus33627?.ready()||!globalThis.ascHeroCardParity33611){setTimeout(install,20);return}
+ if(!globalThis.ascStatus33627?.ready()||!globalThis.ascHeroCardParity33611||!globalThis.ascHealingSummons33627){setTimeout(install,20);return}
  if(globalThis.ascWorkbookParity33628)return;
  const init0=window.init;window.init=function(){catalogs();const out=init0.apply(this,arguments);live();return out};
  const render0=window.render;window.render=function(){catalogs();live();return render0.apply(this,arguments)};
