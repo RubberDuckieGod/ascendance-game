@@ -120,6 +120,7 @@ const keyOf=c=>String(c?.id||c?.uid||c?.name||'');
 let installed=false,ledgerSeq=-1,ledgerGame=null,opening=null,dialog=null,hiddenBusy=false;
 function loadRules(){
  if(globalThis.ascHotfix1067){install();return}
+ if(typeof document.createElement!=='function'||!document.head)return;
  const script=document.createElement('script');script.src='/hotfix-rules-v1067.js';script.onload=install;document.head.append(script);
 }
 function localLedger(){
@@ -176,7 +177,7 @@ function install(){
     if(ack.exploration)window.ascExplorationApply33615?.(ack.exploration,'hidden-trail-ack');
    }else{
     const result=R.hiddenTrail(g,severity,choice);if(result.error){log(result.error);return false}
-    (g.encDiscard??=[]).push(p.card);const k=p.firstVisitTileKey||(p.source==='First Visit'&&p.origin?p.origin.x+','+p.origin.y:null);if(k&&g.tiles[k]){g.tiles[k].visited=true;globalThis.ascFirstVisitRules1061?.finish?.(g,k)}
+    (g.encDiscard??=[]).push(p.card);const k=p.firstVisitTileKey||(p.source==='First Visit'&&p.origin?p.origin.x+','+p.origin.y:null);if(k&&g.tiles[k]){g.tiles[k].visited=true;globalThis.ascFirstVisit1061?.finish?.(g,k)}
     pEnc=null;document.getElementById('encPanel')?.classList.add('hidden');
    }
    log('Hidden Trail resolved.');render();mpScheduleState();return true

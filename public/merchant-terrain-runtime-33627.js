@@ -30,7 +30,7 @@ function install(){
   if(g?.campaign?.downtime===true)return kind==='equipment'?buy.call(this,h,id):fail('This Item offer is available during the adventure.');
   if(purchasePending)return {pending:true};
   if(!mpCanControl(h)||h!==controlledHero()||heroDefeated(h)||g?.phase!=='Hero Phase')return fail('Use your living Hero during Hero Phase to buy Equipment.');
-  if(pLoc||pSearch||pEnc)return fail('Resolve the current prompt before buying Equipment.');
+  if(pLoc||pSearch||pEnc)return fail('Resolve the current prompt before buying an item.');
   const quoted=R.quote(g,h,id,kind);if(quoted.error)return fail(quoted.error);
   if(Number(g.gold||0)<quoted.price)return fail(`The party needs ${quoted.price} Gold to buy ${quoted.name}.`);
   purchasePending=true;
@@ -38,7 +38,7 @@ function install(){
    const result=remote()?await window.ascMechanics33621.command('MERCHANT_BUY',{itemId:id,kind,baseResourceSeq:Number(window.ascendance3312?.().resourceSeq??-1),quotedPrice:quoted.price},h):R.purchase(g,h,id,kind);
    if(!result||result.error)return fail(result?.error||'The room did not confirm this purchase.');
    log(`SHOP: ${heroDisplayName(h)} buys ${result.name||quoted.name} for ${result.price??quoted.price} Party Gold.`);
-   redraw();return result;
+   redraw();window.switchInventoryScreen?.('merchant');window.showLootNotice?.('Purchase complete',`${result.name||quoted.name} added to ${heroDisplayName(h)}’s inventory. ${result.price??quoted.price} Gold paid. No Action spent; item not used.`);return result;
   }finally{purchasePending=false}
  }
  window.merchantBuyEquipment=(h,id)=>purchase(h,id,'equipment');
@@ -50,6 +50,8 @@ function install(){
   const query=String(filter.q||'').trim().toLowerCase();
   const rows=LOOT_CARDS.filter(d=>d.consumable&&(R.access(g,h)?.rarities||[]).includes(d.rarity)&&!d.quest&&(!query||[d.id,d.name,d.effect].join(' ').toLowerCase().includes(query))&&(!filter.rarity||filter.rarity==='All'||d.rarity===filter.rarity)&&(!filter.family||filter.family==='All')).map(d=>({d,q:R.quote(g,h,d.id,'loot')})).filter(({q})=>!q.error&&(!filter.affordable||Number(g.gold||0)>=q.price));
   if(!rows.length)return out;
+  const type=document.getElementById('merchantType3351');if(type&&!Array.from(type.options||[]).some(o=>o.value==='Consumable')){const opt=document.createElement('option');opt.value='Consumable';opt.textContent='Consumable';type.append(opt)}
+  if(type&&filter.type==='Consumable')type.value='Consumable';
   list.querySelector('.merchantEmpty3351')?.remove();
   for(const {d,q}of rows){const card=document.createElement('div');card.className='invCard';const name=document.createElement('b');name.textContent=d.name;const detail=document.createElement('div');detail.className='muted';detail.textContent=`${d.id} · Consumable · ${d.rarity} · Buy ${q.price} Gold`;const text=document.createElement('div');text.className='merchantAbility3351';text.textContent=d.effect;const button=document.createElement('button');button.textContent=q.price?`Buy ${q.price}`:'Buy FREE';button.disabled=Number(g.gold||0)<q.price;button.onclick=()=>window.merchantBuyLoot33627(h,d.id);card.append(name,detail,text,button);list.appendChild(card)}
   const count=document.querySelector('#merchantResultCount3351');if(count)count.textContent=`Showing ${list.querySelectorAll('.invCard').length} available items`;
@@ -65,7 +67,7 @@ function install(){
    const enemies=token?Object.values(g.tiles||{}).flatMap(t=>t.enemies||[]).filter(e=>e.encounterToken===token):[];
    const offer=R.encounterOffer(g,p,enemies);if(offer?.error)log(offer.error);redraw();
   }
-  if(p&&pEnc!==p&&(p.card?.id==='EN029'||p.card?.id==='EN011'&&Number(p.severity??p.roll)<=2)){log('Merchant access is available. Choose an available item in the shop and press Buy to purchase it.');window.openInventoryScreen?.('merchant')}
+  if(p&&pEnc!==p&&(p.card?.id==='EN029'||p.card?.id==='EN011'&&Number(p.severity??p.roll)<=2)){const h=controlledHero();if(!network||p.hero===h||p.roomHero3300===h||p.origin?.hero===h){const show=()=>{if(!R.access(g,h))return;log('Merchant access is available. Choose Buy to add an item to inventory; a new Hero turn is not required.');window.openInventoryScreen?.('merchant');window.switchInventoryScreen?.('merchant')};if(network)setTimeout(show,50);else show()}}
   return result;
  };
  const search=window.searchResolveWorkbook;
