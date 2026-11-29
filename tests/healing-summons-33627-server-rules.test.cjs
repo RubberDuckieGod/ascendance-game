@@ -1,12 +1,13 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path'),net=require('node:net'),{spawn}=require('node:child_process'),{once}=require('node:events'),WebSocket=require('ws');
 const clone=x=>structuredClone(x);
-function fixture({entry=false,prayer=false,passage=false,wings=false,lostChild=false}={}){
+function fixture({entry=false,prayer=false,passage=false,wings=false,lostChild=false,en009=0}={}){
  const card=(id,uid)=>({id,uid,name:id==='H003-016'?'Shepherd the Faithful':'Prayer of Restoration',cost:1,category:id==='H003-016'?'Movement':'Support',speed:'Action'});
  const g={round:1,phase:'Hero Phase',activeHero:'Elara',partyHeroes:['Elara','Aldric'],hero:{x:0,y:0},hp:5,actions:0,conditions:[],inspired:false,heroDeck:[{id:'H001-001',uid:'aldric-entry-draw',name:'Audit draw'}],heroHand:[{id:'H001-002',uid:'aldric-initial',name:'Audit initial'}],heroDiscard:[],heroRuntimeStates:{Elara:{hp:5,maxHp:10,actions:3,x:0,y:0,conditions:[],deck:[1,2,3].map(n=>({id:'H003-001',uid:'elara-draw-'+n,name:'Audit draw '+n})),hand:prayer?[card('H003-013','prayer-1'),card('H003-013','prayer-2')]:[card('H003-016','shepherd')],discard:[]}},equipped:{Elara:{Weapon:null,Armor:null,Accessory:['EQ142']},Aldric:{Weapon:'EQ003',Armor:'EQ086',Shield:'EQ078',Accessory:[]}},inventory:{Elara:[],Aldric:[]},partyQuestItems:[],lootDeck:[],lootDiscard:[],equipmentDecks:{Common:['EQ001']},gold:100,reputation:0,xp:{Elara:500,Aldric:0},levels:{Elara:3,Aldric:1},heroKills3259:{Elara:0,Aldric:0},tiles:{'0,0':{id:'L001',name:'Origin',terrain:'Road',traits:['Outdoor'],edges:{E:true},visited:true,revealResolved:true,enc:false,enemies:[],searchLimit:1,searchCount:0},'1,0':{id:'L003',name:'Destination',terrain:'Road',traits:['Outdoor'],edges:{W:true},visited:!entry,revealResolved:true,enc:entry,enemies:[],searchLimit:1,searchCount:0}},pool:[],searchDeck:[],encDeck:[{id:'EN029',name:'Traveling Merchant',type:'Merchant',a:'Buy/sell Common Equipment',b:'Buy/sell Common or Uncommon Equipment',c:'Buy/sell up to Rare Equipment; one Item is free',d:'Buy/sell any non-Unique Equipment; one purchase costs 25 Gold less',reward:'Merchant access'}],encDiscard:[],campaign:{currentQuest:'Q002',activeEvent:'WE001',instanceId32537:'HEALING-SERVER-33627',day:1,downtime:false,questStatus:{Q002:'Available'},history:[],heroFates:{},q002:{resolved:false,wagons:[]}}};
  if(passage){g.partyHeroes.push('Asha');g.heroRuntimeStates.Asha={hp:10,maxHp:10,actions:0,x:0,y:0,conditions:[],deck:[],hand:[],discard:[]};g.equipped.Asha={Accessory:[]};g.inventory.Asha=[];g.levels.Asha=5;g.asc329={totem:{'1,0':1}}}
  if(prayer){g.partyHeroes.push('Seraphine');g.seraphine={hp:11,maxHp:11,actions:0,x:0,y:0,conditions:[],oathboundRound:0};g.seraphineDeck=[];g.seraphineHand=[];g.seraphineDiscard=[];g.equipped.Seraphine={Accessory:[]};g.inventory.Seraphine=[];g.levels.Seraphine=1}
  if(wings){g.partyHeroes=['Garruk','Elara'];g.heroRuntimeStates.Garruk={hp:5,maxHp:12,x:1,y:0,actions:0,conditions:[],deck:[{id:'H012-001',uid:'garruk-a',name:'Audit card'},{id:'H012-002',uid:'garruk-b',name:'Audit card'}],hand:[],discard:[]};g.equipped.Garruk={Accessory:[]};g.inventory.Garruk=[];g.levels.Garruk=1;g.xp.Garruk=0;g.heroRuntimeStates.Elara.hand=[{id:'H003-017',uid:'wings',name:'Wings of Mercy',cost:2,category:'Movement',speed:'Action'}];g.equipped.Elara={Accessory:[]};}
+ if(en009){g.encDeck=[{id:'EN009',name:'Abandoned Goblin Camp',type:'Discovery',fixedSeverity:en009,a:'Gain 10 Gold',b:'Draw 1 Loot card',c:'Draw 1 Loot and 1 Item',d:'Draw 1 Loot and 1 Equipment; then spawn 1 E011',reward:'As listed'}];}
  if(lostChild){g.encDeck=[{id:'EN019',name:'Lost Child',type:'Story',a:'Return child: +1 Reputation',b:'Search: spend 1 Action next quest to gain +1 Reputation and 10 Gold',c:'1 E020 threatens child; defeat it for +1 Reputation',d:'1 E021 + 1 E020; rescue for +2 Reputation',reward:'Reputation and Gold as listed'}];}
  return g;
 }
@@ -85,5 +86,23 @@ test('actual two-client room: EN029 merchant purchase after final Action does no
   const duplicate=await r.a.rpc('MECHANICS_COMMAND','MERCHANT_BUY',{id:'EN029-BUY-ONCE',itemId:'EQ001',kind:'equipment',baseResourceSeq:seq,quotedPrice:15});assert.equal(duplicate.data.duplicate,true);
   const final=(await r.b.canonical()).data.game;assert.equal(final.gold,after.gold);assert.deepEqual(final.goldLedger1067,after.goldLedger1067);
   const saved=JSON.parse(fs.readFileSync(path.join(r.dir,r.name+'.json'),'utf8')).state.game;assert.equal(saved.gold,after.gold);assert.deepEqual(saved.goldLedger1067,after.goldLedger1067);
+ }finally{await r.close()}
+});
+
+for(const severity of [1,2,3,5])test('actual two-client room: EN009 severity '+severity+' grants only printed Gold with durable ledger and no duplicate award',{timeout:20000},async()=>{
+ const r=await room({entry:true,en009:severity});try{
+  const before=(await r.a.canonical()).data.game.gold;
+  assert.equal((await r.a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-2})).type,'TURN_COMMAND_ACK');
+  assert.equal((await r.a.rpc('MECHANICS_COMMAND','PLAY_HEAL_SUMMON',shepherd)).type,'MECHANICS_COMMAND_ACK');
+  const draw=await r.a.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{source:'First Visit',origin:{x:1,y:0,hero:'Elara',firstVisitTileKey:'1,0'}});
+  assert.equal(draw.type,'EXPLORATION_COMMAND_ACK',draw.data.reason);assert.equal(draw.data.result.pending.severity,severity);
+  const res=await r.a.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{id:'EN009-ONCE',spawnedEnemies:[]});assert.equal(res.type,'EXPLORATION_COMMAND_ACK',res.data.reason);
+  const gold=severity<=2?10:0;
+  const retry=await r.a.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{id:'EN009-ONCE',spawnedEnemies:[]});assert.ok(retry.type==='EXPLORATION_COMMAND_REJECTED'||retry.data.duplicate===true);
+  for(const g of [(await r.a.canonical()).data.game,(await r.b.canonical()).data.game,JSON.parse(fs.readFileSync(path.join(r.dir,r.name+'.json'),'utf8')).state.game]){
+   assert.equal(g.gold,before+gold);assert.equal(g.encDiscard.filter(c=>c.id==='EN009').length,1);assert.equal(g.tiles['1,0'].visited,true);
+   const entries=g.goldLedger1067.entries.filter(e=>e.cardId==='EN009'&&e.delta===10);
+   assert.equal(entries.length,gold?1:0);if(gold)assert.equal(entries[0].source,'Encounter reward');
+  }
  }finally{await r.close()}
 });

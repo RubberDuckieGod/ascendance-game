@@ -81,13 +81,14 @@ test('Spirit Wolf: two native clients share placement and exact damage, and remo
 });
 test('Shepherd: final Action queues one actor-owned First Visit, preserves both Heroes through peer reconnect, then commits one Encounter reward',async({browser},info)=>{
  test.setTimeout(60000);
- const configure=()=>{const t=g.tiles['1,0'];t.visited=false;t.enc=true;t.encounterLevel=1;g.encDeck=[{...ENCS.find(c=>c.id==='EN009')}];g.encDiscard=[]};
+ const configure=()=>{const t=g.tiles['1,0'];t.visited=false;t.enc=true;t.encounterLevel=1;g.encDeck=[{...ENCS.find(c=>c.id==='EN009'),fixedSeverity:1}];g.encDiscard=[]};
  const room=await nativeRoom(browser,'Elara','H003-016',configure),[a,b]=room.pages;
  a.on('dialog',d=>d.accept(d.message().includes('recovers 1 Health')?'2':'1'));b.on('dialog',d=>d.dismiss());
  try{
   await a.evaluate(()=>ascRoomTurn33618.adjust(-2,{reason:'entry-final-action-test'}));for(const page of room.pages)await expect.poll(()=>page.evaluate(()=>heroActionCount('Elara'))).toBe(1);
   const beforeGold=await a.evaluate(()=>g.gold),result=await play(a);expect(result.error).toBeFalsy();
   await a.waitForFunction(()=>pEnc?.roomAuthority3305&&pEnc.card?.id==='EN009');
+   expect(await a.evaluate(()=>Number(pEnc.severity??pEnc.roll))).toBe(1);
   for(const page of room.pages)await expect.poll(()=>page.evaluate(()=>({actorX:runtimeHeroState('Elara').x,allyX:g.hero.x,allyHp:g.hp,actions:heroActionCount('Elara'),round:g.round}))).toEqual({actorX:1,allyX:1,allyHp:6,actions:0,round:1});
   expect(await a.evaluate(()=>({hero:pEnc.roomHero3300,tile:pEnc.firstVisitTileKey,visited:g.tiles['1,0'].visited,deck:g.encDeck.filter(c=>c.id==='EN009').length}))).toEqual({hero:'Elara',tile:'1,0',visited:false,deck:0});
   await b.evaluate(()=>mpSocket.close());await b.waitForFunction(()=>!mpConnected());await b.evaluate(()=>mpConnect());await b.waitForFunction(()=>mpJoinReady&&mpConnected());
@@ -96,6 +97,7 @@ test('Shepherd: final Action queues one actor-owned First Visit, preserves both 
   for(const page of room.pages){await expect.poll(()=>page.evaluate(()=>({gold:g.gold,visited:g.tiles['1,0'].visited,count:g.encDiscard.filter(c=>c.id==='EN009').length,entry:!!g.healingEntries33627?.Elara}))).toEqual({gold:beforeGold+10,visited:true,count:1,entry:false});expect(page.healSummonErrors).toEqual([])}
   expect(await a.evaluate(()=>triggerFirstVisitIfEligible(g.tiles['1,0'],1,0,'Elara'))).toBe(false);
   expect(await a.evaluate(()=>g.gold)).toBe(beforeGold+10);expect(await a.evaluate(()=>g.encDiscard.filter(c=>c.id==='EN009').length)).toBe(1);
+   for(const page of room.pages)await expect.poll(()=>page.evaluate(()=>g.goldLedger1067?.entries.filter(e=>e.cardId==='EN009'&&e.delta===10).length)).toBe(1);
   await info.attach('canonical-card-entry',{body:JSON.stringify({result,final:await a.evaluate(()=>({round:g.round,visited:g.tiles['1,0'].visited,gold:g.gold,encounters:g.encDiscard.filter(c=>c.id==='EN009').length}))}),contentType:'application/json'});
  }finally{await room.close()}
 });
