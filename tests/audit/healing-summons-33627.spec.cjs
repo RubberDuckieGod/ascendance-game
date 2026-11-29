@@ -141,3 +141,28 @@ test('Turret: two native clients share deployment and one canonical shot',async(
  await expect(a.locator('#fireTurret33628')).toBeDisabled();for(const page of room.pages)expect(page.healSummonErrors).toEqual([]);
  }finally{await room.close()}
 });
+
+test('Rocket Boots: two native clients share two connected moves, one final Action and one discard',async({browser})=>{
+ test.setTimeout(45000);
+ const configure=()=>{const t=structuredClone(g.tiles['1,0']);t.name='Rocket Boots End';t.id='L007';g.tiles['2,0']=t;};
+ const room=await nativeRoom(browser,'Mira','H010-016',configure),[a,b]=room.pages,other=[];
+ a.on('dialog',d=>d.type()==='confirm'?d.accept():d.accept(d.message().includes('second connected')?'3':'2'));b.on('dialog',d=>{other.push(d.message());return d.dismiss()});
+ try{
+  await a.evaluate(()=>ascRoomTurn33618.adjust(-2,{reason:'rocket-final-action-test'}));
+  for(const page of room.pages)await expect.poll(()=>page.evaluate(()=>heroActionCount('Mira'))).toBe(1);
+  expect((await play(a)).error).toBeFalsy();
+  for(const page of room.pages)await expect.poll(()=>page.evaluate(()=>({x:runtimeHeroState('Mira').x,actions:heroActionCount('Mira'),pending:!!runtimeHeroState('Mira').rocketBootsMove1068,discard:runtimeHeroState('Mira').discard.filter(c=>c.uid==='healing-summon-card').length}))).toEqual({x:1,actions:0,pending:true,discard:1});
+  await expect(a.locator('#rocketBootsContinue1068')).toBeEnabled();await a.locator('#rocketBootsContinue1068').click();
+  for(const page of room.pages){await expect.poll(()=>page.evaluate(()=>({x:runtimeHeroState('Mira').x,actions:heroActionCount('Mira'),pending:!!runtimeHeroState('Mira').rocketBootsMove1068,discard:runtimeHeroState('Mira').discard.filter(c=>c.uid==='healing-summon-card').length}))).toEqual({x:2,actions:0,pending:false,discard:1});expect(page.healSummonErrors).toEqual([])}expect(other).toEqual([]);
+ }finally{await room.close()}
+});
+test('Grand Invention: two native clients receive canonical Turret and Burning even if Armor prevents damage',async({browser})=>{
+ test.setTimeout(45000);
+ const configure=()=>{const a=encounterEnemy320('E001'),b=encounterEnemy320('E002');Object.assign(a,{name:'Grand Invention Armored',hp:30,maxHp:30,armor:99,conditions:[]});Object.assign(b,{name:'Grand Invention Exposed',hp:30,maxHp:30,armor:0,conditions:[]});g.tiles['0,0'].enemies=[a,b]};
+ const room=await nativeRoom(browser,'Mira','H010-020',configure),[a,b]=room.pages;const other=[];
+ b.on('dialog',d=>{other.push(d.message());return d.dismiss()});a.on('dialog',d=>d.dismiss());
+ try{
+  const result=await play(a);expect(result?.error).toBeFalsy();
+  for(const page of room.pages){await expect.poll(()=>page.evaluate(()=>({turrets:g.heroCreatedPieces3294.filter(p=>p.type==='turret'&&p.owner==='Mira').length,actions:heroActionCount('Mira'),discard:runtimeHeroState('Mira').discard.filter(c=>c.uid==='healing-summon-card').length,pending:!!runtimeHeroState('Mira').grandInvention1068,burning:g.tiles['0,0'].enemies.filter(e=>ascStatusRules33627.has(e,'Burning')).length,armored:g.tiles['0,0'].enemies.find(e=>e.name==='Grand Invention Armored')?.hp}))).toEqual({turrets:1,actions:0,discard:1,pending:false,burning:2,armored:30});expect(await page.evaluate(()=>g.tiles['0,0'].enemies.find(e=>e.name==='Grand Invention Exposed').hp)).toBeLessThan(30);expect(page.healSummonErrors).toEqual([])}expect(other).toEqual([]);
+ }finally{await room.close()}
+});
