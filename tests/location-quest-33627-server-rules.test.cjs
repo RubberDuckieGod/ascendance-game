@@ -29,3 +29,39 @@ for(const victory of [false,true])test(`actual room: Q003 ${victory?'Victory Exp
   for(const c of clients)c.close();await new Promise(r=>setTimeout(r,30));await stop(proc);proc=await start(dir,p);const restored=await client(p,room,'Rowan');clients.push(restored);at=restored.send('JOIN',{});await restored.wait(at,m=>m.type==='ROOM_STATE');const final=(await restored.canonical()).data.game;assert.equal(final.campaign.q003.armoryOpened3304,true);assert.equal(final.campaign.q003.armoryReward33627.item,'EQ001');assert.equal(final.inventory.Rowan.filter(x=>x.kind==='equipment'&&x.id==='EQ001').length,1);assert.deepEqual(final.lootDeck,['LT118']);assert.equal(final.tiles['2,0'].revealResolved,true);
  }finally{for(const c of clients)c.close();await stop(proc);fs.rmSync(dir,{recursive:true,force:true})}
 });
+
+test('actual two-client room: guest rescues twice, server persists both, replay and stale patch cannot regress', {timeout:20000}, async()=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-q001-1065-')),p=await port(),room='Q001-OBJECTIVES',clients=[];let proc;
+ try{
+  proc=await start(dir,p);const initial=game(false);initial.campaign.currentQuest='Q001';initial.campaign.questStatus={Q001:'Available'};initial.campaign.q001={villagers:4,rescued:0,lost:0,fires:2,setupDone:true,captainSpawned:false,resolved:false};initial.hero={x:0,y:0};initial.heroRuntimeStates.Rowan.x=0;initial.tiles={'0,0':{id:'L000',name:'Stonebrook',edges:{},enemies:[]}};
+  const host=await client(p,room,'Aldric');clients.push(host);let at=host.send('NEW_GAME_JOIN',{game:initial});await host.wait(at,m=>m.type==='PARTY_LOBBY');
+  const guest=await client(p,room,'Rowan');clients.push(guest);at=guest.send('JOIN',{});await guest.wait(at,m=>m.type==='PARTY_LOBBY');host.send('LOBBY_READY',{ready:true});guest.send('LOBBY_READY',{ready:true});await host.wait(0,m=>m.type==='PARTY_LOBBY'&&m.data.players.length===2&&m.data.players.every(x=>x.ready));at=host.send('START_ADVENTURE',{});await host.wait(at,m=>m.type==='ADVENTURE_START');assert.equal((await guest.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+  assert.equal((await host.rpc('MECHANICS_COMMAND','Q001_OBJECTIVE_1065',{kind:'villager'})).type,'MECHANICS_COMMAND_REJECTED');
+  const first=await guest.rpc('MECHANICS_COMMAND','Q001_OBJECTIVE_1065',{kind:'villager',id:'VILLAGER-1'});assert.equal(first.type,'MECHANICS_COMMAND_ACK');assert.equal(first.data.result.rescued,1);
+  const stale=structuredClone((await guest.canonical()).data);
+  const second=await guest.rpc('MECHANICS_COMMAND','Q001_OBJECTIVE_1065',{kind:'villager',id:'VILLAGER-2'});assert.equal(second.type,'MECHANICS_COMMAND_ACK');assert.equal(second.data.result.rescued,2);
+  assert.equal((await guest.rpc('MECHANICS_COMMAND','Q001_OBJECTIVE_1065',{kind:'villager',id:'VILLAGER-2'})).data.duplicate,true);
+  let canonical=await host.canonical();assert.equal(canonical.data.game.campaign.q001.rescued,2);assert.equal(canonical.data.game.heroRuntimeStates.Rowan.actions,1);
+  at=guest.send('GAME_PATCH_3322',{baseRevision:canonical.revision,state:stale});await guest.wait(at,m=>m.type==='STATE'||m.type==='STATE_REJECTED'||m.type==='GAME_PATCH_REJECTED_3322');canonical=await host.canonical();assert.equal(canonical.data.game.campaign.q001.rescued,2);assert.equal(canonical.data.game.campaign.q001.villagers,2);assert.equal(canonical.data.game.heroRuntimeStates.Rowan.actions,1);
+  const fire=await guest.rpc('MECHANICS_COMMAND','Q001_OBJECTIVE_1065',{kind:'fire'});assert.equal(fire.type,'MECHANICS_COMMAND_ACK');assert.equal(fire.data.result.fires,1);
+  const saved=JSON.parse(fs.readFileSync(path.join(dir,room+'.json'),'utf8')).state.game;assert.equal(saved.campaign.q001.rescued,2);assert.equal(saved.campaign.q001.fires,1);assert.equal(saved.heroRuntimeStates.Rowan.actions,0);
+ }finally{for(const c of clients)c.close();await stop(proc);fs.rmSync(dir,{recursive:true,force:true})}
+});
+
+test('actual two-client room: guest encounter victory credits party 15 Gold once and persists it', {timeout:25000}, async()=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-encounter-gold-1065-')),p=await port(),room='GUEST-ENCOUNTER-GOLD',clients=[];let proc;
+ try{
+  proc=await start(dir,p);const initial=game(false);initial.campaign.currentQuest='Q001';initial.campaign.questStatus={Q001:'Available'};initial.campaign.q001={villagers:4,rescued:0,lost:0,fires:0,setupDone:true,captainSpawned:false,resolved:false};initial.hero={x:0,y:0};initial.heroRuntimeStates.Rowan.x=0;initial.gold=20;initial.tiles={'0,0':{id:'L000',name:'Stonebrook',edges:{},enemies:[]}};
+  initial.encDeck=[{id:'EN001',name:'Goblin Roadblock',type:'Combat',terrain:'Road; Forest; Plains',a:'1 E001',b:'2 E001',c:'2 E001 + 1 E003',d:'1 E006 + 2 E001',reward:'15 Gold; +5 Gold per Elite defeated',failure:'None',fixedSeverity:1}];
+  const host=await client(p,room,'Aldric');clients.push(host);let at=host.send('NEW_GAME_JOIN',{game:initial});await host.wait(at,m=>m.type==='PARTY_LOBBY');const guest=await client(p,room,'Rowan');clients.push(guest);at=guest.send('JOIN',{});await guest.wait(at,m=>m.type==='PARTY_LOBBY');host.send('LOBBY_READY',{ready:true});guest.send('LOBBY_READY',{ready:true});await host.wait(0,m=>m.type==='PARTY_LOBBY'&&m.data.players.length===2&&m.data.players.every(x=>x.ready));at=host.send('START_ADVENTURE',{});await host.wait(at,m=>m.type==='ADVENTURE_START');assert.equal((await guest.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+  const draw=await guest.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{source:'Travel',origin:{x:0,y:0},fixedSeverity:1});assert.equal(draw.type,'EXPLORATION_COMMAND_ACK',draw.data.reason);
+  const e={workbookId:'E001',type:'E001',name:'Goblin Raider',hp:1,max:6,conditions:[],encounterToken:'guest-gold',roomSpawnNonce3306:'guest-gold-enemy'};
+  const resolved=await guest.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{spawnedEnemies:[{tileKey:'0,0',enemy:e,clientSpawnId:'guest-gold-enemy'}]});assert.equal(resolved.type,'EXPLORATION_COMMAND_ACK',resolved.data.reason);
+  const current=(await host.canonical()).data.game;assert.equal(current.gold,20);const id=current.tiles['0,0'].enemies[0].roomEnemyId3301;assert.ok(id);
+  assert.equal((await guest.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1})).type,'TURN_COMMAND_ACK');
+  const kill=await guest.rpc('COMBAT_COMMAND',null,{id:'GUEST-GOLD-KILL',changes:[{enemyId:id,hpDelta:-1,remove:true}]});assert.equal(kill.type,'COMBAT_COMMAND_ACK',kill.data.reason);
+  assert.equal((await guest.canonical()).data.game.gold,35);assert.equal((await host.canonical()).data.game.gold,35);
+  assert.equal((await guest.rpc('COMBAT_COMMAND',null,{id:'GUEST-GOLD-KILL',changes:[{enemyId:id,hpDelta:-1,remove:true}]})).data.duplicate,true);
+  assert.equal((await host.canonical()).data.game.gold,35);const saved=JSON.parse(fs.readFileSync(path.join(dir,room+'.json'),'utf8')).state.game;assert.equal(saved.gold,35);
+ }finally{for(const c of clients)c.close();await stop(proc);fs.rmSync(dir,{recursive:true,force:true})}
+});
