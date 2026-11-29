@@ -3,6 +3,7 @@
 // boundary conserves resources; it does not independently certify every reaction.
 'use strict';
 const same=require('node:util').isDeepStrictEqual;
+const PartyResources=require('../public/party-resources-v1058.js');
 const clone=v=>JSON.parse(JSON.stringify(v)),own=(x,k)=>Object.prototype.hasOwnProperty.call(x||{},k);
 const body=(g,h)=>h==='Aldric'?g:h==='Lyra'?g.lyra:h==='Seraphine'?g.seraphine:g.heroRuntimeStates?.[h]||g.extraHeroes?.[h];
 const pos=(g,h)=>h==='Aldric'?g.hero:body(g,h);
@@ -11,6 +12,31 @@ const reactionIds=new Set(['H003-008','H003-010','H003-020','H004-011','H010-017
 const bodyFields=['hp','actions','conditions','equipmentLoot33612','attackedSinceTurn','bloodrageBonus','bloodrageRound','lastEnemyAttacker329','noHealEnemyTurn33611','temporalStasis33611'];
 function bounded(v,d=0){if(d>9)return false;if(v===null||typeof v==='boolean')return true;if(typeof v==='number')return Number.isFinite(v)&&Math.abs(v)<=1e13;if(typeof v==='string')return v.length<=500&&!/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(v);if(Array.isArray(v))return v.length<=128&&v.every(x=>bounded(x,d+1));return !!v&&typeof v==='object'&&Object.keys(v).length<=256&&Object.entries(v).every(([k,x])=>!['__proto__','constructor','prototype'].includes(k)&&k.length<=180&&bounded(x,d+1))}
 function copyField(to,from,k){if(own(from,k))to[k]=clone(from[k]);else delete to[k]}
+// RESOURCE_STATE expands default limits/balances and an empty extras map on
+// the browser. A turn reset may also materialize empty Hold Fast tracking.
+// Compare these exact representations as equivalent, never accepting a changed
+// balance, custom cap, active effect, receipt or nonempty tracking map.
+function normalizeViewDefaults(expected,out){
+ const equivalentDefault=(a,b,k,value)=>{
+  if(!a||!b)return;
+  if((!own(a,k)||same(a[k],value))&&(!own(b,k)||same(b[k],value)))copyField(b,a,k);
+ };
+ for(const k of ['partyLore1058','partyEvidence1058','partySupplies33615'])equivalentDefault(expected,out,k,0);
+ const a=expected.partyResourceLimits1058,b=out.partyResourceLimits1058;
+ const defaults={...PartyResources.CAPS,setup:PartyResources.setupLimit({})};
+ const equivalentLimits=value=>value===undefined||(
+  !!value&&typeof value==='object'&&!Array.isArray(value)&&
+  Object.entries(value).every(([k,v])=>own(defaults,k)&&same(v,defaults[k]))
+ );
+ if(equivalentLimits(a)&&equivalentLimits(b))copyField(out,expected,'partyResourceLimits1058');
+ const ea=expected.partyResourceSources1058,eb=out.partyResourceSources1058;
+ if(ea&&eb&&ea.scope===eb.scope)equivalentDefault(ea,eb,'extra1058',{});
+ if(!expected.holdFast&&!out.holdFast){
+  equivalentDefault(expected,out,'holdFastHeroes',[]);
+  equivalentDefault(expected,out,'holdFastMoveProtected',{});
+  equivalentDefault(expected,out,'holdFastInspiredGranted',{});
+ }
+}
 function differencePaths(a,b,path='game',out=[],depth=0){if(out.length>=40||same(a,b))return out;if(depth>20||a===null||b===null||typeof a!=='object'||typeof b!=='object'){out.push(path);return out}for(const key of new Set([...Object.keys(a),...Object.keys(b)])){differencePaths(a[key],b[key],path+'.'+key,out,depth+1);if(out.length>=40)break}return out}
 const cardKey=c=>c?.uid?String(c.uid):JSON.stringify(c);
 const cardSet=z=>['deck','hand','discard'].flatMap(k=>z[k]||[]).map(c=>JSON.stringify(c)).sort();
@@ -46,6 +72,7 @@ function validate(g,p,choice,outcome){
    }
    if(!own(expected,'heroProfessions')&&Object.keys(professions).length===0)delete out.heroProfessions;
   }
+  normalizeViewDefaults(expected,out);
   const accepted=clone(expected),targets=new Set(affected.map(row=>row.hero)),spent=new Map();
   // Full card identities, including UIDs and printed rules, remain conserved.
   for(const h of party){

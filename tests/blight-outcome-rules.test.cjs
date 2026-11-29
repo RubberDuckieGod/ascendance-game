@@ -68,3 +68,42 @@ for(const [label,edit]of [
  ['profession progress',g=>g.heroProfessions={Rowan:{Blacksmithing:{tier:'I',progress:1}}}],
  ['a free extra turn',g=>g.extraTurns33621={used:{},active:{Rowan:'LT150'}}]
 ])test(`Blight outcome does not accept ${label} as a UI default`,()=>{const f=fixture(),out=stage(f);edit(out.game);assert.ok(O.validate(f.g,f.p,f.choice,out).error);});
+
+const PartyResources=require('../public/party-resources-v1058.js');
+for(const severity of [2,4,6,7])test('Blight accepts only equivalent client/server view defaults at severity '+severity,()=>{
+ const f=fixture(severity);f.g.partyResourceLimits1058={};f.g.partyResourceSources1058={scope:PartyResources.scope(f.g),battles:{},witness:null};
+ Object.assign(f.g,{holdFast:false,holdFastHeroes:[],holdFastMoveProtected:{},holdFastInspiredGranted:{}});
+ const out=stage(f);out.game.partyResourceLimits1058={lore:12,supply:9,setup:2};out.game.partyResourceSources1058.extra1058={};out.game.partyLore1058=0;
+ delete out.game.holdFastHeroes;delete out.game.holdFastMoveProtected;delete out.game.holdFastInspiredGranted;
+ const before=structuredClone(f.g),submitted=structuredClone(out.game),result=O.validate(f.g,f.p,f.choice,out);
+ assert.equal(result.error,undefined);assert.deepEqual(result.trial.partyResourceLimits1058,{});assert.equal(result.trial.partyResourceSources1058.extra1058,undefined);assert.equal(result.trial.partyLore1058,undefined);assert.deepEqual(result.trial.holdFastHeroes,[]);assert.deepEqual(f.g,before);assert.deepEqual(out.game,submitted);
+});
+test('Blight accepts reverse default representation without rewriting canonical defaults',()=>{
+ const f=fixture();Object.assign(f.g,{partyLore1058:0,partyEvidence1058:0,partySupplies33615:0,partyResourceLimits1058:{lore:12,supply:9,setup:2},partyResourceSources1058:{scope:PartyResources.scope(f.g),battles:{},witness:null,extra1058:{}}});
+ const out=stage(f);for(const k of ['partyLore1058','partyEvidence1058','partySupplies33615','partyResourceLimits1058'])delete out.game[k];delete out.game.partyResourceSources1058.extra1058;
+ Object.assign(out.game,{holdFastHeroes:[],holdFastMoveProtected:{},holdFastInspiredGranted:{}});
+ const result=O.validate(f.g,f.p,f.choice,out);assert.equal(result.error,undefined);assert.deepEqual(result.trial.partyResourceLimits1058,f.g.partyResourceLimits1058);assert.equal(result.trial.partyLore1058,0);assert.deepEqual(result.trial.partyResourceSources1058.extra1058,{});assert.equal(result.trial.holdFastHeroes,undefined);
+});
+for(const [label,edit] of [
+ ['minted Lore',g=>g.partyLore1058=1],
+ ['minted Evidence',g=>g.partyEvidence1058=1],
+ ['minted Supply',g=>g.partySupplies33615=1],
+ ['raised cap',g=>g.partyResourceLimits1058={lore:13,supply:9,setup:2}],
+ ['unknown limit',g=>g.partyResourceLimits1058={lore:12,supply:9,setup:2,bonus:1}],
+ ['invented extras',g=>g.partyResourceSources1058.extra1058={searchRewards:{fake:{status:'available'}}}],
+ ['fake Hold Fast target',g=>g.holdFastHeroes=['Rowan']],
+ ['fake Hold Fast protection',g=>g.holdFastMoveProtected={Rowan:true}],
+ ['fake Hold Fast inspiration',g=>g.holdFastInspiredGranted={Rowan:true}]
+])test('Blight rejects '+label+' rather than normalizing it away',()=>{
+ const f=fixture();f.g.partyResourceLimits1058={};f.g.partyResourceSources1058={scope:PartyResources.scope(f.g),battles:{},witness:null};
+ const out=stage(f);edit(out.game);assert.ok(O.validate(f.g,f.p,f.choice,out).error);
+});
+test('Blight cannot remove a nonzero canonical resource or custom limit',()=>{
+ const f=fixture();f.g.partyLore1058=4;f.g.partyResourceLimits1058={lore:10};
+ const lost=stage(f);delete lost.game.partyLore1058;assert.ok(O.validate(f.g,f.p,f.choice,lost).error);
+ const cap=stage(f);cap.game.partyResourceLimits1058={lore:12,supply:9,setup:2};assert.ok(O.validate(f.g,f.p,f.choice,cap).error);
+});
+test('Blight cannot clear active Hold Fast tracking',()=>{
+ const f=fixture();Object.assign(f.g,{holdFast:true,holdFastHeroes:['Rowan'],holdFastMoveProtected:{Rowan:true},holdFastInspiredGranted:{Rowan:true}});
+ const out=stage(f);delete out.game.holdFastMoveProtected;assert.ok(O.validate(f.g,f.p,f.choice,out).error);
+});

@@ -187,17 +187,19 @@ function configureMiraAttack(){
  const a=make('E001','Mira test primary',id==='H010-006'?3:id==='H010-008'?99:0,id==='H010-001'?['Inspired']:id==='H010-008'?['Burning']:[]);
  const b=make('E002','Mira test secondary',id==='H010-007'?99:0,[]);
  g.tiles['0,0'].enemies=[a,b];g.tiles['1,0'].enemies=[make('E003','Mira test adjacent')];
- const m=runtimeHeroState('Mira');if(id==='H010-002'){m.hand.push({...HERO_RUNTIME_CARDS.Mira[0],uid:'mira-cycle-card',name:'Repeating Shot designated discard'});m.deck=[1,2,3,4].map(i=>({...HERO_RUNTIME_CARDS.Mira[0],uid:'mira-draw-'+i}))}
+ const m=runtimeHeroState('Mira');if(id==='H010-002'){m.hand.push({...HERO_RUNTIME_CARDS.Mira[0],uid:'mira-cycle-card'});m.deck=[1,2,3,4].map(i=>({...HERO_RUNTIME_CARDS.Mira[0],uid:'mira-draw-'+i}))}
  render();
 }
-async function miraResult(page){return page.evaluate(()=>{const m=runtimeHeroState('Mira'),e=name=>Object.values(g.tiles).flatMap(t=>t.enemies||[]).find(e=>e.name===name);const first=e('Mira test primary'),second=e('Mira test secondary'),adj=e('Mira test adjacent');return {base:extraAttack('Mira'),actions:heroActionCount('Mira'),x:m.x,discard:m.discard.filter(c=>c.uid==='healing-summon-card').length,cycle:m.discard.some(c=>c.uid==='mira-cycle-card'),hand:m.hand.map(c=>c.uid),pending:!!ascHealingSummonsRules33627.grandReceipt(g,'Mira'),primaryHp:first?.hp,secondaryHp:second?.hp,adjacentHp:adj?.hp,primaryConditions:first?.conditions.map(ascStatusRules33627.name)||[],secondaryConditions:second?.conditions.map(ascStatusRules33627.name)||[]}})}
+async function miraResult(page){return page.evaluate(()=>{const m=runtimeHeroState('Mira'),e=name=>Object.values(g.tiles).flatMap(t=>t.enemies||[]).find(e=>e.name===name);const first=e('Mira test primary'),second=e('Mira test secondary'),adj=e('Mira test adjacent');return {base:extraAttack('Mira'),actions:heroActionCount('Mira'),x:m.x,discard:m.discard.filter(c=>c.uid==='healing-summon-card').length,cycle:m.discard.some(c=>c.uid==='mira-cycle-card'),discardUids:m.discard.map(c=>c.uid),hand:m.hand.map(c=>c.uid),pending:!!ascHealingSummonsRules33627.grandReceipt(g,'Mira'),primaryHp:first?.hp,secondaryHp:second?.hp,adjacentHp:adj?.hp,primaryConditions:first?.conditions.map(ascStatusRules33627.name)||[],secondaryConditions:second?.conditions.map(ascStatusRules33627.name)||[]}})}
 for(const mode of ['solo','multiplayer'])for(const id of ['H010-001','H010-002','H010-003','H010-004','H010-005','H010-006','H010-007','H010-008','H010-015'])test('Mira '+mode+' '+id+': printed damage, target scope, movement and one discard',async({browser,page})=>{
  test.setTimeout(60000);let room=null,actor=page,pages=[page],otherPrompts=[];
  try{
   if(mode==='multiplayer'){room=await nativeRoom(browser,'Mira',id,configureMiraAttack);pages=room.pages;actor=pages[0];pages[1].on('dialog',d=>{otherPrompts.push(d.message());return d.dismiss()})}
   else{await solo(page,'Mira',id);await page.evaluate(configureMiraAttack)}
-  const actorPrompts=[];actor.on('dialog',d=>{actorPrompts.push({type:d.type(),message:d.message()});if(d.type()==='confirm')return d.accept();const selected=d.message().split('\n').find(line=>line.includes('Repeating Shot designated discard'));return d.accept(selected?.match(/^\s*(\d+)\./)?.[1]||'1')});
   const before=await actor.evaluate(()=>({base:extraAttack('Mira'),actions:heroActionCount('Mira'),cost:runtimeHeroState('Mira').hand.find(c=>c.uid==='healing-summon-card').cost,next:runtimeHeroState('Mira').deck[0]?.uid,hand:runtimeHeroState('Mira').hand.map(c=>({id:c.id,uid:c.uid,name:c.name}))}));
+  const cycleOptions=before.hand.filter(c=>c.uid!=='healing-summon-card'),cycleIndex=cycleOptions.findIndex(c=>c.uid==='mira-cycle-card');
+  if(id==='H010-002')expect(cycleIndex).toBeGreaterThanOrEqual(0);
+  const actorPrompts=[];actor.on('dialog',d=>{actorPrompts.push({type:d.type(),message:d.message()});if(d.type()==='confirm')return d.accept();if(d.message().startsWith('Repeating Shot: choose card to discard'))return d.accept(String(cycleIndex+1));return d.accept('1')});
   const result=await play(actor);expect(result?.error).toBeFalsy();
   const base=before.base,expected=id==='H010-001'?[50-base-1,50]:id==='H010-002'||id==='H010-003'?[50-base,50]:id==='H010-004'?[50-base,50-base]:id==='H010-005'?[50-base-2,50]:id==='H010-006'?[50-base,50]:id==='H010-007'?[50-base-2,48]:id==='H010-008'?[49,50-base-3]:[50,50];
   for(const p of pages){
@@ -206,7 +208,7 @@ for(const mode of ['solo','multiplayer'])for(const id of ['H010-001','H010-002',
    if(id==='H010-003')expect(v.primaryConditions).toContain('Shocked');
    if(id==='H010-005')expect(v.primaryConditions).toContain('Burning');
    if(id==='H010-008'){expect(v.primaryConditions).toContain('Burning');expect(v.secondaryConditions).not.toContain('Burning')}
-   if(id==='H010-002'){console.log('MIRA1069 '+JSON.stringify({mode,before,after:v,prompts:actorPrompts,result}));expect(v.cycle).toBe(true);expect(v.hand).not.toContain('mira-cycle-card');expect(v.hand).toContain(before.next)}
+   if(id==='H010-002'){console.log('MIRA1069 '+JSON.stringify({mode,before,after:v,prompts:actorPrompts,result}));expect(v.cycle).toBe(true);expect(v.discardUids.filter(uid=>uid==='mira-cycle-card')).toHaveLength(1);expect(v.hand).toEqual([...before.hand.filter(c=>!['healing-summon-card','mira-cycle-card'].includes(c.uid)).map(c=>c.uid),before.next]);const prompt=actorPrompts.find(p=>p.message.startsWith('Repeating Shot: choose card to discard'));expect(prompt?.message.split('\n').slice(1)).toEqual(cycleOptions.map((c,i)=>String(i+1)+'. '+c.name))}
    expect(p.healSummonErrors).toEqual([]);
   }
   expect(otherPrompts).toEqual([]);
