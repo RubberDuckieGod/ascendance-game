@@ -1,0 +1,34 @@
+/* v10.71: room-owned card transactions and consistent armor/status UI. */
+(()=>{
+'use strict';
+const R=globalThis.ascBattlefieldSupport1071;
+if(!R)return;
+let installed=false,pending=false;
+const remote=()=>typeof mpMode!=='undefined'&&mpMode==='remote'&&!!mpRoom;
+function fail(message){log(message);return {error:message}}
+function chooseTotem(options){if(!options.length)return null;if(options.length===1)return options[0];const raw=prompt('Totem Recall: choose an existing Totem within two connections\n'+options.map((p,i)=>String(i+1)+'. '+(g.tiles[p.locationKey]?.name||p.locationKey)).join('\n'));return raw===null?null:options[Number(raw)-1]||null}
+async function play(card,h){
+ if(pending||!g||h!==controlledHero()||!mpCanControl(h)||heroDefeated(h)||g.phase!=='Hero Phase'||g.campaign?.downtime||pLoc||pEnc||pSearch)return fail('Play this card during your own living Hero’s turn without a pending prompt.');
+ if(remote()){const t=ascRoomTurn33618.state();if(!mpConnected()||!mpJoinReady||t?.turnHero!==h||t.resolving||t.passed?.[h])return fail('Start your own Hero’s room turn first.')}
+ const args={cardUid:card.uid};
+ if(card.id==='H016-014'){const options=R.recallOptions(g);if(!options.length)return fail('There is no Spirit Totem within two connections to recall.');const pick=chooseTotem(options);if(!pick)return {cancelled:true};args.pieceId=pick.id}
+ pending=true;
+ try{
+  const result=await globalThis.ascMechanics33621.command(h==='Aldric'?'PLAY_UNYIELDING_STAND_1071':'PLAY_TOTEM_1071',args,h);
+  if(!result?.error&&h==='Asha')await globalThis.ascHealingSummons33627?.resolvePassives?.(h);
+  return result;
+ }finally{pending=false;render()}
+}
+function install(){
+ if(installed)return;
+ // The delayed Hero-card parity installer owns a legacy manual Totem path.
+ // Install after it and the shared command dispatcher so card plays always
+ // reach the canonical transaction, including in a connected room.
+ if(!globalThis.ascHeroCardParity33611||!globalThis.ascMechanics33621){setTimeout(install,15);return}
+ const beforeA=window.playHandCard;window.playHandCard=function(card){return card?.id==='H001-011'?play(card,'Aldric'):beforeA.apply(this,arguments)};
+ const beforeE=window.playExtraCard;window.playExtraCard=function(card){return controlledHero()==='Asha'&&['H016-009','H016-014','H016-019'].includes(card?.id)?play(card,'Asha'):beforeE.apply(this,arguments)};
+ const statuses=window.heroStatuses;window.heroStatuses=function(h){const list=(statuses.apply(this,arguments)||[]).filter(x=>!String(x).startsWith('Unyielding Stand'));const n=R.standBonus(g,h);if(n)list.push('Unyielding Stand (+'+n+' Armor)');return list};
+ installed=true;window.ascBattlefieldSupportRuntime1071={ready:()=>installed,pending:()=>pending,play};
+}
+if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',install,{once:true});else install();
+})();

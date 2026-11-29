@@ -31,6 +31,7 @@ function preserveBoneCommand(before,next,freshAttempt=false){
   next.mechanics33621??={};next.mechanics33621.heroes??={};(next.mechanics33621.heroes.Mordren??={}).commandBone1059=JSON.parse(JSON.stringify(mark));
  }else if(next.mechanics33621?.heroes?.Mordren)delete next.mechanics33621.heroes.Mordren.commandBone1059;
 }
+const battlefield1071=()=>typeof module==='object'&&module.exports?require('./battlefield-support-v1071.js'):globalThis.ascBattlefieldSupport1071;
 const boneStatuses1059=()=>typeof module==='object'&&module.exports?require('./status-rules-33627.js'):globalThis.ascStatusRules33627;
 function boneCommandError(g,h,opts={}){
  if(!g||h!=='Mordren'||!g.partyHeroes?.includes(h))return 'Only Mordren may command a Bone Servant.';
@@ -86,19 +87,20 @@ function commandBoneServant(g,h,args={}){
  if(moving&&!dest||damaging&&!target)return {error:'The chosen destination or enemy is no longer eligible.'};
  const b=body(g,h),map=g.asc329.bone;g.mechanics33621??={};g.mechanics33621.heroes??={};b.actions--;hero(g,h).commandBone1059={scope:boneCommandScope(g),round:Number(g.round)};
  if(moving){
-  map[source.key]--;if(map[source.key]===0)delete map[source.key];map[dest.key]=Number(map[dest.key]||0)+1;
-  const piece=(g.heroCreatedPieces3294||[]).find(p=>p.type==='bone'&&p.owner===h&&p.locationKey===source.key);if(piece)piece.locationKey=dest.key;
+  battlefield1071().move(g,source.key,dest.key);
   return {cost:1,mode:'move',from:source.key,to:dest.key,fromName:source.name,toName:dest.name};
  }
  const t=g.tiles[source.key],en=t.enemies[target.index],before=Number(en.hp),status=boneStatuses1059();
  const army=Number(g.heroAbilityRuntime3362?.buffs?.['Mordren::Army of the Grave']||0);
  const amount=1+Number(army>0&&army>=Number(g.round)&&Number(g.levels?.Mordren||1)>=6);
  const damage=status.damage(en,amount),killed=Number(en.hp)===0;
- let raised=0;if(killed){raised=boneDefeat1059(g,en,source.key);t.enemies=t.enemies.filter(x=>x!==en)}
+ let raised=0;if(killed){raised=boneDefeat1059(g,en,source.key);t.enemies=t.enemies.filter(x=>x!==en);if(raised)battlefield1071().reconcile(g)}
  return {cost:1,mode:'damage',from:source.key,enemyId:target.id,enemyName:target.name,hpBefore:before,hpAfter:Number(en.hp),damage,killed,raised};
 }
 
 function action(g,h,op,args={}){
+ if(op==='PLAY_UNYIELDING_STAND_1071')return battlefield1071().playStand(g,h,{...args,turnHero:h});
+ if(op==='PLAY_TOTEM_1071')return battlefield1071().playTotem(g,h,{...args,turnHero:h},{actor:h});
  if(op==='COMMAND_BONE_SERVANT')return commandBoneServant(g,h,args);
  const b=body(g,h),t=tile(g,h);if(!b||b.hp<=0)return {error:'A living Hero is required.'};if(g.phase!=='Hero Phase')return {error:'Use this action during Hero Phase.'};
  const pendingRules=typeof module==='object'&&module.exports?require('./healing-summons-rules-33627.js'):globalThis.ascHealingSummonsRules33627;

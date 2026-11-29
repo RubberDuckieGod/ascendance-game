@@ -1,0 +1,61 @@
+const {test,expect}=require('@playwright/test');
+const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),net=require('node:net');
+const {spawn}=require('node:child_process'),{once}=require('node:events');
+let server;
+test.beforeAll(async()=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-support1071-'));
+ const port=await new Promise((resolve,reject)=>{const s=net.createServer();s.on('error',reject);s.listen(0,'127.0.0.1',()=>{const n=s.address().port;s.close(()=>resolve(n))})});
+ const child=spawn(process.execPath,['server.js'],{cwd:path.resolve(__dirname,'../..'),env:{...process.env,PORT:String(port),ASCENDANCE_DATA_DIR:dir},stdio:['ignore','pipe','pipe']});let log='';for(const s of [child.stdout,child.stderr])s.on('data',d=>log=(log+d).slice(-12000));const url='http://127.0.0.1:'+port+'/';
+ await expect.poll(async()=>{if(child.exitCode!==null)throw Error(log);try{return(await fetch(url+'health')).ok}catch(_){return false}},{timeout:15000}).toBe(true);
+ server={dir,url,close:async()=>{if(child.exitCode===null){const ended=once(child,'exit');child.kill('SIGTERM');await ended}fs.rmSync(dir,{recursive:true,force:true})}};
+});
+test.afterAll(async()=>{await server?.close()});
+async function open(page){page.on('dialog',d=>d.dismiss());await page.goto(server.url,{waitUntil:'domcontentloaded'});await page.waitForFunction(()=>window.ascBattlefieldSupportRuntime1071?.ready()&&window.ascEncounterEffectsRuntime1070?.ready()&&window.ascStatus33627?.ready());await page.evaluate(()=>{window.supportPackets=[];const before=mpHandleMessage;mpHandleMessage=function(m){supportPackets.push(m);return before.apply(this,arguments)}})}
+function fixture(kind){
+ const party=kind==='stand'?['Aldric','Mira']:kind==='totem'?['Asha','Aldric']:['Mordren','Aldric'];
+ init('Q003',party);
+ const tile=g.tiles['0,0'];Object.assign(tile,{id:'L003',name:'Support origin',enemies:[],visited:true,enc:false,traits:['Outdoor'],special:'None.',ongoing:'None.',reveal:'None.',edges:{E:true}});
+ g.tiles={'0,0':tile,'1,0':{...structuredClone(tile),id:'L004',name:'Support middle',edges:{W:true,E:true}},'2,0':{...structuredClone(tile),id:'L005',name:'Support end',edges:{W:true}}};
+ g.round=3;g.phase='Hero Phase';g.activeHero=party[0];g.actions=3;g.hp=12;g.hero={x:0,y:0};g.asc329={bone:{},totem:{},used:{},turn:{},round:{}};g.heroCreatedPieces3294=[];g.heroCreatedPiecesMigrated3294=true;
+ for(const h of party){if(h==='Aldric')continue;const s=runtimeHeroState(h);s.actions=3;s.hp=s.maxHp;s.x=0;s.y=0;s.conditions=[]}
+ if(kind==='stand'){const all=[...g.heroHand,...g.heroDeck,...g.heroDiscard],c=all.find(c=>c.id==='H001-011');if(!c)throw Error('Missing Unyielding Stand');g.heroHand=[c];g.heroDeck=all.filter(x=>x.uid!==c.uid);g.heroDiscard=[];g.unyielding=false}
+ if(kind==='totem'){const a=runtimeHeroState('Asha'),all=[...a.hand,...a.deck,...a.discard],ids=['H016-009','H016-014'],chosen=ids.map(id=>all.find(c=>c.id===id));if(chosen.some(c=>!c))throw Error('Missing Totem cards');a.hand=chosen;a.deck=all.filter(c=>!chosen.some(x=>x.uid===c.uid));a.discard=[]}
+ if(kind==='bone'){const m=runtimeHeroState('Mordren');m.x=2;g.hero.x=2;g.asc329.bone={'1,0':1};const e={id:'AUDIT-BONE-ENEMY',type:'audit',name:'Audit pursuer',hp:20,maxHp:20,max:20,armor:0,attack:20,move:2,range:0,conditions:[]};g.tiles['0,0'].enemies=[e]}
+ lobbyClose();render();const save=serializableGameState();save.adventureStarted32723=true;save.game.adventureStarted32723=true;
+ save.game.roomAuthority3300={version:'3.36.21',round:3,phase:'Hero Phase',turnHero:party[0],started:{[party[0]]:true,[party[1]]:false},actions:{[party[0]]:3,[party[1]]:0},startSeqByHero:{[party[0]]:1,[party[1]]:0},passed:{[party[0]]:false,[party[1]]:false},activationSeq:1,seq:4};
+ save.explorationAuthority3305={version:'3.30.7',seq:1,pendingByHero:{}};return {save,party};
+}
+async function setup(browser,kind,multi){
+ const contexts=[],pages=[];for(let i=0;i<(multi?2:1);i++){const c=await browser.newContext();contexts.push(c);const page=await c.newPage();pages.push(page);await open(page)}
+ const code='SUPPORT'+Date.now()+Math.floor(Math.random()*100000),{save,party}=await pages[0].evaluate(fixture,kind);
+ if(multi){fs.writeFileSync(path.join(server.dir,code+'.json'),JSON.stringify({room:code,state:save}));
+ for(let i=0;i<2;i++){await pages[i].evaluate(({code,hero})=>{lobbySetMultiplayerControls('remote',code,hero);mpConnect()},{code,hero:party[i]});await pages[i].waitForFunction(()=>mpJoinReady&&mpConnected()&&document.body.dataset.ascAdventureActive==='1')}
+ await pages[0].waitForFunction(h=>ascRoomTurn33618.state()?.turnHero===h,party[0]);
+ }else{await pages[0].evaluate(h=>{lobbySetMultiplayerControls('local','LOCALSUPPORT',h);g.activeHero=h;render()},party[0])}
+ return {pages,party,close:()=>Promise.allSettled(contexts.map(c=>c.close()))};
+}
+async function finish(page,h){await page.evaluate(()=>ascRoomTurn33618.claim());await page.waitForFunction(h=>ascRoomTurn33618.state()?.turnHero===h,h);await page.evaluate(()=>ascRoomTurn33618.end())}
+async function read(page){return page.evaluate(()=>({round:g.round,hp:g.hp,mordren:runtimeHeroState('Mordren')?.hp,bones:ascBattlefieldSupport1071.pieces(g).map(p=>({id:p.id,key:p.locationKey,hp:p.hp})),totems:ascBattlefieldSupport1071.totems(g).map(p=>({id:p.id,key:p.locationKey})),enemyAt:Object.entries(g.tiles).find(([_,t])=>(t.enemies||[]).some(e=>e.name==='Audit pursuer'))?.[0],log:g.adventureLog.slice(0,30)}))}
+for(const multi of [false,true])test((multi?'Two clients':'Solo')+': Unyielding Stand gives exact allied Armor and does not double count',async({browser})=>{
+ const r=await setup(browser,'stand',multi);try{const a=r.pages[0],before=await a.evaluate(()=>({aldric:aldricArmor(),mira:extraArmor('Mira'),miraParty:heroArmorValue('Mira'),actions:heroActionCount('Aldric')}));
+ const result=await a.evaluate(()=>playHandCard(g.heroHand.find(c=>c.id==='H001-011')));expect(result?.error).toBeFalsy();
+ for(const p of r.pages)await expect.poll(()=>p.evaluate(()=>({aldric:aldricArmor(),mira:extraArmor('Mira'),miraParty:heroArmorValue('Mira'),actions:heroActionCount('Aldric'),discard:g.heroDiscard.filter(c=>c.id==='H001-011').length,status:heroStatuses('Mira').some(s=>s.includes('Unyielding Stand'))}))).toEqual({aldric:before.aldric+2,mira:before.mira+1,miraParty:before.miraParty+1,actions:before.actions-2,discard:1,status:true});
+ if(multi){await finish(a,'Aldric');const b=r.pages[1];await b.evaluate(()=>ascRoomTurn33618.claim());await b.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Mira');await b.evaluate(()=>runtimeHeroMove(1,0));for(const p of r.pages)await expect.poll(()=>p.evaluate(()=>({x:runtimeHeroState('Mira').x,armor:extraArmor('Mira')}))).toEqual({x:1,armor:before.mira})}
+ }finally{await r.close()}
+});
+for(const multi of [false,true])test((multi?'Two clients':'Solo')+': Spirit Totem remains at its placed Location when Asha moves',async({browser})=>{
+ const r=await setup(browser,'totem',multi);try{const a=r.pages[0],result=await a.evaluate(()=>playExtraCard(runtimeHeroState('Asha').hand.find(c=>c.id==='H016-009')));expect(result?.error).toBeFalsy();
+ const p=(await read(a)).totems[0];expect(p.key).toBe('0,0');
+ await a.evaluate(()=>runtimeHeroMove(1,0));
+ for(const client of r.pages)await expect.poll(()=>client.evaluate(()=>({asha:runtimeHeroState('Asha').x,totems:ascBattlefieldSupport1071.totems(g).map(p=>({id:p.id,key:p.locationKey}))}))).toEqual({asha:1,totems:[p]});
+ if(multi){await a.evaluate(()=>mpSend('REQUEST_STATE',{}));await a.waitForFunction(()=>supportPackets.some(m=>m.type==='ROOM_STATE'));expect((await read(a)).totems).toEqual([p])}
+ else{await a.evaluate(()=>{applySerializedGameState(serializableGameState());render()});expect((await read(a)).totems).toEqual([p])}
+ const recall=await a.evaluate(()=>playExtraCard(runtimeHeroState('Asha').hand.find(c=>c.id==='H016-014')));expect(recall?.error).toBeFalsy();for(const client of r.pages)await expect.poll(async()=> (await read(client)).totems).toEqual([{id:p.id,key:'1,0'}]);
+ }finally{await r.close()}
+});
+for(const multi of [false,true])test((multi?'Two clients':'Solo')+': Bone Servant intercepts movement, takes enemy damage and disappears for every player',async({browser})=>{
+ test.setTimeout(60000);const r=await setup(browser,'bone',multi);try{const a=r.pages[0],before=await read(a);expect(before.bones[0].hp).toBe(2);expect(await a.evaluate(()=>enemyEngagedAt(1,0))).toBe(true);
+ if(multi){await finish(a,'Mordren');await finish(r.pages[1],'Aldric')}else await a.evaluate(()=>endTurn());
+ for(const p of r.pages){await expect.poll(async()=>{const s=await read(p);return {round:s.round,hp:s.hp,mordren:s.mordren,bones:s.bones,enemyAt:s.enemyAt}}).toEqual({round:4,hp:before.hp,mordren:before.mordren,bones:[],enemyAt:'1,0'});expect(await p.evaluate(()=>enemyEngagedAt(1,0))).toBe(false)}
+ }finally{await r.close()}
+});
