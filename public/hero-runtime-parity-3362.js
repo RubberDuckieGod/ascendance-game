@@ -316,7 +316,7 @@ function installMasterworkRoom1066(){
   }
   const out=receive.apply(this,arguments);if(m?.room===mpRoom)drawControl();return out;
  };
- const script=document.createElement('script');script.src='/masterwork-rules-1066.js?v=1066';script.onload=drawControl;document.head.appendChild(script);
+ if(typeof document.createElement==='function'&&document.head){const script=document.createElement('script');script.src='/masterwork-rules-1066.js?v=1066';script.onload=drawControl;document.head.appendChild(script)}
  window.ascMasterworkRoom1066={eligible,show,drawControl};
 }
 

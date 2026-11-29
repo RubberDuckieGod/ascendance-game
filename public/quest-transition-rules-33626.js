@@ -33,7 +33,7 @@ function startingLocation(quest){return START_LOCATIONS[quest]||'L000'}
 const statusRules=()=>typeof module==='object'&&module.exports?require('./status-rules-33627.js'):globalThis.ascStatusRules33627;
 function maxHealth(g,hero){const spec=HEROES[hero];if(!spec)return 0;const gear=g.equipped?.[hero]||{};return Math.max(1,spec.maxHp+(Object.values(gear).flat().includes('EQ097')?2:0)-Number(!!statusRules()?.woundActive(g,hero)))}
 function specMaxForSetup(g,hero){return HEROES[hero].maxHp+(Object.values(g.equipped?.[hero]||{}).flat().includes('EQ097')?2:0)}
-const persistent=['gold','reputation','xp','levels','inventory','equipped','partyQuestItems','lootDeck','lootDiscard','equipmentDecks','craftedSpecials','heroKills3259','partySupplies33615','partyLore1058','partyResourceReceipts1058','partyResourceCommands1058','partyResourceEpoch1058','professions','professionState3250','crafting','craftingState3250','downtimeAuthority33622','lootAcquired321'];
+const persistent=['gold','goldLedger1067','reputation','xp','levels','inventory','equipped','partyQuestItems','lootDeck','lootDiscard','equipmentDecks','craftedSpecials','heroKills3259','partySupplies33615','partyLore1058','partyResourceReceipts1058','partyResourceCommands1058','partyResourceEpoch1058','professions','professionState3250','crafting','craftingState3250','downtimeAuthority33622','lootAcquired321'];
 const resourceGuard=['gold','reputation','xp','levels','inventory','equipped','partyQuestItems','lootDeck','lootDiscard','equipmentDecks'];
 function canonicalResources(before,quest){
  const out={};for(const k of persistent)if(own(before,k))out[k]=copy(before[k]);

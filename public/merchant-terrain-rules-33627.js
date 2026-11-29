@@ -25,7 +25,7 @@ function definition(id,kind='equipment'){return CATALOG[`${kind}:${id}`]||null}
 function quote(g,h,id,kind='equipment'){
  const def=definition(id,kind),a=access(g,h),active=offer(g,h);
  if(!def||!a||!a.rarities.includes(def.rarity)||value(def.value)<=0||def.quest)return {error:'This item is not available from this merchant.'};
- if(kind==='loot'&&(!active||!def.consumable||!(active.sourceCard==='SD080'&&def.rarity==='Common'||active.sourceCard==='EN029'&&active.freeItem&&!active.freeUsed)))return {error:'This merchant does not offer that Item.'};
+ if(kind==='loot'&&(!def.consumable||!(a.source==='Settlement Shop'||tile(g,h)?.id==='L047'&&!active||active?.sourceCard==='SD080'&&def.rarity==='Common'||active?.sourceCard==='EN029'&&active.freeItem&&!active.freeUsed)))return {error:'This merchant does not offer that Item.'};
  let price=Math.ceil(value(def.value)*reputation(g).buy),travelMark=null;
  if(active){if(active.freeItem&&!active.freeUsed&&kind==='loot'){price=0;travelMark='freeUsed'}else if(Number(active.discount)>0&&!active.discountUsed){price=Math.max(0,price-Number(active.discount));travelMark='discountUsed'}}
  return {id,kind,name:def.name,price,travelMark,listed:value(def.value)};
