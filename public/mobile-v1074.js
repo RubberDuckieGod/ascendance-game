@@ -116,7 +116,7 @@ function install(){
  by('board')?.addEventListener('click',event=>{if(active()&&viewedHero&&!event.target.closest('.enemy')){event.preventDefault();event.stopImmediatePropagation()}},true);
  const nativeZoom=Number(getComputedStyle(document.documentElement).getPropertyValue('--asc-mobile-map-zoom'));mapZoom=nativeZoom>=.8?nativeZoom:1;document.documentElement.style.setProperty('--asc-mobile-map-zoom',String(mapZoom));
  media.addEventListener('change',schedule);addEventListener('resize',schedule);window.visualViewport?.addEventListener('resize',schedule);
- window.ascPhone1074={version:'10.74',ready:()=>installed,render,openMap,closeMap:()=>setView('battle'),openActions:openMore,closeActions:closeMore,view:()=>({screen:view,hero:viewedHero||player(),readOnly:!!viewedHero})};schedule();
+ window.ascPhone1074={version:'10.75',ready:()=>installed,render,openMap,closeMap:()=>setView('battle'),openActions:openMore,closeActions:closeMore,view:()=>({screen:view,hero:viewedHero||player(),readOnly:!!viewedHero})};schedule();
 }
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',install,{once:true});else install();
 })();

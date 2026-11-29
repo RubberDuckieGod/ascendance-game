@@ -252,3 +252,6 @@ test('every ability clause has an outcome test; only pure targeting clauses belo
  assert.deepEqual(missing,[]);
  assert.equal(covered.size,281);
 });
+
+test('legacy movement count is a fallback only; canonical activation count wins',()=>{const c=fixture('E013');c.enemy.state={};c.enemy.movedThisActivation=2;assert.equal(A.attackMods(c,c.heroes[0]).attackBonus,2);c.enemy.state.moved=0;assert.equal(A.attackMods(c,c.heroes[0]).attackBonus,0)});
+test('Goblin Scout previews preserve ranged attack and do not consume the Hidden receipt',()=>{const c=fixture('E004');c.enemy.conditions=['Hidden'];c.heroes[0].key='b';const before=copy(c.enemy.state);const p=A.attackMods({...c,preview:true},c.heroes[0]);assert.equal(p.attackBonus,1);assert.deepEqual(p.effects,[]);assert.deepEqual(p.state,before)});

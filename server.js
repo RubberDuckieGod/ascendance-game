@@ -39,6 +39,7 @@ const hotfix1067=require('./public/hotfix-rules-v1067.js');
 const battlefield1071=require('./public/battlefield-support-v1071.js');
 const enemyWorld1074=require('./public/enemy-world-v1074.js');
 const enemyHeroAttack1074=require('./public/enemy-hero-attack-v1074.js');
+const combatResourceRebase1075=require('./server/combat-resource-rebase-v1075.js');
 const SERVER_BUILD_33621='3.36.21';
 
 function statusReceiptUpdate33628(unit,change,incoming){
@@ -1572,7 +1573,7 @@ app.delete('/api/saves/:room',(req,res)=>{
   }catch(e){console.error('[DELETE SAVE ERROR]',req.params.room,e);res.status(500).json({error:e?.message||'Could not delete saved game.'})}
 });
 
-app.get('/health',(req,res)=>res.json({ok:true,version:SERVER_BUILD_33621,releaseVersion:'10.74',authority:'room-command',turnEngine:'server-turn-owner',turnProtocol:'room-turn-owner-v2',combatEngine:'server-ledger',heroStateEngine:'server-ledger',explorationEngine:'server-ledger',resourceEngine:'server-ledger',resourceStateSchema:'typed-round-state-33623',encounterDeckEngine:'regional-encounter-decks-33624',blightEncounterEngine:'atomic-authored-effects-33624',phaseEngine:'server-owned-job+seeded-worker',campaignSaveEngine:'server-rejoin-authority',downtimeEngine:'server-transaction-33622',snareEngine:'shared-entry-33622',questRewardEngine:'server-transition-33622',questTransitionEngine:'atomic-setup-33626',worldEventEngine:'atomic-advance-33627',statusEngine:'activation-receipts-33627',cardEffectsEngine:'atomic-healing-summons-33627',merchantEngine:'atomic-purchase-33627',locationQuestEngine:'canonical-armory-reveal-33627',persistenceSchema:'3.36.4',persistenceBackup:'validated-previous-save',legacyClientSnapshots:'write-path-retired',persistence:persistenceEnabled}));
+app.get('/health',(req,res)=>res.json({ok:true,version:SERVER_BUILD_33621,releaseVersion:'10.75',authority:'room-command',turnEngine:'server-turn-owner',turnProtocol:'room-turn-owner-v2',combatEngine:'server-ledger',heroStateEngine:'server-ledger',explorationEngine:'server-ledger',resourceEngine:'server-ledger',resourceStateSchema:'typed-round-state-33623',encounterDeckEngine:'regional-encounter-decks-33624',blightEncounterEngine:'atomic-authored-effects-33624',phaseEngine:'server-owned-job+seeded-worker',campaignSaveEngine:'server-rejoin-authority',downtimeEngine:'server-transaction-33622',snareEngine:'shared-entry-33622',questRewardEngine:'server-transition-33622',questTransitionEngine:'atomic-setup-33626',worldEventEngine:'atomic-advance-33627',statusEngine:'activation-receipts-33627',cardEffectsEngine:'atomic-healing-summons-33627',merchantEngine:'atomic-purchase-33627',locationQuestEngine:'canonical-armory-reveal-33627',persistenceSchema:'3.36.4',persistenceBackup:'validated-previous-save',legacyClientSnapshots:'write-path-retired',persistence:persistenceEnabled}));
 
 wss.on('connection',ws=>{
  ws.room=null;ws.joinReady=false;ws.ready32716=false;ws.account32716=null;
@@ -2098,6 +2099,7 @@ wss.on('connection',ws=>{
    const combatReaction33621=t?.pendingByHero?.[hero]===true;
    if(t&&!t.resolving&&String(g.phase||'')==='Hero Phase'&&t.turnHero!==hero&&!combatReaction33621){send(ws,{type:'COMBAT_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:t.turnHero?`It is ${t.turnHero}'s turn.`:"Start this Hero's turn before committing combat.",combat:combatPublic3301(r)}});return}
    ensureEnemyIds3301(g,r);const encounterBefore33627=encounterCompletion33627.capture(g);
+   ensureResourceStore3310(r);const combatResourceBefore1075={baseSeq:Number(r.resourceSeq3310||0),hero,scope:enemyWorld1074.scope(g),round:Number(g.round||1),resources:resourceSnapshot3310(g)};r.combatResourceRebase1075=null;
    const battleBefore1058=C1058.battleBefore(g),beforeEvidence1058=partyResources1058.balances(g).evidence;
    const oldEnemyMap1074=enemyMap3301(g),enemyBaseline1074={beforeHp:Object.fromEntries([...oldEnemyMap1074].map(([id,q])=>[id,Number(q.enemy.hp||0)])),beforeTiles:Object.fromEntries([...oldEnemyMap1074].map(([id,q])=>[id,q.tileKey]))},heroBefore1074=Object.fromEntries(party3300(g).map(h=>[h,heroSnapshot3303(g,h)]));
    const enemyProof1074=prepareEnemyCombat1074(g,cmd,hero);if(enemyProof1074.error){send(ws,{type:'COMBAT_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:enemyProof1074.error,combat:combatPublic3301(r)}});return}
@@ -2124,6 +2126,7 @@ wss.on('connection',ws=>{
    const encounterClosed33627=encounterCompletion33627.closeDefeated(g,encounterBefore33627,{actor:hero,commandId:id,applied:result.applied});
    const gold1065=encounterGold1065.settle(g);if(gold1065.granted){r.goldContext1067={source:'Encounter reward',hero,detail:'Combat completion'};result.changed=true;ensureResourceStore3310(r);r.resourceSeq3310++;r.latestState.resourceAuthority3310={version:ROOM_RESOURCE_VERSION_3310,seq:r.resourceSeq3310};g.resourceAuthority3310={...r.latestState.resourceAuthority3310};r.revision=Number(r.revision||0)+1;debugEvent('ROOM_ENCOUNTER_GOLD_1065',{room:rn,hero,amount:gold1065.granted,gold:g.gold});}
    if(encounterClosed33627.closed){result.changed=true;r.revision=Number(r.revision||0)+1;debugEvent('ROOM_ENCOUNTER_CLOSED_33627',{room:rn,hero,token:encounterClosed33627.token,id:encounterClosed33627.id})}
+   if(Number(r.resourceSeq3310||0)>combatResourceBefore1075.baseSeq&&enemyWorld1074.scope(g)===combatResourceBefore1075.scope)r.combatResourceRebase1075={...combatResourceBefore1075,afterSeq:Number(r.resourceSeq3310)};
    rememberCombatCommand3301(r,id);
    if(result.changed){r.combatSeq3301=Number(r.combatSeq3301||0)+1;saveRoomState(rn,r.latestState)}
    debugEvent('ROOM_COMBAT_COMMAND_3301',{room:rn,hero,id,round,combatSeq:r.combatSeq3301,changes:Array.isArray(cmd.changes)?cmd.changes.length:0,applied:result.applied});
@@ -2179,14 +2182,21 @@ wss.on('connection',ws=>{
    if(!downtime33622Active&&statusRules33627.has(statusRules33627.body(g,hero),'Stunned')){reject('Stunned Heroes cannot perform Actions or Reactions.');return}
    const resourceReaction33621=t?.pendingByHero?.[hero]===true;
    if(t&&String(g.phase||'')==='Hero Phase'&&t.turnHero!==hero&&!resourceReaction33621&&!downtime33622Active){reject(t.turnHero?`It is ${t.turnHero}'s turn.`:"Start this Hero's turn before changing cards, inventory, or other Hero resources.");return}
-   if(!Number.isInteger(baseSeq)||baseSeq!==Number(r.resourceSeq3310||0)){reject(`Resource state changed in the room. Expected sequence ${r.resourceSeq3310}.`);return}
-   const err=validateResources3310(g,cmd.resources);if(err){reject(err);return}
+   let proposedResources1075=cmd.resources,rebasedResources1075=null;
+   if(!Number.isInteger(baseSeq)||baseSeq!==Number(r.resourceSeq3310||0)){
+    const receipt=r.combatResourceRebase1075;
+    if(!downtime33622Active&&combatResourceRebase1075.canRebase(receipt,{baseSeq,currentSeq:Number(r.resourceSeq3310||0),hero,scope:enemyWorld1074.scope(g),round:Number(g.round||1)}))rebasedResources1075=combatResourceRebase1075.reconcile(receipt.resources,resourceSnapshot3310(g),cmd.resources);
+    if(!rebasedResources1075||rebasedResources1075.error){reject(`Resource state changed in the room. Expected sequence ${r.resourceSeq3310}.`);return}
+    proposedResources1075=rebasedResources1075.resources;
+   }
+   const err=validateResources3310(g,proposedResources1075);if(err){reject(err);return}
+   if(rebasedResources1075?.noop){rememberResource3310(r,id);send(ws,{type:'RESOURCE_COMMAND_ACK',room:rn,from:'SERVER',data:{id,rebased:true,noop:true,resourceSeq:r.resourceSeq3310,resource:resourcePublic3310(r)}});return}
    if(downtime33622Active){
     const before=resourceSnapshot3310(g),error=downtimeResources33622.validate(g,cmd.resources,hero,before);
     if(error){reject(error);return}
     downtimeResources33622.commit(g,cmd.resources,hero,before);
    }
-   r.goldContext1067={hero,source:downtime33622Active?'Downtime resource transaction':'Hero resource transaction',detail:String(cmd.reason||'sync')};applyResources3310(g,cmd.resources,hero);rememberResource3310(r,id);r.resourceSeq3310++;
+   r.goldContext1067={hero,source:downtime33622Active?'Downtime resource transaction':'Hero resource transaction',detail:String(cmd.reason||'sync')};applyResources3310(g,proposedResources1075,hero);rememberResource3310(r,id);r.resourceSeq3310++;
    r.latestState.resourceAuthority3310={version:ROOM_RESOURCE_VERSION_3310,seq:r.resourceSeq3310};if(r.latestState.game)r.latestState.game.resourceAuthority3310={version:ROOM_RESOURCE_VERSION_3310,seq:r.resourceSeq3310};
    saveRoomState(rn,r.latestState);debugEvent('ROOM_RESOURCE_COMMAND_3310',{room:rn,hero,id,round,resourceSeq:r.resourceSeq3310,reason:String(cmd.reason||'sync')});
    send(ws,{type:'RESOURCE_COMMAND_ACK',room:rn,from:'SERVER',data:{id,resourceSeq:r.resourceSeq3310,resource:resourcePublic3310(r)}});broadcastResources3310(r,rn,{reason:'resource-command',by:hero});return;

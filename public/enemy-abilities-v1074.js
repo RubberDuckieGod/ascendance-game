@@ -286,7 +286,7 @@
   return p;
  }
  function attackMods(c,target){
-  const p=plan(c),id=eid(c.enemy),en=c.enemy,s=p.state,local=others(c).filter(e=>same(e,en)),moved=num(s.moved),first=num(s.attackCount)===0;
+  const p=plan(c),id=eid(c.enemy),en=c.enemy,s=p.state,local=others(c).filter(e=>same(e,en)),moved=num(s.moved??en.movedThisActivation),first=num(s.attackCount)===0;
   p.attackBonus=0;p.ignoreArmor=0;p.damageBonus=0;
   const add=(n,a)=>{p.attackBonus+=n;(p.abilities||(p.abilities=[])).push(id+'.'+a)};
   if(id==='E001'&&!local.length)add(1,'RecklessAssault');

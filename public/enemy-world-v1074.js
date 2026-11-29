@@ -132,7 +132,7 @@ function moveUnit(g,e,options={}){
 }
 function enemyArmor(g,en,attack={},options={}){const ctx=context(g,en,{...options,attack});return num(A.armor?.(ctx,attack))+buffs(g,uid(g,en),'armor')}
 function enemyAttackPenalty(g,en,attack={},options={}){return num(A.attackPenalty?.(context(g,en,{...options,attack}),attack))}
-function attackMods(g,en,target,attack={},options={}){const ctx=context(g,en,{...options,attack}),h=typeof target==='string'?ctx.heroes.find(x=>x.id===target):target;const r=A.attackMods(ctx,h);if(!attack.preview)applyPlan(g,en,r,options);return {...r,attackBonus:num(r.attackBonus)+buffs(g,uid(g,en),'attack',h?.id)}}
+function attackMods(g,en,target,attack={},options={}){const ctx=context(g,en,{...options,attack,preview:!!attack.preview}),h=typeof target==='string'?ctx.heroes.find(x=>x.id===target):target;const r=A.attackMods(ctx,h);if(!attack.preview)applyPlan(g,en,r,options);return {...r,attackBonus:num(r.attackBonus)+buffs(g,uid(g,en),'attack',h?.id)}}
 function damageEnemy(g,en,amount,attack={},options={}){
  const q=find(g,en);if(!q||num(en.hp)<=0)return {damage:0,defeated:false};const incoming=Math.max(0,num(amount)),ctx=context(g,en,{...options,attack:{...attack,amount:incoming}}),r=A.defense(ctx,{...attack,amount:incoming});applyPlan(g,en,r,options);
  if(g.campaign?.currentQuest==='Q024'){const id=enemyId(en),quest=questState(g);if(id==='E049')r.minimumHp=Math.max(num(r.minimumHp),13);if(id==='E050'&&num(quest.counters?.wardHp)>0)r.minimumHp=Math.max(num(r.minimumHp),15)}
