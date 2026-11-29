@@ -2,7 +2,7 @@
  * Hero activation boundaries and the existing room command ledgers. */
 (()=>{
 'use strict';
-window.ASCENDANCE_RELEASE='10.74';
+window.ASCENDANCE_RELEASE='10.75';
 const W=globalThis.ascEnemyWorld1074,A=globalThis.ascEnemyAbilities1074,B=globalThis.ascEnemyBehavior1074,C=globalThis.ascEnemyCatalog1074,S=globalThis.ascStatusRules33627;
 if(!W||!A||!B||!C||!S)throw Error('Enemy runtime dependencies are missing.');
 const copy=x=>x==null?x:JSON.parse(JSON.stringify(x)),num=(x,d=0)=>Number.isFinite(Number(x))?Number(x):d;
@@ -245,7 +245,7 @@ function install(){
  for(const [name,who]of [['aldricArmor','Aldric'],['lyraArmor','Lyra'],['seraphineArmor','Seraphine'],['extraArmor',null]]){const old=window[name];window[name]=function(h){h=who||h;let n=num(old.apply(this,arguments));if(enemyAttack&&suppressed(h)){const base=ascHeroStats33628?.get(h,num(G().levels?.[h],1))?.armor||0;n=S.armorValue(S.body(G(),h),base+num(equipmentArmor(h)))}return Math.max(0,n+W.buffs(G(),h,'armor')+(W.state(G()).pieces.some(p=>p.key===W.key(heroPos(h))&&p.kind==='WebZone')?-1:0))}}
  for(const [name,who]of [['aldricBaseAttackValue','Aldric'],['lyraAttackValue','Lyra'],['seraphineAttackValue','Seraphine'],['extraAttack',null]]){const old=window[name];window[name]=function(h){h=who||h;return Math.max(0,num(old.apply(this,arguments))+W.buffs(G(),h,'attack')-(heroAttack?.targetUid?W.enemyAttackPenalty(G(),W.find(G(),heroAttack.targetUid)?.en||{},currentHeroAttack(W.find(G(),heroAttack.targetUid)?.en||{}),options()):0))}}
  const armor0=window.effArmor;window.effArmor=function(en){if(!handles(en))return armor0.apply(this,arguments);const print=C.byId[W.enemyId(en)],base=num(en.__c34BaseArmor??en.__c56BaseArmor??en.armor,print.armor),status=S.armorValue(en,base+(S.has(en,'Guarded')?1:0));return Math.max(0,status+W.enemyArmor(G(),en,currentHeroAttack(en),options()))};
- const atk0=window.enemyAttackValue322;window.enemyAttackValue322=function(en){return enemyAttack?.en===en?enemyAttack.attack:handles(en)?effAttack(en)+num(W.attackMods(G(),en,null,{preview:true},options()).attackBonus):atk0.apply(this,arguments)};
+ const atk0=window.enemyAttackValue322;window.enemyAttackValue322=function(en,p,target){if(enemyAttack?.en===en)return enemyAttack.attack;if(!handles(en))return atk0.apply(this,arguments);const previewTarget=target?.key?target:target&&Number.isFinite(target.x)&&Number.isFinite(target.y)?{...target,key:W.key(target)}:target?.id||null;return Math.max(0,effAttack(en)+num(W.attackMods(G(),en,previewTarget,{preview:true},options()).attackBonus))};
  const ignore0=window.enemyArmorIgnore322;window.enemyArmorIgnore322=function(en){return enemyAttack?.en===en?enemyAttack.ignore:ignore0.apply(this,arguments)};
  const dealt0=window.enemyAfterDamage322;window.enemyAfterDamage322=function(en,p,t,n){return handles(en)?afterDamage(en,p,t,n):dealt0.apply(this,arguments)};
 
@@ -273,7 +273,7 @@ function install(){
  installRoom();
  const questAction=window.genericQuestAction;window.genericQuestAction=function(kind){if(G()?.campaign?.currentQuest==='Q030'&&kind==='primary')return chainLock();return questAction.apply(this,arguments)};
  const credit=window.creditKill3259;if(credit)window.creditKill3259=function(h,en){if(en?.noXp1074||en?.noLoot1074){log((en.name||'Summon')+' is Summoned: no XP or loot.');return}return credit.apply(this,arguments)};
- const render0=window.render;window.render=function(){if(rendering)return render0.apply(this,arguments);rendering=true;try{patchCatalog();ensure();const r=render0.apply(this,arguments);controls();const release=document.querySelector('.frontVersion32714');if(release)release.textContent='v10.74';return r}finally{rendering=false}};
+ const render0=window.render;window.render=function(){if(rendering)return render0.apply(this,arguments);rendering=true;try{patchCatalog();ensure();const r=render0.apply(this,arguments);controls();const release=document.querySelector('.frontVersion32714');if(release)release.textContent='v10.75';return r}finally{rendering=false}};
  const init0=window.init;window.init=function(){const out=init0.apply(this,arguments);ensure();return out};
  const complete=window.encounterCompletion320;if(complete)window.encounterCompletion320=function(){const token=G()?.activeEncounter320?.token,out=complete.apply(this,arguments);if(token&&!G()?.activeEncounter320?.token){W.encounterEnd(G(),options());scheduleDrain()}return out};
  const command=ascMechanics33621.command;ascMechanics33621.command=async function(op,args,h){if(op==='ENEMY_INTERACT_1074'&&!online())return interact(args.interaction?.kind||args.kind,args.interaction?.id||args.id);if(op==='Q030_CHAIN_LOCK_1074'&&!online())return chainLock(args.lockId);return command.apply(this,arguments)};

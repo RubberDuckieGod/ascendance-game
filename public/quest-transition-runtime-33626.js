@@ -158,6 +158,12 @@
   if(installed)return;
   if(!window.ascQuestTransitionRules33626||!window.ascMechanics33621||!window.ascPhaseSync33625?.ready?.()){setTimeout(install,25);return}
   installed=true;installStart();
+  // Seal progressed save snapshots before the legacy apply() calls render(),
+  // where the old roster migration could otherwise award another LT002.
+  const applyBefore=window.applySerializedGameState;
+  if(typeof applyBefore==='function')window.applySerializedGameState=function(payload){if(payload?.game)window.ascQuestTransitionRules33626.sealStartingItems(payload.game);return applyBefore.apply(this,arguments)};
+  const repairBefore=window.repairStartingPotions3233;
+  if(typeof repairBefore==='function')window.repairStartingPotions3233=function(){if(window.ascQuestTransitionRules33626.sealStartingItems(g))return;return repairBefore.apply(this,arguments)};
   const renderBefore=window.render,scheduleBefore=window.mpScheduleState,sendBefore=window.mpSend,receiveBefore=window.mpHandleMessage;
   window.render=function(){installStart();const out=renderBefore.apply(this,arguments);pendingUi();return out};
   window.mpScheduleState=function(){if(preparing||applying||pending||recoveryError)return false;return scheduleBefore.apply(this,arguments)};

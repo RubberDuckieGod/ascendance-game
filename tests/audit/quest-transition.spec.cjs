@@ -14,7 +14,7 @@ async function isolatedServer(){
 }
 async function open(page){
  page.on('dialog',dialog=>dialog.dismiss());await page.goto(server.url,{waitUntil:'domcontentloaded'});
- await page.waitForFunction(()=>window.ascQuestTransition33626?.ready()&&window.ascPhaseSync33625?.ready());
+ await page.waitForFunction(()=>window.ascQuestTransition33626?.ready()&&window.ascPhaseSync33625?.ready()&&window.ascEnemyRuntime1074?.ready());
  await page.evaluate(()=>{window.questPackets=[];const before=mpHandleMessage;mpHandleMessage=function(message){questPackets.push(message);return before.apply(this,arguments)}});
 }
 function setup(){
@@ -126,21 +126,23 @@ test('Quest transition: existing relic and faction setup effects survive the new
 for(const count of [1,2])test(`Quest transition: ${count===1?'one online Hero':'two native browser clients'} atomically reset the board and replace a dead host without resource rollback`,async({browser},info)=>{
  const connected=await room(browser,count),host=connected.pages[0];
  try{
-  const before=await canonical(host);expect(before.campaign.currentQuest).toBe('Q001');expect(before.round).toBe(10);expect(before.heroRuntimeStates.Rowan.hp).toBe(0);expect(before.campaign.heroFates.Rowan.status).toBe('Lost');
+  const before=await canonical(host);expect(before.campaign.currentQuest).toBe('Q001');expect(before.round).toBe(10);if(count===2)expect(before.inventory.Lyra).toEqual([{key:'loot:LT001',kind:'loot',id:'LT001',qty:3},{key:'loot:LT149',kind:'loot',id:'LT149',qty:1}]);expect(before.heroRuntimeStates.Rowan.hp).toBe(0);expect(before.campaign.heroFates.Rowan.status).toBe('Lost');
   await host.evaluate(()=>{window.oldQuestRead33626=structuredClone([...questPackets].reverse().find(message=>message.type==='ROOM_STATE'))});
   await host.evaluate(()=>startCampaignQuest('Q002'));
   await host.waitForFunction(()=>!!ascQuestTransition33626.result()&&!ascQuestTransition33626.pending(),null,{timeout:10000}).catch(async error=>{throw new Error('Quest transition did not commit: '+JSON.stringify(await host.evaluate(()=>({result:ascQuestTransition33626.result(),pending:ascQuestTransition33626.pending(),quest:g.campaign.currentQuest,round:g.round,log:g.adventureLog?.slice(-5),types:questPackets.slice(-15).map(p=>p.type)})))+' '+error.message)});
   const transitionResult=await host.evaluate(()=>ascQuestTransition33626.result());expect(transitionResult.accepted,transitionResult.reason||'Server confirmed the next Quest').toBe(true);
   const saved=await canonical(host);expect(saved.campaign.currentQuest).toBe('Q002');expect(saved.round).toBe(1);expect(saved.phase).toBe('Hero Phase');expect(Object.keys(saved.tiles)).toEqual(['0,0']);expect(saved.pool.length).toBeGreaterThan(0);expect(saved.heroRuntimeStates.Rowan.hp).toBe(9);expect(saved.xp.Rowan).toBe(0);expect(saved.levels.Rowan).toBe(1);expect(saved.campaign.heroFates.Rowan).toMatchObject({status:'Replacement',quest:'Q002'});expect(saved.inventory.Rowan).toEqual([{key:'loot:LT002',kind:'loot',id:'LT002',qty:1}]);expect(saved.gold).toBe(before.gold);expect(saved.reputation).toBe(before.reputation);
   expect(saved.campaign.ascendanceTokens).toBe(count===2?5:4);
+  expect(saved.startingHealingPotionsInitialized).toBe(true);expect(saved.startingPotionRosterFix3233).toBe(true);
   if(count===2){expect(saved.inventory.Lyra).toEqual(before.inventory.Lyra);expect(saved.xp.Lyra).toBe(before.xp.Lyra);expect(saved.lyra.hp).toBe(8);expect(saved.lyraHand).toHaveLength(5);expect(saved.relicShardQuest33612['Q002:2:0']).toBe(true)}
   for(const page of connected.pages){await expect.poll(()=>page.evaluate(()=>({quest:g.campaign.currentQuest,round:g.round,hp:runtimeHeroState('Rowan').hp,tiles:Object.keys(g.tiles)}))).toEqual({quest:'Q002',round:1,hp:9,tiles:['0,0']});await page.evaluate(()=>{mpSend('REQUEST_HERO_STATE',{});mpSend('REQUEST_EXPLORATION_STATE',{});mpSend('REQUEST_RESOURCE_STATE',{});mpSend('REQUEST_PHASE_STATE',{});mpSend('REQUEST_TURN_STATE',{})})}
-  await host.waitForTimeout(200);const afterReads=await canonical(host);expect(afterReads.heroRuntimeStates.Rowan.hp).toBe(9);expect(afterReads.round).toBe(1);expect(Object.keys(afterReads.tiles)).toEqual(['0,0']);
+  await host.waitForTimeout(200);const afterReads=await canonical(host);expect(afterReads.inventory).toEqual(saved.inventory);for(const page of connected.pages)await expect.poll(()=>page.evaluate(()=>({inventory:g.inventory,initialized:g.startingHealingPotionsInitialized,repaired:g.startingPotionRosterFix3233}))).toEqual({inventory:saved.inventory,initialized:true,repaired:true});expect(afterReads.heroRuntimeStates.Rowan.hp).toBe(9);expect(afterReads.round).toBe(1);expect(Object.keys(afterReads.tiles)).toEqual(['0,0']);
   await host.evaluate(()=>mpHandleMessage(oldQuestRead33626));expect(await host.evaluate(()=>({quest:g.campaign.currentQuest,round:g.round,hp:runtimeHeroState('Rowan').hp,tiles:Object.keys(g.tiles)}))).toEqual({quest:'Q002',round:1,hp:9,tiles:['0,0']});
   await host.reload({waitUntil:'domcontentloaded'});await host.waitForFunction(()=>window.ascQuestTransition33626?.ready());
   await host.evaluate(code=>{lobbySetMultiplayerControls('remote',code,'Rowan');mpConnect()},connected.code);
   await host.waitForFunction(()=>mpJoinReady&&document.body.dataset.ascAdventureActive==='1'&&g.campaign.currentQuest==='Q002');
   expect(await host.evaluate(()=>({round:g.round,hp:runtimeHeroState('Rowan').hp,level:heroLevel('Rowan'),tiles:Object.keys(g.tiles),tokens:g.campaign.ascendanceTokens}))).toEqual({round:1,hp:9,level:1,tiles:['0,0'],tokens:count===2?5:4});
+  expect(await host.evaluate(()=>({inventory:g.inventory,initialized:g.startingHealingPotionsInitialized,repaired:g.startingPotionRosterFix3233}))).toEqual({inventory:saved.inventory,initialized:true,repaired:true});
   await host.evaluate(()=>ascRoomTurn33618.claim());await host.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Rowan');
   expect(await host.evaluate(()=>heroActionCount('Rowan'))).toBe(3);
   await info.attach('atomic-quest-transition-measurement',{body:JSON.stringify({clients:count,before:{quest:before.campaign.currentQuest,round:before.round,hp:before.heroRuntimeStates.Rowan.hp,gold:before.gold},after:{quest:saved.campaign.currentQuest,round:saved.round,hp:saved.heroRuntimeStates.Rowan.hp,gold:saved.gold,level:saved.levels.Rowan,tiles:Object.keys(saved.tiles),epoch:saved.questTransitionAuthority33626.epoch}}),contentType:'application/json'});
@@ -274,4 +276,9 @@ test('Quest transition: a queued compatibility write refuses stale setup, and a 
   for(const page of connected.pages)await expect.poll(()=>page.evaluate(()=>({quest:g.campaign.currentQuest,guarded:heroHasCondition('Lyra','Guarded'),used:g.heroAbilityRuntime3362.round['Seraphine::Sanctified Vanguard']}))).toEqual({quest:'Q049',guarded:true,used:1});
   await info.attach('deterministic-quest-revision-evidence',{body:JSON.stringify({refused,unchanged:{quest:unchanged.campaign.currentQuest,round:unchanged.round,gold:unchanged.gold,reputation:unchanged.reputation},accepted,after:{quest:duplicated.campaign.currentQuest,epoch:duplicated.questTransitionAuthority33626.epoch,used:duplicated.heroAbilityRuntime3362.round['Seraphine::Sanctified Vanguard'],duplicate:true}}),contentType:'application/json'});
  }finally{await connected.close()}
+});
+
+test('Quest transition: restoring a progressed legacy snapshot missing potion initialization flags never refills survivor inventory',async({page})=>{
+ await open(page);const result=await page.evaluate(()=>{init('Q001',['Rowan','Lyra']);lobbyClose();g.round=10;g.campaign.day=2;g.campaign.history=[{quest:'Q001',outcome:'Completed',day:1}];g.campaign.questStatus.Q001='Completed';g.campaign.questStatus.Q002='Available';g.campaign.downtime=true;g.inventory.Rowan=[];g.inventory.Lyra=[{key:'loot:LT149',kind:'loot',id:'LT149',qty:1}];const expected=structuredClone(g.inventory),payload=serializableGameState();delete payload.game.startingHealingPotionsInitialized;delete payload.game.startingPotionRosterFix3233;applySerializedGameState(payload);render();render();const restored=structuredClone(g.inventory);startCampaignQuest('Q002');render();render();return {expected,restored,after:structuredClone(g.inventory),flags:[g.startingHealingPotionsInitialized,g.startingPotionRosterFix3233],quest:g.campaign.currentQuest}});
+ expect(result.quest).toBe('Q002');expect(result.restored).toEqual(result.expected);expect(result.after).toEqual(result.expected);expect(result.flags).toEqual([true,true]);
 });

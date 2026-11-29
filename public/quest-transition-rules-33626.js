@@ -33,10 +33,18 @@ function startingLocation(quest){return START_LOCATIONS[quest]||'L000'}
 const statusRules=()=>typeof module==='object'&&module.exports?require('./status-rules-33627.js'):globalThis.ascStatusRules33627;
 function maxHealth(g,hero){const spec=HEROES[hero];if(!spec)return 0;const gear=g.equipped?.[hero]||{};return Math.max(1,spec.maxHp+(Object.values(gear).flat().includes('EQ097')?2:0)-Number(!!statusRules()?.woundActive(g,hero)))}
 function specMaxForSetup(g,hero){return HEROES[hero].maxHp+(Object.values(g.equipped?.[hero]||{}).flat().includes('EQ097')?2:0)}
-const persistent=['gold','goldLedger1067','reputation','xp','levels','inventory','equipped','partyQuestItems','lootDeck','lootDiscard','equipmentDecks','craftedSpecials','heroKills3259','partySupplies33615','partyLore1058','partyResourceReceipts1058','partyResourceCommands1058','partyResourceEpoch1058','professions','professionState3250','crafting','craftingState3250','downtimeAuthority33622','lootAcquired321'];
+const persistent=['startingHealingPotionsInitialized','startingPotionRosterFix3233','gold','goldLedger1067','reputation','xp','levels','inventory','equipped','partyQuestItems','lootDeck','lootDiscard','equipmentDecks','craftedSpecials','heroKills3259','partySupplies33615','partyLore1058','partyResourceReceipts1058','partyResourceCommands1058','partyResourceEpoch1058','professions','professionState3250','crafting','craftingState3250','downtimeAuthority33622','lootAcquired321'];
 const resourceGuard=['gold','reputation','xp','levels','inventory','equipped','partyQuestItems','lootDeck','lootDiscard','equipmentDecks'];
+// Starting items are campaign initialization, not a per-Quest replenishment.
+// A progressed legacy save cannot distinguish missing from consumed potions;
+// retain its inventory rather than inventing a replacement item.
+function startingItemsSettled(g){return !!g&&(Number(g.questTransitionAuthority33626?.epoch||0)>0||Number(g.round||1)>1||Number(g.campaign?.day||1)>1||g.campaign?.downtime===true||(g.campaign?.history||[]).length>0||Object.values(g.campaign?.questStatus||{}).some(s=>s==='Completed'||s==='Failed'));}
+function sealStartingItems(g,prior=null){if(!g)return false;const settled=startingItemsSettled(g)||startingItemsSettled(prior)||prior?.startingPotionRosterFix3233===true&&prior?.startingHealingPotionsInitialized===true;if(!settled)return false;g.startingHealingPotionsInitialized=true;g.startingPotionRosterFix3233=true;return true;}
 function canonicalResources(before,quest){
  const out={};for(const k of persistent)if(own(before,k))out[k]=copy(before[k]);
+ // The next-Quest builder is never the campaign's first item grant. This also
+ // covers its temporary init() with rendering disabled during preparation.
+ out.startingHealingPotionsInitialized=true;out.startingPotionRosterFix3233=true;
  out.xp??={};out.levels??={};out.inventory??={};out.equipped??={};
  const replacements=[];
  for(const hero of party(before))if(before.campaign?.heroFates?.[hero]?.status==='Lost'){
@@ -155,5 +163,5 @@ function validate(before,proposed,command={}){
  delete state.pending;state.pending={pLoc:null,pSearch:null,pEnc:null,selected:null};
  return {state,replacements:expected.replacements,quest,fromQuest:from};
 }
-return {version:'3.36.26',available,deadlineSpent,worldEventAdvance,starting,startingLocation,maxHealth,setupMaxHealth:specMaxForSetup,canonicalResources,applySetupBenefits,applySetupPropagation,validate,persistent:[...persistent]};
+return {version:'3.36.26',available,deadlineSpent,worldEventAdvance,starting,startingLocation,maxHealth,setupMaxHealth:specMaxForSetup,canonicalResources,sealStartingItems,startingItemsSettled,applySetupBenefits,applySetupPropagation,validate,persistent:[...persistent]};
 });

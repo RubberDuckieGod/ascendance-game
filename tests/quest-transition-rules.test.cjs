@@ -112,3 +112,14 @@ test('fresh regional Quest board identity matches the existing authored campaign
  }
  const f=regionalFixture('Q049');f.state.game.tiles['0,0'].id='L000';assert.match(rules.validate(f.before,f.state,f.cmd).error,/authored starting/);f.state.game.tiles['0,0'].id='L162';assert.equal(rules.validate(f.before,f.state,f.cmd).error,undefined);
 });
+
+test('next Quest seals campaign starting-item receipts even when the temporary builder or legacy save omitted them',()=>{
+ const {before,state,cmd}=fixture();before.startingHealingPotionsInitialized=true;before.startingPotionRosterFix3233=true;delete state.game.startingHealingPotionsInitialized;delete state.game.startingPotionRosterFix3233;
+ const r=rules.validate(before,state,cmd);assert.equal(r.error,undefined);const g=r.state.game;assert.equal(g.startingHealingPotionsInitialized,true);assert.equal(g.startingPotionRosterFix3233,true);assert.deepEqual(g.inventory.Garruk,[]);assert.deepEqual(g.inventory.Rowan,[{key:'loot:LT002',kind:'loot',id:'LT002',qty:1}]);
+ const again=rules.validate(before,r.state,cmd);assert.equal(again.error,undefined);assert.deepEqual(again.state.game.inventory,g.inventory);
+});
+test('sealing progressed legacy saves preserves consumed potions and does not interfere with a pristine campaign grant',()=>{
+ const fresh={round:1,campaign:{day:1,history:[],questStatus:{Q001:'Available'}},inventory:{Garruk:[]}};assert.equal(rules.sealStartingItems(fresh),false);assert.equal(fresh.startingHealingPotionsInitialized,undefined);
+ for(const patch of [{round:2},{questTransitionAuthority33626:{epoch:1}},{campaign:{day:2}},{campaign:{day:1,downtime:true}},{campaign:{history:[{quest:'Q001'}]}},{campaign:{questStatus:{Q001:'Completed'}}}]){const g={...clone(fresh),...patch};const inv=clone(g.inventory);assert.equal(rules.sealStartingItems(g),true);assert.equal(g.startingHealingPotionsInitialized,true);assert.equal(g.startingPotionRosterFix3233,true);assert.deepEqual(g.inventory,inv);}
+ const stale=clone(fresh);assert.equal(rules.sealStartingItems(stale,{...fresh,startingHealingPotionsInitialized:true,startingPotionRosterFix3233:true}),true);assert.deepEqual(stale.inventory,fresh.inventory);
+});

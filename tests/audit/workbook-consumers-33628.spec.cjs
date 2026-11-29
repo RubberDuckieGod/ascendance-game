@@ -1,6 +1,6 @@
 const {test,expect}=require('@playwright/test'),fs=require('node:fs'),path=require('node:path');
 const ref=JSON.parse(fs.readFileSync(path.join(__dirname,'../../audit/workbook-reference-v10.52.json'),'utf8'));
-async function open(page){page.on('dialog',d=>d.message().includes(': choose Enemy ')?d.accept('1'):d.dismiss());await page.goto('/',{waitUntil:'domcontentloaded'});await page.waitForFunction(()=>window.ascWorkbookParity33628?.ready)}
+async function open(page){page.on('dialog',d=>d.message().includes(': choose Enemy ')?d.accept('1'):d.dismiss());await page.goto('/',{waitUntil:'domcontentloaded'});await page.waitForFunction(()=>window.ascWorkbookParity33628?.ready&&window.ascEnemyRuntime1074?.ready())}
 test('all 323 card definitions use the workbook copy counts, costs and printed targets',async({page})=>{
  await open(page);const actual=await page.evaluate(()=>[...ALDRIC_CARDS,...LYRA_CARDS,...SERAPHINE_CARDS,...Object.values(HERO_RUNTIME_CARDS).flat()].map(c=>({id:c.id,copies:c.copies,cost:c.cost,target:c.target})));
  const expected=ref.sheets['Hero Deck Cards'].map(r=>({id:r['Card ID'],copies:r.Copies,cost:r.Cost,target:r.Target}));expect(actual.sort((a,b)=>a.id.localeCompare(b.id))).toEqual(expected.sort((a,b)=>a.id.localeCompare(b.id)));
@@ -57,8 +57,8 @@ test('Bodyguard gains one Armor near its leader without substituting extra Attac
  expect(out).toEqual({near:{armor:4,attack:5},alone:{armor:3,attack:4},chiefIgnore:0});
 });
 test('Forest Spirit supports only a nearby Beast with recovery and phase-limited Armor',async({page})=>{
- await open(page);const out=await page.evaluate(()=>{init('Q003',['Aldric']);const t=g.tiles['0,0'],spirit=encounterEnemy320('E031'),near=encounterEnemy320('E020'),far=encounterEnemy320('E020');near.hp=3;far.hp=1;t.enemies=[spirit,near];g.tiles['3,0']={...structuredClone(t),enemies:[far]};g.phase='World Phase';const attack=effAttack(near);enemyStartActivation322(spirit,{x:0,y:0,t});const during={hp:near.hp,armor:effArmor(near),attack:effAttack(near),farHp:far.hp};g.phase='Hero Phase';return {during,after:effArmor(near),base:near.armor,attack}});
- expect(out.during).toEqual({hp:5,armor:out.base+1,attack:out.attack,farHp:1});expect(out.after).toBe(out.base);
+ await open(page);const out=await page.evaluate(async()=>{init('Q003',['Aldric']);for(const tile of Object.values(g.tiles))tile.enemies=[];const t=g.tiles['0,0'],spirit=encounterEnemy320('E031'),near=encounterEnemy320('E020'),far=encounterEnemy320('E020');near.hp=3;far.hp=1;t.enemies=[spirit,near];g.tiles['3,0']={...structuredClone(t),enemies:[far]};g.phase='World Phase';const attack=effAttack(near);await ascEnemyRuntime1074.phaseStart();const during={hp:near.hp,armor:effArmor(near),attack:effAttack(near),farHp:far.hp};await ascEnemyRuntime1074.phaseStart();const repeated=near.hp;await ascEnemyRuntime1074.phaseEnd();g.phase='Hero Phase';return {during,repeated,after:effArmor(near),base:near.armor,attack}});
+ expect(out.during).toEqual({hp:5,armor:out.base+1,attack:out.attack,farHp:1});expect(out.repeated).toBe(5);expect(out.after).toBe(out.base);
 });
 test('condition removal handles named objects and Status IDs through actual Hero and Enemy consumers',async({page})=>{
  await open(page);const out=await page.evaluate(()=>{init('Q003',['Elara']);const b=runtimeHeroState('Elara'),en={hp:10,conditions:[{name:'Burning'}]};b.conditions=[{name:'Poisoned'}];removeCond(en,'SE002');removeHeroCondition('Elara','SE001');return {enemy:en.conditions,hero:b.conditions}});expect(out).toEqual({enemy:[],hero:[]});
@@ -107,8 +107,13 @@ test('Focused ignores only one actual Attack penalty and remains when no penalty
 
 test('an actual Enemy Attack fully absorbed by Barrier does not apply its on-damage Poisoned rider',async({page})=>{
  await open(page);const out=await page.evaluate(async()=>{
-  init('Q003',['Rowan']);lobbyClose();for(const t of Object.values(g.tiles))t.enemies=[];const b=runtimeHeroState('Rowan');b.hp=9;b.conditions=['Barrier'];g.equipped.Rowan={Weapon:null,Armor:null,Accessory:[]};
-  const en=encounterEnemy320('E022');en.attack=heroArmorValue('Rowan');en.move=0;en.range=0;g.tiles['0,0'].enemies=[en];const random=Math.random;Math.random=()=>0;
-  try{await endTurn();return {hp:b.hp,poisoned:heroHasCondition('Rowan','Poisoned'),barrier:b.conditions.find(c=>(typeof c==='string'?c:c.name)==='Barrier')}}finally{Math.random=random}
+  init('Q003',['Rowan']);lobbyClose();for(const t of Object.values(g.tiles))t.enemies=[];const b=runtimeHeroState('Rowan');b.hp=9;b.hand=[];b.conditions=['Barrier','Rooted'];g.equipped.Rowan={Weapon:null,Armor:null,Accessory:[]};
+  const en=encounterEnemy320('E022');en.attack=heroArmorValue('Rowan');en.move=0;en.range=0;g.tiles['0,0'].enemies=[en];g.phase='World Phase';const random=Math.random;Math.random=()=>0;
+  try{await ascEnemyRuntime1074.activate(en);return {hp:b.hp,poisoned:heroHasCondition('Rowan','Poisoned'),barrier:b.conditions.find(c=>(typeof c==='string'?c:c.name)==='Barrier')}}finally{Math.random=random}
  });expect(out.hp).toBe(9);expect(out.poisoned).toBe(false);expect(out.barrier).toEqual({name:'Barrier',remaining:1});
+});
+
+// Keep the positive Venomous Bite and replacement Web Shot cases alongside the Barrier oracle.
+for(const rooted of [false,true])test('Giant Spider '+(rooted?'bites an already webbed Hero and applies Poisoned':'uses Web Shot without spending Barrier') ,async({page})=>{
+ await open(page);const out=await page.evaluate(async rooted=>{init('Q003',['Rowan']);lobbyClose();for(const t of Object.values(g.tiles))t.enemies=[];const b=runtimeHeroState('Rowan');b.hp=9;b.hand=[];b.conditions=rooted?['Rooted']:['Barrier'];g.equipped.Rowan={Weapon:null,Armor:null,Accessory:[]};const en=encounterEnemy320('E022');en.attack=heroArmorValue('Rowan');en.move=0;en.range=0;g.tiles['0,0'].enemies=[en];g.phase='World Phase';const random=Math.random;Math.random=()=>0;try{await ascEnemyRuntime1074.activate(en);return {hp:b.hp,rooted:heroHasCondition('Rowan','Rooted'),poisoned:heroHasCondition('Rowan','Poisoned'),barrier:b.conditions.find(c=>(typeof c==='string'?c:c.name)==='Barrier')||null}}finally{Math.random=random}},rooted);expect(out).toEqual(rooted?{hp:8,rooted:true,poisoned:true,barrier:null}:{hp:9,rooted:true,poisoned:false,barrier:'Barrier'});
 });
