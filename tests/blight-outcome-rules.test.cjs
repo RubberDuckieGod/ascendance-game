@@ -107,3 +107,24 @@ test('Blight cannot clear active Hold Fast tracking',()=>{
  const f=fixture();Object.assign(f.g,{holdFast:true,holdFastHeroes:['Rowan'],holdFastMoveProtected:{Rowan:true},holdFastInspiredGranted:{Rowan:true}});
  const out=stage(f);delete out.game.holdFastMoveProtected;assert.ok(O.validate(f.g,f.p,f.choice,out).error);
 });
+
+for(const epoch of [0,3])for(const severity of [2,4,6,7])test('Blight accepts the canonical resource view projection at epoch '+epoch+' severity '+severity,()=>{
+ const f=fixture(severity);if(epoch)f.g.questTransitionAuthority33626={epoch};
+ f.g.partyResourceLimits1058={};f.g.partyResourceSources1058={scope:PartyResources.scope(f.g),battles:{},witness:null};
+ const out=stage(f);PartyResources.applySnapshot(out.game,PartyResources.snapshot(f.g));
+ const prior=structuredClone(f.g),submitted=structuredClone(out.game);
+ const result=O.validate(f.g,f.p,f.choice,out);
+ assert.equal(result.error,undefined);assert.equal(result.trial.partyResourceSpent1058,undefined);assert.equal(result.trial.partySupplySetupSpent1058,undefined);assert.equal(result.trial.partyResourceEpoch1058,undefined);assert.equal(result.trial.partyResourceSetupOpen1058,undefined);assert.deepEqual(f.g,prior);assert.deepEqual(out.game,submitted);
+});
+for(const [label,edit] of [
+ ['invented spent receipt',g=>g.partyResourceSpent1058={READ_AHEAD:'fake'}],
+ ['invented setup expenditure',g=>g.partySupplySetupSpent1058=1],
+ ['reopened setup',g=>g.partyResourceSetupOpen1058=true],
+ ['forged epoch',g=>g.partyResourceEpoch1058=4]
+])test('Blight rejects '+label+' rather than treating it as a view default',()=>{
+ const f=fixture();f.g.questTransitionAuthority33626={epoch:3};const out=stage(f);edit(out.game);assert.ok(O.validate(f.g,f.p,f.choice,out).error);
+});
+for(const [field,value] of [['partyResourceSpent1058',{READ_AHEAD:'receipt'}],['partySupplySetupSpent1058',1],['partyResourceSetupOpen1058',true],['partyResourceEpoch1058',4]])test('Blight cannot erase canonical '+field,()=>{
+ const f=fixture();f.g.questTransitionAuthority33626={epoch:3};f.g[field]=value;
+ const out=stage(f);delete out.game[field];assert.ok(O.validate(f.g,f.p,f.choice,out).error);
+});

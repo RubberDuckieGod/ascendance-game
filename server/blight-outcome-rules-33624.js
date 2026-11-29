@@ -22,6 +22,14 @@ function normalizeViewDefaults(expected,out){
   if((!own(a,k)||same(a[k],value))&&(!own(b,k)||same(b[k],value)))copyField(b,a,k);
  };
  for(const k of ['partyLore1058','partyEvidence1058','partySupplies33615'])equivalentDefault(expected,out,k,0);
+ // The browser's RESOURCE_STATE projection also initializes these values.
+ // A nonempty spent receipt, nonzero setup expenditure, or different Quest
+ // epoch is not a representation difference and must still be rejected.
+ equivalentDefault(expected,out,'partyResourceSpent1058',{});
+ equivalentDefault(expected,out,'partySupplySetupSpent1058',0);
+ equivalentDefault(expected,out,'partyResourceSetupOpen1058',false);
+ const epoch=expected.questTransitionAuthority33626?.epoch??0;
+ if(Number.isSafeInteger(epoch)&&epoch>=0)equivalentDefault(expected,out,'partyResourceEpoch1058',epoch);
  const a=expected.partyResourceLimits1058,b=out.partyResourceLimits1058;
  const defaults={...PartyResources.CAPS,setup:PartyResources.setupLimit({})};
  const equivalentLimits=value=>value===undefined||(
