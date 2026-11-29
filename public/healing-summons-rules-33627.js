@@ -312,12 +312,12 @@ function playCard(g,h,args={},context={}){
   if(args.cardId==='H003-016'){recipient=plan.healHero;recovered=heal(g,recipient,1,context,h);log(g,`${card.name}: ${h} chooses ${recipient} to recover ${recovered} Health.`,context)}
   if(args.cardId==='H003-015'){if(args.mode==='heal'){recipient=h;recovered=heal(g,h,1,context,h)}else removeCondition(g,h,args.condition,context,h);if(consecrated(g,plan.tileKey))draw(g,h,1,context)}
   if(args.cardId==='H003-017'){
-   if(args.mode==='heal'){recipient=args.healHero;recovered=heal(g,recipient,2,context,h)}else for(const [who,name]of Object.entries(args.cleanse||{}))removeCondition(g,who,name,context,h);
+   if(args.mode==='heal'){recipient=args.healHero;recovered=heal(g,recipient,2,context,h);log(g,`${card.name}: ${recipient} recovers ${recovered} Health (${body(g,recipient).hp} current Health).`,context)}else for(const [who,name]of Object.entries(args.cleanse||{}))removeCondition(g,who,name,context,h);
    g.tiles[plan.tileKey].consecratedUntilRound=g.round+1;g.tiles[plan.tileKey].consecratedBy=h;
    g.healingConsecrationSequence33627=Number(g.healingConsecrationSequence33627||0)+1;
    g.tiles[plan.tileKey].consecratedAuthority33627={id:context.commandId||`CONSECRATE-${g.healingConsecrationSequence33627}`,owner:h,active:true,createdToken:b.statusActivation33627?.start||null};
   }
-  return finish({cardId:args.cardId,cost:plan.cost,moved,tileKey:plan.tileKey,healHero:recipient,heal:recovered,entryReceipt:makeEntryReceipt(g,h,plan.tileKey,context),pendingChoices:passiveChoices(g,h).length>0});
+  return finish({cardId:args.cardId,cost:plan.cost,moved,tileKey:plan.tileKey,healHero:recipient,heal:recovered,healHealth:recipient?Number(body(g,recipient).hp):null,entryReceipt:makeEntryReceipt(g,h,plan.tileKey,context),pendingChoices:passiveChoices(g,h).length>0});
  }
  const prior=body(g,h).spiritWolf32526,oldId=prior?.pieceId33627;
  g.heroCreatedPieces3294=(g.heroCreatedPieces3294||[]).filter(p=>p.id!==oldId&&!(p.type==='wolf'&&p.owner===h));
