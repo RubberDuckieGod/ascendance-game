@@ -25,10 +25,16 @@ function definition(id,kind='equipment'){return CATALOG[`${kind}:${id}`]||null}
 function quote(g,h,id,kind='equipment'){
  const def=definition(id,kind),a=access(g,h),active=offer(g,h);
  if(!def||!a||!a.rarities.includes(def.rarity)||value(def.value)<=0||def.quest)return {error:'This item is not available from this merchant.'};
- if(kind==='loot'&&(!def.consumable||!(a.source==='Settlement Shop'||tile(g,h)?.id==='L047'&&!active||active?.sourceCard==='SD080'&&def.rarity==='Common'||active?.sourceCard==='EN029'&&active.freeItem&&!active.freeUsed)))return {error:'This merchant does not offer that Item.'};
+ if(kind==='loot'&&(!def.consumable||!(a.source==='Settlement Shop'||tile(g,h)?.id==='L047'&&!active||active?.sourceCard==='SD080'&&def.rarity==='Common'||active?.sourceCard==='EN038'||active?.sourceCard==='EN029'&&active.freeItem&&!active.freeUsed)))return {error:'This merchant does not offer that Item.'};
  let price=Math.ceil(value(def.value)*reputation(g).buy),travelMark=null;
  if(active){if(active.freeItem&&!active.freeUsed&&kind==='loot'){price=0;travelMark='freeUsed'}else if(Number(active.discount)>0&&!active.discountUsed){price=Math.max(0,price-Number(active.discount));travelMark='discountUsed'}}
  return {id,kind,name:def.name,price,travelMark,listed:value(def.value)};
+}
+// Unrelated resource changes may be retried, but not a different offer or price.
+function purchaseContext(g,h,id,kind='equipment'){
+ const q=quote(g,h,id,kind),p=position(g,h),a=offer(g,h),shop=access(g,h);
+ if(q.error||!p||!shop)return null;
+ return JSON.stringify([g.campaign?.instanceId32537??null,g.campaign?.currentQuest??null,g.questTransitionAuthority33626?.epoch??null,Number(g.round),g.mechanics33621?.encounterSerial??null,h,p.x,p.y,shop.source,shop.name,a?.sourceCard??null,a?.locationKey??null,a?.severity??null,a?.rarities??null,!!a?.onePurchase,!!a?.discountUsed,!!a?.freeItem,!!a?.freeUsed,Number(a?.discount||0),q.id,q.kind,q.price,q.travelMark]);
 }
 function purchase(g,h,id,kind='equipment'){
  if(!(g.partyHeroes||[]).includes(h)||Number(body(g,h)?.hp||0)<=0)return {error:'A living party Hero is required.'};
@@ -60,5 +66,5 @@ function completeGuardedOffer(g){
  const {enemyIds,encounterToken,...a}=p;g.activeMerchant=a;g.pendingMerchant320=null;return true;
 }
 function preserveOffers(before,after){for(const field of ['activeMerchant','pendingMerchant320']){if(Object.prototype.hasOwnProperty.call(before,field))after[field]=clone(before[field]);else delete after[field]}}
-return {version:'3.36.27',body,position,tile,equipped,charmAvailable,useCharm,terrainFree,reputation,offer,access,definition,quote,purchase,encounterOffer,searchOffer,completeGuardedOffer,preserveOffers};
+return {version:'3.36.27',body,position,tile,equipped,charmAvailable,useCharm,terrainFree,reputation,offer,access,definition,quote,purchaseContext,purchase,encounterOffer,searchOffer,completeGuardedOffer,preserveOffers};
 });

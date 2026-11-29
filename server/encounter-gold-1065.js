@@ -10,6 +10,9 @@ const fixed={EN002:20,EN003:10,EN007:25,EN016:20,EN018:25,EN022:25,EN023:30,EN02
 const elites=new Set(['E006','E007','E008','E009','E011','E012','E013','E014','E015','E016','E017','E021','E025','E028']);
 function amount(p,enemies){
  const id=p?.card?.id,s=Number(p?.severity||0),ids=enemies.map(e=>R.enemyPortraitId(e));
+ // EN009 is a Discovery: only its printed Severity 1–2 branch awards Gold.
+ // Do not turn the higher-severity Loot/Item/Equipment results into money.
+ if(id==='EN009')return !enemies.length&&Number.isInteger(s)&&s>=1&&s<=2?10:0;
  if(!enemies.length){const m=String(p?.text||'').trim().match(/^(?:gain\s+)?(\d+)\s+gold\.?$/i);return m?Number(m[1]):0}
  if(id==='EN001')return 15+5*ids.filter((v,i)=>elites.has(v)||(!v&&String(enemies[i].difficulty||'').toLowerCase()==='elite')).length;
  if(id==='EN006')return ids.includes('E012')?15:0;

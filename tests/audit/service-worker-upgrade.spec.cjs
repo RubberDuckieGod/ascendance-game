@@ -2,7 +2,7 @@ const {test,expect,chromium}=require('@playwright/test');
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
 const express=require('express');
 
-const ROOT=path.resolve(__dirname,'../..'),CACHE='ascendance-3.36.29-effects-1',OLD_CACHE='ascendance-3.36.27-mechanics-1';
+const ROOT=path.resolve(__dirname,'../..'),CACHE='ascendance-v1070-encounter-effects-2',OLD_CACHE='ascendance-3.36.27-mechanics-1';
 // The deployed worker's original navigation/network and asset/cache-first policy.
 // Keep this fixture independent of the implementation being tested.
 const LEGACY_WORKER=`const CACHE=${JSON.stringify(OLD_CACHE)};
@@ -87,7 +87,7 @@ test('PWA upgrade: an existing persistent profile bypasses old mechanics, update
   await expect.poll(()=>page.evaluate(async({current,old})=>{const names=await caches.keys();return {current:names.includes(current),old:names.includes(old)}},{current:CACHE,old:OLD_CACHE})).toEqual({current:true,old:false});
   measurements.workerActivation=await page.evaluate(()=>({exactWorker:navigator.serviceWorker.controller===pwaUpgradeWorker33625,changed:navigator.serviceWorker.controller!==pwaPreviousController33624,state:navigator.serviceWorker.controller.state}));
   expect(measurements.workerActivation).toEqual({exactWorker:true,changed:true,state:'activated'});
-  const newModules=['status','merchant-terrain','location-quest','world-event-chain','healing-summons'].flatMap(name=>['rules','runtime'].map(kind=>`./${name}-${kind}-33627.js`)).concat(["./hero-reference-33628.js","./status-reference-33628.js","./workbook-parity-runtime-33628.js"]);
+  const newModules=['status','merchant-terrain','location-quest','world-event-chain','healing-summons'].flatMap(name=>['rules','runtime'].map(kind=>`./${name}-${kind}-33627.js`)).concat(["./hero-reference-33628.js","./status-reference-33628.js","./workbook-parity-runtime-33628.js","./encounter-effects-v1070.js?v=1070","./encounter-effects-runtime-v1070.js?v=1070"]);
   await expect.poll(()=>page.evaluate(async({cacheName,urls})=>{const cache=await caches.open(cacheName);return Promise.all(urls.map(async url=>!!await cache.match(url)))},{cacheName:CACHE,urls:newModules})).toEqual(newModules.map(()=>true));
   measurements.cachedEffectModules=newModules;
   measurements.unsaved=await page.evaluate(()=>({gold:g.gold,guard:globalThis.pwaUnsavedGuard33624,hero:controlledHero()}));

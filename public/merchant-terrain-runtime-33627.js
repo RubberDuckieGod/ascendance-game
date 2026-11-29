@@ -35,7 +35,14 @@ function install(){
   if(Number(g.gold||0)<quoted.price)return fail(`The party needs ${quoted.price} Gold to buy ${quoted.name}.`);
   purchasePending=true;
   try{
-   const result=remote()?await window.ascMechanics33621.command('MERCHANT_BUY',{itemId:id,kind,baseResourceSeq:Number(window.ascendance3312?.().resourceSeq??-1),quotedPrice:quoted.price},h):R.purchase(g,h,id,kind);
+   let result;
+   if(remote()){
+    const room=mpRoom,context=R.purchaseContext(g,h,id,kind),seq=()=>Number(window.ascendance3312?.().resourceSeq??-1);
+    const submit=()=>window.ascMechanics33621.command('MERCHANT_BUY',{itemId:id,kind,baseResourceSeq:seq(),quotedPrice:quoted.price},h);
+    result=await submit();
+    // Never retry a timeout, lost ACK, changed offer, or changed price.
+    if(result?.code==='STALE_MERCHANT_RESOURCE'&&roomReady()&&mpRoom===room&&mpRole===h&&Number.isSafeInteger(result.resourceSeq)&&seq()===result.resourceSeq&&context&&R.purchaseContext(g,h,id,kind)===context&&Number(g.gold||0)>=quoted.price)result=await submit();
+   }else result=R.purchase(g,h,id,kind);
    if(!result||result.error)return fail(result?.error||'The room did not confirm this purchase.');
    log(`SHOP: ${heroDisplayName(h)} buys ${result.name||quoted.name} for ${result.price??quoted.price} Party Gold.`);
    redraw();window.switchInventoryScreen?.('merchant');window.showLootNotice?.('Purchase complete',`${result.name||quoted.name} added to ${heroDisplayName(h)}’s inventory. ${result.price??quoted.price} Gold paid. No Action spent; item not used.`);return result;
@@ -67,7 +74,7 @@ function install(){
    const enemies=token?Object.values(g.tiles||{}).flatMap(t=>t.enemies||[]).filter(e=>e.encounterToken===token):[];
    const offer=R.encounterOffer(g,p,enemies);if(offer?.error)log(offer.error);redraw();
   }
-  if(p&&pEnc!==p&&(p.card?.id==='EN029'||p.card?.id==='EN011'&&Number(p.severity??p.roll)<=2)){const h=controlledHero();if(!network||p.hero===h||p.roomHero3300===h||p.origin?.hero===h){const show=()=>{if(!R.access(g,h))return;log('Merchant access is available. Choose Buy to add an item to inventory; a new Hero turn is not required.');window.openInventoryScreen?.('merchant');window.switchInventoryScreen?.('merchant')};if(network)setTimeout(show,50);else show()}}
+  if(p&&pEnc!==p&&(p.card?.id==='EN029'||p.card?.id==='EN011'&&Number(p.severity??p.roll)<=2)){const h=controlledHero();if(!network||p.hero===h||p.roomHero3300===h||p.origin?.hero===h){const show=()=>{if(!R.access(g,h))return;log('Merchant access is available. Choose Buy to add an item to inventory; a new Hero turn is not required.');if(purchasePending||document.querySelector('#inventoryOverlay:not(.hidden)'))return;window.openInventoryScreen?.('merchant');window.switchInventoryScreen?.('merchant')};if(network)setTimeout(show,50);else show()}}
   return result;
  };
  const search=window.searchResolveWorkbook;

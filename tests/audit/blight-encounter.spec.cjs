@@ -4,10 +4,11 @@ const {spawn}=require('node:child_process'),{once}=require('node:events');
 
 // Only initial conditions are supplied by the fixture. Drawing, choosing a card,
 // resolving, syncing and reconnecting use the game's real browser/room paths.
-function prepareBlight({emptyHand=false,scope=false,apart=false,armor=null,actorHero='Rowan',reaction=false,blight=2,fatal=false}={}){
+function prepareBlight({emptyHand=false,scope=false,apart=false,armor=null,actorHero='Rowan',reaction=false,blight=2,fatal=false,severity=4}={}){
  g.campaign.c4Blight=blight;g.round=2;
  const row=structuredClone(ENCS.find(c=>c.id==='EN061'));if(!row)throw Error('Missing authored EN061');
- g.encDeck=[row];g.encDiscard=[];
+ // Author fixed Severity in the fixture deck, not in the First Visit client command.
+ row.fixedSeverity=severity;g.encDeck=[row];g.encDiscard=[];
  const tile=g.tiles['0,0'];Object.assign(tile,{id:'BLIGHT-AUDIT-FOREST',name:'Blight Test Forest',terrain:'Forest',type:'Outdoor',traits:['Forest'],visited:false,enc:true,enemies:[],special:'None',ongoing:'None',edges:{N:true,E:true,S:true,W:true}});
  g.tiles['1,0']={...structuredClone(tile),id:'BLIGHT-AUDIT-ROAD',name:'Blight Test Road',terrain:'Road',traits:['Road'],visited:true,enc:false};
  const actor=runtimeHeroState(actorHero),cards=[...actor.hand,...actor.deck,...actor.discard];
@@ -53,7 +54,7 @@ async function open(page,url,room){
  page.on('pageerror',e=>room.errors.push(e.message));
  page.on('dialog',d=>{room.dialogs.push({type:d.type(),message:d.message()});if(d.type()==='prompt')return room.cancelPrompt?d.dismiss():d.accept(room.promptAnswer??'2');if(d.type()==='confirm'&&room.acceptReaction&&/Stonehide Endurance|Ironhide|Reduce|damage/i.test(d.message()))return d.accept();return d.dismiss()});
  page.on('websocket',ws=>ws.on('framesent',frame=>{try{const m=JSON.parse(String(frame.payload));if(m.type==='EXPLORATION_COMMAND'&&m.data?.op==='ENCOUNTER_RESOLVE')room.resolveCommands.push(m.data)}catch(_){}}));
- await page.goto(url,{waitUntil:'domcontentloaded'});await page.waitForFunction(()=>window.ascMechanics33621);
+ await page.goto(url,{waitUntil:'domcontentloaded'});await page.waitForFunction(()=>window.ascMechanics33621&&window.ascWorkbookParity33628?.ready&&window.ascFirstVisitRuntime1061?.ready()&&window.ascEncounterEffectsRuntime1070?.ready()&&window.ascBlightEncounter33624);
  await page.evaluate(()=>{window.blightPackets=[];const old=mpHandleMessage;mpHandleMessage=function(m){blightPackets.push(structuredClone(m));return old.apply(this,arguments)}});
 }
 async function canonical(page){
@@ -90,8 +91,12 @@ async function setup(browser,server,mode,options={}){
  return room;
 }
 async function draw(page,severity){
- await page.evaluate(severity=>startEncounter('First Visit',{x:0,y:0,hero:controlledHero(),fixedSeverity:severity,firstVisitTileKey:'0,0'}),severity);
- await page.waitForFunction(severity=>pEnc?.card?.id==='EN061'&&pEnc.severity===severity,severity);
+ const before=await page.evaluate(()=>({deck:g.encDeck.map(c=>({id:c.id,fixedSeverity:c.fixedSeverity})),visited:g.tiles['0,0'].visited,at:blightPackets.length}));
+ expect(before.deck[0]).toEqual({id:'EN061',fixedSeverity:severity});expect(before.visited).toBe(false);
+ await page.evaluate(()=>startEncounter('First Visit',{x:0,y:0,hero:controlledHero(),firstVisitTileKey:'0,0'}));
+ try{await page.waitForFunction(severity=>pEnc?.card?.id==='EN061'&&pEnc.severity===severity,severity,{timeout:10000})}
+ catch(error){const diagnostic=await page.evaluate(at=>({pending:pEnc&&{id:pEnc.card?.id,severity:pEnc.severity,source:pEnc.source},visited:g.tiles['0,0'].visited,deck:g.encDeck.map(c=>({id:c.id,fixedSeverity:c.fixedSeverity})),turn:ascRoomTurn33618.state(),rejections:blightPackets.slice(at).filter(m=>m.type.endsWith('_REJECTED')).map(m=>({type:m.type,reason:m.data?.reason})),log:g.adventureLog.slice(0,8)}),before.at);throw Error(error.message+'\nBlight First Visit draw diagnostic: '+JSON.stringify(diagnostic))}
+ expect(await page.evaluate(()=>pEnc.severityMode)).toBe('fixed');
 }
 async function drawAndResolve(page,severity){
  await draw(page,severity);
@@ -110,7 +115,7 @@ async function rejoin(room,server){
 for(const mode of ['offline solo','online one Hero','online two clients'])for(const severity of [2,4,6,7])test(`Blight Spores: ${mode}, Severity ${severity} applies its actual effects and Herb reward`,async({browser},info)=>{
  test.setTimeout(90000);const server=await isolatedServer();let room;const measured={mode,severity};
  try{
-  room=await setup(browser,server,mode);const page=room.pages[0],before=await snapshot(page);measured.before=before;
+  room=await setup(browser,server,mode,{severity});const page=room.pages[0],before=await snapshot(page);measured.before=before;
   // Native room activation draws its normal two start-turn cards before the
   // Encounter. The offline in-progress fixture already represents that turn.
   expect(before.heroes.Rowan.hand).toHaveLength(room.online?7:5);expect(before.herbCount).toBe(0);
@@ -137,37 +142,37 @@ for(const mode of ['offline solo','online one Hero','online two clients'])for(co
 
 for(const mode of ['offline solo','online one Hero'])test(`Blight Spores: ${mode}, empty hand resolves low severity without inventing a discard`,async({browser})=>{
  test.setTimeout(90000);const server=await isolatedServer();let room;
- try{room=await setup(browser,server,mode,{emptyHand:true});const page=room.pages[0],before=await snapshot(page);await drawAndResolve(page,1);const after=room.online?await savedSnapshot(page):await snapshot(page);expect(after.heroes).toEqual(before.heroes);expect(after.herbCount).toBe(1);expect(after.discard).toBe(1);expect(after.visited).toBe(true);expect(room.dialogs).toEqual([]);expect(room.errors).toEqual([])}
+ try{room=await setup(browser,server,mode,{emptyHand:true,severity:1});const page=room.pages[0],before=await snapshot(page);await drawAndResolve(page,1);const after=room.online?await savedSnapshot(page):await snapshot(page);expect(after.heroes).toEqual(before.heroes);expect(after.herbCount).toBe(1);expect(after.discard).toBe(1);expect(after.visited).toBe(true);expect(room.dialogs).toEqual([]);expect(room.errors).toEqual([])}
  finally{if(room)await room.close();await server.close()}
 });
 
 for(const mode of ['offline solo','online one Hero'])test(`Blight Spores: ${mode}, explicit no-effect choice preserves the hand and still grants its reward`,async({browser})=>{
  test.setTimeout(90000);const server=await isolatedServer();let room;
- try{room=await setup(browser,server,mode);room.promptAnswer='0';const page=room.pages[0],before=await snapshot(page);await drawAndResolve(page,2);const after=room.online?await savedSnapshot(page):await snapshot(page);expect(after.heroes).toEqual(before.heroes);expect(after.herbCount).toBe(1);expect(after.discard).toBe(1);expect(room.dialogs.map(d=>d.type)).toEqual(['prompt']);expect(room.errors).toEqual([])}
+ try{room=await setup(browser,server,mode,{severity:2});room.promptAnswer='0';const page=room.pages[0],before=await snapshot(page);await drawAndResolve(page,2);const after=room.online?await savedSnapshot(page):await snapshot(page);expect(after.heroes).toEqual(before.heroes);expect(after.herbCount).toBe(1);expect(after.discard).toBe(1);expect(room.dialogs.map(d=>d.type)).toEqual(['prompt']);expect(room.errors).toEqual([])}
  finally{if(room)await room.close();await server.close()}
 });
 
 for(const mode of ['offline solo','online one Hero'])test(`Blight Spores: ${mode}, cancelling the card choice keeps the Encounter pending without a reward`,async({browser})=>{
  test.setTimeout(90000);const server=await isolatedServer();let room;
- try{room=await setup(browser,server,mode);room.cancelPrompt=true;const page=room.pages[0],before=await snapshot(page);await draw(page,2);await page.locator('#resolveEnc').click();await expect.poll(()=>page.evaluate(()=>!!pEnc&&pEnc.card?.id==='EN061')).toBe(true);expect(await snapshot(page)).toEqual(before);if(room.online)expect(await savedSnapshot(page)).toEqual(before);expect(room.dialogs.map(d=>d.type)).toEqual(['prompt']);room.cancelPrompt=false;await page.locator('#resolveEnc').click();await page.waitForFunction(()=>!pEnc);const after=room.online?await savedSnapshot(page):await snapshot(page);expect(after.herbCount).toBe(1);expect(after.discard).toBe(1);expect(after.heroes.Rowan.hand).toHaveLength(before.heroes.Rowan.hand.length-1);expect(room.errors).toEqual([])}
+ try{room=await setup(browser,server,mode,{severity:2});room.cancelPrompt=true;const page=room.pages[0],before=await snapshot(page);await draw(page,2);await page.locator('#resolveEnc').click();await expect.poll(()=>page.evaluate(()=>!!pEnc&&pEnc.card?.id==='EN061')).toBe(true);expect(await snapshot(page)).toEqual(before);if(room.online)expect(await savedSnapshot(page)).toEqual(before);expect(room.dialogs.map(d=>d.type)).toEqual(['prompt']);room.cancelPrompt=false;await page.locator('#resolveEnc').click();await page.waitForFunction(()=>!pEnc);const after=room.online?await savedSnapshot(page):await snapshot(page);expect(after.herbCount).toBe(1);expect(after.discard).toBe(1);expect(after.heroes.Rowan.hand).toHaveLength(before.heroes.Rowan.hand.length-1);expect(room.errors).toEqual([])}
  finally{if(room)await room.close();await server.close()}
 });
 
 for(const severity of [6,7])test(`Blight Spores: Severity ${severity} damages only living Heroes at the origin`,async({browser})=>{
  test.setTimeout(90000);const server=await isolatedServer();let room;
- try{room=await setup(browser,server,'offline solo',{scope:true});const page=room.pages[0],before=await snapshot(page);expect(Object.keys(before.heroes)).toHaveLength(4);await drawAndResolve(page,severity);const after=await snapshot(page);expect(after.heroes.Rowan.hp).toBe(before.heroes.Rowan.hp-1);expect(after.heroes.Aldric.hp).toBe(before.heroes.Aldric.hp-1);expect(after.heroes.Lyra).toEqual(before.heroes.Lyra);expect(after.heroes.Seraphine).toEqual(before.heroes.Seraphine);expect(after.herbCount).toBe(1);expect(after.patches).toBe(1);expect(room.errors).toEqual([])}
+ try{room=await setup(browser,server,'offline solo',{scope:true,severity});const page=room.pages[0],before=await snapshot(page);expect(Object.keys(before.heroes)).toHaveLength(4);await drawAndResolve(page,severity);const after=await snapshot(page);expect(after.heroes.Rowan.hp).toBe(before.heroes.Rowan.hp-1);expect(after.heroes.Aldric.hp).toBe(before.heroes.Aldric.hp-1);expect(after.heroes.Lyra).toEqual(before.heroes.Lyra);expect(after.heroes.Seraphine).toEqual(before.heroes.Seraphine);expect(after.herbCount).toBe(1);expect(after.patches).toBe(1);expect(room.errors).toEqual([])}
  finally{if(room)await room.close();await server.close()}
 });
 
 test('Blight Spores: two-client high severity does not damage a Hero at another Location',async({browser})=>{
  test.setTimeout(90000);const server=await isolatedServer();let room;
- try{room=await setup(browser,server,'online two clients',{apart:true});const page=room.pages[0],before=await snapshot(page);expect(before.heroes.Aldric.x).toBe(1);await drawAndResolve(page,7);for(const client of room.pages)await expect.poll(async()=>{const after=await snapshot(client);return {rowan:after.heroes.Rowan.hp,aldric:after.heroes.Aldric.hp,herbs:after.herbCount}}).toEqual({rowan:before.heroes.Rowan.hp-1,aldric:before.heroes.Aldric.hp,herbs:1});expect((await savedSnapshot(page)).heroes.Aldric).toEqual(before.heroes.Aldric);expect(room.errors).toEqual([])}
+ try{room=await setup(browser,server,'online two clients',{apart:true,severity:7});const page=room.pages[0],before=await snapshot(page);expect(before.heroes.Aldric.x).toBe(1);await drawAndResolve(page,7);for(const client of room.pages)await expect.poll(async()=>{const after=await snapshot(client);return {rowan:after.heroes.Rowan.hp,aldric:after.heroes.Aldric.hp,herbs:after.herbCount}}).toEqual({rowan:before.heroes.Rowan.hp-1,aldric:before.heroes.Aldric.hp,herbs:1});expect((await savedSnapshot(page)).heroes.Aldric).toEqual(before.heroes.Aldric);expect(room.errors).toEqual([])}
  finally{if(room)await room.close();await server.close()}
 });
 
 for(const mode of ['offline solo','online one Hero'])for(const armor of ['EQ083','EQ085'])for(const severity of [4,7])test(`Blight Spores: ${mode}, ${armor} ${severity===7?'cannot prevent unavoidable':'prevents normal Hazard'} damage`,async({browser})=>{
  test.setTimeout(90000);const server=await isolatedServer();let room;
- try{room=await setup(browser,server,mode,{armor});const page=room.pages[0],before=await snapshot(page);await drawAndResolve(page,severity);const after=room.online?await savedSnapshot(page):await snapshot(page);expect(after.heroes.Rowan.hp).toBe(before.heroes.Rowan.hp-(severity===7?1:0));expect(after.heroes.Rowan.actions).toBe(before.heroes.Rowan.actions);expect(after.herbCount).toBe(1);expect(after.discard).toBe(1);expect(after.patches).toBe(severity>=5?1:0);expect(room.dialogs).toEqual([]);expect(room.errors).toEqual([])}
+ try{room=await setup(browser,server,mode,{armor,severity});const page=room.pages[0],before=await snapshot(page);await drawAndResolve(page,severity);const after=room.online?await savedSnapshot(page):await snapshot(page);expect(after.heroes.Rowan.hp).toBe(before.heroes.Rowan.hp-(severity===7?1:0));expect(after.heroes.Rowan.actions).toBe(before.heroes.Rowan.actions);expect(after.herbCount).toBe(1);expect(after.discard).toBe(1);expect(after.patches).toBe(severity>=5?1:0);expect(room.dialogs).toEqual([]);expect(room.errors).toEqual([])}
  finally{if(room)await room.close();await server.close()}
 });
 
@@ -179,7 +184,7 @@ async function explorationRpc(page,command){
 
 test('Blight Spores: server process restart preserves resolution and rejects a new-ID replay',async({browser},info)=>{
  test.setTimeout(90000);const server=await isolatedServer();let room;const measured={};
- try{room=await setup(browser,server,'online one Hero');let page=room.pages[0];await drawAndResolve(page,7);const saved=await savedSnapshot(page),command=room.resolveCommands.at(-1);measured.beforeRestart=saved;expect(saved.herbCount).toBe(1);expect(saved.discard).toBe(1);expect(saved.heroes.Rowan.hp).toBe(6);await page.close();await server.restart();page=await rejoin(room,server);await expect.poll(()=>snapshot(page)).toEqual(saved);expect(await savedSnapshot(page)).toEqual(saved);const ack=await explorationRpc(page,{...command,id:command.id+'-after-process-restart'});expect(ack.type).toBe('EXPLORATION_COMMAND_REJECTED');expect(await savedSnapshot(page)).toEqual(saved);measured.afterRestart=await snapshot(page);expect(room.errors).toEqual([])}
+ try{room=await setup(browser,server,'online one Hero',{severity:7});let page=room.pages[0];await drawAndResolve(page,7);const saved=await savedSnapshot(page),command=room.resolveCommands.at(-1);measured.beforeRestart=saved;expect(saved.herbCount).toBe(1);expect(saved.discard).toBe(1);expect(saved.heroes.Rowan.hp).toBe(6);await page.close();await server.restart();page=await rejoin(room,server);await expect.poll(()=>snapshot(page)).toEqual(saved);expect(await savedSnapshot(page)).toEqual(saved);const ack=await explorationRpc(page,{...command,id:command.id+'-after-process-restart'});expect(ack.type).toBe('EXPLORATION_COMMAND_REJECTED');expect(await savedSnapshot(page)).toEqual(saved);measured.afterRestart=await snapshot(page);expect(room.errors).toEqual([])}
  finally{await info.attach('blight-actual-effects',{body:JSON.stringify(measured),contentType:'application/json'});if(room)await room.close();await server.close()}
 });
 
@@ -196,7 +201,7 @@ test('Blight Spores: stale sequences, mismatched encounter and a forged reward c
 
 for(const mode of ['offline solo','online one Hero'])test(`Blight Spores: ${mode}, first Spore pressure strengthens fixed Severity once per Quest`,async({browser},info)=>{
  test.setTimeout(90000);const server=await isolatedServer();let room;const measured={};
- try{room=await setup(browser,server,mode,{blight:3});const page=room.pages[0],before=await snapshot(page);measured.before=before;
+ try{room=await setup(browser,server,mode,{blight:3,severity:2});const page=room.pages[0],before=await snapshot(page);measured.before=before;
   await draw(page,2);expect(await page.evaluate(()=>({mode:pEnc.severityMode,base:pEnc.baseRoll,severity:pEnc.severity}))).toEqual({mode:'fixed',base:null,severity:2});await expect(page.locator('#blightSeverityNote33624')).toContainText('Severity 3–4');await expect(page.locator('#blightSeverityNote33624')).toContainText('one band stronger');await page.locator('#resolveEnc').click();await page.waitForFunction(()=>!pEnc);const first=room.online?await savedSnapshot(page):await snapshot(page);measured.first=first;expect(first.heroes.Rowan.hp).toBe(before.heroes.Rowan.hp-1);expect(first.heroes.Rowan.hand).toEqual(before.heroes.Rowan.hand);expect(first.herbCount).toBe(1);expect(first.discard).toBe(1);expect(room.dialogs).toEqual([]);
   // Its only EN061 naturally moves from the discard back into the empty deck.
   await page.evaluate(()=>startEncounter('Search Card',{x:0,y:0,hero:controlledHero(),fixedSeverity:2}));await page.waitForFunction(()=>pEnc?.card?.id==='EN061'&&pEnc.severity===2);await expect(page.locator('#blightSeverityNote33624')).toContainText('Severity 1–2');await expect(page.locator('#blightSeverityNote33624')).not.toContainText('one band stronger');await page.locator('#resolveEnc').click();await page.waitForFunction(()=>!pEnc);const second=room.online?await savedSnapshot(page):await snapshot(page);measured.second=second;expect(second.heroes.Rowan.hp).toBe(first.heroes.Rowan.hp);expect(second.heroes.Rowan.hand).toEqual(first.heroes.Rowan.hand.filter((_,i)=>i!==1));expect(second.heroes.Rowan.discard).toEqual([...first.heroes.Rowan.discard,first.heroes.Rowan.hand[1]]);expect(second.herbCount).toBe(2);expect(second.discard).toBe(1);expect(room.dialogs.map(d=>d.type)).toEqual(['prompt']);expect(room.errors).toEqual([]);

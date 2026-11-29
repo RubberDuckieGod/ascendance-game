@@ -117,7 +117,7 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
 'use strict';
 const online=()=>typeof mpMode!=='undefined'&&mpMode==='remote'&&!!mpRoom;
 const keyOf=c=>String(c?.id||c?.uid||c?.name||'');
-let installed=false,ledgerSeq=-1,ledgerGame=null,opening=null,dialog=null,hiddenBusy=false;
+let installed=false,ledgerSeq=-1,ledgerGame=null,opening=null,dialog=null,hiddenBusy=false,ledgerContext1069=null;
 function loadRules(){
  if(globalThis.ascHotfix1067){install();return}
  if(typeof document.createElement!=='function'||!document.head)return;
@@ -128,7 +128,7 @@ function localLedger(){
  const R=globalThis.ascHotfix1067;
  if(ledgerGame!==g){ledgerGame=g;opening=g.goldLedger1067||null;}
  const last=Array.isArray(g.adventureLog)?g.adventureLog[0]:'';
- opening=R.ledger(g,opening,{hero:typeof controlledHero==='function'?controlledHero():'',source:'Local gold adjustment',detail:last||''});
+ opening=R.ledger(g,opening,{hero:typeof controlledHero==='function'?controlledHero():'',source:'Local gold adjustment',detail:last||'',...(ledgerContext1069||{})});
 }
 function showLedger(){
  if(!g)return;localLedger();const l=g.goldLedger1067;
@@ -164,7 +164,12 @@ function install(){
  const oldSetup=window.q002SetupCaravan;window.q002SetupCaravan=function(t,x,y){if(online())return;if(g?.campaign?.currentQuest==='Q002'&&t?.id==='L047'){const result=R.caravan(g,x+','+y,partyHeroes().length);if(result.changed)log('Q002 SETUP: 2 Wagons, 3 Supply each, '+result.spawned+' Enemies.');checkQ002Objective();return result}return oldSetup.apply(this,arguments)};
  const priorReceive=mpHandleMessage;mpHandleMessage=function(m){const out=priorReceive.apply(this,arguments);if(m?.room===mpRoom&&g){const packet=m.type==='RESOURCE_STATE'?m.data:m.data?.resource;const l=packet?.resources?.goldLedger1067,seq=Number(packet?.seq??-1);if(l&&seq>=ledgerSeq){ledgerSeq=seq;g.goldLedger1067=l}if(['ADVENTURE_START','ADVENTURE_RESUME','ROOM_STATE'].includes(m.type))ledgerSeq=-1}return out};
  const before=window.resolveEnc;window.resolveEnc=async function(){
-  const p=typeof pEnc!=='undefined'?pEnc:null;if(p?.card?.id!=='EN028')return before.apply(this,arguments);
+  const p=typeof pEnc!=='undefined'?pEnc:null;
+  if(p?.card?.id!=='EN028'){
+   if(online()||!p?.card)return before.apply(this,arguments);
+   localLedger();const previous=ledgerContext1069;ledgerContext1069={source:'Encounter reward / cost',hero:p.origin?.hero||controlledHero(),cardId:p.card.id,detail:p.card.name};
+   try{return await before.apply(this,arguments)}finally{localLedger();ledgerContext1069=previous}
+  }
   if(hiddenBusy||p.roomWaiting3305)return false;
   if(online()&&(!p.roomAuthority3305||p.roomHero3300!==mpRole))return false;
   hiddenBusy=true;try{
@@ -182,6 +187,11 @@ function install(){
    }
    log('Hidden Trail resolved.');render();mpScheduleState();return true
   }finally{hiddenBusy=false}
+ };
+ const award=window.encAward320;if(typeof award==='function')window.encAward320=function(active){
+  if(online()||!active?.id)return award.apply(this,arguments);
+  localLedger();const previous=ledgerContext1069;ledgerContext1069={source:'Encounter reward',hero:controlledHero(),cardId:active.id,detail:active.name};
+  try{return award.apply(this,arguments)}finally{localLedger();ledgerContext1069=previous}
  };
  const b=document.getElementById('resolveEnc');if(b)b.onclick=()=>window.resolveEnc();
  button()

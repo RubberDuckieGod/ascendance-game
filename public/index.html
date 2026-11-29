@@ -9292,7 +9292,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
        $('#searchDraw').classList.remove('hidden');$('#searchName').textContent=p.card?.name||'Search';$('#elig').textContent=(p.card?.elig||[]).join(' / ');$('#searchEffect').textContent=p.card?.text||'';$('#searchSkipped').textContent=skipSearch.length?'Temporarily skipped: '+skipSearch.map(x=>x.name).join(', '):'Top card was eligible.';
      }else if(p.kind==='encounter'&&!resolvingEncounter3306&&(!pEnc||!pEnc.roomAuthority3305||pEnc.roomHero3300!==mpRole||cardKey(pEnc.card)!==cardKey(p.card)||pEnc.encounterSerial33621!==p.encounterSerial33621||pEnc.roomWaiting3305||pEnc.baseRoll!==p.baseRoll||pEnc.severity!==p.severity||pEnc.text!==p.text||pEnc.forewarned1058!==!!p.forewarned1058||JSON.stringify(pEnc.truePaths33621)!==JSON.stringify(p.truePaths33621))){
        g.mechanics33621??={heroes:{}};if(p.encounterSerial33621)g.mechanics33621.encounterSerial=p.encounterSerial33621;
-       pEnc={card:clone(p.card),source:p.source,roll:p.severity,baseRoll:p.baseRoll,severity:p.severity,worldModifier:p.worldModifier,fixedSeverity:p.fixedSeverity,severityMode:p.severityMode,forewarned1058:!!p.forewarned1058,text:p.text,origin:clone(p.origin||{}),firstVisitTileKey:p.firstVisitTileKey||null,truePaths33621:clone(p.truePaths33621||null),encounterSerial33621:p.encounterSerial33621,roomHero3300:p.hero,roomAuthority3305:true};
+       pEnc={card:clone(p.card),source:p.source,roll:p.severity,baseRoll:p.baseRoll,severity:p.severity,worldModifier:p.worldModifier,fixedSeverity:p.fixedSeverity,severityMode:p.severityMode,forewarned1058:!!p.forewarned1058,text:p.text,origin:clone(p.origin||{}),firstVisitTileKey:p.firstVisitTileKey||null,truePaths33621:clone(p.truePaths33621||null),encounterSerial33621:p.encounterSerial33621,effectSeed1070:p.effectSeed1070,roomHero3300:p.hero,roomAuthority3305:true};
        $('#encPanel').classList.remove('hidden');$('#encName').textContent=p.card?.name||'Encounter';$('#severity').textContent=p.severityMode==='fixed'?`${p.severity} (Fixed — no Severity Roll)`:`${p.severity} (d6 ${p.baseRoll}${p.worldModifier?` ${p.worldModifier>0?'+':''}${p.worldModifier} World Event`:''}${p.forewarned1058?' -1 Forewarned':''})`;$('#encEffect').textContent=p.text||'';
        const sig=`${p.hero}|${cardKey(p.card)}|${p.round}|${p.severity}`;if(lastEncounterSig!==sig){lastEncounterSig=sig;if(p.severityMode==='fixed')log(`ENCOUNTER (${p.source}): ${p.card?.name} uses fixed Severity ${p.severity}. No d6 Severity Roll is made; Severity Roll modifiers do not apply.`);else log(`ENCOUNTER (${p.source}): ${p.card?.name} — room Severity Roll d6 ${p.baseRoll}${p.worldModifier?` ${p.worldModifier>0?'+':''}${p.worldModifier} World Event`:''}${p.forewarned1058?' -1 Forewarned':''} = ${p.severity}.`)}
      }else if(p.kind==='explore'&&!pLoc){
@@ -9407,9 +9407,14 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
    // a spawn expression could not be parsed/created), do NOT tell the room it resolved.
    // This also keeps an Encounter-backed First Visit eligible until resolution really succeeds.
    if(pEnc===beforeEnc){resolvingEncounter3306=false;diag('ENCOUNTER_LOCAL_UNRESOLVED_3350',{source:beforeEnc?.source,firstVisitTileKey:beforeEnc?.firstVisitTileKey||null});if(deferredState)try{scheduleNow.call(this)}catch(_){};return out}
-   const spawnedEnemies=[];for(const e of (g.tiles?.[tileKey]?.enemies||[])){
+   const spawnedEnemies=[],usedNonces=new Set();for(const e of (g.tiles?.[tileKey]?.enemies||[])){
      if(e?.roomEnemyId3301)continue;if(beforeSet.has(e))continue;
-     if(!e.roomSpawnNonce3306)e.roomSpawnNonce3306=`${mpRoom||'ROOM'}-${mpRole||'H'}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2,8)}`;
+     // Use the canonical pending serial and batch ordinal, never two calls to a shared clock/RNG.
+     if(!e.roomSpawnNonce3306||usedNonces.has(e.roomSpawnNonce3306)){
+       const identity=globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+'-'+String(globalThis.__encounterSpawnCounter1070=(globalThis.__encounterSpawnCounter1070||0)+1);
+       e.roomSpawnNonce3306=String(mpRoom||'ROOM')+'-'+String(mpRole||'H')+'-'+String(beforeEnc.encounterSerial33621||'legacy')+'-'+String(spawnedEnemies.length)+'-'+identity;
+     }
+     usedNonces.add(e.roomSpawnNonce3306);
      spawnedEnemies.push({tileKey,clientSpawnId:e.roomSpawnNonce3306,enemy:clone(e)});
    }
    const ack=await sendCommand('ENCOUNTER_RESOLVE',{spawnedEnemies,firstVisitTileKey:beforeEnc.firstVisitTileKey||null},true);
@@ -9706,3 +9711,5 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
 <script src="first-visit-catalog-v1061.js"></script>
 <script src="first-visit-rules-v1061.js"></script>
 <script src="first-visit-runtime-v1061.js"></script>
+<script src="/encounter-effects-v1070.js?v=1070"></script>
+<script src="/encounter-effects-runtime-v1070.js?v=1070"></script>

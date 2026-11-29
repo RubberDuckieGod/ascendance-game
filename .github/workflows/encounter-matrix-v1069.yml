@@ -1,0 +1,43 @@
+name: Encounter card solo and multiplayer matrix v10.69
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'tests/audit/encounter-matrix-v1069.spec.cjs'
+      - 'public/encounter*'
+      - 'public/parity-3360.js'
+      - 'public/first-visit-runtime-v1061.js'
+      - 'server/encounter*'
+      - 'server.js'
+      - '.github/workflows/encounter-matrix-v1069.yml'
+permissions:
+  contents: read
+concurrency:
+  group: encounter-matrix-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+jobs:
+  browser:
+    name: Campaign ${{ matrix.campaign }} — solo and two native clients
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        campaign: [1,2,3,4,5,6]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: All printed severity branches with actual gameplay in both modes
+        run: npx playwright test tests/audit/encounter-matrix-v1069.spec.cjs --grep 'EN-MATRIX C${{ matrix.campaign }} ' --workers=2
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: encounter-matrix-c${{ matrix.campaign }}
+          path: |
+            test-results/
+            playwright-report/

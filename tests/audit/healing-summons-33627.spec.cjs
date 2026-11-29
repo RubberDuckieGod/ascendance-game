@@ -81,13 +81,14 @@ test('Spirit Wolf: two native clients share placement and exact damage, and remo
 });
 test('Shepherd: final Action queues one actor-owned First Visit, preserves both Heroes through peer reconnect, then commits one Encounter reward',async({browser},info)=>{
  test.setTimeout(60000);
- const configure=()=>{const t=g.tiles['1,0'];t.visited=false;t.enc=true;t.encounterLevel=1;g.encDeck=[{...ENCS.find(c=>c.id==='EN009')}];g.encDiscard=[]};
+ const configure=()=>{const t=g.tiles['1,0'];t.visited=false;t.enc=true;t.encounterLevel=1;g.encDeck=[{...ENCS.find(c=>c.id==='EN009'),fixedSeverity:1}];g.encDiscard=[]};
  const room=await nativeRoom(browser,'Elara','H003-016',configure),[a,b]=room.pages;
  a.on('dialog',d=>d.accept(d.message().includes('recovers 1 Health')?'2':'1'));b.on('dialog',d=>d.dismiss());
  try{
   await a.evaluate(()=>ascRoomTurn33618.adjust(-2,{reason:'entry-final-action-test'}));for(const page of room.pages)await expect.poll(()=>page.evaluate(()=>heroActionCount('Elara'))).toBe(1);
   const beforeGold=await a.evaluate(()=>g.gold),result=await play(a);expect(result.error).toBeFalsy();
   await a.waitForFunction(()=>pEnc?.roomAuthority3305&&pEnc.card?.id==='EN009');
+   expect(await a.evaluate(()=>Number(pEnc.severity??pEnc.roll))).toBe(1);
   for(const page of room.pages)await expect.poll(()=>page.evaluate(()=>({actorX:runtimeHeroState('Elara').x,allyX:g.hero.x,allyHp:g.hp,actions:heroActionCount('Elara'),round:g.round}))).toEqual({actorX:1,allyX:1,allyHp:6,actions:0,round:1});
   expect(await a.evaluate(()=>({hero:pEnc.roomHero3300,tile:pEnc.firstVisitTileKey,visited:g.tiles['1,0'].visited,deck:g.encDeck.filter(c=>c.id==='EN009').length}))).toEqual({hero:'Elara',tile:'1,0',visited:false,deck:0});
   await b.evaluate(()=>mpSocket.close());await b.waitForFunction(()=>!mpConnected());await b.evaluate(()=>mpConnect());await b.waitForFunction(()=>mpJoinReady&&mpConnected());
@@ -96,6 +97,7 @@ test('Shepherd: final Action queues one actor-owned First Visit, preserves both 
   for(const page of room.pages){await expect.poll(()=>page.evaluate(()=>({gold:g.gold,visited:g.tiles['1,0'].visited,count:g.encDiscard.filter(c=>c.id==='EN009').length,entry:!!g.healingEntries33627?.Elara}))).toEqual({gold:beforeGold+10,visited:true,count:1,entry:false});expect(page.healSummonErrors).toEqual([])}
   expect(await a.evaluate(()=>triggerFirstVisitIfEligible(g.tiles['1,0'],1,0,'Elara'))).toBe(false);
   expect(await a.evaluate(()=>g.gold)).toBe(beforeGold+10);expect(await a.evaluate(()=>g.encDiscard.filter(c=>c.id==='EN009').length)).toBe(1);
+   for(const page of room.pages)await expect.poll(()=>page.evaluate(()=>g.goldLedger1067?.entries.filter(e=>e.cardId==='EN009'&&e.delta===10).length)).toBe(1);
   await info.attach('canonical-card-entry',{body:JSON.stringify({result,final:await a.evaluate(()=>({round:g.round,visited:g.tiles['1,0'].visited,gold:g.gold,encounters:g.encDiscard.filter(c=>c.id==='EN009').length}))}),contentType:'application/json'});
  }finally{await room.close()}
 });
@@ -164,5 +166,72 @@ test('Grand Invention: two native clients receive canonical Turret and Burning e
  try{
   const result=await play(a);expect(result?.error).toBeFalsy();
   for(const page of room.pages){await expect.poll(()=>page.evaluate(()=>({turrets:g.heroCreatedPieces3294.filter(p=>p.type==='turret'&&p.owner==='Mira').length,actions:heroActionCount('Mira'),discard:runtimeHeroState('Mira').discard.filter(c=>c.uid==='healing-summon-card').length,pending:!!runtimeHeroState('Mira').grandInvention1068,burning:g.tiles['0,0'].enemies.filter(e=>ascStatusRules33627.has(e,'Burning')).length,armored:g.tiles['0,0'].enemies.find(e=>e.name==='Grand Invention Armored')?.hp}))).toEqual({turrets:1,actions:0,discard:1,pending:false,burning:2,armored:30});expect(await page.evaluate(()=>g.tiles['0,0'].enemies.find(e=>e.name==='Grand Invention Exposed').hp)).toBeLessThan(30);expect(page.healSummonErrors).toEqual([])}expect(other).toEqual([]);
+ }finally{await room.close()}
+});
+
+for(const severity of [1,2,3,5])test('EN009 solo: printed severity '+severity+' only awards qualifying Gold and records one local ledger entry',async({page})=>{
+ await open(page);await page.waitForFunction(()=>window.ascHotfix1067&&window.ascEncounterDeck33624);
+ page.on('dialog',d=>d.type()==='prompt'?d.accept('1'):d.accept());
+ const actual=await page.evaluate(async severity=>{
+  init('Q003',['Aldric']);lobbySetMultiplayerControls('local','EN009-SOLO','Aldric');lobbyClose();
+  g.gold=100;g.encDeck=[{...ENCS.find(c=>c.id==='EN009'),fixedSeverity:severity}];g.encDiscard=[];render();const before=g.gold;
+  startEncounter('EN009 severity verification',{x:0,y:0,hero:'Aldric',fixedSeverity:severity});
+  const actualSeverity=Number(pEnc?.severity??pEnc?.roll);await resolveEnc();await resolveEnc();
+  return {actualSeverity,gold:g.gold-before,discard:g.encDiscard.filter(c=>c.id==='EN009').length,ledger:g.goldLedger1067?.entries.filter(e=>e.cardId==='EN009'&&e.delta===10).length};
+ },severity);
+ expect(actual).toEqual({actualSeverity:severity,gold:severity<=2?10:0,discard:1,ledger:severity<=2?1:0});expect(page.healSummonErrors).toEqual([]);
+});
+function configureMiraAttack(){
+ const id=runtimeHeroState('Mira').hand.find(c=>c.uid==='healing-summon-card')?.id;
+ const make=(eid,name,armor=0,conditions=[])=>({...encounterEnemy320(eid),name,hp:50,max:50,maxHp:50,armor,conditions});
+ const a=make('E001','Mira test primary',id==='H010-006'?3:id==='H010-008'?99:0,id==='H010-001'?['Inspired']:id==='H010-008'?['Burning']:[]);
+ const b=make('E002','Mira test secondary',id==='H010-007'?99:0,[]);
+ g.tiles['0,0'].enemies=[a,b];g.tiles['1,0'].enemies=[make('E003','Mira test adjacent')];
+ const m=runtimeHeroState('Mira');if(id==='H010-002'){m.hand.push({...HERO_RUNTIME_CARDS.Mira[0],uid:'mira-cycle-card'});m.deck=[1,2,3,4].map(i=>({...HERO_RUNTIME_CARDS.Mira[0],uid:'mira-draw-'+i}))}
+ render();
+}
+async function miraResult(page){return page.evaluate(()=>{const m=runtimeHeroState('Mira'),e=name=>Object.values(g.tiles).flatMap(t=>t.enemies||[]).find(e=>e.name===name);const first=e('Mira test primary'),second=e('Mira test secondary'),adj=e('Mira test adjacent');return {base:extraAttack('Mira'),actions:heroActionCount('Mira'),x:m.x,discard:m.discard.filter(c=>c.uid==='healing-summon-card').length,cycle:m.discard.some(c=>c.uid==='mira-cycle-card'),discardUids:m.discard.map(c=>c.uid),hand:m.hand.map(c=>c.uid),pending:!!ascHealingSummonsRules33627.grandReceipt(g,'Mira'),primaryHp:first?.hp,secondaryHp:second?.hp,adjacentHp:adj?.hp,primaryConditions:first?.conditions.map(ascStatusRules33627.name)||[],secondaryConditions:second?.conditions.map(ascStatusRules33627.name)||[]}})}
+for(const mode of ['solo','multiplayer'])for(const id of ['H010-001','H010-002','H010-003','H010-004','H010-005','H010-006','H010-007','H010-008','H010-015'])test('Mira '+mode+' '+id+': printed damage, target scope, movement and one discard',async({browser,page})=>{
+ test.setTimeout(60000);let room=null,actor=page,pages=[page],otherPrompts=[];
+ try{
+  if(mode==='multiplayer'){room=await nativeRoom(browser,'Mira',id,configureMiraAttack);pages=room.pages;actor=pages[0];pages[1].on('dialog',d=>{otherPrompts.push(d.message());return d.dismiss()})}
+  else{await solo(page,'Mira',id);await page.evaluate(configureMiraAttack)}
+  const before=await actor.evaluate(()=>({base:extraAttack('Mira'),actions:heroActionCount('Mira'),cost:runtimeHeroState('Mira').hand.find(c=>c.uid==='healing-summon-card').cost,next:runtimeHeroState('Mira').deck[0]?.uid,hand:runtimeHeroState('Mira').hand.map(c=>({id:c.id,uid:c.uid,name:c.name}))}));
+  const cycleOptions=before.hand.filter(c=>c.uid!=='healing-summon-card'),cycleIndex=cycleOptions.findIndex(c=>c.uid==='mira-cycle-card');
+  if(id==='H010-002')expect(cycleIndex).toBeGreaterThanOrEqual(0);
+  const actorPrompts=[];actor.on('dialog',d=>{actorPrompts.push({type:d.type(),message:d.message()});if(d.type()==='confirm')return d.accept();if(d.message().startsWith('Repeating Shot: choose card to discard'))return d.accept(String(cycleIndex+1));return d.accept('1')});
+  const result=await play(actor);expect(result?.error).toBeFalsy();
+  const base=before.base,expected=id==='H010-001'?[50-base-1,50]:id==='H010-002'||id==='H010-003'?[50-base,50]:id==='H010-004'?[50-base,50-base]:id==='H010-005'?[50-base-2,50]:id==='H010-006'?[50-base,50]:id==='H010-007'?[50-base-2,48]:id==='H010-008'?[49,50-base-3]:[50,50];
+  for(const p of pages){
+   await expect.poll(async()=>{const v=await miraResult(p);return {pending:v.pending,actions:v.actions,discard:v.discard,x:v.x,hp:[v.primaryHp,v.secondaryHp],adjacent:v.adjacentHp}}).toEqual({pending:false,actions:before.actions-before.cost,discard:1,x:id==='H010-015'?1:0,hp:expected,adjacent:50});
+   const v=await miraResult(p);
+   if(id==='H010-003')expect(v.primaryConditions).toContain('Shocked');
+   if(id==='H010-005')expect(v.primaryConditions).toContain('Burning');
+   if(id==='H010-008'){expect(v.primaryConditions).toContain('Burning');expect(v.secondaryConditions).not.toContain('Burning')}
+   if(id==='H010-002'){console.log('MIRA1069 '+JSON.stringify({mode,before,after:v,prompts:actorPrompts,result}));expect(v.cycle).toBe(true);expect(v.discardUids.filter(uid=>uid==='mira-cycle-card')).toHaveLength(1);expect(v.hand).toEqual([...before.hand.filter(c=>!['healing-summon-card','mira-cycle-card'].includes(c.uid)).map(c=>c.uid),before.next]);const prompt=actorPrompts.find(p=>p.message.startsWith('Repeating Shot: choose card to discard'));expect(prompt?.message.split('\n').slice(1)).toEqual(cycleOptions.map((c,i)=>String(i+1)+'. '+c.name))}
+   expect(p.healSummonErrors).toEqual([]);
+  }
+  expect(otherPrompts).toEqual([]);
+ }finally{await room?.close()}
+});
+test('Rocket Boots single-player: two connected moves on final Action and one discard',async({page})=>{
+ await solo(page,'Mira','H010-016');await page.evaluate(()=>{const t=structuredClone(g.tiles['1,0']);t.name='Rocket Boots End';g.tiles['2,0']=t;runtimeHeroState('Mira').actions=1;render()});
+ page.on('dialog',d=>d.type()==='confirm'?d.accept():d.accept(d.message().includes('second connected')?'3':'2'));
+ expect((await play(page)).error).toBeFalsy();await expect(page.locator('#rocketBootsContinue1068')).toBeEnabled();await page.locator('#rocketBootsContinue1068').click();
+ await expect.poll(()=>page.evaluate(()=>({x:runtimeHeroState('Mira').x,actions:heroActionCount('Mira'),discard:runtimeHeroState('Mira').discard.filter(c=>c.uid==='healing-summon-card').length}))).toEqual({x:2,actions:0,discard:1});
+});
+test('Grand Invention single-player: canonical turret and Burning even when Armor prevents damage',async({page})=>{
+ await solo(page,'Mira','H010-020');await page.evaluate(()=>{const a=encounterEnemy320('E001'),b=encounterEnemy320('E002');Object.assign(a,{hp:30,maxHp:30,armor:99,conditions:[]});Object.assign(b,{hp:30,maxHp:30,armor:0,conditions:[]});g.tiles['0,0'].enemies=[a,b];render()});
+ expect((await play(page)).error).toBeFalsy();expect(await page.evaluate(()=>({turrets:g.heroCreatedPieces3294.filter(p=>p.type==='turret'&&p.owner==='Mira').length,actions:heroActionCount('Mira'),discard:runtimeHeroState('Mira').discard.filter(c=>c.uid==='healing-summon-card').length,burning:g.tiles['0,0'].enemies.filter(e=>ascStatusRules33627.has(e,'Burning')).length,armored:g.tiles['0,0'].enemies[0].hp}))).toEqual({turrets:1,actions:0,discard:1,burning:2,armored:30});
+});
+
+test('Encounter batch: deterministic RNG and clock cannot collapse two identical Goblin spawns in a native room',async({browser})=>{
+ test.setTimeout(60000);
+ const room=await nativeRoom(browser,'Elara','H003-016',()=>{g.encDeck=[{...ENCS.find(c=>c.id==='EN001'),fixedSeverity:5}];g.encDiscard=[];g.gold=100;g.tiles['0,0'].enemies=[]}),[a,b]=room.pages;
+ try{
+  await a.evaluate(()=>startEncounter('Batch identity test',{x:0,y:0,hero:'Elara',fixedSeverity:5}));
+  await a.waitForFunction(()=>pEnc?.card?.id==='EN001'&&pEnc.roomAuthority3305);
+  await a.evaluate(()=>{const now=Date.now();const oldNow=Date.now,oldRandom=Math.random;Date.now=()=>now;Math.random=()=>0.31;return Promise.resolve(resolveEnc()).finally(()=>{Date.now=oldNow;Math.random=oldRandom})});
+  for(const p of [a,b])await expect.poll(()=>p.evaluate(()=>({enemies:g.tiles['0,0'].enemies.map(e=>e.workbookId||e.enemyId||e.type).sort(),unique:new Set(g.tiles['0,0'].enemies.map(e=>e.roomEnemyId3301)).size,discard:g.encDiscard.filter(c=>c.id==='EN001').length}))).toEqual({enemies:['E001','E001','E003'],unique:3,discard:1});
  }finally{await room.close()}
 });
