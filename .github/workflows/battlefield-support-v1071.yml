@@ -1,4 +1,4 @@
-name: Battlefield support v10.71
+name: Gameplay and enemy details v10.71
 on:
   pull_request:
     branches: [main]
@@ -14,9 +14,9 @@ jobs:
         with:
           node-version: '24'
       - run: npm ci
-      - run: node --test tests/battlefield-support-v1071-rules.test.cjs tests/command-bone-servant-rules.test.cjs tests/blight-outcome-rules.test.cjs
+      - run: node --test tests/battlefield-*-v1071-rules.test.cjs tests/command-bone-servant-rules.test.cjs tests/blight-outcome-rules.test.cjs tests/stealth-*.test.cjs
       - run: npx playwright install --with-deps chromium
-      - run: npx playwright test tests/audit/battlefield-support-v1071.spec.cjs tests/audit/summons.spec.cjs --workers=2
+      - run: npx playwright test tests/audit/battlefield-support-v1071.spec.cjs tests/audit/stealth-v1071.spec.cjs tests/audit/enemy-display-v1071.spec.cjs tests/audit/summons.spec.cjs --workers=2
       - uses: actions/upload-artifact@v4
         if: always()
         with:

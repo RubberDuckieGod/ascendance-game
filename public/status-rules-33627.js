@@ -12,12 +12,19 @@ const TEXT={
 };
 const definitions=typeof module==='object'&&module.exports?require('./status-reference-33628.js'):globalThis.ascStatusDefinitions33628;
 for(const row of definitions.rows)if(!['Bleeding','Stunned','Slowed'].includes(row.Name))TEXT[row.Name]=row.Effect;
-const name=c=>{const raw=typeof c==='string'?c:c?.name;return definitions.byId[raw]?.Name||raw};
+const name=c=>{const raw=typeof c==='string'?c:c?.name,n=definitions.byId[raw]?.Name||raw;return n==='Stealthed'?'Stealth':n};
 const conditions=unit=>Array.isArray(unit?.conditions)?unit.conditions:[];
-const has=(unit,status)=>conditions(unit).some(c=>name(c)===status);
-function remove(unit,status){if(!unit)return false;status=name(status);const before=conditions(unit),next=before.filter(c=>name(c)!==status);unit.conditions=next;if(status==='Inspired')unit.inspired=false;if(status==='Regenerating')delete unit.wildGrowthRegenerating33627;if(unit.statusDurations33628)delete unit.statusDurations33628[name(status)];return next.length!==before.length}
+const has=(unit,status)=>conditions(unit).some(c=>name(c)===name(status));
+function remove(unit,status){if(!unit)return false;status=name(status);const before=conditions(unit),next=before.filter(c=>name(c)!==status),legacyStealth=status==='Stealth'&&!!unit.stealth;unit.conditions=next;if(status==='Inspired')unit.inspired=false;if(status==='Stealth')unit.stealth=false;if(status==='Regenerating')delete unit.wildGrowthRegenerating33627;if(unit.statusDurations33628)for(const key of Object.keys(unit.statusDurations33628))if(name(key)===status)delete unit.statusDurations33628[key];return next.length!==before.length||legacyStealth}
 const body=(g,h)=>h==='Aldric'?g:h==='Lyra'?g?.lyra:h==='Seraphine'?g?.seraphine:g?.heroRuntimeStates?.[h]||g?.extraHeroes?.[h];
 const position=(g,h)=>h==='Aldric'?g?.hero:body(g,h);
+// v10.71: concealment is shared across every Hero storage layout and old saves.
+// Vanish's separate printed protection still ends at the next activation.
+const isConcealed=unit=>!!unit&&(!!unit.stealth||has(unit,'Stealth')||has(unit,'Hidden'));
+const ignoresEngagement=isConcealed;
+const canEnemyTarget=(g,h)=>{const unit=body(g,h);return !!unit&&Number(unit.hp)>0&&!isConcealed(unit)&&!unit.vanishUntargetable};
+function breakConcealment(unit){if(!unit)return false;const hidden=remove(unit,'Hidden'),stealth=remove(unit,'Stealth');return hidden||stealth}
+
 // WE003's Wound is a Quest marker, never a Condition or damage event.
 function woundActive(g,h){const c=g?.campaign,m=c?.wound1062;return c?.currentQuest==='Q010'&&!c.downtime&&!c.campaignEnded&&!['Completed','Failed','Retreated','Abandoned'].includes(c.questStatus?.Q010)&&m?.state==='active'&&Array.isArray(m.heroes)&&m.heroes.includes(h)}
 function woundPending(g){const c=g?.campaign;if(!c||c.wound1062||c.activeEvent!=='WE003')return false;const n=['Q007','Q008','Q009'].filter(k=>c.questStatus?.[k]==='Completed').length;if(n>=2)return false;c.wound1062={state:'pending',heroes:[]};return true}
@@ -111,7 +118,7 @@ function attackEffects(unit,options={}){
  if(has(unit,'Empowered')){mods.bonus+=2;remove(unit,'Empowered')}
  if(has(unit,'Focused')&&(has(unit,'Weakened')||has(unit,'Restrained')||has(unit,'Staggered')||shaken&&(typeof shaken!=='object'||shaken.usedRound!==round))){mods.bonus++;remove(unit,'Focused')}
  const frenzy=get('Frenzied');if(frenzy&&typeof frenzy==='object'&&frenzy.ready){mods.bonus++;remove(unit,'Frenzied')}
- remove(unit,'Hidden');remove(unit,'Camouflaged');return mods;
+ breakConcealment(unit);remove(unit,'Camouflaged');return mods;
 }
 function killEffects(unit,options={}){
  if(has(unit,'Frenzied'))stampCondition(unit,'Frenzied',{ready:true});
@@ -204,5 +211,5 @@ function attackModifier(unit){return (has(unit,'Berserk')?2:0)+Number(has(unit,'
 function armorValue(unit,base,options={}){let value=Number(base||0)-Number(has(unit,'Vulnerable'))-Number(has(unit,'Cracked Armor'))-Number(has(unit,'Berserk'));if(has(unit,'Corroded'))value=Math.min(value-1,Number(options.printedArmor??unit?.armor??base));return Math.max(0,value)}
 function movementError(unit){if(has(unit,'Frozen')||has(unit,'Restrained'))return 'Frozen or Restrained figures cannot Move.';if(has(unit,'Stunned'))return 'Stunned figures cannot Move.';if(has(unit,'Rooted')||has(unit,'Knocked Down'))return 'Rooted or Knocked Down figures cannot voluntarily Move.';return null}
 function actionError(unit,options={}){if(has(unit,'Stunned'))return 'Stunned figures cannot perform Actions or Reactions.';if(options.duringTurn!==false&&has(unit,'Knocked Down'))return 'Your first Action must be Stand while Knocked Down.';return null}
-return {TEXT,definitions,woundActive,woundPending,woundSetup,woundReconcile,woundPreserve,eclipseCheck,name,conditions,has,remove,body,position,maxHp,activationToken,isHarmful,application,recordApplication,recordTemporaryApplication,expire,expireRound,withRecovery,recoveryAmount,additionalActions,attackModifier,armorValue,attackEffects,killEffects,damage,start,end,heroStart,heroEnd,markHeroDefeated,movementError,actionError};
+return {TEXT,definitions,woundActive,woundPending,woundSetup,woundReconcile,woundPreserve,eclipseCheck,name,conditions,has,remove,body,position,isConcealed,ignoresEngagement,canEnemyTarget,breakConcealment,maxHp,activationToken,isHarmful,application,recordApplication,recordTemporaryApplication,expire,expireRound,withRecovery,recoveryAmount,additionalActions,attackModifier,armorValue,attackEffects,killEffects,damage,start,end,heroStart,heroEnd,markHeroDefeated,movementError,actionError};
 });

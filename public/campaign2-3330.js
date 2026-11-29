@@ -156,7 +156,7 @@ function c2bossTick(){
  if(hale&&(hale.hp<=13||q.counters.haleStrain>=3)){t.enemies=t.enemies.filter(e=>e!==hale);c2spawn(t,'E050',1);if(c2partySize()>=4)c2spawn(t,'E045',1);c2log('PHASE II: Hale transforms into E050 The Veiled Sovereign.')}
  let sov=(t.enemies||[]).find(e=>c2enemyId(e)==='E050'&&e.hp>0);if(sov&&sov.hp<=15&&!q.flags.sovereignSurge){q.flags.sovereignSurge=true;c2log('Sovereign half-Health trigger: immediate activation.');c2sovereignSurge(sov)}
 }
-function c2sovereignSurge(){let hs=partyHeroes().filter(h=>!heroDefeated(h)).slice(0,2);for(const h of hs){let armor=0;try{let st=heroStateFor(h);armor=Number(st?.armor||0)}catch(_){}let dmg=Math.max(0,(1+Math.floor(Math.random()*6))+4-armor);if(dmg>0)damageHeroBy(h,dmg,'Sovereign Crownstorm')}}
+function c2sovereignSurge(){let hs=partyHeroes().filter(h=>!heroDefeated(h)&&globalThis.ascStatusRules33627.canEnemyTarget(g,h)).slice(0,2);for(const h of hs){let armor=0;try{let st=heroStateFor(h);armor=Number(st?.armor||0)}catch(_){}let dmg=Math.max(0,(1+Math.floor(Math.random()*6))+4-armor);if(dmg>0)damageHeroBy(h,dmg,'Sovereign Crownstorm')}}
 function c2check(){
  if(!c2active())return;let q=c2q(),qid=c2qid();if(!q||q.resolved)return;if(partyAllDefeated())return c2resolve('Failed',qid+' FAILED: all Heroes are Defeated.');
  if(qid==='Q013'){let boss=Object.values(g.tiles).some(t=>c2living(t).some(e=>c2enemyId(e)==='E036')),alive=(q.counters.survivorsFreed||0)-(q.counters.survivorsLost||0);if(alive>=2&&(q.counters.evidence||0)>=2&&!boss){c2gainItem('LT161');return c2resolve('Completed','Q013 COMPLETE.')}}

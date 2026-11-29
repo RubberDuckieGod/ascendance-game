@@ -20,11 +20,15 @@ async function play(card,h){
  }finally{pending=false;render()}
 }
 function install(){
- if(installed)return;installed=true;
+ if(installed)return;
+ // The delayed Hero-card parity installer owns a legacy manual Totem path.
+ // Install after it and the shared command dispatcher so card plays always
+ // reach the canonical transaction, including in a connected room.
+ if(!globalThis.ascHeroCardParity33611||!globalThis.ascMechanics33621){setTimeout(install,15);return}
  const beforeA=window.playHandCard;window.playHandCard=function(card){return card?.id==='H001-011'?play(card,'Aldric'):beforeA.apply(this,arguments)};
  const beforeE=window.playExtraCard;window.playExtraCard=function(card){return controlledHero()==='Asha'&&['H016-009','H016-014','H016-019'].includes(card?.id)?play(card,'Asha'):beforeE.apply(this,arguments)};
  const statuses=window.heroStatuses;window.heroStatuses=function(h){const list=(statuses.apply(this,arguments)||[]).filter(x=>!String(x).startsWith('Unyielding Stand'));const n=R.standBonus(g,h);if(n)list.push('Unyielding Stand (+'+n+' Armor)');return list};
- window.ascBattlefieldSupportRuntime1071={ready:()=>installed,pending:()=>pending,play};
+ installed=true;window.ascBattlefieldSupportRuntime1071={ready:()=>installed,pending:()=>pending,play};
 }
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',install,{once:true});else install();
 })();

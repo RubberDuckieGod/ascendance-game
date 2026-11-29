@@ -612,7 +612,9 @@ function heroHpWrite3303(g,h,v){
  const st=heroObj3303(g,h);if(!st)return false;st.hp=v;return true;
 }
 function heroFlagsRead3303(g,h){
- const st=heroObj3303(g,h),out={};
+ // Old saves may omit the flag. A canonical false must still overwrite a
+ // stale compatibility snapshot or a peer's previously concealed Hero.
+ const st=heroObj3303(g,h),out={stealth:!!st?.stealth};
  for(const k of HERO_FLAG_KEYS_3303){
    if(k==='travelersCharmRound'){if(Number.isSafeInteger(st?.[k]))out[k]=st[k];else if(st?.travelersCharmUsed)out[k]=Number(g.round);continue}
    if(h==='Aldric'&&Object.prototype.hasOwnProperty.call(g||{},k))out[k]=!!g[k];
@@ -681,7 +683,19 @@ function applyHeroChanges3303(r,changes,actor){
    let conditions=heroConditionsRead3303(g,h);const key=v=>condKey3303(v);
    for(const add of (Array.isArray(c.addConditions)?c.addConditions:[]).filter(v=>c.wildGrowth!==true||statusRules33627.name(v)!=='Regenerating')){const unit={conditions},status=statusReceiptUpdate33628(unit,c,add)?{allowed:true}:statusRules33627.application(unit,add);conditions=unit.conditions;if(!status.allowed){if(status.consumed)changed=true;continue}if(!conditions.some(x=>key(x)===key(add))){conditions.push(clone3301(add));changed=true}if(statusRules33627.recordApplication(statusRules33627.body(g,h),add,{round:g.round})){changed=true;resultStatusChanged33628=true}}
    if(Array.isArray(c.removeConditions)&&c.removeConditions.length){const rm=new Set(c.removeConditions.map(key)),n=conditions.filter(x=>!rm.has(key(x)));if(n.length!==conditions.length){conditions=n;changed=true}}
-   heroConditionsWrite3303(g,h,conditions);for(const add of c.addConditions||[])if(!before.conditions.some(old=>statusRules33627.name(old)===statusRules33627.name(add))&&!statusRules33627.eclipseCheck(g,h,add)){changed=true;resultStatusChanged33628=true}
+   heroConditionsWrite3303(g,h,conditions);
+   // Attacks arrive as the Hero ledger's explicit removals. Retire their
+   // duration receipts too; later card grants remain separate valid commands.
+   const concealmentRemoved=new Set((Array.isArray(c.removeConditions)?c.removeConditions:[]).map(statusRules33627.name).filter(n=>n==='Hidden'||n==='Stealth'));
+   if(c.flags?.stealth===false)concealmentRemoved.add('Stealth');
+   const statusUnit=statusRules33627.body(g,h);
+   for(const n of concealmentRemoved)if(!statusRules33627.has(statusUnit,n)){
+    // A card can remove its old Conditions and explicitly regain the legacy
+    // flag in the same resolution (true -> true has no flag delta). Only the
+    // explicit flag ledger may change that value; retire duration metadata here.
+    for(const key of Object.keys(statusUnit?.statusDurations33628||{}))if(statusRules33627.name(key)===n){delete statusUnit.statusDurations33628[key];changed=true;resultStatusChanged33628=true}
+   }
+   for(const add of c.addConditions||[])if(!before.conditions.some(old=>statusRules33627.name(old)===statusRules33627.name(add))&&!statusRules33627.eclipseCheck(g,h,add)){changed=true;resultStatusChanged33628=true}
    if(c.wildGrowth===true&&h===actor){
     const b=statusRules33627.body(g,h),p=statusRules33627.position(g,h),entry=r.wildGrowthMoves33628?.get(h),thorne=statusRules33627.position(g,'Thorne');
     const stamps=(g.heroAbilityRuntime3362??={}).round??={};

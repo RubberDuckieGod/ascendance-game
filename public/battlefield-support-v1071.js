@@ -96,7 +96,7 @@ function validatePhaseBones(before,next){
 }
 function standActive(g){if(!active(g)||!alive(g,'Aldric'))return false;return g.unyieldingStand1071?g.unyieldingStand1071.scope===scope(g):g.unyielding===true}
 function standBonus(g,h){if(!standActive(g)||!alive(g,h))return 0;if(h==='Aldric')return 2;return key(pos(g,h))===key(pos(g,'Aldric'))&&key(pos(g,h))!==null?1:0}
-function canRedirect(g,h){return h!=='Aldric'&&standBonus(g,h)===1}
+function canRedirect(g,h){const S=typeof module==='object'&&module.exports?require('./status-rules-33627.js'):globalThis.ascStatusRules33627;return h!=='Aldric'&&standBonus(g,h)===1&&!!S?.canEnemyTarget(g,'Aldric')}
 function expireStand(g){if(!g)return;g.unyielding=false;delete g.unyieldingStand1071;delete g.unyieldingHeroes}
 function copyStand(from,to){if(!from||!to)return;for(const f of ['unyielding','unyieldingStand1071','unyieldingHeroes']){if(own(from,f))to[f]=clone(from[f]);else delete to[f]}}
 function preserveStand(from,to){if(!from||!to)return;if(scope(from)!==scope(to)||to.campaign?.downtime||to.campaign?.campaignEnded){expireStand(to);return}copyStand(from,to)}
