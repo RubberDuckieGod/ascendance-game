@@ -99,6 +99,20 @@ function install(){
  if(installed)return;if(!R||!window.ascMechanics33621||!window.ascQuestTransition33626?.ready?.()){setTimeout(install,25);return}installed=true;
  window.q003OpenArmory3304=openArmory;
  installPortraitStyle();
+ const legacyAward=window.encAward320;
+ if(typeof legacyAward==='function')window.encAward320=function(a){
+  const managed=remote()&&a?.token&&Object.values(g?.encounterGold1065?.entries||{}).some(e=>e.tokens?.includes(a.token));
+  if(!managed)return legacyAward.apply(this,arguments);
+  return legacyAward.call(this,{...a,reward:String(a.reward||'').replace(/\d+\s+Gold\b/gi,'Gold (room award)')});
+ };
+ const legacyEncounterResolve=window.resolveEnc;let goldPending=false;
+ if(typeof legacyEncounterResolve==='function')window.resolveEnc=async function(){
+  const p=typeof pEnc==='undefined'?null:pEnc;
+  if(!remote()||!p?.roomAuthority3305||p.roomHero3300!==controlledHero()||! /^(?:gain\s+)?\d+\s+gold\.?$/i.test(String(p.text||'').trim()))return legacyEncounterResolve.apply(this,arguments);
+  if(goldPending)return false;goldPending=true;const b=document.getElementById('resolveEnc');if(b)b.disabled=true;
+  try{const ack=await window.ascExplorationCommand33615('ENCOUNTER_RESOLVE',{spawnedEnemies:[],firstVisitTileKey:p.firstVisitTileKey||null},true);if(!ack||ack.rejected)return false;if(ack.exploration)window.ascExplorationApply33615?.(ack.exploration,'authoritative-encounter-gold');render();return true}finally{goldPending=false;if(b)b.disabled=false}
+ };
+ const encounterButton=document.getElementById('resolveEnc');if(encounterButton)encounterButton.onclick=()=>window.resolveEnc();
  const legacyQ001=window.q001SpendAction;
  if(typeof legacyQ001==='function')window.q001SpendAction=function(kind){return remote()?roomQ001Objective(kind):legacyQ001.apply(this,arguments)};
  for(const [id,kind] of [['q001Villager','villager'],['q001Fire','fire']]){const button=document.getElementById(id);if(button)button.onclick=()=>window.q001SpendAction(kind)}
