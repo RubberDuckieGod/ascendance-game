@@ -1,0 +1,47 @@
+name: Enemy rules and multiplayer v10.74
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'public/**'
+      - 'server.js'
+      - 'tests/*rules.test.cjs'
+      - 'tests/audit/enemy-mechanics-v1074.spec.cjs'
+      - 'tests/audit/iphone-layout-v1074.spec.cjs'
+      - 'playwright.enemy.config.cjs'
+      - 'playwright.iphone.config.cjs'
+      - '.github/workflows/enemy-mechanics-v1074.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: enemy-v1074-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+jobs:
+  enemy-rules:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - name: Shared rules, command receipts, and existing gameplay regressions
+        run: npm test
+      - run: npx playwright install --with-deps chromium
+      - name: Actual solo and two-client Enemy consumers
+        run: npx playwright test --config playwright.enemy.config.cjs
+      - name: iPhone scenes, shared party view, and turn permissions
+        run: npx playwright test --config playwright.iphone.config.cjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: enemy-v1074-evidence
+          path: |
+            test-results/enemy-v1074-results.json
+            test-results/enemy-v1074-output/
+            test-results/iphone-v1074-results.json
+            test-results/iphone-v1074-output/
+            audit/enemy-ability-coverage-v1074.json

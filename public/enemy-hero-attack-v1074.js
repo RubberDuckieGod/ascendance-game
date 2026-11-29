@@ -1,0 +1,115 @@
+/* Shared Hero Basic Attack value for hostile, destructible Enemy objects.
+ * Sources: hero-reference-33628; final EQ3280 equipment rows in index.html;
+ * status-rules-33627 attackEffects; actual Basic Attack modifiers in
+ * hero-card-parity-33611, hero-runtime-parity-3362, level-progression-3360,
+ * equipment-loot-parity-33612, mechanics-runtime-33621, relicQuest3304.
+ *
+ * attackValue(g,h,piece) / preview(g,h,piece) do not mutate the game.
+ * resolve(g,h,piece) is called AFTER validation, once per committed Attack:
+ * it snapshots applicable bonuses, consumes next-Attack/once-use receipts,
+ * and uses the shared status consumer to reveal the attacker.
+ * Returns {attackValue,breakdown,ranged}. It does not spend Actions, damage
+ * the piece, award Enemy kill credit, trigger Enemy-only target abilities,
+ * or activate optional weapon abilities requiring a separate player choice.
+ * The caller owns those operations. Unknown Heroes return a nonfinite value.
+ */
+(function(root,factory){
+ const common=typeof module==='object'&&module.exports;
+ const api=factory(common?require('./hero-reference-33628.js'):root.ascHeroStats33628,
+  common?require('./status-rules-33627.js'):root.ascStatusRules33627,
+  common?require('./mechanics-rules-33621.js'):root.ascMechanicsRules33621,
+  common?require('./healing-summons-rules-33627.js'):root.ascHealingSummonsRules33627);
+ if(common)module.exports=api;else root.ascEnemyHeroAttack1074=api;
+})(typeof globalThis!=='undefined'?globalThis:this,function(H,S,M,Healing){
+ 'use strict';
+ const equipment={"EQ001":{"attack":1,"weapon":true,"range":""},"EQ002":{"attack":2,"weapon":true,"range":""},"EQ003":{"attack":2,"weapon":true,"range":""},"EQ004":{"attack":3,"weapon":true,"range":""},"EQ005":{"attack":4,"weapon":true,"range":""},"EQ006":{"attack":4,"weapon":true,"range":""},"EQ007":{"attack":4,"weapon":true,"range":""},"EQ008":{"attack":6,"weapon":true,"range":""},"EQ009":{"attack":4,"weapon":true,"range":""},"EQ010":{"attack":3,"weapon":true,"range":""},"EQ011":{"attack":5,"weapon":true,"range":""},"EQ012":{"attack":5,"weapon":true,"range":""},"EQ013":{"attack":2,"weapon":true,"range":""},"EQ014":{"attack":2,"weapon":true,"range":""},"EQ015":{"attack":3,"weapon":true,"range":""},"EQ016":{"attack":5,"weapon":true,"range":""},"EQ017":{"attack":4,"weapon":true,"range":""},"EQ018":{"attack":5,"weapon":true,"range":""},"EQ019":{"attack":4,"weapon":true,"range":""},"EQ020":{"attack":6,"weapon":true,"range":""},"EQ021":{"attack":2,"weapon":true,"range":""},"EQ022":{"attack":3,"weapon":true,"range":""},"EQ023":{"attack":5,"weapon":true,"range":""},"EQ024":{"attack":3,"weapon":true,"range":""},"EQ025":{"attack":5,"weapon":true,"range":""},"EQ026":{"attack":4,"weapon":true,"range":""},"EQ027":{"attack":6,"weapon":true,"range":""},"EQ028":{"attack":5,"weapon":true,"range":""},"EQ029":{"attack":2,"weapon":true,"range":"Reach"},"EQ030":{"attack":3,"weapon":true,"range":"Reach"},"EQ031":{"attack":4,"weapon":true,"range":"Long Reach"},"EQ032":{"attack":5,"weapon":true,"range":"Reach"},"EQ033":{"attack":5,"weapon":true,"range":"Reach"},"EQ034":{"attack":4,"weapon":true,"range":"Reach"},"EQ035":{"attack":6,"weapon":true,"range":"Long Reach"},"EQ036":{"attack":5,"weapon":true,"range":"Reach"},"EQ037":{"attack":1,"weapon":true,"range":""},"EQ038":{"attack":2,"weapon":true,"range":""},"EQ039":{"attack":3,"weapon":true,"range":""},"EQ040":{"attack":3,"weapon":true,"range":""},"EQ041":{"attack":4,"weapon":true,"range":""},"EQ042":{"attack":4,"weapon":true,"range":""},"EQ043":{"attack":5,"weapon":true,"range":""},"EQ044":{"attack":5,"weapon":true,"range":""},"EQ045":{"attack":2,"weapon":true,"range":"Long Range"},"EQ046":{"attack":3,"weapon":true,"range":"Long Range"},"EQ047":{"attack":4,"weapon":true,"range":"Long Range"},"EQ048":{"attack":4,"weapon":true,"range":"Long Range"},"EQ049":{"attack":5,"weapon":true,"range":"Long Range"},"EQ050":{"attack":5,"weapon":true,"range":"Long Range"},"EQ051":{"attack":6,"weapon":true,"range":"Long Range"},"EQ052":{"attack":5,"weapon":true,"range":"Long Range"},"EQ053":{"attack":2,"weapon":true,"range":"Long Range"},"EQ054":{"attack":5,"weapon":true,"range":"Long Range"},"EQ055":{"attack":4,"weapon":true,"range":"Long Range"},"EQ056":{"attack":5,"weapon":true,"range":"Long Range"},"EQ057":{"attack":5,"weapon":true,"range":"Long Range"},"EQ058":{"attack":6,"weapon":true,"range":"Long Range"},"EQ059":{"attack":6,"weapon":true,"range":"Long Range"},"EQ060":{"attack":6,"weapon":true,"range":"Long Range"},"EQ061":{"attack":1,"weapon":true,"range":""},"EQ062":{"attack":2,"weapon":true,"range":""},"EQ063":{"attack":3,"weapon":true,"range":""},"EQ064":{"attack":3,"weapon":true,"range":""},"EQ065":{"attack":3,"weapon":true,"range":""},"EQ066":{"attack":4,"weapon":true,"range":""},"EQ067":{"attack":5,"weapon":true,"range":""},"EQ068":{"attack":5,"weapon":true,"range":""},"EQ069":{"attack":1,"weapon":true,"range":"Ranged"},"EQ070":{"attack":2,"weapon":true,"range":"Ranged"},"EQ071":{"attack":3,"weapon":true,"range":"Ranged"},"EQ072":{"attack":3,"weapon":true,"range":"Ranged"},"EQ073":{"attack":4,"weapon":true,"range":"Ranged"},"EQ074":{"attack":4,"weapon":true,"range":"Ranged"},"EQ075":{"attack":5,"weapon":true,"range":"Ranged"},"EQ076":{"attack":6,"weapon":true,"range":"Ranged"},"EQ077":{"attack":0,"weapon":false,"range":""},"EQ078":{"attack":0,"weapon":false,"range":""},"EQ079":{"attack":0,"weapon":false,"range":""},"EQ080":{"attack":0,"weapon":false,"range":""},"EQ081":{"attack":0,"weapon":false,"range":""},"EQ082":{"attack":0,"weapon":false,"range":""},"EQ083":{"attack":0,"weapon":false,"range":""},"EQ084":{"attack":0,"weapon":false,"range":""},"EQ085":{"attack":0,"weapon":false,"range":""},"EQ086":{"attack":0,"weapon":false,"range":""},"EQ087":{"attack":0,"weapon":false,"range":""},"EQ088":{"attack":0,"weapon":false,"range":""},"EQ089":{"attack":0,"weapon":false,"range":""},"EQ090":{"attack":0,"weapon":false,"range":""},"EQ091":{"attack":0,"weapon":false,"range":""},"EQ092":{"attack":0,"weapon":false,"range":""},"EQ093":{"attack":0,"weapon":false,"range":""},"EQ094":{"attack":0,"weapon":false,"range":""},"EQ095":{"attack":0,"weapon":false,"range":""},"EQ096":{"attack":0,"weapon":false,"range":""},"EQ097":{"attack":0,"weapon":false,"range":""},"EQ098":{"attack":0,"weapon":false,"range":""},"EQ099":{"attack":0,"weapon":false,"range":""},"EQ100":{"attack":0,"weapon":false,"range":""},"EQ101":{"attack":0,"weapon":false,"range":""},"EQ102":{"attack":0,"weapon":false,"range":""},"EQ103":{"attack":0,"weapon":false,"range":""},"EQ104":{"attack":0,"weapon":false,"range":""},"EQ105":{"attack":0,"weapon":false,"range":""},"EQ106":{"attack":0,"weapon":false,"range":""},"EQ107":{"attack":0,"weapon":false,"range":""},"EQ108":{"attack":0,"weapon":false,"range":""},"EQ109":{"attack":0,"weapon":false,"range":""},"EQ110":{"attack":0,"weapon":false,"range":""},"EQ111":{"attack":2,"weapon":true,"range":"Melee / Reach"},"EQ112":{"attack":3,"weapon":true,"range":"Melee"},"EQ113":{"attack":3,"weapon":true,"range":"Ranged / Long Range"},"EQ114":{"attack":4,"weapon":true,"range":"Ranged"},"EQ115":{"attack":4,"weapon":true,"range":"Melee"},"EQ116":{"attack":4,"weapon":true,"range":"Ranged"},"EQ117":{"attack":5,"weapon":true,"range":"Melee"},"EQ118":{"attack":4,"weapon":true,"range":"Melee"},"EQ119":{"attack":6,"weapon":true,"range":"Melee"},"EQ120":{"attack":6,"weapon":true,"range":"Ranged / Long Range"},"EQ121":{"attack":2,"weapon":true,"range":"Ranged"},"EQ122":{"attack":2,"weapon":true,"range":"Ranged"},"EQ123":{"attack":2,"weapon":true,"range":"Ranged"},"EQ124":{"attack":2,"weapon":true,"range":"Melee / Reach"},"EQ125":{"attack":2,"weapon":true,"range":"Ranged"},"EQ126":{"attack":2,"weapon":true,"range":"Ranged"},"EQ127":{"attack":2,"weapon":true,"range":"Ranged / Long Range"},"EQ128":{"attack":2,"weapon":true,"range":"Ranged"},"EQ129":{"attack":3,"weapon":true,"range":"Melee"},"EQ130":{"attack":3,"weapon":true,"range":"Melee"},"EQ131":{"attack":2,"weapon":true,"range":"Melee"},"EQ132":{"attack":2,"weapon":true,"range":"Melee / Reach"},"EQ133":{"attack":2,"weapon":true,"range":"Melee"},"EQ134":{"attack":2,"weapon":true,"range":"Melee"},"EQ135":{"attack":0,"weapon":false,"range":""},"EQ136":{"attack":0,"weapon":false,"range":""},"EQ137":{"attack":0,"weapon":false,"range":""},"EQ138":{"attack":0,"weapon":false,"range":""},"EQ139":{"attack":0,"weapon":false,"range":""},"EQ140":{"attack":0,"weapon":false,"range":""},"EQ141":{"attack":0,"weapon":false,"range":""},"EQ142":{"attack":0,"weapon":false,"range":""},"EQ143":{"attack":0,"weapon":false,"range":""},"EQ144":{"attack":0,"weapon":false,"range":""}};
+ const num=(x,d=0)=>Number.isFinite(Number(x))?Number(x):d;
+ const copy=x=>JSON.parse(JSON.stringify(x));
+ const body=(g,h)=>S.body(g,h);
+ const pos=(g,h)=>S.position(g,h);
+ const key=p=>p?String(p.x)+','+String(p.y):'';
+ const level=(g,h)=>Math.max(1,Math.min(16,num(g.levels?.[h],1)));
+ const live=(g,h)=>num(body(g,h)?.hp)>0;
+ const party=g=>(g.partyHeroes||[]).filter(h=>body(g,h));
+ const same=(g,a,b)=>key(pos(g,a))===key(pos(g,b));
+ const inspired=(g,h)=>S.has(body(g,h),'Inspired')||!!body(g,h)?.inspired;
+ const enc=g=>g.activeEncounter320?.token||String(g.campaign?.currentQuest||'QUEST')+':'+String(g.campaign?.day??0)+':'+String(g.campaign?.questAttempt??g.campaign?.attempt??0);
+ const equippedIds=(g,h)=>{const slots=g.equipped?.[h]||{},ids=[slots.Weapon,slots.Offhand,slots.Shield,slots.Armor,...(slots.Accessory||[])].filter(Boolean);return ids.filter(id=>equipment[id]&&!(equipment[id].weapon&&S.has(body(g,h),'Disarmed')))};
+ function runtime(g){const r=g.heroAbilityRuntime3362??={};for(const k of ['round','quest','turn','buffs','counters','flags'])r[k]??={};return r}
+ function breakdown(g,h,piece){
+  const b=body(g,h),printed=H.get(h,level(g,h));if(!b||!printed)return {attackValue:NaN,breakdown:{},error:'Unknown Hero state.'};
+  const R=num(g.round),L=level(g,h),ids=equippedIds(g,h),eq=id=>ids.includes(id),p=pos(g,h),here=g.tiles?.[key(p)]||{},to=g.tiles?.[piece?.key]||here;
+  const ranged=ids.some(id=>id===g.equipped?.[h]?.Weapon&&/ranged|long range/i.test(equipment[id].range||''));
+  const values={base:num(printed.attack),equipment:ids.reduce((sum,id)=>sum+num(equipment[id].attack),0),conditions:0,pending:0,progression:0,weapon:0,location:0,enemyEffects:0,relic:0};
+  // Snapshot passive status values before attackEffects consumes conditions.
+  values.conditions=Number(inspired(g,h))-Number(S.has(b,'Weakened'))+num(S.attackModifier(b));
+  const wasHidden=S.has(b,'Hidden'),wasStaggered=S.has(b,'Staggered');
+  const allyHere=party(g).some(x=>x!==h&&live(g,x)&&same(g,x,h));
+  const token=b.statusActivation33627?.start||M.turn(g,h);
+  const status=S.attackEffects(b,{round:R,token,alliedHere:allyHere,targetTraits:''});
+  values.conditions+=num(status.bonus)-Number(wasStaggered);if(wasStaggered)S.remove(b,'Staggered');
+  // Generic next-Attack bonuses are consumed exactly once, before a later stat read.
+  values.pending+=num(b.nextAttackBonus);b.nextAttackBonus=0;
+  if(num(b.cassianAttackBuffUntilRound,-1)>=R)values.pending++;
+  if(h==='Garruk'){values.pending+=num(b.turnAttackBonus);if(num(b.avatarCardUntilRound33611,-1)>=R)values.pending+=3}
+  if(h==='Aldric'){values.pending+=num(g.divineBlessing_Aldric);g.divineBlessing_Aldric=0}
+  if(h==='Lyra'){values.pending+=num(g.divineBlessing_Lyra);g.divineBlessing_Lyra=0}
+  if(h==='Seraphine'){values.pending+=num(b.blessedAttack);b.blessedAttack=0}
+  if(h==='Mira')values.pending+=num(Healing?.takeRocketBootsBonus(g,h));
+  const es=b.equipmentLoot33612??={},moved=es.moveRound===R;
+  const mark=(name,scope='round')=>{const field=name+':'+scope,value=scope==='round'?R:enc(g);if(es[field]===value)return false;es[field]=value;return true};
+  const whetstone=Math.max(num(b.whetstoneBonus),num(es.whetstoneBonus)>0?1:0);
+  values.pending+=whetstone;b.whetstoneBonus=0;es.whetstoneBonus=0;
+  // These printed weapon triggers apply to an Attack, without requiring an Enemy.
+  if(eq('EQ001')&&es.eq001Enc!==enc(g)){values.weapon++;es.eq001Enc=enc(g)}
+  if(eq('EQ014')&&es.cleavingReadyRound===R){values.weapon++;delete es.cleavingReadyRound}
+  if(eq('EQ037')&&R===1&&mark('eq037','enc'))values.weapon+=2;
+  if(eq('EQ046')&&!moved)values.weapon++;
+  if(eq('EQ056')&&!moved)values.weapon+=2;
+  if(eq('EQ064')&&es.chargedFocusRound===R){values.weapon++;delete es.chargedFocusRound}
+  if(eq('EQ104')&&ranged&&mark('eq104'))values.weapon++;
+  if(eq('EQ107')&&es.vanguardRound===R){values.weapon+=2;delete es.vanguardRound}
+  if(eq('EQ118')&&wasHidden&&mark('eq118'))values.weapon+=3;
+  if(eq('EQ124')&&!moved&&!ranged&&mark('eq124'))values.weapon++;
+  if(eq('EQ126')&&moved&&mark('eq126'))values.weapon++;
+  if(eq('EQ127')&&!moved&&mark('eq127'))values.weapon++;
+  if(eq('EQ130')&&num(b.hp)<=S.maxHp(g,h)/2&&mark('eq130'))values.weapon++;
+  if(eq('EQ143')&&es.tempoRound===R&&!ranged){values.weapon++;delete es.tempoRound}
+  if(eq('EQ119')){const ember=g.equipmentAutoHit33613?.lastEmber?.[h];if(ember&&R<=num(ember.expiresRound)){values.weapon+=3;delete g.equipmentAutoHit33613.lastEmber[h]}}
+  if(eq('EQ044')){const m=M.hero(g,h),encounter=M.encounter(g);if(m.nightFirstEncounter!==encounter){values.weapon+=2;m.nightFirstEncounter=encounter}}
+  const rt=runtime(g),k=name=>h+'::'+name,turn=String(R)+':'+h+':'+num(rt.counters['turn:'+h]);
+  values.progression+=num(rt.buffs[k('tempAttack')]);
+  if(h==='Garruk'){
+   values.progression+=num(rt.buffs[k('Bloodrage')]);delete rt.buffs[k('Bloodrage')];
+   if(L>=3&&num(b.hp)<=S.maxHp(g,h)/2&&rt.turn[k('Pain into Power')]!==turn){values.progression++;rt.turn[k('Pain into Power')]=turn}
+   if(rt.buffs[k('Avatar of Fury')])values.progression+=2;
+   if(rt.buffs[k('Unchained Rage')])values.progression+=3;
+   if(rt.buffs[k("Titan's Rage")]===R)values.progression+=4;
+   if(rt.buffs[k('Unbreakable Rage')]===R)values.progression+=5;
+   if(rt.buffs[k('Warpath Attack')]){values.progression++;delete rt.buffs[k('Warpath Attack')]}
+  }
+  if(h==='Kael'){
+   if(L>=9&&b.movedTurn)values.progression++;
+   if(L>=11&&num(rt.counters[k('movesTurn')])>=2)values.progression+=2;
+  }
+  if(h==='Malachar'&&rt.buffs[k('Elemental Apotheosis')])values.progression+=2;
+  if(h==='Lucien'&&rt.buffs[k('Uncatchable Legend')]===R&&num(rt.counters[k('Uncatchable attacks')])<3){values.progression++;rt.counters[k('Uncatchable attacks')]=num(rt.counters[k('Uncatchable attacks')])+1}
+  if(party(g).includes('Asha')&&level(g,'Asha')>=2&&num(g.asc329?.totem?.[key(p)])>0&&rt.round[k('Totemic Presence Attack')]!==R){values.progression++;rt.round[k('Totemic Presence Attack')]=R}
+  const progression=g.campaign?.levelRuntime3360;
+  const levelState=!progression?.quest||progression.quest===g.campaign?.currentQuest?progression?.hero?.[h]:null;
+  const lb=levelState?.buff||{};
+  if(h==='Thorne'&&L>=15&&num(lb.avatarUntilRound,-1)>=R)values.progression+=3;
+  if(h==='Garruk'&&L>=16&&num(lb.titanUntilRound,-1)>=R)values.progression+=5;
+  for(const [who,name] of [['Garruk','bloodMomentum'],['Kael','flowingStorm'],['Rowan','trailblazer']])if(h===who&&L>=13&&num(lb[name])){values.progression+=num(lb[name]);lb[name]=0}
+  if(level(g,'Cassian')>=14&&party(g).filter(x=>inspired(g,x)).length>=3&&inspired(g,h))values.progression++;
+  const named=new Map();for(const e of g.enemyRules1074?.effects||[]){if(e.type!=='buff'||e.targetId!==h||e.stat!=='attack'||e.versusHeroId)continue;if(['round','phase'].includes(e.duration)&&num(e.round)!==R)continue;named.set(e.stackingKey||e.ability,num(e.amount))}values.enemyEffects=[...named.values()].reduce((sum,x)=>sum+x,0);
+  if(ranged){if(here.id==='L002'||to.id==='L002')values.location--;if(here.id==='L003'||to.id==='L003')values.location++}
+  const bannerBearer=party(g).find(x=>live(g,x)&&same(g,x,h)&&(g.inventory?.[x]||[]).some(item=>item.id==='LT142'&&num(item.qty)>0));
+  if(bannerBearer&&num(g.relicQuest3304?.bannerUsed?.[h],-1)!==R){values.relic++;g.relicQuest3304??={};g.relicQuest3304.bannerUsed??={};g.relicQuest3304.bannerUsed[h]=R}
+  return {attackValue:Math.max(0,Object.values(values).reduce((sum,x)=>sum+x,0)),breakdown:values,ranged};
+ }
+ function resolve(g,h,piece){return breakdown(g,h,piece)}
+ function preview(g,h,piece){return breakdown(copy(g),h,piece?copy(piece):piece)}
+ function attackValue(g,h,piece){return preview(g,h,piece).attackValue}
+ return Object.freeze({version:'10.74',equipment:Object.freeze(equipment),attackValue,preview,resolve});
+});

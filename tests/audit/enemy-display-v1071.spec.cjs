@@ -82,7 +82,11 @@ test('Original Location enemy rows hide scrollbar chrome while retaining scrolli
  await expect(hudRanged).toContainText('Ranged · Range 1');await hudRanged.click();await expect(panel.locator('.enemyBehaviorList1072 li')).toHaveText(behavior.archer);
  await panel.press('Escape');await expect(hudRanged).toBeFocused();
 
- await page.setViewportSize({width:375,height:812});await centerTile(page,tile);await list.evaluate(el=>el.scrollTop=0);await assertOriginalRows(tile);
+ await page.setViewportSize({width:375,height:812});
+ // Phones start at the Hero's Location scene; the minimap opens the retained
+ // full map where these original enemy rows and scroll behavior still apply.
+ await page.locator('#phoneMiniMap1074').click();
+ await centerTile(page,tile);await list.evaluate(el=>el.scrollTop=0);await assertOriginalRows(tile);
  await page.screenshot({path:testInfo.outputPath('map-mobile.png')});await tile.screenshot({path:testInfo.outputPath('tile-mobile.png')});
  await swipeList(page,list);await expect.poll(()=>list.evaluate(el=>el.scrollTop)).toBeGreaterThan(0);
  await shaman.click();await expect(panel.locator('.enemyBehaviorList1072 li')).toHaveText(behavior.shaman);await assertPanelBounds(panel,375,812);

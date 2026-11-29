@@ -14,7 +14,7 @@ function chassis(){
 function catalogs(){
  chassis();
  for(const list of [ALDRIC_CARDS,LYRA_CARDS,SERAPHINE_CARDS,...Object.values(HERO_RUNTIME_CARDS)])patchCards(list);
- for(const row of enemies){const old=ENEMY_WORKBOOK_320[row.id];if(old)Object.assign(old,row)}
+ for(const row of (globalThis.ascEnemyCatalog1074?.rows||enemies)){const old=ENEMY_WORKBOOK_320[row.id];if(old)Object.assign(old,row,{attackText:String(row.attack),attack:Number(String(row.attack).split('/')[0])||0,enemyType:row.type||old.enemyType,behavior:row.profile||old.behavior})}
  if(globalThis.ascLocationText33614?.L196)Object.assign(globalThis.ascLocationText33614.L196,location196);
  for(const t of LOCS)if(t.id==='L196')Object.assign(t,location196);
  const table=WORKBOOK_DATABASE['Hero Deck Cards'];for(const row of table||[]){const c=byId.get(row['Card ID']);if(c)Object.assign(row,{'Copies':c.copies,'Cost':c.cost,'Category':c.category,'Target Range':c.range,'Target':c.target,'Traits':c.traits,'Keywords':c.keywords,'Rules Text':c.rules})}

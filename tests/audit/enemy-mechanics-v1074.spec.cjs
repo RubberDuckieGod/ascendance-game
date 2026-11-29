@@ -1,0 +1,598 @@
+const {test,expect}=require('@playwright/test');
+const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),net=require('node:net');
+const {spawn}=require('node:child_process'),{once}=require('node:events');
+
+// These are real browser consumers of the v10.59 source contracts. The pure
+// Enemy suites record printed-clause coverage; this smaller suite tests integration
+// with actual Hero Actions, reactions, room authority, phase jobs, and saves.
+let server;
+test.beforeAll(async()=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-enemies1074-'));
+ const port=await new Promise((resolve,reject)=>{const listener=net.createServer();listener.on('error',reject);listener.listen(0,'127.0.0.1',()=>{const p=listener.address().port;listener.close(()=>resolve(p))})});
+ const child=spawn(process.execPath,['server.js'],{cwd:path.resolve(__dirname,'../..'),env:{...process.env,PORT:String(port),ASCENDANCE_DATA_DIR:dir},stdio:['ignore','pipe','pipe']});
+ let output='';for(const stream of [child.stdout,child.stderr])stream.on('data',data=>output=(output+data).slice(-24000));
+ const url='http://127.0.0.1:'+port+'/';
+ await expect.poll(async()=>{if(child.exitCode!==null)throw Error(output);try{return(await fetch(url+'health')).ok}catch{return false}},{timeout:15000}).toBe(true);
+ server={dir,url,output:()=>output,close:async()=>{if(child.exitCode===null){const ended=once(child,'exit');child.kill('SIGTERM');await ended}fs.rmSync(dir,{recursive:true,force:true})}};
+});
+test.afterAll(async()=>{await server?.close()});
+
+async function open(page){
+ page.on('dialog',dialog=>dialog.type()==='prompt'?dialog.accept('1'):dialog.dismiss());
+ await page.goto(server.url,{waitUntil:'domcontentloaded'});
+ await page.waitForFunction(()=>window.ascEnemyRuntime1074?.ready()&&window.ascStatus33627?.ready()&&window.ascPhaseSync33625?.ready());
+ await observe(page);
+}
+async function observe(page){
+ await page.evaluate(()=>{
+  window.enemyAudit1074={attacks:[],activations:[],reactions:[],commands:[],packets:[],sent:[],objectiveTrace:[]};
+  const objectiveState=game=>game?.campaign?.currentQuest==='Q030'?{actions:game.lyra?.actions,objectives:Object.fromEntries(Object.entries(game.campaign.c34Quest?.objectives||{}).map(([id,o])=>[id,o.hp]))}:null;
+  const traceObjective=(direction,message)=>{const local=objectiveState(g),wire=objectiveState(message.data?.state?.game||message.data?.game);if((local||wire)&&['STATE','GAME_PATCH_3322','TURN_COMMAND','TURN_COMMAND_ACK','TURN_STATE','ROOM_STATE','GAME_PATCH_REJECTED_3322'].includes(message.type))enemyAudit1074.objectiveTrace.push({direction,type:message.type,id:message.data?.id,revision:message.revision,baseRevision:message.data?.baseRevision,op:message.data?.op,delta:message.data?.delta,local,wire})};
+  const activate=ascEnemyWorld1074.activationStart;ascEnemyWorld1074.activationStart=function(game,enemy){enemyAudit1074.activations.push({enemy:enemyId322(enemy),uid:enemy.roomEnemyId3301||enemy.enemyUid1074,round:game.round,phase:game.phase});return activate.apply(this,arguments)};
+  const reaction=spendExtraReaction;spendExtraReaction=function(hero,card){const before=heroActionCount(hero),out=reaction.apply(this,arguments),body=runtimeHeroState(hero);enemyAudit1074.reactions.push({hero,id:card.id,accepted:!!out,before,after:heroActionCount(hero),inHand:body.hand.some(c=>c.uid===card.uid),inDiscard:body.discard.some(c=>c.uid===card.uid)});return out};
+  const receive=mpHandleMessage;mpHandleMessage=function(message){enemyAudit1074.packets.push(message);traceObjective('receive',message);return receive.apply(this,arguments)};
+  const send=WebSocket.prototype.send;WebSocket.prototype.send=function(text){try{const message=JSON.parse(text);traceObjective('send',message);if(['ROUND_RESOLVE_RESULT','ENEMY_ACTIVATION_RESULT1074'].includes(message.type))enemyAudit1074.sent.push(message);if(['COMBAT_COMMAND','HERO_COMMAND'].includes(message.type))enemyAudit1074.commands.push({message,stack:new Error('actual command dispatch').stack})}catch{}return send.apply(this,arguments)};
+  for(const [name,hero]of [['runtimeHeroReactionWindow',null],['lyraDeclaredReactionWindow','Lyra'],['reactionWindow','Aldric']]){
+   const original=window[name];if(typeof original!=='function')continue;
+   window[name]=function(enemy,target){const location=findE(enemy);enemyAudit1074.attacks.push({enemy:enemyId322(enemy),uid:enemy.roomEnemyId3301||enemy.enemyUid1074,hero:hero||target?.id,key:location?location.x+','+location.y:null,round:g.round,...(name==='runtimeHeroReactionWindow'?{die:Number(arguments[2]),attackValue:Number(arguments[3]),rawDamage:Number(arguments[4])}:{})});
+    const gate=enemyAudit1074.pauseKing&&enemyId322(enemy)==='E032'?'kingGate':enemyAudit1074.pauseEnemy===enemyId322(enemy)?'enemyGate':null;
+    if(gate&&!enemyAudit1074[gate]){
+     const self=this,args=arguments;
+     return new Promise((resolve,reject)=>{enemyAudit1074[gate]={paused:true,release:async()=>{try{resolve(await original.apply(self,args))}catch(error){reject(error)}}}});
+    }
+    return original.apply(this,arguments)};
+  }
+ });
+}
+function fixture(options={}){
+ const party=options.party||['Mira','Lyra'],actor=options.actor||party[0];
+ init(options.quest||'Q003',party);
+ const base=g.tiles['0,0'];Object.assign(base,{id:'L003',name:'Enemy rules road',terrain:'Road',enemies:[],visited:true,firstVisitUsed:true,firstVisitTriggered:true,enc:false,traits:[],special:'None.',ongoing:'None.',reveal:'None.'});
+ g.tiles={};
+ for(let x=-2;x<=3;x++)g.tiles[x+',0']={...structuredClone(base),name:'Enemy rules road '+x,edges:{W:x>-2,E:x<3}};
+ for(const [key,patch]of Object.entries(options.tiles||{}))Object.assign(g.tiles[key],patch);
+ g.round=3;g.phase='Hero Phase';g.activeHero=actor;g.actions=3;g.hero={x:0,y:0};g.conditions=[];
+ g.asc329={bone:{},totem:{},used:{},turn:{},round:{}};g.heroCreatedPieces3294=[];g.heroCreatedPiecesMigrated3294=true;
+ g.campaign.q003={watchtowerRevealed:false,spawned:false,beaconLit:false,emptyRounds:0,resolved:false};
+ if(options.questState)Object.assign(g.campaign,structuredClone(options.questState));
+ if(options.q030History)ascEnemyWorld1074.state(g).q030=structuredClone(options.q030History);
+ if(options.partyQuestItems)g.partyQuestItems=structuredClone(options.partyQuestItems);
+ for(const hero of party){
+  const body=ascStatusRules33627.body(g,hero),placement=options.heroes?.[hero]||{},point=(placement.key||'0,0').split(',').map(Number);
+  // High Health is fixture isolation for repeated boss attacks, not an override
+  // of printed Hero stats or an assertion that ordinary Heroes have this Health.
+  Object.assign(body,{actions:options.turnActions?.[hero]??3,hp:80,maxHp:80,conditions:[],stealth:false,...placement});delete body.key;
+  if(hero==='Aldric')g.hero={x:point[0],y:point[1]};else Object.assign(body,{x:point[0],y:point[1]});
+  g.levels[hero]=1;g.xp[hero]=0;g.equipped[hero]={Weapon:null,Offhand:null,Armor:null,Accessory:[]};g.inventory[hero]=[];
+  const zones=hero==='Aldric'?[g.heroHand,g.heroDeck,g.heroDiscard]:hero==='Lyra'?[g.lyraHand,g.lyraDeck,g.lyraDiscard]:hero==='Seraphine'?[g.seraphineHand,g.seraphineDeck,g.seraphineDiscard]:[body.hand,body.deck,body.discard];
+  const source=zones.flat(),cards=(options.cards?.[hero]||[]).map(id=>{const card=source.find(c=>c.id===id||c.name===id);if(!card)throw Error('Missing printed reaction card '+id);return card});
+  for(const zone of zones)zone.splice(0);
+  zones[0].push(...cards);
+  // A real non-Reaction card prevents the production empty-deck repair from
+  // replacing the deliberately controlled hand with a random opening hand.
+  const control=source.find(card=>card.speed!=='Reaction'&&card.category!=='Reaction'&&!cards.includes(card));if(control)zones[1].push(control);
+ }
+ for(const [index,spec]of (options.enemies||[]).entries()){
+  const enemy=encounterEnemy320(spec.id);Object.assign(enemy,structuredClone(spec.patch||{}));enemy.enemyUid1074='fixture-'+spec.id+'-'+index;
+  g.tiles[spec.key||'0,0'].enemies.push(enemy);
+ }
+ // These optional starting effects use the real sourced rule hook. Dedicated
+ // phase tests above/below verify how the Enemy earns them during an Attack.
+ for(const effect of options.priorEnemyDamage||[]){const enemy=Object.values(g.tiles).flatMap(t=>t.enemies).find(e=>enemyId322(e)===effect.id);ascEnemyWorld1074.run(g,enemy,'afterDamage',[ascEnemyWorld1074.normalHero(g,effect.hero),effect.amount]);if(effect.sourceDefeated)for(const t of Object.values(g.tiles))t.enemies=t.enemies.filter(e=>e!==enemy)}
+ for(const piece of options.enemyPieces||[])ascEnemyWorld1074.apply(g,{type:'piece',...piece});
+ g.gold=0;g.heroKills3259={};
+ lobbyClose();render();
+ const save=serializableGameState();save.adventureStarted32723=true;save.game.adventureStarted32723=true;
+ save.game.roomAuthority3300={version:'3.36.21',round:3,phase:'Hero Phase',turnHero:actor,started:Object.fromEntries(party.map(h=>[h,h===actor||Object.hasOwn(options.turnActions||{},h)])),actions:Object.fromEntries(party.map(h=>[h,options.turnActions?.[h]??(h===actor?3:0)])),startSeqByHero:Object.fromEntries(party.map(h=>[h,h===actor||Object.hasOwn(options.turnActions||{},h)?1:0])),passed:Object.fromEntries(party.map(h=>[h,false])),activationSeq:1,seq:4};
+ save.explorationAuthority3305={version:'3.30.7',seq:1,pendingByHero:{}};
+ return {save,party,actor};
+}
+async function setup(browser,options={},multi=false){
+ const contexts=[],pages=[];
+ for(let i=0;i<(multi?2:1);i++){const context=await browser.newContext();contexts.push(context);const page=await context.newPage();pages.push(page);await open(page)}
+ const code='ENEMY1074'+Date.now()+Math.floor(Math.random()*100000),{save,party,actor}=await pages[0].evaluate(fixture,options);
+ if(multi){
+  fs.writeFileSync(path.join(server.dir,code+'.json'),JSON.stringify({room:code,state:save}));
+  for(let i=0;i<2;i++){await pages[i].evaluate(({code,hero})=>{lobbySetMultiplayerControls('remote',code,hero);mpConnect()},{code,hero:party[i]});await pages[i].waitForFunction(()=>mpJoinReady&&mpConnected()&&document.body.dataset.ascAdventureActive==='1')}
+  await pages[0].waitForFunction(hero=>ascRoomTurn33618.state()?.turnHero===hero,actor);
+ }else await pages[0].evaluate(hero=>{lobbySetMultiplayerControls('local','LOCALENEMIES1074',hero);g.activeHero=hero;render()},actor);
+ return {pages,contexts,code,party,actor,multi,close:async()=>{
+  const snapshots=await Promise.allSettled(pages.map(page=>page.evaluate(()=>({round:g?.round,phase:g?.phase,authority:g?.roomAuthority3300,heroes:Object.fromEntries(partyHeroes().map(h=>[h,{...ascStatusRules33627.body(g,h),hand:undefined,deck:undefined,discard:undefined}])),enemies:Object.entries(g?.tiles||{}).flatMap(([key,t])=>(t.enemies||[]).map(enemy=>({key,...enemy}))),rules:g?.enemyRules1074,audit:{attacks:enemyAudit1074.attacks,activations:enemyAudit1074.activations,objectiveTrace:enemyAudit1074.objectiveTrace,messages:enemyAudit1074.packets.map(m=>({type:m.type,id:m.data?.id,op:m.data?.op,error:m.data?.error,reason:m.data?.reason,token:m.data?.token,duplicate:m.data?.duplicate,changedFields:m.data?.changedFields})),packets:enemyAudit1074.packets.slice(-8)},log:document.querySelector('#log')?.innerText.slice(-6000)}))));
+  await test.info().attach('browser-consumer-final-state',{body:JSON.stringify(snapshots,null,2),contentType:'application/json'});
+  const commands=await Promise.allSettled(pages.map(page=>page.evaluate(()=>enemyAudit1074.commands)));await test.info().attach('actual-gameplay-commands',{body:JSON.stringify(commands,null,2),contentType:'application/json'});
+  await Promise.allSettled(contexts.map(context=>context.close()));
+ }};
+}
+async function claim(room,hero){
+ const page=room.pages[room.multi?room.party.indexOf(hero):0];
+ if(room.multi){await page.evaluate(()=>ascRoomTurn33618.claim());await page.waitForFunction(hero=>ascRoomTurn33618.state()?.turnHero===hero,hero)}
+ else await page.evaluate(hero=>{g.activeHero=hero;render()},hero);
+ return page;
+}
+async function finishRound(room){
+ const next=await room.pages[0].evaluate(()=>g.round+1);
+ if(room.multi){const current=await room.pages[0].evaluate(()=>ascRoomTurn33618.state()?.turnHero),order=[...(current?[current]:[]),...room.party.filter(hero=>hero!==current)];for(const hero of order){if(await room.pages[0].evaluate(hero=>ascRoomTurn33618.state()?.passed?.[hero]===true,hero))continue;const page=await claim(room,hero);await page.evaluate(()=>ascRoomTurn33618.end())}}
+ else await room.pages[0].evaluate(()=>endTurn());
+ for(const page of room.pages)await page.waitForFunction(round=>g.round===round&&g.phase==='Hero Phase',next,{timeout:20000});
+ if(room.multi)await room.pages[0].waitForFunction(round=>enemyAudit1074.packets.some(message=>message.type==='ROUND_RESOLVE_ACK'&&message.data?.toRound===round),next);
+ return next;
+}
+async function canonical(page){
+ const at=await page.evaluate(()=>{const at=enemyAudit1074.packets.length;mpSend('REQUEST_STATE',{});return at});
+ await page.waitForFunction(at=>enemyAudit1074.packets.slice(at).some(message=>message.type==='ROOM_STATE'),at);
+ return page.evaluate(at=>enemyAudit1074.packets.slice(at).find(message=>message.type==='ROOM_STATE').data.game,at);
+}
+async function reload(room,index=0){
+ const page=room.pages[index];
+ if(!room.multi){await page.evaluate(()=>{applySerializedGameState(serializableGameState());render()});return}
+ const hero=room.party[index],resume=await page.evaluate(hero=>ascRoomTurn33618.state()?.turnHero===hero,hero);
+ await page.reload({waitUntil:'domcontentloaded'});await page.waitForFunction(()=>window.ascEnemyRuntime1074?.ready()&&window.ascPhaseSync33625?.ready());await observe(page);
+ await page.evaluate(({code,hero})=>{lobbySetMultiplayerControls('remote',code,hero);if(!mpConnected())mpConnect()},{code:room.code,hero:room.party[index]});
+ await page.waitForFunction(()=>mpJoinReady&&mpConnected()&&document.body.dataset.ascAdventureActive==='1');
+ await canonical(page);
+ if(resume)await claim(room,hero);
+}
+function state(){
+ return {round:g.round,phase:g.phase,heroes:Object.fromEntries(partyHeroes().map(hero=>{const body=ascStatusRules33627.body(g,hero);return [hero,{hp:body.hp,conditions:structuredClone(body.conditions||[]),pos:heroPos(hero),actions:heroActionCount(hero)}]})),enemies:Object.entries(g.tiles).flatMap(([key,tile])=>(tile.enemies||[]).map(enemy=>({id:enemyId322(enemy),uid:enemy.roomEnemyId3301||enemy.enemyUid1074,key,hp:enemy.hp,conditions:structuredClone(enemy.conditions||[]),state:structuredClone(enemy.enemyState1074||{})}))),rules:structuredClone(g.enemyRules1074||{}),xp:structuredClone(g.xp),gold:g.gold};
+}
+async function evidence(info,room,contracts){
+ await info.attach('printed-enemy-consumer-contracts',{body:JSON.stringify({mode:room.multi?'two real clients':'single player',source:await room.pages[0].evaluate(()=>ascEnemyCatalog1074.source),contracts,measured:await room.pages[0].evaluate(state),attacks:await room.pages[0].evaluate(()=>enemyAudit1074.attacks),activations:await room.pages[0].evaluate(()=>enemyAudit1074.activations)},null,2),contentType:'application/json'});
+}
+
+for(const multi of [false,true])test(`${multi?'Two clients':'Solo'}: E013 flanking chooses the isolated lower-Armor Hero instead of the nearest Hero`,async({browser},info)=>{
+ const room=await setup(browser,{heroes:{Mira:{key:'-1,0'},Lyra:{key:'2,0'}},enemies:[{id:'E013',key:'0,0'}]},multi);
+ try{
+  await finishRound(room);
+  const attacks=await room.pages[0].evaluate(()=>enemyAudit1074.attacks.filter(attack=>attack.enemy==='E013'));
+  expect(attacks).toHaveLength(1);expect(attacks[0]).toMatchObject({hero:'Lyra',key:'2,0'});
+  for(const page of room.pages)expect(await page.evaluate(()=>({mira:runtimeHeroState('Mira').hp,lyra:g.lyra.hp}))).toMatchObject({mira:80});
+  expect(await room.pages[0].evaluate(()=>g.lyra.hp)).toBeLessThan(80);
+  await evidence(info,room,[{enemy:'E013',clauses:['isolated/low-Armor target preference','movement before actual Attack']}]);
+ }finally{await room.close()}
+});
+
+for(const multi of [false,true])test(`${multi?'Two clients':'Solo'}: E019 creates an attackable 5 HP Totem, heals allies, and loses that healing after its destruction`,async({browser},info)=>{
+ const room=await setup(browser,{party:['Lyra','Mira'],heroes:{Lyra:{hp:70}},enemies:[{id:'E019'},{id:'E001',patch:{hp:2,conditions:['Rooted','Stunned']}}]},multi);
+ try{
+  await finishRound(room);
+  const totems=page=>page.evaluate(()=>g.enemyRules1074.pieces.filter(piece=>piece.kind==='TribalTotem').map(({id,key,hp,armor})=>({id,key,hp,armor})));
+  for(const page of room.pages)expect(await totems(page)).toEqual([{id:expect.any(String),key:'0,0',hp:5,armor:0}]);
+  await finishRound(room);
+  for(const page of room.pages)expect(await page.evaluate(()=>g.tiles['0,0'].enemies.find(enemy=>enemyId322(enemy)==='E001').hp)).toBe(3);
+  const actor=await claim(room,'Lyra'),piece=(await totems(actor))[0],before=await actor.evaluate(()=>({xp:structuredClone(g.xp),gold:g.gold}));
+  const attackPiece=actor.locator('[data-enemy-action1074="attackPiece"]').filter({hasText:'Totem'});
+  await expect(attackPiece).toHaveCount(1);await attackPiece.click();
+  for(const page of room.pages){await expect.poll(async()=> (await totems(page))[0]?.hp).toBeLessThan(5);expect((await totems(page))[0].id).toBe(piece.id);expect(await page.evaluate(()=>heroActionCount('Lyra'))).toBe(2)}
+  await attackPiece.click();
+  for(const page of room.pages){await expect.poll(()=>totems(page)).toEqual([]);expect(await page.evaluate(()=>heroActionCount('Lyra'))).toBe(1);expect(await page.evaluate(()=>({xp:structuredClone(g.xp),gold:g.gold}))).toEqual(before)}
+  await reload(room,room.multi?1:0);await finishRound(room);
+  for(const page of room.pages){expect(await totems(page)).toEqual([]);expect(await page.evaluate(()=>g.tiles['0,0'].enemies.find(enemy=>enemyId322(enemy)==='E001').hp)).toBe(3)}
+  await evidence(info,room,[{enemy:'E019',clauses:['Totem of the Tribe creates one stationary 5 Health / 0 Armor hostile piece','existing Totem heals Goblins 1 at World Phase start','actual attack-piece UI spends Actions and removes destroyed piece','destroyed Totem does not return or heal after save/rejoin']}]);
+ }finally{await room.close()}
+});
+
+for(const multi of [false,true])test(`${multi?'Two clients':'Solo'}: E032 crossing 14 Health activates immediately once, then twice per phase, with one recurring summon per round`,async({browser},info)=>{
+ const room=await setup(browser,{party:['Lyra','Mira'],tiles:{'0,0':{id:'L021',name:'Goblin Throne Room'}},enemies:[{id:'E032',patch:{hp:15,armor:0}}]},multi);
+ try{
+  const actor=room.pages[0],count=()=>actor.evaluate(()=>enemyAudit1074.activations.filter(item=>item.enemy==='E032').length);
+  actor.removeAllListeners('dialog');actor.on('dialog',dialog=>{if(dialog.type()!=='prompt')return dialog.dismiss();const line=dialog.message().split('\n').find(line=>line.includes('Goblin King')),index=line?.match(/^\s*(\d+)[.)]/)?.[1]||'1';return dialog.accept(index)});
+  if(multi)await actor.evaluate(()=>{enemyAudit1074.pauseKing=true});
+  await actor.locator('#attack').click();
+  await expect.poll(count).toBe(1);
+  if(multi){
+   await actor.waitForFunction(()=>enemyAudit1074.kingGate?.paused);
+   // The worker intentionally suppresses ordinary client sends. Raw read-only
+   // requests model replies already in flight when the job obtained its lock.
+   const staged=await actor.evaluate(state),at=await actor.evaluate(()=>{const at=enemyAudit1074.packets.length;for(const type of ['REQUEST_STATE','REQUEST_HERO_STATE','REQUEST_COMBAT_STATE'])mpSocket.send(JSON.stringify({type,room:mpRoom,from:mpRole,data:{}}));return at});
+   await actor.waitForFunction(at=>['ROOM_STATE','HERO_STATE','COMBAT_STATE'].every(type=>enemyAudit1074.packets.slice(at).some(message=>message.type===type)),at);
+   expect(await actor.evaluate(state)).toEqual(staged);
+   await actor.evaluate(()=>enemyAudit1074.kingGate.release());
+   await actor.waitForFunction(()=>enemyAudit1074.packets.some(message=>message.type==='ENEMY_ACTIVATION_ACK1074'),null,{timeout:10000});
+  }
+  for(const page of room.pages)await expect.poll(()=>page.evaluate(()=>{const enemy=g.tiles['0,0'].enemies.find(enemy=>enemyId322(enemy)==='E032');return {hp:enemy.hp,lastStand:enemy.enemyState1074.lastStand}})).toEqual({hp:11,lastStand:true});
+  if(multi){
+   const committed=await actor.evaluate(state),at=await actor.evaluate(()=>{const message=enemyAudit1074.sent.find(m=>m.type==='ENEMY_ACTIVATION_RESULT1074');if(!message)throw Error('Missing actual immediate activation result');const at=enemyAudit1074.packets.length;mpSend(message.type,message.data);return at});
+   await actor.waitForFunction(at=>enemyAudit1074.packets.slice(at).some(m=>m.type==='ENEMY_ACTIVATION_ACK1074'&&m.data?.duplicate),at);
+   await canonical(actor);expect(await actor.evaluate(state)).toEqual(committed);expect(await count()).toBe(1);
+  }
+  // Crushing Command may move the attacking Hero. Return through the actual
+  // Move consumer before the next Attack, preserving the earned Last Stand.
+  if(await actor.evaluate(()=>g.lyra.x!==0||g.lyra.y!==0))await actor.evaluate(()=>moveLyra(0,0));
+  await actor.locator('#attack').click();
+  await expect.poll(()=>actor.evaluate(()=>g.tiles['0,0'].enemies.find(enemy=>enemyId322(enemy)==='E032').hp)).toBe(7);
+  expect(await count()).toBe(1);
+  const goblins=page=>page.evaluate(()=>Object.values(g.tiles).flatMap(tile=>tile.enemies).filter(enemy=>['E001','E002'].includes(enemyId322(enemy))).length);
+  for(const page of room.pages)expect(await goblins(page)).toBe(1);
+  await finishRound(room);
+  expect(await count()).toBe(3);
+  for(const page of room.pages){expect(await goblins(page)).toBe(1);expect(await page.evaluate(()=>Object.entries(g.tiles).find(([,tile])=>tile.enemies.some(enemy=>enemyId322(enemy)==='E032'))[0])).toBe('0,0')}
+  await finishRound(room);
+  expect(await count()).toBe(5);
+  for(const page of room.pages)expect(await goblins(page)).toBe(2);
+  await evidence(info,room,[{enemy:'E032',clauses:['crossing 14 Health triggers one immediate real activation','further Hero damage does not retrigger threshold','Last Stand grants two later activations per phase','King stays in Throne Room','Call the Horde triggers once per round across multiple activations and recurs next round',...(multi?['concurrent real room/Hero/Enemy read replies cannot replace an in-progress immediate activation','replayed completed immediate-activation result is acknowledged without repeated damage or summons']:[])]}]);
+ }finally{await room.close()}
+});
+
+function chainFixture(prior,core=false){return {quest:'Q030',party:['Lyra','Mira'],partyQuestItems:core?['LT168']:[],tiles:{'0,0':{id:'L109',name:'Chain Relay Chamber'}},q030History:{destroyed:Array.from({length:prior},(_,i)=>'L109#'+i),swings:Object.fromEntries(Array.from({length:prior},(_,i)=>[i+1,{status:'resolved'}])),coreUsed:false,historyOrigin:'explicit-fixture-history'},questState:{c34Quest:{id:'Q030',resolved:false,counters:{},flags:{},objectives:Object.fromEntries([0,1,2].map(i=>['L109#'+i,{loc:'L109',hp:i<prior?0:1,max:2}]))}},enemies:[{id:'E060',patch:{hp:15,armor:0}}]}}
+for(const multi of [false,true])test(`${multi?'Two clients':'Solo'}: E060 Health floor follows actual Chain Lock interaction and remains released after save/rejoin`,async({browser},info)=>{
+ const room=await setup(browser,chainFixture(2),multi);
+ try{
+  const actor=room.pages[0];
+  await actor.locator('#attack').click();
+  for(const page of room.pages)await expect.poll(()=>page.evaluate(()=>g.tiles['0,0'].enemies.find(enemy=>enemyId322(enemy)==='E060').hp)).toBe(14);
+  await actor.evaluate(()=>genericQuestAction('primary'));
+  for(const page of room.pages)await expect.poll(()=>page.evaluate(()=>g.campaign.c34Quest.objectives['L109#2'].hp)).toBe(0);
+  await expect.poll(()=>actor.evaluate(()=>enemyAudit1074.activations.filter(e=>e.enemy==='E060').length)).toBe(1);
+  if(multi)await actor.waitForFunction(()=>enemyAudit1074.packets.some(m=>m.type==='ENEMY_ACTIVATION_ACK1074'));
+  expect(await actor.evaluate(()=>enemyAudit1074.attacks.filter(e=>e.enemy==='E060').length)).toBe(1);
+  await reload(room,room.multi?1:0);
+  await actor.locator('#attack').click();
+  for(const page of room.pages)await expect.poll(()=>page.evaluate(()=>g.tiles['0,0'].enemies.find(enemy=>enemyId322(enemy)==='E060').hp)).toBe(10);
+  await evidence(info,room,[{enemy:'E060',clauses:['a live Q030 Chain Lock prevents damage below 14 Health','real Quest interaction atomically pays1Action and destroys final Lock','third destruction grants exactlyone immediate activation and normal Attack','objective state persists across save/rejoin','next normal Hero Attack damages below former floor']}]);
+ }finally{await room.close()}
+});
+
+for(const multi of [false,true])test(`${multi?'Two clients':'Solo'}: Q030 first relay swing offers each Hero its destination and second destruction spawns one E059`,async({browser},info)=>{
+ const room=await setup(browser,chainFixture(0),multi),prompts=room.pages.map(()=>[]);
+ try{
+  for(const [i,page]of room.pages.entries()){page.removeAllListeners('dialog');page.on('dialog',dialog=>{if(dialog.type()==='prompt'){prompts[i].push(dialog.message());return dialog.accept('1')}return dialog.dismiss()})}
+  const actor=room.pages[0];await actor.evaluate(()=>genericQuestAction('primary'));
+  for(const page of room.pages)await expect.poll(()=>page.evaluate(()=>[heroPos('Lyra').x,heroPos('Mira').x])).toEqual([1,1]);
+  expect(prompts[0].some(s=>s.includes('Lyra')&&s.includes('first Chain Lock'))).toBe(true);expect(prompts[multi?1:0].some(s=>s.includes('Mira')&&s.includes('first Chain Lock'))).toBe(true);
+  for(const page of room.pages)expect(await page.evaluate(()=>heroActionCount('Lyra'))).toBe(2);
+  await actor.evaluate(()=>moveLyra(0,0));for(const page of room.pages)await expect.poll(()=>page.evaluate(()=>heroPos('Lyra').x)).toBe(0);
+  await actor.evaluate(()=>genericQuestAction('primary'));
+  for(const page of room.pages){await expect.poll(()=>page.evaluate(()=>g.tiles['0,0'].enemies.filter(e=>enemyId322(e)==='E059').length)).toBe(1);expect(await page.evaluate(()=>g.campaign.c34Quest.objectives['L109#1'].hp)).toBe(0)}
+  await reload(room,multi?1:0);for(const page of room.pages)expect(await page.evaluate(()=>g.tiles['0,0'].enemies.filter(e=>enemyId322(e)==='E059').length)).toBe(1);
+  await info.attach('relay-destination-owner-prompts',{body:JSON.stringify(prompts,null,2),contentType:'application/json'});await evidence(info,room,[{enemy:'E060',clauses:['Quests!J31 first destruction moves each Hero to their own chosen legal connected destination','forced movement costs no extra Action','second destruction spawns exactlyone E059 at L109','real source interactions and spawned Enemy persist through save/rejoin']}]);
+ }finally{await room.close()}
+});
+for(const multi of [false,true])test(`${multi?'Two clients':'Solo'}: Q030 Ember Relay Core can be saved for a later consequence and cancels it once without being discarded`,async({browser},info)=>{
+ const room=await setup(browser,chainFixture(1,true),multi);let offers=0;
+ try{
+  const actor=room.pages[0];actor.removeAllListeners('dialog');actor.on('dialog',dialog=>{if(dialog.type()!=='prompt')return dialog.dismiss();if(dialog.message().includes('Use Ember Relay Core'))return dialog.accept(String(++offers===1?1:2));return dialog.accept('1')});
+  await actor.evaluate(()=>genericQuestAction('primary'));for(const page of room.pages)await expect.poll(()=>page.evaluate(()=>g.tiles['0,0'].enemies.filter(e=>enemyId322(e)==='E059').length)).toBe(1);
+  await expect.poll(()=>actor.evaluate(()=>ascEnemyRuntime1074.pending())).toBe(false);
+  await actor.evaluate(()=>genericQuestAction('primary'));for(const page of room.pages)await expect.poll(()=>page.evaluate(()=>g.enemyRules1074.q030.coreUsed)).toBe(true);
+  expect(offers).toBe(2);await expect.poll(()=>actor.evaluate(()=>ascEnemyRuntime1074.pending())).toBe(false);
+  for(const page of room.pages){expect(await page.evaluate(()=>g.campaign.c34Quest.objectives['L109#2'].hp)).toBe(0);expect(await page.evaluate(()=>g.partyQuestItems.includes('LT168'))).toBe(true);expect(await page.evaluate(()=>g.enemyRules1074.pending.filter(e=>e.type==='immediateActivation').length)).toBe(0)}
+  expect(await actor.evaluate(()=>enemyAudit1074.activations.filter(e=>e.enemy==='E060').length)).toBe(0);await reload(room,multi?1:0);for(const page of room.pages)expect(await page.evaluate(()=>g.enemyRules1074.q030.coreUsed)).toBe(true);
+  await evidence(info,room,[{enemy:'E060',clauses:['declining LT168 preserves its once-per-Quest use','later use cancels the exact third relay-swing activation','the Lock stays destroyed and the Core remains held','cancel receipt persists through save/rejoin']}]);
+ }finally{await room.close()}
+});
+test('Two clients: Q030 remaining destination choice resolves after lethal forced entry without giving the defeated actor a turn',async({browser},info)=>{
+ const room=await setup(browser,{...chainFixture(0),heroes:{Lyra:{hp:1}},enemyPieces:[{kind:'BurningTrail',key:'1,0',entryDamage:1,consumeOnEntry:true,sourceId:'E061',sourceUid:'quest-entry-trail',ability:'E061.BurningTrail'}]},true);
+ try{await room.pages[0].evaluate(()=>genericQuestAction('primary'));for(const page of room.pages){await expect.poll(()=>page.evaluate(()=>heroCurrentHp('Lyra'))).toBe(0);await expect.poll(()=>page.evaluate(()=>heroPos('Mira').x)).toBe(1);expect(await page.evaluate(()=>ascEnemyWorld1074.q030Pending(g).length)).toBe(0);expect(await page.evaluate(()=>ascRoomTurn33618.state().turnHero)).not.toBe('Lyra')}
+  await claim(room,'Mira');for(const page of room.pages)await expect.poll(()=>page.evaluate(()=>ascRoomTurn33618.state().turnHero)).toBe('Mira');await evidence(info,room,[{enemy:'E060',clauses:['relay actor defeats from an actual source entry effect','remaining Hero still chooses and completes their forced destination','only the living next Hero can claim normal turn authority']}]);
+ }finally{await room.close()}
+});
+test('Two clients: Q030 same-page reconnect clears a superseded relay wait and restores usable Hero controls',async({browser},info)=>{
+ const room=await setup(browser,chainFixture(0),true);let heldDialog=null;
+ try{
+  const [actor,owner]=room.pages;owner.removeAllListeners('dialog');owner.on('dialog',dialog=>{if(dialog.type()==='prompt'&&dialog.message().includes('first Chain Lock')&&!heldDialog){heldDialog=dialog;return}return dialog.type()==='prompt'?dialog.accept('1'):dialog.dismiss()});
+  await actor.evaluate(()=>genericQuestAction('primary'));await expect.poll(()=>!!heldDialog).toBe(true);await expect.poll(()=>actor.evaluate(()=>heroPos('Lyra').x)).toBe(1);expect(await actor.evaluate(()=>ascEnemyRuntime1074.pending())).toBeTruthy();
+  await actor.evaluate(()=>{window.q030SamePage1074='retained-page';mpSocket.close()});await actor.waitForFunction(()=>mpJoinReady&&mpConnected(),null,{timeout:15000});expect(await actor.evaluate(()=>window.q030SamePage1074)).toBe('retained-page');
+  await heldDialog.accept('1');for(const page of room.pages)await expect.poll(()=>page.evaluate(()=>ascEnemyWorld1074.q030Pending(g).length)).toBe(0);await expect.poll(()=>actor.evaluate(()=>ascEnemyRuntime1074.pending())).toBe(false);
+  await claim(room,'Lyra');const actionAt=await actor.evaluate(()=>enemyAudit1074.packets.length);await actor.evaluate(()=>moveLyra(0,0));await actor.waitForFunction(at=>enemyAudit1074.packets.slice(at).some(m=>m.type==='TURN_COMMAND_ACK'&&m.data?.op==='ADJUST_ACTIONS'&&m.data?.turn?.actions?.Lyra===1),actionAt);for(const page of room.pages)await expect.poll(()=>page.evaluate(()=>[heroPos('Lyra').x,heroActionCount('Lyra')])).toEqual([0,1]);
+  await evidence(info,room,[{enemy:'E060',clauses:['actual socket close preserves the same browser JavaScript page','pending owner choice completes after resolver handoff','canonical pending state clears the old local choice Promise','reconnected Hero can claim and pay for a real Move without reload']}]);
+ }finally{if(heldDialog)await heldDialog.dismiss().catch(()=>{});await room.close()}
+});
+
+for(const cfg of [{name:'one Hero',party:['Lyra'],key:false,locks:2,enemies:{E060:1,E055:1}},{name:'four Heroes with LT169',party:['Lyra','Mira','Aldric','Elara'],key:true,locks:2,enemies:{E060:1,E055:2,E059:2}}])test(`Q030 fresh ${cfg.name} setup uses exact Lock and reveal counts`,async({browser},info)=>{
+ const context=await browser.newContext(),page=await context.newPage();try{await open(page);const result=await page.evaluate(async cfg=>{lobbySetMultiplayerControls('local','LOCALQ030SETUP','Lyra');if(cfg.key){init('Q029',cfg.party);g.partyQuestItems=['LT169'];g.campaign.questStatus.Q029='Completed';g.campaign.questStatus.Q030='Available';g.campaign.downtime=true;await startCampaignQuest('Q030')}else init('Q030',cfg.party);lobbyClose();const objectives=structuredClone(g.campaign.c34Quest.objectives),setup=structuredClone(g.enemyRules1074.q030.setup),t=structuredClone(LOCS.find(l=>l.id==='L109'));t.enemies=[];t.visited=true;g.tiles['1,0']=t;genericQuestReveal(t,1,0);return {objectives,setup,party:partyHeroes(),items:g.partyQuestItems,enemies:t.enemies.reduce((a,e)=>{a[enemyId322(e)]=(a[enemyId322(e)]||0)+1;return a},{})}},cfg);expect(Object.keys(result.objectives)).toHaveLength(cfg.locks);expect(Object.values(result.objectives).every(o=>o.hp===2&&o.max===2)).toBe(true);expect(result.enemies).toEqual(cfg.enemies);expect(result.setup.partySize).toBe(cfg.party.length);expect(result.setup.clanKey).toBe(cfg.key);if(cfg.key)expect(result.items).toContain('LT169');await info.attach('fresh-source-setup',{body:JSON.stringify({sourceCells:['Quests!I31','Quests!R31'],...result},null,2),contentType:'application/json'})}finally{await context.close()}
+});
+
+for(const multi of [false,true])for(const distance of [1,2])test(`${multi?'Two clients':'Solo'}: E002 ${distance===1?'retains ranged distance with a valid target':'moves only far enough to gain a valid ranged target'}`,async({browser},info)=>{
+ const room=await setup(browser,{heroes:{Mira:{key:distance+',0'},Lyra:{key:'3,0'}},enemies:[{id:'E002',key:'0,0'}]},multi);
+ try{
+  await finishRound(room);
+  const attacks=await room.pages[0].evaluate(()=>enemyAudit1074.attacks.filter(attack=>attack.enemy==='E002'));
+  expect(attacks).toHaveLength(1);expect(attacks[0]).toMatchObject({hero:'Mira',key:(distance-1)+',0'});
+  for(const page of room.pages){expect(await page.evaluate(()=>{const enemy=Object.values(g.tiles).flatMap(tile=>tile.enemies).find(enemy=>enemyId322(enemy)==='E002'),p=findE(enemy);return {key:p.x+','+p.y,lyra:g.lyra.hp,mira:runtimeHeroState('Mira').hp}})).toMatchObject({key:(distance-1)+',0',lyra:80});expect(await page.evaluate(()=>runtimeHeroState('Mira').hp)).toBeLessThan(80)}
+  await evidence(info,room,[{enemy:'E002',clauses:['nearest valid ranged target','maintains range','moves only to gain target']}]);
+ }finally{await room.close()}
+});
+
+for(const multi of [false,true])test(`${multi?'Two clients':'Solo'}: Q024 Sovereign crossing half Health performs one real ranged activation and preserves the Crown Ward floor after rejoin`,async({browser},info)=>{
+ const room=await setup(browser,{quest:'Q024',party:['Lyra','Mira'],heroes:{Mira:{key:'2,0'}},tiles:{'0,0':{id:'L087',name:'Veiled Sanctum'}},questState:{genericQuest:{id:'Q024',resolved:false,counters:{wardHp:6,wards:3,haleStrain:1},flags:{haleStrainRound:3,sovereignSurge:false}}},enemies:[{id:'E050',patch:{hp:16,armor:0}}]},multi);
+ try{
+  const actor=room.pages[0];
+  await actor.locator('#attack').click();
+  await expect.poll(()=>actor.evaluate(()=>enemyAudit1074.activations.filter(e=>e.enemy==='E050').length)).toBe(1);
+  await expect.poll(()=>actor.evaluate(()=>enemyAudit1074.attacks.filter(e=>e.enemy==='E050').map(e=>e.hero).sort())).toEqual(['Lyra','Mira']);
+  if(multi)await actor.waitForFunction(()=>enemyAudit1074.packets.some(m=>m.type==='ENEMY_ACTIVATION_ACK1074'));
+  for(const page of room.pages){
+   await expect.poll(()=>page.evaluate(()=>({hp:g.tiles['0,0'].enemies.find(e=>enemyId322(e)==='E050')?.hp,wardHp:g.campaign.genericQuest.counters.wardHp,surge:g.campaign.genericQuest.flags.sovereignSurge}))).toEqual({hp:15,wardHp:6,surge:true});
+   expect(await page.evaluate(()=>['Lyra','Mira'].every(h=>ascStatusRules33627.body(g,h).hp<80))).toBe(true);
+   expect(await page.evaluate(()=>g.enemyRules1074.effects.filter(e=>e.sourceId==='E050'&&e.type==='buff'&&e.stat==='attack'&&e.amount===-1).map(e=>e.targetId).sort())).toEqual(['Lyra','Mira']);
+  }
+  // Reconnect the observer so the original resolver still records whether a
+  // second attack or a saved threshold accidentally schedules another surge.
+  await reload(room,multi?1:0);
+  await actor.locator('#attack').click();
+  if(multi)await canonical(actor);
+  for(const page of room.pages)expect(await page.evaluate(()=>({hp:g.tiles['0,0'].enemies.find(e=>enemyId322(e)==='E050')?.hp,wardHp:g.campaign.genericQuest.counters.wardHp,pending:g.enemyRules1074.pending.filter(e=>e.type==='immediateActivation').length}))).toEqual({hp:15,wardHp:6,pending:0});
+  expect(await actor.evaluate(()=>enemyAudit1074.activations.filter(e=>e.enemy==='E050').length)).toBe(1);
+  expect(await actor.evaluate(()=>enemyAudit1074.attacks.filter(e=>e.enemy==='E050').length)).toBe(2);
+  await evidence(info,room,[{enemy:'E050',clauses:['Q024 crossing 15 Health triggers one actual immediate activation','Crownstorm attacks two different legal Heroes including a Hero two Connections away','Sovereign Decree applies its real Attack penalty','live Crown Wards retain the 15 Health Quest floor','save/rejoin and further damage cannot repeat the threshold activation']}]);
+ }finally{await room.close()}
+});
+
+for(const multi of [false,true])test(`${multi?'Two clients':'Solo'}: Q024 Hale transforms into a full Health Sovereign after actual Hero damage without awarding defeat XP`,async({browser},info)=>{
+ const room=await setup(browser,{quest:'Q024',party:['Lyra','Mira'],tiles:{'0,0':{id:'L087',name:'Veiled Sanctum'}},questState:{genericQuest:{id:'Q024',resolved:false,counters:{wardHp:6,wards:3,haleStrain:1},flags:{haleStrainRound:3,sovereignSurge:false}}},enemies:[{id:'E049',patch:{hp:14,armor:0}}]},multi);
+ try{
+  const actor=room.pages[0],before=await actor.evaluate(()=>({xp:structuredClone(g.xp),gold:g.gold}));
+  await actor.locator('#attack').click();
+  const read=page=>page.evaluate(()=>({enemies:g.tiles['0,0'].enemies.map(e=>({id:enemyId322(e),hp:e.hp})),wardHp:g.campaign.genericQuest.counters.wardHp,xp:structuredClone(g.xp),gold:g.gold}));
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual({enemies:[{id:'E050',hp:30}],wardHp:6,...before});
+  await reload(room,multi?1:0);
+  for(const page of room.pages)expect(await read(page)).toEqual({enemies:[{id:'E050',hp:30}],wardHp:6,...before});
+  await evidence(info,room,[{enemy:'E049',clauses:['actual Hero damage resolves the Q024 half-Health transition after damage','one full Health E050 replaces Hale','transformation retains Crown Wards and awards no Enemy defeat XP or gold','replacement persists after save/rejoin']}]);
+ }finally{await room.close()}
+});
+
+for(const multi of [false,true])test(`${multi?'Two clients':'Solo'}: E005 heals its ally and applies temporary Hex instead of a damaging Attack`,async({browser},info)=>{
+ const room=await setup(browser,{heroes:{Mira:{key:'1,0'},Lyra:{key:'3,0'}},enemies:[{id:'E005',key:'0,0'},{id:'E001',key:'0,0',patch:{hp:2,conditions:['Rooted','Stunned']}}]},multi);
+ try{
+  await finishRound(room);
+  for(const page of room.pages)expect(await page.evaluate(()=>({ally:g.tiles['0,0'].enemies.find(enemy=>enemyId322(enemy)==='E001').hp,hp:runtimeHeroState('Mira').hp,hex:heroHasCondition('Mira','Weakened')}))).toEqual({ally:3,hp:80,hex:true});
+  expect(await room.pages[0].evaluate(()=>enemyAudit1074.attacks.filter(attack=>attack.enemy==='E005'))).toHaveLength(0);
+  const actor=await claim(room,'Mira');await actor.evaluate(()=>runtimeHeroMove(2,0));await actor.evaluate(()=>runtimeHeroMove(3,0));
+  await finishRound(room);
+  for(const page of room.pages)expect(await page.evaluate(()=>heroHasCondition('Mira','Weakened'))).toBe(false);
+  await evidence(info,room,[{enemy:'E005',clauses:['Tribal Blessing heals another Goblin 1 at activation start','Crude Hex replaces basic Attack','Weakened ends after next activation']}]);
+ }finally{await room.close()}
+});
+
+for(const multi of [false,true])for(const id of ['E020','E029'])test(`${multi?'Two clients':'Solo'}: ${id} on-damage movement penalty reaches a paid Move and expires`,async({browser},info)=>{
+ const room=await setup(browser,{party:['Lyra','Mira'],heroes:{Lyra:{hp:70}},enemies:[{id,patch:{hp:1}}]},multi);
+ try{
+  await finishRound(room);
+  const actor=await claim(room,'Lyra');
+  if(id==='E029')for(const page of room.pages)expect(await page.evaluate(()=>({vulnerable:heroHasCondition('Lyra','Vulnerable'),weakened:heroHasCondition('Lyra','Weakened')}))).toEqual({vulnerable:true,weakened:false});
+  await actor.locator('#attack').click();
+  for(const page of room.pages)await expect.poll(()=>page.evaluate(()=>({enemies:g.tiles['0,0'].enemies.length,actions:heroActionCount('Lyra')}))).toEqual({enemies:0,actions:2});
+  await actor.evaluate(()=>moveLyra(1,0));
+  for(const page of room.pages)await expect.poll(()=>page.evaluate(()=>({x:g.lyra.x,actions:heroActionCount('Lyra')}))).toEqual({x:1,actions:0});
+  await finishRound(room);await claim(room,'Lyra');await actor.evaluate(()=>moveLyra(2,0));
+  for(const page of room.pages)await expect.poll(()=>page.evaluate(()=>({x:g.lyra.x,actions:heroActionCount('Lyra'),vulnerable:heroHasCondition('Lyra','Vulnerable')}))).toEqual({x:2,actions:2,vulnerable:false});
+  await evidence(info,room,[{enemy:id,clauses:['on actual damage applies movement penalty','normal Road Move pays two Actions once','next activation restores normal one-Action Move',...(id==='E029'?['Crippling Bite reduces Armor via Vulnerable without inventing Weakened']:[])]}]);
+ }finally{await room.close()}
+});
+
+for(const multi of [false,true])test(`${multi?'Two clients':'Solo'}: E030 makes two actual Attacks and Fire from Burning suppresses the next regeneration`,async({browser},info)=>{
+ const room=await setup(browser,{enemies:[{id:'E030',patch:{hp:20,conditions:['Burning']}}]},multi);
+ try{
+  await finishRound(room);
+  for(const page of room.pages)expect(await page.evaluate(()=>g.tiles['0,0'].enemies.find(enemy=>enemyId322(enemy)==='E030').hp)).toBe(22);
+  expect(await room.pages[0].evaluate(()=>enemyAudit1074.attacks.filter(attack=>attack.enemy==='E030'&&attack.round===3))).toHaveLength(2);
+  await finishRound(room);
+  for(const page of room.pages)expect(await page.evaluate(()=>g.tiles['0,0'].enemies.find(enemy=>enemyId322(enemy)==='E030').hp)).toBe(21);
+  expect(await room.pages[0].evaluate(()=>enemyAudit1074.attacks.filter(attack=>attack.enemy==='E030'&&attack.round===4))).toHaveLength(2);
+  await evidence(info,room,[{enemy:'E030',clauses:['Many Heads executes two basic Attacks through reactions','Regenerate heals 3 at activation start','actual Fire damage prevents regeneration at next activation']}]);
+ }finally{await room.close()}
+});
+
+for(const multi of [false,true])for(const [id,health,secondDamage]of [['E015',14,2],['E117',23,1]])test(`${multi?'Two clients':'Solo'}: ${id} first-hit defense is spent even at zero damage and survives save/rejoin`,async({browser},info)=>{
+ const room=await setup(browser,{party:['Lyra','Mira'],enemies:[{id}]},multi);
+ try{
+  const actor=room.pages[0],before=await actor.evaluate(id=>structuredClone(g.tiles['0,0'].enemies.find(enemy=>enemyId322(enemy)===id).enemyState1074||{}),id);
+  await actor.locator('#attack').click();
+  for(const page of room.pages)await expect.poll(()=>page.evaluate(id=>({hp:g.tiles['0,0'].enemies.find(enemy=>enemyId322(enemy)===id).hp,actions:heroActionCount('Lyra')}),id)).toEqual({hp:health,actions:2});
+  if(multi)await expect.poll(async()=>Object.values((await canonical(actor)).tiles).flatMap(tile=>tile.enemies).find(enemy=>(enemy.workbookId||enemy.id)===id)?.enemyState1074||{}).not.toEqual(before);
+  await reload(room);
+  await actor.locator('#attack').click();
+  for(const page of room.pages)await expect.poll(()=>page.evaluate(id=>({hp:g.tiles['0,0'].enemies.find(enemy=>enemyId322(enemy)===id).hp,actions:heroActionCount('Lyra')}),id)).toEqual({hp:health-secondDamage,actions:1});
+  await evidence(info,room,[{enemy:id,clauses:[id==='E015'?'Veteran Warrior reduces first Attack damage 2':'Sunforged Plate reduces first damage 2','zero-damage prevention consumes once-round receipt','canonical refresh/save/rejoin preserves spent defense','second Attack applies full normal damage']}]);
+ }finally{await room.close()}
+});
+
+for(const multi of [false,true])test(`${multi?'Two clients':'Solo'}: E023 summons persist once per encounter and their real defeat awards no XP`,async({browser},info)=>{
+ const room=await setup(browser,{party:['Lyra','Mira'],heroes:{Lyra:{key:'1,0'},Mira:{key:'3,0'}},enemies:[{id:'E023',key:'0,0'}]},multi);
+ try{
+  await finishRound(room);
+  const summons=page=>page.evaluate(()=>Object.entries(g.tiles).flatMap(([key,tile])=>tile.enemies.filter(enemy=>enemyId322(enemy)==='E023_SPIDERLING'||enemy.name==='Spiderling').map(enemy=>({key,hp:enemy.hp,armor:enemy.armor,attack:enemy.attack,noXp:enemy.noXp,summoned:enemy.summoned}))));
+  for(const page of room.pages){const children=await summons(page);expect(children).toHaveLength(2);for(const child of children)expect(child).toMatchObject({hp:2,armor:0,attack:1})}
+  const phaseState=await room.pages[0].evaluate(state);
+  if(multi){
+   const actor=room.pages[0],at=await actor.evaluate(()=>{const at=enemyAudit1074.packets.length,message=enemyAudit1074.sent.at(-1);if(!message)throw Error('Missing actual phase result');mpSend(message.type,message.data);return at});
+   await actor.waitForFunction(at=>enemyAudit1074.packets.slice(at).some(message=>message.type==='ROUND_RESOLVE_REJECTED'),at);
+   await canonical(actor);expect(await actor.evaluate(state)).toEqual(phaseState);
+  }
+  await reload(room,room.multi?1:0);
+  for(const page of room.pages)expect(await summons(page)).toHaveLength(2);
+  const actor=await claim(room,'Lyra'),before=await actor.evaluate(()=>({xp:structuredClone(g.xp),gold:g.gold}));
+  expect((await summons(actor)).some(child=>child.key==='1,0')).toBe(true);
+  actor.removeAllListeners('dialog');actor.on('dialog',dialog=>{if(dialog.type()!=='prompt')return dialog.dismiss();const line=dialog.message().split('\n').find(line=>line.includes('Spiderling')),index=line?.match(/^\s*(\d+)[.)]/)?.[1]||'1';return dialog.accept(index)});
+  await actor.locator('#attack').click();
+  for(const page of room.pages){await expect.poll(async()=> (await summons(page)).length).toBe(1);expect(await page.evaluate(()=>({xp:structuredClone(g.xp),gold:g.gold}))).toEqual(before)}
+  await finishRound(room);
+  for(const page of room.pages)expect(await summons(page)).toHaveLength(1);
+  await evidence(info,room,[{enemy:'E023',clauses:['Brood Call spawns two 2 HP / 0 Armor / 1 Attack Spiderlings','once-per-encounter summon receipt persists through serialization/rejoin','a normal Hero Attack can defeat a summoned unit without XP or Gold','later phase does not resummon',...(multi?['duplicate completed server phase result is rejected without repeated effects']:[])]}]);
+ }finally{await room.close()}
+});
+
+for(const multi of [false,true])test(`${multi?'Two clients':'Solo'}: E027 cannot tether through Unstoppable and its defeat releases only Restrained`,async({browser},info)=>{
+ const room=await setup(browser,{party:['Lyra','Mira'],heroes:{Lyra:{hp:70,conditions:['Unstoppable']}},enemies:[{id:'E027',patch:{hp:1}}]},multi);
+ try{
+  await finishRound(room);
+  for(const page of room.pages)expect(await page.evaluate(()=>({restrained:heroHasCondition('Lyra','Restrained'),poisoned:heroHasCondition('Lyra','Poisoned'),unstoppable:heroHasCondition('Lyra','Unstoppable')}))).toEqual({restrained:false,poisoned:true,unstoppable:false});
+  await finishRound(room);
+  for(const page of room.pages)expect(await page.evaluate(()=>({restrained:heroHasCondition('Lyra','Restrained'),poisoned:heroHasCondition('Lyra','Poisoned')}))).toEqual({restrained:true,poisoned:true});
+  const actor=await claim(room,'Lyra');await actor.locator('#attack').click();
+  for(const page of room.pages)await expect.poll(()=>page.evaluate(()=>({snake:g.tiles['0,0'].enemies.some(enemy=>enemyId322(enemy)==='E027'),restrained:heroHasCondition('Lyra','Restrained'),poisoned:heroHasCondition('Lyra','Poisoned')}))).toEqual({snake:false,restrained:false,poisoned:true});
+  await reload(room,room.multi?1:0);
+  for(const page of room.pages)expect(await page.evaluate(()=>({restrained:heroHasCondition('Lyra','Restrained'),poisoned:heroHasCondition('Lyra','Poisoned')}))).toEqual({restrained:false,poisoned:true});
+  await evidence(info,room,[{enemy:'E027',clauses:['Constrict respects normal Unstoppable prevention','Venomous Fangs still applies Poisoned','later unprevented damage creates Restrained tether','source defeat releases Restrained while preserving independent Poisoned','release persists through save/rejoin']}]);
+ }finally{await room.close()}
+});
+
+for(const multi of [false,true])test(`${multi?'Two clients':'Solo'}: E011 actual damage suppresses later defensive Reactions until the Hero next activates`,async({browser},info)=>{
+ const room=await setup(browser,{party:['Lyra','Mira'],heroes:{Lyra:{hp:70}},cards:{Lyra:['Evasive Maneuver']},enemies:[{id:'E011'},{id:'E001'}]},multi),prompts=[];
+ try{
+  for(const page of room.pages){page.removeAllListeners('dialog');page.on('dialog',dialog=>{if(dialog.type()==='prompt')prompts.push(dialog.message());return dialog.dismiss()})}
+  await finishRound(room);
+  const first=prompts.filter(message=>message.includes('Available Reactions'));
+  expect(first).toHaveLength(1);expect(first[0]).toContain('Goblin Saboteur');expect(first[0]).toContain('Evasive Maneuver');
+  for(const page of room.pages){expect(await page.evaluate(()=>g.lyra.hp)).toBeLessThan(70);expect(await page.evaluate(()=>g.lyraHand.some(card=>card.name==='Evasive Maneuver'))).toBe(true)}
+  // Declining the first offered reaction leaves the exact same card available;
+  // the later Raider attack has no offer because Dirty Tricks is now active.
+  const at=prompts.length;await finishRound(room);
+  const next=prompts.slice(at).filter(message=>message.includes('Available Reactions'));
+  expect(next).toHaveLength(1);expect(next[0]).toContain('Goblin Saboteur');expect(next[0]).toContain('Evasive Maneuver');
+  await info.attach('actual-reaction-offers',{body:JSON.stringify(prompts,null,2),contentType:'application/json'});
+  await evidence(info,room,[{enemy:'E011',clauses:['a real defensive Reaction is offered before Dirty Tricks','actual Attack damage suppresses subsequent defensive Reaction offer','declined card remains in hand','start of next Hero activation expires suppression and permits next phase first reaction']}]);
+ }finally{await room.close()}
+});
+
+for(const multi of [false,true])test(`${multi?'Two clients':'Solo'}: Cassian can cancel E005 Crude Hex with the actual Counter Melody Reaction`,async({browser},info)=>{
+ const room=await setup(browser,{party:['Cassian','Mira'],cards:{Cassian:['H008-017']},enemies:[{id:'E005'}]},multi),offers=[];
+ try{
+  for(const page of room.pages){page.removeAllListeners('dialog');page.on('dialog',dialog=>{if(dialog.type()==='confirm'&&dialog.message().includes('Counter Melody')){offers.push(dialog.message());return dialog.accept()}return dialog.dismiss()})}
+  await finishRound(room);
+  expect(offers).toHaveLength(1);expect(offers[0]).toMatch(/Crude.?Hex/i);
+  for(const page of room.pages)expect(await page.evaluate(()=>partyHeroes().some(hero=>heroHasCondition(hero,'Weakened')))).toBe(false);
+  // The next turn may reshuffle and redraw a spent card; observe payment and
+  // discard at resolution time through the ordinary reaction function instead.
+  expect(await room.pages[0].evaluate(()=>enemyAudit1074.reactions.filter(r=>r.id==='H008-017'))).toEqual([{hero:'Cassian',id:'H008-017',accepted:true,before:3,after:2,inHand:false,inDiscard:true}]);
+  await info.attach('non-attack-ability-reaction-offer',{body:JSON.stringify(offers,null,2),contentType:'application/json'});
+  await evidence(info,room,[{enemy:'E005',clauses:['Crude Hex uses the normal non-Attack Enemy ability reaction gate','Counter Melody is actually offered and spent from hand','successful Hero Reaction prevents the status effect']}]);
+ }finally{await room.close()}
+});
+
+for(const multi of [false,true])for(const id of ['E001','E084'])test(`${multi?'Two clients':'Solo'}: Hammer of Judgment ${id==='E084'?'damages E084 but respects Immovable':'damages and pushes a movable E001'} through the normal card consumer`,async({browser},info)=>{
+ // Extra fixture Health keeps both targets alive so the post-hit Move is tested.
+ const room=await setup(browser,{party:['Seraphine','Mira'],cards:{Seraphine:['Hammer of Judgment']},enemies:[{id,patch:{hp:40,max:40,maxHp:40}}]},multi);
+ try{
+  const actor=room.pages[0],before=await actor.evaluate(()=>({hp:g.tiles['0,0'].enemies[0].hp,cost:g.seraphineHand.find(card=>card.name==='Hammer of Judgment').cost}));
+  actor.removeAllListeners('dialog');actor.on('dialog',dialog=>{if(dialog.type()!=='prompt')return dialog.dismiss();const line=dialog.message().split('\n').find(line=>line.includes('Enemy rules road 1')),index=line?.match(/^\s*(\d+)[.)]/)?.[1]||'1';return dialog.accept(index)});
+  await actor.evaluate(()=>playSeraphineCard(g.seraphineHand.find(card=>card.name==='Hammer of Judgment')));
+  const read=page=>page.evaluate(id=>{const [key,tile]=Object.entries(g.tiles).find(([,tile])=>tile.enemies.some(enemy=>enemyId322(enemy)===id));return {key,hp:tile.enemies.find(enemy=>enemyId322(enemy)===id).hp,actions:heroActionCount('Seraphine'),discarded:g.seraphineDiscard.some(card=>card.name==='Hammer of Judgment')}},id);
+  const expectedKey=id==='E084'?'0,0':'1,0';
+  for(const page of room.pages){await expect.poll(()=>read(page)).toMatchObject({key:expectedKey,actions:3-before.cost,discarded:true});expect((await read(page)).hp).toBeGreaterThan(0);expect((await read(page)).hp).toBeLessThan(before.hp)}
+  const committed=await read(actor);await reload(room,multi?1:0);
+  for(const page of room.pages)expect(await read(page)).toEqual(committed);
+  await evidence(info,room,[{enemy:id,clauses:['actual Hammer of Judgment resolves damage and spends/discards its printed card',id==='E084'?'Immovable prevents the forced Move while retaining Attack damage':'a permitted forced Move reaches the selected connected Location','damage and movement agree on all clients and survive save/rejoin']}]);
+ }finally{await room.close()}
+});
+
+for(const multi of [false,true])test(`${multi?'Two clients':'Solo'}: Hidden E004 is excluded from normal Attack choices and cannot be attacked when it is the only Enemy`,async({browser},info)=>{
+ const room=await setup(browser,{party:['Lyra','Mira'],enemies:[{id:'E004',patch:{conditions:['Hidden']}},{id:'E001',patch:{hp:1}}]},multi);
+ try{
+  const actor=room.pages[0],before=await actor.evaluate(()=>g.tiles['0,0'].enemies.find(enemy=>enemyId322(enemy)==='E004').hp);
+  await actor.locator('#attack').click();
+  for(const page of room.pages)await expect.poll(()=>page.evaluate(()=>({enemies:g.tiles['0,0'].enemies.map(enemy=>enemyId322(enemy)),hp:g.tiles['0,0'].enemies.find(enemy=>enemyId322(enemy)==='E004').hp,actions:heroActionCount('Lyra')}))).toEqual({enemies:['E004'],hp:before,actions:2});
+  if(await actor.locator('#attack').isEnabled())await actor.locator('#attack').click();
+  for(const page of room.pages)expect(await page.evaluate(()=>({hp:g.tiles['0,0'].enemies.find(enemy=>enemyId322(enemy)==='E004').hp,hidden:ascStatusRules33627.has(g.tiles['0,0'].enemies.find(enemy=>enemyId322(enemy)==='E004'),'Hidden'),actions:heroActionCount('Lyra')}))).toEqual({hp:before,hidden:true,actions:2});
+  await evidence(info,room,[{enemy:'E004',clauses:['Hidden Enemy is removed from actual basic-Attack choice list','visible Enemy remains a legal target','no Action or damage is spent on an unavailable Hidden target']}]);
+ }finally{await room.close()}
+});
+
+test('Two clients: E028 Terrifying Roar asks the affected Hero owner, preserves their different choices, and never repeats after rejoin',async({browser},info)=>{
+ const room=await setup(browser,{party:['Mira','Lyra'],heroes:{Mira:{key:'1,0'},Lyra:{key:'1,0'}},enemies:[{id:'E028'}]},true),prompts=[];
+ try{
+  for(const [index,page]of room.pages.entries()){
+   page.removeAllListeners('dialog');page.on('dialog',dialog=>{
+    if(dialog.type()==='prompt'&&/Action Token|suffer 2 damage/i.test(dialog.message())){prompts.push({owner:room.party[index],text:dialog.message(),choice:index===0?'action':'damage'});return dialog.accept(index===0?'1':'2')}
+    return dialog.type()==='prompt'?dialog.accept('1'):dialog.dismiss();
+   });
+  }
+  await finishRound(room);
+  expect(prompts).toHaveLength(2);expect(prompts.map(p=>p.owner).sort()).toEqual(['Lyra','Mira']);
+  expect(prompts.find(p=>p.owner==='Lyra').text).toContain('Lyra');expect(prompts.find(p=>p.owner==='Mira').text).toContain('Mira');
+  for(const page of room.pages)expect(await page.evaluate(()=>g.lyra.hp)).toBe(78);
+  expect(await room.pages[0].evaluate(()=>enemyAudit1074.attacks.filter(a=>a.enemy==='E028').map(a=>a.hero))).toEqual(['Mira']);
+  await reload(room,1);const offered=prompts.length;await finishRound(room);expect(prompts).toHaveLength(offered);
+  await info.attach('affected-owners-choice-responses',{body:JSON.stringify(prompts,null,2),contentType:'application/json'});
+  await evidence(info,room,[{enemy:'E028',clauses:['Terrifying Roar choice is delivered to each affected Hero owner','resolver and peer can choose different legal options','peer-selected 2 damage reaches canonical Hero Health','once-encounter receipt survives peer rejoin and prevents repeated Roar']}]);
+ }finally{await room.close()}
+});
+
+for(const multi of [false,true])for(const distance of [0,1])test(`${multi?'Two clients':'Solo'}: E004 printed 1/2 Attack resolves as ${distance===0?'1 in melee':'2 at ranged distance'} through the actual damage pipeline`,async({browser},info)=>{
+ const room=await setup(browser,{heroes:{Mira:{key:distance+',0'},Lyra:{key:'3,0'}},enemies:[{id:'E004',patch:{move:0}}]},multi);
+ try{
+  const actor=room.pages[0];await actor.locator('#board .tile .enemy').filter({hasText:'Goblin Scout'}).click();
+  await expect(actor.locator('#enemyStats')).toContainText('Melee 1 · Ranged 2');
+  await expect(actor.locator('#enemyStats')).toContainText('One normal Attack per activation. Extra Attacks or activations require an explicit ability, card, or Quest rule.');
+  await actor.keyboard.press('Escape');
+  // Exercise the minimum-Damage branch deliberately: die 1 + melee Attack 1
+  // against Mira's Armor 2 still deals 1 without an explicit prevention effect.
+  if(!multi&&distance===0)await actor.evaluate(()=>{Math.random=()=>0});
+  await finishRound(room);
+  const attacks=await room.pages[0].evaluate(()=>enemyAudit1074.attacks.filter(a=>a.enemy==='E004'));
+  expect(attacks).toHaveLength(1);expect(attacks[0]).toMatchObject({hero:'Mira',key:'0,0',attackValue:distance===0?1:2});expect(Number.isFinite(attacks[0].die)).toBe(true);
+  if(!multi&&distance===0)expect(attacks[0].die).toBe(1);
+  expect(await actor.evaluate(()=>enemyAudit1074.activations.filter(a=>a.enemy==='E004').length)).toBe(1);
+  const damage=Math.max(1,attacks[0].die+attacks[0].attackValue-2),expected=80-damage;expect(attacks[0].rawDamage).toBe(damage);
+  for(const page of room.pages){expect(await page.evaluate(()=>runtimeHeroState('Mira').hp)).toBe(expected);expect(await page.evaluate(()=>g.lyra.hp)).toBe(80);expect(await page.evaluate(()=>ascStatusRules33627.has(g.tiles['0,0'].enemies[0],'Hidden'))).toBe(false)}
+  await evidence(info,room,[{enemy:'E004',clauses:[distance===0?'printed 1/2 Attack uses 1 at the same Location':'printed 1/2 Attack uses 2 at a connected Location','inspector distinguishes the combat stat from the one-Attack activation limit','exactly one actual Attack and activation occur','actual reaction receives numeric Attack and dice values','canonical damage matches the selected printed Attack','Scout Ahead Hidden ends when the Scout attacks']}]);
+ }finally{await room.close()}
+});
+
+test('Two clients: an ordinary E001 gets exactly one activation and one Attack with multiple legal Heroes despite in-flight reads and a peer rejoin',async({browser},info)=>{
+ const room=await setup(browser,{enemies:[{id:'E001'}]},true);
+ let completion;
+ try{
+  const actor=room.pages[0];await actor.evaluate(()=>{enemyAudit1074.pauseEnemy='E001'});
+  completion=finishRound(room);await actor.waitForFunction(()=>enemyAudit1074.enemyGate?.paused);
+  await canonical(room.pages[1]);await reload(room,1);
+  await actor.evaluate(()=>enemyAudit1074.enemyGate.release());await completion;
+  const attacks=await actor.evaluate(()=>enemyAudit1074.attacks.filter(e=>e.enemy==='E001'));
+  expect(attacks).toHaveLength(1);expect(await actor.evaluate(()=>enemyAudit1074.activations.filter(e=>e.enemy==='E001').length)).toBe(1);
+  expect(await actor.evaluate(()=>enemyAudit1074.packets.filter(m=>m.type==='ROUND_RESOLVE').length)).toBe(1);
+  const committed=await actor.evaluate(state);
+  for(const page of room.pages)expect(await page.evaluate(state)).toEqual(committed);
+  await reload(room,1);await canonical(actor);
+  expect(await actor.evaluate(state)).toEqual(committed);
+  expect(await actor.evaluate(()=>enemyAudit1074.attacks.filter(e=>e.enemy==='E001').length)).toBe(1);
+  await evidence(info,room,[{enemy:'E001',clauses:['multiple legal Heroes do not grant extra basic Attacks','exactly one normal activation and Attack per phase','concurrent state reads and peer rejoin do not restart the active Enemy or repeat its Attack']}]);
+ }finally{await room.pages[0].evaluate(()=>enemyAudit1074.enemyGate?.release()).catch(()=>{});await completion?.catch(()=>{});await room.close()}
+});
+
+test('Two clients: actual Coordinated Strike grants Lyra one Attack through E015 defense and preserves its spent defense for her later turn',async({browser},info)=>{
+ const room=await setup(browser,{party:['Aldric','Lyra'],cards:{Aldric:['H001-013']},enemies:[{id:'E015'}]},true);
+ try{
+  const actor=room.pages[0],cost=await actor.evaluate(()=>g.heroHand.find(c=>c.id==='H001-013').cost);
+  await actor.evaluate(()=>playHandCard(g.heroHand.find(c=>c.id==='H001-013')));
+  const read=page=>page.evaluate(()=>({hp:g.tiles['0,0'].enemies.find(e=>enemyId322(e)==='E015').hp,receipt:g.tiles['0,0'].enemies.find(e=>enemyId322(e)==='E015').enemyState1074?.receipts?.VeteranWarrior,aldric:heroActionCount('Aldric'),lyra:heroActionCount('Lyra'),discarded:g.heroDiscard.some(c=>c.id==='H001-013')}));
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual({hp:14,receipt:'3',aldric:3-cost,lyra:0,discarded:true});
+  const proofs=await actor.evaluate(()=>enemyAudit1074.commands.flatMap(c=>c.message.data.enemyEvents1074||[]).filter(e=>e.attack?.grant?.cardId==='H001-013'));
+  expect(proofs).toHaveLength(1);expect(proofs[0].attack.attackerId).toBe('Lyra');expect(proofs[0].afterDamage).toBe(0);
+  await reload(room,1);await actor.evaluate(()=>ascRoomTurn33618.end());const ally=await claim(room,'Lyra');await ally.locator('#attack').click();
+  for(const page of room.pages)await expect.poll(()=>page.evaluate(()=>({hp:g.tiles['0,0'].enemies.find(e=>enemyId322(e)==='E015').hp,actions:heroActionCount('Lyra')}))).toEqual({hp:12,actions:2});
+  await evidence(info,room,[{enemy:'E015',clauses:['actual Coordinated Strike grants exactly one allied basic Attack during Aldric’s turn','the canonical card grant carries the real card UID and spends Aldric’s printed cost','zero-damage allied Attack consumes Veteran Warrior','Lyra’s later ordinary Attack after rejoin is not reduced again']}]);
+ }finally{await room.close()}
+});
+
+test('Two clients: actual Heroic Charge commits both Heroes movement before its two explicitly granted Attacks against E015',async({browser},info)=>{
+ const room=await setup(browser,{party:['Aldric','Lyra'],cards:{Aldric:['H001-020']},enemies:[{id:'E015',key:'1,0'}]},true);
+ try{
+  const actor=room.pages[0],cost=await actor.evaluate(()=>g.heroHand.find(c=>c.id==='H001-020').cost);
+  actor.removeAllListeners('dialog');actor.on('dialog',dialog=>{if(dialog.type()==='confirm')return dialog.accept();if(dialog.type()!=='prompt')return dialog.dismiss();const line=dialog.message().split('\n').find(line=>line.includes('Enemy rules road 1')),index=line?.match(/^\s*(\d+)[.)]/)?.[1]||'1';return dialog.accept(index)});
+  await actor.evaluate(()=>playHandCard(g.heroHand.find(c=>c.id==='H001-020')));
+  const read=page=>page.evaluate(()=>({aldric:{...heroPos('Aldric'),actions:heroActionCount('Aldric')},lyra:{...heroPos('Lyra'),actions:heroActionCount('Lyra')},hp:g.tiles['1,0'].enemies.find(e=>enemyId322(e)==='E015')?.hp,discarded:g.heroDiscard.some(c=>c.id==='H001-020')}));
+  for(const page of room.pages){await expect.poll(()=>read(page)).toMatchObject({aldric:{x:1,y:0,actions:3-cost},lyra:{x:1,y:0,actions:0},discarded:true});await expect.poll(async()=>(await read(page)).hp).toBeLessThan(14)}
+  const proofs=await actor.evaluate(()=>enemyAudit1074.commands.flatMap(c=>c.message.data.enemyEvents1074||[]).filter(e=>e.attack?.grant?.cardId==='H001-020'));
+  expect(proofs).toHaveLength(2);expect(proofs.map(e=>e.attack.attackerId).sort()).toEqual(['Aldric','Lyra']);expect(new Set(proofs.map(e=>e.attack.grant.resolutionId)).size).toBe(1);
+  const committed=await read(actor);await reload(room,1);await canonical(actor);for(const page of room.pages)expect(await read(page)).toEqual(committed);
+  expect(await actor.evaluate(()=>enemyAudit1074.packets.filter(m=>m.type==='COMBAT_COMMAND_REJECTED'||m.type==='HERO_COMMAND_REJECTED'))).toEqual([]);
+  await evidence(info,room,[{enemy:'E015',clauses:['Heroic Charge commits both chosen Heroes to the selected connected Location','one explicit card play grants Aldric and exactly one ally an Attack','both canonical Attack proofs use the real same card resolution','Enemy damage and Hero movement survive rejoin without rejected gameplay commands']}]);
+ }finally{await room.close()}
+});
+
+for(const multi of [false,true])for(const allyActions of [0,1])test(`${multi?'Two clients':'Solo'}: Shepherd the Faithful ${allyActions?'pays the affected ally Move surcharge exactly once':'refuses all movement and payment when the affected ally lacks the surcharge Action'}`,async({browser},info)=>{
+ const room=await setup(browser,{party:['Elara','Lyra'],turnActions:{Lyra:allyActions},cards:{Elara:['H003-016']},enemies:[{id:'E020'}],priorEnemyDamage:[{id:'E020',hero:'Lyra',amount:1,sourceDefeated:true}]},multi);
+ try{
+  const actor=room.pages[0];await actor.waitForFunction(()=>window.ascHealingSummons33627);
+  const read=page=>page.evaluate(()=>({elara:{...heroPos('Elara'),actions:heroActionCount('Elara')},lyra:{...heroPos('Lyra'),actions:heroActionCount('Lyra')},held:runtimeHeroState('Elara').hand.filter(c=>c.id==='H003-016').length,discarded:runtimeHeroState('Elara').discard.filter(c=>c.id==='H003-016').length,penalties:g.enemyRules1074.effects.filter(e=>e.type==='movePenalty'&&e.targetId==='Lyra').length}));
+  const before=await read(actor);expect(before.penalties).toBe(1);expect(before.lyra.actions).toBe(allyActions);
+  const result=await actor.evaluate(()=>playExtraCard(runtimeHeroState('Elara').hand.find(c=>c.id==='H003-016')));
+  if(!allyActions){expect(result.error).toContain('Lyra needs 1 additional Action');for(const page of room.pages)expect(await read(page)).toEqual(before)}
+  else{
+   const expected={elara:{x:-1,y:0,actions:2},lyra:{x:-1,y:0,actions:0},held:0,discarded:1,penalties:0};
+   for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(expected);
+   await reload(room,multi?1:0);for(const page of room.pages)expect(await read(page)).toEqual(expected);
+  }
+  await evidence(info,room,[{enemy:'E020',clauses:[allyActions?'a real ally movement card charges the affected ally surcharge and consumes Hamstring once':'insufficient ally Actions refuses the entire card before either Hero moves or pays','card-granted ally movement uses the same Enemy rules as ordinary movement',...(multi?['inactive ally Actions and moved positions remain canonical across both owners']:[])]}]);
+ }finally{await room.close()}
+});

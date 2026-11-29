@@ -1,5 +1,5 @@
 'use strict';
-// Read-only hashes of every top-level public JavaScript file and the game HTML.
+// Read-only hashes of every top-level public JavaScript/CSS file and game HTML.
 const {createHash}=require('node:crypto');
 let ref=process.env.EXPECTED_COMMIT;const target='https://ascendance-game.onrender.com';
 const hash=data=>createHash('sha256').update(data).digest('hex');
@@ -14,7 +14,7 @@ async function batches(items,fn){const out=[];for(let i=0;i<items.length;i+=8)ou
  if(!/^[a-f0-9]{40}$/.test(ref||''))throw Error('EXPECTED_COMMIT must resolve to a full source commit SHA.');
  const tree=JSON.parse((await read('https://api.github.com/repos/RubberDuckieGod/ascendance-game/git/trees/'+ref+'?recursive=1',true)).toString('utf8'));
  if(tree.truncated||!Array.isArray(tree.tree))throw Error('Cannot enumerate the complete expected public tree.');
- const files=tree.tree.filter(e=>e.type==='blob'&&/^public\/(?:[^/]+\.js|index\.html)$/.test(e.path)).map(e=>e.path.slice(7)).sort();
+ const files=tree.tree.filter(e=>e.type==='blob'&&/^public\/(?:[^/]+\.(?:js|css)|index\.html)$/.test(e.path)).map(e=>e.path.slice(7)).sort();
  if(!files.includes('index.html')||files.length<10)throw Error('Unexpected public asset manifest.');
  const expected=new Map(await batches(files,async file=>[file,await read('https://raw.githubusercontent.com/RubberDuckieGod/ascendance-game/'+ref+'/public/'+file)]));
  const deadline=Date.now()+Math.max(0,Math.min(600000,Number(process.env.VERIFY_WAIT_MS||0)));let attempts=0,results=[];
