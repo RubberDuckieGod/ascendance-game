@@ -30,6 +30,7 @@ const worldEventChain33627=require('./public/world-event-chain-rules-33627.js');
 const healingSummons33627=require('./public/healing-summons-rules-33627.js');
 const encounterCompletion33627=require('./server/encounter-completion-rules-33627.js');
 const encounterGold1065=require('./server/encounter-gold-1065.js');
+const masterwork1066=require('./public/masterwork-rules-1066.js');
 const SERVER_BUILD_33621='3.36.21';
 
 function statusReceiptUpdate33628(unit,change,incoming){
@@ -883,6 +884,7 @@ function commitCompatibilityPatch3322(r,rn,ws,base,proposed){
  if((String(proposed.game.campaign?.currentQuest||'')!==String(gameFromRoom3300(r)?.campaign?.currentQuest||'')||String(proposed.game.campaign?.activeEvent||'')!==String(gameFromRoom3300(r)?.campaign?.activeEvent||''))&&!questRewards33622.completion(gameFromRoom3300(r),proposed.game,{actor:ws.role,turnHero:r.turnAuthority3300?.turnHero}).quest)return {ok:false,reason:'Starting another Quest requires an atomic Quest transition; World Event advancement requires its own atomic campaign transaction. Refresh this client.'};
  const beforeParty=party3300(gameFromRoom3300(r)).slice().sort().join('|'),incomingParty=party3300(proposed.game).slice().sort().join('|');
  if(beforeParty&&incomingParty&&beforeParty!==incomingParty)return {ok:false,reason:'Compatibility patches cannot change the party roster.'};
+ masterwork1066.preserve(gameFromRoom3300(r),proposed.game);
  locationQuest33627.preserveQ001Objectives(gameFromRoom3300(r),proposed.game);
  locationQuest33627.preserveQ001WorldPhase(gameFromRoom3300(r),proposed.game);
  const reward=questRewards33622.awardTransition(gameFromRoom3300(r),proposed.game,{actor:ws.role,turnHero:r.turnAuthority3300?.turnHero});
@@ -931,6 +933,7 @@ function commitQuestTransition33626(r,rn,ws,cmd){
  const receipt={id,actor:String(ws.role),fromQuest:prepared.fromQuest,quest:prepared.quest,epoch,revision:r.revision+1,replacements:prepared.replacements};commands[id]=receipt;
  for(const expired of Object.keys(commands).slice(0,Math.max(0,Object.keys(commands).length-100)))delete commands[expired];
  next.questTransitionAuthority33626={version:'3.36.26',epoch,commands};
+ masterwork1066.preserve(g,next,true);
  partyResources1058.beginQuest(next,epoch);C1058.setupLostChild(g,next);
  delete next.partyResourceSources1058;partyResourceSources1058.migrate(next);C1058.setup(next);firstVisit1061.setupDeferred(g,next);firstVisit1061.seed(next);
  r.latestState=state;r.phaseTxn3320=null;r.explorePending3305={};r.explorePendingHydrated3307=true;r.snareLocations33622=null;
@@ -1377,7 +1380,16 @@ wss.on('connection',ws=>{
    const type=m.type==='GAME_PATCH_3322'?'GAME_PATCH_REJECTED_3322':m.type+'_REJECTED';
    send(ws,{type,room:rn,from:'SERVER',revision:r.revision,data:{id:m.data?.id,reason:'The Quest changed. Refresh the current room state before taking another Action.',...questTransitionSnapshots33626(r)}});return;
   }
-  if(m.type==='REQUEST_DOWNTIME_STATE'){
+  if(m.type==='MASTERWORK_SELECT_1066'){
+    const cmd=m.data||{},g=gameFromRoom3300(r),t=ensureTurnAuthority3300(r),id=String(cmd.id||'');
+    const reject=reason=>send(ws,{type:'MASTERWORK_REJECTED_1066',room:rn,from:'SERVER',data:{id,reason}});
+    if(!g||!id||id.length>200){reject('Masterwork requires an active room and a command ID.');return}
+    const result=masterwork1066.apply(g,String(ws.role||''),cmd,{started:r.adventureStarted,resolving:!!t?.resolving});
+    if(result.error){reject(result.error);return}
+    if(result.selected){r.revision++;saveRoomState(rn,r.latestState);for(const peer of r.clients)send(peer,{type:'STATE',room:rn,from:'SERVER',revision:r.revision,data:r.latestState})}
+    send(ws,{type:'MASTERWORK_ACK_1066',room:rn,from:'SERVER',revision:r.revision,data:{id,...result}});return;
+   }
+   if(m.type==='REQUEST_DOWNTIME_STATE'){
    send(ws,{type:'DOWNTIME_STATE',room:rn,from:'SERVER',revision:r.revision,data:downtimePublic33622(r)});return;
   }
   if(m.type==='DOWNTIME_COMMAND'){
@@ -1505,6 +1517,7 @@ wss.on('connection',ws=>{
       // Only a pristine campaign start opens preparation; existing saves never reopen it.
       if(!r.adventureStarted&&!snap.game.partyResourceQuest1058&&snap.game.campaign?.currentQuest&&Number(snap.game.round)===1&&!snap.game.campaign?.history?.length&&!Object.values(snap.game.roomAuthority3300?.started||{}).some(Boolean)&&partyResources1058.balances(snap.game).evidence===0){partyResources1058.beginQuest(snap.game,0);C1058.setup(snap.game);firstVisit1061.seed(snap.game);}
       snap.adventureStarted32723=true;
+      masterwork1066.preserve(r.latestState?.game,snap.game,!r.adventureStarted);
       r.latestState=snap;ensureEnemyIds3301(r.latestState.game,r);r.turnAuthority3300=buildTurnAuthority3300(r,r.turnAuthority3300?.seq||0);applyTurnAuthorityToGame3300(r);r.revision=(r.revision||0)+1;saveRoomState(rn,r.latestState);
       send(ws,{type:'PARTY_DEBUG',room:rn,from:'SERVER',data:{stage:'AUTHORITATIVE_START_STATE_ACCEPTED',players:roles,revision:r.revision,openingEnemies:snap.game?.tiles?.['0,0']?.enemies?.length??null}});
     }
@@ -1918,6 +1931,7 @@ wss.on('connection',ws=>{
    const phaseReward=questRewards33622.adoptPhaseResult(gameFromRoom3300(r),resolvedGame,{actor:ws.role});
    if(phaseReward.error){send(ws,{type:'ROUND_RESOLVE_REJECTED',room:rn,from:'SERVER',data:{reason:phaseReward.error,turn:turnPublic3300(r)}});return}
    if(!phaseReward.changed)questRewards33622.preserve(gameFromRoom3300(r),resolvedGame);
+   masterwork1066.preserve(gameFromRoom3300(r),resolvedGame,failedQuestReset3302);
    encounterGold1065.preserve(gameFromRoom3300(r),resolvedGame,failedQuestReset3302);if(!failedQuestReset3302)encounterGold1065.settle(resolvedGame);
    state.game.extraTurns33621=clone3301(r.latestState?.game?.extraTurns33621||{used:{},active:{}});state.game.extraTurns33621.active={};state.game.mechanicsProcessed33621=clone3301(r.latestState?.game?.mechanicsProcessed33621||[]);
    r.latestState=preserveSnares33622(r,mergeCanonicalDowntime33622(r,state),true,failedQuestReset3302);merchantTerrain33627.completeGuardedOffer(r.latestState.game);r.latestState.adventureStarted32723=true;ensureEnemyIds3301(r.latestState.game,r);ensureHeroStore3303(r);r.heroSeq3303=Number(r.heroSeq3303||0)+1;resetExplorationAfterRound3305(r);
