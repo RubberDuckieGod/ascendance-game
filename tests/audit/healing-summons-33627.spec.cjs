@@ -196,8 +196,8 @@ for(const mode of ['solo','multiplayer'])for(const id of ['H010-001','H010-002',
  try{
   if(mode==='multiplayer'){room=await nativeRoom(browser,'Mira',id,configureMiraAttack);pages=room.pages;actor=pages[0];pages[1].on('dialog',d=>{otherPrompts.push(d.message());return d.dismiss()})}
   else{await solo(page,'Mira',id);await page.evaluate(configureMiraAttack)}
-  actor.on('dialog',d=>{if(d.type()==='confirm')return d.accept();const selected=d.message().split('\n').find(line=>line.includes('Repeating Shot designated discard'));return d.accept(selected?.match(/^\s*(\d+)\./)?.[1]||'1')});
-  const before=await actor.evaluate(()=>({base:extraAttack('Mira'),actions:heroActionCount('Mira'),cost:runtimeHeroState('Mira').hand.find(c=>c.uid==='healing-summon-card').cost,next:runtimeHeroState('Mira').deck[0]?.uid}));
+  const actorPrompts=[];actor.on('dialog',d=>{actorPrompts.push({type:d.type(),message:d.message()});if(d.type()==='confirm')return d.accept();const selected=d.message().split('\n').find(line=>line.includes('Repeating Shot designated discard'));return d.accept(selected?.match(/^\s*(\d+)\./)?.[1]||'1')});
+  const before=await actor.evaluate(()=>({base:extraAttack('Mira'),actions:heroActionCount('Mira'),cost:runtimeHeroState('Mira').hand.find(c=>c.uid==='healing-summon-card').cost,next:runtimeHeroState('Mira').deck[0]?.uid,hand:runtimeHeroState('Mira').hand.map(c=>({id:c.id,uid:c.uid,name:c.name}))}));
   const result=await play(actor);expect(result?.error).toBeFalsy();
   const base=before.base,expected=id==='H010-001'?[50-base-1,50]:id==='H010-002'||id==='H010-003'?[50-base,50]:id==='H010-004'?[50-base,50-base]:id==='H010-005'?[50-base-2,50]:id==='H010-006'?[50-base,50]:id==='H010-007'?[50-base-2,48]:id==='H010-008'?[49,50-base-3]:[50,50];
   for(const p of pages){
@@ -206,7 +206,7 @@ for(const mode of ['solo','multiplayer'])for(const id of ['H010-001','H010-002',
    if(id==='H010-003')expect(v.primaryConditions).toContain('Shocked');
    if(id==='H010-005')expect(v.primaryConditions).toContain('Burning');
    if(id==='H010-008'){expect(v.primaryConditions).toContain('Burning');expect(v.secondaryConditions).not.toContain('Burning')}
-   if(id==='H010-002'){expect(v.cycle).toBe(true);expect(v.hand).not.toContain('mira-cycle-card');expect(v.hand).toContain(before.next)}
+   if(id==='H010-002'){console.log('MIRA1069 '+JSON.stringify({mode,before,after:v,prompts:actorPrompts,result}));expect(v.cycle).toBe(true);expect(v.hand).not.toContain('mira-cycle-card');expect(v.hand).toContain(before.next)}
    expect(p.healSummonErrors).toEqual([]);
   }
   expect(otherPrompts).toEqual([]);

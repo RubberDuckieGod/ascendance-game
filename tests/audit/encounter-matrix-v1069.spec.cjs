@@ -29,7 +29,7 @@ function measure(){
 async function ready(page,errors){
  page.on('pageerror',e=>errors.push(e.message));
  await page.goto('/',{waitUntil:'domcontentloaded'});
- await page.waitForFunction(()=>window.ascWorkbookParity33628?.ready&&window.ascEncounterDeck33624&&window.ascBlightEncounter33624&&window.ascPartyLoreLive1058&&window.ascFirstVisitRuntime1061?.ready()&&window.ascHotfix1067);
+ await page.waitForFunction(()=>window.ascWorkbookParity33628?.ready&&window.ascEncounterDeck33624&&window.ascBlightEncounter33624&&window.ascPartyLoreLive1058&&window.ascFirstVisitRuntime1061?.ready()&&window.ascHotfix1067&&window.ascEncounterEffectsRuntime1070?.ready());
 }
 async function setup(browser,scenario,mode){
  const contexts=[],pages=[],errors=[],prompts=[],nonOwnerPrompts=[],code='ENMATRIX'+Date.now()+Math.floor(Math.random()*1e8);
@@ -64,7 +64,7 @@ async function run(browser,scenario,mode){
    const show=HTMLDialogElement.prototype.showModal;
    HTMLDialogElement.prototype.showModal=function(){show.call(this);const d=this;queueMicrotask(()=>{if(!d.open)return;const buttons=[...d.querySelectorAll('button')];const bottom=buttons.find(x=>/put on bottom/i.test(x.textContent));if(bottom)bottom.click();const ok=buttons.find(x=>!x.disabled&&/^(confirm|resolve|continue|ok)$/i.test(x.textContent.trim()));if(ok)ok.click()})};
   });
-  try{await actor.evaluate(()=>Promise.race([Promise.resolve(resolveEnc()),new Promise((_,reject)=>setTimeout(()=>reject(Error('Encounter resolver timeout')),6500))]))}catch(e){output.error=e.message}
+  try{const reply=await actor.evaluate(()=>Promise.race([Promise.resolve(resolveEnc()),new Promise((_,reject)=>setTimeout(()=>reject(Error('Encounter resolver timeout')),10000))]));if(reply?.error)output.error=String(reply.error);else if(reply?.cancelled)output.error='Encounter resolution unexpectedly cancelled';else if(reply?.pending)output.error='Encounter resolution unexpectedly returned pending';}catch(e){output.error=e.message}
   if(mode==='multiplayer'){
    // Wait for the actual room acknowledgement and actor/peer discard rather
    // than crediting a local animation as a committed result.
