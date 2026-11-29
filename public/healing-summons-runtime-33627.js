@@ -33,7 +33,7 @@ function markers(){
  if(panel){panel.replaceChildren();panel.hidden=!(wolf||turret||choice||rocket||grand);panel.style.display=wolf||turret||choice||rocket||grand?'flex':'none'}
  if(panel&&turret){const button=document.createElement('button');button.id='fireTurret33628';button.textContent='Fire Turret';const token=String(R.body(g,h)?.statusActivation33627?.start||'round:'+g.round);button.disabled=pending||!permitted(h)||turret.data?.firedToken===token;button.onclick=()=>fireTurret(turret.id,h);panel.appendChild(button)}
  if(panel&&wolf){const button=document.createElement('button');button.id='defeatSpiritWolf33627';button.textContent='Remove Defeated Spirit Wolf';button.disabled=pending||!permitted(h);button.onclick=()=>defeat(wolf.id,h);panel.appendChild(button)}
- if(panel&&grand){const button=document.createElement('button');button.id='grandInventionResolve1068';button.textContent='Resolve Grand Invention Attack';button.disabled=pending||!permitted(h)||grandInFlight===grand.id;button.onclick=()=>resolveGrand();panel.appendChild(button)}
+ if(panel&&grand){const button=document.createElement('button');button.id='grandInventionResolve1068';button.textContent='Resolve '+(grand.card?.name||'Mira')+' Attack';button.disabled=pending||!permitted(h)||grandInFlight===grand.id;button.onclick=()=>resolveGrand();panel.appendChild(button)}
  if(panel&&rocket){const button=document.createElement('button');button.id='rocketBootsContinue1068';button.textContent='Rocket Boots: second Move or Stop';button.disabled=pending||!permitted(h)||!!g.healingEntries33627?.[h]||!!choice;button.onclick=()=>continueRocketBoots();panel.appendChild(button)}
  if(panel&&choice){const button=document.createElement('button');button.id='resolveHealingPassive33627';button.textContent='Resolve '+choice.label;button.disabled=pending||!permitted(h);button.onclick=async()=>{pending=true;try{await resolvePassives(h);await processEntry(g.healingEntries33627?.[h])}finally{pending=false;render()}};panel.appendChild(button)}
 }
@@ -81,14 +81,28 @@ function chooseOptions(h,label,options,max){
  const condition=out.includes('cleanse')?conditionChoice(h,label+': choose Condition'):undefined;if(condition===null)return null;return {hero:h,options:out,condition};
 }
 let grandInFlight=null;
+function miraDirectDamage(h,q,amount,label){
+ if(!q?.en||Number(q.en.hp)<=0)return;const S=globalThis.ascStatusRules33627,damage=S.damage(q.en,amount);log(label+': '+q.en.name+' suffers '+damage+' direct damage.');
+ if(q.en.hp<=0){q.t.enemies=q.t.enemies.filter(e=>e!==q.en);window.recordKill32521?.(h,q.en,label);window.q001AfterEnemyDefeat?.()}
+}
 function resolveGrand(){
  const h=controlledHero(),receipt=R.grandReceipt(g,h);if(!receipt||!permitted(h)||grandInFlight===receipt.id)return {error:'No Grand Invention Attack is ready.'};
  if(remote()&&!window.ascCombat33621?.flush)return {error:'Reconnect before resolving Grand Invention.'};
  const t=g.tiles?.[receipt.tileKey];if(!t)return {error:'Grand Invention Location unavailable.'};
  grandInFlight=receipt.id;const prior=window.ascApplyingRoom33621;window.ascApplyingRoom33621=true;
  try{
-  const [x,y]=receipt.tileKey.split(',').map(Number),targets=(t.enemies||[]).filter(e=>Number(e.hp)>0);
-  for(const en of targets){if(en.hp>0)window.runtimeHeroAttackEnemy(h,receipt.card,{en,t,x,y,d:0},2,0);if(en.hp>0&&!globalThis.ascStatusRules33627.has(en,'Burning'))addCond(en,'Burning')}
+  if(receipt.attack1069){
+   const plans=receipt.targets.map(ref=>R.miraAttackPlan(g,h,receipt,ref)).filter(Boolean);
+   const second=receipt.secondary?R.miraTarget(g,receipt.secondary):null;
+   for(const plan of plans){const {q,bonus,ignore,post,onHit}=plan;if(q.en.hp<=0)continue;const before=Number(q.en.hp);const safeCard={...receipt.card,rules:'Make an Attack.'};window.runtimeHeroAttackEnemy(h,safeCard,q,bonus,ignore);
+    if(q.en.hp>0&&before>q.en.hp&&onHit)addCond(q.en,onHit);
+    if(q.en.hp>0&&post)miraDirectDamage(h,q,post,receipt.card.name);
+   }
+   if(second?.en.hp>0)miraDirectDamage(h,second,2,'Arc Cannon');
+  }else{
+   const [x,y]=receipt.tileKey.split(',').map(Number),targets=(t.enemies||[]).filter(e=>Number(e.hp)>0);
+   for(const en of targets){if(en.hp>0)window.runtimeHeroAttackEnemy(h,receipt.card,{en,t,x,y,d:0},2,0);if(en.hp>0&&!globalThis.ascStatusRules33627.has(en,'Burning'))addCond(en,'Burning')}
+  }
   if(remote())g.pendingWeaponAttack33621={...g.pendingWeaponAttack33621,grandInventionId:receipt.id};
   else R.completeGrand(g,h,receipt.id);
  }finally{window.ascApplyingRoom33621=prior}
@@ -105,7 +119,15 @@ async function continueRocketBoots(){
 async function play(card){
  const h=controlledHero();if(pending||!permitted(h)){const error='Start your own living Hero’s turn without a pending prompt before playing this card.';log(error);return {error}}
  const args={cardId:card.id,cardUid:card.uid||null},options=R.choices(g,h,card.id);
- if(card.id==='H010-016'){
+ if(R.MIRA_ATTACKS[card.id]){
+ const spec=R.MIRA_ATTACKS[card.id],targets=R.miraTargets(g,h,card.id);
+ if(!targets.length)return {error:'No eligible Enemy within range.'};
+ if(!spec.area){args.target=choose(targets,card.name+': choose an Enemy',q=>q.name+' — '+g.tiles[q.tileKey].name,true);if(!args.target)return {cancelled:true}}
+ if(card.id==='H010-007'){const others=targets.filter(q=>q.tileKey===args.target.tileKey&&q.index!==args.target.index);if(others.length){args.secondary=choose(others,'Arc Cannon: choose the second Enemy to suffer 2 direct damage',q=>q.name,true);if(!args.secondary)return {cancelled:true}}}
+ if(card.id==='H010-002'){const others=(R.body(g,h).hand||[]).filter(c=>c.uid!==card.uid);if(others.length&&confirm('Repeating Shot: discard one other card after the Attack to draw one?')){const chosen=choose(others,'Repeating Shot: choose card to discard',c=>c.name,true);if(!chosen)return {cancelled:true};args.discardUid=String(chosen.uid)}}
+ }else if(card.id==='H010-015'){
+ const destination=choose(options.locations,'Grapple Launcher: choose connected revealed Location',q=>q.t.name,true);if(!destination)return {cancelled:true};args.tileKey=destination.key;
+ }else if(card.id==='H010-016'){
  const moves=R.moveError(g,h)?[]:options.locations;
  const destination=choose([{key:null,t:{name:'Stay in this Location'}},...moves],'Rocket Boots: choose your first connected Location, or Stay (Cancel keeps the card)',q=>q.t.name,true);if(!destination)return {cancelled:true};args.tileKey=destination.key;args.continueMove=destination.key!==null&&confirm('Rocket Boots: choose a second Move after resolving this Location?');
  }else if(['H010-009','H010-019','H010-020'].includes(card.id)){
@@ -178,6 +200,7 @@ function install(){
   if(op==='DEFEAT_SPIRIT_WOLF')return R.defeat(game,h,args);
   return actionBefore.apply(this,arguments);
  };
+ const receiveBefore=window.mpHandleMessage;window.mpHandleMessage=function(message){if(message?.room===mpRoom&&message.type==='COMBAT_COMMAND_REJECTED'&&grandInFlight){grandInFlight=null;setTimeout(()=>{if(remote())mpSend('REQUEST_STATE',{})},0)}return receiveBefore.apply(this,arguments)};
  const playBefore=window.playExtraCard;window.playExtraCard=function(card){if(R.CARDS[card?.id])return play(card);return playBefore.apply(this,arguments)};
  const renderBefore=window.render;window.render=function(){if(g)R.reconcile(g);const out=renderBefore.apply(this,arguments);markers();const entry=g?.healingEntries33627?.[controlledHero()];if(entry&&!pending&&!pLoc&&!pSearch&&!pEnc)setTimeout(()=>processEntry(entry),0);return out};
  globalThis.ascHealingSummons33627={play,defeat,fireTurret,continueRocketBoots,resolveGrand,processEntry,resolvePassives,render:markers,pending:()=>pending};if(g)render();
