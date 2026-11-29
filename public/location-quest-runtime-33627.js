@@ -50,6 +50,8 @@ function killSnapshot(){return {campaign:JSON.parse(JSON.stringify(g.campaign||{
 function install(){
  if(installed)return;if(!R||!window.ascMechanics33621||!window.ascQuestTransition33626?.ready?.()){setTimeout(install,25);return}installed=true;
  window.q003OpenArmory3304=openArmory;
+ const q001World=window.q001EndWorldPhase;
+ if(typeof q001World==='function')window.q001EndWorldPhase=function(){if(typeof g==='undefined'||!g||!R.claimQ001WorldPhase(g))return;return q001World.apply(this,arguments)};
  // Protect all paid and free reveal paths, including the Compass replacement.
  const beforePlace=window.place;window.place=function(o){
   if(typeof pLoc!=='undefined'&&pLoc&&typeof g!=='undefined'&&g&&R.placementIssue(g,pLoc,`${o?.x},${o?.y}`)){

@@ -132,5 +132,16 @@ function preserve(before,next,context={}){
   return ''
  }
 
-return {cardId,locationInPlay,reservedLocationIds,repairLocationPool,placementIssue,keyId,questId,locationId,body,pos,active,raider,awardRaiderKey,captureRaiders,reconcileDefeats,armoryEligibility,openArmory,markReveal,metadata,constrainKeyResources,preserve};
+// Q001 World Phase is a party-wide effect, not one effect per Hero.
+ function q001Active(g){const c=g?.campaign;return c?.currentQuest==='Q001'&&!c.downtime&&!c.campaignEnded&&(c.questStatus?.Q001||'Available')==='Available'&&!!c.q001&&!c.q001.resolved}
+ function claimQ001WorldPhase(g){if(!q001Active(g))return false;const q=g.campaign.q001,round=Number(g.round||1);if(Number(q.lastWorldRound1064||0)>=round)return false;q.lastWorldRound1064=round;return true}
+ function validateQ001Round(before,next,round){if(!q001Active(before)||next?.campaign?.currentQuest!=='Q001')return null;const old=before.campaign.q001,q=next.campaign.q001;if(!q)return null;
+  if(next.campaign.downtime&&Number(next.round||1)<Number(round||1))return null;
+  const max=Number(old.fires||0)+(old.captainSpawned||Object.values(before.tiles||{}).some(t=>t?.id==='L006')||Number(old.lastWorldRound1064||0)>=Number(round)?0:1);
+  if(Number(q.fires||0)>max)return 'Q001 allows only one party-wide pre-Captain Fire Token per round. Refresh before retrying.';return null
+ }
+ function preserveQ001WorldPhase(before,next){const old=before?.campaign?.q001,q=next?.campaign?.q001;if(!old||!q||before.campaign.currentQuest!=='Q001'||next.campaign.currentQuest!=='Q001')return;
+  if(Number(old.lastWorldRound1064||0)>Number(q.lastWorldRound1064||0))q.lastWorldRound1064=old.lastWorldRound1064;
+ }
+return {claimQ001WorldPhase,validateQ001Round,preserveQ001WorldPhase,cardId,locationInPlay,reservedLocationIds,repairLocationPool,placementIssue,keyId,questId,locationId,body,pos,active,raider,awardRaiderKey,captureRaiders,reconcileDefeats,armoryEligibility,openArmory,markReveal,metadata,constrainKeyResources,preserve};
 });

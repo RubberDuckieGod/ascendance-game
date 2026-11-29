@@ -179,7 +179,7 @@
     lastTransitionEpoch=Math.max(lastTransitionEpoch,epoch());rebase();
     mpLastSent='';
    }finally{window.ascApplyingRoom33621=oldApplying;applying=false}
-   window.render?.();return true;
+   window.render?.();window.ascQuestCinematics1059?.committed?.(message);return true;
   }
   window.mpHandleMessage=function(message){
    if(message?.room!==mpRoom)return receiveBefore.apply(this,arguments);
@@ -222,7 +222,7 @@
  function loadCinematics1059(){
   if(!installed){setTimeout(loadCinematics1059,50);return}
   if(document.getElementById('questCinematicsScript1059'))return;
-  const s=document.createElement('script');s.id='questCinematicsScript1059';s.src='/quest-cinematics-1059.js';document.head.appendChild(s);
+  const s=document.createElement('script');s.id='questCinematicsScript1059';s.src='/quest-cinematics-1059.js?v=1064';document.head.appendChild(s);
  }
  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',()=>{setTimeout(install,0);setTimeout(loadCinematics1059,100)});else{install();loadCinematics1059();}
 })();
