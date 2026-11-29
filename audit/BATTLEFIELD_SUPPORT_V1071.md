@@ -36,10 +36,11 @@ Each map enemy and the corresponding **Enemies on Map** card shows **Melee** or 
 | `npm test` simulation suite | 44 passed, 0 failed |
 | `npm test` rules/server suite | 979 passed, 0 failed |
 | Combined stealth, enemy display, battlefield support, and summons browser suites | 30 passed, 0 failed, 0 skipped, 0 flaky |
+| Persistent PWA upgrade / offline recovery, repeated three times | 3 passed; unsaved live game retained |
 | Desktop/mobile enemy inspector | Visually checked; keyboard inspection and crowded-tile bounds verified |
 | `git diff --check` | Passed |
 
-The browser run used Chromium through `CHROMIUM_PATH`. It included 19 concealment cases, 1 enemy-display case, 6 battlefield-support cases, and 4 existing summon cases.
+The browser run used Chromium through `CHROMIUM_PATH`. It included 19 concealment cases, 1 enemy-display case, 6 battlefield-support cases, and 4 existing summon cases. The separate PWA upgrade test's expected cache name was updated to the new release cache; all legacy-cache removal, online/offline asset, cache-pressure navigation, and persistent-profile checks passed unchanged in three repetitions.
 
 The combined checks reproduced two defects and passed after their corrections. First, same-resolution postattack Stealth grants were being cleared when the server retired old condition metadata; flag changes now follow the explicit Hero ledger. Second, the delayed Hero-card parity installer overrode the canonical Totem wrapper. The battlefield runtime now installs only after card parity and the mechanics dispatcher are ready, so Place, Recall, and Grand Totem use the intended authoritative transaction. The previously failing solo Recall identity and multiplayer movement-persistence cases both pass.
 
