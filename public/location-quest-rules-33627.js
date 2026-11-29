@@ -135,13 +135,49 @@ function preserve(before,next,context={}){
 // Q001 World Phase is a party-wide effect, not one effect per Hero.
  function q001Active(g){const c=g?.campaign;return c?.currentQuest==='Q001'&&!c.downtime&&!c.campaignEnded&&(c.questStatus?.Q001||'Available')==='Available'&&!!c.q001&&!c.q001.resolved}
  function claimQ001WorldPhase(g){if(!q001Active(g))return false;const q=g.campaign.q001,round=Number(g.round||1);if(Number(q.lastWorldRound1064||0)>=round)return false;q.lastWorldRound1064=round;return true}
+ // Q001 objective Actions are committed by the room server together with the Action cost.
+ function q001ObjectiveEligibility(g,h,kind){
+  if(!q001Active(g)||!['villager','fire'].includes(kind))return {ok:false,reason:'This Stonebrook objective is unavailable.'};
+  const b=body(g,h),p=pos(g,h),q=g.campaign.q001;
+  if(!party(g).includes(h)||!b||Number(b.hp)<=0||g.phase!=='Hero Phase'||g.passedHeroes32521?.[h])return {ok:false,reason:'Start your living Hero’s turn first.'};
+  if(!p||Number(p.x)!==0||Number(p.y)!==0||g.tiles?.['0,0']?.id!=='L000')return {ok:false,reason:'Your Hero must be in Stonebrook.'};
+  if(Number(b.actions||0)-Number(b.attackOnlyActions||0)<1)return {ok:false,reason:'This objective requires 1 general Action.'};
+  if(kind==='villager'&&(!(Number(q.villagers)>0)||Number(q.rescued||0)>=4))return {ok:false,reason:'No unrescued Villagers remain.'};
+  if(kind==='fire'&&!(Number(q.fires)>0))return {ok:false,reason:'No Fire Tokens remain.'};
+  return {ok:true};
+ }
+ function spendQ001Objective(g,h,kind){
+  const a=q001ObjectiveEligibility(g,h,kind);if(!a.ok)return {error:a.reason};
+  const b=body(g,h),q=g.campaign.q001;b.actions=Number(b.actions)-1;
+  if(kind==='villager'){q.villagers=Number(q.villagers)-1;q.rescued=Number(q.rescued||0)+1;append(g,'Q001 OBJECTIVE: '+h+' spends 1 Action to escort 1 Villager Token to safety. Rescued '+q.rescued+'/4.')}
+  else{q.fires=Number(q.fires)-1;append(g,'Q001 OBJECTIVE: '+h+' spends 1 Action and removes 1 Fire Token. '+q.fires+' Fire Token(s) remain.')}
+  return {kind,cost:1,rescued:Number(q.rescued||0),villagers:Number(q.villagers||0),lost:Number(q.lost||0),fires:Number(q.fires||0),patchChanged:true};
+ }
+ function preserveQ001Objectives(before,next){
+  if(!q001Active(before)||next?.campaign?.currentQuest!=='Q001')return;
+  const c=next.campaign,o=c.lastQuestOutcome;
+  // Failed/retreated attempts intentionally reset; actual phase commits are validated separately.
+  if(c.downtime===true&&o?.quest==='Q001'&&['Failed','Retreated'].includes(o.outcome)&&Number(c.day)>Number(before.campaign.day))return;
+  const q=c.q001??={},old=before.campaign.q001;
+  for(const f of ['rescued','villagers','lost','fires','lastWorldRound1064']){if(Object.prototype.hasOwnProperty.call(old,f))q[f]=copy(old[f]);else delete q[f]}
+ }
+ function enemyPortraitId(en,catalog={}){
+  for(const v of [en?.workbookId,en?.cardId,en?.enemyId,en?.id,en?.type])if(/^E\d{3}$/i.test(String(v||'')))return String(v).toUpperCase();
+  const aliases={Raider:'E001',Archer:'E002',Scout:'E004',Captain:'E006'};
+  if(aliases[en?.type])return aliases[en.type];
+  const name=String(en?.name||'').trim().toLowerCase();
+  if(!name)return '';
+  return Object.entries(catalog).find(([id,row])=>/^E\d{3}$/.test(id)&&String(row?.name||'').trim().toLowerCase()===name)?.[0]||'';
+ }
  function validateQ001Round(before,next,round){if(!q001Active(before)||next?.campaign?.currentQuest!=='Q001')return null;const old=before.campaign.q001,q=next.campaign.q001;if(!q)return null;
   if(next.campaign.downtime&&Number(next.round||1)<Number(round||1))return null;
+  if(Number(q.rescued||0)!==Number(old.rescued||0))return 'Q001 rescued Villagers may only change through a committed Hero objective action.';
+  const losses=Number(q.lost||0)-Number(old.lost||0);if(!Number.isInteger(losses)||losses<0||losses>Number(old.villagers||0)||Number(q.villagers||0)!==Number(old.villagers||0)-losses)return 'Q001 Villager losses must preserve the party-wide token total.';
   const max=Number(old.fires||0)+(old.captainSpawned||Object.values(before.tiles||{}).some(t=>t?.id==='L006')||Number(old.lastWorldRound1064||0)>=Number(round)?0:1);
   if(Number(q.fires||0)>max)return 'Q001 allows only one party-wide pre-Captain Fire Token per round. Refresh before retrying.';return null
  }
  function preserveQ001WorldPhase(before,next){const old=before?.campaign?.q001,q=next?.campaign?.q001;if(!old||!q||before.campaign.currentQuest!=='Q001'||next.campaign.currentQuest!=='Q001')return;
   if(Number(old.lastWorldRound1064||0)>Number(q.lastWorldRound1064||0))q.lastWorldRound1064=old.lastWorldRound1064;
  }
-return {claimQ001WorldPhase,validateQ001Round,preserveQ001WorldPhase,cardId,locationInPlay,reservedLocationIds,repairLocationPool,placementIssue,keyId,questId,locationId,body,pos,active,raider,awardRaiderKey,captureRaiders,reconcileDefeats,armoryEligibility,openArmory,markReveal,metadata,constrainKeyResources,preserve};
+return {q001ObjectiveEligibility,spendQ001Objective,preserveQ001Objectives,enemyPortraitId,claimQ001WorldPhase,validateQ001Round,preserveQ001WorldPhase,cardId,locationInPlay,reservedLocationIds,repairLocationPool,placementIssue,keyId,questId,locationId,body,pos,active,raider,awardRaiderKey,captureRaiders,reconcileDefeats,armoryEligibility,openArmory,markReveal,metadata,constrainKeyResources,preserve};
 });

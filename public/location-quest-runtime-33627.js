@@ -2,11 +2,59 @@
 (()=>{
 'use strict';
 const R=window.ascLocationQuestRules33627;
-let installed=false,pending=false,tracked=null,lastGame=null;
+let installed=false,pending=false,q001Pending=false,tracked=null,lastGame=null;
+const portraitChoice=new Map();
 const remote=()=>typeof mpMode!=='undefined'&&mpMode==='remote'&&typeof mpRoom!=='undefined'&&!!mpRoom;
 const roomReady=()=>typeof mpConnected==='function'&&mpConnected()&&typeof mpJoinReady!=='undefined'&&mpJoinReady;
 function itemText(q){const reward=q?.armoryReward33627,def=reward&&equipmentById(reward.item);return reward?`${reward.item} — ${def?.name||reward.name||reward.item}`:''}
+function renderQ001Controls(){
+ if(typeof g==='undefined'||!g||g.campaign?.currentQuest!=='Q001'||!remote())return;
+ const h=controlledHero(),turn=window.ascRoomTurn33618?.state?.();
+ for(const [id,kind] of [['q001Villager','villager'],['q001Fire','fire']]){
+  const b=document.getElementById(id);if(!b)continue;
+  const a=R.q001ObjectiveEligibility(g,h,kind);
+  b.disabled=q001Pending||!roomReady()||!a.ok||!turn||turn.turnHero!==h||turn.resolving||turn.passed?.[h]||!!turn.pendingByHero?.[h];
+  b.title=a.ok?'Spend 1 Action; the room commits the shared objective.':a.reason;
+ }
+}
+async function roomQ001Objective(kind){
+ if(q001Pending)return false;
+ const h=controlledHero(),a=R.q001ObjectiveEligibility(g,h,kind),turn=window.ascRoomTurn33618?.state?.();
+ if(!roomReady()||!a.ok||!turn||turn.turnHero!==h||turn.resolving||turn.passed?.[h]||turn.pendingByHero?.[h]){log(a.reason||'Start your turn or finish the pending effect first.');renderQ001Controls();return false}
+ q001Pending=true;renderQ001Controls();
+ try{
+  const result=await window.ascMechanics33621.command('Q001_OBJECTIVE_1065',{kind},h);
+  if(!result||result.error)return false;
+  // Acknowledgment arrives after the canonical STATE; evaluate victory from it, not a speculative local counter.
+  window.checkQ001Objective?.();render();return true;
+ }finally{q001Pending=false;renderQ001Controls()}
+}
+function installPortraitStyle(){
+ if(document.getElementById('combatPortrait1065Style'))return;
+ const style=document.createElement('style');style.id='combatPortrait1065Style';
+ style.textContent='#combatHud32920 .combatPortrait32920{display:block!important;position:relative!important;min-width:0;isolation:isolate}#combatHud32920 .combatPortrait32920 .combatPortraitFallback32920{position:absolute!important;inset:0;display:grid;place-items:center;z-index:0}#combatHud32920 .combatPortrait32920 img{position:absolute!important;inset:0!important;width:100%!important;height:100%!important;max-width:none!important;max-height:none!important;display:block;object-fit:cover!important;object-position:center 20%!important;z-index:1;margin:0!important}#combatHud32920 .combatPortrait32920 img[data-portrait-loaded1065="no"]{opacity:0}#combatHud32920 .combatPortrait32920 img[data-portrait-loaded1065="yes"]{opacity:1}';
+ document.head.append(style);
+}
+function wirePortrait(img,urls){
+ if(!img||!urls.length)return;
+ const key=urls[0],known=portraitChoice.get(key);let index=known?Math.max(0,urls.indexOf(known)):0;
+ img.removeAttribute('onerror');img.style.removeProperty('display');img.dataset.portraitLoaded1065='no';
+ const attempt=()=>{if(index>=urls.length){img.dataset.portraitLoaded1065='no';return}const url=urls[index];img.onload=()=>{portraitChoice.set(key,url);img.dataset.portraitLoaded1065='yes'};img.onerror=()=>{index++;attempt()};if(img.getAttribute('src')!==url)img.src=url;else if(img.complete&&img.naturalWidth>0)img.onload();else if(img.complete&&img.naturalWidth===0)img.onerror()};
+ attempt();
+}
+function refreshCombatPortraits(){
+ const hud=document.getElementById('combatHud32920');if(!hud||typeof g==='undefined'||!g)return;
+ const roster=partyHeroes(),heroCards=[...hud.querySelectorAll('.hero32920')];
+ for(let i=0;i<heroCards.length;i++){const slug=String(roster[i]||'').toLowerCase();if(/^[a-z]+$/.test(slug))wirePortrait(heroCards[i].querySelector('img'),['/assets/'+slug+'.jpg','/assets/'+slug+'.png'])}
+ const enemies=Object.values(g.tiles||{}).flatMap(t=>typeof livingEnemies==='function'?livingEnemies(t):(t.enemies||[]).filter(e=>Number(e.hp)>0));
+ for(const [i,card] of [...hud.querySelectorAll('.enemy32920')].entries()){
+  const id=R.enemyPortraitId(enemies[i],typeof ENEMY_WORKBOOK_320==='undefined'?{}:ENEMY_WORKBOOK_320);
+  if(!id)continue;const root='/assets/enemy-'+id.toLowerCase();
+  wirePortrait(card.querySelector('img'),[root+'.jpg',root+'.svg']);
+ }
+}
 function renderStatus(){
+ renderQ001Controls();refreshCombatPortraits();
  if(typeof g==='undefined'||!g)return;
  const current=activeTile?.(),labels=document.querySelectorAll('#locPanel .locationRuleTitle33614');
  for(const el of labels)if(/^(?:First )?Reveal(?: Effect)?/.test(el.textContent||'')){const home=current?.id==='L000'&&!!g.revealRuntime33615?.homeBaseStamp;el.textContent=`First Reveal · ${current?.revealResolved||current?.firstReveal33627||home?'Resolved once':'On placement only'}`;el.title='Resolve once when this Location is first revealed. Entering or revisiting does not repeat this effect.'}
@@ -50,6 +98,10 @@ function killSnapshot(){return {campaign:JSON.parse(JSON.stringify(g.campaign||{
 function install(){
  if(installed)return;if(!R||!window.ascMechanics33621||!window.ascQuestTransition33626?.ready?.()){setTimeout(install,25);return}installed=true;
  window.q003OpenArmory3304=openArmory;
+ installPortraitStyle();
+ const legacyQ001=window.q001SpendAction;
+ if(typeof legacyQ001==='function')window.q001SpendAction=function(kind){return remote()?roomQ001Objective(kind):legacyQ001.apply(this,arguments)};
+ for(const [id,kind] of [['q001Villager','villager'],['q001Fire','fire']]){const button=document.getElementById(id);if(button)button.onclick=()=>window.q001SpendAction(kind)}
  const q001World=window.q001EndWorldPhase;
  if(typeof q001World==='function')window.q001EndWorldPhase=function(){if(typeof g==='undefined'||!g||!R.claimQ001WorldPhase(g))return;return q001World.apply(this,arguments)};
  // Protect all paid and free reveal paths, including the Compass replacement.
