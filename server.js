@@ -45,6 +45,7 @@ function resolveCardEffect33627(trial,hero,cmd,id){
   if(cmd.op==='PLAY_HEAL_SUMMON')return healingSummons33627.playCard(trial,hero,cmd,context);
   if(cmd.op==='RESOLVE_HEAL_PASSIVE')return healingSummons33627.resolveChoice(trial,hero,cmd,context);
   if(cmd.op==='CARD_ENTRY_COMPLETE')return healingSummons33627.completeEntry(trial,hero,cmd);
+  if(cmd.op==='ROCKET_BOOTS_CONTINUE')return healingSummons33627.continueRocketBoots(trial,hero,cmd,context);
   return healingSummons33627.defeat(trial,hero,cmd);
  }catch(_){return {error:'Invalid card effect choices. Review the current card and try again.'}}
 }
@@ -1432,7 +1433,7 @@ wss.on('connection',ws=>{
    if(fv&&resourceRollPending1058(g)){reject('Resolve the mandatory hazard or Quest roll first.');return}
    r.mechanicsCommands33621??=new Set(g.mechanicsProcessed33621||[]);if(r.mechanicsCommands33621.has(id)){send(ws,{type:'MECHANICS_COMMAND_ACK',room:rn,from:'SERVER',data:{id,duplicate:true}});return}
    if(r.explorePending3305?.[hero]&&!['STANCE','REFRESH'].includes(cmd.op)){reject('Resolve the current prompt before taking another Action.');return}
-   if(healingSummons33627.hasPending(g,hero)&&!['CARD_ENTRY_COMPLETE','RESOLVE_HEAL_PASSIVE'].includes(cmd.op)){reject('Resolve the card movement First Visit before another Action.');return}
+   if(healingSummons33627.hasPending(g,hero)&&!['CARD_ENTRY_COMPLETE','RESOLVE_HEAL_PASSIVE','ROCKET_BOOTS_CONTINUE'].includes(cmd.op)){reject('Resolve the card movement First Visit before another Action.');return}
    if(!fv&&!shop1067&&statusRules33627.has(statusRules33627.body(g,hero),'Knocked Down')&&!['STAND','CARD_ENTRY_COMPLETE','RESOLVE_HEAL_PASSIVE'].includes(cmd.op)){reject('Stand before taking another Action.');return}
    if(!fv&&!shop1067&&statusRules33627.has(statusRules33627.body(g,hero),'Stunned')&&!['CARD_ENTRY_COMPLETE','RESOLVE_HEAL_PASSIVE'].includes(cmd.op)){reject('Stunned Heroes cannot perform Actions.');return}
    if(g.mechanics33621?.heroes?.[hero]?.rapidPendingId&&cmd.op!=='FINISH_RAPID'){reject('Finish the pending Rapid Fire action first.');return}
@@ -1459,7 +1460,7 @@ wss.on('connection',ws=>{
      result=Number(cmd.baseResourceSeq)!==Number(r.resourceSeq3310)||quote.error||Number(cmd.quotedPrice)!==Number(quote.price)?{error:quote.error||'Party resources or the merchant price changed. Review the shop and try again.'}:merchantTerrain33627.purchase(trial,hero,String(cmd.itemId||''),kind);
     }else if(cmd.op==='OPEN_Q003_ARMORY'){
      result=locationQuest33627.openArmory(trial,hero);
-    }else if(['PLAY_HEAL_SUMMON','RESOLVE_HEAL_PASSIVE','CARD_ENTRY_COMPLETE','DEFEAT_SPIRIT_WOLF','FIRE_TURRET'].includes(cmd.op)){
+    }else if(['PLAY_HEAL_SUMMON','RESOLVE_HEAL_PASSIVE','CARD_ENTRY_COMPLETE','DEFEAT_SPIRIT_WOLF','FIRE_TURRET','ROCKET_BOOTS_CONTINUE'].includes(cmd.op)){
      // These reducers mutate only the detached trial; malformed choices may not
      // crash the room process or commit a partly resolved card.
      result=resolveCardEffect33627(trial,hero,cmd,id);
@@ -1489,7 +1490,7 @@ wss.on('connection',ws=>{
      const gold1065=encounterGold1065.settle(trial);if(gold1065.granted){result.encounterGold1065=gold1065.granted;r.goldContext1067={source:'Encounter reward',hero,detail:'Combat completion'}}
      r.latestState.game=trial;
      if(result.search){const p=mechanics33621.pos(trial,hero),draw=drawSearch3305(r,hero,{free:true,source:'Lockpick Set',tileKey:`${p.x},${p.y}`,eligibleCardIds:cmd.eligibleCardIds});if(draw.error||!draw.pending){r.latestState.game=g;result={error:draw.error||'No eligible Search card.'}}else result.pending=draw.pending}
-     if(!result.error){t.actions[hero]=getHeroActions3300(trial,hero);if(result.fvMove){const mh=result.fvMove.hero;t.actions[mh]=getHeroActions3300(trial,mh);t.pendingByHero[mh]=healingSummons33627.hasPending(trial,mh)||!!r.explorePending3305?.[mh]}if(['PLAY_HEAL_SUMMON','RESOLVE_HEAL_PASSIVE','CARD_ENTRY_COMPLETE','FOCUS_TONIC'].includes(cmd.op))t.pendingByHero[hero]=healingSummons33627.hasPending(trial,hero)||!!r.explorePending3305?.[hero];if(result.draw&&cmd.op!=='RESOLVE_HEAL_PASSIVE')drawHeroStartCards33621(trial,hero,result.draw);t.seq++;applyTurnAuthorityToGame3300(r)}
+     if(!result.error){t.actions[hero]=getHeroActions3300(trial,hero);if(result.fvMove){const mh=result.fvMove.hero;t.actions[mh]=getHeroActions3300(trial,mh);t.pendingByHero[mh]=healingSummons33627.hasPending(trial,mh)||!!r.explorePending3305?.[mh]}if(['PLAY_HEAL_SUMMON','RESOLVE_HEAL_PASSIVE','CARD_ENTRY_COMPLETE','FOCUS_TONIC','ROCKET_BOOTS_CONTINUE'].includes(cmd.op))t.pendingByHero[hero]=healingSummons33627.hasPending(trial,hero)||!!r.explorePending3305?.[hero];if(result.draw&&cmd.op!=='RESOLVE_HEAL_PASSIVE')drawHeroStartCards33621(trial,hero,result.draw);t.seq++;applyTurnAuthorityToGame3300(r)}
     }
    }
    if(result.error){reject(result.error);return}
@@ -1741,6 +1742,7 @@ wss.on('connection',ws=>{
    partyResourceSources1058.migrate(g);
    const battleBefore1058=C1058.battleBefore(g),beforeEvidence1058=partyResources1058.balances(g).evidence;
    const result=applyCombatChanges3301(r,cmd.changes,hero);
+   if(cmd.weaponAttack33621&&healingSummons33627.takeRocketBootsBonus(g,hero))result.changed=true;
    const reward1058=partyResourceSources1058.combat(g,result.applied),killer1058=partyResourceSources1058.exposeKiller(g);C1058.evidenceGain(g,beforeEvidence1058,'combat');C1058.afterCombat(g,battleBefore1058);const completedBattle1058=battleBefore1058.length!==C1058.battleBefore(g).length;
    const attacked1058=!!cmd.weaponAttack33621&&result.applied.some(x=>x.hpBefore>x.hpAfter);const heavy1058=['EQ011','EQ016','EQ020','EQ023','EQ025','EQ054','EQ129','EQ130'].some(eq=>mechanics33621.equipped(g,hero,eq));const hazard1058=attacked1058&&C1058.attack(g,hero,id,resourceDie1058,heavy1058);
    if(reward1058.granted||killer1058||completedBattle1058||hazard1058){result.changed=true;ensureResourceStore3310(r);r.resourceSeq3310++;r.latestState.resourceAuthority3310={version:ROOM_RESOURCE_VERSION_3310,seq:r.resourceSeq3310};g.resourceAuthority3310={...r.latestState.resourceAuthority3310};if(killer1058)ensureEnemyIds3301(g,r);}

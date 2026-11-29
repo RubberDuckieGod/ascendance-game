@@ -27,12 +27,13 @@ function markers(){
   el.style.color='#d3eaf8';el.style.display='flex';el.style.alignItems='center';el.style.justifyContent='center';el.style.gap='3px';
   el.setAttribute('role','img');el.setAttribute('aria-label',text);el.title='Spirit Wolf remains at this Location until Defeated or the encounter ends.';
  }
- const h=controlledHero(),turret=(g?.heroCreatedPieces3294||[]).find(p=>p.type==='turret'&&p.owner===h),wolf=(g?.heroCreatedPieces3294||[]).find(p=>p.type==='wolf'&&p.owner===h),choice=R.passiveChoices(g,h)[0];
+ const h=controlledHero(),turret=(g?.heroCreatedPieces3294||[]).find(p=>p.type==='turret'&&p.owner===h),wolf=(g?.heroCreatedPieces3294||[]).find(p=>p.type==='wolf'&&p.owner===h),choice=R.passiveChoices(g,h)[0],rocket=R.body(g,h)?.rocketBootsMove1068;
  let panel=document.getElementById('healingSummonActions33627');
- if(!panel&&(wolf||turret||choice)){const attack=document.getElementById('attack');if(attack){panel=document.createElement('div');panel.id='healingSummonActions33627';panel.className='mechanicsActions';panel.style.cssText='display:flex;flex-wrap:wrap;gap:6px;margin-top:8px';attack.parentElement.appendChild(panel)}}
- if(panel){panel.replaceChildren();panel.hidden=!(wolf||turret||choice);panel.style.display=wolf||turret||choice?'flex':'none'}
+ if(!panel&&(wolf||turret||choice||rocket)){const attack=document.getElementById('attack');if(attack){panel=document.createElement('div');panel.id='healingSummonActions33627';panel.className='mechanicsActions';panel.style.cssText='display:flex;flex-wrap:wrap;gap:6px;margin-top:8px';attack.parentElement.appendChild(panel)}}
+ if(panel){panel.replaceChildren();panel.hidden=!(wolf||turret||choice||rocket);panel.style.display=wolf||turret||choice||rocket?'flex':'none'}
  if(panel&&turret){const button=document.createElement('button');button.id='fireTurret33628';button.textContent='Fire Turret';const token=String(R.body(g,h)?.statusActivation33627?.start||'round:'+g.round);button.disabled=pending||!permitted(h)||turret.data?.firedToken===token;button.onclick=()=>fireTurret(turret.id,h);panel.appendChild(button)}
  if(panel&&wolf){const button=document.createElement('button');button.id='defeatSpiritWolf33627';button.textContent='Remove Defeated Spirit Wolf';button.disabled=pending||!permitted(h);button.onclick=()=>defeat(wolf.id,h);panel.appendChild(button)}
+ if(panel&&rocket){const button=document.createElement('button');button.id='rocketBootsContinue1068';button.textContent='Rocket Boots: second Move or Stop';button.disabled=pending||!permitted(h)||!!g.healingEntries33627?.[h]||!!choice;button.onclick=()=>continueRocketBoots();panel.appendChild(button)}
  if(panel&&choice){const button=document.createElement('button');button.id='resolveHealingPassive33627';button.textContent='Resolve '+choice.label;button.disabled=pending||!permitted(h);button.onclick=async()=>{pending=true;try{await resolvePassives(h);await processEntry(g.healingEntries33627?.[h])}finally{pending=false;render()}};panel.appendChild(button)}
 }
 async function fireTurret(pieceId,h=controlledHero()){
@@ -78,10 +79,20 @@ function chooseOptions(h,label,options,max){
  const out=[first];if(max>1){const rest=options.filter(x=>x!==first),raw=prompt(label+': choose a second different option (0 = Done)\n'+rest.map((x,i)=>`${i+1}. ${x}`).join('\n')+'\n0. Done');if(raw===null)return null;if(raw!=='0'){const selected=rest[Number(raw)-1];if(!selected)return null;out.push(selected)}}
  const condition=out.includes('cleanse')?conditionChoice(h,label+': choose Condition'):undefined;if(condition===null)return null;return {hero:h,options:out,condition};
 }
+async function continueRocketBoots(){
+ const h=controlledHero(),move=R.body(g,h)?.rocketBootsMove1068;if(!move||pending||!permitted(h)||g.healingEntries33627?.[h]||R.passiveChoices(g,h).length)return {error:'Resolve the first Location before continuing Rocket Boots.'};
+ const options=R.moveError(g,h)?[]:R.neighbors(g,h),choice=choose([{key:null,t:{name:'Stop moving'}},...options],'Rocket Boots: choose your second connected Location, or Stop',q=>q.t.name,true);if(!choice)return {cancelled:true};
+ const args={moveId:move.id,tileKey:choice.key,entryChoices:{[h]:{}}};
+ if(choice.key){const t=g.tiles[choice.key],entry=args.entryChoices[h];if(t.id==='L043'){entry.fog=choose(['Hidden','Armor'],'Foggy Meadow: choose Hidden Movement benefit',x=>x==='Hidden'?'Gain Hidden':'Gain +1 Armor',true);if(!entry.fog)return {cancelled:true}}if(R.alive(g,'Thorne')&&`${R.position(g,'Thorne').x},${R.position(g,'Thorne').y}`===choice.key&&g.heroAbilityRuntime3362?.round?.['Thorne::Wild Growth']!==g.round)entry.wildGrowth=confirm('Wild Growth: give Mira Regenerating?')}
+ pending=true;try{const result=await globalThis.ascMechanics33621.command('ROCKET_BOOTS_CONTINUE',args,h);if(!result?.error){await resolvePassives(h);if(result.entryReceipt)await processEntry(result.entryReceipt)}return result}finally{pending=false;render()}
+}
 async function play(card){
  const h=controlledHero();if(pending||!permitted(h)){const error='Start your own living Hero’s turn without a pending prompt before playing this card.';log(error);return {error}}
  const args={cardId:card.id,cardUid:card.uid||null},options=R.choices(g,h,card.id);
- if(['H010-009','H010-019'].includes(card.id)){
+ if(card.id==='H010-016'){
+ const moves=R.moveError(g,h)?[]:options.locations;
+ const destination=choose([{key:null,t:{name:'Stay in this Location'}},...moves],'Rocket Boots: choose your first connected Location, or Stay (Cancel keeps the card)',q=>q.t.name,true);if(!destination)return {cancelled:true};args.tileKey=destination.key;args.continueMove=destination.key!==null&&confirm('Rocket Boots: choose a second Move after resolving this Location?');
+ }else if(['H010-009','H010-019'].includes(card.id)){
   // Deployment has no target and is validated atomically before spending.
  }else if(card.id==='H010-011'){
   const constructs=R.constructs(g).filter(p=>p.hp>0&&(p.locationKey||p.k)===`${R.position(g,h).x},${R.position(g,h).y}`);
@@ -144,6 +155,7 @@ function install(){
  mechanics.action=function(game,h,op,args={}){
   if(op==='PLAY_HEAL_SUMMON')return R.playCard(game,h,args,game===g?{log,kill:(...a)=>window.recordKill32521?.(...a)}:{});
   if(op==='CARD_ENTRY_COMPLETE')return R.completeEntry(game,h,args);
+  if(op==='ROCKET_BOOTS_CONTINUE')return R.continueRocketBoots(game,h,args,game===g?{log}:{});
   if(op==='RESOLVE_HEAL_PASSIVE')return R.resolveChoice(game,h,args,game===g?{log}:{});
   if(op==='FIRE_TURRET')return R.fireTurret(game,h,args,game===g?{log,kill:(...a)=>window.recordKill32521?.(...a)}:{});
   if(op==='DEFEAT_SPIRIT_WOLF')return R.defeat(game,h,args);
@@ -151,7 +163,7 @@ function install(){
  };
  const playBefore=window.playExtraCard;window.playExtraCard=function(card){if(R.CARDS[card?.id])return play(card);return playBefore.apply(this,arguments)};
  const renderBefore=window.render;window.render=function(){if(g)R.reconcile(g);const out=renderBefore.apply(this,arguments);markers();const entry=g?.healingEntries33627?.[controlledHero()];if(entry&&!pending&&!pLoc&&!pSearch&&!pEnc)setTimeout(()=>processEntry(entry),0);return out};
- globalThis.ascHealingSummons33627={play,defeat,fireTurret,processEntry,resolvePassives,render:markers,pending:()=>pending};if(g)render();
+ globalThis.ascHealingSummons33627={play,defeat,fireTurret,continueRocketBoots,processEntry,resolvePassives,render:markers,pending:()=>pending};if(g)render();
 }
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',()=>setTimeout(install,160),{once:true});else install();
 })();

@@ -2,7 +2,7 @@
 (function(root,factory){const api=factory();if(typeof module==='object'&&module.exports)module.exports=api;else root.ascHealingSummonsRules33627=api})(globalThis,()=>{
 'use strict';
 const CARDS={
- 'H010-019':{hero:'Mira',name:'Master Engineer',cost:2},'H010-009':{hero:'Mira',name:'Deploy Turret',cost:2},'H010-011':{hero:'Mira',name:'Emergency Repair',cost:1},
+ 'H010-016':{hero:'Mira',name:'Rocket Boots',cost:1},'H010-019':{hero:'Mira',name:'Master Engineer',cost:2},'H010-009':{hero:'Mira',name:'Deploy Turret',cost:2},'H010-011':{hero:'Mira',name:'Emergency Repair',cost:1},
  'H003-013':{hero:'Elara',name:'Prayer of Restoration',cost:1},'H003-014':{hero:'Elara',name:'Divine Communion',cost:2},
  'H003-015':{hero:'Elara',name:'Guided Path',cost:1},'H003-016':{hero:'Elara',name:'Shepherd the Faithful',cost:1},
  'H003-017':{hero:'Elara',name:'Wings of Mercy',cost:2},'H007-006':{hero:'Thorne',name:'Spirit Wolf',cost:2},'H007-012':{hero:'Thorne',name:"Nature's Blessing",cost:1}
@@ -47,6 +47,12 @@ function preview(g,h,args={}){
  const cost=Math.max(0,authored.cost-Math.max(0,Number(b.nextCardDiscount)||0));
  if(Number(b.actions||0)-Number(b.attackOnlyActions||0)<cost)return {error:`${authored.name} requires ${cost} general Action${cost===1?'':'s'}.`};
  const options=choices(g,h,args.cardId),originKey=key(position(g,h));
+ if(args.cardId==='H010-016'){
+  const tileKey=args.tileKey??null;if(tileKey!==null&&typeof tileKey!=='string')return {error:'Choose a connected revealed Location.'};
+  if(tileKey!==null){if(!options.locations.some(q=>q.key===tileKey))return {error:'Choose a connected revealed Location.'};const error=moveError(g,h);if(error)return {error};}
+  if(args.continueMove&&!tileKey)return {error:'Choose the first Location before continuing.'};
+  return {card:hand[index],index,cost,originKey,tileKey,continueMove:args.continueMove===true};
+ }
  if(args.cardId==='H010-019')return {card:hand[index],index,cost,originKey};
  if(args.cardId==='H010-009'){
   if((g.heroCreatedPieces3294||[]).some(p=>p.type==='turret'&&Number(p.hp)>0)||body(g,'Mira')?.turret)return {error:'Only one Turret may be in play.'};
@@ -109,7 +115,7 @@ function draw(g,h,n=1,context={}){
  if(drawn)log(g,`${h} draws ${drawn} card${drawn===1?'':'s'}.`,context);return drawn;
 }
 function passiveChoices(g,h){return g?.healingPassiveChoices33627?.[h]||[]}
-function hasPending(g,h){return !!g.healingEntries33627?.[h]||passiveChoices(g,h).length>0}
+function hasPending(g,h){return !!g.healingEntries33627?.[h]||passiveChoices(g,h).length>0||!!(alive(g,h)&&body(g,h)?.rocketBootsMove1068)}
 function queueChoice(g,actor,spec){
  const r=runtime(g);if(r.round[spec.key]===g.round)return null;
  const queue=(g.healingPassiveChoices33627??={})[actor]??=[];
@@ -267,11 +273,26 @@ function expireOnHeroStart(g,h,options={}){
  }
  return {expired:count};
 }
+function rocketToken(g,h){return String(body(g,h)?.statusActivation33627?.start||'round:'+g.round)}
+function takeRocketBootsBonus(g,h){const b=body(g,h);if(h!=='Mira'||!b?.rocketBootsBonus1068)return 0;const bonus=b.rocketBootsBonus1068;delete b.rocketBootsBonus1068;return bonus.token===rocketToken(g,h)?1:0}
+function rocketHop(g,h,tileKey,args,context){const [x,y]=tileKey.split(',').map(Number);Object.assign(position(g,h),{x,y});log(g,'Rocket Boots: Mira moves to '+g.tiles[tileKey].name+'.',context);entryPassives(g,[h],tileKey,args,context,h);return makeEntryReceipt(g,h,tileKey,context)}
+function continueRocketBoots(g,h,args={},context={}){
+ const b=body(g,h),move=b?.rocketBootsMove1068;if(h!=='Mira'||!alive(g,h)||g.phase!=='Hero Phase'||g.campaign?.downtime||!move||args.moveId!==move.id||move.token!==rocketToken(g,h))return {error:'No current Rocket Boots movement is available.'};
+ if(g.healingEntries33627?.[h]||passiveChoices(g,h).length)return {error:'Resolve the first Location before choosing the second.'};
+ const tileKey=args.tileKey??null;if(tileKey!==null){if(typeof tileKey!=='string'||!neighbors(g,h).some(q=>q.key===tileKey))return {error:'Choose a connected revealed Location.'};const error=moveError(g,h);if(error)return {error}}
+ delete b.rocketBootsMove1068;const entryReceipt=tileKey!==null?rocketHop(g,h,tileKey,args,{...context,actor:h}):null;
+ return {cardId:'H010-016',cost:0,stopped:tileKey===null,moved:tileKey===null?[]:[h],tileKey,entryReceipt,pendingChoices:passiveChoices(g,h).length>0};
+}
 function playCard(g,h,args={},context={}){
  const plan=preview(g,h,args);if(plan.error)return plan;
  context={...context,actor:h};
  const b=body(g,h),card=plan.card;b.actions-=plan.cost;b.nextCardDiscount=0;b.hand.splice(plan.index,1);
  const finish=result=>{(b.discard??=[]).push(card);return result};
+ if(args.cardId==='H010-016'){
+  b.rocketBootsBonus1068={token:rocketToken(g,h)};const entryReceipt=plan.tileKey!==null?rocketHop(g,h,plan.tileKey,args,context):null;
+  if(plan.continueMove&&alive(g,h))b.rocketBootsMove1068={id:context.commandId||'ROCKET-'+g.round+'-'+String(card.uid||card.id),token:rocketToken(g,h)};
+  return finish({cardId:args.cardId,cost:plan.cost,moved:plan.tileKey!==null?[h]:[],tileKey:plan.tileKey,entryReceipt,continueMove:!!b.rocketBootsMove1068,pendingChoices:passiveChoices(g,h).length>0});
+ }
  if(args.cardId==='H010-019'){
   const token=b.statusActivation33627?.start||null;let boosted=0;
   for(const p of constructs(g).filter(p=>p.hp>0)){if(!p.engineerBonus33628){p.maxHp=Number(p.maxHp||p.hp)+2;p.hp=Number(p.hp)+2;p.damageBonus33628=Number(p.damageBonus33628||0)+2;boosted++}p.engineerBonus33628={token,amount:2}}
@@ -371,6 +392,7 @@ function preserveCanonical(current,incoming){
  const canonical=(current.heroCreatedPieces3294||[]).filter(p=>['wolf','turret'].includes(p.type));
  incoming.heroCreatedPieces3294=[...(incoming.heroCreatedPieces3294||[]).filter(p=>!['wolf','turret'].includes(p.type)),...JSON.parse(JSON.stringify(canonical))];
  const oldMira=body(current,'Mira'),nextMira=body(incoming,'Mira');if(nextMira){if(oldMira?.turret)nextMira.turret=JSON.parse(JSON.stringify(oldMira.turret));else delete nextMira.turret}
+ if(nextMira)for(const field of ['rocketBootsMove1068','rocketBootsBonus1068']){if(oldMira?.[field])nextMira[field]=JSON.parse(JSON.stringify(oldMira[field]));else delete nextMira[field]}
  const old=body(current,'Thorne'),next=body(incoming,'Thorne');
  if(next){if(old?.spiritWolf32526)next.spiritWolf32526=JSON.parse(JSON.stringify(old.spiritWolf32526));else delete next.spiritWolf32526}
  if(current.healingSummonSequence33627!==undefined)incoming.healingSummonSequence33627=current.healingSummonSequence33627;
@@ -404,5 +426,5 @@ function preserveConsumed(current,incoming){
  if(oldCampaign.parity3360){if(!record(incoming.campaign.parity3360))incoming.campaign.parity3360={quest:{},round:{},tempest:{},miragePaid:{},encounter:{}};const p=incoming.campaign.parity3360;if(!record(p.round))p.round={};if(!record(p.tempest))p.tempest={};trueFlags(oldCampaign.parity3360.round,p.round,k=>/^(sunHeal:|encHeal:|prism:)/.test(k));trueFlags(oldCampaign.parity3360.tempest,p.tempest,k=>/^(tempest:|lens:)/.test(k))}
  if(oldCampaign.levelRuntime3360?.natureHealed){if(!record(incoming.campaign.levelRuntime3360))incoming.campaign.levelRuntime3360={quest:incoming.campaign.currentQuest,hero:{},groupDamage:{},round:0,roundStart:{}};const level=incoming.campaign.levelRuntime3360;if(!record(level.natureHealed))level.natureHealed={};trueFlags(oldCampaign.levelRuntime3360.natureHealed,level.natureHealed)}
 }
-return {CARDS,HARMFUL,body,position,alive,neighbors,constructs,choices,harmful,removable,consecrated,preview,playCard,entryPassives,makeEntryReceipt,completeEntry,expireOnHeroStart,passiveChoices,hasPending,resolveChoice,heal,draw,grant,reconcile,fireTurret,defeat,preserveCanonical,preserveConsumed};
+return {CARDS,HARMFUL,body,position,alive,neighbors,constructs,choices,harmful,removable,consecrated,preview,playCard,moveError,continueRocketBoots,takeRocketBootsBonus,entryPassives,makeEntryReceipt,completeEntry,expireOnHeroStart,passiveChoices,hasPending,resolveChoice,heal,draw,grant,reconcile,fireTurret,defeat,preserveCanonical,preserveConsumed};
 });
