@@ -22,17 +22,35 @@ async function canonical(page){
  await page.waitForFunction(count=>downtimeTestPackets.slice(count).some(m=>m.type==='ROOM_STATE'),count);
  return page.evaluate(count=>downtimeTestPackets.slice(count).find(m=>m.type==='ROOM_STATE').data.game,count);
 }
-async function nativeRoom(browser,url='/',{craftLyra=false,inventoryLyra=false,fixtureItem=null,guestHero='Lyra'}={}){
+async function nativeRoom(browser,url='/',{craftLyra=false,inventoryLyra=false,fixtureItem=null,guestHero='Lyra',victoryFixture=true,injuredAldric=false}={}){
  const contexts=[await browser.newContext(),await browser.newContext()],pages=await Promise.all(contexts.map(c=>c.newPage()));
  const code=`DOWNTIME${Date.now()}${Math.floor(Math.random()*10000)}`,frames=[];
  for(const [i,page]of pages.entries()){
   page.on('websocket',ws=>ws.on('framesent',f=>{try{const m=JSON.parse(String(f.payload));if(m.type==='DOWNTIME_COMMAND')frames.push({client:i,...m})}catch(_){}}));
   await load(page,url);
  }
- await pages[0].evaluate(({code,craftLyra,inventoryLyra,fixtureItem})=>{
-  if(craftLyra||inventoryLyra||fixtureItem){const before=init;init=function(){const out=before.apply(this,arguments);if(craftLyra||inventoryLyra)g.gold=inventoryLyra?500:100;if(craftLyra){addInventoryItem('Lyra','LT031','loot',4);addInventoryItem('Lyra','LT034','loot',2);g.campaign.researchPrep3252={Lyra:{Blacksmithing:1}}}if(inventoryLyra)addInventoryItem('Lyra','EQ002','equipment',3);if(fixtureItem)addInventoryItem('Aldric',fixtureItem,'loot',1);return out}}
+ await pages[0].evaluate(({code,craftLyra,inventoryLyra,fixtureItem,victoryFixture,injuredAldric})=>{
+  const before=init;init=function(){
+   const out=before.apply(this,arguments);
+   if(craftLyra||inventoryLyra)g.gold=inventoryLyra?500:100;
+   if(craftLyra){addInventoryItem('Lyra','LT031','loot',4);addInventoryItem('Lyra','LT034','loot',2);g.campaign.researchPrep3252={Lyra:{Blacksmithing:1}}}
+   if(inventoryLyra)addInventoryItem('Lyra','EQ002','equipment',3);
+   if(fixtureItem)addInventoryItem('Aldric',fixtureItem,'loot',1);
+   if(victoryFixture){
+    // Seed the room before START_ADVENTURE with an earned intermediate board.
+    // After the room starts, no client may invent rescued Villagers or completion.
+    const origin=g.tiles['0,0'];origin.id='L000';origin.enemies=[];origin.edges={E:true};
+    const ix=g.pool.findIndex(t=>t.id==='L006'),lookout=ix>=0?g.pool.splice(ix,1)[0]:{...structuredClone(origin),id:'L006',name:'Goblin Lookout'};
+    Object.assign(lookout,{edges:{W:true},enemies:[],visited:true,firstVisitTriggered:true,revealResolved:true});
+    delete lookout.snare32526;g.tiles['1,0']=lookout;
+    Object.assign(q001State(),{captainSpawned:true,lookoutRevealed:true,captainDefeated:false,rescued:2,villagers:2,lost:0,fires:0,resolved:false});
+    const captain=encounterEnemy320('E006');captain.hp=2;origin.enemies.push(captain);
+   }
+   if(injuredAldric){const body=ascStatusRules33627.body(g,'Aldric');body.hp=Math.max(1,Number(body.hp)-4)}
+   return out;
+  };
   init('Q001',['Aldric']);lobbySetMultiplayerControls('remote',code,'Aldric');mpFreshNewGame32529=true;mpConnect()
- },{code,craftLyra,inventoryLyra,fixtureItem});
+ },{code,craftLyra,inventoryLyra,fixtureItem,victoryFixture,injuredAldric});
  await pages[0].waitForFunction(()=>mpJoinReady&&mpSocket?.readyState===WebSocket.OPEN&&ascendancePartyLobby32759().players.some(p=>p.hero==='Aldric'));
  await pages[1].evaluate(({code,guestHero})=>{lobbySetMultiplayerControls('remote',code,guestHero);mpConnect()},{code,guestHero});
  await pages[1].waitForFunction(guestHero=>mpJoinReady&&mpSocket?.readyState===WebSocket.OPEN&&ascendancePartyLobby32759().players.some(p=>p.hero===guestHero),guestHero);
@@ -42,13 +60,20 @@ async function nativeRoom(browser,url='/',{craftLyra=false,inventoryLyra=false,f
  for(const page of pages)await page.waitForFunction(()=>document.body.dataset.ascAdventureActive==='1'&&ascRoomTurn33618.state()?.phase==='Hero Phase');
  return {contexts,pages,code,frames,close:()=>Promise.allSettled(contexts.map(c=>c.close()))};
 }
+function captainFromCanonical(game){
+ expect(game.campaign.q001).toMatchObject({captainSpawned:true,lookoutRevealed:true,captainDefeated:false,rescued:2,villagers:2,lost:0,fires:0,resolved:false});
+ expect(game.tiles['1,0']?.id).toBe('L006');
+ const captain=Object.values(game.tiles).flatMap(t=>t.enemies||[]).find(e=>e.name==='Goblin Captain');
+ expect(captain?.hp).toBe(2);expect(captain?.roomEnemyId3301).toBeTruthy();return captain;
+}
 async function completeAndProceed(pages){
  const host=pages[0],guestHero=await pages[1].evaluate(()=>mpRole);await host.evaluate(()=>ascRoomTurn33618.claim());
  await host.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Aldric');
  const before=await canonical(host);
- // Fixture the printed objective prerequisites, then execute the real objective and
- // quest-resolution path. The test never writes downtime or a completion record.
- await host.evaluate(()=>{const q=q001State();q.captainSpawned=true;q.captainDefeated=true;q.rescued=2;q.villagers=2;checkQ001Objective()});
+ // Defeat the actual final Captain on the committed room board. The server
+ // settles victory; neither the fixture nor the test writes a completion record.
+ const captain=captainFromCanonical(before);
+ expect((await request(host,'COMBAT_COMMAND',{hero:'Aldric',round:before.round,changes:[{enemyId:captain.roomEnemyId3301,remove:true}]})).type).toBe('COMBAT_COMMAND_ACK');
  for(const page of pages)await page.waitForFunction(()=>g.campaign.lastQuestOutcome?.outcome==='Completed'&&questStatus('Q001')==='Completed');
  const completed=await canonical(host);
  expect(completed.gold).toBe(before.gold+75);expect(completed.reputation).toBe(before.reputation+1);
@@ -83,19 +108,22 @@ async function isolatedNativeRoom(browser,options={}){
 }
 
 test('Quest completion: an actual pending consumable cost commits while authored rewards pay once on both clients',async({browser},info)=>{
- test.setTimeout(60000);const r=await isolatedNativeRoom(browser),host=r.pages[0];
+ test.setTimeout(60000);const r=await isolatedNativeRoom(browser,{injuredAldric:true}),host=r.pages[0];
  try{
   await host.evaluate(()=>ascRoomTurn33618.claim());await host.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Aldric');
   const before=await canonical(host);expect(before.inventory.Aldric.find(row=>row.id==='LT002')?.qty).toBe(1);
-  const immediate=await host.evaluate(()=>{
-   // Use the actual consumable path, then complete the objective in the same JS
-   // task so its resource ACK cannot arrive between the cost and resolution.
-   damageHeroBy('Aldric',4,'Quest completion cost fixture');useConsumable('Aldric','loot:LT002');
-   const cost={potionQty:heroInventory('Aldric').filter(row=>row.id==='LT002').reduce((sum,row)=>sum+row.qty,0),actions:heroActionCount('Aldric'),resourceInFlight:!!ascendance3312().inFlight};
-   const q=q001State();q.captainSpawned=true;q.captainDefeated=true;q.rescued=2;q.villagers=2;checkQ001Objective();
-   return {cost,pending:ascQuestRewards33622.pending()};
-  });
-  expect(immediate.cost).toEqual({potionQty:0,actions:before.actions-1,resourceInFlight:true});expect(immediate.pending?.quest).toBe('Q001');
+  const captain=captainFromCanonical(before),combatId='DT-POTION-CAPTAIN-'+Date.now();
+  const immediate=await host.evaluate(async({combatId,enemyId,round})=>{
+   // The new potion route is an authoritative asynchronous mechanics command.
+   // Submit a real Captain defeat before awaiting the potion ACK, not a forged
+   // client victory or an obsolete optimistic resource-queue assertion.
+   const payment=useConsumable('Aldric','loot:LT002');
+   mpSend('COMBAT_COMMAND',{id:combatId,hero:'Aldric',round,changes:[{enemyId,remove:true}]});
+   return {payment:await payment};
+  },{combatId,enemyId:captain.roomEnemyId3301,round:before.round});
+  expect(immediate.payment?.error).toBeFalsy();expect(immediate.payment?.cancelled).toBeFalsy();
+  await host.waitForFunction(id=>downtimeTestPackets.some(m=>m.data?.id===id&&/^COMBAT_COMMAND_(ACK|REJECTED)$/.test(m.type)),combatId);
+  expect(await host.evaluate(id=>downtimeTestPackets.find(m=>m.data?.id===id&&/^COMBAT_COMMAND_(ACK|REJECTED)$/.test(m.type)).type,combatId)).toBe('COMBAT_COMMAND_ACK');
   for(const page of r.pages)await page.waitForFunction(()=>g.campaign.questStatus.Q001==='Completed'&&Object.values(g.campaign.questRewardReceipts33622||{}).some(row=>row.quest==='Q001'));
   const after=await canonical(host);
   expect(after.gold).toBe(before.gold+75);expect(after.reputation).toBe(before.reputation+1);expect(after.actions).toBe(before.actions-1);
@@ -112,7 +140,7 @@ test('Quest completion: an actual pending consumable cost commits while authored
 });
 
 test('Quest completion guard: synthetic stale and rejected packets release masking only after canonical rollback',async({browser},info)=>{
- test.setTimeout(60000);const r=await isolatedNativeRoom(browser),host=r.pages[0];
+ test.setTimeout(60000);const r=await isolatedNativeRoom(browser,{victoryFixture:false}),host=r.pages[0];
  try{
   await host.evaluate(()=>ascRoomTurn33618.claim());await host.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Aldric');await canonical(host);
   const actual=await host.evaluate(()=>{
@@ -142,20 +170,13 @@ for(const itemId of ['LT016','LT019','LT020'])test(`Quest completion: lethal ${i
  test.setTimeout(60000);const r=await isolatedNativeRoom(browser,{fixtureItem:itemId}),host=r.pages[0];
  try{
   await host.evaluate(()=>ascRoomTurn33618.claim());await host.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Aldric');
-  let current=await canonical(host);
-  const changes=Object.values(current.tiles).flatMap(tile=>tile.enemies||[]).map(enemy=>({enemyId:enemy.roomEnemyId3301,remove:true}));
-  expect((await request(host,'COMBAT_COMMAND',{hero:'Aldric',round:current.round,changes})).type).toBe('COMBAT_COMMAND_ACK');
-  for(const page of r.pages)await page.waitForFunction(()=>Object.values(g.tiles).every(tile=>!tile.enemies?.length));
-  await host.evaluate(()=>{
-   // Establish the printed Q001 prerequisites and its final low-Health Captain,
-   // then let the real consumable defeat/credit/objective chain resolve the Quest.
-   const q=q001State();q.captainSpawned=true;q.captainDefeated=false;q.rescued=2;q.villagers=2;q.fires=0;
-   const captain=encounterEnemy320('E006');captain.hp=2;g.tiles['0,0'].enemies.push(captain);render();mpScheduleState();
-  });
-  for(const page of r.pages)await page.waitForFunction(()=>g.tiles['0,0'].enemies.some(enemy=>enemy.name==='Goblin Captain'&&enemy.hp===2&&enemy.roomEnemyId3301));
-  const before=await canonical(host);expect(before.inventory.Aldric.find(row=>row.id===itemId)?.qty).toBe(1);
-  const immediate=await host.evaluate(itemId=>{useConsumable('Aldric','loot:'+itemId);return {count:heroInventory('Aldric').filter(row=>row.id===itemId).reduce((n,row)=>n+row.qty,0),actions:heroActionCount('Aldric'),completed:g.campaign.questStatus.Q001==='Completed'}},itemId);
-  expect(immediate).toEqual({count:0,actions:before.actions-1,completed:true});
+  // The real consumable must defeat a Captain already in the room ledger.
+  const before=await canonical(host);captainFromCanonical(before);expect(before.inventory.Aldric.find(row=>row.id===itemId)?.qty).toBe(1);
+  const immediate=await host.evaluate(itemId=>{useConsumable('Aldric','loot:'+itemId);return {count:heroInventory('Aldric').filter(row=>row.id===itemId).reduce((n,row)=>n+row.qty,0),actions:heroActionCount('Aldric')}},itemId);
+  expect(immediate).toEqual({count:0,actions:before.actions-1});
+  // Quest completion is room-owned and must arrive on both clients, rather than
+  // being inferred from the synchronous local consumable handler.
+  for(const page of r.pages)await page.waitForFunction(()=>g.campaign.questStatus.Q001==='Completed');
   for(const page of r.pages)await page.waitForFunction(()=>Object.values(g.campaign.questRewardReceipts33622||{}).some(row=>row.quest==='Q001'));
   const after=await canonical(host);expect(after.gold).toBe(before.gold+75);expect(after.xp.Aldric).toBe(before.xp.Aldric+100);expect(after.xp.Lyra).toBe(before.xp.Lyra+100);expect(after.reputation).toBe(before.reputation+1);
   expect(after.actions).toBe(before.actions-1);expect(after.inventory.Aldric.some(row=>row.id===itemId)).toBe(false);expect(after.equipmentDecks.Common).toEqual(before.equipmentDecks.Common.slice(1));
@@ -333,9 +354,10 @@ test('Downtime: real new single-player Mordren session with default remote prefe
  await page.getByRole('button',{name:'Proceed to Downtime →',exact:true}).click();
  await openActivities(page);
  await expect(work(page,'Mordren')).toBeEnabled();await work(page,'Mordren').click();
- expect(await page.evaluate(()=>g.gold)).toBe(before+75+25);
+ // Authored solo scaling is 0.75, rounded to the nearest five: 55 + 25.
+ expect(await page.evaluate(()=>g.gold)).toBe(before+55+25);
  expect(await page.evaluate(()=>g.campaign.downtimeActivities3252.Mordren.type)).toBe('Work');
- await page.evaluate(()=>chooseDowntimeActivity3252('Mordren','Work'));expect(await page.evaluate(()=>g.gold)).toBe(before+100);
+ await page.evaluate(()=>chooseDowntimeActivity3252('Mordren','Work'));expect(await page.evaluate(()=>g.gold)).toBe(before+80);
 });
 test('Downtime: connected Mordren can Work off-turn and both real clients receive the reward',async({browser})=>{
  test.setTimeout(60000);const r=await nativeRoom(browser,'/',{guestHero:'Mordren'});
