@@ -76,6 +76,7 @@ function markReveal(g,k,h){
 }
 const lavaStatus=()=>typeof module==='object'&&module.exports?require('./status-rules-33627.js'):globalThis.ascStatusRules33627;
 const lavaMechanics=()=>typeof module==='object'&&module.exports?require('./mechanics-rules-33621.js'):globalThis.ascMechanicsRules33621;
+const lavaBattlefield=()=>typeof module==='object'&&module.exports?require('./battlefield-support-v1071.js'):globalThis.ascBattlefieldSupport1071;
 const heroLevel=(g,h)=>Number(g.levels?.[h]||1);
 const elaraMiracle='Elara::Miracle',garrukRage='Garruk::Unbreakable Rage';
 const angryToFall='Garruk::Too Angry to Fall';
@@ -91,6 +92,8 @@ const lavaDamageCards={
  'H010-017':{hero:'Mira',name:'Energy Shield',cost:1,range:'here'},
  'H012-013':{hero:'Garruk',name:'Ignore the Pain',cost:1,range:'self'},
  'H013-015':{hero:'Veyra',name:'Soul Shield',cost:1,range:'self'},
+ 'H014-012':{hero:'Mordren',name:'Bone Shield',cost:1,range:'self',bone:true},
+ 'H014-013':{hero:'Mordren',name:'Dead Interpose',cost:1,range:'here',bone:true},
  'H016-015':{hero:'Asha',name:'Protective Ancestor',cost:1,range:'here'},
 };
 const lavaCardSpec=id=>lavaDefeatCards[id]||lavaDamageCards[id];
@@ -187,11 +190,16 @@ function lavaCard(g,cardId,target,uid=null){
  const {owner,hand}=lavaCardZones(g,spec.hero);
  return owner[hand]?.find(card=>card.id===cardId&&typeof card.uid==='string'&&card.uid&&(uid===null||card.uid===uid))||null;
 }
+function lavaBoneTargets(g,hero){
+ const battlefield=lavaBattlefield(),key=enemyWorld().key(lavaStatus().position(g,hero));
+ if(!key||!g.tiles?.[key]||!g.asc329?.bone?.[key])return [];
+ return battlefield.reconcile(g).filter(piece=>piece.locationKey===key&&Number(piece.hp)>0);
+}
 function damageReactionChoices(g,target){
  const choices=[];
  for(const [id,spec] of Object.entries(lavaDamageCards)){
   const card=lavaCard(g,id,target);
-  if(card)choices.push({ability:spec.name,hero:spec.hero,cardId:id,cardUid:card.uid});
+  if(card&&(!spec.bone||lavaBoneTargets(g,target).length))choices.push({ability:spec.name,hero:spec.hero,cardId:id,cardUid:card.uid});
  }
  return choices;
 }
@@ -237,7 +245,14 @@ function advanceLavaVentReveal(g,receipt){
   const {ability,hero,cardId,cardUid,itemId,equipmentId}=next,target=receipt.hero,status=lavaStatus();
   const harmful=ability==='Miracle Weaver'?Array.from(new Set(status.conditions(status.body(g,target)).map(status.name).filter(status.isHarmful))):[];
   const spec=lavaCardSpec(cardId),cost=spec?` for ${spec.cost} Action${spec.cost===1?'':'s'}`:'';
-  const use=harmful.length?harmful.map(name=>({id:`use:${name}`,label:`Use ${ability} and remove ${name}`})):[{id:'use',label:`Use ${ability}${cost}`,...(cardId?{requiresCard:true}:{})}];
+  let use=[{id:'use',label:`Use ${ability}${cost}`,...(cardId?{requiresCard:true}:{})}];
+  if(harmful.length)use=harmful.map(name=>({id:`use:${name}`,label:`Use ${ability} and remove ${name}`}));
+  if(spec?.bone)use=lavaBoneTargets(g,target).map((piece,index)=>({
+   id:`use:bone:${piece.id}`,
+   label:`Use ${ability}${cost} and remove Bone Servant ${index+1} (${piece.hp} Health)`,
+   requiresCard:true,
+   boneId:piece.id,
+  }));
   let action=`keep ${target} in play at 1 Health`;
   if(cardId&&lavaDamageCards[cardId])action=`prevent this Fire damage to ${target}`;
   else if(ability==='Miracle')action=`return ${target} to play at 3 Health after defeat`;
@@ -304,7 +319,9 @@ function grantLavaVentBloodrage(g,receipt){
 }
 function resolveLavaVentChoice(g,actor,id,optionId,cardUid=null){
  const receipt=g.lavaVentReveal33627,choice=lavaVentChoice(g);
- if(!choice||choice.id!==id||choice.hero!==actor||receipt.round!==Number(g.round||1)||!choice.options.some(o=>o.id===optionId))return null;
+ if(!choice||choice.id!==id||choice.hero!==actor||receipt.round!==Number(g.round||1))return null;
+ const selection=choice.options.find(o=>o.id===optionId);
+ if(!selection)return null;
  if(!choice.cardId&&cardUid!==null)return null;
  if(optionId==='decline')return cardUid===null?advanceLavaVentReveal(g,receipt):null;
  const status=lavaStatus(),target=receipt.hero,unit=status.body(g,target),rt=heroAbilityState(g);
@@ -313,6 +330,11 @@ function resolveLavaVentChoice(g,actor,id,optionId,cardUid=null){
   const card=lavaCard(g,choice.cardId,target,cardUid);
   if(!card)return null;
   const payer=status.body(g,actor),spec=lavaCardSpec(choice.cardId),{cost}=spec;
+  if(spec.bone){
+   const bone=lavaBoneTargets(g,target).find(piece=>piece.id===selection.boneId);
+   if(!bone||!lavaBattlefield().remove(g,bone.locationKey,bone.id))return null;
+   receipt.boneSacrificed=bone.id;
+  }
   const {owner,hand,discard}=lavaCardZones(g,actor);
   payer.actions-=cost;
   (owner[discard]??=[]).push(owner[hand].splice(owner[hand].indexOf(card),1)[0]);

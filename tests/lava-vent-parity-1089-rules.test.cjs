@@ -4,6 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const rules = require('../public/location-quest-rules-33627.js');
 const statuses = require('../public/status-rules-33627.js');
+const battlefield = require('../public/battlefield-support-v1071.js');
 
 function fixture({hero = 'Garruk', level = 7, health = 6, conditions = [], elaraLevel, apart = false, furyUsed = false} = {}) {
  const unit = {hp: health, maxHp: 12, x: 0, y: 0, conditions: [...conditions], statusActivation33627: {start: `${hero}:turn`}};
@@ -22,6 +23,78 @@ function fixture({hero = 'Garruk', level = 7, health = 6, conditions = [], elara
 }
 
 const reveal = (game, hero = 'Garruk') => rules.lavaVentRevealDamage(game, hero, '1,0');
+
+test('Bone Shield requires and sacrifices the chosen living Bone Servant in Mordren’s own Location', () => {
+ const {game, unit} = fixture({hero: 'Mordren', health: 5, level: 2});
+ const card = {id: 'H014-012', uid: 'bone-shield-copy'};
+ unit.hand = [card];
+ unit.actions = 1;
+ const distant = structuredClone(game);
+ assert.equal(battlefield.place(distant, '1,0'), true);
+ assert.equal(reveal(distant, 'Mordren').choice, null);
+ assert.equal(distant.heroRuntimeStates.Mordren.hp, 4);
+
+ assert.equal(battlefield.place(game, '0,0'), true);
+ assert.equal(battlefield.place(game, '0,0'), true);
+ const [first, second] = battlefield.pieces(game);
+ const unavailable = structuredClone(game);
+ unavailable.heroRuntimeStates.Mordren.attackOnlyActions = 1;
+ assert.equal(reveal(unavailable, 'Mordren').choice, null);
+ assert.equal(battlefield.pieces(unavailable).length, 2);
+
+ reveal(game, 'Mordren');
+ const choice = rules.lavaVentChoice(game);
+ assert.equal(choice.ability, 'Bone Shield');
+ assert.deepEqual(choice.options.slice(1).map(option => option.boneId), [first.id, second.id]);
+ const secondOption = `use:bone:${second.id}`;
+ assert.equal(rules.resolveLavaVentChoice(game, 'Aldric', choice.id, secondOption, card.uid), null);
+ assert.equal(rules.resolveLavaVentChoice(game, 'Mordren', choice.id, secondOption, 'wrong-copy'), null);
+ const unavailableAfterOffer = structuredClone(game);
+ battlefield.remove(unavailableAfterOffer, '0,0', second.id);
+ assert.equal(rules.resolveLavaVentChoice(unavailableAfterOffer, 'Mordren', choice.id, secondOption, card.uid), null);
+ assert.equal(unavailableAfterOffer.heroRuntimeStates.Mordren.actions, 1);
+
+ const result = rules.resolveLavaVentChoice(game, 'Mordren', choice.id, secondOption, card.uid);
+ assert.equal(result.damage, 0);
+ assert.equal(result.boneSacrificed, second.id);
+ assert.equal(unit.hp, 5);
+ assert.equal(unit.actions, 0);
+ assert.deepEqual(unit.hand, []);
+ assert.deepEqual(unit.discard, [card]);
+ assert.deepEqual(battlefield.pieces(game).map(piece => piece.id), [first.id]);
+ assert.ok(game.boneRetired1071.includes(second.id));
+ assert.equal(rules.resolveLavaVentChoice(game, 'Mordren', choice.id, secondOption, card.uid), null);
+});
+
+test('Dead Interpose protects a co-located Hero by sacrificing the exact local Bone Servant', () => {
+ const {game, unit} = fixture({hero: 'Rowan', health: 5, level: 1});
+ const card = {id: 'H014-013', uid: 'dead-interpose-copy'};
+ const mordren = {hp: 12, maxHp: 12, x: 0, y: 0, actions: 1, conditions: [], hand: [card]};
+ game.partyHeroes.push('Mordren');
+ game.heroRuntimeStates.Mordren = mordren;
+ game.levels.Mordren = 1;
+ assert.equal(battlefield.place(game, '0,0'), true);
+ const [bone] = battlefield.pieces(game);
+ const distant = structuredClone(game);
+ distant.heroRuntimeStates.Mordren.x = 1;
+ const unprotected = reveal(distant, 'Rowan');
+ assert.equal(unprotected.choice, null);
+ assert.equal(distant.heroRuntimeStates.Rowan.hp, 4);
+ assert.equal(battlefield.pieces(distant).length, 1);
+
+ reveal(game, 'Rowan');
+ const choice = rules.lavaVentChoice(game);
+ assert.equal(choice.ability, 'Dead Interpose');
+ assert.equal(choice.hero, 'Mordren');
+ assert.equal(rules.resolveLavaVentChoice(game, 'Rowan', choice.id, `use:bone:${bone.id}`, card.uid), null);
+ const result = rules.resolveLavaVentChoice(game, 'Mordren', choice.id, `use:bone:${bone.id}`, card.uid);
+ assert.equal(result.savedBy, 'Dead Interpose');
+ assert.equal(unit.hp, 5);
+ assert.equal(mordren.actions, 0);
+ assert.deepEqual(mordren.discard, [card]);
+ assert.deepEqual(battlefield.pieces(game), []);
+ assert.ok(game.boneRetired1071.includes(bone.id));
+});
 
 const damageEquipment = [
  ['EQ083', 'eq083:round', 3, 2],

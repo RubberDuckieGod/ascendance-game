@@ -38,13 +38,13 @@ test.beforeAll(async () => {
 });
 test.afterAll(async () => {await server?.close();});
 
-async function load(page, accept = []) {
+async function load(page, accept = [], useChoice = 0) {
  const messages = [];
  page.on('dialog', async dialog => {
   const message = dialog.message();
   messages.push(message);
   const wantsAccept = accept.some(label => message.includes(label));
-  if (dialog.type() === 'prompt' && wantsAccept) await dialog.accept(message.match(/^\s*(\d+)\.\s+Use /m)?.[1] || '1');
+  if (dialog.type() === 'prompt' && wantsAccept) await dialog.accept([...message.matchAll(/^\s*(\d+)\.\s+Use /gm)][useChoice]?.[1] || '1');
   else if (dialog.type() === 'confirm' && wantsAccept) await dialog.accept();
   else await dialog.dismiss();
  });
@@ -68,7 +68,7 @@ async function load(page, accept = []) {
 }
 
 async function fixture(page, spec) {
- return page.evaluate(({hero, partner, levels, hp, furyUsed = false, conditions = [], equipment = {}, inventory = {}, reactions = {}, partnerActions, partnerPosition}) => {
+ return page.evaluate(({hero, partner, levels, hp, furyUsed = false, conditions = [], equipment = {}, inventory = {}, reactions = {}, bones = [], partnerActions, partnerPosition}) => {
   const party = partner ? [hero, partner] : [hero];
   init('Q003', party);
   lobbySetMultiplayerControls('local', 'LAVA-AUDIT', hero);
@@ -105,6 +105,9 @@ async function fixture(page, spec) {
     if (index !== -1) zone.splice(index, 1);
    }
    unit.hand.push({...structuredClone(definition), uid: `lava-reaction-${id}`});
+  }
+  for (const key of bones) {
+   if (!ascBattlefieldSupport1071.place(g, key)) throw Error(`Fixture could not place a Bone Servant at ${key}.`);
   }
   const tile = structuredClone(LOCS.find(item => item.id === 'L033'));
   Object.assign(tile, {enemies: [], visited: false, revealResolved: false});
@@ -534,4 +537,92 @@ test('Lava Vent damage reaction holds a nonlethal last-Action hit until its owni
   expect(saved.lavaVentReveal33627).toMatchObject({damage: 0, savedBy: 'Energy Shield'});
   await expect.poll(() => mira.evaluate(() => ({hp: heroCurrentHp('Rowan'), ap: heroActionCount('Mira')})), {timeout: 15000}).toEqual({hp: 5, ap: 1});
  } finally {await Promise.all([rowanContext.close(), miraContext.close()]);}
+});
+
+test('Lava Vent Bone Shield sacrifices only the chosen real Bone Servant and pays for Mordren’s exact Reaction once', async ({browser}) => {
+ const [mordrenContext, rowanContext] = await Promise.all([browser.newContext(), browser.newContext()]);
+ try {
+  const [mordren, rowan] = await Promise.all([mordrenContext.newPage(), rowanContext.newPage()]);
+  const [prompts] = await Promise.all([load(mordren, ['Bone Shield'], 1), load(rowan)]);
+  await mordren.evaluate(() => {lavaWire.holdChoices = true;});
+  await setupRoom(mordren, rowan, {
+   hero: 'Mordren', partner: 'Rowan', levels: {Mordren: 2}, hp: 5,
+   equipment: {Mordren: {Armor: null}}, reactions: {Mordren: 'H014-012'}, bones: ['0,0', '0,0'],
+  });
+  const uid = 'lava-reaction-H014-012';
+  const getServants = game => game.heroCreatedPieces3294.filter(piece => piece.type === 'bone').map(piece => piece.id);
+  const servants = getServants(await canonical(mordren));
+  expect(servants).toHaveLength(2);
+  await place(mordren);
+  const offer = await waitForPacket(mordren, 'ENEMY_CHOICE_OFFER1074', {ability: 'Bone Shield', hero: 'Mordren', fallback: false});
+  expect(offer).toMatchObject({cardId: 'H014-012', cardUid: uid, responderRole: 'Mordren'});
+  const boneOptions = offer.options.filter(option => option.requiresCard);
+  expect(boneOptions.map(option => option.boneId).sort()).toEqual([...servants].sort());
+  const [kept, selected] = boneOptions.map(option => option.boneId);
+  expect(boneOptions[1].id).toBe(`use:bone:${selected}`);
+  const pending = await canonical(mordren);
+  expect(pending.heroRuntimeStates.Mordren.hp).toBe(5);
+  expect(pending.roomAuthority3300.actions.Mordren).toBe(2);
+  await mordren.evaluate(payload => mpSend('ENEMY_CHOICE_RESPONSE1074', payload), {id: offer.id, optionId: 'use:bone:missing', cardUid: uid});
+  await waitForPacket(mordren, 'ENEMY_CHOICE_REJECTED1074', {id: offer.id});
+  expect(getServants(await canonical(mordren))).toEqual(servants);
+
+  await mordren.evaluate(id => {
+   lavaWire.holdChoices = false;
+   mpHandleMessage(lavaWire.received.find(message => message.type === 'ENEMY_CHOICE_OFFER1074' && message.data.id === id));
+  }, offer.id);
+  await waitForPacket(mordren, 'ENEMY_CHOICE_RESPONSE_ACK1074', {id: offer.id});
+  await resolved(mordren);
+  const committed = await canonical(mordren);
+  expect(committed.heroRuntimeStates.Mordren.hp).toBe(5);
+  expect(committed.roomAuthority3300.actions.Mordren).toBe(1);
+  expect(committed.heroRuntimeStates.Mordren.discard.filter(card => card.uid === uid)).toHaveLength(1);
+  expect(getServants(committed)).toEqual([kept]);
+  expect(committed.lavaVentReveal33627).toMatchObject({damage: 0, savedBy: 'Bone Shield', boneSacrificed: selected});
+  expect(committed.boneRetired1071).toContain(selected);
+  expect(prompts.filter(prompt => prompt.includes('Bone Shield'))).toHaveLength(1);
+  const answer = await mordren.evaluate(id => lavaWire.sent.find(message => message.type === 'ENEMY_CHOICE_RESPONSE1074' && message.data.id === id && message.data.optionId !== 'use:bone:missing').data, offer.id);
+  expect(answer).toMatchObject({optionId: `use:bone:${selected}`, cardUid: uid});
+  await mordren.evaluate(answer => mpSend('ENEMY_CHOICE_RESPONSE1074', answer), answer);
+  await waitForPacket(mordren, 'ENEMY_CHOICE_RESPONSE_ACK1074', {id: offer.id, duplicate: true});
+  expect(getServants(await canonical(rowan))).toEqual([kept]);
+ } finally {await Promise.all([mordrenContext.close(), rowanContext.close()]);}
+});
+
+for (const sameLocation of [true, false]) test(`Lava Vent Dead Interpose ${sameLocation ? 'protects an ally sharing Mordren’s Location' : 'cannot use a remote Servant beside the ally'}`, async ({browser}) => {
+ const [rowanContext, mordrenContext] = await Promise.all([browser.newContext(), browser.newContext()]);
+ try {
+  const [rowan, mordren] = await Promise.all([rowanContext.newPage(), mordrenContext.newPage()]);
+  const [, prompts] = await Promise.all([load(rowan), load(mordren, ['Dead Interpose'])]);
+  await setupRoom(rowan, mordren, {
+   hero: 'Rowan', partner: 'Mordren', levels: {Rowan: 1, Mordren: 1}, hp: 5, partnerActions: 2,
+   partnerPosition: {x: sameLocation ? 0 : -1, y: 0}, equipment: {Rowan: {Armor: null}},
+   reactions: {Mordren: 'H014-013'}, bones: ['0,0'],
+  });
+  const uid = 'lava-reaction-H014-013';
+  const before = await canonical(rowan), [bone] = before.heroCreatedPieces3294.filter(piece => piece.type === 'bone');
+  expect(bone).toMatchObject({locationKey: '0,0', hp: 2});
+  expect(before.heroRuntimeStates.Mordren).toMatchObject({x: sameLocation ? 0 : -1, y: 0, actions: 2});
+  expect(before.heroRuntimeStates.Mordren.hand).toContainEqual(expect.objectContaining({uid, id: 'H014-013'}));
+  await place(rowan);
+  if (sameLocation) {
+   const offer = await waitForPacket(mordren, 'ENEMY_CHOICE_OFFER1074', {ability: 'Dead Interpose', hero: 'Mordren', fallback: false});
+   expect(offer).toMatchObject({cardId: 'H014-013', cardUid: uid, responderRole: 'Mordren'});
+   expect(offer.options.filter(option => option.requiresCard)).toEqual([
+    expect.objectContaining({id: `use:bone:${bone.id}`, boneId: bone.id}),
+   ]);
+   await waitForPacket(mordren, 'ENEMY_CHOICE_RESPONSE_ACK1074', {id: offer.id});
+  }
+  await resolved(rowan);
+  const saved = await canonical(rowan), expectedHp = sameLocation ? 5 : 4;
+  expect(saved.heroRuntimeStates.Rowan.hp).toBe(expectedHp);
+  expect(saved.roomAuthority3300.actions.Mordren).toBe(sameLocation ? 1 : 2);
+  expect(saved.heroRuntimeStates.Mordren.discard.filter(card => card.uid === uid)).toHaveLength(sameLocation ? 1 : 0);
+  const surviving = saved.heroCreatedPieces3294.filter(piece => piece.type === 'bone').map(piece => piece.id);
+  expect(surviving).toEqual(sameLocation ? [] : [bone.id]);
+  if (sameLocation) expect(saved.lavaVentReveal33627).toMatchObject({damage: 0, savedBy: 'Dead Interpose', boneSacrificed: bone.id});
+  else expect(await mordren.evaluate(() => lavaWire.received.some(message => message.type === 'ENEMY_CHOICE_OFFER1074'))).toBe(false);
+  expect(prompts.filter(prompt => prompt.includes('Dead Interpose'))).toHaveLength(sameLocation ? 1 : 0);
+  await expect.poll(() => mordren.evaluate(() => heroCurrentHp('Rowan')), {timeout: 15000}).toBe(expectedHp);
+ } finally {await Promise.all([rowanContext.close(), mordrenContext.close()]);}
 });

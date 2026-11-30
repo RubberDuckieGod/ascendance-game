@@ -175,6 +175,7 @@ function install(){
    try{return await before.apply(this,arguments)}finally{localLedger();ledgerContext1069=previous}
   }
   if(hiddenBusy||p.roomWaiting3305)return false;
+  if(p.truePaths33621?.chosen===null){log('Choose which True Paths roll to keep first.');return false}
   if(online()&&(!p.roomAuthority3305||p.roomHero3300!==mpRole))return false;
   hiddenBusy=true;try{
    const severity=Number(p.severity??p.roll),choice=severity>=3&&severity<=6?await chooseTrail(g.encDeck||[],severity):null;
