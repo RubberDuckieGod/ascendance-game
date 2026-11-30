@@ -2,7 +2,7 @@
  * Hero activation boundaries and the existing room command ledgers. */
 (()=>{
 'use strict';
-window.ASCENDANCE_RELEASE='10.77';
+window.ASCENDANCE_RELEASE='10.78';
 const W=globalThis.ascEnemyWorld1074,A=globalThis.ascEnemyAbilities1074,B=globalThis.ascEnemyBehavior1074,C=globalThis.ascEnemyCatalog1074,S=globalThis.ascStatusRules33627;
 if(!W||!A||!B||!C||!S)throw Error('Enemy runtime dependencies are missing.');
 const copy=x=>x==null?x:JSON.parse(JSON.stringify(x)),num=(x,d=0)=>Number.isFinite(Number(x))?Number(x):d;
@@ -273,7 +273,7 @@ function install(){
  installRoom();
  const questAction=window.genericQuestAction;window.genericQuestAction=function(kind){if(G()?.campaign?.currentQuest==='Q030'&&kind==='primary')return chainLock();return questAction.apply(this,arguments)};
  const credit=window.creditKill3259;if(credit)window.creditKill3259=function(h,en){if(en?.noXp1074||en?.noLoot1074){log((en.name||'Summon')+' is Summoned: no XP or loot.');return}return credit.apply(this,arguments)};
- const render0=window.render;window.render=function(){if(rendering)return render0.apply(this,arguments);rendering=true;try{patchCatalog();ensure();const r=render0.apply(this,arguments);controls();const release=document.querySelector('.frontVersion32714');if(release)release.textContent='v10.77';return r}finally{rendering=false}};
+ const render0=window.render;window.render=function(){if(rendering)return render0.apply(this,arguments);rendering=true;try{patchCatalog();ensure();const r=render0.apply(this,arguments);controls();const release=document.querySelector('.frontVersion32714');if(release)release.textContent='v10.78';return r}finally{rendering=false}};
  const init0=window.init;window.init=function(){const out=init0.apply(this,arguments);ensure();return out};
  const complete=window.encounterCompletion320;if(complete)window.encounterCompletion320=function(){const token=G()?.activeEncounter320?.token,out=complete.apply(this,arguments);if(token&&!G()?.activeEncounter320?.token){W.encounterEnd(G(),options());scheduleDrain()}return out};
  const command=ascMechanics33621.command;ascMechanics33621.command=async function(op,args,h){if(op==='ENEMY_INTERACT_1074'&&!online())return interact(args.interaction?.kind||args.kind,args.interaction?.id||args.id);if(op==='Q030_CHAIN_LOCK_1074'&&!online())return chainLock(args.lockId);return command.apply(this,arguments)};

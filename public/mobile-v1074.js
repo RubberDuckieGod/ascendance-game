@@ -23,13 +23,14 @@ function schedule(){if(queued)return;queued=true;requestAnimationFrame(()=>{queu
 function ensure(){
  if(by('ascPhone1074'))return;
  const shell=document.createElement('section');shell.id='ascPhone1074';shell.setAttribute('aria-label','Adventure');
- shell.innerHTML=`<header class="phoneHeader1074"><div><span class="phoneEyebrow1074">ASCENDANCE</span><div id="phoneRound1074"></div></div><div class="phoneHeaderTools1074"><button id="phoneSound1074" type="button" aria-label="Sound Settings" title="Sound Settings"><span aria-hidden="true">♫</span><small>Sound</small></button><button id="phoneQuest1074" class="phoneQuest1074" aria-label="Open Quest and objectives"><span>QUEST</span><b id="phoneQuestName1074"></b><span aria-hidden="true">›</span></button></div></header><div id="phoneTurn1074" class="phoneTurn1074" role="status"></div><main id="phoneMain1074"><section class="phoneScene1074"><div class="phoneLocationHead1074"><div><div id="phoneTerrain1074" class="phoneEyebrow1074"></div><h1 id="phoneLocation1074"></h1><div id="phoneLocationSub1074"></div></div><button id="phoneMiniMap1074" class="phoneMiniMap1074"><span class="phoneMiniGrid1074" id="phoneMiniGrid1074" aria-hidden="true"></span><span>Full map <b aria-hidden="true">›</b></span></button></div><div class="phoneSceneLabel1074"><span id="phoneEnemyCount1074"></span><button id="phoneLocationInfo1074">Location details</button></div><div id="phoneEnemies1074" class="phoneEnemies1074"></div><div id="phoneQuiet1074" class="phoneQuiet1074"></div></section><section class="phoneParty1074" aria-label="Party"><div class="phoneSectionHead1074"><h2>Party</h2><span>Tap a Hero to view their Location</span></div><div id="phonePartyGrid1074" class="phonePartyGrid1074"></div></section><div id="phoneSituation1074" class="phoneSituation1074"></div></main><footer id="phoneCommands1074" class="phoneCommands1074"><button data-phone-command="attack"><b>Attack</b><span>1 Action</span></button><button data-phone-command="cards"><b>Cards</b><span id="phoneHandCount1074">Hero hand</span></button><button data-phone-command="move"><b>Move</b><span>Open map</span></button><button data-phone-command="explore"><b>Explore</b><span>1 Action</span></button><button data-phone-command="search"><b>Search</b><span>1 Action</span></button><button data-phone-command="more"><b>Actions</b><span>More options</span></button></footer><div id="phoneMapBar1074" class="phoneMapBar1074"><button id="phoneMapBack1074">‹ Location</button><button id="phoneMapCenter1074">Center Hero</button><button id="phoneMapOut1074" aria-label="Zoom out map">−</button><button id="phoneMapIn1074" aria-label="Zoom in map">＋</button></div></section>`;
+ shell.innerHTML=`<header class="phoneHeader1074"><div><span class="phoneEyebrow1074">ASCENDANCE</span><div id="phoneRound1074"></div></div><div class="phoneHeaderTools1074"><button id="phoneChat1078" type="button" data-party-chat1078 hidden aria-label="Party Chat"><span aria-hidden="true">✉</span><small>Chat</small><span class="chatUnread1078" hidden></span></button><button id="phoneSound1074" type="button" aria-label="Sound Settings" title="Sound Settings"><span aria-hidden="true">♫</span><small>Sound</small></button><button id="phoneQuest1074" class="phoneQuest1074" aria-label="Open Quest and objectives"><span>QUEST</span><b id="phoneQuestName1074"></b><span aria-hidden="true">›</span></button></div></header><div id="phoneTurn1074" class="phoneTurn1074" role="status"></div><main id="phoneMain1074"><section class="phoneScene1074"><div class="phoneLocationHead1074"><div><div id="phoneTerrain1074" class="phoneEyebrow1074"></div><h1 id="phoneLocation1074"></h1><div id="phoneLocationSub1074"></div></div><button id="phoneMiniMap1074" class="phoneMiniMap1074"><span class="phoneMiniGrid1074" id="phoneMiniGrid1074" aria-hidden="true"></span><span>Full map <b aria-hidden="true">›</b></span></button></div><div class="phoneSceneLabel1074"><span id="phoneEnemyCount1074"></span><button id="phoneLocationInfo1074">Location details</button></div><div id="phoneEnemies1074" class="phoneEnemies1074"></div><div id="phoneQuiet1074" class="phoneQuiet1074"></div></section><section class="phoneParty1074" aria-label="Party"><div class="phoneSectionHead1074"><h2>Party</h2><span>Tap a Hero to view their Location</span></div><div id="phonePartyGrid1074" class="phonePartyGrid1074"></div></section><div id="phoneSituation1074" class="phoneSituation1074"></div></main><footer id="phoneCommands1074" class="phoneCommands1074"><button data-phone-command="attack"><b>Attack</b><span>1 Action</span></button><button data-phone-command="cards"><b>Cards</b><span id="phoneHandCount1074">Hero hand</span></button><button data-phone-command="move"><b>Move</b><span>Open map</span></button><button data-phone-command="explore"><b>Explore</b><span>1 Action</span></button><button data-phone-command="search"><b>Search</b><span>1 Action</span></button><button data-phone-command="more"><b>Actions</b><span>More options</span></button></footer><div id="phoneMapBar1074" class="phoneMapBar1074"><button id="phoneMapBack1074">‹ Location</button><button id="phoneMapCenter1074">Center Hero</button><button id="phoneMapOut1074" aria-label="Zoom out map">−</button><button id="phoneMapIn1074" aria-label="Zoom in map">＋</button></div></section>`;
  document.body.appendChild(shell);
  const sheet=document.createElement('section');sheet.id='phoneMore1074';sheet.className='hidden';sheet.setAttribute('role','dialog');sheet.setAttribute('aria-modal','true');sheet.setAttribute('aria-labelledby','phoneMoreTitle1074');sheet.tabIndex=-1;
  sheet.innerHTML='<header><div><span class="phoneEyebrow1074">YOUR HERO</span><h2 id="phoneMoreTitle1074">Actions</h2></div><button id="phoneMoreClose1074">Close</button></header><div id="phoneMoreBody1074"></div>';
  document.body.appendChild(sheet);
  by('phoneQuest1074').onclick=()=>window.ascMobile33610?.openQuest?.();
  by('phoneSound1074').onclick=()=>window.ascendanceAudio33617?.showSettings?.();
+ by('phoneChat1078').onclick=()=>window.ascPartyChat1078?.open?.();
  by('phoneMiniMap1074').onclick=()=>openMap();by('phoneMapBack1074').onclick=()=>setView('battle');
  by('phoneMapCenter1074').onclick=()=>centerMap();by('phoneMapOut1074').onclick=()=>zoom(-.1);by('phoneMapIn1074').onclick=()=>zoom(.1);
  by('phoneLocationInfo1074').onclick=openLocation;
@@ -48,7 +49,7 @@ function openMore(){
  const body=by('phoneMoreBody1074');body.replaceChildren();
  const groups=[['Hero Actions',controls()],['Quest Actions',[...by('questObjectivePanel')?.querySelectorAll('button')||[]].filter(visibleControl)]];
  for(const [title,buttons]of groups){if(!buttons.length)continue;const heading=document.createElement('h3');heading.textContent=title;body.append(heading);const list=document.createElement('div');list.className='phoneMoreButtons1074';for(const original of buttons){const b=document.createElement('button'),resolve=currentControl(original);b.textContent=original.textContent.trim();b.disabled=!!original.disabled||!!viewedHero;b.title=original.title;b.onclick=()=>{const current=resolve();if(!current||current.disabled||viewedHero)return;closeMore();current.click();schedule()};list.append(b)}body.append(list)}
- const tools=document.createElement('div');tools.className='phoneMoreButtons1074';for(const [label,fn]of [['Inventory',()=>openInventoryScreen('inventory')],['Hero abilities',()=>window.ascMobile3361?.openDrawer?.('hero')],['Sound Settings',()=>window.ascendanceAudio33617?.showSettings?.()]]){const b=document.createElement('button');b.textContent=label;b.onclick=()=>{closeMore();fn()};tools.append(b)}body.append(tools);showMore();
+ const tools=document.createElement('div');tools.className='phoneMoreButtons1074';for(const [label,fn]of [['Inventory',()=>openInventoryScreen('inventory')],['Hero abilities',()=>window.ascMobile3361?.openDrawer?.('hero')],['Sound Settings',()=>window.ascendanceAudio33617?.showSettings?.()],...(window.ascPartyChat1078?.available?.()?[['Party Chat',()=>window.ascPartyChat1078.open()]]:[])]){const b=document.createElement('button');b.textContent=label;b.onclick=()=>{closeMore();fn()};tools.append(b)}body.append(tools);showMore();
 }
 function showMore(){by('phoneMore1074').classList.remove('hidden');flag(document.body,'ascPhoneSheet1074',true);by('phoneMoreClose1074').focus({preventScroll:true})}
 function closeMore(){by('phoneMore1074')?.classList.add('hidden');flag(document.body,'ascPhoneSheet1074',false);if(moreOpener?.isConnected)moreOpener.focus({preventScroll:true});moreOpener=null}
@@ -122,7 +123,104 @@ function install(){
  by('board')?.addEventListener('click',event=>{if(active()&&viewedHero&&!event.target.closest('.enemy')){event.preventDefault();event.stopImmediatePropagation()}},true);
  const nativeZoom=Number(getComputedStyle(document.documentElement).getPropertyValue('--asc-mobile-map-zoom'));mapZoom=nativeZoom>=.8?nativeZoom:1;document.documentElement.style.setProperty('--asc-mobile-map-zoom',String(mapZoom));
  media.addEventListener('change',schedule);addEventListener('resize',schedule);window.visualViewport?.addEventListener('resize',schedule);
- window.ascPhone1074={version:'10.77',ready:()=>installed,render,openMap,closeMap:()=>setView('battle'),openActions:openMore,closeActions:closeMore,view:()=>({screen:view,hero:viewedHero||player(),readOnly:!!viewedHero})};schedule();
+ window.ascPhone1074={version:'10.78',ready:()=>installed,render,openMap,closeMap:()=>setView('battle'),openActions:openMore,closeActions:closeMore,view:()=>({screen:view,hero:viewedHero||player(),readOnly:!!viewedHero})};schedule();
 }
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',install,{once:true});else install();
+})();
+
+
+/* v10.78 — party chat on the existing authenticated room socket.
+ * Intentionally separate from game state, action guards, and phase workers. */
+(()=>{
+'use strict';
+const by=id=>document.getElementById(id),HEROES=new Set(['Aldric','Lyra','Elara','Vaelis','Rowan','Seraphine','Thorne','Cassian','Kael','Mira','Malachar','Garruk','Veyra','Mordren','Lucien','Asha']);
+let room='',hero='',epoch='',messages=[],readSeq=0,historyReady=false,socket=null,originalMessage=null,lastHistoryRequest=0,dialog=null,opener=null,pending=null,retry=null,notice='',installed=false;
+const session=()=>{try{return mpMode==='remote'&&mpRoom&&HEROES.has(mpRole)?{room:String(mpRoom),hero:mpRole,socket:mpSocket}:null}catch{return null}};
+const available=()=>!!session();
+const ready=()=>!!socket&&socket.readyState===WebSocket.OPEN&&historyReady;
+const unread=()=>messages.filter(m=>m.seq>readSeq&&m.hero!==hero).length;
+function markRead(){readSeq=Math.max(readSeq,messages.at(-1)?.seq||0)}
+function wire(type,data={}){const s=session();if(!s||s.room!==room||s.hero!==hero||s.socket!==socket||socket?.readyState!==WebSocket.OPEN)return false;try{socket.send(JSON.stringify({type,room,from:hero,data}));return true}catch{return false}}
+function validMessage(m){return m&&Number.isSafeInteger(m.seq)&&m.seq>0&&HEROES.has(m.hero)&&typeof m.text==='string'&&m.text.length>0&&m.text.length<=500&&typeof m.clientId==='string'&&typeof m.at==='string'&&Number.isFinite(Date.parse(m.at))}
+function epochChanged(next){if(typeof next!=='string'||!next||next.length>96)return false;if(epoch!==next){epoch=next;messages=[];readSeq=0;pending=null;retry=null;notice='';historyReady=false}return true}
+function merge(list){const map=new Map(messages.map(m=>[m.seq,m]));for(const m of list)if(validMessage(m))map.set(m.seq,m);messages=[...map.values()].sort((a,b)=>a.seq-b.seq).slice(-100);}
+function acknowledge(m){if(!m||m.hero!==hero)return;const id=pending?.id||retry?.id;if(!id||m.clientId!==id)return;const input=by('chatInput1078'),sent=pending?.text||retry?.text;if(input&&input.value.trim()===sent)input.value='';pending=null;retry=null;notice='';}
+function receive(m){
+ if(m?.from!=='SERVER'||m.room!==room)return false;
+ const d=m.data||{};
+ if(m.type==='PARTY_CHAT_HISTORY1078'){
+  const first=!historyReady,previous=epoch;if(!epochChanged(d.epoch)||!Array.isArray(d.messages))return true;
+  merge(d.messages);historyReady=true;if(!previous||previous!==epoch)markRead();for(const item of d.messages)acknowledge(item);
+  if(dialog?.open)markRead();renderMessages();sync();return true;
+ }
+ if(m.type==='PARTY_CHAT_MESSAGE1078'){
+  if(!epochChanged(d.epoch)||!validMessage(d.message))return true;
+  merge([d.message]);acknowledge(d.message);if(dialog?.open)markRead();renderMessages();sync();return true;
+ }
+ if(m.type==='PARTY_CHAT_REJECTED1078'){
+  if(pending&&d.id===pending.id){pending=null;retry=null;notice=String(d.reason||'Message rejected.').slice(0,200);sync()}return true;
+ }
+ return false;
+}
+function attach(next){
+ socket=next;historyReady=false;lastHistoryRequest=0;
+ if(!socket)return;
+ const current=socket,prior=current.onmessage;originalMessage=prior;
+ // The native handler dispatches gameplay packets; chat packets never reach
+ // state replication, debug snapshots, or action-lock wrappers.
+ current.onmessage=function(ev){if(current!==socket){return prior?.call(this,ev)}let packet;try{packet=JSON.parse(ev.data)}catch{}if(packet&&receive(packet))return;return prior?.call(this,ev)};
+}
+function newSession(s){
+ if(room===(s?.room||'')&&hero===(s?.hero||''))return;
+ if(dialog?.open)close();
+ room=s?.room||'';hero=s?.hero||'';epoch='';messages=[];readSeq=0;historyReady=false;pending=null;retry=null;notice='';socket=null;
+ if(by('chatInput1078'))by('chatInput1078').value='';renderMessages();
+}
+function button(id,label,host){if(!host||by(id))return;const b=document.createElement('button');b.type='button';b.id=id;b.dataset.partyChat1078='';b.hidden=true;b.append(document.createTextNode(label+' '));const u=document.createElement('span');u.className='chatUnread1078';u.hidden=true;b.append(u);b.onclick=open;host.append(b)}
+function installButtons(){button('desktopChat1078','Party Chat',document.querySelector('.app>.top>span'));button('lobbyChat1078','Party Chat',document.querySelector('#partyLobby32716 .partyActions32716'))}
+function sync(){
+ const s=session(),count=unread();
+ for(const b of document.querySelectorAll('[data-party-chat1078]')){b.hidden=!s;const label='Party Chat'+(count?' — '+count+' unread':'');if(b.getAttribute('aria-label')!==label)b.setAttribute('aria-label',label);const badge=b.querySelector('.chatUnread1078');if(badge){badge.hidden=!count;const value=count>99?'99+':String(count);if(badge.textContent!==value)badge.textContent=value}}
+ if(!dialog)return;const status=by('chatConnection1078'),input=by('chatInput1078'),send=by('chatSend1078'),meta=by('chatStatus1078'),title=by('chatRoom1078');
+ const connection=ready()?'Connected · '+hero:s?'Connecting / reconnecting…':'Not in a multiplayer room';
+ if(status.textContent!==connection)status.textContent=connection;
+ if(title.textContent!==room)title.textContent=room;
+ input.readOnly=!!pending;send.disabled=!ready()||!!pending||!input.value.trim();
+ const label=pending?'Sending…':retry?'Retry':'Send';if(send.textContent!==label)send.textContent=label;
+ const detail=notice||(!ready()?'Messages cannot be sent until the room reconnects.':'Room chat · 500 characters maximum');
+ if(meta.textContent!==detail)meta.textContent=detail;
+}
+function renderMessages(){
+ const list=by('chatMessages1078');if(!list)return;const near=list.scrollHeight-list.scrollTop-list.clientHeight<70,oldTop=list.scrollTop;
+ const frag=document.createDocumentFragment();
+ if(!messages.length){const p=document.createElement('p');p.className='chatEmpty1078';p.textContent='No messages yet. Say hello to your party.';frag.append(p)}
+ for(const m of messages){const item=document.createElement('article');item.className='chatMessage1078'+(m.hero===hero?' chatOwn1078':'');item.dataset.seq=String(m.seq);const head=document.createElement('div');head.className='chatMessageHead1078';const who=document.createElement('strong');who.textContent=m.hero+(m.hero===hero?' · You':'');const t=document.createElement('time');t.dateTime=m.at;t.textContent=new Date(m.at).toLocaleTimeString([], {hour:'numeric',minute:'2-digit'});head.append(who,t);const body=document.createElement('p');body.textContent=m.text;item.append(head,body);frag.append(item)}
+ list.replaceChildren(frag);if(near||!list.dataset.rendered)list.scrollTop=list.scrollHeight;else list.scrollTop=oldTop;list.dataset.rendered='1';
+}
+function resize(){if(!dialog)return;const vv=window.visualViewport;dialog.style.setProperty('--chat-vh',Math.round(vv?.height||innerHeight)+'px');dialog.style.setProperty('--chat-vtop',Math.round(vv?.offsetTop||0)+'px');dialog.style.setProperty('--chat-vleft',Math.round(vv?.offsetLeft||0)+'px');dialog.style.setProperty('--chat-vw',Math.round(vv?.width||innerWidth)+'px')}
+function ensureDialog(){
+ if(dialog)return;dialog=document.createElement('dialog');dialog.id='partyChat1078';dialog.setAttribute('aria-labelledby','chatTitle1078');
+ dialog.innerHTML='<header class="chatHead1078"><div><div class="chatKicker1078">ASCENDANCE · PARTY</div><h2 id="chatTitle1078">Party Chat</h2><div id="chatConnection1078" role="status"></div><div id="chatRoom1078"></div></div><button id="chatClose1078" type="button" autofocus>Close</button></header><div id="chatMessages1078" role="log" aria-label="Party messages" aria-live="polite" aria-relevant="additions"></div><form id="chatForm1078"><label class="chatSr1078" for="chatInput1078">Message your party</label><div class="chatCompose1078"><textarea id="chatInput1078" maxlength="500" rows="2" placeholder="Message your party…" enterkeyhint="send" autocomplete="off"></textarea><button id="chatSend1078" type="submit" disabled>Send</button></div><p id="chatStatus1078" role="status"></p></form>';
+ document.body.appendChild(dialog);by('chatClose1078').onclick=close;dialog.addEventListener('cancel',e=>{e.preventDefault();close()});dialog.addEventListener('close',()=>{if(!dialog.open&&opener?.isConnected){opener.focus({preventScroll:true});opener=null}});
+ by('chatForm1078').addEventListener('submit',e=>{e.preventDefault();submit()});by('chatInput1078').addEventListener('input',()=>{notice='';if(retry&&retry.text!==by('chatInput1078').value.trim())retry=null;sync()});
+ by('chatInput1078').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();submit()}});
+ resize();window.visualViewport?.addEventListener('resize',resize);window.visualViewport?.addEventListener('scroll',resize);window.addEventListener('resize',resize);
+}
+function open(){tick();if(!available())return false;ensureDialog();if(dialog.open)return true;opener=document.activeElement;markRead();renderMessages();sync();resize();try{dialog.showModal()}catch{dialog.setAttribute('open','')}by('chatMessages1078').scrollTop=by('chatMessages1078').scrollHeight;by('chatClose1078').focus({preventScroll:true});return true}
+function close(){if(!dialog?.open)return;markRead();try{dialog.close()}catch{dialog.removeAttribute('open')}if(opener?.isConnected)opener.focus({preventScroll:true});opener=null;sync()}
+function submit(){
+ if(!ready()||pending||!dialog)return false;const input=by('chatInput1078'),text=input.value.trim();if(!text||text.length>500)return false;
+ const id=retry?.text===text?retry.id:(globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+'-'+Math.random().toString(36).slice(2));
+ pending={id,text,at:Date.now()};retry={id,text};notice='';if(!wire('PARTY_CHAT_SEND1078',{id,text})){pending=null;notice='Message not sent. Reconnect and retry.'}sync();return !notice
+}
+function tick(){
+ const s=session();newSession(s);
+ if((s?.socket||null)!==socket){if(pending){pending=null;notice='Connection interrupted. Retry when connected.'}attach(s?.socket||null)}
+ if(socket?.readyState===WebSocket.OPEN&&!historyReady&&Date.now()-lastHistoryRequest>1800){lastHistoryRequest=Date.now();wire('PARTY_CHAT_HISTORY_REQUEST1078')}
+ if(pending&&Date.now()-pending.at>8000){pending=null;notice='No delivery confirmation. Tap Retry to send the same message safely.'}
+ installButtons();sync();
+}
+function boot(){if(installed)return;installed=true;tick();setInterval(tick,250)}
+ window.ascPartyChat1078={ready:()=>installed,available,open,close,state:()=>({room,hero,epoch,connected:ready(),unread:unread(),messages:messages.map(m=>({...m}))})};
+ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',boot,{once:true});else boot();
 })();
