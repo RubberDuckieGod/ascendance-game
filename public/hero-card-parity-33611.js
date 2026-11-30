@@ -40,6 +40,12 @@ function spendReaction(h,id,msg){let c=cardInHand(h,id);if(!c||actions(h)<Number
 function finishManual(h,c){let s=st(h);if(!s)return false;let cost=Number(globalThis.extraCardActionCost32611?.(h,c,s)??c.cost??0);if(s.actions<cost){logx(`${c.name}: ${display(h)} needs ${cost} Actions.`);return false}s.actions=Math.max(0,s.actions-cost);globalThis.discardExtraCard?.(h,c);logx(`${c.name} resolves and enters ${display(h)}'s discard pile.`);renderx();return true}
 function canManual(h,c){let s=st(h);if(!s||c?.speed!=='Action'||G()?.phase!=='Hero Phase'||globalThis.busy?.()||globalThis.heroDefeated?.(h))return false;let cost=Number(globalThis.extraCardActionCost32611?.(h,c,s)??c.cost??0);if(s.actions<cost){logx(`${c.name}: ${display(h)} needs ${cost} Actions.`);return false}return true}
 function directDamage(q,n,label,owner=null){if(!q?.en||q.en.hp<=0)return 0;let before=q.en.hp;q.en.hp=Math.max(0,q.en.hp-Number(n||0));let dealt=Math.max(0,before-q.en.hp);logx(`${label}: ${q.en.name} suffers ${dealt} damage.`);if(q.en.hp<=0){try{globalThis.recordKill32521?.(owner,q.en,label)}catch(_){};try{q.t.enemies=q.t.enemies.filter(e=>e!==q.en)}catch(_){};logx(`${q.en.name} is Defeated${owner?` by ${display(owner)}`:''}.`);try{globalThis.q001AfterEnemyDefeat?.()}catch(_){}}return dealt}
+function resolveVolatile1081(h,s){
+ if(h!=='Malachar'||!s?.volatileAfter)return;
+ const count=Math.max(1,Math.min(3,Number(s.volatilePendingCount1081)||1));
+ s.volatileAfter=false;delete s.volatilePendingCount1081;
+ for(let i=0;i<count;i++)globalThis.damageHeroBy?.(h,1,'Volatile Magic');
+}
 function attack(h,c,q,bonus=0,ignore=0){if(!q?.en||q.en.hp<=0)return{dead:false,damage:0};let before=q.en.hp,dead=!!globalThis.runtimeHeroAttackEnemy?.(h,c,q,bonus,ignore);return{dead,damage:Math.max(0,before-q.en.hp)}}
 function pieceMap(type){let gg=G();gg.asc329=gg.asc329||{};gg.asc329[type]=gg.asc329[type]||{};return gg.asc329[type]}
 function pieceTotal(type){return Object.values(pieceMap(type)).reduce((a,b)=>a+Number(b||0),0)}
@@ -116,6 +122,11 @@ function install(){
    if(c?.id==='H013-008'&&isAfflicted(q?.en))add+=1;
    if(c?.id==='H016-007'&&Number(b||0)>=3&&!beneficialAtEnemy(q))add-=1;
    let out=old.call(this,h,c,q,Number(b||0)+add,ig);
+   // All runtime card attacks, including the manual Arc Lightning and
+   // Cataclysm paths, consume Volatile Magic after the next Attack only.
+   // The older Malachar dispatcher checks the same flag, so clear it here
+   // before suffering the damage to avoid charging it twice.
+   resolveVolatile1081(h,s);
    if(h==='Lucien'&&s?.duelTarget===q?.en)moveOutAndBack(h,'Master Duelist');
    return out;
   };
@@ -133,7 +144,7 @@ function install(){
   return{bonus,ignore};
  };
  globalThis.heroCardBasicAttackAfter33611=function(h,en,dead,q){let s=st(h);if(!s)return;
-  if(h==='Malachar'&&s.volatileAfter){s.volatileAfter=false;globalThis.damageHeroBy?.(h,1,'Volatile Magic')}
+  resolveVolatile1081(h,s);
   if(h==='Lucien'&&s.openingDraw){if(s.movedTurn)globalThis.drawCardsForHero?.(h,1);s.openingDraw=false}
   if(h==='Kael'&&s.connectedAttackThisTurn)s.connectedAttackThisTurn=false;
   globalThis.ascHeroRuntime3362?.afterAttack?.(h,en,!!dead,{id:'BASIC',name:'Basic Attack'});
@@ -153,10 +164,12 @@ function install(){
     if(!canManual(h,c))return;let who=globalThis.choosePartyHero?.((globalThis.heroesAt?.(h,true)||[]),`${c.name}: choose Hero`);if(!who)return false;let ts=st(who);if(!ts)return false;if(!finishManual(h,c))return false;ts.nextAttackBonus=(Number(ts.nextAttackBonus||0)+2);logx(`${c.name}: ${display(who)}'s next Attack this turn gains +2 Attack.`);return true;
    }
    if(h==='Malachar'&&s.manaBurnRestrictedActions33611&&String(c.category)!=='Attack'&&actions(h)<=Number(s.manaBurnRestrictedActions33611)){logx(`Mana Burn: Malachar's remaining gained Action may only be spent to play an Attack card this turn.`);return false}
+   const priorVolatile=h==='Malachar'&&s.volatileAfter?Math.max(1,Number(s.volatilePendingCount1081)||1):0;
    let wasIn=s.hand?.includes(c),beforeA=actions(h),savedRange=c.range,crane=h==='Kael'&&!!s.connectedAttackThisTurn&&String(c.category)==='Attack';if(crane){let rr=Number((String(c.range||'').match(/(\d+)/)||[])[1]||0);if(rr<1)c.range='Within 1 Connections'}let out;try{out=old.apply(this,arguments)}finally{if(crane)c.range=savedRange}let resolved=wasIn&&!s.hand?.includes(c);
    if(resolved&&c?._equipmentDiscount33611&&s?.equipmentDiscount32526){s.equipmentDiscount32526=0;delete c._equipmentDiscount33611;logx(`Field Workshop: ${display(h)}'s Equipment-related Action discount is consumed.`)}
    if(resolved&&id==='H012-017'){let move=Math.min(2,Number(s.nextAttackBonus||0));s.nextAttackBonus=Math.max(0,Number(s.nextAttackBonus||0)-move);s.challengeBonus=Number(s.challengeBonus||0)+move;logx(`Challenge the Strongest: +${move} is locked to the chosen Marked Enemy instead of the next unrelated Attack.`)}
    if(resolved&&id==='H012-020'){s.turnAttackBonus=0;s.avatarCardUntilRound33611=Number(G().round||0)+1;logx(`Avatar of Rage: +3 Attack and 1-Health floor are active through the end of Garruk's next turn.`)}
+   if(resolved&&h==='Malachar'&&id==='H011-015'){s.volatilePendingCount1081=priorVolatile+1;s.volatileAfter=true;}
    if(resolved&&id==='H011-012'){s.manaBurnAttackOnly=false;s.manaBurnRestrictedActions33611=1}
    if(resolved&&h==='Malachar'&&String(c.category)==='Attack'&&s.manaBurnRestrictedActions33611)s.manaBurnRestrictedActions33611=Math.max(0,Number(s.manaBurnRestrictedActions33611)-1);
    if(resolved&&h==='Rowan'&&s.freeAttackCard32526&&String(c.category)==='Attack')s.freeAttackCard32526=false;
