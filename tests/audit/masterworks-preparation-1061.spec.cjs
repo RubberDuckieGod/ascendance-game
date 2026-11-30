@@ -235,9 +235,7 @@ for(const quest of ['Q002','Q003'])test(`${quest} marked room phase worker prese
     const message=JSON.parse(raw);
     if(message.type==='ROUND_RESOLVE_RESULT'){
      const state=message.data.state.game;
-     markedPhasePoolResults.push({round:state.round,quest:state.campaign.currentQuest});
-     state.pool=[];state.explorationDiscard3304=[];
-     return send.call(this,JSON.stringify(message));
+     markedPhasePoolResults.push({round:state.round,quest:state.campaign.currentQuest,pool:state.pool,discard:state.explorationDiscard3304||[]});
     }
     return send.apply(this,arguments);
    };
@@ -250,11 +248,93 @@ for(const quest of ['Q002','Q003'])test(`${quest} marked room phase worker prese
   }
   for(const page of [a,b])await page.waitForFunction(()=>g.round===2&&g.phase==='Hero Phase');
   const sent=(await a.evaluate(()=>markedPhasePoolResults)).concat(await b.evaluate(()=>markedPhasePoolResults));
-  expect(sent).toEqual([{round:2,quest}]);
+  expect(sent).toEqual([{round:2,quest,pool:[],discard:[]}]);
   const final=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
   expect(final.pool).toEqual(save.game.pool);
   expect(final.explorationDiscard3304).toEqual(save.game.explorationDiscard3304);
  }finally{await Promise.allSettled(contexts.map(context=>context.close()));await server.close()}
+});
+
+test('marked room hides the Location pool from both Heroes and supports an ordinary paid Explore',async({browser})=>{
+ test.setTimeout(120000);
+ const server=await isolatedServer(),contexts=await Promise.all([browser.newContext(),browser.newContext()]);
+ const code=`MWLOCATIONWIRE${Date.now()}`;
+ try{
+  const [a,b]=await Promise.all(contexts.map(context=>context.newPage()));
+  const wire=new Map([[a,[]],[b,[]]]);
+  for(const page of wire.keys()){
+   page.on('websocket',socket=>socket.on('framereceived',({payload})=>wire.get(page).push(JSON.parse(String(payload)))));
+   page.on('dialog',dialog=>dialog.dismiss());
+  }
+  await Promise.all([load(a,server),load(b,server)]);
+  const save=await a.evaluate(()=>{
+   init('Q003',['Aldric','Lyra']);g.campaign.masterworksDowntime1061=true;
+   for(const tile of Object.values(g.tiles))tile.enemies=[];
+   const card=(id,marker)=>({...structuredClone(g.pool.find(tile=>tile.id===id)),wirePrivacyMarker1061:marker});
+   g.pool=[card('L005','WMW_HIDDEN_SKIPPED'),card('L001','WMW_PRIVATE_DRAW'),card('L036','WMW_HIDDEN_LATER')];
+   g.explorationDiscard3304=[card('L043','WMW_HIDDEN_DISCARD')];
+   lobbyClose();render();
+   const state=serializableGameState();state.adventureStarted32723=true;state.game.adventureStarted32723=true;return state;
+  });
+  const file=path.join(server.dir,code+'.json'),persisted=()=>JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+  fs.writeFileSync(file,JSON.stringify({room:code,state:save}));
+  await join(a,code,'Aldric');await join(b,code,'Lyra');
+  for(const page of [a,b]){
+   await page.waitForFunction(()=>g.locationPoolView1061?.canExploreFrom?.['0,0']===true);
+   expect(await page.evaluate(()=>({pool:g.pool,discard:g.explorationDiscard3304,remaining:g.locationPoolView1061.remaining}))).toEqual({pool:[],discard:[],remaining:3});
+   expect(JSON.stringify(wire.get(page))).not.toMatch(/WMW_/);
+  }
+  expect(persisted().pool).toEqual(save.game.pool);
+  expect(persisted().explorationDiscard3304).toEqual(save.game.explorationDiscard3304);
+  await a.evaluate(()=>ascRoomTurn33618.claim());
+  await a.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Aldric');
+  await expect(a.locator('#pool')).toHaveText('3');
+  await expect(a.locator('#explore')).toBeEnabled();
+  await a.locator('#explore').click();
+  const panel=a.locator('#locDraw');
+  await expect(panel.locator('#locName')).toContainText('L001');
+  await expect(b.locator('#locDraw')).toBeHidden();
+  const draw=()=>wire.get(a).find(packet=>packet.type==='EXPLORATION_COMMAND_ACK'&&packet.data?.op==='EXPLORE_DRAW');
+  await expect.poll(draw).toBeDefined();
+  expect(draw().data.result.pending).toMatchObject({hero:'Aldric',tile:{id:'L001',wirePrivacyMarker1061:'WMW_PRIVATE_DRAW'}});
+  expect(JSON.stringify(wire.get(a))).not.toMatch(/WMW_HIDDEN_/);
+  expect(JSON.stringify(wire.get(b))).not.toMatch(/WMW_/);
+  expect(persisted().actions).toBe(2);
+  const debug=await (await fetch(server.url+'api/debug/events')).json();
+  expect(JSON.stringify(debug.events)).not.toMatch(/WMW_/);
+  await panel.getByRole('button',{name:/^Place /}).first().click();
+  await expect.poll(()=>Object.values(persisted().tiles).some(tile=>tile.id==='L001')).toBe(true);
+  await b.waitForFunction(()=>Object.values(g.tiles).some(tile=>tile.id==='L001'));
+  expect(persisted().pool.map(tile=>tile.id).sort()).toEqual(['L005','L036']);
+  expect(persisted().explorationDiscard3304).toEqual(save.game.explorationDiscard3304);
+  expect(persisted().actions).toBe(2);
+  for(const page of [a,b])expect(JSON.stringify(wire.get(page))).not.toMatch(/WMW_HIDDEN_/);
+ }finally{await Promise.allSettled(contexts.map(context=>context.close()));await server.close()}
+});
+
+test('marked Quest aftermath displays the hidden count and retains legal Explore availability',async({browser})=>{
+ test.setTimeout(90000);
+ const server=await isolatedServer(),context=await browser.newContext(),code=`MWAFTERMATHWIRE${Date.now()}`;
+ try{
+  const page=await context.newPage();page.on('dialog',dialog=>dialog.dismiss());await load(page,server);
+  const saved=await page.evaluate(()=>{
+   init('Q003',['Aldric']);g.campaign.masterworksDowntime1061=true;
+   g.campaign.questStatus.Q003='Completed';g.campaign.q003.resolved=true;
+   g.campaign.lastQuestOutcome={quest:'Q003',day:1,outcome:'Completed'};
+   g.campaign.afterQuestExplore32920={active:true,quest:'Q003',startedRound:1};
+   g.pool=['L001','L036'].map(id=>g.pool.find(tile=>tile.id===id));
+   for(const tile of Object.values(g.tiles))tile.enemies=[];
+   lobbyClose();render();
+   const state=serializableGameState();state.adventureStarted32723=true;state.game.adventureStarted32723=true;return state;
+  });
+  fs.writeFileSync(path.join(server.dir,code+'.json'),JSON.stringify({room:code,state:saved}));
+  await join(page,code,'Aldric');
+  await page.evaluate(()=>ascRoomTurn33618.claim());
+  await page.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Aldric');
+  await expect(page.locator('#questTransition')).toContainText('Location Pool 2');
+  await expect(page.locator('#explore')).toBeEnabled();
+  expect(await page.evaluate(()=>g.pool)).toEqual([]);
+ }finally{await context.close();await server.close()}
 });
 
 async function openActivities(page){
@@ -670,7 +750,7 @@ test('Masterworks Scout’s Kit opens an owner-only Explore choice and places th
    lobbyClose();render();
    const state=serializableGameState();state.adventureStarted32723=true;state.game.adventureStarted32723=true;return state;
   });
-  fs.writeFileSync(path.join(server.dir,code+'.json'),JSON.stringify({room:code,state:save}));
+  const file=path.join(server.dir,code+'.json');fs.writeFileSync(file,JSON.stringify({room:code,state:save}));
   await join(a,code,'Aldric');await join(b,code,'Lyra');
   await a.evaluate(()=>mpSend('TURN_COMMAND',{id:'claim-for-scouting',op:'CLAIM_TURN',hero:'Aldric',round:g.round}));
   await a.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Aldric');
@@ -686,7 +766,8 @@ test('Masterworks Scout’s Kit opens an owner-only Explore choice and places th
   const place=offer.getByRole('button',{name:/^Place /}).first();
   await expect(place).toBeVisible({timeout:20000});
   await place.click();
-  await expect.poll(()=>a.evaluate(()=>({selected:Object.values(g.tiles).some(t=>t.id==='L001'),actions:g.actions,hasKit:g.inventory.Aldric.some(row=>row.id==='LT027'),discard:g.explorationDiscard3304?.map(tile=>tile.id)})),{timeout:20000}).toEqual({selected:true,actions:2,hasKit:false,discard:['L002']});
+  await expect.poll(()=>a.evaluate(()=>({selected:Object.values(g.tiles).some(t=>t.id==='L001'),actions:g.actions,hasKit:g.inventory.Aldric.some(row=>row.id==='LT027'),discard:g.explorationDiscard3304})),{timeout:20000}).toEqual({selected:true,actions:2,hasKit:false,discard:[]});
+  expect(JSON.parse(fs.readFileSync(file,'utf8')).state.game.explorationDiscard3304.map(tile=>tile.id)).toEqual(['L002']);
  }finally{await contextA.close();await contextB.close();await server.close()}
 });
 
@@ -1057,7 +1138,7 @@ test('A marked room refreshes stale placements and uses only its authoritative E
   await page.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Aldric');
   const previous=sent.length;
   await page.evaluate(()=>{
-   pLoc=structuredClone(g.pool.find(tile=>tile.id==='L036'));
+   pLoc=structuredClone(LOCS.find(tile=>tile.id==='L036'));
    return place(legal(pLoc,activePos())[0]);
   });
   await expect.poll(()=>sent.slice(previous).some(packet=>packet.type==='REQUEST_EXPLORATION_STATE')).toBe(true);
@@ -1109,11 +1190,12 @@ test('Old Ranger Signal opens a private free Reveal and awards both printed Gobl
   const verify=page=>page.evaluate(()=>({
    placed:Object.values(g.tiles).some(tile=>tile.id==='L010'&&tile.revealResolved),actions:g.actions,
    loot:g.inventory.Aldric.find(row=>row.id==='LT001')?.qty,deck:g.lootDeck,position:g.hero,
-   searchCount:g.tiles['1,0'].searchCount,pool:g.pool.map(tile=>tile.id).sort(),
+   searchCount:g.tiles['1,0'].searchCount,pool:g.pool,remaining:g.locationPoolView1061?.remaining,
   }));
-  const expected={placed:true,actions:2,loot:2,deck:['LT123'],position:{x:1,y:0},searchCount:1,pool:['L001','L013','L047']};
+  const expected={placed:true,actions:2,loot:2,deck:['LT123'],position:{x:1,y:0},searchCount:1,pool:[],remaining:3};
   await expect.poll(()=>verify(a),{timeout:20000}).toEqual(expected);
   await expect.poll(()=>verify(b),{timeout:20000}).toEqual(expected);
+  expect(JSON.parse(fs.readFileSync(file,'utf8')).state.game.pool.map(tile=>tile.id).sort()).toEqual(['L001','L013','L047']);
  }finally{await contextA.close();await contextB.close();await server.close()}
 });
 

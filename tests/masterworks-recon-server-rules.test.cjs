@@ -16,6 +16,7 @@ const setup=require('../server/masterworks-recon-setup-1061.js');
 const room='RECON-VERIFIED-SETUP';
 const epoch=2;
 const outcome={quest:'Q001',day:1,outcome:'Completed'};
+const savedState=async dir=>JSON.parse(await fs.readFile(path.join(dir,room+'.json'),'utf8')).state;
 function fixture(){
  return {
   partyHeroes:['Aldric','Lyra'],activeHero:'Aldric',round:4,phase:'Hero Phase',
@@ -120,7 +121,8 @@ test('room Reconnaissance reserves authored Locations privately and applies one 
    game.tiles['0,0'].name='Client override';
   });
   assert.equal(begun.type,'QUEST_TRANSITION_ACK_33626',begun.data.reason);
-  const actual=begun.data.state.game,[i,j]=saved.indices,expected=[...saved.privateSetup.poolIds];
+  assert.deepEqual(begun.data.state.game.pool,[]);
+  const actual=(await savedState(dir)).game,[i,j]=saved.indices,expected=[...saved.privateSetup.poolIds];
   [expected[i],expected[j]]=[expected[j],expected[i]];
   assert.deepEqual(actual.pool.map(tile=>tile.id),expected);
   assert.ok(actual.pool.every(tile=>tile.name!=='Client override'));
@@ -211,14 +213,15 @@ for(const [quest,marked,restricted] of [['Q002',true,true],['Q003',true,true],['
     assert.equal(placed.type,'EXPLORATION_COMMAND_REJECTED',placed.data.reason);
     assert.match(placed.data.reason,/room’s Location draw/);
     const state=(await owner.state()).data,unchanged=state.game;
-    assert.deepEqual(unchanged.pool.map(tile=>tile.id),order);
+    assert.deepEqual(unchanged.pool,[]);
+    assert.deepEqual((await savedState(dir)).game.pool.map(tile=>tile.id),order);
     assert.deepEqual(Object.keys(unchanged.tiles),['0,0']);
     assert.equal(unchanged.actions,3);
     if(quest==='Q002'){
      const away=structuredClone(state);
      away.game.partyHeroes=['Aldric'];
      away.game.awayHeroes32534={Lyra:{away:true,questLeft:quest}};
-     away.game.pool.reverse();
+     away.game.pool=[...game.pool].reverse();
      away.game.tiles['1,0']=structuredClone(authored.locations.L036);
      away.explorationAuthority3305??={seq:0,pendingByHero:{}};
      away.explorationAuthority3305.pendingByHero.Aldric={kind:'explore',hero:'Aldric',round:4,tile:authored.locations.L036};
@@ -227,7 +230,8 @@ for(const [quest,marked,restricted] of [['Q002',true,true],['Q003',true,true],['
      const preserved=(await owner.state()).data;
      assert.deepEqual(preserved.game.partyHeroes,['Aldric']);
      assert.equal(preserved.game.awayHeroes32534.Lyra.away,true);
-     assert.deepEqual(preserved.game.pool.map(tile=>tile.id),order);
+     assert.deepEqual(preserved.game.pool,[]);
+     assert.deepEqual((await savedState(dir)).game.pool.map(tile=>tile.id),order);
      assert.deepEqual(Object.keys(preserved.game.tiles),['0,0']);
      assert.deepEqual(preserved.explorationAuthority3305.pendingByHero,{});
     }
@@ -240,7 +244,8 @@ for(const [quest,marked,restricted] of [['Q002',true,true],['Q003',true,true],['
     const settled=(await owner.state()).data.game;
     assert.equal(settled.actions,2);
     assert.equal(settled.tiles[`${geometry.x},${geometry.y}`].id,'L001');
-    assert.deepEqual(settled.pool.map(tile=>tile.id).sort(),['L036','L043']);
+    assert.deepEqual(settled.pool,[]);
+    assert.deepEqual((await savedState(dir)).game.pool.map(tile=>tile.id).sort(),['L036','L043']);
    }else{
     assert.equal(ordered.type,'EXPLORATION_COMMAND_ACK',ordered.data.reason);
     assert.deepEqual(ordered.data.exploration.pool.map(tile=>tile.id),reordered);
@@ -308,8 +313,11 @@ test('Scout’s Kit pays for one authenticated Explore, preserves its private fi
   assert.equal(selected.data.result.pending.tile.id,'L001');
   assert.equal(selected.data.turn.actions.Aldric,2);
   const prePlace=(await owner.state()).data.game;
-  assert.deepEqual(prePlace.explorationDiscard3304.map(tile=>tile.id),['L002']);
-  assert.deepEqual(prePlace.pool.map(tile=>tile.id),['L003','L017','L036','L043']);
+  assert.deepEqual(prePlace.explorationDiscard3304,[]);
+  assert.deepEqual(prePlace.pool,[]);
+  const beforePlacement=(await savedState(dir)).game;
+  assert.deepEqual(beforePlacement.explorationDiscard3304.map(tile=>tile.id),['L002']);
+  assert.deepEqual(beforePlacement.pool.map(tile=>tile.id),['L003','L017','L036','L043']);
   assert.deepEqual(prePlace.lootDiscard,['LT027']);
   assert.equal(prePlace.inventory.Aldric[0].qty,1);
   assert.equal((await explore(owner,{id:'replace-without-compass',op:'EXPLORE_REPLACE',tileId:'L003',discardOld:true})).type,'EXPLORATION_COMMAND_REJECTED');
@@ -321,7 +329,7 @@ test('Scout’s Kit pays for one authenticated Explore, preserves its private fi
   assert.equal(placed.type,'EXPLORATION_COMMAND_ACK',placed.data.reason);
   assert.equal(placed.data.result.placed.tile.id,'L001');
   assert.equal(placed.data.turn.actions.Aldric,2);
-  assert.deepEqual((await owner.state()).data.game.pool.map(tile=>tile.id).sort(),['L003','L005','L009','L017','L036','L043']);
+  assert.deepEqual((await savedState(dir)).game.pool.map(tile=>tile.id).sort(),['L003','L005','L009','L017','L036','L043']);
  }finally{
   for(const player of players)player.socket.terminate();
   await server?.stop();await fs.rm(dir,{recursive:true,force:true});
@@ -367,8 +375,10 @@ test('Leaving with a selected Scout’s Kit Location releases the prompt and ret
   await owner.wait(leave,packet=>packet.type==='LEFT_GAME');
   const state=(await peer.state()).data;
   assert.deepEqual(state.game.partyHeroes,['Lyra']);
-  assert.deepEqual(state.game.pool.map(tile=>tile.id).sort(),ids.filter(id=>id!=='L002').sort());
-  assert.deepEqual(state.game.explorationDiscard3304.map(tile=>tile.id),['L002']);
+  assert.deepEqual(state.game.pool,[]);
+  const savedAfterLeaving=(await savedState(dir)).game;
+  assert.deepEqual(savedAfterLeaving.pool.map(tile=>tile.id).sort(),ids.filter(id=>id!=='L002').sort());
+  assert.deepEqual(savedAfterLeaving.explorationDiscard3304.map(tile=>tile.id),['L002']);
   assert.ok(!Object.hasOwn(state.explorationAuthority3305.pendingByHero,'Aldric'));
  }finally{
   for(const player of players)player.socket.terminate();
@@ -427,11 +437,13 @@ test('Tome of Forgotten Lore waits for a paid Reveal, keeps its private look thr
   assert.equal((await choose(owner,'peek-after-order',ready.token,'bottom')).ok,false);
   assert.ok(!JSON.stringify(peer.packets).includes(ready.token));
   assert.ok(!JSON.stringify(await peer.state()).includes(tome.key));
-  const order=revealed.exploration.pool.map(tile=>tile.id);
+  assert.deepEqual(revealed.exploration.pool,[]);
+  const order=(await savedState(dir)).game.pool.map(tile=>tile.id);
   assert.ok(order.length>1);
   const inspected=await choose(owner,'inspect',ready.token,'inspect');
   assert.ok(inspected.ok);assert.equal(peek(inspected).card.id,order[0]);
-  assert.deepEqual(inspected.exploration.pool.map(tile=>tile.id),order);
+  assert.deepEqual(inspected.exploration.pool,[]);
+  assert.deepEqual((await savedState(dir)).game.pool.map(tile=>tile.id),order);
   assert.equal((await choose(owner,'repeat-inspect',ready.token,'inspect')).result.duplicate,true);
   assert.equal((await explore(owner,{id:'raw-reorder',op:'EXPLORE_REORDER_POOL',order:[...order].reverse()})).ok,false);
 
@@ -443,13 +455,14 @@ test('Tome of Forgotten Lore waits for a paid Reveal, keeps its private look thr
   const bottom=await choose(restored,'bottom',ready.token,'bottom');
   assert.ok(bottom.ok,bottom.reason);
   const expected=[...order.slice(1),order[0]];
-  assert.deepEqual(bottom.exploration.pool.map(tile=>tile.id),expected);
+  assert.deepEqual(bottom.exploration.pool,[]);
+  assert.deepEqual((await savedState(dir)).game.pool.map(tile=>tile.id),expected);
   assert.equal(peek(bottom),undefined);
   assert.equal(bottom.turn.actions.Aldric,0);
   assert.equal((await choose(restored,'repeat-bottom',ready.token,'bottom')).result.duplicate,true);
   assert.equal((await choose(restored,'changed-choice',ready.token,'keep')).ok,false);
   const final=(await restored.state()).data.game;
-  assert.deepEqual(final.pool.map(tile=>tile.id),expected);
+  assert.deepEqual(final.pool,[]);
   assert.equal(final.inventory.Aldric[0].qty,1);
   assert.ok(Object.values(final.tiles).some(tile=>tile.id===drawn));
  }finally{
@@ -510,7 +523,8 @@ test('Explorer’s Compass replaces a room-drawn Location with the server’s ne
   const draw=await explore(owner,{id:'draw',op:'EXPLORE_DRAW',origin:{x:8,y:8},validTileIds:['L043'],preferredTileId:'L043'});
   assert.ok(draw.ok,draw.reason);
   assert.equal(draw.result.pending.tile.id,'L002');assert.equal(draw.turn.actions.Aldric,2);
-  assert.deepEqual(draw.result.pending.skipped.map(tile=>tile.id),['L005']);
+  assert.equal(draw.result.pending.skipped,undefined);
+  assert.deepEqual((await savedState(dir)).explorationAuthority3305.pendingByHero.Aldric.skipped.map(tile=>tile.id),['L005']);
   assert.equal(draw.result.pending[compass.privateKey],undefined);
   const choice=draw.exploration.pendingByHero.Aldric[compass.privateKey];
   assert.deepEqual(Object.keys(choice),['token']);
@@ -531,9 +545,11 @@ test('Explorer’s Compass replaces a room-drawn Location with the server’s ne
   const used=await explore(restored,{...replace,id:'replace'});
   assert.ok(used.ok,used.reason);assert.equal(used.turn.actions.Aldric,2);
   const next=used.exploration.pendingByHero.Aldric;
-  assert.equal(next.tile.id,'L001');assert.deepEqual(next.skipped.map(tile=>tile.id),['L005','L009']);
+  assert.equal(next.tile.id,'L001');assert.equal(next.skipped,undefined);
+  assert.deepEqual((await savedState(dir)).explorationAuthority3305.pendingByHero.Aldric.skipped.map(tile=>tile.id),['L005','L009']);
   assert.equal(next[compass.privateKey],undefined);
-  assert.deepEqual(used.exploration.explorationDiscard3304.map(tile=>tile.id),['L002']);
+  assert.equal(used.exploration.explorationDiscard3304,undefined);
+  assert.deepEqual((await savedState(dir)).game.explorationDiscard3304.map(tile=>tile.id),['L002']);
   assert.equal((await explore(restored,{...replace,id:'repeat'})).result.duplicate,true);
   const state=(await restored.state()).data.game;
   const place=scoutKit.legalPlacements(state,authored.locations.L001,{x:0,y:0})[0];
@@ -541,7 +557,8 @@ test('Explorer’s Compass replaces a room-drawn Location with the server’s ne
   const after=(await restored.state()).data.game;
   assert.ok(Object.values(after.tiles).some(tile=>tile.id==='L001'));
   assert.equal(after.inventory.Aldric[0].qty,1);
-  assert.deepEqual(after.explorationDiscard3304.map(tile=>tile.id),['L002']);
+  assert.deepEqual(after.explorationDiscard3304,[]);
+  assert.deepEqual((await savedState(dir)).game.explorationDiscard3304.map(tile=>tile.id),['L002']);
   const again=await explore(restored,{id:'another-draw',op:'EXPLORE_DRAW'});
   assert.ok(again.ok,again.reason);assert.equal(again.turn.actions.Aldric,1);
   assert.equal(again.exploration.pendingByHero.Aldric[compass.privateKey],undefined);
@@ -603,7 +620,8 @@ test('Battlefield Assessment commits its exact Aldric card and normal Reveal fro
   const selected=await explore(owner,play);
   assert.ok(selected.ok,selected.reason);assert.equal(selected.turn.actions.Aldric,0);
   assert.equal(selected.result.pending.tile.id,'L002');
-  assert.deepEqual(selected.result.pending.skipped.map(tile=>tile.id),['L005']);
+  assert.equal(selected.result.pending.skipped,undefined);
+  assert.deepEqual((await savedState(dir)).explorationAuthority3305.pendingByHero.Aldric.skipped.map(tile=>tile.id),['L005']);
   assert.equal(selected.exploration.pendingByHero.Aldric[compass.privateKey],undefined);
   assert.ok(!JSON.stringify(selected).includes('cardRevealClaim1061'));
   const after=(await owner.state()).data.game;
@@ -666,7 +684,8 @@ test('Rowan Scout Ahead spends its exact held card on a private legal draw and o
   assert.ok(chosen.ok,chosen.reason);
   assert.equal(chosen.turn.actions.Rowan,0);
   assert.equal(chosen.exploration.pendingByHero.Rowan.tile.id,'L002');
-  assert.deepEqual(chosen.exploration.pendingByHero.Rowan.skipped.map(tile=>tile.id),['L005']);
+  assert.equal(chosen.exploration.pendingByHero.Rowan.skipped,undefined);
+  assert.deepEqual((await savedState(dir)).explorationAuthority3305.pendingByHero.Rowan.skipped.map(tile=>tile.id),['L005']);
   assert.equal(chosen.exploration.pendingByHero.Rowan.cardRevealClaim1061,undefined);
   const peerProjection=await peer.state();
   assert.equal(peerProjection.data.explorationAuthority3305.pendingByHero.Rowan,undefined);
@@ -698,7 +717,7 @@ test('Rowan Scout Ahead spends its exact held card on a private legal draw and o
   const spy=observer.send('REQUEST_EXPLORATION_STATE');
   const seen=await observer.wait(spy,packet=>packet.type==='EXPLORATION_STATE');
   assert.equal(seen.data.rowanTrailblazer?.rowanTrailblazerOffer1061,undefined);
-  const beforeOrder=(await restored.state()).data.game.pool.map(tile=>tile.id);
+  const beforeOrder=(await savedState(dir)).game.pool.map(tile=>tile.id);
   const choice={op:'EXPLORE_ROWAN_TRAILBLAZER_1061',trailblazerToken1061:offer.token};
   const peerBeforeInspect=observer.packets.length;
   const inspected=await explore(restored,{...choice,id:'trail-inspect',choice:'inspect'});
@@ -709,7 +728,8 @@ test('Rowan Scout Ahead spends its exact held card on a private legal draw and o
   assert.ok(!JSON.stringify(peerAfterInspect).includes(offer.token));
   const ordered=await explore(restored,{...choice,id:'trail-bottom',choice:'bottom'});
   assert.ok(ordered.ok,ordered.reason);
-  assert.deepEqual(ordered.exploration.pool.map(tile=>tile.id),[...beforeOrder.slice(1),beforeOrder[0]]);
+  assert.deepEqual(ordered.exploration.pool,[]);
+  assert.deepEqual((await savedState(dir)).game.pool.map(tile=>tile.id),[...beforeOrder.slice(1),beforeOrder[0]]);
   assert.equal((await explore(restored,{...choice,id:'trail-replay',choice:'bottom'})).result.duplicate,true);
   const final=(await restored.state()).data.game;
   assert.equal(final.tiles[tileKey].id,'L002');
@@ -754,7 +774,8 @@ test('Fallen Watchtower reveals one face-down choice privately, with the deck or
   assert.equal((await owner.state()).data.game.roomAuthority3300.turnHero,'Aldric');
   const revealed=await explore(owner,{id:'reveal-watchtower',op:'REVEAL_RESOLVE',tileKey:`${placement.x},${placement.y}`});
   assert.ok(revealed.ok,revealed.reason);
-  const deck=revealed.exploration.pool.map(tile=>tile.id),ready=offer(revealed);
+  assert.deepEqual(revealed.exploration.pool,[]);
+  const deck=(await savedState(dir)).game.pool.map(tile=>tile.id),ready=offer(revealed);
   assert.deepEqual(Object.keys(ready),['token','count','card','stale']);
   assert.equal(ready.card,null);assert.equal(ready.count,deck.length);
   assert.deepEqual(revealed.exploration.tomeOffers1061,[]);
@@ -765,7 +786,8 @@ test('Fallen Watchtower reveals one face-down choice privately, with the deck or
   assert.ok(!JSON.stringify(await peer.state()).includes(commanding.key));
   const seen=await choose(owner,'look',selection);
   assert.ok(seen.ok,seen.reason);assert.equal(offer(seen).card.id,deck[1]);
-  assert.deepEqual(seen.exploration.pool.map(tile=>tile.id),deck);
+  assert.deepEqual(seen.exploration.pool,[]);
+  assert.deepEqual((await savedState(dir)).game.pool.map(tile=>tile.id),deck);
   assert.equal((await choose(owner,'second-look',{...selection,slot:1})).ok,false);
   assert.equal((await choose(owner,'same-look',selection)).result.duplicate,true);
 
@@ -778,7 +800,8 @@ test('Fallen Watchtower reveals one face-down choice privately, with the deck or
   assert.deepEqual(offer({exploration:restoredState.data}),offer(seen));
   const closed=await choose(restored,'return-unrevealed',{viewToken1061:ready.token,choice:'close'});
   assert.ok(closed.ok,closed.reason);assert.equal(offer(closed),undefined);
-  assert.deepEqual(closed.exploration.pool.map(tile=>tile.id),deck);
+  assert.deepEqual(closed.exploration.pool,[]);
+  assert.deepEqual((await savedState(dir)).game.pool.map(tile=>tile.id),deck);
   assert.equal(closed.turn.actions.Aldric,0);
   assert.ok(closed.exploration.tomeOffers1061[0][tome.privateKey].token);
   assert.equal(closed.exploration.tiles[`${placement.x},${placement.y}`].id,'L017');
@@ -820,7 +843,8 @@ test('Old Ranger Signal completes the paid Search and offers the first legal Loc
   assert.equal(cancelledDraw.result.pending.card.id,'SD021');
   const cancelled=await explore(owner,{id:'signal-cancel',op:'SEARCH_CANCEL'});
   assert.equal(cancelled.turn.actions.Aldric,1);assert.equal(cancelled.exploration.tiles['1,0'].searchCount,0);
-  assert.deepEqual(cancelled.exploration.pool.map(tile=>tile.id),game.pool.map(tile=>tile.id));
+  assert.deepEqual(cancelled.exploration.pool,[]);
+  assert.deepEqual((await savedState(dir)).game.pool.map(tile=>tile.id),game.pool.map(tile=>tile.id));
   const draw=await explore(owner,{...search,id:'signal-draw',eligibleCardIds:[],consumeSearch:false});
   assert.equal(draw.result.pending.card.id,'SD021');assert.equal(draw.turn.actions.Aldric,0);
 
@@ -856,7 +880,8 @@ test('Old Ranger Signal completes the paid Search and offers the first legal Loc
   assert.deepEqual(claimed.result.oldRangerReward1061,{loot:'LT001',scatteredSupplies:true});
   assert.deepEqual(claimed.resource.resources.lootDeck,['LT123']);
   assert.deepEqual(claimed.resource.resources.inventory.Aldric,[{kind:'loot',id:'LT001',key:'loot:LT001',qty:2}]);
-  assert.deepEqual(claimed.exploration.pool.map(tile=>tile.id).sort(),['L001','L007','L013','L047']);
+  assert.deepEqual(claimed.exploration.pool,[]);
+  assert.deepEqual((await savedState(dir)).game.pool.map(tile=>tile.id).sort(),['L001','L007','L013','L047']);
   assert.equal(claimed.turn.actions.Aldric,0);assert.equal(claimed.exploration.tomeOffers1061.length,0);
   assert.equal((await explore(restored,{...place,id:'signal-place'})).duplicate,true);
   assert.equal((await explore(restored,{...place,id:'signal-retry-place'})).ok,false);

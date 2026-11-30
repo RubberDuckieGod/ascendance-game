@@ -294,6 +294,7 @@ function recipient(g,rec,opt,actor,target){
  return true
 }
 function canInspect(g,kind){
+ if(typeof module==='undefined'&&['P','T'].includes(kind)&&g.locationPoolView1061)return g.locationPoolView1061.inspectAvailable===true;
  const d=kind==='K'||kind==='E'?g.encDeck:['P','T'].includes(kind)?g.pool:g.searchDeck;
  if(!Array.isArray(d)||!d.length)return false;
  // Never expose explicitly fixed, scripted, sealed cards or a suppressed stack.
@@ -469,5 +470,5 @@ function execute(g,actor,cmd={},env={}){
 }
 function blocking(g,h){return Object.values(rows(g)).some(rec=>rec.stage==='steps'&&(rec.deferred||rec.owner===h)&&ready(g,rec))}
 function audit(){return {catalog:Object.keys(catalog).length,named:Object.values(catalog).filter(x=>x.title).length,automated:Object.keys(plans).length,referenceOnly:Object.values(catalog).filter(x=>x.title&&!plans[x.id]).map(x=>x.id)}}
-return {catalog,plans,scope,rows,store,entry,finish,seed,setupDeferred,campaignState,campaignUsed,serviceChoices,serviceAvailable,ordinaryChoices,gateOptions,gateNeeded,reconcile,expireReserved,expireLocation,preserve,offers,execute,audit,clear,here,blocking};
+return {catalog,plans,scope,rows,store,entry,finish,seed,setupDeferred,campaignState,campaignUsed,serviceChoices,serviceAvailable,ordinaryChoices,gateOptions,gateNeeded,reconcile,expireReserved,expireLocation,preserve,offers,execute,audit,clear,here,blocking,canInspect};
 });
