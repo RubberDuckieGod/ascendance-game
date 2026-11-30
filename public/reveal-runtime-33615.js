@@ -77,10 +77,16 @@ function cleanse(h,label){if(!h)return false;const neg=['Poisoned','Bleeding','B
 function suffer(h,n,label){try{damageHeroBy(h,n,label)}catch(_){let s=heroState(h);if(s){s.hp=Math.max(0,Number(s.hp||0)-n);try{handleHeroZero(h)}catch(__){};log(`${label}: ${heroDisplayName(h)} suffers ${n} damage.`)}}}
 function addSupply(n=1,label='Reveal Effect',tile){state();if(tile&&globalThis.ascPartyResourceSources1058){tile.resourceChoice1058='supply';log(label+': Supply chosen.');return}const before=Number(g.partySupplies33615||0);g.partySupplies33615=before+Math.min(Math.max(0,9-before),Math.max(0,Number(n)||0));}
 function addGold(n,label='Reveal Effect'){g.gold=Math.max(0,Number(g.gold||0)+Number(n||0));log(`${label}: party gains ${n} Gold.`)}
+const roomOwnsReveal=()=>typeof mpMode!=='undefined'&&mpMode==='remote'&&typeof mpRoom!=='undefined'&&!!mpRoom;
 function addArmorNextTurn(h,tile,label){
- const roomOwned=typeof mpMode!=='undefined'&&mpMode==='remote'&&typeof mpRoom!=='undefined'&&!!mpRoom;
- if(!roomOwned)globalThis.ascLocationQuestRules33627?.grantRevealArmor(g,h,tile.id);
+ if(!roomOwnsReveal())globalThis.ascLocationQuestRules33627?.grantRevealArmor(g,h,tile.id);
  log(`${label}: ${heroDisplayName(h)} gains +1 Armor until the start of their next turn.`);
+}
+function blastOfHeat(h){
+ if(roomOwnsReveal())return;
+ const damage=globalThis.ascLocationQuestRules33627.lavaVentRevealDamage(g,h);
+ log(`Blast of Heat: ${heroDisplayName(h)} suffers ${damage} Fire Damage.`);
+ if(damage>0)handleHeroZero(h);
 }
 function addRoundArmor(h,n=1,label='Reveal Effect'){const b=heroBuff(h);if(Number(b.roundArmorRound)!==Number(g.round))b.roundArmorBonus=0;b.roundArmorRound=g.round;b.roundArmorBonus=Number(b.roundArmorBonus||0)+n;log(`${label}: ${heroDisplayName(h)} gains +${n} Armor until end of Round ${g.round}.`)}
 function addRoundAttack(h,n=1,label='Reveal Effect'){const b=heroBuff(h);if(Number(b.roundAttackRound)!==Number(g.round))b.roundAttackBonus=0;b.roundAttackRound=g.round;b.roundAttackBonus=Number(b.roundAttackBonus||0)+n;log(`${label}: ${heroDisplayName(h)} gains +${n} Attack until end of Round ${g.round}.`)}
@@ -195,6 +201,7 @@ const coreReveal1087={
  L028:({hero})=>{if(confirm('Restorative Fungi: recover 1 Health?'))heal(hero,1,'Restorative Fungi')},
  L031:({tile,hero})=>coreSourceLoot1087(hero,tile,'Abandoned Materials'),
  L032:({x,y,hero})=>{if(confirm('Funerary Offering: Search this Location without spending an Action?'))startRevealSearch(hero,x,y,'Funerary Offering',false,true)},
+ L033:({hero})=>blastOfHeat(hero),
  L034:()=>inspectUnrevealed1087('Distant Echoes'),
  L039:({x,y,hero})=>{if(confirm('Remnants of War: Search this Location without spending an Action?'))startRevealSearch(hero,x,y,'Remnants of War',false,true)},
  L041:()=>inspectUnrevealed1087("Scout's Report"),
