@@ -568,6 +568,83 @@
           ]
         }
       ]
+    },
+    {
+      "id": "LT015",
+      "sheet": "Loot Deck",
+      "rules": "Choose your Location. Until the end of the turn, Heroes there may voluntarily Move while Engaged; discard.",
+      "clauses": [
+        {
+          "text": "At the user’s current Location, allow Heroes there to Move voluntarily while Engaged. Do not grant movement from another Location or bypass restrictions such as Rooted.",
+          "browser": [
+            "smoke-bomb-lifetime-1061.spec.cjs :: LT015 allows the user to leave while Engaged and ends before another Hero acts in the same round",
+            "smoke-bomb-lifetime-1061.spec.cjs :: room LT015 survives reconnects, then expires with its user’s turn even with a retained Action"
+          ],
+          "native": [
+            "LT015 applies only to the selected Location during the exact current turn"
+          ]
+        },
+        {
+          "text": "Keep the effect through the user’s current activation and any reconnect to that activation. Expire at its end before another Hero acts even in the same Round.",
+          "browser": [
+            "smoke-bomb-lifetime-1061.spec.cjs :: LT015 allows the user to leave while Engaged and ends before another Hero acts in the same round",
+            "smoke-bomb-lifetime-1061.spec.cjs :: room LT015 survives reconnects, then expires with its user’s turn even with a retained Action"
+          ],
+          "native": [
+            "room scope and snapshots preserve only active authority, and legacy Round markers grant no movement"
+          ]
+        },
+        {
+          "text": "Spend one general Action and discard exactly one Smoke Bomb on success. A legal waiver removes its own use, and a rejected use preserves Inventory, Actions and Location state.",
+          "browser": [
+            "smoke-bomb-lifetime-1061.spec.cjs :: LT015 allows the user to leave while Engaged and ends before another Hero acts in the same round",
+            "smoke-bomb-lifetime-1061.spec.cjs :: room LT015 survives reconnects, then expires with its user’s turn even with a retained Action"
+          ],
+          "native": [
+            "LT015 applies only to the selected Location during the exact current turn",
+            "invalid use preserves both inventory and Actions, and a free use consumes its once-use waiver",
+            "the printed L010 free consumable uses the same turn scope and spends no base Action"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "LT018",
+      "sheet": "Loot Deck",
+      "rules": "Choose an enemy at your Location. It gains Stunned; discard.",
+      "clauses": [
+        {
+          "text": "Choose one living Enemy at the acting Hero’s own Location. Leave every unselected Enemy unchanged and refuse connected Locations or off-turn use.",
+          "browser": [
+            "thunderstone-1061.spec.cjs :: LT018 stuns only the selected living Enemy here and discards the physical card",
+            "thunderstone-1061.spec.cjs :: room LT018 rejects remote or off-turn targets, honors Ward, and commits the final Action and discard together"
+          ],
+          "native": [
+            "LT018 refuses an adjacent Enemy without spending the item, Action or Master Engineer waiver"
+          ]
+        },
+        {
+          "text": "Apply Stunned without dealing damage. Respect Ward, and when Stunned applies, forfeit the Enemy’s next activation before clearing the Condition.",
+          "browser": [
+            "thunderstone-1061.spec.cjs :: LT018 stuns only the selected living Enemy here and discards the physical card",
+            "thunderstone-1061.spec.cjs :: room LT018 rejects remote or off-turn targets, honors Ward, and commits the final Action and discard together"
+          ],
+          "native": [
+            "LT018 costs a single Action and discard, applies Stunned without damage, and respects Ward"
+          ]
+        },
+        {
+          "text": "Spend one general Action or the explicit Master Engineer waiver and discard exactly one physical Thunderstone. Commit valid targets on the final Action and preserve all resources on refused or repeated uses.",
+          "browser": [
+            "thunderstone-1061.spec.cjs :: LT018 stuns only the selected living Enemy here and discards the physical card",
+            "thunderstone-1061.spec.cjs :: room LT018 rejects remote or off-turn targets, honors Ward, and commits the final Action and discard together"
+          ],
+          "native": [
+            "LT018 costs a single Action and discard, applies Stunned without damage, and respects Ward",
+            "LT018 refuses an adjacent Enemy without spending the item, Action or Master Engineer waiver"
+          ]
+        }
+      ]
     }
   ]
 }

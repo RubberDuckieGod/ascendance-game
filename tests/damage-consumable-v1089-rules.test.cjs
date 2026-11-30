@@ -67,6 +67,37 @@ test('Heavy Throwing Axe deals its printed three damage in the Hero’s Location
  assert.deepEqual(g.inventory.Aldric,[]);
 });
 
+test('LT018 costs a single Action and discard, applies Stunned without damage, and respects Ward',()=>{
+ for(const defended of [false,true]){
+  const {g,enemy}=fixture('LT018',{hp:5,qty:'2',conditions:defended?['Ward']:[]});
+  g.lootDiscard=['LT002'];
+  const result=use(g,'LT018');
+  assert.equal(result.cost,1);
+  assert.equal(result.stunned,!defended);
+  assert.equal(result.damage,0);
+  assert.equal(enemy.hp,5);
+  assert.equal(g.actions,0);
+  assert.equal(g.inventory.Aldric[0].qty,1);
+  assert.deepEqual(g.lootDiscard,['LT002','LT018']);
+  assert.deepEqual(enemy.conditions,defended?[]:['Stunned']);
+  const committed=structuredClone(g);
+  assert.ok(use(g,'LT018').error);
+  assert.deepEqual(g,committed);
+ }
+});
+
+test('LT018 refuses an adjacent Enemy without spending the item, Action or Master Engineer waiver',()=>{
+ const {g}=fixture('LT018',{targetKey:'1,0',actions:0});
+ g.freeConsumable32526=true;
+ const before=structuredClone(g);
+ assert.ok(use(g,'LT018').error);
+ assert.deepEqual(g,before);
+ g.hero.x=1;
+ assert.equal(use(g,'LT018').cost,0);
+ assert.equal(g.freeConsumable32526,false);
+ assert.deepEqual(g.lootDiscard,['LT018']);
+});
+
 test('invalid range, ownership, turn, or Action balance preserves all state',()=>{
  const adjacentAxe=fixture('LT020',{targetKey:'1,0'}).g;
  const blockedKnife=fixture('LT019',{targetKey:'1,0'}).g;
