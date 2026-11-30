@@ -15,13 +15,18 @@ function note(g,hero,turn,tileKey,claim){
  rows[hero]={token:randomUUID(),hero,tileKey,locationId:tile.id,scope:scope(g,hero,turn),claim,actions:turn.actions[hero]};
  return true;
 }
-function current(g,hero,turn){
+function windowFor(g,hero,turn){
  const row=g?.[key]?.[hero],tile=g?.tiles?.[row?.tileKey];
  if(!row||!turn||g.campaign.downtime||turn.resolving||g.phase!=='Hero Phase'||!owns(g,hero)||Number(status.body(g,hero)?.hp)<=0||
     row.scope!==scope(g,hero,turn)||row.actions!==turn.actions[hero]||turn.passed?.[hero]||
     (turn.turnHero!==hero&&(turn.turnHero||!turn.started?.[hero]))||
-    tile?.id!==row.locationId||tile.revealingHero33627!==hero||!tile.revealResolved)return null;
+    tile?.id!==row.locationId||tile.revealingHero33627!==hero)return null;
  return row;
+}
+function current(g,hero,turn){const row=windowFor(g,hero,turn);return row&&g.tiles[row.tileKey].revealResolved?row:null}
+function holdsLastAction(g,hero,turn,claim){
+ const row=windowFor(g,hero,turn);
+ return !!row&&!row.order&&row.claim===claim&&g.pool?.length>0&&(!row.card||row.card.id===g.pool[0].id);
 }
 function offers(g,turn,pending){
  return Object.keys(g?.[key]||{}).flatMap(hero=>{
@@ -30,11 +35,16 @@ function offers(g,turn,pending){
   return [{hero,[privateKey]:{token:row.token,claim:row.claim,card:row.card||null}}];
  });
 }
+function replay(g,hero,cmd,claim){
+ const row=g?.[key]?.[hero];
+ if(!row?.order||row.token!==cmd.tomeToken1061||row.claim!==claim)return null;
+ return row.order===cmd.choice?{duplicate:true}:{error:'The Tome choice was already resolved.'};
+}
 function apply(g,hero,turn,pending,cmd,claim){
+ const prior=replay(g,hero,cmd,claim);if(prior)return prior;
  const {tomeToken1061:token,choice}=cmd,row=current(g,hero,turn);
  if(!row||row.token!==token||row.claim!==claim||pending?.[hero]||turn.pendingByHero?.[hero])return {error:'The Tome requires your completed Explore and its current choice.'};
  if(!['inspect','keep','bottom','decline'].includes(choice))return {error:'Choose how to use the Tome of Forgotten Lore.'};
- if(row.order)return row.order===choice?{duplicate:true}:{error:'The Tome choice was already resolved.'};
  const top=g.pool?.[0];
  if(!top)return {error:'The Exploration Deck is empty.'};
  if(row.card&&row.card.id!==top.id)return {error:'The top Location changed before the Tome choice could be completed.'};
@@ -50,4 +60,4 @@ function apply(g,hero,turn,pending,cmd,claim){
 }
 function expire(g,hero){if(!Object.hasOwn(g?.[key]||{},hero))return false;delete g[key][hero];return true}
 
-module.exports={key,privateKey,prefix,note,offers,apply,expire};
+module.exports={key,privateKey,prefix,note,offers,apply,expire,holdsLastAction,replay};

@@ -288,11 +288,16 @@ test('Tome of Forgotten Lore waits for a paid Reveal, keeps its private look thr
   const directReveal=await explore(owner,{id:'direct-reveal',op:'REVEAL_RESOLVE',tileKey:'1,0'});
   assert.ok(directReveal.ok);assert.equal(peek(directReveal),undefined);
 
+  const usePriorActions=await send(owner,'TURN_COMMAND',{id:'use-two',op:'ADJUST_ACTIONS',delta:-2});
+  assert.equal(usePriorActions.turn.actions.Aldric,1);
   const draw=await explore(owner,{id:'paid',op:'EXPLORE_DRAW',origin:{x:0,y:0},validTileIds:['L001']});
-  assert.ok(draw.ok);assert.equal(draw.turn.actions.Aldric,2);
-  const place=scoutKit.legalPlacements((await owner.state()).data.game,authored.locations.L001,{x:0,y:0})[0];
-  const placed=await explore(owner,{id:'place',op:'EXPLORE_PLACE',tileId:'L001',...place});
+  assert.ok(draw.ok);assert.equal(draw.turn.actions.Aldric,0);
+  const drawn=draw.result.pending.tile.id;
+  const place=scoutKit.legalPlacements((await owner.state()).data.game,authored.locations[drawn],{x:0,y:0})[0];
+  const placed=await explore(owner,{id:'place',op:'EXPLORE_PLACE',tileId:drawn,...place});
   assert.ok(placed.ok,placed.reason);assert.equal(peek(placed),undefined);
+  await delay(40);
+  assert.equal((await owner.state()).data.game.roomAuthority3300.turnHero,'Aldric');
   const revealed=await explore(owner,{id:'reveal',op:'REVEAL_RESOLVE',tileKey:`${place.x},${place.y}`});
   assert.ok(revealed.ok,revealed.reason);
   const ready=peek(revealed);assert.ok(ready?.token);assert.equal(ready.card,null);
@@ -318,13 +323,13 @@ test('Tome of Forgotten Lore waits for a paid Reveal, keeps its private look thr
   const expected=[...order.slice(1),order[0]];
   assert.deepEqual(bottom.exploration.pool.map(tile=>tile.id),expected);
   assert.equal(peek(bottom),undefined);
-  assert.equal(bottom.turn.actions.Aldric,2);
+  assert.equal(bottom.turn.actions.Aldric,0);
   assert.equal((await choose(restored,'repeat-bottom',ready.token,'bottom')).result.duplicate,true);
   assert.equal((await choose(restored,'changed-choice',ready.token,'keep')).ok,false);
   const final=(await restored.state()).data.game;
   assert.deepEqual(final.pool.map(tile=>tile.id),expected);
   assert.equal(final.inventory.Aldric[0].qty,1);
-  assert.ok(Object.values(final.tiles).some(tile=>tile.id==='L001'));
+  assert.ok(Object.values(final.tiles).some(tile=>tile.id===drawn));
  }finally{
   for(const p of players)p.socket.terminate();await server?.stop();await fs.rm(dir,{recursive:true,force:true});
  }
@@ -358,4 +363,91 @@ test('Tome Keep and Skip preserve the deck through Reveal and other pending effe
  assert.deepEqual(game.pool.map(tile=>tile.id),['L002','L003','L043']);
  assert.equal(game.inventory.Aldric[0].qty,1);
  assert.equal(turn.actions.Aldric,2);
+});
+
+const compass=require('../server/compass-explore-1061.js');
+test('Explorer’s Compass replaces a room-drawn Location with the server’s next legal card once per round', {timeout:25000}, async()=>{
+ const dir=await fs.mkdtemp(path.join(os.tmpdir(),'ascendance-compass-')),players=[];
+ let server;
+ try{
+  const game=fixture();game.campaign.currentQuest='Q003';game.campaign.downtime=false;
+  game.tiles={'0,0':structuredClone(authored.locations.L000)};
+  game.pool=['L005','L002','L009','L001','L003','L017','L036','L043'].map(id=>structuredClone(authored.locations[id]));
+  game.inventory.Aldric=[{kind:'loot',id:'LT136',key:'loot:LT136',qty:1}];
+  await fs.writeFile(path.join(dir,room+'.json'),JSON.stringify({state:{game,adventureStarted32723:true}}));
+  server=await launch(dir);
+  const owner=await connect(server.port,'Aldric'),peer=await connect(server.port,'Lyra');players.push(owner,peer);
+  const request=async(player,type,data,from)=>{
+   const mark=player.send(type,{hero:'Aldric',round:4,questEpoch33626:epoch,...data},from);
+   const reply=await player.wait(mark,packet=>[`${type}_ACK`,`${type}_REJECTED`].includes(packet.type)&&packet.data.id===data.id);
+   return {ok:reply.type===`${type}_ACK`,...reply.data};
+  };
+  const explore=(player,data,from)=>request(player,'EXPLORATION_COMMAND',data,from);
+  assert.ok((await request(owner,'TURN_COMMAND',{id:'claim',op:'CLAIM_TURN'})).ok);
+  assert.equal((await explore(owner,{id:'early',op:compass.operation,compassToken1061:'none'})).ok,false);
+  const draw=await explore(owner,{id:'draw',op:'EXPLORE_DRAW',origin:{x:8,y:8},validTileIds:['L043'],preferredTileId:'L043'});
+  assert.ok(draw.ok,draw.reason);
+  assert.equal(draw.result.pending.tile.id,'L002');assert.equal(draw.turn.actions.Aldric,2);
+  assert.deepEqual(draw.result.pending.skipped.map(tile=>tile.id),['L005']);
+  assert.equal(draw.result.pending[compass.privateKey],undefined);
+  const choice=draw.exploration.pendingByHero.Aldric[compass.privateKey];
+  assert.deepEqual(Object.keys(choice),['token']);
+  const replace={op:compass.operation,compassToken1061:choice.token,tileId:'L043'};
+  assert.equal((await explore(peer,{...replace,id:'wrong-player'},'Aldric')).ok,false);
+  assert.equal((await explore(owner,{id:'legacy-replace',op:'EXPLORE_REPLACE',tileId:'L043',discardOld:true})).ok,false);
+  assert.ok(!JSON.stringify(peer.packets).includes(choice.token));
+  const debug=await fetch(`http://127.0.0.1:${server.port}/api/debug/events`);
+  assert.ok(!(await debug.text()).includes(choice.token));
+
+  await server.stop();server=await launch(dir);
+  const stranger=await connect(server.port,'Aldric');players.push(stranger);
+  assert.equal(stranger.joined.type,'JOIN_DENIED');
+  const restored=await connect(server.port,'Aldric',owner.token);players.push(restored);
+  const peekAt=restored.send('REQUEST_EXPLORATION_STATE');
+  const peek=await restored.wait(peekAt,packet=>packet.type==='EXPLORATION_STATE');
+  assert.deepEqual(peek.data.pendingByHero.Aldric[compass.privateKey],choice);
+  const used=await explore(restored,{...replace,id:'replace'});
+  assert.ok(used.ok,used.reason);assert.equal(used.turn.actions.Aldric,2);
+  const next=used.exploration.pendingByHero.Aldric;
+  assert.equal(next.tile.id,'L001');assert.deepEqual(next.skipped.map(tile=>tile.id),['L005','L009']);
+  assert.equal(next[compass.privateKey],undefined);
+  assert.deepEqual(used.exploration.explorationDiscard3304.map(tile=>tile.id),['L002']);
+  assert.equal((await explore(restored,{...replace,id:'repeat'})).result.duplicate,true);
+  const state=(await restored.state()).data.game;
+  const place=scoutKit.legalPlacements(state,authored.locations.L001,{x:0,y:0})[0];
+  assert.ok((await explore(restored,{id:'place',op:'EXPLORE_PLACE',tileId:'L001',...place})).ok);
+  const after=(await restored.state()).data.game;
+  assert.ok(Object.values(after.tiles).some(tile=>tile.id==='L001'));
+  assert.equal(after.inventory.Aldric[0].qty,1);
+  assert.deepEqual(after.explorationDiscard3304.map(tile=>tile.id),['L002']);
+  const again=await explore(restored,{id:'another-draw',op:'EXPLORE_DRAW'});
+  assert.ok(again.ok,again.reason);assert.equal(again.turn.actions.Aldric,1);
+  assert.equal(again.exploration.pendingByHero.Aldric[compass.privateKey],undefined);
+  assert.equal((await explore(restored,{...replace,id:'expired'})).ok,false);
+ }finally{
+  for(const p of players)p.socket.terminate();await server?.stop();await fs.rm(dir,{recursive:true,force:true});
+ }
+});
+
+test('Compass can follow Scout’s Kit but transfer cannot reuse the same Relic that round',()=>{
+ const game=fixture(),origin={x:0,y:0},claim='scout-owner';
+ game.campaign.currentQuest='Q003';game.campaign.downtime=false;
+ game.tiles={'0,0':structuredClone(authored.locations.L000)};
+ game.pool=['L005','L002','L009','L001','L003','L017','L036','L043'].map(id=>structuredClone(authored.locations[id]));
+ const relic={kind:'loot',id:'LT136',key:'loot:LT136',qty:1};
+ game.inventory.Aldric=[{kind:'loot',id:'LT027',key:'loot:LT027',qty:1},relic];
+ const turn={round:4,actions:{Aldric:1},startSeqByHero:{Aldric:1,Lyra:1}};
+ const {pending:scouting}=scoutKit.start(game,'Aldric',turn,origin,'loot:LT027',claim);
+ const scoutToken1061=scouting[scoutKit.privateKey].token;
+ const {pending}=scoutKit.choose(game,'Aldric',turn,scouting,{scoutToken1061,tileId:'L001'},claim);
+ assert.ok(compass.offer(game,pending,'Aldric',turn,claim));
+ const compassToken1061=pending[compass.privateKey].token;
+ assert.ok(compass.replace(game,pending,'Aldric',turn,origin,{compassToken1061},claim).changed);
+ assert.equal(pending.tile.id,'L003');
+ assert.deepEqual(game.explorationDiscard3304.map(tile=>tile.id),['L002','L001']);
+ game.inventory.Lyra=[game.inventory.Aldric.pop()];
+ const borrowed={kind:'explore',hero:'Lyra',round:4,tile:authored.locations.L036,origin,skipped:[],verifiedExplore1061:true};
+ game.pool=game.pool.filter(tile=>tile.id!=='L036');
+ assert.equal(compass.offer(game,borrowed,'Lyra',turn,'receiver'),false);
+ assert.ok(compass.offer(game,{...borrowed,round:5},'Lyra',{...turn,round:5},'receiver'));
 });

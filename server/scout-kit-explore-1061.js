@@ -11,6 +11,7 @@ const terms=tile=>[tile?.terrain,tile?.type,...(tile?.traits||[])].filter(Boolea
 const cardId=locations.cardId;
 const scope=(game,hero,turn)=>JSON.stringify([game.campaign?.instanceId32537,game.campaign?.currentQuest,game.questTransitionAuthority33626?.epoch||0,turn.round,hero,turn.startSeqByHero?.[hero]||0]);
 const enabled=game=>game?.campaign?.masterworksDowntime1061===true&&Object.hasOwn(requiredLocations,game.campaign.currentQuest);
+const requiredForQuest=(game,tile)=>requiredLocations[game?.campaign?.currentQuest]?.includes(cardId(tile))===true;
 
 function legalPlacements(game,tile,origin){
  const source=game.tiles?.[`${origin.x},${origin.y}`];
@@ -41,21 +42,24 @@ function candidates(game,origin){
  }
  return {options,skipped};
 }
+function eligibility(game,hero,turn,origin){
+ const unit=status.body(game,hero),error=status.actionError(unit);
+ if(error)return error;
+ if(Number(turn.actions[hero]||0)-Number(unit.attackOnlyActions||0)<1)return 'Exploring requires 1 general Action.';
+ const source=game.tiles?.[`${origin.x},${origin.y}`];
+ return !source||(source.enemies||[]).some(enemy=>Number(enemy.hp)>0)?'An unengaged Hero at a revealed Location is required.':null;
+}
 function start(game,hero,turn,origin,itemKey,claim){
  if(!enabled(game)||game.campaign.downtime||!claim)return {error:'Scout’s Kit requires an active supported Masterworks Quest.'};
- const unit=status.body(game,hero),error=status.actionError(unit);
- if(error)return {error};
- if(Number(turn.actions[hero]||0)-Number(unit.attackOnlyActions||0)<1)return {error:'Exploring requires 1 general Action.'};
- const source=game.tiles?.[`${origin.x},${origin.y}`];
- if(!source||(source.enemies||[]).some(enemy=>Number(enemy.hp)>0))return {error:'An unengaged Hero at a revealed Location is required.'};
+ const error=eligibility(game,hero,turn,origin);if(error)return {error};
  const inventory=game.inventory?.[hero]||[],copy=inventory.find(row=>row.key===itemKey&&row.kind==='loot'&&row.id==='LT027'&&Number.isInteger(row.qty)&&row.qty>0);
  if(!copy)return {error:'That Scout’s Kit is no longer in your Inventory.'};
  const {options}=candidates(game,origin);
  if(options.length!==2)return {error:'Scout’s Kit requires two Location cards with legal placements.'};
- if(options.some(tile=>requiredLocations[game.campaign.currentQuest].includes(cardId(tile))))return {error:'A required Quest Location cannot be discarded. Explore normally.'};
+ if(options.some(tile=>requiredForQuest(game,tile)))return {error:'A required Quest Location cannot be discarded. Explore normally.'};
  if(--copy.qty===0)inventory.splice(inventory.indexOf(copy),1);
  (game.lootDiscard??=[]).push('LT027');
- unit.difficultPrepared=false;
+ status.body(game,hero).difficultPrepared=false;
  const pending={kind,hero,round:turn.round,origin,[privateKey]:{token:randomUUID(),scope:scope(game,hero,turn),claim,options:options.map(({id,name})=>({id,name}))}};
  return {pending};
 }
@@ -69,14 +73,7 @@ function choose(game,hero,turn,pending,command,claim){
  const removed=new Set([...options,...skipped]);
  game.pool=game.pool.filter(tile=>!removed.has(tile));
  (game.explorationDiscard3304??=[]).push(options[1-selected]);
- return {pending:{kind:'explore',hero,round:turn.round,origin:pending.origin,tile:options[selected],skipped,label:'EXPLORE',scoutKit1061:true}};
-}
-function compassReplacement(game,hero,pending,command){
- const owns=(game.inventory?.[hero]||[]).some(row=>row.kind==='loot'&&row.id==='LT136'&&Number(row.qty)>0);
- if(!owns||pending.replaced||game.relicQuest3304?.compassUsed?.[hero]===game.round||command.discardOld!==true)return {error:'Only an available Explorer’s Compass may replace the Scout’s Kit Location.'};
- const tile=(game.pool||[]).find(candidate=>legalPlacements(game,candidate,pending.origin).length);
- if(!tile||cardId(tile)!==command.tileId)return {error:'The Compass must draw the first legally placeable Location.'};
- return {tile};
+ return {pending:{kind:'explore',hero,round:turn.round,origin:pending.origin,tile:options[selected],skipped,label:'EXPLORE',scoutKit1061:true,verifiedExplore1061:true}};
 }
 
-module.exports={kind,privateKey,enabled,legalPlacements,start,choose,compassReplacement};
+module.exports={kind,privateKey,enabled,legalPlacements,requiredForQuest,eligibility,start,choose};

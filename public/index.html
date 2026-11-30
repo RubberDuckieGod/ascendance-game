@@ -9408,7 +9408,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
 (()=>{
  const V='3.30.7';
  let exploreSeq=0,cmdSeq=0,roomPending={},waitingExplore=false,waitingSearch=false,resolvingEncounter3306=false,lastEncounterSig='',requests=new Map(),encounterDraw33026=null;
- let scoutPromptToken=null,waitingScoutPick=false;
+ let scoutPromptToken=null,waitingScoutPick=false,waitingCompass=false;
  let tomePromptSignature='',waitingTomeChoice=false;
  function remote(){try{return mpMode==='remote'&&mpConnected()&&!!mpRoom&&!!mpJoinReady}catch(_){return false}}
  function clone(v){try{return JSON.parse(JSON.stringify(v))}catch(_){return v}}
@@ -9428,22 +9428,31 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
    for(const f of fields)if(Object.prototype.hasOwnProperty.call(src,f))dst[f]=clone(src[f]);
  }
  function ownPending(){return roomPending?.[mpRole]||null}
- function scoutKitRoom1061(){return g?.campaign?.masterworksDowntime1061===true&&['Q002','Q003'].includes(g.campaign.currentQuest)}
+ function verifiedExploreRoom1061(){return g?.campaign?.masterworksDowntime1061===true&&['Q002','Q003'].includes(g.campaign.currentQuest)}
+ async function useCompass1061(token){
+   if(waitingCompass||!remote())return false;
+   waitingCompass=true;
+   try{
+     const ack=await sendCommand('EXPLORE_COMPASS_1061',{compassToken1061:token});
+     if(!ack||ack.rejected){log(ack?.reason||'The room did not confirm the Explorer’s Compass.');if(!ack)sendBefore.call(this,'REQUEST_EXPLORATION_STATE',{});return false}
+     return apply(ack.exploration,'compass-replacement');
+   }finally{waitingCompass=false}
+ }
+ function renderCompass1061(pending){
+   const current=$('#explorerCompass1061'),offer=pending?.compassOffer1061;
+   if(!offer){current?.remove();return}
+   if(current?.dataset.token===offer.token)return;
+   const button=document.createElement('button');button.id='explorerCompass1061';button.dataset.token=offer.token;
+   button.textContent='Explorer’s Compass · Draw next Location';button.onclick=()=>useCompass1061(offer.token);
+   current?.remove();$('#placements').appendChild(button);
+ }
  async function chooseScoutKit1061(token,tileId){
    if(waitingScoutPick||!remote())return false;
    waitingScoutPick=true;
    try{
      const ack=await sendCommand('EXPLORE_SCOUT_PICK_1061',{scoutToken1061:token,tileId});
      if(!ack||ack.rejected){log(ack?.reason||'Scout’s Kit choice was not confirmed.');return false}
-     const applied=apply(ack.exploration,'scout-kit-pick'),pending=ownPending();
-     if(pending?.kind==='explore'&&heroInventory(mpRole).some(row=>row.kind==='loot'&&row.id==='LT136'&&row.qty>0)&&g.relicQuest3304?.compassUsed?.[mpRole]!==g.round){
-       const next=g.pool.find(tile=>legal(tile,pending.origin).length);
-       if(next&&confirm(`Explorer’s Compass: discard ${pending.tile.name} and draw the next valid Location instead?`)){
-         const replacement=await sendCommand('EXPLORE_REPLACE',{tileId:next.id,discardOld:true});
-         if(replacement&&!replacement.rejected){pLoc=null;apply(replacement.exploration,'scout-kit-compass');const relic=(g.relicQuest3304??={});(relic.compassUsed??={})[mpRole]=g.round}
-       }
-     }
-     return applied;
+     return apply(ack.exploration,'scout-kit-pick');
    }finally{waitingScoutPick=false}
  }
  function restoreScoutKit1061(pending){
@@ -9512,11 +9521,12 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
        pEnc={card:clone(p.card),source:p.source,roll:p.severity,baseRoll:p.baseRoll,severity:p.severity,worldModifier:p.worldModifier,fixedSeverity:p.fixedSeverity,severityMode:p.severityMode,forewarned1058:!!p.forewarned1058,text:p.text,origin:clone(p.origin||{}),firstVisitTileKey:p.firstVisitTileKey||null,truePaths33621:clone(p.truePaths33621||null),encounterSerial33621:p.encounterSerial33621,effectSeed1070:p.effectSeed1070,roomHero3300:p.hero,roomAuthority3305:true};
        $('#encPanel').classList.remove('hidden');$('#encName').textContent=p.card?.name||'Encounter';$('#severity').textContent=p.severityMode==='fixed'?`${p.severity} (Fixed — no Severity Roll)`:`${p.severity} (d6 ${p.baseRoll}${p.worldModifier?` ${p.worldModifier>0?'+':''}${p.worldModifier} World Event`:''}${p.forewarned1058?' -1 Forewarned':''})`;$('#encEffect').textContent=p.text||'';
        const sig=`${p.hero}|${cardKey(p.card)}|${p.round}|${p.severity}`;if(lastEncounterSig!==sig){lastEncounterSig=sig;if(p.severityMode==='fixed')log(`ENCOUNTER (${p.source}): ${p.card?.name} uses fixed Severity ${p.severity}. No d6 Severity Roll is made; Severity Roll modifiers do not apply.`);else log(`ENCOUNTER (${p.source}): ${p.card?.name} — room Severity Roll d6 ${p.baseRoll}${p.worldModifier?` ${p.worldModifier>0?'+':''}${p.worldModifier} World Event`:''}${p.forewarned1058?' -1 Forewarned':''} = ${p.severity}.`)}
-     }else if(p.kind==='explore'&&!pLoc){
+     }else if(p.kind==='explore'&&(!pLoc||pLoc.roomAuthority3305&&cardKey(pLoc)!==cardKey(p.tile))){
        pLoc=clone(p.tile);pLoc.roomAuthority3305=true;skipLoc=clone(p.skipped||[]);g.pendingExploreHero3257=p.hero;const origin=p.origin||activePos();
        $('#locDraw').classList.remove('hidden');$('#locName').textContent=`${pLoc.id} — ${pLoc.name}`;$('#placements').innerHTML='';$('#placeInfo').innerHTML=`Terrain: <b>${pLoc.terrain}</b><br>Can Connect To: <b>${(pLoc.can||[]).join('; ')}</b><br>Required Connection: <b>${pLoc.required||'—'}</b><br><span class="good">Room draw restored. Choose where/how to place it.</span>`;$('#locSkipped').textContent=skipLoc.length?'Skipped: '+skipLoc.map(x=>x.name).join(', '):'';
        for(const o of legal(pLoc,origin)){let b=document.createElement('button');b.textContent=`Place ${o.dir} · rotate ${o.r*90}°`;b.onclick=()=>place(o);$('#placements').appendChild(b)}
      }
+     if(p.kind==='explore')renderCompass1061(p);
    }catch(e){diag('PENDING_UI_ERROR_3305',{error:String(e?.stack||e)})}
  }
  function apply(data,reason='server'){
@@ -9536,7 +9546,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
  globalThis.ascExplorationCommand33615=sendCommand;
  globalThis.ascExplorationApply33615=apply;
  globalThis.ascUseScoutKit1061=async function(hero,itemKey){
-   if(!scoutKitRoom1061()||!remote()||hero!==mpRole){log('Reconnect and start your Hero’s turn to use Scout’s Kit.');return false}
+   if(!verifiedExploreRoom1061()||!remote()||hero!==mpRole){log('Reconnect and start your Hero’s turn to use Scout’s Kit.');return false}
    if(waitingExplore||pLoc||pSearch||pEnc||ownPending())return false;
    waitingExplore=true;
    try{
@@ -9551,10 +9561,21 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
  }
  const exploreBefore=window.explore;
  window.explore=async function(){
+   if(verifiedExploreRoom1061()&&mpMode==='remote'&&mpRoom){
+     if(!remote()){log('Reconnect to the room before Exploring.');return false}
+     if(waitingExplore||ownPending())return false;
+     waitingExplore=true;
+     try{
+       const ack=await sendCommand('EXPLORE_DRAW');
+       if(!ack||ack.rejected){log(ack?.reason||'The room did not confirm the Explore.');return false}
+       if(ack.result?.noLegal)log('No unrevealed Location has a legal placement. No Action is spent.');
+       return apply(ack.exploration,'room-owned-explore');
+     }finally{waitingExplore=false}
+   }
    window.ascLocationQuestRules33627?.repairLocationPool(g,{localPending:pLoc,skipped:skipLoc});
    if(!remote())return exploreBefore.apply(this,arguments);if(waitingExplore)return;let hero=controlledHero(),origin={...activePos()},valid=(g.pool||[]).filter(t=>legal(t,origin).length).map(cardKey);if(!valid.length){log('No unrevealed Location has a legal placement. No Action is spent.');render();return}
    waitingExplore=true;try{
-     const preferred=scoutKitRoom1061()?null:preferredScoutTile(hero,origin),ack=await sendCommand('EXPLORE_DRAW',{origin,validTileIds:valid,preferredTileId:preferred||undefined,label:'EXPLORE'});if(!ack||ack.rejected)return;
+     const preferred=preferredScoutTile(hero,origin),ack=await sendCommand('EXPLORE_DRAW',{origin,validTileIds:valid,preferredTileId:preferred||undefined,label:'EXPLORE'});if(!ack||ack.rejected)return;
      const pending=ack.result?.pending||ack.exploration?.pendingByHero?.[hero];if(!pending){if(ack.exploration)apply(ack.exploration,'explore-no-legal');if(ack.result?.noLegal)log('No unrevealed Location has a legal placement. No Action is spent.');render();return}
      apply(ack.exploration,'explore-draw-ack');if(ack.turn?.actions)for(const [hh,aa] of Object.entries(ack.turn.actions)){try{if(hh==='Aldric')g.actions=aa;else if(hh==='Lyra')g.lyra.actions=aa;else if(hh==='Seraphine')g.seraphine.actions=aa;else{let ss=runtimeHeroState(hh);if(ss)ss.actions=aa}}catch(_){}}const canonicalRest=clone(g.pool||[]);g.pool=[clone(pending.tile),...canonicalRest];pLoc=null;skipLoc=[];g.pendingExploreHero3257=null;
      const spend3310=window.spendActiveAction;window.spendActiveAction=()=>true;let out;try{out=await exploreBefore.apply(this,arguments)}finally{window.spendActiveAction=spend3310}if(pLoc){pLoc.roomAuthority3305=true;skipLoc=clone(pending.skipped||[]);const replacement=cardKey(pLoc)!==cardKey(pending.tile);if(replacement){let discardOld=!!(g.explorationDiscard3304||[]).some(t=>cardKey(t)===cardKey(pending.tile));let rep=await sendCommand('EXPLORE_REPLACE',{tileId:cardKey(pLoc),discardOld});if(rep?.exploration){const keep=clone(pLoc);apply(rep.exploration,'explore-replace-ack');pLoc=keep;pLoc.roomAuthority3305=true;skipLoc=clone(rep.result?.pending?.skipped||pending.skipped||[])}}}

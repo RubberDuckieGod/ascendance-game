@@ -303,3 +303,39 @@ test('Masterworks Tome offers its private top Location after a real Explore and 
   expect(dialogs.filter(text=>text.includes('Tome of Forgotten Lore'))).toEqual([]);
  }finally{await contextA.close();await contextB.close();await server.close()}
 });
+
+test('Masterworks Explorer’s Compass uses the room’s replacement and normal placement controls',async({browser})=>{
+ test.slow();
+ const server=await isolatedServer(),contextA=await browser.newContext(),contextB=await browser.newContext();
+ const code=`MWCOMPASS${Date.now()}`;
+ try{
+  const a=await contextA.newPage(),b=await contextB.newPage(),dialogs=[];
+  a.on('dialog',dialog=>{dialogs.push(dialog.message());return dialog.dismiss()});
+  await load(a,server);await load(b,server);
+  const save=await a.evaluate(()=>{
+   init('Q003',['Aldric','Lyra']);g.campaign.masterworksDowntime1061=true;
+   g.inventory.Aldric.push({id:'LT136',key:'loot:LT136',kind:'loot',qty:1});
+   g.pool=['L005','L002','L009','L001','L003','L017','L036','L043'].map(id=>g.pool.find(tile=>tile.id===id));
+   lobbyClose();render();
+   const state=serializableGameState();state.adventureStarted32723=true;state.game.adventureStarted32723=true;return state;
+  });
+  const file=path.join(server.dir,code+'.json');fs.writeFileSync(file,JSON.stringify({room:code,state:save}));
+  await join(a,code,'Aldric');await join(b,code,'Lyra');
+  await a.evaluate(()=>mpSend('TURN_COMMAND',{id:'claim-for-compass',op:'CLAIM_TURN',hero:'Aldric',round:g.round}));
+  await a.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Aldric');
+  await a.locator('#explore').click();
+  const panel=a.locator('#locDraw'),button=panel.getByRole('button',{name:/Explorer’s Compass/});
+  await expect(button).toBeVisible({timeout:20000});
+  await expect(panel.locator('#locName')).toContainText('L002');
+  await expect(b.getByRole('button',{name:/Explorer’s Compass/})).toHaveCount(0);
+  await button.click();
+  await expect(panel.locator('#locName')).toContainText('L001',{timeout:20000});
+  await expect(button).toHaveCount(0);
+  await panel.getByRole('button',{name:/^Place /}).first().click();
+  await expect.poll(()=>{
+   const game=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+   return {board:Object.values(game.tiles).map(tile=>tile.id),discard:game.explorationDiscard3304?.map(tile=>tile.id),actions:game.actions,compass:game.inventory.Aldric.some(row=>row.id==='LT136')};
+  },{timeout:20000}).toEqual({board:['L000','L001'],discard:['L002'],actions:2,compass:true});
+  expect(dialogs.filter(value=>value.includes("Explorer's Compass"))).toEqual([]);
+ }finally{await contextA.close();await contextB.close();await server.close()}
+});
