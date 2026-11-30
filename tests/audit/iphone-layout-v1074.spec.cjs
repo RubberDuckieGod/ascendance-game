@@ -18,7 +18,7 @@ async function open(browser,size,device={}){
  return {context,page};
 }
 function seed(options={}){
- const party=options.party||['Lyra','Aldric','Seraphine','Mira'],actor=party[0];init('Q003',party);
+ const party=options.party||['Lyra','Aldric','Seraphine','Mira'],actor=party[0];init(options.quest||'Q003',party);
  const base=structuredClone(g.tiles['0,0']);Object.assign(base,{id:'L003',terrain:'Road',visited:true,firstVisitUsed:true,firstVisitTriggered:true,enc:false,traits:[],special:'Open trail.',reveal:'None.',ongoing:'None.',enemies:[]});
  const names=['Forest Path','Fallen Watchtower','Ancient Ruins','Sunlit Crossing','Stone Bridge','Hilltop Camp'];g.tiles={};for(let x=0;x<6;x++)g.tiles[x+',0']={...structuredClone(base),name:names[x],edges:{W:x>0,E:x<5}};
  g.round=3;g.phase='Hero Phase';g.activeHero=actor;g.actions=3;g.conditions=[];g.hero={x:2,y:0};
@@ -26,9 +26,16 @@ function seed(options={}){
  const source=[...g.lyraHand,...g.lyraDeck,...g.lyraDiscard];g.lyraHand=['Backstab','Smoke Bomb','Shadowstep'].map(name=>source.find(c=>c.name===name));g.lyraDeck=source.filter(c=>!g.lyraHand.includes(c));g.lyraDiscard=[];
  for(const spec of options.enemies||[{id:'E001',key:'0,0'},{id:'E002',key:'0,0'},{id:'E005',key:'5,0'}]){const en=encounterEnemy320(spec.id);en.enemyUid1074='phone-'+spec.id;g.tiles[spec.key].enemies.push(en)}
  g.campaign.q003={watchtowerRevealed:false,spawned:false,beaconLit:false,emptyRounds:0,resolved:false};
+ if(options.quest==='Q002'){
+  g.campaign.currentQuest='Q002';g.campaign.activeEvent='WE001';g.campaign.day=2;g.campaign.downtime=false;g.campaign.questStatus.Q002='Available';
+  Object.assign(g.tiles['0,0'],{id:'L000',name:'Stonebrook'});
+  Object.assign(g.tiles['1,0'],{id:'L047',name:'Merchant Caravan',edges:{W:true,E:false}});
+  g.campaign.q002={caravanRevealed:true,caravanSetup1067:true,wagons:[{id:1,x:1,y:0,supply:3,rescued:false,destroyed:false},{id:2,x:1,y:0,supply:3,rescued:false,destroyed:false}],reinforcementCount:0,captainSpawned:false,captainDefeated:false,manifestClaimed:false,strongboxKeyClaimed:false,strongboxOpened:false,resolved:false};
+  ascStatusRules33627.body(g,actor).actions=options.actions??2;
+ }
  lobbyClose();lobbySetMultiplayerControls('local','PHONE1074',actor);render();
  const save=serializableGameState();save.adventureStarted32723=true;save.game.adventureStarted32723=true;
- save.game.roomAuthority3300={version:'3.36.21',round:3,phase:'Hero Phase',turnHero:actor,started:Object.fromEntries(party.map(h=>[h,h===actor])),actions:Object.fromEntries(party.map(h=>[h,h===actor?3:0])),startSeqByHero:Object.fromEntries(party.map(h=>[h,h===actor?1:0])),passed:Object.fromEntries(party.map(h=>[h,false])),activationSeq:1,seq:4};
+ save.game.roomAuthority3300={version:'3.36.21',round:3,phase:'Hero Phase',turnHero:actor,started:Object.fromEntries(party.map(h=>[h,h===actor])),actions:Object.fromEntries(party.map(h=>[h,h===actor?(options.actions??3):0])),startSeqByHero:Object.fromEntries(party.map(h=>[h,h===actor?1:0])),passed:Object.fromEntries(party.map(h=>[h,false])),activationSeq:1,seq:4};
  return save;
 }
 function snapshot(){return {controlled:controlledHero(),active:g.activeHero,round:g.round,phase:g.phase,heroes:Object.fromEntries(partyHeroes().map(h=>{const b=ascStatusRules33627.body(g,h);return [h,{hp:b.hp,actions:heroActionCount(h),pos:heroPos(h),conditions:b.conditions}]})),enemies:Object.entries(g.tiles).flatMap(([key,t])=>t.enemies.map(e=>({key,name:e.name,hp:e.hp,conditions:e.conditions}))),hand:g.lyraHand.map(c=>c.uid)}}
@@ -224,5 +231,38 @@ test('Phone and desktop: final Action automatically marks the teammate Done and 
   await expect(phone.locator('[data-party-turn-hero="Lyra"]')).toContainText('Done · 0 AP');
   await expect(desktop.locator('[data-party-turn-hero="Aldric"]')).toContainText('Ready');
   await expect.poll(()=>peer.evaluate(()=>ascRoomTurn33618.state()?.turnHero)).toBeNull();
+ }finally{await room.close()}
+});
+
+test('Q002 solo: caravan escort pays one Action, zero Actions prevents second escort',async({browser})=>{
+ const {context,page}=await open(browser,{width:1440,height:900},{isMobile:false,hasTouch:false,deviceScaleFactor:1});
+ try{
+  await page.evaluate(seed,{quest:'Q002',party:['Lyra','Aldric'],positions:{Lyra:1,Aldric:1},enemies:[],actions:1});
+  const button=page.locator('#q002MoveWagon');await expect(button).toBeEnabled();
+  await page.evaluate(()=>document.getElementById('q002MoveWagon').click());
+  await expect.poll(()=>page.evaluate(()=>({actions:g.lyra.actions,rescued:g.campaign.q002.wagons.filter(w=>w.rescued).length}))).toEqual({actions:0,rescued:1});
+  expect(await page.evaluate(()=>g.lyra.x)).toBe(1);
+  await expect(button).toBeDisabled();
+  expect(await page.evaluate(()=>window.q002MoveWagon())).toBe(false);
+  expect(await page.evaluate(()=>g.campaign.q002.wagons.filter(w=>w.rescued).length)).toBe(1);
+ }finally{await context.close()}
+});
+test('Q002 two clients: both escorts charge the active Hero and final Action commits victory once',async({browser})=>{
+ const room=await twoClients(browser,{quest:'Q002',party:['Lyra','Aldric'],positions:{Lyra:1,Aldric:1},enemies:[],actions:2,peerDesktop:true,peerSize:{width:1440,height:900},peerDevice:{isMobile:false,hasTouch:false,deviceScaleFactor:1}});
+ try{
+  const [owner,peer]=room.pages;
+  await owner.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Lyra'&&ascRoomTurn33618.state()?.actions?.Lyra===2);
+  await expect(peer.locator('#q002MoveWagon')).toBeDisabled();
+  const before=await owner.evaluate(()=>({gold:g.gold,day:g.campaign.day,history:g.campaign.history.length}));
+  await owner.evaluate(()=>document.getElementById('q002MoveWagon').click());
+  for(const p of room.pages)await expect.poll(()=>p.evaluate(()=>({actions:ascRoomTurn33618.state()?.actions?.Lyra,rescued:g.campaign.q002.wagons.filter(w=>w.rescued).length}))).toEqual({actions:1,rescued:1});
+  await owner.evaluate(()=>document.getElementById('q002MoveWagon').click());
+  for(const p of room.pages){
+   await expect.poll(()=>p.evaluate(()=>({actions:ascRoomTurn33618.state()?.actions?.Lyra,status:g.campaign.questStatus.Q002,rescued:g.campaign.q002.wagons.filter(w=>w.rescued).length,day:g.campaign.day,gold:g.gold,history:g.campaign.history.length,receipts:Object.values(g.campaign.questRewardReceipts33622||{}).filter(r=>r.quest==='Q002').length}))).toEqual({actions:0,status:'Completed',rescued:2,day:before.day+1,gold:before.gold+100,history:before.history+1,receipts:1});
+   expect(await p.evaluate(()=>g.lyra.x)).toBe(1);
+   await expect(p.locator('#q002MoveWagon')).toBeDisabled();
+  }
+  expect(await owner.evaluate(()=>window.q002MoveWagon())).toBe(false);
+  expect(await owner.evaluate(()=>g.gold)).toBe(before.gold+100);
  }finally{await room.close()}
 });
