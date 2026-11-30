@@ -190,7 +190,7 @@ test('LT013 heals one Health and clears only the acting Hero’s Bleeding, inclu
  expect(result.afterWaiver).toEqual({...result.capped, hp: result.maximum - 1, quantity: 0});
 });
 
-for (const [id, condition] of [['LT004', 'Bleeding'], ['LT013', 'Bleeding'], ['LT014', 'Burning']]) {
+for (const [id, condition] of [['LT004', 'Bleeding'], ['LT013', 'Bleeding'], ['LT014', 'Burning'], ['LT030', 'Burning']]) {
  test(`${id} final-Action use persists Health, Condition and Inventory on both game clients`, async ({browser}) => {
   test.setTimeout(90000);
   const contexts = await Promise.all([browser.newContext(), browser.newContext()]);
@@ -203,10 +203,10 @@ for (const [id, condition] of [['LT004', 'Bleeding'], ['LT013', 'Bleeding'], ['L
     init = function() {
      const result = initialize.apply(this, arguments);
      g.tiles['0,0'].enemies = [];
-     g.inventory.Aldric = [{key: 'loot:' + id, kind: 'loot', id, qty: 2}];
+     g.inventory.Aldric = [{key: 'loot:' + id, kind: 'loot', id, qty: id === 'LT030' ? 1 : 2}];
      g.hp = heroMaxHp('Aldric') - 4;
      g.lyra.hp = heroMaxHp('Lyra') - 2;
-     (id === 'LT013' ? g : g.lyra).conditions = [condition];
+     (id === 'LT013' ? g : g.lyra).conditions = id === 'LT030' ? [condition, 'Bleeding', 'Guarded'] : [condition];
      return result;
     };
     init('Q003', ['Aldric', 'Lyra']);
@@ -235,14 +235,17 @@ for (const [id, condition] of [['LT004', 'Bleeding'], ['LT013', 'Bleeding'], ['L
     affected: ascStatusRules33627.has(id === 'LT013' ? g : g.lyra, condition),
     actorHp: g.hp,
     peerHp: g.lyra.hp,
+    ...(id === 'LT030' ? {ashDiscard: g.lootDiscard.filter(card => card === id).length,
+     peerBleeding: ascStatusRules33627.has(g.lyra, 'Bleeding'), peerGuarded: ascStatusRules33627.has(g.lyra, 'Guarded')} : {}),
    }), {id, condition});
    await expect.poll(async () => (await read(actor)).actions).toBe(1);
    const before = await read(actor);
-   expect(before).toMatchObject({actions: 1, quantity: 2, affected: true});
+   expect(before).toMatchObject({actions: 1, quantity: id === 'LT030' ? 1 : 2, affected: true});
    await expect.poll(() => read(peer)).toEqual(before);
    await actor.evaluate(id => useConsumable('Aldric', 'loot:' + id), id);
-   const after = {...before, actions: 0, quantity: 1, affected: false,
-    actorHp: before.actorHp + Number(id === 'LT013')};
+   const after = {...before, actions: 0, quantity: before.quantity - 1, affected: false,
+    actorHp: before.actorHp + Number(id === 'LT013'),
+    ...(id === 'LT030' ? {ashDiscard: 1, peerHp: before.peerHp + 2, peerBleeding: false, peerGuarded: true} : {})};
    await expect.poll(() => read(peer)).toEqual(after);
    expect(await read(actor)).toEqual(after);
    await actor.evaluate(id => useConsumable('Aldric', 'loot:' + id), id);
