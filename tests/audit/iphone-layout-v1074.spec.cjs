@@ -27,12 +27,20 @@ function seed(options={}){
   const b=ascStatusRules33627.body(g,actor);b.hp=1;b.actions=options.actorActions??2;g.inventory[actor]=[{kind:'loot',id:options.potion,key:'loot:'+options.potion,qty:2}];
  }
  const source=[...g.lyraHand,...g.lyraDeck,...g.lyraDiscard];g.lyraHand=['Backstab','Smoke Bomb','Shadowstep'].map(name=>source.find(c=>c.name===name));g.lyraDeck=source.filter(c=>!g.lyraHand.includes(c));g.lyraDiscard=[];
- for(const spec of options.enemies||[{id:'E001',key:'0,0'},{id:'E002',key:'0,0'},{id:'E005',key:'5,0'}]){const en=encounterEnemy320(spec.id);en.enemyUid1074='phone-'+spec.id;g.tiles[spec.key].enemies.push(en)}
+ for(const [i,spec] of (options.enemies||[{id:'E001',key:'0,0'},{id:'E002',key:'0,0'},{id:'E005',key:'5,0'}]).entries()){const en=encounterEnemy320(spec.id);en.enemyUid1074='phone-'+spec.id+(options.malacharCards?'-'+i:'');if(options.malacharCards&&spec.hp){en.hp=spec.hp;en.max=spec.hp;}g.tiles[spec.key].enemies.push(en)}
  if(options.quest==='Q002'){
   g.tiles['0,0'].id='L000';g.tiles['0,0'].name='Stonebrook';g.tiles['1,0'].id='L047';g.tiles['1,0'].name='Merchant Caravan';g.tiles['1,0'].edges.E=false;g.tiles['2,0'].edges.W=false;
   g.campaign.q002={caravanRevealed:true,caravanSetup1067:true,resolved:false,reinforcementCount:0,wagons:[1,2].map(id=>({id,x:1,y:0,supply:3,rescued:false,destroyed:false}))};
   ascStatusRules33627.body(g,actor).actions=options.actorActions??3;
  }else g.campaign.q003={watchtowerRevealed:false,spawned:false,beaconLit:false,emptyRounds:0,resolved:false};
+ if(options.malacharCards){
+  const b=runtimeHeroState('Malachar'),all=[...(b.hand||[]),...(b.deck||[]),...(b.discard||[])];
+  b.hand=options.malacharCards.map(id=>{const c=all.find(x=>x.id===id);if(!c)throw Error('Malachar card missing: '+id);return c});
+  b.deck=all.filter(c=>!b.hand.includes(c));b.discard=[];
+   if(options.heatSinkSpent){b.equipmentLoot33612=b.equipmentLoot33612||{};b.equipmentLoot33612['eq140:round']=g.round;}
+  g.tiles['1,0'].id='L017';g.campaign.q003.watchtowerRevealed=true;g.campaign.q003.spawned=true;
+ }
+
  lobbyClose();lobbySetMultiplayerControls('local','PHONE1074',actor);render();
  const save=serializableGameState();save.adventureStarted32723=true;save.game.adventureStarted32723=true;
  save.game.roomAuthority3300={version:'3.36.21',round:3,phase:'Hero Phase',turnHero:actor,started:Object.fromEntries(party.map(h=>[h,h===actor])),actions:Object.fromEntries(party.map(h=>[h,h===actor?(options.actorActions??3):0])),startSeqByHero:Object.fromEntries(party.map(h=>[h,h===actor?1:0])),passed:Object.fromEntries(party.map(h=>[h,false])),activationSeq:1,seq:4};
@@ -317,4 +325,50 @@ test('Healing potion multiplayer: payment, recovery and consumption agree on bot
   await owner.evaluate(()=>window.useConsumable('Lyra','loot:LT001'));
   for(const page of room.pages)await expect.poll(()=>page.evaluate(()=>({hp:g.lyra.hp,qty:g.inventory.Lyra.find(r=>r.id==='LT001')?.qty||0}))).toEqual({hp:3,qty:1});
  }finally{await room.close()}
+});
+
+const malacharFixture1081={party:['Malachar','Garruk'],positions:{Malachar:1,Garruk:2},enemies:[{id:'E004',key:'1,0',hp:30},{id:'E004',key:'1,0',hp:30},{id:'E002',key:'1,0',hp:30},{id:'E001',key:'5,0',hp:30}]};
+function spellSnapshot1081(){
+ const b=runtimeHeroState('Malachar');
+ return {hp:b.hp,actions:b.actions,bonus:Number(b.nextAttackBonus||0),volatile:!!b.volatileAfter,heatSinkSpent:b.equipmentLoot33612?.['eq140:round']===g.round,watchtower:g.tiles['1,0'].enemies.map(e=>e.hp),outside:g.tiles['5,0'].enemies.map(e=>e.hp),hand:b.hand.map(c=>c.id),discard:b.discard.map(c=>c.id)};
+}
+async function cast1081(page,id){
+ await page.evaluate(id=>{const card=runtimeHeroState('Malachar').hand.find(c=>c.id===id);if(!card)throw Error('Card unavailable: '+id);return playExtraCard(card)},id);
+}
+test('Q003 Fireball in solo: all three Watchtower Enemies take damage, distant Enemy does not, card costs 3 Actions once',async({browser})=>{
+ const {context,page}=await open(browser,{width:390,height:844});try{
+  await page.evaluate(seed,{...malacharFixture1081,malacharCards:['H011-005']});await ready(page);
+  const before=await page.evaluate(spellSnapshot1081);expect(before.watchtower).toEqual([30,30,30]);
+  await cast1081(page,'H011-005');
+  const after=await page.evaluate(spellSnapshot1081);expect(after.watchtower).toHaveLength(3);expect(after.watchtower.every((hp,i)=>hp<before.watchtower[i])).toBe(true);expect(after.watchtower[0]).toBe(after.watchtower[1]);expect(after.outside).toEqual(before.outside);
+  expect(after.actions).toBe(0);expect(after.discard.filter(x=>x==='H011-005')).toHaveLength(1);
+ }finally{await context.close()}
+});
+test('Q003 two clients: Fireball commits every Watchtower hit before final-Action turn handoff',async({browser})=>{
+ const room=await twoClients(browser,{...malacharFixture1081,malacharCards:['H011-005']});try{
+  const [owner,peer]=room.pages;const before=await peer.evaluate(spellSnapshot1081);expect(before.watchtower).toEqual([30,30,30]);
+  await cast1081(owner,'H011-005');
+  await expect.poll(async()=>{const after=await peer.evaluate(spellSnapshot1081);return after.watchtower.length===3&&after.watchtower.every((hp,i)=>hp<before.watchtower[i])}).toBe(true);
+  const after=await peer.evaluate(spellSnapshot1081);expect(after.watchtower[0]).toBe(after.watchtower[1]);expect(after.outside).toEqual(before.outside);
+  await expect.poll(()=>peer.evaluate(()=>ascRoomTurn33618.state()?.passed?.Malachar)).toBe(true);
+  await expect.poll(()=>peer.evaluate(spellSnapshot1081)).toMatchObject({actions:0,watchtower:after.watchtower,discard:['H011-005']});
+  await expect.poll(()=>owner.evaluate(spellSnapshot1081)).toMatchObject({actions:0,watchtower:after.watchtower,discard:['H011-005']});
+ }finally{await room.close()}
+});
+for(const remote of [false,true])for(const heatSinkSpent of [false,true])test('Volatile Magic + Arc Lightning '+(remote?'two clients':'solo')+' / '+(heatSinkSpent?'Heat Sink spent':'Heat Sink ready')+': +3 to next Attack, all 3 distinct targets, one self-damage event',async({browser})=>{
+ const options={...malacharFixture1081,malacharCards:['H011-015','H011-007'],heatSinkSpent};
+ let room=null,context=null,owner,peer;
+ if(remote){room=await twoClients(browser,options);[owner,peer]=room.pages}else{const opened=await open(browser,{width:390,height:844});context=opened.context;owner=opened.page;await owner.evaluate(seed,options);await ready(owner);peer=owner}
+ try{
+  const before=await owner.evaluate(spellSnapshot1081);expect(before.heatSinkSpent).toBe(heatSinkSpent);
+  expect(await owner.evaluate(()=>heroHasEquipped('Malachar','EQ140'))).toBe(true);
+  const expectedHp=before.hp-(heatSinkSpent?1:0);
+  await cast1081(owner,'H011-015');
+  await expect.poll(()=>owner.evaluate(spellSnapshot1081)).toMatchObject({actions:2,bonus:3,volatile:true,discard:['H011-015']});
+  if(remote)await expect.poll(()=>peer.evaluate(spellSnapshot1081)).toMatchObject({actions:2,bonus:3,volatile:true});
+  await cast1081(owner,'H011-007');
+  await expect.poll(async()=>{const s=await peer.evaluate(spellSnapshot1081);return s.watchtower.every((hp,i)=>hp<before.watchtower[i])&&s.actions===0&&s.hp===expectedHp&&s.heatSinkSpent}).toBe(true);
+  const after=await peer.evaluate(spellSnapshot1081);expect(after.watchtower[1]-after.watchtower[0]).toBe(3);expect(after.outside).toEqual(before.outside);
+  await expect.poll(()=>owner.evaluate(spellSnapshot1081)).toMatchObject({hp:expectedHp,actions:0,bonus:0,volatile:false,heatSinkSpent:true,watchtower:after.watchtower});
+ }finally{if(room)await room.close();else await context.close()}
 });
