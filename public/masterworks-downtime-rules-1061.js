@@ -74,12 +74,15 @@ function recordPreparation(g,hero,activity,expectedToken,details={}){
 function sourceAvailable(g,hero,source,canGatherAt){
  // A trusted access resolver may authorize regional services away from the board.
  // A map entry or a revealed tile alone does not authorize a service in Downtime.
- const c=g.campaign,id=source.locationId,hasResolver=typeof canGatherAt==='function';
+ const c=g.campaign,id=source.locationId,hasResolver=typeof canGatherAt==='function',services=firstVisit();
  if(c.serviceAccess?.[id]===false)return false;
- const authorized=hasResolver?canGatherAt(g,hero,copy(source))===true:c.serviceAccess?.[id]===true;
+ // The campaign's Apothecary Introduction receipt records actual access to the
+ // authored Downtime service, including when a Hero declines to buy medicine.
+ const apothecaryVisited=id==='L127'&&services?.campaignUsed?.(g,id)===true;
+ const authorized=hasResolver?canGatherAt(g,hero,copy(source))===true:c.serviceAccess?.[id]===true||apothecaryVisited;
  if(!authorized)return false;
  const entry=Object.entries(g.tiles||{}).find(([,tile])=>tile?.id===source.locationId);
- if(entry)return entry[1].revealed!==false&&firstVisit()?.serviceAvailable(g,{id,key:entry[0],hero})===true;
+ if(entry)return entry[1].revealed!==false&&services?.serviceAvailable(g,{id,key:entry[0],hero})===true;
  return hasResolver&&!c.servicesSuspended&&!c.facilityChanges?.[id]?.disabledAll&&![c.disabledServices,c.damagedSites,c.destroyedSites].some(ids=>ids?.includes?.(id));
 }
 

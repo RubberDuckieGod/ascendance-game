@@ -194,3 +194,51 @@ test('room Research and Gathering commit once across connected Heroes, save, and
   await fs.rm(dir, {recursive: true, force: true});
  }
 });
+
+test('an actual room Apothecary Introduction authorizes shared GS08 Gathering without a purchase', {timeout: 20000}, async () => {
+ const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'ascendance-apothecary-gather-'));
+ const players = [];
+ let host;
+ try {
+  const port = await reservePort(), game = fixture(), saveFile = path.join(dir, `${room}.json`);
+  const outcome = {quest: 'Q038', day: 3, outcome: 'Completed'};
+  Object.assign(game.campaign, {instanceId32537: 'prep-apothecary', currentQuest: 'Q038', activeEvent: 'WE013', day: 4,
+   questStatus: {Q038: 'Completed'}, history: [outcome], lastQuestOutcome: outcome});
+  delete game.campaign.serviceAccess;
+  game.tiles['0,0'] = {id: 'L127', name: 'Lantern Apothecary', enemies: [], revealed: true, edges: {E: true}};
+  game.tiles['1,0'] = {id: 'L132', name: 'Briar Gate', enemies: [], revealed: true, edges: {W: true}};
+  game.lootDeck = ['LT005', 'LT055', 'LT056', 'LT055'];
+  await fs.writeFile(saveFile, JSON.stringify({state: {game, adventureStarted32723: true}}));
+  host = await startHost(dir, port);
+  const aldric = await connect(port, 'Aldric');
+  players.push(aldric);
+  const lyra = await connect(port, 'Lyra');
+  players.push(lyra);
+  const gather = {id: 'gather-herbs', token: prep.token(game), type: 'DT05', sourceId: 'GS08', materialId: 'LT055', quantity: 2};
+  assert.match((await lyra.command({...gather, id: 'before-introduction'})).data.reason, /source is unavailable/);
+
+  const at = aldric.send('MECHANICS_COMMAND', {id: 'introduce-apothecary', hero: 'Aldric', questEpoch33626: epoch, round: game.round,
+   op: 'FIRST_VISIT_FEATURE_1061', feature: 'L127', action: 'decline'});
+  const introduction = await aldric.wait(at, packet => ['MECHANICS_COMMAND_ACK', 'MECHANICS_COMMAND_REJECTED'].includes(packet.type) &&
+   packet.data.id === 'introduce-apothecary');
+  assert.equal(introduction.type, 'MECHANICS_COMMAND_ACK', introduction.data.reason);
+  assert.deepEqual(introduction.data.result, {resolved: true, declined: true, patchChanged: true});
+  const result = await lyra.command(gather);
+  assert.equal(result.type, 'DOWNTIME_COMMAND_ACK', result.data.reason);
+  const state = await aldric.wait(at, packet => packet.type === 'STATE' && packet.revision === result.revision);
+  assert.deepEqual(state.data.game.lootDeck, ['LT005', 'LT056']);
+  assert.deepEqual(state.data.game.inventory.Lyra, [...game.inventory.Lyra, item('LT055', 2)]);
+  assert.equal(state.data.game.gold, game.gold);
+  assert.deepEqual(prep.state(state.data.game).receipts, [{hero: 'Lyra', activity: 'DT05', details: {
+   sourceId: 'GS08', materialId: 'LT055', quantity: 2,
+  }}]);
+  const saved = JSON.parse(await fs.readFile(saveFile, 'utf8')).state.game;
+  assert.equal(saved.firstVisitCampaign1063.used.L127.declined, true);
+  assert.deepEqual(saved.inventory, state.data.game.inventory);
+  assert.equal((await lyra.command(gather)).data.duplicate, true);
+ } finally {
+  for (const player of players) player.socket.terminate();
+  await stopHost(host);
+  await fs.rm(dir, {recursive: true, force: true});
+ }
+});

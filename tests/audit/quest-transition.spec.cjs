@@ -9,7 +9,7 @@ async function isolatedServer(){
  for(const stream of [child.stdout,child.stderr])stream.on('data',chunk=>logs=(logs+chunk).slice(-18000));
  const url=`http://127.0.0.1:${port}/`;child.on('exit',code=>{if(code)console.error('Isolated Quest server failed:',logs)});
  async function close(){if(child.exitCode===null){const ended=once(child,'exit');child.kill('SIGTERM');await ended}fs.rmSync(dir,{recursive:true,force:true})}
- try{await expect.poll(async()=>{if(child.exitCode!==null)throw Error(logs);try{return(await fetch(url+'health')).ok}catch(_){return false}},{timeout:15000}).toBe(true);return {url,close}}
+ try{await expect.poll(async()=>{if(child.exitCode!==null)throw Error(logs);try{return(await fetch(url+'health')).ok}catch(_){return false}},{timeout:15000}).toBe(true);return {url,dir,close}}
  catch(error){await close();throw error}
 }
 async function open(page){
@@ -47,6 +47,20 @@ async function room(browser,count=2,{hostHero='Rowan',peerHero='Lyra',prepare=se
  // The fixture hook is for the original server seed only, not the next-Quest builder.
  await pages[0].evaluate(()=>{init=window.questOriginalInit33626;delete window.questOriginalInit33626});
  return {pages,contexts,code,close:()=>Promise.allSettled(contexts.map(context=>context.close()))};
+}
+async function savedRoom(browser,prepare){
+ const context=await browser.newContext(),host=await context.newPage(),code=`TERMINAL${Date.now()}`;
+ try{
+  await open(host);
+  const state=await host.evaluate(source=>{
+   init('Q001',['Rowan']);(0,eval)('('+source+')')();g.adventureStarted32723=true;
+   const state=serializableGameState();state.adventureStarted32723=true;return state;
+  },prepare.toString());
+  fs.writeFileSync(path.join(server.dir,code+'.json'),JSON.stringify({state}));
+  await host.evaluate(code=>{lobbySetMultiplayerControls('remote',code,'Rowan');mpFreshNewGame32529=false;mpConnect()},code);
+  await host.waitForFunction(()=>mpJoinReady&&document.body.dataset.ascAdventureActive==='1'&&ascRoomTurn33618.state()?.round===10);
+  return {host,initial:state.game,close:()=>context.close()};
+ }catch(error){await context.close();throw error}
 }
 async function canonical(page){
  const at=await page.evaluate(()=>{const at=questPackets.length;mpSend('REQUEST_STATE',{});return at});
@@ -203,20 +217,19 @@ test('Masterworks room closes aftermath, persists one death and preserves the re
 });
 
 test('Masterworks room Retreat button commits the final-day result before advancing the World Event',async({browser})=>{
- const connected=await room(browser,1,{prepare:()=>{
+ const connected=await savedRoom(browser,()=>{
   const c=g.campaign;c.instanceId32537='marked-retreat-room';c.masterworksDowntime1061=true;c.day=5;c.downtime=false;
   c.currentQuest='Q001';c.activeEvent='WE001';c.questStatus.Q001='Available';c.q001.resolved=false;
   c.history=[];delete c.lastQuestOutcome;g.round=10;g.phase='Hero Phase';g.tiles['0,0'].enemies=[];
   runtimeHeroState('Rowan').hp=4;render();
- }});
- const [host]=connected.pages;
+ });
+ const {host}=connected;
  try{
-  await settleFixtureWrites(connected);
   host.removeAllListeners('dialog');
   host.on('dialog',dialog=>/^Retreat from Q001/.test(dialog.message())?dialog.accept():dialog.dismiss());
   await host.getByRole('button',{name:'Retreat Quest',exact:true}).click();
   await host.waitForFunction(()=>questPackets.some(packet=>packet.type==='QUEST_RETREAT_1061_ACK')&&g.campaign.activeEvent==='WE002');
-  const next=await canonical(host);
+  const next=await host.evaluate(()=>questPackets.find(packet=>packet.type==='WORLD_EVENT_ADVANCE_ACK_33627').data.state.game);
   expect(next.campaign).toMatchObject({day:1,currentQuest:'Q004',activeEvent:'WE002',downtime:true,
    lastQuestOutcome:{quest:'Q001',day:5,outcome:'Retreated'}});
   expect(next.campaign.history).toHaveLength(1);
@@ -226,7 +239,7 @@ test('Masterworks room Retreat button commits the final-day result before advanc
 });
 
 test('Masterworks phase worker closes completed victory exploration when the last Hero falls',async({browser})=>{
- const connected=await room(browser,1,{prepare:()=>{
+ const connected=await savedRoom(browser,()=>{
   const c=g.campaign;c.instanceId32537='marked-aftermath-defeat';c.masterworksDowntime1061=true;c.day=2;c.downtime=false;
   c.currentQuest='Q001';c.activeEvent='WE001';c.questStatus.Q001='Completed';c.q001.resolved=true;
   c.lastQuestOutcome={quest:'Q001',outcome:'Completed',day:1};c.history=[{event:'WE001',...c.lastQuestOutcome}];
@@ -240,10 +253,9 @@ test('Masterworks phase worker closes completed victory exploration when the las
   g.xp.Rowan=3000;g.levels.Rowan=heroLevel('Rowan');
   g.inventory.Rowan=[{key:'loot:LT001',kind:'loot',id:'LT001',qty:2}];g.equipped.Rowan={Weapon:'EQ045',Accessory:[]};
   render();
- }});
- const [host]=connected.pages;
+ });
+ const {host,initial:before}=connected;
  try{
-  const before=await settleFixtureWrites(connected);
   expect(before.campaign.afterQuestExplore32920.active).toBe(true);expect(before.heroRuntimeStates.Rowan.hp).toBe(1);
   await host.evaluate(()=>ascRoomTurn33618.claim());
   await host.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Rowan');
@@ -251,7 +263,7 @@ test('Masterworks phase worker closes completed victory exploration when the las
   await host.waitForFunction(()=>questPackets.some(packet=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(packet.type)));
   const reply=await host.evaluate(()=>questPackets.find(packet=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(packet.type)));
   expect(reply.type,reply.data.reason||'Server closed the aftermath').toBe('ROUND_RESOLVE_ACK');
-  const closed=await canonical(host);
+  const closed=await host.evaluate(()=>questPackets.find(packet=>packet.type==='STATE'&&packet.data.game.campaign.downtime).data.game);
   expect(closed.campaign).toMatchObject({downtime:true,questStatus:{Q001:'Completed'},afterQuestExplore32920:{active:false,quest:'Q001'}});
   expect(closed.campaign.history).toEqual(before.campaign.history);
   expect(closed.heroRuntimeStates.Rowan.hp).toBe(0);

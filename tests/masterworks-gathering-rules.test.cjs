@@ -3,6 +3,7 @@ const test=require('node:test');
 const assert=require('node:assert/strict');
 const rules=require('../public/masterworks-downtime-rules-1061.js');
 const events=require('../public/world-event-chain-rules-33627.js');
+const firstVisit=require('../public/first-visit-rules-v1061.js');
 
 function fixture(){
  return {
@@ -78,6 +79,46 @@ test('Gathering requires explicit available service access and an exact listed m
  g.campaign.heroFates={Aldric:{status:'Downed'}};
  assert.match(rules.gather(g,'Aldric',choice(g),access).error,/surviving/);
  assert.deepEqual(rules.state(g).receipts,[]);
+});
+
+test('the live Apothecary Introduction receipt grants GS08 access at a functioning on-board site',()=>{
+ const g=fixture(),c=g.campaign;
+ c.currentQuest='Q038';c.activeEvent='WE013';c.lastQuestOutcome={quest:'Q038',day:3,outcome:'Completed'};
+ delete c.serviceAccess;
+ g.hero={x:0,y:0};g.lyra.x=0;g.lyra.y=0;g.round=4;
+ g.tiles={'0,0':{id:'L127',enemies:[],revealed:true},'1,0':{id:'L018',enemies:[],revealed:true}};
+ g.lootDeck=['LT005','LT055','LT055','LT056','LT059','LT060','LT031'];
+ const herbs=choice(g,{sourceId:'GS08',materialId:'LT055'}),gold=g.gold;
+ assert.deepEqual(rules.gatherOptions(g,'Aldric'),[]);
+ c.c4SavedSites=['L127'];
+ assert.match(rules.gather(g,'Aldric',herbs).error,/source is unavailable/,'a saved-site list grants no independent access');
+ assert.deepEqual(firstVisit.execute(g,'Aldric',{feature:'L127',action:'decline'}),{resolved:true,declined:true});
+ assert.equal(firstVisit.campaignUsed(g,'L127'),true);
+ assert.equal(g.gold,gold);
+ const restored=structuredClone(g);
+ assert.deepEqual(rules.gatherOptions(restored,'Aldric').map(source=>[source.sourceId,source.materials.map(({id,maxQuantity})=>[id,maxQuantity])]),[
+  ['GS08',[['LT055',2],['LT056',1],['LT059',1],['LT060',1]]],
+ ]);
+ assert.equal(rules.gather(restored,'Aldric',herbs).quantity,2);
+ assert.equal(restored.gold,gold);
+ assert.deepEqual(restored.lootDeck,['LT005','LT056','LT059','LT060','LT031']);
+ assert.deepEqual(restored.firstVisitCampaign1063,g.firstVisitCampaign1063);
+
+ const vetoes=[
+  bad=>{bad.campaign.c4SavedSites=['L130']}, bad=>{bad.campaign.serviceAccess={L127:false}},
+  bad=>{bad.campaign.servicesSuspended=true}, bad=>{bad.campaign.damagedSites=['L127']},
+  bad=>{bad.campaign.factionReputation3342={lanternApothecary:-3}}, bad=>{bad.tiles['0,0'].commercePermitted=false},
+  bad=>{bad.tiles['0,0'].functional=false}, bad=>{bad.tiles['0,0'].enemies=[{hp:1}]},
+  bad=>{bad.tiles['0,0'].revealed=false}, bad=>{delete bad.tiles['0,0']},
+  bad=>{bad.firstVisitCampaign1063.instance='some-other-campaign'},
+ ];
+ for(const block of vetoes){
+  const blocked=structuredClone(g);block(blocked);
+  const before=structuredClone(blocked);
+  assert.deepEqual(rules.gatherOptions(blocked,'Aldric'),[]);
+  assert.match(rules.gather(blocked,'Aldric',herbs).error,/source is unavailable/);
+  assert.deepEqual(blocked,before);
+ }
 });
 
 test('Saved prep permits one per Hero and one of each activity per attempt',()=>{

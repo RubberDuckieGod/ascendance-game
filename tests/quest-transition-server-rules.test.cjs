@@ -102,3 +102,41 @@ test('marked-room Retreat settles only the authoritative attempt and refuses pen
   assert.equal(rules.deadlineSpent({campaign:closed}),true);
  }finally{for(const c of clients)c.close();await stop(proc);fs.rmSync(dir,{recursive:true,force:true})}
 });
+
+test('marked victory aftermath closes only through the authorized terminal phase result',{timeout:20000},async()=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-masterworks-after-defeat-')),p=await port(),room='AFTERMATH-CLOSE';let proc,actor;
+ try{
+  const g=game(),c=g.campaign;
+  c.masterworksDowntime1061=true;c.currentQuest='Q003';c.downtime=false;c.day=2;c.questStatus.Q003='Completed';
+  c.lastQuestOutcome={quest:'Q003',outcome:'Completed',day:1};c.history=[{event:'WE001',...c.lastQuestOutcome}];
+  c.afterQuestExplore32920={active:true,quest:'Q003'};c.afterQuestExploreDismissed32920={Q003:false};
+  c.heroFates.Rowan={status:'Downed',quest:'Q003',day:1};c.heroFates.Garruk={status:'Active'};
+  fs.writeFileSync(path.join(dir,room+'.json'),JSON.stringify({state:{game:g,adventureStarted32723:true}}));
+  proc=await start(dir,p);actor=await client(p,room,'Garruk');
+  await actor.wait(actor.send('JOIN',{}),m=>m.type==='REJOIN_CREDENTIAL');
+  const read=()=>actor.wait(actor.send('REQUEST_STATE',{}),m=>m.type==='ROOM_STATE');
+  const command={hero:'Garruk',round:1,questEpoch33626:0};
+  await actor.wait(actor.send('TURN_COMMAND',{...command,id:'claim',op:'CLAIM_TURN'}),m=>m.type==='TURN_COMMAND_ACK');
+  const job=(await actor.wait(actor.send('TURN_COMMAND',{...command,id:'pass',op:'PASS'}),m=>m.type==='ROUND_RESOLVE')).data;
+  const before=await read(),state=clone(before.data),done=state.game,dc=done.campaign;
+  done.phase='End Phase';done.heroRuntimeStates.Garruk.hp=0;
+  dc.downtime=true;dc.afterQuestExplore32920.active=false;dc.afterQuestExploreDismissed32920.Q003=true;
+  dc.heroFates.Garruk={status:'Lost',quest:'Q003',day:2};
+  const sendResult=(result,extra)=>actor.wait(actor.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,
+   fromRound:job.round,questEpoch33626:0,state:result,...extra}),m=>/^ROUND_RESOLVE_(?:ACK|REJECTED)$/.test(m.type));
+  assert.match((await sendResult(state,{token:'stale'})).data.reason,/token/);
+  const forged=clone(state);forged.game.campaign.history[0].outcome='Retreated';
+  assert.match((await sendResult(forged)).data.reason,/middle of round/);
+  const alive=clone(state);alive.game.heroRuntimeStates.Garruk.hp=1;
+  assert.match((await sendResult(alive)).data.reason,/middle of round/);
+  const accepted=await sendResult(state);assert.equal(accepted.type,'ROUND_RESOLVE_ACK',accepted.data.reason);
+  const closed=(await read()).data.game;
+  assert.equal(closed.phase,'Hero Phase');assert.equal(closed.campaign.downtime,true);
+  assert.deepEqual(closed.campaign.history,before.data.game.campaign.history);
+  assert.equal(closed.campaign.questStatus.Q003,'Completed');
+  assert.equal(closed.campaign.heroFates.Rowan.status,'Downed');assert.equal(closed.equipped.Rowan.Weapon,'EQ001');
+  const [receipt]=Object.values(closed.campaign.partyStash1061.receipts);
+  assert.equal(receipt.hero,'Garruk');assert.equal(receipt.xp,175);
+  assert.deepEqual(receipt.recovered.map(entry=>entry.item.id),['EQ130','EQ137','EQ140']);
+ }finally{actor?.close();await stop(proc);fs.rmSync(dir,{recursive:true,force:true})}
+});
