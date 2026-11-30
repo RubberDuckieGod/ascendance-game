@@ -496,7 +496,7 @@ test('Rowan Scout Ahead privately reveals the verified connected Location on the
  }finally{await contextA.close();await contextB.close();await server.close()}
 });
 
-test('Improved Trailblazer inspects two private Locations after a normal paid Explore',async({browser})=>{
+test('Improved Trailblazer restores the same two private Locations after Rowan reconnects',async({browser})=>{
  test.setTimeout(120000);
  const server=await isolatedServer(),contextA=await browser.newContext(),contextB=await browser.newContext();
  const code=`MWTRAILBLAZER${Date.now()}`;
@@ -526,10 +526,21 @@ test('Improved Trailblazer inspects two private Locations after a normal paid Ex
   await expect(panel.locator('#placeInfo')).toContainText(order[0].name);
   await expect(panel.locator('#placeInfo')).toContainText(order[1].name);
   await expect(b.locator('#locDraw')).toBeHidden();
-  await panel.getByRole('button',{name:`Keep ${order[1].name} on top`,exact:true}).click();
-  await expect(panel).toBeHidden({timeout:20000});
+  const inspected=room(),activation=inspected.roomAuthority3300.startSeqByHero.Rowan;
+  const token=inspected.rowanTrailblazer1061.token;
+  await a.close();
+  const restored=await contextA.newPage();await load(restored,server);await join(restored,code,'Rowan');
+  const restoredPanel=restored.locator('#locDraw');
+  await expect(restoredPanel.locator('#locName')).toHaveText('Improved Trailblazer',{timeout:20000});
+  await expect(restoredPanel.locator('#placeInfo')).toContainText(order[0].name);
+  await expect(restoredPanel.locator('#placeInfo')).toContainText(order[1].name);
+  expect(room().rowanTrailblazer1061.token).toBe(token);
+  await expect(b.locator('#locDraw')).toBeHidden();
+  await restoredPanel.getByRole('button',{name:`Keep ${order[1].name} on top`,exact:true}).click();
+  await expect(restoredPanel).toBeHidden({timeout:20000});
   expect(room().pool.map(tile=>tile.id)).toEqual([...order.slice(1).map(tile=>tile.id),order[0].id]);
   expect(room().heroRuntimeStates.Rowan.actions).toBe(2);
+  expect(room().roomAuthority3300.startSeqByHero.Rowan).toBe(activation);
  }finally{await contextA.close();await contextB.close();await server.close()}
 });
 
