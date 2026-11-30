@@ -75,12 +75,15 @@ function ensure(){
  document.body.appendChild(o);o.addEventListener('click',e=>{if(e.target===o)close()});document.getElementById('wmClose3342').onclick=close;
  const map=document.getElementById('wmMap3342');Object.values(REGIONS).forEach(r=>{const b=document.createElement('button');b.type='button';b.className=`wmRegion3342 ${r.className}${r.future?' future':''}`;b.dataset.region=r.id;b.innerHTML=`<b>${esc(r.name)}</b><span>${esc(r.hub)}</span><em>Campaign ${roman(r.campaign)} · ${esc(r.future?'Future':r.title)}</em>`;b.onclick=()=>select(r.id);map.appendChild(b)});
  [['stonebrook',22,50],['crownlands',49,48],['ironspine',35,23],['verdant',80,29],['sunscar',56,81],['stormcoast',87,80]].forEach(([id,x,y])=>{let d=document.createElement('div');d.className='wmHub3342';d.style.left=`calc(${x}% - 6px)`;d.style.top=`calc(${y}% - 6px)`;map.appendChild(d);let l=document.createElement('div');l.className='wmHubLabel3342';l.style.left=`calc(${x}% + 8px)`;l.style.top=`calc(${y}% - 7px)`;l.textContent=REGIONS[id].hub;map.appendChild(l)});
+ const picker=document.createElement('nav');picker.className='wmMobileRegions1077';picker.setAttribute('aria-label','Choose a campaign region');
+ Object.values(REGIONS).forEach(r=>{const b=document.createElement('button');b.type='button';b.dataset.region=r.id;b.textContent=r.name;b.setAttribute('aria-pressed',String(r.id===selected));b.onclick=()=>select(r.id);picker.appendChild(b)});
+ o.querySelector('.wmMapWrap3342').appendChild(picker);
  return o;
 }
 function roman(n){return['','I','II','III','IV','V','VI'][Number(n)]||String(n)}
 function open(region){ensure();let auto=region||qidToRegion(currentQuest())||selected;select(auto);document.getElementById('worldMapOverlay3342').classList.remove('hidden')}
 function close(){document.getElementById('worldMapOverlay3342')?.classList.add('hidden')}
-function select(id){if(!REGIONS[id])return;selected=id;document.querySelectorAll('.wmRegion3342').forEach(x=>x.classList.toggle('selected',x.dataset.region===id));renderDetails(REGIONS[id])}
+function select(id){if(!REGIONS[id])return;selected=id;document.querySelectorAll('.wmRegion3342').forEach(x=>x.classList.toggle('selected',x.dataset.region===id));document.querySelectorAll('.wmMobileRegions1077 button').forEach(x=>x.setAttribute('aria-pressed',String(x.dataset.region===id)));renderDetails(REGIONS[id])}
 function questLabel(id){const o=[...document.querySelectorAll('#lobbyScenario option')].find(x=>x.value===id);return o?.textContent||id}
 function questsHtml(r){let a=[];for(let n=r.questStart;n<=r.questEnd;n++){let id=`Q${String(n).padStart(3,'0')}`,s=questStatusSafe(id),cls=s==='Completed'?'completed':s==='Available'?'available':'unavailable';a.push(`<button type="button" data-q="${id}" class="${cls}">${esc(questLabel(id))}<br><span class="muted">${esc(s)}</span></button>`)}return a.join('')}
 function renderDetails(r){const box=document.getElementById('wmDetails3342');if(!box)return;const p=regionProgress(r),active=qidToRegion(currentQuest())===r.id,title=unlockTitle(r);
