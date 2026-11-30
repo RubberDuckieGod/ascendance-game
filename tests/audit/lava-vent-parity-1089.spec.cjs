@@ -181,10 +181,13 @@ const garrukState = page => page.evaluate(() => ({
  hp: heroCurrentHp('Garruk'), fury: g.heroAbilityRuntime3362?.round?.['Garruk::Fury Sustained'],
  bloodrage: g.heroAbilityRuntime3362?.buffs?.['Garruk::Bloodrage'],
 }));
+// Garruk starts with Hardened Hide. Unequip it when testing his own reactions
+// or the armor's first hazard reduction resolves the Reveal before they run.
+const garrukWithoutArmor = {Garruk: {Armor: null}};
 
 test('Lava Vent solo uses Garruk’s first low-Health reduction without granting Bloodrage for prevented damage', async ({page}) => {
  await load(page);
- await fixture(page, {hero: 'Garruk', levels: {Garruk: 7}, hp: 6});
+ await fixture(page, {hero: 'Garruk', levels: {Garruk: 7}, hp: 6, equipment: garrukWithoutArmor});
  await place(page);
  await resolved(page);
  expect(await garrukState(page)).toEqual({hp: 6, fury: 1, bloodrage: undefined});
@@ -192,7 +195,7 @@ test('Lava Vent solo uses Garruk’s first low-Health reduction without granting
 
 test('Lava Vent Greater Bloodrage adds three to one real Garruk Attack, then clears', async ({page}) => {
  await load(page);
- await fixture(page, {hero: 'Garruk', levels: {Garruk: 4}, hp: 10});
+ await fixture(page, {hero: 'Garruk', levels: {Garruk: 4}, hp: 10, equipment: garrukWithoutArmor});
  await place(page);
  await resolved(page);
  expect(await garrukState(page)).toMatchObject({hp: 9, bloodrage: 3});
@@ -223,7 +226,7 @@ test('Lava Vent room damage after Garruk’s spent reduction grants exactly one 
  try {
   const [a, b] = await Promise.all([context.newPage(), allyContext.newPage()]);
   await Promise.all([load(a), load(b)]);
-  const room = await setupRoom(a, b, {hero: 'Garruk', partner: 'Aldric', levels: {Garruk: 7}, hp: 6, furyUsed: true});
+  const room = await setupRoom(a, b, {hero: 'Garruk', partner: 'Aldric', levels: {Garruk: 7}, hp: 6, furyUsed: true, equipment: garrukWithoutArmor});
   expect(await garrukState(a)).toEqual({hp: 6, fury: 1, bloodrage: undefined});
   await place(a);
   await resolved(a);
@@ -250,7 +253,7 @@ test('Lava Vent room damage after Garruk’s spent reduction grants exactly one 
 
 test('Lava Vent solo offers Garruk Level 12 Unbreakable Rage before a lethal hit', async ({page}) => {
  const prompts = await load(page, ['Unbreakable Rage']);
- await fixture(page, {hero: 'Garruk', levels: {Garruk: 12}, hp: 1, furyUsed: true});
+ await fixture(page, {hero: 'Garruk', levels: {Garruk: 12}, hp: 1, furyUsed: true, equipment: garrukWithoutArmor});
  await place(page);
  await resolved(page);
  expect(await garrukState(page)).toEqual({hp: 1, fury: 1, bloodrage: undefined});

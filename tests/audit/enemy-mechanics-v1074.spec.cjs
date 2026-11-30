@@ -225,6 +225,24 @@ test('Solo: Cave Entrance checks printed Ranged card targets before spending the
  }finally{await room.close()}
 });
 
+test('Solo: Rapid Shot uses the same Cave Entrance range as the first Attack',async({browser})=>{
+ const room=await setup(browser,{party:['Rowan'],tiles:{'0,0':{id:'L012',name:'Cave Entrance',terrain:'Cave'}},enemies:[{id:'E001',key:'0,0',patch:{hp:40,max:40}},{id:'E001',key:'2,0',patch:{hp:40,max:40}}]});
+ try{
+  const [page]=room.pages;
+  const rapidShot=[];
+  page.on('dialog',dialog=>{if(dialog.message().includes('Recurve Bow — Rapid Shot'))rapidShot.push(dialog.message())});
+  await page.evaluate(()=>{g.equipped.Rowan.Weapon='EQ048';render()});
+  await page.locator('#attack').click();
+  expect(await page.evaluate(()=>heroActionCount('Rowan'))).toBe(2);
+  expect(rapidShot).toHaveLength(0);
+  expect(await page.evaluate(()=>g.tiles['2,0'].enemies[0].hp)).toBe(40);
+  await page.evaluate(()=>{addHeroCondition('Rowan','True Sight');render()});
+  await page.locator('#attack').click();
+  await expect.poll(()=>rapidShot.length).toBe(1);
+  expect(await page.evaluate(()=>heroActionCount('Rowan'))).toBe(1);
+ }finally{await room.close()}
+});
+
 test('Two clients: Cave Entrance grants Echoing Sounds to only the first revealed Enemy through its Round',async({browser},info)=>{
  test.setTimeout(120000);
  const room=await setup(browser,{
