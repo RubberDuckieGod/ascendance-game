@@ -21,6 +21,7 @@ function applyRoomMetadata(message){
  if(window.ascPhaseSync33625?.suppress?.(message))return true;
  if(message.statusOnly33627===true){
   globalThis.ascBattlefieldSupport1071?.copyStand(source,gg);
+  R.preserveSmoke?.(source,gg);
   for(const h of gg.partyHeroes||[]){
    if(!(source.partyHeroes||[]).includes(h))continue;
    const target=R.body(gg,h),from=R.body(source,h);if(!target||!from)continue;
@@ -48,7 +49,7 @@ function applyRoomMetadata(message){
 }
 function scope(){const gg=G();return `${gg?.campaign?.instanceId32537||''}:${gg?.campaign?.currentQuest||''}:${gg?.campaign?.day||0}:${gg?.round||1}`}
 function logEvents(label,out){for(const event of out?.events||[]){if(event.kind==='damage')log(`${label} suffers ${event.amount} ${event.status} damage.`);else if(event.kind==='heal')log(`${label} recovers ${event.amount} Health from ${event.status}.`);else if(event.kind==='remove')log(`${event.status} ends on ${label}.`)}}
-function ledger(){const gg=G();if(!gg)return null;const value=gg.statusHeroes33627??={};if(value.scope!==scope()){value.scope=scope();value.started={};value.ended={};value.tokens={};value.serial={}}return value}
+function ledger(){const gg=G();if(!gg)return null;const value=gg.statusHeroes33627??={};if(value.scope!==scope()){value.scope=scope();value.started={};value.ended={};value.tokens={};value.serial={};delete value.selected}return value}
 function heroStart(h,{extra=false}={}){
  const gg=G(),state=ledger(),b=R.body(gg,h);if(!gg||!state||!b||online())return null;
  if(state.started[h]&&!extra)return null;
@@ -67,7 +68,8 @@ function heroEnd(h){
 function syncSolo(){
  const gg=G();if(syncing||online()||!gg||gg.phase!=='Hero Phase'||gg.campaign?.downtime)return;
  syncing=true;try{const h=controlledHero();if((gg.partyHeroes||[]).includes(h)){
-  heroStart(h);const b=R.body(gg,h),state=ledger();
+  const state=ledger();if(state.selected&&state.selected!==h)R.expireSmoke?.(gg,state.selected);state.selected=h;
+  heroStart(h);const b=R.body(gg,h);
   if(R.has(b,'Stunned')&&!state.ended[h]){b.actions=0;(gg.passedHeroes32521??={})[h]=true;heroEnd(h)}
   else if(Number(b?.actions)<=0&&!state.ended[h]&&!window.ascHealingSummonsRules33627?.hasPending(gg,h))heroEnd(h);
  }}finally{syncing=false}

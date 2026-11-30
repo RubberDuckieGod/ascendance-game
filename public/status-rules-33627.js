@@ -43,6 +43,43 @@ function woundPreserve(before,next){if(!next?.campaign)return;const m=before?.ca
  woundReconcile(next)}
 function maxHp(g,h){const b=body(g,h),base=Number(b?.maxHp||({Aldric:12,Lyra:8,Seraphine:11}[h])||b?.hp||0),equipped=Object.values(g?.equipped?.[h]||{}).flat();const total=base+(equipped.includes('EQ097')?2:0);return woundActive(g,h)?Math.max(1,total-1):total}
 function activationToken(g,h){return `${g?.campaign?.instanceId32537||''}:${g?.campaign?.currentQuest||''}:${Number(g?.round||1)}:${h}:${Number(g?.roomAuthority3300?.startSeqByHero?.[h]||g?.heroAbilityRuntime3362?.counters?.['turn:'+h]||1)}`}
+function smokeScope(g){
+ const c=g?.campaign;
+ return JSON.stringify([c?.instanceId32537,c?.currentQuest,c?.day,c?.questAttempt??c?.attempt,g?.questTransitionAuthority33626?.epoch??0,g?.round]);
+}
+function smokeTurn(g,pausedOwner=null){
+ if(g?.phase!=='Hero Phase'||g.campaign?.downtime||g.campaign?.campaignEnded)return null;
+ const room=g.roomAuthority3300,h=room?(room.turnHero||pausedOwner):g.activeHero;
+ if(!h||!(g.partyHeroes||[]).includes(h)||g.passedHeroes32521?.[h]||room&&(room.resolving||room.round!==g.round||!room.started?.[h]))return null;
+ const unit=body(g,h),activation=unit?.statusActivation33627;
+ return Number(unit?.hp)>0&&activation?.start&&activation.start!==activation.end?{hero:h,token:activation.start,round:g.round,scope:smokeScope(g)}:null;
+}
+function matchesSmoke(smoke,turn){
+ return !!turn&&smoke.hero===turn.hero&&smoke.token===turn.token&&smoke.scope===turn.scope;
+}
+function smokeAllowsMove(g,tile){
+ const smoke=tile?.smokeBombTurn1061;
+ return !!smoke&&matchesSmoke(smoke,smokeTurn(g));
+}
+function placeSmoke(g,tile){
+ const turn=smokeTurn(g);if(!turn||!tile)return false;
+ delete tile.smokeBombRound;tile.smokeBombTurn1061=turn;return true;
+}
+function expireSmoke(g,hero,token){
+ for(const tile of Object.values(g?.tiles||{})){
+  const smoke=tile.smokeBombTurn1061;
+  if(smoke?.hero===hero&&(token===undefined||smoke.token===token))delete tile.smokeBombTurn1061;
+ }
+}
+function preserveSmoke(before,next){
+ const same=!!before&&!!next&&smokeScope(before)===smokeScope(next);
+ for(const [key,tile]of Object.entries(next?.tiles||{})){
+  const prior=before?.tiles?.[key],smoke=prior?.smokeBombTurn1061;delete tile.smokeBombRound;
+  // Rejoining can pause a turn. Preserve its receipt without granting movement while paused.
+  if(same&&prior?.id===tile.id&&smoke&&matchesSmoke(smoke,smokeTurn(before,smoke.hero)))tile.smokeBombTurn1061={...smoke};
+  else delete tile.smokeBombTurn1061;
+ }
+}
 function receipt(unit,stage,token){
  if(!unit||token==null||token==='')throw Error('A unit and activation token are required for status resolution.');
  const ledger=unit.statusActivation33627??={};if(ledger[stage]===String(token))return false;
@@ -208,6 +245,7 @@ function expireVolatile1081(b){
 }
 function heroEnd(g,h,options={}){
  const b=body(g,h),opts=heroOptions(g,h,options),out=end(b,opts),temp=b?.wildGrowthRegenerating33627;if(b&&!out.duplicate){delete b.firstVisitWhetstone1063;delete b.rocketBootsBonus1068;delete b.rocketBootsMove1068}
+ expireSmoke(g,h,opts.token);
  if(h==='Malachar'&&!out.duplicate)expireVolatile1081(b);
  if(!out.duplicate&&temp&&String(temp.appliedToken??'')!==String(opts.token)){remove(b,'Regenerating');out.events.push({status:'Regenerating',kind:'remove',source:'Wild Growth'})}
  return out;
@@ -227,5 +265,5 @@ function attackModifier(unit){return (has(unit,'Berserk')?2:0)+Number(has(unit,'
 function armorValue(unit,base,options={}){let value=Number(base||0)-Number(has(unit,'Vulnerable'))-Number(has(unit,'Cracked Armor'))-Number(has(unit,'Berserk'));if(has(unit,'Corroded'))value=Math.min(value-1,Number(options.printedArmor??unit?.armor??base));return Math.max(0,value)}
 function movementError(unit){if(has(unit,'Frozen')||has(unit,'Restrained'))return 'Frozen or Restrained figures cannot Move.';if(has(unit,'Stunned'))return 'Stunned figures cannot Move.';if(has(unit,'Rooted')||has(unit,'Knocked Down'))return 'Rooted or Knocked Down figures cannot voluntarily Move.';return null}
 function actionError(unit,options={}){if(has(unit,'Stunned'))return 'Stunned figures cannot perform Actions or Reactions.';if(options.duringTurn!==false&&has(unit,'Knocked Down'))return 'Your first Action must be Stand while Knocked Down.';return null}
-return {TEXT,definitions,woundActive,woundPending,woundSetup,woundReconcile,woundPreserve,eclipseCheck,name,conditions,has,remove,body,position,isConcealed,ignoresEngagement,canEnemyTarget,breakConcealment,maxHp,activationToken,isHarmful,application,recordApplication,recordTemporaryApplication,expire,expireRound,withRecovery,recoveryAmount,setRecoveryInterceptor1074,additionalActions,attackModifier,armorValue,attackEffects,killEffects,damage,setDamageInterceptor1074,start,end,heroStart,heroEnd,expireVolatile1081,markHeroDefeated,movementError,actionError};
+return {TEXT,definitions,woundActive,woundPending,woundSetup,woundReconcile,woundPreserve,eclipseCheck,name,conditions,has,remove,body,position,isConcealed,ignoresEngagement,canEnemyTarget,breakConcealment,maxHp,activationToken,smokeTurn,smokeAllowsMove,placeSmoke,expireSmoke,preserveSmoke,isHarmful,application,recordApplication,recordTemporaryApplication,expire,expireRound,withRecovery,recoveryAmount,setRecoveryInterceptor1074,additionalActions,attackModifier,armorValue,attackEffects,killEffects,damage,setDamageInterceptor1074,start,end,heroStart,heroEnd,expireVolatile1081,markHeroDefeated,movementError,actionError};
 });

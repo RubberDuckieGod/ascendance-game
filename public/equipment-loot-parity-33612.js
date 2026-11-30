@@ -87,7 +87,7 @@ function enemyArmor(en){try{return Number(globalThis.effArmor?.(en)||0)}catch(_)
 function enemyIs(en,re){return re.test(enemyTags(en))}
 
 // ---- Full 16-Hero Consumable runtime ----
-const immediateConsumables33612=new Set(['LT009','LT010','LT011','LT013','LT015','LT021','LT022','LT023','LT028','LT029']);
+const immediateConsumables33612=new Set(['LT009','LT010','LT011','LT013','LT021','LT022','LT023','LT028','LT029']);
 const singleCleanses33612={LT004:'Bleeding',LT005:'Poisoned',LT006:'Burning',LT008:'Stunned'};
 function installConsumables(){
  if(typeof globalThis.useConsumable!=='function')return;
@@ -133,7 +133,7 @@ function installConsumables(){
    finishItem(h,key,c,`${condition} removed from ${globalThis.heroDisplayName?.(target)||target}.`);
    return;
   }
-  if(id==='LT015'){let t=curTile(h);t.smokeBombRound=G().round;finishItem(h,key,c,`Heroes at ${t.name} may voluntarily Move while Engaged until end of turn.`);return}
+  if(id==='LT015')return globalThis.ascMechanics33621?.command('SMOKE_BOMB_1061',{itemKey:key},h);
   if(['LT016','LT017','LT019'].includes(id)){let q=selectEnemy(h,c.name,true);if(!q)return cancel('No legal Enemy target.');if(!spend())return;removeLootRow(h,key);if(id==='LT016'){directEnemy(h,q,2,c.name,'Fire');if(q.en.hp>0)globalThis.addCond?.(q.en,'Burning')}else if(id==='LT017'){globalThis.addCond?.(q.en,'Slowed');q.en.slowedUntilActivation=true}else directEnemy(h,q,2,c.name);finishItem(h,key,c,id==='LT016'?`${q.en.name} suffers 2 damage and gains Burning.`:id==='LT017'?`${q.en.name} gains Slowed until the end of its next activation.`:`${q.en.name} suffers 2 damage.`,true);return}
   if(['LT018','LT020'].includes(id)){let q=selectEnemy(h,c.name,false);if(!q)return cancel('No legal Enemy target in your Location.');if(!spend())return;removeLootRow(h,key);if(id==='LT018')globalThis.addCond?.(q.en,'Stunned');else directEnemy(h,q,3,c.name);finishItem(h,key,c,id==='LT018'?`${q.en.name} gains Stunned.`:`${q.en.name} suffers 3 damage.`,true);return}
   if(id==='LT021'||id==='LT022'){let t=curTile(h);if(id==='LT021')t.caltrops=(t.caltrops||0)+1;else t.traps=(t.traps||0)+1;finishItem(h,key,c,`${id==='LT021'?'Caltrops':'Trap'} token placed at ${t.name}.`);return}
@@ -353,10 +353,7 @@ function installCompatibilityHooks(){
  // Iron Plate: no more than 2 paid Move Actions during a Hero turn.
  function heavyMoveWrap(name,heroGetter){let fn=globalThis[name];if(typeof fn!=='function')return;globalThis[name]=function(){let h=heroGetter(),s=es(h),r=Number(G()?.round||0);if(eq(h,'EQ091')&&s.heavyMoveRound===r&&Number(s.heavyMoveActions||0)>=2){logx(`Iron Plate — Heavy: ${globalThis.heroDisplayName?.(h)||h} cannot spend more than 2 Move Actions this turn.`);return false}let a0=Number(globalThis.heroActionCount?.(h)||0),out=fn.apply(this,arguments),a1=Number(globalThis.heroActionCount?.(h)||0);if(eq(h,'EQ091')&&a1<a0){if(s.heavyMoveRound!==r){s.heavyMoveRound=r;s.heavyMoveActions=0}s.heavyMoveActions+=Math.max(1,a0-a1)}return out}}
  heavyMoveWrap('move',()=> 'Aldric');heavyMoveWrap('moveLyra',()=> 'Lyra');heavyMoveWrap('moveSeraphine',()=> 'Seraphine');heavyMoveWrap('runtimeHeroMove',()=>globalThis.controlledHero?.());
- // Aldric/Lyra already read smokeBombRound. Bring Seraphine and runtime Heroes onto the same movement rule.
- function smokeMoveWrap(name,heroGetter){let fn=globalThis[name];if(typeof fn!=='function')return;globalThis[name]=function(){let h=heroGetter(),t=curTile(h);if(t&&t.smokeBombRound===G()?.round&&(globalThis.livingEnemies?.(t)||[]).length){let keep=t.enemies;t.enemies=[];try{return fn.apply(this,arguments)}finally{t.enemies=keep}}return fn.apply(this,arguments)}}
- smokeMoveWrap('moveSeraphine',()=> 'Seraphine');
- smokeMoveWrap('runtimeHeroMove',()=>globalThis.controlledHero?.());
+
 }
 
 function installRoundHooks(){
