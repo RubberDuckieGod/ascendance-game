@@ -13,6 +13,7 @@
  'use strict';
 
  const inventoryFields = new Set(['key', 'kind', 'id', 'qty']);
+ const maxStackQuantity = 99;
  const protectedFlags = ['bound', 'personal', 'quest', 'questControlled', 'protected', 'equipped',
   'sealed', 'scripted', 'fixed', 'retained', 'destroyed', 'destroyOnDeath'];
  const attachments = ['attached', 'enhanced', 'enhancement', 'enhancementId', 'attachment', 'attachments', 'enhancements', 'sockets'];
@@ -62,7 +63,8 @@
 
  function restriction(game, ledger, entry, definition, limit, attached) {
   const item = entry.item;
-  if (!definition || definition.id !== item.id || !Number.isSafeInteger(limit) || limit < 1 || limit > 99 || item.qty > limit) {
+  if (!definition || definition.id !== item.id || !Number.isSafeInteger(limit) || limit < 1 || limit > maxStackQuantity ||
+      (item.qty > limit && (item.kind !== 'loot' || !plain(item)))) {
    return 'The authored item or stack is unavailable.';
   }
   if (protectedCopy(entry) || protectedCopy(item) || protectedCopy(definition) || list(game.partyQuestItems).includes(item.id)) {
@@ -99,8 +101,10 @@
    // The entry ID is permanent. The reference also binds this choice to the
    // observed balance so a second client cannot replay a stale partial claim.
    const stashId = JSON.stringify([entry.id, item.kind, item.id, item.qty]);
+   // Legacy aggregate Loot can be split into printed-size stacks. Bound the
+   // amount claimed per transaction by the room's inventory quantity ceiling.
    return [{index, limit, view: {stashId, entryId: entry.id, kind: item.kind, itemId: item.id,
-    itemName: definition?.name || item.id, quantity: item.qty, maxQuantity: reason ? 0 : item.qty, attached,
+    itemName: definition?.name || item.id, quantity: item.qty, maxQuantity: reason ? 0 : Math.min(item.qty, maxStackQuantity), attached,
     ...(reason ? {reason} : {})}}];
   });
   return {ledger, rows};

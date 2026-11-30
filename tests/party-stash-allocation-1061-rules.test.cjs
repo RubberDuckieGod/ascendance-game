@@ -87,6 +87,19 @@ test('an equipment claim consumes the selected physical entry without changing e
  assert.equal(Object.values(game.campaign.partyStash1061.receipts)[0].recovered.some(row => row.id === second.entryId), true);
 });
 
+test('a recovered legacy aggregate splits into printed-size Loot stacks without changing the receipt', () => {
+ const {game, find, allocate} = fixture([loot('LT001', '7')]);
+ game.inventory.Aldric.push(loot('LT001', 2));
+ const legacy = find('LT001');
+ assert.deepEqual([legacy.quantity, legacy.maxQuantity], [7, 7]);
+ assert.equal(allocate(legacy, 5).remaining, 2);
+ assert.deepEqual(game.inventory.Aldric.filter(row => row.id === 'LT001'), [loot('LT001', 3), loot('LT001', 3), loot('LT001', 1)]);
+ assert.equal(find('LT001').quantity, 2);
+ assert.match(allocate(legacy, 1).error, /changed/);
+ const death = Object.values(game.campaign.partyStash1061.receipts)[0];
+ assert.equal(death.recovered.find(row => row.id === legacy.entryId).item.qty, 7);
+});
+
 test('a Unique item can change owner only as the sole copy in party ownership', () => {
  const {game, find, allocate} = fixture([gear('EQ076')]);
  const unique = find('EQ076');

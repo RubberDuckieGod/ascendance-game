@@ -60,6 +60,17 @@ test('confirmed death moves actual bag stacks and each equipped copy into the Pa
  assert.deepEqual([g.levels.Lyra, g.xp.Lyra], [7, 640]);
 });
 
+test('legacy decimal Loot counts survive a settled death without losing copy metadata', () => {
+ const g = game();
+ g.inventory.Lyra[0] = {...loot('LT002', '2'), bound: true};
+ g.inventory.Lyra[1].qty = '03';
+ const {receipt} = stash.recover(g, 'Lyra', options());
+ assert.deepEqual(receipt.recovered[0].item, loot('LT055', 3));
+ assert.deepEqual(receipt.retained[0].item, {...loot('LT002', 2), bound: true});
+ assert.deepEqual(g.inventory.Lyra, [{...loot('LT002', 2), bound: true}, loot('LT118')]);
+ assert.equal(stash.recover(g, 'Lyra', options()).duplicate, true);
+});
+
 test('Downed, living, foreign, and unsettled Hero states cannot transfer any item', () => {
  for (const change of ['downed', 'living', 'unsettled', 'wrong receipt', 'foreign']) {
   const g = game();
@@ -144,9 +155,11 @@ test('replacement identity changes only after a confirmed replacement and never 
 });
 
 test('malformed legacy ownership is rejected atomically', () => {
- const g = game();
- g.inventory.Lyra.push(loot('LT055', -1));
- const before = structuredClone(g);
- assert.match(stash.recover(g, 'Lyra', options()).error, /owned items/);
- assert.deepEqual(g, before);
+ for (const invalid of [-1, '2.5', '0', true, '9007199254740992']) {
+  const g = game();
+  g.inventory.Lyra.push(loot('LT055', invalid));
+  const before = structuredClone(g);
+  assert.match(stash.recover(g, 'Lyra', options()).error, /owned items/);
+  assert.deepEqual(g, before);
+ }
 });

@@ -1,6 +1,8 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path'),net=require('node:net'),{spawn}=require('node:child_process'),{once}=require('node:events'),WebSocket=require('ws');
 const rules=require('../public/quest-transition-rules-33626.js');
+const stashAllocation=require('../public/party-stash-allocation-1061.js');
+const preparation=require('../public/masterworks-downtime-rules-1061.js');
 const clone=x=>structuredClone(x);
 function game(){return {hp:14,actions:3,hero:{x:0,y:0},heroDeck:[],heroHand:[],heroDiscard:[],partyHeroes:['Rowan','Garruk'],activeHero:'Rowan',round:1,phase:'Hero Phase',gold:75,reputation:3,xp:{Rowan:250,Garruk:175},levels:{Rowan:3,Garruk:2},inventory:{Rowan:[],Garruk:[]},equipped:{Rowan:{Weapon:'EQ001',Armor:null,Accessory:[]},Garruk:{Weapon:'EQ130',Armor:'EQ137',Accessory:['EQ140']}},partyQuestItems:[],lootDeck:[],lootDiscard:[],equipmentDecks:{Common:[]},heroKills3259:{Rowan:9,Garruk:8},heroRuntimeStates:{Rowan:{hp:0,maxHp:9,actions:0,x:1,y:0,conditions:[],deck:[],hand:[],discard:[]},Garruk:{hp:4,maxHp:12,actions:0,x:0,y:0,conditions:[],deck:[],hand:[],discard:[]}},tiles:{'0,0':{id:'L000',name:'Stonebrook',enemies:[]},'1,0':{id:'L017',name:'Old board',enemies:[{name:'Old Enemy',type:'Raider',hp:5,attack:1,armor:0}]}},pool:[{id:'L001'}],encDeck:[],encDiscard:[],searchDeck:[],campaign:{currentQuest:'Q001',activeEvent:'WE001',day:2,instanceId32537:'ISOLATED-CAMPAIGN',downtime:true,questStatus:{Q001:'Completed',Q002:'Available'},history:[{quest:'Q001',outcome:'Completed'}],lastQuestOutcome:{quest:'Q001',outcome:'Completed'},heroFates:{Rowan:{status:'Lost'},Garruk:{status:'Active'}},q001:{resolved:true,captainDefeated:true}}}}
 async function port(){return new Promise((resolve,reject)=>{const s=net.createServer();s.on('error',reject);s.listen(0,'127.0.0.1',()=>{const p=s.address().port;s.close(()=>resolve(p))})})}
@@ -46,6 +48,7 @@ test('marked-room Retreat settles only the authoritative attempt and refuses pen
    c.questStatus.Q001='Available';c.q001={resolved:false,rescued:1,captainDefeated:false};
    c.lastQuestOutcome={quest:'Q003',outcome:'Retreated',day:1};c.history=[{event:'WE001',...c.lastQuestOutcome}];
    c.heroFates.Rowan={status:'Lost',quest:'Q001',day:c.day};c.heroFates.Garruk={status:'Active'};
+   if(room==='RETREAT-READY')g.inventory.Rowan=[{id:'LT001',kind:'loot',key:'loot:LT001',qty:'7'}];
    const state={game:g,adventureStarted32723:true,pending:{pLoc:null,pSearch:null,pEnc:null}};
    if(room==='RETREAT-PENDING')state.explorationAuthority3305={pendingByHero:{Garruk:{kind:'search',hero:'Garruk',tileKey:'0,0',card:{id:'SD001'}}}};
    fs.writeFileSync(path.join(dir,room+'.json'),JSON.stringify({state}));
@@ -64,6 +67,7 @@ test('marked-room Retreat settles only the authoritative attempt and refuses pen
   };
   const ready=await join('RETREAT-READY','Garruk'),defeated=await join('RETREAT-READY','Rowan');
   const before=await read(ready),cmd=identity(before,'normal-retreat');
+  assert.equal(before.data.game.inventory.Rowan[0].qty,'7');
   assert.match((await sendRetreat(defeated,cmd)).data.reason,/living Hero/);
   assert.match((await sendRetreat(ready,{...cmd,baseRevision:cmd.baseRevision-1})).data.reason,/Quest changed/);
   assert.match((await sendRetreat(ready,{...cmd,day:1})).data.reason,/Quest changed/);
@@ -84,11 +88,19 @@ test('marked-room Retreat settles only the authoritative attempt and refuses pen
   assert.ok(Number.isFinite(Date.parse(at)));assert.deepEqual(heroes32548,['Rowan','Garruk']);assert.deepEqual(kills32548,{Rowan:9,Garruk:8});
   assert.equal(c.day,3);assert.equal(c.downtime,true);assert.equal(c.q001.rescued,0);
   assert.equal(c.heroFates.Garruk.status,'Active');assert.equal(next.heroRuntimeStates.Garruk.hp,4);
-  assert.equal(c.partyStash1061.items.length,1);assert.equal(c.partyStash1061.items[0].item.id,'EQ001');
+  assert.deepEqual(c.partyStash1061.items.map(({item})=>[item.id,item.qty]),[['LT001',7],['EQ001',1]]);
   assert.deepEqual(next.xp,before.data.game.xp);assert.equal(next.gold,before.data.game.gold);
   assert.equal((await sendRetreat(ready,cmd)).type,'QUEST_RETREAT_1061_REJECTED');
   assert.deepEqual((await read(ready)).data.game.campaign.history,c.history);
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir,'RETREAT-READY.json'),'utf8')).state.game.campaign.partyStash1061,c.partyStash1061);
+  const recovered=stashAllocation.options(next,'Garruk').find(row=>row.itemId==='LT001');
+  const allocate=ready.send('DOWNTIME_COMMAND',{id:'allocate-legacy-potions',hero:'Garruk',op:'STASH_ALLOCATE',type:'STASH',
+   questEpoch33626:0,token:preparation.token(next),stashId:recovered.stashId,quantity:5});
+  const claim=await ready.wait(allocate,m=>/^DOWNTIME_COMMAND_(?:ACK|REJECTED)$/.test(m.type));
+  assert.equal(claim.type,'DOWNTIME_COMMAND_ACK',claim.data.reason);assert.equal(claim.data.result.remaining,2);
+  const allocated=(await read(ready)).data.game;
+  assert.deepEqual(allocated.inventory.Garruk.map(item=>[item.id,item.qty]),[['LT001',3],['LT001',2]]);
+  assert.deepEqual(allocated.campaign.partyStash1061.receipts,c.partyStash1061.receipts);
 
   const blocked=await join('RETREAT-PENDING','Garruk'),blockedBefore=await read(blocked);
   const rejected=await sendRetreat(blocked,identity(blockedBefore,'pending-retreat'));

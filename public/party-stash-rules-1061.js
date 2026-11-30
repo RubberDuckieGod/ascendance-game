@@ -48,8 +48,12 @@
   let equippedInstanceCount = 0;
   for (const row of inventory) {
    if (!row || !['loot', 'equipment'].includes(row.kind) || typeof row.id !== 'string' || !row.id ||
-       row.key !== `${row.kind}:${row.id}` || !Number.isSafeInteger(row.qty) || row.qty < 1) return null;
-   copies.push({item: row, origin: {area: 'inventory'}});
+       row.key !== `${row.kind}:${row.id}`) return null;
+   // Older saves can store consumable counts as decimal strings. Preserve
+   // the owned quantity while writing the current numeric receipt format.
+   const qty = row.kind === 'loot' && typeof row.qty === 'string' && /^\d+$/.test(row.qty.trim()) ? Number(row.qty) : row.qty;
+   if (!Number.isSafeInteger(qty) || qty < 1) return null;
+   copies.push({item: qty === row.qty ? row : {...row, qty}, origin: {area: 'inventory'}});
   }
   for (const slot of equipmentSlots) {
    const value = equipped[slot];
