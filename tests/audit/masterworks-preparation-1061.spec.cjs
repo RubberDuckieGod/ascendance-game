@@ -417,3 +417,39 @@ test('Masterworks Explorer’s Compass uses the room’s replacement and normal 
   expect(dialogs.filter(value=>value.includes("Explorer's Compass"))).toEqual([]);
  }finally{await contextA.close();await contextB.close();await server.close()}
 });
+
+test('Battlefield Assessment’s Reveal choice uses the marked room draw and places that exact Location',async({browser})=>{
+ test.slow();
+ const server=await isolatedServer(),contextA=await browser.newContext(),contextB=await browser.newContext();
+ const code=`MWASSESS${Date.now()}`;
+ try{
+  const a=await contextA.newPage(),b=await contextB.newPage();
+  a.on('dialog',dialog=>dialog.type()==='prompt'&&dialog.message().includes('Battlefield Assessment')?dialog.accept('2'):dialog.dismiss());
+  await load(a,server);await load(b,server);
+  const save=await a.evaluate(()=>{
+   init('Q003',['Aldric','Lyra']);g.campaign.masterworksDowntime1061=true;
+   const card=[...g.heroHand,...g.heroDeck].find(card=>card.id==='H001-017');
+   g.heroHand=[{...card,uid:'assessment-browser'}];g.heroDeck=g.heroDeck.filter(copy=>copy.id!=='H001-017');
+   g.inventory.Aldric.push({kind:'loot',id:'LT136',key:'loot:LT136',qty:1},{kind:'loot',id:'LT145',key:'loot:LT145',qty:1});
+   g.pool=['L005','L002','L009','L001','L003','L017','L036','L043'].map(id=>g.pool.find(tile=>tile.id===id));
+   lobbyClose();render();
+   const state=serializableGameState();state.adventureStarted32723=true;state.game.adventureStarted32723=true;return state;
+  });
+  const file=path.join(server.dir,code+'.json');fs.writeFileSync(file,JSON.stringify({room:code,state:save}));
+  await join(a,code,'Aldric');await join(b,code,'Lyra');
+  await a.evaluate(()=>mpSend('TURN_COMMAND',{id:'claim-assessment',op:'CLAIM_TURN',hero:'Aldric',round:g.round}));
+  await a.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Aldric');
+  await a.locator('#hand').getByRole('button',{name:/Battlefield Assessment/}).click();
+  const panel=a.locator('#locDraw');
+  await expect(panel.locator('#locName')).toContainText('L002',{timeout:20000});
+  await expect(panel.getByRole('button',{name:/Explorer’s Compass/})).toHaveCount(0);
+  await expect(b.locator('#locDraw')).toBeHidden();
+  await panel.getByRole('button',{name:/^Place /}).first().click();
+  await expect(panel).toBeHidden({timeout:20000});
+  await expect.poll(()=>{
+   const game=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+   return {revealed:Object.values(game.tiles).find(tile=>tile.id==='L002')?.revealResolved,cards:game.heroDiscard.map(card=>card.uid),actions:game.actions,position:game.hero};
+  },{timeout:20000}).toEqual({revealed:true,cards:['assessment-browser'],actions:2,position:{x:0,y:0}});
+  await expect(a.getByRole('button',{name:'Inspect top Location'})).toHaveCount(0);
+ }finally{await contextA.close();await contextB.close();await server.close()}
+});

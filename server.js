@@ -217,7 +217,7 @@ function room(name){if(!rooms.has(name))rooms.set(name,{clients:new Set(),latest
 function send(ws,obj){
  if(ws.readyState!==1)return;
  ws.send(JSON.stringify(obj,function(key,value){
-  if(key===masterworksRecon1061.key||key===tomeExplore1061.key||key===compassExplore1061.key)return undefined;
+  if(key===masterworksRecon1061.key||key===tomeExplore1061.key||key===compassExplore1061.key||key==='cardRevealClaim1061')return undefined;
   if(key!==scoutKit1061.privateKey&&key!==tomeExplore1061.privateKey&&key!==compassExplore1061.privateKey)return value;
   if(key!==scoutKit1061.privateKey&&!['EXPLORATION_STATE','EXPLORATION_COMMAND_ACK','EXPLORATION_COMMAND_REJECTED'].includes(obj.type))return undefined;
   if(obj.from!=='SERVER'||!ws.joinReady||this.hero!==ws.role||value?.claim!==hashRejoin3321(ws.rejoinToken3321))return undefined;
@@ -387,6 +387,7 @@ function autoCompleteSpentHero3300(r,settledHero=null){
  if(Number(t.actions?.[h]||0)>0||t.pendingByHero?.[h]||roomPending[h]||resourceRollPending1058(g)||firstVisit1061.blocking(g,h))return false;
  const liveOwner=[...r.clients].find(peer=>peer.readyState===1&&peer.joinReady&&peer.role===h);
  if(liveOwner&&tomeExplore1061.holdsLastAction(g,h,t,hashRejoin3321(liveOwner.rejoinToken3321)))return false;
+ if(liveOwner&&Object.values(g.tiles||{}).some(tile=>tile.assessmentReveal1061&&tile.revealingHero33627===h&&tile.revealedRound33627===t.round&&!tile.revealResolved))return false;
  const nightKey=`${h}:EQ044:${mechanics33621.encounter(g)}`;
  if(h!==settledHero&&mechanics33621.equipped(g,h,'EQ044')&&!extraTurnState33621(g).used[nightKey])return false;
  finishHeroStatuses33627(r,h);
@@ -1564,11 +1565,11 @@ function retireVerifiedExplore3305(r,hero){
 function removeSubmittedVerifiedExplore3305(state){
  const pending=state?.explorationAuthority3305?.pendingByHero;
  for(const [hero,prompt] of Object.entries(pending||{})){
-  if(prompt?.kind===scoutKit1061.kind||prompt?.scoutKit1061||prompt?.verifiedExplore1061||prompt?.[compassExplore1061.privateKey])delete pending[hero];
+  if(prompt?.kind===scoutKit1061.kind||prompt?.scoutKit1061||prompt?.verifiedExplore1061||prompt?.[compassExplore1061.privateKey]||prompt?.cardRevealClaim1061)delete pending[hero];
  }
 }
 function drawResult3305(pending){
- const data=clone3301(pending);delete data[compassExplore1061.privateKey];
+ const data=clone3301(pending);delete data[compassExplore1061.privateKey];delete data.cardRevealClaim1061;
  return {changed:true,pending:data};
 }
 function mergeCanonicalExploration3305(r,incoming){
@@ -1581,6 +1582,7 @@ function mergeCanonicalExploration3305(r,incoming){
  for(const k of Object.keys(ig.tiles))if(!Object.prototype.hasOwnProperty.call(c.tiles||{},k))delete ig.tiles[k];
  for(const [k,ct] of Object.entries(c.tiles||{})){
    if(!ig.tiles[k])ig.tiles[k]=clone3301(ct);else for(const f of structural)if(Object.prototype.hasOwnProperty.call(ct,f))ig.tiles[k][f]=clone3301(ct[f]);
+   if(ct.assessmentReveal1061)ig.tiles[k].assessmentReveal1061=true;else delete ig.tiles[k].assessmentReveal1061;
    for(const f of ['blightPatches33624','blightHealingSuppressedRound33624'])if(Object.prototype.hasOwnProperty.call(ct,f))ig.tiles[k][f]=clone3301(ct[f]);else delete ig.tiles[k][f];
  }
  incoming.explorationAuthority3305=clone3301(r.latestState.explorationAuthority3305||{version:ROOM_EXPLORATION_VERSION_3305,seq:r.exploreSeq3305,pendingByHero:r.explorePending3305});
@@ -1621,6 +1623,25 @@ function replaceLocation3305(r,hero,cmd){
  if(cmd.discardOld===true){g.explorationDiscard3304=Array.isArray(g.explorationDiscard3304)?g.explorationDiscard3304:[];g.explorationDiscard3304.push(clone3301(old))}else g.pool.unshift(clone3301(old));
  p.tile=clone3301(next);p.replaced=true;return {changed:true,pending:clone3301(p)};
 }
+function battlefieldAssessment3305(r,hero,cmd,claim){
+ const g=gameFromRoom3300(r),turn=r.turnAuthority3300,cardId='H001-017';
+ if(!scoutKit1061.enabled(g)||g.campaign.downtime||hero!=='Aldric')return {error:'Battlefield Assessment requires Aldric in this Masterworks Quest.'};
+ if(turn.pendingByHero?.[hero]||r.explorePending3305?.[hero])return {error:'Resolve the current effect before revealing another Location.'};
+ const issue=statusRules33627.actionError(g);
+ if(issue)return {error:issue};
+ if(Number(turn.actions[hero]||0)-Number(g.attackOnlyActions||0)<1)return {error:'Battlefield Assessment requires 1 general Action.'};
+ const cardIndex=(g.heroHand||[]).findIndex(card=>card.id===cardId&&card.uid===cmd.cardUid);
+ if(typeof cmd.cardUid!=='string'||!cmd.cardUid||cardIndex<0)return {error:'Choose Battlefield Assessment from Aldric’s current hand.'};
+ const origin=heroPosRead3303(g,hero),locationIndex=(g.pool||[]).findIndex(tile=>scoutKit1061.legalPlacements(g,tile,origin).length>0);
+ if(locationIndex<0)return {error:'No unrevealed Location can connect to Aldric’s Location.'};
+ const skipped=g.pool.splice(0,locationIndex),tile=g.pool.shift();
+ (g.heroDiscard??=[]).push(g.heroHand.splice(cardIndex,1)[0]);
+ g.difficultPrepared=false;g.leylineDiscount32517=false;g.nextCardDiscount=0;
+ const pending={kind:'explore',hero,round:turn.round,tile,skipped,origin,label:'Battlefield Assessment',verifiedExplore1061:true,
+  cardReveal1061:{cardId,cardUid:cmd.cardUid,commandId:cmd.id},cardRevealClaim1061:claim};
+ r.explorePending3305[hero]=pending;
+ return {...drawResult3305(pending),resourceChanged:true};
+}
 function placeLocation3305(r,hero,cmd,direct=false,claim){
  const g=gameFromRoom3300(r);let p=r.explorePending3305?.[hero],tile=null,skipped=[],poolIndex=-1;
  const x=Math.trunc(Number(cmd.x)),y=Math.trunc(Number(cmd.y));if(!Number.isFinite(x)||!Number.isFinite(y))return {error:'Invalid placement coordinates.'};
@@ -1640,11 +1661,12 @@ function placeLocation3305(r,hero,cmd,direct=false,claim){
    const skipIds=new Set((Array.isArray(cmd.skippedIds)?cmd.skippedIds:[]).map(String));if(skipIds.size){const keep=[];for(const t of g.pool){if(skipIds.has(exploreCardKey3305(t)))skipped.push(t);else keep.push(t)}g.pool=keep}
  }
  tile.edges=clone3301(cmd.edges||tile.edges||{});tile.enemies=Array.isArray(tile.enemies)?tile.enemies:[];tile.revealingHero33627=hero;tile.revealedRound33627=Number(g.round||1);tile.revealResolved=false;delete tile.firstReveal33627;g.tiles=g.tiles||{};g.tiles[k]=tile;
+ if(p?.cardReveal1061)tile.assessmentReveal1061=true;
  // Placement commits the mandatory Reveal grants in the revealing activation.
  const inspiredReveal=locationQuest33627.grantRevealInspired(g,hero,tile.id);
  const heroChanged=inspiredReveal||locationQuest33627.grantRevealArmor(g,hero,tile.id);
  g.pool=shuffle3305([...(g.pool||[]),...skipped]);delete r.explorePending3305[hero];locationQuest33627.repairLocationPool(g,{pendingByHero:r.explorePending3305});
- if(legalExplore)tomeExplore1061.note(g,hero,r.turnAuthority3300,k,claim);
+ if(legalExplore&&!p?.cardReveal1061)tomeExplore1061.note(g,hero,r.turnAuthority3300,k,claim);
  const caravan=hotfix1067.caravan(g,k,party3300(g).length);if(caravan.changed)ensureEnemyIds3301(g,r);return {changed:true,placed:{tileKey:k,tile:explorationTile3305(tile)},...(heroChanged?{heroChanged}:{}),...(inspiredReveal?{inspiredReveal}:{}),...(caravan.changed||inspiredReveal?{fullStateChanged:true}:{}),...(caravan.changed?{combatChanged:true}:{})};
 }
 function reorderPool3305(r,cmd){
@@ -1890,6 +1912,10 @@ wss.on('connection',ws=>{
    const compassChoice=savedExplore?.[requestedHero]?.[compassExplore1061.privateKey];
    if(compassChoice&&compassChoice.claim!==hashRejoin3321(m.data?.rejoinToken3321)){
     send(ws,{type:'JOIN_DENIED',room:rn,from:'SERVER',data:{reason:'Reconnect from the device that drew the current Location.'}});try{ws.close(4003,'Compass reserved')}catch{};return;
+   }
+   const cardRevealClaim=savedExplore?.[requestedHero]?.cardRevealClaim1061;
+   if(cardRevealClaim&&cardRevealClaim!==hashRejoin3321(m.data?.rejoinToken3321)){
+    send(ws,{type:'JOIN_DENIED',room:rn,from:'SERVER',data:{reason:'Reconnect from the device that played the pending Reveal card.'}});try{ws.close(4003,'Card Reveal reserved')}catch{};return;
    }
    if(reservedRecon){
     let reason;
@@ -2634,6 +2660,11 @@ wss.on('connection',ws=>{
    if(r.processedExplore3305.has(id)){send(ws,{type:'EXPLORATION_COMMAND_ACK',room:rn,from:'SERVER',data:{id,op,duplicate:true,exploration:explorationPublic3305(r)}});return}
    if(hero!==String(ws.role||'')||!party3300(g).includes(hero)){reject('A player may only resolve exploration prompts for their own Hero.');return}
    const claim=hashRejoin3321(ws.rejoinToken3321);
+   const exploring=r.explorePending3305?.[hero],cardReveal=op==='EXPLORE_BATTLEFIELD_ASSESSMENT_1061';
+   if(cardReveal&&exploring?.cardReveal1061?.commandId===id){
+    if(exploring.cardRevealClaim1061!==claim||exploring.cardReveal1061.cardUid!==cmd.cardUid){reject('This Reveal command belongs to another Hero card.');return}
+    send(ws,{type:'EXPLORATION_COMMAND_ACK',room:rn,from:'SERVER',revision:r.revision,data:{id,op,duplicate:true,exploration:explorationPublic3305(r),turn:turnPublic3300(r)}});return;
+   }
    const tomeChoice=op===tomeExplore1061.prefix;
    const tomeReplay=tomeChoice?tomeExplore1061.replay(g,hero,cmd,claim):null;
    if(tomeReplay){
@@ -2643,7 +2674,6 @@ wss.on('connection',ws=>{
    }
    if(!revealReceipt33627&&Number.isFinite(round)&&t&&round!==Number(t.round)){reject(`Round mismatch. Room is on Round ${t.round}.`);return}
    if(!revealReceipt33627&&(t?.resolving||String(g.phase||'')!=='Hero Phase')){reject('Exploration/Search/Encounter commands are only accepted during Hero Phase.');return}
-   const exploring=r.explorePending3305?.[hero];
    const compassChoice=op===compassExplore1061.operation;
    const resumeDraw=((op==='EXPLORE_SCOUT_PICK_1061'&&exploring?.kind===scoutKit1061.kind)||((compassChoice||op==='EXPLORE_PLACE')&&exploring?.verifiedExplore1061))&&
     !t?.turnHero&&t?.started?.[hero]&&!t.passed?.[hero];
@@ -2652,16 +2682,19 @@ wss.on('connection',ws=>{
    if(!revealReceipt33627&&heroDefeated3300(g,hero)){if(t){t.actions[hero]=0;setHeroActions3300(g,hero,0)}reject('Downed Heroes cannot Explore, Search, or resolve Hero-phase exploration actions.');return}
    if(exploring?.kind===scoutKit1061.kind&&op!=='EXPLORE_SCOUT_PICK_1061'){reject('Choose a Location from Scout’s Kit before taking another Exploration Action.');return}
    if((exploring?.scoutKit1061||exploring?.verifiedExplore1061)&&!['EXPLORE_PLACE',compassExplore1061.operation].includes(op)){reject('Place the drawn Location before taking another Exploration Action.');return}
-   if(t?.passed?.[hero]&&['EXPLORE_DRAW','SEARCH_DRAW'].includes(op)){reject('A Hero who has Passed cannot take another Hero Phase Action this round.');return}
-   if(C1058.pending(g)&&['EXPLORE_DRAW','EXPLORE_PLACE','EXPLORE_DIRECT_PLACE','SEARCH_DRAW','ENCOUNTER_RESOLVE'].includes(op)){reject('Resolve the hazard or Quest die first.');return}
-   if(firstVisit1061.blocking(g,hero)&&['EXPLORE_DRAW','SEARCH_DRAW'].includes(op)){reject('Complete your pending First Visit selection.');return}
-   const costsAction33010=(op==='EXPLORE_DRAW')||(op==='SEARCH_DRAW'&&cmd.free!==true);
-   if(healingSummons33627.hasPending(g,hero)&&['EXPLORE_DRAW','EXPLORE_DIRECT_PLACE','SEARCH_DRAW'].includes(op)){reject('Resolve the card movement First Visit before another Exploration Action.');return}
+   if(t?.passed?.[hero]&&(cardReveal||['EXPLORE_DRAW','SEARCH_DRAW'].includes(op))){reject('A Hero who has Passed cannot take another Hero Phase Action this round.');return}
+   if(C1058.pending(g)&&(cardReveal||['EXPLORE_DRAW','EXPLORE_PLACE','EXPLORE_DIRECT_PLACE','SEARCH_DRAW','ENCOUNTER_RESOLVE'].includes(op))){reject('Resolve the hazard or Quest die first.');return}
+   if(firstVisit1061.blocking(g,hero)&&(cardReveal||['EXPLORE_DRAW','SEARCH_DRAW'].includes(op))){reject('Complete your pending First Visit selection.');return}
+   const costsAction33010=cardReveal||op==='EXPLORE_DRAW'||(op==='SEARCH_DRAW'&&cmd.free!==true);
+   if(healingSummons33627.hasPending(g,hero)&&(cardReveal||['EXPLORE_DRAW','EXPLORE_DIRECT_PLACE','SEARCH_DRAW'].includes(op))){reject('Resolve the card movement First Visit before another Exploration Action.');return}
    if(healingSummons33627.passiveChoices(g,hero).length&&['FIRST_VISIT','ENCOUNTER_DRAW'].includes(op)){reject('Resolve the card passive choices before this Location First Visit.');return}
    if(costsAction33010&&Number(t?.actions?.[hero]||0)<1){reject('No Actions remain for this Hero.');return}
    const pendingBefore33010=clone3301(r.explorePending3305?.[hero]||null);
    let result;
-   if(op==='EXPLORE_DRAW'&&Object.hasOwn(cmd,'scoutKitKey1061')){
+   if(cardReveal){
+    if(id.length>200||round!==t.round){reject('The Battlefield Assessment play must match the current Round.');return}
+    result=battlefieldAssessment3305(r,hero,cmd,claim);
+   }else if(op==='EXPLORE_DRAW'&&Object.hasOwn(cmd,'scoutKitKey1061')){
     if(pendingBefore33010||t.pendingByHero?.[hero]){reject('Resolve the current prompt before using Scout’s Kit.');return}
     const draw=scoutKit1061.start(g,hero,t,heroPosRead3303(g,hero),cmd.scoutKitKey1061,claim);
     if(draw.error){reject(draw.error);return}
@@ -2732,7 +2765,7 @@ wss.on('connection',ws=>{
    if(turnChanged33010)broadcastTurn3300(r,rn,{reason:'exploration-action'});
    if(result?.combatChanged)broadcastCombat3301(r,rn,{reason:'encounter-resolve',by:hero});
    // If resolving/cancelling/placing this prompt was the final blocker, immediately re-check the room.
-   if(tomeChoice||['EXPLORE_PLACE','EXPLORE_DIRECT_PLACE','SEARCH_RESOLVE','SEARCH_CANCEL','ENCOUNTER_RESOLVE','FIRST_VISIT'].includes(op))setTimeout(()=>maybeRequestRoundResolution3300(r,rn,'exploration-prompt-cleared'),0);
+   if(tomeChoice||op==='REVEAL_RESOLVE'&&revealTile33627?.assessmentReveal1061||['EXPLORE_PLACE','EXPLORE_DIRECT_PLACE','SEARCH_RESOLVE','SEARCH_CANCEL','ENCOUNTER_RESOLVE','FIRST_VISIT'].includes(op))setTimeout(()=>maybeRequestRoundResolution3300(r,rn,'exploration-prompt-cleared'),0);
    return;
   }
   if(m.type==='REQUEST_CAMPAIGN_AUTH'){restoreClaims3321(r);send(ws,{type:'CAMPAIGN_AUTH_STATE',room:rn,from:'SERVER',data:syncCampaignAuthority3321(r,rn,r.latestState)||null});return}

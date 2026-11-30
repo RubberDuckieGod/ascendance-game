@@ -1524,6 +1524,7 @@ function playAdvancedAldric(c){
   let pick=prompt('Battlefield Assessment — choose:\n1. Draw 2 cards, then discard 1\n2. Reveal one connected unrevealed Location','1');
   if(pick===null)return;
   if(pick==='2'){
+    if(mpMode==='remote'&&mpRoom&&g.campaign?.masterworksDowntime1061===true&&['Q002','Q003'].includes(g.campaign.currentQuest))return window.ascBattlefieldAssessmentReveal1061(c.uid);
     if(!g.pool.some(x=>legal(x,{x:g.hero.x,y:g.hero.y}).length)){log('Battlefield Assessment: no legal unrevealed Location can connect to Aldric. Card was not played.');return}
     g.actions-=c.cost;g.difficultPrepared=false;g.specialLocationReveal={hero:'Aldric',label:'BATTLEFIELD ASSESSMENT'};heroCardRevealLocation('Aldric','Battlefield Assessment');
   }else{
@@ -9523,6 +9524,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
        const sig=`${p.hero}|${cardKey(p.card)}|${p.round}|${p.severity}`;if(lastEncounterSig!==sig){lastEncounterSig=sig;if(p.severityMode==='fixed')log(`ENCOUNTER (${p.source}): ${p.card?.name} uses fixed Severity ${p.severity}. No d6 Severity Roll is made; Severity Roll modifiers do not apply.`);else log(`ENCOUNTER (${p.source}): ${p.card?.name} — room Severity Roll d6 ${p.baseRoll}${p.worldModifier?` ${p.worldModifier>0?'+':''}${p.worldModifier} World Event`:''}${p.forewarned1058?' -1 Forewarned':''} = ${p.severity}.`)}
      }else if(p.kind==='explore'&&(!pLoc||pLoc.roomAuthority3305&&cardKey(pLoc)!==cardKey(p.tile))){
        pLoc=clone(p.tile);pLoc.roomAuthority3305=true;skipLoc=clone(p.skipped||[]);g.pendingExploreHero3257=p.hero;const origin=p.origin||activePos();
+       if(p.cardReveal1061){g.specialLocationReveal={hero:p.hero,label:'Battlefield Assessment'};placeExploreDrawPanel()}
        $('#locDraw').classList.remove('hidden');$('#locName').textContent=`${pLoc.id} — ${pLoc.name}`;$('#placements').innerHTML='';$('#placeInfo').innerHTML=`Terrain: <b>${pLoc.terrain}</b><br>Can Connect To: <b>${(pLoc.can||[]).join('; ')}</b><br>Required Connection: <b>${pLoc.required||'—'}</b><br><span class="good">Room draw restored. Choose where/how to place it.</span>`;$('#locSkipped').textContent=skipLoc.length?'Skipped: '+skipLoc.map(x=>x.name).join(', '):'';
        for(const o of legal(pLoc,origin)){let b=document.createElement('button');b.textContent=`Place ${o.dir} · rotate ${o.r*90}°`;b.onclick=()=>place(o);$('#placements').appendChild(b)}
      }
@@ -9545,6 +9547,16 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
  }
  globalThis.ascExplorationCommand33615=sendCommand;
  globalThis.ascExplorationApply33615=apply;
+ globalThis.ascBattlefieldAssessmentReveal1061=async function(cardUid){
+   if(!verifiedExploreRoom1061()||!remote()||mpRole!=='Aldric'){log('Reconnect and start Aldric’s turn to use Battlefield Assessment.');return false}
+   if(waitingExplore||pLoc||pSearch||pEnc||ownPending())return false;
+   waitingExplore=true;
+   try{
+     const ack=await sendCommand('EXPLORE_BATTLEFIELD_ASSESSMENT_1061',{cardUid});
+     if(!ack||ack.rejected){log(ack?.reason||'The room did not confirm Battlefield Assessment.');return false}
+     return apply(ack.exploration,'battlefield-assessment');
+   }finally{waitingExplore=false}
+ };
  globalThis.ascUseScoutKit1061=async function(hero,itemKey){
    if(!verifiedExploreRoom1061()||!remote()||hero!==mpRole){log('Reconnect and start your Hero’s turn to use Scout’s Kit.');return false}
    if(waitingExplore||pLoc||pSearch||pEnc||ownPending())return false;

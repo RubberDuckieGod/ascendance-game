@@ -451,3 +451,62 @@ test('Compass can follow Scout’s Kit but transfer cannot reuse the same Relic 
  assert.equal(compass.offer(game,borrowed,'Lyra',turn,'receiver'),false);
  assert.ok(compass.offer(game,{...borrowed,round:5},'Lyra',{...turn,round:5},'receiver'));
 });
+
+test('Battlefield Assessment commits its exact Aldric card and normal Reveal from the room deck', {timeout:25000}, async()=>{
+ const dir=await fs.mkdtemp(path.join(os.tmpdir(),'ascendance-assessment-')),players=[];
+ let server;
+ try{
+  const game=fixture(),card={id:'H001-017',uid:'assessment-copy',name:'Battlefield Assessment',cost:1,speed:'Action'};
+  game.campaign.currentQuest='Q003';game.campaign.downtime=false;game.heroHand=[card];
+  game.tiles={'0,0':structuredClone(authored.locations.L000)};
+  game.tiles['0,0'].enemies=[{id:'E001',hp:4,max:4,type:'Raider',name:'Goblin Raider',conditions:[]}];
+  game.pool=['L005','L002','L009','L001','L003','L017','L036','L043'].map(id=>structuredClone(authored.locations[id]));
+  game.inventory.Aldric=['LT136','LT145'].map(id=>({kind:'loot',id,key:`loot:${id}`,qty:1}));
+  await fs.writeFile(path.join(dir,room+'.json'),JSON.stringify({state:{game,adventureStarted32723:true}}));
+  server=await launch(dir);
+  const owner=await connect(server.port,'Aldric'),peer=await connect(server.port,'Lyra');players.push(owner,peer);
+  const request=async(player,type,data,from)=>{
+   const mark=player.send(type,{hero:'Aldric',round:4,questEpoch33626:epoch,...data},from);
+   const reply=await player.wait(mark,packet=>[`${type}_ACK`,`${type}_REJECTED`].includes(packet.type)&&packet.data.id===data.id);
+   return {ok:reply.type===`${type}_ACK`,...reply.data};
+  };
+  const explore=(player,data,from)=>request(player,'EXPLORATION_COMMAND',data,from);
+  assert.ok((await request(owner,'TURN_COMMAND',{id:'claim-assessment',op:'CLAIM_TURN'})).ok);
+  assert.equal((await request(owner,'TURN_COMMAND',{id:'last-assessment',op:'ADJUST_ACTIONS',delta:-2})).turn.actions.Aldric,1);
+  const play={id:'assessment',op:'EXPLORE_BATTLEFIELD_ASSESSMENT_1061',cardUid:card.uid,tileId:'L043',origin:{x:7,y:7},actionCost:0};
+  assert.equal((await explore(peer,play,'Aldric')).ok,false);
+  assert.equal((await explore(owner,{...play,id:'wrong-card',cardUid:'another-copy'})).ok,false);
+  const before=(await owner.state()).data.game;
+  assert.equal(before.actions,1);assert.deepEqual(before.heroHand,[card]);
+  const selected=await explore(owner,play);
+  assert.ok(selected.ok,selected.reason);assert.equal(selected.turn.actions.Aldric,0);
+  assert.equal(selected.result.pending.tile.id,'L002');
+  assert.deepEqual(selected.result.pending.skipped.map(tile=>tile.id),['L005']);
+  assert.equal(selected.exploration.pendingByHero.Aldric[compass.privateKey],undefined);
+  assert.ok(!JSON.stringify(selected).includes('cardRevealClaim1061'));
+  const after=(await owner.state()).data.game;
+  assert.deepEqual(after.heroHand,[]);assert.deepEqual(after.heroDiscard,[card]);
+  assert.deepEqual(after.hero,{x:0,y:0});
+
+  await server.stop();server=await launch(dir);
+  const unauthenticated=await connect(server.port,'Aldric');players.push(unauthenticated);
+  assert.equal(unauthenticated.joined.type,'JOIN_DENIED');
+  const restored=await connect(server.port,'Aldric',owner.token);players.push(restored);
+  assert.equal((await explore(restored,play)).duplicate,true);
+  const placement=scoutKit.legalPlacements(after,authored.locations.L002,{x:0,y:0})[0];
+  assert.equal((await explore(restored,{id:'wrong-location',op:'EXPLORE_PLACE',tileId:'L043',...placement})).ok,false);
+  const placed=await explore(restored,{id:'placed-assessment',op:'EXPLORE_PLACE',tileId:'L002',...placement});
+  assert.ok(placed.ok,placed.reason);assert.equal(placed.turn.actions.Aldric,0);
+  await delay(40);
+  assert.equal((await restored.state()).data.game.roomAuthority3300.turnHero,'Aldric');
+  const revealed=await explore(restored,{id:'reveal-assessment',op:'REVEAL_RESOLVE',tileKey:`${placement.x},${placement.y}`});
+  assert.ok(revealed.ok,revealed.reason);
+  assert.deepEqual(revealed.exploration.tomeOffers1061,[]);
+  const final=(await restored.state()).data.game;
+  assert.ok(Object.values(final.tiles).some(tile=>tile.id==='L002'&&tile.revealResolved));
+  assert.equal(final.passedHeroes32521.Aldric,true);
+  assert.deepEqual(final.heroDiscard,[card]);assert.deepEqual(final.hero,{x:0,y:0});
+ }finally{
+  for(const player of players)player.socket.terminate();await server?.stop();await fs.rm(dir,{recursive:true,force:true});
+ }
+});
