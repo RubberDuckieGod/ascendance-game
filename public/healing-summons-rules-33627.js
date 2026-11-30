@@ -38,7 +38,7 @@ function moveError(g,h,ignoreEngaged=false){const b=body(g,h),c=conditions(g,h),
  if(named(c,'Frozen')||named(c,'Restrained'))return `${h} cannot Move while Frozen or Restrained.`;
  if(named(c,'Rooted')||named(c,'Knocked Down'))return `${h} cannot Move while Rooted or Knocked Down.`;
  if(b.movementEndedRound===g.round||b.locationMovementEndedRound===g.round||(h==='Aldric'&&g.locationMovementEndedRound===g.round))return `${h}'s movement has ended this turn.`;
- if(!ignoreEngaged&&!S.ignoresEngagement(b)&&(t?.enemies||[]).some(e=>Number(e.hp)>0))return `${h} cannot leave while Engaged.`;
+ if(!ignoreEngaged&&!S.ignoresEngagement(b)&&!S.smokeAllowsMove?.(g,t)&&(t?.enemies||[]).some(e=>Number(e.hp)>0))return `${h} cannot leave while Engaged.`;
  return null;
 }
 function miraTargets(g,h,id){

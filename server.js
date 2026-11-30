@@ -336,6 +336,9 @@ function ensureTurnAuthority3300(r){
 }
 function applyTurnAuthorityToGame3300(r,targetState=r.latestState){
  const t=r.turnAuthority3300,g=targetState?.game;if(!t||!g)return;
+ if(t.turnHero&&t.turnHero!==g.roomAuthority3300?.turnHero){
+  for(const hero of party3300(g))if(hero!==t.turnHero)statusRules33627.expireSmoke(g,hero);
+ }
  // While a room resolution token is outstanding, the canonical gameplay snapshot stays
  // in Hero Phase until the designated resolver returns the complete result. This prevents
  // clients from independently entering World Phase.
@@ -1153,6 +1156,7 @@ function mergeCanonicalDowntime33622(r,incoming,{phaseResult=false,freshAttempt=
  // Quest receipts/epochs are server-owned even when an ordinary rules worker
  // returns a snapshot that predates this metadata. Never disable replay guards.
  if(current.questTransitionAuthority33626)next.questTransitionAuthority33626=clone3301(current.questTransitionAuthority33626);else delete next.questTransitionAuthority33626;
+ statusRules33627.preserveSmoke(freshAttempt?null:current,next);
  if(current.worldEventAuthority33627)next.worldEventAuthority33627=clone3301(current.worldEventAuthority33627);else delete next.worldEventAuthority33627;
  if(current.relicShardQuest33612)next.relicShardQuest33612=clone3301(current.relicShardQuest33612);else delete next.relicShardQuest33612;
  for(const field of ['downtimeActivityToken3252','downtimeActivities3252','researchPrep3252']){
@@ -1884,7 +1888,7 @@ wss.on('connection',ws=>{
   }
   if(m.type==='MECHANICS_COMMAND'){
    const cmd=m.data||{},id=String(cmd.id||''),hero=String(cmd.hero||''),g=gameFromRoom3300(r),t=ensureTurnAuthority3300(r),shop1067=cmd.op==='MERCHANT_BUY',fv=cmd.op==='FIRST_VISIT_FEATURE_1061',fvEntry=cmd.op==='CARD_ENTRY_COMPLETE'&&g?.healingEntries33627?.[hero]?.firstVisit1063===true;
-   const damageConsumable1089=cmd.op==='DAMAGE_CONSUMABLE_1089';
+   const damageConsumable1089=cmd.op==='DAMAGE_CONSUMABLE_1089',smokeBomb1061=cmd.op==='SMOKE_BOMB_1061';
    const reject=(reason,details={})=>send(ws,{type:'MECHANICS_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason,...details}});
    if(!id||id.length>200||hero!==ws.role||!party3300(g).includes(hero)){reject('A command id and your own Hero are required.');return}
    if(!r.adventureStarted||!t||t.resolving||(t.phase!=='Hero Phase'&&!(fv&&g.campaign?.downtime))||Number(cmd.round)!==t.round||(!fv&&!fvEntry&&!shop1067&&(t.turnHero!==hero||t.passed[hero]))||heroDefeated3300(g,hero)){reject('Only the living eligible current Hero may use this action during their turn.');return}
@@ -1896,7 +1900,7 @@ wss.on('connection',ws=>{
    if(!fv&&!shop1067&&statusRules33627.has(statusRules33627.body(g,hero),'Stunned')&&!['CARD_ENTRY_COMPLETE','RESOLVE_HEAL_PASSIVE'].includes(cmd.op)){reject('Stunned Heroes cannot perform Actions.');return}
    if(g.mechanics33621?.heroes?.[hero]?.rapidPendingId&&cmd.op!=='FINISH_RAPID'){reject('Finish the pending Rapid Fire action first.');return}
    if(cmd.op==='COMMAND_BONE_SERVANT'&&(resourceRollPending1058(g)||t.pendingByHero?.[hero])){reject('Resolve the current effect before commanding a Servant.');return}
-   if(damageConsumable1089&&(resourceRollPending1058(g)||t.pendingByHero?.[hero]||firstVisit1061.blocking(g,hero))){reject('Resolve the current effect before using this consumable.');return}
+   if((damageConsumable1089||smokeBomb1061)&&(resourceRollPending1058(g)||t.pendingByHero?.[hero]||firstVisit1061.blocking(g,hero))){reject('Resolve the current effect before using this consumable.');return}
    let result;
    if(cmd.op==='EXTRA_TURN')result=beginExtraTurn33621(r,hero,'LT150');
    else if(cmd.op==='FINISH_RAPID'){const ms=mechanics33621.hero(g,hero);if(!ms.rapidPendingId)result={error:'No Rapid Fire action is pending.'};else{delete ms.rapidPendingId;t.pendingByHero[hero]=false;result={finished:true}}}
@@ -1910,6 +1914,8 @@ wss.on('connection',ws=>{
      result=(resourceRollPending1058(g)||t.pendingByHero?.[hero])?{error:'Resolve the current effect before using the Stonebrook objective.'}:locationQuest33627.spendQ001Objective(trial,hero,String(cmd.kind||''));
     }else if(cmd.op==='HEALING_POTION_1082'){
      result=(resourceRollPending1058(g)||t.pendingByHero?.[hero]||firstVisit1061.blocking(g,hero))?{error:'Resolve the current effect before using a Healing Potion.'}:withEnemyRules1074(trial,()=>mechanics33621.useHealingPotion1082(trial,hero,{itemKey:String(cmd.itemKey||''),targetHero:String(cmd.targetHero||''),random:Math.random}));
+    }else if(smokeBomb1061){
+     result=mechanics33621.action(trial,hero,cmd.op,{itemKey:String(cmd.itemKey||'')});
     }else if(cmd.op==='Q002_MOVE_WAGON_1080'){
      result=(resourceRollPending1058(g)||t.pendingByHero?.[hero]||firstVisit1061.blocking(g,hero))?{error:'Resolve the current effect before escorting a Wagon.'}:locationQuest33627.moveQ002Wagon(trial,hero,cmd,{turnHero:t.turnHero});
      if(!result.error&&result.victory){
