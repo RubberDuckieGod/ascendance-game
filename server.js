@@ -16,6 +16,7 @@ const masterworksRemembrance1061=require('./public/masterworks-remembrance-1061.
 const masterworksRecon1061=require('./public/masterworks-recon-1061.js');
 const masterworksReconSetup1061=require('./server/masterworks-recon-setup-1061.js');
 const scoutKit1061=require('./server/scout-kit-explore-1061.js');
+const oldRangerSignal1061=require('./server/old-ranger-signal-1061.js');
 const tomeExplore1061=require('./server/tome-explore-1061.js');
 const compassExplore1061=require('./server/compass-explore-1061.js');
 const commandingView1061=require('./server/commanding-view-1061.js');
@@ -222,6 +223,12 @@ function send(ws,obj){
  ws.send(JSON.stringify(obj,function(key,value){
   if(value?.cardReveal1061?.cardId==='H005-013'&&(obj.from!=='SERVER'||!ws.joinReady||value.hero!==ws.role||value.cardRevealClaim1061!==hashRejoin3321(ws.rejoinToken3321)))return undefined;
   if(key===masterworksRecon1061.key||key===tomeExplore1061.key||key===compassExplore1061.key||key===commandingView1061.key||key===lyraLocationCards1061.caseKey||key===rowanTrailblazer1061.key||key==='cardRevealClaim1061')return undefined;
+  if(value?.kind==='explore'&&value.cardReveal1061?.cardId===oldRangerSignal1061.cardId){
+   if(obj.from!=='SERVER'||!ws.joinReady||value.hero!==ws.role||value.cardRevealClaim1061!==hashRejoin3321(ws.rejoinToken3321)){
+    return {kind:'explore',hero:value.hero,round:value.round};
+   }
+   return {...value,skipped:undefined};
+  }
   if(key!==scoutKit1061.privateKey&&key!==tomeExplore1061.privateKey&&key!==compassExplore1061.privateKey&&key!==commandingView1061.privateKey&&key!==lyraLocationCards1061.choiceKey&&key!==lyraLocationCards1061.caseOfferKey&&key!==rowanTrailblazer1061.privateKey)return value;
   if(key!==scoutKit1061.privateKey&&!['EXPLORATION_STATE','EXPLORATION_COMMAND_ACK','EXPLORATION_COMMAND_REJECTED'].includes(obj.type))return undefined;
   if(obj.from!=='SERVER'||!ws.joinReady||this.hero!==ws.role||value?.claim!==hashRejoin3321(ws.rejoinToken3321))return undefined;
@@ -1676,6 +1683,8 @@ function paidCardReveal3305(r,hero,cmd,claim,card){
 }
 function placeLocation3305(r,hero,cmd,direct=false,claim){
  const g=gameFromRoom3300(r);let p=r.explorePending3305?.[hero],tile=null,skipped=[],poolIndex=-1;
+ const rangerSignal=p?.cardReveal1061?.cardId===oldRangerSignal1061.cardId;
+ if(rangerSignal&&p.cardRevealClaim1061!==claim)return {error:'This Old Ranger Signal Reveal belongs to the searching Hero.'};
  if(p?.[lyraLocationCards1061.choiceKey]&&!p[lyraLocationCards1061.choiceKey].resolved)return {error:'Finish the choices on Lyra’s Hero card before placing the Location.'};
  const x=Math.trunc(Number(cmd.x)),y=Math.trunc(Number(cmd.y));if(!Number.isFinite(x)||!Number.isFinite(y))return {error:'Invalid placement coordinates.'};
  const k=`${x},${y}`;
@@ -1703,7 +1712,8 @@ function placeLocation3305(r,hero,cmd,direct=false,claim){
  g.pool=shuffle3305([...(g.pool||[]),...skipped]);delete r.explorePending3305[hero];locationQuest33627.repairLocationPool(g,{pendingByHero:r.explorePending3305});
  if(legalExplore&&!p?.cardReveal1061)tomeExplore1061.note(g,hero,r.turnAuthority3300,k,claim);
  if(legalExplore)rowanTrailblazer1061.note(g,hero,r.turnAuthority3300,k,claim);
- const caravan=hotfix1067.caravan(g,k,party3300(g).length);if(caravan.changed)ensureEnemyIds3301(g,r);return {changed:true,placed:{tileKey:k,tile:explorationTile3305(tile)},...(heroChanged?{heroChanged}:{}),...(inspiredReveal?{inspiredReveal}:{}),...(caravan.changed||inspiredReveal?{fullStateChanged:true}:{}),...(caravan.changed?{combatChanged:true}:{})};
+ const lootBefore=g.lootDeck?.length,signalReward=rangerSignal?oldRangerSignal1061.reward(g,hero,tile,Math.random):null;
+ const caravan=hotfix1067.caravan(g,k,party3300(g).length);if(caravan.changed)ensureEnemyIds3301(g,r);return {changed:true,placed:{tileKey:k,tile:explorationTile3305(tile)},...(heroChanged?{heroChanged}:{}),...(inspiredReveal?{inspiredReveal}:{}),...(signalReward?{oldRangerReward1061:signalReward}:{}),...(lootBefore!==g.lootDeck?.length?{resourceChanged:true}:{}),...(caravan.changed||inspiredReveal||signalReward?{fullStateChanged:true}:{}),...(caravan.changed?{combatChanged:true}:{})};
 }
 function reorderPool3305(r,cmd){
  const g=gameFromRoom3300(r),ids=(Array.isArray(cmd.order)?cmd.order:[]).map(String),pool=g.pool||[];if(ids.length!==pool.length)return {error:'Pool reorder length mismatch.'};
@@ -1721,13 +1731,26 @@ function drawSearch3305(r,hero,cmd){
  const g=gameFromRoom3300(r);if(r.explorePending3305?.[hero])return {error:'This Hero already has a room-owned prompt pending.'};
  const tileKey=String(cmd.tileKey||''),tile=g.tiles?.[tileKey];if(!tile)return {error:'Search Location is not revealed in the room.'};
  if(mechanics33621.restriction(tile))return {error:'Unlock this Location before Searching.'};
- const consumeSearch=cmd.consumeSearch!==false,searchCount=Math.max(0,Number(tile.searchCount||0)),searchLimit=Math.max(0,Number(tile.searchLimit||0));
+ const verified=scoutKit1061.enabled(g),paid=cmd.free!==true;
+ if(verified&&paid){
+  const eligibility=scoutKit1061.eligibility(g,hero,r.turnAuthority3300,heroPosRead3303(g,hero));
+  if(eligibility)return {error:'Searching requires an unengaged Hero and 1 general Action.'};
+  const origin=heroPosRead3303(g,hero);
+  if(tileKey!==`${origin.x},${origin.y}`)return {error:'Search your Hero’s current Location.'};
+ }
+ const consumeSearch=verified&&paid||cmd.consumeSearch!==false,searchCount=Math.max(0,Number(tile.searchCount||0)),searchLimit=Math.max(0,Number(tile.searchLimit||0));
  if(consumeSearch&&searchCount>=searchLimit)return {error:`${tile.name||'This Location'} has already reached its Search limit (${searchCount}/${searchLimit}).`};
  if(!(g.searchDeck||[]).length&&g.partySearchDiscard1058?.length){g.searchDeck=shuffle3305(g.partySearchDiscard1058);g.partySearchDiscard1058=[];}
  const eligible=new Set((Array.isArray(cmd.eligibleCardIds)?cmd.eligibleCardIds:[]).map(String)),skipped=[];let card=null;
- while((g.searchDeck||[]).length){const c=g.searchDeck.shift();if(eligible.has(exploreCardKey3305(c))){card=c;break}skipped.push(c)}
+ while((g.searchDeck||[]).length){
+  const c=g.searchDeck.shift(),id=exploreCardKey3305(c);
+  const matches=verified&&paid&&(Array.isArray(c.elig)||id===oldRangerSignal1061.cardId)
+   ?oldRangerSignal1061.eligibleSearchCard(c,tile)
+   :eligible.has(id)&&!(verified&&id===oldRangerSignal1061.cardId);
+  if(matches){card=c;break}skipped.push(c);
+ }
  if(!card){g.searchDeck=shuffle3305([...skipped,...(g.searchDeck||[])]);return {changed:true,noEligible:true}}
- const pending={kind:'search',hero,round:Number(g.round||1),tileKey,card:clone3301(card),skipped:clone3301(skipped),free:!!cmd.free,consumeSearch,source:String(cmd.source||'Search')};r.explorePending3305[hero]=pending;return {changed:true,pending:clone3301(pending)};
+ const pending={kind:'search',hero,round:Number(g.round||1),tileKey,card:clone3301(card),skipped:clone3301(skipped),free:!paid,consumeSearch,source:String(cmd.source||'Search')};r.explorePending3305[hero]=pending;return {changed:true,pending:clone3301(pending)};
 }
 // Quest Evidence is awarded by completed Search, never by a client-supplied resource total.
 function awardSearchEvidence1058(g,p,cancel){
@@ -1735,7 +1758,7 @@ function awardSearchEvidence1058(g,p,cancel){
  partyResourceSources1058.migrate(g);
  return partyResourceSources1058.search(g,g.tiles?.[p.tileKey]);
 }
-function finishSearch3305(r,hero,cancel=false,choice1089){
+function finishSearch3305(r,hero,cancel=false,choice1089,claim){
  const g=gameFromRoom3300(r),p=r.explorePending3305?.[hero];if(!p||p.kind!=='search')return {error:'No room-owned Search is pending.'};
  const plan1089=cancel?null:searchReward1089.plan(g,p,choice1089);
  if(plan1089?.error)return plan1089;
@@ -1748,7 +1771,13 @@ function finishSearch3305(r,hero,cancel=false,choice1089){
  const reward1089=plan1089?searchReward1089.apply(g,p,plan1089,{random:Math.random}):null;
  if(reward1089?.gold)r.goldContext1067={source:'Search reward',hero,cardId:p.card.id,detail:p.card.name};
  delete r.explorePending3305[hero];
- return {changed:true,cancelled:cancel,...(reward1089?{searchReward1089:reward1089,resourceChanged:true,fullStateChanged:true}:{}),...(special||suspicion1058.changed?{resourceChanged:true,fullStateChanged:true}:{}),...(merchant?{resourceChanged:true,fullStateChanged:true}:{}),...(evidence1058?.granted?{resourceChanged:true,evidenceGranted1058:evidence1058.granted}:{}),...(killer1058?{combatChanged:true,fullStateChanged:true}:{})};
+ let signalResult;
+ if(!cancel&&p.card.id===oldRangerSignal1061.cardId&&scoutKit1061.enabled(g)){
+  const placement=oldRangerSignal1061.reserve(g,hero,r.turnAuthority3300,heroPosRead3303(g,hero),claim,shuffle3305);
+  if(placement)r.explorePending3305[hero]=placement;
+  signalResult={placement:!!placement};
+ }
+ return {changed:true,cancelled:cancel,...(signalResult?{oldRangerSignal1061:signalResult}:{}),...(reward1089?{searchReward1089:reward1089,resourceChanged:true,fullStateChanged:true}:{}),...(special||suspicion1058.changed?{resourceChanged:true,fullStateChanged:true}:{}),...(merchant?{resourceChanged:true,fullStateChanged:true}:{}),...(evidence1058?.granted?{resourceChanged:true,evidenceGranted1058:evidence1058.granted}:{}),...(killer1058?{combatChanged:true,fullStateChanged:true}:{})};
 }
 function parseFixedSeverity3305(v){if(v===null||v===undefined||v==='')return null;const m=String(v).match(/\d+/);return m?Math.max(1,Number(m[0])):null}
 function drawEncounter3305(r,hero,cmd){
@@ -2817,7 +2846,7 @@ wss.on('connection',ws=>{
    else if(op==='SEARCH_DRAW')result=drawSearch3305(r,hero,cmd);
    else if(op==='LOST_HISTORY_DRAW1058'||op==='RESOURCE_SEARCH_REWARD1058'){if(r.explorePending3305?.[hero])result={error:'Resolve the current Exploration prompt first.'};else{result=op==='LOST_HISTORY_DRAW1058'?C1058.drawTwo(g,hero,String(cmd.tileKey||''),shuffle3305):C1058.directSearch(g,hero,cmd.rewardId,shuffle3305);if(result.pending)r.explorePending3305[hero]=result.pending;if(!result.error)result.resourceChanged=true;}}
    else if(op==='LOST_HISTORY_CHOOSE1058'){result=C1058.chooseSearch(g,r.explorePending3305?.[hero],hero,Number(cmd.index));if(result.pending)r.explorePending3305[hero]=result.pending;if(!result.error)result.resourceChanged=true;}
-   else if(op==='SEARCH_RESOLVE')result=finishSearch3305(r,hero,false,cmd.searchChoice1089);
+   else if(op==='SEARCH_RESOLVE')result=finishSearch3305(r,hero,false,cmd.searchChoice1089,claim);
    else if(op==='SEARCH_CANCEL')result=finishSearch3305(r,hero,true);
    else if(op==='ENCOUNTER_DRAW')result=drawEncounter3305(r,hero,cmd);
    else if(op==='ENCOUNTER_REROLL'||op==='ENCOUNTER_KEEP')result=truePaths33621(r,hero,cmd);

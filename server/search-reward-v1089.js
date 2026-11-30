@@ -11,8 +11,8 @@ function plan(g,p,choice){
  if(!['gold','loot'].includes(choice))return {error:'Choose 20 Gold or one Loot card from the Supply Crate. Refresh an older client before resolving.'};
  return {kind:choice};
 }
-function draw(g,h,t,random,consumableOnly=false){
- const deck=Array.isArray(g.lootDeck)?g.lootDeck:[],tags=new Set(['Exploration',t.terrain,t.type,t.name,...(t.traits||[])].filter(Boolean).map(x=>String(x).toLowerCase()));
+function draw(g,h,t,random,consumableOnly=false,sourceTags=['Exploration',t.terrain,t.type,t.name,...(t.traits||[])]){
+ const deck=Array.isArray(g.lootDeck)?g.lootDeck:[],tags=new Set(sourceTags.filter(Boolean).map(x=>String(x).toLowerCase()));
  const eligible=deck.map((id,index)=>({id,index,def:LOOT[id]})).filter(({def})=>def&&!def.quest&&(consumableOnly?def.category==='Consumable':(def.tags||[]).some(tag=>String(tag).toLowerCase()==='any'||tags.has(String(tag).toLowerCase()))));
  if(!eligible.length)return null;
  const i=Math.max(0,Math.min(eligible.length-1,Math.floor(Number(random())*eligible.length)||0)),{id,index,def}=eligible[i];
@@ -32,4 +32,4 @@ function apply(g,p,choice,{random=Math.random}={}){
  if(t.id==='L036'&&!t.wellStockedCabinUsed){t.wellStockedCabinUsed=true;result.cabinLoot=draw(g,p.hero,t,random,true);messages.push(result.cabinLoot?'Well-Stocked Cabin: '+p.hero+' draws '+LOOT[result.cabinLoot].name+'.':'Well-Stocked Cabin: no Item/Consumable remains.')}
  const log=g.adventureLog??=[];for(const message of messages)log.unshift(message);return result;
 }
-module.exports={plan,apply};
+module.exports={plan,apply,draw};

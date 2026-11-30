@@ -571,6 +571,77 @@ test('Fallen Watchtower Commanding View shows face-down choices and returns one 
  }finally{await contextA.close();await contextB.close();await server.close()}
 });
 
+test('Old Ranger Signal opens a private free Reveal and awards both printed Goblin Encampment draws',async({browser})=>{
+ test.slow();
+ const server=await isolatedServer(),contextA=await browser.newContext(),contextB=await browser.newContext();
+ const code=`MWRANGER${Date.now()}`;
+ try{
+  const a=await contextA.newPage(),b=await contextB.newPage();
+  a.on('dialog',dialog=>dialog.dismiss());
+  await load(a,server);await load(b,server);
+  const save=await a.evaluate(()=>{
+   init('Q002',['Aldric','Lyra']);g.campaign.masterworksDowntime1061=true;
+   g.tiles['1,0']=structuredClone(g.pool.find(tile=>tile.id==='L003'));g.tiles['1,0'].visited=true;g.hero={x:1,y:0};
+   g.pool=['L013','L010','L001','L047'].map(id=>g.pool.find(tile=>tile.id===id));
+   g.searchDeck=[structuredClone(SEARCH.find(card=>card.id==='SD021'))];
+   g.lootDeck=['LT001','LT123','LT001'];g.inventory.Aldric=[];
+   lobbyClose();render();
+   const state=serializableGameState();state.adventureStarted32723=true;state.game.adventureStarted32723=true;return state;
+  });
+  const file=path.join(server.dir,code+'.json');fs.writeFileSync(file,JSON.stringify({room:code,state:save}));
+  await join(a,code,'Aldric');await join(b,code,'Lyra');
+  await a.evaluate(()=>mpSend('TURN_COMMAND',{id:'claim-ranger-signal',op:'CLAIM_TURN',hero:'Aldric',round:g.round}));
+  await a.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Aldric');
+  await a.locator('#search').click();
+  await expect(a.locator('#searchName')).toHaveText('Old Ranger Signal');
+  await a.locator('#resolveSearch').click();
+  await expect(a.locator('#searchDraw')).toBeHidden();
+  const panel=a.locator('#locDraw');
+  await expect(panel.locator('#locName')).toContainText('L010',{timeout:20000});
+  await expect(panel.locator('#placeInfo')).toContainText('Old Ranger Signal · Free Reveal');
+  await expect(b.locator('#locDraw')).toBeHidden();
+  expect(await b.evaluate(()=>ascendance3305().pending.Aldric)).toMatchObject({kind:'explore',hero:'Aldric'});
+  expect(await b.evaluate(()=>ascendance3305().pending.Aldric.tile)).toBeUndefined();
+  await panel.getByRole('button',{name:/^Place /}).first().click();
+  await expect(panel).toBeHidden({timeout:20000});
+  const verify=page=>page.evaluate(()=>({
+   placed:Object.values(g.tiles).some(tile=>tile.id==='L010'&&tile.revealResolved),actions:g.actions,
+   loot:g.inventory.Aldric.find(row=>row.id==='LT001')?.qty,deck:g.lootDeck,position:g.hero,
+   searchCount:g.tiles['1,0'].searchCount,pool:g.pool.map(tile=>tile.id).sort(),
+  }));
+  const expected={placed:true,actions:2,loot:2,deck:['LT123'],position:{x:1,y:0},searchCount:1,pool:['L001','L013','L047']};
+  await expect.poll(()=>verify(a),{timeout:20000}).toEqual(expected);
+  await expect.poll(()=>verify(b),{timeout:20000}).toEqual(expected);
+ }finally{await contextA.close();await contextB.close();await server.close()}
+});
+
+test('Solo Old Ranger Signal does not award Loot for the Goblin Camp being searched',async({browser})=>{
+ const server=await isolatedServer(),context=await browser.newContext();
+ try{
+  const page=await context.newPage();page.on('dialog',dialog=>dialog.dismiss());await load(page,server);
+  await page.evaluate(()=>{
+   init('Q002',['Aldric','Lyra']);g.campaign.masterworksDowntime1061=true;
+   g.tiles['1,0']=structuredClone(g.pool.find(tile=>tile.id==='L010'));g.tiles['1,0'].visited=true;g.hero={x:1,y:0};
+   g.pool=['L013','L001','L047'].map(id=>g.pool.find(tile=>tile.id===id));
+   g.searchDeck=[structuredClone(SEARCH.find(card=>card.id==='SD021'))];
+   g.lootDeck=['LT001'];g.inventory.Aldric=[];
+   lobbyClose();render();
+  });
+  await page.locator('#search').click();
+  await expect(page.locator('#searchName')).toHaveText('Old Ranger Signal');
+  await page.locator('#resolveSearch').click();
+  const panel=page.locator('#locDraw');
+  await expect(panel.locator('#locName')).toContainText('L001');
+  await panel.getByRole('button',{name:/^Place /}).first().click();
+  await expect(panel).toBeHidden();
+  expect(await page.evaluate(()=>({
+   placed:Object.values(g.tiles).some(tile=>tile.id==='L001'&&tile.revealResolved),actions:g.actions,
+   loot:g.inventory.Aldric,deck:g.lootDeck,position:g.hero,
+   searchCount:g.tiles['1,0'].searchCount,pool:g.pool.map(tile=>tile.id).sort(),
+  }))).toEqual({placed:true,actions:2,loot:[],deck:['LT001'],position:{x:1,y:0},searchCount:1,pool:['L013','L047']});
+ }finally{await context.close();await server.close()}
+});
+
 test('Lyra’s Stealth cards use the room hand, Encounter order and a second Case the Area placement',async({browser})=>{
  test.slow();
  const server=await isolatedServer(),contextA=await browser.newContext(),contextB=await browser.newContext();

@@ -1821,7 +1821,7 @@ function lootEligible(card,source){
 }
 function drawLootForHero(hero,source={}){
  ensureLootState();
- let pos=heroPos(hero),t=g.tiles[key(pos.x,pos.y)];
+ let pos=heroPos(hero),t=source.tile||g.tiles[key(pos.x,pos.y)];
  let tags=[...(source.tags||[]),'Exploration',t?.terrain,t?.type,t?.name,...(t?.traits||[])].filter(Boolean);
  let eligible=g.lootDeck.filter(id=>lootEligible(lootById(id),{tags}));
  if(!eligible.length)eligible=g.lootDeck.filter(id=>{let c=lootById(id);return c&&!c.quest&&(c.tags||[]).includes('Any')});
@@ -4175,7 +4175,7 @@ function searchResolveWorkbook(state,c,t){let h=state.hero,id=c.id,trigger=null;
  case'SD001':drawLootForHero(h,{tags:['Exploration']});break;case'SD002':g.gold+=15;break;
  case'SD003':drawLootForHero(h,{tags:['Exploration']});if(!searchDiscardHeroCard(h)){g.gold=Math.max(0,g.gold-5);log('Abandoned Pack: no Hero card to discard; lose 5 Gold.')}break;
  case'SD004':if(confirm('Old Supply Crate: OK = gain 20 Gold; Cancel = draw 1 Loot card.'))g.gold+=20;else drawLootForHero(h,{tags:['Exploration']});break;
- case'SD005':case'SD006':case'SD021':case'SD032':case'SD079':case'SD096':searchRevealNote(c);if(id==='SD021'&&/Goblin Structure|Goblin Camp|Fortress/i.test(t?.terrain+' '+(t?.traits||[]).join(' ')))drawLootForHero(h,{tags:['Exploration']});break;
+ case'SD005':case'SD006':case'SD021':case'SD032':case'SD079':case'SD096':searchRevealNote(c);break;
  case'SD007':g.gold+=30;drawLootForHero(h,{tags:['Exploration']});break;case'SD008':searchHeal(h,1,c.name);drawLootForHero(h,{tags:['Exploration']});break;
  case'SD009':{let e=searchDrawEquipment(h);if(e&&!['Common','Uncommon'].includes(e.rarity)){removeInventoryEntry(h,`equipment:${e.id}`);g.equipmentDecks[e.rarity].push(e.id);g.gold+=25;log('Lost Weapon Bundle: high-rarity Equipment returned; +25 Gold.')}}break;
  case'SD010':searchLookExploration(2);break;case'SD011':g.gold+=10;drawLootForHero(h,{tags:['Exploration']});break;
@@ -4765,11 +4765,9 @@ const _encounterCompletion3255=encounterCompletion320;encounterCompletion320=fun
 const _merchantAccess3255=merchantAccess;merchantAccess=function(hero){let t=currentLocationForHero(hero);if(t?.id==='L047'&&livingEnemies(t).length===0)return {ok:true,name:'Merchant Caravan',rarities:['Common','Uncommon','Rare'],source:'Traveling Merchant',freeItem:false,discount:0};return _merchantAccess3255(hero)};
 
 // SD080 Lost Merchant opens the Merchant screen at the Search Location with its printed 10 Gold discount.
-const _searchResolveWorkbook3255=searchResolveWorkbook;searchResolveWorkbook=function(state,c,t){let out=_searchResolveWorkbook3255(state,c,t);if(c?.id==='SD080'){g.activeMerchant={name:'Lost Merchant',locationKey:key(state.x,state.y),rarities:['Common'],discount:10,discountUsed:false,freeItem:false,severity:0};log('Lost Merchant: Common Item/Equipment merchant access opened here; next purchase costs 10 Gold less.')}if(c?.id==='SD021'){g.freeExplore3255={hero:state.hero};log('Old Ranger Signal: after this Search closes, reveal/place 1 connected Location without spending an Action.')}return out};
+const _searchResolveWorkbook3255=searchResolveWorkbook;searchResolveWorkbook=function(state,c,t){let out=_searchResolveWorkbook3255(state,c,t);if(c?.id==='SD080'){g.activeMerchant={name:'Lost Merchant',locationKey:key(state.x,state.y),rarities:['Common'],discount:10,discountUsed:false,freeItem:false,severity:0};log('Lost Merchant: Common Item/Equipment merchant access opened here; next purchase costs 10 Gold less.')}return out};
 
-// Implement SD021 through the existing Explore placement system without charging an Action.
-const _spendActiveAction3255=spendActiveAction;spendActiveAction=function(n=1){if(g.freeExploreBypass3255){g.freeExploreBypass3255=false;return}return _spendActiveAction3255(n)};
-const _resolveSearch3255=resolveSearch;resolveSearch=function(){let card=pSearch?.card,hero=pSearch?.hero;_resolveSearch3255();rebindResolutionButtons3255();if(card?.id==='SD021'&&g.freeExplore3255){g.freeExplore3255=null;setTimeout(()=>{if(pSearch||pEnc||pLoc)return;let old=g.activeHero;if(!(mpConnected&&mpConnected()&&mpMode==='remote'))g.activeHero=hero;g.freeExploreBypass3255=true;explore();if(!(mpConnected&&mpConnected()&&mpMode==='remote'))g.activeHero=old},0)}};
+const _resolveSearch3255=resolveSearch;resolveSearch=function(){const result=_resolveSearch3255.apply(this,arguments);rebindResolutionButtons3255();return result};
 
 // Stinging Swarm's recovery lock is enforced through the end of the current round/turn window.
 const _searchHeal3255=searchHeal;searchHeal=function(h,n,label='Search'){let st=searchHeroState(h);if(st?.noHealUntilTurnEnd||st?.noHealUntilRound===g.round){log(`${label}: ${heroDisplayName(h)} cannot recover Health until the end of their turn (Stinging Swarm).`);return 0}return _searchHeal3255(h,n,label)};
@@ -6448,14 +6446,16 @@ extraEnemyEntryReactionWindow=async function(en,p){let t=p?.t||g.tiles[key(p.x,p
     if(!isPartyHero(hero)||heroDefeated(hero)){log('Old Ranger Signal: the searching Hero cannot reveal a Location while Downed.');return}
     const origin=heroPos(hero);
     const valid=g.pool.filter(t=>legal(t,origin).length);
-    if(!valid.length){log('Old Ranger Signal: no Location in the pool has a legal connected placement from this Location.');render();return}
+    if(!valid.length){if(g.pool.length>1)shuffle(g.pool);log('Old Ranger Signal: no Location in the pool has a legal connected placement from this Location.');render();return}
     skipLoc=[];
+    $('#locSkipped').textContent='';
     let t=g.pool.shift();
     while(t){
       const placements=legal(t,origin);
       if(placements.length){
         pLoc=t;
         g.pendingExploreHero3257=hero;
+        g.specialLocationReveal={hero,label:'Old Ranger Signal'};
         g.oldRangerSignalReveal32562=true;
         $('#locDraw').classList.remove('hidden');
         $('#locName').textContent=`${t.id} — ${t.name}`;
@@ -6467,7 +6467,6 @@ extraEnemyEntryReactionWindow=async function(en,p){let t=p?.t||g.tiles[key(p.x,p
         return;
       }
       skipLoc.push(t);
-      log(`Old Ranger Signal: ${t.name} has no legal placement here; temporarily set aside.`);
       t=g.pool.shift();
     }
     g.pool=shuffle(skipLoc);skipLoc=[];
@@ -6482,26 +6481,27 @@ extraEnemyEntryReactionWindow=async function(en,p){let t=p?.t||g.tiles[key(p.x,p
     const card=pSearch?.card,hero=pSearch?.hero;
     if(card?.id!=='SD021')return rs32562.apply(this,arguments);
 
-    // Prevent the older 3.25.5 wrapper from also trying its blocked explore() route.
-    const pending=g.freeExplore3255;
-    g.freeExplore3255=null;
     const r=rs32562.apply(this,arguments);
-    g.freeExplore3255=null;
     setTimeout(()=>{
       if(pSearch||pEnc||pLoc)return;
-      oldRangerReveal32562(hero||pending?.hero);
+      oldRangerReveal32562(hero);
     },0);
     return r;
   };
 
-  // A successful free placement must never leave an action-bypass flag armed.
   const place32562=place;
   place=function(o){
     const wasOld=!!g.oldRangerSignalReveal32562;
+    const selected=pLoc,hero=g.pendingExploreHero3257,hadSkipped=!!skipLoc.length;
     const r=place32562.apply(this,arguments);
-    if(wasOld){
+    if(!wasOld||!selected)return r;
+    const revealed=g.tiles[key(o.x,o.y)];
+    if(revealed===selected){
       g.oldRangerSignalReveal32562=false;
-      g.freeExploreBypass3255=false;
+      if([revealed.terrain,revealed.type,revealed.name,...(revealed.traits||[])].some(term=>/^(Goblin Structure|Goblin Camp|Fortress)$/i.test(String(term||'').trim()))){
+        drawLootForHero(hero,{tile:revealed});
+      }
+      if(mpMode!=='remote'&&!hadSkipped&&g.pool.length>1)shuffle(g.pool);
       log('Old Ranger Signal: connected Location revealed and placed. 0 Actions spent.');
       render();mpScheduleState();
     }
@@ -9611,9 +9611,9 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
  function clearOwnedUiIfServerCleared(){
    const p=ownPending();
    if(p?.kind!=='scoutKit1061'&&scoutPromptToken){scoutPromptToken=null;$('#locDraw')?.classList.add('hidden')}
+   if((!p||p.cardReveal1061?.cardId==='SD021')&&pSearch?.roomAuthority3305){pSearch=null;skipSearch=[];$('#searchDraw')?.classList.add('hidden')}
    if(!p){
      if(pLoc?.roomAuthority3305){pLoc=null;skipLoc=[];g.pendingExploreHero3257=null;$('#locDraw')?.classList.add('hidden')}
-     if(pSearch?.roomAuthority3305){pSearch=null;skipSearch=[];$('#searchDraw')?.classList.add('hidden')}
    }
    // A serialized STATE may contain another client's transient waiting panel.
    // Only the local in-flight request can retain a cardless waiting placeholder.
@@ -9638,7 +9638,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
      }else if(p.kind==='explore'&&(!pLoc||pLoc.roomAuthority3305&&cardKey(pLoc)!==cardKey(p.tile))){
        pLoc=clone(p.tile);pLoc.roomAuthority3305=true;skipLoc=clone(p.skipped||[]);g.pendingExploreHero3257=p.hero;const origin=p.origin||activePos();
        if(p.cardReveal1061){g.specialLocationReveal={hero:p.hero,label:p.label};placeExploreDrawPanel()}
-       $('#locDraw').classList.remove('hidden');$('#locName').textContent=`${pLoc.id} — ${pLoc.name}`;$('#placements').innerHTML='';$('#placeInfo').innerHTML=`Terrain: <b>${pLoc.terrain}</b><br>Can Connect To: <b>${(pLoc.can||[]).join('; ')}</b><br>Required Connection: <b>${pLoc.required||'—'}</b><br><span class="good">Room draw restored. Choose where/how to place it.</span>`;$('#locSkipped').textContent=skipLoc.length?'Skipped: '+skipLoc.map(x=>x.name).join(', '):'';
+       $('#locDraw').classList.remove('hidden');$('#locName').textContent=`${pLoc.id} — ${pLoc.name}`;$('#placements').innerHTML='';$('#placeInfo').innerHTML=`Terrain: <b>${pLoc.terrain}</b><br>Can Connect To: <b>${(pLoc.can||[]).join('; ')}</b><br>Required Connection: <b>${pLoc.required||'—'}</b><br><span class="good">${p.cardReveal1061?.cardId==='SD021'?'Old Ranger Signal · Free Reveal.':'Room draw restored.'} Choose where/how to place it.</span>`;$('#locSkipped').textContent=skipLoc.length?'Skipped: '+skipLoc.map(x=>x.name).join(', '):'';
        for(const o of legal(pLoc,origin)){let b=document.createElement('button');b.textContent=`Place ${o.dir} · rotate ${o.r*90}°`;b.onclick=()=>place(o);$('#placements').appendChild(b)}
      }
      if(p.kind==='explore')renderCompass1061(p);
@@ -9729,9 +9729,20 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
  };
  const placeBefore=window.place;
  window.place=async function(o){
+   if(!remote()&&mpMode==='remote'&&ownPending()?.cardReveal1061?.cardId==='SD021'){
+     log('Reconnect to the room before placing the Old Ranger Signal Location.');return false;
+   }
    if(!remote())return placeBefore.apply(this,arguments);if(!pLoc)return;const savedTile=clone(pLoc),savedSkip=clone(skipLoc||[]),p=ownPending(),standard=p?.kind==='explore'&&cardKey(p.tile)===cardKey(savedTile),op=standard?'EXPLORE_PLACE':'EXPLORE_DIRECT_PLACE';
    const ack=await sendCommand(op,{tileId:cardKey(savedTile),x:o.x,y:o.y,edges:clone(o.edges||{}),skippedIds:savedSkip.map(cardKey)});if(!ack||ack.rejected){log(`ROOM EXPLORE: placement rejected${ack?.reason?` — ${ack.reason}`:''}.`);return}
-   if(ack.exploration)apply(ack.exploration,'explore-place-ack');pLoc=savedTile;skipLoc=[];const beforeOrder=(g.pool||[]).map(cardKey),out=placeBefore.call(this,o),afterOrder=(g.pool||[]).map(cardKey);
+   if(ack.exploration)apply(ack.exploration,'explore-place-ack');pLoc=savedTile;skipLoc=[];
+   const ranger=ack.result?.oldRangerReward1061;
+   if(ranger?.scatteredSupplies)pLoc.scatteredSuppliesSettled1061=true;
+   const beforeOrder=(g.pool||[]).map(cardKey),out=placeBefore.call(this,o),afterOrder=(g.pool||[]).map(cardKey);
+   if(ranger){
+     if(ack.resource)window.mpHandleMessage({type:'RESOURCE_STATE',room:mpRoom,from:'SERVER',data:ack.resource});
+     const loot=ranger.loot&&lootById(ranger.loot);
+     if(loot)showLootNotice(mpRole+' gained '+loot.name,loot.category+' · '+loot.rarity);
+   }
    if(JSON.stringify(beforeOrder)!==JSON.stringify(afterOrder))sendCommand('EXPLORE_REORDER_POOL',{order:afterOrder},false);return out;
  };
  function eligibleSearch(tile){return (g.searchDeck||[]).filter(c=>valid(c,tile)).map(cardKey)}
@@ -9758,8 +9769,21 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
    log('Search cancelled. Action refunded once by room authority; Search Deck restored and shuffled.');render();return true;
  };
  const resolveSearchBefore=window.resolveSearch;
- let resolvingSupplyCrate1089=false;
+ let resolvingSupplyCrate1089=false,resolvingRangerSignal1061=false;
  window.resolveSearch=async function(){
+   if(verifiedExploreRoom1061()&&mpMode==='remote'&&mpRoom&&pSearch?.card?.id==='SD021'){
+     if(resolvingRangerSignal1061)return false;
+     if(!remote()||!pSearch.roomAuthority3305){log('Reconnect to the room before resolving Old Ranger Signal.');return false}
+     resolvingRangerSignal1061=true;
+     try{
+       const ack=await sendCommand('SEARCH_RESOLVE',{},true);
+       if(!ack||ack.rejected){log(ack?.reason||'The room did not confirm Old Ranger Signal.');if(!ack)sendBefore.call(this,'REQUEST_EXPLORATION_STATE',{});return false}
+       pSearch=null;skipSearch=[];$('#searchDraw').classList.add('hidden');
+       apply(ack.exploration,'old-ranger-signal');
+       if(ack.result?.oldRangerSignal1061?.placement===false)log('Old Ranger Signal: no unrevealed Location can connect here.');
+       return true;
+     }finally{resolvingRangerSignal1061=false}
+   }
    if(!(remote()&&pSearch?.roomAuthority3305))return resolveSearchBefore.apply(this,arguments);
    // SD004 is a complete room-owned transaction, including the printed choice.
    // Never apply the reward a second time after the authoritative acknowledgement.

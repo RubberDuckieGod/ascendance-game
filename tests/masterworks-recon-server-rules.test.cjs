@@ -666,6 +666,103 @@ test('Fallen Watchtower reveals one face-down choice privately, with the deck or
 });
 
 const lyraCards=require('../server/lyra-location-cards-1061.js');
+const oldRangerSignal=require('../server/old-ranger-signal-1061.js');
+test('Old Ranger Signal completes the paid Search and offers the first legal Location only to its owner', {timeout:25000}, async()=>{
+ const dir=await fs.mkdtemp(path.join(os.tmpdir(),'ascendance-old-ranger-')),players=[];
+ let server;
+ try{
+  const game=fixture();game.campaign.currentQuest='Q002';game.campaign.downtime=false;
+  game.hero={x:1,y:0};
+  game.tiles={'0,0':structuredClone(authored.locations.L000),'1,0':structuredClone(authored.locations.L003)};
+  game.pool=['L013','L010','L001','L007','L047'].map(id=>structuredClone(authored.locations[id]));
+  game.searchDeck=[{id:'SD021',name:'Old Ranger Signal',elig:['Forest','Outpost','Hills']}];
+  game.lootDeck=['LT123','LT001','LT001'];
+  await fs.writeFile(path.join(dir,room+'.json'),JSON.stringify({state:{game,adventureStarted32723:true}}));
+  server=await launch(dir);
+  const owner=await connect(server.port,'Aldric'),peer=await connect(server.port,'Lyra');players.push(owner,peer);
+  const request=async(player,type,data,from)=>{
+   const mark=player.send(type,{hero:'Aldric',round:4,questEpoch33626:epoch,...data},from);
+   const reply=await player.wait(mark,packet=>[type+'_ACK',type+'_REJECTED'].includes(packet.type)&&packet.data.id===data.id);
+   return {ok:reply.type===type+'_ACK',...reply.data};
+  };
+  const explore=(player,data,from)=>request(player,'EXPLORATION_COMMAND',data,from);
+  const search={op:'SEARCH_DRAW',tileKey:'1,0',eligibleCardIds:['SD021']};
+  const claim=await request(owner,'TURN_COMMAND',{id:'signal-claim',op:'CLAIM_TURN'});
+  assert.ok(claim.ok,claim.reason);
+  assert.equal((await request(owner,'TURN_COMMAND',{id:'signal-last-action',op:'ADJUST_ACTIONS',delta:-2})).turn.actions.Aldric,1);
+  assert.equal((await explore(owner,{id:'signal-without-search',op:'SEARCH_RESOLVE'})).ok,false);
+  assert.equal((await explore(owner,{...search,id:'signal-remote-tile',tileKey:'0,0'})).ok,false);
+  const free=await explore(owner,{...search,id:'signal-unearned-free',free:true,consumeSearch:false});
+  assert.equal(free.result.noEligible,true);assert.equal(free.turn.actions.Aldric,1);
+  const cancelledDraw=await explore(owner,{...search,id:'signal-draw-cancelled'});
+  assert.equal(cancelledDraw.result.pending.card.id,'SD021');
+  const cancelled=await explore(owner,{id:'signal-cancel',op:'SEARCH_CANCEL'});
+  assert.equal(cancelled.turn.actions.Aldric,1);assert.equal(cancelled.exploration.tiles['1,0'].searchCount,0);
+  assert.deepEqual(cancelled.exploration.pool.map(tile=>tile.id),game.pool.map(tile=>tile.id));
+  const draw=await explore(owner,{...search,id:'signal-draw',eligibleCardIds:[],consumeSearch:false});
+  assert.equal(draw.result.pending.card.id,'SD021');assert.equal(draw.turn.actions.Aldric,0);
+
+  const mark=peer.packets.length;
+  const resolve={id:'signal-resolve',op:'SEARCH_RESOLVE',preferredTileId:'L001'};
+  const signal=await explore(owner,resolve);
+  assert.ok(signal.ok,signal.reason);assert.deepEqual(signal.result.oldRangerSignal1061,{placement:true});
+  assert.equal(signal.exploration.tiles['1,0'].searchCount,1);
+  assert.equal(signal.turn.actions.Aldric,0);
+  const pending=signal.exploration.pendingByHero.Aldric;
+  assert.equal(pending.tile.id,'L010');assert.equal(pending.skipped,undefined);
+  assert.equal(pending.cardRevealClaim1061,undefined);
+  const saved=JSON.parse(await fs.readFile(path.join(dir,room+'.json'),'utf8'));
+  assert.deepEqual(saved.state.explorationAuthority3305.pendingByHero.Aldric.skipped.map(tile=>tile.id),['L013']);
+  const redacted=await peer.wait(mark,packet=>packet.type==='EXPLORATION_STATE'&&packet.data.seq===signal.exploreSeq);
+  assert.deepEqual(redacted.data.pendingByHero.Aldric,{kind:'explore',hero:'Aldric',round:4});
+  assert.deepEqual((await peer.state()).data.explorationAuthority3305.pendingByHero.Aldric,redacted.data.pendingByHero.Aldric);
+  assert.equal((await explore(owner,resolve)).duplicate,true);
+  const placement=scoutKit.legalPlacements(game,authored.locations.L010,game.hero)[0];
+  const place={op:'EXPLORE_PLACE',tileId:'L010',...placement};
+  assert.equal((await explore(peer,{...place,id:'signal-foreign'},'Aldric')).ok,false);
+  assert.equal((await explore(owner,{...place,id:'signal-direct',op:'EXPLORE_DIRECT_PLACE'})).ok,false);
+  assert.equal((await explore(owner,{...place,id:'signal-wrong-tile',tileId:'L001'})).ok,false);
+  assert.equal((await explore(owner,{...place,id:'signal-wrong-place',x:99})).ok,false);
+
+  await server.stop();server=await launch(dir);
+  const wrong=await connect(server.port,'Aldric');players.push(wrong);assert.equal(wrong.joined.type,'JOIN_DENIED');
+  const restored=await connect(server.port,'Aldric',owner.token);players.push(restored);
+  const resume=await restored.wait(restored.send('REQUEST_EXPLORATION_STATE'),packet=>packet.type==='EXPLORATION_STATE');
+  assert.deepEqual(resume.data.pendingByHero.Aldric,pending);
+  const claimed=await explore(restored,{...place,id:'signal-place'});
+  assert.ok(claimed.ok,claimed.reason);assert.equal(claimed.result.placed.tile.id,'L010');
+  assert.deepEqual(claimed.result.oldRangerReward1061,{loot:'LT001',scatteredSupplies:true});
+  assert.deepEqual(claimed.resource.resources.lootDeck,['LT123']);
+  assert.deepEqual(claimed.resource.resources.inventory.Aldric,[{kind:'loot',id:'LT001',key:'loot:LT001',qty:2}]);
+  assert.deepEqual(claimed.exploration.pool.map(tile=>tile.id).sort(),['L001','L007','L013','L047']);
+  assert.equal(claimed.turn.actions.Aldric,0);assert.equal(claimed.exploration.tomeOffers1061.length,0);
+  assert.equal((await explore(restored,{...place,id:'signal-place'})).duplicate,true);
+  assert.equal((await explore(restored,{...place,id:'signal-retry-place'})).ok,false);
+  const placedKey=claimed.result.placed.tileKey;
+  assert.ok((await explore(restored,{id:'signal-reveal',op:'REVEAL_RESOLVE',tileKey:placedKey})).ok);
+  const after=(await restored.state()).data.game;
+  assert.deepEqual(after.hero,game.hero);
+  assert.equal(after.inventory.Aldric[0].qty,2);
+  assert.equal(after.tiles[placedKey].revealResolved,true);
+ }finally{
+  for(const player of players)player.socket.terminate();await server?.stop();await fs.rm(dir,{recursive:true,force:true});
+ }
+});
+
+test('Old Ranger Signal fails cleanly without a connection and uses the newly revealed Location for the Loot check',()=>{
+ const game=fixture();game.tiles={'0,0':structuredClone(authored.locations.L010)};
+ game.lootDeck=['LT123','LT001'];
+ assert.equal(oldRangerSignal.reward(game,'Aldric',authored.locations.L001,()=>0),null);
+ assert.deepEqual(game.lootDeck,['LT123','LT001']);
+ game.pool=['L013','L017'].map(id=>structuredClone(authored.locations[id]));
+ const before=game.pool.map(tile=>tile.id);
+ let shuffles=0;
+ assert.equal(oldRangerSignal.reserve(game,'Aldric',{round:4},game.hero,'claim',pool=>{shuffles++;return pool.slice().reverse()}),null);
+ assert.equal(shuffles,1);assert.deepEqual(game.pool.map(tile=>tile.id),before.reverse());
+ assert.deepEqual(oldRangerSignal.reward(game,'Aldric',authored.locations.L010,()=>0),{loot:null,scatteredSupplies:true});
+ assert.deepEqual(game.lootDeck,['LT123']);assert.equal(game.inventory.Aldric[0].qty,1);
+});
+
 test('Lyra’s Scout Ahead and Case the Area use exact room choices and no additional Explore Actions', {timeout:25000}, async()=>{
  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'ascendance-lyra-reveals-')),players=[];
  let server;

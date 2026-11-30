@@ -183,7 +183,10 @@ function inspectUnrevealed1087(label,filter=()=>true){
   log(label+': inspected '+t.name+'; the tile stays unrevealed in the same position in the pool.');
 }
 const coreReveal1087={
- L010:({tile,hero})=>coreSourceLoot1087(hero,tile,'Scattered Supplies'),
+ L010:({tile,hero})=>{
+  if(tile.scatteredSuppliesSettled1061){delete tile.scatteredSuppliesSettled1061;return}
+  return coreSourceLoot1087(hero,tile,'Scattered Supplies');
+ },
  L012:()=>inspectUnrevealed1087('Sounds Below',t=>sourceTags(t).some(v=>/\b(?:Cave|Mine|Underground)\b/i.test(v))),
  L015:({tile,hero})=>coreSourceLoot1087(hero,tile,'Gnawed Remains'),
  L016:({x,y})=>quietRespite(x,y,'Refreshing Mist'),
