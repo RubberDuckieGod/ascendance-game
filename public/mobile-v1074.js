@@ -115,8 +115,8 @@ function render(){
  const dock=by('ascMobileDock3361'),map=dock?.querySelector('[data-pane="map"]');if(map){map.innerHTML='<span aria-hidden="true">◆</span><br>Location';map.setAttribute('aria-label','Current Location');map.onclick=()=>{viewedHero=null;window.ascMobile3367?.close?.();window.ascMobile3361?.closeDrawers?.();setView('battle')}}
 }
 function install(){
- if(installed)return;installed=true;ensure();
- const prior=window.render;if(typeof prior==='function')window.render=function(){const out=prior.apply(this,arguments);schedule();return out};
+ if(installed)return;installed=true;ensure();window.ascStatusInfo1081?.sync();
+ const prior=window.render;if(typeof prior==='function')window.render=function(){const out=prior.apply(this,arguments);window.ascStatusInfo1081?.sync();schedule();return out};
  for(const id of ['board','phase','status','heroSummaryName','questTitle','heroSummaryStatuses']){const el=by(id);if(el)new MutationObserver(schedule).observe(el,{childList:true,subtree:true,characterData:true})}
  new MutationObserver(schedule).observe(document.body,{attributes:true,attributeFilter:['class','data-asc-adventure-active']});
  const lobby=by('gameLobby');if(lobby){new MutationObserver(schedule).observe(lobby,{attributes:true,attributeFilter:['class','style']});
