@@ -12,7 +12,9 @@ concurrency:
 jobs:
   mechanics:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    # The full 1101+ scenario suite is intentionally serial because its evidence files are shared.
+    # Allow the complete suite to finish; do not skip or relax any evidence gate.
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
