@@ -12,6 +12,8 @@ const clone=v=>v==null?v:JSON.parse(JSON.stringify(v));
 const merchant=()=>dep('./merchant-terrain-rules-33627.js','ascMerchantTerrainRules33627');
 const crafting=()=>dep('./downtime-rules-33622.js','ascDowntimeRules33622');
 const encounterRules=()=>dep('./encounter-deck-rules-33624.js','ascEncounterDeckRules33624');
+const obsidianDeposit='L033:obsidianDeposit';
+const obsidianId='LT040';
 const HUBS=new Set(['L051','L088','L125','L162','L199']);
 const factions={L067:'crownWatch',L068:'archiveSeven',L073:'crownWatch',L075:'lanternConsortium',L088:'forgeCouncil',L089:'forgeCouncil',L091:'deepdelver',L093:'stoneSinger',L126:'eldergroveCircle',L127:'lanternApothecary',L128:'rootwardens',L129:'spiritCourt',L130:'eldergroveCircle',L163:'ashenportAdmiralty',L164:'tidewardens',L165:'freewake',L166:'beaconOrder',L200:'sunspireConcord',L202:'duneWardens',L203:'glasswrights',L204:'firstDawn',L206:'duneWardens'};
 const crisisSites={c4SavedSites:['L126','L127','L129','L130'],c5SavedSites:['L163','L164','L165','L166'],c6SavedSites:['L200','L202','L203','L204']};
@@ -220,14 +222,32 @@ const terminal=g=>!g?.campaign?.currentQuest||g.campaign.campaignEnded||resource
 function store(g){const id=scope(g);if(g.firstVisit1061?.scope!==id)g.firstVisit1061={scope:id,entries:{}};return g.firstVisit1061}
 function rows(g){return g?.firstVisit1061?.scope===scope(g)?g.firstVisit1061.entries||{}:{}}
 function entry(g,k,h,{waiting=false,starting=false,roomEntry=false}={}){
- const t=g?.tiles?.[k],f=catalog[t?.id];
- if(!f?.title||!plans[t.id]||g.campaign?.campaignEnded||(!f.campaign&&terminal(g))||f.campaign&&campaignUsed(g,f.id)||!clear(t)||!live(g,h)||(!roomEntry&&keyOf(g,h)!==k&&!(f.campaign&&g.campaign?.downtime&&k==='0,0')))return false;
+ const t=g?.tiles?.[k],f=catalog[t?.id],post=t?.id==='L033'&&waiting&&!starting&&!depositClosed(g);
+ if(!f?.title||!plans[t.id]||g.campaign?.campaignEnded||(!f.campaign&&terminal(g)&&!post)||f.campaign&&campaignUsed(g,f.id)||!clear(t)||!live(g,h)||(!roomEntry&&keyOf(g,h)!==k&&!(f.campaign&&g.campaign?.downtime&&k==='0,0')))return false;
  // A legacy save with visited=true must never retroactively award a new benefit.
  if(t.visited&&!starting&&!f.campaign)return false;
  const all=store(g).entries;if(all[t.id]&&!(f.campaign&&all[t.id].stage==='expired'))return false;
- all[t.id]={id:t.id,key:k,hero:h,stage:waiting?'waiting':'ready',round:Number(g.round||1),starting:!!starting,arrived:keyOf(g,h)===k};return true
+ const stage=post&&terminal(g)?'expired':waiting?'waiting':'ready';
+ all[t.id]={id:t.id,key:k,hero:h,stage,round:Number(g.round||1),starting:!!starting,arrived:keyOf(g,h)===k};
+ if(post)all[t.id].obsidianDeposit={stage:'waiting'};
+ return true
 }
-function finish(g,k){const t=g?.tiles?.[k],row=rows(g)[t?.id];if(row?.stage==='waiting'){row.stage='ready';return true}return false}
+function finish(g,k,{encounterResolved=true,encounterId,spawned=[]}={}){
+ const t=g?.tiles?.[k],row=rows(g)[t?.id];
+ if(row?.key!==k||row.stage!=='waiting'&&row.obsidianDeposit?.stage!=='waiting')return false;
+ if(row.stage==='waiting')row.stage=terminal(g)&&row.id==='L033'?'expired':'ready';
+ if(row.obsidianDeposit?.stage==='waiting'){
+  if(!encounterResolved||!live(g,row.hero)||keyOf(g,row.hero)!==k)row.obsidianDeposit.stage='expired';
+  else {
+   const active=g.activeEncounter320,origin=active?.origin;
+   const activeHere=origin&&(origin.firstVisitTileKey||origin.x+','+origin.y)===k&&(!encounterId||active.id===encounterId);
+   const encounterToken=activeHere&&active.token||null;
+   const enemyIds=[...new Set(spawned.map(enemy=>enemy.roomEnemyId).filter(Boolean))];
+   row.obsidianDeposit=encounterToken||enemyIds.length?{stage:'combat',encounterToken,enemyIds}:{stage:'ready'};
+  }
+ }
+ return true
+}
 function seed(g){if(!g||terminal(g)||Number(g.round)!==1)return false;const k='0,0',h=here(g,k)[0];return h?entry(g,k,h,{starting:true}):false}
 function log(g,text){g.adventureLog??=[];g.adventureLog.unshift(text);if(g.adventureLog.length>1000)g.adventureLog.length=1000}
 function z(g,h){return resource().zones(g,h)}
@@ -255,6 +275,11 @@ function expireLocation(g){let changed=false;for(const h of g?.partyHeroes||[]){
 function reconcile(g){
  if(!g)return false;let changed=expireLocation(g);if(g.campaign?.downtime&&catalog[g.tiles?.['0,0']?.id]?.campaign){const h=(g.partyHeroes||[]).find(h=>live(g,h));if(h&&entry(g,'0,0',h,{starting:true}))changed=true}
  const rs=rows(g);for(const rec of Object.values(rs)){
+  const deposit=rec.obsidianDeposit;
+  if(deposit&&['waiting','combat','ready'].includes(deposit.stage)){
+   if(depositClosed(g)||!live(g,rec.hero)||g.tiles?.[rec.key]?.id!=='L033'){deposit.stage='expired';changed=true}
+   else if(deposit.stage==='combat'&&!depositCombatActive(g,deposit)){deposit.stage='ready';changed=true}
+  }
   if(['used','expired'].includes(rec.stage))continue;
   if((terminal(g)&&!catalog[rec.id]?.campaign)||g.campaign?.campaignEnded||rec.deferred&&(terminal(g)||Number(g.round)!==1)){rec.stage='expired';delete rec.steps;changed=true;continue}
   if(rec.deferred)continue;
@@ -339,6 +364,74 @@ function available(g,rec,opt,h,env={}){
  }
  return true
 }
+function depositStock(row){
+ return typeof row==='string'||!!row&&!row.sealed&&!row.scripted&&!row.fixed&&Number(row.qty??1)>0;
+}
+function depositClosed(g){
+ const c=g.campaign,victory=c?.afterQuestExplore32920;
+ if(!c?.currentQuest||c.downtime||c.campaignEnded)return true;
+ if(c.questStatus?.[c.currentQuest]==='Completed')return victory?.active!==true||victory.quest!==c.currentQuest;
+ return terminal(g);
+}
+function depositCombatActive(g,deposit){
+ const token=deposit.encounterToken,ids=deposit.enemyIds||[];
+ if(token&&g.activeEncounter320?.token===token)return true;
+ return Object.values(g.tiles||{}).some(tile=>cards(tile.enemies).some(enemy=>Number(enemy.hp)>0&&
+  (token&&enemy.encounterToken===token||ids.includes(enemy.roomEnemyId3301))));
+}
+function obsidianDepositEligible(g,rec,actor){
+ return !!rec&&rec.hero===actor&&g.phase==='Hero Phase'&&!depositClosed(g)&&
+  g.tiles?.[rec.key]?.id==='L033'&&g.tiles[rec.key].visited&&live(g,actor)&&keyOf(g,actor)===rec.key;
+}
+function depositEquipment(g){
+ return Object.entries(g.equipmentDecks||{}).flatMap(([rarity,deck])=>cards(deck).flatMap((row,index)=>{
+  const id=lootId(row),definition=merchant()?.definition(id,'equipment');
+  return depositStock(row)&&definition?.rarity===rarity?[{deck,index,id,rarity}]:[];
+ }));
+}
+function depositObsidian(g,h){
+ const source=exactLootSource(g,'L:'+obsidianId);
+ if(!source||!canCarry(g,h,obsidianId))return null;
+ const index=source.deck.findIndex(row=>lootId(row)===obsidianId&&depositStock(row));
+ return index<0?null:{deck:source.deck,index};
+}
+function takeDepositStock({deck,index}){
+ const row=deck[index];if(typeof row==='object'&&Number(row.qty)>1)row.qty--;else deck.splice(index,1)
+}
+function depositOffer(g,actor,rec=rows(g).L033){
+ if(rec?.obsidianDeposit?.stage!=='ready'||!obsidianDepositEligible(g,rec,actor))return null;
+ const options=[];
+ if(depositEquipment(g).length)options.push({index:0,target:actor,label:'Draw 1 Equipment Card'});
+ options.push({index:1,target:actor,label:'Gain 75 Gold'});
+ if(depositObsidian(g,actor))options.push({index:2,target:actor,label:'Take 1 LT040 Obsidian Chunk'});
+ return {id:obsidianDeposit,locationId:'L033',key:rec.key,stage:'ready',title:catalog.L033.postEncounter.title,
+  description:catalog.L033.postEncounter.description,timing:'postEncounter',required:true,options};
+}
+function collectDeposit(g,actor,cmd,env){
+ const rec=rows(g).L033,offer=depositOffer(g,actor,rec);
+ if(cmd.action!=='choose'||!offer?.options.some(o=>o.index===cmd.option&&o.target===cmd.target)){
+  return {error:'Choose an available Obsidian Deposit reward after resolving the Lava Vent Encounter.'};
+ }
+ let reward;
+ if(cmd.option===0){
+  const stock=depositEquipment(g),roll=Number(rand(env)());
+  if(!Number.isFinite(roll)||roll<0||roll>=1)return {error:'The Equipment draw failed.'};
+  const picked=stock[Math.floor(roll*stock.length)];
+  takeDepositStock(picked);
+  g.inventory??={};(g.inventory[actor]??=[]).push({key:'equipment:'+picked.id,kind:'equipment',id:picked.id,qty:1});
+  reward={equipment:picked.id,rarity:picked.rarity};
+ }else if(cmd.option===1){
+  g.gold=Number(g.gold||0)+75;reward={gold:75};
+ }else{
+  const picked=depositObsidian(g,actor);
+  if(!picked||!addLoot(g,actor,obsidianId))return {error:'No Obsidian Chunk is available to carry.'};
+  takeDepositStock(picked);reward={loot:obsidianId};
+ }
+ rec.obsidianDeposit={stage:'used',hero:actor,option:cmd.option,...reward};
+ const item=reward.equipment?merchant().definition(reward.equipment,'equipment').name:reward.loot?'LT040 Obsidian Chunk':'75 Gold';
+ log(g,'FIRST VISIT — Obsidian Deposit: '+actor+' gains '+item+'.');
+ return {resolved:true,obsidianDeposit:clone(rec.obsidianDeposit)};
+}
 function offers(g,actor,env={}){
  reconcile(g);const out=[];
  for(const rec of Object.values(rows(g))){
@@ -348,6 +441,7 @@ function offers(g,actor,env={}){
   if(catalog[rec.id]?.campaign&&!options.length)continue;
   if((catalog[rec.id].timing==='arrival'&&(rec.hero===actor||rec.starting&&here(g,rec.key).includes(actor)))||catalog[rec.id].timing==='clear'&&siteHere(g,rec).includes(actor))out.push({id:rec.id,key:rec.key,stage:'ready',title:catalog[rec.id].title,description:catalog[rec.id].description,options})
  }
+ const deposit=depositOffer(g,actor);if(deposit)out.push(deposit);
  return out
 }
 function promptFor(rec,kind,options,extra={}){rec.pending={kind,options,...extra};return {pending:clone(rec.pending)}}
@@ -397,6 +491,7 @@ function advance(g,rec,env={}){
 }
 function execute(g,actor,cmd={},env={}){
  reconcile(g);
+ if(cmd.feature===obsidianDeposit)return collectDeposit(g,actor,cmd,env);
  if(cmd.action==='gate')return gateInteract(g,actor,String(cmd.feature||''),env);
  const rec=rows(g)[String(cmd.feature||'')];if(!rec||!ready(g,rec))return {error:'This First Visit feature is not available.'};
  const opt=plans[rec.id]?.[Number(cmd.option)],operation=String(cmd.action||'');
@@ -466,7 +561,11 @@ function execute(g,actor,cmd={},env={}){
  else if(p.kind==='H'){const target=p.options[idx[0]];if(!live(g,target)||keyOf(g,target)!==rec.key)return {error:'The second Hero is no longer here.'};healRules().heal(g,target,p.amount,{random:env.random},rec.owner)}
  rec.steps.shift();delete rec.pending;return advance(g,rec,env)
 }
-function blocking(g,h){return Object.values(rows(g)).some(rec=>rec.stage==='steps'&&(rec.deferred||rec.owner===h)&&ready(g,rec))}
+function blocking(g,h){
+ const rec=rows(g).L033,deposit=rec?.obsidianDeposit;
+ return (obsidianDepositEligible(g,rec,h)&&(deposit?.stage==='ready'||deposit?.stage==='combat'&&!depositCombatActive(g,deposit)))||
+  Object.values(rows(g)).some(row=>row.stage==='steps'&&(row.deferred||row.owner===h)&&ready(g,row));
+}
 function audit(){return {catalog:Object.keys(catalog).length,named:Object.values(catalog).filter(x=>x.title).length,automated:Object.keys(plans).length,referenceOnly:Object.values(catalog).filter(x=>x.title&&!plans[x.id]).map(x=>x.id)}}
 return {catalog,plans,scope,rows,store,entry,finish,seed,setupDeferred,campaignState,campaignUsed,serviceChoices,serviceAvailable,ordinaryChoices,gateOptions,gateNeeded,reconcile,expireReserved,expireLocation,preserve,offers,execute,audit,clear,here,blocking};
 });
