@@ -81,6 +81,34 @@ test('Gathering requires explicit available service access and an exact listed m
  assert.deepEqual(rules.state(g).receipts,[]);
 });
 
+test('ordinary Gathering sites require both completed First Visit and current Hero presence',()=>{
+ const ordinary=[['GS01','L001','LT055'],['GS02','L002','LT041'],['GS03','L018','LT031'],['GS04','L015','LT049'],
+  ['GS05','L056','LT055'],['GS06','L094','LT031'],['GS09','L211','LT031']];
+ for(const [sourceId,id,materialId] of ordinary){
+  const g=fixture();delete g.campaign.serviceAccess;
+  g.hero={x:1,y:0};g.lyra.x=0;g.lyra.y=0;
+  const site={id,revealed:true,enemies:[]};g.tiles={'1,0':site};g.lootDeck=[materialId];
+  const gather=choice(g,{sourceId,materialId,quantity:1});
+  assert.match(rules.gather(g,'Aldric',gather).error,/source is unavailable/,`${id} is revealed but unvisited`);
+  site.visited=true;
+  assert.deepEqual(rules.gatherOptions(g,'Lyra'),[],`${id} is unavailable off-site`);
+  assert.deepEqual(rules.gatherOptions(g,'Aldric').map(option=>option.sourceId),[sourceId]);
+  for(const block of [bad=>{bad.tiles['1,0'].unrevealed=true},bad=>{bad.tiles['1,0'].enemies=[{hp:1}]},
+   bad=>{bad.campaign.serviceAccess={[id]:false}},bad=>{bad.campaign.damagedSites=[id]}]){
+   const blocked=structuredClone(g);block(blocked);const before=structuredClone(blocked);
+   assert.match(rules.gather(blocked,'Aldric',gather).error,/source is unavailable/);
+   assert.deepEqual(blocked,before);
+  }
+  assert.equal(rules.gather(g,'Aldric',gather).quantity,1);
+  assert.deepEqual(g.lootDeck,[]);
+ }
+ for(const [id,materialId] of [['L092','LT063'],['L127','LT055'],['L189','LT031']]){
+  const g=fixture();delete g.campaign.serviceAccess;
+  g.hero={x:0,y:0};g.tiles={'0,0':{id,revealed:true,visited:true,enemies:[]}};g.lootDeck=[materialId];
+  assert.deepEqual(rules.gatherOptions(g,'Aldric'),[],`${id} still requires its existing facility or objective access`);
+ }
+});
+
 test('the live Apothecary Introduction receipt grants GS08 access at a functioning on-board site',()=>{
  const g=fixture(),c=g.campaign;
  c.currentQuest='Q038';c.activeEvent='WE013';c.lastQuestOutcome={quest:'Q038',day:3,outcome:'Completed'};

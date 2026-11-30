@@ -24,6 +24,9 @@ const sources=[
  ['GS09','L211','Ember Wells','Sunscar Expanse',['LT031','LT034','LT035']],
  ['GS10','L189','Leviathan Chainworks','Storm Coast',['LT031','LT032','LT039']],
 ].map(([id,locationId,name,region,materials])=>({id,locationId,name,region,materials}));
+// These workbook resource sites are terrain features. The remaining sites
+// have named facility or objective restrictions and use their own access.
+const onSiteSources=new Set(['L001','L002','L015','L018','L056','L094','L211']);
 const copy=value=>JSON.parse(JSON.stringify(value));
 const completedAttempt=row=>/^Q\d{3}$/.test(String(row?.quest))&&Number.isSafeInteger(Number(row?.day))&&Number(row.day)>0&&['Completed','Failed','Retreated'].includes(row.outcome);
 
@@ -72,17 +75,19 @@ function recordPreparation(g,hero,activity,expectedToken,details={}){
 }
 
 function sourceAvailable(g,hero,source,canGatherAt){
- // A trusted access resolver may authorize regional services away from the board.
- // A map entry or a revealed tile alone does not authorize a service in Downtime.
  const c=g.campaign,id=source.locationId,hasResolver=typeof canGatherAt==='function',services=firstVisit();
  if(c.serviceAccess?.[id]===false)return false;
+ const entry=Object.entries(g.tiles||{}).find(([,tile])=>tile?.id===id);
+ const position=merchant()?.position(g,hero);
+ // The move and completed First Visit are campaign board evidence. A revealed
+ // tile on its own never grants a gathering visit or travel to another region.
+ const onSite=onSiteSources.has(id)&&entry?.[1].visited===true&&position&&entry[0]===`${position.x},${position.y}`;
  // The campaign's Apothecary Introduction receipt records actual access to the
  // authored Downtime service, including when a Hero declines to buy medicine.
  const apothecaryVisited=id==='L127'&&services?.campaignUsed?.(g,id)===true;
- const authorized=hasResolver?canGatherAt(g,hero,copy(source))===true:c.serviceAccess?.[id]===true||apothecaryVisited;
+ const authorized=hasResolver?canGatherAt(g,hero,copy(source))===true:c.serviceAccess?.[id]===true||apothecaryVisited||onSite;
  if(!authorized)return false;
- const entry=Object.entries(g.tiles||{}).find(([,tile])=>tile?.id===source.locationId);
- if(entry)return entry[1].revealed!==false&&services?.serviceAvailable(g,{id,key:entry[0],hero})===true;
+ if(entry)return entry[1].revealed!==false&&!entry[1].unrevealed&&services?.serviceAvailable(g,{id,key:entry[0],hero})===true;
  return hasResolver&&!c.servicesSuspended&&!c.facilityChanges?.[id]?.disabledAll&&![c.disabledServices,c.damagedSites,c.destroyedSites].some(ids=>ids?.includes?.(id));
 }
 
