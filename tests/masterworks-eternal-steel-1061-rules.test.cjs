@@ -24,16 +24,16 @@ function fixture() {
  };
 }
 
-function mount(game, slot) {
+function mount(game, slot, commandSuffix = slot) {
  const actor = 'Aldric', recipeId = 'XR017';
  const quote = forge.previewCraft(game, actor, {recipeId}, options);
  assert.equal(quote.error, undefined);
- const crafted = forge.craft(game, actor, {recipeId, commandId: `forge-${slot}`, reference: quote.reference}, options);
+ const crafted = forge.craft(game, actor, {recipeId, commandId: `forge-${commandSuffix}`, reference: quote.reference}, options);
  assert.equal(crafted.error, undefined);
  const enhancementId = crafted.copy.instanceId;
  const targets = forge.installationOptions(game, actor, enhancementId, options).targets;
  const target = targets.find(candidate => candidate.source === 'equipped' && candidate.slot === slot);
- const mounted = forge.install(game, actor, {enhancementId, commandId: `install-${slot}`, reference: target.reference}, options);
+ const mounted = forge.install(game, actor, {enhancementId, commandId: `install-${commandSuffix}`, reference: target.reference}, options);
  assert.equal(mounted.error, undefined);
  return mounted.receipt.targetId;
 }
@@ -61,6 +61,33 @@ test('XR017 adds exactly two from valid Armor or Shield and requires provenance 
  const shield = equipment.removeEquipped(game, 'Aldric', 'Shield');
  game.inventory.Aldric.push(shield);
  assert.equal(equipment.eternalSteelArmor(game, 'Aldric'), 0, 'carried copies and a matching unenhanced card give no bonus');
+});
+
+test('strip closes the old equipped copy even if its stale metadata reappears', () => {
+ const game = fixture(), instanceId = mount(game, 'Armor');
+ const old = structuredClone(equipment.equippedAt(game, 'Aldric', 'Armor'));
+ const stripped = forge.playerStrip(game, 'Aldric', {commandId:'strip-armor',targetId:instanceId});
+ assert.equal(stripped.error, undefined);
+ assert.equal(game.equipped.Aldric.Armor, old.id);
+ assert.equal(equipment.eternalSteelArmor(game, 'Aldric'), 0);
+ equipment.storeEquipped(game, 'Aldric', 'Armor', 0, old);
+ assert.equal(equipment.eternalSteelArmor(game, 'Aldric'), 0);
+ assert.deepEqual(forge.playerStripChoices(game, 'Aldric'), []);
+
+ equipment.removeEquipped(game, 'Aldric', 'Armor');
+ const next = mount(game, 'Armor', 'new-armor');
+ assert.notEqual(next, instanceId);
+ assert.equal(equipment.eternalSteelArmor(game, 'Aldric'), 2);
+ assert.deepEqual(forge.playerStripChoices(game, 'Aldric').map(choice => choice.targetId), [next]);
+});
+
+test('reusing one enhancement receipt across exact equipment copies grants neither benefit', () => {
+ const game = fixture();
+ mount(game, 'Armor');
+ mount(game, 'Shield');
+ const installs = game.campaign[forge.field].receipts.filter(receipt => receipt.operation === 'install');
+ installs[1].enhancementId = installs[0].enhancementId;
+ assert.equal(equipment.eternalSteelArmor(game, 'Aldric'), 0);
 });
 
 test('the installed instance can pass through Party Stash without changing its immutable Forge provenance', () => {

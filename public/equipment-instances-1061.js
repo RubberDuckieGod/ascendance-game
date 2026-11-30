@@ -134,6 +134,18 @@
   return game?.[field]?.[hero]?.[slotKey(slot, index)];
  }
 
+ function activeMountReceipt(forge, row) {
+  const receipts = array(forge?.receipts);
+  const mount = receipts.filter(receipt => receipt?.targetId === row?.instanceId &&
+   ['install', 'strip'].includes(receipt?.operation)).at(-1);
+  if (mount?.operation !== 'install' || mount.recipeId !== row.attachment?.id || mount.itemId !== row.id) return null;
+  const uses = receipts.filter(receipt => receipt?.operation === 'install' && receipt.enhancementId === mount.enhancementId);
+  if (uses.length !== 1) return null;
+  const source = receipts.find(receipt => receipt?.operation === 'forge' && receipt.recipeId === mount.recipeId &&
+   receipt.copyId === mount.enhancementId && receipt.hero === mount.hero && receipt.sequence < mount.sequence);
+  return source ? mount : null;
+ }
+
  function forgedEquipment(game, hero, recipeId, permits) {
   const campaign = game?.campaign, forge = campaign?.masterworksForge1061;
   if (campaign?.masterworksDowntime1061 !== true || !array(game.partyHeroes).includes(hero) ||
@@ -142,15 +154,11 @@
   if (!equipped.length) return [];
   const copies = collect(game);
   if (!copies) return [];
-  return equipped.filter(([slot, {id, instanceId}]) => {
-   const copy = copies.get(instanceId);
-   if (copy?.hero !== hero || copy.placement !== slot) return false;
-   const mount = forge.receipts.find(receipt => receipt?.operation === 'install' && receipt.recipeId === recipeId &&
-    receipt.targetId === instanceId && receipt.itemId === id);
+  return equipped.filter(([slot, item]) => {
+   const copy = copies.get(item.instanceId);
    // Forge ownership follows the physical item through transfer and Stash
    // recovery. The original installer need not be its current owner.
-   return !!mount && forge.receipts.some(receipt => receipt?.operation === 'forge' && receipt.recipeId === mount.recipeId &&
-    receipt.copyId === mount.enhancementId && receipt.hero === mount.hero && receipt.sequence < mount.sequence);
+   return copy?.hero === hero && copy.placement === slot && !!activeMountReceipt(forge, item);
   }).map(([, item]) => item);
  }
 
@@ -215,6 +223,6 @@
   return row;
  }
 
- return {field, chronoCoreField, isMarked, validCopy, collect, validateTransition, snapshot, apply, equippedAt, eternalSteelArmor,
+ return {field, chronoCoreField, isMarked, validCopy, collect, validateTransition, snapshot, apply, equippedAt, activeMountReceipt, eternalSteelArmor,
   startChronoCore, preserveChronoCore, storeEquipped, removeEquipped, clearHero};
 });

@@ -344,9 +344,7 @@
   const forge = state(game), equipped = instances().collect(game);
   if (!forge || !equipped) return [];
   return [...equipped.values()].filter(({row, hero: owner}) => owner === hero && playerRecipes.includes(row.attachment.id) &&
-   forge.receipts.some(receipt => receipt.operation === 'install' && receipt.targetId === row.instanceId &&
-    receipt.itemId === row.id && receipt.recipeId === row.attachment.id) && !forge.receipts.some(receipt =>
-     receipt.operation === 'strip' && receipt.targetId === row.instanceId)).map(({row, placement}) => ({
+   instances().activeMountReceipt(forge, row)).map(({row, placement}) => ({
    targetId: row.instanceId, itemId: row.id, recipeId: row.attachment.id, placement,
   }));
  }
