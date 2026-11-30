@@ -1822,6 +1822,7 @@ wss.on('connection',ws=>{
   }
   if(m.type==='MECHANICS_COMMAND'){
    const cmd=m.data||{},id=String(cmd.id||''),hero=String(cmd.hero||''),g=gameFromRoom3300(r),t=ensureTurnAuthority3300(r),shop1067=cmd.op==='MERCHANT_BUY',fv=cmd.op==='FIRST_VISIT_FEATURE_1061',fvEntry=cmd.op==='CARD_ENTRY_COMPLETE'&&g?.healingEntries33627?.[hero]?.firstVisit1063===true;
+   const damageConsumable1089=cmd.op==='DAMAGE_CONSUMABLE_1089';
    const reject=(reason,details={})=>send(ws,{type:'MECHANICS_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason,...details}});
    if(!id||id.length>200||hero!==ws.role||!party3300(g).includes(hero)){reject('A command id and your own Hero are required.');return}
    if(!r.adventureStarted||!t||t.resolving||(t.phase!=='Hero Phase'&&!(fv&&g.campaign?.downtime))||Number(cmd.round)!==t.round||(!fv&&!fvEntry&&!shop1067&&(t.turnHero!==hero||t.passed[hero]))||heroDefeated3300(g,hero)){reject('Only the living eligible current Hero may use this action during their turn.');return}
@@ -1833,6 +1834,7 @@ wss.on('connection',ws=>{
    if(!fv&&!shop1067&&statusRules33627.has(statusRules33627.body(g,hero),'Stunned')&&!['CARD_ENTRY_COMPLETE','RESOLVE_HEAL_PASSIVE'].includes(cmd.op)){reject('Stunned Heroes cannot perform Actions.');return}
    if(g.mechanics33621?.heroes?.[hero]?.rapidPendingId&&cmd.op!=='FINISH_RAPID'){reject('Finish the pending Rapid Fire action first.');return}
    if(cmd.op==='COMMAND_BONE_SERVANT'&&(resourceRollPending1058(g)||t.pendingByHero?.[hero])){reject('Resolve the current effect before commanding a Servant.');return}
+   if(damageConsumable1089&&(resourceRollPending1058(g)||t.pendingByHero?.[hero]||firstVisit1061.blocking(g,hero))){reject('Resolve the current effect before using this consumable.');return}
    let result;
    if(cmd.op==='EXTRA_TURN')result=beginExtraTurn33621(r,hero,'LT150');
    else if(cmd.op==='FINISH_RAPID'){const ms=mechanics33621.hero(g,hero);if(!ms.rapidPendingId)result={error:'No Rapid Fire action is pending.'};else{delete ms.rapidPendingId;t.pendingByHero[hero]=false;result={finished:true}}}
@@ -1884,11 +1886,12 @@ wss.on('connection',ws=>{
     }else if(cmd.op==='MOVE_ENCOUNTER_HAZARD'){
      result=resourceRollPending1058(g)?{error:'Resolve the pending hazard first.'}:encounterEffects1070.moveHazard(trial,hero,cmd,{actor:hero,commandId:id,random:Math.random});
      if(!result.error&&result.moved){const [fx,fy]=result.from.split(',').map(Number),[x,y]=result.to.split(',').map(Number);partyResourceSources1058.migrate(trial);partyResourceSources1058.witnessStart(trial,hero,{x:fx,y:fy},{x,y},resourceDie1058);C1058.entry(trial,hero,{x:fx,y:fy},{x,y},resourceDie1058,{forced:false,commandId:id});C1058.escortArrival(trial,hero);if(trial.tiles[result.to]?.visited&&firstVisit1061.catalog[trial.tiles[result.to].id]?.campaign)firstVisit1061.entry(trial,result.to,hero);}
-    }else if(cmd.op==='COMMAND_BONE_SERVANT'){
+    }else if(cmd.op==='COMMAND_BONE_SERVANT'||damageConsumable1089){
      const encounterBefore=encounterCompletion33627.capture(g);
      partyResourceSources1058.migrate(trial);
      const beforeBattles=C1058.battleBefore(trial),beforeEvidence=partyResources1058.balances(trial).evidence;
-     result=withEnemyRules1074(trial,()=>mechanics33621.action(trial,hero,'COMMAND_BONE_SERVANT',{from:cmd.from,to:cmd.to,mode:cmd.mode,enemyId:cmd.enemyId,turnHero:t.turnHero,requireRoomId:true}));
+     const args=damageConsumable1089?{itemKey:String(cmd.itemKey||''),enemyId:String(cmd.enemyId||''),turnHero:t.turnHero,commandId:id}:{from:cmd.from,to:cmd.to,mode:cmd.mode,enemyId:cmd.enemyId,turnHero:t.turnHero,requireRoomId:true};
+     result=withEnemyRules1074(trial,()=>mechanics33621.action(trial,hero,cmd.op,args));
      if(!result.error&&result.killed){
       const applied=[{enemyId:result.enemyId,hpBefore:result.hpBefore,hpAfter:0,tileBefore:result.from,tileAfter:result.from,removed:true}];
       partyResourceSources1058.combat(trial,applied);
@@ -1936,7 +1939,7 @@ wss.on('connection',ws=>{
    saveRoomState(rn,r.latestState);
    for(const peer of r.clients)send(peer,{type:'STATE',room:rn,from:'SERVER',revision:r.revision,data:r.latestState});
    broadcastTurn3300(r,rn,{reason:'mechanics-action'});broadcastResources3310(r,rn);broadcastHero3303(r,rn);if(cmd.op==='COMMAND_BONE_SERVANT'&&result.mode==='damage'||result.fvDamage?.length||result.enemyChanged1074)broadcastCombat3301(r,rn,{reason:'mechanics-enemy-effect',by:hero,locationQuest33627:locationQuest33627.metadata(r.latestState.game)});if(result.pending||result.patchChanged){bumpExplore3305(r);broadcastExploration3305(r,rn)}
-   send(ws,{type:'MECHANICS_COMMAND_ACK',room:rn,from:'SERVER',data:{id,result,turn:turnPublic3300(r)}});announceEnemyActivation1074(r,rn,ws);maybeRequestRoundResolution3300(r,rn,'mechanics-action');return;
+   send(ws,{type:'MECHANICS_COMMAND_ACK',room:rn,from:'SERVER',data:{id,result,turn:turnPublic3300(r)}});announceEnemyActivation1074(r,rn,ws);maybeRequestRoundResolution3300(r,rn,'mechanics-action',damageConsumable1089?hero:null);return;
   }
   if(m.type==='LOBBY_READY'){ws.ready32716=!!m.data?.ready;send(ws,{type:'PARTY_DEBUG',room:rn,from:'SERVER',data:{stage:'LOBBY_READY_RECEIVED',role:ws.role,ready:ws.ready32716,isHost:ws===r.host}});broadcastLobby32716();return}
   if(m.type==='START_ADVENTURE'){

@@ -24,7 +24,7 @@ async function canonical(page){
 }
 async function nativeRoom(browser,url='/',options={}){
  if(url==='/')return isolatedNativeRoom(browser,options);
- const {craftLyra=false,inventoryLyra=false,fixtureItem=null,guestHero='Lyra',victoryFixture=true,injuredAldric=false,dataDir}=options;
+ const {craftLyra=false,inventoryLyra=false,fixtureItem=null,guestHero='Lyra',victoryFixture=true,injuredAldric=false,remainingActions=3,dataDir}=options;
  const contexts=[await browser.newContext(),await browser.newContext()],pages=await Promise.all(contexts.map(c=>c.newPage()));
  const code=`DOWNTIME${Date.now()}${Math.floor(Math.random()*10000)}`,frames=[];
  for(const [i,page]of pages.entries()){
@@ -37,7 +37,7 @@ async function nativeRoom(browser,url='/',options={}){
   // Restore an earned intermediate board through the same real persistence and
   // rejoin path as the passing native lethal-Snare regression. A fresh-lobby
   // START_ADVENTURE can rebuild the opening map and invalidate this fixture.
-  const saved=await pages[0].evaluate(({craftLyra,inventoryLyra,fixtureItem,guestHero,injuredAldric})=>{
+  const saved=await pages[0].evaluate(({craftLyra,inventoryLyra,fixtureItem,guestHero,injuredAldric,remainingActions})=>{
    const party=['Aldric',guestHero];
    init('Q001',party);
    if(craftLyra||inventoryLyra)g.gold=inventoryLyra?500:100;
@@ -50,16 +50,16 @@ async function nativeRoom(browser,url='/',options={}){
    Object.assign(lookout,{edges:{W:true},enemies:[],visited:true,firstVisitTriggered:true,revealResolved:true});
    delete lookout.snare32526;g.tiles['1,0']=lookout;
    Object.assign(q001State(),{captainSpawned:true,lookoutRevealed:true,captainDefeated:false,rescued:2,villagers:2,lost:0,fires:0,resolved:false});
-   const captain=encounterEnemy320('E006');captain.hp=2;origin.enemies.push(captain);
-   g.round=3;g.phase='Hero Phase';g.activeHero='Aldric';g.hero={x:0,y:0};g.actions=3;
+   const captain=enemy('Captain');captain.hp=2;origin.enemies.push(captain);
+   g.round=3;g.phase='Hero Phase';g.activeHero='Aldric';g.hero={x:0,y:0};g.actions=remainingActions;
    if(injuredAldric)g.hp=Math.max(1,Number(g.hp)-4);
    const guest=ascStatusRules33627.body(g,guestHero);guest.x=0;guest.y=0;guest.actions=0;
    lobbyClose();render();
    const save=serializableGameState();save.adventureStarted32723=true;save.game.adventureStarted32723=true;
-   save.game.roomAuthority3300={version:'3.36.21',round:3,phase:'Hero Phase',turnHero:'Aldric',started:{Aldric:true,[guestHero]:false},actions:{Aldric:3,[guestHero]:0},startSeqByHero:{Aldric:1,[guestHero]:0},passed:{Aldric:false,[guestHero]:false},activationSeq:1,seq:4};
+   save.game.roomAuthority3300={version:'3.36.21',round:3,phase:'Hero Phase',turnHero:'Aldric',started:{Aldric:true,[guestHero]:false},actions:{Aldric:remainingActions,[guestHero]:0},startSeqByHero:{Aldric:1,[guestHero]:0},passed:{Aldric:false,[guestHero]:false},activationSeq:1,seq:4};
    save.explorationAuthority3305={version:'3.30.7',seq:1,pendingByHero:{}};
    return save;
-  },{craftLyra,inventoryLyra,fixtureItem,guestHero,injuredAldric});
+  },{craftLyra,inventoryLyra,fixtureItem,guestHero,injuredAldric,remainingActions});
   expect(saved.game.campaign.questStatus.Q001).not.toBe('Completed');
   expect(saved.game.campaign.q001.captainDefeated).toBe(false);
   expect(saved.game.tiles['0,0'].enemies.some(e=>e.name==='Goblin Captain'&&e.hp===2)).toBe(true);
@@ -202,22 +202,25 @@ test('Quest completion guard: synthetic stale and rejected packets release maski
 });
 
 for(const itemId of ['LT016','LT019','LT020'])test(`Quest completion: lethal ${itemId} consumes its item and Action before Q001 rewards on both clients`,async({browser},info)=>{
- test.setTimeout(60000);const r=await isolatedNativeRoom(browser,{fixtureItem:itemId}),host=r.pages[0];
+ const remainingActions=itemId==='LT020'?1:3;
+ test.setTimeout(60000);const r=await isolatedNativeRoom(browser,{fixtureItem:itemId,remainingActions}),host=r.pages[0];
  try{
   await host.evaluate(()=>ascRoomTurn33618.claim());await host.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Aldric');
   // The real consumable must defeat a Captain already in the room ledger.
-  const before=await canonical(host);captainFromCanonical(before);expect(before.inventory.Aldric.find(row=>row.id===itemId)?.qty).toBe(1);
-  const immediate=await host.evaluate(itemId=>{useConsumable('Aldric','loot:'+itemId);return {count:heroInventory('Aldric').filter(row=>row.id===itemId).reduce((n,row)=>n+row.qty,0),actions:heroActionCount('Aldric')}},itemId);
-  expect(immediate).toEqual({count:0,actions:before.actions-1});
+  const before=await canonical(host),captain=captainFromCanonical(before);
+  expect(before.actions).toBe(remainingActions);expect(before.inventory.Aldric.find(row=>row.id===itemId)?.qty).toBe(1);
+  const payment=await host.evaluate(itemId=>useConsumable('Aldric','loot:'+itemId),itemId);
+  expect(payment).toMatchObject({itemId,enemyId:captain.roomEnemyId3301,cost:1,killed:true});
   // Quest completion is room-owned and must arrive on both clients, rather than
   // being inferred from the synchronous local consumable handler.
   for(const page of r.pages)await page.waitForFunction(()=>g.campaign.questStatus.Q001==='Completed');
   for(const page of r.pages)await page.waitForFunction(()=>Object.values(g.campaign.questRewardReceipts33622||{}).some(row=>row.quest==='Q001'));
   const after=await canonical(host);expect(after.gold).toBe(before.gold+75);expect(after.xp.Aldric).toBe(before.xp.Aldric+100);expect(after.xp.Lyra).toBe(before.xp.Lyra+100);expect(after.reputation).toBe(before.reputation+1);
   expect(after.actions).toBe(before.actions-1);expect(after.inventory.Aldric.some(row=>row.id===itemId)).toBe(false);expect(after.equipmentDecks.Common).toEqual(before.equipmentDecks.Common.slice(1));
+  if(remainingActions===1)expect(after.roomAuthority3300.passed.Aldric).toBe(true);
   expect(Object.values(after.tiles).flatMap(tile=>tile.enemies||[]).some(enemy=>enemy.name==='Goblin Captain')).toBe(false);
   for(const page of r.pages){await expect.poll(()=>page.evaluate(()=>g.gold)).toBe(after.gold);await expect.poll(()=>page.evaluate(()=>g.inventory.Aldric)).toEqual(after.inventory.Aldric)}
-  await info.attach('lethal-consumable-cost',{body:JSON.stringify({itemId,immediate,gold:after.gold,actions:after.actions,inventory:after.inventory.Aldric}),contentType:'application/json'});
+  await info.attach('lethal-consumable-cost',{body:JSON.stringify({itemId,payment,gold:after.gold,actions:after.actions,inventory:after.inventory.Aldric}),contentType:'application/json'});
  }finally{await info.attach('isolated-lethal-item-server',{body:r.serverLog(),contentType:'text/plain'});await r.close()}
 });
 
