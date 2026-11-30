@@ -491,3 +491,48 @@ test('Fallen Watchtower Commanding View shows face-down choices and returns one 
   expect(dialogs.filter(text=>text.includes('Commanding View'))).toEqual([]);
  }finally{await contextA.close();await contextB.close();await server.close()}
 });
+
+test('Lyra’s Stealth cards use the room hand, Encounter order and a second Case the Area placement',async({browser})=>{
+ test.slow();
+ const server=await isolatedServer(),contextA=await browser.newContext(),contextB=await browser.newContext();
+ const code=`MWLYRA${Date.now()}`;
+ try{
+  const a=await contextA.newPage(),b=await contextB.newPage();
+  a.on('dialog',dialog=>dialog.type()==='prompt'&&/^(Scout Ahead|Case the Area) — choose:/.test(dialog.message())?dialog.accept('3'):dialog.dismiss());
+  await load(a,server);await load(b,server);
+  const save=await a.evaluate(()=>{
+   init('Q003',['Aldric','Lyra']);g.campaign.masterworksDowntime1061=true;Object.assign(g.lyra,{x:0,y:0,stealth:true});
+   const actual=[...g.lyraHand,...g.lyraDeck];
+   g.lyraHand=['H002-012','H002-019'].map((id,i)=>({...actual.find(card=>card.id===id),uid:`special-${i+1}`}));
+   g.lyraDeck=['H002-001','H002-002','H002-003','H002-004','H002-005','H002-006'].map((id,i)=>({...actual.find(card=>card.id===id),uid:`deal-${i+1}`}));
+   g.pool=['L005','L001','L002','L009','L003','L017','L036','L043'].map(id=>g.pool.find(tile=>tile.id===id));
+   g.encDeck=Array.from({length:4},(_,i)=>({id:`EN00${i+1}`,name:`Encounter ${i+1}`}));
+   lobbyClose();render();
+   const state=serializableGameState();state.adventureStarted32723=true;state.game.adventureStarted32723=true;return state;
+  });
+  const file=path.join(server.dir,code+'.json');fs.writeFileSync(file,JSON.stringify({room:code,state:save}));
+  await join(a,code,'Lyra');await join(b,code,'Aldric');
+  await a.evaluate(()=>mpSend('TURN_COMMAND',{id:'claim-lyra-cards',op:'CLAIM_TURN',hero:'Lyra',round:g.round}));
+  await a.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Lyra');
+  const choice=a.locator('#locDraw'),placement=choice.getByRole('button',{name:/^Place /}).first();
+  await a.locator('#lyraHand').getByRole('button',{name:/Scout Ahead/}).first().click();
+  await expect(choice.locator('#placeInfo')).toContainText('Choose a Hero card to discard.',{timeout:20000});
+  await expect(b.getByRole('button',{name:/^Discard /})).toHaveCount(0);
+  await choice.getByRole('button',{name:/^Discard (?!Case the Area)/}).first().click();
+  await expect(choice.locator('#locName')).toContainText('L001',{timeout:20000});await placement.click();
+  await expect(choice).toBeHidden({timeout:20000});
+  await a.locator('#lyraHand').getByRole('button',{name:/Case the Area/}).first().click();
+  await expect(choice.getByRole('button',{name:'Next: Encounter 3'})).toBeVisible({timeout:20000});
+  for(const number of [3,1,2])await choice.getByRole('button',{name:`Next: Encounter ${number}`}).click();
+  await choice.getByRole('button',{name:'Return Encounters'}).click();
+  await expect(placement).toBeVisible({timeout:20000});await placement.click();
+  await expect(choice.getByRole('button',{name:'Reveal another Location'})).toBeVisible({timeout:20000});
+  await choice.getByRole('button',{name:'Reveal another Location'}).click();
+  await expect(placement).toBeVisible({timeout:20000});await placement.click();
+  await expect(choice).toBeHidden({timeout:20000});
+  await expect.poll(()=>{
+   const g=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+   return {tiles:Object.keys(g.tiles).length,actions:g.lyra.actions,retired:g.lyraDiscard.filter(card=>card.uid.startsWith('special')).map(card=>card.uid),encounters:g.encDeck.map(card=>card.id)};
+  },{timeout:20000}).toEqual({tiles:4,actions:1,retired:['special-1','special-2'],encounters:['EN003','EN001','EN002','EN004']});
+ }finally{await contextA.close();await contextB.close();await server.close()}
+});

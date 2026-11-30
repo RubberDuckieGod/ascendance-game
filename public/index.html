@@ -1120,6 +1120,7 @@ function playLyraCard(c){if(heroDefeated('Lyra')){log('Lyra is Downed and cannot
    let p=prompt(`Scout Ahead — choose:\n1. Reveal one unrevealed Location connected to your Location\n2. Draw 2 cards, then discard 1 card${lyraStealth()?'\n3. Do both (Stealth)':''}`,'2');
    if(p===null)return;
    if(!['1','2','3'].includes(p)||(p==='3'&&!lyraStealth()))return;
+   if(p!=='2'&&mpMode==='remote'&&mpRoom&&g.campaign?.masterworksDowntime1061===true&&['Q002','Q003'].includes(g.campaign.currentQuest))return window.ascLyraLocationReveal1061(c.uid,p==='3'?'both':'reveal');
    if((p==='1'||p==='3')&&!g.pool.some(x=>legal(x,{x:g.lyra.x,y:g.lyra.y}).length)){log('Scout Ahead: no legal unrevealed Location can be connected here. Card was not played.');render();return}
    g.lyra.actions-=c.cost;
    if(p==='2'||p==='3'){
@@ -1138,6 +1139,7 @@ function playLyraCard(c){if(heroDefeated('Lyra')){log('Lyra is Downed and cannot
    let p=prompt(`Case the Area — choose:\n1. Reveal up to 2 connected Locations\n2. Look at the top 3 cards of the Encounter Deck and return them in any order${lyraStealth()?'\n3. Do both (Stealth)':''}`,'2');
    if(p===null)return;
    if(!['1','2','3'].includes(p)||(p==='3'&&!lyraStealth()))return;
+   if(p!=='2'&&mpMode==='remote'&&mpRoom&&g.campaign?.masterworksDowntime1061===true&&['Q002','Q003'].includes(g.campaign.currentQuest))return window.ascLyraLocationReveal1061(c.uid,p==='3'?'both':'reveal');
    if((p==='1'||p==='3')&&!g.pool.some(x=>legal(x,{x:g.lyra.x,y:g.lyra.y}).length)){log('Case the Area: no legal connected Location can be revealed. Card was not played.');render();return}
    g.lyra.actions-=c.cost;
    if(p==='2'||p==='3')reorderTopEncounterCards('Case the Area');
@@ -9413,6 +9415,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
  let scoutPromptToken=null,waitingScoutPick=false,waitingCompass=false;
  let tomePromptSignature='',waitingTomeChoice=false;
  let commandingViewSignature='',waitingCommandingView=false;
+ let lyraChoiceToken='',lyraChoiceSignature='',lyraEncounterOrder=[],waitingLyraChoice=false;
  function remote(){try{return mpMode==='remote'&&mpConnected()&&!!mpRoom&&!!mpJoinReady}catch(_){return false}}
  function clone(v){try{return JSON.parse(JSON.stringify(v))}catch(_){return v}}
  function diag(type,detail={}){try{window.ascDebug3271?.events?.push({t:new Date().toISOString().slice(11,23),dir:'EXPLORE',type,detail,s:window.ascDebug3271.snap()})}catch(_){}}
@@ -9533,6 +9536,50 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
      action('Skip','skip');
    }
  }
+ async function sendLyraChoice1061(op,data){
+   if(waitingLyraChoice||!remote())return false;
+   waitingLyraChoice=true;
+   try{
+     const ack=await sendCommand(op,data);
+     if(!ack||ack.rejected){log(ack?.reason||'The room did not confirm Lyra’s choice.');if(!ack)sendBefore('REQUEST_EXPLORATION_STATE',{});return false}
+     return apply(ack.exploration,'lyra-card-choice');
+   }finally{waitingLyraChoice=false}
+ }
+ function renderLyraChoice1061(prompt,continueOffer){
+   const box=$('#locDraw'),choice=prompt||continueOffer;if(!box)return;
+   if(!choice){
+     if(lyraChoiceToken)box.classList.add('hidden');
+     lyraChoiceToken='';lyraChoiceSignature='';lyraEncounterOrder=[];return;
+   }
+   if(pLoc||pSearch||pEnc)return;
+   if(choice.token!==lyraChoiceToken){lyraChoiceToken=choice.token;lyraEncounterOrder=[]}
+   const signature=JSON.stringify([choice,lyraEncounterOrder]);
+   if(signature===lyraChoiceSignature&&!box.classList.contains('hidden'))return;
+   lyraChoiceSignature=signature;
+   placeExploreDrawPanel();box.classList.remove('hidden');
+   const info=$('#placeInfo'),buttons=$('#placements');buttons.replaceChildren();$('#locSkipped').textContent='';
+   const token=choice.token;
+   function action(label,callback){const button=document.createElement('button');button.textContent=label;button.onclick=callback;buttons.appendChild(button)}
+   const choose=data=>sendLyraChoice1061('EXPLORE_LYRA_CHOICE_1061',{lyraToken1061:token,...data});
+   const continueCase=choice=>sendLyraChoice1061('EXPLORE_LYRA_CASE_CONTINUE_1061',{lyraToken1061:token,choice});
+   if(continueOffer){
+     $('#locName').textContent='Case the Area';info.textContent='Reveal a second connected Location?';
+     action('Reveal another Location',()=>continueCase('reveal'));action('Stop after one Reveal',()=>continueCase('stop'));
+   }else if(prompt.kind==='discard'){
+     $('#locName').textContent='Scout Ahead';info.textContent='Choose a Hero card to discard.';
+     for(const card of prompt.options)action(`Discard ${card.name}`,()=>choose({discardUid:card.uid}));
+   }else{
+     $('#locName').textContent='Case the Area';
+     const selected=lyraEncounterOrder.map(i=>prompt.options.find(card=>card.index===i).name);
+     info.textContent=selected.length?`Return order: ${selected.join(' · ')}`:'Choose the order for the inspected Encounters.';
+     for(const card of prompt.options.filter(card=>!lyraEncounterOrder.includes(card.index))){
+       action(`Next: ${card.name}`,()=>{lyraEncounterOrder.push(card.index);renderLyraChoice1061(prompt,null)});
+     }
+     if(lyraEncounterOrder.length===prompt.options.length)action('Return Encounters',()=>choose({order:lyraEncounterOrder.slice()}));
+     action('Keep Encounter order',()=>choose({order:prompt.options.map(card=>card.index)}));
+     if(lyraEncounterOrder.length)action('Reset order',()=>{lyraEncounterOrder=[];renderLyraChoice1061(prompt,null)});
+   }
+ }
  function clearOwnedUiIfServerCleared(){
    const p=ownPending();
    if(p?.kind!=='scoutKit1061'&&scoutPromptToken){scoutPromptToken=null;$('#locDraw')?.classList.add('hidden')}
@@ -9562,7 +9609,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
        const sig=`${p.hero}|${cardKey(p.card)}|${p.round}|${p.severity}`;if(lastEncounterSig!==sig){lastEncounterSig=sig;if(p.severityMode==='fixed')log(`ENCOUNTER (${p.source}): ${p.card?.name} uses fixed Severity ${p.severity}. No d6 Severity Roll is made; Severity Roll modifiers do not apply.`);else log(`ENCOUNTER (${p.source}): ${p.card?.name} — room Severity Roll d6 ${p.baseRoll}${p.worldModifier?` ${p.worldModifier>0?'+':''}${p.worldModifier} World Event`:''}${p.forewarned1058?' -1 Forewarned':''} = ${p.severity}.`)}
      }else if(p.kind==='explore'&&(!pLoc||pLoc.roomAuthority3305&&cardKey(pLoc)!==cardKey(p.tile))){
        pLoc=clone(p.tile);pLoc.roomAuthority3305=true;skipLoc=clone(p.skipped||[]);g.pendingExploreHero3257=p.hero;const origin=p.origin||activePos();
-       if(p.cardReveal1061){g.specialLocationReveal={hero:p.hero,label:'Battlefield Assessment'};placeExploreDrawPanel()}
+       if(p.cardReveal1061){g.specialLocationReveal={hero:p.hero,label:p.label};placeExploreDrawPanel()}
        $('#locDraw').classList.remove('hidden');$('#locName').textContent=`${pLoc.id} — ${pLoc.name}`;$('#placements').innerHTML='';$('#placeInfo').innerHTML=`Terrain: <b>${pLoc.terrain}</b><br>Can Connect To: <b>${(pLoc.can||[]).join('; ')}</b><br>Required Connection: <b>${pLoc.required||'—'}</b><br><span class="good">Room draw restored. Choose where/how to place it.</span>`;$('#locSkipped').textContent=skipLoc.length?'Skipped: '+skipLoc.map(x=>x.name).join(', '):'';
        for(const o of legal(pLoc,origin)){let b=document.createElement('button');b.textContent=`Place ${o.dir} · rotate ${o.r*90}°`;b.onclick=()=>place(o);$('#placements').appendChild(b)}
      }
@@ -9579,9 +9626,14 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
      roomPending=clone(data.pendingByHero||{});if(Object.hasOwn(data,'firstVisit1061')){if(data.firstVisit1061)g.firstVisit1061=clone(data.firstVisit1061);else delete g.firstVisit1061}
      const tome=data.tomeOffers1061?.find(row=>row.hero===mpRole)?.tomeOffer1061;
      const commandingView=data.commandingViewOffers1061?.find(row=>row.hero===mpRole)?.commandingViewOffer1061;
+     const lyraPrompt=ownPending()?.lyraCardPrompt1061;
+     const lyraContinue=data.lyraCaseOffer1061?.hero===mpRole?data.lyraCaseOffer1061.lyraCasePrompt1061:null;
      if(!tome)renderTome1061(null);
      if(!commandingView)renderCommandingView1061(null);
-     clearOwnedUiIfServerCleared();restorePendingUi();if(commandingView)renderCommandingView1061(commandingView);else if(tome)renderTome1061(tome);
+     if(!lyraPrompt&&!lyraContinue)renderLyraChoice1061(null,null);
+     clearOwnedUiIfServerCleared();
+     if(lyraPrompt||lyraContinue)renderLyraChoice1061(lyraPrompt,lyraContinue);
+     else {restorePendingUi();if(commandingView)renderCommandingView1061(commandingView);else if(tome)renderTome1061(tome)}
      diag('EXPLORATION_STATE_APPLIED_3305',{reason,seq:exploreSeq,round:data.round,pool:g.pool.length,search:g.searchDeck.length,enc:g.encDeck.length,pending:Object.keys(roomPending)});try{render()}catch(_){}return true;
    }catch(e){diag('EXPLORATION_STATE_ERROR_3305',{reason,error:String(e?.stack||e)});return false}
  }
@@ -9596,6 +9648,11 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
      if(!ack||ack.rejected){log(ack?.reason||'The room did not confirm Battlefield Assessment.');return false}
      return apply(ack.exploration,'battlefield-assessment');
    }finally{waitingExplore=false}
+ };
+ globalThis.ascLyraLocationReveal1061=function(cardUid,mode){
+   if(!verifiedExploreRoom1061()||!remote()||mpRole!=='Lyra'){log('Reconnect and start Lyra’s turn to use this Reveal.');return false}
+   if(pLoc||pSearch||pEnc||ownPending())return false;
+   return sendLyraChoice1061('EXPLORE_LYRA_CARD_1061',{cardUid,mode});
  };
  globalThis.ascUseScoutKit1061=async function(hero,itemKey){
    if(!verifiedExploreRoom1061()||!remote()||hero!==mpRole){log('Reconnect and start your Hero’s turn to use Scout’s Kit.');return false}

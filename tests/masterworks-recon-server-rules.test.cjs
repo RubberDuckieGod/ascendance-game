@@ -577,3 +577,98 @@ test('Fallen Watchtower reveals one face-down choice privately, with the deck or
   for(const player of players)player.socket.terminate();await server?.stop();await fs.rm(dir,{recursive:true,force:true});
  }
 });
+
+const lyraCards=require('../server/lyra-location-cards-1061.js');
+test('Lyra’s Scout Ahead and Case the Area use exact room choices and no additional Explore Actions', {timeout:25000}, async()=>{
+ const dir=await fs.mkdtemp(path.join(os.tmpdir(),'ascendance-lyra-reveals-')),players=[];
+ let server;
+ try{
+  const game=fixture();game.campaign.currentQuest='Q003';game.campaign.downtime=false;
+  game.tiles={'0,0':structuredClone(authored.locations.L000)};Object.assign(game.lyra,{x:0,y:0,stealth:true});
+  game.pool=['L005','L001','L002','L009','L003','L017','L036','L043'].map(id=>structuredClone(authored.locations[id]));
+  game.lyraHand=[{id:'H002-012',uid:'scout',name:'Scout Ahead'},{id:'H002-019',uid:'case',name:'Case the Area'}];
+  game.lyraDeck=Array.from({length:6},(_,i)=>({id:'H002-001',uid:`draw-${i+1}`,name:`Draw ${i+1}`}));
+  game.encDeck=Array.from({length:4},(_,i)=>({id:`EN00${i+1}`,name:`Encounter ${i+1}`}));
+  await fs.writeFile(path.join(dir,room+'.json'),JSON.stringify({state:{game,adventureStarted32723:true}}));
+  server=await launch(dir);
+  const peer=await connect(server.port,'Aldric'),owner=await connect(server.port,'Lyra');players.push(peer,owner);
+  const request=async(player,type,data,from)=>{
+   const mark=player.send(type,{hero:'Lyra',round:4,questEpoch33626:epoch,...data},from);
+   const reply=await player.wait(mark,packet=>[`${type}_ACK`,`${type}_REJECTED`].includes(packet.type)&&packet.data.id===data.id);
+   return {ok:reply.type===`${type}_ACK`,...reply.data};
+  };
+  const explore=(player,data,from)=>request(player,'EXPLORATION_COMMAND',data,from);
+  let actions=2;
+  async function place(player,id){
+   const at=player.send('REQUEST_EXPLORATION_STATE');
+   const {data:projection}=await player.wait(at,p=>p.type==='EXPLORATION_STATE');
+   const pending=projection.pendingByHero.Lyra,state=(await player.state()).data.game;
+   const placement=scoutKit.legalPlacements(state,pending.tile,{x:0,y:0})[0];assert.ok(placement);
+   const placed=await explore(player,{id:`place-${id}`,op:'EXPLORE_PLACE',tileId:pending.tile.id,...placement});
+   assert.ok(placed.ok,placed.reason);assert.equal(placed.turn.actions.Lyra,actions);
+   const revealed=await explore(player,{id:`reveal-${id}`,op:'REVEAL_RESOLVE',tileKey:`${placement.x},${placement.y}`});
+   assert.ok(revealed.ok,revealed.reason);return {revealed,pending};
+  }
+  assert.ok((await request(owner,'TURN_COMMAND',{id:'claim-lyra',op:'CLAIM_TURN'})).ok);
+  const scout={id:'play-scout',op:lyraCards.operation,cardUid:'scout',mode:'both',tileId:'L043'};
+  assert.equal((await explore(peer,scout,'Lyra')).ok,false);
+  const drawn=await explore(owner,scout);
+  assert.ok(drawn.ok,drawn.reason);assert.equal(drawn.turn.actions.Lyra,actions);
+  assert.equal(drawn.result.pending.tile.id,'L001');
+  const selection=drawn.exploration.pendingByHero.Lyra[lyraCards.choiceKey];
+  assert.equal(selection.kind,'discard');assert.ok(selection.options.some(card=>card.uid==='draw-3'));
+  assert.ok(!selection.options.some(card=>card.uid==='scout'));
+  assert.ok(!JSON.stringify(peer.packets).includes(selection.token));
+  assert.ok(!JSON.stringify(drawn.result).includes(selection.token));
+  assert.equal((await explore(owner,{id:'skip-scout-discard',op:'EXPLORE_PLACE',tileId:'L001',x:0,y:-1,edges:{S:true}})).ok,false);
+  await server.stop();server=await launch(dir);
+  const restored=await connect(server.port,'Lyra',owner.token);players.push(restored);
+  const discard={op:lyraCards.chooseOperation,lyraToken1061:selection.token,discardUid:'draw-3'};
+  assert.equal((await explore(restored,{...discard,id:'discard-other',discardUid:'scout'})).ok,false);
+  const discarded=await explore(restored,{...discard,id:'discard-drawn'});assert.ok(discarded.ok,discarded.reason);
+  assert.equal(discarded.turn.actions.Lyra,actions);
+  assert.equal((await explore(restored,{...discard,id:'discard-drawn-replay'})).result.duplicate,true);
+  await place(restored,'scout');
+  assert.ok((await request(restored,'TURN_COMMAND',{id:'use-another-action',op:'ADJUST_ACTIONS',delta:-1})).ok);
+  actions=0;
+  const casePlay=await explore(restored,{id:'play-case',op:lyraCards.operation,cardUid:'case',mode:'both'});
+  assert.ok(casePlay.ok,casePlay.reason);assert.equal(casePlay.turn.actions.Lyra,actions);
+  const encounter=casePlay.exploration.pendingByHero.Lyra[lyraCards.choiceKey];
+  assert.equal(encounter.kind,'encounter');assert.deepEqual(encounter.options.map(card=>card.id),['EN001','EN002','EN003']);
+  const returnEncounters={op:lyraCards.chooseOperation,lyraToken1061:encounter.token,order:[2,0,1]};
+  assert.equal((await explore(restored,{...returnEncounters,id:'duplicate-encounter-slot',order:[2,2,1]})).ok,false);
+  const returned=await explore(restored,{...returnEncounters,id:'return-top-three'});
+  assert.ok(returned.ok,returned.reason);assert.deepEqual(returned.exploration.encDeck.map(card=>card.id),['EN003','EN001','EN002','EN004']);
+  const first=await place(restored,'case-first');
+  const continuation=first.revealed.exploration.lyraCaseOffer1061[lyraCards.caseOfferKey];assert.ok(continuation?.token);
+  const again=await explore(restored,{id:'case-second',op:lyraCards.continueOperation,choice:'reveal',lyraToken1061:continuation.token});
+  assert.ok(again.ok,again.reason);assert.equal(again.turn.actions.Lyra,0);
+  const replay=await explore(restored,{id:'case-second-replay',op:lyraCards.continueOperation,choice:'reveal',lyraToken1061:continuation.token});
+  assert.equal(replay.result.duplicate,true);
+  const second=await place(restored,'case-second');assert.equal(second.revealed.exploration.lyraCaseOffer1061,null);
+  assert.notEqual(first.pending.tile.id,second.pending.tile.id);
+  const final=(await restored.state()).data.game;
+  assert.deepEqual(final.lyraDiscard.map(card=>card.uid),['scout','draw-3','case']);
+  assert.deepEqual({x:final.lyra.x,y:final.lyra.y},{x:0,y:0});
+  assert.equal(Object.keys(final.tiles).length,4);
+ }finally{
+  for(const player of players)player.socket.terminate();await server?.stop();await fs.rm(dir,{recursive:true,force:true});
+ }
+});
+
+test('Lyra’s marked card Reveal preserves Actions and hand when its source is invalid',()=>{
+ const game=fixture(),turn={round:4,actions:{Lyra:1},startSeqByHero:{Lyra:1}};
+ game.campaign.currentQuest='Q003';game.campaign.downtime=false;Object.assign(game.lyra,{x:0,y:0,stealth:false});
+ game.tiles={'0,0':structuredClone(authored.locations.L000)};game.pool=[structuredClone(authored.locations.L001)];
+ game.lyraHand=[{id:'H002-012',uid:'scout',name:'Scout Ahead'}];
+ const before=structuredClone(game),origin={x:0,y:0},request={id:'test',cardUid:'scout',mode:'both'};
+ assert.ok(lyraCards.start(game,'Lyra',turn,origin,request,'owner',cards=>cards).error);
+ assert.ok(lyraCards.start(game,'Aldric',turn,origin,{...request,mode:'reveal'},'owner',cards=>cards).error);
+ assert.deepEqual(game,before);assert.equal(turn.actions.Lyra,1);
+ game.lyra.stealth=true;game.lyraDeck=[{id:'H002-001',uid:'draw-one',name:'Quick Strike'}];
+ const zones=structuredClone({lyraHand:game.lyraHand,lyraDeck:game.lyraDeck,lyraDiscard:game.lyraDiscard});
+ const {pending}=lyraCards.start(game,'Lyra',turn,origin,request,'owner',cards=>cards);
+ assert.equal(game.lyraHand[0].uid,'draw-one');
+ assert.equal(lyraCards.abandon(game,pending),true);
+ assert.deepEqual({lyraHand:game.lyraHand,lyraDeck:game.lyraDeck,lyraDiscard:game.lyraDiscard},zones);
+});
