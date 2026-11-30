@@ -661,6 +661,9 @@ function lavaVentChoiceCommand33627(r,rn,ws,cmd){
  if(receipt.cardSpent){
   const payer=receipt.cardSpent.hero;
   t.actions[payer]=getHeroActions3300(g,payer);
+ }
+ const resourceChange=receipt.cardSpent||receipt.equipmentDiscarded;
+ if(resourceChange){
   ensureResourceStore3310(r);r.resourceSeq3310++;
   r.latestState.resourceAuthority3310={version:ROOM_RESOURCE_VERSION_3310,seq:r.resourceSeq3310};
   g.resourceAuthority3310={...r.latestState.resourceAuthority3310};
@@ -675,7 +678,7 @@ function lavaVentChoiceCommand33627(r,rn,ws,cmd){
  reply('ENEMY_CHOICE_RESPONSE_ACK1074',{});
  for(const peer of r.clients)send(peer,{type:'STATE',room:rn,from:'SERVER',revision:r.revision,data:r.latestState});
  broadcastHero3303(r,rn,{reason:'lava-vent-reveal',by:receipt.hero});
- if(receipt.cardSpent)broadcastResources3310(r,rn,{reason:'lava-vent-reaction',by:receipt.cardSpent.hero});
+ if(resourceChange)broadcastResources3310(r,rn,{reason:'lava-vent-reaction',by:resourceChange.hero});
  if(receipt.enemyEntry)broadcastCombat3301(r,rn,{reason:'lava-vent-reaction',by:receipt.cardSpent.hero});
  if(receipt.choice)offerLavaVentChoice33627(r,rn);
  else{broadcastTurn3300(r,rn,{reason:'lava-vent-reveal'});announceEnemyActivation1074(r,rn);setTimeout(()=>maybeRequestRoundResolution3300(r,rn,'lava-vent-reveal'),0)}

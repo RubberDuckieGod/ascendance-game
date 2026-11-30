@@ -23,6 +23,145 @@ function fixture({hero = 'Garruk', level = 7, health = 6, conditions = [], elara
 
 const reveal = (game, hero = 'Garruk') => rules.lavaVentRevealDamage(game, hero, '1,0');
 
+const damageEquipment = [
+ ['EQ083', 'eq083:round', 3, 2],
+ ['EQ085', 'eq085Enc', 'vent-encounter', 'old-encounter'],
+ ['EQ096', 'eq096:round', 3, 2],
+ ['EQ135', 'eq135:round', 3, 2],
+ ['EQ137', 'eq137:round', 3, 2],
+];
+
+test('Lava Vent uses the printed equipped Fire, Hazard and one-damage protections on their existing scope', () => {
+ for (const [id, key, current, expired] of damageEquipment) {
+  const equipped = ({conditions = [], stamp = expired} = {}) => {
+   const state = fixture({hero: 'Rowan', health: 1, level: 1, conditions});
+   state.game.equipped = {Rowan: {Armor: id}};
+   state.game.activeEncounter320 = {token: 'vent-encounter'};
+   state.unit.equipmentLoot33612 = {[key]: stamp};
+   return state;
+  };
+
+  const protectedHero = equipped();
+  const receipt = reveal(protectedHero.game, 'Rowan');
+  assert.equal(receipt.damage, 0, id);
+  assert.equal(protectedHero.unit.hp, 1, id);
+  assert.equal(protectedHero.unit.equipmentLoot33612[key], current, id);
+  const stale = structuredClone(protectedHero.game);
+  stale.heroRuntimeStates.Rowan.equipmentLoot33612[key] = expired;
+  delete stale.lavaVentReveal33627;
+  rules.preserve(protectedHero.game, stale);
+  assert.equal(stale.heroRuntimeStates.Rowan.equipmentLoot33612[key], current, id);
+
+  const spent = equipped({stamp: current});
+  assert.equal(reveal(spent.game, 'Rowan').defeated, true, id);
+  assert.equal(spent.unit.hp, 0, id);
+
+  const alreadyProtected = equipped({conditions: ['Fireproof']});
+  assert.equal(reveal(alreadyProtected.game, 'Rowan').damage, 0, id);
+  assert.equal(alreadyProtected.unit.equipmentLoot33612[key], expired, id);
+ }
+});
+
+test('Knight’s Plate reduces another co-located Hero’s Lava Vent damage only for its living wearer and applies only once this Round', () => {
+ const protectedHero = fixture({hero: 'Rowan', health: 1, level: 1, elaraLevel: 1});
+ protectedHero.game.equipped = {Elara: {Armor: 'EQ092'}};
+ assert.equal(reveal(protectedHero.game, 'Rowan').damage, 0);
+ assert.equal(protectedHero.unit.hp, 1);
+ assert.equal(protectedHero.game.heroRuntimeStates.Elara.equipmentLoot33612['eq092:round'], 3);
+ assert.equal(protectedHero.unit.equipmentLoot33612, undefined);
+
+ for (const unavailable of ['apart', 'defeated', 'used']) {
+  const state = fixture({hero: 'Rowan', health: 1, level: 1, elaraLevel: 1, apart: unavailable === 'apart'});
+  state.game.equipped = {Elara: {Armor: 'EQ092'}};
+  const ally = state.game.heroRuntimeStates.Elara;
+  if (unavailable === 'defeated') ally.hp = 0;
+  if (unavailable === 'used') ally.equipmentLoot33612 = {'eq092:round': 3};
+  assert.equal(reveal(state.game, 'Rowan').defeated, true, unavailable);
+ }
+});
+
+test('Lava Vent honors an already active Garruk floor or Unchained Rage mitigation', () => {
+ const floor = fixture({health: 1, level: 1});
+ floor.unit.avatarCardUntilRound33611 = floor.game.round;
+ assert.equal(reveal(floor.game).damage, 0);
+ assert.equal(floor.unit.hp, 1);
+
+ const expired = fixture({health: 1, level: 1});
+ expired.unit.avatarCardUntilRound33611 = expired.game.round - 1;
+ assert.equal(reveal(expired.game).defeated, true);
+
+ const rage = fixture({health: 1, level: 8, furyUsed: true});
+ const key = 'Garruk::Unchained Rage Damage';
+ rage.game.heroAbilityRuntime3362.buffs['Garruk::Unchained Rage'] = rage.game.round;
+ assert.equal(reveal(rage.game).damage, 0);
+ assert.equal(rage.unit.hp, 1);
+ assert.equal(rage.game.heroAbilityRuntime3362.round[key], rage.game.round);
+ const spent = fixture({health: 1, level: 8, furyUsed: true});
+ spent.game.heroAbilityRuntime3362.buffs['Garruk::Unchained Rage'] = spent.game.round;
+ spent.game.heroAbilityRuntime3362.round[key] = spent.game.round;
+ assert.equal(reveal(spent.game).defeated, true);
+});
+
+test('Intercession uses the held exact card from one connected Location and cleanses the Hero for one Action', () => {
+ const state = fixture({hero: 'Rowan', health: 1, level: 1, conditions: ['Poisoned', 'Inspired'], elaraLevel: 1, apart: true});
+ const {game, unit} = state, elara = game.heroRuntimeStates.Elara;
+ game.tiles['0,0'].edges = {E: true};
+ game.tiles['1,0'].edges = {W: true};
+ const card = {id: 'H003-010', uid: 'held-intercession'};
+ elara.actions = 1;
+ elara.hand = [card];
+ const blocked = structuredClone(game);
+ blocked.tiles['1,0'].edges = {};
+ assert.equal(reveal(blocked, 'Rowan').defeated, true);
+
+ reveal(game, 'Rowan');
+ const choice = rules.lavaVentChoice(game);
+ assert.equal(choice.ability, 'Intercession');
+ assert.equal(choice.hero, 'Elara');
+ assert.equal(rules.resolveLavaVentChoice(game, 'Elara', choice.id, 'use', 'other-card'), null);
+ assert.equal(rules.resolveLavaVentChoice(game, 'Elara', choice.id, 'use', card.uid).savedBy, 'Intercession');
+ assert.equal(unit.hp, 1);
+ assert.deepEqual(unit.conditions, []);
+ assert.equal(elara.actions, 0);
+ assert.equal(elara.x, 1);
+ assert.deepEqual(elara.discard, [card]);
+});
+
+test('the equipped Wand of the Phoenix can be discarded once per campaign to revive and cleanse its owner', () => {
+ const state = fixture({hero: 'Rowan', health: 1, level: 1, conditions: ['Knocked Down', 'Poisoned', 'Inspired'], elaraLevel: 1});
+ const {game, unit} = state;
+ unit.maxHp = 11;
+ game.equipped = {Rowan: {Weapon: 'EQ075', Armor: 'EQ086'}};
+ game.inventory = {Rowan: [{id: 'EQ075', kind: 'equipment', qty: 1}]};
+ const unequipped = structuredClone(game);
+ unequipped.equipped.Rowan.Weapon = null;
+ assert.equal(reveal(unequipped, 'Rowan').defeated, true);
+
+ reveal(game, 'Rowan');
+ const choice = rules.lavaVentChoice(game);
+ assert.equal(choice.ability, 'Wand of the Phoenix');
+ assert.equal(choice.hero, 'Rowan');
+ assert.equal(rules.resolveLavaVentChoice(game, 'Elara', choice.id, 'use'), null);
+ const receipt = rules.resolveLavaVentChoice(game, 'Rowan', choice.id, 'use');
+ assert.deepEqual(receipt.equipmentDiscarded, {hero: 'Rowan', id: 'EQ075', slot: 'Weapon'});
+ assert.equal(unit.hp, 6);
+ assert.deepEqual(unit.conditions, ['Inspired']);
+ assert.equal(game.equipped.Rowan.Weapon, null);
+ assert.equal(game.inventory.Rowan[0].qty, 1);
+ assert.equal(game.campaign.phoenixWandSpent33627, true);
+ assert.equal(game.campaign.heroFates.Rowan, undefined);
+
+ const next = structuredClone(game);
+ next.campaign.currentQuest = 'Q004';
+ delete next.campaign.phoenixWandSpent33627;
+ next.heroRuntimeStates.Rowan.hp = 1;
+ delete next.heroRuntimeStates.Rowan.equipmentLoot33612;
+ next.equipped.Rowan.Weapon = 'EQ075';
+ rules.preserve(game, next, {freshAttempt: true});
+ assert.equal(next.campaign.phoenixWandSpent33627, true);
+ assert.equal(reveal(next, 'Rowan').defeated, true);
+});
+
 test('Lava Vent Fire protection precedes first damage reduction, and only actual damage grants Greater Bloodrage', () => {
  for (const sample of [
   {conditions: ['Fireproof'], hp: 6, damage: 0, fury: undefined, bloodrage: undefined},

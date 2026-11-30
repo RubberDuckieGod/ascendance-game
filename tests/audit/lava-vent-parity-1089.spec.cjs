@@ -415,3 +415,87 @@ test('Lava Vent Divine Intervention spends the offered Elara copy and two Action
   expect(prompts.filter(prompt => prompt.includes('Divine Intervention'))).toHaveLength(1);
  } finally {await Promise.all([rowanContext.close(), elaraContext.close()]);}
 });
+
+test('Lava Vent solo consumes equipped Hardened Hide on the environmental hit without granting Bloodrage', async ({page}) => {
+ const prompts = await load(page);
+ await fixture(page, {hero: 'Garruk', levels: {Garruk: 4}, hp: 6, equipment: {Garruk: {Armor: 'EQ137'}}});
+ await place(page);
+ await resolved(page);
+ expect(await garrukState(page)).toEqual({hp: 6, fury: undefined, bloodrage: undefined});
+ const after = await page.evaluate(() => ({
+  round: g.round, equipped: g.equipped.Garruk.Armor,
+  spent: runtimeHeroState('Garruk').equipmentLoot33612?.['eq137:round'],
+  receipt: g.lavaVentReveal33627,
+ }));
+ expect(after.equipped).toBe('EQ137');
+ expect(after.spent).toBe(after.round);
+ expect(after.receipt).toMatchObject({damage: 0, equipmentMitigation: [
+  {owner: 'Garruk', id: 'EQ137', key: 'eq137:round', scope: 'round', stamp: after.round},
+ ]});
+ expect(prompts.filter(prompt => prompt.includes('Lava Vent'))).toHaveLength(0);
+});
+
+test('Lava Vent Intercession spends Elara’s held card and one Action from a connected Location without moving her', async ({browser}) => {
+ const [rowanContext, elaraContext] = await Promise.all([browser.newContext(), browser.newContext()]);
+ try {
+  const [rowan, elara] = await Promise.all([rowanContext.newPage(), elaraContext.newPage()]);
+  const [, prompts] = await Promise.all([load(rowan), load(elara, ['Intercession'])]);
+  await setupRoom(rowan, elara, {
+   hero: 'Rowan', partner: 'Elara', levels: {Rowan: 1, Elara: 1}, hp: 1,
+   conditions: ['Marked', 'Inspired'], partnerPosition: {x: -1, y: 0}, partnerActions: 2,
+   reactions: {Elara: 'H003-010'},
+  });
+  const uid = 'lava-reaction-H003-010';
+  const initial = await canonical(rowan);
+  expect(initial.heroRuntimeStates.Elara).toMatchObject({x: -1, y: 0, actions: 2});
+  expect(initial.heroRuntimeStates.Elara.hand).toContainEqual(expect.objectContaining({uid, id: 'H003-010'}));
+  await place(rowan);
+  const offer = await waitForPacket(elara, 'ENEMY_CHOICE_OFFER1074', {ability: 'Intercession', hero: 'Elara', fallback: false});
+  expect(offer).toMatchObject({cardId: 'H003-010', cardUid: uid, responderRole: 'Elara'});
+  await waitForPacket(elara, 'ENEMY_CHOICE_RESPONSE_ACK1074', {id: offer.id});
+  await resolved(rowan);
+  const saved = await canonical(rowan);
+  expect(saved.heroRuntimeStates.Rowan).toMatchObject({hp: 1, conditions: []});
+  expect(saved.heroRuntimeStates.Elara).toMatchObject({x: -1, y: 0, actions: 1});
+  expect(saved.roomAuthority3300.actions.Elara).toBe(1);
+  expect(saved.heroRuntimeStates.Elara.hand.map(card => card.uid)).not.toContain(uid);
+  expect(saved.heroRuntimeStates.Elara.discard.filter(card => card.uid === uid)).toHaveLength(1);
+  expect(saved.lavaVentReveal33627.cardSpent).toEqual({hero: 'Elara', id: 'H003-010', uid, cost: 1});
+  await expect.poll(() => elara.evaluate(() => ({
+   actions: heroActionCount('Elara'), conditions: runtimeHeroState('Rowan').conditions,
+  })), {timeout: 15000}).toEqual({actions: 1, conditions: []});
+  expect(prompts.filter(prompt => prompt.includes('Intercession'))).toHaveLength(1);
+ } finally {await Promise.all([rowanContext.close(), elaraContext.close()]);}
+});
+
+test('Lava Vent equipped Wand of the Phoenix discards once and restores its owner to half Health', async ({browser}) => {
+ const [rowanContext, aldricContext] = await Promise.all([browser.newContext(), browser.newContext()]);
+ try {
+  const [rowan, aldric] = await Promise.all([rowanContext.newPage(), aldricContext.newPage()]);
+  const [prompts] = await Promise.all([load(rowan, ['Wand of the Phoenix']), load(aldric)]);
+  await setupRoom(rowan, aldric, {
+   hero: 'Rowan', partner: 'Aldric', levels: {Rowan: 1}, hp: 1,
+   conditions: ['Marked', 'Inspired'], equipment: {Rowan: {Weapon: 'EQ075', Accessory: ['EQ097']}},
+  });
+  const maximum = await rowan.evaluate(() => ascStatusRules33627.maxHp(g, 'Rowan'));
+  expect((await canonical(rowan)).equipped.Rowan.Weapon).toBe('EQ075');
+  await place(rowan);
+  const offer = await waitForPacket(rowan, 'ENEMY_CHOICE_OFFER1074', {ability: 'Wand of the Phoenix', hero: 'Rowan', fallback: false});
+  expect(offer).toMatchObject({equipmentId: 'EQ075', slot: 'Weapon', responderRole: 'Rowan'});
+  await waitForPacket(rowan, 'ENEMY_CHOICE_RESPONSE_ACK1074', {id: offer.id});
+  await resolved(rowan);
+  const saved = await canonical(rowan);
+  const revivedHealth = Math.ceil(maximum / 2);
+  expect(saved.heroRuntimeStates.Rowan).toMatchObject({hp: revivedHealth, conditions: ['Inspired']});
+  expect(saved.equipped.Rowan.Weapon).toBeNull();
+  expect(saved.campaign.phoenixWandSpent33627).toBe(true);
+  expect(['Downed', 'Lost']).not.toContain(saved.campaign.heroFates.Rowan?.status);
+  expect(saved.lavaVentReveal33627.equipmentDiscarded).toEqual({hero: 'Rowan', id: 'EQ075', slot: 'Weapon'});
+  expect(await aldric.evaluate(() => lavaWire.received.some(message => message.type === 'ENEMY_CHOICE_OFFER1074'))).toBe(false);
+  await expect.poll(() => aldric.evaluate(() => ({hp: heroCurrentHp('Rowan'), weapon: g.equipped.Rowan.Weapon})), {timeout: 15000}).toEqual({hp: revivedHealth, weapon: null});
+  expect(prompts.filter(prompt => prompt.includes('Wand of the Phoenix'))).toHaveLength(1);
+  await rowan.evaluate(id => mpSend('ENEMY_CHOICE_RESPONSE1074', {id, optionId: 'use'}), offer.id);
+  await waitForPacket(rowan, 'ENEMY_CHOICE_RESPONSE_ACK1074', {id: offer.id, duplicate: true});
+  expect((await canonical(rowan)).heroRuntimeStates.Rowan.hp).toBe(revivedHealth);
+ } finally {await Promise.all([rowanContext.close(), aldricContext.close()]);}
+});
