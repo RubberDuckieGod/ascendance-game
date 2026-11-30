@@ -23,6 +23,19 @@ function active(){const lobby=by('gameLobby');return media.matches&&!!game()?.ti
 function schedule(){if(queued)return;queued=true;requestAnimationFrame(()=>{queued=false;render()})}
 function ensure(){
  if(by('ascPhone1074'))return;
+ // The opt-in label is a flex row in the desktop lobby. On a narrow phone
+ // allow its anonymous text to wrap rather than widening the New Game pane.
+ const playtestStyle=document.createElement('style');playtestStyle.id='phoneMasterworksOptIn1061';
+ playtestStyle.textContent=`@media (max-width:760px), (max-height:500px) and (max-width:950px) {
+  #gameLobby #lobbyNew .lobbyField .masterworks-playtest {
+   display:block; box-sizing:border-box; width:100%; min-width:0; max-width:100%;
+   white-space:normal; overflow-wrap:anywhere;
+  }
+  #gameLobby #lobbyNew .masterworks-playtest #lobbyMasterworks1061 {
+   display:inline-block; width:auto!important; height:auto!important; vertical-align:middle; margin:0 6px 0 0;
+  }
+ }`;
+ document.head.appendChild(playtestStyle);
  const shell=document.createElement('section');shell.id='ascPhone1074';shell.setAttribute('aria-label','Adventure');
  shell.innerHTML=`<header class="phoneHeader1074"><div><span class="phoneEyebrow1074">ASCENDANCE</span><div id="phoneRound1074"></div></div><div class="phoneHeaderTools1074"><button id="phoneChat1078" type="button" data-party-chat1078 hidden aria-label="Party Chat"><span aria-hidden="true">✉</span><small>Chat</small><span class="chatUnread1078" hidden></span></button><button id="phoneSound1074" type="button" aria-label="Sound Settings" title="Sound Settings"><span aria-hidden="true">♫</span><small>Sound</small></button><button id="phoneQuest1074" class="phoneQuest1074" aria-label="Open Quest and objectives"><span>QUEST</span><b id="phoneQuestName1074"></b><span aria-hidden="true">›</span></button></div></header><div id="phoneTurn1074" class="phoneTurn1074" role="status"></div><div id="phonePartyTurn1079" class="partyTurnTracker1079" aria-label="Party turn status" aria-live="polite" hidden></div><main id="phoneMain1074"><section class="phoneScene1074"><div class="phoneLocationHead1074"><div><div id="phoneTerrain1074" class="phoneEyebrow1074"></div><h1 id="phoneLocation1074"></h1><div id="phoneLocationSub1074"></div></div><button id="phoneMiniMap1074" class="phoneMiniMap1074"><span class="phoneMiniGrid1074" id="phoneMiniGrid1074" aria-hidden="true"></span><span>Full map <b aria-hidden="true">›</b></span></button></div><div class="phoneSceneLabel1074"><span id="phoneEnemyCount1074"></span><button id="phoneLocationInfo1074">Location details</button></div><div id="phoneEnemies1074" class="phoneEnemies1074"></div><div id="phoneQuiet1074" class="phoneQuiet1074"></div></section><section class="phoneParty1074" aria-label="Party"><div class="phoneSectionHead1074"><h2>Party</h2><span>Tap a Hero to view their Location</span></div><div id="phonePartyGrid1074" class="phonePartyGrid1074"></div></section><div id="phoneSituation1074" class="phoneSituation1074"></div></main><footer id="phoneCommands1074" class="phoneCommands1074"><button data-phone-command="attack"><b>Attack</b><span>1 Action</span></button><button data-phone-command="cards"><b>Cards</b><span id="phoneHandCount1074">Hero hand</span></button><button data-phone-command="move"><b>Move</b><span>Open map</span></button><button data-phone-command="explore"><b>Explore</b><span>1 Action</span></button><button data-phone-command="search"><b>Search</b><span>1 Action</span></button><button data-phone-command="more"><b>Actions</b><span>More options</span></button></footer><div id="phoneMapBar1074" class="phoneMapBar1074"><button id="phoneMapBack1074">‹ Location</button><button id="phoneMapCenter1074">Center Hero</button><button id="phoneMapOut1074" aria-label="Zoom out map">−</button><button id="phoneMapIn1074" aria-label="Zoom in map">＋</button></div></section>`;
  document.body.appendChild(shell);
