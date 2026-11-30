@@ -30,6 +30,38 @@ test('Ancient Ward reduces only Undead and Demonic Enemy attacks made from Forgo
   assert.equal(attackBonus(),baseline,`${type||id} away from the shrine`);
  }
 });
+test('Cave Entrance reduces Ranged Attack Range in either direction and preserves Reach and True Sight',()=>{
+ const {g,enemy}=fixture('E002','Q009');
+ g.tiles['0,0'].id='L012';
+ const range=(from,to,d)=>{const ctx=W.context(g,enemy);return W.B.attackRange(ctx,ctx.enemy,from,to,d,2)};
+ assert.equal(range('0,0','1,0',1),1);
+ assert.equal(range('1,0','0,0',1),1);
+ assert.equal(range('0,0','0,0',0),1);
+ assert.equal(W.B.locationRangedRange(0,g.tiles['0,0'],g.tiles['1,0']),0);
+ enemy.conditions.push('True Sight');
+ assert.equal(range('0,0','1,0',1),2);
+ const reach=fixture('E003','Q009');
+ reach.g.tiles['0,0'].id='L012';
+ const ctx=W.context(reach.g,reach.enemy);
+ assert.equal(W.B.attackRange(ctx,ctx.enemy,'0,0','1,0',1,1),1);
+});
+test('Echoing Sounds follows the first revealed Enemy for its Round and cannot transfer or reset on reconnect',()=>{
+ const {g,enemy}=fixture('E002','Q009'),other={...structuredClone(enemy),roomEnemyId3301:'second'};
+ const entrance=g.tiles['0,0'];entrance.id='L012';entrance.revealed=false;
+ assert.equal(W.caveEnemyRevealed(g,entrance,enemy),false);
+ entrance.revealed=true;entrance.enemies.push(other);
+ const echoDelta=(game,en)=>{const withoutEcho=structuredClone(game);delete withoutEcho.enemyRules1074?.caveEcho1061;return W.attackMods(game,en,'Aldric',{preview:true}).attackBonus-W.attackMods(withoutEcho,W.find(withoutEcho,en.roomEnemyId3301).en,'Aldric',{preview:true}).attackBonus};
+ assert.equal(W.caveEnemyRevealed(g,entrance,enemy),true);
+ assert.equal(W.caveEnemyRevealed(g,entrance,other),false);
+ assert.equal(echoDelta(g,enemy),1);
+ assert.equal(echoDelta(g,other),0);
+ entrance.enemies.shift();g.tiles['1,0'].enemies.push(enemy);
+ const saved=structuredClone(g),restored=W.find(saved,'source').en;
+ assert.equal(echoDelta(saved,restored),1);
+ saved.round++;
+ assert.equal(echoDelta(saved,restored),0);
+ assert.equal(W.caveEnemyRevealed(saved,saved.tiles['0,0'],W.find(saved,'second').en),false);
+});
 test('Crown Strain shares the existing start-of-Round Quest receipt and never increments twice',()=>{
  const {g,enemy}=fixture('E049');W.phaseStart(g);assert.equal(g.campaign.genericQuest.counters.haleStrain,1);assert.equal(enemy.enemyState1074.crownStrain,1);
  g.round=2;W.phaseStart(g);assert.equal(g.campaign.genericQuest.counters.haleStrain,2);assert.equal(g.campaign.genericQuest.flags.haleStrainRound,2);W.phaseStart(g);assert.equal(g.campaign.genericQuest.counters.haleStrain,2);

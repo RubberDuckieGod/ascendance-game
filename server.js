@@ -718,7 +718,7 @@ function ensureEnemyIds3301(g,r){
  if(!g?.tiles)return 0;ensureCombatStore3301(r);let added=0;
  for(const t of Object.values(g.tiles||{}))for(const e of (t?.enemies||[])){
    if(!e||typeof e!=='object')continue;
-   if(!e.roomEnemyId3301){e.roomEnemyId3301=nextEnemyId3301(r);added++}
+   if(!e.roomEnemyId3301){e.roomEnemyId3301=nextEnemyId3301(r);enemyWorld1074.caveEnemyRevealed(g,t,e);added++}
  }
  if(g===gameFromRoom3300(r)){
   const previous=r.snareLocations33622;
@@ -815,6 +815,7 @@ function mergeCanonicalEnemies3301(r,incoming){
      if(id&&canon.has(id))continue;
      if(id&&!canon.has(id))continue;
      const e=clone3301(raw);e.roomEnemyId3301=nextEnemyId3301(r);kept.push(e);if(e.enemyUid1074)incomingUids.add(e.enemyUid1074);
+     if(enemyWorld1074.scope(canonical)===enemyWorld1074.scope(incoming.game))enemyWorld1074.caveEnemyRevealed(canonical,t,e);
    }
    t.enemies=kept;
  }

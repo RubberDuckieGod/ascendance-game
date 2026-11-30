@@ -76,6 +76,7 @@ function fixture(options={}){
   const enemy=encounterEnemy320(spec.id);Object.assign(enemy,structuredClone(spec.patch||{}));enemy.enemyUid1074='fixture-'+spec.id+'-'+index;
   g.tiles[spec.key||'0,0'].enemies.push(enemy);
  }
+ if(options.encounterCard){g.encDeck=[structuredClone(ENCS.find(card=>card.id===options.encounterCard))];g.encDiscard=[]}
  // These optional starting effects use the real sourced rule hook. Dedicated
  // phase tests above/below verify how the Enemy earns them during an Attack.
  for(const effect of options.priorEnemyDamage||[]){const enemy=Object.values(g.tiles).flatMap(t=>t.enemies).find(e=>enemyId322(e)===effect.id);ascEnemyWorld1074.run(g,enemy,'afterDamage',[ascEnemyWorld1074.normalHero(g,effect.hero),effect.amount]);if(effect.sourceDefeated)for(const t of Object.values(g.tiles))t.enemies=t.enemies.filter(e=>e!==enemy)}
@@ -188,6 +189,75 @@ for(const multi of [false,true])test(`${multi?'Two clients':'Solo'}: Forgotten S
    await expect.poll(()=>room.pages[1].evaluate(()=>Object.fromEntries(['Mira','Rowan'].map(hero=>[hero,runtimeHeroState(hero).hp])))).toEqual(health);
   }
   await evidence(info,room,[{location:'L011',clauses:['Ancient Ward reduces Attack only for an Undead Enemy at Forgotten Shrine']}]);
+ }finally{await room.close()}
+});
+
+test('Solo: Cave Entrance blocks a one-connection Ranged Attack in either direction, until True Sight',async({browser})=>{
+ const room=await setup(browser,{party:['Rowan'],tiles:{'1,0':{id:'L012',name:'Cave Entrance',terrain:'Cave'}},enemies:[{id:'E001',key:'1,0'}]});
+ try{
+  const [page]=room.pages;
+  const original=await page.evaluate(()=>{g.equipped.Rowan.Weapon='EQ126';render();return {hp:g.tiles['1,0'].enemies[0].hp,actions:heroActionCount('Rowan')}});
+  await expect(page.locator('#attack')).toBeDisabled();
+  await page.evaluate(()=>{const hero=runtimeHeroState('Rowan');hero.x=1;g.tiles['0,0'].enemies.push(g.tiles['1,0'].enemies.pop());render()});
+  await expect(page.locator('#attack')).toBeDisabled();
+  await page.evaluate(()=>{addHeroCondition('Rowan','True Sight');render()});
+  await expect(page.locator('#attack')).toBeEnabled();
+  await page.locator('#attack').click();
+  expect(await page.evaluate(()=>heroActionCount('Rowan'))).toBe(original.actions-1);
+  expect(await page.evaluate(()=>g.tiles['0,0'].enemies[0]?.hp||0)).toBeLessThan(original.hp);
+ }finally{await room.close()}
+});
+
+test('Solo: Cave Entrance checks printed Ranged card targets before spending the card or Action',async({browser})=>{
+ const room=await setup(browser,{party:['Rowan'],cards:{Rowan:['H005-001']},tiles:{'3,0':{id:'L012',name:'Cave Entrance',terrain:'Cave'}},enemies:[{id:'E001',key:'3,0',patch:{hp:40,max:40}}]});
+ try{
+  const [page]=room.pages;
+  const state=()=>page.evaluate(()=>({actions:heroActionCount('Rowan'),card:runtimeHeroState('Rowan').hand.some(card=>card.id==='H005-001'),health:g.tiles['3,0'].enemies[0]?.hp}));
+  const use=()=>page.evaluate(()=>playExtraCard(runtimeHeroState('Rowan').hand.find(card=>card.id==='H005-001')));
+  expect(await state()).toMatchObject({actions:3,card:true,health:40});
+  await use();
+  expect(await state()).toMatchObject({actions:3,card:true,health:40});
+  await page.evaluate(()=>addHeroCondition('Rowan','True Sight'));
+  await use();
+  const after=await state();
+  expect(after).toMatchObject({actions:2,card:false});
+  expect(after.health).toBeLessThan(40);
+ }finally{await room.close()}
+});
+
+test('Two clients: Cave Entrance grants Echoing Sounds to only the first revealed Enemy through its Round',async({browser},info)=>{
+ test.setTimeout(120000);
+ const room=await setup(browser,{
+  party:['Mira','Rowan'],heroes:{Rowan:{key:'2,0'}},encounterCard:'EN001',
+  tiles:{'0,0':{id:'L012',name:'Cave Entrance',terrain:'Cave'}},
+ },true);
+ try{
+  const [actor,peer]=room.pages;
+  await actor.evaluate(()=>startEncounter('Search Card',{x:0,y:0,hero:'Mira',fixedSeverity:3}));
+  await actor.waitForFunction(()=>pEnc?.card?.id==='EN001'&&pEnc.severity===3);
+  await actor.locator('#resolveEnc').click();
+  for(const page of room.pages)await page.waitForFunction(()=>g.tiles['0,0'].enemies.length===2&&g.tiles['0,0'].enemies.every(enemy=>enemy.roomEnemyId3301));
+  const revealed=await canonical(actor),[first,second]=revealed.tiles['0,0'].enemies;
+  expect(revealed.enemyRules1074.caveEcho1061).toEqual({uid:first.enemyUid1074||first.roomEnemyId3301,round:3});
+  const attacks=round=>actor.evaluate(round=>enemyAudit1074.attacks.filter(attack=>attack.enemy==='E001'&&attack.round===round),round);
+  await finishRound(room);
+  expect(await attacks(3)).toEqual(expect.arrayContaining([
+   expect.objectContaining({uid:first.roomEnemyId3301,hero:'Mira',attackValue:3}),
+   expect.objectContaining({uid:second.roomEnemyId3301,hero:'Mira',attackValue:2}),
+  ]));
+  expect(await attacks(3)).toHaveLength(2);
+  await finishRound(room);
+  expect(await attacks(4)).toEqual(expect.arrayContaining([
+   expect.objectContaining({uid:first.roomEnemyId3301,hero:'Mira',attackValue:2}),
+   expect.objectContaining({uid:second.roomEnemyId3301,hero:'Mira',attackValue:2}),
+  ]));
+  expect(await attacks(4)).toHaveLength(2);
+  const finished=JSON.parse(fs.readFileSync(path.join(server.dir,room.code+'.json'),'utf8')).state.game;
+  const health=finished.heroRuntimeStates.Mira.hp;
+  expect(health).toBeLessThan(80);
+  expect(finished.enemyRules1074.caveEcho1061).toEqual(revealed.enemyRules1074.caveEcho1061);
+  await expect.poll(()=>peer.evaluate(()=>runtimeHeroState('Mira').hp)).toBe(health);
+  await evidence(info,room,[{location:'L012',clauses:['Echoing Sounds adds +1 Attack to the first Enemy revealed there until Round end','the second Enemy receives no Echoing Sounds bonus']}]);
  }finally{await room.close()}
 });
 

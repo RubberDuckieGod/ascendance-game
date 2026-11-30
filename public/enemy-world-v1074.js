@@ -26,6 +26,13 @@ function state(g){
  return out;
 }
 function uid(g,en){if(en.enemyUid1074)return String(en.enemyUid1074);if(en.roomEnemyId3301)return String(en.roomEnemyId3301);if(!en.enemyUid1074)en.enemyUid1074='EN1074-'+(++state(g).sequence);return String(en.enemyUid1074)}
+// v10.61 Locations: the first Enemy revealed at Cave Entrance keeps the
+// bonus through the Round even if it leaves the Location.
+function caveEnemyRevealed(g,tile,en){
+ if(tile?.id!=='L012'||tile.revealed===false||num(en?.hp)<=0||state(g).caveEcho1061)return false;
+ state(g).caveEcho1061={uid:uid(g,en),round:num(g.round,1)};
+ return true;
+}
 function all(g,includeDead=false){const out=[];for(const [k,t] of Object.entries(g?.tiles||{}))for(const en of t?.enemies||[])if(includeDead||num(en.hp)>0)out.push({en,key:k,t,uid:uid(g,en)});return out}
 function find(g,value,includeDead=true){return all(g,includeDead).find(q=>q.en===value||q.uid===String(value)||q.en.enemyUid1074===String(value)||q.en.roomEnemyId3301===String(value))||null}
 function party(g){return (g.partyHeroes||['Aldric','Lyra','Seraphine']).filter(h=>body(g,h))}
@@ -47,7 +54,7 @@ function context(g,source,options={}){
  const store=state(g),list=all(g,true),q=find(g,source)||{en:source||{hp:1,enemyState1074:{}},key:source?.key||Object.keys(g.tiles||{})[0],uid:source?.uid||'PIECES'},ens=list.map(x=>normalEnemy(g,x)),e=ens.find(x=>x.uid===q.uid)||normalEnemy(g,q),obs=objectives(g),tiles={};
  for(const [k,t] of Object.entries(g.tiles||{})){const traits=Array.isArray(t.traits)?t.traits:[t.traits].filter(Boolean);tiles[k]={id:t.id,name:t.name,terrain:t.terrain||t.type||traits.join(' '),traits:[...traits,...(t.c56Flood?['Flooded']:[]),...(t.c56Gale?['Storm']:[]),...(t.c56Mirage?['Mirage']:[])],revealed:t.revealed!==false,edges:edges(g,k),objectives:obs.filter(o=>o.key===k),pieces:store.pieces.filter(p=>p.key===k&&p.active!==false),difficult:traits.includes('Difficult Terrain'),blightPatches33624:num(t.blightPatches33624),c34Choked:!!t.c34Choked,c56Flood:!!t.c56Flood,c56Gale:!!t.c56Gale,c56Mirage:!!t.c56Mirage,c56Crushed:!!t.c56Crushed,directions:clone(t.edges||{})}}
  const quest=questState(g),text=String(options.questText||quest.rules||'');const allowedPieces=['Cave-In','Fracture','Gale','Flood','Mirage','Shard'].filter(k=>text.toLowerCase().includes(k.toLowerCase())||Object.values(g.tiles||{}).some(t=>t['c56'+k]||t['c34'+k]));
- return {enemy:e,enemies:ens,heroes:party(g).map(h=>normalHero(g,h,options)),tiles,blockers:Support.pieces(g).filter(p=>num(p.hp)>0).map(p=>({key:p.locationKey,hp:p.hp,blocksMovement:true})),scope:store.scope,encounter:encounter(g),round:num(g.round,1),phase:g.phase,phaseToken:phaseToken(g),activationToken:e.state.activationToken||e.state.activationSerial||0,quest:{id:g.campaign?.currentQuest||'',objectives:obs,allowedPieces,...options.quest},questState:clone(quest),questFlags:clone(quest.flags||{}),...options};
+ return {enemy:e,enemies:ens,heroes:party(g).map(h=>normalHero(g,h,options)),tiles,attackRange:(enemy,from,to,distance)=>B.attackRange({tiles},enemy,from,to,distance),blockers:Support.pieces(g).filter(p=>num(p.hp)>0).map(p=>({key:p.locationKey,hp:p.hp,blocksMovement:true})),scope:store.scope,encounter:encounter(g),round:num(g.round,1),phase:g.phase,phaseToken:phaseToken(g),activationToken:e.state.activationToken||e.state.activationSerial||0,quest:{id:g.campaign?.currentQuest||'',objectives:obs,allowedPieces,...options.quest},questState:clone(quest),questFlags:clone(quest.flags||{}),...options};
 }
 function remember(g,en,result){if(en&&result?.state)en.enemyState1074=clone(result.state)}
 function effectKey(e){return [e.type,e.targetId||e.targetUid||e.key||'',e.stackingKey||e.ability,e.stat||e.status||''].join('|')}
@@ -136,7 +143,9 @@ function attackMods(g,en,target,attack={},options={}){
  const ctx=context(g,en,{...options,attack,preview:!!attack.preview}),h=typeof target==='string'?ctx.heroes.find(x=>x.id===target):target;
  const r=A.attackMods(ctx,h);
  if(!attack.preview)applyPlan(g,en,r,options);
- let attackBonus=num(r.attackBonus)+buffs(g,uid(g,en),'attack',h?.id);
+ const echo=state(g).caveEcho1061,enemyUid=uid(g,en);
+ let attackBonus=num(r.attackBonus)+buffs(g,enemyUid,'attack',h?.id);
+ if(echo?.uid===enemyUid&&echo.round===num(g.round,1))attackBonus++;
  if(ctx.tiles[ctx.enemy.key]?.id==='L011'){
   const classifications=[ctx.enemy.type,ctx.enemy.traits].flat().flatMap(value=>String(value??'').split(';'));
   if(classifications.some(value=>/^(Undead|Demonic)$/i.test(value.trim())))attackBonus--;
@@ -201,5 +210,5 @@ function interact(g,h,args={},options={}){
 }
 function encounterEnd(g,options={}){pieceEvent(g,'encounterEnd',null,options);for(const q of all(g,true))run(g,q.en,'encounterEnd',[],options);expire(g,'encounterEnd');removePieces(g,p=>p.duration==='encounter');for(const t of Object.values(g.tiles||{}))t.enemies=(t.enemies||[]).filter(e=>!(e.summoned1074&&e.summonDuration1074==='encounter'));reconcileTethers(g)}
 function preserve(before,next){if(!before||!next||scope(before)!==scope(next))return;if(before.enemyRules1074)next.enemyRules1074=clone(before.enemyRules1074);if(q030Quest(before)&&before.enemyRules1074?.q030){next.campaign.c34Quest??={id:'Q030'};next.campaign.c34Quest.objectives=clone(before.campaign.c34Quest.objectives)}}
-return {version:'10.74',C,A,B,S,M,scope,phaseToken,encounter,enemyId,state,uid,all,find,body,pos,key,party,edges,objectives,context,normalHero,normalEnemy,heroEffects,buffs,apply,applyPlan,run,pieceEvent,phaseStart,phaseEnd,activationStart,activationEnd,heroStart,heroEnd,heroMoved,moveCost,moveUnit,enemyArmor,enemyAttackPenalty,attackMods,damageEnemy,recover,objectiveArmor,objectiveDamage,objectiveAfterDamage,q030Setup,q030RevealEnemies,q030DamageLock,q030ResolveChoice,q030Pending,interactionOptions,interact,encounterEnd,reconcileTethers,preserve,expire,effectKey};
+return {version:'10.74',C,A,B,S,M,scope,phaseToken,encounter,enemyId,state,uid,caveEnemyRevealed,all,find,body,pos,key,party,edges,objectives,context,normalHero,normalEnemy,heroEffects,buffs,apply,applyPlan,run,pieceEvent,phaseStart,phaseEnd,activationStart,activationEnd,heroStart,heroEnd,heroMoved,moveCost,moveUnit,enemyArmor,enemyAttackPenalty,attackMods,damageEnemy,recover,objectiveArmor,objectiveDamage,objectiveAfterDamage,q030Setup,q030RevealEnemies,q030DamageLock,q030ResolveChoice,q030Pending,interactionOptions,interact,encounterEnd,reconcileTethers,preserve,expire,effectKey};
 });

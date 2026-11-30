@@ -55,7 +55,15 @@ function heal(h,n,label){let before=heroHp(h);globalThis.healHeroBy?.(h,n,label)
 function clearNegative(h){for(const n of HARMFUL)try{globalThis.removeHeroCondition?.(h,n)}catch(_){}}
 function selectHero(h,label,filter=()=>true){return choose(hereHeroes(h,true).filter(filter),label,x=>`${globalThis.heroDisplayName?.(x)||x} — ${heroHp(x)}/${heroMax(x)} HP`)}
 function selectEnemy(h,label,connected=false){try{return globalThis.chooseItemEnemy?.(h,label,connected)||null}catch(_){return null}}
-function enemiesInRange(h,maxRange=Number(globalThis.equipmentRange?.(h)||0)){let p=pos(h),out=[];for(const [k,t] of Object.entries(G()?.tiles||{})){let [x,y]=k.split(',').map(Number),d=dist(p,{x,y});if(d<=maxRange)for(const en of (globalThis.livingEnemies?.(t)||[]))out.push({en,t,x,y,dist:d})}return out}
+function enemiesInRange(h,maxRange=Number(globalThis.equipmentRange?.(h)||0)){
+ const p=pos(h),tiles=G()?.tiles||{},from=tiles[kxy(p.x,p.y)],out=[];
+ for(const [k,t] of Object.entries(tiles)){
+  const [x,y]=k.split(',').map(Number),d=dist(p,{x,y});
+  const range=globalThis.caveRangedAttackRange?.(h,maxRange,from,t)??maxRange;
+  if(d<=range)for(const en of (globalThis.livingEnemies?.(t)||[]))out.push({en,t,x,y,dist:d});
+ }
+ return out;
+}
 function directEnemy(h,q,n,label,damageType=''){if(!q?.en||q.en.hp<=0)return 0;let before=q.en.hp;if(globalThis.ascStatusRules33627)globalThis.ascStatusRules33627.damage(q.en,n,{damageType});else q.en.hp=Math.max(0,q.en.hp-Number(n||0));let d=before-q.en.hp;if(d>0)logx(`${label}: ${q.en.name} suffers ${d} damage.`);if(q.en.hp<=0){try{globalThis.recordKill32521?.(h,q.en,label)}catch(_){};try{q.t.enemies=q.t.enemies.filter(x=>x!==q.en)}catch(_){};logx(`${q.en.name} is Defeated by ${globalThis.heroDisplayName?.(h)||h}.`);try{globalThis.q001AfterEnemyDefeat?.()}catch(_){}}return d}
 function freeBasic33612(h,q,label='Equipment free Attack',finalDamageMod=0){
  if(!q?.en||q.en.hp<=0)return false;
