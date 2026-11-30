@@ -11,8 +11,9 @@ test.beforeAll(async()=>{
  server={dir,url,close:async()=>{if(child.exitCode===null){const ended=once(child,'exit');child.kill('SIGTERM');await ended}fs.rmSync(dir,{recursive:true,force:true})}};
 });
 test.afterAll(async()=>server?.close());
-async function open(browser,size,device={}){
+async function open(browser,size,device={},beforeLoad){
  const context=await browser.newContext({viewport:size,isMobile:true,hasTouch:true,deviceScaleFactor:2,...device}),page=await context.newPage();
+ if(beforeLoad)await beforeLoad(page);
  page.phoneErrors1074=[];page.on('pageerror',e=>page.phoneErrors1074.push(String(e)));page.phoneDialogs1074=[];page.on('dialog',d=>{page.phoneDialogs1074.push({type:d.type(),message:d.message()});return d.type()==='prompt'?d.accept('1'):d.dismiss()});
  await page.goto(server.url,{waitUntil:'domcontentloaded'});await page.waitForFunction(()=>window.ascPhone1074?.ready()&&window.ascEnemyRuntime1074?.ready()&&window.ascStatus33627?.ready()&&window.ascPhaseSync33625?.ready());
  return {context,page};
@@ -159,6 +160,32 @@ async function showFrontMenu1077(page){
  await page.evaluate(()=>{document.getElementById('playerLogin32714').classList.add('hidden');document.getElementById('frontMain32714').classList.remove('hidden');document.getElementById('frontPlayer32714').textContent='Long Test Player Name';document.getElementById('gameLobby').classList.remove('hidden');lobbyShow()});
  await page.waitForFunction(()=>document.getElementById('audioMenuBtn33617')?.closest('.frontProfile32714')&&document.getElementById('worldMapLobbyBtn3342'));
 }
+test('World map keeps the selected region across delayed startup retries',async({browser})=>{
+ const {context,page}=await open(browser,{width:320,height:568},{},p=>p.addInitScript(()=>{
+  // Hold only the real world-map initialization retries, then release them
+  // after the user changes regions. This makes the startup race reproducible.
+  const original=window.setTimeout;window.worldMapBootRetries1090=[];
+  window.setTimeout=function(fn,delay,...args){
+   if(typeof fn==='function'&&[350,1400,1900,2600].includes(Number(delay))&&String(fn).includes('installButtons()')&&String(fn).includes('ASCENDANCE_WORLD_MAP_VERSION')){
+    window.worldMapBootRetries1090.push(()=>fn(...args));return original(()=>{},delay)
+   }
+   return original.call(window,fn,delay,...args)
+  };
+ }));
+ try{
+  await showFrontMenu1077(page);
+  await page.locator('#worldMapLobbyBtn3342').click();
+  const map=page.locator('#worldMapOverlay3342'),pick=map.locator('.wmMobileRegions1077 [data-region="stormcoast"]');
+  await pick.scrollIntoViewIfNeeded();await pick.click();
+  await expect(pick).toHaveAttribute('aria-pressed','true');
+  expect(await page.evaluate(()=>ascendance3342().selected)).toBe('stormcoast');
+  expect(await page.evaluate(()=>{const callbacks=window.worldMapBootRetries1090.splice(0);for(const run of callbacks)run();return callbacks.length})).toBe(4);
+  expect(await page.evaluate(()=>ascendance3342().selected)).toBe('stormcoast');
+  await expect(pick).toHaveAttribute('aria-pressed','true');
+  await expect(map.locator('#wmDetails3342 h3')).toHaveText('Storm Coast');
+  expect(page.phoneErrors1074).toEqual([]);
+ }finally{await context.close()}
+});
 async function noHorizontalOverflow1077(locator){
  const dims=await locator.evaluate(e=>({scroll:e.scrollWidth,client:e.clientWidth}));
  expect(dims.scroll).toBeLessThanOrEqual(dims.client+1)
