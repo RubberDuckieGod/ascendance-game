@@ -100,4 +100,4 @@ function activate(game, attackId, {playtest = false, readAttack, random = Math.r
   ...(application.blockedBy ? {blockedBy: application.blockedBy} : {})};
 }
 
-module.exports = {activate, field};
+module.exports = {activate, currentTurn, field, physicalTarget};
