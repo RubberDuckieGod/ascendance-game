@@ -14,7 +14,7 @@
  'use strict';
 
  const field = 'masterworksForge1061';
- const playerRecipes = Object.freeze(['XR017']);
+ const playerRecipes = Object.freeze(['XR017', 'XR018']);
  const clone = value => JSON.parse(JSON.stringify(value));
  const record = value => !!value && typeof value === 'object' && !Array.isArray(value);
  const list = value => Array.isArray(value) ? value : [];
@@ -364,7 +364,12 @@
   if (target.placement === 'Inventory') {
    game.inventory[hero] = game.inventory[hero].map(row => row.instanceId === targetId ?
     {key: row.key, kind: 'equipment', id: row.id, qty: 1} : row);
-  } else instances().removeEquipped(game, hero, target.placement);
+  } else {
+   // Stripping an attachment leaves the base Equipment in its original slot.
+   const entries = game[instances().field][hero];
+   delete entries[target.placement];
+   if (!Object.keys(entries).length) instances().clearHero(game, hero);
+  }
   const receipt = {sequence: forge.receipts.length + 1, commandId, reference: targetId, operation: 'strip', hero,
    targetId, itemId: target.itemId, recipeId: target.recipeId};
   forge.receipts.push(receipt);

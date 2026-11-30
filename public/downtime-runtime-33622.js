@@ -348,29 +348,30 @@ function renderForge(card,hero,allowed,disabled){
  for(const recipeId of forge().playerRecipes){
   if(!research().knowsRecipe(G(),recipeId))continue;
   const recipe=catalog.recipes.find(row=>row.id===recipeId),group=preparationGroup(recipe.name);
+  const choices=(selection.forge??={})[recipeId]??={};
   group.dataset.masterworksForge='1';card.append(group);
   const crystalLabel=document.createElement('label'),crystal=document.createElement('input');
-  crystal.type='checkbox';crystal.disabled=disabled;crystal.checked=selection.forgeCrystal===true;
+  crystal.type='checkbox';crystal.disabled=disabled;crystal.checked=choices.useCrystal===true;
   crystalLabel.append(crystal,' Use a Crystal of Creation for an eligible missing material');group.append(crystalLabel);
   const details=document.createElement('div');group.append(details);
   function refresh(){
    details.replaceChildren();
    const useCrystal=crystal.checked,quote=forge().playerQuote(G(),hero,{recipeId,useCrystal});
    if(quote.error){activityMessage(details,quote.error);return}
-   if(!quote.targets.length){activityMessage(details,'Choose a compatible unenhanced Armor or Shield in this Hero’s Inventory or equipment.');return}
+   if(!quote.targets.length){activityMessage(details,'Choose compatible unenhanced equipment carried or equipped by this Hero.');return}
    const target=selectControl(details,'Equipment to enhance',disabled);
    for(const row of quote.targets){
     const item=window.equipmentById?.(row.itemId)?.name||row.itemId;
     option(target,row.reference,`${item} · ${row.source==='inventory'?'Carried':'Equipped'}`);
    }
-   if(quote.targets.some(row=>row.reference===selection.forgeTarget))target.value=selection.forgeTarget;
-   target.onchange=()=>{selection.forgeTarget=target.value};
+   if(quote.targets.some(row=>row.reference===choices.target))target.value=choices.target;
+   target.onchange=()=>{choices.target=target.value};
    activityMessage(details,recipe.effect);
    activityButton(details,`Craft and install · ${quote.goldCost} Gold`,disabled,()=>changeMasterwork(hero,'MasterworksInstall',{
     recipeId,useCrystal,reference:quote.reference,targetReference:target.value,
    }));
   }
-  crystal.onchange=()=>{selection.forgeCrystal=crystal.checked;refresh()};
+  crystal.onchange=()=>{choices.useCrystal=crystal.checked;refresh()};
   refresh();
  }
  const mounted=forge().playerStripChoices(G(),hero);

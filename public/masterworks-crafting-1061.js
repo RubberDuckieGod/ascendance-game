@@ -32,8 +32,11 @@
   if (!tile?.id || tile.revealed === false || tile.craftingPermitted === false ||
       firstVisit()?.serviceAvailable(game, {id: tile.id, key, hero}) !== true) return false;
   const changes = game.campaign.facilityChanges?.[tile.id];
-  return !list(changes?.disabled).includes(tool) &&
-   (tile.id === 'L089' && tool === 'Master Forge' || [...list(tile.facilities), ...list(changes?.added)].includes(tool));
+  const disabled = list(changes?.disabled);
+  if (disabled.includes(tool)) return false;
+  const councilWorkshop = tile.id === 'L088' && tool === 'Master Workbench' && !disabled.includes('Workbench');
+  return councilWorkshop || tile.id === 'L089' && tool === 'Master Forge' ||
+   [...list(tile.facilities), ...list(changes?.added)].includes(tool);
  }
 
  function restricted(copy) {
