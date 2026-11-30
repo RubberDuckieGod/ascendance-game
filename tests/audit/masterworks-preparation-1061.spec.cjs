@@ -582,6 +582,41 @@ test('Fallen Watchtower Commanding View shows face-down choices and returns one 
  }finally{await contextA.close();await contextB.close();await server.close()}
 });
 
+test('A marked room refreshes stale placements and uses only its authoritative Explore commands',async({browser})=>{
+ const server=await isolatedServer(),context=await browser.newContext(),sent=[];
+ const code=`MWROOMDRAW${Date.now()}`;
+ try{
+  const page=await context.newPage();page.on('dialog',dialog=>dialog.dismiss());
+  page.on('websocket',socket=>socket.on('framesent',event=>sent.push(JSON.parse(event.payload.toString()))));
+  await load(page,server);
+  const save=await page.evaluate(()=>{
+   init('Q003',['Aldric','Lyra']);g.campaign.masterworksDowntime1061=true;
+   g.pool=['L001','L002','L003','L036','L043'].map(id=>g.pool.find(tile=>tile.id===id));
+   lobbyClose();render();
+   const state=serializableGameState();state.adventureStarted32723=true;state.game.adventureStarted32723=true;return state;
+  });
+  const file=path.join(server.dir,code+'.json');fs.writeFileSync(file,JSON.stringify({room:code,state:save}));
+  await join(page,code,'Aldric');
+  await page.evaluate(()=>mpSend('TURN_COMMAND',{id:'claim-authoritative-placement',op:'CLAIM_TURN',hero:'Aldric',round:g.round}));
+  await page.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Aldric');
+  const previous=sent.length;
+  await page.evaluate(()=>{
+   pLoc=structuredClone(g.pool.find(tile=>tile.id==='L036'));
+   return place(legal(pLoc,activePos())[0]);
+  });
+  await expect.poll(()=>sent.slice(previous).some(packet=>packet.type==='REQUEST_EXPLORATION_STATE')).toBe(true);
+  expect(JSON.parse(fs.readFileSync(file,'utf8')).state.game.pool.map(tile=>tile.id)).toEqual(['L001','L002','L003','L036','L043']);
+  await page.locator('#explore').click();
+  const panel=page.locator('#locDraw');
+  await expect(panel.locator('#locName')).toContainText('L001');
+  await panel.getByRole('button',{name:/^Place /}).first().click();
+  await expect(panel).toBeHidden();
+  await expect.poll(()=>sent.filter(packet=>packet.type==='EXPLORATION_COMMAND').map(packet=>packet.data.op)).toContain('REVEAL_RESOLVE');
+  expect(sent.filter(packet=>packet.type==='EXPLORATION_COMMAND').map(packet=>packet.data.op)).toEqual(['EXPLORE_DRAW','EXPLORE_PLACE','REVEAL_RESOLVE']);
+  expect(await page.evaluate(()=>g.actions)).toBe(2);
+ }finally{await context.close();await server.close()}
+});
+
 test('Old Ranger Signal opens a private free Reveal and awards both printed Goblin Encampment draws',async({browser})=>{
  test.slow();
  const server=await isolatedServer(),contextA=await browser.newContext(),contextB=await browser.newContext();

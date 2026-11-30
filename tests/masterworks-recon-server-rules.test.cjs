@@ -136,6 +136,75 @@ test('room Reconnaissance reserves authored Locations privately and applies one 
 const scoutKit=require('../server/scout-kit-explore-1061.js');
 const authored=require('../server/masterworks-recon-locations-1061.json');
 
+for(const [quest,marked,restricted] of [['Q002',true,true],['Q003',true,true],['Q003',false,false],['Q001',true,false]]){
+ test(`${quest} ${marked?'marked':'unmarked'} room ${restricted?'requires a room-owned Location draw or choice':'retains legacy Location requests'}`,{timeout:12000},async()=>{
+  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'ascendance-location-command-'));
+  const game=fixture(),order=['L001','L036','L043'];
+  game.campaign.currentQuest=quest;game.campaign.downtime=false;game.campaign.masterworksDowntime1061=marked;
+  game.tiles={'0,0':structuredClone(authored.locations.L000)};
+  game.pool=order.map(id=>structuredClone(authored.locations[id]));
+  let server,owner;
+  try{
+   await fs.writeFile(path.join(dir,room+'.json'),JSON.stringify({state:{game,adventureStarted32723:true}}));
+   server=await launch(dir);owner=await connect(server.port,'Aldric');
+   async function request(type,data){
+    const mark=owner.send(type,{hero:'Aldric',round:4,questEpoch33626:epoch,...data});
+    return owner.wait(mark,packet=>packet.data?.id===data.id&&[type+'_ACK',type+'_REJECTED'].includes(packet.type));
+   }
+   const turn=await request('TURN_COMMAND',{id:'raw-turn',op:'CLAIM_TURN'});
+   assert.equal(turn.type,'TURN_COMMAND_ACK',turn.data.reason);
+   const explore=data=>request('EXPLORATION_COMMAND',data);
+   const direct={id:'raw-place',op:'EXPLORE_DIRECT_PLACE',tileId:'L036',x:1,y:0,edges:{N:true,E:true,S:true,W:true},skippedIds:['L001']};
+   const reordered=[...order].reverse();
+   const reorder={id:'raw-reorder',op:'EXPLORE_REORDER_POOL',order:reordered};
+   const ordered=await explore(reorder),placed=await explore(direct);
+   if(restricted){
+    assert.equal(ordered.type,'EXPLORATION_COMMAND_REJECTED',ordered.data.reason);
+    assert.equal(placed.type,'EXPLORATION_COMMAND_REJECTED',placed.data.reason);
+    assert.match(placed.data.reason,/room’s Location draw/);
+    const state=(await owner.state()).data,unchanged=state.game;
+    assert.deepEqual(unchanged.pool.map(tile=>tile.id),order);
+    assert.deepEqual(Object.keys(unchanged.tiles),['0,0']);
+    assert.equal(unchanged.actions,3);
+    if(quest==='Q002'){
+     const away=structuredClone(state);
+     away.game.partyHeroes=['Aldric'];
+     away.game.awayHeroes32534={Lyra:{away:true,questLeft:quest}};
+     away.game.pool.reverse();
+     away.game.tiles['1,0']=structuredClone(authored.locations.L036);
+     away.explorationAuthority3305??={seq:0,pendingByHero:{}};
+     away.explorationAuthority3305.pendingByHero.Aldric={kind:'explore',hero:'Aldric',round:4,tile:authored.locations.L036};
+     const marked=owner.send('SET_AWAY',{hero:'Lyra',questEpoch33626:epoch,state:away});
+     await owner.wait(marked,packet=>packet.type==='SET_AWAY_NOTICE'&&packet.data.hero==='Lyra');
+     const preserved=(await owner.state()).data;
+     assert.deepEqual(preserved.game.partyHeroes,['Aldric']);
+     assert.equal(preserved.game.awayHeroes32534.Lyra.away,true);
+     assert.deepEqual(preserved.game.pool.map(tile=>tile.id),order);
+     assert.deepEqual(Object.keys(preserved.game.tiles),['0,0']);
+     assert.deepEqual(preserved.explorationAuthority3305.pendingByHero,{});
+    }
+    const draw=await explore({id:'authorized-draw',op:'EXPLORE_DRAW'});
+    assert.equal(draw.type,'EXPLORATION_COMMAND_ACK',draw.data.reason);
+    assert.equal(draw.data.result.pending.tile.id,'L001');
+    assert.equal((await explore({...reorder,id:'authorized-draw'})).type,'EXPLORATION_COMMAND_REJECTED');
+    const geometry=scoutKit.legalPlacements(game,authored.locations.L001,game.hero)[0];
+    assert.equal((await explore({id:'authorized-place',op:'EXPLORE_PLACE',tileId:'L001',...geometry})).type,'EXPLORATION_COMMAND_ACK');
+    const settled=(await owner.state()).data.game;
+    assert.equal(settled.actions,2);
+    assert.equal(settled.tiles[`${geometry.x},${geometry.y}`].id,'L001');
+    assert.deepEqual(settled.pool.map(tile=>tile.id).sort(),['L036','L043']);
+   }else{
+    assert.equal(ordered.type,'EXPLORATION_COMMAND_ACK',ordered.data.reason);
+    assert.deepEqual(ordered.data.exploration.pool.map(tile=>tile.id),reordered);
+    assert.equal(placed.type,'EXPLORATION_COMMAND_ACK',placed.data.reason);
+    assert.equal(placed.data.result.placed.tile.id,'L036');
+   }
+  }finally{
+   owner?.socket.terminate();await server?.stop();await fs.rm(dir,{recursive:true,force:true});
+  }
+ });
+}
+
 test('Scout’s Kit pays for one authenticated Explore, preserves its private first-two choice, and discards the unchosen card', {timeout:25000}, async()=>{
  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'ascendance-scout-kit-'));
  const file=path.join(dir,room+'.json'),players=[];
@@ -266,7 +335,8 @@ test('Tome of Forgotten Lore waits for a paid Reveal, keeps its private look thr
  try{
   const game=fixture();game.campaign.currentQuest='Q003';game.campaign.downtime=false;
   game.tiles={'0,0':structuredClone(authored.locations.L000)};
-  game.pool=['L001','L002','L003','L036','L043'].map(id=>structuredClone(authored.locations[id]));
+  game.pool=['L036','L001','L002','L003','L043'].map(id=>structuredClone(authored.locations[id]));
+  game.heroHand=[{id:'H001-017',uid:'assessment-tome',name:'Battlefield Assessment',cost:1,speed:'Action'}];
   game.inventory.Aldric=[{kind:'loot',id:'LT145',key:'loot:LT145',qty:1}];
   await fs.writeFile(path.join(dir,room+'.json'),JSON.stringify({state:{game,adventureStarted32723:true}}));
   server=await launch(dir);
@@ -282,13 +352,17 @@ test('Tome of Forgotten Lore waits for a paid Reveal, keeps its private look thr
   assert.ok((await send(owner,'TURN_COMMAND',{id:'claim',op:'CLAIM_TURN'})).ok);
   assert.equal((await choose(owner,'early','fake','inspect')).ok,false);
 
-  // A direct card/free reveal has no paid Explore source receipt.
-  const direct=await explore(owner,{id:'direct',op:'EXPLORE_DIRECT_PLACE',tileId:'L036',x:1,y:0,edges:{N:true,E:true,S:true,W:true}});
-  assert.ok(direct.ok);assert.equal(peek(direct),undefined);
-  const directReveal=await explore(owner,{id:'direct-reveal',op:'REVEAL_RESOLVE',tileKey:'1,0'});
-  assert.ok(directReveal.ok);assert.equal(peek(directReveal),undefined);
+  // Battlefield Assessment's Reveal is a printed Hero-card effect and does not trigger the Tome.
+  const assessment=await explore(owner,{id:'assessment',op:'EXPLORE_BATTLEFIELD_ASSESSMENT_1061',cardUid:'assessment-tome'});
+  assert.ok(assessment.ok,assessment.reason);
+  assert.equal(assessment.result.pending.tile.id,'L036');
+  const assessmentPlace=scoutKit.legalPlacements(game,authored.locations.L036,game.hero)[0];
+  const first=await explore(owner,{id:'place-assessment',op:'EXPLORE_PLACE',tileId:'L036',...assessmentPlace});
+  assert.ok(first.ok,first.reason);assert.equal(peek(first),undefined);
+  const assessmentReveal=await explore(owner,{id:'reveal-assessment',op:'REVEAL_RESOLVE',tileKey:`${assessmentPlace.x},${assessmentPlace.y}`});
+  assert.ok(assessmentReveal.ok,assessmentReveal.reason);assert.equal(peek(assessmentReveal),undefined);
 
-  const usePriorActions=await send(owner,'TURN_COMMAND',{id:'use-two',op:'ADJUST_ACTIONS',delta:-2});
+  const usePriorActions=await send(owner,'TURN_COMMAND',{id:'use-one',op:'ADJUST_ACTIONS',delta:-1});
   assert.equal(usePriorActions.turn.actions.Aldric,1);
   const draw=await explore(owner,{id:'paid',op:'EXPLORE_DRAW',origin:{x:0,y:0},validTileIds:['L001']});
   assert.ok(draw.ok);assert.equal(draw.turn.actions.Aldric,0);

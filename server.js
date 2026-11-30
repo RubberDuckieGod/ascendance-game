@@ -1593,10 +1593,11 @@ function retireVerifiedExplore3305(r,hero){
  if(pending.kind==='explore')game.pool=shuffle3305([...(game.pool||[]),pending.tile,...(pending.skipped||[])]);
  delete r.explorePending3305[hero];bumpExplore3305(r);
 }
-function removeSubmittedVerifiedExplore3305(state){
+function removeSubmittedLocationPrompts3305(state){
  const pending=state?.explorationAuthority3305?.pendingByHero;
+ const verifiedRoom=scoutKit1061.enabled(state?.game);
  for(const [hero,prompt] of Object.entries(pending||{})){
-  if(prompt?.kind===scoutKit1061.kind||prompt?.scoutKit1061||prompt?.verifiedExplore1061||prompt?.[compassExplore1061.privateKey]||prompt?.cardRevealClaim1061)delete pending[hero];
+  if((verifiedRoom&&prompt?.kind==='explore')||prompt?.kind===scoutKit1061.kind||prompt?.scoutKit1061||prompt?.verifiedExplore1061||prompt?.[compassExplore1061.privateKey]||prompt?.cardRevealClaim1061)delete pending[hero];
  }
 }
 function drawResult3305(pending){
@@ -1683,20 +1684,21 @@ function paidCardReveal3305(r,hero,cmd,claim,card){
 }
 function placeLocation3305(r,hero,cmd,direct=false,claim){
  const g=gameFromRoom3300(r);let p=r.explorePending3305?.[hero],tile=null,skipped=[],poolIndex=-1;
+ const verifiedRoom=scoutKit1061.enabled(g);
  const rangerSignal=p?.cardReveal1061?.cardId===oldRangerSignal1061.cardId;
  if(rangerSignal&&p.cardRevealClaim1061!==claim)return {error:'This Old Ranger Signal Reveal belongs to the searching Hero.'};
  if(p?.[lyraLocationCards1061.choiceKey]&&!p[lyraLocationCards1061.choiceKey].resolved)return {error:'Finish the choices on Lyra’s Hero card before placing the Location.'};
  const x=Math.trunc(Number(cmd.x)),y=Math.trunc(Number(cmd.y));if(!Number.isFinite(x)||!Number.isFinite(y))return {error:'Invalid placement coordinates.'};
  const k=`${x},${y}`;
  if(!direct&&p?.cardReveal1061?.cardId==='H005-013'&&p.cardRevealClaim1061!==claim)return {error:'Reconnect from the device that played Scout Ahead.'};
- if(!direct){if(!p||p.kind!=='explore')return {error:'No room-owned Explore draw is pending.'};if(String(cmd.tileId||'')!==exploreCardKey3305(p.tile))return {error:'Placement tile does not match the room draw.'};tile=clone3301(p.tile);skipped=clone3301(p.skipped||[])}
+ if(!direct){if(p?.kind!=='explore'||(verifiedRoom&&!p.verifiedExplore1061))return {error:'No room-owned Explore draw is pending.'};if(String(cmd.tileId||'')!==exploreCardKey3305(p.tile))return {error:'Placement tile does not match the room draw.'};tile=clone3301(p.tile);skipped=clone3301(p.skipped||[])}
  else{
    const id=String(cmd.tileId||'');poolIndex=(g.pool||[]).findIndex(t=>exploreCardKey3305(t)===id);if(poolIndex<0)return {error:'That Location is not available in the room pool.'};tile=clone3301(g.pool[poolIndex]);
  }
  // Validate identity and destination BEFORE removing any cards. Rejected
  // direct placements cannot consume the deck or overwrite a revealed Location.
  const issue=locationQuest33627.placementIssue(g,tile,k);if(issue)return {error:issue};
- const legalExplore=!direct&&scoutKit1061.enabled(g)&&scoutKit1061.legalPlacements(g,tile,heroPosRead3303(g,hero)).some(placement=>
+ const legalExplore=!direct&&verifiedRoom&&scoutKit1061.legalPlacements(g,tile,heroPosRead3303(g,hero)).some(placement=>
   placement.x===x&&placement.y===y&&Object.entries(placement.edges).every(([edge,open])=>Boolean(cmd.edges?.[edge])===Boolean(open)));
  if(!direct&&(p?.scoutKit1061||p?.verifiedExplore1061)&&!legalExplore)return {error:'Choose a legal placement for the drawn Location.'};
  if(direct){
@@ -2015,7 +2017,7 @@ wss.on('connection',ws=>{
      delete r.latestState.game[commandingView1061.key];
      delete r.latestState.game[lyraLocationCards1061.caseKey];
      delete r.latestState.game[rowanTrailblazer1061.key];
-     removeSubmittedVerifiedExplore3305(r.latestState);
+     removeSubmittedLocationPrompts3305(r.latestState);
      ensureEnemyIds3301(r.latestState?.game,r);
      r.latestState.heroOwners32724={...r.heroOwners32724};
      if(r.latestState.game)r.latestState.game.heroOwners32724={...r.heroOwners32724};
@@ -2369,12 +2371,12 @@ wss.on('connection',ws=>{
       delete snap.game[commandingView1061.key];
       delete snap.game[lyraLocationCards1061.caseKey];
       delete snap.game[rowanTrailblazer1061.key];
-      removeSubmittedVerifiedExplore3305(snap);
       const equipmentError=equipmentInstances1061.validateTransition(gameFromRoom3300(r)||{},snap.game);
       if(equipmentError){send(ws,{type:'START_DENIED',room:rn,from:'SERVER',data:{reason:equipmentError}});return}
       if(gameFromRoom3300(r)?.campaign?.masterworksDowntime1061===true){
        snap.game.campaign??={};snap.game.campaign.masterworksDowntime1061=true;
       }else if(snap.game.campaign)delete snap.game.campaign.masterworksDowntime1061;
+      removeSubmittedLocationPrompts3305(snap);
       snap.game.partyHeroes=[...roles];
       if(!roles.includes(snap.game.activeHero))snap.game.activeHero=roles[0]||snap.game.activeHero||'Aldric';
       if(!r.adventureStarted&&snap.game.enemyRules1074?.q030?.setup&&!snap.game.enemyRules1074.q030.setup.finalized)enemyWorld1074.q030Setup(snap.game,{fresh:true,finalize:true});
@@ -2422,7 +2424,7 @@ wss.on('connection',ws=>{
    // The sender supplies the already-updated authoritative game snapshot. Preserve it before closing sockets.
    if(m.data?.state?.game){
     const explore=r.explorePending3305?.[target],submitted=m.data.state;
-    if(explore?.kind===scoutKit1061.kind||explore?.scoutKit1061||explore?.verifiedExplore1061)mergeCanonicalExploration3305(r,submitted);
+    if(scoutKit1061.enabled(gameFromRoom3300(r))||explore?.kind===scoutKit1061.kind||explore?.scoutKit1061||explore?.verifiedExplore1061)mergeCanonicalExploration3305(r,submitted);
     r.latestState=mergeCanonicalDowntime33622(r,mergeCanonicalResources3310(r,submitted));saveRoomState(rn,r.latestState);
    }
    else if(r.latestState?.game){
@@ -2742,6 +2744,9 @@ wss.on('connection',ws=>{
    if(!r.adventureStarted||!g){reject('Adventure is not active.');return}
    if(!id){reject('Missing exploration command id.');return}
    if(hero!==String(ws.role||'')||!party3300(g).includes(hero)){reject('A player may only resolve exploration prompts for their own Hero.');return}
+   if(scoutKit1061.enabled(g)&&['EXPLORE_DIRECT_PLACE','EXPLORE_REORDER_POOL'].includes(op)){
+    reject('Use the room’s Location draw or the printed card choice.');return;
+   }
    const claim=hashRejoin3321(ws.rejoinToken3321);
    const exploring=r.explorePending3305?.[hero],lyraReveal=op===lyraLocationCards1061.operation;
    const paidReveal=Object.hasOwn(paidCardReveals3305,op)?paidCardReveals3305[op]:null;
@@ -2841,7 +2846,7 @@ wss.on('connection',ws=>{
    else if(op==='EXPLORE_REPLACE')result=replaceLocation3305(r,hero,cmd);
    else if(op==='EXPLORE_PLACE')result=placeLocation3305(r,hero,cmd,false,claim);
    else if(op==='EXPLORE_DIRECT_PLACE')result=placeLocation3305(r,hero,cmd,true);
-   else if(op==='EXPLORE_REORDER_POOL')result=trail||commandingView1061.active(g,hero,t)||tomeExplore1061.offers(g,t,r.explorePending3305).length?{error:'Resolve the current Location inspection before reordering the Exploration Deck.'}:reorderPool3305(r,cmd);
+   else if(op==='EXPLORE_REORDER_POOL')result=reorderPool3305(r,cmd);
    else if(op==='EXPLORE_REORDER_ENCOUNTER')result=reorderEncounter3305(r,cmd);
    else if(op==='SEARCH_DRAW')result=drawSearch3305(r,hero,cmd);
    else if(op==='LOST_HISTORY_DRAW1058'||op==='RESOURCE_SEARCH_REWARD1058'){if(r.explorePending3305?.[hero])result={error:'Resolve the current Exploration prompt first.'};else{result=op==='LOST_HISTORY_DRAW1058'?C1058.drawTwo(g,hero,String(cmd.tileKey||''),shuffle3305):C1058.directSearch(g,hero,cmd.rewardId,shuffle3305);if(result.pending)r.explorePending3305[hero]=result.pending;if(!result.error)result.resourceChanged=true;}}
