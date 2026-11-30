@@ -645,6 +645,93 @@
           ]
         }
       ]
+    },
+    {
+      "id": "H003-016",
+      "sheet": "Hero Deck Cards",
+      "rules": "Choose one allied Hero in your Location. 1) You and the chosen Hero each move to the same connected Location. 2) After moving, one of you recovers 1 Health.",
+      "clauses": [
+        {
+          "text": "Choose one allied Hero from Elara’s Location and move both Heroes to the same connected Location, while refusing an invalid ally, disconnected destination, or Rooted movement.",
+          "browser": [
+            "healing-summons-33627.spec.cjs :: Shepherd the Faithful: a one-Hero party has no legal ally and spends nothing",
+            "healing-summons-33627.spec.cjs :: Shepherd the Faithful: Rooted Elara prevents both moves and spending",
+            "healing-summons-33627.spec.cjs :: Shepherd the Faithful: Rooted Aldric prevents both moves and spending",
+            "healing-summons-33627.spec.cjs :: Shepherd the Faithful: two native clients share only the acting Hero’s chosen recipient, movement, cost and discard"
+          ],
+          "native": [
+            "Shepherd: invalid ally refuses before any mutation",
+            "Shepherd: invalid destination refuses before any mutation"
+          ]
+        },
+        {
+          "text": "After both moves, only the selected participant recovers 1 Health. A completed resolution spends 1 Action and discards the exact card. Cancellation spends nothing.",
+          "browser": [
+            "healing-summons-33627.spec.cjs :: Shepherd the Faithful: acting Elara chooses Elara for the exact 1 Health after moving both Heroes",
+            "healing-summons-33627.spec.cjs :: Shepherd the Faithful: acting Elara chooses Aldric for the exact 1 Health after moving both Heroes",
+            "healing-summons-33627.spec.cjs :: Shepherd the Faithful: canceling the healing choice preserves positions, Health, Actions and card",
+            "healing-summons-33627.spec.cjs :: Shepherd: final Action queues one actor-owned First Visit, preserves both Heroes through peer reconnect, then commits one Encounter reward"
+          ],
+          "native": [
+            "Shepherd: exact injured Elara choice, both moves, one cost/discard",
+            "Shepherd: exact injured Aldric choice, both moves, one cost/discard"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "H007-012",
+      "sheet": "Hero Deck Cards",
+      "rules": "Choose one Hero in Thorne's Location. That Hero recovers 1 Health and removes Bleeding or Burning.",
+      "clauses": [
+        {
+          "text": "Choose exactly one Hero in Thorne’s Location. The recipient recovers 1 Health and removes exactly the chosen Bleeding or Burning. Exclude an afflicted Hero in an adjacent Location.",
+          "browser": [
+            "nature-blessing-33627.spec.cjs :: Nature's Blessing chooses exactly one of two harmful Conditions: 1",
+            "nature-blessing-33627.spec.cjs :: Nature's Blessing chooses exactly one of two harmful Conditions: 2"
+          ],
+          "native": [
+            "Nature's Blessing heals and removes exactly the selected Bleeding",
+            "Nature's Blessing heals and removes exactly the selected Burning",
+            "Nature's Blessing still heals when there is no Bleeding or Burning to remove"
+          ]
+        },
+        {
+          "text": "Spend 1 Action and discard the exact card only on resolution. An abandoned target or condition choice and a replay cannot spend again or apply recovery.",
+          "browser": [
+            "nature-blessing-33627.spec.cjs :: Nature's Blessing cancellation preserves the card, Actions and Health: target",
+            "nature-blessing-33627.spec.cjs :: Nature's Blessing cancellation preserves the card, Actions and Health: condition"
+          ],
+          "native": [
+            "Nature's Blessing is atomic on the room server, preserves the unchosen Condition, and rejects replayed spending"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "LT030",
+      "sheet": "Loot Deck",
+      "rules": "Remove all negative Conditions from one Hero and recover 3 Health; discard.",
+      "clauses": [
+        {
+          "text": "Choose one Hero in your Location. That Hero loses every Harmful Condition and recovers up to 3 Health, retaining neutral and beneficial Conditions. The user and distant Hero remain unaffected.",
+          "browser": [
+            "phoenix-effects-33629.spec.cjs :: LT030 Phoenix Ash removes all 40 authored harmful Conditions before recovering 3 Health and consumes one item",
+            "full-cleanse-effects-1061.spec.cjs :: LT030 final-Action use persists Health, Condition and Inventory on both game clients"
+          ]
+        },
+        {
+          "text": "On resolution, pay 1 Action and move exactly one physical item from the user's Inventory to the Loot discard. Cancellation, no Action, an invalid target, or reuse of the spent copy leaves the game unchanged.",
+          "browser": [
+            "items.spec.cjs :: LT030: printed healing, action and inventory consumption",
+            "phoenix-effects-33629.spec.cjs :: LT030 Phoenix Ash removes all 40 authored harmful Conditions before recovering 3 Health and consumes one item",
+            "phoenix-effects-33629.spec.cjs :: LT030 preserves Health, Conditions, Actions and discard with a canceled choice",
+            "phoenix-effects-33629.spec.cjs :: LT030 preserves Health, Conditions, Actions and discard with an unoffered target",
+            "phoenix-effects-33629.spec.cjs :: LT030 preserves Health, Conditions, Actions and discard with no available Action",
+            "full-cleanse-effects-1061.spec.cjs :: LT030 final-Action use persists Health, Condition and Inventory on both game clients"
+          ]
+        }
+      ]
     }
   ]
 }
