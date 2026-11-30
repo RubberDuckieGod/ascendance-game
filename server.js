@@ -26,6 +26,8 @@ const blightRules33624=require('./public/blight-encounter-rules-33624.js');
 const encounterDeck33624=require('./public/encounter-deck-rules-33624.js');
 const questTransition33626=require('./public/quest-transition-rules-33626.js');
 const masterworksDowntimeCapability1061=require('./public/masterworks-downtime-capability-1061.js');
+const masterworksPreparation1061=require('./public/masterworks-downtime-rules-1061.js');
+const masterworksSalvage1061=require('./public/masterworks-salvage-1061.js');
 const merchantTerrain33627=require('./public/merchant-terrain-rules-33627.js');
 const statusRules33627=require('./public/status-rules-33627.js');
 const locationQuest33627=require('./public/location-quest-rules-33627.js');
@@ -185,14 +187,17 @@ function saveRoomState(name,state){
   state.game.heroAuthority3303={...state.heroAuthority3303};
    ensureExploreStore3305(active);
  }
- if(!persistenceEnabled||!state)return;const f=roomFile(name),bak=roomBackupFile(name),tmp=f+'.tmp';
+ if(!state)return false;
+ if(!persistenceEnabled)return true;
+ const f=roomFile(name),bak=roomBackupFile(name),tmp=f+'.tmp';
  try{
   const rr=rooms.get(safeRoomName(name));if(rr)syncCampaignAuthority3321(rr,name,state);
   const raw=JSON.stringify({room:name,savedAt:new Date().toISOString(),persistenceSchema3364:PERSISTENCE_SCHEMA_3364,state});
   fs.writeFileSync(tmp,raw,'utf8');parseSavedRoom3364(tmp);
   if(fs.existsSync(f)){try{parseSavedRoom3364(f);fs.copyFileSync(f,bak)}catch(prevErr){console.warn(`[PERSIST] BACKUP ${name} skipped invalid primary: ${prevErr.message}`)}}
-  fs.renameSync(tmp,f);persistLog(`SAVE ${name} -> ${f} (${raw.length} bytes)`)
- }catch(e){try{if(fs.existsSync(tmp))fs.unlinkSync(tmp)}catch(_){}console.warn(`[PERSIST] SAVE ${name} -> ERROR: ${e.message}`)}
+  fs.renameSync(tmp,f);persistLog(`SAVE ${name} -> ${f} (${raw.length} bytes)`);
+  return true;
+ }catch(e){try{if(fs.existsSync(tmp))fs.unlinkSync(tmp)}catch(_){}console.warn(`[PERSIST] SAVE ${name} -> ERROR: ${e.message}`);return false}
 }
 function room(name){if(!rooms.has(name))rooms.set(name,{clients:new Set(),latestState:null,host:null,revision:0,turnAuthority3300:null,processedCommands3300:new Map(),combatSeq3301:0,enemySeq3301:0,processedCombat3301:new Map(),enemyTombstones3301:new Set(),heroSeq3303:0,processedHero3303:new Map(),exploreSeq3305:0,processedExplore3305:new Map(),explorePending3305:{},resourceSeq3310:0,processedResource3310:new Map(),phaseSeq3311:0,phaseTxn3320:null,rejoinClaims3321:{},legacyPatchSeq3322:0});return rooms.get(name)}
 function send(ws,obj){if(ws.readyState===1)ws.send(JSON.stringify(obj))}
@@ -1064,14 +1069,25 @@ function rememberResource3310(r,id){ensureResourceStore3310(r);if(id)r.processed
 
 // Downtime choices and their rewards form one durable transaction. Normal Hero turn
 // ownership does not apply between Quests; the connected Hero still owns the choice.
-function downtimePublic33622(r){return {downtime:downtime33622.state(gameFromRoom3300(r)),resource:resourcePublic3310(r)}}
+function downtimePublic33622(r){
+ const game=gameFromRoom3300(r),downtime=downtime33622.state(game);
+ if(masterworksDowntimeCapability1061.enabled(game))downtime.preparation=masterworksPreparation1061.state(game);
+ return {downtime,resource:resourcePublic3310(r)};
+}
+const preparationFields1061=[masterworksPreparation1061.preparationKey,'serviceAccess'];
+function clearFreshPreparation1061(game){
+ for(const field of preparationFields1061)delete game.campaign[field];
+ delete game.downtimeAuthority33622;
+}
 function mergeCanonicalDowntime33622(r,incoming,{phaseResult=false,freshAttempt=false}={}){
  const current=gameFromRoom3300(r),next=incoming?.game;if(!current||!next)return incoming;
  next.campaign=next.campaign||{};
  masterworksDowntimeCapability1061.preserve(current,next);
  if(masterworksDowntimeCapability1061.enabled(current)){
-  if(Object.hasOwn(current.campaign,'partyStash1061'))next.campaign.partyStash1061=clone3301(current.campaign.partyStash1061);
-  else delete next.campaign.partyStash1061;
+  for(const field of ['partyStash1061',...preparationFields1061]){
+   if(Object.hasOwn(current.campaign,field))next.campaign[field]=clone3301(current.campaign[field]);
+   else delete next.campaign[field];
+  }
  }
  questTransition33626.sealStartingItems(next,current);
  preservePartyResources1058(current,next);
@@ -1215,6 +1231,12 @@ function commitCompatibilityPatch3322(r,rn,ws,base,proposed){
  locationQuest33627.preserveQ002Wagons(gameFromRoom3300(r),proposed.game);
  const currentQ002=gameFromRoom3300(r);
  const previousCampaign=currentQ002?.campaign;
+ if(masterworksDowntimeCapability1061.enabled(currentQ002)&&previousCampaign.downtime===true){
+  const incoming=proposed.game.campaign;
+  if(incoming?.downtime!==true||incoming.day!==previousCampaign.day||
+     !isDeepStrictEqual(incoming.lastQuestOutcome,previousCampaign.lastQuestOutcome)||
+     !isDeepStrictEqual(incoming.history,previousCampaign.history))return {ok:false,reason:'Downtime changes cannot alter the previous Quest attempt.'};
+ }
  if(locationQuest33627.q002Active(currentQ002)&&proposed.game.campaign?.lastQuestOutcome?.quest==='Q002'&&proposed.game.campaign.lastQuestOutcome.outcome==='Completed'&&!locationQuest33627.q002Victory(currentQ002))return {ok:false,reason:'Rescue both Wagons through paid Hero Actions before completing Q002.'};
  locationQuest33627.preserveQ001WorldPhase(gameFromRoom3300(r),proposed.game);
  const reward=questRewards33622.awardTransition(gameFromRoom3300(r),proposed.game,{actor:ws.role,turnHero:r.turnAuthority3300?.turnHero});
@@ -1714,6 +1736,7 @@ wss.on('connection',ws=>{
     if(optIn){
      delete m.data.game.campaign.partyStash1061;
      delete m.data.game.equippedInstances1061;
+     clearFreshPreparation1061(m.data.game);
     }
    }
    // 3.27.61: Hero ownership is connection-based, not account-based.
@@ -1871,22 +1894,40 @@ wss.on('connection',ws=>{
    if(!g||!r.adventureStarted){reject('Adventure is not active.');return}
    if(!id||id.length>200||['__proto__','constructor','prototype'].includes(id)){reject('A valid Downtime command id is required.');return}
    if(hero!==String(ws.role||'')||!party3300(g).includes(hero)){reject('A player may only choose their own connected Hero’s Downtime Activity.');return}
-   if(!['ACTIVITY','CRAFT_RECIPE'].includes(op)){reject('Choose a valid Downtime operation.');return}
-   const signature=JSON.stringify([hero,token,op,type,profession,recipeId]),receipts=g.downtimeAuthority33622?.commands||{},receipt=Object.prototype.hasOwnProperty.call(receipts,id)?receipts[id]:null;
+   const preparation=op==='PREPARATION',modern=masterworksDowntimeCapability1061.enabled(g);
+   if(!['ACTIVITY','CRAFT_RECIPE','PREPARATION'].includes(op)){reject('Choose a valid Downtime operation.');return}
+   if(preparation&&(!modern||!['DT05','DT09'].includes(type))){reject('Choose an authorized preparation activity.');return}
+   const choice=type==='DT05'?{token,sourceId:cmd.sourceId,materialId:cmd.materialId,quantity:cmd.quantity}:{token,itemRef:cmd.itemRef};
+   const signature=JSON.stringify(preparation?[hero,op,type,choice]:[hero,token,op,type,profession,recipeId]);
+   const receipts=g.downtimeAuthority33622?.commands||{},receipt=Object.hasOwn(receipts,id)?receipts[id]:null;
    if(receipt){
     if(receipt.signature!==signature){reject('That command id was already used for another Downtime choice.');return}
     send(ws,{type:'DOWNTIME_COMMAND_ACK',room:rn,from:'SERVER',revision:r.revision,data:{id,duplicate:true,result:clone3301(receipt.result),...downtimePublic33622(r)}});return;
    }
+   if(op==='ACTIVITY'&&modern&&type==='Gather'){reject('Choose a mapped source in Preparation.');return}
    if(ensureTurnAuthority3300(r)?.resolving){reject('Wait for room phase resolution before choosing a Downtime Activity.');return}
-   if(token!==downtime33622.token(g)){reject('This Downtime has changed. Choose an Activity from the current Downtime.');return}
-   // No client-supplied gold, inventory, reward amount, or random selection is accepted.
+   const expectedToken=preparation?masterworksPreparation1061.token(g):downtime33622.token(g);
+   if(token!==expectedToken){reject('This Downtime has changed. Choose an Activity from the current Downtime.');return}
+   // The rules plan the stock and inventory changes from the current saved room.
+   // A typed preparation never advances the live state until its plan succeeds.
+   ensureResourceStore3310(r);
+   const next=preparation?clone3301(r.latestState):r.latestState,game=next.game;
    const options={random:()=>crypto.randomInt(0,0x100000000)/0x100000000,now:()=>new Date().toISOString()};
-   const result=op==='CRAFT_RECIPE'?downtime33622.craft(g,hero,recipeId,options):downtime33622.act(g,hero,type,profession,options);
+   let result;
+   if(preparation)result=type==='DT05'?masterworksPreparation1061.gather(game,hero,choice):
+    masterworksSalvage1061.salvage(game,hero,choice,{resourceSequence:r.resourceSeq3310});
+   else result=op==='CRAFT_RECIPE'?downtime33622.craft(game,hero,recipeId,options):downtime33622.act(game,hero,type,profession,options);
    if(result.error){reject(result.error);return}
-   rememberDowntime33622(g,id,{signature,result:clone3301(result)});
-   ensureResourceStore3310(r);r.resourceSeq3310++;
-   r.latestState.resourceAuthority3310={version:ROOM_RESOURCE_VERSION_3310,seq:r.resourceSeq3310};g.resourceAuthority3310={...r.latestState.resourceAuthority3310};
-   r.revision=(r.revision||0)+1;saveRoomState(rn,r.latestState);
+   rememberDowntime33622(game,id,{signature,result:clone3301(result)});
+   const baseline=preparation?{latestState:r.latestState,revision:r.revision,resourceSeq3310:r.resourceSeq3310,
+    heroSeq3303:r.heroSeq3303,combatSeq3301:r.combatSeq3301,enemySeq3301:r.enemySeq3301,
+    goldLedger1067:r.goldLedger1067,goldContext1067:r.goldContext1067}:null;
+   r.resourceSeq3310++;
+   next.resourceAuthority3310={version:ROOM_RESOURCE_VERSION_3310,seq:r.resourceSeq3310};game.resourceAuthority3310={...next.resourceAuthority3310};
+   r.latestState=next;r.revision=(r.revision||0)+1;
+   if(!saveRoomState(rn,next)&&baseline){
+    Object.assign(r,baseline);reject('The preparation could not be saved. Try the same choice again.');return;
+   }
    debugEvent('DOWNTIME_COMMAND_33622',{room:rn,hero,id,token,op,type,profession,recipeId,gold:g.gold,resourceSeq:r.resourceSeq3310});
    const packet=downtimePublic33622(r);
    send(ws,{type:'DOWNTIME_COMMAND_ACK',room:rn,from:'SERVER',revision:r.revision,data:{id,result,...packet}});
@@ -2031,6 +2072,7 @@ wss.on('connection',ws=>{
        }
        delete snap.game.campaign.partyStash1061;
        delete snap.game.equippedInstances1061;
+       clearFreshPreparation1061(snap.game);
       }
       snap.game.partyHeroes=[...roles];
       if(!roles.includes(snap.game.activeHero))snap.game.activeHero=roles[0]||snap.game.activeHero||'Aldric';
