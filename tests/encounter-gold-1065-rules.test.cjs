@@ -45,3 +45,18 @@ test('non-combat choices do not register or award combat Reputation',()=>{
   assert.equal(G.register(game(),pending(id,1,{severity}),[]).registered,false);
  }
 });
+
+test('explicit legacy EN008 and EN019 completion claims defer only the printed currency until a verified kill',()=>{
+ for(const registered of [true,false])for(const id of ['EN008','EN019'])for(const severity of [5,7]){
+  const g=game();g.reputation=0;const p=pending(id,1,{severity});
+  if(registered)G.register(g,p,[{roomEnemyId:'x'},{roomEnemyId:'y'}]);
+  else g.activeEncounter320={token:'a',id,name:'Restored',severity};
+  const reward={gold:g.gold+(id==='EN008'?15:0),reputation:severity>=7?2:1,inventory:{Mira:[{id:'other',qty:1}]}};
+  const deferred=G.deferLegacyReward(g,reward,'Encounter completion reward');
+  assert.equal(deferred.deferred,true);assert.equal(deferred.resources.gold,20);assert.equal(deferred.resources.reputation,0);assert.deepEqual(deferred.resources.inventory,reward.inventory);
+  assert.equal(g.gold,20);assert.equal(g.reputation,0);
+  assert.equal(G.deferLegacyReward(g,reward,'unrelated resource transaction'),null);
+  assert.ok(G.deferLegacyReward(g,{...reward,gold:999},'Encounter completion reward').error);
+  if(registered&&id==='EN008')assert.equal(G.deferLegacyReward(g,{...reward,gold:20},'Encounter completion reward').deferred,true);
+ }
+});

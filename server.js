@@ -2269,7 +2269,11 @@ wss.on('connection',ws=>{
     if(!rebasedResources1075||rebasedResources1075.error){reject(`Resource state changed in the room. Expected sequence ${r.resourceSeq3310}.`);return}
     proposedResources1075=rebasedResources1075.resources;
    }
+   const legacyReward1091=!downtime33622Active&&encounterGold1065.deferLegacyReward(g,proposedResources1075,cmd.reason);
+   if(legacyReward1091?.error){reject(legacyReward1091.error);return}
+   if(legacyReward1091?.deferred)proposedResources1075=legacyReward1091.resources;
    const err=validateResources3310(g,proposedResources1075);if(err){reject(err);return}
+   if(legacyReward1091?.deferred&&isDeepStrictEqual(proposedResources1075,resourceSnapshot3310(g))){rememberResource3310(r,id);send(ws,{type:'RESOURCE_COMMAND_ACK',room:rn,from:'SERVER',data:{id,deferredEncounterReward1091:true,resourceSeq:r.resourceSeq3310,resource:resourcePublic3310(r)}});return}
    if(rebasedResources1075?.noop){rememberResource3310(r,id);send(ws,{type:'RESOURCE_COMMAND_ACK',room:rn,from:'SERVER',data:{id,rebased:true,noop:true,resourceSeq:r.resourceSeq3310,resource:resourcePublic3310(r)}});return}
    if(downtime33622Active){
     const before=resourceSnapshot3310(g),error=downtimeResources33622.validate(g,cmd.resources,hero,before);
@@ -2279,7 +2283,7 @@ wss.on('connection',ws=>{
    r.goldContext1067={hero,source:downtime33622Active?'Downtime resource transaction':'Hero resource transaction',detail:String(cmd.reason||'sync')};applyResources3310(g,proposedResources1075,hero);rememberResource3310(r,id);r.resourceSeq3310++;
    r.latestState.resourceAuthority3310={version:ROOM_RESOURCE_VERSION_3310,seq:r.resourceSeq3310};if(r.latestState.game)r.latestState.game.resourceAuthority3310={version:ROOM_RESOURCE_VERSION_3310,seq:r.resourceSeq3310};
    saveRoomState(rn,r.latestState);debugEvent('ROOM_RESOURCE_COMMAND_3310',{room:rn,hero,id,round,resourceSeq:r.resourceSeq3310,reason:String(cmd.reason||'sync')});
-   send(ws,{type:'RESOURCE_COMMAND_ACK',room:rn,from:'SERVER',data:{id,resourceSeq:r.resourceSeq3310,resource:resourcePublic3310(r)}});broadcastResources3310(r,rn,{reason:'resource-command',by:hero});return;
+   send(ws,{type:'RESOURCE_COMMAND_ACK',room:rn,from:'SERVER',data:{id,resourceSeq:r.resourceSeq3310,resource:resourcePublic3310(r),...(legacyReward1091?.deferred?{deferredEncounterReward1091:true}:{})}});broadcastResources3310(r,rn,{reason:'resource-command',by:hero});return;
   }
   if(m.type==='REQUEST_PHASE_STATE'){send(ws,{type:'PHASE_STATE',room:rn,from:'SERVER',data:phasePublic3311(r)});return}
   if(m.type==='REQUEST_EXPLORATION_STATE'){

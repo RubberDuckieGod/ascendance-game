@@ -74,5 +74,20 @@ function settleClosed(g,active,closed){
  if(g.adventureLog.length>1000)g.adventureLog.length=1000;
  return {granted,reputation};
 }
+// Legacy completion packets explicitly identify their optimistic reward. They
+// cannot pre-pay a room-owned combat reward while the final enemy still lives.
+// Leave unrelated resource updates alone; balances alone are not proof of a reward.
+function deferLegacyReward(g,proposed,reason){
+ if(String(reason||'').trim().toLowerCase()!=='encounter completion reward')return null;
+ const active=g?.activeEncounter320,reputation=combatReputation(active?.id,active?.severity);
+ if(!active?.token||!reputation||!rows(g).some(e=>e.encounterToken===active.token&&Number(e.hp)>0))return null;
+ if(!proposed||typeof proposed!=='object')return {error:'Missing encounter reward snapshot.'};
+ const goldNow=Number(g.gold||0),repNow=Number(g.reputation||0);
+ const deltaGold=Number(proposed.gold)-goldNow,deltaRep=Number(proposed.reputation)-repNow;
+ const registered=Object.values(authority(g)?.entries||{}).some(e=>e.cardId===active.id&&e.tokens?.includes(active.token)&&e.amount>0);
+ const expectedGold=active.id==='EN008'?15:0;
+ if(deltaRep!==reputation||!(deltaGold===expectedGold||(registered&&deltaGold===0)))return {error:'Encounter reward must match the printed combat outcome.'};
+ return {resources:{...proposed,gold:goldNow,reputation:repNow},deferred:true,token:active.token};
+}
 function preserve(before,next,fresh=false){const a=authority(before);if(!fresh&&a&&scope(before)===scope(next))next.encounterGold1065=clone(a);else delete next.encounterGold1065}
-module.exports={amount,register,settle,settleClosed,combatReputation,preserve};
+module.exports={amount,register,settle,settleClosed,combatReputation,deferLegacyReward,preserve};
