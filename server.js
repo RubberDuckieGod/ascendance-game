@@ -25,6 +25,7 @@ const blightOutcome33624=require('./server/blight-outcome-rules-33624.js');
 const blightRules33624=require('./public/blight-encounter-rules-33624.js');
 const encounterDeck33624=require('./public/encounter-deck-rules-33624.js');
 const questTransition33626=require('./public/quest-transition-rules-33626.js');
+const masterworksDowntimeCapability1061=require('./public/masterworks-downtime-capability-1061.js');
 const merchantTerrain33627=require('./public/merchant-terrain-rules-33627.js');
 const statusRules33627=require('./public/status-rules-33627.js');
 const locationQuest33627=require('./public/location-quest-rules-33627.js');
@@ -1067,6 +1068,7 @@ function downtimePublic33622(r){return {downtime:downtime33622.state(gameFromRoo
 function mergeCanonicalDowntime33622(r,incoming,{phaseResult=false,freshAttempt=false}={}){
  const current=gameFromRoom3300(r),next=incoming?.game;if(!current||!next)return incoming;
  next.campaign=next.campaign||{};
+ masterworksDowntimeCapability1061.preserve(current,next);
  questTransition33626.sealStartingItems(next,current);
  preservePartyResources1058(current,next);
  firstVisit1061.preserve(current,next);
@@ -1621,6 +1623,16 @@ wss.on('connection',ws=>{
    // 3.27.61: only authored H001-H016 Heroes are legal; no account-owned custom Heroes exist.
    const AUTHORED_HEROES_32758=new Set(['Aldric','Lyra','Elara','Vaelis','Rowan','Seraphine','Thorne','Cassian','Kael','Mira','Malachar','Garruk','Veyra','Mordren','Lucien','Asha']);
    if(!AUTHORED_HEROES_32758.has(String(ws.role||''))){send(ws,{type:'JOIN_DENIED',room:rn,from:'SERVER',data:{reason:'Choose one of the sixteen authored Heroes.'}});try{ws.close(4003,'Invalid Hero')}catch{};return}
+   if(m.type==='NEW_GAME_JOIN'&&m.data?.game){
+    const optIn=m.data[masterworksDowntimeCapability1061.field]===true;
+    const saved=r.latestState||loadRoomState(rn);
+    const hasRoom=!!saved||r.clients.size>0||persistenceEnabled&&(fs.existsSync(roomFile(rn))||fs.existsSync(roomBackupFile(rn)));
+    const deny=reason=>{send(ws,{type:'JOIN_DENIED',room:rn,from:'SERVER',data:{reason}});ws.close(4003,'Downtime campaign creation refused')};
+    if(masterworksDowntimeCapability1061.enabled(saved?.game)||optIn&&hasRoom){deny('Choose a new room code for a Masterworks Downtime campaign.');return}
+    delete m.data[masterworksDowntimeCapability1061.field];
+    masterworksDowntimeCapability1061.preserve(null,m.data.game);
+    if(optIn&&!masterworksDowntimeCapability1061.activateFresh(m.data.game)){deny('Masterworks Downtime requires a fresh campaign.');return}
+   }
    // 3.27.61: Hero ownership is connection-based, not account-based.
    r.heroOwners32724={};
    const requestedHero=String(ws.role||'');
@@ -1918,8 +1930,10 @@ wss.on('connection',ws=>{
     if(!live.length||live.some(c=>!c.ready32716)){send(ws,{type:'PARTY_DEBUG',room:rn,from:'SERVER',data:{stage:'START_DENIED_NOT_READY',players:live.map(c=>({role:c.role,ready:!!c.ready32716}))}});send(ws,{type:'START_DENIED',room:rn,from:'SERVER',data:{reason:'Every connected player must be Ready.'}});return}
     // 3.29.18: host submits the board initialized from the final ready roster. Never broadcast a stale solo pre-lobby snapshot.
     const submitted=m.data?.authoritativeGame;
-    if(submitted&&typeof submitted==='object'&&submitted.game&&typeof submitted.game==='object'){
+    if(submitted&&typeof submitted==='object'&&submitted.game&&typeof submitted.game==='object'&&
+       !(r.adventureStarted&&masterworksDowntimeCapability1061.enabled(gameFromRoom3300(r)))){
       const snap=JSON.parse(JSON.stringify(submitted));
+      masterworksDowntimeCapability1061.preserve(gameFromRoom3300(r),snap.game);
       snap.game.partyHeroes=[...roles];
       if(!roles.includes(snap.game.activeHero))snap.game.activeHero=roles[0]||snap.game.activeHero||'Aldric';
       if(!r.adventureStarted&&snap.game.enemyRules1074?.q030?.setup&&!snap.game.enemyRules1074.q030.setup.finalized)enemyWorld1074.q030Setup(snap.game,{fresh:true,finalize:true});
