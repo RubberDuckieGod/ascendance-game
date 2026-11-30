@@ -21,7 +21,7 @@ function ensure(){
  }
  if(!by('ascMobileMenuOverlay33610')){
   const m=document.createElement('section');m.id='ascMobileMenuOverlay33610';m.className='ascMobileParityOverlay33610';m.setAttribute('aria-label','Game menu');
-  m.innerHTML=`<header class="ascMobileParityHead33610"><div><div class="ascMobileParityEyebrow33610">ASCENDANCE</div><h2>Game Menu</h2><div class="ascMobileParitySub33610">Campaign, management, and session tools</div></div><button id="ascMobileMenuClose33610">Close</button></header><main class="ascMobileParityMain33610"><div class="ascMobileMenuGrid33610"><button data-go="quest">📜 Quest & Objectives</button><button data-go="inventory">🎒 Inventory</button><button data-go="merchant">🪙 Merchant</button><button data-go="crafting">⚒ Crafting</button><button data-go="downtime">⛺ Downtime</button><button data-go="worldmap">🗺 World Map</button><button data-go="campaign">🏰 Campaign Hub</button><button data-go="quests">📚 World Event / Quests</button><button data-go="saves">💾 Campaign Saves</button><button data-go="profile">🛡 Hero Profile</button><button data-go="sound">♫ Sound Settings</button><button data-go="main">↩ Main Menu</button></div></main>`;
+  m.innerHTML=`<header class="ascMobileParityHead33610"><div><div class="ascMobileParityEyebrow33610">ASCENDANCE</div><h2>Game Menu</h2><div class="ascMobileParitySub33610">Campaign, management, and session tools</div></div><button id="ascMobileMenuClose33610">Close</button></header><main class="ascMobileParityMain33610"><div class="ascMobileMenuGrid33610"><button data-go="quest">📜 Quest & Objectives</button><button data-go="inventory">🎒 Inventory</button><button data-go="merchant">🪙 Merchant</button><button data-go="crafting">⚒ Crafting</button><button data-go="downtime">⛺ Downtime</button><button data-go="worldmap">🗺 World Map</button><button data-go="campaign">🏰 Campaign Hub</button><button data-go="quests">📚 World Event / Quests</button><button data-go="saves">💾 Campaign Saves</button><button data-go="profile">🛡 Hero Profile</button><button data-go="chat" data-party-chat1078 hidden>Party Chat <span class="chatUnread1078" hidden></span></button><button data-go="sound">♫ Sound Settings</button><button data-go="main">↩ Main Menu</button></div></main>`;
   document.body.appendChild(m);by('ascMobileMenuClose33610').onclick=closeMenu;
   m.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>go(b.dataset.go));
  }
@@ -65,6 +65,7 @@ function clickText(rx){const all=[...document.querySelectorAll('button')];const 
 function go(which){
  closeMenu();
  if(which==='quest')return openQuest();
+ if(which==='chat')return window.ascPartyChat1078?.open?.();
  if(which==='sound')return window.ascendanceAudio33617?.showSettings?.();
  if(which==='inventory'||which==='merchant'||which==='crafting'||which==='downtime'){try{openInventoryScreen(which);setTimeout(syncModalState,30);return}catch(_){}}
  if(which==='worldmap'){try{if(typeof openWorldMap3342==='function'){openWorldMap3342();setTimeout(syncModalState,30);return}}catch(_){}}

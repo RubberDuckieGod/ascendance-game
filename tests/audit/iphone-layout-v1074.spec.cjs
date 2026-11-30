@@ -11,8 +11,8 @@ test.beforeAll(async()=>{
  server={dir,url,close:async()=>{if(child.exitCode===null){const ended=once(child,'exit');child.kill('SIGTERM');await ended}fs.rmSync(dir,{recursive:true,force:true})}};
 });
 test.afterAll(async()=>server?.close());
-async function open(browser,size){
- const context=await browser.newContext({viewport:size,isMobile:true,hasTouch:true,deviceScaleFactor:2}),page=await context.newPage();
+async function open(browser,size,device={}){
+ const context=await browser.newContext({viewport:size,isMobile:true,hasTouch:true,deviceScaleFactor:2,...device}),page=await context.newPage();
  page.phoneErrors1074=[];page.on('pageerror',e=>page.phoneErrors1074.push(String(e)));page.phoneDialogs1074=[];page.on('dialog',d=>{page.phoneDialogs1074.push({type:d.type(),message:d.message()});return d.type()==='prompt'?d.accept('1'):d.dismiss()});
  await page.goto(server.url,{waitUntil:'domcontentloaded'});await page.waitForFunction(()=>window.ascPhone1074?.ready()&&window.ascEnemyRuntime1074?.ready()&&window.ascStatus33627?.ready()&&window.ascPhaseSync33625?.ready());
  return {context,page};
@@ -74,7 +74,7 @@ test('Phone commands use the real Attack and Move consumers without changing car
 });
 
 async function twoClients(browser,options={}){
- const a=await open(browser,{width:390,height:844}),b=await open(browser,{width:430,height:932}),pages=[a.page,b.page],party=options.party||['Lyra','Aldric','Seraphine','Mira'],save=await a.page.evaluate(seed,{...options,party}),code='PHONE'+Date.now()+Math.floor(Math.random()*100000);
+ const a=await open(browser,{width:390,height:844}),b=await open(browser,options.peerSize||{width:430,height:932},options.peerDevice||{}),pages=[a.page,b.page],party=options.party||['Lyra','Aldric','Seraphine','Mira'],save=await a.page.evaluate(seed,{...options,party}),code='PHONE'+Date.now()+Math.floor(Math.random()*100000);
  fs.writeFileSync(path.join(server.dir,code+'.json'),JSON.stringify({room:code,state:save}));
  for(const [i,page]of pages.entries()){await page.evaluate(({code,hero})=>{lobbySetMultiplayerControls('remote',code,hero);mpConnect()},{code,hero:party[i]});await page.waitForFunction(()=>mpJoinReady&&mpConnected()&&document.body.dataset.ascAdventureActive==='1');await ready(page)}
  return {pages,close:()=>Promise.all([a.context.close(),b.context.close()])};
@@ -171,5 +171,35 @@ for(const size of [{width:320,height:568},{width:393,height:852},{width:430,heig
   const ratio=await art.evaluate(e=>e.clientWidth/e.clientHeight);expect(ratio).toBeGreaterThan(1.29);expect(ratio).toBeLessThan(1.38);await expect(map.locator('#wmArt3344')).toBeAttached();await expect.poll(()=>map.locator('#wmArt3344').evaluate(img=>img.naturalWidth>0&&img.naturalHeight>0)).toBe(true);await shot(page,info,'world-map-'+size.width+'x'+size.height);
   const picks=map.locator('.wmMobileRegions1077 button');await expect(picks).toHaveCount(6);for(let i=0;i<6;i++){const p=picks.nth(i);await p.scrollIntoViewIfNeeded();await p.click();await expect(p).toHaveAttribute('aria-pressed','true');const region=await p.getAttribute('data-region');expect(await page.evaluate(()=>ascendance3342().selected)).toBe(region);await noHorizontalOverflow1077(body)}
   await close.click();await expect(map).toBeHidden();await expect(lobby).toBeVisible();expect(page.phoneErrors1074).toEqual([]);
+ }finally{await context.close()}
+});
+
+test('Party chat: iPhone and Android-sized Chrome clients send during another Hero turn, display unread counts and preserve game state',async({browser},info)=>{
+ const android={width:412,height:915},room=await twoClients(browser,{party:['Lyra','Aldric'],peerSize:android,peerDevice:{userAgent:'Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36'}});
+ try{
+  const [owner,peer]=room.pages;
+  for(const page of room.pages)await page.waitForFunction(()=>window.ascPartyChat1078?.state().connected);
+  const before=await peer.evaluate(snapshot);await expect(peer.locator('#phoneTurn1074')).toContainText('Lyra’s turn');await expect(peer.locator('[data-phone-command="attack"]')).toBeDisabled();
+  await bounds(peer.locator('#phoneChat1078'),android);await peer.locator('#phoneChat1078').click();
+  const panel=peer.locator('#partyChat1078');await expect(panel).toBeVisible();await bounds(panel,android);
+  await panel.locator('#chatInput1078').fill('I can cover the archer. <img src=x onerror=alert(1)>');await panel.locator('#chatSend1078').click();
+  await expect(panel.locator('.chatMessage1078')).toHaveCount(1);await expect(panel.locator('.chatMessage1078 p')).toHaveText('I can cover the archer. <img src=x onerror=alert(1)>');await expect(panel.locator('.chatMessage1078 img')).toHaveCount(0);
+  await expect(owner.locator('#phoneChat1078 .chatUnread1078')).toHaveText('1');
+  await owner.locator('#phoneChat1078').click();await expect(owner.locator('#partyChat1078 .chatMessageHead1078')).toContainText('Aldric');await expect(owner.locator('#phoneChat1078 .chatUnread1078')).toBeHidden();
+  await owner.locator('#chatInput1078').fill('Agreed.');await owner.locator('#chatInput1078').press('Enter');await expect(panel.locator('.chatMessage1078')).toHaveCount(2);await expect(panel.locator('.chatMessage1078').last()).toContainText('Agreed.');
+  await shot(peer,info,'party-chat-android');
+  await peer.locator('#chatClose1078').click();await owner.locator('#chatClose1078').click();expect(await peer.evaluate(snapshot)).toEqual(before);
+  const code=await peer.evaluate(()=>mpRoom);await peer.evaluate(code=>{mpDisconnect();lobbySetMultiplayerControls('remote',code,'Aldric');mpConnect()},code);
+  await peer.waitForFunction(()=>ascPartyChat1078.state().connected&&ascPartyChat1078.state().messages.length===2);
+  await peer.locator('#phoneChat1078').click();await expect(peer.locator('#partyChat1078 .chatMessage1078')).toHaveCount(2);
+ }finally{await room.close()}
+});
+test('Party chat is available on desktop and in the multiplayer waiting lobby; solo has no room chat',async({browser})=>{
+ const context=await browser.newContext({viewport:{width:1280,height:800}}),page=await context.newPage();
+ try{await page.goto(server.url,{waitUntil:'domcontentloaded'});await page.waitForFunction(()=>window.ascPartyChat1078?.ready());await expect(page.locator('#desktopChat1078')).toBeHidden();
+  await page.evaluate(()=>{init('Q003',['Lyra']);lobbyClose();lobbySetMultiplayerControls('remote','CHAT-DESKTOP-'+Date.now(),'Lyra');mpFreshNewGame32529=true;mpConnect()});
+  await page.waitForFunction(()=>ascPartyChat1078.state().connected);await expect(page.locator('#lobbyChat1078')).toBeAttached();
+  const lobby=page.locator('#partyLobby32716');const button=await lobby.isVisible()?page.locator('#lobbyChat1078'):page.locator('#desktopChat1078');
+  await expect(button).toBeVisible();await button.click();await expect(page.locator('#partyChat1078')).toBeVisible();await page.locator('#chatInput1078').fill('Ready when you are.');await page.locator('#chatSend1078').click();await expect(page.locator('#partyChat1078 .chatMessage1078')).toContainText('Ready when you are.');
  }finally{await context.close()}
 });
