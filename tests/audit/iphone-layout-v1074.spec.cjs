@@ -139,3 +139,37 @@ test('Phone Sound Settings stay reachable in Location, full map, and Menu; the d
   }finally{await context.close()}
  }
 });
+
+async function showFrontMenu1077(page){
+ await page.evaluate(()=>{document.getElementById('playerLogin32714').classList.add('hidden');document.getElementById('frontMain32714').classList.remove('hidden');document.getElementById('frontPlayer32714').textContent='Long Test Player Name';document.getElementById('gameLobby').classList.remove('hidden');lobbyShow()});
+ await page.waitForFunction(()=>document.getElementById('audioMenuBtn33617')?.closest('.frontProfile32714')&&document.getElementById('worldMapLobbyBtn3342'));
+}
+async function noHorizontalOverflow1077(locator){
+ const dims=await locator.evaluate(e=>({scroll:e.scrollWidth,client:e.clientWidth}));
+ expect(dims.scroll).toBeLessThanOrEqual(dims.client+1)
+}
+for(const size of [{width:320,height:568},{width:393,height:852},{width:430,height:932},{width:852,height:393}])test('Phone lobby and world map '+size.width+'×'+size.height+': all actions fit and remain reachable',async({browser},info)=>{
+ test.setTimeout(90000);const {context,page}=await open(browser,size);
+ try{
+  await showFrontMenu1077(page);const lobby=page.locator('#gameLobby'),shell=lobby.locator('.lobbyShell'),nav=lobby.locator('#frontMain32714>.lobbyMenu'),profile=lobby.locator('.frontProfile32714');
+  await bounds(shell,size);await bounds(profile,size);await bounds(nav,size);await noHorizontalOverflow1077(lobby);await noHorizontalOverflow1077(nav);
+  const name=await profile.locator('#frontPlayer32714').boundingBox(),switcher=await profile.getByRole('button',{name:'Switch Player'}).boundingBox(),menu=await nav.boundingBox();
+  expect(name.x+name.width).toBeLessThanOrEqual(size.width+1);expect(switcher.y+switcher.height).toBeLessThanOrEqual(menu.y+1);
+  await profile.locator('#audioMenuBtn33617').click();await expect(page.locator('#audioOverlay33617')).toBeVisible();await page.locator('#audioClose33617').click();
+  await nav.getByRole('button',{name:/^New Game/}).click();const rail=page.locator('#lobbyNew .heroRail3299');await expect(rail.locator('.heroTile3299')).toHaveCount(16);
+  await noHorizontalOverflow1077(lobby);await noHorizontalOverflow1077(page.locator('#lobbyNew'));
+  const last=rail.locator('.heroTile3299').last(),h=await last.getAttribute('data-h');await last.scrollIntoViewIfNeeded();await last.click();await expect(page.locator('#lobbyNewHero')).toHaveValue(h);await expect(rail.locator('[data-h="'+h+'"]')).toHaveClass(/active/);
+  expect(await rail.locator('.heroTileName3299').evaluateAll(nodes=>nodes.every(n=>getComputedStyle(n).whiteSpace!=='nowrap'&&getComputedStyle(n).textOverflow!=='ellipsis'))).toBe(true);
+  await page.locator('#lobbyNew .heroStart3299').scrollIntoViewIfNeeded();await bounds(page.locator('#lobbyNew .heroStart3299'),size);await expect(page.locator('#lobbyNew .heroStart3299')).toBeEnabled();
+  // Read-only fixture responses: never touch a production save or Delete.
+  await page.route('**/api/saves',route=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({rooms:[{room:'LONG-TEST-ROOM-CODE',campaignName:'A long campaign title to verify wrapping',savedAt:'2026-11-29T12:00:00Z'}]})}));
+  await nav.getByRole('button',{name:/^Manage Saves/}).click();await expect(page.locator('#savedRoomList')).toContainText('LONG-TEST-ROOM-CODE');await noHorizontalOverflow1077(lobby);await page.locator('#savedRoomList').getByRole('button',{name:'Delete',exact:true}).scrollIntoViewIfNeeded();await bounds(page.locator('#savedRoomList').getByRole('button',{name:'Delete',exact:true}),size);
+  await nav.getByRole('button',{name:/^Load Game/}).click();await expect(page.locator('#loadRoomList')).toContainText('LONG-TEST-ROOM-CODE');await noHorizontalOverflow1077(lobby);
+  await nav.getByRole('button',{name:/^Join Game/}).click();await page.locator('#lobbyJoinRoom').scrollIntoViewIfNeeded();await bounds(page.locator('#lobbyJoinRoom'),size);await noHorizontalOverflow1077(lobby);
+  await nav.locator('#worldMapLobbyBtn3342').click();const map=page.locator('#worldMapOverlay3342'),body=map.locator('.wmBody3342'),art=map.locator('#wmMap3342'),close=map.locator('#wmClose3342');
+  await expect(map).toBeVisible();await bounds(close,size);await bounds(art,size);await noHorizontalOverflow1077(body);await noHorizontalOverflow1077(map.locator('.wmMapWrap3342'));
+  const ratio=await art.evaluate(e=>e.clientWidth/e.clientHeight);expect(ratio).toBeGreaterThan(1.29);expect(ratio).toBeLessThan(1.38);await expect(map.locator('#wmArt3344')).toBeAttached();
+  const picks=map.locator('.wmMobileRegions1077 button');await expect(picks).toHaveCount(6);for(let i=0;i<6;i++){const p=picks.nth(i);await p.scrollIntoViewIfNeeded();await p.click();await expect(p).toHaveAttribute('aria-pressed','true');const region=await p.getAttribute('data-region');expect(await page.evaluate(()=>ascendance3342().selected)).toBe(region);await noHorizontalOverflow1077(body)}
+  await close.click();await expect(map).toBeHidden();await expect(lobby).toBeVisible();expect(page.phoneErrors1074).toEqual([]);
+ }finally{await context.close()}
+});

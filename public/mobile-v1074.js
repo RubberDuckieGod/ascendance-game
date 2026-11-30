@@ -113,12 +113,16 @@ function install(){
  const prior=window.render;if(typeof prior==='function')window.render=function(){const out=prior.apply(this,arguments);schedule();return out};
  for(const id of ['board','phase','status','heroSummaryName','questTitle','heroSummaryStatuses']){const el=by(id);if(el)new MutationObserver(schedule).observe(el,{childList:true,subtree:true,characterData:true})}
  new MutationObserver(schedule).observe(document.body,{attributes:true,attributeFilter:['class','data-asc-adventure-active']});
- const lobby=by('gameLobby');if(lobby)new MutationObserver(schedule).observe(lobby,{attributes:true,attributeFilter:['class','style']});
+ const lobby=by('gameLobby');if(lobby){new MutationObserver(schedule).observe(lobby,{attributes:true,attributeFilter:['class','style']});
+ // Native selection rebuilds its card rail. Restore the swipe position and
+ // selected button after that rebuild so choosing a later Hero never jumps back.
+ lobby.addEventListener('click',event=>{if(!media.matches)return;const tile=event.target.closest?.('.heroTile3299'),rail=tile?.closest('.heroRail3299'),box=rail?.closest('.heroSelector3299');if(!box?.id||!tile?.dataset.h)return;const id=box.id,hero=tile.dataset.h,left=rail.scrollLeft;requestAnimationFrame(()=>{const next=by(id)?.querySelector('.heroRail3299'),b=next?.querySelector('[data-h="'+CSS.escape(hero)+'"]');if(!next||!b)return;next.scrollLeft=left;b.focus({preventScroll:true})})},true);
+ }
  const panel=by('enemyPanel');if(panel)new MutationObserver(()=>{if(panel.classList.contains('hidden')&&lastEnemyFocus){const info=lastEnemyFocus;lastEnemyFocus=null;requestAnimationFrame(()=>{by('phoneEnemies1074')?.querySelector('[data-phone-enemy="'+CSS.escape(info.key)+'"]')?.focus({preventScroll:true})})}}).observe(panel,{attributes:true,attributeFilter:['class']});
  by('board')?.addEventListener('click',event=>{if(active()&&viewedHero&&!event.target.closest('.enemy')){event.preventDefault();event.stopImmediatePropagation()}},true);
  const nativeZoom=Number(getComputedStyle(document.documentElement).getPropertyValue('--asc-mobile-map-zoom'));mapZoom=nativeZoom>=.8?nativeZoom:1;document.documentElement.style.setProperty('--asc-mobile-map-zoom',String(mapZoom));
  media.addEventListener('change',schedule);addEventListener('resize',schedule);window.visualViewport?.addEventListener('resize',schedule);
- window.ascPhone1074={version:'10.76',ready:()=>installed,render,openMap,closeMap:()=>setView('battle'),openActions:openMore,closeActions:closeMore,view:()=>({screen:view,hero:viewedHero||player(),readOnly:!!viewedHero})};schedule();
+ window.ascPhone1074={version:'10.77',ready:()=>installed,render,openMap,closeMap:()=>setView('battle'),openActions:openMore,closeActions:closeMore,view:()=>({screen:view,hero:viewedHero||player(),readOnly:!!viewedHero})};schedule();
 }
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',install,{once:true});else install();
 })();

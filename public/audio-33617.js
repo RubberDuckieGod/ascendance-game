@@ -1,7 +1,7 @@
 // Ascendance — adaptive score, natural soundscapes and device-local mixer (v10.60).
 (()=>{
   'use strict';
-  const V='3.36.17',REV='1076-audio-recovery-1',KEY='ascendance-audio-settings-v1';
+  const V='3.36.17',REV='1077-lobby-sound-1',KEY='ascendance-audio-settings-v1';
   const DEFAULTS=Object.freeze({enabled:true,master:.70,music:.32,sfx:.60,ambience:.20,cinematic:1,musicEnabled:true,ambienceEnabled:true,uiClicks:false,musicMode:'auto',ambienceMode:'auto'});
   const MUSIC=Object.freeze({
     menu:{label:'The Oath of the Frontier',src:'audio/score-v1060/music/menu.mp3'},
@@ -236,8 +236,14 @@
       '@media(max-width:760px),(orientation:landscape) and (max-height:500px){#audioOverlay33617{width:min(600px,calc(100% - 16px - env(safe-area-inset-left,0px) - env(safe-area-inset-right,0px)));max-width:none;max-height:calc(var(--asc-visual-vh,100dvh) - 16px - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px));margin:auto}.audioPanel33617{padding:12px}.audioRow33617{grid-template-columns:98px minmax(0,1fr) 38px;gap:7px}.audioRegion33617{grid-template-columns:98px minmax(0,1fr)}.audioRow33617 output{text-align:right}.audioActions33617{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.audioActions33617 button{min-width:0}.audioHead33617 h2{font-size:20px}}'
     ].join('\n');document.head.appendChild(st)
   }
+  function dockMenuSound(){
+    const b=document.getElementById('audioMenuBtn33617');if(!b)return;
+    const phone=matchMedia('(max-width:760px), (orientation:landscape) and (max-height:500px) and (max-width:950px)').matches,main=document.getElementById('frontMain32714');
+    const target=phone?(main&&!main.classList.contains('hidden')?main.querySelector('.frontProfile32714'):document.getElementById('playerLogin32714')):document.body;
+    if(target&&b.parentElement!==target)target.appendChild(b);
+  }
   function syncButtons(){
-    const menu=menuVisible();for(const [id,show] of [['audioBtn33617',!menu],['audioMenuBtn33617',menu]]){const b=document.getElementById(id);if(!b)continue;b.hidden=!show;b.textContent=(state.enabled?'🔊':'🔇')+' Sound Settings';b.title='Open sound settings';b.setAttribute('aria-label','Sound settings'+(state.enabled?'':' — muted'))}
+    dockMenuSound();const menu=menuVisible();for(const [id,show] of [['audioBtn33617',!menu],['audioMenuBtn33617',menu]]){const b=document.getElementById(id);if(!b)continue;b.hidden=!show;b.textContent=(state.enabled?'🔊':'🔇')+' Sound Settings';b.title='Open sound settings';b.setAttribute('aria-label','Sound settings'+(state.enabled?'':' — muted'))}
   }
   function layerText(layer,table,enabled,wanted){
     if(!state.enabled||!enabled)return 'Off';if(!wanted)return 'Off in this scene';const l=layer.snapshot();if(!mediaMode&&ctx?.state!=='running')return 'Tap Enable / preview sound';if(l.loading)return (table[l.loading]?.label||l.loading)+' — loading';if(l.failed)return 'Playback unavailable — tap Enable / preview or compatibility playback';if(l.current)return table[l.current]?.label||l.current;return 'Preparing'
