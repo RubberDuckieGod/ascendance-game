@@ -200,6 +200,11 @@ for(const size of [{width:320,height:568},{width:393,height:852},{width:430,heig
   await profile.locator('#audioMenuBtn33617').click();await expect(page.locator('#audioOverlay33617')).toBeVisible();await page.locator('#audioClose33617').click();
   await nav.getByRole('button',{name:/^New Game/}).click();const rail=page.locator('#lobbyNew .heroRail3299');await expect(rail.locator('.heroTile3299')).toHaveCount(16);
   await noHorizontalOverflow1077(lobby);await noHorizontalOverflow1077(page.locator('#lobbyNew'));
+  const optIn=page.locator('#lobbyMasterworks1061'),optInLabel=page.locator('#lobbyNew .masterworks-playtest');
+  await optInLabel.scrollIntoViewIfNeeded();await bounds(optInLabel,size);await noHorizontalOverflow1077(optInLabel);
+  const initialOptIn=await optIn.isChecked();await optInLabel.click();expect(await optIn.isChecked()).toBe(!initialOptIn);
+  await optInLabel.click();expect(await optIn.isChecked()).toBe(initialOptIn);
+  await noHorizontalOverflow1077(lobby);
   const last=rail.locator('.heroTile3299').last(),h=await last.getAttribute('data-h');await last.scrollIntoViewIfNeeded();await last.click();await expect(page.locator('#lobbyNewHero')).toHaveValue(h);await expect(rail.locator('[data-h="'+h+'"]')).toHaveClass(/active/);
   expect(await rail.locator('.heroTileName3299').evaluateAll(nodes=>nodes.every(n=>getComputedStyle(n).whiteSpace!=='nowrap'&&getComputedStyle(n).textOverflow!=='ellipsis'))).toBe(true);
   await page.locator('#lobbyNew .heroStart3299').scrollIntoViewIfNeeded();await bounds(page.locator('#lobbyNew .heroStart3299'),size);await expect(page.locator('#lobbyNew .heroStart3299')).toBeEnabled();
