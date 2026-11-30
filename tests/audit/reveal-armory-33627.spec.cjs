@@ -14,6 +14,16 @@ async function isolatedServer(){
 }
 function fixture(kind){
  const origin=g.tiles['0,0'];origin.enemies=[];origin.edges={N:true,E:true,S:true,W:true};
+ if(kind==='armorReveal'){
+  origin.terrain='Urban';
+  const tile=structuredClone(LOCS.find(t=>t.id==='L088'));
+  origin.can=[tile.terrain];
+  Object.assign(tile,{enemies:[],searchCount:0,visited:false,revealResolved:false});
+  if(!legal(tile,{x:0,y:0}).length)throw Error('Ironhaven must have a legal placement from the test origin');
+  g.pool=[tile];
+  g.inventory.Rowan.push({key:'loot:LT150',kind:'loot',id:'LT150',qty:1});
+  return;
+ }
  if(kind==='reveal'){
   const tile=structuredClone(LOCS.find(t=>t.id==='L006'));
   Object.assign(tile,{enemies:[],searchCount:0,visited:false,revealResolved:false});
@@ -30,9 +40,43 @@ function fixture(kind){
 }
 async function open(page,url,errors){
  page.on('pageerror',e=>errors.push(e.message));page.on('dialog',d=>d.type()==='prompt'?d.accept('1'):d.dismiss());
- await page.goto(url,{waitUntil:'domcontentloaded'});await page.waitForFunction(()=>window.ascMechanics33621&&window.ascQuestTransition33626);
+ await page.goto(url,{waitUntil:'domcontentloaded'});await page.waitForFunction(()=>window.ascMechanics33621&&window.ascQuestTransition33626&&window.ascEnemyRuntime1074?.ready());
  await page.evaluate(()=>{window.armoryPackets=[];const before=mpHandleMessage;mpHandleMessage=function(m){armoryPackets.push(m);return before.apply(this,arguments)}});
 }
+
+for(const mode of ['offline solo','online two clients'])test(`First Reveal Armor: ${mode}, Ironhaven lasts until Rowan’s next activation`,async({browser})=>{
+ const server=await isolatedServer();let room;
+ try{
+  room=await setup(browser,server,mode,'armorReveal');let page=room.pages[0];
+  const armor=()=>heroArmorValue('Rowan');
+  const token=()=>ascStatusRules33627.body(g,'Rowan').statusActivation33627?.start;
+  const baseArmor=await page.evaluate(armor),firstToken=await page.evaluate(token);
+  expect(firstToken).toBeTruthy();
+  await page.locator('#explore').click();
+  await page.waitForFunction(()=>pLoc?.id==='L088');
+  await page.locator('#placements button').first().click();
+  await page.waitForFunction(()=>!pLoc&&Object.values(g.tiles).some(t=>t.id==='L088'&&t.revealResolved));
+  for(const peer of room.pages)await expect.poll(()=>peer.evaluate(armor)).toBe(baseArmor+1);
+  await page.evaluate(()=>{
+   const [key,tile]=Object.entries(g.tiles).find(([,tile])=>tile.id==='L088');
+   resolveLocationReveal(tile,...key.split(',').map(Number),'Rowan');
+  });
+  expect(await page.evaluate(armor)).toBe(baseArmor+1);
+  if(room.online){
+   page=await rejoin(room,server);
+   await expect.poll(()=>page.evaluate(armor)).toBe(baseArmor+1);
+   await page.evaluate(()=>ascRoomTurn33618.claim());
+   await page.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Rowan');
+   expect(await page.evaluate(token)).toBe(firstToken);
+  }
+  const extra=await page.evaluate(()=>extraTurn33621('Rowan'));
+  expect(extra,JSON.stringify(extra)).toMatchObject({extraTurn:'LT150'});
+  await expect.poll(()=>page.evaluate(token)).not.toBe(firstToken);
+  for(const peer of room.pages)await expect.poll(()=>peer.evaluate(armor)).toBe(baseArmor);
+  expect(await page.evaluate(()=>g.round)).toBe(1);
+  expect(room.errors).toEqual([]);
+ }finally{if(room)await room.close();await server.close()}
+});
 async function setup(browser,server,mode,kind){
  const contexts=[],pages=[],errors=[],online=mode!=='offline solo',count=mode==='online two clients'?2:1,code=`AR33627${Date.now()}${Math.floor(Math.random()*10000)}`;
  try{

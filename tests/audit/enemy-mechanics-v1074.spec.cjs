@@ -151,6 +151,31 @@ for(const multi of [false,true])test(`${multi?'Two clients':'Solo'}: E013 flanki
  }finally{await room.close()}
 });
 
+for(const multi of [false,true])test(`${multi?'Two clients':'Solo'}: Forgotten Shrine reduces an Undead Enemy's actual Attack by one`,async({browser},info)=>{
+ const room=await setup(browser,{
+  party:['Mira','Rowan'],heroes:{Rowan:{key:'2,0'}},
+  tiles:{'0,0':{id:'L011',name:'Forgotten Shrine',terrain:'Ruins'},'2,0':{id:'L001',name:'Forest Path',terrain:'Forest'}},
+  enemies:[{id:'E040',key:'0,0'},{id:'E040',key:'2,0'}],
+ },multi);
+ try{
+  await finishRound(room);
+  const attacks=await room.pages[0].evaluate(()=>enemyAudit1074.attacks.filter(attack=>attack.enemy==='E040'));
+  expect(attacks).toHaveLength(2);
+  expect(attacks).toEqual(expect.arrayContaining([
+   expect.objectContaining({hero:'Mira',key:'0,0',attackValue:3}),
+   expect.objectContaining({hero:'Rowan',key:'2,0',attackValue:4}),
+  ]));
+  const health=await room.pages[0].evaluate(()=>Object.fromEntries(['Mira','Rowan'].map(hero=>[hero,runtimeHeroState(hero).hp])));
+  for(const hero of ['Mira','Rowan'])expect(health[hero]).toBeLessThan(80);
+  if(multi){
+   const saved=await canonical(room.pages[0]);
+   for(const hero of ['Mira','Rowan'])expect(saved.heroRuntimeStates[hero].hp).toBe(health[hero]);
+   await expect.poll(()=>room.pages[1].evaluate(()=>Object.fromEntries(['Mira','Rowan'].map(hero=>[hero,runtimeHeroState(hero).hp])))).toEqual(health);
+  }
+  await evidence(info,room,[{location:'L011',clauses:['Ancient Ward reduces Attack only for an Undead Enemy at Forgotten Shrine']}]);
+ }finally{await room.close()}
+});
+
 for(const multi of [false,true])test(`${multi?'Two clients':'Solo'}: E019 creates an attackable 5 HP Totem, heals allies, and loses that healing after its destruction`,async({browser},info)=>{
  const room=await setup(browser,{party:['Lyra','Mira'],heroes:{Lyra:{hp:70}},enemies:[{id:'E019'},{id:'E001',patch:{hp:2,conditions:['Rooted','Stunned']}}]},multi);
  try{

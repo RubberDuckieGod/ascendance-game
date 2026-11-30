@@ -6,6 +6,30 @@ function fixture(id,quest='Q024'){
  const g={round:1,phase:'Hero Phase',activeHero:'Aldric',partyHeroes:['Aldric','Lyra'],hero:{x:0,y:0},hp:40,maxHp:40,actions:3,conditions:[],lyra:{x:1,y:0,hp:40,maxHp:40,actions:3,conditions:[]},campaign:{currentQuest:quest,instanceId32537:'q024',genericQuest:{id:quest,counters:{wardHp:6,haleStrain:1},flags:{haleStrainRound:1}}},tiles:{'0,0':{id:'L087',name:'Veiled Sanctum',enemies:[enemy],edges:{E:true}},'1,0':{id:'L086',name:'Black Cathedral',enemies:[],edges:{W:true}}}};
  return {g,enemy};
 }
+test('Ancient Ward reduces only Undead and Demonic Enemy attacks made from Forgotten Shrine',()=>{
+ for(const {id,type,penalty} of [
+  {id:'E040',penalty:1},
+  {id:'E088',penalty:1},
+  {id:'E001',penalty:0},
+  {id:'E040',type:'Demonic',penalty:1},
+ ]){
+  const {g,enemy}=fixture(id,'Q003');
+  if(type){
+   delete enemy.id;
+   delete enemy.enemyId;
+   enemy.name='Demonic test Enemy';
+   enemy.type=type;
+   enemy.traits=[];
+  }
+  const attackBonus=()=>W.attackMods(g,enemy,'Aldric',{preview:true}).attackBonus;
+  const baseline=attackBonus();
+  g.tiles['0,0'].id='L011';
+  assert.equal(attackBonus(),baseline-penalty,`${type||id} at the shrine`);
+  g.tiles['0,0'].enemies.pop();
+  g.tiles['1,0'].enemies.push(enemy);
+  assert.equal(attackBonus(),baseline,`${type||id} away from the shrine`);
+ }
+});
 test('Crown Strain shares the existing start-of-Round Quest receipt and never increments twice',()=>{
  const {g,enemy}=fixture('E049');W.phaseStart(g);assert.equal(g.campaign.genericQuest.counters.haleStrain,1);assert.equal(enemy.enemyState1074.crownStrain,1);
  g.round=2;W.phaseStart(g);assert.equal(g.campaign.genericQuest.counters.haleStrain,2);assert.equal(g.campaign.genericQuest.flags.haleStrainRound,2);W.phaseStart(g);assert.equal(g.campaign.genericQuest.counters.haleStrain,2);
