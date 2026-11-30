@@ -216,6 +216,61 @@ test('Eternal Steel is researched, forged and installed through authenticated Do
  }finally{await Promise.allSettled(contexts.map(context=>context.close()));await server.close()}
 });
 
+test('Chrono Core is researched and installed on an equipped accessory at Ironhaven',async({browser})=>{
+ test.setTimeout(80000);
+ const server=await isolatedServer(),contexts=await Promise.all([browser.newContext(),browser.newContext()]);
+ try{
+  const [owner,peer]=await Promise.all(contexts.map(context=>context.newPage()));
+  await Promise.all([load(owner,server),load(peer,server)]);
+  await preparationFixture(owner);
+  const save=await owner.evaluate(()=>{
+   g.gold=300;
+   g.campaign.instanceId32537='chrono-workshop-room';
+   g.campaign.professionMastery3280={Artificing:10};
+   g.campaign.knownBlueprints=[];
+   g.inventory.Aldric=['LT066','LT062','LT100'].map(id=>({key:`loot:${id}`,id,kind:'loot',qty:1}));
+   g.equipped.Aldric={...g.equipped.Aldric,Accessory:['EQ098']};
+   g.lootDiscard=[];
+   const saved=serializableGameState();
+   saved.adventureStarted32723=true;saved.game.adventureStarted32723=true;
+   return saved;
+  });
+  const room=`MWCHRONOWORKSHOP${Date.now()}`,file=path.join(server.dir,room+'.json');
+  fs.writeFileSync(file,JSON.stringify({room,state:save}));
+  await join(owner,room,'Aldric');await join(peer,room,'Lyra');
+  await openActivities(peer);
+  const researchCard=activityCard(peer,'Lyra');
+  await researchCard.getByLabel('Blueprint').selectOption('BP-XR018');
+  await researchCard.getByRole('button',{name:'Research · 1 Lore',exact:true}).click();
+  await owner.waitForFunction(()=>g.campaign.knownBlueprints?.includes('BP-XR018'));
+  await openActivities(owner);
+  const forge=activityCard(owner,'Aldric').getByRole('group',{name:'Chrono Core'});
+  await expect(forge.getByLabel('Equipment to enhance')).toContainText('Equipped');
+  await forge.getByRole('button',{name:'Craft and install · 240 Gold',exact:true}).click();
+  const state=page=>page.evaluate(()=>({gold:g.gold,inventory:g.inventory.Aldric,discard:g.lootDiscard,
+   equipped:g.equipped.Aldric.Accessory,attachment:ascEquipmentInstances1061.equippedAt(g,'Aldric','Accessory')?.attachment?.id,
+   ledger:g.campaign.masterworksForge1061?.receipts.map(receipt=>receipt.operation)}));
+  const expected={gold:60,inventory:[],discard:['LT066','LT062','LT100'],equipped:['EQ098'],attachment:'XR018',ledger:['forge','install']};
+  for(const page of [owner,peer])await expect.poll(()=>state(page)).toEqual(expected);
+  const persisted=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+  expect(persisted.campaign.masterworksForge1061.receipts[1].targetId).toBe(persisted.equippedInstances1061.Aldric['Accessory:0'].instanceId);
+  await peer.close();
+  const rejoined=await contexts[1].newPage();
+  await load(rejoined,server);await join(rejoined,room,'Lyra');
+  await expect.poll(()=>state(rejoined)).toEqual(expected);
+  const close=owner.locator('#inventoryOverlay').getByRole('button',{name:'Close',exact:true});
+  if(await close.isVisible())await close.click();
+  await expect(owner.locator('#questTransition').getByRole('button',{name:/^Begin Q026/})).toBeVisible();
+  await beginAfterNarrative(owner,'Q026');
+  await expect.poll(()=>owner.evaluate(()=>ascQuestTransition33626.result())).toMatchObject({accepted:true,quest:'Q026'});
+  for(const page of [owner,rejoined])await expect.poll(()=>page.evaluate(()=>[g.campaign.currentQuest,g.campaign.downtime])).toEqual(['Q026',false]);
+  await owner.evaluate(()=>ascRoomTurn33618.claim());
+  const instanceId=persisted.equippedInstances1061.Aldric['Accessory:0'].instanceId;
+  await expect.poll(()=>JSON.parse(fs.readFileSync(file,'utf8')).state.game.campaign.masterworksChronoCore1061?.grants?.Aldric)
+   .toMatchObject({instanceId,actions:1});
+ }finally{await Promise.allSettled(contexts.map(context=>context.close()));await server.close()}
+});
+
 test('New Game opts into the Masterworks playtest through the real multiplayer start',async({browser})=>{
  const server=await isolatedServer(),context=await browser.newContext();
  try{

@@ -224,3 +224,42 @@ test('Eternal Steel uses the cleared High Forge and installs on the chosen exact
  assert.deepEqual(game.lootDiscard, restored.lootDiscard);
  assert.deepEqual(F.playerStrip(game, 'Aldric', strip), {duplicate: true, receipt: stripped.receipt});
 });
+
+test('Ironhaven supports Tier V Chrono Core and stripping preserves the other equipped accessory', () => {
+ const game = fixture('XR018', 'XR018');
+ game.tiles['0,0'] = {id: 'L088', revealed: true, enemies: []};
+ game.equipped.Aldric.Accessory = ['EQ098', 'EQ100'];
+ const recipeId = 'XR018';
+ for (const disabled of ['Workbench', 'Master Workbench']) {
+  const closed = clone(game);
+  closed.campaign.facilityChanges = {L088: {disabled: [disabled]}};
+  assert.match(F.playerQuote(closed, 'Aldric', {recipeId}).error, /Master Workbench/);
+ }
+ const offsite = clone(game);
+ offsite.hero.x = 1;
+ assert.match(F.playerQuote(offsite, 'Aldric', {recipeId}).error, /Master Workbench/);
+ const underTier = clone(game);
+ underTier.campaign.professionMastery3280.Artificing = 9;
+ assert.match(F.playerQuote(underTier, 'Aldric', {recipeId}).error, /Artificing Tier V/);
+ const before = clone(game);
+ function installOn(itemId) {
+  const quote = F.playerQuote(game, 'Aldric', {recipeId});
+  assert.equal(quote.goldCost, 240);
+  const target = quote.targets.find(row => row.source === 'equipped' && row.itemId === itemId);
+  const result = F.playerCraftAndInstall(game, 'Aldric', {
+   recipeId, commandId: `craft-${itemId}`, reference: quote.reference, targetReference: target.reference,
+  });
+  assert.equal(result.error, undefined);
+  return result.receipt.targetId;
+ }
+ const first = installOn('EQ098');
+ const second = installOn('EQ100');
+ assert.equal(game.gold, before.gold - 480);
+ assert.deepEqual(game.lootDiscard, [...before.lootDiscard, 'LT066', 'LT062', 'LT100', 'LT066', 'LT062', 'LT100']);
+ const strip = F.playerStrip(game, 'Aldric', {commandId: 'strip-first-core', targetId: first});
+ assert.equal(strip.error, undefined);
+ assert.deepEqual(game.equipped.Aldric.Accessory, before.equipped.Aldric.Accessory);
+ assert.equal(I.equippedAt(game, 'Aldric', 'Accessory', 0), undefined);
+ assert.equal(I.equippedAt(game, 'Aldric', 'Accessory', 1).instanceId, second);
+ assert.deepEqual([...I.collect(game).keys()], [second]);
+});
