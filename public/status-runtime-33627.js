@@ -166,7 +166,7 @@ install();
 (()=>{
 'use strict';
 const R=window.ascStatusRules33627,by=id=>document.getElementById(id);
-if(!R||window.ascStatusInfo1081)return;
+if(!R||window.ascStatusInfo1081||typeof document==='undefined'||!document.head||typeof window.addEventListener!=='function')return;
 // SE103 was added in v10.55 and is present in the v10.59 workbook. Include its
 // printed reference here without modifying the separate status timing engine.
 const supplemental={ 'Status ID':'SE103',Name:'Invisible',Type:'Beneficial',Category:'Targeting',Effect:'Enemy Behavior Profiles ignore you when choosing a target unless you are their only legal target or an effect explicitly allows them to target Invisible units. Invisible is distinct from Hidden and Stealth.',Duration:'Until immediately after you perform an Attack, its source expires, or another effect removes it.',Removal:'Remove immediately after you perform an Attack unless the granting effect explicitly says otherwise.',Stacks:'No'};
@@ -252,11 +252,13 @@ function click(e){
 window.addEventListener('click',click,true);
 window.addEventListener('keydown',e=>{
  const el=e.target?.closest?.(selector);
- if(el&&el.tagName!=='BUTTON'&&(e.key==='Enter'||e.key===' '))click(e);
+ if(el&&(e.key==='Enter'||e.key===' '))click(e);
 },true);
 function decorate(root=document){
  for(const el of root.querySelectorAll('.statusHover,.enemyCondHover')){
-  el.setAttribute('role','button');el.tabIndex=0;
+  // Preserve the original map's enemy-to-enemy Tab order. The same status is
+  // keyboard-accessible inside the Enemy details panel and desktop HUD.
+  el.setAttribute('role','button');el.tabIndex=el.closest('.enemy:not(.enemy32920)')?-1:0;
   el.setAttribute('aria-label','Read status: '+canonical(el.dataset.status||el.dataset.enemyCond||el.textContent));
   el.setAttribute('aria-haspopup','dialog');
  }
@@ -282,8 +284,8 @@ function addRow(card,values){
  const markup=chipHTML(values,escape);if(row.innerHTML!==markup)row.innerHTML=markup;row.hidden=!markup;
 }
 function sync(){decorate();desktopChips()}
-const before=window.render;
- if(typeof before==='function')window.render=function(){const result=before.apply(this,arguments);sync();return result};
+// The final phone/desktop presentation wrapper calls sync after the HUD has
+// been rebuilt. Running before later render wrappers would decorate stale DOM.
 for(const name of ['wireStatusHovers','wireEnemyConditionHovers']){
  const old=window[name];if(typeof old==='function')window[name]=function(root=document){const out=old.apply(this,arguments);decorate(root);return out};
 }
