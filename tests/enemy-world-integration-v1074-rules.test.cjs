@@ -6,6 +6,45 @@ function fixture(id,quest='Q024'){
  const g={round:1,phase:'Hero Phase',activeHero:'Aldric',partyHeroes:['Aldric','Lyra'],hero:{x:0,y:0},hp:40,maxHp:40,actions:3,conditions:[],lyra:{x:1,y:0,hp:40,maxHp:40,actions:3,conditions:[]},campaign:{currentQuest:quest,instanceId32537:'q024',genericQuest:{id:quest,counters:{wardHp:6,haleStrain:1},flags:{haleStrainRound:1}}},tiles:{'0,0':{id:'L087',name:'Veiled Sanctum',enemies:[enemy],edges:{E:true}},'1,0':{id:'L086',name:'Black Cathedral',enemies:[],edges:{W:true}}}};
  return {g,enemy};
 }
+test('Volcanic Burst rolls once for a living authored Enemy on Lava Vent, and only a one deals Fire damage',()=>{
+ for(const face of [1,2,3,4,5,6]){
+  const {g,enemy}=fixture('E001','Q003');
+  g.tiles['0,0'].id='L033';
+  const hp=enemy.hp;
+  let rolls=0;
+  const result=W.volcanicBurst(g,enemy,{hazardRandom:()=>{rolls++;return (face-0.5)/6}});
+  assert.deepEqual(result,{roll:face,damage:face===1?1:0,defeated:false});
+  assert.equal(rolls,1);
+  assert.equal(enemy.hp,hp-result.damage);
+  assert.equal(!!enemy.enemyState1074?.fireSinceActivation,face===1);
+ }
+ const {g,enemy}=fixture('E001','Q003');
+ const unused=()=>{throw Error('No die should be rolled for an ineligible Enemy.')};
+ assert.equal(W.volcanicBurst(g,enemy,{hazardRandom:unused}),null);
+ g.tiles['0,0'].id='L033';
+ enemy.hp=0;
+ assert.equal(W.volcanicBurst(g,enemy,{hazardRandom:unused}),null);
+});
+test('Volcanic Burst uses the typed defense and canonical Enemy defeat path without Hero attack credit',()=>{
+ for(const condition of ['Fireproof','Arcane Shield']){
+  const {g,enemy}=fixture('E001','Q003');
+  g.tiles['0,0'].id='L033';
+  enemy.hp=1;
+  enemy.conditions=[condition,'Burning'];
+  assert.deepEqual(W.volcanicBurst(g,enemy,{hazardRandom:()=>0}),{roll:1,damage:0,defeated:false});
+  assert.equal(enemy.hp,1);
+  assert.equal(W.S.has(enemy,condition),condition==='Fireproof');
+  assert.equal(W.S.has(enemy,'Burning'),true);
+ }
+ const {g,enemy}=fixture('E001','Q003');
+ g.tiles['0,0'].id='L033';
+ enemy.hp=1;
+ assert.deepEqual(W.volcanicBurst(g,enemy,{hazardRandom:()=>0}),{roll:1,damage:1,defeated:true});
+ assert.equal(enemy.enemyState1074.defeatProcessed,true);
+ assert.equal(enemy.enemyState1074.lastAttackerId,undefined);
+ assert.equal(W.find(g,enemy,false),null);
+ assert.equal(g.heroKills3259,undefined);
+});
 test('Ancient Ward reduces only Undead and Demonic Enemy attacks made from Forgotten Shrine',()=>{
  for(const {id,type,penalty} of [
   {id:'E040',penalty:1},

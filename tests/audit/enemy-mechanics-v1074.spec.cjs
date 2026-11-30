@@ -2,6 +2,114 @@ const {test,expect}=require('@playwright/test');
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),net=require('node:net');
 const {spawn}=require('node:child_process'),{once}=require('node:events');
 
+function firstRoomVolcanicFace(seed){
+ let t=((seed^0x4C303333)+0x6D2B79F5)>>>0;
+ t=Math.imul(t^(t>>>15),t|1);
+ t^=t+Math.imul(t^(t>>>7),t|61);
+ return 1+Math.floor(((t^(t>>>14))>>>0)*6/4294967296);
+}
+
+test('Solo Enemy Volcanic Burst is separate from Attack damage and skips an Attack canceled before damage',async({browser})=>{
+ const room=await setup(browser,{tiles:{'0,0':{id:'L033',name:'Lava Vent'}},enemies:[{id:'E001',patch:{hp:2,armor:99}}]},false);
+ try{
+  const result=await room.pages[0].evaluate(async()=>{
+   const enemy=g.tiles['0,0'].enemies[0],target={id:'Mira',...heroPos('Mira')};
+   const oldRandom=Math.random,oldReaction=runtimeHeroReactionWindow;
+   const rolls=[],hazards=[],original=ascEnemyWorld1074.volcanicBurst;
+   ascEnemyWorld1074.volcanicBurst=function(){const result=original.apply(this,arguments);if(result)hazards.push(result);return result};
+   const initial=heroCurrentHp('Mira');
+   try{
+    Math.random=()=>{const draw=rolls.length%2===0?0.67:0;rolls.push(draw);return draw};
+    await ascEnemyRuntime1074.resolveAttack(enemy,target);
+    const heroAfter=heroCurrentHp('Mira'),hpAfter=enemy.hp;
+    runtimeHeroReactionWindow=async()=>({cancel:true});
+    await ascEnemyRuntime1074.resolveAttack(enemy,target);
+    const afterCancel={hero:heroCurrentHp('Mira'),enemy:enemy.hp,hazards:hazards.length};
+    runtimeHeroReactionWindow=async()=>({reduce:999});
+    let next=[0.67,0];Math.random=()=>next.shift();
+    await ascEnemyRuntime1074.resolveAttack(enemy,target);
+    return {initial,heroAfter,hpAfter,afterCancel,heroAtEnd:heroCurrentHp('Mira'),enemyAtEnd:enemy.hp,defeated:enemy.enemyState1074.defeatProcessed,rolls,firstAttack:enemyAudit1074.attacks[0],hazards,kills:g.heroKills3259};
+   }finally{Math.random=oldRandom;runtimeHeroReactionWindow=oldReaction;ascEnemyWorld1074.volcanicBurst=original}
+  });
+  expect(result.firstAttack.die).toBe(5);
+  expect(result.initial-result.heroAfter).toBe(result.firstAttack.rawDamage);
+  expect(result.rolls).toEqual([0.67,0,0.67]);
+  expect(result.hpAfter).toBe(1);
+  expect(result.afterCancel).toEqual({hero:result.heroAfter,enemy:1,hazards:1});
+  expect(result.heroAtEnd).toBe(result.heroAfter);
+  expect(result.enemyAtEnd).toBe(0);
+  expect(result.defeated).toBe(true);
+  expect(result.hazards).toEqual([{roll:1,damage:1,defeated:false},{roll:1,damage:1,defeated:true}]);
+  expect(Object.values(result.kills).every(count=>count===0)).toBe(true);
+ }finally{await room.close()}
+});
+
+test('Solo Enemy Volcanic Burst follows a real Enemy Attack that defeats a Bone Servant',async({browser})=>{
+ const room=await setup(browser,{party:['Mordren','Lyra'],tiles:{'0,0':{id:'L033',name:'Lava Vent'}},enemies:[{id:'E001',patch:{hp:2,max:2,move:0}}]},false);
+ try{
+  const page=room.pages[0];
+  const before=await page.evaluate(()=>{
+   if(!ascBattlefieldSupport1071.place(g,'0,0'))throw Error('The scenario needs a real Bone Servant.');
+   enemyAudit1074.hazards=[];
+   const original=ascEnemyWorld1074.volcanicBurst;
+   ascEnemyWorld1074.volcanicBurst=function(game,enemy,options){
+    const result=original.call(this,game,enemy,{...options,hazardRandom:()=>0});
+    if(result)enemyAudit1074.hazards.push(result);
+    return result;
+   };
+   return {id:ascBattlefieldSupport1071.target(g,0,0).id,mordren:heroCurrentHp('Mordren'),lyra:heroCurrentHp('Lyra')};
+  });
+  await finishRound(room);
+  const after=await page.evaluate(()=>({
+   bone:ascBattlefieldSupport1071.target(g,0,0),retired:g.boneRetired1071,
+   mordren:heroCurrentHp('Mordren'),lyra:heroCurrentHp('Lyra'),
+   enemy:g.tiles['0,0'].enemies[0].hp,hazards:enemyAudit1074.hazards,
+  }));
+  expect(after).toMatchObject({bone:null,mordren:before.mordren,lyra:before.lyra,enemy:1,hazards:[{roll:1,damage:1,defeated:false}]});
+  expect(after.retired).toContain(before.id);
+ }finally{await room.close()}
+});
+
+test('Room Enemy Volcanic Burst uses the seeded hazard stream only after an Enemy actually attacks from Lava Vent',async({browser})=>{
+ const room=await setup(browser,{heroes:{Lyra:{key:'1,0'}},tiles:{'0,0':{id:'L033',name:'Lava Vent'}},enemies:[
+  {id:'E001',patch:{hp:3,max:3,move:0}},
+  {id:'E001',key:'1,0',patch:{hp:3,max:3,move:0}},
+  {id:'E001',patch:{hp:3,max:3,move:0,conditions:['Stunned']}},
+ ]},true);
+ try{
+  for(const page of room.pages)await page.evaluate(()=>{
+   enemyAudit1074.hazards=[];
+   const original=ascEnemyWorld1074.volcanicBurst;
+   ascEnemyWorld1074.volcanicBurst=function(game,enemy,options){
+    const phaseRandom=Math.random;
+    let phaseDraws=0;
+    Math.random=()=>{phaseDraws++;return phaseRandom()};
+    try{
+     const result=original.apply(this,arguments);
+     enemyAudit1074.hazards.push({uid:enemy.enemyUid1074,phaseDraws,result,seeded:typeof options.hazardRandom==='function'});
+     return result;
+    }finally{Math.random=phaseRandom}
+   };
+  });
+  await finishRound(room);
+  const traces=await Promise.all(room.pages.map(page=>page.evaluate(()=>({
+   seed:enemyAudit1074.packets.find(message=>message.type==='ROUND_RESOLVE')?.data.serverSeed3320,
+   events:enemyAudit1074.hazards,attacks:enemyAudit1074.attacks,
+  }))));
+  const worker=traces.find(trace=>Number.isInteger(trace.seed));
+  expect(worker?.attacks).toHaveLength(2);
+  const roll=firstRoomVolcanicFace(worker.seed),damage=roll===1?1:0;
+  expect(worker.events).toEqual(expect.arrayContaining([
+   {uid:'fixture-E001-0',phaseDraws:0,result:{roll,damage,defeated:false},seeded:true},
+   {uid:'fixture-E001-1',phaseDraws:0,result:null,seeded:true},
+  ]));
+  expect(worker.events).toHaveLength(2);
+  for(const page of room.pages)expect(await page.evaluate(()=>Object.fromEntries(Object.values(g.tiles).flatMap(tile=>tile.enemies.map(en=>[en.enemyUid1074,en.hp]))))).toEqual({
+   'fixture-E001-0':3-damage,'fixture-E001-1':3,'fixture-E001-2':3,
+  });
+ }finally{await room.close()}
+});
+
 // These are real browser consumers of the v10.59 source contracts. The pure
 // Enemy suites record printed-clause coverage; this smaller suite tests integration
 // with actual Hero Actions, reactions, room authority, phase jobs, and saves.

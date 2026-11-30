@@ -163,6 +163,14 @@ function damageEnemy(g,en,amount,attack={},options={}){
  if(num(en.hp)<=0&&!en.enemyState1074?.defeatProcessed){(en.enemyState1074??={}).defeatProcessed=true;run(g,en,'enemyDefeat',[attack.attackerId?normalHero(g,attack.attackerId,options):null],options);reconcileTethers(g)}
  return {damage,defeated:num(en.hp)<=0,incoming,adjusted,actual,state:clone(en.enemyState1074)};
 }
+function volcanicBurst(g,en,options={}){
+ const here=find(g,en,false);
+ if(here?.t.id!=='L033'||!C.byId[enemyId(en)])return null;
+ const roll=1+Math.floor((options.hazardRandom||Math.random)()*6);
+ if(roll!==1)return {roll,damage:0,defeated:false};
+ const {damage,defeated}=damageEnemy(g,en,1,{isAttack:false,attackerKind:'environment',damageType:'Fire'},options);
+ return {roll,damage,defeated};
+}
 function recover(g,h,amount,options={}){let n=Math.max(0,num(amount)+buffs(g,h,'recovery'));for(const q of all(g)){const ctx=context(g,q.en,options),r=A.heroRecovery(ctx,normalHero(g,h,options),n);applyPlan(g,q.en,r,options);n=num(r.amount,n)}return Math.max(0,n)}
 function objectiveArmor(g,obj,options={}){let n=0;for(const q of all(g)){const r=A.objectiveDamage(context(g,q.en,{...options,preview:true}),{...obj,amount:0});n=Math.max(n,num(r.armorBonus))}return n}
 function objectiveAfterDamage(g,obj,amount,attackerId,options={}){if(num(amount)<=0)return;for(const q of all(g))run(g,q.en,'objectiveAfterDamage',[{...obj,amount,attackerId}],{...options,attackerKind:options.attackerKind||'hero',attack:{attackerId}})}
@@ -210,5 +218,5 @@ function interact(g,h,args={},options={}){
 }
 function encounterEnd(g,options={}){pieceEvent(g,'encounterEnd',null,options);for(const q of all(g,true))run(g,q.en,'encounterEnd',[],options);expire(g,'encounterEnd');removePieces(g,p=>p.duration==='encounter');for(const t of Object.values(g.tiles||{}))t.enemies=(t.enemies||[]).filter(e=>!(e.summoned1074&&e.summonDuration1074==='encounter'));reconcileTethers(g)}
 function preserve(before,next){if(!before||!next||scope(before)!==scope(next))return;if(before.enemyRules1074)next.enemyRules1074=clone(before.enemyRules1074);if(q030Quest(before)&&before.enemyRules1074?.q030){next.campaign.c34Quest??={id:'Q030'};next.campaign.c34Quest.objectives=clone(before.campaign.c34Quest.objectives)}}
-return {version:'10.74',C,A,B,S,M,scope,phaseToken,encounter,enemyId,state,uid,caveEnemyRevealed,all,find,body,pos,key,party,edges,objectives,context,normalHero,normalEnemy,heroEffects,buffs,apply,applyPlan,run,pieceEvent,phaseStart,phaseEnd,activationStart,activationEnd,heroStart,heroEnd,heroMoved,moveCost,moveUnit,enemyArmor,enemyAttackPenalty,attackMods,damageEnemy,recover,objectiveArmor,objectiveDamage,objectiveAfterDamage,q030Setup,q030RevealEnemies,q030DamageLock,q030ResolveChoice,q030Pending,interactionOptions,interact,encounterEnd,reconcileTethers,preserve,expire,effectKey};
+return {version:'10.74',C,A,B,S,M,scope,phaseToken,encounter,enemyId,state,uid,caveEnemyRevealed,all,find,body,pos,key,party,edges,objectives,context,normalHero,normalEnemy,heroEffects,buffs,apply,applyPlan,run,pieceEvent,phaseStart,phaseEnd,activationStart,activationEnd,heroStart,heroEnd,heroMoved,moveCost,moveUnit,enemyArmor,enemyAttackPenalty,attackMods,damageEnemy,volcanicBurst,recover,objectiveArmor,objectiveDamage,objectiveAfterDamage,q030Setup,q030RevealEnemies,q030DamageLock,q030ResolveChoice,q030Pending,interactionOptions,interact,encounterEnd,reconcileTethers,preserve,expire,effectKey};
 });
