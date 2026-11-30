@@ -48,7 +48,7 @@ function consumableChoices(g,rec,h,env){const out=[],b=status().body(g,h),t=g.ti
  if(['LT001','LT002'].includes(id)&&canHeal(g,h))add(id,h,'Recover '+(id==='LT001'?2:4)+' Health');
  if(['LT004','LT005','LT006'].includes(id)){const n={LT004:'Bleeding',LT005:'Poisoned',LT006:'Burning'}[id];for(const who of here(g,rec.key))if(flag(status().body(g,who),n))add(id,who,'Remove '+n+' from '+who,{status:n})}
  if(id==='LT013'&&(canHeal(g,h)||flag(b,'Bleeding')))add(id,h,'Recover 1 Health and remove Bleeding');
- if(id==='LT015')add(id,h,'Smoke at this Location until end of turn');
+ if(id==='LT015'&&status().smokeTurn?.(g))add(id,h,'Smoke at this Location until end of turn');
  if(id==='LT019'){const keys=[rec.key,...healRules().neighbors(g,h).map(x=>x.key).filter(k=>legalNeighbor(g,h,k))];for(const k of keys)cards(g.tiles?.[k]?.enemies).forEach((en,i)=>{if(Number(en.hp)>0)add(id,k,'Deal 2 damage to '+(en.name||en.id),{enemyIndex:i,enemyId:en.roomEnemyId3301||en.uid||en.id||String(i)})})}
  if(id==='LT021')add(id,h,'Place a Caltrops token');
  if(id==='LT023')add(id,h,'Ignore one Dark/visibility restriction until end of round');
@@ -72,11 +72,12 @@ function applyOrdinary(g,rec,h,q,env){const b=status().body(g,h),t=g.tiles?.[rec
  else if(q.type==='status'){if(!eligibleStatus(g,h,q.status))return {error:'Status cannot pay this cost.'};status().remove(b,q.status);healRules().draw(g,h,1,{random:env.random})}
  else if(q.type==='move'){if(rec.id==='L219'){if(status().actionError(b)||Number(b.actions||0)-Number(b.attackOnlyActions||0)<1||env.requireActive&&env.turnHero!==h)return {error:'This option requires one general Action on your turn.'};b.actions--}const r=performMove(g,rec,q.move,env);if(r.error)return r}
  else if(q.type==='consume'){
-  if(!removeLoot(g,h,q.id))return {error:'Consumable no longer owned.'};const n=q.id;
+  const n=q.id;if(n==='LT015'&&!status().smokeTurn?.(g))return {error:'The current Hero turn has ended.'};
+  if(!removeLoot(g,h,n))return {error:'Consumable no longer owned.'};
   if(n==='LT001'||n==='LT002')recover(h,n==='LT001'?2:4);
   else if(q.status)status().remove(status().body(g,q.target),q.status);
   else if(n==='LT013'){recover(h,1);status().remove(b,'Bleeding')}
-  else if(n==='LT015')t.smokeBombRound=g.round;
+  else if(n==='LT015')status().placeSmoke(g,t);
   else if(n==='LT019'){const dest=g.tiles[q.target],en=dest?.enemies?.[q.enemyIndex];if(!en||Number(en.hp)<=0||String(en.roomEnemyId3301||en.uid||en.id||q.enemyIndex)!==String(q.enemyId))return {error:'Enemy target changed.'};const hpBefore=Number(en.hp),eid=en.roomEnemyId3301||en.uid||en.id;status().damage(en,2,{damageType:'physical'});const hpAfter=Number(en.hp),killed=hpAfter<=0;if(killed){dest.enemies.splice(q.enemyIndex,1);g.heroKills3259??={};g.heroKills3259[h]=Number(g.heroKills3259[h]||0)+1;if(h==='Aldric')g.kills=Number(g.kills||0)+1;const benefit=status().killEffects(b,{round:g.round,token:status().activationToken(g,h)});if(benefit.heal)recover(h,benefit.heal)}rec.outcome={...(rec.outcome||{}),fvDamage:[{enemyId:eid,hpBefore,hpAfter,tileBefore:q.target,tileAfter:q.target,removed:killed}]}}
   else if(n==='LT021')t.caltrops=Number(t.caltrops||0)+1;
   else if(n==='LT023')b.ignoreVisibilityThroughRound=g.round;

@@ -98,7 +98,27 @@ function commandBoneServant(g,h,args={}){
  return {cost:1,mode:'damage',from:source.key,enemyId:target.id,enemyName:target.name,hpBefore:before,hpAfter:Number(en.hp),damage,killed,raised};
 }
 
+function useSmokeBomb1061(g,h,args){
+ const statuses=boneStatuses1059(),b=body(g,h),location=tile(g,h);
+ if(!location||statuses?.smokeTurn?.(g)?.hero!==h)return {error:'Use this Smoke Bomb during your own Hero turn.'};
+ const blocked=statuses.actionError(b);if(blocked)return {error:blocked};
+ const inventory=g.inventory?.[h]||[],index=inventory.findIndex(row=>{
+  const qty=Number(row?.qty);
+  return Number.isSafeInteger(qty)&&qty>0&&row.key===args.itemKey&&row.id==='LT015'&&row.kind==='loot';
+ });
+ if(index<0)return {error:'That Smoke Bomb is no longer in your Inventory.'};
+ const free=b.freeConsumable32526===true,cost=free?0:1;
+ if(!free&&Number(b.actions||0)-Number(b.attackOnlyActions||0)<1)return {error:'Using a Smoke Bomb requires 1 general Action.'};
+ if(!statuses.placeSmoke(g,location))return {error:'This Hero turn has ended.'};
+ if(free)b.freeConsumable32526=false;else b.actions-=cost;
+ if(--inventory[index].qty===0)inventory.splice(index,1);
+ (g.lootDiscard??=[]).push('LT015');
+ const message=`ITEM: ${h} uses Smoke Bomb — Heroes at ${location.name} may voluntarily Move while Engaged until end of turn. Smoke Bomb discarded.`;
+ (g.adventureLog??=[]).unshift(message);
+ return {cost,free,itemId:'LT015',message};
+}
 function action(g,h,op,args={}){
+ if(op==='SMOKE_BOMB_1061')return useSmokeBomb1061(g,h,args);
  if(op==='PLAY_UNYIELDING_STAND_1071')return battlefield1071().playStand(g,h,{...args,turnHero:h});
  if(op==='PLAY_TOTEM_1071')return battlefield1071().playTotem(g,h,{...args,turnHero:h},{actor:h});
  if(op==='COMMAND_BONE_SERVANT')return commandBoneServant(g,h,args);
