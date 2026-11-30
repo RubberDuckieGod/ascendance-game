@@ -116,6 +116,11 @@ function install(){
    if(c?.id==='H013-008'&&isAfflicted(q?.en))add+=1;
    if(c?.id==='H016-007'&&Number(b||0)>=3&&!beneficialAtEnemy(q))add-=1;
    let out=old.call(this,h,c,q,Number(b||0)+add,ig);
+   // All runtime card attacks, including the manual Arc Lightning and
+   // Cataclysm paths, consume Volatile Magic after the next Attack only.
+   // The older Malachar dispatcher checks the same flag, so clear it here
+   // before suffering the damage to avoid charging it twice.
+   if(h==='Malachar'&&s?.volatileAfter){s.volatileAfter=false;globalThis.damageHeroBy?.(h,1,'Volatile Magic')}
    if(h==='Lucien'&&s?.duelTarget===q?.en)moveOutAndBack(h,'Master Duelist');
    return out;
   };
