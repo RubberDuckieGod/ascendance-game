@@ -167,8 +167,12 @@ install();
 'use strict';
 const R=window.ascStatusRules33627,by=id=>document.getElementById(id);
 if(!R||window.ascStatusInfo1081)return;
-const clean=v=>String(v??'').trim(),canonical=v=>R.name(clean(v).replace(/\s+\(.*$/,''))||clean(v);
-const definition=v=>R.definitions.byName[canonical(v)]||null;
+// SE103 was added in v10.55 and is present in the v10.59 workbook. Include its
+// printed reference here without modifying the separate status timing engine.
+const supplemental={ 'Status ID':'SE103',Name:'Invisible',Type:'Beneficial',Category:'Targeting',Effect:'Enemy Behavior Profiles ignore you when choosing a target unless you are their only legal target or an effect explicitly allows them to target Invisible units. Invisible is distinct from Hidden and Stealth.',Duration:'Until immediately after you perform an Attack, its source expires, or another effect removes it.',Removal:'Remove immediately after you perform an Attack unless the granting effect explicitly says otherwise.',Stacks:'No'};
+const catalog=[...R.definitions.rows,...(R.definitions.byName.Invisible?[]:[supplemental])];
+const clean=v=>String(v??'').trim(),canonical=v=>clean(v)==='SE103'?'Invisible':R.name(clean(v).replace(/\s+\(.*$/,''))||clean(v);
+const definition=v=>R.definitions.byName[canonical(v)]||(canonical(v)==='Invisible'?supplemental:null);
 const lookup=(v,unit=null,detail='')=>{
  const n=canonical(v),d=definition(n),meta=unit?.statusDurations33628?.[n],sources=Array.isArray(meta?.sources)?meta.sources:[];
  let legacy='';try{legacy=typeof STATUS_RULES!=='undefined'?STATUS_RULES[n]||'':''}catch(_){}
@@ -283,6 +287,6 @@ const before=window.render;
 for(const name of ['wireStatusHovers','wireEnemyConditionHovers']){
  const old=window[name];if(typeof old==='function')window[name]=function(root=document){const out=old.apply(this,arguments);decorate(root);return out};
 }
-window.ascStatusInfo1081={lookup,open,chipHTML,sync,ready:()=>true};
+window.ascStatusInfo1081={lookup,open,chipHTML,sync,catalog:()=>catalog.map(x=>({...x})),ready:()=>true};
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',sync,{once:true});else sync();
 })();
