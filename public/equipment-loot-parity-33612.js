@@ -94,7 +94,9 @@ function installConsumables(){
  globalThis.useConsumable=function(h,key){
   try{globalThis.ensureLootState?.()}catch(_){}
   if(!globalThis.mpCanControl?.(h)){logx(`ITEM: You do not control ${h}.`);return}
-  let row=globalThis.heroInventory?.(h)?.find(x=>x.key===key),c=row&&globalThis.lootById?.(row.id);if(!row||row.kind!=='loot'||!Number.isInteger(row.qty)||row.qty<1||!c||!c.consumable)return;
+  const row=globalThis.heroInventory?.(h)?.find(item=>item.key===key);
+  const c=row&&globalThis.lootById?.(row.id),quantity=Number(row?.qty);
+  if(row?.kind!=='loot'||!Number.isInteger(quantity)||quantity<1||!c?.consumable)return;
   if(globalThis.heroDefeated?.(h)){logx(`ITEM: ${globalThis.heroDisplayName?.(h)||h} is Downed and cannot activate an Item.`);return}
   const id=c.id;
   if(id==='LT012'){logx("ITEM: Traveler's Rations is tied to the Rest action. Rest is not defined as a normal Hero action in the current digital rules, so the card is preserved rather than consumed incorrectly.");return}

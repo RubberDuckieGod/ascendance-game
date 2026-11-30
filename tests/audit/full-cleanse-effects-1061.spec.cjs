@@ -10,6 +10,23 @@ async function openGame(page, choice = '2') {
   && window.ascEquipmentLootParity33612);
 }
 
+test('LT004 can spend exactly one copy from a legacy numeric quantity', async ({page}) => {
+ await openGame(page);
+ const result = await page.evaluate(async () => {
+  init('Q003', ['Rowan', 'Lyra']);
+  lobbySetMultiplayerControls('local', 'LEGACY-CLEANSE', 'Rowan');
+  lobbyClose();
+  g.activeHero = 'Rowan';
+  const actor = ascStatusRules33627.body(g, 'Rowan');
+  actor.actions = 2;
+  g.lyra.conditions = ['Bleeding'];
+  g.inventory.Rowan = [{key:'loot:LT004',kind:'loot',id:'LT004',qty:'2'}];
+  await useConsumable('Rowan', 'loot:LT004');
+  return {actions:actor.actions, quantity:g.inventory.Rowan[0].qty, bleeding:heroHasCondition('Lyra','Bleeding')};
+ });
+ expect(result).toEqual({actions:1, quantity:1, bleeding:false});
+});
+
 for (const [id, condition] of [
  ['LT004', 'Bleeding'], ['LT005', 'Poisoned'], ['LT006', 'Burning'], ['LT008', 'Stunned'], ['LT014', 'Poisoned'],
 ]) {

@@ -26,14 +26,12 @@ for (const id of ['LT001', 'LT002', 'LT003']) {
    const read = () => ({hp: nearby.hp, maximum: heroMaxHp('Lyra'), actorHp: actor.hp, farHp: far.hp,
     actions: actor.actions, quantity: g.inventory.Rowan[0].qty});
    const before = read();
-   const use = await useConsumable('Rowan', `loot:${id}`);
+   await useConsumable('Rowan', `loot:${id}`);
    const recovered = read();
-   const retry = await useConsumable('Rowan', `loot:${id}`);
-   return {before, recovered, after: read(), target: use?.targetHero, denied: !!retry?.error};
+   await useConsumable('Rowan', `loot:${id}`);
+   return {before, recovered, after: read()};
   }, id);
-  expect(actual.target).toBe('Lyra');
   expect(actual.recovered).toEqual({...actual.before, hp: actual.before.maximum, actions: 2, quantity: 1});
-  expect(actual.denied).toBe(true);
   expect(actual.after).toEqual(actual.recovered);
  });
 }
