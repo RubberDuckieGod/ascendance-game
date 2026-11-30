@@ -9639,15 +9639,21 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
  }
  globalThis.ascExplorationCommand33615=sendCommand;
  globalThis.ascExplorationApply33615=apply;
- globalThis.ascBattlefieldAssessmentReveal1061=async function(cardUid){
-   if(!verifiedExploreRoom1061()||!remote()||mpRole!=='Aldric'){log('Reconnect and start Aldric’s turn to use Battlefield Assessment.');return false}
+ async function paidCardReveal1061(hero,cardUid,op,label){
+   if(!verifiedExploreRoom1061()||!remote()||mpRole!==hero){log(`Reconnect and start ${hero}’s turn to use ${label}.`);return false}
    if(waitingExplore||pLoc||pSearch||pEnc||ownPending())return false;
    waitingExplore=true;
    try{
-     const ack=await sendCommand('EXPLORE_BATTLEFIELD_ASSESSMENT_1061',{cardUid});
-     if(!ack||ack.rejected){log(ack?.reason||'The room did not confirm Battlefield Assessment.');return false}
-     return apply(ack.exploration,'battlefield-assessment');
+     const ack=await sendCommand(op,{cardUid});
+     if(!ack||ack.rejected){log(ack?.reason||`The room did not confirm ${label}.`);return false}
+     return apply(ack.exploration,op.toLowerCase());
    }finally{waitingExplore=false}
+ }
+ globalThis.ascBattlefieldAssessmentReveal1061=cardUid=>paidCardReveal1061('Aldric',cardUid,'EXPLORE_BATTLEFIELD_ASSESSMENT_1061','Battlefield Assessment');
+ const playExtraBeforeScoutAhead1061=window.playExtraCard;
+ window.playExtraCard=function(card){
+   if(card?.id==='H005-013'&&mpMode==='remote'&&mpRoom&&verifiedExploreRoom1061())return paidCardReveal1061('Rowan',card.uid,'EXPLORE_ROWAN_SCOUT_AHEAD_1061','Scout Ahead');
+   return playExtraBeforeScoutAhead1061.apply(this,arguments);
  };
  globalThis.ascLyraLocationReveal1061=function(cardUid,mode){
    if(!verifiedExploreRoom1061()||!remote()||mpRole!=='Lyra'){log('Reconnect and start Lyra’s turn to use this Reveal.');return false}

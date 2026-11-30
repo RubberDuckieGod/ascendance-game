@@ -454,6 +454,47 @@ test('Battlefield Assessment’s Reveal choice uses the marked room draw and pla
  }finally{await contextA.close();await contextB.close();await server.close()}
 });
 
+test('Rowan Scout Ahead privately reveals the verified connected Location on the final Action',async({browser})=>{
+ test.setTimeout(120000);
+ const server=await isolatedServer(),contextA=await browser.newContext(),contextB=await browser.newContext();
+ const code=`MWROWAN${Date.now()}`;
+ try{
+  const a=await contextA.newPage(),b=await contextB.newPage();
+  a.on('dialog',dialog=>dialog.dismiss());
+  await load(a,server);await load(b,server);
+  const save=await a.evaluate(()=>{
+   init('Q003',['Rowan','Lyra']);g.campaign.masterworksDowntime1061=true;
+   const rowan=runtimeHeroState('Rowan'),card=[...rowan.hand,...rowan.deck].find(card=>card.id==='H005-013');
+   rowan.hand=[{...card,uid:'rowan-scout-browser'}];rowan.deck=rowan.deck.filter(copy=>copy.id!=='H005-013');rowan.discard=[];
+   g.pool=['L005','L002','L009','L001','L003','L017','L036','L043'].map(id=>g.pool.find(tile=>tile.id===id));
+   lobbyClose();render();
+   const state=serializableGameState();state.adventureStarted32723=true;state.game.adventureStarted32723=true;return state;
+  });
+  const file=path.join(server.dir,code+'.json');fs.writeFileSync(file,JSON.stringify({room:code,state:save}));
+  await join(a,code,'Rowan');await join(b,code,'Lyra');
+  await a.evaluate(()=>ascRoomTurn33618.claim());
+  await a.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Rowan');
+  await a.evaluate(()=>ascRoomTurn33618.adjust(-2));
+  await expect.poll(()=>a.evaluate(()=>heroActionCount('Rowan'))).toBe(1);
+  await a.locator('#runtimeHeroHand').getByRole('button',{name:/Scout Ahead/}).click();
+  const panel=a.locator('#locDraw');
+  await expect(panel.locator('#locName')).toContainText('L002',{timeout:20000});
+  await expect(b.locator('#locDraw')).toBeHidden();
+  expect(await b.evaluate(()=>ascendance3305().pending.Rowan)).toBeUndefined();
+  const pending=JSON.parse(fs.readFileSync(file,'utf8')).state.explorationAuthority3305.pendingByHero.Rowan;
+  expect(pending).toMatchObject({tile:{id:'L002'},cardReveal1061:{cardId:'H005-013',cardUid:'rowan-scout-browser'}});
+  await panel.getByRole('button',{name:/^Place /}).first().click();
+  await expect(panel).toBeHidden({timeout:20000});
+  await expect.poll(()=>{
+   const state=JSON.parse(fs.readFileSync(file,'utf8')).state,game=state.game,rowan=game.heroRuntimeStates.Rowan;
+   return {revealed:Object.values(game.tiles).some(tile=>tile.id==='L002'&&tile.revealResolved),
+    actions:rowan.actions,cards:rowan.discard.map(card=>card.uid),position:{x:rowan.x,y:rowan.y},
+    pending:state.explorationAuthority3305.pendingByHero.Rowan};
+  },{timeout:20000}).toEqual({revealed:true,actions:0,cards:['rowan-scout-browser'],position:{x:0,y:0},pending:undefined});
+  await expect.poll(()=>b.evaluate(()=>Object.values(g.tiles).some(tile=>tile.id==='L002'&&tile.revealResolved))).toBe(true);
+ }finally{await contextA.close();await contextB.close();await server.close()}
+});
+
 test('Fallen Watchtower Commanding View shows face-down choices and returns one Location unrevealed',async({browser})=>{
  test.slow();
  const server=await isolatedServer(),contextA=await browser.newContext(),contextB=await browser.newContext();

@@ -513,6 +513,74 @@ test('Battlefield Assessment commits its exact Aldric card and normal Reveal fro
  }
 });
 
+test('Rowan Scout Ahead spends its exact held card on a private legal draw and one connected Reveal', {timeout:25000}, async()=>{
+ const dir=await fs.mkdtemp(path.join(os.tmpdir(),'ascendance-rowan-scout-')),players=[];
+ let server;
+ try{
+  const game=fixture(),card={id:'H005-013',uid:'rowan-scout-copy',name:'Scout Ahead',cost:1,speed:'Action'};
+  game.partyHeroes=['Rowan','Lyra'];game.activeHero='Rowan';
+  game.heroRuntimeStates={Rowan:{hp:8,maxHp:8,x:0,y:0,actions:0,conditions:[],hand:[card],deck:[],discard:[]}};
+  game.inventory.Rowan=[];game.equipped.Rowan={Accessory:[]};game.xp.Rowan=0;
+  game.campaign.currentQuest='Q003';game.campaign.downtime=false;
+  game.tiles={'0,0':structuredClone(authored.locations.L000)};
+  game.pool=['L005','L002','L009','L001','L003','L017','L036','L043'].map(id=>structuredClone(authored.locations[id]));
+  const file=path.join(dir,room+'.json');
+  await fs.writeFile(file,JSON.stringify({state:{game,adventureStarted32723:true}}));
+  server=await launch(dir);
+  const owner=await connect(server.port,'Rowan'),peer=await connect(server.port,'Lyra');players.push(owner,peer);
+  const request=async(player,type,data,from)=>{
+   const mark=player.send(type,{hero:'Rowan',round:4,questEpoch33626:epoch,...data},from);
+   const reply=await player.wait(mark,packet=>[`${type}_ACK`,`${type}_REJECTED`].includes(packet.type)&&packet.data.id===data.id);
+   return {ok:reply.type===`${type}_ACK`,...reply.data};
+  };
+  const explore=(player,data,from)=>request(player,'EXPLORATION_COMMAND',data,from);
+  assert.ok((await request(owner,'TURN_COMMAND',{id:'claim-rowan',op:'CLAIM_TURN'})).ok);
+  assert.equal((await request(owner,'TURN_COMMAND',{id:'last-rowan',op:'ADJUST_ACTIONS',delta:-2})).turn.actions.Rowan,1);
+  const play={id:'rowan-scout',op:'EXPLORE_ROWAN_SCOUT_AHEAD_1061',cardUid:card.uid,tileId:'L043',origin:{x:7,y:7},actionCost:0};
+  assert.equal((await explore(peer,play,'Rowan')).ok,false);
+  assert.equal((await explore(owner,{...play,id:'wrong-rowan-card',cardUid:'wrong-copy'})).ok,false);
+  assert.deepEqual((await owner.state()).data.game.heroRuntimeStates.Rowan.hand,[card]);
+  const chosen=await explore(owner,play);
+  assert.ok(chosen.ok,chosen.reason);
+  assert.equal(chosen.turn.actions.Rowan,0);
+  assert.equal(chosen.exploration.pendingByHero.Rowan.tile.id,'L002');
+  assert.deepEqual(chosen.exploration.pendingByHero.Rowan.skipped.map(tile=>tile.id),['L005']);
+  assert.equal(chosen.exploration.pendingByHero.Rowan.cardRevealClaim1061,undefined);
+  const peerProjection=await peer.state();
+  assert.equal(peerProjection.data.explorationAuthority3305.pendingByHero.Rowan,undefined);
+  assert.ok(peer.packets.filter(packet=>packet.type==='EXPLORATION_STATE').every(packet=>!packet.data.pendingByHero?.Rowan));
+  assert.ok(!JSON.stringify(peer.packets).includes('cardRevealClaim1061'));
+  assert.equal((await explore(owner,{...play,cardUid:'wrong-copy'})).ok,false);
+  assert.equal((await explore(owner,play)).duplicate,true);
+
+  await server.stop();server=await launch(dir);
+  const unauth=await connect(server.port,'Rowan');players.push(unauth);
+  assert.equal(unauth.joined.type,'JOIN_DENIED');
+  const restored=await connect(server.port,'Rowan',owner.token);players.push(restored);
+  const held=(await restored.state()).data;
+  assert.deepEqual(held.game.heroRuntimeStates.Rowan.discard,[card]);
+  const pending=held.explorationAuthority3305.pendingByHero.Rowan;
+  assert.equal(pending.tile.id,'L002');
+  const placement=scoutKit.legalPlacements(held.game,authored.locations.L002,{x:0,y:0})[0];
+  const place={id:'rowan-place',op:'EXPLORE_PLACE',tileId:pending.tile.id,...placement};
+  assert.equal((await explore(restored,{...place,id:'wrong-rowan-location',tileId:'L043'})).ok,false);
+  const placed=await explore(restored,place);
+  assert.ok(placed.ok,placed.reason);
+  assert.equal(placed.turn.actions.Rowan,0);
+  const tileKey=`${placement.x},${placement.y}`;
+  const revealed=await explore(restored,{id:'rowan-reveal',op:'REVEAL_RESOLVE',tileKey});
+  assert.ok(revealed.ok,revealed.reason);
+  const final=(await restored.state()).data.game;
+  assert.equal(final.tiles[tileKey].id,'L002');
+  assert.equal(final.tiles[tileKey].revealResolved,true);
+  assert.deepEqual(final.heroRuntimeStates.Rowan.discard,[card]);
+  assert.equal(final.heroRuntimeStates.Rowan.actions,0);
+  assert.deepEqual({x:final.heroRuntimeStates.Rowan.x,y:final.heroRuntimeStates.Rowan.y},{x:0,y:0});
+ }finally{
+  for(const player of players)player.socket.terminate();await server?.stop();await fs.rm(dir,{recursive:true,force:true});
+ }
+});
+
 const commanding=require('../server/commanding-view-1061.js');
 test('Fallen Watchtower reveals one face-down choice privately, with the deck order and Tome preserved', {timeout:25000}, async()=>{
  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'ascendance-commanding-view-')),players=[];

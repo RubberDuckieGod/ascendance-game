@@ -219,6 +219,7 @@ function room(name){if(!rooms.has(name))rooms.set(name,{clients:new Set(),latest
 function send(ws,obj){
  if(ws.readyState!==1)return;
  ws.send(JSON.stringify(obj,function(key,value){
+  if(value?.cardReveal1061?.cardId==='H005-013'&&(obj.from!=='SERVER'||!ws.joinReady||value.hero!==ws.role||value.cardRevealClaim1061!==hashRejoin3321(ws.rejoinToken3321)))return undefined;
   if(key===masterworksRecon1061.key||key===tomeExplore1061.key||key===compassExplore1061.key||key===commandingView1061.key||key===lyraLocationCards1061.caseKey||key==='cardRevealClaim1061')return undefined;
   if(key!==scoutKit1061.privateKey&&key!==tomeExplore1061.privateKey&&key!==compassExplore1061.privateKey&&key!==commandingView1061.privateKey&&key!==lyraLocationCards1061.choiceKey&&key!==lyraLocationCards1061.caseOfferKey)return value;
   if(key!==scoutKit1061.privateKey&&!['EXPLORATION_STATE','EXPLORATION_COMMAND_ACK','EXPLORATION_COMMAND_REJECTED'].includes(obj.type))return undefined;
@@ -1641,23 +1642,31 @@ function replaceLocation3305(r,hero,cmd){
  if(cmd.discardOld===true){g.explorationDiscard3304=Array.isArray(g.explorationDiscard3304)?g.explorationDiscard3304:[];g.explorationDiscard3304.push(clone3301(old))}else g.pool.unshift(clone3301(old));
  p.tile=clone3301(next);p.replaced=true;return {changed:true,pending:clone3301(p)};
 }
-function battlefieldAssessment3305(r,hero,cmd,claim){
- const g=gameFromRoom3300(r),turn=r.turnAuthority3300,cardId='H001-017';
- if(!scoutKit1061.enabled(g)||g.campaign.downtime||hero!=='Aldric')return {error:'Battlefield Assessment requires Aldric in this Masterworks Quest.'};
+const paidCardReveals3305={
+ EXPLORE_BATTLEFIELD_ASSESSMENT_1061:{hero:'Aldric',id:'H001-017',name:'Battlefield Assessment'},
+ EXPLORE_ROWAN_SCOUT_AHEAD_1061:{hero:'Rowan',id:'H005-013',name:'Scout Ahead'},
+};
+function paidCardReveal3305(r,hero,cmd,claim,card){
+ const g=gameFromRoom3300(r),turn=r.turnAuthority3300,body=statusRules33627.body(g,hero);
+ const {hero:owner,id:cardId,name}=card;
+ if(!scoutKit1061.enabled(g)||g.campaign.downtime||hero!==owner)return {error:`${name} requires ${owner} in this Masterworks Quest.`};
  if(turn.pendingByHero?.[hero]||r.explorePending3305?.[hero])return {error:'Resolve the current effect before revealing another Location.'};
- const issue=statusRules33627.actionError(g);
+ const issue=statusRules33627.actionError(body);
  if(issue)return {error:issue};
- if(Number(turn.actions[hero]||0)-Number(g.attackOnlyActions||0)<1)return {error:'Battlefield Assessment requires 1 general Action.'};
- const cardIndex=(g.heroHand||[]).findIndex(card=>card.id===cardId&&card.uid===cmd.cardUid);
- if(typeof cmd.cardUid!=='string'||!cmd.cardUid||cardIndex<0)return {error:'Choose Battlefield Assessment from Aldric’s current hand.'};
+ if(Number(turn.actions[hero]||0)-Number(body.attackOnlyActions||0)<1)return {error:`${name} requires 1 general Action.`};
+ const zones=heroCardZones3310(g,hero),cardIndex=zones.hand.findIndex(copy=>copy.id===cardId&&copy.uid===cmd.cardUid);
+ if(typeof cmd.cardUid!=='string'||!cmd.cardUid||cardIndex<0)return {error:`Choose ${name} from ${owner}’s current hand.`};
  const origin=heroPosRead3303(g,hero),locationIndex=(g.pool||[]).findIndex(tile=>scoutKit1061.legalPlacements(g,tile,origin).length>0);
- if(locationIndex<0)return {error:'No unrevealed Location can connect to Aldric’s Location.'};
+ if(locationIndex<0)return {error:`No unrevealed Location can connect to ${owner}’s Location.`};
  const skipped=g.pool.splice(0,locationIndex),tile=g.pool.shift();
- (g.heroDiscard??=[]).push(g.heroHand.splice(cardIndex,1)[0]);
- g.difficultPrepared=false;g.leylineDiscount32517=false;g.nextCardDiscount=0;
- const pending={kind:'explore',hero,round:turn.round,tile,skipped,origin,label:'Battlefield Assessment',verifiedExplore1061:true,
+ zones.discard.push(zones.hand.splice(cardIndex,1)[0]);writeHeroCardZones3310(g,hero,zones);
+ body.difficultPrepared=false;
+ if(hero==='Aldric'){g.leylineDiscount32517=false;g.nextCardDiscount=0}
+ const pending={kind:'explore',hero,round:turn.round,tile,skipped,origin,label:name,verifiedExplore1061:true,
   cardReveal1061:{cardId,cardUid:cmd.cardUid,commandId:cmd.id},cardRevealClaim1061:claim};
  r.explorePending3305[hero]=pending;
+ // Scout Ahead's pending card is delivered by the owner-projected exploration ledger.
+ if(hero==='Rowan')return {changed:true,resourceChanged:true,pending:{kind:pending.kind,hero}};
  return {...drawResult3305(pending),resourceChanged:true};
 }
 function placeLocation3305(r,hero,cmd,direct=false,claim){
@@ -1665,6 +1674,7 @@ function placeLocation3305(r,hero,cmd,direct=false,claim){
  if(p?.[lyraLocationCards1061.choiceKey]&&!p[lyraLocationCards1061.choiceKey].resolved)return {error:'Finish the choices on Lyra’s Hero card before placing the Location.'};
  const x=Math.trunc(Number(cmd.x)),y=Math.trunc(Number(cmd.y));if(!Number.isFinite(x)||!Number.isFinite(y))return {error:'Invalid placement coordinates.'};
  const k=`${x},${y}`;
+ if(!direct&&p?.cardReveal1061?.cardId==='H005-013'&&p.cardRevealClaim1061!==claim)return {error:'Reconnect from the device that played Scout Ahead.'};
  if(!direct){if(!p||p.kind!=='explore')return {error:'No room-owned Explore draw is pending.'};if(String(cmd.tileId||'')!==exploreCardKey3305(p.tile))return {error:'Placement tile does not match the room draw.'};tile=clone3301(p.tile);skipped=clone3301(p.skipped||[])}
  else{
    const id=String(cmd.tileId||'');poolIndex=(g.pool||[]).findIndex(t=>exploreCardKey3305(t)===id);if(poolIndex<0)return {error:'That Location is not available in the room pool.'};tile=clone3301(g.pool[poolIndex]);
@@ -2689,11 +2699,11 @@ wss.on('connection',ws=>{
    const reject=reason=>send(ws,{type:'EXPLORATION_COMMAND_REJECTED',room:rn,from:'SERVER',revision:r.revision,data:{id,op,reason,exploration:explorationPublic3305(r),...(cmd.blightOutcome?{state:r.latestState,resource:resourcePublic3310(r),heroState:heroPublic3303(r)}:{})}});
    if(!r.adventureStarted||!g){reject('Adventure is not active.');return}
    if(!id){reject('Missing exploration command id.');return}
-   if(r.processedExplore3305.has(id)){send(ws,{type:'EXPLORATION_COMMAND_ACK',room:rn,from:'SERVER',data:{id,op,duplicate:true,exploration:explorationPublic3305(r)}});return}
    if(hero!==String(ws.role||'')||!party3300(g).includes(hero)){reject('A player may only resolve exploration prompts for their own Hero.');return}
    const claim=hashRejoin3321(ws.rejoinToken3321);
    const exploring=r.explorePending3305?.[hero],lyraReveal=op===lyraLocationCards1061.operation;
-   const cardReveal=op==='EXPLORE_BATTLEFIELD_ASSESSMENT_1061'||lyraReveal;
+   const paidReveal=Object.hasOwn(paidCardReveals3305,op)?paidCardReveals3305[op]:null;
+   const cardReveal=!!paidReveal||lyraReveal;
    const lyraChoice=op===lyraLocationCards1061.chooseOperation,caseContinue=op===lyraLocationCards1061.continueOperation;
    const caseReplay=caseContinue?lyraLocationCards1061.caseReplay(g,hero,cmd,claim):null;
    if(caseReplay){
@@ -2702,9 +2712,11 @@ wss.on('connection',ws=>{
     return;
    }
    if(cardReveal&&exploring?.cardReveal1061?.commandId===id){
-    if(exploring.cardRevealClaim1061!==claim||exploring.cardReveal1061.cardUid!==cmd.cardUid||lyraReveal&&exploring.cardReveal1061.mode!==cmd.mode){reject('This Reveal command belongs to another Hero card.');return}
+    const recorded=exploring.cardReveal1061;
+    if(exploring.cardRevealClaim1061!==claim||recorded.cardUid!==cmd.cardUid||lyraReveal&&recorded.mode!==cmd.mode||paidReveal&&recorded.cardId!==paidReveal.id){reject('This Reveal command belongs to another Hero card.');return}
     send(ws,{type:'EXPLORATION_COMMAND_ACK',room:rn,from:'SERVER',revision:r.revision,data:{id,op,duplicate:true,exploration:explorationPublic3305(r),turn:turnPublic3300(r)}});return;
    }
+   if(r.processedExplore3305.has(id)){send(ws,{type:'EXPLORATION_COMMAND_ACK',room:rn,from:'SERVER',data:{id,op,duplicate:true,exploration:explorationPublic3305(r)}});return}
    const tomeChoice=op===tomeExplore1061.prefix;
    const commandingChoice=op===commandingView1061.operation;
    const tomeReplay=tomeChoice?tomeExplore1061.replay(g,hero,cmd,claim):null;
@@ -2740,7 +2752,7 @@ wss.on('connection',ws=>{
      if(draw.error){reject(draw.error);return}
      r.explorePending3305[hero]=draw.pending;
      result={...drawResult3305(draw.pending),resourceChanged:true};
-    }else result=battlefieldAssessment3305(r,hero,cmd,claim);
+    }else result=paidCardReveal3305(r,hero,cmd,claim,paidReveal);
    }else if(lyraChoice){
     if(round!==t.round){reject('This Hero card choice must match the current Round.');return}
     result=lyraLocationCards1061.choose(g,hero,t,exploring,cmd,claim);
