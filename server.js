@@ -642,7 +642,7 @@ function offerLavaVentChoice33627(r,rn,peer=null){
  if(!choice)return;
  const owner=peer||[...r.clients].find(client=>client.role===choice.hero&&client.readyState===1&&client.joinReady);
  if(!owner||owner.role!==choice.hero)return;
- send(owner,{type:'ENEMY_CHOICE_OFFER1074',room:rn,from:'SERVER',data:{...choice,hand:[],canonical:true,fallback:false,resolverRole:g.lavaVentReveal33627.hero,responderRole:choice.hero,lavaVent:true}});
+ send(owner,{type:'ENEMY_CHOICE_OFFER1074',room:rn,from:'SERVER',data:{...choice,hand:choice.hand||[],canonical:true,fallback:false,resolverRole:g.lavaVentReveal33627.hero,responderRole:choice.hero,lavaVent:true}});
 }
 function finishLavaVentDefeat33627(r,hero){
  statusRules33627.markHeroDefeated(gameFromRoom3300(r),hero);
@@ -651,12 +651,21 @@ function finishLavaVentDefeat33627(r,hero){
 }
 function lavaVentChoiceCommand33627(r,rn,ws,cmd){
  const g=gameFromRoom3300(r),id=String(cmd.id||''),reply=(type,data)=>send(ws,{type,room:rn,from:'SERVER',data:{id,...data}});
+ const cardUid=cmd.cardUid??null;
  const prior=g?.lavaVentReveal33627?.answers?.[id];
- if(prior?.hero===ws.role&&prior.optionId===cmd.optionId){reply('ENEMY_CHOICE_RESPONSE_ACK1074',{duplicate:true});return}
- const receipt=g&&locationQuest33627.resolveLavaVentChoice(g,ws.role,id,cmd.optionId);
- if(!receipt){reply('ENEMY_CHOICE_REJECTED1074',{reason:'Choose an offered Lava Vent reaction for your own Hero.'});return}
- (receipt.answers??={})[id]={hero:ws.role,optionId:cmd.optionId};
+ if(prior?.hero===ws.role&&prior.optionId===cmd.optionId&&(prior.cardUid??null)===cardUid){reply('ENEMY_CHOICE_RESPONSE_ACK1074',{duplicate:true});return}
  const t=ensureTurnAuthority3300(r);
+ const receipt=g&&withEnemyRules1074(g,()=>locationQuest33627.resolveLavaVentChoice(g,ws.role,id,cmd.optionId,cardUid));
+ if(!receipt){reply('ENEMY_CHOICE_REJECTED1074',{reason:'Choose an offered Lava Vent reaction for your own Hero.'});return}
+ (receipt.answers??={})[id]={hero:ws.role,optionId:cmd.optionId,cardUid};
+ if(receipt.cardSpent){
+  const payer=receipt.cardSpent.hero;
+  t.actions[payer]=getHeroActions3300(g,payer);
+  ensureResourceStore3310(r);r.resourceSeq3310++;
+  r.latestState.resourceAuthority3310={version:ROOM_RESOURCE_VERSION_3310,seq:r.resourceSeq3310};
+  g.resourceAuthority3310={...r.latestState.resourceAuthority3310};
+ }
+ if(receipt.enemyEntry){ensureCombatStore3301(r);r.combatSeq3301++}
  if(!receipt.choice){
   if(receipt.defeated)finishLavaVentDefeat33627(r,receipt.hero);
   t.pendingByHero[receipt.hero]=!!r.explorePending3305?.[receipt.hero]||healingSummons33627.hasPending(g,receipt.hero)||!!g.mechanics33621?.heroes?.[receipt.hero]?.rapidPendingId||!!g.mechanics33621?.heroes?.[receipt.hero]?.combatPending;
@@ -666,8 +675,10 @@ function lavaVentChoiceCommand33627(r,rn,ws,cmd){
  reply('ENEMY_CHOICE_RESPONSE_ACK1074',{});
  for(const peer of r.clients)send(peer,{type:'STATE',room:rn,from:'SERVER',revision:r.revision,data:r.latestState});
  broadcastHero3303(r,rn,{reason:'lava-vent-reveal',by:receipt.hero});
+ if(receipt.cardSpent)broadcastResources3310(r,rn,{reason:'lava-vent-reaction',by:receipt.cardSpent.hero});
+ if(receipt.enemyEntry)broadcastCombat3301(r,rn,{reason:'lava-vent-reaction',by:receipt.cardSpent.hero});
  if(receipt.choice)offerLavaVentChoice33627(r,rn);
- else{broadcastTurn3300(r,rn,{reason:'lava-vent-reveal'});setTimeout(()=>maybeRequestRoundResolution3300(r,rn,'lava-vent-reveal'),0)}
+ else{broadcastTurn3300(r,rn,{reason:'lava-vent-reveal'});announceEnemyActivation1074(r,rn);setTimeout(()=>maybeRequestRoundResolution3300(r,rn,'lava-vent-reveal'),0)}
 }
 function canonicalChoicePending1074(r){return [...(r.enemyChoices1074?.values()||[])].some(c=>c.canonical&&!c.result&&!c.cancelled)||(gameFromRoom3300(r)?.enemyRules1074?.pending||[]).some(e=>e.sourceId==='Q030'&&e.type==='choice')}
 function q030ChoiceResolver1074(r,rn){const g=gameFromRoom3300(r),store=g?.enemyRules1074,pending=(store?.pending||[]).filter(e=>e.sourceId==='Q030'&&e.type==='choice');if(!pending.length)return;const live=[...r.clients].filter(c=>c.readyState===1&&c.joinReady),current=store.q030?.choiceResolver||store.q030?.swings?.[pending[0].ordinal]?.actor;if(live.some(c=>c.role===current))return;const resolver=liveResolver3300(r);if(!resolver)return;store.q030.choiceResolver=resolver.role;for(const c of new Set(r.enemyChoices1074?.values()||[]))if(c.canonical&&!c.result&&!c.cancelled&&pending.some(e=>enemyChoiceKey1074(e)===c.sourceKey)){c.resolverRole=resolver.role;c.handoff=true}r.revision++;saveRoomState(rn,r.latestState);for(const peer of live)send(peer,{type:'STATE',room:rn,from:'SERVER',revision:r.revision,data:r.latestState})}
@@ -1306,7 +1317,7 @@ function commitQuestTransition33626(r,rn,ws,cmd){
  const old={latestState:r.latestState,turnAuthority3300:r.turnAuthority3300,phaseTxn3320:r.phaseTxn3320,explorePending3305:r.explorePending3305,explorePendingHydrated3307:r.explorePendingHydrated3307,snareLocations33622:r.snareLocations33622,heroSeq3303:r.heroSeq3303,combatSeq3301:r.combatSeq3301,resourceSeq3310:r.resourceSeq3310,exploreSeq3305:r.exploreSeq3305,phaseSeq3311:r.phaseSeq3311,legacyPatchSeq3322:r.legacyPatchSeq3322,revision:r.revision};
  const setupPerks=clone3301(prepared.state.game.campaign.repPerks3360),setupShard=clone3301(prepared.state.game.relicShardQuest33612),setupWounds=clone3301(prepared.state.game.campaign.wound1062);
  const state=mergeCanonicalDowntime33622(r,prepared.state),next=state.game;
- delete next.lavaVentReveal33627;
+ locationQuest33627.preserve(g,next,{freshAttempt:true});
  next.campaign.repPerks3360=setupPerks;
  if(setupWounds)next.campaign.wound1062=setupWounds;else delete next.campaign.wound1062;
  statusRules33627.woundReconcile(next);

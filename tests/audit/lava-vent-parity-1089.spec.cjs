@@ -67,8 +67,8 @@ async function load(page, accept = []) {
  return messages;
 }
 
-async function fixture(page, {hero, partner, levels, hp, furyUsed = false}) {
- return page.evaluate(({hero, partner, levels, hp, furyUsed}) => {
+async function fixture(page, spec) {
+ return page.evaluate(({hero, partner, levels, hp, furyUsed = false, conditions = [], equipment = {}, inventory = {}, reactions = {}, partnerActions, partnerPosition}) => {
   const party = partner ? [hero, partner] : [hero];
   init('Q003', party);
   lobbySetMultiplayerControls('local', 'LAVA-AUDIT', hero);
@@ -81,12 +81,31 @@ async function fixture(page, {hero, partner, levels, hp, furyUsed = false}) {
   }
   const body = ascStatusRules33627.body(g, hero);
   body.hp = hp;
-  body.conditions = [];
+  body.conditions = conditions;
   body.x = 0;
   body.y = 0;
   if (partner && partner !== 'Aldric') Object.assign(ascStatusRules33627.body(g, partner), {x: 0, y: 0});
   const origin = g.tiles['0,0'];
   Object.assign(origin, {terrain: 'Cave', can: ['Cave'], enemies: [], edges: {N: true, E: true, S: true, W: true}});
+  if (partnerPosition) {
+   const {x, y} = partnerPosition;
+   Object.assign(ascStatusRules33627.body(g, partner), {x, y});
+   g.tiles[`${x},${y}`] ??= {...structuredClone(origin), id: 'L001', visited: true};
+  }
+  for (const [owner, slots] of Object.entries(equipment)) Object.assign(g.equipped[owner], slots);
+  for (const [owner, ids] of Object.entries(inventory)) for (const id of ids) {
+   g.inventory[owner].push({key: `loot:${id}`, kind: 'loot', id, qty: 1});
+  }
+  for (const [owner, id] of Object.entries(reactions)) {
+   const unit = ascStatusRules33627.body(g, owner);
+   const definition = [...unit.hand, ...unit.deck, ...unit.discard, ...(HERO_RUNTIME_CARDS[owner] || [])].find(card => card.id === id);
+   if (!definition) throw Error(`Missing authored Reaction ${id}.`);
+   for (const zone of [unit.hand, unit.deck, unit.discard]) {
+    const index = zone.findIndex(card => card.id === id);
+    if (index !== -1) zone.splice(index, 1);
+   }
+   unit.hand.push({...structuredClone(definition), uid: `lava-reaction-${id}`});
+  }
   const tile = structuredClone(LOCS.find(item => item.id === 'L033'));
   Object.assign(tile, {enemies: [], visited: false, revealResolved: false});
   if (!legal(tile, {x: 0, y: 0}).length) throw Error('Lava Vent has no legal placement in the fixture.');
@@ -99,8 +118,15 @@ async function fixture(page, {hero, partner, levels, hp, furyUsed = false}) {
   const save = serializableGameState();
   save.adventureStarted32723 = true;
   save.game.adventureStarted32723 = true;
+  if (partnerActions !== undefined) {
+   save.game.roomAuthority3300 = {
+    version: '3.36.21', round: g.round, phase: 'Hero Phase', turnHero: hero,
+    started: {[hero]: true, [partner]: true}, actions: {[hero]: 3, [partner]: partnerActions},
+    startSeqByHero: {[hero]: 1, [partner]: 1}, activationSeq: 2, seq: 4,
+   };
+  }
   return save;
- }, {hero, partner, levels, hp, furyUsed});
+ }, spec);
 }
 
 async function join(page, code, hero) {
@@ -255,7 +281,7 @@ test('Lava Vent solo offers Garruk Level 12 Unbreakable Rage before a lethal hit
  expect(await page.evaluate(() => g.round)).toBe(1);
 });
 
-test('Lava Vent final Action preserves the recipient activation while only the rejoining Elara owner can answer Miracle', async ({browser}) => {
+test('Lava Vent final Action preserves the recipient activation while only the rejoining Elara owner can answer Miracle', async ({browser}, info) => {
  const [context, elaraContext] = await Promise.all([browser.newContext(), browser.newContext()]);
  try {
   const [rowan, elara] = await Promise.all([context.newPage(), elaraContext.newPage()]);
@@ -292,8 +318,19 @@ test('Lava Vent final Action preserves the recipient activation while only the r
   await join(fresh, room, 'Elara');
   const renewed = await waitForPacket(fresh, 'ENEMY_CHOICE_OFFER1074', {hero: 'Elara', fallback: false});
   expect(renewed.id).toBe(offer.id);
-  await expect.poll(() => rowan.evaluate(() => heroCurrentHp('Rowan'))).toBe(3);
-  await expect.poll(() => fresh.evaluate(() => heroCurrentHp('Rowan'))).toBe(3);
+  await waitForPacket(fresh, 'ENEMY_CHOICE_RESPONSE_ACK1074', {id: renewed.id});
+  for (const page of [rowan, fresh]) {
+   try {
+    await expect.poll(() => page.evaluate(() => heroCurrentHp('Rowan')), {timeout: 15000}).toBe(3);
+   } catch (error) {
+    const timeline = await page.evaluate(() => lavaWire.received.slice(-30).map(message => ({
+     type: message.type, revision: message.revision, reason: message.data?.reason,
+     rowanHp: message.data?.heroes?.Rowan?.hp ?? message.data?.game?.heroRuntimeStates?.Rowan?.hp,
+    })));
+    await info.attach('miracle-peer-state', {body: JSON.stringify(timeline), contentType: 'application/json'});
+    throw error;
+   }
+  }
   await resolved(rowan);
   expect(prompts.filter(prompt => prompt.includes('Miracle'))).toHaveLength(1);
 
@@ -308,4 +345,73 @@ test('Lava Vent final Action preserves the recipient activation while only the r
   await waitForPacket(fresh, 'ENEMY_CHOICE_RESPONSE_ACK1074', {id: offer.id, duplicate: true});
   expect((await canonical(rowan)).heroRuntimeStates.Rowan.hp).toBe(3);
  } finally {await Promise.all([context.close(), elaraContext.close()]);}
+});
+
+test('Lava Vent lets only the actual Phoenix Heart holder save another Hero at their equipped maximum Health', async ({browser}) => {
+ const [rowanContext, aldricContext] = await Promise.all([browser.newContext(), browser.newContext()]);
+ try {
+  const [rowan, aldric] = await Promise.all([rowanContext.newPage(), aldricContext.newPage()]);
+  const [, prompts] = await Promise.all([load(rowan), load(aldric, ['Phoenix Heart'])]);
+  await aldric.evaluate(() => {lavaWire.holdChoices = true;});
+  await setupRoom(rowan, aldric, {
+   hero: 'Rowan', partner: 'Aldric', levels: {Rowan: 1}, hp: 1,
+   inventory: {Aldric: ['LT157']}, equipment: {Rowan: {Accessory: ['EQ097']}},
+  });
+  const maximum = await rowan.evaluate(() => ascStatusRules33627.maxHp(g, 'Rowan'));
+  expect(maximum).toBeGreaterThan(await rowan.evaluate(() => runtimeHeroState('Rowan').maxHp));
+  await place(rowan);
+  const offer = await waitForPacket(aldric, 'ENEMY_CHOICE_OFFER1074', {ability: 'Phoenix Heart', hero: 'Aldric', fallback: false});
+  expect(offer.responderRole).toBe('Aldric');
+  expect(await rowan.evaluate(() => lavaWire.received.some(message => message.type === 'ENEMY_CHOICE_OFFER1074'))).toBe(false);
+  const decision = {id: offer.id, optionId: 'use'};
+  await rowan.evaluate(data => mpSend('ENEMY_CHOICE_RESPONSE1074', data), decision);
+  await waitForPacket(rowan, 'ENEMY_CHOICE_REJECTED1074', {id: offer.id});
+  expect((await canonical(rowan)).heroRuntimeStates.Rowan.hp).toBe(1);
+  await aldric.evaluate(id => {
+   lavaWire.holdChoices = false;
+   mpHandleMessage(lavaWire.received.find(message => message.type === 'ENEMY_CHOICE_OFFER1074' && message.data.id === id));
+  }, offer.id);
+  await waitForPacket(aldric, 'ENEMY_CHOICE_RESPONSE_ACK1074', {id: offer.id});
+  await resolved(rowan);
+  const saved = await canonical(rowan);
+  expect(saved.heroRuntimeStates.Rowan.hp).toBe(maximum);
+  expect(saved.campaign.phoenixHeartSpent33612).toBe(true);
+  expect(saved.inventory.Aldric).toContainEqual(expect.objectContaining({kind: 'loot', id: 'LT157', qty: 1}));
+  await expect.poll(() => aldric.evaluate(() => heroCurrentHp('Rowan'))).toBe(maximum);
+  expect(prompts.filter(prompt => prompt.includes('Phoenix Heart'))).toHaveLength(1);
+  await aldric.evaluate(data => mpSend('ENEMY_CHOICE_RESPONSE1074', data), decision);
+  await waitForPacket(aldric, 'ENEMY_CHOICE_RESPONSE_ACK1074', {id: offer.id, duplicate: true});
+  expect((await canonical(rowan)).heroRuntimeStates.Rowan.hp).toBe(maximum);
+ } finally {await Promise.all([rowanContext.close(), aldricContext.close()]);}
+});
+
+test('Lava Vent Divine Intervention spends the offered Elara copy and two Actions and moves her to the ally', async ({browser}) => {
+ const [rowanContext, elaraContext] = await Promise.all([browser.newContext(), browser.newContext()]);
+ try {
+  const [rowan, elara] = await Promise.all([rowanContext.newPage(), elaraContext.newPage()]);
+  const [, prompts] = await Promise.all([load(rowan), load(elara, ['Divine Intervention'])]);
+  await setupRoom(rowan, elara, {
+   hero: 'Rowan', partner: 'Elara', levels: {Rowan: 1, Elara: 1}, hp: 1,
+   conditions: ['Marked', 'Inspired'], partnerPosition: {x: -1, y: 0}, partnerActions: 3,
+   reactions: {Elara: 'H003-020'},
+  });
+  const initial = await canonical(rowan);
+  const uid = 'lava-reaction-H003-020';
+  expect(initial.roomAuthority3300.actions.Elara).toBe(3);
+  expect(initial.heroRuntimeStates.Elara).toMatchObject({x: -1, y: 0});
+  expect(initial.heroRuntimeStates.Elara.hand).toContainEqual(expect.objectContaining({uid, id: 'H003-020'}));
+  await place(rowan);
+  const offer = await waitForPacket(elara, 'ENEMY_CHOICE_OFFER1074', {ability: 'Divine Intervention', hero: 'Elara', fallback: false});
+  expect(offer).toMatchObject({cardId: 'H003-020', cardUid: uid, hand: [expect.objectContaining({uid, id: 'H003-020'})]});
+  await waitForPacket(elara, 'ENEMY_CHOICE_RESPONSE_ACK1074', {id: offer.id});
+  await resolved(rowan);
+  const settled = await canonical(rowan);
+  expect(settled.heroRuntimeStates.Rowan).toMatchObject({hp: 1, conditions: []});
+  expect(settled.heroRuntimeStates.Elara).toMatchObject({x: 0, y: 0, actions: 1});
+  expect(settled.roomAuthority3300.actions.Elara).toBe(1);
+  expect(settled.heroRuntimeStates.Elara.hand.map(card => card.uid)).not.toContain(uid);
+  expect(settled.heroRuntimeStates.Elara.discard.filter(card => card.uid === uid)).toHaveLength(1);
+  await expect.poll(() => elara.evaluate(() => ({point: heroPos('Elara'), actions: heroActionCount('Elara')}))).toEqual({point: {x: 0, y: 0}, actions: 1});
+  expect(prompts.filter(prompt => prompt.includes('Divine Intervention'))).toHaveLength(1);
+ } finally {await Promise.all([rowanContext.close(), elaraContext.close()]);}
 });

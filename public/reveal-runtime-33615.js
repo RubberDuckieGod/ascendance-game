@@ -89,7 +89,7 @@ function blastOfHeat(h,x,y){
  while(receipt.choice){
   const c=receipt.choice;
   const use=c.options.length===2?confirm(c.prompt)?c.options[1]:c.options[0]:c.options[Number(prompt(c.prompt+'\n'+c.options.map((o,i)=>`${i+1}. ${o.label}`).join('\n'),'1'))-1]||c.options[0];
-  rules.resolveLavaVentChoice(g,c.hero,c.id,use.id);
+  rules.resolveLavaVentChoice(g,c.hero,c.id,use.id,use.requiresCard?c.cardUid:null);
  }
  log(`Blast of Heat: ${heroDisplayName(h)} suffers ${receipt.damage} Fire Damage.`);
  if(receipt.savedBy)log(`${receipt.savedBy}: ${heroDisplayName(h)} returns to play at ${heroState(h)?.hp} Health.`);

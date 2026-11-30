@@ -1109,7 +1109,7 @@ function playLyraCard(c){if(heroDefeated('Lyra')){log('Lyra is Downed and cannot
    if(c.name==='Death from the Shadows'){let regained=false;if(res.dead){drawLyraCards(1);g.lyra.stealth=true;regained=true;if(confirm('Death from the Shadows: move to a connected Location?'))lyraMoveChoice('Death from the Shadows')}if(!regained)g.lyra.stealth=false}
   }
  }else if(c.name==='Throwing Knife'){
-   let opts=neighbors(g.lyra.x,g.lyra.y).flatMap(n=>livingEnemies(g.tiles[key(n.x,n.y)]).map(e=>({e,n})));if(!opts.length){log('Throwing Knife: no Enemy in a connected Location.');return}let raw=prompt('Throwing Knife: choose Enemy\n'+opts.map((o,i)=>`${i+1}. ${o.e.name} — ${g.tiles[key(o.n.x,o.n.y)].name}`).join('\n'));if(raw===null)return;let o=opts[parseInt(raw,10)-1];if(!o)return;g.lyra.actions-=c.cost;let wasExposed=hasCond(o.e,'Exposed');lyraAttackEnemy(o.e,'Throwing Knife',wasExposed?1:0);
+   let from=g.tiles[key(g.lyra.x,g.lyra.y)],opts=neighbors(g.lyra.x,g.lyra.y).flatMap(n=>{let tile=g.tiles[key(n.x,n.y)];return caveRangedAttackRange('Lyra',1,from,tile)>=1?livingEnemies(tile).map(e=>({e,n})):[]});if(!opts.length){log('Throwing Knife: no legal Enemy in a connected Location.');return}let raw=prompt('Throwing Knife: choose Enemy\n'+opts.map((o,i)=>`${i+1}. ${o.e.name} — ${g.tiles[key(o.n.x,o.n.y)].name}`).join('\n'));if(raw===null)return;let o=opts[parseInt(raw,10)-1];if(!o)return;g.lyra.actions-=c.cost;let wasExposed=hasCond(o.e,'Exposed');lyraAttackEnemy(o.e,'Throwing Knife',wasExposed?1:0);
  }else if(c.name==='Create Opening'){e=lyraEnemyHere(c.name);if(!e)return;g.lyra.actions-=c.cost;addExposed(e);if(lyraStealth())drawLyraCards(1);log(`Create Opening: ${e.name} gains Exposed.${lyraStealth()?' Lyra draws 1 card.':''}`);
  }else if(c.name==='Shadow Signal'){g.lyra.actions-=c.cost;if(lyraStealth())window.ascStatusRules33627?.breakConcealment(g.lyra);g.shadowSignal=true;log('Shadow Signal: Lyra reveals herself. Exposed attacks gain the card’s team bonus until her next turn.');
  }else if(c.name==='Shadowstep'){let ns=neighbors(g.lyra.x,g.lyra.y);if(!ns.length)return;g.lyra.actions-=c.cost;lyraMoveChoice('Shadowstep');let p=prompt('Shadowstep — choose:\n1. Gain Stealth\n2. Draw 1 card','1');if(p==='2')drawLyraCards(1);else g.lyra.stealth=true;
@@ -1465,7 +1465,8 @@ function rangedVisibilityCap(hero,from,to){
 function caveRangedAttackRange(hero,range,from,to){
  if(from?.id!=='L012'&&to?.id!=='L012')return range;
  const body=globalThis.ascStatusRules33627?.body(g,hero);
- const ignoresDark=Number(body?.ignoreVisibilityThroughRound??-1)>=g.round||heroHasCondition(hero,'True Sight')||!!globalThis.relicIgnoresDark3304?.(hero);
+ const torchRound=Math.max(Number(body?.ignoreVisibilityThroughRound??-1),Number(body?.equipmentLoot33612?.ignoreVisibilityThroughRound??-1));
+ const ignoresDark=torchRound>=g.round||heroHasCondition(hero,'True Sight')||!!globalThis.relicIgnoresDark3304?.(hero);
  return globalThis.ascEnemyBehavior1074?.locationRangedRange(range,from,to,ignoresDark)??range;
 }
 function enemiesInWeaponRange(hero){
@@ -3846,7 +3847,7 @@ function extraBaseAttack(h){return (HERO_RUNTIME_DATA[h]?.baseAttack||0)+equipme
 function extraArmor(h){let s=runtimeHeroState(h),guard=heroHasCondition(h,'Guarded')?1:0,loc=(s?.locationArmorBuffExpiresRound>=g.round)?(s.locationArmorBuff||0):0;return Math.max(0,(HERO_RUNTIME_DATA[h]?.baseArmor||0)+equipmentArmor(h)+guard+loc+window.ascBattlefieldSupport1071.standBonus(g,h))}
 function extraAttack(h){return Math.max(0,extraBaseAttack(h)+(heroHasCondition(h,'Inspired')?1:0)-(heroHasCondition(h,'Weakened')?1:0))}
 function runtimeHeroMove(x,y){let h=controlledHero(),s=runtimeHeroState(h);if(!s||g.phase!=='Hero Phase'||s.actions<=0||busy())return;let from=g.tiles[key(s.x,s.y)],to=g.tiles[key(x,y)];if(!to)return;let dx=x-s.x,dy=y-s.y;if(Math.abs(dx)+Math.abs(dy)!==1)return;let d=dx===1?'E':dx===-1?'W':dy===1?'S':'N';if(!from.edges[d]||!to.edges[OP[d]])return;if(livingEnemies(from).length&&!heroIsConcealed(h)){log(`${h} cannot voluntarily Move while Engaged.`);return}if(!spendDifficultMove33627(h,from))return;s.actions--;s.difficultPrepared=false;enterHeroLocation(h,x,y,'MOVE');render();mpScheduleState()}
-function chooseExtraEnemy(h,c){let s=runtimeHeroState(h),max=String(c.range||'').match(/(\d+)/),r=max?Number(max[1]):(String(c.range).toLowerCase().includes('connected')?1:0),opts=[];Object.entries(g.tiles).forEach(([k,t])=>{let [x,y]=k.split(',').map(Number),dist=graphDistance(s.x,s.y,x,y);if(dist<=r)livingEnemies(t).forEach(en=>opts.push({en,t,dist}))});if(!opts.length){log(`${c.name}: no legal Enemy target.`);return null}if(opts.length===1)return opts[0];let raw=prompt(`${c.name}: choose Enemy\n`+opts.map((q,i)=>`${i+1}. ${q.en.name} — ${q.t.name} — ${q.en.hp} HP`).join('\n'));return opts[parseInt(raw,10)-1]||null}
+function chooseExtraEnemy(h,c){let opts=extraLegalEnemyTargets(h,c);if(!opts.length){log(`${c.name}: no legal Enemy target.`);return null}if(opts.length===1)return opts[0];let raw=prompt(`${c.name}: choose Enemy\n`+opts.map((q,i)=>`${i+1}. ${q.en.name} — ${q.t.name} — ${q.en.hp} HP`).join('\n'));return opts[parseInt(raw,10)-1]||null}
 function runtimeHeroAttackEnemy(h,c,q,bonus=0,ignoreArmor=0){let av=extraAttack(h)+bonus,arm=Math.max(0,effArmor(q.en)-ignoreArmor),dmg=Math.max(0,av-arm);if(globalThis.ascStatusRules33627)dmg=ascStatusRules33627.damage(q.en,dmg);else q.en.hp=Math.max(0,q.en.hp-dmg);log(`${c.name}: ${h} Attack ${av} − ${q.en.name} Armor ${arm} = ${dmg} damage.`);if(dmg>0){if(/Stunned/i.test(c.rules))addCond(q.en,'Stunned');if(/Rooted/i.test(c.rules))addCond(q.en,'Rooted');if(/Weakened/i.test(c.rules))addCond(q.en,'Weakened');if(/Burning/i.test(c.rules))addCond(q.en,'Burning');if(/Poisoned/i.test(c.rules))addCond(q.en,'Poisoned')}if(q.en.hp<=0){q.t.enemies=q.t.enemies.filter(x=>x!==q.en);log(`${q.en.name} is Defeated by ${h}.`);q001AfterEnemyDefeat();return true}return false}
 function heroesAt(h,includeSelf=true){let p=heroPos(h);return partyHeroes().filter(x=>includeSelf||x!==h).filter(x=>!heroDefeated(x)).filter(x=>{let q=heroPos(x);return q.x===p.x&&q.y===p.y})}
 function choosePartyHero(list,label){if(!list.length)return null;if(list.length===1)return list[0];let raw=prompt(label+'\n'+list.map((x,i)=>`${i+1}. ${heroDisplayName(x)}`).join('\n'));return list[parseInt(raw,10)-1]||null}
@@ -3859,8 +3860,20 @@ function genericExtraSupport(h,c){
  if(/remove one harmful/i.test(rules)){let who=choosePartyHero(targets,c.name+': choose Hero to cleanse');if(who)removeOneHarmful(who)}
 }
 function drawCardsForHero(h,n){if(h==='Aldric')drawHeroCards(n);else if(h==='Lyra')drawLyraCards(n);else if(h==='Seraphine')drawSeraphineCards(n);else drawHeroRuntimeCards(h,n)}
-function extraLegalEnemyTargets(h,c){let s=runtimeHeroState(h),txt=String(c.range||''),max=txt.match(/(\d+)/),r=max?Number(max[1]):(txt.toLowerCase().includes('connected')?1:0),out=[];Object.entries(g.tiles).forEach(([k,t])=>{let [x,y]=k.split(',').map(Number),dist=graphDistance(s.x,s.y,x,y);if(dist<=r)livingEnemies(t).forEach(en=>out.push({en,t,dist,x,y}))});return out}
-function chooseExtraLocation(h,c,requireEnemies=true){let s=runtimeHeroState(h),txt=String(c.range||''),max=txt.match(/(\d+)/),r=max?Number(max[1]):(txt.toLowerCase().includes('connected')?1:0),opts=[];Object.entries(g.tiles).forEach(([k,t])=>{let [x,y]=k.split(',').map(Number),dist=graphDistance(s.x,s.y,x,y);if(dist<=r&&(!requireEnemies||livingEnemies(t).length))opts.push({t,x,y,dist})});if(!opts.length){log(`${c.name}: no legal Location target.`);return null}if(opts.length===1)return opts[0];let raw=prompt(`${c.name}: choose Location\n`+opts.map((q,i)=>`${i+1}. ${q.t.name} — ${livingEnemies(q.t).length} enemies`).join('\n'));return opts[parseInt(raw,10)-1]||null}
+function caveCardRange(hero,card,range,from,to){
+ const tags=[card?.traits,card?.keywords].flat().flatMap(value=>String(value||'').split(';'));
+ return card?.category==='Attack'&&tags.some(tag=>/^Ranged$/i.test(tag.trim()))?caveRangedAttackRange(hero,range,from,to):range;
+}
+function extraLegalEnemyTargets(h,c){
+ const s=runtimeHeroState(h),txt=String(c.range||''),max=txt.match(/(\d+)/),range=max?Number(max[1]):Number(txt.toLowerCase().includes('connected'));
+ const from=g.tiles[key(s.x,s.y)],out=[];
+ for(const [k,t] of Object.entries(g.tiles)){
+  const [x,y]=k.split(',').map(Number),dist=graphDistance(s.x,s.y,x,y);
+  if(dist<=caveCardRange(h,c,range,from,t))for(const en of livingEnemies(t))out.push({en,t,dist,x,y});
+ }
+ return out;
+}
+function chooseExtraLocation(h,c,requireEnemies=true){let s=runtimeHeroState(h),txt=String(c.range||''),max=txt.match(/(\d+)/),r=max?Number(max[1]):(txt.toLowerCase().includes('connected')?1:0),opts=[],from=g.tiles[key(s.x,s.y)];Object.entries(g.tiles).forEach(([k,t])=>{let [x,y]=k.split(',').map(Number),dist=graphDistance(s.x,s.y,x,y);if(dist<=caveCardRange(h,c,r,from,t)&&(!requireEnemies||livingEnemies(t).length))opts.push({t,x,y,dist})});if(!opts.length){log(`${c.name}: no legal Location target.`);return null}if(opts.length===1)return opts[0];let raw=prompt(`${c.name}: choose Location\n`+opts.map((q,i)=>`${i+1}. ${q.t.name} — ${livingEnemies(q.t).length} enemies`).join('\n'));return opts[parseInt(raw,10)-1]||null}
 function moveDamagedEnemyPrompt(h,c,damaged,maxMoves=1){let s=runtimeHeroState(h),available=damaged.filter(q=>q.en.hp>0);for(let m=0;m<maxMoves&&available.length;m++){let q;if(available.length===1)q=available[0];else{let raw=prompt(`${c.name}: choose damaged Enemy to move${m?' (optional)':''}\n`+available.map((x,i)=>`${i+1}. ${x.en.name} — ${x.t.name}`).join('\n')+(m?'\n0. Done':''));if(m&&parseInt(raw,10)===0)break;q=available[parseInt(raw,10)-1]}if(!q)break;let [ex,ey]=tileXY(q.t),ns=neighbors(ex,ey).filter(n=>g.tiles[key(n.x,n.y)]);if(ns.length){let raw=prompt(`${c.name}: move ${q.en.name} to\n`+ns.map((n,i)=>`${i+1}. ${g.tiles[key(n.x,n.y)].name}`).join('\n'));let n=ns[parseInt(raw,10)-1];if(n&&ascEnemyRuntime1074.forceEnemy(q.en,key(n.x,n.y),h)){log(`${c.name}: ${q.en.name} moved to ${g.tiles[key(n.x,n.y)].name}.`)}}available=available.filter(x=>x!==q)}}
 function tileXY(t){for(const [k,v] of Object.entries(g.tiles))if(v===t)return k.split(',').map(Number);return [0,0]}
 function resolveExtraAttackCard(h,c){let s=runtimeHeroState(h),bonus=Number((c.rules.match(/\+(\d+) Attack/i)||[])[1]||0),ignore=Number((c.rules.match(/Ignore (\d+) Armor/i)||[])[1]||0);if(/ignore all Armor/i.test(c.rules))ignore=99;let target=String(c.target||''),rules=String(c.rules||''),qs=[];
@@ -3969,7 +3982,20 @@ $('#restart').onclick=()=>init(g?.campaign?.currentQuest||'Q003',[...partyHeroes
 // 3.18.0 — Hero Reactions, Defense, Support & Utility audit
 function heroCurrentHp(h){if(h==='Aldric')return g.hp;if(h==='Lyra')return g.lyra.hp;if(h==='Seraphine')return g.seraphine.hp;return runtimeHeroState(h)?.hp||0}
 function extraCardInHand(h,id){let st=runtimeHeroState(h);return st?.hand?.find(c=>c.id===id)}
-function spendExtraReaction(h,c){let st=runtimeHeroState(h);if(!st||!c||st.actions<c.cost)return false;st.actions-=c.cost;discardExtraCard(h,c);log(`${c.name}: ${h} spends ${c.cost} Action${c.cost===1?'':'s'} to React.`);return true}
+function spendExtraReaction(h,c){
+ const st=runtimeHeroState(h);
+ if(!st||!c||st.actions<c.cost)return false;
+ if(c.id==='H012-014'){
+  const key=`${g.campaign?.currentQuest||'quest'}:${c.id}`;
+  const expansion=g.asc329??={bone:{},totem:{},used:{},turn:{},round:{}};
+  const used=expansion.used??={};
+  if(used[key]||g.heroAbilityRuntime3362?.quest?.['Garruk::Too Angry to Fall'])return false;
+  used[key]=true;
+ }
+ st.actions-=c.cost;discardExtraCard(h,c);
+ log(`${c.name}: ${h} spends ${c.cost} Action${c.cost===1?'':'s'} to React.`);
+ return true;
+}
 function extraBasicAttackAgainst(h,q,label){if(!q||!q.en||q.en.hp<=0)return;let fake={name:label||'Basic Attack',rules:'Make a basic Attack.',keywords:'',traits:'',id:'BASIC'};runtimeHeroAttackEnemy(h,fake,q,0,0)}
 function extraReactionOffer(h,id,msg){let c=extraCardInHand(h,id),st=runtimeHeroState(h);if(!c||!st||st.actions<c.cost||heroDefeated(h))return null;return confirm(`${msg}\n\nPlay ${c.name} for ${c.cost} Action${c.cost===1?'':'s'}?`)?c:null}
 async function runtimeHeroReactionWindow(en,target,die,atk,raw,enemyRange){let h=target.id;if(!isRuntimeHero(h))return {};let out={armor:0,reduce:0,cancel:false,floorOne:false,healIfZero:false,counter:false,name:''},c;
@@ -4001,7 +4027,7 @@ async function runtimeHeroReactionWindow(en,target,die,atk,raw,enemyRange){let h
  return out}
 async function extraEnemyEntryReactionWindow(en,p){
  if(isPartyHero('Mira')&&!heroDefeated('Mira')){let mp=heroPos('Mira');if(mp.x===p.x&&mp.y===p.y){let c=extraReactionOffer('Mira','H010-018',`${en.name} enters Mira's Location.`);if(c&&spendExtraReaction('Mira',c)){en.hp=Math.max(0,en.hp-2);log(`Automatic Countermeasure: ${en.name} suffers 2 damage before continuing.`)}}}
- if(en.hp>0&&isPartyHero('Rowan')&&!heroDefeated('Rowan')){let rp=heroPos('Rowan'),d=graphDistance(rp.x,rp.y,p.x,p.y);if(d<=3){let c=extraReactionOffer('Rowan','H005-017',`${en.name} enters ${p.t.name}, within Rowan's range.`);if(c&&spendExtraReaction('Rowan',c)){extraBasicAttackAgainst('Rowan',{en,t:p.t,dist:d},'Overwatch')}}}
+ if(en.hp>0&&isPartyHero('Rowan')&&!heroDefeated('Rowan')){let rp=heroPos('Rowan'),d=graphDistance(rp.x,rp.y,p.x,p.y);if(d<=caveRangedAttackRange('Rowan',3,g.tiles[key(rp.x,rp.y)],p.t)){let c=extraReactionOffer('Rowan','H005-017',`${en.name} enters ${p.t.name}, within Rowan's range.`);if(c&&spendExtraReaction('Rowan',c)){extraBasicAttackAgainst('Rowan',{en,t:p.t,dist:d},'Overwatch')}}}
 }
 function chooseHeroHere(h,includeSelf=true,label='Choose Hero'){return choosePartyHero(heroesAt(h,includeSelf),label)}
 function moveExtraByCard(h,c,maxSteps=1,ignoreEngage=false){let st=runtimeHeroState(h);for(let step=0;step<maxSteps;step++){let ns=neighbors(st.x,st.y);if(!ns.length)break;let raw=prompt(`${c.name}: choose Location${step?' (0 = stop)':''}\n`+ns.map((n,i)=>`${i+1}. ${g.tiles[key(n.x,n.y)].name}`).join('\n')+(step?'\n0. Stop':''));if(step&&parseInt(raw,10)===0)break;let n=ns[parseInt(raw,10)-1];if(!n)break;enterHeroLocation(h,n.x,n.y,c.name)} }
@@ -5656,7 +5682,7 @@ resolveExtraNonAttack=function(h,c){let st=runtimeHeroState(h),id=c.id,t=extraTi
 const _auditedExtraAttack32526=auditedExtraAttack;
 auditedExtraAttack=function(h,c){let id=c.id,st=runtimeHeroState(h),before=[];for(const [k,t] of Object.entries(g.tiles))for(const en of livingEnemies(t))before.push({en,t,hp:en.hp});let ok=_auditedExtraAttack32526(h,c);if(!ok)return ok;let damaged=before.filter(x=>x.en.hp<x.hp),killed=before.filter(x=>x.hp>0&&x.en.hp<=0);
  if(id==='H005-001'&&before[0]?.en&&hasCond(before[0].en,'Marked'))drawCardsForHero(h,1);
- if(id==='H005-006'&&damaged.length){let first=damaged[0],p=tileXY(first.t),opts=[];Object.entries(g.tiles).forEach(([k,t])=>{let [x,y]=k.split(',').map(Number);if(graphDistance(p[0],p[1],x,y)<=1)livingEnemies(t).forEach(en=>{if(en!==first.en)opts.push({en,t})})});let z=extraChooseFrom(opts,'Ricochet Arrow: choose second Enemy',true);if(z)extraBasicAttackAgainst(h,z,'Ricochet Arrow')}
+ if(id==='H005-006'&&damaged.length){let first=damaged[0],p=tileXY(first.t),opts=[];Object.entries(g.tiles).forEach(([k,t])=>{let [x,y]=k.split(',').map(Number);if(graphDistance(p[0],p[1],x,y)<=caveRangedAttackRange(h,1,first.t,t))livingEnemies(t).forEach(en=>{if(en!==first.en)opts.push({en,t})})});let z=extraChooseFrom(opts,'Ricochet Arrow: choose second Enemy',true);if(z)extraBasicAttackAgainst(h,z,'Ricochet Arrow')}
  if(id==='H005-019'&&killed.length){st.freeAttackCard32526=true;log(`Master's Hunt: ${heroDisplayName(h)} may immediately play one Attack card without paying its Action Cost.`)}
  if(id==='H005-020')for(const x of damaged)if(x.en.hp>0){addCond(x.en,'Marked');x.en.markedUntilRound=g.round}
  if(id==='H007-001'&&damaged.length){let x=damaged[0],hp=heroPos(h),ep=tileXY(x.t);if(graphDistance(hp.x,hp.y,ep[0],ep[1])===1&&x.en.hp>0){x.t.enemies=x.t.enemies.filter(e=>e!==x.en);extraTileForHero(h).enemies.push(x.en);log(`Thorn Whip pulls ${x.en.name} into ${extraTileForHero(h).name}.`)}}

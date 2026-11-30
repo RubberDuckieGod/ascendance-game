@@ -98,3 +98,87 @@ test('Miracle Weaver can prevent the defeat and clear only the offered harmful C
  assert.equal(game.campaign.levelRuntime3360.hero.Elara.used.miracleWeaver, true);
  assert.equal(game.heroAbilityRuntime3362.quest['Elara::Miracle'], undefined);
 });
+
+test('the equipped Blade of Ascendance and Phoenix Bow honor their existing encounter use records', () => {
+ for (const id of ['EQ012', 'EQ050']) {
+  for (const spent of [false, true]) {
+   const {game, unit} = fixture({hero: 'Rowan', level: 1, health: 1});
+   game.equipped = {Rowan: {Weapon: id}};
+   game.activeEncounter320 = {token: 'EXISTING-ENCOUNTER'};
+   const key = `${id}death:enc`;
+   if (spent) unit.equipmentLoot33612 = {[key]: game.activeEncounter320.token};
+   const result = reveal(game, 'Rowan');
+   assert.equal(result.defeated, spent, id);
+   assert.equal(unit.hp, spent ? 0 : 1, id);
+   assert.equal(unit.equipmentLoot33612[key], game.activeEncounter320.token, id);
+   assert.equal(rules.lavaVentChoice(game), null, id);
+   const settled = structuredClone(game);
+   assert.deepEqual(reveal(game, 'Rowan'), result, id);
+   assert.deepEqual(game, settled, id);
+  }
+ }
+});
+
+test('Garruk’s held Too Angry to Fall pays one Action and requires the exact offered copy', () => {
+ const reaction = {id: 'H012-014', uid: 'rage-reaction-copy', name: 'Too Angry to Fall', cost: 1, speed: 'Reaction'};
+ const other = {id: 'H012-013', uid: 'other-reaction-copy', name: 'Another Reaction', cost: 1, speed: 'Reaction'};
+ const short = fixture({health: 1, level: 1});
+ Object.assign(short.unit, {actions: 0, hand: [reaction], discard: []});
+ assert.equal(reveal(short.game).defeated, true);
+ assert.equal(rules.lavaVentChoice(short.game), null);
+ assert.deepEqual(short.unit.hand, [reaction]);
+
+ const {game, unit} = fixture({health: 1, level: 1});
+ Object.assign(unit, {actions: 1, hand: [reaction], discard: []});
+ reveal(game);
+ const choice = rules.lavaVentChoice(game);
+ assert.equal(choice.ability, reaction.name);
+ assert.equal(choice.cardId, reaction.id);
+ assert.equal(choice.cardUid, reaction.uid);
+ unit.hand.push(other);
+ assert.equal(rules.resolveLavaVentChoice(game, 'Garruk', choice.id, 'use', other.uid), null);
+ assert.equal(unit.actions, 1);
+ assert.deepEqual(unit.hand, [reaction, other]);
+ assert.equal(rules.resolveLavaVentChoice(game, 'Garruk', choice.id, 'use', reaction.uid).savedBy, reaction.name);
+ assert.equal(unit.hp, 1);
+ assert.equal(unit.actions, 0);
+ assert.deepEqual(unit.hand, [other]);
+ assert.deepEqual(unit.discard, [reaction]);
+ assert.equal(rules.resolveLavaVentChoice(game, 'Garruk', choice.id, 'use', reaction.uid), null);
+});
+
+test('Elara cannot offer Divine Intervention without two ordinary Actions', () => {
+ for (const [actions, attackOnlyActions] of [[1, 0], [2, 1]]) {
+  const {game, unit} = fixture({hero: 'Rowan', level: 1, health: 1, elaraLevel: 1, apart: true});
+  const card = {id: 'H003-020', uid: 'intervention-copy', name: 'Divine Intervention', speed: 'Reaction', cost: 2};
+  const elara = game.heroRuntimeStates.Elara;
+  Object.assign(elara, {actions, attackOnlyActions, hand: [card], discard: []});
+  assert.equal(reveal(game, 'Rowan').defeated, true);
+  assert.equal(unit.hp, 0);
+  assert.equal(rules.lavaVentChoice(game), null);
+  assert.equal(elara.actions, actions);
+  assert.deepEqual(elara.hand, [card]);
+ }
+});
+
+test('a spent Phoenix Heart stays spent for the Campaign across Quest changes', () => {
+ const {game, unit} = fixture({hero: 'Rowan', level: 1, health: 1, elaraLevel: 1});
+ const heart = {key: 'loot:LT157', id: 'LT157', kind: 'loot', qty: 1};
+ game.inventory = {Elara: [heart]};
+ reveal(game, 'Rowan');
+ const offer = rules.lavaVentChoice(game);
+ assert.equal(offer.hero, 'Elara');
+ assert.equal(offer.itemId, 'LT157');
+ assert.equal(rules.resolveLavaVentChoice(game, 'Rowan', offer.id, 'use'), null);
+ assert.equal(rules.resolveLavaVentChoice(game, 'Elara', offer.id, 'use').savedBy, 'Phoenix Heart');
+ assert.equal(unit.hp, 12);
+ assert.equal(game.campaign.phoenixHeartSpent33612, true);
+ assert.deepEqual(game.inventory.Elara, [heart]);
+
+ game.campaign.currentQuest = 'Q009';
+ unit.hp = 1;
+ assert.equal(reveal(game, 'Rowan').defeated, true);
+ assert.equal(rules.lavaVentChoice(game), null);
+ assert.equal(unit.hp, 0);
+ assert.deepEqual(game.inventory.Elara, [heart]);
+});
