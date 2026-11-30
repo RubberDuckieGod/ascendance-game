@@ -41,6 +41,7 @@ const enemyWorld1074=require('./public/enemy-world-v1074.js');
 const enemyHeroAttack1074=require('./public/enemy-hero-attack-v1074.js');
 const combatResourceRebase1075=require('./server/combat-resource-rebase-v1075.js');
 const partyChat1078=require('./server/party-chat-v1078.js');
+const q001Victory1079=require('./server/q001-victory-v1079.js');
 const SERVER_BUILD_33621='3.36.21';
 
 function statusReceiptUpdate33628(unit,change,incoming){
@@ -370,8 +371,32 @@ function liveResolver3300(r){
  if(r.host&&live.includes(r.host))return r.host;
  return live[0]||null;
 }
+// Check the authoritative board before any automatic last-Action turn release.
+function settleQ001Victory1079(r,rn){
+ const g=gameFromRoom3300(r),t=ensureTurnAuthority3300(r);
+ if(!r.adventureStarted||!q001Victory1079.active(g)||!t||t.resolving||r.phaseTxn3320||g.phase!=='Hero Phase')return false;
+ if(r.enemyActivation1074||pendingEnemyActivation1074(g)||(enemyStore1074(g).pending||[]).some(e=>e.type==='choice'&&heroHpRead3303(g,e.targetId)>0))return false;
+ if(resourceRollPending1058(g)||Object.values(t.pendingByHero||{}).some(Boolean)||Object.keys(r.explorePending3305||{}).length||party3300(g).some(h=>firstVisit1061.blocking(g,h)||healingSummons33627.hasPending(g,h)))return false;
+ const result=q001Victory1079.settle(g,{actor:party3300(g).includes(t.turnHero)?t.turnHero:undefined});
+ if(result.error){persistLog(`Q001 VICTORY ${rn} settlement deferred: ${result.error}`);return false}
+ if(!result.changed)return false;
+ r.latestState.game=result.game;
+ if(result.receipt){
+  ensureResourceStore3310(r);r.resourceSeq3310++;
+  r.latestState.resourceAuthority3310={version:ROOM_RESOURCE_VERSION_3310,seq:r.resourceSeq3310};result.game.resourceAuthority3310={...r.latestState.resourceAuthority3310};
+  r.combatResourceRebase1075=null;r.goldContext1067={source:'Quest reward',cardId:'Q001',detail:'Room-confirmed Captain victory'};
+  debugEvent('ROOM_QUEST_REWARD_33622',{room:rn,receipt:result.receipt});
+ }
+ r.revision=Number(r.revision||0)+1;
+ saveRoomState(rn,r.latestState);
+ persistLog(`Q001 VICTORY ${rn} captain confirmed; completed=${!!result.receipt} rev=${r.revision}`);
+ for(const peer of r.clients)send(peer,{type:'STATE',room:rn,from:'SERVER',revision:r.revision,data:r.latestState});
+ if(result.receipt){broadcastResources3310(r,rn,{reason:'q001-victory'});broadcastHero3303(r,rn,{reason:'q001-victory'});broadcastTurn3300(r,rn,{reason:'q001-victory'})}
+ return true;
+}
 function maybeRequestRoundResolution3300(r,rn,reason='turn-state',settledHero=null){
  const activeGame1074=gameFromRoom3300(r);if(r.enemyActivation1074||activeGame1074&&(pendingEnemyActivation1074(activeGame1074)||(enemyStore1074(activeGame1074).pending||[]).some(e=>e.type==='choice'&&heroHpRead3303(activeGame1074,e.targetId)>0)))return false;
+ settleQ001Victory1079(r,rn);
  const completed=autoCompleteSpentHero3300(r,settledHero);if(completed){r.revision=Number(r.revision||0)+1;saveRoomState(rn,r.latestState);broadcastHero3303(r,rn,{reason:'hero-activation-ended'});for(const peer of r.clients)send(peer,{type:'STATE',room:rn,from:'SERVER',revision:r.revision,statusOnly33627:true,data:r.latestState});broadcastTurn3300(r,rn,{reason:'hero-actions-spent'})}const t=ensureTurnAuthority3300(r);if(!t||!r.adventureStarted||!allHeroesFinished3300(r))return false;
  const resolver=liveResolver3300(r);if(!resolver)return false;
  t.resolving=true;t.phase='Resolving';t.resolverRole=resolver.role||null;t.resolveToken=crypto.randomBytes(18).toString('hex');t.resolveRequestedAt=Date.now();t.seq++;
@@ -1205,6 +1230,7 @@ function commitCompatibilityPatch3322(r,rn,ws,base,proposed){
  const currentQ002=gameFromRoom3300(r);
  if(locationQuest33627.q002Active(currentQ002)&&proposed.game.campaign?.lastQuestOutcome?.quest==='Q002'&&proposed.game.campaign.lastQuestOutcome.outcome==='Completed'&&!locationQuest33627.q002Victory(currentQ002))return {ok:false,reason:'Rescue both Wagons through paid Hero Actions before completing Q002.'};
  locationQuest33627.preserveQ001WorldPhase(gameFromRoom3300(r),proposed.game);
+ q001Victory1079.preserve(gameFromRoom3300(r),proposed.game);
  const reward=questRewards33622.awardTransition(gameFromRoom3300(r),proposed.game,{actor:ws.role,turnHero:r.turnAuthority3300?.turnHero});
  if(reward.error)return {ok:false,reason:reward.error};
  questRewards33622.preserve(gameFromRoom3300(r),proposed.game);
@@ -1672,6 +1698,7 @@ wss.on('connection',ws=>{
    // 3.27.23: a player returning to a room whose adventure already started resumes gameplay.
    // They do NOT need to Ready and cannot be blocked by the host-only Start Adventure button.
    if(r.adventureStarted===true&&m.type!=='NEW_GAME_JOIN'&&r.latestState){
+    settleQ001Victory1079(r,rn);
     send(ws,{type:'ADVENTURE_RESUME',room:rn,from:'SERVER',revision:r.revision,data:{started:true,game:r.latestState}});
     send(ws,{type:'TURN_STATE',room:rn,from:'SERVER',data:turnPublic3300(r)});
     persistLog(`ADVENTURE RESUME ${rn} hero=${ws.role} rev=${r.revision}`);
