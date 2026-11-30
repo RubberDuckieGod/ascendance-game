@@ -1,0 +1,9 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict');
+const {partyTurnStatus1079:status}=require('../public/turn-owner-33619.js');
+const t=()=>({round:2,phase:'Hero Phase',turnHero:'Garruk',actions:{Garruk:2,Malachar:0,Mira:1,Asha:0},started:{Garruk:true,Malachar:false,Mira:true,Asha:true},passed:{Mira:true,Asha:true},pendingByHero:{}});
+test('party tracker reads each Hero independently from room authority',()=>{const s=t();assert.equal(status(s,'Garruk').text,'Acting · 2 AP');assert.equal(status(s,'Malachar').text,'Ready');assert.equal(status(s,'Mira').text,'Done · 1 held');assert.equal(status(s,'Asha').text,'Done · 0 AP')});
+test('zero Actions is not Done until room confirms Pass',()=>{const s=t();s.actions.Garruk=0;assert.equal(status(s,'Garruk').text,'Finishing · 0 AP');s.pendingByHero.Garruk=true;assert.equal(status(s,'Garruk').text,'Resolving · 0 AP');s.pendingByHero.Garruk=false;s.passed.Garruk=true;s.turnHero=null;assert.equal(status(s,'Garruk').text,'Done · 0 AP')});
+test('held Actions remain visible while a reaction is resolving',()=>{const s=t();s.phase='Resolving';s.resolving=true;s.pendingByHero.Mira=true;assert.equal(status(s,'Mira').text,'Reaction · 1 held');assert.equal(status(s,'Asha').text,'Done · 0 AP');assert.equal(status(s,'Malachar').kind,'phase')});
+test('a previously started Hero awaiting a resumed turn is not Done',()=>{const s=t();s.turnHero=null;s.actions.Garruk=1;assert.equal(status(s,'Garruk').text,'Waiting · 1 AP')});
+test('new round clears prior Done state and unknown authority is never a false Done',()=>{const s=t();s.round=3;s.turnHero=null;s.started.Mira=false;s.passed={};s.actions.Mira=0;assert.equal(status(s,'Mira').text,'Ready');assert.equal(status(null,'Mira').kind,'sync');assert.equal(status(s,'Mira',true).kind,'down')});

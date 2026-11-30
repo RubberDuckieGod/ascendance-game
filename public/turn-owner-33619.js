@@ -2,6 +2,41 @@
 // Players choose activation order each Round. No Hero is preselected between turns.
 (()=>{
   'use strict';
+  // Status is derived from the room ledger, never from the viewer's Action count.
+  // Zero before activation is not Done, and a pending resolution may still need input.
+  function partyTurnStatus1079(t,h,down=false){
+    const raw=t?.actions?.[h],actions=typeof raw==='number'&&Number.isFinite(raw)?Math.max(0,raw):null;
+    const result=(kind,label,detail='')=>({kind,label,detail,actions,text:label+(detail?' · '+detail:'')});
+    const ap=actions==null?'':actions+' AP';
+    if(down)return result('down','Downed');
+    if(!t)return result('sync','Syncing');
+    if(t.passed?.[h]===true){
+      if(t.pendingByHero?.[h])return result('pending','Reaction',actions>0?actions+' held':ap);
+      return result('done','Done',actions>0?actions+' held':ap);
+    }
+    if(t.resolving||t.phase!=='Hero Phase')return result('phase','Resolving',ap);
+    if(t.pendingByHero?.[h])return result('pending','Resolving',ap);
+    if(t.turnHero===h)return result(actions===0?'pending':'acting',actions===0?'Finishing':'Acting',ap);
+    if(t.started?.[h]===true)return result('waiting','Waiting',ap);
+    if(t.started?.[h]===false)return result('ready','Ready');
+    return result('sync','Syncing');
+  }
+  if(typeof module==='object'&&module.exports){module.exports={partyTurnStatus1079};return}
+  const trackerSigs=new WeakMap();
+  function renderPartyTracker1079(el,heroes,t,down=()=>false,name=h=>h,viewer=''){
+    if(!el)return;
+    const rows=heroes.map(h=>({hero:h,name:name(h),me:h===viewer,...partyTurnStatus1079(t,h,down(h))}));
+    const sig=JSON.stringify(rows);if(trackerSigs.get(el)===sig)return;
+    trackerSigs.set(el,sig);
+    el.style.setProperty('--party-turn-columns',String(Math.min(4,Math.max(1,rows.length))));
+    el.replaceChildren(...rows.map(r=>{
+      const item=document.createElement('div');item.className='partyTurnChip1079 '+r.kind;item.dataset.partyTurnHero=r.hero;item.dataset.partyTurnStatus=r.kind;item.title=r.name+': '+r.text;
+      const title=document.createElement('b');title.textContent=r.name+(r.me?' · You':'');
+      const value=document.createElement('span');value.textContent=r.text;
+      item.append(title,value);return item;
+    }));
+  }
+  window.ascPartyTurnStatus1079={status:partyTurnStatus1079,render:renderPartyTracker1079};
   const V='3.36.21', REQUIRED_SERVER='3.36.21', REQUIRED_PROTOCOL='room-turn-owner-v2';
   let lastTurnSig='', claimPending=false, lastDeniedAt=0, reactionDepth33618=0;
   const $=id=>document.getElementById(id);
@@ -59,6 +94,21 @@
     const st=document.createElement('style');st.id='turnOwnerStyle33618';st.textContent=`
       #turnOwnerBadge33618{position:fixed;top:8px;right:10px;z-index:9998;max-width:min(72vw,390px);padding:7px 10px;border:1px solid #6b5736;border-radius:9px;background:rgba(9,13,14,.94);color:#e6d3a0;font:700 11px/1.25 system-ui,-apple-system,sans-serif;letter-spacing:.035em;box-shadow:0 5px 18px #0008;text-align:center}
       #turnOwnerBadge33618.mine33618{border-color:#8fae70;color:#dff3c6}#turnOwnerBadge33618.wait33618{border-color:#8d7a4e;color:#ffe09a}#turnOwnerBadge33618.other33618{border-color:#704e4e;color:#f0c2b4}
+      .partyTurnTracker1079{display:grid;grid-template-columns:repeat(var(--party-turn-columns,4),minmax(0,1fr));gap:4px;min-width:0}
+      .partyTurnTracker1079[hidden]{display:none!important}
+      .partyTurnChip1079{display:grid;gap:2px;min-width:0;border:1px solid #53616a;background:#19262d;color:#d1dce1;border-radius:6px;padding:4px 6px;line-height:1.18;text-align:left}
+      .partyTurnChip1079>b{font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+      .partyTurnChip1079>span{font-size:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+      .partyTurnChip1079.acting{border-color:#bf9c50;background:#403725;color:#ffe2a2}
+      .partyTurnChip1079.done{border-color:#547b64;background:#24392e;color:#d3eed9}
+      .partyTurnChip1079.pending{border-color:#987647;background:#392c24;color:#f6d8ac}
+      .partyTurnChip1079.down{border-color:#785052;color:#f1b9bd;background:#352629}
+      #desktopPartyTurn1079{margin:6px 0 8px;padding:6px;border:1px solid #544c3c;border-radius:8px;background:#121a1e}
+      body.ascPhone1074 #desktopPartyTurn1079{display:none!important}
+      #phonePartyTurn1079{flex:0 0 auto;padding:4px 8px;background:#111b20;border-bottom:1px solid #52634877;pointer-events:auto}
+      #phonePartyTurn1079 .partyTurnChip1079{padding:4px;min-width:0}
+      #phonePartyTurn1079 .partyTurnChip1079>b{font-size:10px}
+      #phonePartyTurn1079 .partyTurnChip1079>span{font-size:10px;white-space:normal;overflow-wrap:anywhere}
       #startTurn33618{margin-right:7px}.turnOwnerMini33618{display:inline-block;margin-left:6px;padding:1px 5px;border:1px solid #82704d;border-radius:999px;color:#e8cb84;font-size:9px;letter-spacing:.06em;vertical-align:1px}
       body.turnLocked33618 #attack,body.turnLocked33618 #explore,body.turnLocked33618 #search{filter:saturate(.35);opacity:.48}
       @media(max-width:700px){#turnOwnerBadge33618{top:6px;right:6px;max-width:64vw;font-size:9px;padding:5px 7px}}
@@ -113,9 +163,23 @@
       for(const el of document.querySelectorAll('[data-turn-locked33618]'))delete el.dataset.turnLocked33618;
     }
   }
+  function desktopTracker1079(t,h){
+    let box=$('desktopPartyTurn1079');
+    const main=document.querySelector('.app > .grid > main'),before=$('combatHud32920')||main?.querySelector('.boardwrap');
+    if(!box&&main&&before?.parentNode===main){
+      box=document.createElement('section');box.id='desktopPartyTurn1079';box.className='partyTurnTracker1079';box.setAttribute('aria-label','Party turn status');box.setAttribute('aria-live','polite');main.insertBefore(box,before);
+    }
+    if(!box)return;
+    const lobby=$('gameLobby'),visible=online()&&(!lobby||lobby.classList.contains('hidden')||getComputedStyle(lobby).display==='none');
+    box.hidden=!visible;if(!visible)return;
+    const heroes=typeof partyHeroes==='function'?partyHeroes():[];
+    const current=t&&Number(t.round)===Number(g?.round)?t:null;
+    renderPartyTracker1079(box,heroes,current,x=>{try{return heroDefeated(x)}catch{return false}},display,h);
+  }
   function renderTurnUi(){
     if(!document.body)return;
     const b=ensureBadge(),t=state(),h=me();
+    desktopTracker1079(t,h);
     if(!online()){
       b.style.display='none';document.body.classList.remove('turnLocked33618');return;
     }
@@ -127,7 +191,7 @@
     }else if(t.turnHero===h){
       b.textContent=`YOUR TURN · ${display(h)} · ${myActions()} ACTION${myActions()===1?'':'S'}`;b.classList.add('mine33618');
     }else if(t.turnHero){
-      b.textContent=`${display(t.turnHero).toUpperCase()}'S TURN · WAIT FOR YOUR TURN`;b.classList.add('other33618');
+      b.textContent=`${display(t.turnHero).toUpperCase()}'S TURN · ${partyTurnStatus1079(t,t.turnHero).text.toUpperCase()}`;b.classList.add('other33618');
     }else if(myPassed()){
       b.textContent=`ROUND ${t.round} · YOUR TURN IS COMPLETE · WAITING FOR NEXT HERO`;b.classList.add('wait33618');
     }else{
