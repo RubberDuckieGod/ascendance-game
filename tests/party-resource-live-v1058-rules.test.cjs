@@ -96,7 +96,7 @@ function registerTests(test,assert,api){
   assert.ok(R.execute(g,{id:'bad2',use:'FOREWARNED'},{actor:'Mordren',pending:{...pendingEncounter(),resolved:true}}).error);assert.equal(g.partyLore1058,12);
  });
  test('legacy HUD is a compatibility loader and updated service worker caches canonical controls',()=>{
-  assert.ok(!legacy.includes('online actions are not enabled'));assert.ok(legacy.includes('party-resource-controls-v1058.js'));assert.ok(sw.includes('ascendance-v1078-party-chat'));assert.ok(sw.includes('./party-resource-controls-v1058.js'));assert.ok(sw.includes('./encounter-effects-v1070.js?v=1070'));assert.ok(sw.includes('./party-resources-runtime-v1058.js'));assert.ok(controls.includes('1058-lore-live-1'));
+  assert.ok(!legacy.includes('online actions are not enabled'));assert.ok(legacy.includes('party-resource-controls-v1058.js'));assert.ok(sw.includes('ascendance-v1079-party-turn-tracker'));assert.ok(sw.includes('./party-resource-controls-v1058.js'));assert.ok(sw.includes('./encounter-effects-v1070.js?v=1070'));assert.ok(sw.includes('./party-resources-runtime-v1058.js'));assert.ok(controls.includes('1058-lore-live-1'));
  });
 }
 registerTests(test,assert,{R:require('../public/party-resources-v1058.js'),S:require('../public/party-resource-sources-v1058.js'),C:require('../public/party-resource-extras-v1058.js'),Room:require('../server/party-resource-room-v1058.js'),controls:read('public/party-resource-controls-v1058.js'),legacy:read('public/party-resources-runtime-v1058.js'),sw:read('public/sw-3365.js')});
