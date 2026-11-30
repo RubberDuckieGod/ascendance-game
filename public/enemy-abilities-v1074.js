@@ -116,7 +116,7 @@
   return Infinity;
  }
  const near=(c,a,b,n=1)=>distance(c,a.key,b.key)<=n;
- const inRange=(c,h)=>distance(c,c.enemy.key,h.key)<=num(c.enemy.range);
+ const inRange=(c,h)=>{const d=distance(c,c.enemy.key,h.key);return d<=(c.attackRange?.(c.enemy,c.enemy.key,h.key,d)??num(c.enemy.range))};
  const order=(a,b)=>String(a.id||uid(a)).localeCompare(String(b.id||uid(b)));
  const weakest=list=>list.slice().sort((a,b)=>num(a.hp)-num(b.hp)||order(a,b))[0];
  const strongest=list=>list.slice().sort((a,b)=>num(b.attack)-num(a.attack)||order(a,b))[0];

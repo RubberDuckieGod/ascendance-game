@@ -164,6 +164,13 @@ function legalHeroes(ctx){const all=(ctx.heroes||[]).filter(h=>targetable(h)&&li
 function rangeOf(enemy){return Math.max(0,num(enemy?.range,C.get(enemyId(enemy))?.range||0))}
 function attackKind(enemy,distance=0){const printed=String(enemy?.rangeText||C.get(enemyId(enemy))?.rangeText||'');if(/^Reach\b/i.test(printed))return 'reach';if(/^Melee\s*\/\s*Ranged/i.test(printed))return distance>0?'ranged':'melee';if(/^Ranged\b/i.test(printed))return 'ranged';return 'melee'}
 function isRanged(enemy){return attackKind(enemy,1)==='ranged'}
+function locationRangedRange(range,from,to,ignoresVisibility=false){
+ return Math.max(0,range-Number(!ignoresVisibility&&(from?.id==='L012'||to?.id==='L012')));
+}
+function attackRange(ctx,enemy,from,to,distance,range=rangeOf(enemy)){
+ if(attackKind(enemy,distance)!=='ranged')return range;
+ return locationRangedRange(range,ctx.tiles?.[from],ctx.tiles?.[to],has(enemy,'True Sight')||enemy.ignoresVisibility===true);
+}
 function edge(ctx,from,to){
  const a=liveTile(ctx,from),b=liveTile(ctx,to);if(!a||!b)return null;
  if(Array.isArray(a.edges)){const entry=a.edges.find(e=>(typeof e==='string'?e:e?.key||e?.to)===to);if(!entry)return null;return typeof entry==='string'?{key:to}:entry}
@@ -221,7 +228,7 @@ function chooseTarget(ctx){
  if(s.mode==='guard'){
   const anchor=guardAnchor(ctx,s);if(anchor){const guardTargets=pool.filter(h=>distance(ctx,anchor,keyOf(h))<=num(s.leash)+range);if(guardTargets.length)pool=guardTargets;else if(start===anchor)return null}
  }
- const inRange=pool.filter(h=>dist(h)<=range);
+ const inRange=pool.filter(h=>{const d=dist(h);return d<=attackRange(ctx,enemy,start,keyOf(h),d,range)});
  if(inRange.length&&s.inRangeFirst)pool=inRange;
  const ally=allies(ctx,s),leaders=activeLeaders(ctx,s),sameCount=h=>heroes.filter(x=>keyOf(x)===keyOf(h)).length;
  const state=enemy.state||{},rank=(h,p)=>{
@@ -307,7 +314,8 @@ function movePlan(ctx,target){
  if(mode==='ranged'&&s.repositionEngaged&&engagedAt(ctx,start))perms.ignoreEngagement=true;
  const reposition=(s.repositionEngaged||s.escapeWhenPermitted&&perms.ignoreEngagement)&&engagedAt(ctx,start);
  if(engagedAt(ctx,start)&&!perms.ignoreEngagement)return stay('Engagement prevents voluntary movement.');
- if(mode!=='guard'&&mode!=='support'&&target&&targetDistance<=range&&!s.retreat&&!s.keepMoving&&!reposition)return stay('A legal target is already in Range.');
+ const rangeFrom=(from,d)=>attackRange(ctx,enemy,from,targetKey,d,range);
+ if(mode!=='guard'&&mode!=='support'&&target&&targetDistance<=rangeFrom(start,targetDistance)&&!s.retreat&&!s.keepMoving&&!reposition)return stay('A legal target is already in Range.');
  if(!target&&!anchor)return stay('No legal target or allied objective.');
  const paths=movementPaths(ctx,budget,perms),peer=allies(ctx,s),danger=k=>heroes.filter(h=>keyOf(h)===k).length,nearHero=k=>heroes.length?Math.min(...heroes.map(h=>distance(ctx,k,keyOf(h)))):Infinity;
  let goal=targetKey;
@@ -315,23 +323,23 @@ function movePlan(ctx,target){
  const previous=keyOf(enemy.state?.previousKey||enemy.previousKey),heading=enemy.state?.heading||enemy.heading;
  function turns(path){let total=0,last=Array.isArray(heading)?heading:null;const p=coords(previous),c=coords(start);if(!last&&p&&c)last=[c[0]-p[0],c[1]-p[1]];for(let i=1;i<path.length;i++){const a=coords(path[i-1]),b=coords(path[i]);if(!a||!b)continue;const d=[b[0]-a[0],b[1]-a[1]];if(last&&(last[0]!==d[0]||last[1]!==d[1]))total++;last=d}return total}
  function score(p){
-  const k=p.key,dt=target?distance(ctx,k,targetKey):Infinity,goalDistance=goal?distance(ctx,k,goal):Infinity,da=anchor?distance(ctx,k,anchor):0,canAttack=!!target&&dt<=range,group=peer.filter(e=>keyOf(e)===k).length,t=ctx.tiles[k]||{},terrain=s.preferredTerrain?.some(v=>includes([t.name,t.terrain,t.traits],v))?0:1;
+  const k=p.key,dt=target?distance(ctx,k,targetKey):Infinity,goalDistance=goal?distance(ctx,k,goal):Infinity,da=anchor?distance(ctx,k,anchor):0,shotRange=rangeFrom(k,dt),canAttack=!!target&&dt<=shotRange,group=peer.filter(e=>keyOf(e)===k).length,t=ctx.tiles[k]||{},terrain=s.preferredTerrain?.some(v=>includes([t.name,t.terrain,t.traits],v))?0:1;
   let main;
   if(mode==='guard'){
    const leash=num(s.leash);if(distance(ctx,start,anchor)>leash)main=[da,canAttack?0:1];else main=[da>leash?1:0,canAttack?0:1,canAttack?dt:da,da];
   }else if(mode==='support'&&anchor)main=[danger(k)>0?1:0,Math.max(0,da-1),da,-group];
-  else if(mode==='control'&&s.feature&&anchor)main=[Math.max(0,da-1),canAttack?0:1,Math.max(0,dt-range),da];
-  else if(mode==='ranged'||mode==='control'&&isRanged(enemy))main=[canAttack?0:1,canAttack?-dt:Math.max(0,dt-range),danger(k),anchor?Math.max(0,da-1):0];
+  else if(mode==='control'&&s.feature&&anchor)main=[Math.max(0,da-1),canAttack?0:1,Math.max(0,dt-shotRange),da];
+  else if(mode==='ranged'||mode==='control'&&isRanged(enemy))main=[canAttack?0:1,canAttack?-dt:Math.max(0,dt-shotRange),danger(k),anchor?Math.max(0,da-1):0];
   else main=[Math.max(0,goalDistance-range),s.avoidDefenders?heroes.filter(h=>keyOf(h)===k&&defender(h)).length:0];
   return [...main,s.neverRetreat&&nearHero(k)>nearHero(start)?1:0,s.preferredTerrain?terrain:0,s.joinAllyOnEqualRoute?-p.joined:0,s.allies||s.allyIds?Math.min(999,anchor?da:peer.length?Math.min(...peer.map(e=>distance(ctx,k,keyOf(e)))):999):0,s.straight?turns(p.path):0,p.cost,p.path.join(';')];
  }
  let candidates=paths;
  if(s.neverRetreat)candidates=candidates.filter(p=>nearHero(p.key)<=nearHero(start));
- if(reposition)candidates=candidates.filter(p=>p.key===start||target&&distance(ctx,p.key,targetKey)>0&&distance(ctx,p.key,targetKey)<=range&&!danger(p.key));
+ if(reposition)candidates=candidates.filter(p=>{const d=distance(ctx,p.key,targetKey);return p.key===start||target&&d>0&&d<=rangeFrom(p.key,d)&&!danger(p.key)});
  if(!candidates.length)return stay('No legal destination improves this behavior.');
  const best=candidates.sort((a,b)=>compare(score(a),score(b)))[0];
  if(best.key===start)return {...stay(mode==='guard'?'Hold the guarded Location.':'Current position satisfies the printed behavior.'),...(anchor?{anchorKey:anchor}:{})};
  return {destinationKey:best.key,path:best.path,stepUses:best.stepUses,movementCost:best.cost,reason:mode==='guard'?'Return to or intercept within the guarded area.':mode==='support'?'Reposition near the allies or objectives this Enemy supports.':mode==='ranged'?'Gain a legal firing position while maintaining distance.':'Advance using the printed target and formation priorities.',...(anchor?{anchorKey:anchor}:{}),...(perms.ignoreEngagement?{ignoreEngagement:true}:{}),...(perms.ignoreTerrain?{ignoreTerrain:true}:{}),...(best.blocked?{crossBlockedOnce:best.blocked===1,crossedBlockedConnections:best.blocked}:{}),...(best.firstTerrainUsed?{ignoredFirstDifficult:true}:{}),...(best.firstFloodUsed?{ignoredFirstFlood:true}:{}),...(best.specialUsed?{usedSpecialStep:true}:{})};
 }
-return Object.freeze({catalog:C,strategies:table,interpretations,strategyFor,enemyId,keyOf,conditionName,has,targetable,legalHeroes,rangeOf,attackKind,isRanged,neighbors,shortestPath,distance,blockedConnection,allObjectives,guardAnchor,chooseTarget,movePlan,movementPermissions,engagedAt});
+return Object.freeze({catalog:C,strategies:table,interpretations,strategyFor,enemyId,keyOf,conditionName,has,targetable,legalHeroes,rangeOf,attackKind,isRanged,locationRangedRange,attackRange,neighbors,shortestPath,distance,blockedConnection,allObjectives,guardAnchor,chooseTarget,movePlan,movementPermissions,engagedAt});
 });
