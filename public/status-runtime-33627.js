@@ -193,6 +193,7 @@ style.textContent=`
  .statusHover,.enemyCondHover,[data-status-info1081]{cursor:pointer!important}
  .statusHover:focus-visible,.enemyCondHover:focus-visible,[data-status-info1081]:focus-visible{outline:2px solid #e4c77c;outline-offset:2px}
  .statusInfoChips1081{display:flex;flex-wrap:wrap;align-items:center;gap:4px;min-width:0;margin:3px 0}
+ .statusInfoChips1081[hidden]{display:none!important}
  .statusInfoChips1081 button{font:600 11px/1.3 system-ui!important;min-height:32px;padding:4px 7px;border:1px solid #637c7e;border-radius:7px;background:#203039;color:#c8e0df;white-space:normal;overflow-wrap:anywhere;text-align:center;letter-spacing:0;text-transform:none}
  .statusInfoChips1081 button[data-status-type="Harmful"]{background:#3c2628;border-color:#986467;color:#f4c4be}
  .statusInfoChips1081 button[data-status-type="Beneficial"]{background:#243a32;border-color:#638c72;color:#c7efd4}
