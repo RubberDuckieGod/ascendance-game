@@ -328,7 +328,7 @@ function continueRocketBoots(g,h,args={},context={}){
 function placeTurret(g,h,originKey,cardId,context={}){
  g.heroCreatedPieces3294??=[];g.healingSummonSequence33627=Number(g.healingSummonSequence33627||0)+1;
  const id=context.commandId?'HCP-'+context.commandId:'HCP-TURRET-'+g.healingSummonSequence33627;
- const p={id,type:'turret',name:'Turret',owner:h,locationKey:originKey,hp:4,maxHp:4,armor:1,data:{cardId,encounterToken:g.activeEncounter320?.token||null}};
+ const p={id,type:'turret',name:'Turret',owner:h,locationKey:originKey,hp:4,maxHp:4,armor:1,data:{cardId}};
  g.heroCreatedPieces3294.push(p);const [x,y]=originKey.split(',').map(Number);body(g,h).turret={x,y,hp:4,maxHp:4,armor:1,damage:2,pieceId33628:id};return id;
 }
 function grandReceipt(g,h){return h==='Mira'?(body(g,h)?.grandInvention1068||body(g,h)?.miraAttack1069):null}
@@ -437,12 +437,19 @@ function reconcile(g){
  if(!g)return;
  const mira=body(g,'Mira'),turret=mira?.turret;g.heroCreatedPieces3294??=[];
  let canonical=g.heroCreatedPieces3294.find(p=>p.type==='turret'&&p.owner==='Mira');
- if(turret&&!canonical&&Number(turret.hp??4)>0){g.healingSummonSequence33627=Number(g.healingSummonSequence33627||0)+1;canonical={id:turret.pieceId33628||'HCP-TURRET-'+g.healingSummonSequence33627,type:'turret',name:'Turret',owner:'Mira',locationKey:key(turret),hp:Number(turret.hp??4),maxHp:4,armor:1,data:{encounterToken:g.activeEncounter320?.token||null}};g.heroCreatedPieces3294.push(canonical)}
- if(canonical){canonical.maxHp??=4;canonical.armor??=1}
- if(canonical&&turret){turret.damage=2+Number(canonical.damageBonus33628||0);turret.pieceId33628=canonical.id;turret.hp=canonical.hp;turret.maxHp=canonical.maxHp;turret.armor=canonical.armor}
- for(const p of g.heroCreatedPieces3294)if(['wolf','turret'].includes(p.type)&&!p.data?.encounterToken&&g.activeEncounter320?.token)(p.data??={}).encounterToken=g.activeEncounter320.token;
- const expired=new Set((g.heroCreatedPieces3294||[]).filter(p=>['wolf','turret'].includes(p.type)&&p.data?.encounterToken&&g.activeEncounter320?.token!==p.data.encounterToken).map(p=>p.id));
- if(expired.size){g.heroCreatedPieces3294=g.heroCreatedPieces3294.filter(p=>!expired.has(p.id));const thorne=body(g,'Thorne');if(expired.has(thorne?.spiritWolf32526?.pieceId33627))delete thorne.spiritWolf32526;if(expired.has(mira?.turret?.pieceId33628))delete mira.turret}
+ if(turret&&!canonical&&Number(turret.hp??4)>0){g.healingSummonSequence33627=Number(g.healingSummonSequence33627||0)+1;canonical={id:turret.pieceId33628||'HCP-TURRET-'+g.healingSummonSequence33627,type:'turret',name:'Turret',owner:'Mira',locationKey:key(turret),hp:Number(turret.hp??4),maxHp:4,armor:1,data:{}};g.heroCreatedPieces3294.push(canonical)}
+ if(canonical&&Number(canonical.hp)<=0){
+  g.heroCreatedPieces3294=g.heroCreatedPieces3294.filter(piece=>piece!==canonical);
+  if(mira)delete mira.turret;
+ }else if(canonical){
+  canonical.maxHp??=4;canonical.armor??=1;
+  if(turret){turret.damage=2+Number(canonical.damageBonus33628||0);turret.pieceId33628=canonical.id;turret.hp=canonical.hp;turret.maxHp=canonical.maxHp;turret.armor=canonical.armor}
+ }else if(turret&&Number(turret.hp)<=0){delete mira.turret}
+ // Under System 028, Spirit Wolf is encounter-bound. The Turret remains in
+ // the adventure, including in saves written with a legacy encounter token.
+ for(const p of g.heroCreatedPieces3294)if(p.type==='wolf'&&!p.data?.encounterToken&&g.activeEncounter320?.token)(p.data??={}).encounterToken=g.activeEncounter320.token;
+ const expired=new Set(g.heroCreatedPieces3294.filter(p=>p.type==='wolf'&&p.data?.encounterToken&&g.activeEncounter320?.token!==p.data.encounterToken).map(p=>p.id));
+ if(expired.size){g.heroCreatedPieces3294=g.heroCreatedPieces3294.filter(p=>!expired.has(p.id));const thorne=body(g,'Thorne');if(expired.has(thorne?.spiritWolf32526?.pieceId33627))delete thorne.spiritWolf32526}
  const b=body(g,'Thorne'),legacy=b?.spiritWolf32526;if(!legacy)return;
  g.heroCreatedPieces3294??=[];
  let p=g.heroCreatedPieces3294.find(p=>p.type==='wolf'&&p.owner==='Thorne');

@@ -135,6 +135,39 @@ test('Spirit Wolf migration preserves damage while using the workbook maximum',(
  const g=wolf();g.heroRuntimeStates.Thorne.spiritWolf32526={x:0,y:0,hp:1};R.reconcile(g);assert.equal(g.heroCreatedPieces3294[0].hp,1);assert.equal(g.heroCreatedPieces3294[0].maxHp,3);
 });
 
+test('Turret remains stationary after canonical encounter closure and retains its shot receipt',()=>{
+ const C=require('../server/encounter-completion-rules-33627.js'),g=wolf();
+ g.partyHeroes.push('Mira');
+ g.heroRuntimeStates.Mira={x:1,y:0,hp:8,turret:{x:0,y:0,hp:2,pieceId33628:'turret-one'}};
+ g.activeEncounter320={id:'EN001',token:'encounter-one'};
+ g.tiles['0,0'].enemies[0].encounterToken='encounter-one';
+ const turret={id:'turret-one',type:'turret',owner:'Mira',hp:2,maxHp:4,armor:1,locationKey:'0,0',data:{encounterToken:'encounter-one',firedToken:'round:1'}};
+ g.heroCreatedPieces3294=[turret];
+ const before=C.capture(g);
+ g.tiles['0,0'].enemies=[];
+ assert.equal(C.closeDefeated(g,before,{actor:'Mira',applied:[{enemyId:'enemy-1',removed:true,hpBefore:6,hpAfter:0}]}).closed,true);
+ const loaded=structuredClone(g);
+ loaded.activeEncounter320={id:'EN001',token:'encounter-two'};
+ R.reconcile(loaded);
+ assert.deepEqual(loaded.heroCreatedPieces3294,[turret]);
+ assert.match(R.fireTurret(loaded,'Mira',{pieceId:'turret-one',enemyId:'enemy-two'}).error,/already fired/);
+});
+
+test('Turret cleanup removes a defeated piece and its old alias before another placement',()=>{
+ const g=wolf();
+ g.partyHeroes.push('Mira');
+ const mira=g.heroRuntimeStates.Mira={x:0,y:0,hp:8,actions:3,hand:[{id:'H010-009',uid:'new-turret',cost:2}],discard:[],turret:{x:0,y:0,hp:4,pieceId33628:'destroyed'}};
+ g.heroCreatedPieces3294=[{id:'destroyed',type:'turret',owner:'Mira',hp:0,locationKey:'0,0'}];
+ R.reconcile(g);
+ R.reconcile(g);
+ assert.deepEqual(g.heroCreatedPieces3294,[]);
+ assert.equal(mira.turret,undefined);
+ const result=R.playCard(g,'Mira',{cardId:'H010-009',cardUid:'new-turret'});
+ assert.equal(result.error,undefined);
+ assert.notEqual(result.pieceId,'destroyed');
+ assert.equal(g.heroCreatedPieces3294[0].hp,4);
+});
+
 test('canonical encounter closure removes its Spirit Wolf before a stale snapshot can restore it',()=>{
  const C=require('../server/encounter-completion-rules-33627.js'),g=wolf();
  g.activeEncounter320={id:'EN001',token:'encounter-one'};g.tiles['0,0'].enemies[0].encounterToken='encounter-one';

@@ -68,7 +68,7 @@ async function nativeRoom(browser,hero,id,configure=null){
  await expect.poll(()=>pages[0].evaluate(()=>ascendancePartyLobby32759().players.filter(p=>p.ready).length)).toBe(2);
  await pages[0].evaluate(()=>partyStart32716());await pages[0].waitForFunction(()=>document.body.dataset.ascAdventureActive==='1'&&ascRoomTurn33618.state()?.phase==='Hero Phase');
  await pages[0].evaluate(()=>ascRoomTurn33618.claim());await pages[0].waitForFunction(hero=>ascRoomTurn33618.state()?.turnHero===hero,hero);
- return {pages,close:()=>Promise.allSettled(contexts.map(c=>c.close()))};
+ return {pages,code,close:()=>Promise.allSettled(contexts.map(c=>c.close()))};
 }
 test('Shepherd the Faithful: two native clients share only the acting Hero’s chosen recipient, movement, cost and discard',async({browser},info)=>{
  test.setTimeout(45000);const room=await nativeRoom(browser,'Elara','H003-016'),[a,b]=room.pages,actingPrompts=[],otherPrompts=[];
@@ -141,6 +141,81 @@ test('Turret: two native clients share deployment and one canonical shot',async(
  try{const out=await play(a);expect(out?.error).toBeFalsy();for(const page of room.pages)await expect.poll(()=>page.evaluate(()=>({pieces:g.heroCreatedPieces3294.filter(p=>p.type==='turret').length,hp:g.heroCreatedPieces3294.find(p=>p.type==='turret')?.hp,actions:heroActionCount('Mira')}))).toEqual({pieces:1,hp:4,actions:1});
  await a.locator('#fireTurret33628').click();for(const page of room.pages)await expect.poll(()=>page.evaluate(()=>g.tiles['0,0'].enemies[0].hp)).toBe(6);
  await expect(a.locator('#fireTurret33628')).toBeDisabled();for(const page of room.pages)expect(page.healSummonErrors).toEqual([]);
+ }finally{await room.close()}
+});
+
+async function summonRoomSave(page){
+ const at=await page.evaluate(()=>{
+  if(!window.summonSavePackets){
+   window.summonSavePackets=[];
+   const receive=mpHandleMessage;
+   mpHandleMessage=function(message){if(message.type==='ROOM_STATE')summonSavePackets.push(message);return receive.apply(this,arguments)};
+  }
+  const at=summonSavePackets.length;
+  mpSend('REQUEST_STATE',{});
+  return at;
+ });
+ await page.waitForFunction(at=>summonSavePackets.length>at,at);
+ return page.evaluate(at=>summonSavePackets[at].data.game,at);
+}
+
+for(const {hero,card,name,type} of [
+ {hero:'Mira',card:'H010-009',name:'Deploy Turret',type:'turret'},
+ {hero:'Thorne',card:'H007-006',name:'Spirit Wolf',type:'wolf'},
+])test(`${type==='turret'?'Turret: remains':'Spirit Wolf: expires'} when a real Encounter closes and its reward is claimed`,async({browser},info)=>{
+ test.setTimeout(150000);
+ const room=await nativeRoom(browser,hero,card,()=>{
+  g.encDeck=[structuredClone(ENCS.find(card=>card.id==='EN001'))];
+  g.encDiscard=[];
+  g.tiles['0,0'].enemies=[];
+  g.gold=40;
+  g.equipped[partyHeroes().find(hero=>hero==='Mira'||hero==='Thorne')].Weapon='EQ005';
+ });
+ const [actor,peer]=room.pages;
+ actor.on('dialog',dialog=>dialog.type()==='prompt'?dialog.accept('1'):dialog.dismiss());
+ peer.on('dialog',dialog=>dialog.dismiss());
+ const piece=game=>game.heroCreatedPieces3294?.find(p=>p.type===type&&p.owner===hero);
+ const remotePiece=page=>page.evaluate(({type,hero})=>g.heroCreatedPieces3294?.find(p=>p.type===type&&p.owner===hero),{type,hero});
+ try{
+  await actor.evaluate(hero=>startEncounter('Search Card',{x:0,y:0,hero,fixedSeverity:1}),hero);
+  await actor.waitForFunction(()=>pEnc?.card?.id==='EN001'&&pEnc.roomAuthority3305);
+  await actor.locator('#resolveEnc').click();
+  await expect.poll(()=>peer.evaluate(()=>({id:g.activeEncounter320?.id,hp:g.tiles['0,0'].enemies.map(enemy=>enemy.hp)}))).toEqual({id:'EN001',hp:[6]});
+  const started=await summonRoomSave(peer),token=started.activeEncounter320.token,claimedGold=started.gold+15;
+  const enemyId=started.tiles['0,0'].enemies[0].roomEnemyId3301;
+  expect(enemyId).toBeTruthy();
+
+  await actor.locator('#runtimeHeroHand').getByRole('button',{name:new RegExp(name)}).click();
+  await expect.poll(()=>remotePiece(actor)).toMatchObject({owner:hero,locationKey:'0,0',hp:type==='turret'?4:3});
+  if(type==='turret')await actor.locator('#fireTurret33628').click();
+  await expect.poll(()=>peer.evaluate(()=>g.tiles['0,0'].enemies.map(enemy=>enemy.hp))).toEqual([4]);
+  const beforeClose=await remotePiece(peer);
+  expect(beforeClose.id).toBeTruthy();
+  if(type==='turret')expect(beforeClose.data.firedToken).toBeTruthy();
+  else expect(beforeClose.data.encounterToken).toBe(token);
+
+  await expect(actor.locator('#attack')).toBeEnabled();
+  await actor.locator('#attack').click();
+  await expect.poll(()=>peer.evaluate(()=>({active:g.activeEncounter320,remaining:g.tiles['0,0'].enemies.length,gold:g.gold}))).toEqual({active:null,remaining:0,gold:claimedGold});
+  const closed=await summonRoomSave(peer);
+  expect(closed.encounterCompletionAuthority33627.closed[token]).toMatchObject({id:'EN001',token,actor:hero,enemyIds:[enemyId]});
+  const expected=type==='turret'?beforeClose:undefined;
+  expect(piece(closed)).toEqual(expected);
+  for(const page of room.pages)await expect.poll(()=>remotePiece(page)).toEqual(expected);
+
+  await peer.reload({waitUntil:'domcontentloaded'});
+  await peer.waitForFunction(()=>window.ascHealingSummons33627);
+  await peer.evaluate(code=>{lobbySetMultiplayerControls('remote',code,'Aldric');if(!mpConnected())mpConnect()},room.code);
+  await peer.waitForFunction(()=>mpJoinReady&&mpConnected()&&document.body.dataset.ascAdventureActive==='1');
+  const restored=await summonRoomSave(peer);
+  expect(restored.activeEncounter320).toBeNull();
+  expect(restored.gold).toBe(claimedGold);
+  expect(piece(restored)).toEqual(expected);
+  await expect.poll(()=>remotePiece(peer)).toEqual(expected);
+  if(type==='turret')expect(restored.heroRuntimeStates.Mira.turret.pieceId33628).toBe(beforeClose.id);
+  else expect(restored.heroRuntimeStates.Thorne.spiritWolf32526).toBeUndefined();
+  for(const page of room.pages)expect(page.healSummonErrors).toEqual([]);
+  await info.attach('authored-encounter-summon-lifetime',{body:JSON.stringify({token,beforeClose,closed:piece(closed),restored:piece(restored),gold:restored.gold}),contentType:'application/json'});
  }finally{await room.close()}
 });
 
