@@ -257,12 +257,35 @@ function validateCooldownSnapshot(g,data){
  }
  return null;
 }
-function cooldownSnapshot(g){return {round:copyRound33623(g.heroAbilityRuntime3362?.round||{}),levelRound:Object.fromEntries(Object.entries(g.campaign?.levelRuntime3360?.hero||{}).filter(([h])=>(g.partyHeroes||[]).includes(h)).map(([h,s])=>[h,copyRound33623(s.round||{})]))}}
+// Equipment round receipts use the same authenticated resource ledger as Hero abilities.
+// Import the current-round legacy receipt for compatibility with existing saves.
+const equipmentRoundKeys1086=new Set(['eq121','eq136','eq139','eq140']);
+const equipmentRoundKey1086=(h,key)=>h+'::equipment::'+key;
+function equipmentRoundUsed1086(g,h,key){
+ if(!equipmentRoundKeys1086.has(key))return false;
+ const stamp=Number(g?.round||0);
+ return g?.heroAbilityRuntime3362?.round?.[equipmentRoundKey1086(h,key)]===stamp||
+   body(g,h)?.equipmentLoot33612?.[key+':round']===stamp;
+}
+function markEquipmentRound1086(g,h,key){
+ if(!g||!equipmentRoundKeys1086.has(key)||!body(g,h))return false;
+ const root=g.heroAbilityRuntime3362??={round:{},quest:{},turn:{},buffs:{},counters:{},flags:{}};
+ root.round??={};
+ const stamp=Number(g.round||0),used=equipmentRoundUsed1086(g,h,key);
+ root.round[equipmentRoundKey1086(h,key)]=stamp;
+ (body(g,h).equipmentLoot33612??={})[key+':round']=stamp;
+ return !used;
+}
+function cooldownSnapshot(g){const round=copyRound33623(g.heroAbilityRuntime3362?.round||{});for(const h of (g.partyHeroes||[]))for(const key of equipmentRoundKeys1086)if(equipmentRoundUsed1086(g,h,key))round[equipmentRoundKey1086(h,key)]=Number(g.round||0);return {round,levelRound:Object.fromEntries(Object.entries(g.campaign?.levelRuntime3360?.hero||{}).filter(([h])=>(g.partyHeroes||[]).includes(h)).map(([h,s])=>[h,copyRound33623(s.round||{})]))}}
 function applyCooldowns(g,data,actor){
  if(!g||!data||(actor&&!(g.partyHeroes||[]).includes(actor)))return;
  const root=g.heroAbilityRuntime3362??={round:{},quest:{},turn:{},buffs:{},counters:{},flags:{}};root.round??={};
+ // A late owner resource snapshot cannot refund an already-used equipment rider in the same round.
+ const spent={};for(const h of (g.partyHeroes||[]))if(!actor||h===actor)for(const key of equipmentRoundKeys1086)if(equipmentRoundUsed1086(g,h,key))spent[equipmentRoundKey1086(h,key)]=Number(g.round||0);
  for(const key of Object.keys(root.round))if(!actor||key.startsWith(actor+'::'))delete root.round[key];
  for(const [key,value]of Object.entries(data.round||{}))if(key.includes('::')&&(!actor||key.startsWith(actor+'::')))root.round[key]=value;
+ Object.assign(root.round,spent);
+ for(const h of (g.partyHeroes||[]))if(!actor||h===actor)for(const key of equipmentRoundKeys1086){const stamp=root.round[equipmentRoundKey1086(h,key)],b=body(g,h);if(b&&Number.isSafeInteger(stamp))(b.equipmentLoot33612??={})[key+':round']=stamp;}
  g.campaign??={};const level=g.campaign.levelRuntime3360??={quest:g.campaign.currentQuest,hero:{},groupDamage:{},round:0,roundStart:{}};level.hero??={};
  for(const [h,values]of Object.entries(data.levelRound||{})){if(actor&&h!==actor)continue;if(!g.partyHeroes?.includes(h))continue;level.hero[h]??={used:{},round:{},buff:{},turnStart:null};level.hero[h].round=copyRound33623(values)}
 }
@@ -271,5 +294,5 @@ function craftPlan(recipe,inventory,lookup,crystal){
  if(crystal){for(const m of materials){const have=inventory.filter(x=>x.id===m.id).reduce((n,x)=>n+Number(x.qty||0),0);if(have<m.qty&&/^(Rare|Epic)$/i.test(lookup(m.id)?.rarity||'')){m.qty--;substitution={id:m.id,qty:1};break}}}
  return {materials:materials.filter(m=>m.qty>0),substitution,consumeCrystal:!!substitution&&(recipe.consumeCrystal33621===true||(recipe.consumeCrystal33621!==false&&!/\b(?:not|never)\s+(?:consume|discard)\b/i.test(recipe.rules||recipe.special||'')&&/\b(?:consume|discard)\s+(?:the\s+)?Crystal of Creation\b/i.test(recipe.rules||recipe.special||'')))};
 }
-return {state,hero,body,pos,tile,equipped,owns,consume,encounter,turn,neighbors,nearFeature,restriction,cooldowns,cooldownSnapshot,validateCooldownSnapshot,applyCooldowns,action,healingPotionOptions1082,useHealingPotion1082,craftPlan,boneCommandScope,boneCommandOptions,commandBoneServant,preserveBoneCommand};
+return {state,hero,body,pos,tile,equipped,owns,consume,encounter,turn,neighbors,nearFeature,restriction,cooldowns,cooldownSnapshot,validateCooldownSnapshot,applyCooldowns,equipmentRoundUsed1086,markEquipmentRound1086,action,healingPotionOptions1082,useHealingPotion1082,craftPlan,boneCommandScope,boneCommandOptions,commandBoneServant,preserveBoneCommand};
 });
