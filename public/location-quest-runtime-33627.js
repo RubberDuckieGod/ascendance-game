@@ -2,7 +2,7 @@
 (()=>{
 'use strict';
 const R=window.ascLocationQuestRules33627;
-let installed=false,pending=false,q001Pending=false,tracked=null,lastGame=null;
+let installed=false,pending=false,q001Pending=false,q002Pending=false,tracked=null,lastGame=null;
 const portraitChoice=new Map();
 const remote=()=>typeof mpMode!=='undefined'&&mpMode==='remote'&&typeof mpRoom!=='undefined'&&!!mpRoom;
 const roomReady=()=>typeof mpConnected==='function'&&mpConnected()&&typeof mpJoinReady!=='undefined'&&mpJoinReady;
@@ -29,6 +29,44 @@ async function roomQ001Objective(kind){
   window.checkQ001Objective?.();render();return true;
  }finally{q001Pending=false;renderQ001Controls()}
 }
+function q002Eligibility(){
+ if(typeof g==='undefined'||!g)return {ok:false,reason:'Adventure is not available.'};
+ const h=controlledHero(),a=R.q002WagonOptions(g,h);
+ if(!a.ok)return a;
+ if(q002Pending||pLoc||pSearch||pEnc)return {ok:false,reason:'Resolve the pending effect first.'};
+ if(remote()){
+  const t=window.ascRoomTurn33618?.state?.();
+  if(!roomReady()||!t||t.turnHero!==h||t.resolving||t.passed?.[h]||t.pendingByHero?.[h])return {ok:false,reason:'Start your own turn or finish the pending effect first.'};
+  if(Number(t.actions?.[h]||0)-Number(R.body(g,h)?.attackOnlyActions||0)<1)return {ok:false,reason:'Escort Wagon requires 1 general Action.'};
+ }
+ return a;
+}
+function renderQ002Controls(){
+ const b=document.getElementById('q002MoveWagon');if(!b||typeof g==='undefined'||g?.campaign?.currentQuest!=='Q002')return;
+ const a=q002Eligibility();b.disabled=!a.ok;b.title=a.ok?'Spend 1 general Action to escort a Wagon one connected Location.':a.reason;
+}
+function chooseQ002(items,title,label){
+ if(items.length===1)return items[0];
+ const answer=prompt(title+'\n'+items.map((item,i)=>(i+1)+'. '+label(item)).join('\n'));
+ if(answer===null||!/^\d+$/.test(answer.trim()))return null;
+ return items[Number(answer)-1]||null;
+}
+async function moveQ002Wagon(){
+ const a=q002Eligibility();if(!a.ok){log(a.reason);renderQ002Controls();return false}
+ const wagon=chooseQ002(a.wagons,'Choose Wagon to move:',w=>'Wagon '+w.id+' — '+w.supply+' Supply');
+ if(!wagon)return false;
+ const dest=chooseQ002(a.destinations,'Choose connected Location:',d=>d.name);if(!dest)return false;
+ const h=controlledHero(),command={wagonId:wagon.id,destination:dest.key};
+ q002Pending=true;renderQ002Controls();
+ try{
+  const result=remote()?await window.ascMechanics33621.command('Q002_ESCORT_WAGON_1080',command,h):R.spendQ002Wagon(g,h,command);
+  if(!result||result.error){if(result?.error&&!remote())log(result.error);return false}
+  // Multiplayer outcome/rewards are part of the authoritative command. Only
+  // solo needs the existing local quest-completion wrapper.
+  if(!remote()){window.checkQ002Objective?.();mpScheduleState()}
+  render();return true;
+ }finally{q002Pending=false;renderQ002Controls()}
+}
 function installPortraitStyle(){
  if(document.getElementById('combatPortrait1065Style'))return;
  const style=document.createElement('style');style.id='combatPortrait1065Style';
@@ -54,7 +92,7 @@ function refreshCombatPortraits(){
  }
 }
 function renderStatus(){
- renderQ001Controls();refreshCombatPortraits();
+ renderQ001Controls();renderQ002Controls();refreshCombatPortraits();
  if(typeof g==='undefined'||!g)return;
  const current=activeTile?.(),labels=document.querySelectorAll('#locPanel .locationRuleTitle33614');
  for(const el of labels)if(/^(?:First )?Reveal(?: Effect)?/.test(el.textContent||'')){const home=current?.id==='L000'&&!!g.revealRuntime33615?.homeBaseStamp;el.textContent=`First Reveal · ${current?.revealResolved||current?.firstReveal33627||home?'Resolved once':'On placement only'}`;el.title='Resolve once when this Location is first revealed. Entering or revisiting does not repeat this effect.'}
@@ -116,6 +154,8 @@ function install(){
  const legacyQ001=window.q001SpendAction;
  if(typeof legacyQ001==='function')window.q001SpendAction=function(kind){return remote()?roomQ001Objective(kind):legacyQ001.apply(this,arguments)};
  for(const [id,kind] of [['q001Villager','villager'],['q001Fire','fire']]){const button=document.getElementById(id);if(button)button.onclick=()=>window.q001SpendAction(kind)}
+ window.q002MoveWagon=moveQ002Wagon;
+ const wagonButton=document.getElementById('q002MoveWagon');if(wagonButton)wagonButton.onclick=()=>window.q002MoveWagon();
  const q001World=window.q001EndWorldPhase;
  if(typeof q001World==='function')window.q001EndWorldPhase=function(){if(typeof g==='undefined'||!g||!R.claimQ001WorldPhase(g))return;return q001World.apply(this,arguments)};
  // Protect all paid and free reveal paths, including the Compass replacement.

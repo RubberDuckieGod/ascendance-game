@@ -1169,6 +1169,27 @@ function sendRejoinCredential3321(ws,r,rn,token){if(!token)return;send(ws,{type:
 
 // ===== 3.32.2 LEGACY WRITE-PATH RETIREMENT =====
 const LEGACY_PATCH_VERSION_3322='3.32.2';
+// Resolve Q002's last paid escort in the same transaction, before auto-pass.
+function settleQ002EscortVictory1080(trial,hero){
+ if(!locationQuest33627.q002Victory(trial))return {error:'Both Wagons must reach Stonebrook with at least 4 total Supply.'};
+ const c=trial.campaign,day=Number(c.day);
+ if(c.currentQuest!=='Q002'||c.activeEvent!=='WE001'||!Number.isInteger(day)||day<1||day>5)return {error:'The Q002 campaign day is invalid.'};
+ const next=clone3301(trial),nc=next.campaign,finalDay=day===5;
+ nc.q002.resolved=true;nc.q002RewardClaimed=true;nc.questStatus??={};nc.questStatus.Q002='Completed';
+ nc.lastQuestOutcome={quest:'Q002',outcome:'Completed',day};
+ nc.history??=[];nc.history.push({event:c.activeEvent,quest:'Q002',outcome:'Completed',day,at:new Date().toISOString(),heroes32548:[...party3300(trial)],kills32548:Object.fromEntries(party3300(trial).map(h=>[h,Number(trial.heroKills3259?.[h]||0)]))});
+ nc.effects??=[];if(!nc.effects.includes('Q002: gain 1 Supply for the next quest.'))nc.effects.push('Q002: gain 1 Supply for the next quest.');
+ nc.day=finalDay?day:day+1;nc.downtime=finalDay;
+ nc.afterQuestExplore32920={active:!finalDay,quest:'Q002',startedRound:Number(trial.round||1),legacy:false};
+ nc.afterQuestExploreDismissed32920={...(nc.afterQuestExploreDismissed32920||{}),Q002:finalDay};
+ const result=questRewards33622.awardTransition(trial,next,{actor:hero,turnHero:hero});
+ if(result.error||!result.changed)return {error:result.error||'The caravan victory could not be recorded.'};
+ questRewards33622.preserve(trial,next);
+ if(trial.campaign.factionReputation3342)nc.factionReputation3342=clone3301(trial.campaign.factionReputation3342);
+ trial.campaign=nc;
+ (trial.adventureLog??=[]).unshift('Q002 COMPLETE — both Wagons rescued with '+nc.q002.wagons.reduce((n,w)=>n+Number(w.supply),0)+' Supply. Rewards recorded once by the room.',finalDay?'Campaign Day limit reached — proceed to the next World Event.':'Victory exploration is available; choose Proceed to Downtime when ready.');
+ return {receipt:result.receipt};
+}
 function commitCompatibilityPatch3322(r,rn,ws,base,proposed){
  if(r.turnAuthority3300?.resolving)return {ok:false,reason:'Room is resolving a server phase job.'};
  if(r.latestState&&(!Number.isInteger(base)||base!==r.revision))return {ok:false,reason:'stale',state:r.latestState};
@@ -1179,6 +1200,9 @@ function commitCompatibilityPatch3322(r,rn,ws,base,proposed){
  masterwork1066.preserve(gameFromRoom3300(r),proposed.game);
  locationQuest33627.preserveQ001Objectives(gameFromRoom3300(r),proposed.game);
  hotfix1067.preserveCaravan(gameFromRoom3300(r),proposed.game);
+ locationQuest33627.preserveQ002Wagons(gameFromRoom3300(r),proposed.game);
+ const oldQ002=gameFromRoom3300(r)?.campaign,proposedQ002=proposed.game.campaign;
+ if(oldQ002?.currentQuest==='Q002'&&oldQ002.questStatus?.Q002!=='Completed'&&proposedQ002?.questStatus?.Q002==='Completed'&&!locationQuest33627.q002Victory(gameFromRoom3300(r)))return {ok:false,reason:'Escort both Wagons through the room’s paid objective before completing Q002.'};
  locationQuest33627.preserveQ001WorldPhase(gameFromRoom3300(r),proposed.game);
  const reward=questRewards33622.awardTransition(gameFromRoom3300(r),proposed.game,{actor:ws.role,turnHero:r.turnAuthority3300?.turnHero});
  if(reward.error)return {ok:false,reason:reward.error};
@@ -1781,6 +1805,12 @@ wss.on('connection',ws=>{
      }
     }else if(cmd.op==='Q001_OBJECTIVE_1065'){
      result=(resourceRollPending1058(g)||t.pendingByHero?.[hero])?{error:'Resolve the current effect before using the Stonebrook objective.'}:locationQuest33627.spendQ001Objective(trial,hero,String(cmd.kind||''));
+    }else if(cmd.op==='Q002_ESCORT_WAGON_1080'){
+     result=(resourceRollPending1058(g)||t.pendingByHero?.[hero])?{error:'Resolve the current effect before escorting a Wagon.'}:locationQuest33627.spendQ002Wagon(trial,hero,cmd);
+     if(!result.error&&result.victory){
+      const win=settleQ002EscortVictory1080(trial,hero);
+      if(win.error)result=win;else result.questReward1080=win.receipt;
+     }
     }else if(cmd.op==='LOST_CHILD_SEARCH_1064'){
      result=C1058.lostChildSearch(trial,hero,String(cmd.opportunity||''));
     }else if(cmd.op==='RAPID_FIRE'){
@@ -1834,6 +1864,7 @@ wss.on('connection',ws=>{
     if(!result.error)result=canonicalEnemyEntry1074(g,trial,hero,result);
     if(!result.error){
      if(shop1067)r.goldContext1067={source:'Merchant purchase',hero,cardId:String(cmd.itemId||''),detail:result.name||''};
+     if(result.questReward1080){r.goldContext1067={source:'Quest reward',hero,cardId:'Q002',detail:'Paid caravan escort completed'};debugEvent('ROOM_QUEST_REWARD_33622',{room:rn,receipt:result.questReward1080})}
      locationQuest33627.reconcileDefeats(g,trial,hero);
      merchantTerrain33627.completeGuardedOffer(trial);
      const gold1065=encounterGold1065.settle(trial);if(gold1065.granted){result.encounterGold1065=gold1065.granted;r.goldContext1067={source:'Encounter reward',hero,detail:'Combat completion'}}

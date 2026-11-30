@@ -179,5 +179,54 @@ function preserve(before,next,context={}){
  function preserveQ001WorldPhase(before,next){const old=before?.campaign?.q001,q=next?.campaign?.q001;if(!old||!q||before.campaign.currentQuest!=='Q001'||next.campaign.currentQuest!=='Q001')return;
   if(Number(old.lastWorldRound1064||0)>Number(q.lastWorldRound1064||0))q.lastWorldRound1064=old.lastWorldRound1064;
  }
-return {q001ObjectiveEligibility,spendQ001Objective,preserveQ001Objectives,enemyPortraitId,claimQ001WorldPhase,validateQ001Round,preserveQ001WorldPhase,cardId,locationInPlay,reservedLocationIds,repairLocationPool,placementIssue,keyId,questId,locationId,body,pos,active,raider,awardRaiderKey,captureRaiders,reconcileDefeats,armoryEligibility,openArmory,markReveal,metadata,constrainKeyResources,preserve};
+// Q002 escorting is a paid objective, not a Move by the Hero. Both the
+ // browser and the room use this reducer, and the room owns the wagon state.
+ function q002Active(g){const c=g?.campaign;return c?.currentQuest==='Q002'&&!c.downtime&&!c.campaignEnded&&(c.questStatus?.Q002||'Available')==='Available'&&!!c.q002&&!c.q002.resolved}
+ function q002WagonOptions(g,h){
+  if(!q002Active(g))return {ok:false,reason:'The caravan objective is unavailable.'};
+  const b=body(g,h),p=pos(g,h),q=g.campaign.q002;
+  if(!party(g).includes(h)||!b||!(Number(b.hp)>0)||g.phase!=='Hero Phase'||g.passedHeroes32521?.[h])return {ok:false,reason:'Start your living Hero’s turn first.'};
+  if((b.conditions||[]).some(v=>['stunned','knocked down'].includes(String(typeof v==='string'?v:v?.name||v?.status||'').toLowerCase())))return {ok:false,reason:'Resolve the current status before escorting a Wagon.'};
+  if(Number(b.actions||0)-Number(b.attackOnlyActions||0)<1)return {ok:false,reason:'Escort Wagon requires 1 general Action.'};
+  const x=Number(p?.x),y=Number(p?.y),here=g.tiles?.[x+','+y];
+  if(!Number.isInteger(x)||!Number.isInteger(y)||!here)return {ok:false,reason:'Your Hero must occupy a revealed Location.'};
+  const wagons=(q.wagons||[]).filter(w=>!w.rescued&&!w.destroyed&&Number(w.supply)>0&&w.x===x&&w.y===y);
+  if(!wagons.length)return {ok:false,reason:'Your Hero must share a Location with an active Wagon.'};
+  const destinations=[];
+  for(const [d,dx,dy,op] of [['N',0,-1,'S'],['E',1,0,'W'],['S',0,1,'N'],['W',-1,0,'E']]){
+   const k=(x+dx)+','+(y+dy),tile=g.tiles[k],a=here.edges?.[d],z=tile?.edges?.[op];
+   if(tile&&a&&z&&!a.blocked&&!z.blocked&&!a.fractured&&!z.fractured)destinations.push({key:k,x:x+dx,y:y+dy,name:tile.name||tile.id||k});
+  }
+  if(!destinations.length)return {ok:false,reason:'No connected revealed Location is available for the Wagon.'};
+  return {ok:true,wagons,destinations};
+ }
+ function q002Victory(g){
+  const wagons=g?.campaign?.q002?.wagons||[];
+  return wagons.length===2&&new Set(wagons.map(w=>w.id)).size===2&&wagons.every(w=>w.rescued===true&&!w.destroyed&&w.x===0&&w.y===0&&Number(w.supply)>0)&&g.tiles?.['0,0']?.id==='L000'&&wagons.reduce((n,w)=>n+Number(w.supply),0)>=4;
+ }
+ function spendQ002Wagon(g,h,cmd={}){
+  const a=q002WagonOptions(g,h);if(!a.ok)return {error:a.reason};
+  const wagon=a.wagons.find(w=>String(w.id)===String(cmd.wagonId)),dest=a.destinations.find(d=>d.key===cmd.destination);
+  if(!wagon||!dest)return {error:'Choose an active Wagon at your Location and a connected revealed destination.'};
+  const b=body(g,h),from=wagon.x+','+wagon.y;b.actions=Number(b.actions)-1;
+  wagon.x=dest.x;wagon.y=dest.y;
+  if(dest.x===0&&dest.y===0&&g.tiles[dest.key].id==='L000')wagon.rescued=true;
+  append(g,'Q002 OBJECTIVE: '+h+' spends 1 Action to escort Wagon '+wagon.id+' to '+dest.name+(wagon.rescued?' with '+wagon.supply+' Supply. Wagon rescued.':'.'));
+  return {cost:1,wagonId:wagon.id,from,destination:dest.key,rescued:!!wagon.rescued,supply:wagon.supply,victory:q002Victory(g),patchChanged:true};
+ }
+ function preserveQ002Wagons(before,next){
+  const a=before?.campaign,b=next?.campaign;
+  if(a?.currentQuest!=='Q002'||b?.currentQuest!=='Q002'||String(a.instanceId32537||'')!==String(b.instanceId32537||'')||!Array.isArray(a.q002?.wagons))return;
+  const reset=b.downtime===true&&b.lastQuestOutcome?.quest==='Q002'&&['Failed','Retreated'].includes(b.lastQuestOutcome?.outcome)&&Number(b.lastQuestOutcome?.day)===Number(a.day)&&((b.history||[]).length===(a.history||[]).length+1);
+  if(reset&&a.questStatus?.Q002!=='Completed')return;
+  b.q002??={};b.q002.wagons=copy(a.q002.wagons);
+  // Keep a server-committed victory across old-browser compatibility patches.
+  if(a.questStatus?.Q002==='Completed'&&Object.values(a.questRewardReceipts33622||{}).some(r=>r.quest==='Q002')){
+   const dismiss=b.downtime===true&&b.afterQuestExploreDismissed32920?.Q002===true;
+   b.questStatus??={};b.questStatus.Q002='Completed';
+   for(const f of ['q002','q002RewardClaimed','history','lastQuestOutcome','day','downtime','afterQuestExplore32920','afterQuestExploreDismissed32920'])if(Object.prototype.hasOwnProperty.call(a,f))b[f]=copy(a[f]);
+   if(dismiss&&a.afterQuestExplore32920?.active){b.afterQuestExplore32920.active=false;b.afterQuestExploreDismissed32920??={};b.afterQuestExploreDismissed32920.Q002=true;b.downtime=true;}
+  }
+ }
+return {q002Active,q002WagonOptions,spendQ002Wagon,q002Victory,preserveQ002Wagons,q001ObjectiveEligibility,spendQ001Objective,preserveQ001Objectives,enemyPortraitId,claimQ001WorldPhase,validateQ001Round,preserveQ001WorldPhase,cardId,locationInPlay,reservedLocationIds,repairLocationPool,placementIssue,keyId,questId,locationId,body,pos,active,raider,awardRaiderKey,captureRaiders,reconcileDefeats,armoryEligibility,openArmory,markReveal,metadata,constrainKeyResources,preserve};
 });
