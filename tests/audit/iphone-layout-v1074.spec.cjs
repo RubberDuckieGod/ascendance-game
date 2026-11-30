@@ -244,7 +244,7 @@ test('Phone status inspection: tap each Hero and Enemy condition for its authore
   await hero.getByRole('button',{name:'Read status: Guarded',exact:true}).tap();await expect(modal).toContainText('Current applied duration');await expect(modal).toContainText('Until the end of your next turn.');await modal.getByRole('button',{name:'Close',exact:true}).click();
   await page.locator('#phoneEnemies1074').getByRole('button',{name:'Read status: Bleeding',exact:true}).tap();await expect(modal.locator('h2')).toHaveText('Bleeding');await expect(modal).toContainText('Goblin Raider');await expect(modal).toContainText('start of your activation');await modal.getByRole('button',{name:'Close',exact:true}).click();
   await expect(page.locator('#enemyPanel')).toBeHidden();expect(await page.evaluate(snapshot)).toEqual(before);
-  expect(await page.evaluate(()=>ascStatusRules33627.definitions.rows.every(r=>{const x=ascStatusInfo1081.lookup(r['Status ID']);return x.known&&x.name===r.Name&&!!x.effect&&!!x.duration&&!!x.removal}))).toBe(true);
+  expect(await page.evaluate(()=>ascStatusInfo1081.catalog().length===103&&ascStatusInfo1081.catalog().every(r=>{const x=ascStatusInfo1081.lookup(r['Status ID']);return x.known&&x.name===r.Name&&!!x.effect&&!!x.duration&&!!x.removal}))).toBe(true);
   expect(page.phoneErrors1074).toEqual([]);
  }finally{await context.close()}
 });
