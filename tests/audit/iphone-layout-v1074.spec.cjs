@@ -23,6 +23,9 @@ function seed(options={}){
  const names=['Forest Path','Fallen Watchtower','Ancient Ruins','Sunlit Crossing','Stone Bridge','Hilltop Camp'];g.tiles={};for(let x=0;x<6;x++)g.tiles[x+',0']={...structuredClone(base),name:names[x],edges:{W:x>0,E:x<5}};
  g.round=3;g.phase='Hero Phase';g.activeHero=actor;g.actions=3;g.conditions=[];g.hero={x:2,y:0};
  for(const h of party){const b=ascStatusRules33627.body(g,h),x=options.positions?.[h]??({Lyra:0,Aldric:2,Seraphine:0,Mira:5}[h]||0);Object.assign(b,{actions:3,conditions:h==='Mira'?['Guarded']:[],stealth:false});if(h==='Aldric')g.hero={x,y:0};else Object.assign(b,{x,y:0});}
+ if(options.potion){
+  const b=ascStatusRules33627.body(g,actor);b.hp=1;b.actions=options.actorActions??2;g.inventory[actor]=[{kind:'loot',id:options.potion,key:'loot:'+options.potion,qty:2}];
+ }
  const source=[...g.lyraHand,...g.lyraDeck,...g.lyraDiscard];g.lyraHand=['Backstab','Smoke Bomb','Shadowstep'].map(name=>source.find(c=>c.name===name));g.lyraDeck=source.filter(c=>!g.lyraHand.includes(c));g.lyraDiscard=[];
  for(const spec of options.enemies||[{id:'E001',key:'0,0'},{id:'E002',key:'0,0'},{id:'E005',key:'5,0'}]){const en=encounterEnemy320(spec.id);en.enemyUid1074='phone-'+spec.id;g.tiles[spec.key].enemies.push(en)}
  if(options.quest==='Q002'){
@@ -255,5 +258,29 @@ test('Q002 two phones: Wagon movement and Action payment synchronize and the las
    expect(await page.evaluate(()=>g.campaign.history.filter(x=>x.quest==='Q002'&&x.outcome==='Completed').length)).toBe(1);
    expect(await page.evaluate(()=>Object.values(g.campaign.questRewardReceipts33622||{}).filter(r=>r.quest==='Q002').length)).toBe(1);
   }
+ }finally{await room.close()}
+});
+
+test('Healing potion solo: using one potion pays one Action and consumes one copy',async({browser})=>{
+ const {context,page}=await open(browser,{width:390,height:844});
+ try{
+  await page.evaluate(seed,{party:['Lyra'],enemies:[],potion:'LT002',actorActions:2});await ready(page);
+  const out=await page.evaluate(()=>window.useConsumable('Lyra','loot:LT002'));
+  expect(out?.error).toBeUndefined();
+  await expect.poll(()=>page.evaluate(()=>({hp:g.lyra.hp,actions:g.lyra.actions,qty:g.inventory.Lyra.find(r=>r.id==='LT002')?.qty||0}))).toEqual({hp:5,actions:1,qty:1});
+ }finally{await context.close()}
+});
+test('Healing potion multiplayer: payment, recovery and consumption agree on both phones; last AP ends turn',async({browser})=>{
+ const room=await twoClients(browser,{party:['Lyra','Aldric'],enemies:[],potion:'LT001',actorActions:1});
+ try{
+  const [owner,peer]=room.pages;
+  const denied=await peer.evaluate(()=>window.useConsumable('Aldric','loot:LT002'));
+  await owner.evaluate(()=>window.useConsumable('Lyra','loot:LT001'));
+  for(const page of room.pages){
+   await expect.poll(()=>page.evaluate(()=>({hp:g.lyra.hp,actions:ascRoomTurn33618.state()?.actions?.Lyra,qty:g.inventory.Lyra.find(r=>r.id==='LT001')?.qty||0}))).toEqual({hp:3,actions:0,qty:1});
+   await expect(page.locator('#phonePartyTurn1079 [data-party-turn-hero="Lyra"]')).toContainText('Done · 0 AP');
+  }
+  await owner.evaluate(()=>window.useConsumable('Lyra','loot:LT001'));
+  for(const page of room.pages)await expect.poll(()=>page.evaluate(()=>({hp:g.lyra.hp,qty:g.inventory.Lyra.find(r=>r.id==='LT001')?.qty||0}))).toEqual({hp:3,qty:1});
  }finally{await room.close()}
 });
