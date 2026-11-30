@@ -489,6 +489,43 @@ function failedQuestResetResolution3302(state,t,fromRound){
    String(last.outcome||'')==='Failed' && c.downtime===true && !!q && q===lastQ;
 }
 
+function validateMarkedFailedReset1061(before,next){
+ if(!scoutKit1061.enabled(before))return null;
+ const a=before.campaign,b=next.campaign,quest=a.currentQuest,day=a.day;
+ const badIdentity='A failed Quest reset must end the active attempt in the same campaign.';
+ if(a.downtime===true||a.questStatus?.[quest]!=='Available'||a.afterQuestExplore32920?.active===true||
+    b.currentQuest!==quest||b.activeEvent!==a.activeEvent||b.instanceId32537!==a.instanceId32537||
+    b.lastQuestOutcome.day!==day||b.day!==day+1||b.questStatus?.[quest]!=='Available')return badIdentity;
+ const history=a.history||[];
+ if(!Array.isArray(b.history)||b.history.length!==history.length+1||!isDeepStrictEqual(b.history.slice(0,-1),history))return badIdentity;
+ const result=b.history.at(-1);
+ if(!result||result.event!==a.activeEvent||result.quest!==quest||result.outcome!=='Failed'||result.day!==day)return badIdentity;
+ const start=next.tiles?.['0,0'];
+ if(Object.keys(next.tiles||{}).length!==1||start?.id!=='L000'||start.enemies?.length)return 'A failed Quest reset needs its clean authored opening board.';
+ const roster=party3300(before),defeated=hero=>heroDefeated3300(before,hero)||
+  heroDefeated3300(next,hero)&&['Downed','Lost'].includes(b.heroFates?.[hero]?.status);
+ if(roster.length&&roster.every(defeated))return null;
+ const enemies=Object.values(before.tiles||{}).flatMap(tile=>tile.enemies||[]).filter(enemy=>enemy.hp>0).length;
+ if(quest==='Q003'){
+  const tower=Object.entries(before.tiles||{}).find(([,tile])=>tile.id==='L017');
+  if(a.q003?.watchtowerRevealed&&!a.q003.resolved&&tower&&a.q003.emptyRounds===2){
+   const wasGuarded=roster.some(hero=>{
+    const position=statusRules33627.position(before,hero);
+    return !defeated(hero)&&position&&`${position.x},${position.y}`===tower[0];
+   });
+   // Enemy effects and reactions can move a survivor before the World Phase check.
+   if(!wasGuarded||enemies>0)return null;
+  }
+ }else if(quest==='Q002'){
+  const wagons=a.q002?.wagons||[];
+  const lostBoth=wagons.length===2&&wagons.every(wagon=>wagon.destroyed===true);
+  const vulnerable=wagon=>!wagon.rescued&&!wagon.destroyed&&before.tiles?.[`${wagon.x},${wagon.y}`]&&
+   Number.isInteger(wagon.supply)&&wagon.supply>0&&wagon.supply<=enemies;
+  if(a.q002?.caravanRevealed&&!a.q002.resolved&&(lostBoth||wagons.some(vulnerable)))return null;
+ }
+ return 'The active Quest has no matching defeat or objective failure.';
+}
+
 // ===== 3.30.1 ROOM-AUTHORITATIVE SHARED COMBAT LEDGER =====
 // Clients still calculate card text during this migration stage, but changes to shared Enemy
 // state are committed as additive room commands. Whole-game snapshots cannot resurrect,
@@ -1480,6 +1517,7 @@ function commitQuestTransition33626(r,rn,ws,cmd){
  const setupStash=clone3301(prepared.state.game.campaign.partyStash1061);
  const state=mergeCanonicalDowntime33622(r,prepared.state),next=state.game;
  const reconnaissance=applyReconnaissance1061(g,next);if(reconnaissance.error)return reconnaissance;
+ if(!reconnaissance.consumed)resetMarkedLocationPool1061(next);
  next.campaign.repPerks3360=setupPerks;
  if(setupStash)next.campaign.partyStash1061=setupStash;
  if(setupWounds)next.campaign.wound1062=setupWounds;else delete next.campaign.wound1062;
@@ -1626,6 +1664,11 @@ function preserveMarkedLocationPool3305(current,next){
  // Phase workers can resolve the board with a projected Location Deck.
  next.pool=clone3301(current.pool||[]);
  next.explorationDiscard3304=clone3301(current.explorationDiscard3304||[]);
+}
+function resetMarkedLocationPool1061(game,authority=game){
+ if(!scoutKit1061.enabled(authority))return;
+ game.pool=masterworksReconSetup1061.freshPool(authority.campaign.currentQuest);
+ game.explorationDiscard3304=[];
 }
 function firstNValidPool3305(g,valid,n=2){const out=[];for(const t of (g.pool||[])){if(valid.has(exploreCardKey3305(t))){out.push(t);if(out.length>=n)break}}return out}
 function drawLocation3305(r,hero,cmd,claim){
@@ -2026,6 +2069,7 @@ wss.on('connection',ws=>{
      // 3.25.29: explicit New Game is authoritative. Never restore an older persisted snapshot into it.
      r.latestState=m.data;
      if(r.latestState.game?.campaign)delete r.latestState.game.campaign[masterworksRecon1061.key];
+     resetMarkedLocationPool1061(r.latestState.game);
      masterworksForge1061.preserve(null,r.latestState.game);
      delete r.latestState.game[tomeExplore1061.key];
      delete r.latestState.game[compassExplore1061.key];
@@ -2404,6 +2448,7 @@ wss.on('connection',ws=>{
       send(ws,{type:'PARTY_DEBUG',room:rn,from:'SERVER',data:{stage:'AUTHORITATIVE_START_STATE_ACCEPTED',players:roles,revision:r.revision,openingEnemies:snap.game?.tiles?.['0,0']?.enemies?.length??null}});
     }
     if(!r.adventureStarted&&r.latestState?.game?.enemyRules1074?.q030?.setup&&!r.latestState.game.enemyRules1074.q030.setup.finalized)enemyWorld1074.q030Setup(r.latestState.game,{fresh:true,finalize:true});
+    if(!r.adventureStarted)resetMarkedLocationPool1061(r.latestState?.game);
     r.adventureStarted=true;
     if(r.latestState&&typeof r.latestState==='object'){r.latestState.adventureStarted32723=true;ensureEnemyIds3301(r.latestState.game,r);if(!r.turnAuthority3300)r.turnAuthority3300=buildTurnAuthority3300(r);applyTurnAuthorityToGame3300(r);saveRoomState(rn,r.latestState)}
     for(const peer of live){send(peer,{type:'PARTY_DEBUG',room:rn,from:'SERVER',data:{stage:'ADVENTURE_START_SENDING',to:peer.role,revision:r.revision}});send(peer,{type:'ADVENTURE_START',room:rn,from:'SERVER',revision:r.revision,data:{started:true,game:r.latestState,heroes:[...roles]}})}
@@ -2941,6 +2986,8 @@ wss.on('connection',ws=>{
    const phaseJobErr3320=validatePhaseJobResult3320(r,m,state);if(phaseJobErr3320){send(ws,{type:'ROUND_RESOLVE_REJECTED',room:rn,from:'SERVER',data:{reason:phaseJobErr3320,turn:turnPublic3300(r),phaseJob:phaseJobPublic3320(r)}});return}
    const failedQuestReset3302=failedQuestResetResolution3302(state,t,m.data?.fromRound);
    const priorGame=gameFromRoom3300(r);
+   const failedResetError=failedQuestReset3302?validateMarkedFailedReset1061(priorGame,resolvedGame):null;
+   if(failedResetError){send(ws,{type:'ROUND_RESOLVE_REJECTED',room:rn,from:'SERVER',data:{reason:failedResetError,turn:turnPublic3300(r)}});return}
    const phaseErr3311=validateRoundResult3311(r,state,t,failedQuestReset3302)||enemyPhaseSource1074(priorGame,state.game,failedQuestReset3302)||equipmentInstances1061.validateTransition(priorGame,state.game)||(!failedQuestReset3302&&locationQuest33627.validateQ001Round(priorGame,state.game,t.round))||(!failedQuestReset3302&&locationQuest33627.validateQ002Round(priorGame,state.game))||(!failedQuestReset3302&&battlefield1071.validatePhaseBones(priorGame,state.game));if(phaseErr3311){send(ws,{type:'ROUND_RESOLVE_REJECTED',room:rn,from:'SERVER',data:{reason:phaseErr3311,turn:turnPublic3300(r)}});return}
    const defeatedAftermath=closedDefeatedAftermath1061(r,priorGame,state,t.round);
    if((Number(resolvedGame.round||0)<Number(t.round||0)&&!failedQuestReset3302)||!defeatedAftermath&&['World Phase','End Phase'].includes(resolvedPhase)){
@@ -2948,6 +2995,7 @@ wss.on('connection',ws=>{
    }
    if(defeatedAftermath)resolvedGame.phase='Hero Phase';
    if(failedQuestReset3302){
+     resetMarkedLocationPool1061(resolvedGame,priorGame);
      ensureCombatStore3301(r);r.processedCombat3301.clear();r.enemyTombstones3301.clear();r.combatSeq3301=Number(r.combatSeq3301||0)+1;
      debugEvent('ROOM_QUEST_FAILURE_RESET_ACCEPTED_3302',{room:rn,fromRound:Number(t.round||0),toRound:Number(resolvedGame.round||0),quest:resolvedGame.campaign?.currentQuest||null});
    }

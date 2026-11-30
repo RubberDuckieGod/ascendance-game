@@ -19,6 +19,18 @@ function samePool(quest,ids){
  return Array.isArray(ids)&&Array.isArray(expected)&&ids.length===expected.length&&new Set(ids).size===expected.length&&ids.every(id=>expected.includes(id));
 }
 
+function shuffledPoolIds(quest){
+ const ids=poolIds[quest].slice();
+ for(let index=ids.length-1;index>0;index--){
+  const target=randomInt(index+1);[ids[index],ids[target]]=[ids[target],ids[index]];
+ }
+ return ids;
+}
+
+function freshPool(quest){
+ return Object.hasOwn(poolIds,quest)?shuffledPoolIds(quest).map(id=>copy(locations[id])):null;
+}
+
 function canPlace(next,tile){
  const start=next.tiles?.['0,0'];
  if(!start||required[next.campaign.currentQuest]?.includes(tile.id))return false;
@@ -34,10 +46,7 @@ function build(game,quest,reservation){
  if(carry.error)return carry;
  if(reservation&&(!samePool(quest,reservation.poolIds)||typeof reservation.setupId!=='string'))return error;
 
- const ids=reservation?reservation.poolIds.slice():poolIds[quest].slice();
- if(!reservation)for(let index=ids.length-1;index>0;index--){
-  const target=randomInt(index+1);[ids[index],ids[target]]=[ids[target],ids[index]];
- }
+ const ids=reservation?reservation.poolIds.slice():shuffledPoolIds(quest);
  const setup=copy(game);
  setup.campaign.currentQuest=quest;
  setup.campaign.downtime=false;
@@ -63,4 +72,4 @@ function build(game,quest,reservation){
  return {setup,setupId,reorderable:true,canPlace,privateSetup:{setupId,poolIds:ids}};
 }
 
-module.exports={supported,samePool,build};
+module.exports={supported,samePool,freshPool,build};

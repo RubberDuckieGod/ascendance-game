@@ -5,6 +5,7 @@ const path=require('node:path');
 const net=require('node:net');
 const {spawn}=require('node:child_process');
 const {once}=require('node:events');
+const {poolIds,locations}=require('../../server/masterworks-recon-locations-1061.json');
 
 async function isolatedServer(){
  const dir=fs.mkdtempSync(path.join(tmpdir(),'asc-masterworks-prep-'));
@@ -59,6 +60,155 @@ async function join(page,code,hero){
  await page.evaluate(({code,hero})=>{lobbySetMultiplayerControls('remote',code,hero);mpFreshNewGame32529=false;mpConnect()},{code,hero});
  await page.waitForFunction(()=>mpJoinReady&&mpSocket?.readyState===WebSocket.OPEN&&document.body.dataset.ascAdventureActive==='1'&&g.campaign.masterworksDowntime1061===true);
 }
+
+function expectAuthoredPool(game,quest){
+ expect(game.pool.map(tile=>tile.id).sort()).toEqual(poolIds[quest].slice().sort());
+ for(const tile of game.pool)expect(tile).toEqual(locations[tile.id]);
+ expect(game.explorationDiscard3304).toEqual([]);
+}
+
+test('Marked Location pool: real Q002 New Game and Start Adventure both use the authored server deck',async({browser})=>{
+ test.setTimeout(90000);
+ const server=await isolatedServer(),context=await browser.newContext(),code=`MWPOOLINIT${Date.now()}`;
+ const file=path.join(server.dir,code+'.json');
+ try{
+  const page=await context.newPage();await load(page,server);
+  await page.evaluate(()=>{
+   window.poolSetupCommands=[];
+   const send=WebSocket.prototype.send;
+   WebSocket.prototype.send=function(raw){
+    const message=JSON.parse(raw);
+    const target=message.type==='NEW_GAME_JOIN'?message.data?.game:message.type==='START_ADVENTURE'?message.data?.authoritativeGame?.game:null;
+    if(target){
+     poolSetupCommands.push(message.type);
+     target.pool=[{id:'L001',name:'Client-proposed Location'}];
+     target.explorationDiscard3304=[{id:'L047'}];
+     return send.call(this,JSON.stringify(message));
+    }
+    return send.apply(this,arguments);
+   };
+  });
+  await page.locator('#playerName32714').fill('Location Pool Test');
+  await page.getByRole('button',{name:'Enter Ascendance'}).click();
+  await page.getByRole('button',{name:/New Game Begin a new campaign/i}).click();
+  await page.getByRole('checkbox',{name:'Masterworks & Downtime playtest'}).check();
+  await page.locator('#lobbyScenario').selectOption('Q002');
+  await page.getByRole('dialog').getByRole('button',{name:'Back',exact:true}).click();
+  await page.locator('#lobbyNewMode').selectOption('remote');
+  await page.locator('#lobbyNewRoom').fill(code);
+  await page.locator('.heroSetupBar3299 .heroStart3299').click();
+  await page.waitForFunction(()=>mpJoinReady&&mpConnected());
+  expectAuthoredPool(JSON.parse(fs.readFileSync(file,'utf8')).state.game,'Q002');
+  await page.evaluate(()=>mpSend('LOBBY_READY',{ready:true}));
+  await page.waitForFunction(()=>ascendancePartyLobby32759().players.some(player=>player.hero===mpRole&&player.ready));
+  await page.evaluate(()=>partyStart32716());
+  await page.waitForFunction(()=>document.body.dataset.ascAdventureActive==='1'&&g.campaign.currentQuest==='Q002');
+  expect(await page.evaluate(()=>poolSetupCommands)).toEqual(['NEW_GAME_JOIN','START_ADVENTURE']);
+  expectAuthoredPool(JSON.parse(fs.readFileSync(file,'utf8')).state.game,'Q002');
+ }finally{await context.close();await server.close()}
+});
+
+test('Marked Location pool: ordinary Q003 Begin Quest ignores the submitted deck without Reconnaissance',async({browser})=>{
+ test.setTimeout(90000);
+ const server=await isolatedServer(),context=await browser.newContext(),code=`MWPOOLBEGIN${Date.now()}`;
+ const file=path.join(server.dir,code+'.json');
+ try{
+  const page=await context.newPage();await load(page,server);
+  const save=await page.evaluate(()=>{
+   init('Q002',['Aldric']);
+   Object.assign(g.campaign,{instanceId32537:'marked-pool-transition',masterworksDowntime1061:true,downtime:true,day:2,
+    lastQuestOutcome:{quest:'Q002',outcome:'Completed',day:1},history:[{quest:'Q002',event:'WE001',outcome:'Completed',day:1}],
+    afterQuestExplore32920:{active:false,quest:'Q002'},afterQuestExploreDismissed32920:{Q002:true}});
+   g.campaign.questStatus.Q002='Completed';g.campaign.questStatus.Q003='Available';
+   g.explorationDiscard3304=[g.pool.pop()];
+   lobbyClose();render();
+   const state=serializableGameState();state.adventureStarted32723=true;state.game.adventureStarted32723=true;return state;
+  });
+  fs.writeFileSync(file,JSON.stringify({room:code,state:save}));
+  await join(page,code,'Aldric');
+  await page.evaluate(()=>{
+   window.markedPoolBeginSent=false;
+   const send=WebSocket.prototype.send;
+   WebSocket.prototype.send=function(raw){
+    const message=JSON.parse(raw);
+    if(message.type==='QUEST_TRANSITION_33626'&&message.data?.state?.game){
+     window.markedPoolBeginSent=true;
+     message.data.state.game.pool=[{id:'L001',name:'Client-proposed Location'}];
+     message.data.state.game.explorationDiscard3304=[{id:'L017'}];
+     return send.call(this,JSON.stringify(message));
+    }
+    return send.apply(this,arguments);
+   };
+   startCampaignQuest('Q003');
+  });
+  await page.waitForFunction(()=>window.ascQuestTransition33626.result(),null,{timeout:15000});
+  expect(await page.evaluate(()=>({sent:markedPoolBeginSent,result:ascQuestTransition33626.result()}))).toMatchObject({sent:true,result:{accepted:true}});
+  const game=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+  expect(game.campaign.currentQuest).toBe('Q003');
+  expect(game.round).toBe(1);
+  expectAuthoredPool(game,'Q003');
+ }finally{await context.close();await server.close()}
+});
+
+for(const [quest,objective] of [['Q002','Wagon'],['Q003','Watchtower']])test(`Marked Location pool: real ${quest} ${objective} failure rejects another campaign and seeds the retry on the server`,async({browser})=>{
+ test.setTimeout(90000);
+ const server=await isolatedServer(),context=await browser.newContext(),code=`MWPOOLRETRY${Date.now()}`;
+ const file=path.join(server.dir,code+'.json');
+ try{
+  const page=await context.newPage();page.on('dialog',dialog=>dialog.dismiss());await load(page,server);
+  const save=await page.evaluate(quest=>{
+   init(quest,['Aldric']);
+   Object.assign(g.campaign,{instanceId32537:'marked-pool-retry',masterworksDowntime1061:true,day:1,history:[]});
+   const id=quest==='Q002'?'L047':'L017';
+   const objective=g.pool.splice(g.pool.findIndex(tile=>tile.id===id),1)[0];
+   g.tiles['1,0']={...objective,revealed:true,enemies:quest==='Q002'?[enemy('Raider')]:[]};
+   g.tiles['0,0'].enemies=[];
+   if(quest==='Q002'){
+    g.campaign.q002.caravanRevealed=true;
+    g.campaign.q002.wagons=[{id:1,x:1,y:0,supply:1,rescued:false,destroyed:false},{id:2,x:1,y:0,supply:4,rescued:false,destroyed:false}];
+   }else g.campaign.q003={watchtowerRevealed:true,spawned:true,beaconLit:false,emptyRounds:2,resolved:false};
+   g.explorationDiscard3304=[g.pool.pop()];g.round=3;
+   lobbyClose();render();
+   const state=serializableGameState();state.adventureStarted32723=true;state.game.adventureStarted32723=true;return state;
+  },quest);
+  fs.writeFileSync(file,JSON.stringify({room:code,state:save}));
+  await join(page,code,'Aldric');
+  await page.evaluate(()=>{
+   window.markedRetryPackets=[];
+   const receive=mpHandleMessage;
+   mpHandleMessage=function(message){
+    if(/^ROUND_RESOLVE_(ACK|REJECTED)$/.test(message.type))markedRetryPackets.push({type:message.type,reason:message.data?.reason});
+    return receive.apply(this,arguments);
+   };
+   const send=WebSocket.prototype.send;
+   WebSocket.prototype.send=function(raw){
+    const message=JSON.parse(raw);
+    const state=message.type==='ROUND_RESOLVE_RESULT'?message.data.state.game:null;
+    if(state?.campaign.lastQuestOutcome?.outcome==='Failed'){
+     state.pool=[];state.explorationDiscard3304=[{id:'L017'}];
+     const wrong=structuredClone(message);
+     wrong.data.state.game.campaign.instanceId32537='another-campaign';
+     send.call(this,JSON.stringify(wrong));
+     return send.call(this,JSON.stringify(message));
+    }
+    return send.apply(this,arguments);
+   };
+   ascRoomTurn33618.claim();
+  });
+  await page.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Aldric');
+  await page.getByRole('button',{name:'Pass / Hold Actions',exact:true}).click();
+  await page.waitForFunction(()=>markedRetryPackets.some(packet=>packet.type==='ROUND_RESOLVE_ACK')&&g.round===1&&g.campaign.downtime);
+  expect(await page.evaluate(()=>markedRetryPackets)).toEqual([
+   {type:'ROUND_RESOLVE_REJECTED',reason:'A failed Quest reset must end the active attempt in the same campaign.'},
+   {type:'ROUND_RESOLVE_ACK',reason:undefined},
+  ]);
+  const game=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+  expect(game.campaign.lastQuestOutcome).toEqual({quest,outcome:'Failed',day:1});
+  expect(game.campaign.day).toBe(2);
+  expect(Object.keys(game.tiles)).toEqual(['0,0']);
+  expectAuthoredPool(game,quest);
+ }finally{await context.close();await server.close()}
+});
 
 for(const quest of ['Q002','Q003'])test(`${quest} marked room phase worker preserves the authoritative Location pool when submitting an empty projection`,async({browser})=>{
  test.setTimeout(90000);
