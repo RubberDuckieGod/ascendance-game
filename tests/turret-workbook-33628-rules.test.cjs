@@ -22,10 +22,22 @@ test('Emergency Repair restores exactly 2 Construct Health, caps maximum, and va
 test('Emergency Repair also heals a chosen Hero without needing a Turret',()=>{
  const g=game(),b=g.heroRuntimeStates.Mira;b.hand=[{id:'H010-011',uid:'repair'}];assert.equal(R.playCard(g,'Mira',{cardId:'H010-011',cardUid:'repair',targetHero:'Aldric'}).heal,2);assert.equal(g.hp,7);
 });
-test('Turret encounter expiry and canonical snapshots preserve its removal and fired receipt',()=>{
- const g=game();g.activeEncounter320={token:'one'};const out=R.playCard(g,'Mira',deploy);R.fireTurret(g,'Mira',{pieceId:out.pieceId,enemyId:'enemy'});const stale=structuredClone(g);
- R.preserveCanonical(g,stale);assert.ok(R.fireTurret(stale,'Mira',{pieceId:out.pieceId,enemyId:'enemy'}).error);
- g.activeEncounter320=null;R.reconcile(g);R.preserveCanonical(g,stale);assert.equal(stale.heroCreatedPieces3294.filter(p=>p.type==='turret').length,0);assert.equal(stale.heroRuntimeStates.Mira.turret,undefined);
+test('Turret survives encounter closure, and a stale save preserves its fired receipt or defeat',()=>{
+ const g=game();
+ g.activeEncounter320={token:'one'};
+ const out=R.playCard(g,'Mira',deploy),args={pieceId:out.pieceId,enemyId:'enemy'};
+ assert.equal(R.fireTurret(g,'Mira',args).damage,2);
+ const stale=structuredClone(g);
+ g.activeEncounter320=null;
+ R.reconcile(g);
+ R.preserveCanonical(g,stale);
+ assert.equal(stale.heroRuntimeStates.Mira.turret.pieceId33628,out.pieceId);
+ assert.match(R.fireTurret(stale,'Mira',args).error,/already fired/);
+ g.heroCreatedPieces3294.find(p=>p.id===out.pieceId).hp=0;
+ R.preserveCanonical(g,stale);
+ R.reconcile(stale);
+ assert.equal(stale.heroCreatedPieces3294.length,0);
+ assert.equal(stale.heroRuntimeStates.Mira.turret,undefined);
 });
 
 test('Master Engineer boosts Construct Health and damage until the next distinct Mira activation, including extra turns',()=>{

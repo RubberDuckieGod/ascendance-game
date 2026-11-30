@@ -167,7 +167,11 @@ function action(g,h,op,args={}){
   if(!t?.interaction||t.interactionResolved33621||restriction(t))return {error:'No unlocked interaction is available.'};if((t.enemies||[]).some(e=>e.hp>0)||b.actions<1)return {error:'Interact needs 1 Action and no Engagement.'};b.actions--;t.interactionResolved33621=true;const gold=Math.max(0,Math.min(1000,Number(t.interaction.gold||0)));g.gold=Number(g.gold||0)+gold;return {cost:1,gold};
  }
  if(op==='LOCKPICK'){
+  if(!g.partyHeroes?.includes(h)||g.passedHeroes32521?.[h]||g.campaign?.downtime||g.campaign?.campaignEnded)return {error:'Use a Lockpick Set during your active Hero turn.'};
+  const status=typeof module==='object'&&module.exports?require('./status-rules-33627.js'):globalThis.ascStatusRules33627;
+  const error=status?.actionError(b);if(error)return {error};
   const r=restriction(t);if(!owns(g,h,'LT026'))return {error:'A Lockpick Set is required.'};if(!r)return {error:'No Locked or simple Trap restriction here.'};if((t.enemies||[]).some(e=>e.hp>0))return {error:'Cannot unlock while Engaged.'};
+  if(r.action==='interact'&&(!t.interaction||t.interactionResolved33621))return {error:'No associated Interact is available.'};
   t.lockpickBypassed33621=true;t.locked=false;t.simpleTrap=false;consume(g,h,'LT026');if(r.action==='interact'){t.interactionResolved33621=true;const gold=Math.max(0,Math.min(1000,Number(t.interaction?.gold||0)));g.gold=Number(g.gold||0)+gold;return {interacted:true,gold}}return {search:true};
  }
  return {error:'Unknown mechanics action.'};
