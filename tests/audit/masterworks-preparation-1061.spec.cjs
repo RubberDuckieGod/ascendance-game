@@ -60,6 +60,53 @@ async function join(page,code,hero){
  await page.waitForFunction(()=>mpJoinReady&&mpSocket?.readyState===WebSocket.OPEN&&document.body.dataset.ascAdventureActive==='1'&&g.campaign.masterworksDowntime1061===true);
 }
 
+for(const quest of ['Q002','Q003'])test(`${quest} marked room phase worker preserves the authoritative Location pool when submitting an empty projection`,async({browser})=>{
+ test.setTimeout(90000);
+ const server=await isolatedServer(),contexts=[await browser.newContext(),await browser.newContext()];
+ const code=`MWPHASEPOOL${quest}${Date.now()}`;
+ try{
+  const [a,b]=await Promise.all(contexts.map(context=>context.newPage()));
+  for(const page of [a,b]){page.on('dialog',dialog=>dialog.dismiss());await load(page,server)}
+  const save=await a.evaluate(quest=>{
+   init(quest,['Aldric','Lyra']);g.campaign.masterworksDowntime1061=true;
+   for(const tile of Object.values(g.tiles))tile.enemies=[];
+   const discardAt=g.pool.findIndex(tile=>tile.id==='L001');
+   if(discardAt<0)throw Error('The authored pool did not contain Forest Path.');
+   g.explorationDiscard3304=g.pool.splice(discardAt,1);
+   lobbyClose();render();
+   const state=serializableGameState();state.adventureStarted32723=true;state.game.adventureStarted32723=true;return state;
+  },quest);
+  const file=path.join(server.dir,code+'.json');fs.writeFileSync(file,JSON.stringify({room:code,state:save}));
+  await join(a,code,'Aldric');await join(b,code,'Lyra');
+  for(const page of [a,b])await page.evaluate(()=>{
+   window.markedPhasePoolResults=[];
+   const send=WebSocket.prototype.send;
+   WebSocket.prototype.send=function(raw){
+    const message=JSON.parse(raw);
+    if(message.type==='ROUND_RESOLVE_RESULT'){
+     const state=message.data.state.game;
+     markedPhasePoolResults.push({round:state.round,quest:state.campaign.currentQuest});
+     state.pool=[];state.explorationDiscard3304=[];
+     return send.call(this,JSON.stringify(message));
+    }
+    return send.apply(this,arguments);
+   };
+  });
+  for(const [page,hero] of [[a,'Aldric'],[b,'Lyra']]){
+   await page.evaluate(()=>ascRoomTurn33618.claim());
+   await page.waitForFunction(hero=>ascRoomTurn33618.state()?.turnHero===hero,hero);
+   await page.getByRole('button',{name:'Pass / Hold Actions',exact:true}).click();
+   await page.waitForFunction(hero=>{const turn=ascRoomTurn33618.state();return turn?.passed?.[hero]||turn?.round===2},hero);
+  }
+  for(const page of [a,b])await page.waitForFunction(()=>g.round===2&&g.phase==='Hero Phase');
+  const sent=(await a.evaluate(()=>markedPhasePoolResults)).concat(await b.evaluate(()=>markedPhasePoolResults));
+  expect(sent).toEqual([{round:2,quest}]);
+  const final=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+  expect(final.pool).toEqual(save.game.pool);
+  expect(final.explorationDiscard3304).toEqual(save.game.explorationDiscard3304);
+ }finally{await Promise.allSettled(contexts.map(context=>context.close()));await server.close()}
+});
+
 async function openActivities(page){
  await page.getByRole('button',{name:'Downtime: Shop / Sell / Trade / Craft / Equipment',exact:true}).click();
  await page.locator('#invTabDowntime').click();
