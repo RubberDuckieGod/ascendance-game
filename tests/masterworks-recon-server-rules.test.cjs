@@ -132,3 +132,129 @@ test('room Reconnaissance reserves authored Locations privately and applies one 
   await server?.stop();await fs.rm(dir,{recursive:true,force:true});
  }
 });
+
+const scoutKit=require('../server/scout-kit-explore-1061.js');
+const authored=require('../server/masterworks-recon-locations-1061.json');
+
+test('Scout’s Kit pays for one authenticated Explore, preserves its private first-two choice, and discards the unchosen card', {timeout:25000}, async()=>{
+ const dir=await fs.mkdtemp(path.join(os.tmpdir(),'ascendance-scout-kit-'));
+ const file=path.join(dir,room+'.json'),players=[];
+ let server;
+ try{
+  const game=fixture();
+  game.campaign.currentQuest='Q003';game.campaign.downtime=false;
+  game.tiles={'0,0':structuredClone(authored.locations.L000)};
+  game.pool=['L005','L002','L009','L001','L003','L017','L036','L043'].map(id=>structuredClone(authored.locations[id]));
+  game.inventory.Aldric=[{kind:'loot',id:'LT027',key:'loot:LT027',qty:2}];
+  await fs.writeFile(file,JSON.stringify({state:{game,adventureStarted32723:true}}));
+  server=await launch(dir);
+  const aldric=await connect(server.port,'Aldric'),lyra=await connect(server.port,'Lyra');players.push(aldric,lyra);
+  const turnAt=aldric.send('TURN_COMMAND',{id:'claim',op:'CLAIM_TURN',hero:'Aldric',round:4,questEpoch33626:epoch});
+  const turn=await aldric.wait(turnAt,packet=>packet.type==='TURN_COMMAND_ACK'&&packet.data.id==='claim');
+  assert.equal(turn.data.turn.actions.Aldric,3);
+  const explore=async(player,data,from)=>{
+   const mark=player.send('EXPLORATION_COMMAND',{hero:'Aldric',round:4,questEpoch33626:epoch,...data},from);
+   return player.wait(mark,packet=>packet.data?.id===data.id&&/^EXPLORATION_COMMAND_(ACK|REJECTED)$/.test(packet.type));
+  };
+  const draw={id:'scout-draw',op:'EXPLORE_DRAW',scoutKitKey1061:'loot:LT027',validTileIds:['L043','L036'],origin:{x:5,y:9}};
+  assert.equal((await explore(lyra,draw,'Aldric')).type,'EXPLORATION_COMMAND_REJECTED');
+  const stale=await explore(aldric,{...draw,id:'bad-item',scoutKitKey1061:'loot:LT032'});
+  assert.equal(stale.type,'EXPLORATION_COMMAND_REJECTED');
+  assert.equal((await aldric.state()).data.game.inventory.Aldric[0].qty,2);
+  const offered=await explore(aldric,draw);
+  assert.equal(offered.type,'EXPLORATION_COMMAND_ACK',offered.data.reason);
+  const choice=offered.data.exploration.pendingByHero.Aldric[scoutKit.privateKey];
+  assert.deepEqual(choice.options.map(tile=>tile.id),['L002','L001']);
+  assert.deepEqual(Object.keys(choice),['token','options']);
+  assert.equal(offered.data.turn.actions.Aldric,2);
+  assert.ok(!JSON.stringify(lyra.packets).includes(choice.token));
+  assert.ok(!JSON.stringify(await lyra.state()).includes(scoutKit.privateKey));
+  const peerAt=lyra.send('REQUEST_EXPLORATION_STATE');
+  const peer=await lyra.wait(peerAt,p=>p.type==='EXPLORATION_STATE');
+  assert.equal(peer.data.pendingByHero.Aldric.kind,scoutKit.kind);
+  assert.ok(!Object.hasOwn(peer.data.pendingByHero.Aldric,scoutKit.privateKey));
+  assert.equal((await explore(aldric,draw)).data.duplicate,true);
+  const occupied=await explore(aldric,{id:'direct-bypass',op:'EXPLORE_DIRECT_PLACE',tileId:'L043',x:1,y:0});
+  assert.equal(occupied.type,'EXPLORATION_COMMAND_REJECTED');
+
+  await server.stop();server=await launch(dir);
+  const stranger=await connect(server.port,'Aldric');players.push(stranger);
+  assert.equal(stranger.joined.type,'JOIN_DENIED');
+  const owner=await connect(server.port,'Aldric',aldric.token);players.push(owner);
+  const restoredAt=owner.send('REQUEST_EXPLORATION_STATE');
+  const restored=await owner.wait(restoredAt,p=>p.type==='EXPLORATION_STATE');
+  assert.deepEqual(restored.data.pendingByHero.Aldric[scoutKit.privateKey],choice);
+  const pick={id:'scout-pick',op:'EXPLORE_SCOUT_PICK_1061',scoutToken1061:choice.token,tileId:'L001'};
+  assert.equal((await explore(owner,{...pick,id:'wrong-pick',tileId:'L043'})).type,'EXPLORATION_COMMAND_REJECTED');
+  const selected=await explore(owner,pick);
+  assert.equal(selected.type,'EXPLORATION_COMMAND_ACK',selected.data.reason);
+  assert.equal(selected.data.result.pending.tile.id,'L001');
+  assert.equal(selected.data.turn.actions.Aldric,2);
+  const prePlace=(await owner.state()).data.game;
+  assert.deepEqual(prePlace.explorationDiscard3304.map(tile=>tile.id),['L002']);
+  assert.deepEqual(prePlace.pool.map(tile=>tile.id),['L003','L017','L036','L043']);
+  assert.deepEqual(prePlace.lootDiscard,['LT027']);
+  assert.equal(prePlace.inventory.Aldric[0].qty,1);
+  assert.equal((await explore(owner,{id:'replace-without-compass',op:'EXPLORE_REPLACE',tileId:'L003',discardOld:true})).type,'EXPLORATION_COMMAND_REJECTED');
+  assert.equal((await explore(owner,{id:'move-before-placement',op:'EXPLORE_DIRECT_PLACE',tileId:'L003',x:1,y:0})).type,'EXPLORATION_COMMAND_REJECTED');
+  const placement=scoutKit.legalPlacements(prePlace,authored.locations.L001,{x:0,y:0})[0];
+  const place={id:'scout-place',op:'EXPLORE_PLACE',tileId:'L001',...placement};
+  assert.equal((await explore(owner,{...place,id:'illegal-place',x:8})).type,'EXPLORATION_COMMAND_REJECTED');
+  const placed=await explore(owner,place);
+  assert.equal(placed.type,'EXPLORATION_COMMAND_ACK',placed.data.reason);
+  assert.equal(placed.data.result.placed.tile.id,'L001');
+  assert.equal(placed.data.turn.actions.Aldric,2);
+  assert.deepEqual((await owner.state()).data.game.pool.map(tile=>tile.id).sort(),['L003','L005','L009','L017','L036','L043']);
+ }finally{
+  for(const player of players)player.socket.terminate();
+  await server?.stop();await fs.rm(dir,{recursive:true,force:true});
+ }
+});
+
+test('Scout’s Kit preserves its copy and Action when two safe draws are unavailable',()=>{
+ const game=fixture(),turn={round:4,actions:{Aldric:1},startSeqByHero:{Aldric:1}};
+ game.campaign.currentQuest='Q002';game.campaign.downtime=false;
+ game.tiles={'0,0':structuredClone(authored.locations.L000)};
+ game.inventory.Aldric=[{kind:'loot',id:'LT027',key:'loot:LT027',qty:1}];
+ for(const ids of [['L013','L003'],['L001','L047','L003']]){
+  game.pool=ids.map(id=>structuredClone(authored.locations[id]));
+  const before=structuredClone(game);
+  assert.ok(scoutKit.start(game,'Aldric',turn,{x:0,y:0},'loot:LT027','owner').error);
+  assert.deepEqual(game,before);
+  assert.equal(turn.actions.Aldric,1);
+ }
+});
+
+test('Leaving with a selected Scout’s Kit Location releases the prompt and returns its held cards', {timeout:25000}, async()=>{
+ const dir=await fs.mkdtemp(path.join(os.tmpdir(),'ascendance-scout-leave-')),players=[];
+ let server;
+ try{
+  const game=fixture(),ids=['L005','L002','L009','L001','L003','L017','L036','L043'];
+  game.campaign.currentQuest='Q003';game.campaign.downtime=false;
+  game.tiles={'0,0':structuredClone(authored.locations.L000)};
+  game.pool=ids.map(id=>structuredClone(authored.locations[id]));
+  game.inventory.Aldric=[{kind:'loot',id:'LT027',key:'loot:LT027',qty:1}];
+  await fs.writeFile(path.join(dir,room+'.json'),JSON.stringify({state:{game,adventureStarted32723:true}}));
+  server=await launch(dir);
+  const owner=await connect(server.port,'Aldric'),peer=await connect(server.port,'Lyra');players.push(owner,peer);
+  async function send(type,data){
+   const mark=owner.send(type,{hero:'Aldric',round:4,questEpoch33626:epoch,...data});
+   const reply=await owner.wait(mark,packet=>packet.type===`${type}_ACK`&&packet.data.id===data.id);
+   return reply.data;
+  }
+  await send('TURN_COMMAND',{id:'claim',op:'CLAIM_TURN'});
+  const drawn=await send('EXPLORATION_COMMAND',{id:'draw',op:'EXPLORE_DRAW',scoutKitKey1061:'loot:LT027'});
+  const {token}=drawn.exploration.pendingByHero.Aldric[scoutKit.privateKey];
+  await send('EXPLORATION_COMMAND',{id:'pick',op:'EXPLORE_SCOUT_PICK_1061',scoutToken1061:token,tileId:'L001'});
+  const leave=owner.send('LEAVE_GAME');
+  await owner.wait(leave,packet=>packet.type==='LEFT_GAME');
+  const state=(await peer.state()).data;
+  assert.deepEqual(state.game.partyHeroes,['Lyra']);
+  assert.deepEqual(state.game.pool.map(tile=>tile.id).sort(),ids.filter(id=>id!=='L002').sort());
+  assert.deepEqual(state.game.explorationDiscard3304.map(tile=>tile.id),['L002']);
+  assert.ok(!Object.hasOwn(state.explorationAuthority3305.pendingByHero,'Aldric'));
+ }finally{
+  for(const player of players)player.socket.terminate();
+  await server?.stop();await fs.rm(dir,{recursive:true,force:true});
+ }
+});

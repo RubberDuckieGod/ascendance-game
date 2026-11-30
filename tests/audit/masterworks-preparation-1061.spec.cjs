@@ -232,3 +232,36 @@ test('Masterworks room shows its remote Reconnaissance only to the authenticated
   for(const page of [fresh,b])await expect.poll(()=>page.evaluate(()=>({quest:g.campaign.currentQuest,downtime:g.campaign.downtime}))).toEqual({quest:'Q002',downtime:false});
  }finally{await contextA.close();await contextB.close();await server.close()}
 });
+
+test('Masterworks Scout’s Kit opens an owner-only Explore choice and places the selected Location',async({browser})=>{
+ test.slow();
+ const server=await isolatedServer(),contextA=await browser.newContext(),contextB=await browser.newContext();
+ const code=`MWSCOUT${Date.now()}`;
+ try{
+  const a=await contextA.newPage(),b=await contextB.newPage();await load(a,server);await load(b,server);
+  const save=await a.evaluate(()=>{
+   init('Q003',['Aldric','Lyra']);g.campaign.masterworksDowntime1061=true;
+   g.inventory.Aldric.push({id:'LT027',key:'loot:LT027',kind:'loot',qty:1});
+   g.pool=['L005','L002','L009','L001','L003','L017','L036','L043'].map(id=>g.pool.find(tile=>tile.id===id));
+   lobbyClose();render();
+   const state=serializableGameState();state.adventureStarted32723=true;state.game.adventureStarted32723=true;return state;
+  });
+  fs.writeFileSync(path.join(server.dir,code+'.json'),JSON.stringify({room:code,state:save}));
+  await join(a,code,'Aldric');await join(b,code,'Lyra');
+  await a.evaluate(()=>mpSend('TURN_COMMAND',{id:'claim-for-scouting',op:'CLAIM_TURN',hero:'Aldric',round:g.round}));
+  await a.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Aldric');
+  const used=await a.evaluate(()=>useConsumable('Aldric','loot:LT027'));
+  expect(used).toBe(true);
+  const offer=a.locator('#locDraw');
+  await expect(offer).toContainText('Scout’s Kit',{timeout:20000});
+  expect(await offer.locator('#placements button').allTextContents()).toEqual([
+   `Choose ${authoredRecon.locations.L002.name}`,`Choose ${authoredRecon.locations.L001.name}`,
+  ]);
+  await expect(b.locator('#locDraw')).toBeHidden();
+  await offer.getByRole('button',{name:`Choose ${authoredRecon.locations.L001.name}`}).click();
+  const place=offer.getByRole('button',{name:/^Place /}).first();
+  await expect(place).toBeVisible({timeout:20000});
+  await place.click();
+  await expect.poll(()=>a.evaluate(()=>({selected:Object.values(g.tiles).some(t=>t.id==='L001'),actions:g.actions,hasKit:g.inventory.Aldric.some(row=>row.id==='LT027'),discard:g.explorationDiscard3304?.map(tile=>tile.id)})),{timeout:20000}).toEqual({selected:true,actions:2,hasKit:false,discard:['L002']});
+ }finally{await contextA.close();await contextB.close();await server.close()}
+});
