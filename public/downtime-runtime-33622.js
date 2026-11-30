@@ -340,8 +340,8 @@ function renderPreparation(card,hero,allowed,disabled){
  renderSalvaging(container,hero,selection,disabled);
 }
 function renderForge(card,hero,allowed,disabled){
- for(const group of card.querySelectorAll('[data-masterworks-forge]'))group.remove();
  if(!allowed||!forge()||!preparationEnabled()||G()?.campaign?.downtime!==true)return;
+ for(const group of card.querySelectorAll('[data-masterworks-forge]'))group.remove();
  const catalog=window.ascMasterworksCatalog1061,token=preparation().token(G());
  let selection=selections.get(hero);
  if(selection?.token!==token){selection={token};selections.set(hero,selection)}

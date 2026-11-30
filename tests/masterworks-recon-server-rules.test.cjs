@@ -499,9 +499,11 @@ test('Battlefield Assessment commits its exact Aldric card and normal Reveal fro
   assert.ok(placed.ok,placed.reason);assert.equal(placed.turn.actions.Aldric,0);
   await delay(40);
   assert.equal((await restored.state()).data.game.roomAuthority3300.turnHero,'Aldric');
+  const beforeReveal=restored.packets.length;
   const revealed=await explore(restored,{id:'reveal-assessment',op:'REVEAL_RESOLVE',tileKey:`${placement.x},${placement.y}`});
   assert.ok(revealed.ok,revealed.reason);
   assert.deepEqual(revealed.exploration.tomeOffers1061,[]);
+  await restored.wait(beforeReveal,packet=>packet.type==='TURN_STATE'&&packet.data.passed?.Aldric===true);
   const final=(await restored.state()).data.game;
   assert.ok(Object.values(final.tiles).some(tile=>tile.id==='L002'&&tile.revealResolved));
   assert.equal(final.passedHeroes32521.Aldric,true);
