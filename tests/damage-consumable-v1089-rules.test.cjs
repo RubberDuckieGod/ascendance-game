@@ -21,12 +21,14 @@ function use(g,itemId,args={}){
 test('lethal consumables spend their Action and item and record one defeat',()=>{
  for(const id of ['LT016','LT019','LT020']){
   const {g}=fixture(id);
+  g.lootDiscard=['LT015'];
   const result=use(g,id);
   assert.equal(result.killed,true);
   assert.equal(result.damage,2);
   assert.equal(result.cost,1);
   assert.equal(g.actions,0);
   assert.deepEqual(g.inventory.Aldric,[]);
+  assert.deepEqual(g.lootDiscard,['LT015',id]);
   assert.deepEqual(g.tiles['0,0'].enemies,[]);
   assert.equal(g.heroKills3259.Aldric,1);
   const committed=structuredClone(g);
@@ -127,6 +129,7 @@ test('Master Engineer can waive the Action cost once',()=>{
  assert.equal(result.cost,0);
  assert.equal(g.freeConsumable32526,false);
  assert.equal(g.inventory.Aldric[0].qty,1);
+ assert.deepEqual(g.lootDiscard,['LT019']);
  const committed=structuredClone(g);
  assert.ok(use(g,'LT019').error);
  assert.deepEqual(g,committed);

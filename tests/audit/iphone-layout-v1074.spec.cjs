@@ -340,7 +340,7 @@ test('Healing potion solo: using one potion pays one Action and consumes one cop
   await page.evaluate(seed,{party:['Lyra'],enemies:[],potion:'LT002',actorActions:2});await ready(page);
   const out=await page.evaluate(()=>window.useConsumable('Lyra','loot:LT002'));
   expect(out?.error).toBeUndefined();
-  await expect.poll(()=>page.evaluate(()=>({hp:g.lyra.hp,actions:g.lyra.actions,qty:g.inventory.Lyra.find(r=>r.id==='LT002')?.qty||0}))).toEqual({hp:5,actions:1,qty:1});
+  await expect.poll(()=>page.evaluate(()=>({hp:g.lyra.hp,actions:g.lyra.actions,qty:g.inventory.Lyra.find(r=>r.id==='LT002')?.qty||0,discard:g.lootDiscard}))).toEqual({hp:5,actions:1,qty:1,discard:['LT002']});
  }finally{await context.close()}
 });
 test('Healing potion multiplayer: payment, recovery and consumption agree on both phones; last AP ends turn',async({browser})=>{
@@ -348,13 +348,15 @@ test('Healing potion multiplayer: payment, recovery and consumption agree on bot
  try{
   const [owner,peer]=room.pages;
   const denied=await peer.evaluate(()=>window.useConsumable('Aldric','loot:LT002'));
+  expect(denied?.error).toBeTruthy();
+  for(const page of room.pages)expect(await page.evaluate(()=>g.lootDiscard)).toEqual([]);
   await owner.evaluate(()=>window.useConsumable('Lyra','loot:LT001'));
   for(const page of room.pages){
-   await expect.poll(()=>page.evaluate(()=>({hp:g.lyra.hp,actions:ascRoomTurn33618.state()?.actions?.Lyra,qty:g.inventory.Lyra.find(r=>r.id==='LT001')?.qty||0}))).toEqual({hp:3,actions:0,qty:1});
+   await expect.poll(()=>page.evaluate(()=>({hp:g.lyra.hp,actions:ascRoomTurn33618.state()?.actions?.Lyra,qty:g.inventory.Lyra.find(r=>r.id==='LT001')?.qty||0,discard:g.lootDiscard}))).toEqual({hp:3,actions:0,qty:1,discard:['LT001']});
    await expect(page.locator('#phonePartyTurn1079 [data-party-turn-hero="Lyra"]')).toContainText('Done · 0 AP');
   }
   await owner.evaluate(()=>window.useConsumable('Lyra','loot:LT001'));
-  for(const page of room.pages)await expect.poll(()=>page.evaluate(()=>({hp:g.lyra.hp,qty:g.inventory.Lyra.find(r=>r.id==='LT001')?.qty||0}))).toEqual({hp:3,qty:1});
+  for(const page of room.pages)await expect.poll(()=>page.evaluate(()=>({hp:g.lyra.hp,qty:g.inventory.Lyra.find(r=>r.id==='LT001')?.qty||0,discard:g.lootDiscard}))).toEqual({hp:3,qty:1,discard:['LT001']});
  }finally{await room.close()}
 });
 

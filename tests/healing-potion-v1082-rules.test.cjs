@@ -6,13 +6,17 @@ function fixture(id='LT002',actions=2){
 }
 const use=(g,id='LT002',target='Lyra')=>M.action(g,'Lyra','HEALING_POTION_1082',{itemKey:'loot:'+id,targetHero:target,random:()=>0.5});
 test('All three ordinary healing potions cost exactly one general Action and consume one copy',()=>{
- for(const [id,n] of [['LT001',2],['LT002',4],['LT003',6]]){const g=fixture(id);const out=use(g,id);assert.equal(out.cost,1);assert.equal(out.heal,n);assert.equal(g.lyra.hp,1+n);assert.equal(g.lyra.actions,1);assert.equal(g.inventory.Lyra[0].qty,1)}
+ for(const [id,n] of [['LT001',2],['LT002',4],['LT003',6]]){
+  const g=fixture(id);g.lootDiscard=['LT015'];
+  const out=use(g,id);assert.equal(out.cost,1);assert.equal(out.heal,n);assert.equal(g.lyra.hp,1+n);
+  assert.equal(g.lyra.actions,1);assert.equal(g.inventory.Lyra[0].qty,1);assert.deepEqual(g.lootDiscard,['LT015',id]);
+ }
 });
 test('Zero or attack-only AP, a passed Hero, a Stunned Hero and Downtime reject ordinary potion use without changing state',()=>{
  for(const set of [g=>g.lyra.actions=0,g=>g.lyra.attackOnlyActions=2,g=>g.passedHeroes32521.Lyra=true,g=>g.lyra.conditions=['Stunned'],g=>g.campaign.downtime=true]){const g=fixture();set(g);const before=clone(g);assert.ok(use(g).error);assert.deepEqual(g,before)}
 });
 test('Master Engineer permits one explicit free healing potion and consumes its waiver',()=>{
- const g=fixture('LT002',0);g.lyra.freeConsumable32526=true;const out=use(g);assert.equal(out.cost,0);assert.equal(out.free,true);assert.equal(g.lyra.actions,0);assert.equal(g.lyra.freeConsumable32526,false);assert.equal(g.inventory.Lyra[0].qty,1);const before=clone(g);assert.ok(use(g).error);assert.deepEqual(g,before);
+ const g=fixture('LT002',0);g.lyra.freeConsumable32526=true;const out=use(g);assert.equal(out.cost,0);assert.equal(out.free,true);assert.equal(g.lyra.actions,0);assert.equal(g.lyra.freeConsumable32526,false);assert.equal(g.inventory.Lyra[0].qty,1);assert.deepEqual(g.lootDiscard,['LT002']);const before=clone(g);assert.ok(use(g).error);assert.deepEqual(g,before);
 });
 test('Last Action revives a Downed co-located ally without granting another Action',()=>{
  const g=fixture('LT002',1);g.hp=0;g.actions=0;g.campaign.heroFates.Aldric={status:'Downed'};const out=use(g,'LT002','Aldric');assert.equal(out.cost,1);assert.equal(g.lyra.actions,0);assert.equal(g.hp,4);assert.equal(g.actions,0);assert.equal(g.campaign.heroFates.Aldric.status,'Active');

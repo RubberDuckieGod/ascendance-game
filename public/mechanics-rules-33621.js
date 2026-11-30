@@ -14,6 +14,11 @@ const weaponIds33628=new Set(["EQ001","EQ002","EQ003","EQ004","EQ005","EQ006","E
 const equipped=(g,h,id)=>Object.values(g.equipped?.[h]||{}).flat().includes(id)&&!(weaponIds33628.has(id)&&(body(g,h)?.conditions||[]).some(c=>['Disarmed','SE019'].includes(typeof c==='string'?c:c?.name||c?.id)));
 const owns=(g,h,id)=>(g.inventory?.[h]||[]).some(r=>r.id===id&&r.qty>0)||(g.partyQuestItems||[]).includes(id);
 const consume=(g,h,id)=>{const rows=g.inventory?.[h]||[],i=rows.findIndex(r=>r.id===id&&r.qty>0);if(i<0){const q=(g.partyQuestItems||[]).indexOf(id);if(q<0)return false;g.partyQuestItems.splice(q,1);return true}if(--rows[i].qty===0)rows.splice(i,1);return true};
+function discardUsedLoot(g,inventory,index){
+ const row=inventory[index];
+ if(--row.qty===0)inventory.splice(index,1);
+ (g.lootDiscard??=[]).push(row.id);
+}
 const encounter=g=>String((g.mechanics33621?.encounterSerial?`${g.campaign?.currentQuest}:${g.campaign?.day}:${g.mechanics33621.encounterSerial}`:null)||g.activeEncounter320?.token||`${g.campaign?.instanceId32537||''}:${g.campaign?.currentQuest}:${g.campaign?.day}:${g.campaign?.questAttempt||0}`);
 const turn=(g,h)=>`${g.round}:${g.roomAuthority3300?.startSeqByHero?.[h]||g.heroAbilityRuntime3362?.counters?.['turn:'+h]||1}`;
 function orbScenarioKey(g){
@@ -145,7 +150,7 @@ function useHealingPotion1082(g,h,args={}){
  // Consume the explicit Master Engineer waiver once; never infer free use
  // from a missing Action counter, a stale local snapshot or a UI label.
  if(quote.free)b.freeConsumable32526=false;else b.actions-=quote.cost;
- if(--inventory[i].qty===0)inventory.splice(i,1);
+ discardUsedLoot(g,inventory,i);
  let amount=quote.amount;
  const qid=g.campaign?.currentQuest,questNo=Number(String(qid||'').slice(1)),rep=g.campaign?.factionReputation3342||{};
  if(questNo>=37&&questNo<=48&&Number(rep.lanternApothecary||0)>=5){
@@ -193,8 +198,7 @@ function useDamageConsumable1089(g,h,args={}){
  if(!en)return {error:'Choose a living Enemy within this consumable’s range.'};
  const hpBefore=Number(en.hp);
  if(free)b.freeConsumable32526=false;else b.actions-=cost;
- if(--inventory[index].qty===0)inventory.splice(index,1);
- if(item.stunned)(g.lootDiscard??=[]).push(itemId);
+ discardUsedLoot(g,inventory,index);
  const attack={attackerId:h,attackerKind:'hero',isAttack:false,ranged:targetKey!==origin,melee:targetKey===origin,damageType:item.burning?'Fire':'Physical',eventId:args.commandId};
  const {damage,defeated:killed}=item.stunned?{damage:0,defeated:false}:world.damageEnemy(g,en,item.amount,attack);
  const currentTarget=world.find(g,en);

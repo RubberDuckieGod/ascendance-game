@@ -134,8 +134,19 @@ function installConsumables(){
    return;
   }
   if(id==='LT015')return globalThis.ascMechanics33621?.command('SMOKE_BOMB_1061',{itemKey:key},h);
-  if(['LT016','LT017','LT019'].includes(id)){let q=selectEnemy(h,c.name,true);if(!q)return cancel('No legal Enemy target.');if(!spend())return;removeLootRow(h,key);if(id==='LT016'){directEnemy(h,q,2,c.name,'Fire');if(q.en.hp>0)globalThis.addCond?.(q.en,'Burning')}else if(id==='LT017'){globalThis.addCond?.(q.en,'Slowed');q.en.slowedUntilActivation=true}else directEnemy(h,q,2,c.name);finishItem(h,key,c,id==='LT016'?`${q.en.name} suffers 2 damage and gains Burning.`:id==='LT017'?`${q.en.name} gains Slowed until the end of its next activation.`:`${q.en.name} suffers 2 damage.`,true);return}
-  if(['LT018','LT020'].includes(id)){let q=selectEnemy(h,c.name,false);if(!q)return cancel('No legal Enemy target in your Location.');if(!spend())return;removeLootRow(h,key);if(id==='LT018')globalThis.addCond?.(q.en,'Stunned');else directEnemy(h,q,3,c.name);finishItem(h,key,c,id==='LT018'?`${q.en.name} gains Stunned.`:`${q.en.name} suffers 3 damage.`,true);return}
+  if(['LT016','LT019','LT020'].includes(id)){
+   const connected=id!=='LT020',fire=id==='LT016',damage=connected?2:3;
+   const q=selectEnemy(h,c.name,connected);
+   if(!q)return cancel(connected?'No legal Enemy target.':'No legal Enemy target in your Location.');
+   if(!spend()||!removeLootRow(h,key))return;
+   (G().lootDiscard??=[]).push(id);
+   directEnemy(h,q,damage,c.name,fire?'Fire':'');
+   if(fire&&q.en.hp>0)globalThis.addCond?.(q.en,'Burning');
+   finishItem(h,key,c,`${q.en.name} suffers ${damage} damage${fire?' and gains Burning':''}.`,true);
+   return;
+  }
+  if(id==='LT017'){let q=selectEnemy(h,c.name,true);if(!q)return cancel('No legal Enemy target.');if(!spend())return;removeLootRow(h,key);globalThis.addCond?.(q.en,'Slowed');q.en.slowedUntilActivation=true;finishItem(h,key,c,`${q.en.name} gains Slowed until the end of its next activation.`,true);return}
+  if(id==='LT018'){let q=selectEnemy(h,c.name,false);if(!q)return cancel('No legal Enemy target in your Location.');if(!spend())return;removeLootRow(h,key);globalThis.addCond?.(q.en,'Stunned');finishItem(h,key,c,`${q.en.name} gains Stunned.`,true);return}
   if(id==='LT021'||id==='LT022'){let t=curTile(h);if(id==='LT021')t.caltrops=(t.caltrops||0)+1;else t.traps=(t.traps||0)+1;finishItem(h,key,c,`${id==='LT021'?'Caltrops':'Trap'} token placed at ${t.name}.`);return}
   if(id==='LT023'){es(h).ignoreVisibilityThroughRound=G().round;finishItem(h,key,c,'Ignores one Dark or visibility restriction through end of round.');return}
   if(id==='LT024'){if(Number(es(h).ignoreVisibilityThroughRound||-1)<Number(G().round||0))return cancel('Lantern Oil needs an active Torch effect or an extinguishable Burning Location/object.');if(!spend())return;es(h).ignoreVisibilityThroughRound=Number(G().round||0)+1;finishItem(h,key,c,'Extends the Torch effect through the end of the next turn.');return}
