@@ -34,6 +34,7 @@ function seed(options={}){
   const b=runtimeHeroState('Malachar'),all=[...(b.hand||[]),...(b.deck||[]),...(b.discard||[])];
   b.hand=options.malacharCards.map(id=>{const c=all.find(x=>x.id===id);if(!c)throw Error('Malachar card missing: '+id);return c});
   b.deck=all.filter(c=>!b.hand.includes(c));b.discard=[];
+   if(options.heatSinkSpent){b.equipmentLoot33612=b.equipmentLoot33612||{};b.equipmentLoot33612['eq140:round']=g.round;}
   g.tiles['1,0'].id='L017';g.campaign.q003.watchtowerRevealed=true;g.campaign.q003.spawned=true;
  }
 
@@ -268,7 +269,7 @@ test('Q002 two phones: Wagon movement and Action payment synchronize and the las
 const malacharFixture1081={party:['Malachar','Garruk'],positions:{Malachar:1,Garruk:2},enemies:[{id:'E004',key:'1,0',hp:30},{id:'E004',key:'1,0',hp:30},{id:'E002',key:'1,0',hp:30},{id:'E001',key:'5,0',hp:30}]};
 function spellSnapshot1081(){
  const b=runtimeHeroState('Malachar');
- return {hp:b.hp,actions:b.actions,bonus:Number(b.nextAttackBonus||0),volatile:!!b.volatileAfter,watchtower:g.tiles['1,0'].enemies.map(e=>e.hp),outside:g.tiles['5,0'].enemies.map(e=>e.hp),hand:b.hand.map(c=>c.id),discard:b.discard.map(c=>c.id)};
+ return {hp:b.hp,actions:b.actions,bonus:Number(b.nextAttackBonus||0),volatile:!!b.volatileAfter,heatSinkSpent:b.equipmentLoot33612?.['eq140:round']===g.round,watchtower:g.tiles['1,0'].enemies.map(e=>e.hp),outside:g.tiles['5,0'].enemies.map(e=>e.hp),hand:b.hand.map(c=>c.id),discard:b.discard.map(c=>c.id)};
 }
 async function cast1081(page,id){
  await page.evaluate(id=>{const card=runtimeHeroState('Malachar').hand.find(c=>c.id===id);if(!card)throw Error('Card unavailable: '+id);return playExtraCard(card)},id);
@@ -293,18 +294,20 @@ test('Q003 two clients: Fireball commits every Watchtower hit before final-Actio
   await expect.poll(()=>owner.evaluate(spellSnapshot1081)).toMatchObject({actions:0,watchtower:after.watchtower,discard:['H011-005']});
  }finally{await room.close()}
 });
-for(const remote of [false,true])test('Volatile Magic + Arc Lightning '+(remote?'two clients':'solo')+': +3 to the next Attack, all 3 distinct targets, self-damage once',async({browser})=>{
- const options={...malacharFixture1081,malacharCards:['H011-015','H011-007']};
+for(const remote of [false,true])for(const heatSinkSpent of [false,true])test('Volatile Magic + Arc Lightning '+(remote?'two clients':'solo')+' / '+(heatSinkSpent?'Heat Sink spent':'Heat Sink ready')+': +3 to next Attack, all 3 distinct targets, one self-damage event',async({browser})=>{
+ const options={...malacharFixture1081,malacharCards:['H011-015','H011-007'],heatSinkSpent};
  let room=null,context=null,owner,peer;
  if(remote){room=await twoClients(browser,options);[owner,peer]=room.pages}else{const opened=await open(browser,{width:390,height:844});context=opened.context;owner=opened.page;await owner.evaluate(seed,options);await ready(owner);peer=owner}
  try{
-  const before=await owner.evaluate(spellSnapshot1081);
+  const before=await owner.evaluate(spellSnapshot1081);expect(before.heatSinkSpent).toBe(heatSinkSpent);
+  expect(await owner.evaluate(()=>heroHasEquipped('Malachar','EQ140'))).toBe(true);
+  const expectedHp=before.hp-(heatSinkSpent?1:0);
   await cast1081(owner,'H011-015');
   await expect.poll(()=>owner.evaluate(spellSnapshot1081)).toMatchObject({actions:2,bonus:3,volatile:true,discard:['H011-015']});
   if(remote)await expect.poll(()=>peer.evaluate(spellSnapshot1081)).toMatchObject({actions:2,bonus:3,volatile:true});
   await cast1081(owner,'H011-007');
-  await expect.poll(async()=>{const s=await peer.evaluate(spellSnapshot1081);return s.watchtower.every((hp,i)=>hp<before.watchtower[i])&&s.actions===0&&s.hp===before.hp-1}).toBe(true);
+  await expect.poll(async()=>{const s=await peer.evaluate(spellSnapshot1081);return s.watchtower.every((hp,i)=>hp<before.watchtower[i])&&s.actions===0&&s.hp===expectedHp&&s.heatSinkSpent}).toBe(true);
   const after=await peer.evaluate(spellSnapshot1081);expect(after.watchtower[1]-after.watchtower[0]).toBe(3);expect(after.outside).toEqual(before.outside);
-  await expect.poll(()=>owner.evaluate(spellSnapshot1081)).toMatchObject({hp:before.hp-1,actions:0,bonus:0,volatile:false,watchtower:after.watchtower});
+  await expect.poll(()=>owner.evaluate(spellSnapshot1081)).toMatchObject({hp:expectedHp,actions:0,bonus:0,volatile:false,heatSinkSpent:true,watchtower:after.watchtower});
  }finally{if(room)await room.close();else await context.close()}
 });
