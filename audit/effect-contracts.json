@@ -470,6 +470,76 @@
           ]
         }
       ]
+    },
+    {
+      "id": "EQ103",
+      "sheet": "Equipment",
+      "rules": "True Paths — once per Travel Encounter, after rolling Encounter Severity, reroll the die and keep either result.",
+      "clauses": [
+        {
+          "text": "An equipped Hero can request one authentic d6 reroll for a rolled Travel Encounter. Fixed Severity and off-turn requests preserve the pending Encounter.",
+          "browser": [
+            "unsupported-multiplayer.spec.cjs :: EQ103 room authority: offer and keep real server rolls, no fixed/off-turn/repeated rerolls",
+            "full-equipment-loot-effects-1061.spec.cjs :: EQ103 prevents Hidden Trail from closing before a kept roll and resets for the next Travel Encounter"
+          ]
+        },
+        {
+          "text": "Keep either offered result with the original Severity modifier and matching outcome. A pending choice survives the saved state and gates Encounter resolution. After the choice, refuse further rerolls for this Encounter and permit the next eligible Encounter.",
+          "browser": [
+            "unsupported.spec.cjs :: EQ103: True Paths keeps an offered roll exactly once",
+            "unsupported.spec.cjs :: EQ103: an unresolved saved roll choice can be resumed",
+            "full-equipment-loot-effects-1061.spec.cjs :: EQ103 prevents Hidden Trail from closing before a kept roll and resets for the next Travel Encounter"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "LT029",
+      "sheet": "Loot Deck",
+      "rules": "Recover 2 Health and draw 1 Hero card; discard.",
+      "clauses": [
+        {
+          "text": "The acting Hero alone recovers 2 Health up to maximum and draws the actual top card from their own Hero deck. Drawing still resolves when the acting Hero is at full Health.",
+          "browser": [
+            "full-equipment-loot-effects-1061.spec.cjs :: LT029 recovers the acting Hero, draws the actual top card and discards the single copy"
+          ]
+        },
+        {
+          "text": "Pay one Action and discard one actual copy. After the only copy is gone, another use leaves all measured resources unchanged.",
+          "browser": [
+            "full-equipment-loot-effects-1061.spec.cjs :: LT029 recovers the acting Hero, draws the actual top card and discards the single copy",
+            "items.spec.cjs :: LT029: printed healing, action and inventory consumption"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "LT150",
+      "sheet": "Loot Deck",
+      "rules": "Relic. Once per Scenario at the end of your turn, immediately take another Hero turn. You cannot use Orb of Ages during that extra turn.",
+      "clauses": [
+        {
+          "text": "The living owner ends their current activation and immediately starts a distinct full Hero turn with three Actions, two Hero cards and fresh per-turn permissions. The Relic remains carried.",
+          "browser": [
+            "full-equipment-loot-effects-1061.spec.cjs :: LT150 ends the owner’s turn once per Scenario, including after Trade, then works in the next Quest",
+            "unsupported.spec.cjs :: LT150: the extra turn resets the once-per-turn Rest limit",
+            "unsupported-multiplayer.spec.cjs :: LT150 room authority: full extra turn draws twice, grants three, rejects chaining"
+          ]
+        },
+        {
+          "text": "A use consumes the single Scenario-wide permission, including after Trade or during active Victory Exploration. Reject additional or off-turn uses and refuse the Orb during an extra turn from any source. A new Scenario opens a fresh permission.",
+          "browser": [
+            "full-equipment-loot-effects-1061.spec.cjs :: LT150 ends the owner’s turn once per Scenario, including after Trade, then works in the next Quest",
+            "full-equipment-loot-effects-1061.spec.cjs :: LT150 the room carries the single exhausted Orb across a committed transfer and a different Hero’s turn",
+            "unsupported-multiplayer.spec.cjs :: LT150 room authority: full extra turn draws twice, grants three, rejects chaining"
+          ],
+          "native": [
+            "Orb of Ages preserves a legacy owner’s spent use in the same Scenario, even after Victory Exploration changes Day",
+            "Orb of Ages uses the real Scenario attempt identity and preserves other extra-turn receipts",
+            "Orb of Ages rejects a passed Hero, an extra turn from another source and a missing physical Orb"
+          ]
+        }
+      ]
     }
   ]
 }

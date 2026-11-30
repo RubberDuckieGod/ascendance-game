@@ -16,6 +16,24 @@ const owns=(g,h,id)=>(g.inventory?.[h]||[]).some(r=>r.id===id&&r.qty>0)||(g.part
 const consume=(g,h,id)=>{const rows=g.inventory?.[h]||[],i=rows.findIndex(r=>r.id===id&&r.qty>0);if(i<0){const q=(g.partyQuestItems||[]).indexOf(id);if(q<0)return false;g.partyQuestItems.splice(q,1);return true}if(--rows[i].qty===0)rows.splice(i,1);return true};
 const encounter=g=>String((g.mechanics33621?.encounterSerial?`${g.campaign?.currentQuest}:${g.campaign?.day}:${g.mechanics33621.encounterSerial}`:null)||g.activeEncounter320?.token||`${g.campaign?.instanceId32537||''}:${g.campaign?.currentQuest}:${g.campaign?.day}:${g.campaign?.questAttempt||0}`);
 const turn=(g,h)=>`${g.round}:${g.roomAuthority3300?.startSeqByHero?.[h]||g.heroAbilityRuntime3362?.counters?.['turn:'+h]||1}`;
+function orbScenarioKey(g){
+ const campaign=g.campaign||{},epoch=g.partyResourceEpoch1058??g.questTransitionAuthority33626?.epoch??0;
+ return 'LT150:'+JSON.stringify([campaign.instanceId32537||'',campaign.currentQuest||'',epoch,campaign.questAttempt??'']);
+}
+function orbAvailable(g,h){
+ const campaign=g.campaign||{},turns=g.extraTurns33621,used=turns?.used||{};
+ if(!campaign.currentQuest||campaign.downtime||campaign.campaignEnded||g.passedHeroes32521?.[h]||
+  turns?.active?.[h]||used[orbScenarioKey(g)]||!(g.inventory?.[h]||[]).some(row=>row.id==='LT150'&&row.qty>0))return false;
+ // Old saves recorded the user and Day. Victory Exploration can advance the
+ // calendar while retaining the same Scenario and its one use.
+ const victory=campaign.afterQuestExplore32920;
+ const days=victory?.active&&victory.quest===campaign.currentQuest?[campaign.day,Number(campaign.day)-1]:[campaign.day];
+ const legacy=days.map(day=>`:LT150:${campaign.instanceId32537||''}:${campaign.currentQuest}:${day}`);
+ return !Object.keys(used).some(key=>used[key]&&legacy.some(suffix=>key.endsWith(suffix)));
+}
+function carryExtraTurnUses(g){
+ return Object.fromEntries(Object.entries(g.extraTurns33621?.used||{}).filter(([key])=>!key.includes(':LT150:')));
+}
 function neighbors(g,p){return Object.entries(g.tiles||{}).filter(([key,t])=>{const [x,y]=key.split(',').map(Number),dx=x-p.x,dy=y-p.y;if(Math.abs(dx)+Math.abs(dy)!==1)return false;const d=dx===1?'E':dx===-1?'W':dy===1?'S':'N',op={N:'S',S:'N',E:'W',W:'E'};return g.tiles[k(p.x,p.y)]?.edges?.[d]&&t.edges?.[op[d]]}).map(([key,t])=>({key,t}))}
 function nearFeature(g,t){const entry=Object.entries(g.tiles||{}).find(([,v])=>v===t);if(!entry)return false;const [x,y]=entry[0].split(',').map(Number);return [t,...neighbors(g,{x,y}).map(q=>q.t)].some(z=>(z.structures||[]).length||(z.terrainFeatures||[]).length||/structure|obstacle|forest|woods|ruins?|fortress|mountain|rock/i.test([z.type,z.terrain,...(z.traits||[])].join(' ')))}
 function restriction(t){if(!t||t.lockpickBypassed33621)return null;const r=(t.restrictions||[]).find(x=>/^(locked|simple trap)$/i.test(x.type));if(r)return r;if(t.locked||t.simpleTrap||/\blocked\b|\bsimple trap\b/i.test([t.special,t.ongoing].join(' ')))return {type:t.locked?'Locked':'Simple Trap',action:t.interaction?'interact':'search',cost:1};return null}
@@ -350,5 +368,5 @@ function craftPlan(recipe,inventory,lookup,crystal){
  if(crystal){for(const m of materials){const have=inventory.filter(x=>x.id===m.id).reduce((n,x)=>n+Number(x.qty||0),0);if(have<m.qty&&/^(Rare|Epic)$/i.test(lookup(m.id)?.rarity||'')){m.qty--;substitution={id:m.id,qty:1};break}}}
  return {materials:materials.filter(m=>m.qty>0),substitution,consumeCrystal:!!substitution&&(recipe.consumeCrystal33621===true||(recipe.consumeCrystal33621!==false&&!/\b(?:not|never)\s+(?:consume|discard)\b/i.test(recipe.rules||recipe.special||'')&&/\b(?:consume|discard)\s+(?:the\s+)?Crystal of Creation\b/i.test(recipe.rules||recipe.special||'')))};
 }
-return {state,hero,body,pos,tile,equipped,owns,consume,encounter,turn,neighbors,nearFeature,restriction,cooldowns,cooldownSnapshot,validateCooldownSnapshot,applyCooldowns,equipmentRoundUsed1086,markEquipmentRound1086,action,healingPotionOptions1082,useHealingPotion1082,craftPlan,boneCommandScope,boneCommandOptions,commandBoneServant,preserveBoneCommand};
+return {state,hero,body,pos,tile,equipped,owns,consume,encounter,turn,orbScenarioKey,orbAvailable,carryExtraTurnUses,neighbors,nearFeature,restriction,cooldowns,cooldownSnapshot,validateCooldownSnapshot,applyCooldowns,equipmentRoundUsed1086,markEquipmentRound1086,action,healingPotionOptions1082,useHealingPotion1082,craftPlan,boneCommandScope,boneCommandOptions,commandBoneServant,preserveBoneCommand};
 });

@@ -52,8 +52,8 @@ async function command(op,args={},h=controlledHero()){
 }
 function localExtra(h,source){
  if(!canAct(h)||pLoc||pSearch||pEnc)return fail('Only the current living Hero without a pending prompt can start an extra turn.');const extra=g.extraTurns33621??={used:{},active:{}};
- const scope=source==='LT150'?`${g.campaign?.instanceId32537||''}:${g.campaign?.currentQuest}:${g.campaign?.day}`:R.encounter(g),key=`${h}:${source}:${scope}`;
- if(extra.used[key]||(source==='LT150'&&(!owned(h,'LT150')||extra.active[h])))return fail('This extra turn is not available.');
+ const orb=source==='LT150',key=orb?R.orbScenarioKey(g):`${h}:${source}:${R.encounter(g)}`;
+ if(orb?!R.orbAvailable(g,h):extra.used[key])return fail('This extra turn is not available.');
  window.ascStatus33627?.heroEnd(h);if(heroDefeated(h)){render();return {ended:true,fatal:true}}
  extra.used[key]=true;extra.active[h]=source;const b=R.body(g,h);b.actions=3;b.difficultPrepared=false;for(const n of ['turnAttackBonus','nextAttackBonus','movedTurn','connectedAttackThisTurn'])b[n]=0;
  const root=window.ascHeroRuntime3362?.root()||(g.heroAbilityRuntime3362??={round:{},quest:{},turn:{},buffs:{},counters:{},flags:{}});if(root){root.counters['turn:'+h]=Math.max(1,Number(root.counters['turn:'+h]||0))+1;for(const key of Object.keys(root.turn))if(key.startsWith(h+'::'))delete root.turn[key]}
@@ -146,7 +146,7 @@ function renderControls(){
  if(eq(h,'EQ055')){add('Rapid Fire · 1 Action',()=>window.rapidFire33621(h));add('Reload · 1 Action',()=>command('RELOAD',{},h))}
  if(eq(h,'EQ068')){if(S(h).stanceEncounter!==R.encounter(g))add('Choose Worldheart Stance',()=>{const stance=prompt('Flame, Frost, Storm, or Life?','Flame');return stance?command('STANCE',{stance}):null},true);add('Worldheart’s Gift',refreshWorldheart,true)}
  if(eq(h,'EQ103')&&pEnc?.severityMode==='rolled'&&(!pEnc.truePaths33621||pEnc.truePaths33621.chosen===null))add(pEnc.truePaths33621?'Choose True Paths Roll':'True Paths · Reroll',truePaths,true);
- if(owned(h,'LT150')&&!g.extraTurns33621?.active?.[h])add('End turn / Orb of Ages',()=>window.extraTurn33621(h));
+ if(R.orbAvailable(g,h))add('End turn / Orb of Ages',()=>window.extraTurn33621(h));
  globalThis.ascBlightPatch33624?.render?.();
 }
 function install(){
