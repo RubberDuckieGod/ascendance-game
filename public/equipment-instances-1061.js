@@ -133,6 +133,28 @@
   return game?.[field]?.[hero]?.[slotKey(slot, index)];
  }
 
+ function eternalSteelArmor(game, hero) {
+  const campaign = game?.campaign, forge = campaign?.masterworksForge1061;
+  if (campaign?.masterworksDowntime1061 !== true || !array(game.partyHeroes).includes(hero) ||
+      !campaign.instanceId32537 || forge?.campaignId !== campaign.instanceId32537 || !Array.isArray(forge.receipts)) return 0;
+  const equipped = ['Armor', 'Shield'].filter(slot => equippedAt(game, hero, slot)?.attachment?.id === 'XR017');
+  if (!equipped.length) return 0;
+  const copies = collect(game);
+  if (!copies) return 0;
+  const active = equipped.some(slot => {
+   const {id, instanceId} = equippedAt(game, hero, slot);
+   const copy = copies.get(instanceId);
+   if (copy?.hero !== hero || copy.placement !== slot) return false;
+   const mount = forge.receipts.find(receipt => receipt?.operation === 'install' && receipt.recipeId === 'XR017' &&
+    receipt.targetId === instanceId && receipt.itemId === id);
+   // Forge ownership follows the physical item through transfer and Stash
+   // recovery. The original installer need not be its current owner.
+   return !!mount && forge.receipts.some(receipt => receipt?.operation === 'forge' && receipt.recipeId === mount.recipeId &&
+    receipt.copyId === mount.enhancementId && receipt.hero === mount.hero && receipt.sequence < mount.sequence);
+  });
+  return active ? 2 : 0;
+ }
+
  function storeEquipped(game, hero, slot, index, row) {
   if (!isMarked(row)) return;
   const heroes = game[field] ??= {};
@@ -159,5 +181,5 @@
   return row;
  }
 
- return {field, isMarked, validCopy, collect, validateTransition, snapshot, apply, equippedAt, storeEquipped, removeEquipped, clearHero};
+ return {field, isMarked, validCopy, collect, validateTransition, snapshot, apply, equippedAt, eternalSteelArmor, storeEquipped, removeEquipped, clearHero};
 });
