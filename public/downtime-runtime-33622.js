@@ -9,8 +9,10 @@ const R=()=>window.ascDowntimeRules33622;
 const preparation=()=>window.ascMasterworksDowntime1061;
 const research=()=>window.ascMasterworksResearch1061;
 const salvage=()=>window.ascMasterworksSalvage1061;
+const forge=()=>window.ascMasterworksForge1061;
 const preparationEnabled=()=>G()?.campaign?.masterworksDowntime1061===true&&!!preparation()&&!!research();
 const preparationNames={DT01:'Reconnaissance',DT04:'Research',DT05:'Gathering',DT09:'Salvaging'};
+const scopedOperations=['PREPARATION','EPITAPH','STASH_ALLOCATE','MASTERWORKS_INSTALL','MASTERWORKS_STRIP'];
 const clone=value=>JSON.parse(JSON.stringify(value));
 // mpMode defaults to 'remote' even in a new solo adventure. A room is the
 // session discriminator: explicit disconnect clears it, unexpected socket close
@@ -70,6 +72,12 @@ function announce(hero,type,profession,result={}){
   const resultName=result.resultName||result.recipeId||'item';
   if(typeof log==='function')log(`CRAFTING: ${hero} crafts ${result.recipeId} — ${resultName} during Campaign Downtime${result.goldSpent?` · Spent ${result.goldSpent} Gold`:''}${result.researchDiscount?` · Research saves ${result.researchDiscount} Gold`:''}.`);
   notice(`${name(hero)} crafted ${resultName}`,`${result.profession||'Crafting'}${result.goldSpent?` · Spent ${result.goldSpent} Gold`:''}${result.researchDiscount?` · Research saves ${result.researchDiscount} Gold`:''}`);
+ }else if(type==='MasterworksInstall'){
+  const recipe=window.ascMasterworksCatalog1061.recipes.find(row=>row.id===result.recipeId);
+  const item=window.equipmentById?.(result.receipt.itemId)?.name||result.receipt.itemId;
+  notice(`${recipe.name} installed`,`${item} now carries ${recipe.name}.`);
+ }else if(type==='MasterworksStrip'){
+  notice('Enhancement removed','The equipment is intact. The enhancement was destroyed.');
  }
 }
 function applyCanonical(packet){
@@ -92,6 +100,10 @@ function applyCanonical(packet){
   if(state.repPerks!==undefined)game.campaign.repPerks3360=clone(state.repPerks);
   if(state.preparation!==undefined&&preparation())game.campaign[preparation().preparationKey]=clone(state.preparation);
   if(Array.isArray(state.knownBlueprints))game.campaign.knownBlueprints=clone(state.knownBlueprints);
+  if(forge()&&Object.hasOwn(state,'forge')){
+   if(state.forge)game.campaign[forge().field]=clone(state.forge);
+   else delete game.campaign[forge().field];
+  }
   if(resource?.resources)receiveBefore.call(window,{type:'RESOURCE_STATE',room:currentRoom(),from:'SERVER',data:resource});
   window.ascResourceLedger33621?.rebase?.();
  }finally{window.ascApplyingRoom33621=applyingBefore}
@@ -111,11 +123,11 @@ function reconcileTimedOut(state,confirmed=false,receipts={}){
  if(!state)return;
  for(const entry of [...requests.values()]){
   if(!entry.timedOut)continue;
-  if(['CRAFT_RECIPE','EPITAPH','STASH_ALLOCATE'].includes(entry.op)){
+  if(['CRAFT_RECIPE','EPITAPH','STASH_ALLOCATE','MASTERWORKS_INSTALL','MASTERWORKS_STRIP'].includes(entry.op)){
    const result=receipts[entry.id]?.result;
    if(result)finish(entry,result);
    else if(confirmed){
-    const messages={CRAFT_RECIPE:'No craft was committed. Try crafting again.',EPITAPH:'No epitaph edit was committed. Try again.',STASH_ALLOCATE:'No Stash transfer was committed. Try again.'};
+    const messages={CRAFT_RECIPE:'No craft was committed. Try crafting again.',EPITAPH:'No epitaph edit was committed. Try again.',STASH_ALLOCATE:'No Stash transfer was committed. Try again.',MASTERWORKS_INSTALL:'No enhancement was installed. Confirm the recipe again.',MASTERWORKS_STRIP:'The enhancement was not removed. Confirm the item again.'};
     finish(entry,{error:messages[entry.op]});
    }
    continue;
@@ -132,7 +144,7 @@ function reconcileTimedOut(state,confirmed=false,receipts={}){
  }
 }
 function request(hero,type,profession='',extra={}){
- const token=['PREPARATION','EPITAPH','STASH_ALLOCATE'].includes(extra.op)?extra.token:R().token(G());
+ const token=scopedOperations.includes(extra.op)?extra.token:R().token(G());
  const id=`DOWNTIME-${Date.now().toString(36)}-${(++sequence).toString(36)}-${Math.random().toString(36).slice(2,8)}`;
  return new Promise(resolve=>{
   const entry={id,hero,type,profession,token,...extra,resolve,timedOut:false};
@@ -216,6 +228,21 @@ async function craft(recipeId){
  const result=R().craft(G(),hero,recipeId);
  if(result?.error)return fail(result.error);
  announce(hero,'CraftRecipe',result.profession||'',result);redraw();
+ if(typeof mpScheduleState==='function')mpScheduleState();
+ return result;
+}
+function changeMasterwork(hero,type,choice){
+ resetRoom();
+ if(!forge()||!preparationEnabled())return fail('The Masterworks forge is unavailable.');
+ if(!mpCanControl(hero))return fail('Craft with your own Hero.');
+ if([...requests.values()].some(entry=>entry.hero===hero))return {pending:true};
+ if(remoteMode()&&!connected())return fail('Reconnect to the party before crafting.');
+ const strip=type==='MasterworksStrip';
+ if(remoteMode())return request(hero,type,'',{op:strip?'MASTERWORKS_STRIP':'MASTERWORKS_INSTALL',token:preparation().token(G()),...choice});
+ const command={...choice,commandId:`forge-${Date.now().toString(36)}-${(++sequence).toString(36)}`};
+ const result=strip?forge().playerStrip(G(),hero,command):forge().playerCraftAndInstall(G(),hero,command);
+ if(result.error)return fail(result.error);
+ announce(hero,type,'',result);redraw();
  if(typeof mpScheduleState==='function')mpScheduleState();
  return result;
 }
@@ -312,6 +339,51 @@ function renderPreparation(card,hero,allowed,disabled){
  renderResearch(container,hero,selection,disabled);
  renderSalvaging(container,hero,selection,disabled);
 }
+function renderForge(card,hero,allowed,disabled){
+ for(const group of card.querySelectorAll('[data-masterworks-forge]'))group.remove();
+ if(!allowed||!forge()||!preparationEnabled()||G()?.campaign?.downtime!==true)return;
+ const catalog=window.ascMasterworksCatalog1061,token=preparation().token(G());
+ let selection=selections.get(hero);
+ if(selection?.token!==token){selection={token};selections.set(hero,selection)}
+ for(const recipeId of forge().playerRecipes){
+  if(!research().knowsRecipe(G(),recipeId))continue;
+  const recipe=catalog.recipes.find(row=>row.id===recipeId),group=preparationGroup(recipe.name);
+  group.dataset.masterworksForge='1';card.append(group);
+  const crystalLabel=document.createElement('label'),crystal=document.createElement('input');
+  crystal.type='checkbox';crystal.disabled=disabled;crystal.checked=selection.forgeCrystal===true;
+  crystalLabel.append(crystal,' Use a Crystal of Creation for an eligible missing material');group.append(crystalLabel);
+  const details=document.createElement('div');group.append(details);
+  function refresh(){
+   details.replaceChildren();
+   const useCrystal=crystal.checked,quote=forge().playerQuote(G(),hero,{recipeId,useCrystal});
+   if(quote.error){activityMessage(details,quote.error);return}
+   if(!quote.targets.length){activityMessage(details,'Choose a compatible unenhanced Armor or Shield in this Hero’s Inventory or equipment.');return}
+   const target=selectControl(details,'Equipment to enhance',disabled);
+   for(const row of quote.targets){
+    const item=window.equipmentById?.(row.itemId)?.name||row.itemId;
+    option(target,row.reference,`${item} · ${row.source==='inventory'?'Carried':'Equipped'}`);
+   }
+   if(quote.targets.some(row=>row.reference===selection.forgeTarget))target.value=selection.forgeTarget;
+   target.onchange=()=>{selection.forgeTarget=target.value};
+   activityMessage(details,recipe.effect);
+   activityButton(details,`Craft and install · ${quote.goldCost} Gold`,disabled,()=>changeMasterwork(hero,'MasterworksInstall',{
+    recipeId,useCrystal,reference:quote.reference,targetReference:target.value,
+   }));
+  }
+  crystal.onchange=()=>{selection.forgeCrystal=crystal.checked;refresh()};
+  refresh();
+ }
+ const mounted=forge().playerStripChoices(G(),hero);
+ if(!mounted.length)return;
+ const group=preparationGroup('Installed Masterworks');group.dataset.masterworksForge='1';card.append(group);
+ for(const row of mounted){
+  const item=window.equipmentById?.(row.itemId)?.name||row.itemId;
+  const enhancement=catalog.recipes.find(recipe=>recipe.id===row.recipeId).name;
+  activityButton(group,`Remove ${enhancement} from ${item}`,disabled,()=>{
+   if(confirm(`Destroy ${enhancement} and keep ${item}? There is no refund.`))return changeMasterwork(hero,'MasterworksStrip',{targetId:row.targetId});
+  });
+ }
+}
 function renderPending(){
  resetRoom();
  const panel=document.getElementById('downtimeActivityStatus');
@@ -329,6 +401,7 @@ function renderPending(){
   const disabled=!allowed||!!entry||(remoteMode()&&!connected());
   for(const button of card.querySelectorAll('button'))button.disabled=disabled;
   renderPreparation(card,hero,allowed,disabled);
+  renderForge(card,hero,allowed,disabled);
   if(entry){
    const status=document.createElement('div');status.className='craftReq';status.dataset.downtimePending33622=entry.id;
    status.textContent=entry.timedOut?'Confirming with the party…':entry.op==='CRAFT_RECIPE'?'Crafting…':'Choosing activity…';
@@ -353,6 +426,7 @@ function install(){
     else if(entry.op==='EPITAPH')finish(entry,{error:'Reconnect to confirm the epitaph edit.'});
     else if(entry.op==='STASH_ALLOCATE')finish(entry,{error:'Reconnect to confirm the Stash transfer.'});
     else if(entry.op==='CRAFT_RECIPE')finish(entry,{error:'Reconnect to confirm the crafting result.'});
+    else if(['MASTERWORKS_INSTALL','MASTERWORKS_STRIP'].includes(entry.op))finish(entry,{error:'Reconnect to confirm the enhancement.'});
     else finish(entry,{activity:packet.downtime?.activities?.[entry.hero]});
    }
    else reconcileTimedOut(packet.downtime);

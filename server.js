@@ -10,6 +10,7 @@ const snares33622=require('./public/snare-rules-33622.js');
 const downtime33622=require('./public/downtime-rules-33622.js');
 const masterworksPreparation1061=require('./public/masterworks-downtime-rules-1061.js');
 const masterworksResearch1061=require('./public/masterworks-research-1061.js');
+const masterworksForge1061=require('./public/masterworks-forge-1061.js');
 const masterworksSalvage1061=require('./public/masterworks-salvage-1061.js');
 const masterworksRemembrance1061=require('./public/masterworks-remembrance-1061.js');
 const masterworksRecon1061=require('./public/masterworks-recon-1061.js');
@@ -1126,6 +1127,7 @@ function downtimePublic33622(r){
   downtime.preparation=masterworksPreparation1061.state(game);
   downtime.knownBlueprints=clone3301(game.campaign.knownBlueprints||[]);
   downtime.reconnaissance=masterworksRecon1061.publicState(game);
+  downtime.forge=clone3301(game.campaign[masterworksForge1061.field]||null);
  }
  return {downtime,resource:resourcePublic3310(r)};
 }
@@ -1159,6 +1161,7 @@ function mergeCanonicalDowntime33622(r,incoming,{phaseResult=false,freshAttempt=
   else delete next.campaign.partyStash1061;
   masterworksRemembrance1061.preserve(current,next);
  }
+ masterworksForge1061.preserve(current,next);
  if(scoutKit1061.enabled(current)&&!freshAttempt&&current.campaign.downtime!==true&&next.campaign.currentQuest===current.campaign.currentQuest){
   next.explorationDiscard3304=clone3301(current.explorationDiscard3304||[]);
   if(current[tomeExplore1061.key])next[tomeExplore1061.key]=clone3301(current[tomeExplore1061.key]);else delete next[tomeExplore1061.key];
@@ -1903,6 +1906,7 @@ wss.on('connection',ws=>{
      // 3.25.29: explicit New Game is authoritative. Never restore an older persisted snapshot into it.
      r.latestState=m.data;
      if(r.latestState.game?.campaign)delete r.latestState.game.campaign[masterworksRecon1061.key];
+     masterworksForge1061.preserve(null,r.latestState.game);
      delete r.latestState.game[tomeExplore1061.key];
      delete r.latestState.game[compassExplore1061.key];
      removeSubmittedVerifiedExplore3305(r.latestState);
@@ -2065,11 +2069,18 @@ wss.on('connection',ws=>{
    if(!g||!r.adventureStarted){reject('Adventure is not active.');return}
    if(!id||id.length>200||['__proto__','constructor','prototype'].includes(id)){reject('A valid Downtime command id is required.');return}
    if(hero!==String(ws.role||'')||!party3300(g).includes(hero)){reject('A player may only choose their own connected Hero’s Downtime Activity.');return}
-   if(!['ACTIVITY','CRAFT_RECIPE','PREPARATION','EPITAPH','STASH_ALLOCATE'].includes(op)){reject('Choose a valid Downtime operation.');return}
+   if(!['ACTIVITY','CRAFT_RECIPE','PREPARATION','EPITAPH','STASH_ALLOCATE','MASTERWORKS_INSTALL','MASTERWORKS_STRIP'].includes(op)){reject('Choose a valid Downtime operation.');return}
    const modern=g.campaign?.masterworksDowntime1061===true;
-   const modernOps=['PREPARATION','EPITAPH','STASH_ALLOCATE'].includes(op);
+   const modernOps=['PREPARATION','EPITAPH','STASH_ALLOCATE','MASTERWORKS_INSTALL','MASTERWORKS_STRIP'].includes(op);
    const prepChoice={token};
-   if(op==='EPITAPH')Object.assign(prepChoice,{receiptKey:cmd.receiptKey,text:cmd.text});
+   if(op==='MASTERWORKS_INSTALL'){
+    if(!modern||type!=='MasterworksInstall'||typeof cmd.reference!=='string'||typeof cmd.targetReference!=='string'||
+       cmd.reference.length>32000||cmd.targetReference.length>2500){reject('Choose an authorized Masterworks confirmation.');return}
+    Object.assign(prepChoice,{recipeId,useCrystal:cmd.useCrystal??false,reference:cmd.reference,targetReference:cmd.targetReference});
+   }else if(op==='MASTERWORKS_STRIP'){
+    if(!modern||type!=='MasterworksStrip'||typeof cmd.targetId!=='string'||cmd.targetId.length>120){reject('Choose an owned Masterworks enhancement.');return}
+    prepChoice.targetId=cmd.targetId;
+   }else if(op==='EPITAPH')Object.assign(prepChoice,{receiptKey:cmd.receiptKey,text:cmd.text});
    else if(op==='STASH_ALLOCATE')Object.assign(prepChoice,{stashId:cmd.stashId,quantity:cmd.quantity});
    else if(type==='DT04')prepChoice.blueprintId=cmd.blueprintId;
    else if(type==='DT05')Object.assign(prepChoice,{sourceId:cmd.sourceId,materialId:cmd.materialId,quantity:cmd.quantity});
@@ -2090,7 +2101,9 @@ wss.on('connection',ws=>{
    // No client-supplied gold, inventory, reward amount, or random selection is accepted.
    const options={random:()=>crypto.randomInt(0,0x100000000)/0x100000000,now:()=>new Date().toISOString()};
    let result;
-   if(op==='EPITAPH')result=masterworksRemembrance1061.editEpitaph(g,hero,prepChoice);
+   if(op==='MASTERWORKS_INSTALL')result=masterworksForge1061.playerCraftAndInstall(g,hero,{...prepChoice,commandId:id});
+   else if(op==='MASTERWORKS_STRIP')result=masterworksForge1061.playerStrip(g,hero,{...prepChoice,commandId:id});
+   else if(op==='EPITAPH')result=masterworksRemembrance1061.editEpitaph(g,hero,prepChoice);
    else if(op==='STASH_ALLOCATE')result=partyStashAllocation1061.allocate(g,hero,prepChoice);
    else if(op==='PREPARATION'&&type==='DT04')result=masterworksResearch1061.research(g,hero,prepChoice);
    else if(op==='PREPARATION'&&type==='DT05')result=masterworksPreparation1061.gather(g,hero,prepChoice);
@@ -2244,6 +2257,7 @@ wss.on('connection',ws=>{
        !(r.adventureStarted&&gameFromRoom3300(r)?.campaign?.masterworksDowntime1061===true)){
       const snap=JSON.parse(JSON.stringify(submitted));
       if(snap.game.campaign)delete snap.game.campaign[masterworksRecon1061.key];
+      masterworksForge1061.preserve(r.latestState?.game,snap.game);
       delete snap.game[tomeExplore1061.key];
       delete snap.game[compassExplore1061.key];
       removeSubmittedVerifiedExplore3305(snap);

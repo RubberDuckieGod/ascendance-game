@@ -1,4 +1,4 @@
-// Explicit playtest ledger for reserved XR designs. The live game has no forge or install command.
+// Exact tradeable equipment and Masterworks recipe receipts for Campaign Downtime.
 (function (root, factory) {
  const node = typeof module === 'object' && module.exports;
  const api = factory(
@@ -14,6 +14,7 @@
  'use strict';
 
  const field = 'masterworksForge1061';
+ const playerRecipes = Object.freeze(['XR017']);
  const clone = value => JSON.parse(JSON.stringify(value));
  const record = value => !!value && typeof value === 'object' && !Array.isArray(value);
  const list = value => Array.isArray(value) ? value : [];
@@ -44,19 +45,23 @@
   const commands = new Set(), issued = new Map(), mounted = new Map(), consumed = new Set();
   for (const [index, receipt] of current.receipts.entries()) {
    if (!record(receipt) || receipt.sequence !== index + 1 || !identifier(receipt.commandId) || commands.has(receipt.commandId) ||
-       typeof receipt.hero !== 'string' || !['forge', 'install'].includes(receipt.operation) || typeof receipt.reference !== 'string') return null;
+       typeof receipt.hero !== 'string' || !['forge', 'install', 'strip'].includes(receipt.operation) || typeof receipt.reference !== 'string') return null;
    commands.add(receipt.commandId);
    const recipe = recipeFor(receipt.recipeId);
    if (!recipe) return null;
    if (receipt.operation === 'forge') {
     if (receipt.copyId !== `${recipe.id}:${receipt.sequence}` || typeof receipt.useCrystal !== 'boolean') return null;
     issued.set(receipt.copyId, receipt);
-   } else {
+   } else if(receipt.operation === 'install') {
     const enhancement = issued.get(receipt.enhancementId);
     if (typeFor(recipe) !== 'enhancement' || enhancement?.recipeId !== recipe.id || enhancement.hero !== receipt.hero ||
         consumed.has(receipt.enhancementId) || !identifier(receipt.targetId) || mounted.has(receipt.targetId)) return null;
     consumed.add(receipt.enhancementId);
     mounted.set(receipt.targetId, receipt);
+   } else {
+    const installation = mounted.get(receipt.targetId);
+    if (installation?.recipeId !== receipt.recipeId || installation.itemId !== receipt.itemId) return null;
+    mounted.delete(receipt.targetId);
    }
   }
   const ids = new Set(), limited = new Set();
@@ -222,9 +227,13 @@
   if (!enhancement) return fail('Choose an unused enhancement owned by this Hero.');
   const targets = attachmentTargets(game, hero, forge, enhancement);
   if (!targets) return fail('The party cannot reconcile its current equipment instances.');
-  const match = target => JSON.stringify([downtime().token(game), forge.receipts.length, hero, enhancementId,
+  return {forge, enhancement, targets: targets.map(target => ({...target,
+   reference: installReference(game, hero, forge, enhancementId, target)}))};
+ }
+
+ function installReference(game, hero, forge, enhancementId, target) {
+  return JSON.stringify([downtime().token(game), forge.receipts.length, hero, enhancementId,
    target.source, target.itemId, target.targetId, target.slot, target.index]);
-  return {forge, enhancement, targets: targets.map(target => ({...target, reference: match(target)}))};
  }
 
  function installationOptions(game, hero, enhancementId, options) {
@@ -265,5 +274,104 @@
   return {receipt: clone(receipt)};
  }
 
- return {field, previewCraft, craft, installationOptions, install};
+ // The ordinary-equipment path settles the craft and its socket as one command.
+ // Materials never leave the party until both halves have been validated.
+ function playerQuote(game, hero, {recipeId, useCrystal = false} = {}) {
+  if (!playerRecipes.includes(recipeId)) return fail('Choose an available Masterwork enhancement.');
+  const {error, forge, ledger, plan, reference} = craftPlan(game, hero, {recipeId, useCrystal}, {playtest: true});
+  if (error) return fail(error);
+  const source = prepareSources(game, hero, ledger, plan);
+  if (!source) return fail('The selected crafting materials changed.');
+  const staged = {...game, inventory: {...game.inventory, [hero]: source.inventory}};
+  if (source.stashChanged) staged.campaign = {...game.campaign, partyStash1061: ledger};
+  const afterCraft = {...forge, receipts: [...forge.receipts, null]};
+  const enhancementId = `${recipeId}:${afterCraft.receipts.length}`;
+  const targets = attachmentTargets(staged, hero, afterCraft, {id: recipeId});
+  if (!targets) return fail('The party cannot reconcile its current equipment instances.');
+  return {...plan, reference, targets: targets.filter(target => target.source !== 'masterworks').map(target => ({
+   itemId: target.itemId, source: target.source, slot: target.slot,
+   reference: installReference(game, hero, afterCraft, enhancementId, target),
+  }))};
+ }
+
+ function playerCraftAndInstall(game, hero, choice = {}) {
+  const {recipeId, useCrystal = false, commandId, reference, targetReference} = choice;
+  const error = authorize(game, hero, {playtest: true});
+  if (error) return fail(error);
+  if (!playerRecipes.includes(recipeId)) return fail('Choose an available Masterwork enhancement.');
+  if (!identifier(commandId) || commandId.length > 112) return fail('Choose a valid Masterworks confirmation.');
+  const current = state(game);
+  if (!current) return fail('Masterworks ownership is unavailable.');
+  const prior = repeat(current, hero, 'forge', `${commandId}:forge`, reference);
+  if (prior) {
+   const mount = current.receipts.find(row => row.commandId === `${commandId}:install`);
+   if (prior.error || prior.receipt.recipeId !== recipeId || prior.receipt.useCrystal !== useCrystal || !mount ||
+       mount.reference !== targetReference || mount.enhancementId !== prior.receipt.copyId) return fail('This Masterworks command was already used.');
+   return {duplicate: true, recipeId, receipt: mount};
+  }
+  const quote = playerQuote(game, hero, choice);
+  if (quote.error) return quote;
+  if (quote.reference !== reference || !quote.targets.some(target => target.reference === targetReference)) {
+   return fail('This Masterworks choice changed. Confirm the current equipment and cost.');
+  }
+
+  const trial = clone(game), options = {playtest: true};
+  const forged = craft(trial, hero, {recipeId, useCrystal, commandId: `${commandId}:forge`, reference}, options);
+  if (forged.error) return forged;
+  const mounted = install(trial, hero, {enhancementId: forged.copy.instanceId, commandId: `${commandId}:install`,
+   reference: targetReference}, options);
+  if (mounted.error) return mounted;
+
+  game.gold = trial.gold;
+  game.inventory = trial.inventory;
+  game.lootDiscard = trial.lootDiscard;
+  instances().apply(game, trial);
+  for (const key of [field, 'partyStash1061', 'professionCraftedThisDowntime3280']) {
+   if (Object.hasOwn(trial.campaign, key)) game.campaign[key] = trial.campaign[key];
+  }
+  return {recipeId, receipt: mounted.receipt, goldSpent: forged.receipt.goldSpent};
+ }
+
+ function preserve(current, next) {
+  if (!next?.campaign) return;
+  const before = current?.campaign;
+  if (before?.instanceId32537 === next.campaign.instanceId32537 && before?.[field]) next.campaign[field] = clone(before[field]);
+  else delete next.campaign[field];
+ }
+
+ function playerStripChoices(game, hero) {
+  if (authorize(game, hero, {playtest: true})) return [];
+  const forge = state(game), equipped = instances().collect(game);
+  if (!forge || !equipped) return [];
+  return [...equipped.values()].filter(({row, hero: owner}) => owner === hero && playerRecipes.includes(row.attachment.id) &&
+   forge.receipts.some(receipt => receipt.operation === 'install' && receipt.targetId === row.instanceId &&
+    receipt.itemId === row.id && receipt.recipeId === row.attachment.id) && !forge.receipts.some(receipt =>
+     receipt.operation === 'strip' && receipt.targetId === row.instanceId)).map(({row, placement}) => ({
+   targetId: row.instanceId, itemId: row.id, recipeId: row.attachment.id, placement,
+  }));
+ }
+
+ function playerStrip(game, hero, {commandId, targetId} = {}) {
+  const error = authorize(game, hero, {playtest: true});
+  if (error) return fail(error);
+  if (!identifier(targetId)) return fail('Choose an enhanced item owned by this Hero.');
+  const forge = state(game);
+  if (!forge) return fail('Masterworks ownership is unavailable.');
+  const prior = repeat(forge, hero, 'strip', commandId, targetId);
+  if (prior) return prior;
+  const target = playerStripChoices(game, hero).find(row => row.targetId === targetId);
+  if (!target) return fail('Choose an enhanced item owned by this Hero.');
+  if (target.placement === 'Inventory') {
+   game.inventory[hero] = game.inventory[hero].map(row => row.instanceId === targetId ?
+    {key: row.key, kind: 'equipment', id: row.id, qty: 1} : row);
+  } else instances().removeEquipped(game, hero, target.placement);
+  const receipt = {sequence: forge.receipts.length + 1, commandId, reference: targetId, operation: 'strip', hero,
+   targetId, itemId: target.itemId, recipeId: target.recipeId};
+  forge.receipts.push(receipt);
+  game.campaign[field] = forge;
+  return {receipt: clone(receipt)};
+ }
+
+ return {field, playerRecipes, previewCraft, craft, installationOptions, install, playerQuote, playerCraftAndInstall,
+  playerStripChoices, playerStrip, preserve};
 });

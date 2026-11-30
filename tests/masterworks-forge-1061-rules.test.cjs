@@ -183,3 +183,44 @@ test('each eligible enhancement uses its printed socket rules on equipped or dor
  assert.deepEqual(game.campaign[F.field].copies.find(copy => copy.instanceId === socket.instanceId).attachment, {id: 'XR018'});
  assert.equal(game.campaign[F.field].copies.find(copy => copy.instanceId === controller.instanceId).attachment, undefined);
 });
+
+test('Eternal Steel uses the cleared High Forge and installs on the chosen exact equipment in one transaction', () => {
+ const game = fixture('XR017');
+ game.tiles['0,0'] = {id: 'L089', revealed: true, visited: true, enemies: []};
+ game.inventory.Aldric.find(row=>row.id==='LT039').qty = '2';
+ game.inventory.Aldric.push(gear('EQ086'), gear('EQ078'));
+ const badSite = clone(game);
+ badSite.campaign.c3SavedFacilities = {L089: false};
+ assert.match(F.playerQuote(badSite, 'Aldric', {recipeId: 'XR017'}).error, /Master Forge/);
+ const before = clone(game), quote = F.playerQuote(game, 'Aldric', {recipeId: 'XR017'});
+ assert.deepEqual(game, before);
+ assert.equal(quote.goldCost, 150);
+ assert.deepEqual(quote.targets.map(row => [row.source, row.itemId]), [
+  ['inventory', 'EQ086'], ['inventory', 'EQ078'], ['equipped', 'EQ078'], ['equipped', 'EQ086'],
+ ]);
+ const target = quote.targets[1];
+ const choice = {recipeId: 'XR017', commandId: 'install-steel', reference: quote.reference, targetReference: target.reference};
+ assert.match(F.playerCraftAndInstall(game, 'Aldric', {...choice, targetReference: 'bad'}).error, /changed/);
+ assert.deepEqual(game, before);
+ const result = F.playerCraftAndInstall(game, 'Aldric', choice);
+ assert.equal(result.error, undefined);
+ assert.equal(result.goldSpent, 150);
+ assert.equal(game.gold, before.gold - 150);
+ assert.deepEqual(game.inventory.Aldric, [gear('EQ086'), {...gear('EQ078'),
+  instanceId: result.receipt.targetId, attachment: {id: 'XR017'}}]);
+ assert.deepEqual(game.lootDiscard, [...before.lootDiscard, 'LT100', 'LT037', 'LT039', 'LT039']);
+ assert.deepEqual(game.campaign[F.field].copies, []);
+ assert.equal(game.campaign[F.field].receipts.length, 2);
+ const restored = clone(game);
+ assert.deepEqual(F.playerCraftAndInstall(restored, 'Aldric', choice), {duplicate: true, recipeId: 'XR017', receipt: result.receipt});
+ assert.deepEqual(restored, game);
+ assert.match(F.playerQuote(game, 'Aldric', {recipeId: 'XR019'}).error, /available Masterwork/);
+ assert.deepEqual(F.playerStripChoices(game, 'Lyra'), []);
+ const strip = {commandId: 'strip-steel', targetId: result.receipt.targetId};
+ assert.match(F.playerStrip(game, 'Lyra', strip).error, /owned/);
+ const stripped = F.playerStrip(game, 'Aldric', strip);
+ assert.deepEqual(game.inventory.Aldric, [gear('EQ086'), gear('EQ078')]);
+ assert.equal(game.gold, restored.gold);
+ assert.deepEqual(game.lootDiscard, restored.lootDiscard);
+ assert.deepEqual(F.playerStrip(game, 'Aldric', strip), {duplicate: true, receipt: stripped.receipt});
+});

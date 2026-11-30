@@ -33,7 +33,7 @@
       firstVisit()?.serviceAvailable(game, {id: tile.id, key, hero}) !== true) return false;
   const changes = game.campaign.facilityChanges?.[tile.id];
   return !list(changes?.disabled).includes(tool) &&
-   [...list(tile.facilities), ...list(changes?.added)].includes(tool);
+   (tile.id === 'L089' && tool === 'Master Forge' || [...list(tile.facilities), ...list(changes?.added)].includes(tool));
  }
 
  function restricted(copy) {
@@ -42,8 +42,9 @@
  }
 
  function validLoot(copy, definition) {
+  const quantity = typeof copy?.qty === 'string' && /^\d+$/.test(copy.qty) ? Number(copy.qty) : copy?.qty;
   return copy?.kind === 'loot' && copy.id === definition.id && copy.key === `loot:${definition.id}` &&
-   Number.isSafeInteger(copy.qty) && copy.qty > 0 && copy.qty <= definition.stack;
+   Number.isSafeInteger(quantity) && quantity > 0 && quantity <= definition.stack;
  }
 
  function availableCopies(game, hero, ledger, definition) {
@@ -130,11 +131,13 @@
    if (remaining > 0) return failure(`Missing ${definition.name}: ${quantity - remaining}/${quantity}.`);
    materials.push({id, required: quantity, quantity: copies.reduce((total, copy) => total + copy.quantity, 0), copies});
   }
-  const gold = Number(game.gold);
-  if (!Number.isSafeInteger(gold) || gold < recipe.gold) return failure(`Requires ${recipe.gold} Gold.`);
+  const position = merchant()?.position(game, hero), tile = game.tiles?.[`${position?.x},${position?.y}`];
+  const highForge = recipe.profession === 'Blacksmithing' && tile?.id === 'L089' && facilityAvailable(game, hero, {tool: 'Master Forge'});
+  const goldCost = Math.max(0, recipe.gold - (highForge ? 5 : 0)), gold = Number(game.gold);
+  if (!Number.isSafeInteger(gold) || gold < goldCost) return failure(`Requires ${goldCost} Gold.`);
 
   return {recipeId, resultId: recipeId, resultName: recipe.name, resultQuantity: 1, profession: recipe.profession,
-   tier: recipe.tier, tool: recipe.tool, goldCost: recipe.gold, craftTime: recipe.craftActions, actionCost: 0,
+   tier: recipe.tier, tool: recipe.tool, goldCost, craftTime: recipe.craftActions, actionCost: 0,
    materials, retained: retained.map(({id}) => id), substitution, copyLimit: limitedCopy};
  }
 

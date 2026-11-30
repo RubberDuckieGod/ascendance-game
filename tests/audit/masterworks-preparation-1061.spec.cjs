@@ -92,6 +92,83 @@ async function research(page){
  await expect(card).toContainText('Preparation completed: Research.');
 }
 
+test('Eternal Steel is researched, forged and installed through authenticated Downtime controls',async({browser})=>{
+ test.slow();
+ const server=await isolatedServer(),contexts=await Promise.all([browser.newContext(),browser.newContext()]);
+ try{
+  const [owner,peer]=await Promise.all(contexts.map(context=>context.newPage()));
+  await Promise.all([load(owner,server),load(peer,server)]);
+  await preparationFixture(owner);
+  const save=await owner.evaluate(()=>{
+   g.tiles['1,0']={...structuredClone(LOCS.find(tile=>tile.id==='L089')),revealed:true,visited:true,enemies:[]};
+   g.hero.x=1;g.hero.y=0;
+   g.gold=200;
+   g.campaign.instanceId32537='eternal-steel-room';
+   g.campaign.professionMastery3280={Blacksmithing:7};
+   g.campaign.c3SavedFacilities={L089:true};
+   g.campaign.knownBlueprints=[];
+   g.inventory.Aldric=[['LT100',1],['LT037',1],['LT039',2]].map(([id,qty])=>({key:`loot:${id}`,id,kind:'loot',qty}));
+   g.equipped.Aldric={Weapon:'EQ003',Armor:'EQ086',Accessory:[]};
+   g.lootDiscard=[];
+   const saved=serializableGameState();
+   saved.adventureStarted32723=true;saved.game.adventureStarted32723=true;
+   return saved;
+  });
+  const room=`MWFORGE${Date.now()}`,file=path.join(server.dir,room+'.json');
+  fs.writeFileSync(file,JSON.stringify({room,state:save}));
+  await join(owner,room,'Aldric');await join(peer,room,'Lyra');
+  await openActivities(peer);
+  const researchCard=activityCard(peer,'Lyra');
+  await researchCard.getByLabel('Blueprint').selectOption('BP-XR017');
+  await researchCard.getByRole('button',{name:'Research · 1 Lore',exact:true}).click();
+  await owner.waitForFunction(()=>g.campaign.knownBlueprints?.includes('BP-XR017'));
+  const baseArmor=await owner.evaluate(()=>equipmentArmor('Aldric'));
+  await openActivities(owner);
+  const forge=activityCard(owner,'Aldric').getByRole('group',{name:'Eternal Steel'});
+  await expect(forge.getByLabel('Equipment to enhance')).toContainText('Equipped');
+  await owner.evaluate(()=>{
+   const send=mpSend;
+   mpSend=function(type,data){
+    if(type==='DOWNTIME_COMMAND'&&data.op==='MASTERWORKS_INSTALL')window.lastForgeCommand=structuredClone(data);
+    return send.apply(this,arguments);
+   };
+  });
+  await forge.getByRole('button',{name:'Craft and install · 150 Gold',exact:true}).click();
+  const state=page=>page.evaluate(()=>({gold:g.gold,items:g.inventory.Aldric,discard:g.lootDiscard,
+   attachment:g.equippedInstances1061?.Aldric?.Armor?.attachment?.id,ledger:g.campaign.masterworksForge1061?.receipts.map(r=>r.operation)}));
+  const expected={gold:50,items:[],discard:['LT100','LT037','LT039','LT039'],attachment:'XR017',ledger:['forge','install']};
+  for(const page of [owner,peer])await expect.poll(()=>state(page)).toEqual(expected);
+  await expect.poll(()=>owner.evaluate(()=>equipmentArmor('Aldric'))).toBe(baseArmor+2);
+  const persisted=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+  expect(persisted.campaign.masterworksForge1061.receipts[1].targetId).toBe(persisted.equippedInstances1061.Aldric.Armor.instanceId);
+
+  const command=await owner.evaluate(()=>window.lastForgeCommand);
+  const answer=async(page,data)=>page.evaluate(data=>new Promise(resolve=>{
+   const receive=mpHandleMessage;
+   mpHandleMessage=function(message){
+    if(message.data?.id===data.id&&/^DOWNTIME_COMMAND_(ACK|REJECTED)$/.test(message.type)){
+     mpHandleMessage=receive;resolve({type:message.type,duplicate:message.data.duplicate===true});
+    }
+    return receive.apply(this,arguments);
+   };
+   mpSend('DOWNTIME_COMMAND',data);
+  }),data);
+  expect(await answer(peer,{...command,id:command.id+'-wrong-actor'})).toEqual({type:'DOWNTIME_COMMAND_REJECTED',duplicate:false});
+  expect(await answer(owner,command)).toEqual({type:'DOWNTIME_COMMAND_ACK',duplicate:true});
+  await peer.evaluate(()=>mpSocket.close());await peer.waitForFunction(()=>!mpConnected());await join(peer,room,'Lyra');
+  await expect.poll(()=>state(peer)).toEqual(expected);
+  const strip=activityCard(owner,'Aldric').getByRole('button',{name:/Remove Eternal Steel from/});
+  owner.once('dialog',dialog=>dialog.dismiss());
+  await strip.click();
+  expect(await state(owner)).toEqual(expected);
+  owner.once('dialog',dialog=>dialog.accept());
+  await strip.click();
+  const stripped={...expected,attachment:undefined,ledger:['forge','install','strip']};
+  for(const page of [owner,peer])await expect.poll(()=>state(page)).toEqual(stripped);
+  expect(await owner.evaluate(()=>({armor:equipmentArmor('Aldric'),equipped:g.equipped.Aldric.Armor}))).toEqual({armor:baseArmor,equipped:'EQ086'});
+ }finally{await Promise.allSettled(contexts.map(context=>context.close()));await server.close()}
+});
+
 test('New Game opts into the Masterworks playtest through the real multiplayer start',async({browser})=>{
  const server=await isolatedServer(),context=await browser.newContext();
  try{
@@ -186,6 +263,7 @@ test('authored Reconnaissance source matches both production early Quest builder
 });
 
 test('Masterworks solo Reconnaissance previews and applies the reserved swap to the next Quest',async({browser})=>{
+ test.slow();
  const server=await isolatedServer(),context=await browser.newContext();
  try{
   const page=await context.newPage();await load(page,server);await reconFixture(page);
