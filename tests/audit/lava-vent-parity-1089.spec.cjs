@@ -502,3 +502,36 @@ test('Lava Vent equipped Wand of the Phoenix discards once and restores its owne
   expect((await canonical(rowan)).heroRuntimeStates.Rowan.hp).toBe(revivedHealth);
  } finally {await Promise.all([rowanContext.close(), aldricContext.close()]);}
 });
+
+test('Lava Vent damage reaction holds a nonlethal last-Action hit until its owning Mira uses the offered copy', async ({browser}) => {
+ const [rowanContext, miraContext] = await Promise.all([browser.newContext(), browser.newContext()]);
+ try {
+  const [rowan, mira] = await Promise.all([rowanContext.newPage(), miraContext.newPage()]);
+  await Promise.all([load(rowan), load(mira)]);
+  await mira.evaluate(() => {lavaWire.holdChoices = true;});
+  await setupRoom(rowan, mira, {
+   hero: 'Rowan', partner: 'Mira', levels: {Rowan: 1, Mira: 1}, hp: 5, partnerActions: 2,
+   reactions: {Mira: 'H010-017'},
+  });
+  await rowan.evaluate(() => ascRoomTurn33618.adjust(-2));
+  await expect.poll(() => rowan.evaluate(() => heroActionCount('Rowan'))).toBe(1);
+  await place(rowan);
+  const offer = await waitForPacket(mira, 'ENEMY_CHOICE_OFFER1074', {ability: 'Energy Shield', hero: 'Mira', fallback: false});
+  const uid = 'lava-reaction-H010-017';
+  expect(offer).toMatchObject({cardId: 'H010-017', cardUid: uid, responderRole: 'Mira'});
+  const pending = await canonical(rowan);
+  expect(pending.roomAuthority3300.turnHero).toBe('Rowan');
+  expect(pending.heroRuntimeStates.Rowan.hp).toBe(5);
+  await rowan.evaluate(payload => mpSend('ENEMY_CHOICE_RESPONSE1074', payload), {id: offer.id, optionId: 'use', cardUid: uid});
+  await waitForPacket(rowan, 'ENEMY_CHOICE_REJECTED1074', {id: offer.id});
+  await mira.evaluate(payload => mpSend('ENEMY_CHOICE_RESPONSE1074', payload), {id: offer.id, optionId: 'use', cardUid: uid});
+  await waitForPacket(mira, 'ENEMY_CHOICE_RESPONSE_ACK1074', {id: offer.id});
+  await resolved(rowan);
+  const saved = await canonical(rowan);
+  expect(saved.heroRuntimeStates.Rowan.hp).toBe(5);
+  expect(saved.roomAuthority3300.actions.Mira).toBe(1);
+  expect(saved.heroRuntimeStates.Mira.discard.filter(card => card.uid === uid)).toHaveLength(1);
+  expect(saved.lavaVentReveal33627).toMatchObject({damage: 0, savedBy: 'Energy Shield'});
+  await expect.poll(() => mira.evaluate(() => ({hp: heroCurrentHp('Rowan'), ap: heroActionCount('Mira')})), {timeout: 15000}).toEqual({hp: 5, ap: 1});
+ } finally {await Promise.all([rowanContext.close(), miraContext.close()]);}
+});

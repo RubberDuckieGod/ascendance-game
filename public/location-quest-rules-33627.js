@@ -85,6 +85,19 @@ const lavaDefeatCards={
  'H003-020':{hero:'Elara',name:'Divine Intervention',cost:2},
  'H012-014':{hero:'Garruk',name:'Too Angry to Fall',cost:1},
 };
+const lavaDamageCards={
+ 'H003-008':{hero:'Elara',name:"Guardian's Blessing",cost:1,range:'connected',inspired:true},
+ 'H006-017':{hero:'Seraphine',name:'Divine Intercession',cost:1,range:'allyHere'},
+ 'H010-017':{hero:'Mira',name:'Energy Shield',cost:1,range:'here'},
+ 'H012-013':{hero:'Garruk',name:'Ignore the Pain',cost:1,range:'self'},
+ 'H013-015':{hero:'Veyra',name:'Soul Shield',cost:1,range:'self'},
+ 'H016-015':{hero:'Asha',name:'Protective Ancestor',cost:1,range:'here'},
+};
+const lavaCardSpec=id=>lavaDefeatCards[id]||lavaDamageCards[id];
+function lavaCardZones(g,hero){
+ if(hero==='Seraphine')return {owner:g,hand:'seraphineHand',discard:'seraphineDiscard'};
+ return {owner:lavaStatus().body(g,hero),hand:'hand',discard:'discard'};
+}
 const lavaDefeatEquipment={EQ012:"Hero's Resolve",EQ050:'Rebirth',EQ094:'Ancient Scales'};
 // L033 is both Fire damage and an Environmental Hazard in the workbook.
 // Existing Equipment receipts share the same Round or Encounter across sources.
@@ -163,13 +176,24 @@ function spendTooAngryToFall(g){
  (expansion.used??={})[angryToFallLegacyKey(g)]=true;
 }
 function lavaCard(g,cardId,target,uid=null){
- const spec=lavaDefeatCards[cardId],unit=lavaStatus().body(g,spec.hero);
+ const spec=lavaCardSpec(cardId),unit=lavaStatus().body(g,spec.hero);
  if(!party(g).includes(spec.hero)||!(Number(unit?.hp)>0)||lavaStatus().has(unit,'Stunned'))return null;
  if(Number(unit.actions||0)-Number(unit.attackOnlyActions||0)<spec.cost)return null;
  if(cardId==='H012-014'&&(target!=='Garruk'||g.heroAbilityRuntime3362?.quest?.[angryToFall]||g.asc329?.used?.[angryToFallLegacyKey(g)]))return null;
  if(cardId==='H003-010'&&!sameOrConnectedLocation(g,spec.hero,target))return null;
  if(cardId==='H003-020'&&(target==='Elara'||!g.tiles?.[enemyWorld()?.key(lavaStatus().position(g,target))]))return null;
- return unit.hand?.find(card=>card.id===cardId&&typeof card.uid==='string'&&card.uid&&(uid===null||card.uid===uid))||null;
+ if(spec.range==='self'&&target!==spec.hero||spec.range==='connected'&&!sameOrConnectedLocation(g,spec.hero,target))return null;
+ if((spec.range==='here'||spec.range==='allyHere')&&!sameLocation(g,spec.hero,target)||spec.range==='allyHere'&&target===spec.hero)return null;
+ const {owner,hand}=lavaCardZones(g,spec.hero);
+ return owner[hand]?.find(card=>card.id===cardId&&typeof card.uid==='string'&&card.uid&&(uid===null||card.uid===uid))||null;
+}
+function damageReactionChoices(g,target){
+ const choices=[];
+ for(const [id,spec] of Object.entries(lavaDamageCards)){
+  const card=lavaCard(g,id,target);
+  if(card)choices.push({ability:spec.name,hero:spec.hero,cardId:id,cardUid:card.uid});
+ }
+ return choices;
 }
 function holdsPhoenixHeart(g,h){
  return party(g).includes(h)&&(g.inventory?.[h]||[]).some(row=>row.id==='LT157'&&row.kind==='loot'&&Number(row.qty)>0);
@@ -199,18 +223,34 @@ function lavaVentChoices(g,hero){
  return choices;
 }
 function advanceLavaVentReveal(g,receipt){
- const next=receipt.remaining.shift();
+ let next=receipt.remaining.shift();
+ if(!next&&receipt.pendingDefeat){
+  receipt.pendingDefeat=false;
+  if(preventLavaDefeatWithEquipment(g,receipt.hero,receipt)){
+   receipt.choice=null;
+   return receipt;
+  }
+  receipt.remaining=lavaVentChoices(g,receipt.hero);
+  next=receipt.remaining.shift();
+ }
  if(next){
   const {ability,hero,cardId,cardUid,itemId,equipmentId}=next,target=receipt.hero,status=lavaStatus();
   const harmful=ability==='Miracle Weaver'?Array.from(new Set(status.conditions(status.body(g,target)).map(status.name).filter(status.isHarmful))):[];
-  const spec=lavaDefeatCards[cardId],cost=spec?` for ${spec.cost} Action${spec.cost===1?'':'s'}`:'';
+  const spec=lavaCardSpec(cardId),cost=spec?` for ${spec.cost} Action${spec.cost===1?'':'s'}`:'';
   const use=harmful.length?harmful.map(name=>({id:`use:${name}`,label:`Use ${ability} and remove ${name}`})):[{id:'use',label:`Use ${ability}${cost}`,...(cardId?{requiresCard:true}:{})}];
-  const action=ability==='Miracle'?`return ${target} to play at 3 Health after defeat`:ability==='Miracle Weaver'?`keep ${target} in play at 2 Health`:itemId?`restore ${target} to full Health`:equipmentId?`be discarded to restore ${target} to half Health after defeat`:`keep ${target} in play at 1 Health`;
+  let action=`keep ${target} in play at 1 Health`;
+  if(cardId&&lavaDamageCards[cardId])action=`prevent this Fire damage to ${target}`;
+  else if(ability==='Miracle')action=`return ${target} to play at 3 Health after defeat`;
+  else if(ability==='Miracle Weaver')action=`keep ${target} in play at 2 Health`;
+  else if(itemId)action=`restore ${target} to full Health`;
+  else if(equipmentId)action=`be discarded to restore ${target} to half Health after defeat`;
   receipt.choice={...next,id:`lava-vent:${receipt.id}:${ability}`,prompt:`Lava Vent — ${ability} can ${action}${cost}.`,options:[{id:'decline',label:`Decline ${ability}`},...use]};
   if(cardId)receipt.choice.hand=[{uid:cardUid,id:cardId,name:spec.name}];
  }else{
-  lavaStatus().body(g,receipt.hero).hp=0;
-  receipt.defeated=true;
+  const unit=lavaStatus().body(g,receipt.hero);
+  unit.hp=receipt.afterHp??0;
+  receipt.defeated=unit.hp<=0;
+  if(!receipt.defeated)grantLavaVentBloodrage(g,receipt);
   receipt.choice=null;
  }
  return receipt;
@@ -243,11 +283,12 @@ function lavaVentRevealDamage(g,h,tileKey){
   return amount;
  };
  receipt.damage=status.damage(unit,1,{damageType:'Fire',reduceDamage});
- if(unit.hp<=0){
-  if(preventLavaDefeatWithEquipment(g,h,receipt))return receipt;
+ if(receipt.damage>0){
+  receipt.afterHp=unit.hp;
+  receipt.pendingDefeat=unit.hp<=0;
   // Keep the activation open while the owner decides whether to prevent defeat or revive.
   unit.hp=before;
-  receipt.remaining=lavaVentChoices(g,h);
+  receipt.remaining=damageReactionChoices(g,h);
   return advanceLavaVentReveal(g,receipt);
  }
  grantLavaVentBloodrage(g,receipt);
@@ -264,18 +305,24 @@ function grantLavaVentBloodrage(g,receipt){
 function resolveLavaVentChoice(g,actor,id,optionId,cardUid=null){
  const receipt=g.lavaVentReveal33627,choice=lavaVentChoice(g);
  if(!choice||choice.id!==id||choice.hero!==actor||receipt.round!==Number(g.round||1)||!choice.options.some(o=>o.id===optionId))return null;
- if(optionId==='decline')return advanceLavaVentReveal(g,receipt);
+ if(!choice.cardId&&cardUid!==null)return null;
+ if(optionId==='decline')return cardUid===null?advanceLavaVentReveal(g,receipt):null;
  const status=lavaStatus(),target=receipt.hero,unit=status.body(g,target),rt=heroAbilityState(g);
  if(choice.cardId){
   if(cardUid!==choice.cardUid)return null;
   const card=lavaCard(g,choice.cardId,target,cardUid);
   if(!card)return null;
-  const payer=status.body(g,actor),{cost}=lavaDefeatCards[choice.cardId];
+  const payer=status.body(g,actor),spec=lavaCardSpec(choice.cardId),{cost}=spec;
+  const {owner,hand,discard}=lavaCardZones(g,actor);
   payer.actions-=cost;
-  (payer.discard??=[]).push(payer.hand.splice(payer.hand.indexOf(card),1)[0]);
+  (owner[discard]??=[]).push(owner[hand].splice(owner[hand].indexOf(card),1)[0]);
   receipt.cardSpent={hero:actor,id:choice.cardId,uid:cardUid,cost};
-  unit.hp=1;
+  if(!lavaDamageCards[choice.cardId])unit.hp=1;
   receipt.damage=0;
+  if(spec.inspired){
+   const healing=typeof module==='object'&&module.exports?require('./healing-summons-rules-33627.js'):globalThis.ascHealingSummonsRules33627;
+   healing.grant(g,target,'Inspired',{actor},actor);
+  }
   if(choice.cardId==='H012-014')spendTooAngryToFall(g);
   if(choice.cardId==='H003-010'||choice.cardId==='H003-020'){
    for(const condition of [...status.conditions(unit)])status.remove(unit,status.name(condition));
@@ -324,6 +371,7 @@ function resolveLavaVentChoice(g,actor,id,optionId,cardUid=null){
   grantLavaVentBloodrage(g,receipt);
  }
  receipt.choice=null;receipt.remaining=[];receipt.savedBy=choice.ability;
+ receipt.pendingDefeat=false;
  return receipt;
 }
 const revealArmorLabels={

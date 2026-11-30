@@ -162,6 +162,75 @@ test('the equipped Wand of the Phoenix can be discarded once per campaign to rev
  assert.equal(reveal(next, 'Rowan').defeated, true);
 });
 
+const paidDamageCards = [
+ ['Elara', 'H003-008', 'Rowan', "Guardian's Blessing"],
+ ['Seraphine', 'H006-017', 'Rowan', 'Divine Intercession'],
+ ['Mira', 'H010-017', 'Rowan', 'Energy Shield'],
+ ['Garruk', 'H012-013', 'Garruk', 'Ignore the Pain'],
+ ['Veyra', 'H013-015', 'Veyra', 'Soul Shield'],
+ ['Asha', 'H016-015', 'Rowan', 'Protective Ancestor'],
+];
+
+function paidDamageFixture(owner, cardId, target, health = 5) {
+ const state = fixture({hero: target, health, level: 1});
+ const {game, unit} = state;
+ const card = {id: cardId, uid: `held-${cardId}`};
+ let payer = unit;
+ if (owner !== target) {
+  game.partyHeroes.push(owner);
+  payer = {hp: 9, maxHp: 9, x: 0, y: 0, conditions: []};
+  if (owner === 'Seraphine') game.seraphine = payer;
+  else game.heroRuntimeStates[owner] = payer;
+ }
+ payer.actions = 1;
+ if (owner === 'Seraphine') game.seraphineHand = [card];
+ else payer.hand = [card];
+ return {...state, payer, card};
+}
+
+test('the six printed damage Reactions can prevent a nonlethal hit only after their exact owner pays and discards', () => {
+ for (const [owner, cardId, target, ability] of paidDamageCards) {
+  const {game, unit, payer, card} = paidDamageFixture(owner, cardId, target);
+  const receipt = reveal(game, target);
+  assert.equal(unit.hp, 5, ability);
+  const choice = rules.lavaVentChoice(game);
+  assert.equal(choice.ability, ability);
+  assert.equal(choice.hero, owner);
+  assert.equal(rules.resolveLavaVentChoice(game, 'Aldric', choice.id, 'use', card.uid), null);
+  assert.equal(rules.resolveLavaVentChoice(game, owner, choice.id, 'use', card.uid + '-wrong'), null);
+  assert.equal(payer.actions, 1);
+  assert.equal(rules.resolveLavaVentChoice(game, owner, choice.id, 'use', card.uid).savedBy, ability);
+  assert.equal(payer.actions, 0);
+  assert.equal(unit.hp, 5);
+  assert.equal(receipt.damage, 0);
+  assert.deepEqual(owner === 'Seraphine' ? game.seraphineDiscard : payer.discard, [card]);
+  assert.equal(statuses.has(unit, 'Inspired'), cardId === 'H003-008');
+ }
+});
+
+test('declining a damage Reaction commits the hit once, and a lethal hit then checks defeat prevention', () => {
+ const {game, unit, payer, card} = paidDamageFixture('Elara', 'H003-008', 'Rowan');
+ reveal(game, 'Rowan');
+ const choice = rules.lavaVentChoice(game);
+ assert.equal(rules.resolveLavaVentChoice(game, 'Elara', choice.id, 'decline', card.uid), null);
+ assert.equal(rules.resolveLavaVentChoice(game, 'Elara', choice.id, 'decline').damage, 1);
+ assert.equal(unit.hp, 4);
+ assert.equal(payer.actions, 1);
+ assert.deepEqual(payer.hand, [card]);
+ assert.equal(reveal(game, 'Rowan').damage, 1);
+ assert.equal(unit.hp, 4);
+
+ const lethal = paidDamageFixture('Elara', 'H003-008', 'Rowan', 1);
+ lethal.game.equipped = {Rowan: {Weapon: 'EQ012'}};
+ reveal(lethal.game, 'Rowan');
+ const deferred = rules.lavaVentChoice(lethal.game);
+ assert.equal(lethal.unit.equipmentLoot33612, undefined);
+ const saved = rules.resolveLavaVentChoice(lethal.game, 'Elara', deferred.id, 'decline');
+ assert.equal(saved.savedBy, "Hero's Resolve");
+ assert.equal(lethal.unit.hp, 1);
+ assert.equal(lethal.unit.equipmentLoot33612['EQ012death:enc'], 'Q003:1:0');
+});
+
 test('Lava Vent Fire protection precedes first damage reduction, and only actual damage grants Greater Bloodrage', () => {
  for (const sample of [
   {conditions: ['Fireproof'], hp: 6, damage: 0, fury: undefined, bloodrage: undefined},
