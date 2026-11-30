@@ -34,9 +34,9 @@ async function load(page,server){
  await page.waitForFunction(()=>window.ascDowntime33622&&window.ascMasterworksResearch1061);
 }
 
-async function preparationFixture(page){
- return page.evaluate(()=>{
-  init('Q027',['Aldric','Lyra']);
+async function preparationFixture(page,party=['Aldric','Lyra']){
+ return page.evaluate(party=>{
+  init('Q027',party);
   const tile=id=>({...structuredClone(LOCS.find(t=>t.id===id)),revealed:true,enemies:[],revealResolved:true});
   g.tiles={'0,0':tile('L088'),'1,0':tile('L094')};
   g.hero={x:0,y:0};g.lyra.x=0;g.lyra.y=0;
@@ -53,7 +53,7 @@ async function preparationFixture(page){
   const save=serializableGameState();
   save.adventureStarted32723=true;save.game.adventureStarted32723=true;
   return save;
- });
+ },party);
 }
 
 async function join(page,code,hero){
@@ -476,6 +476,100 @@ test('Masterworks room synchronizes exact stock, Lore and receipts across two cl
   await b.close();const fresh=await contextB.newPage();await load(fresh,server);await join(fresh,code,'Lyra');
   await expect.poll(()=>spentState(fresh)).toEqual(finished);
  }finally{await contextA.close();await contextB.close();await server.close()}
+});
+
+async function salvageFixture(page,fromStash){
+ await preparationFixture(page,fromStash?['Aldric','Lyra','Seraphine']:['Aldric','Lyra']);
+ return page.evaluate(fromStash=>{
+  const equipment=id=>({key:`equipment:${id}`,kind:'equipment',id,qty:1});
+  g.tiles['0,0'].visited=true;
+  g.campaign.instanceId32537='salvage-native-ironhaven';
+  g.campaign.day=2;
+  g.campaign.history=[structuredClone(g.campaign.lastQuestOutcome)];
+  g.lootDeck=['LT034','LT039'];
+  g.gold=40;
+  g.inventory.Aldric=[equipment('EQ001')];
+  g.inventory.Lyra=[equipment('EQ015')];
+  g.equipmentDecks.Common=g.equipmentDecks.Common.filter(id=>id!=='EQ001');
+  g.equipmentDecks.Uncommon=g.equipmentDecks.Uncommon.filter(id=>!['EQ004','EQ015'].includes(id));
+  if(fromStash){
+   g.seraphine.hp=0;g.equipped.Seraphine={Accessory:[]};g.inventory.Seraphine=[equipment('EQ004')];
+   g.campaign.heroFates.Seraphine={status:'Lost',quest:'Q027',day:1,locationKey:'0,0'};
+   const result=ascPartyStash1061.recover(g,'Seraphine',{deathReceiptId:'q027-seraphine',defeatResolved:true,
+    definition:(kind,id)=>ascMerchantTerrainRules33627.definition(id,kind)});
+   if(result.error)throw Error(result.error);
+  }else g.inventory.Aldric.push(equipment('EQ004'));
+  render();
+  const save=serializableGameState();save.adventureStarted32723=true;save.game.adventureStarted32723=true;return save;
+ },fromStash);
+}
+
+async function confirmSalvage(page,source){
+ const card=activityCard(page,'Aldric'),picker=card.getByLabel('Equipment to salvage');
+ await expect(picker.locator('option')).toHaveText([`Steel Longsword · ${source} → 1 × Steel Ingot`]);
+ await card.getByRole('button',{name:'Salvage equipment',exact:true}).click();
+ await expect(card).toContainText('Preparation completed: Salvaging.');
+ await expect(card.getByRole('button',{name:'Salvage equipment',exact:true})).toHaveCount(0);
+}
+
+function inspectSalvage(game){
+ return {stock:game.lootDeck,returned:game.equipmentDecks.Uncommon,
+  owned:game.inventory.Aldric,other:game.inventory.Lyra,equipped:game.equipped,gold:game.gold,lore:game.partyLore1058,
+  stash:game.campaign.partyStash1061,preparation:game.campaign.masterworksPreparation1061};
+}
+
+function expectedSalvage(start,source){
+ const proof=inspectSalvage(start),stashEntry=proof.stash?.items[0];
+ return {...proof,stock:['LT034'],returned:[...proof.returned,'EQ004'],
+  owned:[...proof.owned.filter(item=>item.id!=='EQ004'),{key:'loot:LT039',kind:'loot',id:'LT039',qty:1}],
+  ...(stashEntry?{stash:{...proof.stash,items:[]}}:{}),
+  preparation:{token:JSON.stringify([start.campaign.instanceId32537,'Q027',1,'Completed',1]),receipts:[
+   {hero:'Aldric',activity:'DT09',details:{source,itemId:'EQ004',materialId:'LT039',quantity:1,
+    ...(stashEntry?{stashEntryId:stashEntry.id}:{})}},
+  ]},
+ };
+}
+
+test('Masterworks solo Salvaging returns an ordinary Inventory copy and uses one finite material',async({browser})=>{
+ const server=await isolatedServer(),context=await browser.newContext();
+ try{
+  const page=await context.newPage();await load(page,server);
+  const before=(await salvageFixture(page,false)).game;
+  await openActivities(page);
+  await expect(activityCard(page,'Lyra').getByLabel('Equipment to salvage')).toContainText('Steel Battle Axe');
+  await confirmSalvage(page,'Inventory');
+  await expect(activityCard(page,'Lyra')).toContainText('The party already completed this activity this Downtime.');
+  expect(inspectSalvage(await page.evaluate(()=>g))).toEqual(expectedSalvage(before,'inventory'));
+ }finally{await context.close();await server.close()}
+});
+
+test('Masterworks room Salvaging transfers an exact Stash copy, synchronizes and survives rejoin',async({browser})=>{
+ test.slow();
+ const server=await isolatedServer(),contexts=await Promise.all([browser.newContext(),browser.newContext()]);
+ const code=`MWSALVAGE${Date.now()}`;
+ try{
+  const [owner,peer]=await Promise.all(contexts.map(context=>context.newPage()));
+  await Promise.all([load(owner,server),load(peer,server)]);
+  const save=await salvageFixture(owner,true),file=path.join(server.dir,code+'.json');
+  fs.writeFileSync(file,JSON.stringify({room:code,state:save}));
+  await join(owner,code,'Aldric');await join(peer,code,'Lyra');
+  await Promise.all([openActivities(owner),openActivities(peer)]);
+  await expect(activityCard(peer,'Aldric')).toContainText('This Hero’s player chooses their preparation.');
+  await expect(activityCard(peer,'Lyra').getByLabel('Equipment to salvage')).toContainText('Steel Battle Axe');
+  const persisted=()=>JSON.parse(fs.readFileSync(file,'utf8')).state.game,before=persisted();
+  await confirmSalvage(owner,'Party Stash');
+  await expect(activityCard(peer,'Lyra')).toContainText('The party already completed this activity this Downtime.');
+  await expect(activityCard(peer,'Lyra').getByRole('button',{name:'Salvage equipment',exact:true})).toHaveCount(0);
+  const expected=expectedSalvage(before,'stash');
+  expect(inspectSalvage(persisted())).toEqual(expected);
+  await expect.poll(async()=>inspectSalvage(await peer.evaluate(()=>g))).toEqual(expected);
+  await owner.close();
+  const rejoined=await contexts[0].newPage();await load(rejoined,server);await join(rejoined,code,'Aldric');
+  await openActivities(rejoined);
+  await expect(activityCard(rejoined,'Aldric')).toContainText('Preparation completed: Salvaging.');
+  expect(inspectSalvage(await rejoined.evaluate(()=>g))).toEqual(expected);
+  expect(persisted().roomAuthority3300.actions).toEqual(before.roomAuthority3300.actions);
+ }finally{await Promise.allSettled(contexts.map(context=>context.close()));await server.close()}
 });
 
 const authoredRecon=require('../../server/masterworks-recon-locations-1061.json');
