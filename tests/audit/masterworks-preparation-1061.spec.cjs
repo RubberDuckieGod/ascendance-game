@@ -755,6 +755,45 @@ test('Fallen Watchtower Commanding View shows face-down choices and returns one 
  }finally{await contextA.close();await contextB.close();await server.close()}
 });
 
+for(const severity of [2,3]){
+ test(`Rootwarden Patrol severity ${severity} privately shows its printed Location inspection in the room`,async({browser})=>{
+  test.slow();
+  const server=await isolatedServer(),owner=await browser.newContext(),peer=await browser.newContext();
+  const code=`MWROOTWARDEN${severity}${Date.now()}`;
+  try{
+   const a=await owner.newPage(),b=await peer.newPage(),ownerDialogs=[],peerDialogs=[];
+   a.on('dialog',dialog=>{ownerDialogs.push(dialog.message());return dialog.dismiss()});
+   b.on('dialog',dialog=>{peerDialogs.push(dialog.message());return dialog.dismiss()});
+   await load(a,server);await load(b,server);
+   const save=await a.evaluate(severity=>{
+    init('Q037',['Aldric','Lyra']);g.campaign.masterworksDowntime1061=true;
+    g.campaign.currentQuest='Q037';g.campaign.activeEvent='WE013';g.campaign.downtime=false;g.campaign.questStatus.Q037='Available';
+    g.tiles={'0,0':{...structuredClone(LOCS.find(tile=>tile.id==='L125')),enemies:[],visited:true}};
+    g.hero={x:0,y:0};
+    g.pool=['L126','L127','L129','L132'].map(id=>structuredClone(LOCS.find(tile=>tile.id===id)));
+    g.encDeck=[{...ascEncounterDeckRules33624.catalog(g).find(card=>card.id==='EN067'),fixedSeverity:severity}];
+    lobbyClose();render();
+    const state=serializableGameState();state.adventureStarted32723=true;state.game.adventureStarted32723=true;return state;
+   },severity);
+   const file=path.join(server.dir,code+'.json');fs.writeFileSync(file,JSON.stringify({room:code,state:save}));
+   await join(a,code,'Aldric');await join(b,code,'Lyra');
+   await a.evaluate(()=>mpSend('TURN_COMMAND',{id:'claim-rootwarden',op:'CLAIM_TURN',hero:'Aldric',round:g.round}));
+   await a.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Aldric');
+   await a.evaluate(()=>startEncounter('Travel',{x:0,y:0,hero:'Aldric'}));
+   await expect(a.locator('#encName')).toHaveText('Rootwarden Patrol');
+   await a.locator('#resolveEnc').click();
+   await expect(a.locator('#encPanel')).toBeHidden();
+   const expected='Rootwarden Patrol\n'+save.game.pool.slice(0,severity).map(tile=>tile.name).join('\n');
+   await expect.poll(()=>ownerDialogs).toContain(expected);
+   expect(peerDialogs).toEqual([]);
+   const stored=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+   expect(stored.pool).toEqual(save.game.pool);
+   expect(stored.encDiscard.map(card=>card.id)).toContain('EN067');
+   expect((stored.adventureLog||[]).some(message=>String(message).includes(save.game.pool[0].name))).toBe(false);
+  }finally{await owner.close();await peer.close();await server.close()}
+ });
+}
+
 test('A marked room refreshes stale placements and uses only its authoritative Explore commands',async({browser})=>{
  const server=await isolatedServer(),context=await browser.newContext(),sent=[];
  const code=`MWROOMDRAW${Date.now()}`;

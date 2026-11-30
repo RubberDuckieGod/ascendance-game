@@ -1816,17 +1816,26 @@ function finishEncounter3305(r,hero,cmd={}){
  let g=gameFromRoom3300(r);const p=r.explorePending3305?.[hero];if(!p||p.kind!=='encounter')return {error:'No room-owned Encounter is pending.'};
  if(p.card?.id==='EN028'){const choice=hotfix1067.hiddenTrail(g,Number(p.severity),cmd.hiddenTrail1067);if(choice.error)return choice;g.encDiscard??=[];g.encDiscard.push(clone3301(p.card));if(p.firstVisitTileKey&&g.tiles?.[p.firstVisitTileKey])g.tiles[p.firstVisitTileKey].visited=true;delete r.explorePending3305[hero];return {changed:true,firstVisitTileKey:p.firstVisitTileKey||null,hiddenTrail1067:choice};}
  if(p.truePaths33621&&p.truePaths33621.chosen===null)return {error:'Choose which True Paths roll to keep first.'};
+ const severity=Number(p.severity);
+ const rootwarden=p.card?.id==='EN067';
+ const top=rootwarden?(severity<=2?2:severity<=4&&cmd.resourceChoice1058?.kind==='inspect'?3:0):0;
+ if(rootwarden&&severity<=4&&cmd.encounterSerial33621!==undefined&&Number(cmd.encounterSerial33621)!==Number(p.encounterSerial33621))return {error:'The pending Rootwarden Patrol changed. Review it again.'};
+ const inspection=top?{inspectedLocations1061:(g.pool||[]).slice(0,top).map(({id,name})=>({id,name}))}:{};
  if(encounterEffects1070.supports(p)){
   if(cmd.encounterSerial33621!==undefined&&Number(cmd.encounterSerial33621)!==Number(p.encounterSerial33621))return {error:'The pending Encounter changed. Review it again.'};
-  const out=encounterEffects1070.resolve(g,p,cmd.encounterChoices1070||{},{makeEnemy:encounterEnemy1070,random:()=>crypto.randomInt(0,0x100000000)/0x100000000});
+  const out=encounterEffects1070.resolve(g,p,cmd.encounterChoices1070||{},{makeEnemy:encounterEnemy1070,random:()=>crypto.randomInt(0,0x100000000)/0x100000000,privateLocationInspection:top>0});
   if(out.error||out.choice)return {error:out.error||'Choose '+out.choice.label+' before resolving.'};
   const oldGold=Number(g.gold||0);g=out.game;r.latestState.game=g;
   if(Number(g.gold||0)!==oldGold)r.goldContext1067={source:'Encounter reward / cost',hero,cardId:p.card.id,detail:p.card.name};
   delete r.explorePending3305[hero];if(out.result.combatChanged)ensureEnemyIds3301(g,r);
-  return out.result;
+  return {...out.result,...inspection};
  }
  if(C1058.special(p)){
-  const trial=clone3301(g),out=C1058.resolveSpecial(trial,p,cmd.resourceChoice1058,hero,{makeEnemy:resourceEnemy1058});if(out.error)return out;r.latestState.game=trial;delete r.explorePending3305[hero];if(out.combatChanged)ensureEnemyIds3301(trial,r);return {...out,firstVisitTileKey:p.firstVisitTileKey||null};
+  const trial=clone3301(g);
+  const out=C1058.resolveSpecial(trial,p,cmd.resourceChoice1058,hero,{makeEnemy:resourceEnemy1058,privateLocationInspection:top>0});
+  if(out.error)return out;
+  r.latestState.game=trial;delete r.explorePending3305[hero];if(out.combatChanged)ensureEnemyIds3301(trial,r);
+  return {...out,...inspection,firstVisitTileKey:p.firstVisitTileKey||null};
  }
  if(p.card?.id==='EN061'){
    // Damage prevention and Reaction choices run through the existing authored
@@ -2895,7 +2904,8 @@ wss.on('connection',ws=>{
    if(result?.combatChanged){r.combatSeq3301=Number(r.combatSeq3301||0)+1}
    if(turnChanged33010){t.seq++;applyTurnAuthorityToGame3300(r)}
    if(result?.changed||turnChanged33010){if(result?.changed)bumpExplore3305(r);saveRoomState(rn,r.latestState)}
-   debugEvent('ROOM_EXPLORATION_COMMAND_3305',{room:rn,hero,id,op,round,exploreSeq:r.exploreSeq3305,result,actions:t?.actions?.[hero]});
+   const loggedResult=result?.inspectedLocations1061?{...result,inspectedLocations1061:undefined}:result;
+   debugEvent('ROOM_EXPLORATION_COMMAND_3305',{room:rn,hero,id,op,round,exploreSeq:r.exploreSeq3305,result:loggedResult,actions:t?.actions?.[hero]});
    send(ws,{type:'EXPLORATION_COMMAND_ACK',room:rn,from:'SERVER',revision:r.revision,data:{id,op,exploreSeq:r.exploreSeq3305,result,exploration:explorationPublic3305(r),turn:turnPublic3300(r),...(result?.fullStateChanged?{state:r.latestState,resource:resourcePublic3310(r)}:{}),...(result?.fullStateChanged||result?.heroChanged?{heroState:heroPublic3303(r)}:{})}});
    if(result?.fullStateChanged)for(const peer of r.clients)send(peer,{type:'STATE',room:rn,from:'SERVER',revision:r.revision,data:r.latestState});
    if(result?.resourceChanged)broadcastResources3310(r,rn,{reason:'encounter-resolve',by:hero});

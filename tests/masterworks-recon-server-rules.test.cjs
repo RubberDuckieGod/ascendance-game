@@ -136,6 +136,54 @@ test('room Reconnaissance reserves authored Locations privately and applies one 
 const scoutKit=require('../server/scout-kit-explore-1061.js');
 const authored=require('../server/masterworks-recon-locations-1061.json');
 
+for(const [severity,choice,count] of [[2,null,2],[3,'inspect',3],[4,'supply',0]]){
+ test(`Rootwarden Patrol severity ${severity} ${choice||'inspection'} settles once and keeps the Location order`,{timeout:15000},async()=>{
+  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'ascendance-rootwarden-'));
+  const game=fixture();
+  game.campaign.currentQuest='Q037';game.campaign.activeEvent='WE013';game.campaign.downtime=false;game.campaign.questStatus.Q037='Available';
+  game.pool=[{id:'L126',name:'Great Bough'},{id:'L127',name:'Lantern Apothecary'},{id:'L129',name:'Spirit Court'},{id:'L132',name:'Briar Gate'}];
+  const deck=require('../public/encounter-deck-rules-33624.js');
+  game.encDeck=[{...deck.catalog(game).find(card=>card.id==='EN067'),fixedSeverity:severity}];
+  const resource=require('../public/party-resources-v1058.js');
+  let server,owner,peer;
+  try{
+   await fs.writeFile(path.join(dir,room+'.json'),JSON.stringify({state:{game,adventureStarted32723:true}}));
+   server=await launch(dir);owner=await connect(server.port,'Aldric');peer=await connect(server.port,'Lyra');
+   async function request(player,type,data){
+    const mark=player.send(type,{hero:'Aldric',round:4,questEpoch33626:epoch,...data});
+    return player.wait(mark,packet=>packet.data?.id===data.id&&[type+'_ACK',type+'_REJECTED'].includes(packet.type));
+   }
+   const explore=(player,data)=>request(player,'EXPLORATION_COMMAND',data);
+   const turn=await request(owner,'TURN_COMMAND',{id:'rootwarden-turn',op:'CLAIM_TURN'});
+   assert.equal(turn.type,'TURN_COMMAND_ACK',turn.data.reason);
+   const draw=await explore(owner,{id:'rootwarden-draw',op:'ENCOUNTER_DRAW',source:'Travel',origin:game.hero});
+   assert.equal(draw.type,'EXPLORATION_COMMAND_ACK',draw.data.reason);
+   assert.equal(draw.data.result.pending.card.id,'EN067');assert.equal(draw.data.result.pending.severity,severity);
+   const serial=draw.data.result.pending.encounterSerial33621;
+   const resolve={id:'rootwarden-resolve',op:'ENCOUNTER_RESOLVE',encounterSerial33621:serial,
+    ...(choice?{resourceChoice1058:{kind:choice,fingerprint:'client-value',cards:[{id:'L235'}]}}:{})};
+   assert.equal((await explore(peer,resolve)).type,'EXPLORATION_COMMAND_REJECTED');
+   assert.equal((await explore(owner,{...resolve,id:'rootwarden-stale',encounterSerial33621:serial+1})).type,'EXPLORATION_COMMAND_REJECTED');
+   const result=await explore(owner,resolve);
+   assert.equal(result.type,'EXPLORATION_COMMAND_ACK',result.data.reason);
+   assert.deepEqual(result.data.result.inspectedLocations1061,count?game.pool.slice(0,count):undefined);
+   const replay=await explore(owner,resolve);
+   assert.equal(replay.data.duplicate,true);assert.equal(replay.data.result,undefined);
+   const remote=(await peer.state()).data;
+   assert.deepEqual(remote.game.pool,game.pool);
+   assert.deepEqual(remote.game.encDiscard.map(card=>card.id),['EN067']);
+   assert.equal(resource.balances(remote.game).supply,choice==='supply'?1:0);
+   assert.ok(!JSON.stringify(remote.game.adventureLog||[]).includes('Lantern Apothecary'));
+   assert.ok(!JSON.stringify(peer.packets).includes('inspectedLocations1061'));
+   const debug=await (await fetch(`http://127.0.0.1:${server.port}/api/debug/events`)).json();
+   assert.ok(debug.events.some(event=>event.id===resolve.id&&event.op==='ENCOUNTER_RESOLVE'));
+   assert.ok(!JSON.stringify(debug.events.filter(event=>event.id===resolve.id)).includes('inspectedLocations1061'));
+  }finally{
+   owner?.socket.terminate();peer?.socket.terminate();await server?.stop();await fs.rm(dir,{recursive:true,force:true});
+  }
+ });
+}
+
 for(const [quest,marked,restricted] of [['Q002',true,true],['Q003',true,true],['Q003',false,false],['Q001',true,false]]){
  test(`${quest} ${marked?'marked':'unmarked'} room ${restricted?'requires a room-owned Location draw or choice':'retains legacy Location requests'}`,{timeout:12000},async()=>{
   const dir=await fs.mkdtemp(path.join(os.tmpdir(),'ascendance-location-command-'));
