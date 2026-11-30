@@ -10,14 +10,14 @@ test('LT009 actual item control uses recipient activation expiry for all 16 Hero
    g.inventory[h]=[{kind:'loot',id:'LT009',key:'focus-oracle',qty:2}];render();
    const current=b.statusActivation33627.start,baseAttack=heroAttackValueFor(h);
    await useConsumable(h,'focus-oracle');
-   const used={actions:b.actions,qty:g.inventory[h][0]?.qty,inspired:S.has(b,'Inspired'),duration:b.statusDurations33628?.Inspired?.duration,attackGain:heroAttackValueFor(h)-baseAttack};
+   const used={actions:b.actions,qty:g.inventory[h][0]?.qty,discard:[...g.lootDiscard],inspired:S.has(b,'Inspired'),duration:b.statusDurations33628?.Inspired?.duration,attackGain:heroAttackValueFor(h)-baseAttack};
    S.heroEnd(g,h,{token:current});const currentEnd=S.has(b,'Inspired');
    const next=current+':extra';S.heroStart(g,h,{token:next});const nextStart=S.has(b,'Inspired');
    S.heroEnd(g,h,{token:next});rows.push({h,used,currentEnd,nextStart,nextEnd:S.has(b,'Inspired'),attackAfter:heroAttackValueFor(h)-baseAttack});
   }
   return rows;
  });
- for(const r of results){expect(r.used,r.h).toEqual({actions:2,qty:1,inspired:true,duration:'Until the end of your next turn.',attackGain:1});expect(r.currentEnd,r.h).toBe(true);expect(r.nextStart,r.h).toBe(true);expect(r.nextEnd,r.h).toBe(false);expect(r.attackAfter,r.h).toBe(0)}
+ for(const r of results){expect(r.used,r.h).toEqual({actions:2,qty:1,discard:['LT009'],inspired:true,duration:'Until the end of your next turn.',attackGain:1});expect(r.currentEnd,r.h).toBe(true);expect(r.nextStart,r.h).toBe(true);expect(r.nextEnd,r.h).toBe(false);expect(r.attackAfter,r.h).toBe(0)}
 });
 test('round transition preserves permanent Inspired for a Hero who never drank Focus Tonic',async({page})=>{
  await open(page);
@@ -51,8 +51,8 @@ test('LT009 last Action defers Burning until its status-grant passive choice is 
   if(heroLevel('Asha')!==9||g.levels.Asha!==9)throw Error('Asha fixture must remain at effective Level 9 after render; got '+heroLevel('Asha')+' / '+g.levels.Asha);
   const token=b.statusActivation33627.start;
   await ascMechanics33621.command('FOCUS_TONIC',{},'Elara');
-  const pending={hp:b.hp,actions:b.actions,ended:b.statusActivation33627.end===token,choices:ascHealingSummonsRules33627.passiveChoices(g,'Elara').length};
+  const pending={hp:b.hp,actions:b.actions,ended:b.statusActivation33627.end===token,choices:ascHealingSummonsRules33627.passiveChoices(g,'Elara').length,discard:[...g.lootDiscard]};
   await ascHealingSummons33627.resolvePassives('Elara');render();
-  return {pending,after:{hp:b.hp,ended:b.statusActivation33627.end===token,choices:ascHealingSummonsRules33627.passiveChoices(g,'Elara').length}};
- });expect(result).toEqual({pending:{hp:3,actions:0,ended:false,choices:1},after:{hp:2,ended:true,choices:0}});
+  return {pending,after:{hp:b.hp,ended:b.statusActivation33627.end===token,choices:ascHealingSummonsRules33627.passiveChoices(g,'Elara').length,discard:[...g.lootDiscard]}};
+ });expect(result).toEqual({pending:{hp:3,actions:0,ended:false,choices:1,discard:['LT009']},after:{hp:2,ended:true,choices:0,discard:['LT009']}});
 });

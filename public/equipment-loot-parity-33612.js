@@ -49,7 +49,12 @@ function heroMax(h){try{return Number(globalThis.heroMaxHp?.(h)??st(h)?.maxHp??1
 function setHeroHp(h,v){let gg=G(),s=st(h);v=Math.max(0,Number(v||0));if(h==='Aldric')gg.hp=v;else if(s)s.hp=v}
 function addActions(h,n){const b=h==='Aldric'?G():st(h);if(!b)return;const v=globalThis.ascStatusRules33627.additionalActions(b,n);b.actions=Math.max(0,Number(b.actions||0)+v)}
 function removeLootRow(h,key){try{return globalThis.consumeLootEntry?.(h,key,1)}catch(_){return false}}
-function finishItem(h,key,c,msg,alreadyConsumed=false){if(!alreadyConsumed)removeLootRow(h,key);logx(`ITEM: ${globalThis.heroDisplayName?.(h)||h} uses ${c.name}. ${msg} ${c.name} discarded.`);renderx()}
+const legacyPhysicalDiscards=new Set(['LT004','LT005','LT006','LT008','LT013','LT014','LT029']);
+function finishItem(h,key,c,msg,alreadyConsumed=false){
+ if(!alreadyConsumed&&removeLootRow(h,key)&&legacyPhysicalDiscards.has(c.id))(G().lootDiscard??=[]).push(c.id);
+ logx(`ITEM: ${globalThis.heroDisplayName?.(h)||h} uses ${c.name}. ${msg} ${c.name} discarded.`);
+ renderx();
+}
 function heal(h,n,label){let before=heroHp(h);globalThis.healHeroBy?.(h,n,label);return Math.max(0,heroHp(h)-before)}
 function clearNegative(h){for(const n of HARMFUL)try{globalThis.removeHeroCondition?.(h,n)}catch(_){}}
 function selectHero(h,label,filter=()=>true){return choose(hereHeroes(h,true).filter(filter),label,x=>`${globalThis.heroDisplayName?.(x)||x} — ${heroHp(x)}/${heroMax(x)} HP`)}

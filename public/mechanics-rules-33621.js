@@ -14,6 +14,12 @@ const weaponIds33628=new Set(["EQ001","EQ002","EQ003","EQ004","EQ005","EQ006","E
 const equipped=(g,h,id)=>Object.values(g.equipped?.[h]||{}).flat().includes(id)&&!(weaponIds33628.has(id)&&(body(g,h)?.conditions||[]).some(c=>['Disarmed','SE019'].includes(typeof c==='string'?c:c?.name||c?.id)));
 const owns=(g,h,id)=>(g.inventory?.[h]||[]).some(r=>r.id===id&&r.qty>0)||(g.partyQuestItems||[]).includes(id);
 const consume=(g,h,id)=>{const rows=g.inventory?.[h]||[],i=rows.findIndex(r=>r.id===id&&r.qty>0);if(i<0){const q=(g.partyQuestItems||[]).indexOf(id);if(q<0)return false;g.partyQuestItems.splice(q,1);return true}if(--rows[i].qty===0)rows.splice(i,1);return true};
+function consumableIndex(inventory,id){
+ return inventory.findIndex(row=>{
+  const qty=typeof row.qty==='string'?Number(row.qty):row.qty;
+  return row.id===id&&(row.kind===undefined||row.kind==='loot')&&Number.isSafeInteger(qty)&&qty>0;
+ });
+}
 function discardUsedLoot(g,inventory,index){
  const row=inventory[index];
  if(--row.qty===0)inventory.splice(index,1);
@@ -273,19 +279,21 @@ function action(g,h,op,args={}){
   const statuses=typeof module==='object'&&module.exports?require('./status-rules-33627.js'):globalThis.ascStatusRules33627;
   if(!statuses)return {error:'Status rules are unavailable.'};
   const error=statuses.actionError(b);if(error)return {error};
-  if(!owns(g,h,'LT011'))return {error:'A Stamina Draught is required.'};
+  const inventory=g.inventory?.[h]||[],item=consumableIndex(inventory,'LT011');
+  if(item<0)return {error:'A Stamina Draught is required.'};
   if(Number(b.actions||0)-Number(b.attackOnlyActions||0)<1)return {error:'Stamina Draught needs 1 general Action.'};
-  const granted=statuses.additionalActions(b,1);b.actions=b.actions-1+granted;consume(g,h,'LT011');
+  const granted=statuses.additionalActions(b,1);b.actions=b.actions-1+granted;discardUsedLoot(g,inventory,item);
   return {cost:1,granted};
  }
  if(op==='FOCUS_TONIC'){
   const statuses=typeof module==='object'&&module.exports?require('./status-rules-33627.js'):globalThis.ascStatusRules33627;
   if(!statuses)return {error:'Status rules are unavailable.'};
   const error=statuses.actionError(b);if(error)return {error};
-  if(!owns(g,h,'LT009'))return {error:'A Focus Tonic is required.'};
+  const inventory=g.inventory?.[h]||[],item=consumableIndex(inventory,'LT009');
+  if(item<0)return {error:'A Focus Tonic is required.'};
   if(Number(b.actions||0)-Number(b.attackOnlyActions||0)<1)return {error:'Focus Tonic needs 1 general Action.'};
   const existing=statuses.has(b,'Inspired');
-  b.actions--;consume(g,h,'LT009');
+  b.actions--;discardUsedLoot(g,inventory,item);
   if(!existing){const healing=typeof module==='object'&&module.exports?require('./healing-summons-rules-33627.js'):globalThis.ascHealingSummonsRules33627;healing.grant(g,h,'Inspired',{},h);}
   statuses.recordTemporaryApplication(b,'Inspired',{wasPresent:existing,source:'LT009',round:g.round,token:b.statusActivation33627?.start||statuses.activationToken(g,h),duration:'Until the end of your next turn.'});
   return {cost:1,inspired:true,preservedExisting:existing};
@@ -295,11 +303,12 @@ function action(g,h,op,args={}){
   const cond=h==='Aldric'?(g.conditions||[]):(b.conditions||[]),prepared=cond.some(c=>(typeof c==='string'?c:c?.name)==='Prepared'),cost=prepared?0:2;
   if(b.actions<cost)return {error:'Rest needs 2 Actions.'};if(s.restTurn===turn(g,h))return {error:'Already Rested this turn.'};
   const hpRules=typeof module==='object'&&module.exports?require('./status-rules-33627.js'):globalThis.ascStatusRules33627;
-  const max=Number(hpRules.woundActive(g,h)?hpRules.maxHp(g,h):(args.maxHp||hpRules.maxHp(g,h))),rations=owns(g,h,'LT012'),regrouped=cond.some(c=>(typeof c==='string'?c:c?.name)==='Regrouped');
+  const inventory=g.inventory?.[h]||[],item=consumableIndex(inventory,'LT012'),rations=item>=0;
+  const max=Number(hpRules.woundActive(g,h)?hpRules.maxHp(g,h):(args.maxHp||hpRules.maxHp(g,h))),regrouped=cond.some(c=>(typeof c==='string'?c:c?.name)==='Regrouped');
   if(b.hp>=max&&!cond.some(c=>['Bleeding','Shaken','Mana Burn'].includes(typeof c==='string'?c:c?.name)))return {error:'No recovery is needed.'};
   const status=typeof module==='object'&&module.exports?require('./status-rules-33627.js'):globalThis.ascStatusRules33627;
   const heal=status.withRecovery(b,()=>status.recoveryAmount(b,3+Number(rations)+Number(regrouped)+Number(equipped(g,h,'EQ099'))+((equipped(g,h,'EQ068')&&s.stance==='Life'&&s.stanceEncounter===encounter(g))?2:0),{capacity:max-b.hp,round:g.round}));b.hp+=heal;b.actions-=cost;s.restTurn=turn(g,h);
-  const cleaned=(h==='Aldric'?(g.conditions||[]):(b.conditions||[])).filter(c=>!['Bleeding','Shaken','Mana Burn','Prepared','Regrouped'].includes(typeof c==='string'?c:c?.name));if(h==='Aldric')g.conditions=cleaned;else b.conditions=cleaned;if(rations)consume(g,h,'LT012');return {heal,draw:Number(regrouped),cost,rations};
+  const cleaned=(h==='Aldric'?(g.conditions||[]):(b.conditions||[])).filter(c=>!['Bleeding','Shaken','Mana Burn','Prepared','Regrouped'].includes(typeof c==='string'?c:c?.name));if(h==='Aldric')g.conditions=cleaned;else b.conditions=cleaned;if(rations)discardUsedLoot(g,inventory,item);return {heal,draw:Number(regrouped),cost,rations};
  }
  if(op==='RELOAD'){
   if(!equipped(g,h,'EQ055'))return {error:'Equip Repeating Crossbow first.'};if(b.actions<1)return {error:'Reload needs 1 Action.'};if((s.rapidUses||0)===0)return {error:'Magazine is already full.'};b.actions--;s.rapidUses=0;return {cost:1};
@@ -321,9 +330,10 @@ function action(g,h,op,args={}){
   if(!g.partyHeroes?.includes(h)||g.passedHeroes32521?.[h]||g.campaign?.downtime||g.campaign?.campaignEnded)return {error:'Use a Lockpick Set during your active Hero turn.'};
   const status=typeof module==='object'&&module.exports?require('./status-rules-33627.js'):globalThis.ascStatusRules33627;
   const error=status?.actionError(b);if(error)return {error};
-  const r=restriction(t);if(!owns(g,h,'LT026'))return {error:'A Lockpick Set is required.'};if(!r)return {error:'No Locked or simple Trap restriction here.'};if((t.enemies||[]).some(e=>e.hp>0))return {error:'Cannot unlock while Engaged.'};
+  const inventory=g.inventory?.[h]||[],item=consumableIndex(inventory,'LT026'),r=restriction(t);
+  if(item<0)return {error:'A Lockpick Set is required.'};if(!r)return {error:'No Locked or simple Trap restriction here.'};if((t.enemies||[]).some(e=>e.hp>0))return {error:'Cannot unlock while Engaged.'};
   if(r.action==='interact'&&(!t.interaction||t.interactionResolved33621))return {error:'No associated Interact is available.'};
-  t.lockpickBypassed33621=true;t.locked=false;t.simpleTrap=false;consume(g,h,'LT026');if(r.action==='interact'){t.interactionResolved33621=true;const gold=Math.max(0,Math.min(1000,Number(t.interaction?.gold||0)));g.gold=Number(g.gold||0)+gold;return {interacted:true,gold}}return {search:true};
+  t.lockpickBypassed33621=true;t.locked=false;t.simpleTrap=false;discardUsedLoot(g,inventory,item);if(r.action==='interact'){t.interactionResolved33621=true;const gold=Math.max(0,Math.min(1000,Number(t.interaction?.gold||0)));g.gold=Number(g.gold||0)+gold;return {interacted:true,gold}}return {search:true};
  }
  return {error:'Unknown mechanics action.'};
 }

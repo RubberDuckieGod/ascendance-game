@@ -21,7 +21,7 @@ test('LT026 uses a legal Simple Trap Interact for free and preserves the set whe
    if(mode==='engaged')origin.enemies=[encounterEnemy320('E001')];
    const read=()=>({quantity:countInventoryItem('Aldric','LT026'),gold:g.gold,actions:g.actions,
     trap:origin.simpleTrap,bypassed:Boolean(origin.lockpickBypassed33621),interacted:Boolean(origin.interactionResolved33621),
-    searches:origin.searchCount,deck:g.searchDeck.map(card=>card.id)});
+    searches:origin.searchCount,deck:g.searchDeck.map(card=>card.id),discard:[...g.lootDiscard]});
    const before=read();
    const use=await useConsumable('Aldric','loot:LT026');
    const after=read();
@@ -33,7 +33,7 @@ test('LT026 uses a legal Simple Trap Interact for free and preserves the set whe
  for(const {mode,before,use,after,retried} of result){
   if(mode==='available'){
    expect(use).toEqual({interacted:true,gold:25});
-   expect(after).toEqual({...before,quantity:0,gold:before.gold+25,trap:false,bypassed:true,interacted:true});
+   expect(after).toEqual({...before,quantity:0,gold:before.gold+25,trap:false,bypassed:true,interacted:true,discard:[...before.discard,'LT026']});
   }else{
    const reasons={absent:/No associated Interact/,finished:/No associated Interact/,
     stunned:/Stunned/,passed:/active Hero/,engaged:/Engaged/};
@@ -61,6 +61,7 @@ test('LT026 authentic room Simple Trap Interact rejects off-turn use and commits
   expect(denied.data.reason).toMatch(/current Hero/);
   const refused=await r.game();
   expect(refused.inventory).toEqual(before.inventory);
+  expect(refused.lootDiscard).toEqual(before.lootDiscard);
   expect(refused.gold).toBe(before.gold);
   expect(refused.tiles['0,0'].simpleTrap).toBe(true);
   const used=await use(owner);
@@ -70,10 +71,12 @@ test('LT026 authentic room Simple Trap Interact rejects off-turn use and commits
   expect(after.actions).toBe(before.actions);
   expect(after.gold).toBe(before.gold+25);
   expect(after.inventory.Aldric.some(row=>row.id==='LT026')).toBe(false);
+  expect(after.lootDiscard).toEqual([...before.lootDiscard,'LT026']);
   expect(after.tiles['0,0']).toMatchObject({simpleTrap:false,interactionResolved33621:true,lockpickBypassed33621:true});
   expect((await use(owner)).type).toBe('MECHANICS_COMMAND_REJECTED');
   const replayed=await r.game();
   expect(replayed.actions).toBe(after.actions);expect(replayed.gold).toBe(after.gold);
   expect(replayed.inventory).toEqual(after.inventory);
+  expect(replayed.lootDiscard).toEqual(after.lootDiscard);
  }finally{await r.close();}
 });

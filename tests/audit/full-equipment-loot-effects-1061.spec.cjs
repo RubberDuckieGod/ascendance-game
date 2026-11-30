@@ -19,7 +19,7 @@ test('LT029 recovers the acting Hero, draws the actual top card and discards the
    const cardKey=card=>card.uid||card.id||card.name;
    const read=()=>({health:actor.hp,allyHealth:ally.hp,actions:actor.actions,
     hand:zone().hand.map(cardKey),deck:zone().deck.map(cardKey),allyHand:ally.hand.map(cardKey),
-    quantity:countInventoryItem(hero,'LT029')});
+    quantity:countInventoryItem(hero,'LT029'),discard:[...g.lootDiscard]});
    addInventoryItem(hero,'LT029','loot',1);
    const before=read();
    await useConsumable(hero,'loot:LT029');
@@ -33,7 +33,7 @@ test('LT029 recovers the acting Hero, draws the actual top card and discards the
   expect(before.deck.length,hero).toBeGreaterThan(1);
   expect(before.quantity,hero).toBe(1);
   expect(used,hero).toEqual({...before,health:Math.min(maximum,before.health+2),actions:2,quantity:0,
-   hand:[...before.hand,before.deck[0]],deck:before.deck.slice(1)});
+   hand:[...before.hand,before.deck[0]],deck:before.deck.slice(1),discard:[...before.discard,'LT029']});
   expect(retried,hero).toEqual(used);
  }
 });
