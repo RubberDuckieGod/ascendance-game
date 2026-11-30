@@ -1169,6 +1169,28 @@ function sendRejoinCredential3321(ws,r,rn,token){if(!token)return;send(ws,{type:
 
 // ===== 3.32.2 LEGACY WRITE-PATH RETIREMENT =====
 const LEGACY_PATCH_VERSION_3322='3.32.2';
+// Finish the last paid Q002 Wagon movement before auto-pass can release
+// ownership. Reuse the established quest reward transaction and history.
+function settleQ002WagonVictory1080(trial,hero){
+ const c=trial.campaign;
+ if(!locationQuest33627.q002Active(trial)||!locationQuest33627.q002Victory(trial))return {changed:false};
+ const outcome=clone3301(trial),nc=outcome.campaign,day=Number(c.day||1),finalDay=c.activeEvent==='WE001'&&day>=5;
+ nc.q002.resolved=true;nc.q002RewardClaimed=true;nc.questStatus??={};nc.questStatus.Q002='Completed';
+ nc.lastQuestOutcome={quest:'Q002',outcome:'Completed',day};
+ nc.history??=[];nc.history.push({event:c.activeEvent,quest:'Q002',outcome:'Completed',day,at:new Date().toISOString(),heroes32548:party3300(trial),kills32548:Object.fromEntries(party3300(trial).map(h=>[h,Number(trial.heroKills3259?.[h]||0)]))});
+ nc.day=finalDay?day:day+1;nc.downtime=finalDay;
+ nc.afterQuestExplore32920={active:!finalDay,quest:'Q002',startedRound:Number(trial.round||1),legacy:false};
+ nc.afterQuestExploreDismissed32920={...(nc.afterQuestExploreDismissed32920||{}),Q002:finalDay};
+ const reward=questRewards33622.awardTransition(trial,outcome,{actor:hero,turnHero:hero});
+ if(reward.error||!reward.changed)return {error:reward.error||'Quest reward settlement requires a new receipt.'};
+ questRewards33622.preserve(trial,outcome);
+ if(trial.campaign.factionReputation3342)nc.factionReputation3342=clone3301(trial.campaign.factionReputation3342);
+ nc.effects??=[];if(!nc.effects.includes('Q002: gain 1 Supply for the next quest.'))nc.effects.push('Q002: gain 1 Supply for the next quest.');
+ trial.campaign=nc;
+ const supply=partyResources1058.award(trial,'supply',1,'quest-reward','Q002');
+ (trial.adventureLog??=[]).unshift('Q002 COMPLETE — both Wagons rescued with at least 4 total Supply. Quest rewards recorded by the room.'+(finalDay?' Campaign Day limit reached.':' Continue exploring or proceed to Downtime.'));
+ return {changed:true,receipt:reward.receipt,supply:supply.granted||0};
+}
 function commitCompatibilityPatch3322(r,rn,ws,base,proposed){
  if(r.turnAuthority3300?.resolving)return {ok:false,reason:'Room is resolving a server phase job.'};
  if(r.latestState&&(!Number.isInteger(base)||base!==r.revision))return {ok:false,reason:'stale',state:r.latestState};
@@ -1179,6 +1201,9 @@ function commitCompatibilityPatch3322(r,rn,ws,base,proposed){
  masterwork1066.preserve(gameFromRoom3300(r),proposed.game);
  locationQuest33627.preserveQ001Objectives(gameFromRoom3300(r),proposed.game);
  hotfix1067.preserveCaravan(gameFromRoom3300(r),proposed.game);
+ locationQuest33627.preserveQ002Wagons(gameFromRoom3300(r),proposed.game);
+ const currentQ002=gameFromRoom3300(r);
+ if(locationQuest33627.q002Active(currentQ002)&&proposed.game.campaign?.lastQuestOutcome?.quest==='Q002'&&proposed.game.campaign.lastQuestOutcome.outcome==='Completed'&&!locationQuest33627.q002Victory(currentQ002))return {ok:false,reason:'Rescue both Wagons through paid Hero Actions before completing Q002.'};
  locationQuest33627.preserveQ001WorldPhase(gameFromRoom3300(r),proposed.game);
  const reward=questRewards33622.awardTransition(gameFromRoom3300(r),proposed.game,{actor:ws.role,turnHero:r.turnAuthority3300?.turnHero});
  if(reward.error)return {ok:false,reason:reward.error};
@@ -1781,6 +1806,13 @@ wss.on('connection',ws=>{
      }
     }else if(cmd.op==='Q001_OBJECTIVE_1065'){
      result=(resourceRollPending1058(g)||t.pendingByHero?.[hero])?{error:'Resolve the current effect before using the Stonebrook objective.'}:locationQuest33627.spendQ001Objective(trial,hero,String(cmd.kind||''));
+    }else if(cmd.op==='Q002_MOVE_WAGON_1080'){
+     result=(resourceRollPending1058(g)||t.pendingByHero?.[hero]||firstVisit1061.blocking(g,hero))?{error:'Resolve the current effect before escorting a Wagon.'}:locationQuest33627.moveQ002Wagon(trial,hero,cmd,{turnHero:t.turnHero});
+     if(!result.error&&result.victory){
+      const completion=settleQ002WagonVictory1080(trial,hero);
+      if(completion.error)result={error:completion.error};
+      else if(completion.changed)result.questCompletion1080=completion;
+     }
     }else if(cmd.op==='LOST_CHILD_SEARCH_1064'){
      result=C1058.lostChildSearch(trial,hero,String(cmd.opportunity||''));
     }else if(cmd.op==='RAPID_FIRE'){
@@ -1834,6 +1866,7 @@ wss.on('connection',ws=>{
     if(!result.error)result=canonicalEnemyEntry1074(g,trial,hero,result);
     if(!result.error){
      if(shop1067)r.goldContext1067={source:'Merchant purchase',hero,cardId:String(cmd.itemId||''),detail:result.name||''};
+     if(result.questCompletion1080){r.goldContext1067={source:'Quest reward',hero,cardId:'Q002',detail:'Final paid Wagon rescue'};debugEvent('ROOM_QUEST_REWARD_33622',{room:rn,receipt:result.questCompletion1080.receipt})}
      locationQuest33627.reconcileDefeats(g,trial,hero);
      merchantTerrain33627.completeGuardedOffer(trial);
      const gold1065=encounterGold1065.settle(trial);if(gold1065.granted){result.encounterGold1065=gold1065.granted;r.goldContext1067={source:'Encounter reward',hero,detail:'Combat completion'}}
@@ -2311,7 +2344,7 @@ wss.on('connection',ws=>{
    const resolvedGame=state.game,resolvedPhase=String(state.game.phase||'');
    const phaseJobErr3320=validatePhaseJobResult3320(r,m,state);if(phaseJobErr3320){send(ws,{type:'ROUND_RESOLVE_REJECTED',room:rn,from:'SERVER',data:{reason:phaseJobErr3320,turn:turnPublic3300(r),phaseJob:phaseJobPublic3320(r)}});return}
    const failedQuestReset3302=failedQuestResetResolution3302(state,t,m.data?.fromRound);
-   const phaseErr3311=validateRoundResult3311(r,state,t,failedQuestReset3302)||enemyPhaseSource1074(gameFromRoom3300(r),state.game,failedQuestReset3302)||(!failedQuestReset3302&&locationQuest33627.validateQ001Round(gameFromRoom3300(r),state.game,t.round))||(!failedQuestReset3302&&battlefield1071.validatePhaseBones(gameFromRoom3300(r),state.game));if(phaseErr3311){send(ws,{type:'ROUND_RESOLVE_REJECTED',room:rn,from:'SERVER',data:{reason:phaseErr3311,turn:turnPublic3300(r)}});return}
+   const phaseErr3311=validateRoundResult3311(r,state,t,failedQuestReset3302)||enemyPhaseSource1074(gameFromRoom3300(r),state.game,failedQuestReset3302)||(!failedQuestReset3302&&locationQuest33627.validateQ001Round(gameFromRoom3300(r),state.game,t.round))||(!failedQuestReset3302&&locationQuest33627.validateQ002Round(gameFromRoom3300(r),state.game))||(!failedQuestReset3302&&battlefield1071.validatePhaseBones(gameFromRoom3300(r),state.game));if(phaseErr3311){send(ws,{type:'ROUND_RESOLVE_REJECTED',room:rn,from:'SERVER',data:{reason:phaseErr3311,turn:turnPublic3300(r)}});return}
    if((Number(resolvedGame.round||0)<Number(t.round||0)&&!failedQuestReset3302)||['World Phase','End Phase'].includes(resolvedPhase)){
      send(ws,{type:'ROUND_RESOLVE_REJECTED',room:rn,from:'SERVER',data:{reason:'Resolved state stopped in the middle of round resolution.',turn:turnPublic3300(r)}});return
    }

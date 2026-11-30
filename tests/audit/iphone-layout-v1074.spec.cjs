@@ -18,17 +18,21 @@ async function open(browser,size,device={}){
  return {context,page};
 }
 function seed(options={}){
- const party=options.party||['Lyra','Aldric','Seraphine','Mira'],actor=party[0];init('Q003',party);
+ const party=options.party||['Lyra','Aldric','Seraphine','Mira'],actor=party[0];init(options.quest||'Q003',party);
  const base=structuredClone(g.tiles['0,0']);Object.assign(base,{id:'L003',terrain:'Road',visited:true,firstVisitUsed:true,firstVisitTriggered:true,enc:false,traits:[],special:'Open trail.',reveal:'None.',ongoing:'None.',enemies:[]});
  const names=['Forest Path','Fallen Watchtower','Ancient Ruins','Sunlit Crossing','Stone Bridge','Hilltop Camp'];g.tiles={};for(let x=0;x<6;x++)g.tiles[x+',0']={...structuredClone(base),name:names[x],edges:{W:x>0,E:x<5}};
  g.round=3;g.phase='Hero Phase';g.activeHero=actor;g.actions=3;g.conditions=[];g.hero={x:2,y:0};
  for(const h of party){const b=ascStatusRules33627.body(g,h),x=options.positions?.[h]??({Lyra:0,Aldric:2,Seraphine:0,Mira:5}[h]||0);Object.assign(b,{actions:3,conditions:h==='Mira'?['Guarded']:[],stealth:false});if(h==='Aldric')g.hero={x,y:0};else Object.assign(b,{x,y:0});}
  const source=[...g.lyraHand,...g.lyraDeck,...g.lyraDiscard];g.lyraHand=['Backstab','Smoke Bomb','Shadowstep'].map(name=>source.find(c=>c.name===name));g.lyraDeck=source.filter(c=>!g.lyraHand.includes(c));g.lyraDiscard=[];
  for(const spec of options.enemies||[{id:'E001',key:'0,0'},{id:'E002',key:'0,0'},{id:'E005',key:'5,0'}]){const en=encounterEnemy320(spec.id);en.enemyUid1074='phone-'+spec.id;g.tiles[spec.key].enemies.push(en)}
- g.campaign.q003={watchtowerRevealed:false,spawned:false,beaconLit:false,emptyRounds:0,resolved:false};
+ if(options.quest==='Q002'){
+  g.tiles['0,0'].id='L000';g.tiles['0,0'].name='Stonebrook';g.tiles['1,0'].id='L047';g.tiles['1,0'].name='Merchant Caravan';g.tiles['1,0'].edges.E=false;g.tiles['2,0'].edges.W=false;
+  g.campaign.q002={caravanRevealed:true,caravanSetup1067:true,resolved:false,reinforcementCount:0,wagons:[1,2].map(id=>({id,x:1,y:0,supply:3,rescued:false,destroyed:false}))};
+  ascStatusRules33627.body(g,actor).actions=options.actorActions??3;
+ }else g.campaign.q003={watchtowerRevealed:false,spawned:false,beaconLit:false,emptyRounds:0,resolved:false};
  lobbyClose();lobbySetMultiplayerControls('local','PHONE1074',actor);render();
  const save=serializableGameState();save.adventureStarted32723=true;save.game.adventureStarted32723=true;
- save.game.roomAuthority3300={version:'3.36.21',round:3,phase:'Hero Phase',turnHero:actor,started:Object.fromEntries(party.map(h=>[h,h===actor])),actions:Object.fromEntries(party.map(h=>[h,h===actor?3:0])),startSeqByHero:Object.fromEntries(party.map(h=>[h,h===actor?1:0])),passed:Object.fromEntries(party.map(h=>[h,false])),activationSeq:1,seq:4};
+ save.game.roomAuthority3300={version:'3.36.21',round:3,phase:'Hero Phase',turnHero:actor,started:Object.fromEntries(party.map(h=>[h,h===actor])),actions:Object.fromEntries(party.map(h=>[h,h===actor?(options.actorActions??3):0])),startSeqByHero:Object.fromEntries(party.map(h=>[h,h===actor?1:0])),passed:Object.fromEntries(party.map(h=>[h,false])),activationSeq:1,seq:4};
  return save;
 }
 function snapshot(){return {controlled:controlledHero(),active:g.activeHero,round:g.round,phase:g.phase,heroes:Object.fromEntries(partyHeroes().map(h=>{const b=ascStatusRules33627.body(g,h);return [h,{hp:b.hp,actions:heroActionCount(h),pos:heroPos(h),conditions:b.conditions}]})),enemies:Object.entries(g.tiles).flatMap(([key,t])=>t.enemies.map(e=>({key,name:e.name,hp:e.hp,conditions:e.conditions}))),hand:g.lyraHand.map(c=>c.uid)}}
@@ -224,5 +228,32 @@ test('Phone and desktop: final Action automatically marks the teammate Done and 
   await expect(phone.locator('[data-party-turn-hero="Lyra"]')).toContainText('Done · 0 AP');
   await expect(desktop.locator('[data-party-turn-hero="Aldric"]')).toContainText('Ready');
   await expect.poll(()=>peer.evaluate(()=>ascRoomTurn33618.state()?.turnHero)).toBeNull();
+ }finally{await room.close()}
+});
+
+test('Q002 solo: moving a Wagon spends exactly one Action and zero Actions blocks another move',async({browser})=>{
+ const {context,page}=await open(browser,{width:390,height:844});
+ try{
+  await page.evaluate(seed,{quest:'Q002',party:['Lyra'],positions:{Lyra:1},enemies:[],actorActions:1});await ready(page);
+  await page.locator('[data-phone-command="more"]').click();
+  await page.locator('#phoneMoreBody1074').getByRole('button',{name:'Move Wagon · 1 Action',exact:true}).click();
+  await expect.poll(()=>page.evaluate(()=>({actions:g.lyra.actions,rescued:g.campaign.q002.wagons.filter(w=>w.rescued).length}))).toEqual({actions:0,rescued:1});
+  await page.evaluate(()=>window.q002MoveWagon());expect(await page.evaluate(()=>g.campaign.q002.wagons.filter(w=>w.rescued).length)).toBe(1);
+ }finally{await context.close()}
+});
+test('Q002 two phones: Wagon movement and Action payment synchronize and the last paid rescue completes the quest',async({browser})=>{
+ const room=await twoClients(browser,{quest:'Q002',party:['Lyra','Aldric'],positions:{Lyra:1,Aldric:0},enemies:[],actorActions:2});
+ try{
+  const [owner,peer]=room.pages;
+  for(let i=1;i<=2;i++){
+   await owner.locator('[data-phone-command="more"]').click();
+   await owner.locator('#phoneMoreBody1074').getByRole('button',{name:'Move Wagon · 1 Action',exact:true}).click();
+   for(const page of room.pages)await expect.poll(()=>page.evaluate(()=>({actions:ascRoomTurn33618.state()?.actions?.Lyra,rescued:g.campaign.q002.wagons.filter(w=>w.rescued).length}))).toEqual({actions:2-i,rescued:i});
+  }
+  for(const page of room.pages){
+   await expect.poll(()=>page.evaluate(()=>g.campaign.questStatus.Q002)).toBe('Completed');
+   expect(await page.evaluate(()=>g.campaign.history.filter(x=>x.quest==='Q002'&&x.outcome==='Completed').length)).toBe(1);
+   expect(await page.evaluate(()=>Object.values(g.campaign.questRewardReceipts33622||{}).filter(r=>r.quest==='Q002').length)).toBe(1);
+  }
  }finally{await room.close()}
 });
