@@ -195,9 +195,15 @@ test('Blight Patch online Rest: the real two-Action Rest commits exactly one sup
  try{
   const before=await canonical(page),hp=before.heroRuntimeStates.Rowan.hp;
   expect(before.inventory.Rowan.some(row=>row.id==='LT012'&&row.qty>0)).toBe(false);
+  expect(before.tiles['0,0'].blightPatches33624).toBe(1);
+  expect(before.tiles['0,0'].blightHealingSuppressedRound33624).not.toBe(String(before.round));
+  expect(before.heroRuntimeStates.Rowan.maxHp-hp).toBeGreaterThanOrEqual(3);
+  expect(before.heroRuntimeStates.Rowan.conditions||[]).not.toContain('Regrouped');
+  expect(Object.values(before.equipped.Rowan||{}).flat()).not.toContain('EQ099');
+  // Rest recovers 3 Health for 2 Actions; WE014 reduces the first recovery by exactly 1.
   await page.locator('#mechanicsActions33621').getByRole('button',{name:'Rest · 2 Actions',exact:true}).click();
-  await expect.poll(async()=>{const saved=await canonical(page);return {hp:saved.heroRuntimeStates.Rowan.hp,actions:saved.roomAuthority3300.actions.Rowan,meter:saved.tiles['0,0'].blightHealingSuppressedRound33624}}).toEqual({hp:hp+1,actions:1,meter:String(before.round)});
-  expect(room.errors).toEqual([]);await info.attach('blight-patch-online-rest-measurement',{body:JSON.stringify({beforeHp:hp,expectedHp:hp+1,expectedActions:1}),contentType:'application/json'});
+  await expect.poll(async()=>{const saved=await canonical(page);return {hp:saved.heroRuntimeStates.Rowan.hp,actions:saved.roomAuthority3300.actions.Rowan,meter:saved.tiles['0,0'].blightHealingSuppressedRound33624}}).toEqual({hp:hp+2,actions:1,meter:String(before.round)});
+  expect(room.errors).toEqual([]);await info.attach('blight-patch-online-rest-measurement',{body:JSON.stringify({beforeHp:hp,expectedHp:hp+2,baseRecovery:3,blightReduction:1,expectedActions:1}),contentType:'application/json'});
  }finally{await room.close()}
 });
 
