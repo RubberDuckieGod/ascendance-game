@@ -228,6 +228,9 @@
  #gameLobby .heroSetupBar3299{grid-template-columns:repeat(2,minmax(0,1fr))!important}
  #gameLobby .heroStart3299{grid-column:1/-1}
  #worldMapOverlay3342 .wmBody3342{display:grid!important;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr)!important;align-items:start;align-content:start}
+ /* Cap the 4:3 illustration by available screen height as well as column
+    width. Keep the map whole in landscape, with region buttons below it. */
+ #worldMapOverlay3342 #wmMap3342{align-self:center;max-width:min(100%,calc((var(--asc-visual-vh,100dvh) - var(--asc-safe-top) - var(--asc-safe-bottom) - 108px) * 1.333333))!important}
  #worldMapOverlay3342 .wmDetails3342{border-left:1px solid #765622!important;border-top:0!important}
  body.ascPhone1074 #ascPhone1074{inset:0 calc(var(--phone-rail) + var(--asc-safe-right)) 0 0!important;width:auto!important;max-width:none!important;padding-right:0!important}
  body.ascPhone1074 #ascMobileDock3361{left:auto!important;right:0!important;top:0!important;bottom:0!important;width:calc(var(--phone-rail) + var(--asc-safe-right))!important;height:var(--asc-visual-vh,100dvh)!important;grid-template-columns:minmax(0,1fr)!important;grid-template-rows:repeat(4,minmax(44px,1fr))!important;overflow-y:auto!important}

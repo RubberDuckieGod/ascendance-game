@@ -154,7 +154,7 @@ for(const size of [{width:320,height:568},{width:393,height:852},{width:430,heig
   await showFrontMenu1077(page);const lobby=page.locator('#gameLobby'),shell=lobby.locator('.lobbyShell'),nav=lobby.locator('#frontMain32714>.lobbyMenu'),profile=lobby.locator('.frontProfile32714');
   await bounds(shell,size);await bounds(profile,size);await bounds(nav,size);await noHorizontalOverflow1077(lobby);await noHorizontalOverflow1077(nav);
   const name=await profile.locator('#frontPlayer32714').boundingBox(),switcher=await profile.getByRole('button',{name:'Switch Player'}).boundingBox(),menu=await nav.boundingBox();
-  expect(name.x+name.width).toBeLessThanOrEqual(size.width+1);expect(switcher.y+switcher.height).toBeLessThanOrEqual(menu.y+1);
+  expect(name.x+name.width).toBeLessThanOrEqual(size.width+1);expect(switcher.y+switcher.height).toBeLessThanOrEqual(menu.y+1);await shot(page,info,'lobby-'+size.width+'x'+size.height);
   await profile.locator('#audioMenuBtn33617').click();await expect(page.locator('#audioOverlay33617')).toBeVisible();await page.locator('#audioClose33617').click();
   await nav.getByRole('button',{name:/^New Game/}).click();const rail=page.locator('#lobbyNew .heroRail3299');await expect(rail.locator('.heroTile3299')).toHaveCount(16);
   await noHorizontalOverflow1077(lobby);await noHorizontalOverflow1077(page.locator('#lobbyNew'));
@@ -168,7 +168,7 @@ for(const size of [{width:320,height:568},{width:393,height:852},{width:430,heig
   await nav.getByRole('button',{name:/^Join Game/}).click();await page.locator('#lobbyJoinRoom').scrollIntoViewIfNeeded();await bounds(page.locator('#lobbyJoinRoom'),size);await noHorizontalOverflow1077(lobby);
   await nav.locator('#worldMapLobbyBtn3342').click();const map=page.locator('#worldMapOverlay3342'),body=map.locator('.wmBody3342'),art=map.locator('#wmMap3342'),close=map.locator('#wmClose3342');
   await expect(map).toBeVisible();await bounds(close,size);await bounds(art,size);await noHorizontalOverflow1077(body);await noHorizontalOverflow1077(map.locator('.wmMapWrap3342'));
-  const ratio=await art.evaluate(e=>e.clientWidth/e.clientHeight);expect(ratio).toBeGreaterThan(1.29);expect(ratio).toBeLessThan(1.38);await expect(map.locator('#wmArt3344')).toBeAttached();
+  const ratio=await art.evaluate(e=>e.clientWidth/e.clientHeight);expect(ratio).toBeGreaterThan(1.29);expect(ratio).toBeLessThan(1.38);await expect(map.locator('#wmArt3344')).toBeAttached();await expect.poll(()=>map.locator('#wmArt3344').evaluate(img=>img.naturalWidth>0&&img.naturalHeight>0)).toBe(true);await shot(page,info,'world-map-'+size.width+'x'+size.height);
   const picks=map.locator('.wmMobileRegions1077 button');await expect(picks).toHaveCount(6);for(let i=0;i<6;i++){const p=picks.nth(i);await p.scrollIntoViewIfNeeded();await p.click();await expect(p).toHaveAttribute('aria-pressed','true');const region=await p.getAttribute('data-region');expect(await page.evaluate(()=>ascendance3342().selected)).toBe(region);await noHorizontalOverflow1077(body)}
   await close.click();await expect(map).toBeHidden();await expect(lobby).toBeVisible();expect(page.phoneErrors1074).toEqual([]);
  }finally{await context.close()}
