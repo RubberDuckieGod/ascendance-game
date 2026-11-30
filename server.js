@@ -41,6 +41,8 @@ const enemyWorld1074=require('./public/enemy-world-v1074.js');
 const enemyHeroAttack1074=require('./public/enemy-hero-attack-v1074.js');
 const combatResourceRebase1075=require('./server/combat-resource-rebase-v1075.js');
 const partyChat1078=require('./server/party-chat-v1078.js');
+const q001Victory1079=require('./server/q001-victory-v1079.js');
+const roomDiagnostics1079=require('./server/room-diagnostics-v1079.js');
 const SERVER_BUILD_33621='3.36.21';
 
 function statusReceiptUpdate33628(unit,change,incoming){
@@ -194,7 +196,17 @@ function saveRoomState(name,state){
  }catch(e){try{if(fs.existsSync(tmp))fs.unlinkSync(tmp)}catch(_){}console.warn(`[PERSIST] SAVE ${name} -> ERROR: ${e.message}`)}
 }
 function room(name){if(!rooms.has(name))rooms.set(name,{clients:new Set(),latestState:null,host:null,revision:0,turnAuthority3300:null,processedCommands3300:new Map(),combatSeq3301:0,enemySeq3301:0,processedCombat3301:new Map(),enemyTombstones3301:new Set(),heroSeq3303:0,processedHero3303:new Map(),exploreSeq3305:0,processedExplore3305:new Map(),explorePending3305:{},resourceSeq3310:0,processedResource3310:new Map(),phaseSeq3311:0,phaseTxn3320:null,rejoinClaims3321:{},legacyPatchSeq3322:0});return rooms.get(name)}
-function send(ws,obj){if(ws.readyState===1)ws.send(JSON.stringify(obj))}
+function logDiagnostic1079(rn,entry){if(entry)console.info('[ROOM_DIAG1079] '+JSON.stringify({room:rn,...entry}))}
+function send(ws,obj){if(ws.readyState!==1)return;const r=obj?.room&&ws.room===obj.room?rooms.get(obj.room):null;if(r)logDiagnostic1079(obj.room,roomDiagnostics1079.rejected(r,ws,obj));ws.send(JSON.stringify(obj))}
+function settleQ001Room1079(r,rn,actor,source){
+ const g=gameFromRoom3300(r);if(!r.adventureStarted||!g||r.turnAuthority3300?.resolving)return {changed:false};
+ const out=q001Victory1079.settle(g,{actor,source});
+ if(out.changed){r.revision=Number(r.revision||0)+1;if(out.completed){ensureResourceStore3310(r);r.resourceSeq3310++;r.latestState.resourceAuthority3310={version:ROOM_RESOURCE_VERSION_3310,seq:r.resourceSeq3310};g.resourceAuthority3310={...r.latestState.resourceAuthority3310};r.goldContext1067={source:'Quest reward',hero:actor,detail:'Q001 canonical victory'}}}
+ if(out.completed||out.error||out.changed||out.inspection?.active&&out.inspection.captainDefeated)logDiagnostic1079(rn,roomDiagnostics1079.record(r,out.completed?'q001-victory':out.error?'q001-victory-error':'q001-objectives',{hero:actor,command:source,reason:out.error||out.inspection?.missing?.join('; ')}));
+ return out;
+}
+function publishQ001Room1079(r,rn,reason){for(const peer of r.clients)send(peer,{type:'STATE',room:rn,from:'SERVER',revision:r.revision,data:r.latestState});broadcastResources3310(r,rn,{reason});broadcastTurn3300(r,rn,{reason});}
+
 
 // ===== 3.30.0 ROOM-AUTHORITATIVE TURN ENGINE =====
 // Stage 1 of the room-authority migration: the server owns Hero Actions, Pass state,
@@ -1178,6 +1190,7 @@ function commitCompatibilityPatch3322(r,rn,ws,base,proposed){
  if(beforeParty&&incomingParty&&beforeParty!==incomingParty)return {ok:false,reason:'Compatibility patches cannot change the party roster.'};
  masterwork1066.preserve(gameFromRoom3300(r),proposed.game);
  locationQuest33627.preserveQ001Objectives(gameFromRoom3300(r),proposed.game);
+ q001Victory1079.preserve(gameFromRoom3300(r),proposed.game);
  hotfix1067.preserveCaravan(gameFromRoom3300(r),proposed.game);
  locationQuest33627.preserveQ001WorldPhase(gameFromRoom3300(r),proposed.game);
  const reward=questRewards33622.awardTransition(gameFromRoom3300(r),proposed.game,{actor:ws.role,turnHero:r.turnAuthority3300?.turnHero});
@@ -1575,7 +1588,7 @@ app.delete('/api/saves/:room',(req,res)=>{
   }catch(e){console.error('[DELETE SAVE ERROR]',req.params.room,e);res.status(500).json({error:e?.message||'Could not delete saved game.'})}
 });
 
-app.get('/health',(req,res)=>res.json({ok:true,version:SERVER_BUILD_33621,releaseVersion:'10.78',partyChat:'room-session-v1078',authority:'room-command',turnEngine:'server-turn-owner',turnProtocol:'room-turn-owner-v2',combatEngine:'server-ledger',heroStateEngine:'server-ledger',explorationEngine:'server-ledger',resourceEngine:'server-ledger',resourceStateSchema:'typed-round-state-33623',encounterDeckEngine:'regional-encounter-decks-33624',blightEncounterEngine:'atomic-authored-effects-33624',phaseEngine:'server-owned-job+seeded-worker',campaignSaveEngine:'server-rejoin-authority',downtimeEngine:'server-transaction-33622',snareEngine:'shared-entry-33622',questRewardEngine:'server-transition-33622',questTransitionEngine:'atomic-setup-33626',worldEventEngine:'atomic-advance-33627',statusEngine:'activation-receipts-33627',cardEffectsEngine:'atomic-healing-summons-33627',merchantEngine:'atomic-purchase-33627',locationQuestEngine:'canonical-armory-reveal-33627',persistenceSchema:'3.36.4',persistenceBackup:'validated-previous-save',legacyClientSnapshots:'write-path-retired',persistence:persistenceEnabled}));
+app.get('/health',(req,res)=>res.json({ok:true,version:SERVER_BUILD_33621,releaseVersion:'10.79',diagnostics:'room-player-regression-v1079',partyChat:'room-session-v1078',authority:'room-command',turnEngine:'server-turn-owner',turnProtocol:'room-turn-owner-v2',combatEngine:'server-ledger',heroStateEngine:'server-ledger',explorationEngine:'server-ledger',resourceEngine:'server-ledger',resourceStateSchema:'typed-round-state-33623',encounterDeckEngine:'regional-encounter-decks-33624',blightEncounterEngine:'atomic-authored-effects-33624',phaseEngine:'server-owned-job+seeded-worker',campaignSaveEngine:'server-rejoin-authority',downtimeEngine:'server-transaction-33622',snareEngine:'shared-entry-33622',questRewardEngine:'server-transition-33622',questTransitionEngine:'atomic-setup-33626',worldEventEngine:'atomic-advance-33627',statusEngine:'activation-receipts-33627',cardEffectsEngine:'atomic-healing-summons-33627',merchantEngine:'atomic-purchase-33627',locationQuestEngine:'canonical-armory-reveal-33627',persistenceSchema:'3.36.4',persistenceBackup:'validated-previous-save',legacyClientSnapshots:'write-path-retired',persistence:persistenceEnabled}));
 
 wss.on('connection',ws=>{
  ws.room=null;ws.joinReady=false;ws.ready32716=false;ws.account32716=null;
@@ -1618,6 +1631,7 @@ wss.on('connection',ws=>{
      if(!r.latestState){const diskState=loadRoomState(rn);if(diskState)r.latestState=diskState}r.heroOwners32724={};if(r.latestState){delete r.latestState.heroOwners32724;if(r.latestState.game)delete r.latestState.game.heroOwners32724;ensureEnemyIds3301(r.latestState.game,r);ensureTurnAuthority3300(r);applyTurnAuthorityToGame3300(r);saveRoomState(rn,r.latestState)}if(r.latestState?.adventureStarted32723===true||(r.latestState?.adventureStarted32723==null&&r.latestState?.game?.adventureStarted32723===true))r.adventureStarted=true;
      if(r.latestState){
        if(!r.revision)r.revision=1;
+       const recoveredQ0011079=settleQ001Room1079(r,rn,ws.role,'room-restore');if(recoveredQ0011079.changed){saveRoomState(rn,r.latestState);publishQ001Room1079(r,rn,'q001-restore');}
        // 3.27.20: the ROOM creates every joining Hero in canonical state BEFORE ROOM_STATE.
        // Previously only custom Heroes used this path; built-ins (Lyra, etc.) were added locally
        // by the joining browser, leaving the host's canonical party unchanged.
@@ -1656,6 +1670,15 @@ wss.on('connection',ws=>{
   }
   if(ws.room!==rn||!ws.joinReady){persistLog(`REJECT ${rn} ${m.type} -> join handshake incomplete`);return}
   const r=room(rn);
+  if(m.type==='REQUEST_DEBUG1079'){if(r.clients.has(ws))send(ws,{type:'DEBUG_STATE1079',room:rn,from:'SERVER',data:roomDiagnostics1079.report(r)});return;}
+  if(m.type==='Q001_PROCEED_DOWNTIME1079'){
+   const g=gameFromRoom3300(r),t=ensureTurnAuthority3300(r),reject=reason=>send(ws,{type:'Q001_PROCEED_REJECTED1079',room:rn,from:'SERVER',data:{reason}});
+   if(!r.adventureStarted||!g||!party3300(g).includes(ws.role)){reject('Join the active adventure first.');return;}
+   if(t?.resolving||r.enemyActivation1074||canonicalChoicePending1074(r)||Object.values(t?.pendingByHero||{}).some(Boolean)||Object.keys(r.explorePending3305||{}).length||resourceRollPending1058(g)){reject('Finish the pending action or phase before entering Downtime.');return;}
+   const result=q001Victory1079.proceed(g);if(result.error){reject(result.error);return;}
+   if(result.changed){r.revision++;saveRoomState(rn,r.latestState);logDiagnostic1079(rn,roomDiagnostics1079.record(r,'q001-downtime',{hero:ws.role,command:m.type}));}
+   publishQ001Room1079(r,rn,'q001-downtime');send(ws,{type:'Q001_PROCEED_ACK1079',room:rn,from:'SERVER',data:{duplicate:!!result.duplicate}});return;
+  }
   // Chat is independent of turns, reactions, combat, downtime and phase jobs.
   if(partyChat1078.handle(r,rn,ws,m.type,m.data,send))return;
   if(m.type==='ENEMY_CHOICE_REQUEST1074'||m.type==='ENEMY_CHOICE_RESPONSE1074'){enemyChoiceCommand1074(r,rn,ws,m.type,m.data||{});return}
@@ -1851,6 +1874,7 @@ wss.on('connection',ws=>{
     }else reject(result.error);
     return
    }
+   settleQ001Room1079(r,rn,hero,'mechanics:'+String(cmd.op||''));
    r.mechanicsCommands33621.add(id);while(r.mechanicsCommands33621.size>1000)r.mechanicsCommands33621.delete(r.mechanicsCommands33621.values().next().value);
    r.latestState.game.mechanicsProcessed33621=[...r.mechanicsCommands33621];
    if(cmd.op==='COMMAND_BONE_SERVANT'&&result.mode==='damage'||result.fvDamage?.length||result.enemyChanged1074){
@@ -2131,6 +2155,7 @@ wss.on('connection',ws=>{
    const encounterClosed33627=encounterCompletion33627.closeDefeated(g,encounterBefore33627,{actor:hero,commandId:id,applied:result.applied});
    const gold1065=encounterGold1065.settle(g);if(gold1065.granted){r.goldContext1067={source:'Encounter reward',hero,detail:'Combat completion'};result.changed=true;ensureResourceStore3310(r);r.resourceSeq3310++;r.latestState.resourceAuthority3310={version:ROOM_RESOURCE_VERSION_3310,seq:r.resourceSeq3310};g.resourceAuthority3310={...r.latestState.resourceAuthority3310};r.revision=Number(r.revision||0)+1;debugEvent('ROOM_ENCOUNTER_GOLD_1065',{room:rn,hero,amount:gold1065.granted,gold:g.gold});}
    if(encounterClosed33627.closed){result.changed=true;r.revision=Number(r.revision||0)+1;debugEvent('ROOM_ENCOUNTER_CLOSED_33627',{room:rn,hero,token:encounterClosed33627.token,id:encounterClosed33627.id})}
+   const q001Outcome1079=settleQ001Room1079(r,rn,hero,'combat-command');if(q001Outcome1079.changed)result.changed=true;
    if(Number(r.resourceSeq3310||0)>combatResourceBefore1075.baseSeq&&enemyWorld1074.scope(g)===combatResourceBefore1075.scope)r.combatResourceRebase1075={...combatResourceBefore1075,afterSeq:Number(r.resourceSeq3310)};
    rememberCombatCommand3301(r,id);
    if(result.changed){r.combatSeq3301=Number(r.combatSeq3301||0)+1;saveRoomState(rn,r.latestState)}
@@ -2143,6 +2168,7 @@ wss.on('connection',ws=>{
    if(gold1065.granted)broadcastResources3310(r,rn,{reason:'encounter-gold-1065',by:hero});
    if(grand){if(grand.discardUid)broadcastResources3310(r,rn,{reason:'mira-cycle'});broadcastTurn3300(r,rn,{reason:'mira-attack-complete'});for(const peer of r.clients)send(peer,{type:'STATE',room:rn,from:'SERVER',revision:r.revision,data:r.latestState})}
    if(encounterClosed33627.closed||gold1065.granted)for(const peer of r.clients)send(peer,{type:'STATE',room:rn,from:'SERVER',revision:r.revision,encounterClosedOnly33627:true,data:r.latestState});
+   if(q001Outcome1079.changed)publishQ001Room1079(r,rn,q001Outcome1079.completed?'q001-victory':'q001-objectives');
    announceEnemyActivation1074(r,rn,ws);maybeRequestRoundResolution3300(r,rn,'combat-command',hero);return;
   }
 

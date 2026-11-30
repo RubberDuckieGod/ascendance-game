@@ -3,12 +3,10 @@ on:
   pull_request:
     branches: [main]
     paths:
-      - 'public/mobile-*.css'
-      - 'public/mobile-*.js'
-      - 'public/world-map-*.js'
-      - 'public/audio-33617.js'
-      - 'public/index.html'
-      - 'tests/audit/iphone-layout-v1074.spec.cjs'
+      - 'public/**'
+      - 'server.js'
+      - 'server/**'
+      - 'tests/**'
       - 'playwright.iphone.config.cjs'
       - '.github/workflows/phone-layout-v1077.yml'
   workflow_dispatch:
@@ -28,9 +26,13 @@ jobs:
           node-version: '24'
           cache: npm
       - run: npm ci
+      - name: Canonical quest, diagnostics, rewards and chat regression rules
+        run: node --test tests/q001-victory-v1079-rules.test.cjs tests/q001-fire-round-rules.test.cjs tests/quest-rewards-rules.test.cjs tests/party-chat-v1078-rules.test.cjs
       - run: npx playwright install --with-deps chromium
       - name: Full phone browser and world-map regression suite
         run: npx playwright test --config playwright.iphone.config.cjs
+      - name: Repeat the critical player-reported scenarios (no retry-to-pass)
+        run: AUDIT_RESULTS=test-results/player-regression-repeat-results.json npx playwright test --config playwright.iphone.config.cjs --grep 'Q001 actual|Q001 real|Debug menu|Party chat:' --repeat-each=2 --output=test-results/player-regression-repeat-output
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -38,3 +40,5 @@ jobs:
           path: |
             test-results/iphone-v1074-results.json
             test-results/iphone-v1074-output/
+            test-results/player-regression-repeat-results.json
+            test-results/player-regression-repeat-output/

@@ -21,7 +21,7 @@ function ensure(){
  }
  if(!by('ascMobileMenuOverlay33610')){
   const m=document.createElement('section');m.id='ascMobileMenuOverlay33610';m.className='ascMobileParityOverlay33610';m.setAttribute('aria-label','Game menu');
-  m.innerHTML=`<header class="ascMobileParityHead33610"><div><div class="ascMobileParityEyebrow33610">ASCENDANCE</div><h2>Game Menu</h2><div class="ascMobileParitySub33610">Campaign, management, and session tools</div></div><button id="ascMobileMenuClose33610">Close</button></header><main class="ascMobileParityMain33610"><div class="ascMobileMenuGrid33610"><button data-go="quest">📜 Quest & Objectives</button><button data-go="inventory">🎒 Inventory</button><button data-go="merchant">🪙 Merchant</button><button data-go="crafting">⚒ Crafting</button><button data-go="downtime">⛺ Downtime</button><button data-go="worldmap">🗺 World Map</button><button data-go="campaign">🏰 Campaign Hub</button><button data-go="quests">📚 World Event / Quests</button><button data-go="saves">💾 Campaign Saves</button><button data-go="profile">🛡 Hero Profile</button><button data-go="chat" data-party-chat1078 hidden>Party Chat <span class="chatUnread1078" hidden></span></button><button data-go="sound">♫ Sound Settings</button><button data-go="main">↩ Main Menu</button></div></main>`;
+  m.innerHTML=`<header class="ascMobileParityHead33610"><div><div class="ascMobileParityEyebrow33610">ASCENDANCE</div><h2>Game Menu</h2><div class="ascMobileParitySub33610">Campaign, management, and session tools</div></div><button id="ascMobileMenuClose33610">Close</button></header><main class="ascMobileParityMain33610"><div class="ascMobileMenuGrid33610"><button data-go="quest">📜 Quest & Objectives</button><button data-go="inventory">🎒 Inventory</button><button data-go="merchant">🪙 Merchant</button><button data-go="crafting">⚒ Crafting</button><button data-go="downtime">⛺ Downtime</button><button data-go="worldmap">🗺 World Map</button><button data-go="campaign">🏰 Campaign Hub</button><button data-go="quests">📚 World Event / Quests</button><button data-go="saves">💾 Campaign Saves</button><button data-go="profile">🛡 Hero Profile</button><button data-go="chat" data-party-chat1078 hidden>Party Chat <span class="chatUnread1078" hidden></span></button><button data-go="sound">♫ Sound Settings</button><button data-go="debug">Debug</button><button data-go="main">↩ Main Menu</button></div></main>`;
   document.body.appendChild(m);by('ascMobileMenuClose33610').onclick=closeMenu;
   m.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>go(b.dataset.go));
  }
@@ -47,12 +47,12 @@ function syncQuest(){
  [...src.children].forEach(ch=>{if(ch.matches?.('div')&&ch.querySelector?.('button')&&ch.id!=='questTransition')actionSrc.appendChild(ch.cloneNode(true))});
  // Proxy against originals, not clones.
  const originals=[...src.querySelectorAll(':scope > div button')].filter(o=>!o.closest('#questTransition'));
- const ad=by('ascMobileQuestActions33610');ad.innerHTML='';originals.forEach((o,i)=>{let cs=getComputedStyle(o);if(o.hidden||o.classList.contains('hidden')||cs.display==='none'||cs.visibility==='hidden')return;let b=document.createElement('button');b.textContent=(o.textContent||`Action ${i+1}`).trim();b.disabled=!!o.disabled;if(o.classList.contains('primary'))b.classList.add('primary');b.onclick=()=>{if(!o.disabled)o.click();setTimeout(syncQuest,80)};ad.appendChild(b)});
+ const ad=by('ascMobileQuestActions33610');ad.innerHTML='';originals.forEach((o,i)=>{let cs=getComputedStyle(o);if(o.hidden||o.classList.contains('hidden')||cs.display==='none'||cs.visibility==='hidden')return;let b=document.createElement('button');b.textContent=(o.textContent||`Action ${i+1}`).trim();b.disabled=!!o.disabled;if(o.classList.contains('primary'))b.classList.add('primary');b.onclick=()=>{const current=o.id?by(o.id):[...by('questObjectivePanel')?.querySelectorAll(':scope > div button')||[]].find(node=>!node.closest('#questTransition')&&node.textContent.trim()===o.textContent.trim());if(current?.isConnected&&!current.disabled)current.click();setTimeout(syncQuest,80)};ad.appendChild(b)});
  const tr=by('questTransition'), out=by('ascMobileQuestTransition33610'), card=by('ascMobileQuestTransitionCard33610');
  const txt=(tr?.textContent||'').replace(/\s+/g,' ').trim();
  if(txt){
   out.innerHTML=tr.innerHTML; card.classList.remove('hidden');
-  const ob=[...tr.querySelectorAll('button')], cb=[...out.querySelectorAll('button')];cb.forEach((b,i)=>{const o=ob[i];b.onclick=e=>{e.preventDefault();if(o&&!o.disabled)o.click();setTimeout(syncQuest,80)}});
+  const ob=[...tr.querySelectorAll('button')], cb=[...out.querySelectorAll('button')];cb.forEach((b,i)=>{const label=ob[i]?.textContent?.trim();b.onclick=e=>{e.preventDefault();const current=[...by('questTransition')?.querySelectorAll('button')||[]],o=current.find(node=>node.textContent.trim()===label)||current[i];if(o?.isConnected&&!o.disabled&&o.textContent.trim()===label)o.click();setTimeout(syncQuest,80)}});
  }else{out.innerHTML='';card.classList.add('hidden')}
  const resume=by('ascMobileQuestResume33610');const full=document.body.classList.contains('ascMobileQuestFull33610');resume?.classList.toggle('show',isMobile()&&!!txt&&!full&&!document.body.classList.contains('ascMobileMenuFull33610'));
  return !!txt;
@@ -67,6 +67,7 @@ function go(which){
  if(which==='quest')return openQuest();
  if(which==='chat')return window.ascPartyChat1078?.open?.();
  if(which==='sound')return window.ascendanceAudio33617?.showSettings?.();
+ if(which==='debug')return window.ascDiagnostics1079?.open?.();
  if(which==='inventory'||which==='merchant'||which==='crafting'||which==='downtime'){try{openInventoryScreen(which);setTimeout(syncModalState,30);return}catch(_){}}
  if(which==='worldmap'){try{if(typeof openWorldMap3342==='function'){openWorldMap3342();setTimeout(syncModalState,30);return}}catch(_){}}
  if(which==='campaign'){if(clickText(/^Campaign$/i)){setTimeout(syncModalState,30);return}}

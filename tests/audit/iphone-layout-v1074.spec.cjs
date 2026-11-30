@@ -74,7 +74,7 @@ test('Phone commands use the real Attack and Move consumers without changing car
 });
 
 async function twoClients(browser,options={}){
- const a=await open(browser,{width:390,height:844}),b=await open(browser,options.peerSize||{width:430,height:932},options.peerDevice||{}),pages=[a.page,b.page],party=options.party||['Lyra','Aldric','Seraphine','Mira'],save=await a.page.evaluate(seed,{...options,party}),code='PHONE'+Date.now()+Math.floor(Math.random()*100000);
+ const a=await open(browser,{width:390,height:844}),b=await open(browser,options.peerSize||{width:430,height:932},options.peerDevice||{}),pages=[a.page,b.page],party=options.party||['Lyra','Aldric','Seraphine','Mira'],save=await a.page.evaluate(options.quest==='Q001'?seedQ0011079:seed,{...options,party}),code='PHONE'+Date.now()+Math.floor(Math.random()*100000);
  fs.writeFileSync(path.join(server.dir,code+'.json'),JSON.stringify({room:code,state:save}));
  for(const [i,page]of pages.entries()){await page.evaluate(({code,hero})=>{lobbySetMultiplayerControls('remote',code,hero);mpConnect()},{code,hero:party[i]});await page.waitForFunction(()=>mpJoinReady&&mpConnected()&&document.body.dataset.ascAdventureActive==='1');await ready(page)}
  return {pages,close:()=>Promise.all([a.context.close(),b.context.close()])};
@@ -202,4 +202,53 @@ test('Party chat is available on desktop and in the multiplayer waiting lobby; s
   const lobby=page.locator('#partyLobby32716');const button=await lobby.isVisible()?page.locator('#lobbyChat1078'):page.locator('#desktopChat1078');
   await expect(button).toBeVisible();await button.click();await expect(page.locator('#partyChat1078')).toBeVisible();await page.locator('#chatInput1078').fill('Ready when you are.');await page.locator('#chatSend1078').click();await expect(page.locator('#partyChat1078 .chatMessage1078')).toContainText('Ready when you are.');
  }finally{await context.close()}
+});
+
+function seedQ0011079(options={}){
+ const party=options.party||['Lyra','Aldric'];init('Q001',party);
+ const base=structuredClone(g.tiles['0,0']);const rescued=options.rescued??2;
+ Object.assign(g.campaign,{currentQuest:'Q001',activeEvent:'WE001',day:1,downtime:false,campaignEnded:false,history:[],questStatus:{...g.campaign.questStatus,Q001:'Available'},q001:{setupDone:true,lookoutRevealed:true,captainSpawned:true,captainDefeated:false,rescued,villagers:4-rescued,lost:0,fires:0,resolved:false},afterQuestExplore32920:{active:false,quest:null},afterQuestExploreDismissed32920:{}});
+ const captain=encounterEnemy320('E006');captain.hp=1;captain.enemyUid1074='q001-regression-captain';
+ g.tiles={'0,0':{...structuredClone(base),id:'L000',name:'Stonebrook',visited:true,enc:false,firstVisitUsed:true,firstVisitTriggered:true,enemies:[],edges:{E:true}},'1,0':{...structuredClone(base),id:'L006',name:'Goblin Lookout',visited:true,enc:false,firstVisitUsed:true,firstVisitTriggered:true,enemies:[captain],edges:{W:true}}};
+ g.pool=(g.pool||[]).filter(t=>t.id!=='L006');g.round=3;g.phase='Hero Phase';g.activeHero='Lyra';g.hero={x:0,y:0};g.actions=3;Object.assign(g.lyra,{x:1,y:0,actions:3,conditions:[],stealth:false});
+ g.gold=10;g.xp={...g.xp,Aldric:0,Lyra:0};g.reputation=0;
+ lobbyClose();lobbySetMultiplayerControls('local','Q001-REGRESSION','Lyra');render();const save=serializableGameState();save.adventureStarted32723=true;save.game.adventureStarted32723=true;
+ save.game.roomAuthority3300={version:'3.36.21',round:3,phase:'Hero Phase',turnHero:'Lyra',started:{Lyra:true,Aldric:false},actions:{Lyra:3,Aldric:0},startSeqByHero:{Lyra:1,Aldric:0},passed:{Lyra:false,Aldric:false},activationSeq:1,seq:4};return save;
+}
+function q001Progress1079(){return {status:g.campaign.questStatus.Q001,captainDefeated:g.campaign.q001.captainDefeated,rescued:g.campaign.q001.rescued,day:g.campaign.day,downtime:g.campaign.downtime,after:!!g.campaign.afterQuestExplore32920?.active,history:g.campaign.history.filter(x=>x.quest==='Q001'&&x.outcome==='Completed').length,receipts:Object.values(g.campaign.questRewardReceipts33622||{}).filter(x=>x.quest==='Q001').length,gold:g.gold,xp:{Lyra:g.xp.Lyra,Aldric:g.xp.Aldric},reputation:g.reputation};}
+test('Q001 real Captain kill in solo: victory banner, rewards and Proceed to Downtime are reachable',async({browser})=>{
+ const {page,context}=await open(browser,{width:390,height:844});try{
+  await page.evaluate(seedQ0011079);await ready(page);const before=await page.evaluate(q001Progress1079);await page.locator('[data-phone-command="attack"]').click();
+  await expect.poll(()=>page.evaluate(()=>g.campaign.questStatus.Q001)).toBe('Completed');await expect(page.locator('#phoneVictory1079')).toBeVisible();const after=await page.evaluate(q001Progress1079);expect(after.gold-before.gold).toBe(75);expect(after.xp.Lyra-before.xp.Lyra).toBe(100);expect(after.history).toBe(1);
+  await page.locator('#phoneVictoryAction1079').click();await expect.poll(()=>page.evaluate(()=>g.campaign.downtime)).toBe(true);
+ }finally{await context.close()}
+});
+for(const rescued of [2,1])test('Q001 actual two-client Captain kill and '+(rescued===2?'villagers-first':'Captain-first')+' objective order enter canonical downtime once',async({browser},info)=>{
+ test.setTimeout(90000);const room=await twoClients(browser,{quest:'Q001',party:['Lyra','Aldric'],rescued});try{
+  const [owner,peer]=room.pages;await Promise.all(room.pages.map(p=>p.waitForFunction(()=>window.ascDiagnostics1079?.ready())));
+  const before=await owner.evaluate(q001Progress1079);await owner.locator('[data-phone-command="attack"]').click();
+  for(const p of room.pages)await expect.poll(()=>p.evaluate(()=>g.campaign.q001.captainDefeated)).toBe(true);
+  if(rescued===1){for(const p of room.pages){expect((await p.evaluate(q001Progress1079)).status).toBe('Available');expect((await p.evaluate(q001Progress1079)).gold).toBe(before.gold)}
+   await owner.locator('[data-phone-command="more"]').click();await owner.locator('#phoneMoreBody1074').getByRole('button',{name:'End Turn / Hold Actions',exact:true}).click();await peer.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero===null);
+   await peer.locator('[data-phone-command="more"]').click();await peer.locator('#phoneMoreBody1074').getByRole('button',{name:'Start My Turn',exact:true}).click();await peer.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Aldric');
+   await peer.locator('#phoneQuest1074').click();const rescue=peer.locator('#ascMobileQuestActions33610').getByRole('button',{name:/villager/i});await expect(rescue).toBeEnabled();await rescue.click();await peer.locator('#ascMobileQuestClose33610').click();
+  }
+  for(const p of room.pages){await expect.poll(()=>p.evaluate(()=>g.campaign.questStatus.Q001)).toBe('Completed');await expect(p.locator('#phoneVictory1079')).toBeVisible();const after=await p.evaluate(q001Progress1079);expect(after.history).toBe(1);expect(after.receipts).toBe(1);expect(after.day).toBe(2);expect(after.after).toBe(true);expect(after.gold-before.gold).toBe(75);expect(after.xp.Lyra-before.xp.Lyra).toBe(100);expect(after.xp.Aldric-before.xp.Aldric).toBe(100);expect(after.reputation-before.reputation).toBe(1);}
+  // Exercise the mobile Quest proxy even when the underlying native button
+  // has just been recreated by a room-state update.
+  await peer.locator('#phoneQuest1074').click();const proceed=peer.locator('#ascMobileQuestTransition33610').getByRole('button',{name:/Proceed to Downtime/});await expect(proceed).toBeEnabled();await peer.evaluate(()=>render());await proceed.click();
+  for(const p of room.pages)await expect.poll(()=>p.evaluate(()=>g.campaign.downtime)).toBe(true);
+  await peer.locator('#ascMobileQuestClose33610').click();await expect(peer.locator('#phoneVictoryAction1079')).toHaveText('Open Downtime');await peer.locator('#phoneVictoryAction1079').click();await expect(peer.locator('#inventoryOverlay')).toBeVisible();await peer.locator('#inventoryOverlay').getByRole('button',{name:'Close',exact:true}).click();
+  const won=await peer.evaluate(q001Progress1079);await peer.evaluate(()=>mpSend('REQUEST_STATE',{}));await expect.poll(()=>peer.evaluate(q001Progress1079)).toEqual(won);
+  await info.attach('q001-canonical-state',{body:JSON.stringify(won),contentType:'application/json'});expect(won.receipts).toBe(1);
+ }finally{await room.close()}
+});
+test('Debug menu and persistent Hero touch targets survive rerenders; diagnostics contain current room rejection without chat content',async({browser},info)=>{
+ const room=await twoClients(browser,{party:['Lyra','Aldric']});try{const [owner,peer]=room.pages;await peer.waitForFunction(()=>window.ascDiagnostics1079?.ready());
+  const hero=peer.locator('[data-phone-hero="Aldric"]');const handle=await hero.elementHandle();await peer.evaluate(()=>{for(let i=0;i<12;i++)ascPhone1074.render()});expect(await handle.evaluate(node=>node.isConnected&&node===document.querySelector('[data-phone-hero="Aldric"]'))).toBe(true);await handle.dispose();
+  await peer.locator('#ascMobileDock3361 [data-pane="menu"]').click();await peer.locator('#ascMobileMenuOverlay33610 [data-go="debug"]').click();await expect(peer.locator('#ascDbg3271')).toBeVisible();await bounds(peer.locator('#ascDbg3271'),{width:430,height:932});await expect(peer.locator('#ascDbgCopy')).toBeVisible();
+  await peer.evaluate(()=>mpSocket.send(JSON.stringify({room:mpRoom,type:'Q001_PROCEED_DOWNTIME1079',from:mpRole,data:{}})));
+  await peer.waitForFunction(()=>ascDiagnostics1079.report().events.some(e=>e.type==='Q001_PROCEED_REJECTED1079'));await peer.evaluate(()=>ascDiagnostics1079.request());await peer.waitForFunction(()=>ascDiagnostics1079.report().server?.events?.some(e=>e.command==='Q001_PROCEED_REJECTED1079'));
+  const report=await peer.evaluate(()=>ascDebug3271.report());expect(report.state.quest).toBe('Q003');expect(report.server.state.quest).toBe('Q003');expect(report.server.state.turnHero).toBe('Lyra');expect(JSON.stringify(report)).not.toContain('rejoinToken');await info.attach('diagnostic-report',{body:JSON.stringify(report),contentType:'application/json'});await peer.locator('#ascDbgClose').click();await expect(peer.locator('#ascDbg3271')).toBeHidden();
+ }finally{await room.close()}
 });

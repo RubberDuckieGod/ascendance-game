@@ -84,7 +84,7 @@
   const survivorState=options.phaseResult?(options.survivorGame||after):before;
   const row=SPECS[found.quest],trial=clone(before),c=trial.campaign,alive=surviving(survivorState).filter(h=>party(before).includes(h)),n=Math.max(1,Math.min(4,party(before).length)),mult={1:.75,2:1,3:1.25,4:1.5}[n];
   const gold=5*Math.round(row.gold*mult/5)+(found.quest==='Q001'&&Number(after.campaign.q001.rescued)===4?15:0),xpByHero={},awards=[],owed=[],rep=reputationAwards(row),faction={};
-  const receipt={quest:found.quest,instance:instance(before),event:c.activeEvent||'NONE',day:Number(found.last.day),key:found.key,source:options.phaseResult?'phase-result':'compatibility-transition',at:typeof options.now==='function'?options.now():options.now||new Date().toISOString()};
+  const receipt={quest:found.quest,instance:instance(before),event:c.activeEvent||'NONE',day:Number(found.last.day),key:found.key,source:options.phaseResult?'phase-result':options.source==='canonical-q001-v1079'?'canonical-q001-v1079':'compatibility-transition',at:typeof options.now==='function'?options.now():options.now||new Date().toISOString()};
   if(options.resourcesAlreadyApplied){
    after.campaign.questRewardReceipts33622={...receipts(before),[found.key]:{...receipt,adopted:true}};
    after.campaign.questRewardEquipmentOwed33622=clone(before.campaign.questRewardEquipmentOwed33622||[]);
