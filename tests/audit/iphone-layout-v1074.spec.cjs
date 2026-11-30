@@ -76,7 +76,7 @@ test('Phone commands use the real Attack and Move consumers without changing car
 async function twoClients(browser,options={}){
  const a=await open(browser,{width:390,height:844}),b=await open(browser,options.peerSize||{width:430,height:932},options.peerDevice||{}),pages=[a.page,b.page],party=options.party||['Lyra','Aldric','Seraphine','Mira'],save=await a.page.evaluate(seed,{...options,party}),code='PHONE'+Date.now()+Math.floor(Math.random()*100000);
  fs.writeFileSync(path.join(server.dir,code+'.json'),JSON.stringify({room:code,state:save}));
- for(const [i,page]of pages.entries()){await page.evaluate(({code,hero})=>{lobbySetMultiplayerControls('remote',code,hero);mpConnect()},{code,hero:party[i]});await page.waitForFunction(()=>mpJoinReady&&mpConnected()&&document.body.dataset.ascAdventureActive==='1');await ready(page)}
+ for(const [i,page]of pages.entries()){await page.evaluate(({code,hero})=>{lobbySetMultiplayerControls('remote',code,hero);mpConnect()},{code,hero:party[i]});await page.waitForFunction(()=>mpJoinReady&&mpConnected()&&document.body.dataset.ascAdventureActive==='1');if(i===0||!options.peerDesktop)await ready(page)}
  return {pages,close:()=>Promise.all([a.context.close(),b.context.close()])};
 }
 test('Two phones: all party Locations and Conditions stay visible, distant Heroes appear on minimap, and teammate inspection remains read only off turn',async({browser},info)=>{
@@ -202,4 +202,27 @@ test('Party chat is available on desktop and in the multiplayer waiting lobby; s
   const lobby=page.locator('#partyLobby32716');const button=await lobby.isVisible()?page.locator('#lobbyChat1078'):page.locator('#desktopChat1078');
   await expect(button).toBeVisible();await button.click();await expect(page.locator('#partyChat1078')).toBeVisible();await page.locator('#chatInput1078').fill('Ready when you are.');await page.locator('#chatSend1078').click();await expect(page.locator('#partyChat1078 .chatMessage1078')).toContainText('Ready when you are.');
  }finally{await context.close()}
+});
+
+test('Phone and desktop: final Action automatically marks the teammate Done and the next Hero Ready',async({browser})=>{
+ const room=await twoClients(browser,{party:['Lyra','Aldric'],enemies:[],peerDesktop:true,peerSize:{width:1440,height:900},peerDevice:{isMobile:false,hasTouch:false,deviceScaleFactor:1}});
+ try{
+  const [owner,peer]=room.pages;
+  const desktop=peer.locator('#desktopPartyTurn1079');
+  const phone=owner.locator('#phonePartyTurn1079');
+  await expect(desktop).toBeVisible();
+  await expect(desktop.locator('[data-party-turn-hero="Lyra"]')).toContainText('Acting · 3 AP');
+  await expect(desktop.locator('[data-party-turn-hero="Aldric"]')).toContainText('Ready');
+  await owner.locator('[data-phone-command="move"]').click();
+  await expect(phone).toBeVisible();
+  for(const [i,x] of [1,2,3].entries()){
+   await owner.locator('.tile[data-key="'+x+',0"] .tname').click();
+   await expect.poll(()=>peer.evaluate(()=>ascRoomTurn33618.state()?.actions?.Lyra)).toBe(2-i);
+   if(i<2)await expect(desktop.locator('[data-party-turn-hero="Lyra"]')).toContainText('Acting · '+(2-i)+' AP');
+  }
+  await expect(desktop.locator('[data-party-turn-hero="Lyra"]')).toContainText('Done · 0 AP');
+  await expect(phone.locator('[data-party-turn-hero="Lyra"]')).toContainText('Done · 0 AP');
+  await expect(desktop.locator('[data-party-turn-hero="Aldric"]')).toContainText('Ready');
+  await expect.poll(()=>peer.evaluate(()=>ascRoomTurn33618.state()?.turnHero)).toBeNull();
+ }finally{await room.close()}
 });
