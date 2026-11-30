@@ -303,3 +303,54 @@ test('Masterworks Tome offers its private top Location after a real Explore and 
   expect(dialogs.filter(text=>text.includes('Tome of Forgotten Lore'))).toEqual([]);
  }finally{await contextA.close();await contextB.close();await server.close()}
 });
+
+test('Masterworks active Exploration Deck order is not disclosed in a teammate’s room or exploration packets, including reconnect',async({browser})=>{
+ const server=await isolatedServer(),contextA=await browser.newContext(),contextB=await browser.newContext();
+ const code=`MWPRIVATEDECK${Date.now()}`,file=path.join(server.dir,code+'.json');
+ function capture(page){
+  const packets=[];
+  page.on('websocket',ws=>ws.on('framereceived',frame=>{
+   try{const m=JSON.parse(String(frame.payload));if(m.from==='SERVER')packets.push(m)}catch(_){}
+  }));
+  return packets;
+ }
+ async function probe(page,packets){
+  const start=packets.length;
+  await page.evaluate(()=>{mpSend('REQUEST_STATE',{});mpSend('REQUEST_EXPLORATION_STATE',{})});
+  await expect.poll(()=>packets.slice(start).map(m=>m.type)).toEqual(expect.arrayContaining(['ROOM_STATE','EXPLORATION_STATE']));
+  const canonical=JSON.parse(fs.readFileSync(file,'utf8')).state.game.pool.map(t=>t.id);
+  expect(canonical.length).toBeGreaterThan(2);
+  for(const packet of packets.slice(start).filter(m=>['ROOM_STATE','EXPLORATION_STATE'].includes(m.type))){
+   const pool=packet.data?.game?.pool??packet.data?.pool;
+   if(Array.isArray(pool)){
+    const visible=pool.map(t=>typeof t==='string'?t:t?.id??null);
+    expect.soft(visible,`Private ordered deck disclosed in ${packet.type}`).not.toEqual(canonical);
+   }
+  }
+ }
+ try{
+  const a=await contextA.newPage(),b=await contextB.newPage(),packets=capture(b);
+  await load(a,server);await load(b,server);
+  const save=await a.evaluate(()=>{
+   init('Q003',['Aldric','Lyra']);g.campaign.masterworksDowntime1061=true;
+   g.inventory.Aldric.push({id:'LT145',key:'loot:LT145',kind:'loot',qty:1});
+   g.pool=['L001','L009','L002','L036','L003','L043'].map(id=>g.pool.find(t=>t.id===id));
+   lobbyClose();render();const state=serializableGameState();
+   state.adventureStarted32723=true;state.game.adventureStarted32723=true;return state;
+  });
+  fs.writeFileSync(file,JSON.stringify({room:code,state:save}));
+  await join(a,code,'Aldric');await join(b,code,'Lyra');
+  await probe(b,packets);
+  await a.evaluate(()=>mpSend('TURN_COMMAND',{id:'claim-private-deck',op:'CLAIM_TURN',hero:'Aldric',round:g.round}));
+  await a.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Aldric');
+  await a.locator('#explore').click();
+  const panel=a.locator('#locDraw');await panel.getByRole('button',{name:/^Place /}).first().click();
+  await panel.getByRole('button',{name:'Inspect top Location'}).click();
+  await expect(b.getByRole('button',{name:'Inspect top Location'})).toHaveCount(0);
+  await probe(b,packets);
+  await panel.getByRole('button',{name:'Move to bottom'}).click();await expect(panel).toBeHidden();
+  await probe(b,packets);
+  await b.close();const fresh=await contextB.newPage(),rejoinPackets=capture(fresh);
+  await load(fresh,server);await join(fresh,code,'Lyra');await probe(fresh,rejoinPackets);
+ }finally{await contextA.close();await contextB.close();await server.close()}
+});
