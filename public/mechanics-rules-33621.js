@@ -170,6 +170,7 @@ function useHealingPotion1082(g,h,args={}){
 }
 const damageConsumables1089={
  LT016:{name:'Fire Flask',amount:2,connected:true,burning:true},
+ LT017:{name:'Frost Flask',connected:true,slowed:true},
  LT018:{name:'Thunderstone',connected:false,stunned:true},
  LT019:{name:'Throwing Knife',amount:2,connected:true},
  LT020:{name:'Heavy Throwing Axe',amount:3,connected:false}
@@ -182,17 +183,19 @@ function useDamageConsumable1089(g,h,args={}){
  const statusError=statuses.actionError(b);if(statusError)return {error:statusError};
  const inventory=g.inventory?.[h]||[];
  const index=inventory.findIndex(row=>{
-  const qty=row.id==='LT018'&&typeof row.qty==='string'?Number(row.qty):row.qty;
+  const statusOnly=['LT017','LT018'].includes(row.id);
+  const qty=statusOnly&&typeof row.qty==='string'?Number(row.qty):row.qty;
   return row.key===args.itemKey&&row.kind==='loot'&&Number.isSafeInteger(qty)&&qty>0&&
    Object.prototype.hasOwnProperty.call(damageConsumables1089,row.id);
  });
  if(index<0)return {error:'That damage consumable is no longer in your Inventory.'};
  const itemId=inventory[index].id,item=damageConsumables1089[itemId],free=b.freeConsumable32526===true,cost=free?0:1;
+ const statusOnly=item.slowed||item.stunned;
  if(!free&&Number(b.actions||0)-Number(b.attackOnlyActions||0)<1)return {error:'Using this consumable requires 1 general Action.'};
  const world=typeof module==='object'&&module.exports?require('./enemy-world-v1074.js'):globalThis.ascEnemyWorld1074;
  if(!world)return {error:'Enemy rules are unavailable.'};
  const origin=world.key(p);
- if(!origin||!g.tiles?.[origin]||!args.enemyId&&!(item.stunned&&args.localEnemy))return {error:'Choose a living Enemy within this consumable’s range.'};
+ if(!origin||!g.tiles?.[origin]||!args.enemyId&&!(statusOnly&&args.localEnemy))return {error:'Choose a living Enemy within this consumable’s range.'};
  const locations=[origin];
  if(item.connected)locations.push(...world.edges(g,origin).filter(edge=>!edge.blocked&&!edge.fractured).map(edge=>edge.key));
  let targetKey,en;
@@ -206,9 +209,9 @@ function useDamageConsumable1089(g,h,args={}){
  if(free)b.freeConsumable32526=false;else b.actions-=cost;
  discardUsedLoot(g,inventory,index);
  const attack={attackerId:h,attackerKind:'hero',isAttack:false,ranged:targetKey!==origin,melee:targetKey===origin,damageType:item.burning?'Fire':'Physical',eventId:args.commandId};
- const {damage,defeated:killed}=item.stunned?{damage:0,defeated:false}:world.damageEnemy(g,en,item.amount,attack);
+ const {damage,defeated:killed}=statusOnly?{damage:0,defeated:false}:world.damageEnemy(g,en,item.amount,attack);
  const currentTarget=world.find(g,en);
- const condition=item.stunned?'Stunned':item.burning?'Burning':null;
+ const condition=item.stunned?'Stunned':item.slowed?'Slowed':item.burning?'Burning':null;
  let applied=false;
  if(killed){
   if(!en._killOwner32521){
@@ -221,17 +224,23 @@ function useDamageConsumable1089(g,h,args={}){
   const rule=world.A.statusApplication(context,context.enemy,condition);
   world.applyPlan(g,en,rule);
   if(rule.allowed===true&&statuses.application(en,condition,{random}).allowed){
-   if(!statuses.has(en,condition))(en.conditions??=[]).push(condition);
-   statuses.recordApplication(en,condition,{round:g.round});
+   const wasPresent=statuses.has(en,condition);
+   if(!wasPresent)(en.conditions??=[]).push(condition);
+   if(item.slowed){
+    const legacy=en.slowedUntilActivation&&!en.statusDurations33628?.Slowed?.sources;
+    statuses.recordTemporaryApplication(en,condition,{wasPresent:wasPresent&&!legacy,
+     source:itemId,round:g.round,duration:'Until the end of its next activation.'});
+    delete en.slowedUntilActivation;
+   }else statuses.recordApplication(en,condition,{round:g.round});
    applied=true;
   }
  }
  const burning=applied&&item.burning===true,enemyName=en.name||'Enemy';
- const resultText=item.stunned?(applied?' gains Stunned':' prevents Stunned'):` suffers ${damage} damage${burning?' and gains Burning':''}`;
+ const resultText=statusOnly?` ${applied?'gains':'prevents'} ${condition}`:` suffers ${damage} damage${burning?' and gains Burning':''}`;
  const message=`ITEM: ${h} uses ${item.name} — ${free?'0 Actions (Master Engineer free consumable consumed)':'1 Action spent'}. ${enemyName}${resultText}. ${item.name} discarded.`;
  (g.adventureLog??=[]).unshift(message);
  return {cost,free,itemId,enemyId:args.enemyId,enemyName,from:targetKey,hpBefore,hpAfter:Number(en.hp),damage,killed,burning,
-  ...(item.stunned?{stunned:applied}:{}),enemyChanged1074:true,message};
+  ...(item.stunned?{stunned:applied}:{}),...(item.slowed?{slowed:applied}:{}),enemyChanged1074:true,message};
 }
 function useSmokeBomb1061(g,h,args){
  const statuses=boneStatuses1059(),b=body(g,h),location=tile(g,h);
