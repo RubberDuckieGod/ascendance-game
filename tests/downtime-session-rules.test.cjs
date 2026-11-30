@@ -11,6 +11,7 @@ function registerTests(test,assert,runtime,server,html,rules){
  const handler=new Function('env','with(env){'+server.slice(begin,end)+'}');
  const markBegin=server.indexOf("function rememberDowntime33622("),markEnd=server.indexOf("\n}",markBegin)+2;
  const remember=new Function(server.slice(markBegin,markEnd)+";return rememberDowntime33622")();
+ const masterworksDowntimeCapability1061=require('../public/masterworks-downtime-capability-1061.js');
  const afStart=html.indexOf(" function qid32920(){"),afEnd=html.indexOf(" function hasMap32920(){",afStart);
  const proceedStart=html.indexOf(" window.proceedAfterQuest32920=function(){"),proceedEnd=html.indexOf(" // Completion still awards",proceedStart);
  assert.ok(afStart>=0&&afEnd>afStart&&proceedStart>=0&&proceedEnd>proceedStart);
@@ -31,7 +32,7 @@ function registerTests(test,assert,runtime,server,html,rules){
   const g=game(['Mordren','Aldric']);const r={latestState:{game:g},adventureStarted:true,resourceSeq3310:0,revision:1,clients:[]};
   let saved=clone(r.latestState);const packets=[],peers={};
   function send(ws,packet){packets.push({role:ws.role,...clone(packet)});peers[ws.role]?.env.mpHandleMessage(clone(packet))}
-  function command(role,data){handler({m:{type:'DOWNTIME_COMMAND',data},ws:{role},rn:'DT-REGRESSION',r,gameFromRoom3300:r=>r.latestState.game,party3300:g=>g.partyHeroes,downtime33622:rules,downtimePublic33622:r=>({downtime:rules.state(r.latestState.game),resource:{seq:r.resourceSeq3310,resources:{gold:r.latestState.game.gold,inventory:clone(r.latestState.game.inventory)}}}),send,ensureTurnAuthority3300:()=>({turnHero:'Aldric',resolving:r.resolving||false}),clone3301:clone,rememberDowntime33622:remember,ensureResourceStore3310(){},ROOM_RESOURCE_VERSION_3310:'test',saveRoomState(rn,state){saved=clone(state)},debugEvent(){},crypto:{randomInt:()=>0}})}
+  function command(role,data){handler({m:{type:'DOWNTIME_COMMAND',data},ws:{role},rn:'DT-REGRESSION',r,gameFromRoom3300:r=>r.latestState.game,party3300:g=>g.partyHeroes,downtime33622:rules,masterworksDowntimeCapability1061,downtimePublic33622:r=>({downtime:rules.state(r.latestState.game),resource:{seq:r.resourceSeq3310,resources:{gold:r.latestState.game.gold,inventory:clone(r.latestState.game.inventory)}}}),send,ensureTurnAuthority3300:()=>({turnHero:'Aldric',resolving:r.resolving||false}),clone3301:clone,rememberDowntime33622:remember,ensureResourceStore3310(){},ROOM_RESOURCE_VERSION_3310:'test',saveRoomState(rn,state){saved=clone(state);return true},debugEvent(){},crypto:{randomInt:()=>0}})}
   for(const role of g.partyHeroes){r.clients.push({role});peers[role]=boot({g:clone(g),room:'DT-REGRESSION',role,socket:{readyState:1},transport:(type,data)=>{if(type==='DOWNTIME_COMMAND')command(role,data)}})}
   // Exercise the real Proceed handler for each client; canonical server state is a fixture,
   // not a simulated compatibility-patch commit.
