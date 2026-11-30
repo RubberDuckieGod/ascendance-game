@@ -78,6 +78,7 @@ test('L095 takes an exact Ore copy only from an eligible Loot deck',()=>{const g
 const deposit='L033:obsidianDeposit';
 function lavaDeposit(){
  const g=fresh('L033');
+ g.tiles['0,0'].enc=true;
  g.inventory={Aldric:[],Lyra:[]};
  g.lootDeck=['LT004',{id:'LT040',qty:2},{id:'LT040',sealed:true}];
  g.equipmentDecks={Common:['EQ001'],Rare:['EQ055']};
@@ -177,6 +178,8 @@ test('L033 hides empty, fixed or capped stock and rejects skipped or old First V
  assert.ok(chooseDeposit(skipped,1).error);
  const old=lavaDeposit();old.tiles['0,0'].visited=true;
  assert.equal(F.entry(old,'0,0','Aldric',{waiting:true}),false);assert.ok(chooseDeposit(old,1).error);
+ const suppressed=lavaDeposit();suppressed.tiles['0,0'].enc=false;
+ completeLavaEncounter(suppressed);assert.ok(chooseDeposit(suppressed,1).error);
  const remote=lavaDeposit();remote.hero.x=1;F.entry(remote,'0,0','Aldric',{waiting:true,roomEntry:true});
  remote.tiles['0,0'].visited=true;F.finish(remote,'0,0');remote.hero.x=0;
  assert.ok(chooseDeposit(remote,1).error);

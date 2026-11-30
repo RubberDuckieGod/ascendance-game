@@ -222,7 +222,7 @@ const terminal=g=>!g?.campaign?.currentQuest||g.campaign.campaignEnded||resource
 function store(g){const id=scope(g);if(g.firstVisit1061?.scope!==id)g.firstVisit1061={scope:id,entries:{}};return g.firstVisit1061}
 function rows(g){return g?.firstVisit1061?.scope===scope(g)?g.firstVisit1061.entries||{}:{}}
 function entry(g,k,h,{waiting=false,starting=false,roomEntry=false}={}){
- const t=g?.tiles?.[k],f=catalog[t?.id],post=t?.id==='L033'&&waiting&&!starting&&!depositClosed(g);
+ const t=g?.tiles?.[k],f=catalog[t?.id],post=t?.id==='L033'&&t.enc&&waiting&&!starting&&!depositClosed(g);
  if(!f?.title||!plans[t.id]||g.campaign?.campaignEnded||(!f.campaign&&terminal(g)&&!post)||f.campaign&&campaignUsed(g,f.id)||!clear(t)||!live(g,h)||(!roomEntry&&keyOf(g,h)!==k&&!(f.campaign&&g.campaign?.downtime&&k==='0,0')))return false;
  // A legacy save with visited=true must never retroactively award a new benefit.
  if(t.visited&&!starting&&!f.campaign)return false;
@@ -242,7 +242,7 @@ function finish(g,k,{encounterResolved=true,encounterId,spawned=[]}={}){
    const active=g.activeEncounter320,origin=active?.origin;
    const activeHere=origin&&(origin.firstVisitTileKey||origin.x+','+origin.y)===k&&(!encounterId||active.id===encounterId);
    const encounterToken=activeHere&&active.token||null;
-   const enemyIds=[...new Set(spawned.map(enemy=>enemy.roomEnemyId).filter(Boolean))];
+   const enemyIds=[...new Set(cards(spawned).map(enemy=>enemy.roomEnemyId).filter(Boolean))];
    row.obsidianDeposit=encounterToken||enemyIds.length?{stage:'combat',encounterToken,enemyIds}:{stage:'ready'};
   }
  }
