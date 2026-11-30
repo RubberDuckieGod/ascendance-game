@@ -268,3 +268,14 @@
 }
 @media(max-width:350px){.phoneHeader1074{gap:4px!important;padding-inline:6px!important}.phoneHeader1074 .phoneHeaderTools1074{gap:4px!important}#phoneRound1074{font-size:10px!important}}
 @media(orientation:landscape) and (max-height:500px){.chatHead1078 h2{font-size:18px}.chatHead1078{padding:5px 10px}#chatRoom1078{display:none}#chatForm1078{padding:6px 8px}#chatInput1078{min-height:44px}#chatStatus1078{font-size:10px}}
+
+/* v10.79: keep diagnostics and the real victory transition reachable. */
+.phoneVictory1079{box-sizing:border-box;display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:9px;padding:9px;border:1px solid #b79a5f;border-radius:9px;background:#293b2b;color:#f1d69b}
+.phoneVictory1079>div{min-width:0}.phoneVictory1079 b,.phoneVictory1079 span{display:block;overflow-wrap:anywhere}.phoneVictory1079 b{font-size:13px}.phoneVictory1079 span{font-size:11px;color:#d2dfc6;margin-top:3px}
+#ascPhone1074 #phoneVictoryAction1079{min-height:44px;max-width:47%;white-space:normal;overflow-wrap:anywhere;padding:7px;font-size:12px}
+@media(max-width:760px),(orientation:landscape) and (max-height:500px) and (max-width:950px){
+ #ascDbg3271{box-sizing:border-box!important;position:fixed!important;inset:calc(8px + var(--asc-safe-top)) calc(8px + var(--asc-safe-right)) calc(8px + var(--asc-safe-bottom)) calc(8px + var(--asc-safe-left))!important;width:auto!important;max-width:none!important;height:auto!important;max-height:calc(var(--asc-visual-vh,100dvh) - 16px - var(--asc-safe-top) - var(--asc-safe-bottom))!important;padding:10px!important;overflow:hidden!important}
+ #ascDbg3271>div{display:flex!important;flex-wrap:wrap!important;gap:6px!important}#ascDbg3271>div>b{flex:1 0 100%;font-size:13px!important}#ascDbg3271 button{margin:0!important;flex:1 1 60px;min-height:44px!important;min-width:0!important;font-size:12px!important;padding:6px!important}
+ #ascDbg3271Body{height:calc(100% - 86px)!important;min-height:0!important;overflow:auto!important;overflow-wrap:anywhere;white-space:pre-wrap!important}
+}
+@media(orientation:landscape) and (max-height:500px) and (max-width:950px){.phoneVictory1079{grid-column:1/-1;margin:0}#ascDbg3271>div>b{flex:1 1 160px}#ascDbg3271Body{height:calc(100% - 64px)!important}}
