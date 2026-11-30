@@ -77,7 +77,11 @@ function cleanse(h,label){if(!h)return false;const neg=['Poisoned','Bleeding','B
 function suffer(h,n,label){try{damageHeroBy(h,n,label)}catch(_){let s=heroState(h);if(s){s.hp=Math.max(0,Number(s.hp||0)-n);try{handleHeroZero(h)}catch(__){};log(`${label}: ${heroDisplayName(h)} suffers ${n} damage.`)}}}
 function addSupply(n=1,label='Reveal Effect',tile){state();if(tile&&globalThis.ascPartyResourceSources1058){tile.resourceChoice1058='supply';log(label+': Supply chosen.');return}const before=Number(g.partySupplies33615||0);g.partySupplies33615=before+Math.min(Math.max(0,9-before),Math.max(0,Number(n)||0));}
 function addGold(n,label='Reveal Effect'){g.gold=Math.max(0,Number(g.gold||0)+Number(n||0));log(`${label}: party gains ${n} Gold.`)}
-function addArmorNextTurn(h,n=1,label='Reveal Effect'){const b=heroBuff(h);if(Number(b.roundArmorRound)!==Number(g.round))b.roundArmorBonus=0;b.roundArmorRound=g.round;b.roundArmorBonus=Number(b.roundArmorBonus||0)+n;log(`${label}: ${heroDisplayName(h)} gains +${n} Armor until the start of their next turn.`)}
+function addArmorNextTurn(h,tile,label){
+ const roomOwned=typeof mpMode!=='undefined'&&mpMode==='remote'&&typeof mpRoom!=='undefined'&&!!mpRoom;
+ if(!roomOwned)globalThis.ascLocationQuestRules33627?.grantRevealArmor(g,h,tile.id);
+ log(`${label}: ${heroDisplayName(h)} gains +1 Armor until the start of their next turn.`);
+}
 function addRoundArmor(h,n=1,label='Reveal Effect'){const b=heroBuff(h);if(Number(b.roundArmorRound)!==Number(g.round))b.roundArmorBonus=0;b.roundArmorRound=g.round;b.roundArmorBonus=Number(b.roundArmorBonus||0)+n;log(`${label}: ${heroDisplayName(h)} gains +${n} Armor until end of Round ${g.round}.`)}
 function addRoundAttack(h,n=1,label='Reveal Effect'){const b=heroBuff(h);if(Number(b.roundAttackRound)!==Number(g.round))b.roundAttackBonus=0;b.roundAttackRound=g.round;b.roundAttackBonus=Number(b.roundAttackBonus||0)+n;log(`${label}: ${heroDisplayName(h)} gains +${n} Attack until end of Round ${g.round}.`)}
 function addNextAttack(h,n=1,label='Reveal Effect'){const b=heroBuff(h);b.nextAttackRound=g.round;b.nextAttackBonus=Number(b.nextAttackBonus||0)+n;log(`${label}: ${heroDisplayName(h)}'s next Attack this round gains +${n} Attack.`)}
@@ -107,7 +111,7 @@ const HANDLERS={
   freeMove:({hero,label})=>freeMove(hero,label),
   encTop1:({label})=>inspectEncOne(label),
   workingHeat:({hero,label})=>{if(confirm(`${label}: choose +1 Attack until end of round?\nOK = +1 Attack\nCancel = +1 Armor`))addRoundAttack(hero,1,label);else addRoundArmor(hero,1,label)},
-  armorNextTurn:({hero,label})=>addArmorNextTurn(hero,1,label),
+  armorNextTurn:({tile,hero,label})=>addArmorNextTurn(hero,tile,label),
   healSelf1:({hero,label})=>{if(confirm(`${label}: ${heroDisplayName(hero)} may recover 1 Health. Recover it?`))heal(hero,1,label)},
   nextAttack1:({hero,label})=>addNextAttack(hero,1,label),
   inspired:({hero,label})=>inspire(hero,label),
@@ -185,6 +189,7 @@ const coreReveal1087={
  L015:({tile,hero})=>coreSourceLoot1087(hero,tile,'Gnawed Remains'),
  L016:({x,y})=>quietRespite(x,y,'Refreshing Mist'),
  L018:({tile,hero})=>coreSourceLoot1087(hero,tile,'Discarded Ore'),
+  L021:({tile,hero})=>addArmorNextTurn(hero,tile,'Seat of Power'),
  L022:({hero})=>chooseRecoveryOrCondition(hero,0,'Sanctuary Discovered',(n,S)=>S.isHarmful(n)),
  L025:()=>addGold(10,'Glimmering Riches'),
  L028:({hero})=>{if(confirm('Restorative Fungi: recover 1 Health?'))heal(hero,1,'Restorative Fungi')},
@@ -194,6 +199,7 @@ const coreReveal1087={
  L039:({x,y,hero})=>{if(confirm('Remnants of War: Search this Location without spending an Action?'))startRevealSearch(hero,x,y,'Remnants of War',false,true)},
  L041:()=>inspectUnrevealed1087("Scout's Report"),
  L042:({tile,hero})=>coreSourceLoot1087(hero,tile,'Abandoned Pack'),
+  L043:({tile,hero})=>addArmorNextTurn(hero,tile,'Blanketing Fog'),
  L045:({hero})=>chooseRecoveryOrCondition(hero,2,'Ancient Blessing',(n,S)=>S.isHarmful(n)),
  L048:({x,y})=>quietRespite(x,y,'Hidden Sanctuary'),
  L049:({hero})=>chooseRecoveryOrCondition(hero,1,'Arcane Resonance',(n,S)=>S.isHarmful(n)),

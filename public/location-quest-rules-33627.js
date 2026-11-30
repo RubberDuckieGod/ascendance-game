@@ -1,5 +1,5 @@
 // Shared first-Reveal receipts and the authored Q003 Vault Key / sealed armory.
-(function(root,factory){const api=factory();if(typeof module==='object'&&module.exports)module.exports=api;else root.ascLocationQuestRules33627=api})(globalThis,()=>{
+(function(root,factory){const node=typeof module==='object'&&module.exports,api=factory(node?()=>require('./enemy-world-v1074.js'):()=>root.ascEnemyWorld1074);if(node)module.exports=api;else root.ascLocationQuestRules33627=api})(globalThis,enemyWorld=>{
 'use strict';
 const keyId='LT118',questId='Q003',locationId='L017';
 const copy=v=>v==null?v:JSON.parse(JSON.stringify(v));
@@ -73,6 +73,18 @@ function markReveal(g,k,h){
  t.revealResolved=true;
  if(!t.firstReveal33627)t.firstReveal33627={location:String(t.id||''),hero:party(g).includes(h)?h:null,round:Number(g.round||1)};
  return copy(t.firstReveal33627);
+}
+const revealArmorLabels={
+ L021:'Seat of Power',L043:'Blanketing Fog',L088:'Tempered Resolve',L091:'Defensible Ground',L100:'Tempered Resolve',
+ L109:'Tempered Resolve',L112:'Defensible Ground',
+ L115:'Tempered Resolve',L118:'Tempered Resolve',L121:'Tempered Resolve',L124:'Tempered Resolve',L162:'Stormbreak',
+ L163:'Defensible Ground',L186:'Stormbreak',L192:'Stormbreak',L195:'Stormbreak',L198:'Stormbreak',
+ L199:'Relentless Sun',L202:'Defensible Ground',L205:'Defensible Ground',L214:'Relentless Sun'
+};
+function grantRevealArmor(g,h,id){
+ if(!Object.hasOwn(revealArmorLabels,id)||!party(g).includes(h)||!body(g,h))return false;
+ return enemyWorld()?.apply(g,{type:'buff',targetId:h,stat:'armor',amount:1,duration:'startNextHeroActivation',
+  stackingKey:'locationReveal:'+id,ability:revealArmorLabels[id]})??false;
 }
 function metadata(g){
  if(g?.campaign?.currentQuest!==questId)return null;
@@ -242,5 +254,5 @@ function preserve(before,next,context={}){
   }
   return null;
  }
-return {q002Active,q002WagonEligibility,q002Victory,moveQ002Wagon,preserveQ002Wagons,validateQ002Round,q001ObjectiveEligibility,spendQ001Objective,preserveQ001Objectives,enemyPortraitId,claimQ001WorldPhase,validateQ001Round,preserveQ001WorldPhase,cardId,locationInPlay,reservedLocationIds,repairLocationPool,placementIssue,keyId,questId,locationId,body,pos,active,raider,awardRaiderKey,captureRaiders,reconcileDefeats,armoryEligibility,openArmory,markReveal,metadata,constrainKeyResources,preserve};
+return {q002Active,q002WagonEligibility,q002Victory,moveQ002Wagon,preserveQ002Wagons,validateQ002Round,q001ObjectiveEligibility,spendQ001Objective,preserveQ001Objectives,enemyPortraitId,claimQ001WorldPhase,validateQ001Round,preserveQ001WorldPhase,cardId,locationInPlay,reservedLocationIds,repairLocationPool,placementIssue,keyId,questId,locationId,body,pos,active,raider,awardRaiderKey,captureRaiders,reconcileDefeats,armoryEligibility,openArmory,markReveal,grantRevealArmor,metadata,constrainKeyResources,preserve};
 });
