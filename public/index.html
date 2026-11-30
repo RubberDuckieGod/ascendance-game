@@ -3363,6 +3363,7 @@ function chooseConnectedEnemyForReveal(x,y,label){
  let raw=prompt(`${label}: choose Enemy\n`+opts.map((q,i)=>`${i+1}. ${q.en.name} — ${q.t.name}`).join('\n'));if(raw===null)return null;return opts[parseInt(raw,10)-1]||null
 }
 function inspectQuestPoolTile(){
+ if(mpMode==='remote'&&mpRoom&&g.campaign?.masterworksDowntime1061===true&&g.campaign.currentQuest==='Q003')return;
  if(!g.pool?.length){log('Commanding View: no unrevealed Location remains in the Quest Location Pool.');return}
  let raw=prompt('Commanding View — choose 1 unrevealed Location Tile to inspect:\n'+g.pool.map((t,i)=>`${i+1}. ${t.id} — ${t.name}`).join('\n'));if(raw===null)return;
  let t=g.pool[parseInt(raw,10)-1];if(!t)return;alert(`${t.id} — ${t.name}\nTerrain: ${t.terrain}\nTraits: ${(t.traits||[]).join(', ')||'—'}\nSpecial Rules: ${t.special||'None.'}\nReveal Effect: ${t.reveal||'None.'}`);log(`Commanding View: inspected ${t.id} ${t.name}; it remains unrevealed in the Quest Location Pool.`)
@@ -9411,6 +9412,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
  let exploreSeq=0,cmdSeq=0,roomPending={},waitingExplore=false,waitingSearch=false,resolvingEncounter3306=false,lastEncounterSig='',requests=new Map(),encounterDraw33026=null;
  let scoutPromptToken=null,waitingScoutPick=false,waitingCompass=false;
  let tomePromptSignature='',waitingTomeChoice=false;
+ let commandingViewSignature='',waitingCommandingView=false;
  function remote(){try{return mpMode==='remote'&&mpConnected()&&!!mpRoom&&!!mpJoinReady}catch(_){return false}}
  function clone(v){try{return JSON.parse(JSON.stringify(v))}catch(_){return v}}
  function diag(type,detail={}){try{window.ascDebug3271?.events?.push({t:new Date().toISOString().slice(11,23),dir:'EXPLORE',type,detail,s:window.ascDebug3271.snap()})}catch(_){}}
@@ -9495,6 +9497,42 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
    const choices=offer.card?[['keep','Keep on top'],['bottom','Move to bottom']]:[['inspect','Inspect top Location'],['decline','Skip']];
    for(const [choice,label] of choices){const button=document.createElement('button');button.textContent=label;button.onclick=()=>chooseTome1061(offer.token,choice);$('#placements').appendChild(button)}
  }
+ async function chooseCommandingView1061(token,choice,slot){
+   if(waitingCommandingView||!remote())return false;
+   waitingCommandingView=true;
+   try{
+     const ack=await sendCommand('EXPLORE_COMMANDING_VIEW_1061',{viewToken1061:token,choice,slot});
+     if(!ack||ack.rejected){log(ack?.reason||'The room did not confirm Commanding View.');if(!ack)sendBefore('REQUEST_EXPLORATION_STATE',{});return false}
+     return apply(ack.exploration,'commanding-view');
+   }finally{waitingCommandingView=false}
+ }
+ function renderCommandingView1061(offer){
+   const box=$('#locDraw');if(!box)return;
+   if(!offer){
+     if(commandingViewSignature)box.classList.add('hidden');
+     commandingViewSignature='';return;
+   }
+   if(pLoc||pSearch||pEnc||ownPending())return;
+   const signature=JSON.stringify(offer);
+   if(commandingViewSignature===signature&&!box.classList.contains('hidden'))return;
+   commandingViewSignature=signature;
+   placeExploreDrawPanel();box.classList.remove('hidden');
+   $('#locName').textContent='Commanding View';
+   const info=$('#placeInfo'),choices=$('#placements');choices.replaceChildren();$('#locSkipped').textContent='';
+   function action(label,choice,slot){
+     const button=document.createElement('button');button.textContent=label;
+     button.onclick=()=>chooseCommandingView1061(offer.token,choice,slot);choices.appendChild(button);
+   }
+   if(offer.card){
+     const card=offer.card;
+     info.textContent=[`${card.id} — ${card.name}`,card.terrain,(card.traits||[]).join(', '),card.special,card.reveal].filter(Boolean).join(' · ');
+     action('Return unrevealed','close');
+   }else{
+     info.textContent=offer.stale?'The Exploration Deck changed.':'Choose one face-down Location.';
+     if(!offer.stale)for(let slot=1;slot<=offer.count;slot++)action(`Inspect Location ${slot}`,'inspect',slot);
+     action('Skip','skip');
+   }
+ }
  function clearOwnedUiIfServerCleared(){
    const p=ownPending();
    if(p?.kind!=='scoutKit1061'&&scoutPromptToken){scoutPromptToken=null;$('#locDraw')?.classList.add('hidden')}
@@ -9540,8 +9578,10 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
      for(const [k,src] of Object.entries(authoritative)){if(!g.tiles[k]){g.tiles[k]=clone(src);g.tiles[k].enemies=[]}else tileCoreApply(g.tiles[k],src)}
      roomPending=clone(data.pendingByHero||{});if(Object.hasOwn(data,'firstVisit1061')){if(data.firstVisit1061)g.firstVisit1061=clone(data.firstVisit1061);else delete g.firstVisit1061}
      const tome=data.tomeOffers1061?.find(row=>row.hero===mpRole)?.tomeOffer1061;
+     const commandingView=data.commandingViewOffers1061?.find(row=>row.hero===mpRole)?.commandingViewOffer1061;
      if(!tome)renderTome1061(null);
-     clearOwnedUiIfServerCleared();restorePendingUi();if(tome)renderTome1061(tome);
+     if(!commandingView)renderCommandingView1061(null);
+     clearOwnedUiIfServerCleared();restorePendingUi();if(commandingView)renderCommandingView1061(commandingView);else if(tome)renderTome1061(tome);
      diag('EXPLORATION_STATE_APPLIED_3305',{reason,seq:exploreSeq,round:data.round,pool:g.pool.length,search:g.searchDeck.length,enc:g.encDeck.length,pending:Object.keys(roomPending)});try{render()}catch(_){}return true;
    }catch(e){diag('EXPLORATION_STATE_ERROR_3305',{reason,error:String(e?.stack||e)});return false}
  }

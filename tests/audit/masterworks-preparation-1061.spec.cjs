@@ -453,3 +453,41 @@ test('Battlefield Assessment’s Reveal choice uses the marked room draw and pla
   await expect(a.getByRole('button',{name:'Inspect top Location'})).toHaveCount(0);
  }finally{await contextA.close();await contextB.close();await server.close()}
 });
+
+test('Fallen Watchtower Commanding View shows face-down choices and returns one Location unrevealed',async({browser})=>{
+ test.slow();
+ const server=await isolatedServer(),contextA=await browser.newContext(),contextB=await browser.newContext();
+ const code=`MWVIEW${Date.now()}`;
+ try{
+  const a=await contextA.newPage(),b=await contextB.newPage(),dialogs=[];
+  a.on('dialog',dialog=>{dialogs.push(dialog.message());return dialog.dismiss()});
+  await load(a,server);await load(b,server);
+  const save=await a.evaluate(()=>{
+   init('Q003',['Aldric','Lyra']);g.campaign.masterworksDowntime1061=true;
+   g.tiles['1,0']=structuredClone(g.pool.find(tile=>tile.id==='L003'));g.tiles['1,0'].visited=true;g.hero={x:1,y:0};
+   g.pool=['L017','L002','L001','L036','L043'].map(id=>g.pool.find(tile=>tile.id===id));
+   lobbyClose();render();
+   const state=serializableGameState();state.adventureStarted32723=true;state.game.adventureStarted32723=true;return state;
+  });
+  const file=path.join(server.dir,code+'.json');fs.writeFileSync(file,JSON.stringify({room:code,state:save}));
+  await join(a,code,'Aldric');await join(b,code,'Lyra');
+  await a.evaluate(()=>mpSend('TURN_COMMAND',{id:'claim-for-watchtower',op:'CLAIM_TURN',hero:'Aldric',round:g.round}));
+  await a.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Aldric');
+  await a.locator('#explore').click();
+  const panel=a.locator('#locDraw');await expect(panel.locator('#locName')).toContainText('L017',{timeout:20000});
+  await panel.getByRole('button',{name:/^Place /}).first().click();
+  await expect(panel.locator('#locName')).toHaveText('Commanding View',{timeout:20000});
+  const before=JSON.parse(fs.readFileSync(file,'utf8')).state.game.pool;
+  expect(await panel.locator('#placements button').allTextContents()).toEqual([...before.map((_,i)=>`Inspect Location ${i+1}`),'Skip']);
+  await expect(b.getByRole('button',{name:'Inspect Location 2'})).toHaveCount(0);
+  await panel.getByRole('button',{name:'Inspect Location 2'}).click();
+  await expect(panel.locator('#placeInfo')).toContainText(`${before[1].id} — ${before[1].name}`,{timeout:20000});
+  await expect(panel.getByRole('button',{name:/Inspect Location/})).toHaveCount(0);
+  await panel.getByRole('button',{name:'Return unrevealed'}).click();
+  await expect(panel).toBeHidden({timeout:20000});
+  const after=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+  expect(after.pool).toEqual(before);
+  expect(after.actions).toBe(2);
+  expect(dialogs.filter(text=>text.includes('Commanding View'))).toEqual([]);
+ }finally{await contextA.close();await contextB.close();await server.close()}
+});

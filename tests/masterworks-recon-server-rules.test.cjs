@@ -510,3 +510,68 @@ test('Battlefield Assessment commits its exact Aldric card and normal Reveal fro
   for(const player of players)player.socket.terminate();await server?.stop();await fs.rm(dir,{recursive:true,force:true});
  }
 });
+
+const commanding=require('../server/commanding-view-1061.js');
+test('Fallen Watchtower reveals one face-down choice privately, with the deck order and Tome preserved', {timeout:25000}, async()=>{
+ const dir=await fs.mkdtemp(path.join(os.tmpdir(),'ascendance-commanding-view-')),players=[];
+ let server;
+ try{
+  const game=fixture();game.campaign.currentQuest='Q003';game.campaign.downtime=false;
+  game.tiles={'0,0':structuredClone(authored.locations.L000),'1,0':structuredClone(authored.locations.L003)};
+  game.hero={x:1,y:0};game.pool=['L017','L002','L001','L036','L043'].map(id=>structuredClone(authored.locations[id]));
+  game.inventory.Aldric=[{kind:'loot',id:'LT145',key:'loot:LT145',qty:1}];
+  await fs.writeFile(path.join(dir,room+'.json'),JSON.stringify({state:{game,adventureStarted32723:true}}));
+  server=await launch(dir);
+  const owner=await connect(server.port,'Aldric'),peer=await connect(server.port,'Lyra');players.push(owner,peer);
+  const request=async(player,type,data,from)=>{
+   const mark=player.send(type,{hero:'Aldric',round:4,questEpoch33626:epoch,...data},from);
+   const reply=await player.wait(mark,packet=>[`${type}_ACK`,`${type}_REJECTED`].includes(packet.type)&&packet.data.id===data.id);
+   return {ok:reply.type===`${type}_ACK`,...reply.data};
+  };
+  const explore=(player,data,from)=>request(player,'EXPLORATION_COMMAND',data,from);
+  const choose=(player,id,data,from)=>explore(player,{id,op:commanding.operation,...data},from);
+  const offer=reply=>reply.exploration.commandingViewOffers1061?.find(row=>row.hero==='Aldric')?.[commanding.privateKey];
+  assert.ok((await request(owner,'TURN_COMMAND',{id:'claim-view',op:'CLAIM_TURN'})).ok);
+  assert.equal((await request(owner,'TURN_COMMAND',{id:'last-watchtower-action',op:'ADJUST_ACTIONS',delta:-2})).turn.actions.Aldric,1);
+  assert.equal((await choose(owner,'early-view',{viewToken1061:'fake',choice:'inspect',slot:1})).ok,false);
+  const draw=await explore(owner,{id:'draw-watchtower',op:'EXPLORE_DRAW'});
+  assert.ok(draw.ok);assert.equal(draw.result.pending.tile.id,'L017');assert.equal(draw.turn.actions.Aldric,0);
+  const placement=scoutKit.legalPlacements(game,authored.locations.L017,game.hero)[0];
+  const placed=await explore(owner,{id:'place-watchtower',op:'EXPLORE_PLACE',tileId:'L017',...placement});
+  assert.ok(placed.ok,placed.reason);assert.equal(offer(placed),undefined);
+  await delay(40);
+  assert.equal((await owner.state()).data.game.roomAuthority3300.turnHero,'Aldric');
+  const revealed=await explore(owner,{id:'reveal-watchtower',op:'REVEAL_RESOLVE',tileKey:`${placement.x},${placement.y}`});
+  assert.ok(revealed.ok,revealed.reason);
+  const deck=revealed.exploration.pool.map(tile=>tile.id),ready=offer(revealed);
+  assert.deepEqual(Object.keys(ready),['token','count','card','stale']);
+  assert.equal(ready.card,null);assert.equal(ready.count,deck.length);
+  assert.deepEqual(revealed.exploration.tomeOffers1061,[]);
+  const selection={viewToken1061:ready.token,choice:'inspect',slot:2};
+  assert.equal((await choose(peer,'wrong-player',selection,'Aldric')).ok,false);
+  assert.equal((await choose(owner,'invalid-slot',{...selection,slot:99})).ok,false);
+  assert.ok(!JSON.stringify(peer.packets).includes(ready.token));
+  assert.ok(!JSON.stringify(await peer.state()).includes(commanding.key));
+  const seen=await choose(owner,'look',selection);
+  assert.ok(seen.ok,seen.reason);assert.equal(offer(seen).card.id,deck[1]);
+  assert.deepEqual(seen.exploration.pool.map(tile=>tile.id),deck);
+  assert.equal((await choose(owner,'second-look',{...selection,slot:1})).ok,false);
+  assert.equal((await choose(owner,'same-look',selection)).result.duplicate,true);
+
+  await server.stop();server=await launch(dir);
+  const wrong=await connect(server.port,'Aldric');players.push(wrong);
+  assert.equal(wrong.joined.type,'JOIN_DENIED');
+  const restored=await connect(server.port,'Aldric',owner.token);players.push(restored);
+  const at=restored.send('REQUEST_EXPLORATION_STATE');
+  const restoredState=await restored.wait(at,packet=>packet.type==='EXPLORATION_STATE');
+  assert.deepEqual(offer({exploration:restoredState.data}),offer(seen));
+  const closed=await choose(restored,'return-unrevealed',{viewToken1061:ready.token,choice:'close'});
+  assert.ok(closed.ok,closed.reason);assert.equal(offer(closed),undefined);
+  assert.deepEqual(closed.exploration.pool.map(tile=>tile.id),deck);
+  assert.equal(closed.turn.actions.Aldric,0);
+  assert.ok(closed.exploration.tomeOffers1061[0][tome.privateKey].token);
+  assert.equal(closed.exploration.tiles[`${placement.x},${placement.y}`].id,'L017');
+ }finally{
+  for(const player of players)player.socket.terminate();await server?.stop();await fs.rm(dir,{recursive:true,force:true});
+ }
+});
