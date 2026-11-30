@@ -134,9 +134,93 @@ function run(tile,x,y,hero){const text=genericText(tile),kind=PATTERNS[text];if(
 
 // New v10.52 locations use this complete generic dispatcher. Scenario Reveal suffixes remain
 // owned by genericQuestReveal/campaign modules and are intentionally not re-executed here.
+// v10.59 core Reveal corrections. These remain separate from First Visit/Arrival/Once clear.
+function chooseRecoveryOrCondition(hero,amount,label,allowed){
+  const S=globalThis.ascStatusRules33627,body=S?.body(g,hero);
+  if(!body||heroDefeated(hero))return;
+  const statuses=[...new Set(S.conditions(body).map(S.name))].filter(n=>n&&allowed(n,S));
+  const options=[...(amount>0?[{label:'Recover '+amount+' Health',heal:true}]:[]),...statuses.map(n=>({label:'Remove '+n,status:n}))];
+  if(!options.length)return;
+  const answer=prompt(label+' — '+heroDisplayName(hero)+' may choose one effect (Cancel to decline):\n'+options.map((o,i)=>(i+1)+'. '+o.label).join('\n'));
+  if(answer===null||!/^\s*\d+\s*$/.test(answer))return;
+  const choice=options[Number(answer)-1];if(!choice)return;
+  if(choice.heal){heal(hero,amount,label);return}
+  if(S.remove(body,choice.status))log(label+': '+heroDisplayName(hero)+' removes '+choice.status+'.');
+}
+function quietRespite(x,y,label='Quiet Respite'){
+  for(const hero of heroes()){
+    const pos=heroPosFull(hero);
+    if(pos?.x!==Number(x)||pos?.y!==Number(y))continue;
+    const S=globalThis.ascStatusRules33627,b=S?.body(g,hero);
+    if(!b||Number(b.hp)>=S.maxHp(g,hero))continue;
+    if(confirm(label+': '+heroDisplayName(hero)+' may recover 1 Health. Recover it?'))heal(hero,1,label);
+  }
+}
+// Source-matched rewards use the revealed tile, never the revealing Hero's previous Location.
+function coreSourceLoot1087(h,tile,label){
+  ensureLootState();
+  const tags=[...sourceTags(tile),tile.name,...(Array.isArray(tile.keywords)?tile.keywords:[])].filter(Boolean);
+  const eligible=(g.lootDeck||[]).filter(id=>{
+    const d=lootById(id);if(!d||d.quest||!lootEligible(d,{tags}))return false;
+    if(d.copies===1&&Object.values(g.inventory||{}).flat().some(r=>r.kind==='loot'&&r.id===id&&r.qty>0))return false;
+    return true;
+  });
+  if(!eligible.length){log(label+': no eligible source-matched Loot remains.');return null;}
+  const id=eligible[Math.floor(Math.random()*eligible.length)],d=lootById(id);
+  g.lootDeck.splice(g.lootDeck.indexOf(id),1);addInventoryItem(h,id,'loot',1);
+  log(label+': '+heroDisplayName(h)+' gains '+d.name+'.');return d;
+}
+function inspectUnrevealed1087(label,filter=()=>true){
+  const options=(g.pool||[]).filter(filter);
+  if(!options.length){log(label+': no eligible unrevealed Location remains.');return;}
+  const raw=prompt(label+' — inspect one unrevealed Location (Cancel to decline):\n'+options.map((t,i)=>(i+1)+'. '+t.id+' — '+t.name).join('\n'));
+  if(raw===null||!/^\s*\d+\s*$/.test(raw))return;
+  const t=options[Number(raw)-1];if(!t)return;
+  alert(t.id+' — '+t.name+'\nTerrain: '+t.terrain+'\nTraits: '+(t.traits||[]).join(', ')+'\nSpecial Rules: '+(t.special||'None.')+'\nReveal Effect: '+(t.reveal||'None.'));
+  log(label+': inspected '+t.name+'; the tile stays unrevealed in the same position in the pool.');
+}
+const coreReveal1087={
+ L010:({tile,hero})=>coreSourceLoot1087(hero,tile,'Scattered Supplies'),
+ L012:()=>inspectUnrevealed1087('Sounds Below',t=>sourceTags(t).some(v=>/\b(?:Cave|Mine|Underground)\b/i.test(v))),
+ L015:({tile,hero})=>coreSourceLoot1087(hero,tile,'Gnawed Remains'),
+ L016:({x,y})=>quietRespite(x,y,'Refreshing Mist'),
+ L018:({tile,hero})=>coreSourceLoot1087(hero,tile,'Discarded Ore'),
+ L022:({hero})=>chooseRecoveryOrCondition(hero,0,'Sanctuary Discovered',(n,S)=>S.isHarmful(n)),
+ L025:()=>addGold(10,'Glimmering Riches'),
+ L028:({hero})=>{if(confirm('Restorative Fungi: recover 1 Health?'))heal(hero,1,'Restorative Fungi')},
+ L031:({tile,hero})=>coreSourceLoot1087(hero,tile,'Abandoned Materials'),
+ L032:({x,y,hero})=>{if(confirm('Funerary Offering: Search this Location without spending an Action?'))startRevealSearch(hero,x,y,'Funerary Offering',false,true)},
+ L034:()=>inspectUnrevealed1087('Distant Echoes'),
+ L039:({x,y,hero})=>{if(confirm('Remnants of War: Search this Location without spending an Action?'))startRevealSearch(hero,x,y,'Remnants of War',false,true)},
+ L041:()=>inspectUnrevealed1087("Scout's Report"),
+ L042:({tile,hero})=>coreSourceLoot1087(hero,tile,'Abandoned Pack'),
+ L045:({hero})=>chooseRecoveryOrCondition(hero,2,'Ancient Blessing',(n,S)=>S.isHarmful(n)),
+ L048:({x,y})=>quietRespite(x,y,'Hidden Sanctuary'),
+ L049:({hero})=>chooseRecoveryOrCondition(hero,1,'Arcane Resonance',(n,S)=>S.isHarmful(n)),
+ L052:()=>inspectPoolOne('Clear Route'),
+ L053:()=>reorderTop(g.pool||[],2,'Read the Stones',syncPool),
+ L061:()=>reorderTop(g.encDeck||[],2,'Watch Records',syncEncounter),
+ L067:({hero})=>heal(hero,2,'Temple Aid')
+};
 const revealBefore=window.resolveLocationReveal;
 window.resolveLocationReveal=function(tile,x,y,hero){
   if(!tile||tile.revealResolved)return;
+  if(tile.id==='L002'){
+    if(confirm('Concealing Brush: '+heroDisplayName(hero)+' may Hide. Hide now?'))return revealBefore.apply(this,arguments);
+    tile.revealResolved=true;log('REVEAL EFFECT — Concealing Brush: Hide declined.');sync();return;
+  }
+  if(Object.prototype.hasOwnProperty.call(coreReveal1087,tile.id)){
+    tile.revealResolved=true;log('REVEAL EFFECT — '+tile.name+': '+(tile.reveal||''));
+    coreReveal1087[tile.id]({tile,x,y,hero});sync();return;
+  }
+  if(['L003','L004','L011'].includes(tile.id)){
+    tile.revealResolved=true;
+    log('REVEAL EFFECT — '+tile.name+': '+(tile.reveal||''));
+    if(tile.id==='L003')quietRespite(x,y);
+    if(tile.id==='L004')chooseRecoveryOrCondition(hero,1,'Fresh Water',n=>n==='Poisoned');
+    if(tile.id==='L011')chooseRecoveryOrCondition(hero,2,'Lingering Blessing',(n,S)=>S.isHarmful(n));
+    sync();return;
+  }
   if(globalThis.ascPartyResourceSources1058&&['L054','L057','L058','L060','L062','L068','L069','L070','L073','L075','L078','L083','L084','L085','L092'].includes(tile.id)){
     const S=globalThis.ascPartyResourceSources1058,id=tile.id,label=tile.name||id;
     tile.revealResolved=true;log('REVEAL EFFECT — '+label+': '+(tile.reveal||''));

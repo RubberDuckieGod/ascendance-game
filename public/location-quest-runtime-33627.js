@@ -126,6 +126,12 @@ function install(){
  installPortraitStyle();
  const legacyAward=window.encAward320;
  if(typeof legacyAward==='function')window.encAward320=function(a){
+  // EN008/EN019 deterministic Hero-phase combat rewards settle atomically with
+  // the verified room combat closure, even when the last Action ends the turn.
+  // Offline play and the authoritative Enemy/World phase worker keep the
+  // existing resolver. These two combat branches have no other reward choices.
+  const canonicalCombat=remote()&&a?.token&&['EN008','EN019'].includes(a.id)&&Number.isSafeInteger(Number(a.severity))&&Number(a.severity)>=5&&g?.phase==='Hero Phase'&&!window.ascRoomTurn33618?.state()?.resolving;
+  if(canonicalCombat)return;
   const managed=remote()&&a?.token&&Object.values(g?.encounterGold1065?.entries||{}).some(e=>e.tokens?.includes(a.token));
   if(!managed)return legacyAward.apply(this,arguments);
   return legacyAward.call(this,{...a,reward:String(a.reward||'').replace(/\d+\s+Gold\b/gi,'Gold (room award)')});

@@ -169,6 +169,33 @@ async function roomChoice(effect,choices){
 
 function scheduleDrain(){if(!pending.length||draining||attackDepth)return;queueMicrotask(()=>{drain().catch(error=>{console.error(error);log('Enemy effect resolution stopped: '+error.message)})})}
 function redirect(en,frame){if(!en||!handles(en)||!frame.isAttack)return en;if(S.isConcealed(en)){log(en.name+' is Hidden and cannot be targeted.');return null}const r=A.redirectTarget(context(en),frame),guard=r.redirectUid&&W.find(G(),r.redirectUid)?.en;if(guard){log(guard.name+' intercepts the Attack using Shield the Chieftain.');return guard}return en}
+// Legacy multi-hit spells are synchronous. A damage/heal callback may schedule
+// room state in the middle of a cast, splitting its combat receipts and allowing
+// the last Action's turn handoff to overtake the remaining targets. Defer the
+// existing ledger consumers until the whole card has finished.
+const MALACHAR_CAST_BATCH1081=new Set(['H011-003','H011-004','H011-005','H011-006','H011-007','H011-008','H011-009','H011-017','H011-020']);
+let castBatch1081=false;
+function batchMalacharCast1081(original,card,args,owner){
+ if(!online()||castBatch1081||controlledHero()!=='Malachar'||!MALACHAR_CAST_BATCH1081.has(card?.id))return original.apply(owner,args);
+ const combat=window.ascCombat33621,schedule=window.mpScheduleState,flush=combat?.flush;
+ if(typeof schedule!=='function'||typeof flush!=='function')return original.apply(owner,args);
+ let requested=false;
+ castBatch1081=true;
+ window.mpScheduleState=function(){requested=true;};
+ combat.flush=function(){requested=true;return false;};
+ try{return original.apply(owner,args)}
+ finally{
+  window.mpScheduleState=schedule;combat.flush=flush;castBatch1081=false;
+  // The Action guard has authorized the final deduction by this point.
+  // If the schedule has Hero damage to send, its existing consumer flushes
+  // the *entire* combat batch before that damage. Otherwise the turn
+  // consumer sets its existing combat-pending latch before the final flush.
+  if(requested||G()?.pendingEnemyEvents1074?.length||G()?.pendingWeaponAttack33621){
+   schedule.call(window);
+   flush.call(combat,'malachar-complete-cast-1081');
+  }
+ }
+}
 function wrapAttack(name,identify){const before=window[name];if(typeof before!=='function')return;window[name]=function(...args){ensure();if(activeGrant&&online()&&!attackDepth){ascRoomTurn33618.commitSpent(activeGrant.byHero,'granted-attack-card-payment');mpScheduleState()}const info=identify(args);if(!info)return before.apply(this,args);const prior=heroAttack,frame={...(prior||{}),attackerId:info.hero,isAttack:true,eventId:'HA1074-'+(++sequence),damageType:/\bFire\b/i.test(String(info.card?.traits||info.card?.keywords||''))?'Fire':prior?.damageType||'Physical',...(activeGrant?{grant:copy(activeGrant)}:{})};if(info.enemy){const en=redirect(info.enemy,frame);if(!en)return false;info.replace?.(en);frame.targetUid=W.uid(G(),en);frame.ranged=W.key(S.position(G(),info.hero))!==W.find(G(),en)?.key;frame.melee=!frame.ranged;}heroAttack=frame;attackDepth++;try{return before.apply(this,args)}finally{attackDepth--;heroAttack=prior;if(!attackDepth)scheduleDrain()}}}
 
 function forceEnemy(en,toKey,h=controlledHero()){
@@ -260,6 +287,8 @@ function install(){
  const start=S.heroStart;S.heroStart=function(gg,h,opts={}){const out=start.apply(this,arguments);if(gg===G()&&!online()&&!out.duplicate){S.body(gg,h).actions=out.actions;W.heroStart(gg,h,{...options(),token:opts.token});out.actions=num(S.body(gg,h).actions);out.hp=num(S.body(gg,h).hp);out.alive=out.hp>0;scheduleDrain()}return out};
  const end=S.heroEnd;S.heroEnd=function(gg,h,opts={}){const out=end.apply(this,arguments);if(gg===G()&&!online()&&!out.duplicate)W.heroEnd(gg,h,{...options(),token:opts.token});return out};
  for(const name of ['playHandCard','playAldricMultiCard','playAdvancedAldric']){const original=window[name];if(original)window[name]=function(card){const id=card?.id||({'Coordinated Strike':'H001-013','Heroic Charge':'H001-020'}[card?.name]);if(!['H001-013','H001-020'].includes(id))return original.apply(this,arguments);const prior=activeGrant,guard=window.ascActionGuard33621,ownsGuard=!prior&&guard&&guard.depth()===0;if(ownsGuard)guard.begin('Aldric',name);activeGrant=prior||{cardId:id,cardUid:String(card.uid||''),byHero:'Aldric',resolutionId:crypto.randomUUID()};try{return original.apply(this,arguments)}finally{activeGrant=prior;if(ownsGuard)guard.finish()}}}
+ const castBefore1081=window.playExtraCard;
+ if(typeof castBefore1081==='function')window.playExtraCard=function(card){return batchMalacharCast1081(castBefore1081,card,arguments,this)};
  wrapAttack('heroBasicAttackFor',a=>({hero:a[0],enemy:a[1],replace:e=>{a[1]=e}}));
  wrapAttack('attack',()=>({hero:controlledHero()}));wrapAttack('lyraAttackEnemy',a=>({hero:'Lyra',enemy:a[0],replace:e=>{a[0]=e}}));wrapAttack('aldricCardAttack',a=>({hero:'Aldric',enemy:a[0],replace:e=>{a[0]=e}}));wrapAttack('seraphineAttackEnemy',a=>({hero:'Seraphine',enemy:a[0],replace:e=>{a[0]=e}}));wrapAttack('runtimeHeroAttackEnemy',a=>({hero:a[0],card:a[1],enemy:a[2]?.en,replace:e=>{Object.assign(a[2],{en:e,t:findE(e)?.t})}}));wrapAttack('resolveHeroAttack',a=>({hero:controlledHero(),enemy:a[0],replace:e=>{a[0]=e}}));
  for(const [n,h]of [['move','Aldric'],['moveLyra','Lyra'],['moveSeraphine','Seraphine'],['runtimeHeroMove',()=>controlledHero()]])wrapMove(n,h);

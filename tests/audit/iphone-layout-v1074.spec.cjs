@@ -11,8 +11,9 @@ test.beforeAll(async()=>{
  server={dir,url,close:async()=>{if(child.exitCode===null){const ended=once(child,'exit');child.kill('SIGTERM');await ended}fs.rmSync(dir,{recursive:true,force:true})}};
 });
 test.afterAll(async()=>server?.close());
-async function open(browser,size,device={}){
+async function open(browser,size,device={},beforeLoad){
  const context=await browser.newContext({viewport:size,isMobile:true,hasTouch:true,deviceScaleFactor:2,...device}),page=await context.newPage();
+ if(beforeLoad)await beforeLoad(page);
  page.phoneErrors1074=[];page.on('pageerror',e=>page.phoneErrors1074.push(String(e)));page.phoneDialogs1074=[];page.on('dialog',d=>{page.phoneDialogs1074.push({type:d.type(),message:d.message()});return d.type()==='prompt'?d.accept('1'):d.dismiss()});
  await page.goto(server.url,{waitUntil:'domcontentloaded'});await page.waitForFunction(()=>window.ascPhone1074?.ready()&&window.ascEnemyRuntime1074?.ready()&&window.ascStatus33627?.ready()&&window.ascPhaseSync33625?.ready());
  return {context,page};
@@ -23,13 +24,24 @@ function seed(options={}){
  const names=['Forest Path','Fallen Watchtower','Ancient Ruins','Sunlit Crossing','Stone Bridge','Hilltop Camp'];g.tiles={};for(let x=0;x<6;x++)g.tiles[x+',0']={...structuredClone(base),name:names[x],edges:{W:x>0,E:x<5}};
  g.round=3;g.phase='Hero Phase';g.activeHero=actor;g.actions=3;g.conditions=[];g.hero={x:2,y:0};
  for(const h of party){const b=ascStatusRules33627.body(g,h),x=options.positions?.[h]??({Lyra:0,Aldric:2,Seraphine:0,Mira:5}[h]||0);Object.assign(b,{actions:3,conditions:h==='Mira'?['Guarded']:[],stealth:false});if(h==='Aldric')g.hero={x,y:0};else Object.assign(b,{x,y:0});}
+ if(options.potion){
+  const b=ascStatusRules33627.body(g,actor);b.hp=1;b.actions=options.actorActions??2;g.inventory[actor]=[{kind:'loot',id:options.potion,key:'loot:'+options.potion,qty:2}];
+ }
  const source=[...g.lyraHand,...g.lyraDeck,...g.lyraDiscard];g.lyraHand=['Backstab','Smoke Bomb','Shadowstep'].map(name=>source.find(c=>c.name===name));g.lyraDeck=source.filter(c=>!g.lyraHand.includes(c));g.lyraDiscard=[];
- for(const spec of options.enemies||[{id:'E001',key:'0,0'},{id:'E002',key:'0,0'},{id:'E005',key:'5,0'}]){const en=encounterEnemy320(spec.id);en.enemyUid1074='phone-'+spec.id;g.tiles[spec.key].enemies.push(en)}
+ for(const [i,spec] of (options.enemies||[{id:'E001',key:'0,0'},{id:'E002',key:'0,0'},{id:'E005',key:'5,0'}]).entries()){const en=encounterEnemy320(spec.id);en.enemyUid1074='phone-'+spec.id+(options.malacharCards?'-'+i:'');if(options.malacharCards&&spec.hp){en.hp=spec.hp;en.max=spec.hp;}g.tiles[spec.key].enemies.push(en)}
  if(options.quest==='Q002'){
   g.tiles['0,0'].id='L000';g.tiles['0,0'].name='Stonebrook';g.tiles['1,0'].id='L047';g.tiles['1,0'].name='Merchant Caravan';g.tiles['1,0'].edges.E=false;g.tiles['2,0'].edges.W=false;
   g.campaign.q002={caravanRevealed:true,caravanSetup1067:true,resolved:false,reinforcementCount:0,wagons:[1,2].map(id=>({id,x:1,y:0,supply:3,rescued:false,destroyed:false}))};
   ascStatusRules33627.body(g,actor).actions=options.actorActions??3;
  }else g.campaign.q003={watchtowerRevealed:false,spawned:false,beaconLit:false,emptyRounds:0,resolved:false};
+ if(options.malacharCards){
+  const b=runtimeHeroState('Malachar'),all=[...(b.hand||[]),...(b.deck||[]),...(b.discard||[])];
+  b.hand=options.malacharCards.map(id=>{const c=all.find(x=>x.id===id);if(!c)throw Error('Malachar card missing: '+id);return c});
+  b.deck=all.filter(c=>!b.hand.includes(c));b.discard=[];
+   if(options.heatSinkSpent){b.equipmentLoot33612=b.equipmentLoot33612||{};b.equipmentLoot33612['eq140:round']=g.round;}
+  g.tiles['1,0'].id='L017';g.campaign.q003.watchtowerRevealed=true;g.campaign.q003.spawned=true;
+ }
+
  lobbyClose();lobbySetMultiplayerControls('local','PHONE1074',actor);render();
  const save=serializableGameState();save.adventureStarted32723=true;save.game.adventureStarted32723=true;
  save.game.roomAuthority3300={version:'3.36.21',round:3,phase:'Hero Phase',turnHero:actor,started:Object.fromEntries(party.map(h=>[h,h===actor])),actions:Object.fromEntries(party.map(h=>[h,h===actor?(options.actorActions??3):0])),startSeqByHero:Object.fromEntries(party.map(h=>[h,h===actor?1:0])),passed:Object.fromEntries(party.map(h=>[h,false])),activationSeq:1,seq:4};
@@ -86,7 +98,7 @@ async function twoClients(browser,options={}){
 test('Two phones: all party Locations and Conditions stay visible, distant Heroes appear on minimap, and teammate inspection remains read only off turn',async({browser},info)=>{
  const room=await twoClients(browser);try{
   const [owner,peer]=room.pages;await expect(peer.locator('#phonePartyTurn1079')).toBeVisible();await expect(peer.locator('#phonePartyTurn1079 [data-party-turn-hero="Lyra"]')).toContainText('Acting · 3 AP');await expect(peer.locator('#phonePartyTurn1079 [data-party-turn-hero="Aldric"]')).toContainText('Ready');await expect(peer.locator('#phoneLocation1074')).toHaveText('Ancient Ruins');await expect(peer.locator('#phoneTurn1074')).toContainText('Lyra’s turn');await expect(peer.locator('[data-phone-command="attack"]')).toBeDisabled();
-  const mira=peer.locator('[data-phone-hero="Mira"]');await expect(mira.locator('.phoneHeroPlace1074')).toHaveText('Hilltop Camp');await expect(mira.locator('.phoneHeroConditions1074')).toContainText('Guarded');
+  const mira=peer.locator('[data-phone-hero="Mira"]');await expect(mira.locator('.phoneHeroPlace1074')).toHaveText('Hilltop Camp');await expect(peer.locator('[data-phone-hero-owner1081="Mira"] .phoneHeroConditions1074')).toContainText('Guarded');
   expect(await peer.locator('[data-phone-map-heroes]').evaluateAll(nodes=>nodes.flatMap(e=>e.dataset.phoneMapHeroes.split(',')).sort())).toEqual(['Aldric','Lyra','Mira','Seraphine']);
   const before=await peer.evaluate(snapshot);await mira.click();await expect(peer.locator('#phoneLocation1074')).toHaveText('Hilltop Camp');await expect(peer.locator('#phoneTurn1074')).toContainText('Viewing Mira · Read only');await expect(peer.locator('#phoneTurn1074')).toContainText('Lyra’s turn');
   for(const b of await peer.locator('#phoneCommands1074 button').all())await expect(b).toBeDisabled();await shot(peer,info,'teammate-preview-430');
@@ -148,6 +160,32 @@ async function showFrontMenu1077(page){
  await page.evaluate(()=>{document.getElementById('playerLogin32714').classList.add('hidden');document.getElementById('frontMain32714').classList.remove('hidden');document.getElementById('frontPlayer32714').textContent='Long Test Player Name';document.getElementById('gameLobby').classList.remove('hidden');lobbyShow()});
  await page.waitForFunction(()=>document.getElementById('audioMenuBtn33617')?.closest('.frontProfile32714')&&document.getElementById('worldMapLobbyBtn3342'));
 }
+test('World map keeps the selected region across delayed startup retries',async({browser})=>{
+ const {context,page}=await open(browser,{width:320,height:568},{},p=>p.addInitScript(()=>{
+  // Hold only the real world-map initialization retries, then release them
+  // after the user changes regions. This makes the startup race reproducible.
+  const original=window.setTimeout;window.worldMapBootRetries1090=[];
+  window.setTimeout=function(fn,delay,...args){
+   if(typeof fn==='function'&&[350,1400,1900,2600].includes(Number(delay))&&String(fn).includes('installButtons()')&&String(fn).includes('ASCENDANCE_WORLD_MAP_VERSION')){
+    window.worldMapBootRetries1090.push(()=>fn(...args));return original(()=>{},delay)
+   }
+   return original.call(window,fn,delay,...args)
+  };
+ }));
+ try{
+  await showFrontMenu1077(page);
+  await page.locator('#worldMapLobbyBtn3342').click();
+  const map=page.locator('#worldMapOverlay3342'),pick=map.locator('.wmMobileRegions1077 [data-region="stormcoast"]');
+  await pick.scrollIntoViewIfNeeded();await pick.click();
+  await expect(pick).toHaveAttribute('aria-pressed','true');
+  expect(await page.evaluate(()=>ascendance3342().selected)).toBe('stormcoast');
+  expect(await page.evaluate(()=>{const callbacks=window.worldMapBootRetries1090.splice(0);for(const run of callbacks)run();return callbacks.length})).toBe(4);
+  expect(await page.evaluate(()=>ascendance3342().selected)).toBe('stormcoast');
+  await expect(pick).toHaveAttribute('aria-pressed','true');
+  await expect(map.locator('#wmDetails3342 h3')).toHaveText('Storm Coast');
+  expect(page.phoneErrors1074).toEqual([]);
+ }finally{await context.close()}
+});
 async function noHorizontalOverflow1077(locator){
  const dims=await locator.evaluate(e=>({scroll:e.scrollWidth,client:e.clientWidth}));
  expect(dims.scroll).toBeLessThanOrEqual(dims.client+1)
@@ -256,4 +294,112 @@ test('Q002 two phones: Wagon movement and Action payment synchronize and the las
    expect(await page.evaluate(()=>Object.values(g.campaign.questRewardReceipts33622||{}).filter(r=>r.quest==='Q002').length)).toBe(1);
   }
  }finally{await room.close()}
+});
+
+test('Phone status inspection: tap each Hero and Enemy condition for its authored effect, duration and removal without spending AP',async({browser})=>{
+ const size={width:390,height:844}, {context,page}=await open(browser,size);
+ try{
+  await page.evaluate(seed,{party:['Lyra','Aldric'],enemies:[{id:'E001',key:'0,0'}]});await ready(page);
+  await page.evaluate(()=>{
+   g.lyra.conditions=['Poisoned','Guarded'];const e=g.tiles['0,0'].enemies[0];e.conditions=['Bleeding'];
+   ascStatusRules33627.recordApplication(g.lyra,'Poisoned',{round:g.round});
+   ascStatusRules33627.recordApplication(g.lyra,'Guarded',{round:g.round,duration:'Until the end of your next turn.'});
+   render();
+  });
+  const before=await page.evaluate(snapshot),modal=page.locator('#statusInfo1081'),hero=page.locator('#phonePartyGrid1074 [data-phone-hero-owner1081="Lyra"]');
+  const poison=hero.getByRole('button',{name:'Read status: Poisoned',exact:true});await poison.tap();
+  await expect(modal).toBeVisible();await expect(modal.locator('h2')).toHaveText('Poisoned');await expect(modal).toContainText('Suffer 1 damage at the start of your activation.');await expect(modal).toContainText('Antidote');await expect(modal).toContainText('Until removed.');await expect(modal).toContainText('Lyra');
+  await bounds(modal,size);
+  // Simulate an incoming room refresh rebuilding the chip while its rules are open.
+  await page.evaluate(()=>{const chip=document.querySelector('#phonePartyGrid1074 [data-phone-hero-owner1081="Lyra"] [data-status-info1081="Poisoned"]');chip.replaceWith(chip.cloneNode(true));render()});
+  await modal.getByRole('button',{name:'Close',exact:true}).click();await expect(modal).toBeHidden();await expect(poison).toBeFocused();
+  await page.evaluate(()=>render());await expect(poison).toBeFocused();
+  await hero.getByRole('button',{name:'Read status: Guarded',exact:true}).tap();await expect(modal).toContainText('Current applied duration');await expect(modal).toContainText('Until the end of your next turn.');await modal.getByRole('button',{name:'Close',exact:true}).click();
+  await page.locator('#phoneEnemies1074').getByRole('button',{name:'Read status: Bleeding',exact:true}).tap();await expect(modal.locator('h2')).toHaveText('Bleeding');await expect(modal).toContainText('Goblin Raider');await expect(modal).toContainText('start of your activation');await modal.getByRole('button',{name:'Close',exact:true}).click();
+  await expect(page.locator('#enemyPanel')).toBeHidden();expect(await page.evaluate(snapshot)).toEqual(before);
+  expect(await page.evaluate(()=>ascStatusInfo1081.catalog().length===103&&ascStatusInfo1081.catalog().every(r=>{const x=ascStatusInfo1081.lookup(r['Status ID']);return x.known&&x.name===r.Name&&!!x.effect&&!!x.duration&&!!x.removal}))).toBe(true);
+  expect(page.phoneErrors1074).toEqual([]);
+ }finally{await context.close()}
+});
+test('Off-turn status inspection works on desktop and mobile without claiming a Hero or mutating room state',async({browser})=>{
+ const room=await twoClients(browser,{peerDesktop:true,peerSize:{width:1440,height:900},peerDevice:{isMobile:false,hasTouch:false,deviceScaleFactor:1}});
+ try{
+  const [phone,desktop]=room.pages;
+  for(const [page,root] of [[phone,'#phonePartyGrid1074 [data-phone-hero-owner1081="Mira"]'],[desktop,'#combatHud32920 [data-status-hero1081="Mira"]']]){
+   const before=await page.evaluate(snapshot),chip=page.locator(root).getByRole('button',{name:'Read status: Guarded',exact:true}),modal=page.locator('#statusInfo1081');
+   await chip.click();await expect(modal.locator('h2')).toHaveText('Guarded');await expect(modal).toContainText('Mira');await expect(modal).toContainText('Armor');await modal.getByRole('button',{name:'Close',exact:true}).click();
+   expect(await page.evaluate(snapshot)).toEqual(before);await expect(modal).toBeHidden();
+   expect(await page.evaluate(()=>ascRoomTurn33618.state()?.turnHero)).toBe('Lyra');
+  }
+ }finally{await room.close()}
+});
+
+test('Healing potion solo: using one potion pays one Action and consumes one copy',async({browser})=>{
+ const {context,page}=await open(browser,{width:390,height:844});
+ try{
+  await page.evaluate(seed,{party:['Lyra'],enemies:[],potion:'LT002',actorActions:2});await ready(page);
+  const out=await page.evaluate(()=>window.useConsumable('Lyra','loot:LT002'));
+  expect(out?.error).toBeUndefined();
+  await expect.poll(()=>page.evaluate(()=>({hp:g.lyra.hp,actions:g.lyra.actions,qty:g.inventory.Lyra.find(r=>r.id==='LT002')?.qty||0}))).toEqual({hp:5,actions:1,qty:1});
+ }finally{await context.close()}
+});
+test('Healing potion multiplayer: payment, recovery and consumption agree on both phones; last AP ends turn',async({browser})=>{
+ const room=await twoClients(browser,{party:['Lyra','Aldric'],enemies:[],potion:'LT001',actorActions:1});
+ try{
+  const [owner,peer]=room.pages;
+  const denied=await peer.evaluate(()=>window.useConsumable('Aldric','loot:LT002'));
+  await owner.evaluate(()=>window.useConsumable('Lyra','loot:LT001'));
+  for(const page of room.pages){
+   await expect.poll(()=>page.evaluate(()=>({hp:g.lyra.hp,actions:ascRoomTurn33618.state()?.actions?.Lyra,qty:g.inventory.Lyra.find(r=>r.id==='LT001')?.qty||0}))).toEqual({hp:3,actions:0,qty:1});
+   await expect(page.locator('#phonePartyTurn1079 [data-party-turn-hero="Lyra"]')).toContainText('Done · 0 AP');
+  }
+  await owner.evaluate(()=>window.useConsumable('Lyra','loot:LT001'));
+  for(const page of room.pages)await expect.poll(()=>page.evaluate(()=>({hp:g.lyra.hp,qty:g.inventory.Lyra.find(r=>r.id==='LT001')?.qty||0}))).toEqual({hp:3,qty:1});
+ }finally{await room.close()}
+});
+
+const malacharFixture1081={party:['Malachar','Garruk'],positions:{Malachar:1,Garruk:2},enemies:[{id:'E004',key:'1,0',hp:30},{id:'E004',key:'1,0',hp:30},{id:'E002',key:'1,0',hp:30},{id:'E001',key:'5,0',hp:30}]};
+function spellSnapshot1081(){
+ const b=runtimeHeroState('Malachar');
+ return {hp:b.hp,actions:b.actions,bonus:Number(b.nextAttackBonus||0),volatile:!!b.volatileAfter,heatSinkSpent:b.equipmentLoot33612?.['eq140:round']===g.round,watchtower:g.tiles['1,0'].enemies.map(e=>e.hp),outside:g.tiles['5,0'].enemies.map(e=>e.hp),hand:b.hand.map(c=>c.id),discard:b.discard.map(c=>c.id)};
+}
+async function cast1081(page,id){
+ await page.evaluate(id=>{const card=runtimeHeroState('Malachar').hand.find(c=>c.id===id);if(!card)throw Error('Card unavailable: '+id);return playExtraCard(card)},id);
+}
+test('Q003 Fireball in solo: all three Watchtower Enemies take damage, distant Enemy does not, card costs 3 Actions once',async({browser})=>{
+ const {context,page}=await open(browser,{width:390,height:844});try{
+  await page.evaluate(seed,{...malacharFixture1081,malacharCards:['H011-005']});await ready(page);
+  const before=await page.evaluate(spellSnapshot1081);expect(before.watchtower).toEqual([30,30,30]);
+  await cast1081(page,'H011-005');
+  const after=await page.evaluate(spellSnapshot1081);expect(after.watchtower).toHaveLength(3);expect(after.watchtower.every((hp,i)=>hp<before.watchtower[i])).toBe(true);expect(after.watchtower[0]).toBe(after.watchtower[1]);expect(after.outside).toEqual(before.outside);
+  expect(after.actions).toBe(0);expect(after.discard.filter(x=>x==='H011-005')).toHaveLength(1);
+ }finally{await context.close()}
+});
+test('Q003 two clients: Fireball commits every Watchtower hit before final-Action turn handoff',async({browser})=>{
+ const room=await twoClients(browser,{...malacharFixture1081,malacharCards:['H011-005']});try{
+  const [owner,peer]=room.pages;const before=await peer.evaluate(spellSnapshot1081);expect(before.watchtower).toEqual([30,30,30]);
+  await cast1081(owner,'H011-005');
+  await expect.poll(async()=>{const after=await peer.evaluate(spellSnapshot1081);return after.watchtower.length===3&&after.watchtower.every((hp,i)=>hp<before.watchtower[i])}).toBe(true);
+  const after=await peer.evaluate(spellSnapshot1081);expect(after.watchtower[0]).toBe(after.watchtower[1]);expect(after.outside).toEqual(before.outside);
+  await expect.poll(()=>peer.evaluate(()=>ascRoomTurn33618.state()?.passed?.Malachar)).toBe(true);
+  await expect.poll(()=>peer.evaluate(spellSnapshot1081)).toMatchObject({actions:0,watchtower:after.watchtower,discard:['H011-005']});
+  await expect.poll(()=>owner.evaluate(spellSnapshot1081)).toMatchObject({actions:0,watchtower:after.watchtower,discard:['H011-005']});
+ }finally{await room.close()}
+});
+for(const remote of [false,true])for(const heatSinkSpent of [false,true])test('Volatile Magic + Arc Lightning '+(remote?'two clients':'solo')+' / '+(heatSinkSpent?'Heat Sink spent':'Heat Sink ready')+': +3 to next Attack, all 3 distinct targets, one self-damage event',async({browser})=>{
+ const options={...malacharFixture1081,malacharCards:['H011-015','H011-007'],heatSinkSpent};
+ let room=null,context=null,owner,peer;
+ if(remote){room=await twoClients(browser,options);[owner,peer]=room.pages}else{const opened=await open(browser,{width:390,height:844});context=opened.context;owner=opened.page;await owner.evaluate(seed,options);await ready(owner);peer=owner}
+ try{
+  const before=await owner.evaluate(spellSnapshot1081);expect(before.heatSinkSpent).toBe(heatSinkSpent);
+  expect(await owner.evaluate(()=>heroHasEquipped('Malachar','EQ140'))).toBe(true);
+  const expectedHp=before.hp-(heatSinkSpent?1:0);
+  await cast1081(owner,'H011-015');
+  await expect.poll(()=>owner.evaluate(spellSnapshot1081)).toMatchObject({actions:2,bonus:3,volatile:true,discard:['H011-015']});
+  if(remote)await expect.poll(()=>peer.evaluate(spellSnapshot1081)).toMatchObject({actions:2,bonus:3,volatile:true});
+  await cast1081(owner,'H011-007');
+  await expect.poll(async()=>{const s=await peer.evaluate(spellSnapshot1081);return s.watchtower.every((hp,i)=>hp<before.watchtower[i])&&s.actions===0&&s.hp===expectedHp&&s.heatSinkSpent}).toBe(true);
+  const after=await peer.evaluate(spellSnapshot1081);expect(after.watchtower[1]-after.watchtower[0]).toBe(3);expect(after.outside).toEqual(before.outside);
+  await expect.poll(()=>owner.evaluate(spellSnapshot1081)).toMatchObject({hp:expectedHp,actions:0,bonus:0,volatile:false,heatSinkSpent:true,watchtower:after.watchtower});
+ }finally{if(room)await room.close();else await context.close()}
 });

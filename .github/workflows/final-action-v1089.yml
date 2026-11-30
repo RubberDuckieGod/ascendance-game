@@ -1,0 +1,61 @@
+name: Final Action and victory regression v10.89
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'public/index.html'
+      - 'public/mechanics-*.js'
+      - 'server.js'
+      - 'server/q001-victory-v1079.js'
+      - 'server/search-reward-v1089.js'
+      - 'server/encounter-gold-1065.js'
+      - 'public/location-quest-runtime-33627.js'
+      - 'tests/encounter-gold-1065-rules.test.cjs'
+      - 'tests/audit/encounter-reputation.spec.cjs'
+      - 'tests/audit/encounter-completion-33627.spec.cjs'
+      - 'tests/search-reward-v1089-rules.test.cjs'
+      - 'tests/audit/gold-after-actions.spec.cjs'
+      - 'tests/audit/native-mechanics.spec.cjs'
+      - 'tests/audit/native-night.spec.cjs'
+      - 'tests/audit/snare-objectives.spec.cjs'
+      - 'tests/audit/unsupported*.spec.cjs'
+      - 'tests/audit/enemy-mechanics-v1074.spec.cjs'
+      - '.github/workflows/final-action-v1089.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: final-action-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+jobs:
+  final-action:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - name: Canonical Search and Q001 reducer tests
+        run: node --test tests/search-reward-v1089-rules.test.cjs tests/q001-victory-v1079-rules.test.cjs tests/encounter-gold-1065-rules.test.cjs
+      - run: npx playwright install --with-deps chromium
+      - name: Real solo and multiplayer reward and activation regressions
+        run: |
+          npx playwright test --config playwright.config.cjs \
+            tests/audit/gold-after-actions.spec.cjs \
+            tests/audit/native-mechanics.spec.cjs \
+            tests/audit/native-night.spec.cjs \
+            tests/audit/snare-objectives.spec.cjs \
+            tests/audit/unsupported.spec.cjs \
+            tests/audit/unsupported-multiplayer.spec.cjs \
+            tests/audit/enemy-mechanics-v1074.spec.cjs \
+            --grep "Rest|Night’s Whisper|Set Snare: native lethal Captain|Gold after actions|SD004|E020 on-damage|E029 on-damage"
+      - name: Encounter reward settlement through actual room combat
+        run: npx playwright test --config playwright.config.cjs tests/audit/encounter-reputation.spec.cjs tests/audit/encounter-completion-33627.spec.cjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: final-action-v1089-evidence
+          path: test-results/
