@@ -282,7 +282,11 @@ test('Phone status inspection: tap each Hero and Enemy condition for its authore
   const before=await page.evaluate(snapshot),modal=page.locator('#statusInfo1081'),hero=page.locator('#phonePartyGrid1074 [data-phone-hero-owner1081="Lyra"]');
   const poison=hero.getByRole('button',{name:'Read status: Poisoned',exact:true});await poison.tap();
   await expect(modal).toBeVisible();await expect(modal.locator('h2')).toHaveText('Poisoned');await expect(modal).toContainText('Suffer 1 damage at the start of your activation.');await expect(modal).toContainText('Antidote');await expect(modal).toContainText('Until removed.');await expect(modal).toContainText('Lyra');
-  await bounds(modal,size);await modal.getByRole('button',{name:'Close',exact:true}).click();await expect(modal).toBeHidden();await expect(poison).toBeFocused();
+  await bounds(modal,size);
+  // Simulate an incoming room refresh rebuilding the chip while its rules are open.
+  await page.evaluate(()=>{const chip=document.querySelector('#phonePartyGrid1074 [data-phone-hero-owner1081="Lyra"] [data-status-info1081="Poisoned"]');chip.replaceWith(chip.cloneNode(true));render()});
+  await modal.getByRole('button',{name:'Close',exact:true}).click();await expect(modal).toBeHidden();await expect(poison).toBeFocused();
+  await page.evaluate(()=>render());await expect(poison).toBeFocused();
   await hero.getByRole('button',{name:'Read status: Guarded',exact:true}).tap();await expect(modal).toContainText('Current applied duration');await expect(modal).toContainText('Until the end of your next turn.');await modal.getByRole('button',{name:'Close',exact:true}).click();
   await page.locator('#phoneEnemies1074').getByRole('button',{name:'Read status: Bleeding',exact:true}).tap();await expect(modal.locator('h2')).toHaveText('Bleeding');await expect(modal).toContainText('Goblin Raider');await expect(modal).toContainText('start of your activation');await modal.getByRole('button',{name:'Close',exact:true}).click();
   await expect(page.locator('#enemyPanel')).toBeHidden();expect(await page.evaluate(snapshot)).toEqual(before);
