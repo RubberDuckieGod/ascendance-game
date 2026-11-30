@@ -258,3 +258,104 @@ test('Leaving with a selected Scout’s Kit Location releases the prompt and ret
   await server?.stop();await fs.rm(dir,{recursive:true,force:true});
  }
 });
+
+const tome=require('../server/tome-explore-1061.js');
+test('Tome of Forgotten Lore waits for a paid Reveal, keeps its private look through restart, and rotates once', {timeout:25000}, async()=>{
+ const dir=await fs.mkdtemp(path.join(os.tmpdir(),'ascendance-tome-')),players=[];
+ let server;
+ try{
+  const game=fixture();game.campaign.currentQuest='Q003';game.campaign.downtime=false;
+  game.tiles={'0,0':structuredClone(authored.locations.L000)};
+  game.pool=['L001','L002','L003','L036','L043'].map(id=>structuredClone(authored.locations[id]));
+  game.inventory.Aldric=[{kind:'loot',id:'LT145',key:'loot:LT145',qty:1}];
+  await fs.writeFile(path.join(dir,room+'.json'),JSON.stringify({state:{game,adventureStarted32723:true}}));
+  server=await launch(dir);
+  const owner=await connect(server.port,'Aldric'),peer=await connect(server.port,'Lyra');players.push(owner,peer);
+  async function send(player,type,data,from){
+   const mark=player.send(type,{hero:'Aldric',round:4,questEpoch33626:epoch,...data},from);
+   const reply=await player.wait(mark,packet=>[`${type}_ACK`,`${type}_REJECTED`].includes(packet.type)&&packet.data.id===data.id);
+   return {ok:reply.type===`${type}_ACK`,...reply.data};
+  }
+  const explore=(player,data,from)=>send(player,'EXPLORATION_COMMAND',data,from);
+  const choose=(player,id,token,choice,from)=>explore(player,{id,op:tome.prefix,tomeToken1061:token,choice},from);
+  const peek=reply=>reply.exploration.tomeOffers1061?.find(row=>row.hero==='Aldric')?.[tome.privateKey];
+  assert.ok((await send(owner,'TURN_COMMAND',{id:'claim',op:'CLAIM_TURN'})).ok);
+  assert.equal((await choose(owner,'early','fake','inspect')).ok,false);
+
+  // A direct card/free reveal has no paid Explore source receipt.
+  const direct=await explore(owner,{id:'direct',op:'EXPLORE_DIRECT_PLACE',tileId:'L036',x:1,y:0,edges:{N:true,E:true,S:true,W:true}});
+  assert.ok(direct.ok);assert.equal(peek(direct),undefined);
+  const directReveal=await explore(owner,{id:'direct-reveal',op:'REVEAL_RESOLVE',tileKey:'1,0'});
+  assert.ok(directReveal.ok);assert.equal(peek(directReveal),undefined);
+
+  const draw=await explore(owner,{id:'paid',op:'EXPLORE_DRAW',origin:{x:0,y:0},validTileIds:['L001']});
+  assert.ok(draw.ok);assert.equal(draw.turn.actions.Aldric,2);
+  const place=scoutKit.legalPlacements((await owner.state()).data.game,authored.locations.L001,{x:0,y:0})[0];
+  const placed=await explore(owner,{id:'place',op:'EXPLORE_PLACE',tileId:'L001',...place});
+  assert.ok(placed.ok,placed.reason);assert.equal(peek(placed),undefined);
+  const revealed=await explore(owner,{id:'reveal',op:'REVEAL_RESOLVE',tileKey:`${place.x},${place.y}`});
+  assert.ok(revealed.ok,revealed.reason);
+  const ready=peek(revealed);assert.ok(ready?.token);assert.equal(ready.card,null);
+  assert.equal((await choose(peer,'spoof',ready.token,'inspect','Aldric')).ok,false);
+  assert.equal((await choose(owner,'peek-after-order',ready.token,'bottom')).ok,false);
+  assert.ok(!JSON.stringify(peer.packets).includes(ready.token));
+  assert.ok(!JSON.stringify(await peer.state()).includes(tome.key));
+  const order=revealed.exploration.pool.map(tile=>tile.id);
+  assert.ok(order.length>1);
+  const inspected=await choose(owner,'inspect',ready.token,'inspect');
+  assert.ok(inspected.ok);assert.equal(peek(inspected).card.id,order[0]);
+  assert.deepEqual(inspected.exploration.pool.map(tile=>tile.id),order);
+  assert.equal((await choose(owner,'repeat-inspect',ready.token,'inspect')).result.duplicate,true);
+  assert.equal((await explore(owner,{id:'raw-reorder',op:'EXPLORE_REORDER_POOL',order:[...order].reverse()})).ok,false);
+
+  await server.stop();server=await launch(dir);
+  const restored=await connect(server.port,'Aldric',owner.token);players.push(restored);
+  const exploreAt=restored.send('REQUEST_EXPLORATION_STATE');
+  const before=await restored.wait(exploreAt,packet=>packet.type==='EXPLORATION_STATE');
+  assert.deepEqual(peek({exploration:before.data}),peek(inspected));
+  const bottom=await choose(restored,'bottom',ready.token,'bottom');
+  assert.ok(bottom.ok,bottom.reason);
+  const expected=[...order.slice(1),order[0]];
+  assert.deepEqual(bottom.exploration.pool.map(tile=>tile.id),expected);
+  assert.equal(peek(bottom),undefined);
+  assert.equal(bottom.turn.actions.Aldric,2);
+  assert.equal((await choose(restored,'repeat-bottom',ready.token,'bottom')).result.duplicate,true);
+  assert.equal((await choose(restored,'changed-choice',ready.token,'keep')).ok,false);
+  const final=(await restored.state()).data.game;
+  assert.deepEqual(final.pool.map(tile=>tile.id),expected);
+  assert.equal(final.inventory.Aldric[0].qty,1);
+  assert.ok(Object.values(final.tiles).some(tile=>tile.id==='L001'));
+ }finally{
+  for(const p of players)p.socket.terminate();await server?.stop();await fs.rm(dir,{recursive:true,force:true});
+ }
+});
+
+test('Tome Keep and Skip preserve the deck through Reveal and other pending effects',()=>{
+ const game=fixture(),hero='Aldric',claim='owner';
+ game.campaign.currentQuest='Q003';game.campaign.downtime=false;
+ game.tiles['1,0']={...authored.locations.L001,revealingHero33627:hero,revealResolved:false};
+ game.pool=['L002','L003','L043'].map(id=>structuredClone(authored.locations[id]));
+ game.inventory.Aldric=[{kind:'loot',id:'LT145',key:'loot:LT145',qty:1}];
+ const turn={round:4,turnHero:hero,actions:{Aldric:2},startSeqByHero:{Aldric:1},pendingByHero:{}};
+ assert.ok(tome.note(game,hero,turn,'1,0',claim));
+ assert.deepEqual(tome.offers(game,turn,{}),[]);
+ game.tiles['1,0'].revealResolved=true;
+ assert.deepEqual(tome.offers(game,turn,{Aldric:{kind:'search'}}),[]);
+ turn.pendingByHero.Aldric=true;
+ assert.deepEqual(tome.offers(game,turn,{}),[]);
+ turn.pendingByHero.Aldric=false;
+ const token=tome.offers(game,turn,{})[0][tome.privateKey].token;
+ const choice=(selection,at=token)=>tome.apply(game,hero,turn,{},{tomeToken1061:at,choice:selection},claim);
+ assert.ok(choice('inspect').changed);
+ assert.ok(choice('keep').changed);
+ assert.ok(choice('keep').duplicate);
+ assert.deepEqual(game.pool.map(tile=>tile.id),['L002','L003','L043']);
+ assert.ok(tome.note(game,hero,turn,'1,0',claim));
+ const next=tome.offers(game,turn,{})[0][tome.privateKey].token;
+ assert.notEqual(next,token);
+ assert.ok(choice('inspect').error);
+ assert.ok(choice('decline',next).changed);
+ assert.deepEqual(game.pool.map(tile=>tile.id),['L002','L003','L043']);
+ assert.equal(game.inventory.Aldric[0].qty,1);
+ assert.equal(turn.actions.Aldric,2);
+});

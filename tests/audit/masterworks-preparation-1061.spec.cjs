@@ -265,3 +265,41 @@ test('Masterworks Scout’s Kit opens an owner-only Explore choice and places th
   await expect.poll(()=>a.evaluate(()=>({selected:Object.values(g.tiles).some(t=>t.id==='L001'),actions:g.actions,hasKit:g.inventory.Aldric.some(row=>row.id==='LT027'),discard:g.explorationDiscard3304?.map(tile=>tile.id)})),{timeout:20000}).toEqual({selected:true,actions:2,hasKit:false,discard:['L002']});
  }finally{await contextA.close();await contextB.close();await server.close()}
 });
+
+test('Masterworks Tome offers its private top Location after a real Explore and leaves the placed Location alone',async({browser})=>{
+ test.slow();
+ const server=await isolatedServer(),contextA=await browser.newContext(),contextB=await browser.newContext();
+ const code=`MWTOME${Date.now()}`;
+ try{
+  const a=await contextA.newPage(),b=await contextB.newPage(),dialogs=[];
+  a.on('dialog',dialog=>{dialogs.push(dialog.message());return dialog.dismiss()});
+  await load(a,server);await load(b,server);
+  const save=await a.evaluate(()=>{
+   init('Q003',['Aldric','Lyra']);g.campaign.masterworksDowntime1061=true;
+   g.inventory.Aldric.push({id:'LT145',key:'loot:LT145',kind:'loot',qty:1});
+   g.pool=['L001','L002','L003','L036','L043'].map(id=>g.pool.find(tile=>tile.id===id));
+   lobbyClose();render();
+   const state=serializableGameState();state.adventureStarted32723=true;state.game.adventureStarted32723=true;return state;
+  });
+  const file=path.join(server.dir,code+'.json');fs.writeFileSync(file,JSON.stringify({room:code,state:save}));
+  await join(a,code,'Aldric');await join(b,code,'Lyra');
+  await a.evaluate(()=>mpSend('TURN_COMMAND',{id:'claim-for-tome',op:'CLAIM_TURN',hero:'Aldric',round:g.round}));
+  await a.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Aldric');
+  await a.locator('#explore').click();
+  const panel=a.locator('#locDraw'),place=panel.getByRole('button',{name:/^Place /}).first();
+  await expect(place).toBeVisible({timeout:20000});await place.click();
+  const inspect=panel.getByRole('button',{name:'Inspect top Location'});
+  await expect(inspect).toBeVisible({timeout:20000});
+  await expect(b.getByRole('button',{name:'Inspect top Location'})).toHaveCount(0);
+  const before=JSON.parse(fs.readFileSync(file,'utf8')).state.game.pool.map(tile=>tile.id);
+  await inspect.click();
+  await expect(panel).toContainText(authoredRecon.locations[before[0]].name,{timeout:20000});
+  await panel.getByRole('button',{name:'Move to bottom'}).click();
+  await expect(panel).toBeHidden({timeout:20000});
+  await expect.poll(()=>{
+   const current=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+   return {board:Object.values(current.tiles).map(tile=>tile.id),order:current.pool.map(tile=>tile.id),actions:current.actions,tome:current.inventory.Aldric.some(row=>row.id==='LT145')};
+  }).toEqual({board:['L000','L001'],order:[...before.slice(1),before[0]],actions:2,tome:true});
+  expect(dialogs.filter(text=>text.includes('Tome of Forgotten Lore'))).toEqual([]);
+ }finally{await contextA.close();await contextB.close();await server.close()}
+});

@@ -9350,7 +9350,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
  const explore0=window.explore;window.explore=async function(){let h=controlledHero(),origin={...activePos()},r=await explore0.apply(this,arguments);try{if(!pLoc||!hasRelic(h,'LT136')||Number(st().compassUsed[h]||0)===Number(g.round||0)||g.caseAreaRevealPending||g.specialLocationReveal)return r;let hasNext=(g.pool||[]).some(t=>legal(t,origin).length);if(!hasNext)return r;let discard=pLoc;if(!confirm(`Explorer's Compass: discard ${discard.name} and draw the next valid Location instead?`))return r;st().compassUsed[h]=Number(g.round||0);g.explorationDiscard3304=g.explorationDiscard3304||[];g.explorationDiscard3304.push(discard);pLoc=null;while(g.pool.length){let t=g.pool.shift(),p=legal(t,origin);if(p.length){log(`EXPLORER'S COMPASS: ${heroDisplayName(h)} discards ${discard.name} and draws ${t.name}.`);showPlacement(t,origin);diag('RELIC_LT136_REDRAW_3304',{hero:h,discard:discard.id,next:t.id,round:g.round});return r}skipLoc.push(t);log(`${t.id} ${t.name} has no legal placement; temporarily set aside by Explorer's Compass.`)} }catch(e){diag('RELIC_LT136_ERROR_3304',{error:String(e?.stack||e)})}return r};
 
  // LT138 + LT145 — new Location reveal hooks.
- const place0=window.place;window.place=function(o){let h=(g?.specialLocationReveal?.hero&&isPartyHero(g.specialLocationReveal.hero))?g.specialLocationReveal.hero:(isPartyHero(g?.pendingExploreHero3257)?g.pendingExploreHero3257:controlledHero()),normalExplore=!g?.caseAreaRevealPending&&!g?.specialLocationReveal,t=pLoc,r=place0.apply(this,arguments),sk=scenarioKey();if(t){if(partyHeroes().some(x=>hasRelic(x,'LT138'))&&!st().cartographerAwarded[sk]){st().cartographerAwarded[sk]=true;g.gold=(g.gold||0)+10;log(`CARTOGRAPHER'S JOURNAL: first new Location revealed this Scenario — party gains 10 Gold.`)}if(normalExplore&&hasRelic(h,'LT145')&&g.pool?.length){let top=g.pool[0],leave=confirm(`Tome of Forgotten Lore: top Location is ${top.id} — ${top.name}.\nOK = leave it on top. Cancel = place it on the bottom.`);if(!leave){g.pool.push(g.pool.shift());log(`TOME OF FORGOTTEN LORE: ${top.name} placed on the bottom of the Location Deck.`)}else log(`TOME OF FORGOTTEN LORE: ${top.name} left on top of the Location Deck.`)}}try{render();mpScheduleState()}catch(_){}return r};
+ const place0=window.place;window.place=function(o){let h=(g?.specialLocationReveal?.hero&&isPartyHero(g.specialLocationReveal.hero))?g.specialLocationReveal.hero:(isPartyHero(g?.pendingExploreHero3257)?g.pendingExploreHero3257:controlledHero()),normalExplore=!g?.caseAreaRevealPending&&!g?.specialLocationReveal,t=pLoc,r=place0.apply(this,arguments),sk=scenarioKey();if(t){if(partyHeroes().some(x=>hasRelic(x,'LT138'))&&!st().cartographerAwarded[sk]){st().cartographerAwarded[sk]=true;g.gold=(g.gold||0)+10;log(`CARTOGRAPHER'S JOURNAL: first new Location revealed this Scenario — party gains 10 Gold.`)}if(normalExplore&&!(mpMode==='remote'&&mpRoom&&g?.campaign?.masterworksDowntime1061===true&&['Q002','Q003'].includes(g.campaign.currentQuest))&&hasRelic(h,'LT145')&&g.pool?.length){let top=g.pool[0],leave=confirm(`Tome of Forgotten Lore: top Location is ${top.id} — ${top.name}.\nOK = leave it on top. Cancel = place it on the bottom.`);if(!leave){g.pool.push(g.pool.shift());log(`TOME OF FORGOTTEN LORE: ${top.name} placed on the bottom of the Location Deck.`)}else log(`TOME OF FORGOTTEN LORE: ${top.name} left on top of the Location Deck.`)}}try{render();mpScheduleState()}catch(_){}return r};
 
  // LT142 / LT143 — Attack hooks for Basic Attack and every Hero-specific attack engine.
  const attack0=window.attack;window.attack=function(){let h=controlledHero(),eligible=bannerEligible(h),captured=null,beforeA=actions(h),oldChoose=window.chooseWeaponTarget,oldAV=window.activeAttackValue;if(typeof oldChoose==='function')window.chooseWeaponTarget=function(){let q=oldChoose.apply(this,arguments);captured=q;return q};if(eligible&&typeof oldAV==='function')window.activeAttackValue=function(){return oldAV.apply(this,arguments)+1};let r;try{r=attack0.apply(this,arguments)}finally{window.chooseWeaponTarget=oldChoose;window.activeAttackValue=oldAV}if(captured&&actions(h)<beforeA&&eligible)consumeBanner(h);if(captured?.en?.hp>0&&actions(h)<beforeA)priestPost(h,captured.en,captured.t,'Basic Attack');return r};
@@ -9409,6 +9409,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
  const V='3.30.7';
  let exploreSeq=0,cmdSeq=0,roomPending={},waitingExplore=false,waitingSearch=false,resolvingEncounter3306=false,lastEncounterSig='',requests=new Map(),encounterDraw33026=null;
  let scoutPromptToken=null,waitingScoutPick=false;
+ let tomePromptSignature='',waitingTomeChoice=false;
  function remote(){try{return mpMode==='remote'&&mpConnected()&&!!mpRoom&&!!mpJoinReady}catch(_){return false}}
  function clone(v){try{return JSON.parse(JSON.stringify(v))}catch(_){return v}}
  function diag(type,detail={}){try{window.ascDebug3271?.events?.push({t:new Date().toISOString().slice(11,23),dir:'EXPLORE',type,detail,s:window.ascDebug3271.snap()})}catch(_){}}
@@ -9454,6 +9455,36 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
    $('#locSkipped').textContent='';$('#placements').replaceChildren();
    for(const tile of choice.options){const button=document.createElement('button');button.textContent=`Choose ${tile.name}`;button.onclick=()=>chooseScoutKit1061(choice.token,tile.id);$('#placements').appendChild(button)}
  }
+ async function chooseTome1061(token,choice){
+   if(waitingTomeChoice||!remote())return false;
+   waitingTomeChoice=true;
+   try{
+     const ack=await sendCommand('EXPLORE_TOME_1061',{tomeToken1061:token,choice});
+     if(!ack||ack.rejected){
+       log(ack?.reason||'The Tome choice did not reach the room.');
+       if(!ack)sendBefore.call(this,'REQUEST_EXPLORATION_STATE',{});
+       return false;
+     }
+     return apply(ack.exploration,'tome-choice');
+   }finally{waitingTomeChoice=false}
+ }
+ function renderTome1061(offer){
+   const box=$('#locDraw');if(!box)return;
+   if(!offer){
+     if(tomePromptSignature)box.classList.add('hidden');
+     tomePromptSignature='';return;
+   }
+   if(pLoc||pSearch||pEnc||ownPending())return;
+   const signature=JSON.stringify(offer);
+   if(tomePromptSignature===signature&&!box.classList.contains('hidden'))return;
+   tomePromptSignature=signature;
+   placeExploreDrawPanel();box.classList.remove('hidden');
+   $('#locName').textContent='Tome of Forgotten Lore';
+   $('#placeInfo').textContent=offer.card?`${offer.card.id} — ${offer.card.name}`:'You may inspect the top Location in the Exploration Deck.';
+   $('#locSkipped').textContent='';$('#placements').replaceChildren();
+   const choices=offer.card?[['keep','Keep on top'],['bottom','Move to bottom']]:[['inspect','Inspect top Location'],['decline','Skip']];
+   for(const [choice,label] of choices){const button=document.createElement('button');button.textContent=label;button.onclick=()=>chooseTome1061(offer.token,choice);$('#placements').appendChild(button)}
+ }
  function clearOwnedUiIfServerCleared(){
    const p=ownPending();
    if(p?.kind!=='scoutKit1061'&&scoutPromptToken){scoutPromptToken=null;$('#locDraw')?.classList.add('hidden')}
@@ -9495,7 +9526,11 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
      if(Array.isArray(data.explorationDiscard3304))g.explorationDiscard3304=clone(data.explorationDiscard3304);
      const authoritative=data.tiles||{};for(const k of Object.keys(g.tiles))if(!Object.prototype.hasOwnProperty.call(authoritative,k))delete g.tiles[k];
      for(const [k,src] of Object.entries(authoritative)){if(!g.tiles[k]){g.tiles[k]=clone(src);g.tiles[k].enemies=[]}else tileCoreApply(g.tiles[k],src)}
-     roomPending=clone(data.pendingByHero||{});if(Object.hasOwn(data,'firstVisit1061')){if(data.firstVisit1061)g.firstVisit1061=clone(data.firstVisit1061);else delete g.firstVisit1061}clearOwnedUiIfServerCleared();restorePendingUi();diag('EXPLORATION_STATE_APPLIED_3305',{reason,seq:exploreSeq,round:data.round,pool:g.pool.length,search:g.searchDeck.length,enc:g.encDeck.length,pending:Object.keys(roomPending)});try{render()}catch(_){}return true;
+     roomPending=clone(data.pendingByHero||{});if(Object.hasOwn(data,'firstVisit1061')){if(data.firstVisit1061)g.firstVisit1061=clone(data.firstVisit1061);else delete g.firstVisit1061}
+     const tome=data.tomeOffers1061?.find(row=>row.hero===mpRole)?.tomeOffer1061;
+     if(!tome)renderTome1061(null);
+     clearOwnedUiIfServerCleared();restorePendingUi();if(tome)renderTome1061(tome);
+     diag('EXPLORATION_STATE_APPLIED_3305',{reason,seq:exploreSeq,round:data.round,pool:g.pool.length,search:g.searchDeck.length,enc:g.encDeck.length,pending:Object.keys(roomPending)});try{render()}catch(_){}return true;
    }catch(e){diag('EXPLORATION_STATE_ERROR_3305',{reason,error:String(e?.stack||e)});return false}
  }
  globalThis.ascExplorationCommand33615=sendCommand;
