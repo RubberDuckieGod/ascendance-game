@@ -543,6 +543,77 @@ test('Rowan Scout Ahead privately reveals the verified connected Location on the
  }finally{await contextA.close();await contextB.close();await server.close()}
 });
 
+for(const {quest,deck,choice,field} of [
+ {quest:'Q002',deck:'search',choice:'1',field:'searchDeck'},
+ {quest:'Q003',deck:'location',choice:'2',field:'pool'},
+])test(`${quest} Decipher quotes three ${deck} cards privately and reorders them for 2 Lore`,async({browser})=>{
+ test.setTimeout(120000);
+ const server=await isolatedServer(),owner=await browser.newContext(),ally=await browser.newContext();
+ const code=`MWDECIPHER${quest}${Date.now()}`;
+ try{
+  const a=await owner.newPage(),b=await ally.newPage(),dialogs=[],received=new Map([[a,[]],[b,[]]]);
+  for(const page of received.keys()){
+   page.on('websocket',socket=>socket.on('framereceived',({payload})=>received.get(page).push(JSON.parse(String(payload)))));
+  }
+  a.on('dialog',dialog=>{
+   dialogs.push(dialog.message());
+   if(dialog.message().startsWith('Decipher which stack?'))return dialog.accept(choice);
+   if(dialog.message().startsWith('Return cards in order'))return dialog.accept('3,1,2');
+   return dialog.dismiss();
+  });
+  b.on('dialog',dialog=>dialog.dismiss());
+  await Promise.all([load(a,server),load(b,server)]);
+  const save=await a.evaluate(quest=>{
+   init(quest,['Aldric','Lyra']);g.campaign.masterworksDowntime1061=true;g.partyLore1058=6;
+   g.searchDeck=['SD004','SD021','SD044','SD049'].map(id=>structuredClone(SEARCH.find(card=>card.id===id)));
+   g.lootDeck=['LT001','LT031','LT002','LT032'];
+   lobbyClose();render();
+   const state=serializableGameState();state.adventureStarted32723=true;state.game.adventureStarted32723=true;return state;
+  },quest);
+  const file=path.join(server.dir,code+'.json'),persisted=()=>JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+  fs.writeFileSync(file,JSON.stringify({room:code,state:save}));
+  await join(a,code,'Aldric');await join(b,code,'Lyra');
+  await a.evaluate(()=>ascRoomTurn33618.claim());
+  await a.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Aldric');
+  const before=persisted(), control=page=>page.getByRole('button',{name:'Decipher · 2 Lore',exact:true});
+  const idMap=cards=>cards.map(card=>card.id);
+  const reply=(page,id)=>received.get(page).find(packet=>packet.data?.id===id&&packet.type.startsWith('PARTY_LORE_'));
+  const command=async (page,args)=>{
+   await page.evaluate(args=>mpSend('PARTY_LORE_COMMAND',{round:g.round,scope:ascPartyResources1058.scope(g),use:'DECIPHER',...args}),args);
+   await expect.poll(()=>reply(page,args.id)).toBeDefined();
+   return reply(page,args.id);
+  };
+  await expect(control(a)).toBeEnabled();
+  await expect(control(b)).toBeDisabled();
+  expect(before[field].length).toBeGreaterThan(3);
+  expect(await command(a,{id:'decipher-loot',hero:'Aldric',op:'PEEK',deck:'loot'})).toMatchObject({type:'PARTY_LORE_REJECTED'});
+  expect(await command(b,{id:'decipher-inactive',hero:'Lyra',op:'PEEK',deck})).toMatchObject({type:'PARTY_LORE_REJECTED'});
+  expect(await command(b,{id:'decipher-impersonated',hero:'Aldric',op:'PEEK',deck})).toMatchObject({type:'PARTY_LORE_REJECTED'});
+  expect(persisted()).toEqual(before);
+
+  await control(a).click();
+  const peek=()=>received.get(a).find(packet=>packet.type==='PARTY_LORE_ACK'&&packet.data?.pending);
+  await expect.poll(()=>peek()?.data.cards.map(card=>card.id)).toEqual(idMap(before[field].slice(0,3)));
+  await expect.poll(()=>persisted().partyLore1058).toBe(4);
+  await expect(control(a)).toBeDisabled();
+  await expect.poll(()=>b.evaluate(()=>g.partyLore1058)).toBe(4);
+  expect(received.get(b).some(packet=>packet.type==='PARTY_LORE_ACK')).toBe(false);
+  expect(received.get(b).some(packet=>JSON.stringify(packet).includes(peek().data.token))).toBe(false);
+  expect(dialogs.filter(title=>title.startsWith('Return cards in order'))).toHaveLength(1);
+  const after=persisted(),other=field==='pool'?'searchDeck':'pool';
+  expect(idMap(after[field])).toEqual(idMap([before[field][2],before[field][0],before[field][1],...before[field].slice(3)]));
+  expect(after[other]).toEqual(before[other]);
+  expect(after.lootDeck).toEqual(before.lootDeck);
+  expect(after.lootDiscard).toEqual(before.lootDiscard);
+  expect(after.roomAuthority3300.actions).toEqual(before.roomAuthority3300.actions);
+  expect(after.tiles).toEqual(before.tiles);
+  expect(await command(a,{id:'decipher-retry',hero:'Aldric',op:'PEEK',deck:deck==='search'?'location':'search'})).toMatchObject({
+   type:'PARTY_LORE_REJECTED',data:{reason:'This Lore use is already spent for this Quest.'},
+  });
+  expect(persisted()).toEqual(after);
+ }finally{await owner.close();await ally.close();await server.close()}
+});
+
 test('Improved Trailblazer restores the same two private Locations after Rowan reconnects',async({browser})=>{
  test.setTimeout(120000);
  const server=await isolatedServer(),contextA=await browser.newContext(),contextB=await browser.newContext();
