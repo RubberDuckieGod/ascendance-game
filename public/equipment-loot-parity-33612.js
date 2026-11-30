@@ -48,14 +48,21 @@ function heroHp(h){try{return Number(globalThis.heroCurrentHp?.(h)??st(h)?.hp??0
 function heroMax(h){try{return Number(globalThis.heroMaxHp?.(h)??st(h)?.maxHp??1)}catch(_){return 1}}
 function setHeroHp(h,v){let gg=G(),s=st(h);v=Math.max(0,Number(v||0));if(h==='Aldric')gg.hp=v;else if(s)s.hp=v}
 function addActions(h,n){const b=h==='Aldric'?G():st(h);if(!b)return;const v=globalThis.ascStatusRules33627.additionalActions(b,n);b.actions=Math.max(0,Number(b.actions||0)+v)}
-function refundAction(h){if(globalThis.campaignDowntimeActive?.())return;const b=h==='Aldric'?G():st(h);if(b)b.actions=Math.max(0,Number(b.actions||0)+1)}
 function removeLootRow(h,key){try{return globalThis.consumeLootEntry?.(h,key,1)}catch(_){return false}}
 function finishItem(h,key,c,msg,alreadyConsumed=false){if(!alreadyConsumed)removeLootRow(h,key);logx(`ITEM: ${globalThis.heroDisplayName?.(h)||h} uses ${c.name}. ${msg} ${c.name} discarded.`);renderx()}
 function heal(h,n,label){let before=heroHp(h);globalThis.healHeroBy?.(h,n,label);return Math.max(0,heroHp(h)-before)}
 function clearNegative(h){for(const n of HARMFUL)try{globalThis.removeHeroCondition?.(h,n)}catch(_){}}
 function selectHero(h,label,filter=()=>true){return choose(hereHeroes(h,true).filter(filter),label,x=>`${globalThis.heroDisplayName?.(x)||x} — ${heroHp(x)}/${heroMax(x)} HP`)}
 function selectEnemy(h,label,connected=false){try{return globalThis.chooseItemEnemy?.(h,label,connected)||null}catch(_){return null}}
-function enemiesInRange(h,maxRange=Number(globalThis.equipmentRange?.(h)||0)){let p=pos(h),out=[];for(const [k,t] of Object.entries(G()?.tiles||{})){let [x,y]=k.split(',').map(Number),d=dist(p,{x,y});if(d<=maxRange)for(const en of (globalThis.livingEnemies?.(t)||[]))out.push({en,t,x,y,dist:d})}return out}
+function enemiesInRange(h,maxRange=Number(globalThis.equipmentRange?.(h)||0)){
+ const p=pos(h),tiles=G()?.tiles||{},from=tiles[kxy(p.x,p.y)],out=[];
+ for(const [k,t] of Object.entries(tiles)){
+  const [x,y]=k.split(',').map(Number),d=dist(p,{x,y});
+  const range=globalThis.caveRangedAttackRange?.(h,maxRange,from,t)??maxRange;
+  if(d<=range)for(const en of (globalThis.livingEnemies?.(t)||[]))out.push({en,t,x,y,dist:d});
+ }
+ return out;
+}
 function directEnemy(h,q,n,label,damageType=''){if(!q?.en||q.en.hp<=0)return 0;let before=q.en.hp;if(globalThis.ascStatusRules33627)globalThis.ascStatusRules33627.damage(q.en,n,{damageType});else q.en.hp=Math.max(0,q.en.hp-Number(n||0));let d=before-q.en.hp;if(d>0)logx(`${label}: ${q.en.name} suffers ${d} damage.`);if(q.en.hp<=0){try{globalThis.recordKill32521?.(h,q.en,label)}catch(_){};try{q.t.enemies=q.t.enemies.filter(x=>x!==q.en)}catch(_){};logx(`${q.en.name} is Defeated by ${globalThis.heroDisplayName?.(h)||h}.`);try{globalThis.q001AfterEnemyDefeat?.()}catch(_){}}return d}
 function freeBasic33612(h,q,label='Equipment free Attack',finalDamageMod=0){
  if(!q?.en||q.en.hp<=0)return false;
@@ -80,37 +87,60 @@ function enemyArmor(en){try{return Number(globalThis.effArmor?.(en)||0)}catch(_)
 function enemyIs(en,re){return re.test(enemyTags(en))}
 
 // ---- Full 16-Hero Consumable runtime ----
+const immediateConsumables33612=new Set(['LT009','LT010','LT011','LT013','LT015','LT021','LT022','LT023','LT028','LT029']);
+const singleCleanses33612={LT004:'Bleeding',LT005:'Poisoned',LT006:'Burning',LT008:'Stunned'};
 function installConsumables(){
  if(typeof globalThis.useConsumable!=='function')return;
  globalThis.useConsumable=function(h,key){
   try{globalThis.ensureLootState?.()}catch(_){}
   if(!globalThis.mpCanControl?.(h)){logx(`ITEM: You do not control ${h}.`);return}
-  let row=globalThis.heroInventory?.(h)?.find(x=>x.key===key),c=row&&globalThis.lootById?.(row.id);if(!row||!c||!c.consumable)return;
+  let row=globalThis.heroInventory?.(h)?.find(x=>x.key===key),c=row&&globalThis.lootById?.(row.id);if(!row||row.kind!=='loot'||!Number.isInteger(row.qty)||row.qty<1||!c||!c.consumable)return;
   if(globalThis.heroDefeated?.(h)){logx(`ITEM: ${globalThis.heroDisplayName?.(h)||h} is Downed and cannot activate an Item.`);return}
   const id=c.id;
   if(id==='LT012'){logx("ITEM: Traveler's Rations is tied to the Rest action. Rest is not defined as a normal Hero action in the current digital rules, so the card is preserved rather than consumed incorrectly.");return}
   if(id==='LT026'){logx('ITEM: Lockpick Set requires a Locked/simple-Trap Interact or Search hook. No current Quest/Location exposes that interaction, so the card and Action are preserved.');return}
   if(id==='LT027'){if(!globalThis.itemSpendAction?.(h))return;G().scoutKitPrepared={hero:h,round:G().round};finishItem(h,key,c,'The next Explore this turn draws 2 valid Location cards; choose 1 and discard the other.');return}
-  if(!globalThis.itemSpendAction?.(h))return;
-  const cancel=(msg='Item use cancelled; no Action or item was spent.')=>{refundAction(h);logx(`ITEM: ${msg}`);renderx()};
-  if(['LT001','LT002','LT003'].includes(id)){let n=id==='LT001'?2:id==='LT002'?4:6,target=selectHero(h,`${c.name}: choose injured/downed Hero`,x=>heroHp(x)<heroMax(x));if(!target)return cancel('No injured Hero at this Location.');let gain=heal(target,n,c.name);if(heroHp(target)>0&&G().campaign?.heroFates?.[target]?.status==='Downed')G().campaign.heroFates[target].status='Survived';finishItem(h,key,c,`${globalThis.heroDisplayName?.(target)||target} recovers ${gain} Health.`);return}
-  if(['LT004','LT005','LT006','LT008'].includes(id)){let cond={LT004:'Bleeding',LT005:'Poisoned',LT006:'Burning',LT008:'Stunned'}[id],target=selectHero(h,`${c.name}: choose Hero`,x=>globalThis.heroHasCondition?.(x,cond));if(!target)return cancel(`No Hero at this Location has ${cond}.`);globalThis.removeHeroCondition?.(target,cond);finishItem(h,key,c,`${cond} removed from ${globalThis.heroDisplayName?.(target)||target}.`);return}
-  if(id==='LT007'){let target=selectHero(h,`${c.name}: choose Hero`,x=>globalThis.heroHasCondition?.(x,'Weakened')||heroHp(x)<heroMax(x));if(!target)return cancel('No legal Restorative Tonic target.');globalThis.removeHeroCondition?.(target,'Weakened');heal(target,1,c.name);finishItem(h,key,c,`Weakened removed from ${globalThis.heroDisplayName?.(target)||target}; recover up to 1 Health.`);return}
+  const spend=()=>globalThis.itemSpendAction?.(h);
+  const cancel=(msg='Item use cancelled; no Action or item was spent.')=>logx(`ITEM: ${msg}`);
+  if(immediateConsumables33612.has(id)&&!spend())return;
+  // Resolve every choice before spending, including an available free use.
+  if(['LT001','LT002','LT003'].includes(id)){let n=id==='LT001'?2:id==='LT002'?4:6,target=selectHero(h,`${c.name}: choose injured/downed Hero`,x=>heroHp(x)<heroMax(x));if(!target)return cancel('No injured Hero at this Location.');if(!spend())return;let gain=heal(target,n,c.name);if(heroHp(target)>0&&G().campaign?.heroFates?.[target]?.status==='Downed')G().campaign.heroFates[target].status='Survived';finishItem(h,key,c,`${globalThis.heroDisplayName?.(target)||target} recovers ${gain} Health.`);return}
+  if(singleCleanses33612[id]){
+   const condition=singleCleanses33612[id];
+   const target=selectHero(h,`${c.name}: choose Hero`,hero=>globalThis.heroHasCondition?.(hero,condition));
+   if(!target)return cancel(`No Hero at this Location has ${condition}.`);
+   if(!spend())return;
+   globalThis.removeHeroCondition?.(target,condition);
+   finishItem(h,key,c,`${condition} removed from ${globalThis.heroDisplayName?.(target)||target}.`);
+   return;
+  }
+  if(id==='LT007'){let target=selectHero(h,`${c.name}: choose Hero`,x=>globalThis.heroHasCondition?.(x,'Weakened')||heroHp(x)<heroMax(x));if(!target)return cancel('No legal Restorative Tonic target.');if(!spend())return;globalThis.removeHeroCondition?.(target,'Weakened');heal(target,1,c.name);finishItem(h,key,c,`Weakened removed from ${globalThis.heroDisplayName?.(target)||target}; recover up to 1 Health.`);return}
   if(id==='LT009'){globalThis.addHeroCondition?.(h,'Inspired');es(h).focusTonicThroughRound=Number(G().round||0)+1;finishItem(h,key,c,'Gains Inspired through the end of the next turn.');return}
   if(id==='LT010'){globalThis.addHeroCondition?.(h,'Guarded');finishItem(h,key,c,'Gains Guarded.');return}
   if(id==='LT011'){addActions(h,1);finishItem(h,key,c,'Gains 1 Action this turn (net 0 Actions spent).');return}
   if(id==='LT013'){globalThis.removeHeroCondition?.(h,'Bleeding');heal(h,1,c.name);finishItem(h,key,c,'Recovers 1 Health and removes Bleeding.');return}
-  if(id==='LT014'){let target=selectHero(h,`${c.name}: choose Hero`,x=>globalThis.heroHasCondition?.(x,'Poisoned')||globalThis.heroHasCondition?.(x,'Burning'));if(!target)return cancel('No Poisoned/Burning Hero at this Location.');let choices=['Poisoned','Burning'].filter(x=>globalThis.heroHasCondition?.(target,x)),cond=choices.length===1?choices[0]:prompt('Remove Poisoned or Burning?',choices[0]);if(!choices.includes(cond))return cancel();globalThis.removeHeroCondition?.(target,cond);finishItem(h,key,c,`${cond} removed from ${globalThis.heroDisplayName?.(target)||target}.`);return}
+  if(id==='LT014'){
+   const removable=['Poisoned','Burning'];
+   const target=selectHero(h,`${c.name}: choose Hero`,hero=>removable.some(condition=>globalThis.heroHasCondition?.(hero,condition)));
+   if(!target)return cancel('No Poisoned/Burning Hero at this Location.');
+   const choices=removable.filter(condition=>globalThis.heroHasCondition?.(target,condition));
+   const condition=choices.length===1?choices[0]:prompt('Remove Poisoned or Burning?',choices[0]);
+   if(!choices.includes(condition))return cancel();
+   if(!spend())return;
+   globalThis.removeHeroCondition?.(target,condition);
+   finishItem(h,key,c,`${condition} removed from ${globalThis.heroDisplayName?.(target)||target}.`);
+   return;
+  }
   if(id==='LT015'){let t=curTile(h);t.smokeBombRound=G().round;finishItem(h,key,c,`Heroes at ${t.name} may voluntarily Move while Engaged until end of turn.`);return}
-  if(['LT016','LT017','LT019'].includes(id)){let q=selectEnemy(h,c.name,true);if(!q)return cancel('No legal Enemy target.');removeLootRow(h,key);if(id==='LT016'){directEnemy(h,q,2,c.name,'Fire');if(q.en.hp>0)globalThis.addCond?.(q.en,'Burning')}else if(id==='LT017'){globalThis.addCond?.(q.en,'Slowed');q.en.slowedUntilActivation=true}else directEnemy(h,q,2,c.name);finishItem(h,key,c,id==='LT016'?`${q.en.name} suffers 2 damage and gains Burning.`:id==='LT017'?`${q.en.name} gains Slowed until the end of its next activation.`:`${q.en.name} suffers 2 damage.`,true);return}
-  if(['LT018','LT020'].includes(id)){let q=selectEnemy(h,c.name,false);if(!q)return cancel('No legal Enemy target in your Location.');removeLootRow(h,key);if(id==='LT018')globalThis.addCond?.(q.en,'Stunned');else directEnemy(h,q,3,c.name);finishItem(h,key,c,id==='LT018'?`${q.en.name} gains Stunned.`:`${q.en.name} suffers 3 damage.`,true);return}
+  if(['LT016','LT017','LT019'].includes(id)){let q=selectEnemy(h,c.name,true);if(!q)return cancel('No legal Enemy target.');if(!spend())return;removeLootRow(h,key);if(id==='LT016'){directEnemy(h,q,2,c.name,'Fire');if(q.en.hp>0)globalThis.addCond?.(q.en,'Burning')}else if(id==='LT017'){globalThis.addCond?.(q.en,'Slowed');q.en.slowedUntilActivation=true}else directEnemy(h,q,2,c.name);finishItem(h,key,c,id==='LT016'?`${q.en.name} suffers 2 damage and gains Burning.`:id==='LT017'?`${q.en.name} gains Slowed until the end of its next activation.`:`${q.en.name} suffers 2 damage.`,true);return}
+  if(['LT018','LT020'].includes(id)){let q=selectEnemy(h,c.name,false);if(!q)return cancel('No legal Enemy target in your Location.');if(!spend())return;removeLootRow(h,key);if(id==='LT018')globalThis.addCond?.(q.en,'Stunned');else directEnemy(h,q,3,c.name);finishItem(h,key,c,id==='LT018'?`${q.en.name} gains Stunned.`:`${q.en.name} suffers 3 damage.`,true);return}
   if(id==='LT021'||id==='LT022'){let t=curTile(h);if(id==='LT021')t.caltrops=(t.caltrops||0)+1;else t.traps=(t.traps||0)+1;finishItem(h,key,c,`${id==='LT021'?'Caltrops':'Trap'} token placed at ${t.name}.`);return}
   if(id==='LT023'){es(h).ignoreVisibilityThroughRound=G().round;finishItem(h,key,c,'Ignores one Dark or visibility restriction through end of round.');return}
-  if(id==='LT024'){if(Number(es(h).ignoreVisibilityThroughRound||-1)<Number(G().round||0))return cancel('Lantern Oil needs an active Torch effect or an extinguishable Burning Location/object.');es(h).ignoreVisibilityThroughRound=Number(G().round||0)+1;finishItem(h,key,c,'Extends the Torch effect through the end of the next turn.');return}
-  if(id==='LT025'){let p=pos(h),ns=(globalThis.neighbors?.(p.x,p.y)||[]).filter(n=>G().tiles[kxy(n.x,n.y)]),n=choose(ns,'Rope & Grapnel — choose connected revealed Location',x=>G().tiles[kxy(x.x,x.y)].name);if(!n)return cancel();removeLootRow(h,key);globalThis.enterHeroLocation?.(h,n.x,n.y,'ROPE & GRAPNEL');finishItem(h,key,c,'Moves ignoring terrain-based movement restrictions.',true);return}
+  if(id==='LT024'){if(Number(es(h).ignoreVisibilityThroughRound||-1)<Number(G().round||0))return cancel('Lantern Oil needs an active Torch effect or an extinguishable Burning Location/object.');if(!spend())return;es(h).ignoreVisibilityThroughRound=Number(G().round||0)+1;finishItem(h,key,c,'Extends the Torch effect through the end of the next turn.');return}
+  if(id==='LT025'){let p=pos(h),ns=(globalThis.neighbors?.(p.x,p.y)||[]).filter(n=>G().tiles[kxy(n.x,n.y)]),n=choose(ns,'Rope & Grapnel — choose connected revealed Location',x=>G().tiles[kxy(x.x,x.y)].name);if(!n)return cancel();if(!spend())return;removeLootRow(h,key);globalThis.enterHeroLocation?.(h,n.x,n.y,'ROPE & GRAPNEL');finishItem(h,key,c,'Moves ignoring terrain-based movement restrictions.',true);return}
   if(id==='LT028'){es(h).whetstoneBonus=1;finishItem(h,key,c,'Equipped Weapon gains +1 Attack for the next Attack this turn.');return}
   if(id==='LT029'){heal(h,2,c.name);globalThis.drawCardsForHero?.(h,1);finishItem(h,key,c,'Recovers 2 Health and draws 1 Hero card.');return}
-  if(id==='LT030'){let target=selectHero(h,'Phoenix Ash: choose one Hero');if(!target)return cancel();clearNegative(target);heal(target,3,c.name);if(heroHp(target)>0&&G().campaign?.heroFates?.[target]?.status==='Downed')G().campaign.heroFates[target].status='Survived';finishItem(h,key,c,`All negative Conditions removed from ${globalThis.heroDisplayName?.(target)||target}; recover up to 3 Health.`);return}
+  if(id==='LT030'){let target=selectHero(h,'Phoenix Ash: choose one Hero');if(!target)return cancel();if(!spend())return;clearNegative(target);heal(target,3,c.name);if(heroHp(target)>0&&G().campaign?.heroFates?.[target]?.status==='Downed')G().campaign.heroFates[target].status='Survived';finishItem(h,key,c,`All negative Conditions removed from ${globalThis.heroDisplayName?.(target)||target}; recover up to 3 Health.`);return}
   cancel(`${c.name}'s effect is not recognized by 3.36.12.`);
  };
 }

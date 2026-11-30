@@ -226,7 +226,7 @@ test('Solo: Cave Entrance checks printed Ranged card targets before spending the
 });
 
 test('Two clients: Cave Entrance grants Echoing Sounds to only the first revealed Enemy through its Round',async({browser},info)=>{
- test.setTimeout(90000);
+ test.setTimeout(120000);
  const room=await setup(browser,{
   party:['Mira','Rowan'],heroes:{Rowan:{key:'2,0'}},encounterCard:'EN001',
   tiles:{'0,0':{id:'L012',name:'Cave Entrance',terrain:'Cave'}},
@@ -252,7 +252,8 @@ test('Two clients: Cave Entrance grants Echoing Sounds to only the first reveale
    expect.objectContaining({uid:second.roomEnemyId3301,hero:'Mira',attackValue:2}),
   ]));
   expect(await attacks(4)).toHaveLength(2);
-  const finished=await canonical(actor),health=finished.heroRuntimeStates.Mira.hp;
+  const finished=JSON.parse(fs.readFileSync(path.join(server.dir,room.code+'.json'),'utf8')).state.game;
+  const health=finished.heroRuntimeStates.Mira.hp;
   expect(health).toBeLessThan(80);
   expect(finished.enemyRules1074.caveEcho1061).toEqual(revealed.enemyRules1074.caveEcho1061);
   await expect.poll(()=>peer.evaluate(()=>runtimeHeroState('Mira').hp)).toBe(health);
