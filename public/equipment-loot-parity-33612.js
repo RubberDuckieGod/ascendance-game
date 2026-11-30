@@ -142,7 +142,18 @@ function installConsumables(){
   if(id==='LT025'){let p=pos(h),ns=(globalThis.neighbors?.(p.x,p.y)||[]).filter(n=>G().tiles[kxy(n.x,n.y)]),n=choose(ns,'Rope & Grapnel — choose connected revealed Location',x=>G().tiles[kxy(x.x,x.y)].name);if(!n)return cancel();if(!spend())return;removeLootRow(h,key);globalThis.enterHeroLocation?.(h,n.x,n.y,'ROPE & GRAPNEL');finishItem(h,key,c,'Moves ignoring terrain-based movement restrictions.',true);return}
   if(id==='LT028'){es(h).whetstoneBonus=1;finishItem(h,key,c,'Equipped Weapon gains +1 Attack for the next Attack this turn.');return}
   if(id==='LT029'){heal(h,2,c.name);globalThis.drawCardsForHero?.(h,1);finishItem(h,key,c,'Recovers 2 Health and draws 1 Hero card.');return}
-  if(id==='LT030'){let target=selectHero(h,'Phoenix Ash: choose one Hero');if(!target)return cancel();if(!spend())return;clearNegative(target);heal(target,3,c.name);if(heroHp(target)>0&&G().campaign?.heroFates?.[target]?.status==='Downed')G().campaign.heroFates[target].status='Survived';finishItem(h,key,c,`All negative Conditions removed from ${globalThis.heroDisplayName?.(target)||target}; recover up to 3 Health.`);return}
+  if(id==='LT030'){
+   const target=selectHero(h,'Phoenix Ash: choose one Hero');
+   if(!target)return cancel();
+   if(!spend()||!removeLootRow(h,key))return;
+   const state=G(),fate=state.campaign?.heroFates?.[target];
+   clearNegative(target);
+   heal(target,3,c.name);
+   if(heroHp(target)>0&&fate?.status==='Downed')fate.status='Survived';
+   (state.lootDiscard??=[]).push(id);
+   finishItem(h,key,c,`All negative Conditions removed from ${globalThis.heroDisplayName?.(target)||target}; recover up to 3 Health.`,true);
+   return;
+  }
   cancel(`${c.name}'s effect is not recognized by 3.36.12.`);
  };
 }
