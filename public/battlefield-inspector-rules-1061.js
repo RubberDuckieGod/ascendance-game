@@ -74,7 +74,7 @@ function project(game){
  for(const p of game?.heroCreatedPieces3294||[]){
   const definition=Object.hasOwn(heroDefinitions,p?.type)&&heroDefinitions[p.type];
   if(!definition||p.owner!==definition.owner||!publicRecord(p)||!p.id||p.type!=='totem'&&!(p.hp>0))continue;
-  if(p.data?.encounterToken&&p.data.encounterToken!==game.activeEncounter320?.token)continue;
+  if(p.type==='wolf'&&p.data?.encounterToken&&p.data.encounterToken!==game.activeEncounter320?.token)continue;
   const counts=game.asc329?.[p.type];
   if(counts&&!count(counts[p.locationKey]))continue;
   const details={...definition};
@@ -84,10 +84,6 @@ function project(game){
    if(source==='H010-009')details.source='Deploy Turret · H010-009';
    if(source==='H010-020')details.source='Grand Invention · H010-020';
    details.rules=`Once during each of Mira’s turns, this Turret can deal ${damage} damage to one Enemy here. Attacks and effects that target Constructs can target it.`;
-   if(p.data?.encounterToken){
-    details.duration='Tied to the current encounter in this build';
-    details.note='System 028 gives the Turret an adventure lifetime. Encounter cleanup needs verification.';
-   }
   }
   add(p.locationKey,{
    id:`hero:${p.id}`,definition:p.type,quantity:1,...details,

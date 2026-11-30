@@ -95,5 +95,7 @@ test('project active summon stats and the authority’s Consecrated Ground witho
  assert.match(pieces[2].rules,/recover 1 additional Health/);
  assert.doesNotMatch(pieces[2].rules,/Cursed|Hexed/);
  delete g.activeEncounter320;
- assert.deepEqual(R.location(g,'1,0').pieces.map(p=>p.id),['consecration:consecration-a']);
+ const surviving=R.location(g,'1,0').pieces;
+ assert.deepEqual(surviving.map(p=>p.id),['hero:turret-a','consecration:consecration-a']);
+ assert.equal(surviving[0].duration,'Until defeated, removed, or adventure cleanup');
 });
