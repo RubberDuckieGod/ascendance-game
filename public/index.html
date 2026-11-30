@@ -9415,6 +9415,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
  let scoutPromptToken=null,waitingScoutPick=false,waitingCompass=false;
  let tomePromptSignature='',waitingTomeChoice=false;
  let commandingViewSignature='',waitingCommandingView=false;
+ let trailblazerSignature='',waitingTrailblazer=false;
  let lyraChoiceToken='',lyraChoiceSignature='',lyraEncounterOrder=[],waitingLyraChoice=false;
  function remote(){try{return mpMode==='remote'&&mpConnected()&&!!mpRoom&&!!mpJoinReady}catch(_){return false}}
  function clone(v){try{return JSON.parse(JSON.stringify(v))}catch(_){return v}}
@@ -9536,6 +9537,33 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
      action('Skip','skip');
    }
  }
+ async function chooseTrailblazer1061(token,choice,slot){
+   if(waitingTrailblazer||!remote())return false;
+   waitingTrailblazer=true;
+   try{
+     const ack=await sendCommand('EXPLORE_ROWAN_TRAILBLAZER_1061',{trailblazerToken1061:token,choice,slot});
+     if(!ack||ack.rejected){log(ack?.reason||'The room did not confirm Trailblazer.');return false}
+     return apply(ack.exploration,'trailblazer-choice');
+   }finally{waitingTrailblazer=false}
+ }
+ function renderTrailblazer1061(offer){
+   const box=$('#locDraw');if(!box)return;
+   if(!offer){if(trailblazerSignature)box.classList.add('hidden');trailblazerSignature='';return}
+   if(pLoc||pSearch||pEnc||ownPending())return;
+   const signature=JSON.stringify(offer);
+   if(signature===trailblazerSignature&&!box.classList.contains('hidden'))return;
+   trailblazerSignature=signature;
+   placeExploreDrawPanel();box.classList.remove('hidden');$('#locName').textContent=offer.label;
+   $('#locSkipped').textContent='';$('#placements').replaceChildren();
+   $('#placeInfo').textContent=offer.cards?.map(card=>`${card.id} — ${card.name}`).join(' · ')||'You may inspect the top of the Exploration Deck.';
+   function action(label,choice,slot){
+     const button=document.createElement('button');button.textContent=label;
+     button.onclick=()=>chooseTrailblazer1061(offer.token,choice,slot);$('#placements').appendChild(button);
+   }
+   if(offer.cards?.length===2){offer.cards.forEach((card,index)=>action(`Keep ${card.name} on top`,'top',index+1))}
+   else if(offer.cards){action('Keep on top','top');action('Move to bottom','bottom')}
+   else{action('Inspect with Trailblazer','inspect');action('Skip Trailblazer','skip')}
+ }
  async function sendLyraChoice1061(op,data){
    if(waitingLyraChoice||!remote())return false;
    waitingLyraChoice=true;
@@ -9626,14 +9654,16 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
      roomPending=clone(data.pendingByHero||{});if(Object.hasOwn(data,'firstVisit1061')){if(data.firstVisit1061)g.firstVisit1061=clone(data.firstVisit1061);else delete g.firstVisit1061}
      const tome=data.tomeOffers1061?.find(row=>row.hero===mpRole)?.tomeOffer1061;
      const commandingView=data.commandingViewOffers1061?.find(row=>row.hero===mpRole)?.commandingViewOffer1061;
+     const trail=data.rowanTrailblazer?.hero===mpRole?data.rowanTrailblazer.rowanTrailblazerOffer1061:null;
      const lyraPrompt=ownPending()?.lyraCardPrompt1061;
      const lyraContinue=data.lyraCaseOffer1061?.hero===mpRole?data.lyraCaseOffer1061.lyraCasePrompt1061:null;
      if(!tome)renderTome1061(null);
      if(!commandingView)renderCommandingView1061(null);
+     if(!trail)renderTrailblazer1061(null);
      if(!lyraPrompt&&!lyraContinue)renderLyraChoice1061(null,null);
      clearOwnedUiIfServerCleared();
      if(lyraPrompt||lyraContinue)renderLyraChoice1061(lyraPrompt,lyraContinue);
-     else {restorePendingUi();if(commandingView)renderCommandingView1061(commandingView);else if(tome)renderTome1061(tome)}
+     else {restorePendingUi();if(commandingView)renderCommandingView1061(commandingView);else if(trail)renderTrailblazer1061(trail);else if(tome)renderTome1061(tome)}
      diag('EXPLORATION_STATE_APPLIED_3305',{reason,seq:exploreSeq,round:data.round,pool:g.pool.length,search:g.searchDeck.length,enc:g.encDeck.length,pending:Object.keys(roomPending)});try{render()}catch(_){}return true;
    }catch(e){diag('EXPLORATION_STATE_ERROR_3305',{reason,error:String(e?.stack||e)});return false}
  }

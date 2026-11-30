@@ -484,6 +484,7 @@ test('Rowan Scout Ahead privately reveals the verified connected Location on the
   const pending=JSON.parse(fs.readFileSync(file,'utf8')).state.explorationAuthority3305.pendingByHero.Rowan;
   expect(pending).toMatchObject({tile:{id:'L002'},cardReveal1061:{cardId:'H005-013',cardUid:'rowan-scout-browser'}});
   await panel.getByRole('button',{name:/^Place /}).first().click();
+  await panel.getByRole('button',{name:'Skip Trailblazer'}).click({timeout:20000});
   await expect(panel).toBeHidden({timeout:20000});
   await expect.poll(()=>{
    const state=JSON.parse(fs.readFileSync(file,'utf8')).state,game=state.game,rowan=game.heroRuntimeStates.Rowan;
@@ -492,6 +493,43 @@ test('Rowan Scout Ahead privately reveals the verified connected Location on the
     pending:state.explorationAuthority3305.pendingByHero.Rowan};
   },{timeout:20000}).toEqual({revealed:true,actions:0,cards:['rowan-scout-browser'],position:{x:0,y:0},pending:undefined});
   await expect.poll(()=>b.evaluate(()=>Object.values(g.tiles).some(tile=>tile.id==='L002'&&tile.revealResolved))).toBe(true);
+ }finally{await contextA.close();await contextB.close();await server.close()}
+});
+
+test('Improved Trailblazer inspects two private Locations after a normal paid Explore',async({browser})=>{
+ test.setTimeout(120000);
+ const server=await isolatedServer(),contextA=await browser.newContext(),contextB=await browser.newContext();
+ const code=`MWTRAILBLAZER${Date.now()}`;
+ try{
+  const a=await contextA.newPage(),b=await contextB.newPage();
+  a.on('dialog',dialog=>dialog.dismiss());
+  await load(a,server);await load(b,server);
+  const save=await a.evaluate(()=>{
+   init('Q003',['Rowan','Lyra']);g.campaign.masterworksDowntime1061=true;
+   g.xp.Rowan=HERO_LEVEL_XP[2];g.levels.Rowan=3;
+   g.pool=['L005','L002','L009','L001','L003','L017','L036','L043'].map(id=>g.pool.find(tile=>tile.id===id));
+   lobbyClose();render();const state=serializableGameState();state.adventureStarted32723=true;state.game.adventureStarted32723=true;return state;
+  });
+  const file=path.join(server.dir,code+'.json');fs.writeFileSync(file,JSON.stringify({room:code,state:save}));
+  const room=()=>JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+  await join(a,code,'Rowan');await join(b,code,'Lyra');
+  await a.evaluate(()=>ascRoomTurn33618.claim());
+  await a.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Rowan');
+  await a.locator('#explore').click();
+  const panel=a.locator('#locDraw');
+  await expect(panel.locator('#locName')).toContainText('L002',{timeout:20000});
+  await panel.getByRole('button',{name:/^Place /}).first().click();
+  await expect(panel.locator('#locName')).toHaveText('Improved Trailblazer',{timeout:20000});
+  await expect(b.locator('#locDraw')).toBeHidden();
+  const order=room().pool;
+  await panel.getByRole('button',{name:'Inspect with Trailblazer'}).click();
+  await expect(panel.locator('#placeInfo')).toContainText(order[0].name);
+  await expect(panel.locator('#placeInfo')).toContainText(order[1].name);
+  await expect(b.locator('#locDraw')).toBeHidden();
+  await panel.getByRole('button',{name:`Keep ${order[1].name} on top`,exact:true}).click();
+  await expect(panel).toBeHidden({timeout:20000});
+  expect(room().pool.map(tile=>tile.id)).toEqual([...order.slice(1).map(tile=>tile.id),order[0].id]);
+  expect(room().heroRuntimeStates.Rowan.actions).toBe(2);
  }finally{await contextA.close();await contextB.close();await server.close()}
 });
 

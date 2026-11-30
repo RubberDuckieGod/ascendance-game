@@ -28,6 +28,7 @@ function usedThisRound(){let gg=G();return Number(gg?.heroAbilityRuntime3361?.ro
 function markUsed(){let gg=G();if(!gg)return;gg.heroAbilityRuntime3361=gg.heroAbilityRuntime3361||{};gg.heroAbilityRuntime3361.rowanTrailblazerRound=Number(gg.round||0)}
 function triggerTrailblazer(){
   const gg=G(),deck=pool();if(!gg||!deck||!deck.length||usedThisRound())return false;
+  if(typeof mpMode!=='undefined'&&mpMode==='remote'&&typeof mpRoom!=='undefined'&&mpRoom&&gg.campaign?.masterworksDowntime1061===true&&['Q002','Q003'].includes(gg.campaign.currentQuest))return false;
   const L=heroLevel('Rowan'),name=L>=5?'Master Trailblazer':L>=3?'Improved Trailblazer':'Trailblazer';
   const use=confirm(`${name} — after Rowan Explores or Reveals a Location, inspect the top of the Exploration Deck?`);
   if(!use)return false;
