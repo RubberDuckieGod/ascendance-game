@@ -24,14 +24,17 @@ function fixture(kind){
   if(kind==='lavaVentDowned')runtimeHeroState('Rowan').hp=1;
   return;
  }
- if(kind==='armorReveal'){
-  origin.terrain='Urban';
-  const tile=structuredClone(LOCS.find(t=>t.id==='L088'));
+ if(kind==='armorReveal'||kind.startsWith('inspiredReveal:')){
+  const id=kind==='armorReveal'?'L088':kind.split(':')[1];
+  const tile=structuredClone(LOCS.find(t=>t.id===id));
+  origin.terrain=tile.terrain;
   origin.can=[tile.terrain];
+  if(tile.required)origin.traits=[...origin.traits,tile.required];
   Object.assign(tile,{enemies:[],searchCount:0,visited:false,revealResolved:false});
-  if(!legal(tile,{x:0,y:0}).length)throw Error('Ironhaven must have a legal placement from the test origin');
+  if(!legal(tile,{x:0,y:0}).length)throw Error(`${tile.name} must have a legal placement from the test origin`);
   g.pool=[tile];
   g.inventory.Rowan.push({key:'loot:LT150',kind:'loot',id:'LT150',qty:1});
+  if(kind.endsWith(':rest'))runtimeHeroState('Rowan').hp-=3;
   return;
  }
  if(kind==='reveal'){
@@ -87,6 +90,70 @@ for(const mode of ['offline solo','online two clients'])test(`First Reveal Armor
   expect(room.errors).toEqual([]);
  }finally{if(room)await room.close();await server.close()}
 });
+
+for(const [mode,id] of [['offline solo','L130'],['online two clients','L145']])test(`First Reveal Inspired: ${mode}, ${id} lasts through Rowan’s next activation`,async({browser})=>{
+ const server=await isolatedServer();let room;
+ try{
+  room=await setup(browser,server,mode,`inspiredReveal:${id}`);let page=room.pages[0];
+  const token=()=>ascStatusRules33627.body(g,'Rowan').statusActivation33627?.start;
+  const inspired=()=>ascStatusRules33627.has(ascStatusRules33627.body(g,'Rowan'),'Inspired');
+  const attack=()=>heroAttackValueFor('Rowan');
+  const currentToken=await page.evaluate(token),baseAttack=await page.evaluate(attack);
+  expect(currentToken).toBeTruthy();
+  expect(await page.evaluate(inspired)).toBe(false);
+  await page.locator('#explore').click();
+  await page.waitForFunction(id=>pLoc?.id===id,id);
+  await page.locator('#placements button').first().click();
+  await page.waitForFunction(id=>!pLoc&&Object.values(g.tiles).some(t=>t.id===id&&t.revealResolved),id);
+  for(const peer of room.pages){
+   await expect.poll(()=>peer.evaluate(inspired)).toBe(true);
+   expect(await peer.evaluate(attack)).toBe(baseAttack+1);
+   expect(await peer.evaluate(()=>ascStatusRules33627.has(g,'Inspired'))).toBe(false);
+  }
+  if(room.online){
+   page=await rejoin(room,server);
+   await expect.poll(()=>page.evaluate(inspired)).toBe(true);
+   await page.evaluate(()=>ascRoomTurn33618.claim());
+   await page.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Rowan');
+   expect(await page.evaluate(token)).toBe(currentToken);
+  }
+  const extra=await page.evaluate(()=>extraTurn33621('Rowan'));
+  expect(extra,JSON.stringify(extra)).toMatchObject({extraTurn:'LT150'});
+  await expect.poll(()=>page.evaluate(token)).not.toBe(currentToken);
+  expect(await page.evaluate(()=>g.round)).toBe(1);
+  expect(await page.evaluate(inspired)).toBe(true);
+  if(room.online)await page.evaluate(()=>ascRoomTurn33618.end());
+  else await page.locator('#pass32521').click();
+  await expect.poll(()=>page.evaluate(inspired)).toBe(false);
+  expect(await page.evaluate(attack)).toBe(baseAttack);
+  if(room.online){
+   await expect.poll(()=>room.pages[1].evaluate(inspired)).toBe(false);
+   const saved=await canonical(page);
+   expect(saved.heroRuntimeStates.Rowan.statusDurations33628?.Inspired).toBeUndefined();
+  }
+  expect(room.errors).toEqual([]);
+ }finally{if(room)await room.close();await server.close()}
+});
+
+test('First Reveal Inspired: placement grants Inspired when Explore spends the final room Action',async({browser})=>{
+ const server=await isolatedServer();let room;
+ try{
+  room=await setup(browser,server,'online two clients','inspiredReveal:L130:rest');
+  const [page]=room.pages;
+  expect(await page.evaluate(()=>restHero33621('Rowan'))).toMatchObject({cost:2});
+  await expect.poll(()=>page.evaluate(()=>heroActionCount('Rowan'))).toBe(1);
+  await page.locator('#explore').click();
+  await page.waitForFunction(()=>pLoc?.id==='L130');
+  await page.locator('#placements button').first().click();
+  await page.waitForFunction(()=>ascRoomTurn33618.state()?.passed?.Rowan===true);
+  const saved=await canonical(page);
+  const grant=saved.heroRuntimeStates.Rowan.statusDurations33628?.Inspired?.sources;
+  expect(grant).toContainEqual(expect.objectContaining({source:'locationReveal:L130',appliedToken:saved.heroRuntimeStates.Rowan.statusActivation33627.end}));
+  for(const peer of room.pages)await expect.poll(()=>peer.evaluate(()=>ascStatusRules33627.has(runtimeHeroState('Rowan'),'Inspired'))).toBe(true);
+  expect(room.errors).toEqual([]);
+ }finally{if(room)await room.close();await server.close()}
+});
+
 for(const {mode,kind,damage,lastAction} of [
  {mode:'offline solo',kind:'lavaVent',damage:1},
  {mode:'offline solo',kind:'lavaVentFireproof',damage:0},

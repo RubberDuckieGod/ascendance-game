@@ -91,6 +91,34 @@ function grantRevealArmor(g,h,id){
  return enemyWorld()?.apply(g,{type:'buff',targetId:h,stat:'armor',amount:1,duration:'startNextHeroActivation',
   stackingKey:'locationReveal:'+id,ability:revealArmorLabels[id]})??false;
 }
+const inspiredRevealIds=new Set(['L130','L145','L154','L166','L223','L229','L235']);
+function clearLegacyInspiredMarkers(g,h){
+ const markers=[g.rallyInspiredGranted,g.holdFastInspiredGranted,g.seraphine?.inspiredGranted].filter(grants=>grants?.[h]===true);
+ for(const grants of markers)delete grants[h];
+ return markers.length>0;
+}
+function grantRevealInspired(g,h,id){
+ if(!inspiredRevealIds.has(id)||!party(g).includes(h))return false;
+ const unit=body(g,h);
+ if(!unit)return false;
+ const status=typeof module==='object'&&module.exports?require('./status-rules-33627.js'):globalThis.ascStatusRules33627;
+ const healing=typeof module==='object'&&module.exports?require('./healing-summons-rules-33627.js'):globalThis.ascHealingSummonsRules33627;
+ const hasCondition=status.has(unit,'Inspired');
+ // Retire the old cleanup markers so they cannot clear independent timed sources.
+ const legacyMarked=clearLegacyInspiredMarkers(g,h);
+ const legacyGrant=hasCondition?legacyMarked:unit.inspired===true;
+ const timing={round:g.round,token:unit.statusActivation33627?.start||status.activationToken(g,h)};
+ if(legacyGrant){
+  const tracked=(unit.statusDurations33628?.Inspired?.sources||[]).filter(source=>source.source);
+  if(tracked.length)unit.statusDurations33628.Inspired={...tracked.at(-1),sources:tracked};
+  if(!hasCondition)(unit.conditions??=[]).push('Inspired');
+  status.recordTemporaryApplication(unit,'Inspired',{...timing,wasPresent:tracked.length>0,source:'legacyInspiredFlag',
+   duration:'Until the end of the round.'});
+ }else if(!hasCondition)healing.grant(g,h,'Inspired',{actor:h},h);
+ status.recordTemporaryApplication(unit,'Inspired',{...timing,wasPresent:hasCondition||legacyGrant,source:'locationReveal:'+id,
+  duration:'Until the end of your next turn.'});
+ return true;
+}
 function metadata(g){
  if(g?.campaign?.currentQuest!==questId)return null;
  const q=qstate(g)||{},out={quest:questId};
@@ -112,6 +140,10 @@ function preserve(before,next,context={}){
  // with the same campaign and Quest IDs. Completion also advances the Day,
  // so a Day change alone must not discard canonical receipts.
  if(context.freshAttempt===true)return next;
+ if(context.phaseResult!==true)for(const h of party(before)){
+  const sources=body(before,h)?.statusDurations33628?.Inspired?.sources;
+  if(sources?.some(source=>source.source==='legacyInspiredFlag'))clearLegacyInspiredMarkers(next,h);
+ }
  for(const [k,t]of Object.entries(next.tiles||{})){
   const old=before.tiles?.[k];if(!old||old.id!==t.id)continue;
   for(const field of ['revealingHero33627','revealedRound33627']){if(Object.prototype.hasOwnProperty.call(old,field))t[field]=copy(old[field]);else delete t[field]}
@@ -259,5 +291,5 @@ function preserve(before,next,context={}){
   }
   return null;
  }
-return {q002Active,q002WagonEligibility,q002Victory,moveQ002Wagon,preserveQ002Wagons,validateQ002Round,q001ObjectiveEligibility,spendQ001Objective,preserveQ001Objectives,enemyPortraitId,claimQ001WorldPhase,validateQ001Round,preserveQ001WorldPhase,cardId,locationInPlay,reservedLocationIds,repairLocationPool,placementIssue,keyId,questId,locationId,body,pos,active,raider,awardRaiderKey,captureRaiders,reconcileDefeats,armoryEligibility,openArmory,markReveal,lavaVentRevealDamage,grantRevealArmor,metadata,constrainKeyResources,preserve};
+return {q002Active,q002WagonEligibility,q002Victory,moveQ002Wagon,preserveQ002Wagons,validateQ002Round,q001ObjectiveEligibility,spendQ001Objective,preserveQ001Objectives,enemyPortraitId,claimQ001WorldPhase,validateQ001Round,preserveQ001WorldPhase,cardId,locationInPlay,reservedLocationIds,repairLocationPool,placementIssue,keyId,questId,locationId,body,pos,active,raider,awardRaiderKey,captureRaiders,reconcileDefeats,armoryEligibility,openArmory,markReveal,lavaVentRevealDamage,grantRevealArmor,grantRevealInspired,metadata,constrainKeyResources,preserve};
 });

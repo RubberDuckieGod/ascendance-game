@@ -1427,11 +1427,14 @@ function placeLocation3305(r,hero,cmd,direct=false){
  tile.edges=clone3301(cmd.edges||tile.edges||{});tile.enemies=Array.isArray(tile.enemies)?tile.enemies:[];tile.revealingHero33627=hero;tile.revealedRound33627=Number(g.round||1);tile.revealResolved=false;delete tile.firstReveal33627;g.tiles=g.tiles||{};g.tiles[k]=tile;
  // Placement commits mandatory Reveal effects before the revealing Hero's turn can end.
  const lavaVent=tile.id==='L033';
- const heroChanged=locationQuest33627.grantRevealArmor(g,hero,tile.id)||lavaVent;
+ const inspiredReveal=locationQuest33627.grantRevealInspired(g,hero,tile.id);
+ const heroChanged=inspiredReveal||locationQuest33627.grantRevealArmor(g,hero,tile.id)||lavaVent;
  const defeatedByReveal=lavaVent&&locationQuest33627.lavaVentRevealDamage(g,hero)>0&&heroDefeated3300(g,hero);
  if(defeatedByReveal)statusRules33627.markHeroDefeated(g,hero);
  g.pool=shuffle3305([...(g.pool||[]),...skipped]);delete r.explorePending3305[hero];locationQuest33627.repairLocationPool(g,{pendingByHero:r.explorePending3305});const caravan=hotfix1067.caravan(g,k,party3300(g).length);if(caravan.changed)ensureEnemyIds3301(g,r);
- return {changed:true,placed:{tileKey:k,tile:explorationTile3305(tile)},...(heroChanged?{heroChanged}:{}),...(defeatedByReveal?{defeatedByReveal}:{}),...(caravan.changed?{combatChanged:true}:{}),...(caravan.changed||lavaVent?{fullStateChanged:true}:{})};
+ return {changed:true,placed:{tileKey:k,tile:explorationTile3305(tile)},
+  ...(heroChanged?{heroChanged}:{}),...(defeatedByReveal?{defeatedByReveal}:{}),...(inspiredReveal?{inspiredReveal}:{}),
+  ...(caravan.changed?{combatChanged:true}:{}),...(caravan.changed||lavaVent||inspiredReveal?{fullStateChanged:true}:{})};
 }
 function reorderPool3305(r,cmd){
  const g=gameFromRoom3300(r),ids=(Array.isArray(cmd.order)?cmd.order:[]).map(String),pool=g.pool||[];if(ids.length!==pool.length)return {error:'Pool reorder length mismatch.'};
@@ -2351,7 +2354,7 @@ wss.on('connection',ws=>{
     t.activationSeq=Number(t.activationSeq||0)+1;
     turnChanged33010=true;
    }
-   if(['FIRST_VISIT','ENCOUNTER_DRAW','ENCOUNTER_RESOLVE','LOST_HISTORY_DRAW1058','LOST_HISTORY_CHOOSE1058','RESOURCE_SEARCH_REWARD1058','REVEAL_RESOLVE','SEARCH_RESOLVE','SEARCH_CANCEL'].includes(op)){const pending=!!r.explorePending3305?.[hero]||healingSummons33627.hasPending(gameFromRoom3300(r),hero)||!!gameFromRoom3300(r).mechanics33621?.heroes?.[hero]?.rapidPendingId||!!gameFromRoom3300(r).mechanics33621?.heroes?.[hero]?.combatPending;if(!!t.pendingByHero[hero]!==pending){t.pendingByHero[hero]=pending;turnChanged33010=true}}
+   if(result?.inspiredReveal||['FIRST_VISIT','ENCOUNTER_DRAW','ENCOUNTER_RESOLVE','LOST_HISTORY_DRAW1058','LOST_HISTORY_CHOOSE1058','RESOURCE_SEARCH_REWARD1058','REVEAL_RESOLVE','SEARCH_RESOLVE','SEARCH_CANCEL'].includes(op)){const pending=!!r.explorePending3305?.[hero]||healingSummons33627.hasPending(gameFromRoom3300(r),hero)||!!gameFromRoom3300(r).mechanics33621?.heroes?.[hero]?.rapidPendingId||!!gameFromRoom3300(r).mechanics33621?.heroes?.[hero]?.combatPending;if(!!t.pendingByHero[hero]!==pending){t.pendingByHero[hero]=pending;turnChanged33010=true}}
    // Action cost is committed atomically with the room draw, not inferred later from a client snapshot.
    if(costsAction33010&&result?.pending){t.actions[hero]=Math.max(0,Number(t.actions[hero]||0)-1);setHeroActions3300(g,hero,t.actions[hero]);turnChanged33010=true}
    // Cancelling a paid Search returns the Action exactly once.

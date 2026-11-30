@@ -91,7 +91,6 @@ function blastOfHeat(h){
 function addRoundArmor(h,n=1,label='Reveal Effect'){const b=heroBuff(h);if(Number(b.roundArmorRound)!==Number(g.round))b.roundArmorBonus=0;b.roundArmorRound=g.round;b.roundArmorBonus=Number(b.roundArmorBonus||0)+n;log(`${label}: ${heroDisplayName(h)} gains +${n} Armor until end of Round ${g.round}.`)}
 function addRoundAttack(h,n=1,label='Reveal Effect'){const b=heroBuff(h);if(Number(b.roundAttackRound)!==Number(g.round))b.roundAttackBonus=0;b.roundAttackRound=g.round;b.roundAttackBonus=Number(b.roundAttackBonus||0)+n;log(`${label}: ${heroDisplayName(h)} gains +${n} Attack until end of Round ${g.round}.`)}
 function addNextAttack(h,n=1,label='Reveal Effect'){const b=heroBuff(h);b.nextAttackRound=g.round;b.nextAttackBonus=Number(b.nextAttackBonus||0)+n;log(`${label}: ${heroDisplayName(h)}'s next Attack this round gains +${n} Attack.`)}
-function inspire(h,label='Reveal Effect'){try{grantInspired(h)}catch(_){try{addHeroCondition(h,'Inspired')}catch(__){}}log(`${label}: ${heroDisplayName(h)} gains Inspired until the end of their next turn.`)}
 function sourceTags(tile){return [tile?.terrain,tile?.type,tile?.region,...(Array.isArray(tile?.traits)?tile.traits:[])].filter(Boolean).map(String)}
 function sourceLoot(h,tile,label){try{const c=drawLootForHero(h,{tags:sourceTags(tile)});if(c)log(`${label}: ${c.name} was added to ${heroDisplayName(h)}'s Inventory.`);return c}catch(_){return null}}
 function inspectPoolOne(label){if(!(g.pool||[]).length){log(`${label}: no unrevealed Location remains in the active Quest Location Stack.`);return}const c=g.pool[0];if(confirm(`${label}\nTop Location: ${c.id||''} — ${c.name}.\n\nPut it on the bottom?`)){g.pool.push(g.pool.shift());log(`${label}: ${c.name} moved to the bottom of the Location Stack.`);syncPool()}else log(`${label}: ${c.name} remains on top of the Location Stack.`)}
@@ -120,7 +119,7 @@ const HANDLERS={
   armorNextTurn:({tile,hero,label})=>addArmorNextTurn(hero,tile,label),
   healSelf1:({hero,label})=>{if(confirm(`${label}: ${heroDisplayName(hero)} may recover 1 Health. Recover it?`))heal(hero,1,label)},
   nextAttack1:({hero,label})=>addNextAttack(hero,1,label),
-  inspired:({hero,label})=>inspire(hero,label),
+  inspired:({hero,tile})=>{if(!roomOwnsReveal())globalThis.ascLocationQuestRules33627?.grantRevealInspired(g,hero,tile.id)},
   freeSearch:({hero,x,y,label})=>{if(confirm(`${label}: immediately Search this Location without spending an Action?`))startRevealSearch(hero,x,y,label,false,true)},
   goldOrSupply:({label,tile})=>{if(confirm(`${label}: choose reward.\nOK = 10 Gold\nCancel = 1 Supply`))addGold(10,label);else addSupply(1,label,tile)},
   healOrCleanse:({hero,label})=>{if(confirm(`${label}: choose effect.\nOK = recover 1 Health\nCancel = remove 1 harmful Condition`))heal(hero,1,label);else cleanse(hero,label)},
