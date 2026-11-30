@@ -22,6 +22,7 @@ function applyRoomMetadata(message){
  if(message.statusOnly33627===true){
   globalThis.ascBattlefieldSupport1071?.copyStand(source,gg);
   R.preserveSmoke?.(source,gg);
+  globalThis.ascEquipmentInstances1061?.preserveChronoCore?.(source,gg);
   for(const h of gg.partyHeroes||[]){
    if(!(source.partyHeroes||[]).includes(h))continue;
    const target=R.body(gg,h),from=R.body(source,h);if(!target||!from)continue;
@@ -48,7 +49,7 @@ function applyRoomMetadata(message){
  return true;
 }
 function scope(){const gg=G();return `${gg?.campaign?.instanceId32537||''}:${gg?.campaign?.currentQuest||''}:${gg?.campaign?.day||0}:${gg?.round||1}`}
-function logEvents(label,out){for(const event of out?.events||[]){if(event.kind==='damage')log(`${label} suffers ${event.amount} ${event.status} damage.`);else if(event.kind==='heal')log(`${label} recovers ${event.amount} Health from ${event.status}.`);else if(event.kind==='remove')log(`${event.status} ends on ${label}.`)}}
+function logEvents(label,out){for(const event of out?.events||[]){if(event.kind==='damage')log(`${label} suffers ${event.amount} ${event.status} damage.`);else if(event.kind==='heal')log(`${label} recovers ${event.amount} Health from ${event.status}.`);else if(event.kind==='remove')log(`${event.status} ends on ${label}.`);else if(event.kind==='additionalActions')log(`${label} gains ${event.amount} additional Action from ${event.status}.`)}}
 function ledger(){const gg=G();if(!gg)return null;const value=gg.statusHeroes33627??={};if(value.scope!==scope()){value.scope=scope();value.started={};value.ended={};value.tokens={};value.serial={};delete value.selected}return value}
 function heroStart(h,{extra=false}={}){
  const gg=G(),state=ledger(),b=R.body(gg,h);if(!gg||!state||!b||online())return null;

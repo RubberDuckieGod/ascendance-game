@@ -42,6 +42,7 @@ async function isolatedServer() {
 }
 
 async function open(page) {
+ page.removeAllListeners('dialog');
  page.on('dialog', dialog => dialog.dismiss());
  await page.goto(server.url, {waitUntil: 'domcontentloaded'});
  await page.waitForFunction(() => window.ascEquipmentLootParity33612 && window.ascEnemyRuntime1074?.ready() && window.ascStatus33627?.ready());
@@ -158,4 +159,84 @@ test('Eternal Steel affects the real seeded room round and survives its atomic s
  await open(page);await join();
  await expect(page.locator('#partyPanel')).toContainText(`Armor ${baseline + 2}`);
  expect(await page.evaluate(() => heroCurrentHp('Rowan'))).toBe(saved.heroRuntimeStates.Rowan.hp);
+});
+
+function mountChronoCore(state) {
+ const {game} = state, recipeId = 'XR018';
+ const loot = id => ({key:`loot:${id}`,kind:'loot',id,qty:1});
+ Object.assign(game.campaign,{instanceId32537:'chrono-core-browser',knownBlueprints:['BP-XR018'],professionMastery3280:{Artificing:10}});
+ // The fixture supplies the required tool to exercise the actual saved Forge
+ // receipt and gameplay. Campaign tool access comes from authored locations.
+ game.tiles['0,0'].facilities = ['Master Workbench'];
+ game.gold = 240;
+ game.inventory.Rowan = ['LT066','LT062','LT100','LT150'].map(loot);
+ game.equipped.Rowan.Accessory = ['EQ098'];
+ const quote = forge.previewCraft(game,hero,{recipeId},playtest);
+ expect(quote.error).toBeUndefined();
+ const forged = forge.craft(game,hero,{recipeId,commandId:'test-forge-chrono',reference:quote.reference},playtest);
+ expect(forged.error).toBeUndefined();
+ const enhancementId = forged.copy.instanceId;
+ const target = forge.installationOptions(game,hero,enhancementId,playtest).targets.find(item => item.source === 'equipped' && item.slot === 'Accessory');
+ expect(target.itemId).toBe('EQ098');
+ const mounted = forge.install(game,hero,{enhancementId,commandId:'test-install-chrono',reference:target.reference},playtest);
+ expect(mounted.error).toBeUndefined();
+ return mounted.receipt.targetId;
+}
+
+test('Chrono Core grants one Action at solo turn start and holds its usage through an Orb extra turn', async ({page}) => {
+ await open(page);
+ const state = await seed(page), instanceId = mountChronoCore(state);
+ await page.evaluate(state => {applySerializedGameState(state);render();},state);
+ expect(await page.evaluate(() => g.campaign.masterworksChronoCore1061)).toBeUndefined();
+ const turn = await page.evaluate(() => {
+  g.campaign.downtime = false;
+  render();
+  return {actions:heroActionCount('Rowan'),grant:g.campaign.masterworksChronoCore1061.grants.Rowan};
+ });
+ expect(turn).toMatchObject({actions:4,grant:{instanceId,actions:1}});
+ const further = await page.evaluate(async instanceId => {
+  unequipItem('Rowan','Accessory',0);
+  const carried = g.inventory.Rowan.find(row => row.instanceId === instanceId)?.instanceId;
+  equipInventoryItem('Rowan','equipment:EQ098',instanceId);
+  const reequipped = heroActionCount('Rowan'), extra = await extraTurn33621('Rowan');
+  return {carried,reequipped,extra,actions:heroActionCount('Rowan'),grant:g.campaign.masterworksChronoCore1061.grants.Rowan};
+ },instanceId);
+ expect(further).toEqual({carried:instanceId,reequipped:4,extra:{extraTurn:'LT150'},actions:3,grant:turn.grant});
+ await page.evaluate(() => endTurn());
+ await page.waitForFunction(() => g.round === 5 && heroActionCount('Rowan') === 4);
+ expect(await page.evaluate(() => g.campaign.masterworksChronoCore1061.grants.Rowan.token)).not.toBe(turn.grant.token);
+});
+
+test('Chrono Core persists authoritative Actions and its usage across room reconnect and Orb extra turn', async ({page}) => {
+ test.setTimeout(120000);
+ await open(page);
+ const state = await seed(page), instanceId = mountChronoCore(state), room = `CHRONO${Date.now()}`;
+ const pathToSave = path.join(server.dir, room + '.json');
+ await fs.writeFile(pathToSave,JSON.stringify({state:activeEncounter(state,await enemy(page))}));
+ const join = async () => {
+  await page.evaluate(room => {lobbySetMultiplayerControls('remote',room,'Rowan');mpFreshNewGame32529=false;mpConnect();},room);
+  await page.waitForFunction(() => mpJoinReady && document.body.dataset.ascAdventureActive === '1' && g.campaign.instanceId32537 === 'chrono-core-browser');
+ };
+ const roomSave = async () => JSON.parse(await fs.readFile(pathToSave,'utf8')).state.game;
+ await join();
+ await page.evaluate(() => ascRoomTurn33618.claim());
+ await page.waitForFunction(() => ascRoomTurn33618.state()?.actions?.Rowan === 4);
+ await expect.poll(async () => (await roomSave()).campaign[equipment.chronoCoreField]?.grants?.Rowan?.instanceId).toBe(instanceId);
+ const grant = (await roomSave()).campaign[equipment.chronoCoreField];
+ expect(grant.grants.Rowan).toMatchObject({instanceId,actions:1});
+ await open(page);await join();
+ await page.waitForFunction(() => ascRoomTurn33618.state()?.actions?.Rowan === 4 && g.campaign.masterworksChronoCore1061?.grants?.Rowan);
+ await page.evaluate(() => ascRoomTurn33618.claim());
+ await page.waitForFunction(() => ascRoomTurn33618.state()?.turnHero === 'Rowan' && controlledHero() === 'Rowan');
+ const orb = await page.evaluate(() => extraTurn33621('Rowan'));
+ expect(orb).toMatchObject({extraTurn:'LT150'});
+ await page.waitForFunction(() => ascRoomTurn33618.state()?.actions?.Rowan === 3);
+ expect((await roomSave()).campaign[equipment.chronoCoreField]).toEqual(grant);
+ expect(await page.evaluate(() => g.campaign.masterworksChronoCore1061)).toEqual(grant);
+ expect(await page.evaluate(() => ascRoomTurn33618.end())).toBe(true);
+ await expect.poll(async () => (await roomSave()).round,{timeout:20000}).toBe(5);
+ await page.waitForFunction(() => ascRoomTurn33618.state()?.round === 5);
+ await page.evaluate(() => ascRoomTurn33618.claim());
+ await page.waitForFunction(() => ascRoomTurn33618.state()?.actions?.Rowan === 4);
+ expect((await roomSave()).campaign[equipment.chronoCoreField].grants.Rowan.token).not.toBe(grant.grants.Rowan.token);
 });

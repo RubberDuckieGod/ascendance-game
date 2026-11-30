@@ -13,6 +13,7 @@
  'use strict';
 
  const field = 'equippedInstances1061';
+ const chronoCoreField = 'masterworksChronoCore1061';
  const slots = ['Weapon', 'Offhand', 'Shield', 'Armor', 'Accessory:0', 'Accessory:1'];
  const attachmentIds = {
   XR013: ['Weapon'], XR014: ['Accessory', 'Staff'], XR015: ['Armor', 'Accessory'],
@@ -133,26 +134,59 @@
   return game?.[field]?.[hero]?.[slotKey(slot, index)];
  }
 
- function eternalSteelArmor(game, hero) {
+ function forgedEquipment(game, hero, recipeId, permits) {
   const campaign = game?.campaign, forge = campaign?.masterworksForge1061;
   if (campaign?.masterworksDowntime1061 !== true || !array(game.partyHeroes).includes(hero) ||
-      !campaign.instanceId32537 || forge?.campaignId !== campaign.instanceId32537 || !Array.isArray(forge.receipts)) return 0;
-  const equipped = ['Armor', 'Shield'].filter(slot => equippedAt(game, hero, slot)?.attachment?.id === 'XR017');
-  if (!equipped.length) return 0;
+      !campaign.instanceId32537 || forge?.campaignId !== campaign.instanceId32537 || !Array.isArray(forge.receipts)) return [];
+  const equipped = Object.entries(game[field]?.[hero] || {}).filter(([slot, item]) => permits.includes(slot) && item?.attachment?.id === recipeId);
+  if (!equipped.length) return [];
   const copies = collect(game);
-  if (!copies) return 0;
-  const active = equipped.some(slot => {
-   const {id, instanceId} = equippedAt(game, hero, slot);
+  if (!copies) return [];
+  return equipped.filter(([slot, {id, instanceId}]) => {
    const copy = copies.get(instanceId);
    if (copy?.hero !== hero || copy.placement !== slot) return false;
-   const mount = forge.receipts.find(receipt => receipt?.operation === 'install' && receipt.recipeId === 'XR017' &&
+   const mount = forge.receipts.find(receipt => receipt?.operation === 'install' && receipt.recipeId === recipeId &&
     receipt.targetId === instanceId && receipt.itemId === id);
    // Forge ownership follows the physical item through transfer and Stash
    // recovery. The original installer need not be its current owner.
    return !!mount && forge.receipts.some(receipt => receipt?.operation === 'forge' && receipt.recipeId === mount.recipeId &&
     receipt.copyId === mount.enhancementId && receipt.hero === mount.hero && receipt.sequence < mount.sequence);
-  });
-  return active ? 2 : 0;
+  }).map(([, item]) => item);
+ }
+
+ function eternalSteelArmor(game, hero) {
+  return forgedEquipment(game, hero, 'XR017', ['Armor', 'Shield']).length ? 2 : 0;
+ }
+
+ function chronoScope(game, room) {
+  const campaign = game?.campaign;
+  if (campaign?.masterworksDowntime1061 !== true || !campaign.instanceId32537 || !campaign.currentQuest ||
+      !Number.isSafeInteger(game.round) || game.round < 1) return null;
+  const attempt = room ? game.questTransitionAuthority33626?.epoch ?? 0
+   : [campaign.day, campaign.questAttempt ?? campaign.attempt];
+  return JSON.stringify([campaign.instanceId32537, campaign.currentQuest, attempt, game.round]);
+ }
+
+ function startChronoCore(game, hero, token, additionalActions, room) {
+  const scope = chronoScope(game, room), campaign = game?.campaign;
+  if (!scope || game.phase !== 'Hero Phase' || campaign.downtime || campaign.campaignEnded ||
+      ['Downed', 'Lost', 'Dead'].includes(campaign.heroFates?.[hero]?.status)) return null;
+  const current = campaign[chronoCoreField], grants = current?.scope === scope ? current.grants : {};
+  if (!record(grants) || own(grants, hero)) return null;
+  const usedCopies = new Set(Object.values(grants).map(receipt => receipt?.instanceId));
+  const item = forgedEquipment(game, hero, 'XR018', ['Accessory:0', 'Accessory:1']).find(item => !usedCopies.has(item.instanceId));
+  if (!item) return null;
+  const receipt = {instanceId: item.instanceId, token, actions: additionalActions()};
+  campaign[chronoCoreField] = {scope, grants: {...grants, [hero]: receipt}};
+  return receipt;
+ }
+
+ function preserveChronoCore(before, next) {
+  if (!next?.campaign) return;
+  const scope = chronoScope(next, true), current = before?.campaign?.[chronoCoreField];
+  if (scope && current?.scope === scope && chronoScope(before, true) === scope && record(current.grants)) {
+   next.campaign[chronoCoreField] = clone(current);
+  } else delete next.campaign[chronoCoreField];
  }
 
  function storeEquipped(game, hero, slot, index, row) {
@@ -181,5 +215,6 @@
   return row;
  }
 
- return {field, isMarked, validCopy, collect, validateTransition, snapshot, apply, equippedAt, eternalSteelArmor, storeEquipped, removeEquipped, clearHero};
+ return {field, chronoCoreField, isMarked, validCopy, collect, validateTransition, snapshot, apply, equippedAt, eternalSteelArmor,
+  startChronoCore, preserveChronoCore, storeEquipped, removeEquipped, clearHero};
 });

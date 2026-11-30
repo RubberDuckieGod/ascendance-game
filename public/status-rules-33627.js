@@ -11,6 +11,7 @@ const TEXT={
  Slowed:'Lose 1 Action during your activation, minimum 1 Action. Enemies have 1 less Movement.'
 };
 const definitions=typeof module==='object'&&module.exports?require('./status-reference-33628.js'):globalThis.ascStatusDefinitions33628;
+const equipmentInstances=()=>typeof module==='object'&&module.exports?require('./equipment-instances-1061.js'):globalThis.ascEquipmentInstances1061;
 for(const row of definitions.rows)if(!['Bleeding','Stunned','Slowed'].includes(row.Name))TEXT[row.Name]=row.Effect;
 const name=c=>{const raw=typeof c==='string'?c:c?.name,n=definitions.byId[raw]?.Name||raw;return n==='Stealthed'?'Stealth':n};
 const conditions=unit=>Array.isArray(unit?.conditions)?unit.conditions:[];
@@ -229,6 +230,15 @@ function heroStart(g,h,options={}){
  const renewal=(g.partyHeroes||[]).includes('Thorne')&&Number(body(g,'Thorne')?.hp)>0&&Number(g.levels?.Thorne||1)>=2&&p&&thorn&&p.x===thorn.x&&p.y===thorn.y&&b?.natureRenewalRound33627!==g.round&&g.heroAbilityRuntime3362?.round?.[stamp]!==g.round;
  if(renewal){opts.regeneratingAmount=2;if(!opts.reduceHealing){const blight=typeof module==='object'&&module.exports?require('./blight-encounter-rules-33624.js'):globalThis.ascBlightEncounterRules33624;if(blight)opts.reduceHealing=n=>blight.reduceHealing(g,h,n)}}
  const out=start(b,opts);
+ if(!out.duplicate&&out.alive&&!out.stunned&&g.campaign?.masterworksDowntime1061===true){
+  const chrono=equipmentInstances()?.startChronoCore?.(g,h,String(opts.token),()=>additionalActions(b,1),opts.room);
+  if(chrono?.actions){
+   const activation=b.statusActivation33627;
+   activation.startActionDelta+=chrono.actions;
+   out.actions=result(b,{...opts,startActionDelta:activation.startActionDelta}).actions;
+   out.events.push({status:'Chrono Core',kind:'additionalActions',amount:chrono.actions});
+  }
+ }
  if(!out.duplicate&&b?.rocketBootsBonus1068?.token!==String(opts.token)){if(b){delete b.rocketBootsBonus1068;delete b.rocketBootsMove1068}}
  if(renewal&&!out.duplicate&&out.events.some(e=>e.status==='Regenerating'&&e.kind==='heal'&&e.amount>0)){
   b.natureRenewalRound33627=g.round;if(!g.heroAbilityRuntime3362||Array.isArray(g.heroAbilityRuntime3362))g.heroAbilityRuntime3362={};if(!g.heroAbilityRuntime3362.round||Array.isArray(g.heroAbilityRuntime3362.round))g.heroAbilityRuntime3362.round={};g.heroAbilityRuntime3362.round[stamp]=g.round;

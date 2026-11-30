@@ -291,7 +291,7 @@ function startHeroTurn33621(r,hero){
  t.actions[hero]=3;setHeroActions3300(g,hero,3);resetHeroTurnFlags33621(g,hero);
  const statusToken=`${g.campaign?.instanceId32537||''}:${g.campaign?.currentQuest||''}:${g.campaign?.day||0}:${g.questTransitionAuthority33626?.epoch||0}:${t.round}:${hero}:${t.startSeqByHero[hero]}`;
  healingSummons33627.expireOnHeroStart?.(g,hero,{token:statusToken});
- const status=statusRules33627.heroStart(g,hero,{token:statusToken,reduceHealing:n=>blightRules33624.reduceHealing(g,hero,n)});
+ const status=statusRules33627.heroStart(g,hero,{token:statusToken,room:true,reduceHealing:n=>blightRules33624.reduceHealing(g,hero,n)});
  setHeroActions3300(g,hero,status.actions);
  enemyWorld1074.heroStart(g,hero,{token:statusToken});
  const canActivate=heroHpRead3303(g,hero)>0&&!statusRules33627.has(statusRules33627.body(g,hero),'Stunned');
@@ -1165,6 +1165,7 @@ function mergeCanonicalDowntime33622(r,incoming,{phaseResult=false,freshAttempt=
  for(const field of ['masterworksDowntime1061',masterworksPreparation1061.preparationKey,masterworksRecon1061.key,'knownBlueprints']){
   if(Object.hasOwn(current.campaign||{},field))next.campaign[field]=clone3301(current.campaign[field]);else delete next.campaign[field];
  }
+ equipmentInstances1061.preserveChronoCore(freshAttempt?null:current,next);
  if(current.campaign?.masterworksDowntime1061===true){
   if(Object.hasOwn(current.campaign,'serviceAccess'))next.campaign.serviceAccess=clone3301(current.campaign.serviceAccess);
   else delete next.campaign.serviceAccess;
