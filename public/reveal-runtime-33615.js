@@ -82,11 +82,18 @@ function addArmorNextTurn(h,tile,label){
  if(!roomOwnsReveal())globalThis.ascLocationQuestRules33627?.grantRevealArmor(g,h,tile.id);
  log(`${label}: ${heroDisplayName(h)} gains +1 Armor until the start of their next turn.`);
 }
-function blastOfHeat(h){
+function blastOfHeat(h,x,y){
  if(roomOwnsReveal())return;
- const damage=globalThis.ascLocationQuestRules33627.lavaVentRevealDamage(g,h);
- log(`Blast of Heat: ${heroDisplayName(h)} suffers ${damage} Fire Damage.`);
- if(damage>0)handleHeroZero(h);
+ const rules=globalThis.ascLocationQuestRules33627,receipt=rules.lavaVentRevealDamage(g,h,key(x,y));
+ if(!receipt)return;
+ while(receipt.choice){
+  const c=receipt.choice;
+  const use=c.options.length===2?confirm(c.prompt)?c.options[1]:c.options[0]:c.options[Number(prompt(c.prompt+'\n'+c.options.map((o,i)=>`${i+1}. ${o.label}`).join('\n'),'1'))-1]||c.options[0];
+  rules.resolveLavaVentChoice(g,c.hero,c.id,use.id);
+ }
+ log(`Blast of Heat: ${heroDisplayName(h)} suffers ${receipt.damage} Fire Damage.`);
+ if(receipt.savedBy)log(`${receipt.savedBy}: ${heroDisplayName(h)} returns to play at ${heroState(h)?.hp} Health.`);
+ if(receipt.defeated)handleHeroZero(h);
 }
 function addRoundArmor(h,n=1,label='Reveal Effect'){const b=heroBuff(h);if(Number(b.roundArmorRound)!==Number(g.round))b.roundArmorBonus=0;b.roundArmorRound=g.round;b.roundArmorBonus=Number(b.roundArmorBonus||0)+n;log(`${label}: ${heroDisplayName(h)} gains +${n} Armor until end of Round ${g.round}.`)}
 function addRoundAttack(h,n=1,label='Reveal Effect'){const b=heroBuff(h);if(Number(b.roundAttackRound)!==Number(g.round))b.roundAttackBonus=0;b.roundAttackRound=g.round;b.roundAttackBonus=Number(b.roundAttackBonus||0)+n;log(`${label}: ${heroDisplayName(h)} gains +${n} Attack until end of Round ${g.round}.`)}
@@ -200,7 +207,7 @@ const coreReveal1087={
  L028:({hero})=>{if(confirm('Restorative Fungi: recover 1 Health?'))heal(hero,1,'Restorative Fungi')},
  L031:({tile,hero})=>coreSourceLoot1087(hero,tile,'Abandoned Materials'),
  L032:({x,y,hero})=>{if(confirm('Funerary Offering: Search this Location without spending an Action?'))startRevealSearch(hero,x,y,'Funerary Offering',false,true)},
- L033:({hero})=>blastOfHeat(hero),
+ L033:({hero,x,y})=>blastOfHeat(hero,x,y),
  L034:()=>inspectUnrevealed1087('Distant Echoes'),
  L039:({x,y,hero})=>{if(confirm('Remnants of War: Search this Location without spending an Action?'))startRevealSearch(hero,x,y,'Remnants of War',false,true)},
  L041:()=>inspectUnrevealed1087("Scout's Report"),

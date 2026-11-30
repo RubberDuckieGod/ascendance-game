@@ -27,7 +27,16 @@ function guardHp(en){
  const get=()=>read(),write=v=>{const n=Math.max(0,num(v)),before=num(read());if(damageDepth||n>=before||!G()||!W.find(G(),en)){set(n);return}incoming(en,before-n,{isAttack:!!heroAttack?.isAttack});};
  try{Object.defineProperty(en,'hp',{configurable:true,enumerable:true,get,set:write});hpGuards.set(en,{get})}catch(_){}
 }
-function ensure(){const gg=G();if(!gg?.tiles)return;W.state(gg).sourceHash=C.source.sha256;for(const q of W.all(gg,true)){if(handles(q.en)){q.en.enemyId??=W.enemyId(q.en);if(typeof q.en.attack==='string')q.en.attack=num(q.en.attack.split('/')[0]);guardHp(q.en)}}W.reconcileTethers(gg);guardObjectives()}
+function ensure(){
+ const gg=G();if(!gg?.tiles)return;
+ W.state(gg).sourceHash=C.source.sha256;
+ const ownsSpawns=!online()||immediateWorker||window.ascRoomPhaseWorker33625?.executing?.();
+ for(const q of W.all(gg,true)){
+  if(ownsSpawns&&!q.en.roomEnemyId3301&&!q.en.spawnObserved1061&&q.t.revealed!==false){q.en.spawnObserved1061=true;W.caveEnemyRevealed(gg,q.t,q.en)}
+  if(handles(q.en)){q.en.enemyId??=W.enemyId(q.en);if(typeof q.en.attack==='string')q.en.attack=num(q.en.attack.split('/')[0]);guardHp(q.en)}
+ }
+ W.reconcileTethers(gg);guardObjectives();
+}
 function heroTarget(h){const p=window.heroPos(h);return {id:h,name:window.heroDisplayName(h),x:p.x,y:p.y,hp:window.heroCurrentHp(h),armor:window.heroArmorValue(h)}}
 function choose(en,persist=false){const ctx=context(en),target=B.chooseTarget(ctx);if(persist&&target&&B.strategies[W.enemyId(en)]?.focus)(en.enemyState1074??={}).behaviorTargetId=target.id;return target?{...target,...heroTarget(target.id)}:null}
 function suppressed(h){return W.heroEffects(G(),h,'suppressDefense').length>0}
@@ -74,12 +83,15 @@ async function activate(en,{started=false,extra=false,statusAlreadyStarted=false
  render();
 }
 async function resolveAttack(en,target,meta={}){
- const gg=G();let p=findE(en);if(!p||num(en.hp)<=0||!target)return;const range=Math.max(num(en.range)+num(window.q003EnemyRange?.(en)),num(meta.range));let effectiveEnemyRange=range,d=distance(p.x,p.y,target.x,target.y);
+ const gg=G();let p=findE(en);if(!p||num(en.hp)<=0||!target)return;const range=Math.max(num(en.range)+num(window.q003EnemyRange?.(en)),num(meta.range));let d=distance(p.x,p.y,target.x,target.y);
  if(d>range)return;
  if(target.boneServant1071){S.breakConcealment(en);const die=1+Math.floor(Math.random()*6),mods=W.attackMods(gg,en,{id:target.id,key:p.x+','+p.y,kind:'boneServant'},{...meta,melee:true},options()),atk=Math.max(0,effAttack(en)+num(mods.attackBonus)+num(meta.attackBonus)),out=ascBattlefieldSupport1071.damage(gg,target.id,Math.max(1,die+atk));if(!out.error)log(en.name+' attacks Bone Servant: '+out.damage+' damage'+(out.defeated?' — defeated.':'.'));return}
  if(!heroCanBeEnemyTarget(target.id))return;
+ const ctx=context(en),from=key(p.x,p.y),inRange=(target,d)=>d<=B.attackRange(ctx,ctx.enemy,from,key(target.x,target.y),d,range);
+ if(!inRange(target,d))return;
  if(ascBattlefieldSupport1071.canRedirect(gg,target.id)&&heroCanBeEnemyTarget('Aldric')&&confirm('Unyielding Stand: redirect '+en.name+'’s Attack to Aldric?'))target=heroTarget('Aldric');
- const ctx=context(en),h=ctx.heroes.find(h=>h.id===target.id),ranged=B.attackKind?B.attackKind(ctx.enemy,d)==='ranged':range>0,mods=W.attackMods(gg,en,h,{...meta,isAttack:true,ranged,melee:!ranged},options());
+ d=distance(p.x,p.y,target.x,target.y);const effectiveEnemyRange=B.attackRange(ctx,ctx.enemy,from,key(target.x,target.y),d,range);
+ const h=ctx.heroes.find(h=>h.id===target.id),ranged=B.attackKind?B.attackKind(ctx.enemy,d)==='ranged':range>0,mods=W.attackMods(gg,en,h,{...meta,isAttack:true,ranged,melee:!ranged},options());
  const previous=enemyAttack;enemyAttack={en,targetId:target.id,meta:{...meta,isAttack:true,ranged,melee:!ranged},mods,attack:Math.max(0,effAttack(en)+num(mods.attackBonus)+num(meta.attackBonus)),ignore:num(mods.ignoreArmor)+num(meta.ignoreArmor),before:heroCurrentHp(target.id)};S.breakConcealment(en);
  try{
    if(d<=effectiveEnemyRange){let targetTile=g.tiles[key(target.x,target.y)],hasCover=effectiveEnemyRange>0&&locationGrantsCover(targetTile);if(hasCover)log(`COVER: ${target.name} has Cover at ${targetTile.name}. The current source defines Cover as standardized but does not assign a numeric modifier here, so no invented modifier is applied.`);let die=(enemyAttack.lastDie=1+Math.floor(Math.random()*6)),atk=enemyAttackValue322(en,p,target),shieldWall=suppressed(target.id)?0:shieldWallRangedBonus(target.id,en),armor=Math.max(0,heroArmorValue(target.id)+shieldWall-enemyArmorIgnore322(en,p)),dmg=Math.max(1,die+atk-armor);

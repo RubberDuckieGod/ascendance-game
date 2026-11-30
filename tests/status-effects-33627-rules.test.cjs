@@ -34,14 +34,15 @@ test.after(async()=>{
 async function connect(room,hero){
  const ws=new WebSocket(`ws://127.0.0.1:${port}/ws`),messages=[];
  ws.on('message',raw=>messages.push(JSON.parse(String(raw))));await once(ws,'open');
- const c={ws,messages,send(type,data){const at=messages.length;ws.send(JSON.stringify({room,from:hero,type,data}));return at},async wait(at,type){for(let n=0;n<150;n++){const out=messages.slice(at).find(message=>message.type===type);if(out)return out;await pause(20)}throw Error(`Expected ${type}; received ${messages.slice(at).map(message=>message.type).join(', ')}`)}};
+ const c={ws,messages,send(type,data){const at=messages.length;ws.send(JSON.stringify({room,from:hero,type,data}));return at},async wait(at,type,match=()=>true){for(let n=0;n<150;n++){const out=messages.slice(at).find(message=>message.type===type&&match(message));if(out)return out;await pause(20)}throw Error(`Expected ${type}; received ${messages.slice(at).map(message=>message.type).join(', ')}`)}};
  clients.push(c);return c;
 }
 async function room(hero,options){
  const code=`STATUSEFFECTS${++serial}`,a=await connect(code,hero);
  let at=a.send('NEW_GAME_JOIN',{game:game(hero,options)});await a.wait(at,'PARTY_LOBBY');
  const b=await connect(code,hero==='Garruk'?'Rowan':'Garruk');at=b.send('JOIN',{});await b.wait(at,'PARTY_LOBBY');
- a.send('LOBBY_READY',{ready:true});b.send('LOBBY_READY',{ready:true});await pause(25);
+ at=a.send('LOBBY_READY',{ready:true});b.send('LOBBY_READY',{ready:true});
+ await a.wait(at,'PARTY_LOBBY',message=>message.data.players.length===2&&message.data.players.every(player=>player.ready));
  at=a.send('START_ADVENTURE',{});await a.wait(at,'ADVENTURE_START');
  const command=async(id,op='CLAIM_TURN')=>{const at=a.send('TURN_COMMAND',{id,hero,op,round:1});return a.wait(at,'TURN_COMMAND_ACK')};
  const saved=async()=>{const at=a.send('REQUEST_STATE',{});return (await a.wait(at,'ROOM_STATE')).data.game};

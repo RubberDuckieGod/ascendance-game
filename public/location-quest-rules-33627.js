@@ -74,10 +74,116 @@ function markReveal(g,k,h){
  if(!t.firstReveal33627)t.firstReveal33627={location:String(t.id||''),hero:party(g).includes(h)?h:null,round:Number(g.round||1)};
  return copy(t.firstReveal33627);
 }
-function lavaVentRevealDamage(g,h){
- const status=typeof module==='object'&&module.exports?require('./status-rules-33627.js'):globalThis.ascStatusRules33627;
- if(!party(g).includes(h))return 0;
- return status.damage(status.body(g,h),1,{damageType:'Fire'});
+const lavaStatus=()=>typeof module==='object'&&module.exports?require('./status-rules-33627.js'):globalThis.ascStatusRules33627;
+const heroLevel=(g,h)=>Number(g.levels?.[h]||1);
+const elaraMiracle='Elara::Miracle',garrukRage='Garruk::Unbreakable Rage';
+function heroAbilityState(g){
+ const runtime=g.heroAbilityRuntime3362??={};
+ for(const key of ['round','quest','turn','buffs','counters','flags'])runtime[key]??={};
+ return runtime;
+}
+const lavaVentScope=g=>`${g.campaign?.instanceId32537||''}:${g.campaign?.currentQuest||''}:${g.questTransitionAuthority33626?.epoch||0}`;
+function lavaVentChoice(g){
+ const receipt=g?.lavaVentReveal33627;
+ return receipt&&receipt.scope===lavaVentScope(g)?receipt.choice:null;
+}
+function spendMiracleWeaver(g){
+ const campaign=g.campaign??={},quest=campaign.currentQuest||'NONE';
+ if(campaign.levelRuntime3360?.quest!==quest)campaign.levelRuntime3360={quest,hero:{},groupDamage:{},round:0,roundStart:{}};
+ const state=campaign.levelRuntime3360;
+ const elara=(state.hero??={}).Elara??={used:{},round:{},buff:{},turnStart:null};
+ (elara.used??={}).miracleWeaver=true;
+}
+function sameLocation(g,a,b){
+ const x=lavaStatus().position(g,a),y=lavaStatus().position(g,b);
+ return !!x&&!!y&&x.x===y.x&&x.y===y.y;
+}
+function lavaVentChoices(g,hero){
+ const rt=heroAbilityState(g),choices=[];
+ const elara=party(g).includes('Elara')&&Number(lavaStatus().body(g,'Elara')?.hp)>0;
+ const elaraLevel=elara?heroLevel(g,'Elara'):0;
+ if(hero==='Garruk'&&heroLevel(g,hero)>=12&&!rt.quest[garrukRage])choices.push({ability:'Unbreakable Rage',hero});
+ const weaver=g.campaign?.levelRuntime3360;
+ const weaverUsed=weaver?.quest===(g.campaign?.currentQuest||'NONE')&&weaver.hero?.Elara?.used?.miracleWeaver;
+ if(elaraLevel>=15&&!weaverUsed)choices.push({ability:'Miracle Weaver',hero:'Elara'});
+ if(elaraLevel>=6&&hero!=='Elara'&&!rt.quest[elaraMiracle]&&sameLocation(g,hero,'Elara'))choices.push({ability:'Miracle',hero:'Elara'});
+ return choices;
+}
+function advanceLavaVentReveal(g,receipt){
+ const next=receipt.remaining.shift();
+ if(next){
+  const {ability,hero}=next,target=receipt.hero,status=lavaStatus();
+  const harmful=ability==='Miracle Weaver'?Array.from(new Set(status.conditions(status.body(g,target)).map(status.name).filter(status.isHarmful))):[];
+  const use=harmful.length?harmful.map(name=>({id:`use:${name}`,label:`Use ${ability} and remove ${name}`})):[{id:'use',label:`Use ${ability}`}];
+  const action=ability==='Miracle'?`return ${target} to play at 3 Health after defeat`:ability==='Miracle Weaver'?`keep ${target} in play at 2 Health`:`keep ${target} in play at 1 Health`;
+  receipt.choice={id:`lava-vent:${receipt.id}:${ability}`,hero,ability,prompt:`Lava Vent — ${ability} can ${action}.`,options:[{id:'decline',label:`Decline ${ability}`},...use]};
+ }else{
+  lavaStatus().body(g,receipt.hero).hp=0;
+  receipt.defeated=true;
+  receipt.choice=null;
+ }
+ return receipt;
+}
+function lavaVentRevealDamage(g,h,tileKey){
+ const status=lavaStatus(),unit=status.body(g,h);
+ if(g.tiles?.[tileKey]?.id!=='L033'||!party(g).includes(h))return null;
+ const scope=lavaVentScope(g);
+ const existing=g.lavaVentReveal33627;
+ if(existing?.scope===scope)return existing.tileKey===tileKey&&existing.hero===h?existing:null;
+ if(!(Number(unit?.hp)>0))return null;
+ const before=Number(unit.hp),round=Number(g.round||1),id=`${scope}:${round}:${tileKey}:${h}`;
+ const receipt=g.lavaVentReveal33627={id,scope,hero:h,tileKey,round,damage:0,defeated:false,choice:null,remaining:[]};
+ const reduceDamage=h==='Garruk'?amount=>{
+  const rt=heroAbilityState(g),fury='Garruk::Fury Sustained';
+  if(heroLevel(g,h)>=7&&before<=status.maxHp(g,h)/2&&rt.round[fury]!==round){
+   rt.round[fury]=round;
+   return amount-1;
+  }
+  if(Number(rt.buffs['Garruk::Avatar of Fury'])>=round)return Math.max(0,Math.min(amount,before-1));
+  return amount;
+ }:undefined;
+ receipt.damage=status.damage(unit,1,{damageType:'Fire',reduceDamage});
+ if(unit.hp<=0){
+  // Keep the activation open while the owner decides whether to prevent defeat or revive.
+  unit.hp=before;
+  receipt.remaining=lavaVentChoices(g,h);
+  return advanceLavaVentReveal(g,receipt);
+ }
+ grantLavaVentBloodrage(g,receipt);
+ return receipt;
+}
+function grantLavaVentBloodrage(g,receipt){
+ if(receipt.hero!=='Garruk'||receipt.damage<=0)return;
+ const rt=heroAbilityState(g),name='Garruk::Bloodrage';
+ if(rt.round[name]===receipt.round)return;
+ const unit=lavaStatus().body(g,'Garruk');unit.bloodrageBonus=0;unit.bloodrageRound=receipt.round;
+ rt.round[name]=receipt.round;rt.buffs[name]=heroLevel(g,'Garruk')>=4?3:2;
+}
+function resolveLavaVentChoice(g,actor,id,optionId){
+ const receipt=g.lavaVentReveal33627,choice=lavaVentChoice(g);
+ if(!choice||choice.id!==id||choice.hero!==actor||receipt.round!==Number(g.round||1)||!choice.options.some(o=>o.id===optionId))return null;
+ if(optionId==='decline')return advanceLavaVentReveal(g,receipt);
+ const status=lavaStatus(),target=receipt.hero,unit=status.body(g,target),rt=heroAbilityState(g);
+ if(choice.ability==='Unbreakable Rage'){
+  rt.quest[garrukRage]=true;
+  rt.buffs[garrukRage]={startToken:unit.statusActivation33627?.start||status.activationToken(g,target)};
+  unit.hp=1;
+  receipt.damage=0;
+ }else if(choice.ability==='Miracle Weaver'){
+  spendMiracleWeaver(g);
+  unit.hp=Math.min(status.maxHp(g,target),2);
+  receipt.damage=0;
+  if(optionId.startsWith('use:'))status.remove(unit,optionId.slice(4));
+ }else{
+  unit.hp=0;
+  status.markHeroDefeated(g,target);
+  rt.quest[elaraMiracle]=true;
+  unit.hp=Math.min(status.maxHp(g,target),3);
+  delete g.campaign.heroFates[target];
+  grantLavaVentBloodrage(g,receipt);
+ }
+ receipt.choice=null;receipt.remaining=[];receipt.savedBy=choice.ability;
+ return receipt;
 }
 const revealArmorLabels={
  L021:'Seat of Power',L043:'Blanketing Fog',L088:'Tempered Resolve',L091:'Defensible Ground',L100:'Tempered Resolve',
@@ -135,7 +241,20 @@ function constrainKeyResources(g,res){
  return res;
 }
 function preserve(before,next,context={}){
- if(!before||!next||before.campaign?.currentQuest!==next.campaign?.currentQuest||String(before.campaign?.instanceId32537||'')!==String(next.campaign?.instanceId32537||''))return next;
+ if(!next)return next;
+ const lava=before?.lavaVentReveal33627;
+ if(!context.freshAttempt&&lava?.scope&&lava.scope===lavaVentScope(next)){
+  next.lavaVentReveal33627=copy(lava);
+  if(lava.savedBy==='Miracle')heroAbilityState(next).quest[elaraMiracle]=true;
+  if(lava.savedBy==='Unbreakable Rage'){
+   const rt=heroAbilityState(next),buff=before.heroAbilityRuntime3362?.buffs?.[garrukRage];
+   rt.quest[garrukRage]=true;
+   if(buff?.startToken)rt.buffs[garrukRage]=copy(buff);
+   else delete rt.buffs[garrukRage];
+  }
+  if(lava.savedBy==='Miracle Weaver')spendMiracleWeaver(next);
+ }else delete next.lavaVentReveal33627;
+ if(!before||before.campaign?.currentQuest!==next.campaign?.currentQuest||String(before.campaign?.instanceId32537||'')!==String(next.campaign?.instanceId32537||''))return next;
  // Only the server's validated failed-Quest reset may start a fresh attempt
  // with the same campaign and Quest IDs. Completion also advances the Day,
  // so a Day change alone must not discard canonical receipts.
@@ -291,5 +410,5 @@ function preserve(before,next,context={}){
   }
   return null;
  }
-return {q002Active,q002WagonEligibility,q002Victory,moveQ002Wagon,preserveQ002Wagons,validateQ002Round,q001ObjectiveEligibility,spendQ001Objective,preserveQ001Objectives,enemyPortraitId,claimQ001WorldPhase,validateQ001Round,preserveQ001WorldPhase,cardId,locationInPlay,reservedLocationIds,repairLocationPool,placementIssue,keyId,questId,locationId,body,pos,active,raider,awardRaiderKey,captureRaiders,reconcileDefeats,armoryEligibility,openArmory,markReveal,lavaVentRevealDamage,grantRevealArmor,grantRevealInspired,metadata,constrainKeyResources,preserve};
+return {q002Active,q002WagonEligibility,q002Victory,moveQ002Wagon,preserveQ002Wagons,validateQ002Round,q001ObjectiveEligibility,spendQ001Objective,preserveQ001Objectives,enemyPortraitId,claimQ001WorldPhase,validateQ001Round,preserveQ001WorldPhase,cardId,locationInPlay,reservedLocationIds,repairLocationPool,placementIssue,keyId,questId,locationId,body,pos,active,raider,awardRaiderKey,captureRaiders,reconcileDefeats,armoryEligibility,openArmory,markReveal,lavaVentRevealDamage,lavaVentChoice,resolveLavaVentChoice,grantRevealArmor,grantRevealInspired,metadata,constrainKeyResources,preserve};
 });

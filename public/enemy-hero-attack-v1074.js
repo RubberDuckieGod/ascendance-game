@@ -80,12 +80,14 @@
   const rt=runtime(g),k=name=>h+'::'+name,turn=String(R)+':'+h+':'+num(rt.counters['turn:'+h]);
   values.progression+=num(rt.buffs[k('tempAttack')]);
   if(h==='Garruk'){
-   values.progression+=num(rt.buffs[k('Bloodrage')]);delete rt.buffs[k('Bloodrage')];
+   const bloodrage=k('Bloodrage');
+   if(rt.round[bloodrage]==null||rt.round[bloodrage]===R)values.progression+=num(rt.buffs[bloodrage]);
+   delete rt.buffs[bloodrage];
    if(L>=3&&num(b.hp)<=S.maxHp(g,h)/2&&rt.turn[k('Pain into Power')]!==turn){values.progression++;rt.turn[k('Pain into Power')]=turn}
    if(rt.buffs[k('Avatar of Fury')])values.progression+=2;
    if(rt.buffs[k('Unchained Rage')])values.progression+=3;
    if(rt.buffs[k("Titan's Rage")]===R)values.progression+=4;
-   if(rt.buffs[k('Unbreakable Rage')]===R)values.progression+=5;
+   if(S.unbreakableRageActive(g))values.progression+=5;
    if(rt.buffs[k('Warpath Attack')]){values.progression++;delete rt.buffs[k('Warpath Attack')]}
   }
   if(h==='Kael'){

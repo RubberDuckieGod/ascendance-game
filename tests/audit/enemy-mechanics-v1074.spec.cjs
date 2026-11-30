@@ -191,6 +191,22 @@ for(const multi of [false,true])test(`${multi?'Two clients':'Solo'}: Forgotten S
  }finally{await room.close()}
 });
 
+test('Solo: Cave Entrance blocks a one-connection Ranged Attack in either direction, until True Sight',async({browser})=>{
+ const room=await setup(browser,{party:['Rowan'],tiles:{'1,0':{id:'L012',name:'Cave Entrance',terrain:'Cave'}},enemies:[{id:'E001',key:'1,0'}]});
+ try{
+  const [page]=room.pages;
+  const original=await page.evaluate(()=>{g.equipped.Rowan.Weapon='EQ126';render();return {hp:g.tiles['1,0'].enemies[0].hp,actions:heroActionCount('Rowan')}});
+  await expect(page.locator('#attack')).toBeDisabled();
+  await page.evaluate(()=>{const hero=runtimeHeroState('Rowan');hero.x=1;g.tiles['0,0'].enemies.push(g.tiles['1,0'].enemies.pop());render()});
+  await expect(page.locator('#attack')).toBeDisabled();
+  await page.evaluate(()=>{addHeroCondition('Rowan','True Sight');render()});
+  await expect(page.locator('#attack')).toBeEnabled();
+  await page.locator('#attack').click();
+  expect(await page.evaluate(()=>heroActionCount('Rowan'))).toBe(original.actions-1);
+  expect(await page.evaluate(()=>g.tiles['0,0'].enemies[0]?.hp||0)).toBeLessThan(original.hp);
+ }finally{await room.close()}
+});
+
 for(const multi of [false,true])test(`${multi?'Two clients':'Solo'}: E019 creates an attackable 5 HP Totem, heals allies, and loses that healing after its destruction`,async({browser},info)=>{
  const room=await setup(browser,{party:['Lyra','Mira'],heroes:{Lyra:{hp:70}},enemies:[{id:'E019'},{id:'E001',patch:{hp:2,conditions:['Rooted','Stunned']}}]},multi);
  try{
