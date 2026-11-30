@@ -123,7 +123,23 @@ function applyPlan(g,en,result,options={}){if(!result)return result;remember(g,e
 function run(g,en,hook,args=[],options={}){if(typeof A[hook]!=='function')return {effects:[],state:clone(en?.enemyState1074||{})};return applyPlan(g,en,A[hook](context(g,en,options),...args),options)}
 function pieceEvent(g,event,hero,options={}){if(typeof A.pieceEvent!=='function')return;const ctx=context(g,null,options),h=typeof hero==='string'?normalHero(g,hero,options):hero;const r=A.pieceEvent(ctx,event,h);for(const e of r?.effects||[])apply(g,e,options)}
 function phaseStart(g,options={}){const s=state(g),token=phaseToken(g);if(s.receipts.phaseStart===token)return false;s.receipts.phaseStart=token;for(const e of [...s.effects])if(e.duration==='phase'&&e.phaseToken!==token)retire(g,e);pieceEvent(g,'phaseStart',null,options);for(const q of all(g))run(g,q.en,'phaseStart',[],options);return true}
-function phaseEnd(g,options={}){const s=state(g),token=phaseToken(g);if(s.receipts.phaseEnd===token)return false;s.receipts.phaseEnd=token;pieceEvent(g,'phaseEnd',null,options);pieceEvent(g,'roundEnd',null,options);for(const q of all(g))run(g,q.en,'phaseEnd',[],options);expire(g,'phaseEnd');expire(g,'roundEnd');return true}
+function phaseEnd(g,options={}){
+ const s=state(g),token=phaseToken(g);
+ if(s.receipts.phaseEnd===token)return false;
+ s.receipts.phaseEnd=token;
+ pieceEvent(g,'phaseEnd',null,options);
+ for(const q of all(g))run(g,q.en,'phaseEnd',[],options);
+ expire(g,'phaseEnd');
+ return true;
+}
+function roundEnd(g,options={}){
+ const receipts=g.enemyRules1074?.receipts,token=phaseToken(g);
+ if(receipts?.phaseEnd!==token||receipts.roundEnd===token)return false;
+ receipts.roundEnd=token;
+ pieceEvent(g,'roundEnd',null,options);
+ expire(g,'roundEnd');
+ return true;
+}
 function activationStart(g,en,options={}){const s=en.enemyState1074??={};s.activationToken=phaseToken(g)+':'+uid(g,en)+':'+(num(s.activationSerial)+1);s.movedThisActivation=0;en.movedThisActivation322=0;expire(g,'activationStart',{sourceUid:uid(g,en),token:s.activationToken});return run(g,en,'activationStart',[],options)}
 function activationEnd(g,en,options={}){const r=run(g,en,'activationEnd',[],options);expire(g,'activationEnd',{sourceUid:uid(g,en),token:en.enemyState1074?.activationToken});return r}
 function heroStart(g,h,options={}){const b=body(g,h);if(!b)return false;const s=state(g),token=options.token??b.statusActivation33627?.start??S.activationToken(g,h);if(s.heroTokens[h]?.start===token)return false;s.heroTokens[h]={start:token};for(const e of [...heroEffects(g,h,'actionLoss')]){b.actions=Math.max(0,num(b.actions)-num(e.amount));retire(g,e)}expire(g,'heroStart',{hero:h,token});pieceEvent(g,'heroActivationStart',h,options);for(const q of all(g))run(g,q.en,'heroActivationStart',[normalHero(g,h,options)],options);reconcileTethers(g);return true}
@@ -218,5 +234,5 @@ function interact(g,h,args={},options={}){
 }
 function encounterEnd(g,options={}){pieceEvent(g,'encounterEnd',null,options);for(const q of all(g,true))run(g,q.en,'encounterEnd',[],options);expire(g,'encounterEnd');removePieces(g,p=>p.duration==='encounter');for(const t of Object.values(g.tiles||{}))t.enemies=(t.enemies||[]).filter(e=>!(e.summoned1074&&e.summonDuration1074==='encounter'));reconcileTethers(g)}
 function preserve(before,next){if(!before||!next||scope(before)!==scope(next))return;if(before.enemyRules1074)next.enemyRules1074=clone(before.enemyRules1074);if(q030Quest(before)&&before.enemyRules1074?.q030){next.campaign.c34Quest??={id:'Q030'};next.campaign.c34Quest.objectives=clone(before.campaign.c34Quest.objectives)}}
-return {version:'10.74',C,A,B,S,M,scope,phaseToken,encounter,enemyId,state,uid,caveEnemyRevealed,all,find,body,pos,key,party,edges,objectives,context,normalHero,normalEnemy,heroEffects,buffs,apply,applyPlan,run,pieceEvent,phaseStart,phaseEnd,activationStart,activationEnd,heroStart,heroEnd,heroMoved,moveCost,moveUnit,enemyArmor,enemyAttackPenalty,attackMods,damageEnemy,volcanicBurst,recover,objectiveArmor,objectiveDamage,objectiveAfterDamage,q030Setup,q030RevealEnemies,q030DamageLock,q030ResolveChoice,q030Pending,interactionOptions,interact,encounterEnd,reconcileTethers,preserve,expire,effectKey};
+return {version:'10.74',C,A,B,S,M,scope,phaseToken,encounter,enemyId,state,uid,caveEnemyRevealed,all,find,body,pos,key,party,edges,objectives,context,normalHero,normalEnemy,heroEffects,buffs,apply,applyPlan,run,pieceEvent,phaseStart,phaseEnd,roundEnd,activationStart,activationEnd,heroStart,heroEnd,heroMoved,moveCost,moveUnit,enemyArmor,enemyAttackPenalty,attackMods,damageEnemy,volcanicBurst,recover,objectiveArmor,objectiveDamage,objectiveAfterDamage,q030Setup,q030RevealEnemies,q030DamageLock,q030ResolveChoice,q030Pending,interactionOptions,interact,encounterEnd,reconcileTethers,preserve,expire,effectKey};
 });

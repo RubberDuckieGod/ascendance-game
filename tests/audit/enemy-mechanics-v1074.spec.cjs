@@ -9,6 +9,50 @@ function firstRoomVolcanicFace(seed){
  return 1+Math.floor(((t^(t>>>14))>>>0)*6/4294967296);
 }
 
+for(const multi of [false,true])test(`${multi?'Room':'Solo'} World phase effects and Round expiry bracket real Quest Progression`,async({browser})=>{
+ const room=await setup(browser,{enemyPieces:[
+  {id:'due-charge',kind:'Charge',key:'0,0',sourceId:'E053',sourceUid:'sapper',ability:'E053.SetCharge',dueRound:3,duration:'encounter'},
+  {id:'round-trail',kind:'BurningTrail',key:'0,0',sourceId:'E061',sourceUid:'trail-maker',ability:'E061.BurningTrail',duration:'round'},
+ ]},multi);
+ try{
+  for(const page of room.pages)await page.evaluate(()=>{
+   enemyAudit1074.roundBoundaries=[];
+   const capture=(stage,game)=>enemyAudit1074.roundBoundaries.push({
+    stage,round:game.round,hp:game.heroRuntimeStates.Mira.hp,actions:game.heroRuntimeStates.Mira.actions,
+    pieces:game.enemyRules1074.pieces.map(piece=>piece.id),
+    expiry:game.enemyRules1074.receipts.roundEnd||null,
+   });
+   const worldEnd=ascEnemyWorld1074.phaseEnd,roundEnd=ascEnemyWorld1074.roundEnd,progression=genericQuestEndWorldPhase;
+   ascEnemyWorld1074.phaseEnd=function(game){const result=worldEnd.apply(this,arguments);capture('World phase end',game);return result};
+   genericQuestEndWorldPhase=function(){const result=progression.apply(this,arguments);capture('Quest Progression',g);return result};
+   ascEnemyWorld1074.roundEnd=function(game){const result=roundEnd.apply(this,arguments);capture('Round end',game);return result};
+  });
+  await finishRound(room);
+  const observations=await Promise.all(room.pages.map(page=>page.evaluate(()=>enemyAudit1074.roundBoundaries)));
+  const workers=observations.map((stages,index)=>({stages,index})).filter(({stages})=>stages.length>0);
+  expect(workers).toHaveLength(1);
+  const {stages,index}=workers[0];
+  expect(stages).toEqual([
+   {stage:'World phase end',round:3,hp:78,actions:3,pieces:['round-trail'],expiry:null},
+   {stage:'Quest Progression',round:3,hp:78,actions:3,pieces:['round-trail'],expiry:null},
+   {stage:'Round end',round:3,hp:78,actions:3,pieces:[],expiry:expect.stringContaining(':round:3:Enemy')},
+  ]);
+  for(const page of room.pages)expect(await page.evaluate(()=>({round:g.round,hp:heroCurrentHp('Mira'),pieces:g.enemyRules1074.pieces,expiry:g.enemyRules1074.receipts.roundEnd}))).toMatchObject({round:4,hp:78,pieces:[],expiry:stages[2].expiry});
+  if(multi){
+   const worker=room.pages[index];
+   const at=await worker.evaluate(()=>{
+    const at=enemyAudit1074.packets.length,result=enemyAudit1074.sent.find(packet=>packet.type==='ROUND_RESOLVE_RESULT');
+    mpSend(result.type,result.data);
+    return at;
+   });
+   await worker.waitForFunction(at=>enemyAudit1074.packets.slice(at).some(packet=>packet.type==='ROUND_RESOLVE_REJECTED'&&/no longer valid/.test(packet.data.reason)),at);
+   const committed=await canonical(worker);
+   expect(committed.heroRuntimeStates.Mira.hp).toBe(78);
+   expect(committed.enemyRules1074.receipts.roundEnd).toBe(stages[2].expiry);
+  }
+ }finally{await room.close()}
+});
+
 test('Solo Enemy Volcanic Burst is separate from Attack damage and skips an Attack canceled before damage',async({browser})=>{
  const room=await setup(browser,{tiles:{'0,0':{id:'L033',name:'Lava Vent'}},enemies:[{id:'E001',patch:{hp:2,armor:99}}]},false);
  try{

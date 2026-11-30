@@ -6,6 +6,40 @@ function fixture(id,quest='Q024'){
  const g={round:1,phase:'Hero Phase',activeHero:'Aldric',partyHeroes:['Aldric','Lyra'],hero:{x:0,y:0},hp:40,maxHp:40,actions:3,conditions:[],lyra:{x:1,y:0,hp:40,maxHp:40,actions:3,conditions:[]},campaign:{currentQuest:quest,instanceId32537:'q024',genericQuest:{id:quest,counters:{wardHp:6,haleStrain:1},flags:{haleStrainRound:1}}},tiles:{'0,0':{id:'L087',name:'Veiled Sanctum',enemies:[enemy],edges:{E:true}},'1,0':{id:'L086',name:'Black Cathedral',enemies:[],edges:{W:true}}}};
  return {g,enemy};
 }
+test('World phase-end resolves due Charges while Round cleanup waits for its separate boundary',()=>{
+ const {g}=fixture('E001','Q003');
+ g.phase='World Phase';
+ const effects=[
+  {id:'charge',type:'piece',kind:'Charge',key:'0,0',sourceId:'E053',sourceUid:'sapper',ability:'E053.SetCharge',dueRound:g.round,duration:'encounter'},
+  {id:'trail',type:'piece',kind:'BurningTrail',key:'0,0',sourceId:'E061',sourceUid:'trail-maker',ability:'E061.BurningTrail',duration:'round'},
+  {type:'buff',targetId:'Aldric',stat:'armor',amount:1,sourceId:'E001',sourceUid:'source',ability:'E001.PhaseBuff',duration:'phase'},
+  {type:'endMovement',targetId:'Aldric',sourceId:'E001',sourceUid:'source',ability:'E001.RoundMovement',duration:'round'},
+ ];
+ for(const effect of effects)W.apply(g,effect);
+ assert.equal(W.roundEnd(g),false);
+ assert.equal(W.phaseEnd(g),true);
+ assert.equal(g.hp,38);
+ assert.deepEqual(W.state(g).pieces.map(piece=>piece.id),['trail']);
+ assert.deepEqual(W.state(g).effects.map(effect=>effect.duration),['round']);
+ assert.equal(W.state(g).receipts.phaseEnd,W.phaseToken(g));
+ assert.equal(W.state(g).receipts.roundEnd,undefined);
+ assert.equal(W.phaseEnd(g),false);
+ assert.equal(g.hp,38);
+
+ const replacement=structuredClone(g);
+ replacement.campaign.day=2;
+ const unchanged=structuredClone(replacement);
+ assert.equal(W.roundEnd(replacement),false);
+ assert.deepEqual(replacement,unchanged);
+
+ const persisted=structuredClone(g);
+ assert.equal(W.roundEnd(persisted),true);
+ assert.equal(W.roundEnd(persisted),false);
+ assert.equal(persisted.hp,38);
+ assert.deepEqual(W.state(persisted).pieces,[]);
+ assert.deepEqual(W.state(persisted).effects,[]);
+ assert.equal(W.state(persisted).receipts.roundEnd,W.phaseToken(persisted));
+});
 test('Volcanic Burst rolls once for a living authored Enemy on Lava Vent, and only a one deals Fire damage',()=>{
  for(const face of [1,2,3,4,5,6]){
   const {g,enemy}=fixture('E001','Q003');
