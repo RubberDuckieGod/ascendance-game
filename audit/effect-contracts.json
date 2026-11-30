@@ -470,6 +470,34 @@
           ]
         }
       ]
+    },
+    {
+      "id": "LT026",
+      "sheet": "Loot Deck",
+      "rules": "Bypass one Locked or simple Trap restriction at your Location without paying its additional Action cost. Then immediately perform the associated Interact or Search without spending an additional Action. Discard.",
+      "clauses": [
+        {
+          "text": "Bypass the acting Hero’s Locked or simple Trap restriction and perform its associated Search or Interact immediately. Both the bypass and follow-up spend zero Actions.",
+          "browser": [
+            "lockpick-1061.spec.cjs :: LT026 uses a legal Simple Trap Interact for free and preserves the set when the action is unavailable",
+            "lockpick-1061.spec.cjs :: LT026 authentic room Simple Trap Interact rejects off-turn use and commits once without an Action",
+            "unsupported-multiplayer.spec.cjs :: LT026 room authority: failed Search preserves item; successful Search unlocks without Actions",
+            "unsupported.spec.cjs :: LT026: unlocks and immediately opens a free Search"
+          ],
+          "native": [
+            "paid Unlock and Interact cost Actions; Lockpick resolves the same interaction free"
+          ]
+        },
+        {
+          "text": "Discard one Lockpick Set only for a legal action. Refuse missing or already-resolved Interact, unavailable Search, invalid actor timing or Status and a repeated request without changing resources.",
+          "browser": [
+            "lockpick-1061.spec.cjs :: LT026 uses a legal Simple Trap Interact for free and preserves the set when the action is unavailable",
+            "lockpick-1061.spec.cjs :: LT026 authentic room Simple Trap Interact rejects off-turn use and commits once without an Action",
+            "unsupported-multiplayer.spec.cjs :: LT026 room authority: failed Search preserves item; successful Search unlocks without Actions",
+            "items.spec.cjs :: LT026: no valid recovery/lock target preserves item and actions"
+          ]
+        }
+      ]
     }
   ]
 }
