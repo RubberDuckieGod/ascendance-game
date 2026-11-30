@@ -4637,13 +4637,16 @@ function professionButtons3252(hero,type){return CORE_PROFESSIONS_325.map(p=>`<b
 function renderDowntimeActivities3252(){
  let el=$('#downtimeActivityStatus');if(!el||!g)return;ensureProfessionState325();ensureDowntimeActivities3252();
  if(!campaignDowntimeActive()){el.innerHTML='<div class="craftNo">Downtime Activities are only available between Quests.</div>';return}
- let earned=downtimeEarned3252();
+ let earned=downtimeEarned3252(),masterworks=g.campaign.masterworksDowntime1061===true;
  let html=!earned?'<div class="craftNo">Downtime Activities are only available between Quest attempts.</div>':'<div class="craftOk">Downtime after a Quest attempt: each Hero may choose one activity.</div>';
  html+='<div style="display:grid;gap:10px;margin-top:10px">';
  for(const h of partyHeroes()){
    let c=downtimeChoice3252(h);html+=`<div class="invCard"><b>${heroDisplayName(h)}</b>`;
    if(c){html+=`<div class="craftReq">Chosen: <b>${c.type}</b>${c.profession?` · ${c.profession}`:''}${c.gained?` · Gained ${c.gained.join(', ')}`:''}</div>`}
-   else if(earned){html+=`<div class="craftReq">Choose one:</div><div class="invActions"><button onclick="chooseDowntimeActivity3252('${h}','Craft')">Craft</button><button onclick="chooseDowntimeActivity3252('${h}','Work')">Work · +${DOWNTIME_WORK_GOLD_3252} Gold</button></div><div class="craftReq"><b>Gather:</b> gain 2 random materials from recipes in a profession at or below your current Tier.</div><div class="invActions">${professionButtons3252(h,'Gather')}</div><div class="craftReq"><b>Research:</b> prepare up to ${DOWNTIME_RESEARCH_DISCOUNT_3252} Gold off your next craft in that profession.</div><div class="invActions">${professionButtons3252(h,'Research')}</div>`}
+   else if(earned){
+    html+=`<div class="craftReq">Choose one:</div><div class="invActions"><button onclick="chooseDowntimeActivity3252('${h}','Craft')">Craft</button><button onclick="chooseDowntimeActivity3252('${h}','Work')">Work · +${DOWNTIME_WORK_GOLD_3252} Gold</button></div>`;
+    if(!masterworks)html+=`<div class="craftReq"><b>Gather:</b> gain 2 random materials from recipes in a profession at or below your current Tier.</div><div class="invActions">${professionButtons3252(h,'Gather')}</div><div class="craftReq"><b>Research:</b> prepare up to ${DOWNTIME_RESEARCH_DISCOUNT_3252} Gold off your next craft in that profession.</div><div class="invActions">${professionButtons3252(h,'Research')}</div>`;
+   }
    html+='</div>';
  }
  html+='</div><div class="muted" style="margin-top:10px">Hero XP is never gained from Downtime. Profession advancement still requires successful crafting at the Hero\'s current profession Tier.</div>';el.innerHTML=html;
@@ -9845,6 +9848,13 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
 <script src="first-visit-catalog-v1061.js"></script>
 <script src="first-visit-rules-v1061.js"></script>
 <script src="first-visit-runtime-v1061.js"></script>
+<script src="masterworks-catalog-1061.js"></script>
+<script src="masterworks-downtime-rules-1061.js"></script>
+<script src="masterworks-research-1061.js"></script>
+<script src="party-stash-rules-1061.js"></script>
+<script src="party-stash-allocation-1061.js"></script>
+<script src="masterworks-salvage-1061.js"></script>
+<script src="masterworks-remembrance-1061.js"></script>
 <script src="/encounter-effects-v1070.js?v=1070"></script>
 <script src="/encounter-effects-runtime-v1070.js?v=1070"></script>
 <script src="/battlefield-support-runtime-v1071.js?v=1071"></script>
@@ -9855,3 +9865,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
 <script src="enemy-world-v1074.js?v=1074"></script>
 <script src="enemy-runtime-v1074.js?v=1074"></script>
 <script src="mobile-v1074.js?v=1074"></script>
+<script src="battlefield-inspector-rules-1061.js"></script>
+<script src="battlefield-inspector-runtime-1061.js"></script>
+<script src="masterworks-remembrance-runtime-1061.js"></script>
+<script src="party-stash-runtime-1061.js"></script>

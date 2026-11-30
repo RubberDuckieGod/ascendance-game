@@ -1,0 +1,172 @@
+// Shared v10.61 preparation receipts and mapped Gathering. Callers supply room authority.
+(function(root,factory){
+ const node=typeof module==='object'&&module.exports;
+ const api=factory(
+  ()=>node?require('./merchant-terrain-rules-33627.js'):root.ascMerchantTerrainRules33627,
+  ()=>node?require('./first-visit-rules-v1061.js'):root.ascFirstVisit1061,
+ );
+ if(node)module.exports=api;
+ else root.ascMasterworksDowntime1061=api;
+})(globalThis,(merchant,firstVisit)=>{
+'use strict';
+
+const preparationKey='masterworksPreparation1061';
+const activities=new Set(['DT01','DT04','DT05','DT09']);
+const sources=[
+ ['GS01','L001','Forest Path','Stonebrook Valley',['LT055','LT056']],
+ ['GS02','L002','Dense Woods','Stonebrook Valley',['LT041','LT042']],
+ ['GS03','L018','Abandoned Mine','Stonebrook Valley',['LT031','LT032','LT034']],
+ ['GS04','L015','Warg Den','Stonebrook Valley',['LT049','LT050']],
+ ['GS05','L056','Briarwood Verge','Crownlands',['LT055','LT056','LT058']],
+ ['GS06','L094','Stonegate Pass','Ironspine Mountains',['LT031','LT032','LT035']],
+ ['GS07','L092','Rune Chapel','Ironspine Mountains',['LT063','LT064']],
+ ['GS08','L127','Lantern Apothecary','Verdant Reach',['LT055','LT056','LT059','LT060']],
+ ['GS09','L211','Ember Wells','Sunscar Expanse',['LT031','LT034','LT035']],
+ ['GS10','L189','Leviathan Chainworks','Storm Coast',['LT031','LT032','LT039']],
+].map(([id,locationId,name,region,materials])=>({id,locationId,name,region,materials}));
+const copy=value=>JSON.parse(JSON.stringify(value));
+const completedAttempt=row=>/^Q\d{3}$/.test(String(row?.quest))&&Number.isSafeInteger(Number(row?.day))&&Number(row.day)>0&&['Completed','Failed','Retreated'].includes(row.outcome);
+
+function previousAttempt(c){
+ if(completedAttempt(c.lastQuestOutcome))return c.lastQuestOutcome;
+ const last=Array.isArray(c.history)?c.history.at(-1):null;
+ return completedAttempt(last)?last:null;
+}
+
+function token(g){
+ const c=g?.campaign||{},last=previousAttempt(c);
+ // Advancing a World Event changes the setup context but does not finish an attempt.
+ return JSON.stringify([
+  c.instanceId32537??null,last?.quest??null,last?Number(last.day):null,last?.outcome??null,
+  Array.isArray(c.history)?c.history.length:0,
+ ]);
+}
+
+function state(g){
+ const activeToken=token(g),stored=g?.campaign?.[preparationKey];
+ const receipts=stored?.token===activeToken&&Array.isArray(stored.receipts)?copy(stored.receipts):[];
+ return {token:activeToken,receipts};
+}
+
+function validatePreparation(g,hero,activity,expectedToken){
+ const c=g?.campaign;
+ if(c?.downtime!==true||c.campaignEnded)return 'This activity is only available in Campaign Downtime.';
+ if(!previousAttempt(c))return 'Finish a Quest attempt before preparing.';
+ const life=c.heroFates?.[hero]?.status;
+ if(!Array.isArray(g.partyHeroes)||!g.partyHeroes.includes(hero)||!(Number(merchant()?.body(g,hero)?.hp)>0)||life==='Downed'||life==='Lost')return 'Choose an eligible surviving Hero.';
+ if(!activities.has(activity))return 'Choose an approved preparation activity.';
+ const prep=state(g);
+ if(expectedToken!==undefined&&expectedToken!==prep.token)return 'This Downtime has changed. Refresh the activity choices.';
+ if(prep.receipts.some(receipt=>receipt.hero===hero))return 'This Hero already completed a preparation activity this Downtime.';
+ if(prep.receipts.some(receipt=>receipt.activity===activity))return 'The party already completed this activity this Downtime.';
+ return null;
+}
+
+function recordPreparation(g,hero,activity,expectedToken,details={}){
+ const error=validatePreparation(g,hero,activity,expectedToken);
+ if(error)return {error};
+ const prep=state(g),receipt={hero,activity,details:copy(details)};
+ prep.receipts.push(receipt);
+ g.campaign[preparationKey]=prep;
+ return {token:prep.token,receipt:copy(receipt)};
+}
+
+function sourceAvailable(g,hero,source,canGatherAt){
+ // A trusted access resolver may authorize regional services away from the board.
+ // A map entry or a revealed tile alone does not authorize a service in Downtime.
+ const c=g.campaign,id=source.locationId,hasResolver=typeof canGatherAt==='function';
+ if(c.serviceAccess?.[id]===false)return false;
+ const authorized=hasResolver?canGatherAt(g,hero,copy(source))===true:c.serviceAccess?.[id]===true;
+ if(!authorized)return false;
+ const entry=Object.entries(g.tiles||{}).find(([,tile])=>tile?.id===source.locationId);
+ if(entry)return entry[1].revealed!==false&&firstVisit()?.serviceAvailable(g,{id,key:entry[0],hero})===true;
+ return hasResolver&&!c.servicesSuspended&&!c.facilityChanges?.[id]?.disabledAll&&![c.disabledServices,c.damagedSites,c.destroyedSites].some(ids=>ids?.includes?.(id));
+}
+
+function countLoot(entry,id){
+ if(typeof entry==='string')return Number(entry===id);
+ if(entry?.id!==id||entry.sealed||entry.scripted||entry.fixed||entry.quest)return 0;
+ const qty=Number(entry.qty??1);
+ return Number.isSafeInteger(qty)&&qty>0?qty:0;
+}
+
+function stock(g){
+ if(g.fixedLootDeck||g.sealedLootDeck||g.scriptedLootDeck)return [];
+ return Array.isArray(g.lootDeck)?g.lootDeck:[];
+}
+
+function availableMaterial(g,hero,id){
+ const item=merchant()?.definition(id,'loot');
+ if(!item||item.quest||item.consumable)return null;
+ const available=stock(g).reduce((sum,entry)=>sum+countLoot(entry,id),0);
+ const inventory=g.inventory?.[hero]||[];
+ if(!Array.isArray(inventory))return null;
+ const owned=inventory.reduce((sum,entry)=>entry?.kind==='loot'&&entry.id===id?sum+Number(entry.qty):sum,0);
+ if(!Number.isSafeInteger(owned)||owned<0)return null;
+ const maxQuantity=Math.min(available,Number(item.stack)-owned);
+ if(!Number.isSafeInteger(maxQuantity)||maxQuantity<1)return null;
+ return {id,name:item.name,rarity:item.rarity,available,maxQuantity};
+}
+function materialOption(g,hero,id){
+ const material=availableMaterial(g,hero,id);
+ if(!material||!['Common','Uncommon'].includes(material.rarity))return null;
+ return {...material,maxQuantity:Math.min(material.maxQuantity,material.rarity==='Common'?2:1)};
+}
+
+function gatherOptions(g,hero,{canGatherAt}={}){
+ if(validatePreparation(g,hero,'DT05'))return [];
+ return sources.filter(source=>sourceAvailable(g,hero,source,canGatherAt)).flatMap(source=>{
+  const materials=source.materials.map(id=>materialOption(g,hero,id)).filter(Boolean);
+  if(!materials.length)return [];
+  return [{sourceId:source.id,locationId:source.locationId,name:source.name,region:source.region,materials}];
+ });
+}
+
+function takeCopies(deck,id,amount){
+ const kept=[];
+ for(const entry of deck){
+  const count=countLoot(entry,id),taken=Math.min(amount,count);
+  if(taken===0)kept.push(entry);
+  else if(taken<count)kept.push({...entry,qty:count-taken});
+  amount-=taken;
+ }
+ return kept;
+}
+function transferMaterial(g,hero,id,quantity){
+ const lootDeck=takeCopies(stock(g),id,quantity);
+ const inventory=copy(g.inventory?.[hero]||[]);
+ const stack=inventory.find(entry=>entry?.kind==='loot'&&entry.id===id&&!entry.quest&&!entry.bound&&!entry.sealed);
+ if(stack)stack.qty=Number(stack.qty)+quantity;
+ else inventory.push({key:'loot:'+id,kind:'loot',id,qty:quantity});
+ return {lootDeck,inventory};
+}
+
+// An authored activity selects the exact eligible material. This pure planner
+// checks shared stock and capacity before that activity commits its transaction.
+function planMaterial(g,hero,id,quantity){
+ const material=availableMaterial(g,hero,id);
+ if(!material||!Number.isSafeInteger(quantity)||quantity<1||quantity>material.maxQuantity)return {error:'Choose a quantity within the available stock and inventory limit.'};
+ return transferMaterial(g,hero,id,quantity);
+}
+
+function gather(g,hero,choice,{canGatherAt}={}){
+ const {token:expectedToken,sourceId,materialId,quantity}=choice||{};
+ if(typeof expectedToken!=='string')return {error:'Choose this activity from the current Downtime.'};
+ const invalid=validatePreparation(g,hero,'DT05',expectedToken);
+ if(invalid)return {error:invalid};
+ const source=sources.find(row=>row.id===sourceId);
+ if(!source||!sourceAvailable(g,hero,source,canGatherAt))return {error:'This gathering source is unavailable.'};
+ if(!source.materials.includes(materialId))return {error:'Choose a material listed for this source.'};
+ const material=materialOption(g,hero,materialId);
+ if(!material||!Number.isSafeInteger(quantity)||quantity<1||quantity>material.maxQuantity)return {error:'Choose a quantity within the available stock and inventory limit.'};
+
+ const {lootDeck,inventory}=transferMaterial(g,hero,materialId,quantity);
+ const result=recordPreparation(g,hero,'DT05',expectedToken,{sourceId,materialId,quantity});
+ if(result.error)return result;
+ g.lootDeck=lootDeck;
+ g.inventory={...g.inventory,[hero]:inventory};
+ return {...result,sourceId,materialId,quantity};
+}
+
+return {preparationKey,token,state,validatePreparation,recordPreparation,gatherOptions,gather,planMaterial};
+});

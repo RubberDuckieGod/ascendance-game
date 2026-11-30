@@ -50,14 +50,16 @@ function openMore(){
  const body=by('phoneMoreBody1074');body.replaceChildren();
  const groups=[['Hero Actions',controls()],['Quest Actions',[...by('questObjectivePanel')?.querySelectorAll('button')||[]].filter(visibleControl)]];
  for(const [title,buttons]of groups){if(!buttons.length)continue;const heading=document.createElement('h3');heading.textContent=title;body.append(heading);const list=document.createElement('div');list.className='phoneMoreButtons1074';for(const original of buttons){const b=document.createElement('button'),resolve=currentControl(original);b.textContent=original.textContent.trim();b.disabled=!!original.disabled||!!viewedHero;b.title=original.title;b.onclick=()=>{const current=resolve();if(!current||current.disabled||viewedHero)return;closeMore();current.click();schedule()};list.append(b)}body.append(list)}
- const tools=document.createElement('div');tools.className='phoneMoreButtons1074';for(const [label,fn]of [['Inventory',()=>openInventoryScreen('inventory')],['Hero abilities',()=>window.ascMobile3361?.openDrawer?.('hero')],['Sound Settings',()=>window.ascendanceAudio33617?.showSettings?.()],...(window.ascPartyChat1078?.available?.()?[['Party Chat',()=>window.ascPartyChat1078.open()]]:[])]){const b=document.createElement('button');b.textContent=label;b.onclick=()=>{closeMore();fn()};tools.append(b)}body.append(tools);showMore();
+ const tools=document.createElement('div');tools.className='phoneMoreButtons1074';for(const [label,fn]of [['Inventory',()=>openInventoryScreen('inventory')],...(window.ascMasterworksRemembranceUI1061?.available?.()?[['Hall of Remembrance',()=>window.ascMasterworksRemembranceUI1061.open()]]:[]),['Hero abilities',()=>window.ascMobile3361?.openDrawer?.('hero')],['Sound Settings',()=>window.ascendanceAudio33617?.showSettings?.()],...(window.ascPartyChat1078?.available?.()?[['Party Chat',()=>window.ascPartyChat1078.open()]]:[])]){const b=document.createElement('button');b.textContent=label;b.onclick=()=>{closeMore();fn()};tools.append(b)}body.append(tools);showMore();
 }
 function showMore(){by('phoneMore1074').classList.remove('hidden');flag(document.body,'ascPhoneSheet1074',true);by('phoneMoreClose1074').focus({preventScroll:true})}
 function closeMore(){by('phoneMore1074')?.classList.add('hidden');flag(document.body,'ascPhoneSheet1074',false);if(moreOpener?.isConnected)moreOpener.focus({preventScroll:true});moreOpener=null}
 function openLocation(){
  const h=viewedHero||player(),t=game()?.tiles?.[tileKey(point(h))];if(!t)return;moreOpener=document.activeElement;text(by('phoneMoreTitle1074'),t.name||'Location');
  const rules=[['Terrain',t.terrain||t.type||'—'],['Special rules',t.special||'None.'],['First reveal',t.reveal||'None.'],['Ongoing effect',t.ongoing||'None.']];
- html(by('phoneMoreBody1074'),rules.map(([label,value])=>`<section class="phoneLocationRule1074"><h3>${label}</h3><p>${esc(value)}</p></section>`).join(''));showMore();
+ const body=by('phoneMoreBody1074');
+ html(body,rules.map(([label,value])=>`<section class="phoneLocationRule1074"><h3>${label}</h3><p>${esc(value)}</p></section>`).join(''));
+ window.ascBattlefieldInspector1061?.renderPhoneDetails(body,h);showMore();
 }
 function setView(next){view=next;closeMore();render();if(next==='map')requestAnimationFrame(()=>centerMap())}
 function openMap(){setView('map')}
@@ -126,7 +128,7 @@ function render(){
  text(by('phoneLocation1074'),t.name||'Current Location');text(by('phoneTerrain1074'),[t.terrain||t.type,'CURRENT LOCATION'].filter(Boolean).join(' · '));
  text(by('phoneLocationSub1074'),'Here: '+roster().filter(who=>tileKey(point(who))===tileKey(point(h))).join(' · '));
  text(by('phoneQuestName1074'),game().campaign?.currentQuest||'Objectives');by('phoneQuest1074').title=by('questTitle')?.textContent||'Quest and objectives';
- renderTurn();miniMap(h);renderEnemies(t);renderParty();
+ renderTurn();miniMap(h);renderEnemies(t);renderParty();window.ascBattlefieldInspector1061?.renderPhone(h);
  const dock=by('ascMobileDock3361'),map=dock?.querySelector('[data-pane="map"]');if(map){map.innerHTML='<span aria-hidden="true">◆</span><br>Location';map.setAttribute('aria-label','Current Location');map.onclick=()=>{viewedHero=null;window.ascMobile3367?.close?.();window.ascMobile3361?.closeDrawers?.();setView('battle')}}
 }
 function install(){

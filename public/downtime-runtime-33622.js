@@ -2,9 +2,15 @@
 (()=>{
 'use strict';
 const requests=new Map();
+const selections=new Map();
 let sequence=0,roomKey='',lastSequence=-1,installed=false,receiveBefore=null;
 const G=()=>typeof g==='undefined'?null:g;
 const R=()=>window.ascDowntimeRules33622;
+const preparation=()=>window.ascMasterworksDowntime1061;
+const research=()=>window.ascMasterworksResearch1061;
+const salvage=()=>window.ascMasterworksSalvage1061;
+const preparationEnabled=()=>G()?.campaign?.masterworksDowntime1061===true&&!!preparation()&&!!research();
+const preparationNames={DT01:'Reconnaissance',DT04:'Research',DT05:'Gathering',DT09:'Salvaging'};
 const clone=value=>JSON.parse(JSON.stringify(value));
 // mpMode defaults to 'remote' even in a new solo adventure. A room is the
 // session discriminator: explicit disconnect clears it, unexpected socket close
@@ -29,7 +35,7 @@ function finish(entry,result,announceResult=true){
 function resetRoom(){
  const next=remoteMode()?currentRoom():'';
  if(next===roomKey)return;
- roomKey=next;lastSequence=-1;
+ roomKey=next;lastSequence=-1;selections.clear();
  for(const entry of [...requests.values()])finish(entry,{error:'The active game changed.'},false);
 }
 function announce(hero,type,profession,result={}){
@@ -44,6 +50,19 @@ function announce(hero,type,profession,result={}){
  }else if(type==='Research'){
   if(typeof log==='function')log(`DOWNTIME: ${hero} researches ${profession}. Next ${profession} craft receives up to 25 Gold discount.`);
   notice(`${name(hero)} researched ${profession}`,`Next ${profession} craft: up to 25 Gold discount.`);
+ }else if(type==='DT05'){
+  const material=window.ascMerchantTerrainRules33627?.definition(result.materialId,'loot')?.name||result.materialId;
+  const message=`Gained ${result.quantity} × ${material}.`;
+  if(typeof log==='function')log(`DOWNTIME: ${hero} gathers. ${message}`);
+  notice(`${name(hero)} gathered materials`,message);
+ }else if(type==='DT04'){
+  const recipe=window.ascMasterworksCatalog1061?.recipes.find(row=>row.id===result.recipeId)?.name||result.blueprintId;
+  if(typeof log==='function')log(`DOWNTIME: ${hero} spends 1 Lore to learn ${recipe}.`);
+  notice('Blueprint learned',recipe);
+ }else if(type==='DT09'){
+  const message=`Returned ${result.itemName||result.itemId} and recovered ${result.quantity} × ${result.materialName||result.materialId}.`;
+  if(typeof log==='function')log(`DOWNTIME: ${hero} salvages equipment. ${message}`);
+  notice('Equipment salvaged',message);
  }else if(type==='Craft'){
   if(typeof log==='function')log(`DOWNTIME: ${hero} chooses Craft. Downtime crafting is enabled for this Hero.`);
   notice(`${name(hero)} chose Craft`,'Crafting is enabled for this Downtime. Profession progress still comes only from successful crafts.');
@@ -71,19 +90,40 @@ function applyCanonical(packet){
   if(state.craftedSpecials!==undefined)game.craftedSpecials=clone(state.craftedSpecials);
   if(state.mastery!==undefined)game.campaign.professionMastery3280=clone(state.mastery);
   if(state.repPerks!==undefined)game.campaign.repPerks3360=clone(state.repPerks);
+  if(state.preparation!==undefined&&preparation())game.campaign[preparation().preparationKey]=clone(state.preparation);
+  if(Array.isArray(state.knownBlueprints))game.campaign.knownBlueprints=clone(state.knownBlueprints);
   if(resource?.resources)receiveBefore.call(window,{type:'RESOURCE_STATE',room:currentRoom(),from:'SERVER',data:resource});
   window.ascResourceLedger33621?.rebase?.();
  }finally{window.ascApplyingRoom33621=applyingBefore}
  return true;
 }
+function preparationResult(state,entry){
+ const prep=state?.preparation;
+ if(prep?.token!==entry.token)return null;
+ // Salvage locators carry a specific copy and resource revision. Only the
+ // persisted command receipt can prove that exact locator was accepted.
+ if(entry.type==='DT09')return null;
+ return prep.receipts?.find(({hero,activity,details})=>hero===entry.hero&&activity===entry.type&&(activity==='DT05'
+  ?details?.sourceId===entry.sourceId&&details?.materialId===entry.materialId&&details?.quantity===entry.quantity
+  :details?.blueprintId===entry.blueprintId))?.details||null;
+}
 function reconcileTimedOut(state,confirmed=false,receipts={}){
  if(!state)return;
  for(const entry of [...requests.values()]){
   if(!entry.timedOut)continue;
-  if(entry.op==='CRAFT_RECIPE'){
+  if(['CRAFT_RECIPE','EPITAPH','STASH_ALLOCATE'].includes(entry.op)){
    const result=receipts[entry.id]?.result;
    if(result)finish(entry,result);
-   else if(confirmed)finish(entry,{error:'No craft was committed. Try crafting again.'});
+   else if(confirmed){
+    const messages={CRAFT_RECIPE:'No craft was committed. Try crafting again.',EPITAPH:'No epitaph edit was committed. Try again.',STASH_ALLOCATE:'No Stash transfer was committed. Try again.'};
+    finish(entry,{error:messages[entry.op]});
+   }
+   continue;
+  }
+  if(entry.op==='PREPARATION'){
+   const result=receipts[entry.id]?.result||preparationResult(state,entry);
+   if(result)finish(entry,result);
+   else if(confirmed)finish(entry,{error:'No preparation was committed. Choose an activity again.'});
    continue;
   }
   const row=state.token===entry.token?state.activities?.[entry.hero]:null;
@@ -92,7 +132,8 @@ function reconcileTimedOut(state,confirmed=false,receipts={}){
  }
 }
 function request(hero,type,profession='',extra={}){
- const token=R().token(G()),id=`DOWNTIME-${Date.now().toString(36)}-${(++sequence).toString(36)}-${Math.random().toString(36).slice(2,8)}`;
+ const token=['PREPARATION','EPITAPH','STASH_ALLOCATE'].includes(extra.op)?extra.token:R().token(G());
+ const id=`DOWNTIME-${Date.now().toString(36)}-${(++sequence).toString(36)}-${Math.random().toString(36).slice(2,8)}`;
  return new Promise(resolve=>{
   const entry={id,hero,type,profession,token,...extra,resolve,timedOut:false};
   requests.set(id,entry);
@@ -109,6 +150,7 @@ function request(hero,type,profession='',extra={}){
 async function choose(hero,type,profession=''){
  resetRoom();
  if(!R()||!G())return fail('Activities are still loading. Try again.');
+ if(preparationEnabled()&&['Gather','Research'].includes(type))return fail('Choose an available source or blueprint in the preparation activities.');
  if(typeof mpCanControl==='function'&&!mpCanControl(hero))return fail('Choose an activity for your own Hero.');
  if([...requests.values()].some(entry=>entry.hero===hero))return {pending:true};
  if(remoteMode()){
@@ -122,6 +164,44 @@ async function choose(hero,type,profession=''){
  announce(hero,type,profession,result);redraw();
  if(typeof mpScheduleState==='function')mpScheduleState();
  return result;
+}
+async function prepare(hero,type,{token,sourceId,materialId,quantity,blueprintId,itemRef}={}){
+ resetRoom();
+ if(!preparationEnabled()||!['DT05','DT04','DT09'].includes(type)||type==='DT09'&&!salvage())return fail('This preparation activity is unavailable.');
+ if(typeof mpCanControl==='function'&&!mpCanControl(hero))return fail('Choose a preparation activity for your own Hero.');
+ if([...requests.values()].some(entry=>entry.hero===hero))return {pending:true};
+ if(remoteMode()&&!connected())return fail('Reconnect to the party before preparing.');
+ if(typeof token!=='string')return fail('Choose an activity from the current Downtime.');
+ const error=preparation().validatePreparation(G(),hero,type,token);
+ if(error)return fail(error);
+ const choice=type==='DT05'?{token,sourceId,materialId,quantity}:type==='DT04'?{token,blueprintId}:{token,itemRef};
+ if(remoteMode())return request(hero,type,'',{op:'PREPARATION',...choice});
+ const result=type==='DT05'?preparation().gather(G(),hero,choice):type==='DT04'?research().research(G(),hero,choice):salvage().salvage(G(),hero,choice);
+ if(result.error)return fail(result.error);
+ announce(hero,type,'',result);redraw();
+ if(typeof mpScheduleState==='function')mpScheduleState();
+ return result;
+}
+async function requestEpitaph(hero,{token,receiptKey,text}={}){
+ resetRoom();
+ const game=G();
+ if(!preparationEnabled()||game.campaign.downtime!==true)return fail('Edit the epitaph during Campaign Downtime.');
+ if(typeof mpCanControl==='function'&&!mpCanControl(hero))return fail('Choose your own Hero to edit the epitaph.');
+ if(!connected())return fail('Reconnect to the party before editing the epitaph.');
+ if([...requests.values()].some(entry=>entry.hero===hero))return {pending:true};
+ if(typeof token!=='string'||token!==preparation().token(game))return fail('This Downtime has changed. Refresh the Hall of Remembrance.');
+ if(typeof receiptKey!=='string'||typeof text!=='string')return fail('Choose a memorial and enter an epitaph.');
+ return request(hero,'DT12','',{op:'EPITAPH',token,receiptKey,text});
+}
+async function requestStashAllocation(hero,{token,stashId,quantity}={}){
+ resetRoom();
+ const game=G();
+ if(!preparationEnabled()||game.campaign.downtime!==true)return fail('Allocate Stash items during Campaign Downtime.');
+ if(typeof mpCanControl==='function'&&!mpCanControl(hero))return fail('Allocate items to your own Hero.');
+ if(!connected())return fail('Reconnect to the party before allocating an item.');
+ if([...requests.values()].some(entry=>entry.hero===hero))return {pending:true};
+ if(token!==preparation().token(game))return fail('This Downtime has changed. Refresh the Party Stash.');
+ return request(hero,'STASH','',{op:'STASH_ALLOCATE',token,stashId,quantity});
 }
 async function craft(recipeId){
  resetRoom();
@@ -139,6 +219,99 @@ async function craft(recipeId){
  if(typeof mpScheduleState==='function')mpScheduleState();
  return result;
 }
+function preparationGroup(title){
+ const group=document.createElement('fieldset'),label=document.createElement('legend');
+ label.textContent=title;group.style.minWidth='0';group.append(label);
+ return group;
+}
+function selectControl(group,name,disabled){
+ const label=document.createElement('label'),select=document.createElement('select');
+ label.textContent=name+' ';select.setAttribute('aria-label',name);select.style.maxWidth='100%';select.disabled=disabled;
+ label.append(select);group.append(label);
+ return select;
+}
+function option(select,value,label){
+ const row=document.createElement('option');row.value=value;row.textContent=label;select.append(row);
+}
+function activityMessage(group,reason){
+ const message=document.createElement('div');message.className='craftReq';message.textContent=reason;group.append(message);
+}
+function activityButton(group,label,disabled,action){
+ const button=document.createElement('button');button.type='button';button.textContent=label;button.disabled=disabled;button.onclick=action;group.append(button);
+ return button;
+}
+function renderGathering(container,hero,selection,disabled){
+ const group=preparationGroup('Gathering');container.append(group);
+ const sources=preparation().gatherOptions(G(),hero);
+ if(!sources.length){activityMessage(group,preparation().validatePreparation(G(),hero,'DT05')||'No accessible source has materials available.');return}
+
+ const material=selectControl(group,'Material and source',disabled),quantity=selectControl(group,'Quantity',disabled);
+ const options=new Map();
+ for(const source of sources){
+  const location=document.createElement('optgroup');location.label=source.name;material.append(location);
+  for(const row of source.materials){
+   const key=source.sourceId+':'+row.id;
+   options.set(key,{...row,sourceId:source.sourceId});
+   option(location,key,`${row.name} · ${row.rarity} · ${row.available} available`);
+  }
+ }
+ if(options.has(selection.material))material.value=selection.material;
+ const button=activityButton(group,'Gather',disabled,()=>{
+  const row=options.get(material.value);
+  return prepare(hero,'DT05',{token:selection.token,sourceId:row.sourceId,materialId:row.id,quantity:Number(quantity.value)});
+ });
+ function refreshQuantity(){
+  const row=options.get(material.value),chosen=selection.material===material.value?selection.quantity:row.maxQuantity;
+  selection.material=material.value;
+  quantity.replaceChildren();
+  for(let count=1;count<=row.maxQuantity;count++)option(quantity,String(count),String(count));
+  quantity.value=String(Math.min(chosen||row.maxQuantity,row.maxQuantity));
+  selection.quantity=Number(quantity.value);button.textContent=`Gather ${quantity.value} × ${row.name}`;
+ }
+ material.onchange=refreshQuantity;
+ quantity.onchange=()=>{selection.quantity=Number(quantity.value);button.textContent=`Gather ${quantity.value} × ${options.get(material.value).name}`};
+ refreshQuantity();
+}
+function renderResearch(container,hero,selection,disabled){
+ const group=preparationGroup('Research');container.append(group);
+ const offers=research().available(G(),hero);
+ if(!offers.length){
+  const error=preparation().validatePreparation(G(),hero,'DT04');
+  const lore=window.ascPartyResources1058?.balances(G()).lore||0;
+  activityMessage(group,error||(lore<1?'Research requires 1 Lore.':'No new blueprint is available at the current hub.'));
+  return;
+ }
+ const blueprint=selectControl(group,'Blueprint',disabled);
+ for(const offer of offers)option(blueprint,offer.id,`${offer.name} · ${offer.profession} Tier ${offer.tier}`);
+ if(offers.some(offer=>offer.id===selection.blueprint))blueprint.value=selection.blueprint;
+ blueprint.onchange=()=>{selection.blueprint=blueprint.value};
+ activityButton(group,'Research · 1 Lore',disabled,()=>prepare(hero,'DT04',{token:selection.token,blueprintId:blueprint.value}));
+}
+function renderSalvaging(container,hero,selection,disabled){
+ if(!salvage())return;
+ const group=preparationGroup('Salvaging');container.append(group);
+ const context=remoteMode()?{resourceSequence:window.ascendance3312?.().resourceSeq}:{};
+ const options=salvage().options(G(),hero,context);
+ if(!options.length){activityMessage(group,preparation().validatePreparation(G(),hero,'DT09')||'No eligible equipment and material copy are available.');return}
+ const item=selectControl(group,'Equipment to salvage',disabled);
+ for(const row of options)option(item,row.itemRef,`${row.itemName} · ${row.source==='stash'?'Party Stash':'Inventory'} → ${row.quantity} × ${row.materialName}`);
+ if(options.some(row=>row.itemRef===selection.itemRef))item.value=selection.itemRef;
+ item.onchange=()=>{selection.itemRef=item.value};
+ activityButton(group,'Salvage equipment',disabled,()=>prepare(hero,'DT09',{token:selection.token,itemRef:item.value}));
+}
+function renderPreparation(card,hero,allowed,disabled){
+ card.querySelector?.('[data-masterworks-preparation]')?.remove();
+ if(!preparationEnabled()||G()?.campaign?.downtime!==true)return;
+ const container=document.createElement('div');container.dataset.masterworksPreparation='1';card.appendChild(container);
+ const state=preparation().state(G()),receipt=state.receipts.find(row=>row.hero===hero);
+ if(receipt){activityMessage(container,`Preparation completed: ${preparationNames[receipt.activity]||receipt.activity}.`);return}
+ if(!allowed){activityMessage(container,'This Hero’s player chooses their preparation.');return}
+ let selection=selections.get(hero);
+ if(selection?.token!==state.token){selection={token:state.token};selections.set(hero,selection)}
+ renderGathering(container,hero,selection,disabled);
+ renderResearch(container,hero,selection,disabled);
+ renderSalvaging(container,hero,selection,disabled);
+}
 function renderPending(){
  resetRoom();
  const panel=document.getElementById('downtimeActivityStatus');
@@ -153,7 +326,9 @@ function renderPending(){
   if(!hero)return;
   card.dataset.downtimeHero33622=hero;
   const allowed=typeof mpCanControl!=='function'||mpCanControl(hero);
-  for(const button of card.querySelectorAll('button'))button.disabled=!allowed||!!entry||(remoteMode()&&!connected());
+  const disabled=!allowed||!!entry||(remoteMode()&&!connected());
+  for(const button of card.querySelectorAll('button'))button.disabled=disabled;
+  renderPreparation(card,hero,allowed,disabled);
   if(entry){
    const status=document.createElement('div');status.className='craftReq';status.dataset.downtimePending33622=entry.id;
    status.textContent=entry.timedOut?'Confirming with the party…':entry.op==='CRAFT_RECIPE'?'Crafting…':'Choosing activity…';
@@ -171,7 +346,15 @@ function install(){
   if(message?.room===currentRoom()&&['DOWNTIME_COMMAND_ACK','DOWNTIME_COMMAND_REJECTED','DOWNTIME_STATE'].includes(message.type)){
    const packet=message.data||{};applyCanonical(packet);
    const entry=requests.get(String(packet.id||''));
-   if(entry)finish(entry,message.type==='DOWNTIME_COMMAND_REJECTED'?{error:packet.reason||'The activity was refused.'}:packet.result||(entry.op==='CRAFT_RECIPE'?{error:'Reconnect to confirm the crafting result.'}:{activity:packet.downtime?.activities?.[entry.hero]}));
+   if(entry){
+    if(message.type==='DOWNTIME_COMMAND_REJECTED')finish(entry,{error:packet.reason||'The activity was refused.'});
+    else if(packet.result)finish(entry,packet.result);
+    else if(entry.op==='PREPARATION')finish(entry,preparationResult(packet.downtime,entry)||{error:'Reconnect to confirm the preparation result.'});
+    else if(entry.op==='EPITAPH')finish(entry,{error:'Reconnect to confirm the epitaph edit.'});
+    else if(entry.op==='STASH_ALLOCATE')finish(entry,{error:'Reconnect to confirm the Stash transfer.'});
+    else if(entry.op==='CRAFT_RECIPE')finish(entry,{error:'Reconnect to confirm the crafting result.'});
+    else finish(entry,{activity:packet.downtime?.activities?.[entry.hero]});
+   }
    else reconcileTimedOut(packet.downtime);
    redraw();return;
   }
@@ -190,7 +373,7 @@ function install(){
    const game=message.data?.game||message.data?.state?.game;
    if(game?.campaign){
     const campaign=game.campaign;
-    reconcileTimedOut({token:campaign.downtimeActivityToken3252,activities:campaign.downtimeActivities3252||{}},true,game.downtimeAuthority33622?.commands||{});
+    reconcileTimedOut({token:campaign.downtimeActivityToken3252,activities:campaign.downtimeActivities3252||{},preparation:preparation()?.state(game)},true,game.downtimeAuthority33622?.commands||{});
    }
    renderPending();
   }
@@ -207,7 +390,7 @@ function install(){
   const error=state.error||(pending?'Wait for your current Downtime activity to finish.':remoteMode()&&!connected()?'Reconnect to the party before crafting.':typeof mpCanControl==='function'&&!mpCanControl(hero)?'Craft with your own Hero.':null);
   return {ok:!error,reasons:error?[error]:[],researchDiscount3252:state.researchDiscount||0,downtimeCraft33622:state};
  };
- window.ascDowntime33622={choose,craft,pending:()=>[...requests.values()].map(({id,hero,type,profession,token,timedOut,op,recipeId})=>({id,hero,type,profession,token,timedOut,op,recipeId})),version:'3.36.22'};
+ window.ascDowntime33622={choose,craft,prepare,preparationEnabled,requestEpitaph,requestStashAllocation,pending:()=>[...requests.values()].map(({id,hero,type,profession,token,timedOut,op,recipeId})=>({id,hero,type,profession,token,timedOut,op,recipeId})),version:'3.36.22'};
  renderPending();
 }
 install();
