@@ -185,25 +185,38 @@ test('authored Reconnaissance source matches both production early Quest builder
  }finally{await context.close();await server.close()}
 });
 
-test('Masterworks solo Reconnaissance previews and applies the reserved swap to the next Quest',async({browser})=>{
+test('Masterworks solo Reconnaissance previews and applies the reserved swap to the next Quest',async({browser},info)=>{
  const server=await isolatedServer(),context=await browser.newContext();
+ let page,stage='opening isolated room';
+ const mark=name=>{stage=name;console.log('[solo-recon] '+name)};
  try{
-  const page=await context.newPage();await load(page,server);await reconFixture(page);
+  page=await context.newPage();await load(page,server);await reconFixture(page);
+  mark('inspect Q003');
   const panel=reconPanel(page);
-  await panel.getByRole('button',{name:'Inspect Q003'}).click();
+  await panel.getByRole('button',{name:'Inspect Q003'}).click({timeout:7000});
   await expect(panel).toContainText('Private preview for Q003');
   const offer=await page.evaluate(()=>g.campaign[ascMasterworksRecon1061.key]);
+  mark('attempt to begin before order confirmation');
   await beginAfterNarrative(page,'Q003');
   expect(await page.evaluate(()=>g.campaign.downtime)).toBe(true);
-  await panel.getByRole('button',{name:'Swap order'}).click();
+  mark('confirm swap');
+  await panel.getByRole('button',{name:'Swap order'}).click({timeout:7000});
   await expect(panel).toContainText('Location order confirmed.');
+  mark('begin after order confirmation');
   await beginAfterNarrative(page,'Q003');
   await expect(panel).toBeHidden();
+  mark('verify exact consumed pool');
   const actual=await page.evaluate(()=>({quest:g.campaign.currentQuest,pool:g.pool.map(tile=>tile.id),consumed:g.campaign[ascMasterworksRecon1061.key].consumed}));
   const expected=offer.privateSetup.pool.map(tile=>tile.id),[i,j]=offer.indices;
   [expected[i],expected[j]]=[expected[j],expected[i]];
   expect(actual).toEqual({quest:'Q003',pool:expected,consumed:true});
- }finally{await context.close();await server.close()}
+ }catch(error){
+  console.error('[solo-recon] failed during '+stage+': '+error.message);
+  if(page&&!page.isClosed()){
+   try{await info.attach('solo-recon-failure',{body:await page.screenshot({timeout:1500}),contentType:'image/png'})}catch(_){}
+  }
+  throw error;
+ }finally{try{await context.close()}finally{await server.close()}}
 });
 
 test('Masterworks room shows its remote Reconnaissance only to the authenticated player',async({browser})=>{
