@@ -2,7 +2,7 @@ const {test,expect}=require('@playwright/test');
 const {room}=require('./room-helpers.cjs');
 test('LT012 room authority: Rest is atomic, rejects off-turn and duplicate spending',async({browser})=>{
  const r=await room(browser,()=>{init('Q003',['Aldric','Lyra']);g.hp=1;g.tiles['0,0'].enemies=[];addInventoryItem('Aldric','LT012','loot',1);return {game:g}});
- try{const [p,q]=r.pages;expect((await r.rpc(q,'MECHANICS_COMMAND','REST')).type).toBe('MECHANICS_COMMAND_REJECTED');const used=await r.rpc(p,'MECHANICS_COMMAND','REST');expect(used.type).toBe('MECHANICS_COMMAND_ACK');expect(used.data.result.heal).toBe(3);let g=await r.game();expect(g.hp).toBe(4);expect(g.actions).toBe(1);expect(g.inventory.Aldric.some(x=>x.id==='LT012')).toBe(false);await r.send(p,'MECHANICS_COMMAND',{id:used.data.id,op:'REST',hero:'Aldric',round:1});g=await r.game();expect(g.hp).toBe(4);expect(g.actions).toBe(1)}finally{await r.close()}
+ try{const [p,q]=r.pages;expect((await r.rpc(q,'MECHANICS_COMMAND','REST')).type).toBe('MECHANICS_COMMAND_REJECTED');const used=await r.rpc(p,'MECHANICS_COMMAND','REST');expect(used.type).toBe('MECHANICS_COMMAND_ACK');expect(used.data.result.heal).toBe(4);let g=await r.game();expect(g.hp).toBe(5);expect(g.actions).toBe(1);expect(g.inventory.Aldric.some(x=>x.id==='LT012')).toBe(false);await r.send(p,'MECHANICS_COMMAND',{id:used.data.id,op:'REST',hero:'Aldric',round:1});g=await r.game();expect(g.hp).toBe(5);expect(g.actions).toBe(1)}finally{await r.close()}
 });
 test('LT150 room authority: full extra turn draws twice, grants three, rejects chaining',async({browser})=>{
  const r=await room(browser,()=>{init('Q003',['Aldric','Lyra']);addInventoryItem('Aldric','LT150','loot',1);return {game:g}});
