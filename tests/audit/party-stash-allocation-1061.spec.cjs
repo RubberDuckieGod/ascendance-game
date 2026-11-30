@@ -42,8 +42,8 @@ async function load(page, server) {
  await page.waitForFunction(() => window.ascPartyStashUI1061 && window.ascPartyStashAllocation1061);
 }
 
-async function fixture(page, downtime) {
- return page.evaluate(downtime => {
+async function fixture(page, downtime, enhanced = false) {
+ return page.evaluate(({downtime, enhanced}) => {
   init('Q027', ['Aldric', 'Lyra', 'Rowan']);
   g.campaign.instanceId32537 = 'stash-allocation-fixture';
   g.campaign.masterworksDowntime1061 = true;
@@ -58,6 +58,14 @@ async function fixture(page, downtime) {
    g.lootDeck.splice(copy, 1);
   }
   g.inventory.Rowan.push({kind: 'loot', id: 'LT031', key: 'loot:LT031', qty: 2});
+  if (enhanced) {
+   const index = g.equipmentDecks.Common.indexOf('EQ086');
+   if (index < 0) throw Error('The fixture requires an available Chain Shirt.');
+   g.equipmentDecks.Common.splice(index, 1);
+   if (g.equipped.Rowan.Armor) addInventoryItem('Rowan', g.equipped.Rowan.Armor, 'equipment');
+   g.equipped.Rowan.Armor = 'EQ086';
+   ascEquipmentInstances1061.storeEquipped(g, 'Rowan', 'Armor', 0, exactCopy());
+  }
   const result = ascPartyStash1061.recover(g, 'Rowan', {deathReceiptId: 'rowan-027-stash', defeatResolved: true,
    definition: (kind, id) => ascMerchantTerrainRules33627.definition(id, kind)});
   if (result.error) throw Error(result.error);
@@ -72,7 +80,11 @@ async function fixture(page, downtime) {
   save.adventureStarted32723 = true;
   save.game.adventureStarted32723 = true;
   return save;
- }, downtime);
+  function exactCopy() {
+   return {key: 'equipment:EQ086', kind: 'equipment', id: 'EQ086', qty: 1, instanceId: 'rowan-chain-shirt',
+    attachment: {id: 'XR017', receipts: {'quest:Q027:attempt:1': 'round:2'}}};
+  }
+ }, {downtime, enhanced});
 }
 
 async function join(page, code, hero) {
@@ -177,5 +189,53 @@ test('Party Stash shares one conserved allocation across two clients, persistenc
   const reopened = fresh.getByRole('dialog', {name: 'Party Stash'});
   await expect(reopened).toBeVisible();
   await expect(oreCard(reopened)).toHaveCount(0);
+ } finally {await Promise.all(contexts.map(context => context.close())); await server.close();}
+});
+
+test('a recovered enhanced copy can be equipped and unequipped exactly in an authoritative room', async ({browser}) => {
+ test.setTimeout(75000);
+ const server = await isolatedServer();
+ const contexts = await Promise.all([browser.newContext(), browser.newContext()]);
+ const code = `STASHEQ${Date.now()}`;
+ const roomFile = path.join(server.dir, code + '.json');
+ const stored = async () => JSON.parse(await fs.readFile(roomFile, 'utf8')).state.game;
+ const clientCopy = page => page.evaluate(() => g.equippedInstances1061?.Aldric?.Armor ?? null);
+ try {
+  const [a, b] = await Promise.all(contexts.map(context => context.newPage()));
+  await Promise.all([load(a, server), load(b, server)]);
+  const save = await fixture(a, true, true);
+  const recovered = save.game.campaign.partyStash1061.items.find(entry => entry.item.instanceId === 'rowan-chain-shirt');
+  expect(recovered.origin).toEqual({area: 'equipment', slot: 'Armor', index: 0});
+  await fs.writeFile(roomFile, JSON.stringify({room: code, state: save}));
+  await join(a, code, 'Aldric');
+  await join(b, code, 'Lyra');
+  const originalArmor = await a.evaluate(() => aldricArmor());
+  const dialog = await openStash(a, true);
+  await dialog.locator('article').filter({hasText: 'Has an attached enhancement'}).getByRole('button', {name: 'Allocate to my Hero'}).click();
+  await expect.poll(async () => (await stored()).inventory.Aldric.find(row => row.instanceId === recovered.item.instanceId)).toEqual(recovered.item);
+  await dialog.getByRole('button', {name: 'Close', exact: true}).click();
+  await a.locator('#invTabInventory').click();
+  const carried = a.locator('#inventoryList .invCard').filter({hasText: 'Attached enhancement · Eternal Steel'});
+  await expect(carried).toBeVisible();
+  await expect(carried.getByRole('button', {name: /Sell/})).toHaveCount(0);
+  await carried.getByRole('button', {name: 'Equip', exact: true}).click();
+  await expect.poll(() => clientCopy(b)).toEqual(recovered.item);
+  await expect.poll(async () => (await stored()).equippedInstances1061?.Aldric?.Armor).toEqual(recovered.item);
+  expect(await a.evaluate(() => aldricArmor())).toBe(originalArmor);
+  expect((await stored()).inventory.Aldric.find(row => row.id === 'EQ086')).toEqual({key: 'equipment:EQ086', kind: 'equipment', id: 'EQ086', qty: 1});
+
+  await b.close();
+  const fresh = await contexts[1].newPage();
+  await load(fresh, server);
+  await join(fresh, code, 'Lyra');
+  await expect.poll(() => clientCopy(fresh)).toEqual(recovered.item);
+  const equipped = a.locator('#equippedList .invCard').filter({hasText: 'Attached enhancement · Eternal Steel'});
+  await expect(equipped.getByRole('button', {name: /Sell/})).toHaveCount(0);
+  await equipped.getByRole('button', {name: 'Unequip', exact: true}).click();
+  await expect.poll(() => clientCopy(fresh)).toEqual(null);
+  const final = await stored();
+  expect(final.inventory.Aldric.find(row => row.instanceId === recovered.item.instanceId)).toEqual(recovered.item);
+  expect(final.campaign.partyStash1061.receipts).toEqual(save.game.campaign.partyStash1061.receipts);
+  expect(final.equipmentDecks).toEqual(save.game.equipmentDecks);
  } finally {await Promise.all(contexts.map(context => context.close())); await server.close();}
 });

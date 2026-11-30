@@ -101,15 +101,17 @@ test('a Unique item can change owner only as the sole copy in party ownership', 
  assert.ok(game.inventory.Aldric.some(row => row.id === 'EQ076'));
 });
 
-test('attachment, bound, Quest and unknown copies remain visible and immovable', () => {
+test('bound copies are retained and unsupported attachments, reserved and unknown copies cannot be allocated', () => {
  const {game, find, allocate} = fixture([gear('EQ098', {attachment: {id: 'XR020'}, instanceId: 'pair-of-boots'}),
   loot('LT031', 1, {bound: true}), loot('LT032', 1)]);
  game.partyQuestItems.push('LT032');
  const entry = game.campaign.partyStash1061.items[0];
  game.campaign.partyStash1061.items.push({id: `${entry.id}-legacy`, item: loot('LT999', 1), origin: {area: 'inventory'}});
+ assert.equal(find('LT031'), undefined);
+ assert.deepEqual(game.inventory.Lyra, [loot('LT031', 1, {bound: true})]);
  const before = structuredClone(game);
  assert.equal(find('EQ098').attached, true);
- for (const id of ['EQ098', 'LT031', 'LT032', 'LT999']) {
+ for (const id of ['EQ098', 'LT032', 'LT999']) {
   const row = find(id);
   assert.equal(row.maxQuantity, 0, id);
   assert.ok(allocate(row, 1).error, id);

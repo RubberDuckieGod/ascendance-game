@@ -19,9 +19,10 @@
  const crystalMaterials = new Set(['LT030', 'LT037', 'LT062', 'LT065', 'LT066', 'LT067', 'LT068', 'LT070', 'LT085', 'LT093']);
  const crystalId = 'LT159';
  const protectedFlags = ['bound', 'personal', 'quest', 'questControlled', 'protected', 'artifact', 'craftExclusive',
-  'equipped', 'enhanced', 'enhancement', 'enhancementId', 'attachment', 'sealed', 'scripted', 'fixed', 'retained', 'destroyed'];
+  'equipped', 'attached', 'enhanced', 'enhancement', 'enhancementId', 'attachment', 'sealed', 'scripted', 'fixed', 'retained', 'destroyed'];
  const failure = error => ({error});
  const list = value => Array.isArray(value) ? value : [];
+ const copyLimit = recipe => /^1 (?:party|available) copy\b/.test(recipe?.copyAndSocketRules) ? 1 : null;
 
  function facilityAvailable(game, hero, {tool}) {
   const position = merchant()?.position(game, hero);
@@ -66,12 +67,18 @@
    list(ledger?.items).some(entry => hasCopy(entry?.item));
  }
 
- function quote(game, hero, recipeId, {canCraftAt = facilityAvailable, useCrystal = false} = {}) {
-  const campaign = game?.campaign;
-  if (campaign?.downtime !== true || campaign.campaignEnded) return failure('Craft during Campaign Downtime.');
+ function accessError(game, hero) {
+  if (game?.campaign?.downtime !== true || game.campaign.campaignEnded) return 'Craft during Campaign Downtime.';
   const actor = merchant()?.body(game, hero);
   if (!list(game.partyHeroes).includes(hero) || !(Number(actor?.hp) > 0) ||
-      ['Downed', 'Lost', 'Dead'].includes(campaign.heroFates?.[hero]?.status)) return failure('Choose an eligible surviving Hero.');
+      ['Downed', 'Lost', 'Dead'].includes(game.campaign.heroFates?.[hero]?.status)) return 'Choose an eligible surviving Hero.';
+  return null;
+ }
+
+ function quote(game, hero, recipeId, {canCraftAt = facilityAvailable, useCrystal = false} = {}) {
+  const unavailable = accessError(game, hero);
+  if (unavailable) return failure(unavailable);
+  const campaign = game.campaign;
   const recipe = catalog()?.recipes.find(row => row.id === recipeId);
   if (!recipe) return failure('Choose an authored Masterworks recipe.');
   if (tiers.indexOf(downtime()?.tier(game, recipe.profession)) < tiers.indexOf(recipe.tier)) {
@@ -86,7 +93,7 @@
   const stashIds = list(ledger?.items).map(entry => entry?.id);
   if (campaign.partyStash1061 && (!ledger || stashIds.some(id => typeof id !== 'string' || !id) ||
       new Set(stashIds).size !== stashIds.length)) return failure('Party Stash ownership is unavailable.');
-  const limitedCopy = /^1 (?:party|available) copy\b/.test(recipe.copyAndSocketRules);
+  const limitedCopy = copyLimit(recipe);
   if (limitedCopy && partyHasResult(game, ledger, recipeId)) return failure('The party already has the allowed copy of this result.');
   const partyItems = list(game.partyQuestItems);
   const retained = recipe.retained.map(id => ({id, definition: merchant()?.definition(id, 'loot')}));
@@ -128,8 +135,8 @@
 
   return {recipeId, resultId: recipeId, resultName: recipe.name, resultQuantity: 1, profession: recipe.profession,
    tier: recipe.tier, tool: recipe.tool, goldCost: recipe.gold, craftTime: recipe.craftActions, actionCost: 0,
-   materials, retained: retained.map(({id}) => id), substitution, copyLimit: limitedCopy ? 1 : null};
+   materials, retained: retained.map(({id}) => id), substitution, copyLimit: limitedCopy};
  }
 
- return {quote};
+ return {quote, accessError, copyLimit};
 });

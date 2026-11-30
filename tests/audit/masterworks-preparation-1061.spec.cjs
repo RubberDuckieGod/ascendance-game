@@ -92,6 +92,31 @@ async function research(page){
  await expect(card).toContainText('Preparation completed: Research.');
 }
 
+test('New Game opts into the Masterworks playtest through the real multiplayer start',async({browser})=>{
+ const server=await isolatedServer(),context=await browser.newContext();
+ try{
+  const page=await context.newPage();await load(page,server);
+  await page.locator('#playerName32714').fill('Masterworks Test');
+  await page.getByRole('button',{name:'Enter Ascendance'}).click();
+  await page.getByRole('button',{name:/New Game Begin a new campaign/i}).click();
+  const option=page.getByRole('checkbox',{name:'Masterworks & Downtime playtest'});
+  await expect(option).not.toBeChecked();
+  await option.check();
+  const code=`MWOPTIN${Date.now()}`;
+  await page.locator('#lobbyNewMode').selectOption('remote');
+  await page.locator('#lobbyNewRoom').fill(code);
+  await page.locator('.heroSetupBar3299 .heroStart3299').click();
+  await page.waitForFunction(()=>mpJoinReady&&mpConnected());
+  await page.evaluate(()=>mpSend('LOBBY_READY',{ready:true}));
+  await page.waitForFunction(()=>ascendancePartyLobby32759().players.some(player=>player.hero===mpRole&&player.ready));
+  await page.evaluate(()=>partyStart32716());
+  await page.waitForFunction(()=>document.body.dataset.ascAdventureActive==='1'&&g.campaign.masterworksDowntime1061===true);
+  const saved=JSON.parse(fs.readFileSync(path.join(server.dir,code+'.json'),'utf8')).state.game.campaign;
+  expect(saved.masterworksDowntime1061).toBe(true);
+  expect(saved.instanceId32537).toBeTruthy();
+ }finally{await context.close();await server.close()}
+});
+
 test('Masterworks solo Gathering and Research share the preparation budget',async({browser})=>{
  const server=await isolatedServer(),context=await browser.newContext();
  try{
@@ -121,5 +146,89 @@ test('Masterworks room synchronizes exact stock, Lore and receipts across two cl
   for(const page of [a,b])await expect.poll(()=>spentState(page)).toEqual(finished);
   await b.close();const fresh=await contextB.newPage();await load(fresh,server);await join(fresh,code,'Lyra');
   await expect.poll(()=>spentState(fresh)).toEqual(finished);
+ }finally{await contextA.close();await contextB.close();await server.close()}
+});
+
+const authoredRecon=require('../../server/masterworks-recon-locations-1061.json');
+const reconPanel=page=>page.locator('#questTransition [data-masterworks-recon]');
+async function beginAfterNarrative(page,quest){
+ await page.locator('#questTransition').getByRole('button',{name:new RegExp(`^Begin ${quest}`)}).click();
+ await page.getByRole('dialog').getByRole('button',{name:`Begin ${quest}`,exact:true}).click();
+}
+async function reconFixture(page){
+ return page.evaluate(()=>{
+  init('Q001',['Aldric','Lyra']);
+  Object.assign(g.campaign,{
+   masterworksDowntime1061:true,downtime:true,day:2,history:[{quest:'Q001',day:1,outcome:'Completed'}],
+   afterQuestExplore32920:{active:false},afterQuestExploreDismissed32920:{Q001:true},
+   lastQuestOutcome:{quest:'Q001',day:1,outcome:'Completed'},
+  });
+  g.campaign.questStatus.Q001='Completed';
+  lobbyClose();render();
+  const save=serializableGameState();
+  save.adventureStarted32723=true;save.game.adventureStarted32723=true;
+  return save;
+ });
+}
+
+test('authored Reconnaissance source matches both production early Quest builders',async({browser})=>{
+ const server=await isolatedServer(),context=await browser.newContext();
+ try{
+  const page=await context.newPage();await load(page,server);
+  for(const quest of ['Q002','Q003']){
+   const actual=await page.evaluate(quest=>{
+    init(quest,['Aldric','Lyra']);render();
+    return {pool:[...g.pool].sort((a,b)=>a.id.localeCompare(b.id)),start:g.tiles['0,0']};
+   },quest);
+   expect(actual).toEqual({pool:authoredRecon.poolIds[quest].map(id=>authoredRecon.locations[id]),start:authoredRecon.locations.L000});
+  }
+ }finally{await context.close();await server.close()}
+});
+
+test('Masterworks solo Reconnaissance previews and applies the reserved swap to the next Quest',async({browser})=>{
+ const server=await isolatedServer(),context=await browser.newContext();
+ try{
+  const page=await context.newPage();await load(page,server);await reconFixture(page);
+  const panel=reconPanel(page);
+  await panel.getByRole('button',{name:'Inspect Q003'}).click();
+  await expect(panel).toContainText('Private preview for Q003');
+  const offer=await page.evaluate(()=>g.campaign[ascMasterworksRecon1061.key]);
+  await beginAfterNarrative(page,'Q003');
+  expect(await page.evaluate(()=>g.campaign.downtime)).toBe(true);
+  await panel.getByRole('button',{name:'Swap order'}).click();
+  await expect(panel).toContainText('Location order confirmed.');
+  await beginAfterNarrative(page,'Q003');
+  await expect(panel).toBeHidden();
+  const actual=await page.evaluate(()=>({quest:g.campaign.currentQuest,pool:g.pool.map(tile=>tile.id),consumed:g.campaign[ascMasterworksRecon1061.key].consumed}));
+  const expected=offer.privateSetup.pool.map(tile=>tile.id),[i,j]=offer.indices;
+  [expected[i],expected[j]]=[expected[j],expected[i]];
+  expect(actual).toEqual({quest:'Q003',pool:expected,consumed:true});
+ }finally{await context.close();await server.close()}
+});
+
+test('Masterworks room shows its remote Reconnaissance only to the authenticated player',async({browser})=>{
+ test.slow();
+ const server=await isolatedServer(),contextA=await browser.newContext(),contextB=await browser.newContext();
+ const code=`MWRECON${Date.now()}`;
+ try{
+  const a=await contextA.newPage(),b=await contextB.newPage();await load(a,server);await load(b,server);
+  const save=await reconFixture(a);
+  fs.writeFileSync(path.join(server.dir,code+'.json'),JSON.stringify({room:code,state:save}));
+  await join(a,code,'Aldric');await join(b,code,'Lyra');
+  await reconPanel(a).getByRole('button',{name:'Inspect Q002'}).click();
+  await expect(reconPanel(a)).toContainText('Private preview for Q002');
+  await expect(reconPanel(b)).toContainText('Reconnaissance is reserved for Q002.');
+  await expect(reconPanel(b).getByRole('button',{name:'Swap order'})).toHaveCount(0);
+  expect(await b.evaluate(()=>Object.hasOwn(g.campaign,ascMasterworksRecon1061.key))).toBe(false);
+  await a.close();const fresh=await contextA.newPage();await load(fresh,server);await join(fresh,code,'Aldric');
+  const reopen=reconPanel(fresh).getByRole('button',{name:'View private preview for Q002'});
+  await expect(reopen).toBeEnabled();
+  await reopen.dispatchEvent('click');
+  await expect(reconPanel(fresh)).toContainText('Private preview for Q002');
+  await reconPanel(fresh).getByRole('button',{name:'Keep order'}).click();
+  await expect(reconPanel(fresh)).toContainText('Location order confirmed.');
+  const host=await b.evaluate(()=>window.ascendancePartyLobby32759?.().players.find(player=>player.hero==='Lyra')?.isHost)?b:fresh;
+  await beginAfterNarrative(host,'Q002');
+  for(const page of [fresh,b])await expect.poll(()=>page.evaluate(()=>({quest:g.campaign.currentQuest,downtime:g.campaign.downtime}))).toEqual({quest:'Q002',downtime:false});
  }finally{await contextA.close();await contextB.close();await server.close()}
 });

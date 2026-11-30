@@ -1,9 +1,10 @@
 // Ascendance System 037. Only authoritative, resolved deaths enter this reducer.
 (function (root, factory) {
- const api = factory();
- if (typeof module === 'object' && module.exports) module.exports = api;
+ const node = typeof module === 'object' && module.exports;
+ const api = factory(() => node ? require('./equipment-instances-1061.js') : root.ascEquipmentInstances1061);
+ if (node) module.exports = api;
  else root.ascPartyStash1061 = api;
-})(globalThis, function () {
+})(globalThis, function (instances) {
  'use strict';
 
  const equipmentSlots = ['Weapon', 'Armor', 'Shield', 'Offhand', 'Accessory'];
@@ -44,6 +45,7 @@
   if (!Array.isArray(inventory) || !isRecord(equipped) || Object.keys(equipped).some(slot => !equipmentSlots.includes(slot))) return null;
 
   const copies = [];
+  let equippedInstanceCount = 0;
   for (const row of inventory) {
    if (!row || !['loot', 'equipment'].includes(row.kind) || typeof row.id !== 'string' || !row.id ||
        row.key !== `${row.kind}:${row.id}` || !Number.isSafeInteger(row.qty) || row.qty < 1) return null;
@@ -56,17 +58,26 @@
    if (!Array.isArray(ids)) return null;
    for (const [index, id] of ids.entries()) {
     if (typeof id !== 'string' || !id) return null;
-    copies.push({item: {key: `equipment:${id}`, kind: 'equipment', id, qty: 1}, origin: {area: 'equipment', slot, index}});
+    const instance = instances()?.equippedAt(game, hero, slot, index);
+    if (instance !== undefined) {
+     if (instance?.id !== id || !instances()?.validCopy(instance)) return null;
+     equippedInstanceCount++;
+    }
+    const item = instance ?? {key: `equipment:${id}`, kind: 'equipment', id, qty: 1};
+    copies.push({item, origin: {area: 'equipment', slot, index}});
    }
   }
+  if (equippedInstanceCount !== Object.keys(game[instances()?.field]?.[hero] || {}).length) return null;
   return copies;
  }
 
  function restriction(game, item, definition) {
   const authored = definition(item.kind, item.id);
-  if (authored?.destroyOnDeath === true) return 'destroyed by source rule';
-  if (authored?.quest === true || (Array.isArray(game.partyQuestItems) && game.partyQuestItems.includes(item.id))) return 'Quest Item';
-  if (authored?.bound === true || authored?.personal === true || authored?.transferable === false) return 'bound or personal';
+  if (authored?.destroyOnDeath === true || item.destroyOnDeath === true || item.destroyed === true) return 'destroyed by source rule';
+  if (authored?.quest === true || item.quest === true || item.questControlled === true || (Array.isArray(game.partyQuestItems) && game.partyQuestItems.includes(item.id))) return 'Quest Item';
+  if (authored?.bound === true || authored?.personal === true || authored?.transferable === false || item.bound === true ||
+      item.personal === true || item.transferable === false || item.protected === true || item.sealed === true ||
+      item.scripted === true || item.fixed === true || item.retained === true) return 'bound or personal';
   if (!authored) return 'item definition unavailable';
   return null;
  }
@@ -117,6 +128,7 @@
   next.receipts[key] = receipt;
   (game.inventory ??= {})[hero] = remaining;
   (game.equipped ??= {})[hero] = {Weapon: null, Armor: null, Shield: null, Offhand: null, Accessory: []};
+  instances()?.clearHero(game, hero);
   game.campaign.heroFates[hero] = {...fate, deathReceiptId};
   game.campaign.partyStash1061 = next;
   return {receipt: clone(receipt)};

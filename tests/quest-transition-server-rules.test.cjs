@@ -37,3 +37,68 @@ test('actual server commits/rebases/persists next Quest atomically and refuses f
   for(const c of clients)c.close();await new Promise(r=>setTimeout(r,30));await stop(proc);proc=await start(dir,p);const c=await client(p,room,'Rowan');clients.push(c);at=c.send('JOIN',{});const restored=await c.wait(at,m=>m.type==='ROOM_STATE');assert.equal(restored.data.game.campaign.currentQuest,'Q002');assert.equal(restored.data.game.round,1);assert.equal(restored.data.game.questTransitionAuthority33626.epoch,1);assert.equal(restored.data.game.heroRuntimeStates.Rowan.hp,9);assert.equal(restored.data.game.levels.Rowan,1);assert.ok(restored.data.game.roomAuthority3300.seq>=duplicate.data.turn.seq);assert.ok(restored.data.game.combatAuthority3301.seq>=ack.data.combat.seq);at=c.send('QUEST_TRANSITION_33626',cmd);const restartedDuplicate=await c.wait(at,m=>m.type==='QUEST_TRANSITION_ACK_33626');assert.equal(restartedDuplicate.data.duplicate,true);assert.equal(restartedDuplicate.data.state.game.questTransitionAuthority33626.epoch,1);assert.equal(restartedDuplicate.data.state.game.campaign.ascendanceTokens,8);assert.deepEqual(restartedDuplicate.data.state.game.partyHeroes,restored.data.game.partyHeroes);
  }finally{for(const c of clients)c.close();await stop(proc);fs.rmSync(dir,{recursive:true,force:true})}
 });
+
+test('marked-room Retreat settles only the authoritative attempt and refuses pending prompts and fabricated state',{timeout:20000},async()=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-masterworks-retreat-')),p=await port(),clients=[];let proc;
+ try{
+  for(const room of ['RETREAT-READY','RETREAT-PENDING','RETREAT-DEADLINE']){
+   const g=game();const c=g.campaign;c.masterworksDowntime1061=true;c.downtime=false;c.day=room==='RETREAT-DEADLINE'?5:2;
+   c.questStatus.Q001='Available';c.q001={resolved:false,rescued:1,captainDefeated:false};
+   c.lastQuestOutcome={quest:'Q003',outcome:'Retreated',day:1};c.history=[{event:'WE001',...c.lastQuestOutcome}];
+   c.heroFates.Rowan={status:'Lost',quest:'Q001',day:c.day};c.heroFates.Garruk={status:'Active'};
+   const state={game:g,adventureStarted32723:true,pending:{pLoc:null,pSearch:null,pEnc:null}};
+   if(room==='RETREAT-PENDING')state.explorationAuthority3305={pendingByHero:{Garruk:{kind:'search',hero:'Garruk',tileKey:'0,0',card:{id:'SD001'}}}};
+   fs.writeFileSync(path.join(dir,room+'.json'),JSON.stringify({state}));
+  }
+  proc=await start(dir,p);
+  const join=async(room,hero)=>{
+   const socket=await client(p,room,hero);clients.push(socket);
+   const at=socket.send('JOIN',{});await socket.wait(at,m=>m.type==='REJOIN_CREDENTIAL');
+   return socket;
+  };
+  const read=socket=>socket.wait(socket.send('REQUEST_STATE',{}),m=>m.type==='ROOM_STATE');
+  const sendRetreat=(socket,cmd)=>socket.wait(socket.send('QUEST_RETREAT_1061',cmd),m=>/^QUEST_RETREAT_1061_(?:ACK|REJECTED)$/.test(m.type));
+  const identity=(packet,id)=>{
+   const c=packet.data.game.campaign;
+   return {id,baseRevision:packet.revision,campaignId:c.instanceId32537,event:c.activeEvent,quest:c.currentQuest,day:c.day,questEpoch33626:0};
+  };
+  const ready=await join('RETREAT-READY','Garruk'),defeated=await join('RETREAT-READY','Rowan');
+  const before=await read(ready),cmd=identity(before,'normal-retreat');
+  assert.match((await sendRetreat(defeated,cmd)).data.reason,/living Hero/);
+  assert.match((await sendRetreat(ready,{...cmd,baseRevision:cmd.baseRevision-1})).data.reason,/Quest changed/);
+  assert.match((await sendRetreat(ready,{...cmd,day:1})).data.reason,/Quest changed/);
+  for(const fields of [{history:[]},{heroFates:{Garruk:{status:'Lost'}}},{state:before.data}]){
+   assert.match((await sendRetreat(ready,{...cmd,...fields})).data.reason,/only the current Quest identity/);
+  }
+  const fake=clone(before.data);fake.game.campaign.downtime=true;fake.game.campaign.history=[];
+  fake.game.campaign.lastQuestOutcome={quest:'Q001',outcome:'Retreated',day:2};
+  fake.game.campaign.heroFates.Garruk={status:'Lost',quest:'Q001',day:2};
+  const patchReply=await ready.wait(ready.send('GAME_PATCH_3322',{baseRevision:before.revision,questEpoch33626:0,state:fake}),m=>m.type==='GAME_PATCH_REJECTED_3322');
+  assert.match(patchReply.data.reason,/Finish your current Quest/);
+  const accepted=await sendRetreat(ready,cmd);assert.equal(accepted.type,'QUEST_RETREAT_1061_ACK',accepted.data.reason);
+  const peer=await defeated.wait(0,m=>m.type==='STATE'&&m.revision===accepted.revision);
+  const next=peer.data.game,c=next.campaign;
+  assert.deepEqual(c.history.slice(0,-1),before.data.game.campaign.history);
+  const {at,heroes32548,kills32548,...row}=c.history.at(-1);
+  assert.deepEqual(row,{event:'WE001',quest:'Q001',outcome:'Retreated',day:2});
+  assert.ok(Number.isFinite(Date.parse(at)));assert.deepEqual(heroes32548,['Rowan','Garruk']);assert.deepEqual(kills32548,{Rowan:9,Garruk:8});
+  assert.equal(c.day,3);assert.equal(c.downtime,true);assert.equal(c.q001.rescued,0);
+  assert.equal(c.heroFates.Garruk.status,'Active');assert.equal(next.heroRuntimeStates.Garruk.hp,4);
+  assert.equal(c.partyStash1061.items.length,1);assert.equal(c.partyStash1061.items[0].item.id,'EQ001');
+  assert.deepEqual(next.xp,before.data.game.xp);assert.equal(next.gold,before.data.game.gold);
+  assert.equal((await sendRetreat(ready,cmd)).type,'QUEST_RETREAT_1061_REJECTED');
+  assert.deepEqual((await read(ready)).data.game.campaign.history,c.history);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir,'RETREAT-READY.json'),'utf8')).state.game.campaign.partyStash1061,c.partyStash1061);
+
+  const blocked=await join('RETREAT-PENDING','Garruk'),blockedBefore=await read(blocked);
+  const rejected=await sendRetreat(blocked,identity(blockedBefore,'pending-retreat'));
+  assert.match(rejected.data.reason,/outstanding prompts/);
+  assert.equal((await read(blocked)).data.game.campaign.downtime,false);
+  const final=await join('RETREAT-DEADLINE','Garruk'),finalBefore=await read(final);
+  const finalAck=await sendRetreat(final,identity(finalBefore,'final-day-retreat'));
+  assert.equal(finalAck.type,'QUEST_RETREAT_1061_ACK',finalAck.data.reason);
+  const closed=(await read(final)).data.game.campaign;
+  assert.equal(closed.downtime,true);assert.equal(closed.activeEvent,'WE001');assert.equal(closed.day,5);
+  assert.equal(rules.deadlineSpent({campaign:closed}),true);
+ }finally{for(const c of clients)c.close();await stop(proc);fs.rmSync(dir,{recursive:true,force:true})}
+});

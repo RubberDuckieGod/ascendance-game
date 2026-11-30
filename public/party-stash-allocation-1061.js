@@ -5,10 +5,11 @@
   () => node ? require('./party-stash-rules-1061.js') : root.ascPartyStash1061,
   () => node ? require('./merchant-terrain-rules-33627.js') : root.ascMerchantTerrainRules33627,
   () => node ? require('./masterworks-downtime-rules-1061.js') : root.ascMasterworksDowntime1061,
+  () => node ? require('./equipment-instances-1061.js') : root.ascEquipmentInstances1061,
  );
  if (node) module.exports = api;
  else root.ascPartyStashAllocation1061 = api;
-})(globalThis, function (stash, merchant, downtime) {
+})(globalThis, function (stash, merchant, downtime, instances) {
  'use strict';
 
  const inventoryFields = new Set(['key', 'kind', 'id', 'qty']);
@@ -67,9 +68,13 @@
   if (protectedCopy(entry) || protectedCopy(item) || protectedCopy(definition) || list(game.partyQuestItems).includes(item.id)) {
    return 'This item is reserved or cannot transfer.';
   }
-  // The ordinary Inventory stores these four fields. Leave per-instance data in
-  // the Stash until item operations can carry it with the physical copy.
-  if (attached || !plain(item)) return 'Keep this copy in the Party Stash to preserve its item details.';
+  if (attached || !plain(item)) {
+   if (attachmentPresent(entry) || !instances()?.validCopy(item, definition)) return 'Keep this copy in the Party Stash to preserve its item details.';
+   const owned = instances().collect(game);
+   if (!owned || owned.has(item.instanceId) || ledger.items.some(other => other !== entry && other.item?.instanceId === item.instanceId)) {
+    return 'The party cannot reconcile this equipment instance.';
+   }
+  }
   const unique = entry.unique === true || item.unique === true || definition.unique === true ||
    /\bunique\b/i.test(`${definition.rarity} ${definition.value}`);
   if (unique && (item.qty !== 1 || holdsOtherUniqueCopy(game, ledger, entry, item))) {
