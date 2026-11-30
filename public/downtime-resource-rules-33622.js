@@ -119,5 +119,5 @@
   if(plan.marks.length){const perks=g.campaign.repPerks3360||(g.campaign.repPerks3360={quest:{},event:{},downtime:{}});perks.downtime=perks.downtime||{};const state=perks.downtime[downtimeKey(g)]||(perks.downtime[downtimeKey(g)]={});for(const mark of plan.marks)state[mark]=true}
   return plan;
  }
- return {version:'3.36.22',validate,inspect,commit,buyPlan,salePrice,merchant};
+ return {version:'3.36.22',validate,inspect,commit,buyPlan,salePrice,merchant,equipmentDefinition:id=>item('equipment',id)};
 });

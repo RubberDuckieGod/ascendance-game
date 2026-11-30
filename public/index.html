@@ -1775,7 +1775,7 @@ function ensureLootState(){
  }
  // Migration for games saved before Seraphine starting equipment existed.
  let ss=g.equipped.Seraphine;
- if(ss&&!ss.Weapon&&!ss.Armor&&!ss.Shield&&!ss.Offhand&&!(ss.Accessory||[]).length){
+ if(!window.ascMasterworksDowntimeCapability1061?.enabled(g)&&ss&&!ss.Weapon&&!ss.Armor&&!ss.Shield&&!ss.Offhand&&!(ss.Accessory||[]).length){
    g.equipped.Seraphine={Weapon:'EQ003',Armor:'EQ086',Shield:'EQ078',Offhand:null,Accessory:['EQ105']};
  }
  if(!g.partyQuestItems)g.partyQuestItems=[];
@@ -8735,6 +8735,7 @@ window.portraitFallback32910=window.portraitFallback32910||function(img,h){
    try{init(qid,heroes)}finally{delete window._ascStartRoster3280}
    // Preserve campaign identity, but never preserve the stale pre-lobby quest board/setup snapshot.
    if(oldCampaign){for(const k of ['name32537','instanceId32537','createdAt32537'])if(oldCampaign[k]!=null)g.campaign[k]=oldCampaign[k]}
+   if(window.ascMasterworksDowntimeCapability1061?.enabled({campaign:oldCampaign}))window.ascMasterworksDowntimeCapability1061.preserve({campaign:oldCampaign},g);
    g.partyHeroes=[...heroes];g.initialPartyRoster32760=[...heroes];g.campaignRoster32534=[...heroes];g.campaign.roster=[...heroes];g.adventureStarted32723=true;
    log(`AUTHORITATIVE START 3.29.19: ${heroes.join(', ')} initialized before ${qid} snapshot.`);
    const authoritativeGame=serializableGameState();
@@ -9816,6 +9817,9 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
 <script src="blight-patch-runtime-33624.js"></script>
 
 <script src="phase-sync-runtime-33625.js"></script>
+<script src="masterworks-downtime-capability-1061.js"></script>
+<script src="equipment-instances-1061.js"></script>
+<script src="party-stash-rules-1061.js"></script>
 <script src="quest-transition-rules-33626.js"></script>
 <script src="quest-transition-runtime-33626.js"></script>
 

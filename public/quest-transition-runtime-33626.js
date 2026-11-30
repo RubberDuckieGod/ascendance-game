@@ -2,9 +2,12 @@
 (()=>{
  'use strict';
  const clone=v=>v==null?v:JSON.parse(JSON.stringify(v));
- const mutating=new Set(['STATE','GAME_PATCH_3322','TURN_COMMAND','HERO_COMMAND','COMBAT_COMMAND','RESOURCE_COMMAND','EXPLORATION_COMMAND','MECHANICS_COMMAND','MECHANICS_COMMAND_33621','DOWNTIME_COMMAND','DOWNTIME_COMMAND_33622','ROUND_RESOLVE_RESULT','ROUND_RESOLVE_ERROR','LEAVE_PARTY','SET_AWAY']);
+ const mutating=new Set(['STATE','GAME_PATCH_3322','TURN_COMMAND','HERO_COMMAND','COMBAT_COMMAND','RESOURCE_COMMAND','EXPLORATION_COMMAND','MECHANICS_COMMAND','MECHANICS_COMMAND_33621','DOWNTIME_COMMAND','DOWNTIME_COMMAND_33622','QUEST_RETREAT_1061','ROUND_RESOLVE_RESULT','ROUND_RESOLVE_ERROR','LEAVE_PARTY','SET_AWAY']);
  const snapshots=new Set(['STATE','ROOM_STATE','STATE_REJECTED','ADVENTURE_START','ADVENTURE_RESUME','HERO_STATE','COMBAT_STATE','RESOURCE_STATE','EXPLORATION_STATE','PHASE_STATE','TURN_STATE','DOWNTIME_STATE','TURN_COMMAND_ACK','TURN_COMMAND_REJECTED','HERO_COMMAND_ACK','HERO_COMMAND_REJECTED','COMBAT_COMMAND_ACK','COMBAT_COMMAND_REJECTED','RESOURCE_COMMAND_ACK','RESOURCE_COMMAND_REJECTED','EXPLORATION_COMMAND_ACK','EXPLORATION_COMMAND_REJECTED','MECHANICS_COMMAND_ACK','MECHANICS_COMMAND_REJECTED','DOWNTIME_COMMAND_ACK','DOWNTIME_COMMAND_REJECTED']);
  let installed=false,preparing=false,applying=false,pending=null,recoveryError=null,retryTimer=null,lastResult=null,lastTransitionEpoch=0;
+ let retreatPending=null,failedResolutionDepth=0;
+ const roomMode=()=>typeof mpMode!=='undefined'&&mpMode==='remote'&&!!mpRoom;
+ const optedIn=game=>window.ascMasterworksDowntimeCapability1061?.enabled(game)===true;
  const retryLimit=4,retryDelay=2500,retryTimeout=45000;
  const remote=()=>typeof mpMode!=='undefined'&&mpMode==='remote'&&typeof mpConnected==='function'&&mpConnected();
  const epoch=()=>Number(g?.questTransitionAuthority33626?.epoch||0);
@@ -39,11 +42,13 @@
   for(const name of rules.persistent){if(Object.prototype.hasOwnProperty.call(carry.values,name))g[name]=clone(carry.values[name]);else delete g[name]}
   g.partyEvidence1058=0;g.partyResourceSpent1058={};g.partySupplySetupSpent1058=0;g.partyResourceSetupOpen1058=false;
   if(!(typeof mpMode!=='undefined'&&mpMode==='remote')&&window.ascPartyResources1058){window.ascPartyResources1058.beginQuest(g,Number(before.partyResourceEpoch1058||0)+1);delete g.partyResourceSources1058;window.ascPartyResourceExtras1058?.setup(g);}
-  g.campaign.heroFates=clone(before.campaign?.heroFates||{});
+  rules.applySetupFates(before,g,quest,carry);
   for(const hero of partyHeroes()){
    const state=searchHeroState(hero);state.hp=rules.setupMaxHealth(g,hero);if(hero==='Aldric')g.conditions=[];else state.conditions=[];
-   if(carry.replacements.includes(hero)){g.campaign.heroFates[hero]={status:'Replacement',quest,day:g.campaign.day};log(`HERO REPLACEMENT: ${heroDisplayName(hero)} begins ${quest} at Level 1 with starting Equipment and 1 Common Healing Potion.`)}
-   else if(g.campaign.heroFates[hero]?.status==='Downed')g.campaign.heroFates[hero]={...g.campaign.heroFates[hero],status:'Survived',quest,day:g.campaign.day};
+   if(carry.replacements.includes(hero)){
+    const equipment=optedIn(before)?'available starting Equipment':'starting Equipment and 1 Common Healing Potion';
+    log(`HERO REPLACEMENT: ${heroDisplayName(hero)} begins ${quest} at Level 1 with ${equipment}.`);
+   }
   }
   // Per-Quest cooldowns and temporary progression buffs belong to the new setup.
   g.campaign.levelRuntime3360={quest,hero:{},groupDamage:{},round:0,roundStart:{}};
@@ -77,7 +82,10 @@
   return carry;
  }
  function runSetup(delegate,receiver,args,choices){
-  const previous=window.confirm,previousPrompt=window.prompt;
+  const previous=window.confirm,previousPrompt=window.prompt,previousReplacement=window.resetLostHeroForNextQuest;
+  // Marked campaigns perform replacement through the finite, receipt-backed
+  // transition. The older builders use this hook to grant unrestricted copies.
+  if(optedIn(g))window.resetLostHeroForNextQuest=()=>false;
   // Older scenario wrappers render before persistent Levels/Health are restored.
   // Defer this trigger's choice until normalizeSetup applies the fresh setup.
   window.prompt=function(text){if(String(text).startsWith('Sanctified Vanguard:'))return null;return previousPrompt.apply(this,arguments)};
@@ -88,7 +96,7 @@
    }
    return previous.apply(this,arguments);
   };
-  try{return delegate.apply(receiver,args)}finally{window.confirm=previous;window.prompt=previousPrompt}
+  try{return delegate.apply(receiver,args)}finally{window.confirm=previous;window.prompt=previousPrompt;window.resetLostHeroForNextQuest=previousReplacement}
  }
  function localPointers(){return {pLoc,skipLoc,pEnc,pSearch,skipSearch,selected}}
  function restorePointers(saved){pLoc=saved.pLoc;skipLoc=saved.skipLoc;pEnc=saved.pEnc;pSearch=saved.pSearch;skipSearch=saved.skipSearch;selected=saved.selected}
@@ -117,11 +125,42 @@
   box.prepend(text);
   for(const button of box.querySelectorAll('button'))if(/^Begin Q\d{3}/.test(button.textContent||''))button.disabled=true;
  }
+ function settleLocalDeaths(){
+  if(roomMode())return;
+  const result=window.ascQuestTransitionRules33626.settlePermanentDeaths(g);
+  if(result.error)log(result.error);
+  if(result.changed||result.error)window.render?.();
+ }
+ function requestRetreat(){
+  const c=g.campaign;
+  if(retreatPending?.room===mpRoom)return false;
+  if(!remote()||!mpJoinReady){log('Reconnect to the room before retreating.');window.render?.();return false}
+  if(pLoc||pSearch||pEnc||window.ascRoomPhaseWorker33625?.pending?.()||window.ascWorldEventChain33627?.pending?.()){
+   log('Finish the current phase and outstanding prompts before retreating.');window.render?.();return false;
+  }
+  const request={id:globalThis.crypto?.randomUUID?.()||`${Date.now()}-${Math.random()}`,room:mpRoom};
+  retreatPending=request;
+  window.mpSend('QUEST_RETREAT_1061',{id:request.id,baseRevision:Number(mpRoomRevision||0),campaignId:c.instanceId32537,
+   event:c.activeEvent,quest:c.currentQuest,day:c.day,questEpoch33626:epoch()});
+  const button=document.getElementById('campaignRetreatTop');if(button)button.disabled=true;
+  request.timer=setTimeout(()=>{
+   if(retreatPending!==request)return;
+   retreatPending=null;
+   if(mpRoom===request.room){log('The room did not confirm the Retreat. Checking the saved Quest.');window.mpSend('REQUEST_STATE',{});window.render?.()}
+  },5000);
+  return true;
+ }
  function startWrapper(delegate){
   const wrapper=function(qid){/* QUEST_TRANSITION_33626 */
    if(preparing)return delegate.apply(this,arguments);
    if(window.ascQuestTransitionRules33626?.deadlineSpent(g)){log('Final Campaign Day spent. Advance the World Event before starting another Quest.');window.render?.();return false}
    if(window.ascWorldEventChain33627?.pending?.()){log('Wait for the room to confirm World Event advancement before beginning a Quest.');window.render?.();return false}
+   const campaign=g?.campaign;
+   if(optedIn(g)&&failedResolutionDepth>0&&campaign.downtime&&campaign.lastQuestOutcome?.outcome==='Failed'&&campaign.lastQuestOutcome.quest===qid){
+    const before=clone(g),out=runSetup(delegate,this,arguments,{});
+    if(window.ascQuestTransitionRules33626.stageFailedAttemptReset(before,g)&&before.questTransitionAuthority33626)g.questTransitionAuthority33626=before.questTransitionAuthority33626;
+    return out;
+   }
    // Failed-Quest cleanup already belongs to the authenticated round worker's
    // atomic result. Keep that established path, including its room epoch.
    if(remote()&&window.ascRoomPhaseWorker33625?.executing?.()&&g?.campaign?.downtime&&g.campaign.lastQuestOutcome?.outcome==='Failed'&&g.campaign.lastQuestOutcome.quest===qid){
@@ -131,7 +170,12 @@
    }
    if(pending||recoveryError){pendingUi();return false}
    if(!remote()){
-    const before=clone(g),choices={},out=runSetup(delegate,this,arguments,choices);
+    const before=clone(g),choices={};
+    if(optedIn(before)&&window.ascQuestTransitionRules33626.available(before,qid)){
+     const carry=window.ascQuestTransitionRules33626.canonicalResources(before,qid);
+     if(carry.error){log(carry.error);window.render?.();return false}
+    }
+    const out=runSetup(delegate,this,arguments,choices);
     if(g?.campaign?.currentQuest===qid&&!g.campaign.downtime&&window.ascQuestTransitionRules33626?.available(before,qid)){normalizeSetup(before,qid,choices);window.render?.()}
     return out;
    }
@@ -158,6 +202,25 @@
   if(installed)return;
   if(!window.ascQuestTransitionRules33626||!window.ascMechanics33621||!window.ascPhaseSync33625?.ready?.()){setTimeout(install,25);return}
   installed=true;installStart();
+  const resolveBefore=window.resolveQuestAttempt,proceedBefore=window.proceedAfterQuest32920;
+  window.resolveQuestAttempt=function(outcome){
+   if(!optedIn(g))return resolveBefore.apply(this,arguments);
+   if(outcome==='Retreated'&&roomMode())return requestRetreat();
+   const previousLength=g.campaign.history?.length||0;
+   if(outcome==='Failed')failedResolutionDepth++;
+   let out;
+   try{out=resolveBefore.apply(this,arguments)}finally{if(outcome==='Failed')failedResolutionDepth--}
+   if((g?.campaign?.history?.length||0)===previousLength+1)settleLocalDeaths();
+   return out;
+  };
+  window.proceedAfterQuest32920=function(){
+   if(optedIn(g)&&(pLoc||pSearch||pEnc)){
+    log('Finish the current exploration or encounter before proceeding to Downtime.');window.render?.();return false;
+   }
+   const out=proceedBefore.apply(this,arguments);
+   if(optedIn(g))settleLocalDeaths();
+   return out;
+  };
   // Seal progressed save snapshots before the legacy apply() calls render(),
   // where the old roster migration could otherwise award another LT002.
   const applyBefore=window.applySerializedGameState;
@@ -189,6 +252,15 @@
   }
   window.mpHandleMessage=function(message){
    if(message?.room!==mpRoom)return receiveBefore.apply(this,arguments);
+   if(message.type==='QUEST_RETREAT_1061_ACK'||message.type==='QUEST_RETREAT_1061_REJECTED'){
+    if(retreatPending?.id===message.data?.id){
+     clearTimeout(retreatPending.timer);retreatPending=null;
+     if(message.type==='QUEST_RETREAT_1061_REJECTED'){
+      log(message.data.reason||'The room rejected the Retreat.');window.render?.();window.mpSend('REQUEST_STATE',{});
+     }
+    }
+    return;
+   }
    if(pending&&pending.room!==mpRoom){pending=null;stopRetry()}
    if(recoveryError&&recoveryError.room!==mpRoom)recoveryError=null;
    if(['QUEST_TRANSITION_ACK_33626','QUEST_TRANSITION_REJECTED_33626','QUEST_TRANSITION_STATE_33626'].includes(message.type)){
