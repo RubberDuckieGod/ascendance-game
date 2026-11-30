@@ -134,9 +134,42 @@ function run(tile,x,y,hero){const text=genericText(tile),kind=PATTERNS[text];if(
 
 // New v10.52 locations use this complete generic dispatcher. Scenario Reveal suffixes remain
 // owned by genericQuestReveal/campaign modules and are intentionally not re-executed here.
+// v10.59 core Reveal corrections. These remain separate from First Visit/Arrival/Once clear.
+function chooseRecoveryOrCondition(hero,amount,label,allowed){
+  const S=globalThis.ascStatusRules33627,body=S?.body(g,hero);
+  if(!body||heroDefeated(hero))return;
+  const statuses=[...new Set(S.conditions(body).map(S.name))].filter(n=>n&&allowed(n,S));
+  const options=[{label:'Recover '+amount+' Health',heal:true},...statuses.map(n=>({label:'Remove '+n,status:n}))];
+  const answer=prompt(label+' — '+heroDisplayName(hero)+' may choose one effect (Cancel to decline):\n'+options.map((o,i)=>(i+1)+'. '+o.label).join('\n'));
+  if(answer===null||!/^\s*\d+\s*$/.test(answer))return;
+  const choice=options[Number(answer)-1];if(!choice)return;
+  if(choice.heal){heal(hero,amount,label);return}
+  if(S.remove(body,choice.status))log(label+': '+heroDisplayName(hero)+' removes '+choice.status+'.');
+}
+function quietRespite(x,y){
+  for(const hero of heroes()){
+    const pos=heroPosFull(hero);
+    if(pos?.x!==Number(x)||pos?.y!==Number(y))continue;
+    const S=globalThis.ascStatusRules33627,b=S?.body(g,hero);
+    if(!b||Number(b.hp)>=S.maxHp(g,hero))continue;
+    if(confirm('Quiet Respite: '+heroDisplayName(hero)+' may recover 1 Health. Recover it?'))heal(hero,1,'Quiet Respite');
+  }
+}
 const revealBefore=window.resolveLocationReveal;
 window.resolveLocationReveal=function(tile,x,y,hero){
   if(!tile||tile.revealResolved)return;
+  if(tile.id==='L002'){
+    if(confirm('Concealing Brush: '+heroDisplayName(hero)+' may Hide. Hide now?'))return revealBefore.apply(this,arguments);
+    tile.revealResolved=true;log('REVEAL EFFECT — Concealing Brush: Hide declined.');sync();return;
+  }
+  if(['L003','L004','L011'].includes(tile.id)){
+    tile.revealResolved=true;
+    log('REVEAL EFFECT — '+tile.name+': '+(tile.reveal||''));
+    if(tile.id==='L003')quietRespite(x,y);
+    if(tile.id==='L004')chooseRecoveryOrCondition(hero,1,'Fresh Water',n=>n==='Poisoned');
+    if(tile.id==='L011')chooseRecoveryOrCondition(hero,2,'Lingering Blessing',(n,S)=>S.isHarmful(n));
+    sync();return;
+  }
   if(globalThis.ascPartyResourceSources1058&&['L054','L057','L058','L060','L062','L068','L069','L070','L073','L075','L078','L083','L084','L085','L092'].includes(tile.id)){
     const S=globalThis.ascPartyResourceSources1058,id=tile.id,label=tile.name||id;
     tile.revealResolved=true;log('REVEAL EFFECT — '+label+': '+(tile.reveal||''));
