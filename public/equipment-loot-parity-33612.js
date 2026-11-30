@@ -2,6 +2,9 @@
 'use strict';
 const V='3.36.12';
 let installed=false;
+// Card-scoped first-damaging-card effects persist for every target of this cast,
+// but the normal per-Round receipt is still consumed exactly once.
+let equipmentCardCast1085=null;
 const HARMFUL=(globalThis.ascStatusDefinitions33628?.rows||[]).filter(row=>row.Type==='Harmful').map(row=>row.Name);
 function G(){try{return globalThis.__ascGetGame?.()||globalThis.g}catch(_){return globalThis.g||null}}
 function st(h){try{return globalThis.searchHeroState?.(h)||(h==='Aldric'?G():h==='Lyra'?G()?.lyra:h==='Seraphine'?G()?.seraphine:globalThis.runtimeHeroState?.(h))||null}catch(_){return null}}
@@ -33,8 +36,14 @@ function isArcaneTile(h){let t=curTile(h);return /arcane/i.test(String([t?.name,
 function isConsecratedTile(h){let t=curTile(h);return /consecrated/i.test(String([t?.name,...(t?.traits||[])].join(' ')))||!!t?.consecrated32526}
 function naturalTile(h){let t=curTile(h);return /(forest|woods|grove|swamp|plains|river|nature)/i.test(String([t?.name,t?.terrain,...(t?.traits||[])].join(' ')))}
 function encKey(){let gg=G();return gg?.activeEncounter320?.token||`${gg?.campaign?.currentQuest||'QUEST'}:${gg?.campaign?.day??0}:${gg?.campaign?.questAttempt??gg?.campaign?.attempt??0}`}
-function markOnce(h,key,scope='round'){let s=es(h),v=scope==='round'?Number(G()?.round||0):encKey(),k=`${key}:${scope}`;if(s[k]===v)return false;s[k]=v;return true}
-function used(h,key,scope='round'){let s=es(h),v=scope==='round'?Number(G()?.round||0):encKey();return s[`${key}:${scope}`]===v}
+function markOnce(h,key,scope='round'){if(scope==='round'&&['eq121','eq136','eq139','eq140'].includes(key)&&globalThis.ascMechanicsRules33621?.markEquipmentRound1086)return globalThis.ascMechanicsRules33621.markEquipmentRound1086(G(),h,key);let s=es(h),v=scope==='round'?Number(G()?.round||0):encKey(),k=`${key}:${scope}`;if(s[k]===v)return false;s[k]=v;return true}
+function markCardOnce1085(h,c,key){
+ const frame=equipmentCardCast1085;
+ if(!frame||frame.hero!==h||!c||!frame.card||String(frame.card.id||'')!==String(c.id||''))return markOnce(h,key,'round');
+ if(!frame.uses.has(key))frame.uses.set(key,markOnce(h,key,'round'));
+ return frame.uses.get(key);
+}
+function used(h,key,scope='round'){if(scope==='round'&&['eq121','eq136','eq139','eq140'].includes(key)&&globalThis.ascMechanicsRules33621?.equipmentRoundUsed1086)return globalThis.ascMechanicsRules33621.equipmentRoundUsed1086(G(),h,key);let s=es(h),v=scope==='round'?Number(G()?.round||0):encKey();return s[`${key}:${scope}`]===v}
 function heroHp(h){try{return Number(globalThis.heroCurrentHp?.(h)??st(h)?.hp??0)}catch(_){return 0}}
 function heroMax(h){try{return Number(globalThis.heroMaxHp?.(h)??st(h)?.maxHp??1)}catch(_){return 1}}
 function setHeroHp(h,v){let gg=G(),s=st(h);v=Math.max(0,Number(v||0));if(h==='Aldric')gg.hp=v;else if(s)s.hp=v}
@@ -145,7 +154,7 @@ function baseExtraAttackMods(h,c,q,forBasic=false){
  if(eq(h,'EQ107')&&s.vanguardRound===G().round){bonus+=2;delete s.vanguardRound}
  if(eq(h,'EQ111')&&s.braceEnemy===en&&s.braceRound===G().round){bonus+=1;delete s.braceEnemy;delete s.braceRound}
  if(eq(h,'EQ118')&&globalThis.heroHasCondition?.(h,'Hidden')&&markOnce(h,'eq118','round'))bonus+=3
- if(eq(h,'EQ121')&&!forBasic&&fireCard(c)&&damagingCard(c)&&markOnce(h,'eq121','round'))post+=1
+ if(eq(h,'EQ121')&&!forBasic&&fireCard(c)&&damagingCard(c)&&markCardOnce1085(h,c,'eq121'))post+=1
  if(eq(h,'EQ123')&&harmfulEnemy(en)&&markOnce(h,'eq123','round'))bonus+=1
  if(eq(h,'EQ124')&&!moved&&melee&&markOnce(h,'eq124','round'))bonus+=1
  if(en.eq125Guide33612&&en.eq125Guide33612.round===G().round&&en.eq125Guide33612.owner!==h){bonus+=1;delete en.eq125Guide33612;notes.push('Guiding Light +1')}
@@ -156,8 +165,8 @@ function baseExtraAttackMods(h,c,q,forBasic=false){
  if(eq(h,'EQ131')&&enemyArmor(en)>=2&&s.eq131Enc!==enc){ignore=Math.max(ignore,1);s.eq131Enc=enc}
  if(eq(h,'EQ133')&&sameLocEnemyCount(h)===1&&markOnce(h,'eq133','round'))bonus+=1
  if(eq(h,'EQ134')&&noOtherHeroAtEnemy(h,en)&&markOnce(h,'eq134','round'))bonus+=1
- if(eq(h,'EQ136')&&!forBasic&&damagingCard(c)&&ranged&&markOnce(h,'eq136','round'))bonus+=1
- if(eq(h,'EQ139')&&!forBasic&&damagingCard(c)&&arcaneCard(c)&&markOnce(h,'eq139','round'))bonus+=1
+ if(eq(h,'EQ136')&&!forBasic&&damagingCard(c)&&ranged&&markCardOnce1085(h,c,'eq136'))bonus+=1
+ if(eq(h,'EQ139')&&!forBasic&&damagingCard(c)&&arcaneCard(c)&&markCardOnce1085(h,c,'eq139'))bonus+=1
  if(eq(h,'EQ141')&&s.spiritMarkTarget===en&&s.spiritMarkRound===G().round){bonus+=1;delete s.spiritMarkTarget;delete s.spiritMarkRound}
  if(eq(h,'EQ143')&&s.tempoRound===G().round&&melee){bonus+=1;delete s.tempoRound}
  if(Number(s.whetstoneBonus||0)>0){bonus+=1;s.whetstoneBonus=0;notes.push('Whetstone +1')}
@@ -280,7 +289,7 @@ function installActiveEquipmentUI(){
 
 function installStatusAndCardHooks(){
  // Track the acting Hero while a card resolves so status-driven accessories know who caused the status.
- if(typeof globalThis.playExtraCard==='function'){const old=globalThis.playExtraCard;globalThis.playExtraCard=function(c){let h=globalThis.controlledHero?.(),s=st(h),beforeA=Number(globalThis.heroActionCount?.(h)||0);G().equipmentLootActingHero33612=h;try{return old.apply(this,arguments)}finally{G().equipmentLootActingHero33612=null;let afterA=Number(globalThis.heroActionCount?.(h)||0);if(eq(h,'EQ110')&&Number(c?.cost||0)>=2&&afterA<beforeA&&markOnce(h,'eq110','round')){addActions(h,1);logx('Relic of Ascendance — Ascendant Will: recover 1 Action after playing a 2-Action Hero card.')}}}}
+ if(typeof globalThis.playExtraCard==='function'){const old=globalThis.playExtraCard;globalThis.playExtraCard=function(c){let h=globalThis.controlledHero?.(),s=st(h),beforeA=Number(globalThis.heroActionCount?.(h)||0);G().equipmentLootActingHero33612=h;const priorCast=equipmentCardCast1085;equipmentCardCast1085={hero:h,card:c,uses:new Map()};try{return old.apply(this,arguments)}finally{equipmentCardCast1085=priorCast;G().equipmentLootActingHero33612=null;let afterA=Number(globalThis.heroActionCount?.(h)||0);if(eq(h,'EQ110')&&Number(c?.cost||0)>=2&&afterA<beforeA&&markOnce(h,'eq110','round')){addActions(h,1);logx('Relic of Ascendance — Ascendant Will: recover 1 Action after playing a 2-Action Hero card.')}}}}
  if(typeof globalThis.addEnemyStatus==='function'){const old=globalThis.addEnemyStatus;globalThis.addEnemyStatus=function(en,n){let h=G()?.equipmentLootActingHero33612||globalThis.controlledHero?.(),r=old.apply(this,arguments);if(h&&eq(h,'EQ141')&&markOnce(h,'eq141','round')){let s=es(h);s.spiritMarkTarget=en;s.spiritMarkRound=G().round;logx(`Carved Totem — Spirit Mark: next Attack against ${en.name} this round gains +1 Attack.`)}return r}}
  // Field Toolkit: device/object Hero-card effects cost 1 less once per round.
  if(typeof globalThis.extraCardActionCost32611==='function'){const old=globalThis.extraCardActionCost32611;globalThis.extraCardActionCost32611=function(h,c,s){let cost=Number(old.apply(this,arguments));let device=/device|object|turret|trap|snare|totem|servant|ward|repair|place|interact/i.test(String([c?.name,c?.rules,c?.traits,c?.keywords,c?.category].filter(Boolean).join(' ')));if(eq(h,'EQ144')&&device&&!used(h,'eq144','round')&&cost>0){c._fieldToolkit33612=true;cost=Math.max(0,cost-1)}return cost}}
