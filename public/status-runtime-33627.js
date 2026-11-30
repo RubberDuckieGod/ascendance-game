@@ -183,6 +183,23 @@ const lookup=(v,unit=null,detail='')=>{
  return {name:n,id:d?.['Status ID']||'',type:d?.Type||'Ongoing effect',category:d?.Category||'',effect:R.TEXT[n]||d?.Effect||clean(detail)||legacy||'No authored rule is available for this effect.',duration:d?.Duration||'',removal:d?.Removal||'',stacks:d?.Stacks||'',activeDurations:durations,round:Number(meta?.round)>0?Number(meta.round):null,known:!!d};
 };
 let dialog=null,opener=null,anchor=null;
+function statusAnchor1089(el,name,owner){
+ const surface=el?.closest?.('#phonePartyGrid1074,#phoneEnemies1074,#combatHud32920,#enemyPanel,#heroSummaryStatuses,#partyPanel,#board');
+ const actor=el?.closest?.('.phoneActorWrap1081');
+ return {name,owner,surface:surface?.id||'',hero:actor?.dataset.phoneHeroOwner1081||'',enemy:actor?.querySelector('[data-phone-enemy]')?.dataset.phoneEnemy||''};
+}
+function restoreStatusFocus1089(old,a){
+ const visible=e=>e?.isConnected&&e.getClientRects().length&&getComputedStyle(e).visibility!=='hidden'&&!e.closest('[inert]');
+ if(visible(old)){old.focus({preventScroll:true});return;}
+ if(!a)return;
+ const root=a.surface?by(a.surface):document;if(!root)return;
+ const next=[...root.querySelectorAll('[data-status-info1081],.statusHover,.enemyCondHover')].find(e=>{
+  if(!visible(e)||canonical(e.dataset.statusInfo1081||e.dataset.status||e.dataset.enemyCond||e.textContent)!==a.name||ownerOf(e).owner!==a.owner)return false;
+  const row=e.closest('.phoneActorWrap1081');
+  return (!a.hero||row?.dataset.phoneHeroOwner1081===a.hero)&&(!a.enemy||row?.querySelector('[data-phone-enemy]')?.dataset.phoneEnemy===a.enemy);
+ });
+ next?.focus({preventScroll:true});
+}
 const style=document.createElement('style');style.id='statusInfoStyle1081';
 style.textContent=`
  #statusInfo1081{box-sizing:border-box;width:min(460px,calc(100% - 24px));max-height:min(80dvh,700px);margin:auto;padding:0;border:1px solid #a08a58;border-radius:12px;background:#172127;color:#eee6d7;font:14px/1.5 system-ui,sans-serif;box-shadow:0 14px 50px #0009;overflow:auto}
@@ -228,13 +245,13 @@ function ensureDialog(){
  dialog.innerHTML='<header><div><h2 id="statusInfoTitle1081"></h2><div class="statusInfoMeta1081" id="statusInfoMeta1081"></div><div class="statusInfoOwner1081" id="statusInfoOwner1081"></div></div><button type="button" id="statusInfoClose1081" autofocus>Close</button></header><div class="statusInfoBody1081"></div>';
  document.body.append(dialog);by('statusInfoClose1081').onclick=()=>dialog.close();
  dialog.addEventListener('click',e=>{if(e.target===dialog){const r=dialog.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)dialog.close()}});
- dialog.addEventListener('close',()=>{const old=opener;opener=null;if(old?.isConnected)old.focus({preventScroll:true});else if(anchor){const next=[...document.querySelectorAll('[data-status-info1081],.statusHover,.enemyCondHover')].find(e=>canonical(e.dataset.statusInfo1081||e.dataset.status||e.dataset.enemyCond||e.textContent)===anchor.name&&ownerOf(e).owner===anchor.owner);next?.focus({preventScroll:true})}anchor=null});
+ dialog.addEventListener('close',()=>{if(dialog.open)return;const old=opener,a=anchor;opener=null;anchor=null;restoreStatusFocus1089(old,a)});
  return dialog;
 }
 function open(v,opts={}){
  const info=lookup(v,opts.unit,opts.detail),d=ensureDialog();
  if(typeof hideCardTip==='function')hideCardTip();
- opener=opts.trigger||document.activeElement;anchor={name:info.name,owner:opts.owner||''};
+ opener=opts.trigger||document.activeElement;anchor=statusAnchor1089(opener,info.name,opts.owner||'');
  by('statusInfoTitle1081').textContent=info.name;
  by('statusInfoMeta1081').textContent=[info.id,info.type,info.category].filter(Boolean).join(' · ');
  by('statusInfoOwner1081').textContent=opts.owner?'Applied to '+opts.owner:'';
