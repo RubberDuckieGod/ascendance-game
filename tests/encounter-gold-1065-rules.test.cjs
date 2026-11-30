@@ -14,3 +14,34 @@ test('EN009: only the printed severity 1–2 branch awards exactly 10 Gold, neve
   G.register(g,p,[]);assert.equal(G.settle(g).granted,0);assert.equal(g.gold,20+expected);
  }
 });
+
+const Completion1090=require('../server/encounter-completion-rules-33627.js');
+function complete1090(g,registered,id,severity){
+ const p=pending(id,1,{severity});
+ if(registered){
+  const registeredResult=G.register(g,p,[{roomEnemyId:'x'},{roomEnemyId:'y'}]);assert.equal(registeredResult.registered,true);
+ }else g.activeEncounter320={token:'a',id,name:'Restored Encounter',severity};
+ const before=Completion1090.capture(g),active=g.activeEncounter320;
+ g.tiles['0,0'].enemies.shift();
+ const first=Completion1090.closeDefeated(g,before,{actor:'Mira',commandId:'first',applied:[{enemyId:'x',removed:true,hpBefore:2,hpAfter:0}]});
+ assert.equal(first.closed,false);assert.deepEqual(G.settleClosed(g,active,first),{granted:0,reputation:0});assert.equal(G.settle(g).granted,0);
+ const last=Completion1090.capture(g);g.tiles['0,0'].enemies=[];
+ const closed=Completion1090.closeDefeated(g,last,{actor:'Mira',commandId:'last',applied:[{enemyId:'y',removed:true,hpBefore:4,hpAfter:0}]});
+ assert.equal(closed.closed,true);
+ const payout=G.settleClosed(g,active,closed),registeredGold=G.settle(g).granted;
+ assert.equal(payout.reputation,severity>=7?2:1);
+ assert.equal(payout.granted+registeredGold,id==='EN008'?15:0);
+ assert.equal(g.gold,id==='EN008'?35:20);assert.equal(g.reputation,severity>=7?2:1);
+ assert.deepEqual(G.settleClosed(g,active,closed),{granted:0,reputation:0});assert.equal(G.settle(g).granted,0);
+ const stale=structuredClone(g);stale.activeEncounter320=active;delete stale.encounterCompletionAuthority33627;Completion1090.preserve(g,stale);
+ assert.equal(stale.activeEncounter320,null);assert.deepEqual(stale.encounterCompletionAuthority33627,g.encounterCompletionAuthority33627);
+}
+test('EN008 and EN019 verified combat rewards settle once for both fresh registered encounters and restored legacy active encounters',()=>{
+ for(const registered of [true,false])for(const id of ['EN008','EN019'])for(const severity of [5,7])complete1090(game(),registered,id,severity);
+});
+test('non-combat choices do not register or award combat Reputation',()=>{
+ for(const id of ['EN008','EN019'])for(const severity of [1,2,3,4]){
+  assert.equal(G.combatReputation(id,severity),0);
+  assert.equal(G.register(game(),pending(id,1,{severity}),[]).registered,false);
+ }
+});
