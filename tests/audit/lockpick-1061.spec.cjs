@@ -36,7 +36,7 @@ test('LT026 uses a legal Simple Trap Interact for free and preserves the set whe
    expect(after).toEqual({...before,quantity:0,gold:before.gold+25,trap:false,bypassed:true,interacted:true});
   }else{
    const reasons={absent:/No associated Interact/,finished:/No associated Interact/,
-    stunned:/Stunned/,passed:/active Hero/,engaged:/Engaged/};
+    stunned:/Stunned/,passed:/Start your own living Hero’s turn before using this action\./,engaged:/Engaged/};
    expect(use.error,mode).toMatch(reasons[mode]);
    expect(after).toEqual(before);
   }

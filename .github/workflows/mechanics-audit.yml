@@ -10,9 +10,49 @@ concurrency:
   group: mechanics-${{ github.head_ref || github.ref_name }}
   cancel-in-progress: true
 jobs:
-  mechanics:
+  foundation:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - name: Foundation simulator and shared rule evidence (once)
+        id: native
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          mkdir -p test-results
+          node tests/audit/run-foundation-evidence.cjs 2>&1 | tee test-results/foundation.log
+      - name: Collect complete independent browser test manifest
+        id: collect
+        continue-on-error: true
+        env:
+          PLAYWRIGHT_JSON_OUTPUT_FILE: test-results/browser-manifest.json
+        run: npm run stability:33621 -- --list --reporter=json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mechanics-foundation
+          path: test-results/
+          if-no-files-found: error
+      - name: Preserve foundation and manifest failures
+        if: always()
+        env:
+          NATIVE: ${{ steps.native.outcome }}
+          COLLECT: ${{ steps.collect.outcome }}
+        run: test "$NATIVE" = success && test "$COLLECT" = success
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -21,19 +61,65 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npx playwright install --with-deps chromium
-      - name: Foundation simulator (replacement runner)
-        id: legacy_sim
+      # Each runner has its own checkout, server, temp campaign state and evidence.
+      # Shared-state specs stay file-level. The independent Encounter cases can span shards.
+      - name: Browser mechanics shard ${{ matrix.shard }} of 4
+        id: suite
         continue-on-error: true
-        run: |
-          set -o pipefail
-          mkdir -p test-results
-          node tests/audit/run-foundation-evidence.cjs 2>&1 | tee "$RUNNER_TEMP/ascendance-foundation.log"
-      - name: Browser stability and mechanics (shared full runner)
-        id: mechanics
+        run: npm run stability:33621 -- --workers=1 --shard=${{ matrix.shard }}/4
+      - name: Record exact source and execution receipt
+        if: always()
+        env:
+          SHARD_OUTCOME: ${{ steps.suite.outcome }}
+        run: node tests/audit/merge-browser-shards-v1088.cjs receipt ${{ matrix.shard }} 4
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mechanics-browser-${{ matrix.shard }}
+          path: test-results/
+          if-no-files-found: error
+      - name: Preserve the detailed Playwright HTML report
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mechanics-playwright-report-${{ matrix.shard }}
+          path: playwright-report/
+      - name: Preserve browser failures
+        if: always()
+        env:
+          OUTCOME: ${{ steps.suite.outcome }}
+        run: test "$OUTCOME" = success
+  mechanics:
+    needs: [foundation, browser]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - uses: actions/download-artifact@v4
         continue-on-error: true
-        run: npm run stability:33621
+        with:
+          name: mechanics-foundation
+          path: test-results
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          pattern: mechanics-browser-*
+          path: test-results/shards
+          merge-multiple: false
+      - name: Validate shard completeness and combine actual browser outcomes
+        id: assemble
+        continue-on-error: true
+        run: node tests/audit/merge-browser-shards-v1088.cjs merge 4
       - name: Record current-source full-effect evidence
-        if: steps.legacy_sim.outcome == 'success' && steps.mechanics.outcome == 'success'
+        id: evidence
+        if: needs.foundation.result == 'success' && needs.browser.result == 'success' && steps.assemble.outcome == 'success'
+        continue-on-error: true
         run: node tests/audit/effect-evidence.cjs test-results/results.json
       - name: Full effect coverage gate
         id: coverage
@@ -43,28 +129,34 @@ jobs:
       - name: Generate audit report
         if: always()
         env:
-          SIM: ${{ steps.legacy_sim.outcome }}
-          STABILITY: ${{ steps.mechanics.outcome }}
-          MECHANICS: ${{ steps.mechanics.outcome }}
+          SIM: ${{ needs.foundation.result }}
+          STABILITY: ${{ needs.browser.result }}
+          MECHANICS: ${{ steps.assemble.outcome }}
           COVERAGE: ${{ steps.coverage.outcome }}
+          EVIDENCE: ${{ steps.evidence.outcome }}
         run: |
           mkdir -p test-results
-          cp "$RUNNER_TEMP/ascendance-foundation.log" test-results/foundation.log
           node tests/audit/report.cjs test-results/results.json
-          node -e "require('fs').writeFileSync('test-results/check-outcomes.json', JSON.stringify({foundation:process.env.SIM,stability:process.env.STABILITY,mechanics:process.env.MECHANICS,coverage:process.env.COVERAGE},null,2))"
+          node -e "require('fs').writeFileSync('test-results/check-outcomes.json', JSON.stringify({foundation:process.env.SIM,stability:process.env.STABILITY,mechanics:process.env.MECHANICS,coverage:process.env.COVERAGE,evidence:process.env.EVIDENCE},null,2))"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: mechanics-audit
           path: |
             audit/
-            test-results/
-            playwright-report/
-      - name: Preserve failing gate status
+            test-results/results.json
+            test-results/foundation.log
+            test-results/effect-native.json
+            test-results/effect-evidence.json
+            test-results/browser-manifest.json
+            test-results/browser-shard-completeness.json
+            test-results/check-outcomes.json
+      - name: Preserve every failing gate status
         if: always()
         env:
-          SIM: ${{ steps.legacy_sim.outcome }}
-          STABILITY: ${{ steps.mechanics.outcome }}
-          MECHANICS: ${{ steps.mechanics.outcome }}
+          SIM: ${{ needs.foundation.result }}
+          BROWSER: ${{ needs.browser.result }}
+          ASSEMBLE: ${{ steps.assemble.outcome }}
+          EVIDENCE: ${{ steps.evidence.outcome }}
           COVERAGE: ${{ steps.coverage.outcome }}
-        run: test "$SIM" = success && test "$STABILITY" = success && test "$MECHANICS" = success && test "$COVERAGE" = success
+        run: test "$SIM" = success && test "$BROWSER" = success && test "$ASSEMBLE" = success && test "$EVIDENCE" = success && test "$COVERAGE" = success

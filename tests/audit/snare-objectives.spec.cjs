@@ -3,9 +3,19 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),net=
 const {spawn}=require('node:child_process'),{once}=require('node:events');
 async function state(page){const start=await page.evaluate(()=>{const count=packets.length;mpSend('REQUEST_STATE',{});return count});await page.waitForFunction(start=>packets.slice(start).some(m=>m.type==='ROOM_STATE'),start);return page.evaluate(start=>packets.slice(start).find(m=>m.type==='ROOM_STATE').data.game,start)}
 function prepare(){
- const origin=g.tiles['0,0'];origin.enemies=[];origin.edges={N:true,E:true,S:true,W:true};
- const target=structuredClone(origin);target.id='SNARE-CAPTAIN-TEST';target.name='Captain Snare Glade';target.edges={N:true,E:true,S:true,W:true};target.enemies=[];delete target.snare32526;g.tiles['1,0']=target;
- const rowan=runtimeHeroState('Rowan');rowan.hp=Math.max(1,rowan.hp);rowan.actions=3;rowan.hand=[{...HERO_RUNTIME_CARDS.Rowan.find(c=>c.id==='H005-009'),uid:'captain-snare-card'}];rowan.discard=[];render();
+ init('Q001',['Rowan','Aldric']);
+ const origin=g.tiles['0,0'];origin.id='L000';origin.enemies=[];origin.edges={E:true};
+ // Restore an earned intermediate Q001 board, rather than forging rescued
+ // Villagers through a legacy multiplayer compatibility patch.
+ const ix=g.pool.findIndex(t=>t.id==='L006'),lookout=ix>=0?g.pool.splice(ix,1)[0]:{...structuredClone(origin),id:'L006',name:'Goblin Lookout'};
+ Object.assign(lookout,{edges:{W:true},enemies:[],visited:true,firstVisitTriggered:true,revealResolved:true});delete lookout.snare32526;g.tiles['1,0']=lookout;
+ const q=q001State();Object.assign(q,{captainSpawned:true,lookoutRevealed:true,captainDefeated:false,rescued:2,villagers:2,lost:0,fires:0,resolved:false});
+ const captain=encounterEnemy320('E006');captain.hp=2;origin.enemies.push(captain);
+ const rowan=runtimeHeroState('Rowan');rowan.x=0;rowan.y=0;rowan.hp=Math.max(1,rowan.hp);rowan.actions=3;rowan.hand=[{...HERO_RUNTIME_CARDS.Rowan.find(c=>c.id==='H005-009'),uid:'captain-snare-card'}];rowan.discard=[];
+ g.round=3;g.phase='Hero Phase';g.activeHero='Rowan';lobbyClose();render();
+ const save=serializableGameState();save.adventureStarted32723=true;save.game.adventureStarted32723=true;
+ save.game.roomAuthority3300={version:'3.36.21',round:3,phase:'Hero Phase',turnHero:'Rowan',started:{Rowan:true,Aldric:false},actions:{Rowan:3,Aldric:0},startSeqByHero:{Rowan:1,Aldric:0},passed:{Rowan:false,Aldric:false},activationSeq:1,seq:4};
+ save.explorationAuthority3305={version:'3.30.7',seq:1,pendingByHero:{}};return save;
 }
 test('Set Snare: native lethal Captain immediately completes Q001 and pays rewards once',async({browser},info)=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-snare-captain-data-'));
@@ -15,19 +25,15 @@ test('Set Snare: native lethal Captain immediately completes Q001 and pays rewar
  try{
   await expect.poll(async()=>{try{return(await fetch(url+'health')).ok}catch(_){return false}},{timeout:15000}).toBe(true);
   for(let i=0;i<2;i++){const context=await browser.newContext();contexts.push(context);const page=await context.newPage();pages.push(page);page.on('dialog',d=>d.type()==='prompt'?d.accept('1'):d.dismiss());await page.goto(url,{waitUntil:'domcontentloaded'});await page.waitForFunction(()=>window.ascSnare33622&&window.ascQuestRewards33622);await page.evaluate(()=>{window.packets=[];const before=mpHandleMessage;mpHandleMessage=function(m){packets.push(m);return before.apply(this,arguments)}})}
-  await pages[0].evaluate(({code,prepare})=>{const before=init;init=function(){const out=before.apply(this,arguments);(0,eval)('('+prepare+')')();return out};init('Q001',['Rowan']);lobbySetMultiplayerControls('remote',code,'Rowan');mpFreshNewGame32529=true;mpConnect()},{code,prepare:prepare.toString()});
-  await pages[0].waitForFunction(()=>mpJoinReady&&mpSocket?.readyState===WebSocket.OPEN&&ascendancePartyLobby32759().players.some(p=>p.hero==='Rowan'));
-  await pages[1].evaluate(code=>{lobbySetMultiplayerControls('remote',code,'Aldric');mpConnect()},code);await pages[1].waitForFunction(()=>mpJoinReady&&mpSocket?.readyState===WebSocket.OPEN&&ascendancePartyLobby32759().players.some(p=>p.hero==='Aldric'));
-  for(const page of pages)await page.evaluate(()=>mpSend('LOBBY_READY',{ready:true}));await expect.poll(()=>pages[0].evaluate(()=>ascendancePartyLobby32759().players.filter(p=>p.ready).length)).toBe(2);
-  await pages[0].evaluate(()=>partyStart32716());for(const page of pages)await page.waitForFunction(()=>document.body.dataset.ascAdventureActive==='1'&&ascRoomTurn33618.state()?.phase==='Hero Phase');
-  await pages[0].evaluate(()=>ascRoomTurn33618.claim());await pages[0].waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Rowan');
+  const saved=await pages[0].evaluate(prepare);fs.writeFileSync(path.join(dir,code+'.json'),JSON.stringify({room:code,state:saved}));
+  for(const [i,hero]of ['Rowan','Aldric'].entries()){await pages[i].evaluate(({code,hero})=>{lobbySetMultiplayerControls('remote',code,hero);mpConnect()},{code,hero});await pages[i].waitForFunction(()=>mpJoinReady&&mpSocket?.readyState===WebSocket.OPEN&&document.body.dataset.ascAdventureActive==='1')}
+  for(const page of pages)await page.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Rowan');
   const before=await state(pages[0]);
   const placement=await pages[0].evaluate(()=>playExtraCard(runtimeHeroState('Rowan').hand.find(c=>c.uid==='captain-snare-card')));expect(placement?.error).toBeFalsy();
   for(const page of pages)await expect(page.locator('.ascSnareMarker33622 svg')).toHaveCount(1);
-  await pages[0].evaluate(()=>{const q=q001State();q.captainSpawned=true;q.captainDefeated=false;q.rescued=2;q.villagers=2;q.fires=0;const captain=encounterEnemy320('E006');captain.hp=2;g.tiles['0,0'].enemies.push(captain);render();mpScheduleState()});
   for(const page of pages)await page.waitForFunction(()=>g.tiles['0,0'].enemies.some(e=>e.name==='Goblin Captain'&&e.hp===2&&e.roomEnemyId3301));
   await expect.poll(async()=>{const saved=await state(pages[0]);return {spawned:saved.campaign.q001.captainSpawned,rescued:saved.campaign.q001.rescued,fires:saved.campaign.q001.fires}}).toEqual({spawned:true,rescued:2,fires:0});
-  const armed=await state(pages[0]);
+  const armed=await state(pages[0]);expect(armed.campaign.q001.lookoutRevealed).toBe(true);expect(armed.tiles['1,0'].id).toBe('L006');
   await pages[0].evaluate(()=>{const t=g.tiles['0,0'],captain=t.enemies.find(e=>e.name==='Goblin Captain');moveDamagedEnemyPrompt('Rowan',{name:'Snare Captain forced entry'},[{en:captain,t}],1);render();mpScheduleState()});
   for(const page of pages)await expect.poll(()=>page.evaluate(()=>Number(g.heroKills3259?.Rowan||0)),{timeout:10000}).toBe(Number(armed.heroKills3259?.Rowan||0)+1);
   for(const page of pages)await expect(page.locator('.ascSnareMarker33622')).toHaveCount(0);
