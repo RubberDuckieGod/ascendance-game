@@ -267,6 +267,107 @@ test('Trusted phase results adopt a receipt without paying their already committ
  const snapshot=structuredClone(resolved);assert.equal(rewards.awardTransition(resolved,completed(resolved)).duplicate,true);assert.deepEqual(resolved,snapshot);
 });
 
+function breakwater(heroes=['Aldric','Lyra']){
+ const before=game('Q052',heroes);
+ Object.assign(before,{round:6,tiles:{'0,0':{id:'L169',enemies:[{enemyId:'E090',hp:3}]}}});
+ const c=before.campaign;
+ c.activeEvent='WE018';
+ c.c56Quest={id:'Q052',counters:{hold:5},objectives:{'L169#0':{loc:'L169',max:3,hp:3},'L169#1':{loc:'L169',max:3,hp:2}}};
+ if(heroes.length>1){
+  before.tiles['1,0']={id:'L179',enemies:[{enemyId:'E095',hp:5}]};
+  c.c56Quest.objectives['L179#0']={loc:'L179',max:3,hp:3};
+ }
+ return before;
+}
+function endBreakwater(before){
+ const resolved=completed(before),c=resolved.campaign;
+ c.c56Quest.counters.hold=before.round;
+ c.c56Quest.resolved=true;
+ c.c5BreakwaterHolds=true;
+ const sectionHealth=Object.fromEntries(Object.entries(c.c56Quest.objectives).map(([id,section])=>[id,section.hp]));
+ const alive=Object.values(sectionHealth).filter(hp=>hp>0).length;
+ c.lastQuestOutcome.q052Breakwater={round:before.round,hold:c.c56Quest.counters.hold,alive,
+  destroyed:Object.keys(sectionHealth).length-alive,outcome:'Completed',sectionHealth};
+ return resolved;
+}
+
+test('Q052 adopts exactly one phase reward when two revealed Sections survive with Enemies still on the board',()=>{
+ for(const [heroes,gold] of [[['Aldric'],150],[['Aldric','Lyra'],200]]){
+  const before=breakwater(heroes);
+  if(heroes.length===2)before.campaign.c56Quest.objectives['L179#0'].hp=0;
+  const resolved=endBreakwater(before);
+  resolved.gold=gold;
+  resolved.xp=Object.fromEntries(heroes.map(hero=>[hero,250]));
+  resolved.campaign.factionReputation3342={ashenportAdmiralty:1};
+  const resources=structuredClone({gold:resolved.gold,xp:resolved.xp,faction:resolved.campaign.factionReputation3342});
+  const result=rewards.adoptPhaseResult(before,resolved,{actor:'Aldric'});
+  assert.equal(result.adopted,true);
+  assert.equal(result.receipt.source,'phase-result');
+  assert.deepEqual(result.receipt.q052Breakwater,resolved.campaign.lastQuestOutcome.q052Breakwater);
+  assert.equal(resolved.gold,resources.gold);
+  assert.deepEqual(resolved.xp,resources.xp);
+  assert.deepEqual(resolved.campaign.factionReputation3342,resources.faction);
+  const restored=JSON.parse(JSON.stringify(resolved)),copy=structuredClone(restored);
+  assert.deepEqual(rewards.adoptPhaseResult(restored,resolved,{actor:'Aldric'}),{duplicate:true,receipt:result.receipt});
+  assert.deepEqual(restored,copy);
+  const stale=structuredClone(before);
+  rewards.preserve(restored,stale);
+  assert.equal(stale.campaign.c5BreakwaterHolds,true);
+  assert.equal(stale.campaign.questStatus.Q052,'Completed');
+ }
+});
+
+test('Q052 cannot settle a Hero snapshot, an early phase, or Sections outside the actual revealed board',()=>{
+ const before=breakwater();
+ const proposed=endBreakwater(before);
+ assert.match(rewards.awardTransition(before,proposed,{actor:'Aldric'}).error,/Enemy Phase/);
+ for(const configure of [
+  (prior,p)=>{prior.round=5;p.round=5;p.campaign.lastQuestOutcome.q052Breakwater.round=5},
+  (prior,p)=>{p.phase='World Phase'},
+  (prior,p)=>{p.campaign.lastQuestOutcome.q052Breakwater.round=5},
+  (prior,p)=>{p.campaign.lastQuestOutcome.q052Breakwater.hold=7},
+  (prior,p)=>{p.campaign.lastQuestOutcome.q052Breakwater.sectionHealth['L169#0']=4},
+  (prior,p)=>{p.campaign.lastQuestOutcome.q052Breakwater.sectionHealth['L169#1']=3},
+  (prior,p)=>{
+   const proof=p.campaign.lastQuestOutcome.q052Breakwater;
+   proof.sectionHealth['L169#0']=0;
+   p.campaign.c56Quest.objectives['L169#0'].hp=0;
+   Object.assign(proof,{alive:2,destroyed:1});
+   p.tiles['1,0'].faceDown=true;
+   prior.tiles['1,0'].faceDown=true;
+  },
+  (prior,p)=>{p.campaign.lastQuestOutcome.q052Breakwater.sectionHealth['L169#0']=2},
+  (prior,p)=>{p.campaign.c5BreakwaterHolds=false},
+ ]){
+  const prior=structuredClone(before),p=structuredClone(proposed);
+  configure(prior,p);
+  const snapshot=structuredClone(p);
+  assert.match(rewards.adoptPhaseResult(prior,p,{actor:'Aldric'}).error,/Enemy Phase/);
+  assert.deepEqual(p,snapshot);
+ }
+ const noVictory=breakwater(['Aldric']);
+ noVictory.campaign.c56Quest.objectives['L169#0'].hp=0;
+ assert.match(rewards.adoptPhaseResult(noVictory,endBreakwater(noVictory)).error,/Enemy Phase/);
+ const unrelated=structuredClone(before);
+ unrelated.campaign.c5BreakwaterHolds=true;
+ rewards.preserve(before,unrelated);
+ assert.equal(unrelated.campaign.c5BreakwaterHolds,undefined);
+});
+
+test('Q052 accepts a matching legacy phase and keeps original proof across day-limit World Event advancement',()=>{
+ const before=breakwater();
+ before.round=8;
+ before.campaign.c56Quest.counters.hold=6;
+ before.campaign.day=6;
+ const resolved=endBreakwater(before);
+ Object.assign(resolved.campaign,{day:1,currentQuest:'Q055',activeEvent:'WE019',c56Quest:{id:'Q055'}});
+ const reward=rewards.adoptPhaseResult(before,resolved,{actor:'Lyra'});
+ assert.equal(reward.adopted,true);
+ assert.equal(reward.receipt.event,'WE018');
+ assert.equal(reward.receipt.day,6);
+ assert.equal(reward.receipt.q052Breakwater.round,8);
+});
+
 test('Canonical phase rewards use the post-resolution survivors for XP and Equipment recipients',()=>{
  const before=game(),resolved=completed(before);resolved.hp=0;
  const result=rewards.awardTransition(before,resolved,{phaseResult:true,survivorGame:resolved});

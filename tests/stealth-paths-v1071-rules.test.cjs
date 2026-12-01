@@ -1,6 +1,7 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const S=require('../public/status-rules-33627.js'),B=require('../public/battlefield-support-v1071.js');
+const W=require('../public/enemy-world-v1074.js');
 const source=file=>fs.readFileSync(path.join(__dirname,'../public',file),'utf8');
 function game(){const unit=()=>({hp:20,maxHp:20,actions:3,x:0,y:0,conditions:['Hidden','Stealthed','Guarded'],stealth:true});return {
  round:1,phase:'Hero Phase',partyHeroes:['Aldric','Lyra','Rowan','Mordren'],hero:{x:0,y:0},hp:20,maxHp:20,actions:3,conditions:['Hidden'],lyra:unit(),heroRuntimeStates:{Rowan:unit(),Mordren:unit()},
@@ -58,10 +59,22 @@ test('C56 immediate activation attacks a Bone Servant when every Hero is conceal
 });
 
 test('Q052 pressure can pass concealed Heroes, while a visible Hero or Bone Servant blocks pursuit',()=>{
- for(const blocker of ['concealed','visible','bone']){const g=game(),en={name:'Pursuer',hp:8,move:1,range:0};g.tiles['0,0'].enemies=[en];if(blocker==='visible')S.breakConcealment(g);if(blocker==='bone')g.asc329.bone['0,0']=1;
-  const {c}=context(g),R=modulePaths(c,'campaign56-3350.js',['c56Q052EnemyPressure']),q={objectives:{section:{hp:3,max:3,loc:'L179'}}};R.c56Q052EnemyPressure(q);
-  assert.equal(g.tiles['1,0'].enemies.includes(en),blocker==='concealed');assert.equal(g.tiles['0,0'].enemies.includes(en),blocker!=='concealed');
-  if(blocker!=='concealed')assert.equal(q.objectives.section.hp,3);
+ for(const blocker of ['concealed','visible','bone']){
+  const g=game(),en={enemyId:'E090',name:'Drowned Corsair',hp:8,move:1,range:0};
+  const section={hp:3,max:3,loc:'L179'};
+  g.phase='World Phase';g.tiles['0,0'].enemies=[en];g.campaign.c56Quest={id:'Q052',objectives:{'L179#0':section}};
+  if(blocker==='visible')S.breakConcealment(g);
+  if(blocker==='bone')g.asc329.bone['0,0']=1;
+  const target=W.q052SectionTarget(g,en);
+  if(blocker==='visible'){assert.equal(target,null);continue}
+  assert.equal(target.id,'L179#0');
+  const plan=W.B.movePlan(W.context(g,en),target);
+  assert.deepEqual(plan.path,blocker==='concealed'?['0,0','1,0']:['0,0']);
+  if(blocker==='concealed'){
+   assert.equal(W.moveUnit(g,{type:'moveEnemy',targetUid:W.uid(g,en),fromKey:'0,0',toKey:'1,0',breakwaterSection:true}),true);
+   assert.equal(W.q052AttackSection(g,en).damage,1);
+  }else assert.equal(W.q052AttackSection(g,en),null);
+  assert.equal(section.hp,blocker==='concealed'?2:3);
  }
 });
 

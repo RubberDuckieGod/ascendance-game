@@ -134,7 +134,11 @@ function moveCost(g,h,toKey,{forced=false,free=false}={}){const b=body(g,h);if(!
 function moveUnit(g,e,options={}){
  const from=e.type==='moveHero'?key(pos(g,e.targetId)):find(g,e.targetUid)?.key,to=String(e.toKey||'');if(!from||!g.tiles?.[to]||from===to||!edges(g,from).some(x=>x.key===to&&!x.blocked&&!x.fractured))return false;
  if(e.type==='moveHero'){const b=body(g,e.targetId);if(!b||num(b.hp)<=0)return false;const p=pos(g,e.targetId),[x,y]=to.split(',').map(Number);p.x=x;p.y=y;heroMoved(g,e.targetId,from,{...options,forced:!!e.forced});return true}
- const q=find(g,e.targetUid);if(!q||num(q.en.hp)<=0)return false;const ctx=context(g,q.en,options);if(e.forced){const permitted=A.forcedMoveAllowed(ctx);applyPlan(g,q.en,permitted,options);if(!permitted.allowed)return false}else if(!e.ignoreEngagement&&(ctx.heroes.some(h=>h.hp>0&&h.key===from)||ctx.blockers.some(b=>b.key===from)))return false;
+ const q=find(g,e.targetUid);if(!q||num(q.en.hp)<=0)return false;
+ const ctx=context(g,q.en,options),breakwater=e.breakwaterSection&&ctx.quest.id==='Q052';
+ const engaged=breakwater?B.engagedAt(ctx,from):ctx.heroes.some(h=>h.hp>0&&h.key===from)||ctx.blockers.some(b=>b.key===from);
+ if(e.forced){const permitted=A.forcedMoveAllowed(ctx);applyPlan(g,q.en,permitted,options);if(!permitted.allowed)return false}
+ else if(!e.ignoreEngagement&&engaged)return false;
  if(!e.forced&&S.movementError(q.en))return false;q.t.enemies=q.t.enemies.filter(x=>x!==q.en);(g.tiles[to].enemies??=[]).push(q.en);(q.en.enemyState1074??={}).movedThisActivation=num(q.en.enemyState1074.movedThisActivation)+1;q.en.movedThisActivation322=q.en.enemyState1074.movedThisActivation;run(g,q.en,'unitMoved',[context(g,q.en,options).enemy,from,e],options);reconcileTethers(g);return true;
 }
 function enemyArmor(g,en,attack={},options={}){const ctx=context(g,en,{...options,attack});return num(A.armor?.(ctx,attack))+buffs(g,uid(g,en),'armor')}
@@ -200,6 +204,125 @@ function recover(g,h,amount,options={}){let n=Math.max(0,num(amount)+buffs(g,h,'
 function objectiveArmor(g,obj,options={}){let n=0;for(const q of all(g)){const r=A.objectiveDamage(context(g,q.en,{...options,preview:true}),{...obj,amount:0});n=Math.max(n,num(r.armorBonus))}return n}
 function objectiveAfterDamage(g,obj,amount,attackerId,options={}){if(num(amount)<=0)return;for(const q of all(g))run(g,q.en,'objectiveAfterDamage',[{...obj,amount,attackerId}],{...options,attackerKind:options.attackerKind||'hero',attack:{attackerId}})}
 function objectiveDamage(g,obj,amount,attackerId,options={}){let n=Math.max(0,num(amount)-(options.attack?.isAttack?objectiveArmor(g,obj,options):0));for(const q of all(g).filter(q=>options.attackerKind!=='enemy'||q.uid===options.attackerUid||q.uid===attackerId)){const ctx=context(g,q.en,{...options,attackerKind:options.attackerKind||'hero',attack:{attackerId}}),r=A.objectiveDamage(ctx,{...obj,amount:n,attackerId});applyPlan(g,q.en,r,options);n=num(r.amount,n)}if(attackerId){state(g).objectiveInteractions??={};state(g).objectiveInteractions[attackerId]={round:g.round,key:obj.key,id:obj.id,kind:obj.kind,damage:n}}return Math.max(0,n)}
+
+const q052Sites={'L169#0':'L169','L169#1':'L169','L179#0':'L179'};
+function q052Quest(g){const c=g?.campaign;return c?.currentQuest==='Q052'&&c.c56Quest?.id==='Q052'?c.c56Quest:null}
+function q052Active(g){
+ const q=q052Quest(g),c=g?.campaign;
+ return !!q&&!q.resolved&&!c.downtime&&!c.campaignEnded&&(c.questStatus?.Q052||'Available')==='Available';
+}
+function revealedLocationKey(g,id){
+ return Object.entries(g.tiles||{}).find(([,tile])=>tile.id===id&&tile.revealed!==false&&!tile.unrevealed&&!tile.faceDown)?.[0];
+}
+function q052Sections(g){
+ const quest=q052Quest(g);
+ if(!quest)return [];
+ return Object.entries(q052Sites).flatMap(([id,loc])=>{
+  const section=quest.objectives?.[id],key=revealedLocationKey(g,loc);
+  if(!key||section?.loc!==loc||section.max!==3||!Number.isInteger(section.hp)||section.hp<0||section.hp>3)return [];
+  return [{id,key,loc,kind:'Breakwater Section',hp:section.hp,max:section.max}];
+ });
+}
+function q052RevealSection(g){
+ const quest=q052Quest(g);
+ if(!q052Active(g)||party(g).length<2||!revealedLocationKey(g,'L179')||quest.objectives?.['L179#0'])return false;
+ (quest.objectives??={})['L179#0']={loc:'L179',hp:3,max:3,kind:'Breakwater Section',label:'Breakwater Section'};
+ return true;
+}
+function q052RepairEligibility(g,hero,args={},options={}){
+ const fail=reason=>({ok:false,reason}),unit=body(g,hero);
+ if(!q052Active(g)||g.phase!=='Hero Phase'||!party(g).includes(hero)||num(unit?.hp)<=0||
+    (options.turnHero??g.activeHero)!==hero||g.passedHeroes32521?.[hero])return fail('Repair a Breakwater Section during your active living Hero turn in Q052.');
+ const actionError=S.actionError(unit);if(actionError)return fail(actionError);
+ const here=key(pos(g,hero));
+ if(!here||args.tileKey!==here)return fail('Your Hero must be at the Section to repair it.');
+ const section=q052Sections(g).find(row=>row.id===args.sectionId&&row.key===here);
+ if(!section)return fail('Choose a revealed Breakwater Section in your Location.');
+ if(section.hp>=section.max)return fail('That Breakwater Section is already at full Health.');
+ if(num(unit.actions)-num(unit.attackOnlyActions)<1)return fail('Repairing a Breakwater Section needs 1 general Action.');
+ return {ok:true,sectionId:section.id,tileKey:section.key,beforeHp:section.hp,afterHp:section.hp+1};
+}
+function resolveQ052Repair(g,hero,args={},options={}){
+ const eligibility=q052RepairEligibility(g,hero,args,options);
+ if(!eligibility.ok)return {error:eligibility.reason};
+ const {sectionId,beforeHp,afterHp}=eligibility;
+ body(g,hero).actions--;
+ q052Quest(g).objectives[sectionId].hp=afterHp;
+ log(options,hero+' spends 1 Action to repair Breakwater Section '+sectionId+' to '+afterHp+'/3 Health.');
+ return {cost:1,sectionId,beforeHp,afterHp,patchChanged:true};
+}
+const q052EnemyPhase=g=>g?.phase==='Enemy Phase'||g?.phase==='World Phase';
+function q052SectionTarget(g,en,options={}){
+ if(!q052Active(g)||!q052EnemyPhase(g)||!find(g,en,false))return null;
+ Support.reconcile(g);
+ return B.q052SectionTarget(context(g,en,options),q052Sections(g));
+}
+function q052AttackSection(g,en,options={}){
+ if(S.actionError(en))return null;
+ const target=q052SectionTarget(g,en,options);
+ if(!target)return null;
+ const ctx=context(g,en,options),from=ctx.enemy.key,distance=B.distance(ctx,from,target.key);
+ if(ctx.blockers.some(blocker=>blocker.key===from)||distance>B.attackRange(ctx,ctx.enemy,from,target.key,distance))return null;
+ const progress=(state(g).q052??={}),phase=phaseToken(g),sourceUid=uid(g,en);
+ if(progress.attacks?.phase!==phase)progress.attacks={phase,byEnemy:{}};
+ const stamp=en.enemyState1074?.activationToken||phase;
+ if(progress.attacks.byEnemy[sourceUid]===stamp)return {duplicate:true,sectionId:target.id};
+ progress.attacks.byEnemy[sourceUid]=stamp;
+
+ let damage=1;
+ for(const guard of all(g).filter(unit=>unit.key===target.key&&enemyId(unit.en)==='E095')){
+  const result=A.objectiveDamage(context(g,guard.en,{...options,attackerKind:'enemy'}),{...target,amount:damage});
+  applyPlan(g,guard.en,result,options);
+  damage=result.amount;
+ }
+ const section=q052Quest(g).objectives[target.id],beforeHp=section.hp;
+ section.hp=Math.max(0,beforeHp-damage);
+ S.breakConcealment(en);
+ log(options,en.name+' attacks Breakwater Section '+target.id+' for '+(beforeHp-section.hp)+' damage ('+section.hp+'/3 Health).');
+ return {sectionId:target.id,beforeHp,afterHp:section.hp,damage:beforeHp-section.hp};
+}
+function q052PhaseOutcome(g){
+ return g?.enemyRules1074?.scope===scope(g)?clone(g.enemyRules1074.q052?.phase)||null:null;
+}
+function q052EndEnemyPhase(g,options={}){
+ if(!q052Active(g)||!q052EnemyPhase(g))return {advanced:false};
+ const store=state(g),round=Number(g.round);
+ if(store.receipts.phaseEnd!==phaseToken(g)||!Number.isInteger(round)||round<1)return {advanced:false};
+ const progress=(store.q052??={});
+ if(progress.phase?.round>=round)return {advanced:false,outcome:progress.phase.outcome,receipt:clone(progress.phase)};
+ q052RevealSection(g);
+ const sections=q052Sections(g),zero=sections.filter(section=>section.hp===0),alive=sections.length-zero.length;
+ const campaign=g.campaign,quest=q052Quest(g),counters=(quest.counters??={});
+ if(!progress.floodedSections){
+  progress.floodedSections={};
+  for(const [oldId,recorded] of Object.entries(quest.flags?.destroyedSections||{})){
+   const id=oldId==='L179#2'?'L179#0':oldId;
+   if(recorded===true&&Object.hasOwn(q052Sites,id))progress.floodedSections[id]=true;
+  }
+ }
+ for(const ruined of zero){
+  if(progress.floodedSections[ruined.id])continue;
+  progress.floodedSections[ruined.id]=true;
+  const delta=options.modifyTrackDelta?.(1)??1;
+  campaign.c5Doomtide=Math.max(0,Math.min(8,num(campaign.c5Doomtide,2)+delta));
+  const connected=edges(g,ruined.key).find(edge=>!edge.blocked&&!edge.fractured&&g.tiles[edge.key]?.revealed!==false&&!g.tiles[edge.key]?.unrevealed&&!g.tiles[edge.key]?.faceDown);
+  const key=connected?.key||ruined.key,sourceUid='Q052:'+ruined.id;
+  apply(g,{id:'q052-flood-'+round+'-'+ruined.id,type:'piece',kind:'Flood',key,sourceId:'Q052',sourceUid,ability:'Q052.BreakwaterFlood'},options);
+  log(options,'Breakwater Section '+ruined.id+' is at 0 Health. Doomtide is '+campaign.c5Doomtide+'/8 and '+(g.tiles[key].name||g.tiles[key].id)+' floods.');
+ }
+ const outcome=zero.length>=2||party(g).every(hero=>num(body(g,hero)?.hp)<=0)||round>=6&&alive<2?'Failed':round>=6?'Completed':null;
+ if(!outcome&&round===2&&num(counters.hold)<3&&!progress.round3Wave){
+  const key=revealedLocationKey(g,'L169'),count=party(g).length;
+  const spawned=key&&count>=3?(count>=4?['E090','E093']:['E090']):[];
+  progress.round3Wave={round:3,spawned};
+  for(const enemyId of spawned)apply(g,{type:'spawn',enemyId,key,count:1,sourceId:'Q052',sourceUid:'Q052:Round3',ability:'Q052.Round3Wave'},options);
+  if(spawned.length)log(options,'Q052: Round 3 reinforcements arrive at the Breakwater.');
+ }
+ counters.hold=round;
+ const sectionHealth=Object.fromEntries(sections.map(section=>[section.id,section.hp]));
+ const receipt=progress.phase={round,hold:round,alive,destroyed:zero.length,outcome,sectionHealth};
+ return {advanced:true,outcome,hold:round,sectionCount:sections.length,alive,destroyed:zero.length,receipt:clone(receipt)};
+}
 
 function q048Quest(g){const c=g?.campaign;return c?.currentQuest==='Q048'&&c.c34Quest?.id==='Q048'?c.c34Quest:null}
 function q048Roots(quest){return Object.entries(quest.objectives||{}).filter(([,objective])=>objective.loc==='L161')}
@@ -313,6 +436,14 @@ function preserve(before,next){
  if(!before||!next||scope(before)!==scope(next))return;
  if(before.enemyRules1074)next.enemyRules1074=clone(before.enemyRules1074);
  if(q030Quest(before)&&before.enemyRules1074?.q030){next.campaign.c34Quest??={id:'Q030'};next.campaign.c34Quest.objectives=clone(before.campaign.c34Quest.objectives)}
+ const q052=q052Quest(before);
+ if(q052){
+  if(!q052Quest(next))next.campaign.c56Quest=clone(q052);
+  const current=next.campaign.c56Quest;
+  current.objectives=clone(q052.objectives||{});
+  (current.counters??={}).hold=num(q052.counters?.hold);
+  if(revealedLocationKey(before,'L179'))q052RevealSection(next);
+ }
  const q048=q048Quest(before);
  if(q048){
   if(!q048Quest(next))next.campaign.c34Quest=clone(q048);
@@ -325,5 +456,5 @@ function preserve(before,next){
   }
  }
 }
-return {version:'10.74',C,A,B,S,M,scope,phaseToken,encounter,enemyId,state,uid,caveEnemyRevealed,all,find,body,pos,key,party,edges,objectives,context,normalHero,normalEnemy,heroEffects,buffs,apply,applyPlan,run,pieceEvent,phaseStart,phaseEnd,activationStart,activationEnd,heroStart,heroEnd,heroMoved,moveCost,moveUnit,enemyArmor,enemyAttackPenalty,attackMods,damageEnemy,recover,objectiveArmor,objectiveDamage,objectiveAfterDamage,resolveQ048Root,q048RecoveryEligibility,recoverQ048Trinket,q030Setup,q030RevealEnemies,q030DamageLock,q030ResolveChoice,q030Pending,interactionOptions,interact,encounterEnd,reconcileTethers,preserve,expire,effectKey};
+return {version:'10.74',C,A,B,S,M,scope,phaseToken,encounter,enemyId,state,uid,caveEnemyRevealed,all,find,body,pos,key,party,edges,objectives,context,normalHero,normalEnemy,heroEffects,buffs,apply,applyPlan,run,pieceEvent,phaseStart,phaseEnd,activationStart,activationEnd,heroStart,heroEnd,heroMoved,moveCost,moveUnit,enemyArmor,enemyAttackPenalty,attackMods,damageEnemy,recover,objectiveArmor,objectiveDamage,objectiveAfterDamage,q052RevealSection,q052RepairEligibility,resolveQ052Repair,q052SectionTarget,q052AttackSection,q052PhaseOutcome,q052EndEnemyPhase,resolveQ048Root,q048RecoveryEligibility,recoverQ048Trinket,q030Setup,q030RevealEnemies,q030DamageLock,q030ResolveChoice,q030Pending,interactionOptions,interact,encounterEnd,reconcileTethers,preserve,expire,effectKey};
 });

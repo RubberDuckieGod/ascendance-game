@@ -340,6 +340,67 @@ test('Q048 uses prior site and quest records, one Heartseed damage, and finite G
  assert.deepEqual(next.campaign.c4SavedSites,['L129']);
 });
 
+function breakwaterFixture(size,doomtide){
+ const f=regionalFixture('Q052'),heroes=['Rowan','Garruk','Mira','Asha'].slice(0,size);
+ f.before.partyHeroes=heroes;
+ f.before.campaign.heroFates.Rowan={status:'Active'};
+ f.before.heroRuntimeStates.Rowan.hp=6;
+ f.before.campaign.c5Doomtide=doomtide;
+ f.state.game.partyHeroes=[...heroes];
+ for(const hero of heroes)f.state.game.heroRuntimeStates[hero]={x:0,y:0,hp:rules.starting(hero).maxHp};
+ return f;
+}
+function prepareBreakwater(f,{flood,boost,extraFlood=false,routeFlood=flood}){
+ const {before,state}=f,game=state.game;
+ Object.assign(game,rules.canonicalResources(before,'Q052').values);
+ game.pool=['L170','L179','L178','L180','L168'].map(id=>({id}));
+ const defs=require('../server/encounter-core-enemies-v1070.js');
+ const wanted=['E090','E090','E093'];
+ if(flood)game.tiles['0,0'].c56Flood=true;else delete game.tiles['0,0'].c56Flood;
+ game.tiles['0,0'].enemies=wanted.map(id=>({...clone(defs[id]),hp:defs[id].hp+Number(boost),max:defs[id].max+Number(boost)}));
+ const flags={optional:{},revealed:{L169:true},transformed:false,trackReduction:false,routeFloodCount:Number(routeFlood)};
+ if(before.partyHeroes.length===1)flags.oneHeroObjectiveNeed=2;
+ if(boost)flags.highGroupApplied=true;
+ if(extraFlood)flags.stormgateFloodPending=true;
+ const section={loc:'L169',hp:3,max:3,kind:'Breakwater Section',label:'Breakwater Section'};
+ game.campaign.c56Quest={id:'Q052',resolved:false,counters:{hold:0},flags,objectives:{'L169#0':{...section},'L169#1':{...section}}};
+ return f;
+}
+test('Q052 opens the Breakwater for one to four Heroes without reserving unrevealed Sections or premature Round 3 enemies',()=>{
+ for(const [size,tide,flood,boost] of [[1,2,false,false],[2,3,true,false],[3,6,true,true],[4,7,true,true],[4,8,false,false]]){
+  const {before,state,cmd}=prepareBreakwater(breakwaterFixture(size,tide),{flood,boost});
+  const accepted=rules.validate(before,state,cmd);
+  assert.equal(accepted.error,undefined);
+  const game=accepted.state.game;
+  assert.equal(game.campaign.c5Doomtide,tide);
+  assert.deepEqual(game.campaign.c56Quest,state.game.campaign.c56Quest);
+  assert.deepEqual(game.tiles['0,0'].enemies.map(e=>e.enemyId),['E090','E090','E093']);
+  assert.equal(game.tiles['0,0'].c56Flood===true,flood);
+  const earlyWave=clone(state);earlyWave.game.tiles['0,0'].enemies.push(clone(earlyWave.game.tiles['0,0'].enemies[0]));
+  assert.match(rules.validate(before,earlyWave,cmd).error,/authored Breakwater opening/);
+  const forged=clone(state);forged.game.campaign.c56Quest.objectives['L179#0']={loc:'L179',hp:3,max:3,kind:'Breakwater Section',label:'Breakwater Section'};
+  assert.match(rules.validate(before,forged,cmd).error,/authored Breakwater Sections/);
+  const disconnected=clone(state);disconnected.game.pool=disconnected.game.pool.filter(tile=>tile.id!=='L178');
+  assert.match(rules.validate(before,disconnected,cmd).error,/including Reef Road/);
+ }
+});
+
+test('Q052 carries the WE017 defeat penalty once and retains an additional distinct Flood for the route',()=>{
+ for(const legacy of [false,true]){
+  const f=breakwaterFixture(2,5),c=f.before.campaign;
+  if(legacy)c.effects=['WE017 penalty: record Stormgate Flooded.'];
+  else f.before.worldEventAuthority33627={settlements:{'TEST-CAMPAIGN|WE017':{event:'WE017',required:false}}};
+  prepareBreakwater(f,{flood:true,boost:true,extraFlood:true});
+  const result=rules.validate(f.before,f.state,f.cmd);
+  assert.equal(result.error,undefined);
+  const game=result.state.game;
+  assert.equal(game.campaign.c5Doomtide,6);
+  assert.equal(game.campaign.c5StormgateFlooded,true);
+  assert.equal(game.campaign.c56Quest.flags.stormgateFloodPending,true);
+  assert.equal(rules.breakwaterSetup(game).doomtide,6);
+ }
+});
+
 test('Exalted opening blessings use canonical faction score, region and exact Quest gates',()=>{
  for(const [quest,faction,score,expected]of [['Q050','beaconOrder',5,'Guarded'],['Q050','beaconOrder',4,null],['Q044','beaconOrder',6,null],['Q068','firstDawn',5,'Inspired'],['Q065','firstDawn',6,null],['Q050','firstDawn',6,null]]){
   const {before,state,cmd}=regionalFixture(quest);before.campaign.factionReputation3342={[faction]:score};state.game.campaign.factionReputation3342=clone(before.campaign.factionReputation3342);state.game.heroRuntimeStates.Rowan.conditions=['Poisoned','Inspired'];

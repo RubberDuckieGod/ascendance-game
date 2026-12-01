@@ -508,7 +508,11 @@
   const p=plan(c),id=eid(c.enemy),amount=Math.max(0,num(obj.amount??c.attack?.amount));
   p.amount=amount;p.damageBonus=0;p.armorBonus=0;
   const byEnemy=c.attackerKind==='enemy'||c.attack?.attackerKind==='enemy';
-  if(byEnemy){if(id==='E016'&&/objective|structure|destructible/i.test(words([obj.kind,obj.type])||'objective')){p.damageBonus=2;p.amount+=2}return p}
+  if(byEnemy){
+   if(c.quest?.id==='Q052'&&id==='E095'&&String(obj.key)===String(c.enemy.key)&&objectiveMatches(obj,/breakwater.?section/)&&amount>0&&receipt(p,'SeawallGuard',round(c)))p.amount=0;
+   else if(id==='E016'&&/objective|structure|destructible/i.test(words([obj.kind,obj.type])||'objective')){p.damageBonus=2;p.amount+=2}
+   return p;
+  }
   const hero=allHeroes(c).find(h=>h.id===(obj.attackerId??c.attack?.attackerId??c.attackerId));
   if(id==='E038'&&String(obj.key)===String(c.enemy.key))p.armorBonus=1;
   const guards={E095:[/breakwater/,'SeawallGuard'],E103:[/chain|anchor/,'ChainGuard'],E114:[/seal|ward/,'SealGuard']};

@@ -260,6 +260,14 @@ function chooseTarget(ctx){
  return [...pool].sort((a,b)=>compare([...priorities.map(p=>rank(a,p)),s.focusOnTies&&a.id===(state.behaviorTargetId||enemy.behaviorTargetId)?-1:0,dist(a),num(a.hp),-num(a.threat),order(a),String(a.id)],[...priorities.map(p=>rank(b,p)),s.focusOnTies&&b.id===(state.behaviorTargetId||enemy.behaviorTargetId)?-1:0,dist(b),num(b.hp),-num(b.threat),order(b),String(b.id)]))[0]||null;
 }
 function movementPermissions(ctx){const m=ctx.movement||{};return {...m,ignoreFirstTerrain:!!(m.ignoreFirstTerrain||m.ignoreFirstDifficult),passBlockedConnections:m.passBlockedConnections??(m.crossBlockedOnce?1:0),ignoreEngagement:!!m.ignoreEngagement,ignoreTerrain:!!m.ignoreTerrain}}
+function q052SectionTarget(ctx,sections){
+ const from=keyOf(ctx.enemy);
+ if(!liveTile(ctx,from))return null;
+ const inRange=to=>{const d=distance(ctx,from,to);return d<=attackRange(ctx,ctx.enemy,from,to,d)};
+ if(legalHeroes(ctx).some(hero=>inRange(keyOf(hero))))return null;
+ return sections.filter(section=>section.hp>0&&liveTile(ctx,section.key)&&Number.isFinite(distance(ctx,from,section.key)))
+  .sort((a,b)=>distance(ctx,from,a.key)-distance(ctx,from,b.key)||a.id.localeCompare(b.id))[0]||null;
+}
 function engagedAt(ctx,key){if(legalHeroes(ctx).some(h=>keyOf(h)===key))return true;if(key===keyOf(ctx.enemy)&&ctx.enemy?.engaged===true)return true;const blockers=[...(ctx.blockers||[]),...(ctx.tiles?.[key]?.blockers||[])];return blockers.some(b=>(!keyOf(b)||keyOf(b)===key)&&b.blocksMovement!==false&&(!own(b,'hp')||num(b.hp)>0)&&!b.defeated)}
 function difficult(tile){return tile?.difficult===true||tile?.difficultTerrain===true||includes(tile?.traits,'Difficult Terrain')}
 function flooded(ctx,from,to){return !!edge(ctx,from,to)?.flooded||!!edge(ctx,to,from)?.flooded||[ctx.tiles?.[from],ctx.tiles?.[to]].some(t=>t?.flooded||t?.c56Flood||includes(t?.traits,'Flooded')||includes(t?.terrain,'Flooded'))}
@@ -303,7 +311,8 @@ function supportAnchor(ctx,s){
  })[0];
 }
 function movePlan(ctx,target){
- const enemy=ctx.enemy||{},s=strategyFor(enemy),start=keyOf(enemy),perms=movementPermissions(ctx),stay=reason=>({destinationKey:start,path:start?[start]:[],stepUses:[],movementCost:0,reason});
+ const enemy=ctx.enemy||{},section=ctx.quest?.id==='Q052'&&target?.kind==='Breakwater Section';
+ const s=section?defaultStrategy:strategyFor(enemy),start=keyOf(enemy),perms=movementPermissions(ctx),stay=reason=>({destinationKey:start,path:start?[start]:[],stepUses:[],movementCost:0,reason});
  if(!liveTile(ctx,start)||num(enemy.hp,1)<=0)return stay('No living Enemy at a revealed Location.');
  if(perms.canMove===false||['Rooted','Stunned','Frozen','Restrained','Knocked Down'].some(c=>has(enemy,c)))return stay('Movement is prevented.');
  let budget=Math.max(0,num(perms.budget,num(enemy.move,C.get(enemyId(enemy))?.move||0))-(own(perms,'budget')?0:Number(has(enemy,'Slowed'))));
@@ -341,5 +350,5 @@ function movePlan(ctx,target){
  if(best.key===start)return {...stay(mode==='guard'?'Hold the guarded Location.':'Current position satisfies the printed behavior.'),...(anchor?{anchorKey:anchor}:{})};
  return {destinationKey:best.key,path:best.path,stepUses:best.stepUses,movementCost:best.cost,reason:mode==='guard'?'Return to or intercept within the guarded area.':mode==='support'?'Reposition near the allies or objectives this Enemy supports.':mode==='ranged'?'Gain a legal firing position while maintaining distance.':'Advance using the printed target and formation priorities.',...(anchor?{anchorKey:anchor}:{}),...(perms.ignoreEngagement?{ignoreEngagement:true}:{}),...(perms.ignoreTerrain?{ignoreTerrain:true}:{}),...(best.blocked?{crossBlockedOnce:best.blocked===1,crossedBlockedConnections:best.blocked}:{}),...(best.firstTerrainUsed?{ignoredFirstDifficult:true}:{}),...(best.firstFloodUsed?{ignoredFirstFlood:true}:{}),...(best.specialUsed?{usedSpecialStep:true}:{})};
 }
-return Object.freeze({catalog:C,strategies:table,interpretations,strategyFor,enemyId,keyOf,conditionName,has,targetable,legalHeroes,rangeOf,attackKind,isRanged,locationRangedRange,attackRange,neighbors,shortestPath,distance,blockedConnection,allObjectives,guardAnchor,chooseTarget,movePlan,movementPermissions,engagedAt});
+return Object.freeze({catalog:C,strategies:table,interpretations,strategyFor,enemyId,keyOf,conditionName,has,targetable,legalHeroes,rangeOf,attackKind,isRanged,locationRangedRange,attackRange,neighbors,shortestPath,distance,blockedConnection,allObjectives,guardAnchor,chooseTarget,q052SectionTarget,movePlan,movementPermissions,engagedAt});
 });

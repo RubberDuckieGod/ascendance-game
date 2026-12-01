@@ -162,21 +162,43 @@ function hollowBloomSetup(game){
  return {enemyIds,blight,effectiveBlight,growthBonus,apothecary:sites.has('L127'),spiritCourt:sites.has('L129'),
   quest:{id:'Q048',resolved:false,counters:{},flags,objectives}};
 }
-function openingRegionalFinale(next,setup,boostedId,loc,enemyError,objectiveError){
+function breakwaterSetup(game){
+ const c=game.campaign||{},track=Number(c.c5Doomtide??2);
+ const settlement=game.worldEventAuthority33627?.settlements?.[`${c.instanceId32537||'legacy'}|WE017`];
+ const stormgateFlooded=c.c5StormgateFlooded===true||settlement?.required===false||
+  (!settlement&&(c.effects||[]).some(effect=>typeof effect==='string'&&effect.startsWith('WE017 penalty: ')));
+ const baseline=Number.isFinite(track)?Math.max(0,Math.min(8,Math.trunc(track))):2;
+ const doomTide=Math.min(8,baseline+Number(stormgateFlooded&&c.c5StormgateFlooded!==true));
+ const routeFlood=doomTide>=3&&doomTide<=7,boost=doomTide>=6&&doomTide<=7;
+ const loc='L169',section={loc,hp:3,max:3,kind:'Breakwater Section',label:'Breakwater Section'};
+ const flags={optional:{},revealed:{[loc]:true},transformed:false,trackReduction:false,routeFloodCount:Number(routeFlood)};
+ if(party(game).length===1)flags.oneHeroObjectiveNeed=2;
+ if(boost)flags.highGroupApplied=true;
+ if(routeFlood&&stormgateFlooded)flags.stormgateFloodPending=true;
+ const quest={id:'Q052',resolved:false,counters:{hold:0},flags,objectives:{[`${loc}#0`]:{...section},[`${loc}#1`]:{...section}}};
+ return {enemyIds:['E090','E090','E093'],boostedIds:boost?['E090','E093']:[],doomtide:doomTide,
+  flood:routeFlood||stormgateFlooded,stormgateFlooded,quest};
+}
+function openingRoster(next,enemyIds,boostedIds){
  const opening=next.tiles['0,0'].enemies;
  const fields=['type','name','hp','max','armor','attack','move','range','behavior','traits','abilities','workbookId'];
  const catalog=typeof module==='object'&&module.exports?require('../server/encounter-core-enemies-v1070.js'):null;
- const enemies=setup.enemyIds.map(id=>{
+ const enemies=enemyIds.map(id=>{
   const source=catalog?catalog[id]:globalThis.encounterEnemy320?.(id);
   if(!source)return null;
   const enemy={...Object.fromEntries(fields.map(field=>[field,source[field]])),enemyId:id,conditions:[]};
-  if(id===boostedId){enemy.hp++;enemy.max++}
+  if(boostedIds.includes(id)){enemy.hp++;enemy.max++}
   return enemy;
  });
  if(!Array.isArray(opening)||opening.length!==enemies.length||!enemies.every((enemy,index)=>{
   const actual=opening[index];
   return enemy&&actual?.enemyId===enemy.enemyId&&fields.every(field=>actual[field]===enemy[field])&&Array.isArray(actual.conditions)&&!actual.conditions.length;
- }))return {error:enemyError};
+ }))return null;
+ return enemies;
+}
+function openingRegionalFinale(next,setup,boostedId,loc,enemyError,objectiveError){
+ const enemies=openingRoster(next,setup.enemyIds,boostedId?[boostedId]:[]);
+ if(!enemies)return {error:enemyError};
 
  const actual=next.campaign.c34Quest,expected=setup.quest;
  const objectives=actual?.objectives;
@@ -187,6 +209,21 @@ function openingRegionalFinale(next,setup,boostedId,loc,enemyError,objectiveErro
   return {error:objectiveError};
  }
  return {enemies,quest:expected};
+}
+function openingBreakwater(next,setup){
+ const enemies=openingRoster(next,setup.enemyIds,setup.boostedIds);
+ if(!enemies)return {error:'Q052 must start with the authored Breakwater opening enemies for this Doomtide.'};
+ // Stormwatch Isle's printed Required Connection remains in force.
+ const poolIds=['L168','L170','L178','L179','L180'];
+ if(next.pool.length!==poolIds.length||next.pool.some(tile=>!poolIds.includes(tile.id)))return {error:'Q052 needs its Breakwater Location Pool including Reef Road.'};
+ const q=next.campaign.c56Quest;
+ if(q?.id!=='Q052'||q.resolved!==false||q.counters?.hold!==0||
+    !equal(q.objectives,setup.quest.objectives)||
+    !equal(q.flags,setup.quest.flags)||
+    (next.tiles['0,0'].c56Flood===true)!==setup.flood){
+  return {error:'Q052 must start with the authored Breakwater Sections, Flood, and reinforcement timing.'};
+ }
+ return {enemies,quest:setup.quest};
 }
 function applyOpeningStatuses(before,game){
  const quest=game.campaign.currentQuest;
@@ -441,7 +478,10 @@ function validate(before,proposed,command={}){
  const hollowBloom=bloomSetup?openingRegionalFinale(next,bloomSetup,bloomSetup.growthBonus,'L161',
   'Q048 must start with the authored Hollow Bloom enemies for this party and Blight.','Q048 must start with the authored Bloom Roots and boss phase.'):null;
  if(hollowBloom?.error)return hollowBloom;
- if(!royalTomb&&!veiledSanctum&&!mountainHeart&&!hollowBloom&&quest!=='Q001'&&(next.tiles['0,0'].enemies||[]).length)return {error:'Opening enemies require an authored setup specification for this Quest.'};
+ const breakwaterPlan=quest==='Q052'?breakwaterSetup(before):null;
+ const breakwater=breakwaterPlan?openingBreakwater(next,breakwaterPlan):null;
+ if(breakwater?.error)return breakwater;
+ if(!royalTomb&&!veiledSanctum&&!mountainHeart&&!hollowBloom&&!breakwater&&quest!=='Q001'&&(next.tiles['0,0'].enemies||[]).length)return {error:'Opening enemies require an authored setup specification for this Quest.'};
  const expected=canonicalResources(before,quest);if(expected.error)return expected;
  for(const key of resourceGuard){if(own(before,key)||own(next,key)){if(!equal(next[key],expected.values[key]))return {error:'Quest setup cannot change campaign '+key+' except the authored Lost Hero replacement.'}}}
  for(const key of ['history','questStatus','lastQuestOutcome','questRewardReceipts33622','questRewardEquipmentOwed33622','factionReputation3342'])if(!equal(key==='factionReputation3342'?(c[key]||{}):c[key],key==='factionReputation3342'?(nc[key]||{}):nc[key]))return {error:'Quest setup cannot grant completion rewards or alter campaign '+key+'.'};
@@ -455,6 +495,10 @@ function validate(before,proposed,command={}){
  if(veiledSanctum)g.tiles['0,0'].enemies=veiledSanctum.enemies;
  if(mountainHeart)g.tiles['0,0'].enemies=mountainHeart.enemies;
  if(hollowBloom)g.tiles['0,0'].enemies=hollowBloom.enemies;
+ if(breakwater){
+  const opening=g.tiles['0,0'];opening.enemies=breakwater.enemies;
+  if(breakwaterPlan.flood)opening.c56Flood=true;else delete opening.c56Flood;
+ }
  for(const k of persistent){if(own(expected.values,k))g[k]=copy(expected.values[k]);else delete g[k]}
  g.partyEvidence1058=0;g.partyResourceSpent1058={};g.partySupplySetupSpent1058=0;g.partyResourceSetupOpen1058=false;
  // The campaign record is canonical. Only the new scenario's runtime and scaling
@@ -467,6 +511,10 @@ function validate(before,proposed,command={}){
  if(veiledSanctum)preserved.genericQuest=veiledSanctum.quest;
  if(mountainHeart){preserved.c34Quest=mountainHeart.quest;preserved.c3Instability=mountainSetup.instability}
  if(hollowBloom){preserved.c34Quest=hollowBloom.quest;preserved.c4Blight=bloomSetup.blight}
+ if(breakwater){
+  preserved.c56Quest=breakwater.quest;preserved.c5Doomtide=breakwaterPlan.doomtide;
+  if(breakwaterPlan.stormgateFlooded)preserved.c5StormgateFlooded=true;
+ }
  if(nc.playerScaling32761?.current?.id===quest)preserved.playerScaling32761=copy(nc.playerScaling32761);
  preserved.currentQuest=quest;preserved.downtime=false;
  // Match level-progression root(): these are per-Quest/round counters, not
@@ -491,5 +539,5 @@ function validate(before,proposed,command={}){
  delete state.pending;state.pending={pLoc:null,pSearch:null,pEnc:null,selected:null};
  return {state,replacements:expected.replacements,quest,fromQuest:from};
 }
-return {version:'3.36.26',available,deadlineSpent,worldEventAdvance,starting,startingLocation,veiledSanctumSetup,mountainHeartSetup,hollowBloomSetup,applyOpeningStatuses,maxHealth,setupMaxHealth:specMaxForSetup,canonicalResources,settlePermanentDeaths,stageFailedAttemptReset,applySetupFates,sealStartingItems,startingItemsSettled,applySetupBenefits,applySetupPropagation,validate,persistent:[...persistent]};
+return {version:'3.36.26',available,deadlineSpent,worldEventAdvance,starting,startingLocation,veiledSanctumSetup,mountainHeartSetup,hollowBloomSetup,breakwaterSetup,applyOpeningStatuses,maxHealth,setupMaxHealth:specMaxForSetup,canonicalResources,settlePermanentDeaths,stageFailedAttemptReset,applySetupFates,sealStartingItems,startingItemsSettled,applySetupBenefits,applySetupPropagation,validate,persistent:[...persistent]};
 });
