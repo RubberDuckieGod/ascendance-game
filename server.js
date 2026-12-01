@@ -1357,8 +1357,9 @@ function applyReconnaissance1061(before,next){
  const authority=masterworksReconSetup1061.build(before,reserved.quest,privateSetup);
  if(authority.error)return authority;
  if(!masterworksReconSetup1061.samePool(reserved.quest,next.pool.map(tile=>tile.id)))return {error:'The submitted Quest does not use its authored Location Pool.'};
- if(reserved.quest==='Q001')next.explorationDiscard3304=[];
- else next.tiles=authority.setup.tiles;
+ if(reserved.quest!=='Q001')next.tiles=authority.setup.tiles;
+ if(reserved.quest==='Q001'||reserved.quest==='Q005')next.explorationDiscard3304=[];
+ if(reserved.quest==='Q005')next.campaign.genericQuest=authority.setup.campaign.genericQuest;
  next.pool=authority.setup.pool;
  return masterworksRecon1061.consume(before,next,authority);
 }
@@ -1635,7 +1636,10 @@ function placeLocation3305(r,hero,cmd,direct=false){
  // Placement commits the mandatory Reveal grants in the revealing activation.
  const inspiredReveal=locationQuest33627.grantRevealInspired(g,hero,tile.id);
  const heroChanged=inspiredReveal||locationQuest33627.grantRevealArmor(g,hero,tile.id);
- g.pool=shuffle3305([...(g.pool||[]),...skipped]);delete r.explorePending3305[hero];locationQuest33627.repairLocationPool(g,{pendingByHero:r.explorePending3305});const caravan=hotfix1067.caravan(g,k,party3300(g).length);if(caravan.changed)ensureEnemyIds3301(g,r);return {changed:true,placed:{tileKey:k,tile:explorationTile3305(tile)},...(heroChanged?{heroChanged}:{}),...(inspiredReveal?{inspiredReveal}:{}),...(caravan.changed||inspiredReveal?{fullStateChanged:true}:{}),...(caravan.changed?{combatChanged:true}:{})};
+ const recon=g.campaign?.[masterworksRecon1061.key];
+ const reservedOrder=masterworksDowntimeCapability1061.enabled(g)&&recon?.consumed===true&&recon.quest===g.campaign.currentQuest;
+ if(skipped.length||!reservedOrder)g.pool=shuffle3305([...(g.pool||[]),...skipped]);
+ delete r.explorePending3305[hero];locationQuest33627.repairLocationPool(g,{pendingByHero:r.explorePending3305});const caravan=hotfix1067.caravan(g,k,party3300(g).length);if(caravan.changed)ensureEnemyIds3301(g,r);return {changed:true,placed:{tileKey:k,tile:explorationTile3305(tile)},...(heroChanged?{heroChanged}:{}),...(inspiredReveal?{inspiredReveal}:{}),...(caravan.changed||inspiredReveal?{fullStateChanged:true}:{}),...(caravan.changed?{combatChanged:true}:{})};
 }
 function reorderPool3305(r,cmd){
  const g=gameFromRoom3300(r),ids=(Array.isArray(cmd.order)?cmd.order:[]).map(String),pool=g.pool||[];if(ids.length!==pool.length)return {error:'Pool reorder length mismatch.'};
