@@ -442,13 +442,18 @@ for(const multi of [false,true])test(`${multi?'Two clients':'Solo'}: E005 heals 
 for(const multi of [false,true])for(const id of ['E020','E029'])test(`${multi?'Two clients':'Solo'}: ${id} on-damage movement penalty reaches a paid Move and expires`,async({browser},info)=>{
  const room=await setup(browser,{party:['Lyra','Mira'],heroes:{Lyra:{hp:70}},enemies:[{id,patch:{hp:1}}]},multi);
  try{
-  await finishRound(room);
+  const paidRound=await finishRound(room);
   const actor=await claim(room,'Lyra');
   if(id==='E029')for(const page of room.pages)expect(await page.evaluate(()=>({vulnerable:heroHasCondition('Lyra','Vulnerable'),weakened:heroHasCondition('Lyra','Weakened')}))).toEqual({vulnerable:true,weakened:false});
   await actor.locator('#attack').click();
   for(const page of room.pages)await expect.poll(()=>page.evaluate(()=>({enemies:g.tiles['0,0'].enemies.length,actions:heroActionCount('Lyra')}))).toEqual({enemies:0,actions:2});
   await actor.evaluate(()=>moveLyra(1,0));
   for(const page of room.pages)await expect.poll(()=>page.evaluate(()=>({x:g.lyra.x,actions:heroActionCount('Lyra')}))).toEqual({x:1,actions:0});
+  // The movement snapshot can reach both clients before the room's automatic turn completion.
+  if(multi&&id==='E029')for(const page of room.pages)await page.waitForFunction(round=>{
+   const turn=ascRoomTurn33618.state();
+   return turn?.round===round&&turn.phase==='Hero Phase'&&turn.passed?.Lyra===true&&turn.turnHero!=='Lyra';
+  },paidRound);
   await finishRound(room);await claim(room,'Lyra');await actor.evaluate(()=>moveLyra(2,0));
   for(const page of room.pages)await expect.poll(()=>page.evaluate(()=>({x:g.lyra.x,actions:heroActionCount('Lyra'),vulnerable:heroHasCondition('Lyra','Vulnerable')}))).toEqual({x:2,actions:2,vulnerable:false});
   await evidence(info,room,[{enemy:id,clauses:['on actual damage applies movement penalty','normal Road Move pays two Actions once','next activation restores normal one-Action Move',...(id==='E029'?['Crippling Bite reduces Armor via Vulnerable without inventing Weakened']:[])]}]);
