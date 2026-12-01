@@ -2806,7 +2806,7 @@ function q002SetupCaravan(t,x,y){
  if(q.pendingCaptain&&!q.captainSpawned){q.pendingCaptain=false;q.captainSpawned=true;t.enemies.push(enemy('Captain'),enemy('Archer'));log('Q002 REINFORCEMENTS: pending Goblin Captain + 1 Goblin Archer enter play at Merchant Caravan.')}
  checkQ002Objective()
 }
-function q002CaptainAlive(){return Object.values(g.tiles||{}).some(t=>(t.enemies||[]).some(e=>e.hp>0&&e.type==='Captain'))}
+function q002CaptainAlive(){return window.ascHotfix1067?.q002CaptainInPlay?.(g)??Object.values(g.tiles||{}).some(t=>(t.enemies||[]).some(e=>e.hp>0&&e.type==='Captain'))}
 function q002RefreshCaptain(){let q=q002State();if(q.captainSpawned&&!q002CaptainAlive()&&!q.captainDefeated){q.captainDefeated=true;if(!q.strongboxKeyClaimed){q.strongboxKeyClaimed=true;if(!g.partyQuestItems.includes('LT119'))g.partyQuestItems.push('LT119');log('Q002 QUEST ITEM: Goblin Captain defeated — gain LT119 Merchant Strongbox Key.')}}}
 function q002MoveWagon(){
  if(!q002Active())return;let hero=controlledHero(),p=heroPos(hero),q=q002State(),wagons=q002WagonHere(p.x,p.y);
@@ -2836,15 +2836,15 @@ function q002EnemyWagonRaid(en,p){
  if(wagon.destroyed)log(`Q002: Wagon ${wagon.id} is destroyed.`);
  checkQ002Objective();return true;
 }
-function q002FarthestHeroFromWagon(){
- let active=(q002State().wagons||[]).filter(w=>!w.rescued&&!w.destroyed),heroes=partyHeroes().filter(h=>!heroDefeated(h)).map(h=>({name:h,...heroPos(h),hp:h==='Aldric'?g.hp:h==='Lyra'?g.lyra.hp:g.seraphine.hp}));if(!heroes.length)return null;
- if(!active.length)return heroes[0];let score=h=>Math.min(...active.map(w=>distance(h.x,h.y,w.x,w.y)));return heroes.sort((a,b)=>score(b)-score(a))[0]
-}
-function q002EndWorldPhase(){
- if(!q002Active())return;let q=q002State();q002RefreshCaptain();if(q.captainSpawned)return;
- let h=q002FarthestHeroFromWagon();if(!h)return;let t=g.tiles[key(h.x,h.y)];t.enemies=t.enemies||[];t.enemies.push(enemy('Raider'));q.reinforcementCount=(q.reinforcementCount||0)+1;log(`Q002 REINFORCEMENTS ${q.reinforcementCount}: spawn 1 Goblin Raider at ${t.name}, the Location of the Hero farthest from an active Wagon.`);
- let c=q002CaravanEntry();if(q.reinforcementCount===1&&c){c.t.enemies.push(enemy('Archer'));log('Q002 REINFORCEMENTS: spawn 1 Goblin Archer at Merchant Caravan.')}else if(q.reinforcementCount===2&&c){c.t.enemies.push(enemy('Scout'));log('Q002 REINFORCEMENTS: spawn 1 Goblin Scout at Merchant Caravan.')}else if(q.reinforcementCount===3){if(c){q.captainSpawned=true;c.t.enemies.push(enemy('Captain'),enemy('Archer'));log('Q002 REINFORCEMENTS: spawn Goblin Captain + 1 Goblin Archer at Merchant Caravan. Reinforcements stop.')}else{q.pendingCaptain=true;log('Q002 REINFORCEMENTS: Captain wave is pending until Merchant Caravan is revealed.')}}
- checkQ002Objective()
+function q002EndEnemyPhase(){
+ if(!q002Active())return;
+ checkQ002Objective();
+ const spawned=window.ascHotfix1067?.q002EndEnemyPhase?.(g,h=>heroDefeated(h)?null:heroPos(h),distance)||[];
+ for(const {tile,enemy:en} of spawned){
+   log(`Q002 REINFORCEMENTS: ${en.name} enters ${tile.name}.`);
+   window.ascSnare33622?.entry(en,tile,'Q002 reinforcement enters');
+ }
+ checkQ002Objective();
 }
 function checkQ002Objective(){
  if(!q002Active())return;let q=q002State();q002RefreshCaptain();if(partyAllDefeated()){q.resolved=true;log('Q002 FAILED: all Heroes are defeated.');resolveQuestAttempt('Failed');return}
@@ -3811,7 +3811,7 @@ async function endTurn(){
   }finally{if(questResolutionEpoch3283===roundEpoch3283){if(window.ascEnemyRuntime1074?.ready())await ascEnemyRuntime1074.finish(en);window.ascStatus33627.enemyEnd(en,p)}render()}
  }
  if(window.ascEnemyRuntime1074?.ready())await ascEnemyRuntime1074.phaseEnd();
- checkQ001Objective();if(questResolutionEpoch3283!==roundEpoch3283)return;q001EndWorldPhase();if(questResolutionEpoch3283!==roundEpoch3283)return;checkQ002Objective();if(questResolutionEpoch3283!==roundEpoch3283)return;q002EndWorldPhase();if(questResolutionEpoch3283!==roundEpoch3283)return;checkQ003Objective();if(questResolutionEpoch3283!==roundEpoch3283)return;q003EndWorldPhase();if(questResolutionEpoch3283!==roundEpoch3283)return;genericQuestEndWorldPhase();if(questResolutionEpoch3283!==roundEpoch3283)return;
+ q002EndEnemyPhase();if(questResolutionEpoch3283!==roundEpoch3283)return;checkQ001Objective();if(questResolutionEpoch3283!==roundEpoch3283)return;q001EndWorldPhase();if(questResolutionEpoch3283!==roundEpoch3283)return;checkQ003Objective();if(questResolutionEpoch3283!==roundEpoch3283)return;q003EndWorldPhase();if(questResolutionEpoch3283!==roundEpoch3283)return;genericQuestEndWorldPhase();if(questResolutionEpoch3283!==roundEpoch3283)return;
  if(partyAllDefeated()){if(typeof window.victoryExplorationActive3352==='function'&&window.victoryExplorationActive3352()){log('VICTORY EXPLORATION ENDS: all participating Heroes are at 0 Health. The completed Quest remains Completed; normal Hero death/replacement rules apply.');g.phase='End Phase';try{if(typeof proceedAfterQuest32920==='function')proceedAfterQuest32920();else if(g.campaign)g.campaign.downtime=true}catch(_){if(g.campaign)g.campaign.downtime=true}}else g.phase='Defeat'}else{g.phase='End Phase';render();log('END PHASE: unused Hero Actions are lost.');if(isPartyHero('Aldric'))g.actions=0;if(isPartyHero('Lyra'))g.lyra.actions=0;if(isPartyHero('Seraphine'))g.seraphine.actions=0;for(const h of partyHeroes())if(isRuntimeHero(h))runtimeHeroState(h).actions=0;render();g.round++;g.phase='Hero Phase';let perHeroStart33621=(typeof mpMode!=='undefined'&&mpMode==='remote'&&typeof mpConnected==='function'&&mpConnected());if(isPartyHero('Aldric'))g.actions=perHeroStart33621?0:3;if(isPartyHero('Lyra'))g.lyra.actions=perHeroStart33621?0:3;if(isPartyHero('Seraphine'))g.seraphine.actions=perHeroStart33621?0:3;g.lyra.opportunistUsedThisTurn=false;g.lyra.difficultPrepared=false;g.lyra.travelersCharmUsed=false;g.activeHero=(partyHeroes()[0]||g.activeHero||'Aldric');g.armorBuff=0;g.holdLine=false;g.unyielding=false;g.lastBastion=false;if(g.rallyInspiredGranted?.Seraphine)removeHeroCondition('Seraphine','Inspired');g.rallyInspiredGranted={};g.inspired=false;if(g.holdFastInspiredGranted?.Seraphine)removeHeroCondition('Seraphine','Inspired');g.holdFast=false;g.holdFastHeroes=[];g.holdFastMoveProtected={};g.holdFastInspiredGranted={};g.shieldEscort=false;g.lyra.inspired=false;g.lyra.vanishUntargetable=false;g.shadowSignal=false;g.shadowSignalDefeatDrawUsed=false;if(g.seraphine.inspiredGranted?.Seraphine)removeHeroCondition('Seraphine','Inspired');g.seraphine.inspiredGranted={};g.seraphine.attackedSinceTurn=false;g.seraphine.difficultPrepared=false;g.seraphine.blessedAttack=0;g.divineBlessing_Aldric=0;g.divineBlessing_Lyra=0;if(!perHeroStart33621){if(isPartyHero('Aldric'))drawHeroCards(2);if(isPartyHero('Lyra'))drawLyraCards(2);if(isPartyHero('Seraphine'))drawSeraphineCards(2)}for(const h of partyHeroes()){if(isRuntimeHero(h)){let s=runtimeHeroState(h);s.actions=perHeroStart33621?0:3;s.difficultPrepared=false;if(!perHeroStart33621)drawHeroRuntimeCards(h,2)}}let ph=partyHeroes().join(', ');if(perHeroStart33621)log(`Round ${g.round} begins. Choose activation order; each Hero draws and gains 3 Actions when their own turn starts.`);else{log(`DRAW STEP: ${ph} draw 2 cards each.`);log(`Round ${g.round} begins. ${ph} gain 3 Actions each.`)}}render()
 }
 // 3.14.3 — full Hero-card implementation audit
@@ -6602,20 +6602,6 @@ function snareSpawn3267(en,t,label){
  log(`SET SNARE — ${label||'Enemy entry'}: ${en.name} suffers 2 damage and gains Rooted. Snare removed.`);
  if(en.hp<=0){t.enemies=(t.enemies||[]).filter(x=>x!==en);if(typeof recordKill32521==='function')recordKill32521('Rowan',en,'Set Snare');if(typeof q001AfterEnemyDefeat==='function')q001AfterEnemyDefeat()}
 }
-// Q002 reinforcements are "spawned at" a Location and historically bypassed enemy-entry hooks.
-// Apply Set Snare immediately to newly spawned Q002 enemies.
-const q2end3267=q002EndWorldPhase;
-q002EndWorldPhase=function(){
- const before=new Map();
- for(const [k,t] of Object.entries(g.tiles||{}))before.set(k,new Set(t.enemies||[]));
- const r=q2end3267.apply(this,arguments);
- for(const [k,t] of Object.entries(g.tiles||{})){
-   const old=before.get(k)||new Set();
-   for(const en of (t.enemies||[]))if(!old.has(en))snareSpawn3267(en,t,'Q002 reinforcement enters');
- }
- repairQ002Required3267();
- return r;
-};
 // Generic encounter spawn also counts as entering a Location for Hero Snare.
 const spawn3267=spawn;
 spawn=function(type,origin=null){
