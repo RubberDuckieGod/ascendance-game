@@ -266,6 +266,80 @@ test('Q036 derives regulated Wards, earned finale aids and limited Clan Ward Pot
  assert.deepEqual(next.campaign.c3SavedFacilities,{L093:true});
 });
 
+function bloomFixture(size,blight){
+ const f=regionalFixture('Q048');
+ const heroes=['Rowan','Garruk','Mira','Asha'].slice(0,size);
+ f.before.partyHeroes=heroes;
+ f.before.campaign.heroFates.Rowan={status:'Active'};
+ f.before.heroRuntimeStates.Rowan.hp=6;
+ f.before.campaign.c4Blight=blight;
+ for(const hero of heroes)f.before.inventory[hero]=[];
+ f.state.game.partyHeroes=[...heroes];
+ for(const hero of heroes)f.state.game.heroRuntimeStates[hero]={x:0,y:0,hp:rules.starting(hero).maxHp};
+ return f;
+}
+function prepareBloom(f,ids,hp,boostedId){
+ const catalog=require('../server/encounter-core-enemies-v1070.js');
+ Object.assign(f.state.game,rules.canonicalResources(f.before,'Q048').values);
+ f.state.game.campaign.questStatus=clone(f.before.campaign.questStatus);
+ f.state.game.tiles['0,0'].enemies=ids.map(id=>{
+  const enemy=clone(catalog[id]);
+  if(id===boostedId){enemy.hp++;enemy.max++}
+  return enemy;
+ });
+ const objectives=Object.fromEntries(hp.map((value,i)=>[`L161#${i}`,{loc:'L161',hp:value,max:2}]));
+ f.state.game.campaign.c34Quest={id:'Q048',resolved:false,counters:{},flags:{optional:{},transformed:false,
+  revealed:{L161:true},...(boostedId?{highGroupApplied:true}:{})},objectives};
+ return f;
+}
+test('Q048 rebuilds the opening Bloom Roots and enemies for every party size and Blight tier',()=>{
+ for(const [size,blight,ids,boosted] of [
+  [1,4,['E086','E085']],
+  [2,2,['E086','E080']],
+  [3,5,['E086','E085','E080','E085']],
+  [4,6,['E086','E085','E080','E082','E085'],'E085'],
+  [2,7,['E086','E085','E080','E085'],'E085'],
+  [2,8,['E086','E085','E080','E082','E085']],
+ ]){
+  const {before,state,cmd}=prepareBloom(bloomFixture(size,blight),ids,size===1?[2,2]:[2,2,2],boosted);
+  const result=rules.validate(before,state,cmd);
+  assert.equal(result.error,undefined);
+  assert.deepEqual(result.state.game.campaign.c34Quest,state.game.campaign.c34Quest);
+  assert.deepEqual(result.state.game.tiles['0,0'].enemies.map(e=>[e.enemyId,e.hp]),state.game.tiles['0,0'].enemies.map(e=>[e.enemyId,e.hp]));
+  const forged=clone(state);forged.game.campaign.c34Quest.objectives['L161#0'].hp=0;
+  assert.match(rules.validate(before,forged,cmd).error,/Bloom Roots/);
+  forged.game.campaign.c34Quest.objectives['L161#0'].hp=2;
+  forged.game.tiles['0,0'].enemies[0].hp=1;
+  assert.match(rules.validate(before,forged,cmd).error,/authored Hollow Bloom enemies/);
+ }
+});
+
+test('Q048 uses prior site and quest records, one Heartseed damage, and finite Greater Healing Potions',()=>{
+ const f=bloomFixture(2,8),{before,state,cmd}=f,c=before.campaign;
+ c.c4SavedSites=['L127','L129','L130'];
+ c.c4FreeSpiritsAllied=true;
+ c.c34Quest={id:'Q047',resolved:true,counters:{pursuit:5}};
+ before.partyQuestItems.push({id:'LT176'});
+ before.lootDeck=['LT001','LT003','LT002'];
+ prepareBloom(f,['E086','E080','E085'],[1,2,2],'E080');
+ const result=rules.validate(before,state,cmd);
+ assert.equal(result.error,undefined);
+ const after=result.state.game;
+ assert.equal(after.campaign.c4Blight,8);
+ assert.equal(after.campaign.c4SwiftBriarPursuit,true);
+ assert.deepEqual(after.inventory.Rowan,[{key:'loot:LT003',kind:'loot',id:'LT003',qty:1}]);
+ assert.deepEqual(after.inventory.Garruk,[]);
+ assert.deepEqual(after.lootDeck,['LT001','LT002']);
+ for(const hero of before.partyHeroes)assert.deepEqual(after.heroRuntimeStates[hero].conditions,['Inspired']);
+ assert.deepEqual(rules.validate(before,result.state,cmd).state.game.inventory,after.inventory);
+ const legacy=clone(before);
+ delete legacy.campaign.c4SavedSites;
+ legacy.campaign.c34Quest={id:'Q046',resolved:true,objectives:{'L129#0':{loc:'L129',hp:0,max:1}}};
+ const next={campaign:clone(legacy.campaign)};
+ rules.applySetupBenefits(legacy,next,'Q047');
+ assert.deepEqual(next.campaign.c4SavedSites,['L129']);
+});
+
 test('Exalted opening blessings use canonical faction score, region and exact Quest gates',()=>{
  for(const [quest,faction,score,expected]of [['Q050','beaconOrder',5,'Guarded'],['Q050','beaconOrder',4,null],['Q044','beaconOrder',6,null],['Q068','firstDawn',5,'Inspired'],['Q065','firstDawn',6,null],['Q050','firstDawn',6,null]]){
   const {before,state,cmd}=regionalFixture(quest);before.campaign.factionReputation3342={[faction]:score};state.game.campaign.factionReputation3342=clone(before.campaign.factionReputation3342);state.game.heroRuntimeStates.Rowan.conditions=['Poisoned','Inspired'];

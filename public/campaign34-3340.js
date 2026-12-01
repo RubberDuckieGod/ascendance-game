@@ -35,17 +35,18 @@ function progName(){return qid()<'Q037'?'Instability':'Blight'}
 function adjustTrack(delta){let k=progTrack(),cn=campaignNo();if(delta>0&&window.ascRep3360?.modifyTrackDelta)delta=window.ascRep3360.modifyTrackDelta(cn,delta);g.campaign[k]=Math.max(0,Math.min(8,Number(g.campaign[k]??2)+delta));log34(progName()+' '+g.campaign[k]+'/8.')}
 function protect(e){
  if(!e)return;
- const id=enemyId(e),mountainBoss=id==='E067'||id==='E068';
+ const id=enemyId(e),finalBoss=['E067','E068','E086','E087'].includes(id);
  // The HP accessor must be reattached after JSON restore. Old saves can still
  // contain the marker even though the accessor did not survive serialization.
- if(mountainBoss?Object.getOwnPropertyDescriptor(e,'hp')?.set:e.__c34Protected)return;
- if(mountainBoss)delete e.__c34Protected;else e.__c34Protected=true;
+ if(finalBoss?Object.getOwnPropertyDescriptor(e,'hp')?.set:e.__c34Protected)return;
+ if(finalBoss)delete e.__c34Protected;else e.__c34Protected=true;
  let val=Number(e.hp??e.max??1);
  try{Object.defineProperty(e,'hp',{enumerable:true,configurable:true,get(){return val},set(v){
   const quest=qid(),c=C34_CFG[quest]||{},s=qs(),warded=remainingObjectiveHp(s)>0;
   let n=Math.max(0,Number(v)||0);
-  // Kharvek crosses his phase threshold before the effect can defeat him.
-  if(c.boss===id&&c.floor&&(warded||quest==='Q036'&&id==='E067'))n=Math.max(c.floor,n);
+  // The first form crosses its phase threshold before it can be defeated.
+  const waitingForPhase=c.final&&(quest!=='Q048'||!s.flags.transformed);
+  if(c.boss===id&&c.floor&&(warded||waitingForPhase))n=Math.max(c.floor,n);
   if(c.transform?.[1]===id&&warded)n=Math.max(Math.ceil(Number(c.transform[3]||0)/2),n);
   val=n;
  }})}catch(_){}
@@ -81,6 +82,14 @@ function configure(id,stand=true,previousWorldEvents){
   if(setup.constructBonus)for(const enemy of start.enemies)if(enemyId(enemy)==='E062'){
    enemy.hp++;enemy.max++;
   }
+ }else if(id==='Q048'){
+  const setup=window.ascQuestTransitionRules33626.hollowBloomSetup(g);
+  g.campaign.c4Blight=setup.blight;
+  g.campaign.c34Quest=setup.quest;
+  for(const id of setup.enemyIds)spawn(start,id);
+  if(setup.growthBonus)for(const enemy of start.enemies)if(enemyId(enemy)===setup.growthBonus){
+   enemy.hp++;enemy.max++;
+  }
  }else{
   g.campaign.c34Quest={id,resolved:false,counters:{},flags:{},objectives:{}};
   initState(id);reveal(start,true);
@@ -89,17 +98,31 @@ function configure(id,stand=true,previousWorldEvents){
  try{render();mpLastSent='';mpScheduleState()}catch(_){}
 }
 function scaleSpawn(id,loc,list){let n=psize(),out=list.map(x=>[x[0],x[1]]);if(id==='Q030'&&loc==='L109'&&window.ascEnemyWorld1074?.q030RevealEnemies)out=window.ascEnemyWorld1074.q030RevealEnemies(n);else{if(n===1&&['Q027','Q030','Q036','Q039','Q042','Q045','Q048'].includes(id))out=out.slice(0,2);if(n>=3&&out.length)out.push([out[0][0],1]);if(n>=4&&out.length>1)out.push([out[1][0],1]);}let t=tile(loc);for(const [eid,c] of out)spawn(t,eid,c)}
-function reveal(t,initial=false){if(!active()||!t)return;let c=C34_CFG[qid()]||{},s=qs();s.flags.revealed=s.flags.revealed||{};if(s.flags.revealed[t.id])return;s.flags.revealed[t.id]=true;if(qid()==='Q036'){check();return}if(c.reveal?.[t.id])scaleSpawn(qid(),t.id,c.reveal[t.id]);/* Pursuit is rolled on first entry by the shared resource authority. */let track=Number(g.campaign[progTrack()]??2);if(track>=6&&!s.flags.highGroupApplied&&living(t).length){let e=living(t).find(x=>{let d=ENEMY_WORKBOOK_320[enemyId(x)]||{};return !/boss/i.test(String(d.difficulty||''))&&(/Construct|Deep Creature/i.test(String(d.enemyType||''))&&qid()<'Q037'||/Blighted|Plant|Spirit/i.test(String(d.enemyType||''))&&qid()>='Q037')});if(e){e.hp+=1;e.max=Number(e.max||e.hp)+1;s.flags.highGroupApplied=true;log34(progName()+' 6+: '+e.name+' gains +1 Health.')}}check()}
+function reveal(t,initial=false){if(!active()||!t)return;let c=C34_CFG[qid()]||{},s=qs();s.flags.revealed=s.flags.revealed||{};if(s.flags.revealed[t.id])return;s.flags.revealed[t.id]=true;if(c.final){check();return}if(c.reveal?.[t.id])scaleSpawn(qid(),t.id,c.reveal[t.id]);/* Pursuit is rolled on first entry by the shared resource authority. */let track=Number(g.campaign[progTrack()]??2);if(track>=6&&!s.flags.highGroupApplied&&living(t).length){let e=living(t).find(x=>{let d=ENEMY_WORKBOOK_320[enemyId(x)]||{};return !/boss/i.test(String(d.difficulty||''))&&(/Construct|Deep Creature/i.test(String(d.enemyType||''))&&qid()<'Q037'||/Blighted|Plant|Spirit/i.test(String(d.enemyType||''))&&qid()>='Q037')});if(e){e.hp+=1;e.max=Number(e.max||e.hp)+1;s.flags.highGroupApplied=true;log34(progName()+' 6+: '+e.name+' gains +1 Health.')}}check()}
 const savedFacilityIds=new Set(['L089','L090','L093']);
 function recordSavedFacility(id){
  if(savedFacilityIds.has(id))(g.campaign.c3SavedFacilities??={})[id]=true;
 }
-function action(){if(qid()==='Q032'&&window.ascPartyResourceCommand1058){window.ascPartyResourceCommand1058('ATTUNE_TONE');return}let c=C34_CFG[qid()]||{},s=qs(),h=controlledHero(),p=heroPos(h),t=g.tiles[key(p.x,p.y)];if(!t)return;let target=Object.entries(s.objectives).find(([k,o])=>o.loc===t.id&&o.hp>0);if(target&&(c.allowWithEnemies||living(t).filter(e=>!c.boss||enemyId(e)!==c.boss).length===0)){if(!spend(h,1))return;target[1].hp=Math.max(0,target[1].hp-1);log34(qid()+': '+t.name+' objective '+target[1].hp+'/'+target[1].max+' HP.');if(target[1].hp===0){if(qid()==='Q034')recordSavedFacility(target[1].loc);if(c.item&&completeObjectives(s)>=Number(c.need||Object.keys(s.objectives).length))gainItem(c.item);if((qid()==='Q025'||qid()==='Q037')&&completeObjectives(s)===Object.keys(s.objectives).length&&!s.flags.fullReduced){s.flags.fullReduced=true;adjustTrack(-1)}}check();render();mpScheduleState();return}
+const savedSiteIds=new Set(['L127','L128','L129','L130']);
+function recordSavedSite(id){
+ if(!savedSiteIds.has(id))return;
+ const campaign=g.campaign;
+ const sites=Array.isArray(campaign.c4SavedSites)?campaign.c4SavedSites:(campaign.c4SavedSites=[]);
+ if(!sites.includes(id))sites.push(id);
+}
+function damageBloomRoot(rootId){
+ const hero=controlledHero(),pos=heroPos(hero),tileKey=key(pos.x,pos.y),state=qs();
+ if(state?.id!=='Q048'||state.resolved||finaleComplete('Q048'))return false;
+ if(!rootId)rootId=Object.keys(state.objectives).find(id=>state.objectives[id].loc==='L161'&&state.objectives[id].hp>0);
+ if(!rootId)return false;
+ return window.ascEnemyRuntime1074?.q048Root?.(tileKey,rootId);
+}
+function action(){if(qid()==='Q048')return damageBloomRoot();if(qid()==='Q032'&&window.ascPartyResourceCommand1058){window.ascPartyResourceCommand1058('ATTUNE_TONE');return}let c=C34_CFG[qid()]||{},s=qs(),h=controlledHero(),p=heroPos(h),t=g.tiles[key(p.x,p.y)];if(!t)return;let target=Object.entries(s.objectives).find(([k,o])=>o.loc===t.id&&o.hp>0);if(target&&(c.allowWithEnemies||living(t).filter(e=>!c.boss||enemyId(e)!==c.boss).length===0)){if(!spend(h,1))return;target[1].hp=Math.max(0,target[1].hp-1);log34(qid()+': '+t.name+' objective '+target[1].hp+'/'+target[1].max+' HP.');if(target[1].hp===0){if(qid()==='Q034')recordSavedFacility(target[1].loc);if(qid()==='Q046')recordSavedSite(target[1].loc);if(c.item&&completeObjectives(s)>=Number(c.need||Object.keys(s.objectives).length))gainItem(c.item);if((qid()==='Q025'||qid()==='Q037')&&completeObjectives(s)===Object.keys(s.objectives).length&&!s.flags.fullReduced){s.flags.fullReduced=true;adjustTrack(-1)}}check();render();mpScheduleState();return}
  let opt=(c.optional||[]).find(x=>x[0]===t.id&&!s.flags.optional[x[1]]);if(opt&&living(t).length===0){if(!spend(h,1))return;s.flags.optional[opt[1]]=true;log34(qid()+': optional objective '+opt[1]+' completed.');if(['survivor','nemi'].includes(opt[1]))adjustTrack(-1);check();render();mpScheduleState();return}
  log34('No current 1-Action Quest interaction is available here.')}
 function transformTick(){
  const id=qid(),c=C34_CFG[id]||{},s=qs();
- if(!c.transform||s.flags.transformed||id==='Q036'&&mountainHeartComplete())return;
+ if(id==='Q048'||!c.transform||s.flags.transformed||finaleComplete(id))return;
  const [from,to,at,hp]=c.transform;
  for(const t of Object.values(g.tiles||{})){
   const former=(t.enemies||[]).find(enemy=>enemyId(enemy)===from&&enemy.hp>0);
@@ -116,25 +139,35 @@ function transformTick(){
 }
 function endPhase(){if(!active()||campaignDowntimeActive())return;let c=C34_CFG[qid()]||{},s=qs();if(s.resolved)return;if(qid()==='Q031'){s.flags.lineProgress=s.flags.lineProgress||{};for(const o of Object.values(s.objectives||{}))if(o.hp>0&&tile(o.loc)&&!heroAt(o.loc)){s.flags.lineProgress[o.loc]=(s.flags.lineProgress[o.loc]||0)+1;if(s.flags.lineProgress[o.loc]>=2){s.flags.lineProgress[o.loc]=0;spawn(tile(o.loc),'E061',1);log34('Q031: Assembly Line at '+o.loc+' spawns E061.')}}}if(c.timer){s.counters[c.timer]=(s.counters[c.timer]||0)+1;let v=s.counters[c.timer];log34(qid()+' '+c.timer+' '+v+'/'+c.limit+'.');if(c.timer==='crisis'&&[2,4,6].includes(v)){let loc=Object.values(s.objectives||{}).find(o=>o.hp>0)?.loc,eid=qid()==='Q034'?(v===2?'E053':v===4?'E059':'E063'):(v===2?'E073':v===4?'E083':'E085');if(loc&&tile(loc))spawn(tile(loc),eid,1)}if(c.timer==='pursuit'&&[2,4,6].includes(v)){let candidates=Object.values(g.tiles||{}).filter(t=>t&&t.id!==c.reach&&!t.c34Choked);let t=candidates[0];if(t){t.c34Choked=true;log34(t.name+' becomes Choked/Unstable.')}}if(s.counters[c.timer]>=c.limit&&!victoryReady())return resolve34('Failed',qid()+' FAILED: '+c.timer+' limit reached.')}transformTick();check()}
 function objectiveTarget(state,quest=qid()){
- return ['Q030','Q032','Q036'].includes(quest)?Object.keys(state.objectives).length:Number(C34_CFG[quest]?.need||0);
+ return ['Q030','Q032','Q036','Q048'].includes(quest)?Object.keys(state.objectives).length:Number(C34_CFG[quest]?.need||0);
 }
 function victoryReady(){let c=C34_CFG[qid()]||{},s=qs(),done=completeObjectives(s)>=objectiveTarget(s);if(c.need!=null&&!done)return false;if(c.reach&&!heroAt(c.reach))return false;if(c.clear&&living(tile(c.clear)).length)return false;if(c.boss){let any=Object.values(g.tiles||{}).some(t=>living(t).some(e=>enemyId(e)===(c.transform&&s.flags.transformed?c.transform[1]:c.boss)));if(any)return false;if(c.transform&&!s.flags.transformed)return false}return true}
-function mountainHeartComplete(){
+const finaleDecisions={
+ Q036:{name:'Mountain Heart',complete:'Heart of the Mountain is complete.',attribute:'data-q036-heart-choice',
+  choice:'c3MountainHeartChoice',victory:'c3CampaignVictory',ready:'mountainHeartReady',choices:'mountainHeartChoices',
+  request:'chooseMountainHeart',pending:'mountainHeartPending'},
+ Q048:{name:'Hollow Bloom',complete:'The Hollow Bloom is complete.',attribute:'data-q048-bloom-choice',
+  choice:'c4HollowBloomChoice',victory:'c4CampaignVictory',ready:'hollowBloomReady',choices:'hollowBloomChoices',
+  request:'chooseHollowBloom',pending:'hollowBloomPending'}
+};
+function finaleComplete(id){
+ const finale=finaleDecisions[id];
+ if(!finale)return false;
  const c=g.campaign;
- return c.questStatus?.Q036==='Completed'||c.c3CampaignVictory===true||c.c34Reward_Q036===true;
+ return c.questStatus?.[id]==='Completed'||c[finale.victory]===true||c['c34Reward_'+id]===true;
 }
 function check(){
  if(!active())return;
  const id=qid(),s=qs();
- if(s.resolved||id==='Q036'&&mountainHeartComplete())return;
+ if(s.resolved||finaleComplete(id))return;
  if(partyAllDefeated())return resolve34('Failed',id+' FAILED: all Heroes are Defeated.');
  transformTick();
- // The Mountain Heart command records the decision and completes the quest.
- if(id!=='Q036'&&victoryReady())return resolve34('Completed',id+' COMPLETE.');
+ // A finale choice command records the decision and completes the Quest.
+ if(!finaleDecisions[id]&&victoryReady())return resolve34('Completed',id+' COMPLETE.');
 }
 function resolve34(outcome,msg){let s=qs();if(!s||s.resolved)return;s.resolved=true;if(msg)log34(msg);resolveQuestAttempt(outcome)}
 function details(){let c=C34_CFG[qid()]||{},s=qs(),a=[];if(c.need!=null)a.push('Objectives '+completeObjectives(s)+'/'+objectiveTarget(s));if(c.timer)a.push(c.timer[0].toUpperCase()+c.timer.slice(1)+' '+(s.counters[c.timer]||0)+'/'+c.limit);if(c.reach)a.push('Reach '+c.reach+(heroAt(c.reach)?' ✓':''));if(c.boss)a.push((C34_ENEMIES[c.boss]?.name||c.boss)+(c.transform&&s.flags.transformed?' → '+(C34_ENEMIES[c.transform[1]]?.name||c.transform[1]):''));a.push(progName()+' '+Number(g.campaign[progTrack()]??2)+'/8');return a.join(' · ')}
-function mountainHeartRoomGuard(){
+function finaleRoomGuard(finale){
  // Solo can retain the remote preference with no room. A disconnected room
  // still belongs to its server and cannot settle through the solo path.
  const room=typeof mpMode!=='undefined'&&mpMode==='remote'&&typeof mpRoom!=='undefined'&&!!mpRoom;
@@ -143,26 +176,27 @@ function mountainHeartRoomGuard(){
   return 'Reconnect to the room to choose the outcome.';
  }
  const host=window.ascendancePartyLobby32759?.()?.players?.some(player=>player.hero===mpRole&&player.isHost===true);
- return host?'':'The room host chooses the Mountain Heart outcome.';
+ return host?'':`The room host chooses the ${finale.name} outcome.`;
 }
-function renderMountainHeart(box){
+function renderFinaleChoice(box,id){
+ const finale=finaleDecisions[id],quest=window.ascQuestTransition33626;
  const rewards=window.ascQuestRewardRules33622;
- const choices=rewards?.mountainHeartChoices||[];
- const outcome=g.campaign.c3MountainHeartChoice;
- if(mountainHeartComplete()){
+ const choices=rewards?.[finale.choices]||[];
+ const outcome=g.campaign[finale.choice];
+ if(finaleComplete(id)){
   const status=document.createElement('p');
-  status.textContent=choices.includes(outcome)?`Mountain Heart outcome: ${outcome}`:'Heart of the Mountain is complete.';
+  status.textContent=choices.includes(outcome)?`${finale.name} outcome: ${outcome}`:finale.complete;
   box.prepend(status);
   return;
  }
- if(!rewards?.mountainHeartReady?.(g))return;
+ if(!rewards?.[finale.ready]?.(g))return;
  const group=document.createElement('div');
  group.setAttribute('role','group');
- group.setAttribute('aria-label','Mountain Heart choice');
- const blocked=mountainHeartRoomGuard();
- const pending=window.ascQuestTransition33626?.mountainHeartPending?.();
+ group.setAttribute('aria-label',`${finale.name} choice`);
+ const blocked=finaleRoomGuard(finale);
+ const pending=quest?.[finale.pending]?.();
  const message=document.createElement('p');
- message.textContent=blocked||(pending?'Recording the Mountain Heart outcome…':'Choose an outcome to complete Q036.');
+ message.textContent=blocked||(pending?`Recording the ${finale.name} outcome…`:`Choose an outcome to complete ${id}.`);
  message.setAttribute('role','status');
  group.append(message);
  if(!blocked){
@@ -171,23 +205,56 @@ function renderMountainHeart(box){
   for(const choice of choices){
    const button=document.createElement('button');
    button.type='button';button.className='primary';
-   button.dataset.q036HeartChoice=choice;
-   button.textContent=`${choice} the Mountain Heart`;
-   button.disabled=!!pending||typeof window.ascQuestTransition33626?.chooseMountainHeart!=='function';
+   button.setAttribute(finale.attribute,choice);
+   button.textContent=`${choice} the ${finale.name}`;
+   button.disabled=!!pending||typeof quest?.[finale.request]!=='function';
    actions.append(button);
   }
   group.append(actions);
  }
  box.prepend(group);
 }
-async function chooseMountainHeart(event){
+async function chooseFinaleOutcome(event){
  // The mobile Quest panel also copies these controls from the objective box.
- const button=event.target.closest?.('button[data-q036-heart-choice]');
- if(!button||button.disabled||qid()!=='Q036'||mountainHeartRoomGuard())return;
+ const finale=finaleDecisions[qid()];
+ if(!finale)return;
+ const button=event.target.closest?.(`button[${finale.attribute}]`);
+ if(!button||button.disabled||finaleRoomGuard(finale))return;
  const quest=window.ascQuestTransition33626,rewards=window.ascQuestRewardRules33622;
- const choice=button.dataset.q036HeartChoice;
- if(!rewards?.mountainHeartChoices?.includes(choice)||!rewards.mountainHeartReady?.(g)||quest?.mountainHeartPending?.())return;
- try{await quest?.chooseMountainHeart?.(choice)}catch(error){log34(error?.message||'The Mountain Heart outcome could not be recorded.');render()}
+ const choice=button.getAttribute(finale.attribute);
+ if(!rewards?.[finale.choices]?.includes(choice)||!rewards?.[finale.ready]?.(g)||quest?.[finale.pending]?.())return;
+ try{await quest?.[finale.request]?.(choice)}catch(error){log34(error?.message||`The ${finale.name} outcome could not be recorded.`);render()}
+}
+function renderBloomActions(box,state){
+ if(state.resolved||finaleComplete('Q048'))return;
+ const runtime=window.ascEnemyRuntime1074;
+ const roots=Object.entries(state.objectives).filter(([,root])=>root.loc==='L161'&&root.hp>0);
+ const canRecover=runtime?.q048CanRecoverTrinket?.();
+ if(!roots.length&&!canRecover)return;
+ const group=document.createElement('div');group.className='invActions';
+ group.setAttribute('role','group');group.setAttribute('aria-label','Hollow Bloom actions');
+ const hero=controlledHero(),position=heroPos(hero),atCore=g.tiles[key(position.x,position.y)]?.id==='L161';
+ for(const [rootId,root] of roots){
+  const button=document.createElement('button');button.type='button';button.className='primary';
+  button.dataset.q048Root=rootId;
+  button.textContent=`Damage Bloom Root ${Number(rootId.split('#')[1])+1} · 1 Action (${root.hp}/${root.max} HP)`;
+  button.disabled=!atCore||g.phase!=='Hero Phase'||heroDefeated(hero)||heroActionCount(hero)<1||typeof runtime?.q048Root!=='function';
+  group.append(button);
+ }
+ if(canRecover){
+  const button=document.createElement('button');button.type='button';button.className='primary';
+  button.dataset.q048Recovery='';button.textContent='Heartseed Core · Recover 2 Health';
+  group.append(button);
+ }
+ box.append(group);
+}
+function useBloomAction(event){
+ if(qid()!=='Q048')return;
+ const button=event.target.closest?.('button[data-q048-root],button[data-q048-recovery]');
+ if(!button||button.disabled)return;
+ if(button.dataset.q048Root)return damageBloomRoot(button.dataset.q048Root);
+ const runtime=window.ascEnemyRuntime1074;
+ if(runtime?.q048CanRecoverTrinket?.())return runtime.q048RecoverTrinket?.();
 }
 function protectAll(){if(!active())return;let s=qs(),rem=remainingObjectiveHp(s);for(const t of Object.values(g.tiles||{}))for(const e of t.enemies||[])if(C34_ENEMIES[enemyId(e)]){protect(e);if(e.__c34BaseArmor==null)e.__c34BaseArmor=Number(e.armor||0);if(qid()==='Q045'&&enemyId(e)==='E084')e.armor=e.__c34BaseArmor+Math.max(0,Object.keys(s.objectives||{}).length-completeObjectives(s));if(qid()==='Q033'&&enemyId(e)==='E066')e.armor=rem>0?e.__c34BaseArmor+1:Math.max(0,e.__c34BaseArmor-2)}transformTick()}
 function applyReward(id){let r=C34_REWARDS[id];if(!r)return;let [xp,goldBase,equip,item]=r;awardPartyXp(xp,id);let gg=gold(goldBase);g.gold=(g.gold||0)+gg;if(equip==='LegendaryEach')for(const h of partyHeroes())drawEquipmentReward('Legendary',h);else if(equip){let n=psize()>=3?2:1,hs=partyHeroes().filter(h=>!heroDefeated(h));for(let i=0;i<n;i++)drawEquipmentReward(equip,hs[i%Math.max(1,hs.length)]||firstLivingPartyHero())}if(item)gainItem(item);log34(id+' reward applied: '+xp+' XP each, '+gg+' scaled Party Gold.')}
@@ -202,7 +269,19 @@ if(id==='Q035'){
   log34('Fast Descent secured for the finale.');
  }
 }
-if(id==='Q038'&&qs()?.flags?.optional?.nemi)c.c4FirstCureDistilled=true;if(id==='Q041')c.c4SpiritAnchorsRestored=true;if(id==='Q044')c.c4FreeSpiritsAllied=true;if(id==='Q046')c.c4SavedSites=Object.values(qs()?.objectives||{}).filter(o=>o.hp<=0).map(o=>o.loc);if(id==='Q048'){c.c4CampaignVictory=true;c.c4WardensUnlocked=true;c.campaignEnded=true;gainItem('LT178');recordCampaignEffect('Campaign IV Victory — Wardens of the Verdant Reach unlocked.')}}
+if(id==='Q038'&&qs()?.flags?.optional?.nemi)c.c4FirstCureDistilled=true;
+if(id==='Q041')c.c4SpiritAnchorsRestored=true;
+if(id==='Q044'&&c.lastQuestOutcome?.quest===id&&c.lastQuestOutcome.outcome==='Completed')c.c4FreeSpiritsAllied=true;
+if(id==='Q046')for(const site of Object.values(qs()?.objectives||{}))if(site.hp===0)recordSavedSite(site.loc);
+if(id==='Q047'){
+ const pursuit=qs()?.counters?.pursuit;
+ if(c.lastQuestOutcome?.quest===id&&c.lastQuestOutcome.outcome==='Completed'&&victoryReady()&&
+    Number.isSafeInteger(pursuit)&&pursuit>=0&&pursuit<=5){
+  c.c4SwiftBriarPursuit=true;
+  log34('Swift Briar Pursuit secured for the finale.');
+ }
+}
+}
 function wireSelect(){let sel=document.getElementById('lobbyScenario');if(!sel)return;for(const [label,ids] of [['Campaign III — Heart of the Mountain',Object.keys(C34_QUESTS).filter(x=>x<'Q037')],['Campaign IV — The Withering Wilds',Object.keys(C34_QUESTS).filter(x=>x>='Q037')]])if(!sel.querySelector('option[value="'+ids[0]+'"]')){let group=document.createElement('optgroup');group.label=label;for(const id of ids){let o=document.createElement('option');o.value=id;o.textContent=id+' — '+C34_QUESTS[id].name;group.appendChild(o)}sel.appendChild(group)}let note=document.querySelector('#lobbyNew .lobbyNote');if(note)note.textContent='Campaigns I–IV are playable. Direct Q025 applies the Level-7 Ironhaven package; direct Q037 applies the Level-9 Eldergrove package.'}
 function eventCompletionReward(ev){if(!ev||!['WE009','WE010','WE011','WE013','WE014','WE015'].includes(ev.id))return;let key='c34EventReward_'+ev.id;if(g.campaign[key]||!ev.quests.every(q=>questStatus(q.id)==='Completed'))return;g.campaign[key]=true;if(ev.id==='WE011')g.campaign.c3HeartstoneHarmonized=true;let xp={WE009:75,WE010:100,WE011:125,WE013:100,WE014:125,WE015:150}[ev.id];awardPartyXp(xp);adjustTrack(-1);log34(ev.id+' completionist reward applied: '+xp+' XP each; '+progName()+' -1.')}
 registerData();wireSelect();
@@ -214,24 +293,26 @@ function finalInstall(){const has=(fn,t)=>typeof fn==='function'&&String(fn).inc
   if(!active())return result;
   const id=qid(),state=qs(),box=document.getElementById('questObjectiveStatus'),d=C34_QUESTS[id];
   if(box){
-   const interaction=id!=='Q036'||!state.resolved&&!mountainHeartComplete()&&remainingObjectiveHp(state)>0;
+   const interaction=id!=='Q048'&&(id!=='Q036'||!state.resolved&&!finaleComplete(id)&&remainingObjectiveHp(state)>0);
    box.innerHTML=`<b>Objectives</b><br><b>${details()}</b><br><span class="muted">Win: ${d.win}<br>Lose: ${d.lose}<br><br>${d.rules}</span>`;
    if(interaction)box.insertAdjacentHTML('beforeend',`<div style="margin-top:8px"><button class="primary" onclick="genericQuestAction('primary')">Quest Interaction · 1 Action</button></div>`);
-   if(id==='Q036')renderMountainHeart(box);
+   if(id==='Q048')renderBloomActions(box,state);
+   if(finaleDecisions[id])renderFinaleChoice(box,id);
   }
   const retreat=document.getElementById('campaignRetreatTop');
   if(retreat)retreat.disabled=!!C34_CFG[id]?.final||state?.resolved;
   return result;
  };
- document.addEventListener('click',chooseMountainHeart);
+ document.addEventListener('click',chooseFinaleOutcome);
+ document.addEventListener('click',useBloomAction);
  const bt=window.renderQuestTransition;window.renderQuestTransition=function(){let r=bt.apply(this,arguments);if(!g?.campaign?.downtime)return r;let el=document.getElementById('questTransition'),ev=campaignEvent(),choose=el?.querySelector('.downtimeBox > div:last-child');if(!choose||!ev?.quests)return r;for(const q of ev.quests.filter(q=>questStatus(q.id)==='Available'))if(![...choose.querySelectorAll('button')].some(x=>x.textContent.includes('Begin '+q.id))){let x=document.createElement('button');x.className='primary';x.textContent='Begin '+q.id+' — '+q.name;x.onclick=()=>startCampaignQuest(q.id);choose.prepend(x)}return r};
  const bwe=window.applyWorldEventResolution;window.applyWorldEventResolution=function(ev,forced){let all=ev?.quests?.every(q=>questStatus(q.id)==='Completed'),r=bwe.apply(this,arguments);if(all)eventCompletionReward(ev);return r};const bra=window.resolveQuestAttempt;
  window.resolveQuestAttempt=function(outcome){
   const id=qid(),was=C34_IDS.has(id),already=was&&g?.campaign?.['c34Reward_'+id];
-  if(id==='Q036'){
-   if(mountainHeartComplete())return false;
+  if(finaleDecisions[id]){
+   if(finaleComplete(id))return false;
    if(outcome==='Completed'){
-    log34('Choose the Mountain Heart outcome to complete Q036.');
+    log34(`Choose the ${finaleDecisions[id].name} outcome to complete ${id}.`);
     return false;
    }
   }

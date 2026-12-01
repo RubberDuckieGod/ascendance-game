@@ -382,7 +382,7 @@
   E060:['Q030',/chain.?lock/,14,'ChainBound'],E067:['Q036',/mountain.?ward/,14,'WorldforgeHarness'],
   E068:['Q036',/mountain.?ward/,18,'EternalForge'],E074:['Q039',/root.?vein/,12,'VeinBound'],
   E077:['Q042',/thorn.?ward/,13,'WardBound'],E086:['Q048',/bloom.?root/,15,'BloomBound'],
-  E087:['Q048',/bloom.?root/,1,'EndlessRoot'],E097:['Q051',/bell.?lock/,13,'LockBound'],
+  E087:['Q048',/bloom.?root/,20,'EndlessRoot'],E097:['Q051',/bell.?lock/,13,'LockBound'],
   E100:['Q054',/choir.?bell/,14,'BellBound'],E105:['Q060',/deep.?chain/,16,'DeepBound'],
   E106:['Q060',/deep.?chain/,1,'EndlessDeep'],E115:['Q063',/solar.?seal/,15,'SealBound'],
   E120:['Q066',/mirror.?ward/,16,'WardBound'],E124:['Q072',/solar.?crown.?ward/,18,'CrownBound'],
@@ -519,7 +519,7 @@
  function objectiveAfterDamage(c,obj={}){
   const p=plan(c),id=eid(c.enemy),amount=Math.max(0,num(obj.afterDamage??obj.amount));
   const hero=allHeroes(c).find(h=>h.id===(obj.attackerId??c.attack?.attackerId??c.attackerId));
-  const pulses={E068:[/mountain.?ward/,'Heartquake',null],E087:[/root/,'FeedingPulse','L161'],E106:[/chain/,'Heartshock','L198'],E125:[/ward/,'BurningHalo','L235']};
+  const pulses={E068:[/mountain.?ward/,'Heartquake',null],E087:[/bloom.?root/,'FeedingPulse','L161'],E106:[/chain/,'Heartshock','L198'],E125:[/ward/,'BurningHalo','L235']};
   if(pulses[id]&&amount>0&&objectiveMatches(obj,pulses[id][0])&&receipt(p,pulses[id][1],round(c))){
    const [re,a,location]=pulses[id],victim=location?choose(c,a,allHeroes(c).filter(h=>tile(c,h.key).id===location)):hero;
    if(victim)damage(p,c,a,victim,1);

@@ -101,6 +101,119 @@ test('Q036 keeps the authored Wards, transforms Kharvek once, and queues one Hea
   assert.equal(W.state(saved).pending.filter(e=>e.type==='immediateActivation'&&e.targetUid===id).length,1);
  }
 });
+function hollowBloom(id='E086',rootHealth=1){
+ const {g,enemy}=fixture(id,'Q048');
+ g.tiles['0,0'].id='L161';
+ const quest=g.campaign.c34Quest={id:'Q048',flags:{transformed:id==='E087'},objectives:{'L161#0':{loc:'L161',hp:rootHealth,max:2}}};
+ return {g,enemy,quest};
+}
+test('Q048 transforms E086 at 15 Health, honors the E087 Root floor, and resumes its once-only activation',()=>{
+ for(const rootsRemain of [false,true])for(const fourHeroes of [false,true]){
+  const {g,enemy,quest}=hollowBloom('E086',rootsRemain?1:0);
+  if(fourHeroes){
+   g.partyHeroes.push('Seraphine','Rowan');
+   g.seraphine={x:0,y:0,hp:11};
+   g.heroRuntimeStates={Rowan:{x:0,y:0,hp:9}};
+  }
+  const attack={isAttack:true,attackerId:'Aldric'};
+  W.damageEnemy(g,enemy,14,attack);
+  assert.equal(enemy.hp,16);
+  assert.equal(quest.flags.transformed,false);
+  const handoff=W.damageEnemy(g,enemy,100,attack);
+  assert.equal(handoff.damage,1);
+  assert.equal(handoff.defeated,false);
+  assert.equal(quest.flags.transformed,true);
+  assert.deepEqual(g.tiles['0,0'].enemies.map(e=>[W.enemyId(e),e.hp]),fourHeroes?[['E087',40],['E080',19]]:[['E087',40]]);
+  assert.equal(W.damageEnemy(g,enemy,100,attack).damage,0);
+  assert.equal(quest.objectives['L161#0'].hp,Number(rootsRemain));
+
+  const bloom=g.tiles['0,0'].enemies[0],uid=W.uid(g,bloom);
+  W.damageEnemy(g,bloom,rootsRemain?100:20,attack);
+  assert.equal(bloom.hp,20);
+  assert.equal(quest.flags.hollowBloomSurge,true);
+  assert.equal(quest.flags.hollowBloomDefeated,undefined);
+  const resumed=structuredClone(g),resumedQuest=resumed.campaign.c34Quest,resumedBoss=W.find(resumed,uid).en;
+  const surge=()=>W.state(resumed).pending.filter(e=>e.ability==='Q048.HollowBloomSurge'&&e.type==='immediateActivation'&&e.targetUid===uid);
+  W.damageEnemy(resumed,resumedBoss,1,attack);
+  assert.equal(resumedBoss.hp,rootsRemain?20:19);
+  assert.equal(surge().length,1);
+  resumedQuest.objectives['L161#0'].hp=0;
+  assert.equal(W.damageEnemy(resumed,resumedBoss,100,attack).defeated,true);
+  assert.equal(resumedQuest.flags.hollowBloomDefeated,true);
+  assert.equal(surge().length,1);
+ }
+});
+test('Q048 Root strikes spend general Actions, pulse once per round, and cut all Blighted or Plant Enemies once',()=>{
+ const {g,enemy,quest}=hollowBloom('E087',2);
+ enemy.hp=23;
+ const colossus={enemyId:'E082',hp:12,max:12,conditions:[],roomEnemyId3301:'plant'};
+ const herald={enemyId:'E085',hp:2,max:2,conditions:[],roomEnemyId3301:'blighted'};
+ const raider={enemyId:'E001',hp:6,max:6,conditions:[],roomEnemyId3301:'unaffected'};
+ g.tiles['1,0'].enemies.push(colossus,herald,raider);
+ const args={tileKey:'0,0',rootId:'L161#0'};
+ const before=structuredClone(g);
+ assert.match(W.resolveQ048Root(g,'Lyra',args).error,/active living Hero/);
+ assert.match(W.resolveQ048Root(g,'Aldric',{...args,rootId:'fake'}).error,/existing Bloom Root/);
+ assert.deepEqual(g,before);
+ g.attackOnlyActions=3;
+ assert.match(W.resolveQ048Root(g,'Aldric',args).error,/1 general Action/);
+ g.attackOnlyActions=0;
+ const first=W.resolveQ048Root(g,'Aldric',args);
+ assert.equal(first.lastRoot,false);
+ assert.equal(first.afterHp,1);
+ assert.equal(g.hp,39);
+ assert.equal(g.actions,2);
+ const final=W.resolveQ048Root(g,'Aldric',args);
+ assert.equal(final.lastRoot,true);
+ assert.equal(g.hp,39,'Feeding Pulse fires once in the round');
+ assert.equal(g.actions,1);
+ assert.equal(quest.flags.bloomRootsSevered,true);
+ assert.equal(enemy.hp,20);
+ assert.equal(colossus.hp,11,'Thorn Carapace reduces 3 incoming damage');
+ assert.deepEqual(g.tiles['1,0'].enemies,[colossus,raider]);
+ assert.deepEqual(final.enemyDamage.map(row=>[row.enemyId,row.damage,row.removed]),[['source',3,false],['plant',1,false],['blighted',2,true]]);
+ assert.equal(W.state(g).pending.filter(e=>e.ability==='Q048.HollowBloomSurge').length,1);
+ assert.match(W.resolveQ048Root(g,'Aldric',args).error,/Health remaining/);
+ assert.equal(g.actions,1);
+});
+test('Q048 handles legacy Maelor duplicates before and after the phase handoff',()=>{
+ const first=hollowBloom();
+ const extra={...structuredClone(first.enemy),roomEnemyId3301:'extra-maelor'};
+ first.g.tiles['1,0'].enemies.push(extra);
+ W.damageEnemy(first.g,first.enemy,15);
+ assert.deepEqual(W.all(first.g).map(row=>W.enemyId(row.en)),['E087']);
+ assert.equal(W.damageEnemy(first.g,extra,50).damage,0);
+
+ const resumed=hollowBloom('E087');
+ const leftover={...structuredClone(extra)};
+ resumed.g.tiles['1,0'].enemies.push(leftover);
+ W.damageEnemy(resumed.g,leftover,50);
+ assert.equal(leftover.hp,15,'live Roots still protect every Maelor copy');
+ resumed.quest.objectives['L161#0'].hp=0;
+ assert.equal(W.damageEnemy(resumed.g,leftover,50).defeated,true);
+ assert.deepEqual(W.all(resumed.g).map(row=>W.enemyId(row.en)),['E087']);
+ assert.equal(resumed.quest.flags.hollowBloomDefeated,undefined);
+});
+test('Q048 Heartseed Core is optional, belongs to the party, and its receipt survives stale snapshots',()=>{
+ const {g,enemy,quest}=hollowBloom('E087');
+ const stale=structuredClone(g);
+ g.lyra.hp=39;
+ g.partyQuestItems=['LT177'];
+ assert.match(W.q048RecoveryEligibility(g,'Lyra').reason,/Destroy every Bloom Root/);
+ W.resolveQ048Root(g,'Aldric',{tileKey:'0,0',rootId:'L161#0'});
+ const previousActions=g.lyra.actions;
+ assert.equal(W.q048RecoveryEligibility(g,'Lyra').ok,true);
+ assert.deepEqual(W.recoverQ048Trinket(g,'Lyra'),{cost:0,hero:'Lyra',recovered:1,patchChanged:true});
+ assert.equal(g.lyra.hp,40);
+ assert.equal(g.lyra.actions,previousActions);
+ assert.deepEqual(g.partyQuestItems,['LT177']);
+ assert.match(W.recoverQ048Trinket(g,'Aldric').error,/already used/);
+ W.damageEnemy(g,enemy,999,{isAttack:true,attackerId:'Aldric'});
+ assert.equal(quest.flags.hollowBloomDefeated,true);
+ W.preserve(g,stale);
+ assert.deepEqual(stale.campaign.c34Quest.objectives,quest.objectives);
+ assert.deepEqual(stale.campaign.c34Quest.flags,quest.flags);
+});
 test('actual Hero attacks persist the attacker preference even when a defense prevents all damage',()=>{
  const {g,enemy}=fixture('E032','Q003');W.damageEnemy(g,enemy,0,{isAttack:true,attackerId:'Lyra',eventId:'zero'});assert.equal(enemy.enemyState1074.lastAttackerId,'Lyra');
  W.damageEnemy(g,enemy,0,{isAttack:false,attackerId:'Aldric',eventId:'hazard'});assert.equal(enemy.enemyState1074.lastAttackerId,'Lyra');
