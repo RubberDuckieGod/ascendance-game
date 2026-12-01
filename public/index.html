@@ -8985,7 +8985,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
  function rawSend3300(type,data={}){return sendBefore3300.call(this,type,data)}
  function sendCmd3300(op,extra={}){
    if(!remote3300()||!roomTurn3300||!adventureActive3300())return false;
-   const data={id:commandId3300(op),op,hero:mpRole,round:Number(roomTurn3300.round||g?.round||0),clientVersion:V,...extra};
+   const data={id:commandId3300(op),op,hero:mpRole,round:Number(roomTurn3300.round||g?.round||0),clientVersion:V,...(op==='ADJUST_ACTIONS'?{activationStartSeq1089:Number(roomTurn3300.startSeqByHero?.[mpRole]||0)}:{}),...extra};
    rawSend3300('TURN_COMMAND',data);diag3300('TURN_COMMAND_SENT_3300',data);return true;
  }
  function flushTurn3300(reason='sync',completedSpend=false){
