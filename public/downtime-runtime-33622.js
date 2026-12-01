@@ -63,9 +63,9 @@ function announce(hero,type,profession,result={}){
   if(typeof log==='function')log(`DOWNTIME: ${hero} spends 1 Lore to learn ${recipe}.`);
   notice('Blueprint learned',recipe);
  }else if(type==='DT09'){
-  const message=`Returned ${result.itemName||result.itemId} and recovered ${result.quantity} × ${result.materialName||result.materialId}.`;
-  if(typeof log==='function')log(`DOWNTIME: ${hero} salvages equipment. ${message}`);
-  notice('Equipment salvaged',message);
+  const message=`Salvaged ${result.itemName||result.itemId}. Recovered ${result.quantity} × ${result.materialName||result.materialId}.`;
+  if(typeof log==='function')log(`DOWNTIME: ${hero} ${message}`);
+  notice('Item salvaged',message);
  }else if(type==='Craft'){
   if(typeof log==='function')log(`DOWNTIME: ${hero} chooses Craft. Downtime crafting is enabled for this Hero.`);
   notice(`${name(hero)} chose Craft`,'Crafting is enabled for this Downtime. Profession progress still comes only from successful crafts.');
@@ -263,6 +263,7 @@ function option(select,value,label){
 }
 function activityMessage(group,reason){
  const message=document.createElement('div');message.className='craftReq';message.textContent=reason;group.append(message);
+ return message;
 }
 function activityButton(group,label,disabled,action){
  const button=document.createElement('button');button.type='button';button.textContent=label;button.disabled=disabled;button.onclick=action;group.append(button);
@@ -315,35 +316,112 @@ function renderResearch(container,hero,selection,disabled){
  blueprint.onchange=()=>{selection.blueprint=blueprint.value};
  activityButton(group,'Research blueprint · 1 Lore',disabled,()=>prepare(hero,'DT04',{token:selection.token,blueprintId:blueprint.value}));
 }
+const salvageSources={inventory:'Inventory',stash:'Party Stash',equipped:'Equipped',quest:'Party Quest Items',
+ masterworks:'Masterworks',mounted:'Installed Masterworks'};
+const salvageYield=row=>row.materialName?`${row.quantity} × ${row.materialName}`:'';
+function salvageSelectionKey(row){
+ if(typeof row.selectionKey==='string')return row.selectionKey;
+ try{const locator=JSON.parse(row.itemRef);return Array.isArray(locator)?JSON.stringify(locator.slice(0,-1)):row.itemRef}
+ catch(_){return row.itemRef}
+}
+function salvagePreferences(selection,hero){
+ if(selection.salvage)return selection.salvage;
+ const key='ascendance:salvage:'+JSON.stringify([currentRoom(),hero]);
+ let saved;
+ try{saved=JSON.parse(sessionStorage.getItem(key))}catch(_){}
+ const valid=saved?.token===selection.token;
+ return selection.salvage={key,token:selection.token,query:valid?saved.query||'':'',
+  source:valid?saved.source||'':'',selected:valid?saved.selected||'':'',details:valid?saved.details:undefined};
+}
+function saveSalvagePreferences(preferences){
+ try{sessionStorage.setItem(preferences.key,JSON.stringify(preferences))}catch(_){}
+}
 function renderSalvaging(container,hero,selection,disabled){
- if(!salvage())return;
+ const rules=salvage();if(!rules)return;
  const group=preparationGroup('Salvaging');container.append(group);
  const resources=remoteMode()?window.ascendance3312?.():null;
- const result=salvage().availability(G(),hero,{resourceSequence:resources?.resourceSeq});
- if(result.error){activityMessage(group,result.error);return}
- activityMessage(group,'Salvage listed, unequipped weapons, shields, or armor from Inventory or Party Stash. Consumables have no salvage recipe.');
- if(inventoryPending(resources)){activityMessage(group,'Finishing inventory changes…');return}
- const {options,unavailable}=result;
- for(const row of unavailable)activityMessage(group,`${row.itemName} needs ${row.quantity} × ${row.materialName} in supply and room in Inventory.`);
- if(!options.length){
-  if(!unavailable.length)activityMessage(group,'No listed equipment is available. Unequip a listed item to salvage it.');
-  return;
+ const {error,options,unavailable}=rules.availability(G(),hero,{resourceSequence:resources?.resourceSeq});
+ if(error){activityMessage(group,error);return}
+ activityMessage(group,'Exchange one item for the material shown. Equipped gear must be unequipped first.');
+ const waiting=inventoryPending(resources);
+ if(waiting)activityMessage(group,'Finishing inventory changes…');
+ if(!options.length&&!unavailable.length){activityMessage(group,'No items are available to salvage.');return}
+
+ const preferences=salvagePreferences(selection,hero),filters=document.createElement('div');
+ group.append(filters);
+ const searchLabel=document.createElement('label'),search=document.createElement('input');
+ searchLabel.textContent='Find an item ';search.type='search';search.maxLength=100;
+ search.setAttribute('aria-label','Find salvage item');search.placeholder='Name, ID or material';
+ search.dataset.salvageControl='search';search.value=preferences.query;
+ searchLabel.append(search);filters.append(searchLabel);
+ const sources=new Set([...options,...unavailable].map(row=>row.source).filter(source=>salvageSources[source]));
+ const source=selectControl(filters,'Item source',false);source.dataset.salvageControl='source';
+ option(source,'','All sources');
+ for(const [key,label] of Object.entries(salvageSources))if(sources.has(key))option(source,key,label);
+ source.value=sources.has(preferences.source)?preferences.source:'';
+ source.parentElement.hidden=sources.size<2;
+
+ const item=selectControl(group,'Item to salvage',false);
+ item.dataset.salvageControl='item';
+ const status=activityMessage(group,'');status.setAttribute('role','status');
+ const blocked=document.createElement('details'),summary=document.createElement('summary'),reasons=document.createElement('ul');
+ blocked.open=preferences.details??!options.length;blocked.append(summary,reasons);group.append(blocked);
+ blocked.ontoggle=()=>{preferences.details=blocked.open;saveSalvagePreferences(preferences)};
+ const button=activityButton(group,'Salvage item',true,()=>{
+  const row=options.find(candidate=>candidate.itemRef===item.value);
+  if(!row)return;
+  if(row.source==='mounted'){
+   if(!confirm(`Salvage the installed ${row.itemName}? Only the enhancement is consumed. Its base equipment stays intact. Recover ${salvageYield(row)}.`))return;
+  }else if(row.requiresConfirmation){
+   if(!confirm(`Permanently salvage ${row.itemName}? Recover ${salvageYield(row)}.`))return;
+  }
+  return prepare(hero,'DT09',{token:selection.token,itemRef:row.itemRef});
+ });
+ button.dataset.salvageControl='submit';
+
+ function refresh(){
+  const query=search.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const matches=row=>{
+   if(source.value&&row.source!==source.value)return false;
+   const text=[row.itemName,row.itemId,row.itemKind,row.itemCategory,row.rarity,row.materialName,salvageSources[row.source]].join(' ').toLowerCase();
+   return query.every(word=>text.includes(word));
+  };
+  const choices=options.filter(matches),held=unavailable.filter(matches);
+  item.replaceChildren();option(item,'','Choose an item');
+  for(const row of choices)option(item,row.itemRef,`${row.itemName} · ${salvageSources[row.source]||row.source} → ${salvageYield(row)}`);
+  const selected=choices.find(row=>salvageSelectionKey(row)===preferences.selected);
+  item.value=selected?.itemRef||'';
+  if(!preferences.selected&&!query.length&&!source.value&&choices.length===1){
+   item.value=choices[0].itemRef;preferences.selected=salvageSelectionKey(choices[0]);
+  }
+  item.disabled=disabled||waiting||!choices.length;
+  button.disabled=item.disabled||!item.value;
+  status.textContent=choices.length?'':query.length||source.value?'No available items match these filters.':'No items can be salvaged right now.';
+  blocked.hidden=!held.length;summary.textContent=`Unavailable items (${held.length})`;
+  reasons.replaceChildren();
+  for(const row of held){
+   const reason=document.createElement('li'),yieldText=salvageYield(row);
+   const fallback=yieldText?'This material requires available supply and room in Inventory.':'This item is unavailable.';
+   const sourceLabel=salvageSources[row.source];
+   reason.textContent=`${row.itemName}${sourceLabel?' · '+sourceLabel:''}${yieldText?' → '+yieldText:''} — ${row.reason||fallback}`;
+   reasons.append(reason);
+  }
  }
- const item=selectControl(group,'Equipment to salvage',disabled);
- for(const row of options)option(item,row.itemRef,`${row.itemName} · ${row.source==='stash'?'Party Stash':'Inventory'} → ${row.quantity} × ${row.materialName}`);
- if(selection.itemRef){
-  // A room refresh changes the last field (resource sequence). Keep the same
-  // choice only if the physical-copy locator still matches.
-  const copyLocator=ref=>ref.slice(0,ref.lastIndexOf(','));
-  const current=options.find(row=>copyLocator(row.itemRef)===copyLocator(selection.itemRef));
-  item.value=current?.itemRef||'';
- }
- if(item.value)selection.itemRef=item.value;
- const button=activityButton(group,'Salvage equipment',disabled||!item.value,()=>prepare(hero,'DT09',{token:selection.token,itemRef:item.value}));
- item.onchange=()=>{selection.itemRef=item.value;button.disabled=disabled||!item.value};
+ const onFilter=()=>{preferences.query=search.value;preferences.source=source.value;saveSalvagePreferences(preferences);refresh()};
+ search.oninput=onFilter;source.onchange=onFilter;
+ item.onchange=()=>{
+  const row=options.find(candidate=>candidate.itemRef===item.value);
+  preferences.selected=row?salvageSelectionKey(row):'';
+  saveSalvagePreferences(preferences);
+  button.disabled=item.disabled||!item.value;
+ };
+ refresh();
 }
 function renderPreparation(card,hero,allowed,disabled){
- card.querySelector?.('[data-masterworks-preparation]')?.remove();
+ const previous=card.querySelector?.('[data-masterworks-preparation]'),focused=document.activeElement;
+ const control=previous?.contains(focused)?focused.dataset?.salvageControl:null;
+ const caret=control==='search'?[focused.selectionStart,focused.selectionEnd]:null;
+ previous?.remove();
  if(!preparationEnabled()||G()?.campaign?.downtime!==true)return;
  const container=document.createElement('div');container.dataset.masterworksPreparation='1';card.appendChild(container);
  const state=preparation().state(G()),receipt=state.receipts.find(row=>row.hero===hero);
@@ -354,6 +432,10 @@ function renderPreparation(card,hero,allowed,disabled){
  renderGathering(container,hero,selection,disabled);
  renderResearch(container,hero,selection,disabled);
  renderSalvaging(container,hero,selection,disabled);
+ if(control){
+  const replacement=container.querySelector(`[data-salvage-control="${control}"]`);
+  if(replacement&&!replacement.disabled){replacement.focus({preventScroll:true});if(caret)replacement.setSelectionRange(...caret)}
+ }
 }
 function renderForge(card,hero,allowed,disabled){
  if(!allowed||!forge()||!preparationEnabled()||G()?.campaign?.downtime!==true)return;

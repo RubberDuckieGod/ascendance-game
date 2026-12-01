@@ -357,11 +357,14 @@ async function salvageFixture(page,fromStash){
 }
 
 async function confirmSalvage(page,source){
- const card=activityCard(page,'Aldric'),picker=card.getByLabel('Equipment to salvage');
- await expect(picker.locator('option')).toHaveText([`Steel Longsword · ${source} → 1 × Steel Ingot`]);
- await card.getByRole('button',{name:'Salvage equipment',exact:true}).click();
+ const card=activityCard(page,'Aldric'),picker=card.getByLabel('Item to salvage');
+ await card.getByRole('searchbox',{name:'Find salvage item'}).fill('Steel Longsword');
+ const label=`Steel Longsword · ${source} → 1 × Steel Ingot`;
+ await expect(picker.locator('option').filter({hasText:label})).toHaveCount(1);
+ await picker.selectOption({label});
+ await card.getByRole('button',{name:'Salvage item',exact:true}).click();
  await expect(card).toContainText('Preparation completed: Salvaging.');
- await expect(card.getByRole('button',{name:'Salvage equipment',exact:true})).toHaveCount(0);
+ await expect(card.getByRole('button',{name:'Salvage item',exact:true})).toHaveCount(0);
 }
 
 function inspectSalvage(game){
@@ -388,9 +391,11 @@ test('Masterworks solo Salvaging returns an ordinary Inventory copy and uses one
   const page=await context.newPage();await load(page,server);
   const before=(await salvageFixture(page,false)).game;
   await openActivities(page);
-  await expect(activityCard(page,'Aldric')).toContainText('Rusted Shortsword needs 1 × Iron Ore in supply and room in Inventory.');
-  await expect(activityCard(page,'Aldric')).toContainText('Consumables have no salvage recipe.');
-  await expect(activityCard(page,'Lyra').getByLabel('Equipment to salvage')).toContainText('Steel Battle Axe');
+  const unavailable=activityCard(page,'Aldric').locator('details').filter({hasText:'Unavailable items'});
+  await unavailable.locator('summary').click();
+  await expect(unavailable).toContainText('Rusted Shortsword');
+  await expect(unavailable).toContainText('Iron Ore');
+  await expect(activityCard(page,'Lyra').getByLabel('Item to salvage')).toContainText('Steel Battle Axe');
   await confirmSalvage(page,'Inventory');
   await expect(activityCard(page,'Lyra')).toContainText('The party already completed this activity this Downtime.');
   expect(inspectSalvage(await page.evaluate(()=>g))).toEqual(expectedSalvage(before,'inventory'));
@@ -409,11 +414,11 @@ test('Masterworks room Salvaging transfers an exact Stash copy, synchronizes and
   await join(owner,code,'Aldric');await join(peer,code,'Lyra');
   await Promise.all([openActivities(owner),openActivities(peer)]);
   await expect(activityCard(peer,'Aldric')).toContainText('This Hero’s player chooses their preparation.');
-  await expect(activityCard(peer,'Lyra').getByLabel('Equipment to salvage')).toContainText('Steel Battle Axe');
+  await expect(activityCard(peer,'Lyra').getByLabel('Item to salvage')).toContainText('Steel Battle Axe');
   const persisted=()=>JSON.parse(fs.readFileSync(file,'utf8')).state.game,before=persisted();
   await confirmSalvage(owner,'Party Stash');
   await expect(activityCard(peer,'Lyra')).toContainText('The party already completed this activity this Downtime.');
-  await expect(activityCard(peer,'Lyra').getByRole('button',{name:'Salvage equipment',exact:true})).toHaveCount(0);
+  await expect(activityCard(peer,'Lyra').getByRole('button',{name:'Salvage item',exact:true})).toHaveCount(0);
   const expected=expectedSalvage(before,'stash');
   expect(inspectSalvage(persisted())).toEqual(expected);
   await expect.poll(async()=>inspectSalvage(await peer.evaluate(()=>g))).toEqual(expected);
@@ -453,8 +458,8 @@ test('A carried weapon can be salvaged after a real Unequip and a peer inventory
   fs.writeFileSync(file,JSON.stringify({room,state:saved}));
   await join(owner,room,'Aldric');await join(peer,room,'Lyra');
   await Promise.all([openActivities(owner),openActivities(peer)]);
-  const card=activityCard(owner,'Aldric'),picker=card.getByLabel('Equipment to salvage');
-  await expect(card).toContainText('Unequip a listed item to salvage it.');
+  const card=activityCard(owner,'Aldric'),picker=card.getByLabel('Item to salvage');
+  await expect(card).toContainText('Equipped gear must be unequipped first.');
   const unequip=async page=>{
    await page.locator('#invTabInventory').click();
    await page.locator('#equippedList .invCard').filter({hasText:/^Weapon:/}).getByRole('button',{name:'Unequip',exact:true}).click();
@@ -462,12 +467,23 @@ test('A carried weapon can be salvaged after a real Unequip and a peer inventory
   await unequip(owner);
   await owner.locator('#invTabDowntime').click();
   await expect.poll(()=>JSON.parse(fs.readFileSync(file,'utf8')).state.game.equipped.Aldric.Weapon).toBeNull();
-  await expect(picker.locator('option')).toHaveText(['Iron Longsword · Inventory → 1 × Iron Ore']);
+  const search=card.getByRole('searchbox',{name:'Find salvage item'}),label='Iron Longsword · Inventory → 1 × Iron Ore';
+  await search.fill('EQ003');
+  await expect(picker.locator('option')).toHaveText(['Choose an item',label]);
+  await picker.selectOption({label});
   const oldSequence=JSON.parse(await picker.inputValue()).at(-1);
+  await search.focus();
   await unequip(peer);
   await expect.poll(()=>owner.evaluate(()=>ascendance3312().resourceSeq)).toBeGreaterThan(oldSequence);
   await expect.poll(async()=>JSON.parse(await picker.inputValue()).at(-1)).toBeGreaterThan(oldSequence);
-  await card.getByRole('button',{name:'Salvage equipment',exact:true}).click();
+  await expect(search).toBeFocused();
+  await owner.reload({waitUntil:'domcontentloaded'});
+  await owner.waitForFunction(()=>window.ascDowntime33622&&window.ascMasterworksResearch1061);
+  await join(owner,room,'Aldric');
+  await openActivities(owner);
+  await expect(search).toHaveValue('EQ003');
+  await expect(picker.locator('option:checked')).toHaveText(label);
+  await card.getByRole('button',{name:'Salvage item',exact:true}).click();
   await expect(card).toContainText('Preparation completed: Salvaging.');
 
   const persisted=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
@@ -481,4 +497,77 @@ test('A carried weapon can be salvaged after a real Unequip and a peer inventory
   expect(persisted.gold).toBe(saved.game.gold);
   expect(persisted.campaign.masterworksPreparation1061.receipts).toHaveLength(1);
  }finally{await Promise.allSettled(contexts.map(context=>context.close()));await server.close()}
+});
+
+test('Salvaging filters mixed Inventory and Stash choices and exchanges one carried consumable',async({browser})=>{
+ const server=await isolatedServer(),context=await browser.newContext();
+ try{
+  const page=await context.newPage();await load(page,server);await salvageFixture(page,true);
+  await page.evaluate(()=>{
+   g.inventory.Aldric.push({key:'loot:LT002',kind:'loot',id:'LT002',qty:2});
+   g.lootDeck.push('LT056');
+   render();
+  });
+  await openActivities(page);
+  const card=activityCard(page,'Aldric'),picker=card.getByLabel('Item to salvage');
+  await expect(picker).toContainText('Healing Potion · Inventory → 1 × Kingsroot');
+  await expect(picker).toContainText('Steel Longsword · Party Stash → 1 × Steel Ingot');
+  await card.getByLabel('Item source').selectOption('inventory');
+  await card.getByRole('searchbox',{name:'Find salvage item'}).fill('consumable');
+  const label='Healing Potion · Inventory → 1 × Kingsroot';
+  await expect(picker.locator('option')).toHaveText(['Choose an item',label]);
+  await picker.selectOption({label});
+  const stashBefore=await page.evaluate(()=>g.campaign.partyStash1061);
+  await card.getByRole('button',{name:'Salvage item',exact:true}).click();
+  await expect(card).toContainText('Preparation completed: Salvaging.');
+  expect(await page.evaluate(()=>({
+   healing:g.inventory.Aldric.find(row=>row.id==='LT002')?.qty,
+   kingsroot:g.inventory.Aldric.find(row=>row.id==='LT056')?.qty,
+   returned:g.lootDeck.filter(id=>id==='LT002').length,
+   supply:g.lootDeck.filter(id=>id==='LT056').length,
+   stash:g.campaign.partyStash1061,
+  }))).toEqual({healing:1,kingsroot:1,returned:1,supply:0,stash:stashBefore});
+ }finally{await context.close();await server.close()}
+});
+
+test('Salvaging confirms installed Masterworks removal and keeps the base equipment',async({browser})=>{
+ const server=await isolatedServer(),context=await browser.newContext();
+ try{
+  const page=await context.newPage();await load(page,server);await preparationFixture(page);
+  const base=await page.evaluate(()=>{
+   g.tiles['1,0']={...structuredClone(LOCS.find(tile=>tile.id==='L089')),revealed:true,visited:true,enemies:[]};
+   g.hero.x=1;g.hero.y=0;g.gold=200;
+   g.campaign.professionMastery3280={Blacksmithing:7};
+   g.campaign.c3SavedFacilities={L089:true};
+   g.campaign.knownBlueprints=['BP-XR017'];
+   g.inventory.Aldric=[['LT100',1],['LT037',1],['LT039',2]].map(([id,qty])=>({key:`loot:${id}`,id,kind:'loot',qty}));
+   g.equipped.Aldric={Weapon:'EQ003',Armor:'EQ086',Accessory:[]};
+   g.lootDeck=['LT039'];
+   const forge=window.ascMasterworksForge1061;
+   const quote=forge.playerQuote(g,'Aldric',{recipeId:'XR017'});
+   const target=quote.targets?.find(row=>row.source==='equipped'&&row.slot==='Armor');
+   const forged=target&&forge.playerCraftAndInstall(g,'Aldric',{recipeId:'XR017',reference:quote.reference,
+    targetReference:target.reference,commandId:'salvage-mounted-test-install'});
+   if(!forged||forged.error)throw Error(forged?.error||quote.error||'Could not install test enhancement.');
+   render();
+   return {gold:g.gold,armor:g.equipped.Aldric.Armor};
+  });
+  await openActivities(page);
+  const card=activityCard(page,'Aldric'),picker=card.getByLabel('Item to salvage');
+  await card.getByRole('searchbox',{name:'Find salvage item'}).fill('XR017');
+  const label='Eternal Steel · Installed Masterworks → 1 × Steel Ingot';
+  await expect(picker.locator('option')).toHaveText(['Choose an item',label]);
+  await picker.selectOption({label});
+  const button=card.getByRole('button',{name:'Salvage item',exact:true});
+  let confirmation;
+  page.once('dialog',dialog=>{confirmation=dialog.message();return dialog.dismiss()});
+  await button.click();
+  expect(confirmation).toContain('Its base equipment stays intact.');
+  expect(await page.evaluate(()=>g.equippedInstances1061.Aldric.Armor.attachment.id)).toBe('XR017');
+  page.once('dialog',dialog=>dialog.accept());
+  await button.click();
+  await expect(card).toContainText('Preparation completed: Salvaging.');
+  expect(await page.evaluate(()=>({gold:g.gold,armor:g.equipped.Aldric.Armor,attached:g.equippedInstances1061?.Aldric?.Armor?.attachment,
+   ingots:g.inventory.Aldric.find(row=>row.id==='LT039')?.qty}))).toEqual({...base,attached:undefined,ingots:1});
+ }finally{await context.close();await server.close()}
 });
