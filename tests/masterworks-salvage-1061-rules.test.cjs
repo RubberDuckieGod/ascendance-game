@@ -153,7 +153,7 @@ test('every Equipment and ordinary Loot mapping conserves one copy and recovers 
 test('a released Quest copy from real campaign ownership returns only to nonrandom supply', () => {
  const game = fixture();
  game.inventory.Aldric = [];
- game.partyQuestItems = ['LT167', 'LT168'];
+ game.partyQuestItems = ['LT167', 'LT168', 'LT166'];
  game.lootDeck = ['LT052'];
  game.campaign.questStatus = {Q027: 'Completed'};
  assert.deepEqual(salvage.options(game, 'Aldric'), [], 'status without a completed attempt does not prove release');
@@ -164,9 +164,12 @@ test('a released Quest copy from real campaign ownership returns only to nonrand
  const view = salvage.options(game, 'Aldric').find(row => row.source === 'quest');
  assert.equal(view.itemId, 'LT167');
  assert.match(salvage.availability(game, 'Aldric').unavailable.find(row => row.itemId === 'LT168').reason, /has not released/);
+ const reserved = salvage.availability(game, 'Aldric').unavailable.find(row => row.itemId === 'LT166');
+ assert.equal(reserved.itemCategory, 'Relic');
+ assert.match(reserved.reason, /remains reserved for its story use/);
  const result = salvage.salvage(game, 'Aldric', {token: preparation.token(game), itemRef: view.itemRef});
  assert.deepEqual(result.receipt.details, {source: 'quest', itemId: 'LT167', materialId: 'LT052', quantity: 1});
- assert.deepEqual(game.partyQuestItems, ['LT168']);
+ assert.deepEqual(game.partyQuestItems, ['LT168', 'LT166']);
  assert.deepEqual(game.lootDeck, [{id: 'LT167', qty: 1, quest: true, sealed: true}]);
  assert.deepEqual(game.inventory.Aldric, [loot('LT052', 1)]);
 });

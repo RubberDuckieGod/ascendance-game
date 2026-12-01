@@ -158,10 +158,12 @@
    mounted(entry.item, 'stash', entry.id, {entry, index});
   });
   questItems.forEach((entry, index) => {
-   const id = questId(entry);
-   if (typeof id !== 'string' || recipes.get(id)?.inputCategory !== 'Quest Item') return;
+   const id = questId(entry), recipe = recipes.get(id);
+   if (recipe?.inputKind !== 'loot') return;
    const item = {...(typeof entry === 'object' ? entry : {}), key: `loot:${id}`, id, kind: 'loot', qty: entry?.qty ?? 1};
-   const reason = item.qty !== 1 || questItems.filter(row => questId(row) === id).length !== 1 ? 'The exact Quest Item copy cannot be reconciled.' : undefined;
+   let reason;
+   if (recipe.inputCategory !== 'Quest Item') reason = 'This party-held Campaign relic remains reserved for its story use.';
+   else if (item.qty !== 1 || questItems.filter(row => questId(row) === id).length !== 1) reason = 'The exact Quest Item copy cannot be reconciled.';
    add(item, 'quest', index, {reason});
   });
   for (const row of forge()?.salvageCopies(game, hero) || []) {
