@@ -8985,7 +8985,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
  function rawSend3300(type,data={}){return sendBefore3300.call(this,type,data)}
  function sendCmd3300(op,extra={}){
    if(!remote3300()||!roomTurn3300||!adventureActive3300())return false;
-   const data={id:commandId3300(op),op,hero:mpRole,round:Number(roomTurn3300.round||g?.round||0),clientVersion:V,...extra};
+   const data={id:commandId3300(op),op,hero:mpRole,round:Number(roomTurn3300.round||g?.round||0),clientVersion:V,...(op==='ADJUST_ACTIONS'?{activationStartSeq1089:Number(roomTurn3300.startSeqByHero?.[mpRole]||0)}:{}),...extra};
    rawSend3300('TURN_COMMAND',data);diag3300('TURN_COMMAND_SENT_3300',data);return true;
  }
  function flushTurn3300(reason='sync',completedSpend=false){
@@ -9181,6 +9181,8 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
    const changes=diff3301(),weaponAttack33621=g.pendingWeaponAttack33621||null,enemyEvents1074=g.pendingEnemyEvents1074||[];if(!changes.length&&!weaponAttack33621&&!enemyEvents1074.length)return false;
    flushLock3301=true;
    try{
+     // Settle the attack's debit before a lethal hit can advance the activation.
+     if(weaponAttack33621&&(changes.length||enemyEvents1074.length)&&g.phase==='Hero Phase'&&window.ascRoomTurn33618?.state()?.turnHero===mpRole)window.ascRoomTurn33618.commitSpent(mpRole,'before-weapon-combat');
      const data={id:commandId3301(),hero:mpRole,round:Number(g.round||0),clientVersion:V,reason,changes,weaponAttack33621,enemyEvents1074,sourceHash1074:globalThis.ascEnemyCatalog1074?.source.sha256};delete g.pendingWeaponAttack33621;delete g.pendingEnemyEvents1074;
      sendBefore3301.call(this,'COMBAT_COMMAND',data);
      diag3301('COMBAT_COMMAND_SENT_3301',{id:data.id,reason,round:data.round,changes});
