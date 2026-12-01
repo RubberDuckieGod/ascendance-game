@@ -42,8 +42,8 @@ async function load(page, server) {
  await page.waitForFunction(() => window.ascPartyStashUI1061 && window.ascPartyStashAllocation1061);
 }
 
-async function fixture(page, downtime) {
- return page.evaluate(downtime => {
+async function fixture(page, downtime, restrictions = false) {
+ return page.evaluate(({downtime, restrictions}) => {
   init('Q027', ['Aldric', 'Lyra', 'Rowan']);
   g.campaign.instanceId32537 = 'stash-allocation-fixture';
   if (!ascMasterworksDowntimeCapability1061.activateFresh(g)) throw Error("Could not opt in the fresh fixture.");
@@ -58,6 +58,11 @@ async function fixture(page, downtime) {
    g.lootDeck.splice(copy, 1);
   }
   g.inventory.Rowan.push({kind: 'loot', id: 'LT031', key: 'loot:LT031', qty: 2});
+  if (restrictions) g.inventory.Rowan.push(
+   {kind: 'loot', id: 'LT118', key: 'loot:LT118', qty: 1, questControlled: true},
+   {kind: 'loot', id: 'LT055', key: 'loot:LT055', qty: 1, bound: true},
+   {kind: 'loot', id: 'LT001', key: 'loot:LT001', qty: 1, destroyOnDeath: true},
+  );
   const result = ascPartyStash1061.recover(g, 'Rowan', {deathReceiptId: 'rowan-027-stash', defeatResolved: true,
    definition: (kind, id) => ascMerchantTerrainRules33627.definition(id, kind)});
   if (result.error) throw Error(result.error);
@@ -72,7 +77,7 @@ async function fixture(page, downtime) {
   save.adventureStarted32723 = true;
   save.game.adventureStarted32723 = true;
   return save;
- }, downtime);
+ }, {downtime, restrictions});
 }
 
 async function join(page, code, hero) {
@@ -97,7 +102,7 @@ async function openStash(page, downtime) {
  return page.getByRole('dialog', {name: 'Party Stash'});
 }
 
-const oreCard = dialog => dialog.locator('article').filter({hasText: 'Iron Ore'});
+const oreCard = dialog => dialog.locator('article.invCard').filter({hasText: 'Iron Ore'});
 
 function oreSummary(game) {
  const count = rows => (rows || []).filter(item => item.id === 'LT031').reduce((sum, item) => sum + item.qty, 0);
@@ -188,7 +193,7 @@ test('Party Stash shares one conserved allocation across two clients, persistenc
  try {
   const [a, b] = await Promise.all(contexts.map(context => context.newPage()));
   await Promise.all([load(a, server), load(b, server)]);
-  const save = await fixture(a, true);
+  const save = await fixture(a, true, true);
   await fs.writeFile(roomFile, JSON.stringify({room: code, state: save}));
   await join(a, code, 'Aldric');
   await join(b, code, 'Lyra');
@@ -196,10 +201,18 @@ test('Party Stash shares one conserved allocation across two clients, persistenc
   expect(before).toMatchObject({stash: 2, recovered: 2, aldric: 0, lyra: 0});
   const aDialog = await openStash(a, true), bDialog = await openStash(b, true);
   await expect(oreCard(bDialog)).toContainText('2 × Iron Ore');
+  await bDialog.getByText('Recovery history (1)', {exact: true}).click();
+  const history = bDialog.locator('details');
+  await expect(history.getByRole('heading', {name: 'Retained at death'})).toBeVisible();
+  await expect(history.getByText('1 × Watchtower Vault Key · Quest Item', {exact: true})).toBeVisible();
+  await expect(history.getByText('1 × Moonleaf · bound or personal', {exact: true})).toBeVisible();
+  await expect(history.getByText('1 × Minor Healing Potion · destroyed by source rule', {exact: true})).toBeVisible();
+  await expect(history.getByRole('button', {name: 'Allocate to my Hero'})).toHaveCount(0);
   await oreCard(aDialog).getByLabel('Quantity').fill('2');
   await oreCard(aDialog).getByRole('button', {name: 'Allocate to my Hero', exact: true}).click();
   await expect(aDialog.getByRole('status')).toHaveText('Iron Ore allocated.');
   await expect(oreCard(bDialog)).toHaveCount(0);
+  await expect(history.getByText('2 × Iron Ore', {exact: true})).toBeVisible();
   const after = {...before, stash: 0, aldric: 2};
   for (const page of [a, b]) await expect.poll(() => browserSummary(page)).toEqual(after);
   await expect.poll(async () => oreSummary(JSON.parse(await fs.readFile(roomFile, 'utf8')).state.game)).toEqual(after);
@@ -216,5 +229,7 @@ test('Party Stash shares one conserved allocation across two clients, persistenc
   const reopened = fresh.getByRole('dialog', {name: 'Party Stash'});
   await expect(reopened).toBeVisible();
   await expect(oreCard(reopened)).toHaveCount(0);
+  await reopened.getByText('Recovery history (1)', {exact: true}).click();
+  await expect(reopened.getByText('1 × Watchtower Vault Key · Quest Item', {exact: true})).toBeVisible();
  } finally {await Promise.all(contexts.map(context => context.close())); await server.close();}
 });
