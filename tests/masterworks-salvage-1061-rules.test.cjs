@@ -32,13 +32,15 @@ function choose(game, hero = 'Aldric', pick = 0) {
  return {token: preparation.token(game), itemRef: option.itemRef};
 }
 
-test('all seventeen authored mappings exchange one real equipment copy for exactly the listed material', () => {
- assert.equal(catalog.salvage.length, 17);
+test('all 123 eligible Equipment mappings exchange one real equipment copy for exactly the listed material', () => {
+ assert.equal(catalog.salvage.length, 123);
  for (const {inputId, materialId, quantity} of catalog.salvage) {
   const game = fixture();
   game.inventory.Aldric = [equipment(inputId)];
   game.lootDeck = [materialId];
   const rarity = merchant.definition(inputId, 'equipment').rarity;
+  assert.ok(!/artifact|unique/i.test(merchant.definition(inputId, 'equipment').value));
+  game.equipmentDecks[rarity] ??= [];
   const stock = [...game.equipmentDecks[rarity]];
   const choice = choose(game);
   const receipt = salvage.salvage(game, 'Aldric', choice).receipt;

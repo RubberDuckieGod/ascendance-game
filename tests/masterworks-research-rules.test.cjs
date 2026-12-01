@@ -19,7 +19,7 @@ const ironhaven={canResearchAt:(game,hero,offer)=>offer.hub==='L088'};
 test('the source catalog has distinct reserved recipes and exact blueprint and salvage records',()=>{
  assert.equal(catalog.recipes.length,19);
  assert.equal(new Set(catalog.recipes.map(row=>row.id)).size,19);
- assert.equal(catalog.salvage.length,17);
+ assert.equal(catalog.salvage.length,123);
  const worldbreaker=catalog.recipes.find(row=>row.id==='XR001');
  assert.deepEqual(worldbreaker.materials,[{id:'LT037',quantity:1},{id:'LT100',quantity:1},{id:'LT040',quantity:2},{id:'LT093',quantity:1}]);
  assert.deepEqual(worldbreaker.retained,['LT155']);

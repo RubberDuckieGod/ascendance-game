@@ -635,13 +635,15 @@ test('A carried weapon can be salvaged after a real Unequip and a peer inventory
  }finally{await Promise.allSettled(contexts.map(context=>context.close()));await server.close()}
 });
 
-test('Salvaging filters the seventeen Equipment recipes and excludes consumables',async({browser})=>{
+test('Salvaging filters eligible Equipment, including a newly listed accessory, and excludes consumables',async({browser})=>{
  const server=await isolatedServer(),context=await browser.newContext();
  try{
   const page=await context.newPage();await load(page,server);await salvageFixture(page,true);
   await page.evaluate(()=>{
    g.inventory.Aldric.push({key:'loot:LT002',kind:'loot',id:'LT002',qty:2});
-   g.lootDeck.push('LT056');
+   g.inventory.Aldric.push({key:'equipment:EQ097',kind:'equipment',id:'EQ097',qty:1});
+   g.equipmentDecks.Common=g.equipmentDecks.Common.filter(id=>id!=='EQ097');
+   g.lootDeck.push('LT055');
    render();
   });
   await openActivities(page);
@@ -651,14 +653,20 @@ test('Salvaging filters the seventeen Equipment recipes and excludes consumables
   await card.getByRole('searchbox',{name:'Find salvage item'}).fill('consumable');
   await expect(picker.locator('option')).toHaveText(['Choose an item']);
   await expect(card.getByRole('button',{name:'Salvage item',exact:true})).toBeDisabled();
-  await card.getByLabel('Item source').selectOption('stash');
-  await confirmSalvage(page,'Party Stash');
+  await card.getByLabel('Item source').selectOption('inventory');
+  await card.getByRole('searchbox',{name:'Find salvage item'}).fill('Accessory Moonleaf');
+  const label='Amulet of Vigor · Inventory → 1 × Moonleaf';
+  await expect(picker.locator('option')).toHaveText(['Choose an item',label]);
+  await picker.selectOption({label});
+  await card.getByRole('button',{name:'Salvage item',exact:true}).click();
+  await expect(card).toContainText('Preparation completed: Salvaging.');
   expect(await page.evaluate(()=>({
    healing:g.inventory.Aldric.find(row=>row.id==='LT002')?.qty,
-   ingot:g.inventory.Aldric.find(row=>row.id==='LT039')?.qty,
-   kingsrootStock:g.lootDeck.filter(id=>id==='LT056').length,
+   moonleaf:g.inventory.Aldric.find(row=>row.id==='LT055')?.qty,
+   stock:g.lootDeck.filter(id=>id==='LT055').length,
+   returned:g.equipmentDecks.Common.at(-1),
    remainingStash:g.campaign.partyStash1061.items.length,
-  }))).toEqual({healing:2,ingot:1,kingsrootStock:1,remainingStash:0});
+  }))).toEqual({healing:2,moonleaf:1,stock:0,returned:'EQ097',remainingStash:1});
  }finally{await context.close();await server.close()}
 });
 

@@ -710,94 +710,132 @@
     "referenceValue": "230 Gold"
   }
 ];
+ // System 039 DT09 names each eligible ordinary Equipment card and its exact yield.
  const salvage=[
-  {
-    "inputId": "EQ001",
-    "materialId": "LT031",
-    "quantity": 1
-  },
-  {
-    "inputId": "EQ002",
-    "materialId": "LT031",
-    "quantity": 1
-  },
-  {
-    "inputId": "EQ003",
-    "materialId": "LT031",
-    "quantity": 1
-  },
-  {
-    "inputId": "EQ004",
-    "materialId": "LT039",
-    "quantity": 1
-  },
-  {
-    "inputId": "EQ013",
-    "materialId": "LT041",
-    "quantity": 1
-  },
-  {
-    "inputId": "EQ014",
-    "materialId": "LT031",
-    "quantity": 1
-  },
-  {
-    "inputId": "EQ015",
-    "materialId": "LT039",
-    "quantity": 1
-  },
-  {
-    "inputId": "EQ021",
-    "materialId": "LT031",
-    "quantity": 1
-  },
-  {
-    "inputId": "EQ022",
-    "materialId": "LT039",
-    "quantity": 1
-  },
-  {
-    "inputId": "EQ029",
-    "materialId": "LT031",
-    "quantity": 1
-  },
-  {
-    "inputId": "EQ077",
-    "materialId": "LT041",
-    "quantity": 1
-  },
-  {
-    "inputId": "EQ078",
-    "materialId": "LT031",
-    "quantity": 1
-  },
-  {
-    "inputId": "EQ081",
-    "materialId": "LT052",
-    "quantity": 1
-  },
-  {
-    "inputId": "EQ082",
-    "materialId": "LT049",
-    "quantity": 1
-  },
-  {
-    "inputId": "EQ086",
-    "materialId": "LT031",
-    "quantity": 1
-  },
-  {
-    "inputId": "EQ087",
-    "materialId": "LT038",
-    "quantity": 1
-  },
-  {
-    "inputId": "EQ095",
-    "materialId": "LT052",
-    "quantity": 1
-  }
-];
- const catalog={sourceSha256,recipes,salvage};
+  {inputId: 'EQ001', materialId: 'LT031', quantity: 1},
+  {inputId: 'EQ002', materialId: 'LT031', quantity: 1},
+  {inputId: 'EQ003', materialId: 'LT031', quantity: 1},
+  {inputId: 'EQ004', materialId: 'LT039', quantity: 1},
+  {inputId: 'EQ005', materialId: 'LT039', quantity: 1},
+  {inputId: 'EQ006', materialId: 'LT039', quantity: 1},
+  {inputId: 'EQ007', materialId: 'LT039', quantity: 1},
+  {inputId: 'EQ008', materialId: 'LT037', quantity: 1},
+  {inputId: 'EQ009', materialId: 'LT039', quantity: 1},
+  {inputId: 'EQ010', materialId: 'LT039', quantity: 1},
+  {inputId: 'EQ011', materialId: 'LT039', quantity: 1},
+  {inputId: 'EQ013', materialId: 'LT041', quantity: 1},
+  {inputId: 'EQ014', materialId: 'LT031', quantity: 1},
+  {inputId: 'EQ015', materialId: 'LT039', quantity: 1},
+  {inputId: 'EQ016', materialId: 'LT039', quantity: 1},
+  {inputId: 'EQ017', materialId: 'LT039', quantity: 1},
+  {inputId: 'EQ018', materialId: 'LT039', quantity: 1},
+  {inputId: 'EQ019', materialId: 'LT039', quantity: 1},
+  {inputId: 'EQ021', materialId: 'LT031', quantity: 1},
+  {inputId: 'EQ022', materialId: 'LT039', quantity: 1},
+  {inputId: 'EQ023', materialId: 'LT039', quantity: 1},
+  {inputId: 'EQ024', materialId: 'LT039', quantity: 1},
+  {inputId: 'EQ025', materialId: 'LT039', quantity: 1},
+  {inputId: 'EQ026', materialId: 'LT039', quantity: 1},
+  {inputId: 'EQ029', materialId: 'LT031', quantity: 1},
+  {inputId: 'EQ030', materialId: 'LT039', quantity: 1},
+  {inputId: 'EQ031', materialId: 'LT039', quantity: 1},
+  {inputId: 'EQ032', materialId: 'LT039', quantity: 1},
+  {inputId: 'EQ033', materialId: 'LT039', quantity: 1},
+  {inputId: 'EQ034', materialId: 'LT039', quantity: 1},
+  {inputId: 'EQ037', materialId: 'LT031', quantity: 1},
+  {inputId: 'EQ038', materialId: 'LT039', quantity: 1},
+  {inputId: 'EQ039', materialId: 'LT039', quantity: 1},
+  {inputId: 'EQ040', materialId: 'LT064', quantity: 1},
+  {inputId: 'EQ041', materialId: 'LT039', quantity: 1},
+  {inputId: 'EQ042', materialId: 'LT066', quantity: 1},
+  {inputId: 'EQ045', materialId: 'LT042', quantity: 1},
+  {inputId: 'EQ046', materialId: 'LT041', quantity: 1},
+  {inputId: 'EQ047', materialId: 'LT044', quantity: 1},
+  {inputId: 'EQ048', materialId: 'LT043', quantity: 1},
+  {inputId: 'EQ049', materialId: 'LT062', quantity: 1},
+  {inputId: 'EQ050', materialId: 'LT044', quantity: 1},
+  {inputId: 'EQ053', materialId: 'LT038', quantity: 1},
+  {inputId: 'EQ054', materialId: 'LT039', quantity: 1},
+  {inputId: 'EQ055', materialId: 'LT039', quantity: 1},
+  {inputId: 'EQ056', materialId: 'LT039', quantity: 1},
+  {inputId: 'EQ057', materialId: 'LT039', quantity: 1},
+  {inputId: 'EQ058', materialId: 'LT062', quantity: 1},
+  {inputId: 'EQ061', materialId: 'LT041', quantity: 1},
+  {inputId: 'EQ062', materialId: 'LT043', quantity: 1},
+  {inputId: 'EQ063', materialId: 'LT043', quantity: 1},
+  {inputId: 'EQ064', materialId: 'LT043', quantity: 1},
+  {inputId: 'EQ065', materialId: 'LT043', quantity: 1},
+  {inputId: 'EQ066', materialId: 'LT045', quantity: 1},
+  {inputId: 'EQ069', materialId: 'LT047', quantity: 1},
+  {inputId: 'EQ070', materialId: 'LT047', quantity: 1},
+  {inputId: 'EQ071', materialId: 'LT061', quantity: 1},
+  {inputId: 'EQ072', materialId: 'LT060', quantity: 1},
+  {inputId: 'EQ073', materialId: 'LT066', quantity: 1},
+  {inputId: 'EQ074', materialId: 'LT067', quantity: 1},
+  {inputId: 'EQ077', materialId: 'LT041', quantity: 1},
+  {inputId: 'EQ078', materialId: 'LT031', quantity: 1},
+  {inputId: 'EQ079', materialId: 'LT039', quantity: 1},
+  {inputId: 'EQ080', materialId: 'LT039', quantity: 1},
+  {inputId: 'EQ081', materialId: 'LT052', quantity: 1},
+  {inputId: 'EQ082', materialId: 'LT049', quantity: 1},
+  {inputId: 'EQ083', materialId: 'LT051', quantity: 1},
+  {inputId: 'EQ084', materialId: 'LT051', quantity: 1},
+  {inputId: 'EQ085', materialId: 'LT068', quantity: 1},
+  {inputId: 'EQ086', materialId: 'LT031', quantity: 1},
+  {inputId: 'EQ087', materialId: 'LT038', quantity: 1},
+  {inputId: 'EQ088', materialId: 'LT039', quantity: 1},
+  {inputId: 'EQ089', materialId: 'LT039', quantity: 1},
+  {inputId: 'EQ090', materialId: 'LT062', quantity: 1},
+  {inputId: 'EQ091', materialId: 'LT039', quantity: 1},
+  {inputId: 'EQ092', materialId: 'LT039', quantity: 1},
+  {inputId: 'EQ093', materialId: 'LT039', quantity: 1},
+  {inputId: 'EQ095', materialId: 'LT052', quantity: 1},
+  {inputId: 'EQ096', materialId: 'LT069', quantity: 1},
+  {inputId: 'EQ097', materialId: 'LT055', quantity: 1},
+  {inputId: 'EQ098', materialId: 'LT047', quantity: 1},
+  {inputId: 'EQ099', materialId: 'LT055', quantity: 1},
+  {inputId: 'EQ100', materialId: 'LT032', quantity: 1},
+  {inputId: 'EQ101', materialId: 'LT049', quantity: 1},
+  {inputId: 'EQ102', materialId: 'LT064', quantity: 1},
+  {inputId: 'EQ103', materialId: 'LT057', quantity: 1},
+  {inputId: 'EQ104', materialId: 'LT051', quantity: 1},
+  {inputId: 'EQ105', materialId: 'LT070', quantity: 1},
+  {inputId: 'EQ106', materialId: 'LT061', quantity: 1},
+  {inputId: 'EQ107', materialId: 'LT051', quantity: 1},
+  {inputId: 'EQ108', materialId: 'LT054', quantity: 1},
+  {inputId: 'EQ111', materialId: 'LT031', quantity: 1},
+  {inputId: 'EQ112', materialId: 'LT039', quantity: 1},
+  {inputId: 'EQ113', materialId: 'LT044', quantity: 1},
+  {inputId: 'EQ114', materialId: 'LT039', quantity: 1},
+  {inputId: 'EQ115', materialId: 'LT039', quantity: 1},
+  {inputId: 'EQ116', materialId: 'LT043', quantity: 1},
+  {inputId: 'EQ117', materialId: 'LT039', quantity: 1},
+  {inputId: 'EQ118', materialId: 'LT040', quantity: 1},
+  {inputId: 'EQ121', materialId: 'LT041', quantity: 1},
+  {inputId: 'EQ122', materialId: 'LT041', quantity: 1},
+  {inputId: 'EQ123', materialId: 'LT041', quantity: 1},
+  {inputId: 'EQ124', materialId: 'LT041', quantity: 1},
+  {inputId: 'EQ125', materialId: 'LT041', quantity: 1},
+  {inputId: 'EQ126', materialId: 'LT041', quantity: 1},
+  {inputId: 'EQ127', materialId: 'LT041', quantity: 1},
+  {inputId: 'EQ128', materialId: 'LT041', quantity: 1},
+  {inputId: 'EQ129', materialId: 'LT031', quantity: 1},
+  {inputId: 'EQ130', materialId: 'LT031', quantity: 1},
+  {inputId: 'EQ131', materialId: 'LT031', quantity: 1},
+  {inputId: 'EQ132', materialId: 'LT031', quantity: 1},
+  {inputId: 'EQ133', materialId: 'LT031', quantity: 1},
+  {inputId: 'EQ134', materialId: 'LT031', quantity: 1},
+  {inputId: 'EQ135', materialId: 'LT052', quantity: 1},
+  {inputId: 'EQ136', materialId: 'LT052', quantity: 1},
+  {inputId: 'EQ137', materialId: 'LT049', quantity: 1},
+  {inputId: 'EQ138', materialId: 'LT038', quantity: 1},
+  {inputId: 'EQ139', materialId: 'LT041', quantity: 1},
+  {inputId: 'EQ140', materialId: 'LT048', quantity: 1},
+  {inputId: 'EQ141', materialId: 'LT041', quantity: 1},
+  {inputId: 'EQ142', materialId: 'LT041', quantity: 1},
+  {inputId: 'EQ143', materialId: 'LT041', quantity: 1},
+  {inputId: 'EQ144', materialId: 'LT038', quantity: 1},
+]; const catalog={sourceSha256,recipes,salvage};
  if(typeof module==='object'&&module.exports)module.exports=catalog;
  else root.ascMasterworksCatalog1061=catalog;
 })(globalThis);

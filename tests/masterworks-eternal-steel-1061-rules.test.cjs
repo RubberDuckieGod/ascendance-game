@@ -92,7 +92,7 @@ test('strip closes the old equipped copy even if its stale metadata reappears', 
  assert.deepEqual(forge.playerStripChoices(game, 'Aldric').map(choice => choice.targetId), [next]);
 });
 
-test('a saved mounted salvage receipt stays valid after restricting DT09 to its original recipes', () => {
+test('a saved mounted salvage receipt stays valid with the System 039 Equipment restrictions', () => {
  const game = fixture(), targetId = mount(game, 'Armor');
  const staleCopy = structuredClone(equipment.equippedAt(game, 'Aldric', 'Armor'));
  const ledger = game.campaign[forge.field], installation = ledger.receipts.at(-1);
