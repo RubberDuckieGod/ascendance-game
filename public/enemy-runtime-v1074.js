@@ -8,7 +8,7 @@ if(!W||!A||!B||!C||!S)throw Error('Enemy runtime dependencies are missing.');
 const copy=x=>x==null?x:JSON.parse(JSON.stringify(x)),num=(x,d=0)=>Number.isFinite(Number(x))?Number(x):d;
 const G=()=>typeof g==='undefined'?null:g,online=()=>typeof mpMode!=='undefined'&&mpMode==='remote'&&typeof mpConnected==='function'&&mpConnected();
 let installed=false,damageDepth=0,heroAttack=null,enemyAttack=null,moving=null,draining=false,rendering=false,sequence=0,attackDepth=0,immediatePending=false,immediateWorker=false,activeGrant=null;
-let q048Pending=false;
+let q048Pending=false,q052Pending=false;
 const choiceWaiters=new Map(),choiceAnswers=new Map(),questChoicesQueued=new Set();
 const pending=[],openActivations=new WeakSet(),hpGuards=new WeakMap(),objectiveGuards=new WeakMap(),baseArmor={},baseAttack={};
 function heroStats(h){const gg=G(),b=S.body(gg,h),row=globalThis.ascHeroStats33628?.get(h,num(gg.levels?.[h],1))||{};return {attack:baseAttack[h]?num(baseAttack[h](),row.attack):num(row.attack)+num(window.equipmentAttack?.(h)),armor:baseArmor[h]?num(baseArmor[h](),row.armor):num(row.armor)+num(window.equipmentArmor?.(h)),maxHp:window.heroMaxHp?.(h)||S.maxHp(gg,h),range:num(window.heroWeaponRange?.(h),h==='Rowan'?2:0),role:typeof HERO_RUNTIME_DATA!=='undefined'?HERO_RUNTIME_DATA[h]?.class||h:h}}
@@ -49,7 +49,11 @@ async function moveEnemy(en,to,opts={}){
  const ctx=context(en),edge=ctx.tiles[q.key].edges.find(e=>e.key===to);
  if(!edge||edge.blocked&&!opts.passBlocked||edge.fractured&&!opts.passBlocked)return false;
  if(opts.forced){const permit=A.forcedMoveAllowed(ctx);W.applyPlan(gg,en,permit,options());if(!permit.allowed){log(permit.reason||en.name+' cannot be moved.');return false}}
- else if(!opts.ignoreEngagement&&(ctx.heroes.some(h=>h.hp>0&&h.key===q.key)||ctx.blockers.some(p=>p.key===q.key)))return false;
+ else if(!opts.ignoreEngagement){
+  const breakwater=opts.breakwaterSection&&ctx.quest.id==='Q052';
+  const engaged=breakwater?B.engagedAt(ctx,q.key):ctx.heroes.some(h=>h.hp>0&&h.key===q.key)||ctx.blockers.some(p=>p.key===q.key);
+  if(engaged)return false;
+ }
  if(S.movementError(en)&&!opts.forced)return false;
  q.t.enemies=q.t.enemies.filter(e=>e!==en);(gg.tiles[to].enemies??=[]).push(en);en.movedThisActivation322=num(en.movedThisActivation322)+1;sourceEffects(en,'unitMoved',[context(en).enemy,q.key,opts.moveInfo||opts]);
  log(en.name+' moves to '+gg.tiles[to].name+'.');
@@ -62,7 +66,7 @@ async function moveEnemy(en,to,opts={}){
 async function travel(en,target){
  const gg=G();let ctx=context(en),mods=A.movement(ctx);W.applyPlan(gg,en,mods,options());const budget=Math.max(0,num(en.move)+num(mods.movementBonus)+W.buffs(gg,W.uid(gg,en),'movement')-num(window.q003EnemyMovePenalty?.(en))-(en.locationMovePenaltyRound===gg.round?num(en.locationMovePenalty):0)-(S.has(en,'Slowed')?1:0));
  ctx=context(en,{movement:{...mods,budget,ignoreFirstTerrain:mods.ignoreFirstDifficult,ignoreDifficult:mods.ignoreTerrain}});const plan=B.movePlan(ctx,target);
- for(const step of plan.path||[]){const to=typeof step==='string'?step:step.key;if(!to||to===W.find(gg,en)?.key)continue;if(en.hp<=0||en.enemyMovementEnded1074)break;const from=W.find(gg,en)?.key,stepUse=(plan.stepUses||[]).find(s=>s.fromKey===from&&s.toKey===to)||{};if(!await moveEnemy(en,to,{ignoreEngagement:!!(mods.ignoreEngagement||plan.ignoreEngagement),passBlocked:!!stepUse.crossedBlockedConnection,moveInfo:stepUse}))break;
+ for(const step of plan.path||[]){const to=typeof step==='string'?step:step.key;if(!to||to===W.find(gg,en)?.key)continue;if(en.hp<=0||en.enemyMovementEnded1074)break;const from=W.find(gg,en)?.key,stepUse=(plan.stepUses||[]).find(s=>s.fromKey===from&&s.toKey===to)||{};if(!await moveEnemy(en,to,{ignoreEngagement:!!(mods.ignoreEngagement||plan.ignoreEngagement),passBlocked:!!stepUse.crossedBlockedConnection,moveInfo:stepUse,breakwaterSection:target?.kind==='Breakwater Section'}))break;
   if(window.ascBattlefieldSupport1071.target(gg,...to.split(',').map(Number)))break;
   if(await lyraEnemyEntryReactionWindow(en))break;
  }
@@ -72,9 +76,11 @@ async function activate(en,{started=false,extra=false,statusAlreadyStarted=false
  const gg=G();if(!handles(en)||num(en.hp)<=0)return;let ownStatus=false;
  if(!started){if(!statusAlreadyStarted){const st=ascStatus33627.enemyStart(en,findE(en));ownStatus=true;if(!st.alive||st.stunned||st.standing){ascStatus33627.enemyEnd(en,findE(en));return}}await begin(en)}
  try{
-  if(num(en.hp)<=0)return;let target=choose(en,true);target=await travel(en,target);
+  if(num(en.hp)<=0)return;
+  const section=W.q052SectionTarget(gg,en,options());
+  const target=await travel(en,section||choose(en,true));
   const p=findE(en);if(!p||en.hp<=0)return;const bone=ascBattlefieldSupport1071.target(gg,p.x,p.y);
-  if(bone)await resolveAttack(en,bone,{});else{
+  if(bone)await resolveAttack(en,bone,{});else if(!section||!W.q052AttackSection(gg,en,options())){
    const ctx=context(en),chosen=target?ctx.heroes.find(h=>h.id===target.id):null,plan=A.actionPlan(ctx,chosen);
    W.applyPlan(gg,en,plan,options());await drain();
    for(const attack of plan.attacks||[]){if(G()!==gg||en.hp<=0)break;const attacker=W.find(gg,attack.attackerUid)?.en||en;await resolveAttack(attacker,heroTarget(attack.targetId),attack);await drain()}
@@ -209,22 +215,22 @@ function syncQ030Choices(reconcile=false){
  for(const e of choices){if(!owned(e))continue;const id=scope+'|'+e.id;if(questChoicesQueued.has(id)||pending.some(x=>x.id===e.id))continue;questChoicesQueued.add(id);pending.push(copy(e))}scheduleDrain();
 }
 async function chainLock(lockId){const h=controlledHero();let out;if(online()){window.ascCombat33621?.flush('before-chain-lock');mpSend('STATE',serializableGameState());out=await ascMechanics33621.command('Q030_CHAIN_LOCK_1074',{lockId,sourceHash1074:C.source.sha256},h);syncQ030Choices()}else{out=W.q030DamageLock(G(),h,{lockId},options({turnHero:h}));if(!out.error)await drain()}if(out.error)log(out.error);else{log(heroDisplayName(h)+': Chain Lock '+out.afterHp+' Health (1 Action).');window.checkGenericQuestObjective?.()}render();if(!online())mpScheduleState();return out}
-const q048BoundRoom=()=>typeof mpMode!=='undefined'&&mpMode==='remote'&&typeof mpRoom!=='undefined'&&!!mpRoom;
-function q048InteractionError(h){
+const boundObjectiveRoom=()=>typeof mpMode!=='undefined'&&mpMode==='remote'&&typeof mpRoom!=='undefined'&&!!mpRoom;
+function objectiveInteractionError(h,activity){
  const gg=G();
- if(q048Pending)return 'Wait for the current Hollow Bloom interaction to finish.';
- if(q048BoundRoom()&&(!online()||typeof mpJoinReady==='undefined'||!mpJoinReady))return 'Reconnect to the party before using the Hollow Bloom objective.';
- const turn=q048BoundRoom()?window.ascRoomTurn33618?.state():null;
- if(gg?.phase!=='Hero Phase'||turn?.resolving)return 'Use the Hollow Bloom objective during Hero Phase.';
- if(pLoc||pSearch||pEnc||pending.length||draining||immediatePending||choiceWaiters.size||turn?.pendingByHero?.[h]||window.ascFirstVisit1061?.blocking(gg,h)||window.ascPartyResourceExtras1058?.pending?.(gg))return 'Resolve the current effect before using the Hollow Bloom objective.';
+ if(boundObjectiveRoom()&&(!online()||typeof mpJoinReady==='undefined'||!mpJoinReady))return `Reconnect to the party before ${activity}.`;
+ const turn=boundObjectiveRoom()?window.ascRoomTurn33618?.state():null;
+ if(gg?.phase!=='Hero Phase'||turn?.resolving)return `Wait for Hero Phase before ${activity}.`;
+ if(pLoc||pSearch||pEnc||pending.length||draining||immediatePending||choiceWaiters.size||turn?.pendingByHero?.[h]||window.ascFirstVisit1061?.blocking(gg,h)||window.ascPartyResourceExtras1058?.pending?.(gg))return `Resolve the current effect before ${activity}.`;
  return null;
 }
+function q048InteractionError(h){return q048Pending?'Wait for the current Hollow Bloom interaction to finish.':objectiveInteractionError(h,'using the Hollow Bloom objective')}
 function q048CanRecoverTrinket(){
  const gg=G(),h=controlledHero();
  return gg?.campaign?.currentQuest==='Q048'&&!q048InteractionError(h)&&W.q048RecoveryEligibility(gg,h).ok;
 }
 async function q048Interact(heal,args={}){
- const h=controlledHero(),gg=G(),bound=q048BoundRoom(),error=q048InteractionError(h);
+ const h=controlledHero(),gg=G(),bound=boundObjectiveRoom(),error=q048InteractionError(h);
  if(error){log(error);return {error}}
  q048Pending=true;
  try{
@@ -248,6 +254,28 @@ async function q048Interact(heal,args={}){
 }
 function q048Root(tileKey,rootId){return q048Interact(false,{tileKey,rootId})}
 function q048RecoverTrinket(){return q048Interact(true)}
+function q052RepairEligibility(tileKey,sectionId){
+ if(q052Pending)return {ok:false,reason:'Wait for the current Breakwater repair to finish.'};
+ const h=controlledHero(),error=objectiveInteractionError(h,'repairing a Breakwater Section');
+ if(error)return {ok:false,reason:error};
+ const turnHero=boundObjectiveRoom()?window.ascRoomTurn33618?.state()?.turnHero:h;
+ if(turnHero!==h)return {ok:false,reason:'Repair a Breakwater Section during your active Hero turn.'};
+ return W.q052RepairEligibility(G(),h,{tileKey,sectionId},{turnHero});
+}
+async function q052Repair(tileKey,sectionId){
+ const eligible=q052RepairEligibility(tileKey,sectionId);
+ if(!eligible.ok){log(eligible.reason);return {error:eligible.reason}}
+ const h=controlledHero(),args={tileKey,sectionId};q052Pending=true;
+ try{
+  if(boundObjectiveRoom()){
+   window.ascCombat33621?.flush('before-breakwater-repair');
+   return await ascMechanics33621.command('Q052_BREAKWATER_REPAIR_1074',{...args,sourceHash1074:C.source.sha256},h);
+  }
+  const result=W.resolveQ052Repair(G(),h,args,options({turnHero:h}));
+  if(result.error)log(result.error);else mpScheduleState();
+  return result;
+ }finally{q052Pending=false;render()}
+}
 async function interact(kind,id){const h=controlledHero();if(online())return ascMechanics33621.command('ENEMY_INTERACT_1074',{interaction:{kind,id},sourceHash1074:C.source.sha256},h);const out=W.interact(G(),h,{kind,id},options({turnHero:h,attackValue:(who,piece)=>ascEnemyHeroAttack1074.resolve(G(),who,piece).attackValue}));if(out.error)log(out.error);else log(heroDisplayName(h)+': '+kind.replaceAll(/([A-Z])/g,' $1')+' ('+out.cost+' Action).');render();mpScheduleState();return out}
 function controls(){const gg=G();if(!gg)return;let panel=document.getElementById('enemyInteractions1074');if(!panel){panel=document.createElement('div');panel.id='enemyInteractions1074';panel.className='panel';panel.style.marginBottom='12px';document.getElementById('questObjectivePanel')?.after(panel)}const h=controlledHero(),opts=W.interactionOptions(gg,h);panel.replaceChildren();panel.hidden=!opts.length;if(!opts.length)return;const title=document.createElement('b');title.textContent='Enemy effects here';panel.append(title);const actions=document.createElement('div');actions.style.cssText='display:flex;flex-wrap:wrap;gap:6px;margin-top:7px';for(const o of opts){const b=document.createElement('button');b.textContent=o.label;b.dataset.enemyAction1074=o.kind;b.dataset.enemyId1074=o.id;b.disabled=o.allowed===false||gg.phase!=='Hero Phase'||heroDefeated(h)||!mpCanControl(h)||num(S.body(gg,h)?.actions)<1;b.onclick=()=>interact(o.kind,o.id);actions.append(b)}panel.append(actions)}
 
@@ -331,6 +359,6 @@ function install(){
  const command=ascMechanics33621.command;ascMechanics33621.command=async function(op,args,h){if(op==='ENEMY_INTERACT_1074'&&!online())return interact(args.interaction?.kind||args.kind,args.interaction?.id||args.id);if(op==='Q030_CHAIN_LOCK_1074'&&!online())return chainLock(args.lockId);return command.apply(this,arguments)};
  installed=true;ensure();
 }
-window.ascEnemyRuntime1074={ready:()=>installed,handles,context,begin,finish,activate,resolveAttack,phaseStart:async()=>{ensure();W.phaseStart(G(),options());await drain()},phaseEnd:async()=>{W.phaseEnd(G(),options());await drain()},interact,chainLock,q048Root,q048CanRecoverTrinket,q048RecoverTrinket,forceEnemy,drain,pending:()=>pending.length||draining||immediatePending||choiceWaiters.size>0,ensure,damage:incoming,objectiveDamage:(obj,n,h)=>W.objectiveDamage(G(),obj,n,h,options()),objectiveAfterDamage:(obj,n,h)=>W.objectiveAfterDamage(G(),obj,n,h,options())};
+window.ascEnemyRuntime1074={ready:()=>installed,handles,context,begin,finish,activate,resolveAttack,phaseStart:async()=>{ensure();W.phaseStart(G(),options());await drain()},phaseEnd:async()=>{W.phaseEnd(G(),options());await drain()},interact,chainLock,q048Root,q048CanRecoverTrinket,q048RecoverTrinket,q052Repair,q052RepairEligibility,forceEnemy,drain,pending:()=>pending.length||draining||immediatePending||choiceWaiters.size>0,ensure,damage:incoming,objectiveDamage:(obj,n,h)=>W.objectiveDamage(G(),obj,n,h,options()),objectiveAfterDamage:(obj,n,h)=>W.objectiveAfterDamage(G(),obj,n,h,options())};
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',install,{once:true});else install();
 })();

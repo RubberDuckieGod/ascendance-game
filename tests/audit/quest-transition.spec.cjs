@@ -31,24 +31,25 @@ function setup(){
  g.tiles['1,0']={...structuredClone(g.tiles['0,0']),id:'L006',name:'Previous Quest board',searchCount:1,enemies:[{type:'audit-old-enemy',name:'Previous Quest Enemy',hp:6,max:6,attack:0,armor:0,move:0,range:0,conditions:[]}]};
  g.pool=[];render();
 }
-async function room(browser,count=2,{hostHero='Rowan',peerHero='Lyra',prepare=setup,fromDisk=false,orderedJoin=false}={}){
+async function room(browser,count=2,{hostHero='Rowan',peerHero='Lyra',extraHeroes=[],prepare=setup,fromDisk=false,orderedJoin=false,restoreRound=10}={}){
  const contexts=[],pages=[],code=`QUEST${Date.now()}${Math.floor(Math.random()*10000)}`;
  for(let i=0;i<count;i++){const context=await browser.newContext();contexts.push(context);const page=await context.newPage();pages.push(page);await open(page)}
  if(fromDisk){
-  const state=await pages[0].evaluate(({source,hostHero,peerHero})=>{
-   init('Q001',[hostHero,peerHero]);(0,eval)('('+source+')')();
+  const heroes=[hostHero,peerHero,...extraHeroes];
+  const state=await pages[0].evaluate(({source,heroes})=>{
+   init('Q001',heroes);(0,eval)('('+source+')')();
    const state=serializableGameState();state.adventureStarted32723=true;state.game.adventureStarted32723=true;return state;
-  },{source:prepare.toString(),hostHero,peerHero});
+  },{source:prepare.toString(),heroes});
   fs.writeFileSync(path.join(server.dir,code+'.json'),JSON.stringify({state}));
-  const waitForRestore=page=>page.waitForFunction(()=>mpJoinReady&&document.body.dataset.ascAdventureActive==='1'&&ascRoomTurn33618.state()?.round===10);
+  const waitForRestore=page=>page.waitForFunction(round=>mpJoinReady&&document.body.dataset.ascAdventureActive==='1'&&ascRoomTurn33618.state()?.round===round,restoreRound);
   for(const [i,page] of pages.entries()){
    await page.evaluate(({code,hero})=>{
     lobbySetMultiplayerControls('remote',code,hero);mpFreshNewGame32529=false;mpConnect();
-   },{code,hero:i===0?hostHero:peerHero});
+   },{code,hero:heroes[i]});
    if(orderedJoin)await waitForRestore(page);
   }
   if(!orderedJoin)for(const page of pages)await waitForRestore(page);
-  return {pages,contexts,code,close:()=>Promise.allSettled(contexts.map(context=>context.close()))};
+  return {pages,contexts,code,heroes:heroes.slice(0,count),close:()=>Promise.allSettled(contexts.map(context=>context.close()))};
  }
  await pages[0].evaluate(({code,prepare,hostHero})=>{
   const prior=init;window.questOriginalInit33626=prior;init=function(){const out=prior.apply(this,arguments);(0,eval)('('+prepare+')')();return out};
@@ -708,6 +709,201 @@ test('Quest transition: Q048 room survives a real killing blow and records only 
   await peer.waitForFunction(()=>mpJoinReady&&document.body.dataset.ascAdventureActive==='1'&&g.campaign.currentQuest==='Q048');
   await expect.poll(()=>peer.evaluate(inspectHollowBloomOutcome)).toEqual(completed);
   expect(await host.evaluate(inspectHollowBloomOutcome,await canonical(host))).toEqual(completed);
+ }finally{await connected.close()}
+});
+
+function prepareBreakwaterOpening(){
+ const bells={event:'WE017',quest:'Q051',day:2,outcome:'Completed'};
+ Object.assign(g.campaign,{instanceId32537:'breakwater-opening-native',masterworksDowntime1061:true,
+  masterworksDowntimeAuthority1061:'breakwater-opening-native',currentQuest:'Q052',activeEvent:'WE018',day:1,downtime:true,
+  questStatus:{Q049:'Completed',Q051:'Completed',Q052:'Available',Q053:'Available',Q054:'Available'},lastQuestOutcome:bells,history:[bells],
+  afterQuestExplore32920:{active:false,quest:'Q051'},afterQuestExploreDismissed32920:{Q051:true},c5Doomtide:2});
+ g.round=10;g.phase='Hero Phase';g.tiles['0,0'].enemies=[];
+}
+
+function prepareBreakwaterPhase(){
+ const party=[...g.partyHeroes],wave=party.length>=3,round=wave?2:6;
+ init('Q052',party);
+ const bells={event:'WE017',quest:'Q051',day:1,outcome:'Completed'};
+ Object.assign(g.campaign,{instanceId32537:'breakwater-phase-native',masterworksDowntime1061:true,
+  masterworksDowntimeAuthority1061:'breakwater-phase-native',currentQuest:'Q052',activeEvent:'WE018',day:1,downtime:false,
+  questStatus:{Q049:'Completed',Q051:'Completed',Q052:'Available',Q053:'Available',Q054:'Available'},lastQuestOutcome:bells,history:[bells],
+  afterQuestExplore32920:{active:false,quest:'Q051'},afterQuestExploreDismissed32920:{Q051:true},c5Doomtide:2});
+ const sections={'L169#0':{loc:'L169',hp:wave?3:2,max:3,kind:'Breakwater Section',label:'Breakwater Section'},'L169#1':{loc:'L169',hp:3,max:3,kind:'Breakwater Section',label:'Breakwater Section'}};
+ g.campaign.c56Quest={id:'Q052',resolved:false,counters:{hold:round-1},flags:{optional:{},revealed:{L169:true},transformed:false},objectives:sections};
+ g.tiles['0,0'].enemies=wave?[]:[{...encounterEnemy320('E090'),enemyId:'E090',conditions:['Stunned']}];
+ for(const hero of party){g.xp[hero]=6500;g.levels[hero]=11;}
+ g.gold=37;g.round=round;g.phase='Hero Phase';
+}
+
+function inspectBreakwater(game=g){
+ const c=game.campaign,state=c.c56Quest;
+ return {quest:c.currentQuest,round:game.round,phase:game.phase,location:game.tiles['0,0']?.id,
+  hold:state?.counters?.hold,resolved:state?.resolved,doomtide:c.c5Doomtide,status:c.questStatus.Q052,held:c.c5BreakwaterHolds===true,
+  pool:(game.pool||[]).map(tile=>tile.id).sort(),
+  sections:Object.entries(state?.objectives||{}).sort(([left],[right])=>left.localeCompare(right))
+   .map(([id,section])=>({id,loc:section.loc,hp:section.hp,max:section.max,label:section.label})),
+  enemies:Object.values(game.tiles).flatMap(tile=>(tile.enemies||[]).filter(enemy=>enemy.hp>0)
+   .map(enemy=>({id:enemy.enemyId||enemy.workbookId,hp:enemy.hp,location:tile.id}))).sort((left,right)=>left.id.localeCompare(right.id)),
+  history:(c.history||[]).filter(entry=>entry.quest==='Q052'),awards:Object.values(c.questRewardReceipts33622||{}).filter(receipt=>receipt.quest==='Q052'),
+  gold:game.gold,xp:Object.fromEntries(game.partyHeroes.map(hero=>[hero,game.xp[hero]]))};
+}
+
+const breakwaterSection=(index,hp=3)=>({id:`L169#${index}`,loc:'L169',hp,max:3,label:'Breakwater Section'});
+const breakwaterCorsair={id:'E090',hp:14,location:'L169'};
+const BREAKWATER_OPENING={quest:'Q052',round:1,phase:'Hero Phase',location:'L169',hold:0,status:'Available',doomtide:2,resolved:false,
+ sections:[breakwaterSection(0),breakwaterSection(1)],enemies:[breakwaterCorsair,breakwaterCorsair,{id:'E093',hp:15,location:'L169'}],
+ pool:['L168','L170','L178','L179','L180'],history:[],awards:[]};
+
+async function beginBreakwater(page){
+ await page.locator('#questTransition').getByRole('button',{name:/^Begin Q052/}).click();
+ await page.locator('#questNarrativeBegin3341').click();
+}
+
+async function claimBreakwaterTurn(page,hero){
+ const actor=await page.evaluate(()=>ascRoomTurn33618.state()?.turnHero);
+ if(actor!==hero)await page.locator('#startTurn33618').click();
+ await page.waitForFunction(hero=>ascRoomTurn33618.state()?.turnHero===hero,hero);
+}
+
+async function finishBreakwaterRound(connected){
+ for(const [index,page] of connected.pages.entries()){
+  await claimBreakwaterTurn(page,connected.heroes[index]);
+  await page.locator('#pass32521').click();
+ }
+}
+
+async function rejoinBreakwater(page,code,hero){
+ await page.reload({waitUntil:'domcontentloaded'});
+ await page.waitForFunction(()=>window.ascQuestTransition33626?.ready());
+ await page.evaluate(({code,hero})=>{lobbySetMultiplayerControls('remote',code,hero);mpConnect()},{code,hero});
+ await page.waitForFunction(()=>mpJoinReady&&document.body.dataset.ascAdventureActive==='1'&&g.campaign.currentQuest==='Q052');
+}
+
+test('Quest transition: Q052 opens two Sections and the baseline enemies in solo and a three-Hero room',async({page,browser})=>{
+ await open(page);
+ await page.evaluate(source=>{init('Q001',['Rowan']);(0,eval)('('+source+')')();lobbyClose();render()},prepareBreakwaterOpening.toString());
+ await beginBreakwater(page);
+ await expect.poll(()=>page.evaluate(inspectBreakwater)).toMatchObject(BREAKWATER_OPENING);
+ const soloSave=await page.evaluate(()=>buildSaveFile('Breakwater Watch — Q052'));
+ await page.reload({waitUntil:'domcontentloaded'});
+ await page.waitForFunction(()=>window.ascQuestTransition33626?.ready());
+ await page.evaluate(payload=>{lobbyClose();applyLoadedSave(payload)},soloSave);
+ await expect.poll(()=>page.evaluate(inspectBreakwater)).toMatchObject(BREAKWATER_OPENING);
+ const connected=await room(browser,3,{fromDisk:true,orderedJoin:true,extraHeroes:['Mira'],prepare:prepareBreakwaterOpening});
+ const [host,peer]=connected.pages;
+ try{
+  await beginBreakwater(host);
+  await host.waitForFunction(()=>ascQuestTransition33626.result(),null,{timeout:15000}).catch(async error=>{
+   const log=await host.evaluate(()=>g.adventureLog.slice(0,6));throw new Error(JSON.stringify(log),{cause:error});
+  });
+  const outcome=await host.evaluate(()=>ascQuestTransition33626.result());
+  expect(outcome.accepted,outcome.reason).toBe(true);
+  for(const observer of connected.pages)await expect.poll(()=>observer.evaluate(inspectBreakwater)).toMatchObject(BREAKWATER_OPENING);
+  const saved=await canonical(host),ids=saved.tiles['0,0'].enemies.map(enemy=>enemy.roomEnemyId3301);
+  expect(ids.every(Boolean)).toBe(true);
+  expect(new Set(ids).size).toBe(3);
+  await rejoinBreakwater(peer,connected.code,'Lyra');
+  await expect.poll(()=>peer.evaluate(inspectBreakwater)).toMatchObject(BREAKWATER_OPENING);
+  expect(await peer.evaluate(()=>g.tiles['0,0'].enemies.map(enemy=>enemy.roomEnemyId3301))).toEqual(ids);
+ }finally{await connected.close()}
+});
+
+test('Quest transition: Q052 legally explores Reef Road and reveals the third Section at Stormwatch Isle',async({page})=>{
+ await open(page);
+ const route=await page.evaluate(()=>{
+  init('Q052',['Rowan','Lyra']);lobbySetMultiplayerControls('local','BREAKWATER-ROUTE','Rowan');lobbyClose();
+  g.tiles['0,0'].enemies=[];g.round=2;g.activeHero='Rowan';runtimeHeroState('Rowan').actions=3;
+  const road=g.pool.find(tile=>tile.id==='L178'),isle=g.pool.find(tile=>tile.id==='L179');
+  if(!road||!isle)return null;
+  const choices={road:legal(road,heroPos('Rowan')).length,isle:legal(isle,heroPos('Rowan')).length};
+  g.pool=[road,isle];
+  render();return choices;
+ });
+ expect(route?.road).toBeGreaterThan(0);
+ expect(route?.isle).toBe(0);
+ await page.locator('#explore').click();
+ await page.waitForFunction(()=>pLoc?.id==='L178');
+ await page.locator('#placements button').first().click();
+ await page.waitForFunction(()=>!pLoc&&Object.values(g.tiles).some(tile=>tile.id==='L178'));
+ await expect.poll(()=>page.evaluate(inspectBreakwater)).toMatchObject({sections:[breakwaterSection(0),breakwaterSection(1)]});
+ await page.evaluate(()=>{
+  const [tileKey,road]=Object.entries(g.tiles).find(([,tile])=>tile.id==='L178');
+  // This case exercises the route and Section reveal. First Visit has its own regression suite.
+  road.visited=true;
+  const [x,y]=tileKey.split(',').map(Number);
+  return runtimeHeroMove(x,y);
+ });
+ await page.waitForFunction(()=>{const p=heroPos('Rowan');return g.tiles[key(p.x,p.y)].id==='L178'});
+ expect(await page.evaluate(()=>legal(g.pool.find(tile=>tile.id==='L179'),heroPos('Rowan')).length)).toBeGreaterThan(0);
+ await page.locator('#explore').click();
+ await page.waitForFunction(()=>pLoc?.id==='L179');
+ await page.locator('#placements button').first().click();
+ await expect.poll(()=>page.evaluate(inspectBreakwater)).toMatchObject({sections:[breakwaterSection(0),breakwaterSection(1),
+  {id:'L179#0',loc:'L179',hp:3,max:3,label:'Breakwater Section'}],enemies:[{id:'E095',hp:20,location:'L179'}]});
+});
+
+test('Quest transition: Q052 room spends one Action repairing and wins Round 6 with enemies present',async({browser})=>{
+ const connected=await room(browser,2,{fromDisk:true,orderedJoin:true,restoreRound:6,prepare:prepareBreakwaterPhase});
+ const [host,peer]=connected.pages;
+ try{
+  await claimBreakwaterTurn(host,'Rowan');
+  const before=await canonical(host),actions=before.roomAuthority3300.actions.Rowan;
+  expect(await host.evaluate(inspectBreakwater,before)).toMatchObject({round:6,hold:5,status:'Available',history:[],awards:[],
+   sections:[breakwaterSection(0,2),breakwaterSection(1)],enemies:[breakwaterCorsair]});
+  const repair=host.locator('#questObjectiveStatus button[data-q052-section="L169#0"]');
+  await expect(repair).toBeEnabled();
+  await repair.click();
+  await expect.poll(async()=>{
+   const game=await canonical(host);
+   return {actions:game.roomAuthority3300.actions.Rowan,hp:game.campaign.c56Quest.objectives['L169#0'].hp};
+  }).toEqual({actions:actions-1,hp:3});
+  await expect(repair).toHaveCount(0);
+  await expect.poll(()=>peer.evaluate(inspectBreakwater)).toMatchObject({hold:5,status:'Available',history:[],awards:[],
+   sections:[breakwaterSection(0),breakwaterSection(1)],enemies:[breakwaterCorsair]});
+  await finishBreakwaterRound(connected);
+  await host.waitForFunction(()=>g.campaign.questStatus.Q052==='Completed',null,{timeout:20000});
+  const completed=await canonical(host);
+  const projected=await host.evaluate(inspectBreakwater,completed);
+  expect(projected).toMatchObject({hold:6,status:'Completed',resolved:true,doomtide:2,held:true,
+   sections:[breakwaterSection(0),breakwaterSection(1)],enemies:[breakwaterCorsair],
+   history:[{quest:'Q052',event:'WE018',outcome:'Completed',day:1}],
+   awards:[{quest:'Q052',source:'phase-result',adopted:true,q052Breakwater:{round:6,hold:6,outcome:'Completed',sectionHealth:{'L169#0':3,'L169#1':3}}}],
+   gold:237,xp:{Rowan:6750,Lyra:6750}});
+  expect(completed.campaign.factionReputation3342.ashenportAdmiralty).toBe(1);
+  const persisted=JSON.parse(fs.readFileSync(path.join(server.dir,`${connected.code}.json`),'utf8')).state.game;
+  expect(await host.evaluate(inspectBreakwater,persisted)).toEqual(projected);
+  await rejoinBreakwater(peer,connected.code,'Lyra');
+  await expect.poll(()=>peer.evaluate(inspectBreakwater)).toEqual(projected);
+ }finally{await connected.close()}
+});
+
+for(const extraHeroes of [['Mira'],['Mira','Aldric']])test(`Quest transition: Q052 ${2+extraHeroes.length}-Hero room opens Round 3 with exactly one wave after rejoin`,async({browser})=>{
+ const count=2+extraHeroes.length;
+ const connected=await room(browser,count,{fromDisk:true,orderedJoin:true,extraHeroes,restoreRound:2,prepare:prepareBreakwaterPhase});
+ const [host,peer]=connected.pages;
+ try{
+  expect(await host.evaluate(inspectBreakwater,await canonical(host))).toMatchObject({round:2,hold:1,enemies:[]});
+  await finishBreakwaterRound(connected);
+  await host.waitForFunction(()=>g.round===3&&g.phase==='Hero Phase');
+  const afterWave=await canonical(host),projected=await host.evaluate(inspectBreakwater,afterWave);
+  const enemies=count===3?[breakwaterCorsair]:[breakwaterCorsair,{id:'E093',hp:15,location:'L169'}];
+  expect(projected).toMatchObject({round:3,hold:2,status:'Available',enemies,history:[],awards:[]});
+  const ids=afterWave.tiles['0,0'].enemies.map(enemy=>enemy.roomEnemyId3301).sort();
+  expect(ids.every(Boolean)).toBe(true);
+  expect(new Set(ids).size).toBe(enemies.length);
+  await rejoinBreakwater(peer,connected.code,'Lyra');
+  await expect.poll(()=>peer.evaluate(inspectBreakwater)).toEqual(projected);
+  expect(await peer.evaluate(()=>g.tiles['0,0'].enemies.map(enemy=>enemy.roomEnemyId3301).sort())).toEqual(ids);
+  await finishBreakwaterRound(connected);
+  const declineReaction=host.locator('#reactionOverlay').getByRole('button',{name:'Decline',exact:true});
+  await expect.poll(async()=>{
+   if(await declineReaction.isVisible())await declineReaction.click({timeout:4000});
+   return host.evaluate(()=>g.round===4&&g.phase==='Hero Phase');
+  },{timeout:20000}).toBe(true);
+  const next=await canonical(host);
+  expect(next.campaign.c56Quest.counters.hold).toBe(3);
+  expect(Object.values(next.tiles).flatMap(tile=>tile.enemies||[]).filter(enemy=>enemy.hp>0).map(enemy=>enemy.roomEnemyId3301).sort()).toEqual(ids);
  }finally{await connected.close()}
 });
 

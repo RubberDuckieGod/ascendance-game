@@ -118,6 +118,34 @@
    maelorFate:c.c4MaelorFate,hollowBloomChoice:c.c4HollowBloomChoice};
   return result;
  }
+ function breakwaterCompleted(before,after,options){
+  const c=before.campaign,p=after.campaign,quest=c.c56Quest,result=p.lastQuestOutcome.q052Breakwater;
+  const round=before.round,priorHold=quest?.counters?.hold??0;
+  if(!options.phaseResult||c.activeEvent!=='WE018'||c.downtime||c.campaignEnded||quest?.id!=='Q052'||quest.resolved||
+     !Number.isSafeInteger(round)||round<6||!Number.isSafeInteger(priorHold)||priorHold<5||priorHold>=round||
+     (round>6&&priorHold<6)||result?.round!==round||result.hold!==round||result.outcome!=='Completed'||
+     after.phase!=='Hero Phase'||(after.round!==round&&after.round!==round+1)||!surviving(after).length||
+     p.c5BreakwaterHolds!==true||!result.sectionHealth||Array.isArray(result.sectionHealth))return false;
+  const revealed=(g,loc)=>Object.values(g.tiles||{}).some(tile=>tile?.id===loc&&tile.revealed!==false&&!tile.unrevealed&&!tile.faceDown);
+  if(!revealed(before,'L169')||!revealed(after,'L169')||revealed(before,'L179')!==revealed(after,'L179'))return false;
+  const sections=[['L169#0','L169'],['L169#1','L169']];
+  if(party(before).length>1&&revealed(before,'L179'))sections.push(['L179#0','L179']);
+  if(Object.keys(result.sectionHealth).length!==sections.length)return false;
+  const settled=p.c56Quest;
+  if(p.currentQuest==='Q052'&&(settled?.id!=='Q052'||settled.resolved!==true||settled.counters?.hold!==result.hold))return false;
+  let alive=0;
+  for(const [id,loc] of sections){
+   const original=quest.objectives?.[id],hp=result.sectionHealth[id];
+   if(original?.loc!==loc||original.max!==3||!Number.isInteger(original.hp)||original.hp<0||original.hp>3||
+      !Number.isInteger(hp)||hp<0||hp>original.hp)return false;
+   if(settled?.id==='Q052'){
+    const section=settled.objectives?.[id];
+    if(section?.loc!==loc||section.max!==3||section.hp!==hp)return false;
+   }
+   if(hp>0)alive++;
+  }
+  return alive>=2&&result.alive===alive&&result.destroyed===sections.length-alive;
+ }
  function completion(before,after,options={}){
   const c=before?.campaign,p=after?.campaign,last=p?.lastQuestOutcome;
   if(!c||!p||last?.outcome!=='Completed')return {ignored:true};
@@ -128,6 +156,7 @@
   if(qid!==String(c.currentQuest||''))return {error:'Quest completion does not match the current Quest.'};
   if(qid==='Q036'&&(!mountainHeartChoices.includes(options.mountainHeartChoice)||!mountainHeartReady(before)))return {error:'Resolve the Mountain Heart choice before completing Q036.'};
   if(qid==='Q048'&&(!hollowBloomChoices.includes(options.hollowBloomChoice)||!hollowBloomReady(before)))return {error:'Resolve the Hollow Bloom choice before completing Q048.'};
+  if(qid==='Q052'&&!breakwaterCompleted(before,after,options))return {error:'Q052 can complete only when the Enemy Phase confirms at least two revealed Breakwater Sections survived the six-round hold.'};
   if(String(p.currentQuest||'')!==qid||String(p.activeEvent||'')!==String(c.activeEvent||'')){
    // resolveQuestAttempt advances the authored World Event immediately when the
    // attempt uses its last day. The completion still belongs to the old Quest/day.
@@ -193,6 +222,7 @@
   const heroInstances=stashRules()?.participatingInstances(before,alive);
   if(heroInstances&&Object.keys(heroInstances).length)receipt.heroInstances1061=heroInstances;
   if(options.resourcesAlreadyApplied){
+   if(found.quest==='Q052')receipt.q052Breakwater=clone(found.last.q052Breakwater);
    after.campaign.questRewardReceipts33622={...receipts(before),[found.key]:{...receipt,adopted:true}};
    after.campaign.questRewardEquipmentOwed33622=clone(before.campaign.questRewardEquipmentOwed33622||[]);
    return {changed:true,adopted:true,receipt:clone(after.campaign.questRewardReceipts33622[found.key])};
@@ -223,6 +253,10 @@
   if(!before?.campaign||!after?.campaign)return after;
   after.campaign.questRewardReceipts33622=clone(before.campaign.questRewardReceipts33622||{});
   after.campaign.questRewardEquipmentOwed33622=clone(before.campaign.questRewardEquipmentOwed33622||[]);
+  if(instance(before)===instance(after)){
+   if(before.campaign.c5BreakwaterHolds===true)after.campaign.c5BreakwaterHolds=true;
+   else delete after.campaign.c5BreakwaterHolds;
+  }
   for(const receipt of Object.values(receipts(before)))if(receipt.instance===instance(before)){after.campaign.questStatus??={};after.campaign.questStatus[receipt.quest]='Completed'}
   return after;
  }

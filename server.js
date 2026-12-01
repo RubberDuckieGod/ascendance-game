@@ -2208,6 +2208,15 @@ wss.on('connection',ws=>{
        }
       }
      }
+    }else if(cmd.op==='Q052_BREAKWATER_REPAIR_1074'){
+     const sourceError=enemyProofSource1074(cmd);
+     const pendingEffect=resourceRollPending1058(g)||t.pendingByHero?.[hero]||firstVisit1061.blocking(g,hero);
+     if(sourceError||pendingEffect)result={error:sourceError||'Resolve the current effect before repairing a Breakwater Section.'};
+     else if(typeof cmd.tileKey!=='string'||typeof cmd.sectionId!=='string'||!cmd.sectionId)result={error:'Choose a Breakwater Section at your current Location.'};
+     else{
+      const log=message=>{const history=trial.adventureLog??=[];history.unshift(String(message));history.length=Math.min(history.length,250)};
+      result=withEnemyRules1074(trial,()=>enemyWorld1074.resolveQ052Repair(trial,hero,{tileKey:cmd.tileKey,sectionId:cmd.sectionId},{turnHero:t.turnHero,log}));
+     }
     }else if(cmd.op==='PLAY_UNYIELDING_STAND_1071'){
      result=battlefield1071.playStand(trial,hero,{cardUid:cmd.cardUid,turnHero:t.turnHero,pending:!!t.pendingByHero[hero]||!!resourceRollPending1058(g)});
     }else if(cmd.op==='PLAY_TOTEM_1071'){
