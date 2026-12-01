@@ -78,6 +78,83 @@ test('Phone commands use the real Attack and Move consumers without changing car
  }finally{await context.close()}
 });
 
+test('Phone Crafting combines merchant-style filters, shows availability, and clears them without spending resources',async({browser})=>{
+ const size={width:390,height:844},{context,page}=await open(browser,size);
+ const state=()=>page.evaluate(()=>({gold:g.gold,actions:g.actions,inventory:structuredClone(g.inventory.Aldric)}));
+ try{
+  await page.evaluate(()=>{
+   init('Q002',['Aldric']);lobbyClose();lobbySetMultiplayerControls('local','CRAFTFILTER','Aldric');
+   g.gold=100;g.actions=3;g.inventory.Aldric=[];
+   addInventoryItem('Aldric','LT031','loot',2);addInventoryItem('Aldric','LT034','loot',1);render();
+  });
+  await ready(page);const before=await state();
+  await page.locator('[data-phone-command="more"]').click();
+  await page.locator('#phoneMoreBody1074').getByRole('button',{name:'Inventory',exact:true}).click();
+  await page.locator('#invTabCrafting').click();
+  const filters=page.getByRole('form',{name:'Filter crafting recipes'}),rows=page.locator('#craftingList .craftRecipe');
+  const count=page.locator('#craftResultCount'),search=filters.getByRole('searchbox');
+  const profession=filters.getByRole('combobox',{name:'Filter recipes by profession'}),type=filters.getByRole('combobox',{name:'Filter recipes by result type'});
+  const tier=filters.getByRole('combobox',{name:'Filter recipes by tier'}),sort=filters.getByRole('combobox',{name:'Sort crafting recipes'});
+  const craftable=filters.getByRole('checkbox',{name:'Craftable only'});
+  await bounds(filters,size);await expect(count).toHaveText(/^Showing 60 of \d+ recipes$/);
+  await profession.selectOption('Blacksmithing');await type.selectOption('Weapon');await tier.selectOption('I');await sort.selectOption('goldDesc');
+  const displayed=await rows.locator('.craftMeta').allTextContents();expect(displayed.length).toBeGreaterThan(1);
+  expect(displayed.every(text=>text.includes('Blacksmithing')&&text.includes('· Weapon · Tier I ·'))).toBe(true);
+  const gold=displayed.map(text=>Number(text.match(/(\d+) Gold/)[1]));expect(gold).toEqual([...gold].sort((a,b)=>b-a));
+  await craftable.check();await expect(rows).toHaveCount(1);await expect(rows.first()).toContainText('CR001 — Iron Shortsword');
+  await expect(rows.getByRole('button',{name:'Craft',exact:true})).toBeEnabled();
+  await search.fill(' eq002 ');await expect(rows).toHaveCount(1);
+  await search.fill('nothing matches this');await expect(count).toHaveText(/^Showing 0 of \d+ recipes$/);
+  await expect(page.locator('#craftingList')).toContainText('No recipes match those filters.');
+  await filters.getByRole('button',{name:'Clear Filters'}).click();
+  await expect(search).toHaveValue('');await expect(profession).toHaveValue('');await expect(type).toHaveValue('');await expect(tier).toHaveValue('');
+  await expect(sort).toHaveValue('recipe');await expect(craftable).not.toBeChecked();await expect(rows).toHaveCount(60);
+  expect(await state()).toEqual(before);expect(page.phoneErrors1074).toEqual([]);
+ }finally{await context.close()}
+});
+
+test('Room Crafting applies the Craftable filter before and after a shared craft',async({browser})=>{
+ const desktop={isMobile:false,hasTouch:false,deviceScaleFactor:1};
+ const owner=await open(browser,{width:1440,height:900},desktop),peer=await open(browser,{width:1440,height:900},desktop);
+ const room='CRAFTFILTER'+Date.now();
+ try{
+  const save=await owner.page.evaluate(()=>{
+   init('Q027',['Aldric','Lyra']);
+   const forge=structuredClone(LOCS.find(tile=>tile.id==='L088'));
+   g.tiles={'0,0':{...forge,revealed:true,enemies:[],revealResolved:true}};
+   g.hero={x:0,y:0};g.lyra.x=0;g.lyra.y=0;
+   g.campaign.instanceId32537='room-crafting-filters';
+   if(!ascMasterworksDowntimeCapability1061.activateFresh(g))throw Error('Failed to seed the campaign');
+   Object.assign(g.campaign,{downtime:true,lastQuestOutcome:{quest:'Q027',day:1,outcome:'Completed'},afterQuestExplore32920:{active:false},afterQuestExploreDismissed32920:{Q027:true}});
+   g.campaign.questStatus.Q027='Completed';g.gold=100;g.inventory.Aldric=[];
+   addInventoryItem('Aldric','LT031','loot',2);addInventoryItem('Aldric','LT034','loot',1);lobbyClose();render();
+   const result=serializableGameState();result.adventureStarted32723=true;result.game.adventureStarted32723=true;return result;
+  });
+  fs.writeFileSync(path.join(server.dir,room+'.json'),JSON.stringify({room,state:save}));
+  for(const [client,hero]of [[owner,'Aldric'],[peer,'Lyra']]){
+   await client.page.evaluate(({room,hero})=>{lobbySetMultiplayerControls('remote',room,hero);mpFreshNewGame32529=false;mpConnect()},{room,hero});
+   await client.page.waitForFunction(()=>mpJoinReady&&mpConnected()&&document.body.dataset.ascAdventureActive==='1'&&g.campaign.downtime);
+  }
+  const page=owner.page;
+  await page.getByRole('button',{name:'Downtime: Shop / Sell / Trade / Craft / Equipment',exact:true}).click();
+  await page.locator('#invTabDowntime').click();
+  const activity=page.locator('[data-downtime-hero33622="Aldric"]');
+  await activity.getByRole('button',{name:'Craft',exact:true}).click();await expect(activity).toContainText('Chosen: Craft');
+  await page.locator('#firstVisitDialog1061').getByRole('button',{name:'Decline this feature',exact:true}).click();
+  await page.locator('#invTabCrafting').click();
+  await page.locator('#craftProfession').selectOption('Blacksmithing');await page.locator('#craftType').selectOption('Weapon');await page.locator('#craftTier').selectOption('I');
+  await page.locator('#craftSearch').fill('CR001');await page.getByRole('checkbox',{name:'Craftable only'}).check();
+  const list=page.locator('#craftingList'),recipe=list.locator('.craftRecipe');
+  await expect(recipe).toHaveCount(1);await expect(recipe).toContainText('CR001 — Iron Shortsword');
+  await recipe.getByRole('button',{name:'Craft',exact:true}).click();
+  for(const client of [owner,peer])await expect.poll(()=>client.page.evaluate(()=>({gold:g.gold,swords:g.inventory.Aldric.filter(row=>row.id==='EQ002').length}))).toEqual({gold:90,swords:1});
+  await expect(page.locator('#craftResultCount')).toHaveText(/^Showing 0 of \d+ recipes$/);
+  await expect(list).toContainText('No recipes match those filters.');
+  await page.getByRole('checkbox',{name:'Craftable only'}).uncheck();
+  await expect(recipe).toContainText('Missing Iron Ore');await expect(recipe.getByRole('button',{name:'Craft',exact:true})).toBeDisabled();
+ }finally{await Promise.all([owner.context.close(),peer.context.close()])}
+});
+
 async function twoClients(browser,options={}){
  const a=await open(browser,{width:390,height:844}),b=await open(browser,options.peerSize||{width:430,height:932},options.peerDevice||{}),pages=[a.page,b.page],party=options.party||['Lyra','Aldric','Seraphine','Mira'],save=await a.page.evaluate(seed,{...options,party}),code='PHONE'+Date.now()+Math.floor(Math.random()*100000);
  fs.writeFileSync(path.join(server.dir,code+'.json'),JSON.stringify({room:code,state:save}));

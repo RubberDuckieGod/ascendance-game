@@ -136,7 +136,7 @@
  function activeMountReceipt(forge, row) {
   const receipts = array(forge?.receipts);
   const mount = receipts.filter(receipt => receipt?.targetId === row?.instanceId &&
-   ['install', 'strip'].includes(receipt?.operation)).at(-1);
+   ['install', 'strip', 'salvage'].includes(receipt?.operation)).at(-1);
   if (mount?.operation !== 'install' || mount.recipeId !== row.attachment?.id || mount.itemId !== row.id) return null;
   const uses = receipts.filter(receipt => receipt?.operation === 'install' && receipt.enhancementId === mount.enhancementId);
   if (uses.length !== 1) return null;
