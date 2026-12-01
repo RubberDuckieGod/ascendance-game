@@ -498,6 +498,60 @@
           ]
         }
       ]
+    },
+    {
+      "id": "H007-012",
+      "sheet": "Hero Deck Cards",
+      "rules": "Choose one Hero in Thorne's Location. That Hero recovers 1 Health and removes Bleeding or Burning.",
+      "clauses": [
+        {
+          "text": "Choose exactly one Hero in Thorne’s Location. The recipient recovers 1 Health and removes exactly the chosen Bleeding or Burning. Exclude an afflicted Hero in an adjacent Location.",
+          "browser": [
+            "nature-blessing-33627.spec.cjs :: Nature's Blessing chooses exactly one of two harmful Conditions: 1",
+            "nature-blessing-33627.spec.cjs :: Nature's Blessing chooses exactly one of two harmful Conditions: 2"
+          ],
+          "native": [
+            "Nature's Blessing heals and removes exactly the selected Bleeding",
+            "Nature's Blessing heals and removes exactly the selected Burning",
+            "Nature's Blessing still heals when there is no Bleeding or Burning to remove"
+          ]
+        },
+        {
+          "text": "Spend 1 Action and discard the exact card only on resolution. An abandoned target or condition choice and a replay cannot spend again or apply recovery.",
+          "browser": [
+            "nature-blessing-33627.spec.cjs :: Nature's Blessing cancellation preserves the card, Actions and Health: target",
+            "nature-blessing-33627.spec.cjs :: Nature's Blessing cancellation preserves the card, Actions and Health: condition"
+          ],
+          "native": [
+            "Nature's Blessing is atomic on the room server, preserves the unchosen Condition, and rejects replayed spending"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "LT030",
+      "sheet": "Loot Deck",
+      "rules": "Remove all negative Conditions from one Hero and recover 3 Health; discard.",
+      "clauses": [
+        {
+          "text": "Choose one Hero in your Location. That Hero loses every Harmful Condition and recovers up to 3 Health, retaining neutral and beneficial Conditions. The user and distant Hero remain unaffected.",
+          "browser": [
+            "phoenix-effects-33629.spec.cjs :: LT030 Phoenix Ash removes all 40 authored harmful Conditions before recovering 3 Health and consumes one item",
+            "full-cleanse-effects-1061.spec.cjs :: LT030 final-Action use persists Health, Condition and Inventory on both game clients"
+          ]
+        },
+        {
+          "text": "On resolution, pay 1 Action and move exactly one physical item from the user's Inventory to the Loot discard. Cancellation, no Action, an invalid target, or reuse of the spent copy leaves the game unchanged.",
+          "browser": [
+            "items.spec.cjs :: LT030: printed healing, action and inventory consumption",
+            "phoenix-effects-33629.spec.cjs :: LT030 Phoenix Ash removes all 40 authored harmful Conditions before recovering 3 Health and consumes one item",
+            "phoenix-effects-33629.spec.cjs :: LT030 preserves Health, Conditions, Actions and discard with a canceled choice",
+            "phoenix-effects-33629.spec.cjs :: LT030 preserves Health, Conditions, Actions and discard with an unoffered target",
+            "phoenix-effects-33629.spec.cjs :: LT030 preserves Health, Conditions, Actions and discard with no available Action",
+            "full-cleanse-effects-1061.spec.cjs :: LT030 final-Action use persists Health, Condition and Inventory on both game clients"
+          ]
+        }
+      ]
     }
   ]
 }
