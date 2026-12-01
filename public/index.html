@@ -62,12 +62,6 @@ button.primary{background:var(--accent);color:#111}button:disabled{opacity:.38;c
 .lobbyField{display:grid;gap:5px}
 .lobbyField label{font-size:12px;color:var(--muted);font-weight:700}
 .lobbyField input,.lobbyField select{width:100%;background:#202733;color:var(--text);border:1px solid var(--line);border-radius:8px;padding:10px}
-.lobbyField .masterworks-playtest{display:flex;align-items:center;gap:6px;cursor:pointer}
-#lobbyMasterworks1061{width:auto!important;height:auto!important;flex:none;margin:0}
-@media (max-width:760px), (max-height:500px) and (max-width:950px){
- #gameLobby #lobbyNew .lobbyField .masterworks-playtest{display:block;box-sizing:border-box;width:100%;min-width:0;max-width:100%;white-space:normal;overflow-wrap:anywhere}
- #gameLobby #lobbyNew .masterworks-playtest #lobbyMasterworks1061{display:inline-block;width:auto!important;height:auto!important;vertical-align:middle;margin:0 6px 0 0}
-}
 .lobbyActions{display:flex;gap:10px;justify-content:flex-end;margin-top:16px}
 .lobbyNote{font-size:12px;color:var(--muted);line-height:1.45;margin-top:10px}
 @media(max-width:650px){.lobbyMenu,.lobbyRow{grid-template-columns:1fr}.lobbyTitle{font-size:30px}}
@@ -869,7 +863,7 @@ button:active:not(:disabled){transform:translateY(1px)}
 <div class="lobbyField"><label>Campaign Name</label><input id="lobbyCampaignName32537" maxlength="48" placeholder="e.g. Friday Night Campaign"/></div>
 </div>
 <div class="lobbyRow">
-<div class="lobbyField"><label for="lobbyNewMode">Play Mode</label><select id="lobbyNewMode"><option value="solo">Solo / Local</option><option value="remote">Remote Multiplayer</option></select><label class="masterworks-playtest"><input id="lobbyMasterworks1061" type="checkbox"/> Masterworks &amp; Downtime playtest</label></div>
+<div class="lobbyField"><label for="lobbyNewMode">Play Mode</label><select id="lobbyNewMode"><option value="solo">Solo / Local</option><option value="remote">Remote Multiplayer</option></select></div>
 <div class="lobbyField"><label>Room Code (multiplayer only)</label><input id="lobbyNewRoom" maxlength="64" placeholder="e.g. WATCHTOWER"/></div>
 </div>
 <div class="lobbyNote">3.0 keeps Q003 as the proven scenario while the scenario-data system is built next. Starting a new game uses the existing 2.9.0 game initialization and networking foundation.</div>
@@ -3134,15 +3128,15 @@ function lobbyBeginNew(){
    : 'CMP-'+Date.now().toString(36).toUpperCase()+'-'+Math.random().toString(36).slice(2,10).toUpperCase();
  g.campaign.name32537=(lobbyEl('lobbyCampaignName32537')?.value||'').trim()||`Campaign ${new Date().toLocaleDateString()}`;
  g.campaign.createdAt32537=new Date().toISOString();
- if(lobbyEl('lobbyMasterworks1061')?.checked&&!window.ascMasterworksDowntimeCapability1061?.activateFresh(g)){
-   alert('Masterworks & Downtime requires a fresh campaign.');return;
+ if(!window.ascMasterworksDowntimeCapability1061?.activateFresh(g)){
+   alert('Could not prepare the new campaign. Try again.');return;
  }
  if(mode!=='remote')g.activeHero=hero;
  lobbySetMultiplayerControls(mode==='remote'?'remote':'local',room,hero);
  render();
  lobbyClose();
  if(mode==='remote'){
-   // 3.25.29: New Game must replace any persisted state for this room instead of restoring it.
+   // Send the new campaign through the server's fresh-room validation.
    mpFreshNewGame32529=true;
    setTimeout(()=>{try{mpConnect()}catch(e){alert('Could not create/connect multiplayer room: '+e.message)}},0);
  }

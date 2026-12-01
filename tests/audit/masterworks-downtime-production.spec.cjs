@@ -169,30 +169,31 @@ test('Eternal Steel is researched, forged and installed through authenticated Do
  }finally{await Promise.allSettled(contexts.map(context=>context.close()));await server.close()}
 });
 
-for(const enabled of [false,true])test(`New Game keeps the selected Masterworks setting through the real multiplayer start (${enabled?'opt in':'default'})`,async({browser})=>{
+for(const mode of ['solo','remote'])test(`New Game includes Masterworks Downtime in a fresh ${mode} campaign`,async({browser})=>{
  const server=await isolatedServer(),context=await browser.newContext();
  try{
   const page=await context.newPage();await load(page,server);
   await page.locator('#playerName32714').fill('Masterworks Test');
   await page.getByRole('button',{name:'Enter Ascendance'}).click();
   await page.getByRole('button',{name:/New Game Begin a new campaign/i}).click();
-  const option=page.getByRole('checkbox',{name:'Masterworks & Downtime playtest'});
-  await expect(option).not.toBeChecked();
-  if(enabled)await option.check();
-  const code=`MWOPTIN${Date.now()}`;
-  await page.locator('#lobbyNewMode').selectOption('remote');
-  await page.locator('#lobbyNewRoom').fill(code);
+  await expect(page.getByRole('checkbox',{name:/Masterworks & Downtime/i})).toHaveCount(0);
+  const code=`MWSTANDARD${Date.now()}`;
+  await page.locator('#lobbyNewMode').selectOption(mode);
+  if(mode==='remote')await page.locator('#lobbyNewRoom').fill(code);
   await page.locator('.heroSetupBar3299 .heroStart3299').click();
-  await page.waitForFunction(()=>mpJoinReady&&mpConnected());
-  await page.evaluate(()=>mpSend('LOBBY_READY',{ready:true}));
-  await page.waitForFunction(()=>ascendancePartyLobby32759().players.some(player=>player.hero===mpRole&&player.ready));
-  await page.evaluate(()=>partyStart32716());
-  await page.waitForFunction(()=>document.body.dataset.ascAdventureActive==='1'&&mpJoinReady);
-  const saved=JSON.parse(fs.readFileSync(path.join(server.dir,code+'.json'),'utf8')).state.game.campaign;
-  expect(saved.instanceId32537).toBeTruthy();
-  expect(saved.masterworksDowntime1061).toBe(enabled?true:undefined);
-  expect(saved.masterworksDowntimeAuthority1061).toBe(enabled?saved.instanceId32537:undefined);
-  await expect.poll(()=>page.evaluate(()=>ascMasterworksDowntimeCapability1061.enabled(g))).toBe(enabled);
+  if(mode==='remote'){
+   await page.waitForFunction(()=>mpJoinReady&&mpConnected());
+   await page.evaluate(()=>mpSend('LOBBY_READY',{ready:true}));
+   await page.waitForFunction(()=>ascendancePartyLobby32759().players.some(player=>player.hero===mpRole&&player.ready));
+   await page.evaluate(()=>partyStart32716());
+   await page.waitForFunction(()=>document.body.dataset.ascAdventureActive==='1'&&mpJoinReady);
+   const saved=JSON.parse(fs.readFileSync(path.join(server.dir,code+'.json'),'utf8')).state.game.campaign;
+   expect(saved.instanceId32537).toBeTruthy();
+   expect(saved.masterworksDowntime1061).toBe(true);
+   expect(saved.masterworksDowntimeAuthority1061).toBe(saved.instanceId32537);
+  }
+  await expect.poll(()=>page.evaluate(()=>ascMasterworksDowntimeCapability1061.enabled(g))).toBe(true);
+  await expect(page.locator('#gameLobby')).toBeHidden();
  }finally{await context.close();await server.close()}
 });
 
