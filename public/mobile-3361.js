@@ -30,3 +30,41 @@ function mobileClass(){document.documentElement.classList.toggle('ascMobile3361'
 function install(){mobileClass();installDock();wireTouchTips();installHint();registerSW();addEventListener('resize',mobileClass);addEventListener('orientationchange',()=>setTimeout(()=>{mobileClass();if(!lsGet('ascMapZoom3361'))fitMap()},150));globalThis.ascMobile3361={version:V,fitMap,openDrawer,closeDrawers}}
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',install);else install();
 })();
+
+/* Android installation is a lobby-only affordance. Keep all iPhone and
+ * in-adventure presentation, storage, and worker-update behavior unchanged. */
+(()=>{
+'use strict';
+if(!/Android/i.test(navigator.userAgent)&&navigator.userAgentData?.platform!=='Android')return;
+const standalone=()=>matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
+let pending=null,installed=false,busy=false;
+const id='androidInstallAscendance';
+function sync(){
+ const menu=document.querySelector('#frontMain32714 > .lobbyMenu');
+ let button=document.getElementById(id);
+ if(installed||standalone()){button?.remove();return}
+ if(!menu||button)return;
+ button=document.createElement('button');
+ button.type='button';button.id=id;
+ const title=document.createElement('b');title.textContent='Install App';
+ const note=document.createElement('span');note.textContent='Add Ascendance to your Android home screen';
+ button.append(title,note);
+ button.addEventListener('click',async()=>{
+  if(busy||installed||standalone())return;
+  if(!pending){note.textContent='In Chrome, open the three-dot menu, choose Add to Home screen, then Install if offered.';return}
+  const event=pending;pending=null;busy=true;button.disabled=true;
+  try{
+   await event.prompt();
+   const choice=await event.userChoice;
+   if(choice?.outcome==='accepted'){installed=true;sync()}
+   else note.textContent='Installation cancelled. You can also install using the Chrome menu.';
+  }catch(_){note.textContent='In Chrome, open the three-dot menu and choose Add to Home screen.'}
+  finally{busy=false;button.disabled=false}
+ });
+ menu.append(button);
+}
+addEventListener('beforeinstallprompt',event=>{event.preventDefault();pending=event;sync()});
+addEventListener('appinstalled',()=>{installed=true;pending=null;sync()});
+addEventListener('pageshow',sync);
+if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',sync,{once:true});else sync();
+})();
