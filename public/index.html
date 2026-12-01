@@ -2126,7 +2126,15 @@ function chooseHeroTarget(hero,label,filter=()=>true){
  let raw=prompt(`${label}\n`+a.map((x,i)=>`${i+1}. ${x}`).join('\n'));if(raw===null)return null;return a[parseInt(raw,10)-1]||null
 }
 function itemEnemyTargets(hero,connected=false){
- let p=heroPos(hero),out=[];for(let [k,t] of Object.entries(g.tiles)){let [x,y]=k.split(',').map(Number),d=distance(p.x,p.y,x,y);if(d===0||(connected&&d===1))livingEnemies(t).forEach(en=>out.push({en,t,x,y,d}))}return out
+ const p=heroPos(hero),origin=key(p.x,p.y),world=window.ascEnemyWorld1074,out=[];
+ const adjacent=connected&&world&&g.tiles[origin]?
+  new Set(world.edges(g,origin).filter(edge=>!edge.blocked&&!edge.fractured).map(edge=>edge.key)):null;
+ for(const [k,t] of Object.entries(g.tiles)){
+  const [x,y]=k.split(',').map(Number);
+  const d=k===origin?0:connected&&(adjacent?adjacent.has(k):distance(p.x,p.y,x,y)===1)?1:null;
+  if(d!==null)livingEnemies(t).forEach(en=>out.push({en,t,x,y,d}));
+ }
+ return out;
 }
 function chooseItemEnemy(hero,label,connected=false){
  let a=itemEnemyTargets(hero,connected);if(!a.length){log(`ITEM: ${label} has no legal Enemy target.`);return null}if(a.length===1)return a[0];

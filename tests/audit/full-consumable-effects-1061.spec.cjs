@@ -65,16 +65,20 @@ for (const {id, connected, damage, burning = false} of [
    await useConsumable('Elara', `loot:${id}`);
    const afterHit = read();
    origin.enemies = [];
-   if (connected) origin.edges.E = false;
    actor.freeConsumable32526 = true;
-   await useConsumable('Elara', `loot:${id}`);
-   return {afterHit, denied: read(), waiver: actor.freeConsumable32526};
+   const denied=[];
+   for(const restriction of connected?['blocked','fractured']:[null]){
+    if(restriction)origin.edges.E={[restriction]:true};
+    await useConsumable('Elara', `loot:${id}`);
+    denied.push(read());
+   }
+   return {afterHit, denied, waiver: actor.freeConsumable32526};
   }, {id, connected});
   const neutral = {hp: 10, burning: false};
   const enemies = [neutral, neutral, neutral];
   enemies[connected ? 1 : 0] = {hp: 10 - damage, burning};
   expect(actual.afterHit).toEqual({enemies, actions: 2, quantity: 1, discard: ['LT015', id]});
-  expect(actual.denied).toEqual(actual.afterHit);
+  expect(actual.denied).toEqual(Array(connected?2:1).fill(actual.afterHit));
   expect(actual.waiver).toBe(true);
  });
 }
