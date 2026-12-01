@@ -229,6 +229,15 @@ function preserve(before,next,context={}){
  function q002Active(g){const c=g?.campaign;return c?.currentQuest==='Q002'&&!c.downtime&&!c.campaignEnded&&(c.questStatus?.Q002||'Available')==='Available'&&!!c.q002&&!c.q002.resolved}
  const wagonKey=w=>Number(w.x)+','+Number(w.y);
  const wagonEdges={N:[0,-1,'S'],E:[1,0,'W'],S:[0,1,'N'],W:[-1,0,'E']};
+ function raidQ002WagonAtStart(g,from,traits){
+  if(!q002Active(g)||!String(traits||'').split(/[;,]/).some(trait=>/^goblin$/i.test(trait.trim())))return null;
+  if(party(g).some(h=>Number(body(g,h)?.hp)>0&&pos(g,h)&&wagonKey(pos(g,h))===from))return null;
+  const wagon=(g.campaign.q002.wagons||[]).find(w=>!w.rescued&&!w.destroyed&&Number(w.supply)>0&&wagonKey(w)===from);
+  if(!wagon)return null;
+  wagon.supply=Number(wagon.supply)-1;
+  if(wagon.supply===0)wagon.destroyed=true;
+  return wagon;
+ }
  function q002WagonEligibility(g,h,{turnHero=h}={}){
   const fail=reason=>({ok:false,reason});
   if(!q002Active(g))return fail('The Merchant Caravan objective is unavailable.');
@@ -269,6 +278,10 @@ function preserve(before,next,context={}){
   if(a.questStatus?.Q002!=='Completed'&&b.downtime===true&&last?.quest==='Q002'&&['Failed','Retreated'].includes(last.outcome)&&(b.history||[]).length===(a.history||[]).length+1&&Number(last.day)===Number(a.day))return;
   if(!Array.isArray(a.q002?.wagons))return;
   b.q002??={};b.q002.wagons=copy(a.q002.wagons);
+  for(const field of ['reinforcementCount','lastReinforcementRound1083','captainSpawned','pendingCaptain']){
+   if(Object.hasOwn(a.q002,field))b.q002[field]=a.q002[field];
+   else delete b.q002[field];
+  }
   if(a.questStatus?.Q002==='Completed'){
    const dismiss=b.downtime===true&&b.afterQuestExploreDismissed32920?.Q002===true;
    for(const field of ['q002','q002RewardClaimed','lastQuestOutcome','history','day','afterQuestExplore32920','afterQuestExploreDismissed32920','downtime'])if(Object.prototype.hasOwnProperty.call(a,field))b[field]=copy(a[field]);
@@ -284,7 +297,19 @@ function preserve(before,next,context={}){
    const v=b.find(x=>String(x.id)===String(w.id));
    if(!v||wagonKey(v)!==wagonKey(w)||!!v.rescued!==!!w.rescued||!Number.isInteger(Number(v.supply))||Number(v.supply)<0||Number(v.supply)>Number(w.supply)||w.destroyed&&!v.destroyed||v.destroyed&&Number(v.supply)!==0)return 'Q002 Wagon movement requires a paid Hero Action; phase results may only reduce Supply.';
   }
+  const old=before.campaign.q002,q=next.campaign.q002,round=Number(before.round);
+  const prior=Number(old.reinforcementCount??0),count=Number(q.reinforcementCount??0);
+  const priorRound=Number(old.lastReinforcementRound1083??0),appliedRound=Number(q.lastReinforcementRound1083??0);
+  const caravan=Object.values(next.tiles||{}).some(tile=>tile?.id==='L047'&&tile.revealed!==false);
+  const activeWagon=b.some(w=>!w.rescued&&!w.destroyed&&Number(w.supply)>0);
+  if(!Number.isSafeInteger(count)||count<prior||count>Math.max(prior,Math.min(3,prior+1))||
+     appliedRound!==priorRound&&(appliedRound!==round||appliedRound<priorRound)||
+     count>prior&&(!caravan||!activeWagon||appliedRound!==round||priorRound>=round||old.captainSpawned||party(before).length===1&&round%2===0)||
+     old.captainSpawned===true&&q.captainSpawned!==true||q.pendingCaptain===true&&old.pendingCaptain!==true||
+     old.pendingCaptain===true&&q.pendingCaptain!==true&&q.captainSpawned!==true){
+   return 'Q002 reinforcements must follow the once-per-round Caravan waves.';
+  }
   return null;
  }
-return {q002Active,q002WagonEligibility,q002Victory,moveQ002Wagon,preserveQ002Wagons,validateQ002Round,q001ObjectiveEligibility,spendQ001Objective,preserveQ001Objectives,enemyPortraitId,claimQ001WorldPhase,validateQ001Round,preserveQ001WorldPhase,cardId,locationInPlay,reservedLocationIds,repairLocationPool,placementIssue,keyId,questId,locationId,body,pos,active,raider,awardRaiderKey,captureRaiders,reconcileDefeats,armoryEligibility,openArmory,markReveal,grantRevealArmor,grantRevealInspired,metadata,constrainKeyResources,preserve};
+return {q002Active,raidQ002WagonAtStart,q002WagonEligibility,q002Victory,moveQ002Wagon,preserveQ002Wagons,validateQ002Round,q001ObjectiveEligibility,spendQ001Objective,preserveQ001Objectives,enemyPortraitId,claimQ001WorldPhase,validateQ001Round,preserveQ001WorldPhase,cardId,locationInPlay,reservedLocationIds,repairLocationPool,placementIssue,keyId,questId,locationId,body,pos,active,raider,awardRaiderKey,captureRaiders,reconcileDefeats,armoryEligibility,openArmory,markReveal,grantRevealArmor,grantRevealInspired,metadata,constrainKeyResources,preserve};
 });

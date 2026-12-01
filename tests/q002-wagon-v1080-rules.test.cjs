@@ -11,3 +11,17 @@ test('last paid Action can rescue the second Wagon and meet the victory requirem
 test('both Wagons must be rescued with at least four total Supply',()=>{const g=make();g.campaign.q002.wagons[0].supply=1;g.campaign.q002.wagons[1].supply=2;R.moveQ002Wagon(g,'Garruk',cmd);assert.equal(R.moveQ002Wagon(g,'Garruk',{...cmd,wagonId:2}).victory,false)});
 test('legacy patches cannot move Wagons or restore their Supply; phase may remove Supply but not move them',()=>{const g=make(),next=structuredClone(g);next.campaign.q002.wagons[0].x=0;next.campaign.q002.wagons[0].rescued=true;assert.ok(R.validateQ002Round(g,next));R.preserveQ002Wagons(g,next);assert.deepEqual(next.campaign.q002.wagons,g.campaign.q002.wagons);next.campaign.q002.wagons[0].supply=2;assert.equal(R.validateQ002Round(g,next),null);next.campaign.q002.wagons[0].supply=4;assert.ok(R.validateQ002Round(g,next))});
 test('Aldric and a runtime Hero use their own correct Action pool',()=>{const g=make();g.partyHeroes=['Aldric','Garruk'];Object.assign(g,{hero:{x:1,y:0},hp:10,actions:1});assert.equal(R.moveQ002Wagon(g,'Aldric',cmd).actions,0);assert.equal(g.heroRuntimeStates.Garruk.actions,3)});
+
+test('only a Goblin starting at an unattended active Wagon removes one Supply',()=>{
+ const g=make(),wagons=g.campaign.q002.wagons;
+ wagons[0].supply=1;
+ assert.equal(R.raidQ002WagonAtStart(g,'1,0',['Humanoid','Goblin']),null);
+ g.heroRuntimeStates.Garruk.x=0;
+ assert.equal(R.raidQ002WagonAtStart(g,'1,0','Beast'),null);
+ assert.equal(R.raidQ002WagonAtStart(g,'2,0','Humanoid; Goblin'),null);
+ assert.deepEqual(R.raidQ002WagonAtStart(g,'1,0','Humanoid; Goblin'),{...wagons[0],supply:0,destroyed:true});
+ assert.equal(wagons[1].supply,3);
+ assert.equal(R.q002Active(g),true);
+ assert.equal(R.raidQ002WagonAtStart(g,'1,0','Goblin').id,2);
+ assert.equal(wagons[1].supply,2);
+});

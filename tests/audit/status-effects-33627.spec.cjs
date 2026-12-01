@@ -60,3 +60,22 @@ test('Q002 solo: Hero start effects apply to the Hero actually beginning an acti
  expect(actual.conditions.rowan).toContain('Bleeding');expect(actual.conditions.lyra).toContain('Regenerating');
  await info.attach('actual-q002-hero-activation-measurement',{body:JSON.stringify(actual),contentType:'application/json'});
 });
+
+test('Q002 solo: an arriving Raider leaves Wagon Supply until its next activation',async({page})=>{
+ await open(page);
+ const result=await page.evaluate(async()=>{
+  init('Q002',['Aldric']);lobbyClose();
+  const road=(id,edges,enemies=[])=>({id,name:id,terrain:'Road',traits:[],edges,enemies,visited:true,revealed:true,revealResolved:true});
+  const raider=enemy('Raider');
+  g.tiles={'0,0':road('L000',{E:true}),'1,0':road('L003',{E:true,W:true}),'2,0':road('L047',{E:true,W:true}),'3,0':road('L001',{W:true},[raider])};
+  g.hero={x:0,y:0};g.hp=12;
+  Object.assign(g.campaign.q002,{caravanRevealed:true,caravanSetup1067:true,captainSpawned:true,captainDefeated:true,
+   wagons:[{id:1,x:2,y:0,supply:1,rescued:false,destroyed:false},{id:2,x:2,y:0,supply:3,rescued:false,destroyed:false}]});
+  const record=()=>({round:g.round,position:findE(raider)?.x,supply:g.campaign.q002.wagons.map(w=>w.supply),
+   destroyed:g.campaign.q002.wagons.map(w=>w.destroyed),quest:g.campaign.questStatus.Q002});
+  await endTurn();const first=record();
+  await endTurn();return {first,second:record()};
+ });
+ expect(result.first).toEqual({round:2,position:2,supply:[1,3],destroyed:[false,false],quest:'Available'});
+ expect(result.second).toMatchObject({round:3,supply:[0,3],destroyed:[true,false],quest:'Available'});
+});

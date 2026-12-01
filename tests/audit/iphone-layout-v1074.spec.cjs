@@ -13,7 +13,7 @@ test.beforeAll(async()=>{
 test.afterAll(async()=>server?.close());
 async function open(browser,size,device={}){
  const context=await browser.newContext({viewport:size,isMobile:true,hasTouch:true,deviceScaleFactor:2,...device}),page=await context.newPage();
- page.phoneErrors1074=[];page.on('pageerror',e=>page.phoneErrors1074.push(String(e)));page.phoneDialogs1074=[];page.on('dialog',d=>{page.phoneDialogs1074.push({type:d.type(),message:d.message()});return d.type()==='prompt'?d.accept('1'):d.dismiss()});
+ page.phoneErrors1074=[];page.on('pageerror',e=>page.phoneErrors1074.push(String(e)));page.phoneDialogs1074=[];page.on('dialog',d=>{page.phoneDialogs1074.push({type:d.type(),message:d.message()});return d.type()==='prompt'&&!page.cancelPhonePrompt1074?d.accept('1'):d.dismiss()});
  await page.goto(server.url,{waitUntil:'domcontentloaded'});await page.waitForFunction(()=>window.ascPhone1074?.ready()&&window.ascEnemyRuntime1074?.ready()&&window.ascStatus33627?.ready()&&window.ascPhaseSync33625?.ready());
  return {context,page};
 }
@@ -232,14 +232,77 @@ test('Phone and desktop: final Action automatically marks the teammate Done and 
  }finally{await room.close()}
 });
 
+for(const phone of [false,true])test(`Q002 solo ${phone?'phone':'desktop'}: real Caravan reveal and first entry explain when a Wagon can move`,async({browser})=>{
+ const {context,page}=await open(browser,phone?{width:390,height:844}:{width:1440,height:900},phone?{}:{isMobile:false,hasTouch:false,deviceScaleFactor:1});
+ const wagonName='Move Wagon · 1 Action',phoneMore=page.locator('[data-phone-command="more"]');
+ const help=page.locator(phone?'#phoneWagonHelp1074':'#q002EscortHelp33627');
+ const wagon=phone?page.locator('#phoneMoreBody1074').getByRole('button',{name:wagonName,exact:true}):page.locator('#q002MoveWagon');
+ const state=()=>page.evaluate(()=>({round:g.round,phase:g.phase,actions:heroActionCount('Aldric'),position:heroPos('Aldric'),encounter:!!pEnc,rescued:g.campaign.q002.wagons.filter(w=>w.rescued).length}));
+ const openActions=async()=>{if(phone)await phoneMore.click()};
+ const closeActions=async()=>{if(phone)await page.locator('#phoneMoreClose1074').click()};
+ try{
+  await page.evaluate(()=>{
+   // Keep Lyra ready locally so exhausting Aldric does not automatically advance the round.
+   init('Q002',['Aldric','Lyra']);lobbyClose();lobbySetMultiplayerControls('local','CARAVANAUDIT','Aldric');
+   g.activeHero='Aldric';g.actions=3;
+   for(const [deck,id] of [[g.pool,'L047'],[g.encDeck,'EN020']]){
+    const index=deck.findIndex(card=>card.id===id);if(index<0)throw Error('Missing authored card '+id);
+    deck.unshift(...deck.splice(index,1));
+   }
+   g.forceNextEncounterSeverity320=1;
+   render();
+  });
+  if(phone)await ready(page);
+  await openActions();await expect(wagon).toBeDisabled();await expect(help).toHaveText('Reveal the Merchant Caravan to find the Wagons.');await closeActions();
+  await page.locator(phone?'[data-phone-command="explore"]':'#explore').click();
+  await page.locator(phone?'#ascMobileExploreChoices3368':'#placements').getByRole('button',{name:'Place N · rotate 0°',exact:true}).click();
+  const revealed=await page.evaluate(()=>({actions:heroActionCount('Aldric'),sharesCaravan:g.campaign.q002.wagons.map(w=>[w.x,w.y,w.supply])}));
+  expect(revealed).toEqual({actions:2,sharesCaravan:[[0,-1,3],[0,-1,3]]});
+  await openActions();await expect(wagon).toBeDisabled();await expect(help).toContainText('Active Wagons: Merchant Caravan.');
+  if(phone)await expect(wagon).toBeInViewport();
+  await closeActions();
+  if(phone){
+   await page.locator('#phoneQuest1074').click();
+   await expect(page.locator('#ascMobileQuestWagonHelp33610')).toContainText('Active Wagons: Merchant Caravan.');
+   await expect(page.locator('#ascMobileQuestActions33610').getByRole('button',{name:wagonName,exact:true})).toBeDisabled();
+   await page.locator('#ascMobileQuestClose33610').click();
+   await page.locator('[data-phone-command="move"]').click();
+  }
+  // Keep the actual first-visit Encounter and isolate it from printed opening combat.
+  await page.evaluate(()=>{g.tiles['0,-1'].enemies=[];render()});
+  await page.locator('.tile[data-key="0,-1"] .tname').click();
+  if(phone){await page.locator('#ascMobileEncounterMap3369').click();await page.locator('#phoneMapBack1074').click()}
+  await openActions();await expect(wagon).toBeDisabled();await expect(help).toContainText('Resolve the pending Travel Encounter');await closeActions();
+  const before={round:1,phase:'Hero Phase',actions:1,position:{x:0,y:-1},encounter:true,rescued:0};
+  expect(await state()).toEqual(before);
+  if(phone)await page.locator('#ascMobileEncounterResume3369').click();
+  await page.locator(phone?'#ascMobileEncounterResolve3369':'#resolveEnc').click();
+  await expect.poll(state).toEqual({...before,encounter:false});
+  const firstVisit=page.locator('#firstVisitDialog1061');
+  await firstVisit.getByRole('button',{name:/Decline this feature|No eligible option/}).click();
+  await expect(firstVisit).toBeHidden();
+  await openActions();await expect(wagon).toBeEnabled();await expect(help).toContainText('Your Hero stays here.');
+  page.cancelPhonePrompt1074=true;await wagon.click();page.cancelPhonePrompt1074=false;
+  await expect.poll(state).toEqual({...before,encounter:false});
+  await openActions();await wagon.click();
+  await expect.poll(state).toEqual({...before,actions:0,encounter:false,rescued:1});
+  await openActions();await expect(wagon).toBeDisabled();await expect(help).toContainText('Moving a Wagon requires 1 general Action.');
+  expect(page.phoneErrors1074).toEqual([]);
+ }finally{await context.close()}
+});
+
 test('Q002 solo: moving a Wagon spends exactly one Action and zero Actions blocks another move',async({browser})=>{
  const {context,page}=await open(browser,{width:390,height:844});
  try{
-  await page.evaluate(seed,{quest:'Q002',party:['Lyra'],positions:{Lyra:1},enemies:[],actorActions:1});await ready(page);
+  await page.evaluate(seed,{quest:'Q002',party:['Lyra','Aldric'],positions:{Lyra:1,Aldric:0},enemies:[],actorActions:1});await ready(page);
+  const escortState=()=>page.evaluate(()=>({round:g.round,actions:g.lyra.actions,rescued:g.campaign.q002.wagons.filter(w=>w.rescued).length}));
   await page.locator('[data-phone-command="more"]').click();
   await page.locator('#phoneMoreBody1074').getByRole('button',{name:'Move Wagon · 1 Action',exact:true}).click();
-  await expect.poll(()=>page.evaluate(()=>({actions:g.lyra.actions,rescued:g.campaign.q002.wagons.filter(w=>w.rescued).length}))).toEqual({actions:0,rescued:1});
-  await page.evaluate(()=>window.q002MoveWagon());expect(await page.evaluate(()=>g.campaign.q002.wagons.filter(w=>w.rescued).length)).toBe(1);
+  await expect.poll(escortState).toEqual({round:3,actions:0,rescued:1});
+  await page.locator('[data-phone-command="more"]').click();
+  await expect(page.locator('#phoneMoveWagon1074')).toBeDisabled();
+  expect(await page.evaluate(()=>window.q002MoveWagon())).toBe(false);
+  expect(await escortState()).toEqual({round:3,actions:0,rescued:1});
  }finally{await context.close()}
 });
 test('Q002 two phones: Wagon movement and Action payment synchronize and the last paid rescue completes the quest',async({browser})=>{

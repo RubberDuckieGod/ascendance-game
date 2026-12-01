@@ -53,11 +53,36 @@ function currentControl(original){
  const id=original.id,action=original.dataset.enemyAction1074,enemyId=original.dataset.enemyId1074,label=original.textContent.trim(),scope=original.closest('#questObjectivePanel')?'#questObjectivePanel':'.app > .grid > main > .actions';
  return ()=>id?by(id):action?[...by('enemyInteractions1074')?.querySelectorAll('button')||[]].find(b=>b.dataset.enemyAction1074===action&&b.dataset.enemyId1074===enemyId):[...document.querySelectorAll(scope+' button')].find(b=>b.textContent.trim()===label);
 }
+function syncWagonAction(){
+ const button=by('phoneMoveWagon1074'),original=by('q002MoveWagon');if(!button||!original)return;
+ const actionVisible=visibleControl(original),help=by('phoneWagonHelp1074');
+ button.hidden=help.hidden=!actionVisible;
+ button.disabled=original.disabled||!!viewedHero;
+ text(help,viewedHero?'Return to your Hero to escort a Wagon.':by('q002EscortHelp33627')?.textContent||'');
+}
 function openMore(){
  ensure();moreOpener=document.activeElement;text(by('phoneMoreTitle1074'),'Actions');
  const body=by('phoneMoreBody1074');body.replaceChildren();
- const groups=[['Hero Actions',controls()],['Quest Actions',[...by('questObjectivePanel')?.querySelectorAll('button')||[]].filter(visibleControl)]];
- for(const [title,buttons]of groups){if(!buttons.length)continue;const heading=document.createElement('h3');heading.textContent=title;body.append(heading);const list=document.createElement('div');list.className='phoneMoreButtons1074';for(const original of buttons){const b=document.createElement('button'),resolve=currentControl(original);b.textContent=original.textContent.trim();b.disabled=!!original.disabled||!!viewedHero;b.title=original.title;b.onclick=()=>{const current=resolve();if(!current||current.disabled||viewedHero)return;closeMore();current.click();schedule()};list.append(b)}body.append(list)}
+ const heroActions=controls(),questActions=[...by('questObjectivePanel')?.querySelectorAll('button')||[]].filter(visibleControl);
+ const groups=[['Hero Actions',heroActions],['Quest Actions',questActions]];
+ if(questActions.some(button=>button.id==='q002MoveWagon'))groups.reverse();
+ for(const [title,buttons]of groups){
+  if(!buttons.length)continue;
+  const heading=document.createElement('h3');heading.textContent=title;body.append(heading);
+  const list=document.createElement('div');list.className='phoneMoreButtons1074';
+  for(const original of buttons){
+   const b=document.createElement('button'),resolve=currentControl(original);
+   b.textContent=original.textContent.trim();b.disabled=original.disabled||!!viewedHero;
+   if(original.id==='q002MoveWagon'){
+    const help=document.createElement('p');help.id='phoneWagonHelp1074';help.className='muted';body.append(help);
+    b.id='phoneMoveWagon1074';b.setAttribute('aria-describedby',help.id);
+   }else b.title=original.title;
+   b.onclick=()=>{const current=resolve();if(!current||current.disabled||viewedHero)return;closeMore();current.click();schedule()};
+   list.append(b);
+  }
+  body.append(list);
+ }
+ syncWagonAction();
  const tools=document.createElement('div');tools.className='phoneMoreButtons1074';for(const [label,fn]of [['Inventory',()=>openInventoryScreen('inventory')],...(window.ascMasterworksRemembranceUI1061?.available?.()?[['Hall of Remembrance',()=>window.ascMasterworksRemembranceUI1061.open()]]:[]),['Hero abilities',()=>window.ascMobile3361?.openDrawer?.('hero')],['Sound Settings',()=>window.ascendanceAudio33617?.showSettings?.()],...(window.ascPartyChat1078?.available?.()?[['Party Chat',()=>window.ascPartyChat1078.open()]]:[])]){const b=document.createElement('button');b.textContent=label;b.onclick=()=>{closeMore();fn()};tools.append(b)}body.append(tools);showMore();
 }
 function showMore(){by('phoneMore1074').classList.remove('hidden');flag(document.body,'ascPhoneSheet1074',true);by('phoneMoreClose1074').focus({preventScroll:true})}
@@ -134,13 +159,14 @@ function render(){
  text(by('phoneLocation1074'),t.name||'Current Location');text(by('phoneTerrain1074'),[t.terrain||t.type,'CURRENT LOCATION'].filter(Boolean).join(' · '));
  text(by('phoneLocationSub1074'),'Here: '+roster().filter(who=>tileKey(point(who))===tileKey(point(h))).join(' · '));
  text(by('phoneQuestName1074'),game().campaign?.currentQuest||'Objectives');by('phoneQuest1074').title=by('questTitle')?.textContent||'Quest and objectives';
- renderTurn();miniMap(h);renderEnemies(t);renderParty();
+ renderTurn();miniMap(h);renderEnemies(t);renderParty();syncWagonAction();
  const dock=by('ascMobileDock3361'),map=dock?.querySelector('[data-pane="map"]');if(map){map.innerHTML='<span aria-hidden="true">◆</span><br>Location';map.setAttribute('aria-label','Current Location');map.onclick=()=>{viewedHero=null;window.ascMobile3367?.close?.();window.ascMobile3361?.closeDrawers?.();setView('battle')}}
 }
 function install(){
  if(installed)return;installed=true;ensure();window.ascStatusInfo1081?.sync();
  const prior=window.render;if(typeof prior==='function')window.render=function(){const out=prior.apply(this,arguments);window.ascStatusInfo1081?.sync();schedule();return out};
  for(const id of ['board','phase','status','heroSummaryName','questTitle','heroSummaryStatuses']){const el=by(id);if(el)new MutationObserver(schedule).observe(el,{childList:true,subtree:true,characterData:true})}
+ const objectives=by('questObjectivePanel');if(objectives)new MutationObserver(schedule).observe(objectives,{childList:true,subtree:true,characterData:true,attributes:true,attributeFilter:['disabled','hidden']});
  new MutationObserver(schedule).observe(document.body,{attributes:true,attributeFilter:['class','data-asc-adventure-active']});
  const lobby=by('gameLobby');if(lobby){new MutationObserver(schedule).observe(lobby,{attributes:true,attributeFilter:['class','style']});
  // Native selection rebuilds its card rail. Restore the swipe position and

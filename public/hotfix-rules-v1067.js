@@ -28,7 +28,82 @@ function hiddenTrail(g,severity,choice){
  if(!Array.isArray(order)||order.length!==len||new Set(order).size!==len||order.some(i=>!Number.isSafeInteger(i)||i<0||i>=len))return {error:'Choose a complete order for the inspected Encounter cards.'};
  deck.splice(0,len,...order.map(i=>a[i]));return {changed:true,description:'Top Encounter cards reordered.'};
 }
-function enemy(type){return type==='Scout'?{type:'Scout',name:'Goblin Scout',hp:4,max:4,armor:0,attack:1,move:2,range:1,behavior:'Skirmisher',conditions:[]}:{type:'Raider',name:'Goblin Raider',hp:6,max:6,armor:1,attack:2,move:1,range:0,behavior:'Aggressive',conditions:[]}}
+const q002Enemies={
+ Raider:{id:'E001',copies:5,hp:6,armor:1,attack:2,move:1,range:0,behavior:'Aggressive'},
+ Archer:{id:'E002',copies:2,hp:5,armor:0,attack:2,move:1,range:1,behavior:'Ranged'},
+ Scout:{id:'E004',copies:2,hp:4,armor:0,attack:1,move:2,range:1,behavior:'Skirmisher'},
+ Captain:{id:'E006',copies:1,hp:10,armor:2,attack:3,move:1,range:0,behavior:'Guardian'},
+};
+function q002EnemyId(enemy,id,type){
+ return [enemy.workbookId,enemy.enemyId,enemy.cardId,enemy.id,enemy.type].includes(id)||
+  enemy.type===type||enemy.name==='Goblin '+type;
+}
+function q002LiveCopies(g,type){
+ const {id}=q002Enemies[type];
+ return Object.values(g.tiles||{}).reduce((count,tile)=>count+(tile.enemies||[]).filter(en=>en.hp>0&&q002EnemyId(en,id,type)).length,0);
+}
+function q002CaptainInPlay(g){return q002LiveCopies(g,'Captain')>0}
+function q002Spawn(g,tile,type,spawns){
+ const {id,copies,hp,...stats}=q002Enemies[type];
+ if(q002LiveCopies(g,type)>=copies)return false;
+ const enemy={type,name:'Goblin '+type,hp,max:hp,...stats,conditions:[]};
+ (tile.enemies??=[]).push(enemy);
+ spawns.push({tile,enemy});
+ return true;
+}
+function q002CaptainWave(g,tile,spawns){
+ const q=g.campaign.q002;
+ if(!q002CaptainInPlay(g)){
+  if(!q002Spawn(g,tile,'Captain',spawns))return;
+  q002Spawn(g,tile,'Archer',spawns);
+ }
+ q.captainSpawned=true;
+ q.pendingCaptain=false;
+}
+function q002EndEnemyPhase(g,position,distance){
+ const c=g?.campaign,q=c?.q002,round=Number(g?.round),spawns=[];
+ if(c?.currentQuest!=='Q002'||!['Enemy Phase','World Phase'].includes(g.phase)||c.downtime||c.campaignEnded||c.questStatus?.Q002&&c.questStatus.Q002!=='Available'||
+    !q||q.resolved||q.captainSpawned||q.captainDefeated||!Number.isSafeInteger(round)||round<1||
+    Number(q.lastReinforcementRound1083||0)>=round)return spawns;
+ const caravan=Object.values(g.tiles||{}).find(tile=>tile.id==='L047'&&tile.revealed!==false);
+ if(q002CaptainInPlay(g)){
+  q.captainSpawned=true;
+  q.pendingCaptain=false;
+  q.lastReinforcementRound1083=round;
+  return spawns;
+ }
+ if(!caravan)return spawns;
+ const count=Number(q.reinforcementCount??0);
+ if(!Number.isSafeInteger(count)||count<0)return spawns;
+ // The earlier runtime could reach the Captain wave before the Caravan was
+ // revealed, or continue counting after it. The saved pending flag is proof.
+ if(count>=3){
+  if(q.pendingCaptain===true){
+   q.lastReinforcementRound1083=round;
+   q002CaptainWave(g,caravan,spawns);
+  }
+  return spawns;
+ }
+ const wagons=(q.wagons||[]).filter(w=>!w.rescued&&!w.destroyed&&Number(w.supply)>0);
+ const roster=g.partyHeroes||[];
+ if(!wagons.length||!roster.length)return spawns;
+ q.lastReinforcementRound1083=round;
+ if(roster.length===1&&round%2===0)return spawns;
+ const farthest=roster.map(position).filter(hero=>hero&&g.tiles?.[hero.x+','+hero.y]).map(hero=>({
+  hero,distance:Math.min(...wagons.map(w=>distance(hero.x,hero.y,w.x,w.y))),
+ })).sort((a,b)=>b.distance-a.distance)[0]?.hero;
+ if(!farthest)return spawns;
+ const target=g.tiles[farthest.x+','+farthest.y];
+ if(!q002Spawn(g,target,'Raider',spawns))return spawns;
+ q.reinforcementCount=count+1;
+ if(count===0)q002Spawn(g,caravan,'Archer',spawns);
+ if(count===1)q002Spawn(g,caravan,'Scout',spawns);
+ if(count===2){
+  if(roster.length===4)q002Spawn(g,target,'Raider',spawns);
+  q002CaptainWave(g,caravan,spawns);
+ }
+ return spawns;
+}
 function caravan(g,tileKey,partyCount=2,repair=false){
  const c=g?.campaign,t=g?.tiles?.[tileKey];
  if(!c||c.currentQuest!=='Q002'||c.downtime||c.questStatus?.Q002&&c.questStatus.Q002!=='Available'||t?.id!=='L047')return {changed:false};
@@ -38,10 +113,11 @@ function caravan(g,tileKey,partyCount=2,repair=false){
  const [x,y]=String(tileKey).split(',').map(Number);if(!Number.isInteger(x)||!Number.isInteger(y))return {changed:false};
  q.caravanRevealed=true;q.caravanSetup1067=true;
  q.wagons=[1,2].map(id=>({id,x,y,supply:3,rescued:false,destroyed:false}));
- const extra=Math.max(-1,Math.min(2,Number(partyCount||2)-2)),spawn=[enemy('Raider'),enemy('Raider'),enemy('Scout')];
- if(extra<0)spawn.shift();else for(let i=0;i<extra;i++)spawn.push(enemy('Raider'));
- if(q.pendingCaptain&&!q.captainSpawned){q.pendingCaptain=false;q.captainSpawned=true;spawn.push({type:'Captain',name:'Goblin Captain',hp:10,max:10,armor:2,attack:3,move:1,range:0,behavior:'Guardian',conditions:[]},{type:'Archer',name:'Goblin Archer',hp:5,max:5,armor:0,attack:2,move:1,range:1,behavior:'Ranged',conditions:[]})}
- (t.enemies??=[]).push(...spawn);
+ const spawn=[];
+ for(let i=0;i<(partyCount===1?1:partyCount>=3?3:2);i++)q002Spawn(g,t,'Raider',spawn);
+ q002Spawn(g,t,'Scout',spawn);
+ if(partyCount===4)q002Spawn(g,t,'Archer',spawn);
+ if(q.pendingCaptain===true&&Number(q.reinforcementCount)>=3&&!q.captainSpawned&&!q.captainDefeated)q002CaptainWave(g,t,spawn);
  (g.adventureLog??=[]).unshift('Q002 SETUP: Merchant Caravan revealed — 2 Wagons with 3 Supply each; '+spawn.length+' Enemies placed.');
  return {changed:true,spawned:spawn.length}
 }
@@ -51,5 +127,5 @@ function preserveCaravan(before,next){
  if(!b||!b.wagons?.length){next.campaign.q002=clone(a);return}
  b.caravanSetup1067=true;b.caravanRevealed=true;
 }
-return {ledger,hiddenTrail,caravan,preserveCaravan,cardKey,scope};
+return {ledger,hiddenTrail,caravan,preserveCaravan,q002EndEnemyPhase,q002CaptainInPlay,cardKey,scope};
 });

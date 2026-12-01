@@ -42,12 +42,16 @@ function syncQuest(){
  ensure();const src=by('questObjectivePanel');if(!src)return false;
  by('ascMobileQuestTitle33610').textContent=by('questTitle')?.textContent?.trim()||'Quest';
  by('ascMobileQuestStory33610').textContent=by('questStory')?.textContent?.trim()||'';
- by('ascMobileQuestStatus33610').innerHTML=by('questObjectiveStatus')?.innerHTML||'<div class="muted">No objective status available.</div>';
+ const status=by('ascMobileQuestStatus33610'),wagonHelp=by('q002EscortHelp33627');
+ status.innerHTML=by('questObjectiveStatus')?.innerHTML||'<div class="muted">No objective status available.</div>';
+ if(wagonHelp&&!wagonHelp.hidden){
+  const help=document.createElement('p');help.id='ascMobileQuestWagonHelp33610';help.className='muted';help.textContent=wagonHelp.textContent;status.append(help);
+ }
  const actionSrc=document.createElement('div');
  [...src.children].forEach(ch=>{if(ch.matches?.('div')&&ch.querySelector?.('button')&&ch.id!=='questTransition')actionSrc.appendChild(ch.cloneNode(true))});
  // Proxy against originals, not clones.
  const originals=[...src.querySelectorAll(':scope > div button')].filter(o=>!o.closest('#questTransition'));
- const ad=by('ascMobileQuestActions33610');ad.innerHTML='';originals.forEach((o,i)=>{let cs=getComputedStyle(o);if(o.hidden||o.classList.contains('hidden')||cs.display==='none'||cs.visibility==='hidden')return;let b=document.createElement('button');b.textContent=(o.textContent||`Action ${i+1}`).trim();b.disabled=!!o.disabled;if(o.classList.contains('primary'))b.classList.add('primary');b.onclick=()=>{if(!o.disabled)o.click();setTimeout(syncQuest,80)};ad.appendChild(b)});
+ const ad=by('ascMobileQuestActions33610');ad.innerHTML='';originals.forEach((o,i)=>{let cs=getComputedStyle(o);if(o.hidden||o.classList.contains('hidden')||cs.display==='none'||cs.visibility==='hidden')return;let b=document.createElement('button');b.textContent=(o.textContent||`Action ${i+1}`).trim();b.disabled=!!o.disabled;if(o.classList.contains('primary'))b.classList.add('primary');if(o.id==='q002MoveWagon'&&wagonHelp&&!wagonHelp.hidden)b.setAttribute('aria-describedby','ascMobileQuestWagonHelp33610');b.onclick=()=>{if(!o.disabled)o.click();setTimeout(syncQuest,80)};ad.appendChild(b)});
  const tr=by('questTransition'), out=by('ascMobileQuestTransition33610'), card=by('ascMobileQuestTransitionCard33610');
  const txt=(tr?.textContent||'').replace(/\s+/g,' ').trim();
  if(txt){

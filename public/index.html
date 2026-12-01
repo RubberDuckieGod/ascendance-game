@@ -2806,7 +2806,7 @@ function q002SetupCaravan(t,x,y){
  if(q.pendingCaptain&&!q.captainSpawned){q.pendingCaptain=false;q.captainSpawned=true;t.enemies.push(enemy('Captain'),enemy('Archer'));log('Q002 REINFORCEMENTS: pending Goblin Captain + 1 Goblin Archer enter play at Merchant Caravan.')}
  checkQ002Objective()
 }
-function q002CaptainAlive(){return Object.values(g.tiles||{}).some(t=>(t.enemies||[]).some(e=>e.hp>0&&e.type==='Captain'))}
+function q002CaptainAlive(){return window.ascHotfix1067?.q002CaptainInPlay?.(g)??Object.values(g.tiles||{}).some(t=>(t.enemies||[]).some(e=>e.hp>0&&e.type==='Captain'))}
 function q002RefreshCaptain(){let q=q002State();if(q.captainSpawned&&!q002CaptainAlive()&&!q.captainDefeated){q.captainDefeated=true;if(!q.strongboxKeyClaimed){q.strongboxKeyClaimed=true;if(!g.partyQuestItems.includes('LT119'))g.partyQuestItems.push('LT119');log('Q002 QUEST ITEM: Goblin Captain defeated — gain LT119 Merchant Strongbox Key.')}}}
 function q002MoveWagon(){
  if(!q002Active())return;let hero=controlledHero(),p=heroPos(hero),q=q002State(),wagons=q002WagonHere(p.x,p.y);
@@ -2828,31 +2828,23 @@ function q002OpenStrongbox(){
  spendHeroActions(hero,1);g.partyQuestItems=g.partyQuestItems.filter(id=>id!=='LT119');q.strongboxOpened=true;drawLootForHero(hero,{tags:['Merchant','Caravan']});log(`Q002: ${hero} spends 1 Action, returns LT119 to the Loot Deck, and opens the Merchant Strongbox.`);render();mpScheduleState()
 }
 function q002EnemyWagonRaid(en,p){
- if(!q002Active())return false;let q=q002State(),wagons=q002WagonHere(p.x,p.y);if(!wagons.length)return false;
- let heroPresent=partyHeroes().some(h=>!heroDefeated(h)&&heroPos(h).x===p.x&&heroPos(h).y===p.y);if(heroPresent)return false;
- let w=wagons[0];w.supply=Math.max(0,w.supply-1);log(`Q002 — UNATTENDED WAGON: ${en.name} removes 1 Supply from Wagon ${w.id}. ${w.supply} Supply remain.`);if(w.supply<=0){
- w.destroyed=true;
- log(`Q002: Wagon ${w.id} is destroyed.`);
- // 3.25.51: Victory requires rescuing both Wagons. Once either Wagon is destroyed,
- // that victory condition is permanently impossible, so resolve the Quest immediately.
- if(!q.resolved){
-   q.resolved=true;
-   log(`Q002 FAILED: Wagon ${w.id} was destroyed. Both Wagons can no longer be rescued.`);
-   resolveQuestAttempt('Failed');
-   return true;
+ if(!q002Active())return false;
+ const reference=enemyReference1071(en).data;
+ const wagon=window.ascLocationQuestRules33627.raidQ002WagonAtStart(g,key(p.x,p.y),en.traits?.length?en.traits:reference.traits);
+ if(!wagon)return false;
+ log(`Q002 — UNATTENDED WAGON: ${en.name} removes 1 Supply from Wagon ${wagon.id}. ${wagon.supply} Supply remain.`);
+ if(wagon.destroyed)log(`Q002: Wagon ${wagon.id} is destroyed.`);
+ checkQ002Objective();return true;
+}
+function q002EndEnemyPhase(){
+ if(!q002Active())return;
+ checkQ002Objective();
+ const spawned=window.ascHotfix1067?.q002EndEnemyPhase?.(g,h=>heroDefeated(h)?null:heroPos(h),distance)||[];
+ for(const {tile,enemy:en} of spawned){
+   log(`Q002 REINFORCEMENTS: ${en.name} enters ${tile.name}.`);
+   window.ascSnare33622?.entry(en,tile,'Q002 reinforcement enters');
  }
-}
-checkQ002Objective();return true
-}
-function q002FarthestHeroFromWagon(){
- let active=(q002State().wagons||[]).filter(w=>!w.rescued&&!w.destroyed),heroes=partyHeroes().filter(h=>!heroDefeated(h)).map(h=>({name:h,...heroPos(h),hp:h==='Aldric'?g.hp:h==='Lyra'?g.lyra.hp:g.seraphine.hp}));if(!heroes.length)return null;
- if(!active.length)return heroes[0];let score=h=>Math.min(...active.map(w=>distance(h.x,h.y,w.x,w.y)));return heroes.sort((a,b)=>score(b)-score(a))[0]
-}
-function q002EndWorldPhase(){
- if(!q002Active())return;let q=q002State();q002RefreshCaptain();if(q.captainSpawned)return;
- let h=q002FarthestHeroFromWagon();if(!h)return;let t=g.tiles[key(h.x,h.y)];t.enemies=t.enemies||[];t.enemies.push(enemy('Raider'));q.reinforcementCount=(q.reinforcementCount||0)+1;log(`Q002 REINFORCEMENTS ${q.reinforcementCount}: spawn 1 Goblin Raider at ${t.name}, the Location of the Hero farthest from an active Wagon.`);
- let c=q002CaravanEntry();if(q.reinforcementCount===1&&c){c.t.enemies.push(enemy('Archer'));log('Q002 REINFORCEMENTS: spawn 1 Goblin Archer at Merchant Caravan.')}else if(q.reinforcementCount===2&&c){c.t.enemies.push(enemy('Scout'));log('Q002 REINFORCEMENTS: spawn 1 Goblin Scout at Merchant Caravan.')}else if(q.reinforcementCount===3){if(c){q.captainSpawned=true;c.t.enemies.push(enemy('Captain'),enemy('Archer'));log('Q002 REINFORCEMENTS: spawn Goblin Captain + 1 Goblin Archer at Merchant Caravan. Reinforcements stop.')}else{q.pendingCaptain=true;log('Q002 REINFORCEMENTS: Captain wave is pending until Merchant Caravan is revealed.')}}
- checkQ002Objective()
+ checkQ002Objective();
 }
 function checkQ002Objective(){
  if(!q002Active())return;let q=q002State();q002RefreshCaptain();if(partyAllDefeated()){q.resolved=true;log('Q002 FAILED: all Heroes are defeated.');resolveQuestAttempt('Failed');return}
@@ -2928,7 +2920,7 @@ function renderQuestObjective(){
  }
  if(qid==='Q002'){
   let q=q002State(),active=q002Active(),wag=q.wagons||[],rescued=wag.filter(w=>w.rescued).length,destroyed=wag.filter(w=>w.destroyed).length,supply=wag.filter(w=>w.rescued).reduce((n,w)=>n+w.supply,0);$('#questTitle').textContent='Q002 — Rescue the Merchant Caravan';$('#questStory').textContent='Recover the missing merchant caravan before its cargo is lost to the enemy.';
-  box.innerHTML=`<b>Objectives</b><br>Merchant Caravan: ${q.caravanRevealed?'Revealed':'Not Revealed'}<br>Wagons: ${rescued}/2 Rescued · ${destroyed} Destroyed<br>Supply delivered: ${supply}/4<br>Reinforcement wave: ${q.reinforcementCount||0}/3<br>Goblin Captain: ${q.captainDefeated?'Defeated':q.captainSpawned?'In Play':'Not Yet In Play'}<br>Manifest: ${q.manifestClaimed?'Claimed':'Not Claimed'} · Strongbox: ${q.strongboxOpened?'Opened':q.strongboxKeyClaimed?'Key Acquired':'Locked'}<br><span class="muted">Win: rescue both Wagons and deliver at least 4 total Supply. Lose: a Wagon is destroyed (victory becomes impossible) or all Heroes are defeated.</span>`;
+  box.innerHTML=`<b>Objectives</b><br>Merchant Caravan: ${q.caravanRevealed?'Revealed':'Not Revealed'}<br>Wagons: ${rescued}/2 Rescued · ${destroyed} Destroyed<br>Supply delivered: ${supply}/4<br>Reinforcement wave: ${Math.max(0,Math.min(3,Number(q.reinforcementCount)||0))}/3${q.captainSpawned?' · Complete':''}<br>Goblin Captain: ${q.captainDefeated?'Defeated':q.captainSpawned?'In Play':'Not Yet In Play'}<br>Manifest: ${q.manifestClaimed?'Claimed':'Not Claimed'} · Strongbox: ${q.strongboxOpened?'Opened':q.strongboxKeyClaimed?'Key Acquired':'Locked'}<br><span class="muted">Win: rescue both Wagons and deliver at least 4 total Supply. Lose: both Wagons are destroyed or all Heroes are defeated.</span>`;
   beacon.style.display='none';fire.style.display='none';vill.style.display='none';wagon.style.display='';strongbox.style.display='';wagon.disabled=!active;strongbox.disabled=!active||!q.strongboxKeyClaimed||q.strongboxOpened;ret.disabled=!active;return
  }
  if(QUEST_RUNTIME_DATA[qid]){let d=QUEST_RUNTIME_DATA[qid],q=genericQuestState();$('#questTitle').textContent=`${qid} — ${d.name}`;$('#questStory').textContent=d.story;let details='';if(qid==='Q004')details=`Trail Markers: ${q.counters.trails||0}`;if(qid==='Q005')details=`Supply Crates remaining: ${q.counters.crates??'Not revealed'}`;if(qid==='Q006')details=`Prisoners: ${q.counters.rescued||0} rescued · ${q.counters.executed||0} executed`;if(qid==='Q007')details=`Supply Wagons destroyed: ${q.counters.destroyed||0}/3`;if(qid==='Q008')details=`Stonebrook Wall: ${q.counters.wall??6}/6 · Siege Engines placed: ${q.counters.engines||0}/2`;if(qid==='Q009')details=`Execution Track: ${q.counters.execution??5}/5 · Roland: ${q.flags.rolandFreed?'Freed':'Captive'}`;if(qid==='Q011')details=`Reinforcement Tokens resolved: ${q.counters.reinforce||0}/3`;box.innerHTML=`<b>Objectives</b><br>${details?details+'<br>':''}<span class="muted">Win: ${d.win}<br>Lose: ${d.lose}</span>${d.blocker?`<br><span class="bad"><b>Source blocker:</b> ${d.blocker}</span>`:''}<div style="margin-top:8px"><button class="primary" onclick="genericQuestAction('primary')">Quest Interaction · 1 Action</button></div>`;beacon.style.display='none';fire.style.display='none';vill.style.display='none';wagon.style.display='none';strongbox.style.display='none';ret.disabled=!!d.blocker||q.resolved;return}
@@ -3733,43 +3725,8 @@ async function endTurn(){
   if(statusStart33627.standing){log(`${en.name} spends its Action to Stand.`);continue}
   if(statusStart33627.stunned){log(`${en.name} is Stunned and cannot activate.`);continue}
   if(window.ascEnemyRuntime1074?.ready()&&ascEnemyRuntime1074.handles(en))await ascEnemyRuntime1074.begin(en);else enemyStartActivation322(en,p);
-  if(q002EnemyWagonRaid(en,p)){render();await new Promise(r=>setTimeout(r,150));continue}
+  if(q002EnemyWagonRaid(en,p)&&questResolutionEpoch3283!==roundEpoch3283)return;
   if(q001GoblinAttacksVillager(en,p)){if(questResolutionEpoch3283!==roundEpoch3283)return;render();await new Promise(r=>setTimeout(r,150));if(questResolutionEpoch3283!==roundEpoch3283)return;continue}
-  // 3.25.59 Q002: Goblins prioritize active Wagons before Heroes.
-  let wagonTarget=null;
-  if(q002Active()){
-    let ws=(q002State().wagons||[]).filter(w=>!w.rescued&&!w.destroyed);
-    if(ws.length){
-      ws.sort((a,b)=>distance(p.x,p.y,a.x,a.y)-distance(p.x,p.y,b.x,b.y)||a.id-b.id);
-      wagonTarget=ws[0];
-      log(`${en.name} prioritizes Wagon ${wagonTarget.id} (${wagonTarget.supply}/4 Supply).`);
-    }
-  }
-  if(wagonTarget){
-    let m=Math.max(0,en.move-q003EnemyMovePenalty(en)-((en.locationMovePenaltyRound===g.round)?(en.locationMovePenalty||0):0)-(hasCond(en,'Slowed')?1:0));
-    let wd=distance(p.x,p.y,wagonTarget.x,wagonTarget.y);
-    if(enemyEngagedAt(p.x,p.y)&&wd>0){log(`${en.name} is Engaged at ${p.t.name} and cannot voluntarily leave to pursue Wagon ${wagonTarget.id}.`);m=0}
-    while(m>0&&wd>0){
-      if(enemyEngagedAt(p.x,p.y)||hasCond(en,'Rooted'))break;
-      let cost=isDifficult(p.t)?2:1;if(m<cost)break;
-      let n=neighbors(p.x,p.y).sort((a,b)=>distance(a.x,a.y,wagonTarget.x,wagonTarget.y)-distance(b.x,b.y,wagonTarget.x,wagonTarget.y))[0];if(!n)break;
-      m-=cost;p.t.enemies=(p.t.enemies||[]).filter(x=>x!==en);g.tiles[key(n.x,n.y)].enemies=g.tiles[key(n.x,n.y)].enemies||[];g.tiles[key(n.x,n.y)].enemies.push(en);p=findE(en);wd=distance(p.x,p.y,wagonTarget.x,wagonTarget.y);log(`${en.name} moves toward Wagon ${wagonTarget.id} to ${p.t.name}.`);
-      await extraEnemyEntryReactionWindow(en,p);if(en.hp<=0)break;
-      if(p.t.caltrops>0){p.t.caltrops--;en.hp=Math.max(0,en.hp-1);m=0;log(`CALTROPS: ${en.name} suffers 1 damage and ends its movement entering ${p.t.name}.`)}
-      if(p.t.traps>0){p.t.traps--;addCond(en,'Rooted');en.rootedUntilActivation33627=true;m=0;log(`HUNTING TRAP: ${en.name} gains Rooted until end of its activation entering ${p.t.name}.`)}
-      if(en.hp<=0)break;
-    }
-    if(en.hp<=0){let ep=findE(en);if(ep)ep.t.enemies=ep.t.enemies.filter(x=>x!==en);continue}
-    if(wd===0){
-      // Existing Q002 raid rule decides whether the Wagon is unattended.
-      if(q002EnemyWagonRaid(en,p)){render();await new Promise(r=>setTimeout(r,150));continue}
-      // A Hero is guarding the Wagon: Goblin has reached its priority objective, then fights the guard.
-      log(`${en.name} reaches Wagon ${wagonTarget.id}, but a Hero is guarding it.`);
-    }else{
-      // Servants can intercept pursuit; printed raids at the actual objective retain priority.
-      if(!window.ascBattlefieldSupport1071.engaged(g,p.x,p.y)){render();await new Promise(r=>setTimeout(r,150));continue;}
-    }
-  }
   if(window.ascEnemyRuntime1074?.ready()&&ascEnemyRuntime1074.handles(en)){await ascEnemyRuntime1074.activate(en,{started:true,statusAlreadyStarted:true});continue}
   let target=window.ascBattlefieldSupport1071.target(g,p.x,p.y)||chooseEnemyTarget(en,p.x,p.y);if(!target)continue;log(`${en.name} selects ${target.name} as its target.`);
   let effectiveEnemyRange=en.range+q003EnemyRange(en),d=distance(p.x,p.y,target.x,target.y),m=Math.max(0,en.move-q003EnemyMovePenalty(en)-((en.locationMovePenaltyRound===g.round)?(en.locationMovePenalty||0):0)-(hasCond(en,'Slowed')?1:0));
@@ -3854,7 +3811,7 @@ async function endTurn(){
   }finally{if(questResolutionEpoch3283===roundEpoch3283){if(window.ascEnemyRuntime1074?.ready())await ascEnemyRuntime1074.finish(en);window.ascStatus33627.enemyEnd(en,p)}render()}
  }
  if(window.ascEnemyRuntime1074?.ready())await ascEnemyRuntime1074.phaseEnd();
- checkQ001Objective();if(questResolutionEpoch3283!==roundEpoch3283)return;q001EndWorldPhase();if(questResolutionEpoch3283!==roundEpoch3283)return;checkQ002Objective();if(questResolutionEpoch3283!==roundEpoch3283)return;q002EndWorldPhase();if(questResolutionEpoch3283!==roundEpoch3283)return;checkQ003Objective();if(questResolutionEpoch3283!==roundEpoch3283)return;q003EndWorldPhase();if(questResolutionEpoch3283!==roundEpoch3283)return;genericQuestEndWorldPhase();if(questResolutionEpoch3283!==roundEpoch3283)return;
+ q002EndEnemyPhase();if(questResolutionEpoch3283!==roundEpoch3283)return;checkQ001Objective();if(questResolutionEpoch3283!==roundEpoch3283)return;q001EndWorldPhase();if(questResolutionEpoch3283!==roundEpoch3283)return;checkQ003Objective();if(questResolutionEpoch3283!==roundEpoch3283)return;q003EndWorldPhase();if(questResolutionEpoch3283!==roundEpoch3283)return;genericQuestEndWorldPhase();if(questResolutionEpoch3283!==roundEpoch3283)return;
  if(partyAllDefeated()){if(typeof window.victoryExplorationActive3352==='function'&&window.victoryExplorationActive3352()){log('VICTORY EXPLORATION ENDS: all participating Heroes are at 0 Health. The completed Quest remains Completed; normal Hero death/replacement rules apply.');g.phase='End Phase';try{if(typeof proceedAfterQuest32920==='function')proceedAfterQuest32920();else if(g.campaign)g.campaign.downtime=true}catch(_){if(g.campaign)g.campaign.downtime=true}}else g.phase='Defeat'}else{g.phase='End Phase';render();log('END PHASE: unused Hero Actions are lost.');if(isPartyHero('Aldric'))g.actions=0;if(isPartyHero('Lyra'))g.lyra.actions=0;if(isPartyHero('Seraphine'))g.seraphine.actions=0;for(const h of partyHeroes())if(isRuntimeHero(h))runtimeHeroState(h).actions=0;render();g.round++;g.phase='Hero Phase';let perHeroStart33621=(typeof mpMode!=='undefined'&&mpMode==='remote'&&typeof mpConnected==='function'&&mpConnected());if(isPartyHero('Aldric'))g.actions=perHeroStart33621?0:3;if(isPartyHero('Lyra'))g.lyra.actions=perHeroStart33621?0:3;if(isPartyHero('Seraphine'))g.seraphine.actions=perHeroStart33621?0:3;g.lyra.opportunistUsedThisTurn=false;g.lyra.difficultPrepared=false;g.lyra.travelersCharmUsed=false;g.activeHero=(partyHeroes()[0]||g.activeHero||'Aldric');g.armorBuff=0;g.holdLine=false;g.unyielding=false;g.lastBastion=false;if(g.rallyInspiredGranted?.Seraphine)removeHeroCondition('Seraphine','Inspired');g.rallyInspiredGranted={};g.inspired=false;if(g.holdFastInspiredGranted?.Seraphine)removeHeroCondition('Seraphine','Inspired');g.holdFast=false;g.holdFastHeroes=[];g.holdFastMoveProtected={};g.holdFastInspiredGranted={};g.shieldEscort=false;g.lyra.inspired=false;g.lyra.vanishUntargetable=false;g.shadowSignal=false;g.shadowSignalDefeatDrawUsed=false;if(g.seraphine.inspiredGranted?.Seraphine)removeHeroCondition('Seraphine','Inspired');g.seraphine.inspiredGranted={};g.seraphine.attackedSinceTurn=false;g.seraphine.difficultPrepared=false;g.seraphine.blessedAttack=0;g.divineBlessing_Aldric=0;g.divineBlessing_Lyra=0;if(!perHeroStart33621){if(isPartyHero('Aldric'))drawHeroCards(2);if(isPartyHero('Lyra'))drawLyraCards(2);if(isPartyHero('Seraphine'))drawSeraphineCards(2)}for(const h of partyHeroes()){if(isRuntimeHero(h)){let s=runtimeHeroState(h);s.actions=perHeroStart33621?0:3;s.difficultPrepared=false;if(!perHeroStart33621)drawHeroRuntimeCards(h,2)}}let ph=partyHeroes().join(', ');if(perHeroStart33621)log(`Round ${g.round} begins. Choose activation order; each Hero draws and gains 3 Actions when their own turn starts.`);else{log(`DRAW STEP: ${ph} draw 2 cards each.`);log(`Round ${g.round} begins. ${ph} gain 3 Actions each.`)}}render()
 }
 // 3.14.3 — full Hero-card implementation audit
@@ -6645,20 +6602,6 @@ function snareSpawn3267(en,t,label){
  log(`SET SNARE — ${label||'Enemy entry'}: ${en.name} suffers 2 damage and gains Rooted. Snare removed.`);
  if(en.hp<=0){t.enemies=(t.enemies||[]).filter(x=>x!==en);if(typeof recordKill32521==='function')recordKill32521('Rowan',en,'Set Snare');if(typeof q001AfterEnemyDefeat==='function')q001AfterEnemyDefeat()}
 }
-// Q002 reinforcements are "spawned at" a Location and historically bypassed enemy-entry hooks.
-// Apply Set Snare immediately to newly spawned Q002 enemies.
-const q2end3267=q002EndWorldPhase;
-q002EndWorldPhase=function(){
- const before=new Map();
- for(const [k,t] of Object.entries(g.tiles||{}))before.set(k,new Set(t.enemies||[]));
- const r=q2end3267.apply(this,arguments);
- for(const [k,t] of Object.entries(g.tiles||{})){
-   const old=before.get(k)||new Set();
-   for(const en of (t.enemies||[]))if(!old.has(en))snareSpawn3267(en,t,'Q002 reinforcement enters');
- }
- repairQ002Required3267();
- return r;
-};
 // Generic encounter spawn also counts as entering a Location for Hero Snare.
 const spawn3267=spawn;
 spawn=function(type,origin=null){
