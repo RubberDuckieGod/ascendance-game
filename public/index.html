@@ -62,6 +62,12 @@ button.primary{background:var(--accent);color:#111}button:disabled{opacity:.38;c
 .lobbyField{display:grid;gap:5px}
 .lobbyField label{font-size:12px;color:var(--muted);font-weight:700}
 .lobbyField input,.lobbyField select{width:100%;background:#202733;color:var(--text);border:1px solid var(--line);border-radius:8px;padding:10px}
+.lobbyField .masterworks-playtest{display:flex;align-items:center;gap:6px;cursor:pointer}
+#lobbyMasterworks1061{width:auto!important;height:auto!important;flex:none;margin:0}
+@media (max-width:760px), (max-height:500px) and (max-width:950px){
+ #gameLobby #lobbyNew .lobbyField .masterworks-playtest{display:block;box-sizing:border-box;width:100%;min-width:0;max-width:100%;white-space:normal;overflow-wrap:anywhere}
+ #gameLobby #lobbyNew .masterworks-playtest #lobbyMasterworks1061{display:inline-block;width:auto!important;height:auto!important;vertical-align:middle;margin:0 6px 0 0}
+}
 .lobbyActions{display:flex;gap:10px;justify-content:flex-end;margin-top:16px}
 .lobbyNote{font-size:12px;color:var(--muted);line-height:1.45;margin-top:10px}
 @media(max-width:650px){.lobbyMenu,.lobbyRow{grid-template-columns:1fr}.lobbyTitle{font-size:30px}}
@@ -863,7 +869,7 @@ button:active:not(:disabled){transform:translateY(1px)}
 <div class="lobbyField"><label>Campaign Name</label><input id="lobbyCampaignName32537" maxlength="48" placeholder="e.g. Friday Night Campaign"/></div>
 </div>
 <div class="lobbyRow">
-<div class="lobbyField"><label>Play Mode</label><select id="lobbyNewMode"><option value="solo">Solo / Local</option><option value="remote">Remote Multiplayer</option></select></div>
+<div class="lobbyField"><label for="lobbyNewMode">Play Mode</label><select id="lobbyNewMode"><option value="solo">Solo / Local</option><option value="remote">Remote Multiplayer</option></select><label class="masterworks-playtest"><input id="lobbyMasterworks1061" type="checkbox"/> Masterworks &amp; Downtime playtest</label></div>
 <div class="lobbyField"><label>Room Code (multiplayer only)</label><input id="lobbyNewRoom" maxlength="64" placeholder="e.g. WATCHTOWER"/></div>
 </div>
 <div class="lobbyNote">3.0 keeps Q003 as the proven scenario while the scenario-data system is built next. Starting a new game uses the existing 2.9.0 game initialization and networking foundation.</div>
@@ -2460,7 +2466,9 @@ function mpFinishConnect(){
    mpJoinReady=false;
    if(mpFreshNewGame32529){
      mpSetStatus(`Connected · ${mpRole} · creating fresh room state`);
-     mpSend('NEW_GAME_JOIN',serializableGameState());
+     const seed=serializableGameState();
+     if(window.ascMasterworksDowntimeCapability1061?.enabled(g))seed.masterworksDowntime1061=true;
+     mpSend('NEW_GAME_JOIN',seed);
      mpFreshNewGame32529=false;
    }else{
      mpSetStatus(`2.8.7 · Connected · ${mpRole} · requesting saved state`);
@@ -3104,6 +3112,9 @@ function lobbyBeginNew(){
    : 'CMP-'+Date.now().toString(36).toUpperCase()+'-'+Math.random().toString(36).slice(2,10).toUpperCase();
  g.campaign.name32537=(lobbyEl('lobbyCampaignName32537')?.value||'').trim()||`Campaign ${new Date().toLocaleDateString()}`;
  g.campaign.createdAt32537=new Date().toISOString();
+ if(lobbyEl('lobbyMasterworks1061')?.checked&&!window.ascMasterworksDowntimeCapability1061?.activateFresh(g)){
+   alert('Masterworks & Downtime requires a fresh campaign.');return;
+ }
  if(mode!=='remote')g.activeHero=hero;
  lobbySetMultiplayerControls(mode==='remote'?'remote':'local',room,hero);
  render();
@@ -4656,13 +4667,16 @@ function professionButtons3252(hero,type){return CORE_PROFESSIONS_325.map(p=>`<b
 function renderDowntimeActivities3252(){
  let el=$('#downtimeActivityStatus');if(!el||!g)return;ensureProfessionState325();ensureDowntimeActivities3252();
  if(!campaignDowntimeActive()){el.innerHTML='<div class="craftNo">Downtime Activities are only available between Quests.</div>';return}
- let earned=downtimeEarned3252();
+ let earned=downtimeEarned3252(),masterworks=window.ascDowntime33622?.preparationEnabled()===true;
  let html=!earned?'<div class="craftNo">Downtime Activities are only available between Quest attempts.</div>':'<div class="craftOk">Downtime after a Quest attempt: each Hero may choose one activity.</div>';
  html+='<div style="display:grid;gap:10px;margin-top:10px">';
  for(const h of partyHeroes()){
    let c=downtimeChoice3252(h);html+=`<div class="invCard"><b>${heroDisplayName(h)}</b>`;
    if(c){html+=`<div class="craftReq">Chosen: <b>${c.type}</b>${c.profession?` · ${c.profession}`:''}${c.gained?` · Gained ${c.gained.join(', ')}`:''}</div>`}
-   else if(earned){html+=`<div class="craftReq">Choose one:</div><div class="invActions"><button onclick="chooseDowntimeActivity3252('${h}','Craft')">Craft</button><button onclick="chooseDowntimeActivity3252('${h}','Work')">Work · +${DOWNTIME_WORK_GOLD_3252} Gold</button></div><div class="craftReq"><b>Gather:</b> gain 2 random materials from recipes in a profession at or below your current Tier.</div><div class="invActions">${professionButtons3252(h,'Gather')}</div><div class="craftReq"><b>Research:</b> prepare up to ${DOWNTIME_RESEARCH_DISCOUNT_3252} Gold off your next craft in that profession.</div><div class="invActions">${professionButtons3252(h,'Research')}</div>`}
+   else if(earned){
+    html+=`<div class="craftReq">Choose one:</div><div class="invActions"><button onclick="chooseDowntimeActivity3252('${h}','Craft')">Craft</button><button onclick="chooseDowntimeActivity3252('${h}','Work')">Work · +${DOWNTIME_WORK_GOLD_3252} Gold</button></div>`;
+    if(!masterworks)html+=`<div class="craftReq"><b>Gather:</b> gain 2 random materials from recipes in a profession at or below your current Tier.</div><div class="invActions">${professionButtons3252(h,'Gather')}</div><div class="craftReq"><b>Research:</b> prepare up to ${DOWNTIME_RESEARCH_DISCOUNT_3252} Gold off your next craft in that profession.</div><div class="invActions">${professionButtons3252(h,'Research')}</div>`;
+   }
    html+='</div>';
  }
  html+='</div><div class="muted" style="margin-top:10px">Hero XP is never gained from Downtime. Profession advancement still requires successful crafting at the Hero\'s current profession Tier.</div>';el.innerHTML=html;
@@ -8736,7 +8750,9 @@ window.portraitFallback32910=window.portraitFallback32910||function(img,h){
    // Preserve campaign identity, but never preserve the stale pre-lobby quest board/setup snapshot.
    if(oldCampaign){for(const k of ['name32537','instanceId32537','createdAt32537'])if(oldCampaign[k]!=null)g.campaign[k]=oldCampaign[k]}
    if(window.ascMasterworksDowntimeCapability1061?.enabled({campaign:oldCampaign}))window.ascMasterworksDowntimeCapability1061.preserve({campaign:oldCampaign},g);
-   g.partyHeroes=[...heroes];g.initialPartyRoster32760=[...heroes];g.campaignRoster32534=[...heroes];g.campaign.roster=[...heroes];g.adventureStarted32723=true;
+   g.partyHeroes=[...heroes];g.initialPartyRoster32760=[...heroes];g.campaignRoster32534=[...heroes];g.campaign.roster=[...heroes];
+   // The marked opening board is fresh until the room accepts Start Adventure.
+   g.adventureStarted32723=window.ascMasterworksDowntimeCapability1061?.enabled(g)!==true;
    log(`AUTHORITATIVE START 3.29.19: ${heroes.join(', ')} initialized before ${qid} snapshot.`);
    const authoritativeGame=serializableGameState();
    if(btn)btn.disabled=true;if(msg)msg.textContent='Starting adventure…';
@@ -9841,6 +9857,14 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
 <script src="first-visit-catalog-v1061.js"></script>
 <script src="first-visit-rules-v1061.js"></script>
 <script src="first-visit-runtime-v1061.js"></script>
+<script src="masterworks-catalog-1061.js"></script>
+<script src="masterworks-downtime-rules-1061.js"></script>
+<script src="masterworks-research-1061.js"></script>
+<script src="masterworks-salvage-1061.js"></script>
+<script src="masterworks-remembrance-1061.js"></script>
+<script src="masterworks-remembrance-runtime-1061.js"></script>
+<script src="party-stash-allocation-1061.js"></script>
+<script src="party-stash-runtime-1061.js"></script>
 <script src="/encounter-effects-v1070.js?v=1070"></script>
 <script src="/encounter-effects-runtime-v1070.js?v=1070"></script>
 <script src="/battlefield-support-runtime-v1071.js?v=1071"></script>

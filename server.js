@@ -1074,7 +1074,10 @@ function rememberResource3310(r,id){ensureResourceStore3310(r);if(id)r.processed
 // ownership does not apply between Quests; the connected Hero still owns the choice.
 function downtimePublic33622(r){
  const game=gameFromRoom3300(r),downtime=downtime33622.state(game);
- if(masterworksDowntimeCapability1061.enabled(game))downtime.preparation=masterworksPreparation1061.state(game);
+ if(masterworksDowntimeCapability1061.enabled(game)){
+  downtime.preparation=masterworksPreparation1061.state(game);
+  downtime.knownBlueprints=Array.isArray(game.campaign.knownBlueprints)?clone3301(game.campaign.knownBlueprints):[];
+ }
  return {downtime,resource:resourcePublic3310(r)};
 }
 const preparationFields1061=[masterworksPreparation1061.preparationKey,'serviceAccess','knownBlueprints'];

@@ -228,6 +228,7 @@
     if(document.getElementById('audioStyle33617'))return;const st=document.createElement('style');st.id='audioStyle33617';st.textContent=[
       '#audioBtn33617,#audioMenuBtn33617{white-space:nowrap}',
       '#audioMenuBtn33617{position:fixed;z-index:2147480000;right:max(16px,env(safe-area-inset-right));bottom:max(16px,env(safe-area-inset-bottom));min-height:44px;border:1px solid #987b4e;border-radius:9px;background:#1b211f;color:#edd8ae;box-shadow:0 4px 20px #0009;padding:10px 16px;font-weight:600}',
+      '#frontMain32714 .frontProfile32714 > #audioMenuBtn33617{position:static;box-shadow:none}',
       '#audioMenuBtn33617[hidden],#audioBtn33617[hidden]{display:none!important}',
       '#audioOverlay33617{box-sizing:border-box;color:#ede5d3;background:#171d1d;border:1px solid #987b4e;border-radius:14px;padding:0;box-shadow:0 20px 80px #000b;width:min(560px,calc(100% - 24px));max-width:calc(100% - 24px);max-height:calc(var(--asc-visual-vh,100dvh) - 24px - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px));overflow:auto;overscroll-behavior:contain;z-index:2147481000}',
       '#audioOverlay33617::backdrop{background:rgba(5,7,8,.83)}.audioPanel33617{padding:20px}.audioHead33617{display:flex;justify-content:space-between;align-items:center;gap:10px}',
@@ -239,7 +240,9 @@
   function dockMenuSound(){
     const b=document.getElementById('audioMenuBtn33617');if(!b)return;
     const phone=matchMedia('(max-width:760px), (orientation:landscape) and (max-height:500px) and (max-width:950px)').matches,main=document.getElementById('frontMain32714');
-    const target=phone?(main&&!main.classList.contains('hidden')?main.querySelector('.frontProfile32714'):document.getElementById('playerLogin32714')):document.body;
+    const setup=document.getElementById('lobbyNew');
+    const setupVisible=setup&&!setup.classList.contains('hidden');
+    const target=phone||setupVisible?(main&&!main.classList.contains('hidden')?main.querySelector('.frontProfile32714'):document.getElementById('playerLogin32714')):document.body;
     if(target&&b.parentElement!==target)target.appendChild(b);
   }
   function syncButtons(){
@@ -285,7 +288,7 @@
   }
   function boot(){
     injectStyle();installButtons();installClicks();wrapLog();
-    const menu=document.getElementById('gameLobby');if(menu&&menu!==observedMenu&&typeof MutationObserver==='function'){menuObserver?.disconnect();observedMenu=menu;menuObserver=new MutationObserver(()=>{syncButtons();void updateScene()});menuObserver.observe(menu,{attributes:true,attributeFilter:['class','style','hidden']})}
+    const menu=document.getElementById('gameLobby');if(menu&&menu!==observedMenu&&typeof MutationObserver==='function'){menuObserver?.disconnect();observedMenu=menu;menuObserver=new MutationObserver(()=>{syncButtons();void updateScene()});const watch={attributes:true,attributeFilter:['class','style','hidden']};menuObserver.observe(menu,watch);const setup=document.getElementById('lobbyNew');if(setup)menuObserver.observe(setup,watch)}
     if(!regionTimer)regionTimer=setInterval(()=>{wrapLog();syncButtons();if(cinematicActive&&(!activeVideo||!activeVideo.isConnected)){cinematicActive=false;detachCinematic();syncGains()}if(mediaMode||ctx?.state==='running')void updateScene();syncNowPlaying()},1100);
     if(ctx?.state==='running')void updateScene()
   }
