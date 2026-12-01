@@ -108,7 +108,7 @@ function prepareRoyalTomb(){
 test('Quest transition: Q020 opens the authored Royal Tomb in solo and a shared room',async({browser})=>{
  test.setTimeout(90000);
  const soloContext=await browser.newContext();
- const connected=await room(browser,2,{fromDisk:true,prepare:prepareRoyalTomb});
+ const connected=await room(browser,2,{fromDisk:true,orderedJoin:true,prepare:prepareRoyalTomb});
  try{
   const solo=await soloContext.newPage();await open(solo);
   await solo.evaluate(source=>{init('Q001',['Rowan','Lyra']);(0,eval)('('+source+')')();lobbyClose();render()},prepareRoyalTomb.toString());
@@ -116,9 +116,18 @@ test('Quest transition: Q020 opens the authored Royal Tomb in solo and a shared 
    enemies:[{id:'E044',hp:18,armor:3,conditions:[]}]};
   const snapshot=page=>page.evaluate(()=>({quest:g.campaign.currentQuest,round:g.round,phase:g.phase,location:g.tiles['0,0']?.id,
    locks:g.campaign.genericQuest?.counters?.locks,enemies:g.tiles['0,0']?.enemies.map(enemy=>({id:enemy.enemyId,hp:enemy.hp,armor:enemy.armor,conditions:enemy.conditions}))}));
-  for(const page of [solo,connected.pages[0]]){
+  const host=connected.pages[0];
+  const initial=await canonical(host);
+  expect(initial.campaign).toMatchObject({currentQuest:'Q019',downtime:true,questStatus:{Q019:'Completed',Q020:'Available'}});
+  expect(await host.evaluate(()=>ascendancePartyLobby32759().players.find(player=>player.hero==='Rowan')?.isHost)).toBe(true);
+  for(const page of [solo,host]){
    await page.locator('#questTransition').getByRole('button',{name:/^Begin Q020/}).click();
    await page.locator('#questNarrativeBegin3341').click();
+   if(page===host){
+    await host.waitForFunction(()=>ascQuestTransition33626.result(),null,{timeout:15000});
+    const result=await host.evaluate(()=>ascQuestTransition33626.result());
+    expect(result.accepted,result.reason).toBe(true);
+   }
    await expect.poll(()=>snapshot(page)).toEqual(expected);
   }
   await expect.poll(()=>snapshot(connected.pages[1])).toEqual(expected);

@@ -11,10 +11,17 @@ test('actual game clients: Rest synchronizes Health/Actions and preserves the Ac
  await pages[0].evaluate(()=>partyStart32716());await pages[0].waitForFunction(()=>document.body.dataset.ascAdventureActive==='1'&&window.ascRoomTurn33618?.state()?.phase==='Hero Phase');
  await pages[0].evaluate(()=>ascRoomTurn33618.claim());await pages[0].waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Aldric');
  const before=await pages[0].evaluate(()=>g.hp);
+ const discardBefore=await pages[0].evaluate(()=>[...g.lootDiscard]);
+ await expect.poll(()=>pages[1].evaluate(()=>[...g.lootDiscard])).toEqual(discardBefore);
+ expect(await pages[0].evaluate(()=>countInventoryItem('Aldric','LT012'))).toBeGreaterThan(0);
  await expect.poll(()=>pages[1].evaluate(()=>g.hp)).toBe(before);
  await pages[0].evaluate(()=>restHero33621('Aldric'));
- await expect.poll(()=>pages[0].evaluate(()=>heroActionCount('Aldric'))).toBe(1);await expect.poll(()=>pages[1].evaluate(()=>g.hp)).toBe(before+3);
- expect(await pages[0].evaluate(()=>g.hp)).toBe(before+3);
+ await expect.poll(()=>pages[0].evaluate(()=>heroActionCount('Aldric'))).toBe(1);await expect.poll(()=>pages[1].evaluate(()=>g.hp)).toBe(before+4);
+ expect(await pages[0].evaluate(()=>g.hp)).toBe(before+4);
+ for(const p of pages){
+  await expect.poll(()=>p.evaluate(()=>countInventoryItem('Aldric','LT012'))).toBe(0);
+  await expect.poll(()=>p.evaluate(()=>[...g.lootDiscard])).toEqual([...discardBefore,'LT012']);
+ }
  expect(await pages[0].evaluate(()=>ascActionGuard33621.pending().Aldric||0)).toBe(0);
  }finally{await Promise.race([Promise.allSettled(contexts.map(c=>c.close())),new Promise(r=>setTimeout(r,1000))])}
 });

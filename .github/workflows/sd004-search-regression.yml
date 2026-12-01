@@ -1,0 +1,33 @@
+name: SD004 authoritative Search reward
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'public/index.html'
+      - 'server.js'
+      - 'server/search-reward-v1089.js'
+      - 'tests/search-reward-v1089-rules.test.cjs'
+      - 'tests/audit/gold-after-actions.spec.cjs'
+      - '.github/workflows/sd004-search-regression.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  search-reward:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: node --test tests/search-reward-v1089-rules.test.cjs
+      - run: npx playwright install --with-deps chromium
+      - run: npx playwright test --config playwright.config.cjs tests/audit/gold-after-actions.spec.cjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sd004-search-evidence
+          path: test-results/
