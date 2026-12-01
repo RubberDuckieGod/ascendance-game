@@ -73,6 +73,33 @@ function regionalFixture(quest){
  f.before.campaign.currentQuest=previous;f.before.campaign.activeEvent=event;f.before.campaign.questStatus={[previous]:'Completed',[quest]:'Available'};f.state.game.campaign=clone(f.before.campaign);f.state.game.campaign.currentQuest=quest;f.state.game.campaign.downtime=false;f.cmd.fromQuest=previous;f.cmd.quest=quest;f.state.game.tiles['0,0'].id=rules.startingLocation(quest);return f;
 }
 
+test('Q020 binds its fixed Hollow Knight and Seal Locks to the authored opening',()=>{
+ const canonical=require('../server/party-resource-enemies-v1058.js').E044;
+ for(const count of [1,2]){
+  const {before,state,cmd}=regionalFixture('Q020');
+  if(count===1){before.partyHeroes.pop();state.game.partyHeroes.pop()}
+  const locks=count===1?2:3,opening=state.game.tiles['0,0'];
+  opening.enemies=[{...clone(canonical),roomEnemyId3301:'client-pick',enemyState1074:{phase:'fake'}}];
+  state.game.campaign.genericQuest={id:'Q020',resolved:false,revealed:{},counters:{locks},flags:{setup:true}};
+  const accepted=rules.validate(before,state,cmd);assert.equal(accepted.error,undefined);
+  assert.deepEqual(accepted.state.game.campaign.genericQuest,state.game.campaign.genericQuest);
+  const saved=accepted.state.game.tiles['0,0'].enemies[0];
+  assert.equal(saved.enemyId,'E044');assert.equal(saved.hp,18);assert.equal(saved.armor,3);
+  assert.equal(saved.roomEnemyId3301,undefined);assert.equal(saved.enemyState1074,undefined);
+  for(const change of [
+   game=>game.tiles['0,0'].enemies.pop(),
+   game=>game.tiles['0,0'].enemies.push(clone(canonical)),
+   game=>game.tiles['0,0'].enemies[0].enemyId='E041',
+   game=>game.tiles['0,0'].enemies[0].hp=1,
+   game=>game.tiles['0,0'].enemies[0].conditions=['Stunned'],
+   game=>game.campaign.genericQuest.counters.locks=0,
+  ]){
+   const edited=clone(state);change(edited.game);
+   assert.match(rules.validate(before,edited,cmd).error,/authored/);
+  }
+ }
+});
+
 test('Exalted opening blessings use canonical faction score, region and exact Quest gates',()=>{
  for(const [quest,faction,score,expected]of [['Q050','beaconOrder',5,'Guarded'],['Q050','beaconOrder',4,null],['Q044','beaconOrder',6,null],['Q068','firstDawn',5,'Inspired'],['Q065','firstDawn',6,null],['Q050','firstDawn',6,null]]){
   const {before,state,cmd}=regionalFixture(quest);before.campaign.factionReputation3342={[faction]:score};state.game.campaign.factionReputation3342=clone(before.campaign.factionReputation3342);state.game.heroRuntimeStates.Rowan.conditions=['Poisoned','Inspired'];

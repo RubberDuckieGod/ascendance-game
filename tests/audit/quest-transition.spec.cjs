@@ -91,6 +91,38 @@ async function settleFixtureWrites(connected){
 }
 test.beforeAll(async()=>{server=await isolatedServer()});test.afterAll(async()=>{await server?.close()});
 
+function prepareRoyalTomb(){
+ const c=g.campaign;
+ Object.assign(c,{instanceId32537:'royal-tomb-native',masterworksDowntime1061:true,masterworksDowntimeAuthority1061:'royal-tomb-native',
+  currentQuest:'Q019',activeEvent:'WE007',day:2,downtime:true,questStatus:{Q019:'Completed',Q020:'Available',Q021:'Available'},
+  lastQuestOutcome:{event:'WE007',quest:'Q019',day:1,outcome:'Completed'},afterQuestExplore32920:{active:false,quest:'Q019'},
+  afterQuestExploreDismissed32920:{Q019:true}});
+ c.history=[{...c.lastQuestOutcome}];g.round=10;g.phase='Hero Phase';g.tiles['0,0'].enemies=[];
+}
+
+test('Quest transition: Q020 opens the authored Royal Tomb in solo and a shared room',async({browser})=>{
+ test.setTimeout(90000);
+ const soloContext=await browser.newContext();
+ const connected=await room(browser,2,{fromDisk:true,prepare:prepareRoyalTomb});
+ try{
+  const solo=await soloContext.newPage();await open(solo);
+  await solo.evaluate(source=>{init('Q001',['Rowan','Lyra']);(0,eval)('('+source+')')();lobbyClose();render()},prepareRoyalTomb.toString());
+  const expected={quest:'Q020',round:1,phase:'Hero Phase',location:'L083',locks:3,
+   enemies:[{id:'E044',hp:18,armor:3,conditions:[]}]};
+  const snapshot=page=>page.evaluate(()=>({quest:g.campaign.currentQuest,round:g.round,phase:g.phase,location:g.tiles['0,0']?.id,
+   locks:g.campaign.genericQuest?.counters?.locks,enemies:g.tiles['0,0']?.enemies.map(enemy=>({id:enemy.enemyId,hp:enemy.hp,armor:enemy.armor,conditions:enemy.conditions}))}));
+  for(const page of [solo,connected.pages[0]]){
+   await page.locator('#questTransition').getByRole('button',{name:/^Begin Q020/}).click();
+   await page.locator('#questNarrativeBegin3341').click();
+   await expect.poll(()=>snapshot(page)).toEqual(expected);
+  }
+  await expect.poll(()=>snapshot(connected.pages[1])).toEqual(expected);
+  const game=await canonical(connected.pages[0]);
+  expect(game.tiles['0,0'].enemies[0].roomEnemyId3301).toBeTruthy();
+  expect(game.campaign.genericQuest.counters.locks).toBe(3);
+ }finally{await soloContext.close();await connected.close()}
+});
+
 test('Quest transition: every solo Lost Hero returns at Level 1 on a clean next-Quest board',async({page},info)=>{
  await open(page);
  const results=await page.evaluate(()=>{
