@@ -14,6 +14,9 @@
 
 const key='masterworksReconnaissance1061';
 const activity='DT01';
+const fixedObjectives={Q001:['L006'],Q002:['L010','L047'],Q003:['L017']};
+const quests=Object.freeze(Object.keys(fixedObjectives));
+const fixedLocation=(quest,id)=>fixedObjectives[quest]?.includes(id)===true;
 const copy=value=>JSON.parse(JSON.stringify(value));
 const invalidSetup='Choose and retain a legal reorderable setup for the next Quest.';
 const staleSetup='The reserved Quest setup or Location order changed.';
@@ -60,8 +63,12 @@ function stable(value){
 
 function signature(next,setupId,reserved){
  const c=next.campaign;
+ const start=next.tiles?.['0,0'];
+ // A Stonebrook retry builds new opening figures. The reservation owns the
+ // unrevealed pool, while ordinary Quest setup owns those Enemy instances.
+ const board=c.currentQuest==='Q001'&&start?{...next.tiles,'0,0':{...start,enemies:[]}}:next.tiles;
  return stable([setupId,c.currentQuest,c.activeEvent,c.instanceId32537??null,c.day,next.partyHeroes,
-  next.questSetupChoices33626||{},next.tiles,next.pool,[...reserved].sort()]);
+  next.questSetupChoices33626||{},board,next.pool,[...reserved].sort()]);
 }
 
 function excludedIds(next){
@@ -148,5 +155,5 @@ function consume(before,next,authority={}){
  return {consumed:true,quest:record.quest};
 }
 
-return {key,publicState,redact,preview,inspect,choose,consume};
+return {key,quests,fixedLocation,publicState,redact,preview,inspect,choose,consume};
 });
