@@ -27,6 +27,8 @@ const encounterDeck33624=require('./public/encounter-deck-rules-33624.js');
 const questTransition33626=require('./public/quest-transition-rules-33626.js');
 const masterworksDowntimeCapability1061=require('./public/masterworks-downtime-capability-1061.js');
 const masterworksPreparation1061=require('./public/masterworks-downtime-rules-1061.js');
+const masterworksRecon1061=require('./public/masterworks-recon-1061.js');
+const masterworksReconSetup1061=require('./server/masterworks-recon-setup-1061.js');
 const masterworksResearch1061=require('./public/masterworks-research-1061.js');
 const masterworksForge1061=require('./public/masterworks-forge-1061.js');
 const equipmentInstances1061=require('./public/equipment-instances-1061.js');
@@ -205,7 +207,9 @@ function saveRoomState(name,state){
  }catch(e){try{if(fs.existsSync(tmp))fs.unlinkSync(tmp)}catch(_){}console.warn(`[PERSIST] SAVE ${name} -> ERROR: ${e.message}`);return false}
 }
 function room(name){if(!rooms.has(name))rooms.set(name,{clients:new Set(),latestState:null,host:null,revision:0,turnAuthority3300:null,processedCommands3300:new Map(),combatSeq3301:0,enemySeq3301:0,processedCombat3301:new Map(),enemyTombstones3301:new Set(),heroSeq3303:0,processedHero3303:new Map(),exploreSeq3305:0,processedExplore3305:new Map(),explorePending3305:{},resourceSeq3310:0,processedResource3310:new Map(),phaseSeq3311:0,phaseTxn3320:null,rejoinClaims3321:{},legacyPatchSeq3322:0});return rooms.get(name)}
-function send(ws,obj){if(ws.readyState===1)ws.send(JSON.stringify(obj))}
+function send(ws,obj){
+ if(ws.readyState===1)ws.send(JSON.stringify(obj,(key,value)=>key===masterworksRecon1061.key?undefined:value));
+}
 
 // ===== 3.30.0 ROOM-AUTHORITATIVE TURN ENGINE =====
 // Stage 1 of the room-authority migration: the server owns Hero Actions, Pass state,
@@ -1081,10 +1085,11 @@ function downtimePublic33622(r){
   downtime.preparation=masterworksPreparation1061.state(game);
   downtime.knownBlueprints=Array.isArray(game.campaign.knownBlueprints)?clone3301(game.campaign.knownBlueprints):[];
   downtime.forge=clone3301(game.campaign[masterworksForge1061.field]||null);
+  downtime.reconnaissance=masterworksRecon1061.publicState(game);
  }
  return {downtime,resource:resourcePublic3310(r)};
 }
-const preparationFields1061=[masterworksPreparation1061.preparationKey,'serviceAccess','knownBlueprints'];
+const preparationFields1061=[masterworksPreparation1061.preparationKey,masterworksRecon1061.key,'serviceAccess','knownBlueprints'];
 function clearFreshDowntime1061(game){
  for(const field of preparationFields1061)delete game.campaign[field];
  masterworksForge1061.preserve(null,game);
@@ -1125,7 +1130,7 @@ function mergeCanonicalDowntime33622(r,incoming,{phaseResult=false,freshAttempt=
    else delete next.campaign[field];
   }
   masterworksRemembrance1061.preserve(current,next);
- }
+ }else delete next.campaign[masterworksRecon1061.key];
  questTransition33626.sealStartingItems(next,current);
  preservePartyResources1058(current,next);
  firstVisit1061.preserve(current,next);
@@ -1308,6 +1313,61 @@ function questTransitionSnapshots33626(r){
  return {state:r.latestState,turn:turnPublic3300(r),heroState:heroPublic3303(r),combat:combatPublic3301(r),exploration:explorationPublic3305(r),resource:resourcePublic3310(r),phase:phasePublic3311(r)};
 }
 function questEpoch33626(r){return Number(gameFromRoom3300(r)?.questTransitionAuthority33626?.epoch||0)}
+function applyReconnaissance1061(before,next){
+ const reserved=masterworksRecon1061.publicState(before);
+ if(!reserved||reserved.quest!==next.campaign.currentQuest){
+  delete next.campaign[masterworksRecon1061.key];
+  return {consumed:false};
+ }
+ const {privateSetup}=before.campaign[masterworksRecon1061.key];
+ if(!privateSetup)return {error:'The room has no verified Reconnaissance setup.'};
+ const authority=masterworksReconSetup1061.build(before,reserved.quest,privateSetup);
+ if(authority.error)return authority;
+ if(!masterworksReconSetup1061.samePool(reserved.quest,next.pool.map(tile=>tile.id)))return {error:'The submitted Quest does not use its authored Location Pool.'};
+ next.tiles=authority.setup.tiles;
+ next.pool=authority.setup.pool;
+ return masterworksRecon1061.consume(before,next,authority);
+}
+function commitReconnaissance1061(r,rn,ws,cmd){
+ const current=gameFromRoom3300(r),hero=String(ws.role||'');
+ if(!current||!r.clients.has(ws)||!r.adventureStarted||!masterworksDowntimeCapability1061.enabled(current)||!party3300(current).includes(hero)||
+    current.campaign.downtime!==true||r.phaseTxn3320||ensureTurnAuthority3300(r)?.resolving)return {error:'Reconnaissance requires an eligible Hero during Campaign Downtime.'};
+ if(typeof cmd.id!=='string'||!cmd.id||cmd.id.length>200||cmd.questEpoch33626!==questEpoch33626(r))return {error:'The Quest changed. Refresh the current Downtime.'};
+ if(!['INSPECT','CHOOSE'].includes(cmd.op))return {error:'Choose an authorized Reconnaissance operation.'};
+ if(cmd.op==='INSPECT'&&typeof cmd.quest!=='string')return {error:'Choose the next Quest to inspect.'};
+
+ const prior=masterworksRecon1061.publicState(current),next=clone3301(current);
+ const priorRecord=prior&&current.campaign[masterworksRecon1061.key];
+ if(priorRecord&&(priorRecord.hero!==hero||priorRecord.ownerClaim!==hashRejoin3321(ws.rejoinToken3321)))return {error:'No current Reconnaissance offer belongs to this Hero.'};
+ let result;
+ if(cmd.op==='INSPECT'){
+  if(prior&&prior.quest!==cmd.quest)return {error:'Reconnaissance is already reserved for a different Quest.'};
+  const saved=prior?current.campaign[masterworksRecon1061.key].privateSetup:undefined;
+  if(prior&&!saved)return {error:'The room has no verified Reconnaissance setup.'};
+  const authority=masterworksReconSetup1061.build(current,cmd.quest,saved);
+  if(authority.error)return authority;
+  result=masterworksRecon1061.inspect(next,hero,{token:cmd.token,quest:cmd.quest},authority);
+  if(!result.error&&!prior)Object.assign(next.campaign[masterworksRecon1061.key],{
+   privateSetup:authority.privateSetup,ownerClaim:hashRejoin3321(ws.rejoinToken3321),
+  });
+ }else result=masterworksRecon1061.choose(next,hero,{token:cmd.token,order:cmd.order});
+ if(result.error)return result;
+ const changed=cmd.op==='INSPECT'?!prior:!result.duplicate;
+ if(changed){
+  const previousState=r.latestState,revision=r.revision;
+  r.latestState={...previousState,game:next};r.revision++;
+  saveRoomState(rn,r.latestState);
+  if(persistenceEnabled){
+   let stored;
+   try{stored=JSON.parse(fs.readFileSync(roomFile(rn),'utf8')).state?.game?.campaign?.[masterworksRecon1061.key]}catch(_){}
+   if(!isDeepStrictEqual(stored,next.campaign[masterworksRecon1061.key])){
+    r.latestState=previousState;r.revision=revision;
+    return {error:'Reconnaissance could not be saved. Try again.'};
+   }
+  }
+ }
+ return {result,changed};
+}
 function terminalPromptPending1061(r,state=r.latestState){
  const g=state?.game,p=state?.pending;
  return !!(p?.pLoc||p?.pSearch||p?.pEnc||resourceRollPending1058(g)||C1058.pending(g)||
@@ -1384,6 +1444,7 @@ function commitQuestTransition33626(r,rn,ws,cmd){
  const setupPerks=clone3301(prepared.state.game.campaign.repPerks3360),setupShard=clone3301(prepared.state.game.relicShardQuest33612),setupWounds=clone3301(prepared.state.game.campaign.wound1062);
  const setupStash=clone3301(prepared.state.game.campaign.partyStash1061);
  const state=mergeCanonicalDowntime33622(r,prepared.state),next=state.game;
+ const reconnaissance=applyReconnaissance1061(g,next);if(reconnaissance.error)return reconnaissance;
  if(masterworksDowntimeCapability1061.enabled(g)&&setupStash)next.campaign.partyStash1061=setupStash;
  next.campaign.repPerks3360=setupPerks;
  if(setupWounds)next.campaign.wound1062=setupWounds;else delete next.campaign.wound1062;
@@ -1779,6 +1840,15 @@ wss.on('connection',ws=>{
    // 3.27.61: Hero ownership is connection-based, not account-based.
    r.heroOwners32724={};
    const requestedHero=String(ws.role||'');
+   if(!r.latestState&&m.type!=='NEW_GAME_JOIN')r.latestState=loadRoomState(rn);
+   const joiningGame=gameFromRoom3300(r);
+   if(masterworksRecon1061.publicState(joiningGame)){
+    const reservation=joiningGame.campaign[masterworksRecon1061.key];
+    let reason;
+    if(!party3300(joiningGame).includes(requestedHero))reason='Rejoin the current party while its Reconnaissance setup is reserved.';
+    else if(requestedHero===reservation.hero&&reservation.ownerClaim!==hashRejoin3321(m.data?.rejoinToken3321))reason='Reconnect from the device that inspected the private Reconnaissance offer.';
+    if(reason){send(ws,{type:'JOIN_DENIED',room:rn,from:'SERVER',data:{reason}});ws.close(4003,'Reconnaissance reserved');return}
+   }
    const sameHeroLive=[...r.clients].filter(c=>c.readyState===1&&c.role===requestedHero);
    if(sameHeroLive.length){send(ws,{type:'JOIN_DENIED',room:rn,from:'SERVER',data:{reason:`${requestedHero} is already controlled by another connected player.`}});try{ws.close(4003,'Hero already controlled')}catch{};return}
    r.clients.add(ws);
@@ -1870,7 +1940,7 @@ wss.on('connection',ws=>{
    for(const peer of r.clients)send(peer,{type:'STATE',room:rn,from:'SERVER',revision:r.revision,data:r.latestState});broadcastTurn3300(r,rn,{reason:'immediate-enemy-activation'});broadcastHero3303(r,rn,{reason:'immediate-enemy-activation'});broadcastCombat3301(r,rn,{reason:'immediate-enemy-activation'});broadcastResources3310(r,rn,{reason:'immediate-enemy-activation'});
    send(ws,{type:'ENEMY_ACTIVATION_ACK1074',room:rn,from:'SERVER',data:{token:job.token,enemyId:job.enemyId}});announceEnemyActivation1074(r,rn,ws);maybeRequestRoundResolution3300(r,rn,'immediate-enemy-activation');return;
   }
-  if((r.enemyActivation1074||canonicalChoicePending1074(r)||(gameFromRoom3300(r)?.enemyRules1074?.pending||[]).some(e=>e.sourceId==='Q030'&&e.type==='immediateActivation'))&&new Set(['TURN_COMMAND','HERO_COMMAND','COMBAT_COMMAND','RESOURCE_COMMAND','PARTY_LORE_COMMAND','EXPLORATION_COMMAND','DOWNTIME_COMMAND','MECHANICS_COMMAND','GAME_PATCH_3322','STATE','LEAVE_PARTY','SET_AWAY','KICK_PLAYER','WORLD_EVENT_ADVANCE_33627','QUEST_TRANSITION_33626','MASTERWORK_SELECT_1066','ROUND_RESOLVE_RESULT']).has(m.type)){
+  if((r.enemyActivation1074||canonicalChoicePending1074(r)||(gameFromRoom3300(r)?.enemyRules1074?.pending||[]).some(e=>e.sourceId==='Q030'&&e.type==='immediateActivation'))&&new Set(['TURN_COMMAND','HERO_COMMAND','COMBAT_COMMAND','RESOURCE_COMMAND','PARTY_LORE_COMMAND','EXPLORATION_COMMAND','DOWNTIME_COMMAND','RECONNAISSANCE_1061','MECHANICS_COMMAND','GAME_PATCH_3322','STATE','LEAVE_PARTY','SET_AWAY','KICK_PLAYER','WORLD_EVENT_ADVANCE_33627','QUEST_TRANSITION_33626','MASTERWORK_SELECT_1066','ROUND_RESOLVE_RESULT']).has(m.type)){
    send(ws,{type:m.type==='GAME_PATCH_3322'?'GAME_PATCH_REJECTED_3322':m.type+'_REJECTED',room:rn,from:'SERVER',data:{id:m.data?.id,reason:'Resolve the pending Enemy activation or choice before another game mutation.'}});return;
   }
   const broadcastLobby32716=()=>{const players=[...r.clients].filter(c=>c.readyState===1).map(c=>{let displayName=c.account32716||c.role;try{if(c.account32716)displayName=readAccount(c.account32716).displayName||c.account32716}catch(_){}return {hero:c.role,username:c.account32716,displayName,ready:!!c.ready32716,isHost:c===r.host}});for(const peer of r.clients)send(peer,{type:'PARTY_LOBBY',room:rn,from:'SERVER',data:{players,hostRole:r.host?.role||null}})};
@@ -1924,6 +1994,17 @@ wss.on('connection',ws=>{
    }
    if(m.type==='REQUEST_DOWNTIME_STATE'){
    send(ws,{type:'DOWNTIME_STATE',room:rn,from:'SERVER',revision:r.revision,data:downtimePublic33622(r)});return;
+  }
+  if(m.type==='RECONNAISSANCE_1061_ACK'||m.type==='RECONNAISSANCE_1061_REJECTED')return;
+  if(m.type==='RECONNAISSANCE_1061'){
+   const cmd=m.data||{},result=commitReconnaissance1061(r,rn,ws,cmd);
+   if(result.error){send(ws,{type:'RECONNAISSANCE_1061_REJECTED',room:rn,from:'SERVER',revision:r.revision,data:{id:cmd.id,reason:result.error}});return}
+   send(ws,{type:'RECONNAISSANCE_1061_ACK',room:rn,from:'SERVER',revision:r.revision,data:{id:cmd.id,result:result.result}});
+   if(result.changed)for(const peer of r.clients){
+    send(peer,{type:'STATE',room:rn,from:'SERVER',revision:r.revision,data:r.latestState});
+    send(peer,{type:'DOWNTIME_STATE',room:rn,from:'SERVER',revision:r.revision,data:downtimePublic33622(r)});
+   }
+   return;
   }
   if(m.type==='DOWNTIME_COMMAND'){
    const cmd=m.data||{},id=String(cmd.id||''),hero=String(cmd.hero||''),token=String(cmd.token||''),type=String(cmd.type||''),profession=String(cmd.profession||''),op=String(cmd.op||'ACTIVITY'),recipeId=String(cmd.recipeId||''),g=gameFromRoom3300(r);

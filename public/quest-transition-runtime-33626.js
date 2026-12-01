@@ -2,10 +2,13 @@
 (()=>{
  'use strict';
  const clone=v=>v==null?v:JSON.parse(JSON.stringify(v));
- const mutating=new Set(['STATE','GAME_PATCH_3322','TURN_COMMAND','HERO_COMMAND','COMBAT_COMMAND','RESOURCE_COMMAND','EXPLORATION_COMMAND','MECHANICS_COMMAND','MECHANICS_COMMAND_33621','DOWNTIME_COMMAND','DOWNTIME_COMMAND_33622','QUEST_RETREAT_1061','ROUND_RESOLVE_RESULT','ROUND_RESOLVE_ERROR','LEAVE_PARTY','SET_AWAY']);
+ const mutating=new Set(['STATE','GAME_PATCH_3322','TURN_COMMAND','HERO_COMMAND','COMBAT_COMMAND','RESOURCE_COMMAND','EXPLORATION_COMMAND','MECHANICS_COMMAND','MECHANICS_COMMAND_33621','DOWNTIME_COMMAND','DOWNTIME_COMMAND_33622','RECONNAISSANCE_1061','QUEST_RETREAT_1061','ROUND_RESOLVE_RESULT','ROUND_RESOLVE_ERROR','LEAVE_PARTY','SET_AWAY']);
  const snapshots=new Set(['STATE','ROOM_STATE','STATE_REJECTED','ADVENTURE_START','ADVENTURE_RESUME','HERO_STATE','COMBAT_STATE','RESOURCE_STATE','EXPLORATION_STATE','PHASE_STATE','TURN_STATE','DOWNTIME_STATE','TURN_COMMAND_ACK','TURN_COMMAND_REJECTED','HERO_COMMAND_ACK','HERO_COMMAND_REJECTED','COMBAT_COMMAND_ACK','COMBAT_COMMAND_REJECTED','RESOURCE_COMMAND_ACK','RESOURCE_COMMAND_REJECTED','EXPLORATION_COMMAND_ACK','EXPLORATION_COMMAND_REJECTED','MECHANICS_COMMAND_ACK','MECHANICS_COMMAND_REJECTED','DOWNTIME_COMMAND_ACK','DOWNTIME_COMMAND_REJECTED']);
  let installed=false,preparing=false,applying=false,pending=null,recoveryError=null,retryTimer=null,lastResult=null,lastTransitionEpoch=0;
  let retreatPending=null,failedResolutionDepth=0;
+ let reconPending=null,reconOffer=null,reconError='',reconScope='',reconDelegate=null;
+ const reconQuestRequirements={Q002:['L010','L047'],Q003:['L017']};
+ const reconId=()=>globalThis.crypto?.randomUUID?.()||`${Date.now()}-${Math.random()}`;
  const roomMode=()=>typeof mpMode!=='undefined'&&mpMode==='remote'&&!!mpRoom;
  const optedIn=game=>window.ascMasterworksDowntimeCapability1061?.enabled(game)===true;
  const retryLimit=4,retryDelay=2500,retryTimeout=45000;
@@ -114,6 +117,109 @@
    g=original;restorePointers(pointers);window.render=oldRender;window.mpScheduleState=oldSchedule;window.mpSend=oldSend;window.ascApplyingRoom33621=oldApplying;mpApplying=oldMpApplying;preparing=false;
   }
  }
+ function reconAvailability(){
+  const p=window.ascMasterworksDowntime1061,r=window.ascMasterworksRecon1061,q=window.ascQuestTransitionRules33626;
+  const enabled=optedIn(g)&&g.campaign.downtime===true&&!!r;
+  if(!enabled||!p?.token(g)||q.deadlineSpent(g))return null;
+  const hero=roomMode()?mpRole:controlledHero(),token=p.token(g);
+  return {p,r,q,hero,token,scope:JSON.stringify([roomMode()?mpRoom:'solo',hero,token,g.campaign.activeEvent,g.campaign.currentQuest,epoch()])};
+ }
+ function localReconAuthority(setup,setupId){
+  return {setup,setupId,reorderable:true,canPlace(next,tile){
+   if(reconQuestRequirements[next.campaign.currentQuest]?.includes(tile.id))return false;
+   const original=g;g=next;
+   try{return legal(tile,{x:0,y:0}).length>0}finally{g=original}
+  }};
+ }
+ function localReconInspect(view,quest){
+  const {r,hero,token}=view,reserved=r.publicState(g);
+  if(reserved)return reserved.quest===quest?r.preview(g,hero,token):{error:'Reconnaissance is already reserved for a different Quest.'};
+  const blocked=view.p.validatePreparation(g,hero,'DT01',token);
+  if(blocked)return {error:blocked};
+  if(!Object.hasOwn(reconQuestRequirements,quest)||!view.q.available(g,quest))return {error:'Choose an available Reconnaissance Quest.'};
+  const setup=prepare(reconDelegate,quest,[quest]).game,setupId=reconId();
+  const result=r.inspect(g,hero,{token,quest},localReconAuthority(setup,setupId));
+  if(!result.error)g.campaign[r.key].privateSetup={setupId,tiles:clone(setup.tiles),pool:clone(setup.pool)};
+  return result;
+ }
+ function reconReply(request,result){
+  if(request.scope!==reconAvailability()?.scope)return;
+  reconError=result?.error||'';
+  if(!reconError){
+   if(request.op==='INSPECT')reconOffer=result;
+   else if(reconOffer)reconOffer={...reconOffer,order:result.order};
+  }
+  window.render?.();
+ }
+ function requestRecon(view,op,quest,order){
+  if(view.scope!==reconAvailability()?.scope||reconPending||pending||recoveryError)return;
+  const {r,hero,token,scope}=view;
+  const request={op,scope};
+  if(!roomMode()){
+   try{reconReply(request,op==='INSPECT'?localReconInspect(view,quest):r.choose(g,hero,{token,order}))}
+   catch(error){reconReply(request,{error:error.message})}
+   return;
+  }
+  if(!remote()||!mpJoinReady){reconReply(request,{error:'Reconnect to the room to use Reconnaissance.'});return}
+  const id=reconId(),command={id,op,token,...(op==='INSPECT'?{quest}:{order})};
+  reconPending={...request,id};
+  window.mpSend('RECONNAISSANCE_1061',command);
+  setTimeout(()=>{
+   if(reconPending?.id!==id)return;
+   reconPending=null;reconReply(request,{error:'The room has not confirmed Reconnaissance. Try again to recover the saved choice.'});
+  },10000);
+  reconUi();
+ }
+ function reconUi(){
+  const box=document.getElementById('questTransition');if(!box)return;
+  box.querySelector('[data-masterworks-recon]')?.remove();
+  const view=reconAvailability();
+  if((view?.scope||'')!==reconScope){reconScope=view?.scope||'';reconPending=null;reconOffer=null;reconError=''}
+  if(!view)return;
+  const {p,q,hero,token}=view;
+  const receipt=p.state(g).receipts.find(row=>row.activity==='DT01');
+  const quests=Object.keys(reconQuestRequirements).filter(quest=>q.available(g,quest));
+  if(!quests.length)return;
+  const panel=document.createElement('div');panel.dataset.masterworksRecon='1';panel.className='downtimeHero';
+  const append=(tag,label)=>{const el=document.createElement(tag);el.textContent=label;panel.appendChild(el);return el};
+  const action=(label,callback)=>{const el=append('button',label);el.disabled=!!(reconPending||pending||recoveryError);el.onclick=callback;return el};
+  append('h4','Reconnaissance');
+  if(reconError)append('p',reconError).className='bad';
+  if(reconPending)append('p','Waiting for the room…').className='muted';
+  if(receipt&&receipt.hero!==hero){
+   append('p',`Reconnaissance is reserved for ${receipt.details.quest}.`).className='muted';
+  }else if(reconOffer){
+   append('p',`Private preview for ${reconOffer.quest}`);
+   const tiles=reconOffer.order==='swap'?[...reconOffer.tiles].reverse():reconOffer.tiles;
+   for(const [index,tile] of tiles.entries()){
+    const details=[tile.terrain,tile.type,tile.required&&`Requires ${tile.required}`].filter(Boolean).join(' · ');
+    append('p',`${index+1}. ${tile.name} · ${details}`);
+   }
+   if(reconOffer.order)append('p','Location order confirmed.').className='muted';
+   else{
+    action('Keep order',()=>requestRecon(view,'CHOOSE',reconOffer.quest,'keep'));
+    action('Swap order',()=>requestRecon(view,'CHOOSE',reconOffer.quest,'swap'));
+   }
+  }else if(receipt){
+   if(quests.includes(receipt.details.quest))action(`View private preview for ${receipt.details.quest}`,()=>requestRecon(view,'INSPECT',receipt.details.quest));
+  }else if(!p.validatePreparation(g,hero,'DT01',token)){
+   for(const quest of quests)action(`Inspect ${quest}`,()=>requestRecon(view,'INSPECT',quest));
+  }else return;
+  const layout=box.querySelector('.downtimeBox');
+  if(layout?.lastElementChild)layout.lastElementChild.before(panel);else box.appendChild(panel);
+ }
+ function beginLocalRecon(delegate,qid,args){
+  const before=g,r=window.ascMasterworksRecon1061,record=before.campaign[r.key],saved=record.privateSetup;
+  if(!saved)throw new Error('The reserved Quest setup is unavailable.');
+  if(!record.order)throw new Error('Confirm the Reconnaissance order before beginning its Quest.');
+  const prepared=prepare(delegate,qid,args);
+  prepared.game.tiles=clone(saved.tiles);prepared.game.pool=clone(saved.pool);
+  const result=r.consume(before,prepared.game,localReconAuthority(prepared.game,saved.setupId));
+  if(result.error||!result.consumed)throw new Error(result.error||'Could not apply the reserved Reconnaissance.');
+  pLoc=null;pSearch=null;pEnc=null;skipLoc=[];skipSearch=[];selected=null;
+  window.applySerializedGameState(prepared);mpLastSent='';
+  return true;
+ }
  function pendingUi(){
   const box=document.getElementById('questTransition');if(!box)return;
   const notice=box.querySelector('[data-quest-transition-33626]');if(notice)notice.remove();
@@ -170,13 +276,21 @@
    }
    if(pending||recoveryError){pendingUi();return false}
    if(!remote()){
+    if(optedIn(g)&&roomMode()){log('Reconnect to the room before beginning another Quest.');window.render?.();return false}
     const before=clone(g),choices={};
     if(optedIn(before)&&window.ascQuestTransitionRules33626.available(before,qid)){
      const carry=window.ascQuestTransitionRules33626.canonicalResources(before,qid);
      if(carry.error){log(carry.error);window.render?.();return false}
+     if(window.ascMasterworksRecon1061?.publicState(before)?.quest===qid){
+      try{return beginLocalRecon(delegate,qid,arguments)}
+      catch(error){log(`Quest not started: ${error.message}`);window.render?.();return false}
+     }
     }
     const out=runSetup(delegate,this,arguments,choices);
-    if(g?.campaign?.currentQuest===qid&&!g.campaign.downtime&&window.ascQuestTransitionRules33626?.available(before,qid)){normalizeSetup(before,qid,choices);window.render?.()}
+    if(g?.campaign?.currentQuest===qid&&!g.campaign.downtime&&window.ascQuestTransitionRules33626?.available(before,qid)){
+     if(optedIn(before)&&window.ascMasterworksRecon1061)delete g.campaign[window.ascMasterworksRecon1061.key];
+     normalizeSetup(before,qid,choices);window.render?.();
+    }
     return out;
    }
    const host=window.ascendancePartyLobby32759?.().players?.find(player=>player.hero===mpRole);
@@ -197,7 +311,7 @@
   return wrapper;
  }
  let wrappedStart=null;
- function installStart(){if(window.startCampaignQuest!==wrappedStart){wrappedStart=startWrapper(window.startCampaignQuest);window.startCampaignQuest=wrappedStart}}
+ function installStart(){if(window.startCampaignQuest!==wrappedStart){reconDelegate=window.startCampaignQuest;wrappedStart=startWrapper(reconDelegate);window.startCampaignQuest=wrappedStart}}
  function install(){
   if(installed)return;
   if(!window.ascQuestTransitionRules33626||!window.ascMechanics33621||!window.ascPhaseSync33625?.ready?.()){setTimeout(install,25);return}
@@ -228,7 +342,7 @@
   const repairBefore=window.repairStartingPotions3233;
   if(typeof repairBefore==='function')window.repairStartingPotions3233=function(){if(window.ascQuestTransitionRules33626.sealStartingItems(g))return;return repairBefore.apply(this,arguments)};
   const renderBefore=window.render,scheduleBefore=window.mpScheduleState,sendBefore=window.mpSend,receiveBefore=window.mpHandleMessage;
-  window.render=function(){installStart();const out=renderBefore.apply(this,arguments);pendingUi();return out};
+  window.render=function(){installStart();const out=renderBefore.apply(this,arguments);pendingUi();reconUi();return out};
   window.mpScheduleState=function(){if(preparing||applying||pending||recoveryError)return false;return scheduleBefore.apply(this,arguments)};
   window.mpSend=function(type,data={}){
    if(window.ascQuestTransition33626.suppressesWire(type))return false;
@@ -263,6 +377,14 @@
    }
    if(pending&&pending.room!==mpRoom){pending=null;stopRetry()}
    if(recoveryError&&recoveryError.room!==mpRoom)recoveryError=null;
+   if(['RECONNAISSANCE_1061_ACK','RECONNAISSANCE_1061_REJECTED'].includes(message.type)){
+    const data=message.data||{},request=reconPending;
+    if(message.from!=='SERVER'||!request||request.id!==data.id)return;
+    reconPending=null;
+    if(Number.isSafeInteger(message.revision))mpRoomRevision=Math.max(mpRoomRevision,message.revision);
+    reconReply(request,data.result||{error:data.reason});
+    return;
+   }
    if(['QUEST_TRANSITION_ACK_33626','QUEST_TRANSITION_REJECTED_33626','QUEST_TRANSITION_STATE_33626'].includes(message.type)){
     const packet=message.data||{},mine=packet.id===(pending||recoveryError)?.id,rejected=message.type==='QUEST_TRANSITION_REJECTED_33626';
     if(message.type!=='QUEST_TRANSITION_STATE_33626'&&!mine)return;
