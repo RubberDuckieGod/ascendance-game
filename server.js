@@ -2053,21 +2053,20 @@ wss.on('connection',ws=>{
     if(receipt.signature!==signature){reject('That command id was already used for another Downtime choice.');return}
     send(ws,{type:'DOWNTIME_COMMAND_ACK',room:rn,from:'SERVER',revision:r.revision,data:{id,duplicate:true,result:clone3301(receipt.result),...downtimePublic33622(r)}});return;
    }
-   if(op==='ACTIVITY'&&modern&&type==='Gather'){reject('Choose a mapped source in Preparation.');return}
-   if(op==='ACTIVITY'&&modern&&type==='Research'){reject('Choose an authored hub blueprint in Preparation.');return}
    if(ensureTurnAuthority3300(r)?.resolving){reject('Wait for room phase resolution before choosing a Downtime Activity.');return}
    const expectedToken=typed?masterworksPreparation1061.token(g):downtime33622.token(g);
    if(token!==expectedToken){reject('This Downtime has changed. Choose an Activity from the current Downtime.');return}
-   // A typed choice stages its canonical result and receipt together before saving.
+   // Stage preparation and the restored profession activities before saving their result and receipt.
+   const staged=typed||(modern&&op==='ACTIVITY'&&['Gather','Research'].includes(type));
    ensureResourceStore3310(r);
-   const next=typed?clone3301(r.latestState):r.latestState,game=next.game;
+   const next=staged?clone3301(r.latestState):r.latestState,game=next.game;
    const options={random:()=>crypto.randomInt(0,0x100000000)/0x100000000,now:()=>new Date().toISOString()};
    let result;
    if(typed)result=typed.apply(game,hero,typed.choice,{resourceSequence:r.resourceSeq3310});
    else result=op==='CRAFT_RECIPE'?downtime33622.craft(game,hero,recipeId,options):downtime33622.act(game,hero,type,profession,options);
    if(result.error){reject(result.error);return}
    rememberDowntime33622(game,id,{signature,result:clone3301(result)});
-   const baseline=typed?{latestState:r.latestState,revision:r.revision,resourceSeq3310:r.resourceSeq3310,
+   const baseline=staged?{latestState:r.latestState,revision:r.revision,resourceSeq3310:r.resourceSeq3310,
     heroSeq3303:r.heroSeq3303,combatSeq3301:r.combatSeq3301,enemySeq3301:r.enemySeq3301,
     goldLedger1067:r.goldLedger1067,goldContext1067:r.goldContext1067}:null;
    r.resourceSeq3310++;

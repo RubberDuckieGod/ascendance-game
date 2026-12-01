@@ -124,19 +124,24 @@ test('typed Gathering is durable, respects the connected Hero, and retries an un
   const baseline = await lyra.state();
   const token = prep.token(baseline.data.game);
   const gather = {id: 'gather-durable', type: 'DT05', token, sourceId: 'GS06', materialId: 'LT031', quantity: 2};
+  const professionGather = {id: 'gather-profession', op: 'ACTIVITY', type: 'Gather', profession: 'Blacksmithing', token: legacy.token(game)};
   assert.match((await aldric.command({...gather, hero: 'Lyra'})).data.reason, /own connected Hero/);
   assert.match((await lyra.command({...gather, token:'stale'})).data.reason, /Downtime has changed/);
-  assert.match((await lyra.command({...gather, op: 'ACTIVITY', type: 'Gather', profession: 'Blacksmithing', token: legacy.token(game)})).data.reason, /mapped source/);
+  assert.match((await aldric.command({...professionGather, hero: 'Lyra'})).data.reason, /own connected Hero/);
+  assert.match((await lyra.command({...professionGather, token})).data.reason, /Downtime has changed/);
 
   const blockedWrite = saveFile + '.tmp';
   await fs.mkdir(blockedWrite);
   assert.match((await lyra.command(gather)).data.reason, /could not be saved/);
+  assert.match((await lyra.command(professionGather)).data.reason, /could not be saved/);
   const rejected = await lyra.state();
   assert.equal(rejected.revision, baseline.revision);
   assert.deepEqual(rejected.data.game.lootDeck, baseline.data.game.lootDeck);
   assert.deepEqual(rejected.data.game.inventory, baseline.data.game.inventory);
   assert.deepEqual(prep.state(rejected.data.game).receipts, []);
+  assert.deepEqual(legacy.state(rejected.data.game).activities, {});
   assert.equal(rejected.data.game.downtimeAuthority33622?.commands?.[gather.id], undefined);
+  assert.equal(rejected.data.game.downtimeAuthority33622?.commands?.[professionGather.id], undefined);
   await fs.rmdir(blockedWrite);
 
   const result = await lyra.command(gather);
@@ -174,6 +179,22 @@ test('typed Gathering is durable, respects the connected Hero, and retries an un
   const prepared = {token,receipts:[result.data.result.receipt,salvaged.data.result.receipt]};
   assert.deepEqual(salvaged.data.downtime.preparation, prepared);
 
+  const profession = await lyra.command(professionGather);
+  assert.equal(profession.type, 'DOWNTIME_COMMAND_ACK', profession.data.reason);
+  const materials = profession.data.result.materialIds;
+  assert.equal(materials.length, 2);
+  assert.ok(materials.every(id => legacy.gatherPool(game, 'Blacksmithing').includes(id)));
+  const expectedMaterials = new Map([['LT031', 3]]);
+  for (const id of materials) expectedMaterials.set(id, (expectedMaterials.get(id) || 0) + 1);
+  const inventory = [...expectedMaterials].map(([id,qty]) => item(id,qty));
+  const both = await aldric.wait(0, packet => packet.type === 'STATE' && packet.revision === profession.revision);
+  assert.deepEqual(both.data.game.inventory.Lyra, inventory);
+  assert.deepEqual(both.data.game.lootDeck, ['LT034']);
+  assert.deepEqual(prep.state(both.data.game), prepared);
+  assert.equal(legacy.state(both.data.game).activities.Lyra.type, 'Gather');
+  assert.equal((await lyra.command(professionGather)).data.duplicate, true);
+  assert.match((await lyra.command({...professionGather, id: 'work-after-gather', type: 'Work', profession: ''})).data.reason, /already chose/);
+
   for (const player of players) player.socket.terminate();
   await stopHost(host);
   host = await startHost(dir, port);
@@ -182,9 +203,11 @@ test('typed Gathering is durable, respects the connected Hero, and retries an un
   assert.deepEqual(prep.state(loaded), prepared);
   assert.deepEqual(loaded.lootDeck, ['LT034']);
   assert.deepEqual(loaded.inventory.Aldric, [item('LT039', 1)]);
-  assert.deepEqual(loaded.inventory.Lyra, [item('LT031', 3)]);
+  assert.deepEqual(loaded.inventory.Lyra, inventory);
+  assert.equal(legacy.state(loaded).activities.Lyra.type, 'Gather');
   assert.deepEqual(loaded.equipmentDecks.Uncommon, ['EQ015','EQ004']);
   assert.equal((await rejoined.command(gather)).data.duplicate, true);
+  assert.equal((await rejoined.command(professionGather)).data.duplicate, true);
  } finally {
   for (const player of players) player.socket.terminate();
   await stopHost(host);
@@ -205,21 +228,35 @@ test('typed Research spends one Lore on the authored blueprint and saves its pre
   players.push(aldric, lyra);
   const initial = await aldric.state(), token = prep.token(initial.data.game);
   const research = {id: 'research-chrono', type: 'DT04', token, blueprintId: 'BP-XR018'};
+  const professionResearch = {id: 'research-profession', op: 'ACTIVITY', type: 'Research', profession: 'Blacksmithing', token: legacy.token(game)};
   assert.match((await lyra.command({...research, hero: 'Aldric'})).data.reason, /own connected Hero/);
   assert.match((await lyra.command(research)).data.reason, /unavailable at the current hub/);
   assert.match((await aldric.command({...research, token: 'stale'})).data.reason, /Downtime has changed/);
   assert.match((await aldric.command({...research, blueprintId: 'BP-UNKNOWN'})).data.reason, /authored Masterworks blueprint/);
-  assert.match((await aldric.command({...research, op: 'ACTIVITY', type: 'Research', token: legacy.token(game)})).data.reason, /authored hub blueprint/);
+  assert.match((await aldric.command({...professionResearch, profession: ''})).data.reason, /valid profession/);
 
   const blockedWrite = file + '.tmp';
   await fs.mkdir(blockedWrite);
   assert.match((await aldric.command(research)).data.reason, /could not be saved/);
+  assert.match((await aldric.command(professionResearch)).data.reason, /could not be saved/);
   const rolledBack = await aldric.state();
   assert.equal(rolledBack.revision, initial.revision);
   assert.deepEqual(rolledBack.data.game.campaign.knownBlueprints, []);
   assert.equal(rolledBack.data.game.partyLore1058, 3);
   assert.deepEqual(prep.state(rolledBack.data.game).receipts, []);
+  assert.deepEqual(legacy.state(rolledBack.data.game).research, {});
   await fs.rmdir(blockedWrite);
+
+  const credit = await aldric.command(professionResearch);
+  assert.equal(credit.type, 'DOWNTIME_COMMAND_ACK', credit.data.reason);
+  assert.equal(credit.data.result.discount, 25);
+  assert.deepEqual(credit.data.downtime.research, {Aldric:{Blacksmithing:1}});
+  const practiced = await lyra.wait(0, packet => packet.type === 'STATE' && packet.revision === credit.revision);
+  assert.deepEqual(prep.state(practiced.data.game).receipts, []);
+  assert.deepEqual(practiced.data.game.campaign.knownBlueprints, []);
+  assert.equal(practiced.data.game.partyLore1058, 3);
+  assert.equal((await aldric.command(professionResearch)).data.duplicate, true);
+  assert.match((await aldric.command({...professionResearch, id: 'craft-after-research', type: 'Craft', profession: ''})).data.reason, /already chose/);
 
   const accepted = await aldric.command(research);
   assert.equal(accepted.type, 'DOWNTIME_COMMAND_ACK', accepted.data.reason);
@@ -251,9 +288,11 @@ test('typed Research spends one Lore on the authored blueprint and saves its pre
   const rejoined = await connect(port, 'Aldric', aldric.token); players.push(rejoined);
   const persisted = (await rejoined.state()).data.game;
   assert.deepEqual(persisted.campaign.knownBlueprints, ['BP-XR018']);
+  assert.deepEqual(legacy.state(persisted).research, {Aldric:{Blacksmithing:1}});
   assert.equal(persisted.partyLore1058, 2);
   assert.deepEqual(prep.state(persisted), {token, receipts: [receipt]});
   assert.equal((await rejoined.command(research)).data.duplicate, true);
+  assert.equal((await rejoined.command(professionResearch)).data.duplicate, true);
  } finally {
   for (const player of players) player.socket.terminate();
   await stopHost(host);

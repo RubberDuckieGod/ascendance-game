@@ -11,7 +11,7 @@ const research=()=>window.ascMasterworksResearch1061;
 const salvage=()=>window.ascMasterworksSalvage1061;
 const forge=()=>window.ascMasterworksForge1061;
 const preparationEnabled=()=>window.ascMasterworksDowntimeCapability1061?.enabled(G())===true&&!!preparation()&&!!research();
-const preparationNames={DT01:'Reconnaissance',DT04:'Research',DT05:'Gathering',DT09:'Salvaging'};
+const preparationNames={DT01:'Reconnaissance',DT04:'Blueprint Research',DT05:'Gathering',DT09:'Salvaging'};
 const scopedOperations=['PREPARATION','EPITAPH','STASH_ALLOCATE','MASTERWORKS_INSTALL','MASTERWORKS_STRIP'];
 const clone=value=>JSON.parse(JSON.stringify(value));
 // mpMode defaults to 'remote' even in a new solo adventure. A room is the
@@ -162,7 +162,6 @@ function request(hero,type,profession='',extra={}){
 async function choose(hero,type,profession=''){
  resetRoom();
  if(!R()||!G())return fail('Activities are still loading. Try again.');
- if(preparationEnabled()&&['Gather','Research'].includes(type))return fail('Choose an available source or blueprint in the preparation activities.');
  if(typeof mpCanControl==='function'&&!mpCanControl(hero))return fail('Choose an activity for your own Hero.');
  if([...requests.values()].some(entry=>entry.hero===hero))return {pending:true};
  if(remoteMode()){
@@ -300,19 +299,19 @@ function renderGathering(container,hero,selection,disabled){
  refreshQuantity();
 }
 function renderResearch(container,hero,selection,disabled){
- const group=preparationGroup('Research');container.append(group);
+ const group=preparationGroup('Blueprint Research');container.append(group);
  const offers=research().available(G(),hero);
  if(!offers.length){
   const error=preparation().validatePreparation(G(),hero,'DT04');
   const lore=window.ascPartyResources1058?.balances(G()).lore||0;
-  activityMessage(group,error||(lore<1?'Research requires 1 Lore.':'No new blueprint is available at the current hub.'));
+  activityMessage(group,error||(lore<1?'Blueprint Research requires 1 Lore.':'No new blueprint is available at the current hub.'));
   return;
  }
  const blueprint=selectControl(group,'Blueprint',disabled);
  for(const offer of offers)option(blueprint,offer.id,`${offer.name} · ${offer.profession} Tier ${offer.tier}`);
  if(offers.some(offer=>offer.id===selection.blueprint))blueprint.value=selection.blueprint;
  blueprint.onchange=()=>{selection.blueprint=blueprint.value};
- activityButton(group,'Research · 1 Lore',disabled,()=>prepare(hero,'DT04',{token:selection.token,blueprintId:blueprint.value}));
+ activityButton(group,'Research blueprint · 1 Lore',disabled,()=>prepare(hero,'DT04',{token:selection.token,blueprintId:blueprint.value}));
 }
 function renderSalvaging(container,hero,selection,disabled){
  if(!salvage())return;

@@ -76,6 +76,23 @@ const spentState=page=>page.evaluate(()=>({
 }));
 const finished={copies:0,owned:2,lore:0,blueprints:['BP-XR001'],activities:[{hero:'Aldric',activity:'DT05'},{hero:'Lyra',activity:'DT04'}]};
 
+const professionState=page=>page.evaluate(()=>{
+ const {activities,research}=ascDowntimeRules33622.state(g);
+ return {choices:Object.fromEntries(Object.entries(activities).map(([hero,{type,profession}])=>[hero,{type,profession}])),research,
+  materials:g.inventory.Aldric.filter(row=>row.kind==='loot').reduce((total,row)=>total+row.qty,0),gold:g.gold,xp:g.xp,day:g.campaign.day};
+});
+
+async function chooseProfession(page,hero,type,profession){
+ const card=activityCard(page,hero);
+ await expect(card.getByRole('button',{name:'Craft',exact:true})).toBeEnabled();
+ await expect(card.getByRole('button',{name:'Work · +25 Gold',exact:true})).toBeEnabled();
+ await card.getByRole('button',{name:`${type} · ${profession}`,exact:true}).click();
+ await expect(card).toContainText(`Chosen: ${type} · ${profession}`);
+ await expect(card.getByRole('button',{name:'Craft',exact:true})).toHaveCount(0);
+ await expect(card.getByRole('button',{name:'Work · +25 Gold',exact:true})).toHaveCount(0);
+ await expect(card.getByRole('button',{name:/^(Gather|Research) · (Blacksmithing|Artificing|Alchemy|Enchanting)$/})).toHaveCount(0);
+}
+
 test('A disabled Forge blocks Downtime crafting without charging the party',async({browser})=>{
  const server=await isolatedServer(),context=await browser.newContext();
  try{
@@ -114,7 +131,6 @@ test('A disabled Forge blocks Downtime crafting without charging the party',asyn
 
 async function gather(page){
  const card=activityCard(page,'Aldric');
- await expect(card.getByRole('button',{name:'Work · +25 Gold',exact:true})).toBeVisible();
  await expect(card.getByLabel('Material and source')).toContainText('Iron Ore · Common · 2 available');
  await card.getByLabel('Material and source').selectOption('GS06:LT031');
  await card.getByLabel('Quantity').selectOption('2');
@@ -125,8 +141,8 @@ async function gather(page){
 async function research(page){
  const card=activityCard(page,'Lyra');
  await card.getByLabel('Blueprint').selectOption('BP-XR001');
- await card.getByRole('button',{name:'Research · 1 Lore',exact:true}).click();
- await expect(card).toContainText('Preparation completed: Research.');
+ await card.getByRole('button',{name:'Research blueprint · 1 Lore',exact:true}).click();
+ await expect(card).toContainText('Preparation completed: Blueprint Research.');
 }
 
 test('Eternal Steel is researched, forged and installed through authenticated Downtime controls',async({browser})=>{
@@ -156,7 +172,7 @@ test('Eternal Steel is researched, forged and installed through authenticated Do
   await openActivities(peer);
   const researchCard=activityCard(peer,'Lyra');
   await researchCard.getByLabel('Blueprint').selectOption('BP-XR017');
-  await researchCard.getByRole('button',{name:'Research · 1 Lore',exact:true}).click();
+  await researchCard.getByRole('button',{name:'Research blueprint · 1 Lore',exact:true}).click();
   await owner.waitForFunction(()=>g.campaign.knownBlueprints?.includes('BP-XR017'));
   const baseArmor=await owner.evaluate(()=>equipmentArmor('Aldric'));
   await openActivities(owner);
@@ -245,6 +261,8 @@ test('Existing unmarked rooms retain ordinary Downtime when opened with the new 
   await join(page,code,'Aldric',false);
   await openActivities(page);
   await expect(activityCard(page,'Aldric')).toContainText('gain 2 random materials');
+  await expect(activityCard(page,'Aldric').getByRole('button',{name:'Blacksmithing',exact:true})).toHaveCount(2);
+  await expect(activityCard(page,'Aldric').getByRole('button',{name:'Gather · Blacksmithing',exact:true})).toHaveCount(0);
   await expect(page.locator('[data-masterworks-preparation]')).toHaveCount(0);
   await expect(page.locator('#invPartyStash1061')).toBeHidden();
   await activityCard(page,'Aldric').getByRole('button',{name:'Work · +25 Gold',exact:true}).click();
@@ -255,20 +273,33 @@ test('Existing unmarked rooms retain ordinary Downtime when opened with the new 
  }finally{await context.close();await server.close()}
 });
 
-test('Masterworks solo Gathering and Research share the preparation budget',async({browser})=>{
+test('Solo profession Gather and Research work alongside finite Masterworks preparation',async({browser})=>{
  const server=await isolatedServer(),context=await browser.newContext();
  try{
   const page=await context.newPage();await load(page,server);
   await preparationFixture(page);
   await openActivities(page);
+  const before=await professionState(page);
+  await expect(page.locator('#downtimeActivityStatus')).toContainText('Each Hero may choose one Downtime activity and one Masterworks preparation.');
+  await expect(page.locator('#downtimeActivityStatus')).toContainText('each party profession that completed a recipe of any unlocked tier gains 1 Mastery');
+  await expect(activityCard(page,'Aldric')).toContainText('Profession Gather');
+  await expect(activityCard(page,'Lyra')).toContainText('Profession Research');
+  await expect(activityCard(page,'Lyra').getByRole('group',{name:'Blueprint Research'})).toBeVisible();
+  await chooseProfession(page,'Aldric','Gather','Blacksmithing');
+  const gathered=await spentState(page);
+  expect(gathered).toMatchObject({copies:2,lore:1,blueprints:[],activities:[]});
+  expect(await professionState(page)).toEqual({...before,choices:{Aldric:{type:'Gather',profession:'Blacksmithing'}},materials:before.materials+2});
   await gather(page);
   await expect(activityCard(page,'Lyra')).toContainText('The party already completed this activity this Downtime.');
   await research(page);
-  await expect.poll(()=>spentState(page)).toEqual(finished);
+  await chooseProfession(page,'Lyra','Research','Artificing');
+  await expect.poll(()=>spentState(page)).toEqual({...finished,owned:gathered.owned+2});
+  expect(await professionState(page)).toEqual({...before,choices:{Aldric:{type:'Gather',profession:'Blacksmithing'},Lyra:{type:'Research',profession:'Artificing'}},
+   research:{...before.research,Lyra:{Artificing:1}},materials:before.materials+4});
  }finally{await context.close();await server.close()}
 });
 
-test('Masterworks room synchronizes exact stock, Lore and receipts across two clients and reconnect',async({browser})=>{
+test('A room synchronizes original profession choices and Masterworks receipts across two clients and reconnect',async({browser})=>{
  const server=await isolatedServer(),contextA=await browser.newContext(),contextB=await browser.newContext();
  const code=`MWDT${Date.now()}`;
  try{
@@ -277,13 +308,26 @@ test('Masterworks room synchronizes exact stock, Lore and receipts across two cl
   fs.writeFileSync(path.join(server.dir,code+'.json'),JSON.stringify({room:code,state:save}));
   await join(a,code,'Aldric');await join(b,code,'Lyra');
   await openActivities(a);await openActivities(b);
+  const before=await professionState(a);
   await expect(activityCard(b,'Aldric')).toContainText('This Hero’s player chooses their preparation.');
+  await expect(activityCard(b,'Aldric').getByRole('button',{name:'Gather · Blacksmithing',exact:true})).toBeDisabled();
   await gather(a);
   await expect(activityCard(b,'Lyra')).toContainText('The party already completed this activity this Downtime.');
+  await chooseProfession(b,'Lyra','Research','Artificing');
+  await expect.poll(()=>spentState(a)).toEqual({...finished,lore:1,blueprints:[],activities:[{hero:'Aldric',activity:'DT05'}]});
   await research(b);
-  for(const page of [a,b])await expect.poll(()=>spentState(page)).toEqual(finished);
+  await chooseProfession(a,'Aldric','Gather','Blacksmithing');
+  const finalSpent=await spentState(a);
+  const expectedProfession={...before,choices:{Aldric:{type:'Gather',profession:'Blacksmithing'},Lyra:{type:'Research',profession:'Artificing'}},
+   research:{...before.research,Lyra:{Artificing:1}},materials:before.materials+4};
+  expect(finalSpent).toEqual({...finished,owned:finalSpent.owned});
+  for(const page of [a,b]){
+   await expect.poll(()=>spentState(page)).toEqual(finalSpent);
+   await expect.poll(()=>professionState(page)).toEqual(expectedProfession);
+  }
   await b.close();const fresh=await contextB.newPage();await load(fresh,server);await join(fresh,code,'Lyra');
-  await expect.poll(()=>spentState(fresh)).toEqual(finished);
+  await expect.poll(()=>spentState(fresh)).toEqual(finalSpent);
+  await expect.poll(()=>professionState(fresh)).toEqual(expectedProfession);
  }finally{await contextA.close();await contextB.close();await server.close()}
 });
 
