@@ -8985,7 +8985,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
  function rawSend3300(type,data={}){return sendBefore3300.call(this,type,data)}
  function sendCmd3300(op,extra={}){
    if(!remote3300()||!roomTurn3300||!adventureActive3300())return false;
-   const data={id:commandId3300(op),op,hero:mpRole,round:Number(roomTurn3300.round||g?.round||0),clientVersion:V,...extra};
+   const data={id:commandId3300(op),op,hero:mpRole,round:Number(roomTurn3300.round||g?.round||0),clientVersion:V,...(op==='ADJUST_ACTIONS'?{activationStartSeq1089:Number(roomTurn3300.startSeqByHero?.[mpRole]||0)}:{}),...extra};
    rawSend3300('TURN_COMMAND',data);diag3300('TURN_COMMAND_SENT_3300',data);return true;
  }
  function flushTurn3300(reason='sync',completedSpend=false){
@@ -9523,8 +9523,32 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
    log('Search cancelled. Action refunded once by room authority; Search Deck restored and shuffled.');render();return true;
  };
  const resolveSearchBefore=window.resolveSearch;
+ let resolvingSupplyCrate1089=false;
  window.resolveSearch=async function(){
    if(!(remote()&&pSearch?.roomAuthority3305))return resolveSearchBefore.apply(this,arguments);
+   // SD004 is a complete room-owned transaction, including the printed choice.
+   // Never apply the reward a second time after the authoritative acknowledgement.
+   if(pSearch.card?.id==='SD004'){
+     if(resolvingSupplyCrate1089)return false;
+     resolvingSupplyCrate1089=true;
+     try{
+       const tile=g.tiles[key(pSearch.x,pSearch.y)];
+       const manifest=q002Active()&&tile?.id==='L047'&&!q002State().manifestClaimed;
+       const choice=manifest?'manifest':confirm('Old Supply Crate: OK = gain 20 Gold; Cancel = draw 1 Loot card.')?'gold':'loot';
+       const ack=await sendCommand('SEARCH_RESOLVE',{searchChoice1089:choice},true);
+       if(!ack||ack.rejected){log(ack?.reason||'Search acknowledgement timed out. Refresh the room before retrying.');return false}
+       if(!ack.result?.searchReward1089){log('Search result is missing its reward receipt. Refresh the room.');return false}
+       const wasApplying=window.ascApplyingRoom33621;window.ascApplyingRoom33621=true;
+       try{
+         if(ack.resource)window.mpHandleMessage({type:'RESOURCE_STATE',room:mpRoom,from:'SERVER',data:ack.resource});
+         if(ack.exploration)apply(ack.exploration,'canonical-supply-crate');
+         window.ascActionGuard33621?.reconcileServer(mpRole);
+         const result=ack.result.searchReward1089;
+         if(result.loot){const def=lootById(result.loot);if(def)showLootNotice(mpRole+' gained '+def.name,def.category+' · '+def.rarity)}
+       }finally{window.ascApplyingRoom33621=wasApplying}
+       return true;
+     }finally{resolvingSupplyCrate1089=false}
+   }
    // Commit the Search exactly once in the room BEFORE local reward resolution. This makes
    // Search count permanent and frees the room prompt before a Search card starts an Encounter.
    const ack=await sendCommand('SEARCH_RESOLVE',{},true);if(!ack||ack.rejected)return false;
