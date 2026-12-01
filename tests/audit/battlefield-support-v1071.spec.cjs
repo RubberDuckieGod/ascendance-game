@@ -12,7 +12,7 @@ test.beforeAll(async()=>{
 test.afterAll(async()=>{await server?.close()});
 async function open(page){page.on('dialog',d=>d.dismiss());await page.goto(server.url,{waitUntil:'domcontentloaded'});await page.waitForFunction(()=>window.ascBattlefieldSupportRuntime1071?.ready()&&window.ascEncounterEffectsRuntime1070?.ready()&&window.ascStatus33627?.ready());await page.evaluate(()=>{window.supportPackets=[];const before=mpHandleMessage;mpHandleMessage=function(m){supportPackets.push(m);return before.apply(this,arguments)}})}
 function fixture(kind){
- const party=kind==='stand'?['Aldric','Mira']:kind==='totem'?['Asha','Aldric']:['Mordren','Aldric'];
+ const party=kind==='stand'?['Aldric','Mira']:kind==='totem'||kind==='inspector'?['Asha','Aldric']:['Mordren','Aldric'];
  init('Q003',party);
  const tile=g.tiles['0,0'];Object.assign(tile,{id:'L003',name:'Support origin',enemies:[],visited:true,enc:false,traits:['Outdoor'],special:'None.',ongoing:'None.',reveal:'None.',edges:{E:true}});
  g.tiles={'0,0':tile,'1,0':{...structuredClone(tile),id:'L004',name:'Support middle',edges:{W:true,E:true}},'2,0':{...structuredClone(tile),id:'L005',name:'Support end',edges:{W:true}}};
@@ -21,6 +21,11 @@ function fixture(kind){
  if(kind==='stand'){const all=[...g.heroHand,...g.heroDeck,...g.heroDiscard],c=all.find(c=>c.id==='H001-011');if(!c)throw Error('Missing Unyielding Stand');g.heroHand=[c];g.heroDeck=all.filter(x=>x.uid!==c.uid);g.heroDiscard=[];g.unyielding=false}
  if(kind==='totem'){const a=runtimeHeroState('Asha'),all=[...a.hand,...a.deck,...a.discard],ids=['H016-009','H016-014'],chosen=ids.map(id=>all.find(c=>c.id===id));if(chosen.some(c=>!c))throw Error('Missing Totem cards');a.hand=chosen;a.deck=all.filter(c=>!chosen.some(x=>x.uid===c.uid));a.discard=[]}
  if(kind==='bone'){const m=runtimeHeroState('Mordren');m.x=2;g.hero.x=2;g.asc329.bone={'1,0':1};const e={id:'AUDIT-BONE-ENEMY',type:'audit',name:'Audit pursuer',hp:20,maxHp:20,max:20,armor:0,attack:20,move:2,range:0,conditions:[]};g.tiles['0,0'].enemies=[e]}
+ if(kind==='inspector'){
+  g.asc329.totem={'0,0':2};
+  ascEnemyWorld1074.apply(g,{type:'piece',kind:'Fire',sourceId:'E014',ability:'E014.FireBomb',key:'0,0',duration:'encounter'});
+  ascEnemyWorld1074.apply(g,{type:'piece',kind:'Snare',sourceId:'E012',ability:'E012.SetSnare',key:'0,0',duration:'encounter',hidden:true});
+ }
  lobbyClose();render();const save=serializableGameState();save.adventureStarted32723=true;save.game.adventureStarted32723=true;
  save.game.roomAuthority3300={version:'3.36.21',round:3,phase:'Hero Phase',turnHero:party[0],started:{[party[0]]:true,[party[1]]:false},actions:{[party[0]]:3,[party[1]]:0},startSeqByHero:{[party[0]]:1,[party[1]]:0},passed:{[party[0]]:false,[party[1]]:false},activationSeq:1,seq:4};
  save.explorationAuthority3305={version:'3.30.7',seq:1,pendingByHero:{}};return {save,party};
@@ -50,7 +55,16 @@ for(const multi of [false,true])test((multi?'Two clients':'Solo')+': Spirit Tote
  for(const client of r.pages)await expect.poll(()=>client.evaluate(()=>({asha:runtimeHeroState('Asha').x,totems:ascBattlefieldSupport1071.totems(g).map(p=>({id:p.id,key:p.locationKey}))}))).toEqual({asha:1,totems:[p]});
  if(multi){await a.evaluate(()=>mpSend('REQUEST_STATE',{}));await a.waitForFunction(()=>supportPackets.some(m=>m.type==='ROOM_STATE'));expect((await read(a)).totems).toEqual([p])}
  else{await a.evaluate(()=>{applySerializedGameState(serializableGameState());render()});expect((await read(a)).totems).toEqual([p])}
- const recall=await a.evaluate(()=>playExtraCard(runtimeHeroState('Asha').hand.find(c=>c.id==='H016-014')));expect(recall?.error).toBeFalsy();for(const client of r.pages)await expect.poll(async()=> (await read(client)).totems).toEqual([{id:p.id,key:'1,0'}]);
+ const recall=await a.evaluate(()=>playExtraCard(runtimeHeroState('Asha').hand.find(c=>c.id==='H016-014')));expect(recall?.error).toBeFalsy();
+ for(const client of r.pages){
+  await expect.poll(async()=> (await read(client)).totems).toEqual([{id:p.id,key:'1,0'}]);
+  await expect(client.locator('#board .tile[data-key="0,0"] [data-battlefield-location]')).toHaveCount(0);
+  const marker=client.locator('#board .tile[data-key="1,0"]').getByRole('button',{name:'Inspect 1 battlefield effect at Support middle'});
+  await marker.focus();await client.keyboard.press('Enter');
+  const panel=client.getByRole('dialog',{name:'Battlefield · Support middle'});
+  await expect(panel.locator('[data-battlefield-instance]')).toHaveAttribute('data-battlefield-instance','hero:'+p.id);
+  await panel.getByRole('button',{name:'Close'}).click();
+ }
  }finally{await r.close()}
 });
 for(const multi of [false,true])test((multi?'Two clients':'Solo')+': Bone Servant intercepts movement, takes enemy damage and disappears for every player',async({browser})=>{
@@ -58,4 +72,42 @@ for(const multi of [false,true])test((multi?'Two clients':'Solo')+': Bone Servan
  if(multi){await finish(a,'Mordren');await finish(r.pages[1],'Aldric')}else await a.evaluate(()=>endTurn());
  for(const p of r.pages){await expect.poll(async()=>{const s=await read(p);return {round:s.round,hp:s.hp,mordren:s.mordren,bones:s.bones,enemyAt:s.enemyAt}}).toEqual({round:4,hp:before.hp,mordren:before.mordren,bones:[],enemyAt:'1,0'});expect(await p.evaluate(()=>enemyEngagedAt(1,0))).toBe(false)}
  }finally{await r.close()}
+});
+
+for(const multi of [false,true])test((multi?'Two clients':'Solo')+': Battlefield inspector lists public instances from the map and Location details without taking Actions',async({browser})=>{
+ const room=await setup(browser,'inspector',multi);
+ try{
+  const page=room.pages.at(-1),snapshot=()=>page.evaluate(()=>({current:g.activeHero,turn:ascRoomTurn33618.state()?.turnHero,round:g.round,actions:g.actions,ashaActions:runtimeHeroState('Asha').actions,ashaPosition:heroPos('Asha'),aldricPosition:heroPos('Aldric')}));
+  const before=await snapshot(),mapBadge=page.locator('#board .tile[data-key="0,0"]').getByRole('button',{name:'Inspect 3 battlefield effects at Support origin'});
+  await expect(mapBadge).toBeVisible();
+  await expect(page.locator('#locPanel').getByRole('button',{name:'Inspect 3 battlefield effects at Support origin'})).toBeVisible();
+  await mapBadge.focus();await page.keyboard.press('Enter');
+  const details=page.getByRole('dialog',{name:'Battlefield · Support origin'});
+  await expect(details.locator('[data-battlefield-instance]')).toHaveCount(3);
+  await expect(details.getByRole('heading',{name:'Spirit Totem',exact:true})).toHaveCount(2);
+  await expect(details.getByText('Goblin Firestarter · Fire Bomb')).toBeVisible();
+  await expect(details.getByText(/2 Fire damage/)).toBeVisible();
+  await expect(details.getByText(/Open Sightlines — ranged attacks/)).toBeVisible();
+  await expect(details.getByRole('heading',{name:/Snare/})).toHaveCount(0);
+  await page.keyboard.press('Escape');await expect(details).toBeHidden();
+  await expect(mapBadge).toBeFocused();
+  expect(await snapshot()).toEqual(before);
+  await page.setViewportSize({width:390,height:844});
+  await expect(page.locator('#ascPhone1074').getByRole('button',{name:'Inspect 3 battlefield effects at Support origin'})).toBeVisible();
+  await page.locator('#phoneLocationInfo1074').click();
+  await page.locator('#phoneMoreBody1074').getByRole('button',{name:'Inspect 3 battlefield effects at Support origin'}).click();
+  await expect(details).toBeVisible();
+  const bounds=await details.boundingBox();
+  expect(bounds.x).toBeGreaterThanOrEqual(0);expect(bounds.x+bounds.width).toBeLessThanOrEqual(390);
+  await details.getByRole('button',{name:'Close'}).click();
+  expect(await snapshot()).toEqual(before);
+  if(!multi){
+   await page.evaluate(()=>{
+    const fire=g.enemyRules1074.pieces.find(piece=>piece.kind==='Fire');
+    ascEnemyWorld1074.apply(g,{type:'removePiece',pieceId:fire.id});render();
+   });
+   await expect(page.locator('#phoneMoreBody1074').getByRole('button',{name:'Inspect 2 battlefield effects at Support origin'})).toBeVisible();
+   expect(await snapshot()).toEqual(before);
+  }
+ }finally{await room.close()}
 });
