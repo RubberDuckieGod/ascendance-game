@@ -100,6 +100,86 @@ test('Q020 binds its fixed Hollow Knight and Seal Locks to the authored opening'
  }
 });
 
+function sanctumFixture(count,districts={},seal=null){
+ const f=regionalFixture('Q024');
+ const heroes=['Rowan','Garruk','Mira','Asha'].slice(0,count);
+ f.before.partyHeroes=heroes;
+ f.before.campaign.heroFates.Rowan={status:'Active'};
+ f.before.heroRuntimeStates.Rowan.hp=5;
+ f.before.campaign.c2SavedDistricts=districts;
+ if(seal)f.before.partyQuestItems.push(seal);
+ f.state.game.partyHeroes=[...heroes];
+ for(const hero of heroes)f.state.game.heroRuntimeStates[hero]={x:0,y:0,hp:rules.starting(hero).maxHp};
+ f.state.game.campaign.c2SavedDistricts=clone(districts);
+ return f;
+}
+function prepareSanctum(f,ids,counters){
+ const catalog=require('../server/encounter-core-enemies-v1070.js');
+ Object.assign(f.state.game,rules.canonicalResources(f.before,'Q024').values);
+ f.state.game.tiles['0,0'].enemies=ids.map(id=>({...catalog[id],hp:catalog[id].hp+Number(id!=='E049'),max:catalog[id].max+Number(id!=='E049')}));
+ f.state.game.campaign.genericQuest={id:'Q024',resolved:false,revealed:{},counters:{...counters,haleStrain:1},flags:{setup:true,haleStrainRound:1,sovereignSurge:false}};
+ return f;
+}
+test('Q024 accepts only the authored Veiled Sanctum setup for one to four Heroes',()=>{
+ const rosters=[['E049','E045'],['E049','E046','E045'],['E049','E046','E045','E046'],['E049','E046','E045','E044']];
+ for(const [index,ids] of rosters.entries()){
+  const wards=index===0?2:3;
+  const {before,state,cmd}=prepareSanctum(sanctumFixture(index+1),ids,{wards,wardHp:wards*2,wardHealth:Array(wards).fill(2)});
+  const accepted=rules.validate(before,state,cmd);
+  assert.equal(accepted.error,undefined);
+  assert.deepEqual(accepted.state.game.campaign.genericQuest,state.game.campaign.genericQuest);
+  assert.deepEqual(accepted.state.game.tiles['0,0'].enemies.map(e=>e.enemyId),ids);
+  for(const edit of [
+   g=>g.tiles['0,0'].enemies.push(g.tiles['0,0'].enemies[0]),
+   g=>g.tiles['0,0'].enemies[1].hp--,
+   g=>g.tiles['0,0'].enemies[0].conditions.push('Stunned'),
+   g=>g.campaign.genericQuest.counters.wardHealth[0]--,
+   g=>g.campaign.genericQuest.flags.sovereignSurge=true,
+  ]){
+   const modified=clone(state);edit(modified.game);
+   assert.match(rules.validate(before,modified,cmd).error,/authored/);
+  }
+ }
+});
+
+test('Q024 settles prior campaign aid once, including retained legacy rewards and the WE007 penalty',()=>{
+ const districts={'Grand Market':true,'Temple Square':true,"Scholar's Row":true};
+ const f=sanctumFixture(3,districts,{id:'LT164'});
+ const potion={key:'loot:LT002',kind:'loot',id:'LT002',qty:3};
+ f.before.inventory.Rowan.push(potion);
+ f.before.inventory.Mira=[];
+ f.before.lootDeck=['LT001','LT002'];
+ prepareSanctum(f,['E049','E046','E045','E046'],{wards:2,wardHp:2,wardHealth:[1,1]});
+ const {before,state,cmd}=f;
+ state.game.campaign.c2SavedDistricts['Watch Barracks']=true;
+ state.game.tiles['0,0'].enemies[0].roomEnemyId3301='client-id';
+ const accepted=rules.validate(before,state,cmd);
+ assert.equal(accepted.error,undefined);
+ const game=accepted.state.game;
+ assert.deepEqual(game.campaign.c2SavedDistricts,districts);
+ assert.deepEqual(game.inventory.Rowan,[before.inventory.Rowan[0],potion]);
+ assert.deepEqual(game.inventory.Garruk,[{...potion,qty:1}]);
+ assert.deepEqual(game.inventory.Mira,[]);
+ assert.deepEqual(game.lootDeck,['LT001']);
+ for(const hero of before.partyHeroes){
+  assert.deepEqual(game.heroRuntimeStates[hero].conditions,['Guarded']);
+ }
+ assert.equal(game.tiles['0,0'].enemies[0].roomEnemyId3301,undefined);
+ assert.deepEqual(rules.validate(before,accepted.state,cmd).state.game.inventory,game.inventory);
+ const forged=clone(state);forged.game.inventory.Garruk[0].qty++;
+ assert.match(rules.validate(before,forged,cmd).error,/inventory/);
+
+ for(const legacy of [false,true]){
+  const failed=sanctumFixture(1,{'Watch Barracks':true});
+  if(legacy)failed.before.campaign.effects=['WE007 penalty: Q024 begins with 1 additional Crown Ward.'];
+  else failed.before.worldEventAuthority33627={settlements:{'TEST-CAMPAIGN|WE007':{event:'WE007',required:false}}};
+  prepareSanctum(failed,['E049'],{wards:3,wardHp:6,wardHealth:[2,2,2]});
+  assert.equal(rules.validate(failed.before,failed.state,failed.cmd).error,undefined);
+  Object.assign(failed.before.campaign.questStatus,{Q019:'Completed',Q020:'Completed',Q021:'Failed'});
+  assert.equal(rules.veiledSanctumSetup(failed.before).quest.counters.wards,2);
+ }
+});
+
 test('Exalted opening blessings use canonical faction score, region and exact Quest gates',()=>{
  for(const [quest,faction,score,expected]of [['Q050','beaconOrder',5,'Guarded'],['Q050','beaconOrder',4,null],['Q044','beaconOrder',6,null],['Q068','firstDawn',5,'Inspired'],['Q065','firstDawn',6,null],['Q050','firstDawn',6,null]]){
   const {before,state,cmd}=regionalFixture(quest);before.campaign.factionReputation3342={[faction]:score};state.game.campaign.factionReputation3342=clone(before.campaign.factionReputation3342);state.game.heroRuntimeStates.Rowan.conditions=['Poisoned','Inspired'];

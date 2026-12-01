@@ -81,6 +81,7 @@
   }finally{window.addHeroCondition=addBefore}
   const propagation=rules.applySetupPropagation(before,g,quest,choices);if(propagation.error)throw new Error(propagation.error);
   window.ascStatusRules33627?.woundSetup(before,g,quest);
+  rules.applyVeiledSanctumStatuses(before,g);
   if(!remote()){window.ascPartyResourceExtras1058?.setupLostChild(before,g);window.ascFirstVisit1061?.setupDeferred(before,g);window.ascFirstVisit1061?.seed(g);}
   return carry;
  }
