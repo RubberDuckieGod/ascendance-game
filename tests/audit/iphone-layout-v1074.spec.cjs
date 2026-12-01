@@ -509,3 +509,51 @@ test('Q002 solo: paid completion appears in the Hall after the earning Hero is p
   await expect(hall.locator('dt').filter({hasText:/^Completed Quests$/}).locator('xpath=following-sibling::dd[1]')).toHaveText('Q002');
  }finally{await context.close()}
 });
+
+
+const androidPwaUA='Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36';
+test('Android PWA: manifest icons are real PNGs, install prompt is user initiated, cancellation preserves menu, installed event removes control',async({browser})=>{
+ const size={width:412,height:915},{context,page}=await open(browser,size,{userAgent:androidPwaUA});
+ try{
+  await showFrontMenu1077(page);
+  const button=page.locator('#androidInstallAscendance');
+  await expect(button).toBeVisible();
+  const manifest=await page.evaluate(async()=>{
+   const link=document.querySelector('link[rel=manifest]'),response=await fetch(link.href);
+   if(!response.ok)throw Error('Manifest unavailable');
+   const m=await response.json(),icons=await Promise.all(m.icons.map(async icon=>{
+    const url=new URL(icon.src,link.href).href,r=await fetch(url);
+    if(!r.ok)throw Error('Missing icon: '+url);
+    const bitmap=await createImageBitmap(await r.blob());
+    const result={width:bitmap.width,height:bitmap.height,type:r.headers.get('content-type')};
+    bitmap.close();return result;
+   }));
+   return {display:m.display,name:m.name,icons};
+  });
+  expect(manifest.name).toBe('Ascendance');expect(manifest.display).toBe('standalone');
+  expect(manifest.icons).toEqual([{width:192,height:192,type:'image/png'},{width:512,height:512,type:'image/png'}]);
+  await page.evaluate(()=>{window.androidPromptCalls=0;const e=new Event('beforeinstallprompt',{cancelable:true});e.prompt=async()=>{window.androidPromptCalls++};e.userChoice=Promise.resolve({outcome:'dismissed'});window.androidEventCancelled=!window.dispatchEvent(e)});
+  expect(await page.evaluate(()=>({calls:window.androidPromptCalls,cancelled:window.androidEventCancelled}))).toEqual({calls:0,cancelled:true});
+  await button.click();await expect(button).toContainText('Installation cancelled');
+  expect(await page.evaluate(()=>window.androidPromptCalls)).toBe(1);
+  await button.click();await expect(button).toContainText('Add to Home screen');
+  await noHorizontalOverflow1077(page.locator('#frontMain32714>.lobbyMenu'));
+  await page.evaluate(()=>window.dispatchEvent(new Event('appinstalled')));
+  await expect(button).toHaveCount(0);await expect(page.locator('#frontMain32714>.lobbyMenu').getByRole('button',{name:/Join Game/})).toBeVisible();
+ }finally{await context.close()}
+});
+test('iPhone Safari user agent: Android installation control is absent from the existing menu',async({browser})=>{
+ const {context,page}=await open(browser,{width:390,height:844},{userAgent:'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1'});
+ try{await showFrontMenu1077(page);await expect(page.locator('#androidInstallAscendance')).toHaveCount(0);await expect(page.locator('#frontMain32714>.lobbyMenu').getByRole('button',{name:/Join Game/})).toBeVisible()}finally{await context.close()}
+});
+for(const [name,size] of [['Pixel',{width:412,height:915}],['Samsung',{width:360,height:800}]])test('Android '+name+': same touch battle layout, paid Move and Attack, no lobby installation control during play',async({browser})=>{
+ const {context,page}=await open(browser,size,{userAgent:androidPwaUA.replace('Pixel 7',name==='Samsung'?'SM-S921U':'Pixel 7')});
+ try{
+  await page.evaluate(seed,{party:['Lyra','Aldric'],enemies:[{id:'E001',key:'1,0'}]});await ready(page);
+  await expect(page.locator('#androidInstallAscendance')).toBeHidden();
+  await bounds(page.locator('#phoneCommands1074'),size);
+  await page.locator('[data-phone-command="move"]').tap();await page.locator('.tile[data-key="1,0"] .tname').tap();await expect.poll(()=>page.evaluate(()=>({x:g.lyra.x,actions:g.lyra.actions}))).toEqual({x:1,actions:2});
+  await page.locator('#phoneMapBack1074').tap();await expect(page.locator('#phoneLocation1074')).toHaveText('Fallen Watchtower');
+  await page.locator('[data-phone-command="attack"]').tap();await expect.poll(()=>page.evaluate(()=>({hp:g.tiles['1,0'].enemies[0].hp,actions:g.lyra.actions}))).toEqual({hp:1,actions:1});
+ }finally{await context.close()}
+});
