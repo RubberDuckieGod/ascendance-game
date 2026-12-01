@@ -22,7 +22,9 @@ async function canonical(page){
  await page.waitForFunction(count=>downtimeTestPackets.slice(count).some(m=>m.type==='ROOM_STATE'),count);
  return page.evaluate(count=>downtimeTestPackets.slice(count).find(m=>m.type==='ROOM_STATE').data.game,count);
 }
-async function nativeRoom(browser,url='/',{craftLyra=false,inventoryLyra=false,guestHero='Lyra',potionFixture=null,dataDir}={}){
+async function nativeRoom(browser,url='/',options={}){
+ if(url==='/')return isolatedNativeRoom(browser,options);
+ const {craftLyra=false,inventoryLyra=false,guestHero='Lyra',potionFixture=null,dataDir,victoryFixture=true,fixtureItem=null,injuredAldric=false,remainingActions=3}=options;
  const contexts=[await browser.newContext(),await browser.newContext()],pages=await Promise.all(contexts.map(c=>c.newPage()));
  const code=`DOWNTIME${Date.now()}${Math.floor(Math.random()*10000)}`,frames=[];
  for(const [i,page]of pages.entries()){
@@ -67,6 +69,47 @@ async function nativeRoom(browser,url='/',{craftLyra=false,inventoryLyra=false,g
   for(const page of pages)await page.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Aldric');
   return {contexts,pages,code,frames,close:()=>Promise.allSettled(contexts.map(c=>c.close()))};
  }
+ if(victoryFixture){
+  if(!dataDir)throw Error('Q001 intermediate-board fixture requires an isolated test save directory');
+  // Restore an earned intermediate board through the same real persistence and
+  // rejoin path as the passing native lethal-Snare regression. A fresh-lobby
+  // START_ADVENTURE can rebuild the opening map and invalidate this fixture.
+  const saved=await pages[0].evaluate(({craftLyra,inventoryLyra,fixtureItem,guestHero,injuredAldric,remainingActions})=>{
+   const party=['Aldric',guestHero];
+   init('Q001',party);
+   if(craftLyra||inventoryLyra)g.gold=inventoryLyra?500:100;
+   if(craftLyra){addInventoryItem('Lyra','LT031','loot',4);addInventoryItem('Lyra','LT034','loot',2);g.campaign.researchPrep3252={Lyra:{Blacksmithing:1}}}
+   if(inventoryLyra)addInventoryItem('Lyra','EQ002','equipment',3);
+   if(fixtureItem)addInventoryItem('Aldric',fixtureItem,'loot',1);
+   const origin=g.tiles['0,0'];origin.id='L000';origin.enemies=[];origin.edges={E:true};
+   Object.assign(origin,{visited:true,firstVisitTriggered:true,revealResolved:true});
+   const ix=g.pool.findIndex(t=>t.id==='L006'),lookout=ix>=0?g.pool.splice(ix,1)[0]:{...structuredClone(origin),id:'L006',name:'Goblin Lookout'};
+   Object.assign(lookout,{edges:{W:true},enemies:[],visited:true,firstVisitTriggered:true,revealResolved:true});
+   delete lookout.snare32526;g.tiles['1,0']=lookout;
+   Object.assign(q001State(),{captainSpawned:true,lookoutRevealed:true,captainDefeated:false,rescued:2,villagers:2,lost:0,fires:0,resolved:false});
+   const captain=enemy('Captain');captain.hp=2;origin.enemies.push(captain);
+   g.round=3;g.phase='Hero Phase';g.activeHero='Aldric';g.hero={x:0,y:0};g.actions=remainingActions;
+   if(injuredAldric)g.hp=Math.max(1,Number(g.hp)-4);
+   const guest=ascStatusRules33627.body(g,guestHero);guest.x=0;guest.y=0;guest.actions=0;
+   lobbyClose();render();
+   const save=serializableGameState();save.adventureStarted32723=true;save.game.adventureStarted32723=true;
+   save.game.roomAuthority3300={version:'3.36.21',round:3,phase:'Hero Phase',turnHero:'Aldric',started:{Aldric:true,[guestHero]:false},actions:{Aldric:remainingActions,[guestHero]:0},startSeqByHero:{Aldric:1,[guestHero]:0},passed:{Aldric:false,[guestHero]:false},activationSeq:1,seq:4};
+   save.explorationAuthority3305={version:'3.30.7',seq:1,pendingByHero:{}};
+   return save;
+  },{craftLyra,inventoryLyra,fixtureItem,guestHero,injuredAldric,remainingActions});
+  expect(saved.game.campaign.questStatus.Q001).not.toBe('Completed');
+  expect(saved.game.campaign.q001.captainDefeated).toBe(false);
+  expect(saved.game.tiles['0,0'].enemies.some(e=>e.name==='Goblin Captain'&&e.hp===2)).toBe(true);
+  fs.writeFileSync(path.join(dataDir,code+'.json'),JSON.stringify({room:code,state:saved}));
+  for(const [i,hero]of ['Aldric',guestHero].entries()){
+   await pages[i].evaluate(({code,hero})=>{lobbySetMultiplayerControls('remote',code,hero);mpFreshNewGame32529=false;mpConnect()},{code,hero});
+   await pages[i].waitForFunction(()=>mpJoinReady&&mpSocket?.readyState===WebSocket.OPEN&&document.body.dataset.ascAdventureActive==='1');
+  }
+  for(const page of pages)await page.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Aldric');
+  captainFromCanonical(await canonical(pages[0]));
+
+  return {contexts,pages,code,frames,close:()=>Promise.allSettled(contexts.map(c=>c.close()))};
+ }
  await pages[0].evaluate(({code,craftLyra,inventoryLyra})=>{
   if(craftLyra||inventoryLyra){const before=init;init=function(){const out=before.apply(this,arguments);if(craftLyra||inventoryLyra)g.gold=inventoryLyra?500:100;if(craftLyra){addInventoryItem('Lyra','LT031','loot',4);addInventoryItem('Lyra','LT034','loot',2);g.campaign.researchPrep3252={Lyra:{Blacksmithing:1}}}if(inventoryLyra)addInventoryItem('Lyra','EQ002','equipment',3);return out}}
   init('Q001',['Aldric']);lobbySetMultiplayerControls('remote',code,'Aldric');mpFreshNewGame32529=true;mpConnect()
@@ -80,13 +123,20 @@ async function nativeRoom(browser,url='/',{craftLyra=false,inventoryLyra=false,g
  for(const page of pages)await page.waitForFunction(()=>document.body.dataset.ascAdventureActive==='1'&&ascRoomTurn33618.state()?.phase==='Hero Phase');
  return {contexts,pages,code,frames,close:()=>Promise.allSettled(contexts.map(c=>c.close()))};
 }
+function captainFromCanonical(game){
+ expect(game.campaign.q001).toMatchObject({captainSpawned:true,lookoutRevealed:true,captainDefeated:false,rescued:2,villagers:2,lost:0,fires:0,resolved:false});
+ expect(game.tiles['1,0']?.id).toBe('L006');
+ const captain=Object.values(game.tiles).flatMap(t=>t.enemies||[]).find(e=>e.name==='Goblin Captain');
+ expect(captain?.hp).toBe(2);expect(captain?.roomEnemyId3301).toBeTruthy();return captain;
+}
 async function completeAndProceed(pages){
  const host=pages[0],guestHero=await pages[1].evaluate(()=>mpRole);await host.evaluate(()=>ascRoomTurn33618.claim());
  await host.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Aldric');
  const before=await canonical(host);
- // Fixture the printed objective prerequisites, then execute the real objective and
- // quest-resolution path. The test never writes downtime or a completion record.
- await host.evaluate(()=>{const q=q001State();q.captainSpawned=true;q.captainDefeated=true;q.rescued=2;q.villagers=2;checkQ001Objective()});
+ // Defeat the actual final Captain on the committed room board. The server
+ // settles victory; neither the fixture nor the test writes a completion record.
+ const captain=captainFromCanonical(before);
+ expect((await request(host,'COMBAT_COMMAND',{hero:'Aldric',round:before.round,changes:[{enemyId:captain.roomEnemyId3301,remove:true}]})).type).toBe('COMBAT_COMMAND_ACK');
  for(const page of pages)await page.waitForFunction(()=>g.campaign.lastQuestOutcome?.outcome==='Completed'&&questStatus('Q001')==='Completed');
  const completed=await canonical(host);
  expect(completed.gold).toBe(before.gold+75);expect(completed.reputation).toBe(before.reputation+1);
@@ -210,7 +260,7 @@ test('Healing Potion: Q001 day five publishes the opted-in memorial with the rew
 });
 
 test('Quest completion guard: synthetic stale and rejected packets release masking only after canonical rollback',async({browser},info)=>{
- test.setTimeout(60000);const r=await isolatedNativeRoom(browser),host=r.pages[0];
+ test.setTimeout(60000);const r=await isolatedNativeRoom(browser,{victoryFixture:false}),host=r.pages[0];
  try{
   await host.evaluate(()=>ascRoomTurn33618.claim());await host.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Aldric');await canonical(host);
   const actual=await host.evaluate(()=>{
@@ -375,7 +425,7 @@ test('Downtime: accepted choices and rewards survive an isolated server restart 
  async function start(){child=spawn(process.execPath,['server.js'],{env:{...process.env,PORT:String(port),ASCENDANCE_DATA_DIR:dir},stdio:['ignore','pipe','pipe']});for(const stream of [child.stdout,child.stderr])stream.on('data',data=>{serverLog=(serverLog+data).slice(-50000)});await expect.poll(async()=>{if(child.exitCode!==null)throw Error('Isolated downtime server exited');try{return (await fetch(`${url}health`)).ok}catch(_){return false}},{timeout:15000}).toBe(true)}
  async function stop(){if(child&&child.exitCode===null){const ended=once(child,'exit');child.kill('SIGTERM');await ended}}
  try{
-  await start();r=await nativeRoom(browser,url);await completeAndProceed(r.pages);
+  await start();r=await nativeRoom(browser,url,{dataDir:dir});await completeAndProceed(r.pages);
   const before=await canonical(r.pages[0]);await openActivities(r.pages[0]);await work(r.pages[0],'Aldric').click();
   for(const page of r.pages)await expect.poll(()=>page.evaluate(()=>g.gold)).toBe(before.gold+25);
   const saved=await canonical(r.pages[0]);const sent=r.frames.find(m=>m.client===0);expect(sent).toBeTruthy();
@@ -399,14 +449,21 @@ test('Downtime: real new single-player Mordren session with default remote prefe
  await load(page);
  await page.evaluate(()=>{document.getElementById('lobbyScenario').value='Q001';document.getElementById('lobbyNewHero').value='Mordren';document.getElementById('lobbyNewMode').value='solo';lobbyBeginNew();});
  expect(await page.evaluate(()=>({hero:controlledHero(),room:mpRoom,connected:mpConnected()}))).toEqual({hero:'Mordren',room:'',connected:false});
- const before=await page.evaluate(()=>g.gold);
+ const beforeQuest=await page.evaluate(()=>g.gold);
  await page.evaluate(()=>{const q=q001State();q.captainSpawned=true;q.captainDefeated=true;q.rescued=2;q.villagers=2;checkQ001Objective()});
  await page.getByRole('button',{name:'Proceed to Downtime →',exact:true}).click();
  await openActivities(page);
+ const workState=()=>page.evaluate(()=>({gold:g.gold,day:g.campaign.day,actions:heroActionCount('Mordren'),
+  activity:g.campaign.downtimeActivities3252?.Mordren?.type??null}));
+ const beforeWork=await workState();
+ // The one-Hero Quest reward is 75 × 0.75, rounded to the nearest 5 Gold.
+ expect(beforeWork).toMatchObject({gold:beforeQuest+55,activity:null});
  await expect(work(page,'Mordren')).toBeEnabled();await work(page,'Mordren').click();
- expect(await page.evaluate(()=>g.gold)).toBe(before+75+25);
- expect(await page.evaluate(()=>g.campaign.downtimeActivities3252.Mordren.type)).toBe('Work');
- await page.evaluate(()=>chooseDowntimeActivity3252('Mordren','Work'));expect(await page.evaluate(()=>g.gold)).toBe(before+100);
+ const afterWork={...beforeWork,gold:beforeWork.gold+25,activity:'Work'};
+ expect(await workState()).toEqual(afterWork);
+ const repeat=await page.evaluate(()=>chooseDowntimeActivity3252('Mordren','Work'));
+ expect(repeat.error).toMatch(/already/i);
+ expect(await workState()).toEqual(afterWork);
 });
 test('Downtime: connected Mordren can Work off-turn and both real clients receive the reward',async({browser})=>{
  test.setTimeout(60000);const r=await nativeRoom(browser,'/',{guestHero:'Mordren'});
