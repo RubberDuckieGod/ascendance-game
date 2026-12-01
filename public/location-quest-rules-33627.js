@@ -229,6 +229,15 @@ function preserve(before,next,context={}){
  function q002Active(g){const c=g?.campaign;return c?.currentQuest==='Q002'&&!c.downtime&&!c.campaignEnded&&(c.questStatus?.Q002||'Available')==='Available'&&!!c.q002&&!c.q002.resolved}
  const wagonKey=w=>Number(w.x)+','+Number(w.y);
  const wagonEdges={N:[0,-1,'S'],E:[1,0,'W'],S:[0,1,'N'],W:[-1,0,'E']};
+ function raidQ002WagonAtStart(g,from,traits){
+  if(!q002Active(g)||!String(traits||'').split(/[;,]/).some(trait=>/^goblin$/i.test(trait.trim())))return null;
+  if(party(g).some(h=>Number(body(g,h)?.hp)>0&&pos(g,h)&&wagonKey(pos(g,h))===from))return null;
+  const wagon=(g.campaign.q002.wagons||[]).find(w=>!w.rescued&&!w.destroyed&&Number(w.supply)>0&&wagonKey(w)===from);
+  if(!wagon)return null;
+  wagon.supply=Number(wagon.supply)-1;
+  if(wagon.supply===0)wagon.destroyed=true;
+  return wagon;
+ }
  function q002WagonEligibility(g,h,{turnHero=h}={}){
   const fail=reason=>({ok:false,reason});
   if(!q002Active(g))return fail('The Merchant Caravan objective is unavailable.');
@@ -286,5 +295,5 @@ function preserve(before,next,context={}){
   }
   return null;
  }
-return {q002Active,q002WagonEligibility,q002Victory,moveQ002Wagon,preserveQ002Wagons,validateQ002Round,q001ObjectiveEligibility,spendQ001Objective,preserveQ001Objectives,enemyPortraitId,claimQ001WorldPhase,validateQ001Round,preserveQ001WorldPhase,cardId,locationInPlay,reservedLocationIds,repairLocationPool,placementIssue,keyId,questId,locationId,body,pos,active,raider,awardRaiderKey,captureRaiders,reconcileDefeats,armoryEligibility,openArmory,markReveal,grantRevealArmor,grantRevealInspired,metadata,constrainKeyResources,preserve};
+return {q002Active,raidQ002WagonAtStart,q002WagonEligibility,q002Victory,moveQ002Wagon,preserveQ002Wagons,validateQ002Round,q001ObjectiveEligibility,spendQ001Objective,preserveQ001Objectives,enemyPortraitId,claimQ001WorldPhase,validateQ001Round,preserveQ001WorldPhase,cardId,locationInPlay,reservedLocationIds,repairLocationPool,placementIssue,keyId,questId,locationId,body,pos,active,raider,awardRaiderKey,captureRaiders,reconcileDefeats,armoryEligibility,openArmory,markReveal,grantRevealArmor,grantRevealInspired,metadata,constrainKeyResources,preserve};
 });
