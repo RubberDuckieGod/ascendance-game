@@ -161,6 +161,10 @@ test('Rune Chapel explains its missing Stone-Singer service without granting it 
  assert.match(rules.gather(g,'Aldric',attempt).error,/Stone-Singer/);
  assert.deepEqual(g,before);
  g.campaign.serviceAccess.L092=true;
+ g.campaign.factionReputation3342={stoneSinger:-3};
+ assert.match(rules.gather(g,'Aldric',attempt).error,/hostile Stone-Singer Circle/);
+ assert.deepEqual(rules.state(g).receipts,[]);
+ g.campaign.factionReputation3342.stoneSinger=0;
  assert.equal(rules.gather(g,'Aldric',attempt).receipt.details.sourceId,'GS07');
 });
 

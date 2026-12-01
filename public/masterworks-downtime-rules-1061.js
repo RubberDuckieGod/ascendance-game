@@ -137,6 +137,9 @@ function gatheringSource(g,hero,source,canGatherAt){
  const visited=here&&entry[1].visited===true;
  const unavailable=reason=>({available:false,notice:here?reason:null});
  if(c.serviceAccess?.[id]===false)return unavailable(`${source.name} Gathering is unavailable while its service is closed.`);
+ if(id==='L092'&&Number(c.factionReputation3342?.stoneSinger)<=-3){
+  return unavailable('The hostile Stone-Singer Circle has withdrawn Rune Chapel service.');
+ }
  if(id==='L189'&&!chainworksOpen(c))return unavailable(chainworksReason);
  // The move and completed First Visit are campaign board evidence. A revealed
  // tile on its own never grants a gathering visit or travel to another region.
