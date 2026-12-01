@@ -17,7 +17,7 @@
  .merchantFilters3351{display:grid!important;grid-template-columns:1fr 1fr!important;gap:8px!important;position:static!important;padding:8px!important}
  .merchantFilters3351 input[type=search]{grid-column:1/-1!important}
  .merchantFilters3351 .merchantCheck3351{min-height:44px!important;white-space:normal!important;align-items:center!important}
- #merchantClear3351{min-height:44px!important}
+ #merchantClear3351,#craftClear{min-height:44px!important}
  .invCard{padding:11px!important;margin-bottom:8px!important}
  .invCard button{min-height:44px!important;min-width:88px!important}
  .reactionBox button,.lobbyShell button{min-height:46px!important}

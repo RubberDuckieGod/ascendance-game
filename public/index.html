@@ -165,6 +165,7 @@ body.remoteOwned.remoteSeraphine #seraphineDeckPanel{display:block!important}
 .inventoryScreenStandalone{max-width:920px;margin:0 auto}
 #merchantScreen #merchantList,#craftingScreen #craftingList{display:grid;gap:8px}
 .merchantFilters3351{display:grid;grid-template-columns:minmax(220px,2fr) repeat(4,minmax(120px,1fr)) auto auto;gap:7px;align-items:center;margin-top:10px;padding:9px;border:1px solid var(--line);border-radius:8px;background:#0d131a;position:sticky;top:44px;z-index:3}
+.craftRecipeFilters{grid-template-columns:minmax(165px,2fr) repeat(4,minmax(92px,1fr)) auto auto}
 .merchantFilters3351 input[type=search],.merchantFilters3351 select{width:100%;min-width:0;background:#151d27;color:#e8edf2;border:1px solid #526173;border-radius:6px;padding:7px 8px}
 .merchantFilters3351 input[type=search]::placeholder{color:#8794a2}.merchantCheck3351{display:flex;align-items:center;gap:5px;white-space:nowrap;font-size:11px}.merchantCount3351{margin:7px 2px 0}.merchantStats3351{display:flex;gap:8px;flex-wrap:wrap;margin-top:5px;font-size:10px;color:#bac5d0}.merchantAbility3351{margin-top:4px;font-size:10px;line-height:1.35;color:#c9d0d8}.merchantEmpty3351{padding:18px;border:1px dashed #59616b;border-radius:8px;text-align:center;color:#9da8b6}
 @media(max-width:1100px){.merchantFilters3351{grid-template-columns:1fr 1fr 1fr;position:static}.merchantFilters3351 input[type=search]{grid-column:1/-1}}
@@ -974,11 +975,16 @@ button:active:not(:disabled){transform:translateY(1px)}
 <section class="inventoryScreen inventoryScreenStandalone" id="craftingScreen">
 <div class="panel"><h2 style="margin-top:0">Crafting</h2>
 <div class="muted" id="craftLocation"></div>
-<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:7px">
-<select id="craftProfession" onchange="renderCrafting()"><option value="">All Professions</option></select>
-<select id="craftTier" onchange="renderCrafting()"><option value="">All Tiers</option><option>I</option><option>II</option><option>III</option><option>IV</option><option>V</option></select>
-<input id="craftSearch" oninput="renderCrafting()" placeholder="Search recipes" style="min-width:150px"/>
-</div>
+<form class="merchantFilters3351 craftRecipeFilters" aria-label="Filter crafting recipes" oninput="renderCrafting()" onreset="setTimeout(()=>renderCrafting(),0)" onsubmit="event.preventDefault()">
+  <input id="craftSearch" type="search" placeholder="Search recipes" aria-label="Search crafting recipes" />
+  <select id="craftProfession" aria-label="Filter recipes by profession"><option value="">All Professions</option></select>
+  <select id="craftType" aria-label="Filter recipes by result type"><option value="">All Types</option></select>
+  <select id="craftTier" aria-label="Filter recipes by tier"><option value="">All Tiers</option><option>I</option><option>II</option><option>III</option><option>IV</option><option>V</option></select>
+  <select id="craftSort" aria-label="Sort crafting recipes"><option value="recipe">Recipe Order</option><option value="name">Name A–Z</option><option value="goldAsc">Gold Low–High</option><option value="goldDesc">Gold High–Low</option><option value="tier">Tier</option></select>
+  <label class="merchantCheck3351"><input id="craftAvailable" type="checkbox" /> Craftable only</label>
+  <button id="craftClear" type="reset">Clear Filters</button>
+</form>
+<div class="muted merchantCount3351" id="craftResultCount" role="status"></div>
 <div id="craftingList" style="margin-top:8px"></div>
 </div>
 </section>
@@ -2083,21 +2089,68 @@ function craftRecipe(id){
  showLootNotice(`${hero} crafted ${r.result}`,`${r.profession} · Tier ${r.tier}<br>${r.flavor||''}`);
  renderInventory();render();mpScheduleState()
 }
-function renderCrafting(){
- if(!g||!$('#craftingList'))return;ensureLootState();let hero=inventoryHero(),t=currentHeroTile(hero);
- let fs=locationFacilities(t);$('#craftLocation').textContent=`${hero} · Current Location: ${t?.name||'Unknown'} · Facilities: ${fs.length?fs.join(', '):'None'}`;
- let ps=$('#craftProfession');
- if(ps&&ps.options.length===1)[...new Set(CRAFTING_RECIPES.map(r=>r.profession))].sort().forEach(x=>{let o=document.createElement('option');o.value=x;o.textContent=x;ps.appendChild(o)});
- let prof=ps?.value||'',tier=$('#craftTier')?.value||'',search=($('#craftSearch')?.value||'').toLowerCase();
- let list=$('#craftingList');list.innerHTML='';
- let shown=CRAFTING_RECIPES.filter(r=>(!prof||r.profession===prof)&&(!tier||r.tier===tier)&&(!search||`${r.id} ${r.name} ${r.result} ${r.profession}`.toLowerCase().includes(search)));
- shown.slice(0,60).forEach(r=>{
-   let st=recipeState(r,hero),d=document.createElement('div');d.className='craftRecipe'+(st.ok?'':' locked');
-   let mats=r.materials.map(m=>`${m.name} x${m.qty}`).join('; ')||'None';
-   d.innerHTML=`<b>${r.id} — ${r.name}</b><div class="craftMeta">${r.profession} · Tier ${r.tier} · ${r.actions} Action${r.actions===1?'':'s'} · ${r.gold} Gold · Tool: ${r.tool}</div><div class="craftReq">Materials: ${mats}</div><div class="craftReq">Result: <b>${r.result}</b></div><div class="craftReq">${st.ok?'<span class="craftOk">Ready to craft</span>':'<span class="craftNo">'+st.reasons.join(' · ')+'</span>'}</div>`;
-   let a=document.createElement('div');a.className='invActions';let b=document.createElement('button');b.textContent='Craft';b.disabled=!st.ok;b.onclick=()=>craftRecipe(r.id);a.appendChild(b);d.appendChild(a);list.appendChild(d)
+function craftResultType(recipe){
+ const id=recipe.resultId||'';
+ if(/^EQ\d+$/i.test(id))return equipmentById(id)?.type||'Equipment';
+ if(/^LT\d+$/i.test(id))return lootById(id)?.category||'Loot';
+ if(/^Q\d+$/i.test(id))return 'Quest Objective';
+ return id||'Other';
+}
+function updateCraftFilterOptions(select,choices){
+ const options=[...select.options].slice(1);
+ if(options.length===choices.length&&options.every((option,index)=>option.value===choices[index]))return;
+ const selected=select.value;
+ options.forEach(option=>option.remove());
+ choices.forEach(choice=>select.add(new Option(choice,choice)));
+ select.value=choices.includes(selected)?selected:'';
+}
+function renderCrafting(professions,professionOf=recipe=>recipe.profession){
+ const list=$('#craftingList');if(!g||!list)return;
+ ensureLootState();
+ const hero=inventoryHero(),tile=currentHeroTile(hero),facilities=locationFacilities(tile);
+ $('#craftLocation').textContent=`${hero} · Current Location: ${tile?.name||'Unknown'} · Facilities: ${facilities.length?facilities.join(', '):'None'}`;
+ const catalog=CRAFTING_RECIPES.map(recipe=>({recipe,profession:professionOf(recipe),type:craftResultType(recipe)}));
+ const professionsSelect=$('#craftProfession'),typesSelect=$('#craftType');
+ updateCraftFilterOptions(professionsSelect,professions||[...new Set(catalog.map(row=>row.profession))].sort());
+ updateCraftFilterOptions(typesSelect,[...new Set(catalog.map(row=>row.type))].sort());
+ const selectedProfession=professionsSelect.value,selectedType=typesSelect.value,selectedTier=$('#craftTier').value;
+ const query=$('#craftSearch').value.trim().toLowerCase();
+ let matching=catalog.filter(({recipe,profession,type})=>{
+  if(selectedProfession&&profession!==selectedProfession||selectedTier&&recipe.tier!==selectedTier||selectedType&&type!==selectedType)return false;
+  if(!query)return true;
+  const terms=[recipe.id,recipe.name,recipe.result,recipe.resultId,recipe.profession,profession,type,...recipe.materials.map(material=>material.name)];
+  return terms.join(' ').toLowerCase().includes(query);
  });
- if(shown.length>60){let more=document.createElement('div');more.className='muted';more.textContent=`Showing first 60 of ${shown.length}. Use filters/search to narrow recipes.`;list.appendChild(more)}
+ if($('#craftAvailable').checked){
+  matching=matching.filter(row=>{
+   row.state=recipeState(row.recipe,hero);
+   return row.state.ok;
+  });
+ }
+ const byName=(a,b)=>a.recipe.name.localeCompare(b.recipe.name);
+ const sorters={
+  name:byName,
+  goldAsc:(a,b)=>a.recipe.gold-b.recipe.gold||byName(a,b),
+  goldDesc:(a,b)=>b.recipe.gold-a.recipe.gold||byName(a,b),
+  tier:(a,b)=>a.recipe.tier.localeCompare(b.recipe.tier)||byName(a,b)
+ };
+ const order=sorters[$('#craftSort').value];if(order)matching.sort(order);
+ const shown=matching.slice(0,60),count=$('#craftResultCount');
+ const summary=`Showing ${shown.length} of ${catalog.length} recipes${matching.length>shown.length&&matching.length<catalog.length?` · ${matching.length} match your filters`:''}`;
+ if(count.textContent!==summary)count.textContent=summary;
+ list.replaceChildren();
+ if(!shown.length){list.innerHTML='<div class="merchantEmpty3351">No recipes match those filters.</div>';return}
+ shown.forEach(({recipe:r,profession,type,state})=>{
+  const eligibility=state||recipeState(r,hero),card=document.createElement('div');
+  card.className='craftRecipe'+(eligibility.ok?'':' locked');
+  const materials=r.materials.map(m=>`${m.name} x${m.qty}`).join('; ')||'None';
+  const discipline=professions?`<b>${profession}</b> · ${r.profession} discipline`:r.profession;
+  const availability=eligibility.ok?'<span class="craftOk">Ready to craft</span>':`<span class="craftNo">${eligibility.reasons.join(' · ')}</span>`;
+  card.innerHTML=`<b>${r.id} — ${r.name}</b><div class="craftMeta">${discipline} · ${type} · Tier ${r.tier} · ${r.actions} Action${r.actions===1?'':'s'} · ${r.gold} Gold · Tool: ${r.tool}</div><div class="craftReq">Materials: ${materials}</div><div class="craftReq">Result: <b>${r.result}</b></div><div class="craftReq">${availability}</div>`;
+  const actions=document.createElement('div'),button=document.createElement('button');
+  actions.className='invActions';button.textContent='Craft';button.disabled=!eligibility.ok;button.onclick=()=>craftRecipe(r.id);
+  actions.append(button);card.append(actions);list.append(card);
+ });
 }
 
 
@@ -4585,23 +4638,11 @@ craftRecipe=function(id){
 const _renderCrafting325=renderCrafting;
 renderCrafting=function(){
   if(!g||!$('#craftingList'))return;ensureProfessionState325();let hero=inventoryHero();
-  let ps=$('#craftProfession');if(ps){let wanted=['',...CORE_PROFESSIONS_325];let current=ps.value;if(ps.dataset.core325!=='1'){ps.innerHTML='';wanted.forEach(x=>{let o=document.createElement('option');o.value=x;o.textContent=x||'All Professions';ps.appendChild(o)});ps.dataset.core325='1';if(wanted.includes(current))ps.value=current}}
-  _renderCrafting325();
-  let t=currentHeroTile(hero),fs=locationFacilities(t),loc=$('#craftLocation');
-  if(loc)loc.textContent=`${hero} · Current Location: ${t?.name||'Unknown'} · Facilities: ${fs.length?fs.join(', '):'None'}`;
+  _renderCrafting325(CORE_PROFESSIONS_325,coreProfession325);
+  let loc=$('#craftLocation');
   let summary=$('#craftProfessionSummary325');
   if(!summary&&loc){summary=document.createElement('div');summary.id='craftProfessionSummary325';summary.className='craftReq';summary.style.marginTop='7px';loc.insertAdjacentElement('afterend',summary)}
   if(summary)summary.innerHTML='<b>Professions:</b> '+CORE_PROFESSIONS_325.map(p=>`${p}: ${professionProgressText325(hero,p)}`).join(' &nbsp;·&nbsp; ');
-  let prof=ps?.value||'',tier=$('#craftTier')?.value||'',search=($('#craftSearch')?.value||'').toLowerCase(),list=$('#craftingList');
-  list.innerHTML='';
-  let shown=CRAFTING_RECIPES.filter(r=>(!prof||coreProfession325(r)===prof)&&(!tier||r.tier===tier)&&(!search||`${r.id} ${r.name} ${r.result} ${r.profession} ${coreProfession325(r)}`.toLowerCase().includes(search)));
-  shown.slice(0,60).forEach(r=>{
-    let st=recipeState(r,hero),p=coreProfession325(r),d=document.createElement('div');d.className='craftRecipe'+(st.ok?'':' locked');
-    let mats=r.materials.map(m=>`${m.name} x${m.qty}`).join('; ')||'None';
-    d.innerHTML=`<b>${r.id} — ${r.name}</b><div class="craftMeta"><b>${p}</b> · ${r.profession} discipline · Tier ${r.tier} · ${r.actions} Action${r.actions===1?'':'s'} · ${r.gold} Gold · Tool: ${r.tool}</div><div class="craftReq">Materials: ${mats}</div><div class="craftReq">Result: <b>${r.result}</b></div><div class="craftReq">${st.ok?'<span class="craftOk">Ready to craft</span>':'<span class="craftNo">'+st.reasons.join(' · ')+'</span>'}</div>`;
-    let a=document.createElement('div');a.className='invActions';let b=document.createElement('button');b.textContent='Craft';b.disabled=!st.ok;b.onclick=()=>craftRecipe(r.id);a.appendChild(b);d.appendChild(a);list.appendChild(d)
-  });
-  if(shown.length>60){let more=document.createElement('div');more.className='muted';more.textContent=`Showing first 60 of ${shown.length}. Use filters/search to narrow recipes.`;list.appendChild(more)}
 };
 ensureProfessionState325();
 
