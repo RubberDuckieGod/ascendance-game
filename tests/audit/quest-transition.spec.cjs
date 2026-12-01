@@ -818,7 +818,6 @@ test('Quest transition: Q052 legally explores Reef Road and reveals the third Se
   if(!road||!isle)return null;
   const choices={road:legal(road,heroPos('Rowan')).length,isle:legal(isle,heroPos('Rowan')).length};
   g.pool=[road,isle];
-  g.encDeck=[structuredClone(ENCS.find(card=>card.id==='EN079'))];g.encDiscard=[];
   render();return choices;
  });
  expect(route?.road).toBeGreaterThan(0);
@@ -829,16 +828,13 @@ test('Quest transition: Q052 legally explores Reef Road and reveals the third Se
  await page.waitForFunction(()=>!pLoc&&Object.values(g.tiles).some(tile=>tile.id==='L178'));
  await expect.poll(()=>page.evaluate(inspectBreakwater)).toMatchObject({sections:[breakwaterSection(0),breakwaterSection(1)]});
  await page.evaluate(()=>{
-  const [x,y]=Object.entries(g.tiles).find(([,tile])=>tile.id==='L178')[0].split(',').map(Number);
+  const [tileKey,road]=Object.entries(g.tiles).find(([,tile])=>tile.id==='L178');
+  // This case exercises the route and Section reveal. First Visit has its own regression suite.
+  road.visited=true;
+  const [x,y]=tileKey.split(',').map(Number);
   return runtimeHeroMove(x,y);
  });
- await page.waitForFunction(()=>{const p=heroPos('Rowan');return g.tiles[key(p.x,p.y)].id==='L178'&&pEnc?.card?.id==='EN079'});
- await page.locator('#resolveEnc').click();
- await page.waitForFunction(()=>!pEnc);
- const visit=page.locator('#firstVisitDialog1061');
- await expect(visit).toBeVisible();
- await visit.getByRole('button',{name:'Decline this feature',exact:true}).click();
- await expect(visit).toBeHidden();
+ await page.waitForFunction(()=>{const p=heroPos('Rowan');return g.tiles[key(p.x,p.y)].id==='L178'});
  expect(await page.evaluate(()=>legal(g.pool.find(tile=>tile.id==='L179'),heroPos('Rowan')).length)).toBeGreaterThan(0);
  await page.locator('#explore').click();
  await page.waitForFunction(()=>pLoc?.id==='L179');
@@ -900,7 +896,11 @@ for(const extraHeroes of [['Mira'],['Mira','Aldric']])test(`Quest transition: Q0
   await expect.poll(()=>peer.evaluate(inspectBreakwater)).toEqual(projected);
   expect(await peer.evaluate(()=>g.tiles['0,0'].enemies.map(enemy=>enemy.roomEnemyId3301).sort())).toEqual(ids);
   await finishBreakwaterRound(connected);
-  await host.waitForFunction(()=>g.round===4&&g.phase==='Hero Phase');
+  const declineReaction=host.locator('#reactionOverlay').getByRole('button',{name:'Decline',exact:true});
+  await expect.poll(async()=>{
+   if(await declineReaction.isVisible())await declineReaction.click({timeout:4000});
+   return host.evaluate(()=>g.round===4&&g.phase==='Hero Phase');
+  },{timeout:20000}).toBe(true);
   const next=await canonical(host);
   expect(next.campaign.c56Quest.counters.hold).toBe(3);
   expect(Object.values(next.tiles).flatMap(tile=>tile.enemies||[]).filter(enemy=>enemy.hp>0).map(enemy=>enemy.roomEnemyId3301).sort()).toEqual(ids);
