@@ -49,7 +49,9 @@ function seed(options={}){
 }
 function snapshot(){return {controlled:controlledHero(),active:g.activeHero,round:g.round,phase:g.phase,heroes:Object.fromEntries(partyHeroes().map(h=>{const b=ascStatusRules33627.body(g,h);return [h,{hp:b.hp,actions:heroActionCount(h),pos:heroPos(h),conditions:b.conditions}]})),enemies:Object.entries(g.tiles).flatMap(([key,t])=>t.enemies.map(e=>({key,name:e.name,hp:e.hp,conditions:e.conditions}))),hand:g.lyraHand.map(c=>c.uid)}}
 async function ready(page){await page.waitForFunction(()=>document.body.classList.contains('ascPhone1074'));await expect(page.locator('#phoneLocation1074')).not.toBeEmpty();await page.waitForFunction(()=>!document.getElementById('heroAbilityToast3366')||Number(getComputedStyle(document.getElementById('heroAbilityToast3366')).opacity)===0)}
-async function bounds(locator,size){const b=await locator.boundingBox();expect(b).not.toBeNull();expect(b.x).toBeGreaterThanOrEqual(-1);expect(b.y).toBeGreaterThanOrEqual(-1);expect(b.x+b.width).toBeLessThanOrEqual(size.width+1);expect(b.y+b.height).toBeLessThanOrEqual(size.height+1);return b}
+// Rendering replaces phone rows; wait for the locator to resolve a visible
+// current row, then keep the original strict geometry assertions.
+async function bounds(locator,size){let b;await expect.poll(async()=>{b=await locator.boundingBox();return b!==null},{message:'Visible bounding box for '+locator.toString()}).toBe(true);expect(b).not.toBeNull();expect(b.x).toBeGreaterThanOrEqual(-1);expect(b.y).toBeGreaterThanOrEqual(-1);expect(b.x+b.width).toBeLessThanOrEqual(size.width+1);expect(b.y+b.height).toBeLessThanOrEqual(size.height+1);return b}
 async function shot(page,info,name){const out=info.outputPath(name+'.png');await page.screenshot({path:out});fs.mkdirSync('/tmp/asc-iphone-final',{recursive:true});fs.copyFileSync(out,'/tmp/asc-iphone-final/'+name+'.png')}
 
 for(const size of [{width:390,height:844},{width:430,height:932},{width:375,height:667}])test(`Phone ${size.width}×${size.height}: Location scene, original full map, readable sheets and thumb controls remain contained`,async({browser},info)=>{
