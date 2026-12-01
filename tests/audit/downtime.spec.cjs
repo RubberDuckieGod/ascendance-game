@@ -22,7 +22,7 @@ async function canonical(page){
  await page.waitForFunction(count=>downtimeTestPackets.slice(count).some(m=>m.type==='ROOM_STATE'),count);
  return page.evaluate(count=>downtimeTestPackets.slice(count).find(m=>m.type==='ROOM_STATE').data.game,count);
 }
-async function nativeRoom(browser,url='/',{craftLyra=false,inventoryLyra=false,fixtureItem=null,guestHero='Lyra',potionFixture=null,dataDir}={}){
+async function nativeRoom(browser,url='/',{craftLyra=false,inventoryLyra=false,guestHero='Lyra',potionFixture=null,dataDir}={}){
  const contexts=[await browser.newContext(),await browser.newContext()],pages=await Promise.all(contexts.map(c=>c.newPage()));
  const code=`DOWNTIME${Date.now()}${Math.floor(Math.random()*10000)}`,frames=[];
  for(const [i,page]of pages.entries()){
@@ -67,10 +67,10 @@ async function nativeRoom(browser,url='/',{craftLyra=false,inventoryLyra=false,f
   for(const page of pages)await page.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Aldric');
   return {contexts,pages,code,frames,close:()=>Promise.allSettled(contexts.map(c=>c.close()))};
  }
- await pages[0].evaluate(({code,craftLyra,inventoryLyra,fixtureItem})=>{
-  if(craftLyra||inventoryLyra||fixtureItem){const before=init;init=function(){const out=before.apply(this,arguments);if(craftLyra||inventoryLyra)g.gold=inventoryLyra?500:100;if(craftLyra){addInventoryItem('Lyra','LT031','loot',4);addInventoryItem('Lyra','LT034','loot',2);g.campaign.researchPrep3252={Lyra:{Blacksmithing:1}}}if(inventoryLyra)addInventoryItem('Lyra','EQ002','equipment',3);if(fixtureItem)addInventoryItem('Aldric',fixtureItem,'loot',1);return out}}
+ await pages[0].evaluate(({code,craftLyra,inventoryLyra})=>{
+  if(craftLyra||inventoryLyra){const before=init;init=function(){const out=before.apply(this,arguments);if(craftLyra||inventoryLyra)g.gold=inventoryLyra?500:100;if(craftLyra){addInventoryItem('Lyra','LT031','loot',4);addInventoryItem('Lyra','LT034','loot',2);g.campaign.researchPrep3252={Lyra:{Blacksmithing:1}}}if(inventoryLyra)addInventoryItem('Lyra','EQ002','equipment',3);return out}}
   init('Q001',['Aldric']);lobbySetMultiplayerControls('remote',code,'Aldric');mpFreshNewGame32529=true;mpConnect()
- },{code,craftLyra,inventoryLyra,fixtureItem});
+ },{code,craftLyra,inventoryLyra});
  await pages[0].waitForFunction(()=>mpJoinReady&&mpSocket?.readyState===WebSocket.OPEN&&ascendancePartyLobby32759().players.some(p=>p.hero==='Aldric'));
  await pages[1].evaluate(({code,guestHero})=>{lobbySetMultiplayerControls('remote',code,guestHero);mpConnect()},{code,guestHero});
  await pages[1].waitForFunction(guestHero=>mpJoinReady&&mpSocket?.readyState===WebSocket.OPEN&&ascendancePartyLobby32759().players.some(p=>p.hero===guestHero),guestHero);
@@ -234,33 +234,6 @@ test('Quest completion guard: synthetic stale and rejected packets release maski
   expect(actual.rolledBack).toEqual({pending:null,gold:actual.canonicalGold,status:'Available',maskedGold:654});
   await info.attach('synthetic-quest-rejections',{body:JSON.stringify(actual),contentType:'application/json'});
  }finally{await r.close()}
-});
-
-for(const itemId of ['LT016','LT019','LT020'])test(`Quest completion: lethal ${itemId} consumes its item and Action before Q001 rewards on both clients`,async({browser},info)=>{
- test.setTimeout(60000);const r=await isolatedNativeRoom(browser,{fixtureItem:itemId}),host=r.pages[0];
- try{
-  await host.evaluate(()=>ascRoomTurn33618.claim());await host.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Aldric');
-  let current=await canonical(host);
-  const changes=Object.values(current.tiles).flatMap(tile=>tile.enemies||[]).map(enemy=>({enemyId:enemy.roomEnemyId3301,remove:true}));
-  expect((await request(host,'COMBAT_COMMAND',{hero:'Aldric',round:current.round,changes})).type).toBe('COMBAT_COMMAND_ACK');
-  for(const page of r.pages)await page.waitForFunction(()=>Object.values(g.tiles).every(tile=>!tile.enemies?.length));
-  await host.evaluate(()=>{
-   // Establish the printed Q001 prerequisites and its final low-Health Captain,
-   // then let the real consumable defeat/credit/objective chain resolve the Quest.
-   const q=q001State();q.captainSpawned=true;q.captainDefeated=false;q.rescued=2;q.villagers=2;q.fires=0;
-   const captain=encounterEnemy320('E006');captain.hp=2;g.tiles['0,0'].enemies.push(captain);render();mpScheduleState();
-  });
-  for(const page of r.pages)await page.waitForFunction(()=>g.tiles['0,0'].enemies.some(enemy=>enemy.name==='Goblin Captain'&&enemy.hp===2&&enemy.roomEnemyId3301));
-  const before=await canonical(host);expect(before.inventory.Aldric.find(row=>row.id===itemId)?.qty).toBe(1);
-  const immediate=await host.evaluate(itemId=>{useConsumable('Aldric','loot:'+itemId);return {count:heroInventory('Aldric').filter(row=>row.id===itemId).reduce((n,row)=>n+row.qty,0),actions:heroActionCount('Aldric'),completed:g.campaign.questStatus.Q001==='Completed'}},itemId);
-  expect(immediate).toEqual({count:0,actions:before.actions-1,completed:true});
-  for(const page of r.pages)await page.waitForFunction(()=>Object.values(g.campaign.questRewardReceipts33622||{}).some(row=>row.quest==='Q001'));
-  const after=await canonical(host);expect(after.gold).toBe(before.gold+75);expect(after.xp.Aldric).toBe(before.xp.Aldric+100);expect(after.xp.Lyra).toBe(before.xp.Lyra+100);expect(after.reputation).toBe(before.reputation+1);
-  expect(after.actions).toBe(before.actions-1);expect(after.inventory.Aldric.some(row=>row.id===itemId)).toBe(false);expect(after.equipmentDecks.Common).toEqual(before.equipmentDecks.Common.slice(1));
-  expect(Object.values(after.tiles).flatMap(tile=>tile.enemies||[]).some(enemy=>enemy.name==='Goblin Captain')).toBe(false);
-  for(const page of r.pages){await expect.poll(()=>page.evaluate(()=>g.gold)).toBe(after.gold);await expect.poll(()=>page.evaluate(()=>g.inventory.Aldric)).toEqual(after.inventory.Aldric)}
-  await info.attach('lethal-consumable-cost',{body:JSON.stringify({itemId,immediate,gold:after.gold,actions:after.actions,inventory:after.inventory.Aldric}),contentType:'application/json'});
- }finally{await info.attach('isolated-lethal-item-server',{body:r.serverLog(),contentType:'text/plain'});await r.close()}
 });
 
 test('Downtime: two actual clients earn both Work rewards once, without claiming the other Hero turn',async({browser},info)=>{

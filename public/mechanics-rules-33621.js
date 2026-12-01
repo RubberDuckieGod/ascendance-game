@@ -125,7 +125,10 @@ function healingPotionOptions1082(g,h,itemKey){
  if(!g?.partyHeroes?.includes(h)||!b||Number(b.hp)<=0||b.lost||b.removed||['Dead','Lost','Removed'].includes(fates[h]?.status))return {error:'A living Hero must use the potion.'};
  if(g.phase!=='Hero Phase'||g.campaign?.downtime||g.campaign?.campaignEnded||g.passedHeroes32521?.[h])return {error:'Use a Healing Potion during your Hero turn.'};
  const statusError=statuses.actionError(b);if(statusError)return {error:statusError};
- const row=(g.inventory?.[h]||[]).find(r=>r.key===itemKey&&r.kind==='loot'&&Number.isInteger(r.qty)&&r.qty>0&&Object.prototype.hasOwnProperty.call(healingPotions1082,r.id));
+ const row=(g.inventory?.[h]||[]).find(item=>{
+  const quantity=Number(item?.qty);
+  return Number.isSafeInteger(quantity)&&quantity>0&&item.key===itemKey&&item.kind==='loot'&&Object.hasOwn(healingPotions1082,item.id);
+ });
  if(!row)return {error:'That Healing Potion is no longer in your Inventory.'};
  const free=b.freeConsumable32526===true,cost=free?0:1;
  if(!free&&Number(b.actions||0)-Number(b.attackOnlyActions||0)<1)return {error:'Using a Healing Potion requires 1 general Action.'};
@@ -158,9 +161,69 @@ function useHealingPotion1082(g,h,args={}){
  (g.adventureLog??=[]).unshift(message);
  return {cost:quote.cost,free:quote.free,itemId:quote.itemId,targetHero:target,heal,health:body(g,target).hp,patchChanged:true,message};
 }
+const damageConsumables1089={
+ LT016:{name:'Fire Flask',amount:2,connected:true,burning:true},
+ LT019:{name:'Throwing Knife',amount:2,connected:true},
+ LT020:{name:'Heavy Throwing Axe',amount:3,connected:false}
+};
+function useDamageConsumable1089(g,h,args={}){
+ if(!g?.partyHeroes?.includes(h))return {error:'A living Hero must use the consumable.'};
+ const b=body(g,h),p=pos(g,h),statuses=boneStatuses1059();
+ if(!b||!p||!(Number(b.hp)>0)||b.lost||b.removed||['Dead','Lost','Removed'].includes(g.campaign?.heroFates?.[h]?.status))return {error:'A living Hero must use the consumable.'};
+ if(g.phase!=='Hero Phase'||g.campaign?.downtime||g.campaign?.campaignEnded||g.passedHeroes32521?.[h]||(args.turnHero??g.activeHero)!==h)return {error:'Use this consumable during your Hero turn.'};
+ const statusError=statuses.actionError(b);if(statusError)return {error:statusError};
+ const inventory=g.inventory?.[h]||[];
+ const index=inventory.findIndex(row=>{
+  const qty=Number(row?.qty);
+  return Number.isSafeInteger(qty)&&qty>0&&row.key===args.itemKey&&row.kind==='loot'&&Object.hasOwn(damageConsumables1089,row.id);
+ });
+ if(index<0)return {error:'That damage consumable is no longer in your Inventory.'};
+ const itemId=inventory[index].id,item=damageConsumables1089[itemId],free=b.freeConsumable32526===true,cost=free?0:1;
+ if(!free&&Number(b.actions||0)-Number(b.attackOnlyActions||0)<1)return {error:'Using this consumable requires 1 general Action.'};
+ const world=typeof module==='object'&&module.exports?require('./enemy-world-v1074.js'):globalThis.ascEnemyWorld1074;
+ if(!world)return {error:'Enemy rules are unavailable.'};
+ const origin=world.key(p);
+ if(!origin||!g.tiles?.[origin]||!args.enemyId)return {error:'Choose a living Enemy within this consumable’s range.'};
+ const locations=[origin];
+ if(item.connected)locations.push(...world.edges(g,origin).filter(edge=>!edge.blocked&&!edge.fractured).map(edge=>edge.key));
+ let targetKey,en;
+ for(const location of locations){
+  en=g.tiles?.[location]?.enemies?.find(enemy=>enemy.roomEnemyId3301===args.enemyId&&Number(enemy.hp)>0);
+  if(en){targetKey=location;break}
+ }
+ if(!en)return {error:'Choose a living Enemy within this consumable’s range.'};
+ const hpBefore=Number(en.hp);
+ if(free)b.freeConsumable32526=false;else b.actions-=cost;
+ if(--inventory[index].qty===0)inventory.splice(index,1);
+ (g.lootDiscard??=[]).push(itemId);
+ const attack={attackerId:h,attackerKind:'hero',isAttack:false,ranged:targetKey!==origin,melee:targetKey===origin,damageType:item.burning?'Fire':'Physical',eventId:args.commandId};
+ const {damage,defeated:killed}=world.damageEnemy(g,en,item.amount,attack);
+ const currentTarget=world.find(g,en);
+ let burning=false;
+ if(killed){
+  if(!en._killOwner32521){
+   en._killOwner32521=h;en._heroKillCredited32519=h;g.heroKills3259??={};
+   g.heroKills3259[h]=Number(g.heroKills3259[h]||0)+1;
+  }
+  if(currentTarget)currentTarget.t.enemies=currentTarget.t.enemies.filter(enemy=>enemy!==en);
+ }else if(item.burning&&currentTarget){
+  const random=args.random||Math.random,context=world.context(g,en,{randomRoll:1+Math.floor(random()*6),statusHarmful:true});
+  const rule=world.A.statusApplication(context,context.enemy,'Burning');
+  world.applyPlan(g,en,rule);
+  if(rule.allowed===true&&statuses.application(en,'Burning',{random}).allowed){
+   if(!statuses.has(en,'Burning'))(en.conditions??=[]).push('Burning');
+   statuses.recordApplication(en,'Burning',{round:g.round});
+   burning=true;
+  }
+ }
+ const enemyName=en.name||'Enemy',message=`ITEM: ${h} uses ${item.name} — ${free?'0 Actions (Master Engineer free consumable consumed)':'1 Action spent'}. ${enemyName} suffers ${damage} damage${burning?' and gains Burning':''}. ${item.name} discarded.`;
+ (g.adventureLog??=[]).unshift(message);
+ return {cost,free,itemId,enemyId:args.enemyId,enemyName,from:targetKey,hpBefore,hpAfter:Number(en.hp),damage,killed,burning,enemyChanged1074:true,message};
+}
 function action(g,h,op,args={}){
  if(op==='HEALING_POTION_1082')return useHealingPotion1082(g,h,args);
  if(op==='SMOKE_BOMB_1061')return useSmokeBomb1061(g,h,args);
+ if(op==='DAMAGE_CONSUMABLE_1089')return useDamageConsumable1089(g,h,args);
  if(op==='PLAY_UNYIELDING_STAND_1071')return battlefield1071().playStand(g,h,{...args,turnHero:h});
  if(op==='PLAY_TOTEM_1071')return battlefield1071().playTotem(g,h,{...args,turnHero:h},{actor:h});
  if(op==='COMMAND_BONE_SERVANT')return commandBoneServant(g,h,args);
