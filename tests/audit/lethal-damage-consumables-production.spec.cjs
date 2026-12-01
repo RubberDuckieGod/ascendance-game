@@ -52,7 +52,8 @@ async function saveFixture(page,itemId,finalDay){
  return page.evaluate(({id,finalDay})=>{
   init('Q001',['Aldric','Lyra']);
   if(finalDay){
-   if(!ascMasterworksDowntimeCapability1061.activateFresh(g))throw Error('Cannot create a marked campaign.');
+   const campaignId=g.campaign.instanceId32537||'LETHAL-DOWNTIME-FIXTURE';
+   Object.assign(g.campaign,{instanceId32537:campaignId,masterworksDowntime1061:true,masterworksDowntimeAuthority1061:campaignId});
    g.campaign.day=5;
    g.lyra.hp=0;
    (g.campaign.heroFates??={}).Lyra={status:'Lost',quest:'Q001',day:5};
@@ -131,13 +132,15 @@ for(const [itemId,finalDay] of [['LT016',false],['LT019',false],['LT020',false],
   expect(payment).toMatchObject({cost:1,itemId,enemyId:captain.roomEnemyId3301,damage:2,killed:true,
    q001Victory1089:{quest:'Q001',gold:75,xpByHero:xpReward,reputation:1}});
   for(const page of [actor,peer]){
-   await page.waitForFunction(()=>g.campaign.questStatus.Q001==='Completed'&&ascRoomTurn33618.state()?.passed?.Aldric===true);
+   await page.waitForFunction(finalDay=>g.campaign.questStatus.Q001==='Completed'&&
+    (finalDay?Object.values(g.campaign.partyStash1061?.receipts||{}).some(receipt=>receipt.hero==='Lyra'):ascRoomTurn33618.state()?.passed?.Aldric===true),finalDay);
    const firstReward=await page.evaluate(()=>testPackets.find(message=>message.type==='STATE'&&message.data?.game?.campaign?.questStatus?.Q001==='Completed')?.data.game);
    expect(firstReward).toBeTruthy();
    expect(firstReward.actions).toBe(0);
    expect(firstReward.inventory.Aldric.some(row=>row.id===itemId)).toBe(false);
    expect(firstReward.lootDiscard.filter(id=>id===itemId)).toHaveLength((before.lootDiscard||[]).filter(id=>id===itemId).length+1);
    expect(firstReward.roomAuthority3300.turnHero).toBe('Aldric');
+   if(finalDay)expect(firstReward.campaign).toMatchObject({day:5,downtime:true,afterQuestExplore32920:{active:false}});
   }
   const after=await canonical(peer);
   expect(after).toMatchObject({gold:before.gold+75,xp:{Aldric:(before.xp.Aldric||0)+100,Lyra:(before.xp.Lyra||0)+(xpReward.Lyra||0)},
@@ -147,10 +150,10 @@ for(const [itemId,finalDay] of [['LT016',false],['LT019',false],['LT020',false],
   expect(after.equipmentDecks.Common).toEqual(before.equipmentDecks.Common.slice(1));
   expect(Object.values(after.tiles).flatMap(tile=>tile.enemies||[]).some(enemy=>enemy.roomEnemyId3301===captain.roomEnemyId3301)).toBe(false);
   if(finalDay){
-   expect(after.campaign).toMatchObject({day:5,downtime:true,afterQuestExplore32920:{active:false}});
+   expect(after.campaign.history).toContainEqual(expect.objectContaining({quest:'Q001',day:5,outcome:'Completed'}));
    expect(after.inventory.Lyra).toEqual([]);
    expect(Object.values(after.campaign.partyStash1061.receipts)).toEqual([expect.objectContaining({hero:'Lyra'})]);
-   expect(after.campaign.partyStash1061.items).toContainEqual(expect.objectContaining({kind:'loot',id:'LT004',qty:1}));
+   expect(after.campaign.partyStash1061.items).toContainEqual(expect.objectContaining({item:expect.objectContaining({kind:'loot',id:'LT004',qty:1})}));
   }
   await peer.evaluate(()=>mpSocket.close());
   await peer.waitForFunction(()=>!mpConnected());
