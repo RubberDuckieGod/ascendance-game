@@ -499,7 +499,7 @@ test('A carried weapon can be salvaged after a real Unequip and a peer inventory
  }finally{await Promise.allSettled(contexts.map(context=>context.close()));await server.close()}
 });
 
-test('Salvaging filters mixed Inventory and Stash choices and exchanges one carried consumable',async({browser})=>{
+test('Salvaging filters the seventeen Equipment recipes and excludes consumables',async({browser})=>{
  const server=await isolatedServer(),context=await browser.newContext();
  try{
   const page=await context.newPage();await load(page,server);await salvageFixture(page,true);
@@ -510,27 +510,23 @@ test('Salvaging filters mixed Inventory and Stash choices and exchanges one carr
   });
   await openActivities(page);
   const card=activityCard(page,'Aldric'),picker=card.getByLabel('Item to salvage');
-  await expect(picker).toContainText('Healing Potion · Inventory → 1 × Kingsroot');
+  await expect(picker).not.toContainText('Healing Potion');
   await expect(picker).toContainText('Steel Longsword · Party Stash → 1 × Steel Ingot');
-  await card.getByLabel('Item source').selectOption('inventory');
   await card.getByRole('searchbox',{name:'Find salvage item'}).fill('consumable');
-  const label='Healing Potion · Inventory → 1 × Kingsroot';
-  await expect(picker.locator('option')).toHaveText(['Choose an item',label]);
-  await picker.selectOption({label});
-  const stashBefore=await page.evaluate(()=>g.campaign.partyStash1061);
-  await card.getByRole('button',{name:'Salvage item',exact:true}).click();
-  await expect(card).toContainText('Preparation completed: Salvaging.');
+  await expect(picker.locator('option')).toHaveText(['Choose an item']);
+  await expect(card.getByRole('button',{name:'Salvage item',exact:true})).toBeDisabled();
+  await card.getByLabel('Item source').selectOption('stash');
+  await confirmSalvage(page,'Party Stash');
   expect(await page.evaluate(()=>({
    healing:g.inventory.Aldric.find(row=>row.id==='LT002')?.qty,
-   kingsroot:g.inventory.Aldric.find(row=>row.id==='LT056')?.qty,
-   returned:g.lootDeck.filter(id=>id==='LT002').length,
-   supply:g.lootDeck.filter(id=>id==='LT056').length,
-   stash:g.campaign.partyStash1061,
-  }))).toEqual({healing:1,kingsroot:1,returned:1,supply:0,stash:stashBefore});
+   ingot:g.inventory.Aldric.find(row=>row.id==='LT039')?.qty,
+   kingsrootStock:g.lootDeck.filter(id=>id==='LT056').length,
+   remainingStash:g.campaign.partyStash1061.items.length,
+  }))).toEqual({healing:2,ingot:1,kingsrootStock:1,remainingStash:0});
  }finally{await context.close();await server.close()}
 });
 
-test('Salvaging confirms installed Masterworks removal and keeps the base equipment',async({browser})=>{
+test('Salvaging excludes an installed enhancement and the equipped base Equipment',async({browser})=>{
  const server=await isolatedServer(),context=await browser.newContext();
  try{
   const page=await context.newPage();await load(page,server);await preparationFixture(page);
@@ -555,19 +551,14 @@ test('Salvaging confirms installed Masterworks removal and keeps the base equipm
   await openActivities(page);
   const card=activityCard(page,'Aldric'),picker=card.getByLabel('Item to salvage');
   await card.getByRole('searchbox',{name:'Find salvage item'}).fill('XR017');
-  const label='Eternal Steel · Installed Masterworks → 1 × Steel Ingot';
-  await expect(picker.locator('option')).toHaveText(['Choose an item',label]);
-  await picker.selectOption({label});
-  const button=card.getByRole('button',{name:'Salvage item',exact:true});
-  let confirmation;
-  page.once('dialog',dialog=>{confirmation=dialog.message();return dialog.dismiss()});
-  await button.click();
-  expect(confirmation).toContain('Its base equipment stays intact.');
-  expect(await page.evaluate(()=>g.equippedInstances1061.Aldric.Armor.attachment.id)).toBe('XR017');
-  page.once('dialog',dialog=>dialog.accept());
-  await button.click();
-  await expect(card).toContainText('Preparation completed: Salvaging.');
-  expect(await page.evaluate(()=>({gold:g.gold,armor:g.equipped.Aldric.Armor,attached:g.equippedInstances1061?.Aldric?.Armor?.attachment,
-   ingots:g.inventory.Aldric.find(row=>row.id==='LT039')?.qty}))).toEqual({...base,attached:undefined,ingots:1});
+  await expect(picker.locator('option')).toHaveText(['Choose an item']);
+  await expect(card.getByRole('button',{name:'Salvage item',exact:true})).toBeDisabled();
+  await card.getByRole('searchbox',{name:'Find salvage item'}).fill('Chain Shirt');
+  await expect(picker.locator('option')).toHaveText(['Choose an item']);
+  const unavailable=card.getByText('Unavailable items (1)',{exact:true});
+  if(await unavailable.isVisible()&&!(await unavailable.evaluate(node=>node.parentElement.open)))await unavailable.click();
+  await expect(card.getByText(/Chain Shirt.*Attached/)).toBeVisible();
+  expect(await page.evaluate(()=>({gold:g.gold,armor:g.equipped.Aldric.Armor,
+   attached:g.equippedInstances1061.Aldric.Armor.attachment.id,stock:g.lootDeck}))).toEqual({...base,attached:'XR017',stock:['LT039']});
  }finally{await context.close();await server.close()}
 });

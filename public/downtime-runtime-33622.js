@@ -316,8 +316,7 @@ function renderResearch(container,hero,selection,disabled){
  blueprint.onchange=()=>{selection.blueprint=blueprint.value};
  activityButton(group,'Research blueprint · 1 Lore',disabled,()=>prepare(hero,'DT04',{token:selection.token,blueprintId:blueprint.value}));
 }
-const salvageSources={inventory:'Inventory',stash:'Party Stash',equipped:'Equipped',quest:'Party Quest Items',
- masterworks:'Masterworks',mounted:'Installed Masterworks'};
+const salvageSources={inventory:'Inventory',stash:'Party Stash',equipped:'Equipped'};
 const salvageYield=row=>row.materialName?`${row.quantity} × ${row.materialName}`:'';
 function salvageSelectionKey(row){
  if(typeof row.selectionKey==='string')return row.selectionKey;
@@ -342,7 +341,7 @@ function renderSalvaging(container,hero,selection,disabled){
  const resources=remoteMode()?window.ascendance3312?.():null;
  const {error,options,unavailable}=rules.availability(G(),hero,{resourceSequence:resources?.resourceSeq});
  if(error){activityMessage(group,error);return}
- activityMessage(group,'Exchange one item for the material shown. Equipped gear must be unequipped first.');
+ activityMessage(group,'Exchange one listed ordinary Equipment copy for the material shown. Unequip eligible gear first.');
  const waiting=inventoryPending(resources);
  if(waiting)activityMessage(group,'Finishing inventory changes…');
  if(!options.length&&!unavailable.length){activityMessage(group,'No items are available to salvage.');return}
@@ -370,11 +369,6 @@ function renderSalvaging(container,hero,selection,disabled){
  const button=activityButton(group,'Salvage item',true,()=>{
   const row=options.find(candidate=>candidate.itemRef===item.value);
   if(!row)return;
-  if(row.source==='mounted'){
-   if(!confirm(`Salvage the installed ${row.itemName}? Only the enhancement is consumed. Its base equipment stays intact. Recover ${salvageYield(row)}.`))return;
-  }else if(row.requiresConfirmation){
-   if(!confirm(`Permanently salvage ${row.itemName}? Recover ${salvageYield(row)}.`))return;
-  }
   return prepare(hero,'DT09',{token:selection.token,itemRef:row.itemRef});
  });
  button.dataset.salvageControl='submit';
