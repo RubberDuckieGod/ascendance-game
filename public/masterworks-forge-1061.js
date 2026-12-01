@@ -46,7 +46,7 @@
   const commands = new Set(), issued = new Map(), mounted = new Map(), consumed = new Set();
   for (const [index, receipt] of current.receipts.entries()) {
    if (!record(receipt) || receipt.sequence !== index + 1 || !identifier(receipt.commandId) || commands.has(receipt.commandId) ||
-       typeof receipt.hero !== 'string' || !['forge', 'install', 'strip'].includes(receipt.operation) || typeof receipt.reference !== 'string') return null;
+       typeof receipt.hero !== 'string' || !['forge', 'install', 'strip', 'salvage'].includes(receipt.operation) || typeof receipt.reference !== 'string') return null;
    commands.add(receipt.commandId);
    const recipe = recipeFor(receipt.recipeId);
    if (!recipe) return null;
@@ -59,9 +59,14 @@
         consumed.has(receipt.enhancementId) || !identifier(receipt.targetId) || mounted.has(receipt.targetId)) return null;
     consumed.add(receipt.enhancementId);
     mounted.set(receipt.targetId, receipt);
+   } else if (receipt.operation === 'salvage' && !receipt.targetId) {
+    const source = issued.get(receipt.copyId);
+    if (source?.recipeId !== recipe.id || source.hero !== receipt.hero || consumed.has(receipt.copyId) || mounted.has(receipt.copyId)) return null;
+    consumed.add(receipt.copyId);
    } else {
     const installation = mounted.get(receipt.targetId);
     if (installation?.recipeId !== receipt.recipeId || installation.itemId !== receipt.itemId) return null;
+    if (receipt.operation === 'salvage' && installation.enhancementId !== receipt.copyId) return null;
     mounted.delete(receipt.targetId);
    }
   }
@@ -376,6 +381,35 @@
   return {receipt: clone(receipt)};
  }
 
+ function salvageCopies(game, hero) {
+  return (state(game)?.copies || []).filter(copy => copy.owner === hero);
+ }
+
+ // The caller verifies the physical target and stages its socket change before committing DT09.
+ function planSalvage(game, hero, {recipeId, copyId, target, reference}) {
+  const forge = state(game);
+  if (!forge) return null;
+  const installation = target && instances().activeMountReceipt(forge, target);
+  if (target) {
+   if (!installation || installation.enhancementId !== copyId || installation.recipeId !== recipeId) return null;
+   const base = forge.copies.find(copy => copy.instanceId === target.instanceId);
+   if (base) {
+    if (base.owner !== hero || base.id !== target.id) return null;
+    delete base.attachment;
+   }
+  } else {
+   const index = forge.copies.findIndex(copy => copy.instanceId === copyId && copy.id === recipeId && copy.owner === hero && !copy.attachment);
+   if (index < 0) return null;
+   forge.copies.splice(index, 1);
+  }
+  const sequence = forge.receipts.length + 1;
+  const commandId = `downtime-salvage:${sequence}`;
+  if (forge.receipts.some(receipt => receipt.commandId === commandId)) return null;
+  forge.receipts.push({sequence, commandId, reference, operation: 'salvage', hero, recipeId, copyId,
+   ...(target ? {targetId: target.instanceId, itemId: target.id} : {})});
+  return forge;
+ }
+
  return {field, playerRecipes, previewCraft, craft, installationOptions, install, playerQuote, playerCraftAndInstall,
-  playerStripChoices, playerStrip, preserve};
+  playerStripChoices, playerStrip, preserve, salvageCopies, planSalvage};
 });
