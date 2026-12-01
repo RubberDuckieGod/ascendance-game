@@ -1,5 +1,5 @@
 'use strict';
-// Merge isolated file-level Playwright shards without accepting missing, duplicated,
+// Merge isolated Playwright shards without accepting missing, duplicated,
 // stale or cross-commit test evidence. Never use test counts as a substitute for
 // the complete list of registered test identities.
 const fs=require('node:fs'),path=require('node:path'),E=require('./effect-evidence.cjs');

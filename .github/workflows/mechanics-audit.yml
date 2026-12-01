@@ -81,7 +81,7 @@ jobs:
       - run: npm ci
       - run: npx playwright install --with-deps chromium
       # Each runner has its own checkout, server, temp campaign state and evidence.
-      # File-level sharding preserves serial ordering inside each shared-state spec.
+      # Shared-state specs stay file-level. The independent Encounter cases can span shards.
       - name: Browser mechanics shard ${{ matrix.shard }} of 4
         id: suite
         continue-on-error: true
