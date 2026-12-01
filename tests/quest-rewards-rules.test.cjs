@@ -98,6 +98,68 @@ test('Actual authored Q010/Q012 rewards exist despite their missing legacy payou
  const final=game('Q012');final.equipmentDecks.Legendary=Object.keys(rewards.equipmentCatalog).filter(id=>rewards.equipmentCatalog[id].rarity==='Legendary').slice(0,2);
  const result=rewards.awardTransition(final,completed(final));assert.equal(final.gold,0);assert.equal(final.xp.Lyra,300);assert.equal(final.reputation,3);assert.equal(result.receipt.equipment.length,2);
 });
+function mountainHeart(){
+ const g=game('Q036');
+ Object.assign(g.campaign,{activeEvent:'WE012',c3Instability:7,c3SavedFacilities:{L089:true},c3HeartstoneHarmonized:true});
+ g.campaign.c34Quest={id:'Q036',resolved:false,flags:{transformed:true,heartforgedDefeated:true},objectives:{}};
+ for(let index=0;index<3;index++)g.campaign.c34Quest.objectives[`L124#${index}`]={loc:'L124',hp:0,max:2};
+ g.tiles['0,0']={id:'L124',enemies:[]};
+ g.equipmentDecks.Legendary=Object.keys(rewards.equipmentCatalog).filter(id=>rewards.equipmentCatalog[id].rarity==='Legendary').slice(0,1);
+ return g;
+}
+
+test('each Mountain Heart decision records the same authored victory rewards once and survives replay',()=>{
+ for(const choice of ['Seal','Harmonize','Shatter']){
+  const g=mountainHeart(),initial=structuredClone(g),request={id:'heart-choice',actor:'Lyra',now:'2026-12-01T00:00:00Z'};
+  const result=rewards.finishMountainHeart(g,choice,request);
+  assert.equal(result.error,undefined);assert.deepEqual(g,initial);
+  const settled=result.game,c=settled.campaign;
+  assert.equal(c.c3MountainHeartChoice,choice);assert.equal(c.history.at(-1).mountainHeartChoice,choice);
+  assert.equal(c.c3KharvekFate,'Defeated');assert.equal(c.c3HeartwardensUnlocked,true);
+  assert.equal(c.c3CampaignVictory,true);assert.equal(c.campaignEnded,true);
+  assert.deepEqual(c.c3SavedFacilities,initial.campaign.c3SavedFacilities);assert.equal(c.c3Instability,7);assert.equal(c.c3HeartstoneHarmonized,true);
+  assert.equal(c.day,2);assert.deepEqual(settled.xp,{Aldric:350,Lyra:350});assert.equal(settled.reputation,3);
+  assert.deepEqual(settled.partyQuestItems,['LT172']);assert.deepEqual(settled.equipmentDecks.Legendary,[]);
+  assert.equal(settled.inventory.Aldric[0].id,g.equipmentDecks.Legendary[0]);
+  assert.equal(c.questRewardEquipmentOwed33622[0].hero,'Lyra');
+  assert.equal(rewards.mountainHeartReady(settled),false);
+  const restored=JSON.parse(JSON.stringify(settled)),beforeReplay=structuredClone(restored);
+  assert.deepEqual(rewards.finishMountainHeart(restored,choice,request),{duplicate:true,receipt:result.receipt});
+  assert.match(rewards.finishMountainHeart(restored,choice,{...request,id:'new'}).error,/already recorded/);
+  assert.deepEqual(restored,beforeReplay);
+ }
+});
+
+test('Q036 victory requires destroyed Wards, defeat evidence and the explicit decision',()=>{
+ const request={id:'heart-choice',actor:'Aldric'};
+ for(const change of [
+  g=>g.campaign.c34Quest.objectives['L124#0'].hp=1,
+  g=>delete g.campaign.c34Quest.objectives['L124#0'],
+  g=>delete g.campaign.c34Quest.flags.heartforgedDefeated,
+  g=>g.tiles['0,0'].enemies.push({enemyId:'E068',hp:1}),
+  g=>g.campaign.questStatus.Q036='Completed',
+  g=>g.campaign.c34Reward_Q036=true,
+  g=>g.campaign.history.push({quest:'Q036',outcome:'Completed'}),
+  g=>{g.hp=0;g.lyra.hp=0},
+ ]){
+  const g=mountainHeart();change(g);const original=structuredClone(g);
+  assert.equal(rewards.mountainHeartReady(g),false);
+  assert.ok(rewards.finishMountainHeart(g,'Seal',request).error);assert.deepEqual(g,original);
+ }
+ const g=mountainHeart();
+ delete g.campaign.c34Quest.flags.heartforgedDefeated;
+ g.tiles['0,0'].enemies=[{enemyId:'E068',hp:0}];
+ assert.equal(rewards.mountainHeartReady(g),true);
+ assert.match(rewards.awardTransition(g,completed(g)).error,/Mountain Heart choice/);
+ assert.match(rewards.adoptPhaseResult(g,completed(g)).error,/Mountain Heart choice/);
+ assert.ok(rewards.finishMountainHeart(g,'Other',request).error);
+ const proposed=completed(g);
+ proposed.campaign.c3MountainHeartChoice='Seal';proposed.campaign.c34Quest.flags.heartforgedDefeated=true;
+ rewards.preserveMountainHeart(g,proposed);
+ assert.equal(proposed.campaign.c3MountainHeartChoice,undefined);
+ assert.equal(proposed.campaign.c34Quest.flags.heartforgedDefeated,undefined);
+ assert.equal(proposed.campaign.questStatus.Q036,'Available');
+});
 
 test('General and named faction Reputation use authored values once, including conditional survivor rewards',()=>{
  const g=game('Q014');rewards.awardTransition(g,completed(g));assert.equal(g.reputation,1);

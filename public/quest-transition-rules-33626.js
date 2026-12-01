@@ -93,6 +93,70 @@ function openingVeiledSanctum(before,next){
  }
  return {enemies,quest:expected};
 }
+function mountainAid(c){
+ const prior=c.c34Quest;
+ const fastDescent=c.c3FastDescent===true||(c.questStatus?.Q035==='Completed'&&prior?.id==='Q035'&&prior.resolved===true&&
+  Number.isInteger(prior.counters?.descent)&&prior.counters.descent>=0&&prior.counters.descent<=5);
+ const facilities={...c.c3SavedFacilities};
+ if(prior?.id==='Q034')for(const objective of Object.values(prior.objectives||{})){
+  if(objective?.hp===0&&['L089','L090','L093'].includes(objective.loc))facilities[objective.loc]=true;
+ }
+ return {fastDescent,facilities};
+}
+function mountainHeartSetup(game){
+ const c=game.campaign||{},size=party(game).length;
+ const track=Number(c.c3Instability??2),instability=Number.isFinite(track)?Math.max(0,Math.min(8,Math.trunc(track))):2;
+ const settlement=game.worldEventAuthority33627?.settlements?.[`${c.instanceId32537||'legacy'}|WE011`];
+ const harmonized=settlement?.all===true||(!settlement&&(c.c3HeartstoneHarmonized===true||c.c34EventReward_WE011===true)&&
+  ['Q031','Q032','Q033'].every(id=>c.questStatus?.[id]==='Completed'));
+ const {fastDescent,facilities}=mountainAid(c);
+ const regulator=(game.partyQuestItems||[]).some(item=>(typeof item==='string'?item:item?.id)==='LT170');
+ const enemyIds=['E067','E063'];
+ if(size>1)enemyIds.push('E062');
+ if(size===3)enemyIds.push('E064');
+ if(size>=4)enemyIds.push('E062');
+ if(instability<=2)enemyIds.splice(1,1);
+ const additions=instability===8?['E062','E064']:instability>=6?['E064']:[];
+ if(harmonized)additions.shift();
+ enemyIds.push(...additions);
+ if(facilities.L089===true){
+  const golem=enemyIds.indexOf('E062');
+  if(golem>=0)enemyIds.splice(golem,1);
+ }
+ if(fastDescent)enemyIds.splice(1,1);
+
+ const loc='L124',objectives={},flags={optional:{},transformed:false,revealed:{[loc]:true}};
+ const constructBonus=instability>=6&&instability<=7&&enemyIds.includes('E062');
+ if(constructBonus)flags.highGroupApplied=true;
+ for(let index=0;index<(size===1?2:3);index++)objectives[`${loc}#${index}`]={loc,hp:index===0&&regulator?1:2,max:2};
+ return {enemyIds,instability,constructBonus,clanWard:facilities.L093===true,quest:{id:'Q036',resolved:false,counters:{},flags,objectives}};
+}
+function openingMountainHeart(before,next){
+ const setup=mountainHeartSetup(before),opening=next.tiles['0,0'].enemies;
+ const fields=['type','name','hp','max','armor','attack','move','range','behavior','traits','abilities','workbookId'];
+ const catalog=typeof module==='object'&&module.exports?require('../server/encounter-core-enemies-v1070.js'):null;
+ const enemies=setup.enemyIds.map(id=>{
+  const source=catalog?catalog[id]:globalThis.encounterEnemy320?.(id);
+  if(!source)return null;
+  const enemy={...Object.fromEntries(fields.map(field=>[field,source[field]])),enemyId:id,conditions:[]};
+  if(id==='E062'&&setup.constructBonus){enemy.hp++;enemy.max++}
+  return enemy;
+ });
+ if(!Array.isArray(opening)||opening.length!==enemies.length||!enemies.every((enemy,index)=>{
+  const actual=opening[index];
+  return enemy&&actual?.enemyId===enemy.enemyId&&fields.every(field=>actual[field]===enemy[field])&&Array.isArray(actual.conditions)&&!actual.conditions.length;
+ }))return {error:'Q036 must start with the authored Mountain Heart enemies for this party and Instability.'};
+
+ const actual=next.campaign.c34Quest,expected=setup.quest;
+ const objectives=actual?.objectives;
+ if(actual?.id!==expected.id||actual.resolved!==false||actual.flags?.transformed!==false||actual.flags?.revealed?.L124!==true||
+    actual.flags?.highGroupApplied!==expected.flags.highGroupApplied||!isObject(objectives)||
+    Object.keys(objectives).length!==Object.keys(expected.objectives).length||
+    !Object.entries(expected.objectives).every(([id,ward])=>['loc','hp','max'].every(field=>objectives[id]?.[field]===ward[field]))){
+  return {error:'Q036 must start with the authored Mountain Wards and boss phase.'};
+ }
+ return {enemies,quest:expected,instability:setup.instability};
+}
 function applyVeiledSanctumStatuses(before,game){
  if(game.campaign.currentQuest!=='Q024'||!veiledSanctumSetup(before).temple)return;
  for(const hero of party(game)){
@@ -101,7 +165,7 @@ function applyVeiledSanctumStatuses(before,game){
   if(!statusRules()?.has(target,'Guarded'))target.conditions.push('Guarded');
  }
 }
-function addMarketHealingPotions({inventory,lootDeck},heroes){
+function grantSetupHealingPotions({inventory,lootDeck},heroes){
  if(!Array.isArray(lootDeck))return;
  const id='LT002',stack=itemRules().definition(id,'loot').stack;
  for(const hero of heroes){
@@ -240,7 +304,7 @@ function canonicalResources(before,quest){
   replacements.push(hero);
  }
  if(out.equippedInstances1061&&!Object.keys(out.equippedInstances1061).length)delete out.equippedInstances1061;
- if(quest==='Q024'&&veiledSanctumSetup(before).market)addMarketHealingPotions(out,party(before));
+ if((quest==='Q024'&&veiledSanctumSetup(before).market)||(quest==='Q036'&&mountainHeartSetup(before).clanWard))grantSetupHealingPotions(out,party(before));
  return {values:out,replacements,heroFates,partyStash:staged?.campaign.partyStash1061};
 }
 function applySetupFates(before,game,quest,carry=canonicalResources(before,quest)){
@@ -261,6 +325,12 @@ function applySetupBenefits(before,g,quest,choices={}){
  const n=Number(String(quest).slice(1)),score=key=>Math.max(-5,Math.min(6,Number(c.factionReputation3342?.[key])||0));
  const already=!!c.repPerks3360?.quest?.[quest]?.startPerks3360;
  if(!already&&n>=43&&n<=48&&score('spiritCourt')>=5&&!['Guarded','Inspired'].includes(choices?.spiritCourt))return {error:'Choose the Spirit Court Exalted opening blessing.'};
+ if(c.c34Quest?.id==='Q034'||c.c34Quest?.id==='Q035'){
+  // Carry forward only aid proven by an older save's surviving objective state.
+  const {fastDescent,facilities}=mountainAid(c);
+  if(fastDescent)nc.c3FastDescent=true;
+  if(Object.keys(facilities).length)nc.c3SavedFacilities=facilities;
+ }
  const owner=party(before).find(h=>(carry.values.inventory?.[h]||[]).some(x=>x.kind==='loot'&&x.id==='LT149'&&Number(x.qty||0)>0));
  const shardKey=`${quest}:${c.day??0}:${c.questAttempt??c.attempt??0}`,shardMarks=isObject(before.relicShardQuest33612)?copy(before.relicShardQuest33612):{};
  const shardNew=!!owner&&/^Q\d+/i.test(String(quest))&&!shardMarks[shardKey];
@@ -324,7 +394,9 @@ function validate(before,proposed,command={}){
  if(royalTomb?.error)return royalTomb;
  const veiledSanctum=quest==='Q024'?openingVeiledSanctum(before,next):null;
  if(veiledSanctum?.error)return veiledSanctum;
- if(!royalTomb&&!veiledSanctum&&quest!=='Q001'&&(next.tiles['0,0'].enemies||[]).length)return {error:'Opening enemies require an authored setup specification for this Quest.'};
+ const mountainHeart=quest==='Q036'?openingMountainHeart(before,next):null;
+ if(mountainHeart?.error)return mountainHeart;
+ if(!royalTomb&&!veiledSanctum&&!mountainHeart&&quest!=='Q001'&&(next.tiles['0,0'].enemies||[]).length)return {error:'Opening enemies require an authored setup specification for this Quest.'};
  const expected=canonicalResources(before,quest);if(expected.error)return expected;
  for(const key of resourceGuard){if(own(before,key)||own(next,key)){if(!equal(next[key],expected.values[key]))return {error:'Quest setup cannot change campaign '+key+' except the authored Lost Hero replacement.'}}}
  for(const key of ['history','questStatus','lastQuestOutcome','questRewardReceipts33622','questRewardEquipmentOwed33622','factionReputation3342'])if(!equal(key==='factionReputation3342'?(c[key]||{}):c[key],key==='factionReputation3342'?(nc[key]||{}):nc[key]))return {error:'Quest setup cannot grant completion rewards or alter campaign '+key+'.'};
@@ -336,6 +408,7 @@ function validate(before,proposed,command={}){
  const state=copy(proposed),g=state.game;
  if(royalTomb)g.tiles['0,0'].enemies=[royalTomb.enemy];
  if(veiledSanctum)g.tiles['0,0'].enemies=veiledSanctum.enemies;
+ if(mountainHeart)g.tiles['0,0'].enemies=mountainHeart.enemies;
  for(const k of persistent){if(own(expected.values,k))g[k]=copy(expected.values[k]);else delete g[k]}
  g.partyEvidence1058=0;g.partyResourceSpent1058={};g.partySupplySetupSpent1058=0;g.partyResourceSetupOpen1058=false;
  // The campaign record is canonical. Only the new scenario's runtime and scaling
@@ -346,6 +419,7 @@ function validate(before,proposed,command={}){
  for(const key of ['genericQuest','c34Quest','c56Quest'])if(nc[key]?.id===quest)preserved[key]=copy(nc[key]);
  if(royalTomb)preserved.genericQuest=royalTomb.quest;
  if(veiledSanctum)preserved.genericQuest=veiledSanctum.quest;
+ if(mountainHeart){preserved.c34Quest=mountainHeart.quest;preserved.c3Instability=mountainHeart.instability}
  if(nc.playerScaling32761?.current?.id===quest)preserved.playerScaling32761=copy(nc.playerScaling32761);
  preserved.currentQuest=quest;preserved.downtime=false;
  // Match level-progression root(): these are per-Quest/round counters, not
@@ -370,5 +444,5 @@ function validate(before,proposed,command={}){
  delete state.pending;state.pending={pLoc:null,pSearch:null,pEnc:null,selected:null};
  return {state,replacements:expected.replacements,quest,fromQuest:from};
 }
-return {version:'3.36.26',available,deadlineSpent,worldEventAdvance,starting,startingLocation,veiledSanctumSetup,applyVeiledSanctumStatuses,maxHealth,setupMaxHealth:specMaxForSetup,canonicalResources,settlePermanentDeaths,stageFailedAttemptReset,applySetupFates,sealStartingItems,startingItemsSettled,applySetupBenefits,applySetupPropagation,validate,persistent:[...persistent]};
+return {version:'3.36.26',available,deadlineSpent,worldEventAdvance,starting,startingLocation,veiledSanctumSetup,mountainHeartSetup,applyVeiledSanctumStatuses,maxHealth,setupMaxHealth:specMaxForSetup,canonicalResources,settlePermanentDeaths,stageFailedAttemptReset,applySetupFates,sealStartingItems,startingItemsSettled,applySetupBenefits,applySetupPropagation,validate,persistent:[...persistent]};
 });

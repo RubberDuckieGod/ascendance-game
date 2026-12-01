@@ -380,7 +380,7 @@
  const FLOORS={
   E050:['Q024',/crown.?ward/,1,'EternalVessel'],E056:['Q027',/relay.?anchor/,12,'RelayBound'],
   E060:['Q030',/chain.?lock/,14,'ChainBound'],E067:['Q036',/mountain.?ward/,14,'WorldforgeHarness'],
-  E068:['Q036',/mountain.?ward/,1,'EternalForge'],E074:['Q039',/root.?vein/,12,'VeinBound'],
+  E068:['Q036',/mountain.?ward/,18,'EternalForge'],E074:['Q039',/root.?vein/,12,'VeinBound'],
   E077:['Q042',/thorn.?ward/,13,'WardBound'],E086:['Q048',/bloom.?root/,15,'BloomBound'],
   E087:['Q048',/bloom.?root/,1,'EndlessRoot'],E097:['Q051',/bell.?lock/,13,'LockBound'],
   E100:['Q054',/choir.?bell/,14,'BellBound'],E105:['Q060',/deep.?chain/,16,'DeepBound'],

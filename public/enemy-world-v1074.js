@@ -152,13 +152,36 @@ function attackMods(g,en,target,attack={},options={}){
  }
  return {...r,attackBonus};
 }
+function mountainHeartAfterDamage(g,enemy,entry,options){
+ const id=enemyId(enemy),quest=g.campaign.c34Quest;
+ if(quest?.id!=='Q036')return;
+ quest.flags??={};
+ if(id==='E067'&&num(enemy.hp)<=14&&!quest.flags.transformed){
+  quest.flags.transformed=true;
+  entry.t.enemies=entry.t.enemies.filter(unit=>unit!==enemy);
+  const effect={type:'spawn',key:entry.key,count:1,sourceId:'Q036',sourceUid:entry.uid,ability:'Q036.HeartforgedStage'};
+  apply(g,{...effect,enemyId:'E068'},options);
+  if(party(g).length>=4)apply(g,{...effect,enemyId:'E063'},options);
+  log(options,'Q036: Kharvek transforms into the Heartforged King.');
+ }
+ if(id==='E068'&&num(enemy.hp)<=18&&!quest.flags.heartforgedSurge){
+  quest.flags.heartforgedSurge=true;
+  apply(g,{type:'immediateActivation',sourceId:'Q036',sourceUid:entry.uid,targetUid:entry.uid,ability:'Q036.HeartforgedSurge',round:g.round},options);
+ }
+}
 function damageEnemy(g,en,amount,attack={},options={}){
  const q=find(g,en);if(!q||num(en.hp)<=0)return {damage:0,defeated:false};const incoming=Math.max(0,num(amount)),ctx=context(g,en,{...options,attack:{...attack,amount:incoming}}),r=A.defense(ctx,{...attack,amount:incoming});applyPlan(g,en,r,options);
  if(g.campaign?.currentQuest==='Q024'){const id=enemyId(en),quest=questState(g);if(id==='E049')r.minimumHp=Math.max(num(r.minimumHp),13);if(id==='E050'&&num(quest.counters?.wardHp)>0)r.minimumHp=Math.max(num(r.minimumHp),15)}
+ if(g.campaign?.currentQuest==='Q036'&&enemyId(en)==='E067')r.minimumHp=Math.max(num(r.minimumHp),Math.min(num(en.hp),14));
  const adjusted=r.damageOverride!=null?num(r.damageOverride):Math.max(0,incoming-num(r.damageReduction)),before=num(en.hp);const actual=originalDamage(en,Math.min(adjusted,Math.max(0,before-num(r.minimumHp))),{...attack,enemyRules1074:true});const damage=Math.max(0,before-num(en.hp));
  run(g,en,'receivedDamage',[{...attack,amount:incoming,afterDamage:damage}],options);
  if(attack.isAttack&&party(g).includes(attack.attackerId))(en.enemyState1074??={}).lastAttackerId=attack.attackerId;
  if(damage>0&&/fire/i.test(String(attack.damageType||'')))(en.enemyState1074??={}).fireSinceActivation=true;
+ if(g.campaign?.currentQuest==='Q036'){
+  const quest=g.campaign.c34Quest;
+  if(num(en.hp)>0)mountainHeartAfterDamage(g,en,q,options);
+  else if(enemyId(en)==='E068'&&quest?.id==='Q036'&&quest.flags?.transformed===true)quest.flags.heartforgedDefeated=true;
+ }
  if(g.campaign?.currentQuest==='Q024'&&num(en.hp)>0){const id=enemyId(en),quest=questState(g);quest.flags??={};if(id==='E049'&&(num(en.hp)<=13||num(quest.counters?.haleStrain)>=3)){q.t.enemies=q.t.enemies.filter(e=>e!==en);apply(g,{type:'spawn',enemyId:'E050',key:q.key,count:1,sourceId:'Q024',sourceUid:q.uid,ability:'Q024.SovereignStage'},options);if(party(g).length>=4)apply(g,{type:'spawn',enemyId:'E045',key:q.key,count:1,sourceId:'Q024',sourceUid:q.uid,ability:'Q024.SovereignStage'},options);log(options,'Q024: Hale transforms into the Veiled Sovereign after the current damage effect.')}if(id==='E050'&&num(en.hp)<=15&&!quest.flags.sovereignSurge){quest.flags.sovereignSurge=true;apply(g,{type:'immediateActivation',sourceId:'Q024',sourceUid:q.uid,targetUid:q.uid,ability:'Q024.SovereignSurge',round:g.round},options)}}
  if(num(en.hp)<=0&&!en.enemyState1074?.defeatProcessed){(en.enemyState1074??={}).defeatProcessed=true;run(g,en,'enemyDefeat',[attack.attackerId?normalHero(g,attack.attackerId,options):null],options);reconcileTethers(g)}
  return {damage,defeated:num(en.hp)<=0,incoming,adjusted,actual,state:clone(en.enemyState1074)};

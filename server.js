@@ -380,7 +380,7 @@ function autoCompleteSpentHero3300(r,settledHero=null){
 }
 function allHeroesFinished3300(r){
  const t=ensureTurnAuthority3300(r),g=gameFromRoom3300(r);if(!t||!g||t.phase!=='Hero Phase'||t.resolving)return false;
- if(g.campaign?.downtime===true||resourceRollPending1058(g))return false;
+ if(g.campaign?.downtime===true||resourceRollPending1058(g)||questRewards33622.mountainHeartReady(g))return false;
  const heroes=party3300(g).filter(h=>!heroDefeated3300(g,h)),roomPending=r.explorePending3305||{};
  if(!heroes.length)return party3300(g).length>0&&!Object.keys(roomPending).length;
  return heroes.every(h=>t.passed?.[h]===true&&!t.pendingByHero?.[h]&&!roomPending[h]&&!firstVisit1061.blocking(g,h));
@@ -1155,6 +1155,7 @@ function typedDowntime1061(op,type,cmd,token){
 function mergeCanonicalDowntime33622(r,incoming,{phaseResult=false,freshAttempt=false}={}){
  const current=gameFromRoom3300(r),next=incoming?.game;if(!current||!next)return incoming;
  next.campaign=next.campaign||{};
+ questRewards33622.preserveMountainHeart(current,next,{phaseResult});
  masterworksDowntimeCapability1061.preserve(current,next);
  masterworksForge1061.preserve(current,next);
  if(masterworksDowntimeCapability1061.enabled(current)){
@@ -1460,6 +1461,33 @@ function commitQuestRetreat1061(r,rn,ws,cmd){
   if(!saved){Object.assign(r,baseline);return {error:'The Retreat could not be saved. The current Quest remains active.'}}
  }
  return {outcome};
+}
+function commitMountainHeartChoice(r,rn,ws,cmd){
+ const g=gameFromRoom3300(r),c=g?.campaign,actor=String(ws.role||'');
+ if(!c||!r.adventureStarted||!ws.joinReady||ws!==r.host||!party3300(g).includes(actor))return {error:'Only the room host may record the party’s Mountain Heart choice.'};
+ const keys=['id','choice','baseRevision','campaignId','questEpoch33626'];
+ if(!cmd||Object.keys(cmd).some(key=>!keys.includes(key))||cmd.campaignId!==String(c.instanceId32537||'')||cmd.questEpoch33626!==questEpoch33626(r))return {error:'The campaign changed. Load the current Mountain Heart decision.'};
+ const choiceOptions={id:cmd.id,actor};
+ if(questRewards33622.mountainHeartChoiceReceipt(g))return questRewards33622.finishMountainHeart(g,cmd.choice,choiceOptions);
+ if(cmd.baseRevision!==r.revision)return {error:'The room changed. Review the latest state before choosing.'};
+ const turn=ensureTurnAuthority3300(r);
+ if(!turn||turn.resolving||r.phaseTxn3320||r.enemyActivation1074||pendingEnemyActivation1074(g)||canonicalChoicePending1074(r)||
+    Object.values(turn.pendingByHero||{}).some(Boolean)||terminalPromptPending1061(r))return {error:'Finish the current action and outstanding prompts before choosing.'};
+ const result=questRewards33622.finishMountainHeart(g,cmd.choice,choiceOptions);
+ if(result.error)return result;
+ const deaths=questTransition33626.settlePermanentDeaths(result.game);if(deaths.error)return deaths;
+ ensureResourceStore3310(r);
+ const old={latestState:r.latestState,revision:r.revision,resourceSeq3310:r.resourceSeq3310,heroSeq3303:r.heroSeq3303,
+  combatSeq3301:r.combatSeq3301,enemySeq3301:r.enemySeq3301,goldLedger1067:r.goldLedger1067,goldContext1067:r.goldContext1067};
+ const state={...r.latestState,game:result.game};
+ state.resourceAuthority3310={version:ROOM_RESOURCE_VERSION_3310,seq:++r.resourceSeq3310};
+ state.game.resourceAuthority3310={...state.resourceAuthority3310};
+ r.latestState=state;r.revision++;
+ if(!saveRoomState(rn,state)){
+  Object.assign(r,old);
+  return {error:'The Mountain Heart decision could not be saved. Choose again to complete the Quest.'};
+ }
+ return result;
 }
 function commitQuestTransition33626(r,rn,ws,cmd){
  const g=gameFromRoom3300(r),id=cmd?.id;
@@ -1994,6 +2022,17 @@ wss.on('connection',ws=>{
    send(ws,{type:'QUEST_RETREAT_1061_ACK',room:rn,from:'SERVER',revision:r.revision,data:{id:cmd.id,...result}});
    for(const peer of r.clients)send(peer,{type:'STATE',room:rn,from:'SERVER',revision:r.revision,data:r.latestState});
    broadcastTurn3300(r,rn,{reason:'quest-retreated'});broadcastResources3310(r,rn,{reason:'quest-retreated'});return;
+  }
+  if(m.type==='Q036_MOUNTAIN_HEART_CHOICE'){
+   const cmd=m.data||{},result=commitMountainHeartChoice(r,rn,ws,cmd);
+   if(result.error){send(ws,{type:'Q036_MOUNTAIN_HEART_CHOICE_REJECTED',room:rn,from:'SERVER',revision:r.revision,data:{id:cmd.id,reason:result.error}});return}
+   send(ws,{type:'Q036_MOUNTAIN_HEART_CHOICE_ACK',room:rn,from:'SERVER',revision:r.revision,data:{id:cmd.id,receipt:result.receipt,duplicate:result.duplicate,...questTransitionSnapshots33626(r)}});
+   if(!result.duplicate){
+    debugEvent('ROOM_QUEST_REWARD_33622',{room:rn,receipt:result.receipt});
+    for(const peer of r.clients)if(peer!==ws)send(peer,{type:'STATE',room:rn,from:'SERVER',revision:r.revision,data:r.latestState});
+    broadcastTurn3300(r,rn,{reason:'mountain-heart-choice'});broadcastResources3310(r,rn,{reason:'mountain-heart-choice'});
+   }
+   return;
   }
   if(m.type==='WORLD_EVENT_ADVANCE_33627'){
    const cmd=m.data||{},result=commitWorldEventAdvance33627(r,rn,ws,cmd),payload={id:cmd.id,...questTransitionSnapshots33626(r)};
