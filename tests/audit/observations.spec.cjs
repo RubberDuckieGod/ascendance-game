@@ -1,5 +1,8 @@
 const {test,expect}=require('@playwright/test');
 const fs=require('node:fs');
+// These cases build two shared observation files during a local audit.
+test.describe.configure({mode:'default'});
+
 for(let heroIndex=1;heroIndex<=16;heroIndex++)test(`Hero H${String(heroIndex).padStart(3,'0')}: capture every card observation (not effect certification)`,async({page},info)=>{
  test.setTimeout(180000);page.on('dialog',d=>d.type()==='prompt'?d.accept('1'):d.dismiss());await page.goto('/');await page.waitForFunction(()=>window.ascMechanics33621);
  const results=await page.evaluate(heroIndex=>{

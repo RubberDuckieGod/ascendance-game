@@ -10,9 +10,10 @@ concurrency:
   group: mechanics-${{ github.head_ref || github.ref_name }}
   cancel-in-progress: true
 jobs:
-  mechanics:
+  foundation:
+    name: Foundation simulator
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -20,51 +21,154 @@ jobs:
           node-version: '24'
           cache: npm
       - run: npm ci
-      - run: npx playwright install --with-deps chromium
-      - name: Foundation simulator (replacement runner)
-        id: legacy_sim
-        continue-on-error: true
+      - name: Record foundation evidence
+        timeout-minutes: 10
         run: |
           set -o pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           mkdir -p test-results
-          node tests/audit/run-foundation-evidence.cjs 2>&1 | tee "$RUNNER_TEMP/ascendance-foundation.log"
-      - name: Browser stability and mechanics (shared full runner)
-        id: mechanics
-        continue-on-error: true
-        run: npm run stability:33621
+          printf '%s\n' "$GITHUB_SHA" > test-results/foundation-source.txt
+          node tests/audit/run-foundation-evidence.cjs 2>&1 | tee test-results/foundation.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mechanics-foundation
+          overwrite: true
+          if-no-files-found: error
+          path: |
+            test-results/foundation-source.txt
+            test-results/foundation.log
+            test-results/effect-native.json
+
+  browser:
+    name: Browser mechanics (${{ matrix.shard }}/8)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Record the tested source
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          mkdir -p test-results/mechanics-browser-${{ matrix.shard }}
+          printf '%s\n' "$GITHUB_SHA" > test-results/mechanics-browser-${{ matrix.shard }}/source.txt
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+        timeout-minutes: 8
+      - name: Run browser mechanics tests
+        timeout-minutes: 35
+        env:
+          PLAYWRIGHT_BLOB_OUTPUT_FILE: test-results/mechanics-browser-${{ matrix.shard }}/report.zip
+        run: npm run stability:33621 -- --fully-parallel --shard=${{ matrix.shard }}/8 --reporter=list,blob
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mechanics-browser-${{ matrix.shard }}
+          path: test-results/mechanics-browser-${{ matrix.shard }}/
+          overwrite: true
+          if-no-files-found: error
+
+  mechanics:
+    needs: [foundation, browser]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify the report source
+        id: source
+        run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+        id: install
+      - uses: actions/download-artifact@v4
+        if: always()
+        with:
+          name: mechanics-foundation
+          path: test-results
+      - uses: actions/download-artifact@v4
+        if: always()
+        with:
+          pattern: mechanics-browser-*
+          path: test-results/audit-shards
+          merge-multiple: false
+      - name: Merge browser JSON and HTML reports
+        if: always() && steps.install.outcome == 'success'
+        env:
+          PLAYWRIGHT_JSON_OUTPUT_FILE: test-results/results.json
+          PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report
+          PLAYWRIGHT_HTML_OPEN: never
+        run: |
+          mkdir -p test-results/browser-blobs
+          for shard in {1..8}; do
+            artifact="test-results/audit-shards/mechanics-browser-$shard"
+            if [[ -f "$artifact/source.txt" && -f "$artifact/report.zip" ]] &&
+              [[ "$(cat "$artifact/source.txt")" == "$GITHUB_SHA" ]]; then
+              cp "$artifact/report.zip" "test-results/browser-blobs/report-$shard.zip"
+            fi
+          done
+          npx playwright merge-reports --reporter=json,html test-results/browser-blobs
+      - name: List the complete browser suite
+        if: always() && steps.install.outcome == 'success'
+        env:
+          PLAYWRIGHT_JSON_OUTPUT_FILE: test-results/expected.json
+        run: npx playwright test --list --fully-parallel --reporter=json
+      - name: Verify all eight same-source shards ran the complete suite
+        id: verify
+        if: always()
+        run: node tests/audit/verify-sharded-results.cjs test-results/expected.json test-results/results.json test-results/audit-shards "$GITHUB_SHA" 8
       - name: Record current-source full-effect evidence
-        if: steps.legacy_sim.outcome == 'success' && steps.mechanics.outcome == 'success'
-        run: node tests/audit/effect-evidence.cjs test-results/results.json
+        id: evidence
+        if: always() && steps.source.outcome == 'success' && needs.foundation.result == 'success' && needs.browser.result == 'success' && steps.verify.outcome == 'success'
+        run: |
+          test "$(cat test-results/foundation-source.txt)" = "$GITHUB_SHA"
+          node tests/audit/effect-evidence.cjs test-results/results.json
       - name: Full effect coverage gate
         id: coverage
-        continue-on-error: true
         if: always()
         run: npm run audit:coverage
+      - name: Rebuild browser observations for the audit report
+        if: always()
+        run: node tests/audit/merge-sharded-observations.cjs test-results/results.json
       - name: Generate audit report
         if: always()
         env:
-          SIM: ${{ steps.legacy_sim.outcome }}
-          STABILITY: ${{ steps.mechanics.outcome }}
-          MECHANICS: ${{ steps.mechanics.outcome }}
+          SIM: ${{ needs.foundation.result }}
+          STABILITY: ${{ needs.browser.result }}
+          MECHANICS: ${{ steps.verify.outcome }}
+          EVIDENCE: ${{ steps.evidence.outcome }}
           COVERAGE: ${{ steps.coverage.outcome }}
         run: |
           mkdir -p test-results
-          cp "$RUNNER_TEMP/ascendance-foundation.log" test-results/foundation.log
+          node -e "require('fs').writeFileSync('test-results/check-outcomes.json', JSON.stringify({foundation:process.env.SIM,stability:process.env.STABILITY,mechanics:process.env.MECHANICS,evidence:process.env.EVIDENCE,coverage:process.env.COVERAGE},null,2))"
           node tests/audit/report.cjs test-results/results.json
-          node -e "require('fs').writeFileSync('test-results/check-outcomes.json', JSON.stringify({foundation:process.env.SIM,stability:process.env.STABILITY,mechanics:process.env.MECHANICS,coverage:process.env.COVERAGE},null,2))"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: mechanics-audit
+          overwrite: true
           path: |
             audit/
             test-results/
             playwright-report/
+            !test-results/audit-shards/**
+            !test-results/browser-blobs/**
       - name: Preserve failing gate status
         if: always()
         env:
-          SIM: ${{ steps.legacy_sim.outcome }}
-          STABILITY: ${{ steps.mechanics.outcome }}
-          MECHANICS: ${{ steps.mechanics.outcome }}
+          SIM: ${{ needs.foundation.result }}
+          STABILITY: ${{ needs.browser.result }}
+          MECHANICS: ${{ steps.verify.outcome }}
+          EVIDENCE: ${{ steps.evidence.outcome }}
           COVERAGE: ${{ steps.coverage.outcome }}
-        run: test "$SIM" = success && test "$STABILITY" = success && test "$MECHANICS" = success && test "$COVERAGE" = success
+        run: test "$SIM" = success && test "$STABILITY" = success && test "$MECHANICS" = success && test "$EVIDENCE" = success && test "$COVERAGE" = success
