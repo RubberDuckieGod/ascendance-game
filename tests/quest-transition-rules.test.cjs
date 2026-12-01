@@ -180,6 +180,92 @@ test('Q024 settles prior campaign aid once, including retained legacy rewards an
  }
 });
 
+function mountainFixture(count,instability){
+ const f=regionalFixture('Q036'),heroes=['Rowan','Garruk','Mira','Asha'].slice(0,count);
+ f.before.partyHeroes=heroes;
+ f.before.campaign.heroFates.Rowan={status:'Active'};
+ f.before.campaign.c3Instability=instability;
+ f.before.heroRuntimeStates.Rowan.hp=5;
+ for(const hero of heroes)f.before.inventory[hero]=[];
+ f.state.game.partyHeroes=[...heroes];
+ for(const hero of heroes)f.state.game.heroRuntimeStates[hero]={x:0,y:0,hp:rules.starting(hero).maxHp};
+ return f;
+}
+function prepareMountain(f,ids,wardHealth,bonus=false){
+ const catalog=require('../server/encounter-core-enemies-v1070.js');
+ Object.assign(f.state.game,rules.canonicalResources(f.before,'Q036').values);
+ f.state.game.campaign.questStatus=clone(f.before.campaign.questStatus);
+ f.state.game.tiles['0,0'].enemies=ids.map(id=>{
+  const enemy=clone(catalog[id]);
+  if(id==='E062'&&bonus){enemy.hp++;enemy.max++}
+  return enemy;
+ });
+ const objectives=Object.fromEntries(wardHealth.map((hp,i)=>[`L124#${i}`,{loc:'L124',hp,max:2}]));
+ f.state.game.campaign.c34Quest={id:'Q036',resolved:false,counters:{},flags:{optional:{},transformed:false,revealed:{L124:true},...(bonus?{highGroupApplied:true}:{})},objectives};
+ return f;
+}
+test('Q036 validates party scaling and Instability, including Critical Construct Health and finite reinforcements',()=>{
+ for(const [size,instability,ids,bonus] of [
+  [1,4,['E067','E063'],false],
+  [2,2,['E067','E062'],false],
+  [3,5,['E067','E063','E062','E064'],false],
+  [4,4,['E067','E063','E062','E062'],false],
+  [4,6,['E067','E063','E062','E062','E064'],true],
+  [2,7,['E067','E063','E062','E064'],true],
+  [2,8,['E067','E063','E062','E062','E064'],false],
+ ]){
+  const {before,state,cmd}=prepareMountain(mountainFixture(size,instability),ids,size===1?[2,2]:[2,2,2],bonus);
+  const accepted=rules.validate(before,state,cmd);
+  assert.equal(accepted.error,undefined);
+  assert.deepEqual(accepted.state.game.campaign.c34Quest,state.game.campaign.c34Quest);
+  assert.deepEqual(accepted.state.game.tiles['0,0'].enemies.map(e=>e.enemyId),ids);
+  for(const edit of [
+   g=>g.tiles['0,0'].enemies.push(g.tiles['0,0'].enemies[0]),
+   g=>g.tiles['0,0'].enemies[0].hp--,
+   g=>g.campaign.c34Quest.objectives['L124#0'].hp=1,
+   g=>g.campaign.c34Quest.flags.transformed=true,
+  ]){
+   const changed=clone(state);edit(changed.game);
+   assert.match(rules.validate(before,changed,cmd).error,/authored/);
+  }
+ }
+});
+
+test('Q036 derives regulated Wards, earned finale aids and limited Clan Ward Potions from the prior campaign',()=>{
+ const f=mountainFixture(2,8),{before,state,cmd}=f,c=before.campaign;
+ c.c3SavedFacilities={L089:true,L093:true};
+ // Retain only the earned Q035 snapshot to exercise a pre-change campaign.
+ c.c34Quest={id:'Q035',resolved:true,counters:{descent:5}};
+ c.c3HeartstoneHarmonized=true;
+ c.questStatus.Q032='Completed';
+ assert.deepEqual(rules.mountainHeartSetup(before).enemyIds,['E067','E062','E064']);
+ before.worldEventAuthority33627={settlements:{'TEST-CAMPAIGN|WE011':{event:'WE011',all:true}}};
+ before.partyQuestItems.push({id:'LT170'});
+ before.lootDeck=['LT003','LT002','LT001'];
+ prepareMountain(f,['E067','E064'],[1,2,2]);
+ state.game.tiles['0,0'].enemies[0].roomEnemyId3301='client-choice';
+ state.game.campaign.c3Instability=0;
+ const accepted=rules.validate(before,state,cmd);
+ assert.equal(accepted.error,undefined);
+ const game=accepted.state.game;
+ assert.equal(game.campaign.c3Instability,8);
+ assert.equal(game.campaign.c3FastDescent,true);
+ assert.equal(game.tiles['0,0'].enemies[0].roomEnemyId3301,undefined);
+ assert.deepEqual(game.partyQuestItems,before.partyQuestItems);
+ assert.deepEqual(game.lootDeck,['LT003','LT001']);
+ assert.deepEqual(game.inventory,{Rowan:[{key:'loot:LT002',kind:'loot',id:'LT002',qty:1}],Garruk:[]});
+ assert.deepEqual(rules.validate(before,accepted.state,cmd).state.game.inventory,game.inventory);
+ const modified=clone(state);modified.game.inventory.Garruk.push({key:'loot:LT002',kind:'loot',id:'LT002',qty:1});
+ assert.match(rules.validate(before,modified,cmd).error,/inventory/);
+ const recovering=clone(before);
+ delete recovering.campaign.c3SavedFacilities;
+ recovering.campaign.c34Quest={id:'Q034',resolved:true,objectives:{'L093#0':{loc:'L093',hp:0,max:1}}};
+ assert.equal(rules.mountainHeartSetup(recovering).clanWard,true);
+ const next={campaign:clone(recovering.campaign)};
+ rules.applySetupBenefits(recovering,next,'Q035');
+ assert.deepEqual(next.campaign.c3SavedFacilities,{L093:true});
+});
+
 test('Exalted opening blessings use canonical faction score, region and exact Quest gates',()=>{
  for(const [quest,faction,score,expected]of [['Q050','beaconOrder',5,'Guarded'],['Q050','beaconOrder',4,null],['Q044','beaconOrder',6,null],['Q068','firstDawn',5,'Inspired'],['Q065','firstDawn',6,null],['Q050','firstDawn',6,null]]){
   const {before,state,cmd}=regionalFixture(quest);before.campaign.factionReputation3342={[faction]:score};state.game.campaign.factionReputation3342=clone(before.campaign.factionReputation3342);state.game.heroRuntimeStates.Rowan.conditions=['Poisoned','Inspired'];

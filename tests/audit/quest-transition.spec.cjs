@@ -31,7 +31,7 @@ function setup(){
  g.tiles['1,0']={...structuredClone(g.tiles['0,0']),id:'L006',name:'Previous Quest board',searchCount:1,enemies:[{type:'audit-old-enemy',name:'Previous Quest Enemy',hp:6,max:6,attack:0,armor:0,move:0,range:0,conditions:[]}]};
  g.pool=[];render();
 }
-async function room(browser,count=2,{hostHero='Rowan',peerHero='Lyra',prepare=setup,fromDisk=false}={}){
+async function room(browser,count=2,{hostHero='Rowan',peerHero='Lyra',prepare=setup,fromDisk=false,orderedJoin=false}={}){
  const contexts=[],pages=[],code=`QUEST${Date.now()}${Math.floor(Math.random()*10000)}`;
  for(let i=0;i<count;i++){const context=await browser.newContext();contexts.push(context);const page=await context.newPage();pages.push(page);await open(page)}
  if(fromDisk){
@@ -40,10 +40,14 @@ async function room(browser,count=2,{hostHero='Rowan',peerHero='Lyra',prepare=se
    const state=serializableGameState();state.adventureStarted32723=true;state.game.adventureStarted32723=true;return state;
   },{source:prepare.toString(),hostHero,peerHero});
   fs.writeFileSync(path.join(server.dir,code+'.json'),JSON.stringify({state}));
-  for(const [i,page] of pages.entries())await page.evaluate(({code,hero})=>{
-   lobbySetMultiplayerControls('remote',code,hero);mpFreshNewGame32529=false;mpConnect();
-  },{code,hero:i===0?hostHero:peerHero});
-  for(const page of pages)await page.waitForFunction(()=>mpJoinReady&&document.body.dataset.ascAdventureActive==='1'&&ascRoomTurn33618.state()?.round===10);
+  const waitForRestore=page=>page.waitForFunction(()=>mpJoinReady&&document.body.dataset.ascAdventureActive==='1'&&ascRoomTurn33618.state()?.round===10);
+  for(const [i,page] of pages.entries()){
+   await page.evaluate(({code,hero})=>{
+    lobbySetMultiplayerControls('remote',code,hero);mpFreshNewGame32529=false;mpConnect();
+   },{code,hero:i===0?hostHero:peerHero});
+   if(orderedJoin)await waitForRestore(page);
+  }
+  if(!orderedJoin)for(const page of pages)await waitForRestore(page);
   return {pages,contexts,code,close:()=>Promise.allSettled(contexts.map(context=>context.close()))};
  }
  await pages[0].evaluate(({code,prepare,hostHero})=>{
@@ -226,6 +230,104 @@ test('Quest transition: Q024 room applies earned Royal Seal and district aid onc
   const rejoined=await canonical(host);
   expect(await host.evaluate(inspectVeiledSanctum,rejoined)).toEqual(expected);
   expect(rejoined.questTransitionAuthority33626).toEqual(committed.questTransitionAuthority33626);
+ }finally{await connected.close()}
+});
+
+function prepareMountainHeart(){
+ const solo=g.partyHeroes.length===1;
+ const descent={event:'WE012',quest:'Q035',day:solo?1:2,outcome:'Completed'};
+ const facilities={event:'WE012',quest:'Q034',day:1,outcome:'Completed'};
+ const history=solo?[descent]:[facilities,descent];
+ const questStatus={Q034:solo?'Available':'Completed',Q035:'Completed',Q036:'Available'};
+ Object.assign(g.campaign,{instanceId32537:'mountain-heart-native',masterworksDowntime1061:true,masterworksDowntimeAuthority1061:'mountain-heart-native',
+  currentQuest:'Q035',activeEvent:'WE012',day:descent.day+1,downtime:true,questStatus,lastQuestOutcome:descent,history,
+  afterQuestExplore32920:{active:false,quest:'Q035'},afterQuestExploreDismissed32920:{Q035:true},c3Instability:solo?4:8,
+  c34Quest:{id:'Q035',resolved:true,counters:{descent:solo?6:4},flags:{},objectives:{}}});
+ if(!solo){
+  Object.assign(g.campaign,{c3FastDescent:true,c3SavedFacilities:{L089:true,L093:true}});
+  g.worldEventAuthority33627={version:'3.36.27',commands:{},settlements:{
+   'mountain-heart-native|WE011':{event:'WE011',all:true,required:true,xpByHero:{Rowan:125,Lyra:125},recordedEffects:[]}}};
+ }
+ g.partyQuestItems=['LT170'];
+ g.lootDeck=['LT001','LT002','LT003'];
+ for(const hero of g.partyHeroes)g.inventory[hero]=[{key:'loot:LT002',kind:'loot',id:'LT002',qty:1}];
+ g.round=10;g.phase='Hero Phase';g.tiles['0,0'].enemies=[];
+}
+
+function inspectMountainHeart(game=g){
+ const campaign=game.campaign,setup=campaign.c34Quest,tile=game.tiles['0,0'];
+ return {quest:campaign.currentQuest,round:game.round,phase:game.phase,location:tile?.id,instability:campaign.c3Instability,
+  resolved:setup?.resolved,transformed:setup?.flags?.transformed,remainingLocations:(game.pool||[]).map(location=>location.id).sort(),
+  wards:Object.entries(setup?.objectives||{}).sort(([left],[right])=>left.localeCompare(right))
+   .map(([id,ward])=>({id,location:ward.loc,hp:ward.hp,max:ward.max})),
+  enemies:(tile?.enemies||[]).map(enemy=>({id:enemy.enemyId,hp:enemy.hp,max:enemy.max})).sort((left,right)=>left.id.localeCompare(right.id)),
+  items:game.partyQuestItems,lootDeck:game.lootDeck,
+  healingPotions:Object.fromEntries(game.partyHeroes.map(hero=>[hero,(game.inventory[hero]||[]).filter(item=>item.id==='LT002')
+   .reduce((total,item)=>total+Number(item.qty||0),0)]))};
+}
+
+async function beginMountainHeart(page){
+ await page.locator('#questTransition').getByRole('button',{name:/^Begin Q036/}).click();
+ await page.locator('#questNarrativeBegin3341').click();
+}
+
+const MOUNTAIN_HEART_OPENING={quest:'Q036',round:1,phase:'Hero Phase',location:'L124',resolved:false,transformed:false,remainingLocations:['L121','L122','L123']};
+const mountainWard=(index,hp)=>({id:`L124#${index}`,location:'L124',hp,max:2});
+const forgeLord={id:'E067',hp:28,max:28};
+
+test('Quest transition: Q036 solo opens with its Regulator-damaged Ward and preserves it through save and reload',async({page})=>{
+ await open(page);
+ await page.evaluate(source=>{init('Q001',['Rowan']);(0,eval)('('+source+')')();lobbyClose();render()},prepareMountainHeart.toString());
+ const expected={...MOUNTAIN_HEART_OPENING,instability:4,wards:[mountainWard(0,1),mountainWard(1,2)],
+  enemies:[{id:'E063',hp:14,max:14},forgeLord],items:['LT170'],lootDeck:['LT001','LT002','LT003'],healingPotions:{Rowan:1}};
+ await beginMountainHeart(page);
+ await expect.poll(()=>page.evaluate(inspectMountainHeart)).toEqual(expected);
+ const saved=await page.evaluate(()=>buildSaveFile('Mountain Heart — Q036'));
+ // Old saves serialized this flag but could not retain the HP setter.
+ saved.state.game.tiles['0,0'].enemies.find(enemy=>enemy.enemyId==='E067').__c34Protected=true;
+ await page.reload({waitUntil:'domcontentloaded'});
+ await page.waitForFunction(()=>window.ascQuestTransition33626?.ready());
+ await page.evaluate(payload=>{lobbyClose();applyLoadedSave(payload)},saved);
+ await expect.poll(()=>page.evaluate(inspectMountainHeart)).toEqual(expected);
+ expect(await page.evaluate(()=>typeof Object.getOwnPropertyDescriptor(g.tiles['0,0'].enemies.find(enemy=>enemy.enemyId==='E067'),'hp').set)).toBe('function');
+ const actions=await page.evaluate(()=>heroActionCount('Rowan'));
+ await page.locator('#questObjectivePanel').getByRole('button',{name:/Quest Interaction/}).click();
+ await expect.poll(()=>page.evaluate(inspectMountainHeart)).toEqual({...expected,wards:[mountainWard(0,0),mountainWard(1,2)]});
+ expect(await page.evaluate(()=>heroActionCount('Rowan'))).toBe(actions-1);
+});
+
+test('Quest transition: Q036 room persists the Mountain Heart opening and earned finale aid',async({browser})=>{
+ const connected=await room(browser,2,{fromDisk:true,orderedJoin:true,prepare:prepareMountainHeart});
+ const [host,peer]=connected.pages;
+ try{
+  const initial=await canonical(host);
+  expect(initial.campaign).toMatchObject({currentQuest:'Q035',c3Instability:8,c3FastDescent:true,c3SavedFacilities:{L089:true,L093:true}});
+  expect(await host.evaluate(()=>ascendancePartyLobby32759().players.find(player=>player.hero==='Rowan')?.isHost)).toBe(true);
+  const expected={...MOUNTAIN_HEART_OPENING,instability:8,wards:[mountainWard(0,1),mountainWard(1,2),mountainWard(2,2)],
+   enemies:[{id:'E064',hp:18,max:18},forgeLord],
+   items:['LT170'],lootDeck:['LT001','LT003'],healingPotions:{Rowan:2,Lyra:1}};
+  await beginMountainHeart(host);
+  await host.waitForFunction(()=>ascQuestTransition33626.result(),null,{timeout:15000}).catch(async error=>{
+   const detail=await host.evaluate(()=>({pending:ascQuestTransition33626.pending(),quest:g.campaign.currentQuest,log:g.adventureLog.slice(0,5)}));
+   throw new Error(JSON.stringify(detail),{cause:error});
+  });
+  const result=await host.evaluate(()=>ascQuestTransition33626.result());
+  expect(result.accepted,result.reason).toBe(true);
+  for(const page of connected.pages)await expect.poll(()=>page.evaluate(inspectMountainHeart)).toEqual(expected);
+  const committed=await canonical(host);
+  expect(await host.evaluate(inspectMountainHeart,committed)).toEqual(expected);
+  const openingIds=committed.tiles['0,0'].enemies.map(enemy=>enemy.roomEnemyId3301);
+  expect(openingIds.every(Boolean)).toBe(true);
+  expect(new Set(openingIds).size).toBe(expected.enemies.length);
+  const persisted=JSON.parse(fs.readFileSync(path.join(server.dir,`${connected.code}.json`),'utf8')).state.game;
+  expect(await host.evaluate(inspectMountainHeart,persisted)).toEqual(expected);
+  expect(persisted.questTransitionAuthority33626).toEqual(committed.questTransitionAuthority33626);
+  await peer.reload({waitUntil:'domcontentloaded'});
+  await peer.waitForFunction(()=>window.ascQuestTransition33626?.ready());
+  await peer.evaluate(code=>{lobbySetMultiplayerControls('remote',code,'Lyra');mpConnect()},connected.code);
+  await peer.waitForFunction(()=>mpJoinReady&&document.body.dataset.ascAdventureActive==='1'&&g.campaign.currentQuest==='Q036');
+  await expect.poll(()=>peer.evaluate(inspectMountainHeart)).toEqual(expected);
+  expect(await peer.evaluate(()=>g.tiles['0,0'].enemies.map(enemy=>enemy.roomEnemyId3301))).toEqual(openingIds);
  }finally{await connected.close()}
 });
 

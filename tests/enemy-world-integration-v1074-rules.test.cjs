@@ -75,6 +75,32 @@ test('Q024 half-Health floor queues one real Sovereign activation, durable throu
  assert.equal(W.state(g).pending.filter(e=>e.type==='immediateActivation').length,1);const saved=structuredClone(g),again=W.find(saved,'source').en;W.damageEnemy(saved,again,9,{isAttack:true,attackerId:'Aldric',eventId:'again'});assert.equal(again.hp,15);assert.equal(W.state(saved).pending.filter(e=>e.type==='immediateActivation').length,1);
  saved.campaign.genericQuest.counters.wardHp=0;W.damageEnemy(saved,again,99,{isAttack:true,attackerId:'Aldric',eventId:'final'});assert.equal(again.hp,0);
 });
+test('Q036 keeps the authored Wards, transforms Kharvek once, and queues one Heartforged activation after damage',()=>{
+ for(const wardsRemain of [false,true]){
+  const {g,enemy}=fixture('E067','Q036');
+  g.partyHeroes.push('Seraphine','Rowan');
+  g.seraphine={x:0,y:0,hp:11};
+  g.heroRuntimeStates={Rowan:{x:0,y:0,hp:9}};
+  g.tiles['0,0'].id='L124';
+  const quest=g.campaign.c34Quest={id:'Q036',flags:{transformed:false},objectives:{'L124#0':{loc:'L124',hp:wardsRemain?1:0,max:2}}};
+  const attack={isAttack:true,attackerId:'Aldric',eventId:'forge-lord'};
+  const hit=W.damageEnemy(g,enemy,99,attack);
+  assert.equal(hit.damage,14);assert.equal(hit.defeated,false);
+  assert.equal(quest.flags.transformed,true);
+  assert.deepEqual(g.tiles['0,0'].enemies.map(e=>[W.enemyId(e),e.hp]),[['E068',36],['E063',14]]);
+  assert.equal(quest.objectives['L124#0'].hp,wardsRemain?1:0);
+  W.damageEnemy(g,enemy,9,attack);
+  assert.equal(g.tiles['0,0'].enemies.length,2);
+  const king=g.tiles['0,0'].enemies[0],id=W.uid(g,king);
+  W.damageEnemy(g,king,wardsRemain?99:18,{...attack,eventId:'king'});
+  assert.equal(king.hp,18);
+  const saved=structuredClone(g),reloaded=W.find(saved,id).en;
+  assert.equal(saved.campaign.c34Quest.flags.heartforgedSurge,true);
+  W.damageEnemy(saved,reloaded,1,{...attack,eventId:'repeat'});
+  assert.equal(reloaded.hp,wardsRemain?18:17);
+  assert.equal(W.state(saved).pending.filter(e=>e.type==='immediateActivation'&&e.targetUid===id).length,1);
+ }
+});
 test('actual Hero attacks persist the attacker preference even when a defense prevents all damage',()=>{
  const {g,enemy}=fixture('E032','Q003');W.damageEnemy(g,enemy,0,{isAttack:true,attackerId:'Lyra',eventId:'zero'});assert.equal(enemy.enemyState1074.lastAttackerId,'Lyra');
  W.damageEnemy(g,enemy,0,{isAttack:false,attackerId:'Aldric',eventId:'hazard'});assert.equal(enemy.enemyState1074.lastAttackerId,'Lyra');
