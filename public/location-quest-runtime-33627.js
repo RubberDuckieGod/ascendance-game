@@ -29,19 +29,42 @@ async function roomQ001Objective(kind){
   window.checkQ001Objective?.();render();return true;
  }finally{q001Pending=false;renderQ001Controls()}
 }
-function renderQ002Control(){
- if(typeof g==='undefined'||!g||g.campaign?.currentQuest!=='Q002')return;
- const b=document.getElementById('q002MoveWagon');if(!b)return;
+function q002EscortAvailability(){
  const h=controlledHero(),turn=window.ascRoomTurn33618?.state?.(),online=remote();
- const a=R.q002WagonEligibility(g,h,{turnHero:online?turn?.turnHero:h});
- b.disabled=q002Pending||!a.ok||online&&(!roomReady()||!turn||turn.resolving||!!turn.pendingByHero?.[h]);
- b.title=a.ok?'Move one Wagon to a connected Location for 1 general Action.':a.reason;
+ if(q002Pending)return {reason:'Waiting for the Wagon move to finish.'};
+ if(!R.q002Active(g))return {reason:'The Merchant Caravan objective is unavailable.'};
+ if(pLoc)return {reason:'Place the revealed Location before escorting a Wagon.'};
+ if(pSearch)return {reason:'Finish the pending Search before escorting a Wagon.'};
+ if(pEnc)return {reason:'Resolve the pending Travel Encounter before escorting a Wagon.'};
+ if(window.ascFirstVisit1061?.blocking(g,h))return {reason:'Finish the current First Visit selection before escorting a Wagon.'};
+ if(online&&(!roomReady()||!turn))return {reason:'Wait for the room to reconnect before escorting a Wagon.'};
+ if(online&&turn.resolving)return {reason:'Wait for the next Hero Phase before escorting a Wagon.'};
+ if(online&&turn.pendingByHero?.[h])return {reason:'Resolve your Hero’s pending effect before escorting a Wagon.'};
+ const q=g.campaign.q002,wagons=q.wagons||[];
+ if(!q.caravanRevealed&&!wagons.length)return {reason:'Reveal the Merchant Caravan to find the Wagons.'};
+ const a=R.q002WagonEligibility(g,h,{turnHero:online?(turn.turnHero??null):h});
+ return {...a,h,online};
+}
+function renderQ002Control(){
+ const b=document.getElementById('q002MoveWagon');if(!b)return;
+ let help=document.getElementById('q002EscortHelp33627');
+ const current=typeof g!=='undefined'&&g?.campaign?.currentQuest==='Q002';
+ if(!current){if(help)help.hidden=true;return}
+ if(!help){
+  help=document.createElement('p');help.id='q002EscortHelp33627';help.className='muted';help.setAttribute('role','status');
+  b.parentElement.before(help);b.setAttribute('aria-describedby',help.id);
+ }
+ const a=q002EscortAvailability();
+ const locations=[...new Set((g.campaign.q002?.wagons||[]).filter(w=>!w.rescued&&!w.destroyed&&w.supply>0).map(w=>g.tiles[`${w.x},${w.y}`]?.name).filter(Boolean))];
+ b.disabled=!a.ok;
+ b.title=a.ok?'Move one Wagon to a connected Location for 1 general Action. Your Hero stays here.':a.reason;
+ const guidance=!a.ok&&locations.length?`${a.reason} Active Wagons: ${locations.join(', ')}.`:b.title;
+ help.hidden=false;if(help.textContent!==guidance)help.textContent=guidance;
 }
 async function moveQ002(){
- if(q002Pending)return false;
- const h=controlledHero(),online=remote(),turn=window.ascRoomTurn33618?.state?.(),a=R.q002WagonEligibility(g,h,{turnHero:online?turn?.turnHero:h});
- if(!a.ok||online&&(!roomReady()||!turn||turn.resolving||turn.pendingByHero?.[h])){log(a.reason||'Start your turn or resolve the pending effect first.');renderQ002Control();return false}
- if(pLoc||pSearch||pEnc){log('Resolve the current prompt before moving a Wagon.');return false}
+ const a=q002EscortAvailability();
+ if(!a.ok){log(a.reason);renderQ002Control();return false}
+ const {h,online}=a;
  const choose=(title,rows,format)=>{if(rows.length===1)return rows[0];const raw=prompt(title+'\n'+rows.map((x,i)=>(i+1)+'. '+format(x)).join('\n'));if(raw===null)return null;const n=Number(raw);return Number.isInteger(n)?rows[n-1]:null};
  const wagon=choose('Choose Wagon to escort (1 Action)',a.wagons,w=>'Wagon '+w.id+' — '+w.supply+' Supply');if(!wagon)return false;
  const dest=choose('Choose connected Location',a.destinations,d=>d.name);if(!dest)return false;
