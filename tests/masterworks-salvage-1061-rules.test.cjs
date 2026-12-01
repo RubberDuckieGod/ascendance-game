@@ -91,6 +91,7 @@ test('protected, misidentified, equipped-only, and unmapped input never affects 
  const stale = choose(game);
  for (const replacement of [
   [equipment('EQ001', {enhancement: {id: 'XR013'}})], [equipment('EQ001', {bound: true})],
+  [equipment('EQ001', {protected: true})], [equipment('EQ001', {attached: true})],
   [equipment('EQ001', {questControlled: true})], [equipment('EQ001', {unique: true})],
   [equipment('EQ001', {artifact: true})], [equipment('EQ001', {craftExclusive: true})],
   [equipment('EQ001', {key: 'equipment:forged'})], [equipment('EQ012')], [equipment('XR019')], [],
@@ -101,6 +102,17 @@ test('protected, misidentified, equipped-only, and unmapped input never affects 
   assert.match(salvage.salvage(game, 'Aldric', stale).error, /unavailable/);
   assert.deepEqual(game, before);
  }
+});
+
+test('a mapped weapon without its material is shown as unavailable while a consumable has no recipe', () => {
+ const game = fixture();
+ game.inventory.Aldric = [equipment('EQ001'), loot('LT002', 1)];
+ game.lootDeck = ['LT034'];
+ const before = structuredClone(game);
+ assert.deepEqual(salvage.availability(game, 'Aldric'), {
+  options: [], unavailable: [{itemName: 'Rusted Shortsword', materialName: 'Iron Ore', quantity: 1}],
+ });
+ assert.deepEqual(game, before);
 });
 
 test('an absent or protected material, full stack, or missing equipment supply causes no partial spend', () => {

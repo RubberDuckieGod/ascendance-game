@@ -20,6 +20,7 @@ const clone=value=>JSON.parse(JSON.stringify(value));
 const currentRoom=()=>typeof mpRoom==='undefined'?'':String(mpRoom||'');
 const remoteMode=()=>typeof mpMode!=='undefined'&&mpMode==='remote'&&!!currentRoom();
 const connected=()=>remoteMode()&&typeof mpConnected==='function'&&mpConnected()&&!!mpJoinReady&&typeof mpSocket!=='undefined'&&mpSocket?.readyState===1;
+const inventoryPending=state=>!!(state?.inFlight||state?.queued);
 const name=hero=>typeof heroDisplayName==='function'?heroDisplayName(hero):hero;
 function notice(title,message){if(typeof showLootNotice==='function')showLootNotice(title,message)}
 function fail(message){notice('Downtime activity unavailable',message);return {error:message}}
@@ -182,6 +183,7 @@ async function prepare(hero,type,{token,sourceId,materialId,quantity,blueprintId
  if(typeof mpCanControl==='function'&&!mpCanControl(hero))return fail('Choose a preparation activity for your own Hero.');
  if([...requests.values()].some(entry=>entry.hero===hero))return {pending:true};
  if(remoteMode()&&!connected())return fail('Reconnect to the party before preparing.');
+ if(type==='DT09'&&remoteMode()&&inventoryPending(window.ascendance3312?.()))return fail('Wait for your inventory changes to finish before salvaging.');
  if(typeof token!=='string')return fail('Choose an activity from the current Downtime.');
  const error=preparation().validatePreparation(G(),hero,type,token);
  if(error)return fail(error);
@@ -316,14 +318,29 @@ function renderResearch(container,hero,selection,disabled){
 function renderSalvaging(container,hero,selection,disabled){
  if(!salvage())return;
  const group=preparationGroup('Salvaging');container.append(group);
- const context=remoteMode()?{resourceSequence:window.ascendance3312?.().resourceSeq}:{};
- const options=salvage().options(G(),hero,context);
- if(!options.length){activityMessage(group,preparation().validatePreparation(G(),hero,'DT09')||'No eligible equipment and material copy are available.');return}
+ const resources=remoteMode()?window.ascendance3312?.():null;
+ const result=salvage().availability(G(),hero,{resourceSequence:resources?.resourceSeq});
+ if(result.error){activityMessage(group,result.error);return}
+ activityMessage(group,'Salvage listed, unequipped weapons, shields, or armor from Inventory or Party Stash. Consumables have no salvage recipe.');
+ if(inventoryPending(resources)){activityMessage(group,'Finishing inventory changes…');return}
+ const {options,unavailable}=result;
+ for(const row of unavailable)activityMessage(group,`${row.itemName} needs ${row.quantity} × ${row.materialName} in supply and room in Inventory.`);
+ if(!options.length){
+  if(!unavailable.length)activityMessage(group,'No listed equipment is available. Unequip a listed item to salvage it.');
+  return;
+ }
  const item=selectControl(group,'Equipment to salvage',disabled);
  for(const row of options)option(item,row.itemRef,`${row.itemName} · ${row.source==='stash'?'Party Stash':'Inventory'} → ${row.quantity} × ${row.materialName}`);
- if(options.some(row=>row.itemRef===selection.itemRef))item.value=selection.itemRef;
- item.onchange=()=>{selection.itemRef=item.value};
- activityButton(group,'Salvage equipment',disabled,()=>prepare(hero,'DT09',{token:selection.token,itemRef:item.value}));
+ if(selection.itemRef){
+  // A room refresh changes the last field (resource sequence). Keep the same
+  // choice only if the physical-copy locator still matches.
+  const copyLocator=ref=>ref.slice(0,ref.lastIndexOf(','));
+  const current=options.find(row=>copyLocator(row.itemRef)===copyLocator(selection.itemRef));
+  item.value=current?.itemRef||'';
+ }
+ if(item.value)selection.itemRef=item.value;
+ const button=activityButton(group,'Salvage equipment',disabled||!item.value,()=>prepare(hero,'DT09',{token:selection.token,itemRef:item.value}));
+ item.onchange=()=>{selection.itemRef=item.value;button.disabled=disabled||!item.value};
 }
 function renderPreparation(card,hero,allowed,disabled){
  card.querySelector?.('[data-masterworks-preparation]')?.remove();
@@ -432,7 +449,14 @@ function install(){
    else reconcileTimedOut(packet.downtime);
    redraw();return;
   }
+  const refreshForResources=message?.room===currentRoom()&&['RESOURCE_COMMAND_ACK','RESOURCE_STATE'].includes(message.type)&&
+   G()?.campaign?.downtime===true&&document.getElementById('downtimeScreen')?.classList.contains('active');
+  const previous=refreshForResources?window.ascendance3312?.():null;
   const out=receiveBefore.apply(this,arguments);
+  if(refreshForResources){
+   const resources=window.ascendance3312?.();
+   if(resources?.resourceSeq!==previous?.resourceSeq||inventoryPending(resources)!==inventoryPending(previous))renderPending();
+  }
   if(message?.room===currentRoom()&&message.type==='RESOURCE_COMMAND_REJECTED'&&G()?.campaign?.downtime===true){
    // The legacy handler reapplies a queued optimistic snapshot after its rollback.
    // A refused downtime change must end at the server state before that queued flush.

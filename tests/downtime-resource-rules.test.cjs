@@ -32,6 +32,16 @@ test('equip, replacement and unequip preserve actor ownership and slot legality'
  next.equipped.Aldric.Armor='EQ003';next.equipped.Aldric.Weapon=null;assert.match(R.validate(g,next,'Aldric',current),/fit that slot/);
  next.equipped.Aldric.Armor=null;next.inventory.Aldric.push(equipment('EQ003'));assert.equal(R.validate(g,next,'Aldric',current),null);
 });
+test('unequipping tolerates a restored numeric-string Loot stack without changing quantities',()=>{
+ const {g,current,next}=setup();
+ current.inventory.Aldric=[loot('LT002','1')];
+ next.inventory.Aldric=[loot('LT002','1'),equipment('EQ002')];next.equipped.Aldric.Weapon=null;
+ assert.equal(R.inspect(g,next,'Aldric',current).kind,'equipment');
+ for(const invalid of ['1.0','1e0','-1','0','4',true]){
+  next.inventory.Aldric[0].qty=invalid;
+  assert.match(R.validate(g,next,'Aldric',current),/inventory item|authored limit/);
+ }
+});
 test('two-handed weapons cannot be equipped beside a Shield or Offhand',()=>{
  const {g,current,next}=setup();const source=fs.readFileSync(path.join(__dirname,'../public/index.html'),'utf8');const rows=JSON.parse(source.match(/const EQ3280=(\[[^\n]+\]);/)[1]);const two=rows.find(x=>/two-handed/i.test(x.hands)&&x.slot==='Weapon');
  current.inventory.Aldric=[equipment(two.id),equipment('EQ078')];next.inventory.Aldric=[equipment('EQ002')];next.equipped.Aldric.Weapon=two.id;next.equipped.Aldric.Shield='EQ078';

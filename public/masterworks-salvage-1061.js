@@ -16,8 +16,8 @@
 
  function protectedCopy(copy) {
   if (!copy) return false;
-  return ['equipped', 'bound', 'personal', 'quest', 'questControlled', 'artifact', 'unique', 'craftExclusive',
-   'enhanced', 'enhancement', 'enhancementId', 'attachment', 'sealed', 'scripted', 'fixed', 'retained', 'destroyed']
+  return ['equipped', 'bound', 'personal', 'quest', 'questControlled', 'protected', 'artifact', 'unique', 'craftExclusive',
+   'attached', 'enhanced', 'enhancement', 'enhancementId', 'attachment', 'sealed', 'scripted', 'fixed', 'retained', 'destroyed']
    .some(flag => Boolean(copy[flag])) || copy.transferable === false ||
    ['attachments', 'enhancements', 'sockets'].some(flag => Array.isArray(copy[flag]) && copy[flag].some(Boolean));
  }
@@ -36,25 +36,30 @@
  function candidates(game, hero, resourceSequence) {
   const rows = game.inventory?.[hero] ?? [];
   const planMaterial = preparation()?.planMaterial;
-  if (!Array.isArray(rows) || !planMaterial) return {options: [], ledger: null};
+  if (!Array.isArray(rows) || !planMaterial) return {options: [], unavailable: [], ledger: null};
   const ledger = stash()?.snapshot(game);
   const sequence = resourceSequence ?? game.resourceAuthority3310?.seq ?? null;
   const plans = new Map();
   const options = [];
+  const unavailable = new Map();
 
   function add(item, source, index, entry) {
    const match = exactRule(game, item);
    if (!match || protectedCopy(entry)) return;
    const {recipe, definition} = match;
    const {materialId, quantity} = recipe;
+   const materialName = merchant().definition(materialId, 'loot').name;
    if (!plans.has(materialId)) plans.set(materialId, planMaterial(game, hero, materialId, quantity));
    const plan = plans.get(materialId);
-   if (plan.error) return;
+   if (plan.error) {
+    unavailable.set(item.id, {itemName: definition.name, materialName, quantity});
+    return;
+   }
    const count = source === 'inventory' ? rows.filter(row => row?.key === item.key).reduce((total, row) => total + Number(row.qty), 0) : null;
    const id = source === 'inventory' ? index : entry.id;
    const itemRef = JSON.stringify([source, id, item.key, item.qty, item.instanceId ?? null, count, sequence]);
    options.push({view: {source, itemRef, itemId: item.id, itemName: definition.name, materialId,
-    materialName: merchant().definition(materialId, 'loot').name, quantity}, definition, index, plan,
+    materialName, quantity}, definition, index, plan,
     ...(entry ? {stashEntryId: entry.id} : {})});
   }
 
@@ -64,12 +69,18 @@
     add(entry.item, 'stash', index, entry);
    }
   });
-  return {options, ledger};
+  return {options, unavailable: [...unavailable.values()], ledger};
  }
 
- function options(game, hero, {resourceSequence} = {}) {
-  if (preparation()?.validatePreparation(game, hero, activity) !== null) return [];
-  return candidates(game, hero, resourceSequence).options.map(option => option.view);
+ function availability(game, hero, {resourceSequence} = {}) {
+  const error = preparation().validatePreparation(game, hero, activity);
+  if (error) return {error, options: [], unavailable: []};
+  const {options, unavailable} = candidates(game, hero, resourceSequence);
+  return {options: options.map(option => option.view), unavailable};
+ }
+
+ function options(game, hero, context) {
+  return availability(game, hero, context).options;
  }
 
  function removeCopy(rows, index, stashCopy = false) {
@@ -107,5 +118,5 @@
   return {...result, ...view};
  }
 
- return {options, salvage};
+ return {availability, options, salvage};
 });

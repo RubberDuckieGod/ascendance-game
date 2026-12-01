@@ -388,6 +388,8 @@ test('Masterworks solo Salvaging returns an ordinary Inventory copy and uses one
   const page=await context.newPage();await load(page,server);
   const before=(await salvageFixture(page,false)).game;
   await openActivities(page);
+  await expect(activityCard(page,'Aldric')).toContainText('Rusted Shortsword needs 1 × Iron Ore in supply and room in Inventory.');
+  await expect(activityCard(page,'Aldric')).toContainText('Consumables have no salvage recipe.');
   await expect(activityCard(page,'Lyra').getByLabel('Equipment to salvage')).toContainText('Steel Battle Axe');
   await confirmSalvage(page,'Inventory');
   await expect(activityCard(page,'Lyra')).toContainText('The party already completed this activity this Downtime.');
@@ -421,5 +423,62 @@ test('Masterworks room Salvaging transfers an exact Stash copy, synchronizes and
   await expect(activityCard(rejoined,'Aldric')).toContainText('Preparation completed: Salvaging.');
   expect(inspectSalvage(await rejoined.evaluate(()=>g))).toEqual(expected);
   expect(persisted().roomAuthority3300.actions).toEqual(before.roomAuthority3300.actions);
+ }finally{await Promise.allSettled(contexts.map(context=>context.close()));await server.close()}
+});
+
+test('A carried weapon can be salvaged after a real Unequip and a peer inventory change',async({browser})=>{
+ test.slow();
+ const server=await isolatedServer(),contexts=await Promise.all([browser.newContext(),browser.newContext()]);
+ const room=`MWSALVAGEWEAPON${Date.now()}`,file=path.join(server.dir,room+'.json');
+ try{
+  const [owner,peer]=await Promise.all(contexts.map(context=>context.newPage()));
+  await Promise.all([load(owner,server),load(peer,server)]);
+  const saved=await owner.evaluate(()=>{
+   init('Q001',['Aldric','Lyra']);
+   g.campaign.instanceId32537='salvage-restored-room';
+   if(!ascMasterworksDowntimeCapability1061.activateFresh(g))throw Error('Could not activate fixture.');
+   const outcome={quest:'Q001',day:1,event:'WE001',outcome:'Completed'};
+   Object.assign(g.campaign,{day:2,downtime:true,lastQuestOutcome:outcome,history:[outcome],afterQuestExplore32920:{active:false},afterQuestExploreDismissed32920:{Q001:true}});
+   g.campaign.questStatus.Q001='Completed';
+   g.tiles['0,0'].enemies=[];
+   g.inventory.Aldric=[{key:'loot:LT002',kind:'loot',id:'LT002',qty:'1'}];
+   g.equipped.Aldric={Weapon:'EQ003',Accessory:[]};g.equipped.Lyra={Weapon:'EQ037',Accessory:[]};
+   g.lootDeck=['LT031'];g.lootDiscard=[];
+   g.equipmentDecks.Common=g.equipmentDecks.Common.filter(id=>id!=='EQ003');
+   lobbyClose();render();
+   const save=serializableGameState();
+   save.adventureStarted32723=true;save.game.adventureStarted32723=true;
+   return save;
+  });
+  fs.writeFileSync(file,JSON.stringify({room,state:saved}));
+  await join(owner,room,'Aldric');await join(peer,room,'Lyra');
+  await Promise.all([openActivities(owner),openActivities(peer)]);
+  const card=activityCard(owner,'Aldric'),picker=card.getByLabel('Equipment to salvage');
+  await expect(card).toContainText('Unequip a listed item to salvage it.');
+  const unequip=async page=>{
+   await page.locator('#invTabInventory').click();
+   await page.locator('#equippedList .invCard').filter({hasText:/^Weapon:/}).getByRole('button',{name:'Unequip',exact:true}).click();
+  };
+  await unequip(owner);
+  await owner.locator('#invTabDowntime').click();
+  await expect.poll(()=>JSON.parse(fs.readFileSync(file,'utf8')).state.game.equipped.Aldric.Weapon).toBeNull();
+  await expect(picker.locator('option')).toHaveText(['Iron Longsword · Inventory → 1 × Iron Ore']);
+  const oldSequence=JSON.parse(await picker.inputValue()).at(-1);
+  await unequip(peer);
+  await expect.poll(()=>owner.evaluate(()=>ascendance3312().resourceSeq)).toBeGreaterThan(oldSequence);
+  await expect.poll(async()=>JSON.parse(await picker.inputValue()).at(-1)).toBeGreaterThan(oldSequence);
+  await card.getByRole('button',{name:'Salvage equipment',exact:true}).click();
+  await expect(card).toContainText('Preparation completed: Salvaging.');
+
+  const persisted=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+  expect(persisted.inventory.Aldric).toEqual([
+   {key:'loot:LT002',kind:'loot',id:'LT002',qty:'1'},{key:'loot:LT031',kind:'loot',id:'LT031',qty:1},
+  ]);
+  expect(persisted.equipped.Aldric.Weapon).toBeNull();
+  expect(persisted.equipped.Lyra.Weapon).toBeNull();
+  expect(persisted.equipmentDecks.Common.at(-1)).toBe('EQ003');
+  expect(persisted.lootDeck).toEqual([]);
+  expect(persisted.gold).toBe(saved.game.gold);
+  expect(persisted.campaign.masterworksPreparation1061.receipts).toHaveLength(1);
  }finally{await Promise.allSettled(contexts.map(context=>context.close()));await server.close()}
 });
