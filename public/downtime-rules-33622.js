@@ -109,11 +109,16 @@
   return `${u} (not tracked)`;
  }
  function facilityError(g,row){
-  const req=String(row.tool||'').trim(),t=g.tiles?.['0,0']||{id:'L000',name:'Stonebrook'};
+  const req=String(row.tool||'').trim(),t=g.tiles?.['0,0']||{id:'L000',name:'Stonebrook'},c=g.campaign;
+  if(c.craftingPermitted===false||t.craftingPermitted===false)return 'Crafting is unavailable at this site.';
   if(!req||req==='None')return null;
+  const changes=c.facilityChanges?.[t.id]||{};
+  // Design Bible System 027: an explicitly closed service stays closed until restored.
+  if(t.damaged||t.destroyed||t.locked||t.sealed||t.functional===false||t.serviceDisabled||t.servicesSuspended||t.servicesAvailable===false||
+   c.servicesSuspended===true||c.serviceAccess?.[t.id]===false||changes.disabledAll||c.c3SavedFacilities?.[t.id]===false||
+   [c.disabledServices,c.damagedSites,c.destroyedSites].some(sites=>sites?.includes?.(t.id))||changes.disabled?.includes?.(req))return `Requires ${req}`;
   if(['Stonebrook','Fallen Watchtower','Merchant Caravan','Ancient Portal','Ancient Crypt'].includes(req))return String(t.name||'').trim().toLowerCase()===req.toLowerCase()?null:`Travel to ${req}`;
-  let facilities=t.id==='L000'?['Forge']:[],changes=g.campaign.facilityChanges?.[t.id]||{};
-  facilities=facilities.filter(name=>!(changes.disabled||[]).includes(name));facilities.push(...(changes.added||[]));
+  const facilities=[...(Array.isArray(t.facilities)?t.facilities:[]),...(changes.added||[])];
   if(facilities.includes(req)||['Forge','Bowyer Bench','Alchemy Kit','Workbench','Loom',"Jeweler's Bench",'Enchanting Table','Camp Kit','Sacred Bench','Sacred Altar'].includes(req))return null;
   return `Requires ${req}`;
  }

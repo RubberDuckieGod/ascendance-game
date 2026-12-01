@@ -1582,11 +1582,12 @@ function heroStatuses(who){
  return s;
 }
 function statusChips(list){
- if(!list||!list.length)return '<span class="muted">None</span>';
- return list.map(x=>{
-   let name=String(x).replace(/ \(.*/, '');
+ const labels=(list||[]).map(x=>typeof x==='string'?x:window.ascStatusRules33627?.name(x)||x?.name).filter(Boolean);
+ if(!labels.length)return '<span class="muted">None</span>';
+ return [...new Set(labels)].map(x=>{
+   let name=x.replace(/ \(.*/, '');
    let safeName=name.replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
-   let safeLabel=String(x).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+   let safeLabel=x.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
    return '<span class="statusHover" data-status="'+safeName+'">'+safeLabel+'</span>';
  }).join(' ');
 }

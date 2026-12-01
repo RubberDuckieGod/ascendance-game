@@ -48,7 +48,8 @@ for(const size of [{width:390,height:844},{width:430,height:932},{width:375,heig
   await expect(page.locator('#phoneQuiet1074')).toBeHidden();await expect(page.locator('#phoneEnemies1074')).toBeVisible();await expect(page.locator('#phoneLocationSub1074')).toHaveText('Here: Lyra · Seraphine');
   expect(await page.evaluate(()=>Math.max(document.body.scrollWidth,document.documentElement.scrollWidth))).toBeLessThanOrEqual(size.width);
   const footer=await bounds(page.locator('#phoneCommands1074'),size),dock=await bounds(page.locator('#ascMobileDock3361'),size);expect(footer.y+footer.height).toBeLessThanOrEqual(dock.y+1);
-  const touchTargets=await page.locator('#phoneCommands1074 button,.phoneEnemy1074,.phoneHero1074').evaluateAll(nodes=>nodes.map(e=>{const r=e.getBoundingClientRect();return {name:e.getAttribute('aria-label')||e.textContent,width:r.width,height:r.height}}));for(const box of touchTargets){expect(box.width,box.name).toBeGreaterThanOrEqual(44);expect(box.height,box.name).toBeGreaterThanOrEqual(44)}
+  // Query and measure the current controls in the same browser task.
+  const touchTargets=await page.evaluate(()=>[...document.querySelectorAll('#phoneCommands1074 button,.phoneEnemy1074,.phoneHero1074,#ascPhone1074 [data-status-info1081]')].map(e=>{const r=e.getBoundingClientRect();return {name:e.getAttribute('aria-label')||e.textContent,width:r.width,height:r.height}}));for(const box of touchTargets){expect(box.width,box.name).toBeGreaterThanOrEqual(44);expect(box.height,box.name).toBeGreaterThanOrEqual(44)}
   expect(await page.locator('#phonePartyGrid1074').evaluate(e=>e.scrollHeight<=e.clientHeight+1)).toBe(true);
   await shot(page,info,'battle-'+size.width);
   const lastHero=page.locator('.phoneHero1074').last();await lastHero.scrollIntoViewIfNeeded();const lastBox=await bounds(lastHero,size);expect(lastBox.y+lastBox.height).toBeLessThanOrEqual(footer.y+1);await page.locator('#phoneMain1074').evaluate(e=>e.scrollTop=0);
@@ -86,7 +87,7 @@ async function twoClients(browser,options={}){
 test('Two phones: all party Locations and Conditions stay visible, distant Heroes appear on minimap, and teammate inspection remains read only off turn',async({browser},info)=>{
  const room=await twoClients(browser);try{
   const [owner,peer]=room.pages;await expect(peer.locator('#phonePartyTurn1079')).toBeVisible();await expect(peer.locator('#phonePartyTurn1079 [data-party-turn-hero="Lyra"]')).toContainText('Acting · 3 AP');await expect(peer.locator('#phonePartyTurn1079 [data-party-turn-hero="Aldric"]')).toContainText('Ready');await expect(peer.locator('#phoneLocation1074')).toHaveText('Ancient Ruins');await expect(peer.locator('#phoneTurn1074')).toContainText('Lyra’s turn');await expect(peer.locator('[data-phone-command="attack"]')).toBeDisabled();
-  const mira=peer.locator('[data-phone-hero="Mira"]');await expect(mira.locator('.phoneHeroPlace1074')).toHaveText('Hilltop Camp');await expect(mira.locator('.phoneHeroConditions1074')).toContainText('Guarded');
+  const mira=peer.locator('[data-phone-hero="Mira"]');await expect(mira.locator('.phoneHeroPlace1074')).toHaveText('Hilltop Camp');await expect(peer.locator('[data-phone-hero-owner1081="Mira"] .phoneHeroConditions1074')).toContainText('Guarded');
   expect(await peer.locator('[data-phone-map-heroes]').evaluateAll(nodes=>nodes.flatMap(e=>e.dataset.phoneMapHeroes.split(',')).sort())).toEqual(['Aldric','Lyra','Mira','Seraphine']);
   const before=await peer.evaluate(snapshot);await mira.click();await expect(peer.locator('#phoneLocation1074')).toHaveText('Hilltop Camp');await expect(peer.locator('#phoneTurn1074')).toContainText('Viewing Mira · Read only');await expect(peer.locator('#phoneTurn1074')).toContainText('Lyra’s turn');
   for(const b of await peer.locator('#phoneCommands1074 button').all())await expect(b).toBeDisabled();await shot(peer,info,'teammate-preview-430');
@@ -254,6 +255,61 @@ test('Q002 two phones: Wagon movement and Action payment synchronize and the las
    await expect.poll(()=>page.evaluate(()=>g.campaign.questStatus.Q002)).toBe('Completed');
    expect(await page.evaluate(()=>g.campaign.history.filter(x=>x.quest==='Q002'&&x.outcome==='Completed').length)).toBe(1);
    expect(await page.evaluate(()=>Object.values(g.campaign.questRewardReceipts33622||{}).filter(r=>r.quest==='Q002').length)).toBe(1);
+  }
+ }finally{await room.close()}
+});
+
+test('Phone status inspection: tap each Hero and Enemy condition for its authored effect, duration and removal without spending AP',async({browser})=>{
+ const size={width:390,height:844}, {context,page}=await open(browser,size);
+ try{
+  await page.evaluate(seed,{party:['Lyra','Aldric'],enemies:[{id:'E001',key:'0,0'}]});await ready(page);
+  await page.evaluate(()=>{
+   g.lyra.conditions=['Poisoned','Guarded'];const e=g.tiles['0,0'].enemies[0];e.conditions=['Bleeding'];
+   ascStatusRules33627.recordApplication(g.lyra,'Poisoned',{round:g.round});
+   ascStatusRules33627.recordApplication(g.lyra,'Guarded',{round:g.round,duration:'Until the end of your next turn.'});
+   render();
+  });
+  const before=await page.evaluate(snapshot),modal=page.locator('#statusInfo1081'),hero=page.locator('#phonePartyGrid1074 [data-phone-hero-owner1081="Lyra"]');
+  const poison=hero.getByRole('button',{name:'Read status: Poisoned',exact:true});await poison.tap();
+  await expect(modal).toBeVisible();await expect(modal.locator('h2')).toHaveText('Poisoned');await expect(modal).toContainText('Suffer 1 damage at the start of your activation.');await expect(modal).toContainText('Antidote');await expect(modal).toContainText('Until removed.');await expect(modal).toContainText('Lyra');
+  await bounds(modal,size);
+  // Simulate an incoming room refresh rebuilding the chip while its rules are open.
+  await page.evaluate(()=>{const chip=document.querySelector('#phonePartyGrid1074 [data-phone-hero-owner1081="Lyra"] [data-status-info1081="Poisoned"]');chip.replaceWith(chip.cloneNode(true));render()});
+  await modal.getByRole('button',{name:'Close',exact:true}).click();await expect(modal).toBeHidden();await expect(poison).toBeFocused();
+  await page.evaluate(()=>render());await expect(poison).toBeFocused();
+  await hero.getByRole('button',{name:'Read status: Guarded',exact:true}).tap();await expect(modal).toContainText('Current applied duration');await expect(modal).toContainText('Until the end of your next turn.');await modal.getByRole('button',{name:'Close',exact:true}).click();
+  await page.locator('#phoneEnemies1074').getByRole('button',{name:'Read status: Bleeding',exact:true}).tap();await expect(modal.locator('h2')).toHaveText('Bleeding');await expect(modal).toContainText('Goblin Raider');await expect(modal).toContainText('start of your activation');await modal.getByRole('button',{name:'Close',exact:true}).click();
+  await expect(page.locator('#enemyPanel')).toBeHidden();expect(await page.evaluate(snapshot)).toEqual(before);
+  expect(await page.evaluate(()=>ascStatusInfo1081.catalog().length===103&&ascStatusInfo1081.catalog().every(r=>{const x=ascStatusInfo1081.lookup(r['Status ID']);return x.known&&x.name===r.Name&&!!x.effect&&!!x.duration&&!!x.removal}))).toBe(true);
+  expect(page.phoneErrors1074).toEqual([]);
+ }finally{await context.close()}
+});
+test('Solo desktop status details open from the keyboard without acting',async({browser})=>{
+ const {context,page}=await open(browser,{width:1440,height:900},{isMobile:false,hasTouch:false,deviceScaleFactor:1});
+ try{
+  await page.evaluate(seed,{party:['Lyra','Aldric'],enemies:[]});
+  await page.evaluate(()=>{g.lyra.conditions=[{name:'Guarded'}];render()});
+  const before=await page.evaluate(snapshot);
+  const chip=page.locator('#combatHud32920 [data-status-hero1081="Lyra"]').getByRole('button',{name:'Read status: Guarded',exact:true});
+  const details=page.getByRole('dialog',{name:'Guarded',exact:true});
+  await expect(page.locator('#heroSummaryStatuses')).toContainText('Guarded');
+  await chip.focus();await chip.press('Enter');
+  await expect(details).toContainText('Armor');
+  await details.getByRole('button',{name:'Close',exact:true}).press('Escape');
+  await expect(details).toBeHidden();await expect(chip).toBeFocused();
+  expect(await page.evaluate(snapshot)).toEqual(before);
+ }finally{await context.close()}
+});
+
+test('Off-turn status inspection works on desktop and mobile without claiming a Hero or mutating room state',async({browser})=>{
+ const room=await twoClients(browser,{peerDesktop:true,peerSize:{width:1440,height:900},peerDevice:{isMobile:false,hasTouch:false,deviceScaleFactor:1}});
+ try{
+  const [phone,desktop]=room.pages;
+  for(const [page,root] of [[phone,'#phonePartyGrid1074 [data-phone-hero-owner1081="Mira"]'],[desktop,'#combatHud32920 [data-status-hero1081="Mira"]']]){
+   const before=await page.evaluate(snapshot),chip=page.locator(root).getByRole('button',{name:'Read status: Guarded',exact:true}),modal=page.locator('#statusInfo1081');
+   await chip.click();await expect(modal.locator('h2')).toHaveText('Guarded');await expect(modal).toContainText('Mira');await expect(modal).toContainText('Armor');await modal.getByRole('button',{name:'Close',exact:true}).click();
+   expect(await page.evaluate(snapshot)).toEqual(before);await expect(modal).toBeHidden();
+   expect(await page.evaluate(()=>ascRoomTurn33618.state()?.turnHero)).toBe('Lyra');
   }
  }finally{await room.close()}
 });
