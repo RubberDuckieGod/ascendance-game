@@ -149,6 +149,47 @@ test('the live Apothecary Introduction receipt grants GS08 access at a functioni
  }
 });
 
+test('Rune Chapel explains its missing Stone-Singer service without granting it by proximity',()=>{
+ const g=fixture();
+ g.hero={x:0,y:0};
+ g.tiles={'0,0':{id:'L092',revealed:true,visited:true,enemies:[]}};
+ g.lootDeck=['LT063'];
+ const attempt=choice(g,{sourceId:'GS07',materialId:'LT063',quantity:1}),before=structuredClone(g);
+ const view=rules.gatheringAvailability(g,'Aldric');
+ assert.equal(view.options.length,0);
+ assert.match(view.notices[0],/Rune Chapel.*requires authorized access to Edda Runevoice’s Stone-Singer service/);
+ assert.match(rules.gather(g,'Aldric',attempt).error,/Stone-Singer/);
+ assert.deepEqual(g,before);
+ g.campaign.serviceAccess.L092=true;
+ assert.equal(rules.gather(g,'Aldric',attempt).receipt.details.sourceId,'GS07');
+});
+
+test('Chainworks Gathering requires an actual cleared visit after Q055 or Q057',()=>{
+ for(const quest of ['Q055','Q057']){
+  const g=fixture();
+  Object.assign(g.campaign,{currentQuest:quest,questStatus:{[quest]:'Completed'},
+   lastQuestOutcome:{quest,day:3,outcome:'Completed'}});
+  if(quest==='Q057')g.campaign.c56Quest={id:quest,objectives:{'L189#0':{hp:0},'L190#0':{hp:0}}};
+  g.hero={x:1,y:0};g.lyra.x=0;g.lyra.y=0;
+  g.tiles={'1,0':{id:'L189',revealed:true,visited:true,enemies:[]}};
+  g.lootDeck=['LT031','LT039'];
+  const choose=choice(g,{sourceId:'GS10',materialId:'LT039',quantity:1});
+  assert.equal(rules.gatherOptions(g,'Aldric')[0].sourceId,'GS10');
+  assert.deepEqual(rules.gatherOptions(g,'Lyra'),[]);
+  const denials=[bad=>{bad.tiles['1,0'].visited=false},bad=>{bad.campaign.lastQuestOutcome.outcome='Retreated'},
+   bad=>{bad.campaign.questStatus[quest]='Available'},bad=>{bad.tiles['1,0'].enemies.push({hp:1})}];
+  if(quest==='Q057')denials.push(bad=>{bad.campaign.c56Quest.objectives['L190#0'].hp=1;bad.campaign.serviceAccess.L189=true});
+  for(const block of denials){
+   const bad=structuredClone(g);block(bad);
+   const before=structuredClone(bad);
+   assert.match(rules.gather(bad,'Aldric',{...choose,token:rules.token(bad)}).error,/source is unavailable/);
+   assert.deepEqual(bad,before);
+  }
+  assert.equal(rules.gather(g,'Aldric',choose).receipt.details.sourceId,'GS10');
+  assert.deepEqual(g.lootDeck,['LT031']);
+ }
+});
+
 test('Saved prep permits one per Hero and one of each activity per attempt',()=>{
  const g=fixture();
  const first=rules.gather(g,'Aldric',choice(g));

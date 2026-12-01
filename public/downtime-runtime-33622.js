@@ -292,8 +292,10 @@ function activityButton(group,label,disabled,action){
 }
 function renderGathering(container,hero,selection,disabled){
  const group=preparationGroup('Gathering');container.append(group);
- const sources=preparation().gatherOptions(G(),hero);
- if(!sources.length){activityMessage(group,preparation().validatePreparation(G(),hero,'DT05')||'No accessible source has materials available.');return}
+ const {options:sources,notices,error}=preparation().gatheringAvailability(G(),hero);
+ if(error)activityMessage(group,error);
+ for(const notice of notices)activityMessage(group,notice);
+ if(!sources.length)return;
 
  const material=selectControl(group,'Material and source',disabled),quantity=selectControl(group,'Quantity',disabled);
  const options=new Map();
@@ -324,13 +326,8 @@ function renderGathering(container,hero,selection,disabled){
 }
 function renderResearch(container,hero,selection,disabled){
  const group=preparationGroup('Blueprint Research');container.append(group);
- const offers=research().available(G(),hero);
- if(!offers.length){
-  const error=preparation().validatePreparation(G(),hero,'DT04');
-  const lore=window.ascPartyResources1058?.balances(G()).lore||0;
-  activityMessage(group,error||(lore<1?'Blueprint Research requires 1 Lore.':'No new blueprint is available at the current hub.'));
-  return;
- }
+ const {offers,error}=research().availability(G(),hero);
+ if(error){activityMessage(group,error);return}
  const blueprint=selectControl(group,'Blueprint',disabled);
  for(const offer of offers)option(blueprint,offer.id,`${offer.name} · ${offer.profession} Tier ${offer.tier}`);
  if(offers.some(offer=>offer.id===selection.blueprint))blueprint.value=selection.blueprint;

@@ -68,3 +68,20 @@ test('Vampiric Rune is known at Enchanting Tier III without a research offer',()
  assert.equal(research.available(game,'Aldric',ironhaven).some(offer=>offer.recipeId==='XR013'),false);
  assert.equal(game.partyLore1058,3);
 });
+
+test('Blueprint Research names the missing requirement at each physical hub',()=>{
+ for(const [id,hub,blueprintId] of [['L088','Ironhaven','BP-XR001'],['L125','Eldergrove','BP-XR004']]){
+  const game=campaign();game.hero={x:0,y:0};
+  game.tiles={'0,0':{id,revealed:true,enemies:[]}};
+  const view=research.availability(game,'Aldric');
+  assert.equal(view.error,null);
+  assert.ok(view.offers.some(offer=>offer.id===blueprintId&&offer.hub===id));
+  game.partyLore1058=0;
+  assert.match(research.availability(game,'Aldric').error,/requires 1 Lore/);
+  game.campaign.serviceAccess={[id]:false};
+  assert.match(research.availability(game,'Aldric').error,new RegExp(hub+'.*closed'));
+  game.tiles['0,0'].unrevealed=true;
+  assert.match(research.availability(game,'Aldric').error,/Visit.*Ironhaven or Eldergrove/);
+  assert.deepEqual(prep.state(game).receipts,[]);
+ }
+});

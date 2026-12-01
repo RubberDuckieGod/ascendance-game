@@ -17,6 +17,7 @@
  const cost=1;
  const recipes=new Map(catalog.recipes.map(recipe=>[recipe.id,recipe]));
  const offers=new Map(catalog.recipes.filter(recipe=>recipe.blueprint).map(recipe=>[recipe.blueprint.id,recipe]));
+ const hubs=new Map([['L088','Ironhaven'],['L125','Eldergrove']]);
 
  function blueprintIds(game){
   const ids=game?.campaign?.knownBlueprints;
@@ -34,19 +35,36 @@
   return {...recipe.blueprint,recipeId:recipe.id,name:recipe.name,profession:recipe.profession,tier:recipe.tier,cost};
  }
 
- function hubServiceAvailable(game,hero,offer){
+ function researchLocation(game,hero){
   const location=statuses()?.position(game,hero);
-  if(!location)return false;
+  if(!location)return null;
   const key=`${location.x},${location.y}`;
-  return firstVisit()?.serviceAvailable(game,{id:offer.hub,key,hero})===true;
+  const site=game.tiles?.[key];
+  return site?.revealed!==false&&!site?.unrevealed&&hubs.has(site?.id)?{key,id:site.id}:null;
  }
 
- function available(game,hero,{canResearchAt=hubServiceAvailable}={}){
-  const token=preparation.token(game);
-  if(preparation.validatePreparation(game,hero,activity,token)||resources.balances(game).lore<cost)return [];
-  return [...offers.values()]
-   .filter(recipe=>!knowsRecipe(game,recipe.id)&&canResearchAt(game,hero,offerDetails(recipe))===true)
-   .map(offerDetails);
+ function hubServiceAvailable(game,hero,offer){
+  const location=researchLocation(game,hero);
+  return location?.id===offer.hub&&firstVisit()?.serviceAvailable(game,{...location,hero})===true;
+ }
+
+ function availability(game,hero,{canResearchAt=hubServiceAvailable}={}){
+  const blocked=preparation.validatePreparation(game,hero,activity);
+  if(blocked)return {error:blocked,offers:[]};
+  const offered=[...offers.values()].map(offerDetails).filter(offer=>canResearchAt(game,hero,offer)===true);
+  if(!offered.length){
+   const site=researchLocation(game,hero);
+   return {offers:[],error:site?`Blueprint Research is unavailable while ${hubs.get(site.id)}'s service is closed.`
+    :'Visit an open Blueprint Research service at Ironhaven or Eldergrove.'};
+  }
+  const remaining=offered.filter(offer=>!knowsRecipe(game,offer.recipeId));
+  if(!remaining.length)return {offers:[],error:'The party already knows every blueprint offered here.'};
+  if(resources.balances(game).lore<cost)return {offers:[],error:'Blueprint Research requires 1 Lore.'};
+  return {offers:remaining,error:null};
+ }
+
+ function available(game,hero,options){
+  return availability(game,hero,options).offers;
  }
 
  function research(game,hero,{token,blueprintId}={}, {canResearchAt=hubServiceAvailable}={}){
@@ -69,5 +87,5 @@
   return result;
  }
 
- return {available,knowsRecipe,research};
+ return {availability,available,knowsRecipe,research};
 });

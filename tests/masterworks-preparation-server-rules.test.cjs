@@ -147,6 +147,44 @@ test('native Stonebrook Village Services affect only the connected on-site Hero 
  }
 });
 
+test('a cleared Leviathan Chainworks yields one real Uncommon copy in an authenticated room', {timeout: 20000}, async () => {
+ const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'ascendance-chainworks-gather-'));
+ const players = [];
+ let host;
+ try {
+  const port = await reservePort(), game = fixture(), saveFile = path.join(dir, `${room}.json`);
+  const completed = {event:'WE019',quest:'Q057',day:12,outcome:'Completed'};
+  Object.assign(game.campaign,{activeEvent:'WE019',currentQuest:'Q057',questStatus:{Q057:'Completed'},
+   history:[completed],lastQuestOutcome:completed,c56Quest:{id:'Q057',resolved:true,
+    objectives:{'L189#0':{hp:0},'L189#1':{hp:0},'L190#0':{hp:0},'L190#1':{hp:0}}}});
+  delete game.campaign.serviceAccess;
+  game.tiles={'0,0':{id:'L189',name:'Leviathan Chainworks',revealed:true,visited:true,enemies:[],edges:{E:true}},
+   '1,0':{id:'L190',name:'Kraken Trench',revealed:true,visited:true,enemies:[],edges:{W:true}}};
+  game.lootDeck=['LT039','LT031','LT039'];
+  await fs.writeFile(saveFile,JSON.stringify({state:{game,adventureStarted32723:true}}));
+  host = await startHost(dir,port);
+  const aldric=await connect(port,'Aldric');players.push(aldric);
+  const lyra=await connect(port,'Lyra');players.push(lyra);
+  const choice={id:'gather-chainworks',token:prep.token(game),type:'DT05',sourceId:'GS10',materialId:'LT039',quantity:1};
+  assert.match((await lyra.command({...choice,id:'offsite-chainworks'})).data.reason,/source is unavailable/);
+  assert.match((await aldric.command({...choice,id:'two-chainworks',quantity:2})).data.reason,/available stock/);
+  const result=await aldric.command(choice);
+  assert.equal(result.type,'DOWNTIME_COMMAND_ACK',result.data.reason);
+  const state=await lyra.wait(0,packet=>packet.type==='STATE'&&packet.revision===result.revision);
+  assert.deepEqual(state.data.game.lootDeck,['LT031','LT039']);
+  assert.deepEqual(state.data.game.inventory.Aldric,[item('LT039',1)]);
+  assert.equal(state.data.game.gold,game.gold);
+  assert.equal(state.data.game.campaign.day,game.campaign.day);
+  assert.equal((await aldric.command(choice)).data.duplicate,true);
+  const saved=JSON.parse(await fs.readFile(saveFile,'utf8')).state.game;
+  assert.deepEqual(prep.state(saved).receipts,[{hero:'Aldric',activity:'DT05',details:{sourceId:'GS10',materialId:'LT039',quantity:1}}]);
+ } finally {
+  for(const player of players)player.socket.terminate();
+  await stopHost(host);
+  await fs.rm(dir,{recursive:true,force:true});
+ }
+});
+
 test('typed Gathering is durable, respects the connected Hero, and retries an unwritable save without changing stock', {timeout: 20000}, async () => {
  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'ascendance-masterworks-prep-'));
  const players = [];
@@ -387,7 +425,7 @@ test('an actual room Apothecary Introduction authorizes shared GS08 Gathering wi
  }
 });
 
-test('normal Stonegate Pass entry and Retreat authorize finite Gathering for the Hero at the visited site', {timeout: 20000}, async () => {
+test('Stonegate Pass entry earns Lore and Retreat allows Gathering there and Research at Ironhaven', {timeout: 20000}, async () => {
  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'ascendance-stonegate-gather-'));
  const players = [];
  let host;
@@ -396,6 +434,7 @@ test('normal Stonegate Pass entry and Retreat authorize finite Gathering for the
   Object.assign(game.campaign, {instanceId32537: 'prep-stonegate', masterworksDowntimeAuthority1061: 'prep-stonegate', day: 1, downtime: false, history: [], questStatus: {Q025: 'Available'}});
   delete game.campaign.lastQuestOutcome;
   delete game.campaign.serviceAccess;
+  game.partyLore1058 = 0;
   Object.assign(game.tiles['1,0'], {revealed: true, visited: false});
   game.encDeck = [encounterDeck.catalog(game).find(card => card.id === 'EN050')];
   game.forceNextEncounterSeverity320 = 1;
@@ -416,6 +455,7 @@ test('normal Stonegate Pass entry and Retreat authorize finite Gathering for the
   const visited = await lyra.state();
   assert.equal(visited.data.game.tiles['1,0'].visited, true);
   assert.equal(visited.data.game.campaign.serviceAccess, undefined);
+  assert.equal(visited.data.game.partyLore1058, 1);
   assert.deepEqual(prep.gatherOptions(visited.data.game, 'Lyra'), []);
 
   const at = lyra.send('QUEST_RETREAT_1061', {id: 'retreat-stonegate', campaignId: game.campaign.instanceId32537,
@@ -436,6 +476,12 @@ test('normal Stonegate Pass entry and Retreat authorize finite Gathering for the
    sourceId: 'GS06', materialId: 'LT031', quantity: 2,
   }}]);
   assert.equal((await lyra.command(choice)).data.duplicate, true);
+  const researched=await aldric.command({id:'research-at-ironhaven',token,type:'DT04',blueprintId:'BP-XR001'});
+  assert.equal(researched.type,'DOWNTIME_COMMAND_ACK',researched.data.reason);
+  const knowledge=await lyra.wait(0,packet=>packet.type==='STATE'&&packet.revision===researched.revision);
+  assert.deepEqual(knowledge.data.game.campaign.knownBlueprints,['BP-XR001']);
+  assert.equal(knowledge.data.game.partyLore1058,0);
+  assert.equal(knowledge.data.game.gold,committed.data.game.gold);
  } finally {
   for (const player of players) player.socket.terminate();
   await stopHost(host);

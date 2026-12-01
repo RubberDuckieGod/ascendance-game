@@ -249,6 +249,60 @@ for(const mode of ['solo','remote'])test(`New Game includes Masterworks Downtime
  }finally{await context.close();await server.close()}
 });
 
+async function chooseNewScenario(page,quest){
+ await page.locator('#playerName32714').fill('Downtime Source Test');
+ await page.getByRole('button',{name:'Enter Ascendance'}).click();
+ await page.getByRole('button',{name:/New Game Begin a new campaign/i}).click();
+ await page.locator('#lobbyScenario').selectOption(quest);
+ await page.locator('#questNarrativeClose3341').click();
+ await page.locator('.heroSetupBar3299 .heroStart3299').click();
+ await page.waitForFunction(quest=>g.campaign.currentQuest===quest&&ascMasterworksDowntimeCapability1061.enabled(g),quest);
+}
+
+for(const [quest,hub,blockedBlueprint,blueprint] of [
+ ['Q025','L088','BP-XR004','BP-XR001'],['Q037','L125','BP-XR001','BP-XR004'],
+])test(`Blueprint Research uses ${hub} after the normal ${quest} Retreat in solo and rooms`,async({browser})=>{
+ test.slow();
+ const server=await isolatedServer(),context=await browser.newContext();
+ try{
+  const solo=await context.newPage();await load(solo,server);await chooseNewScenario(solo,quest);
+  solo.on('dialog',dialog=>dialog.accept());
+  await solo.locator('#campaignRetreatTop').click();
+  await solo.waitForFunction(quest=>g.campaign.downtime===true&&g.campaign.lastQuestOutcome.quest===quest&&
+   g.campaign.lastQuestOutcome.outcome==='Retreated',quest);
+  await openActivities(solo);
+  const soloCard=activityCard(solo,'Aldric');
+  await expect(soloCard).toContainText('Blueprint Research requires 1 Lore.');
+  await solo.locator('#inventoryOverlay').getByRole('button',{name:'Close',exact:true}).click();
+  const save=await solo.evaluate(()=>{
+   g.partyLore1058=1;render();
+   const state=serializableGameState();
+   state.adventureStarted32723=true;state.game.adventureStarted32723=true;
+   return state;
+  });
+  expect(save.game.tiles['0,0'].id).toBe(hub);
+  expect(save.game.campaign.serviceAccess).toBeUndefined();
+  const loreBefore={day:save.game.campaign.day,gold:save.game.gold,xp:save.game.xp};
+  const learned=page=>page.evaluate(()=>({day:g.campaign.day,gold:g.gold,xp:g.xp,
+   balance:ascPartyResources1058.balances(g).lore,known:g.campaign.knownBlueprints}));
+  const room=`MWRESEARCH${quest}${Date.now()}`,file=path.join(server.dir,room+'.json');
+  fs.writeFileSync(file,JSON.stringify({room,state:save}));
+  const remote=await context.newPage();await load(remote,server);await join(remote,room,'Aldric');await openActivities(remote);
+  await openActivities(solo);
+  for(const page of [solo,remote]){
+   const card=activityCard(page,'Aldric'),picker=card.getByLabel('Blueprint');
+   await expect(picker.locator(`option[value="${blockedBlueprint}"]`)).toHaveCount(0);
+   await picker.selectOption(blueprint);
+   await card.getByRole('button',{name:'Research blueprint · 1 Lore',exact:true}).click();
+   await expect(card).toContainText('Preparation completed: Blueprint Research.');
+   expect(await learned(page)).toEqual({...loreBefore,balance:0,known:[blueprint]});
+  }
+  const persisted=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+  expect(persisted.campaign.knownBlueprints).toEqual([blueprint]);
+  expect(persisted.partyLore1058).toBe(0);
+ }finally{await context.close();await server.close()}
+});
+
 test('Existing unmarked rooms retain ordinary Downtime when opened with the new controls',async({browser})=>{
  const server=await isolatedServer(),context=await browser.newContext();
  try{
@@ -321,6 +375,33 @@ for(const mode of ['solo','room']){
   }finally{await context.close();await peerContext?.close();await server.close()}
  });
 }
+
+test('Leviathan Chainworks Gathering becomes a visible choice after the Q057 Chain Anchors are cleared',async({browser})=>{
+ test.slow();
+ const server=await isolatedServer(),context=await browser.newContext();
+ try{
+  const page=await context.newPage();await load(page,server);await chooseNewScenario(page,'Q057');
+  const start=await page.evaluate(()=>({tiles:g.tiles['0,0'].id,anchors:Object.values(g.campaign.c56Quest.objectives).length,
+   access:g.campaign.serviceAccess}));
+  expect(start).toEqual({tiles:'L189',anchors:3,access:undefined});
+  await page.evaluate(()=>{
+   for(const objective of Object.values(g.campaign.c56Quest.objectives))objective.hp=0;
+   g.lootDeck=['LT039','LT031','LT039'];
+   resolveQuestAttempt('Completed');
+  });
+  await page.getByRole('button',{name:/Proceed to Downtime/i}).click();
+  const baseline=await page.evaluate(()=>({gold:g.gold,day:g.campaign.day,xp:g.xp}));
+  await openActivities(page);
+  const card=activityCard(page,'Aldric');
+  await card.getByLabel('Material and source').selectOption('GS10:LT039');
+  await expect(card.getByLabel('Quantity').locator('option')).toHaveCount(1);
+  await card.getByRole('button',{name:'Gather 1 × Steel Ingot',exact:true}).click();
+  await expect(card).toContainText('Preparation completed: Gathering.');
+  expect(await page.evaluate(()=>({gold:g.gold,day:g.campaign.day,xp:g.xp,
+   stock:g.lootDeck,receipt:ascMasterworksDowntime1061.state(g).receipts[0].details}))).toEqual({...baseline,
+   stock:['LT031','LT039'],receipt:{sourceId:'GS10',materialId:'LT039',quantity:1}});
+ }finally{await context.close();await server.close()}
+});
 
 test('Solo profession Gather and Research work alongside finite Masterworks preparation',async({browser})=>{
  const server=await isolatedServer(),context=await browser.newContext();
