@@ -31,27 +31,140 @@ function worldEventAdvance(before,after,questSpec){
 function starting(hero){return copy(HEROES[hero]||null)}
 function startingLocation(quest){return START_LOCATIONS[quest]||'L000'}
 const statusRules=()=>typeof module==='object'&&module.exports?require('./status-rules-33627.js'):globalThis.ascStatusRules33627;
+const downtimeCapability=()=>typeof module==='object'&&module.exports?require('./masterworks-downtime-capability-1061.js'):globalThis.ascMasterworksDowntimeCapability1061;
+const stashRules=()=>typeof module==='object'&&module.exports?require('./party-stash-rules-1061.js'):globalThis.ascPartyStash1061;
+const itemRules=()=>typeof module==='object'&&module.exports?require('./merchant-terrain-rules-33627.js'):globalThis.ascMerchantTerrainRules33627;
 function maxHealth(g,hero){const spec=HEROES[hero];if(!spec)return 0;const gear=g.equipped?.[hero]||{};return Math.max(1,spec.maxHp+(Object.values(gear).flat().includes('EQ097')?2:0)-Number(!!statusRules()?.woundActive(g,hero)))}
 function specMaxForSetup(g,hero){return HEROES[hero].maxHp+(Object.values(g.equipped?.[hero]||{}).flat().includes('EQ097')?2:0)}
-const persistent=['startingHealingPotionsInitialized','startingPotionRosterFix3233','gold','goldLedger1067','reputation','xp','levels','inventory','equipped','partyQuestItems','lootDeck','lootDiscard','equipmentDecks','craftedSpecials','heroKills3259','partySupplies33615','partyLore1058','partyResourceReceipts1058','partyResourceCommands1058','partyResourceEpoch1058','professions','professionState3250','crafting','craftingState3250','downtimeAuthority33622','lootAcquired321'];
-const resourceGuard=['gold','reputation','xp','levels','inventory','equipped','partyQuestItems','lootDeck','lootDiscard','equipmentDecks'];
+const persistent=['startingHealingPotionsInitialized','startingPotionRosterFix3233','gold','goldLedger1067','reputation','xp','levels','inventory','equipped','equippedInstances1061','partyQuestItems','lootDeck','lootDiscard','equipmentDecks','craftedSpecials','heroKills3259','partySupplies33615','partyLore1058','partyResourceReceipts1058','partyResourceCommands1058','partyResourceEpoch1058','professions','professionState3250','crafting','craftingState3250','downtimeAuthority33622','lootAcquired321'];
+const resourceGuard=['gold','reputation','xp','levels','inventory','equipped','equippedInstances1061','partyQuestItems','lootDeck','lootDiscard','equipmentDecks'];
 // Starting items are campaign initialization, not a per-Quest replenishment.
 // A progressed legacy save cannot distinguish missing from consumed potions;
 // retain its inventory rather than inventing a replacement item.
 function startingItemsSettled(g){return !!g&&(Number(g.questTransitionAuthority33626?.epoch||0)>0||Number(g.round||1)>1||Number(g.campaign?.day||1)>1||g.campaign?.downtime===true||(g.campaign?.history||[]).length>0||Object.values(g.campaign?.questStatus||{}).some(s=>s==='Completed'||s==='Failed'));}
 function sealStartingItems(g,prior=null){if(!g)return false;const settled=startingItemsSettled(g)||startingItemsSettled(prior)||prior?.startingPotionRosterFix3233===true&&prior?.startingHealingPotionsInitialized===true;if(!settled)return false;g.startingHealingPotionsInitialized=true;g.startingPotionRosterFix3233=true;return true;}
+function closedAttempt(game){
+ const c=game?.campaign,last=c?.lastQuestOutcome,history=c?.history,row=Array.isArray(history)?history.at(-1):null;
+ if(c?.downtime!==true||c.afterQuestExplore32920?.active===true||!row||!last||
+    !['Completed','Failed','Retreated'].includes(last.outcome)||row.outcome!==last.outcome||row.quest!==last.quest||
+    !/^WE\d{3}$/.test(row.event)||!/^Q\d{3}$/.test(row.quest)||!Number.isSafeInteger(row.day)||row.day<1||row.day!==last.day)return null;
+ return {row,ordinal:history.length};
+}
+function currentDeathReceipt(ledger,hero,fate){
+ if(!ledger||typeof fate?.deathReceiptId!=='string')return null;
+ const instance=ledger.heroInstances[hero]??1,key=JSON.stringify([ledger.campaignId,hero,instance,fate.deathReceiptId]);
+ const receipt=ledger.receipts[key];
+ return receipt?.key===key&&receipt.hero===hero&&receipt.heroInstance===instance&&receipt.deathReceiptId===fate.deathReceiptId?receipt:null;
+}
+// Called only at an accepted attempt closure or from the authoritative previous
+// state of a new Quest. Losing all Health inside an open attempt is reversible.
+function settlePermanentDeaths(game){
+ if(!downtimeCapability()?.enabled(game))return {changed:false};
+ const attempt=closedAttempt(game),c=game.campaign;
+ if(!attempt)return {changed:false};
+ const {row,ordinal}=attempt;
+ const directlyAfterVictory=row.outcome==='Completed'&&c.currentQuest===row.quest&&c.activeEvent===row.event&&c.day===row.day+1;
+ const candidates=party(game).filter(hero=>{
+  const fate=c.heroFates?.[hero];
+  return fate?.status==='Lost'&&fate.quest===row.quest&&(fate.day===row.day||directlyAfterVictory&&fate.day===c.day);
+ });
+ const revived=candidates.filter(hero=>body(game,hero)?.hp>0);
+ const losses=candidates.filter(hero=>body(game,hero)?.hp===0);
+ if(!revived.length&&!losses.length)return {changed:false};
+ const rules=stashRules(),definitions=itemRules(),ledger=rules?.snapshot(game);
+ if(losses.length&&(!ledger||!definitions))return {error:'Party Stash recovery is unavailable for this campaign.'};
+ const pending=losses.filter(hero=>!currentDeathReceipt(ledger,hero,c.heroFates[hero]));
+ if(!pending.length&&!revived.length)return {changed:false};
+ const staged={...game,campaign:copy(c),inventory:copy(game.inventory),equipped:copy(game.equipped),equippedInstances1061:copy(game.equippedInstances1061)};
+ const deathReceiptId=JSON.stringify([row.event,row.quest,row.day,ordinal]);
+ const receipts=[];
+ for(const hero of revived)staged.campaign.heroFates[hero]={status:'Active',quest:row.quest,day:c.day};
+ for(const hero of pending){
+  const result=rules.recover(staged,hero,{deathReceiptId,defeatResolved:true,definition:(kind,id)=>definitions.definition(id,kind)});
+  // A returned prior receipt must belong to the current Hero instance. Do not
+  // let a stale replay associate a new defeat with an older replacement cycle.
+  if(result.error||result.duplicate)return {error:result.error||'Party Stash already recorded this attempt for an earlier Hero instance.'};
+  receipts.push(result.receipt.key);
+ }
+ c.heroFates=staged.campaign.heroFates;
+ if(receipts.length){
+  game.inventory=staged.inventory;game.equipped=staged.equipped;c.partyStash1061=staged.campaign.partyStash1061;
+  if(staged.equippedInstances1061)game.equippedInstances1061=staged.equippedInstances1061;else delete game.equippedInstances1061;
+ }
+ return {changed:true,receipts};
+}
+// The failed-attempt rebuild prepares a retry board and is followed by Downtime.
+// Carry the real pre-rebuild state through so this staging cannot replace Heroes.
+function stageFailedAttemptReset(before,after){
+ const attempt=closedAttempt(before),bc=before?.campaign,ac=after?.campaign;
+ if(!downtimeCapability()?.enabled(before)||attempt?.row.outcome!=='Failed'||!ac||
+    bc.instanceId32537!==ac.instanceId32537||attempt.row.quest!==ac.currentQuest||
+    !equal(party(before),party(after))||!equal(bc.history,ac.history))return false;
+ if(party(before).some(hero=>!body(before,hero)||!body(after,hero)))return false;
+ for(const field of ['inventory','equipped','equippedInstances1061','xp','levels','lootDeck','lootDiscard','equipmentDecks']){
+  if(own(before,field))after[field]=copy(before[field]);else delete after[field];
+ }
+ for(const field of ['heroFates','partyStash1061']){
+  if(own(bc,field))ac[field]=copy(bc[field]);else delete ac[field];
+ }
+ for(const hero of party(before))body(after,hero).hp=body(before,hero).hp;
+ return true;
+}
+function replacementGear(spec,decks){
+ const equipment=copy(spec.equipment),definitions=itemRules();
+ function take(id){
+  const pool=decks?.[definitions?.definition(id,'equipment')?.rarity];
+  const index=Array.isArray(pool)?pool.indexOf(id):-1;
+  if(index<0)return false;
+  pool.splice(index,1);return true;
+ }
+ for(const [slot,id] of Object.entries(equipment)){
+  if(slot==='Accessory')equipment.Accessory=id.filter(take);
+  else if(id&&!take(id))equipment[slot]=null;
+ }
+ return equipment;
+}
 function canonicalResources(before,quest){
  const out={};for(const k of persistent)if(own(before,k))out[k]=copy(before[k]);
  // The next-Quest builder is never the campaign's first item grant. This also
  // covers its temporary init() with rendering disabled during preparation.
  out.startingHealingPotionsInitialized=true;out.startingPotionRosterFix3233=true;
  out.xp??={};out.levels??={};out.inventory??={};out.equipped??={};
- const replacements=[];
- for(const hero of party(before))if(before.campaign?.heroFates?.[hero]?.status==='Lost'){
+ const replacements=[],modern=downtimeCapability()?.enabled(before)===true;
+ const staged=modern?{...before,campaign:copy(before.campaign),inventory:out.inventory,equipped:out.equipped,equippedInstances1061:out.equippedInstances1061}:null;
+ if(staged){const recovered=settlePermanentDeaths(staged);if(recovered.error)return recovered}
+ const campaign=staged?.campaign??before.campaign,ledger=staged&&stashRules()?.snapshot(staged);
+ const heroFates=copy(campaign?.heroFates||{});
+ for(const hero of party(before)){
+  const fate=heroFates[hero];
+  if(fate?.status==='Downed'){heroFates[hero]={...fate,status:'Survived',quest,day:campaign.day};continue}
+  if(fate?.status!=='Lost')continue;
+  if(modern&&body(before,hero)?.hp>0){heroFates[hero]={status:'Active',quest,day:campaign.day};continue}
   const spec=starting(hero);if(!spec)return {error:'Unknown Hero replacement specification.'};
-  out.xp[hero]=0;out.levels[hero]=1;out.inventory[hero]=[{key:'loot:LT002',kind:'loot',id:'LT002',qty:1}];out.equipped[hero]=spec.equipment;replacements.push(hero);
+  const receipt=modern?currentDeathReceipt(ledger,hero,fate):null;
+  if(modern&&(!receipt||body(before,hero)?.hp!==0))return {error:'Finish the Hero’s attempt and confirm the permanent-death receipt before replacement.'};
+  out.xp[hero]=0;out.levels[hero]=1;out.inventory[hero]=modern?[]:[{key:'loot:LT002',kind:'loot',id:'LT002',qty:1}];
+  out.equipped[hero]=modern?replacementGear(spec,out.equipmentDecks):spec.equipment;
+  if(out.equippedInstances1061)delete out.equippedInstances1061[hero];
+  heroFates[hero]={status:'Replacement',quest,day:campaign.day};
+  if(receipt){
+   campaign.heroFates[hero]=heroFates[hero];
+   const registered=stashRules().registerReplacement(staged,hero,{priorReceiptKey:receipt.key});
+   if(registered.error)return registered;
+  }
+  replacements.push(hero);
  }
- return {values:out,replacements};
+ if(out.equippedInstances1061&&!Object.keys(out.equippedInstances1061).length)delete out.equippedInstances1061;
+ return {values:out,replacements,heroFates,partyStash:staged?.campaign.partyStash1061};
+}
+function applySetupFates(before,game,quest,carry=canonicalResources(before,quest)){
+ if(carry.error)return carry;
+ game.campaign.heroFates=copy(carry.heroFates);
+ if(downtimeCapability()?.enabled(before)===true){
+  if(carry.partyStash)game.campaign.partyStash1061=copy(carry.partyStash);
+  else delete game.campaign.partyStash1061;
+ }
+ return carry;
 }
 // Rebuild only benefits already implemented by the equipment and Reputation
 // runtimes. Derive them from the pre-transaction campaign, so client preparation
@@ -140,14 +253,12 @@ function validate(before,proposed,command={}){
  if(questRuntimeKey&&own(nc,questRuntimeKey))preserved[questRuntimeKey]=copy(nc[questRuntimeKey]);
  for(const key of ['genericQuest','c34Quest','c56Quest'])if(nc[key]?.id===quest)preserved[key]=copy(nc[key]);
  if(nc.playerScaling32761?.current?.id===quest)preserved.playerScaling32761=copy(nc.playerScaling32761);
- preserved.currentQuest=quest;preserved.downtime=false;preserved.heroFates=copy(c.heroFates||{});
+ preserved.currentQuest=quest;preserved.downtime=false;
  // Match level-progression root(): these are per-Quest/round counters, not
  // permanent progression. Old Round10 cooldown stamps cannot enter Round1.
  if(own(c,'levelRuntime3360'))preserved.levelRuntime3360={quest,hero:{},groupDamage:{},round:0,roundStart:{}};
  for(const hero of party(before)){
-  const lost=expected.replacements.includes(hero),fate=preserved.heroFates[hero];
-  if(lost)preserved.heroFates[hero]={status:'Replacement',quest,day:c.day};
-  else if(fate?.status==='Downed')preserved.heroFates[hero]={...fate,status:'Survived',quest,day:c.day};
+  const lost=expected.replacements.includes(hero);
   const st=body(g,hero);st.hp=specMaxForSetup(g,hero);st.maxHp=HEROES[hero].maxHp;st.actions=0;st.conditions=[];st.reactionsUsed=0;
   if(hero==='Aldric'){g.hero={x:0,y:0};g.conditions=[]}else{st.x=0;st.y=0;st.maxHp=HEROES[hero].maxHp}
   if(lost&&preserved.levelRuntime3360?.hero)delete preserved.levelRuntime3360.hero[hero];
@@ -155,6 +266,7 @@ function validate(before,proposed,command={}){
  // Battle Ready is a fresh, authored setup benefit, never an old Status carry.
  if(party(before).includes('Aldric')&&Number(g.levels?.Aldric||1)>=2)g.conditions=['Guarded'];
  g.campaign=preserved;
+ applySetupFates(before,g,quest,expected);
  const setup=applySetupBenefits(before,g,quest,next.questSetupChoices33626);if(setup.error)return setup;
  const propagation=applySetupPropagation(before,g,quest,next.questSetupChoices33626);if(propagation.error)return propagation;
  statusRules()?.woundSetup(before,g,quest);
@@ -163,5 +275,5 @@ function validate(before,proposed,command={}){
  delete state.pending;state.pending={pLoc:null,pSearch:null,pEnc:null,selected:null};
  return {state,replacements:expected.replacements,quest,fromQuest:from};
 }
-return {version:'3.36.26',available,deadlineSpent,worldEventAdvance,starting,startingLocation,maxHealth,setupMaxHealth:specMaxForSetup,canonicalResources,sealStartingItems,startingItemsSettled,applySetupBenefits,applySetupPropagation,validate,persistent:[...persistent]};
+return {version:'3.36.26',available,deadlineSpent,worldEventAdvance,starting,startingLocation,maxHealth,setupMaxHealth:specMaxForSetup,canonicalResources,settlePermanentDeaths,stageFailedAttemptReset,applySetupFates,sealStartingItems,startingItemsSettled,applySetupBenefits,applySetupPropagation,validate,persistent:[...persistent]};
 });

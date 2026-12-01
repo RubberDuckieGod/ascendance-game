@@ -9,7 +9,7 @@ async function isolatedServer(){
  for(const stream of [child.stdout,child.stderr])stream.on('data',chunk=>logs=(logs+chunk).slice(-18000));
  const url=`http://127.0.0.1:${port}/`;child.on('exit',code=>{if(code)console.error('Isolated Quest server failed:',logs)});
  async function close(){if(child.exitCode===null){const ended=once(child,'exit');child.kill('SIGTERM');await ended}fs.rmSync(dir,{recursive:true,force:true})}
- try{await expect.poll(async()=>{if(child.exitCode!==null)throw Error(logs);try{return(await fetch(url+'health')).ok}catch(_){return false}},{timeout:15000}).toBe(true);return {url,close}}
+ try{await expect.poll(async()=>{if(child.exitCode!==null)throw Error(logs);try{return(await fetch(url+'health')).ok}catch(_){return false}},{timeout:15000}).toBe(true);return {url,dir,close}}
  catch(error){await close();throw error}
 }
 async function open(page){
@@ -31,9 +31,21 @@ function setup(){
  g.tiles['1,0']={...structuredClone(g.tiles['0,0']),id:'L006',name:'Previous Quest board',searchCount:1,enemies:[{type:'audit-old-enemy',name:'Previous Quest Enemy',hp:6,max:6,attack:0,armor:0,move:0,range:0,conditions:[]}]};
  g.pool=[];render();
 }
-async function room(browser,count=2,{hostHero='Rowan',peerHero='Lyra',prepare=setup}={}){
+async function room(browser,count=2,{hostHero='Rowan',peerHero='Lyra',prepare=setup,fromDisk=false}={}){
  const contexts=[],pages=[],code=`QUEST${Date.now()}${Math.floor(Math.random()*10000)}`;
  for(let i=0;i<count;i++){const context=await browser.newContext();contexts.push(context);const page=await context.newPage();pages.push(page);await open(page)}
+ if(fromDisk){
+  const state=await pages[0].evaluate(({source,hostHero,peerHero})=>{
+   init('Q001',[hostHero,peerHero]);(0,eval)('('+source+')')();
+   const state=serializableGameState();state.adventureStarted32723=true;state.game.adventureStarted32723=true;return state;
+  },{source:prepare.toString(),hostHero,peerHero});
+  fs.writeFileSync(path.join(server.dir,code+'.json'),JSON.stringify({state}));
+  for(const [i,page] of pages.entries())await page.evaluate(({code,hero})=>{
+   lobbySetMultiplayerControls('remote',code,hero);mpFreshNewGame32529=false;mpConnect();
+  },{code,hero:i===0?hostHero:peerHero});
+  for(const page of pages)await page.waitForFunction(()=>mpJoinReady&&document.body.dataset.ascAdventureActive==='1'&&ascRoomTurn33618.state()?.round===10);
+  return {pages,contexts,code,close:()=>Promise.allSettled(contexts.map(context=>context.close()))};
+ }
  await pages[0].evaluate(({code,prepare,hostHero})=>{
   const prior=init;window.questOriginalInit33626=prior;init=function(){const out=prior.apply(this,arguments);(0,eval)('('+prepare+')')();return out};
   init('Q001',[hostHero]);lobbySetMultiplayerControls('remote',code,hostHero);mpFreshNewGame32529=true;mpConnect();
@@ -47,6 +59,20 @@ async function room(browser,count=2,{hostHero='Rowan',peerHero='Lyra',prepare=se
  // The fixture hook is for the original server seed only, not the next-Quest builder.
  await pages[0].evaluate(()=>{init=window.questOriginalInit33626;delete window.questOriginalInit33626});
  return {pages,contexts,code,close:()=>Promise.allSettled(contexts.map(context=>context.close()))};
+}
+async function savedRoom(browser,prepare){
+ const context=await browser.newContext(),host=await context.newPage(),code=`TERMINAL${Date.now()}`;
+ try{
+  await open(host);
+  const state=await host.evaluate(source=>{
+   init('Q001',['Rowan']);(0,eval)('('+source+')')();g.adventureStarted32723=true;
+   const state=serializableGameState();state.adventureStarted32723=true;return state;
+  },prepare.toString());
+  fs.writeFileSync(path.join(server.dir,code+'.json'),JSON.stringify({state}));
+  await host.evaluate(code=>{lobbySetMultiplayerControls('remote',code,'Rowan');mpFreshNewGame32529=false;mpConnect()},code);
+  await host.waitForFunction(()=>mpJoinReady&&document.body.dataset.ascAdventureActive==='1'&&ascRoomTurn33618.state()?.round===10);
+  return {host,initial:state.game,close:()=>context.close()};
+ }catch(error){await context.close();throw error}
 }
 async function canonical(page){
  const at=await page.evaluate(()=>{const at=questPackets.length;mpSend('REQUEST_STATE',{});return at});
@@ -79,6 +105,184 @@ test('Quest transition: every solo Lost Hero returns at Level 1 on a clean next-
  });
  await info.attach('all-hero-death-replacement-measurement',{body:JSON.stringify(results),contentType:'application/json'});
  for(const result of results){expect(result.quest,result.hero).toBe('Q002');expect(result.level,result.hero).toBe(1);expect(result.xp,result.hero).toBe(0);expect(result.hp,result.hero).toBe(result.max);expect(result.fate).toMatchObject({status:'Replacement',quest:'Q002'});expect(result.board).toEqual(['0,0']);expect(result.round).toBe(1);expect(result.inventory).toEqual([{key:'loot:LT002',kind:'loot',id:'LT002',qty:1}]);expect(result.equipment).toEqual(result.expectedEquipment);expect(result.gold).toBe(37);expect(result.reputation).toBe(4);expect(result.cards.reduce((a,b)=>a+b,0),result.hero).toBe(result.expectedCards);expect(result.cards[1]).toBe(5);expect(result.position).toEqual({x:0,y:0})}
+});
+
+test('Masterworks marks Death at real solo attempt closure, then replaces using finite copies',async({page})=>{
+ await open(page);
+ await page.evaluate(()=>{
+  init('Q001',['Aldric','Lyra','Rowan']);lobbyClose();
+  const c=g.campaign;c.instanceId32537='death-lifecycle-solo';c.masterworksDowntime1061=true;c.masterworksDowntimeAuthority1061=c.instanceId32537;
+  c.questStatus.Q001='Completed';c.questStatus.Q002='Available';c.day=2;
+  c.history=[{event:'WE001',quest:'Q001',outcome:'Completed',day:1}];c.lastQuestOutcome={quest:'Q001',outcome:'Completed',day:1};
+  c.afterQuestExplore32920={active:true,quest:'Q001'};c.downtime=false;
+  g.tiles['1,0']={...structuredClone(g.tiles['0,0']),id:'L001',enemies:[]};
+  g.lyra.x=1;g.lyra.hp=0;handleHeroZero('Lyra');healHeroBy('Lyra',1,'Existing revival');
+  g.lyra.hp=0;g.lyra.x=0;handleHeroZero('Lyra');
+  runtimeHeroState('Rowan').x=1;runtimeHeroState('Rowan').hp=0;handleHeroZero('Rowan');
+  g.xp.Rowan=3000;g.levels.Rowan=heroLevel('Rowan');
+  g.inventory.Rowan=[{key:'loot:LT001',kind:'loot',id:'LT001',qty:2}];
+  g.equipped.Rowan={Weapon:'EQ045',Accessory:['EQ097']};g.equipmentDecks={Common:['EQ082','EQ003']};
+  g.lootDeck=['LT002'];render();
+ });
+ expect(await page.evaluate(()=>Object.values(ascPartyStash1061.snapshot(g).receipts))).toEqual([]);
+ await page.getByRole('button',{name:'Proceed to Downtime →',exact:true}).click();
+ const closed=await page.evaluate(()=>({hall:Object.values(ascPartyStash1061.snapshot(g).receipts),fates:g.campaign.heroFates,gear:g.equipped.Rowan}));
+ expect(closed.hall).toHaveLength(1);
+ expect(closed.hall[0]).toMatchObject({hero:'Rowan',heroInstance:1,quest:'Q001',day:2,xp:3000});
+ expect(closed.hall[0].recovered.map(entry=>[entry.item.id,entry.item.qty])).toEqual([['LT001',2],['EQ045',1],['EQ097',1]]);
+ expect(closed.fates.Lyra.status).toBe('Downed');
+ expect(closed.gear.Weapon).toBeNull();
+ await page.evaluate(()=>startCampaignQuest('Q002'));
+ const next=await page.evaluate(()=>({quest:g.campaign.currentQuest,stash:ascPartyStash1061.snapshot(g),loot:g.lootDeck,stock:g.equipmentDecks.Common,
+  fates:g.campaign.heroFates,xp:g.xp.Rowan,level:g.levels.Rowan,inventory:g.inventory.Rowan,equip:g.equipped.Rowan}));
+ expect(next.quest).toBe('Q002');
+ expect(next.stash.heroInstances.Rowan).toBe(2);
+ expect(next.stash.replacements[closed.hall[0].key]).toBe(2);
+ expect(next.stash.items).toHaveLength(3);
+ expect(next.fates.Rowan.status).toBe('Replacement');expect(next.fates.Lyra.status).toBe('Survived');
+ expect([next.level,next.xp]).toEqual([1,0]);expect(next.inventory).toEqual([]);expect(next.loot).toEqual(['LT002']);
+ expect(next.equip).toEqual({Weapon:null,Armor:'EQ082',Shield:null,Offhand:null,Accessory:[]});expect(next.stock).toEqual(['EQ003']);
+});
+
+test('Masterworks preserves pre-reset death and Downed state through solo failure staging',async({page})=>{
+ await open(page);
+ const result=await page.evaluate(()=>{
+  init('Q001',['Aldric','Rowan']);lobbyClose();
+  const c=g.campaign;c.instanceId32537='death-failure-solo';c.masterworksDowntime1061=true;c.masterworksDowntimeAuthority1061=c.instanceId32537;
+  g.round=4;runtimeHeroState('Rowan').x=1;runtimeHeroState('Rowan').hp=0;handleHeroZero('Rowan');
+  g.xp.Rowan=1000;g.levels.Rowan=heroLevel('Rowan');
+  g.inventory.Rowan=[{key:'loot:LT001',kind:'loot',id:'LT001',qty:2}];g.equipped.Rowan={Weapon:'EQ045',Accessory:[]};
+  g.equipmentDecks={Common:[]};g.lootDeck=[];
+  resolveQuestAttempt('Failed');
+  const failed={quest:g.campaign.currentQuest,round:g.round,downtime:g.campaign.downtime,hp:runtimeHeroState('Rowan').hp,
+   xp:g.xp.Rowan,stash:ascPartyStash1061.snapshot(g),fate:g.campaign.heroFates.Rowan.status};
+  startCampaignQuest('Q001');
+  return {failed,retry:{quest:g.campaign.currentQuest,downtime:g.campaign.downtime,hp:runtimeHeroState('Rowan').hp,
+   xp:g.xp.Rowan,stash:ascPartyStash1061.snapshot(g),fate:g.campaign.heroFates.Rowan.status,inventory:g.inventory.Rowan}};
+ });
+ expect(result.failed).toMatchObject({quest:'Q001',round:1,downtime:true,hp:0,xp:1000,fate:'Lost'});
+ expect(Object.values(result.failed.stash.receipts)).toHaveLength(1);
+ expect(result.failed.stash.items.map(entry=>entry.item.id)).toEqual(['LT001','EQ045']);
+ expect(result.retry).toMatchObject({quest:'Q001',downtime:false,hp:9,xp:0,fate:'Replacement',inventory:[]});
+ expect(result.retry.stash.heroInstances.Rowan).toBe(2);
+ expect(result.retry.stash.receipts).toEqual(result.failed.stash.receipts);
+});
+
+test('Masterworks room closes aftermath, persists one death and preserves the receipt on replacement and rejoin',async({browser})=>{
+ const connected=await room(browser,2,{hostHero:'Lyra',peerHero:'Rowan',fromDisk:true,prepare:()=>{
+  const c=g.campaign;c.instanceId32537='death-lifecycle-room';c.masterworksDowntime1061=true;c.masterworksDowntimeAuthority1061=c.instanceId32537;c.day=2;c.downtime=false;
+  c.currentQuest='Q001';c.activeEvent='WE001';c.questStatus.Q001='Completed';c.questStatus.Q002='Available';
+  c.history=[{event:'WE001',quest:'Q001',outcome:'Completed',day:1}];c.lastQuestOutcome={quest:'Q001',outcome:'Completed',day:1};
+  c.afterQuestExplore32920={active:true,quest:'Q001',startedRound:10};c.afterQuestExploreDismissed32920={Q001:false};
+  c.heroFates.Rowan={status:'Lost',quest:'Q001',day:2};
+  g.round=10;g.phase='Hero Phase';g.tiles['0,0'].enemies=[];runtimeHeroState('Rowan').hp=0;
+  g.xp.Rowan=3000;g.levels.Rowan=heroLevel('Rowan');
+  g.inventory.Rowan=[{key:'loot:LT001',kind:'loot',id:'LT001',qty:2}];
+  g.equipped.Rowan={Weapon:'EQ045',Accessory:['EQ097']};g.equipmentDecks={Common:['EQ082','EQ003']};g.lootDeck=['LT002'];
+  render();
+ }});
+ const [host,peer]=connected.pages;
+ try{
+  await canonical(peer);
+  const before=await canonical(host);
+  expect(before.campaign.instanceId32537).toBe('death-lifecycle-room');
+  expect(before.campaign.downtime).toBe(false);expect(before.campaign.afterQuestExplore32920.active).toBe(true);
+  expect(before.campaign.partyStash1061?.items||[]).toEqual([]);
+  await host.evaluate(()=>{
+   window.masterworksClosureSends=[];
+   const send=mpSend;mpSend=function(type,data){
+    if(type==='STATE'||type==='GAME_PATCH_3322'){
+     const c=(data?.state||data)?.game?.campaign;
+     masterworksClosureSends.push({type,downtime:c?.downtime,aftermath:c?.afterQuestExplore32920,baseline:mpRoomRevision});
+    }
+    return send.apply(this,arguments);
+   };
+  });
+  await host.getByRole('button',{name:'Proceed to Downtime →',exact:true}).click();
+  for(const page of connected.pages)await expect.poll(()=>page.evaluate(()=>({downtime:g.campaign.downtime,records:Object.values(ascPartyStash1061.snapshot(g).receipts).length})),{timeout:15000}).toEqual({downtime:true,records:1}).catch(async error=>{
+   const diagnosis=await host.evaluate(()=>({sends:masterworksClosureSends,pending:{location:!!pLoc,search:!!pSearch,encounter:!!pEnc},
+    received:questPackets.slice(-20).map(p=>({type:p.type,revision:p.revision,reason:p.data?.reason,downtime:p.data?.game?.campaign?.downtime})),lastLog:g.adventureLog?.slice(0,5)}));
+   throw Error(`${error.message}\n${JSON.stringify(diagnosis)}`);
+  });
+  const closed=await settleFixtureWrites(connected);
+  const [receipt]=Object.values(closed.campaign.partyStash1061.receipts);
+  expect(receipt).toMatchObject({hero:'Rowan',heroInstance:1,xp:3000});
+  expect(receipt.recovered.map(entry=>entry.item.id)).toEqual(['LT001','EQ045','EQ097']);
+  expect(closed.inventory.Rowan).toEqual([]);expect(closed.equipped.Rowan.Weapon).toBeNull();
+  await host.evaluate(()=>startCampaignQuest('Q002'));
+  await host.waitForFunction(()=>ascQuestTransition33626.result()&&!ascQuestTransition33626.pending(),null,{timeout:15000});
+  const outcome=await host.evaluate(()=>ascQuestTransition33626.result());expect(outcome.accepted,outcome.reason||'Server confirmed replacement').toBe(true);
+  const saved=await canonical(host);
+  expect(saved.campaign.partyStash1061.receipts).toEqual(closed.campaign.partyStash1061.receipts);
+  expect(saved.campaign.partyStash1061.heroInstances.Rowan).toBe(2);
+  expect(saved.campaign.partyStash1061.replacements[receipt.key]).toBe(2);
+  expect(saved.inventory.Rowan).toEqual([]);expect(saved.lootDeck).toEqual(['LT002']);
+  expect(saved.equipped.Rowan).toEqual({Weapon:null,Armor:'EQ082',Shield:null,Offhand:null,Accessory:[]});
+  expect(saved.equipmentDecks.Common).toEqual(['EQ003']);
+  expect([saved.levels.Rowan,saved.xp.Rowan,saved.heroRuntimeStates.Rowan.hp]).toEqual([1,0,9]);
+  await peer.reload({waitUntil:'domcontentloaded'});await peer.waitForFunction(()=>window.ascQuestTransition33626?.ready());
+  await peer.evaluate(code=>{lobbySetMultiplayerControls('remote',code,'Rowan');mpConnect()},connected.code);
+  await peer.waitForFunction(()=>mpJoinReady&&document.body.dataset.ascAdventureActive==='1'&&g.campaign.currentQuest==='Q002');
+  const rejoined=await peer.evaluate(()=>({memorials:Object.values(ascPartyStash1061.snapshot(g).receipts),instance:g.campaign.partyStash1061.heroInstances.Rowan}));
+  expect(rejoined.instance).toBe(2);expect(rejoined.memorials).toHaveLength(1);expect(rejoined.memorials[0].key).toBe(receipt.key);
+ }finally{await connected.close()}
+});
+
+test('Masterworks room Retreat button commits the final-day result before advancing the World Event',async({browser})=>{
+ const connected=await savedRoom(browser,()=>{
+  const c=g.campaign;c.instanceId32537='marked-retreat-room';c.masterworksDowntime1061=true;c.masterworksDowntimeAuthority1061=c.instanceId32537;c.day=5;c.downtime=false;
+  c.currentQuest='Q001';c.activeEvent='WE001';c.questStatus.Q001='Available';c.q001.resolved=false;
+  c.history=[];delete c.lastQuestOutcome;g.round=10;g.phase='Hero Phase';g.tiles['0,0'].enemies=[];
+  runtimeHeroState('Rowan').hp=4;render();
+ });
+ const {host}=connected;
+ try{
+  host.removeAllListeners('dialog');
+  host.on('dialog',dialog=>/^Retreat from Q001/.test(dialog.message())?dialog.accept():dialog.dismiss());
+  await host.getByRole('button',{name:'Retreat Quest',exact:true}).click();
+  await host.waitForFunction(()=>questPackets.some(packet=>packet.type==='QUEST_RETREAT_1061_ACK')&&g.campaign.activeEvent==='WE002');
+  const next=await host.evaluate(()=>questPackets.find(packet=>packet.type==='WORLD_EVENT_ADVANCE_ACK_33627').data.state.game);
+  expect(next.campaign).toMatchObject({day:1,currentQuest:'Q004',activeEvent:'WE002',downtime:true,
+   lastQuestOutcome:{quest:'Q001',day:5,outcome:'Retreated'}});
+  expect(next.campaign.history).toHaveLength(1);
+  expect(next.campaign.history[0]).toMatchObject({event:'WE001',quest:'Q001',day:5,outcome:'Retreated'});
+  expect(next.heroRuntimeStates.Rowan.hp).toBe(4);
+ }finally{await connected.close()}
+});
+
+test('Masterworks phase worker closes completed victory exploration when the last Hero falls',async({browser})=>{
+ const connected=await savedRoom(browser,()=>{
+  const c=g.campaign;c.instanceId32537='marked-aftermath-defeat';c.masterworksDowntime1061=true;c.masterworksDowntimeAuthority1061=c.instanceId32537;c.day=2;c.downtime=false;
+  c.currentQuest='Q001';c.activeEvent='WE001';c.questStatus.Q001='Completed';c.q001.resolved=true;
+  c.lastQuestOutcome={quest:'Q001',outcome:'Completed',day:1};c.history=[{event:'WE001',...c.lastQuestOutcome}];
+  c.afterQuestExplore32920={active:true,quest:'Q001',startedRound:10};c.afterQuestExploreDismissed32920={Q001:false};
+  g.round=10;g.phase='Hero Phase';
+  g.tiles['0,0'].enemies=[{type:'audit-attacker',name:'Audit attacker',hp:10,max:10,armor:0,attack:20,move:0,range:0,conditions:[]}];
+  const rowan=runtimeHeroState('Rowan');rowan.hp=1;
+  const cards=[...rowan.deck,...rowan.hand,...rowan.discard];
+  rowan.deck=cards.filter(card=>card.speed!=='Reaction'&&card.category!=='Reaction');rowan.hand=[];
+  rowan.discard=cards.filter(card=>card.speed==='Reaction'||card.category==='Reaction');
+  g.xp.Rowan=3000;g.levels.Rowan=heroLevel('Rowan');
+  g.inventory.Rowan=[{key:'loot:LT001',kind:'loot',id:'LT001',qty:2}];g.equipped.Rowan={Weapon:'EQ045',Accessory:[]};
+  render();
+ });
+ const {host,initial:before}=connected;
+ try{
+  expect(before.campaign.afterQuestExplore32920.active).toBe(true);expect(before.heroRuntimeStates.Rowan.hp).toBe(1);
+  await host.evaluate(()=>ascRoomTurn33618.claim());
+  await host.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Rowan');
+  await host.evaluate(()=>ascRoomTurn33618.end());
+  await host.waitForFunction(()=>questPackets.some(packet=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(packet.type)));
+  const reply=await host.evaluate(()=>questPackets.find(packet=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(packet.type)));
+  expect(reply.type,reply.data.reason||'Server closed the aftermath').toBe('ROUND_RESOLVE_ACK');
+  const closed=await host.evaluate(()=>questPackets.find(packet=>packet.type==='STATE'&&packet.data.game.campaign.downtime).data.game);
+  expect(closed.campaign).toMatchObject({downtime:true,questStatus:{Q001:'Completed'},afterQuestExplore32920:{active:false,quest:'Q001'}});
+  expect(closed.campaign.history).toEqual(before.campaign.history);
+  expect(closed.heroRuntimeStates.Rowan.hp).toBe(0);
+  const [receipt]=Object.values(closed.campaign.partyStash1061.receipts);
+  expect(receipt).toMatchObject({hero:'Rowan',heroInstance:1,xp:3000});
+  expect(receipt.recovered.map(entry=>entry.item.id)).toEqual(['LT001','EQ045']);
+ }finally{await connected.close()}
 });
 
 test('Quest transition: a solo Downed survivor keeps progression and gear, recovers setup Health and gets no replacement Potion',async({page},info)=>{

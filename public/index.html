@@ -62,6 +62,12 @@ button.primary{background:var(--accent);color:#111}button:disabled{opacity:.38;c
 .lobbyField{display:grid;gap:5px}
 .lobbyField label{font-size:12px;color:var(--muted);font-weight:700}
 .lobbyField input,.lobbyField select{width:100%;background:#202733;color:var(--text);border:1px solid var(--line);border-radius:8px;padding:10px}
+.lobbyField .masterworks-playtest{display:flex;align-items:center;gap:6px;cursor:pointer}
+#lobbyMasterworks1061{width:auto!important;height:auto!important;flex:none;margin:0}
+@media (max-width:760px), (max-height:500px) and (max-width:950px){
+ #gameLobby #lobbyNew .lobbyField .masterworks-playtest{display:block;box-sizing:border-box;width:100%;min-width:0;max-width:100%;white-space:normal;overflow-wrap:anywhere}
+ #gameLobby #lobbyNew .masterworks-playtest #lobbyMasterworks1061{display:inline-block;width:auto!important;height:auto!important;vertical-align:middle;margin:0 6px 0 0}
+}
 .lobbyActions{display:flex;gap:10px;justify-content:flex-end;margin-top:16px}
 .lobbyNote{font-size:12px;color:var(--muted);line-height:1.45;margin-top:10px}
 @media(max-width:650px){.lobbyMenu,.lobbyRow{grid-template-columns:1fr}.lobbyTitle{font-size:30px}}
@@ -863,7 +869,7 @@ button:active:not(:disabled){transform:translateY(1px)}
 <div class="lobbyField"><label>Campaign Name</label><input id="lobbyCampaignName32537" maxlength="48" placeholder="e.g. Friday Night Campaign"/></div>
 </div>
 <div class="lobbyRow">
-<div class="lobbyField"><label>Play Mode</label><select id="lobbyNewMode"><option value="solo">Solo / Local</option><option value="remote">Remote Multiplayer</option></select></div>
+<div class="lobbyField"><label for="lobbyNewMode">Play Mode</label><select id="lobbyNewMode"><option value="solo">Solo / Local</option><option value="remote">Remote Multiplayer</option></select><label class="masterworks-playtest"><input id="lobbyMasterworks1061" type="checkbox"/> Masterworks &amp; Downtime playtest</label></div>
 <div class="lobbyField"><label>Room Code (multiplayer only)</label><input id="lobbyNewRoom" maxlength="64" placeholder="e.g. WATCHTOWER"/></div>
 </div>
 <div class="lobbyNote">3.0 keeps Q003 as the proven scenario while the scenario-data system is built next. Starting a new game uses the existing 2.9.0 game initialization and networking foundation.</div>
@@ -1775,7 +1781,7 @@ function ensureLootState(){
  }
  // Migration for games saved before Seraphine starting equipment existed.
  let ss=g.equipped.Seraphine;
- if(ss&&!ss.Weapon&&!ss.Armor&&!ss.Shield&&!ss.Offhand&&!(ss.Accessory||[]).length){
+ if(!window.ascMasterworksDowntimeCapability1061?.enabled(g)&&ss&&!ss.Weapon&&!ss.Armor&&!ss.Shield&&!ss.Offhand&&!(ss.Accessory||[]).length){
    g.equipped.Seraphine={Weapon:'EQ003',Armor:'EQ086',Shield:'EQ078',Offhand:null,Accessory:['EQ105']};
  }
  if(!g.partyQuestItems)g.partyQuestItems=[];
@@ -1802,7 +1808,7 @@ function lootById(id){return LOOT_CARDS.find(x=>x.id===id)}
 function equipmentById(id){return EQUIPMENT_CARDS.find(x=>x.id===id)}
 function heroInventory(hero){ensureLootState();return g.inventory[hero]||(g.inventory[hero]=[])}
 function addInventoryItem(hero,id,kind='loot',qty=1){
- ensureLootState();let arr=heroInventory(hero),key=kind+':'+id,row=arr.find(x=>x.key===key);
+ ensureLootState();let arr=heroInventory(hero),key=kind+':'+id,row=arr.find(x=>inventoryEntryMatches1061(x,key));
  let def=kind==='equipment'?equipmentById(id):lootById(id),limit=kind==='loot'?(def?.stack||1):1;
  while(qty>0){
    if(row&&row.qty<limit){let add=Math.min(qty,limit-row.qty);row.qty+=add;qty-=add}
@@ -1853,41 +1859,55 @@ function switchInventoryScreen(screen='inventory'){
 function openInventoryScreen(screen='inventory'){ensureLootState();$('#inventoryOverlay').classList.remove('hidden');renderInventory();switchInventoryScreen(screen)}
 function openInventory(){openInventoryScreen('inventory')}
 function closeInventory(){$('#inventoryOverlay').classList.add('hidden')}
-function removeInventoryEntry(hero,key){
- let arr=heroInventory(hero),i=arr.findIndex(x=>x.key===key);if(i<0)return false;
+function inventoryEntryMatches1061(row,key,instanceId){
+ return row.key===key&&(instanceId===undefined?!window.ascEquipmentInstances1061?.isMarked(row):row.instanceId===instanceId);
+}
+function removeInventoryEntry(hero,key,instanceId){
+ let arr=heroInventory(hero),i=arr.findIndex(x=>inventoryEntryMatches1061(x,key,instanceId));if(i<0)return false;
  if(arr[i].qty>1)arr[i].qty--;else arr.splice(i,1);return true
 }
-function equipInventoryItem(hero,key){
+function takeEquippedCopy1061(hero,slot,index=0){
+ let equipped=g.equipped[hero],id;
+ if(slot==='Accessory')id=equipped.Accessory.splice(index,1)[0];
+ else{id=equipped[slot];equipped[slot]=null}
+ if(!id)return null;
+ return window.ascEquipmentInstances1061?.removeEquipped(g,hero,slot,index)||{key:`equipment:${id}`,kind:'equipment',id,qty:1};
+}
+function moveEquippedToInventory1061(hero,slot,index=0){
+ const copy=takeEquippedCopy1061(hero,slot,index);
+ if(copy)heroInventory(hero).push(copy);
+ return copy;
+}
+function equipInventoryItem(hero,key,instanceId){
  if(!mpCanControl(hero)){log(`MULTIPLAYER: ${mpRole} cannot manage ${hero}'s inventory.`);return}
- ensureLootState();let row=heroInventory(hero).find(x=>x.key===key);if(!row||row.kind!=='equipment')return;
- let e=equipmentById(row.id),slot=e?.slot;if(!['Weapon','Shield','Armor','Accessory'].includes(slot))return;
+ ensureLootState();let row=heroInventory(hero).find(x=>inventoryEntryMatches1061(x,key,instanceId));if(!row||row.kind!=='equipment')return;
+ const instances=window.ascEquipmentInstances1061;
+ if(instances?.isMarked(row)&&(!instances.validCopy(row)||!instances.collect(g)))return;
+ let e=equipmentById(row.id),slot=e?.slot,index=0,equipped=g.equipped[hero];if(!['Weapon','Shield','Armor','Accessory'].includes(slot))return;
+ let w=heroWeaponDef(hero),mainTwoHanded=String(w?.hands||'').toLowerCase().includes('two-handed');
  if(slot==='Accessory'){
-   if(g.equipped[hero].Accessory.length>=2){log(`${hero} already has 2 Accessories equipped.`);return}
-   removeInventoryEntry(hero,key);g.equipped[hero].Accessory.push(e.id)
+   if(equipped.Accessory.length>=2){log(`${hero} already has 2 Accessories equipped.`);return}
+   index=equipped.Accessory.length;
  }else if(slot==='Shield'){
-   let w=heroWeaponDef(hero);if(w&&String(w.hands).toLowerCase().includes('two-handed')){log(`${hero} cannot equip a Shield while using ${w.name} (${w.hands}).`);return}
-   let old=g.equipped[hero].Shield;if(old)addInventoryItem(hero,old,'equipment',1);removeInventoryEntry(hero,key);g.equipped[hero].Shield=e.id
+   if(mainTwoHanded){log(`${hero} cannot equip a Shield while using ${w.name} (${w.hands}).`);return}
  }else if(slot==='Weapon'){
    let two=String(e.hands||'').toLowerCase().includes('two-handed');
    if(two){
-     if(g.equipped[hero].Shield){addInventoryItem(hero,g.equipped[hero].Shield,'equipment',1);g.equipped[hero].Shield=null}
-     if(g.equipped[hero].Offhand){addInventoryItem(hero,g.equipped[hero].Offhand,'equipment',1);g.equipped[hero].Offhand=null}
+     if(equipped.Shield)moveEquippedToInventory1061(hero,'Shield');
+     if(equipped.Offhand)moveEquippedToInventory1061(hero,'Offhand');
    }
-   if(hero==='Lyra'&&g.equipped[hero].Weapon&&!g.equipped[hero].Offhand&&String(e.hands||'').toLowerCase().includes('light')){
-     removeInventoryEntry(hero,key);g.equipped[hero].Offhand=e.id;log(`${hero} equips ${e.name} in her Offhand.`)
-   }else{
-     let old=g.equipped[hero].Weapon;if(old)addInventoryItem(hero,old,'equipment',1);removeInventoryEntry(hero,key);g.equipped[hero].Weapon=e.id
-   }
- }else{
-   let old=g.equipped[hero][slot];if(old)addInventoryItem(hero,old,'equipment',1);removeInventoryEntry(hero,key);g.equipped[hero][slot]=e.id
+   if(hero==='Lyra'&&equipped.Weapon&&!equipped.Offhand&&!mainTwoHanded&&String(e.hands||'').toLowerCase().includes('light'))slot='Offhand';
  }
+ if(slot!=='Accessory'&&equipped[slot])moveEquippedToInventory1061(hero,slot);
+ removeInventoryEntry(hero,key,instanceId);
+ if(slot==='Accessory')equipped.Accessory.push(e.id);else equipped[slot]=e.id;
+ instances?.storeEquipped(g,hero,slot,index,row);
+ if(slot==='Offhand')log(`${hero} equips ${e.name} in her Offhand.`);
  log(`${hero} equips ${e.name}. Attack ${hero==='Lyra'?lyraAttackValue():hero==='Seraphine'?seraphineAttackValue():aldricBaseAttackValue()+(g.inspired?1:0)} · Armor ${hero==='Lyra'?lyraArmor():hero==='Seraphine'?seraphineArmor():aldricArmor()} · Range ${equipmentRangeLabel(hero)}.`);renderInventory();render();mpScheduleState()
 }
 function unequipItem(hero,slot,index=0){
- if(!mpCanControl(hero))return;ensureLootState();let id;
- if(slot==='Accessory')id=g.equipped[hero].Accessory.splice(index,1)[0];
- else{id=g.equipped[hero][slot];g.equipped[hero][slot]=null}
- if(id){addInventoryItem(hero,id,'equipment',1);log(`${hero} unequips ${equipmentById(id)?.name||id}. Attack ${hero==='Lyra'?lyraAttackValue():aldricBaseAttackValue()+(g.inspired?1:0)} · Armor ${hero==='Lyra'?lyraArmor():aldricArmor()} · Range ${equipmentRange(hero)}.`);renderInventory();render();mpScheduleState()}
+ if(!mpCanControl(hero))return;ensureLootState();const copy=moveEquippedToInventory1061(hero,slot,index);
+ if(copy){log(`${hero} unequips ${equipmentById(copy.id)?.name||copy.id}. Attack ${hero==='Lyra'?lyraAttackValue():aldricBaseAttackValue()+(g.inspired?1:0)} · Armor ${hero==='Lyra'?lyraArmor():aldricArmor()} · Range ${equipmentRange(hero)}.`);renderInventory();render();mpScheduleState()}
 }
 
 
@@ -1920,13 +1940,13 @@ function merchantBuyEquipment(hero,id){
  if(g.activeMerchant&&a.source==='Traveling Merchant'){if(g.activeMerchant.freeItem&&!g.activeMerchant.freeUsed)g.activeMerchant.freeUsed=true;else if(g.activeMerchant.discount>0&&!g.activeMerchant.discountUsed)g.activeMerchant.discountUsed=true}
  log(`SHOP: ${hero} buys ${e.name} for ${price} Party Gold${price!==base?` (listed ${base}; ${reputationTier().name} Reputation)`:''}.`);renderInventory();render();mpScheduleState()
 }
-function merchantSellCarried(hero,k){let row=heroInventory(hero).find(x=>x.key===k);if(!row)return;let d=row.kind==='equipment'?equipmentById(row.id):lootById(row.id);if(!merchantAccess(hero).ok||!merchantCanSellDef(d)){log(`SHOP: ${d?.name||row.id} cannot be sold here.`);return}let price=sellPrice(d);removeInventoryEntry(hero,k);g.gold+=price;log(`SHOP: ${hero} sells ${d.name} for ${price} Party Gold (${reputationTier().name} Reputation).`);renderInventory();render();mpScheduleState()}
+function merchantSellCarried(hero,k){let row=heroInventory(hero).find(x=>inventoryEntryMatches1061(x,k));if(!row)return;let d=row.kind==='equipment'?equipmentById(row.id):lootById(row.id);if(!merchantAccess(hero).ok||!merchantCanSellDef(d)){log(`SHOP: ${d?.name||row.id} cannot be sold here.`);return}let price=sellPrice(d);removeInventoryEntry(hero,k);g.gold+=price;log(`SHOP: ${hero} sells ${d.name} for ${price} Party Gold (${reputationTier().name} Reputation).`);renderInventory();render();mpScheduleState()}
 function equippedIdAt(hero,slot,index=0){let s=g.equipped[hero];return slot==='Accessory'?(s.Accessory||[])[index]:s[slot]}
-function merchantSellEquipped(hero,slot,index=0){if(!merchantAccess(hero).ok)return;let id=equippedIdAt(hero,slot,index),d=id&&equipmentById(id);if(!d)return;let price=sellPrice(d);if(!price)return;if(slot==='Accessory')g.equipped[hero].Accessory.splice(index,1);else g.equipped[hero][slot]=null;g.gold+=price;log(`SHOP: ${hero} sells equipped ${d.name} for ${price} Party Gold (${reputationTier().name} Reputation). Equipped bonuses are removed.`);renderInventory();render();mpScheduleState()}
+function merchantSellEquipped(hero,slot,index=0){if(!merchantAccess(hero).ok||window.ascEquipmentInstances1061?.equippedAt(g,hero,slot,index))return;let id=equippedIdAt(hero,slot,index),d=id&&equipmentById(id);if(!d)return;let price=sellPrice(d);if(!price)return;takeEquippedCopy1061(hero,slot,index);g.gold+=price;log(`SHOP: ${hero} sells equipped ${d.name} for ${price} Party Gold (${reputationTier().name} Reputation). Equipped bonuses are removed.`);renderInventory();render();mpScheduleState()}
 function tradeTargets(from){return partyHeroes().filter(h=>h!==from&&!heroDefeated(h))}
 function tradeAllowed(from,to){if(!to||!tradeTargets(from).includes(to))return {ok:false,why:'No eligible party Hero to trade with.'};if(campaignDowntimeActive())return {ok:true,why:'Campaign Downtime'};if(!heroAtSameLocation(from,to))return {ok:false,why:'Heroes must be in the same Location.'};if(heroEngaged(from)||heroEngaged(to))return {ok:false,why:'Neither Hero may be Engaged.'};return {ok:true,why:'Heroes are together and not Engaged.'}}
-function tradeCarried(from,k,to){let st=tradeAllowed(from,to);if(!st.ok){log(`TRADE: ${st.why}`);return}let row=heroInventory(from).find(x=>x.key===k);if(!row)return;let d=row.kind==='equipment'?equipmentById(row.id):lootById(row.id);if(d?.quest)return;removeInventoryEntry(from,k);addInventoryItem(to,row.id,row.kind,1);log(`TRADE: ${from} gives ${d?.name||row.id} to ${to}.`);renderInventory();render();mpScheduleState()}
-function tradeEquipped(from,slot,index=0,to){let st=tradeAllowed(from,to);if(!st.ok){log(`TRADE: ${st.why}`);return}let id=equippedIdAt(from,slot,index),d=id&&equipmentById(id);if(!d)return;if(slot==='Accessory')g.equipped[from].Accessory.splice(index,1);else g.equipped[from][slot]=null;addInventoryItem(to,id,'equipment',1);log(`TRADE: ${from} unequips ${d.name} and gives it to ${to}.`);renderInventory();render();mpScheduleState()}
+function tradeCarried(from,k,to){let st=tradeAllowed(from,to);if(!st.ok){log(`TRADE: ${st.why}`);return}let row=heroInventory(from).find(x=>inventoryEntryMatches1061(x,k));if(!row)return;let d=row.kind==='equipment'?equipmentById(row.id):lootById(row.id);if(d?.quest)return;removeInventoryEntry(from,k);addInventoryItem(to,row.id,row.kind,1);log(`TRADE: ${from} gives ${d?.name||row.id} to ${to}.`);renderInventory();render();mpScheduleState()}
+function tradeEquipped(from,slot,index=0,to){let st=tradeAllowed(from,to);if(!st.ok){log(`TRADE: ${st.why}`);return}if(window.ascEquipmentInstances1061?.equippedAt(g,from,slot,index))return;let id=equippedIdAt(from,slot,index),d=id&&equipmentById(id);if(!d)return;takeEquippedCopy1061(from,slot,index);addInventoryItem(to,id,'equipment',1);log(`TRADE: ${from} unequips ${d.name} and gives it to ${to}.`);renderInventory();render();mpScheduleState()}
 window.merchantFilter3351=window.merchantFilter3351||{q:'',type:'All',rarity:'All',family:'All',affordable:false,sort:'name'};
 function merchantSearchBlob3351(e){return [e.id,e.name,e.type,e.slot,e.family,e.rarity,e.hands,e.damage,e.ability1,e.ability2].map(x=>String(x||'')).join(' ').toLowerCase()}
 function merchantRarityRank3351(r){return ({Common:1,Uncommon:2,Rare:3,Epic:4,Legendary:5,'Legendary Artifact':6,'Mythic Artifact':7})[r]||99}
@@ -1956,7 +1976,7 @@ function renderMerchant(){
  if(!rows.length){list.innerHTML='<div class="merchantEmpty3351">No merchant items match those filters.</div>';return}
  rows.forEach(e=>{let d=document.createElement('div');d.className='invCard';let basePrice=numericValue(e.value),price=merchantPrice(st,e),stats=[];if(e.attack!=null&&e.attack!=='')stats.push(`Attack +${e.attack}`);if(e.armor!=null&&e.armor!=='')stats.push(`Armor +${e.armor}`);if(e.range!=null&&e.range!=='')stats.push(`Range ${e.range}`);if(e.hands)stats.push(e.hands);if(e.damage)stats.push(e.damage);d.innerHTML=`<b>${e.name}</b><div class="muted">${e.id} · ${e.type||e.slot||'Equipment'}${e.family?` · ${e.family}`:''} · ${e.rarity} · Buy ${price} Gold${price!==basePrice?` · Listed ${basePrice}`:''}</div>${stats.length?`<div class="merchantStats3351">${stats.map(x=>`<span>${x}</span>`).join('')}</div>`:''}${e.ability1?`<div class="merchantAbility3351">${e.ability1}${e.ability2?`<br>${e.ability2}`:''}</div>`:''}`;let b=document.createElement('button');b.textContent=price?`Buy ${price}`:'Buy FREE';b.disabled=partyGold()<price;b.onclick=()=>merchantBuyEquipment(hero,e.id);d.appendChild(b);list.appendChild(d)});
 }
-function renderTrade(){let hero=inventoryHero(),targets=tradeTargets(hero),s=$('#tradeStatus'),list=$('#tradeList');if(!s||!list)return;list.innerHTML='';if(!targets.length){s.textContent='No other eligible Hero is in the party.';return}s.textContent=campaignDowntimeActive()?`Campaign Downtime · Trade freely among party Heroes`:'Trade requires same Location and neither Hero Engaged';let addButtons=(box,fn)=>targets.forEach(to=>{let st=tradeAllowed(hero,to),b=document.createElement('button');b.textContent=`Give to ${to}`;b.disabled=!st.ok;b.title=st.ok?'':st.why;b.onclick=()=>fn(to);box.appendChild(b)});heroInventory(hero).forEach(row=>{let d=row.kind==='equipment'?equipmentById(row.id):lootById(row.id);if(!d||d.quest)return;let x=document.createElement('div');x.className='invCard';x.innerHTML=`<b>${d.name}</b>${row.qty>1?' ×'+row.qty:''}<div class="muted">Carried</div>`;addButtons(x,to=>tradeCarried(hero,row.key,to));list.appendChild(x)});let q=g.equipped[hero],slots=[['Weapon',q.Weapon,0],['Offhand',q.Offhand,0],['Shield',q.Shield,0],['Armor',q.Armor,0],...(q.Accessory||[]).map((id,i)=>['Accessory',id,i])];slots.filter(x=>x[1]).forEach(([slot,id,i])=>{let e=equipmentById(id),x=document.createElement('div');x.className='invCard';x.innerHTML=`<b>${e.name}</b><div class="muted">Equipped · ${slot}</div>`;addButtons(x,to=>tradeEquipped(hero,slot,i,to));list.appendChild(x)})}
+function renderTrade(){let hero=inventoryHero(),targets=tradeTargets(hero),s=$('#tradeStatus'),list=$('#tradeList');if(!s||!list)return;list.innerHTML='';if(!targets.length){s.textContent='No other eligible Hero is in the party.';return}s.textContent=campaignDowntimeActive()?`Campaign Downtime · Trade freely among party Heroes`:'Trade requires same Location and neither Hero Engaged';let addButtons=(box,fn)=>targets.forEach(to=>{let st=tradeAllowed(hero,to),b=document.createElement('button');b.textContent=`Give to ${to}`;b.disabled=!st.ok;b.title=st.ok?'':st.why;b.onclick=()=>fn(to);box.appendChild(b)});heroInventory(hero).forEach(row=>{let d=row.kind==='equipment'?equipmentById(row.id):lootById(row.id);if(!d||d.quest||window.ascEquipmentInstances1061?.isMarked(row))return;let x=document.createElement('div');x.className='invCard';x.innerHTML=`<b>${d.name}</b>${row.qty>1?' ×'+row.qty:''}<div class="muted">Carried</div>`;addButtons(x,to=>tradeCarried(hero,row.key,to));list.appendChild(x)});let q=g.equipped[hero],slots=[['Weapon',q.Weapon,0],['Offhand',q.Offhand,0],['Shield',q.Shield,0],['Armor',q.Armor,0],...(q.Accessory||[]).map((id,i)=>['Accessory',id,i])];slots.filter(([slot,id,i])=>id&&!window.ascEquipmentInstances1061?.equippedAt(g,hero,slot,i)).forEach(([slot,id,i])=>{let e=equipmentById(id),x=document.createElement('div');x.className='invCard';x.innerHTML=`<b>${e.name}</b><div class="muted">Equipped · ${slot}</div>`;addButtons(x,to=>tradeEquipped(hero,slot,i,to));list.appendChild(x)})}
 function countInventoryItem(hero,id){
  ensureLootState();let n=0;heroInventory(hero).forEach(x=>{if(x.kind==='loot'&&x.id===id)n+=x.qty});return n
 }
@@ -2184,17 +2204,25 @@ function useConsumable(hero,key){
  if(hero==='Lyra')g.lyra.actions++;else g.actions++;
  log(`ITEM: ${c.name}'s exact effect has no executable hook yet; no Action or item was spent.`)
 }
+function showAttachment1061(card,copy){
+ if(!window.ascEquipmentInstances1061?.isMarked(copy))return;
+ const id=copy.attachment?.id,name=window.ascMasterworksCatalog1061?.recipes.find(row=>row.id===id)?.name;
+ const detail=document.createElement('div');detail.className='muted';
+ detail.textContent=name?`Attached enhancement · ${name}`:'Equipment instance';
+ card.appendChild(detail);
+}
 function renderInventory(){
  if(!g)return;ensureLootState();let hero=inventoryHero(),can=mpCanControl(hero);
  $('#inventoryOwner').textContent=`Viewing ${hero}${can?'':' · read only'}${campaignDowntimeActive()?' · CAMPAIGN DOWNTIME':''}`;$('#invGold').textContent=g.gold||0;let rt=reputationTier();$('#invRep').textContent=`${g.reputation||0} (${rt.name}) — ${rt.label}`;
  let eq=$('#equippedList');eq.innerHTML='';let slots=g.equipped[hero];
  [['Weapon',slots.Weapon],['Offhand',slots.Offhand],['Shield',slots.Shield],['Armor',slots.Armor]].filter(([slot,id])=>slot==='Weapon'||slot==='Armor'||id).forEach(([slot,id])=>{
    let d=document.createElement('div');d.className='invCard';let e=id&&equipmentById(id);d.innerHTML=`<b>${slot}</b>: ${e?e.name:'Empty'}${e?`<div class="muted">${[e.attack?`Attack +${e.attack}`:'',e.armor?`Armor +${e.armor}`:'',e.range!==''&&e.range!=null?`Range ${e.range}`:''].filter(Boolean).join(' · ')}</div><div>${[e.ability1,e.ability2].filter(Boolean).join(' · ')}</div>`:''}`;
-   if(e&&can){let a=document.createElement('div');a.className='invActions';let u=document.createElement('button');u.textContent='Unequip';u.onclick=()=>unequipItem(hero,slot);a.appendChild(u);if(merchantAccess(hero).ok){let s=document.createElement('button');s.textContent=`Sell ${sellPrice(e)}`;s.onclick=()=>merchantSellEquipped(hero,slot);a.appendChild(s)}d.appendChild(a)}eq.appendChild(d)
+   const copy=window.ascEquipmentInstances1061?.equippedAt(g,hero,slot);showAttachment1061(d,copy);
+   if(e&&can){let a=document.createElement('div');a.className='invActions';let u=document.createElement('button');u.textContent='Unequip';u.onclick=()=>unequipItem(hero,slot);a.appendChild(u);if(!copy&&merchantAccess(hero).ok){let s=document.createElement('button');s.textContent=`Sell ${sellPrice(e)}`;s.onclick=()=>merchantSellEquipped(hero,slot);a.appendChild(s)}d.appendChild(a)}eq.appendChild(d)
  });
- for(let i=0;i<2;i++){let id=slots.Accessory[i],e=id&&equipmentById(id),d=document.createElement('div');d.className='invCard';d.innerHTML=`<b>Accessory ${i+1}</b>: ${e?e.name:'Empty'}${e?`<div class="muted">${[e.attack?`Attack +${e.attack}`:'',e.armor?`Armor +${e.armor}`:''].filter(Boolean).join(' · ')}</div><div>${[e.ability1,e.ability2].filter(Boolean).join(' · ')}</div>`:''}`;if(e&&can){let a=document.createElement('div');a.className='invActions';let u=document.createElement('button');u.textContent='Unequip';u.onclick=()=>unequipItem(hero,'Accessory',i);a.appendChild(u);if(merchantAccess(hero).ok){let s=document.createElement('button');s.textContent=`Sell ${sellPrice(e)}`;s.onclick=()=>merchantSellEquipped(hero,'Accessory',i);a.appendChild(s)}d.appendChild(a)}eq.appendChild(d)}
+ for(let i=0;i<2;i++){let id=slots.Accessory[i],e=id&&equipmentById(id),d=document.createElement('div');d.className='invCard';d.innerHTML=`<b>Accessory ${i+1}</b>: ${e?e.name:'Empty'}${e?`<div class="muted">${[e.attack?`Attack +${e.attack}`:'',e.armor?`Armor +${e.armor}`:''].filter(Boolean).join(' · ')}</div><div>${[e.ability1,e.ability2].filter(Boolean).join(' · ')}</div>`:''}`;const copy=window.ascEquipmentInstances1061?.equippedAt(g,hero,'Accessory',i);showAttachment1061(d,copy);if(e&&can){let a=document.createElement('div');a.className='invActions';let u=document.createElement('button');u.textContent='Unequip';u.onclick=()=>unequipItem(hero,'Accessory',i);a.appendChild(u);if(!copy&&merchantAccess(hero).ok){let s=document.createElement('button');s.textContent=`Sell ${sellPrice(e)}`;s.onclick=()=>merchantSellEquipped(hero,'Accessory',i);a.appendChild(s)}d.appendChild(a)}eq.appendChild(d)}
  let inv=$('#inventoryList'),mat=$('#materialsList');inv.innerHTML='';mat.innerHTML='';if($('#inventoryOwner'))$('#inventoryOwner').title='Only Equipment cards are equipped. Loot Consumables are used; materials/monster parts support Crafting; Trade Goods are sold; Relics/Treasures use their printed persistent or campaign effects.';
- heroInventory(hero).forEach(row=>{let def=row.kind==='equipment'?equipmentById(row.id):lootById(row.id);if(!def)return;let d=document.createElement('div');d.className='invCard';let stats=row.kind==='equipment'?[def.attack?`Attack +${def.attack}`:'',def.armor?`Armor +${def.armor}`:'',def.range!==''&&def.range!=null?`Range ${def.range}`:''].filter(Boolean).join(' · '):'';d.innerHTML=`<b>${def.name}</b>${row.qty>1?' ×'+row.qty:''}<div class="muted">${row.id} · ${def.rarity||''} · ${row.kind==='equipment'?def.type:def.category}${stats?' · '+stats:''}</div><div>${row.kind==='equipment'?[def.ability1,def.ability2].filter(Boolean).join(' · '):(def.effect||'')}</div>`;let acts=document.createElement('div');acts.className='invActions';if(row.kind==='equipment'&&can&&['Weapon','Shield','Armor','Accessory'].includes(def.slot)){let x=document.createElement('button');x.textContent='Equip';x.onclick=()=>equipInventoryItem(hero,row.key);acts.appendChild(x)}if(row.kind==='loot'&&def.consumable&&can){let x=document.createElement('button');x.textContent='Use';x.onclick=()=>useConsumable(hero,row.key);acts.appendChild(x)}if(can&&merchantAccess(hero).ok&&merchantCanSellDef(def)){let x=document.createElement('button');x.textContent=`Sell ${sellPrice(def)}`;x.onclick=()=>merchantSellCarried(hero,row.key);acts.appendChild(x)}if(acts.children.length)d.appendChild(acts);(row.kind==='loot'&&def.crafting?mat:inv).appendChild(d)});
+ heroInventory(hero).forEach(row=>{let def=row.kind==='equipment'?equipmentById(row.id):lootById(row.id);if(!def)return;let d=document.createElement('div');d.className='invCard';let stats=row.kind==='equipment'?[def.attack?`Attack +${def.attack}`:'',def.armor?`Armor +${def.armor}`:'',def.range!==''&&def.range!=null?`Range ${def.range}`:''].filter(Boolean).join(' · '):'';d.innerHTML=`<b>${def.name}</b>${row.qty>1?' ×'+row.qty:''}<div class="muted">${row.id} · ${def.rarity||''} · ${row.kind==='equipment'?def.type:def.category}${stats?' · '+stats:''}</div><div>${row.kind==='equipment'?[def.ability1,def.ability2].filter(Boolean).join(' · '):(def.effect||'')}</div>`;showAttachment1061(d,row);let acts=document.createElement('div');acts.className='invActions';if(row.kind==='equipment'&&can&&['Weapon','Shield','Armor','Accessory'].includes(def.slot)){let x=document.createElement('button');x.textContent='Equip';x.onclick=()=>equipInventoryItem(hero,row.key,row.instanceId);acts.appendChild(x)}if(row.kind==='loot'&&def.consumable&&can){let x=document.createElement('button');x.textContent='Use';x.onclick=()=>useConsumable(hero,row.key);acts.appendChild(x)}if(can&&!window.ascEquipmentInstances1061?.isMarked(row)&&merchantAccess(hero).ok&&merchantCanSellDef(def)){let x=document.createElement('button');x.textContent=`Sell ${sellPrice(def)}`;x.onclick=()=>merchantSellCarried(hero,row.key);acts.appendChild(x)}if(acts.children.length)d.appendChild(acts);(row.kind==='loot'&&def.crafting?mat:inv).appendChild(d)});
  if(!inv.children.length)inv.innerHTML='<div class="muted">No carried items.</div>';if(!mat.children.length)mat.innerHTML='<div class="muted">No crafting materials.</div>';
  let qi=$('#questItemsList');qi.innerHTML='';(g.partyQuestItems||[]).forEach(id=>{let c=lootById(id),d=document.createElement('div');d.className='invCard';d.innerHTML=`<b>${c?.name||id}</b><div class="muted">${id} · Party controlled</div>`;qi.appendChild(d)});if(!qi.children.length)qi.innerHTML='<div class="muted">No Quest Items.</div>';
  renderMerchant();renderTrade();renderCrafting();
@@ -2460,7 +2488,9 @@ function mpFinishConnect(){
    mpJoinReady=false;
    if(mpFreshNewGame32529){
      mpSetStatus(`Connected · ${mpRole} · creating fresh room state`);
-     mpSend('NEW_GAME_JOIN',serializableGameState());
+     const seed=serializableGameState();
+     if(window.ascMasterworksDowntimeCapability1061?.enabled(g))seed.masterworksDowntime1061=true;
+     mpSend('NEW_GAME_JOIN',seed);
      mpFreshNewGame32529=false;
    }else{
      mpSetStatus(`2.8.7 · Connected · ${mpRole} · requesting saved state`);
@@ -2928,7 +2958,7 @@ function campaignPersistentSnapshot(){
  ensureCampaign();
  return {
   partyHeroes:[...partyHeroes()],campaign:cloneCampaignValue(g.campaign),gold:Number(g.gold||0),reputation:Number(g.reputation||0),
-  xp:cloneCampaignValue(g.xp||{}),levels:cloneCampaignValue(g.levels||{}),inventory:cloneCampaignValue(g.inventory||{}),equipped:cloneCampaignValue(g.equipped||{}),
+  xp:cloneCampaignValue(g.xp||{}),levels:cloneCampaignValue(g.levels||{}),inventory:cloneCampaignValue(g.inventory||{}),equipped:cloneCampaignValue(g.equipped||{}),equippedInstances1061:window.ascEquipmentInstances1061?.snapshot(g),
   partyQuestItems:cloneCampaignValue(g.partyQuestItems||[]),lootDeck:cloneCampaignValue(g.lootDeck),lootDiscard:cloneCampaignValue(g.lootDiscard||[]),
   equipmentDecks:cloneCampaignValue(g.equipmentDecks),craftedSpecials:cloneCampaignValue(g.craftedSpecials||{}),
   heroKills3259:cloneCampaignValue(g.heroKills3259||{}),
@@ -2952,7 +2982,7 @@ function startCampaignQuest(qid){
  // New quest map/encounters/hands are rebuilt, then permanent campaign/party state is restored.
  init(qid,party);
  g.campaign=keep.campaign;g.campaign.currentQuest=qid;g.campaign.downtime=false;resetQuestRuntime(qid);
- g.gold=keep.gold;g.reputation=keep.reputation;g.xp=keep.xp;g.levels=keep.levels||{};g.inventory=keep.inventory;g.equipped=keep.equipped;
+ g.gold=keep.gold;g.reputation=keep.reputation;g.xp=keep.xp;g.levels=keep.levels||{};g.inventory=keep.inventory;g.equipped=keep.equipped;window.ascEquipmentInstances1061?.apply(g,keep);
  g.partyQuestItems=keep.partyQuestItems;g.lootDeck=keep.lootDeck;g.lootDiscard=keep.lootDiscard;g.equipmentDecks=keep.equipmentDecks;g.craftedSpecials=keep.craftedSpecials;g.heroKills3259=cloneCampaignValue(keep.heroKills3259||{});partyHeroes().forEach(h=>{if(g.heroKills3259[h]==null)g.heroKills3259[h]=0});
  if(isPartyHero('Aldric'))g.hp=keep.hp.Aldric;if(isPartyHero('Lyra'))g.lyra.hp=keep.hp.Lyra;if(isPartyHero('Seraphine'))g.seraphine.hp=keep.hp.Seraphine;
  log(`CAMPAIGN: ${qid} begins. Party Gold, Reputation, XP, inventory, equipped items, Quest Items, loot state, and campaign progress carried forward.`);
@@ -3104,6 +3134,9 @@ function lobbyBeginNew(){
    : 'CMP-'+Date.now().toString(36).toUpperCase()+'-'+Math.random().toString(36).slice(2,10).toUpperCase();
  g.campaign.name32537=(lobbyEl('lobbyCampaignName32537')?.value||'').trim()||`Campaign ${new Date().toLocaleDateString()}`;
  g.campaign.createdAt32537=new Date().toISOString();
+ if(lobbyEl('lobbyMasterworks1061')?.checked&&!window.ascMasterworksDowntimeCapability1061?.activateFresh(g)){
+   alert('Masterworks & Downtime requires a fresh campaign.');return;
+ }
  if(mode!=='remote')g.activeHero=hero;
  lobbySetMultiplayerControls(mode==='remote'?'remote':'local',room,hero);
  render();
@@ -4656,13 +4689,16 @@ function professionButtons3252(hero,type){return CORE_PROFESSIONS_325.map(p=>`<b
 function renderDowntimeActivities3252(){
  let el=$('#downtimeActivityStatus');if(!el||!g)return;ensureProfessionState325();ensureDowntimeActivities3252();
  if(!campaignDowntimeActive()){el.innerHTML='<div class="craftNo">Downtime Activities are only available between Quests.</div>';return}
- let earned=downtimeEarned3252();
+ let earned=downtimeEarned3252(),masterworks=window.ascDowntime33622?.preparationEnabled()===true;
  let html=!earned?'<div class="craftNo">Downtime Activities are only available between Quest attempts.</div>':'<div class="craftOk">Downtime after a Quest attempt: each Hero may choose one activity.</div>';
  html+='<div style="display:grid;gap:10px;margin-top:10px">';
  for(const h of partyHeroes()){
    let c=downtimeChoice3252(h);html+=`<div class="invCard"><b>${heroDisplayName(h)}</b>`;
    if(c){html+=`<div class="craftReq">Chosen: <b>${c.type}</b>${c.profession?` · ${c.profession}`:''}${c.gained?` · Gained ${c.gained.join(', ')}`:''}</div>`}
-   else if(earned){html+=`<div class="craftReq">Choose one:</div><div class="invActions"><button onclick="chooseDowntimeActivity3252('${h}','Craft')">Craft</button><button onclick="chooseDowntimeActivity3252('${h}','Work')">Work · +${DOWNTIME_WORK_GOLD_3252} Gold</button></div><div class="craftReq"><b>Gather:</b> gain 2 random materials from recipes in a profession at or below your current Tier.</div><div class="invActions">${professionButtons3252(h,'Gather')}</div><div class="craftReq"><b>Research:</b> prepare up to ${DOWNTIME_RESEARCH_DISCOUNT_3252} Gold off your next craft in that profession.</div><div class="invActions">${professionButtons3252(h,'Research')}</div>`}
+   else if(earned){
+    html+=`<div class="craftReq">Choose one:</div><div class="invActions"><button onclick="chooseDowntimeActivity3252('${h}','Craft')">Craft</button><button onclick="chooseDowntimeActivity3252('${h}','Work')">Work · +${DOWNTIME_WORK_GOLD_3252} Gold</button></div>`;
+    if(!masterworks)html+=`<div class="craftReq"><b>Gather:</b> gain 2 random materials from recipes in a profession at or below your current Tier.</div><div class="invActions">${professionButtons3252(h,'Gather')}</div><div class="craftReq"><b>Research:</b> prepare up to ${DOWNTIME_RESEARCH_DISCOUNT_3252} Gold off your next craft in that profession.</div><div class="invActions">${professionButtons3252(h,'Research')}</div>`;
+   }
    html+='</div>';
  }
  html+='</div><div class="muted" style="margin-top:10px">Hero XP is never gained from Downtime. Profession advancement still requires successful crafting at the Hero\'s current profession Tier.</div>';el.innerHTML=html;
@@ -8735,7 +8771,10 @@ window.portraitFallback32910=window.portraitFallback32910||function(img,h){
    try{init(qid,heroes)}finally{delete window._ascStartRoster3280}
    // Preserve campaign identity, but never preserve the stale pre-lobby quest board/setup snapshot.
    if(oldCampaign){for(const k of ['name32537','instanceId32537','createdAt32537'])if(oldCampaign[k]!=null)g.campaign[k]=oldCampaign[k]}
-   g.partyHeroes=[...heroes];g.initialPartyRoster32760=[...heroes];g.campaignRoster32534=[...heroes];g.campaign.roster=[...heroes];g.adventureStarted32723=true;
+   if(window.ascMasterworksDowntimeCapability1061?.enabled({campaign:oldCampaign}))window.ascMasterworksDowntimeCapability1061.preserve({campaign:oldCampaign},g);
+   g.partyHeroes=[...heroes];g.initialPartyRoster32760=[...heroes];g.campaignRoster32534=[...heroes];g.campaign.roster=[...heroes];
+   // The marked opening board is fresh until the room accepts Start Adventure.
+   g.adventureStarted32723=window.ascMasterworksDowntimeCapability1061?.enabled(g)!==true;
    log(`AUTHORITATIVE START 3.29.19: ${heroes.join(', ')} initialized before ${qid} snapshot.`);
    const authoritativeGame=serializableGameState();
    if(btn)btn.disabled=true;if(msg)msg.textContent='Starting adventure…';
@@ -9659,9 +9698,9 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
    return {deck:clone(st?.deck||[]),hand:clone(st?.hand||[]),discard:clone(st?.discard||[])};
  }
  function party(){try{return typeof partyHeroes==='function'?partyHeroes():g?.partyHeroes||[]}catch(_){return g?.partyHeroes||[]}}
- function scan(){if(!g)return null;const cards={};for(const h of party())cards[h]=zones(h);return {abilityCooldowns33621:window.ascMechanicsRules33621?.cooldownSnapshot(g),cards,inventory:clone(g.inventory||{}),equipped:clone(g.equipped||{}),partyQuestItems:clone(g.partyQuestItems||[]),lootDeck:clone(g.lootDeck||[]),lootDiscard:clone(g.lootDiscard||[]),equipmentDecks:clone(g.equipmentDecks||{}),gold:Number(g.gold||0),supplies:Number(g.partySupplies33615||0),reputation:Number(g.reputation||0),factionReputation:clone(g.campaign?.factionReputation3342||{}),xp:clone(g.xp||{}),levels:clone(g.levels||{}),professions:clone(g.professions??g.professionState3250??null),crafting:clone(g.crafting??g.craftingState3250??null)} }
+ function scan(){if(!g)return null;const cards={};for(const h of party())cards[h]=zones(h);return {abilityCooldowns33621:window.ascMechanicsRules33621?.cooldownSnapshot(g),cards,inventory:clone(g.inventory||{}),equipped:clone(g.equipped||{}),equippedInstances1061:window.ascEquipmentInstances1061?.snapshot(g),partyQuestItems:clone(g.partyQuestItems||[]),lootDeck:clone(g.lootDeck||[]),lootDiscard:clone(g.lootDiscard||[]),equipmentDecks:clone(g.equipmentDecks||{}),gold:Number(g.gold||0),supplies:Number(g.partySupplies33615||0),reputation:Number(g.reputation||0),factionReputation:clone(g.campaign?.factionReputation3342||{}),xp:clone(g.xp||{}),levels:clone(g.levels||{}),professions:clone(g.professions??g.professionState3250??null),crafting:clone(g.crafting??g.craftingState3250??null)} }
  function writeZones(h,z){if(!g||!z)return;const d=clone(z.deck||[]),ha=clone(z.hand||[]),di=clone(z.discard||[]);if(h==='Aldric'){g.heroDeck=d;g.heroHand=ha;g.heroDiscard=di;return}if(h==='Lyra'){g.lyraDeck=d;g.lyraHand=ha;g.lyraDiscard=di;return}if(h==='Seraphine'){g.seraphineDeck=d;g.seraphineHand=ha;g.seraphineDiscard=di;return}let st;try{st=typeof runtimeHeroState==='function'?runtimeHeroState(h):g?.heroRuntimeStates?.[h]}catch(_){st=g?.heroRuntimeStates?.[h]}if(st){st.deck=d;st.hand=ha;st.discard=di}}
- function applyResources(r,reason='server'){if(!g||!r)return false;try{if(r.abilityCooldowns33621)window.ascMechanicsRules33621?.applyCooldowns(g,r.abilityCooldowns33621);for(const [h,z] of Object.entries(r.cards||{}))writeZones(h,z);g.inventory=clone(r.inventory||{});g.equipped=clone(r.equipped||{});if(Object.prototype.hasOwnProperty.call(r,'activeMerchant'))g.activeMerchant=clone(r.activeMerchant);if(r.mechanics33621)g.mechanics33621=clone(r.mechanics33621);if(r.extraTurns33621)g.extraTurns33621=clone(r.extraTurns33621);g.partyQuestItems=clone(r.partyQuestItems||[]);g.lootDeck=clone(r.lootDeck||[]);g.lootDiscard=clone(r.lootDiscard||[]);g.equipmentDecks=clone(r.equipmentDecks||{});g.gold=Math.max(0,Number(r.gold||0));g.partySupplies33615=Math.max(0,Number(r.supplies||0));g.reputation=Number(r.reputation||0);g.campaign=g.campaign||{};if(r.factionReputation!==undefined)g.campaign.factionReputation3342=clone(r.factionReputation||{});g.xp=clone(r.xp||{});g.levels=clone(r.levels||{});if(r.professions!==undefined){if(g.professions!==undefined)g.professions=clone(r.professions);else if(g.professionState3250!==undefined)g.professionState3250=clone(r.professions)}if(r.crafting!==undefined){if(g.crafting!==undefined)g.crafting=clone(r.crafting);else if(g.craftingState3250!==undefined)g.craftingState3250=clone(r.crafting)}baseline=JSON.stringify(scan());diag('RESOURCE_STATE_APPLIED_3310',{reason,seq:resourceSeq,gold:g.gold,partyQuestItems:g.partyQuestItems?.length||0});try{renderInventory?.();render?.()}catch(_){}return true}catch(e){diag('RESOURCE_STATE_ERROR_3310',{reason,error:String(e?.stack||e)});return false}}
+ function applyResources(r,reason='server'){if(!g||!r)return false;try{if(r.abilityCooldowns33621)window.ascMechanicsRules33621?.applyCooldowns(g,r.abilityCooldowns33621);for(const [h,z] of Object.entries(r.cards||{}))writeZones(h,z);g.inventory=clone(r.inventory||{});g.equipped=clone(r.equipped||{});window.ascEquipmentInstances1061?.apply(g,r);if(Object.prototype.hasOwnProperty.call(r,'activeMerchant'))g.activeMerchant=clone(r.activeMerchant);if(r.mechanics33621)g.mechanics33621=clone(r.mechanics33621);if(r.extraTurns33621)g.extraTurns33621=clone(r.extraTurns33621);g.partyQuestItems=clone(r.partyQuestItems||[]);g.lootDeck=clone(r.lootDeck||[]);g.lootDiscard=clone(r.lootDiscard||[]);g.equipmentDecks=clone(r.equipmentDecks||{});g.gold=Math.max(0,Number(r.gold||0));g.partySupplies33615=Math.max(0,Number(r.supplies||0));g.reputation=Number(r.reputation||0);g.campaign=g.campaign||{};if(r.factionReputation!==undefined)g.campaign.factionReputation3342=clone(r.factionReputation||{});g.xp=clone(r.xp||{});g.levels=clone(r.levels||{});if(r.professions!==undefined){if(g.professions!==undefined)g.professions=clone(r.professions);else if(g.professionState3250!==undefined)g.professionState3250=clone(r.professions)}if(r.crafting!==undefined){if(g.crafting!==undefined)g.crafting=clone(r.crafting);else if(g.craftingState3250!==undefined)g.craftingState3250=clone(r.crafting)}baseline=JSON.stringify(scan());diag('RESOURCE_STATE_APPLIED_3310',{reason,seq:resourceSeq,gold:g.gold,partyQuestItems:g.partyQuestItems?.length||0});try{renderInventory?.();render?.()}catch(_){}return true}catch(e){diag('RESOURCE_STATE_ERROR_3310',{reason,error:String(e?.stack||e)});return false}}
  function id(){cmd++;return `${mpRoom||'ROOM'}-R${g?.round||0}-${mpRole||'H'}-RESOURCE-${Date.now().toString(36)}-${cmd.toString(36)}`}
  const sendBefore=mpSend;
  function raw(type,data={}){return sendBefore.call(this,type,data)}
@@ -9816,6 +9855,9 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
 <script src="blight-patch-runtime-33624.js"></script>
 
 <script src="phase-sync-runtime-33625.js"></script>
+<script src="masterworks-downtime-capability-1061.js"></script>
+<script src="equipment-instances-1061.js"></script>
+<script src="party-stash-rules-1061.js"></script>
 <script src="quest-transition-rules-33626.js"></script>
 <script src="quest-transition-runtime-33626.js"></script>
 
@@ -9837,6 +9879,17 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
 <script src="first-visit-catalog-v1061.js"></script>
 <script src="first-visit-rules-v1061.js"></script>
 <script src="first-visit-runtime-v1061.js"></script>
+<script src="masterworks-catalog-1061.js"></script>
+<script src="masterworks-downtime-rules-1061.js"></script>
+<script src="masterworks-recon-1061.js"></script>
+<script src="masterworks-research-1061.js"></script>
+<script src="masterworks-salvage-1061.js"></script>
+<script src="masterworks-crafting-1061.js"></script>
+<script src="masterworks-forge-1061.js"></script>
+<script src="masterworks-remembrance-1061.js"></script>
+<script src="masterworks-remembrance-runtime-1061.js"></script>
+<script src="party-stash-allocation-1061.js"></script>
+<script src="party-stash-runtime-1061.js"></script>
 <script src="/encounter-effects-v1070.js?v=1070"></script>
 <script src="/encounter-effects-runtime-v1070.js?v=1070"></script>
 <script src="/battlefield-support-runtime-v1071.js?v=1071"></script>

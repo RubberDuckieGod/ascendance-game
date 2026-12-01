@@ -1,0 +1,366 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
+const os = require('node:os');
+const path = require('node:path');
+const net = require('node:net');
+const {spawn} = require('node:child_process');
+const {once} = require('node:events');
+const {setTimeout: delay} = require('node:timers/promises');
+const WebSocket = require('ws');
+const prep = require('../public/masterworks-downtime-rules-1061.js');
+const salvage = require('../public/masterworks-salvage-1061.js');
+const legacy = require('../public/downtime-rules-33622.js');
+const encounterDeck = require('../public/encounter-deck-rules-33624.js');
+
+const room = 'MASTERWORKS-PREPARATION';
+const epoch = 4;
+const item = (id, qty) => ({key: `loot:${id}`, kind: 'loot', id, qty});
+const outcome = {quest: 'Q025', day: 12, outcome: 'Completed'};
+const completed = {questStatus: {Q025: 'Completed'}, history: [outcome], lastQuestOutcome: outcome};
+
+function fixture() {
+ return {
+  partyHeroes: ['Aldric', 'Lyra'], activeHero: 'Aldric', round: 4, phase: 'Hero Phase',
+  hp: 14, actions: 0, hero: {x: 0, y: 0}, lyra: {hp: 8, maxHp: 8, actions: 0, x: 1, y: 0},
+  heroDeck: [], heroHand: [], heroDiscard: [], lyraDeck: [], lyraHand: [], lyraDiscard: [],
+  inventory: {Aldric: [], Lyra: [item('LT031', 1)]}, equipped: {Aldric: {Accessory: []}, Lyra: {Accessory: []}},
+  partyQuestItems: [], lootDeck: ['LT031', 'LT034', 'LT031'], lootDiscard: [], equipmentDecks: {},
+  searchDeck: [], encDeck: [], pool: [], gold: 60, reputation: 0, xp: {Aldric: 230, Lyra: 210},
+  partyLore1058: 3, questTransitionAuthority33626: {epoch},
+  tiles: {
+   '0,0': {id: 'L088', name: 'Ironhaven', enemies: [], edges: {E: true}},
+   '1,0': {id: 'L094', name: 'Stonegate Pass', enemies: [], edges: {W: true}},
+  },
+  campaign: {
+   ...structuredClone(completed), instanceId32537: 'prep-ironspine', activeEvent: 'WE009',
+   currentQuest: 'Q025', day: 13, downtime: true, masterworksDowntime1061: true, masterworksDowntimeAuthority1061: 'prep-ironspine',
+   serviceAccess: {L088: true, L094: true}, professionMastery3280: {Blacksmithing: 4},
+  },
+ };
+}
+
+async function reservePort() {
+ const listener = net.createServer();
+ listener.listen(0, '127.0.0.1');
+ await once(listener, 'listening');
+ const {port} = listener.address();
+ await new Promise((resolve, reject) => listener.close(error => error ? reject(error) : resolve()));
+ return port;
+}
+
+async function stopHost(child) {
+ if (!child || child.exitCode !== null || child.signalCode) return;
+ const ended = once(child, 'exit');
+ child.kill('SIGTERM');
+ await ended;
+}
+
+async function startHost(dir, port) {
+ const child = spawn(process.execPath, ['server.js'], {
+  cwd: path.resolve(__dirname, '..'),
+  env: {...process.env, PORT: String(port), ASCENDANCE_DATA_DIR: dir},
+  stdio: ['ignore', 'pipe', 'pipe'],
+ });
+ let output = '';
+ for (const stream of [child.stdout, child.stderr]) stream.on('data', data => {output = (output + data).slice(-5000);});
+ for (let attempt = 0; attempt < 120; attempt++) {
+  if (child.exitCode !== null) break;
+  try {
+   if ((await fetch(`http://127.0.0.1:${port}/health`)).ok) return child;
+  } catch (_) {}
+  await delay(35);
+ }
+ await stopHost(child);
+ throw Error(`Isolated room did not start. ${output}`);
+}
+
+async function connect(port, hero, rejoinToken3321) {
+ const socket = new WebSocket(`ws://127.0.0.1:${port}/ws`);
+ const packets = [];
+ socket.on('message', raw => packets.push(JSON.parse(String(raw))));
+ await once(socket, 'open');
+ const send = (type, data) => {
+  const at = packets.length;
+  socket.send(JSON.stringify({room, type, from: hero, data}));
+  return at;
+ };
+ const wait = async (at, match) => {
+  for (let attempt = 0; attempt < 200; attempt++) {
+   const packet = packets.slice(at).find(match);
+   if (packet) return packet;
+   await delay(15);
+  }
+  throw Error(`Missing reply after ${packets.slice(at).map(packet => packet.type).join(', ')}`);
+ };
+ const state = () => wait(send('REQUEST_STATE', {}), packet => packet.type === 'ROOM_STATE');
+ const command = data => wait(send('DOWNTIME_COMMAND', {op: 'PREPARATION', hero, questEpoch33626: epoch, ...data}), packet =>
+  ['DOWNTIME_COMMAND_ACK', 'DOWNTIME_COMMAND_REJECTED'].includes(packet.type) && packet.data.id === data.id);
+ try {
+  const at = send('JOIN', {rejoinToken3321});
+  await wait(at, packet => packet.type === 'ROOM_STATE');
+  const credential = await wait(at, packet => packet.type === 'REJOIN_CREDENTIAL');
+  return {socket, send, wait, state, command, token: credential.data.token};
+ } catch (error) {
+  socket.terminate();
+  throw error;
+ }
+}
+
+test('typed Gathering is durable, respects the connected Hero, and retries an unwritable save without changing stock', {timeout: 20000}, async () => {
+ const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'ascendance-masterworks-prep-'));
+ const players = [];
+ let host;
+ try {
+  const port = await reservePort(), game = fixture(), saveFile = path.join(dir, `${room}.json`);
+  game.inventory.Aldric = [{key:'equipment:EQ004',kind:'equipment',id:'EQ004',qty:1}];
+  game.equipmentDecks.Uncommon = ['EQ015'];
+  game.lootDeck.push('LT039');
+  await fs.writeFile(saveFile, JSON.stringify({state: {game, adventureStarted32723: true}}));
+  host = await startHost(dir, port);
+  const aldric = await connect(port, 'Aldric'), lyra = await connect(port, 'Lyra');
+  players.push(aldric, lyra);
+  const baseline = await lyra.state();
+  const token = prep.token(baseline.data.game);
+  const gather = {id: 'gather-durable', type: 'DT05', token, sourceId: 'GS06', materialId: 'LT031', quantity: 2};
+  assert.match((await aldric.command({...gather, hero: 'Lyra'})).data.reason, /own connected Hero/);
+  assert.match((await lyra.command({...gather, token:'stale'})).data.reason, /Downtime has changed/);
+  assert.match((await lyra.command({...gather, op: 'ACTIVITY', type: 'Gather', profession: 'Blacksmithing', token: legacy.token(game)})).data.reason, /mapped source/);
+
+  const blockedWrite = saveFile + '.tmp';
+  await fs.mkdir(blockedWrite);
+  assert.match((await lyra.command(gather)).data.reason, /could not be saved/);
+  const rejected = await lyra.state();
+  assert.equal(rejected.revision, baseline.revision);
+  assert.deepEqual(rejected.data.game.lootDeck, baseline.data.game.lootDeck);
+  assert.deepEqual(rejected.data.game.inventory, baseline.data.game.inventory);
+  assert.deepEqual(prep.state(rejected.data.game).receipts, []);
+  assert.equal(rejected.data.game.downtimeAuthority33622?.commands?.[gather.id], undefined);
+  await fs.rmdir(blockedWrite);
+
+  const result = await lyra.command(gather);
+  assert.equal(result.type, 'DOWNTIME_COMMAND_ACK', result.data.reason);
+  assert.deepEqual(result.data.downtime.preparation, {token, receipts: [result.data.result.receipt]});
+  const peer = await aldric.wait(0, packet => packet.type === 'STATE' && packet.revision === result.revision);
+  assert.deepEqual(peer.data.game.lootDeck, ['LT034', 'LT039']);
+  assert.deepEqual(peer.data.game.inventory.Lyra, [item('LT031', 3)]);
+  assert.equal(peer.data.game.partyLore1058, game.partyLore1058);
+  assert.equal(peer.data.game.gold, game.gold);
+  assert.equal((await lyra.command(gather)).data.duplicate, true);
+  assert.match((await lyra.command({...gather, quantity: 1})).data.reason, /already used/);
+  assert.match((await aldric.command({...gather, id: 'gather-twice'})).data.reason, /party already completed/);
+  const fresh = await aldric.state(), fake = structuredClone(fresh.data);
+  fake.game.campaign.history.push({...game.campaign.lastQuestOutcome, day: 13});
+  const rejectedPatch = await aldric.wait(aldric.send('GAME_PATCH_3322', {baseRevision: fresh.revision, questEpoch33626: epoch, state: fake}),
+   packet => packet.type === 'GAME_PATCH_REJECTED_3322');
+  assert.match(rejectedPatch.data.reason, /previous Quest attempt/);
+
+  const forgedSite = structuredClone(fresh.data);
+  forgedSite.game.campaign.serviceAccess.L002 = true;
+  delete forgedSite.game.campaign[prep.preparationKey];
+  const patch = await aldric.wait(aldric.send('GAME_PATCH_3322', {baseRevision: fresh.revision, questEpoch33626: epoch, state: forgedSite}),
+   packet => packet.type === 'STATE' || packet.type === 'GAME_PATCH_REJECTED_3322');
+  assert.equal(patch.type, 'STATE', patch.data?.reason);
+  assert.deepEqual(prep.state(patch.data.game), result.data.downtime.preparation);
+  assert.deepEqual(patch.data.game.campaign.serviceAccess, game.campaign.serviceAccess);
+
+  const rawSalvage = {id:'salvage-after-visit',type:'DT09',token};
+  assert.match((await lyra.command({...rawSalvage,itemRef:'unneeded'})).data.reason, /Hero already completed/);
+  const [choice] = salvage.options(patch.data.game, 'Aldric');
+  const incomingSalvage = {...rawSalvage,itemRef:choice.itemRef};
+  const salvaged = await aldric.command(incomingSalvage);
+  assert.equal(salvaged.type, 'DOWNTIME_COMMAND_ACK', salvaged.data.reason);
+  const prepared = {token,receipts:[result.data.result.receipt,salvaged.data.result.receipt]};
+  assert.deepEqual(salvaged.data.downtime.preparation, prepared);
+
+  for (const player of players) player.socket.terminate();
+  await stopHost(host);
+  host = await startHost(dir, port);
+  const rejoined = await connect(port, 'Lyra', lyra.token); players.push(rejoined);
+  const loaded = (await rejoined.state()).data.game;
+  assert.deepEqual(prep.state(loaded), prepared);
+  assert.deepEqual(loaded.lootDeck, ['LT034']);
+  assert.deepEqual(loaded.inventory.Aldric, [item('LT039', 1)]);
+  assert.deepEqual(loaded.inventory.Lyra, [item('LT031', 3)]);
+  assert.deepEqual(loaded.equipmentDecks.Uncommon, ['EQ015','EQ004']);
+  assert.equal((await rejoined.command(gather)).data.duplicate, true);
+ } finally {
+  for (const player of players) player.socket.terminate();
+  await stopHost(host);
+  await fs.rm(dir, {recursive: true, force: true});
+ }
+});
+
+test('typed Research spends one Lore on the authored blueprint and saves its preparation exactly once', {timeout: 20000}, async () => {
+ const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'ascendance-masterworks-research-'));
+ const players = [];
+ let host;
+ try {
+  const port = await reservePort(), game = fixture(), file = path.join(dir, `${room}.json`);
+  game.campaign.knownBlueprints = [];
+  await fs.writeFile(file, JSON.stringify({state: {game, adventureStarted32723: true}}));
+  host = await startHost(dir, port);
+  const aldric = await connect(port, 'Aldric'), lyra = await connect(port, 'Lyra');
+  players.push(aldric, lyra);
+  const initial = await aldric.state(), token = prep.token(initial.data.game);
+  const research = {id: 'research-chrono', type: 'DT04', token, blueprintId: 'BP-XR018'};
+  assert.match((await lyra.command({...research, hero: 'Aldric'})).data.reason, /own connected Hero/);
+  assert.match((await lyra.command(research)).data.reason, /unavailable at the current hub/);
+  assert.match((await aldric.command({...research, token: 'stale'})).data.reason, /Downtime has changed/);
+  assert.match((await aldric.command({...research, blueprintId: 'BP-UNKNOWN'})).data.reason, /authored Masterworks blueprint/);
+  assert.match((await aldric.command({...research, op: 'ACTIVITY', type: 'Research', token: legacy.token(game)})).data.reason, /authored hub blueprint/);
+
+  const blockedWrite = file + '.tmp';
+  await fs.mkdir(blockedWrite);
+  assert.match((await aldric.command(research)).data.reason, /could not be saved/);
+  const rolledBack = await aldric.state();
+  assert.equal(rolledBack.revision, initial.revision);
+  assert.deepEqual(rolledBack.data.game.campaign.knownBlueprints, []);
+  assert.equal(rolledBack.data.game.partyLore1058, 3);
+  assert.deepEqual(prep.state(rolledBack.data.game).receipts, []);
+  await fs.rmdir(blockedWrite);
+
+  const accepted = await aldric.command(research);
+  assert.equal(accepted.type, 'DOWNTIME_COMMAND_ACK', accepted.data.reason);
+  const outcome = {blueprintId: 'BP-XR018', recipeId: 'XR018', loreSpent: 1};
+  assert.deepEqual(accepted.data.result, outcome);
+  const receipt = {hero: 'Aldric', activity: 'DT04', details: outcome};
+  assert.deepEqual(accepted.data.downtime.preparation, {token, receipts: [receipt]});
+  const synced = await lyra.wait(0, packet => packet.type === 'STATE' && packet.revision === accepted.revision);
+  assert.deepEqual(synced.data.game.campaign.knownBlueprints, ['BP-XR018']);
+  assert.equal(synced.data.game.partyLore1058, 2);
+  assert.deepEqual(synced.data.game.inventory, game.inventory);
+  assert.equal(synced.data.game.gold, game.gold);
+  assert.equal((await aldric.command(research)).data.duplicate, true);
+  assert.match((await aldric.command({...research, blueprintId: 'BP-XR017'})).data.reason, /already used/);
+  assert.match((await lyra.command({...research, id: 'second-research'})).data.reason, /party already completed/);
+
+  const fresh = await aldric.state(), tampered = structuredClone(fresh.data);
+  tampered.game.campaign.knownBlueprints = ['BP-XR001'];
+  tampered.game.partyLore1058 = 99;
+  const patch = await aldric.wait(aldric.send('GAME_PATCH_3322', {baseRevision: fresh.revision, questEpoch33626: epoch, state: tampered}),
+   packet => packet.type === 'STATE' || packet.type === 'GAME_PATCH_REJECTED_3322');
+  assert.equal(patch.type, 'STATE', patch.data?.reason);
+  assert.deepEqual(patch.data.game.campaign.knownBlueprints, ['BP-XR018']);
+  assert.equal(patch.data.game.partyLore1058, 2);
+
+  for (const player of players) player.socket.terminate();
+  await stopHost(host);
+  host = await startHost(dir, port);
+  const rejoined = await connect(port, 'Aldric', aldric.token); players.push(rejoined);
+  const persisted = (await rejoined.state()).data.game;
+  assert.deepEqual(persisted.campaign.knownBlueprints, ['BP-XR018']);
+  assert.equal(persisted.partyLore1058, 2);
+  assert.deepEqual(prep.state(persisted), {token, receipts: [receipt]});
+  assert.equal((await rejoined.command(research)).data.duplicate, true);
+ } finally {
+  for (const player of players) player.socket.terminate();
+  await stopHost(host);
+  await fs.rm(dir, {recursive: true, force: true});
+ }
+});
+
+test('an actual room Apothecary Introduction authorizes shared GS08 Gathering without a purchase', {timeout: 20000}, async () => {
+ const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'ascendance-apothecary-gather-'));
+ const players = [];
+ let host;
+ try {
+  const port = await reservePort(), game = fixture(), saveFile = path.join(dir, `${room}.json`);
+  const outcome = {quest: 'Q038', day: 3, outcome: 'Completed'};
+  Object.assign(game.campaign, {instanceId32537: 'prep-apothecary', masterworksDowntimeAuthority1061: 'prep-apothecary', currentQuest: 'Q038', activeEvent: 'WE013', day: 4,
+   questStatus: {Q038: 'Completed'}, history: [outcome], lastQuestOutcome: outcome});
+  delete game.campaign.serviceAccess;
+  game.tiles['0,0'] = {id: 'L127', name: 'Lantern Apothecary', enemies: [], revealed: true, edges: {E: true}};
+  game.tiles['1,0'] = {id: 'L132', name: 'Briar Gate', enemies: [], revealed: true, edges: {W: true}};
+  game.lootDeck = ['LT005', 'LT055', 'LT056', 'LT055'];
+  await fs.writeFile(saveFile, JSON.stringify({state: {game, adventureStarted32723: true}}));
+  host = await startHost(dir, port);
+  const aldric = await connect(port, 'Aldric');
+  players.push(aldric);
+  const lyra = await connect(port, 'Lyra');
+  players.push(lyra);
+  const gather = {id: 'gather-herbs', token: prep.token(game), type: 'DT05', sourceId: 'GS08', materialId: 'LT055', quantity: 2};
+  assert.match((await lyra.command({...gather, id: 'before-introduction'})).data.reason, /source is unavailable/);
+
+  const at = aldric.send('MECHANICS_COMMAND', {id: 'introduce-apothecary', hero: 'Aldric', questEpoch33626: epoch, round: game.round,
+   op: 'FIRST_VISIT_FEATURE_1061', feature: 'L127', action: 'decline'});
+  const introduction = await aldric.wait(at, packet => ['MECHANICS_COMMAND_ACK', 'MECHANICS_COMMAND_REJECTED'].includes(packet.type) &&
+   packet.data.id === 'introduce-apothecary');
+  assert.equal(introduction.type, 'MECHANICS_COMMAND_ACK', introduction.data.reason);
+  assert.deepEqual(introduction.data.result, {resolved: true, declined: true, patchChanged: true});
+  const result = await lyra.command(gather);
+  assert.equal(result.type, 'DOWNTIME_COMMAND_ACK', result.data.reason);
+  const state = await aldric.wait(at, packet => packet.type === 'STATE' && packet.revision === result.revision);
+  assert.deepEqual(state.data.game.lootDeck, ['LT005', 'LT056']);
+  assert.deepEqual(state.data.game.inventory.Lyra, [...game.inventory.Lyra, item('LT055', 2)]);
+  assert.equal(state.data.game.gold, game.gold);
+  assert.deepEqual(prep.state(state.data.game).receipts, [{hero: 'Lyra', activity: 'DT05', details: {
+   sourceId: 'GS08', materialId: 'LT055', quantity: 2,
+  }}]);
+  const saved = JSON.parse(await fs.readFile(saveFile, 'utf8')).state.game;
+  assert.equal(saved.firstVisitCampaign1063.used.L127.declined, true);
+  assert.deepEqual(saved.inventory, state.data.game.inventory);
+  assert.equal((await lyra.command(gather)).data.duplicate, true);
+ } finally {
+  for (const player of players) player.socket.terminate();
+  await stopHost(host);
+  await fs.rm(dir, {recursive: true, force: true});
+ }
+});
+
+test('normal Stonegate Pass entry and Retreat authorize finite Gathering for the Hero at the visited site', {timeout: 20000}, async () => {
+ const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'ascendance-stonegate-gather-'));
+ const players = [];
+ let host;
+ try {
+  const port = await reservePort(), game = fixture(), saveFile = path.join(dir, `${room}.json`);
+  Object.assign(game.campaign, {instanceId32537: 'prep-stonegate', masterworksDowntimeAuthority1061: 'prep-stonegate', day: 1, downtime: false, history: [], questStatus: {Q025: 'Available'}});
+  delete game.campaign.lastQuestOutcome;
+  delete game.campaign.serviceAccess;
+  Object.assign(game.tiles['1,0'], {revealed: true, visited: false});
+  game.encDeck = [encounterDeck.catalog(game).find(card => card.id === 'EN050')];
+  game.forceNextEncounterSeverity320 = 1;
+  await fs.writeFile(saveFile, JSON.stringify({state: {game, adventureStarted32723: true}}));
+  host = await startHost(dir, port);
+  const aldric = await connect(port, 'Aldric'); players.push(aldric);
+  const lyra = await connect(port, 'Lyra'); players.push(lyra);
+  const turn = {hero: 'Lyra', questEpoch33626: epoch, round: game.round};
+  const send = (type, id, data) => lyra.wait(lyra.send(type, {id, ...turn, ...data}), packet =>
+   [type + '_ACK', type + '_REJECTED'].includes(packet.type) && packet.data.id === id);
+  const claimed = await send('TURN_COMMAND', 'claim-stonegate', {op: 'CLAIM_TURN'});
+  assert.equal(claimed.type, 'TURN_COMMAND_ACK', claimed.data.reason);
+  const drawn = await send('EXPLORATION_COMMAND', 'draw-stonegate', {op: 'ENCOUNTER_DRAW', source: 'First Visit',
+   origin: {x: 1, y: 0, hero: 'Lyra', firstVisitTileKey: '1,0'}});
+  assert.equal(drawn.type, 'EXPLORATION_COMMAND_ACK', drawn.data.reason);
+  const resolved = await send('EXPLORATION_COMMAND', 'resolve-stonegate', {op: 'ENCOUNTER_RESOLVE'});
+  assert.equal(resolved.type, 'EXPLORATION_COMMAND_ACK', resolved.data.reason);
+  const visited = await lyra.state();
+  assert.equal(visited.data.game.tiles['1,0'].visited, true);
+  assert.equal(visited.data.game.campaign.serviceAccess, undefined);
+  assert.deepEqual(prep.gatherOptions(visited.data.game, 'Lyra'), []);
+
+  const at = lyra.send('QUEST_RETREAT_1061', {id: 'retreat-stonegate', campaignId: game.campaign.instanceId32537,
+   baseRevision: visited.revision, event: 'WE009', quest: 'Q025', day: 1, questEpoch33626: epoch});
+  const retreat = await lyra.wait(at, packet => ['QUEST_RETREAT_1061_ACK', 'QUEST_RETREAT_1061_REJECTED'].includes(packet.type));
+  assert.equal(retreat.type, 'QUEST_RETREAT_1061_ACK', retreat.data.reason);
+  const closed = await aldric.wait(0, packet => packet.type === 'STATE' && packet.revision === retreat.revision);
+  const token = prep.token(closed.data.game);
+  const choice = {id: 'gather-stonegate', token, type: 'DT05', sourceId: 'GS06', materialId: 'LT031', quantity: 2};
+  assert.match((await aldric.command({...choice, id: 'gather-from-ironhaven'})).data.reason, /source is unavailable/);
+  const gathered = await lyra.command(choice);
+  assert.equal(gathered.type, 'DOWNTIME_COMMAND_ACK', gathered.data.reason);
+  const committed = await aldric.wait(0, packet => packet.type === 'STATE' && packet.revision === gathered.revision);
+  assert.deepEqual(committed.data.game.lootDeck, ['LT034']);
+  assert.deepEqual(committed.data.game.inventory.Lyra, [item('LT031', 3)]);
+  assert.equal(committed.data.game.gold, closed.data.game.gold);
+  assert.deepEqual(prep.state(committed.data.game).receipts, [{hero: 'Lyra', activity: 'DT05', details: {
+   sourceId: 'GS06', materialId: 'LT031', quantity: 2,
+  }}]);
+  assert.equal((await lyra.command(choice)).data.duplicate, true);
+ } finally {
+  for (const player of players) player.socket.terminate();
+  await stopHost(host);
+  await fs.rm(dir, {recursive: true, force: true});
+ }
+});

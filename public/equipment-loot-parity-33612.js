@@ -162,7 +162,22 @@ function installConsumables(){
 function installMovementAndStats(){
  if(typeof globalThis.equipmentRange==='function'){const old=globalThis.equipmentRange;globalThis.equipmentRange=function(h){let n=Number(old.apply(this,arguments)||0);if(eq(h,'EQ029'))n=Math.max(n,1);if(eq(h,'EQ052'))n+=1;return n}}
  if(typeof globalThis.equipmentAttack==='function'){const old=globalThis.equipmentAttack;globalThis.equipmentAttack=function(h){let n=Number(old.apply(this,arguments)||0);if(eq(h,'EQ052'))n+=1;for(const ally of (globalThis.partyHeroes?.()||[])){if(ally!==h&&!globalThis.heroDefeated?.(ally)&&sameLoc(h,ally)&&eq(ally,'EQ036')&&!es(ally).exhausted)n+=1}return n}}
- if(typeof globalThis.equipmentArmor==='function'){const old=globalThis.equipmentArmor;globalThis.equipmentArmor=function(h){let n=Number(old.apply(this,arguments)||0),t=curTile(h);if(eq(h,'EQ110'))n+=1;if(eq(h,'EQ089')&&isConsecratedTile(h))n+=1;if(eq(h,'EQ093')&&sameLocEnemyCount(h)>=2)n+=1;if(eq(h,'EQ096')&&isArcaneTile(h))n+=1;if(es(h).flowingArmorUntilRound>=Number(G()?.round||0))n+=1;for(const ally of (globalThis.partyHeroes?.()||[])){if(ally!==h&&!globalThis.heroDefeated?.(ally)&&sameLoc(h,ally)&&eq(ally,'EQ026')&&!es(ally).exhausted)n+=1}return n}}
+ if(typeof globalThis.equipmentArmor==='function'){
+  const old=globalThis.equipmentArmor;
+  globalThis.equipmentArmor=function(h){
+   let armor=Number(old.apply(this,arguments)||0);
+   armor+=globalThis.ascEquipmentInstances1061?.eternalSteelArmor(G(),h)||0;
+   if(eq(h,'EQ110'))armor++;
+   if(eq(h,'EQ089')&&isConsecratedTile(h))armor++;
+   if(eq(h,'EQ093')&&sameLocEnemyCount(h)>=2)armor++;
+   if(eq(h,'EQ096')&&isArcaneTile(h))armor++;
+   if(es(h).flowingArmorUntilRound>=Number(G()?.round||0))armor++;
+   for(const ally of globalThis.partyHeroes?.()||[]){
+    if(ally!==h&&!globalThis.heroDefeated?.(ally)&&sameLoc(h,ally)&&eq(ally,'EQ026')&&!es(ally).exhausted)armor++;
+   }
+   return armor;
+  };
+ }
  if(typeof globalThis.enterHeroLocation==='function'){const old=globalThis.enterHeroLocation;globalThis.enterHeroLocation=function(h,x,y,label='Move'){let forced=/push|pull|forced|knock/i.test(String(label));if(forced&&(eq(h,'EQ027')||eq(h,'EQ079')||eq(h,'EQ093'))){logx(`${globalThis.equipmentById?.(G()?.equipped?.[h]?.Weapon)?.name||globalThis.equipmentById?.(G()?.equipped?.[h]?.Armor)?.name||'Equipment'}: ${globalThis.heroDisplayName?.(h)||h} cannot be Pushed/Pulled/Knocked Down.`);return false}let before=pos(h),r=old.apply(this,arguments),after=pos(h);if(before.x!==after.x||before.y!==after.y){let s=es(h);if(s.moveRound!==G().round){s.moveRound=G().round;s.moveCount=0}s.moveCount=(s.moveCount||0)+1;if(eq(h,'EQ143'))s.tempoRound=G().round;if(eq(h,'EQ107')&&(globalThis.livingEnemies?.(curTile(h))||[]).length)s.vanguardRound=G().round;if(eq(h,'EQ105')&&isConsecratedTile(h)&&markOnce(h,'eq105','round'))heal(h,1,'Consecrated Rosary')}return r}}
  if(typeof globalThis.addHeroCondition==='function'){const old=globalThis.addHeroCondition;globalThis.addHeroCondition=function(h,n){if(eq(h,'EQ109')&&String(n)==='Weakened'){logx(`Crown of Resolve — Unbroken: ${globalThis.heroDisplayName?.(h)||h} is immune to Weakened.`);return}return old.apply(this,arguments)}}
 }
