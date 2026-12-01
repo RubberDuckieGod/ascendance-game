@@ -65,7 +65,8 @@ function display(location){
    ['Source',piece.source],['Creator',piece.owner],
    ['Definition',/^(?:E|EN|H|L|LT|Q|SE)\d{3}/.test(piece.definition)?piece.definition:undefined],
    ['Health',piece.hp==null?undefined:piece.maxHp==null?piece.hp:`${piece.hp}/${piece.maxHp}`],
-   ['Armor',piece.armor],['Charges',piece.charges],['Supply',piece.supply],
+   ['Armor',piece.armor],['Attack',piece.attack],['Move',piece.move],['Charges',piece.charges],['Supply',piece.supply],
+   ['Progress',piece.progress],['Targets',piece.targets],['Removal',piece.removal],
    ['Applied',piece.createdRound==null?undefined:`Round ${piece.createdRound}`],['Duration',piece.duration],
   ];
   const details=element('dl');

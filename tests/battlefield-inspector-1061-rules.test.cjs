@@ -145,3 +145,80 @@ test('show actual revealed objective counters and independent live Chain Locks',
  }};
  assert.deepEqual(R.location(g,'1,0').pieces.map(p=>[p.id,p.hp,p.maxHp]),[['quest:Q030:L109#0',1,2],['quest:Q030:L109#1',2,2]]);
 });
+
+test('legacy field sources appear once with their exact live quantities and verification boundaries',()=>{
+ const g=board(),tile=g.tiles['0,0'];
+ assert.equal(R.project(null).size,0);
+ tile.miraTrap=null;
+ assert.deepEqual(R.location(g,'0,0').pieces,[]);
+ tile.miraTrap=2;
+ tile.vineTerrain32526={owner:'Thorne',triggered:{}};
+ g.heroCreatedPieces3294=[{id:'shadow-trap',type:'trap',locationKey:'0,0'},{id:'shadow-vine',type:'vine',locationKey:'0,0'}];
+ const entries=R.location(g,'0,0').pieces;
+ assert.deepEqual(entries.map(row=>[row.name,row.quantity]),[['Mechanical Trap',2],['Vine Terrain',1]]);
+ assert.match(entries[0].rules,/Printed rule:.+2 damage/);
+ assert.match(entries[0].note,/trigger has not been verified/);
+ assert.match(entries[1].rules,/first time each Enemy enters/);
+ tile.vineTerrain32526=true;tile.worldroot3362=true;
+ assert.deepEqual(R.location(g,'0,0').pieces.map(row=>row.name),['Mechanical Trap','Worldroot']);
+ delete tile.miraTrap;delete tile.worldroot3362;delete tile.vineTerrain32526;
+ assert.deepEqual(R.location(g,'0,0').pieces,[]);
+});
+
+test('native campaign route flags do not repeat public Enemy pieces or reveal private mirrors',()=>{
+ const g=board('Q052'),tile=g.tiles['0,0'];
+ g.campaign.activeEvent='WE018';tile.c56Flood=true;
+ assert.deepEqual(R.location(g,'0,0').pieces.map(row=>row.name),['Flood Marker']);
+ const store=World.state(g);
+ const flood={id:'enemy-flood',kind:'Flood',key:'0,0',sourceId:'E102',visibility:'private'};
+ store.pieces.push(flood);
+ tile.enemyFlood1074=true;tile.enemyMarkerNative1074={Flood:false};
+ assert.deepEqual(R.location(g,'0,0').pieces,[]);
+ flood.visibility='public';
+ assert.deepEqual(R.location(g,'0,0').pieces.map(row=>row.id),['enemy:enemy-flood']);
+ tile.enemyMarkerNative1074.Flood=true;
+ assert.deepEqual(R.location(g,'0,0').pieces.map(row=>row.id),['enemy:enemy-flood','route:Flood:0,0']);
+});
+
+test('inspect live late-Quest structures, aggregate Crown Wards and unknown public objective sources',()=>{
+ const g=board('Q031'),tile=g.tiles['0,0'];
+ tile.id='L110';
+ g.campaign.c34Quest={id:'Q031',flags:{lineProgress:{L110:1}},objectives:{
+  'L110#0':{loc:'L110',hp:1,max:2},
+  'L110#x':{loc:'L110',hp:2,visibility:'owner'},
+ }};
+ assert.deepEqual(R.location(g,'0,0').pieces.map(row=>[row.name,row.hp,row.maxHp,row.armor,row.progress]),[['Assembly Line',1,2,0,1]]);
+ g.campaign.currentQuest='Q024';tile.id='L087';
+ g.campaign.genericQuest={id:'Q024',counters:{wards:2,wardHp:3}};
+ const [wards]=R.location(g,'0,0').pieces;
+ assert.deepEqual([wards.name,wards.quantity,wards.hp,wards.armor],['Crown Ward',2,3,0]);
+ assert.match(wards.note,/combined Ward total/);
+ g.campaign.currentQuest='Q059';
+ g.campaign.c56Quest={id:'Q059',objectives:{visible:{loc:'L087',name:'Actual structure',hp:4},unseen:{loc:'L001',ownerOnly:true}}};
+ const [unknown]=R.location(g,'0,0').pieces;
+ assert.equal(unknown.name,'Actual structure');
+ assert.equal(unknown.source,'Q059');
+ assert.match(unknown.note,/not been verified/);
+ assert.deepEqual(R.location(g,'1,0').pieces,[]);
+ g.campaign.c56Quest.resolved=true;
+ assert.deepEqual(R.location(g,'0,0').pieces,[]);
+});
+
+test('SE053 appears only on the living Hero with the actual visible Condition',()=>{
+ const g=board(),tile=g.tiles['0,0'];
+ g.partyHeroes=['Aldric','Lyra'];g.hero={x:0,y:0};g.hp=12;g.lyra={x:0,y:0,hp:8,conditions:[{name:'Consecrated',hidden:true}]};
+ tile.consecratedAuthority33627={active:true,id:'consecration',owner:'Elara'};
+ assert.deepEqual(R.location(g,'0,0').pieces.map(row=>row.name),['Consecrated Ground']);
+ g.conditions=[{name:'Consecrated',source:'L063'}];
+ Status.recordApplication(g,'Consecrated',{round:3});
+ const before=structuredClone(g),[condition,ground]=R.location(g,'0,0').pieces;
+ assert.deepEqual(g,before);
+ assert.deepEqual([condition.definition,condition.source,condition.targets,condition.createdRound],['SE053','L063','Aldric',3]);
+ assert.match(condition.rules,/Cannot gain Cursed or Hexed/i);
+ assert.match(condition.removal,/Leave source/);
+ assert.match(ground.rules,/recover 1 additional Health/);
+ g.hero.x=1;
+ assert.deepEqual(R.location(g,'1,0').pieces.map(row=>row.id),['status:SE053:Aldric']);
+ Status.remove(g,'Consecrated');
+ assert.deepEqual(R.location(g,'1,0').pieces,[]);
+});

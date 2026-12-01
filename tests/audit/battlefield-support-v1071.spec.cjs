@@ -44,7 +44,16 @@ async function read(page){return page.evaluate(()=>({round:g.round,hp:g.hp,mordr
 for(const multi of [false,true])test((multi?'Two clients':'Solo')+': Unyielding Stand gives exact allied Armor and does not double count',async({browser})=>{
  const r=await setup(browser,'stand',multi);try{const a=r.pages[0],before=await a.evaluate(()=>({aldric:aldricArmor(),mira:extraArmor('Mira'),miraParty:heroArmorValue('Mira'),actions:heroActionCount('Aldric')}));
  const result=await a.evaluate(()=>playHandCard(g.heroHand.find(c=>c.id==='H001-011')));expect(result?.error).toBeFalsy();
- for(const p of r.pages)await expect.poll(()=>p.evaluate(()=>({aldric:aldricArmor(),mira:extraArmor('Mira'),miraParty:heroArmorValue('Mira'),actions:heroActionCount('Aldric'),discard:g.heroDiscard.filter(c=>c.id==='H001-011').length,status:heroStatuses('Mira').some(s=>s.includes('Unyielding Stand'))}))).toEqual({aldric:before.aldric+2,mira:before.mira+1,miraParty:before.miraParty+1,actions:before.actions-2,discard:1,status:true});
+ for(const p of r.pages){
+  await expect.poll(()=>p.evaluate(()=>({aldric:aldricArmor(),mira:extraArmor('Mira'),miraParty:heroArmorValue('Mira'),actions:heroActionCount('Aldric'),discard:g.heroDiscard.filter(c=>c.id==='H001-011').length,status:heroStatuses('Mira').some(s=>s.includes('Unyielding Stand'))}))).toEqual({aldric:before.aldric+2,mira:before.mira+1,miraParty:before.miraParty+1,actions:before.actions-2,discard:1,status:true});
+  const marker=p.locator('#board .tile[data-key="0,0"]').getByRole('button',{name:'Inspect 1 battlefield effect at Support origin'});
+  await marker.click();
+  const inspector=p.getByRole('dialog',{name:'Battlefield · Support origin'});
+  await expect(inspector.getByRole('heading',{name:'Unyielding Stand'})).toBeVisible();
+  await expect(inspector).toContainText('Until the start of Aldric’s next turn');
+  await expect(inspector).toContainText('Aldric and allied Heroes sharing his Location');
+  await inspector.getByRole('button',{name:'Close'}).click();
+ }
  if(multi){await finish(a,'Aldric');const b=r.pages[1];await b.evaluate(()=>ascRoomTurn33618.claim());await b.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Mira');await b.evaluate(()=>runtimeHeroMove(1,0));for(const p of r.pages)await expect.poll(()=>p.evaluate(()=>({x:runtimeHeroState('Mira').x,armor:extraArmor('Mira')}))).toEqual({x:1,armor:before.mira})}
  }finally{await r.close()}
 });
