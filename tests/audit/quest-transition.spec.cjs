@@ -123,6 +123,112 @@ test('Quest transition: Q020 opens the authored Royal Tomb in solo and a shared 
  }finally{await soloContext.close();await connected.close()}
 });
 
+function prepareVeiledSanctum(){
+ const c=g.campaign,solo=g.partyHeroes.length===1;
+ const city={event:'WE008',quest:'Q022',day:1,outcome:'Completed'};
+ const descent={event:'WE008',quest:'Q023',day:2,outcome:'Completed'};
+ Object.assign(c,{instanceId32537:'veiled-sanctum-native',masterworksDowntime1061:true,masterworksDowntimeAuthority1061:'veiled-sanctum-native',
+  currentQuest:'Q023',activeEvent:'WE008',day:3,downtime:true,questStatus:{Q022:'Completed',Q023:'Completed',Q024:'Available'},
+  lastQuestOutcome:descent,history:[city,descent],afterQuestExplore32920:{active:false,quest:'Q023'},
+  afterQuestExploreDismissed32920:{Q022:true,Q023:true},c2VeiledSanctumUnlocked:true,
+  c2SavedDistricts:solo?{'Grand Market':true,"Scholar's Row":true}:{'Grand Market':true,'Temple Square':true,'Watch Barracks':true}});
+ g.partyQuestItems=solo?[]:['LT164'];
+ g.lootDeck=['LT001','LT002','LT002','LT003'];
+ if(!solo){c.c2RoyalSealRecovered=true;c.c2EventReward_WE007=true}
+ for(const [index,hero] of g.partyHeroes.entries()){
+  const inventory=[{key:'loot:LT001',kind:'loot',id:'LT001',qty:1}];
+  if(solo||index===1)inventory.push({key:'loot:LT002',kind:'loot',id:'LT002',qty:1});
+  g.inventory[hero]=inventory;
+ }
+ g.round=10;g.phase='Hero Phase';g.tiles['0,0'].enemies=[];
+}
+
+function inspectVeiledSanctum(game=g){
+ const c=game.campaign,tile=game.tiles['0,0'],setup=c.genericQuest,enemies=tile?.enemies||[];
+ const rules=ascStatusRules33627;
+ return {quest:c.currentQuest,round:game.round,phase:game.phase,location:tile?.id,wards:setup?.counters?.wards,wardHp:setup?.counters?.wardHp,
+  wardHealth:setup?.counters?.wardHealth,haleStrain:setup?.counters?.haleStrain,surge:setup?.flags?.sovereignSurge,
+  enemies:enemies.map(enemy=>({id:enemy.enemyId,hp:enemy.hp,max:enemy.max})).sort((a,b)=>a.id.localeCompare(b.id)),
+  lootDeck:game.lootDeck,heroes:game.partyHeroes.map(hero=>{
+   const count=id=>(game.inventory[hero]||[]).filter(item=>item.id===id).reduce((sum,item)=>sum+item.qty,0);
+   return {hero,guarded:rules.has(rules.body(game,hero),'Guarded'),healingPotions:count('LT002'),minorPotions:count('LT001')};
+  })};
+}
+
+async function beginVeiledSanctum(page){
+ await page.locator('#questTransition').getByRole('button',{name:/^Begin Q024/}).click();
+ await page.locator('#questNarrativeBegin3341').click();
+}
+
+const VEILED_SANCTUM_OPENING={quest:'Q024',round:1,phase:'Hero Phase',location:'L087',wards:2,haleStrain:1,surge:false,
+ enemies:[{id:'E045',hp:14,max:14},{id:'E049',hp:26,max:26}]};
+
+test('Quest transition: Q024 solo opens with earned district aid and preserves it through save and reload',async({page})=>{
+ await open(page);
+ await page.evaluate(source=>{init('Q001',['Rowan']);(0,eval)('('+source+')')();lobbyClose();render()},prepareVeiledSanctum.toString());
+ const expected={...VEILED_SANCTUM_OPENING,wardHp:2,wardHealth:[1,1],lootDeck:['LT001','LT002','LT003'],heroes:[{hero:'Rowan',guarded:false,healingPotions:2,minorPotions:1}]};
+ await beginVeiledSanctum(page);
+ await expect.poll(()=>page.evaluate(inspectVeiledSanctum)).toEqual(expected);
+ const saved=await page.evaluate(()=>buildSaveFile('Veiled Sanctum — Q024'));
+ // Older saves serialized this flag but could not serialize the HP setter.
+ saved.state.game.tiles['0,0'].enemies.find(enemy=>enemy.enemyId==='E049').__c2Protected=true;
+ await page.reload({waitUntil:'domcontentloaded'});
+ await page.waitForFunction(()=>window.ascQuestTransition33626?.ready());
+ await page.evaluate(payload=>{lobbyClose();applyLoadedSave(payload)},saved);
+ await expect.poll(()=>page.evaluate(inspectVeiledSanctum)).toEqual(expected);
+ expect(await page.evaluate(()=>typeof Object.getOwnPropertyDescriptor(g.tiles['0,0'].enemies.find(enemy=>enemy.enemyId==='E049'),'hp').set)).toBe('function');
+ const before=await page.evaluate(()=>heroActionCount('Rowan'));
+ const interaction=page.locator('#questObjectivePanel').getByRole('button',{name:/Quest Interaction/});
+ await interaction.click();
+ await expect.poll(()=>page.evaluate(inspectVeiledSanctum)).toEqual({...expected,wards:1,wardHp:1,wardHealth:[0,1]});
+ expect(await page.evaluate(()=>heroActionCount('Rowan'))).toBe(before-1);
+ await interaction.click();
+ await expect.poll(()=>page.evaluate(inspectVeiledSanctum)).toEqual({...expected,wards:0,wardHp:0,wardHealth:[0,0],
+  enemies:[{id:'E045',hp:11,max:14},{id:'E049',hp:26,max:26}]});
+ expect(await page.evaluate(()=>heroActionCount('Rowan'))).toBe(before-2);
+});
+
+test('Quest transition: Q024 room applies earned Royal Seal and district aid once through replay and rejoin',async({browser})=>{
+ const connected=await room(browser,2,{fromDisk:true,prepare:prepareVeiledSanctum});
+ const [host,peer]=connected.pages;
+ try{
+  const expected={...VEILED_SANCTUM_OPENING,wardHp:4,wardHealth:[2,2],lootDeck:['LT001','LT003'],heroes:[{hero:'Rowan',guarded:true,healingPotions:1,minorPotions:1},
+   {hero:'Lyra',guarded:true,healingPotions:2,minorPotions:1}]};
+  await host.evaluate(()=>{
+   const send=mpSend;
+   mpSend=function(type,data){
+    if(type==='QUEST_TRANSITION_33626'&&data?.quest==='Q024'&&!window.veiledSanctumCommand)window.veiledSanctumCommand=structuredClone(data);
+    return send.apply(this,arguments);
+   };
+  });
+  await beginVeiledSanctum(host);
+  await host.waitForFunction(()=>ascQuestTransition33626.result(),null,{timeout:15000}).catch(async error=>{
+   const detail=await host.evaluate(()=>({pending:ascQuestTransition33626.pending(),sent:!!window.veiledSanctumCommand,
+    packets:questPackets.filter(message=>message.type.startsWith('QUEST_TRANSITION_')).map(message=>message.type).slice(-5),log:g.adventureLog.slice(-5)}));
+   throw new Error(JSON.stringify(detail),{cause:error});
+  });
+  const result=await host.evaluate(()=>ascQuestTransition33626.result());
+  expect(result.accepted,result.reason).toBe(true);
+  for(const page of connected.pages)await expect.poll(()=>page.evaluate(inspectVeiledSanctum)).toEqual(expected);
+  const committed=await canonical(host),openingIds=committed.tiles['0,0'].enemies.map(enemy=>enemy.roomEnemyId3301);
+  expect(await host.evaluate(inspectVeiledSanctum,committed)).toEqual(expected);
+  expect(openingIds.every(Boolean)).toBe(true);
+  expect(new Set(openingIds).size).toBe(2);
+  expect(committed.partyQuestItems).toContain('LT164');
+  const replayAt=await host.evaluate(()=>{const at=questPackets.length;mpSend('QUEST_TRANSITION_33626',veiledSanctumCommand);return at});
+  await host.waitForFunction(at=>questPackets.slice(at).some(msg=>msg.type==='QUEST_TRANSITION_ACK_33626'&&msg.data.duplicate),replayAt);
+  await peer.reload({waitUntil:'domcontentloaded'});
+  await peer.waitForFunction(()=>window.ascQuestTransition33626?.ready());
+  await peer.evaluate(code=>{lobbySetMultiplayerControls('remote',code,'Lyra');mpConnect()},connected.code);
+  await peer.waitForFunction(()=>mpJoinReady&&document.body.dataset.ascAdventureActive==='1'&&g.campaign.currentQuest==='Q024');
+  await expect.poll(()=>peer.evaluate(inspectVeiledSanctum)).toEqual(expected);
+  expect(await peer.evaluate(()=>g.tiles['0,0'].enemies.map(enemy=>enemy.roomEnemyId3301))).toEqual(openingIds);
+  const rejoined=await canonical(host);
+  expect(await host.evaluate(inspectVeiledSanctum,rejoined)).toEqual(expected);
+  expect(rejoined.questTransitionAuthority33626).toEqual(committed.questTransitionAuthority33626);
+ }finally{await connected.close()}
+});
+
 test('Quest transition: every solo Lost Hero returns at Level 1 on a clean next-Quest board',async({page},info)=>{
  await open(page);
  const results=await page.evaluate(()=>{

@@ -12,6 +12,7 @@ const C2_WORLD_EVENTS={"WE005":{"id":"WE005","name":"Knives in the Night","dayLi
 const C2_EVENT_BY_QUEST={"Q013":"WE005","Q014":"WE005","Q015":"WE005","Q016":"WE006","Q017":"WE006","Q018":"WE006","Q019":"WE007","Q020":"WE007","Q021":"WE007","Q022":"WE008","Q023":"WE008","Q024":"WE008"};
 const C2_REWARDS={"Q013":{"xp":100,"gold":100,"equip":"AnyParty","rep":0,"item":"LT161"},"Q014":{"xp":125,"gold":125,"equip":"Rare","rep":1},"Q015":{"xp":80,"gold":75,"equip":null,"rep":0,"item":"LT162"},"Q016":{"xp":150,"gold":150,"equip":"Rare","rep":1},"Q017":{"xp":100,"gold":100,"equip":null,"rep":0,"item":"LT163"},"Q018":{"xp":175,"gold":175,"equip":"Rare","rep":0},"Q019":{"xp":175,"gold":175,"equip":"Rare","rep":0},"Q020":{"xp":125,"gold":100,"equip":null,"rep":0,"item":"LT164"},"Q021":{"xp":200,"gold":200,"equip":"Epic","rep":1},"Q022":{"xp":100,"gold":125,"equip":null,"rep":1},"Q023":{"xp":225,"gold":225,"equip":"Epic","rep":0},"Q024":{"xp":300,"gold":0,"equip":"LegendaryEach","rep":3,"item":"LT166"}};
 const C2_IDS=new Set(Object.keys(C2_QUESTS));
+const C2_DISTRICTS={L065:'Grand Market',L067:'Temple Square',L068:"Scholar's Row",L073:'Watch Barracks'};
 function c2log(s){try{log('CAMPAIGN II: '+s)}catch(_){console.log('[Campaign II]',s)}}
 function c2clone(v){return v==null?v:JSON.parse(JSON.stringify(v))}
 function c2qid(){return g?.campaign?.currentQuest||''}
@@ -20,8 +21,6 @@ function c2q(){if(!g?.campaign)return null;let q=g.campaign.genericQuest;if(!q||
 function c2partySize(){try{return Math.max(1,partyHeroes().length)}catch(_){return Math.max(1,g?.partyHeroes?.length||1)}}
 function c2hasItem(id){return (g?.partyQuestItems||[]).includes(id)}
 function c2gainItem(id){if(typeof gainQuestItem==='function')return gainQuestItem(id);g.partyQuestItems=g.partyQuestItems||[];if(!g.partyQuestItems.includes(id))g.partyQuestItems.push(id);return true}
-function c2conds(h){if(h==='Lyra')return g.lyra.conditions||(g.lyra.conditions=[]);if(h==='Seraphine')return g.seraphine.conditions||(g.seraphine.conditions=[]);if(typeof isRuntimeHero==='function'&&isRuntimeHero(h)){let s=runtimeHeroState(h);return s.conditions||(s.conditions=[])}return g.conditions||(g.conditions=[])}
-function c2addStatus(h,n){let a=c2conds(h);if(!a.some(x=>(typeof x==='string'?x:x?.name)===n))a.push(n)}
 function c2tile(id){try{return questTileEntry(id)?.t||null}catch(_){return Object.values(g?.tiles||{}).find(t=>t?.id===id)||null}}
 function c2entry(id){try{return questTileEntry(id)}catch(_){for(const [k,t] of Object.entries(g?.tiles||{}))if(t?.id===id){let [x,y]=k.split(',').map(Number);return {t,x,y}}return null}}
 function c2living(t){return t?(typeof livingEnemies==='function'?livingEnemies(t):(t.enemies||[]).filter(e=>Number(e.hp)>0)):[]}
@@ -40,7 +39,22 @@ function c2resolve(outcome,msg){let q=c2q();if(!q||q.resolved)return;q.resolved=
 function c2gold(base){let mult={1:.75,2:1,3:1.25,4:1.5}[Math.min(4,c2partySize())]||1;return Math.round((Number(base)||0)*mult/5)*5}
 function c2partyEquipment(rarity){let n=c2partySize()>=3?2:1,living=partyHeroes().filter(h=>!heroDefeated(h));for(let i=0;i<n;i++)drawEquipmentReward(rarity,living[i%Math.max(1,living.length)]||firstLivingPartyHero())}
 function c2anyEquipment(){let n=c2partySize()>=3?2:1,living=partyHeroes().filter(h=>!heroDefeated(h));for(let i=0;i<n;i++){let h=living[i%Math.max(1,living.length)]||firstLivingPartyHero();if(typeof searchDrawEquipment==='function')searchDrawEquipment(h);else drawEquipmentReward('Rare',h)}}
-function c2protect(e){if(!e||e.__c2Protected)return;e.__c2Protected=true;let value=Number(e.hp||e.max||1);try{Object.defineProperty(e,'hp',{enumerable:true,configurable:true,get(){return value},set(v){let n=Math.max(0,Number(v)||0),qid=c2qid(),q=c2q();if(c2enemyId(e)==='E049'&&qid==='Q024')n=Math.max(13,n);if(c2enemyId(e)==='E050'&&qid==='Q024'&&(q?.counters?.wardHp||0)>0)n=Math.max(15,n);if(c2enemyId(e)==='E048'&&qid==='Q021'&&(q?.counters?.focus||0)>0)n=Math.max(10,n);value=n}})}catch(_){}}
+function c2protect(e){
+ if(!e)return;
+ const id=c2enemyId(e),sanctumBoss=id==='E049'||id==='E050';
+ // Saved JSON keeps ordinary fields but cannot keep an accessor. Reattach the
+ // Q024 rules after restore even when an older save includes the legacy flag.
+ if(sanctumBoss?Object.getOwnPropertyDescriptor(e,'hp')?.set:e.__c2Protected)return;
+ if(sanctumBoss)delete e.__c2Protected;else e.__c2Protected=true;
+ let value=Number(e.hp??e.max??1);
+ try{Object.defineProperty(e,'hp',{enumerable:true,configurable:true,get(){return value},set(v){
+  let n=Math.max(0,Number(v)||0),qid=c2qid(),q=c2q();
+  if(id==='E049'&&qid==='Q024')n=Math.max(13,n);
+  if(id==='E050'&&qid==='Q024'&&(q?.counters?.wardHp||0)>0)n=Math.max(15,n);
+  if(id==='E048'&&qid==='Q021'&&(q?.counters?.focus||0)>0)n=Math.max(10,n);
+  value=n;
+ }})}catch(_){}
+}
 function c2protectBosses(){if(!c2active())return;for(const t of Object.values(g.tiles||{}))for(const e of t.enemies||[])if(['E048','E049','E050'].includes(c2enemyId(e)))c2protect(e)}
 
 function c2registerData(){
@@ -67,7 +81,7 @@ function c2standaloneEntry(qid){
  g.campaign.professionMastery3280=g.campaign.professionMastery3280||{};if(!Object.keys(g.campaign.professionMastery3280).length){g.campaign.professionMastery3280.Blacksmithing=2;g.campaign.professionMastery3280.Alchemy=1}
  c2log('Standalone Valewatch entry applied: Level 5 / 1400 XP, 100 Gold per Hero, Rare/Epic/Legendary Equipment per Hero, and playtest profession mastery package.');
 }
-function c2setup(qid){
+function c2setup(qid,previousWorldEvents){
  let q=c2q();if(!q)return;let n=c2partySize();q.flags.setup=true;
  if(qid==='Q013'){q.counters.evidence=0;q.counters.survivorsFreed=0;q.counters.survivorsLost=0}
  if(qid==='Q014'){q.counters.evidence=0;q.counters.murder=0;q.flags.bossSpawned=false}
@@ -79,23 +93,22 @@ function c2setup(qid){
  if(qid==='Q019'){q.counters.waystones=0;q.flags.waystones={L081:false,L082:false,L084:false}}
  if(qid==='Q020'){q.counters.locks=n===1?2:3;let t=c2tile('L083');if(t)c2spawn(t,'E044',1)}
  if(qid==='Q021'){q.counters.focus=3;q.flags.cathedralSetup=false;q.flags.q017ReinforcementSkipped=false}
- if(qid==='Q022'){q.counters.crisis=0;q.counters.saved=0;q.counters.need=n===1?2:3;q.flags.districts={L065:'Grand Market',L067:'Temple Square',L068:"Scholar's Row",L073:'Watch Barracks'};q.flags.saved={}}
+ if(qid==='Q022'){q.counters.crisis=0;q.counters.saved=0;q.counters.need=n===1?2:3;q.flags.districts={...C2_DISTRICTS};q.flags.saved={}}
  if(qid==='Q023'){q.counters.collapse=0;q.flags.buriedReveals=0;q.flags.l085Reached=false;q.flags.collapsed=[];c2removePool('L085');c2removePool('L086')}
- if(qid==='Q024'){q.counters.wards=n===1?2:3;q.counters.wardHp=q.counters.wards*2;q.counters.haleStrain=0;q.flags.haleStrainRound=0;q.flags.sovereignSurge=false;
-  if(c2hasItem('LT164')){q.counters.wards=Math.max(0,q.counters.wards-1);q.counters.wardHp=q.counters.wards*2;c2log('Royal Seal removes 1 Crown Ward before play.')}
-  let saved=g.campaign.c2SavedDistricts||{};
-  if(saved["Scholar's Row"])q.counters.wardHp=Math.max(0,q.counters.wardHp-q.counters.wards);
-  if(saved['Temple Square'])for(const h of partyHeroes())c2addStatus(h,'Guarded');
-  if(saved['Grand Market'])for(const h of partyHeroes())addInventoryItem(h,'LT002','loot',1);
-  let t=c2tile('L087');if(t){c2spawn(t,'E049',1);c2spawn(t,'E046',1);c2spawn(t,'E045',1);if(n===3)c2spawn(t,'E046',1);if(n>=4)c2spawn(t,'E044',1);
-   if(saved['Watch Barracks']){let i=(t.enemies||[]).findIndex(e=>!['E049','E050'].includes(c2enemyId(e)));if(i>=0){c2log('Watch Barracks removes '+t.enemies[i].name+' from Q024 setup.');t.enemies.splice(i,1)}}}
+ if(qid==='Q024'){
+  const source=previousWorldEvents?{...g,worldEventAuthority33627:previousWorldEvents}:g;
+  const plan=window.ascQuestTransitionRules33626.veiledSanctumSetup(source);
+  Object.assign(q,plan.quest);
+  for(const id of plan.enemyIds)c2spawn(c2tile('L087'),id);
+  if(plan.royalSeal)c2log('Royal Seal removes 1 Crown Ward before play.');
+  if(plan.watch)c2log('Watch Barracks removes one non-Boss enemy before play.');
   c2log('Q024 setup: '+q.counters.wards+' Crown Wards / '+q.counters.wardHp+' Ward HP.');
  }
 }
-function c2configureScenario(qid,applyStandalone=true){
+function c2configureScenario(qid,applyStandalone=true,previousWorldEvents){
  if(!C2_IDS.has(qid)||!g)return;c2eventSetup(qid);resetQuestRuntime(qid);let d=C2_QUESTS[qid],start=c2freshLoc(d.start);
  if(start){start.visited=true;g.tiles={'0,0':start}}g.pool=shuffle((d.pool||[]).map(c2freshLoc).filter(Boolean));g.encDeck=shuffle(C2_ENCOUNTERS.map(c2clone));g.encDiscard=[];pLoc=pSearch=pEnc=selected=null;skipLoc=[];skipSearch=[];
- if(applyStandalone)c2standaloneEntry(qid);c2setup(qid);c2protectBosses();c2log(qid+' — '+d.name+' loaded from v10.42. Objective: '+d.win);
+ if(applyStandalone)c2standaloneEntry(qid);c2setup(qid,previousWorldEvents);c2protectBosses();c2log(qid+' — '+d.name+' loaded from v10.42. Objective: '+d.win);
  try{render();mpLastSent='';mpScheduleState()}catch(_){}
 }
 const c2resourceRemote1058=()=>typeof mpMode!=='undefined'&&mpMode==='remote';
@@ -123,6 +136,29 @@ function c2reveal(t){
 }
 function c2breakSeal(){let q=c2q();if(q.flags.sealBroken)return;q.flags.sealBroken=true;q.counters.breach=q.counters.ritualists||0;let t=c2tile('L085');c2spawn(t,'E045',1);c2log('Broken Seal opens; E045 Veilspawn appears.')}
 function c2q016Escalate(){let q=c2q();if(c2qid()!=='Q016'||!q)return;let n=Number(q.counters.suspicion||0);if(n>=3&&!q.flags.suspicion3Spawned){q.flags.suspicion3Spawned=true;c2spawn(c2farthestRevealed(),'E036',1);c2log('Suspicion 3: E036 Veiled Agent enters the hunt.')}if(n>=5&&!q.flags.suspicion5Resolved){q.flags.suspicion5Resolved=true;for(const [id,s] of Object.entries(q.flags.suspects||{})){if(s.type==='Cult'&&!s.revealed){s.revealed=true;q.counters.evidence=(q.counters.evidence||0)+1;let t=c2tile(id)||c2farthestRevealed();c2spawn(t,'E035',1);c2log('Suspicion 5 exposes a remaining Cult suspect.')}}}}
+function c2recordDistricts(q){
+ const saved=g.campaign.c2SavedDistricts??={};
+ for(const [id,name] of Object.entries(C2_DISTRICTS))if(q.flags.saved?.[id]===true)saved[name]=true;
+}
+function c2damageWard(q){
+ const counters=q.counters;
+ if(!Array.isArray(counters.wardHealth)){
+  // Older saves tracked total HP only. In a Scholar-aided run each remaining
+  // ward has exactly one HP. Otherwise the first living ward can be damaged.
+  const hp=Math.max(0,Math.min(8,Number(counters.wardHp)||0));
+  const health=g.campaign.c2SavedDistricts?.["Scholar's Row"]===true?1:2;
+  counters.wardHealth=Array.from({length:Math.ceil(hp/health)},(_,index)=>index===0&&hp%health?hp%health:health);
+ }
+ const index=counters.wardHealth.findIndex(hp=>hp>0);
+ if(index<0)return;
+ counters.wardHealth[index]--;
+ counters.wards=counters.wardHealth.filter(hp=>hp>0).length;
+ counters.wardHp=counters.wardHealth.reduce((total,hp)=>total+hp,0);
+ if(counters.wardHp===0){
+  for(const tile of Object.values(g.tiles))for(const enemy of tile.enemies||[])if(c2enemyId(enemy)==='E045')enemy.hp=Math.max(0,enemy.hp-3);
+  c2log('Last Crown Ward destroyed: all Veilspawn suffer 3 damage.');
+ }else c2log('Crown Ward damaged: '+counters.wards+' wards with '+counters.wardHp+' total HP remain.');
+}
 function c2action(){
  let q=c2q(),qid=c2qid(),h=controlledHero(),p=heroPos(h),t=g.tiles[key(p.x,p.y)];if(!q||!t)return;if(heroActionCount(h)<1){c2log(heroDisplayName(h)+' needs 1 Action.');return}
  let spent=false;
@@ -134,8 +170,15 @@ function c2action(){
  else if(qid==='Q019'&&Object.prototype.hasOwnProperty.call(q.flags.waystones||{},t.id)&&!q.flags.waystones[t.id]&&c2living(t).length===0){spent=c2spend(h,1)!==false;q.flags.waystones[t.id]=true;q.counters.waystones++;let sid=['E040','E041','E042'][q.counters.waystones-1],rt=c2firstConnectedTile(t);if(!(c2partySize()===1&&q.counters.waystones===2))c2spawn(rt,sid,1);if(c2partySize()>=3&&q.counters.waystones===1)c2spawn(rt,'E040',1);if(c2partySize()>=4&&q.counters.waystones===3)c2spawn(rt,'E040',1);c2log('Waystone activated '+q.counters.waystones+'/3.')}
  else if(qid==='Q020'&&t.id==='L083'&&(q.counters.locks||0)>0&&c2living(t).filter(e=>c2enemyId(e)!=='E044').length===0){spent=c2spend(h,1)!==false;let target=c2partySize()===1?2:3,removed=target-q.counters.locks+1;q.counters.locks--;if(removed===1)c2spawn(c2firstConnectedTile(t),'E040',1);else if(removed===2)c2spawn(c2firstConnectedTile(t),'E042',1);c2log('Royal Tomb seal removed; '+q.counters.locks+' remain.')}
  else if(qid==='Q021'&&t.id==='L086'&&(q.counters.focus||0)>0&&c2living(t).every(e=>c2enemyId(e)==='E048')){spent=c2spend(h,1)!==false;let k=4-q.counters.focus;q.counters.focus--;let sid=['E040','E041','E045'][k-1],skip=!!g.campaign.c2WE006All&&!q.flags.q017ReinforcementSkipped;if(skip){q.flags.q017ReinforcementSkipped=true;c2log('WE006 completionist reward cancels the first Focus reinforcement.')}else if(!(c2partySize()===1&&k===2))c2spawn(c2firstConnectedTile(t),sid,1);c2log('Ritual Focus destroyed; '+q.counters.focus+' remain.')}
- else if(qid==='Q022'&&q.flags.districts?.[t.id]&&!q.flags.saved[t.id]&&c2living(t).length===0){spent=c2spend(h,1)!==false;q.flags.saved[t.id]=true;q.counters.saved++;c2log(q.flags.districts[t.id]+' saved '+q.counters.saved+'/'+q.counters.need+'.')}
- else if(qid==='Q024'&&t.id==='L087'&&(q.counters.wardHp||0)>0){spent=c2spend(h,1)!==false;q.counters.wardHp=Math.max(0,q.counters.wardHp-1);q.counters.wards=Math.ceil(q.counters.wardHp/2);if(q.counters.wardHp===0){for(const tt of Object.values(g.tiles))for(const e of tt.enemies||[])if(c2enemyId(e)==='E045')e.hp=Math.max(0,e.hp-3);c2log('Last Crown Ward destroyed: all Veilspawn suffer 3 damage.')}else c2log('Crown Ward damaged: '+q.counters.wardHp+' Ward HP remain.')}
+ else if(qid==='Q022'&&q.flags.districts?.[t.id]&&!q.flags.saved[t.id]&&c2living(t).length===0){
+  if(!c2spend(h,1))return;
+  spent=true;q.flags.saved[t.id]=true;q.counters.saved++;
+  c2recordDistricts(q);c2log(q.flags.districts[t.id]+' saved '+q.counters.saved+'/'+q.counters.need+'.');
+ }
+ else if(qid==='Q024'&&t.id==='L087'&&(q.counters.wardHp||0)>0){
+  if(!c2spend(h,1))return;
+  spent=true;c2damageWard(q);
+ }
  else{c2log('No current 1-Action Quest interaction is available here.');return}
  if(spent){c2check();try{render();mpScheduleState()}catch(_){}}
 }
@@ -168,7 +211,7 @@ function c2check(){
  if(qid==='Q019'&&(q.counters.waystones||0)>=3&&(c2anyHeroAt('L082')||c2anyHeroAt('L085')))return c2resolve('Completed','Q019 COMPLETE.');
  if(qid==='Q020'&&(q.counters.locks||0)<=0&&!Object.values(g.tiles).some(t=>c2living(t).some(e=>c2enemyId(e)==='E044'))){c2gainItem('LT164');return c2resolve('Completed','Q020 COMPLETE.')}
  if(qid==='Q021'&&(q.counters.focus||0)<=0&&!Object.values(g.tiles).some(t=>c2living(t).some(e=>c2enemyId(e)==='E048')))return c2resolve('Completed','Q021 COMPLETE.');
- if(qid==='Q022'&&(q.counters.saved||0)>=q.counters.need){g.campaign.c2SavedDistricts=g.campaign.c2SavedDistricts||{};for(const id of Object.keys(q.flags.saved||{}))if(q.flags.saved[id])g.campaign.c2SavedDistricts[q.flags.districts[id]]=true;return c2resolve('Completed','Q022 COMPLETE.')}
+ if(qid==='Q022'&&(q.counters.saved||0)>=q.counters.need){c2recordDistricts(q);return c2resolve('Completed','Q022 COMPLETE.')}
  if(qid==='Q023'&&c2tile('L086')&&c2living(c2tile('L086')).length===0){g.campaign.c2VeiledSanctumUnlocked=true;return c2resolve('Completed','Q023 COMPLETE: L087 unlocked.')}
  if(qid==='Q024'){c2bossTick();let t=c2tile('L087'),sov=t&&(t.enemies||[]).some(e=>c2enemyId(e)==='E050'&&e.hp>0);if((q.counters.wardHp||0)<=0&&!sov&&q.flags.sovereignSurge)return c2resolve('Completed','Q024 COMPLETE: Campaign II Victory.')}
 }
@@ -178,7 +221,7 @@ function c2details(){let q=c2q(),id=c2qid();if(!q)return '';let c=q.counters,f=q
  Q017:`Caches ${c.caches||0}/${c.cacheTarget||3} · Stall ${c.roundsSinceCache||0}/4`,Q018:`Seal ${c.seal??4}/4 · Ritualists ${c.ritualists??3}`,
  Q019:`Waystones ${c.waystones||0}/3`,Q020:`Royal Tomb Seals ${c.locks||0}`,Q021:`Ritual Foci ${c.focus||0}/3`,
  Q022:`Districts ${c.saved||0}/${c.need||3} · Crisis ${c.crisis||0}/7`,Q023:`Collapse ${c.collapse||0}/8 · Buried ${f.buriedReveals||0}/3`,
- Q024:`Crown Ward HP ${c.wardHp||0} · Crown Strain ${c.haleStrain||0}/3 · Sovereign Surge ${f.sovereignSurge?'Triggered':'Pending'}`};return m[id]||''}
+ Q024:`Crown Wards ${c.wards||0} · Crown Ward HP ${c.wardHp||0} · Crown Strain ${c.haleStrain||0}/3 · Sovereign Surge ${f.sovereignSurge?'Triggered':'Pending'}`};return m[id]||''}
 
 c2registerData();
 function c2wireScenarioSelect(){let sel=document.getElementById('lobbyScenario');if(!sel)return;if(!sel.querySelector('option[value="Q013"]')){let group=document.createElement('optgroup');group.label='Campaign II — Shadows Over Valewatch';for(const id of C2_IDS){let o=document.createElement('option');o.value=id;o.textContent=id+' — '+C2_QUESTS[id].name;group.appendChild(o)}sel.appendChild(group)}let note=document.querySelector('#lobbyNew .lobbyNote');if(note)note.textContent='Campaign I and Campaign II are playable. Starting Q013 directly applies the Level-5 standalone Valewatch package.'}
@@ -189,9 +232,10 @@ window.init=function(scenario,initialParty){let r=c2init0.apply(this,arguments);
 const c2start0=window.startCampaignQuest;
 window.startCampaignQuest=function(qid){
  if(!C2_IDS.has(qid))return c2start0.apply(this,arguments);ensureCampaign();if(questStatus(qid)!=='Available'){c2log(qid+' cannot start: '+questStatus(qid));return}
+ const previousWorldEvents=g.worldEventAuthority33627;
  g.campaign.activeEvent=C2_EVENT_BY_QUEST[qid];partyHeroes().forEach(resetLostHeroForNextQuest);let keep=campaignPersistentSnapshot(),party=[...keep.partyHeroes];c2init0(qid,party);
  g.campaign=keep.campaign;g.campaign.currentQuest=qid;g.campaign.downtime=false;c2eventSetup(qid);resetQuestRuntime(qid);g.gold=keep.gold;g.reputation=keep.reputation;g.xp=keep.xp;g.levels=keep.levels||{};g.inventory=keep.inventory;g.equipped=keep.equipped;g.partyQuestItems=keep.partyQuestItems;g.lootDeck=keep.lootDeck;g.lootDiscard=keep.lootDiscard;g.equipmentDecks=keep.equipmentDecks;g.craftedSpecials=keep.craftedSpecials;g.heroKills3259=cloneCampaignValue(keep.heroKills3259||{});
- c2configureScenario(qid,false);c2log(qid+' begins with persistent campaign resources preserved.');
+ c2configureScenario(qid,false,previousWorldEvents);c2log(qid+' begins with persistent campaign resources preserved.');
 };
 const c2reset0=window.resetQuestRuntime;window.resetQuestRuntime=function(qid){let r=c2reset0.apply(this,arguments);if(C2_IDS.has(qid))g.campaign.genericQuest={id:qid,resolved:false,revealed:{},counters:{},flags:{}};return r};
 const c2reveal0=window.genericQuestReveal;window.genericQuestReveal=function(t,x,y){let r=c2reveal0.apply(this,arguments);if(c2active())c2reveal(t);return r};
@@ -233,9 +277,10 @@ function c2FinalInstall3330(){
   const baseStart=window.startCampaignQuest;
   window.startCampaignQuest=function(qid){
    if(!C2_IDS.has(qid))return baseStart.apply(this,arguments);ensureCampaign();if(questStatus(qid)!=='Available'){c2log(qid+' cannot start: '+questStatus(qid));return}
+   const previousWorldEvents=g.worldEventAuthority33627;
    g.campaign.activeEvent=C2_EVENT_BY_QUEST[qid];partyHeroes().forEach(resetLostHeroForNextQuest);let keep=campaignPersistentSnapshot(),party=[...keep.partyHeroes];questInitBase(qid,party);
    g.campaign=keep.campaign;g.campaign.currentQuest=qid;g.campaign.downtime=false;c2eventSetup(qid);resetQuestRuntime(qid);g.gold=keep.gold;g.reputation=keep.reputation;g.xp=keep.xp;g.levels=keep.levels||{};g.inventory=keep.inventory;g.equipped=keep.equipped;g.partyQuestItems=keep.partyQuestItems;g.lootDeck=keep.lootDeck;g.lootDiscard=keep.lootDiscard;g.equipmentDecks=keep.equipmentDecks;g.craftedSpecials=keep.craftedSpecials;g.heroKills3259=cloneCampaignValue(keep.heroKills3259||{});
-   c2configureScenario(qid,false);c2log(qid+' begins with persistent campaign resources preserved.');
+   c2configureScenario(qid,false,previousWorldEvents);c2log(qid+' begins with persistent campaign resources preserved.');
   };
  }
  if(!has(window.genericQuestReveal,'c2reveal')){const b=window.genericQuestReveal;window.genericQuestReveal=function(t,x,y){let r=b.apply(this,arguments);if(c2active())c2reveal(t);return r}}

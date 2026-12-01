@@ -49,6 +49,72 @@ function openingRoyalTomb(before,next){
  return {enemy:{...Object.fromEntries(fields.map(field=>[field,source[field]])),enemyId:id,conditions:[]},
   quest:{id:'Q020',resolved:false,revealed:{},counters:{locks},flags:{setup:true}}};
 }
+function veiledSanctumSetup(game){
+ const c=game.campaign||{},size=party(game).length,saved=c.c2SavedDistricts||{};
+ const royalSeal=c.c2RoyalSealRecovered===true||(game.partyQuestItems||[]).some(item=>(typeof item==='string'?item:item?.id)==='LT164');
+ const settlement=game.worldEventAuthority33627?.settlements?.[`${c.instanceId32537||'legacy'}|WE007`];
+ const completed=['Q019','Q020','Q021'].filter(id=>c.questStatus?.[id]==='Completed').length;
+ const timedFailure=completed<2&&(settlement?.required===false||(!settlement&&(c.effects||[]).some(effect=>typeof effect==='string'&&effect.startsWith('WE007 penalty: '))));
+ const wards=(size===1?2:3)+Number(timedFailure)-Number(royalSeal);
+ const hpPerWard=saved["Scholar's Row"]===true?1:2;
+ const enemyIds=['E049'];
+ if(size!==1)enemyIds.push('E046');
+ enemyIds.push('E045');
+ if(size===3)enemyIds.push('E046');
+ if(size>=4)enemyIds.push('E044');
+ const watch=saved['Watch Barracks']===true;
+ if(watch)enemyIds.splice(1,1);
+ return {enemyIds,royalSeal,watch,temple:saved['Temple Square']===true,market:saved['Grand Market']===true,
+  quest:{id:'Q024',resolved:false,revealed:{},counters:{wards,wardHp:wards*hpPerWard,wardHealth:Array(wards).fill(hpPerWard),haleStrain:1},
+   flags:{setup:true,haleStrainRound:1,sovereignSurge:false}}};
+}
+function openingVeiledSanctum(before,next){
+ const setup=veiledSanctumSetup(before),opening=next.tiles['0,0'].enemies;
+ const fields=['type','name','hp','max','armor','attack','move','range','behavior','traits','abilities','workbookId'];
+ const server=typeof module==='object'&&module.exports;
+ const catalog=server?require('../server/encounter-core-enemies-v1070.js'):null;
+ const enemies=setup.enemyIds.map(id=>{
+  const source=server?catalog[id]:globalThis.encounterEnemy320?.(id);
+  if(!source)return null;
+  const enemy={...Object.fromEntries(fields.map(field=>[field,source[field]])),enemyId:id,conditions:[]};
+  // The browser's encounter factory already applies the WE008 Elite bonus.
+  if(server&&source.difficulty==='Elite'&&['Cult','Undead','Veil'].includes(source.enemyType)){enemy.hp++;enemy.max++}
+  return enemy;
+ });
+ if(!Array.isArray(opening)||opening.length!==enemies.length||!enemies.every((enemy,index)=>{
+  const actual=opening[index];
+  return enemy&&actual?.enemyId===enemy.enemyId&&fields.every(field=>actual[field]===enemy[field])&&Array.isArray(actual.conditions)&&!actual.conditions.length;
+ }))return {error:'Q024 must start with the authored Veiled Sanctum enemies and earned District aid.'};
+ const actual=next.campaign.genericQuest,expected=setup.quest;
+ if(actual?.id!==expected.id||actual.resolved!==false||
+    !Object.keys(expected.counters).every(key=>equal(actual.counters?.[key],expected.counters[key]))||
+    !Object.keys(expected.flags).every(key=>actual.flags?.[key]===expected.flags[key])){
+  return {error:'Q024 must start with the authored Crown Wards and boss phase for this party.'};
+ }
+ return {enemies,quest:expected};
+}
+function applyVeiledSanctumStatuses(before,game){
+ if(game.campaign.currentQuest!=='Q024'||!veiledSanctumSetup(before).temple)return;
+ for(const hero of party(game)){
+  const target=body(game,hero);
+  target.conditions??=[];
+  if(!statusRules()?.has(target,'Guarded'))target.conditions.push('Guarded');
+ }
+}
+function addMarketHealingPotions({inventory,lootDeck},heroes){
+ if(!Array.isArray(lootDeck))return;
+ const id='LT002',stack=itemRules().definition(id,'loot').stack;
+ for(const hero of heroes){
+  const index=lootDeck.indexOf(id);
+  if(index===-1)break;
+  const rows=inventory[hero]??=[];
+  const potions=rows.filter(row=>row.kind==='loot'&&row.id===id);
+  if(potions.reduce((count,row)=>count+Number(row.qty||0),0)>=stack)continue;
+  if(potions.length)potions[0].qty=Number(potions[0].qty||0)+1;
+  else rows.push({key:`loot:${id}`,kind:'loot',id,qty:1});
+  lootDeck.splice(index,1);
+ }
+}
 const statusRules=()=>typeof module==='object'&&module.exports?require('./status-rules-33627.js'):globalThis.ascStatusRules33627;
 const downtimeCapability=()=>typeof module==='object'&&module.exports?require('./masterworks-downtime-capability-1061.js'):globalThis.ascMasterworksDowntimeCapability1061;
 const stashRules=()=>typeof module==='object'&&module.exports?require('./party-stash-rules-1061.js'):globalThis.ascPartyStash1061;
@@ -174,6 +240,7 @@ function canonicalResources(before,quest){
   replacements.push(hero);
  }
  if(out.equippedInstances1061&&!Object.keys(out.equippedInstances1061).length)delete out.equippedInstances1061;
+ if(quest==='Q024'&&veiledSanctumSetup(before).market)addMarketHealingPotions(out,party(before));
  return {values:out,replacements,heroFates,partyStash:staged?.campaign.partyStash1061};
 }
 function applySetupFates(before,game,quest,carry=canonicalResources(before,quest)){
@@ -255,7 +322,9 @@ function validate(before,proposed,command={}){
  if(!Array.isArray(next.pool)||!next.pool.length||next.pool.length>100||next.pool.some(t=>!/^L\d{3}$/.test(String(t?.id||''))||Number(String(t.id).slice(1))<1||Number(String(t.id).slice(1))>235)||new Set(next.pool.map(t=>t.id)).size!==next.pool.length||next.pool.some(t=>t.id===next.tiles['0,0'].id))return {error:'The next Quest Location Pool is invalid.'};
  const royalTomb=quest==='Q020'?openingRoyalTomb(before,next):null;
  if(royalTomb?.error)return royalTomb;
- if(!royalTomb&&quest!=='Q001'&&(next.tiles['0,0'].enemies||[]).length)return {error:'Opening enemies require an authored setup specification for this Quest.'};
+ const veiledSanctum=quest==='Q024'?openingVeiledSanctum(before,next):null;
+ if(veiledSanctum?.error)return veiledSanctum;
+ if(!royalTomb&&!veiledSanctum&&quest!=='Q001'&&(next.tiles['0,0'].enemies||[]).length)return {error:'Opening enemies require an authored setup specification for this Quest.'};
  const expected=canonicalResources(before,quest);if(expected.error)return expected;
  for(const key of resourceGuard){if(own(before,key)||own(next,key)){if(!equal(next[key],expected.values[key]))return {error:'Quest setup cannot change campaign '+key+' except the authored Lost Hero replacement.'}}}
  for(const key of ['history','questStatus','lastQuestOutcome','questRewardReceipts33622','questRewardEquipmentOwed33622','factionReputation3342'])if(!equal(key==='factionReputation3342'?(c[key]||{}):c[key],key==='factionReputation3342'?(nc[key]||{}):nc[key]))return {error:'Quest setup cannot grant completion rewards or alter campaign '+key+'.'};
@@ -266,6 +335,7 @@ function validate(before,proposed,command={}){
  }
  const state=copy(proposed),g=state.game;
  if(royalTomb)g.tiles['0,0'].enemies=[royalTomb.enemy];
+ if(veiledSanctum)g.tiles['0,0'].enemies=veiledSanctum.enemies;
  for(const k of persistent){if(own(expected.values,k))g[k]=copy(expected.values[k]);else delete g[k]}
  g.partyEvidence1058=0;g.partyResourceSpent1058={};g.partySupplySetupSpent1058=0;g.partyResourceSetupOpen1058=false;
  // The campaign record is canonical. Only the new scenario's runtime and scaling
@@ -275,6 +345,7 @@ function validate(before,proposed,command={}){
  if(questRuntimeKey&&own(nc,questRuntimeKey))preserved[questRuntimeKey]=copy(nc[questRuntimeKey]);
  for(const key of ['genericQuest','c34Quest','c56Quest'])if(nc[key]?.id===quest)preserved[key]=copy(nc[key]);
  if(royalTomb)preserved.genericQuest=royalTomb.quest;
+ if(veiledSanctum)preserved.genericQuest=veiledSanctum.quest;
  if(nc.playerScaling32761?.current?.id===quest)preserved.playerScaling32761=copy(nc.playerScaling32761);
  preserved.currentQuest=quest;preserved.downtime=false;
  // Match level-progression root(): these are per-Quest/round counters, not
@@ -293,10 +364,11 @@ function validate(before,proposed,command={}){
  const setup=applySetupBenefits(before,g,quest,next.questSetupChoices33626);if(setup.error)return setup;
  const propagation=applySetupPropagation(before,g,quest,next.questSetupChoices33626);if(propagation.error)return propagation;
  statusRules()?.woundSetup(before,g,quest);
+ applyVeiledSanctumStatuses(before,g);
  g.round=1;g.phase='Hero Phase';g.passedHeroes32521={};g.activeHero=party(before).includes(g.activeHero)?g.activeHero:party(before)[0];
  for(const key of ['roomAuthority3300','heroAuthority3303','resourceAuthority3310','phaseAuthority3311','explorationAuthority3305','legacyPatchAuthority3322']){delete g[key];delete state[key]}
  delete state.pending;state.pending={pLoc:null,pSearch:null,pEnc:null,selected:null};
  return {state,replacements:expected.replacements,quest,fromQuest:from};
 }
-return {version:'3.36.26',available,deadlineSpent,worldEventAdvance,starting,startingLocation,maxHealth,setupMaxHealth:specMaxForSetup,canonicalResources,settlePermanentDeaths,stageFailedAttemptReset,applySetupFates,sealStartingItems,startingItemsSettled,applySetupBenefits,applySetupPropagation,validate,persistent:[...persistent]};
+return {version:'3.36.26',available,deadlineSpent,worldEventAdvance,starting,startingLocation,veiledSanctumSetup,applyVeiledSanctumStatuses,maxHealth,setupMaxHealth:specMaxForSetup,canonicalResources,settlePermanentDeaths,stageFailedAttemptReset,applySetupFates,sealStartingItems,startingItemsSettled,applySetupBenefits,applySetupPropagation,validate,persistent:[...persistent]};
 });
