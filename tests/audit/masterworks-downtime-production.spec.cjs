@@ -76,6 +76,42 @@ const spentState=page=>page.evaluate(()=>({
 }));
 const finished={copies:0,owned:2,lore:0,blueprints:['BP-XR001'],activities:[{hero:'Aldric',activity:'DT05'},{hero:'Lyra',activity:'DT04'}]};
 
+test('A disabled Forge blocks Downtime crafting without charging the party',async({browser})=>{
+ const server=await isolatedServer(),context=await browser.newContext();
+ try{
+  const owner=await context.newPage();await load(owner,server);
+  const saved=await preparationFixture(owner),room=`MWCLOSEDFORGE${Date.now()}`;
+  saved.game.gold=100;
+  saved.game.inventory.Aldric=[['LT031',2],['LT034',1]].map(([id,qty])=>({key:`loot:${id}`,kind:'loot',id,qty}));
+  saved.game.campaign.facilityChanges={L088:{disabled:['Forge']}};
+  const file=path.join(server.dir,room+'.json');
+  fs.writeFileSync(file,JSON.stringify({room,state:saved}));
+  await join(owner,room,'Aldric');await openActivities(owner);
+  await activityCard(owner,'Aldric').getByRole('button',{name:'Craft',exact:true}).click();
+  await expect(activityCard(owner,'Aldric')).toContainText('Chosen: Craft');
+  await owner.locator('#invTabCrafting').click();await owner.locator('#craftSearch').fill('CR001');
+  const recipe=owner.locator('#craftingList .craftRecipe').filter({hasText:'CR001 — Iron Shortsword'});
+  await expect(recipe).toContainText('Requires Forge');
+  await expect(recipe.getByRole('button',{name:'Craft',exact:true})).toBeDisabled();
+
+  const refusal=await owner.evaluate(()=>new Promise(resolve=>{
+   const id='closed-forge-craft',receive=mpHandleMessage;
+   mpHandleMessage=function(message){
+    if(message.data?.id===id&&/^DOWNTIME_COMMAND_(ACK|REJECTED)$/.test(message.type)){
+     mpHandleMessage=receive;resolve({type:message.type,reason:message.data.reason});
+    }
+    return receive.apply(this,arguments);
+   };
+   mpSend('DOWNTIME_COMMAND',{id,hero:'Aldric',op:'CRAFT_RECIPE',type:'CraftRecipe',recipeId:'CR001',token:ascDowntimeRules33622.token(g)});
+  }));
+  expect(refusal).toEqual({type:'DOWNTIME_COMMAND_REJECTED',reason:'Requires Forge'});
+  const persisted=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+  expect(persisted.gold).toBe(100);
+  expect(persisted.inventory.Aldric).toEqual(saved.game.inventory.Aldric);
+  expect(persisted.campaign.professionCraftedThisDowntime3280?.Blacksmithing).toBeFalsy();
+ }finally{await context.close();await server.close()}
+});
+
 async function gather(page){
  const card=activityCard(page,'Aldric');
  await expect(card.getByRole('button',{name:'Work · +25 Gold',exact:true})).toBeVisible();

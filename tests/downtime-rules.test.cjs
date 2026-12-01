@@ -183,6 +183,23 @@ test('Facilities honor standard downtime services and require tracked advanced f
  const standard=crafter();standard.tiles={'0,0':{id:'L999',name:'Remote Outpost'}};assert.equal(rules.craft(standard,'Rowan','CR001').error,undefined);
 });
 
+test('Downtime respects a closed crafting service until the campaign restores it',()=>{
+ const g=crafter();
+ g.tiles={'0,0':{id:'L000',name:'Stonebrook'}};
+ g.campaign.facilityChanges={L000:{disabled:['Forge']}};
+ assert.equal(rules.craftState(g,'Rowan','CR001').error,'Requires Forge');
+ unchangedAfterError(g,()=>rules.craft(g,'Rowan','CR001'));
+
+ g.campaign.facilityChanges.L000.disabled=[];
+ g.campaign.serviceAccess={L000:false};
+ unchangedAfterError(g,()=>rules.craft(g,'Rowan','CR001'));
+ g.campaign.serviceAccess.L000=true;
+ g.tiles['0,0'].craftingPermitted=false;
+ unchangedAfterError(g,()=>rules.craft(g,'Rowan','CR001'));
+ g.tiles['0,0'].craftingPermitted=true;
+ assert.equal(rules.craft(g,'Rowan','CR001').resultName,'Iron Shortsword');
+});
+
 test('Tracked defeat and revealed-location unlocks create special and party Quest Item results',()=>{
  const special=crafter('CR181');special.campaign.professionMastery3280={Blacksmithing:4};
  unchangedAfterError(special,()=>rules.craft(special,'Rowan','CR181'));
