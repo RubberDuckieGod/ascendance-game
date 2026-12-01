@@ -830,15 +830,15 @@ test('Quest transition: Q052 legally explores Reef Road and reveals the third Se
  await expect.poll(()=>page.evaluate(inspectBreakwater)).toMatchObject({sections:[breakwaterSection(0),breakwaterSection(1)]});
  await page.evaluate(()=>{
   const [x,y]=Object.entries(g.tiles).find(([,tile])=>tile.id==='L178')[0].split(',').map(Number);
-  runtimeHeroMove(x,y);
+  return runtimeHeroMove(x,y);
  });
- await page.waitForFunction(()=>{const p=heroPos('Rowan');return g.tiles[key(p.x,p.y)].id==='L178'});
- if(await page.evaluate(()=>!!pEnc)){
-  await page.locator('#resolveEnc').click();
-  await page.waitForFunction(()=>!pEnc);
- }
+ await page.waitForFunction(()=>{const p=heroPos('Rowan');return g.tiles[key(p.x,p.y)].id==='L178'&&pEnc?.card?.id==='EN079'});
+ await page.locator('#resolveEnc').click();
+ await page.waitForFunction(()=>!pEnc);
  const visit=page.locator('#firstVisitDialog1061');
- if(await visit.isVisible())await visit.getByRole('button',{name:/^(Decline this feature|No eligible option — continue)$/}).click();
+ await expect(visit).toBeVisible();
+ await visit.getByRole('button',{name:'Decline this feature',exact:true}).click();
+ await expect(visit).toBeHidden();
  expect(await page.evaluate(()=>legal(g.pool.find(tile=>tile.id==='L179'),heroPos('Rowan')).length)).toBeGreaterThan(0);
  await page.locator('#explore').click();
  await page.waitForFunction(()=>pLoc?.id==='L179');
