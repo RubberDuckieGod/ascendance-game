@@ -7,14 +7,26 @@ const {spawn}=require('node:child_process');
 const {once}=require('node:events');
 const {poolIds,locations}=require('../../server/masterworks-recon-locations-1061.json');
 
-async function isolatedServer(){
+async function isolatedServer({fixedReconOrder=false}={}){
  const dir=fs.mkdtempSync(path.join(tmpdir(),'asc-masterworks-prep-'));
  const port=await new Promise((resolve,reject)=>{
   const listener=net.createServer();listener.on('error',reject);
   listener.listen(0,'127.0.0.1',()=>{const selected=listener.address().port;listener.close(()=>resolve(selected))});
  });
  const url=`http://127.0.0.1:${port}/`;
- const child=spawn(process.execPath,['server.js'],{cwd:path.resolve(__dirname,'../..'),env:{...process.env,PORT:String(port),ASCENDANCE_DATA_DIR:dir},stdio:['ignore','pipe','pipe']});
+ const args=['server.js'];
+ if(fixedReconOrder){
+  const seed=path.join(dir,'recon-order.cjs');
+  // Keep this authored inspection order and make an accidental reshuffle observable.
+  fs.writeFileSync(seed,`const crypto=require('node:crypto');
+const randomInt=crypto.randomInt;
+crypto.randomInt=(...args)=>new Error().stack.includes('at shuffledPoolIds')?args[0]-1:randomInt(...args);
+const random=Math.random;
+Math.random=()=>new Error().stack.includes('at shuffleCopy')?0:random();
+`);
+  args.unshift('--require',seed);
+ }
+ const child=spawn(process.execPath,args,{cwd:path.resolve(__dirname,'../..'),env:{...process.env,PORT:String(port),ASCENDANCE_DATA_DIR:dir},stdio:['ignore','pipe','pipe']});
  let output='';for(const stream of [child.stdout,child.stderr])stream.on('data',data=>{output=(output+data).slice(-15000)});
  async function close(){
   if(child.exitCode===null){const ended=once(child,'exit');child.kill('SIGTERM');await ended}
@@ -202,4 +214,40 @@ test('Masterworks room shows its remote Reconnaissance only to the authenticated
   expect(actual.campaign.masterworksReconnaissance1061).toMatchObject({quest:'Q002',consumed:true});
   for(const page of [fresh,b])expect(await page.evaluate(()=>({pool:g.pool.map(tile=>tile.id),privateRecord:Object.hasOwn(g.campaign,ascMasterworksRecon1061.key)}))).toEqual({pool:expected,privateRecord:false});
  }finally{await contextA.close();await contextB.close();await server.close()}
+});
+
+test('Masterworks room uses both confirmed Reconnaissance cards in successive no-skip Explores',async({browser})=>{
+ test.slow();
+ const server=await isolatedServer({fixedReconOrder:true}),context=await browser.newContext(),code=`MWRECONORDER${Date.now()}`;
+ try{
+  const page=await context.newPage();
+  page.on('dialog',dialog=>dialog.dismiss());
+  await load(page,server);
+  const save=await reconFixture(page),file=path.join(server.dir,code+'.json');
+  fs.writeFileSync(file,JSON.stringify({room:code,state:save}));
+  await join(page,code,'Aldric');
+  const persisted=()=>JSON.parse(fs.readFileSync(file,'utf8')).state.game,panel=reconPanel(page);
+  await panel.getByRole('button',{name:'Inspect Q002'}).click();
+  await expect(panel).toContainText('Private preview for Q002');
+  const reserved=persisted().campaign.masterworksReconnaissance1061;
+  expect(reserved.indices).toEqual([0,1]);
+  expect(reserved.tiles.map(tile=>tile.id)).toEqual(['L001','L003']);
+  await panel.getByRole('button',{name:'Swap order'}).click();
+  await expect(panel).toContainText('Location order confirmed.');
+  await beginQuest(page,'Q002');
+  const order=reserved.privateSetup.poolIds.slice();
+  [order[0],order[1]]=[order[1],order[0]];
+  await expect.poll(()=>persisted().pool.map(tile=>tile.id)).toEqual(order);
+  await page.evaluate(()=>ascRoomTurn33618.claim());
+  await page.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Aldric');
+  await page.locator('#explore').click();
+  await page.waitForFunction(first=>pLoc?.id===first,order[0]);
+  expect(await page.evaluate(()=>skipLoc.length)).toBe(0);
+  await page.locator('#placements button').first().click();
+  await page.waitForFunction(first=>!pLoc&&Object.values(g.tiles).some(tile=>tile.id===first),order[0]);
+  expect(persisted().pool.map(tile=>tile.id)).toEqual(order.slice(1));
+  await page.locator('#explore').click();
+  await page.waitForFunction(second=>pLoc?.id===second,order[1]);
+  expect(await page.evaluate(()=>skipLoc.length)).toBe(0);
+ }finally{await context.close();await server.close()}
 });
