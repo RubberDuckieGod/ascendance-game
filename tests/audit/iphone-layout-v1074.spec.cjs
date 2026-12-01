@@ -19,6 +19,10 @@ async function open(browser,size,device={}){
 }
 function seed(options={}){
  const party=options.party||['Lyra','Aldric','Seraphine','Mira'],actor=party[0];init(options.quest||'Q003',party);
+ if(options.remembrance){
+  g.campaign.instanceId32537='hall-after-q002-fixture';
+  if(!ascMasterworksDowntimeCapability1061.activateFresh(g))throw Error('Quest fixture requires an authorized new campaign.');
+ }
  const base=structuredClone(g.tiles['0,0']);Object.assign(base,{id:'L003',terrain:'Road',visited:true,firstVisitUsed:true,firstVisitTriggered:true,enc:false,traits:[],special:'Open trail.',reveal:'None.',ongoing:'None.',enemies:[]});
  const names=['Forest Path','Fallen Watchtower','Ancient Ruins','Sunlit Crossing','Stone Bridge','Hilltop Camp'];g.tiles={};for(let x=0;x<6;x++)g.tiles[x+',0']={...structuredClone(base),name:names[x],edges:{W:x>0,E:x<5}};
  g.round=3;g.phase='Hero Phase';g.activeHero=actor;g.actions=3;g.conditions=[];g.hero={x:2,y:0};
@@ -159,7 +163,7 @@ async function twoClients(browser,options={}){
  const a=await open(browser,{width:390,height:844}),b=await open(browser,options.peerSize||{width:430,height:932},options.peerDevice||{}),pages=[a.page,b.page],party=options.party||['Lyra','Aldric','Seraphine','Mira'],save=await a.page.evaluate(seed,{...options,party}),code='PHONE'+Date.now()+Math.floor(Math.random()*100000);
  fs.writeFileSync(path.join(server.dir,code+'.json'),JSON.stringify({room:code,state:save}));
  for(const [i,page]of pages.entries()){await page.evaluate(({code,hero})=>{lobbySetMultiplayerControls('remote',code,hero);mpConnect()},{code,hero:party[i]});await page.waitForFunction(()=>mpJoinReady&&mpConnected()&&document.body.dataset.ascAdventureActive==='1');if(i===0||!options.peerDesktop)await ready(page)}
- return {pages,close:()=>Promise.all([a.context.close(),b.context.close()])};
+ return {pages,code,close:()=>Promise.all([a.context.close(),b.context.close()])};
 }
 test('Two phones: all party Locations and Conditions stay visible, distant Heroes appear on minimap, and teammate inspection remains read only off turn',async({browser},info)=>{
  const room=await twoClients(browser);try{
@@ -383,7 +387,7 @@ test('Q002 solo: moving a Wagon spends exactly one Action and zero Actions block
  }finally{await context.close()}
 });
 test('Q002 two phones: Wagon movement and Action payment synchronize and the last paid rescue completes the quest',async({browser})=>{
- const room=await twoClients(browser,{quest:'Q002',party:['Lyra','Aldric'],positions:{Lyra:1,Aldric:0},enemies:[],actorActions:2});
+ const room=await twoClients(browser,{quest:'Q002',party:['Lyra','Aldric'],positions:{Lyra:1,Aldric:0},enemies:[],actorActions:2,remembrance:true});
  try{
   const [owner,peer]=room.pages;
   for(let i=1;i<=2;i++){
@@ -395,7 +399,10 @@ test('Q002 two phones: Wagon movement and Action payment synchronize and the las
    await expect.poll(()=>page.evaluate(()=>g.campaign.questStatus.Q002)).toBe('Completed');
    expect(await page.evaluate(()=>g.campaign.history.filter(x=>x.quest==='Q002'&&x.outcome==='Completed').length)).toBe(1);
    expect(await page.evaluate(()=>Object.values(g.campaign.questRewardReceipts33622||{}).filter(r=>r.quest==='Q002').length)).toBe(1);
+   expect(await page.evaluate(()=>Object.values(g.campaign.questRewardReceipts33622).find(r=>r.quest==='Q002').heroInstances1061)).toEqual({Lyra:1,Aldric:1});
   }
+  const saved=JSON.parse(fs.readFileSync(path.join(server.dir,room.code+'.json'),'utf8')).state.game;
+  expect(Object.values(saved.campaign.questRewardReceipts33622).find(r=>r.quest==='Q002').heroInstances1061).toEqual({Lyra:1,Aldric:1});
  }finally{await room.close()}
 });
 
@@ -452,4 +459,31 @@ test('Off-turn status inspection works on desktop and mobile without claiming a 
    expect(await page.evaluate(()=>ascRoomTurn33618.state()?.turnHero)).toBe('Lyra');
   }
  }finally{await room.close()}
+});
+test('Q002 solo: paid completion appears in the Hall after the earning Hero is permanently lost',async({browser})=>{
+ const {context,page}=await open(browser,{width:1280,height:850},{isMobile:false,hasTouch:false,deviceScaleFactor:1});
+ try{
+  await page.evaluate(seed,{quest:'Q002',party:['Lyra','Aldric'],positions:{Lyra:1,Aldric:0},enemies:[],actorActions:2,remembrance:true});
+  await page.waitForFunction(()=>window.ascQuestTransition33626?.ready());
+  const before=await page.evaluate(()=>g.xp.Lyra);
+  const escort=page.getByRole('button',{name:'Move Wagon · 1 Action',exact:true});
+  await escort.click();
+  await escort.click();
+  await page.waitForFunction(()=>g.campaign.questStatus.Q002==='Completed');
+  expect(await page.evaluate(()=>g.xp.Lyra)).toBe(before+125);
+  expect(await page.evaluate(()=>Object.values(g.campaign.questRewardReceipts33622).find(r=>r.quest==='Q002'))).toMatchObject({
+   source:'solo-quest-reward',heroInstances1061:{Lyra:1,Aldric:1},
+  });
+  await page.evaluate(()=>{
+   g.lyra.hp=0;
+   handleHeroZero('Lyra');
+   if(g.campaign.heroFates.Lyra.status!=='Lost')throw Error('Lyra must be alone when reduced to 0 Health.');
+   render();
+  });
+  await page.getByRole('button',{name:'Proceed to Downtime →',exact:true}).click();
+  await page.locator('#campaign-remembrance1061').click();
+  const hall=page.getByRole('dialog',{name:'Hall of Remembrance'});
+  await expect(hall.getByRole('heading',{name:/Lyra/})).toBeVisible();
+  await expect(hall.locator('dt').filter({hasText:/^Completed Quests$/}).locator('xpath=following-sibling::dd[1]')).toHaveText('Q002');
+ }finally{await context.close()}
 });

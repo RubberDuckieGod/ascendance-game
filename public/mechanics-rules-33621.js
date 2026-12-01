@@ -222,6 +222,10 @@ function useDamageConsumable1089(g,h,args={}){
 }
 function action(g,h,op,args={}){
  if(op==='HEALING_POTION_1082')return useHealingPotion1082(g,h,args);
+ if(op==='REST'&&g?.campaign?.downtime){
+  const capability=typeof module==='object'&&module.exports?require('./masterworks-downtime-capability-1061.js'):globalThis.ascMasterworksDowntimeCapability1061;
+  if(capability?.enabled(g))return {error:'Rest is an adventure Action. Use available Downtime services instead.'};
+ }
  if(op==='SMOKE_BOMB_1061')return useSmokeBomb1061(g,h,args);
  if(op==='DAMAGE_CONSUMABLE_1089')return useDamageConsumable1089(g,h,args);
  if(op==='PLAY_UNYIELDING_STAND_1071')return battlefield1071().playStand(g,h,{...args,turnHero:h});

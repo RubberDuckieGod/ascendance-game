@@ -36,6 +36,16 @@ test('five fires or a defeated party cannot win',()=>{
 test('saving all villagers awards the extra fifteen gold',()=>{
  const g=make();Object.assign(g.campaign.q001,{villagers:0,rescued:4});const r=V.settle(g,opts);assert.ok(r.receipt);assert.equal(r.game.gold,100);
 });
+test('a Hero revived before victory is recorded in its current instance and a still-Downed Hero is omitted',()=>{
+ const g=make();
+ g.campaign.partyStash1061={campaignId:'q001-test',items:[],receipts:{},heroInstances:{Garruk:2},replacements:{}};
+ g.campaign.heroFates={Garruk:{status:'Survived',quest:'Q001',day:1},Malachar:{status:'Downed',quest:'Q001',day:1}};
+ g.heroRuntimeStates.Malachar.hp=0;
+ const won=V.settle(g,opts);
+ assert.deepEqual(won.receipt.heroInstances1061,{Garruk:2});
+ assert.deepEqual(won.game.campaign.heroFates,g.campaign.heroFates);
+ assert.equal(won.game.xp.Malachar,g.xp.Malachar);
+});
 test('day five completes into downtime without advancing beyond the event limit',()=>{
  const g=make();g.campaign.day=5;const r=V.settle(g,opts);assert.ok(r.receipt);assert.equal(r.game.campaign.day,5);assert.equal(r.game.campaign.downtime,true);assert.equal(r.game.campaign.afterQuestExplore32920.active,false);
 });

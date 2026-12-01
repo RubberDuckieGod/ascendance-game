@@ -39,6 +39,22 @@
   return Number.isSafeInteger(serial) && serial >= 1 ? serial : null;
  }
 
+ function participatingInstances(game, eligibleHeroes) {
+  const state = stashState(game);
+  if (!state) return {};
+  return Object.fromEntries(eligibleHeroes.map(hero => [hero, currentInstance(state, hero)]).filter(([, serial]) => serial !== null));
+ }
+
+ function recordSoloCompletion(game, entry, heroInstances) {
+  const campaign = game.campaign;
+  const instance = campaign.instanceId32537;
+  if (typeof instance !== 'string' || !instance || !Object.keys(heroInstances).length) return;
+  const {quest, event, day, at} = entry;
+  const key = [instance, event, quest, day, 'Completed'].join('|');
+  const receipts = campaign.questRewardReceipts33622 ??= {};
+  receipts[key] ??= {quest, instance, event, day, key, source:'solo-quest-reward', at, heroInstances1061:heroInstances};
+ }
+
  function ownedCopies(game, hero) {
   const inventory = game.inventory?.[hero] ?? [];
   const equipped = game.equipped?.[hero] ?? {};
@@ -109,7 +125,13 @@
   for (const field of ['quest', 'day', 'at', 'date', 'cause', 'locationKey']) {
    if (fate[field] != null) receipt[field] = clone(fate[field]);
   }
-  if (Array.isArray(fate.completedQuests)) receipt.completedQuests = [...new Set(fate.completedQuests.filter(quest => typeof quest === 'string' && /^Q\d{3}$/.test(quest)))];
+  const earned = Object.values(game.campaign.questRewardReceipts33622 ?? {})
+   .filter(row => row?.instance === state.campaignId && row.heroInstances1061?.[hero] === heroInstance)
+   .map(row => row.quest);
+  const recorded = Array.isArray(fate.completedQuests) ? fate.completedQuests : [];
+  if (earned.length || Array.isArray(fate.completedQuests)) {
+   receipt.completedQuests = [...new Set([...recorded, ...earned].filter(quest => typeof quest === 'string' && /^Q\d{3}$/.test(quest)))];
+  }
   if (Number.isFinite(game.levels?.[hero])) receipt.level = game.levels[hero];
   if (Number.isFinite(game.xp?.[hero])) receipt.xp = game.xp[hero];
 
@@ -158,5 +180,5 @@
   return {heroInstance: heroInstance + 1};
  }
 
- return {snapshot, recover, registerReplacement};
+ return {snapshot, recover, registerReplacement, participatingInstances, recordSoloCompletion};
 });

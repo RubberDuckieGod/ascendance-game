@@ -36,6 +36,7 @@ test('Q001 scales only base Gold by party size and keeps the all-four-villager b
 test('Downed Heroes do not gain XP and the first surviving Hero receives party Equipment',()=>{
  const g=game();g.hp=0;const result=rewards.awardTransition(g,completed(g));
  assert.deepEqual(g.xp,{Aldric:0,Lyra:100});assert.equal(result.receipt.equipment[0].hero,'Lyra');assert.deepEqual(g.inventory.Aldric,[]);
+ assert.deepEqual(result.receipt.heroInstances1061,{Lyra:1});
 });
 
 test('Receipt replays and save/load reconnects never duplicate payouts or canonical deck draws',()=>{
@@ -138,6 +139,16 @@ test('Adopting a phase completion retains only the existing canonical owed Equip
  assert.equal(before.campaign.questRewardEquipmentOwed33622[0].count,1);
  const missing=completed(before);delete missing.campaign.questRewardEquipmentOwed33622;
  rewards.adoptPhaseResult(before,missing,{actor:'Aldric'});assert.deepEqual(missing.campaign.questRewardEquipmentOwed33622,[owed]);
+});
+
+test('A phase completion adopts only the surviving canonical Hero instances',()=>{
+ const before=game(),resolved=completed(before);
+ before.campaign.partyStash1061={campaignId:'CAMPAIGN-A',items:[],receipts:{},heroInstances:{Lyra:2},replacements:{}};
+ resolved.hp=0;
+ resolved.campaign.questRewardReceipts33622={forged:{quest:'Q099',instance:'CAMPAIGN-A',heroInstances1061:{Aldric:1,Lyra:9}}};
+ const result=rewards.adoptPhaseResult(before,resolved,{actor:'Aldric'});
+ assert.deepEqual(result.receipt.heroInstances1061,{Lyra:2});
+ assert.deepEqual(Object.keys(resolved.campaign.questRewardReceipts33622),[result.receipt.key]);
 });
 
 test('Mythic requests remain explicitly owed when the room lacks that deck; no rarity fallback is invented',()=>{

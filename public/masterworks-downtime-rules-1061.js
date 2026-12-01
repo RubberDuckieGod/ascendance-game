@@ -4,10 +4,11 @@
  const api=factory(
   ()=>node?require('./merchant-terrain-rules-33627.js'):root.ascMerchantTerrainRules33627,
   ()=>node?require('./first-visit-rules-v1061.js'):root.ascFirstVisit1061,
+  ()=>node?require('./status-rules-33627.js'):root.ascStatusRules33627,
  );
  if(node)module.exports=api;
  else root.ascMasterworksDowntime1061=api;
-})(globalThis,(merchant,firstVisit)=>{
+})(globalThis,(merchant,firstVisit,status)=>{
 'use strict';
 
 const preparationKey='masterworksPreparation1061';
@@ -72,6 +73,45 @@ function recordPreparation(g,hero,activity,expectedToken,details={}){
  prep.receipts.push(receipt);
  g.campaign[preparationKey]=prep;
  return {token:prep.token,receipt:copy(receipt)};
+}
+
+function villageServiceState(g,hero){
+ const c=g?.campaign,S=status();
+ if(c?.downtime!==true||c.campaignEnded||!S)return {error:'Visit Stonebrook during Campaign Downtime.'};
+ const body=S.body(g,hero),position=S.position(g,hero);
+ if(!g.partyHeroes?.includes(hero)||!body||!(Number(body.hp)>0)||['Downed','Lost','Dead'].includes(c.heroFates?.[hero]?.status)){
+  return {error:'Village Services require a living Hero.'};
+ }
+ const key=position&&`${position.x},${position.y}`,site=g.tiles?.[key];
+ if(site?.id!=='L000'||site.revealed===false||site.unrevealed||firstVisit()?.serviceAvailable(g,{id:'L000',key,hero})!==true){
+  return {error:'Village Services require an available Stonebrook hub.'};
+ }
+ const conditions=new Set(S.conditions(body).map(S.name).filter(Boolean));
+ if(body.inspired)conditions.add('Inspired');
+ if(body.stealth)conditions.add('Stealth');
+ const missingHealth=Math.max(0,S.maxHp(g,hero)-Number(body.hp));
+ return {atVillage:true,missingHealth,conditions:[...conditions]};
+}
+
+function useVillageService(g,hero,{token:expectedToken,service}={}){
+ if(typeof expectedToken!=='string'||expectedToken!==token(g))return {error:'This Downtime has changed. Refresh Village Services.'};
+ const view=villageServiceState(g,hero);
+ if(view.error)return view;
+ const S=status(),body=S.body(g,hero);
+ if(service==='cleanse'){
+  if(!view.conditions.length)return {error:'This Hero has no Conditions to remove.'};
+  for(const condition of view.conditions)S.remove(body,condition);
+  return {service,removedConditions:view.conditions};
+ }
+ if(service!=='recover')return {error:'Choose a Stonebrook Village Service.'};
+ if(!view.missingHealth)return {error:'This Hero is already at full Health.'};
+ // Only the adventure's expired turn locks are out of scope. Active
+ // Conditions still affect this recovery unless the Hero removes them first.
+ const healed=S.withRecovery(body,()=>S.recoveryAmount(body,view.missingHealth,{capacity:view.missingHealth,outsideQuest:true}));
+ const removedConditions=view.conditions.filter(condition=>condition==='Scorched'&&!S.has(body,condition));
+ if(!healed&&!removedConditions.length)return {error:'Current Conditions prevent recovery.'};
+ body.hp=Number(body.hp)+healed;
+ return {service,healed,removedConditions};
 }
 
 function sourceAvailable(g,hero,source,canGatherAt){
@@ -176,5 +216,5 @@ function gather(g,hero,choice,{canGatherAt}={}){
  return {...result,sourceId,materialId,quantity};
 }
 
-return {preparationKey,token,state,validatePreparation,recordPreparation,gatherOptions,gather,planMaterial};
+return {preparationKey,token,state,validatePreparation,recordPreparation,gatherOptions,gather,planMaterial,villageServiceState,useVillageService};
 });

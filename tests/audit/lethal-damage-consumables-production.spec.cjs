@@ -51,12 +51,13 @@ async function open(page){
 async function saveFixture(page,itemId,finalDay){
  return page.evaluate(({id,finalDay})=>{
   init('Q001',['Aldric','Lyra']);
+  const campaignId=g.campaign.instanceId32537||'Q001-VICTORY-HISTORY-FIXTURE';
+  g.campaign.instanceId32537=campaignId;
   if(finalDay){
-   const campaignId=g.campaign.instanceId32537||'LETHAL-DOWNTIME-FIXTURE';
-   Object.assign(g.campaign,{instanceId32537:campaignId,masterworksDowntime1061:true,masterworksDowntimeAuthority1061:campaignId});
+   Object.assign(g.campaign,{masterworksDowntime1061:true,masterworksDowntimeAuthority1061:campaignId});
    g.campaign.day=5;
    g.lyra.hp=0;
-   (g.campaign.heroFates??={}).Lyra={status:'Lost',quest:'Q001',day:5};
+   (g.campaign.heroFates??={}).Lyra={status:'Lost',quest:'Q001',day:5,completedQuests:['Q003'],cause:'Enemy Attack',locationKey:'0,0'};
    addInventoryItem('Lyra','LT004','loot',1);
   }
   lobbyClose();
@@ -66,8 +67,8 @@ async function saveFixture(page,itemId,finalDay){
   Object.assign(lookout,{id:'L006',name:'Lookout Hill',edges:{W:true},enemies:[]});
   g.tiles['1,0']=lookout;
   const captain=enemy('Captain');
-  captain.hp=2;
-  (id==='LT020'?origin:lookout).enemies.push(captain);
+  captain.hp=id===null?1:2;
+  (id===null||id==='LT020'?origin:lookout).enemies.push(captain);
   Object.assign(q001State(),{captainSpawned:true,lookoutRevealed:true,captainDefeated:false,rescued:2,villagers:2,lost:0,fires:0,resolved:false});
   g.round=3;
   g.phase='Hero Phase';
@@ -75,7 +76,7 @@ async function saveFixture(page,itemId,finalDay){
   g.hero={x:0,y:0};
   g.actions=1;
   Object.assign(g.lyra,{x:0,y:0,actions:0});
-  addInventoryItem('Aldric',id,'loot',1);
+  if(id!==null)addInventoryItem('Aldric',id,'loot',1);
   if(id==='LT019')heroInventory('Aldric').find(row=>row.id===id).qty='1';
   render();
   const save=serializableGameState();
@@ -129,8 +130,9 @@ for(const [itemId,finalDay] of [['LT016',false],['LT019',false],['LT020',false],
   expect(Number(before.inventory.Aldric.find(row=>row.id===itemId).qty)).toBe(1);
   const payment=await actor.evaluate(itemId=>useConsumable('Aldric','loot:'+itemId),itemId);
   const xpReward=finalDay?{Aldric:100}:{Aldric:100,Lyra:100};
+  const heroInstances=finalDay?{Aldric:1}:{Aldric:1,Lyra:1};
   expect(payment).toMatchObject({cost:1,itemId,enemyId:captain.roomEnemyId3301,damage:2,killed:true,
-   q001Victory1089:{quest:'Q001',gold:75,xpByHero:xpReward,reputation:1}});
+   q001Victory1089:{quest:'Q001',gold:75,xpByHero:xpReward,reputation:1,heroInstances1061:heroInstances}});
   for(const page of [actor,peer]){
    await page.waitForFunction(finalDay=>g.campaign.questStatus.Q001==='Completed'&&
     (finalDay?Object.values(g.campaign.partyStash1061?.receipts||{}).some(receipt=>receipt.hero==='Lyra'):ascRoomTurn33618.state()?.passed?.Aldric===true),finalDay);
@@ -146,13 +148,17 @@ for(const [itemId,finalDay] of [['LT016',false],['LT019',false],['LT020',false],
   expect(after).toMatchObject({gold:before.gold+75,xp:{Aldric:(before.xp.Aldric||0)+100,Lyra:(before.xp.Lyra||0)+(xpReward.Lyra||0)},
    reputation:before.reputation+1,actions:0,roomAuthority3300:{turnHero:null}});
   expect(after.campaign.q001).toMatchObject({captainDefeated:true,resolved:true});
-  expect(Object.values(after.campaign.questRewardReceipts33622).filter(row=>row.quest==='Q001')).toHaveLength(1);
+  expect(Object.values(after.campaign.questRewardReceipts33622).filter(row=>row.quest==='Q001')).toEqual([
+   expect.objectContaining({heroInstances1061:heroInstances}),
+  ]);
   expect(after.equipmentDecks.Common).toEqual(before.equipmentDecks.Common.slice(1));
   expect(Object.values(after.tiles).flatMap(tile=>tile.enemies||[]).some(enemy=>enemy.roomEnemyId3301===captain.roomEnemyId3301)).toBe(false);
   if(finalDay){
    expect(after.campaign.history).toContainEqual(expect.objectContaining({quest:'Q001',day:5,outcome:'Completed'}));
    expect(after.inventory.Lyra).toEqual([]);
-   expect(Object.values(after.campaign.partyStash1061.receipts)).toEqual([expect.objectContaining({hero:'Lyra'})]);
+   expect(Object.values(after.campaign.partyStash1061.receipts)).toEqual([
+    expect.objectContaining({hero:'Lyra',completedQuests:['Q003'],cause:'Enemy Attack',locationKey:'0,0'}),
+   ]);
    expect(after.campaign.partyStash1061.items).toContainEqual(expect.objectContaining({item:expect.objectContaining({kind:'loot',id:'LT004',qty:1})}));
   }
   await peer.evaluate(()=>mpSocket.close());
@@ -165,6 +171,40 @@ for(const [itemId,finalDay] of [['LT016',false],['LT019',false],['LT020',false],
   if(finalDay)expect(restored.campaign.partyStash1061).toEqual(after.campaign.partyStash1061);
  }finally{
   await info.attach('lethal-consumable-room-log',{body:server.log,contentType:'text/plain'});
+  await Promise.allSettled(contexts.map(context=>context.close()));
+ }
+});
+
+test('Q001 last Basic Attack uses the generic room victory award and records living Hero instances',async({browser})=>{
+ test.setTimeout(90000);
+ const contexts=await Promise.all([browser.newContext(),browser.newContext()]);
+ try{
+  const [actor,peer]=await Promise.all(contexts.map(context=>context.newPage()));
+  await Promise.all([open(actor),open(peer)]);
+  const code=`GENERICHISTORY${Date.now()}`;
+  const save=await saveFixture(actor,null,false);
+  await fs.writeFile(path.join(server.dir,code+'.json'),JSON.stringify({room:code,state:save}));
+  await join(actor,code,'Aldric');
+  await join(peer,code,'Lyra');
+  const before=await canonical(actor);
+  expect(before.actions).toBe(1);
+  expect(before.tiles['0,0'].enemies).toEqual([expect.objectContaining({type:'Captain',hp:1})]);
+  await actor.locator('#attack').click();
+  for(const page of [actor,peer]){
+   await page.waitForFunction(()=>g.campaign.questStatus.Q001==='Completed'&&ascRoomTurn33618.state()?.passed?.Aldric===true,null,{timeout:15000});
+   const completion=await page.evaluate(()=>testPackets.find(message=>message.type==='STATE'&&message.data?.game?.campaign?.questStatus?.Q001==='Completed')?.data.game);
+   expect(completion?.roomAuthority3300.turnHero).toBe('Aldric');
+   expect(Object.values(completion.campaign.questRewardReceipts33622)).toEqual([
+    expect.objectContaining({quest:'Q001',heroInstances1061:{Aldric:1,Lyra:1}}),
+   ]);
+  }
+  await expect.poll(()=>server.log).toContain(`Q001 VICTORY ${code} captain confirmed; completed=true`);
+  const saved=await canonical(peer);
+  expect(saved.xp).toMatchObject({Aldric:before.xp.Aldric+100,Lyra:before.xp.Lyra+100});
+  expect(Object.values(saved.campaign.questRewardReceipts33622)).toEqual([
+   expect.objectContaining({quest:'Q001',heroInstances1061:{Aldric:1,Lyra:1}}),
+  ]);
+ }finally{
   await Promise.allSettled(contexts.map(context=>context.close()));
  }
 });

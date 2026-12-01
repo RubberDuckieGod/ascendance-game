@@ -108,6 +108,45 @@ async function connect(port, hero, rejoinToken3321) {
  }
 }
 
+test('native Stonebrook Village Services affect only the connected on-site Hero and persist independently of preparation', {timeout:20000}, async()=>{
+ const dir=await fs.mkdtemp(path.join(os.tmpdir(),'ascendance-village-services-'));
+ const heroes=[];
+ let host;
+ try{
+  const port=await reservePort(),game=fixture(),saveFile=path.join(dir,room+'.json');
+  const outcome={quest:'Q003',event:'WE001',day:1,outcome:'Completed'};
+  Object.assign(game.campaign,{currentQuest:'Q003',activeEvent:'WE001',day:2,questStatus:{Q003:'Completed'},history:[outcome],lastQuestOutcome:outcome});
+  game.tiles={'0,0':{id:'L000',name:'Stonebrook',enemies:[],revealed:true},'1,0':{id:'L017',name:'Watchtower',enemies:[],revealed:true}};
+  game.hp=3;game.maxHp=12;game.conditions=['Withered','Poisoned'];game.actions=2;game.noHealUntilTurnEnd=true;game.noHealUntilRound=game.round;
+  await fs.writeFile(saveFile,JSON.stringify({state:{game,adventureStarted32723:true}}));
+  host=await startHost(dir,port);
+  const aldric=await connect(port,'Aldric'),lyra=await connect(port,'Lyra');heroes.push(aldric,lyra);
+  const initial=(await aldric.state()).data.game;
+  const command={id:'village-recover',op:'VILLAGE_SERVICES',type:'StonebrookRecovery',token:prep.token(game),service:'recover'};
+  assert.match((await lyra.command({...command,id:'off-site'})).data.reason,/Stonebrook hub/);
+  assert.match((await lyra.command({...command,id:'other-hero',hero:'Aldric'})).data.reason,/own connected Hero/);
+  assert.match((await aldric.command({...command,id:'stale-village',token:'stale'})).data.reason,/changed/);
+  assert.deepEqual((await aldric.command(command)).data.result,{service:'recover',healed:1,removedConditions:[]});
+  const cleanse={...command,id:'village-cleanse',service:'cleanse'};
+  assert.deepEqual((await aldric.command(cleanse)).data.result,{service:'cleanse',removedConditions:['Withered','Poisoned']});
+  const final=await aldric.command({...command,id:'village-full'});
+  assert.deepEqual(final.data.result,{service:'recover',healed:8,removedConditions:[]});
+  assert.equal((await aldric.command(cleanse)).data.duplicate,true);
+  const peer=await lyra.wait(0,packet=>packet.type==='STATE'&&packet.revision===final.revision);
+  const saved=JSON.parse(await fs.readFile(saveFile,'utf8')).state.game;
+  for(const state of [saved,peer.data.game]){
+   assert.equal(state.hp,12);assert.equal(state.lyra.hp,game.lyra.hp);
+   assert.deepEqual(state.conditions,[]);assert.equal(state.actions,initial.actions);
+   assert.equal(state.gold,game.gold);assert.equal(state.campaign.day,game.campaign.day);
+   assert.deepEqual(prep.state(state).receipts,[]);
+  }
+  assert.ok(await lyra.wait(0,packet=>packet.type==='HERO_STATE'&&packet.data.reason==='village-services'&&packet.data.heroes.Aldric.hp===12));
+ }finally{
+  for(const hero of heroes)hero.socket.terminate();
+  await stopHost(host);await fs.rm(dir, {recursive: true, force: true});
+ }
+});
+
 test('typed Gathering is durable, respects the connected Hero, and retries an unwritable save without changing stock', {timeout: 20000}, async () => {
  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'ascendance-masterworks-prep-'));
  const players = [];

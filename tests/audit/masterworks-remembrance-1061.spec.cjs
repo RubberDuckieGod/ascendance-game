@@ -131,6 +131,16 @@ test('Hall of Remembrance reads a permanent-death record and allows free text ed
   await expect.poll(() => page.evaluate(() => ({gold: g.gold, xp: g.xp, day: g.campaign.day, actions: g.actions}))).toEqual(before);
   await dialog.getByRole('button', {name: 'Close', exact: true}).click();
 
+  await page.getByRole('button', {name: 'Downtime: Shop / Sell / Trade / Craft / Equipment', exact: true}).click();
+  await page.locator('#invTabDowntime').click();
+  const directHall = page.locator('#downtimeScreen #downtime-remembrance1061');
+  await expect(directHall).toBeVisible();
+  expect(await directHall.evaluate(button => button.nextElementSibling?.id)).toBe('downtimeActivityStatus');
+  await directHall.click();
+  await expect(dialog.locator('blockquote')).toHaveText(text);
+  await dialog.getByRole('button', {name: 'Close', exact: true}).click();
+  await page.locator('#inventoryOverlay').getByRole('button', {name: 'Close', exact: true}).click();
+
   await page.setViewportSize({width: 390, height: 844});
   await page.locator('#ascPhone1074 [data-phone-command="more"]').click();
   await page.locator('#phoneMore1074').getByRole('button', {name: 'Hall of Remembrance', exact: true}).click();

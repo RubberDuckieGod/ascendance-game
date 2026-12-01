@@ -273,6 +273,55 @@ test('Existing unmarked rooms retain ordinary Downtime when opened with the new 
  }finally{await context.close();await server.close()}
 });
 
+for(const mode of ['solo','room']){
+ test(`Stonebrook Village Services heal and cleanse in ${mode} Downtime after a preparation is spent`,async({browser})=>{
+  const server=await isolatedServer(),context=await browser.newContext(),peerContext=mode==='room'?await browser.newContext():null;
+  try{
+   const owner=await context.newPage(),peer=await peerContext?.newPage();
+   await load(owner,server);
+   if(peer)await load(peer,server);
+   const saved=await owner.evaluate(()=>{
+    init('Q003',['Aldric','Lyra']);
+    g.campaign.instanceId32537='stonebrook-village-services';
+    if(!ascMasterworksDowntimeCapability1061.activateFresh(g))throw Error('Fresh campaign was not activated.');
+    const outcome={quest:'Q003',event:'WE001',day:1,outcome:'Completed'};
+    Object.assign(g.campaign,{downtime:true,day:2,questStatus:{Q003:'Completed'},history:[outcome],lastQuestOutcome:outcome,
+     afterQuestExplore32920:{active:false},afterQuestExploreDismissed32920:{Q003:true}});
+    g.hero={x:0,y:0};g.lyra.x=0;g.lyra.y=0;g.tiles['0,0'].enemies=[];
+    g.hp=3;g.maxHp=12;g.actions=2;g.conditions=['Poisoned','Withered','Inspired'];g.inspired=true;g.noHealUntilTurnEnd=true;
+    g.lyra.hp=2;g.gold=49;g.inventory.Aldric=[{key:'loot:LT012',kind:'loot',id:'LT012',qty:1}];
+    const prep=ascMasterworksDowntime1061;
+    prep.recordPreparation(g,'Aldric','DT05',prep.token(g),{sourceId:'GS01',materialId:'LT055',quantity:1});
+    lobbyClose();render();
+    const state=serializableGameState();state.adventureStarted32723=true;state.game.adventureStarted32723=true;return state;
+   });
+   if(peer){
+    const room=`MWVILLAGE${Date.now()}`;
+    fs.writeFileSync(path.join(server.dir,room+'.json'),JSON.stringify({room,state:saved}));
+    await join(owner,room,'Aldric');await join(peer,room,'Lyra');
+   }
+   await owner.waitForFunction(()=>window.ascMechanics33621?.render);
+   await expect(owner.getByRole('button',{name:'Rest · 2 Actions',exact:true})).toHaveCount(0);
+   await openActivities(owner);
+   const card=activityCard(owner,'Aldric');
+   const services=card.getByRole('group',{name:'Stonebrook Village Services'});
+   await expect(card).toContainText('Preparation completed: Gathering.');
+   const recover=services.getByRole('button',{name:'Recover Health',exact:true});
+   const cleanse=services.getByRole('button',{name:'Remove Conditions',exact:true});
+   const actions=await owner.evaluate(()=>g.actions);
+   await cleanse.click();
+   await expect(cleanse).toBeDisabled();
+   await recover.click();
+   await expect(recover).toBeDisabled();
+   const state=page=>page.evaluate(()=>({health:g.hp,conditions:g.conditions,peerHealth:g.lyra.hp,gold:g.gold,day:g.campaign.day,
+    ration:g.inventory.Aldric.find(item=>item.id==='LT012')?.qty,actions:g.actions,receipts:ascMasterworksDowntime1061.state(g).receipts}));
+   const expected={health:12,conditions:[],peerHealth:2,gold:49,day:2,ration:1,actions,receipts:saved.game.campaign.masterworksPreparation1061.receipts};
+   await expect.poll(()=>state(owner)).toEqual(expected);
+   if(peer)await expect.poll(()=>state(peer)).toEqual(expected);
+  }finally{await context.close();await peerContext?.close();await server.close()}
+ });
+}
+
 test('Solo profession Gather and Research work alongside finite Masterworks preparation',async({browser})=>{
  const server=await isolatedServer(),context=await browser.newContext();
  try{

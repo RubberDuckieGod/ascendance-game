@@ -6,6 +6,7 @@
  const snapshots=new Set(['STATE','ROOM_STATE','STATE_REJECTED','ADVENTURE_START','ADVENTURE_RESUME','HERO_STATE','COMBAT_STATE','RESOURCE_STATE','EXPLORATION_STATE','PHASE_STATE','TURN_STATE','DOWNTIME_STATE','TURN_COMMAND_ACK','TURN_COMMAND_REJECTED','HERO_COMMAND_ACK','HERO_COMMAND_REJECTED','COMBAT_COMMAND_ACK','COMBAT_COMMAND_REJECTED','RESOURCE_COMMAND_ACK','RESOURCE_COMMAND_REJECTED','EXPLORATION_COMMAND_ACK','EXPLORATION_COMMAND_REJECTED','MECHANICS_COMMAND_ACK','MECHANICS_COMMAND_REJECTED','DOWNTIME_COMMAND_ACK','DOWNTIME_COMMAND_REJECTED']);
  let installed=false,preparing=false,applying=false,pending=null,recoveryError=null,retryTimer=null,lastResult=null,lastTransitionEpoch=0;
  let retreatPending=null,failedResolutionDepth=0;
+ let soloQuestAward=null;
  let reconPending=null,reconOffer=null,reconError='',reconScope='',reconDelegate=null;
  const reconQuestRequirements={Q002:['L010','L047'],Q003:['L017']};
  const reconId=()=>globalThis.crypto?.randomUUID?.()||`${Date.now()}-${Math.random()}`;
@@ -321,10 +322,24 @@
    if(!optedIn(g))return resolveBefore.apply(this,arguments);
    if(outcome==='Retreated'&&roomMode())return requestRetreat();
    const previousLength=g.campaign.history?.length||0;
+   const {currentQuest:quest,activeEvent:event,day,instanceId32537:campaignId}=g.campaign;
+   const award=outcome==='Completed'&&!roomMode()?{quest,event,day,campaignId}:null;
+   const previousAward=soloQuestAward;
+   soloQuestAward=award;
    if(outcome==='Failed')failedResolutionDepth++;
    let out;
-   try{out=resolveBefore.apply(this,arguments)}finally{if(outcome==='Failed')failedResolutionDepth--}
-   if((g?.campaign?.history?.length||0)===previousLength+1)settleLocalDeaths();
+   try{out=resolveBefore.apply(this,arguments)}finally{
+    soloQuestAward=previousAward;
+    if(outcome==='Failed')failedResolutionDepth--;
+   }
+   const history=g?.campaign?.history;
+   if(history?.length===previousLength+1){
+    const entry=history[previousLength];
+    if(award?.heroInstances&&entry?.outcome==='Completed'&&entry.quest===quest&&entry.event===event&&entry.day===day&&g.campaign.instanceId32537===campaignId){
+     window.ascPartyStash1061?.recordSoloCompletion?.(g,entry,award.heroInstances);
+    }
+    settleLocalDeaths();
+   }
    return out;
   };
   window.proceedAfterQuest32920=function(){
@@ -418,7 +433,13 @@
    return receiveBefore.apply(this,arguments);
   };
  }
- window.ascQuestTransition33626={build:'atomic-next-quest-33626',ready:()=>installed,pending:()=>pending?{id:pending.id,quest:pending.quest,fromQuest:pending.fromQuest,attempts:pending.attempts}:null,result:()=>clone(lastResult),suppressesWire:type=>preparing||applying||!!(pending||recoveryError)&&mutating.has(type)};
+ window.ascQuestTransition33626={build:'atomic-next-quest-33626',ready:()=>installed,pending:()=>pending?{id:pending.id,quest:pending.quest,fromQuest:pending.fromQuest,attempts:pending.attempts}:null,result:()=>clone(lastResult),suppressesWire:type=>preparing||applying||!!(pending||recoveryError)&&mutating.has(type),
+  captureQuestXP(quest,heroes){
+   if(soloQuestAward?.quest===quest&&soloQuestAward.campaignId===g.campaign.instanceId32537){
+    soloQuestAward.heroInstances=window.ascPartyStash1061?.participatingInstances?.(g,heroes);
+   }
+  }
+ };
  function loadCinematics1059(){
   if(!installed){setTimeout(loadCinematics1059,50);return}
   if(document.getElementById('questCinematicsScript1059'))return;

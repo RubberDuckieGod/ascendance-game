@@ -154,6 +154,38 @@ test('replacement identity changes only after a confirmed replacement and never 
  assert.equal(stash.snapshot(g).items.length, 7);
 });
 
+test('memorials use newly earned Quest rewards from the same campaign and Hero instance', () => {
+ const rewards = require('../public/quest-rewards-rules-33622.js');
+ const g = game(), c = g.campaign;
+ c.activeEvent = 'WE001';
+ c.questStatus = {Q001: 'Completed', Q003: 'Available'};
+ c.history = [{event:'WE001', quest:'Q001', outcome:'Completed', day:1, heroes32548:['Lyra']}];
+ c.questRewardReceipts33622 = {
+  older: {instance:'party-1', quest:'Q001', xpByHero:{Lyra:100}},
+  elsewhere: {instance:'another-campaign', quest:'Q002', heroInstances1061:{Lyra:1}},
+ };
+ g.lyra.hp = 5;
+ const completed = structuredClone(g);
+ completed.campaign.lastQuestOutcome = {quest:'Q003', outcome:'Completed', day:4};
+ completed.campaign.questStatus.Q003 = 'Completed';
+ completed.campaign.history.push({event:'WE001', quest:'Q003', outcome:'Completed', day:4});
+ assert.ok(rewards.awardTransition(g, completed, {actor:'Lyra', turnHero:'Lyra'}).changed);
+ g.lyra.hp = 0;
+ const {receipt} = stash.recover(g, 'Lyra', options());
+ assert.deepEqual(receipt.completedQuests, ['Q003']);
+
+ c.heroFates.Lyra = {status:'Replacement', quest:'Q004', day:5};
+ assert.deepEqual(stash.registerReplacement(g,'Lyra',{priorReceiptKey:receipt.key}),{heroInstance:2});
+ g.lyra.hp = 5;
+ const next = {quest:'Q004', event:'WE002', day:5};
+ stash.recordSoloCompletion(g,next,stash.participatingInstances(g,['Lyra']));
+ g.lyra.hp = 0;
+ c.heroFates.Lyra = {status:'Lost', quest:'Q005', day:6, deathReceiptId:'death:2'};
+ const later = stash.recover(g, 'Lyra', options('death:2'));
+ assert.deepEqual(later.receipt.completedQuests, ['Q004']);
+ assert.deepEqual(stash.snapshot(g).receipts[receipt.key].completedQuests, ['Q003']);
+});
+
 test('malformed legacy ownership is rejected atomically', () => {
  for (const invalid of [-1, '2.5', '0', true, '9007199254740992']) {
   const g = game();
