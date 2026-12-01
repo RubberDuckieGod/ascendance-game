@@ -54,10 +54,12 @@
  function parseInventory(rows){
   if(!Array.isArray(rows))throw Error('Inventory must be an array.');const counts={};
   for(const row of rows){
-   if(!row||!['loot','equipment'].includes(row.kind)||typeof row.id!=='string'||row.key!==row.kind+':'+row.id||!Number.isInteger(row.qty)||row.qty<1||row.qty>99)throw Error('Invalid inventory item.');
+   // Restored Loot stacks can have a decimal string quantity.
+   const quantity=row?.kind==='loot'&&typeof row.qty==='string'&&/^\d+$/.test(row.qty)?Number(row.qty):row?.qty;
+   if(!row||!['loot','equipment'].includes(row.kind)||typeof row.id!=='string'||row.key!==row.kind+':'+row.id||!Number.isSafeInteger(quantity)||quantity<1||quantity>99)throw Error('Invalid inventory item.');
    if(Object.keys(row).some(key=>!['key','kind','id','qty'].includes(key))&&!instances()?.validCopy(row))throw Error('Unexpected inventory item data.');
-   const def=item(row.kind,row.id);if(def&&row.qty>(row.kind==='equipment'?1:Number(def.stack)||1))throw Error('Inventory stack exceeds its authored limit.');
-   counts[row.key]=(counts[row.key]||0)+row.qty;
+   const def=item(row.kind,row.id);if(def&&quantity>(row.kind==='equipment'?1:Number(def.stack)||1))throw Error('Inventory stack exceeds its authored limit.');
+   counts[row.key]=(counts[row.key]||0)+quantity;
   }
   return counts;
  }

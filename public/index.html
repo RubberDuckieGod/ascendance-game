@@ -4693,23 +4693,24 @@ function chooseDowntimeActivity3252(hero,type,profession=''){
  }
  g.campaign.downtimeActivities3252[hero]=row;renderInventory();renderDowntimeActivities3252();render();mpScheduleState();
 }
-function professionButtons3252(hero,type){return CORE_PROFESSIONS_325.map(p=>`<button onclick="chooseDowntimeActivity3252('${hero}','${type}','${p}')">${p}</button>`).join(' ')}
+function professionButtons3252(hero,type,showActivity){return CORE_PROFESSIONS_325.map(p=>`<button onclick="chooseDowntimeActivity3252('${hero}','${type}','${p}')">${showActivity?`${type} · ${p}`:p}</button>`).join(' ')}
 function renderDowntimeActivities3252(){
  let el=$('#downtimeActivityStatus');if(!el||!g)return;ensureProfessionState325();ensureDowntimeActivities3252();
  if(!campaignDowntimeActive()){el.innerHTML='<div class="craftNo">Downtime Activities are only available between Quests.</div>';return}
  let earned=downtimeEarned3252(),masterworks=window.ascDowntime33622?.preparationEnabled()===true;
- let html=!earned?'<div class="craftNo">Downtime Activities are only available between Quest attempts.</div>':'<div class="craftOk">Downtime after a Quest attempt: each Hero may choose one activity.</div>';
+ let html=!earned?'<div class="craftNo">Downtime Activities are only available between Quest attempts.</div>':`<div class="craftOk">${masterworks?'Each Hero may choose one Downtime activity and one Masterworks preparation. The party can complete each preparation activity once.':'Downtime after a Quest attempt: each Hero may choose one activity.'}</div>`;
  html+='<div style="display:grid;gap:10px;margin-top:10px">';
  for(const h of partyHeroes()){
    let c=downtimeChoice3252(h);html+=`<div class="invCard"><b>${heroDisplayName(h)}</b>`;
    if(c){html+=`<div class="craftReq">Chosen: <b>${c.type}</b>${c.profession?` · ${c.profession}`:''}${c.gained?` · Gained ${c.gained.join(', ')}`:''}</div>`}
    else if(earned){
     html+=`<div class="craftReq">Choose one:</div><div class="invActions"><button onclick="chooseDowntimeActivity3252('${h}','Craft')">Craft</button><button onclick="chooseDowntimeActivity3252('${h}','Work')">Work · +${DOWNTIME_WORK_GOLD_3252} Gold</button></div>`;
-    if(!masterworks)html+=`<div class="craftReq"><b>Gather:</b> gain 2 random materials from recipes in a profession at or below your current Tier.</div><div class="invActions">${professionButtons3252(h,'Gather')}</div><div class="craftReq"><b>Research:</b> prepare up to ${DOWNTIME_RESEARCH_DISCOUNT_3252} Gold off your next craft in that profession.</div><div class="invActions">${professionButtons3252(h,'Research')}</div>`;
+    const gatherLabel=masterworks?'Profession Gather':'Gather',researchLabel=masterworks?'Profession Research':'Research';
+    html+=`<div class="craftReq"><b>${gatherLabel}:</b> gain 2 random materials from recipes in a profession at or below your current Tier.</div><div class="invActions">${professionButtons3252(h,'Gather',masterworks)}</div><div class="craftReq"><b>${researchLabel}:</b> prepare up to ${DOWNTIME_RESEARCH_DISCOUNT_3252} Gold off your next craft in that profession.</div><div class="invActions">${professionButtons3252(h,'Research',masterworks)}</div>`;
    }
    html+='</div>';
  }
- html+='</div><div class="muted" style="margin-top:10px">Hero XP is never gained from Downtime. Profession advancement still requires successful crafting at the Hero\'s current profession Tier.</div>';el.innerHTML=html;
+ html+='</div><div class="muted" style="margin-top:10px">Downtime grants no Hero XP. At the end of Downtime, each party profession that completed a recipe of any unlocked tier gains 1 Mastery.</div>';el.innerHTML=html;
 }
 function researchCredits3252(hero,profession){ensureDowntimeActivities3252();return Number(g.campaign.researchPrep3252?.[hero]?.[profession]||0)}
 const _recipeState3252=recipeState;

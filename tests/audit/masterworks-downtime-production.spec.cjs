@@ -76,6 +76,23 @@ const spentState=page=>page.evaluate(()=>({
 }));
 const finished={copies:0,owned:2,lore:0,blueprints:['BP-XR001'],activities:[{hero:'Aldric',activity:'DT05'},{hero:'Lyra',activity:'DT04'}]};
 
+const professionState=page=>page.evaluate(()=>{
+ const {activities,research}=ascDowntimeRules33622.state(g);
+ return {choices:Object.fromEntries(Object.entries(activities).map(([hero,{type,profession}])=>[hero,{type,profession}])),research,
+  materials:g.inventory.Aldric.filter(row=>row.kind==='loot').reduce((total,row)=>total+row.qty,0),gold:g.gold,xp:g.xp,day:g.campaign.day};
+});
+
+async function chooseProfession(page,hero,type,profession){
+ const card=activityCard(page,hero);
+ await expect(card.getByRole('button',{name:'Craft',exact:true})).toBeEnabled();
+ await expect(card.getByRole('button',{name:'Work · +25 Gold',exact:true})).toBeEnabled();
+ await card.getByRole('button',{name:`${type} · ${profession}`,exact:true}).click();
+ await expect(card).toContainText(`Chosen: ${type} · ${profession}`);
+ await expect(card.getByRole('button',{name:'Craft',exact:true})).toHaveCount(0);
+ await expect(card.getByRole('button',{name:'Work · +25 Gold',exact:true})).toHaveCount(0);
+ await expect(card.getByRole('button',{name:/^(Gather|Research) · (Blacksmithing|Artificing|Alchemy|Enchanting)$/})).toHaveCount(0);
+}
+
 test('A disabled Forge blocks Downtime crafting without charging the party',async({browser})=>{
  const server=await isolatedServer(),context=await browser.newContext();
  try{
@@ -114,7 +131,6 @@ test('A disabled Forge blocks Downtime crafting without charging the party',asyn
 
 async function gather(page){
  const card=activityCard(page,'Aldric');
- await expect(card.getByRole('button',{name:'Work · +25 Gold',exact:true})).toBeVisible();
  await expect(card.getByLabel('Material and source')).toContainText('Iron Ore · Common · 2 available');
  await card.getByLabel('Material and source').selectOption('GS06:LT031');
  await card.getByLabel('Quantity').selectOption('2');
@@ -125,8 +141,8 @@ async function gather(page){
 async function research(page){
  const card=activityCard(page,'Lyra');
  await card.getByLabel('Blueprint').selectOption('BP-XR001');
- await card.getByRole('button',{name:'Research · 1 Lore',exact:true}).click();
- await expect(card).toContainText('Preparation completed: Research.');
+ await card.getByRole('button',{name:'Research blueprint · 1 Lore',exact:true}).click();
+ await expect(card).toContainText('Preparation completed: Blueprint Research.');
 }
 
 test('Eternal Steel is researched, forged and installed through authenticated Downtime controls',async({browser})=>{
@@ -156,7 +172,7 @@ test('Eternal Steel is researched, forged and installed through authenticated Do
   await openActivities(peer);
   const researchCard=activityCard(peer,'Lyra');
   await researchCard.getByLabel('Blueprint').selectOption('BP-XR017');
-  await researchCard.getByRole('button',{name:'Research · 1 Lore',exact:true}).click();
+  await researchCard.getByRole('button',{name:'Research blueprint · 1 Lore',exact:true}).click();
   await owner.waitForFunction(()=>g.campaign.knownBlueprints?.includes('BP-XR017'));
   const baseArmor=await owner.evaluate(()=>equipmentArmor('Aldric'));
   await openActivities(owner);
@@ -245,6 +261,8 @@ test('Existing unmarked rooms retain ordinary Downtime when opened with the new 
   await join(page,code,'Aldric',false);
   await openActivities(page);
   await expect(activityCard(page,'Aldric')).toContainText('gain 2 random materials');
+  await expect(activityCard(page,'Aldric').getByRole('button',{name:'Blacksmithing',exact:true})).toHaveCount(2);
+  await expect(activityCard(page,'Aldric').getByRole('button',{name:'Gather · Blacksmithing',exact:true})).toHaveCount(0);
   await expect(page.locator('[data-masterworks-preparation]')).toHaveCount(0);
   await expect(page.locator('#invPartyStash1061')).toBeHidden();
   await activityCard(page,'Aldric').getByRole('button',{name:'Work · +25 Gold',exact:true}).click();
@@ -255,20 +273,33 @@ test('Existing unmarked rooms retain ordinary Downtime when opened with the new 
  }finally{await context.close();await server.close()}
 });
 
-test('Masterworks solo Gathering and Research share the preparation budget',async({browser})=>{
+test('Solo profession Gather and Research work alongside finite Masterworks preparation',async({browser})=>{
  const server=await isolatedServer(),context=await browser.newContext();
  try{
   const page=await context.newPage();await load(page,server);
   await preparationFixture(page);
   await openActivities(page);
+  const before=await professionState(page);
+  await expect(page.locator('#downtimeActivityStatus')).toContainText('Each Hero may choose one Downtime activity and one Masterworks preparation.');
+  await expect(page.locator('#downtimeActivityStatus')).toContainText('each party profession that completed a recipe of any unlocked tier gains 1 Mastery');
+  await expect(activityCard(page,'Aldric')).toContainText('Profession Gather');
+  await expect(activityCard(page,'Lyra')).toContainText('Profession Research');
+  await expect(activityCard(page,'Lyra').getByRole('group',{name:'Blueprint Research'})).toBeVisible();
+  await chooseProfession(page,'Aldric','Gather','Blacksmithing');
+  const gathered=await spentState(page);
+  expect(gathered).toMatchObject({copies:2,lore:1,blueprints:[],activities:[]});
+  expect(await professionState(page)).toEqual({...before,choices:{Aldric:{type:'Gather',profession:'Blacksmithing'}},materials:before.materials+2});
   await gather(page);
   await expect(activityCard(page,'Lyra')).toContainText('The party already completed this activity this Downtime.');
   await research(page);
-  await expect.poll(()=>spentState(page)).toEqual(finished);
+  await chooseProfession(page,'Lyra','Research','Artificing');
+  await expect.poll(()=>spentState(page)).toEqual({...finished,owned:gathered.owned+2});
+  expect(await professionState(page)).toEqual({...before,choices:{Aldric:{type:'Gather',profession:'Blacksmithing'},Lyra:{type:'Research',profession:'Artificing'}},
+   research:{...before.research,Lyra:{Artificing:1}},materials:before.materials+4});
  }finally{await context.close();await server.close()}
 });
 
-test('Masterworks room synchronizes exact stock, Lore and receipts across two clients and reconnect',async({browser})=>{
+test('A room synchronizes original profession choices and Masterworks receipts across two clients and reconnect',async({browser})=>{
  const server=await isolatedServer(),contextA=await browser.newContext(),contextB=await browser.newContext();
  const code=`MWDT${Date.now()}`;
  try{
@@ -277,13 +308,26 @@ test('Masterworks room synchronizes exact stock, Lore and receipts across two cl
   fs.writeFileSync(path.join(server.dir,code+'.json'),JSON.stringify({room:code,state:save}));
   await join(a,code,'Aldric');await join(b,code,'Lyra');
   await openActivities(a);await openActivities(b);
+  const before=await professionState(a);
   await expect(activityCard(b,'Aldric')).toContainText('This Hero’s player chooses their preparation.');
+  await expect(activityCard(b,'Aldric').getByRole('button',{name:'Gather · Blacksmithing',exact:true})).toBeDisabled();
   await gather(a);
   await expect(activityCard(b,'Lyra')).toContainText('The party already completed this activity this Downtime.');
+  await chooseProfession(b,'Lyra','Research','Artificing');
+  await expect.poll(()=>spentState(a)).toEqual({...finished,lore:1,blueprints:[],activities:[{hero:'Aldric',activity:'DT05'}]});
   await research(b);
-  for(const page of [a,b])await expect.poll(()=>spentState(page)).toEqual(finished);
+  await chooseProfession(a,'Aldric','Gather','Blacksmithing');
+  const finalSpent=await spentState(a);
+  const expectedProfession={...before,choices:{Aldric:{type:'Gather',profession:'Blacksmithing'},Lyra:{type:'Research',profession:'Artificing'}},
+   research:{...before.research,Lyra:{Artificing:1}},materials:before.materials+4};
+  expect(finalSpent).toEqual({...finished,owned:finalSpent.owned});
+  for(const page of [a,b]){
+   await expect.poll(()=>spentState(page)).toEqual(finalSpent);
+   await expect.poll(()=>professionState(page)).toEqual(expectedProfession);
+  }
   await b.close();const fresh=await contextB.newPage();await load(fresh,server);await join(fresh,code,'Lyra');
-  await expect.poll(()=>spentState(fresh)).toEqual(finished);
+  await expect.poll(()=>spentState(fresh)).toEqual(finalSpent);
+  await expect.poll(()=>professionState(fresh)).toEqual(expectedProfession);
  }finally{await contextA.close();await contextB.close();await server.close()}
 });
 
@@ -344,6 +388,8 @@ test('Masterworks solo Salvaging returns an ordinary Inventory copy and uses one
   const page=await context.newPage();await load(page,server);
   const before=(await salvageFixture(page,false)).game;
   await openActivities(page);
+  await expect(activityCard(page,'Aldric')).toContainText('Rusted Shortsword needs 1 × Iron Ore in supply and room in Inventory.');
+  await expect(activityCard(page,'Aldric')).toContainText('Consumables have no salvage recipe.');
   await expect(activityCard(page,'Lyra').getByLabel('Equipment to salvage')).toContainText('Steel Battle Axe');
   await confirmSalvage(page,'Inventory');
   await expect(activityCard(page,'Lyra')).toContainText('The party already completed this activity this Downtime.');
@@ -377,5 +423,62 @@ test('Masterworks room Salvaging transfers an exact Stash copy, synchronizes and
   await expect(activityCard(rejoined,'Aldric')).toContainText('Preparation completed: Salvaging.');
   expect(inspectSalvage(await rejoined.evaluate(()=>g))).toEqual(expected);
   expect(persisted().roomAuthority3300.actions).toEqual(before.roomAuthority3300.actions);
+ }finally{await Promise.allSettled(contexts.map(context=>context.close()));await server.close()}
+});
+
+test('A carried weapon can be salvaged after a real Unequip and a peer inventory change',async({browser})=>{
+ test.slow();
+ const server=await isolatedServer(),contexts=await Promise.all([browser.newContext(),browser.newContext()]);
+ const room=`MWSALVAGEWEAPON${Date.now()}`,file=path.join(server.dir,room+'.json');
+ try{
+  const [owner,peer]=await Promise.all(contexts.map(context=>context.newPage()));
+  await Promise.all([load(owner,server),load(peer,server)]);
+  const saved=await owner.evaluate(()=>{
+   init('Q001',['Aldric','Lyra']);
+   g.campaign.instanceId32537='salvage-restored-room';
+   if(!ascMasterworksDowntimeCapability1061.activateFresh(g))throw Error('Could not activate fixture.');
+   const outcome={quest:'Q001',day:1,event:'WE001',outcome:'Completed'};
+   Object.assign(g.campaign,{day:2,downtime:true,lastQuestOutcome:outcome,history:[outcome],afterQuestExplore32920:{active:false},afterQuestExploreDismissed32920:{Q001:true}});
+   g.campaign.questStatus.Q001='Completed';
+   g.tiles['0,0'].enemies=[];
+   g.inventory.Aldric=[{key:'loot:LT002',kind:'loot',id:'LT002',qty:'1'}];
+   g.equipped.Aldric={Weapon:'EQ003',Accessory:[]};g.equipped.Lyra={Weapon:'EQ037',Accessory:[]};
+   g.lootDeck=['LT031'];g.lootDiscard=[];
+   g.equipmentDecks.Common=g.equipmentDecks.Common.filter(id=>id!=='EQ003');
+   lobbyClose();render();
+   const save=serializableGameState();
+   save.adventureStarted32723=true;save.game.adventureStarted32723=true;
+   return save;
+  });
+  fs.writeFileSync(file,JSON.stringify({room,state:saved}));
+  await join(owner,room,'Aldric');await join(peer,room,'Lyra');
+  await Promise.all([openActivities(owner),openActivities(peer)]);
+  const card=activityCard(owner,'Aldric'),picker=card.getByLabel('Equipment to salvage');
+  await expect(card).toContainText('Unequip a listed item to salvage it.');
+  const unequip=async page=>{
+   await page.locator('#invTabInventory').click();
+   await page.locator('#equippedList .invCard').filter({hasText:/^Weapon:/}).getByRole('button',{name:'Unequip',exact:true}).click();
+  };
+  await unequip(owner);
+  await owner.locator('#invTabDowntime').click();
+  await expect.poll(()=>JSON.parse(fs.readFileSync(file,'utf8')).state.game.equipped.Aldric.Weapon).toBeNull();
+  await expect(picker.locator('option')).toHaveText(['Iron Longsword · Inventory → 1 × Iron Ore']);
+  const oldSequence=JSON.parse(await picker.inputValue()).at(-1);
+  await unequip(peer);
+  await expect.poll(()=>owner.evaluate(()=>ascendance3312().resourceSeq)).toBeGreaterThan(oldSequence);
+  await expect.poll(async()=>JSON.parse(await picker.inputValue()).at(-1)).toBeGreaterThan(oldSequence);
+  await card.getByRole('button',{name:'Salvage equipment',exact:true}).click();
+  await expect(card).toContainText('Preparation completed: Salvaging.');
+
+  const persisted=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+  expect(persisted.inventory.Aldric).toEqual([
+   {key:'loot:LT002',kind:'loot',id:'LT002',qty:'1'},{key:'loot:LT031',kind:'loot',id:'LT031',qty:1},
+  ]);
+  expect(persisted.equipped.Aldric.Weapon).toBeNull();
+  expect(persisted.equipped.Lyra.Weapon).toBeNull();
+  expect(persisted.equipmentDecks.Common.at(-1)).toBe('EQ003');
+  expect(persisted.lootDeck).toEqual([]);
+  expect(persisted.gold).toBe(saved.game.gold);
+  expect(persisted.campaign.masterworksPreparation1061.receipts).toHaveLength(1);
  }finally{await Promise.allSettled(contexts.map(context=>context.close()));await server.close()}
 });
