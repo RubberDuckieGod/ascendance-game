@@ -52,9 +52,10 @@ function build(game,quest,reservation){
  // Later campaigns can have gated or altered setup tiles. Do not generalize
  // this early-campaign source to those cases until their builders are covered.
  for(const key of ['genericQuest','c34Quest','c56Quest'])delete setup.campaign[key];
+ if(quest==='Q005')setup.campaign.genericQuest={id:quest,resolved:false,revealed:{},counters:{},flags:{}};
  setup.tiles={'0,0':copy(starts[quest]||locations.L000)};
  setup.pool=ids.map(id=>copy(locations[id]));
- if(quest==='Q001')setup.explorationDiscard3304=[];
+ if(starts[quest])setup.explorationDiscard3304=[];
  setup.questSetupChoices33626={};
  for(const field of transition.persistent){
   if(Object.hasOwn(carry.values,field))setup[field]=copy(carry.values[field]);

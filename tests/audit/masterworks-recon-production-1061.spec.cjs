@@ -57,29 +57,29 @@ async function beginQuest(page,quest){
  await page.locator('#questTransition').getByRole('button',{name:new RegExp(`^Begin ${quest}`)}).click();
  await page.locator('#questNarrativeBegin3341').click();
 }
-async function reconFixture(page,outcome='Completed'){
- return page.evaluate(outcome=>{
-  init('Q001',['Aldric','Lyra']);
-  const last={quest:'Q001',day:1,outcome};
+async function reconFixture(page,outcome='Completed',quest='Q001'){
+ return page.evaluate(({outcome,quest})=>{
+  init(quest,['Aldric','Lyra']);
+  const event=quest==='Q004'?'WE002':'WE001',last={quest,day:1,outcome};
   Object.assign(g.campaign,{
-   instanceId32537:'production-recon-browser',masterworksDowntime1061:true,masterworksDowntimeAuthority1061:'production-recon-browser',downtime:true,day:2,history:[{...last,event:'WE001'}],
-   afterQuestExplore32920:{active:false},afterQuestExploreDismissed32920:{Q001:true},
+   instanceId32537:'production-recon-browser',masterworksDowntime1061:true,masterworksDowntimeAuthority1061:'production-recon-browser',activeEvent:event,downtime:true,day:2,history:[{...last,event}],
+   afterQuestExplore32920:{active:false},afterQuestExploreDismissed32920:{[quest]:true},
    lastQuestOutcome:last,
   });
-  g.campaign.questStatus.Q001=outcome==='Completed'?'Completed':'Available';
+  g.campaign.questStatus[quest]=outcome==='Completed'?'Completed':'Available';
   if(outcome!=='Completed')g.tiles['0,0'].enemies=[];
   lobbyClose();render();
   const save=serializableGameState();
   save.adventureStarted32723=true;save.game.adventureStarted32723=true;
   return save;
- },outcome);
+ },{outcome,quest});
 }
 
 test('authored Reconnaissance source matches the production early Quest builders',async({browser})=>{
  const server=await isolatedServer(),context=await browser.newContext();
  try{
   const page=await context.newPage();await load(page,server);
-  for(const quest of ['Q001','Q002','Q003']){
+  for(const quest of ['Q001','Q002','Q003','Q005']){
    const actual=await page.evaluate(quest=>{
     init(quest,['Aldric','Lyra']);render();
     const start=structuredClone(g.tiles['0,0']);
@@ -153,6 +153,43 @@ test('Masterworks room settles a Q001 Reconnaissance retry with the native Stone
    enemies:g.tiles['0,0'].enemies.map(({type,hp})=>({type,hp})),privateRecord:Object.hasOwn(g.campaign,ascMasterworksRecon1061.key)})))
    .toEqual({downtime:false,pool:expected,enemies,privateRecord:false});
  }finally{await contextA.close();await contextB.close();await server.close()}
+});
+
+for(const online of [false,true])test(`Masterworks ${online?'room':'solo'} Reconnaissance reorders Q005 around the fixed War Camp`,async({browser})=>{
+ test.slow();
+ const server=await isolatedServer(),context=await browser.newContext(),code=`MWRECONQ005${Date.now()}`;
+ try{
+  const page=await context.newPage();await load(page,server);
+  const save=await reconFixture(page,'Completed','Q004'),file=path.join(server.dir,code+'.json');
+  if(online){
+   fs.writeFileSync(file,JSON.stringify({room:code,state:save}));
+   await join(page,code,'Aldric');
+  }
+  const read=async()=>online?JSON.parse(fs.readFileSync(file,'utf8')).state.game:page.evaluate(()=>g);
+  const panel=reconPanel(page);
+  await expect(panel.getByRole('button',{name:'Inspect Q006'})).toHaveCount(0);
+  await panel.getByRole('button',{name:'Inspect Q005'}).click();
+  await expect(panel).toContainText('Private preview for Q005');
+  const reserved=(await read()).campaign.masterworksReconnaissance1061;
+  const order=online?reserved.privateSetup.poolIds.slice():reserved.privateSetup.pool.map(tile=>tile.id);
+  const [i,j]=reserved.indices,camp=order.indexOf('L019');
+  expect([...order].sort()).toEqual(authoredRecon.poolIds.Q005);
+  expect(reserved.tiles.map(tile=>tile.id)).not.toContain('L019');
+  expect(camp).toBeGreaterThanOrEqual(0);
+  await panel.getByRole('button',{name:'Swap order'}).click();
+  await expect(panel).toContainText('Location order confirmed.');
+  await beginQuest(page,'Q005');
+  await expect.poll(async()=>(await read()).campaign.downtime).toBe(false);
+  [order[i],order[j]]=[order[j],order[i]];
+  const game=await read();
+  expect(game.campaign.currentQuest).toBe('Q005');
+  expect(game.campaign.day).toBe(2);expect(game.round).toBe(1);
+  expect(game.campaign.genericQuest).toEqual({id:'Q005',resolved:false,revealed:{},counters:{},flags:{}});
+  expect(game.tiles['0,0'].enemies).toEqual([]);
+  expect(game.pool.map(tile=>tile.id)).toEqual(order);
+  expect(game.pool[camp].id).toBe('L019');
+  expect(game.campaign.masterworksReconnaissance1061).toMatchObject({quest:'Q005',consumed:true});
+ }finally{await context.close();await server.close()}
 });
 
 test('Masterworks solo Reconnaissance previews and applies the reserved swap to the next Quest',async({browser})=>{

@@ -1357,8 +1357,9 @@ function applyReconnaissance1061(before,next){
  const authority=masterworksReconSetup1061.build(before,reserved.quest,privateSetup);
  if(authority.error)return authority;
  if(!masterworksReconSetup1061.samePool(reserved.quest,next.pool.map(tile=>tile.id)))return {error:'The submitted Quest does not use its authored Location Pool.'};
- if(reserved.quest==='Q001')next.explorationDiscard3304=[];
- else next.tiles=authority.setup.tiles;
+ if(reserved.quest!=='Q001')next.tiles=authority.setup.tiles;
+ if(reserved.quest==='Q001'||reserved.quest==='Q005')next.explorationDiscard3304=[];
+ if(reserved.quest==='Q005')next.campaign.genericQuest=authority.setup.campaign.genericQuest;
  next.pool=authority.setup.pool;
  return masterworksRecon1061.consume(before,next,authority);
 }
