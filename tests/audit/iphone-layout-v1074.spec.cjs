@@ -48,7 +48,8 @@ for(const size of [{width:390,height:844},{width:430,height:932},{width:375,heig
   await expect(page.locator('#phoneQuiet1074')).toBeHidden();await expect(page.locator('#phoneEnemies1074')).toBeVisible();await expect(page.locator('#phoneLocationSub1074')).toHaveText('Here: Lyra · Seraphine');
   expect(await page.evaluate(()=>Math.max(document.body.scrollWidth,document.documentElement.scrollWidth))).toBeLessThanOrEqual(size.width);
   const footer=await bounds(page.locator('#phoneCommands1074'),size),dock=await bounds(page.locator('#ascMobileDock3361'),size);expect(footer.y+footer.height).toBeLessThanOrEqual(dock.y+1);
-  const touchTargets=await page.locator('#phoneCommands1074 button,.phoneEnemy1074,.phoneHero1074').evaluateAll(nodes=>nodes.map(e=>{const r=e.getBoundingClientRect();return {name:e.getAttribute('aria-label')||e.textContent,width:r.width,height:r.height}}));for(const box of touchTargets){expect(box.width,box.name).toBeGreaterThanOrEqual(44);expect(box.height,box.name).toBeGreaterThanOrEqual(44)}
+  // Query and measure the current controls in the same browser task.
+  const touchTargets=await page.evaluate(()=>[...document.querySelectorAll('#phoneCommands1074 button,.phoneEnemy1074,.phoneHero1074,#ascPhone1074 [data-status-info1081]')].map(e=>{const r=e.getBoundingClientRect();return {name:e.getAttribute('aria-label')||e.textContent,width:r.width,height:r.height}}));for(const box of touchTargets){expect(box.width,box.name).toBeGreaterThanOrEqual(44);expect(box.height,box.name).toBeGreaterThanOrEqual(44)}
   expect(await page.locator('#phonePartyGrid1074').evaluate(e=>e.scrollHeight<=e.clientHeight+1)).toBe(true);
   await shot(page,info,'battle-'+size.width);
   const lastHero=page.locator('.phoneHero1074').last();await lastHero.scrollIntoViewIfNeeded();const lastBox=await bounds(lastHero,size);expect(lastBox.y+lastBox.height).toBeLessThanOrEqual(footer.y+1);await page.locator('#phoneMain1074').evaluate(e=>e.scrollTop=0);
