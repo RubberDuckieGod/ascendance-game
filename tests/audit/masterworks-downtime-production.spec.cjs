@@ -270,6 +270,12 @@ for(const [quest,hub,blockedBlueprint,blueprint] of [
   await solo.locator('#campaignRetreatTop').click();
   await solo.waitForFunction(quest=>g.campaign.downtime===true&&g.campaign.lastQuestOutcome.quest===quest&&
    g.campaign.lastQuestOutcome.outcome==='Retreated',quest);
+  if(hub==='L125'){
+   const firstVisit=solo.locator('#firstVisitDialog1061');
+   await expect(firstVisit).toContainText('Route Sketches');
+   await firstVisit.getByRole('button',{name:'Decline this feature',exact:true}).click();
+   await expect(firstVisit).toHaveCount(0);
+  }
   await openActivities(solo);
   const soloCard=activityCard(solo,'Aldric');
   await expect(soloCard).toContainText('Blueprint Research requires 1 Lore.');
