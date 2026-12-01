@@ -30,6 +30,25 @@ function worldEventAdvance(before,after,questSpec){
 }
 function starting(hero){return copy(HEROES[hero]||null)}
 function startingLocation(quest){return START_LOCATIONS[quest]||'L000'}
+// Q020 starts at the Royal Tomb, so the first access places one Hollow Knight.
+// The extra Gravebound Soldiers for larger parties are later Seal Lock triggers.
+function openingRoyalTomb(before,next){
+ const id='E044',tile=next.tiles['0,0'];
+ const source=typeof module==='object'&&module.exports?require('../server/party-resource-enemies-v1058.js')[id]:globalThis.encounterEnemy320?.(id);
+ const fields=['type','name','hp','max','armor','attack','move','range','behavior','traits','abilities','workbookId'];
+ const enemy=tile.enemies?.[0];
+ if(!source||!Array.isArray(tile.enemies)||tile.enemies.length!==1||enemy?.enemyId!==id||
+    !fields.every(field=>enemy[field]===source[field])||!Array.isArray(enemy.conditions)||enemy.conditions.length){
+  return {error:'Q020 opens at the Royal Tomb with exactly one authored Hollow Knight.'};
+ }
+ const locks=party(before).length===1?2:3;
+ const quest=next.campaign.genericQuest;
+ if(quest?.id!=='Q020'||quest.resolved!==false||quest.counters?.locks!==locks||quest.flags?.setup!==true){
+  return {error:'Q020 must start with the authored Royal Tomb Seal Locks for this party.'};
+ }
+ return {enemy:{...Object.fromEntries(fields.map(field=>[field,source[field]])),enemyId:id,conditions:[]},
+  quest:{id:'Q020',resolved:false,revealed:{},counters:{locks},flags:{setup:true}}};
+}
 const statusRules=()=>typeof module==='object'&&module.exports?require('./status-rules-33627.js'):globalThis.ascStatusRules33627;
 const downtimeCapability=()=>typeof module==='object'&&module.exports?require('./masterworks-downtime-capability-1061.js'):globalThis.ascMasterworksDowntimeCapability1061;
 const stashRules=()=>typeof module==='object'&&module.exports?require('./party-stash-rules-1061.js'):globalThis.ascPartyStash1061;
@@ -234,7 +253,9 @@ function validate(before,proposed,command={}){
  if(next.round!==1||next.phase!=='Hero Phase'||nc.downtime!==false)return {error:'A new Quest must begin at Round 1 in Hero Phase.'};
  if(!isObject(next.tiles)||Object.keys(next.tiles).length!==1||next.tiles['0,0']?.id!==startingLocation(quest))return {error:'The next Quest must rebuild its authored starting Location.'};
  if(!Array.isArray(next.pool)||!next.pool.length||next.pool.length>100||next.pool.some(t=>!/^L\d{3}$/.test(String(t?.id||''))||Number(String(t.id).slice(1))<1||Number(String(t.id).slice(1))>235)||new Set(next.pool.map(t=>t.id)).size!==next.pool.length||next.pool.some(t=>t.id===next.tiles['0,0'].id))return {error:'The next Quest Location Pool is invalid.'};
- if(quest!=='Q001'&&(next.tiles['0,0'].enemies||[]).length)return {error:'Opening enemies require an authored setup specification for this Quest.'};
+ const royalTomb=quest==='Q020'?openingRoyalTomb(before,next):null;
+ if(royalTomb?.error)return royalTomb;
+ if(!royalTomb&&quest!=='Q001'&&(next.tiles['0,0'].enemies||[]).length)return {error:'Opening enemies require an authored setup specification for this Quest.'};
  const expected=canonicalResources(before,quest);if(expected.error)return expected;
  for(const key of resourceGuard){if(own(before,key)||own(next,key)){if(!equal(next[key],expected.values[key]))return {error:'Quest setup cannot change campaign '+key+' except the authored Lost Hero replacement.'}}}
  for(const key of ['history','questStatus','lastQuestOutcome','questRewardReceipts33622','questRewardEquipmentOwed33622','factionReputation3342'])if(!equal(key==='factionReputation3342'?(c[key]||{}):c[key],key==='factionReputation3342'?(nc[key]||{}):nc[key]))return {error:'Quest setup cannot grant completion rewards or alter campaign '+key+'.'};
@@ -244,6 +265,7 @@ function validate(before,proposed,command={}){
   if(!Number.isFinite(st.hp)||st.hp<1||st.hp>99)return {error:'The next Quest Hero Health is invalid.'};
  }
  const state=copy(proposed),g=state.game;
+ if(royalTomb)g.tiles['0,0'].enemies=[royalTomb.enemy];
  for(const k of persistent){if(own(expected.values,k))g[k]=copy(expected.values[k]);else delete g[k]}
  g.partyEvidence1058=0;g.partyResourceSpent1058={};g.partySupplySetupSpent1058=0;g.partyResourceSetupOpen1058=false;
  // The campaign record is canonical. Only the new scenario's runtime and scaling
@@ -252,6 +274,7 @@ function validate(before,proposed,command={}){
  const questRuntimeKey=({Q001:'q001',Q002:'q002',Q003:'q003'})[quest];
  if(questRuntimeKey&&own(nc,questRuntimeKey))preserved[questRuntimeKey]=copy(nc[questRuntimeKey]);
  for(const key of ['genericQuest','c34Quest','c56Quest'])if(nc[key]?.id===quest)preserved[key]=copy(nc[key]);
+ if(royalTomb)preserved.genericQuest=royalTomb.quest;
  if(nc.playerScaling32761?.current?.id===quest)preserved.playerScaling32761=copy(nc.playerScaling32761);
  preserved.currentQuest=quest;preserved.downtime=false;
  // Match level-progression root(): these are per-Quest/round counters, not
