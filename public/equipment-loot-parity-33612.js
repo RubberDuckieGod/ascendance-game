@@ -49,6 +49,11 @@ function heroMax(h){try{return Number(globalThis.heroMaxHp?.(h)??st(h)?.maxHp??1
 function setHeroHp(h,v){let gg=G(),s=st(h);v=Math.max(0,Number(v||0));if(h==='Aldric')gg.hp=v;else if(s)s.hp=v}
 function addActions(h,n){const b=h==='Aldric'?G():st(h);if(!b)return;const v=globalThis.ascStatusRules33627.additionalActions(b,n);b.actions=Math.max(0,Number(b.actions||0)+v)}
 function removeLootRow(h,key){try{return globalThis.consumeLootEntry?.(h,key,1)}catch(_){return false}}
+function consumeThrowableLoot(h,key,id){
+ if(!removeLootRow(h,key))return;
+ const boundRoom=typeof mpMode!=='undefined'&&mpMode==='remote'&&typeof mpRoom!=='undefined'&&!!mpRoom;
+ if(!boundRoom&&['LT016','LT019','LT020'].includes(id))(G().lootDiscard??=[]).push(id);
+}
 function finishItem(h,key,c,msg,alreadyConsumed=false){if(!alreadyConsumed)removeLootRow(h,key);logx(`ITEM: ${globalThis.heroDisplayName?.(h)||h} uses ${c.name}. ${msg} ${c.name} discarded.`);renderx()}
 function heal(h,n,label){let before=heroHp(h);globalThis.healHeroBy?.(h,n,label);return Math.max(0,heroHp(h)-before)}
 function clearNegative(h){for(const n of HARMFUL)try{globalThis.removeHeroCondition?.(h,n)}catch(_){}}
@@ -134,8 +139,8 @@ function installConsumables(){
    return;
   }
   if(id==='LT015')return globalThis.ascMechanics33621?.command('SMOKE_BOMB_1061',{itemKey:key},h);
-  if(['LT016','LT017','LT019'].includes(id)){let q=selectEnemy(h,c.name,true);if(!q)return cancel('No legal Enemy target.');if(!spend())return;removeLootRow(h,key);if(id==='LT016'){directEnemy(h,q,2,c.name,'Fire');if(q.en.hp>0)globalThis.addCond?.(q.en,'Burning')}else if(id==='LT017'){globalThis.addCond?.(q.en,'Slowed');q.en.slowedUntilActivation=true}else directEnemy(h,q,2,c.name);finishItem(h,key,c,id==='LT016'?`${q.en.name} suffers 2 damage and gains Burning.`:id==='LT017'?`${q.en.name} gains Slowed until the end of its next activation.`:`${q.en.name} suffers 2 damage.`,true);return}
-  if(['LT018','LT020'].includes(id)){let q=selectEnemy(h,c.name,false);if(!q)return cancel('No legal Enemy target in your Location.');if(!spend())return;removeLootRow(h,key);if(id==='LT018')globalThis.addCond?.(q.en,'Stunned');else directEnemy(h,q,3,c.name);finishItem(h,key,c,id==='LT018'?`${q.en.name} gains Stunned.`:`${q.en.name} suffers 3 damage.`,true);return}
+  if(['LT016','LT017','LT019'].includes(id)){let q=selectEnemy(h,c.name,true);if(!q)return cancel('No legal Enemy target.');if(!spend())return;consumeThrowableLoot(h,key,id);if(id==='LT016'){directEnemy(h,q,2,c.name,'Fire');if(q.en.hp>0)globalThis.addCond?.(q.en,'Burning')}else if(id==='LT017'){globalThis.addCond?.(q.en,'Slowed');q.en.slowedUntilActivation=true}else directEnemy(h,q,2,c.name);finishItem(h,key,c,id==='LT016'?`${q.en.name} suffers 2 damage and gains Burning.`:id==='LT017'?`${q.en.name} gains Slowed until the end of its next activation.`:`${q.en.name} suffers 2 damage.`,true);return}
+  if(['LT018','LT020'].includes(id)){let q=selectEnemy(h,c.name,false);if(!q)return cancel('No legal Enemy target in your Location.');if(!spend())return;consumeThrowableLoot(h,key,id);if(id==='LT018')globalThis.addCond?.(q.en,'Stunned');else directEnemy(h,q,3,c.name);finishItem(h,key,c,id==='LT018'?`${q.en.name} gains Stunned.`:`${q.en.name} suffers 3 damage.`,true);return}
   if(id==='LT021'||id==='LT022'){let t=curTile(h);if(id==='LT021')t.caltrops=(t.caltrops||0)+1;else t.traps=(t.traps||0)+1;finishItem(h,key,c,`${id==='LT021'?'Caltrops':'Trap'} token placed at ${t.name}.`);return}
   if(id==='LT023'){es(h).ignoreVisibilityThroughRound=G().round;finishItem(h,key,c,'Ignores one Dark or visibility restriction through end of round.');return}
   if(id==='LT024'){if(Number(es(h).ignoreVisibilityThroughRound||-1)<Number(G().round||0))return cancel('Lantern Oil needs an active Torch effect or an extinguishable Burning Location/object.');if(!spend())return;es(h).ignoreVisibilityThroughRound=Number(G().round||0)+1;finishItem(h,key,c,'Extends the Torch effect through the end of the next turn.');return}

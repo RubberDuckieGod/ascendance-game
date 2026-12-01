@@ -51,6 +51,7 @@ for (const {id, connected, damage, burning = false} of [
    const actor = ascStatusRules33627.body(g, 'Elara');
    actor.actions = 3;
    g.inventory.Elara = [{key: `loot:${id}`, kind: 'loot', id, qty: 2}];
+   g.lootDiscard = ['LT015'];
    const enemy = name => ({id: 'E001', type: 'E001', name, hp: 10, max: 10, armor: 99, conditions: []});
    const current = enemy('Original tile'), adjacent = enemy('Connected tile'), distant = enemy('Disconnected tile');
    const origin = g.tiles['0,0'];
@@ -59,7 +60,8 @@ for (const {id, connected, damage, burning = false} of [
    g.tiles['0,1'] = {...structuredClone(origin), id: 'L002', name: 'Disconnected', edges: {N: true}, enemies: [distant]};
    render();
    const read = () => ({enemies: [current, adjacent, distant].map(target => ({hp: target.hp,
-    burning: ascStatusRules33627.has(target, 'Burning')})), actions: actor.actions, quantity: g.inventory.Elara[0].qty});
+    burning: ascStatusRules33627.has(target, 'Burning')})), actions: actor.actions, quantity: g.inventory.Elara[0].qty,
+    discard: [...g.lootDiscard]});
    await useConsumable('Elara', `loot:${id}`);
    const afterHit = read();
    origin.enemies = [];
@@ -71,7 +73,7 @@ for (const {id, connected, damage, burning = false} of [
   const neutral = {hp: 10, burning: false};
   const enemies = [neutral, neutral, neutral];
   enemies[connected ? 1 : 0] = {hp: 10 - damage, burning};
-  expect(actual.afterHit).toEqual({enemies, actions: 2, quantity: 1});
+  expect(actual.afterHit).toEqual({enemies, actions: 2, quantity: 1, discard: ['LT015', id]});
   expect(actual.denied).toEqual(actual.afterHit);
   expect(actual.waiver).toBe(true);
  });

@@ -2132,7 +2132,12 @@ function chooseItemEnemy(hero,label,connected=false){
  let a=itemEnemyTargets(hero,connected);if(!a.length){log(`ITEM: ${label} has no legal Enemy target.`);return null}if(a.length===1)return a[0];
  let raw=prompt(`${label}\n`+a.map((q,i)=>`${i+1}. ${q.en.name} — ${q.t.name}`).join('\n'));if(raw===null)return null;return a[parseInt(raw,10)-1]||null
 }
-function finishItem(hero,key,c,msg){consumeLootEntry(hero,key);log(`ITEM: ${hero} uses ${c.name}. ${msg} ${c.name} discarded.`);renderInventory();render();mpScheduleState()}
+function finishItem(hero,key,c,msg){
+ const consumed=consumeLootEntry(hero,key);
+ if(consumed&&(mpMode!=='remote'||!mpRoom)&&['LT016','LT019','LT020'].includes(c.id))(g.lootDiscard??=[]).push(c.id);
+ log(`ITEM: ${hero} uses ${c.name}. ${msg} ${c.name} discarded.`);
+ renderInventory();render();mpScheduleState();
+}
 function useConsumable(hero,key){
  ensureLootState();if(!mpCanControl(hero)){log(`ITEM: You do not control ${hero}.`);return}
  let row=heroInventory(hero).find(x=>x.key===key),c=row&&lootById(row.id);if(!row||!c||!c.consumable)return;
