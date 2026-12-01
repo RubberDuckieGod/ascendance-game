@@ -5,7 +5,10 @@ async function open(page){page.on('dialog',d=>d.type()==='prompt'?d.accept('1'):
 test('catalog: enumerate every authored rule without claiming effect coverage',async({page},info)=>{
  await open(page);const catalog=await page.evaluate(()=>Object.fromEntries(Object.entries(WORKBOOK_DATABASE).map(([kind,rows])=>[kind,rows.map(row=>({ ...row,auditStatus:'UNVERIFIED',reason:'No complete independent effect oracle registered for this record.'}))])));
  await info.attach('complete-rule-catalog',{body:JSON.stringify(catalog,null,2),contentType:'application/json'});
- fs.mkdirSync('audit',{recursive:true});fs.writeFileSync('audit/catalog.json',JSON.stringify(catalog,null,2));
+ // Shard collection uses a shared reference catalog from the same checkout.
+ if(!info.config.shard){
+  fs.mkdirSync('audit',{recursive:true});fs.writeFileSync('audit/catalog.json',JSON.stringify(catalog,null,2));
+ }
  expect(catalog['Hero Deck Cards']).toHaveLength(323);expect(new Set(catalog['Hero Deck Cards'].map(c=>c['Card ID'].slice(0,4))).size).toBe(16);
 });
 for(const hero of heroes){

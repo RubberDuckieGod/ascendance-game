@@ -439,6 +439,11 @@ function resetResolverIfGone3300(r,rn,role){
 }
 function preserveServerTurnFields3300(r,incoming){
  const t=ensureTurnAuthority3300(r);if(!t||!incoming?.game)return incoming;
+ // A snapshot can be sent before the room grants an extra turn. Keep the
+ // room's current grant and use receipts when accepting that snapshot.
+ const extra=gameFromRoom3300(r).extraTurns33621;
+ if(extra)incoming.game.extraTurns33621=clone3301(extra);
+ else delete incoming.game.extraTurns33621;
  applyTurnAuthorityToGame3300(r,incoming);return incoming;
 }
 
@@ -1590,6 +1595,12 @@ function ensureExploreStore3305(r){
    else if(Object.keys(r.explorePending3305).length===0&&saved?.pendingByHero)r.explorePending3305=clone3301(saved.pendingByHero)||{};
    r.explorePendingHydrated3307=true;
   }else if(!r.explorePending3305||typeof r.explorePending3305!=='object')r.explorePending3305={};
+  for(const p of Object.values(r.explorePending3305)){
+    if(p?.kind!=='search'||exploreCardKey3305(p.card)!=='SD004')continue;
+    p.oldSupplyCrateToken??=crypto.randomUUID();
+    const g=gameFromRoom3300(r);
+    p.oldSupplyCrateManifest=isOldSupplyCrateManifest3305(g,g?.tiles?.[p.tileKey]);
+  }
   const deckRepair=encounterDeck33624.repair(gameFromRoom3300(r),{pendingByHero:r.explorePending3305,localPending:r.latestState?.pending?.pEnc});
   const locationRepair=locationQuest33627.repairLocationPool(gameFromRoom3300(r),{pendingByHero:r.explorePending3305});
   if(deckRepair.changed||locationRepair.changed){
@@ -1706,16 +1717,52 @@ function awardSearchEvidence1058(g,p,cancel){
  partyResourceSources1058.migrate(g);
  return partyResourceSources1058.search(g,g.tiles?.[p.tileKey]);
 }
-function finishSearch3305(r,hero,cancel=false){
+function isOldSupplyCrateManifest3305(g,tile){
+ return tile?.id==='L047'&&locationQuest33627.q002Active(g)&&!g.campaign.q002.manifestClaimed&&!(g.partyQuestItems||[]).includes('LT123');
+}
+function settleOldSupplyCrate3305(g,hero,tile,choice){
+ if(choice==='manifest'){
+  g.campaign.q002.manifestClaimed=true;
+  const items=g.partyQuestItems??=[];
+  if(!items.includes('LT123'))items.push('LT123');
+  return {kind:'manifest'};
+ }
+ if(choice==='gold'){
+  g.gold=Number(g.gold||0)+20;
+  return {kind:'gold',amount:20};
+ }
+ const definitions=encounterEffects1070.LOOT;
+ const tags=new Set(['any','exploration',tile?.terrain,tile?.type,tile?.name,...(tile?.traits||[])].filter(Boolean).map(tag=>String(tag).toLowerCase()));
+ const deck=g.lootDeck||[],eligible=deck.filter(id=>definitions[id]&&!definitions[id].quest&&definitions[id].tags.some(tag=>tags.has(tag.toLowerCase())));
+ if(!eligible.length)return {kind:'loot',itemId:null};
+ const itemId=eligible[crypto.randomInt(eligible.length)],limit=Number(definitions[itemId].stack||1);
+ deck.splice(deck.indexOf(itemId),1);
+ const inventory=g.inventory??={},rows=inventory[hero]??=[];
+ const row=rows.find(x=>x.key==='loot:'+itemId&&!x.instanceId&&Number(x.qty)<limit);
+ if(row)row.qty++;
+ else rows.push({key:'loot:'+itemId,kind:'loot',id:itemId,qty:1});
+ return {kind:'loot',itemId};
+}
+function finishSearch3305(r,hero,cancel=false,cmd={}){
  const g=gameFromRoom3300(r),p=r.explorePending3305?.[hero];if(!p||p.kind!=='search')return {error:'No room-owned Search is pending.'};
+ const tile=g.tiles?.[p.tileKey],oldSupplyCrate=!cancel&&exploreCardKey3305(p.card)==='SD004';
+ let crateChoice=null;
+ if(oldSupplyCrate){
+  if(!p.oldSupplyCrateToken||cmd.oldSupplyCrateToken!==p.oldSupplyCrateToken)return {error:'Use the current Old Supply Crate Search prompt.'};
+  const manifest=isOldSupplyCrateManifest3305(g,tile);
+  crateChoice=manifest?'manifest':cmd.oldSupplyCrateChoice;
+  if(!manifest&&!['gold','loot'].includes(crateChoice))return {error:'Choose 20 Gold or one Loot card from the Old Supply Crate.'};
+ }
  const special=C1058.settleSearch(g,p,cancel,shuffle3305)||C1058.settleDirect(g,p,cancel,shuffle3305);if(special?.error)return special;if(special?.pending){r.explorePending3305[hero]=special.pending;return {...special,resourceChanged:true};}
- if(!cancel&&p.consumeSearch!==false){const t=g.tiles?.[p.tileKey];if(t)t.searchCount=Math.min(Number(t.searchLimit??999),Number(t.searchCount||0)+1)}
+ const crateReward=crateChoice?settleOldSupplyCrate3305(g,hero,tile,crateChoice):null;
+ if(crateReward?.kind==='gold')r.goldContext1067={source:'Search reward',hero,cardId:'SD004',detail:'Old Supply Crate'};
+ if(!cancel&&p.consumeSearch!==false&&tile)tile.searchCount=Math.min(Number(tile.searchLimit??999),Number(tile.searchCount||0)+1);
  const merchant=!cancel&&merchantTerrain33627.searchOffer(g,p);
  if(!special)g.searchDeck=shuffle3305([...(g.searchDeck||[]),...(p.skipped||[]),p.card]);
  const beforeEvidence1058=partyResources1058.balances(g).evidence,evidence1058=awardSearchEvidence1058(g,p,cancel),suspicion1058=C1058.evidenceGain(g,beforeEvidence1058,'search');
  const killer1058=partyResourceSources1058.exposeKiller(g);if(killer1058)ensureEnemyIds3301(g,r);
  delete r.explorePending3305[hero];
- return {changed:true,cancelled:cancel,...(special||suspicion1058.changed?{resourceChanged:true,fullStateChanged:true}:{}),...(merchant?{resourceChanged:true,fullStateChanged:true}:{}),...(evidence1058?.granted?{resourceChanged:true,evidenceGranted1058:evidence1058.granted}:{}),...(killer1058?{combatChanged:true,fullStateChanged:true}:{})};
+ return {changed:true,cancelled:cancel,...(crateReward?{oldSupplyCrateReward:crateReward,resourceChanged:true}:{}),...(crateReward?.kind==='manifest'||special||suspicion1058.changed?{resourceChanged:true,fullStateChanged:true}:{}),...(merchant?{resourceChanged:true,fullStateChanged:true}:{}),...(evidence1058?.granted?{resourceChanged:true,evidenceGranted1058:evidence1058.granted}:{}),...(killer1058?{combatChanged:true,fullStateChanged:true}:{})};
 }
 function parseFixedSeverity3305(v){if(v===null||v===undefined||v==='')return null;const m=String(v).match(/\d+/);return m?Math.max(1,Number(m[0])):null}
 function drawEncounter3305(r,hero,cmd){
@@ -2698,7 +2745,7 @@ wss.on('connection',ws=>{
    else if(op==='SEARCH_DRAW')result=drawSearch3305(r,hero,cmd);
    else if(op==='LOST_HISTORY_DRAW1058'||op==='RESOURCE_SEARCH_REWARD1058'){if(r.explorePending3305?.[hero])result={error:'Resolve the current Exploration prompt first.'};else{result=op==='LOST_HISTORY_DRAW1058'?C1058.drawTwo(g,hero,String(cmd.tileKey||''),shuffle3305):C1058.directSearch(g,hero,cmd.rewardId,shuffle3305);if(result.pending)r.explorePending3305[hero]=result.pending;if(!result.error)result.resourceChanged=true;}}
    else if(op==='LOST_HISTORY_CHOOSE1058'){result=C1058.chooseSearch(g,r.explorePending3305?.[hero],hero,Number(cmd.index));if(result.pending)r.explorePending3305[hero]=result.pending;if(!result.error)result.resourceChanged=true;}
-   else if(op==='SEARCH_RESOLVE')result=finishSearch3305(r,hero,false);
+   else if(op==='SEARCH_RESOLVE')result=finishSearch3305(r,hero,false,cmd);
    else if(op==='SEARCH_CANCEL')result=finishSearch3305(r,hero,true);
    else if(op==='ENCOUNTER_DRAW')result=drawEncounter3305(r,hero,cmd);
    else if(op==='ENCOUNTER_REROLL'||op==='ENCOUNTER_KEEP')result=truePaths33621(r,hero,cmd);
@@ -2733,7 +2780,7 @@ wss.on('connection',ws=>{
    if(turnChanged33010){t.seq++;applyTurnAuthorityToGame3300(r)}
    if(result?.changed||turnChanged33010){if(result?.changed)bumpExplore3305(r);saveRoomState(rn,r.latestState)}
    debugEvent('ROOM_EXPLORATION_COMMAND_3305',{room:rn,hero,id,op,round,exploreSeq:r.exploreSeq3305,result,actions:t?.actions?.[hero]});
-   send(ws,{type:'EXPLORATION_COMMAND_ACK',room:rn,from:'SERVER',revision:r.revision,data:{id,op,exploreSeq:r.exploreSeq3305,result,exploration:explorationPublic3305(r),turn:turnPublic3300(r),...(result?.fullStateChanged?{state:r.latestState,resource:resourcePublic3310(r)}:{}),...(result?.fullStateChanged||result?.heroChanged?{heroState:heroPublic3303(r)}:{})}});
+   send(ws,{type:'EXPLORATION_COMMAND_ACK',room:rn,from:'SERVER',revision:r.revision,data:{id,op,exploreSeq:r.exploreSeq3305,result,exploration:explorationPublic3305(r),turn:turnPublic3300(r),...(result?.fullStateChanged?{state:r.latestState}:{}),...(result?.fullStateChanged||result?.oldSupplyCrateReward?{resource:resourcePublic3310(r)}:{}),...(result?.fullStateChanged||result?.heroChanged?{heroState:heroPublic3303(r)}:{})}});
    if(result?.fullStateChanged)for(const peer of r.clients)send(peer,{type:'STATE',room:rn,from:'SERVER',revision:r.revision,data:r.latestState});
    if(result?.resourceChanged)broadcastResources3310(r,rn,{reason:'encounter-resolve',by:hero});
    if(result?.heroChanged)broadcastHero3303(r,rn,{reason:result.placed?'explore-place':'encounter-resolve',by:hero});

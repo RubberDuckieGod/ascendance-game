@@ -12,9 +12,14 @@ test('actual game clients: Rest synchronizes Health/Actions and preserves the Ac
  await pages[0].evaluate(()=>ascRoomTurn33618.claim());await pages[0].waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Aldric');
  const before=await pages[0].evaluate(()=>g.hp);
  await expect.poll(()=>pages[1].evaluate(()=>g.hp)).toBe(before);
- await pages[0].evaluate(()=>restHero33621('Aldric'));
- await expect.poll(()=>pages[0].evaluate(()=>heroActionCount('Aldric'))).toBe(1);await expect.poll(()=>pages[1].evaluate(()=>g.hp)).toBe(before+3);
- expect(await pages[0].evaluate(()=>g.hp)).toBe(before+3);
+ expect(await pages[0].evaluate(()=>countInventoryItem('Aldric','LT012'))).toBe(1);
+ const rest=await pages[0].evaluate(()=>restHero33621('Aldric'));
+ expect(rest).toMatchObject({heal:4,cost:2,rations:true});
+ await expect.poll(()=>pages[0].evaluate(()=>heroActionCount('Aldric'))).toBe(1);
+ for(const page of pages){
+  await expect.poll(()=>page.evaluate(()=>g.hp)).toBe(before+4);
+  await expect.poll(()=>page.evaluate(()=>countInventoryItem('Aldric','LT012'))).toBe(0);
+ }
  expect(await pages[0].evaluate(()=>ascActionGuard33621.pending().Aldric||0)).toBe(0);
  }finally{await Promise.race([Promise.allSettled(contexts.map(c=>c.close())),new Promise(r=>setTimeout(r,1000))])}
 });

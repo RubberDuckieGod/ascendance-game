@@ -3578,6 +3578,10 @@ function attack(){
  let ranged=q.d>0||isRangedHeroAttack(hero),loc=ranged?locationRangedAttackModifier(from,t):{mod:0,notes:[]};
  let blessing=hero==='Aldric'?(g.divineBlessing_Aldric||0):hero==='Lyra'?(g.divineBlessing_Lyra||0):hero==='Seraphine'?(g.seraphine.blessedAttack||0):0;
  let hc=globalThis.heroCardBasicAttackMods33611?.(hero,en,q)||{bonus:0,ignore:0},eqm=globalThis.equipmentBasicAttackMods33612?.(hero,en,q)||{bonus:0,ignore:0},exposed=hasCond(en,'Exposed'),av=activeAttackValue()+loc.mod+blessing+(exposed?1:0)+(g.shadowSignal&&exposed?1:0)+Number(hc.bonus||0)+Number(eqm.bonus||0);
+ // Post the guarded payment while the current turn still owns it. Death's Dance
+ // can start the next activation as soon as the room receives lethal damage.
+ if(globalThis.ascRoomTurn33618?.online()&&globalThis.ascMechanicsRules33621?.equipped(g,hero,'EQ044'))
+   globalThis.ascRoomTurn33618.commitSpent(hero,'nights-whisper-basic-attack');
  clearHiddenOnAttack(hero);
  if(hero==='Aldric')g.divineBlessing_Aldric=0;else if(hero==='Lyra')g.divineBlessing_Lyra=0;else if(hero==='Seraphine')g.seraphine.blessedAttack=0;
  if(hero==='Lyra')g.lyra.whetstoneBonus=0;else if(hero==='Seraphine')g.seraphine.whetstoneBonus=0;else if(hero==='Aldric')g.whetstoneBonus=0;
@@ -9415,7 +9419,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
 // Search counts, First Visit, and each Hero's pending shared prompt.
 (()=>{
  const V='3.30.7';
- let exploreSeq=0,cmdSeq=0,roomPending={},waitingExplore=false,waitingSearch=false,resolvingEncounter3306=false,lastEncounterSig='',requests=new Map(),encounterDraw33026=null;
+ let exploreSeq=0,cmdSeq=0,roomPending={},waitingExplore=false,waitingSearch=false,resolvingSupplyCrate=false,resolvingEncounter3306=false,lastEncounterSig='',requests=new Map(),encounterDraw33026=null;
  function remote(){try{return mpMode==='remote'&&mpConnected()&&!!mpRoom&&!!mpJoinReady}catch(_){return false}}
  function clone(v){try{return JSON.parse(JSON.stringify(v))}catch(_){return v}}
  function diag(type,detail={}){try{window.ascDebug3271?.events?.push({t:new Date().toISOString().slice(11,23),dir:'EXPLORE',type,detail,s:window.ascDebug3271.snap()})}catch(_){}}
@@ -9523,8 +9527,35 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
    log('Search cancelled. Action refunded once by room authority; Search Deck restored and shuffled.');render();return true;
  };
  const resolveSearchBefore=window.resolveSearch;
+ async function resolveOldSupplyCrate(){
+   if(resolvingSupplyCrate)return false;
+   const pending=ownPending();
+   if(!pending?.oldSupplyCrateToken)return false;
+   resolvingSupplyCrate=true;
+   try{
+     let choice='manifest';
+     if(!pending.oldSupplyCrateManifest)choice=confirm('Old Supply Crate: OK = gain 20 Gold; Cancel = draw 1 Loot card.')?'gold':'loot';
+     // The room completes the reward and Search together before releasing the turn.
+     const ack=await sendCommand('SEARCH_RESOLVE',{oldSupplyCrateToken:pending.oldSupplyCrateToken,oldSupplyCrateChoice:choice});
+     if(!ack||ack.rejected){if(ack?.reason)log(ack.reason);return false}
+     if(ack.resource)mpHandleMessage({type:'RESOURCE_STATE',room:mpRoom,from:'SERVER',data:ack.resource});
+     if(ack.exploration)apply(ack.exploration,'old-supply-crate');
+     const reward=ack.result?.oldSupplyCrateReward;
+     if(reward?.kind==='gold')log(`Old Supply Crate: +${reward.amount} Gold.`);
+     else if(reward?.kind==='manifest')log('Q002 QUEST ITEM: first Search of Merchant Caravan gains LT123 Caravan Manifest instead of the normal Search reward.');
+     else if(reward?.kind==='loot'){
+       const card=lootById(reward.itemId);
+       if(card){
+         log(`LOOT: ${pending.hero} gains ${card.id} — ${card.name} (${card.rarity}).`);
+         showLootNotice(`${pending.hero} gained ${card.name}`,`${card.category} · ${card.rarity}${card.crafting?' · Crafting Material':''}<br>${card.effect||''}`);
+       }else log('LOOT: no eligible normal Loot card remains.');
+     }
+     return true;
+   }finally{resolvingSupplyCrate=false}
+ }
  window.resolveSearch=async function(){
    if(!(remote()&&pSearch?.roomAuthority3305))return resolveSearchBefore.apply(this,arguments);
+   if(cardKey(pSearch.card)==='SD004')return resolveOldSupplyCrate();
    // Commit the Search exactly once in the room BEFORE local reward resolution. This makes
    // Search count permanent and frees the room prompt before a Search card starts an Encounter.
    const ack=await sendCommand('SEARCH_RESOLVE',{},true);if(!ack||ack.rejected)return false;
