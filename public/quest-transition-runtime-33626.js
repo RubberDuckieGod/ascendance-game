@@ -5,7 +5,7 @@
  const mutating=new Set(['STATE','GAME_PATCH_3322','TURN_COMMAND','HERO_COMMAND','COMBAT_COMMAND','RESOURCE_COMMAND','EXPLORATION_COMMAND','MECHANICS_COMMAND','MECHANICS_COMMAND_33621','DOWNTIME_COMMAND','DOWNTIME_COMMAND_33622','RECONNAISSANCE_1061','QUEST_RETREAT_1061','ROUND_RESOLVE_RESULT','ROUND_RESOLVE_ERROR','LEAVE_PARTY','SET_AWAY']);
  const snapshots=new Set(['STATE','ROOM_STATE','STATE_REJECTED','ADVENTURE_START','ADVENTURE_RESUME','HERO_STATE','COMBAT_STATE','RESOURCE_STATE','EXPLORATION_STATE','PHASE_STATE','TURN_STATE','DOWNTIME_STATE','TURN_COMMAND_ACK','TURN_COMMAND_REJECTED','HERO_COMMAND_ACK','HERO_COMMAND_REJECTED','COMBAT_COMMAND_ACK','COMBAT_COMMAND_REJECTED','RESOURCE_COMMAND_ACK','RESOURCE_COMMAND_REJECTED','EXPLORATION_COMMAND_ACK','EXPLORATION_COMMAND_REJECTED','MECHANICS_COMMAND_ACK','MECHANICS_COMMAND_REJECTED','DOWNTIME_COMMAND_ACK','DOWNTIME_COMMAND_REJECTED']);
  let installed=false,preparing=false,applying=false,pending=null,recoveryError=null,retryTimer=null,lastResult=null,lastTransitionEpoch=0;
- let retreatPending=null,failedResolutionDepth=0;
+ let retreatPending=null,mountainHeartRequest=null,failedResolutionDepth=0;
  let soloQuestAward=null;
  let reconPending=null,reconOffer=null,reconError='',reconScope='',reconDelegate=null;
  const reconId=()=>globalThis.crypto?.randomUUID?.()||`${Date.now()}-${Math.random()}`;
@@ -239,6 +239,34 @@
   if(result.error)log(result.error);
   if(result.changed||result.error)window.render?.();
  }
+ function mountainHeartPending(){return mountainHeartRequest?.room===mpRoom&&!g?.campaign?.c3MountainHeartChoice}
+ function chooseMountainHeart(choice){
+  const rules=window.ascQuestRewardRules33622;
+  if(mountainHeartPending()||!rules?.mountainHeartReady(g))return false;
+  const id=reconId();
+  if(!roomMode()){
+   if(pLoc||pSearch||pEnc){log('Finish the current prompt before choosing the Mountain Heart outcome.');window.render?.();return false}
+   const actor=partyHeroes().find(hero=>!heroDefeated(hero));
+   const result=rules.finishMountainHeart(g,choice,{id,actor});
+   const error=result.error||window.ascQuestTransitionRules33626.settlePermanentDeaths(result.game).error;
+   if(error){log(error);window.render?.();return false}
+   g=result.game;
+   questResolutionEpoch3283++;
+   window.render?.();
+   return true;
+  }
+  if(!remote()||!mpJoinReady){log('Reconnect to the room before choosing the Mountain Heart outcome.');window.render?.();return false}
+  const request={room:mpRoom,id};
+  mountainHeartRequest=request;
+  request.timer=setTimeout(()=>{
+   if(mountainHeartRequest!==request)return;
+   mountainHeartRequest=null;
+   if(request.room===mpRoom){window.mpSend('REQUEST_STATE',{});window.render?.()}
+  },10000);
+  window.mpSend('Q036_MOUNTAIN_HEART_CHOICE',{id,choice,campaignId:String(g.campaign.instanceId32537||''),baseRevision:Number(mpRoomRevision||0),questEpoch33626:epoch()});
+  window.render?.();
+  return true;
+ }
  function requestRetreat(){
   const c=g.campaign;
   if(retreatPending?.room===mpRoom)return false;
@@ -382,6 +410,16 @@
   }
   window.mpHandleMessage=function(message){
    if(message?.room!==mpRoom)return receiveBefore.apply(this,arguments);
+   if(message.type==='Q036_MOUNTAIN_HEART_CHOICE_ACK'||message.type==='Q036_MOUNTAIN_HEART_CHOICE_REJECTED'){
+    if(message.from!=='SERVER'||!mountainHeartRequest||mountainHeartRequest.room!==mpRoom||message.data?.id!==mountainHeartRequest.id)return;
+    clearTimeout(mountainHeartRequest.timer);mountainHeartRequest=null;
+    if(message.type==='Q036_MOUNTAIN_HEART_CHOICE_ACK')applyCanonical(message);
+    else{
+     log(message.data.reason||'The room rejected the Mountain Heart choice.');
+     window.mpSend('REQUEST_STATE',{});window.render?.();
+    }
+    return;
+   }
    if(message.type==='QUEST_RETREAT_1061_ACK'||message.type==='QUEST_RETREAT_1061_REJECTED'){
     if(retreatPending?.id===message.data?.id){
      clearTimeout(retreatPending.timer);retreatPending=null;
@@ -434,7 +472,7 @@
    return receiveBefore.apply(this,arguments);
   };
  }
- window.ascQuestTransition33626={build:'atomic-next-quest-33626',ready:()=>installed,pending:()=>pending?{id:pending.id,quest:pending.quest,fromQuest:pending.fromQuest,attempts:pending.attempts}:null,result:()=>clone(lastResult),suppressesWire:type=>preparing||applying||!!(pending||recoveryError)&&mutating.has(type),
+ window.ascQuestTransition33626={build:'atomic-next-quest-33626',ready:()=>installed,pending:()=>pending?{id:pending.id,quest:pending.quest,fromQuest:pending.fromQuest,attempts:pending.attempts}:null,result:()=>clone(lastResult),chooseMountainHeart,mountainHeartPending,suppressesWire:type=>preparing||applying||!!(pending||recoveryError)&&mutating.has(type),
   captureQuestXP(quest,heroes){
    if(soloQuestAward?.quest===quest&&soloQuestAward.campaignId===g.campaign.instanceId32537){
     soloQuestAward.heroInstances=window.ascPartyStash1061?.participatingInstances?.(g,heroes);
