@@ -58,11 +58,23 @@ for(const multi of [false,true])test((multi?'Two clients':'Solo')+': Unyielding 
  }finally{await r.close()}
 });
 for(const multi of [false,true])test((multi?'Two clients':'Solo')+': Spirit Totem remains at its placed Location when Asha moves',async({browser})=>{
- const r=await setup(browser,'totem',multi);try{const a=r.pages[0],result=await a.evaluate(()=>playExtraCard(runtimeHeroState('Asha').hand.find(c=>c.id==='H016-009')));expect(result?.error).toBeFalsy();
- const p=(await read(a)).totems[0];expect(p.key).toBe('0,0');
+ test.setTimeout(90000);
+ const r=await setup(browser,'totem',multi);try{
+ const a=r.pages[0],beforePlay=await a.evaluate(()=>supportPackets.length);
+ const placement=await a.evaluate(()=>playExtraCard(runtimeHeroState('Asha').hand.find(c=>c.id==='H016-009')));
+ expect(placement).toMatchObject({cardId:'H016-009',locationKey:'0,0',totemCount:1,recall:false});
+ if(multi)await a.waitForFunction(start=>supportPackets.slice(start).some(m=>m.type==='MECHANICS_COMMAND_ACK'&&m.from==='SERVER'&&m.data?.result?.cardId==='H016-009'&&m.data.result.locationKey==='0,0'&&m.data.result.totemCount===1),beforePlay,{timeout:12000});
+ const placed=(await read(a)).totems;
+ expect(placed).toEqual([{id:expect.any(String),key:'0,0'}]);
+ const [p]=placed;
+ for(const client of r.pages)await expect.poll(async()=>(await read(client)).totems,{timeout:12000}).toEqual([p]);
  await a.evaluate(()=>runtimeHeroMove(1,0));
- for(const client of r.pages)await expect.poll(()=>client.evaluate(()=>({asha:runtimeHeroState('Asha').x,totems:ascBattlefieldSupport1071.totems(g).map(p=>({id:p.id,key:p.locationKey}))}))).toEqual({asha:1,totems:[p]});
- if(multi){await a.evaluate(()=>mpSend('REQUEST_STATE',{}));await a.waitForFunction(()=>supportPackets.some(m=>m.type==='ROOM_STATE'));expect((await read(a)).totems).toEqual([p])}
+ for(const client of r.pages)await expect.poll(()=>client.evaluate(()=>({asha:runtimeHeroState('Asha').x,totems:ascBattlefieldSupport1071.totems(g).map(p=>({id:p.id,key:p.locationKey}))})),{timeout:12000}).toEqual({asha:1,totems:[p]});
+ if(multi){
+  const beforeRequest=await a.evaluate(()=>{const start=supportPackets.length;mpSend('REQUEST_STATE',{});return start});
+  await a.waitForFunction(start=>supportPackets.slice(start).some(m=>m.type==='ROOM_STATE'&&m.from==='SERVER'),beforeRequest,{timeout:12000});
+  expect((await read(a)).totems).toEqual([p]);
+ }
  else{await a.evaluate(()=>{applySerializedGameState(serializableGameState());render()});expect((await read(a)).totems).toEqual([p])}
  const recall=await a.evaluate(()=>playExtraCard(runtimeHeroState('Asha').hand.find(c=>c.id==='H016-014')));expect(recall?.error).toBeFalsy();
  for(const client of r.pages){
