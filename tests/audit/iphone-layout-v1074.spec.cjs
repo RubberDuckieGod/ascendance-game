@@ -237,12 +237,13 @@ for(const phone of [false,true])test(`Q002 solo ${phone?'phone':'desktop'}: real
  const wagonName='Move Wagon · 1 Action',phoneMore=page.locator('[data-phone-command="more"]');
  const help=page.locator(phone?'#phoneWagonHelp1074':'#q002EscortHelp33627');
  const wagon=phone?page.locator('#phoneMoreBody1074').getByRole('button',{name:wagonName,exact:true}):page.locator('#q002MoveWagon');
- const state=()=>page.evaluate(()=>({actions:heroActionCount('Aldric'),position:heroPos('Aldric'),encounter:!!pEnc,rescued:g.campaign.q002.wagons.filter(w=>w.rescued).length}));
+ const state=()=>page.evaluate(()=>({round:g.round,phase:g.phase,actions:heroActionCount('Aldric'),position:heroPos('Aldric'),encounter:!!pEnc,rescued:g.campaign.q002.wagons.filter(w=>w.rescued).length}));
  const openActions=async()=>{if(phone)await phoneMore.click()};
  const closeActions=async()=>{if(phone)await page.locator('#phoneMoreClose1074').click()};
  try{
   await page.evaluate(()=>{
-   init('Q002',['Aldric']);lobbyClose();lobbySetMultiplayerControls('local','CARAVANAUDIT','Aldric');
+   // Keep Lyra ready locally so exhausting Aldric does not automatically advance the round.
+   init('Q002',['Aldric','Lyra']);lobbyClose();lobbySetMultiplayerControls('local','CARAVANAUDIT','Aldric');
    g.activeHero='Aldric';g.actions=3;
    for(const [deck,id] of [[g.pool,'L047'],[g.encDeck,'EN020']]){
     const index=deck.findIndex(card=>card.id===id);if(index<0)throw Error('Missing authored card '+id);
@@ -272,7 +273,7 @@ for(const phone of [false,true])test(`Q002 solo ${phone?'phone':'desktop'}: real
   await page.locator('.tile[data-key="0,-1"] .tname').click();
   if(phone){await page.locator('#ascMobileEncounterMap3369').click();await page.locator('#phoneMapBack1074').click()}
   await openActions();await expect(wagon).toBeDisabled();await expect(help).toContainText('Resolve the pending Travel Encounter');await closeActions();
-  const before={actions:1,position:{x:0,y:-1},encounter:true,rescued:0};
+  const before={round:1,phase:'Hero Phase',actions:1,position:{x:0,y:-1},encounter:true,rescued:0};
   expect(await state()).toEqual(before);
   if(phone)await page.locator('#ascMobileEncounterResume3369').click();
   await page.locator(phone?'#ascMobileEncounterResolve3369':'#resolveEnc').click();
@@ -293,11 +294,15 @@ for(const phone of [false,true])test(`Q002 solo ${phone?'phone':'desktop'}: real
 test('Q002 solo: moving a Wagon spends exactly one Action and zero Actions blocks another move',async({browser})=>{
  const {context,page}=await open(browser,{width:390,height:844});
  try{
-  await page.evaluate(seed,{quest:'Q002',party:['Lyra'],positions:{Lyra:1},enemies:[],actorActions:1});await ready(page);
+  await page.evaluate(seed,{quest:'Q002',party:['Lyra','Aldric'],positions:{Lyra:1,Aldric:0},enemies:[],actorActions:1});await ready(page);
+  const escortState=()=>page.evaluate(()=>({round:g.round,actions:g.lyra.actions,rescued:g.campaign.q002.wagons.filter(w=>w.rescued).length}));
   await page.locator('[data-phone-command="more"]').click();
   await page.locator('#phoneMoreBody1074').getByRole('button',{name:'Move Wagon · 1 Action',exact:true}).click();
-  await expect.poll(()=>page.evaluate(()=>({actions:g.lyra.actions,rescued:g.campaign.q002.wagons.filter(w=>w.rescued).length}))).toEqual({actions:0,rescued:1});
-  await page.evaluate(()=>window.q002MoveWagon());expect(await page.evaluate(()=>g.campaign.q002.wagons.filter(w=>w.rescued).length)).toBe(1);
+  await expect.poll(escortState).toEqual({round:3,actions:0,rescued:1});
+  await page.locator('[data-phone-command="more"]').click();
+  await expect(page.locator('#phoneMoveWagon1074')).toBeDisabled();
+  expect(await page.evaluate(()=>window.q002MoveWagon())).toBe(false);
+  expect(await escortState()).toEqual({round:3,actions:0,rescued:1});
  }finally{await context.close()}
 });
 test('Q002 two phones: Wagon movement and Action payment synchronize and the last paid rescue completes the quest',async({browser})=>{
