@@ -192,6 +192,75 @@ test('typed Gathering is durable, respects the connected Hero, and retries an un
  }
 });
 
+test('typed Research spends one Lore on the authored blueprint and saves its preparation exactly once', {timeout: 20000}, async () => {
+ const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'ascendance-masterworks-research-'));
+ const players = [];
+ let host;
+ try {
+  const port = await reservePort(), game = fixture(), file = path.join(dir, `${room}.json`);
+  game.campaign.knownBlueprints = [];
+  await fs.writeFile(file, JSON.stringify({state: {game, adventureStarted32723: true}}));
+  host = await startHost(dir, port);
+  const aldric = await connect(port, 'Aldric'), lyra = await connect(port, 'Lyra');
+  players.push(aldric, lyra);
+  const initial = await aldric.state(), token = prep.token(initial.data.game);
+  const research = {id: 'research-chrono', type: 'DT04', token, blueprintId: 'BP-XR018'};
+  assert.match((await lyra.command({...research, hero: 'Aldric'})).data.reason, /own connected Hero/);
+  assert.match((await lyra.command(research)).data.reason, /unavailable at the current hub/);
+  assert.match((await aldric.command({...research, token: 'stale'})).data.reason, /Downtime has changed/);
+  assert.match((await aldric.command({...research, blueprintId: 'BP-UNKNOWN'})).data.reason, /authored Masterworks blueprint/);
+  assert.match((await aldric.command({...research, op: 'ACTIVITY', type: 'Research', token: legacy.token(game)})).data.reason, /authored hub blueprint/);
+
+  const blockedWrite = file + '.tmp';
+  await fs.mkdir(blockedWrite);
+  assert.match((await aldric.command(research)).data.reason, /could not be saved/);
+  const rolledBack = await aldric.state();
+  assert.equal(rolledBack.revision, initial.revision);
+  assert.deepEqual(rolledBack.data.game.campaign.knownBlueprints, []);
+  assert.equal(rolledBack.data.game.partyLore1058, 3);
+  assert.deepEqual(prep.state(rolledBack.data.game).receipts, []);
+  await fs.rmdir(blockedWrite);
+
+  const accepted = await aldric.command(research);
+  assert.equal(accepted.type, 'DOWNTIME_COMMAND_ACK', accepted.data.reason);
+  const outcome = {blueprintId: 'BP-XR018', recipeId: 'XR018', loreSpent: 1};
+  assert.deepEqual(accepted.data.result, outcome);
+  const receipt = {hero: 'Aldric', activity: 'DT04', details: outcome};
+  assert.deepEqual(accepted.data.downtime.preparation, {token, receipts: [receipt]});
+  const synced = await lyra.wait(0, packet => packet.type === 'STATE' && packet.revision === accepted.revision);
+  assert.deepEqual(synced.data.game.campaign.knownBlueprints, ['BP-XR018']);
+  assert.equal(synced.data.game.partyLore1058, 2);
+  assert.deepEqual(synced.data.game.inventory, game.inventory);
+  assert.equal(synced.data.game.gold, game.gold);
+  assert.equal((await aldric.command(research)).data.duplicate, true);
+  assert.match((await aldric.command({...research, blueprintId: 'BP-XR017'})).data.reason, /already used/);
+  assert.match((await lyra.command({...research, id: 'second-research'})).data.reason, /party already completed/);
+
+  const fresh = await aldric.state(), tampered = structuredClone(fresh.data);
+  tampered.game.campaign.knownBlueprints = ['BP-XR001'];
+  tampered.game.partyLore1058 = 99;
+  const patch = await aldric.wait(aldric.send('GAME_PATCH_3322', {baseRevision: fresh.revision, questEpoch33626: epoch, state: tampered}),
+   packet => packet.type === 'STATE' || packet.type === 'GAME_PATCH_REJECTED_3322');
+  assert.equal(patch.type, 'STATE', patch.data?.reason);
+  assert.deepEqual(patch.data.game.campaign.knownBlueprints, ['BP-XR018']);
+  assert.equal(patch.data.game.partyLore1058, 2);
+
+  for (const player of players) player.socket.terminate();
+  await stopHost(host);
+  host = await startHost(dir, port);
+  const rejoined = await connect(port, 'Aldric', aldric.token); players.push(rejoined);
+  const persisted = (await rejoined.state()).data.game;
+  assert.deepEqual(persisted.campaign.knownBlueprints, ['BP-XR018']);
+  assert.equal(persisted.partyLore1058, 2);
+  assert.deepEqual(prep.state(persisted), {token, receipts: [receipt]});
+  assert.equal((await rejoined.command(research)).data.duplicate, true);
+ } finally {
+  for (const player of players) player.socket.terminate();
+  await stopHost(host);
+  await fs.rm(dir, {recursive: true, force: true});
+ }
+});
+
 test('an actual room Apothecary Introduction authorizes shared GS08 Gathering without a purchase', {timeout: 20000}, async () => {
  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'ascendance-apothecary-gather-'));
  const players = [];

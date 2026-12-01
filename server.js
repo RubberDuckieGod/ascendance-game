@@ -27,6 +27,7 @@ const encounterDeck33624=require('./public/encounter-deck-rules-33624.js');
 const questTransition33626=require('./public/quest-transition-rules-33626.js');
 const masterworksDowntimeCapability1061=require('./public/masterworks-downtime-capability-1061.js');
 const masterworksPreparation1061=require('./public/masterworks-downtime-rules-1061.js');
+const masterworksResearch1061=require('./public/masterworks-research-1061.js');
 const masterworksSalvage1061=require('./public/masterworks-salvage-1061.js');
 const masterworksRemembrance1061=require('./public/masterworks-remembrance-1061.js');
 const partyStashAllocation1061=require('./public/party-stash-allocation-1061.js');
@@ -1076,7 +1077,7 @@ function downtimePublic33622(r){
  if(masterworksDowntimeCapability1061.enabled(game))downtime.preparation=masterworksPreparation1061.state(game);
  return {downtime,resource:resourcePublic3310(r)};
 }
-const preparationFields1061=[masterworksPreparation1061.preparationKey,'serviceAccess'];
+const preparationFields1061=[masterworksPreparation1061.preparationKey,'serviceAccess','knownBlueprints'];
 function clearFreshDowntime1061(game){
  for(const field of preparationFields1061)delete game.campaign[field];
  masterworksRemembrance1061.preserve(null,game);
@@ -1084,6 +1085,8 @@ function clearFreshDowntime1061(game){
 }
 function typedDowntime1061(op,type,cmd,token){
  switch(op+'/'+type){
+  case 'PREPARATION/DT04':
+   return {apply:masterworksResearch1061.research,choice:{token,blueprintId:cmd.blueprintId}};
   case 'PREPARATION/DT05':
    return {apply:masterworksPreparation1061.gather,choice:{token,sourceId:cmd.sourceId,materialId:cmd.materialId,quantity:cmd.quantity}};
   case 'PREPARATION/DT09':
@@ -1924,6 +1927,7 @@ wss.on('connection',ws=>{
     send(ws,{type:'DOWNTIME_COMMAND_ACK',room:rn,from:'SERVER',revision:r.revision,data:{id,duplicate:true,result:clone3301(receipt.result),...downtimePublic33622(r)}});return;
    }
    if(op==='ACTIVITY'&&modern&&type==='Gather'){reject('Choose a mapped source in Preparation.');return}
+   if(op==='ACTIVITY'&&modern&&type==='Research'){reject('Choose an authored hub blueprint in Preparation.');return}
    if(ensureTurnAuthority3300(r)?.resolving){reject('Wait for room phase resolution before choosing a Downtime Activity.');return}
    const expectedToken=typed?masterworksPreparation1061.token(g):downtime33622.token(g);
    if(token!==expectedToken){reject('This Downtime has changed. Choose an Activity from the current Downtime.');return}
