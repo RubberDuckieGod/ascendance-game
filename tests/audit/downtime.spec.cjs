@@ -328,14 +328,21 @@ test('Downtime: real new single-player Mordren session with default remote prefe
  await load(page);
  await page.evaluate(()=>{document.getElementById('lobbyScenario').value='Q001';document.getElementById('lobbyNewHero').value='Mordren';document.getElementById('lobbyNewMode').value='solo';lobbyBeginNew();});
  expect(await page.evaluate(()=>({hero:controlledHero(),room:mpRoom,connected:mpConnected()}))).toEqual({hero:'Mordren',room:'',connected:false});
- const before=await page.evaluate(()=>g.gold);
+ const beforeQuest=await page.evaluate(()=>g.gold);
  await page.evaluate(()=>{const q=q001State();q.captainSpawned=true;q.captainDefeated=true;q.rescued=2;q.villagers=2;checkQ001Objective()});
  await page.getByRole('button',{name:'Proceed to Downtime →',exact:true}).click();
  await openActivities(page);
+ const workState=()=>page.evaluate(()=>({gold:g.gold,day:g.campaign.day,actions:heroActionCount('Mordren'),
+  activity:g.campaign.downtimeActivities3252?.Mordren?.type??null}));
+ const beforeWork=await workState();
+ // The one-Hero Quest reward is 75 × 0.75, rounded to the nearest 5 Gold.
+ expect(beforeWork).toMatchObject({gold:beforeQuest+55,activity:null});
  await expect(work(page,'Mordren')).toBeEnabled();await work(page,'Mordren').click();
- expect(await page.evaluate(()=>g.gold)).toBe(before+75+25);
- expect(await page.evaluate(()=>g.campaign.downtimeActivities3252.Mordren.type)).toBe('Work');
- await page.evaluate(()=>chooseDowntimeActivity3252('Mordren','Work'));expect(await page.evaluate(()=>g.gold)).toBe(before+100);
+ const afterWork={...beforeWork,gold:beforeWork.gold+25,activity:'Work'};
+ expect(await workState()).toEqual(afterWork);
+ const repeat=await page.evaluate(()=>chooseDowntimeActivity3252('Mordren','Work'));
+ expect(repeat.error).toMatch(/already/i);
+ expect(await workState()).toEqual(afterWork);
 });
 test('Downtime: connected Mordren can Work off-turn and both real clients receive the reward',async({browser})=>{
  test.setTimeout(60000);const r=await nativeRoom(browser,'/',{guestHero:'Mordren'});
