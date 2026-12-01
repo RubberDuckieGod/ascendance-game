@@ -4,6 +4,9 @@
 // failure trigger, victory reward, or later campaign-scaling clause.
 const {test,expect}=require('@playwright/test');
 const R=require('../../public/encounter-deck-rules-33624.js');
+// Each case owns fresh browser contexts and a unique room. Let Playwright
+// distribute these cases between shards while other specs stay file-level.
+test.describe.configure({mode:'parallel'});
 const all=[...new Map(R.catalog({}).map(c=>[c.id,c])).values()];
 const bands=[1,3,5,7];
 const campaignOf=c=>R.cardCampaign(c);
