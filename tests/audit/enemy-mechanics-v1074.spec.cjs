@@ -106,13 +106,28 @@ async function setup(browser,options={},multi=false){
 }
 async function claim(room,hero){
  const page=room.pages[room.multi?room.party.indexOf(hero):0];
- if(room.multi){await page.evaluate(()=>ascRoomTurn33618.claim());await page.waitForFunction(hero=>ascRoomTurn33618.state()?.turnHero===hero,hero)}
+ if(room.multi){if(await page.evaluate(hero=>ascRoomTurn33618.state()?.turnHero!==hero,hero))await page.evaluate(()=>ascRoomTurn33618.claim());await page.waitForFunction(hero=>ascRoomTurn33618.state()?.turnHero===hero,hero)}
  else await page.evaluate(hero=>{g.activeHero=hero;render()},hero);
  return page;
 }
 async function finishRound(room){
  const next=await room.pages[0].evaluate(()=>g.round+1);
- if(room.multi){const current=await room.pages[0].evaluate(()=>ascRoomTurn33618.state()?.turnHero),order=[...(current?[current]:[]),...room.party.filter(hero=>hero!==current)];for(const hero of order){if(await room.pages[0].evaluate(hero=>ascRoomTurn33618.state()?.passed?.[hero]===true,hero))continue;const page=await claim(room,hero);await page.evaluate(()=>ascRoomTurn33618.end())}}
+ if(room.multi){
+  const round=next-1,current=await room.pages[0].evaluate(()=>ascRoomTurn33618.state()?.turnHero);
+  const order=[...(current?[current]:[]),...room.party.filter(hero=>hero!==current)];
+  for(const hero of order){
+   const page=room.pages[room.party.indexOf(hero)];
+   // A zero-AP activation may already be ending on the room. Wait for its
+   // authoritative receipt, never try to reclaim a completed activation.
+   await page.waitForFunction(({hero,round})=>{const t=ascRoomTurn33618.state();return t&&(t.round>round||t.passed?.[hero]===true||(!t.resolving&&t.phase==='Hero Phase'&&(!t.turnHero||t.turnHero===hero)&&!(t.turnHero===hero&&t.started?.[hero]&&t.actions?.[hero]===0)))},{hero,round});
+   const t=await page.evaluate(()=>ascRoomTurn33618.state());
+   if(t.round>round||t.passed?.[hero]===true)continue;
+   await claim(room,hero);
+   await page.evaluate(()=>ascRoomTurn33618.end());
+   // Observe the same pass on both clients before asking the next owner.
+   for(const peer of room.pages)await peer.waitForFunction(({hero,round})=>{const t=ascRoomTurn33618.state();return t&&(t.round>round||t.passed?.[hero]===true)},{hero,round});
+  }
+ }
  else await room.pages[0].evaluate(()=>endTurn());
  for(const page of room.pages)await page.waitForFunction(round=>g.round===round&&g.phase==='Hero Phase',next,{timeout:20000});
  if(room.multi)await room.pages[0].waitForFunction(round=>enemyAudit1074.packets.some(message=>message.type==='ROUND_RESOLVE_ACK'&&message.data?.toRound===round),next);

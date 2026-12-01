@@ -11,6 +11,14 @@ on:
       - 'tests/audit/consumable-damage-33629.spec.cjs'
       - 'tests/audit/harmful-card-consumers-33629.spec.cjs'
       - 'tests/audit/stamina-actions-33629.spec.cjs'
+      - 'tests/audit/full-cleanse-effects-1061.spec.cjs'
+      - 'tests/audit/full-consumable-effects-1061.spec.cjs'
+      - 'tests/audit/lockpick-1061.spec.cjs'
+      - 'tests/audit/iphone-layout-v1074.spec.cjs'
+      - 'tests/audit/items.spec.cjs'
+      - 'tests/audit/native-mechanics.spec.cjs'
+      - 'tests/audit/unsupported-multiplayer.spec.cjs'
+      - 'tests/audit/unsupported.spec.cjs'
       - 'tests/stamina-actions-33629-rules.test.cjs'
       - '**hero-card-parity-33611.js'
       - '**hero-runtime-parity-3362.js'
@@ -39,7 +47,7 @@ concurrency:
 jobs:
   review:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -50,7 +58,7 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - run: node tests/audit/run-foundation-evidence.cjs
       - name: Actual status/card consumers and full reference metadata
-        run: PLAYWRIGHT_JSON_OUTPUT_NAME=test-results/effect-browser.json npx playwright test tests/audit/generic-status-consumers-33627.spec.cjs tests/audit/nature-blessing-33627.spec.cjs tests/audit/workbook-source-review-33628.spec.cjs tests/audit/workbook-consumers-33628.spec.cjs tests/audit/healing-status-33628.spec.cjs tests/audit/focus-tonic-33629.spec.cjs tests/audit/phoenix-effects-33629.spec.cjs tests/audit/consumable-damage-33629.spec.cjs tests/audit/harmful-card-consumers-33629.spec.cjs tests/audit/stamina-actions-33629.spec.cjs --reporter=list,json
+        run: PLAYWRIGHT_JSON_OUTPUT_NAME=test-results/effect-browser.json npx playwright test tests/audit/generic-status-consumers-33627.spec.cjs tests/audit/nature-blessing-33627.spec.cjs tests/audit/workbook-source-review-33628.spec.cjs tests/audit/workbook-consumers-33628.spec.cjs tests/audit/healing-status-33628.spec.cjs tests/audit/focus-tonic-33629.spec.cjs tests/audit/phoenix-effects-33629.spec.cjs tests/audit/consumable-damage-33629.spec.cjs tests/audit/harmful-card-consumers-33629.spec.cjs tests/audit/stamina-actions-33629.spec.cjs tests/audit/full-cleanse-effects-1061.spec.cjs tests/audit/full-consumable-effects-1061.spec.cjs tests/audit/iphone-layout-v1074.spec.cjs tests/audit/items.spec.cjs tests/audit/lockpick-1061.spec.cjs tests/audit/native-mechanics.spec.cjs tests/audit/unsupported-multiplayer.spec.cjs tests/audit/unsupported.spec.cjs --reporter=list,json
       - name: Turret solo and native room controls
         run: npx playwright test tests/audit/healing-summons-33627.spec.cjs --grep 'Turret:' --reporter=list
       - name: Record current-source full-effect evidence

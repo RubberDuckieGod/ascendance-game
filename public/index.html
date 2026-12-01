@@ -62,6 +62,8 @@ button.primary{background:var(--accent);color:#111}button:disabled{opacity:.38;c
 .lobbyField{display:grid;gap:5px}
 .lobbyField label{font-size:12px;color:var(--muted);font-weight:700}
 .lobbyField input,.lobbyField select{width:100%;background:#202733;color:var(--text);border:1px solid var(--line);border-radius:8px;padding:10px}
+.lobbyField .masterworks-playtest{display:flex;align-items:center;gap:6px;cursor:pointer}
+#lobbyMasterworks1061{width:auto!important;height:auto!important;flex:none;margin:0}
 .lobbyActions{display:flex;gap:10px;justify-content:flex-end;margin-top:16px}
 .lobbyNote{font-size:12px;color:var(--muted);line-height:1.45;margin-top:10px}
 @media(max-width:650px){.lobbyMenu,.lobbyRow{grid-template-columns:1fr}.lobbyTitle{font-size:30px}}
@@ -863,7 +865,7 @@ button:active:not(:disabled){transform:translateY(1px)}
 <div class="lobbyField"><label>Campaign Name</label><input id="lobbyCampaignName32537" maxlength="48" placeholder="e.g. Friday Night Campaign"/></div>
 </div>
 <div class="lobbyRow">
-<div class="lobbyField"><label>Play Mode</label><select id="lobbyNewMode"><option value="solo">Solo / Local</option><option value="remote">Remote Multiplayer</option></select></div>
+<div class="lobbyField"><label for="lobbyNewMode">Play Mode</label><select id="lobbyNewMode"><option value="solo">Solo / Local</option><option value="remote">Remote Multiplayer</option></select><label class="masterworks-playtest"><input id="lobbyMasterworks1061" type="checkbox"/> Masterworks &amp; Downtime playtest</label></div>
 <div class="lobbyField"><label>Room Code (multiplayer only)</label><input id="lobbyNewRoom" maxlength="64" placeholder="e.g. WATCHTOWER"/></div>
 </div>
 <div class="lobbyNote">3.0 keeps Q003 as the proven scenario while the scenario-data system is built next. Starting a new game uses the existing 2.9.0 game initialization and networking foundation.</div>
@@ -1118,6 +1120,7 @@ function playLyraCard(c){if(heroDefeated('Lyra')){log('Lyra is Downed and cannot
    let p=prompt(`Scout Ahead — choose:\n1. Reveal one unrevealed Location connected to your Location\n2. Draw 2 cards, then discard 1 card${lyraStealth()?'\n3. Do both (Stealth)':''}`,'2');
    if(p===null)return;
    if(!['1','2','3'].includes(p)||(p==='3'&&!lyraStealth()))return;
+   if(p!=='2'&&mpMode==='remote'&&mpRoom&&g.campaign?.masterworksDowntime1061===true&&['Q002','Q003'].includes(g.campaign.currentQuest))return window.ascLyraLocationReveal1061(c.uid,p==='3'?'both':'reveal');
    if((p==='1'||p==='3')&&!g.pool.some(x=>legal(x,{x:g.lyra.x,y:g.lyra.y}).length)){log('Scout Ahead: no legal unrevealed Location can be connected here. Card was not played.');render();return}
    g.lyra.actions-=c.cost;
    if(p==='2'||p==='3'){
@@ -1136,6 +1139,7 @@ function playLyraCard(c){if(heroDefeated('Lyra')){log('Lyra is Downed and cannot
    let p=prompt(`Case the Area — choose:\n1. Reveal up to 2 connected Locations\n2. Look at the top 3 cards of the Encounter Deck and return them in any order${lyraStealth()?'\n3. Do both (Stealth)':''}`,'2');
    if(p===null)return;
    if(!['1','2','3'].includes(p)||(p==='3'&&!lyraStealth()))return;
+   if(p!=='2'&&mpMode==='remote'&&mpRoom&&g.campaign?.masterworksDowntime1061===true&&['Q002','Q003'].includes(g.campaign.currentQuest))return window.ascLyraLocationReveal1061(c.uid,p==='3'?'both':'reveal');
    if((p==='1'||p==='3')&&!g.pool.some(x=>legal(x,{x:g.lyra.x,y:g.lyra.y}).length)){log('Case the Area: no legal connected Location can be revealed. Card was not played.');render();return}
    g.lyra.actions-=c.cost;
    if(p==='2'||p==='3')reorderTopEncounterCards('Case the Area');
@@ -1522,6 +1526,7 @@ function playAdvancedAldric(c){
   let pick=prompt('Battlefield Assessment — choose:\n1. Draw 2 cards, then discard 1\n2. Reveal one connected unrevealed Location','1');
   if(pick===null)return;
   if(pick==='2'){
+    if(mpMode==='remote'&&mpRoom&&g.campaign?.masterworksDowntime1061===true&&['Q002','Q003'].includes(g.campaign.currentQuest))return window.ascBattlefieldAssessmentReveal1061(c.uid);
     if(!g.pool.some(x=>legal(x,{x:g.hero.x,y:g.hero.y}).length)){log('Battlefield Assessment: no legal unrevealed Location can connect to Aldric. Card was not played.');return}
     g.actions-=c.cost;g.difficultPrepared=false;g.specialLocationReveal={hero:'Aldric',label:'BATTLEFIELD ASSESSMENT'};heroCardRevealLocation('Aldric','Battlefield Assessment');
   }else{
@@ -1775,7 +1780,7 @@ function ensureLootState(){
  }
  // Migration for games saved before Seraphine starting equipment existed.
  let ss=g.equipped.Seraphine;
- if(ss&&!ss.Weapon&&!ss.Armor&&!ss.Shield&&!ss.Offhand&&!(ss.Accessory||[]).length){
+ if(g.campaign?.masterworksDowntime1061!==true&&ss&&!ss.Weapon&&!ss.Armor&&!ss.Shield&&!ss.Offhand&&!(ss.Accessory||[]).length){
    g.equipped.Seraphine={Weapon:'EQ003',Armor:'EQ086',Shield:'EQ078',Offhand:null,Accessory:['EQ105']};
  }
  if(!g.partyQuestItems)g.partyQuestItems=[];
@@ -1802,7 +1807,7 @@ function lootById(id){return LOOT_CARDS.find(x=>x.id===id)}
 function equipmentById(id){return EQUIPMENT_CARDS.find(x=>x.id===id)}
 function heroInventory(hero){ensureLootState();return g.inventory[hero]||(g.inventory[hero]=[])}
 function addInventoryItem(hero,id,kind='loot',qty=1){
- ensureLootState();let arr=heroInventory(hero),key=kind+':'+id,row=arr.find(x=>x.key===key);
+ ensureLootState();let arr=heroInventory(hero),key=kind+':'+id,row=arr.find(x=>inventoryEntryMatches1061(x,key));
  let def=kind==='equipment'?equipmentById(id):lootById(id),limit=kind==='loot'?(def?.stack||1):1;
  while(qty>0){
    if(row&&row.qty<limit){let add=Math.min(qty,limit-row.qty);row.qty+=add;qty-=add}
@@ -1816,7 +1821,7 @@ function lootEligible(card,source){
 }
 function drawLootForHero(hero,source={}){
  ensureLootState();
- let pos=heroPos(hero),t=g.tiles[key(pos.x,pos.y)];
+ let pos=heroPos(hero),t=source.tile||g.tiles[key(pos.x,pos.y)];
  let tags=[...(source.tags||[]),'Exploration',t?.terrain,t?.type,t?.name,...(t?.traits||[])].filter(Boolean);
  let eligible=g.lootDeck.filter(id=>lootEligible(lootById(id),{tags}));
  if(!eligible.length)eligible=g.lootDeck.filter(id=>{let c=lootById(id);return c&&!c.quest&&(c.tags||[]).includes('Any')});
@@ -1853,41 +1858,55 @@ function switchInventoryScreen(screen='inventory'){
 function openInventoryScreen(screen='inventory'){ensureLootState();$('#inventoryOverlay').classList.remove('hidden');renderInventory();switchInventoryScreen(screen)}
 function openInventory(){openInventoryScreen('inventory')}
 function closeInventory(){$('#inventoryOverlay').classList.add('hidden')}
-function removeInventoryEntry(hero,key){
- let arr=heroInventory(hero),i=arr.findIndex(x=>x.key===key);if(i<0)return false;
+function inventoryEntryMatches1061(row,key,instanceId){
+ return row.key===key&&(instanceId===undefined?!window.ascEquipmentInstances1061?.isMarked(row):row.instanceId===instanceId);
+}
+function removeInventoryEntry(hero,key,instanceId){
+ let arr=heroInventory(hero),i=arr.findIndex(x=>inventoryEntryMatches1061(x,key,instanceId));if(i<0)return false;
  if(arr[i].qty>1)arr[i].qty--;else arr.splice(i,1);return true
 }
-function equipInventoryItem(hero,key){
+function takeEquippedCopy1061(hero,slot,index=0){
+ let equipped=g.equipped[hero],id;
+ if(slot==='Accessory')id=equipped.Accessory.splice(index,1)[0];
+ else{id=equipped[slot];equipped[slot]=null}
+ if(!id)return null;
+ return window.ascEquipmentInstances1061?.removeEquipped(g,hero,slot,index)||{key:`equipment:${id}`,kind:'equipment',id,qty:1};
+}
+function moveEquippedToInventory1061(hero,slot,index=0){
+ const copy=takeEquippedCopy1061(hero,slot,index);
+ if(copy)heroInventory(hero).push(copy);
+ return copy;
+}
+function equipInventoryItem(hero,key,instanceId){
  if(!mpCanControl(hero)){log(`MULTIPLAYER: ${mpRole} cannot manage ${hero}'s inventory.`);return}
- ensureLootState();let row=heroInventory(hero).find(x=>x.key===key);if(!row||row.kind!=='equipment')return;
- let e=equipmentById(row.id),slot=e?.slot;if(!['Weapon','Shield','Armor','Accessory'].includes(slot))return;
+ ensureLootState();let row=heroInventory(hero).find(x=>inventoryEntryMatches1061(x,key,instanceId));if(!row||row.kind!=='equipment')return;
+ const instances=window.ascEquipmentInstances1061;
+ if(instances?.isMarked(row)&&(!instances.validCopy(row)||!instances.collect(g)))return;
+ let e=equipmentById(row.id),slot=e?.slot,index=0,equipped=g.equipped[hero];if(!['Weapon','Shield','Armor','Accessory'].includes(slot))return;
+ let w=heroWeaponDef(hero),mainTwoHanded=String(w?.hands||'').toLowerCase().includes('two-handed');
  if(slot==='Accessory'){
-   if(g.equipped[hero].Accessory.length>=2){log(`${hero} already has 2 Accessories equipped.`);return}
-   removeInventoryEntry(hero,key);g.equipped[hero].Accessory.push(e.id)
+   if(equipped.Accessory.length>=2){log(`${hero} already has 2 Accessories equipped.`);return}
+   index=equipped.Accessory.length;
  }else if(slot==='Shield'){
-   let w=heroWeaponDef(hero);if(w&&String(w.hands).toLowerCase().includes('two-handed')){log(`${hero} cannot equip a Shield while using ${w.name} (${w.hands}).`);return}
-   let old=g.equipped[hero].Shield;if(old)addInventoryItem(hero,old,'equipment',1);removeInventoryEntry(hero,key);g.equipped[hero].Shield=e.id
+   if(mainTwoHanded){log(`${hero} cannot equip a Shield while using ${w.name} (${w.hands}).`);return}
  }else if(slot==='Weapon'){
    let two=String(e.hands||'').toLowerCase().includes('two-handed');
    if(two){
-     if(g.equipped[hero].Shield){addInventoryItem(hero,g.equipped[hero].Shield,'equipment',1);g.equipped[hero].Shield=null}
-     if(g.equipped[hero].Offhand){addInventoryItem(hero,g.equipped[hero].Offhand,'equipment',1);g.equipped[hero].Offhand=null}
+     if(equipped.Shield)moveEquippedToInventory1061(hero,'Shield');
+     if(equipped.Offhand)moveEquippedToInventory1061(hero,'Offhand');
    }
-   if(hero==='Lyra'&&g.equipped[hero].Weapon&&!g.equipped[hero].Offhand&&String(e.hands||'').toLowerCase().includes('light')){
-     removeInventoryEntry(hero,key);g.equipped[hero].Offhand=e.id;log(`${hero} equips ${e.name} in her Offhand.`)
-   }else{
-     let old=g.equipped[hero].Weapon;if(old)addInventoryItem(hero,old,'equipment',1);removeInventoryEntry(hero,key);g.equipped[hero].Weapon=e.id
-   }
- }else{
-   let old=g.equipped[hero][slot];if(old)addInventoryItem(hero,old,'equipment',1);removeInventoryEntry(hero,key);g.equipped[hero][slot]=e.id
+   if(hero==='Lyra'&&equipped.Weapon&&!equipped.Offhand&&!mainTwoHanded&&String(e.hands||'').toLowerCase().includes('light'))slot='Offhand';
  }
+ if(slot!=='Accessory'&&equipped[slot])moveEquippedToInventory1061(hero,slot);
+ removeInventoryEntry(hero,key,instanceId);
+ if(slot==='Accessory')equipped.Accessory.push(e.id);else equipped[slot]=e.id;
+ instances?.storeEquipped(g,hero,slot,index,row);
+ if(slot==='Offhand')log(`${hero} equips ${e.name} in her Offhand.`);
  log(`${hero} equips ${e.name}. Attack ${hero==='Lyra'?lyraAttackValue():hero==='Seraphine'?seraphineAttackValue():aldricBaseAttackValue()+(g.inspired?1:0)} · Armor ${hero==='Lyra'?lyraArmor():hero==='Seraphine'?seraphineArmor():aldricArmor()} · Range ${equipmentRangeLabel(hero)}.`);renderInventory();render();mpScheduleState()
 }
 function unequipItem(hero,slot,index=0){
- if(!mpCanControl(hero))return;ensureLootState();let id;
- if(slot==='Accessory')id=g.equipped[hero].Accessory.splice(index,1)[0];
- else{id=g.equipped[hero][slot];g.equipped[hero][slot]=null}
- if(id){addInventoryItem(hero,id,'equipment',1);log(`${hero} unequips ${equipmentById(id)?.name||id}. Attack ${hero==='Lyra'?lyraAttackValue():aldricBaseAttackValue()+(g.inspired?1:0)} · Armor ${hero==='Lyra'?lyraArmor():aldricArmor()} · Range ${equipmentRange(hero)}.`);renderInventory();render();mpScheduleState()}
+ if(!mpCanControl(hero))return;ensureLootState();const copy=moveEquippedToInventory1061(hero,slot,index);
+ if(copy){log(`${hero} unequips ${equipmentById(copy.id)?.name||copy.id}. Attack ${hero==='Lyra'?lyraAttackValue():aldricBaseAttackValue()+(g.inspired?1:0)} · Armor ${hero==='Lyra'?lyraArmor():aldricArmor()} · Range ${equipmentRange(hero)}.`);renderInventory();render();mpScheduleState()}
 }
 
 
@@ -1920,13 +1939,13 @@ function merchantBuyEquipment(hero,id){
  if(g.activeMerchant&&a.source==='Traveling Merchant'){if(g.activeMerchant.freeItem&&!g.activeMerchant.freeUsed)g.activeMerchant.freeUsed=true;else if(g.activeMerchant.discount>0&&!g.activeMerchant.discountUsed)g.activeMerchant.discountUsed=true}
  log(`SHOP: ${hero} buys ${e.name} for ${price} Party Gold${price!==base?` (listed ${base}; ${reputationTier().name} Reputation)`:''}.`);renderInventory();render();mpScheduleState()
 }
-function merchantSellCarried(hero,k){let row=heroInventory(hero).find(x=>x.key===k);if(!row)return;let d=row.kind==='equipment'?equipmentById(row.id):lootById(row.id);if(!merchantAccess(hero).ok||!merchantCanSellDef(d)){log(`SHOP: ${d?.name||row.id} cannot be sold here.`);return}let price=sellPrice(d);removeInventoryEntry(hero,k);g.gold+=price;log(`SHOP: ${hero} sells ${d.name} for ${price} Party Gold (${reputationTier().name} Reputation).`);renderInventory();render();mpScheduleState()}
+function merchantSellCarried(hero,k){let row=heroInventory(hero).find(x=>inventoryEntryMatches1061(x,k));if(!row)return;let d=row.kind==='equipment'?equipmentById(row.id):lootById(row.id);if(!merchantAccess(hero).ok||!merchantCanSellDef(d)){log(`SHOP: ${d?.name||row.id} cannot be sold here.`);return}let price=sellPrice(d);removeInventoryEntry(hero,k);g.gold+=price;log(`SHOP: ${hero} sells ${d.name} for ${price} Party Gold (${reputationTier().name} Reputation).`);renderInventory();render();mpScheduleState()}
 function equippedIdAt(hero,slot,index=0){let s=g.equipped[hero];return slot==='Accessory'?(s.Accessory||[])[index]:s[slot]}
-function merchantSellEquipped(hero,slot,index=0){if(!merchantAccess(hero).ok)return;let id=equippedIdAt(hero,slot,index),d=id&&equipmentById(id);if(!d)return;let price=sellPrice(d);if(!price)return;if(slot==='Accessory')g.equipped[hero].Accessory.splice(index,1);else g.equipped[hero][slot]=null;g.gold+=price;log(`SHOP: ${hero} sells equipped ${d.name} for ${price} Party Gold (${reputationTier().name} Reputation). Equipped bonuses are removed.`);renderInventory();render();mpScheduleState()}
+function merchantSellEquipped(hero,slot,index=0){if(!merchantAccess(hero).ok||window.ascEquipmentInstances1061?.equippedAt(g,hero,slot,index))return;let id=equippedIdAt(hero,slot,index),d=id&&equipmentById(id);if(!d)return;let price=sellPrice(d);if(!price)return;takeEquippedCopy1061(hero,slot,index);g.gold+=price;log(`SHOP: ${hero} sells equipped ${d.name} for ${price} Party Gold (${reputationTier().name} Reputation). Equipped bonuses are removed.`);renderInventory();render();mpScheduleState()}
 function tradeTargets(from){return partyHeroes().filter(h=>h!==from&&!heroDefeated(h))}
 function tradeAllowed(from,to){if(!to||!tradeTargets(from).includes(to))return {ok:false,why:'No eligible party Hero to trade with.'};if(campaignDowntimeActive())return {ok:true,why:'Campaign Downtime'};if(!heroAtSameLocation(from,to))return {ok:false,why:'Heroes must be in the same Location.'};if(heroEngaged(from)||heroEngaged(to))return {ok:false,why:'Neither Hero may be Engaged.'};return {ok:true,why:'Heroes are together and not Engaged.'}}
-function tradeCarried(from,k,to){let st=tradeAllowed(from,to);if(!st.ok){log(`TRADE: ${st.why}`);return}let row=heroInventory(from).find(x=>x.key===k);if(!row)return;let d=row.kind==='equipment'?equipmentById(row.id):lootById(row.id);if(d?.quest)return;removeInventoryEntry(from,k);addInventoryItem(to,row.id,row.kind,1);log(`TRADE: ${from} gives ${d?.name||row.id} to ${to}.`);renderInventory();render();mpScheduleState()}
-function tradeEquipped(from,slot,index=0,to){let st=tradeAllowed(from,to);if(!st.ok){log(`TRADE: ${st.why}`);return}let id=equippedIdAt(from,slot,index),d=id&&equipmentById(id);if(!d)return;if(slot==='Accessory')g.equipped[from].Accessory.splice(index,1);else g.equipped[from][slot]=null;addInventoryItem(to,id,'equipment',1);log(`TRADE: ${from} unequips ${d.name} and gives it to ${to}.`);renderInventory();render();mpScheduleState()}
+function tradeCarried(from,k,to){let st=tradeAllowed(from,to);if(!st.ok){log(`TRADE: ${st.why}`);return}let row=heroInventory(from).find(x=>inventoryEntryMatches1061(x,k));if(!row)return;let d=row.kind==='equipment'?equipmentById(row.id):lootById(row.id);if(d?.quest)return;removeInventoryEntry(from,k);addInventoryItem(to,row.id,row.kind,1);log(`TRADE: ${from} gives ${d?.name||row.id} to ${to}.`);renderInventory();render();mpScheduleState()}
+function tradeEquipped(from,slot,index=0,to){let st=tradeAllowed(from,to);if(!st.ok){log(`TRADE: ${st.why}`);return}if(window.ascEquipmentInstances1061?.equippedAt(g,from,slot,index))return;let id=equippedIdAt(from,slot,index),d=id&&equipmentById(id);if(!d)return;takeEquippedCopy1061(from,slot,index);addInventoryItem(to,id,'equipment',1);log(`TRADE: ${from} unequips ${d.name} and gives it to ${to}.`);renderInventory();render();mpScheduleState()}
 window.merchantFilter3351=window.merchantFilter3351||{q:'',type:'All',rarity:'All',family:'All',affordable:false,sort:'name'};
 function merchantSearchBlob3351(e){return [e.id,e.name,e.type,e.slot,e.family,e.rarity,e.hands,e.damage,e.ability1,e.ability2].map(x=>String(x||'')).join(' ').toLowerCase()}
 function merchantRarityRank3351(r){return ({Common:1,Uncommon:2,Rare:3,Epic:4,Legendary:5,'Legendary Artifact':6,'Mythic Artifact':7})[r]||99}
@@ -1956,7 +1975,7 @@ function renderMerchant(){
  if(!rows.length){list.innerHTML='<div class="merchantEmpty3351">No merchant items match those filters.</div>';return}
  rows.forEach(e=>{let d=document.createElement('div');d.className='invCard';let basePrice=numericValue(e.value),price=merchantPrice(st,e),stats=[];if(e.attack!=null&&e.attack!=='')stats.push(`Attack +${e.attack}`);if(e.armor!=null&&e.armor!=='')stats.push(`Armor +${e.armor}`);if(e.range!=null&&e.range!=='')stats.push(`Range ${e.range}`);if(e.hands)stats.push(e.hands);if(e.damage)stats.push(e.damage);d.innerHTML=`<b>${e.name}</b><div class="muted">${e.id} · ${e.type||e.slot||'Equipment'}${e.family?` · ${e.family}`:''} · ${e.rarity} · Buy ${price} Gold${price!==basePrice?` · Listed ${basePrice}`:''}</div>${stats.length?`<div class="merchantStats3351">${stats.map(x=>`<span>${x}</span>`).join('')}</div>`:''}${e.ability1?`<div class="merchantAbility3351">${e.ability1}${e.ability2?`<br>${e.ability2}`:''}</div>`:''}`;let b=document.createElement('button');b.textContent=price?`Buy ${price}`:'Buy FREE';b.disabled=partyGold()<price;b.onclick=()=>merchantBuyEquipment(hero,e.id);d.appendChild(b);list.appendChild(d)});
 }
-function renderTrade(){let hero=inventoryHero(),targets=tradeTargets(hero),s=$('#tradeStatus'),list=$('#tradeList');if(!s||!list)return;list.innerHTML='';if(!targets.length){s.textContent='No other eligible Hero is in the party.';return}s.textContent=campaignDowntimeActive()?`Campaign Downtime · Trade freely among party Heroes`:'Trade requires same Location and neither Hero Engaged';let addButtons=(box,fn)=>targets.forEach(to=>{let st=tradeAllowed(hero,to),b=document.createElement('button');b.textContent=`Give to ${to}`;b.disabled=!st.ok;b.title=st.ok?'':st.why;b.onclick=()=>fn(to);box.appendChild(b)});heroInventory(hero).forEach(row=>{let d=row.kind==='equipment'?equipmentById(row.id):lootById(row.id);if(!d||d.quest)return;let x=document.createElement('div');x.className='invCard';x.innerHTML=`<b>${d.name}</b>${row.qty>1?' ×'+row.qty:''}<div class="muted">Carried</div>`;addButtons(x,to=>tradeCarried(hero,row.key,to));list.appendChild(x)});let q=g.equipped[hero],slots=[['Weapon',q.Weapon,0],['Offhand',q.Offhand,0],['Shield',q.Shield,0],['Armor',q.Armor,0],...(q.Accessory||[]).map((id,i)=>['Accessory',id,i])];slots.filter(x=>x[1]).forEach(([slot,id,i])=>{let e=equipmentById(id),x=document.createElement('div');x.className='invCard';x.innerHTML=`<b>${e.name}</b><div class="muted">Equipped · ${slot}</div>`;addButtons(x,to=>tradeEquipped(hero,slot,i,to));list.appendChild(x)})}
+function renderTrade(){let hero=inventoryHero(),targets=tradeTargets(hero),s=$('#tradeStatus'),list=$('#tradeList');if(!s||!list)return;list.innerHTML='';if(!targets.length){s.textContent='No other eligible Hero is in the party.';return}s.textContent=campaignDowntimeActive()?`Campaign Downtime · Trade freely among party Heroes`:'Trade requires same Location and neither Hero Engaged';let addButtons=(box,fn)=>targets.forEach(to=>{let st=tradeAllowed(hero,to),b=document.createElement('button');b.textContent=`Give to ${to}`;b.disabled=!st.ok;b.title=st.ok?'':st.why;b.onclick=()=>fn(to);box.appendChild(b)});heroInventory(hero).forEach(row=>{let d=row.kind==='equipment'?equipmentById(row.id):lootById(row.id);if(!d||d.quest||window.ascEquipmentInstances1061?.isMarked(row))return;let x=document.createElement('div');x.className='invCard';x.innerHTML=`<b>${d.name}</b>${row.qty>1?' ×'+row.qty:''}<div class="muted">Carried</div>`;addButtons(x,to=>tradeCarried(hero,row.key,to));list.appendChild(x)});let q=g.equipped[hero],slots=[['Weapon',q.Weapon,0],['Offhand',q.Offhand,0],['Shield',q.Shield,0],['Armor',q.Armor,0],...(q.Accessory||[]).map((id,i)=>['Accessory',id,i])];slots.filter(([slot,id,i])=>id&&!window.ascEquipmentInstances1061?.equippedAt(g,hero,slot,i)).forEach(([slot,id,i])=>{let e=equipmentById(id),x=document.createElement('div');x.className='invCard';x.innerHTML=`<b>${e.name}</b><div class="muted">Equipped · ${slot}</div>`;addButtons(x,to=>tradeEquipped(hero,slot,i,to));list.appendChild(x)})}
 function countInventoryItem(hero,id){
  ensureLootState();let n=0;heroInventory(hero).forEach(x=>{if(x.kind==='loot'&&x.id===id)n+=x.qty});return n
 }
@@ -2184,17 +2203,25 @@ function useConsumable(hero,key){
  if(hero==='Lyra')g.lyra.actions++;else g.actions++;
  log(`ITEM: ${c.name}'s exact effect has no executable hook yet; no Action or item was spent.`)
 }
+function showAttachment1061(card,copy){
+ if(!window.ascEquipmentInstances1061?.isMarked(copy))return;
+ const id=copy.attachment?.id,name=window.ascMasterworksCatalog1061?.recipes.find(row=>row.id===id)?.name;
+ const detail=document.createElement('div');detail.className='muted';
+ detail.textContent=name?`Attached enhancement · ${name}`:'Equipment instance';
+ card.appendChild(detail);
+}
 function renderInventory(){
  if(!g)return;ensureLootState();let hero=inventoryHero(),can=mpCanControl(hero);
  $('#inventoryOwner').textContent=`Viewing ${hero}${can?'':' · read only'}${campaignDowntimeActive()?' · CAMPAIGN DOWNTIME':''}`;$('#invGold').textContent=g.gold||0;let rt=reputationTier();$('#invRep').textContent=`${g.reputation||0} (${rt.name}) — ${rt.label}`;
  let eq=$('#equippedList');eq.innerHTML='';let slots=g.equipped[hero];
  [['Weapon',slots.Weapon],['Offhand',slots.Offhand],['Shield',slots.Shield],['Armor',slots.Armor]].filter(([slot,id])=>slot==='Weapon'||slot==='Armor'||id).forEach(([slot,id])=>{
    let d=document.createElement('div');d.className='invCard';let e=id&&equipmentById(id);d.innerHTML=`<b>${slot}</b>: ${e?e.name:'Empty'}${e?`<div class="muted">${[e.attack?`Attack +${e.attack}`:'',e.armor?`Armor +${e.armor}`:'',e.range!==''&&e.range!=null?`Range ${e.range}`:''].filter(Boolean).join(' · ')}</div><div>${[e.ability1,e.ability2].filter(Boolean).join(' · ')}</div>`:''}`;
-   if(e&&can){let a=document.createElement('div');a.className='invActions';let u=document.createElement('button');u.textContent='Unequip';u.onclick=()=>unequipItem(hero,slot);a.appendChild(u);if(merchantAccess(hero).ok){let s=document.createElement('button');s.textContent=`Sell ${sellPrice(e)}`;s.onclick=()=>merchantSellEquipped(hero,slot);a.appendChild(s)}d.appendChild(a)}eq.appendChild(d)
+   const copy=window.ascEquipmentInstances1061?.equippedAt(g,hero,slot);showAttachment1061(d,copy);
+   if(e&&can){let a=document.createElement('div');a.className='invActions';let u=document.createElement('button');u.textContent='Unequip';u.onclick=()=>unequipItem(hero,slot);a.appendChild(u);if(!copy&&merchantAccess(hero).ok){let s=document.createElement('button');s.textContent=`Sell ${sellPrice(e)}`;s.onclick=()=>merchantSellEquipped(hero,slot);a.appendChild(s)}d.appendChild(a)}eq.appendChild(d)
  });
- for(let i=0;i<2;i++){let id=slots.Accessory[i],e=id&&equipmentById(id),d=document.createElement('div');d.className='invCard';d.innerHTML=`<b>Accessory ${i+1}</b>: ${e?e.name:'Empty'}${e?`<div class="muted">${[e.attack?`Attack +${e.attack}`:'',e.armor?`Armor +${e.armor}`:''].filter(Boolean).join(' · ')}</div><div>${[e.ability1,e.ability2].filter(Boolean).join(' · ')}</div>`:''}`;if(e&&can){let a=document.createElement('div');a.className='invActions';let u=document.createElement('button');u.textContent='Unequip';u.onclick=()=>unequipItem(hero,'Accessory',i);a.appendChild(u);if(merchantAccess(hero).ok){let s=document.createElement('button');s.textContent=`Sell ${sellPrice(e)}`;s.onclick=()=>merchantSellEquipped(hero,'Accessory',i);a.appendChild(s)}d.appendChild(a)}eq.appendChild(d)}
+ for(let i=0;i<2;i++){let id=slots.Accessory[i],e=id&&equipmentById(id),d=document.createElement('div');d.className='invCard';d.innerHTML=`<b>Accessory ${i+1}</b>: ${e?e.name:'Empty'}${e?`<div class="muted">${[e.attack?`Attack +${e.attack}`:'',e.armor?`Armor +${e.armor}`:''].filter(Boolean).join(' · ')}</div><div>${[e.ability1,e.ability2].filter(Boolean).join(' · ')}</div>`:''}`;const copy=window.ascEquipmentInstances1061?.equippedAt(g,hero,'Accessory',i);showAttachment1061(d,copy);if(e&&can){let a=document.createElement('div');a.className='invActions';let u=document.createElement('button');u.textContent='Unequip';u.onclick=()=>unequipItem(hero,'Accessory',i);a.appendChild(u);if(!copy&&merchantAccess(hero).ok){let s=document.createElement('button');s.textContent=`Sell ${sellPrice(e)}`;s.onclick=()=>merchantSellEquipped(hero,'Accessory',i);a.appendChild(s)}d.appendChild(a)}eq.appendChild(d)}
  let inv=$('#inventoryList'),mat=$('#materialsList');inv.innerHTML='';mat.innerHTML='';if($('#inventoryOwner'))$('#inventoryOwner').title='Only Equipment cards are equipped. Loot Consumables are used; materials/monster parts support Crafting; Trade Goods are sold; Relics/Treasures use their printed persistent or campaign effects.';
- heroInventory(hero).forEach(row=>{let def=row.kind==='equipment'?equipmentById(row.id):lootById(row.id);if(!def)return;let d=document.createElement('div');d.className='invCard';let stats=row.kind==='equipment'?[def.attack?`Attack +${def.attack}`:'',def.armor?`Armor +${def.armor}`:'',def.range!==''&&def.range!=null?`Range ${def.range}`:''].filter(Boolean).join(' · '):'';d.innerHTML=`<b>${def.name}</b>${row.qty>1?' ×'+row.qty:''}<div class="muted">${row.id} · ${def.rarity||''} · ${row.kind==='equipment'?def.type:def.category}${stats?' · '+stats:''}</div><div>${row.kind==='equipment'?[def.ability1,def.ability2].filter(Boolean).join(' · '):(def.effect||'')}</div>`;let acts=document.createElement('div');acts.className='invActions';if(row.kind==='equipment'&&can&&['Weapon','Shield','Armor','Accessory'].includes(def.slot)){let x=document.createElement('button');x.textContent='Equip';x.onclick=()=>equipInventoryItem(hero,row.key);acts.appendChild(x)}if(row.kind==='loot'&&def.consumable&&can){let x=document.createElement('button');x.textContent='Use';x.onclick=()=>useConsumable(hero,row.key);acts.appendChild(x)}if(can&&merchantAccess(hero).ok&&merchantCanSellDef(def)){let x=document.createElement('button');x.textContent=`Sell ${sellPrice(def)}`;x.onclick=()=>merchantSellCarried(hero,row.key);acts.appendChild(x)}if(acts.children.length)d.appendChild(acts);(row.kind==='loot'&&def.crafting?mat:inv).appendChild(d)});
+ heroInventory(hero).forEach(row=>{let def=row.kind==='equipment'?equipmentById(row.id):lootById(row.id);if(!def)return;let d=document.createElement('div');d.className='invCard';let stats=row.kind==='equipment'?[def.attack?`Attack +${def.attack}`:'',def.armor?`Armor +${def.armor}`:'',def.range!==''&&def.range!=null?`Range ${def.range}`:''].filter(Boolean).join(' · '):'';d.innerHTML=`<b>${def.name}</b>${row.qty>1?' ×'+row.qty:''}<div class="muted">${row.id} · ${def.rarity||''} · ${row.kind==='equipment'?def.type:def.category}${stats?' · '+stats:''}</div><div>${row.kind==='equipment'?[def.ability1,def.ability2].filter(Boolean).join(' · '):(def.effect||'')}</div>`;showAttachment1061(d,row);let acts=document.createElement('div');acts.className='invActions';if(row.kind==='equipment'&&can&&['Weapon','Shield','Armor','Accessory'].includes(def.slot)){let x=document.createElement('button');x.textContent='Equip';x.onclick=()=>equipInventoryItem(hero,row.key,row.instanceId);acts.appendChild(x)}if(row.kind==='loot'&&def.consumable&&can){let x=document.createElement('button');x.textContent='Use';x.onclick=()=>useConsumable(hero,row.key);acts.appendChild(x)}if(can&&!window.ascEquipmentInstances1061?.isMarked(row)&&merchantAccess(hero).ok&&merchantCanSellDef(def)){let x=document.createElement('button');x.textContent=`Sell ${sellPrice(def)}`;x.onclick=()=>merchantSellCarried(hero,row.key);acts.appendChild(x)}if(acts.children.length)d.appendChild(acts);(row.kind==='loot'&&def.crafting?mat:inv).appendChild(d)});
  if(!inv.children.length)inv.innerHTML='<div class="muted">No carried items.</div>';if(!mat.children.length)mat.innerHTML='<div class="muted">No crafting materials.</div>';
  let qi=$('#questItemsList');qi.innerHTML='';(g.partyQuestItems||[]).forEach(id=>{let c=lootById(id),d=document.createElement('div');d.className='invCard';d.innerHTML=`<b>${c?.name||id}</b><div class="muted">${id} · Party controlled</div>`;qi.appendChild(d)});if(!qi.children.length)qi.innerHTML='<div class="muted">No Quest Items.</div>';
  renderMerchant();renderTrade();renderCrafting();
@@ -2928,7 +2955,7 @@ function campaignPersistentSnapshot(){
  ensureCampaign();
  return {
   partyHeroes:[...partyHeroes()],campaign:cloneCampaignValue(g.campaign),gold:Number(g.gold||0),reputation:Number(g.reputation||0),
-  xp:cloneCampaignValue(g.xp||{}),levels:cloneCampaignValue(g.levels||{}),inventory:cloneCampaignValue(g.inventory||{}),equipped:cloneCampaignValue(g.equipped||{}),
+  xp:cloneCampaignValue(g.xp||{}),levels:cloneCampaignValue(g.levels||{}),inventory:cloneCampaignValue(g.inventory||{}),equipped:cloneCampaignValue(g.equipped||{}),equippedInstances1061:window.ascEquipmentInstances1061?.snapshot(g),
   partyQuestItems:cloneCampaignValue(g.partyQuestItems||[]),lootDeck:cloneCampaignValue(g.lootDeck),lootDiscard:cloneCampaignValue(g.lootDiscard||[]),
   equipmentDecks:cloneCampaignValue(g.equipmentDecks),craftedSpecials:cloneCampaignValue(g.craftedSpecials||{}),
   heroKills3259:cloneCampaignValue(g.heroKills3259||{}),
@@ -2952,7 +2979,7 @@ function startCampaignQuest(qid){
  // New quest map/encounters/hands are rebuilt, then permanent campaign/party state is restored.
  init(qid,party);
  g.campaign=keep.campaign;g.campaign.currentQuest=qid;g.campaign.downtime=false;resetQuestRuntime(qid);
- g.gold=keep.gold;g.reputation=keep.reputation;g.xp=keep.xp;g.levels=keep.levels||{};g.inventory=keep.inventory;g.equipped=keep.equipped;
+ g.gold=keep.gold;g.reputation=keep.reputation;g.xp=keep.xp;g.levels=keep.levels||{};g.inventory=keep.inventory;g.equipped=keep.equipped;window.ascEquipmentInstances1061?.apply(g,keep);
  g.partyQuestItems=keep.partyQuestItems;g.lootDeck=keep.lootDeck;g.lootDiscard=keep.lootDiscard;g.equipmentDecks=keep.equipmentDecks;g.craftedSpecials=keep.craftedSpecials;g.heroKills3259=cloneCampaignValue(keep.heroKills3259||{});partyHeroes().forEach(h=>{if(g.heroKills3259[h]==null)g.heroKills3259[h]=0});
  if(isPartyHero('Aldric'))g.hp=keep.hp.Aldric;if(isPartyHero('Lyra'))g.lyra.hp=keep.hp.Lyra;if(isPartyHero('Seraphine'))g.seraphine.hp=keep.hp.Seraphine;
  log(`CAMPAIGN: ${qid} begins. Party Gold, Reputation, XP, inventory, equipped items, Quest Items, loot state, and campaign progress carried forward.`);
@@ -3104,6 +3131,7 @@ function lobbyBeginNew(){
    : 'CMP-'+Date.now().toString(36).toUpperCase()+'-'+Math.random().toString(36).slice(2,10).toUpperCase();
  g.campaign.name32537=(lobbyEl('lobbyCampaignName32537')?.value||'').trim()||`Campaign ${new Date().toLocaleDateString()}`;
  g.campaign.createdAt32537=new Date().toISOString();
+ if(lobbyEl('lobbyMasterworks1061')?.checked)g.campaign.masterworksDowntime1061=true;
  if(mode!=='remote')g.activeHero=hero;
  lobbySetMultiplayerControls(mode==='remote'?'remote':'local',room,hero);
  render();
@@ -3220,6 +3248,8 @@ document.addEventListener('DOMContentLoaded',()=>{
 });
 
 function init(scenario='Q003',initialParty=['Aldric','Lyra','Seraphine']){closeEnemyInspection1072(false);let scenarioPools={Q001:['L001','L003','L006','L007','L017','L036','L043','L047'],Q002:['L001','L003','L004','L007','L010','L013','L043','L047'],Q003:['L001','L002','L003','L005','L009','L017','L036','L043']};Object.entries(QUEST_RUNTIME_DATA).forEach(([id,d])=>scenarioPools[id]=d.pool);let scenarioPool=scenarioPools[scenario]||scenarioPools.Q003;g={partyHeroes:[...initialParty],adventureLog:[],round:1,phase:'Hero Phase',actions:3,hp:12,maxHp:12,armor:3,gold:0,kills:0,hero:{x:0,y:0},difficultPrepared:false,reactionsUsed:0,tiles:{},pool:shuffle(LOCS.filter(x=>scenarioPool.includes(x.id)).map(x=>({...x,edges:{...x.edges},searchCount:0,visited:false,enemies:[]}))),searchDeck:shuffle(SEARCH.map(x=>({...x}))),encDeck:shuffle(ENCS.map(x=>({...x}))),encDiscard:[],heroDeck:buildAldricDeck(),heroHand:[],heroDiscard:[],lyraDeck:buildLyraDeck(),lyraHand:[],lyraDiscard:[],seraphineDeck:buildSeraphineDeck(),seraphineHand:[],seraphineDiscard:[],armorBuff:0,holdLine:false,unyielding:false,lastBastion:false,inspired:false,activeHero:'Aldric',holdFast:false,shieldEscort:false,lyra:{name:'Lyra Nightshade',hp:8,maxHp:8,armor:1,attack:4,actions:3,x:0,y:0,threat:0,stealth:false,conditions:[],vanishUntargetable:false},seraphine:{name:'Seraphine Oathkeeper',hp:11,maxHp:11,actions:3,x:0,y:0,conditions:[],oathboundRound:0,attackedSinceTurn:false,allyDamagedRound:0},shadowSignal:false,shadowSignalDefeatDrawUsed:false,quickDrawUsed:false,caseAreaRevealPending:false,caseAreaRevealsRemaining:0,campaign:{activeEvent:'WE001',day:1,downtime:false,questStatus:{Q001:'Available',Q002:'Available',Q003:'Available'},currentQuest:scenario,history:[],effects:[],campaignEnded:false,heroFates:{},q001:{villagers:4,rescued:0,lost:0,fires:0,lookoutRevealed:false,captainSpawned:false,captainDefeated:false,resolved:false},q002:{caravanRevealed:false,wagons:[],reinforcementCount:0,captainSpawned:false,captainDefeated:false,manifestClaimed:false,strongboxKeyClaimed:false,strongboxOpened:false,resolved:false},q003:{watchtowerRevealed:false,spawned:false,beaconLit:false,emptyRounds:0,resolved:false}},inventory:{Aldric:[],Lyra:[],Seraphine:[]},equipped:{Aldric:{Weapon:null,Armor:null,Accessory:[]},Lyra:{Weapon:null,Armor:null,Accessory:[]},Seraphine:{Weapon:null,Shield:null,Armor:null,Accessory:[]}},partyQuestItems:[],lootDeck:null,lootDiscard:[],equipmentDecks:null,reputation:0,xp:{Aldric:0,Lyra:0,Seraphine:0},levels:{Aldric:1,Lyra:1,Seraphine:1}};g.tiles['0,0']={id:'L000',name:'Stonebrook',terrain:'Village',can:['Forest','Road','River','Meadow'],traits:['Settlement','Safe Haven','Civilized'],type:'Village',edges:{N:1,E:1,S:1,W:1},required:null,searchLimit:1,searchCount:0,visited:true,enc:false,enemies:[]};pLoc=pSearch=pEnc=selected=null;skipLoc=[];skipSearch=[];$('#log').innerHTML='';['#locDraw','#searchDraw','#encPanel','#enemyPanel'].forEach(x=>$(x).classList.add('hidden'));log('Quest begins. Aldric Hero Deck shuffled: 30 cards, including 2 Shield Escort.');if(scenario==='Q001'){q001Setup();log('Q001: Objective — defeat the Goblin Captain, rescue at least 2 Villagers, and keep Stonebrook below 5 Fire Tokens.')}else if(scenario==='Q002'){log('Q002: Objective — reveal Merchant Caravan, rescue both Wagons, and deliver at least 4 total Supply to Stonebrook.')}else if(scenario==='Q003')log('Q003: Objective — defeat all enemies occupying Fallen Watchtower and light the Beacon.');else {let d=QUEST_RUNTIME_DATA[scenario];if(d){log(`${scenario}: Objective — ${d.win}`);if(d.blocker)log(`${scenario} SOURCE BLOCKER: ${d.blocker}`);}}if(isPartyHero('Aldric')){drawHeroCards(5);log('Aldric draws an opening hand of 5 cards.')}if(isPartyHero('Lyra')){drawLyraCards(5);log('Lyra draws an opening hand of 5 cards.')}if(isPartyHero('Seraphine')){drawSeraphineCards(5);log('Seraphine draws an opening hand of 5 cards.')}ensureLootState();render()}
+function locationPoolViewForRoom1061(){return mpMode==='remote'&&mpRoom?g?.locationPoolView1061:null}
+function remainingLocationCount1061(){return locationPoolViewForRoom1061()?.remaining??(Number(g?.pool?.length||0)+Number(skipLoc?.length||0))}
 function render(){refreshHeroLevels(false);renderAdventureLog();placeHeroDeckPanels();placeExploreDrawPanel();placeEventDrawPanels();
  ['Aldric','Lyra','Seraphine'].forEach(h=>{let p=$('#'+h.toLowerCase()+'DeckPanel'),b=$('#active'+h);if(p)p.style.display=isPartyHero(h)?'':'none';if(b)b.style.display=isPartyHero(h)?'':'none'});
  renderCampaign();ensureLootState();if(!$('#inventoryOverlay').classList.contains('hidden'))renderInventory();applyRemoteOwnership();let t=activeTile();renderHand();renderLyraHand();renderSeraphineHand();renderParty();$('#phase').textContent=`Round ${g.round} · ${g.phase}`;
@@ -3234,7 +3264,7 @@ if($('#weaponStatRow'))$('#weaponStatRow').style.display='block';
 if($('#weaponStat')){let s=g.equipped?.[ch]||{},names=[s.Weapon,s.Offhand,s.Shield,s.Armor,...(s.Accessory||[])].filter(Boolean).map(id=>equipmentById(id)?.name||id);$('#weaponStat').textContent=names.length?names.join(' · '):'None';}
 let acts=isLyra?g.lyra.actions:isSeraphine?g.seraphine.actions:g.actions;
 $('#acts').textContent='●'.repeat(Math.max(0,acts))+'○'.repeat(Math.max(0,3-acts));let hs=$('#heroSummaryStatuses');if(hs){hs.innerHTML=statusChips(heroStatuses(ch));wireStatusHovers(hs)}
-$('#gold').textContent=g.gold;$('#kills').textContent=g.kills;$('#pool').textContent=g.pool.length+skipLoc.length;$('#searchCount').textContent=g.searchDeck.length+skipSearch.length+(pSearch?1:0);$('#encCount').textContent=g.encDeck.length;let currentFacilities=locationFacilities(t);$('#locPanel').innerHTML=`<b>Current Location</b><h3 style="margin:5px 0">${t.name}</h3>${currentFacilities.length?`<div class="locationFacilities"><b>Crafting:</b> ⚒ ${currentFacilities.join(' · ')}</div>`:''}<div>Terrain: <b>${t.terrain}</b></div><div>Traits: <b>${(t.traits||[]).join(', ')||'—'}</b></div><div>Difficult Terrain: <b>${isDifficult(t)?'Yes — 2 Move Actions to leave':'No'}</b></div><div>Search: <b>${t.searchCount}/${t.searchLimit}</b></div><div style="margin-top:6px">Can Connect To: <b>${(t.can||[]).join('; ')||'—'}</b></div><div>Required Connection: <b>${t.required||'—'}</b></div><div class="locationRuleStack33614"><div class="locationRuleBox33614"><span class="locationRuleTitle33614">Special Rules</span><div class="locationRuleText33614">${t.special||'None.'}</div></div><div class="locationRuleBox33614"><span class="locationRuleTitle33614">Reveal Effect</span><div class="locationRuleText33614">${t.reveal||'None.'}</div></div><div class="locationRuleBox33614"><span class="locationRuleTitle33614">Ongoing Effect</span><div class="locationRuleText33614">${t.ongoing||'None.'}</div></div></div>`;
+$('#gold').textContent=g.gold;$('#kills').textContent=g.kills;$('#pool').textContent=remainingLocationCount1061();$('#searchCount').textContent=g.searchDeck.length+skipSearch.length+(pSearch?1:0);$('#encCount').textContent=g.encDeck.length;let currentFacilities=locationFacilities(t);$('#locPanel').innerHTML=`<b>Current Location</b><h3 style="margin:5px 0">${t.name}</h3>${currentFacilities.length?`<div class="locationFacilities"><b>Crafting:</b> ⚒ ${currentFacilities.join(' · ')}</div>`:''}<div>Terrain: <b>${t.terrain}</b></div><div>Traits: <b>${(t.traits||[]).join(', ')||'—'}</b></div><div>Difficult Terrain: <b>${isDifficult(t)?'Yes — 2 Move Actions to leave':'No'}</b></div><div>Search: <b>${t.searchCount}/${t.searchLimit}</b></div><div style="margin-top:6px">Can Connect To: <b>${(t.can||[]).join('; ')||'—'}</b></div><div>Required Connection: <b>${t.required||'—'}</b></div><div class="locationRuleStack33614"><div class="locationRuleBox33614"><span class="locationRuleTitle33614">Special Rules</span><div class="locationRuleText33614">${t.special||'None.'}</div></div><div class="locationRuleBox33614"><span class="locationRuleTitle33614">Reveal Effect</span><div class="locationRuleText33614">${t.reveal||'None.'}</div></div><div class="locationRuleBox33614"><span class="locationRuleTitle33614">Ongoing Effect</span><div class="locationRuleText33614">${t.ongoing||'None.'}</div></div></div>`;
 $('#board').innerHTML='';
 let coords=Object.keys(g.tiles).map(k=>k.split(',').map(Number));
 let xs=coords.map(c=>c[0]),ys=coords.map(c=>c[1]);
@@ -3246,9 +3276,12 @@ $('#board').style.width=bw+'px';
 $('#board').style.height=bh+'px';
 for(let [k,tile] of Object.entries(g.tiles)){let [x,y]=k.split(',').map(Number),d=document.createElement('div');d.className='tile';d.dataset.key=k;d.style.left=(pad+(x-minX)*step)+'px';d.style.top=(pad+(y-minY)*step)+'px';let ah=isPartyHero('Aldric')&&x===g.hero.x&&y===g.hero.y,lh=isPartyHero('Lyra')&&g.lyra&&x===g.lyra.x&&y===g.lyra.y,sh=isPartyHero('Seraphine')&&g.seraphine&&x===g.seraphine.x&&y===g.seraphine.y,eh=partyHeroes().filter(isRuntimeHero).filter(h=>{let p=heroPos(h);return p.x===x&&p.y===y});if(ah||lh||sh||eh.length)d.classList.add('hero');d.innerHTML=`<div class="tname">${tile.name}${((tile.traits||[]).some(v=>/arcane/i.test(String(v)))||(tile.arcaneUntilRound||0)>=g.round)?' · ✦ ARCANE':''}</div><div class="sub">${tile.terrain}${isDifficult(tile)?' · DIFFICULT':''} · Search ${tile.searchCount}/${tile.searchLimit}</div><span class="n">${tile.edges.N?'✔N':'✘N'}</span><span class="e">${tile.edges.E?'E✔':'E✘'}</span><span class="s">${tile.edges.S?'S✔':'S✘'}</span><span class="w">${tile.edges.W?'✔W':'✘W'}</span>${ah?'<div class="heroMark">🛡 Aldric</div>':''}${lh?'<div class="heroMark" style="top:98px">🗡 Lyra</div>':''}${sh?'<div class="heroMark" style="top:116px">✦ Seraphine</div>':''}${eh.map((h,i)=>`<div class="heroMark" style="top:${134+i*18}px">◆ ${h}</div>`).join('')}${(typeof q002Active==='function'&&q002Active()?(q002State().wagons||[]).filter(w=>!w.rescued&&!w.destroyed&&w.x===x&&w.y===y).map((w,i)=>`<div class="wagonMark32559" style="top:${64+i*25}px">▣ Wagon ${w.id} · Supply ${'●'.repeat(w.supply)}${'○'.repeat(Math.max(0,4-w.supply))} (${w.supply}/4)</div>`).join(''):'')}<div class="enemyList"></div>`;let list=d.querySelector('.enemyList');renderLocationEnemyRows1073(list,tile);let localHero=controlledHero(),ap=activePos(),ax=ap.x,ay=ap.y,dx=x-ax,dy=y-ay,aa=activeActions(),ae=activeEngaged();if(Math.abs(dx)+Math.abs(dy)===1&&g.phase==='Hero Phase'&&aa&&(!ae||heroIsConcealed(localHero))&&!busy()){let dir=dx===1?'E':dx===-1?'W':dy===1?'S':'N',origin=g.tiles[key(ax,ay)];if(origin.edges[dir]&&tile.edges[OP[dir]]){d.style.cursor='pointer';d.onclick=()=>controlledHero()==='Lyra'?moveLyra(x,y):controlledHero()==='Seraphine'?moveSeraphine(x,y):isRuntimeHero(controlledHero())?runtimeHeroMove(x,y):move(x,y)}}$('#board').appendChild(d)}
 wireEnemyConditionHovers($('#board'));
-let ready=g.phase==='Hero Phase'&&activeActions()>0&&!busy();$('#explore').disabled=!(ready&&!activeEngaged()&&g.pool.some(x=>legal(x,activePos()).length));$('#attack').disabled=!(ready&&enemiesInWeaponRange(controlledHero()).length);$('#search').disabled=!(ready&&!activeEngaged()&&t.searchCount<t.searchLimit);let endBtn32511=$('#end');if(endBtn32511)endBtn32511.disabled=g.phase!=='Hero Phase'||busy();
- renderLocationFacilities();let legalDraws=g.pool.filter(x=>legal(x,activePos()).length);
-$('#status').textContent=pSearch?'SEARCH PENDING: resolve the Search card in the right panel before Explore, Move, Attack, or End Turn.':pEnc?'Resolve the Encounter.':activeEngaged()?`${activeName()} is Engaged with ${livingEnemies(t).length} Enem${livingEnemies(t).length===1?'y':'ies'}: ${livingEnemies(t).map(e=>e.name).join(', ')}.`:`${t.name}: normal Actions available. ${legalDraws.length?legalDraws.length+' Location tile(s) currently have a legal Explore placement.':'No remaining Quest Location tile currently has a legal placement from this Location.'}`;refreshEnemyInspection1072()}
+const locationView=locationPoolViewForRoom1061(),origin=activePos();
+const legalDrawCount=locationView?null:g.pool.filter(tile=>legal(tile,origin).length).length;
+const canExplore=locationView?locationView.canExploreFrom?.[key(origin.x,origin.y)]===true:legalDrawCount>0;
+let ready=g.phase==='Hero Phase'&&activeActions()>0&&!busy();$('#explore').disabled=!(ready&&!activeEngaged()&&canExplore);$('#attack').disabled=!(ready&&enemiesInWeaponRange(controlledHero()).length);$('#search').disabled=!(ready&&!activeEngaged()&&t.searchCount<t.searchLimit);let endBtn32511=$('#end');if(endBtn32511)endBtn32511.disabled=g.phase!=='Hero Phase'||busy();
+ renderLocationFacilities();
+$('#status').textContent=pSearch?'SEARCH PENDING: resolve the Search card in the right panel before Explore, Move, Attack, or End Turn.':pEnc?'Resolve the Encounter.':activeEngaged()?`${activeName()} is Engaged with ${livingEnemies(t).length} Enem${livingEnemies(t).length===1?'y':'ies'}: ${livingEnemies(t).map(e=>e.name).join(', ')}.`:`${t.name}: normal Actions available. ${canExplore?(locationView?'A Location tile has a legal Explore placement.':legalDrawCount+' Location tile(s) currently have a legal Explore placement.'):'No remaining Quest Location tile currently has a legal placement from this Location.'}`;refreshEnemyInspection1072()}
 function reorderTopEncounterCards(label='Case the Area'){
  let count=Math.min(3,g.encDeck.length);
  if(count<=0){log(`${label}: Encounter Deck has no cards to inspect.`);return}
@@ -3337,6 +3370,7 @@ function chooseConnectedEnemyForReveal(x,y,label){
  let raw=prompt(`${label}: choose Enemy\n`+opts.map((q,i)=>`${i+1}. ${q.en.name} — ${q.t.name}`).join('\n'));if(raw===null)return null;return opts[parseInt(raw,10)-1]||null
 }
 function inspectQuestPoolTile(){
+ if(mpMode==='remote'&&mpRoom&&g.campaign?.masterworksDowntime1061===true&&g.campaign.currentQuest==='Q003')return;
  if(!g.pool?.length){log('Commanding View: no unrevealed Location remains in the Quest Location Pool.');return}
  let raw=prompt('Commanding View — choose 1 unrevealed Location Tile to inspect:\n'+g.pool.map((t,i)=>`${i+1}. ${t.id} — ${t.name}`).join('\n'));if(raw===null)return;
  let t=g.pool[parseInt(raw,10)-1];if(!t)return;alert(`${t.id} — ${t.name}\nTerrain: ${t.terrain}\nTraits: ${(t.traits||[]).join(', ')||'—'}\nSpecial Rules: ${t.special||'None.'}\nReveal Effect: ${t.reveal||'None.'}`);log(`Commanding View: inspected ${t.id} ${t.name}; it remains unrevealed in the Quest Location Pool.`)
@@ -4146,7 +4180,7 @@ function searchResolveWorkbook(state,c,t){let h=state.hero,id=c.id,trigger=null;
  case'SD001':drawLootForHero(h,{tags:['Exploration']});break;case'SD002':g.gold+=15;break;
  case'SD003':drawLootForHero(h,{tags:['Exploration']});if(!searchDiscardHeroCard(h)){g.gold=Math.max(0,g.gold-5);log('Abandoned Pack: no Hero card to discard; lose 5 Gold.')}break;
  case'SD004':if(confirm('Old Supply Crate: OK = gain 20 Gold; Cancel = draw 1 Loot card.'))g.gold+=20;else drawLootForHero(h,{tags:['Exploration']});break;
- case'SD005':case'SD006':case'SD021':case'SD032':case'SD079':case'SD096':searchRevealNote(c);if(id==='SD021'&&/Goblin Structure|Goblin Camp|Fortress/i.test(t?.terrain+' '+(t?.traits||[]).join(' ')))drawLootForHero(h,{tags:['Exploration']});break;
+ case'SD005':case'SD006':case'SD021':case'SD032':case'SD079':case'SD096':searchRevealNote(c);break;
  case'SD007':g.gold+=30;drawLootForHero(h,{tags:['Exploration']});break;case'SD008':searchHeal(h,1,c.name);drawLootForHero(h,{tags:['Exploration']});break;
  case'SD009':{let e=searchDrawEquipment(h);if(e&&!['Common','Uncommon'].includes(e.rarity)){removeInventoryEntry(h,`equipment:${e.id}`);g.equipmentDecks[e.rarity].push(e.id);g.gold+=25;log('Lost Weapon Bundle: high-rarity Equipment returned; +25 Gold.')}}break;
  case'SD010':searchLookExploration(2);break;case'SD011':g.gold+=10;drawLootForHero(h,{tags:['Exploration']});break;
@@ -4656,13 +4690,16 @@ function professionButtons3252(hero,type){return CORE_PROFESSIONS_325.map(p=>`<b
 function renderDowntimeActivities3252(){
  let el=$('#downtimeActivityStatus');if(!el||!g)return;ensureProfessionState325();ensureDowntimeActivities3252();
  if(!campaignDowntimeActive()){el.innerHTML='<div class="craftNo">Downtime Activities are only available between Quests.</div>';return}
- let earned=downtimeEarned3252();
+ let earned=downtimeEarned3252(),masterworks=g.campaign.masterworksDowntime1061===true;
  let html=!earned?'<div class="craftNo">Downtime Activities are only available between Quest attempts.</div>':'<div class="craftOk">Downtime after a Quest attempt: each Hero may choose one activity.</div>';
  html+='<div style="display:grid;gap:10px;margin-top:10px">';
  for(const h of partyHeroes()){
    let c=downtimeChoice3252(h);html+=`<div class="invCard"><b>${heroDisplayName(h)}</b>`;
    if(c){html+=`<div class="craftReq">Chosen: <b>${c.type}</b>${c.profession?` · ${c.profession}`:''}${c.gained?` · Gained ${c.gained.join(', ')}`:''}</div>`}
-   else if(earned){html+=`<div class="craftReq">Choose one:</div><div class="invActions"><button onclick="chooseDowntimeActivity3252('${h}','Craft')">Craft</button><button onclick="chooseDowntimeActivity3252('${h}','Work')">Work · +${DOWNTIME_WORK_GOLD_3252} Gold</button></div><div class="craftReq"><b>Gather:</b> gain 2 random materials from recipes in a profession at or below your current Tier.</div><div class="invActions">${professionButtons3252(h,'Gather')}</div><div class="craftReq"><b>Research:</b> prepare up to ${DOWNTIME_RESEARCH_DISCOUNT_3252} Gold off your next craft in that profession.</div><div class="invActions">${professionButtons3252(h,'Research')}</div>`}
+   else if(earned){
+    html+=`<div class="craftReq">Choose one:</div><div class="invActions"><button onclick="chooseDowntimeActivity3252('${h}','Craft')">Craft</button><button onclick="chooseDowntimeActivity3252('${h}','Work')">Work · +${DOWNTIME_WORK_GOLD_3252} Gold</button></div>`;
+    if(!masterworks)html+=`<div class="craftReq"><b>Gather:</b> gain 2 random materials from recipes in a profession at or below your current Tier.</div><div class="invActions">${professionButtons3252(h,'Gather')}</div><div class="craftReq"><b>Research:</b> prepare up to ${DOWNTIME_RESEARCH_DISCOUNT_3252} Gold off your next craft in that profession.</div><div class="invActions">${professionButtons3252(h,'Research')}</div>`;
+   }
    html+='</div>';
  }
  html+='</div><div class="muted" style="margin-top:10px">Hero XP is never gained from Downtime. Profession advancement still requires successful crafting at the Hero\'s current profession Tier.</div>';el.innerHTML=html;
@@ -4733,11 +4770,9 @@ const _encounterCompletion3255=encounterCompletion320;encounterCompletion320=fun
 const _merchantAccess3255=merchantAccess;merchantAccess=function(hero){let t=currentLocationForHero(hero);if(t?.id==='L047'&&livingEnemies(t).length===0)return {ok:true,name:'Merchant Caravan',rarities:['Common','Uncommon','Rare'],source:'Traveling Merchant',freeItem:false,discount:0};return _merchantAccess3255(hero)};
 
 // SD080 Lost Merchant opens the Merchant screen at the Search Location with its printed 10 Gold discount.
-const _searchResolveWorkbook3255=searchResolveWorkbook;searchResolveWorkbook=function(state,c,t){let out=_searchResolveWorkbook3255(state,c,t);if(c?.id==='SD080'){g.activeMerchant={name:'Lost Merchant',locationKey:key(state.x,state.y),rarities:['Common'],discount:10,discountUsed:false,freeItem:false,severity:0};log('Lost Merchant: Common Item/Equipment merchant access opened here; next purchase costs 10 Gold less.')}if(c?.id==='SD021'){g.freeExplore3255={hero:state.hero};log('Old Ranger Signal: after this Search closes, reveal/place 1 connected Location without spending an Action.')}return out};
+const _searchResolveWorkbook3255=searchResolveWorkbook;searchResolveWorkbook=function(state,c,t){let out=_searchResolveWorkbook3255(state,c,t);if(c?.id==='SD080'){g.activeMerchant={name:'Lost Merchant',locationKey:key(state.x,state.y),rarities:['Common'],discount:10,discountUsed:false,freeItem:false,severity:0};log('Lost Merchant: Common Item/Equipment merchant access opened here; next purchase costs 10 Gold less.')}return out};
 
-// Implement SD021 through the existing Explore placement system without charging an Action.
-const _spendActiveAction3255=spendActiveAction;spendActiveAction=function(n=1){if(g.freeExploreBypass3255){g.freeExploreBypass3255=false;return}return _spendActiveAction3255(n)};
-const _resolveSearch3255=resolveSearch;resolveSearch=function(){let card=pSearch?.card,hero=pSearch?.hero;_resolveSearch3255();rebindResolutionButtons3255();if(card?.id==='SD021'&&g.freeExplore3255){g.freeExplore3255=null;setTimeout(()=>{if(pSearch||pEnc||pLoc)return;let old=g.activeHero;if(!(mpConnected&&mpConnected()&&mpMode==='remote'))g.activeHero=hero;g.freeExploreBypass3255=true;explore();if(!(mpConnected&&mpConnected()&&mpMode==='remote'))g.activeHero=old},0)}};
+const _resolveSearch3255=resolveSearch;resolveSearch=function(){const result=_resolveSearch3255.apply(this,arguments);rebindResolutionButtons3255();return result};
 
 // Stinging Swarm's recovery lock is enforced through the end of the current round/turn window.
 const _searchHeal3255=searchHeal;searchHeal=function(h,n,label='Search'){let st=searchHeroState(h);if(st?.noHealUntilTurnEnd||st?.noHealUntilRound===g.round){log(`${label}: ${heroDisplayName(h)} cannot recover Health until the end of their turn (Stinging Swarm).`);return 0}return _searchHeal3255(h,n,label)};
@@ -6416,14 +6451,16 @@ extraEnemyEntryReactionWindow=async function(en,p){let t=p?.t||g.tiles[key(p.x,p
     if(!isPartyHero(hero)||heroDefeated(hero)){log('Old Ranger Signal: the searching Hero cannot reveal a Location while Downed.');return}
     const origin=heroPos(hero);
     const valid=g.pool.filter(t=>legal(t,origin).length);
-    if(!valid.length){log('Old Ranger Signal: no Location in the pool has a legal connected placement from this Location.');render();return}
+    if(!valid.length){if(g.pool.length>1)shuffle(g.pool);log('Old Ranger Signal: no Location in the pool has a legal connected placement from this Location.');render();return}
     skipLoc=[];
+    $('#locSkipped').textContent='';
     let t=g.pool.shift();
     while(t){
       const placements=legal(t,origin);
       if(placements.length){
         pLoc=t;
         g.pendingExploreHero3257=hero;
+        g.specialLocationReveal={hero,label:'Old Ranger Signal'};
         g.oldRangerSignalReveal32562=true;
         $('#locDraw').classList.remove('hidden');
         $('#locName').textContent=`${t.id} — ${t.name}`;
@@ -6435,7 +6472,6 @@ extraEnemyEntryReactionWindow=async function(en,p){let t=p?.t||g.tiles[key(p.x,p
         return;
       }
       skipLoc.push(t);
-      log(`Old Ranger Signal: ${t.name} has no legal placement here; temporarily set aside.`);
       t=g.pool.shift();
     }
     g.pool=shuffle(skipLoc);skipLoc=[];
@@ -6450,26 +6486,27 @@ extraEnemyEntryReactionWindow=async function(en,p){let t=p?.t||g.tiles[key(p.x,p
     const card=pSearch?.card,hero=pSearch?.hero;
     if(card?.id!=='SD021')return rs32562.apply(this,arguments);
 
-    // Prevent the older 3.25.5 wrapper from also trying its blocked explore() route.
-    const pending=g.freeExplore3255;
-    g.freeExplore3255=null;
     const r=rs32562.apply(this,arguments);
-    g.freeExplore3255=null;
     setTimeout(()=>{
       if(pSearch||pEnc||pLoc)return;
-      oldRangerReveal32562(hero||pending?.hero);
+      oldRangerReveal32562(hero);
     },0);
     return r;
   };
 
-  // A successful free placement must never leave an action-bypass flag armed.
   const place32562=place;
   place=function(o){
     const wasOld=!!g.oldRangerSignalReveal32562;
+    const selected=pLoc,hero=g.pendingExploreHero3257,hadSkipped=!!skipLoc.length;
     const r=place32562.apply(this,arguments);
-    if(wasOld){
+    if(!wasOld||!selected)return r;
+    const revealed=g.tiles[key(o.x,o.y)];
+    if(revealed===selected){
       g.oldRangerSignalReveal32562=false;
-      g.freeExploreBypass3255=false;
+      if([revealed.terrain,revealed.type,revealed.name,...(revealed.traits||[])].some(term=>/^(Goblin Structure|Goblin Camp|Fortress)$/i.test(String(term||'').trim()))){
+        drawLootForHero(hero,{tile:revealed});
+      }
+      if(mpMode!=='remote'&&!hadSkipped&&g.pool.length>1)shuffle(g.pool);
       log('Old Ranger Signal: connected Location revealed and placed. 0 Actions spent.');
       render();mpScheduleState();
     }
@@ -6533,7 +6570,7 @@ extraEnemyEntryReactionWindow=async function(en,p){let t=p?.t||g.tiles[key(p.x,p
    return x?{...x,edges:{...x.edges},searchCount:0,visited:false,enemies:[]}:null;
  }
  function repairQ002Pool32564(){
-   if(g?.campaign?.currentQuest!=='Q002'||g?.campaign?.q002?.caravanRevealed)return;
+   if(locationPoolViewForRoom1061()||g?.campaign?.currentQuest!=='Q002'||g?.campaign?.q002?.caravanRevealed)return;
    const revealed=new Set(Object.values(g.tiles||{}).map(t=>t?.id).filter(Boolean));
    // A drawn/temporarily skipped/explicitly discarded card has left the pool,
    // but is not missing. The old repair could mint a second copy mid-draw.
@@ -6580,7 +6617,7 @@ function fresh3267(id){
  return x?{...x,edges:{...x.edges},searchCount:0,visited:false,enemies:[]}:null;
 }
 function repairQ002Required3267(){
- if(g?.campaign?.currentQuest!=='Q002'||!g?.campaign?.q002||g.campaign.q002.resolved)return;
+ if(locationPoolViewForRoom1061()||g?.campaign?.currentQuest!=='Q002'||!g?.campaign?.q002||g.campaign.q002.resolved)return;
  const revealed=new Set(Object.values(g.tiles||{}).map(t=>t?.id).filter(Boolean));
  const pooled=new Set([...(g.pool||[]),pLoc,...(skipLoc||[]),...(g.explorationDiscard3304||[])].map(t=>t?.id).filter(Boolean));
  const restored=[];
@@ -8734,7 +8771,7 @@ window.portraitFallback32910=window.portraitFallback32910||function(img,h){
    window._ascStartRoster3280=[...heroes];
    try{init(qid,heroes)}finally{delete window._ascStartRoster3280}
    // Preserve campaign identity, but never preserve the stale pre-lobby quest board/setup snapshot.
-   if(oldCampaign){for(const k of ['name32537','instanceId32537','createdAt32537'])if(oldCampaign[k]!=null)g.campaign[k]=oldCampaign[k]}
+   if(oldCampaign){for(const k of ['name32537','instanceId32537','createdAt32537','masterworksDowntime1061'])if(oldCampaign[k]!=null)g.campaign[k]=oldCampaign[k]}
    g.partyHeroes=[...heroes];g.initialPartyRoster32760=[...heroes];g.campaignRoster32534=[...heroes];g.campaign.roster=[...heroes];g.adventureStarted32723=true;
    log(`AUTHORITATIVE START 3.29.19: ${heroes.join(', ')} initialized before ${qid} snapshot.`);
    const authoritativeGame=serializableGameState();
@@ -8800,7 +8837,6 @@ window.portraitFallback32910=window.portraitFallback32910||function(img,h){
  function afterState32920(){if(!g?.campaign)return null;g.campaign.afterQuestExplore32920=g.campaign.afterQuestExplore32920||{active:false,quest:null};g.campaign.afterQuestExploreDismissed32920=g.campaign.afterQuestExploreDismissed32920||{};return g.campaign.afterQuestExplore32920}
  function hasMap32920(){return !!(g&&g.tiles&&Object.keys(g.tiles).length)}
  function searchableCount32920(){return Object.values(g?.tiles||{}).filter(t=>Number(t?.searchCount||0)<Number(t?.searchLimit||0)).length}
- function remainingLocations32920(){return Number(g?.pool?.length||0)+Number(typeof skipLoc!=='undefined'&&Array.isArray(skipLoc)?skipLoc.length:0)}
  function activateAftermath32920(qid,legacy=false){
    if(!g?.campaign||!qid)return false;const s=afterState32920();
    s.active=true;s.quest=qid;s.startedRound=Number(g.round||1);s.legacy=!!legacy;g.campaign.downtime=false;
@@ -8839,7 +8875,7 @@ window.portraitFallback32910=window.portraitFallback32910||function(img,h){
    maybeResumeAftermath32920();const s=afterState32920(),q=qid32920();
    if(s?.active&&s.quest===q){
      g.campaign.downtime=false;el.classList.add('afterQuestExplore32920');
-     const pool=remainingLocations32920(),searchable=searchableCount32920();
+     const pool=remainingLocationCount1061(),searchable=searchableCount32920();
      el.innerHTML=`<div class="afterQuestExploreBox32920"><div class="afterQuestExploreText32920"><b>${esc32920(q)} COMPLETE — KEEP EXPLORING</b><div class="muted" style="margin-top:3px">Quest rewards are locked in. Explore remaining Locations and Search revealed Locations, or proceed whenever the party is ready.</div><div style="margin-top:4px">Location Pool <b>${pool}</b> · Revealed Locations with Search remaining <b>${searchable}</b></div></div><div class="afterQuestExploreActions32920"><button class="primary" onclick="proceedAfterQuest32920()">Proceed to Downtime →</button></div></div>`;
      return;
    }
@@ -8875,7 +8911,7 @@ window.portraitFallback32910=window.portraitFallback32910||function(img,h){
  }
  const render0=window.render;
  window.render=function(){maybeResumeAftermath32920();const r=render0.apply(this,arguments);renderCombatHud32920();return r};
- window.ascendance32920=()=>({build:V,quest:qid32920(),afterQuest:g?.campaign?.afterQuestExplore32920||null,downtime:!!g?.campaign?.downtime,pool:remainingLocations32920(),searchable:searchableCount32920(),heroes:(typeof partyHeroes==='function'?partyHeroes():[]).map(h=>({hero:h,...heroVitals32920(h)})),enemies:enemyCards32920().length});
+ window.ascendance32920=()=>({build:V,quest:qid32920(),afterQuest:g?.campaign?.afterQuestExplore32920||null,downtime:!!g?.campaign?.downtime,pool:remainingLocationCount1061(),searchable:searchableCount32920(),heroes:(typeof partyHeroes==='function'?partyHeroes():[]).map(h=>({hero:h,...heroVitals32920(h)})),enemies:enemyCards32920().length});
  window.ASCENDANCE_BUILD=V;
  function boot32920(){window.ASCENDANCE_BUILD=V;const e=document.querySelector('.frontVersion32714');if(e)e.textContent='v'+V;try{renderCombatHud32920()}catch(_){}}
  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',boot32920);else boot32920();
@@ -8946,7 +8982,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
  function rawSend3300(type,data={}){return sendBefore3300.call(this,type,data)}
  function sendCmd3300(op,extra={}){
    if(!remote3300()||!roomTurn3300||!adventureActive3300())return false;
-   const data={id:commandId3300(op),op,hero:mpRole,round:Number(roomTurn3300.round||g?.round||0),clientVersion:V,...extra};
+   const data={id:commandId3300(op),op,hero:mpRole,round:Number(roomTurn3300.round||g?.round||0),clientVersion:V,...(op==='ADJUST_ACTIONS'?{activationStartSeq1089:Number(roomTurn3300.startSeqByHero?.[mpRole]||0)}:{}),...extra};
    rawSend3300('TURN_COMMAND',data);diag3300('TURN_COMMAND_SENT_3300',data);return true;
  }
  function flushTurn3300(reason='sync',completedSpend=false){
@@ -9142,6 +9178,9 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
    const changes=diff3301(),weaponAttack33621=g.pendingWeaponAttack33621||null,enemyEvents1074=g.pendingEnemyEvents1074||[];if(!changes.length&&!weaponAttack33621&&!enemyEvents1074.length)return false;
    flushLock3301=true;
    try{
+     // Commit the attack's already-spent Actions in its original activation before
+     // a lethal weapon result can start an extra turn on the server (EQ044).
+     if(weaponAttack33621&&(changes.length||enemyEvents1074.length)&&g.phase==='Hero Phase'&&window.ascRoomTurn33618?.state()?.turnHero===mpRole)window.ascRoomTurn33618.commitSpent(mpRole,'before-weapon-combat');
      const data={id:commandId3301(),hero:mpRole,round:Number(g.round||0),clientVersion:V,reason,changes,weaponAttack33621,enemyEvents1074,sourceHash1074:globalThis.ascEnemyCatalog1074?.source.sha256};delete g.pendingWeaponAttack33621;delete g.pendingEnemyEvents1074;
      sendBefore3301.call(this,'COMBAT_COMMAND',data);
      diag3301('COMBAT_COMMAND_SENT_3301',{id:data.id,reason,round:data.round,changes});
@@ -9319,7 +9358,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
  const explore0=window.explore;window.explore=async function(){let h=controlledHero(),origin={...activePos()},r=await explore0.apply(this,arguments);try{if(!pLoc||!hasRelic(h,'LT136')||Number(st().compassUsed[h]||0)===Number(g.round||0)||g.caseAreaRevealPending||g.specialLocationReveal)return r;let hasNext=(g.pool||[]).some(t=>legal(t,origin).length);if(!hasNext)return r;let discard=pLoc;if(!confirm(`Explorer's Compass: discard ${discard.name} and draw the next valid Location instead?`))return r;st().compassUsed[h]=Number(g.round||0);g.explorationDiscard3304=g.explorationDiscard3304||[];g.explorationDiscard3304.push(discard);pLoc=null;while(g.pool.length){let t=g.pool.shift(),p=legal(t,origin);if(p.length){log(`EXPLORER'S COMPASS: ${heroDisplayName(h)} discards ${discard.name} and draws ${t.name}.`);showPlacement(t,origin);diag('RELIC_LT136_REDRAW_3304',{hero:h,discard:discard.id,next:t.id,round:g.round});return r}skipLoc.push(t);log(`${t.id} ${t.name} has no legal placement; temporarily set aside by Explorer's Compass.`)} }catch(e){diag('RELIC_LT136_ERROR_3304',{error:String(e?.stack||e)})}return r};
 
  // LT138 + LT145 — new Location reveal hooks.
- const place0=window.place;window.place=function(o){let h=(g?.specialLocationReveal?.hero&&isPartyHero(g.specialLocationReveal.hero))?g.specialLocationReveal.hero:(isPartyHero(g?.pendingExploreHero3257)?g.pendingExploreHero3257:controlledHero()),normalExplore=!g?.caseAreaRevealPending&&!g?.specialLocationReveal,t=pLoc,r=place0.apply(this,arguments),sk=scenarioKey();if(t){if(partyHeroes().some(x=>hasRelic(x,'LT138'))&&!st().cartographerAwarded[sk]){st().cartographerAwarded[sk]=true;g.gold=(g.gold||0)+10;log(`CARTOGRAPHER'S JOURNAL: first new Location revealed this Scenario — party gains 10 Gold.`)}if(normalExplore&&hasRelic(h,'LT145')&&g.pool?.length){let top=g.pool[0],leave=confirm(`Tome of Forgotten Lore: top Location is ${top.id} — ${top.name}.\nOK = leave it on top. Cancel = place it on the bottom.`);if(!leave){g.pool.push(g.pool.shift());log(`TOME OF FORGOTTEN LORE: ${top.name} placed on the bottom of the Location Deck.`)}else log(`TOME OF FORGOTTEN LORE: ${top.name} left on top of the Location Deck.`)}}try{render();mpScheduleState()}catch(_){}return r};
+ const place0=window.place;window.place=function(o){let h=(g?.specialLocationReveal?.hero&&isPartyHero(g.specialLocationReveal.hero))?g.specialLocationReveal.hero:(isPartyHero(g?.pendingExploreHero3257)?g.pendingExploreHero3257:controlledHero()),normalExplore=!g?.caseAreaRevealPending&&!g?.specialLocationReveal,t=pLoc,r=place0.apply(this,arguments),sk=scenarioKey();if(t){if(partyHeroes().some(x=>hasRelic(x,'LT138'))&&!st().cartographerAwarded[sk]){st().cartographerAwarded[sk]=true;g.gold=(g.gold||0)+10;log(`CARTOGRAPHER'S JOURNAL: first new Location revealed this Scenario — party gains 10 Gold.`)}if(normalExplore&&!(mpMode==='remote'&&mpRoom&&g?.campaign?.masterworksDowntime1061===true&&['Q002','Q003'].includes(g.campaign.currentQuest))&&hasRelic(h,'LT145')&&g.pool?.length){let top=g.pool[0],leave=confirm(`Tome of Forgotten Lore: top Location is ${top.id} — ${top.name}.\nOK = leave it on top. Cancel = place it on the bottom.`);if(!leave){g.pool.push(g.pool.shift());log(`TOME OF FORGOTTEN LORE: ${top.name} placed on the bottom of the Location Deck.`)}else log(`TOME OF FORGOTTEN LORE: ${top.name} left on top of the Location Deck.`)}}try{render();mpScheduleState()}catch(_){}return r};
 
  // LT142 / LT143 — Attack hooks for Basic Attack and every Hero-specific attack engine.
  const attack0=window.attack;window.attack=function(){let h=controlledHero(),eligible=bannerEligible(h),captured=null,beforeA=actions(h),oldChoose=window.chooseWeaponTarget,oldAV=window.activeAttackValue;if(typeof oldChoose==='function')window.chooseWeaponTarget=function(){let q=oldChoose.apply(this,arguments);captured=q;return q};if(eligible&&typeof oldAV==='function')window.activeAttackValue=function(){return oldAV.apply(this,arguments)+1};let r;try{r=attack0.apply(this,arguments)}finally{window.chooseWeaponTarget=oldChoose;window.activeAttackValue=oldAV}if(captured&&actions(h)<beforeA&&eligible)consumeBanner(h);if(captured?.en?.hp>0&&actions(h)<beforeA)priestPost(h,captured.en,captured.t,'Basic Attack');return r};
@@ -9377,6 +9416,11 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
 (()=>{
  const V='3.30.7';
  let exploreSeq=0,cmdSeq=0,roomPending={},waitingExplore=false,waitingSearch=false,resolvingEncounter3306=false,lastEncounterSig='',requests=new Map(),encounterDraw33026=null;
+ let scoutPromptToken=null,waitingScoutPick=false,waitingCompass=false;
+ let tomePromptSignature='',waitingTomeChoice=false;
+ let commandingViewSignature='',waitingCommandingView=false;
+ let trailblazerSignature='',waitingTrailblazer=false;
+ let lyraChoiceToken='',lyraChoiceSignature='',lyraEncounterOrder=[],waitingLyraChoice=false;
  function remote(){try{return mpMode==='remote'&&mpConnected()&&!!mpRoom&&!!mpJoinReady}catch(_){return false}}
  function clone(v){try{return JSON.parse(JSON.stringify(v))}catch(_){return v}}
  function diag(type,detail={}){try{window.ascDebug3271?.events?.push({t:new Date().toISOString().slice(11,23),dir:'EXPLORE',type,detail,s:window.ascDebug3271.snap()})}catch(_){}}
@@ -9395,11 +9439,185 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
    for(const f of fields)if(Object.prototype.hasOwnProperty.call(src,f))dst[f]=clone(src[f]);
  }
  function ownPending(){return roomPending?.[mpRole]||null}
+ function verifiedExploreRoom1061(){return g?.campaign?.masterworksDowntime1061===true&&['Q002','Q003'].includes(g.campaign.currentQuest)}
+ async function useCompass1061(token){
+   if(waitingCompass||!remote())return false;
+   waitingCompass=true;
+   try{
+     const ack=await sendCommand('EXPLORE_COMPASS_1061',{compassToken1061:token});
+     if(!ack||ack.rejected){log(ack?.reason||'The room did not confirm the Explorer’s Compass.');if(!ack)sendBefore.call(this,'REQUEST_EXPLORATION_STATE',{});return false}
+     return apply(ack.exploration,'compass-replacement');
+   }finally{waitingCompass=false}
+ }
+ function renderCompass1061(pending){
+   const current=$('#explorerCompass1061'),offer=pending?.compassOffer1061;
+   if(!offer){current?.remove();return}
+   if(current?.dataset.token===offer.token)return;
+   const button=document.createElement('button');button.id='explorerCompass1061';button.dataset.token=offer.token;
+   button.textContent='Explorer’s Compass · Draw next Location';button.onclick=()=>useCompass1061(offer.token);
+   current?.remove();$('#placements').appendChild(button);
+ }
+ async function chooseScoutKit1061(token,tileId){
+   if(waitingScoutPick||!remote())return false;
+   waitingScoutPick=true;
+   try{
+     const ack=await sendCommand('EXPLORE_SCOUT_PICK_1061',{scoutToken1061:token,tileId});
+     if(!ack||ack.rejected){log(ack?.reason||'Scout’s Kit choice was not confirmed.');return false}
+     return apply(ack.exploration,'scout-kit-pick');
+   }finally{waitingScoutPick=false}
+ }
+ function restoreScoutKit1061(pending){
+   const choice=pending.scoutKitChoice1061,box=$('#locDraw');
+   if(!choice||!box||scoutPromptToken===choice.token&&!box.classList.contains('hidden'))return;
+   scoutPromptToken=choice.token;
+   box.classList.remove('hidden');$('#locName').textContent='Scout’s Kit';
+   $('#placeInfo').textContent='Choose a Location to explore. The other card is discarded.';
+   $('#locSkipped').textContent='';$('#placements').replaceChildren();
+   for(const tile of choice.options){const button=document.createElement('button');button.textContent=`Choose ${tile.name}`;button.onclick=()=>chooseScoutKit1061(choice.token,tile.id);$('#placements').appendChild(button)}
+ }
+ async function chooseTome1061(token,choice){
+   if(waitingTomeChoice||!remote())return false;
+   waitingTomeChoice=true;
+   try{
+     const ack=await sendCommand('EXPLORE_TOME_1061',{tomeToken1061:token,choice});
+     if(!ack||ack.rejected){
+       log(ack?.reason||'The Tome choice did not reach the room.');
+       if(!ack)sendBefore.call(this,'REQUEST_EXPLORATION_STATE',{});
+       return false;
+     }
+     return apply(ack.exploration,'tome-choice');
+   }finally{waitingTomeChoice=false}
+ }
+ function renderTome1061(offer){
+   const box=$('#locDraw');if(!box)return;
+   if(!offer){
+     if(tomePromptSignature)box.classList.add('hidden');
+     tomePromptSignature='';return;
+   }
+   if(pLoc||pSearch||pEnc||ownPending())return;
+   const signature=JSON.stringify(offer);
+   if(tomePromptSignature===signature&&!box.classList.contains('hidden'))return;
+   tomePromptSignature=signature;
+   placeExploreDrawPanel();box.classList.remove('hidden');
+   $('#locName').textContent='Tome of Forgotten Lore';
+   $('#placeInfo').textContent=offer.card?`${offer.card.id} — ${offer.card.name}`:'You may inspect the top Location in the Exploration Deck.';
+   $('#locSkipped').textContent='';$('#placements').replaceChildren();
+   const choices=offer.card?[['keep','Keep on top'],['bottom','Move to bottom']]:[['inspect','Inspect top Location'],['decline','Skip']];
+   for(const [choice,label] of choices){const button=document.createElement('button');button.textContent=label;button.onclick=()=>chooseTome1061(offer.token,choice);$('#placements').appendChild(button)}
+ }
+ async function chooseCommandingView1061(token,choice,slot){
+   if(waitingCommandingView||!remote())return false;
+   waitingCommandingView=true;
+   try{
+     const ack=await sendCommand('EXPLORE_COMMANDING_VIEW_1061',{viewToken1061:token,choice,slot});
+     if(!ack||ack.rejected){log(ack?.reason||'The room did not confirm Commanding View.');if(!ack)sendBefore('REQUEST_EXPLORATION_STATE',{});return false}
+     return apply(ack.exploration,'commanding-view');
+   }finally{waitingCommandingView=false}
+ }
+ function renderCommandingView1061(offer){
+   const box=$('#locDraw');if(!box)return;
+   if(!offer){
+     if(commandingViewSignature)box.classList.add('hidden');
+     commandingViewSignature='';return;
+   }
+   if(pLoc||pSearch||pEnc||ownPending())return;
+   const signature=JSON.stringify(offer);
+   if(commandingViewSignature===signature&&!box.classList.contains('hidden'))return;
+   commandingViewSignature=signature;
+   placeExploreDrawPanel();box.classList.remove('hidden');
+   $('#locName').textContent='Commanding View';
+   const info=$('#placeInfo'),choices=$('#placements');choices.replaceChildren();$('#locSkipped').textContent='';
+   function action(label,choice,slot){
+     const button=document.createElement('button');button.textContent=label;
+     button.onclick=()=>chooseCommandingView1061(offer.token,choice,slot);choices.appendChild(button);
+   }
+   if(offer.card){
+     const card=offer.card;
+     info.textContent=[`${card.id} — ${card.name}`,card.terrain,(card.traits||[]).join(', '),card.special,card.reveal].filter(Boolean).join(' · ');
+     action('Return unrevealed','close');
+   }else{
+     info.textContent=offer.stale?'The Exploration Deck changed.':'Choose one face-down Location.';
+     if(!offer.stale)for(let slot=1;slot<=offer.count;slot++)action(`Inspect Location ${slot}`,'inspect',slot);
+     action('Skip','skip');
+   }
+ }
+ async function chooseTrailblazer1061(token,choice,slot){
+   if(waitingTrailblazer||!remote())return false;
+   waitingTrailblazer=true;
+   try{
+     const ack=await sendCommand('EXPLORE_ROWAN_TRAILBLAZER_1061',{trailblazerToken1061:token,choice,slot});
+     if(!ack||ack.rejected){log(ack?.reason||'The room did not confirm Trailblazer.');return false}
+     return apply(ack.exploration,'trailblazer-choice');
+   }finally{waitingTrailblazer=false}
+ }
+ function renderTrailblazer1061(offer){
+   const box=$('#locDraw');if(!box)return;
+   if(!offer){if(trailblazerSignature)box.classList.add('hidden');trailblazerSignature='';return}
+   if(pLoc||pSearch||pEnc||ownPending())return;
+   const signature=JSON.stringify(offer);
+   if(signature===trailblazerSignature&&!box.classList.contains('hidden'))return;
+   trailblazerSignature=signature;
+   placeExploreDrawPanel();box.classList.remove('hidden');$('#locName').textContent=offer.label;
+   $('#locSkipped').textContent='';$('#placements').replaceChildren();
+   $('#placeInfo').textContent=offer.cards?.map(card=>`${card.id} — ${card.name}`).join(' · ')||'You may inspect the top of the Exploration Deck.';
+   function action(label,choice,slot){
+     const button=document.createElement('button');button.textContent=label;
+     button.onclick=()=>chooseTrailblazer1061(offer.token,choice,slot);$('#placements').appendChild(button);
+   }
+   if(offer.cards?.length===2){offer.cards.forEach((card,index)=>action(`Keep ${card.name} on top`,'top',index+1))}
+   else if(offer.cards){action('Keep on top','top');action('Move to bottom','bottom')}
+   else{action('Inspect with Trailblazer','inspect');action('Skip Trailblazer','skip')}
+ }
+ async function sendLyraChoice1061(op,data){
+   if(waitingLyraChoice||!remote())return false;
+   waitingLyraChoice=true;
+   try{
+     const ack=await sendCommand(op,data);
+     if(!ack||ack.rejected){log(ack?.reason||'The room did not confirm Lyra’s choice.');if(!ack)sendBefore('REQUEST_EXPLORATION_STATE',{});return false}
+     return apply(ack.exploration,'lyra-card-choice');
+   }finally{waitingLyraChoice=false}
+ }
+ function renderLyraChoice1061(prompt,continueOffer){
+   const box=$('#locDraw'),choice=prompt||continueOffer;if(!box)return;
+   if(!choice){
+     if(lyraChoiceToken)box.classList.add('hidden');
+     lyraChoiceToken='';lyraChoiceSignature='';lyraEncounterOrder=[];return;
+   }
+   if(pLoc||pSearch||pEnc)return;
+   if(choice.token!==lyraChoiceToken){lyraChoiceToken=choice.token;lyraEncounterOrder=[]}
+   const signature=JSON.stringify([choice,lyraEncounterOrder]);
+   if(signature===lyraChoiceSignature&&!box.classList.contains('hidden'))return;
+   lyraChoiceSignature=signature;
+   placeExploreDrawPanel();box.classList.remove('hidden');
+   const info=$('#placeInfo'),buttons=$('#placements');buttons.replaceChildren();$('#locSkipped').textContent='';
+   const token=choice.token;
+   function action(label,callback){const button=document.createElement('button');button.textContent=label;button.onclick=callback;buttons.appendChild(button)}
+   const choose=data=>sendLyraChoice1061('EXPLORE_LYRA_CHOICE_1061',{lyraToken1061:token,...data});
+   const continueCase=choice=>sendLyraChoice1061('EXPLORE_LYRA_CASE_CONTINUE_1061',{lyraToken1061:token,choice});
+   if(continueOffer){
+     $('#locName').textContent='Case the Area';info.textContent='Reveal a second connected Location?';
+     action('Reveal another Location',()=>continueCase('reveal'));action('Stop after one Reveal',()=>continueCase('stop'));
+   }else if(prompt.kind==='discard'){
+     $('#locName').textContent='Scout Ahead';info.textContent='Choose a Hero card to discard.';
+     for(const card of prompt.options)action(`Discard ${card.name}`,()=>choose({discardUid:card.uid}));
+   }else{
+     $('#locName').textContent='Case the Area';
+     const selected=lyraEncounterOrder.map(i=>prompt.options.find(card=>card.index===i).name);
+     info.textContent=selected.length?`Return order: ${selected.join(' · ')}`:'Choose the order for the inspected Encounters.';
+     for(const card of prompt.options.filter(card=>!lyraEncounterOrder.includes(card.index))){
+       action(`Next: ${card.name}`,()=>{lyraEncounterOrder.push(card.index);renderLyraChoice1061(prompt,null)});
+     }
+     if(lyraEncounterOrder.length===prompt.options.length)action('Return Encounters',()=>choose({order:lyraEncounterOrder.slice()}));
+     action('Keep Encounter order',()=>choose({order:prompt.options.map(card=>card.index)}));
+     if(lyraEncounterOrder.length)action('Reset order',()=>{lyraEncounterOrder=[];renderLyraChoice1061(prompt,null)});
+   }
+ }
  function clearOwnedUiIfServerCleared(){
    const p=ownPending();
+   if(p?.kind!=='scoutKit1061'&&scoutPromptToken){scoutPromptToken=null;$('#locDraw')?.classList.add('hidden')}
+   if((!p||p.cardReveal1061?.cardId==='SD021')&&pSearch?.roomAuthority3305){pSearch=null;skipSearch=[];$('#searchDraw')?.classList.add('hidden')}
    if(!p){
      if(pLoc?.roomAuthority3305){pLoc=null;skipLoc=[];g.pendingExploreHero3257=null;$('#locDraw')?.classList.add('hidden')}
-     if(pSearch?.roomAuthority3305){pSearch=null;skipSearch=[];$('#searchDraw')?.classList.add('hidden')}
    }
    // A serialized STATE may contain another client's transient waiting panel.
    // Only the local in-flight request can retain a cardless waiting placeholder.
@@ -9412,7 +9630,8 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
  function restorePendingUi(){
    const p=ownPending();if(!p)return;
    try{
-     if(p.kind==='search'&&!pSearch){
+     if(p.kind==='scoutKit1061')restoreScoutKit1061(p);
+     else if(p.kind==='search'&&!pSearch){
        let [x,y]=String(p.tileKey||'0,0').split(',').map(Number);pSearch={card:clone(p.card),hero:p.hero,x,y,free:!!p.free,consumeSearch:p.consumeSearch,source:p.source,roomAuthority3305:true,lostHistory1058:p.lostHistory1058,directReward1058:p.directReward1058};skipSearch=clone(p.skipped||[]);
        $('#searchDraw').classList.remove('hidden');$('#searchName').textContent=p.card?.name||'Search';$('#elig').textContent=(p.card?.elig||[]).join(' / ');$('#searchEffect').textContent=p.card?.text||'';$('#searchSkipped').textContent=skipSearch.length?'Temporarily skipped: '+skipSearch.map(x=>x.name).join(', '):'Top card was eligible.';
      }else if(p.kind==='encounter'&&!resolvingEncounter3306&&(!pEnc||!pEnc.roomAuthority3305||pEnc.roomHero3300!==mpRole||cardKey(pEnc.card)!==cardKey(p.card)||pEnc.encounterSerial33621!==p.encounterSerial33621||pEnc.roomWaiting3305||pEnc.baseRoll!==p.baseRoll||pEnc.severity!==p.severity||pEnc.text!==p.text||pEnc.forewarned1058!==!!p.forewarned1058||JSON.stringify(pEnc.truePaths33621)!==JSON.stringify(p.truePaths33621))){
@@ -9420,29 +9639,89 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
        pEnc={card:clone(p.card),source:p.source,roll:p.severity,baseRoll:p.baseRoll,severity:p.severity,worldModifier:p.worldModifier,fixedSeverity:p.fixedSeverity,severityMode:p.severityMode,forewarned1058:!!p.forewarned1058,text:p.text,origin:clone(p.origin||{}),firstVisitTileKey:p.firstVisitTileKey||null,truePaths33621:clone(p.truePaths33621||null),encounterSerial33621:p.encounterSerial33621,effectSeed1070:p.effectSeed1070,roomHero3300:p.hero,roomAuthority3305:true};
        $('#encPanel').classList.remove('hidden');$('#encName').textContent=p.card?.name||'Encounter';$('#severity').textContent=p.severityMode==='fixed'?`${p.severity} (Fixed — no Severity Roll)`:`${p.severity} (d6 ${p.baseRoll}${p.worldModifier?` ${p.worldModifier>0?'+':''}${p.worldModifier} World Event`:''}${p.forewarned1058?' -1 Forewarned':''})`;$('#encEffect').textContent=p.text||'';
        const sig=`${p.hero}|${cardKey(p.card)}|${p.round}|${p.severity}`;if(lastEncounterSig!==sig){lastEncounterSig=sig;if(p.severityMode==='fixed')log(`ENCOUNTER (${p.source}): ${p.card?.name} uses fixed Severity ${p.severity}. No d6 Severity Roll is made; Severity Roll modifiers do not apply.`);else log(`ENCOUNTER (${p.source}): ${p.card?.name} — room Severity Roll d6 ${p.baseRoll}${p.worldModifier?` ${p.worldModifier>0?'+':''}${p.worldModifier} World Event`:''}${p.forewarned1058?' -1 Forewarned':''} = ${p.severity}.`)}
-     }else if(p.kind==='explore'&&!pLoc){
+     }else if(p.kind==='explore'&&(!pLoc||pLoc.roomAuthority3305&&cardKey(pLoc)!==cardKey(p.tile))){
        pLoc=clone(p.tile);pLoc.roomAuthority3305=true;skipLoc=clone(p.skipped||[]);g.pendingExploreHero3257=p.hero;const origin=p.origin||activePos();
-       $('#locDraw').classList.remove('hidden');$('#locName').textContent=`${pLoc.id} — ${pLoc.name}`;$('#placements').innerHTML='';$('#placeInfo').innerHTML=`Terrain: <b>${pLoc.terrain}</b><br>Can Connect To: <b>${(pLoc.can||[]).join('; ')}</b><br>Required Connection: <b>${pLoc.required||'—'}</b><br><span class="good">Room draw restored. Choose where/how to place it.</span>`;$('#locSkipped').textContent=skipLoc.length?'Skipped: '+skipLoc.map(x=>x.name).join(', '):'';
+       if(p.cardReveal1061){g.specialLocationReveal={hero:p.hero,label:p.label};placeExploreDrawPanel()}
+       $('#locDraw').classList.remove('hidden');$('#locName').textContent=`${pLoc.id} — ${pLoc.name}`;$('#placements').innerHTML='';$('#placeInfo').innerHTML=`Terrain: <b>${pLoc.terrain}</b><br>Can Connect To: <b>${(pLoc.can||[]).join('; ')}</b><br>Required Connection: <b>${pLoc.required||'—'}</b><br><span class="good">${p.cardReveal1061?.cardId==='SD021'?'Old Ranger Signal · Free Reveal.':'Room draw restored.'} Choose where/how to place it.</span>`;$('#locSkipped').textContent=skipLoc.length?'Skipped: '+skipLoc.map(x=>x.name).join(', '):'';
        for(const o of legal(pLoc,origin)){let b=document.createElement('button');b.textContent=`Place ${o.dir} · rotate ${o.r*90}°`;b.onclick=()=>place(o);$('#placements').appendChild(b)}
      }
+     if(p.kind==='explore')renderCompass1061(p);
    }catch(e){diag('PENDING_UI_ERROR_3305',{error:String(e?.stack||e)})}
  }
  function apply(data,reason='server'){
    if(!data||!g)return false;const incoming=Number(data.seq||0);if(incoming<exploreSeq){diag('EXPLORATION_STATE_OLD_IGNORED_3305',{incoming,current:exploreSeq,reason});return false}exploreSeq=Math.max(exploreSeq,incoming);
    try{
      g.pool=clone(data.pool||[]);g.searchDeck=clone(data.searchDeck||[]);g.encDeck=clone(data.encDeck||[]);g.encDiscard=clone(data.encDiscard||[]);g.tiles=g.tiles||{};
+     if(data.locationPoolView1061){g.locationPoolView1061=clone(data.locationPoolView1061);g.explorationDiscard3304=[]}
+     else{delete g.locationPoolView1061;if(Array.isArray(data.explorationDiscard3304))g.explorationDiscard3304=clone(data.explorationDiscard3304)}
      const authoritative=data.tiles||{};for(const k of Object.keys(g.tiles))if(!Object.prototype.hasOwnProperty.call(authoritative,k))delete g.tiles[k];
      for(const [k,src] of Object.entries(authoritative)){if(!g.tiles[k]){g.tiles[k]=clone(src);g.tiles[k].enemies=[]}else tileCoreApply(g.tiles[k],src)}
-     roomPending=clone(data.pendingByHero||{});if(Object.hasOwn(data,'firstVisit1061')){if(data.firstVisit1061)g.firstVisit1061=clone(data.firstVisit1061);else delete g.firstVisit1061}clearOwnedUiIfServerCleared();restorePendingUi();diag('EXPLORATION_STATE_APPLIED_3305',{reason,seq:exploreSeq,round:data.round,pool:g.pool.length,search:g.searchDeck.length,enc:g.encDeck.length,pending:Object.keys(roomPending)});try{render()}catch(_){}return true;
+     roomPending=clone(data.pendingByHero||{});if(Object.hasOwn(data,'firstVisit1061')){if(data.firstVisit1061)g.firstVisit1061=clone(data.firstVisit1061);else delete g.firstVisit1061}
+     const tome=data.tomeOffers1061?.find(row=>row.hero===mpRole)?.tomeOffer1061;
+     const commandingView=data.commandingViewOffers1061?.find(row=>row.hero===mpRole)?.commandingViewOffer1061;
+     const trail=data.rowanTrailblazer?.hero===mpRole?data.rowanTrailblazer.rowanTrailblazerOffer1061:null;
+     const lyraPrompt=ownPending()?.lyraCardPrompt1061;
+     const lyraContinue=data.lyraCaseOffer1061?.hero===mpRole?data.lyraCaseOffer1061.lyraCasePrompt1061:null;
+     if(!tome)renderTome1061(null);
+     if(!commandingView)renderCommandingView1061(null);
+     if(!trail)renderTrailblazer1061(null);
+     if(!lyraPrompt&&!lyraContinue)renderLyraChoice1061(null,null);
+     clearOwnedUiIfServerCleared();
+     if(lyraPrompt||lyraContinue)renderLyraChoice1061(lyraPrompt,lyraContinue);
+     else {restorePendingUi();if(commandingView)renderCommandingView1061(commandingView);else if(trail)renderTrailblazer1061(trail);else if(tome)renderTome1061(tome)}
+     diag('EXPLORATION_STATE_APPLIED_3305',{reason,seq:exploreSeq,round:data.round,pool:g.pool.length,search:g.searchDeck.length,enc:g.encDeck.length,pending:Object.keys(roomPending)});try{render()}catch(_){}return true;
    }catch(e){diag('EXPLORATION_STATE_ERROR_3305',{reason,error:String(e?.stack||e)});return false}
  }
  globalThis.ascExplorationCommand33615=sendCommand;
  globalThis.ascExplorationApply33615=apply;
+ async function paidCardReveal1061(hero,cardUid,op,label){
+   if(!verifiedExploreRoom1061()||!remote()||mpRole!==hero){log(`Reconnect and start ${hero}’s turn to use ${label}.`);return false}
+   if(waitingExplore||pLoc||pSearch||pEnc||ownPending())return false;
+   waitingExplore=true;
+   try{
+     const ack=await sendCommand(op,{cardUid});
+     if(!ack||ack.rejected){log(ack?.reason||`The room did not confirm ${label}.`);return false}
+     return apply(ack.exploration,op.toLowerCase());
+   }finally{waitingExplore=false}
+ }
+ globalThis.ascBattlefieldAssessmentReveal1061=cardUid=>paidCardReveal1061('Aldric',cardUid,'EXPLORE_BATTLEFIELD_ASSESSMENT_1061','Battlefield Assessment');
+ const playExtraBeforeScoutAhead1061=window.playExtraCard;
+ window.playExtraCard=function(card){
+   if(card?.id==='H005-013'&&mpMode==='remote'&&mpRoom&&verifiedExploreRoom1061())return paidCardReveal1061('Rowan',card.uid,'EXPLORE_ROWAN_SCOUT_AHEAD_1061','Scout Ahead');
+   return playExtraBeforeScoutAhead1061.apply(this,arguments);
+ };
+ globalThis.ascLyraLocationReveal1061=function(cardUid,mode){
+   if(!verifiedExploreRoom1061()||!remote()||mpRole!=='Lyra'){log('Reconnect and start Lyra’s turn to use this Reveal.');return false}
+   if(pLoc||pSearch||pEnc||ownPending())return false;
+   return sendLyraChoice1061('EXPLORE_LYRA_CARD_1061',{cardUid,mode});
+ };
+ globalThis.ascUseScoutKit1061=async function(hero,itemKey){
+   if(!verifiedExploreRoom1061()||!remote()||hero!==mpRole){log('Reconnect and start your Hero’s turn to use Scout’s Kit.');return false}
+   if(waitingExplore||pLoc||pSearch||pEnc||ownPending())return false;
+   waitingExplore=true;
+   try{
+     const ack=await sendCommand('EXPLORE_DRAW',{scoutKitKey1061:itemKey});
+     if(!ack||ack.rejected){log(ack?.reason||'Scout’s Kit was not confirmed.');return false}
+     if(typeof closeInventory==='function')closeInventory();
+     return apply(ack.exploration,'scout-kit-draw');
+   }finally{waitingExplore=false}
+ };
  function preferredScoutTile(hero,origin){
    try{if(!(g.scoutKitPrepared&&g.scoutKitPrepared.hero===hero&&g.scoutKitPrepared.round===g.round))return null;let valid=(g.pool||[]).filter(t=>legal(t,origin).length).slice(0,2);if(!valid.length){delete g.scoutKitPrepared;return null}let raw=prompt(`Scout's Kit — choose a valid Location to Explore:\n`+valid.map((t,i)=>`${i+1}. ${t.id} — ${t.name}`).join('\n')),pick=valid[(raw===null?0:parseInt(raw,10)-1)]||valid[0];delete g.scoutKitPrepared;log(`SCOUT'S KIT: ${hero} chooses ${pick.name} from ${valid.length} valid draws.`);return pick.id}catch(_){return null}
  }
  const exploreBefore=window.explore;
  window.explore=async function(){
+   if(verifiedExploreRoom1061()&&mpMode==='remote'&&mpRoom){
+     if(!remote()){log('Reconnect to the room before Exploring.');return false}
+     if(waitingExplore||ownPending())return false;
+     waitingExplore=true;
+     try{
+       const ack=await sendCommand('EXPLORE_DRAW');
+       if(!ack||ack.rejected){log(ack?.reason||'The room did not confirm the Explore.');return false}
+       if(ack.result?.noLegal)log('No unrevealed Location has a legal placement. No Action is spent.');
+       return apply(ack.exploration,'room-owned-explore');
+     }finally{waitingExplore=false}
+   }
    window.ascLocationQuestRules33627?.repairLocationPool(g,{localPending:pLoc,skipped:skipLoc});
    if(!remote())return exploreBefore.apply(this,arguments);if(waitingExplore)return;let hero=controlledHero(),origin={...activePos()},valid=(g.pool||[]).filter(t=>legal(t,origin).length).map(cardKey);if(!valid.length){log('No unrevealed Location has a legal placement. No Action is spent.');render();return}
    waitingExplore=true;try{
@@ -9455,10 +9734,33 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
  };
  const placeBefore=window.place;
  window.place=async function(o){
-   if(!remote())return placeBefore.apply(this,arguments);if(!pLoc)return;const savedTile=clone(pLoc),savedSkip=clone(skipLoc||[]),p=ownPending(),standard=p?.kind==='explore'&&cardKey(p.tile)===cardKey(savedTile),op=standard?'EXPLORE_PLACE':'EXPLORE_DIRECT_PLACE';
-   const ack=await sendCommand(op,{tileId:cardKey(savedTile),x:o.x,y:o.y,edges:clone(o.edges||{}),skippedIds:savedSkip.map(cardKey)});if(!ack||ack.rejected){log(`ROOM EXPLORE: placement rejected${ack?.reason?` — ${ack.reason}`:''}.`);return}
-   if(ack.exploration)apply(ack.exploration,'explore-place-ack');pLoc=savedTile;skipLoc=[];const beforeOrder=(g.pool||[]).map(cardKey),out=placeBefore.call(this,o),afterOrder=(g.pool||[]).map(cardKey);
-   if(JSON.stringify(beforeOrder)!==JSON.stringify(afterOrder))sendCommand('EXPLORE_REORDER_POOL',{order:afterOrder},false);return out;
+   const verified=verifiedExploreRoom1061()&&mpMode==='remote'&&!!mpRoom;
+   if(verified&&!remote()){
+     log('Reconnect to the room before placing a Location.');return false;
+   }
+   if(!remote())return placeBefore.apply(this,arguments);
+   if(!pLoc)return;
+   const savedTile=clone(pLoc),pending=ownPending(),standard=pending?.kind==='explore'&&(!verified||pending.verifiedExplore1061)&&cardKey(pending.tile)===cardKey(savedTile);
+   if(verified&&!standard){
+     pLoc=null;skipLoc=[];g.pendingExploreHero3257=null;g.specialLocationReveal=null;
+     $('#locDraw').classList.add('hidden');sendBefore.call(this,'REQUEST_EXPLORATION_STATE',{});
+     log('The room is refreshing the Location draw.');render();return false;
+   }
+   const placement={tileId:cardKey(savedTile),x:o.x,y:o.y,edges:clone(o.edges||{})};
+   if(!standard)placement.skippedIds=(skipLoc||[]).map(cardKey);
+   const ack=await sendCommand(standard?'EXPLORE_PLACE':'EXPLORE_DIRECT_PLACE',placement);if(!ack||ack.rejected){log(`ROOM EXPLORE: placement rejected${ack?.reason?` — ${ack.reason}`:''}.`);return}
+   if(ack.exploration)apply(ack.exploration,'explore-place-ack');pLoc=savedTile;skipLoc=[];
+   const ranger=ack.result?.oldRangerReward1061;
+   if(ranger?.scatteredSupplies)pLoc.scatteredSuppliesSettled1061=true;
+   const beforeOrder=verified?null:JSON.stringify((g.pool||[]).map(cardKey));
+   const out=placeBefore.call(this,o);
+   if(ranger){
+     if(ack.resource)window.mpHandleMessage({type:'RESOURCE_STATE',room:mpRoom,from:'SERVER',data:ack.resource});
+     const loot=ranger.loot&&lootById(ranger.loot);
+     if(loot)showLootNotice(mpRole+' gained '+loot.name,loot.category+' · '+loot.rarity);
+   }
+   if(!verified){const order=(g.pool||[]).map(cardKey);if(beforeOrder!==JSON.stringify(order))sendCommand('EXPLORE_REORDER_POOL',{order},false)}
+   return out;
  };
  function eligibleSearch(tile){return (g.searchDeck||[]).filter(c=>valid(c,tile)).map(cardKey)}
  const searchBefore=window.search;
@@ -9484,8 +9786,45 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
    log('Search cancelled. Action refunded once by room authority; Search Deck restored and shuffled.');render();return true;
  };
  const resolveSearchBefore=window.resolveSearch;
+ let resolvingSupplyCrate1089=false,resolvingRangerSignal1061=false;
  window.resolveSearch=async function(){
+   if(verifiedExploreRoom1061()&&mpMode==='remote'&&mpRoom&&pSearch?.card?.id==='SD021'){
+     if(resolvingRangerSignal1061)return false;
+     if(!remote()||!pSearch.roomAuthority3305){log('Reconnect to the room before resolving Old Ranger Signal.');return false}
+     resolvingRangerSignal1061=true;
+     try{
+       const ack=await sendCommand('SEARCH_RESOLVE',{},true);
+       if(!ack||ack.rejected){log(ack?.reason||'The room did not confirm Old Ranger Signal.');if(!ack)sendBefore.call(this,'REQUEST_EXPLORATION_STATE',{});return false}
+       pSearch=null;skipSearch=[];$('#searchDraw').classList.add('hidden');
+       apply(ack.exploration,'old-ranger-signal');
+       if(ack.result?.oldRangerSignal1061?.placement===false)log('Old Ranger Signal: no unrevealed Location can connect here.');
+       return true;
+     }finally{resolvingRangerSignal1061=false}
+   }
    if(!(remote()&&pSearch?.roomAuthority3305))return resolveSearchBefore.apply(this,arguments);
+   // SD004 is a complete room-owned transaction, including the printed choice.
+   // Never apply the reward a second time after the authoritative acknowledgement.
+   if(pSearch.card?.id==='SD004'){
+     if(resolvingSupplyCrate1089)return false;
+     resolvingSupplyCrate1089=true;
+     try{
+       const tile=g.tiles[key(pSearch.x,pSearch.y)];
+       const manifest=q002Active()&&tile?.id==='L047'&&!q002State().manifestClaimed;
+       const choice=manifest?'manifest':confirm('Old Supply Crate: OK = gain 20 Gold; Cancel = draw 1 Loot card.')?'gold':'loot';
+       const ack=await sendCommand('SEARCH_RESOLVE',{searchChoice1089:choice},true);
+       if(!ack||ack.rejected){log(ack?.reason||'Search acknowledgement timed out. Refresh the room before retrying.');return false}
+       if(!ack.result?.searchReward1089){log('Search result is missing its reward receipt. Refresh the room.');return false}
+       const wasApplying=window.ascApplyingRoom33621;window.ascApplyingRoom33621=true;
+       try{
+         if(ack.resource)window.mpHandleMessage({type:'RESOURCE_STATE',room:mpRoom,from:'SERVER',data:ack.resource});
+         if(ack.exploration)apply(ack.exploration,'canonical-supply-crate');
+         window.ascActionGuard33621?.reconcileServer(mpRole);
+         const result=ack.result.searchReward1089;
+         if(result.loot){const def=lootById(result.loot);if(def)showLootNotice(mpRole+' gained '+def.name,def.category+' · '+def.rarity)}
+       }finally{window.ascApplyingRoom33621=wasApplying}
+       return true;
+     }finally{resolvingSupplyCrate1089=false}
+   }
    // Commit the Search exactly once in the room BEFORE local reward resolution. This makes
    // Search count permanent and frees the room prompt before a Search card starts an Encounter.
    const ack=await sendCommand('SEARCH_RESOLVE',{},true);if(!ack||ack.rejected)return false;
@@ -9587,7 +9926,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
    bind('explore','explore');bind('search','search');bind('resolveSearch','resolveSearch');bind('cancelSearch','cancelSearch');bind('resolveEnc','resolveEnc');
  }
  setTimeout(()=>{if(remote())sendBefore('REQUEST_EXPLORATION_STATE',{})},300);
- window.ascendance3305=()=>({build:V,authority:'room-exploration-ledger',room:mpRoom,role:mpRole,revision:Number(mpRoomRevision||0),exploreSeq,pending:clone(roomPending),pool:g?.pool?.length??null,searchDeck:g?.searchDeck?.length??null,encDeck:g?.encDeck?.length??null,resolvingEncounter:resolvingEncounter3306});
+ window.ascendance3305=()=>({build:V,authority:'room-exploration-ledger',room:mpRoom,role:mpRole,revision:Number(mpRoomRevision||0),exploreSeq,pending:clone(roomPending),pool:g?remainingLocationCount1061():null,searchDeck:g?.searchDeck?.length??null,encDeck:g?.encDeck?.length??null,resolvingEncounter:resolvingEncounter3306});
  window.ascendance3306=window.ascendance3305;window.ascendance3307=window.ascendance3305;
  window.ASCENDANCE_BUILD=V;function boot(){window.ASCENDANCE_BUILD=V;bindRoomExplorationUi3306();const e=document.querySelector('.frontVersion32714');if(e)e.textContent='v'+V}if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',boot);else boot();
 })();
@@ -9659,9 +9998,9 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
    return {deck:clone(st?.deck||[]),hand:clone(st?.hand||[]),discard:clone(st?.discard||[])};
  }
  function party(){try{return typeof partyHeroes==='function'?partyHeroes():g?.partyHeroes||[]}catch(_){return g?.partyHeroes||[]}}
- function scan(){if(!g)return null;const cards={};for(const h of party())cards[h]=zones(h);return {abilityCooldowns33621:window.ascMechanicsRules33621?.cooldownSnapshot(g),cards,inventory:clone(g.inventory||{}),equipped:clone(g.equipped||{}),partyQuestItems:clone(g.partyQuestItems||[]),lootDeck:clone(g.lootDeck||[]),lootDiscard:clone(g.lootDiscard||[]),equipmentDecks:clone(g.equipmentDecks||{}),gold:Number(g.gold||0),supplies:Number(g.partySupplies33615||0),reputation:Number(g.reputation||0),factionReputation:clone(g.campaign?.factionReputation3342||{}),xp:clone(g.xp||{}),levels:clone(g.levels||{}),professions:clone(g.professions??g.professionState3250??null),crafting:clone(g.crafting??g.craftingState3250??null)} }
+ function scan(){if(!g)return null;const cards={};for(const h of party())cards[h]=zones(h);return {abilityCooldowns33621:window.ascMechanicsRules33621?.cooldownSnapshot(g),cards,inventory:clone(g.inventory||{}),equipped:clone(g.equipped||{}),equippedInstances1061:window.ascEquipmentInstances1061?.snapshot(g),partyQuestItems:clone(g.partyQuestItems||[]),lootDeck:clone(g.lootDeck||[]),lootDiscard:clone(g.lootDiscard||[]),equipmentDecks:clone(g.equipmentDecks||{}),gold:Number(g.gold||0),supplies:Number(g.partySupplies33615||0),reputation:Number(g.reputation||0),factionReputation:clone(g.campaign?.factionReputation3342||{}),xp:clone(g.xp||{}),levels:clone(g.levels||{}),professions:clone(g.professions??g.professionState3250??null),crafting:clone(g.crafting??g.craftingState3250??null)} }
  function writeZones(h,z){if(!g||!z)return;const d=clone(z.deck||[]),ha=clone(z.hand||[]),di=clone(z.discard||[]);if(h==='Aldric'){g.heroDeck=d;g.heroHand=ha;g.heroDiscard=di;return}if(h==='Lyra'){g.lyraDeck=d;g.lyraHand=ha;g.lyraDiscard=di;return}if(h==='Seraphine'){g.seraphineDeck=d;g.seraphineHand=ha;g.seraphineDiscard=di;return}let st;try{st=typeof runtimeHeroState==='function'?runtimeHeroState(h):g?.heroRuntimeStates?.[h]}catch(_){st=g?.heroRuntimeStates?.[h]}if(st){st.deck=d;st.hand=ha;st.discard=di}}
- function applyResources(r,reason='server'){if(!g||!r)return false;try{if(r.abilityCooldowns33621)window.ascMechanicsRules33621?.applyCooldowns(g,r.abilityCooldowns33621);for(const [h,z] of Object.entries(r.cards||{}))writeZones(h,z);g.inventory=clone(r.inventory||{});g.equipped=clone(r.equipped||{});if(Object.prototype.hasOwnProperty.call(r,'activeMerchant'))g.activeMerchant=clone(r.activeMerchant);if(r.mechanics33621)g.mechanics33621=clone(r.mechanics33621);if(r.extraTurns33621)g.extraTurns33621=clone(r.extraTurns33621);g.partyQuestItems=clone(r.partyQuestItems||[]);g.lootDeck=clone(r.lootDeck||[]);g.lootDiscard=clone(r.lootDiscard||[]);g.equipmentDecks=clone(r.equipmentDecks||{});g.gold=Math.max(0,Number(r.gold||0));g.partySupplies33615=Math.max(0,Number(r.supplies||0));g.reputation=Number(r.reputation||0);g.campaign=g.campaign||{};if(r.factionReputation!==undefined)g.campaign.factionReputation3342=clone(r.factionReputation||{});g.xp=clone(r.xp||{});g.levels=clone(r.levels||{});if(r.professions!==undefined){if(g.professions!==undefined)g.professions=clone(r.professions);else if(g.professionState3250!==undefined)g.professionState3250=clone(r.professions)}if(r.crafting!==undefined){if(g.crafting!==undefined)g.crafting=clone(r.crafting);else if(g.craftingState3250!==undefined)g.craftingState3250=clone(r.crafting)}baseline=JSON.stringify(scan());diag('RESOURCE_STATE_APPLIED_3310',{reason,seq:resourceSeq,gold:g.gold,partyQuestItems:g.partyQuestItems?.length||0});try{renderInventory?.();render?.()}catch(_){}return true}catch(e){diag('RESOURCE_STATE_ERROR_3310',{reason,error:String(e?.stack||e)});return false}}
+ function applyResources(r,reason='server'){if(!g||!r)return false;try{if(r.abilityCooldowns33621)window.ascMechanicsRules33621?.applyCooldowns(g,r.abilityCooldowns33621);for(const [h,z] of Object.entries(r.cards||{}))writeZones(h,z);g.inventory=clone(r.inventory||{});g.equipped=clone(r.equipped||{});window.ascEquipmentInstances1061?.apply(g,r);if(Object.prototype.hasOwnProperty.call(r,'activeMerchant'))g.activeMerchant=clone(r.activeMerchant);if(r.mechanics33621)g.mechanics33621=clone(r.mechanics33621);if(r.extraTurns33621)g.extraTurns33621=clone(r.extraTurns33621);g.partyQuestItems=clone(r.partyQuestItems||[]);g.lootDeck=clone(r.lootDeck||[]);g.lootDiscard=clone(r.lootDiscard||[]);g.equipmentDecks=clone(r.equipmentDecks||{});g.gold=Math.max(0,Number(r.gold||0));g.partySupplies33615=Math.max(0,Number(r.supplies||0));g.reputation=Number(r.reputation||0);g.campaign=g.campaign||{};if(r.factionReputation!==undefined)g.campaign.factionReputation3342=clone(r.factionReputation||{});g.xp=clone(r.xp||{});g.levels=clone(r.levels||{});if(r.professions!==undefined){if(g.professions!==undefined)g.professions=clone(r.professions);else if(g.professionState3250!==undefined)g.professionState3250=clone(r.professions)}if(r.crafting!==undefined){if(g.crafting!==undefined)g.crafting=clone(r.crafting);else if(g.craftingState3250!==undefined)g.craftingState3250=clone(r.crafting)}baseline=JSON.stringify(scan());diag('RESOURCE_STATE_APPLIED_3310',{reason,seq:resourceSeq,gold:g.gold,partyQuestItems:g.partyQuestItems?.length||0});try{renderInventory?.();render?.()}catch(_){}return true}catch(e){diag('RESOURCE_STATE_ERROR_3310',{reason,error:String(e?.stack||e)});return false}}
  function id(){cmd++;return `${mpRoom||'ROOM'}-R${g?.round||0}-${mpRole||'H'}-RESOURCE-${Date.now().toString(36)}-${cmd.toString(36)}`}
  const sendBefore=mpSend;
  function raw(type,data={}){return sendBefore.call(this,type,data)}
@@ -9804,6 +10143,8 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
 <script src="mechanics-rules-33621.js?v=33625"></script>
 <script src="mechanics-runtime-33621.js?v=33625"></script>
 <script src="downtime-rules-33622.js"></script>
+<script src="masterworks-crafting-1061.js"></script>
+<script src="masterworks-forge-1061.js"></script>
 <script src="downtime-runtime-33622.js"></script>
 <script src="quest-rewards-runtime-33622.js"></script>
 
@@ -9837,6 +10178,15 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
 <script src="first-visit-catalog-v1061.js"></script>
 <script src="first-visit-rules-v1061.js"></script>
 <script src="first-visit-runtime-v1061.js"></script>
+<script src="masterworks-catalog-1061.js"></script>
+<script src="masterworks-downtime-rules-1061.js"></script>
+<script src="masterworks-recon-1061.js"></script>
+<script src="masterworks-research-1061.js"></script>
+<script src="equipment-instances-1061.js"></script>
+<script src="party-stash-rules-1061.js"></script>
+<script src="party-stash-allocation-1061.js"></script>
+<script src="masterworks-salvage-1061.js"></script>
+<script src="masterworks-remembrance-1061.js"></script>
 <script src="/encounter-effects-v1070.js?v=1070"></script>
 <script src="/encounter-effects-runtime-v1070.js?v=1070"></script>
 <script src="/battlefield-support-runtime-v1071.js?v=1071"></script>
@@ -9847,3 +10197,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
 <script src="enemy-world-v1074.js?v=1074"></script>
 <script src="enemy-runtime-v1074.js?v=1074"></script>
 <script src="mobile-v1074.js?v=1074"></script>
+<script src="battlefield-inspector-rules-1061.js"></script>
+<script src="battlefield-inspector-runtime-1061.js"></script>
+<script src="masterworks-remembrance-runtime-1061.js"></script>
+<script src="party-stash-runtime-1061.js"></script>

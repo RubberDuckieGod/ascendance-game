@@ -32,7 +32,7 @@ const PERKS={
  glasswrights:{friendly:'First Artificing/Enchanting craft or glass-service purchase each Downtime costs 5 Gold less.',trusted:'Once per Quest, ignore one Mirage/Reflection penalty after it is revealed.',exalted:'Once per World Event, one Ward/Seal objective begins with 1 damage/progress when no equivalent Glasswright aid already applies.'},
  firstDawn:{friendly:'The first healing effect received in Solar/Desert terrain each Quest restores +1 Health.',trusted:'Once per Quest after a Solar/Eclipse Hazard resolves, one Hero may gain Guarded or Inspired.',exalted:'During WE023/WE024, one Hero begins each Quest Inspired; once per World Event cancel one Eclipse recovery-reduction effect.'}
 };
-let selected='crownlands';
+let selected='crownlands',regionSelected3342=false;
 function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 function qidToRegion(id){let n=Number(String(id||'').replace(/\D/g,''));if(n>=1&&n<=12)return'stonebrook';if(n<=24&&n>=13)return'crownlands';if(n<=36&&n>=25)return'ironspine';if(n<=48&&n>=37)return'verdant';if(n<=60&&n>=49)return'stormcoast';if(n<=72&&n>=61)return'sunscar';return null}
 function currentQuest(){try{return g?.campaign?.currentQuest||document.getElementById('lobbyScenario')?.value||''}catch(_){return document.getElementById('lobbyScenario')?.value||''}}
@@ -83,7 +83,7 @@ function ensure(){
 function roman(n){return['','I','II','III','IV','V','VI'][Number(n)]||String(n)}
 function open(region){ensure();let auto=region||qidToRegion(currentQuest())||selected;select(auto);document.getElementById('worldMapOverlay3342').classList.remove('hidden')}
 function close(){document.getElementById('worldMapOverlay3342')?.classList.add('hidden')}
-function select(id){if(!REGIONS[id])return;selected=id;document.querySelectorAll('.wmRegion3342').forEach(x=>x.classList.toggle('selected',x.dataset.region===id));document.querySelectorAll('.wmMobileRegions1077 button').forEach(x=>x.setAttribute('aria-pressed',String(x.dataset.region===id)));renderDetails(REGIONS[id])}
+function select(id){if(!REGIONS[id])return;selected=id;regionSelected3342=true;document.querySelectorAll('.wmRegion3342').forEach(x=>x.classList.toggle('selected',x.dataset.region===id));document.querySelectorAll('.wmMobileRegions1077 button').forEach(x=>x.setAttribute('aria-pressed',String(x.dataset.region===id)));renderDetails(REGIONS[id])}
 function questLabel(id){const o=[...document.querySelectorAll('#lobbyScenario option')].find(x=>x.value===id);return o?.textContent||id}
 function questsHtml(r){let a=[];for(let n=r.questStart;n<=r.questEnd;n++){let id=`Q${String(n).padStart(3,'0')}`,s=questStatusSafe(id),cls=s==='Completed'?'completed':s==='Available'?'available':'unavailable';a.push(`<button type="button" data-q="${id}" class="${cls}">${esc(questLabel(id))}<br><span class="muted">${esc(s)}</span></button>`)}return a.join('')}
 function renderDetails(r){const box=document.getElementById('wmDetails3342');if(!box)return;const p=regionProgress(r),active=qidToRegion(currentQuest())===r.id,title=unlockTitle(r);
@@ -98,7 +98,8 @@ function startCampaignFromMap(r){if(!r.firstQuest)return;if(!lobbyVisible()){ale
 function installButtons(){const menu=document.querySelector('#frontMain32714>.lobbyMenu');if(menu&&!document.getElementById('worldMapLobbyBtn3342')){const b=document.createElement('button');b.id='worldMapLobbyBtn3342';b.innerHTML='<b>World Map</b><span>Explore regions & campaigns</span>';b.onclick=()=>open();menu.appendChild(b)}
  const top=document.querySelector('.app>.top>span');if(top&&!document.getElementById('worldMapTopBtn3342')){const b=document.createElement('button');b.id='worldMapTopBtn3342';b.textContent='World Map';b.onclick=()=>open();top.insertBefore(b,top.firstChild)}
  const quick=document.querySelector('.quickAccessBtns');if(quick&&!document.getElementById('worldMapQuickBtn3342')){const b=document.createElement('button');b.id='worldMapQuickBtn3342';b.textContent='World Map';b.onclick=()=>open();quick.appendChild(b)}}
-function boot(){ensure();installButtons();let rid=qidToRegion(currentQuest());if(rid)selected=rid;window.ASCENDANCE_BUILD=V;window.ASCENDANCE_WORLD_MAP_VERSION=V;const v=document.querySelector('.frontVersion32714');if(v)v.textContent='v'+V}
+// Delayed startup retries may install UI, but cannot reset a selected region.
+function boot(){ensure();installButtons();if(!regionSelected3342){const rid=qidToRegion(currentQuest());if(rid)select(rid)}window.ASCENDANCE_BUILD=V;window.ASCENDANCE_WORLD_MAP_VERSION=V;const v=document.querySelector('.frontVersion32714');if(v)v.textContent='v'+V}
 window.openWorldMap3342=open;window.closeWorldMap3342=close;window.selectWorldRegion3342=select;window.ascendance3342=()=>({build:V,selected,currentQuest:currentQuest(),currentRegion:qidToRegion(currentQuest()),regions:Object.keys(REGIONS),reputationSource:'campaign factionReputation3342/reputation3342; General falls back to legacy g.reputation'});
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',()=>setTimeout(boot,0));else setTimeout(boot,0);setTimeout(boot,350);setTimeout(boot,1400);setTimeout(boot,1900);setTimeout(boot,2600);
 })();

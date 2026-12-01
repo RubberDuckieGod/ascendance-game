@@ -272,6 +272,61 @@ test('King immediate activation is a locked, source-checked server job with one 
 });
 function pendingActivation(g){return W.state(g).pending.some(e=>e.type==='immediateActivation')}
 
+test('Location privacy follows the retained marked board across a World Event label change',()=>{
+ const view=require('../server/masterworks-location-view-1061.js');
+ const game={campaign:{currentQuest:'Q004',masterworksDowntime1061:true,downtime:true},questTransitionAuthority33626:{epoch:3},
+  worldEventAuthority33627:{commands:{world:{epoch:3,fromQuest:'Q003',quest:'Q004'}}}};
+ assert.equal(view.enabled(game),true);
+ game.questTransitionAuthority33626.epoch++;
+ assert.equal(view.enabled(game),false);
+ game.campaign.currentQuest='Q002';
+ assert.equal(view.enabled(game),true);
+ game.campaign.masterworksDowntime1061=false;
+ assert.equal(view.enabled(game),false);
+});
+
+test('marked immediate Enemy jobs project Location state, echo an opaque nonce, and retain the real order',{timeout:20000},async()=>{
+ const name='MARKED-PRIVATE-ENEMY-'+(++roomSerial),file=path.join(dir,name+'.json');
+ const opening=fixture('E032',{enemy:{hp:16,max:28},setup(g){
+  g.campaign.masterworksDowntime1061=true;
+  g.pool=[{id:'L005',name:'PRIVATE-POOL-FIRST'},{id:'L007',name:'PRIVATE-POOL-SECOND'}];
+  g.explorationDiscard3304=[{id:'L008',name:'PRIVATE-POOL-DISCARD'}];
+  g.enemyRules1074.activationJobs={earlier:{enemyId:'older',round:1,beforeDigest:'PRIVATE-POOL-OLD-DIGEST'}};
+ }});
+ opening.adventureStarted32723=true;
+ fs.writeFileSync(file,JSON.stringify({room:name,state:{game:opening,adventureStarted32723:true}}));
+ const a=await connect(name,'Lyra'),b=await connect(name,'Aldric');
+ for(const peer of [a,b]){const at=peer.send('JOIN',{});await peer.wait(at,m=>m.type==='PARTY_LOBBY')}
+ assert.equal((await a.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ assert.equal((await hit(a,3)).ack.type,'COMBAT_COMMAND_ACK');
+ const requested=a.send('ENEMY_ACTIVATION_REQUEST1074',{sourceHash1074:C.source.sha256});
+ const job=(await a.wait(requested,m=>m.type==='ENEMY_ACTIVATION_RESOLVE1074')).data;
+ assert.deepEqual(job.state.game.pool,[]);
+ assert.deepEqual(job.state.game.explorationDiscard3304,[]);
+ assert.equal(job.state.game.locationPoolView1061.remaining,2);
+ assert.match(job.beforeDigest,/^[a-f0-9]{64}$/);
+ const stable=value=>Array.isArray(value)?value.map(stable):value&&typeof value==='object'?Object.fromEntries(Object.keys(value).sort().map(key=>[key,stable(value[key])])):value;
+ const current=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+ delete current.campaignAuthority3321.updatedAt;
+ const realDigest=require('node:crypto').createHash('sha256').update(JSON.stringify(stable(current))).digest('hex');
+ assert.notEqual(job.beforeDigest,realDigest);
+ for(const peer of [a,b])assert.doesNotMatch(JSON.stringify(peer.messages),/PRIVATE-POOL-/);
+ const state=copy(job.state),g=state.game,en=W.find(g,job.enemyId).en;
+ W.state(g).pending=W.state(g).pending.filter(effect=>effect.type!=='immediateActivation');
+ W.activationStart(g,en);W.activationEnd(g,en);
+ const replay=a.send('ENEMY_ACTIVATION_RESULT1074',{token:job.token,beforeDigest:realDigest,sourceHash1074:C.source.sha256,state});
+ assert.equal((await a.wait(replay,m=>m.type==='ENEMY_ACTIVATION_REJECTED1074')).type,'ENEMY_ACTIVATION_REJECTED1074');
+ const commit=a.send('ENEMY_ACTIVATION_RESULT1074',{token:job.token,beforeDigest:job.beforeDigest,sourceHash1074:C.source.sha256,state});
+ const ack=await a.wait(commit,m=>['ENEMY_ACTIVATION_ACK1074','ENEMY_ACTIVATION_REJECTED1074'].includes(m.type));
+ assert.equal(ack.type,'ENEMY_ACTIVATION_ACK1074',ack.data.reason);
+ const saved=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+ assert.deepEqual(saved.pool,opening.pool);
+ assert.deepEqual(saved.explorationDiscard3304,opening.explorationDiscard3304);
+ assert.equal(saved.locationPoolView1061,undefined);
+ assert.deepEqual((await b.canonical()).data.game.pool,[]);
+ for(const peer of [a,b])assert.doesNotMatch(JSON.stringify(peer.messages),/PRIVATE-POOL-/);
+});
+
 function forcedPacket(g,to='1,0'){
  const en=one(g),q=W.find(g,en),permit=W.A.forcedMoveAllowed(W.context(g,en,{forcedMove:{byHero:true}}));
  const event={kind:'forcedMove',enemyId:en.roomEnemyId3301,eventId:'FORCED-EVENT-'+(++eventSerial),attackerId:'Lyra',fromKey:q.key,toKey:to,beforeState:copy(en.enemyState1074||{}),allowed:!!permit.allowed};

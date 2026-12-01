@@ -14,7 +14,7 @@ function install(){
   busy=true;
   try{
    const p={...pending,hero:h,firstVisitTileKey:pending.firstVisitTileKey||(pending.source==='First Visit'&&pending.origin?pending.origin.x+','+pending.origin.y:null),encounterSerial33621:pending.encounterSerial33621||Number(g.mechanics33621?.encounterSerial||0)+1},choices={};
-   const env={makeEnemy:id=>{const d=ENEMY_WORKBOOK_320[id];if(!d)return null;return {type:id,workbookId:id,enemyId:id,name:d.name,hp:Number(d.hp),max:Number(d.hp),armor:Number(d.armor),attack:Number(String(d.attack).split('/')[0])||1,move:Number(d.move),range:Number(d.range),behavior:d.behavior,conditions:[],traits:d.traits,abilities:d.abilities,enemyType:d.enemyType,difficulty:d.difficulty}}};
+   const env={privateLocationInspection:online(),makeEnemy:id=>{const d=ENEMY_WORKBOOK_320[id];if(!d)return null;return {type:id,workbookId:id,enemyId:id,name:d.name,hp:Number(d.hp),max:Number(d.hp),armor:Number(d.armor),attack:Number(String(d.attack).split('/')[0])||1,move:Number(d.move),range:Number(d.range),behavior:d.behavior,conditions:[],traits:d.traits,abilities:d.abilities,enemyType:d.enemyType,difficulty:d.difficulty}}};
    let preview;
    for(let i=0;i<80;i++){preview=R.resolve(g,p,choices,env);if(!preview.choice)break;const c=preview.choice,raw=prompt(p.card.name+' — '+c.label+'\n'+c.options.map((v,i)=>(i+1)+'. '+v.label).join('\n'),'1');if(raw===null)return {cancelled:true};const v=c.options[Number(raw)-1];if(!v)return {error:'Choose a listed option.'};choices[c.key]=v.value}
    if(preview?.error||preview?.choice||!preview?.game){const error=preview?.error||'Unresolved Encounter choices.';log(error);return {error}}
@@ -30,6 +30,7 @@ function install(){
     Object.assign(g,preview.game);result=preview.result;if(p.firstVisitTileKey)window.ascFirstVisit1061?.finish?.(g,p.firstVisitTileKey);
    }
    if(pEnc===pending||pEnc?.card?.id===p.card.id)pEnc=null;document.querySelector('#encPanel')?.classList.add('hidden');
+   if(result?.inspectedLocations1061)alert(p.card.name+'\n'+(result.inspectedLocations1061.map(card=>card.name||card.id).join('\n')||'No unrevealed Locations.'));
    for(const message of result?.messages||[])log(p.card.name+': '+message);
    log('Encounter resolved: '+p.card.id+' '+p.card.name+'.');render();if(!online())mpScheduleState();
    if(p.card.id==='EN038'&&g.activeMerchant?.sourceCard==='EN038'){window.openInventoryScreen?.('merchant');window.switchInventoryScreen?.('merchant')}

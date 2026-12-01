@@ -98,6 +98,102 @@ function commandBoneServant(g,h,args={}){
  return {cost:1,mode:'damage',from:source.key,enemyId:target.id,enemyName:target.name,hpBefore:before,hpAfter:Number(en.hp),damage,killed,raised};
 }
 
+// Potion use must be a single canonical transaction: validate recipient and
+// inventory before spending, then debit AP and consume exactly one potion.
+const healingPotions1082={LT001:{name:'Minor Healing Potion',amount:2},LT002:{name:'Healing Potion',amount:4},LT003:{name:'Greater Healing Potion',amount:6}};
+function healingPotionOptions1082(g,h,itemKey){
+ const statuses=boneStatuses1059(),b=body(g,h),p=pos(g,h),fates=g?.campaign?.heroFates||{};
+ if(!g?.partyHeroes?.includes(h)||!b||Number(b.hp)<=0||b.lost||b.removed||['Dead','Lost','Removed'].includes(fates[h]?.status))return {error:'A living Hero must use the potion.'};
+ if(g.phase!=='Hero Phase'||g.campaign?.downtime||g.campaign?.campaignEnded||g.passedHeroes32521?.[h])return {error:'Use a Healing Potion during your Hero turn.'};
+ const statusError=statuses.actionError(b);if(statusError)return {error:statusError};
+ const row=(g.inventory?.[h]||[]).find(r=>r.key===itemKey&&r.kind==='loot'&&Number.isInteger(r.qty)&&r.qty>0&&Object.prototype.hasOwnProperty.call(healingPotions1082,r.id));
+ if(!row)return {error:'That Healing Potion is no longer in your Inventory.'};
+ const free=b.freeConsumable32526===true,cost=free?0:1;
+ if(!free&&Number(b.actions||0)-Number(b.attackOnlyActions||0)<1)return {error:'Using a Healing Potion requires 1 general Action.'};
+ const targets=(g.partyHeroes||[]).filter(target=>{
+  const t=body(g,target),q=pos(g,target);
+  return t&&q&&p&&q.x===p.x&&q.y===p.y&&!t.lost&&!t.removed&&!['Dead','Lost','Removed'].includes(fates[target]?.status)&&Number(t.hp)>=0&&Number(t.hp)<statuses.maxHp(g,target)&&!t.noHealUntilTurnEnd&&t.noHealUntilRound!==g.round;
+ });
+ if(!targets.length)return {error:'No injured or Downed Hero at this Location can recover Health.'};
+ return {cost,free,targets,itemId:row.id,...healingPotions1082[row.id]};
+}
+function useHealingPotion1082(g,h,args={}){
+ const quote=healingPotionOptions1082(g,h,args.itemKey);if(quote.error)return quote;
+ const target=String(args.targetHero||'');if(!quote.targets.includes(target))return {error:'Choose an eligible injured or Downed Hero at your Location.'};
+ const b=body(g,h),inventory=g.inventory[h],i=inventory.findIndex(r=>r.key===args.itemKey&&r.id===quote.itemId&&r.kind==='loot'&&r.qty>0);
+ if(i<0)return {error:'Potion inventory changed.'};
+ const healing=typeof module==='object'&&module.exports?require('./healing-summons-rules-33627.js'):globalThis.ascHealingSummonsRules33627;
+ if(!healing)return {error:'Healing rules are unavailable.'};
+ // Consume the explicit Master Engineer waiver once; never infer free use
+ // from a missing Action counter, a stale local snapshot or a UI label.
+ if(quote.free)b.freeConsumable32526=false;else b.actions-=quote.cost;
+ if(--inventory[i].qty===0)inventory.splice(i,1);
+ let amount=quote.amount;
+ const qid=g.campaign?.currentQuest,questNo=Number(String(qid||'').slice(1)),rep=g.campaign?.factionReputation3342||{};
+ if(questNo>=37&&questNo<=48&&Number(rep.lanternApothecary||0)>=5){
+  const root=(g.campaign.repPerks3360??={quest:{},event:{},downtime:{}});root.quest??={};const q=root.quest[qid]??={};
+  if(!q.lanternExaltedPotion){q.lanternExaltedPotion=true;amount+=2}
+ }
+ const heal=healing.heal(g,target,amount,{actor:h,random:args.random},h);
+ const message='ITEM: '+h+' uses '+quote.name+' on '+target+' — '+(quote.free?'0 Actions (Master Engineer free consumable consumed)':'1 Action spent')+'; '+heal+' Health recovered. Potion discarded.';
+ (g.adventureLog??=[]).unshift(message);
+ return {cost:quote.cost,free:quote.free,itemId:quote.itemId,targetHero:target,heal,health:body(g,target).hp,patchChanged:true,message};
+}
+const damageConsumables1089={
+ LT016:{name:'Fire Flask',amount:2,connected:true,burning:true},
+ LT019:{name:'Throwing Knife',amount:2,connected:true},
+ LT020:{name:'Heavy Throwing Axe',amount:3,connected:false}
+};
+function useDamageConsumable1089(g,h,args={}){
+ if(!g?.partyHeroes?.includes(h))return {error:'A living Hero must use the consumable.'};
+ const b=body(g,h),p=pos(g,h),statuses=boneStatuses1059();
+ if(!b||!p||!(Number(b.hp)>0)||b.lost||b.removed||['Dead','Lost','Removed'].includes(g.campaign?.heroFates?.[h]?.status))return {error:'A living Hero must use the consumable.'};
+ if(g.phase!=='Hero Phase'||g.campaign?.downtime||g.campaign?.campaignEnded||g.passedHeroes32521?.[h]||(args.turnHero??g.activeHero)!==h)return {error:'Use this consumable during your Hero turn.'};
+ const statusError=statuses.actionError(b);if(statusError)return {error:statusError};
+ const inventory=g.inventory?.[h]||[];
+ const index=inventory.findIndex(row=>row.key===args.itemKey&&row.kind==='loot'&&Number.isInteger(row.qty)&&row.qty>0&&Object.prototype.hasOwnProperty.call(damageConsumables1089,row.id));
+ if(index<0)return {error:'That damage consumable is no longer in your Inventory.'};
+ const itemId=inventory[index].id,item=damageConsumables1089[itemId],free=b.freeConsumable32526===true,cost=free?0:1;
+ if(!free&&Number(b.actions||0)-Number(b.attackOnlyActions||0)<1)return {error:'Using this consumable requires 1 general Action.'};
+ const world=typeof module==='object'&&module.exports?require('./enemy-world-v1074.js'):globalThis.ascEnemyWorld1074;
+ if(!world)return {error:'Enemy rules are unavailable.'};
+ const origin=world.key(p);
+ if(!origin||!g.tiles?.[origin]||!args.enemyId)return {error:'Choose a living Enemy within this consumable’s range.'};
+ const locations=[origin];
+ if(item.connected)locations.push(...world.edges(g,origin).filter(edge=>!edge.blocked&&!edge.fractured).map(edge=>edge.key));
+ let targetKey,en;
+ for(const location of locations){
+  en=g.tiles?.[location]?.enemies?.find(enemy=>enemy.roomEnemyId3301===args.enemyId&&Number(enemy.hp)>0);
+  if(en){targetKey=location;break}
+ }
+ if(!en)return {error:'Choose a living Enemy within this consumable’s range.'};
+ const hpBefore=Number(en.hp);
+ if(free)b.freeConsumable32526=false;else b.actions-=cost;
+ if(--inventory[index].qty===0)inventory.splice(index,1);
+ const attack={attackerId:h,attackerKind:'hero',isAttack:false,ranged:targetKey!==origin,melee:targetKey===origin,damageType:item.burning?'Fire':'Physical',eventId:args.commandId};
+ const {damage,defeated:killed}=world.damageEnemy(g,en,item.amount,attack);
+ const currentTarget=world.find(g,en);
+ let burning=false;
+ if(killed){
+  if(!en._killOwner32521){
+   en._killOwner32521=h;en._heroKillCredited32519=h;g.heroKills3259??={};
+   g.heroKills3259[h]=Number(g.heroKills3259[h]||0)+1;
+  }
+  if(currentTarget)currentTarget.t.enemies=currentTarget.t.enemies.filter(enemy=>enemy!==en);
+ }else if(item.burning&&currentTarget){
+  const random=args.random||Math.random,context=world.context(g,en,{randomRoll:1+Math.floor(random()*6),statusHarmful:true});
+  const rule=world.A.statusApplication(context,context.enemy,'Burning');
+  world.applyPlan(g,en,rule);
+  if(rule.allowed===true&&statuses.application(en,'Burning',{random}).allowed){
+   if(!statuses.has(en,'Burning'))(en.conditions??=[]).push('Burning');
+   statuses.recordApplication(en,'Burning',{round:g.round});
+   burning=true;
+  }
+ }
+ const enemyName=en.name||'Enemy',message=`ITEM: ${h} uses ${item.name} — ${free?'0 Actions (Master Engineer free consumable consumed)':'1 Action spent'}. ${enemyName} suffers ${damage} damage${burning?' and gains Burning':''}. ${item.name} discarded.`;
+ (g.adventureLog??=[]).unshift(message);
+ return {cost,free,itemId,enemyId:args.enemyId,enemyName,from:targetKey,hpBefore,hpAfter:Number(en.hp),damage,killed,burning,enemyChanged1074:true,message};
+}
 function useSmokeBomb1061(g,h,args){
  const statuses=boneStatuses1059(),b=body(g,h),location=tile(g,h);
  if(!location||statuses?.smokeTurn?.(g)?.hero!==h)return {error:'Use this Smoke Bomb during your own Hero turn.'};
@@ -119,6 +215,8 @@ function useSmokeBomb1061(g,h,args){
 }
 function action(g,h,op,args={}){
  if(op==='SMOKE_BOMB_1061')return useSmokeBomb1061(g,h,args);
+ if(op==='HEALING_POTION_1082')return useHealingPotion1082(g,h,args);
+ if(op==='DAMAGE_CONSUMABLE_1089')return useDamageConsumable1089(g,h,args);
  if(op==='PLAY_UNYIELDING_STAND_1071')return battlefield1071().playStand(g,h,{...args,turnHero:h});
  if(op==='PLAY_TOTEM_1071')return battlefield1071().playTotem(g,h,{...args,turnHero:h},{actor:h});
  if(op==='COMMAND_BONE_SERVANT')return commandBoneServant(g,h,args);
@@ -239,12 +337,35 @@ function validateCooldownSnapshot(g,data){
  }
  return null;
 }
-function cooldownSnapshot(g){return {round:copyRound33623(g.heroAbilityRuntime3362?.round||{}),levelRound:Object.fromEntries(Object.entries(g.campaign?.levelRuntime3360?.hero||{}).filter(([h])=>(g.partyHeroes||[]).includes(h)).map(([h,s])=>[h,copyRound33623(s.round||{})]))}}
+// Equipment round receipts use the same authenticated resource ledger as Hero abilities.
+// Import the current-round legacy receipt for compatibility with existing saves.
+const equipmentRoundKeys1086=new Set(['eq121','eq136','eq139','eq140']);
+const equipmentRoundKey1086=(h,key)=>h+'::equipment::'+key;
+function equipmentRoundUsed1086(g,h,key){
+ if(!equipmentRoundKeys1086.has(key))return false;
+ const stamp=Number(g?.round||0);
+ return g?.heroAbilityRuntime3362?.round?.[equipmentRoundKey1086(h,key)]===stamp||
+   body(g,h)?.equipmentLoot33612?.[key+':round']===stamp;
+}
+function markEquipmentRound1086(g,h,key){
+ if(!g||!equipmentRoundKeys1086.has(key)||!body(g,h))return false;
+ const root=g.heroAbilityRuntime3362??={round:{},quest:{},turn:{},buffs:{},counters:{},flags:{}};
+ root.round??={};
+ const stamp=Number(g.round||0),used=equipmentRoundUsed1086(g,h,key);
+ root.round[equipmentRoundKey1086(h,key)]=stamp;
+ (body(g,h).equipmentLoot33612??={})[key+':round']=stamp;
+ return !used;
+}
+function cooldownSnapshot(g){const round=copyRound33623(g.heroAbilityRuntime3362?.round||{});for(const h of (g.partyHeroes||[]))for(const key of equipmentRoundKeys1086)if(equipmentRoundUsed1086(g,h,key))round[equipmentRoundKey1086(h,key)]=Number(g.round||0);return {round,levelRound:Object.fromEntries(Object.entries(g.campaign?.levelRuntime3360?.hero||{}).filter(([h])=>(g.partyHeroes||[]).includes(h)).map(([h,s])=>[h,copyRound33623(s.round||{})]))}}
 function applyCooldowns(g,data,actor){
  if(!g||!data||(actor&&!(g.partyHeroes||[]).includes(actor)))return;
  const root=g.heroAbilityRuntime3362??={round:{},quest:{},turn:{},buffs:{},counters:{},flags:{}};root.round??={};
+ // A late owner resource snapshot cannot refund an already-used equipment rider in the same round.
+ const spent={};for(const h of (g.partyHeroes||[]))if(!actor||h===actor)for(const key of equipmentRoundKeys1086)if(equipmentRoundUsed1086(g,h,key))spent[equipmentRoundKey1086(h,key)]=Number(g.round||0);
  for(const key of Object.keys(root.round))if(!actor||key.startsWith(actor+'::'))delete root.round[key];
  for(const [key,value]of Object.entries(data.round||{}))if(key.includes('::')&&(!actor||key.startsWith(actor+'::')))root.round[key]=value;
+ Object.assign(root.round,spent);
+ for(const h of (g.partyHeroes||[]))if(!actor||h===actor)for(const key of equipmentRoundKeys1086){const stamp=root.round[equipmentRoundKey1086(h,key)],b=body(g,h);if(b&&Number.isSafeInteger(stamp))(b.equipmentLoot33612??={})[key+':round']=stamp;}
  g.campaign??={};const level=g.campaign.levelRuntime3360??={quest:g.campaign.currentQuest,hero:{},groupDamage:{},round:0,roundStart:{}};level.hero??={};
  for(const [h,values]of Object.entries(data.levelRound||{})){if(actor&&h!==actor)continue;if(!g.partyHeroes?.includes(h))continue;level.hero[h]??={used:{},round:{},buff:{},turnStart:null};level.hero[h].round=copyRound33623(values)}
 }
@@ -253,5 +374,5 @@ function craftPlan(recipe,inventory,lookup,crystal){
  if(crystal){for(const m of materials){const have=inventory.filter(x=>x.id===m.id).reduce((n,x)=>n+Number(x.qty||0),0);if(have<m.qty&&/^(Rare|Epic)$/i.test(lookup(m.id)?.rarity||'')){m.qty--;substitution={id:m.id,qty:1};break}}}
  return {materials:materials.filter(m=>m.qty>0),substitution,consumeCrystal:!!substitution&&(recipe.consumeCrystal33621===true||(recipe.consumeCrystal33621!==false&&!/\b(?:not|never)\s+(?:consume|discard)\b/i.test(recipe.rules||recipe.special||'')&&/\b(?:consume|discard)\s+(?:the\s+)?Crystal of Creation\b/i.test(recipe.rules||recipe.special||'')))};
 }
-return {state,hero,body,pos,tile,equipped,owns,consume,encounter,turn,neighbors,nearFeature,restriction,cooldowns,cooldownSnapshot,validateCooldownSnapshot,applyCooldowns,action,craftPlan,boneCommandScope,boneCommandOptions,commandBoneServant,preserveBoneCommand};
+return {state,hero,body,pos,tile,equipped,owns,consume,encounter,turn,neighbors,nearFeature,restriction,cooldowns,cooldownSnapshot,validateCooldownSnapshot,applyCooldowns,equipmentRoundUsed1086,markEquipmentRound1086,action,healingPotionOptions1082,useHealingPotion1082,craftPlan,boneCommandScope,boneCommandOptions,commandBoneServant,preserveBoneCommand};
 });

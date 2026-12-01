@@ -3,11 +3,13 @@ on:
   pull_request:
     branches: [main]
     paths:
-      - 'public/mobile-*.css'
-      - 'public/mobile-*.js'
-      - 'public/world-map-*.js'
-      - 'public/audio-33617.js'
-      - 'public/index.html'
+      - 'public/**'
+      - 'server.js'
+      - 'server/**'
+      - 'tests/*rules.test.cjs'
+      - 'tests/audit/enemy-mechanics-v1074.spec.cjs'
+      - 'playwright.enemy.config.cjs'
+      - '.github/workflows/enemy-mechanics-v1074.yml'
       - 'tests/audit/iphone-layout-v1074.spec.cjs'
       - 'playwright.iphone.config.cjs'
       - '.github/workflows/phone-layout-v1077.yml'

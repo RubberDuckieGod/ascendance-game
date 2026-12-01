@@ -22,6 +22,7 @@ function applyRoomMetadata(message){
  if(message.statusOnly33627===true){
   globalThis.ascBattlefieldSupport1071?.copyStand(source,gg);
   R.preserveSmoke?.(source,gg);
+  globalThis.ascEquipmentInstances1061?.preserveChronoCore?.(source,gg);
   for(const h of gg.partyHeroes||[]){
    if(!(source.partyHeroes||[]).includes(h))continue;
    const target=R.body(gg,h),from=R.body(source,h);if(!target||!from)continue;
@@ -48,7 +49,7 @@ function applyRoomMetadata(message){
  return true;
 }
 function scope(){const gg=G();return `${gg?.campaign?.instanceId32537||''}:${gg?.campaign?.currentQuest||''}:${gg?.campaign?.day||0}:${gg?.round||1}`}
-function logEvents(label,out){for(const event of out?.events||[]){if(event.kind==='damage')log(`${label} suffers ${event.amount} ${event.status} damage.`);else if(event.kind==='heal')log(`${label} recovers ${event.amount} Health from ${event.status}.`);else if(event.kind==='remove')log(`${event.status} ends on ${label}.`)}}
+function logEvents(label,out){for(const event of out?.events||[]){if(event.kind==='damage')log(`${label} suffers ${event.amount} ${event.status} damage.`);else if(event.kind==='heal')log(`${label} recovers ${event.amount} Health from ${event.status}.`);else if(event.kind==='remove')log(`${event.status} ends on ${label}.`);else if(event.kind==='additionalActions')log(`${label} gains ${event.amount} additional Action from ${event.status}.`)}}
 function ledger(){const gg=G();if(!gg)return null;const value=gg.statusHeroes33627??={};if(value.scope!==scope()){value.scope=scope();value.started={};value.ended={};value.tokens={};value.serial={};delete value.selected}return value}
 function heroStart(h,{extra=false}={}){
  const gg=G(),state=ledger(),b=R.body(gg,h);if(!gg||!state||!b||online())return null;
@@ -161,4 +162,153 @@ function install(){
 }
 window.ascStatus33627={ready:()=>installed,rules:R,heroStart,heroEnd,syncSolo,beforeRoundEnd,enemyStart,enemyEnd,deny,applyRoomMetadata};
 install();
+})();
+
+/* v10.81 — Read-only status inspector. Uses the same rules and definitions as
+ * the activation engine; never modifies a Hero, Enemy, turn or room. */
+(()=>{
+'use strict';
+const R=window.ascStatusRules33627,by=id=>document.getElementById(id);
+if(!R||window.ascStatusInfo1081||typeof document==='undefined'||!document.head||typeof window.addEventListener!=='function')return;
+// SE103 was added in v10.55 and is present in the v10.59 workbook. Include its
+// printed reference here without modifying the separate status timing engine.
+const supplemental={ 'Status ID':'SE103',Name:'Invisible',Type:'Beneficial',Category:'Targeting',Effect:'Enemy Behavior Profiles ignore you when choosing a target unless you are their only legal target or an effect explicitly allows them to target Invisible units. Invisible is distinct from Hidden and Stealth.',Duration:'Until immediately after you perform an Attack, its source expires, or another effect removes it.',Removal:'Remove immediately after you perform an Attack unless the granting effect explicitly says otherwise.',Stacks:'No'};
+const catalog=[...R.definitions.rows,...(R.definitions.byName.Invisible?[]:[supplemental])];
+const clean=v=>String(v??'').trim(),canonical=v=>clean(v)==='SE103'?'Invisible':R.name(clean(v).replace(/\s+\(.*$/,''))||clean(v);
+const definition=v=>R.definitions.byName[canonical(v)]||(canonical(v)==='Invisible'?supplemental:null);
+const lookup=(v,unit=null,detail='')=>{
+ const n=canonical(v),d=definition(n),meta=unit?.statusDurations33628?.[n],sources=Array.isArray(meta?.sources)?meta.sources:[];
+ let legacy='';try{legacy=typeof STATUS_RULES!=='undefined'?STATUS_RULES[n]||'':''}catch(_){}
+ const durations=[...new Set((sources.length?sources:[meta]).map(s=>clean(s?.duration)).filter(Boolean))];
+ if(sources.some(s=>s.firstVisitLocation1061)&&durations.length)durations.push('This location-bound grant also ends when its recipient leaves that Location.');
+ return {name:n,id:d?.['Status ID']||'',type:d?.Type||'Ongoing effect',category:d?.Category||'',effect:R.TEXT[n]||d?.Effect||clean(detail)||legacy||'No authored rule is available for this effect.',duration:d?.Duration||'',removal:d?.Removal||'',stacks:d?.Stacks||'',activeDurations:durations,round:Number(meta?.round)>0?Number(meta.round):null,known:!!d};
+};
+let dialog=null,opener=null,anchor=null;
+function statusAnchor1089(el,name,owner){
+ const surface=el?.closest?.('#phonePartyGrid1074,#phoneEnemies1074,#combatHud32920,#enemyPanel,#heroSummaryStatuses,#partyPanel,#board');
+ const actor=el?.closest?.('.phoneActorWrap1081');
+ return {name,owner,surface:surface?.id||'',hero:actor?.dataset.phoneHeroOwner1081||'',enemy:actor?.querySelector('[data-phone-enemy]')?.dataset.phoneEnemy||''};
+}
+function restoreStatusFocus1089(old,a){
+ const visible=e=>e?.isConnected&&e.getClientRects().length&&getComputedStyle(e).visibility!=='hidden'&&!e.closest('[inert]');
+ if(visible(old)){old.focus({preventScroll:true});return;}
+ if(!a)return;
+ const root=a.surface?by(a.surface):document;if(!root)return;
+ const next=[...root.querySelectorAll('[data-status-info1081],.statusHover,.enemyCondHover')].find(e=>{
+  if(!visible(e)||canonical(e.dataset.statusInfo1081||e.dataset.status||e.dataset.enemyCond||e.textContent)!==a.name||ownerOf(e).owner!==a.owner)return false;
+  const row=e.closest('.phoneActorWrap1081');
+  return (!a.hero||row?.dataset.phoneHeroOwner1081===a.hero)&&(!a.enemy||row?.querySelector('[data-phone-enemy]')?.dataset.phoneEnemy===a.enemy);
+ });
+ next?.focus({preventScroll:true});
+}
+const style=document.createElement('style');style.id='statusInfoStyle1081';
+style.textContent=`
+ #statusInfo1081{box-sizing:border-box;width:min(460px,calc(100% - 24px));max-height:min(80dvh,700px);margin:auto;padding:0;border:1px solid #a08a58;border-radius:12px;background:#172127;color:#eee6d7;font:14px/1.5 system-ui,sans-serif;box-shadow:0 14px 50px #0009;overflow:auto}
+ #statusInfo1081::backdrop{background:#060b10b8}
+ #statusInfo1081 header{display:flex;align-items:flex-start;gap:12px;justify-content:space-between;padding:16px;border-bottom:1px solid #615b49}
+ #statusInfo1081 h2{margin:0;font:700 24px/1.2 Georgia,serif;color:#f4ddb1;overflow-wrap:anywhere}
+ #statusInfo1081 .statusInfoMeta1081{font-size:11px;letter-spacing:.07em;color:#c9baa0;margin-top:4px}
+ #statusInfo1081 .statusInfoOwner1081{font-size:13px;color:#b7c9c5;margin-top:5px}
+ #statusInfo1081 button{min-width:48px;min-height:44px;background:#2b3a41;border:1px solid #77877e;border-radius:7px;color:#f2e9d9;padding:6px 12px;font:600 13px system-ui}
+ #statusInfo1081 .statusInfoBody1081{padding:12px 16px 17px;display:grid;gap:12px}
+ #statusInfo1081 section{display:grid;gap:3px;min-width:0}
+ #statusInfo1081 h3{margin:0;font:600 12px system-ui;color:#dbbf85;text-transform:uppercase;letter-spacing:.04em}
+ #statusInfo1081 p{margin:0;color:#e1e7e4;overflow-wrap:anywhere;white-space:pre-line}
+ .statusHover,.enemyCondHover,[data-status-info1081]{cursor:pointer!important}
+ .statusHover:focus-visible,.enemyCondHover:focus-visible,[data-status-info1081]:focus-visible{outline:2px solid #e4c77c;outline-offset:2px}
+ .statusInfoChips1081{display:flex;flex-wrap:wrap;align-items:center;gap:4px;min-width:0;margin:3px 0}
+ .statusInfoChips1081[hidden]{display:none!important}
+ .statusInfoChips1081 button{font:600 11px/1.3 system-ui!important;min-height:32px;padding:4px 7px;border:1px solid #637c7e;border-radius:7px;background:#203039;color:#c8e0df;white-space:normal;overflow-wrap:anywhere;text-align:center;letter-spacing:0;text-transform:none}
+ .statusInfoChips1081 button[data-status-type="Harmful"]{background:#3c2628;border-color:#986467;color:#f4c4be}
+ .statusInfoChips1081 button[data-status-type="Beneficial"]{background:#243a32;border-color:#638c72;color:#c7efd4}
+ #ascPhone1074 .phoneActorWrap1081{display:flex;flex-direction:column;min-width:0;gap:2px}
+ #ascPhone1074 .phoneActorWrap1081>.phoneHero1074,#ascPhone1074 .phoneActorWrap1081>.phoneEnemy1074{width:100%;flex:1}
+ #ascPhone1074 .statusInfoChips1081{margin:0 0 3px;padding:0 2px}
+ #ascPhone1074 .statusInfoChips1081 button{min-height:44px;min-width:44px;flex:0 1 auto}
+ #combatHud32920 .statusInfoChips1081 button{min-height:25px;font-size:10px!important;padding:3px 5px}
+ `;document.head.appendChild(style);
+function currentGame(){try{return window.__ascGetGame?.()||g}catch(_){return null}}
+function unitName(hero){try{return heroDisplayName(hero)||hero}catch(_){return hero}}
+function ownerOf(el){
+ const h=el.closest('[data-phone-hero-owner1081],[data-status-hero1081]')?.dataset;
+ const hero=h?.phoneHeroOwner1081||h?.statusHero1081;
+ if(hero)return {unit:R.body(currentGame(),hero),owner:unitName(hero)};
+ const row=el.closest('.phoneActorWrap1081,.enemy,.enemy32920');
+ if(row?.enemy1072)return {unit:row.enemy1072,owner:row.enemy1072.name};
+ if(el.closest('#enemyPanel')){try{return {unit:selected,owner:selected?.name}}catch(_){}}
+ if(el.closest('#heroSummaryStatuses')){try{const hero=controlledHero();return {unit:R.body(currentGame(),hero),owner:unitName(hero)}}catch(_){}}
+ if(el.closest('#partyPanel')){try{const parent=el.closest('#partyPanel > div'),heroes=partyHeroes(),hero=heroes[[...by('partyPanel').children].indexOf(parent)];if(hero)return {unit:R.body(currentGame(),hero),owner:unitName(hero)}}catch(_){}}
+ return {unit:null,owner:''};
+}
+function ensureDialog(){
+ if(dialog?.isConnected)return dialog;
+ dialog=document.createElement('dialog');dialog.id='statusInfo1081';dialog.setAttribute('aria-labelledby','statusInfoTitle1081');
+ dialog.innerHTML='<header><div><h2 id="statusInfoTitle1081"></h2><div class="statusInfoMeta1081" id="statusInfoMeta1081"></div><div class="statusInfoOwner1081" id="statusInfoOwner1081"></div></div><button type="button" id="statusInfoClose1081" autofocus>Close</button></header><div class="statusInfoBody1081"></div>';
+ document.body.append(dialog);by('statusInfoClose1081').onclick=()=>dialog.close();
+ dialog.addEventListener('click',e=>{if(e.target===dialog){const r=dialog.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)dialog.close()}});
+ dialog.addEventListener('close',()=>{if(dialog.open)return;const old=opener,a=anchor;opener=null;anchor=null;restoreStatusFocus1089(old,a)});
+ return dialog;
+}
+function open(v,opts={}){
+ const info=lookup(v,opts.unit,opts.detail),d=ensureDialog();
+ if(typeof hideCardTip==='function')hideCardTip();
+ opener=opts.trigger||document.activeElement;anchor=statusAnchor1089(opener,info.name,opts.owner||'');
+ by('statusInfoTitle1081').textContent=info.name;
+ by('statusInfoMeta1081').textContent=[info.id,info.type,info.category].filter(Boolean).join(' · ');
+ by('statusInfoOwner1081').textContent=opts.owner?'Applied to '+opts.owner:'';
+ const parts=[['Effect',info.effect],['Normal duration',info.duration],['Current applied duration',info.activeDurations.join('\n')],['Applied in round',info.round==null?'':String(info.round)],['Removal',info.removal],['Stacks',info.stacks]];
+ d.querySelector('.statusInfoBody1081').replaceChildren(...parts.filter(([,v])=>v).map(([label,value])=>{const section=document.createElement('section'),h=document.createElement('h3'),p=document.createElement('p');h.textContent=label;p.textContent=value;section.append(h,p);return section}));
+ if(!d.open)d.showModal();return info;
+}
+const selector='[data-status-info1081],.statusHover,.enemyCondHover';
+function click(e){
+ const el=e.target?.closest?.(selector);if(!el||el.closest('#statusInfo1081'))return;
+ e.preventDefault();e.stopImmediatePropagation();
+ const ctx=ownerOf(el),n=el.dataset.statusInfo1081||el.dataset.status||el.dataset.enemyCond||el.textContent;
+ open(n,{...ctx,detail:el.dataset.detail||'',trigger:el});
+}
+// Window capture precedes the old mobile tooltip and parent actor-inspection
+// handlers. Opening a rules panel cannot claim a turn, spend AP or inspect a tile.
+window.addEventListener('click',click,true);
+window.addEventListener('keydown',e=>{
+ const el=e.target?.closest?.(selector);
+ if(el&&(e.key==='Enter'||e.key===' '))click(e);
+},true);
+function decorate(root=document){
+ for(const el of root.querySelectorAll('.statusHover,.enemyCondHover')){
+  // Preserve the original map's enemy-to-enemy Tab order. The same status is
+  // keyboard-accessible inside the Enemy details panel and desktop HUD.
+  el.setAttribute('role','button');el.tabIndex=el.closest('.enemy:not(.enemy32920)')?-1:0;
+  el.setAttribute('aria-label','Read status: '+canonical(el.dataset.status||el.dataset.enemyCond||el.textContent));
+  el.setAttribute('aria-haspopup','dialog');
+ }
+}
+function chipHTML(statuses,escape){
+ const names=[...new Set((statuses||[]).map(x=>typeof x==='string'?x:x?.name).filter(Boolean))];
+ return names.length?names.map(v=>{const n=canonical(v),d=definition(n);return '<button type="button" data-status-info1081="'+escape(n)+'" data-status-type="'+escape(d?.Type||'')+'" aria-label="Read status: '+escape(n)+'" aria-haspopup="dialog">'+escape(v)+'</button>'}).join(''):'';
+}
+function desktopChips(){
+ const hud=by('combatHud32920');if(!hud)return;
+ let heroes=[];try{heroes=partyHeroes()}catch(_){}
+ for(const [i,card] of [...hud.querySelectorAll('.hero32920')].entries()){
+  const hero=heroes[i];if(!hero)continue;
+  card.dataset.statusHero1081=hero;let values=[];try{values=heroStatuses(hero)}catch(_){}
+  addRow(card,values);
+ }
+ for(const card of hud.querySelectorAll('.enemy32920'))addRow(card,card.enemy1072?.conditions||[]);
+}
+const escape=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function addRow(card,values){
+ let row=card.querySelector('.statusInfoChips1081');
+ if(!row){row=document.createElement('div');row.className='statusInfoChips1081';row.style.gridColumn='1/-1';card.append(row)}
+ const markup=chipHTML(values,escape);if(row.innerHTML!==markup)row.innerHTML=markup;row.hidden=!markup;
+}
+function sync(){decorate();desktopChips()}
+// The final phone/desktop presentation wrapper calls sync after the HUD has
+// been rebuilt. Running before later render wrappers would decorate stale DOM.
+for(const name of ['wireStatusHovers','wireEnemyConditionHovers']){
+ const old=window[name];if(typeof old==='function')window[name]=function(root=document){const out=old.apply(this,arguments);decorate(root);return out};
+}
+window.ascStatusInfo1081={lookup,open,chipHTML,sync,catalog:()=>catalog.map(x=>({...x})),ready:()=>true};
+if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',sync,{once:true});else sync();
 })();

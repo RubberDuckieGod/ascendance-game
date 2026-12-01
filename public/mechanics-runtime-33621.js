@@ -10,6 +10,35 @@ const owned=(h,id)=>R.owns(G(),h,id),eq=(h,id)=>R.equipped(G(),h,id),S=h=>R.hero
 function fail(message){log(message);return {error:message}}
 function canAct(h){if(boundRoom()&&!roomReady())return false;const gg=G();if(!gg||!partyHeroes().includes(h)||heroDefeated(h)||gg.phase!=='Hero Phase'||!mpCanControl(h))return false;if(remote()){const t=ascRoomTurn33618.state();return t?.turnHero===h&&!t.passed[h]&&!t.resolving}return h===controlledHero()}
 function rpc(type,op,extra={}){const id=`M33621-${Date.now()}-${Math.random().toString(36).slice(2)}`;return new Promise(resolve=>{const timer=setTimeout(()=>{requests.delete(id);resolve({error:'Room command timed out; reconnect to read the authoritative result.'})},8000);requests.set(id,r=>{clearTimeout(timer);resolve(r)});mpSend(type,{id,op,hero:controlledHero(),round:Number(g.round),...extra})})}
+let potionPending1082=false;
+async function useHealingPotion1082(h,key){
+ if(potionPending1082)return fail('Wait for the current potion use to finish.');
+ if(!canAct(h))return fail('Start your own living Hero’s turn before using a Healing Potion.');
+ if(pLoc||pSearch||pEnc)return fail('Resolve the current prompt before using a Healing Potion.');
+ const quote=R.healingPotionOptions1082(G(),h,key);if(quote.error)return fail(quote.error);
+ let target=quote.targets[0];
+ if(quote.targets.length>1){
+  const raw=prompt(quote.name+' — '+(quote.free?'Free consumable':'1 Action')+'\nChoose a Hero:\n'+quote.targets.map((who,i)=>(i+1)+'. '+heroDisplayName(who)+' — '+R.body(G(),who).hp+'/'+heroMaxHp(who)+' HP').join('\n'));
+  if(raw===null)return {cancelled:true};const n=Number(raw);target=Number.isInteger(n)?quote.targets[n-1]:null;if(!target)return {cancelled:true};
+ }
+ potionPending1082=true;
+ try{
+  const out=await command('HEALING_POTION_1082',{itemKey:key,targetHero:target},h);
+  if(!out?.error){await window.ascHealingSummons33627?.resolvePassives(h);if(typeof renderInventory==='function')renderInventory();render()}
+  return out;
+ }finally{potionPending1082=false}
+}
+async function useDamageConsumable1089(h,key,itemId){
+ if(!canAct(h))return fail('Start your own living Hero’s turn before using a Consumable.');
+ if(pLoc||pSearch||pEnc||requests.size)return fail('Resolve the current action before using a Consumable.');
+ const item=lootById(itemId),target=chooseItemEnemy(h,item.name,itemId!=='LT020');
+ if(!target)return {cancelled:true};
+ const enemyId=target.en.roomEnemyId3301;
+ if(!enemyId)return fail('Wait for the room to synchronize this Enemy before using the Consumable.');
+ const result=await command('DAMAGE_CONSUMABLE_1089',{itemKey:key,enemyId},h);
+ if(!result?.error&&typeof renderInventory==='function')renderInventory();
+ return result;
+}
 async function command(op,args={},h=controlledHero()){
  if(boundRoom()&&!roomReady())return fail('Reconnect to the room before using this action.');
  if(op==='MERCHANT_BUY'){const t=remote()?ascRoomTurn33618.state():null;if(!G()||G().phase!=='Hero Phase'||h!==controlledHero()||!partyHeroes().includes(h)||heroDefeated(h)||!mpCanControl(h)||t?.resolving)return fail('A living controlled Hero must be available during Hero Phase to shop.');}else if(!canAct(h))return fail('Start your own living Hero’s turn before using this action.');
@@ -19,7 +48,7 @@ async function command(op,args={},h=controlledHero()){
  if(op==='LOCKPICK'&&R.restriction(R.tile(g,h))?.action!=='interact'){const t=R.tile(g,h);if(pSearch||pEnc||pLoc||t.searchCount>=t.searchLimit||!g.searchDeck.some(c=>valid(c,t)))return fail('No legal Search is available.');}
  const result=R.action(g,h,op,{...args,maxHp:heroMaxHp(h),...(op==='COMMAND_BONE_SERVANT'?{turnHero:h}: {})});if(result.error)return fail(result.error);if(result.draw)drawCardsForHero(h,result.draw);
  if(result.search){const p=heroPos(h),ok=await startFreeLocationSearch(h,p.x,p.y,{source:'Lockpick Set',consumeSearch:true});if(ok===false)return fail('The Search could not start.');}
- if(op!=='SMOKE_BOMB_1061')log(`${heroDisplayName(h)}: ${op==='REST'?`Rest — recovered ${result.heal} Health${result.rations?' using Traveler’s Rations':''}`:op.toLowerCase().replaceAll('_',' ')}.`);render();mpScheduleState();return result;
+ if(op!=='SMOKE_BOMB_1061')log(`${heroDisplayName(h)}: ${op==='HEALING_POTION_1082'?result.message:op==='REST'?`Rest — recovered ${result.heal} Health${result.rations?' using Traveler’s Rations':''}`:op.toLowerCase().replaceAll('_',' ')}.`);render();mpScheduleState();return result;
 }
 function localExtra(h,source){
  if(!canAct(h)||pLoc||pSearch||pEnc)return fail('Only the current living Hero without a pending prompt can start an extra turn.');const extra=g.extraTurns33621??={used:{},active:{}};
@@ -129,7 +158,7 @@ function install(){
  window.craftingMaterialPlan33621=craftPlan;window.consumeCraftingCrystal33621=h=>R.consume(g,h,'LT159');window.heroMayMoveFree33621=freeMoveAllowed;
  window.ascMechanics33621={commandPending:()=>requests.size>0,command,attackMods,afterAttack,freeMoveAllowed,localPendingExtra,truePaths,refreshWorldheart,craftPlan,rapidFire,render:renderControls,rules:R};
  const search0=window.search;window.search=function(){if(R.restriction(R.tile(g,controlledHero())))return fail('Unlock this Location or use a Lockpick Set before Searching.');return search0.apply(this,arguments)};
- const use=window.useConsumable;window.useConsumable=function(h,key){const row=heroInventory(h).find(r=>r.key===key);if(row?.id==='LT015')return command('SMOKE_BOMB_1061',{itemKey:key},h).then(result=>{if(!result?.error)renderInventory();return result});if(row?.id==='LT009')return command('FOCUS_TONIC',{},h).then(async result=>{if(!result?.error)await window.ascHealingSummons33627?.resolvePassives(h);return result});if(row?.id==='LT011')return command('STAMINA_DRAUGHT',{},h);if(row?.id==='LT012')return window.restHero33621(h);if(row?.id==='LT026')return command('LOCKPICK',{},h);return use.apply(this,arguments)};
+ const use=window.useConsumable;window.useConsumable=function(h,key){const row=heroInventory(h).find(r=>r.key===key);if(['LT001','LT002','LT003'].includes(row?.id))return useHealingPotion1082(h,key);if(row?.id==='LT015')return command('SMOKE_BOMB_1061',{itemKey:key},h).then(result=>{if(!result?.error)renderInventory();return result});if(boundRoom()&&['LT016','LT019','LT020'].includes(row?.id))return useDamageConsumable1089(h,key,row.id);if(boundRoom()&&row?.id==='LT027'&&G()?.campaign?.masterworksDowntime1061===true&&['Q002','Q003'].includes(G().campaign.currentQuest))return window.ascUseScoutKit1061(h,key);if(row?.id==='LT009')return command('FOCUS_TONIC',{},h).then(async result=>{if(!result?.error)await window.ascHealingSummons33627?.resolvePassives(h);return result});if(row?.id==='LT011')return command('STAMINA_DRAUGHT',{},h);if(row?.id==='LT012')return window.restHero33621(h);if(row?.id==='LT026')return command('LOCKPICK',{},h);return use.apply(this,arguments)};
  const heal=window.healHeroBy;window.healHeroBy=function(h,n,label){const healer=G()?.equipmentLootActingHero33612||controlledHero();if(n>0&&eq(healer,'EQ068')&&S(healer).stanceEncounter===R.encounter(g)&&S(healer).stance==='Life')n+=2;return heal.call(this,h,n,label)};
  const draw=window.startEncounter;window.startEncounter=function(){if(!remote())R.state(g).encounterSerial=Number(R.state(g).encounterSerial||0)+1;const r=draw.apply(this,arguments);for(const h of partyHeroes())if(eq(h,'EQ068')){delete S(h).stanceEncounter;delete S(h).giftEncounter}return r};
  for(const name of ['attack','playHandCard','playLyraCard','playSeraphineCard','playExtraCard','heroBasicAttackFor']){const old=window[name];if(typeof old!=='function')continue;window[name]=function(){const out=old.apply(this,arguments);if(out&&typeof out.then==='function')return out.then(r=>{if(!remote())localPendingExtra(controlledHero());return r});if(!remote())localPendingExtra(controlledHero());return out}}

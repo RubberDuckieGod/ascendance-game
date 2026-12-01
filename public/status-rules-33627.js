@@ -11,6 +11,7 @@ const TEXT={
  Slowed:'Lose 1 Action during your activation, minimum 1 Action. Enemies have 1 less Movement.'
 };
 const definitions=typeof module==='object'&&module.exports?require('./status-reference-33628.js'):globalThis.ascStatusDefinitions33628;
+const equipmentInstances=()=>typeof module==='object'&&module.exports?require('./equipment-instances-1061.js'):globalThis.ascEquipmentInstances1061;
 for(const row of definitions.rows)if(!['Bleeding','Stunned','Slowed'].includes(row.Name))TEXT[row.Name]=row.Effect;
 const name=c=>{const raw=typeof c==='string'?c:c?.name,n=definitions.byId[raw]?.Name||raw;return n==='Stealthed'?'Stealth':n};
 const conditions=unit=>Array.isArray(unit?.conditions)?unit.conditions:[];
@@ -229,15 +230,33 @@ function heroStart(g,h,options={}){
  const renewal=(g.partyHeroes||[]).includes('Thorne')&&Number(body(g,'Thorne')?.hp)>0&&Number(g.levels?.Thorne||1)>=2&&p&&thorn&&p.x===thorn.x&&p.y===thorn.y&&b?.natureRenewalRound33627!==g.round&&g.heroAbilityRuntime3362?.round?.[stamp]!==g.round;
  if(renewal){opts.regeneratingAmount=2;if(!opts.reduceHealing){const blight=typeof module==='object'&&module.exports?require('./blight-encounter-rules-33624.js'):globalThis.ascBlightEncounterRules33624;if(blight)opts.reduceHealing=n=>blight.reduceHealing(g,h,n)}}
  const out=start(b,opts);
+ if(!out.duplicate&&out.alive&&!out.stunned&&g.campaign?.masterworksDowntime1061===true){
+  const chrono=equipmentInstances()?.startChronoCore?.(g,h,String(opts.token),()=>additionalActions(b,1),opts.room);
+  if(chrono?.actions){
+   const activation=b.statusActivation33627;
+   activation.startActionDelta+=chrono.actions;
+   out.actions=result(b,{...opts,startActionDelta:activation.startActionDelta}).actions;
+   out.events.push({status:'Chrono Core',kind:'additionalActions',amount:chrono.actions});
+  }
+ }
  if(!out.duplicate&&b?.rocketBootsBonus1068?.token!==String(opts.token)){if(b){delete b.rocketBootsBonus1068;delete b.rocketBootsMove1068}}
  if(renewal&&!out.duplicate&&out.events.some(e=>e.status==='Regenerating'&&e.kind==='heal'&&e.amount>0)){
   b.natureRenewalRound33627=g.round;if(!g.heroAbilityRuntime3362||Array.isArray(g.heroAbilityRuntime3362))g.heroAbilityRuntime3362={};if(!g.heroAbilityRuntime3362.round||Array.isArray(g.heroAbilityRuntime3362.round))g.heroAbilityRuntime3362.round={};g.heroAbilityRuntime3362.round[stamp]=g.round;
  }
  return out;
 }
+// Volatile Magic's printed bonus is restricted to the current activation.
+// An unused charge expires without dealing damage.
+function expireVolatile1081(b){
+ if(!b?.volatileAfter)return false;
+ const count=Math.max(1,Math.min(3,Number(b.volatilePendingCount1081)||1));
+ b.nextAttackBonus=Math.max(0,Number(b.nextAttackBonus||0)-3*count);
+ b.volatileAfter=false;delete b.volatilePendingCount1081;return true;
+}
 function heroEnd(g,h,options={}){
  const b=body(g,h),opts=heroOptions(g,h,options),out=end(b,opts),temp=b?.wildGrowthRegenerating33627;if(b&&!out.duplicate){delete b.firstVisitWhetstone1063;delete b.rocketBootsBonus1068;delete b.rocketBootsMove1068}
  expireSmoke(g,h,opts.token);
+ if(h==='Malachar'&&!out.duplicate)expireVolatile1081(b);
  if(!out.duplicate&&temp&&String(temp.appliedToken??'')!==String(opts.token)){remove(b,'Regenerating');out.events.push({status:'Regenerating',kind:'remove',source:'Wild Growth'})}
  return out;
 }
@@ -256,5 +275,5 @@ function attackModifier(unit){return (has(unit,'Berserk')?2:0)+Number(has(unit,'
 function armorValue(unit,base,options={}){let value=Number(base||0)-Number(has(unit,'Vulnerable'))-Number(has(unit,'Cracked Armor'))-Number(has(unit,'Berserk'));if(has(unit,'Corroded'))value=Math.min(value-1,Number(options.printedArmor??unit?.armor??base));return Math.max(0,value)}
 function movementError(unit){if(has(unit,'Frozen')||has(unit,'Restrained'))return 'Frozen or Restrained figures cannot Move.';if(has(unit,'Stunned'))return 'Stunned figures cannot Move.';if(has(unit,'Rooted')||has(unit,'Knocked Down'))return 'Rooted or Knocked Down figures cannot voluntarily Move.';return null}
 function actionError(unit,options={}){if(has(unit,'Stunned'))return 'Stunned figures cannot perform Actions or Reactions.';if(options.duringTurn!==false&&has(unit,'Knocked Down'))return 'Your first Action must be Stand while Knocked Down.';return null}
-return {TEXT,definitions,woundActive,woundPending,woundSetup,woundReconcile,woundPreserve,eclipseCheck,name,conditions,has,remove,body,position,isConcealed,ignoresEngagement,canEnemyTarget,breakConcealment,maxHp,activationToken,smokeTurn,smokeAllowsMove,placeSmoke,expireSmoke,preserveSmoke,isHarmful,application,recordApplication,recordTemporaryApplication,expire,expireRound,withRecovery,recoveryAmount,setRecoveryInterceptor1074,additionalActions,attackModifier,armorValue,attackEffects,killEffects,damage,setDamageInterceptor1074,start,end,heroStart,heroEnd,markHeroDefeated,movementError,actionError};
+return {TEXT,definitions,woundActive,woundPending,woundSetup,woundReconcile,woundPreserve,eclipseCheck,name,conditions,has,remove,body,position,isConcealed,ignoresEngagement,canEnemyTarget,breakConcealment,maxHp,activationToken,smokeTurn,smokeAllowsMove,placeSmoke,expireSmoke,preserveSmoke,isHarmful,application,recordApplication,recordTemporaryApplication,expire,expireRound,withRecovery,recoveryAmount,setRecoveryInterceptor1074,additionalActions,attackModifier,armorValue,attackEffects,killEffects,damage,setDamageInterceptor1074,start,end,heroStart,heroEnd,expireVolatile1081,markHeroDefeated,movementError,actionError};
 });

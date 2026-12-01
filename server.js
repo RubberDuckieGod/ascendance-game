@@ -8,7 +8,24 @@ const {isDeepStrictEqual}=require('node:util');
 const mechanics33621=require('./public/mechanics-rules-33621.js');
 const snares33622=require('./public/snare-rules-33622.js');
 const downtime33622=require('./public/downtime-rules-33622.js');
+const masterworksPreparation1061=require('./public/masterworks-downtime-rules-1061.js');
+const masterworksResearch1061=require('./public/masterworks-research-1061.js');
+const masterworksForge1061=require('./public/masterworks-forge-1061.js');
+const masterworksSalvage1061=require('./public/masterworks-salvage-1061.js');
+const masterworksRemembrance1061=require('./public/masterworks-remembrance-1061.js');
+const masterworksRecon1061=require('./public/masterworks-recon-1061.js');
+const masterworksReconSetup1061=require('./server/masterworks-recon-setup-1061.js');
+const scoutKit1061=require('./server/scout-kit-explore-1061.js');
+const locationView1061=require('./server/masterworks-location-view-1061.js');
+const oldRangerSignal1061=require('./server/old-ranger-signal-1061.js');
+const tomeExplore1061=require('./server/tome-explore-1061.js');
+const compassExplore1061=require('./server/compass-explore-1061.js');
+const commandingView1061=require('./server/commanding-view-1061.js');
+const lyraLocationCards1061=require('./server/lyra-location-cards-1061.js');
+const rowanTrailblazer1061=require('./server/rowan-trailblazer-1061.js');
+const partyStashAllocation1061=require('./public/party-stash-allocation-1061.js');
 const downtimeResources33622=require('./public/downtime-resource-rules-33622.js');
+const equipmentInstances1061=require('./public/equipment-instances-1061.js');
 const partyResources1058=require('./public/party-resources-v1058.js');
 const partyResourceRoom1058=require('./server/party-resource-room-v1058.js');
 const partyResourceSources1058=require('./public/party-resource-sources-v1058.js');
@@ -33,6 +50,12 @@ const worldEventChain33627=require('./public/world-event-chain-rules-33627.js');
 const healingSummons33627=require('./public/healing-summons-rules-33627.js');
 const encounterCompletion33627=require('./server/encounter-completion-rules-33627.js');
 const encounterGold1065=require('./server/encounter-gold-1065.js');
+function closeEncounterWithRewards1090(g,before,options){
+ const active=g.activeEncounter320;
+ const closed=encounterCompletion33627.closeDefeated(g,before,options);
+ if(closed.closed)closed.reward1090=encounterGold1065.settleClosed(g,active,closed);
+ return closed;
+}
 const encounterEffects1070=require('./public/encounter-effects-v1070.js');
 const masterwork1066=require('./public/masterwork-rules-1066.js');
 const hotfix1067=require('./public/hotfix-rules-v1067.js');
@@ -41,6 +64,8 @@ const enemyWorld1074=require('./public/enemy-world-v1074.js');
 const enemyHeroAttack1074=require('./public/enemy-hero-attack-v1074.js');
 const combatResourceRebase1075=require('./server/combat-resource-rebase-v1075.js');
 const partyChat1078=require('./server/party-chat-v1078.js');
+const q001Victory1079=require('./server/q001-victory-v1079.js');
+const searchReward1089=require('./server/search-reward-v1089.js');
 const SERVER_BUILD_33621='3.36.21';
 
 function statusReceiptUpdate33628(unit,change,incoming){
@@ -71,7 +96,13 @@ const server=http.createServer(app);
 const wss=new WebSocketServer({server,path:'/ws'});
 const rooms=new Map();
 const debugEvents=[];
-function debugEvent(kind,detail={}){debugEvents.push({at:new Date().toISOString(),kind,...detail});if(debugEvents.length>500)debugEvents.shift()}
+function debugEvent(kind,detail={}){
+ if(kind==='ROOM_EXPLORATION_COMMAND_3305'&&locationView1061.enabled(gameFromRoom3300(rooms.get(safeRoomName(detail.room))))){
+  const result=detail.result;
+  detail={...detail,result:{changed:!!result?.changed,placed:!!result?.placed,pendingKind:result?.pending?.kind}};
+ }
+ debugEvents.push({at:new Date().toISOString(),kind,...detail});if(debugEvents.length>500)debugEvents.shift();
+}
 app.get('/api/debug/events',(req,res)=>res.json({version:SERVER_BUILD_33621,authority:'room-turn-owner',events:debugEvents.slice(-300)}));
 
 const DATA_DIR=process.env.ASCENDANCE_DATA_DIR || '/var/data/ascendance';
@@ -164,7 +195,7 @@ function loadRoomState(name){
 }
 function saveRoomState(name,state){
  const active=rooms.get(safeRoomName(name));
- if(state?.game)questTransition33626.sealStartingItems(state.game);
+ if(state?.game){delete state.game[locationView1061.key];questTransition33626.sealStartingItems(state.game)}
  if(active&&state?.game===active.latestState?.game){const gg=state.game;const prior=active.goldLedger1067?.scope===hotfix1067.scope(gg)?active.goldLedger1067:gg.goldLedger1067||null;active.goldLedger1067=hotfix1067.ledger(gg,prior,active.goldContext1067||{});delete active.goldContext1067;}
  if(active&&state?.game===active.latestState?.game){
   if(typeof active.adventureStarted==='boolean'){state.adventureStarted32723=active.adventureStarted;state.game.adventureStarted32723=active.adventureStarted}
@@ -194,7 +225,37 @@ function saveRoomState(name,state){
  }catch(e){try{if(fs.existsSync(tmp))fs.unlinkSync(tmp)}catch(_){}console.warn(`[PERSIST] SAVE ${name} -> ERROR: ${e.message}`)}
 }
 function room(name){if(!rooms.has(name))rooms.set(name,{clients:new Set(),latestState:null,host:null,revision:0,turnAuthority3300:null,processedCommands3300:new Map(),combatSeq3301:0,enemySeq3301:0,processedCombat3301:new Map(),enemyTombstones3301:new Set(),heroSeq3303:0,processedHero3303:new Map(),exploreSeq3305:0,processedExplore3305:new Map(),explorePending3305:{},resourceSeq3310:0,processedResource3310:new Map(),phaseSeq3311:0,phaseTxn3320:null,rejoinClaims3321:{},legacyPatchSeq3322:0});return rooms.get(name)}
-function send(ws,obj){if(ws.readyState===1)ws.send(JSON.stringify(obj))}
+function send(ws,obj){
+ if(ws.readyState!==1)return;
+ const room=rooms.get(safeRoomName(obj.room||'')),privatePool=locationView1061.enabled(gameFromRoom3300(room));
+ const owner=obj.from==='SERVER'&&ws.joinReady?ws.role:null;
+ ws.send(JSON.stringify(obj,function(key,value){
+  if(value?.cardReveal1061?.cardId==='H005-013'&&(obj.from!=='SERVER'||!ws.joinReady||value.hero!==ws.role||value.cardRevealClaim1061!==hashRejoin3321(ws.rejoinToken3321)))return undefined;
+  if(key===masterworksRecon1061.key||key===tomeExplore1061.key||key===compassExplore1061.key||key===commandingView1061.key||key===lyraLocationCards1061.caseKey||key===rowanTrailblazer1061.key||key==='cardRevealClaim1061')return undefined;
+  if(value?.kind==='explore'&&value.cardReveal1061?.cardId===oldRangerSignal1061.cardId){
+   if(obj.from!=='SERVER'||!ws.joinReady||value.hero!==ws.role||value.cardRevealClaim1061!==hashRejoin3321(ws.rejoinToken3321)){
+    return {kind:'explore',hero:value.hero,round:value.round};
+   }
+   return {...value,skipped:undefined};
+  }
+  if(privatePool){
+   if(key==='pool'||key==='explorationDiscard3304')return [];
+   if(key==='game'&&value?.campaign)return {...value,[locationView1061.key]:locationView1061.availability(value,room.explorePending3305)};
+   if(key==='firstVisit1061')return locationView1061.firstVisitForOwner(value,owner);
+   if(key==='activationJobs'&&value)return Object.fromEntries(Object.entries(value).map(([token,job])=>[token,{...job,beforeDigest:undefined}]));
+   if(value?.kind==='explore')return owner===value.hero?{...value,skipped:undefined}:{kind:'explore',hero:value.hero,round:value.round};
+  }
+  if(key!==scoutKit1061.privateKey&&key!==tomeExplore1061.privateKey&&key!==compassExplore1061.privateKey&&key!==commandingView1061.privateKey&&key!==lyraLocationCards1061.choiceKey&&key!==lyraLocationCards1061.caseOfferKey&&key!==rowanTrailblazer1061.privateKey)return value;
+  if(key!==scoutKit1061.privateKey&&!['EXPLORATION_STATE','EXPLORATION_COMMAND_ACK','EXPLORATION_COMMAND_REJECTED'].includes(obj.type))return undefined;
+  if(obj.from!=='SERVER'||!ws.joinReady||this.hero!==ws.role||value?.claim!==hashRejoin3321(ws.rejoinToken3321))return undefined;
+  if(key===compassExplore1061.privateKey)return value.replaced?undefined:{token:value.token};
+  if(key===commandingView1061.privateKey)return {token:value.token,count:value.count,card:value.card,stale:value.stale};
+  if(key===rowanTrailblazer1061.privateKey)return {token:value.token,label:value.label,cards:value.cards};
+  if(key===lyraLocationCards1061.choiceKey)return value.resolved?undefined:{token:value.token,kind:value.kind,options:value.options};
+  if(key===lyraLocationCards1061.caseOfferKey)return {token:value.token};
+  return key===scoutKit1061.privateKey?{token:value.token,options:value.options}:{token:value.token,card:value.card};
+ }));
+}
 
 // ===== 3.30.0 ROOM-AUTHORITATIVE TURN ENGINE =====
 // Stage 1 of the room-authority migration: the server owns Hero Actions, Pass state,
@@ -256,7 +317,7 @@ function startHeroTurn33621(r,hero){
  t.actions[hero]=3;setHeroActions3300(g,hero,3);resetHeroTurnFlags33621(g,hero);
  const statusToken=`${g.campaign?.instanceId32537||''}:${g.campaign?.currentQuest||''}:${g.campaign?.day||0}:${g.questTransitionAuthority33626?.epoch||0}:${t.round}:${hero}:${t.startSeqByHero[hero]}`;
  healingSummons33627.expireOnHeroStart?.(g,hero,{token:statusToken});
- const status=statusRules33627.heroStart(g,hero,{token:statusToken,reduceHealing:n=>blightRules33624.reduceHealing(g,hero,n)});
+ const status=statusRules33627.heroStart(g,hero,{token:statusToken,room:true,reduceHealing:n=>blightRules33624.reduceHealing(g,hero,n)});
  setHeroActions3300(g,hero,status.actions);
  enemyWorld1074.heroStart(g,hero,{token:statusToken});
  const canActivate=heroHpRead3303(g,hero)>0&&!statusRules33627.has(statusRules33627.body(g,hero),'Stunned');
@@ -355,6 +416,15 @@ function autoCompleteSpentHero3300(r,settledHero=null){
  const t=ensureTurnAuthority3300(r),g=gameFromRoom3300(r);if(!t||!g||t.phase!=='Hero Phase'||t.resolving||!t.turnHero)return false;
  const h=t.turnHero,roomPending=r.explorePending3305||{};
  if(Number(t.actions?.[h]||0)>0||t.pendingByHero?.[h]||roomPending[h]||resourceRollPending1058(g)||firstVisit1061.blocking(g,h))return false;
+ const liveOwner=[...r.clients].find(peer=>peer.readyState===1&&peer.joinReady&&peer.role===h);
+ if(liveOwner&&tomeExplore1061.holdsLastAction(g,h,t,hashRejoin3321(liveOwner.rejoinToken3321)))return false;
+ if(liveOwner&&rowanTrailblazer1061.holdsLastAction(g,h,t,hashRejoin3321(liveOwner.rejoinToken3321)))return false;
+ if(liveOwner&&Object.values(g.tiles||{}).some(tile=>tile.assessmentReveal1061&&tile.revealingHero33627===h&&tile.revealedRound33627===t.round&&!tile.revealResolved))return false;
+ if(liveOwner&&h==='Lyra'&&lyraLocationCards1061.caseWindow(g,t)?.claim===hashRejoin3321(liveOwner.rejoinToken3321))return false;
+ if(liveOwner&&g.campaign?.masterworksDowntime1061===true&&g.campaign.currentQuest==='Q003'){
+  const view=commandingView1061.active(g,h,t);
+  if(view?.claim===hashRejoin3321(liveOwner.rejoinToken3321)||Object.values(g.tiles||{}).some(tile=>tile.id==='L017'&&tile.revealingHero33627===h&&tile.revealedRound33627===t.round&&!tile.revealResolved))return false;
+ }
  const nightKey=`${h}:EQ044:${mechanics33621.encounter(g)}`;
  if(h!==settledHero&&mechanics33621.equipped(g,h,'EQ044')&&!extraTurnState33621(g).used[nightKey])return false;
  finishHeroStatuses33627(r,h);
@@ -373,8 +443,32 @@ function liveResolver3300(r){
  if(r.host&&live.includes(r.host))return r.host;
  return live[0]||null;
 }
+// Check the authoritative board before any automatic last-Action turn release.
+function settleQ001Victory1079(r,rn){
+ const g=gameFromRoom3300(r),t=ensureTurnAuthority3300(r);
+ if(!r.adventureStarted||!q001Victory1079.active(g)||!t||t.resolving||r.phaseTxn3320||g.phase!=='Hero Phase')return false;
+ if(r.enemyActivation1074||pendingEnemyActivation1074(g)||(enemyStore1074(g).pending||[]).some(e=>e.type==='choice'&&heroHpRead3303(g,e.targetId)>0))return false;
+ if(resourceRollPending1058(g)||Object.values(t.pendingByHero||{}).some(Boolean)||Object.keys(r.explorePending3305||{}).length||party3300(g).some(h=>firstVisit1061.blocking(g,h)||healingSummons33627.hasPending(g,h)))return false;
+ const result=q001Victory1079.settle(g,{actor:party3300(g).includes(t.turnHero)?t.turnHero:undefined});
+ if(result.error){persistLog(`Q001 VICTORY ${rn} settlement deferred: ${result.error}`);return false}
+ if(!result.changed)return false;
+ r.latestState.game=result.game;
+ if(result.receipt){
+  ensureResourceStore3310(r);r.resourceSeq3310++;
+  r.latestState.resourceAuthority3310={version:ROOM_RESOURCE_VERSION_3310,seq:r.resourceSeq3310};result.game.resourceAuthority3310={...r.latestState.resourceAuthority3310};
+  r.combatResourceRebase1075=null;r.goldContext1067={source:'Quest reward',cardId:'Q001',detail:'Room-confirmed Captain victory'};
+  debugEvent('ROOM_QUEST_REWARD_33622',{room:rn,receipt:result.receipt});
+ }
+ r.revision=Number(r.revision||0)+1;
+ saveRoomState(rn,r.latestState);
+ persistLog(`Q001 VICTORY ${rn} captain confirmed; completed=${!!result.receipt} rev=${r.revision}`);
+ for(const peer of r.clients)send(peer,{type:'STATE',room:rn,from:'SERVER',revision:r.revision,data:r.latestState});
+ if(result.receipt){broadcastResources3310(r,rn,{reason:'q001-victory'});broadcastHero3303(r,rn,{reason:'q001-victory'});broadcastTurn3300(r,rn,{reason:'q001-victory'})}
+ return true;
+}
 function maybeRequestRoundResolution3300(r,rn,reason='turn-state',settledHero=null){
  const activeGame1074=gameFromRoom3300(r);if(r.enemyActivation1074||activeGame1074&&(pendingEnemyActivation1074(activeGame1074)||(enemyStore1074(activeGame1074).pending||[]).some(e=>e.type==='choice'&&heroHpRead3303(activeGame1074,e.targetId)>0)))return false;
+ settleQ001Victory1079(r,rn);
  const completed=autoCompleteSpentHero3300(r,settledHero);if(completed){r.revision=Number(r.revision||0)+1;saveRoomState(rn,r.latestState);broadcastHero3303(r,rn,{reason:'hero-activation-ended'});for(const peer of r.clients)send(peer,{type:'STATE',room:rn,from:'SERVER',revision:r.revision,statusOnly33627:true,data:r.latestState});broadcastTurn3300(r,rn,{reason:'hero-actions-spent'})}const t=ensureTurnAuthority3300(r);if(!t||!r.adventureStarted||!allHeroesFinished3300(r))return false;
  const resolver=liveResolver3300(r);if(!resolver)return false;
  t.resolving=true;t.phase='Resolving';t.resolverRole=resolver.role||null;t.resolveToken=crypto.randomBytes(18).toString('hex');t.resolveRequestedAt=Date.now();t.seq++;
@@ -409,6 +503,43 @@ function failedQuestResetResolution3302(state,t,fromRound){
  const q=String(c.currentQuest||''),lastQ=String(last.quest||'');
  return from===roomRound && to===1 && String(g.phase||'')==='Hero Phase' &&
    String(last.outcome||'')==='Failed' && c.downtime===true && !!q && q===lastQ;
+}
+
+function validateMarkedFailedReset1061(before,next){
+ if(!scoutKit1061.enabled(before))return null;
+ const a=before.campaign,b=next.campaign,quest=a.currentQuest,day=a.day;
+ const badIdentity='A failed Quest reset must end the active attempt in the same campaign.';
+ if(a.downtime===true||a.questStatus?.[quest]!=='Available'||a.afterQuestExplore32920?.active===true||
+    b.currentQuest!==quest||b.activeEvent!==a.activeEvent||b.instanceId32537!==a.instanceId32537||
+    b.lastQuestOutcome.day!==day||b.day!==day+1||b.questStatus?.[quest]!=='Available')return badIdentity;
+ const history=a.history||[];
+ if(!Array.isArray(b.history)||b.history.length!==history.length+1||!isDeepStrictEqual(b.history.slice(0,-1),history))return badIdentity;
+ const result=b.history.at(-1);
+ if(!result||result.event!==a.activeEvent||result.quest!==quest||result.outcome!=='Failed'||result.day!==day)return badIdentity;
+ const start=next.tiles?.['0,0'];
+ if(Object.keys(next.tiles||{}).length!==1||start?.id!=='L000'||start.enemies?.length)return 'A failed Quest reset needs its clean authored opening board.';
+ const roster=party3300(before),defeated=hero=>heroDefeated3300(before,hero)||
+  heroDefeated3300(next,hero)&&['Downed','Lost'].includes(b.heroFates?.[hero]?.status);
+ if(roster.length&&roster.every(defeated))return null;
+ const enemies=Object.values(before.tiles||{}).flatMap(tile=>tile.enemies||[]).filter(enemy=>enemy.hp>0).length;
+ if(quest==='Q003'){
+  const tower=Object.entries(before.tiles||{}).find(([,tile])=>tile.id==='L017');
+  if(a.q003?.watchtowerRevealed&&!a.q003.resolved&&tower&&a.q003.emptyRounds===2){
+   const wasGuarded=roster.some(hero=>{
+    const position=statusRules33627.position(before,hero);
+    return !defeated(hero)&&position&&`${position.x},${position.y}`===tower[0];
+   });
+   // Enemy effects and reactions can move a survivor before the World Phase check.
+   if(!wasGuarded||enemies>0)return null;
+  }
+ }else if(quest==='Q002'){
+  const wagons=a.q002?.wagons||[];
+  const lostBoth=wagons.length===2&&wagons.every(wagon=>wagon.destroyed===true);
+  const vulnerable=wagon=>!wagon.rescued&&!wagon.destroyed&&before.tiles?.[`${wagon.x},${wagon.y}`]&&
+   Number.isInteger(wagon.supply)&&wagon.supply>0&&wagon.supply<=enemies;
+  if(a.q002?.caravanRevealed&&!a.q002.resolved&&(lostBoth||wagons.some(vulnerable)))return null;
+ }
+ return 'The active Quest has no matching defeat or objective failure.';
 }
 
 // ===== 3.30.1 ROOM-AUTHORITATIVE SHARED COMBAT LEDGER =====
@@ -596,7 +727,11 @@ function startEnemyActivation1074(r,rn,ws){
  // Read projections lazily initialize legacy stores. Normalize and persist all
  // of them before freezing the job, so later read/rejoin requests are inert.
  ensureHeroStore3303(r);ensureExploreStore3305(r);ensureResourceStore3310(r);combatPublic3301(r);heroPublic3303(r);explorationPublic3305(r);resourcePublic3310(r);phasePublic3311(r);syncCampaignAuthority3321(r,rn,r.latestState);saveRoomState(rn,r.latestState);
- const job={token:crypto.randomBytes(20).toString('hex'),seed:crypto.randomInt(1,0x100000000),beforeDigest:enemyActivationDigest1074(g),enemyId:e.targetUid||e.sourceUid,sourceHash1074:enemyWorld1074.C.source.sha256,resolverRole:ws.role,round:g.round,scope:enemyWorld1074.scope(g),effect:clone3301(e)};r.enemyActivation1074={...job,baselineGame:clone3301(g)};
+ const baselineDigest=enemyActivationDigest1074(g);
+ // The worker echoes the legacy beforeDigest field. The private-state hash
+ // stays in the room, so that echo is an opaque nonce for a hidden deck.
+ const beforeDigest=locationView1061.enabled(g)?crypto.randomBytes(32).toString('hex'):baselineDigest;
+ const job={token:crypto.randomBytes(20).toString('hex'),seed:crypto.randomInt(1,0x100000000),beforeDigest,enemyId:e.targetUid||e.sourceUid,sourceHash1074:enemyWorld1074.C.source.sha256,resolverRole:ws.role,round:g.round,scope:enemyWorld1074.scope(g),effect:clone3301(e)};r.enemyActivation1074={...job,baselineDigest,baselineGame:clone3301(g)};
  send(ws,{type:'ENEMY_ACTIVATION_RESOLVE1074',room:rn,from:'SERVER',data:{...job,state:clone3301(r.latestState)}});return job;
 }
 function enemyChoiceJob1074(r){const t=r.turnAuthority3300;return r.enemyActivation1074?{token:r.enemyActivation1074.token,resolverRole:r.enemyActivation1074.resolverRole}:t?.resolving?{token:t.resolveToken,resolverRole:t.resolverRole}:null}
@@ -1019,7 +1154,8 @@ function writeHeroCardZones3310(g,h,z){
 function resourceSnapshot3310(g){
  if(!g)return null;
  const cards={};for(const h of party3300(g))cards[h]=clone3301(heroCardZones3310(g,h));
- return {abilityCooldowns33621:mechanics33621.cooldownSnapshot(g),mechanics33621:clone3301(g.mechanics33621||{heroes:{}}),extraTurns33621:clone3301(g.extraTurns33621||{used:{},active:{}}),cards,inventory:clone3301(g.inventory||{}),equipped:clone3301(g.equipped||{}),activeMerchant:clone3301(g.activeMerchant||null),partyQuestItems:clone3301(g.partyQuestItems||[]),lootDeck:clone3301(g.lootDeck||[]),lootDiscard:clone3301(g.lootDiscard||[]),equipmentDecks:clone3301(g.equipmentDecks||{}),gold:Number(g.gold||0),goldLedger1067:clone3301(g.goldLedger1067||null),...partyResources1058.snapshot(g),reputation:Number(g.reputation||0),factionReputation:clone3301(g.campaign?.factionReputation3342||{}),xp:clone3301(g.xp||{}),levels:clone3301(g.levels||{}),professions:clone3301(g.professions||g.professionState3250||null),crafting:clone3301(g.crafting||g.craftingState3250||null)};
+ const equipmentSnapshot1061=equipmentInstances1061.snapshot(g);
+ return {abilityCooldowns33621:mechanics33621.cooldownSnapshot(g),mechanics33621:clone3301(g.mechanics33621||{heroes:{}}),extraTurns33621:clone3301(g.extraTurns33621||{used:{},active:{}}),cards,inventory:clone3301(g.inventory||{}),equipped:clone3301(g.equipped||{}),...(equipmentSnapshot1061?{equippedInstances1061:equipmentSnapshot1061}:{}),activeMerchant:clone3301(g.activeMerchant||null),partyQuestItems:clone3301(g.partyQuestItems||[]),lootDeck:clone3301(g.lootDeck||[]),lootDiscard:clone3301(g.lootDiscard||[]),equipmentDecks:clone3301(g.equipmentDecks||{}),gold:Number(g.gold||0),goldLedger1067:clone3301(g.goldLedger1067||null),...partyResources1058.snapshot(g),reputation:Number(g.reputation||0),factionReputation:clone3301(g.campaign?.factionReputation3342||{}),xp:clone3301(g.xp||{}),levels:clone3301(g.levels||{}),professions:clone3301(g.professions||g.professionState3250||null),crafting:clone3301(g.crafting||g.craftingState3250||null)};
 }
 function resourcePublic3310(r){ensureResourceStore3310(r);const x=resourceSnapshot3310(gameFromRoom3300(r));return x?{version:ROOM_RESOURCE_VERSION_3310,seq:r.resourceSeq3310,round:Number(gameFromRoom3300(r)?.round||1),resources:x,locationQuest33627:locationQuest33627.metadata(gameFromRoom3300(r))}:null}
 function validateResources3310(g,res){
@@ -1049,6 +1185,7 @@ function applyResources3310(g,res,actor){
  if(actor&&res.abilityCooldowns33621)mechanics33621.applyCooldowns(g,res.abilityCooldowns33621,actor);
  if(actor&&res.cards?.Aldric)recordEnemyCardRecovery1074(g,heroCardZones3310(g,'Aldric'),res.cards.Aldric);
  for(const h of party3300(g))if(res.cards?.[h])writeHeroCardZones3310(g,h,res.cards[h]);
+ equipmentInstances1061.apply(g,res);
  g.inventory=clone3301(res.inventory||{});g.equipped=clone3301(res.equipped||{});g.partyQuestItems=clone3301(res.partyQuestItems||[]);g.lootDeck=clone3301(res.lootDeck||[]);g.lootDiscard=clone3301(res.lootDiscard||[]);g.equipmentDecks=clone3301(res.equipmentDecks||{});g.gold=Math.max(0,Number(res.gold||0));if(res.supplies!==undefined)g.partySupplies33615=Math.max(0,Number(res.supplies||0));g.reputation=Number(res.reputation||0);g.campaign=g.campaign||{};if(res.factionReputation!==undefined)g.campaign.factionReputation3342=clone3301(res.factionReputation||{});g.xp=clone3301(res.xp||{});g.levels=clone3301(res.levels||{});if(res.professions!==undefined){if(g.professions!==undefined)g.professions=clone3301(res.professions);else if(g.professionState3250!==undefined)g.professionState3250=clone3301(res.professions)}if(res.crafting!==undefined){if(g.crafting!==undefined)g.crafting=clone3301(res.crafting);else if(g.craftingState3250!==undefined)g.craftingState3250=clone3301(res.crafting)}
 }
 function preservePartyResources1058(prior,next){
@@ -1063,7 +1200,16 @@ function rememberResource3310(r,id){ensureResourceStore3310(r);if(id)r.processed
 
 // Downtime choices and their rewards form one durable transaction. Normal Hero turn
 // ownership does not apply between Quests; the connected Hero still owns the choice.
-function downtimePublic33622(r){return {downtime:downtime33622.state(gameFromRoom3300(r)),resource:resourcePublic3310(r)}}
+function downtimePublic33622(r){
+ const game=gameFromRoom3300(r),downtime=downtime33622.state(game);
+ if(game?.campaign?.masterworksDowntime1061===true){
+  downtime.preparation=masterworksPreparation1061.state(game);
+  downtime.knownBlueprints=clone3301(game.campaign.knownBlueprints||[]);
+  downtime.reconnaissance=masterworksRecon1061.publicState(game);
+  downtime.forge=clone3301(game.campaign[masterworksForge1061.field]||null);
+ }
+ return {downtime,resource:resourcePublic3310(r)};
+}
 function mergeCanonicalDowntime33622(r,incoming,{phaseResult=false,freshAttempt=false}={}){
  const current=gameFromRoom3300(r),next=incoming?.game;if(!current||!next)return incoming;
  next.campaign=next.campaign||{};
@@ -1084,6 +1230,26 @@ function mergeCanonicalDowntime33622(r,incoming,{phaseResult=false,freshAttempt=
  for(const field of ['downtimeActivityToken3252','downtimeActivities3252','researchPrep3252']){
   if(Object.prototype.hasOwnProperty.call(current.campaign||{},field))next.campaign[field]=clone3301(current.campaign[field]);else delete next.campaign[field];
  }
+ for(const field of ['masterworksDowntime1061',masterworksPreparation1061.preparationKey,masterworksRecon1061.key,'knownBlueprints']){
+  if(Object.hasOwn(current.campaign||{},field))next.campaign[field]=clone3301(current.campaign[field]);else delete next.campaign[field];
+ }
+ equipmentInstances1061.preserveChronoCore(freshAttempt?null:current,next);
+ if(current.campaign?.masterworksDowntime1061===true){
+  if(Object.hasOwn(current.campaign,'serviceAccess'))next.campaign.serviceAccess=clone3301(current.campaign.serviceAccess);
+  else delete next.campaign.serviceAccess;
+  if(Object.hasOwn(current.campaign,'partyStash1061'))next.campaign.partyStash1061=clone3301(current.campaign.partyStash1061);
+  else delete next.campaign.partyStash1061;
+  masterworksRemembrance1061.preserve(current,next);
+ }
+ masterworksForge1061.preserve(current,next);
+ if(scoutKit1061.enabled(current)&&!freshAttempt&&current.campaign.downtime!==true&&next.campaign.currentQuest===current.campaign.currentQuest){
+  next.explorationDiscard3304=clone3301(current.explorationDiscard3304||[]);
+  if(current[tomeExplore1061.key])next[tomeExplore1061.key]=clone3301(current[tomeExplore1061.key]);else delete next[tomeExplore1061.key];
+  if(current[compassExplore1061.key])next[compassExplore1061.key]=clone3301(current[compassExplore1061.key]);else delete next[compassExplore1061.key];
+  if(current[commandingView1061.key])next[commandingView1061.key]=clone3301(current[commandingView1061.key]);else delete next[commandingView1061.key];
+  if(current[lyraLocationCards1061.caseKey])next[lyraLocationCards1061.caseKey]=clone3301(current[lyraLocationCards1061.caseKey]);else delete next[lyraLocationCards1061.caseKey];
+  if(current[rowanTrailblazer1061.key])next[rowanTrailblazer1061.key]=clone3301(current[rowanTrailblazer1061.key]);else delete next[rowanTrailblazer1061.key];
+ }else {delete next[tomeExplore1061.key];delete next[compassExplore1061.key];delete next[commandingView1061.key];delete next[lyraLocationCards1061.caseKey];delete next[rowanTrailblazer1061.key]}
  if(current.campaign?.downtime===true){
   // Closing Downtime awards each used Profession one Mastery, exactly as the
   // authored start-Quest wrapper does. Recompute from the canonical craft flags.
@@ -1207,14 +1373,26 @@ function commitCompatibilityPatch3322(r,rn,ws,base,proposed){
  locationQuest33627.preserveQ001Objectives(gameFromRoom3300(r),proposed.game);
  hotfix1067.preserveCaravan(gameFromRoom3300(r),proposed.game);
  locationQuest33627.preserveQ002Wagons(gameFromRoom3300(r),proposed.game);
- const currentQ002=gameFromRoom3300(r);
- if(locationQuest33627.q002Active(currentQ002)&&proposed.game.campaign?.lastQuestOutcome?.quest==='Q002'&&proposed.game.campaign.lastQuestOutcome.outcome==='Completed'&&!locationQuest33627.q002Victory(currentQ002))return {ok:false,reason:'Rescue both Wagons through paid Hero Actions before completing Q002.'};
+ const previousGame=gameFromRoom3300(r);
+ if(locationQuest33627.q002Active(previousGame)&&proposed.game.campaign?.lastQuestOutcome?.quest==='Q002'&&proposed.game.campaign.lastQuestOutcome.outcome==='Completed'&&!locationQuest33627.q002Victory(previousGame))return {ok:false,reason:'Rescue both Wagons through paid Hero Actions before completing Q002.'};
  locationQuest33627.preserveQ001WorldPhase(gameFromRoom3300(r),proposed.game);
+ q001Victory1079.preserve(gameFromRoom3300(r),proposed.game);
  const reward=questRewards33622.awardTransition(gameFromRoom3300(r),proposed.game,{actor:ws.role,turnHero:r.turnAuthority3300?.turnHero});
  if(reward.error)return {ok:false,reason:reward.error};
  questRewards33622.preserve(gameFromRoom3300(r),proposed.game);
  if(reward.changed){ensureResourceStore3310(r);r.resourceSeq3310++;r.latestState.resourceAuthority3310={version:ROOM_RESOURCE_VERSION_3310,seq:r.resourceSeq3310};r.latestState.game.resourceAuthority3310={...r.latestState.resourceAuthority3310};debugEvent('ROOM_QUEST_REWARD_33622',{room:rn,receipt:reward.receipt})}
- r.latestState=preserveSnares33622(r,mergeCanonicalDowntime33622(r,mergeCanonicalEnemies3301(r,mergeCanonicalHeroes3303(r,mergeCanonicalExploration3305(r,mergeCanonicalResources3310(r,preserveServerTurnFields3300(r,proposed)))))));
+ const merged=preserveSnares33622(r,mergeCanonicalDowntime33622(r,mergeCanonicalEnemies3301(r,mergeCanonicalHeroes3303(r,mergeCanonicalExploration3305(r,mergeCanonicalResources3310(r,preserveServerTurnFields3300(r,proposed)))))));
+ const previousCampaign=previousGame?.campaign,nextCampaign=merged.game.campaign;
+ if(previousCampaign?.masterworksDowntime1061===true&&!previousCampaign.downtime&&nextCampaign?.downtime===true){
+  const closedVictory=previousCampaign.afterQuestExplore32920?.active===true&&nextCampaign.afterQuestExplore32920?.active!==true&&
+   previousCampaign.lastQuestOutcome?.outcome==='Completed'&&isDeepStrictEqual(previousCampaign.lastQuestOutcome,nextCampaign.lastQuestOutcome)&&
+   isDeepStrictEqual(previousCampaign.history,nextCampaign.history)&&!terminalPromptPending1061(r);
+  if(!closedVictory&&!reward.changed)return {ok:false,reason:'Finish your current Quest and outstanding prompts before proceeding to Downtime.'};
+  const deaths=questTransition33626.settlePermanentDeaths(merged.game);
+  if(deaths.error)return {ok:false,reason:deaths.error};
+  if(deaths.changed){ensureResourceStore3310(r);r.resourceSeq3310++}
+ }
+ r.latestState=merged;
  r.latestState.adventureStarted32723=!!r.adventureStarted;
  r.latestState.heroOwners32724={...(r.heroOwners32724||{})};if(r.latestState.game)r.latestState.game.heroOwners32724={...(r.heroOwners32724||{})};
  r.legacyPatchSeq3322=Number(r.legacyPatchSeq3322||0)+1;r.latestState.legacyPatchAuthority3322={version:LEGACY_PATCH_VERSION_3322,seq:r.legacyPatchSeq3322};if(r.latestState.game)r.latestState.game.legacyPatchAuthority3322={version:LEGACY_PATCH_VERSION_3322,seq:r.legacyPatchSeq3322};
@@ -1227,6 +1405,118 @@ function questTransitionSnapshots33626(r){
  return {state:r.latestState,turn:turnPublic3300(r),heroState:heroPublic3303(r),combat:combatPublic3301(r),exploration:explorationPublic3305(r),resource:resourcePublic3310(r),phase:phasePublic3311(r)};
 }
 function questEpoch33626(r){return Number(gameFromRoom3300(r)?.questTransitionAuthority33626?.epoch||0)}
+function applyReconnaissance1061(before,next){
+ const reserved=masterworksRecon1061.publicState(before);
+ if(!reserved||reserved.quest!==next.campaign.currentQuest){
+  delete next.campaign[masterworksRecon1061.key];
+  return {consumed:false};
+ }
+ const {privateSetup}=before.campaign[masterworksRecon1061.key];
+ if(!privateSetup)return {error:'The room has no verified Reconnaissance setup.'};
+ const authority=masterworksReconSetup1061.build(before,reserved.quest,privateSetup);
+ if(authority.error)return authority;
+ if(!masterworksReconSetup1061.samePool(reserved.quest,next.pool.map(tile=>tile.id)))return {error:'The submitted Quest does not use its authored Location Pool.'};
+ next.tiles=authority.setup.tiles;
+ next.pool=authority.setup.pool;
+ return masterworksRecon1061.consume(before,next,authority);
+}
+function commitReconnaissance1061(r,rn,ws,cmd){
+ const current=gameFromRoom3300(r),hero=String(ws.role||'');
+ if(!current||!r.clients.has(ws)||!r.adventureStarted||current.campaign?.masterworksDowntime1061!==true||!party3300(current).includes(hero)||
+    current.campaign.downtime!==true||r.phaseTxn3320||ensureTurnAuthority3300(r)?.resolving)return {error:'Reconnaissance requires an eligible Hero during Campaign Downtime.'};
+ if(typeof cmd.id!=='string'||!cmd.id||cmd.id.length>200||cmd.questEpoch33626!==questEpoch33626(r))return {error:'The Quest changed. Refresh the current Downtime.'};
+ if(!['INSPECT','CHOOSE'].includes(cmd.op))return {error:'Choose an authorized Reconnaissance operation.'};
+ if(cmd.op==='INSPECT'&&typeof cmd.quest!=='string')return {error:'Choose the next Quest to inspect.'};
+
+ const prior=masterworksRecon1061.publicState(current),next=clone3301(current);
+ const priorRecord=prior&&current.campaign[masterworksRecon1061.key];
+ if(priorRecord&&(priorRecord.hero!==hero||priorRecord.ownerClaim!==hashRejoin3321(ws.rejoinToken3321)))return {error:'No current Reconnaissance offer belongs to this Hero.'};
+ let result;
+ if(cmd.op==='INSPECT'){
+  if(prior&&prior.quest!==cmd.quest)return {error:'Reconnaissance is already reserved for a different Quest.'};
+  const saved=prior?current.campaign[masterworksRecon1061.key].privateSetup:undefined;
+  if(prior&&!saved)return {error:'The room has no verified Reconnaissance setup.'};
+  const authority=masterworksReconSetup1061.build(current,cmd.quest,saved);
+  if(authority.error)return authority;
+  result=masterworksRecon1061.inspect(next,hero,{token:cmd.token,quest:cmd.quest},authority);
+  if(!result.error&&!prior)Object.assign(next.campaign[masterworksRecon1061.key],{
+   privateSetup:authority.privateSetup,ownerClaim:hashRejoin3321(ws.rejoinToken3321),
+  });
+ }else result=masterworksRecon1061.choose(next,hero,{token:cmd.token,order:cmd.order});
+ if(result.error)return result;
+ const changed=cmd.op==='INSPECT'?!prior:!result.duplicate;
+ if(changed){
+  const previousState=r.latestState,revision=r.revision;
+  r.latestState={...previousState,game:next};r.revision++;
+  saveRoomState(rn,r.latestState);
+  if(persistenceEnabled){
+   let stored;
+   try{stored=JSON.parse(fs.readFileSync(roomFile(rn),'utf8')).state?.game?.campaign?.[masterworksRecon1061.key]}catch(_){}
+   if(!isDeepStrictEqual(stored,next.campaign[masterworksRecon1061.key])){
+    r.latestState=previousState;r.revision=revision;
+    return {error:'Reconnaissance could not be saved. Try again.'};
+   }
+  }
+ }
+ return {result,changed};
+}
+function terminalPromptPending1061(r,state=r.latestState){
+ const g=state?.game,p=state?.pending;
+ return !!(p?.pLoc||p?.pSearch||p?.pEnc||resourceRollPending1058(g)||C1058.pending(g)||
+  Object.values(r.explorePending3305||{}).some(Boolean)||party3300(g).some(h=>firstVisit1061.blocking(g,h)||healingSummons33627.hasPending(g,h)||
+   g.mechanics33621?.heroes?.[h]?.rapidPendingId||g.mechanics33621?.heroes?.[h]?.combatPending));
+}
+function closedDefeatedAftermath1061(r,before,state,round){
+ const a=before?.campaign,g=state?.game,b=g?.campaign,quest=a?.currentQuest;
+ const roster=party3300(g),result=a?.lastQuestOutcome;
+ return a?.masterworksDowntime1061===true&&a.downtime!==true&&a.afterQuestExplore32920?.active===true&&
+  a.afterQuestExplore32920.quest===quest&&a.questStatus?.[quest]==='Completed'&&result?.outcome==='Completed'&&result.quest===quest&&
+  b?.downtime===true&&b.currentQuest===quest&&b.activeEvent===a.activeEvent&&b.instanceId32537===a.instanceId32537&&b.day===a.day&&
+  b.afterQuestExplore32920?.active===false&&b.afterQuestExplore32920.quest===quest&&b.afterQuestExploreDismissed32920?.[quest]===true&&
+  isDeepStrictEqual(a.lastQuestOutcome,b.lastQuestOutcome)&&isDeepStrictEqual(a.questStatus,b.questStatus)&&isDeepStrictEqual(a.history,b.history)&&
+  g.phase==='End Phase'&&g.round===round&&roster.length>0&&roster.every(h=>heroState3300(g,h)?.hp===0&&
+   ['Downed','Lost'].includes(b.heroFates?.[h]?.status))&&!terminalPromptPending1061(r,state);
+}
+function commitQuestRetreat1061(r,rn,ws,cmd){
+ const g=gameFromRoom3300(r),c=g?.campaign,actor=String(ws.role||'');
+ const keys=['id','baseRevision','campaignId','event','quest','day','questEpoch33626'];
+ if(!cmd||typeof cmd.id!=='string'||!cmd.id||cmd.id.length>200||Object.keys(cmd).some(key=>!keys.includes(key)))return {error:'Send only the current Quest identity to request Retreat.'};
+ if(!r.adventureStarted||c?.masterworksDowntime1061!==true||!party3300(g).includes(actor)||heroHpRead3303(g,actor)<=0)return {error:'A living Hero in a Masterworks room must request Retreat.'};
+ const event=worldEventChain33627.event(c.activeEvent),quest=c.currentQuest,day=c.day;
+ const spec=event?.quests.find(row=>row.id===quest);
+ if(!spec||!Number.isSafeInteger(day)||day<1||!c.instanceId32537||cmd.campaignId!==c.instanceId32537||
+  cmd.event!==event.id||cmd.quest!==quest||cmd.day!==day||cmd.questEpoch33626!==questEpoch33626(r)||cmd.baseRevision!==r.revision)return {error:'The Quest changed. Refresh the room before retreating.'};
+ const t=ensureTurnAuthority3300(r);
+ if(c.downtime===true||c.afterQuestExplore32920?.active===true||!questTransition33626.available(g,quest))return {error:'Retreat requires a current active Quest attempt.'};
+ if(event.id==='WE004'||/final/i.test(spec.type))return {error:'Retreat is unavailable in this Quest.'};
+ ensureExploreStore3305(r);
+ if(!t||t.phase!=='Hero Phase'||t.resolving||r.phaseTxn3320||r.enemyActivation1074||canonicalChoicePending1074(r)||
+  pendingEnemyActivation1074(g)||terminalPromptPending1061(r))return {error:'Finish the current phase and outstanding prompts before retreating.'};
+
+ const state=clone3301(r.latestState),next=state.game,nc=next.campaign;
+ const outcome={quest,outcome:'Retreated',day};
+ const historyRow={event:event.id,...outcome,at:new Date().toISOString(),heroes32548:party3300(g),
+  kills32548:Object.fromEntries(party3300(g).map(h=>[h,Number(g.heroKills3259?.[h]||0)]))};
+ nc.history??=[];nc.history.push(historyRow);nc.lastQuestOutcome=outcome;nc.downtime=true;
+ nc.questStatus??={};nc.questStatus[quest]='Available';nc.day=event.dayLimit&&day===event.dayLimit?day:day+1;
+ if(quest==='Q001')nc.q001={villagers:4,rescued:0,lost:0,fires:0,lookoutRevealed:false,captainSpawned:false,captainDefeated:false,resolved:false};
+ if(quest==='Q002'){
+  nc.q002={caravanRevealed:false,wagons:[],reinforcementCount:0,captainSpawned:false,captainDefeated:false,manifestClaimed:false,strongboxKeyClaimed:false,strongboxOpened:false,resolved:false};
+  next.partyQuestItems=(next.partyQuestItems||[]).filter(id=>id!=='LT123'&&id!=='LT119');
+ }
+ if(quest==='Q003')nc.q003={watchtowerRevealed:false,spawned:false,beaconLit:false,emptyRounds:0,resolved:false};
+ const deaths=questTransition33626.settlePermanentDeaths(next);if(deaths.error)return deaths;
+ (next.adventureLog??=[]).unshift(`CAMPAIGN DAY ${day}: ${quest} attempt ended — Retreated.`);
+ const baseline={latestState:r.latestState,revision:r.revision,resourceSeq3310:r.resourceSeq3310,heroSeq3303:r.heroSeq3303,goldLedger1067:r.goldLedger1067};
+ ensureResourceStore3310(r);r.resourceSeq3310++;
+ state.resourceAuthority3310={version:ROOM_RESOURCE_VERSION_3310,seq:r.resourceSeq3310};next.resourceAuthority3310={...state.resourceAuthority3310};
+ r.latestState=state;r.revision++;saveRoomState(rn,state);
+ if(persistenceEnabled){
+  let saved=false;try{saved=isDeepStrictEqual(parseSavedRoom3364(roomFile(rn)).state.game.campaign.history.at(-1),historyRow)}catch(_){}
+  if(!saved){Object.assign(r,baseline);return {error:'The Retreat could not be saved. The current Quest remains active.'}}
+ }
+ return {outcome};
+}
 function commitQuestTransition33626(r,rn,ws,cmd){
  const g=gameFromRoom3300(r),id=cmd?.id;
  if(!g||!r.adventureStarted)return {error:'Adventure is not active.'};
@@ -1244,8 +1534,12 @@ function commitQuestTransition33626(r,rn,ws,cmd){
  ensureCombatStore3301(r);ensureHeroStore3303(r);ensureResourceStore3310(r);ensureExploreStore3305(r);ensurePhaseStore3311(r);
  const old={latestState:r.latestState,turnAuthority3300:r.turnAuthority3300,phaseTxn3320:r.phaseTxn3320,explorePending3305:r.explorePending3305,explorePendingHydrated3307:r.explorePendingHydrated3307,snareLocations33622:r.snareLocations33622,heroSeq3303:r.heroSeq3303,combatSeq3301:r.combatSeq3301,resourceSeq3310:r.resourceSeq3310,exploreSeq3305:r.exploreSeq3305,phaseSeq3311:r.phaseSeq3311,legacyPatchSeq3322:r.legacyPatchSeq3322,revision:r.revision};
  const setupPerks=clone3301(prepared.state.game.campaign.repPerks3360),setupShard=clone3301(prepared.state.game.relicShardQuest33612),setupWounds=clone3301(prepared.state.game.campaign.wound1062);
+ const setupStash=clone3301(prepared.state.game.campaign.partyStash1061);
  const state=mergeCanonicalDowntime33622(r,prepared.state),next=state.game;
+ const reconnaissance=applyReconnaissance1061(g,next);if(reconnaissance.error)return reconnaissance;
+ if(!reconnaissance.consumed)resetMarkedLocationPool1061(next);
  next.campaign.repPerks3360=setupPerks;
+ if(setupStash)next.campaign.partyStash1061=setupStash;
  if(setupWounds)next.campaign.wound1062=setupWounds;else delete next.campaign.wound1062;
  statusRules33627.woundReconcile(next);
  if(setupShard)next.relicShardQuest33612=setupShard;else delete next.relicShardQuest33612;
@@ -1337,13 +1631,38 @@ function syncExploreMeta3305(r){
 function explorationPublic3305(r){
  const g=gameFromRoom3300(r);if(!g)return null;ensureExploreStore3305(r);
  const tiles={};for(const [k,t] of Object.entries(g.tiles||{}))tiles[k]=explorationTile3305(t);
- return {version:ROOM_EXPLORATION_VERSION_3305,seq:Number(r.exploreSeq3305||0),round:Number(g.round||1),pool:clone3301(g.pool||[]),searchDeck:clone3301(g.searchDeck||[]),encDeck:clone3301(g.encDeck||[]),encDiscard:clone3301(g.encDiscard||[]),tiles,pendingByHero:clone3301(r.explorePending3305),encounterDeckRepair33624:clone3301(g.encounterDeckRepair33624||null),firstVisit1061:clone3301(g.firstVisit1061||null)};
+ const trail=commandingView1061.active(g,'Rowan',r.turnAuthority3300)?null:rowanTrailblazer1061.offer(g,r.turnAuthority3300,r.explorePending3305);
+ const pool=locationView1061.enabled(g)?{pool:[],[locationView1061.key]:locationView1061.availability(g,r.explorePending3305)}:{pool:clone3301(g.pool||[])};
+ return {version:ROOM_EXPLORATION_VERSION_3305,seq:Number(r.exploreSeq3305||0),round:Number(g.round||1),...pool,searchDeck:clone3301(g.searchDeck||[]),encDeck:clone3301(g.encDeck||[]),encDiscard:clone3301(g.encDiscard||[]),tiles,pendingByHero:clone3301(r.explorePending3305),encounterDeckRepair33624:clone3301(g.encounterDeckRepair33624||null),firstVisit1061:clone3301(g.firstVisit1061||null),...(scoutKit1061.enabled(g)?{tomeOffers1061:tomeExplore1061.offers(g,r.turnAuthority3300,r.explorePending3305).filter(offer=>!commandingView1061.active(g,offer.hero,r.turnAuthority3300)&&(!trail||offer.hero!=='Rowan')),rowanTrailblazer:trail,commandingViewOffers1061:commandingView1061.offers(g,r.turnAuthority3300,r.explorePending3305),lyraCaseOffer1061:commandingView1061.active(g,'Lyra',r.turnAuthority3300)?null:lyraLocationCards1061.caseOffer(g,r.turnAuthority3300,r.explorePending3305)}:{})};
 }
 function broadcastExploration3305(r,rn,extra={}){const data=explorationPublic3305(r);if(!data)return;for(const peer of r.clients)send(peer,{type:'EXPLORATION_STATE',room:rn,from:'SERVER',data:{...data,...extra}})}
 function pruneExploreCommands3305(r){ensureExploreStore3305(r);while(r.processedExplore3305.size>2000){const k=r.processedExplore3305.keys().next().value;r.processedExplore3305.delete(k)}}
 function rememberExploreCommand3305(r,id){if(!id)return;ensureExploreStore3305(r);r.processedExplore3305.set(id,true);pruneExploreCommands3305(r)}
 function bumpExplore3305(r){ensureExploreStore3305(r);r.exploreSeq3305=Number(r.exploreSeq3305||0)+1;syncExploreMeta3305(r)}
 function shuffle3305(a){return shuffleCopy(a)}
+function retireVerifiedExplore3305(r,hero){
+ const pending=r.explorePending3305?.[hero];
+ if(pending?.kind!==scoutKit1061.kind&&!pending?.scoutKit1061&&!pending?.verifiedExplore1061)return;
+ const game=gameFromRoom3300(r);
+ if(lyraLocationCards1061.abandon(game,pending)){
+  ensureResourceStore3310(r);r.resourceSeq3310++;
+  r.latestState.resourceAuthority3310={version:ROOM_RESOURCE_VERSION_3310,seq:r.resourceSeq3310};
+  game.resourceAuthority3310={...r.latestState.resourceAuthority3310};
+ }
+ if(pending.kind==='explore')game.pool=shuffle3305([...(game.pool||[]),pending.tile,...(pending.skipped||[])]);
+ delete r.explorePending3305[hero];bumpExplore3305(r);
+}
+function removeSubmittedLocationPrompts3305(state){
+ const pending=state?.explorationAuthority3305?.pendingByHero;
+ const verifiedRoom=scoutKit1061.enabled(state?.game);
+ for(const [hero,prompt] of Object.entries(pending||{})){
+  if((verifiedRoom&&prompt?.kind==='explore')||prompt?.kind===scoutKit1061.kind||prompt?.scoutKit1061||prompt?.verifiedExplore1061||prompt?.[compassExplore1061.privateKey]||prompt?.cardRevealClaim1061)delete pending[hero];
+ }
+}
+function drawResult3305(pending){
+ const data=clone3301(pending);delete data[compassExplore1061.privateKey];delete data[lyraLocationCards1061.choiceKey];delete data.cardRevealClaim1061;
+ return {changed:true,pending:data};
+}
 function mergeCanonicalExploration3305(r,incoming){
  if(!incoming?.game||!r?.latestState?.game)return incoming;ensureExploreStore3305(r);
  const c=r.latestState.game,ig=incoming.game;
@@ -1354,15 +1673,39 @@ function mergeCanonicalExploration3305(r,incoming){
  for(const k of Object.keys(ig.tiles))if(!Object.prototype.hasOwnProperty.call(c.tiles||{},k))delete ig.tiles[k];
  for(const [k,ct] of Object.entries(c.tiles||{})){
    if(!ig.tiles[k])ig.tiles[k]=clone3301(ct);else for(const f of structural)if(Object.prototype.hasOwnProperty.call(ct,f))ig.tiles[k][f]=clone3301(ct[f]);
+   if(ct.assessmentReveal1061)ig.tiles[k].assessmentReveal1061=true;else delete ig.tiles[k].assessmentReveal1061;
    for(const f of ['blightPatches33624','blightHealingSuppressedRound33624'])if(Object.prototype.hasOwnProperty.call(ct,f))ig.tiles[k][f]=clone3301(ct[f]);else delete ig.tiles[k][f];
  }
  incoming.explorationAuthority3305=clone3301(r.latestState.explorationAuthority3305||{version:ROOM_EXPLORATION_VERSION_3305,seq:r.exploreSeq3305,pendingByHero:r.explorePending3305});
  ig.explorationAuthority3305={version:ROOM_EXPLORATION_VERSION_3305,seq:Number(r.exploreSeq3305||0)};
  return incoming;
 }
+function preserveMarkedLocationPool3305(current,next){
+ if(!scoutKit1061.enabled(current)||!next)return;
+ // Phase workers can resolve the board with a projected Location Deck.
+ next.pool=clone3301(current.pool||[]);
+ next.explorationDiscard3304=clone3301(current.explorationDiscard3304||[]);
+}
+function resetMarkedLocationPool1061(game,authority=game){
+ if(!scoutKit1061.enabled(authority))return;
+ game.pool=masterworksReconSetup1061.freshPool(authority.campaign.currentQuest);
+ game.explorationDiscard3304=[];
+}
 function firstNValidPool3305(g,valid,n=2){const out=[];for(const t of (g.pool||[])){if(valid.has(exploreCardKey3305(t))){out.push(t);if(out.length>=n)break}}return out}
-function drawLocation3305(r,hero,cmd){
+function drawLocation3305(r,hero,cmd,claim){
  const g=gameFromRoom3300(r);ensureExploreStore3305(r);if(r.explorePending3305[hero])return {error:'This Hero already has a room-owned prompt pending.'};
+ if(scoutKit1061.enabled(g)){
+  const turn=r.turnAuthority3300,origin=heroPosRead3303(g,hero),error=scoutKit1061.eligibility(g,hero,turn,origin);
+  if(g.campaign.downtime||error)return {error:error||'Explore during the active Quest.'};
+  const index=(g.pool||[]).findIndex(tile=>scoutKit1061.legalPlacements(g,tile,origin).length>0);
+  if(index<0)return {noLegal:true};
+  const skipped=g.pool.splice(0,index),tile=g.pool.shift();
+  statusRules33627.body(g,hero).difficultPrepared=false;
+  const pending={kind:'explore',hero,round:turn.round,tile,skipped,origin,label:'EXPLORE',verifiedExplore1061:true};
+  compassExplore1061.offer(g,pending,hero,turn,claim);
+  r.explorePending3305[hero]=pending;
+  return drawResult3305(pending);
+ }
  const valid=new Set((Array.isArray(cmd.validTileIds)?cmd.validTileIds:[]).map(String));if(!valid.size)return {error:'No legal Location IDs were supplied.'};
  const preferred=String(cmd.preferredTileId||''),firstTwo=firstNValidPool3305(g,valid,2),preferredOkay=preferred&&firstTwo.some(t=>exploreCardKey3305(t)===preferred);
  let chosen=null,skipped=[];
@@ -1376,31 +1719,73 @@ function drawLocation3305(r,hero,cmd){
 }
 function replaceLocation3305(r,hero,cmd){
  const g=gameFromRoom3300(r),p=r.explorePending3305?.[hero];if(!p||p.kind!=='explore')return {error:'No room-owned Explore draw is pending.'};
+ if(scoutKit1061.enabled(g))return {error:'Use the verified Explorer’s Compass choice to replace this draw.'};
  const id=String(cmd.tileId||''),i=(g.pool||[]).findIndex(t=>exploreCardKey3305(t)===id);if(i<0||locationQuest33627.locationInPlay(g,g.pool[i]))return {error:'Replacement Location is not available in the room pool.'};
  const next=g.pool.splice(i,1)[0],old=p.tile;
  if(cmd.discardOld===true){g.explorationDiscard3304=Array.isArray(g.explorationDiscard3304)?g.explorationDiscard3304:[];g.explorationDiscard3304.push(clone3301(old))}else g.pool.unshift(clone3301(old));
  p.tile=clone3301(next);p.replaced=true;return {changed:true,pending:clone3301(p)};
 }
-function placeLocation3305(r,hero,cmd,direct=false){
+const paidCardReveals3305={
+ EXPLORE_BATTLEFIELD_ASSESSMENT_1061:{hero:'Aldric',id:'H001-017',name:'Battlefield Assessment'},
+ EXPLORE_ROWAN_SCOUT_AHEAD_1061:{hero:'Rowan',id:'H005-013',name:'Scout Ahead'},
+};
+function paidCardReveal3305(r,hero,cmd,claim,card){
+ const g=gameFromRoom3300(r),turn=r.turnAuthority3300,body=statusRules33627.body(g,hero);
+ const {hero:owner,id:cardId,name}=card;
+ if(!scoutKit1061.enabled(g)||g.campaign.downtime||hero!==owner)return {error:`${name} requires ${owner} in this Masterworks Quest.`};
+ if(turn.pendingByHero?.[hero]||r.explorePending3305?.[hero])return {error:'Resolve the current effect before revealing another Location.'};
+ const issue=statusRules33627.actionError(body);
+ if(issue)return {error:issue};
+ if(Number(turn.actions[hero]||0)-Number(body.attackOnlyActions||0)<1)return {error:`${name} requires 1 general Action.`};
+ const zones=heroCardZones3310(g,hero),cardIndex=zones.hand.findIndex(copy=>copy.id===cardId&&copy.uid===cmd.cardUid);
+ if(typeof cmd.cardUid!=='string'||!cmd.cardUid||cardIndex<0)return {error:`Choose ${name} from ${owner}’s current hand.`};
+ const origin=heroPosRead3303(g,hero),locationIndex=(g.pool||[]).findIndex(tile=>scoutKit1061.legalPlacements(g,tile,origin).length>0);
+ if(locationIndex<0)return {error:`No unrevealed Location can connect to ${owner}’s Location.`};
+ const skipped=g.pool.splice(0,locationIndex),tile=g.pool.shift();
+ zones.discard.push(zones.hand.splice(cardIndex,1)[0]);writeHeroCardZones3310(g,hero,zones);
+ body.difficultPrepared=false;
+ if(hero==='Aldric'){g.leylineDiscount32517=false;g.nextCardDiscount=0}
+ const pending={kind:'explore',hero,round:turn.round,tile,skipped,origin,label:name,verifiedExplore1061:true,
+  cardReveal1061:{cardId,cardUid:cmd.cardUid,commandId:cmd.id},cardRevealClaim1061:claim};
+ r.explorePending3305[hero]=pending;
+ // Scout Ahead's pending card is delivered by the owner-projected exploration ledger.
+ if(hero==='Rowan')return {changed:true,resourceChanged:true,pending:{kind:pending.kind,hero}};
+ return {...drawResult3305(pending),resourceChanged:true};
+}
+function placeLocation3305(r,hero,cmd,direct=false,claim){
  const g=gameFromRoom3300(r);let p=r.explorePending3305?.[hero],tile=null,skipped=[],poolIndex=-1;
+ const verifiedRoom=scoutKit1061.enabled(g);
+ const rangerSignal=p?.cardReveal1061?.cardId===oldRangerSignal1061.cardId;
+ if(rangerSignal&&p.cardRevealClaim1061!==claim)return {error:'This Old Ranger Signal Reveal belongs to the searching Hero.'};
+ if(p?.[lyraLocationCards1061.choiceKey]&&!p[lyraLocationCards1061.choiceKey].resolved)return {error:'Finish the choices on Lyra’s Hero card before placing the Location.'};
  const x=Math.trunc(Number(cmd.x)),y=Math.trunc(Number(cmd.y));if(!Number.isFinite(x)||!Number.isFinite(y))return {error:'Invalid placement coordinates.'};
  const k=`${x},${y}`;
- if(!direct){if(!p||p.kind!=='explore')return {error:'No room-owned Explore draw is pending.'};if(String(cmd.tileId||'')!==exploreCardKey3305(p.tile))return {error:'Placement tile does not match the room draw.'};tile=clone3301(p.tile);skipped=clone3301(p.skipped||[])}
+ if(!direct&&p?.cardReveal1061?.cardId==='H005-013'&&p.cardRevealClaim1061!==claim)return {error:'Reconnect from the device that played Scout Ahead.'};
+ if(!direct){if(p?.kind!=='explore'||(verifiedRoom&&!p.verifiedExplore1061))return {error:'No room-owned Explore draw is pending.'};if(String(cmd.tileId||'')!==exploreCardKey3305(p.tile))return {error:'Placement tile does not match the room draw.'};tile=clone3301(p.tile);skipped=clone3301(p.skipped||[])}
  else{
    const id=String(cmd.tileId||'');poolIndex=(g.pool||[]).findIndex(t=>exploreCardKey3305(t)===id);if(poolIndex<0)return {error:'That Location is not available in the room pool.'};tile=clone3301(g.pool[poolIndex]);
  }
  // Validate identity and destination BEFORE removing any cards. Rejected
  // direct placements cannot consume the deck or overwrite a revealed Location.
  const issue=locationQuest33627.placementIssue(g,tile,k);if(issue)return {error:issue};
+ const legalExplore=!direct&&verifiedRoom&&scoutKit1061.legalPlacements(g,tile,heroPosRead3303(g,hero)).some(placement=>
+  placement.x===x&&placement.y===y&&Object.entries(placement.edges).every(([edge,open])=>Boolean(cmd.edges?.[edge])===Boolean(open)));
+ if(!direct&&(p?.scoutKit1061||p?.verifiedExplore1061)&&!legalExplore)return {error:'Choose a legal placement for the drawn Location.'};
  if(direct){
    g.pool.splice(poolIndex,1);
    const skipIds=new Set((Array.isArray(cmd.skippedIds)?cmd.skippedIds:[]).map(String));if(skipIds.size){const keep=[];for(const t of g.pool){if(skipIds.has(exploreCardKey3305(t)))skipped.push(t);else keep.push(t)}g.pool=keep}
  }
  tile.edges=clone3301(cmd.edges||tile.edges||{});tile.enemies=Array.isArray(tile.enemies)?tile.enemies:[];tile.revealingHero33627=hero;tile.revealedRound33627=Number(g.round||1);tile.revealResolved=false;delete tile.firstReveal33627;g.tiles=g.tiles||{};g.tiles[k]=tile;
+ if(p?.cardReveal1061)tile.assessmentReveal1061=true;
+ lyraLocationCards1061.noteCase(g,r.turnAuthority3300,p,k);
  // Placement commits the mandatory Reveal grants in the revealing activation.
  const inspiredReveal=locationQuest33627.grantRevealInspired(g,hero,tile.id);
  const heroChanged=inspiredReveal||locationQuest33627.grantRevealArmor(g,hero,tile.id);
- g.pool=shuffle3305([...(g.pool||[]),...skipped]);delete r.explorePending3305[hero];locationQuest33627.repairLocationPool(g,{pendingByHero:r.explorePending3305});const caravan=hotfix1067.caravan(g,k,party3300(g).length);if(caravan.changed)ensureEnemyIds3301(g,r);return {changed:true,placed:{tileKey:k,tile:explorationTile3305(tile)},...(heroChanged?{heroChanged}:{}),...(inspiredReveal?{inspiredReveal}:{}),...(caravan.changed||inspiredReveal?{fullStateChanged:true}:{}),...(caravan.changed?{combatChanged:true}:{})};
+ g.pool=shuffle3305([...(g.pool||[]),...skipped]);delete r.explorePending3305[hero];locationQuest33627.repairLocationPool(g,{pendingByHero:r.explorePending3305});
+ if(legalExplore&&!p?.cardReveal1061)tomeExplore1061.note(g,hero,r.turnAuthority3300,k,claim);
+ if(legalExplore)rowanTrailblazer1061.note(g,hero,r.turnAuthority3300,k,claim);
+ const lootBefore=g.lootDeck?.length,signalReward=rangerSignal?oldRangerSignal1061.reward(g,hero,tile,Math.random):null;
+ const caravan=hotfix1067.caravan(g,k,party3300(g).length);if(caravan.changed)ensureEnemyIds3301(g,r);return {changed:true,placed:{tileKey:k,tile:explorationTile3305(tile)},...(heroChanged?{heroChanged}:{}),...(inspiredReveal?{inspiredReveal}:{}),...(signalReward?{oldRangerReward1061:signalReward}:{}),...(lootBefore!==g.lootDeck?.length?{resourceChanged:true}:{}),...(caravan.changed||inspiredReveal||signalReward?{fullStateChanged:true}:{}),...(caravan.changed?{combatChanged:true}:{})};
 }
 function reorderPool3305(r,cmd){
  const g=gameFromRoom3300(r),ids=(Array.isArray(cmd.order)?cmd.order:[]).map(String),pool=g.pool||[];if(ids.length!==pool.length)return {error:'Pool reorder length mismatch.'};
@@ -1418,13 +1803,26 @@ function drawSearch3305(r,hero,cmd){
  const g=gameFromRoom3300(r);if(r.explorePending3305?.[hero])return {error:'This Hero already has a room-owned prompt pending.'};
  const tileKey=String(cmd.tileKey||''),tile=g.tiles?.[tileKey];if(!tile)return {error:'Search Location is not revealed in the room.'};
  if(mechanics33621.restriction(tile))return {error:'Unlock this Location before Searching.'};
- const consumeSearch=cmd.consumeSearch!==false,searchCount=Math.max(0,Number(tile.searchCount||0)),searchLimit=Math.max(0,Number(tile.searchLimit||0));
+ const verified=scoutKit1061.enabled(g),paid=cmd.free!==true;
+ if(verified&&paid){
+  const eligibility=scoutKit1061.eligibility(g,hero,r.turnAuthority3300,heroPosRead3303(g,hero));
+  if(eligibility)return {error:'Searching requires an unengaged Hero and 1 general Action.'};
+  const origin=heroPosRead3303(g,hero);
+  if(tileKey!==`${origin.x},${origin.y}`)return {error:'Search your Hero’s current Location.'};
+ }
+ const consumeSearch=verified&&paid||cmd.consumeSearch!==false,searchCount=Math.max(0,Number(tile.searchCount||0)),searchLimit=Math.max(0,Number(tile.searchLimit||0));
  if(consumeSearch&&searchCount>=searchLimit)return {error:`${tile.name||'This Location'} has already reached its Search limit (${searchCount}/${searchLimit}).`};
  if(!(g.searchDeck||[]).length&&g.partySearchDiscard1058?.length){g.searchDeck=shuffle3305(g.partySearchDiscard1058);g.partySearchDiscard1058=[];}
  const eligible=new Set((Array.isArray(cmd.eligibleCardIds)?cmd.eligibleCardIds:[]).map(String)),skipped=[];let card=null;
- while((g.searchDeck||[]).length){const c=g.searchDeck.shift();if(eligible.has(exploreCardKey3305(c))){card=c;break}skipped.push(c)}
+ while((g.searchDeck||[]).length){
+  const c=g.searchDeck.shift(),id=exploreCardKey3305(c);
+  const matches=verified&&paid&&(Array.isArray(c.elig)||id===oldRangerSignal1061.cardId)
+   ?oldRangerSignal1061.eligibleSearchCard(c,tile)
+   :eligible.has(id)&&!(verified&&id===oldRangerSignal1061.cardId);
+  if(matches){card=c;break}skipped.push(c);
+ }
  if(!card){g.searchDeck=shuffle3305([...skipped,...(g.searchDeck||[])]);return {changed:true,noEligible:true}}
- const pending={kind:'search',hero,round:Number(g.round||1),tileKey,card:clone3301(card),skipped:clone3301(skipped),free:!!cmd.free,consumeSearch,source:String(cmd.source||'Search')};r.explorePending3305[hero]=pending;return {changed:true,pending:clone3301(pending)};
+ const pending={kind:'search',hero,round:Number(g.round||1),tileKey,card:clone3301(card),skipped:clone3301(skipped),free:!paid,consumeSearch,source:String(cmd.source||'Search')};r.explorePending3305[hero]=pending;return {changed:true,pending:clone3301(pending)};
 }
 // Quest Evidence is awarded by completed Search, never by a client-supplied resource total.
 function awardSearchEvidence1058(g,p,cancel){
@@ -1432,16 +1830,26 @@ function awardSearchEvidence1058(g,p,cancel){
  partyResourceSources1058.migrate(g);
  return partyResourceSources1058.search(g,g.tiles?.[p.tileKey]);
 }
-function finishSearch3305(r,hero,cancel=false){
+function finishSearch3305(r,hero,cancel=false,choice1089,claim){
  const g=gameFromRoom3300(r),p=r.explorePending3305?.[hero];if(!p||p.kind!=='search')return {error:'No room-owned Search is pending.'};
+ const plan1089=cancel?null:searchReward1089.plan(g,p,choice1089);
+ if(plan1089?.error)return plan1089;
  const special=C1058.settleSearch(g,p,cancel,shuffle3305)||C1058.settleDirect(g,p,cancel,shuffle3305);if(special?.error)return special;if(special?.pending){r.explorePending3305[hero]=special.pending;return {...special,resourceChanged:true};}
  if(!cancel&&p.consumeSearch!==false){const t=g.tiles?.[p.tileKey];if(t)t.searchCount=Math.min(Number(t.searchLimit??999),Number(t.searchCount||0)+1)}
  const merchant=!cancel&&merchantTerrain33627.searchOffer(g,p);
  if(!special)g.searchDeck=shuffle3305([...(g.searchDeck||[]),...(p.skipped||[]),p.card]);
  const beforeEvidence1058=partyResources1058.balances(g).evidence,evidence1058=awardSearchEvidence1058(g,p,cancel),suspicion1058=C1058.evidenceGain(g,beforeEvidence1058,'search');
  const killer1058=partyResourceSources1058.exposeKiller(g);if(killer1058)ensureEnemyIds3301(g,r);
+ const reward1089=plan1089?searchReward1089.apply(g,p,plan1089,{random:Math.random}):null;
+ if(reward1089?.gold)r.goldContext1067={source:'Search reward',hero,cardId:p.card.id,detail:p.card.name};
  delete r.explorePending3305[hero];
- return {changed:true,cancelled:cancel,...(special||suspicion1058.changed?{resourceChanged:true,fullStateChanged:true}:{}),...(merchant?{resourceChanged:true,fullStateChanged:true}:{}),...(evidence1058?.granted?{resourceChanged:true,evidenceGranted1058:evidence1058.granted}:{}),...(killer1058?{combatChanged:true,fullStateChanged:true}:{})};
+ let signalResult;
+ if(!cancel&&p.card.id===oldRangerSignal1061.cardId&&scoutKit1061.enabled(g)){
+  const placement=oldRangerSignal1061.reserve(g,hero,r.turnAuthority3300,heroPosRead3303(g,hero),claim,shuffle3305);
+  if(placement)r.explorePending3305[hero]=placement;
+  signalResult={placement:!!placement};
+ }
+ return {changed:true,cancelled:cancel,...(signalResult?{oldRangerSignal1061:signalResult}:{}),...(reward1089?{searchReward1089:reward1089,resourceChanged:true,fullStateChanged:true}:{}),...(special||suspicion1058.changed?{resourceChanged:true,fullStateChanged:true}:{}),...(merchant?{resourceChanged:true,fullStateChanged:true}:{}),...(evidence1058?.granted?{resourceChanged:true,evidenceGranted1058:evidence1058.granted}:{}),...(killer1058?{combatChanged:true,fullStateChanged:true}:{})};
 }
 function parseFixedSeverity3305(v){if(v===null||v===undefined||v==='')return null;const m=String(v).match(/\d+/);return m?Math.max(1,Number(m[0])):null}
 function drawEncounter3305(r,hero,cmd){
@@ -1472,17 +1880,26 @@ function finishEncounter3305(r,hero,cmd={}){
  let g=gameFromRoom3300(r);const p=r.explorePending3305?.[hero];if(!p||p.kind!=='encounter')return {error:'No room-owned Encounter is pending.'};
  if(p.card?.id==='EN028'){const choice=hotfix1067.hiddenTrail(g,Number(p.severity),cmd.hiddenTrail1067);if(choice.error)return choice;g.encDiscard??=[];g.encDiscard.push(clone3301(p.card));if(p.firstVisitTileKey&&g.tiles?.[p.firstVisitTileKey])g.tiles[p.firstVisitTileKey].visited=true;delete r.explorePending3305[hero];return {changed:true,firstVisitTileKey:p.firstVisitTileKey||null,hiddenTrail1067:choice};}
  if(p.truePaths33621&&p.truePaths33621.chosen===null)return {error:'Choose which True Paths roll to keep first.'};
+ const severity=Number(p.severity);
+ const rootwarden=p.card?.id==='EN067';
+ const top=rootwarden?(severity<=2?2:severity<=4&&cmd.resourceChoice1058?.kind==='inspect'?3:0):0;
+ if(rootwarden&&severity<=4&&cmd.encounterSerial33621!==undefined&&Number(cmd.encounterSerial33621)!==Number(p.encounterSerial33621))return {error:'The pending Rootwarden Patrol changed. Review it again.'};
+ const inspection=top?{inspectedLocations1061:(g.pool||[]).slice(0,top).map(({id,name})=>({id,name}))}:{};
  if(encounterEffects1070.supports(p)){
   if(cmd.encounterSerial33621!==undefined&&Number(cmd.encounterSerial33621)!==Number(p.encounterSerial33621))return {error:'The pending Encounter changed. Review it again.'};
-  const out=encounterEffects1070.resolve(g,p,cmd.encounterChoices1070||{},{makeEnemy:encounterEnemy1070,random:()=>crypto.randomInt(0,0x100000000)/0x100000000});
+  const out=encounterEffects1070.resolve(g,p,cmd.encounterChoices1070||{},{makeEnemy:encounterEnemy1070,random:()=>crypto.randomInt(0,0x100000000)/0x100000000,privateLocationInspection:top>0});
   if(out.error||out.choice)return {error:out.error||'Choose '+out.choice.label+' before resolving.'};
   const oldGold=Number(g.gold||0);g=out.game;r.latestState.game=g;
   if(Number(g.gold||0)!==oldGold)r.goldContext1067={source:'Encounter reward / cost',hero,cardId:p.card.id,detail:p.card.name};
   delete r.explorePending3305[hero];if(out.result.combatChanged)ensureEnemyIds3301(g,r);
-  return out.result;
+  return {...out.result,...inspection};
  }
  if(C1058.special(p)){
-  const trial=clone3301(g),out=C1058.resolveSpecial(trial,p,cmd.resourceChoice1058,hero,{makeEnemy:resourceEnemy1058});if(out.error)return out;r.latestState.game=trial;delete r.explorePending3305[hero];if(out.combatChanged)ensureEnemyIds3301(trial,r);return {...out,firstVisitTileKey:p.firstVisitTileKey||null};
+  const trial=clone3301(g);
+  const out=C1058.resolveSpecial(trial,p,cmd.resourceChoice1058,hero,{makeEnemy:resourceEnemy1058,privateLocationInspection:top>0});
+  if(out.error)return out;
+  r.latestState.game=trial;delete r.explorePending3305[hero];if(out.combatChanged)ensureEnemyIds3301(trial,r);
+  return {...out,...inspection,firstVisitTileKey:p.firstVisitTileKey||null};
  }
  if(p.card?.id==='EN061'){
    // Damage prevention and Reaction choices run through the existing authored
@@ -1621,9 +2038,50 @@ wss.on('connection',ws=>{
    // 3.27.61: only authored H001-H016 Heroes are legal; no account-owned custom Heroes exist.
    const AUTHORED_HEROES_32758=new Set(['Aldric','Lyra','Elara','Vaelis','Rowan','Seraphine','Thorne','Cassian','Kael','Mira','Malachar','Garruk','Veyra','Mordren','Lucien','Asha']);
    if(!AUTHORED_HEROES_32758.has(String(ws.role||''))){send(ws,{type:'JOIN_DENIED',room:rn,from:'SERVER',data:{reason:'Choose one of the sixteen authored Heroes.'}});try{ws.close(4003,'Invalid Hero')}catch{};return}
+   if(m.type==='NEW_GAME_JOIN'&&m.data?.game){
+    const equipmentError=equipmentInstances1061.validateTransition({},m.data.game);
+    if(equipmentError){send(ws,{type:'JOIN_DENIED',room:rn,from:'SERVER',data:{reason:equipmentError}});return}
+   }
    // 3.27.61: Hero ownership is connection-based, not account-based.
    r.heroOwners32724={};
    const requestedHero=String(ws.role||'');
+   if(!r.latestState)r.latestState=loadRoomState(rn);
+   const game=gameFromRoom3300(r),reservedRecon=masterworksRecon1061.publicState(game)&&game.campaign[masterworksRecon1061.key];
+   const pendingView=commandingView1061.active(game,requestedHero,r.turnAuthority3300||game?.roomAuthority3300);
+   if(pendingView&&pendingView.claim!==hashRejoin3321(m.data?.rejoinToken3321)){
+    send(ws,{type:'JOIN_DENIED',room:rn,from:'SERVER',data:{reason:'Reconnect from the device that revealed Fallen Watchtower.'}});try{ws.close(4003,'Commanding View reserved')}catch{};return;
+   }
+   const pendingCase=requestedHero==='Lyra'&&lyraLocationCards1061.caseWindow(game,r.turnAuthority3300||game?.roomAuthority3300);
+   if(pendingCase&&pendingCase.claim!==hashRejoin3321(m.data?.rejoinToken3321)){
+    send(ws,{type:'JOIN_DENIED',room:rn,from:'SERVER',data:{reason:'Reconnect from the device that played Case the Area.'}});try{ws.close(4003,'Case the Area reserved')}catch{};return;
+   }
+   const pendingTrail=requestedHero==='Rowan'&&rowanTrailblazer1061.active(game,r.turnAuthority3300||game?.roomAuthority3300);
+   if(pendingTrail&&pendingTrail.claim!==hashRejoin3321(m.data?.rejoinToken3321)){
+    send(ws,{type:'JOIN_DENIED',room:rn,from:'SERVER',data:{reason:'Reconnect from the device that started Trailblazer.'}});try{ws.close(4003,'Trailblazer reserved')}catch{};return;
+   }
+   const savedExplore=r.explorePendingHydrated3307?r.explorePending3305:r.latestState?.explorationAuthority3305?.pendingByHero;
+   if(m.type==='NEW_GAME_JOIN'&&Object.values(savedExplore||{}).some(pending=>pending?.kind===scoutKit1061.kind||pending?.scoutKit1061||pending?.verifiedExplore1061)){
+    send(ws,{type:'JOIN_DENIED',room:rn,from:'SERVER',data:{reason:'Choose another room code while an Explore choice is queued.'}});try{ws.close(4003,'Explore reserved')}catch{};return;
+   }
+   const scoutChoice=savedExplore?.[requestedHero]?.[scoutKit1061.privateKey];
+   if(scoutChoice&&scoutChoice.claim!==hashRejoin3321(m.data?.rejoinToken3321)){
+    send(ws,{type:'JOIN_DENIED',room:rn,from:'SERVER',data:{reason:'Reconnect from the device that used the Scout’s Kit.'}});try{ws.close(4003,'Scout’s Kit reserved')}catch{};return;
+   }
+   const compassChoice=savedExplore?.[requestedHero]?.[compassExplore1061.privateKey];
+   if(compassChoice&&compassChoice.claim!==hashRejoin3321(m.data?.rejoinToken3321)){
+    send(ws,{type:'JOIN_DENIED',room:rn,from:'SERVER',data:{reason:'Reconnect from the device that drew the current Location.'}});try{ws.close(4003,'Compass reserved')}catch{};return;
+   }
+   const cardRevealClaim=savedExplore?.[requestedHero]?.cardRevealClaim1061;
+   if(cardRevealClaim&&cardRevealClaim!==hashRejoin3321(m.data?.rejoinToken3321)){
+    send(ws,{type:'JOIN_DENIED',room:rn,from:'SERVER',data:{reason:'Reconnect from the device that played the pending Reveal card.'}});try{ws.close(4003,'Card Reveal reserved')}catch{};return;
+   }
+   if(reservedRecon){
+    let reason;
+    if(m.type==='NEW_GAME_JOIN')reason='Choose another room code to start a new adventure during a reserved Reconnaissance.';
+    else if(!party3300(game).includes(requestedHero))reason='Rejoin the current party while its Reconnaissance setup is reserved.';
+    else if(requestedHero===reservedRecon.hero&&reservedRecon.ownerClaim!==hashRejoin3321(m.data?.rejoinToken3321))reason='Reconnect from the device that inspected the private Reconnaissance offer.';
+    if(reason){send(ws,{type:'JOIN_DENIED',room:rn,from:'SERVER',data:{reason}});try{ws.close(4003,'Reconnaissance reserved')}catch{};return}
+   }
    const sameHeroLive=[...r.clients].filter(c=>c.readyState===1&&c.role===requestedHero);
    if(sameHeroLive.length){send(ws,{type:'JOIN_DENIED',room:rn,from:'SERVER',data:{reason:`${requestedHero} is already controlled by another connected player.`}});try{ws.close(4003,'Hero already controlled')}catch{};return}
    r.clients.add(ws);
@@ -1631,6 +2089,15 @@ wss.on('connection',ws=>{
    if(m.type==='NEW_GAME_JOIN'&&m.data?.game){
      // 3.25.29: explicit New Game is authoritative. Never restore an older persisted snapshot into it.
      r.latestState=m.data;
+     if(r.latestState.game?.campaign)delete r.latestState.game.campaign[masterworksRecon1061.key];
+     resetMarkedLocationPool1061(r.latestState.game);
+     masterworksForge1061.preserve(null,r.latestState.game);
+     delete r.latestState.game[tomeExplore1061.key];
+     delete r.latestState.game[compassExplore1061.key];
+     delete r.latestState.game[commandingView1061.key];
+     delete r.latestState.game[lyraLocationCards1061.caseKey];
+     delete r.latestState.game[rowanTrailblazer1061.key];
+     removeSubmittedLocationPrompts3305(r.latestState);
      ensureEnemyIds3301(r.latestState?.game,r);
      r.latestState.heroOwners32724={...r.heroOwners32724};
      if(r.latestState.game)r.latestState.game.heroOwners32724={...r.heroOwners32724};
@@ -1680,6 +2147,7 @@ wss.on('connection',ws=>{
    // 3.27.23: a player returning to a room whose adventure already started resumes gameplay.
    // They do NOT need to Ready and cannot be blocked by the host-only Start Adventure button.
    if(r.adventureStarted===true&&m.type!=='NEW_GAME_JOIN'&&r.latestState){
+    settleQ001Victory1079(r,rn);
     send(ws,{type:'ADVENTURE_RESUME',room:rn,from:'SERVER',revision:r.revision,data:{started:true,game:r.latestState}});
     send(ws,{type:'TURN_STATE',room:rn,from:'SERVER',data:turnPublic3300(r)});
     persistLog(`ADVENTURE RESUME ${rn} hero=${ws.role} rev=${r.revision}`);
@@ -1704,21 +2172,30 @@ wss.on('connection',ws=>{
    if(!job){if(prior?.enemyRules1074?.activationJobs?.[cmd.token])send(ws,{type:'ENEMY_ACTIVATION_ACK1074',room:rn,from:'SERVER',data:{token:cmd.token,duplicate:true}});else reject('That immediate Enemy activation token is no longer active.');return}
    if(job.token!==cmd.token||job.resolverRole!==ws.role||job.beforeDigest!==cmd.beforeDigest||job.sourceHash1074!==cmd.sourceHash1074){reject('The immediate Enemy activation does not match its server job.');return}
    if(enemyChoicePending1074(r,job.token)){reject('Wait for the affected Hero to answer the pending Enemy choice.');return}
-   if(enemyActivationDigest1074(prior)!==job.beforeDigest){const changedFields=enemyChangedPaths1074(job.baselineGame,prior);debugEvent('ENEMY_ACTIVATION_BASELINE_CHANGED1074',{room:rn,changedFields});r.enemyActivation1074=null;send(ws,{type:'ENEMY_ACTIVATION_REJECTED1074',room:rn,from:'SERVER',data:{token:cmd.token,reason:'The room changed while the immediate Enemy activation was resolving. Retry it.',changedFields}});return}
+   if(enemyActivationDigest1074(prior)!==job.baselineDigest){const changedFields=enemyChangedPaths1074(job.baselineGame,prior);debugEvent('ENEMY_ACTIVATION_BASELINE_CHANGED1074',{room:rn,changedFields});r.enemyActivation1074=null;send(ws,{type:'ENEMY_ACTIVATION_REJECTED1074',room:rn,from:'SERVER',data:{token:cmd.token,reason:'The room changed while the immediate Enemy activation was resolving. Retry it.',changedFields}});return}
    if(!next||Number(next.round)!==Number(job.round)||next.phase!==prior.phase||enemyWorld1074.scope(next)!==job.scope||party3300(next).slice().sort().join('|')!==party3300(prior).slice().sort().join('|')){reject('An immediate Enemy activation cannot change the Round, phase, Quest, or party.');return}
-   const sourceError=enemyPhaseSource1074(prior,next);if(sourceError){reject(sourceError);return}
+   const sourceError=enemyPhaseSource1074(prior,next)||equipmentInstances1061.validateTransition(prior,next);if(sourceError){reject(sourceError);return}
    if((next.enemyRules1074.pending||[]).some(e=>e.type==='immediateActivation'&&(e.targetUid||e.sourceUid)===job.enemyId&&e.ability===job.effect.ability)){reject('Resolve the pending immediate Enemy activation before returning its state.');return}
    const bonesError=battlefield1071.validatePhaseBones(prior,next);if(bonesError){reject(bonesError);return}
    const t=ensureTurnAuthority3300(r);for(const h of party3300(prior)){t.actions[h]=heroHpRead3303(next,h)<=0?0:Math.min(Number(t.actions[h]||0),getHeroActions3300(next,h));if(heroHpRead3303(next,h)<=0)statusRules33627.markHeroDefeated(next,h)}
    next.enemyRules1074.activationJobs={...(prior.enemyRules1074?.activationJobs||{}),[job.token]:{enemyId:job.enemyId,round:job.round,beforeDigest:job.beforeDigest}};const keys=Object.keys(next.enemyRules1074.activationJobs);for(const key of keys.slice(0,-100))delete next.enemyRules1074.activationJobs[key];
+   preserveMarkedLocationPool3305(prior,next);
    r.latestState=preserveSnares33622(r,mergeCanonicalDowntime33622(r,state,{phaseResult:true}),true);r.enemyActivation1074=null;r.latestState.adventureStarted32723=true;ensureEnemyIds3301(r.latestState.game,r);r.heroSeq3303++;r.combatSeq3301++;r.resourceSeq3310++;t.seq++;normalizeTurnHero3300(r);applyTurnAuthorityToGame3300(r);r.revision++;saveRoomState(rn,r.latestState);
    for(const peer of r.clients)send(peer,{type:'STATE',room:rn,from:'SERVER',revision:r.revision,data:r.latestState});broadcastTurn3300(r,rn,{reason:'immediate-enemy-activation'});broadcastHero3303(r,rn,{reason:'immediate-enemy-activation'});broadcastCombat3301(r,rn,{reason:'immediate-enemy-activation'});broadcastResources3310(r,rn,{reason:'immediate-enemy-activation'});
    send(ws,{type:'ENEMY_ACTIVATION_ACK1074',room:rn,from:'SERVER',data:{token:job.token,enemyId:job.enemyId}});announceEnemyActivation1074(r,rn,ws);maybeRequestRoundResolution3300(r,rn,'immediate-enemy-activation');return;
   }
-  if((r.enemyActivation1074||canonicalChoicePending1074(r)||(gameFromRoom3300(r)?.enemyRules1074?.pending||[]).some(e=>e.sourceId==='Q030'&&e.type==='immediateActivation'))&&new Set(['TURN_COMMAND','HERO_COMMAND','COMBAT_COMMAND','RESOURCE_COMMAND','PARTY_LORE_COMMAND','EXPLORATION_COMMAND','DOWNTIME_COMMAND','MECHANICS_COMMAND','GAME_PATCH_3322','STATE','LEAVE_PARTY','SET_AWAY','KICK_PLAYER','WORLD_EVENT_ADVANCE_33627','QUEST_TRANSITION_33626','MASTERWORK_SELECT_1066','ROUND_RESOLVE_RESULT']).has(m.type)){
+  if((r.enemyActivation1074||canonicalChoicePending1074(r)||(gameFromRoom3300(r)?.enemyRules1074?.pending||[]).some(e=>e.sourceId==='Q030'&&e.type==='immediateActivation'))&&new Set(['TURN_COMMAND','HERO_COMMAND','COMBAT_COMMAND','RESOURCE_COMMAND','PARTY_LORE_COMMAND','EXPLORATION_COMMAND','DOWNTIME_COMMAND','RECONNAISSANCE_1061','MECHANICS_COMMAND','GAME_PATCH_3322','STATE','LEAVE_PARTY','SET_AWAY','KICK_PLAYER','WORLD_EVENT_ADVANCE_33627','QUEST_TRANSITION_33626','MASTERWORK_SELECT_1066','ROUND_RESOLVE_RESULT']).has(m.type)){
    send(ws,{type:m.type==='GAME_PATCH_3322'?'GAME_PATCH_REJECTED_3322':m.type+'_REJECTED',room:rn,from:'SERVER',data:{id:m.data?.id,reason:'Resolve the pending Enemy activation or choice before another game mutation.'}});return;
   }
   const broadcastLobby32716=()=>{const players=[...r.clients].filter(c=>c.readyState===1).map(c=>{let displayName=c.account32716||c.role;try{if(c.account32716)displayName=readAccount(c.account32716).displayName||c.account32716}catch(_){}return {hero:c.role,username:c.account32716,displayName,ready:!!c.ready32716,isHost:c===r.host}});for(const peer of r.clients)send(peer,{type:'PARTY_LOBBY',room:rn,from:'SERVER',data:{players,hostRole:r.host?.role||null}})};
+  if(m.type==='QUEST_RETREAT_1061_ACK'||m.type==='QUEST_RETREAT_1061_REJECTED')return;
+  if(m.type==='QUEST_RETREAT_1061'){
+   const cmd=m.data||{},result=commitQuestRetreat1061(r,rn,ws,cmd);
+   if(result.error){send(ws,{type:'QUEST_RETREAT_1061_REJECTED',room:rn,from:'SERVER',revision:r.revision,data:{id:cmd.id,reason:result.error}});return}
+   send(ws,{type:'QUEST_RETREAT_1061_ACK',room:rn,from:'SERVER',revision:r.revision,data:{id:cmd.id,...result}});
+   for(const peer of r.clients)send(peer,{type:'STATE',room:rn,from:'SERVER',revision:r.revision,data:r.latestState});
+   broadcastTurn3300(r,rn,{reason:'quest-retreated'});broadcastResources3310(r,rn,{reason:'quest-retreated'});return;
+  }
   if(m.type==='WORLD_EVENT_ADVANCE_33627'){
    const cmd=m.data||{},result=commitWorldEventAdvance33627(r,rn,ws,cmd),payload={id:cmd.id,...questTransitionSnapshots33626(r)};
    if(result.error){send(ws,{type:'WORLD_EVENT_ADVANCE_REJECTED_33627',room:rn,from:'SERVER',revision:r.revision,data:{...payload,reason:result.error}});return}
@@ -1762,23 +2239,65 @@ wss.on('connection',ws=>{
    if(m.type==='REQUEST_DOWNTIME_STATE'){
    send(ws,{type:'DOWNTIME_STATE',room:rn,from:'SERVER',revision:r.revision,data:downtimePublic33622(r)});return;
   }
+  if(m.type==='RECONNAISSANCE_1061_ACK'||m.type==='RECONNAISSANCE_1061_REJECTED')return;
+  if(m.type==='RECONNAISSANCE_1061'){
+   const cmd=m.data||{},result=commitReconnaissance1061(r,rn,ws,cmd);
+   if(result.error){send(ws,{type:'RECONNAISSANCE_1061_REJECTED',room:rn,from:'SERVER',revision:r.revision,data:{id:cmd.id,reason:result.error}});return}
+   send(ws,{type:'RECONNAISSANCE_1061_ACK',room:rn,from:'SERVER',revision:r.revision,data:{id:cmd.id,result:result.result}});
+   if(result.changed){
+    for(const peer of r.clients){
+     send(peer,{type:'STATE',room:rn,from:'SERVER',revision:r.revision,data:r.latestState});
+     send(peer,{type:'DOWNTIME_STATE',room:rn,from:'SERVER',revision:r.revision,data:downtimePublic33622(r)});
+    }
+   }
+   return;
+  }
   if(m.type==='DOWNTIME_COMMAND'){
    const cmd=m.data||{},id=String(cmd.id||''),hero=String(cmd.hero||''),token=String(cmd.token||''),type=String(cmd.type||''),profession=String(cmd.profession||''),op=String(cmd.op||'ACTIVITY'),recipeId=String(cmd.recipeId||''),g=gameFromRoom3300(r);
    const reject=reason=>send(ws,{type:'DOWNTIME_COMMAND_REJECTED',room:rn,from:'SERVER',revision:r.revision,data:{id,reason,...downtimePublic33622(r)}});
    if(!g||!r.adventureStarted){reject('Adventure is not active.');return}
    if(!id||id.length>200||['__proto__','constructor','prototype'].includes(id)){reject('A valid Downtime command id is required.');return}
    if(hero!==String(ws.role||'')||!party3300(g).includes(hero)){reject('A player may only choose their own connected Hero’s Downtime Activity.');return}
-   if(!['ACTIVITY','CRAFT_RECIPE'].includes(op)){reject('Choose a valid Downtime operation.');return}
-   const signature=JSON.stringify([hero,token,op,type,profession,recipeId]),receipts=g.downtimeAuthority33622?.commands||{},receipt=Object.prototype.hasOwnProperty.call(receipts,id)?receipts[id]:null;
+   if(!['ACTIVITY','CRAFT_RECIPE','PREPARATION','EPITAPH','STASH_ALLOCATE','MASTERWORKS_INSTALL','MASTERWORKS_STRIP'].includes(op)){reject('Choose a valid Downtime operation.');return}
+   const modern=g.campaign?.masterworksDowntime1061===true;
+   const modernOps=['PREPARATION','EPITAPH','STASH_ALLOCATE','MASTERWORKS_INSTALL','MASTERWORKS_STRIP'].includes(op);
+   const prepChoice={token};
+   if(op==='MASTERWORKS_INSTALL'){
+    if(!modern||type!=='MasterworksInstall'||typeof cmd.reference!=='string'||typeof cmd.targetReference!=='string'||
+       cmd.reference.length>32000||cmd.targetReference.length>2500){reject('Choose an authorized Masterworks confirmation.');return}
+    Object.assign(prepChoice,{recipeId,useCrystal:cmd.useCrystal??false,reference:cmd.reference,targetReference:cmd.targetReference});
+   }else if(op==='MASTERWORKS_STRIP'){
+    if(!modern||type!=='MasterworksStrip'||typeof cmd.targetId!=='string'||cmd.targetId.length>120){reject('Choose an owned Masterworks enhancement.');return}
+    prepChoice.targetId=cmd.targetId;
+   }else if(op==='EPITAPH')Object.assign(prepChoice,{receiptKey:cmd.receiptKey,text:cmd.text});
+   else if(op==='STASH_ALLOCATE')Object.assign(prepChoice,{stashId:cmd.stashId,quantity:cmd.quantity});
+   else if(type==='DT04')prepChoice.blueprintId=cmd.blueprintId;
+   else if(type==='DT05')Object.assign(prepChoice,{sourceId:cmd.sourceId,materialId:cmd.materialId,quantity:cmd.quantity});
+   else if(type==='DT09')prepChoice.itemRef=cmd.itemRef;
+   const signature=JSON.stringify(modernOps?[hero,op,type,prepChoice]:[hero,token,op,type,profession,recipeId]);
+   const receipts=g.downtimeAuthority33622?.commands||{},receipt=Object.prototype.hasOwnProperty.call(receipts,id)?receipts[id]:null;
    if(receipt){
     if(receipt.signature!==signature){reject('That command id was already used for another Downtime choice.');return}
     send(ws,{type:'DOWNTIME_COMMAND_ACK',room:rn,from:'SERVER',revision:r.revision,data:{id,duplicate:true,result:clone3301(receipt.result),...downtimePublic33622(r)}});return;
    }
    if(ensureTurnAuthority3300(r)?.resolving){reject('Wait for room phase resolution before choosing a Downtime Activity.');return}
-   if(token!==downtime33622.token(g)){reject('This Downtime has changed. Choose an Activity from the current Downtime.');return}
+   if(op==='PREPARATION'&&(!modern||!['DT04','DT05','DT09'].includes(type))){reject('Choose an authorized preparation activity.');return}
+   if(op==='EPITAPH'&&(!modern||type!=='DT12')){reject('Choose an authorized memorial.');return}
+   if(op==='STASH_ALLOCATE'&&(!modern||type!=='STASH')){reject('Choose an authorized Stash item.');return}
+   if(op==='ACTIVITY'&&modern&&['Gather','Research'].includes(type)){reject('Choose a mapped source or a hub blueprint in Preparation.');return}
+   const expectedToken=modernOps?masterworksPreparation1061.token(g):downtime33622.token(g);
+   if(token!==expectedToken){reject('This Downtime has changed. Choose an Activity from the current Downtime.');return}
    // No client-supplied gold, inventory, reward amount, or random selection is accepted.
    const options={random:()=>crypto.randomInt(0,0x100000000)/0x100000000,now:()=>new Date().toISOString()};
-   const result=op==='CRAFT_RECIPE'?downtime33622.craft(g,hero,recipeId,options):downtime33622.act(g,hero,type,profession,options);
+   let result;
+   if(op==='MASTERWORKS_INSTALL')result=masterworksForge1061.playerCraftAndInstall(g,hero,{...prepChoice,commandId:id});
+   else if(op==='MASTERWORKS_STRIP')result=masterworksForge1061.playerStrip(g,hero,{...prepChoice,commandId:id});
+   else if(op==='EPITAPH')result=masterworksRemembrance1061.editEpitaph(g,hero,prepChoice);
+   else if(op==='STASH_ALLOCATE')result=partyStashAllocation1061.allocate(g,hero,prepChoice);
+   else if(op==='PREPARATION'&&type==='DT04')result=masterworksResearch1061.research(g,hero,prepChoice);
+   else if(op==='PREPARATION'&&type==='DT05')result=masterworksPreparation1061.gather(g,hero,prepChoice);
+   else if(op==='PREPARATION'&&type==='DT09')result=masterworksSalvage1061.salvage(g,hero,prepChoice,{resourceSequence:r.resourceSeq3310});
+   else result=op==='CRAFT_RECIPE'?downtime33622.craft(g,hero,recipeId,options):downtime33622.act(g,hero,type,profession,options);
    if(result.error){reject(result.error);return}
    rememberDowntime33622(g,id,{signature,result:clone3301(result)});
    ensureResourceStore3310(r);r.resourceSeq3310++;
@@ -1792,7 +2311,7 @@ wss.on('connection',ws=>{
   }
   if(m.type==='MECHANICS_COMMAND'){
    const cmd=m.data||{},id=String(cmd.id||''),hero=String(cmd.hero||''),g=gameFromRoom3300(r),t=ensureTurnAuthority3300(r),shop1067=cmd.op==='MERCHANT_BUY',fv=cmd.op==='FIRST_VISIT_FEATURE_1061',fvEntry=cmd.op==='CARD_ENTRY_COMPLETE'&&g?.healingEntries33627?.[hero]?.firstVisit1063===true;
-   const smokeBomb1061=cmd.op==='SMOKE_BOMB_1061';
+   const damageConsumable1089=cmd.op==='DAMAGE_CONSUMABLE_1089',smokeBomb1061=cmd.op==='SMOKE_BOMB_1061';
    const reject=(reason,details={})=>send(ws,{type:'MECHANICS_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason,...details}});
    if(!id||id.length>200||hero!==ws.role||!party3300(g).includes(hero)){reject('A command id and your own Hero are required.');return}
    if(!r.adventureStarted||!t||t.resolving||(t.phase!=='Hero Phase'&&!(fv&&g.campaign?.downtime))||Number(cmd.round)!==t.round||(!fv&&!fvEntry&&!shop1067&&(t.turnHero!==hero||t.passed[hero]))||heroDefeated3300(g,hero)){reject('Only the living eligible current Hero may use this action during their turn.');return}
@@ -1804,7 +2323,8 @@ wss.on('connection',ws=>{
    if(!fv&&!shop1067&&statusRules33627.has(statusRules33627.body(g,hero),'Stunned')&&!['CARD_ENTRY_COMPLETE','RESOLVE_HEAL_PASSIVE'].includes(cmd.op)){reject('Stunned Heroes cannot perform Actions.');return}
    if(g.mechanics33621?.heroes?.[hero]?.rapidPendingId&&cmd.op!=='FINISH_RAPID'){reject('Finish the pending Rapid Fire action first.');return}
    if(cmd.op==='COMMAND_BONE_SERVANT'&&(resourceRollPending1058(g)||t.pendingByHero?.[hero])){reject('Resolve the current effect before commanding a Servant.');return}
-   if(smokeBomb1061&&(resourceRollPending1058(g)||t.pendingByHero?.[hero]||firstVisit1061.blocking(g,hero))){reject('Resolve the current effect before using this consumable.');return}
+   if((damageConsumable1089||smokeBomb1061)&&(resourceRollPending1058(g)||t.pendingByHero?.[hero]||firstVisit1061.blocking(g,hero))){reject('Resolve the current effect before using this consumable.');return}
+   const previousActions=t.actions[hero];
    let result;
    if(cmd.op==='EXTRA_TURN')result=beginExtraTurn33621(r,hero,'LT150');
    else if(cmd.op==='FINISH_RAPID'){const ms=mechanics33621.hero(g,hero);if(!ms.rapidPendingId)result={error:'No Rapid Fire action is pending.'};else{delete ms.rapidPendingId;t.pendingByHero[hero]=false;result={finished:true}}}
@@ -1812,10 +2332,12 @@ wss.on('connection',ws=>{
     const trial=clone3301(g);setHeroActions3300(trial,hero,t.actions[hero]);
     if(fv){try{result=withEnemyRules1074(trial,()=>firstVisit1061.execute(trial,hero,cmd,{turnHero:t.turnHero,requireActive:true,random:Math.random}))}catch(_){result={error:'Invalid or expired First Visit choice.'}}if(!result.error){result.patchChanged=true;
       if(result.fvMove){const m=result.fvMove,[fx,fy]=m.from.split(',').map(Number),[x,y]=m.to.split(',').map(Number);partyResourceSources1058.migrate(trial);partyResourceSources1058.witnessStart(trial,m.hero,{x:fx,y:fy},{x,y},resourceDie1058);C1058.entry(trial,m.hero,{x:fx,y:fy},{x,y},resourceDie1058,{forced:false,commandId:id});C1058.escortArrival(trial,m.hero);healingSummons33627.entryPassives(trial,[m.hero],m.to,{}, {random:Math.random,actor:hero},hero);const entry=healingSummons33627.makeEntryReceipt(trial,m.hero,m.to,{commandId:id+'-entry'});if(entry)trial.healingEntries33627[m.hero].firstVisit1063=true;else if(trial.tiles[m.to]?.visited&&firstVisit1061.catalog[trial.tiles[m.to].id]?.campaign)firstVisit1061.entry(trial,m.to,m.hero);}
-      if(result.fvDamage?.length){const encounterBefore=encounterCompletion33627.capture(g),beforeBattles=C1058.battleBefore(trial),beforeEvidence=partyResources1058.balances(trial).evidence;partyResourceSources1058.combat(trial,result.fvDamage);C1058.evidenceGain(trial,beforeEvidence,'combat');C1058.afterCombat(trial,beforeBattles);partyResourceSources1058.exposeKiller(trial);encounterCompletion33627.closeDefeated(trial,encounterBefore,{actor:hero,commandId:id,applied:result.fvDamage});}
+      if(result.fvDamage?.length){const encounterBefore=encounterCompletion33627.capture(g),beforeBattles=C1058.battleBefore(trial),beforeEvidence=partyResources1058.balances(trial).evidence;partyResourceSources1058.combat(trial,result.fvDamage);C1058.evidenceGain(trial,beforeEvidence,'combat');C1058.afterCombat(trial,beforeBattles);partyResourceSources1058.exposeKiller(trial);const closed=closeEncounterWithRewards1090(trial,encounterBefore,{actor:hero,commandId:id,applied:result.fvDamage});if(closed.reward1090)result.encounterReward1090=closed.reward1090;}
      }
     }else if(cmd.op==='Q001_OBJECTIVE_1065'){
      result=(resourceRollPending1058(g)||t.pendingByHero?.[hero])?{error:'Resolve the current effect before using the Stonebrook objective.'}:locationQuest33627.spendQ001Objective(trial,hero,String(cmd.kind||''));
+    }else if(cmd.op==='HEALING_POTION_1082'){
+     result=(resourceRollPending1058(g)||t.pendingByHero?.[hero]||firstVisit1061.blocking(g,hero))?{error:'Resolve the current effect before using a Healing Potion.'}:withEnemyRules1074(trial,()=>mechanics33621.useHealingPotion1082(trial,hero,{itemKey:String(cmd.itemKey||''),targetHero:String(cmd.targetHero||''),random:Math.random}));
     }else if(smokeBomb1061){
      result=mechanics33621.action(trial,hero,cmd.op,{itemKey:String(cmd.itemKey||'')});
     }else if(cmd.op==='Q002_MOVE_WAGON_1080'){
@@ -1856,17 +2378,18 @@ wss.on('connection',ws=>{
     }else if(cmd.op==='MOVE_ENCOUNTER_HAZARD'){
      result=resourceRollPending1058(g)?{error:'Resolve the pending hazard first.'}:encounterEffects1070.moveHazard(trial,hero,cmd,{actor:hero,commandId:id,random:Math.random});
      if(!result.error&&result.moved){const [fx,fy]=result.from.split(',').map(Number),[x,y]=result.to.split(',').map(Number);partyResourceSources1058.migrate(trial);partyResourceSources1058.witnessStart(trial,hero,{x:fx,y:fy},{x,y},resourceDie1058);C1058.entry(trial,hero,{x:fx,y:fy},{x,y},resourceDie1058,{forced:false,commandId:id});C1058.escortArrival(trial,hero);if(trial.tiles[result.to]?.visited&&firstVisit1061.catalog[trial.tiles[result.to].id]?.campaign)firstVisit1061.entry(trial,result.to,hero);}
-    }else if(cmd.op==='COMMAND_BONE_SERVANT'){
+    }else if(cmd.op==='COMMAND_BONE_SERVANT'||damageConsumable1089){
      const encounterBefore=encounterCompletion33627.capture(g);
      partyResourceSources1058.migrate(trial);
      const beforeBattles=C1058.battleBefore(trial),beforeEvidence=partyResources1058.balances(trial).evidence;
-     result=withEnemyRules1074(trial,()=>mechanics33621.action(trial,hero,'COMMAND_BONE_SERVANT',{from:cmd.from,to:cmd.to,mode:cmd.mode,enemyId:cmd.enemyId,turnHero:t.turnHero,requireRoomId:true}));
+     const args=damageConsumable1089?{itemKey:String(cmd.itemKey||''),enemyId:String(cmd.enemyId||''),turnHero:t.turnHero,commandId:id}:{from:cmd.from,to:cmd.to,mode:cmd.mode,enemyId:cmd.enemyId,turnHero:t.turnHero,requireRoomId:true};
+     result=withEnemyRules1074(trial,()=>mechanics33621.action(trial,hero,cmd.op,args));
      if(!result.error&&result.killed){
       const applied=[{enemyId:result.enemyId,hpBefore:result.hpBefore,hpAfter:0,tileBefore:result.from,tileAfter:result.from,removed:true}];
       partyResourceSources1058.combat(trial,applied);
       C1058.evidenceGain(trial,beforeEvidence,'combat');C1058.afterCombat(trial,beforeBattles);
       partyResourceSources1058.exposeKiller(trial);
-      encounterCompletion33627.closeDefeated(trial,encounterBefore,{actor:hero,commandId:id,applied});
+      const closed=closeEncounterWithRewards1090(trial,encounterBefore,{actor:hero,commandId:id,applied});if(closed.reward1090)result.encounterReward1090=closed.reward1090;
      }
     }else if(cmd.op==='CLEANSE_BLIGHT'){
      result=trial.campaign?.downtime?{error:'Cleansing requires an active adventure.'}:blightRules33624.cleanse(trial,hero);
@@ -1881,10 +2404,10 @@ wss.on('connection',ws=>{
      if(result.questCompletion1080){r.goldContext1067={source:'Quest reward',hero,cardId:'Q002',detail:'Final paid Wagon rescue'};debugEvent('ROOM_QUEST_REWARD_33622',{room:rn,receipt:result.questCompletion1080.receipt})}
      locationQuest33627.reconcileDefeats(g,trial,hero);
      merchantTerrain33627.completeGuardedOffer(trial);
-     const gold1065=encounterGold1065.settle(trial);if(gold1065.granted){result.encounterGold1065=gold1065.granted;r.goldContext1067={source:'Encounter reward',hero,detail:'Combat completion'}}
+     const gold1065=encounterGold1065.settle(trial);gold1065.granted+=Number(result.encounterReward1090?.granted||0);if(gold1065.granted){result.encounterGold1065=gold1065.granted;r.goldContext1067={source:'Encounter reward',hero,detail:'Combat completion'}}
      recordEnemyCardRecovery1074(trial,heroCardZones3310(g,'Aldric'),heroCardZones3310(trial,'Aldric'));r.latestState.game=trial;
      if(result.search){const p=mechanics33621.pos(trial,hero),draw=drawSearch3305(r,hero,{free:true,source:'Lockpick Set',tileKey:`${p.x},${p.y}`,eligibleCardIds:cmd.eligibleCardIds});if(draw.error||!draw.pending){r.latestState.game=g;result={error:draw.error||'No eligible Search card.'}}else result.pending=draw.pending}
-     if(!result.error){for(const h of party3300(trial))t.actions[h]=getHeroActions3300(trial,h);if(result.fvMove){const mh=result.fvMove.hero;t.pendingByHero[mh]=healingSummons33627.hasPending(trial,mh)||!!r.explorePending3305?.[mh]}if(['PLAY_HEAL_SUMMON','RESOLVE_HEAL_PASSIVE','CARD_ENTRY_COMPLETE','FOCUS_TONIC','ROCKET_BOOTS_CONTINUE','MOVE_ENCOUNTER_HAZARD','PLAY_TOTEM_1071'].includes(cmd.op))t.pendingByHero[hero]=healingSummons33627.hasPending(trial,hero)||!!r.explorePending3305?.[hero];if(result.draw&&cmd.op!=='RESOLVE_HEAL_PASSIVE')drawHeroStartCards33621(trial,hero,result.draw);t.seq++;applyTurnAuthorityToGame3300(r)}
+     if(!result.error){for(const h of party3300(trial))t.actions[h]=getHeroActions3300(trial,h);if(result.fvMove){const mh=result.fvMove.hero;t.pendingByHero[mh]=healingSummons33627.hasPending(trial,mh)||!!r.explorePending3305?.[mh]}if(['PLAY_HEAL_SUMMON','RESOLVE_HEAL_PASSIVE','CARD_ENTRY_COMPLETE','FOCUS_TONIC','HEALING_POTION_1082','ROCKET_BOOTS_CONTINUE','MOVE_ENCOUNTER_HAZARD','PLAY_TOTEM_1071'].includes(cmd.op))t.pendingByHero[hero]=healingSummons33627.hasPending(trial,hero)||!!r.explorePending3305?.[hero];if(result.draw&&cmd.op!=='RESOLVE_HEAL_PASSIVE')drawHeroStartCards33621(trial,hero,result.draw);t.seq++;applyTurnAuthorityToGame3300(r)}
     }
    }
    if(result.error){
@@ -1898,6 +2421,7 @@ wss.on('connection',ws=>{
    }
    r.mechanicsCommands33621.add(id);while(r.mechanicsCommands33621.size>1000)r.mechanicsCommands33621.delete(r.mechanicsCommands33621.values().next().value);
    r.latestState.game.mechanicsProcessed33621=[...r.mechanicsCommands33621];
+   if(t.actions[hero]!==previousActions&&tomeExplore1061.expire(r.latestState.game,hero))result.patchChanged=true;
    if(cmd.op==='COMMAND_BONE_SERVANT'&&result.mode==='damage'||result.fvDamage?.length||result.enemyChanged1074){
     ensureCombatStore3301(r);if(result.killed)r.enemyTombstones3301.add(result.enemyId);for(const change of result.fvDamage||[])if(change.removed&&change.enemyId)r.enemyTombstones3301.add(change.enemyId);
     ensureEnemyIds3301(r.latestState.game,r);r.combatSeq3301=Number(r.combatSeq3301||0)+1;
@@ -1908,7 +2432,7 @@ wss.on('connection',ws=>{
    saveRoomState(rn,r.latestState);
    for(const peer of r.clients)send(peer,{type:'STATE',room:rn,from:'SERVER',revision:r.revision,data:r.latestState});
    broadcastTurn3300(r,rn,{reason:'mechanics-action'});broadcastResources3310(r,rn);broadcastHero3303(r,rn);if(cmd.op==='COMMAND_BONE_SERVANT'&&result.mode==='damage'||result.fvDamage?.length||result.enemyChanged1074)broadcastCombat3301(r,rn,{reason:'mechanics-enemy-effect',by:hero,locationQuest33627:locationQuest33627.metadata(r.latestState.game)});if(result.pending||result.patchChanged){bumpExplore3305(r);broadcastExploration3305(r,rn)}
-   send(ws,{type:'MECHANICS_COMMAND_ACK',room:rn,from:'SERVER',data:{id,result,turn:turnPublic3300(r)}});announceEnemyActivation1074(r,rn,ws);maybeRequestRoundResolution3300(r,rn,'mechanics-action');return;
+   send(ws,{type:'MECHANICS_COMMAND_ACK',room:rn,from:'SERVER',data:{id,result,turn:turnPublic3300(r)}});announceEnemyActivation1074(r,rn,ws);maybeRequestRoundResolution3300(r,rn,'mechanics-action',damageConsumable1089?hero:null);return;
   }
   if(m.type==='LOBBY_READY'){ws.ready32716=!!m.data?.ready;send(ws,{type:'PARTY_DEBUG',room:rn,from:'SERVER',data:{stage:'LOBBY_READY_RECEIVED',role:ws.role,ready:ws.ready32716,isHost:ws===r.host}});broadcastLobby32716();return}
   if(m.type==='START_ADVENTURE'){
@@ -1918,8 +2442,22 @@ wss.on('connection',ws=>{
     if(!live.length||live.some(c=>!c.ready32716)){send(ws,{type:'PARTY_DEBUG',room:rn,from:'SERVER',data:{stage:'START_DENIED_NOT_READY',players:live.map(c=>({role:c.role,ready:!!c.ready32716}))}});send(ws,{type:'START_DENIED',room:rn,from:'SERVER',data:{reason:'Every connected player must be Ready.'}});return}
     // 3.29.18: host submits the board initialized from the final ready roster. Never broadcast a stale solo pre-lobby snapshot.
     const submitted=m.data?.authoritativeGame;
-    if(submitted&&typeof submitted==='object'&&submitted.game&&typeof submitted.game==='object'){
+    if(submitted&&typeof submitted==='object'&&submitted.game&&typeof submitted.game==='object'&&
+       !(r.adventureStarted&&gameFromRoom3300(r)?.campaign?.masterworksDowntime1061===true)){
       const snap=JSON.parse(JSON.stringify(submitted));
+      if(snap.game.campaign)delete snap.game.campaign[masterworksRecon1061.key];
+      masterworksForge1061.preserve(r.latestState?.game,snap.game);
+      delete snap.game[tomeExplore1061.key];
+      delete snap.game[compassExplore1061.key];
+      delete snap.game[commandingView1061.key];
+      delete snap.game[lyraLocationCards1061.caseKey];
+      delete snap.game[rowanTrailblazer1061.key];
+      const equipmentError=equipmentInstances1061.validateTransition(gameFromRoom3300(r)||{},snap.game);
+      if(equipmentError){send(ws,{type:'START_DENIED',room:rn,from:'SERVER',data:{reason:equipmentError}});return}
+      if(gameFromRoom3300(r)?.campaign?.masterworksDowntime1061===true){
+       snap.game.campaign??={};snap.game.campaign.masterworksDowntime1061=true;
+      }else if(snap.game.campaign)delete snap.game.campaign.masterworksDowntime1061;
+      removeSubmittedLocationPrompts3305(snap);
       snap.game.partyHeroes=[...roles];
       if(!roles.includes(snap.game.activeHero))snap.game.activeHero=roles[0]||snap.game.activeHero||'Aldric';
       if(!r.adventureStarted&&snap.game.enemyRules1074?.q030?.setup&&!snap.game.enemyRules1074.q030.setup.finalized)enemyWorld1074.q030Setup(snap.game,{fresh:true,finalize:true});
@@ -1931,6 +2469,7 @@ wss.on('connection',ws=>{
       send(ws,{type:'PARTY_DEBUG',room:rn,from:'SERVER',data:{stage:'AUTHORITATIVE_START_STATE_ACCEPTED',players:roles,revision:r.revision,openingEnemies:snap.game?.tiles?.['0,0']?.enemies?.length??null}});
     }
     if(!r.adventureStarted&&r.latestState?.game?.enemyRules1074?.q030?.setup&&!r.latestState.game.enemyRules1074.q030.setup.finalized)enemyWorld1074.q030Setup(r.latestState.game,{fresh:true,finalize:true});
+    if(!r.adventureStarted)resetMarkedLocationPool1061(r.latestState?.game);
     r.adventureStarted=true;
     if(r.latestState&&typeof r.latestState==='object'){r.latestState.adventureStarted32723=true;ensureEnemyIds3301(r.latestState.game,r);if(!r.turnAuthority3300)r.turnAuthority3300=buildTurnAuthority3300(r);applyTurnAuthorityToGame3300(r);saveRoomState(rn,r.latestState)}
     for(const peer of live){send(peer,{type:'PARTY_DEBUG',room:rn,from:'SERVER',data:{stage:'ADVENTURE_START_SENDING',to:peer.role,revision:r.revision}});send(peer,{type:'ADVENTURE_START',room:rn,from:'SERVER',revision:r.revision,data:{started:true,game:r.latestState,heroes:[...roles]}})}
@@ -1942,6 +2481,7 @@ wss.on('connection',ws=>{
    const target=String(ws.role||'');
    if(target&&(!r.heroOwners32724?.[target]||r.heroOwners32724[target]===ws.account32716))delete r.heroOwners32724[target];
    if(r.latestState?.game){
+     retireVerifiedExplore3305(r,target);
      r.latestState.game.partyHeroes=(r.latestState.game.partyHeroes||[]).filter(h=>h!==target);
      if(r.latestState.game.activeHero===target)r.latestState.game.activeHero=r.latestState.game.partyHeroes[0]||null;
      r.latestState.game.heroOwners32724={...(r.heroOwners32724||{})};
@@ -1964,7 +2504,11 @@ wss.on('connection',ws=>{
    const target=hostAction?String(m.data?.hero||''):String(ws.role||'');
    if(!target||(hostAction&&target===ws.role)){send(ws,{type:'KICK_DENIED',room:rn,from:'SERVER',data:{reason:'Invalid Away target.'}});return}
    // The sender supplies the already-updated authoritative game snapshot. Preserve it before closing sockets.
-   if(m.data?.state?.game){r.latestState=mergeCanonicalDowntime33622(r,mergeCanonicalResources3310(r,m.data.state));saveRoomState(rn,r.latestState)}
+   if(m.data?.state?.game){
+    const explore=r.explorePending3305?.[target],submitted=m.data.state;
+    if(scoutKit1061.enabled(gameFromRoom3300(r))||explore?.kind===scoutKit1061.kind||explore?.scoutKit1061||explore?.verifiedExplore1061)mergeCanonicalExploration3305(r,submitted);
+    r.latestState=mergeCanonicalDowntime33622(r,mergeCanonicalResources3310(r,submitted));saveRoomState(rn,r.latestState);
+   }
    else if(r.latestState?.game){
      r.latestState.game.campaignRoster32534=Array.isArray(r.latestState.game.campaignRoster32534)?r.latestState.game.campaignRoster32534:[];
      if(!r.latestState.game.campaignRoster32534.includes(target))r.latestState.game.campaignRoster32534.push(target);
@@ -1976,6 +2520,7 @@ wss.on('connection',ws=>{
    // the room-owned turn ledger. Otherwise an Away Hero can leave stale Actions/Pass/Pending
    // entries behind and block (or falsely trigger) round completion.
    if(r.latestState?.game){
+     retireVerifiedExplore3305(r,target);
      const t=ensureTurnAuthority3300(r);
      if(t){
        if(t.turnHero===target){t.turnHero=null;t.activationSeq=Number(t.activationSeq||0)+1;debugEvent('ROOM_TURN_RELEASE_33618',{room:rn,hero:target,reason:'player-away',activationSeq:t.activationSeq})}
@@ -1998,6 +2543,7 @@ wss.on('connection',ws=>{
    const victims=[...r.clients].filter(c=>c.role===target);
    if(r.heroOwners32724)delete r.heroOwners32724[target];if(r.rejoinClaims3321)delete r.rejoinClaims3321[target];
    if(r.latestState?.game&&Array.isArray(r.latestState.game.partyHeroes)){
+     retireVerifiedExplore3305(r,target);
      r.latestState.game.partyHeroes=r.latestState.game.partyHeroes.filter(h=>h!==target);
      if(r.latestState.game.activeHero===target)r.latestState.game.activeHero=r.latestState.game.partyHeroes[0]||ws.role;
      r.latestState.game.heroOwners32724={...(r.heroOwners32724||{})};r.latestState.heroOwners32724={...(r.heroOwners32724||{})};
@@ -2026,17 +2572,22 @@ wss.on('connection',ws=>{
    if(hero!==String(ws.role||'')||!party3300(g).includes(hero)){send(ws,{type:'TURN_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:'A player may only command their own Hero.',turn:turnPublic3300(r)}});return}
    if(Number(cmd.round)!==Number(t.round)){send(ws,{type:'TURN_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:`Round mismatch. Room is on Round ${t.round}.`,turn:turnPublic3300(r)}});return}
    if(t.resolving||t.phase!=='Hero Phase'){send(ws,{type:'TURN_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:'The room is already resolving the round.',turn:turnPublic3300(r)}});return}
-   let changed=false;
+   if(hero==='Rowan'&&['PASS','ADJUST_ACTIONS'].includes(op)&&rowanTrailblazer1061.active(g,t)?.cards){send(ws,{type:'TURN_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:'Finish ordering the inspected Trailblazer Locations first.',turn:turnPublic3300(r)}});return}
+   let changed=false,tomeExpired=false;
    if(heroDefeated3300(g,hero)&&op!=='STATUS'){
      send(ws,{type:'TURN_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:'Downed Heroes cannot take Hero Phase Actions.',turn:turnPublic3300(r)}});return
    }
    let lifecycleStarted33621=false,lifecycleEnded33627=false,lifecycleMetadataChanged33628=false;
    if(firstVisit1061.blocking(g,hero)&&['PASS','PASS_HERO','END_TURN','CLAIM_TURN','ADJUST_ACTIONS'].includes(op)){send(ws,{type:'TURN_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:'Complete your pending First Visit selection.',turn:turnPublic3300(r)}});return}
    if(op==='CLAIM_TURN'){
+     if(Object.values(r.explorePending3305||{}).some(pending=>(pending?.kind===scoutKit1061.kind||pending?.verifiedExplore1061)&&pending.hero!==hero)){send(ws,{type:'TURN_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:'Wait for the active Explore choice.',turn:turnPublic3300(r)}});return}
      if(t.passed?.[hero]){send(ws,{type:'TURN_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:'That Hero already completed their turn this Round.',turn:turnPublic3300(r)}});return}
      if(t.turnHero&&t.turnHero!==hero){send(ws,{type:'TURN_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:`It is ${t.turnHero}'s turn.`,turn:turnPublic3300(r)}});return}
      if(!t.turnHero){const life=startHeroTurn33621(r,hero);lifecycleStarted33621=!!life.started;t.turnHero=life.canActivate?hero:null;t.activationSeq=Number(t.activationSeq||0)+1;changed=true;debugEvent('ROOM_TURN_CLAIM_33621',{room:rn,hero,round:t.round,activationSeq:t.activationSeq,id,firstStart:lifecycleStarted33621,drawn:life.drawn})}
    }else if(op==='ADJUST_ACTIONS'){
+     const exploring=r.explorePending3305?.[hero];
+     if(exploring?.kind===scoutKit1061.kind||exploring?.verifiedExplore1061){send(ws,{type:'TURN_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:'Finish the current Explore before spending more Actions.',turn:turnPublic3300(r)}});return}
+     if(cmd.activationStartSeq1089!==undefined&&(!Number.isSafeInteger(cmd.activationStartSeq1089)||cmd.activationStartSeq1089!==Number(t.startSeqByHero?.[hero]||0))){send(ws,{type:'TURN_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:'This Action adjustment belongs to an earlier Hero activation.',turn:turnPublic3300(r)}});return}
      if(C1058.pending(g)&&Number(cmd.delta)<0&&cmd.reaction!==true){send(ws,{type:'TURN_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:'Keep or reroll the pending hazard before spending another Action.',turn:turnPublic3300(r)}});return}
      if(healingSummons33627.hasPending(g,hero)){send(ws,{type:'TURN_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:'Resolve the card movement First Visit before spending another Action.',turn:turnPublic3300(r)}});return}
      if(Number(cmd.delta)<0&&t.turnHero===hero&&statusRules33627.has(statusRules33627.body(g,hero),'Knocked Down')){send(ws,{type:'TURN_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:'Stand before spending Actions.',turn:turnPublic3300(r)}});return}
@@ -2052,7 +2603,7 @@ wss.on('connection',ws=>{
      lifecycleMetadataChanged33628=JSON.stringify(actionUnit33628.conditions||[])!==beforeConditions33628;
      if(after<0||after>6){send(ws,{type:'TURN_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:'Action total would be out of range.',turn:turnPublic3300(r)}});return}
      if(delta<0&&cmd.combatPending33621===true){mechanics33621.hero(g,hero).combatPending=true;t.pendingByHero[hero]=true}
-     t.actions[hero]=after;setHeroActions3300(g,hero,after);if(delta<0)recordEnemyActionSpend1074(g,hero,-effectiveDelta);changed=true;
+     t.actions[hero]=after;setHeroActions3300(g,hero,after);if(delta<0)recordEnemyActionSpend1074(g,hero,-effectiveDelta);tomeExpired=tomeExplore1061.expire(g,hero);changed=true;
      debugEvent('ROOM_ACTION_COMMAND_3300',{room:rn,hero,delta,before,after,id,round:t.round});
    }else if(op==='PASS'){
      if(C1058.pending(g)){send(ws,{type:'TURN_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:'Keep or reroll the pending hazard before passing.',turn:turnPublic3300(r)}});return}
@@ -2063,6 +2614,7 @@ wss.on('connection',ws=>{
      if(!t.started?.[hero]){send(ws,{type:'TURN_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:"Start this Hero's turn before ending it.",turn:turnPublic3300(r)}});return}
      if(t.turnHero&&t.turnHero!==hero){send(ws,{type:'TURN_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:`It is ${t.turnHero}'s turn.`,turn:turnPublic3300(r)}});return}
      if(g.mechanics33621?.heroes?.[hero]?.combatPending){delete g.mechanics33621.heroes[hero].combatPending;t.pendingByHero[hero]=false}
+     tomeExpired=tomeExplore1061.expire(g,hero);
      lifecycleEnded33627=!!finishHeroStatuses33627(r,hero);
      if(g.extraTurns33621?.active)delete g.extraTurns33621.active[hero];
      if(!t.passed[hero]){t.passed[hero]=true;g.passedHeroes32521=g.passedHeroes32521||{};g.passedHeroes32521[hero]=true;changed=true}
@@ -2074,6 +2626,7 @@ wss.on('connection',ws=>{
      send(ws,{type:'TURN_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:'Unknown room command.',turn:turnPublic3300(r)}});return
    }
    rememberCommand3300(r,id,{op,hero,round:t.round});
+   if(tomeExpired)bumpExplore3305(r);
    if(changed){t.seq++;applyTurnAuthorityToGame3300(r);saveRoomState(rn,r.latestState)}
    if(lifecycleStarted33621||lifecycleEnded33627||lifecycleMetadataChanged33628){
     if(lifecycleMetadataChanged33628)r.heroSeq3303=Number(r.heroSeq3303||0)+1;
@@ -2083,6 +2636,7 @@ wss.on('connection',ws=>{
    }
    send(ws,{type:'TURN_COMMAND_ACK',room:rn,from:'SERVER',data:{id,op,hero,turn:turnPublic3300(r),heroTurnStarted:lifecycleStarted33621}});
    if(changed)broadcastTurn3300(r,rn,{reason:op.toLowerCase()});
+   if(tomeExpired)broadcastExploration3305(r,rn,{reason:'tome-window-closed',by:hero});
    maybeRequestRoundResolution3300(r,rn,op.toLowerCase());return;
   }
   if(m.type==='REQUEST_HERO_STATE'){
@@ -2095,6 +2649,8 @@ wss.on('connection',ws=>{
    if(!id){send(ws,{type:'HERO_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:'Missing Hero command id.',heroState:heroPublic3303(r)}});return}
    if(r.processedHero3303.has(id)){send(ws,{type:'HERO_COMMAND_ACK',room:rn,from:'SERVER',data:{id,duplicate:true,heroState:heroPublic3303(r)}});return}
    if(hero!==String(ws.role||'')||!party3300(g).includes(hero)){send(ws,{type:'HERO_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:'A player may only originate Hero-state commands from their own connected Hero.',heroState:heroPublic3303(r)}});return}
+   const exploring=r.explorePending3305?.[hero];
+   if(exploring?.kind===scoutKit1061.kind||exploring?.verifiedExplore1061){send(ws,{type:'HERO_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:'Finish the current Explore before changing Hero state.',heroState:heroPublic3303(r)}});return}
    if(heroDefeated3300(g,hero)){send(ws,{type:'HERO_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:'Downed Heroes cannot originate Hero-state Actions or Reactions.',heroState:heroPublic3303(r)}});return}
    if(Number.isFinite(round)&&t&&round!==Number(t.round)){send(ws,{type:'HERO_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:`Round mismatch. Room is on Round ${t.round}.`,heroState:heroPublic3303(r)}});return}
    if(statusRules33627.has(statusRules33627.body(g,hero),'Stunned')){send(ws,{type:'HERO_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:'Stunned Heroes cannot perform Actions or Reactions.',heroState:heroPublic3303(r)}});return}
@@ -2173,8 +2729,9 @@ wss.on('connection',ws=>{
    if(cmd.weaponAttack33621&&result.applied.some(x=>x.hpBefore>0&&x.hpAfter===0)&&mechanics33621.equipped(g,hero,'EQ044')){const extra=beginExtraTurn33621(r,hero,'EQ044');if(!extra.error){broadcastTurn3300(r,rn,{reason:'deaths-dance'});broadcastResources3310(r,rn)}}
    // Keep the attack's Encounter identity available to weapon/extra-turn triggers
    // until their resolution is complete, then close only its canonical metadata.
-   const encounterClosed33627=encounterCompletion33627.closeDefeated(g,encounterBefore33627,{actor:hero,commandId:id,applied:result.applied});
-   const gold1065=encounterGold1065.settle(g);if(gold1065.granted){r.goldContext1067={source:'Encounter reward',hero,detail:'Combat completion'};result.changed=true;ensureResourceStore3310(r);r.resourceSeq3310++;r.latestState.resourceAuthority3310={version:ROOM_RESOURCE_VERSION_3310,seq:r.resourceSeq3310};g.resourceAuthority3310={...r.latestState.resourceAuthority3310};r.revision=Number(r.revision||0)+1;debugEvent('ROOM_ENCOUNTER_GOLD_1065',{room:rn,hero,amount:gold1065.granted,gold:g.gold});}
+   const encounterClosed33627=closeEncounterWithRewards1090(g,encounterBefore33627,{actor:hero,commandId:id,applied:result.applied});
+   const gold1065=encounterGold1065.settle(g);gold1065.granted+=Number(encounterClosed33627.reward1090?.granted||0);const rewardChanged1090=!!(gold1065.granted||encounterClosed33627.reward1090?.reputation);
+   if(rewardChanged1090){if(gold1065.granted)r.goldContext1067={source:'Encounter reward',hero,detail:'Combat completion'};result.changed=true;ensureResourceStore3310(r);r.resourceSeq3310++;r.latestState.resourceAuthority3310={version:ROOM_RESOURCE_VERSION_3310,seq:r.resourceSeq3310};g.resourceAuthority3310={...r.latestState.resourceAuthority3310};r.revision=Number(r.revision||0)+1;debugEvent('ROOM_ENCOUNTER_GOLD_1065',{room:rn,hero,amount:gold1065.granted,gold:g.gold});}
    if(encounterClosed33627.closed){result.changed=true;r.revision=Number(r.revision||0)+1;debugEvent('ROOM_ENCOUNTER_CLOSED_33627',{room:rn,hero,token:encounterClosed33627.token,id:encounterClosed33627.id})}
    if(Number(r.resourceSeq3310||0)>combatResourceBefore1075.baseSeq&&enemyWorld1074.scope(g)===combatResourceBefore1075.scope)r.combatResourceRebase1075={...combatResourceBefore1075,afterSeq:Number(r.resourceSeq3310)};
    rememberCombatCommand3301(r,id);
@@ -2185,7 +2742,7 @@ wss.on('connection',ws=>{
    if(enemyHeroChanged1074)broadcastHero3303(r,rn,{reason:'enemy-retaliation',by:hero});
    if(reward1058.granted||killer1058||completedBattle1058||hazard1058)broadcastResources3310(r,rn,{reason:'encounter-resource-victory',by:hero});
    if(killer1058){r.revision++;saveRoomState(rn,r.latestState);for(const peer of r.clients)send(peer,{type:'STATE',room:rn,from:'SERVER',revision:r.revision,data:r.latestState});}
-   if(gold1065.granted)broadcastResources3310(r,rn,{reason:'encounter-gold-1065',by:hero});
+   if(rewardChanged1090)broadcastResources3310(r,rn,{reason:'encounter-reward-1090',by:hero});
    if(grand){if(grand.discardUid)broadcastResources3310(r,rn,{reason:'mira-cycle'});broadcastTurn3300(r,rn,{reason:'mira-attack-complete'});for(const peer of r.clients)send(peer,{type:'STATE',room:rn,from:'SERVER',revision:r.revision,data:r.latestState})}
    if(encounterClosed33627.closed||gold1065.granted)for(const peer of r.clients)send(peer,{type:'STATE',room:rn,from:'SERVER',revision:r.revision,encounterClosedOnly33627:true,data:r.latestState});
    announceEnemyActivation1074(r,rn,ws);maybeRequestRoundResolution3300(r,rn,'combat-command',hero);return;
@@ -2239,7 +2796,11 @@ wss.on('connection',ws=>{
     if(!rebasedResources1075||rebasedResources1075.error){reject(`Resource state changed in the room. Expected sequence ${r.resourceSeq3310}.`);return}
     proposedResources1075=rebasedResources1075.resources;
    }
-   const err=validateResources3310(g,proposedResources1075);if(err){reject(err);return}
+   const legacyReward1091=!downtime33622Active&&encounterGold1065.deferLegacyReward(g,proposedResources1075,cmd.reason);
+   if(legacyReward1091?.error){reject(legacyReward1091.error);return}
+   if(legacyReward1091?.deferred)proposedResources1075=legacyReward1091.resources;
+   const err=validateResources3310(g,proposedResources1075)||equipmentInstances1061.validateTransition(g,proposedResources1075,hero);if(err){reject(err);return}
+   if(legacyReward1091?.deferred&&isDeepStrictEqual(proposedResources1075,resourceSnapshot3310(g))){rememberResource3310(r,id);send(ws,{type:'RESOURCE_COMMAND_ACK',room:rn,from:'SERVER',data:{id,deferredEncounterReward1091:true,resourceSeq:r.resourceSeq3310,resource:resourcePublic3310(r)}});return}
    if(rebasedResources1075?.noop){rememberResource3310(r,id);send(ws,{type:'RESOURCE_COMMAND_ACK',room:rn,from:'SERVER',data:{id,rebased:true,noop:true,resourceSeq:r.resourceSeq3310,resource:resourcePublic3310(r)}});return}
    if(downtime33622Active){
     const before=resourceSnapshot3310(g),error=downtimeResources33622.validate(g,cmd.resources,hero,before);
@@ -2249,12 +2810,13 @@ wss.on('connection',ws=>{
    r.goldContext1067={hero,source:downtime33622Active?'Downtime resource transaction':'Hero resource transaction',detail:String(cmd.reason||'sync')};applyResources3310(g,proposedResources1075,hero);rememberResource3310(r,id);r.resourceSeq3310++;
    r.latestState.resourceAuthority3310={version:ROOM_RESOURCE_VERSION_3310,seq:r.resourceSeq3310};if(r.latestState.game)r.latestState.game.resourceAuthority3310={version:ROOM_RESOURCE_VERSION_3310,seq:r.resourceSeq3310};
    saveRoomState(rn,r.latestState);debugEvent('ROOM_RESOURCE_COMMAND_3310',{room:rn,hero,id,round,resourceSeq:r.resourceSeq3310,reason:String(cmd.reason||'sync')});
-   send(ws,{type:'RESOURCE_COMMAND_ACK',room:rn,from:'SERVER',data:{id,resourceSeq:r.resourceSeq3310,resource:resourcePublic3310(r)}});broadcastResources3310(r,rn,{reason:'resource-command',by:hero});return;
+   send(ws,{type:'RESOURCE_COMMAND_ACK',room:rn,from:'SERVER',data:{id,resourceSeq:r.resourceSeq3310,resource:resourcePublic3310(r),...(legacyReward1091?.deferred?{deferredEncounterReward1091:true}:{})}});broadcastResources3310(r,rn,{reason:'resource-command',by:hero});return;
   }
   if(m.type==='REQUEST_PHASE_STATE'){send(ws,{type:'PHASE_STATE',room:rn,from:'SERVER',data:phasePublic3311(r)});return}
   if(m.type==='REQUEST_EXPLORATION_STATE'){
    send(ws,{type:'EXPLORATION_STATE',room:rn,from:'SERVER',data:explorationPublic3305(r)});return;
   }
+  if(['EXPLORATION_STATE','EXPLORATION_COMMAND_ACK','EXPLORATION_COMMAND_REJECTED'].includes(m.type))return;
   if(m.type==='EXPLORATION_COMMAND'){
    const cmd=m.data||{},id=String(cmd.id||''),op=String(cmd.op||''),hero=String(cmd.hero||ws.role||''),round=Number(cmd.round);
    ensureExploreStore3305(r);const g=gameFromRoom3300(r),t=ensureTurnAuthority3300(r);
@@ -2263,31 +2825,115 @@ wss.on('connection',ws=>{
    const reject=reason=>send(ws,{type:'EXPLORATION_COMMAND_REJECTED',room:rn,from:'SERVER',revision:r.revision,data:{id,op,reason,exploration:explorationPublic3305(r),...(cmd.blightOutcome?{state:r.latestState,resource:resourcePublic3310(r),heroState:heroPublic3303(r)}:{})}});
    if(!r.adventureStarted||!g){reject('Adventure is not active.');return}
    if(!id){reject('Missing exploration command id.');return}
-   if(r.processedExplore3305.has(id)){send(ws,{type:'EXPLORATION_COMMAND_ACK',room:rn,from:'SERVER',data:{id,op,duplicate:true,exploration:explorationPublic3305(r)}});return}
    if(hero!==String(ws.role||'')||!party3300(g).includes(hero)){reject('A player may only resolve exploration prompts for their own Hero.');return}
+   if(scoutKit1061.enabled(g)&&['EXPLORE_DIRECT_PLACE','EXPLORE_REORDER_POOL'].includes(op)){
+    reject('Use the room’s Location draw or the printed card choice.');return;
+   }
+   const claim=hashRejoin3321(ws.rejoinToken3321);
+   const exploring=r.explorePending3305?.[hero],lyraReveal=op===lyraLocationCards1061.operation;
+   const paidReveal=Object.hasOwn(paidCardReveals3305,op)?paidCardReveals3305[op]:null;
+   const cardReveal=!!paidReveal||lyraReveal;
+   const lyraChoice=op===lyraLocationCards1061.chooseOperation,caseContinue=op===lyraLocationCards1061.continueOperation;
+   const caseReplay=caseContinue?lyraLocationCards1061.caseReplay(g,hero,cmd,claim):null;
+   if(caseReplay){
+    if(caseReplay.error)reject(caseReplay.error);
+    else send(ws,{type:'EXPLORATION_COMMAND_ACK',room:rn,from:'SERVER',revision:r.revision,data:{id,op,result:caseReplay,exploration:explorationPublic3305(r),turn:turnPublic3300(r)}});
+    return;
+   }
+   if(cardReveal&&exploring?.cardReveal1061?.commandId===id){
+    const recorded=exploring.cardReveal1061;
+    if(exploring.cardRevealClaim1061!==claim||recorded.cardUid!==cmd.cardUid||lyraReveal&&recorded.mode!==cmd.mode||paidReveal&&recorded.cardId!==paidReveal.id){reject('This Reveal command belongs to another Hero card.');return}
+    send(ws,{type:'EXPLORATION_COMMAND_ACK',room:rn,from:'SERVER',revision:r.revision,data:{id,op,duplicate:true,exploration:explorationPublic3305(r),turn:turnPublic3300(r)}});return;
+   }
+   if(r.processedExplore3305.has(id)){send(ws,{type:'EXPLORATION_COMMAND_ACK',room:rn,from:'SERVER',data:{id,op,duplicate:true,exploration:explorationPublic3305(r)}});return}
+   const tomeChoice=op===tomeExplore1061.prefix;
+   const commandingChoice=op===commandingView1061.operation;
+   const trailChoice=op===rowanTrailblazer1061.operation,trail=hero==='Rowan'&&rowanTrailblazer1061.active(g,t);
+   const trailReplay=trailChoice?rowanTrailblazer1061.replay(g,hero,cmd,claim):null;
+   if(trailReplay){
+    if(trailReplay.error)reject(trailReplay.error);
+    else send(ws,{type:'EXPLORATION_COMMAND_ACK',room:rn,from:'SERVER',revision:r.revision,data:{id,op,result:trailReplay,exploration:explorationPublic3305(r),turn:turnPublic3300(r)}});
+    return;
+   }
+   const tomeReplay=tomeChoice?tomeExplore1061.replay(g,hero,cmd,claim):null;
+   if(tomeReplay){
+    if(tomeReplay.error)reject(tomeReplay.error);
+    else send(ws,{type:'EXPLORATION_COMMAND_ACK',room:rn,from:'SERVER',revision:r.revision,data:{id,op,result:tomeReplay,exploration:explorationPublic3305(r),turn:turnPublic3300(r)}});
+    return;
+   }
    if(!revealReceipt33627&&Number.isFinite(round)&&t&&round!==Number(t.round)){reject(`Round mismatch. Room is on Round ${t.round}.`);return}
    if(!revealReceipt33627&&(t?.resolving||String(g.phase||'')!=='Hero Phase')){reject('Exploration/Search/Encounter commands are only accepted during Hero Phase.');return}
-   if(!revealReceipt33627&&!fvEntry1063&&t?.turnHero!==hero){reject(t?.turnHero?`It is ${t.turnHero}'s turn.`:"Start this Hero's turn before Exploring, Searching, or resolving a Hero-phase exploration action.");return}
+   const compassChoice=op===compassExplore1061.operation;
+   const resumeDraw=((op==='EXPLORE_SCOUT_PICK_1061'&&exploring?.kind===scoutKit1061.kind)||((compassChoice||lyraChoice||op==='EXPLORE_PLACE')&&exploring?.verifiedExplore1061)||caseContinue)&&
+    !t?.turnHero&&t?.started?.[hero]&&!t.passed?.[hero];
+   const resumeTome=(tomeChoice||commandingChoice)&&!t?.turnHero&&t?.started?.[hero]&&!t.passed?.[hero];
+   const resumeTrail=trailChoice&&trail&&!t?.turnHero&&t?.started?.[hero]&&!t.passed?.[hero];
+   if(!revealReceipt33627&&!fvEntry1063&&!resumeDraw&&!resumeTome&&!resumeTrail&&t?.turnHero!==hero){reject(t?.turnHero?`It is ${t.turnHero}'s turn.`:"Start this Hero's turn before Exploring, Searching, or resolving a Hero-phase exploration action.");return}
    if(!revealReceipt33627&&heroDefeated3300(g,hero)){if(t){t.actions[hero]=0;setHeroActions3300(g,hero,0)}reject('Downed Heroes cannot Explore, Search, or resolve Hero-phase exploration actions.');return}
-   if(t?.passed?.[hero]&&['EXPLORE_DRAW','SEARCH_DRAW'].includes(op)){reject('A Hero who has Passed cannot take another Hero Phase Action this round.');return}
-   if(C1058.pending(g)&&['EXPLORE_DRAW','EXPLORE_PLACE','EXPLORE_DIRECT_PLACE','SEARCH_DRAW','ENCOUNTER_RESOLVE'].includes(op)){reject('Resolve the hazard or Quest die first.');return}
-   if(firstVisit1061.blocking(g,hero)&&['EXPLORE_DRAW','SEARCH_DRAW'].includes(op)){reject('Complete your pending First Visit selection.');return}
-   const costsAction33010=(op==='EXPLORE_DRAW')||(op==='SEARCH_DRAW'&&cmd.free!==true);
-   if(healingSummons33627.hasPending(g,hero)&&['EXPLORE_DRAW','EXPLORE_DIRECT_PLACE','SEARCH_DRAW'].includes(op)){reject('Resolve the card movement First Visit before another Exploration Action.');return}
+   if(exploring?.kind===scoutKit1061.kind&&op!=='EXPLORE_SCOUT_PICK_1061'){reject('Choose a Location from Scout’s Kit before taking another Exploration Action.');return}
+   if((exploring?.scoutKit1061||exploring?.verifiedExplore1061)&&!['EXPLORE_PLACE',compassExplore1061.operation,lyraLocationCards1061.chooseOperation].includes(op)){reject('Place the drawn Location before taking another Exploration Action.');return}
+   if(t?.passed?.[hero]&&(cardReveal||['EXPLORE_DRAW','SEARCH_DRAW'].includes(op))){reject('A Hero who has Passed cannot take another Hero Phase Action this round.');return}
+   if(C1058.pending(g)&&(cardReveal||['EXPLORE_DRAW','EXPLORE_PLACE','EXPLORE_DIRECT_PLACE','SEARCH_DRAW','ENCOUNTER_RESOLVE'].includes(op))){reject('Resolve the hazard or Quest die first.');return}
+   if(firstVisit1061.blocking(g,hero)&&(cardReveal||['EXPLORE_DRAW','SEARCH_DRAW'].includes(op))){reject('Complete your pending First Visit selection.');return}
+   const costsAction33010=cardReveal||op==='EXPLORE_DRAW'||(op==='SEARCH_DRAW'&&cmd.free!==true);
+   if(trail?.cards&&costsAction33010){reject('Finish ordering the inspected Trailblazer Locations first.');return}
+   if(healingSummons33627.hasPending(g,hero)&&(cardReveal||['EXPLORE_DRAW','EXPLORE_DIRECT_PLACE','SEARCH_DRAW'].includes(op))){reject('Resolve the card movement First Visit before another Exploration Action.');return}
    if(healingSummons33627.passiveChoices(g,hero).length&&['FIRST_VISIT','ENCOUNTER_DRAW'].includes(op)){reject('Resolve the card passive choices before this Location First Visit.');return}
    if(costsAction33010&&Number(t?.actions?.[hero]||0)<1){reject('No Actions remain for this Hero.');return}
    const pendingBefore33010=clone3301(r.explorePending3305?.[hero]||null);
    let result;
-   if(op==='EXPLORE_DRAW')result=drawLocation3305(r,hero,cmd);
+   if(cardReveal){
+    if(id.length>200||round!==t.round){reject('This Hero card play must match the current Round.');return}
+    if(lyraReveal){
+     if(exploring||t.pendingByHero?.[hero]){reject('Resolve the current effect before using this card.');return}
+     const draw=lyraLocationCards1061.start(g,hero,t,heroPosRead3303(g,hero),cmd,claim,shuffleHeroCards33621);
+     if(draw.error){reject(draw.error);return}
+     r.explorePending3305[hero]=draw.pending;
+     result={...drawResult3305(draw.pending),resourceChanged:true};
+    }else result=paidCardReveal3305(r,hero,cmd,claim,paidReveal);
+   }else if(lyraChoice){
+    if(round!==t.round){reject('This Hero card choice must match the current Round.');return}
+    result=lyraLocationCards1061.choose(g,hero,t,exploring,cmd,claim);
+   }else if(caseContinue){
+    if(round!==t.round||commandingView1061.active(g,hero,t)||C1058.pending(g)||healingSummons33627.hasPending(g,hero)||firstVisit1061.blocking(g,hero)){reject('Complete the first Reveal before continuing Case the Area.');return}
+    result=lyraLocationCards1061.continueCase(g,hero,t,heroPosRead3303(g,hero),r.explorePending3305,cmd,claim);
+    if(result.pending){r.explorePending3305[hero]=result.pending;result=drawResult3305(result.pending)}
+   }else if(op==='EXPLORE_DRAW'&&Object.hasOwn(cmd,'scoutKitKey1061')){
+    if(pendingBefore33010||t.pendingByHero?.[hero]){reject('Resolve the current prompt before using Scout’s Kit.');return}
+    const draw=scoutKit1061.start(g,hero,t,heroPosRead3303(g,hero),cmd.scoutKitKey1061,claim);
+    if(draw.error){reject(draw.error);return}
+    r.explorePending3305[hero]=draw.pending;
+    result={changed:true,resourceChanged:true,pending:{kind:scoutKit1061.kind,hero}};
+   }else if(op==='EXPLORE_SCOUT_PICK_1061'){
+    const pick=scoutKit1061.choose(g,hero,t,pendingBefore33010,cmd,claim);
+    if(pick.error){reject(pick.error);return}
+    compassExplore1061.offer(g,pick.pending,hero,t,claim);
+    r.explorePending3305[hero]=pick.pending;
+    result=drawResult3305(pick.pending);
+   }else if(compassChoice){
+    if(round!==t.round||C1058.pending(g)||healingSummons33627.hasPending(g,hero)||firstVisit1061.blocking(g,hero)){reject('Complete the current effect before using the Explorer’s Compass.');return}
+    result=compassExplore1061.replace(g,exploring,hero,t,heroPosRead3303(g,hero),cmd,claim);
+   }else if(commandingChoice){
+    if(round!==t.round||C1058.pending(g)||healingSummons33627.hasPending(g,hero)||firstVisit1061.blocking(g,hero)){reject('Complete the current Reveal effects before using Commanding View.');return}
+    result=commandingView1061.apply(g,hero,t,r.explorePending3305,cmd,claim);
+   }else if(tomeChoice){
+    if(commandingView1061.active(g,hero,t)){reject('Finish Commanding View before using the Tome.');return}
+    if(trail){reject('Finish Trailblazer before using the Tome.');return}
+    if(!t||round!==t.round||C1058.pending(g)||healingSummons33627.hasPending(g,hero)||firstVisit1061.blocking(g,hero)){reject('Complete the current Explore and Reveal effects before using the Tome.');return}
+    result=tomeExplore1061.apply(g,hero,t,r.explorePending3305,cmd,claim);
+   }else if(trailChoice){
+    if(round!==t.round||commandingView1061.active(g,hero,t)||C1058.pending(g)||healingSummons33627.hasPending(g,hero)||firstVisit1061.blocking(g,hero)){reject('Complete the current Reveal effects before using Trailblazer.');return}
+    result=rowanTrailblazer1061.apply(g,hero,t,r.explorePending3305,cmd,claim);
+   }else if(op==='EXPLORE_DRAW')result=drawLocation3305(r,hero,cmd,claim);
    else if(op==='EXPLORE_REPLACE')result=replaceLocation3305(r,hero,cmd);
-   else if(op==='EXPLORE_PLACE')result=placeLocation3305(r,hero,cmd,false);
+   else if(op==='EXPLORE_PLACE')result=placeLocation3305(r,hero,cmd,false,claim);
    else if(op==='EXPLORE_DIRECT_PLACE')result=placeLocation3305(r,hero,cmd,true);
    else if(op==='EXPLORE_REORDER_POOL')result=reorderPool3305(r,cmd);
    else if(op==='EXPLORE_REORDER_ENCOUNTER')result=reorderEncounter3305(r,cmd);
    else if(op==='SEARCH_DRAW')result=drawSearch3305(r,hero,cmd);
    else if(op==='LOST_HISTORY_DRAW1058'||op==='RESOURCE_SEARCH_REWARD1058'){if(r.explorePending3305?.[hero])result={error:'Resolve the current Exploration prompt first.'};else{result=op==='LOST_HISTORY_DRAW1058'?C1058.drawTwo(g,hero,String(cmd.tileKey||''),shuffle3305):C1058.directSearch(g,hero,cmd.rewardId,shuffle3305);if(result.pending)r.explorePending3305[hero]=result.pending;if(!result.error)result.resourceChanged=true;}}
    else if(op==='LOST_HISTORY_CHOOSE1058'){result=C1058.chooseSearch(g,r.explorePending3305?.[hero],hero,Number(cmd.index));if(result.pending)r.explorePending3305[hero]=result.pending;if(!result.error)result.resourceChanged=true;}
-   else if(op==='SEARCH_RESOLVE')result=finishSearch3305(r,hero,false);
+   else if(op==='SEARCH_RESOLVE')result=finishSearch3305(r,hero,false,cmd.searchChoice1089,claim);
    else if(op==='SEARCH_CANCEL')result=finishSearch3305(r,hero,true);
    else if(op==='ENCOUNTER_DRAW')result=drawEncounter3305(r,hero,cmd);
    else if(op==='ENCOUNTER_REROLL'||op==='ENCOUNTER_KEEP')result=truePaths33621(r,hero,cmd);
@@ -2296,6 +2942,8 @@ wss.on('connection',ws=>{
    else if(op==='REVEAL_RESOLVE'){const tileKey=String(cmd.tileKey||''),tile=g.tiles?.[tileKey];if(!tile||tile.revealingHero33627!==hero)result={error:'Only the revealing Hero may commit this first-Reveal receipt.'};else if(tile.revealResolved)result={changed:false};else{partyResourceSources1058.migrate(g);locationQuest33627.markReveal(g,tileKey,hero);const before=partyResources1058.balances(g).evidence,gain=partyResourceSources1058.reveal(g,tile,cmd.resourceChoice1058),extra=C1058.revealExtra(g,tile,cmd.resourceChoice1058),suspicion=C1058.evidenceGain(g,before,'reveal');let spawn=partyResourceSources1058.onRevealQuest(g,tile)+partyResourceSources1058.exposeKiller(g);if(spawn)spawn+=C1058.reinforcement(g,[tile]);if(spawn)ensureEnemyIds3301(g,r);let pending=null;if(extra.searchChoice&&!r.explorePending3305?.[hero]){const offer=C1058.drawTwo(g,hero,tileKey,shuffle3305);if(offer.pending)r.explorePending3305[hero]=pending=offer.pending;}result={changed:true,resourceChanged:gain.granted>0||extra.granted>0||extra.searchChoice||suspicion.changed,combatChanged:spawn>0,fullStateChanged:gain.granted>0||extra.granted>0||extra.searchChoice||suspicion.changed||spawn>0||['Q015','Q016'].includes(g.campaign?.currentQuest),...(pending?{pending}:{})}}}
    else {reject('Unknown exploration command.');return}
    if(result?.error){reject(result.error);return}
+   const commandingReveal=op==='REVEAL_RESOLVE'&&revealTile33627?.id==='L017'&&g.campaign?.masterworksDowntime1061===true&&g.campaign.currentQuest==='Q003';
+   if(commandingReveal&&result.changed)commandingView1061.note(g,hero,t,String(cmd.tileKey),claim);
    if(result?.combatChanged){const gold1065=encounterGold1065.settle(gameFromRoom3300(r));if(gold1065.granted){r.goldContext1067={source:'Encounter reward',hero,detail:'Encounter combat completion'};result.resourceChanged=true;result.fullStateChanged=true;result.encounterGold1065=gold1065.granted}}
    if(op==='REVEAL_RESOLVE'&&result?.changed)r.goldContext1067={source:'Location reveal',hero,cardId:revealTile33627?.id||'',detail:revealTile33627?.name||''};
    if(['FIRST_VISIT','ENCOUNTER_DRAW'].includes(op)){
@@ -2303,9 +2951,10 @@ wss.on('connection',ws=>{
     if(entry&&entry.tileKey===entryKey){const completed=healingSummons33627.completeEntry(entryGame,hero,{tileKey:entryKey,entryId:entry.id},{authoritativeFirstVisit:true});if(completed.completed){result.entryPendingChanged=!!t.pendingByHero[hero]!==!!r.explorePending3305?.[hero];t.pendingByHero[hero]=!!r.explorePending3305?.[hero];result.changed=true}}
    }
    let turnChanged33010=!!result?.entryPendingChanged;
+   if(resumeDraw||resumeTrail){t.turnHero=hero;t.activationSeq++;turnChanged33010=true}
    if(result?.inspiredReveal||['FIRST_VISIT','ENCOUNTER_DRAW','ENCOUNTER_RESOLVE','LOST_HISTORY_DRAW1058','LOST_HISTORY_CHOOSE1058','RESOURCE_SEARCH_REWARD1058','REVEAL_RESOLVE','SEARCH_RESOLVE','SEARCH_CANCEL'].includes(op)){const pending=!!r.explorePending3305?.[hero]||healingSummons33627.hasPending(gameFromRoom3300(r),hero)||!!gameFromRoom3300(r).mechanics33621?.heroes?.[hero]?.rapidPendingId||!!gameFromRoom3300(r).mechanics33621?.heroes?.[hero]?.combatPending;if(!!t.pendingByHero[hero]!==pending){t.pendingByHero[hero]=pending;turnChanged33010=true}}
    // Action cost is committed atomically with the room draw, not inferred later from a client snapshot.
-   if(costsAction33010&&result?.pending){t.actions[hero]=Math.max(0,Number(t.actions[hero]||0)-1);setHeroActions3300(g,hero,t.actions[hero]);turnChanged33010=true}
+   if(costsAction33010&&result?.pending){tomeExplore1061.expire(g,hero);t.actions[hero]=Math.max(0,Number(t.actions[hero]||0)-1);setHeroActions3300(g,hero,t.actions[hero]);turnChanged33010=true}
    // Cancelling a paid Search returns the Action exactly once.
    if(op==='SEARCH_CANCEL'&&pendingBefore33010?.kind==='search'&&!pendingBefore33010.free){t.actions[hero]=Math.min(6,Number(t.actions[hero]||0)+1);setHeroActions3300(g,hero,t.actions[hero]);turnChanged33010=true}
    rememberExploreCommand3305(r,id);
@@ -2321,7 +2970,8 @@ wss.on('connection',ws=>{
    if(result?.combatChanged){r.combatSeq3301=Number(r.combatSeq3301||0)+1}
    if(turnChanged33010){t.seq++;applyTurnAuthorityToGame3300(r)}
    if(result?.changed||turnChanged33010){if(result?.changed)bumpExplore3305(r);saveRoomState(rn,r.latestState)}
-   debugEvent('ROOM_EXPLORATION_COMMAND_3305',{room:rn,hero,id,op,round,exploreSeq:r.exploreSeq3305,result,actions:t?.actions?.[hero]});
+   const loggedResult=result?.inspectedLocations1061?{...result,inspectedLocations1061:undefined}:result;
+   debugEvent('ROOM_EXPLORATION_COMMAND_3305',{room:rn,hero,id,op,round,exploreSeq:r.exploreSeq3305,result:loggedResult,actions:t?.actions?.[hero]});
    send(ws,{type:'EXPLORATION_COMMAND_ACK',room:rn,from:'SERVER',revision:r.revision,data:{id,op,exploreSeq:r.exploreSeq3305,result,exploration:explorationPublic3305(r),turn:turnPublic3300(r),...(result?.fullStateChanged?{state:r.latestState,resource:resourcePublic3310(r)}:{}),...(result?.fullStateChanged||result?.heroChanged?{heroState:heroPublic3303(r)}:{})}});
    if(result?.fullStateChanged)for(const peer of r.clients)send(peer,{type:'STATE',room:rn,from:'SERVER',revision:r.revision,data:r.latestState});
    if(result?.resourceChanged)broadcastResources3310(r,rn,{reason:'encounter-resolve',by:hero});
@@ -2330,7 +2980,7 @@ wss.on('connection',ws=>{
    if(turnChanged33010)broadcastTurn3300(r,rn,{reason:'exploration-action'});
    if(result?.combatChanged)broadcastCombat3301(r,rn,{reason:'encounter-resolve',by:hero});
    // If resolving/cancelling/placing this prompt was the final blocker, immediately re-check the room.
-   if(['EXPLORE_PLACE','EXPLORE_DIRECT_PLACE','SEARCH_RESOLVE','SEARCH_CANCEL','ENCOUNTER_RESOLVE','FIRST_VISIT'].includes(op))setTimeout(()=>maybeRequestRoundResolution3300(r,rn,'exploration-prompt-cleared'),0);
+   if(tomeChoice||commandingChoice||commandingReveal||caseContinue||trailChoice||op==='REVEAL_RESOLVE'&&revealTile33627?.assessmentReveal1061||['EXPLORE_PLACE','EXPLORE_DIRECT_PLACE','SEARCH_RESOLVE','SEARCH_CANCEL','ENCOUNTER_RESOLVE','FIRST_VISIT'].includes(op))setTimeout(()=>maybeRequestRoundResolution3300(r,rn,'exploration-prompt-cleared'),0);
    return;
   }
   if(m.type==='REQUEST_CAMPAIGN_AUTH'){restoreClaims3321(r);send(ws,{type:'CAMPAIGN_AUTH_STATE',room:rn,from:'SERVER',data:syncCampaignAuthority3321(r,rn,r.latestState)||null});return}
@@ -2356,22 +3006,34 @@ wss.on('connection',ws=>{
    const resolvedGame=state.game,resolvedPhase=String(state.game.phase||'');
    const phaseJobErr3320=validatePhaseJobResult3320(r,m,state);if(phaseJobErr3320){send(ws,{type:'ROUND_RESOLVE_REJECTED',room:rn,from:'SERVER',data:{reason:phaseJobErr3320,turn:turnPublic3300(r),phaseJob:phaseJobPublic3320(r)}});return}
    const failedQuestReset3302=failedQuestResetResolution3302(state,t,m.data?.fromRound);
-   const phaseErr3311=validateRoundResult3311(r,state,t,failedQuestReset3302)||enemyPhaseSource1074(gameFromRoom3300(r),state.game,failedQuestReset3302)||(!failedQuestReset3302&&locationQuest33627.validateQ001Round(gameFromRoom3300(r),state.game,t.round))||(!failedQuestReset3302&&locationQuest33627.validateQ002Round(gameFromRoom3300(r),state.game))||(!failedQuestReset3302&&battlefield1071.validatePhaseBones(gameFromRoom3300(r),state.game));if(phaseErr3311){send(ws,{type:'ROUND_RESOLVE_REJECTED',room:rn,from:'SERVER',data:{reason:phaseErr3311,turn:turnPublic3300(r)}});return}
-   if((Number(resolvedGame.round||0)<Number(t.round||0)&&!failedQuestReset3302)||['World Phase','End Phase'].includes(resolvedPhase)){
+   const priorGame=gameFromRoom3300(r);
+   const failedResetError=failedQuestReset3302?validateMarkedFailedReset1061(priorGame,resolvedGame):null;
+   if(failedResetError){send(ws,{type:'ROUND_RESOLVE_REJECTED',room:rn,from:'SERVER',data:{reason:failedResetError,turn:turnPublic3300(r)}});return}
+   const phaseErr3311=validateRoundResult3311(r,state,t,failedQuestReset3302)||enemyPhaseSource1074(priorGame,state.game,failedQuestReset3302)||equipmentInstances1061.validateTransition(priorGame,state.game)||(!failedQuestReset3302&&locationQuest33627.validateQ001Round(priorGame,state.game,t.round))||(!failedQuestReset3302&&locationQuest33627.validateQ002Round(priorGame,state.game))||(!failedQuestReset3302&&battlefield1071.validatePhaseBones(priorGame,state.game));if(phaseErr3311){send(ws,{type:'ROUND_RESOLVE_REJECTED',room:rn,from:'SERVER',data:{reason:phaseErr3311,turn:turnPublic3300(r)}});return}
+   const defeatedAftermath=closedDefeatedAftermath1061(r,priorGame,state,t.round);
+   if((Number(resolvedGame.round||0)<Number(t.round||0)&&!failedQuestReset3302)||!defeatedAftermath&&['World Phase','End Phase'].includes(resolvedPhase)){
      send(ws,{type:'ROUND_RESOLVE_REJECTED',room:rn,from:'SERVER',data:{reason:'Resolved state stopped in the middle of round resolution.',turn:turnPublic3300(r)}});return
    }
+   if(defeatedAftermath)resolvedGame.phase='Hero Phase';
    if(failedQuestReset3302){
+     resetMarkedLocationPool1061(resolvedGame,priorGame);
      ensureCombatStore3301(r);r.processedCombat3301.clear();r.enemyTombstones3301.clear();r.combatSeq3301=Number(r.combatSeq3301||0)+1;
      debugEvent('ROOM_QUEST_FAILURE_RESET_ACCEPTED_3302',{room:rn,fromRound:Number(t.round||0),toRound:Number(resolvedGame.round||0),quest:resolvedGame.campaign?.currentQuest||null});
    }
    if(!failedQuestReset3302)statusRules33627.expireRound(resolvedGame,Number(t.round));
+   if(!failedQuestReset3302)preserveMarkedLocationPool3305(priorGame,resolvedGame);
    const phaseReward=questRewards33622.adoptPhaseResult(gameFromRoom3300(r),resolvedGame,{actor:ws.role});
    if(phaseReward.error){send(ws,{type:'ROUND_RESOLVE_REJECTED',room:rn,from:'SERVER',data:{reason:phaseReward.error,turn:turnPublic3300(r)}});return}
    if(!phaseReward.changed)questRewards33622.preserve(gameFromRoom3300(r),resolvedGame);
    masterwork1066.preserve(gameFromRoom3300(r),resolvedGame,failedQuestReset3302);
    encounterGold1065.preserve(gameFromRoom3300(r),resolvedGame,failedQuestReset3302);if(!failedQuestReset3302)encounterGold1065.settle(resolvedGame);
    state.game.extraTurns33621=clone3301(r.latestState?.game?.extraTurns33621||{used:{},active:{}});state.game.extraTurns33621.active={};state.game.mechanicsProcessed33621=clone3301(r.latestState?.game?.mechanicsProcessed33621||[]);
-   r.latestState=preserveSnares33622(r,mergeCanonicalDowntime33622(r,state,{phaseResult:!failedQuestReset3302,freshAttempt:failedQuestReset3302}),true,failedQuestReset3302);merchantTerrain33627.completeGuardedOffer(r.latestState.game);r.latestState.adventureStarted32723=true;ensureEnemyIds3301(r.latestState.game,r);ensureHeroStore3303(r);r.heroSeq3303=Number(r.heroSeq3303||0)+1;resetExplorationAfterRound3305(r);
+   const merged=preserveSnares33622(r,mergeCanonicalDowntime33622(r,state,{phaseResult:!failedQuestReset3302,freshAttempt:failedQuestReset3302}),true,failedQuestReset3302);
+   if(!priorGame.campaign?.downtime&&merged.game.campaign?.downtime===true){
+    const deaths=questTransition33626.settlePermanentDeaths(merged.game);
+    if(deaths.error){send(ws,{type:'ROUND_RESOLVE_REJECTED',room:rn,from:'SERVER',data:{reason:deaths.error,turn:turnPublic3300(r)}});return}
+   }
+   r.latestState=merged;merchantTerrain33627.completeGuardedOffer(r.latestState.game);r.latestState.adventureStarted32723=true;ensureEnemyIds3301(r.latestState.game,r);ensureHeroStore3303(r);r.heroSeq3303=Number(r.heroSeq3303||0)+1;resetExplorationAfterRound3305(r);
    // The designated room resolver is the only source allowed to commit Enemy/World/End effects.
    // Its completed transaction also becomes the new canonical card/inventory/loot baseline.
    ensureResourceStore3310(r);r.resourceSeq3310=Number(r.resourceSeq3310||0)+1;r.latestState.resourceAuthority3310={version:ROOM_RESOURCE_VERSION_3310,seq:r.resourceSeq3310};r.latestState.game.resourceAuthority3310={version:ROOM_RESOURCE_VERSION_3310,seq:r.resourceSeq3310};
