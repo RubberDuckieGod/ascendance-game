@@ -18,6 +18,7 @@ const text=(el,value)=>{value=String(value??'');if(el&&el.textContent!==value)el
 const visibleControl=e=>!!e&&!e.hidden&&!e.closest('.hidden')&&getComputedStyle(e).display!=='none';
 const enemies=t=>(t?.enemies||[]).filter(e=>Number(e.hp)>0);
 const enemyKey=(e,i)=>String(e.roomEnemyId3301||e.enemyUid1074||e.uid||i);
+const statusMarkup=values=>window.ascStatusInfo1081?.chipHTML(values,esc)||esc((values||[]).map(c=>typeof c==='string'?c:c?.name).filter(Boolean).join(' · '));
 function active(){const lobby=by('gameLobby');return media.matches&&!!game()?.tiles&&(!lobby||lobby.classList.contains('hidden')||getComputedStyle(lobby).display==='none')}
 function schedule(){if(queued)return;queued=true;requestAnimationFrame(()=>{queued=false;render()})}
 function ensure(){
@@ -56,7 +57,9 @@ function closeMore(){by('phoneMore1074')?.classList.add('hidden');flag(document.
 function openLocation(){
  const h=viewedHero||player(),t=game()?.tiles?.[tileKey(point(h))];if(!t)return;moreOpener=document.activeElement;text(by('phoneMoreTitle1074'),t.name||'Location');
  const rules=[['Terrain',t.terrain||t.type||'—'],['Special rules',t.special||'None.'],['First reveal',t.reveal||'None.'],['Ongoing effect',t.ongoing||'None.']];
- html(by('phoneMoreBody1074'),rules.map(([label,value])=>`<section class="phoneLocationRule1074"><h3>${label}</h3><p>${esc(value)}</p></section>`).join(''));showMore();
+ const body=by('phoneMoreBody1074');
+ html(body,rules.map(([label,value])=>`<section class="phoneLocationRule1074"><h3>${label}</h3><p>${esc(value)}</p></section>`).join(''));
+ window.ascBattlefieldInspector1061?.renderPhoneDetails(body,h);showMore();
 }
 function setView(next){view=next;closeMore();render();if(next==='map')requestAnimationFrame(()=>centerMap())}
 function openMap(){setView('map')}
@@ -68,21 +71,36 @@ function miniMap(h){
  const cells=entries.map(([k,t])=>{const [x,y]=at(k),hs=party.filter(who=>tileKey(point(who))===k),count=enemies(t).length,selected=k===tileKey(point(h)),fill=selected?'#8c7950':count?'#624039':'#334c43';return `<g data-phone-map-location="${esc(k)}"><title>${esc(t.name)}${hs.length?' · '+esc(hs.join(', ')):''}${count?' · '+count+' enemies':''}</title><rect x="${x-cell/2}" y="${y-cell/2}" width="${cell}" height="${cell}" rx="2" fill="${fill}" stroke="${selected?'#f0ce83':'#6a7e6a'}" stroke-width="${selected?1.5:.7}"/>${hs.length?`<g data-phone-map-heroes="${esc(hs.join(','))}"><circle cx="${x}" cy="${y}" r="6" fill="${hs.includes(player())?'#dfc682':'#90bdcd'}"/><text x="${x}" y="${y+2.5}" text-anchor="middle" font-family="sans-serif" font-size="7" font-weight="800" fill="#111d23">${hs.length>1?hs.length:esc(hs[0][0])}</text></g>`:''}${count?`<circle cx="${x+cell/2}" cy="${y-cell/2}" r="2.5" fill="#e29679"/>`:''}</g>`});
  html(by('phoneMiniGrid1074'),'<svg viewBox="0 0 96 70" aria-hidden="true">'+cells.join('')+'</svg>');by('phoneMiniMap1074').setAttribute('aria-label','Open full map. '+party.map(who=>who+' at '+(game().tiles[tileKey(point(who))]?.name||'unknown Location')).join('. '));
 }
+// A refresh may replace the actor markup even while a status chip owns focus.
+function focusedStatus1089(root){
+ const el=document.activeElement;if(!el?.matches?.('[data-status-info1081]')||!root?.contains(el))return null;
+ const row=el.closest('.phoneActorWrap1081');
+ return {el,status:el.dataset.statusInfo1081,hero:row?.dataset.phoneHeroOwner1081||'',enemy:row?.querySelector('[data-phone-enemy]')?.dataset.phoneEnemy||''};
+}
+function restoreFocusedStatus1089(root,focus){
+ if(!focus||focus.el.isConnected||document.activeElement!==document.body)return;
+ const next=[...root.querySelectorAll('[data-status-info1081]')].find(el=>{
+  const row=el.closest('.phoneActorWrap1081');return el.dataset.statusInfo1081===focus.status&&(!focus.hero||row?.dataset.phoneHeroOwner1081===focus.hero)&&(!focus.enemy||row?.querySelector('[data-phone-enemy]')?.dataset.phoneEnemy===focus.enemy);
+ });
+ next?.focus({preventScroll:true});
+}
 function renderEnemies(t){
- const list=enemies(t),focus=document.activeElement?.dataset?.phoneEnemy,here=tileKey(point(viewedHero||player()));
- html(by('phoneEnemies1074'),list.map((e,i)=>{const ref=safe(()=>enemyReference1071(e),{data:{}}),id=ref.id||ref.data.id||safe(()=>ascLocationQuestRules33627.enemyPortraitId(e,typeof ENEMY_WORKBOOK_320==='undefined'?{}:ENEMY_WORKBOOK_320),''),hp=Number(e.hp),max=Math.max(1,Number(e.max??e.maxHp??ref.data.hp??hp)),conditions=(e.conditions||[]).map(c=>typeof c==='string'?c:c.name).join(' · '),range=safe(()=>enemyMapRangeBadge1073(e),'');return `<button class="phoneEnemy1074" data-phone-enemy="${esc(enemyKey(e,i))}" aria-label="Inspect ${esc(e.name)}"><span class="phoneEnemyArt1074"><span aria-hidden="true">◆</span>${/^E\d{3}$/.test(id)?`<img src="/assets/enemy-${id.toLowerCase()}.jpg" alt="" loading="eager">`:''}</span><span class="phoneEnemyInfo1074"><b>${esc(e.name)}</b><span class="phoneEnemyStats1074">${range}<span>♥ ${hp}/${max}</span></span><span class="phoneHealthTrack1074" aria-hidden="true"><i style="width:${Math.max(0,Math.min(100,100*hp/max))}%"></i></span><span class="phoneEnemyConditions1074">${esc(conditions||'Tap for abilities')}</span></span></button>`}).join(''));
- [...by('phoneEnemies1074').children].forEach((b,i)=>{b.onclick=()=>{lastEnemyFocus={key:b.dataset.phoneEnemy,location:here};b.focus({preventScroll:true});inspectEnemy1071(list[i])}});
+ const list=enemies(t),focus=document.activeElement?.dataset?.phoneEnemy,statusFocus=focusedStatus1089(by('phoneEnemies1074')),here=tileKey(point(viewedHero||player()));
+ html(by('phoneEnemies1074'),list.map((e,i)=>{const ref=safe(()=>enemyReference1071(e),{data:{}}),id=ref.id||ref.data.id||safe(()=>ascLocationQuestRules33627.enemyPortraitId(e,typeof ENEMY_WORKBOOK_320==='undefined'?{}:ENEMY_WORKBOOK_320),''),hp=Number(e.hp),max=Math.max(1,Number(e.max??e.maxHp??ref.data.hp??hp)),conditions=(e.conditions||[]).map(c=>typeof c==='string'?c:c.name).join(' · '),range=safe(()=>enemyMapRangeBadge1073(e),'');return `<div class="phoneActorWrap1081"><button class="phoneEnemy1074" data-phone-enemy="${esc(enemyKey(e,i))}" aria-label="Inspect ${esc(e.name)}"><span class="phoneEnemyArt1074"><span aria-hidden="true">◆</span>${/^E\d{3}$/.test(id)?`<img src="/assets/enemy-${id.toLowerCase()}.jpg" alt="" loading="eager">`:''}</span><span class="phoneEnemyInfo1074"><b>${esc(e.name)}</b><span class="phoneEnemyStats1074">${range}<span>♥ ${hp}/${max}</span></span><span class="phoneHealthTrack1074" aria-hidden="true"><i style="width:${Math.max(0,Math.min(100,100*hp/max))}%"></i></span>${conditions?'':'<span class="phoneEnemyConditions1074">Tap for abilities</span>'}</span></button>${conditions?'<div class="phoneEnemyConditions1074 statusInfoChips1081" role="group" aria-label="Enemy statuses">'+statusMarkup(e.conditions)+'</div>':''}</div>`}).join(''));
+ [...by('phoneEnemies1074').querySelectorAll('.phoneEnemy1074')].forEach((b,i)=>{b.parentElement.enemy1072=list[i];b.onclick=()=>{lastEnemyFocus={key:b.dataset.phoneEnemy,location:here};b.focus({preventScroll:true});inspectEnemy1071(list[i])}});
  if(focus)by('phoneEnemies1074').querySelector('[data-phone-enemy="'+CSS.escape(focus)+'"]')?.focus({preventScroll:true});
+ restoreFocusedStatus1089(by('phoneEnemies1074'),statusFocus);
  text(by('phoneEnemyCount1074'),list.length?list.length+' enem'+(list.length===1?'y':'ies')+' here':'Location');
  flag(by('phoneQuiet1074'),'hidden',!!list.length);flag(by('phoneEnemies1074'),'hidden',!list.length);
  const h=viewedHero||player(),near=Object.entries(game().tiles).filter(([k])=>k!==here).reduce((n,[,tile])=>n+enemies(tile).length,0);
  html(by('phoneQuiet1074'),`<img src="/assets/${esc(h.toLowerCase())}.jpg" alt=""/><div><span class="phoneEyebrow1074">${viewedHero?'PARTY VIEW':'EXPLORATION'}</span><h2>No enemies here</h2><p>${near?near+' enem'+(near===1?'y remains':'ies remain')+' on the revealed map.':'The revealed map is clear.'}</p><p>${viewedHero?'View the map, or return to your Hero to take an Action.':'Open the map to travel, or choose an Action below.'}</p></div>`);
 }
 function renderParty(){
- const mine=player(),ledger=safe(()=>ascRoomTurn33618.state(),null),turn=ledger?.turnHero,remote=safe(()=>ascRoomTurn33618.online(),false),focus=document.activeElement?.dataset?.phoneHero;
- html(by('phonePartyGrid1074'),roster().map(h=>{const b=unit(h)||{},hp=Number(b.hp||0),max=Math.max(1,safe(()=>ascStatusRules33627.maxHp(game(),h),Number(b.maxHp||hp))),actions=remote&&Number.isFinite(ledger?.actions?.[h])?ledger.actions[h]:safe(()=>heroActionCount(h),0),turnStatus=remote?window.ascPartyTurnStatus1079?.status(Number(ledger?.round)===Number(game()?.round)?ledger:null,h,hp<=0):null,loc=game().tiles[tileKey(point(h))]?.name||'Unknown Location',statuses=safe(()=>heroStatuses(h),[]).map(x=>typeof x==='string'?x:x.name).filter(Boolean).join(' · ');return `<button class="phoneHero1074${h===mine?' isControlled':''}${h===turn?' isTurn':''}${h===viewedHero?' isViewed':''}${hp<=0?' isDown':''}" data-phone-hero="${esc(h)}" ${h===mine?'aria-current="true"':''} aria-label="View ${esc(h)} at ${esc(loc)}. Health ${hp} of ${max}. ${esc(turnStatus?.text||actions+' Actions')}. ${esc(statuses||'No Conditions')}" title="${esc(statuses||'No Conditions')}"><img src="/assets/${esc(h.toLowerCase())}.jpg" alt=""/><span><span class="phoneHeroName1074"><b>${esc(h)}</b><small>${esc(turnStatus?.label||(h===mine?'YOU':h===turn?'TURN':''))}</small></span><span class="phoneHeroVitals1074">♥ ${hp}/${max}<span>${esc(turnStatus?.kind==='ready'||turnStatus?.kind==='sync'||turnStatus?.kind==='down'?'—':turnStatus?.detail||actions+' AP')}</span></span><span class="phoneHealthTrack1074" aria-hidden="true"><i style="width:${Math.max(0,Math.min(100,100*hp/max))}%"></i></span><span class="phoneHeroPlace1074">${esc(loc)}</span>${statuses?'<span class="phoneHeroConditions1074">'+esc(statuses)+'</span>':''}</span></button>`}).join(''));
- for(const b of by('phonePartyGrid1074').children)b.onclick=()=>{viewedHero=b.dataset.phoneHero===mine?null:b.dataset.phoneHero;render();by('phoneMain1074').scrollTop=0};
+ const mine=player(),ledger=safe(()=>ascRoomTurn33618.state(),null),turn=ledger?.turnHero,remote=safe(()=>ascRoomTurn33618.online(),false),focus=document.activeElement?.dataset?.phoneHero,statusFocus=focusedStatus1089(by('phonePartyGrid1074'));
+ html(by('phonePartyGrid1074'),roster().map(h=>{const b=unit(h)||{},hp=Number(b.hp||0),max=Math.max(1,safe(()=>ascStatusRules33627.maxHp(game(),h),Number(b.maxHp||hp))),actions=remote&&Number.isFinite(ledger?.actions?.[h])?ledger.actions[h]:safe(()=>heroActionCount(h),0),turnStatus=remote?window.ascPartyTurnStatus1079?.status(Number(ledger?.round)===Number(game()?.round)?ledger:null,h,hp<=0):null,loc=game().tiles[tileKey(point(h))]?.name||'Unknown Location',statusValues=safe(()=>heroStatuses(h),[]),statuses=statusValues.map(x=>typeof x==='string'?x:x.name).filter(Boolean).join(' · ');return `<div class="phoneActorWrap1081" data-phone-hero-owner1081="${esc(h)}"><button class="phoneHero1074${h===mine?' isControlled':''}${h===turn?' isTurn':''}${h===viewedHero?' isViewed':''}${hp<=0?' isDown':''}" data-phone-hero="${esc(h)}" ${h===mine?'aria-current="true"':''} aria-label="View ${esc(h)} at ${esc(loc)}. Health ${hp} of ${max}. ${esc(turnStatus?.text||actions+' Actions')}. ${esc(statuses||'No Conditions')}" title="${esc(statuses||'No Conditions')}"><img src="/assets/${esc(h.toLowerCase())}.jpg" alt=""/><span><span class="phoneHeroName1074"><b>${esc(h)}</b><small>${esc(turnStatus?.label||(h===mine?'YOU':h===turn?'TURN':''))}</small></span><span class="phoneHeroVitals1074">♥ ${hp}/${max}<span>${esc(turnStatus?.kind==='ready'||turnStatus?.kind==='sync'||turnStatus?.kind==='down'?'—':turnStatus?.detail||actions+' AP')}</span></span><span class="phoneHealthTrack1074" aria-hidden="true"><i style="width:${Math.max(0,Math.min(100,100*hp/max))}%"></i></span><span class="phoneHeroPlace1074">${esc(loc)}</span></span></button>${statuses?'<div class="phoneHeroConditions1074 statusInfoChips1081" role="group" aria-label="Hero statuses">'+statusMarkup(statusValues)+'</div>':''}</div>`}).join(''));
+ for(const b of by('phonePartyGrid1074').querySelectorAll('.phoneHero1074'))b.onclick=()=>{viewedHero=b.dataset.phoneHero===mine?null:b.dataset.phoneHero;render();by('phoneMain1074').scrollTop=0};
  if(focus)by('phonePartyGrid1074').querySelector('[data-phone-hero="'+CSS.escape(focus)+'"]')?.focus({preventScroll:true});
+ restoreFocusedStatus1089(by('phonePartyGrid1074'),statusFocus);
 }
 function renderTurn(){
  const h=player(),turn=safe(()=>ascRoomTurn33618.state(),null),remote=safe(()=>ascRoomTurn33618.online(),false),actions=safe(()=>heroActionCount(h),0),resolving=!!turn?.resolving||!/Hero Phase/i.test(game()?.phase||'');
@@ -110,12 +128,12 @@ function render(){
  text(by('phoneLocation1074'),t.name||'Current Location');text(by('phoneTerrain1074'),[t.terrain||t.type,'CURRENT LOCATION'].filter(Boolean).join(' · '));
  text(by('phoneLocationSub1074'),'Here: '+roster().filter(who=>tileKey(point(who))===tileKey(point(h))).join(' · '));
  text(by('phoneQuestName1074'),game().campaign?.currentQuest||'Objectives');by('phoneQuest1074').title=by('questTitle')?.textContent||'Quest and objectives';
- renderTurn();miniMap(h);renderEnemies(t);renderParty();
+ renderTurn();miniMap(h);renderEnemies(t);renderParty();window.ascBattlefieldInspector1061?.renderPhone(h);
  const dock=by('ascMobileDock3361'),map=dock?.querySelector('[data-pane="map"]');if(map){map.innerHTML='<span aria-hidden="true">◆</span><br>Location';map.setAttribute('aria-label','Current Location');map.onclick=()=>{viewedHero=null;window.ascMobile3367?.close?.();window.ascMobile3361?.closeDrawers?.();setView('battle')}}
 }
 function install(){
- if(installed)return;installed=true;ensure();
- const prior=window.render;if(typeof prior==='function')window.render=function(){const out=prior.apply(this,arguments);schedule();return out};
+ if(installed)return;installed=true;ensure();window.ascStatusInfo1081?.sync();
+ const prior=window.render;if(typeof prior==='function')window.render=function(){const out=prior.apply(this,arguments);window.ascStatusInfo1081?.sync();schedule();return out};
  for(const id of ['board','phase','status','heroSummaryName','questTitle','heroSummaryStatuses']){const el=by(id);if(el)new MutationObserver(schedule).observe(el,{childList:true,subtree:true,characterData:true})}
  new MutationObserver(schedule).observe(document.body,{attributes:true,attributeFilter:['class','data-asc-adventure-active']});
  const lobby=by('gameLobby');if(lobby){new MutationObserver(schedule).observe(lobby,{attributes:true,attributeFilter:['class','style']});
