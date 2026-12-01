@@ -6,9 +6,9 @@ function fixture(id='LT002',actions=2){
  return {round:2,phase:'Hero Phase',partyHeroes:['Lyra','Aldric'],hero:{x:0,y:0},hp:2,maxHp:12,actions:3,conditions:[],lyra:{x:0,y:0,hp:1,maxHp:8,actions,conditions:[]},tiles:{'0,0':{id:'L001',name:'Forest Path',enemies:[]}},campaign:{currentQuest:'Q002',instanceId32537:'potion-test',questStatus:{Q002:'Available'},heroFates:{}},inventory:{Lyra:[{id,kind:'loot',qty:2,key:'loot:'+id}],Aldric:[]},levels:{Lyra:1,Aldric:1},equipped:{},passedHeroes32521:{},adventureLog:[]};
 }
 const use=(g,id='LT002',target='Lyra')=>M.action(g,'Lyra','HEALING_POTION_1082',{itemKey:'loot:'+id,targetHero:target,random:()=>0.5});
-test('All three ordinary healing potions cost exactly one general Action and consume one copy',()=>{
+test('All three ordinary healing potions cost exactly one general Action and consume one copy from saved inventory',()=>{
  for(const [id,n] of [['LT001',2],['LT002',4],['LT003',6]]){
-  const g=fixture(id);g.lootDiscard=['LT015'];
+  const g=fixture(id);g.inventory.Lyra[0].qty='2';g.lootDiscard=['LT015'];
   const out=use(g,id);assert.equal(out.cost,1);assert.equal(out.heal,n);assert.equal(g.lyra.hp,1+n);
   assert.equal(g.lyra.actions,1);assert.equal(g.inventory.Lyra[0].qty,1);assert.deepEqual(g.lootDiscard,['LT015',id]);
  }
