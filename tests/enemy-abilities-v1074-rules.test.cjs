@@ -96,7 +96,7 @@ for(const [id,name,questId,kind,count,expected] of [['E066','NodeFedArmor','Q033
 for(const [id,name,q,kind,floor] of [
  ['E050','EternalVessel','Q024','Crown Ward',1],['E056','RelayBound','Q027','Relay Anchor',12],['E060','ChainBound','Q030','Chain Lock',14],
  ['E067','WorldforgeHarness','Q036','Mountain Ward',14],['E068','EternalForge','Q036','Mountain Ward',18],['E074','VeinBound','Q039','Root Vein',12],
- ['E077','WardBound','Q042','Thorn Ward',13],['E086','BloomBound','Q048','Bloom Root',15],['E087','EndlessRoot','Q048','Bloom Root',1],
+ ['E077','WardBound','Q042','Thorn Ward',13],['E086','BloomBound','Q048','Bloom Root',15],['E087','EndlessRoot','Q048','Bloom Root',20],
  ['E097','LockBound','Q051','Bell Lock',13],['E100','BellBound','Q054','Choir Bell',14],['E105','DeepBound','Q060','Deep Chain',16],
  ['E106','EndlessDeep','Q060','Deep Chain',1],['E115','SealBound','Q063','Solar Seal',15],['E120','WardBound','Q066','Mirror Ward',16],
  ['E124','CrownBound','Q072','Solar Crown Ward',18],['E125','CrownEternal','Q072','Solar Crown Ward',1]

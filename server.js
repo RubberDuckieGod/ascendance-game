@@ -379,7 +379,7 @@ function autoCompleteSpentHero3300(r,settledHero=null){
 }
 function allHeroesFinished3300(r){
  const t=ensureTurnAuthority3300(r),g=gameFromRoom3300(r);if(!t||!g||t.phase!=='Hero Phase'||t.resolving)return false;
- if(g.campaign?.downtime===true||resourceRollPending1058(g)||questRewards33622.mountainHeartReady(g))return false;
+ if(g.campaign?.downtime===true||resourceRollPending1058(g)||questRewards33622.mountainHeartReady(g)||questRewards33622.hollowBloomReady(g))return false;
  const heroes=party3300(g).filter(h=>!heroDefeated3300(g,h)),roomPending=r.explorePending3305||{};
  if(!heroes.length)return party3300(g).length>0&&!Object.keys(roomPending).length;
  return heroes.every(h=>t.passed?.[h]===true&&!t.pendingByHero?.[h]&&!roomPending[h]&&!firstVisit1061.blocking(g,h));
@@ -1155,6 +1155,7 @@ function mergeCanonicalDowntime33622(r,incoming,{phaseResult=false,freshAttempt=
  const current=gameFromRoom3300(r),next=incoming?.game;if(!current||!next)return incoming;
  next.campaign=next.campaign||{};
  questRewards33622.preserveMountainHeart(current,next,{phaseResult});
+ questRewards33622.preserveHollowBloom(current,next,{phaseResult});
  masterworksDowntimeCapability1061.preserve(current,next);
  masterworksForge1061.preserve(current,next);
  if(masterworksDowntimeCapability1061.enabled(current)){
@@ -1461,18 +1462,24 @@ function commitQuestRetreat1061(r,rn,ws,cmd){
  }
  return {outcome};
 }
-function commitMountainHeartChoice(r,rn,ws,cmd){
+const finaleChoiceCommands={
+ Q036_MOUNTAIN_HEART_CHOICE:{name:'Mountain Heart',reason:'mountain-heart-choice',
+  receipt:questRewards33622.mountainHeartChoiceReceipt,finish:questRewards33622.finishMountainHeart},
+ Q048_HOLLOW_BLOOM_CHOICE:{name:'Hollow Bloom',reason:'hollow-bloom-choice',
+  receipt:questRewards33622.hollowBloomChoiceReceipt,finish:questRewards33622.finishHollowBloom},
+};
+function commitFinaleChoice(r,rn,ws,cmd,finale){
  const g=gameFromRoom3300(r),c=g?.campaign,actor=String(ws.role||'');
- if(!c||!r.adventureStarted||!ws.joinReady||ws!==r.host||!party3300(g).includes(actor))return {error:'Only the room host may record the party’s Mountain Heart choice.'};
+ if(!c||!r.adventureStarted||!ws.joinReady||ws!==r.host||!party3300(g).includes(actor))return {error:`Only the room host may record the party’s ${finale.name} choice.`};
  const keys=['id','choice','baseRevision','campaignId','questEpoch33626'];
- if(!cmd||Object.keys(cmd).some(key=>!keys.includes(key))||cmd.campaignId!==String(c.instanceId32537||'')||cmd.questEpoch33626!==questEpoch33626(r))return {error:'The campaign changed. Load the current Mountain Heart decision.'};
+ if(!cmd||Object.keys(cmd).some(key=>!keys.includes(key))||cmd.campaignId!==String(c.instanceId32537||'')||cmd.questEpoch33626!==questEpoch33626(r))return {error:`The campaign changed. Load the current ${finale.name} decision.`};
  const choiceOptions={id:cmd.id,actor};
- if(questRewards33622.mountainHeartChoiceReceipt(g))return questRewards33622.finishMountainHeart(g,cmd.choice,choiceOptions);
+ if(finale.receipt(g))return finale.finish(g,cmd.choice,choiceOptions);
  if(cmd.baseRevision!==r.revision)return {error:'The room changed. Review the latest state before choosing.'};
  const turn=ensureTurnAuthority3300(r);
  if(!turn||turn.resolving||r.phaseTxn3320||r.enemyActivation1074||pendingEnemyActivation1074(g)||canonicalChoicePending1074(r)||
     Object.values(turn.pendingByHero||{}).some(Boolean)||terminalPromptPending1061(r))return {error:'Finish the current action and outstanding prompts before choosing.'};
- const result=questRewards33622.finishMountainHeart(g,cmd.choice,choiceOptions);
+ const result=finale.finish(g,cmd.choice,choiceOptions);
  if(result.error)return result;
  const deaths=questTransition33626.settlePermanentDeaths(result.game);if(deaths.error)return deaths;
  ensureResourceStore3310(r);
@@ -1484,7 +1491,7 @@ function commitMountainHeartChoice(r,rn,ws,cmd){
  r.latestState=state;r.revision++;
  if(!saveRoomState(rn,state)){
   Object.assign(r,old);
-  return {error:'The Mountain Heart decision could not be saved. Choose again to complete the Quest.'};
+  return {error:`The ${finale.name} decision could not be saved. Choose again to complete the Quest.`};
  }
  return result;
 }
@@ -2018,14 +2025,14 @@ wss.on('connection',ws=>{
    for(const peer of r.clients)send(peer,{type:'STATE',room:rn,from:'SERVER',revision:r.revision,data:r.latestState});
    broadcastTurn3300(r,rn,{reason:'quest-retreated'});broadcastResources3310(r,rn,{reason:'quest-retreated'});return;
   }
-  if(m.type==='Q036_MOUNTAIN_HEART_CHOICE'){
-   const cmd=m.data||{},result=commitMountainHeartChoice(r,rn,ws,cmd);
-   if(result.error){send(ws,{type:'Q036_MOUNTAIN_HEART_CHOICE_REJECTED',room:rn,from:'SERVER',revision:r.revision,data:{id:cmd.id,reason:result.error}});return}
-   send(ws,{type:'Q036_MOUNTAIN_HEART_CHOICE_ACK',room:rn,from:'SERVER',revision:r.revision,data:{id:cmd.id,receipt:result.receipt,duplicate:result.duplicate,...questTransitionSnapshots33626(r)}});
+  if(Object.hasOwn(finaleChoiceCommands,m.type)){
+   const finale=finaleChoiceCommands[m.type],cmd=m.data||{},result=commitFinaleChoice(r,rn,ws,cmd,finale);
+   if(result.error){send(ws,{type:`${m.type}_REJECTED`,room:rn,from:'SERVER',revision:r.revision,data:{id:cmd.id,reason:result.error}});return}
+   send(ws,{type:`${m.type}_ACK`,room:rn,from:'SERVER',revision:r.revision,data:{id:cmd.id,receipt:result.receipt,duplicate:result.duplicate,...questTransitionSnapshots33626(r)}});
    if(!result.duplicate){
     debugEvent('ROOM_QUEST_REWARD_33622',{room:rn,receipt:result.receipt});
     for(const peer of r.clients)if(peer!==ws)send(peer,{type:'STATE',room:rn,from:'SERVER',revision:r.revision,data:r.latestState});
-    broadcastTurn3300(r,rn,{reason:'mountain-heart-choice'});broadcastResources3310(r,rn,{reason:'mountain-heart-choice'});
+    broadcastTurn3300(r,rn,{reason:finale.reason});broadcastResources3310(r,rn,{reason:finale.reason});
    }
    return;
   }
@@ -2134,16 +2141,16 @@ wss.on('connection',ws=>{
   }
   if(m.type==='MECHANICS_COMMAND'){
    const cmd=m.data||{},id=String(cmd.id||''),hero=String(cmd.hero||''),g=gameFromRoom3300(r),t=ensureTurnAuthority3300(r),shop1067=cmd.op==='MERCHANT_BUY',fv=cmd.op==='FIRST_VISIT_FEATURE_1061',fvEntry=cmd.op==='CARD_ENTRY_COMPLETE'&&g?.healingEntries33627?.[hero]?.firstVisit1063===true;
-   const smokeBomb1061=cmd.op==='SMOKE_BOMB_1061',damageConsumable1089=cmd.op==='DAMAGE_CONSUMABLE_1089';
+   const smokeBomb1061=cmd.op==='SMOKE_BOMB_1061',damageConsumable1089=cmd.op==='DAMAGE_CONSUMABLE_1089',heartseedRecovery=cmd.op==='Q048_HEARTSEED_RECOVER_1074';
    const reject=(reason,details={})=>send(ws,{type:'MECHANICS_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason,...details}});
    if(!id||id.length>200||hero!==ws.role||!party3300(g).includes(hero)){reject('A command id and your own Hero are required.');return}
-   if(!r.adventureStarted||!t||t.resolving||(t.phase!=='Hero Phase'&&!(fv&&g.campaign?.downtime))||Number(cmd.round)!==t.round||(!fv&&!fvEntry&&!shop1067&&(t.turnHero!==hero||t.passed[hero]))||heroDefeated3300(g,hero)){reject('Only the living eligible current Hero may use this action during their turn.');return}
+   if(!r.adventureStarted||!t||t.resolving||(t.phase!=='Hero Phase'&&!(fv&&g.campaign?.downtime))||Number(cmd.round)!==t.round||(!fv&&!fvEntry&&!shop1067&&!heartseedRecovery&&(t.turnHero!==hero||t.passed[hero]))||heroDefeated3300(g,hero)){reject('Only the living eligible current Hero may use this action during their turn.');return}
    if(fv&&resourceRollPending1058(g)){reject('Resolve the mandatory hazard or Quest roll first.');return}
    r.mechanicsCommands33621??=new Set(g.mechanicsProcessed33621||[]);if(r.mechanicsCommands33621.has(id)){send(ws,{type:'MECHANICS_COMMAND_ACK',room:rn,from:'SERVER',data:{id,duplicate:true}});return}
    if(r.explorePending3305?.[hero]&&!['STANCE','REFRESH'].includes(cmd.op)){reject('Resolve the current prompt before taking another Action.');return}
    if(healingSummons33627.hasPending(g,hero)&&!['CARD_ENTRY_COMPLETE','RESOLVE_HEAL_PASSIVE','ROCKET_BOOTS_CONTINUE'].includes(cmd.op)){reject('Resolve the card movement First Visit before another Action.');return}
-   if(!fv&&!shop1067&&statusRules33627.has(statusRules33627.body(g,hero),'Knocked Down')&&!['STAND','CARD_ENTRY_COMPLETE','RESOLVE_HEAL_PASSIVE'].includes(cmd.op)){reject('Stand before taking another Action.');return}
-   if(!fv&&!shop1067&&statusRules33627.has(statusRules33627.body(g,hero),'Stunned')&&!['CARD_ENTRY_COMPLETE','RESOLVE_HEAL_PASSIVE'].includes(cmd.op)){reject('Stunned Heroes cannot perform Actions.');return}
+   if(!fv&&!shop1067&&!heartseedRecovery&&statusRules33627.has(statusRules33627.body(g,hero),'Knocked Down')&&!['STAND','CARD_ENTRY_COMPLETE','RESOLVE_HEAL_PASSIVE'].includes(cmd.op)){reject('Stand before taking another Action.');return}
+   if(!fv&&!shop1067&&!heartseedRecovery&&statusRules33627.has(statusRules33627.body(g,hero),'Stunned')&&!['CARD_ENTRY_COMPLETE','RESOLVE_HEAL_PASSIVE'].includes(cmd.op)){reject('Stunned Heroes cannot perform Actions.');return}
    if(g.mechanics33621?.heroes?.[hero]?.rapidPendingId&&cmd.op!=='FINISH_RAPID'){reject('Finish the pending Rapid Fire action first.');return}
    if(cmd.op==='COMMAND_BONE_SERVANT'&&(resourceRollPending1058(g)||t.pendingByHero?.[hero])){reject('Resolve the current effect before commanding a Servant.');return}
    if((smokeBomb1061||damageConsumable1089)&&(resourceRollPending1058(g)||t.pendingByHero?.[hero]||firstVisit1061.blocking(g,hero))){reject('Resolve the current effect before using this consumable.');return}
@@ -2184,6 +2191,23 @@ wss.on('connection',ws=>{
      const sourceError=enemyProofSource1074(cmd);result=sourceError?{error:sourceError}:enemyWorld1074.interact(trial,hero,cmd.interaction||{},{turnHero:t.turnHero,attackValue:(h,p)=>enemyHeroAttack1074.resolve(trial,h,p).attackValue});if(!result.error)result.enemyChanged1074=true;
     }else if(cmd.op==='Q030_CHAIN_LOCK_1074'){
      const sourceError=enemyProofSource1074(cmd);result=sourceError?{error:sourceError}:(resourceRollPending1058(g)||t.pendingByHero?.[hero])?{error:'Resolve the current effect before damaging a Chain Lock.'}:withEnemyRules1074(trial,()=>enemyWorld1074.q030DamageLock(trial,hero,{lockId:cmd.lockId},{turnHero:t.turnHero}));
+    }else if(cmd.op==='Q048_BLOOM_ROOT_1074'||heartseedRecovery){
+     const sourceError=enemyProofSource1074(cmd);
+     const pendingEffect=resourceRollPending1058(g)||t.pendingByHero?.[hero]||firstVisit1061.blocking(g,hero);
+     if(sourceError||pendingEffect)result={error:sourceError||'Resolve the current effect before using the Hollow Bloom objective.'};
+     else if(!heartseedRecovery&&(typeof cmd.tileKey!=='string'||typeof cmd.rootId!=='string'||!cmd.rootId))result={error:'Choose a Bloom Root at your current Location.'};
+     else{
+      const opts={turnHero:t.turnHero,log:message=>{const history=trial.adventureLog??=[];history.unshift(String(message));history.length=Math.min(history.length,250)}};
+      result=withEnemyRules1074(trial,()=>heartseedRecovery?enemyWorld1074.recoverQ048Trinket(trial,hero,opts):enemyWorld1074.resolveQ048Root(trial,hero,{tileKey:cmd.tileKey,rootId:cmd.rootId},opts));
+      if(!result.error&&!heartseedRecovery){
+       for(const target of party3300(trial))if(heroHpRead3303(g,target)>0&&heroHpRead3303(trial,target)<=0)statusRules33627.markHeroDefeated(trial,target);
+       if(result.enemyDamage?.length){
+        const encounterBefore=encounterCompletion33627.capture(g),battlesBefore=C1058.battleBefore(trial),evidenceBefore=partyResources1058.balances(trial).evidence;
+        partyResourceSources1058.combat(trial,result.enemyDamage);C1058.evidenceGain(trial,evidenceBefore,'combat');C1058.afterCombat(trial,battlesBefore);partyResourceSources1058.exposeKiller(trial);
+        encounterCompletion33627.closeDefeated(trial,encounterBefore,{actor:hero,commandId:id,applied:result.enemyDamage});
+       }
+      }
+     }
     }else if(cmd.op==='PLAY_UNYIELDING_STAND_1071'){
      result=battlefield1071.playStand(trial,hero,{cardUid:cmd.cardUid,turnHero:t.turnHero,pending:!!t.pendingByHero[hero]||!!resourceRollPending1058(g)});
     }else if(cmd.op==='PLAY_TOTEM_1071'){
@@ -2260,8 +2284,9 @@ wss.on('connection',ws=>{
    }
    r.mechanicsCommands33621.add(id);while(r.mechanicsCommands33621.size>1000)r.mechanicsCommands33621.delete(r.mechanicsCommands33621.values().next().value);
    r.latestState.game.mechanicsProcessed33621=[...r.mechanicsCommands33621];
-   if(cmd.op==='COMMAND_BONE_SERVANT'&&result.mode==='damage'||result.fvDamage?.length||result.enemyChanged1074){
-    ensureCombatStore3301(r);if(result.killed)r.enemyTombstones3301.add(result.enemyId);for(const change of result.fvDamage||[])if(change.removed&&change.enemyId)r.enemyTombstones3301.add(change.enemyId);
+   const enemyDamage=result.fvDamage||result.enemyDamage||[];
+   if(cmd.op==='COMMAND_BONE_SERVANT'&&result.mode==='damage'||enemyDamage.length||result.enemyChanged1074){
+    ensureCombatStore3301(r);if(result.killed)r.enemyTombstones3301.add(result.enemyId);for(const change of enemyDamage)if(change.removed&&change.enemyId)r.enemyTombstones3301.add(change.enemyId);
     ensureEnemyIds3301(r.latestState.game,r);r.combatSeq3301=Number(r.combatSeq3301||0)+1;
     r.latestState.combatAuthority3301={version:ROOM_COMBAT_VERSION_3301,seq:r.combatSeq3301};
     r.latestState.game.combatAuthority3301={...r.latestState.combatAuthority3301};
@@ -2273,7 +2298,7 @@ wss.on('connection',ws=>{
    const terminalDamageVictory=!!result.q001Victory1089&&r.latestState.game.campaign.downtime===true;
    if(terminalDamageVictory)acknowledge();
    for(const peer of r.clients)send(peer,{type:'STATE',room:rn,from:'SERVER',revision:r.revision,data:r.latestState});
-   broadcastTurn3300(r,rn,{reason:'mechanics-action'});broadcastResources3310(r,rn);broadcastHero3303(r,rn);if(cmd.op==='COMMAND_BONE_SERVANT'&&result.mode==='damage'||result.fvDamage?.length||result.enemyChanged1074)broadcastCombat3301(r,rn,{reason:'mechanics-enemy-effect',by:hero,locationQuest33627:locationQuest33627.metadata(r.latestState.game)});if(result.pending||result.patchChanged){bumpExplore3305(r);broadcastExploration3305(r,rn)}
+   broadcastTurn3300(r,rn,{reason:'mechanics-action'});broadcastResources3310(r,rn);broadcastHero3303(r,rn);if(cmd.op==='COMMAND_BONE_SERVANT'&&result.mode==='damage'||enemyDamage.length||result.enemyChanged1074)broadcastCombat3301(r,rn,{reason:'mechanics-enemy-effect',by:hero,locationQuest33627:locationQuest33627.metadata(r.latestState.game)});if(result.pending||result.patchChanged){bumpExplore3305(r);broadcastExploration3305(r,rn)}
    if(!terminalDamageVictory)acknowledge();
    announceEnemyActivation1074(r,rn,ws);maybeRequestRoundResolution3300(r,rn,'mechanics-action',damageConsumable1089?hero:null);return;
   }

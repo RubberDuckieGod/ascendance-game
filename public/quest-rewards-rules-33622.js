@@ -18,75 +18,105 @@
  function receipts(g){return g?.campaign?.questRewardReceipts33622||{}}
  function matchingReceipt(g,id){return Object.values(receipts(g)).find(row=>row.quest===id&&row.instance===instance(g))||null}
  const mountainHeartChoices=Object.freeze(['Seal','Harmonize','Shatter']);
- function mountainHeartReady(g){
+ const hollowBloomChoices=Object.freeze(['Purge','Seal','Reconcile']);
+ const mountainHeart={quest:'Q036',event:'WE012',location:'L124',firstBoss:'E067',finalBoss:'E068',
+  name:'Mountain Heart',objectives:'Mountain Wards',bossName:'Heartforged King',choices:mountainHeartChoices,
+  choiceKey:'mountainHeartChoice',choiceField:'c3MountainHeartChoice',defeatedFlag:'heartforgedDefeated',
+  fateField:'c3KharvekFate',victoryField:'c3CampaignVictory',unlockField:'c3HeartwardensUnlocked',
+  rewardSource:'mountain-heart-choice',campaignNumber:'III',title:'Heartwardens of Ironhaven'};
+ const hollowBloom={quest:'Q048',event:'WE016',location:'L161',firstBoss:'E086',finalBoss:'E087',
+  name:'Hollow Bloom',objectives:'Bloom Roots',bossName:'Hollow Bloom',choices:hollowBloomChoices,
+  choiceKey:'hollowBloomChoice',choiceField:'c4HollowBloomChoice',defeatedFlag:'hollowBloomDefeated',
+  fateField:'c4MaelorFate',victoryField:'c4CampaignVictory',unlockField:'c4WardensUnlocked',
+  rewardSource:'hollow-bloom-choice',campaignNumber:'IV',title:'Wardens of the Verdant Reach',worldStateField:'c4FinaleState'};
+ function finaleReady(g,finale){
   const c=g?.campaign,q=c?.c34Quest;
-  if(c?.currentQuest!=='Q036'||c.activeEvent!=='WE012'||c.campaignEnded||c.downtime||c.c3MountainHeartChoice||c.c3CampaignVictory||c.c34Reward_Q036||
-     c.questStatus?.Q036!=='Available'||matchingReceipt(g,'Q036')||q?.id!=='Q036'||q.resolved||q.flags?.transformed!==true||
+  const {quest,event,location,firstBoss,finalBoss,choiceField,victoryField,defeatedFlag}=finale;
+  if(c?.currentQuest!==quest||c.activeEvent!==event||c.campaignEnded||c.downtime||c[choiceField]||c[victoryField]||c[`c34Reward_${quest}`]||
+     c.questStatus?.[quest]!=='Available'||matchingReceipt(g,quest)||q?.id!==quest||q.resolved||q.flags?.transformed!==true||
      g.phase!=='Hero Phase'||!surviving(g).length)return false;
-  if(c.history?.some(entry=>entry.quest==='Q036'&&entry.outcome==='Completed'))return false;
+  if(c.history?.some(entry=>entry.quest===quest&&entry.outcome==='Completed'))return false;
   const tiles=Object.values(g.tiles||{}),wards=q.objectives||{},count=Object.keys(wards).length;
-  // A pre-scaling solo save can already have three Wards on its board.
-  if((count!==3&&(count!==2||party(g).length!==1))||!tiles.some(tile=>tile.id==='L124'))return false;
+  // An existing solo save can have the older three-objective setup.
+  if((count!==3&&(count!==2||party(g).length!==1))||!tiles.some(tile=>tile.id===location))return false;
   for(let index=0;index<count;index++){
-   const ward=wards[`L124#${index}`];
-   if(ward?.loc!=='L124'||ward.hp!==0||ward.max!==2)return false;
+   const ward=wards[`${location}#${index}`];
+   if(ward?.loc!==location||ward.hp!==0||ward.max!==2)return false;
   }
   const bossId=enemy=>enemy.enemyId||enemy.workbookId||enemy.type;
-  const bosses=tiles.flatMap(tile=>tile.enemies||[]).filter(enemy=>['E067','E068'].includes(bossId(enemy)));
+  const bosses=tiles.flatMap(tile=>tile.enemies||[]).filter(enemy=>[firstBoss,finalBoss].includes(bossId(enemy)));
   return !bosses.some(enemy=>Number(enemy.hp)>0)&&
-   (q.flags.heartforgedDefeated===true||bosses.some(enemy=>bossId(enemy)==='E068'&&enemy.hp===0));
+   (q.flags[defeatedFlag]===true||bosses.some(enemy=>bossId(enemy)===finalBoss&&enemy.hp===0));
  }
- function mountainHeartChoiceReceipt(g){
-  const receipt=matchingReceipt(g,'Q036');
-  return receipt?.mountainHeartChoice?clone(receipt):null;
+ const mountainHeartReady=g=>finaleReady(g,mountainHeart);
+ const hollowBloomReady=g=>finaleReady(g,hollowBloom);
+ function finaleChoiceReceipt(g,{quest,choiceKey}){
+  const receipt=matchingReceipt(g,quest);
+  return receipt?.[choiceKey]?clone(receipt):null;
  }
- function preserveMountainHeart(before,after,{phaseResult=false}={}){
+ const mountainHeartChoiceReceipt=g=>finaleChoiceReceipt(g,mountainHeart);
+ const hollowBloomChoiceReceipt=g=>finaleChoiceReceipt(g,hollowBloom);
+ function preserveFinale(before,after,finale,{phaseResult=false}={}){
   const c=before?.campaign,nc=after?.campaign;
   if(!c||!nc)return;
-  for(const key of ['c3MountainHeartChoice','c3KharvekFate']){
-   if(Object.hasOwn(c,key))nc[key]=c[key];else delete nc[key];
+  const {quest,choiceField,fateField,victoryField,unlockField,defeatedFlag,worldStateField}=finale;
+  const records=worldStateField?[choiceField,fateField,worldStateField]:[choiceField,fateField];
+  for(const key of records){
+   if(Object.hasOwn(c,key))nc[key]=clone(c[key]);else delete nc[key];
   }
-  if(c.currentQuest!=='Q036'||nc.currentQuest!=='Q036')return;
-  const flags=nc.c34Quest?.id==='Q036'?nc.c34Quest.flags:null;
-  if(flags&&c.c34Quest?.flags?.heartforgedDefeated===true)flags.heartforgedDefeated=true;
-  else if(flags&&!phaseResult)delete flags.heartforgedDefeated;
-  if(c.c3MountainHeartChoice){
-   for(const key of ['c3CampaignVictory','c3HeartwardensUnlocked','c34Reward_Q036','campaignEnded','downtime','day','history','lastQuestOutcome'])nc[key]=clone(c[key]);
-   if(nc.c34Quest?.id==='Q036')nc.c34Quest.resolved=true;
+  if(c.currentQuest!==quest||nc.currentQuest!==quest)return;
+  const flags=nc.c34Quest?.id===quest?nc.c34Quest.flags:null;
+  if(flags&&c.c34Quest?.flags?.[defeatedFlag]===true)flags[defeatedFlag]=true;
+  else if(flags&&!phaseResult)delete flags[defeatedFlag];
+  if(c[choiceField]||(worldStateField&&c.questStatus?.[quest]==='Completed')){
+   for(const key of [victoryField,unlockField,`c34Reward_${quest}`,'campaignEnded','downtime','day','history','lastQuestOutcome'])nc[key]=clone(c[key]);
+   if(nc.c34Quest?.id===quest)nc.c34Quest.resolved=true;
   }
-  if(c.questStatus?.Q036==='Completed')(nc.questStatus??={}).Q036='Completed';
-  else if(nc.questStatus?.Q036==='Completed'){
-   if(c.questStatus?.Q036)nc.questStatus.Q036=c.questStatus.Q036;else delete nc.questStatus.Q036;
+  if(c.questStatus?.[quest]==='Completed')(nc.questStatus??={})[quest]='Completed';
+  else if(nc.questStatus?.[quest]==='Completed'){
+   if(c.questStatus?.[quest])nc.questStatus[quest]=c.questStatus[quest];else delete nc.questStatus[quest];
   }
  }
- function finishMountainHeart(before,choice,{id,actor,now=new Date().toISOString()}={}){
-  if(!mountainHeartChoices.includes(choice)||typeof id!=='string'||!id||id.length>200||!party(before).includes(actor))return {error:'Choose Seal, Harmonize, or Shatter with a participating Hero.'};
-  const prior=mountainHeartChoiceReceipt(before);
+ const preserveMountainHeart=(before,after,options)=>preserveFinale(before,after,mountainHeart,options);
+ const preserveHollowBloom=(before,after,options)=>preserveFinale(before,after,hollowBloom,options);
+ function finishFinale(before,choice,finale,{id,actor,now=new Date().toISOString()}={}){
+  const {quest,event,name,choices,choiceKey,choiceField,fateField,victoryField,unlockField,rewardSource,campaignNumber,title}=finale;
+  if(!choices.includes(choice)||typeof id!=='string'||!id||id.length>200||!party(before).includes(actor))return {error:`Choose ${choices[0]}, ${choices[1]}, or ${choices[2]} with a participating Hero.`};
+  const prior=finaleChoiceReceipt(before,finale);
   if(prior){
-   if(prior.choiceCommandId===id&&prior.choiceActor===actor&&prior.mountainHeartChoice===choice)return {duplicate:true,receipt:prior};
-   return {error:'The Mountain Heart decision is already recorded.'};
+   if(prior.choiceCommandId===id&&prior.choiceActor===actor&&prior[choiceKey]===choice)return {duplicate:true,receipt:prior};
+   return {error:`The ${name} decision is already recorded.`};
   }
   const day=before.campaign?.day;
-  if(!mountainHeartReady(before)||!Number.isSafeInteger(day)||day<1)return {error:'Destroy all Mountain Wards and defeat the Heartforged King before choosing.'};
+  if(!finaleReady(before,finale)||!Number.isSafeInteger(day)||day<1)return {error:`Destroy all ${finale.objectives} and defeat the ${finale.bossName} before choosing.`};
   const game=clone(before),c=game.campaign;
-  const outcome={quest:'Q036',outcome:'Completed',day};
-  const history=[...(c.history||[]),{event:'WE012',...outcome,at:now,heroes32548:[...party(game)],
-   kills32548:Object.fromEntries(party(game).map(hero=>[hero,Number(game.heroKills3259?.[hero]||0)])),mountainHeartChoice:choice}];
-  const questStatus={...c.questStatus,Q036:'Completed'};
+  const outcome={quest,outcome:'Completed',day};
+  const history=[...(c.history||[]),{event,...outcome,at:now,heroes32548:[...party(game)],
+   kills32548:Object.fromEntries(party(game).map(hero=>[hero,Number(game.heroKills3259?.[hero]||0)])),[choiceKey]:choice}];
+  const questStatus={...c.questStatus,[quest]:'Completed'};
   const proposed={...game,campaign:{...c,questStatus,history,lastQuestOutcome:outcome}};
-  const reward=awardTransition(game,proposed,{actor,now,mountainHeartChoice:choice});
-  if(!reward.changed)return {error:reward.error||'The Mountain Heart rewards could not be settled.'};
+  const reward=awardTransition(game,proposed,{actor,now,[choiceKey]:choice});
+  if(!reward.changed)return {error:reward.error||`The ${name} rewards could not be settled.`};
 
-  const receipt={...reward.receipt,source:'mountain-heart-choice',mountainHeartChoice:choice,choiceCommandId:id,choiceActor:actor};
+  const receipt={...reward.receipt,source:rewardSource,[choiceKey]:choice,choiceCommandId:id,choiceActor:actor};
   c.questRewardReceipts33622[receipt.key]=receipt;
   Object.assign(c,{questStatus,history,lastQuestOutcome:outcome,day:day+1,downtime:true,campaignEnded:true,
-   c3MountainHeartChoice:choice,c3KharvekFate:'Defeated',c3CampaignVictory:true,c3HeartwardensUnlocked:true,c34Reward_Q036:true});
+   [choiceField]:choice,[fateField]:'Defeated',[victoryField]:true,[unlockField]:true,[`c34Reward_${quest}`]:true});
   c.c34Quest.resolved=true;
-  c.afterQuestExplore32920={...c.afterQuestExplore32920,active:false,quest:'Q036'};
-  c.afterQuestExploreDismissed32920={...c.afterQuestExploreDismissed32920,Q036:true};
-  c.effects=[...new Set([...(c.effects||[]),`Mountain Heart outcome: ${choice}.`,'Campaign III Victory — Heartwardens of Ironhaven unlocked.'])];
-  (game.adventureLog??=[]).unshift(`Mountain Heart outcome: ${choice}. Campaign III completed.`);
+  c.afterQuestExplore32920={...c.afterQuestExplore32920,active:false,quest};
+  c.afterQuestExploreDismissed32920={...c.afterQuestExploreDismissed32920,[quest]:true};
+  c.effects=[...new Set([...(c.effects||[]),`${name} outcome: ${choice}.`,`Campaign ${campaignNumber} Victory — ${title} unlocked.`])];
+  (game.adventureLog??=[]).unshift(`${name} outcome: ${choice}. Campaign ${campaignNumber} completed.`);
   return {game,receipt:clone(receipt),duplicate:false};
+ }
+ const finishMountainHeart=(before,choice,options)=>finishFinale(before,choice,mountainHeart,options);
+ function finishHollowBloom(before,choice,options){
+  const result=finishFinale(before,choice,hollowBloom,options);
+  const c=result.game?.campaign;
+  if(c)c.c4FinaleState={finalBlight:c.c4Blight??2,savedSites:clone(c.c4SavedSites||[]),
+   spiritAnchorsRestored:c.c4SpiritAnchorsRestored===true,freeSpiritsAllied:c.c4FreeSpiritsAllied===true,
+   maelorFate:c.c4MaelorFate,hollowBloomChoice:c.c4HollowBloomChoice};
+  return result;
  }
  function completion(before,after,options={}){
   const c=before?.campaign,p=after?.campaign,last=p?.lastQuestOutcome;
@@ -97,6 +127,7 @@
   if(!SPECS[qid])return {error:'Quest rewards are not authored for this Quest.'};
   if(qid!==String(c.currentQuest||''))return {error:'Quest completion does not match the current Quest.'};
   if(qid==='Q036'&&(!mountainHeartChoices.includes(options.mountainHeartChoice)||!mountainHeartReady(before)))return {error:'Resolve the Mountain Heart choice before completing Q036.'};
+  if(qid==='Q048'&&(!hollowBloomChoices.includes(options.hollowBloomChoice)||!hollowBloomReady(before)))return {error:'Resolve the Hollow Bloom choice before completing Q048.'};
   if(String(p.currentQuest||'')!==qid||String(p.activeEvent||'')!==String(c.activeEvent||'')){
    // resolveQuestAttempt advances the authored World Event immediately when the
    // attempt uses its last day. The completion still belongs to the old Quest/day.
@@ -136,7 +167,7 @@
   if(qid==='Q062'&&key==='glasswrights')return !!c.c56Quest?.flags?.optional?.survivor;
   return true;
  }
- function draw(g,hero,rarity,random){
+ function draw(g,hero,rarity,random,exactRarity=false){
   let deck=g.equipmentDecks?.[rarity],id;
   if(rarity==='AnyParty'){
    const choices=['Common','Uncommon','Rare','Epic','Legendary'].flatMap(t=>(g.equipmentDecks?.[t]||[]).map((id,index)=>({rarity:t,id,index})));
@@ -145,7 +176,9 @@
    const picked=choices[Math.floor(roll*choices.length)];deck=g.equipmentDecks[picked.rarity];id=picked.id;deck.splice(picked.index,1);rarity=picked.rarity;
   }else{
    if(!Array.isArray(deck)||!deck.length)return {owed:true,hero,rarity};
-   id=deck[0];if(!EQUIPMENT[id])return {error:'The canonical Equipment Deck contains an unknown card.'};deck.shift();
+   const index=exactRarity?deck.findIndex(card=>EQUIPMENT[card]?.rarity===rarity):0;
+   if(index<0)return {owed:true,hero,rarity};
+   id=deck[index];if(!EQUIPMENT[id])return {error:'The canonical Equipment Deck contains an unknown card.'};deck.splice(index,1);
   }
   if(!EQUIPMENT[id])return {error:'The canonical Equipment reward is unknown.'};
   g.inventory??={};g.inventory[hero]??=[];g.inventory[hero].push({key:'equipment:'+id,kind:'equipment',id,qty:1});
@@ -174,7 +207,7 @@
   let recipients=[];
   if(row.equip?.endsWith('Each'))recipients=party(before).map(h=>({hero:h,rarity:row.equip.slice(0,-4)}));
   else if(row.equip){const count=row.partyEquipment&&n>=3?2:1;recipients=Array.from({length:count},(_,i)=>({hero:alive[i%Math.max(1,alive.length)]||first,rarity:row.equip}))}
-  try{for(const recipient of recipients){const result=draw(trial,recipient.hero,recipient.rarity,random);if(result.error)return result;if(result.owed)owed.push({...result,quest:found.quest,receipt:found.key,count:1});else awards.push(result)}}catch(_){return {error:'Equipment reward selection failed.'}}
+  try{for(const recipient of recipients){const result=draw(trial,recipient.hero,recipient.rarity,random,found.quest==='Q048');if(result.error)return result;if(result.owed)owed.push({...result,quest:found.quest,receipt:found.key,count:1});else awards.push(result)}}catch(_){return {error:'Equipment reward selection failed.'}}
   trial.partyQuestItems??=[];
   if(found.quest==='Q002')trial.partyQuestItems=trial.partyQuestItems.filter(id=>!['LT119','LT123'].includes(id));
   if(found.quest==='Q004')trial.partyQuestItems=trial.partyQuestItems.filter(id=>id!=='LT121');
@@ -194,5 +227,7 @@
   return after;
  }
  function adoptPhaseResult(before,after,options={}){return awardTransition(before,after,{...options,phaseResult:true,resourcesAlreadyApplied:true})}
- return {version:'3.36.22',spec,questIds:Object.keys(SPECS),completion,awardTransition,adoptPhaseResult,preserve,receipts,receiptKey,mountainHeartChoices,mountainHeartReady,mountainHeartChoiceReceipt,preserveMountainHeart,finishMountainHeart,equipmentCatalog:clone(EQUIPMENT)};
+ return {version:'3.36.22',spec,questIds:Object.keys(SPECS),completion,awardTransition,adoptPhaseResult,preserve,receipts,receiptKey,
+  mountainHeartChoices,mountainHeartReady,mountainHeartChoiceReceipt,preserveMountainHeart,finishMountainHeart,
+  hollowBloomChoices,hollowBloomReady,hollowBloomChoiceReceipt,preserveHollowBloom,finishHollowBloom,equipmentCatalog:clone(EQUIPMENT)};
 });

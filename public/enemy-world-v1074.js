@@ -152,36 +152,46 @@ function attackMods(g,en,target,attack={},options={}){
  }
  return {...r,attackBonus};
 }
-function mountainHeartAfterDamage(g,enemy,entry,options){
- const id=enemyId(enemy),quest=g.campaign.c34Quest;
- if(quest?.id!=='Q036')return;
+const finalePhases={
+ Q036:{opening:'E067',openingThreshold:14,final:'E068',surgeThreshold:18,reinforcement:'E063',stage:'HeartforgedStage',surge:'HeartforgedSurge',surgeFlag:'heartforgedSurge',defeatedFlag:'heartforgedDefeated',message:'Kharvek transforms into the Heartforged King.'},
+ Q048:{opening:'E086',openingThreshold:15,final:'E087',surgeThreshold:20,reinforcement:'E080',stage:'HollowBloomStage',surge:'HollowBloomSurge',surgeFlag:'hollowBloomSurge',defeatedFlag:'hollowBloomDefeated',replaceDuplicateOpening:true,message:'Maelor transforms into the Hollow Bloom.'},
+};
+function finaleAfterDamage(g,enemy,entry,phase,options){
+ const id=enemyId(enemy),questId=g.campaign.currentQuest,quest=g.campaign.c34Quest;
+ if(quest?.id!==questId||id!==phase.opening&&id!==phase.final)return;
  quest.flags??={};
- if(id==='E067'&&num(enemy.hp)<=14&&!quest.flags.transformed){
+ const health=num(enemy.hp);
+ const source={sourceId:questId,sourceUid:entry.uid};
+ if(id===phase.opening&&health>0&&health<=phase.openingThreshold&&!quest.flags.transformed){
   quest.flags.transformed=true;
-  entry.t.enemies=entry.t.enemies.filter(unit=>unit!==enemy);
-  const effect={type:'spawn',key:entry.key,count:1,sourceId:'Q036',sourceUid:entry.uid,ability:'Q036.HeartforgedStage'};
-  apply(g,{...effect,enemyId:'E068'},options);
-  if(party(g).length>=4)apply(g,{...effect,enemyId:'E063'},options);
-  log(options,'Q036: Kharvek transforms into the Heartforged King.');
+  if(phase.replaceDuplicateOpening){
+   // Legacy Q048 setup could make extra copies of its single opening boss.
+   for(const tile of Object.values(g.tiles))if(tile.enemies)tile.enemies=tile.enemies.filter(unit=>enemyId(unit)!==phase.opening);
+  }else entry.t.enemies=entry.t.enemies.filter(unit=>unit!==enemy);
+  const effect={...source,type:'spawn',key:entry.key,count:1,ability:questId+'.'+phase.stage};
+  apply(g,{...effect,enemyId:phase.final},options);
+  if(party(g).length>=4)apply(g,{...effect,enemyId:phase.reinforcement},options);
+  log(options,questId+': '+phase.message);
  }
- if(id==='E068'&&num(enemy.hp)<=18&&!quest.flags.heartforgedSurge){
-  quest.flags.heartforgedSurge=true;
-  apply(g,{type:'immediateActivation',sourceId:'Q036',sourceUid:entry.uid,targetUid:entry.uid,ability:'Q036.HeartforgedSurge',round:g.round},options);
+ if(id===phase.final){
+  if(health===0&&quest.flags.transformed===true)quest.flags[phase.defeatedFlag]=true;
+  if(health>0&&health<=phase.surgeThreshold&&!quest.flags[phase.surgeFlag]){
+   quest.flags[phase.surgeFlag]=true;
+   apply(g,{...source,type:'immediateActivation',targetUid:entry.uid,ability:questId+'.'+phase.surge,round:g.round},options);
+  }
  }
 }
 function damageEnemy(g,en,amount,attack={},options={}){
  const q=find(g,en);if(!q||num(en.hp)<=0)return {damage:0,defeated:false};const incoming=Math.max(0,num(amount)),ctx=context(g,en,{...options,attack:{...attack,amount:incoming}}),r=A.defense(ctx,{...attack,amount:incoming});applyPlan(g,en,r,options);
  if(g.campaign?.currentQuest==='Q024'){const id=enemyId(en),quest=questState(g);if(id==='E049')r.minimumHp=Math.max(num(r.minimumHp),13);if(id==='E050'&&num(quest.counters?.wardHp)>0)r.minimumHp=Math.max(num(r.minimumHp),15)}
- if(g.campaign?.currentQuest==='Q036'&&enemyId(en)==='E067')r.minimumHp=Math.max(num(r.minimumHp),Math.min(num(en.hp),14));
+ const finale=finalePhases[g.campaign?.currentQuest];
+ const transformedLegacyDuplicate=finale?.replaceDuplicateOpening&&g.campaign.c34Quest?.flags?.transformed===true;
+ if(finale?.opening===enemyId(en)&&!transformedLegacyDuplicate)r.minimumHp=Math.max(num(r.minimumHp),Math.min(num(en.hp),finale.openingThreshold));
  const adjusted=r.damageOverride!=null?num(r.damageOverride):Math.max(0,incoming-num(r.damageReduction)),before=num(en.hp);const actual=originalDamage(en,Math.min(adjusted,Math.max(0,before-num(r.minimumHp))),{...attack,enemyRules1074:true});const damage=Math.max(0,before-num(en.hp));
  run(g,en,'receivedDamage',[{...attack,amount:incoming,afterDamage:damage}],options);
  if(attack.isAttack&&party(g).includes(attack.attackerId))(en.enemyState1074??={}).lastAttackerId=attack.attackerId;
  if(damage>0&&/fire/i.test(String(attack.damageType||'')))(en.enemyState1074??={}).fireSinceActivation=true;
- if(g.campaign?.currentQuest==='Q036'){
-  const quest=g.campaign.c34Quest;
-  if(num(en.hp)>0)mountainHeartAfterDamage(g,en,q,options);
-  else if(enemyId(en)==='E068'&&quest?.id==='Q036'&&quest.flags?.transformed===true)quest.flags.heartforgedDefeated=true;
- }
+ if(finale)finaleAfterDamage(g,en,q,finale,options);
  if(g.campaign?.currentQuest==='Q024'&&num(en.hp)>0){const id=enemyId(en),quest=questState(g);quest.flags??={};if(id==='E049'&&(num(en.hp)<=13||num(quest.counters?.haleStrain)>=3)){q.t.enemies=q.t.enemies.filter(e=>e!==en);apply(g,{type:'spawn',enemyId:'E050',key:q.key,count:1,sourceId:'Q024',sourceUid:q.uid,ability:'Q024.SovereignStage'},options);if(party(g).length>=4)apply(g,{type:'spawn',enemyId:'E045',key:q.key,count:1,sourceId:'Q024',sourceUid:q.uid,ability:'Q024.SovereignStage'},options);log(options,'Q024: Hale transforms into the Veiled Sovereign after the current damage effect.')}if(id==='E050'&&num(en.hp)<=15&&!quest.flags.sovereignSurge){quest.flags.sovereignSurge=true;apply(g,{type:'immediateActivation',sourceId:'Q024',sourceUid:q.uid,targetUid:q.uid,ability:'Q024.SovereignSurge',round:g.round},options)}}
  if(num(en.hp)<=0&&!en.enemyState1074?.defeatProcessed){(en.enemyState1074??={}).defeatProcessed=true;run(g,en,'enemyDefeat',[attack.attackerId?normalHero(g,attack.attackerId,options):null],options);reconcileTethers(g)}
  return {damage,defeated:num(en.hp)<=0,incoming,adjusted,actual,state:clone(en.enemyState1074)};
@@ -190,6 +200,73 @@ function recover(g,h,amount,options={}){let n=Math.max(0,num(amount)+buffs(g,h,'
 function objectiveArmor(g,obj,options={}){let n=0;for(const q of all(g)){const r=A.objectiveDamage(context(g,q.en,{...options,preview:true}),{...obj,amount:0});n=Math.max(n,num(r.armorBonus))}return n}
 function objectiveAfterDamage(g,obj,amount,attackerId,options={}){if(num(amount)<=0)return;for(const q of all(g))run(g,q.en,'objectiveAfterDamage',[{...obj,amount,attackerId}],{...options,attackerKind:options.attackerKind||'hero',attack:{attackerId}})}
 function objectiveDamage(g,obj,amount,attackerId,options={}){let n=Math.max(0,num(amount)-(options.attack?.isAttack?objectiveArmor(g,obj,options):0));for(const q of all(g).filter(q=>options.attackerKind!=='enemy'||q.uid===options.attackerUid||q.uid===attackerId)){const ctx=context(g,q.en,{...options,attackerKind:options.attackerKind||'hero',attack:{attackerId}}),r=A.objectiveDamage(ctx,{...obj,amount:n,attackerId});applyPlan(g,q.en,r,options);n=num(r.amount,n)}if(attackerId){state(g).objectiveInteractions??={};state(g).objectiveInteractions[attackerId]={round:g.round,key:obj.key,id:obj.id,kind:obj.kind,damage:n}}return Math.max(0,n)}
+
+function q048Quest(g){const c=g?.campaign;return c?.currentQuest==='Q048'&&c.c34Quest?.id==='Q048'?c.c34Quest:null}
+function q048Roots(quest){return Object.entries(quest.objectives||{}).filter(([,objective])=>objective.loc==='L161')}
+function q048LivingHero(g,hero){
+ const quest=q048Quest(g),campaign=g?.campaign;
+ return quest&&!quest.resolved&&!campaign.downtime&&!campaign.campaignEnded&&
+  (campaign.questStatus?.Q048||'Available')==='Available'&&g.phase==='Hero Phase'&&
+  party(g).includes(hero)&&num(body(g,hero)?.hp)>0;
+}
+function q048RootBurst(g,options){
+ const enemyDamage=[];
+ for(const {en,key:tileKey,t,uid:sourceUid} of all(g)){
+  const enemyCardId=enemyId(en),def=C.byId[enemyCardId];
+  const tags=[def?.type||en.enemyType||en.type,def?.traits||en.traits].flat().join(' ');
+  if(!/\b(?:blighted|plant)\b/i.test(tags))continue;
+  const result=damageEnemy(g,en,3,{isAttack:false,attackerKind:'quest',source:'Q048.BloomRoots'},options);
+  if(result.defeated)t.enemies=t.enemies.filter(other=>other!==en);
+  if(result.damage>0)enemyDamage.push({enemyId:en.roomEnemyId3301||sourceUid,enemyCardId,tileKey,damage:result.damage,removed:result.defeated});
+ }
+ log(options,'Q048: The last Bloom Root is destroyed. Each Blighted or Plant Enemy suffers 3 damage.');
+ return enemyDamage;
+}
+function resolveQ048Root(g,hero,args={},options={}){
+ const quest=q048Quest(g),unit=body(g,hero);
+ if(!q048LivingHero(g,hero)||(options.turnHero??g.activeHero)!==hero||g.passedHeroes32521?.[hero])return {error:'Damage a Bloom Root during your active living Hero turn in Q048.'};
+ const actionError=S.actionError(unit);if(actionError)return {error:actionError};
+ const here=key(pos(g,hero));
+ if(args.tileKey!==here||g.tiles?.[here]?.id!=='L161'||g.tiles[here].revealed===false)return {error:'A Hero must be at the Hollow Bloom Core to damage a Bloom Root.'};
+ if(num(unit.actions)-num(unit.attackOnlyActions)<1)return {error:'Damaging a Bloom Root needs 1 general Action.'};
+ const roots=q048Roots(quest),root=roots.find(([id,objective])=>id===args.rootId&&num(objective.hp)>0)?.[1];
+ if(!root)return {error:'Choose an existing Bloom Root with Health remaining.'};
+ const beforeHp=num(root.hp),objective={...root,id:args.rootId,key:here,kind:'Bloom Root'};
+ const damage=objectiveDamage(g,objective,1,hero,options);
+ unit.actions--;
+ root.hp=Math.max(0,beforeHp-damage);
+ objectiveAfterDamage(g,objective,beforeHp-root.hp,hero,options);
+ const destroyed=root.hp===0,lastRoot=destroyed&&roots.every(([,entry])=>num(entry.hp)===0);
+ quest.flags??={};
+ let enemyDamage=[];
+ if(lastRoot&&!quest.flags.bloomRootsSevered){quest.flags.bloomRootsSevered=true;enemyDamage=q048RootBurst(g,options)}
+ log(options,hero+' spends 1 Action: Bloom Root '+args.rootId+' has '+root.hp+'/'+num(root.max,2)+' Health.');
+ return {cost:1,rootId:args.rootId,beforeHp,afterHp:root.hp,damage:beforeHp-root.hp,destroyed,lastRoot,enemyDamage,enemyChanged1074:true,patchChanged:true};
+}
+function q048RecoveryEligibility(g,hero){
+ const quest=q048Quest(g),unit=body(g,hero);
+ const blocked=reason=>({ok:false,reason});
+ if(!q048LivingHero(g,hero))return blocked('A surviving Hero may use the Heartseed Core during Q048.');
+ const roots=q048Roots(quest);
+ if(!roots.length||roots.some(([,root])=>num(root.hp)>0))return blocked('Destroy every Bloom Root before using the Heartseed Core.');
+ if(quest.flags?.heartseedCoreRecovery)return blocked('The party already used the Heartseed Core recovery.');
+ const heartseed=item=>(typeof item==='string'?item:item?.id)==='LT177'&&(typeof item==='string'||item.qty==null||num(item.qty)>0);
+ if(!(g.partyQuestItems||[]).some(heartseed)&&!party(g).some(h=>(g.inventory?.[h]||[]).some(heartseed)||(body(g,h)?.questItems||[]).some(heartseed)))return blocked('The party does not hold the Heartseed Core.');
+ const capacity=S.maxHp(g,hero)-num(unit.hp);
+ if(capacity<=0||unit.noHealUntilTurnEnd||unit.noHealUntilRound===g.round)return blocked('Choose a wounded Hero who can recover Health.');
+ return {ok:true,capacity};
+}
+function recoverQ048Trinket(g,hero,options={}){
+ const eligibility=q048RecoveryEligibility(g,hero);
+ if(!eligibility.ok)return {error:eligibility.reason};
+ const quest=q048Quest(g),unit=body(g,hero),before=num(unit.hp),{capacity}=eligibility;
+ const recovered=S.recoveryAmount(unit,2,{capacity,round:g.round});
+ unit.hp=before+recovered;
+ (quest.flags??={}).heartseedCoreRecovery={hero,recovered};
+ log(options,hero+' recovers '+recovered+' Health from the Heartseed Core.');
+ return {cost:0,hero,recovered,patchChanged:true};
+}
+
 // v10.59 Quests!J31: one Action damages a Chain Lock for one; destroyed
 // Locks trigger movement, one E059, then an E060 activation, in that order.
 // J31 leaves the E059 spawn Location implicit; use the relay's L109 Location.
@@ -232,6 +309,21 @@ function interact(g,h,args={},options={}){
  b.actions-=cost;if(args.kind==='removePiece'||args.kind==='removeTerrain')removePieces(g,p=>p.id===args.id);else if(args.kind==='removeStatus')retire(g,e);else if(args.kind==='releaseTether'){state(g).effects=state(g).effects.filter(x=>x!==e);releaseTether(g,e)}return {cost,removed:args.id};
 }
 function encounterEnd(g,options={}){pieceEvent(g,'encounterEnd',null,options);for(const q of all(g,true))run(g,q.en,'encounterEnd',[],options);expire(g,'encounterEnd');removePieces(g,p=>p.duration==='encounter');for(const t of Object.values(g.tiles||{}))t.enemies=(t.enemies||[]).filter(e=>!(e.summoned1074&&e.summonDuration1074==='encounter'));reconcileTethers(g)}
-function preserve(before,next){if(!before||!next||scope(before)!==scope(next))return;if(before.enemyRules1074)next.enemyRules1074=clone(before.enemyRules1074);if(q030Quest(before)&&before.enemyRules1074?.q030){next.campaign.c34Quest??={id:'Q030'};next.campaign.c34Quest.objectives=clone(before.campaign.c34Quest.objectives)}}
-return {version:'10.74',C,A,B,S,M,scope,phaseToken,encounter,enemyId,state,uid,caveEnemyRevealed,all,find,body,pos,key,party,edges,objectives,context,normalHero,normalEnemy,heroEffects,buffs,apply,applyPlan,run,pieceEvent,phaseStart,phaseEnd,activationStart,activationEnd,heroStart,heroEnd,heroMoved,moveCost,moveUnit,enemyArmor,enemyAttackPenalty,attackMods,damageEnemy,recover,objectiveArmor,objectiveDamage,objectiveAfterDamage,q030Setup,q030RevealEnemies,q030DamageLock,q030ResolveChoice,q030Pending,interactionOptions,interact,encounterEnd,reconcileTethers,preserve,expire,effectKey};
+function preserve(before,next){
+ if(!before||!next||scope(before)!==scope(next))return;
+ if(before.enemyRules1074)next.enemyRules1074=clone(before.enemyRules1074);
+ if(q030Quest(before)&&before.enemyRules1074?.q030){next.campaign.c34Quest??={id:'Q030'};next.campaign.c34Quest.objectives=clone(before.campaign.c34Quest.objectives)}
+ const q048=q048Quest(before);
+ if(q048){
+  if(!q048Quest(next))next.campaign.c34Quest=clone(q048);
+  const current=next.campaign.c34Quest;
+  current.objectives=clone(q048.objectives);
+  current.flags??={};
+  for(const flag of ['transformed','hollowBloomSurge','hollowBloomDefeated','bloomRootsSevered','heartseedCoreRecovery']){
+   if(Object.hasOwn(q048.flags||{},flag))current.flags[flag]=clone(q048.flags[flag]);
+   else delete current.flags[flag];
+  }
+ }
+}
+return {version:'10.74',C,A,B,S,M,scope,phaseToken,encounter,enemyId,state,uid,caveEnemyRevealed,all,find,body,pos,key,party,edges,objectives,context,normalHero,normalEnemy,heroEffects,buffs,apply,applyPlan,run,pieceEvent,phaseStart,phaseEnd,activationStart,activationEnd,heroStart,heroEnd,heroMoved,moveCost,moveUnit,enemyArmor,enemyAttackPenalty,attackMods,damageEnemy,recover,objectiveArmor,objectiveDamage,objectiveAfterDamage,resolveQ048Root,q048RecoveryEligibility,recoverQ048Trinket,q030Setup,q030RevealEnemies,q030DamageLock,q030ResolveChoice,q030Pending,interactionOptions,interact,encounterEnd,reconcileTethers,preserve,expire,effectKey};
 });

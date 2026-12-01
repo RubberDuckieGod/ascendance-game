@@ -161,6 +161,88 @@ test('Q036 victory requires destroyed Wards, defeat evidence and the explicit de
  assert.equal(proposed.campaign.questStatus.Q036,'Available');
 });
 
+function hollowBloom(heroes=['Aldric','Lyra']){
+ const g=game('Q048',heroes);
+ Object.assign(g.campaign,{activeEvent:'WE016',c4Blight:7,c4SavedSites:['L129','L130'],c4FreeSpiritsAllied:true});
+ g.campaign.c34Quest={id:'Q048',resolved:false,flags:{transformed:true,hollowBloomDefeated:true},objectives:{}};
+ for(let i=0;i<(heroes.length===1?2:3);i++)g.campaign.c34Quest.objectives[`L161#${i}`]={loc:'L161',hp:0,max:2};
+ g.tiles['0,0']={id:'L161',enemies:[]};
+ g.equipmentDecks.Legendary=['EQ012','EQ008'];
+ return g;
+}
+
+test('Q048 outcomes settle one exact victory reward and preserve the World State',()=>{
+ for(const choice of rewards.hollowBloomChoices){
+  const g=hollowBloom(),before=structuredClone(g),options={id:'bloom-choice',actor:'Lyra',now:'2026-12-01T00:00:00Z'};
+  assert.equal(rewards.hollowBloomReady(g),true);
+  const {game:result,receipt,error}=rewards.finishHollowBloom(g,choice,options);
+  assert.equal(error,undefined);
+  assert.deepEqual(g,before);
+  assert.equal(result.campaign.c4HollowBloomChoice,choice);
+  assert.equal(result.campaign.c4MaelorFate,'Defeated');
+  assert.equal(result.campaign.c4CampaignVictory,true);
+  assert.equal(result.campaign.c4WardensUnlocked,true);
+  assert.equal(result.campaign.campaignEnded,true);
+  assert.equal(result.campaign.history.at(-1).hollowBloomChoice,choice);
+  assert.deepEqual(result.campaign.c4FinaleState,{finalBlight:7,savedSites:['L129','L130'],
+   spiritAnchorsRestored:false,freeSpiritsAllied:true,maelorFate:'Defeated',hollowBloomChoice:choice});
+  assert.deepEqual(result.xp,{Aldric:550,Lyra:550});
+  assert.equal(result.gold,g.gold);
+  assert.equal(result.reputation,3);
+  assert.deepEqual(result.partyQuestItems,['LT178']);
+  assert.deepEqual(result.equipmentDecks.Legendary,['EQ012']);
+  assert.deepEqual(receipt.equipment,[{hero:'Aldric',id:'EQ008',rarity:'Legendary'}]);
+  assert.equal(receipt.pendingEquipment[0].hero,'Lyra');
+  assert.equal(receipt.hollowBloomChoice,choice);
+  const restored=JSON.parse(JSON.stringify(result));
+  assert.deepEqual(rewards.finishHollowBloom(restored,choice,options),{duplicate:true,receipt});
+  assert.match(rewards.finishHollowBloom(restored,choice,{...options,id:'other'}).error,/already recorded/);
+ }
+});
+
+test('Q048 requires the Roots, confirmed defeat and explicit choice, and preserves completed older campaigns',()=>{
+ const options={id:'bloom-choice',actor:'Aldric'};
+ for(const change of [
+  g=>g.campaign.c34Quest.objectives['L161#0'].hp=1,
+  g=>delete g.campaign.c34Quest.objectives['L161#1'],
+  g=>delete g.campaign.c34Quest.flags.hollowBloomDefeated,
+  g=>g.campaign.c34Quest.flags.transformed=false,
+  g=>g.tiles['0,0'].enemies.push({enemyId:'E087',hp:1}),
+  g=>g.campaign.questStatus.Q048='Completed',
+  g=>g.campaign.c34Reward_Q048=true,
+  g=>g.campaign.history.push({quest:'Q048',outcome:'Completed'}),
+  g=>{g.hp=0;g.lyra.hp=0},
+ ]){
+  const g=hollowBloom();change(g);const initial=structuredClone(g);
+  assert.equal(rewards.hollowBloomReady(g),false);
+  assert.ok(rewards.finishHollowBloom(g,'Seal',options).error);
+  assert.deepEqual(g,initial);
+ }
+ const solo=hollowBloom(['Aldric']);
+ delete solo.campaign.c34Quest.flags.hollowBloomDefeated;
+ solo.tiles['0,0'].enemies=[{enemyId:'E087',hp:0}];
+ assert.equal(rewards.hollowBloomReady(solo),true);
+ assert.match(rewards.awardTransition(solo,completed(solo)).error,/Hollow Bloom choice/);
+ assert.match(rewards.adoptPhaseResult(solo,completed(solo)).error,/Hollow Bloom choice/);
+ assert.ok(rewards.finishHollowBloom(solo,'Harmonize',options).error);
+ const incoming=completed(solo);
+ incoming.campaign.c4HollowBloomChoice='Purge';
+ incoming.campaign.c4FinaleState={hollowBloomChoice:'Purge'};
+ incoming.campaign.c34Quest.flags.hollowBloomDefeated=true;
+ rewards.preserveHollowBloom(solo,incoming);
+ assert.equal(incoming.campaign.c4HollowBloomChoice,undefined);
+ assert.equal(incoming.campaign.c4FinaleState,undefined);
+ assert.equal(incoming.campaign.c34Quest.flags.hollowBloomDefeated,undefined);
+ assert.equal(incoming.campaign.questStatus.Q048,'Available');
+ const legacy=completed(solo);
+ legacy.campaign.c4CampaignVictory=true;
+ legacy.campaign.campaignEnded=true;
+ rewards.preserveHollowBloom(legacy,incoming);
+ assert.equal(incoming.campaign.questStatus.Q048,'Completed');
+ assert.equal(incoming.campaign.campaignEnded,true);
+ assert.equal(incoming.campaign.c4HollowBloomChoice,undefined);
+});
+
 test('General and named faction Reputation use authored values once, including conditional survivor rewards',()=>{
  const g=game('Q014');rewards.awardTransition(g,completed(g));assert.equal(g.reputation,1);
  const named=game('Q015');rewards.awardTransition(named,completed(named));assert.equal(named.campaign.factionReputation3342.crownWatch,1);assert.ok(named.partyQuestItems.includes('LT162'));

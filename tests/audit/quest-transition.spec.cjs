@@ -465,6 +465,252 @@ test('Quest transition: Q036 room host chooses once with an authoritative reward
  }finally{await connected.close()}
 });
 
+function prepareHollowBloom(){
+ const solo=g.partyHeroes.length===1,paths={event:'WE016',quest:'Q047',day:solo?1:2,outcome:'Completed'};
+ const sites={event:'WE016',quest:'Q046',day:1,outcome:'Completed'};
+ Object.assign(g.campaign,{instanceId32537:'hollow-bloom-native',masterworksDowntime1061:true,masterworksDowntimeAuthority1061:'hollow-bloom-native',
+  currentQuest:'Q047',activeEvent:'WE016',day:paths.day+1,downtime:true,
+  questStatus:{Q044:'Completed',Q046:solo?'Available':'Completed',Q047:'Completed',Q048:'Available'},
+  lastQuestOutcome:paths,history:solo?[paths]:[sites,paths],afterQuestExplore32920:{active:false,quest:'Q047'},
+  afterQuestExploreDismissed32920:{Q047:true},c4Blight:solo?4:8,c4FreeSpiritsAllied:true,
+  c34Quest:{id:'Q047',resolved:true,counters:{pursuit:solo?6:4},flags:{},objectives:{}}});
+ if(!solo)Object.assign(g.campaign,{c4SwiftBriarPursuit:true,c4SavedSites:['L127','L129','L130']});
+ g.partyQuestItems=['LT176'];
+ g.lootDeck=['LT001','LT003','LT002'];
+ for(const hero of g.partyHeroes)g.inventory[hero]=hero==='Lyra'?[{key:'loot:LT003',kind:'loot',id:'LT003',qty:1}]:[];
+ g.round=10;g.phase='Hero Phase';g.tiles['0,0'].enemies=[];
+}
+
+function inspectHollowBloom(game=g){
+ const campaign=game.campaign,setup=campaign.c34Quest,tile=game.tiles['0,0'];
+ const rules=ascStatusRules33627;
+ return {quest:campaign.currentQuest,round:game.round,phase:game.phase,location:tile?.id,blight:campaign.c4Blight,
+  resolved:setup?.resolved,transformed:setup?.flags?.transformed,remainingLocations:(game.pool||[]).map(location=>location.id).sort(),
+  roots:Object.entries(setup?.objectives||{}).sort(([left],[right])=>left.localeCompare(right))
+   .map(([id,root])=>({id,location:root.loc,hp:root.hp,max:root.max})),
+  enemies:(tile?.enemies||[]).map(enemy=>({id:enemy.enemyId,hp:enemy.hp,max:enemy.max})).sort((left,right)=>left.id.localeCompare(right.id)),
+  items:game.partyQuestItems,lootDeck:game.lootDeck,
+  heroes:Object.fromEntries(game.partyHeroes.map(hero=>[hero,{inspired:rules.has(rules.body(game,hero),'Inspired'),
+   greaterPotions:(game.inventory[hero]||[]).filter(item=>item.id==='LT003').reduce((total,item)=>total+Number(item.qty||0),0)}]))};
+}
+
+const HOLLOW_BLOOM_OPENING={quest:'Q048',round:1,phase:'Hero Phase',location:'L161',resolved:false,transformed:false,
+ remainingLocations:['L158','L159','L160'],items:['LT176']};
+const hollowRoot=(index,hp)=>({id:`L161#${index}`,location:'L161',hp,max:2});
+const maelor={id:'E086',hp:30,max:30};
+const bloomHerald={id:'E085',hp:18,max:18};
+
+async function beginHollowBloom(page){
+ await page.locator('#questTransition').getByRole('button',{name:/^Begin Q048/}).click();
+ await page.locator('#questNarrativeBegin3341').click();
+}
+
+test('Quest transition: Q048 solo opens the authored Hollow Bloom and restores it from an older save',async({page})=>{
+ await open(page);
+ await page.evaluate(source=>{init('Q001',['Rowan']);(0,eval)('('+source+')')();lobbyClose();render()},prepareHollowBloom.toString());
+ const expected={...HOLLOW_BLOOM_OPENING,blight:4,roots:[hollowRoot(0,1),hollowRoot(1,2)],enemies:[bloomHerald,maelor],
+  lootDeck:['LT001','LT003','LT002'],heroes:{Rowan:{inspired:false,greaterPotions:0}}};
+ await beginHollowBloom(page);
+ await expect.poll(()=>page.evaluate(inspectHollowBloom)).toEqual(expected);
+ const saved=await page.evaluate(()=>buildSaveFile('Hollow Bloom Core — Q048'));
+ saved.state.game.tiles['0,0'].enemies.find(enemy=>enemy.enemyId==='E086').__c34Protected=true;
+ await page.reload({waitUntil:'domcontentloaded'});
+ await page.waitForFunction(()=>window.ascQuestTransition33626?.ready());
+ await page.evaluate(payload=>{lobbyClose();applyLoadedSave(payload)},saved);
+ await expect.poll(()=>page.evaluate(inspectHollowBloom)).toEqual(expected);
+ expect(await page.evaluate(()=>typeof Object.getOwnPropertyDescriptor(g.tiles['0,0'].enemies.find(enemy=>enemy.enemyId==='E086'),'hp').set)).toBe('function');
+});
+
+test('Quest transition: Q048 room persists earned finale aids and does not spend the recorded campaign Blight',async({browser})=>{
+ const connected=await room(browser,2,{fromDisk:true,orderedJoin:true,prepare:prepareHollowBloom});
+ const [host,peer]=connected.pages;
+ try{
+  const initial=await canonical(host);
+  expect(initial.campaign).toMatchObject({currentQuest:'Q047',c4Blight:8,c4SwiftBriarPursuit:true,c4SavedSites:['L127','L129','L130']});
+  expect(await host.evaluate(()=>ascendancePartyLobby32759().players.find(player=>player.hero==='Rowan')?.isHost)).toBe(true);
+  const expected={...HOLLOW_BLOOM_OPENING,blight:8,roots:[hollowRoot(0,1),hollowRoot(1,2),hollowRoot(2,2)],
+   enemies:[{id:'E080',hp:20,max:20},bloomHerald,maelor],lootDeck:['LT001','LT002'],
+   heroes:{Rowan:{inspired:true,greaterPotions:1},Lyra:{inspired:true,greaterPotions:1}}};
+  await beginHollowBloom(host);
+  await host.waitForFunction(()=>ascQuestTransition33626.result(),null,{timeout:15000}).catch(async error=>{
+   const detail=await host.evaluate(()=>({pending:ascQuestTransition33626.pending(),quest:g.campaign.currentQuest,log:g.adventureLog.slice(0,5)}));
+   throw new Error(JSON.stringify(detail),{cause:error});
+  });
+  const result=await host.evaluate(()=>ascQuestTransition33626.result());
+  expect(result.accepted,result.reason).toBe(true);
+  for(const page of connected.pages)await expect.poll(()=>page.evaluate(inspectHollowBloom)).toEqual(expected);
+  const saved=await canonical(host),ids=saved.tiles['0,0'].enemies.map(enemy=>enemy.roomEnemyId3301);
+  expect(await host.evaluate(inspectHollowBloom,saved)).toEqual(expected);
+  expect(ids.every(Boolean)).toBe(true);
+  expect(new Set(ids).size).toBe(expected.enemies.length);
+  const persisted=JSON.parse(fs.readFileSync(path.join(server.dir,`${connected.code}.json`),'utf8')).state.game;
+  expect(await host.evaluate(inspectHollowBloom,persisted)).toEqual(expected);
+  await peer.reload({waitUntil:'domcontentloaded'});
+  await peer.waitForFunction(()=>window.ascQuestTransition33626?.ready());
+  await peer.evaluate(code=>{lobbySetMultiplayerControls('remote',code,'Lyra');mpConnect()},connected.code);
+  await peer.waitForFunction(()=>mpJoinReady&&document.body.dataset.ascAdventureActive==='1'&&g.campaign.currentQuest==='Q048');
+  await expect.poll(()=>peer.evaluate(inspectHollowBloom)).toEqual(expected);
+  expect(await peer.evaluate(()=>g.tiles['0,0'].enemies.map(enemy=>enemy.roomEnemyId3301))).toEqual(ids);
+ }finally{await connected.close()}
+});
+
+function prepareHollowBloomOutcome({rootHp=0,bossHp,herald=false,heartseed=false}={}){
+ const party=[...g.partyHeroes],liveBoss=bossHp??(party.length===1?0:1);
+ init('Q048',party);
+ const paths={event:'WE016',quest:'Q047',day:2,outcome:'Completed'};
+ Object.assign(g.campaign,{instanceId32537:'hollow-bloom-outcome',masterworksDowntime1061:true,
+  masterworksDowntimeAuthority1061:'hollow-bloom-outcome',currentQuest:'Q048',activeEvent:'WE016',day:3,downtime:false,
+  questStatus:{Q044:'Completed',Q046:'Completed',Q047:'Completed',Q048:'Available'},lastQuestOutcome:paths,history:[paths],campaignEnded:false,
+  afterQuestExplore32920:{active:false,quest:'Q047'},afterQuestExploreDismissed32920:{Q047:true},c4Blight:5,
+  c4SavedSites:party.length===1?['L129','L130']:['L127','L129','L130'],c4FreeSpiritsAllied:true});
+ const count=party.length===1?2:3;
+ const objectives=Object.fromEntries(Array.from({length:count},(_,index)=>[`L161#${index}`,{loc:'L161',hp:index===0?rootHp:0,max:2}]));
+ g.campaign.c34Quest={id:'Q048',resolved:false,counters:{},flags:{transformed:true,hollowBloomSurge:true,optional:{},revealed:{L161:true}},objectives};
+ const boss=encounterEnemy320('E087');
+ Object.assign(boss,{enemyId:'E087',hp:liveBoss,armor:0});
+ g.tiles['0,0'].enemies=[boss];
+ if(herald)g.tiles['0,0'].enemies.push({...encounterEnemy320('E085'),enemyId:'E085'});
+ g.partyQuestItems=heartseed?['LT176','LT177']:['LT176'];
+ if(heartseed)runtimeHeroState('Rowan').hp-=4;
+ g.equipmentDecks={...g.equipmentDecks,Legendary:party.length===1?['EQ008']:['EQ008','EQ027'],Mythic:['EQ076']};
+ for(const hero of party){g.xp[hero]=2700;g.levels[hero]=7;g.inventory[hero]=[];}
+ g.reputation=1;g.gold=37;g.round=10;g.phase='Hero Phase';
+ g.questTransitionAuthority33626={version:'3.36.26',epoch:4,commands:{}};
+}
+
+function inspectHollowBloomOutcome(game=g){
+ const c=game.campaign;
+ return {choice:c.c4HollowBloomChoice??null,maelor:c.c4MaelorFate??null,victory:c.c4CampaignVictory===true,
+  unlocked:c.c4WardensUnlocked===true,ended:c.campaignEnded===true,status:c.questStatus.Q048,last:c.lastQuestOutcome,
+  history:(c.history||[]).filter(entry=>entry.quest==='Q048'&&entry.outcome==='Completed'),finale:c.c4FinaleState,
+  savedSites:c.c4SavedSites,awards:Object.values(c.questRewardReceipts33622||{}).filter(receipt=>receipt.quest==='Q048'),
+  xp:Object.fromEntries(game.partyHeroes.map(hero=>[hero,game.xp[hero]])),reputation:game.reputation,gold:game.gold,
+  equipment:Object.fromEntries(game.partyHeroes.map(hero=>[hero,(game.inventory[hero]||[]).filter(item=>item.kind==='equipment').map(item=>item.id).sort()])),
+  deck:game.equipmentDecks.Legendary,mythic:game.equipmentDecks.Mythic,items:game.partyQuestItems};
+}
+
+function hollowChoice(page,choice){
+ return page.getByRole('group',{name:'Hollow Bloom choice'}).getByRole('button',{name:`${choice} the Hollow Bloom`,exact:true});
+}
+
+async function seedSoloHollowBloomOutcome(page,state){
+ await page.evaluate(({source,state})=>{init('Q001',['Rowan']);(0,eval)('('+source+')')(state);lobbyClose();render()},
+  {source:prepareHollowBloomOutcome.toString(),state});
+}
+
+function expectHollowBloomOutcome(after,before,choice){
+ const xp=Object.fromEntries(Object.entries(before.xp).map(([hero,value])=>[hero,value+550]));
+ expect(after).toMatchObject({choice,maelor:'Defeated',victory:true,unlocked:true,ended:true,status:'Completed',
+  last:{quest:'Q048',outcome:'Completed',day:3},history:[{quest:'Q048',event:'WE016',outcome:'Completed',day:3,hollowBloomChoice:choice}],
+  finale:{finalBlight:5,savedSites:before.savedSites,spiritAnchorsRestored:false,freeSpiritsAllied:true,maelorFate:'Defeated',hollowBloomChoice:choice},
+  xp,reputation:before.reputation+3,gold:before.gold,deck:[],mythic:before.mythic,items:['LT176','LT178']});
+ expect(after.items.filter(id=>id==='LT178')).toHaveLength(1);
+ expect(after.awards).toHaveLength(1);
+ expect(after.awards[0]).toMatchObject({quest:'Q048',hollowBloomChoice:choice,reputation:3,questItems:['LT178']});
+ const awarded=Object.values(after.equipment);
+ expect(awarded.every(cards=>cards.length===1)).toBe(true);
+ expect(awarded.flat().sort()).toEqual([...before.deck].sort());
+}
+
+const HOLLOW_DECISIONS=['Purge','Seal','Reconcile'];
+
+test('Quest transition: Q048 cuts the last Root and requires a real Hollow Bloom defeat before offering a choice',async({page})=>{
+ await open(page);
+ await seedSoloHollowBloomOutcome(page,{rootHp:1,bossHp:0});
+ for(const choice of HOLLOW_DECISIONS)await expect(hollowChoice(page,choice)).toHaveCount(0);
+ await seedSoloHollowBloomOutcome(page,{rootHp:1,bossHp:20,herald:true,heartseed:true});
+ for(const choice of HOLLOW_DECISIONS)await expect(hollowChoice(page,choice)).toHaveCount(0);
+ const actions=await page.evaluate(()=>heroActionCount('Rowan'));
+ const recovery=page.locator('#questObjectiveStatus button[data-q048-recovery]');
+ await expect(recovery).toHaveCount(0);
+ await page.locator('#questObjectiveStatus button[data-q048-root="L161#0"]').click();
+ await expect.poll(()=>page.evaluate(inspectHollowBloom)).toMatchObject({roots:[hollowRoot(0,0),hollowRoot(1,0)],enemies:[{id:'E085',hp:15},{id:'E087',hp:17}]});
+ expect(await page.evaluate(()=>heroActionCount('Rowan'))).toBe(actions-1);
+ const beforeRecovery=await page.evaluate(()=>runtimeHeroState('Rowan').hp);
+ await recovery.click();
+ await expect.poll(()=>page.evaluate(()=>runtimeHeroState('Rowan').hp)).toBe(beforeRecovery+2);
+ await expect(recovery).toHaveCount(0);
+ expect(await page.evaluate(()=>({actions:heroActionCount('Rowan'),items:g.partyQuestItems}))).toEqual({actions:actions-1,items:['LT176','LT177']});
+ for(const choice of HOLLOW_DECISIONS)await expect(hollowChoice(page,choice)).toHaveCount(0);
+ await seedSoloHollowBloomOutcome(page,{rootHp:0,bossHp:1});
+ await page.locator('#attack').click();
+ for(const choice of HOLLOW_DECISIONS)await expect(hollowChoice(page,choice)).toBeVisible();
+ expect(await page.evaluate(inspectHollowBloomOutcome)).toMatchObject({choice:null,status:'Available',awards:[],history:[],items:['LT176']});
+});
+
+for(const choice of HOLLOW_DECISIONS)test(`Quest transition: Q048 solo commits ${choice} once and restores the Hollow Bloom outcome`,async({page})=>{
+ await open(page);
+ await seedSoloHollowBloomOutcome(page,{});
+ for(const available of HOLLOW_DECISIONS)await expect(hollowChoice(page,available)).toBeEnabled();
+ const before=await page.evaluate(inspectHollowBloomOutcome);
+ expect(before).toMatchObject({choice:null,status:'Available',history:[]});
+ await hollowChoice(page,choice).click();
+ await expect.poll(()=>page.evaluate(()=>g.campaign.c4HollowBloomChoice)).toBe(choice);
+ const completed=await page.evaluate(inspectHollowBloomOutcome);
+ expectHollowBloomOutcome(completed,before,choice);
+ for(const option of HOLLOW_DECISIONS)await expect(hollowChoice(page,option)).toHaveCount(0);
+ const saved=await page.evaluate(()=>buildSaveFile('Hollow Bloom aftermath'));
+ await page.reload({waitUntil:'domcontentloaded'});
+ await page.waitForFunction(()=>window.ascQuestTransition33626?.ready());
+ await page.evaluate(payload=>{lobbyClose();applyLoadedSave(payload)},saved);
+ expect(await page.evaluate(inspectHollowBloomOutcome)).toEqual(completed);
+ for(const option of HOLLOW_DECISIONS)await expect(hollowChoice(page,option)).toHaveCount(0);
+});
+
+test('Quest transition: Q048 room survives a real killing blow and records only the host outcome through replay and rejoin',async({browser})=>{
+ const connected=await room(browser,2,{fromDisk:true,orderedJoin:true,prepare:prepareHollowBloomOutcome});
+ const [host,peer]=connected.pages;
+ try{
+  const initial=await canonical(host);
+  expect(initial.tiles['0,0'].enemies[0]).toMatchObject({enemyId:'E087',hp:1});
+  for(const choice of HOLLOW_DECISIONS)await expect(hollowChoice(host,choice)).toHaveCount(0);
+  await host.locator('#startTurn33618').click();
+  await host.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Rowan');
+  await host.locator('#attack').click();
+  for(const choice of HOLLOW_DECISIONS)await expect(hollowChoice(host,choice)).toBeEnabled();
+  const defeated=await canonical(host);
+  expect(defeated.campaign).toMatchObject({questStatus:{Q048:'Available'},c34Quest:{flags:{hollowBloomDefeated:true}}});
+  const before=await host.evaluate(inspectHollowBloomOutcome,defeated);
+  expect(before).toMatchObject({choice:null,status:'Available',awards:[],history:[]});
+  await expect(peer.locator('#questObjectiveStatus').getByText('The room host chooses the Hollow Bloom outcome.',{exact:true})).toBeVisible();
+  for(const choice of HOLLOW_DECISIONS)await expect(hollowChoice(peer,choice)).toHaveCount(0);
+  const rejectedAt=await peer.evaluate(()=>{
+   const at=questPackets.length;
+   mpSend('Q048_HOLLOW_BLOOM_CHOICE',{id:'peer-hollow-bloom',choice:'Purge',baseRevision:mpRoomRevision,
+    campaignId:g.campaign.instanceId32537,questEpoch33626:g.questTransitionAuthority33626.epoch});
+   return at;
+  });
+  const rejection=await peer.waitForFunction(at=>questPackets.slice(at).find(packet=>packet.type==='Q048_HOLLOW_BLOOM_CHOICE_REJECTED'&&packet.data?.id==='peer-hollow-bloom')?.data,rejectedAt);
+  const rejected=await rejection.jsonValue();
+  expect(rejected.reason||rejected.error).toMatch(/host/i);
+  expect(await host.evaluate(inspectHollowBloomOutcome,await canonical(host))).toEqual(before);
+  const selectedAt=await host.evaluate(()=>{
+   const send=mpSend;
+   mpSend=function(type,data){
+    if(type==='Q048_HOLLOW_BLOOM_CHOICE')window.hollowBloomChoiceCommand=structuredClone(data);
+    return send.apply(this,arguments);
+   };
+   return questPackets.length;
+  });
+  await hollowChoice(host,'Reconcile').click();
+  await host.waitForFunction(at=>questPackets.slice(at).some(packet=>packet.type==='Q048_HOLLOW_BLOOM_CHOICE_ACK'),selectedAt);
+  const completed=await host.evaluate(inspectHollowBloomOutcome,await canonical(host));
+  expectHollowBloomOutcome(completed,before,'Reconcile');
+  expect(completed.awards[0]).toMatchObject({xpByHero:{Rowan:550,Lyra:550}});
+  await expect.poll(()=>peer.evaluate(inspectHollowBloomOutcome)).toEqual(completed);
+  const replayAt=await host.evaluate(()=>{const at=questPackets.length;mpSend('Q048_HOLLOW_BLOOM_CHOICE',hollowBloomChoiceCommand);return at});
+  await host.waitForFunction(at=>questPackets.slice(at).some(packet=>packet.type==='Q048_HOLLOW_BLOOM_CHOICE_ACK'&&packet.data?.duplicate),replayAt);
+  const persisted=JSON.parse(fs.readFileSync(path.join(server.dir,`${connected.code}.json`),'utf8')).state.game;
+  expect(await host.evaluate(inspectHollowBloomOutcome,persisted)).toEqual(completed);
+  await peer.reload({waitUntil:'domcontentloaded'});
+  await peer.waitForFunction(()=>window.ascQuestTransition33626?.ready());
+  await peer.evaluate(code=>{lobbySetMultiplayerControls('remote',code,'Lyra');mpConnect()},connected.code);
+  await peer.waitForFunction(()=>mpJoinReady&&document.body.dataset.ascAdventureActive==='1'&&g.campaign.currentQuest==='Q048');
+  await expect.poll(()=>peer.evaluate(inspectHollowBloomOutcome)).toEqual(completed);
+  expect(await host.evaluate(inspectHollowBloomOutcome,await canonical(host))).toEqual(completed);
+ }finally{await connected.close()}
+});
+
 test('Quest transition: every solo Lost Hero returns at Level 1 on a clean next-Quest board',async({page},info)=>{
  await open(page);
  const results=await page.evaluate(()=>{

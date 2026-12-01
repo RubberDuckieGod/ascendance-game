@@ -131,43 +131,76 @@ function mountainHeartSetup(game){
  for(let index=0;index<(size===1?2:3);index++)objectives[`${loc}#${index}`]={loc,hp:index===0&&regulator?1:2,max:2};
  return {enemyIds,instability,constructBonus,clanWard:facilities.L093===true,quest:{id:'Q036',resolved:false,counters:{},flags,objectives}};
 }
-function openingMountainHeart(before,next){
- const setup=mountainHeartSetup(before),opening=next.tiles['0,0'].enemies;
+function eldergroveAid(c){
+ const prior=c.c34Quest;
+ const swift=c.c4SwiftBriarPursuit===true||(c.questStatus?.Q047==='Completed'&&prior?.id==='Q047'&&prior.resolved===true&&
+  Number.isInteger(prior.counters?.pursuit)&&prior.counters.pursuit>=0&&prior.counters.pursuit<=5);
+ const sites=new Set(Array.isArray(c.c4SavedSites)?c.c4SavedSites:[]);
+ if(prior?.id==='Q046')for(const site of Object.values(prior.objectives||{})){
+  if(site?.hp===0&&['L127','L128','L129','L130'].includes(site.loc))sites.add(site.loc);
+ }
+ return {swift,sites};
+}
+function hollowBloomSetup(game){
+ const c=game.campaign||{},size=party(game).length;
+ const track=Number(c.c4Blight??2),blight=Number.isFinite(track)?Math.max(0,Math.min(8,Math.trunc(track))):2;
+ const {swift,sites}=eldergroveAid(c);
+ const effectiveBlight=Math.max(0,blight-Number(sites.has('L130')));
+ const heartseed=c.c4FreeSpiritsAllied===true||(game.partyQuestItems||[]).some(item=>(typeof item==='string'?item:item?.id)==='LT176');
+ const enemyIds=['E086','E085'];
+ if(size>1)enemyIds.push('E080');
+ if(size===3)enemyIds.push('E085');
+ if(size>=4)enemyIds.push('E082');
+ if(effectiveBlight<=2)enemyIds.splice(1,1);
+ if(effectiveBlight===8)enemyIds.push('E082','E085');
+ else if(effectiveBlight>=6)enemyIds.push('E085');
+ if(swift)enemyIds.splice(1,1);
+ const growthBonus=effectiveBlight>=6&&effectiveBlight<=7?enemyIds[1]||null:null;
+ const loc='L161',objectives={},flags={optional:{},transformed:false,revealed:{[loc]:true}};
+ if(growthBonus)flags.highGroupApplied=true;
+ for(let index=0;index<(size===1?2:3);index++)objectives[`${loc}#${index}`]={loc,hp:index===0&&heartseed?1:2,max:2};
+ return {enemyIds,blight,effectiveBlight,growthBonus,apothecary:sites.has('L127'),spiritCourt:sites.has('L129'),
+  quest:{id:'Q048',resolved:false,counters:{},flags,objectives}};
+}
+function openingRegionalFinale(next,setup,boostedId,loc,enemyError,objectiveError){
+ const opening=next.tiles['0,0'].enemies;
  const fields=['type','name','hp','max','armor','attack','move','range','behavior','traits','abilities','workbookId'];
  const catalog=typeof module==='object'&&module.exports?require('../server/encounter-core-enemies-v1070.js'):null;
  const enemies=setup.enemyIds.map(id=>{
   const source=catalog?catalog[id]:globalThis.encounterEnemy320?.(id);
   if(!source)return null;
   const enemy={...Object.fromEntries(fields.map(field=>[field,source[field]])),enemyId:id,conditions:[]};
-  if(id==='E062'&&setup.constructBonus){enemy.hp++;enemy.max++}
+  if(id===boostedId){enemy.hp++;enemy.max++}
   return enemy;
  });
  if(!Array.isArray(opening)||opening.length!==enemies.length||!enemies.every((enemy,index)=>{
   const actual=opening[index];
   return enemy&&actual?.enemyId===enemy.enemyId&&fields.every(field=>actual[field]===enemy[field])&&Array.isArray(actual.conditions)&&!actual.conditions.length;
- }))return {error:'Q036 must start with the authored Mountain Heart enemies for this party and Instability.'};
+ }))return {error:enemyError};
 
  const actual=next.campaign.c34Quest,expected=setup.quest;
  const objectives=actual?.objectives;
- if(actual?.id!==expected.id||actual.resolved!==false||actual.flags?.transformed!==false||actual.flags?.revealed?.L124!==true||
+ if(actual?.id!==expected.id||actual.resolved!==false||actual.flags?.transformed!==false||actual.flags?.revealed?.[loc]!==true||
     actual.flags?.highGroupApplied!==expected.flags.highGroupApplied||!isObject(objectives)||
     Object.keys(objectives).length!==Object.keys(expected.objectives).length||
     !Object.entries(expected.objectives).every(([id,ward])=>['loc','hp','max'].every(field=>objectives[id]?.[field]===ward[field]))){
-  return {error:'Q036 must start with the authored Mountain Wards and boss phase.'};
+  return {error:objectiveError};
  }
- return {enemies,quest:expected,instability:setup.instability};
+ return {enemies,quest:expected};
 }
-function applyVeiledSanctumStatuses(before,game){
- if(game.campaign.currentQuest!=='Q024'||!veiledSanctumSetup(before).temple)return;
+function applyOpeningStatuses(before,game){
+ const quest=game.campaign.currentQuest;
+ const status=quest==='Q024'&&veiledSanctumSetup(before).temple?'Guarded':quest==='Q048'&&hollowBloomSetup(before).spiritCourt?'Inspired':null;
+ if(!status)return;
  for(const hero of party(game)){
   const target=body(game,hero);
   target.conditions??=[];
-  if(!statusRules()?.has(target,'Guarded'))target.conditions.push('Guarded');
+  if(!statusRules()?.has(target,status))target.conditions.push(status);
  }
 }
-function grantSetupHealingPotions({inventory,lootDeck},heroes){
+function grantSetupHealingPotions({inventory,lootDeck},heroes,id='LT002'){
  if(!Array.isArray(lootDeck))return;
- const id='LT002',stack=itemRules().definition(id,'loot').stack;
+ const stack=itemRules().definition(id,'loot').stack;
  for(const hero of heroes){
   const index=lootDeck.indexOf(id);
   if(index===-1)break;
@@ -305,6 +338,7 @@ function canonicalResources(before,quest){
  }
  if(out.equippedInstances1061&&!Object.keys(out.equippedInstances1061).length)delete out.equippedInstances1061;
  if((quest==='Q024'&&veiledSanctumSetup(before).market)||(quest==='Q036'&&mountainHeartSetup(before).clanWard))grantSetupHealingPotions(out,party(before));
+ if(quest==='Q048'&&hollowBloomSetup(before).apothecary)grantSetupHealingPotions(out,party(before),'LT003');
  return {values:out,replacements,heroFates,partyStash:staged?.campaign.partyStash1061};
 }
 function applySetupFates(before,game,quest,carry=canonicalResources(before,quest)){
@@ -330,6 +364,11 @@ function applySetupBenefits(before,g,quest,choices={}){
   const {fastDescent,facilities}=mountainAid(c);
   if(fastDescent)nc.c3FastDescent=true;
   if(Object.keys(facilities).length)nc.c3SavedFacilities=facilities;
+ }
+ if(c.c34Quest?.id==='Q046'||c.c34Quest?.id==='Q047'){
+  const {swift,sites}=eldergroveAid(c);
+  if(swift)nc.c4SwiftBriarPursuit=true;
+  if(sites.size)nc.c4SavedSites=[...sites];
  }
  const owner=party(before).find(h=>(carry.values.inventory?.[h]||[]).some(x=>x.kind==='loot'&&x.id==='LT149'&&Number(x.qty||0)>0));
  const shardKey=`${quest}:${c.day??0}:${c.questAttempt??c.attempt??0}`,shardMarks=isObject(before.relicShardQuest33612)?copy(before.relicShardQuest33612):{};
@@ -394,9 +433,15 @@ function validate(before,proposed,command={}){
  if(royalTomb?.error)return royalTomb;
  const veiledSanctum=quest==='Q024'?openingVeiledSanctum(before,next):null;
  if(veiledSanctum?.error)return veiledSanctum;
- const mountainHeart=quest==='Q036'?openingMountainHeart(before,next):null;
+ const mountainSetup=quest==='Q036'?mountainHeartSetup(before):null;
+ const mountainHeart=mountainSetup?openingRegionalFinale(next,mountainSetup,mountainSetup.constructBonus?'E062':null,'L124',
+  'Q036 must start with the authored Mountain Heart enemies for this party and Instability.','Q036 must start with the authored Mountain Wards and boss phase.'):null;
  if(mountainHeart?.error)return mountainHeart;
- if(!royalTomb&&!veiledSanctum&&!mountainHeart&&quest!=='Q001'&&(next.tiles['0,0'].enemies||[]).length)return {error:'Opening enemies require an authored setup specification for this Quest.'};
+ const bloomSetup=quest==='Q048'?hollowBloomSetup(before):null;
+ const hollowBloom=bloomSetup?openingRegionalFinale(next,bloomSetup,bloomSetup.growthBonus,'L161',
+  'Q048 must start with the authored Hollow Bloom enemies for this party and Blight.','Q048 must start with the authored Bloom Roots and boss phase.'):null;
+ if(hollowBloom?.error)return hollowBloom;
+ if(!royalTomb&&!veiledSanctum&&!mountainHeart&&!hollowBloom&&quest!=='Q001'&&(next.tiles['0,0'].enemies||[]).length)return {error:'Opening enemies require an authored setup specification for this Quest.'};
  const expected=canonicalResources(before,quest);if(expected.error)return expected;
  for(const key of resourceGuard){if(own(before,key)||own(next,key)){if(!equal(next[key],expected.values[key]))return {error:'Quest setup cannot change campaign '+key+' except the authored Lost Hero replacement.'}}}
  for(const key of ['history','questStatus','lastQuestOutcome','questRewardReceipts33622','questRewardEquipmentOwed33622','factionReputation3342'])if(!equal(key==='factionReputation3342'?(c[key]||{}):c[key],key==='factionReputation3342'?(nc[key]||{}):nc[key]))return {error:'Quest setup cannot grant completion rewards or alter campaign '+key+'.'};
@@ -409,6 +454,7 @@ function validate(before,proposed,command={}){
  if(royalTomb)g.tiles['0,0'].enemies=[royalTomb.enemy];
  if(veiledSanctum)g.tiles['0,0'].enemies=veiledSanctum.enemies;
  if(mountainHeart)g.tiles['0,0'].enemies=mountainHeart.enemies;
+ if(hollowBloom)g.tiles['0,0'].enemies=hollowBloom.enemies;
  for(const k of persistent){if(own(expected.values,k))g[k]=copy(expected.values[k]);else delete g[k]}
  g.partyEvidence1058=0;g.partyResourceSpent1058={};g.partySupplySetupSpent1058=0;g.partyResourceSetupOpen1058=false;
  // The campaign record is canonical. Only the new scenario's runtime and scaling
@@ -419,7 +465,8 @@ function validate(before,proposed,command={}){
  for(const key of ['genericQuest','c34Quest','c56Quest'])if(nc[key]?.id===quest)preserved[key]=copy(nc[key]);
  if(royalTomb)preserved.genericQuest=royalTomb.quest;
  if(veiledSanctum)preserved.genericQuest=veiledSanctum.quest;
- if(mountainHeart){preserved.c34Quest=mountainHeart.quest;preserved.c3Instability=mountainHeart.instability}
+ if(mountainHeart){preserved.c34Quest=mountainHeart.quest;preserved.c3Instability=mountainSetup.instability}
+ if(hollowBloom){preserved.c34Quest=hollowBloom.quest;preserved.c4Blight=bloomSetup.blight}
  if(nc.playerScaling32761?.current?.id===quest)preserved.playerScaling32761=copy(nc.playerScaling32761);
  preserved.currentQuest=quest;preserved.downtime=false;
  // Match level-progression root(): these are per-Quest/round counters, not
@@ -438,11 +485,11 @@ function validate(before,proposed,command={}){
  const setup=applySetupBenefits(before,g,quest,next.questSetupChoices33626);if(setup.error)return setup;
  const propagation=applySetupPropagation(before,g,quest,next.questSetupChoices33626);if(propagation.error)return propagation;
  statusRules()?.woundSetup(before,g,quest);
- applyVeiledSanctumStatuses(before,g);
+ applyOpeningStatuses(before,g);
  g.round=1;g.phase='Hero Phase';g.passedHeroes32521={};g.activeHero=party(before).includes(g.activeHero)?g.activeHero:party(before)[0];
  for(const key of ['roomAuthority3300','heroAuthority3303','resourceAuthority3310','phaseAuthority3311','explorationAuthority3305','legacyPatchAuthority3322']){delete g[key];delete state[key]}
  delete state.pending;state.pending={pLoc:null,pSearch:null,pEnc:null,selected:null};
  return {state,replacements:expected.replacements,quest,fromQuest:from};
 }
-return {version:'3.36.26',available,deadlineSpent,worldEventAdvance,starting,startingLocation,veiledSanctumSetup,mountainHeartSetup,applyVeiledSanctumStatuses,maxHealth,setupMaxHealth:specMaxForSetup,canonicalResources,settlePermanentDeaths,stageFailedAttemptReset,applySetupFates,sealStartingItems,startingItemsSettled,applySetupBenefits,applySetupPropagation,validate,persistent:[...persistent]};
+return {version:'3.36.26',available,deadlineSpent,worldEventAdvance,starting,startingLocation,veiledSanctumSetup,mountainHeartSetup,hollowBloomSetup,applyOpeningStatuses,maxHealth,setupMaxHealth:specMaxForSetup,canonicalResources,settlePermanentDeaths,stageFailedAttemptReset,applySetupFates,sealStartingItems,startingItemsSettled,applySetupBenefits,applySetupPropagation,validate,persistent:[...persistent]};
 });
