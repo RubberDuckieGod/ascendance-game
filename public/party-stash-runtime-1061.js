@@ -49,12 +49,12 @@
    label.append(input);form.append(label,action);
    form.onsubmit=event=>{event.preventDefault();void claim(row,Number(input.value))};
    card.append(form);
-  }
+  }else if(row.reason)card.append(element('p',row.reason));
   return card;
  }
 
  function refresh(){
-  for(const id of ['invPartyStash1061','campaignPartyStash1061']){
+  for(const id of ['invPartyStash1061','campaignPartyStash1061','downtimePartyStash1061']){
    const button=document.getElementById(id);
    if(button)button.hidden=!available();
   }
@@ -105,6 +105,8 @@
    const button=element('button','Party Stash');button.id=id;button.type='button';button.onclick=open;
    button.setAttribute('aria-haspopup','dialog');parent.append(button);
   }
+  const downtimeButton=document.getElementById('downtimePartyStash1061');
+  if(downtimeButton)downtimeButton.onclick=open;
   const before=window.render;
   if(typeof before==='function')window.render=function(){const result=before.apply(this,arguments);refresh();return result};
   window.ascPartyStashUI1061={available,open};

@@ -83,7 +83,14 @@ function openMore(){
   body.append(list);
  }
  syncWagonAction();
- const tools=document.createElement('div');tools.className='phoneMoreButtons1074';for(const [label,fn]of [['Inventory',()=>openInventoryScreen('inventory')],...(window.ascMasterworksRemembranceUI1061?.available?.()?[['Hall of Remembrance',()=>window.ascMasterworksRemembranceUI1061.open()]]:[]),['Hero abilities',()=>window.ascMobile3361?.openDrawer?.('hero')],['Sound Settings',()=>window.ascendanceAudio33617?.showSettings?.()],...(window.ascPartyChat1078?.available?.()?[['Party Chat',()=>window.ascPartyChat1078.open()]]:[])]){const b=document.createElement('button');b.textContent=label;b.onclick=()=>{closeMore();fn()};tools.append(b)}body.append(tools);showMore();
+ const tools=document.createElement('div');tools.className='phoneMoreButtons1074';
+ const entries=[['Inventory',()=>openInventoryScreen('inventory')]];
+ if(window.ascPartyStashUI1061?.available?.())entries.push(['Party Stash',()=>window.ascPartyStashUI1061.open()]);
+ if(window.ascMasterworksRemembranceUI1061?.available?.())entries.push(['Hall of Remembrance',()=>window.ascMasterworksRemembranceUI1061.open()]);
+ entries.push(['Hero abilities',()=>window.ascMobile3361?.openDrawer?.('hero')],['Sound Settings',()=>window.ascendanceAudio33617?.showSettings?.()]);
+ if(window.ascPartyChat1078?.available?.())entries.push(['Party Chat',()=>window.ascPartyChat1078.open()]);
+ for(const [label,fn]of entries){const b=document.createElement('button');b.textContent=label;b.onclick=()=>{closeMore();fn()};tools.append(b)}
+ body.append(tools);showMore();
 }
 function showMore(){by('phoneMore1074').classList.remove('hidden');flag(document.body,'ascPhoneSheet1074',true);by('phoneMoreClose1074').focus({preventScroll:true})}
 function closeMore(){by('phoneMore1074')?.classList.add('hidden');flag(document.body,'ascPhoneSheet1074',false);if(moreOpener?.isConnected)moreOpener.focus({preventScroll:true});moreOpener=null}

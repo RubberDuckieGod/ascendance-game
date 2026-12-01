@@ -86,9 +86,14 @@ async function join(page, code, hero) {
 }
 
 async function openStash(page, downtime) {
- if (downtime) await page.getByRole('button', {name: 'Downtime: Shop / Sell / Trade / Craft / Equipment', exact: true}).click();
- else await page.locator('#inventoryBtn').click();
- await page.locator('#invPartyStash1061').click();
+ if (downtime) {
+  await page.getByRole('button', {name: 'Downtime: Shop / Sell / Trade / Craft / Equipment', exact: true}).click();
+  await page.locator('#invTabDowntime').click();
+  await page.locator('#downtimeScreen').getByRole('button', {name: 'Fallen Hero Party Stash', exact: true}).click();
+ } else {
+  await page.locator('#inventoryBtn').click();
+  await page.locator('#invPartyStash1061').click();
+ }
  return page.getByRole('dialog', {name: 'Party Stash'});
 }
 
@@ -122,6 +127,7 @@ test('Party Stash is viewable during an adventure and allocates an actual copy i
   expect(before).toMatchObject({stash: 2, recovered: 2, aldric: 0, rowan: 0});
   const dialog = await openStash(page, false);
   await expect(oreCard(dialog)).toContainText('2 × Iron Ore');
+  await expect(oreCard(dialog)).toContainText('Allocate Party Stash items during Campaign Downtime.');
   await expect(dialog.getByRole('button', {name: 'Allocate to my Hero'})).toHaveCount(0);
 
   await page.evaluate(() => {
@@ -137,6 +143,39 @@ test('Party Stash is viewable during an adventure and allocates an actual copy i
   await expect.poll(() => browserSummary(page)).toEqual({...before, stash: 1, aldric: 1});
   await dialog.getByRole('button', {name: 'Close', exact: true}).click();
   await expect(page.locator('#materialsList')).toContainText('Iron Ore');
+ } finally {await context.close(); await server.close();}
+});
+
+test('Phone Actions opens Party Stash directly and Downtime opens the recovered copy for allocation', async ({browser}) => {
+ test.setTimeout(75000);
+ const server = await isolatedServer();
+ const context = await browser.newContext({viewport: {width: 390, height: 844}, isMobile: true, hasTouch: true});
+ try {
+  const page = await context.newPage();
+  await load(page, server);
+  await fixture(page, true);
+  const before = await browserSummary(page);
+  const more = page.locator('#ascPhone1074 [data-phone-command="more"]');
+  await more.tap();
+  const actions = page.locator('#phoneMore1074');
+  await actions.getByRole('button', {name: 'Party Stash', exact: true}).tap();
+  const dialog = page.getByRole('dialog', {name: 'Party Stash'});
+  await expect(dialog).toBeVisible();
+  await expect(page.locator('#inventoryOverlay')).toBeHidden();
+  await expect(oreCard(dialog)).toContainText('2 × Iron Ore');
+  await dialog.getByRole('button', {name: 'Close'}).tap();
+  await expect(more).toBeFocused();
+
+  await more.tap();
+  await actions.getByRole('button', {name: 'Inventory', exact: true}).tap();
+  await page.locator('#invTabDowntime').tap();
+  const entry = page.locator('#downtimeScreen').getByRole('button', {name: 'Fallen Hero Party Stash', exact: true});
+  await entry.tap();
+  await oreCard(dialog).getByRole('button', {name: 'Allocate to my Hero', exact: true}).tap();
+  await expect(dialog.getByRole('status')).toHaveText('Iron Ore allocated.');
+  await expect.poll(() => browserSummary(page)).toEqual({...before, stash: 1, aldric: 1});
+  await dialog.getByRole('button', {name: 'Close'}).tap();
+  await expect(entry).toBeFocused();
  } finally {await context.close(); await server.close();}
 });
 
