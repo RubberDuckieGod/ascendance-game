@@ -406,6 +406,28 @@ test('Q002 two phones: Wagon movement and Action payment synchronize and the las
  }finally{await room.close()}
 });
 
+test('Solo phone shows a compact blue Hidden badge inside Garruk’s tappable Party tile',async({browser})=>{
+ const {context,page}=await open(browser,{width:390,height:844});
+ try{
+  await page.evaluate(seed,{party:['Garruk'],enemies:[]});await ready(page);
+  await page.evaluate(()=>{addHeroCondition('Garruk','Hidden');render()});
+  const tile=page.locator('[data-phone-hero-owner1081="Garruk"]'),chip=tile.getByRole('button',{name:'Read status: Hidden'});
+  await expect(chip).toBeVisible();
+  const badge=await chip.evaluate(button=>{
+   const tile=button.closest('[data-phone-hero-owner1081]'),frame=tile.getBoundingClientRect(),target=button.getBoundingClientRect();
+   const style=getComputedStyle(button,'::before');
+   return {inside:target.bottom<frame.bottom,border:getComputedStyle(tile).borderTopWidth,
+    touchHeight:target.height,pillHeight:parseFloat(style.height),color:style.backgroundColor,nested:!!button.parentElement.closest('button')};
+  });
+  expect(badge).toMatchObject({inside:true,border:'1px',color:'rgb(27, 36, 53)',nested:false});
+  expect(badge.touchHeight).toBeGreaterThanOrEqual(44);expect(badge.pillHeight).toBeLessThanOrEqual(26);
+  const before=await page.evaluate(snapshot),rules=page.getByRole('dialog',{name:'Hidden',exact:true});
+  await chip.tap();await expect(rules).toContainText('Garruk');
+  await rules.getByRole('button',{name:'Close',exact:true}).tap();await expect(chip).toBeFocused();
+  expect(await page.evaluate(snapshot)).toEqual(before);
+ }finally{await context.close()}
+});
+
 test('Phone status inspection: tap each Hero and Enemy condition for its authored effect, duration and removal without spending AP',async({browser})=>{
  const size={width:390,height:844}, {context,page}=await open(browser,size);
  try{
