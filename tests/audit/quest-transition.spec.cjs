@@ -194,9 +194,12 @@ test('Quest transition: Q024 solo opens with earned district aid and preserves i
 });
 
 test('Quest transition: Q024 room applies earned Royal Seal and district aid once through replay and rejoin',async({browser})=>{
- const connected=await room(browser,2,{fromDisk:true,prepare:prepareVeiledSanctum});
+ const connected=await room(browser,2,{fromDisk:true,orderedJoin:true,prepare:prepareVeiledSanctum});
  const [host,peer]=connected.pages;
  try{
+  const initial=await canonical(host);
+  expect(initial.campaign).toMatchObject({currentQuest:'Q023',c2VeiledSanctumUnlocked:true,c2SavedDistricts:{'Grand Market':true,'Temple Square':true,'Watch Barracks':true}});
+  expect(await host.evaluate(()=>ascendancePartyLobby32759().players.find(player=>player.hero==='Rowan')?.isHost)).toBe(true);
   const expected={...VEILED_SANCTUM_OPENING,wardHp:4,wardHealth:[2,2],lootDeck:['LT001','LT003'],heroes:[{hero:'Rowan',guarded:true,healingPotions:1,minorPotions:1},
    {hero:'Lyra',guarded:true,healingPotions:2,minorPotions:1}]};
   await host.evaluate(()=>{
