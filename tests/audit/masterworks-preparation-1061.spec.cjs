@@ -692,8 +692,16 @@ test('Masterworks solo Reconnaissance previews and applies the reserved swap to 
  test.slow();
  const server=await isolatedServer(),context=await browser.newContext();
  try{
-  const page=await context.newPage();await load(page,server);await reconFixture(page);
+  const page=await context.newPage(),transitionScript='**/quest-transition-runtime-33626.js';
+  // Render the Downtime board before the actual quest controls install.
+  await page.route(transitionScript,route=>route.fulfill({contentType:'application/javascript',body:''}));
+  await load(page,server);await reconFixture(page);
   const panel=reconPanel(page);
+  await expect(panel).toHaveCount(0);
+  await page.unroute(transitionScript);
+  await page.addScriptTag({url:new URL('quest-transition-runtime-33626.js?late-install=1',server.url).href});
+  await page.waitForFunction(()=>window.ascQuestTransition33626?.ready()&&window.ascQuestCinematics1059);
+  await expect(panel.getByRole('button',{name:'Inspect Q003'})).toBeVisible();
   await panel.getByRole('button',{name:'Inspect Q003'}).click();
   await expect(panel).toContainText('Private preview for Q003');
   const offer=await page.evaluate(()=>g.campaign[ascMasterworksRecon1061.key]);

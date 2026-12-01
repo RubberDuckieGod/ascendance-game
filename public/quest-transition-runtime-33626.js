@@ -414,6 +414,8 @@
    }
    return receiveBefore.apply(this,arguments);
   };
+  // The board may have rendered while the other phase runtimes initialized.
+  reconUi();
  }
  window.ascQuestTransition33626={build:'atomic-next-quest-33626',ready:()=>installed,pending:()=>pending?{id:pending.id,quest:pending.quest,fromQuest:pending.fromQuest,attempts:pending.attempts}:null,result:()=>clone(lastResult),suppressesWire:type=>preparing||applying||!!(pending||recoveryError)&&mutating.has(type)};
  function loadCinematics1059(){
