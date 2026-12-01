@@ -11,8 +11,9 @@ const research=()=>window.ascMasterworksResearch1061;
 const salvage=()=>window.ascMasterworksSalvage1061;
 const forge=()=>window.ascMasterworksForge1061;
 const preparationEnabled=()=>window.ascMasterworksDowntimeCapability1061?.enabled(G())===true&&!!preparation()&&!!research();
+const villageServicesEnabled=()=>window.ascMasterworksDowntimeCapability1061?.enabled(G())===true&&!!preparation()?.villageServiceState;
 const preparationNames={DT01:'Reconnaissance',DT04:'Blueprint Research',DT05:'Gathering',DT09:'Salvaging'};
-const scopedOperations=['PREPARATION','EPITAPH','STASH_ALLOCATE','MASTERWORKS_INSTALL','MASTERWORKS_STRIP'];
+const scopedOperations=['PREPARATION','EPITAPH','STASH_ALLOCATE','VILLAGE_SERVICES','MASTERWORKS_INSTALL','MASTERWORKS_STRIP'];
 const clone=value=>JSON.parse(JSON.stringify(value));
 // mpMode defaults to 'remote' even in a new solo adventure. A room is the
 // session discriminator: explicit disconnect clears it, unexpected socket close
@@ -66,6 +67,10 @@ function announce(hero,type,profession,result={}){
   const message=`Salvaged ${result.itemName||result.itemId}. Recovered ${result.quantity} × ${result.materialName||result.materialId}.`;
   if(typeof log==='function')log(`DOWNTIME: ${hero} ${message}`);
   notice('Item salvaged',message);
+ }else if(type==='StonebrookRecovery'){
+  const removed=result.removedConditions||[];
+  const message=result.service==='recover'?(`Recovered ${result.healed} Health.`+(removed.length?` Removed ${removed.join(', ')}.`:'')):`Removed ${removed.join(', ')}.`;
+  notice('Stonebrook Village Services',message);
  }else if(type==='Craft'){
   if(typeof log==='function')log(`DOWNTIME: ${hero} chooses Craft. Downtime crafting is enabled for this Hero.`);
   notice(`${name(hero)} chose Craft`,'Crafting is enabled for this Downtime. Profession progress still comes only from successful crafts.');
@@ -124,11 +129,11 @@ function reconcileTimedOut(state,confirmed=false,receipts={}){
  if(!state)return;
  for(const entry of [...requests.values()]){
   if(!entry.timedOut)continue;
-  if(['CRAFT_RECIPE','EPITAPH','STASH_ALLOCATE','MASTERWORKS_INSTALL','MASTERWORKS_STRIP'].includes(entry.op)){
+  if(entry.op==='CRAFT_RECIPE'||(entry.op!=='PREPARATION'&&scopedOperations.includes(entry.op))){
    const result=receipts[entry.id]?.result;
    if(result)finish(entry,result);
    else if(confirmed){
-    const messages={CRAFT_RECIPE:'No craft was committed. Try crafting again.',EPITAPH:'No epitaph edit was committed. Try again.',STASH_ALLOCATE:'No Stash transfer was committed. Try again.',MASTERWORKS_INSTALL:'No enhancement was installed. Confirm the recipe again.',MASTERWORKS_STRIP:'The enhancement was not removed. Confirm the item again.'};
+    const messages={CRAFT_RECIPE:'No craft was committed. Try crafting again.',EPITAPH:'No epitaph edit was committed. Try again.',STASH_ALLOCATE:'No Stash transfer was committed. Try again.',VILLAGE_SERVICES:'The room did not confirm Village Services. Try again.',MASTERWORKS_INSTALL:'No enhancement was installed. Confirm the recipe again.',MASTERWORKS_STRIP:'The enhancement was not removed. Confirm the item again.'};
     finish(entry,{error:messages[entry.op]});
    }
    continue;
@@ -216,6 +221,22 @@ async function requestStashAllocation(hero,{token,stashId,quantity}={}){
  if(token!==preparation().token(game))return fail('This Downtime has changed. Refresh the Party Stash.');
  return request(hero,'STASH','',{op:'STASH_ALLOCATE',token,stashId,quantity});
 }
+function useVillageService(hero,service){
+ resetRoom();
+ const game=G();
+ if(!villageServicesEnabled()||typeof mpCanControl==='function'&&!mpCanControl(hero))return fail('Choose Village Services for your own Hero.');
+ if([...requests.values()].some(entry=>entry.hero===hero))return {pending:true};
+ const choice={token:preparation().token(game),service};
+ if(remoteMode()){
+  if(!connected())return fail('Reconnect to the party before using Village Services.');
+  return request(hero,'StonebrookRecovery','',{op:'VILLAGE_SERVICES',...choice});
+ }
+ const result=preparation().useVillageService(game,hero,choice);
+ if(result.error)return fail(result.error);
+ announce(hero,'StonebrookRecovery','',result);redraw();
+ if(typeof mpScheduleState==='function')mpScheduleState();
+ return result;
+}
 async function craft(recipeId){
  resetRoom();
  const hero=typeof inventoryHero==='function'?inventoryHero():controlledHero();
@@ -271,8 +292,10 @@ function activityButton(group,label,disabled,action){
 }
 function renderGathering(container,hero,selection,disabled){
  const group=preparationGroup('Gathering');container.append(group);
- const sources=preparation().gatherOptions(G(),hero);
- if(!sources.length){activityMessage(group,preparation().validatePreparation(G(),hero,'DT05')||'No accessible source has materials available.');return}
+ const {options:sources,notices,error}=preparation().gatheringAvailability(G(),hero);
+ if(error)activityMessage(group,error);
+ for(const notice of notices)activityMessage(group,notice);
+ if(!sources.length)return;
 
  const material=selectControl(group,'Material and source',disabled),quantity=selectControl(group,'Quantity',disabled);
  const options=new Map();
@@ -303,21 +326,15 @@ function renderGathering(container,hero,selection,disabled){
 }
 function renderResearch(container,hero,selection,disabled){
  const group=preparationGroup('Blueprint Research');container.append(group);
- const offers=research().available(G(),hero);
- if(!offers.length){
-  const error=preparation().validatePreparation(G(),hero,'DT04');
-  const lore=window.ascPartyResources1058?.balances(G()).lore||0;
-  activityMessage(group,error||(lore<1?'Blueprint Research requires 1 Lore.':'No new blueprint is available at the current hub.'));
-  return;
- }
+ const {offers,error}=research().availability(G(),hero);
+ if(error){activityMessage(group,error);return}
  const blueprint=selectControl(group,'Blueprint',disabled);
  for(const offer of offers)option(blueprint,offer.id,`${offer.name} · ${offer.profession} Tier ${offer.tier}`);
  if(offers.some(offer=>offer.id===selection.blueprint))blueprint.value=selection.blueprint;
  blueprint.onchange=()=>{selection.blueprint=blueprint.value};
  activityButton(group,'Research blueprint · 1 Lore',disabled,()=>prepare(hero,'DT04',{token:selection.token,blueprintId:blueprint.value}));
 }
-const salvageSources={inventory:'Inventory',stash:'Party Stash',equipped:'Equipped',quest:'Party Quest Items',
- masterworks:'Masterworks',mounted:'Installed Masterworks'};
+const salvageSources={inventory:'Inventory',stash:'Party Stash',equipped:'Equipped'};
 const salvageYield=row=>row.materialName?`${row.quantity} × ${row.materialName}`:'';
 function salvageSelectionKey(row){
  if(typeof row.selectionKey==='string')return row.selectionKey;
@@ -342,7 +359,7 @@ function renderSalvaging(container,hero,selection,disabled){
  const resources=remoteMode()?window.ascendance3312?.():null;
  const {error,options,unavailable}=rules.availability(G(),hero,{resourceSequence:resources?.resourceSeq});
  if(error){activityMessage(group,error);return}
- activityMessage(group,'Exchange one item for the material shown. Equipped gear must be unequipped first.');
+ activityMessage(group,'Exchange one listed ordinary Equipment copy for the material shown. Unequip eligible gear first.');
  const waiting=inventoryPending(resources);
  if(waiting)activityMessage(group,'Finishing inventory changes…');
  if(!options.length&&!unavailable.length){activityMessage(group,'No items are available to salvage.');return}
@@ -370,11 +387,6 @@ function renderSalvaging(container,hero,selection,disabled){
  const button=activityButton(group,'Salvage item',true,()=>{
   const row=options.find(candidate=>candidate.itemRef===item.value);
   if(!row)return;
-  if(row.source==='mounted'){
-   if(!confirm(`Salvage the installed ${row.itemName}? Only the enhancement is consumed. Its base equipment stays intact. Recover ${salvageYield(row)}.`))return;
-  }else if(row.requiresConfirmation){
-   if(!confirm(`Permanently salvage ${row.itemName}? Recover ${salvageYield(row)}.`))return;
-  }
   return prepare(hero,'DT09',{token:selection.token,itemRef:row.itemRef});
  });
  button.dataset.salvageControl='submit';
@@ -416,6 +428,16 @@ function renderSalvaging(container,hero,selection,disabled){
   button.disabled=item.disabled||!item.value;
  };
  refresh();
+}
+function renderVillageServices(card,hero,allowed,disabled){
+ card.querySelector?.('[data-village-services1061]')?.remove();
+ if(!villageServicesEnabled()||!allowed)return;
+ const view=preparation().villageServiceState(G(),hero);
+ if(!view.atVillage)return;
+ const group=preparationGroup('Stonebrook Village Services');
+ group.dataset.villageServices1061='1';card.append(group);
+ activityButton(group,'Recover Health',disabled||!view.missingHealth,()=>useVillageService(hero,'recover'));
+ activityButton(group,'Remove Conditions',disabled||!view.conditions.length,()=>useVillageService(hero,'cleanse'));
 }
 function renderPreparation(card,hero,allowed,disabled){
  const previous=card.querySelector?.('[data-masterworks-preparation]'),focused=document.activeElement;
@@ -499,6 +521,7 @@ function renderPending(){
   const allowed=typeof mpCanControl!=='function'||mpCanControl(hero);
   const disabled=!allowed||!!entry||(remoteMode()&&!connected());
   for(const button of card.querySelectorAll('button'))button.disabled=disabled;
+  renderVillageServices(card,hero,allowed,disabled);
   renderPreparation(card,hero,allowed,disabled);
   renderForge(card,hero,allowed,disabled);
   if(entry){
@@ -524,6 +547,7 @@ function install(){
     else if(entry.op==='PREPARATION')finish(entry,preparationResult(packet.downtime,entry)||{error:'Reconnect to confirm the preparation result.'});
     else if(entry.op==='EPITAPH')finish(entry,{error:'Reconnect to confirm the epitaph edit.'});
     else if(entry.op==='STASH_ALLOCATE')finish(entry,{error:'Reconnect to confirm the Stash transfer.'});
+    else if(entry.op==='VILLAGE_SERVICES')finish(entry,{error:'Reconnect to confirm Village Services.'});
     else if(entry.op==='CRAFT_RECIPE')finish(entry,{error:'Reconnect to confirm the crafting result.'});
     else if(['MASTERWORKS_INSTALL','MASTERWORKS_STRIP'].includes(entry.op))finish(entry,{error:'Reconnect to confirm the enhancement.'});
     else finish(entry,{activity:packet.downtime?.activities?.[entry.hero]});

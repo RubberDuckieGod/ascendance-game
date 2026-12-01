@@ -6,8 +6,8 @@
  const snapshots=new Set(['STATE','ROOM_STATE','STATE_REJECTED','ADVENTURE_START','ADVENTURE_RESUME','HERO_STATE','COMBAT_STATE','RESOURCE_STATE','EXPLORATION_STATE','PHASE_STATE','TURN_STATE','DOWNTIME_STATE','TURN_COMMAND_ACK','TURN_COMMAND_REJECTED','HERO_COMMAND_ACK','HERO_COMMAND_REJECTED','COMBAT_COMMAND_ACK','COMBAT_COMMAND_REJECTED','RESOURCE_COMMAND_ACK','RESOURCE_COMMAND_REJECTED','EXPLORATION_COMMAND_ACK','EXPLORATION_COMMAND_REJECTED','MECHANICS_COMMAND_ACK','MECHANICS_COMMAND_REJECTED','DOWNTIME_COMMAND_ACK','DOWNTIME_COMMAND_REJECTED']);
  let installed=false,preparing=false,applying=false,pending=null,recoveryError=null,retryTimer=null,lastResult=null,lastTransitionEpoch=0;
  let retreatPending=null,failedResolutionDepth=0;
+ let soloQuestAward=null;
  let reconPending=null,reconOffer=null,reconError='',reconScope='',reconDelegate=null;
- const reconQuestRequirements={Q002:['L010','L047'],Q003:['L017']};
  const reconId=()=>globalThis.crypto?.randomUUID?.()||`${Date.now()}-${Math.random()}`;
  const roomMode=()=>typeof mpMode!=='undefined'&&mpMode==='remote'&&!!mpRoom;
  const optedIn=game=>window.ascMasterworksDowntimeCapability1061?.enabled(game)===true;
@@ -126,7 +126,7 @@
  }
  function localReconAuthority(setup,setupId){
   return {setup,setupId,reorderable:true,canPlace(next,tile){
-   if(reconQuestRequirements[next.campaign.currentQuest]?.includes(tile.id))return false;
+   if(window.ascMasterworksRecon1061.fixedLocation(next.campaign.currentQuest,tile.id))return false;
    const original=g;g=next;
    try{return legal(tile,{x:0,y:0}).length>0}finally{g=original}
   }};
@@ -136,10 +136,10 @@
   if(reserved)return reserved.quest===quest?r.preview(g,hero,token):{error:'Reconnaissance is already reserved for a different Quest.'};
   const blocked=view.p.validatePreparation(g,hero,'DT01',token);
   if(blocked)return {error:blocked};
-  if(!Object.hasOwn(reconQuestRequirements,quest)||!view.q.available(g,quest))return {error:'Choose an available Reconnaissance Quest.'};
+  if(!r.quests.includes(quest)||!view.q.available(g,quest))return {error:'Choose an available Reconnaissance Quest.'};
   const setup=prepare(reconDelegate,quest,[quest]).game,setupId=reconId();
   const result=r.inspect(g,hero,{token,quest},localReconAuthority(setup,setupId));
-  if(!result.error)g.campaign[r.key].privateSetup={setupId,tiles:clone(setup.tiles),pool:clone(setup.pool)};
+  if(!result.error)g.campaign[r.key].privateSetup={setupId,...(quest==='Q001'?{}:{tiles:clone(setup.tiles)}),pool:clone(setup.pool)};
   return result;
  }
  function reconReply(request,result){
@@ -176,9 +176,9 @@
   const view=reconAvailability();
   if((view?.scope||'')!==reconScope){reconScope=view?.scope||'';reconPending=null;reconOffer=null;reconError=''}
   if(!view)return;
-  const {p,q,hero,token}=view;
+  const {p,q,r,hero,token}=view;
   const receipt=p.state(g).receipts.find(row=>row.activity==='DT01');
-  const quests=Object.keys(reconQuestRequirements).filter(quest=>q.available(g,quest));
+  const quests=r.quests.filter(quest=>q.available(g,quest));
   if(!quests.length)return;
   const panel=document.createElement('div');panel.dataset.masterworksRecon='1';panel.className='downtimeHero';
   const append=(tag,label)=>{const el=document.createElement(tag);el.textContent=label;panel.appendChild(el);return el};
@@ -213,7 +213,8 @@
   if(!saved)throw new Error('The reserved Quest setup is unavailable.');
   if(!record.order)throw new Error('Confirm the Reconnaissance order before beginning its Quest.');
   const prepared=prepare(delegate,qid,args);
-  prepared.game.tiles=clone(saved.tiles);prepared.game.pool=clone(saved.pool);
+  if(qid!=='Q001')prepared.game.tiles=clone(saved.tiles);
+  prepared.game.pool=clone(saved.pool);
   const result=r.consume(before,prepared.game,localReconAuthority(prepared.game,saved.setupId));
   if(result.error||!result.consumed)throw new Error(result.error||'Could not apply the reserved Reconnaissance.');
   pLoc=null;pSearch=null;pEnc=null;skipLoc=[];skipSearch=[];selected=null;
@@ -321,10 +322,24 @@
    if(!optedIn(g))return resolveBefore.apply(this,arguments);
    if(outcome==='Retreated'&&roomMode())return requestRetreat();
    const previousLength=g.campaign.history?.length||0;
+   const {currentQuest:quest,activeEvent:event,day,instanceId32537:campaignId}=g.campaign;
+   const award=outcome==='Completed'&&!roomMode()?{quest,event,day,campaignId}:null;
+   const previousAward=soloQuestAward;
+   soloQuestAward=award;
    if(outcome==='Failed')failedResolutionDepth++;
    let out;
-   try{out=resolveBefore.apply(this,arguments)}finally{if(outcome==='Failed')failedResolutionDepth--}
-   if((g?.campaign?.history?.length||0)===previousLength+1)settleLocalDeaths();
+   try{out=resolveBefore.apply(this,arguments)}finally{
+    soloQuestAward=previousAward;
+    if(outcome==='Failed')failedResolutionDepth--;
+   }
+   const history=g?.campaign?.history;
+   if(history?.length===previousLength+1){
+    const entry=history[previousLength];
+    if(award?.heroInstances&&entry?.outcome==='Completed'&&entry.quest===quest&&entry.event===event&&entry.day===day&&g.campaign.instanceId32537===campaignId){
+     window.ascPartyStash1061?.recordSoloCompletion?.(g,entry,award.heroInstances);
+    }
+    settleLocalDeaths();
+   }
    return out;
   };
   window.proceedAfterQuest32920=function(){
@@ -418,7 +433,13 @@
    return receiveBefore.apply(this,arguments);
   };
  }
- window.ascQuestTransition33626={build:'atomic-next-quest-33626',ready:()=>installed,pending:()=>pending?{id:pending.id,quest:pending.quest,fromQuest:pending.fromQuest,attempts:pending.attempts}:null,result:()=>clone(lastResult),suppressesWire:type=>preparing||applying||!!(pending||recoveryError)&&mutating.has(type)};
+ window.ascQuestTransition33626={build:'atomic-next-quest-33626',ready:()=>installed,pending:()=>pending?{id:pending.id,quest:pending.quest,fromQuest:pending.fromQuest,attempts:pending.attempts}:null,result:()=>clone(lastResult),suppressesWire:type=>preparing||applying||!!(pending||recoveryError)&&mutating.has(type),
+  captureQuestXP(quest,heroes){
+   if(soloQuestAward?.quest===quest&&soloQuestAward.campaignId===g.campaign.instanceId32537){
+    soloQuestAward.heroInstances=window.ascPartyStash1061?.participatingInstances?.(g,heroes);
+   }
+  }
+ };
  function loadCinematics1059(){
   if(!installed){setTimeout(loadCinematics1059,50);return}
   if(document.getElementById('questCinematicsScript1059'))return;

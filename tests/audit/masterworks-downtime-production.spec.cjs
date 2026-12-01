@@ -249,6 +249,66 @@ for(const mode of ['solo','remote'])test(`New Game includes Masterworks Downtime
  }finally{await context.close();await server.close()}
 });
 
+async function chooseNewScenario(page,quest){
+ await page.locator('#playerName32714').fill('Downtime Source Test');
+ await page.getByRole('button',{name:'Enter Ascendance'}).click();
+ await page.getByRole('button',{name:/New Game Begin a new campaign/i}).click();
+ await page.locator('#lobbyScenario').selectOption(quest);
+ await page.locator('#questNarrativeClose3341').click();
+ await page.locator('.heroSetupBar3299 .heroStart3299').click();
+ await page.waitForFunction(quest=>g.campaign.currentQuest===quest&&ascMasterworksDowntimeCapability1061.enabled(g),quest);
+}
+
+for(const [quest,hub,blockedBlueprint,blueprint] of [
+ ['Q025','L088','BP-XR004','BP-XR001'],['Q037','L125','BP-XR001','BP-XR004'],
+])test(`Blueprint Research uses ${hub} after the normal ${quest} Retreat in solo and rooms`,async({browser})=>{
+ test.slow();
+ const server=await isolatedServer(),context=await browser.newContext();
+ try{
+  const solo=await context.newPage();await load(solo,server);await chooseNewScenario(solo,quest);
+  solo.on('dialog',dialog=>dialog.accept());
+  await solo.locator('#campaignRetreatTop').click();
+  await solo.waitForFunction(quest=>g.campaign.downtime===true&&g.campaign.lastQuestOutcome.quest===quest&&
+   g.campaign.lastQuestOutcome.outcome==='Retreated',quest);
+  if(hub==='L125'){
+   const firstVisit=solo.locator('#firstVisitDialog1061');
+   await expect(firstVisit).toContainText('Route Sketches');
+   await firstVisit.getByRole('button',{name:'Decline this feature',exact:true}).click();
+   await expect(firstVisit).toHaveCount(0);
+  }
+  await openActivities(solo);
+  const soloCard=activityCard(solo,'Aldric');
+  await expect(soloCard).toContainText('Blueprint Research requires 1 Lore.');
+  await solo.locator('#inventoryOverlay').getByRole('button',{name:'Close',exact:true}).click();
+  const save=await solo.evaluate(()=>{
+   g.partyLore1058=1;render();
+   const state=serializableGameState();
+   state.adventureStarted32723=true;state.game.adventureStarted32723=true;
+   return state;
+  });
+  expect(save.game.tiles['0,0'].id).toBe(hub);
+  expect(save.game.campaign.serviceAccess).toBeUndefined();
+  const loreBefore={day:save.game.campaign.day,gold:save.game.gold,xp:save.game.xp};
+  const learned=page=>page.evaluate(()=>({day:g.campaign.day,gold:g.gold,xp:g.xp,
+   balance:ascPartyResources1058.balances(g).lore,known:g.campaign.knownBlueprints}));
+  const room=`MWRESEARCH${quest}${Date.now()}`,file=path.join(server.dir,room+'.json');
+  fs.writeFileSync(file,JSON.stringify({room,state:save}));
+  const remote=await context.newPage();await load(remote,server);await join(remote,room,'Aldric');await openActivities(remote);
+  await openActivities(solo);
+  for(const page of [solo,remote]){
+   const card=activityCard(page,'Aldric'),picker=card.getByLabel('Blueprint');
+   await expect(picker.locator(`option[value="${blockedBlueprint}"]`)).toHaveCount(0);
+   await picker.selectOption(blueprint);
+   await card.getByRole('button',{name:'Research blueprint · 1 Lore',exact:true}).click();
+   await expect(card).toContainText('Preparation completed: Blueprint Research.');
+   expect(await learned(page)).toEqual({...loreBefore,balance:0,known:[blueprint]});
+  }
+  const persisted=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+  expect(persisted.campaign.knownBlueprints).toEqual([blueprint]);
+  expect(persisted.partyLore1058).toBe(0);
+ }finally{await context.close();await server.close()}
+});
+
 test('Existing unmarked rooms retain ordinary Downtime when opened with the new controls',async({browser})=>{
  const server=await isolatedServer(),context=await browser.newContext();
  try{
@@ -270,6 +330,82 @@ test('Existing unmarked rooms retain ordinary Downtime when opened with the new 
   const restored=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
   expect(restored.gold).toBe(priorGold+25);
   expect(restored.campaign.masterworksDowntime1061).toBeUndefined();
+ }finally{await context.close();await server.close()}
+});
+
+for(const mode of ['solo','room']){
+ test(`Stonebrook Village Services heal and cleanse in ${mode} Downtime after a preparation is spent`,async({browser})=>{
+  const server=await isolatedServer(),context=await browser.newContext(),peerContext=mode==='room'?await browser.newContext():null;
+  try{
+   const owner=await context.newPage(),peer=await peerContext?.newPage();
+   await load(owner,server);
+   if(peer)await load(peer,server);
+   const saved=await owner.evaluate(()=>{
+    init('Q003',['Aldric','Lyra']);
+    g.campaign.instanceId32537='stonebrook-village-services';
+    if(!ascMasterworksDowntimeCapability1061.activateFresh(g))throw Error('Fresh campaign was not activated.');
+    const outcome={quest:'Q003',event:'WE001',day:1,outcome:'Completed'};
+    Object.assign(g.campaign,{downtime:true,day:2,questStatus:{Q003:'Completed'},history:[outcome],lastQuestOutcome:outcome,
+     afterQuestExplore32920:{active:false},afterQuestExploreDismissed32920:{Q003:true}});
+    g.hero={x:0,y:0};g.lyra.x=0;g.lyra.y=0;g.tiles['0,0'].enemies=[];
+    g.hp=3;g.maxHp=12;g.actions=2;g.conditions=['Poisoned','Withered','Inspired'];g.inspired=true;g.noHealUntilTurnEnd=true;
+    g.lyra.hp=2;g.gold=49;g.inventory.Aldric=[{key:'loot:LT012',kind:'loot',id:'LT012',qty:1}];
+    const prep=ascMasterworksDowntime1061;
+    prep.recordPreparation(g,'Aldric','DT05',prep.token(g),{sourceId:'GS01',materialId:'LT055',quantity:1});
+    lobbyClose();render();
+    const state=serializableGameState();state.adventureStarted32723=true;state.game.adventureStarted32723=true;return state;
+   });
+   if(peer){
+    const room=`MWVILLAGE${Date.now()}`;
+    fs.writeFileSync(path.join(server.dir,room+'.json'),JSON.stringify({room,state:saved}));
+    await join(owner,room,'Aldric');await join(peer,room,'Lyra');
+   }
+   await owner.waitForFunction(()=>window.ascMechanics33621?.render);
+   await expect(owner.getByRole('button',{name:'Rest · 2 Actions',exact:true})).toHaveCount(0);
+   await openActivities(owner);
+   const card=activityCard(owner,'Aldric');
+   const services=card.getByRole('group',{name:'Stonebrook Village Services'});
+   await expect(card).toContainText('Preparation completed: Gathering.');
+   const recover=services.getByRole('button',{name:'Recover Health',exact:true});
+   const cleanse=services.getByRole('button',{name:'Remove Conditions',exact:true});
+   const actions=await owner.evaluate(()=>g.actions);
+   await cleanse.click();
+   await expect(cleanse).toBeDisabled();
+   await recover.click();
+   await expect(recover).toBeDisabled();
+   const state=page=>page.evaluate(()=>({health:g.hp,conditions:g.conditions,peerHealth:g.lyra.hp,gold:g.gold,day:g.campaign.day,
+    ration:g.inventory.Aldric.find(item=>item.id==='LT012')?.qty,actions:g.actions,receipts:ascMasterworksDowntime1061.state(g).receipts}));
+   const expected={health:12,conditions:[],peerHealth:2,gold:49,day:2,ration:1,actions,receipts:saved.game.campaign.masterworksPreparation1061.receipts};
+   await expect.poll(()=>state(owner)).toEqual(expected);
+   if(peer)await expect.poll(()=>state(peer)).toEqual(expected);
+  }finally{await context.close();await peerContext?.close();await server.close()}
+ });
+}
+
+test('Leviathan Chainworks Gathering becomes a visible choice after the Q057 Chain Anchors are cleared',async({browser})=>{
+ test.slow();
+ const server=await isolatedServer(),context=await browser.newContext();
+ try{
+  const page=await context.newPage();await load(page,server);await chooseNewScenario(page,'Q057');
+  const start=await page.evaluate(()=>({tiles:g.tiles['0,0'].id,anchors:Object.values(g.campaign.c56Quest.objectives).length,
+   access:g.campaign.serviceAccess}));
+  expect(start).toEqual({tiles:'L189',anchors:3,access:undefined});
+  await page.evaluate(()=>{
+   for(const objective of Object.values(g.campaign.c56Quest.objectives))objective.hp=0;
+   g.lootDeck=['LT039','LT031','LT039'];
+   resolveQuestAttempt('Completed');
+  });
+  await page.getByRole('button',{name:/Proceed to Downtime/i}).click();
+  const baseline=await page.evaluate(()=>({gold:g.gold,day:g.campaign.day,xp:g.xp}));
+  await openActivities(page);
+  const card=activityCard(page,'Aldric');
+  await card.getByLabel('Material and source').selectOption('GS10:LT039');
+  await expect(card.getByLabel('Quantity').locator('option')).toHaveCount(1);
+  await card.getByRole('button',{name:'Gather 1 × Steel Ingot',exact:true}).click();
+  await expect(card).toContainText('Preparation completed: Gathering.');
+  expect(await page.evaluate(()=>({gold:g.gold,day:g.campaign.day,xp:g.xp,
+   stock:g.lootDeck,receipt:ascMasterworksDowntime1061.state(g).receipts[0].details}))).toEqual({...baseline,
+   stock:['LT031','LT039'],receipt:{sourceId:'GS10',materialId:'LT039',quantity:1}});
  }finally{await context.close();await server.close()}
 });
 
@@ -459,7 +595,7 @@ test('A carried weapon can be salvaged after a real Unequip and a peer inventory
   await join(owner,room,'Aldric');await join(peer,room,'Lyra');
   await Promise.all([openActivities(owner),openActivities(peer)]);
   const card=activityCard(owner,'Aldric'),picker=card.getByLabel('Item to salvage');
-  await expect(card).toContainText('Equipped gear must be unequipped first.');
+  await expect(card).toContainText('Unequip eligible gear first.');
   const unequip=async page=>{
    await page.locator('#invTabInventory').click();
    await page.locator('#equippedList .invCard').filter({hasText:/^Weapon:/}).getByRole('button',{name:'Unequip',exact:true}).click();
@@ -499,38 +635,42 @@ test('A carried weapon can be salvaged after a real Unequip and a peer inventory
  }finally{await Promise.allSettled(contexts.map(context=>context.close()));await server.close()}
 });
 
-test('Salvaging filters mixed Inventory and Stash choices and exchanges one carried consumable',async({browser})=>{
+test('Salvaging filters eligible Equipment, including a newly listed accessory, and excludes consumables',async({browser})=>{
  const server=await isolatedServer(),context=await browser.newContext();
  try{
   const page=await context.newPage();await load(page,server);await salvageFixture(page,true);
   await page.evaluate(()=>{
    g.inventory.Aldric.push({key:'loot:LT002',kind:'loot',id:'LT002',qty:2});
-   g.lootDeck.push('LT056');
+   g.inventory.Aldric.push({key:'equipment:EQ097',kind:'equipment',id:'EQ097',qty:1});
+   g.equipmentDecks.Common=g.equipmentDecks.Common.filter(id=>id!=='EQ097');
+   g.lootDeck.push('LT055');
    render();
   });
   await openActivities(page);
   const card=activityCard(page,'Aldric'),picker=card.getByLabel('Item to salvage');
-  await expect(picker).toContainText('Healing Potion · Inventory → 1 × Kingsroot');
+  await expect(picker).not.toContainText('Healing Potion');
   await expect(picker).toContainText('Steel Longsword · Party Stash → 1 × Steel Ingot');
-  await card.getByLabel('Item source').selectOption('inventory');
   await card.getByRole('searchbox',{name:'Find salvage item'}).fill('consumable');
-  const label='Healing Potion · Inventory → 1 × Kingsroot';
+  await expect(picker.locator('option')).toHaveText(['Choose an item']);
+  await expect(card.getByRole('button',{name:'Salvage item',exact:true})).toBeDisabled();
+  await card.getByLabel('Item source').selectOption('inventory');
+  await card.getByRole('searchbox',{name:'Find salvage item'}).fill('Accessory Moonleaf');
+  const label='Amulet of Vigor · Inventory → 1 × Moonleaf';
   await expect(picker.locator('option')).toHaveText(['Choose an item',label]);
   await picker.selectOption({label});
-  const stashBefore=await page.evaluate(()=>g.campaign.partyStash1061);
   await card.getByRole('button',{name:'Salvage item',exact:true}).click();
   await expect(card).toContainText('Preparation completed: Salvaging.');
   expect(await page.evaluate(()=>({
    healing:g.inventory.Aldric.find(row=>row.id==='LT002')?.qty,
-   kingsroot:g.inventory.Aldric.find(row=>row.id==='LT056')?.qty,
-   returned:g.lootDeck.filter(id=>id==='LT002').length,
-   supply:g.lootDeck.filter(id=>id==='LT056').length,
-   stash:g.campaign.partyStash1061,
-  }))).toEqual({healing:1,kingsroot:1,returned:1,supply:0,stash:stashBefore});
+   moonleaf:g.inventory.Aldric.find(row=>row.id==='LT055')?.qty,
+   stock:g.lootDeck.filter(id=>id==='LT055').length,
+   returned:g.equipmentDecks.Common.at(-1),
+   remainingStash:g.campaign.partyStash1061.items.length,
+  }))).toEqual({healing:2,moonleaf:1,stock:0,returned:'EQ097',remainingStash:1});
  }finally{await context.close();await server.close()}
 });
 
-test('Salvaging confirms installed Masterworks removal and keeps the base equipment',async({browser})=>{
+test('Salvaging excludes an installed enhancement and the equipped base Equipment',async({browser})=>{
  const server=await isolatedServer(),context=await browser.newContext();
  try{
   const page=await context.newPage();await load(page,server);await preparationFixture(page);
@@ -555,19 +695,14 @@ test('Salvaging confirms installed Masterworks removal and keeps the base equipm
   await openActivities(page);
   const card=activityCard(page,'Aldric'),picker=card.getByLabel('Item to salvage');
   await card.getByRole('searchbox',{name:'Find salvage item'}).fill('XR017');
-  const label='Eternal Steel · Installed Masterworks → 1 × Steel Ingot';
-  await expect(picker.locator('option')).toHaveText(['Choose an item',label]);
-  await picker.selectOption({label});
-  const button=card.getByRole('button',{name:'Salvage item',exact:true});
-  let confirmation;
-  page.once('dialog',dialog=>{confirmation=dialog.message();return dialog.dismiss()});
-  await button.click();
-  expect(confirmation).toContain('Its base equipment stays intact.');
-  expect(await page.evaluate(()=>g.equippedInstances1061.Aldric.Armor.attachment.id)).toBe('XR017');
-  page.once('dialog',dialog=>dialog.accept());
-  await button.click();
-  await expect(card).toContainText('Preparation completed: Salvaging.');
-  expect(await page.evaluate(()=>({gold:g.gold,armor:g.equipped.Aldric.Armor,attached:g.equippedInstances1061?.Aldric?.Armor?.attachment,
-   ingots:g.inventory.Aldric.find(row=>row.id==='LT039')?.qty}))).toEqual({...base,attached:undefined,ingots:1});
+  await expect(picker.locator('option')).toHaveText(['Choose an item']);
+  await expect(card.getByRole('button',{name:'Salvage item',exact:true})).toBeDisabled();
+  await card.getByRole('searchbox',{name:'Find salvage item'}).fill('Chain Shirt');
+  await expect(picker.locator('option')).toHaveText(['Choose an item']);
+  const unavailable=card.getByText('Unavailable items (1)',{exact:true});
+  if(await unavailable.isVisible()&&!(await unavailable.evaluate(node=>node.parentElement.open)))await unavailable.click();
+  await expect(card.getByText(/Chain Shirt.*Attached/)).toBeVisible();
+  expect(await page.evaluate(()=>({gold:g.gold,armor:g.equipped.Aldric.Armor,
+   attached:g.equippedInstances1061.Aldric.Armor.attachment.id,stock:g.lootDeck}))).toEqual({...base,attached:'XR017',stock:['LT039']});
  }finally{await context.close();await server.close()}
 });

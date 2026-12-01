@@ -3076,7 +3076,13 @@ function advanceWorldEvent(reason='normal progression',forced=false){
  log(`WORLD EVENT BEGINS: ${next.id} — ${next.name}. Campaign Day resets to Day 1.`);
  render();
 }
-function awardPartyXp(amount){g.xp=g.xp||{};g.levels=g.levels||{};partyHeroes().filter(h=>!heroDefeated(h)).forEach(h=>{if(!g.levels[h])g.levels[h]=heroLevel(h);g.xp[h]=Number(g.xp[h]||0)+amount});refreshHeroLevels(true)}
+function awardPartyXp(amount,completedQuest){
+ g.xp=g.xp||{};g.levels=g.levels||{};
+ const eligible=partyHeroes().filter(h=>!heroDefeated(h));
+ eligible.forEach(h=>{if(!g.levels[h])g.levels[h]=heroLevel(h);g.xp[h]=Number(g.xp[h]||0)+amount});
+ if(completedQuest)window.ascQuestTransition33626?.captureQuestXP?.(completedQuest,eligible);
+ refreshHeroLevels(true);
+}
 function firstLivingPartyHero(){return partyHeroes().find(h=>!heroDefeated(h))||partyHeroes()[0]||'Aldric'}
 function resolveQuestAttempt(outcome){
  ensureCampaign();if(g.campaign.campaignEnded)return;
@@ -3089,22 +3095,22 @@ function resolveQuestAttempt(outcome){
  if(outcome==='Completed'){
    g.campaign.questStatus[qid]='Completed';
    if(qid==='Q001'&&!g.campaign.q001RewardClaimed){
-     g.campaign.q001RewardClaimed=true;let q=q001State();g.gold=(g.gold||0)+75+(q.rescued===4?15:0);g.reputation=(g.reputation||0)+1;ensureLootState();awardPartyXp(100);
+     g.campaign.q001RewardClaimed=true;let q=q001State();g.gold=(g.gold||0)+75+(q.rescued===4?15:0);g.reputation=(g.reputation||0)+1;ensureLootState();awardPartyXp(100,qid);
      let recipient=firstLivingPartyHero();drawEquipmentReward('Common',recipient);
      log(`Q001 REWARD: each surviving Hero gains 100 XP; party gains 75 Gold and +1 Reputation; ${recipient} draws 1 Common Equipment Card.${q.rescued===4?' All 4 Villagers survived: +15 Gold.':''}`);
    }
    if(qid==='Q002'&&!g.campaign.q002RewardClaimed){
-     g.campaign.q002RewardClaimed=true;g.gold=(g.gold||0)+100;ensureLootState();awardPartyXp(125);let recipient=firstLivingPartyHero();drawEquipmentReward('Common',recipient);recordCampaignEffect('Q002: gain 1 Supply for the next quest.');log(`Q002 REWARD: each surviving Hero gains 125 XP; party gains 100 Gold; ${recipient} draws 1 Equipment Card; gain 1 Supply for the next quest.`);
+     g.campaign.q002RewardClaimed=true;g.gold=(g.gold||0)+100;ensureLootState();awardPartyXp(125,qid);let recipient=firstLivingPartyHero();drawEquipmentReward('Common',recipient);recordCampaignEffect('Q002: gain 1 Supply for the next quest.');log(`Q002 REWARD: each surviving Hero gains 125 XP; party gains 100 Gold; ${recipient} draws 1 Equipment Card; gain 1 Supply for the next quest.`);
      g.partyQuestItems=(g.partyQuestItems||[]).filter(id=>id!=='LT123'&&id!=='LT119');
    }
    if(qid==='Q003'&&!g.campaign.q003RewardClaimed){
      g.campaign.q003RewardClaimed=true;g.gold=(g.gold||0)+50;g.reputation=(g.reputation||0)+1;
-     ensureLootState();awardPartyXp(75);
+     ensureLootState();awardPartyXp(75,qid);
      recordCampaignEffect('Q003: during WE002 reduce the first Travel Encounter by 1 Goblin Scout.');
      log('Q003 REWARD: each surviving Hero gains 75 XP; party gains 50 Gold and +1 Reputation. WE002 first Travel Encounter is reduced by 1 Goblin Scout.');
    }
  }
- if(outcome==='Completed'&&QUEST_RUNTIME_DATA[qid]&&!g.campaign[`${qid}RewardClaimed`]){g.campaign[`${qid}RewardClaimed`]=true;let rw={Q004:[150,125,'Rare',0],Q005:[175,150,'Rare',0],Q006:[100,75,null,2],Q007:[175,150,'Rare',0],Q008:[200,175,'Epic',0],Q009:[125,100,null,2],Q010:[225,200,'Epic',0],Q011:[250,200,'Epic',0],Q012:[300,0,'LegendaryEach',3]}[qid];if(rw){awardPartyXp(rw[0]);g.gold=(g.gold||0)+rw[1];if(rw[2]==='LegendaryEach')partyHeroes().forEach(h=>drawEquipmentReward('Legendary',h));else if(rw[2])drawEquipmentReward(rw[2],firstLivingPartyHero());g.reputation=(g.reputation||0)+rw[3];log(`${qid} REWARD: each surviving Hero +${rw[0]} XP; party +${rw[1]} Gold${rw[2]?`; draw 1 ${rw[2]} Equipment`:''}${rw[3]?`; +${rw[3]} Reputation`:''}.`)}}
+ if(outcome==='Completed'&&QUEST_RUNTIME_DATA[qid]&&!g.campaign[`${qid}RewardClaimed`]){g.campaign[`${qid}RewardClaimed`]=true;let rw={Q004:[150,125,'Rare',0],Q005:[175,150,'Rare',0],Q006:[100,75,null,2],Q007:[175,150,'Rare',0],Q008:[200,175,'Epic',0],Q009:[125,100,null,2],Q010:[225,200,'Epic',0],Q011:[250,200,'Epic',0],Q012:[300,0,'LegendaryEach',3]}[qid];if(rw){awardPartyXp(rw[0],qid);g.gold=(g.gold||0)+rw[1];if(rw[2]==='LegendaryEach')partyHeroes().forEach(h=>drawEquipmentReward('Legendary',h));else if(rw[2])drawEquipmentReward(rw[2],firstLivingPartyHero());g.reputation=(g.reputation||0)+rw[3];log(`${qid} REWARD: each surviving Hero +${rw[0]} XP; party +${rw[1]} Gold${rw[2]?`; draw 1 ${rw[2]} Equipment`:''}${rw[3]?`; +${rw[3]} Reputation`:''}.`)}}
  else if(outcome==='Failed')g.campaign.questStatus[qid]='Available';
  else g.campaign.questStatus[qid]='Available';
  g.campaign.history.push({event:ev.id,quest:qid,outcome,day:dayUsed,at:new Date().toISOString(),
@@ -9893,4 +9899,6 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
 <script src="enemy-markers-v1074.js?v=1074"></script>
 <script src="enemy-world-v1074.js?v=1074"></script>
 <script src="enemy-runtime-v1074.js?v=1074"></script>
+<script src="battlefield-inspector-rules-1061.js"></script>
+<script src="battlefield-inspector-runtime-1061.js"></script>
 <script src="mobile-v1074.js?v=1074"></script>

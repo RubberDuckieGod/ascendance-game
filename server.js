@@ -1137,6 +1137,9 @@ function typedDowntime1061(op,type,cmd,token){
    return {apply:masterworksRemembrance1061.editEpitaph,choice:{token,receiptKey:cmd.receiptKey,text:cmd.text}};
   case 'STASH_ALLOCATE/STASH':
    return {apply:partyStashAllocation1061.allocate,choice:{token,stashId:cmd.stashId,quantity:cmd.quantity}};
+  case 'VILLAGE_SERVICES/StonebrookRecovery':
+   if(!['recover','cleanse'].includes(cmd.service))return null;
+   return {apply:masterworksPreparation1061.useVillageService,choice:{token,service:cmd.service}};
   case 'MASTERWORKS_INSTALL/MasterworksInstall':
    if(typeof cmd.reference!=='string'||cmd.reference.length>32000||typeof cmd.targetReference!=='string'||cmd.targetReference.length>2500)return null;
    return {apply:masterworksForge1061.playerCraftAndInstall,choice:{token,commandId:cmd.id,recipeId:cmd.recipeId,
@@ -1354,7 +1357,8 @@ function applyReconnaissance1061(before,next){
  const authority=masterworksReconSetup1061.build(before,reserved.quest,privateSetup);
  if(authority.error)return authority;
  if(!masterworksReconSetup1061.samePool(reserved.quest,next.pool.map(tile=>tile.id)))return {error:'The submitted Quest does not use its authored Location Pool.'};
- next.tiles=authority.setup.tiles;
+ if(reserved.quest==='Q001')next.explorationDiscard3304=[];
+ else next.tiles=authority.setup.tiles;
  next.pool=authority.setup.pool;
  return masterworksRecon1061.consume(before,next,authority);
 }
@@ -2062,13 +2066,16 @@ wss.on('connection',ws=>{
    const next=staged?clone3301(r.latestState):r.latestState,game=next.game;
    const options={random:()=>crypto.randomInt(0,0x100000000)/0x100000000,now:()=>new Date().toISOString()};
    let result;
-   if(typed)result=typed.apply(game,hero,typed.choice,{resourceSequence:r.resourceSeq3310});
+   const villageService=op==='VILLAGE_SERVICES';
+   if(villageService)result=withEnemyRules1074(game,()=>typed.apply(game,hero,typed.choice));
+   else if(typed)result=typed.apply(game,hero,typed.choice,{resourceSequence:r.resourceSeq3310});
    else result=op==='CRAFT_RECIPE'?downtime33622.craft(game,hero,recipeId,options):downtime33622.act(game,hero,type,profession,options);
    if(result.error){reject(result.error);return}
    rememberDowntime33622(game,id,{signature,result:clone3301(result)});
    const baseline=staged?{latestState:r.latestState,revision:r.revision,resourceSeq3310:r.resourceSeq3310,
     heroSeq3303:r.heroSeq3303,combatSeq3301:r.combatSeq3301,enemySeq3301:r.enemySeq3301,
     goldLedger1067:r.goldLedger1067,goldContext1067:r.goldContext1067}:null;
+   if(villageService){ensureHeroStore3303(r);r.heroSeq3303++}
    r.resourceSeq3310++;
    next.resourceAuthority3310={version:ROOM_RESOURCE_VERSION_3310,seq:r.resourceSeq3310};game.resourceAuthority3310={...next.resourceAuthority3310};
    r.latestState=next;r.revision=(r.revision||0)+1;
@@ -2076,6 +2083,7 @@ wss.on('connection',ws=>{
     Object.assign(r,baseline);reject('The Downtime choice could not be saved. Try the same choice again.');return;
    }
    debugEvent('DOWNTIME_COMMAND_33622',{room:rn,hero,id,token,op,type,profession,recipeId,gold:g.gold,resourceSeq:r.resourceSeq3310});
+   if(villageService)broadcastHero3303(r,rn,{reason:'village-services',by:hero});
    const packet=downtimePublic33622(r);
    send(ws,{type:'DOWNTIME_COMMAND_ACK',room:rn,from:'SERVER',revision:r.revision,data:{id,result,...packet}});
    for(const peer of r.clients){send(peer,{type:'DOWNTIME_STATE',room:rn,from:'SERVER',revision:r.revision,data:packet});send(peer,{type:'STATE',room:rn,from:'SERVER',revision:r.revision,data:r.latestState})}

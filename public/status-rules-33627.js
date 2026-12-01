@@ -137,7 +137,8 @@ let recoveryInterceptor1074=null;
 function setRecoveryInterceptor1074(fn){recoveryInterceptor1074=typeof fn==='function'?fn:null}
 function recoveryAmount(unit,amount,options={}){
  let value=Math.max(0,Number(amount)||0),capacity=Math.max(0,Number(options.capacity??Infinity));
- if(!value||!capacity||unit?.noHealUntilTurnEnd||options.round!=null&&unit?.noHealUntilRound===options.round)return 0;
+ const turnRestriction=options.outsideQuest!==true&&(unit?.noHealUntilTurnEnd||options.round!=null&&unit?.noHealUntilRound===options.round);
+ if(!value||!capacity||turnRestriction)return 0;
  if(has(unit,'Diseased'))value=Math.max(0,value-1);
  if(has(unit,'Scorched')){value=Math.max(0,value-1);remove(unit,'Scorched')}
  const scope=recoveryScopes.get(unit);if(has(unit,'Withered'))value=Math.min(value,scope?.remaining??1);

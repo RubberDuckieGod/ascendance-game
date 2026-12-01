@@ -7,11 +7,13 @@ const os=require('node:os');
 const path=require('node:path');
 const {spawn}=require('node:child_process');
 const {once}=require('node:events');
+const {createHash}=require('node:crypto');
 const {setTimeout:delay}=require('node:timers/promises');
 const WebSocket=require('ws');
 const recon=require('../public/masterworks-recon-1061.js');
 const prep=require('../public/masterworks-downtime-rules-1061.js');
 const setup=require('../server/masterworks-recon-setup-1061.js');
+const authored=require('../server/masterworks-recon-locations-1061.json');
 
 const room='RECON-VERIFIED-SETUP';
 const epoch=2;
@@ -59,6 +61,43 @@ async function connect(port,hero,token){
  const joined=await wait(send('JOIN',{rejoinToken3321:token}),packet=>['REJOIN_CREDENTIAL','JOIN_DENIED'].includes(packet.type));
  return {socket,packets,send,wait,state,command,joined,token:joined.data.token};
 }
+
+test('persisted Q002 and Q003 Reconnaissance setup signatures remain compatible',()=>{
+ const signatures={
+  Q002:'842768d2057323400b87f92aaaed8ed37bd74c507c94eb6ff5b36f815a9ae2b6',
+  Q003:'535c68ee89fc9aee597641c57af894090c4a6090380f00ff1d0a0ff250348481',
+ };
+ for(const [quest,signature] of Object.entries(signatures)){
+  const game=fixture(),id='legacy-signature';
+  game.campaign.instanceId32537=id;game.campaign.masterworksDowntimeAuthority1061=id;
+  const token=prep.token(game),saved={setupId:'old-save',poolIds:authored.poolIds[quest]};
+  const offer=recon.inspect(game,'Aldric',{token,quest},setup.build(game,quest,saved));
+  assert.equal(offer.error,undefined);
+  assert.equal(createHash('sha256').update(game.campaign[recon.key].signature).digest('hex'),signature);
+  assert.equal(recon.choose(game,'Aldric',{token,order:'keep'}).error,undefined);
+  const restored=structuredClone(game),authority=setup.build(restored,quest,saved);
+  assert.deepEqual(recon.consume(restored,authority.setup,authority),{consumed:true,quest});
+ }
+});
+
+test('Q001 Reconnaissance leaves a topmost Lookout fixed and opening Enemy instances intact',()=>{
+ const game=fixture(),retry={quest:'Q001',day:1,outcome:'Failed'};
+ Object.assign(game.campaign,{questStatus:{Q001:'Available'},history:[retry],lastQuestOutcome:retry});
+ game.explorationDiscard3304=[authored.locations.L001];
+ const token=prep.token(game),quest='Q001';
+ const saved={setupId:'retry',poolIds:['L006',...authored.poolIds.Q001.filter(id=>id!=='L006')]};
+ const authority=setup.build(game,quest,saved);
+ assert.deepEqual(recon.inspect(game,'Aldric',{token,quest},authority).tiles.map(tile=>tile.id),['L001','L003']);
+ assert.equal(recon.choose(game,'Aldric',{token,order:'swap'}).error,undefined);
+ const next=authority.setup,enemies=[{type:'Raider',hp:6},{type:'Archer',hp:5}];
+ next.tiles['0,0'].enemies=enemies;
+ const stale=structuredClone(next);stale.tiles['0,0'].name='Unexpected board';
+ assert.match(recon.consume(game,stale,authority).error,/reserved Quest setup/);
+ assert.deepEqual(recon.consume(game,next,authority),{consumed:true,quest});
+ assert.deepEqual(next.pool.slice(0,3).map(tile=>tile.id),['L006','L003','L001']);
+ assert.equal(next.tiles['0,0'].enemies,enemies);
+ assert.deepEqual(next.explorationDiscard3304,[]);
+});
 
 test('room Reconnaissance reserves authored Locations privately and applies one exact confirmed swap', {timeout:20000}, async()=>{
  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'ascendance-recon-'));

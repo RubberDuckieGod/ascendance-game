@@ -142,7 +142,7 @@ function renderControls(){
  const attack=document.querySelector('#attack');if(!attack||!G())return;let panel=document.querySelector('#mechanicsActions33621');if(!panel){panel=document.createElement('div');panel.id='mechanicsActions33621';panel.className='mechanicsActions';attack.parentElement.appendChild(panel)}panel.replaceChildren();
  const h=controlledHero(),add=(label,fn,allowPending=false)=>{const b=document.createElement('button');b.textContent=label;b.disabled=!canAct(h)||(!allowPending&&!!(pLoc||pSearch||pEnc))||!!(S(h).rapidPendingId&&label!=='Finish Rapid Fire');b.onclick=()=>Promise.resolve(fn()).catch(e=>fail(e.message));panel.appendChild(b)};
  if(heroHasCondition(h,'Knocked Down'))add('Stand · 1 Action',()=>command('STAND',{},h));
- add('Rest · 2 Actions',()=>window.restHero33621(h));
+ if(!G().campaign?.downtime||!window.ascMasterworksDowntimeCapability1061?.enabled(G()))add('Rest · 2 Actions',()=>window.restHero33621(h));
  if(h==='Mordren'){const q=boneOptions1059(h),b=document.createElement('button');b.id='commandBoneServant1059';b.textContent='Command Bone Servant · 1 Action';b.disabled=!!q.error;b.title=q.error||'Once per Round: one Servant within 2 connections moves or deals 1 direct damage.';b.onclick=()=>Promise.resolve(commandBone1059()).catch(e=>fail(e.message));panel.appendChild(b);}
  if(R.restriction(R.tile(g,h)))add('Unlock · 1 Action',()=>command('UNLOCK'));
  if(R.tile(g,h)?.interaction&&!R.tile(g,h).interactionResolved33621&&!R.restriction(R.tile(g,h)))add('Interact · 1 Action',()=>command('INTERACT'));

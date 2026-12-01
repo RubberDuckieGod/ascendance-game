@@ -97,7 +97,9 @@ function closeMore(){by('phoneMore1074')?.classList.add('hidden');flag(document.
 function openLocation(){
  const h=viewedHero||player(),t=game()?.tiles?.[tileKey(point(h))];if(!t)return;moreOpener=document.activeElement;text(by('phoneMoreTitle1074'),t.name||'Location');
  const rules=[['Terrain',t.terrain||t.type||'—'],['Special rules',t.special||'None.'],['First reveal',t.reveal||'None.'],['Ongoing effect',t.ongoing||'None.']];
- html(by('phoneMoreBody1074'),rules.map(([label,value])=>`<section class="phoneLocationRule1074"><h3>${label}</h3><p>${esc(value)}</p></section>`).join(''));showMore();
+ const body=by('phoneMoreBody1074');
+ html(body,rules.map(([label,value])=>`<section class="phoneLocationRule1074"><h3>${label}</h3><p>${esc(value)}</p></section>`).join(''));
+ window.ascBattlefieldInspector1061?.renderPhoneDetails(body,h);showMore();
 }
 function setView(next){view=next;closeMore();render();if(next==='map')requestAnimationFrame(()=>centerMap())}
 function openMap(){setView('map')}
@@ -166,7 +168,7 @@ function render(){
  text(by('phoneLocation1074'),t.name||'Current Location');text(by('phoneTerrain1074'),[t.terrain||t.type,'CURRENT LOCATION'].filter(Boolean).join(' · '));
  text(by('phoneLocationSub1074'),'Here: '+roster().filter(who=>tileKey(point(who))===tileKey(point(h))).join(' · '));
  text(by('phoneQuestName1074'),game().campaign?.currentQuest||'Objectives');by('phoneQuest1074').title=by('questTitle')?.textContent||'Quest and objectives';
- renderTurn();miniMap(h);renderEnemies(t);renderParty();syncWagonAction();
+ renderTurn();miniMap(h);renderEnemies(t);renderParty();syncWagonAction();window.ascBattlefieldInspector1061?.renderPhone(h);
  const dock=by('ascMobileDock3361'),map=dock?.querySelector('[data-pane="map"]');if(map){map.innerHTML='<span aria-hidden="true">◆</span><br>Location';map.setAttribute('aria-label','Current Location');map.onclick=()=>{viewedHero=null;window.ascMobile3367?.close?.();window.ascMobile3361?.closeDrawers?.();setView('battle')}}
 }
 function install(){

@@ -92,6 +92,22 @@ test('strip closes the old equipped copy even if its stale metadata reappears', 
  assert.deepEqual(forge.playerStripChoices(game, 'Aldric').map(choice => choice.targetId), [next]);
 });
 
+test('a saved mounted salvage receipt stays valid with the System 039 Equipment restrictions', () => {
+ const game = fixture(), targetId = mount(game, 'Armor');
+ const staleCopy = structuredClone(equipment.equippedAt(game, 'Aldric', 'Armor'));
+ const ledger = game.campaign[forge.field], installation = ledger.receipts.at(-1);
+ ledger.receipts.push({sequence: 3, commandId: 'downtime-salvage:3', reference: 'saved-dt09-copy',
+  operation: 'salvage', hero: 'Aldric', recipeId: 'XR017', copyId: installation.enhancementId,
+  targetId, itemId: staleCopy.id});
+ equipment.removeEquipped(game, 'Aldric', 'Armor');
+ const restored = structuredClone(game);
+ assert.equal(restored.equipped.Aldric.Armor, staleCopy.id);
+ assert.equal(forge.playerQuote(restored, 'Aldric', {recipeId: 'XR017'}).error, undefined);
+ equipment.storeEquipped(restored, 'Aldric', 'Armor', 0, staleCopy);
+ assert.equal(equipment.eternalSteelArmor(restored, 'Aldric'), 0);
+ assert.deepEqual(forge.playerStripChoices(restored, 'Aldric'), []);
+});
+
 test('reusing one enhancement receipt across exact equipment copies grants neither benefit', () => {
  const game = fixture();
  mount(game, 'Armor');

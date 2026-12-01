@@ -4,10 +4,11 @@
  const api=factory(
   ()=>node?require('./merchant-terrain-rules-33627.js'):root.ascMerchantTerrainRules33627,
   ()=>node?require('./first-visit-rules-v1061.js'):root.ascFirstVisit1061,
+  ()=>node?require('./status-rules-33627.js'):root.ascStatusRules33627,
  );
  if(node)module.exports=api;
  else root.ascMasterworksDowntime1061=api;
-})(globalThis,(merchant,firstVisit)=>{
+})(globalThis,(merchant,firstVisit,status)=>{
 'use strict';
 
 const preparationKey='masterworksPreparation1061';
@@ -27,6 +28,9 @@ const sources=[
 // These workbook resource sites are terrain features. The remaining sites
 // have named facility or objective restrictions and use their own access.
 const onSiteSources=new Set(['L001','L002','L015','L018','L056','L094','L211']);
+const chainworksQuests=new Set(['Q055','Q057']);
+const runeChapelReason='Rune Chapel Gathering requires authorized access to Edda Runevoice’s Stone-Singer service.';
+const chainworksReason='Clear Leviathan Chainworks in Q055 or Q057 before gathering here.';
 const copy=value=>JSON.parse(JSON.stringify(value));
 const completedAttempt=row=>/^Q\d{3}$/.test(String(row?.quest))&&Number.isSafeInteger(Number(row?.day))&&Number(row.day)>0&&['Completed','Failed','Retreated'].includes(row.outcome);
 
@@ -74,21 +78,86 @@ function recordPreparation(g,hero,activity,expectedToken,details={}){
  return {token:prep.token,receipt:copy(receipt)};
 }
 
-function sourceAvailable(g,hero,source,canGatherAt){
+function villageServiceState(g,hero){
+ const c=g?.campaign,S=status();
+ if(c?.downtime!==true||c.campaignEnded||!S)return {error:'Visit Stonebrook during Campaign Downtime.'};
+ const body=S.body(g,hero),position=S.position(g,hero);
+ if(!g.partyHeroes?.includes(hero)||!body||!(Number(body.hp)>0)||['Downed','Lost','Dead'].includes(c.heroFates?.[hero]?.status)){
+  return {error:'Village Services require a living Hero.'};
+ }
+ const key=position&&`${position.x},${position.y}`,site=g.tiles?.[key];
+ if(site?.id!=='L000'||site.revealed===false||site.unrevealed||firstVisit()?.serviceAvailable(g,{id:'L000',key,hero})!==true){
+  return {error:'Village Services require an available Stonebrook hub.'};
+ }
+ const conditions=new Set(S.conditions(body).map(S.name).filter(Boolean));
+ if(body.inspired)conditions.add('Inspired');
+ if(body.stealth)conditions.add('Stealth');
+ const missingHealth=Math.max(0,S.maxHp(g,hero)-Number(body.hp));
+ return {atVillage:true,missingHealth,conditions:[...conditions]};
+}
+
+function useVillageService(g,hero,{token:expectedToken,service}={}){
+ if(typeof expectedToken!=='string'||expectedToken!==token(g))return {error:'This Downtime has changed. Refresh Village Services.'};
+ const view=villageServiceState(g,hero);
+ if(view.error)return view;
+ const S=status(),body=S.body(g,hero);
+ if(service==='cleanse'){
+  if(!view.conditions.length)return {error:'This Hero has no Conditions to remove.'};
+  for(const condition of view.conditions)S.remove(body,condition);
+  return {service,removedConditions:view.conditions};
+ }
+ if(service!=='recover')return {error:'Choose a Stonebrook Village Service.'};
+ if(!view.missingHealth)return {error:'This Hero is already at full Health.'};
+ // Only the adventure's expired turn locks are out of scope. Active
+ // Conditions still affect this recovery unless the Hero removes them first.
+ const healed=S.withRecovery(body,()=>S.recoveryAmount(body,view.missingHealth,{capacity:view.missingHealth,outsideQuest:true}));
+ const removedConditions=view.conditions.filter(condition=>condition==='Scorched'&&!S.has(body,condition));
+ if(!healed&&!removedConditions.length)return {error:'Current Conditions prevent recovery.'};
+ body.hp=Number(body.hp)+healed;
+ return {service,healed,removedConditions};
+}
+
+function chainworksOpen(c){
+ if(c.currentQuest!=='Q057')return true;
+ const anchors=Object.values(c.c56Quest?.objectives||{});
+ return c.c56Quest?.id==='Q057'&&anchors.length>0&&anchors.every(anchor=>Number.isFinite(anchor?.hp)&&anchor.hp<=0);
+}
+
+function chainworksCleared(c){
+ const attempt=previousAttempt(c),quest=c.currentQuest;
+ return chainworksQuests.has(quest)&&attempt?.quest===quest&&attempt.outcome==='Completed'&&
+  c.questStatus?.[quest]==='Completed'&&chainworksOpen(c);
+}
+
+function gatheringSource(g,hero,source,canGatherAt){
  const c=g.campaign,id=source.locationId,hasResolver=typeof canGatherAt==='function',services=firstVisit();
- if(c.serviceAccess?.[id]===false)return false;
  const entry=Object.entries(g.tiles||{}).find(([,tile])=>tile?.id===id);
  const position=merchant()?.position(g,hero);
+ const here=!!(position&&entry&&entry[0]===`${position.x},${position.y}`);
+ const visited=here&&entry[1].visited===true;
+ const unavailable=reason=>({available:false,notice:here?reason:null});
+ if(c.serviceAccess?.[id]===false)return unavailable(`${source.name} Gathering is unavailable while its service is closed.`);
+ if(id==='L092'&&Number(c.factionReputation3342?.stoneSinger)<=-3){
+  return unavailable('The hostile Stone-Singer Circle has withdrawn Rune Chapel service.');
+ }
+ if(id==='L189'&&!chainworksOpen(c))return unavailable(chainworksReason);
  // The move and completed First Visit are campaign board evidence. A revealed
  // tile on its own never grants a gathering visit or travel to another region.
- const onSite=onSiteSources.has(id)&&entry?.[1].visited===true&&position&&entry[0]===`${position.x},${position.y}`;
+ const onSite=visited&&(onSiteSources.has(id)||id==='L189'&&chainworksCleared(c));
  // The campaign's Apothecary Introduction receipt records actual access to the
  // authored Downtime service, including when a Hero declines to buy medicine.
  const apothecaryVisited=id==='L127'&&services?.campaignUsed?.(g,id)===true;
  const authorized=hasResolver?canGatherAt(g,hero,copy(source))===true:c.serviceAccess?.[id]===true||apothecaryVisited||onSite;
- if(!authorized)return false;
- if(entry)return entry[1].revealed!==false&&!entry[1].unrevealed&&services?.serviceAvailable(g,{id,key:entry[0],hero})===true;
- return hasResolver&&!c.servicesSuspended&&!c.facilityChanges?.[id]?.disabledAll&&![c.disabledServices,c.damagedSites,c.destroyedSites].some(ids=>ids?.includes?.(id));
+ if(!authorized)return unavailable(id==='L092'?runeChapelReason:id==='L189'?chainworksReason:
+  id==='L127'?'Complete the Lantern Apothecary First Visit to use this Gathering source.':`Visit ${source.name} to use this Gathering source.`);
+ if(entry){
+  if(entry[1].revealed===false||entry[1].unrevealed||services?.serviceAvailable(g,{id,key:entry[0],hero})!==true){
+   return unavailable(`${source.name} Gathering is unavailable while the site is blocked.`);
+  }
+  return {available:true};
+ }
+ return {available:hasResolver&&!c.servicesSuspended&&!c.facilityChanges?.[id]?.disabledAll&&
+  ![c.disabledServices,c.damagedSites,c.destroyedSites].some(ids=>ids?.includes?.(id))};
 }
 
 function countLoot(entry,id){
@@ -121,13 +190,27 @@ function materialOption(g,hero,id){
  return {...material,maxQuantity:Math.min(material.maxQuantity,material.rarity==='Common'?2:1)};
 }
 
-function gatherOptions(g,hero,{canGatherAt}={}){
- if(validatePreparation(g,hero,'DT05'))return [];
- return sources.filter(source=>sourceAvailable(g,hero,source,canGatherAt)).flatMap(source=>{
+function gatheringAvailability(g,hero,{canGatherAt}={}){
+ const error=validatePreparation(g,hero,'DT05');
+ if(error)return {error,options:[],notices:[]};
+ const notices=[];
+ let accessible=false;
+ const options=sources.flatMap(source=>{
+  const access=gatheringSource(g,hero,source,canGatherAt);
+  if(access.notice)notices.push(access.notice);
+  if(!access.available)return [];
+  accessible=true;
   const materials=source.materials.map(id=>materialOption(g,hero,id)).filter(Boolean);
   if(!materials.length)return [];
   return [{sourceId:source.id,locationId:source.locationId,name:source.name,region:source.region,materials}];
  });
+ return {options,notices,error:options.length||notices.length?null:accessible
+  ?'Accessible sources have no available material copies that this Hero can carry.'
+  :'Visit an accessible mapped Gathering source.'};
+}
+
+function gatherOptions(g,hero,options){
+ return gatheringAvailability(g,hero,options).options;
 }
 
 function takeCopies(deck,id,amount){
@@ -163,7 +246,8 @@ function gather(g,hero,choice,{canGatherAt}={}){
  const invalid=validatePreparation(g,hero,'DT05',expectedToken);
  if(invalid)return {error:invalid};
  const source=sources.find(row=>row.id===sourceId);
- if(!source||!sourceAvailable(g,hero,source,canGatherAt))return {error:'This gathering source is unavailable.'};
+ const access=source&&gatheringSource(g,hero,source,canGatherAt);
+ if(!access?.available)return {error:`This gathering source is unavailable.${access?.notice?' '+access.notice:''}`};
  if(!source.materials.includes(materialId))return {error:'Choose a material listed for this source.'};
  const material=materialOption(g,hero,materialId);
  if(!material||!Number.isSafeInteger(quantity)||quantity<1||quantity>material.maxQuantity)return {error:'Choose a quantity within the available stock and inventory limit.'};
@@ -176,5 +260,5 @@ function gather(g,hero,choice,{canGatherAt}={}){
  return {...result,sourceId,materialId,quantity};
 }
 
-return {preparationKey,token,state,validatePreparation,recordPreparation,gatherOptions,gather,planMaterial};
+return {preparationKey,token,state,validatePreparation,recordPreparation,gatheringAvailability,gatherOptions,gather,planMaterial,villageServiceState,useVillageService};
 });

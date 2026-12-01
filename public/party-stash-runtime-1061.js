@@ -7,7 +7,7 @@
  const hero=()=>typeof controlledHero==='function'?controlledHero():game()?.activeHero;
  const remote=()=>typeof mpMode!=='undefined'&&mpMode==='remote'&&typeof mpRoom!=='undefined'&&!!mpRoom;
  const scope=()=>JSON.stringify([typeof mpRoom==='undefined'?'':mpRoom,game()?.campaign?.instanceId32537]);
- let dialog,content,notice,opener,openScope,signature,pending=false;
+ let dialog,content,history,historyTitle,historyBody,notice,opener,openScope,signature,historySignature,pending=false;
 
  function element(tag,text){
   const node=document.createElement(tag);
@@ -53,6 +53,41 @@
   return card;
  }
 
+ function recoveryList(record,label,entries){
+  if(!Array.isArray(entries))return;
+  const items=element('ul');
+  for(const entry of entries){
+   const item=entry?.item,reason=entry?.reason;
+   if(typeof item?.id!=='string'||!Number.isSafeInteger(item.qty)||item.qty<=0)continue;
+   const definition=window.ascMerchantTerrainRules33627?.definition(item.id,item.kind);
+   const name=definition?.name||window.ascMasterworksCatalog1061?.salvage?.find(row=>row.inputId===item.id)?.inputName||item.id;
+   items.append(element('li',`${item.qty} × ${name}${reason?` · ${reason}`:''}`));
+  }
+  if(items.childElementCount)record.append(element('h4',label),items);
+ }
+
+ function refreshHistory(current){
+  const ledger=window.ascPartyStash1061?.snapshot(current);
+  const receipts=Object.entries(ledger?.receipts||{}).filter(([key,receipt])=>receipt?.key===key&&
+   key===JSON.stringify([ledger.campaignId,receipt.hero,receipt.heroInstance,receipt.deathReceiptId])).map(([,receipt])=>receipt);
+  const next=JSON.stringify(receipts);
+  if(next===historySignature)return;
+  historySignature=next;
+  historyTitle.textContent=receipts.length?`Recovery history (${receipts.length})`:'Recovery history';
+  const records=receipts.map(receipt=>{
+   const record=element('article');
+   const name=typeof heroDisplayName==='function'?heroDisplayName(receipt.hero):receipt.hero;
+   record.append(element('h3',name));
+   const context=[receipt.quest,receipt.day!=null?`Day ${receipt.day}`:null].filter(Boolean);
+   if(context.length)record.append(element('p',context.join(' · ')));
+   recoveryList(record,'Recovered',receipt.recovered);
+   recoveryList(record,'Retained at death',receipt.retained);
+   recoveryList(record,'Destroyed on death',receipt.destroyed);
+   return record;
+  });
+  historyBody.replaceChildren(...(records.length?records:[element('p','No permanent deaths recorded.')]));
+ }
+
  function refresh(){
   for(const id of ['invPartyStash1061','campaignPartyStash1061','downtimePartyStash1061']){
    const button=document.getElementById(id);
@@ -61,6 +96,7 @@
   if(!dialog?.open)return;
   if(!available()||scope()!==openScope){dialog.close();return}
   const current=game(),currentHero=hero();
+  refreshHistory(current);
   const mayControl=typeof mpCanControl!=='function'||mpCanControl(currentHero);
   const connected=!remote()||(typeof mpConnected==='function'&&mpConnected()&&mpJoinReady);
   const rows=rules().options(current,mayControl&&connected?currentHero:null);
@@ -79,14 +115,15 @@
    const header=element('header'),title=element('h2','Party Stash'),close=element('button','Close');
    title.id='party-stash-title1061';dialog.setAttribute('aria-labelledby',title.id);
    close.type='button';close.onclick=()=>dialog.close();close.autofocus=true;
-   header.append(title,close);content=element('section');notice=element('p');notice.setAttribute('role','status');
-   dialog.append(header,content,notice);
+   header.append(title,close);content=element('section');history=element('details');notice=element('p');notice.setAttribute('role','status');
+   historyTitle=element('summary');historyBody=element('section');history.append(historyTitle,historyBody);
+   dialog.append(header,content,notice,history);
    dialog.addEventListener('close',()=>{if(opener?.isConnected)opener.focus();opener=null;openScope=null});
    document.body.append(dialog);
   }
   if(dialog.open)return;
   opener=document.activeElement;
-  openScope=scope();signature=undefined;notice.textContent='';
+  openScope=scope();signature=undefined;historySignature=undefined;history.open=false;notice.textContent='';
   dialog.showModal();refresh();
  }
 
@@ -99,6 +136,8 @@
    .party-stash-dialog1061 h2{font-size:1.2rem;margin:0}
    .party-stash-dialog1061 article{margin-top:8px}
    .party-stash-dialog1061 input{width:4rem}
+   .party-stash-dialog1061 details{border-top:1px solid #564c35;margin-top:12px;padding-top:8px}
+   .party-stash-dialog1061 summary{cursor:pointer}
   `));
   for(const [id,parent] of [['invPartyStash1061',document.querySelector('.inventoryTabs')],['campaignPartyStash1061',document.getElementById('campaignPanel')]]){
    if(!parent)continue;

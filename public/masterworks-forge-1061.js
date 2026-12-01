@@ -381,35 +381,6 @@
   return {receipt: clone(receipt)};
  }
 
- function salvageCopies(game, hero) {
-  return (state(game)?.copies || []).filter(copy => copy.owner === hero);
- }
-
- // The caller verifies the physical target and stages its socket change before committing DT09.
- function planSalvage(game, hero, {recipeId, copyId, target, reference}) {
-  const forge = state(game);
-  if (!forge) return null;
-  const installation = target && instances().activeMountReceipt(forge, target);
-  if (target) {
-   if (!installation || installation.enhancementId !== copyId || installation.recipeId !== recipeId) return null;
-   const base = forge.copies.find(copy => copy.instanceId === target.instanceId);
-   if (base) {
-    if (base.owner !== hero || base.id !== target.id) return null;
-    delete base.attachment;
-   }
-  } else {
-   const index = forge.copies.findIndex(copy => copy.instanceId === copyId && copy.id === recipeId && copy.owner === hero && !copy.attachment);
-   if (index < 0) return null;
-   forge.copies.splice(index, 1);
-  }
-  const sequence = forge.receipts.length + 1;
-  const commandId = `downtime-salvage:${sequence}`;
-  if (forge.receipts.some(receipt => receipt.commandId === commandId)) return null;
-  forge.receipts.push({sequence, commandId, reference, operation: 'salvage', hero, recipeId, copyId,
-   ...(target ? {targetId: target.instanceId, itemId: target.id} : {})});
-  return forge;
- }
-
  return {field, playerRecipes, previewCraft, craft, installationOptions, install, playerQuote, playerCraftAndInstall,
-  playerStripChoices, playerStrip, preserve, salvageCopies, planSalvage};
+  playerStripChoices, playerStrip, preserve};
 });

@@ -175,21 +175,22 @@
   refreshDialog();
  }
 
- function showButton(id, panel) {
+ function showButton(id, panel, before = null) {
   let link = document.getElementById(id);
   if (!link && panel && available()) {
    link = button('Hall of Remembrance', open);
    link.id = id;
    link.className = 'remembrance-button1061';
    link.setAttribute('aria-haspopup', 'dialog');
-   panel.append(link);
+   panel.insertBefore(link, before);
   }
   if (link) link.hidden = !available();
  }
 
  function refresh() {
   showButton('campaign-remembrance1061', document.getElementById('campaignPanel'));
-  showButton('downtime-remembrance1061', document.getElementById('downtimeScreen'));
+  const activities = document.getElementById('downtimeActivityStatus');
+  showButton('downtime-remembrance1061', activities?.parentElement, activities);
   refreshDialog();
  }
 

@@ -8,8 +8,6 @@ const salvage = require('../public/masterworks-salvage-1061.js');
 const stash = require('../public/party-stash-rules-1061.js');
 const merchant = require('../public/merchant-terrain-rules-33627.js');
 const downtimeResources = require('../public/downtime-resource-rules-33622.js');
-const forge = require('../public/masterworks-forge-1061.js');
-const instances = require('../public/equipment-instances-1061.js');
 
 const equipment = (id, extra) => ({key: `equipment:${id}`, kind: 'equipment', id, qty: 1, ...extra});
 const loot = (id, qty) => ({key: `loot:${id}`, kind: 'loot', id, qty});
@@ -34,14 +32,15 @@ function choose(game, hero = 'Aldric', pick = 0) {
  return {token: preparation.token(game), itemRef: option.itemRef};
 }
 
-test('all seventeen authored mappings exchange one real equipment copy for exactly the listed material', () => {
- const original = catalog.salvage.filter(row => row.notes === 'Original v10.61 exact mapping.');
- assert.equal(original.length, 17);
- for (const {inputId, materialId, quantity} of original) {
+test('all 123 eligible Equipment mappings exchange one real equipment copy for exactly the listed material', () => {
+ assert.equal(catalog.salvage.length, 123);
+ for (const {inputId, materialId, quantity} of catalog.salvage) {
   const game = fixture();
   game.inventory.Aldric = [equipment(inputId)];
   game.lootDeck = [materialId];
   const rarity = merchant.definition(inputId, 'equipment').rarity;
+  assert.ok(!/artifact|unique/i.test(merchant.definition(inputId, 'equipment').value));
+  game.equipmentDecks[rarity] ??= [];
   const stock = [...game.equipmentDecks[rarity]];
   const choice = choose(game);
   const receipt = salvage.salvage(game, 'Aldric', choice).receipt;
@@ -95,8 +94,9 @@ test('protected, misidentified, equipped-only, and unmapped input never affects 
  for (const replacement of [
   [equipment('EQ001', {enhancement: {id: 'XR013'}})], [equipment('EQ001', {bound: true})],
   [equipment('EQ001', {protected: true})], [equipment('EQ001', {attached: true})],
-  [equipment('EQ001', {questControlled: true})], [equipment('EQ001', {sealed: true})],
-  [equipment('EQ001', {key: 'equipment:forged'})], [equipment('EQ145')], [equipment('XR019')], [],
+  [equipment('EQ001', {questControlled: true})], [equipment('EQ001', {unique: true})],
+  [equipment('EQ001', {artifact: true})], [equipment('EQ001', {craftExclusive: true})],
+  [equipment('EQ001', {key: 'equipment:forged'})], [equipment('EQ012')], [equipment('XR019')], [loot('LT002', 2)], [],
  ]) {
   game.inventory.Aldric = replacement;
   const before = structuredClone(game);
@@ -106,133 +106,19 @@ test('protected, misidentified, equipped-only, and unmapped input never affects 
  }
 });
 
-test('a weapon and a consumable show exact material shortage while equipped gear requires unequipping', () => {
+test('a mapped weapon without its material is shown as unavailable while a consumable has no recipe', () => {
  const game = fixture();
  game.inventory.Aldric = [equipment('EQ001'), loot('LT002', 1)];
  game.lootDeck = ['LT034'];
  const before = structuredClone(game);
  const {options, unavailable} = salvage.availability(game, 'Aldric');
  assert.deepEqual(options, []);
- assert.deepEqual(unavailable.map(({source, itemName, materialName, quantity}) => [source, itemName, materialName, quantity]), [
-  ['inventory', 'Rusted Shortsword', 'Iron Ore', 1], ['inventory', 'Healing Potion', 'Kingsroot', 1],
-  ['equipped', 'Rusted Shortsword', 'Iron Ore', 1],
+ assert.deepEqual(unavailable.map(({source, itemName, materialName, quantity}) => ({source, itemName, materialName, quantity})), [
+  {source: 'inventory', itemName: 'Rusted Shortsword', materialName: 'Iron Ore', quantity: 1},
+  {source: 'equipped', itemName: 'Rusted Shortsword', materialName: 'Iron Ore', quantity: 1},
  ]);
- assert.match(unavailable[0].reason, /material is unavailable/);
- assert.match(unavailable[1].reason, /material is unavailable/);
- assert.match(unavailable[2].reason, /Unequip/);
+ assert.match(unavailable[1].reason, /Unequip/);
  assert.deepEqual(game, before);
-});
-
-test('every Equipment and ordinary Loot mapping conserves one copy and recovers the exact available material', () => {
- for (const row of catalog.salvage) {
-  const {inputId, inputKind, inputCategory, materialId, materialName, quantity} = row;
-  const definition = merchant.definition(materialId, 'loot');
-  assert.equal(definition?.name, materialName, inputId);
-  assert.equal(definition?.quest || definition?.consumable, false, inputId);
-  assert.equal(quantity, 1, inputId);
-  assert.notEqual(inputId, materialId);
-  if (inputKind === 'masterworks' || inputCategory === 'Quest Item') continue;
-  const game = fixture(), source = inputKind === 'equipment' ? equipment(inputId) : loot(inputId, '2');
-  game.inventory.Aldric = [source];
-  game.lootDeck = [materialId];
-  if (inputKind === 'equipment') {
-   const rarity = merchant.definition(inputId, inputKind).rarity;
-   game.equipmentDecks[rarity] = [];
-   assert.equal(salvage.salvage(game, 'Aldric', choose(game)).receipt.details.itemId, inputId);
-   assert.deepEqual(game.equipmentDecks[rarity], [inputId]);
-   assert.deepEqual(game.lootDeck, []);
-   assert.deepEqual(game.inventory.Aldric, [loot(materialId, 1)]);
-  } else {
-   assert.equal(salvage.salvage(game, 'Aldric', choose(game)).receipt.details.itemId, inputId);
-   assert.deepEqual(game.lootDeck, [inputId]);
-   assert.deepEqual(game.inventory.Aldric, [loot(inputId, 1), loot(materialId, 1)]);
-  }
- }
-});
-
-test('a released Quest copy from real campaign ownership returns only to nonrandom supply', () => {
- const game = fixture();
- game.inventory.Aldric = [];
- game.partyQuestItems = ['LT167', 'LT168', 'LT166'];
- game.lootDeck = ['LT052'];
- game.campaign.questStatus = {Q027: 'Completed'};
- assert.deepEqual(salvage.options(game, 'Aldric'), [], 'status without a completed attempt does not prove release');
- game.campaign.history = [{quest: 'Q027', outcome: 'Completed', day: 2}];
- game.campaign.afterQuestExplore32920 = {active: true};
- assert.deepEqual(salvage.options(game, 'Aldric'), [], 'the board objective is still active');
- game.campaign.afterQuestExplore32920.active = false;
- const view = salvage.options(game, 'Aldric').find(row => row.source === 'quest');
- assert.equal(view.itemId, 'LT167');
- assert.match(salvage.availability(game, 'Aldric').unavailable.find(row => row.itemId === 'LT168').reason, /has not released/);
- const reserved = salvage.availability(game, 'Aldric').unavailable.find(row => row.itemId === 'LT166');
- assert.equal(reserved.itemCategory, 'Relic');
- assert.match(reserved.reason, /remains reserved for its story use/);
- const result = salvage.salvage(game, 'Aldric', {token: preparation.token(game), itemRef: view.itemRef});
- assert.deepEqual(result.receipt.details, {source: 'quest', itemId: 'LT167', materialId: 'LT052', quantity: 1});
- assert.deepEqual(game.partyQuestItems, ['LT168', 'LT166']);
- assert.deepEqual(game.lootDeck, [{id: 'LT167', qty: 1, quest: true, sealed: true}]);
- assert.deepEqual(game.inventory.Aldric, [loot('LT052', 1)]);
-});
-
-function forgedGame() {
- const game = fixture();
- game.campaign.masterworksDowntime1061 = true;
- game.campaign.masterworksDowntimeAuthority1061 = game.campaign.instanceId32537;
- game.inventory.Aldric = [];
- game.equipped.Aldric = {Armor: 'EQ086', Accessory: []};
- game.lootDeck = ['LT039'];
- const copy = {id: 'XR017', instanceId: 'XR017:1', kind: 'enhancement', owner: 'Aldric'};
- game.campaign[forge.field] = {campaignId: game.campaign.instanceId32537, copies: [copy], receipts: [
-  {sequence: 1, commandId: 'forge-1', reference: 'quoted', operation: 'forge', hero: 'Aldric', recipeId: 'XR017', copyId: copy.instanceId, useCrystal: false},
- ]};
- return game;
-}
-
-test('unmounted Masterworks copies retire in the Forge ledger, including after save serialization', () => {
- const game = forgedGame();
- assert.equal(salvage.options(game, 'Seraphine').some(row => row.itemId === 'XR017'), false);
- const result = salvage.salvage(game, 'Aldric', choose(game));
- assert.deepEqual(result.receipt.details, {source: 'masterworks', itemId: 'XR017', materialId: 'LT039', quantity: 1, copyId: 'XR017:1'});
- const restored = JSON.parse(JSON.stringify(game));
- assert.deepEqual(restored.campaign[forge.field].copies, []);
- assert.deepEqual(forge.salvageCopies(restored, 'Aldric'), []);
- assert.equal(restored.campaign[forge.field].receipts.at(-1).operation, 'salvage');
- assert.deepEqual(restored.lootDeck, []);
- assert.deepEqual(restored.inventory.Aldric, [loot('LT039', 1)]);
-});
-
-function mount(game, placement) {
- const target = equipment('EQ086', {instanceId: 'masterworks-equipment:2', attachment: {id: 'XR017'}});
- const ledger = game.campaign[forge.field];
- ledger.copies = [];
- ledger.receipts.push({sequence: 2, commandId: 'install-2', reference: 'target', operation: 'install', hero: 'Aldric',
-  recipeId: 'XR017', enhancementId: 'XR017:1', targetId: target.instanceId, itemId: target.id});
- if (placement === 'equipped') instances.storeEquipped(game, 'Aldric', 'Armor', 0, target);
- if (placement === 'inventory') game.inventory.Aldric.push(target);
- if (placement === 'stash') game.campaign.partyStash1061 = {campaignId: game.campaign.instanceId32537,
-  items: [{id: 'recovered-armor', item: target}], receipts: {}, heroInstances: {}, replacements: {}};
- return target;
-}
-
-for (const placement of ['equipped', 'inventory', 'stash']) test(`Salvaging the exact mounted enhancement preserves its base in ${placement}`, () => {
- const game = forgedGame(), target = mount(game, placement);
- const expectedArmor = placement === 'equipped' ? 2 : 0;
- assert.equal(instances.eternalSteelArmor(game, 'Aldric'), expectedArmor);
- const before = structuredClone(game);
- const [{itemRef, requiresConfirmation}] = salvage.options(game, 'Aldric');
- assert.equal(requiresConfirmation, true);
- assert.deepEqual(game, before);
- const result = salvage.salvage(game, 'Aldric', {token: preparation.token(game), itemRef});
- assert.deepEqual(result.receipt.details, {source: 'mounted', itemId: 'XR017', materialId: 'LT039', quantity: 1,
-  ...(placement === 'stash' ? {stashEntryId: 'recovered-armor'} : {}), copyId: 'XR017:1', targetId: target.instanceId, baseItemId: 'EQ086'});
- assert.equal(instances.activeMountReceipt(game.campaign[forge.field], target), null);
- assert.deepEqual(instances.collect(game), new Map());
- assert.equal(instances.eternalSteelArmor(game, 'Aldric'), 0);
- assert.deepEqual(game.equipped, before.equipped);
- if (placement === 'inventory') assert.deepEqual(game.inventory.Aldric, [equipment('EQ086'), loot('LT039', 1)]);
- if (placement === 'stash') assert.deepEqual(stash.snapshot(game).items, [{id: 'recovered-armor', item: equipment('EQ086')}]);
- assert.deepEqual(game.lootDeck, []);
- assert.deepEqual(game.equipmentDecks, before.equipmentDecks);
 });
 
 test('an absent or protected material, full stack, or missing equipment supply causes no partial spend', () => {

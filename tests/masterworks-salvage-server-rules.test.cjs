@@ -16,8 +16,6 @@ const allocation = require('../public/party-stash-allocation-1061.js');
 const stash = require('../public/party-stash-rules-1061.js');
 const merchant = require('../public/merchant-terrain-rules-33627.js');
 const downtimeResources = require('../public/downtime-resource-rules-33622.js');
-const forge = require('../public/masterworks-forge-1061.js');
-const instances = require('../public/equipment-instances-1061.js');
 
 const room = 'MASTERWORKS-SALVAGE-HALL';
 const epoch = 4;
@@ -123,80 +121,6 @@ function salvageCopy(game, hero, sequence, source) {
  assert.ok(match, 'the requested real, eligible copy must be offered');
  return match.itemRef;
 }
-
-test('room mounted Salvaging consumes an exact enhancement, keeps its base, and resumes from the saved receipt', {timeout: 20000}, async () => {
- const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'ascendance-masterworks-mounted-salvage-'));
- const players = [];
- let host;
- try {
-  const port = await reservePort(), file = path.join(dir, `${room}.json`);
-  const {game} = fixture();
-  game.tiles['0,0'] = {id: 'L089', name: 'Worldforge', enemies: [], revealed: true, visited: true};
-  game.campaign.knownBlueprints = ['BP-XR017'];
-  game.campaign.professionMastery3280 = {Blacksmithing: 7};
-  game.equipped.Aldric.Armor = 'EQ086';
-  game.inventory.Aldric = [item('loot', 'LT100'), item('loot', 'LT037'), item('loot', 'LT039', 2)];
-  game.gold = 200;
-  const recipeId = 'XR017', quote = forge.playerQuote(game, 'Aldric', {recipeId});
-  const target = quote.targets.find(row => row.slot === 'Armor');
-  const mounted = forge.playerCraftAndInstall(game, 'Aldric', {recipeId, commandId: 'mount-before-save', reference: quote.reference,
-   targetReference: target.reference});
-  assert.equal(mounted.error, undefined);
-  assert.equal(instances.eternalSteelArmor(game, 'Aldric'), 2);
-  await fs.writeFile(file, JSON.stringify({state: {game, adventureStarted32723: true}}));
-  host = await startHost(dir, port);
-  const aldric = await connect(port, 'Aldric'), seraphine = await connect(port, 'Seraphine');
-  players.push(aldric, seraphine);
-  const initial = await aldric.state();
-  const {downtime, resource} = (await aldric.available()).data;
-  const token = downtime.preparation.token;
-  const selection = salvage.options(initial.data.game, 'Aldric', {resourceSequence: resource.seq}).find(row => row.source === 'mounted');
-  const cmd = {id: 'salvage-mounted-armor', type: 'DT09', token, itemRef: selection.itemRef};
-  assert.match((await seraphine.command({...cmd, hero: 'Aldric'})).data.reason, /own connected Hero/);
-  assert.match((await seraphine.command(cmd)).data.reason, /salvage copy.*unavailable/);
-
-  await fs.mkdir(file + '.tmp');
-  assert.match((await aldric.command(cmd)).data.reason, /could not be saved/);
-  const blocked = await seraphine.state();
-  assert.equal(blocked.revision, initial.revision);
-  assert.equal(instances.eternalSteelArmor(blocked.data.game, 'Aldric'), 2);
-  assert.deepEqual(blocked.data.game.lootDeck, game.lootDeck);
-  assert.deepEqual(prep.state(blocked.data.game).receipts, []);
-  await fs.rmdir(file + '.tmp');
-
-  const accepted = await aldric.command(cmd);
-  assert.equal(accepted.type, 'DOWNTIME_COMMAND_ACK', accepted.data.reason);
-  const details = {source: 'mounted', itemId: recipeId, materialId: 'LT039', quantity: 1,
-   copyId: mounted.receipt.enhancementId, targetId: mounted.receipt.targetId, baseItemId: 'EQ086'};
-  assert.deepEqual(accepted.data.result.receipt.details, details);
-  assert.equal((await aldric.command(cmd)).data.duplicate, true);
-  assert.match((await aldric.command({...cmd, id: 'repeat-mounted-salvage'})).data.reason, /already completed/);
-  const synced = await seraphine.wait(0, packet => packet.type === 'STATE' && packet.revision === accepted.revision);
-
-  function assertCommitted(current) {
-   assert.equal(instances.eternalSteelArmor(current, 'Aldric'), 0);
-   assert.equal(current.equipped.Aldric.Armor, 'EQ086');
-   assert.deepEqual(current.inventory.Aldric, [item('loot', 'LT039')]);
-   assert.deepEqual(current.lootDeck, ['LT031', 'LT039']);
-   assert.deepEqual(current.equipmentDecks, game.equipmentDecks);
-   assert.equal(current.gold, game.gold);
-   assert.deepEqual(prep.state(current).receipts, [{hero: 'Aldric', activity: 'DT09', details}]);
-   assert.equal(current.campaign[forge.field].receipts.at(-1).operation, 'salvage');
-  }
-  assertCommitted(synced.data.game);
-  for (const player of players) player.socket.terminate();
-  await stopHost(host);
-  host = await startHost(dir, port);
-  const rejoined = await connect(port, 'Aldric', aldric.token);
-  players.push(rejoined);
-  assertCommitted((await rejoined.state()).data.game);
-  assert.equal((await rejoined.command(cmd)).data.duplicate, true);
- } finally {
-  for (const player of players) player.socket.terminate();
-  await stopHost(host);
-  await fs.rm(dir, {recursive: true, force: true});
- }
-});
 
 test('room Hall editing and Stash Salvaging preserve exact ownership, free memorials and receipts', {timeout: 20000}, async () => {
  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'ascendance-masterworks-hall-'));

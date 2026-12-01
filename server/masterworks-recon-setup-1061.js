@@ -1,18 +1,18 @@
 'use strict';
-// This subset mirrors actual authored Q002/Q003 browser setup. Browser parity
+// This subset mirrors actual authored early-Quest browser setup. Browser parity
 // tests guard the copied cards. No caller may contribute Location definitions.
 const {randomInt,randomUUID}=require('node:crypto');
-const {poolIds,locations}=require('./masterworks-recon-locations-1061.json');
+const {poolIds,locations,starts}=require('./masterworks-recon-locations-1061.json');
 const transition=require('../public/quest-transition-rules-33626.js');
 const status=require('../public/status-rules-33627.js');
+const recon=require('../public/masterworks-recon-1061.js');
 const capability=require('../public/masterworks-downtime-capability-1061.js');
 
-const required={Q002:['L010','L047'],Q003:['L017']};
 const copy=value=>structuredClone(value);
 const error={error:'This Quest does not have a verified Reconnaissance setup.'};
 
 function supported(game,quest){
- return Object.hasOwn(poolIds,quest)&&capability.enabled(game)&&transition.available(game,quest);
+ return recon.quests.includes(quest)&&Object.hasOwn(poolIds,quest)&&capability.enabled(game)&&transition.available(game,quest);
 }
 
 function samePool(quest,ids){
@@ -30,7 +30,7 @@ function shuffledPoolIds(quest){
 
 function canPlace(next,tile){
  const start=next.tiles?.['0,0'];
- if(!start||required[next.campaign.currentQuest]?.includes(tile.id))return false;
+ if(!start||recon.fixedLocation(next.campaign.currentQuest,tile.id))return false;
  const tileTerms=[tile.terrain,tile.type,...tile.traits];
  const startTerms=[start.terrain,start.type,...start.traits];
  return start.can.some(term=>tileTerms.includes(term))&&(!tile.required||startTerms.includes(tile.required))&&
@@ -52,8 +52,9 @@ function build(game,quest,reservation){
  // Later campaigns can have gated or altered setup tiles. Do not generalize
  // this early-campaign source to those cases until their builders are covered.
  for(const key of ['genericQuest','c34Quest','c56Quest'])delete setup.campaign[key];
- setup.tiles={'0,0':copy(locations.L000)};
+ setup.tiles={'0,0':copy(starts[quest]||locations.L000)};
  setup.pool=ids.map(id=>copy(locations[id]));
+ if(quest==='Q001')setup.explorationDiscard3304=[];
  setup.questSetupChoices33626={};
  for(const field of transition.persistent){
   if(Object.hasOwn(carry.values,field))setup[field]=copy(carry.values[field]);
