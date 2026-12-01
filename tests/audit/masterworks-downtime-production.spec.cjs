@@ -508,7 +508,7 @@ test('A carried weapon can be salvaged after a real Unequip and a peer inventory
   await join(owner,room,'Aldric');await join(peer,room,'Lyra');
   await Promise.all([openActivities(owner),openActivities(peer)]);
   const card=activityCard(owner,'Aldric'),picker=card.getByLabel('Item to salvage');
-  await expect(card).toContainText('Equipped gear must be unequipped first.');
+  await expect(card).toContainText('Unequip eligible gear first.');
   const unequip=async page=>{
    await page.locator('#invTabInventory').click();
    await page.locator('#equippedList .invCard').filter({hasText:/^Weapon:/}).getByRole('button',{name:'Unequip',exact:true}).click();
