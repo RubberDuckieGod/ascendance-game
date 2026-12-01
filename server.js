@@ -28,6 +28,8 @@ const questTransition33626=require('./public/quest-transition-rules-33626.js');
 const masterworksDowntimeCapability1061=require('./public/masterworks-downtime-capability-1061.js');
 const masterworksPreparation1061=require('./public/masterworks-downtime-rules-1061.js');
 const masterworksResearch1061=require('./public/masterworks-research-1061.js');
+const masterworksForge1061=require('./public/masterworks-forge-1061.js');
+const equipmentInstances1061=require('./public/equipment-instances-1061.js');
 const masterworksSalvage1061=require('./public/masterworks-salvage-1061.js');
 const masterworksRemembrance1061=require('./public/masterworks-remembrance-1061.js');
 const partyStashAllocation1061=require('./public/party-stash-allocation-1061.js');
@@ -1028,7 +1030,8 @@ function writeHeroCardZones3310(g,h,z){
 function resourceSnapshot3310(g){
  if(!g)return null;
  const cards={};for(const h of party3300(g))cards[h]=clone3301(heroCardZones3310(g,h));
- return {abilityCooldowns33621:mechanics33621.cooldownSnapshot(g),mechanics33621:clone3301(g.mechanics33621||{heroes:{}}),extraTurns33621:clone3301(g.extraTurns33621||{used:{},active:{}}),cards,inventory:clone3301(g.inventory||{}),equipped:clone3301(g.equipped||{}),activeMerchant:clone3301(g.activeMerchant||null),partyQuestItems:clone3301(g.partyQuestItems||[]),lootDeck:clone3301(g.lootDeck||[]),lootDiscard:clone3301(g.lootDiscard||[]),equipmentDecks:clone3301(g.equipmentDecks||{}),gold:Number(g.gold||0),goldLedger1067:clone3301(g.goldLedger1067||null),...partyResources1058.snapshot(g),reputation:Number(g.reputation||0),factionReputation:clone3301(g.campaign?.factionReputation3342||{}),xp:clone3301(g.xp||{}),levels:clone3301(g.levels||{}),professions:clone3301(g.professions||g.professionState3250||null),crafting:clone3301(g.crafting||g.craftingState3250||null)};
+ const equippedInstances1061=equipmentInstances1061.snapshot(g);
+ return {...(equippedInstances1061===undefined?{}:{equippedInstances1061}),abilityCooldowns33621:mechanics33621.cooldownSnapshot(g),mechanics33621:clone3301(g.mechanics33621||{heroes:{}}),extraTurns33621:clone3301(g.extraTurns33621||{used:{},active:{}}),cards,inventory:clone3301(g.inventory||{}),equipped:clone3301(g.equipped||{}),activeMerchant:clone3301(g.activeMerchant||null),partyQuestItems:clone3301(g.partyQuestItems||[]),lootDeck:clone3301(g.lootDeck||[]),lootDiscard:clone3301(g.lootDiscard||[]),equipmentDecks:clone3301(g.equipmentDecks||{}),gold:Number(g.gold||0),goldLedger1067:clone3301(g.goldLedger1067||null),...partyResources1058.snapshot(g),reputation:Number(g.reputation||0),factionReputation:clone3301(g.campaign?.factionReputation3342||{}),xp:clone3301(g.xp||{}),levels:clone3301(g.levels||{}),professions:clone3301(g.professions||g.professionState3250||null),crafting:clone3301(g.crafting||g.craftingState3250||null)};
 }
 function resourcePublic3310(r){ensureResourceStore3310(r);const x=resourceSnapshot3310(gameFromRoom3300(r));return x?{version:ROOM_RESOURCE_VERSION_3310,seq:r.resourceSeq3310,round:Number(gameFromRoom3300(r)?.round||1),resources:x,locationQuest33627:locationQuest33627.metadata(gameFromRoom3300(r))}:null}
 function validateResources3310(g,res){
@@ -1058,7 +1061,7 @@ function applyResources3310(g,res,actor){
  if(actor&&res.abilityCooldowns33621)mechanics33621.applyCooldowns(g,res.abilityCooldowns33621,actor);
  if(actor&&res.cards?.Aldric)recordEnemyCardRecovery1074(g,heroCardZones3310(g,'Aldric'),res.cards.Aldric);
  for(const h of party3300(g))if(res.cards?.[h])writeHeroCardZones3310(g,h,res.cards[h]);
- g.inventory=clone3301(res.inventory||{});g.equipped=clone3301(res.equipped||{});g.partyQuestItems=clone3301(res.partyQuestItems||[]);g.lootDeck=clone3301(res.lootDeck||[]);g.lootDiscard=clone3301(res.lootDiscard||[]);g.equipmentDecks=clone3301(res.equipmentDecks||{});g.gold=Math.max(0,Number(res.gold||0));if(res.supplies!==undefined)g.partySupplies33615=Math.max(0,Number(res.supplies||0));g.reputation=Number(res.reputation||0);g.campaign=g.campaign||{};if(res.factionReputation!==undefined)g.campaign.factionReputation3342=clone3301(res.factionReputation||{});g.xp=clone3301(res.xp||{});g.levels=clone3301(res.levels||{});if(res.professions!==undefined){if(g.professions!==undefined)g.professions=clone3301(res.professions);else if(g.professionState3250!==undefined)g.professionState3250=clone3301(res.professions)}if(res.crafting!==undefined){if(g.crafting!==undefined)g.crafting=clone3301(res.crafting);else if(g.craftingState3250!==undefined)g.craftingState3250=clone3301(res.crafting)}
+ g.inventory=clone3301(res.inventory||{});g.equipped=clone3301(res.equipped||{});equipmentInstances1061.apply(g,res);g.partyQuestItems=clone3301(res.partyQuestItems||[]);g.lootDeck=clone3301(res.lootDeck||[]);g.lootDiscard=clone3301(res.lootDiscard||[]);g.equipmentDecks=clone3301(res.equipmentDecks||{});g.gold=Math.max(0,Number(res.gold||0));if(res.supplies!==undefined)g.partySupplies33615=Math.max(0,Number(res.supplies||0));g.reputation=Number(res.reputation||0);g.campaign=g.campaign||{};if(res.factionReputation!==undefined)g.campaign.factionReputation3342=clone3301(res.factionReputation||{});g.xp=clone3301(res.xp||{});g.levels=clone3301(res.levels||{});if(res.professions!==undefined){if(g.professions!==undefined)g.professions=clone3301(res.professions);else if(g.professionState3250!==undefined)g.professionState3250=clone3301(res.professions)}if(res.crafting!==undefined){if(g.crafting!==undefined)g.crafting=clone3301(res.crafting);else if(g.craftingState3250!==undefined)g.craftingState3250=clone3301(res.crafting)}
 }
 function preservePartyResources1058(prior,next){
  if(!prior||!next)return;
@@ -1077,12 +1080,14 @@ function downtimePublic33622(r){
  if(masterworksDowntimeCapability1061.enabled(game)){
   downtime.preparation=masterworksPreparation1061.state(game);
   downtime.knownBlueprints=Array.isArray(game.campaign.knownBlueprints)?clone3301(game.campaign.knownBlueprints):[];
+  downtime.forge=clone3301(game.campaign[masterworksForge1061.field]||null);
  }
  return {downtime,resource:resourcePublic3310(r)};
 }
 const preparationFields1061=[masterworksPreparation1061.preparationKey,'serviceAccess','knownBlueprints'];
 function clearFreshDowntime1061(game){
  for(const field of preparationFields1061)delete game.campaign[field];
+ masterworksForge1061.preserve(null,game);
  masterworksRemembrance1061.preserve(null,game);
  delete game.downtimeAuthority33622;
 }
@@ -1098,6 +1103,13 @@ function typedDowntime1061(op,type,cmd,token){
    return {apply:masterworksRemembrance1061.editEpitaph,choice:{token,receiptKey:cmd.receiptKey,text:cmd.text}};
   case 'STASH_ALLOCATE/STASH':
    return {apply:partyStashAllocation1061.allocate,choice:{token,stashId:cmd.stashId,quantity:cmd.quantity}};
+  case 'MASTERWORKS_INSTALL/MasterworksInstall':
+   if(typeof cmd.reference!=='string'||cmd.reference.length>32000||typeof cmd.targetReference!=='string'||cmd.targetReference.length>2500)return null;
+   return {apply:masterworksForge1061.playerCraftAndInstall,choice:{token,commandId:cmd.id,recipeId:cmd.recipeId,
+    reference:cmd.reference,targetReference:cmd.targetReference,useCrystal:cmd.useCrystal??false}};
+  case 'MASTERWORKS_STRIP/MasterworksStrip':
+   if(typeof cmd.targetId!=='string'||cmd.targetId.length>120)return null;
+   return {apply:masterworksForge1061.playerStrip,choice:{token,commandId:cmd.id,targetId:cmd.targetId}};
   default:
    return null;
  }
@@ -1106,6 +1118,7 @@ function mergeCanonicalDowntime33622(r,incoming,{phaseResult=false,freshAttempt=
  const current=gameFromRoom3300(r),next=incoming?.game;if(!current||!next)return incoming;
  next.campaign=next.campaign||{};
  masterworksDowntimeCapability1061.preserve(current,next);
+ masterworksForge1061.preserve(current,next);
  if(masterworksDowntimeCapability1061.enabled(current)){
   for(const field of ['partyStash1061',...preparationFields1061]){
    if(Object.hasOwn(current.campaign,field))next.campaign[field]=clone3301(current.campaign[field]);
@@ -1848,7 +1861,7 @@ wss.on('connection',ws=>{
    if(enemyChoicePending1074(r,job.token)){reject('Wait for the affected Hero to answer the pending Enemy choice.');return}
    if(enemyActivationDigest1074(prior)!==job.beforeDigest){const changedFields=enemyChangedPaths1074(job.baselineGame,prior);debugEvent('ENEMY_ACTIVATION_BASELINE_CHANGED1074',{room:rn,changedFields});r.enemyActivation1074=null;send(ws,{type:'ENEMY_ACTIVATION_REJECTED1074',room:rn,from:'SERVER',data:{token:cmd.token,reason:'The room changed while the immediate Enemy activation was resolving. Retry it.',changedFields}});return}
    if(!next||Number(next.round)!==Number(job.round)||next.phase!==prior.phase||enemyWorld1074.scope(next)!==job.scope||party3300(next).slice().sort().join('|')!==party3300(prior).slice().sort().join('|')){reject('An immediate Enemy activation cannot change the Round, phase, Quest, or party.');return}
-   const sourceError=enemyPhaseSource1074(prior,next);if(sourceError){reject(sourceError);return}
+   const sourceError=enemyPhaseSource1074(prior,next)||equipmentInstances1061.validateTransition(prior,next);if(sourceError){reject(sourceError);return}
    if((next.enemyRules1074.pending||[]).some(e=>e.type==='immediateActivation'&&(e.targetUid||e.sourceUid)===job.enemyId&&e.ability===job.effect.ability)){reject('Resolve the pending immediate Enemy activation before returning its state.');return}
    const bonesError=battlefield1071.validatePhaseBones(prior,next);if(bonesError){reject(bonesError);return}
    const t=ensureTurnAuthority3300(r);for(const h of party3300(prior)){t.actions[h]=heroHpRead3303(next,h)<=0?0:Math.min(Number(t.actions[h]||0),getHeroActions3300(next,h));if(heroHpRead3303(next,h)<=0)statusRules33627.markHeroDefeated(next,h)}
@@ -2417,7 +2430,7 @@ wss.on('connection',ws=>{
     if(!rebasedResources1075||rebasedResources1075.error){reject(`Resource state changed in the room. Expected sequence ${r.resourceSeq3310}.`);return}
     proposedResources1075=rebasedResources1075.resources;
    }
-   const err=validateResources3310(g,proposedResources1075);if(err){reject(err);return}
+   const err=validateResources3310(g,proposedResources1075)||equipmentInstances1061.validateTransition(g,proposedResources1075,hero);if(err){reject(err);return}
    if(rebasedResources1075?.noop){rememberResource3310(r,id);send(ws,{type:'RESOURCE_COMMAND_ACK',room:rn,from:'SERVER',data:{id,rebased:true,noop:true,resourceSeq:r.resourceSeq3310,resource:resourcePublic3310(r)}});return}
    if(downtime33622Active){
     const before=resourceSnapshot3310(g),error=downtimeResources33622.validate(g,cmd.resources,hero,before);
@@ -2535,7 +2548,7 @@ wss.on('connection',ws=>{
    const phaseJobErr3320=validatePhaseJobResult3320(r,m,state);if(phaseJobErr3320){send(ws,{type:'ROUND_RESOLVE_REJECTED',room:rn,from:'SERVER',data:{reason:phaseJobErr3320,turn:turnPublic3300(r),phaseJob:phaseJobPublic3320(r)}});return}
    const failedQuestReset3302=failedQuestResetResolution3302(state,t,m.data?.fromRound);
    const priorGame=gameFromRoom3300(r);
-   const phaseErr3311=validateRoundResult3311(r,state,t,failedQuestReset3302)||enemyPhaseSource1074(gameFromRoom3300(r),state.game,failedQuestReset3302)||(!failedQuestReset3302&&locationQuest33627.validateQ001Round(gameFromRoom3300(r),state.game,t.round))||(!failedQuestReset3302&&locationQuest33627.validateQ002Round(gameFromRoom3300(r),state.game))||(!failedQuestReset3302&&battlefield1071.validatePhaseBones(gameFromRoom3300(r),state.game));if(phaseErr3311){send(ws,{type:'ROUND_RESOLVE_REJECTED',room:rn,from:'SERVER',data:{reason:phaseErr3311,turn:turnPublic3300(r)}});return}
+   const phaseErr3311=validateRoundResult3311(r,state,t,failedQuestReset3302)||enemyPhaseSource1074(priorGame,state.game,failedQuestReset3302)||equipmentInstances1061.validateTransition(priorGame,state.game)||(!failedQuestReset3302&&locationQuest33627.validateQ001Round(gameFromRoom3300(r),state.game,t.round))||(!failedQuestReset3302&&locationQuest33627.validateQ002Round(gameFromRoom3300(r),state.game))||(!failedQuestReset3302&&battlefield1071.validatePhaseBones(gameFromRoom3300(r),state.game));if(phaseErr3311){send(ws,{type:'ROUND_RESOLVE_REJECTED',room:rn,from:'SERVER',data:{reason:phaseErr3311,turn:turnPublic3300(r)}});return}
    const defeatedAftermath=closedDefeatedAftermath1061(r,priorGame,state,t.round);
    if((Number(resolvedGame.round||0)<Number(t.round||0)&&!failedQuestReset3302)||!defeatedAftermath&&['World Phase','End Phase'].includes(resolvedPhase)){
      send(ws,{type:'ROUND_RESOLVE_REJECTED',room:rn,from:'SERVER',data:{reason:'Resolved state stopped in the middle of round resolution.',turn:turnPublic3300(r)}});return

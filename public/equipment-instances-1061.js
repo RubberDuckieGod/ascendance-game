@@ -6,10 +6,10 @@
   const merchant = require('./merchant-terrain-rules-33627.js').definition(id);
   const downtime = require('./downtime-resource-rules-33622.js').equipmentDefinition(id);
   return merchant && {...merchant, ...downtime};
- });
+ }, () => node ? require('./masterworks-downtime-capability-1061.js') : root.ascMasterworksDowntimeCapability1061);
  if (node) module.exports = api;
  else root.ascEquipmentInstances1061 = api;
-})(globalThis, function (definitionFor) {
+})(globalThis, function (definitionFor, capability) {
  'use strict';
 
  const field = 'equippedInstances1061';
@@ -133,24 +133,31 @@
   return game?.[field]?.[hero]?.[slotKey(slot, index)];
  }
 
+ function activeMountReceipt(forge, row) {
+  const receipts = array(forge?.receipts);
+  const mount = receipts.filter(receipt => receipt?.targetId === row?.instanceId &&
+   ['install', 'strip'].includes(receipt?.operation)).at(-1);
+  if (mount?.operation !== 'install' || mount.recipeId !== row.attachment?.id || mount.itemId !== row.id) return null;
+  const uses = receipts.filter(receipt => receipt?.operation === 'install' && receipt.enhancementId === mount.enhancementId);
+  if (uses.length !== 1) return null;
+  const source = receipts.find(receipt => receipt?.operation === 'forge' && receipt.recipeId === mount.recipeId &&
+   receipt.copyId === mount.enhancementId && receipt.hero === mount.hero && receipt.sequence < mount.sequence);
+  return source ? mount : null;
+ }
+
  function eternalSteelArmor(game, hero) {
   const campaign = game?.campaign, forge = campaign?.masterworksForge1061;
-  if (campaign?.masterworksDowntime1061 !== true || !array(game.partyHeroes).includes(hero) ||
-      !campaign.instanceId32537 || forge?.campaignId !== campaign.instanceId32537 || !Array.isArray(forge.receipts)) return 0;
+  if (!capability()?.enabled(game) || !array(game.partyHeroes).includes(hero) || forge?.campaignId !== campaign.instanceId32537) return 0;
   const equipped = ['Armor', 'Shield'].filter(slot => equippedAt(game, hero, slot)?.attachment?.id === 'XR017');
   if (!equipped.length) return 0;
   const copies = collect(game);
   if (!copies) return 0;
   const active = equipped.some(slot => {
-   const {id, instanceId} = equippedAt(game, hero, slot);
-   const copy = copies.get(instanceId);
-   if (copy?.hero !== hero || copy.placement !== slot) return false;
-   const mount = forge.receipts.find(receipt => receipt?.operation === 'install' && receipt.recipeId === 'XR017' &&
-    receipt.targetId === instanceId && receipt.itemId === id);
+   const item = equippedAt(game, hero, slot);
+   const copy = copies.get(item.instanceId);
    // Forge ownership follows the physical item through transfer and Stash
    // recovery. The original installer need not be its current owner.
-   return !!mount && forge.receipts.some(receipt => receipt?.operation === 'forge' && receipt.recipeId === mount.recipeId &&
-    receipt.copyId === mount.enhancementId && receipt.hero === mount.hero && receipt.sequence < mount.sequence);
+   return copy?.hero === hero && copy.placement === slot && !!activeMountReceipt(forge, item);
   });
   return active ? 2 : 0;
  }
@@ -181,5 +188,5 @@
   return row;
  }
 
- return {field, isMarked, validCopy, collect, validateTransition, snapshot, apply, equippedAt, eternalSteelArmor, storeEquipped, removeEquipped, clearHero};
+ return {field, isMarked, validCopy, collect, validateTransition, snapshot, apply, equippedAt, activeMountReceipt, eternalSteelArmor, storeEquipped, removeEquipped, clearHero};
 });
