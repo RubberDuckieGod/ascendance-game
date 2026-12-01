@@ -112,7 +112,18 @@ async function claim(room,hero){
 }
 async function finishRound(room){
  const next=await room.pages[0].evaluate(()=>g.round+1);
- if(room.multi){const current=await room.pages[0].evaluate(()=>ascRoomTurn33618.state()?.turnHero),order=[...(current?[current]:[]),...room.party.filter(hero=>hero!==current)];for(const hero of order){if(await room.pages[0].evaluate(hero=>ascRoomTurn33618.state()?.passed?.[hero]===true,hero))continue;const page=await claim(room,hero);await page.evaluate(()=>ascRoomTurn33618.end())}}
+ if(room.multi){
+  const current=await room.pages[0].evaluate(()=>ascRoomTurn33618.state()?.turnHero),order=[...(current?[current]:[]),...room.party.filter(hero=>hero!==current)];
+  for(const hero of order){
+   if(await room.pages[0].evaluate(hero=>ascRoomTurn33618.state()?.passed?.[hero]===true,hero))continue;
+   const page=await claim(room,hero);
+   const at=await page.evaluate(()=>{const at=enemyAudit1074.packets.length;if(!ascRoomTurn33618.end())throw Error('PASS was not sent');return at});
+   // A subsequent Hero's CLAIM crosses a different WebSocket. Wait for the
+   // real server receipt and both consumers' release before sending it.
+   await page.waitForFunction(({at,hero})=>enemyAudit1074.packets.slice(at).some(m=>m.type==='TURN_COMMAND_ACK'&&m.data?.op==='PASS'&&m.data?.hero===hero),{at,hero});
+   for(const peer of room.pages)await peer.waitForFunction(({hero,next})=>{const turn=ascRoomTurn33618.state();return turn&&(turn.round===next||(turn.passed?.[hero]===true&&turn.turnHero!==hero))},{hero,next});
+  }
+ }
  else await room.pages[0].evaluate(()=>endTurn());
  for(const page of room.pages)await page.waitForFunction(round=>g.round===round&&g.phase==='Hero Phase',next,{timeout:20000});
  if(room.multi)await room.pages[0].waitForFunction(round=>enemyAudit1074.packets.some(message=>message.type==='ROUND_RESOLVE_ACK'&&message.data?.toRound===round),next);

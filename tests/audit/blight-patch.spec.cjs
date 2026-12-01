@@ -25,8 +25,25 @@ function fixture(enemy=false,staff=false,recovery=false){
  if(recovery){const st=runtimeHeroState('Rowan');st.hp=1;g.campaign.c4Blight=2;g.inventory.Rowan.push({key:'loot:LT157',kind:'loot',id:'LT157',qty:1});g.encDeck=[structuredClone(ENCS.find(c=>c.id==='EN061'))];g.encDiscard=[];}
  g.gold=47;render();
 }
+// Opening location features are now real choices, not a background text label.
+// Resolve optional opening features through the actual UI before exercising
+// unrelated Blight actions. Never force-click through a modal or edit its state.
+async function settleOpeningVisit(page){
+ await page.waitForFunction(()=>window.ascFirstVisitRuntime1061?.ready?.());
+ for(let attempt=0;attempt<8;attempt++){
+  const offers=await page.evaluate(()=>ascFirstVisitRuntime1061.offers().filter(o=>o.stage==='ready'||o.stage==='steps').map(o=>({id:o.id,stage:o.stage})));
+  if(!offers.length){await expect(page.locator('#firstVisitDialog1061')).toBeHidden();return}
+  const next=offers[0];expect(next.stage,'Unexpected mandatory First Visit selection: '+next.id).toBe('ready');
+  const modal=page.locator('#firstVisitDialog1061');
+  await expect(modal).toBeVisible();
+  await modal.getByRole('button',{name:/^(Decline this feature|No eligible option — continue)$/}).click();
+  await expect.poll(()=>page.evaluate(id=>ascFirstVisitRuntime1061.offers().some(o=>o.id===id&&o.stage==='ready'),next.id)).toBe(false);
+ }
+ throw Error('Opening First Visit choices did not settle');
+}
 async function offline(page,quest='Q040'){
  await open(page);await page.evaluate(({quest,prepare})=>{init(quest,['Rowan','Lyra']);lobbySetMultiplayerControls('local','PATCH-OFFLINE','Rowan');lobbyClose();(0,eval)('('+prepare+')')()}, {quest,prepare:fixture.toString()});
+ await settleOpeningVisit(page);
 }
 async function canonical(page){
  const at=await page.evaluate(()=>{const at=patchPackets.length;mpSend('REQUEST_STATE',{});return at});
@@ -47,6 +64,7 @@ async function nativeRoom(browser,{count=1,enemy=false,hero='Rowan',staff=false,
  await pages[0].evaluate(()=>partyStart32716());
  for(const page of pages)await page.waitForFunction(()=>document.body.dataset.ascAdventureActive==='1'&&ascRoomTurn33618.state()?.phase==='Hero Phase');
  await pages[0].evaluate(()=>ascRoomTurn33618.claim());await pages[0].waitForFunction(hero=>ascRoomTurn33618.state()?.turnHero===hero,hero);
+ await settleOpeningVisit(pages[0]);
  return {pages,contexts,code,errors,close:()=>Promise.allSettled(contexts.map(context=>context.close()))};
 }
 async function command(page,op,hero){
@@ -177,9 +195,15 @@ test('Blight Patch online Rest: the real two-Action Rest commits exactly one sup
  try{
   const before=await canonical(page),hp=before.heroRuntimeStates.Rowan.hp;
   expect(before.inventory.Rowan.some(row=>row.id==='LT012'&&row.qty>0)).toBe(false);
+  expect(before.tiles['0,0'].blightPatches33624).toBe(1);
+  expect(before.tiles['0,0'].blightHealingSuppressedRound33624).not.toBe(String(before.round));
+  expect(before.heroRuntimeStates.Rowan.maxHp-hp).toBeGreaterThanOrEqual(3);
+  expect(before.heroRuntimeStates.Rowan.conditions||[]).not.toContain('Regrouped');
+  expect(Object.values(before.equipped.Rowan||{}).flat()).not.toContain('EQ099');
+  // Rest recovers 3 Health for 2 Actions; WE014 reduces the first recovery by exactly 1.
   await page.locator('#mechanicsActions33621').getByRole('button',{name:'Rest · 2 Actions',exact:true}).click();
-  await expect.poll(async()=>{const saved=await canonical(page);return {hp:saved.heroRuntimeStates.Rowan.hp,actions:saved.roomAuthority3300.actions.Rowan,meter:saved.tiles['0,0'].blightHealingSuppressedRound33624}}).toEqual({hp:hp+1,actions:1,meter:String(before.round)});
-  expect(room.errors).toEqual([]);await info.attach('blight-patch-online-rest-measurement',{body:JSON.stringify({beforeHp:hp,expectedHp:hp+1,expectedActions:1}),contentType:'application/json'});
+  await expect.poll(async()=>{const saved=await canonical(page);return {hp:saved.heroRuntimeStates.Rowan.hp,actions:saved.roomAuthority3300.actions.Rowan,meter:saved.tiles['0,0'].blightHealingSuppressedRound33624}}).toEqual({hp:hp+2,actions:1,meter:String(before.round)});
+  expect(room.errors).toEqual([]);await info.attach('blight-patch-online-rest-measurement',{body:JSON.stringify({beforeHp:hp,expectedHp:hp+2,baseRecovery:3,blightReduction:1,expectedActions:1}),contentType:'application/json'});
  }finally{await room.close()}
 });
 
@@ -191,6 +215,7 @@ test('Blight Patch real round worker: EQ066 Nature’s Blessing is suppressed on
   const suppressed=await canonical(page);expect(suppressed.heroRuntimeStates.Vaelis.hp).toBe(hp);expect(suppressed.tiles['0,0'].blightPatches33624).toBe(1);expect(suppressed.tiles['0,0'].blightHealingSuppressedRound33624).toBe(String(before.round+1));
   const messages=await page.evaluate(()=>g.adventureLog.map(row=>typeof row==='string'?row:JSON.stringify(row)));expect(messages.some(row=>row.includes('Nature’s Blessing')&&/recovers? 0/.test(row))).toBe(true);expect(messages.some(row=>row.includes('Blight Patch')&&row.includes('reduced by 1'))).toBe(true);
   await page.evaluate(()=>ascRoomTurn33618.claim());await page.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Vaelis');
+  await settleOpeningVisit(page);
   await page.locator('#cleanseBlight33624').click();await expect.poll(async()=>{const saved=await canonical(page);return {patches:saved.tiles['0,0'].blightPatches33624,actions:saved.roomAuthority3300.actions.Vaelis}}).toEqual({patches:0,actions:2});
   await page.evaluate(()=>ascRoomTurn33618.end());await page.waitForFunction(round=>g.round===round+2&&g.phase==='Hero Phase',before.round,{timeout:15000});
   const cleansed=await canonical(page);expect(cleansed.heroRuntimeStates.Vaelis.hp).toBe(hp+1);expect(cleansed.tiles['0,0'].blightPatches33624).toBe(0);expect(room.errors).toEqual([]);
