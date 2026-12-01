@@ -331,6 +331,140 @@ test('Quest transition: Q036 room persists the Mountain Heart opening and earned
  }finally{await connected.close()}
 });
 
+function prepareMountainHeartDecision({wardHp=0,kingHp=0}={}){
+ const party=[...g.partyHeroes];
+ init('Q036',party);
+ const descent={event:'WE012',quest:'Q035',day:2,outcome:'Completed'};
+ Object.assign(g.campaign,{instanceId32537:'mountain-heart-decision',masterworksDowntime1061:true,
+  masterworksDowntimeAuthority1061:'mountain-heart-decision',currentQuest:'Q036',activeEvent:'WE012',day:3,downtime:false,
+  questStatus:{Q034:'Available',Q035:'Completed',Q036:'Available'},lastQuestOutcome:descent,history:[descent],campaignEnded:false,
+  afterQuestExplore32920:{active:false,quest:'Q035'},afterQuestExploreDismissed32920:{Q035:true},c3Instability:4});
+ const count=party.length===1?2:3;
+ const objectives=Object.fromEntries(Array.from({length:count},(_,index)=>[`L124#${index}`,{loc:'L124',hp:index===0?wardHp:0,max:2}]));
+ g.campaign.c34Quest={id:'Q036',resolved:false,counters:{},flags:{transformed:true,heartforgedSurge:true,optional:{},revealed:{L124:true}},objectives};
+ const king=encounterEnemy320('E068');
+ Object.assign(king,{enemyId:'E068',hp:kingHp,armor:0});
+ g.tiles['0,0'].enemies=[king];
+ g.partyQuestItems=['LT170'];
+ g.equipmentDecks={...g.equipmentDecks,Legendary:party.length===1?['EQ008']:['EQ008','EQ027']};
+ for(const hero of party){g.xp[hero]=900;g.levels[hero]=4;g.inventory[hero]=[];}
+ g.reputation=1;g.gold=37;g.round=10;g.phase='Hero Phase';
+ g.questTransitionAuthority33626={version:'3.36.26',epoch:4,commands:{}};
+}
+
+function inspectMountainDecision(game=g){
+ const c=game.campaign;
+ return {choice:c.c3MountainHeartChoice??null,kharvek:c.c3KharvekFate??null,victory:c.c3CampaignVictory===true,
+  unlocked:c.c3HeartwardensUnlocked===true,ended:c.campaignEnded===true,status:c.questStatus.Q036,last:c.lastQuestOutcome,
+  history:(c.history||[]).filter(entry=>entry.quest==='Q036'&&entry.outcome==='Completed'),
+  awards:Object.values(c.questRewardReceipts33622||{}).filter(receipt=>receipt.quest==='Q036'),
+  xp:Object.fromEntries(game.partyHeroes.map(hero=>[hero,game.xp[hero]])),reputation:game.reputation,gold:game.gold,
+  equipment:Object.fromEntries(game.partyHeroes.map(hero=>[hero,(game.inventory[hero]||[]).filter(item=>item.kind==='equipment').map(item=>item.id).sort()])),
+  deck:game.equipmentDecks.Legendary,items:game.partyQuestItems};
+}
+
+function mountainChoice(page,choice){
+ return page.getByRole('group',{name:'Mountain Heart choice'}).getByRole('button',{name:`${choice} the Mountain Heart`,exact:true});
+}
+
+async function seedSoloMountainDecision(page,state){
+ await page.evaluate(({source,state})=>{init('Q001',['Rowan']);(0,eval)('('+source+')')(state);lobbyClose();render()},
+  {source:prepareMountainHeartDecision.toString(),state});
+}
+
+function expectMountainDecision(after,before,choice){
+ const xp=Object.fromEntries(Object.entries(before.xp).map(([hero,value])=>[hero,value+350]));
+ expect(after).toMatchObject({choice,kharvek:'Defeated',victory:true,unlocked:true,ended:true,status:'Completed',
+  last:{quest:'Q036',outcome:'Completed',day:3},history:[{quest:'Q036',event:'WE012',outcome:'Completed',day:3}],
+  xp,reputation:before.reputation+3,gold:before.gold,deck:[],items:['LT170','LT172']});
+ expect(after.items.filter(id=>id==='LT172')).toHaveLength(1);
+ expect(after.awards).toHaveLength(1);
+ const awarded=Object.values(after.equipment);
+ expect(awarded.every(cards=>cards.length===1)).toBe(true);
+ expect(awarded.flat().sort()).toEqual([...before.deck].sort());
+}
+
+const MOUNTAIN_DECISIONS=['Seal','Harmonize','Shatter'];
+
+test('Quest transition: Q036 keeps the Mountain Heart choice closed until its Wards and Heartforged King are defeated',async({page})=>{
+ await open(page);
+ for(const state of [{wardHp:1,kingHp:18},{wardHp:1,kingHp:0},{wardHp:0,kingHp:1}]){
+  await seedSoloMountainDecision(page,state);
+  for(const choice of MOUNTAIN_DECISIONS)await expect(mountainChoice(page,choice)).toHaveCount(0);
+  expect(await page.evaluate(inspectMountainDecision)).toMatchObject({choice:null,status:'Available',awards:[],history:[]});
+ }
+ await page.locator('#attack').click();
+ for(const choice of MOUNTAIN_DECISIONS)await expect(mountainChoice(page,choice)).toBeVisible();
+ expect(await page.evaluate(inspectMountainDecision)).toMatchObject({choice:null,status:'Available',awards:[],history:[],items:['LT170']});
+});
+
+for(const choice of MOUNTAIN_DECISIONS)test(`Quest transition: Q036 solo commits ${choice} once and restores the Mountain Heart decision`,async({page})=>{
+ await open(page);
+ await seedSoloMountainDecision(page,{});
+ for(const available of MOUNTAIN_DECISIONS)await expect(mountainChoice(page,available)).toBeEnabled();
+ const before=await page.evaluate(inspectMountainDecision);
+ expect(before).toMatchObject({choice:null,status:'Available',history:[]});
+ await mountainChoice(page,choice).click();
+ await expect.poll(()=>page.evaluate(()=>g.campaign.c3MountainHeartChoice)).toBe(choice);
+ const completed=await page.evaluate(inspectMountainDecision);
+ expectMountainDecision(completed,before,choice);
+ for(const option of MOUNTAIN_DECISIONS)await expect(mountainChoice(page,option)).toHaveCount(0);
+ const saved=await page.evaluate(()=>buildSaveFile('Mountain Heart aftermath'));
+ await page.reload({waitUntil:'domcontentloaded'});
+ await page.waitForFunction(()=>window.ascQuestTransition33626?.ready());
+ await page.evaluate(payload=>{lobbyClose();applyLoadedSave(payload)},saved);
+ expect(await page.evaluate(inspectMountainDecision)).toEqual(completed);
+ for(const option of MOUNTAIN_DECISIONS)await expect(mountainChoice(page,option)).toHaveCount(0);
+});
+
+test('Quest transition: Q036 room host chooses once with an authoritative reward preserved through replay and rejoin',async({browser})=>{
+ const connected=await room(browser,2,{fromDisk:true,orderedJoin:true,prepare:prepareMountainHeartDecision});
+ const [host,peer]=connected.pages;
+ try{
+  const original=await canonical(host);
+  const before=await host.evaluate(inspectMountainDecision,original);
+  expect(before).toMatchObject({choice:null,status:'Available',awards:[],history:[],xp:{Rowan:900,Lyra:900}});
+  for(const choice of MOUNTAIN_DECISIONS)await expect(mountainChoice(host,choice)).toBeEnabled();
+  await expect(peer.locator('#questObjectiveStatus').getByText('The room host chooses the Mountain Heart outcome.',{exact:true})).toBeVisible();
+  for(const choice of MOUNTAIN_DECISIONS)await expect(mountainChoice(peer,choice)).toHaveCount(0);
+  const rejectedAt=await peer.evaluate(()=>{
+   const at=questPackets.length;
+   mpSend('Q036_MOUNTAIN_HEART_CHOICE',{id:'peer-mountain-heart',choice:'Shatter',baseRevision:mpRoomRevision,
+    campaignId:g.campaign.instanceId32537,questEpoch33626:g.questTransitionAuthority33626.epoch});
+   return at;
+  });
+  const rejection=await peer.waitForFunction(at=>questPackets.slice(at).find(packet=>packet.type==='Q036_MOUNTAIN_HEART_CHOICE_REJECTED'&&packet.data?.id==='peer-mountain-heart')?.data,rejectedAt);
+  const rejected=await rejection.jsonValue();
+  expect(rejected.reason||rejected.error).toMatch(/host/i);
+  expect(await host.evaluate(inspectMountainDecision,await canonical(host))).toEqual(before);
+  const selectedAt=await host.evaluate(()=>{
+   const send=mpSend;
+   mpSend=function(type,data){
+    if(type==='Q036_MOUNTAIN_HEART_CHOICE')window.mountainChoiceCommand=structuredClone(data);
+    return send.apply(this,arguments);
+   };
+   return questPackets.length;
+  });
+  await mountainChoice(host,'Harmonize').click();
+  await host.waitForFunction(at=>questPackets.slice(at).some(packet=>packet.type==='Q036_MOUNTAIN_HEART_CHOICE_ACK'),selectedAt);
+  const canonicalAfter=await canonical(host);
+  const completed=await host.evaluate(inspectMountainDecision,canonicalAfter);
+  expectMountainDecision(completed,before,'Harmonize');
+  expect(completed.awards[0]).toMatchObject({quest:'Q036',xpByHero:{Rowan:350,Lyra:350},reputation:3,questItems:['LT172']});
+  await expect.poll(()=>peer.evaluate(inspectMountainDecision)).toEqual(completed);
+  const replayAt=await host.evaluate(()=>{const at=questPackets.length;mpSend('Q036_MOUNTAIN_HEART_CHOICE',mountainChoiceCommand);return at});
+  await host.waitForFunction(at=>questPackets.slice(at).some(packet=>packet.type==='Q036_MOUNTAIN_HEART_CHOICE_ACK'&&packet.data?.duplicate),replayAt);
+  const persisted=JSON.parse(fs.readFileSync(path.join(server.dir,`${connected.code}.json`),'utf8')).state.game;
+  expect(await host.evaluate(inspectMountainDecision,persisted)).toEqual(completed);
+  await peer.reload({waitUntil:'domcontentloaded'});
+  await peer.waitForFunction(()=>window.ascQuestTransition33626?.ready());
+  await peer.evaluate(code=>{lobbySetMultiplayerControls('remote',code,'Lyra');mpConnect()},connected.code);
+  await peer.waitForFunction(()=>mpJoinReady&&document.body.dataset.ascAdventureActive==='1'&&g.campaign.currentQuest==='Q036');
+  await expect.poll(()=>peer.evaluate(inspectMountainDecision)).toEqual(completed);
+  expect(await host.evaluate(inspectMountainDecision,await canonical(host))).toEqual(completed);
+ }finally{await connected.close()}
+});
+
 test('Quest transition: every solo Lost Hero returns at Level 1 on a clean next-Quest board',async({page},info)=>{
  await open(page);
  const results=await page.evaluate(()=>{
