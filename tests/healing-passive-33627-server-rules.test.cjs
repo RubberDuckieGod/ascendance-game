@@ -1,12 +1,13 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path'),net=require('node:net'),{spawn}=require('node:child_process'),{once}=require('node:events'),WebSocket=require('ws');
 const clone=x=>structuredClone(x);
-function fixture({entry=false,prayer=false,passage=false,passive=false}={}){
+function fixture({entry=false,prayer=false,passage=false,passive=false,potion=false}={}){
  const card=(id,uid)=>({id,uid,name:id==='H003-016'?'Shepherd the Faithful':'Prayer of Restoration',cost:1,category:id==='H003-016'?'Movement':'Support',speed:'Action'});
  const g={round:1,phase:'Hero Phase',activeHero:'Elara',partyHeroes:['Elara','Aldric'],hero:{x:0,y:0},hp:5,actions:0,conditions:[],inspired:false,heroDeck:[{id:'H001-001',uid:'aldric-entry-draw',name:'Audit draw'}],heroHand:[{id:'H001-002',uid:'aldric-initial',name:'Audit initial'}],heroDiscard:[],heroRuntimeStates:{Elara:{hp:5,maxHp:10,actions:3,x:0,y:0,conditions:[],deck:[1,2,3].map(n=>({id:'H003-001',uid:'elara-draw-'+n,name:'Audit draw '+n})),hand:prayer?[card('H003-013','prayer-1'),card('H003-013','prayer-2')]:[card('H003-016','shepherd')],discard:[]}},equipped:{Elara:{Weapon:null,Armor:null,Accessory:['EQ142']},Aldric:{Weapon:'EQ003',Armor:'EQ086',Shield:'EQ078',Accessory:[]}},inventory:{Elara:[],Aldric:[]},partyQuestItems:[],lootDeck:[],lootDiscard:[],equipmentDecks:{Common:['EQ001']},gold:100,reputation:0,xp:{Elara:500,Aldric:0},levels:{Elara:3,Aldric:1},heroKills3259:{Elara:0,Aldric:0},tiles:{'0,0':{id:'L001',name:'Origin',terrain:'Road',traits:['Outdoor'],edges:{E:true},visited:true,revealResolved:true,enc:false,enemies:[],searchLimit:1,searchCount:0},'1,0':{id:'L003',name:'Destination',terrain:'Road',traits:['Outdoor'],edges:{W:true},visited:!entry,revealResolved:true,enc:entry,enemies:[],searchLimit:1,searchCount:0}},pool:[],searchDeck:[],encDeck:[{id:'EN029',name:'Traveling Merchant',type:'Merchant',a:'Buy/sell Common Equipment',b:'Buy/sell Common or Uncommon Equipment',c:'Buy/sell up to Rare Equipment; one Item is free',d:'Buy/sell any non-Unique Equipment; one purchase costs 25 Gold less',reward:'Merchant access'}],encDiscard:[],campaign:{currentQuest:'Q002',activeEvent:'WE001',instanceId32537:'HEALING-SERVER-33627',day:1,downtime:false,questStatus:{Q002:'Available'},history:[],heroFates:{},q002:{resolved:false,wagons:[]}}};
  if(passage){g.partyHeroes.push('Asha');g.heroRuntimeStates.Asha={hp:10,maxHp:10,actions:0,x:0,y:0,conditions:[],deck:[],hand:[],discard:[]};g.equipped.Asha={Accessory:[]};g.inventory.Asha=[];g.levels.Asha=5;g.asc329={totem:{'1,0':1}}}
  if(prayer){g.partyHeroes.push('Seraphine');g.seraphine={hp:11,maxHp:11,actions:0,x:0,y:0,conditions:[],oathboundRound:0};g.seraphineDeck=[];g.seraphineHand=[];g.seraphineDiscard=[];g.equipped.Seraphine={Accessory:[]};g.inventory.Seraphine=[];g.levels.Seraphine=1}
  if(passive){g.partyHeroes.push('Thorne');g.heroRuntimeStates.Thorne={hp:10,maxHp:10,actions:0,x:0,y:0,conditions:[],deck:[],hand:[],discard:[]};g.equipped.Thorne={Accessory:[]};g.inventory.Thorne=[];g.levels.Thorne=7;g.tiles['0,0'].vineTerrain32526={owner:'Thorne'}}
+ if(potion){g.levels.Elara=4;g.xp.Elara=750;g.conditions=['Poisoned'];g.inventory.Elara=[{id:'LT002',kind:'loot',key:'loot:LT002',qty:1}]}
  return g;
 }
 async function port(){return new Promise((resolve,reject)=>{const s=net.createServer();s.on('error',reject);s.listen(0,'127.0.0.1',()=>{const p=s.address().port;s.close(()=>resolve(p))})})}
@@ -36,5 +37,28 @@ test('actual room: Prayer queues Verdant Reach, then draws and discards the chos
   const final=(await r.b.canonical()).data.game;assert.deepEqual(uids(final.heroHand),['aldric-entry-draw']);assert.deepEqual(uids(final.heroDiscard),['aldric-initial']);assert.equal(final.heroDeck.length,0);assert.equal(final.heroRuntimeStates.Elara.actions,2);assert.deepEqual(final.heroRuntimeStates.Elara.hand,main.heroRuntimeStates.Elara.hand);assert.equal(final.heroAbilityRuntime3362.round['Thorne::Verdant Reach'],1);assert.deepEqual(final.healingPassiveChoices33627.Elara,[]);assert.equal((await r.a.turn()).pendingByHero.Elara,false);
   const consumed=await r.a.rpc('MECHANICS_COMMAND','RESOLVE_HEAL_PASSIVE',{choiceId:choice.id,discardUid:'aldric-entry-draw'});assert.equal(consumed.type,'MECHANICS_COMMAND_REJECTED');assert.deepEqual((await r.a.canonical()).data.game.heroHand,final.heroHand);
   const saved=JSON.parse(fs.readFileSync(path.join(r.dir,r.name+'.json'),'utf8')).state.game;assert.deepEqual(uids(saved.heroHand),['aldric-entry-draw']);assert.deepEqual(uids(saved.heroDiscard),['aldric-initial']);assert.equal(saved.heroRuntimeStates.Elara.actions,2);assert.deepEqual(saved.healingPassiveChoices33627.Elara,[]);
+ }finally{await r.close()}
+});
+
+test('actual room: a last-Action Healing Potion keeps Elara active for her exact Purifying Light choice',{timeout:30000},async()=>{
+ const r=await room({potion:true});try{
+  assert.equal((await r.a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-2})).type,'TURN_COMMAND_ACK');
+  const before=(await r.a.canonical()).data.game;
+  assert.equal(before.heroRuntimeStates.Elara.actions,1);
+  const id='FINAL-POTION-WITH-PASSIVE',args={id,itemKey:'loot:LT002',targetHero:'Aldric'};
+  const used=await r.a.rpc('MECHANICS_COMMAND','HEALING_POTION_1082',args);
+  assert.equal(used.type,'MECHANICS_COMMAND_ACK',used.data.reason);assert.equal(used.data.result.heal,4);
+  const pending=(await r.b.canonical()).data.game,choice=pending.healingPassiveChoices33627.Elara[0];
+  assert.equal(choice.label,'Purifying Light');assert.equal(choice.hero,'Aldric');
+  assert.equal(pending.hp,before.hp+4);assert.equal(pending.heroRuntimeStates.Elara.actions,0);
+  assert.equal((await r.a.turn()).turnHero,'Elara');assert.equal((await r.a.turn()).pendingByHero.Elara,true);
+  assert.equal((await r.b.rpc('MECHANICS_COMMAND','RESOLVE_HEAL_PASSIVE',{choiceId:choice.id,accept:true,condition:'Poisoned'})).type,'MECHANICS_COMMAND_REJECTED');
+  assert.equal((await r.a.rpc('MECHANICS_COMMAND','HEALING_POTION_1082',args)).data.duplicate,true);
+  const cleared=await r.a.rpc('MECHANICS_COMMAND','RESOLVE_HEAL_PASSIVE',{choiceId:choice.id,accept:true,condition:'Poisoned'});
+  assert.equal(cleared.type,'MECHANICS_COMMAND_ACK',cleared.data.reason);
+  const final=(await r.b.canonical()).data.game;
+  assert.ok(!final.conditions.includes('Poisoned'));assert.equal(final.hp,before.hp+4);
+  assert.deepEqual(final.lootDiscard,['LT002']);assert.deepEqual(final.inventory.Elara,[]);
+  assert.equal((await r.a.turn()).turnHero,null);assert.equal((await r.a.turn()).pendingByHero.Elara,false);
  }finally{await r.close()}
 });

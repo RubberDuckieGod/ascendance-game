@@ -117,7 +117,49 @@ function useSmokeBomb1061(g,h,args){
  (g.adventureLog??=[]).unshift(message);
  return {cost,free,itemId:'LT015',message};
 }
+// Potion use must be a single canonical transaction: validate recipient and
+// inventory before spending, then debit AP and consume exactly one potion.
+const healingPotions1082={LT001:{name:'Minor Healing Potion',amount:2},LT002:{name:'Healing Potion',amount:4},LT003:{name:'Greater Healing Potion',amount:6}};
+function healingPotionOptions1082(g,h,itemKey){
+ const statuses=boneStatuses1059(),b=body(g,h),p=pos(g,h),fates=g?.campaign?.heroFates||{};
+ if(!g?.partyHeroes?.includes(h)||!b||Number(b.hp)<=0||b.lost||b.removed||['Dead','Lost','Removed'].includes(fates[h]?.status))return {error:'A living Hero must use the potion.'};
+ if(g.phase!=='Hero Phase'||g.campaign?.downtime||g.campaign?.campaignEnded||g.passedHeroes32521?.[h])return {error:'Use a Healing Potion during your Hero turn.'};
+ const statusError=statuses.actionError(b);if(statusError)return {error:statusError};
+ const row=(g.inventory?.[h]||[]).find(r=>r.key===itemKey&&r.kind==='loot'&&Number.isInteger(r.qty)&&r.qty>0&&Object.prototype.hasOwnProperty.call(healingPotions1082,r.id));
+ if(!row)return {error:'That Healing Potion is no longer in your Inventory.'};
+ const free=b.freeConsumable32526===true,cost=free?0:1;
+ if(!free&&Number(b.actions||0)-Number(b.attackOnlyActions||0)<1)return {error:'Using a Healing Potion requires 1 general Action.'};
+ const targets=(g.partyHeroes||[]).filter(target=>{
+  const t=body(g,target),q=pos(g,target);
+  return t&&q&&p&&q.x===p.x&&q.y===p.y&&!t.lost&&!t.removed&&!['Dead','Lost','Removed'].includes(fates[target]?.status)&&Number(t.hp)>=0&&Number(t.hp)<statuses.maxHp(g,target)&&!t.noHealUntilTurnEnd&&t.noHealUntilRound!==g.round;
+ });
+ if(!targets.length)return {error:'No injured or Downed Hero at this Location can recover Health.'};
+ return {cost,free,targets,itemId:row.id,...healingPotions1082[row.id]};
+}
+function useHealingPotion1082(g,h,args={}){
+ const quote=healingPotionOptions1082(g,h,args.itemKey);if(quote.error)return quote;
+ const target=String(args.targetHero||'');if(!quote.targets.includes(target))return {error:'Choose an eligible injured or Downed Hero at your Location.'};
+ const b=body(g,h),inventory=g.inventory[h],i=inventory.findIndex(r=>r.key===args.itemKey&&r.id===quote.itemId&&r.kind==='loot'&&r.qty>0);
+ if(i<0)return {error:'Potion inventory changed.'};
+ const healing=typeof module==='object'&&module.exports?require('./healing-summons-rules-33627.js'):globalThis.ascHealingSummonsRules33627;
+ if(!healing)return {error:'Healing rules are unavailable.'};
+ // Consume the Master Engineer waiver as part of this same use.
+ if(quote.free)b.freeConsumable32526=false;else b.actions-=quote.cost;
+ if(--inventory[i].qty===0)inventory.splice(i,1);
+ (g.lootDiscard??=[]).push(quote.itemId);
+ let amount=quote.amount;
+ const qid=g.campaign?.currentQuest,questNo=Number(String(qid||'').slice(1)),rep=g.campaign?.factionReputation3342||{};
+ if(questNo>=37&&questNo<=48&&Number(rep.lanternApothecary||0)>=5){
+  const root=(g.campaign.repPerks3360??={quest:{},event:{},downtime:{}});root.quest??={};const q=root.quest[qid]??={};
+  if(!q.lanternExaltedPotion){q.lanternExaltedPotion=true;amount+=2}
+ }
+ const heal=healing.heal(g,target,amount,{actor:h,random:args.random},h);
+ const message='ITEM: '+h+' uses '+quote.name+' on '+target+' — '+(quote.free?'0 Actions (Master Engineer free consumable consumed)':'1 Action spent')+'; '+heal+' Health recovered. Potion discarded.';
+ (g.adventureLog??=[]).unshift(message);
+ return {cost:quote.cost,free:quote.free,itemId:quote.itemId,targetHero:target,heal,health:body(g,target).hp,patchChanged:true,message};
+}
 function action(g,h,op,args={}){
+ if(op==='HEALING_POTION_1082')return useHealingPotion1082(g,h,args);
  if(op==='SMOKE_BOMB_1061')return useSmokeBomb1061(g,h,args);
  if(op==='PLAY_UNYIELDING_STAND_1071')return battlefield1071().playStand(g,h,{...args,turnHero:h});
  if(op==='PLAY_TOTEM_1071')return battlefield1071().playTotem(g,h,{...args,turnHero:h},{actor:h});
@@ -253,5 +295,5 @@ function craftPlan(recipe,inventory,lookup,crystal){
  if(crystal){for(const m of materials){const have=inventory.filter(x=>x.id===m.id).reduce((n,x)=>n+Number(x.qty||0),0);if(have<m.qty&&/^(Rare|Epic)$/i.test(lookup(m.id)?.rarity||'')){m.qty--;substitution={id:m.id,qty:1};break}}}
  return {materials:materials.filter(m=>m.qty>0),substitution,consumeCrystal:!!substitution&&(recipe.consumeCrystal33621===true||(recipe.consumeCrystal33621!==false&&!/\b(?:not|never)\s+(?:consume|discard)\b/i.test(recipe.rules||recipe.special||'')&&/\b(?:consume|discard)\s+(?:the\s+)?Crystal of Creation\b/i.test(recipe.rules||recipe.special||'')))};
 }
-return {state,hero,body,pos,tile,equipped,owns,consume,encounter,turn,neighbors,nearFeature,restriction,cooldowns,cooldownSnapshot,validateCooldownSnapshot,applyCooldowns,action,craftPlan,boneCommandScope,boneCommandOptions,commandBoneServant,preserveBoneCommand};
+return {state,hero,body,pos,tile,equipped,owns,consume,encounter,turn,neighbors,nearFeature,restriction,cooldowns,cooldownSnapshot,validateCooldownSnapshot,applyCooldowns,action,healingPotionOptions1082,useHealingPotion1082,craftPlan,boneCommandScope,boneCommandOptions,commandBoneServant,preserveBoneCommand};
 });
