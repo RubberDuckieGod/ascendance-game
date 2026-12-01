@@ -260,6 +260,42 @@ for(const size of [{width:320,height:568},{width:393,height:852},{width:430,heig
  }finally{await context.close()}
 });
 
+
+test('Phone world map: delayed boot retry cannot overwrite a selected region',async({browser})=>{
+ const context=await browser.newContext({viewport:{width:320,height:568},isMobile:true,hasTouch:true,deviceScaleFactor:2});
+ try{
+  // Defer only the genuine final world-map boot callback so the old race
+  // reproduces deterministically, even on fast or heavily loaded runners.
+  await context.addInitScript(()=>{
+   const original=window.setTimeout.bind(window);
+   window.setTimeout=(callback,delay,...args)=>{
+    if(delay===2600&&typeof callback==='function'&&callback.name==='boot'&&String(callback).includes('ASCENDANCE_WORLD_MAP_VERSION')){
+     window.releaseWorldMapBoot=()=>callback(...args);
+     return original(()=>{},0);
+    }
+    return original(callback,delay,...args);
+   };
+  });
+  const page=await context.newPage();page.on('dialog',d=>d.dismiss());
+  await page.goto(server.url,{waitUntil:'domcontentloaded'});
+  await page.waitForFunction(()=>window.ascPhone1074?.ready()&&window.releaseWorldMapBoot&&window.ascendance3342);
+  await showFrontMenu1077(page);
+  // Let the other normal boot retries finish; the last is deliberately held.
+  await page.waitForTimeout(2000);
+  await page.locator('#worldMapLobbyBtn3342').click();
+  const map=page.locator('#worldMapOverlay3342'),pick=map.locator('.wmMobileRegions1077 [data-region="stormcoast"]');
+  await pick.tap();await expect(pick).toHaveAttribute('aria-pressed','true');
+  expect(await page.evaluate(()=>ascendance3342().selected)).toBe('stormcoast');
+  await page.evaluate(()=>window.releaseWorldMapBoot());
+  await expect(pick).toHaveAttribute('aria-pressed','true');
+  expect(await page.evaluate(()=>ascendance3342().selected)).toBe('stormcoast');
+  await expect(map.locator('#wmDetails3342 h3')).toHaveText(await pick.textContent());
+  await expect(map.locator('.wmRegion3342[data-region="stormcoast"]')).toHaveClass(/selected/);
+  await map.locator('#wmClose3342').click();
+  await expect(map).toBeHidden();
+ }finally{await context.close()}
+});
+
 test('Party chat: iPhone and Android-sized Chrome clients send during another Hero turn, display unread counts and preserve game state',async({browser},info)=>{
  const android={width:412,height:915},room=await twoClients(browser,{party:['Lyra','Aldric'],peerSize:android,peerDevice:{userAgent:'Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36'}});
  try{
