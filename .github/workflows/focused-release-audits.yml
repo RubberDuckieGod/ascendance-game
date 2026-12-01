@@ -1,0 +1,41 @@
+name: Blight Patch and Downtime release checks
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: focused-release-audits-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+jobs:
+  browser-check:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - suite: blight-patch
+            name: Blight Patch browser checks
+          - suite: downtime
+            name: Downtime browser checks
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: Run the focused browser suite
+        env:
+          AUDIT_RESULTS: test-results/focused-audits/${{ matrix.suite }}/results.json
+        run: >-
+          npx playwright test --config=playwright.focused-audits.config.cjs
+          --project=${{ matrix.suite }} --output=test-results/focused-audits/${{ matrix.suite }}/browser
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: focused-audit-${{ matrix.suite }}
+          path: test-results/focused-audits/${{ matrix.suite }}/

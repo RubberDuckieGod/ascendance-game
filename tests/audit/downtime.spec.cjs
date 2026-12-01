@@ -1,8 +1,13 @@
-const {test,expect}=require('@playwright/test');
+const {test:base,expect}=require('@playwright/test');
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),net=require('node:net');
 const {spawn}=require('node:child_process'),{once}=require('node:events');
 
-async function load(page,url='/'){
+const test=base.extend({isolatedUrl:async({},use)=>{
+ const server=await startAuditServer();
+ try{await use(server.url)}finally{await server.close()}
+}});
+
+async function load(page,url){
  page.on('dialog',d=>d.dismiss());await page.goto(url,{waitUntil:'domcontentloaded'});
  await page.waitForFunction(()=>window.ascDowntimeRules33622&&window.ascDowntime33622);
  await page.evaluate(()=>{window.downtimeTestPackets=[];const before=mpHandleMessage;mpHandleMessage=function(m){downtimeTestPackets.push(m);return before.apply(this,arguments)}});
@@ -22,73 +27,94 @@ async function canonical(page){
  await page.waitForFunction(count=>downtimeTestPackets.slice(count).some(m=>m.type==='ROOM_STATE'),count);
  return page.evaluate(count=>downtimeTestPackets.slice(count).find(m=>m.type==='ROOM_STATE').data.game,count);
 }
-async function nativeRoom(browser,url='/',{craftLyra=false,inventoryLyra=false,guestHero='Lyra',potionFixture=null,dataDir}={}){
+async function nativeRoom(browser,url,{craftLyra=false,inventoryLyra=false,guestHero='Lyra',potionFixture=null,dataDir}){
  const contexts=[await browser.newContext(),await browser.newContext()],pages=await Promise.all(contexts.map(c=>c.newPage()));
+ const heroes=['Aldric',guestHero];
  const code=`DOWNTIME${Date.now()}${Math.floor(Math.random()*10000)}`,frames=[];
- for(const [i,page]of pages.entries()){
-  page.on('websocket',ws=>ws.on('framesent',f=>{try{const m=JSON.parse(String(f.payload));if(m.type==='DOWNTIME_COMMAND')frames.push({client:i,...m})}catch(_){}}));
-  await load(page,url);
- }
- if(potionFixture){
-  const save=await pages[0].evaluate(({quest,actions,captain,blight,dayFive})=>{
-   init(quest,['Aldric','Lyra']);
+ const close=()=>Promise.allSettled(contexts.map(c=>c.close()));
+ try{
+  for(const [index,page] of pages.entries()){
+   page.on('websocket',ws=>ws.on('framesent',f=>{try{const m=JSON.parse(String(f.payload));if(m.type==='DOWNTIME_COMMAND')frames.push({client:index,...m})}catch(_){}}));
+   await load(page,url);
+  }
+  const fixture=potionFixture||{quest:'Q001',actions:3,captain:'defeated'};
+  const save=await pages[0].evaluate(({fixture,heroes,craftLyra,inventoryLyra,potionFixture})=>{
+   const {quest,actions,captain,blight,dayFive}=fixture;
+   init(quest,heroes);
+   function takeMaterials(id,quantity){
+    for(let count=0;count<quantity;count++){
+     const index=g.lootDeck.indexOf(id);
+     if(index<0)throw new Error('Missing fixture material '+id);
+     g.lootDeck.splice(index,1);
+    }
+    addInventoryItem('Lyra',id,'loot',quantity);
+   }
    if(dayFive){
     g.campaign.instanceId32537='potion-day-five-fixture';
     if(!ascMasterworksDowntimeCapability1061.activateFresh(g))throw Error('Masterworks fixture could not opt in.');
     g.campaign.day=5;
     g.lyra.hp=0;
     (g.campaign.heroFates??={}).Lyra={status:'Lost',quest,day:5,cause:'Enemy Attack',locationKey:'0,0'};
-    addInventoryItem('Lyra','LT031','loot',1);
+    takeMaterials('LT031',1);
+   }
+   if(craftLyra){
+    g.gold=100;
+    // Two Iron Daggers fit the finite supply of both materials.
+    takeMaterials('LT031',2);
+    takeMaterials('LT049',2);
+    g.campaign.researchPrep3252={Lyra:{Blacksmithing:1}};
+   }
+   if(inventoryLyra){
+    g.gold=500;
+    // One previously crafted Iron Shortsword lets the audit trade and sell
+    // independent copies after buying the second one from the merchant.
+    addInventoryItem('Lyra','EQ002','equipment',1);
    }
    const origin=g.tiles['0,0'];
    Object.assign(origin,{id:'L000',edges:{E:true},enemies:[],visited:true,firstVisitTriggered:true,revealResolved:true});
    if(captain){
     const index=g.pool.findIndex(tile=>tile.id==='L006');
-    const lookout=index>=0?g.pool.splice(index,1)[0]:{...structuredClone(origin),id:'L006',name:'Goblin Lookout'};
+    if(index<0)throw new Error('Q001 fixture requires Goblin Lookout in the Location supply.');
+    const [lookout]=g.pool.splice(index,1);
     Object.assign(lookout,{edges:{W:true},enemies:[],visited:true,firstVisitTriggered:true,revealResolved:true});
     g.tiles['1,0']=lookout;
-    Object.assign(q001State(),{captainSpawned:true,lookoutRevealed:true,captainDefeated:false,rescued:2,villagers:2,lost:0,fires:0,resolved:false});
-    if(captain==='alive'){const goblin=enemy('Captain');goblin.hp=2;origin.enemies.push(goblin);}
+    const rescued=potionFixture?2:0;
+    Object.assign(q001State(),{captainSpawned:true,lookoutRevealed:true,captainDefeated:captain==='defeated',rescued,villagers:4-rescued,lost:0,fires:0,resolved:false});
+    if(captain==='alive'){const goblin=enemy('Captain');goblin.hp=2;origin.enemies.push(goblin)}
    }
    if(blight){origin.blightPatches33624=1;delete origin.blightHealingSuppressedRound33624;}
-   Object.assign(g,{round:3,phase:'Hero Phase',activeHero:'Aldric',hero:{x:0,y:0},actions,hp:Math.max(1,g.hp-4),lootDiscard:['LT015']});
-   Object.assign(g.lyra,{x:0,y:0,actions:0});
+   Object.assign(g,{round:3,phase:'Hero Phase',activeHero:'Aldric',hero:{x:0,y:0},actions});
+   if(potionFixture)Object.assign(g,{hp:Math.max(1,g.hp-4),lootDiscard:['LT015']});
+   const guest=heroes[1];
+   Object.assign(searchHeroState(guest),{x:0,y:0,actions:0});
    lobbyClose();render();
    const result=serializableGameState();result.adventureStarted32723=true;result.game.adventureStarted32723=true;
-   result.game.roomAuthority3300={version:'3.36.21',round:3,phase:'Hero Phase',turnHero:'Aldric',started:{Aldric:true,Lyra:false},actions:{Aldric:actions,Lyra:0},startSeqByHero:{Aldric:1,Lyra:0},passed:{Aldric:false,Lyra:false},activationSeq:1,seq:4};
+   result.game.roomAuthority3300={version:'3.36.21',round:3,phase:'Hero Phase',turnHero:'Aldric',
+    started:{Aldric:true,[guest]:false},actions:{Aldric:actions,[guest]:0},startSeqByHero:{Aldric:1,[guest]:0},
+    passed:{Aldric:false,[guest]:false},activationSeq:1,seq:4};
    result.explorationAuthority3305={version:'3.30.7',seq:1,pendingByHero:{}};
    return result;
-  },potionFixture);
+  },{fixture,heroes,craftLyra,inventoryLyra,potionFixture:!!potionFixture});
   fs.writeFileSync(path.join(dataDir,code+'.json'),JSON.stringify({room:code,state:save}));
-  for(const [index,hero] of ['Aldric','Lyra'].entries()){
+  for(const [index,hero] of heroes.entries()){
    await pages[index].evaluate(({code,hero})=>{lobbySetMultiplayerControls('remote',code,hero);mpFreshNewGame32529=false;mpConnect()},{code,hero});
    await pages[index].waitForFunction(()=>mpJoinReady&&mpSocket?.readyState===WebSocket.OPEN&&document.body.dataset.ascAdventureActive==='1');
   }
   for(const page of pages)await page.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Aldric');
-  return {contexts,pages,code,frames,close:()=>Promise.allSettled(contexts.map(c=>c.close()))};
- }
- await pages[0].evaluate(({code,craftLyra,inventoryLyra})=>{
-  if(craftLyra||inventoryLyra){const before=init;init=function(){const out=before.apply(this,arguments);if(craftLyra||inventoryLyra)g.gold=inventoryLyra?500:100;if(craftLyra){addInventoryItem('Lyra','LT031','loot',4);addInventoryItem('Lyra','LT034','loot',2);g.campaign.researchPrep3252={Lyra:{Blacksmithing:1}}}if(inventoryLyra)addInventoryItem('Lyra','EQ002','equipment',3);return out}}
-  init('Q001',['Aldric']);lobbySetMultiplayerControls('remote',code,'Aldric');mpFreshNewGame32529=true;mpConnect()
- },{code,craftLyra,inventoryLyra});
- await pages[0].waitForFunction(()=>mpJoinReady&&mpSocket?.readyState===WebSocket.OPEN&&ascendancePartyLobby32759().players.some(p=>p.hero==='Aldric'));
- await pages[1].evaluate(({code,guestHero})=>{lobbySetMultiplayerControls('remote',code,guestHero);mpConnect()},{code,guestHero});
- await pages[1].waitForFunction(guestHero=>mpJoinReady&&mpSocket?.readyState===WebSocket.OPEN&&ascendancePartyLobby32759().players.some(p=>p.hero===guestHero),guestHero);
- for(const page of pages)await page.evaluate(()=>mpSend('LOBBY_READY',{ready:true}));
- await expect.poll(()=>pages[0].evaluate(()=>ascendancePartyLobby32759().players.filter(p=>p.ready).length)).toBe(2);
- await pages[0].evaluate(()=>partyStart32716());
- for(const page of pages)await page.waitForFunction(()=>document.body.dataset.ascAdventureActive==='1'&&ascRoomTurn33618.state()?.phase==='Hero Phase');
- return {contexts,pages,code,frames,close:()=>Promise.allSettled(contexts.map(c=>c.close()))};
+  return {contexts,pages,code,frames,close};
+ }catch(error){await close();throw error}
 }
 async function completeAndProceed(pages){
- const host=pages[0],guestHero=await pages[1].evaluate(()=>mpRole);await host.evaluate(()=>ascRoomTurn33618.claim());
- await host.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Aldric');
+ const host=pages[0],guestHero=await pages[1].evaluate(()=>mpRole);
  const before=await canonical(host);
- // Fixture the printed objective prerequisites, then execute the real objective and
- // quest-resolution path. The test never writes downtime or a completion record.
- await host.evaluate(()=>{const q=q001State();q.captainSpawned=true;q.captainDefeated=true;q.rescued=2;q.villagers=2;checkQ001Objective()});
- for(const page of pages)await page.waitForFunction(()=>g.campaign.lastQuestOutcome?.outcome==='Completed'&&questStatus('Q001')==='Completed');
+ expect(before.campaign.q001).toMatchObject({captainSpawned:true,lookoutRevealed:true,rescued:0,villagers:4});
+ for(const rescued of [1,2]){
+  await host.locator('#q001Villager').click();
+  await expect.poll(()=>host.evaluate(()=>g.campaign.q001.rescued)).toBe(rescued);
+ }
+ for(const page of pages)await expect.poll(()=>page.evaluate(()=>g.campaign.lastQuestOutcome?.outcome)).toBe('Completed');
  const completed=await canonical(host);
+ expect(completed.actions).toBe(before.actions-2);
  expect(completed.gold).toBe(before.gold+75);expect(completed.reputation).toBe(before.reputation+1);
  for(const hero of ['Aldric',guestHero])expect(completed.xp[hero]).toBe((before.xp[hero]||0)+100);
  const rewardId=before.equipmentDecks.Common[0];expect(rewardId).toBeTruthy();
@@ -110,14 +136,23 @@ async function openActivities(page){
 function heroActivities(page,hero){return page.locator('#downtimeActivityStatus .invCard').filter({hasText:hero})}
 function work(page,hero){return heroActivities(page,hero).getByRole('button',{name:'Work · +25 Gold',exact:true})}
 
-async function isolatedNativeRoom(browser,options={}){
- const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-downtime-cost-'));
+async function startAuditServer(){
+ const dataDir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-downtime-audit-'));
  const port=await new Promise((resolve,reject)=>{const socket=net.createServer();socket.on('error',reject);socket.listen(0,'127.0.0.1',()=>{const selected=socket.address().port;socket.close(()=>resolve(selected))})});
- const url=`http://127.0.0.1:${port}/`,child=spawn(process.execPath,['server.js'],{env:{...process.env,PORT:String(port),ASCENDANCE_DATA_DIR:dir},stdio:['ignore','pipe','pipe']});let log='',room;
+ const url=`http://127.0.0.1:${port}/`,child=spawn(process.execPath,['server.js'],{env:{...process.env,PORT:String(port),ASCENDANCE_DATA_DIR:dataDir},stdio:['ignore','pipe','pipe']});let log='';
  for(const stream of [child.stdout,child.stderr])stream.on('data',data=>{log=(log+data).slice(-50000)});
- async function close(){if(room)await room.close();if(child.exitCode===null){const ended=once(child,'exit');child.kill('SIGTERM');await ended}fs.rmSync(dir,{recursive:true,force:true})}
- try{await expect.poll(async()=>{if(child.exitCode!==null)throw Error('Isolated cost server exited');try{return(await fetch(`${url}health`)).ok}catch(_){return false}},{timeout:15000}).toBe(true);room=await nativeRoom(browser,url,{...options,dataDir:dir});return {...room,serverLog:()=>log,close}}
- catch(error){await close();throw error}
+ async function close(){if(child.exitCode===null){const ended=once(child,'exit');child.kill('SIGTERM');await ended}fs.rmSync(dataDir,{recursive:true,force:true})}
+ try{
+  await expect.poll(async()=>{if(child.exitCode!==null)throw Error('Isolated Downtime server exited');try{return(await fetch(`${url}health`)).ok}catch(_){return false}},{timeout:15000}).toBe(true);
+  return {url,dataDir,serverLog:()=>log,close};
+ }catch(error){await close();throw error}
+}
+async function isolatedNativeRoom(browser,options={}){
+ const server=await startAuditServer();
+ try{
+  const room=await nativeRoom(browser,server.url,{...options,dataDir:server.dataDir});
+  return {...room,serverLog:server.serverLog,async close(){try{await room.close()}finally{await server.close()}}};
+ }catch(error){await server.close();throw error}
 }
 
 test('Quest completion: an actual pending consumable cost commits while authored rewards pay once on both clients',async({browser},info)=>{
@@ -237,7 +272,7 @@ test('Quest completion guard: synthetic stale and rejected packets release maski
 });
 
 test('Downtime: two actual clients earn both Work rewards once, without claiming the other Hero turn',async({browser},info)=>{
- test.setTimeout(60000);const r=await nativeRoom(browser);
+ test.setTimeout(60000);const r=await isolatedNativeRoom(browser);
  try{
   await completeAndProceed(r.pages);const before=await canonical(r.pages[0]),gold=before.gold;
   for(const page of r.pages)await openActivities(page);
@@ -260,7 +295,7 @@ test('Downtime: two actual clients earn both Work rewards once, without claiming
 });
 
 test('Downtime: rejected requests do not spend a choice or change resources',async({browser})=>{
- test.setTimeout(60000);const r=await nativeRoom(browser);
+ test.setTimeout(60000);const r=await isolatedNativeRoom(browser);
  try{
   const before=await canonical(r.pages[0]);expect((await command(r.pages[0])).type).toBe('DOWNTIME_COMMAND_REJECTED');
   expect((await canonical(r.pages[0])).gold).toBe(before.gold);
@@ -274,7 +309,7 @@ test('Downtime: rejected requests do not spend a choice or change resources',asy
 });
 
 test('Downtime: native Gather and Research commit materials, preparation and both choices together',async({browser})=>{
- test.setTimeout(60000);const r=await nativeRoom(browser);
+ test.setTimeout(60000);const r=await isolatedNativeRoom(browser);
  try{
   await completeAndProceed(r.pages);const before=await canonical(r.pages[0]);
   const eligible=await r.pages[0].evaluate(()=>[...new Set(CRAFTING_RECIPES.filter(r=>coreProfession325(r)==='Blacksmithing'&&r.tier==='I').flatMap(r=>r.materials.map(m=>m.id)))]);
@@ -296,8 +331,8 @@ test('Downtime: native Gather and Research commit materials, preparation and bot
  }finally{await r.close()}
 });
 
-test('Downtime: solo UI awards Work, two eligible Gather materials, Research and Craft once each',async({page})=>{
- await load(page);await page.evaluate(()=>{init('Q001',['Aldric','Lyra','Seraphine','Rowan']);lobbyClose();const q=q001State();q.captainSpawned=true;q.captainDefeated=true;q.rescued=2;q.villagers=2;checkQ001Objective()});
+test('Downtime: solo UI awards Work, two eligible Gather materials, Research and Craft once each',async({page,isolatedUrl})=>{
+ await load(page,isolatedUrl);await page.evaluate(()=>{init('Q001',['Aldric','Lyra','Seraphine','Rowan']);lobbyClose();const q=q001State();q.captainSpawned=true;q.captainDefeated=true;q.rescued=2;q.villagers=2;checkQ001Objective()});
  await page.getByRole('button',{name:'Proceed to Downtime →',exact:true}).click();await openActivities(page);
  const before=await page.evaluate(()=>({gold:g.gold,materials:heroInventory('Lyra').filter(x=>x.kind==='loot').reduce((n,x)=>n+x.qty,0),eligible:[...new Set(CRAFTING_RECIPES.filter(r=>coreProfession325(r)==='Blacksmithing'&&r.tier==='I').flatMap(r=>r.materials.map(m=>m.id)))],inventory:JSON.parse(JSON.stringify(g.inventory.Lyra||[]))}));
  await work(page,'Aldric').click();expect(await page.evaluate(()=>g.gold)).toBe(before.gold+25);
@@ -315,33 +350,33 @@ test('Downtime: solo UI awards Work, two eligible Gather materials, Research and
 });
 
 test('Downtime: off-turn native crafting consumes materials, one Research credit and then the printed Gold cost',async({browser})=>{
- test.setTimeout(60000);const r=await nativeRoom(browser,'/',{craftLyra:true});
+ test.setTimeout(60000);const r=await isolatedNativeRoom(browser,{craftLyra:true});
  try{
   await completeAndProceed(r.pages);const page=r.pages[1],before=await canonical(r.pages[0]);
   expect(before.campaign.researchPrep3252.Lyra.Blacksmithing).toBe(1);
   expect(await page.evaluate(()=>ascRoomTurn33618.state().turnHero)).toBe('Aldric');
   await openActivities(page);await heroActivities(page,'Lyra').getByRole('button',{name:'Craft',exact:true}).click();
   await expect.poll(()=>page.evaluate(()=>g.campaign.downtimeActivities3252?.Lyra?.type)).toBe('Craft');
-  await page.locator('#invTabCrafting').click();await page.locator('#craftSearch').fill('CR001');
-  const button=page.locator('#craftingList .craftRecipe').filter({hasText:'CR001 — Iron Shortsword'}).getByRole('button',{name:'Craft',exact:true});
+  await page.locator('#invTabCrafting').click();await page.locator('#craftSearch').fill('CR006');
+  const button=page.locator('#craftingList .craftRecipe').filter({hasText:'CR006 — Iron Dagger'}).getByRole('button',{name:'Craft',exact:true});
   const count=(game,id)=>(game.inventory.Lyra||[]).filter(row=>row.id===id).reduce((n,row)=>n+row.qty,0);
   const actions=before.roomAuthority3300.actions.Lyra;
   await expect(button).toBeEnabled();await button.click();
   for(const client of r.pages)await expect.poll(()=>client.evaluate(()=>g.campaign.researchPrep3252.Lyra.Blacksmithing)).toBe(0);
-  const first=await canonical(r.pages[0]);expect(first.gold).toBe(before.gold);expect(count(first,'LT031')).toBe(count(before,'LT031')-2);expect(count(first,'LT034')).toBe(count(before,'LT034')-1);expect(count(first,'EQ002')).toBe(count(before,'EQ002')+1);expect(first.campaign.professionCraftedThisDowntime3280.Blacksmithing).toBe(true);expect(first.roomAuthority3300.actions.Lyra).toBe(actions);
+  const first=await canonical(r.pages[0]);expect(first.gold).toBe(before.gold);expect(count(first,'LT031')).toBe(count(before,'LT031')-1);expect(count(first,'LT049')).toBe(count(before,'LT049')-1);expect(count(first,'EQ037')).toBe(count(before,'EQ037')+1);expect(first.campaign.professionCraftedThisDowntime3280.Blacksmithing).toBe(true);expect(first.roomAuthority3300.actions.Lyra).toBe(actions);
   const sent=r.frames.find(m=>m.client===1&&m.data.op==='CRAFT_RECIPE');expect(sent).toBeTruthy();
   expect((await request(page,'DOWNTIME_COMMAND',sent.data)).type).toBe('DOWNTIME_COMMAND_ACK');
   const replay=await canonical(r.pages[0]);expect(replay.gold).toBe(first.gold);expect(replay.inventory.Lyra).toEqual(first.inventory.Lyra);
   await expect(button).toBeEnabled();await button.click();
-  await expect.poll(async()=>count(await canonical(r.pages[0]),'EQ002')).toBe(count(before,'EQ002')+2);
-  const second=await canonical(r.pages[0]);expect(second.gold).toBe(before.gold-10);expect(count(second,'LT031')).toBe(count(before,'LT031')-4);expect(count(second,'LT034')).toBe(count(before,'LT034')-2);expect(second.campaign.researchPrep3252.Lyra.Blacksmithing).toBe(0);expect(second.roomAuthority3300.actions.Lyra).toBe(actions);
+  await expect.poll(async()=>count(await canonical(r.pages[0]),'EQ037')).toBe(count(before,'EQ037')+2);
+  const second=await canonical(r.pages[0]);expect(second.gold).toBe(before.gold-8);expect(count(second,'LT031')).toBe(count(before,'LT031')-2);expect(count(second,'LT049')).toBe(count(before,'LT049')-2);expect(second.campaign.researchPrep3252.Lyra.Blacksmithing).toBe(0);expect(second.roomAuthority3300.actions.Lyra).toBe(actions);
   for(const client of r.pages){await expect.poll(()=>client.evaluate(()=>g.gold)).toBe(second.gold);expect(await client.evaluate(()=>g.inventory.Lyra)).toEqual(second.inventory.Lyra)}
-  const missing=await command(page,'Craft',{op:'CRAFT_RECIPE',recipeId:'CR001'});expect(missing.type).toBe('DOWNTIME_COMMAND_REJECTED');expect((await canonical(r.pages[0])).gold).toBe(second.gold);
+  const missing=await command(page,'Craft',{op:'CRAFT_RECIPE',recipeId:'CR006'});expect(missing.type).toBe('DOWNTIME_COMMAND_REJECTED');expect((await canonical(r.pages[0])).gold).toBe(second.gold);
  }finally{await r.close()}
 });
 
 test('Downtime: off-turn native shopping, equipping, trading and selling preserve resources and reject forged Gold',async({browser},info)=>{
- test.setTimeout(60000);const r=await nativeRoom(browser,'/',{inventoryLyra:true});
+ test.setTimeout(60000);const r=await isolatedNativeRoom(browser,{inventoryLyra:true});
  try{
   await completeAndProceed(r.pages);const page=r.pages[1],before=await canonical(r.pages[0]);
   const count=(game,hero,id)=>(game.inventory[hero]||[]).filter(row=>row.id===id).reduce((n,row)=>n+row.qty,0);
@@ -375,7 +410,7 @@ test('Downtime: accepted choices and rewards survive an isolated server restart 
  async function start(){child=spawn(process.execPath,['server.js'],{env:{...process.env,PORT:String(port),ASCENDANCE_DATA_DIR:dir},stdio:['ignore','pipe','pipe']});for(const stream of [child.stdout,child.stderr])stream.on('data',data=>{serverLog=(serverLog+data).slice(-50000)});await expect.poll(async()=>{if(child.exitCode!==null)throw Error('Isolated downtime server exited');try{return (await fetch(`${url}health`)).ok}catch(_){return false}},{timeout:15000}).toBe(true)}
  async function stop(){if(child&&child.exitCode===null){const ended=once(child,'exit');child.kill('SIGTERM');await ended}}
  try{
-  await start();r=await nativeRoom(browser,url);await completeAndProceed(r.pages);
+  await start();r=await nativeRoom(browser,url,{dataDir:dir});await completeAndProceed(r.pages);
   const before=await canonical(r.pages[0]);await openActivities(r.pages[0]);await work(r.pages[0],'Aldric').click();
   for(const page of r.pages)await expect.poll(()=>page.evaluate(()=>g.gold)).toBe(before.gold+25);
   const saved=await canonical(r.pages[0]);const sent=r.frames.find(m=>m.client===0);expect(sent).toBeTruthy();
@@ -395,21 +430,23 @@ test('Downtime: accepted choices and rewards survive an isolated server restart 
  }finally{await info.attach('isolated-downtime-server',{body:serverLog,contentType:'text/plain'});if(r)await r.close();await stop();fs.rmSync(dir,{recursive:true,force:true})}
 });
 
-test('Downtime: real new single-player Mordren session with default remote preference can Work',async({page})=>{
- await load(page);
+test('Downtime: real new single-player Mordren session with default remote preference can Work',async({page,isolatedUrl})=>{
+ await load(page,isolatedUrl);
  await page.evaluate(()=>{document.getElementById('lobbyScenario').value='Q001';document.getElementById('lobbyNewHero').value='Mordren';document.getElementById('lobbyNewMode').value='solo';lobbyBeginNew();});
  expect(await page.evaluate(()=>({hero:controlledHero(),room:mpRoom,connected:mpConnected()}))).toEqual({hero:'Mordren',room:'',connected:false});
- const before=await page.evaluate(()=>g.gold);
+ const beforeQuest=await page.evaluate(()=>g.gold);
  await page.evaluate(()=>{const q=q001State();q.captainSpawned=true;q.captainDefeated=true;q.rescued=2;q.villagers=2;checkQ001Objective()});
  await page.getByRole('button',{name:'Proceed to Downtime →',exact:true}).click();
+ const beforeWork=await page.evaluate(()=>g.gold);
+ expect(beforeWork).toBe(beforeQuest+55);
  await openActivities(page);
  await expect(work(page,'Mordren')).toBeEnabled();await work(page,'Mordren').click();
- expect(await page.evaluate(()=>g.gold)).toBe(before+75+25);
+ expect(await page.evaluate(()=>g.gold)).toBe(beforeWork+25);
  expect(await page.evaluate(()=>g.campaign.downtimeActivities3252.Mordren.type)).toBe('Work');
- await page.evaluate(()=>chooseDowntimeActivity3252('Mordren','Work'));expect(await page.evaluate(()=>g.gold)).toBe(before+100);
+ await page.evaluate(()=>chooseDowntimeActivity3252('Mordren','Work'));expect(await page.evaluate(()=>g.gold)).toBe(beforeWork+25);
 });
 test('Downtime: connected Mordren can Work off-turn and both real clients receive the reward',async({browser})=>{
- test.setTimeout(60000);const r=await nativeRoom(browser,'/',{guestHero:'Mordren'});
+ test.setTimeout(60000);const r=await isolatedNativeRoom(browser,{guestHero:'Mordren'});
  try{await completeAndProceed(r.pages);const before=await canonical(r.pages[0]);await openActivities(r.pages[1]);
  await expect(work(r.pages[1],'Mordren')).toBeEnabled();await expect(work(r.pages[1],'Aldric')).toBeDisabled();await work(r.pages[1],'Mordren').click();
  for(const page of r.pages){await expect.poll(()=>page.evaluate(()=>g.gold)).toBe(before.gold+25);await expect.poll(()=>page.evaluate(()=>g.campaign.downtimeActivities3252?.Mordren?.type)).toBe('Work')}
