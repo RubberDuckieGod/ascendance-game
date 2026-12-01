@@ -24,3 +24,72 @@ test('actual multiplayer: named Arrival waits, resolves once, persists and recon
   for(const c of clients)c.close();await new Promise(r=>setTimeout(r,30));await stop(proc);proc=await start(dir,p);const restored=await client(p,room,'Rowan');clients.push(restored);at=restored.send('JOIN',{});await restored.wait(at,m=>m.type==='ROOM_STATE');assert.equal((await restored.canonical()).data.game.firstVisit1061.entries.L001.stage,'used');
  }finally{for(const c of clients)c.close();await stop(proc);fs.rmSync(dir,{recursive:true,force:true})}
 });
+
+test('L033 multiplayer: rolled First Visit gates finite Obsidian stock through combat and reconnect', {timeout: 30000}, async () => {
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-lava-deposit-')),p=await port(),room='LAVA-DEPOSIT',clients=[];
+ const feature='L033:obsidianDeposit',choice={feature,action:'choose',option:2,target:'Rowan'};
+ const {catalog}=require('../public/encounter-deck-rules-33624.js');
+ let proc;
+ try {
+  proc=await start(dir,p);
+  const a=await client(p,room,'Rowan');clients.push(a);
+  const initial=game(false);
+  initial.hero.x=0;
+  initial.tiles['1,0']={id:'L033',name:'Lava Vent',enc:true,encounterLevel:'4',visited:false,enemies:[],edges:{W:true}};
+  initial.encDeck=[catalog(initial).find(card=>card.id==='EN001')];
+  initial.lootDeck=['LT040','LT004'];
+  let at=a.send('NEW_GAME_JOIN',{game:initial});await a.wait(at,m=>m.type==='PARTY_LOBBY');
+  const b=await client(p,room,'Aldric');clients.push(b);
+  at=b.send('JOIN',{});await b.wait(at,m=>m.type==='PARTY_LOBBY');
+  a.send('LOBBY_READY',{ready:true});b.send('LOBBY_READY',{ready:true});
+  await a.wait(0,m=>m.type==='PARTY_LOBBY'&&m.data.players.length===2&&m.data.players.every(player=>player.ready));
+  at=a.send('START_ADVENTURE',{});await a.wait(at,m=>m.type==='ADVENTURE_START');
+  assert.equal((await a.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+  const draw=await a.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{source:'First Visit',
+   origin:{x:1,y:0,hero:'Rowan'},fixedSeverity:4,worldModifier:1});
+  assert.equal(draw.type,'EXPLORATION_COMMAND_ACK',draw.data.reason);
+  const pending=draw.data.result.pending;
+  assert.equal(pending.severityMode,'rolled');assert.equal(pending.fixedSeverity,null);
+  assert.equal(pending.severity,pending.baseRoll+1);
+  assert.equal((await a.rpc('MECHANICS_COMMAND','FIRST_VISIT_FEATURE_1061',choice)).type,'MECHANICS_COMMAND_REJECTED');
+  const spawns=pending.text.split('+').flatMap(value=>{
+   const [,count,id]=value.trim().match(/^(\d+) (E\d{3})$/);
+   return Array.from({length:Number(count)},()=>({id,type:id,name:id,hp:1,maxHp:1,armor:0,conditions:[]}));
+  }).map((enemy,index)=>({tileKey:'1,0',clientSpawnId:'lava-deposit-'+index,enemy}));
+  const encounter=await a.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{spawnedEnemies:spawns});
+  assert.equal(encounter.type,'EXPLORATION_COMMAND_ACK',encounter.data.reason);
+  const firstVisit=()=>a.rpc('MECHANICS_COMMAND','FIRST_VISIT_FEATURE_1061',choice);
+  let state=(await a.canonical()).data.game;
+  assert.equal(state.firstVisit1061.entries.L033.obsidianDeposit.stage,'combat');
+  assert.equal((await firstVisit()).type,'MECHANICS_COMMAND_REJECTED');
+  const fireproof=await a.rpc('MECHANICS_COMMAND','FIRST_VISIT_FEATURE_1061',{feature:'L033',action:'choose',option:0,target:'Rowan'});
+  assert.equal(fireproof.type,'MECHANICS_COMMAND_ACK',fireproof.data.reason);
+  state=(await a.canonical()).data.game;
+  assert.ok(state.heroRuntimeStates.Rowan.conditions.includes('Fireproof'));
+  assert.equal(state.firstVisit1061.entries.L033.obsidianDeposit.stage,'combat');
+  const enemies=state.tiles['1,0'].enemies.map(enemy=>enemy.roomEnemyId3301);
+  const combat=await a.rpc('COMBAT_COMMAND','',{changes:enemies.map(enemyId=>({enemyId,hpDelta:-1,remove:true}))});
+  assert.equal(combat.type,'COMBAT_COMMAND_ACK',combat.data.reason);
+  state=(await b.canonical()).data.game;
+  assert.equal(state.firstVisit1061.entries.L033.obsidianDeposit.stage,'ready');
+  assert.equal((await b.rpc('MECHANICS_COMMAND','FIRST_VISIT_FEATURE_1061',{...choice,target:'Aldric'})).type,'MECHANICS_COMMAND_REJECTED');
+  const claimed=await a.rpc('MECHANICS_COMMAND','FIRST_VISIT_FEATURE_1061',{id:'DEPOSIT-CLAIM',...choice});
+  assert.equal(claimed.type,'MECHANICS_COMMAND_ACK',claimed.data.reason);
+  assert.equal(claimed.data.result.obsidianDeposit.loot,'LT040');
+  assert.equal((await a.rpc('MECHANICS_COMMAND','FIRST_VISIT_FEATURE_1061',{id:'DEPOSIT-CLAIM',...choice})).data.duplicate,true);
+  assert.equal((await firstVisit()).type,'MECHANICS_COMMAND_REJECTED');
+  state=(await b.canonical()).data.game;
+  assert.equal(state.lootDeck.includes('LT040'),false);
+  assert.equal(state.inventory.Rowan.filter(row=>row.id==='LT040').reduce((qty,row)=>qty+row.qty,0),1);
+  assert.equal(state.inventory.Aldric.some(row=>row.id==='LT040'),false);
+  for(const c of clients)c.close();
+  await stop(proc);proc=await start(dir,p);
+  const restored=await client(p,room,'Rowan');clients.push(restored);
+  at=restored.send('JOIN',{});await restored.wait(at,m=>m.type==='ROOM_STATE');
+  const saved=(await restored.canonical()).data.game;
+  assert.deepEqual(saved.firstVisit1061.entries.L033.obsidianDeposit,{stage:'used',hero:'Rowan',option:2,loot:'LT040'});
+  assert.equal(saved.inventory.Rowan.filter(row=>row.id==='LT040').reduce((qty,row)=>qty+row.qty,0),1);
+ } finally {
+  for(const c of clients)c.close();await stop(proc);fs.rmSync(dir,{recursive:true,force:true});
+ }
+});

@@ -2,7 +2,17 @@ const {test,expect}=require('@playwright/test');
 const {room}=require('./room-helpers.cjs');
 test('LT012 room authority: Rest is atomic, rejects off-turn and duplicate spending',async({browser})=>{
  const r=await room(browser,()=>{init('Q003',['Aldric','Lyra']);g.hp=1;g.tiles['0,0'].enemies=[];addInventoryItem('Aldric','LT012','loot',1);return {game:g}});
- try{const [p,q]=r.pages;expect((await r.rpc(q,'MECHANICS_COMMAND','REST')).type).toBe('MECHANICS_COMMAND_REJECTED');const used=await r.rpc(p,'MECHANICS_COMMAND','REST');expect(used.type).toBe('MECHANICS_COMMAND_ACK');expect(used.data.result.heal).toBe(3);let g=await r.game();expect(g.hp).toBe(4);expect(g.actions).toBe(1);expect(g.inventory.Aldric.some(x=>x.id==='LT012')).toBe(false);await r.send(p,'MECHANICS_COMMAND',{id:used.data.id,op:'REST',hero:'Aldric',round:1});g=await r.game();expect(g.hp).toBe(4);expect(g.actions).toBe(1)}finally{await r.close()}
+ try{
+  const [p,q]=r.pages,before=await r.game();
+  expect((await r.rpc(q,'MECHANICS_COMMAND','REST')).type).toBe('MECHANICS_COMMAND_REJECTED');
+  expect((await r.game()).lootDiscard).toEqual(before.lootDiscard);
+  const used=await r.rpc(p,'MECHANICS_COMMAND','REST');
+  expect(used.type).toBe('MECHANICS_COMMAND_ACK');expect(used.data.result.heal).toBe(4);
+  let g=await r.game();expect(g.hp).toBe(5);expect(g.actions).toBe(1);expect(g.inventory.Aldric.some(x=>x.id==='LT012')).toBe(false);
+  expect(g.lootDiscard).toEqual([...before.lootDiscard,'LT012']);
+  await r.send(p,'MECHANICS_COMMAND',{id:used.data.id,op:'REST',hero:'Aldric',round:1});
+  g=await r.game();expect(g.hp).toBe(5);expect(g.actions).toBe(1);expect(g.lootDiscard).toEqual([...before.lootDiscard,'LT012']);
+ }finally{await r.close()}
 });
 test('LT150 room authority: full extra turn draws twice, grants three, rejects chaining',async({browser})=>{
  const r=await room(browser,()=>{init('Q003',['Aldric','Lyra']);addInventoryItem('Aldric','LT150','loot',1);return {game:g}});
@@ -18,7 +28,16 @@ test('EQ103 room authority: offer and keep real server rolls, no fixed/off-turn/
 });
 test('LT026 room authority: failed Search preserves item; successful Search unlocks without Actions',async({browser})=>{
  const r=await room(browser,()=>{init('Q003',['Aldric','Lyra']);const t=g.tiles['0,0'];t.enemies=[];t.locked=true;t.searchLimit=1;t.searchCount=0;g.searchDeck=[{id:'SC-AUDIT',name:'Audit',elig:['Any'],text:'Gain 1 Gold.'}];addInventoryItem('Aldric','LT026','loot',1);return {game:g}});
- try{const p=r.pages[0];expect((await r.rpc(p,'MECHANICS_COMMAND','LOCKPICK',{eligibleCardIds:[]})).type).toBe('MECHANICS_COMMAND_REJECTED');let g=await r.game();expect(g.tiles['0,0'].locked).toBe(true);expect(g.inventory.Aldric.some(x=>x.id==='LT026')).toBe(true);const used=await r.rpc(p,'MECHANICS_COMMAND','LOCKPICK',{eligibleCardIds:['SC-AUDIT']});expect(used.type).toBe('MECHANICS_COMMAND_ACK');expect(used.data.result.pending.card.id).toBe('SC-AUDIT');g=await r.game();expect(g.actions).toBe(3);expect(g.tiles['0,0'].locked).toBe(false);expect(g.inventory.Aldric.some(x=>x.id==='LT026')).toBe(false)}finally{await r.close()}
+ try{
+  const p=r.pages[0],before=await r.game();
+  expect((await r.rpc(p,'MECHANICS_COMMAND','LOCKPICK',{eligibleCardIds:[]})).type).toBe('MECHANICS_COMMAND_REJECTED');
+  let g=await r.game();expect(g.tiles['0,0'].locked).toBe(true);expect(g.inventory.Aldric.some(x=>x.id==='LT026')).toBe(true);
+  expect(g.lootDiscard).toEqual(before.lootDiscard);
+  const used=await r.rpc(p,'MECHANICS_COMMAND','LOCKPICK',{eligibleCardIds:['SC-AUDIT']});
+  expect(used.type).toBe('MECHANICS_COMMAND_ACK');expect(used.data.result.pending.card.id).toBe('SC-AUDIT');
+  g=await r.game();expect(g.actions).toBe(3);expect(g.tiles['0,0'].locked).toBe(false);expect(g.inventory.Aldric.some(x=>x.id==='LT026')).toBe(false);
+  expect(g.lootDiscard).toEqual([...before.lootDiscard,'LT026']);
+ }finally{await r.close()}
 });
 test('EQ068 room authority: cooldown synchronization owns only the actor; Gift refreshes once',async({browser})=>{
  const r=await room(browser,()=>{init('Q003',['Aldric','Lyra']);g.equipped.Aldric.Weapon='EQ068';g.heroAbilityRuntime3362.round={'Lyra::Existing':1};g.heroAbilityRuntime3362.quest={'Aldric::Signature':true};return {game:g}});

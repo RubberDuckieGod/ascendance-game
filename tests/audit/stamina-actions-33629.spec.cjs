@@ -4,8 +4,8 @@ for(const [statuses,after,remaining]of [[[],4,[]],[['Exhausted'],3,['Exhausted']
  await open(page);const result=await page.evaluate(async statuses=>{
   init('Q003',['Elara']);lobbyClose();g.activeHero='Elara';g.equipped.Elara={Weapon:null,Armor:null,Accessory:[]};
   const b=ascStatusRules33627.body(g,'Elara');b.actions=4;b.conditions=[...statuses];g.inventory.Elara=[{kind:'loot',id:'LT011',key:'stamina-oracle',qty:2}];render();
-  await useConsumable('Elara','stamina-oracle');return {actions:b.actions,conditions:b.conditions.map(ascStatusRules33627.name),qty:g.inventory.Elara[0]?.qty};
- },statuses);expect(result).toEqual({actions:after,conditions:remaining,qty:1});
+  await useConsumable('Elara','stamina-oracle');return {actions:b.actions,conditions:b.conditions.map(ascStatusRules33627.name),qty:g.inventory.Elara[0]?.qty,discard:g.lootDiscard};
+ },statuses);expect(result).toEqual({actions:after,conditions:remaining,qty:1,discard:['LT011']});
 });
 test('cancelled throwable refunds the fourth Action without triggering Shocked or Exhausted',async({page})=>{
  await open(page);const result=await page.evaluate(async()=>{

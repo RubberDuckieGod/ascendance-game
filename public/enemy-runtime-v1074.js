@@ -8,12 +8,33 @@ if(!W||!A||!B||!C||!S)throw Error('Enemy runtime dependencies are missing.');
 const copy=x=>x==null?x:JSON.parse(JSON.stringify(x)),num=(x,d=0)=>Number.isFinite(Number(x))?Number(x):d;
 const G=()=>typeof g==='undefined'?null:g,online=()=>typeof mpMode!=='undefined'&&mpMode==='remote'&&typeof mpConnected==='function'&&mpConnected();
 let installed=false,damageDepth=0,heroAttack=null,enemyAttack=null,moving=null,draining=false,rendering=false,sequence=0,attackDepth=0,immediatePending=false,immediateWorker=false,activeGrant=null;
+let phaseHazard=null,immediateHazardRandom=null;
 const choiceWaiters=new Map(),choiceAnswers=new Map(),questChoicesQueued=new Set();
 const pending=[],openActivations=new WeakSet(),hpGuards=new WeakMap(),objectiveGuards=new WeakMap(),baseArmor={},baseAttack={};
 function heroStats(h){const gg=G(),b=S.body(gg,h),row=globalThis.ascHeroStats33628?.get(h,num(gg.levels?.[h],1))||{};return {attack:baseAttack[h]?num(baseAttack[h](),row.attack):num(row.attack)+num(window.equipmentAttack?.(h)),armor:baseArmor[h]?num(baseArmor[h](),row.armor):num(row.armor)+num(window.equipmentArmor?.(h)),maxHp:window.heroMaxHp?.(h)||S.maxHp(gg,h),range:num(window.heroWeaponRange?.(h),h==='Rowan'?2:0),role:typeof HERO_RUNTIME_DATA!=='undefined'?HERO_RUNTIME_DATA[h]?.class||h:h}}
 function options(extra={}){return {heroStats,filterEffects,move:true,defer:e=>pending.push(e),log:message=>window.log?.(message),damageHero:(h,n,label,opts)=>window.damageHeroBy(h,n,label,opts),spawn:(id,k,e)=>{const en=C.byId[id]?window.encounterEnemy320?.(id):null;if(en)return en;return null},questText:typeof QUEST_RUNTIME_DATA!=='undefined'?JSON.stringify(QUEST_RUNTIME_DATA[G()?.campaign?.currentQuest]||{}):'',questEffect,...extra}}
 function context(en,extra={}){return W.context(G(),en,options(extra))}
 function handles(en){return !!C.byId[W.enemyId(en)]}
+function seededRandom(seed){
+ let state=Number(seed)>>>0;
+ return ()=>{
+  state=(state+0x6D2B79F5)>>>0;
+  let t=state;
+  t=Math.imul(t^(t>>>15),t|1);
+  t^=t+Math.imul(t^(t>>>7),t|61);
+  return ((t^(t>>>14))>>>0)/4294967296;
+ };
+}
+const seededHazardRandom=seed=>seededRandom(Number(seed)^0x4C303333);
+function finishVolcanicBurst(en){
+ const hazardRandom=immediateWorker?immediateHazardRandom:window.ascRoomPhaseWorker33625?.executing?.()?phaseHazard?.random:null;
+ let result;
+ damageDepth++;
+ try{result=W.volcanicBurst(G(),en,options({hazardRandom}))}finally{damageDepth--}
+ if(!result)return;
+ const consequence=result.roll===1?` and suffers ${result.damage} Fire damage${result.defeated?' — defeated':''}`:'';
+ log(`Volcanic Burst — ${en.name} rolls ${result.roll}${consequence}.`);
+}
 function patchCatalog(){if(typeof ENEMY_WORKBOOK_320==='undefined')return;for(const r of C.rows){const row=ENEMY_WORKBOOK_320[r.id]??={};Object.assign(row,{...copy(r),attackText:String(r.attack),attack:num(String(r.attack).split('/')[0]),enemyType:r.type,behavior:r.profile,hp:r.hp});}if(typeof WORKBOOK_DATABASE!=='undefined')WORKBOOK_DATABASE.Enemies=C.rows.map(r=>({'Card ID':r.id,'Enemy Name':r.name,'Enemy Type':r.type,'Role':r.role,'Behavior Profile':r.profile,'Difficulty':r.difficulty,'Traits':r.traits,'Keywords':r.keywords,'Health':r.hp,'Attack':r.attack,'Armor':r.armor,'Range':r.rangeText,'Movement':r.move,'Abilities':r.abilities,'Behavior':r.behaviorText}));}
 function currentHeroAttack(en,opts={}){const frame=heroAttack||{};const h=opts.attackerId||frame.attackerId,q=W.find(G(),en),p=h&&W.key(S.position(G(),h)),ranged=opts.ranged??frame.ranged??(p&&q?p!==q.key:false);return {...frame,...opts,attackerId:h,attackerKind:opts.attackerKind||'hero',isAttack:opts.isAttack??!!frame.isAttack,ranged:!!ranged,melee:!ranged,damageType:opts.damageType||frame.damageType||'Physical',eventId:frame.eventId||'ED1074-'+(++sequence)}}
 function incoming(en,amount,opts={}){
@@ -85,7 +106,17 @@ async function activate(en,{started=false,extra=false,statusAlreadyStarted=false
 async function resolveAttack(en,target,meta={}){
  const gg=G();let p=findE(en);if(!p||num(en.hp)<=0||!target)return;const range=Math.max(num(en.range)+num(window.q003EnemyRange?.(en)),num(meta.range));let d=distance(p.x,p.y,target.x,target.y);
  if(d>range)return;
- if(target.boneServant1071){S.breakConcealment(en);const die=1+Math.floor(Math.random()*6),mods=W.attackMods(gg,en,{id:target.id,key:p.x+','+p.y,kind:'boneServant'},{...meta,melee:true},options()),atk=Math.max(0,effAttack(en)+num(mods.attackBonus)+num(meta.attackBonus)),out=ascBattlefieldSupport1071.damage(gg,target.id,Math.max(1,die+atk));if(!out.error)log(en.name+' attacks Bone Servant: '+out.damage+' damage'+(out.defeated?' — defeated.':'.'));return}
+ if(target.boneServant1071){
+  S.breakConcealment(en);
+  const die=1+Math.floor(Math.random()*6),mods=W.attackMods(gg,en,{id:target.id,key:p.x+','+p.y,kind:'boneServant'},{...meta,melee:true},options());
+  const atk=Math.max(0,effAttack(en)+num(mods.attackBonus)+num(meta.attackBonus));
+  const out=ascBattlefieldSupport1071.damage(gg,target.id,Math.max(1,die+atk));
+  if(!out.error){
+   log(en.name+' attacks Bone Servant: '+out.damage+' damage'+(out.defeated?' — defeated.':'.'));
+   finishVolcanicBurst(en);
+  }
+  return;
+ }
  if(!heroCanBeEnemyTarget(target.id))return;
  const ctx=context(en),from=key(p.x,p.y),inRange=(target,d)=>d<=B.attackRange(ctx,ctx.enemy,from,key(target.x,target.y),d,range);
  if(!inRange(target,d))return;
@@ -93,9 +124,11 @@ async function resolveAttack(en,target,meta={}){
  d=distance(p.x,p.y,target.x,target.y);const effectiveEnemyRange=B.attackRange(ctx,ctx.enemy,from,key(target.x,target.y),d,range);
  const h=ctx.heroes.find(h=>h.id===target.id),ranged=B.attackKind?B.attackKind(ctx.enemy,d)==='ranged':range>0,mods=W.attackMods(gg,en,h,{...meta,isAttack:true,ranged,melee:!ranged},options());
  const previous=enemyAttack;enemyAttack={en,targetId:target.id,meta:{...meta,isAttack:true,ranged,melee:!ranged},mods,attack:Math.max(0,effAttack(en)+num(mods.attackBonus)+num(meta.attackBonus)),ignore:num(mods.ignoreArmor)+num(meta.ignoreArmor),before:heroCurrentHp(target.id)};S.breakConcealment(en);
+ let resolved=false;
  try{
    if(d<=effectiveEnemyRange){let targetTile=g.tiles[key(target.x,target.y)],hasCover=effectiveEnemyRange>0&&locationGrantsCover(targetTile);if(hasCover)log(`COVER: ${target.name} has Cover at ${targetTile.name}. The current source defines Cover as standardized but does not assign a numeric modifier here, so no invented modifier is applied.`);let die=(enemyAttack.lastDie=1+Math.floor(Math.random()*6)),atk=enemyAttackValue322(en,p,target),shieldWall=suppressed(target.id)?0:shieldWallRangedBonus(target.id,en),armor=Math.max(0,heroArmorValue(target.id)+shieldWall-enemyArmorIgnore322(en,p)),dmg=Math.max(1,die+atk-armor);
    if(hasCond(en,'Staggered'))removeCond(en,'Staggered');
+   resolved=true;
    log(`ENEMY ATTACK — ${en.name} → ${heroDisplayName(target.id)}: d6 ${die} · Enemy Attack ${atk} · Effective Armor ${armor} · Pre-Reaction Damage ${dmg}.`);
    if(shieldWall)log(`IRON SHIELD — Shield Wall: ${target.name} gains +1 Armor against this ranged Attack from an allied Iron Shield.`);
    if(!suppressed(target.id)&&ironLongswordParryAvailable(target.id,en)){dmg=Math.max(0,dmg-1);g[`parryUsed_${target.id}`]=g.round;log(`IRON LONGSWORD — Parry (equipment ability): ${target.name} automatically reduces melee damage by 1; no Action is spent.`)}
@@ -109,7 +142,7 @@ async function resolveAttack(en,target,meta={}){
    }
    else if(target.id==='Lyra'){
     let lr=await lyraDeclaredReactionWindow(en);
-    if(lr.ended){log(`${en.name}'s Attack against Lyra ends before damage.`);}
+    if(lr.ended){resolved=false;log(`${en.name}'s Attack against Lyra ends before damage.`);}
     else{
       let currentAtk=Math.max(0,atk-(lr.attackPenalty||0)),lArmor=Math.max(0,lyraArmor()+(lr.armorBonus||0)+shieldWall-enemyAttack.ignore);
       // Current combat system is automatic-hit; "miss" reactions are retained but cannot naturally trigger until a miss/Accuracy rule exists.
@@ -129,7 +162,7 @@ async function resolveAttack(en,target,meta={}){
    else{
     let a=Math.max(0,heroArmorValue(target.id)+shieldWall-enemyArmorIgnore322(en,p)),d2=Math.max(1,die+atk-a);
     let xr=await runtimeHeroReactionWindow(en,target,die,atk,d2,effectiveEnemyRange);
-    if(xr?.cancel){log(`${en.name}'s Attack against ${heroDisplayName(target.id)} ends before damage.`);d2=0;}else{
+    if(xr?.cancel){resolved=false;log(`${en.name}'s Attack against ${heroDisplayName(target.id)} ends before damage.`);d2=0;}else{
       // Armor alone leaves the normal minimum of 1 damage. Explicit prevention
       // applies after that floor and may reduce the Attack to 0.
       a+=xr?.armor||0;d2=Math.max(0,Math.max(1,die+atk-a)-(xr?.reduce||0));
@@ -145,6 +178,7 @@ async function resolveAttack(en,target,meta={}){
  }finally{
   const actual=Math.max(0,enemyAttack.before-heroCurrentHp(target.id));sourceEffects(en,'afterAttack',[context(en).heroes.find(h=>h.id===target.id)],{attack:{...enemyAttack.meta,damage:actual,beforeArmor:num(enemyAttack.lastDie)+num(enemyAttack.attack)}});enemyAttack=previous;
  }
+ if(resolved&&G()===gg)finishVolcanicBurst(en);
  await drain();
 }
 function afterDamage(en,p,target,damage){if(!handles(en))return;const ctx=context(en),h=ctx.heroes.find(x=>x.id===target.id);sourceEffects(en,'afterDamage',[h,damage],{attack:{...(enemyAttack?.meta||{}),preArmorDamage:num(enemyAttack?.lastDie)+num(enemyAttack?.attack),damage}});if(h?.hp<=0)for(const q of W.all(G()))sourceEffects(q.en,'heroDefeat',[h]);}
@@ -181,6 +215,33 @@ async function roomChoice(effect,choices){
 
 function scheduleDrain(){if(!pending.length||draining||attackDepth)return;queueMicrotask(()=>{drain().catch(error=>{console.error(error);log('Enemy effect resolution stopped: '+error.message)})})}
 function redirect(en,frame){if(!en||!handles(en)||!frame.isAttack)return en;if(S.isConcealed(en)){log(en.name+' is Hidden and cannot be targeted.');return null}const r=A.redirectTarget(context(en),frame),guard=r.redirectUid&&W.find(G(),r.redirectUid)?.en;if(guard){log(guard.name+' intercepts the Attack using Shield the Chieftain.');return guard}return en}
+// Legacy multi-hit spells are synchronous. A damage/heal callback may schedule
+// room state in the middle of a cast, splitting its combat receipts and allowing
+// the last Action's turn handoff to overtake the remaining targets. Defer the
+// existing ledger consumers until the whole card has finished.
+const MALACHAR_CAST_BATCH1081=new Set(['H011-003','H011-004','H011-005','H011-006','H011-007','H011-008','H011-009','H011-017','H011-020']);
+let castBatch1081=false;
+function batchMalacharCast1081(original,card,args,owner){
+ if(!online()||castBatch1081||controlledHero()!=='Malachar'||!MALACHAR_CAST_BATCH1081.has(card?.id))return original.apply(owner,args);
+ const combat=window.ascCombat33621,schedule=window.mpScheduleState,flush=combat?.flush;
+ if(typeof schedule!=='function'||typeof flush!=='function')return original.apply(owner,args);
+ let requested=false;
+ castBatch1081=true;
+ window.mpScheduleState=function(){requested=true;};
+ combat.flush=function(){requested=true;return false;};
+ try{return original.apply(owner,args)}
+ finally{
+  window.mpScheduleState=schedule;combat.flush=flush;castBatch1081=false;
+  // The Action guard has authorized the final deduction by this point.
+  // If the schedule has Hero damage to send, its existing consumer flushes
+  // the *entire* combat batch before that damage. Otherwise the turn
+  // consumer sets its existing combat-pending latch before the final flush.
+  if(requested||G()?.pendingEnemyEvents1074?.length||G()?.pendingWeaponAttack33621){
+   schedule.call(window);
+   flush.call(combat,'malachar-complete-cast-1081');
+  }
+ }
+}
 function wrapAttack(name,identify){const before=window[name];if(typeof before!=='function')return;window[name]=function(...args){ensure();if(activeGrant&&online()&&!attackDepth){ascRoomTurn33618.commitSpent(activeGrant.byHero,'granted-attack-card-payment');mpScheduleState()}const info=identify(args);if(!info)return before.apply(this,args);const prior=heroAttack,frame={...(prior||{}),attackerId:info.hero,isAttack:true,eventId:'HA1074-'+(++sequence),damageType:/\bFire\b/i.test(String(info.card?.traits||info.card?.keywords||''))?'Fire':prior?.damageType||'Physical',...(activeGrant?{grant:copy(activeGrant)}:{})};if(info.enemy){const en=redirect(info.enemy,frame);if(!en)return false;info.replace?.(en);frame.targetUid=W.uid(G(),en);frame.ranged=W.key(S.position(G(),info.hero))!==W.find(G(),en)?.key;frame.melee=!frame.ranged;}heroAttack=frame;attackDepth++;try{return before.apply(this,args)}finally{attackDepth--;heroAttack=prior;if(!attackDepth)scheduleDrain()}}}
 
 function forceEnemy(en,toKey,h=controlledHero()){
@@ -222,6 +283,11 @@ function installRoom(){
  const receive=window.mpHandleMessage;
  window.mpHandleMessage=function(message){
   if(message?.room!==mpRoom)return receive.apply(this,arguments);const data=message.data||{};if(immediateWorker&&!/^ENEMY_ACTIVATION_/.test(message.type)&&/^(?:ROOM_STATE|STATE|HERO_|COMBAT_|RESOURCE_|EXPLORATION_|TURN_|PHASE_)/.test(message.type))return;
+  // Room jobs have their own hazard stream so a new Location check cannot
+  // consume a seeded roll needed by a later Attack or World event.
+  if(message.type==='ROUND_RESOLVE'&&message.from==='SERVER'&&data.token&&Number.isInteger(data.serverSeed3320)&&phaseHazard?.token!==data.token){
+   phaseHazard={token:data.token,random:seededHazardRandom(data.serverSeed3320)};
+  }
   if(message.type==='ENEMY_CHOICE_OFFER1074'){queueMicrotask(()=>{try{let answer=choiceAnswers.get(data.id);if(!answer){answer=promptChoice(data);choiceAnswers.set(data.id,answer)}mpSend('ENEMY_CHOICE_RESPONSE1074',{id:data.id,...answer})}catch(error){log(error.message)}});return;}
   if(message.type==='ENEMY_CHOICE_RESULT1074'){const waiting=choiceWaiters.get(data.id);if(waiting){choiceWaiters.delete(data.id);waiting.resolve(data)}return;}
   if(['ENEMY_CHOICE_REJECTED1074','ENEMY_CHOICE_CANCELLED1074'].includes(message.type)){const waiting=choiceWaiters.get(data.id);if(waiting){choiceWaiters.delete(data.id);waiting.reject(new Error(data.reason||'Enemy choice was cancelled.'))}else log(data.reason||'Enemy choice was cancelled.');return;}
@@ -230,15 +296,14 @@ function installRoom(){
   }
   if(message.type==='ENEMY_ACTIVATION_RESOLVE1074'){
    immediatePending=true;queueMicrotask(async()=>{
-    const oldRandom=Math.random;let seed=Number(data.seed)>>>0;
-    const random=()=>{seed=(seed+0x6D2B79F5)>>>0;let t=seed;t=Math.imul(t^(t>>>15),t|1);t^=t+Math.imul(t^(t>>>7),t|61);return ((t^(t>>>14))>>>0)/4294967296};
+    const oldRandom=Math.random,random=seededRandom(data.seed);
     try{
      if(data.sourceHash1074!==C.source.sha256)throw Error('The room Enemy rules version differs; refresh the game.');
      window.ascApplyingRoom33621=true;try{applySerializedGameState(copy(data.state))}finally{window.ascApplyingRoom33621=false}
-     immediateWorker=true;window.ascEnemyImmediateWorker1074=true;document.body.classList.add('roomResolving3300');G().enemyImmediateWorker1074=true;Math.random=random;ensure();const en=W.find(G(),data.enemyId)?.en;if(!en)throw Error('The immediate Enemy is no longer in play.');W.state(G()).pending=W.state(G()).pending.filter(e=>!(e.type==='immediateActivation'&&[W.uid(G(),en),String(en.roomEnemyId3301),String(en.enemyUid1074)].includes(String(e.targetUid))));
+     immediateWorker=true;immediateHazardRandom=seededHazardRandom(data.seed);window.ascEnemyImmediateWorker1074=true;document.body.classList.add('roomResolving3300');G().enemyImmediateWorker1074=true;Math.random=random;ensure();const en=W.find(G(),data.enemyId)?.en;if(!en)throw Error('The immediate Enemy is no longer in play.');W.state(G()).pending=W.state(G()).pending.filter(e=>!(e.type==='immediateActivation'&&[W.uid(G(),en),String(en.roomEnemyId3301),String(en.enemyUid1074)].includes(String(e.targetUid))));
      await activate(en,{extra:true});await drain();delete G().enemyImmediateWorker1074;delete G().pendingEnemyEvents1074;delete G().pendingEnemyMoves1074;delete G().pendingEnemyHeroEffects1074;
      mpSend('ENEMY_ACTIVATION_RESULT1074',{token:data.token,beforeDigest:data.beforeDigest,enemyId:data.enemyId,sourceHash1074:C.source.sha256,state:serializableGameState()});
-    }catch(error){mpSend('ENEMY_ACTIVATION_ERROR1074',{token:data.token,error:String(error?.stack||error)})}finally{Math.random=oldRandom;immediateWorker=false;window.ascEnemyImmediateWorker1074=false;delete G()?.enemyImmediateWorker1074;}
+    }catch(error){mpSend('ENEMY_ACTIVATION_ERROR1074',{token:data.token,error:String(error?.stack||error)})}finally{Math.random=oldRandom;immediateHazardRandom=null;immediateWorker=false;window.ascEnemyImmediateWorker1074=false;delete G()?.enemyImmediateWorker1074;}
    });return;
   }
   if(['ENEMY_ACTIVATION_ACK1074','ENEMY_ACTIVATION_REJECTED1074','ENEMY_ACTIVATION_ERROR1074'].includes(message.type)){immediatePending=false;document.body.classList.remove('roomResolving3300');const out=receive.apply(this,arguments);if(data.state){window.ascApplyingRoom33621=true;try{applySerializedGameState(copy(data.state))}finally{window.ascApplyingRoom33621=false}}ensure();render();return out}
@@ -272,6 +337,8 @@ function install(){
  const start=S.heroStart;S.heroStart=function(gg,h,opts={}){const out=start.apply(this,arguments);if(gg===G()&&!online()&&!out.duplicate){S.body(gg,h).actions=out.actions;W.heroStart(gg,h,{...options(),token:opts.token});out.actions=num(S.body(gg,h).actions);out.hp=num(S.body(gg,h).hp);out.alive=out.hp>0;scheduleDrain()}return out};
  const end=S.heroEnd;S.heroEnd=function(gg,h,opts={}){const out=end.apply(this,arguments);if(gg===G()&&!online()&&!out.duplicate)W.heroEnd(gg,h,{...options(),token:opts.token});return out};
  for(const name of ['playHandCard','playAldricMultiCard','playAdvancedAldric']){const original=window[name];if(original)window[name]=function(card){const id=card?.id||({'Coordinated Strike':'H001-013','Heroic Charge':'H001-020'}[card?.name]);if(!['H001-013','H001-020'].includes(id))return original.apply(this,arguments);const prior=activeGrant,guard=window.ascActionGuard33621,ownsGuard=!prior&&guard&&guard.depth()===0;if(ownsGuard)guard.begin('Aldric',name);activeGrant=prior||{cardId:id,cardUid:String(card.uid||''),byHero:'Aldric',resolutionId:crypto.randomUUID()};try{return original.apply(this,arguments)}finally{activeGrant=prior;if(ownsGuard)guard.finish()}}}
+ const castBefore1081=window.playExtraCard;
+ if(typeof castBefore1081==='function')window.playExtraCard=function(card){return batchMalacharCast1081(castBefore1081,card,arguments,this)};
  wrapAttack('heroBasicAttackFor',a=>({hero:a[0],enemy:a[1],replace:e=>{a[1]=e}}));
  wrapAttack('attack',()=>({hero:controlledHero()}));wrapAttack('lyraAttackEnemy',a=>({hero:'Lyra',enemy:a[0],replace:e=>{a[0]=e}}));wrapAttack('aldricCardAttack',a=>({hero:'Aldric',enemy:a[0],replace:e=>{a[0]=e}}));wrapAttack('seraphineAttackEnemy',a=>({hero:'Seraphine',enemy:a[0],replace:e=>{a[0]=e}}));wrapAttack('runtimeHeroAttackEnemy',a=>({hero:a[0],card:a[1],enemy:a[2]?.en,replace:e=>{Object.assign(a[2],{en:e,t:findE(e)?.t})}}));wrapAttack('resolveHeroAttack',a=>({hero:controlledHero(),enemy:a[0],replace:e=>{a[0]=e}}));
  for(const [n,h]of [['move','Aldric'],['moveLyra','Lyra'],['moveSeraphine','Seraphine'],['runtimeHeroMove',()=>controlledHero()]])wrapMove(n,h);
@@ -291,6 +358,6 @@ function install(){
  const command=ascMechanics33621.command;ascMechanics33621.command=async function(op,args,h){if(op==='ENEMY_INTERACT_1074'&&!online())return interact(args.interaction?.kind||args.kind,args.interaction?.id||args.id);if(op==='Q030_CHAIN_LOCK_1074'&&!online())return chainLock(args.lockId);return command.apply(this,arguments)};
  installed=true;ensure();
 }
-window.ascEnemyRuntime1074={ready:()=>installed,handles,context,begin,finish,activate,resolveAttack,phaseStart:async()=>{ensure();W.phaseStart(G(),options());await drain()},phaseEnd:async()=>{W.phaseEnd(G(),options());await drain()},interact,chainLock,forceEnemy,drain,pending:()=>pending.length||draining||immediatePending||choiceWaiters.size>0,ensure,damage:incoming,objectiveDamage:(obj,n,h)=>W.objectiveDamage(G(),obj,n,h,options()),objectiveAfterDamage:(obj,n,h)=>W.objectiveAfterDamage(G(),obj,n,h,options())};
+window.ascEnemyRuntime1074={ready:()=>installed,handles,context,begin,finish,activate,resolveAttack,phaseStart:async()=>{ensure();W.phaseStart(G(),options());await drain()},phaseEnd:async()=>{W.phaseEnd(G(),options());await drain()},roundEnd:async()=>{if(W.roundEnd(G(),options()))await drain()},interact,chainLock,forceEnemy,drain,pending:()=>pending.length||draining||immediatePending||choiceWaiters.size>0,ensure,damage:incoming,objectiveDamage:(obj,n,h)=>W.objectiveDamage(G(),obj,n,h,options()),objectiveAfterDamage:(obj,n,h)=>W.objectiveAfterDamage(G(),obj,n,h,options())};
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',install,{once:true});else install();
 })();

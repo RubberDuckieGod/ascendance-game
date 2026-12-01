@@ -46,7 +46,7 @@ test('Reveal Armor expires on the recipient’s next activation even in the same
   world.heroStart(g,'Lyra',{token:'lyra-first'});
   world.heroStart(g,'Aldric',{token:'aldric-first'});
   world.heroEnd(g,'Lyra',{token:'lyra-first'});
-  if(nextRound){world.phaseEnd(g);g.round++}
+  if(nextRound){world.phaseEnd(g);world.roundEnd(g);g.round++}
   assert.equal(world.buffs(g,'Lyra','armor'),1);
   world.heroStart(g,'Lyra',{token:'lyra-second'});
   assert.equal(world.buffs(g,'Lyra','armor'),0);

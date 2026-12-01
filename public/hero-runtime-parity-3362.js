@@ -156,7 +156,8 @@ function incomingDamage(h,n,label){let amount=Number(n||0),L=lvl(h),enemy=isEnem
  if(h==='Garruk'){
   if(L>=5&&isHarm(String(label))&&!usedR(h,'Unstoppable')){markR(h,'Unstoppable');return 0}
   if(L>=7&&half(h)&&!usedR(h,'Fury Sustained')){markR(h,'Fury Sustained');amount=Math.max(0,amount-1)}
-  if(r.buffs[k(h,"Titan's Rage")]===G().round||r.buffs[k(h,'Unbreakable Rage')]===G().round)amount=Math.max(0,amount-(r.buffs[k(h,'Unbreakable Rage')]===G().round?3:2));
+  const legacyRage=r.buffs[k(h,'Unbreakable Rage')]===G().round,activeRage=legacyRage||enemy&&globalThis.ascStatusRules33627.unbreakableRageActive(G());
+  if(activeRage||r.buffs[k(h,"Titan's Rage")]===G().round)amount=Math.max(0,amount-(activeRage?3:2));
   if(L>=12&&!usedQ(h,'Unbreakable Rage')&&heroCurrentHp(h)>0&&heroCurrentHp(h)-amount<=0&&confirm('Unbreakable Rage: remain at 1 Health and enter Unbreakable Rage?')){markQ(h,'Unbreakable Rage');r.buffs[k(h,'Unbreakable Rage')]=G().round;amount=Math.max(0,heroCurrentHp(h)-1);logA(h,'Unbreakable Rage','Garruk remains at 1 Health.')}
  }
  // Aldric defensive actives / Last Bastion
@@ -195,9 +196,11 @@ function attackMods(h,en,c){let L=lvl(h),r=root(),bonus=0,ignore=0;
   if(en?.noEscapeRow3362===G().round&&!en.noEscapeHit3362){en.noEscapeHit3362=true;bonus+=2}
  }
  if(h==='Garruk'){
-  let bb=Number(r.buffs[k(h,'Bloodrage')]||0);if(bb){bonus+=bb;delete r.buffs[k(h,'Bloodrage')]}
+  const bloodrage=k(h,'Bloodrage');
+  if(r.round[bloodrage]==null||usedR(h,'Bloodrage'))bonus+=Number(r.buffs[bloodrage]||0);
+  delete r.buffs[bloodrage];
   if(L>=3&&half(h)&&!usedT(h,'Pain into Power')){markT(h,'Pain into Power');bonus++}
-  if(r.buffs[k(h,'Avatar of Fury')])bonus+=2;if(r.buffs[k(h,'Unchained Rage')])bonus+=3;if(r.buffs[k(h,"Titan's Rage")]===G().round)bonus+=4;if(r.buffs[k(h,'Unbreakable Rage')]===G().round)bonus+=5;
+  if(r.buffs[k(h,'Avatar of Fury')])bonus+=2;if(r.buffs[k(h,'Unchained Rage')])bonus+=3;if(r.buffs[k(h,"Titan's Rage")]===G().round)bonus+=4;if(globalThis.ascStatusRules33627.unbreakableRageActive(G()))bonus+=5;
   if(r.buffs[k(h,'Warpath Attack')]){bonus+=1;delete r.buffs[k(h,'Warpath Attack')]}
  }
  if(h==='Veyra'){

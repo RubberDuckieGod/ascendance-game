@@ -72,6 +72,7 @@ test('Focus Tonic commits cost and expiry once; stale snapshots cannot erase or 
   assert.equal(used.type,'MECHANICS_COMMAND_ACK');assert.equal((await r.a.turn()).actions.Elara,2);
   let packet=await r.a.canonical(),g=packet.data.game,b=g.heroRuntimeStates.Elara;
   assert.ok(b.conditions.includes('Inspired'));assert.equal(g.inventory.Elara.find(x=>x.id==='LT009').qty,1);
+  assert.deepEqual(g.lootDiscard,['LT009']);
   assert.equal(b.statusDurations33628.Inspired.duration,'Until the end of your next turn.');
   const appliedToken=b.statusDurations33628.Inspired.appliedToken;
   await r.a.rpc('MECHANICS_COMMAND','FOCUS_TONIC',{id:'FOCUS-ONCE'});
@@ -86,6 +87,7 @@ test('Focus Tonic commits cost and expiry once; stale snapshots cannot erase or 
   at=r.a.send('GAME_PATCH_3322',{baseRevision:packet.revision,state:beforeExpiry});await r.a.wait(at,m=>m.type==='STATE');
   packet=await r.a.canonical();assert.equal(packet.data.game.heroRuntimeStates.Elara.conditions.includes('Inspired'),false);
   assert.equal(packet.data.game.inventory.Elara.find(x=>x.id==='LT009').qty,1);
+  assert.deepEqual(packet.data.game.lootDiscard,['LT009']);
  }finally{await r.close()}
 });
 test('Focus Tonic never shortens permanent canonical Inspired',{timeout:20000},async()=>{
@@ -111,9 +113,11 @@ for(const [statuses,before,after,remaining]of [[['Hasted'],4,4,['Hasted']],[['Sh
   assert.equal((await r.a.rpc('MECHANICS_COMMAND','STAMINA_DRAUGHT',{id:'STAMINA-ONCE'})).type,'MECHANICS_COMMAND_ACK');
   assert.equal((await r.a.turn()).actions.Elara,after);let packet=await r.a.canonical();
   assert.equal(packet.data.game.inventory.Elara.find(x=>x.id==='LT011').qty,1);
+  assert.deepEqual(packet.data.game.lootDiscard,['LT011']);
   assert.deepEqual(packet.data.game.heroRuntimeStates.Elara.conditions,remaining);
   assert.equal((await r.a.rpc('MECHANICS_COMMAND','STAMINA_DRAUGHT',{id:'STAMINA-ONCE'})).type,'MECHANICS_COMMAND_ACK');
   assert.equal((await r.a.turn()).actions.Elara,after);packet=await r.a.canonical();assert.equal(packet.data.game.inventory.Elara.find(x=>x.id==='LT011').qty,1);
+  assert.deepEqual(packet.data.game.lootDiscard,['LT011']);
  }finally{await r.close()}
 });
 
@@ -129,7 +133,9 @@ test('canonical Focus Tonic refreshes its own grant in an extra turn and a stale
   b=(await r.a.canonical()).data.game.heroRuntimeStates.Elara;
   assert.equal(b.statusDurations33628.Inspired.sources.find(s=>s.source==='LT009').appliedToken,token);
   await r.a.rpc('TURN_COMMAND','PASS');assert.ok((await r.a.canonical()).data.game.heroRuntimeStates.Elara.conditions.includes('Inspired'));
-  assert.equal((await r.a.canonical()).data.game.inventory.Elara.some(x=>x.id==='LT009'),false);
+  packet=await r.a.canonical();
+  assert.equal(packet.data.game.inventory.Elara.some(x=>x.id==='LT009'),false);
+  assert.deepEqual(packet.data.game.lootDiscard,['LT009','LT009']);
  }finally{await r.close()}
 });
 

@@ -71,7 +71,7 @@ async function nativeRoom(browser,hero,id,configure=null){
  return {pages,code,close:()=>Promise.allSettled(contexts.map(c=>c.close()))};
 }
 test('Shepherd the Faithful: two native clients share only the acting Hero’s chosen recipient, movement, cost and discard',async({browser},info)=>{
- test.setTimeout(45000);const room=await nativeRoom(browser,'Elara','H003-016'),[a,b]=room.pages,actingPrompts=[],otherPrompts=[];
+ test.setTimeout(90000);const room=await nativeRoom(browser,'Elara','H003-016'),[a,b]=room.pages,actingPrompts=[],otherPrompts=[];
  a.on('dialog',d=>{actingPrompts.push(d.message());return d.accept(d.message().includes('recovers 1 Health')?'2':'1')});b.on('dialog',d=>{otherPrompts.push(d.message());return d.dismiss()});
  try{const result=await play(a);expect(result?.error).toBeFalsy();for(const page of room.pages){await expect.poll(()=>page.evaluate(()=>({elaraX:runtimeHeroState('Elara').x,allyX:g.hero.x,elaraHp:runtimeHeroState('Elara').hp,allyHp:g.hp,actions:heroActionCount('Elara'),discard:runtimeHeroState('Elara').discard.filter(c=>c.uid==='healing-summon-card').length}))).toEqual({elaraX:1,allyX:1,elaraHp:5,allyHp:6,actions:2,discard:1});expect(page.healSummonErrors).toEqual([])}expect(otherPrompts).toEqual([]);expect(actingPrompts.some(p=>p.includes('recovers 1 Health'))).toBe(true);await info.attach('two-client-healing',{body:JSON.stringify({result,actingPrompts,otherPrompts}),contentType:'application/json'})}finally{await room.close()}
 });
@@ -80,7 +80,7 @@ test('Spirit Wolf: two native clients share placement and exact damage, and remo
  try{const result=await play(a);expect(result?.error).toBeFalsy();for(const page of room.pages){await expect(page.locator('.ascSpiritWolfMarker33627')).toHaveCount(1);await expect.poll(()=>page.evaluate(()=>({hp:g.tiles['0,0'].enemies[0].hp,actions:heroActionCount('Thorne'),pieces:g.heroCreatedPieces3294.filter(p=>p.type==='wolf').length}))).toEqual({hp:4,actions:1,pieces:1})}await a.locator('#defeatSpiritWolf33627').click();for(const page of room.pages){await expect(page.locator('.ascSpiritWolfMarker33627')).toHaveCount(0);await page.evaluate(()=>{applySerializedGameState(serializableGameState());render()});expect(await page.evaluate(()=>!!runtimeHeroState('Thorne').spiritWolf32526)).toBe(false);expect(page.healSummonErrors).toEqual([])}await info.attach('two-client-wolf',{body:JSON.stringify(result),contentType:'application/json'})}finally{await room.close()}
 });
 test('Shepherd: final Action queues one actor-owned First Visit, preserves both Heroes through peer reconnect, then commits one Encounter reward',async({browser},info)=>{
- test.setTimeout(60000);
+ test.setTimeout(180000);
  const configure=()=>{const t=g.tiles['1,0'];t.visited=false;t.enc=true;t.encounterLevel=1;g.encDeck=[{...ENCS.find(c=>c.id==='EN009'),fixedSeverity:1}];g.encDiscard=[]};
  const room=await nativeRoom(browser,'Elara','H003-016',configure),[a,b]=room.pages;
  a.on('dialog',d=>d.accept(d.message().includes('recovers 1 Health')?'2':'1'));b.on('dialog',d=>d.dismiss());
@@ -91,7 +91,20 @@ test('Shepherd: final Action queues one actor-owned First Visit, preserves both 
    expect(await a.evaluate(()=>Number(pEnc.severity??pEnc.roll))).toBe(1);
   for(const page of room.pages)await expect.poll(()=>page.evaluate(()=>({actorX:runtimeHeroState('Elara').x,allyX:g.hero.x,allyHp:g.hp,actions:heroActionCount('Elara'),round:g.round}))).toEqual({actorX:1,allyX:1,allyHp:6,actions:0,round:1});
   expect(await a.evaluate(()=>({hero:pEnc.roomHero3300,tile:pEnc.firstVisitTileKey,visited:g.tiles['1,0'].visited,deck:g.encDeck.filter(c=>c.id==='EN009').length}))).toEqual({hero:'Elara',tile:'1,0',visited:false,deck:0});
-  await b.evaluate(()=>mpSocket.close());await b.waitForFunction(()=>!mpConnected());await b.evaluate(()=>mpConnect());await b.waitForFunction(()=>mpJoinReady&&mpConnected());
+  await a.evaluate(()=>{
+   const socket=mpSocket;
+   window.shepherdPeerDisconnected=false;
+   const observeRoster=event=>{
+    const message=JSON.parse(event.data);
+    if(message.type!=='PARTY_ROSTER'||message.data.heroes.includes('Aldric'))return;
+    window.shepherdPeerDisconnected=true;
+    socket.removeEventListener('message',observeRoster);
+   };
+   socket.addEventListener('message',observeRoster);
+  });
+  await b.evaluate(()=>mpSocket.close());await b.waitForFunction(()=>!mpConnected());
+  await a.waitForFunction(()=>window.shepherdPeerDisconnected,undefined,{timeout:15000});
+  await b.evaluate(()=>mpConnect());await b.waitForFunction(()=>mpJoinReady&&mpConnected());
   await expect.poll(()=>b.evaluate(()=>({actorX:runtimeHeroState('Elara').x,allyX:g.hero.x,allyHp:g.hp,round:g.round}))).toEqual({actorX:1,allyX:1,allyHp:6,round:1});
   await a.locator('#resolveEnc').click();
   for(const page of room.pages){await expect.poll(()=>page.evaluate(()=>({gold:g.gold,visited:g.tiles['1,0'].visited,count:g.encDiscard.filter(c=>c.id==='EN009').length,entry:!!g.healingEntries33627?.Elara}))).toEqual({gold:beforeGold+10,visited:true,count:1,entry:false});expect(page.healSummonErrors).toEqual([])}

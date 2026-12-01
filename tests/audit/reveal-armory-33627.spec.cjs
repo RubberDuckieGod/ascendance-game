@@ -14,6 +14,16 @@ async function isolatedServer(){
 }
 function fixture(kind){
  const origin=g.tiles['0,0'];origin.enemies=[];origin.edges={N:true,E:true,S:true,W:true};
+ if(kind.startsWith('lavaVent')){
+  origin.terrain='Cave';origin.can=['Cave'];
+  const tile=structuredClone(LOCS.find(t=>t.id==='L033'));
+  Object.assign(tile,{enemies:[],searchCount:0,visited:false,revealResolved:false});
+  if(!legal(tile,{x:0,y:0}).length)throw Error('Lava Vent must have a legal placement from the test origin');
+  g.pool=[tile];
+  if(kind==='lavaVentFireproof')runtimeHeroState('Rowan').conditions.push('Fireproof');
+  if(kind==='lavaVentDowned')runtimeHeroState('Rowan').hp=1;
+  return;
+ }
  if(kind==='armorReveal'||kind.startsWith('inspiredReveal:')){
   const id=kind==='armorReveal'?'L088':kind.split(':')[1];
   const tile=structuredClone(LOCS.find(t=>t.id===id));
@@ -144,6 +154,47 @@ test('First Reveal Inspired: placement grants Inspired when Explore spends the f
  }finally{if(room)await room.close();await server.close()}
 });
 
+for(const {mode,kind,damage,lastAction} of [
+ {mode:'offline solo',kind:'lavaVent',damage:1},
+ {mode:'offline solo',kind:'lavaVentFireproof',damage:0},
+ {mode:'online two clients',kind:'lavaVent',damage:1,lastAction:true},
+ {mode:'online two clients',kind:'lavaVentFireproof',damage:0},
+ {mode:'online two clients',kind:'lavaVentDowned',damage:1},
+])test(`Lava Vent Reveal: ${mode}, ${kind}${lastAction?' on the final Action':''}`,async({browser})=>{
+ const server=await isolatedServer();let room;
+ try{
+  room=await setup(browser,server,mode,kind);let page=room.pages[0];
+  const initial=await page.evaluate(()=>heroCurrentHp('Rowan'));
+  if(kind==='lavaVentFireproof')expect(await page.evaluate(()=>heroHasCondition('Rowan','Fireproof'))).toBe(true);
+  if(kind==='lavaVentDowned')expect(initial).toBe(1);
+  if(lastAction){
+   await page.evaluate(()=>ascRoomTurn33618.adjust(-2));
+   await expect.poll(()=>page.evaluate(()=>heroActionCount('Rowan'))).toBe(1);
+  }
+  await page.locator('#explore').click();
+  await page.waitForFunction(()=>pLoc?.id==='L033');
+  await page.locator('#placements button').first().click();
+  await page.waitForFunction(()=>!pLoc&&Object.values(g.tiles).some(t=>t.id==='L033'&&t.revealResolved));
+  for(const peer of room.pages)await expect.poll(()=>peer.evaluate(()=>heroCurrentHp('Rowan'))).toBe(initial-damage);
+  await page.evaluate(()=>{
+   const [key,tile]=Object.entries(g.tiles).find(([,tile])=>tile.id==='L033');
+   resolveLocationReveal(tile,...key.split(',').map(Number),'Rowan');
+  });
+  expect(await page.evaluate(()=>heroCurrentHp('Rowan'))).toBe(initial-damage);
+  if(room.online){
+   const saved=await canonical(page);
+   expect(saved.heroRuntimeStates.Rowan.hp).toBe(initial-damage);
+   if(kind==='lavaVentDowned'){
+    expect(saved.campaign.heroFates.Rowan.status).toBe('Downed');
+    expect(saved.roomAuthority3300.turnHero).toBeNull();
+    expect(saved.roomAuthority3300.actions.Rowan).toBe(0);
+   }
+   page=await rejoin(room,server);
+   await expect.poll(()=>page.evaluate(()=>heroCurrentHp('Rowan'))).toBe(initial-damage);
+  }
+  expect(room.errors).toEqual([]);
+ }finally{if(room)await room.close();await server.close()}
+});
 async function setup(browser,server,mode,kind){
  const contexts=[],pages=[],errors=[],online=mode!=='offline solo',count=mode==='online two clients'?2:1,code=`AR33627${Date.now()}${Math.floor(Math.random()*10000)}`;
  try{

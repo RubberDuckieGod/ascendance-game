@@ -34,7 +34,10 @@ async function swipeList(page,list){
 test('Original Location enemy rows hide scrollbar chrome while retaining scrolling, keyboard inspection, and v10.59 behavior',async({page},testInfo)=>{
  page.on('dialog',dialog=>dialog.dismiss());
  await page.goto('/',{waitUntil:'domcontentloaded'});
- await page.waitForFunction(()=>window.ascStatus33627?.ready()&&window.ascEncounterEffectsRuntime1070?.ready()&&window.ascWorkbookParity33628?.ready);
+ // The runtime installs its render wrapper asynchronously. Seed and take the
+ // baseline only after it is installed, so the first ordinary render initializes
+ // legacy enemy runtime metadata before the inspection-only comparison.
+ await page.waitForFunction(()=>window.ascStatus33627?.ready()&&window.ascEncounterEffectsRuntime1070?.ready()&&window.ascWorkbookParity33628?.ready&&window.ascEnemyRuntime1074?.ready());
  await page.evaluate(()=>{
   init('Q003',['Lyra','Aldric']);
   const origin=g.tiles['0,0'];

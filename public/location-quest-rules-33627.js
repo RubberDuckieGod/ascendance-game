@@ -74,6 +74,328 @@ function markReveal(g,k,h){
  if(!t.firstReveal33627)t.firstReveal33627={location:String(t.id||''),hero:party(g).includes(h)?h:null,round:Number(g.round||1)};
  return copy(t.firstReveal33627);
 }
+const lavaStatus=()=>typeof module==='object'&&module.exports?require('./status-rules-33627.js'):globalThis.ascStatusRules33627;
+const lavaMechanics=()=>typeof module==='object'&&module.exports?require('./mechanics-rules-33621.js'):globalThis.ascMechanicsRules33621;
+const lavaBattlefield=()=>typeof module==='object'&&module.exports?require('./battlefield-support-v1071.js'):globalThis.ascBattlefieldSupport1071;
+const heroLevel=(g,h)=>Number(g.levels?.[h]||1);
+const elaraMiracle='Elara::Miracle',garrukRage='Garruk::Unbreakable Rage';
+const angryToFall='Garruk::Too Angry to Fall';
+const angryToFallLegacyKey=g=>`${g.campaign?.currentQuest||'quest'}:H012-014`;
+const lavaDefeatCards={
+ 'H003-010':{hero:'Elara',name:'Intercession',cost:1},
+ 'H003-020':{hero:'Elara',name:'Divine Intervention',cost:2},
+ 'H012-014':{hero:'Garruk',name:'Too Angry to Fall',cost:1},
+};
+const lavaDamageCards={
+ 'H003-008':{hero:'Elara',name:"Guardian's Blessing",cost:1,range:'connected',inspired:true},
+ 'H006-017':{hero:'Seraphine',name:'Divine Intercession',cost:1,range:'allyHere'},
+ 'H010-017':{hero:'Mira',name:'Energy Shield',cost:1,range:'here'},
+ 'H012-013':{hero:'Garruk',name:'Ignore the Pain',cost:1,range:'self'},
+ 'H013-015':{hero:'Veyra',name:'Soul Shield',cost:1,range:'self'},
+ 'H014-012':{hero:'Mordren',name:'Bone Shield',cost:1,range:'self',bone:true},
+ 'H014-013':{hero:'Mordren',name:'Dead Interpose',cost:1,range:'here',bone:true},
+ 'H016-015':{hero:'Asha',name:'Protective Ancestor',cost:1,range:'here'},
+};
+const lavaCardSpec=id=>lavaDefeatCards[id]||lavaDamageCards[id];
+function lavaCardZones(g,hero){
+ if(hero==='Seraphine')return {owner:g,hand:'seraphineHand',discard:'seraphineDiscard'};
+ return {owner:lavaStatus().body(g,hero),hand:'hand',discard:'discard'};
+}
+const lavaDefeatEquipment={EQ012:"Hero's Resolve",EQ050:'Rebirth',EQ094:'Ancient Scales'};
+// L033 is both Fire damage and an Environmental Hazard in the workbook.
+// Existing Equipment receipts share the same Round or Encounter across sources.
+const lavaDamageEquipment=[
+ {id:'EQ083',key:'eq083:round',reduction:1,exactDamage:1},
+ {id:'EQ085',key:'eq085Enc',scope:'encounter',reduction:Infinity},
+ {id:'EQ096',key:'eq096:round',reduction:2},
+ {id:'EQ135',key:'eq135:round',reduction:1},
+ {id:'EQ137',key:'eq137:round',reduction:1},
+];
+const lavaAllyProtection={id:'EQ092',key:'eq092:round',reduction:1};
+function heroAbilityState(g){
+ const runtime=g.heroAbilityRuntime3362??={};
+ for(const key of ['round','quest','turn','buffs','counters','flags'])runtime[key]??={};
+ return runtime;
+}
+const lavaVentScope=g=>`${g.campaign?.instanceId32537||''}:${g.campaign?.currentQuest||''}:${g.questTransitionAuthority33626?.epoch||0}`;
+function lavaVentChoice(g){
+ const receipt=g?.lavaVentReveal33627;
+ return receipt&&receipt.scope===lavaVentScope(g)?receipt.choice:null;
+}
+function spendMiracleWeaver(g){
+ const campaign=g.campaign??={},quest=campaign.currentQuest||'NONE';
+ if(campaign.levelRuntime3360?.quest!==quest)campaign.levelRuntime3360={quest,hero:{},groupDamage:{},round:0,roundStart:{}};
+ const state=campaign.levelRuntime3360;
+ const elara=(state.hero??={}).Elara??={used:{},round:{},buff:{},turnStart:null};
+ (elara.used??={}).miracleWeaver=true;
+}
+function sameLocation(g,a,b){
+ const x=lavaStatus().position(g,a),y=lavaStatus().position(g,b);
+ return !!x&&!!y&&x.x===y.x&&x.y===y.y;
+}
+function sameOrConnectedLocation(g,a,b){
+ const world=enemyWorld(),status=lavaStatus(),from=world.key(status.position(g,a)),to=world.key(status.position(g,b));
+ return !!g.tiles?.[from]&&!!g.tiles?.[to]&&(from===to||world.edges(g,from).some(edge=>edge.key===to&&!edge.blocked&&!edge.fractured));
+}
+function lavaEquipmentEncounter(g){
+ return g.activeEncounter320?.token||`${g.campaign?.currentQuest||'QUEST'}:${g.campaign?.day??0}:${g.campaign?.questAttempt??g.campaign?.attempt??0}`;
+}
+function mitigationStamp(g,scope){return scope==='encounter'?lavaEquipmentEncounter(g):Number(g.round||1)}
+function applyEquipmentDamageMitigation(g,owner,amount,protection,receipt){
+ const {id,key,scope='round',reduction,exactDamage}=protection;
+ const unit=lavaStatus().body(g,owner),stamp=mitigationStamp(g,scope);
+ if(!amount||exactDamage!=null&&exactDamage!==amount||!lavaMechanics().equipped(g,owner,id)||unit.equipmentLoot33612?.[key]===stamp)return amount;
+ (unit.equipmentLoot33612??={})[key]=stamp;
+ (receipt.equipmentMitigation??=[]).push({owner,id,key,scope,stamp});
+ return Math.max(0,amount-reduction);
+}
+function reduceLavaEquipmentDamage(g,h,amount,receipt){
+ if(lavaMechanics().equipped(g,h,'EQ094'))amount=Math.max(0,amount-2);
+ for(const protection of lavaDamageEquipment){
+  amount=applyEquipmentDamageMitigation(g,h,amount,protection,receipt);
+  if(!amount)return 0;
+ }
+ for(const ally of party(g)){
+  if(ally===h||!(Number(lavaStatus().body(g,ally)?.hp)>0)||!sameLocation(g,h,ally))continue;
+  amount=applyEquipmentDamageMitigation(g,ally,amount,lavaAllyProtection,receipt);
+  if(!amount)return 0;
+ }
+ return amount;
+}
+function preventLavaDefeatWithEquipment(g,hero,receipt){
+ const unit=lavaStatus().body(g,hero),encounter=lavaEquipmentEncounter(g),rules=lavaMechanics();
+ const id=Object.keys(lavaDefeatEquipment).find(eq=>rules.equipped(g,hero,eq)&&unit.equipmentLoot33612?.[`${eq}death:enc`]!==encounter);
+ if(!id)return false;
+ (unit.equipmentLoot33612??={})[`${id}death:enc`]=encounter;
+ unit.hp=1;
+ receipt.equipmentSpent={id,encounter};
+ receipt.savedBy=lavaDefeatEquipment[id];
+ receipt.damage=0;
+ return true;
+}
+function spendTooAngryToFall(g){
+ heroAbilityState(g).quest[angryToFall]=true;
+ const expansion=g.asc329??={bone:{},totem:{},used:{},turn:{},round:{}};
+ (expansion.used??={})[angryToFallLegacyKey(g)]=true;
+}
+function lavaCard(g,cardId,target,uid=null){
+ const spec=lavaCardSpec(cardId),unit=lavaStatus().body(g,spec.hero);
+ if(!party(g).includes(spec.hero)||!(Number(unit?.hp)>0)||lavaStatus().has(unit,'Stunned'))return null;
+ if(Number(unit.actions||0)-Number(unit.attackOnlyActions||0)<spec.cost)return null;
+ if(cardId==='H012-014'&&(target!=='Garruk'||g.heroAbilityRuntime3362?.quest?.[angryToFall]||g.asc329?.used?.[angryToFallLegacyKey(g)]))return null;
+ if(cardId==='H003-010'&&!sameOrConnectedLocation(g,spec.hero,target))return null;
+ if(cardId==='H003-020'&&(target==='Elara'||!g.tiles?.[enemyWorld()?.key(lavaStatus().position(g,target))]))return null;
+ if(spec.range==='self'&&target!==spec.hero||spec.range==='connected'&&!sameOrConnectedLocation(g,spec.hero,target))return null;
+ if((spec.range==='here'||spec.range==='allyHere')&&!sameLocation(g,spec.hero,target)||spec.range==='allyHere'&&target===spec.hero)return null;
+ const {owner,hand}=lavaCardZones(g,spec.hero);
+ return owner[hand]?.find(card=>card.id===cardId&&typeof card.uid==='string'&&card.uid&&(uid===null||card.uid===uid))||null;
+}
+function lavaBoneTargets(g,hero){
+ const battlefield=lavaBattlefield(),key=enemyWorld().key(lavaStatus().position(g,hero));
+ if(!key||!g.tiles?.[key]||!g.asc329?.bone?.[key])return [];
+ return battlefield.reconcile(g).filter(piece=>piece.locationKey===key&&Number(piece.hp)>0);
+}
+function damageReactionChoices(g,target){
+ const choices=[];
+ for(const [id,spec] of Object.entries(lavaDamageCards)){
+  const card=lavaCard(g,id,target);
+  if(card&&(!spec.bone||lavaBoneTargets(g,target).length))choices.push({ability:spec.name,hero:spec.hero,cardId:id,cardUid:card.uid});
+ }
+ return choices;
+}
+function holdsPhoenixHeart(g,h){
+ return party(g).includes(h)&&(g.inventory?.[h]||[]).some(row=>row.id==='LT157'&&row.kind==='loot'&&Number(row.qty)>0);
+}
+function phoenixWandSlot(g,hero){
+ if(g.campaign?.phoenixWandSpent33627||!lavaMechanics().equipped(g,hero,'EQ075'))return null;
+ if(party(g).some(h=>lavaStatus().body(g,h)?.equipmentLoot33612?.eq075CampaignSpent))return null;
+ return ['Weapon','Offhand'].find(slot=>g.equipped?.[hero]?.[slot]==='EQ075')||null;
+}
+function lavaVentChoices(g,hero){
+ const rt=heroAbilityState(g),choices=[];
+ const elara=party(g).includes('Elara')&&Number(lavaStatus().body(g,'Elara')?.hp)>0;
+ const elaraLevel=elara?heroLevel(g,'Elara'):0;
+ if(hero==='Garruk'&&heroLevel(g,hero)>=12&&!rt.quest[garrukRage])choices.push({ability:'Unbreakable Rage',hero});
+ const weaver=g.campaign?.levelRuntime3360;
+ const weaverUsed=weaver?.quest===(g.campaign?.currentQuest||'NONE')&&weaver.hero?.Elara?.used?.miracleWeaver;
+ if(elaraLevel>=15&&!weaverUsed)choices.push({ability:'Miracle Weaver',hero:'Elara'});
+ for(const [cardId,spec] of Object.entries(lavaDefeatCards)){
+  const card=lavaCard(g,cardId,hero);
+  if(card)choices.push({ability:spec.name,hero:spec.hero,cardId,cardUid:card.uid});
+ }
+ const wandSlot=phoenixWandSlot(g,hero);
+ if(wandSlot)choices.push({ability:'Wand of the Phoenix',hero,equipmentId:'EQ075',slot:wandSlot});
+ const holder=party(g).find(h=>holdsPhoenixHeart(g,h));
+ if(holder&&!g.campaign?.phoenixHeartSpent33612)choices.push({ability:'Phoenix Heart',hero:holder,itemId:'LT157'});
+ if(elaraLevel>=6&&hero!=='Elara'&&!rt.quest[elaraMiracle]&&sameLocation(g,hero,'Elara'))choices.push({ability:'Miracle',hero:'Elara'});
+ return choices;
+}
+function advanceLavaVentReveal(g,receipt){
+ let next=receipt.remaining.shift();
+ if(!next&&receipt.pendingDefeat){
+  receipt.pendingDefeat=false;
+  if(preventLavaDefeatWithEquipment(g,receipt.hero,receipt)){
+   receipt.choice=null;
+   return receipt;
+  }
+  receipt.remaining=lavaVentChoices(g,receipt.hero);
+  next=receipt.remaining.shift();
+ }
+ if(next){
+  const {ability,hero,cardId,cardUid,itemId,equipmentId}=next,target=receipt.hero,status=lavaStatus();
+  const harmful=ability==='Miracle Weaver'?Array.from(new Set(status.conditions(status.body(g,target)).map(status.name).filter(status.isHarmful))):[];
+  const spec=lavaCardSpec(cardId),cost=spec?` for ${spec.cost} Action${spec.cost===1?'':'s'}`:'';
+  let use=[{id:'use',label:`Use ${ability}${cost}`,...(cardId?{requiresCard:true}:{})}];
+  if(harmful.length)use=harmful.map(name=>({id:`use:${name}`,label:`Use ${ability} and remove ${name}`}));
+  if(spec?.bone)use=lavaBoneTargets(g,target).map((piece,index)=>({
+   id:`use:bone:${piece.id}`,
+   label:`Use ${ability}${cost} and remove Bone Servant ${index+1} (${piece.hp} Health)`,
+   requiresCard:true,
+   boneId:piece.id,
+  }));
+  let action=`keep ${target} in play at 1 Health`;
+  if(cardId&&lavaDamageCards[cardId])action=`prevent this Fire damage to ${target}`;
+  else if(ability==='Miracle')action=`return ${target} to play at 3 Health after defeat`;
+  else if(ability==='Miracle Weaver')action=`keep ${target} in play at 2 Health`;
+  else if(itemId)action=`restore ${target} to full Health`;
+  else if(equipmentId)action=`be discarded to restore ${target} to half Health after defeat`;
+  receipt.choice={...next,id:`lava-vent:${receipt.id}:${ability}`,prompt:`Lava Vent — ${ability} can ${action}${cost}.`,options:[{id:'decline',label:`Decline ${ability}`},...use]};
+  if(cardId)receipt.choice.hand=[{uid:cardUid,id:cardId,name:spec.name}];
+ }else{
+  const unit=lavaStatus().body(g,receipt.hero);
+  unit.hp=receipt.afterHp??0;
+  receipt.defeated=unit.hp<=0;
+  if(!receipt.defeated)grantLavaVentBloodrage(g,receipt);
+  receipt.choice=null;
+ }
+ return receipt;
+}
+function lavaVentRevealDamage(g,h,tileKey){
+ const status=lavaStatus(),unit=status.body(g,h);
+ if(g.tiles?.[tileKey]?.id!=='L033'||!party(g).includes(h))return null;
+ const scope=lavaVentScope(g);
+ const existing=g.lavaVentReveal33627;
+ if(existing?.scope===scope)return existing.tileKey===tileKey&&existing.hero===h?existing:null;
+ if(!(Number(unit?.hp)>0))return null;
+ const before=Number(unit.hp),round=Number(g.round||1),id=`${scope}:${round}:${tileKey}:${h}`;
+ const receipt=g.lavaVentReveal33627={id,scope,hero:h,tileKey,round,damage:0,defeated:false,choice:null,remaining:[]};
+ const reduceDamage=incoming=>{
+  const amount=reduceLavaEquipmentDamage(g,h,incoming,receipt);
+  if(!amount||h!=='Garruk')return amount;
+  const rt=heroAbilityState(g),fury='Garruk::Fury Sustained';
+  if(heroLevel(g,h)>=7&&before<=status.maxHp(g,h)/2&&rt.round[fury]!==round){
+   rt.round[fury]=round;
+   receipt.roundProtection=fury;
+   return amount-1;
+  }
+  const unchained='Garruk::Unchained Rage',firstUnchainedDamage=`${unchained} Damage`;
+  if(Number(rt.buffs[unchained])>=round&&rt.round[firstUnchainedDamage]!==round){
+   rt.round[firstUnchainedDamage]=round;
+   receipt.roundProtection=firstUnchainedDamage;
+   return amount-1;
+  }
+  if(Number(rt.buffs['Garruk::Avatar of Fury'])>=round||Number(unit.avatarCardUntilRound33611)>=round)return Math.max(0,Math.min(amount,before-1));
+  return amount;
+ };
+ receipt.damage=status.damage(unit,1,{damageType:'Fire',reduceDamage});
+ if(receipt.damage>0){
+  receipt.afterHp=unit.hp;
+  receipt.pendingDefeat=unit.hp<=0;
+  // Keep the activation open while the owner decides whether to prevent defeat or revive.
+  unit.hp=before;
+  receipt.remaining=damageReactionChoices(g,h);
+  return advanceLavaVentReveal(g,receipt);
+ }
+ grantLavaVentBloodrage(g,receipt);
+ return receipt;
+}
+function grantLavaVentBloodrage(g,receipt){
+ if(receipt.hero!=='Garruk'||receipt.damage<=0)return;
+ const rt=heroAbilityState(g),name='Garruk::Bloodrage';
+ if(rt.round[name]===receipt.round)return;
+ const unit=lavaStatus().body(g,'Garruk');unit.bloodrageBonus=0;unit.bloodrageRound=receipt.round;
+ rt.round[name]=receipt.round;rt.buffs[name]=heroLevel(g,'Garruk')>=4?3:2;
+ receipt.bloodrageGranted=true;
+}
+function resolveLavaVentChoice(g,actor,id,optionId,cardUid=null){
+ const receipt=g.lavaVentReveal33627,choice=lavaVentChoice(g);
+ if(!choice||choice.id!==id||choice.hero!==actor||receipt.round!==Number(g.round||1))return null;
+ const selection=choice.options.find(o=>o.id===optionId);
+ if(!selection)return null;
+ if(!choice.cardId&&cardUid!==null)return null;
+ if(optionId==='decline')return cardUid===null?advanceLavaVentReveal(g,receipt):null;
+ const status=lavaStatus(),target=receipt.hero,unit=status.body(g,target),rt=heroAbilityState(g);
+ if(choice.cardId){
+  if(cardUid!==choice.cardUid)return null;
+  const card=lavaCard(g,choice.cardId,target,cardUid);
+  if(!card)return null;
+  const payer=status.body(g,actor),spec=lavaCardSpec(choice.cardId),{cost}=spec;
+  if(spec.bone){
+   const bone=lavaBoneTargets(g,target).find(piece=>piece.id===selection.boneId);
+   if(!bone||!lavaBattlefield().remove(g,bone.locationKey,bone.id))return null;
+   receipt.boneSacrificed=bone.id;
+  }
+  const {owner,hand,discard}=lavaCardZones(g,actor);
+  payer.actions-=cost;
+  (owner[discard]??=[]).push(owner[hand].splice(owner[hand].indexOf(card),1)[0]);
+  receipt.cardSpent={hero:actor,id:choice.cardId,uid:cardUid,cost};
+  if(!lavaDamageCards[choice.cardId])unit.hp=1;
+  receipt.damage=0;
+  if(spec.inspired){
+   const healing=typeof module==='object'&&module.exports?require('./healing-summons-rules-33627.js'):globalThis.ascHealingSummonsRules33627;
+   healing.grant(g,target,'Inspired',{actor},actor);
+  }
+  if(choice.cardId==='H012-014')spendTooAngryToFall(g);
+  if(choice.cardId==='H003-010'||choice.cardId==='H003-020'){
+   for(const condition of [...status.conditions(unit)])status.remove(unit,status.name(condition));
+  }
+  if(choice.cardId==='H003-020'){
+   const world=enemyWorld(),position=status.position(g,actor),from=world.key(position),to=status.position(g,target);
+   Object.assign(position,{x:to.x,y:to.y});
+   receipt.enemyEntry=world.heroMoved(g,actor,from,{forced:true});
+  }
+ }else if(choice.equipmentId==='EQ075'){
+  if(phoenixWandSlot(g,actor)!==choice.slot)return null;
+  unit.hp=0;
+  status.markHeroDefeated(g,target);
+  g.equipped[actor][choice.slot]=null;
+  g.campaign.phoenixWandSpent33627=true;
+  (unit.equipmentLoot33612??={}).eq075CampaignSpent=true;
+  unit.hp=Math.ceil(status.maxHp(g,target)/2);
+  for(const condition of [...status.conditions(unit)]){
+   const name=status.name(condition);
+   if(status.isHarmful(name)||name==='Knocked Down')status.remove(unit,name);
+  }
+  delete g.campaign.heroFates[target];
+  receipt.equipmentDiscarded={hero:actor,id:choice.equipmentId,slot:choice.slot};
+  grantLavaVentBloodrage(g,receipt);
+ }else if(choice.itemId==='LT157'){
+  if(g.campaign?.phoenixHeartSpent33612||!holdsPhoenixHeart(g,actor))return null;
+  (g.campaign??={}).phoenixHeartSpent33612=true;
+  unit.hp=status.maxHp(g,target);
+  receipt.damage=0;
+ }else if(choice.ability==='Unbreakable Rage'){
+  rt.quest[garrukRage]=true;
+  rt.buffs[garrukRage]={startToken:unit.statusActivation33627?.start||status.activationToken(g,target)};
+  unit.hp=1;
+  receipt.damage=0;
+ }else if(choice.ability==='Miracle Weaver'){
+  spendMiracleWeaver(g);
+  unit.hp=Math.min(status.maxHp(g,target),2);
+  receipt.damage=0;
+  if(optionId.startsWith('use:'))status.remove(unit,optionId.slice(4));
+ }else{
+  unit.hp=0;
+  status.markHeroDefeated(g,target);
+  rt.quest[elaraMiracle]=true;
+  unit.hp=Math.min(status.maxHp(g,target),3);
+  delete g.campaign.heroFates[target];
+  grantLavaVentBloodrage(g,receipt);
+ }
+ receipt.choice=null;receipt.remaining=[];receipt.savedBy=choice.ability;
+ receipt.pendingDefeat=false;
+ return receipt;
+}
 const revealArmorLabels={
  L021:'Seat of Power',L043:'Blanketing Fog',L088:'Tempered Resolve',L091:'Defensible Ground',L100:'Tempered Resolve',
  L109:'Tempered Resolve',L112:'Defensible Ground',
@@ -130,7 +452,36 @@ function constrainKeyResources(g,res){
  return res;
 }
 function preserve(before,next,context={}){
- if(!before||!next||before.campaign?.currentQuest!==next.campaign?.currentQuest||String(before.campaign?.instanceId32537||'')!==String(next.campaign?.instanceId32537||''))return next;
+ if(!next)return next;
+ if(before?.campaign&&String(before.campaign.instanceId32537||'')===String(next.campaign?.instanceId32537||'')){
+  for(const flag of ['phoenixHeartSpent33612','phoenixWandSpent33627'])if(before.campaign[flag])(next.campaign??={})[flag]=true;
+ }
+ const lava=before?.lavaVentReveal33627;
+ if(!context.freshAttempt&&lava?.scope&&lava.scope===lavaVentScope(next)){
+  next.lavaVentReveal33627=copy(lava);
+  if(lava.savedBy==='Miracle')heroAbilityState(next).quest[elaraMiracle]=true;
+  if(Number(next.round||1)===lava.round){
+   if(lava.roundProtection)heroAbilityState(next).round[lava.roundProtection]=lava.round;
+   if(lava.bloodrageGranted)heroAbilityState(next).round['Garruk::Bloodrage']=lava.round;
+  }
+  if(lava.cardSpent?.id==='H012-014')spendTooAngryToFall(next);
+  if(lava.equipmentSpent?.encounter===lavaEquipmentEncounter(next)){
+   const unit=lavaStatus().body(next,lava.hero);
+   if(unit)(unit.equipmentLoot33612??={})[`${lava.equipmentSpent.id}death:enc`]=lava.equipmentSpent.encounter;
+  }
+  for(const mitigation of lava.equipmentMitigation||[]){
+   const unit=lavaStatus().body(next,mitigation.owner);
+   if(unit&&mitigation.stamp===mitigationStamp(next,mitigation.scope))(unit.equipmentLoot33612??={})[mitigation.key]=mitigation.stamp;
+  }
+  if(lava.savedBy==='Unbreakable Rage'){
+   const rt=heroAbilityState(next),buff=before.heroAbilityRuntime3362?.buffs?.[garrukRage];
+   rt.quest[garrukRage]=true;
+   if(buff?.startToken)rt.buffs[garrukRage]=copy(buff);
+   else delete rt.buffs[garrukRage];
+  }
+  if(lava.savedBy==='Miracle Weaver')spendMiracleWeaver(next);
+ }else delete next.lavaVentReveal33627;
+ if(!before||before.campaign?.currentQuest!==next.campaign?.currentQuest||String(before.campaign?.instanceId32537||'')!==String(next.campaign?.instanceId32537||''))return next;
  // Only the server's validated failed-Quest reset may start a fresh attempt
  // with the same campaign and Quest IDs. Completion also advances the Day,
  // so a Day change alone must not discard canonical receipts.
@@ -286,5 +637,5 @@ function preserve(before,next,context={}){
   }
   return null;
  }
-return {q002Active,q002WagonEligibility,q002Victory,moveQ002Wagon,preserveQ002Wagons,validateQ002Round,q001ObjectiveEligibility,spendQ001Objective,preserveQ001Objectives,enemyPortraitId,claimQ001WorldPhase,validateQ001Round,preserveQ001WorldPhase,cardId,locationInPlay,reservedLocationIds,repairLocationPool,placementIssue,keyId,questId,locationId,body,pos,active,raider,awardRaiderKey,captureRaiders,reconcileDefeats,armoryEligibility,openArmory,markReveal,grantRevealArmor,grantRevealInspired,metadata,constrainKeyResources,preserve};
+return {q002Active,q002WagonEligibility,q002Victory,moveQ002Wagon,preserveQ002Wagons,validateQ002Round,q001ObjectiveEligibility,spendQ001Objective,preserveQ001Objectives,enemyPortraitId,claimQ001WorldPhase,validateQ001Round,preserveQ001WorldPhase,cardId,locationInPlay,reservedLocationIds,repairLocationPool,placementIssue,keyId,questId,locationId,body,pos,active,raider,awardRaiderKey,captureRaiders,reconcileDefeats,armoryEligibility,openArmory,markReveal,lavaVentRevealDamage,lavaVentChoice,resolveLavaVentChoice,grantRevealArmor,grantRevealInspired,metadata,constrainKeyResources,preserve};
 });

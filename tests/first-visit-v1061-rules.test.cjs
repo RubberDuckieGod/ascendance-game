@@ -74,6 +74,135 @@ test('Wound token survives Rest and ordinary recovery cannot exceed cap',()=>{co
 
 test('L013 transfers one actual Common consumable across an open connection and respects stack limits',()=>{const g=fresh('L013');g.tiles['0,0'].edges={E:1};g.tiles['1,0']={id:'L003',edges:{W:1},enemies:[]};g.lyra.x=1;g.inventory={Aldric:[{kind:'loot',id:'LT004',key:'loot:LT004',qty:2}],Lyra:[]};F.entry(g,'0,0','Aldric');assert.equal(run(g,'choose',{option:0,target:'Aldric'}).pending.kind,'A');assert.ok(run(g,'pick',{indices:[0]}).resolved);assert.equal(g.inventory.Aldric[0].qty,1);assert.equal(g.inventory.Lyra[0].qty,1)});
 test('L095 takes an exact Ore copy only from an eligible Loot deck',()=>{const g=fresh('L095');g.lootDeck=['LT004','LT031'];g.inventory={Aldric:[]};F.entry(g,'0,0','Aldric');assert.ok(run(g,'choose',{option:0,target:'Aldric'}).resolved);assert.deepEqual(g.lootDeck,['LT004']);assert.equal(g.inventory.Aldric[0].id,'LT031');assert.equal(g.actions,2)});
+
+const deposit='L033:obsidianDeposit';
+function lavaDeposit(){
+ const g=fresh('L033');
+ g.tiles['0,0'].enc=true;
+ g.inventory={Aldric:[],Lyra:[]};
+ g.lootDeck=['LT004',{id:'LT040',qty:2},{id:'LT040',sealed:true}];
+ g.equipmentDecks={Common:['EQ001'],Rare:['EQ055']};
+ return g;
+}
+function completeLavaEncounter(g){
+ assert.equal(F.entry(g,'0,0','Aldric',{waiting:true}),true);
+ g.tiles['0,0'].visited=true;
+ assert.equal(F.finish(g,'0,0'),true);
+}
+const chooseDeposit=(g,option,actor='Aldric')=>run(g,'choose',{feature:deposit,option,target:actor},actor);
+
+test('L033 shares the legitimate First Visit Encounter but awards Arrival Fireproof and Obsidian Deposit separately',()=>{
+ const g=lavaDeposit();
+ assert.equal(F.entry(g,'0,0','Aldric',{waiting:true}),true);
+ assert.equal(F.offers(g,'Aldric').length,0);
+ assert.ok(chooseDeposit(g,2).error);
+ assert.equal(S.has(g,'Fireproof'),false);
+ g.tiles['0,0'].visited=true;
+ g.tiles['0,0'].enemies.push({hp:3});
+ assert.equal(F.finish(g,'0,0'),true);
+ assert.deepEqual(F.offers(g,'Aldric').map(x=>x.id),['L033',deposit]);
+ assert.equal(F.blocking(g,'Aldric'),true);
+ assert.equal(F.offers(g,'Lyra').length,0);
+ assert.ok(chooseDeposit(g,2,'Lyra').error);
+ assert.ok(run(g,'choose',{option:0,target:'Aldric'}).resolved);
+ assert.ok(S.has(g,'Fireproof'));
+ assert.equal(chooseDeposit(g,2).obsidianDeposit.loot,'LT040');
+ assert.equal(S.has(g,'Fireproof'),true);
+ assert.deepEqual(g.lootDeck,['LT004',{id:'LT040',qty:1},{id:'LT040',sealed:true}]);
+ assert.deepEqual(g.inventory.Aldric,[{key:'loot:LT040',kind:'loot',id:'LT040',qty:1}]);
+ assert.equal(g.gold,25);assert.equal(g.actions,3);
+ assert.equal(F.blocking(g,'Aldric'),false);
+ const loaded=JSON.parse(JSON.stringify(g));
+ assert.ok(chooseDeposit(loaded,1).error);
+ assert.equal(F.finish(loaded,'0,0'),false);
+ assert.equal(loaded.firstVisit1061.entries.L033.obsidianDeposit.stage,'used');
+ loaded.hero.x=1;F.reconcile(loaded);
+ assert.equal(S.has(loaded,'Fireproof'),false);
+});
+
+test('L033 Arrival opens after setup while the linked reward waits for the exact Encounter across Locations and Rounds',()=>{
+ const g=lavaDeposit();
+ F.entry(g,'0,0','Aldric',{waiting:true});g.tiles['0,0'].visited=true;
+ const encounterEnemy={hp:4,roomEnemyId3301:'encounter-enemy',encounterToken:'lava-encounter'};
+ g.tiles['0,0'].enemies=[encounterEnemy];
+ g.activeEncounter320={id:'EN001',token:'lava-encounter',origin:{x:0,y:0}};
+ F.finish(g,'0,0',{encounterId:'EN001',spawned:[{roomEnemyId:'encounter-enemy'}]});
+ assert.deepEqual(F.offers(g,'Aldric').map(row=>row.id),['L033']);
+ assert.ok(run(g,'choose',{option:0,target:'Aldric'}).resolved);assert.ok(S.has(g,'Fireproof'));
+ assert.ok(chooseDeposit(g,1).error);assert.equal(F.blocking(g,'Aldric'),false);
+ const loaded=JSON.parse(JSON.stringify(g));
+ loaded.round=2;loaded.activeEncounter320={id:'EN002',token:'unrelated',origin:{x:1,y:0}};
+ loaded.tiles['1,0']={id:'L001',enemies:loaded.tiles['0,0'].enemies};
+ loaded.tiles['0,0'].enemies=[{hp:9,roomEnemyId3301:'unrelated'}];
+ assert.equal(F.offers(loaded,'Aldric').length,0);
+ loaded.tiles['1,0'].enemies=[];
+ assert.deepEqual(F.offers(loaded,'Aldric').map(row=>row.id),[deposit]);
+ assert.equal(chooseDeposit(loaded,1).obsidianDeposit.gold,75);
+ assert.equal(loaded.gold,100);assert.equal(loaded.tiles['0,0'].enemies[0].hp,9);
+});
+
+test('L033 Equipment uses one actual unrestricted stock copy and Gold adds exactly 75',()=>{
+ const equipment=lavaDeposit();completeLavaEncounter(equipment);
+ const random=()=>0.99,cmd={feature:deposit,action:'choose',option:0,target:'Aldric'};
+ const result=F.execute(equipment,'Aldric',cmd,{random});
+ assert.deepEqual(result.obsidianDeposit,{stage:'used',hero:'Aldric',option:0,equipment:'EQ055',rarity:'Rare'});
+ assert.deepEqual(equipment.equipmentDecks,{Common:['EQ001'],Rare:[]});
+ assert.deepEqual(equipment.inventory.Aldric,[{key:'equipment:EQ055',kind:'equipment',id:'EQ055',qty:1}]);
+ assert.equal(equipment.gold,25);
+ const gold=lavaDeposit();completeLavaEncounter(gold);
+ assert.equal(chooseDeposit(gold,1).obsidianDeposit.gold,75);
+ assert.equal(gold.gold,100);assert.equal(gold.actions,3);
+ assert.deepEqual(gold.lootDeck,equipment.lootDeck);
+ assert.deepEqual(gold.equipmentDecks,{Common:['EQ001'],Rare:['EQ055']});
+ assert.deepEqual(gold.inventory.Aldric,[]);
+});
+
+test('L033 hides empty, fixed or capped stock and rejects skipped or old First Visits',()=>{
+ const g=lavaDeposit();completeLavaEncounter(g);
+ g.lootDeck=[{id:'LT040',qty:0},{id:'LT040',fixed:true},'LT004'];
+ g.lootDiscard=['LT040'];
+ g.equipmentDecks={Common:[{id:'EQ001',sealed:true}],Rare:[]};
+ const offer=()=>F.offers(g,'Aldric').find(row=>row.id===deposit);
+ assert.deepEqual(offer().options.map(o=>o.index),[1]);
+ assert.ok(chooseDeposit(g,2).error);
+ assert.ok(chooseDeposit(g,0).error);
+ assert.equal(g.gold,25);assert.equal(g.lootDiscard.length,1);
+ g.lootDeck.push('LT040');g.inventory.Aldric=[{key:'loot:LT040',kind:'loot',id:'LT040',qty:100}];
+ assert.deepEqual(offer().options.map(o=>o.index),[1]);
+ g.inventory.Aldric=[];g.fixedLootDeck=true;
+ assert.deepEqual(offer().options.map(o=>o.index),[1]);
+ const skipped=lavaDeposit();
+ F.entry(skipped,'0,0','Aldric',{waiting:true});skipped.tiles['0,0'].visited=true;
+ assert.equal(F.finish(skipped,'0,0',{encounterResolved:false}),true);
+ assert.deepEqual(F.offers(skipped,'Aldric').map(x=>x.id),['L033']);
+ assert.ok(chooseDeposit(skipped,1).error);
+ const old=lavaDeposit();old.tiles['0,0'].visited=true;
+ assert.equal(F.entry(old,'0,0','Aldric',{waiting:true}),false);assert.ok(chooseDeposit(old,1).error);
+ const suppressed=lavaDeposit();suppressed.tiles['0,0'].enc=false;
+ completeLavaEncounter(suppressed);assert.ok(chooseDeposit(suppressed,1).error);
+ const remote=lavaDeposit();remote.hero.x=1;F.entry(remote,'0,0','Aldric',{waiting:true,roomEntry:true});
+ remote.tiles['0,0'].visited=true;F.finish(remote,'0,0');remote.hero.x=0;
+ assert.ok(chooseDeposit(remote,1).error);
+});
+
+test('L033 linked reward survives World Phase and active Victory Exploration without reviving ordinary Arrival',()=>{
+ const g=lavaDeposit();
+ g.campaign.questStatus.Q001='Completed';
+ g.campaign.afterQuestExplore32920={active:true,quest:'Q001'};
+ completeLavaEncounter(g);
+ assert.deepEqual(F.offers(g,'Aldric').map(row=>row.id),[deposit]);
+ assert.equal(F.rows(g).L033.stage,'expired');
+ g.phase='World Phase';F.reconcile(g);assert.equal(F.offers(g,'Aldric').length,0);
+ assert.equal(F.rows(g).L033.obsidianDeposit.stage,'ready');
+ const loaded=JSON.parse(JSON.stringify(g));loaded.phase='Hero Phase';
+ assert.equal(chooseDeposit(loaded,1).obsidianDeposit.gold,75);
+ assert.equal(S.has(loaded,'Fireproof'),false);
+ g.phase='Hero Phase';g.campaign.afterQuestExplore32920.active=false;g.campaign.downtime=true;
+ assert.ok(chooseDeposit(g,1).error);assert.equal(F.rows(g).L033.obsidianDeposit.stage,'expired');
+ const failed=lavaDeposit();completeLavaEncounter(failed);failed.campaign.questStatus.Q001='Failed';
+ assert.ok(chooseDeposit(failed,1).error);
+});
+
 test('L209 name prediction does not reveal deck order and wrong prediction bottoms top',()=>{const g=fresh('L209');F.entry(g,'0,0','Aldric');const p=run(g,'choose',{option:0,target:'Aldric'}).pending;assert.equal(p.kind,'W');assert.ok(run(g,'pick',{indices:[p.options.indexOf('Deck 2')]}).resolved);assert.equal(g.heroDeck[0].name,'Deck 2');assert.ok(S.has(g,'Dazed'))});
 test('L072 inspection unavailable when Search limit reached, without spending',()=>{const g=fresh('L072');g.searchDeck=[{name:'S1'},{name:'S2'}];g.tiles['0,0'].searchLimit=1;g.tiles['0,0'].searchCount=1;F.entry(g,'0,0','Aldric');assert.equal(F.offers(g,'Aldric')[0].options.length,0);assert.equal(g.actions,3)});
 

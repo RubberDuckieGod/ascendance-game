@@ -63,6 +63,712 @@
           ]
         }
       ]
+    },
+    {
+      "id": "LT001",
+      "sheet": "Loot Deck",
+      "rules": "Recover 2 Health; discard.",
+      "clauses": [
+        {
+          "text": "The actual potion recovers 2 Health before the recovery cap, and the selected eligible nearby Hero can receive it without healing anyone else.",
+          "browser": [
+            "items.spec.cjs :: LT001: printed healing, action and inventory consumption",
+            "full-consumable-effects-1061.spec.cjs :: LT001 recovery caps at the chosen Hero's maximum and unavailable recovery preserves the potion"
+          ]
+        },
+        {
+          "text": "Discard exactly one copy after a valid recovery and use the shared general Action and waiver rules. Rejected uses preserve item and Health.",
+          "browser": [
+            "items.spec.cjs :: LT001: printed healing, action and inventory consumption",
+            "full-consumable-effects-1061.spec.cjs :: LT001 recovery caps at the chosen Hero's maximum and unavailable recovery preserves the potion",
+            "iphone-layout-v1074.spec.cjs :: Healing potion multiplayer: payment, recovery and consumption agree on both phones; last AP ends turn"
+          ],
+          "native": [
+            "All three ordinary healing potions cost exactly one general Action and consume one copy",
+            "Zero or attack-only AP, a passed Hero, a Stunned Hero and Downtime reject ordinary potion use without changing state",
+            "Master Engineer permits one explicit free healing potion and consumes its waiver",
+            "Invalid or remote target, full health, missing or expired potion, and a Downed actor leave AP and inventory unchanged",
+            "A blocked or invalid target does not consume an explicit free-use waiver"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "LT002",
+      "sheet": "Loot Deck",
+      "rules": "Recover 4 Health; discard.",
+      "clauses": [
+        {
+          "text": "The actual potion recovers 4 Health before the recovery cap, and the selected eligible nearby Hero can receive it without healing anyone else.",
+          "browser": [
+            "items.spec.cjs :: LT002: printed healing, action and inventory consumption",
+            "full-consumable-effects-1061.spec.cjs :: LT002 recovery caps at the chosen Hero's maximum and unavailable recovery preserves the potion"
+          ],
+          "native": [
+            "Last Action revives a Downed co-located ally without granting another Action"
+          ]
+        },
+        {
+          "text": "Discard exactly one copy after a valid recovery and use the shared general Action and waiver rules. Rejected uses preserve item and Health.",
+          "browser": [
+            "items.spec.cjs :: LT002: printed healing, action and inventory consumption",
+            "full-consumable-effects-1061.spec.cjs :: LT002 recovery caps at the chosen Hero's maximum and unavailable recovery preserves the potion",
+            "iphone-layout-v1074.spec.cjs :: Healing potion solo: using one potion pays one Action and consumes one copy",
+            "items.spec.cjs :: LT002: a Stunned actor cannot activate an item; automatic activation end preserves inventory and Health"
+          ],
+          "native": [
+            "All three ordinary healing potions cost exactly one general Action and consume one copy",
+            "Zero or attack-only AP, a passed Hero, a Stunned Hero and Downtime reject ordinary potion use without changing state",
+            "Master Engineer permits one explicit free healing potion and consumes its waiver",
+            "Invalid or remote target, full health, missing or expired potion, and a Downed actor leave AP and inventory unchanged",
+            "A blocked or invalid target does not consume an explicit free-use waiver"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "LT003",
+      "sheet": "Loot Deck",
+      "rules": "Recover 6 Health; discard.",
+      "clauses": [
+        {
+          "text": "The actual potion recovers 6 Health before the recovery cap, and the selected eligible nearby Hero can receive it without healing anyone else.",
+          "browser": [
+            "items.spec.cjs :: LT003: printed healing, action and inventory consumption",
+            "full-consumable-effects-1061.spec.cjs :: LT003 recovery caps at the chosen Hero's maximum and unavailable recovery preserves the potion"
+          ],
+          "native": [
+            "Wound-adjusted maximum and harmful recovery modifiers are applied without waiving the cost"
+          ]
+        },
+        {
+          "text": "Discard exactly one copy after a valid recovery and use the shared general Action and waiver rules. Rejected uses preserve item and Health.",
+          "browser": [
+            "items.spec.cjs :: LT003: printed healing, action and inventory consumption",
+            "full-consumable-effects-1061.spec.cjs :: LT003 recovery caps at the chosen Hero's maximum and unavailable recovery preserves the potion"
+          ],
+          "native": [
+            "All three ordinary healing potions cost exactly one general Action and consume one copy",
+            "Zero or attack-only AP, a passed Hero, a Stunned Hero and Downtime reject ordinary potion use without changing state",
+            "Master Engineer permits one explicit free healing potion and consumes its waiver",
+            "Invalid or remote target, full health, missing or expired potion, and a Downed actor leave AP and inventory unchanged",
+            "A blocked or invalid target does not consume an explicit free-use waiver"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "LT011",
+      "sheet": "Loot Deck",
+      "rules": "Gain 1 Action this turn; discard.",
+      "clauses": [
+        {
+          "text": "The draught adds exactly one available Action to the current activation after its use cost, including above three available Actions. Exhausted blocks the gain and Shocked consumes its one eligible block.",
+          "browser": [
+            "stamina-actions-33629.spec.cjs :: LT011 actual control respects more than 3 available Actions",
+            "stamina-actions-33629.spec.cjs :: LT011 actual control respects Exhausted",
+            "stamina-actions-33629.spec.cjs :: LT011 actual control respects Shocked",
+            "stamina-actions-33629.spec.cjs :: LT011 actual control respects Exhausted and Shocked"
+          ],
+          "native": [
+            "Stamina Draught respects a turn with more than 3 Actions",
+            "Stamina Draught respects Exhausted",
+            "Stamina Draught respects Shocked",
+            "Stamina Draught respects Exhausted and Shocked",
+            "Shocked consumes exactly one blocked Stamina gain and a second Draught can grant its Action"
+          ]
+        },
+        {
+          "text": "Pay the general Action cost and discard one item per authorized use. Missing items or general Actions, incapacity and World Phase preserve state; multiplayer replay consumes nothing again.",
+          "browser": [
+            "stamina-actions-33629.spec.cjs :: LT011 actual control respects more than 3 available Actions"
+          ],
+          "native": [
+            "Stamina Draught rejects no item without mutation",
+            "Stamina Draught rejects no general Action without mutation",
+            "Stamina Draught rejects no Actions without mutation",
+            "Stamina Draught rejects Stunned without mutation",
+            "Stamina Draught rejects Knocked Down without mutation",
+            "Stamina Draught rejects World Phase without mutation",
+            "canonical Stamina Draught: Hasted commits gain, cost and consumption once",
+            "canonical Stamina Draught: Shocked commits gain, cost and consumption once",
+            "canonical Stamina Draught: Exhausted commits gain, cost and consumption once",
+            "canonical Stamina Draught: Shocked and Exhausted commits gain, cost and consumption once"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "LT012",
+      "sheet": "Loot Deck",
+      "rules": "When you Rest, recover 1 additional Health; discard after resolving the Rest.",
+      "clauses": [
+        {
+          "text": "Resolving a standard Rest with the ration yields exact recovery of four instead of three at sufficient missing Health. The ordinary Health cap applies.",
+          "browser": [
+            "unsupported.spec.cjs :: LT012: actual Rest heals four including Rations, spends two Actions, consumes Rations",
+            "unsupported.spec.cjs :: Standard Rest without Rations recovers exactly three Health and pays two Actions",
+            "full-consumable-effects-1061.spec.cjs :: LT012 is spent only by a resolved Rest and recovery cannot exceed maximum Health"
+          ]
+        },
+        {
+          "text": "The Inventory shortcut follows the same Rest rules. A successfully resolved Rest discards exactly one; rejected, off-turn or repeated requests do not discard another copy.",
+          "browser": [
+            "full-consumable-effects-1061.spec.cjs :: LT012 is spent only by a resolved Rest and recovery cannot exceed maximum Health",
+            "unsupported-multiplayer.spec.cjs :: LT012 room authority: Rest is atomic, rejects off-turn and duplicate spending",
+            "native-mechanics.spec.cjs :: actual game clients: Rest synchronizes Health/Actions and preserves the Action guard"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "LT016",
+      "sheet": "Loot Deck",
+      "rules": "Choose an enemy at your Location or a connected Location. It suffers 2 damage and gains Burning; discard.",
+      "clauses": [
+        {
+          "text": "Choose one living Enemy at your Location or a connected Location. Leave unselected or illegal Enemies unchanged.",
+          "browser": [
+            "full-consumable-effects-1061.spec.cjs :: LT016 affects exactly the selected legal Enemy and preserves the next use with no legal target",
+            "items.spec.cjs :: LT016: target damage and status"
+          ],
+          "native": [
+            "invalid range, ownership, turn, or Action balance preserves all state"
+          ]
+        },
+        {
+          "text": "It suffers 2 damage and gains Burning. Apply direct damage and the relevant prevention or immunity rules before settling a defeat.",
+          "browser": [
+            "full-consumable-effects-1061.spec.cjs :: LT016 affects exactly the selected legal Enemy and preserves the next use with no legal target",
+            "consumable-damage-33629.spec.cjs :: LT016 direct damage respects printed damage at a connected Location",
+            "consumable-damage-33629.spec.cjs :: LT016 direct damage respects Protected",
+            "consumable-damage-33629.spec.cjs :: LT016 direct damage respects Barrier",
+            "consumable-damage-33629.spec.cjs :: LT016 direct damage respects Fireproof",
+            "consumable-damage-33629.spec.cjs :: LT016 direct damage respects Arcane Shield"
+          ],
+          "native": [
+            "lethal consumables spend their Action and item and record one defeat",
+            "Fire Flask applies Burning only if the surviving target can receive it",
+            "Fire Flask still applies Burning after a surviving Enemy moves in response"
+          ]
+        },
+        {
+          "text": "Discard one Fire Flask on successful resolution. A refused or cancelled use preserves the Action and item.",
+          "browser": [
+            "full-consumable-effects-1061.spec.cjs :: LT016 affects exactly the selected legal Enemy and preserves the next use with no legal target"
+          ],
+          "native": [
+            "lethal consumables spend their Action and item and record one defeat",
+            "invalid range, ownership, turn, or Action balance preserves all state",
+            "Master Engineer can waive the Action cost once"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "LT019",
+      "sheet": "Loot Deck",
+      "rules": "Choose an enemy at your Location or a connected Location. It suffers 2 damage; discard.",
+      "clauses": [
+        {
+          "text": "Choose one living Enemy at your Location or a connected Location. Leave unselected or illegal Enemies unchanged.",
+          "browser": [
+            "full-consumable-effects-1061.spec.cjs :: LT019 affects exactly the selected legal Enemy and preserves the next use with no legal target",
+            "items.spec.cjs :: LT019: target damage and status"
+          ],
+          "native": [
+            "invalid range, ownership, turn, or Action balance preserves all state"
+          ]
+        },
+        {
+          "text": "It suffers 2 damage. Apply direct damage and the relevant prevention or immunity rules before settling a defeat.",
+          "browser": [
+            "full-consumable-effects-1061.spec.cjs :: LT019 affects exactly the selected legal Enemy and preserves the next use with no legal target",
+            "consumable-damage-33629.spec.cjs :: LT019 direct damage respects Protected at a connected Location",
+            "consumable-damage-33629.spec.cjs :: LT019 direct damage respects Barrier"
+          ],
+          "native": [
+            "lethal consumables spend their Action and item and record one defeat"
+          ]
+        },
+        {
+          "text": "Discard one Throwing Knife on successful resolution. A refused or cancelled use preserves the Action and item.",
+          "browser": [
+            "full-consumable-effects-1061.spec.cjs :: LT019 affects exactly the selected legal Enemy and preserves the next use with no legal target"
+          ],
+          "native": [
+            "lethal consumables spend their Action and item and record one defeat",
+            "invalid range, ownership, turn, or Action balance preserves all state",
+            "Master Engineer can waive the Action cost once"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "LT020",
+      "sheet": "Loot Deck",
+      "rules": "Choose an enemy at your Location. It suffers 3 damage; discard.",
+      "clauses": [
+        {
+          "text": "Choose one living Enemy at your Location. Leave unselected or illegal Enemies unchanged.",
+          "browser": [
+            "full-consumable-effects-1061.spec.cjs :: LT020 affects exactly the selected legal Enemy and preserves the next use with no legal target",
+            "items.spec.cjs :: LT020: target damage and status"
+          ],
+          "native": [
+            "invalid range, ownership, turn, or Action balance preserves all state"
+          ]
+        },
+        {
+          "text": "It suffers 3 damage. Apply direct damage and the relevant prevention or immunity rules before settling a defeat.",
+          "browser": [
+            "full-consumable-effects-1061.spec.cjs :: LT020 affects exactly the selected legal Enemy and preserves the next use with no legal target",
+            "consumable-damage-33629.spec.cjs :: LT020 direct damage respects Barrier",
+            "consumable-damage-33629.spec.cjs :: LT020 direct damage respects Resolute"
+          ],
+          "native": [
+            "lethal consumables spend their Action and item and record one defeat",
+            "Heavy Throwing Axe deals its printed three damage in the Hero’s Location"
+          ]
+        },
+        {
+          "text": "Discard one Heavy Throwing Axe on successful resolution. A refused or cancelled use preserves the Action and item.",
+          "browser": [
+            "full-consumable-effects-1061.spec.cjs :: LT020 affects exactly the selected legal Enemy and preserves the next use with no legal target"
+          ],
+          "native": [
+            "lethal consumables spend their Action and item and record one defeat",
+            "invalid range, ownership, turn, or Action balance preserves all state",
+            "Master Engineer can waive the Action cost once"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "LT004",
+      "sheet": "Loot Deck",
+      "rules": "Remove Bleeding from a Hero at your Location; discard.",
+      "clauses": [
+        {
+          "text": "Remove only Bleeding from the selected eligible co-located Hero. Preserve other Conditions and Health, and leave every unselected Hero untouched.",
+          "browser": [
+            "full-cleanse-effects-1061.spec.cjs :: LT004 clears only the selected co-located Hero's printed Condition"
+          ]
+        },
+        {
+          "text": "A successful use discards exactly one copy and pays its Action or explicit Master Engineer waiver. No eligible target or cancellation preserves Actions, Inventory and the waiver.",
+          "browser": [
+            "full-cleanse-effects-1061.spec.cjs :: LT004 clears only the selected co-located Hero's printed Condition",
+            "full-cleanse-effects-1061.spec.cjs :: LT004 preserves Master Engineer on refusal and cancellation, then spends it once",
+            "full-cleanse-effects-1061.spec.cjs :: LT004 final-Action use persists Health, Condition and Inventory on both game clients"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "LT005",
+      "sheet": "Loot Deck",
+      "rules": "Remove Poisoned from a Hero at your Location; discard.",
+      "clauses": [
+        {
+          "text": "Remove only Poisoned from the selected eligible co-located Hero. Preserve other Conditions and Health, and leave every unselected Hero untouched.",
+          "browser": [
+            "full-cleanse-effects-1061.spec.cjs :: LT005 clears only the selected co-located Hero's printed Condition"
+          ]
+        },
+        {
+          "text": "A successful use discards exactly one copy and pays its Action or explicit Master Engineer waiver. No eligible target or cancellation preserves Actions, Inventory and the waiver.",
+          "browser": [
+            "full-cleanse-effects-1061.spec.cjs :: LT005 clears only the selected co-located Hero's printed Condition",
+            "full-cleanse-effects-1061.spec.cjs :: LT005 preserves Master Engineer on refusal and cancellation, then spends it once"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "LT006",
+      "sheet": "Loot Deck",
+      "rules": "Remove Burning from a Hero at your Location; discard.",
+      "clauses": [
+        {
+          "text": "Remove only Burning from the selected eligible co-located Hero. Preserve other Conditions and Health, and leave every unselected Hero untouched.",
+          "browser": [
+            "full-cleanse-effects-1061.spec.cjs :: LT006 clears only the selected co-located Hero's printed Condition"
+          ]
+        },
+        {
+          "text": "A successful use discards exactly one copy and pays its Action or explicit Master Engineer waiver. No eligible target or cancellation preserves Actions, Inventory and the waiver.",
+          "browser": [
+            "full-cleanse-effects-1061.spec.cjs :: LT006 clears only the selected co-located Hero's printed Condition",
+            "full-cleanse-effects-1061.spec.cjs :: LT006 preserves Master Engineer on refusal and cancellation, then spends it once"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "LT008",
+      "sheet": "Loot Deck",
+      "rules": "Remove Stunned from a Hero at your Location; discard.",
+      "clauses": [
+        {
+          "text": "Remove only Stunned from the selected eligible co-located Hero. Preserve other Conditions and Health, and leave every unselected Hero untouched.",
+          "browser": [
+            "full-cleanse-effects-1061.spec.cjs :: LT008 clears only the selected co-located Hero's printed Condition",
+            "items.spec.cjs :: LT008: a healthy acting Hero removes Stunned from a co-located ally for one Action and one item"
+          ]
+        },
+        {
+          "text": "A successful use discards exactly one copy and pays its Action or explicit Master Engineer waiver. No eligible target or cancellation preserves Actions, Inventory and the waiver.",
+          "browser": [
+            "full-cleanse-effects-1061.spec.cjs :: LT008 clears only the selected co-located Hero's printed Condition",
+            "full-cleanse-effects-1061.spec.cjs :: LT008 preserves Master Engineer on refusal and cancellation, then spends it once",
+            "items.spec.cjs :: LT008: a Stunned actor cannot activate an item; automatic activation end preserves inventory and Health"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "LT013",
+      "sheet": "Loot Deck",
+      "rules": "Recover 1 Health and remove Bleeding; discard.",
+      "clauses": [
+        {
+          "text": "Recover exactly 1 Health up to maximum and clear only the acting Hero's Bleeding. A Hero at maximum Health can still clear Bleeding.",
+          "browser": [
+            "full-cleanse-effects-1061.spec.cjs :: LT013 heals one Health and clears only the acting Hero’s Bleeding, including at maximum Health",
+            "full-cleanse-effects-1061.spec.cjs :: LT013 final-Action use persists Health, Condition and Inventory on both game clients"
+          ]
+        },
+        {
+          "text": "Discard exactly one copy when used and pay its general Action or the explicit Master Engineer waiver. No further use can spend a copy after the final Action.",
+          "browser": [
+            "full-cleanse-effects-1061.spec.cjs :: LT013 heals one Health and clears only the acting Hero’s Bleeding, including at maximum Health",
+            "full-cleanse-effects-1061.spec.cjs :: LT013 final-Action use persists Health, Condition and Inventory on both game clients"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "LT014",
+      "sheet": "Loot Deck",
+      "rules": "Choose Poisoned or Burning; remove that Condition from a Hero at your Location; discard.",
+      "clauses": [
+        {
+          "text": "Allow either printed choice on an eligible co-located Hero. Clear only the selected Condition, leave other Conditions and unselected Heroes unchanged, and refuse remote targets.",
+          "browser": [
+            "full-cleanse-effects-1061.spec.cjs :: LT014 removes the chosen Poisoned without clearing the other Condition",
+            "full-cleanse-effects-1061.spec.cjs :: LT014 removes the chosen Burning without clearing the other Condition"
+          ]
+        },
+        {
+          "text": "Discard exactly one copy and pay its Action or explicit Master Engineer waiver on success. Refusal or cancellation preserves resources.",
+          "browser": [
+            "full-cleanse-effects-1061.spec.cjs :: LT014 removes the chosen Poisoned without clearing the other Condition",
+            "full-cleanse-effects-1061.spec.cjs :: LT014 removes the chosen Burning without clearing the other Condition",
+            "full-cleanse-effects-1061.spec.cjs :: LT014 preserves Master Engineer on refusal and cancellation, then spends it once",
+            "full-cleanse-effects-1061.spec.cjs :: LT014 final-Action use persists Health, Condition and Inventory on both game clients"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "EQ103",
+      "sheet": "Equipment",
+      "rules": "True Paths — once per Travel Encounter, after rolling Encounter Severity, reroll the die and keep either result.",
+      "clauses": [
+        {
+          "text": "An equipped Hero can request one authentic d6 reroll for a rolled Travel Encounter. Fixed Severity and off-turn requests preserve the pending Encounter.",
+          "browser": [
+            "unsupported-multiplayer.spec.cjs :: EQ103 room authority: offer and keep real server rolls, no fixed/off-turn/repeated rerolls",
+            "full-equipment-loot-effects-1061.spec.cjs :: EQ103 prevents Hidden Trail from closing before a kept roll and resets for the next Travel Encounter"
+          ]
+        },
+        {
+          "text": "Keep either offered result with the original Severity modifier and matching outcome. A pending choice survives the saved state and gates Encounter resolution. After the choice, refuse further rerolls for this Encounter and permit the next eligible Encounter.",
+          "browser": [
+            "unsupported.spec.cjs :: EQ103: True Paths keeps an offered roll exactly once",
+            "unsupported.spec.cjs :: EQ103: an unresolved saved roll choice can be resumed",
+            "full-equipment-loot-effects-1061.spec.cjs :: EQ103 prevents Hidden Trail from closing before a kept roll and resets for the next Travel Encounter"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "LT029",
+      "sheet": "Loot Deck",
+      "rules": "Recover 2 Health and draw 1 Hero card; discard.",
+      "clauses": [
+        {
+          "text": "The acting Hero alone recovers 2 Health up to maximum and draws the actual top card from their own Hero deck. Drawing still resolves when the acting Hero is at full Health.",
+          "browser": [
+            "full-equipment-loot-effects-1061.spec.cjs :: LT029 recovers the acting Hero, draws the actual top card and discards the single copy"
+          ]
+        },
+        {
+          "text": "Pay one Action and discard one actual copy. After the only copy is gone, another use leaves all measured resources unchanged.",
+          "browser": [
+            "full-equipment-loot-effects-1061.spec.cjs :: LT029 recovers the acting Hero, draws the actual top card and discards the single copy",
+            "items.spec.cjs :: LT029: printed healing, action and inventory consumption"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "LT150",
+      "sheet": "Loot Deck",
+      "rules": "Relic. Once per Scenario at the end of your turn, immediately take another Hero turn. You cannot use Orb of Ages during that extra turn.",
+      "clauses": [
+        {
+          "text": "The living owner ends their current activation and immediately starts a distinct full Hero turn with three Actions, two Hero cards and fresh per-turn permissions. The Relic remains carried.",
+          "browser": [
+            "full-equipment-loot-effects-1061.spec.cjs :: LT150 ends the owner’s turn once per Scenario, including after Trade, then works in the next Quest",
+            "unsupported.spec.cjs :: LT150: the extra turn resets the once-per-turn Rest limit",
+            "unsupported-multiplayer.spec.cjs :: LT150 room authority: full extra turn draws twice, grants three, rejects chaining"
+          ]
+        },
+        {
+          "text": "A use consumes the single Scenario-wide permission, including after Trade or during active Victory Exploration. Reject additional or off-turn uses and refuse the Orb during an extra turn from any source. A new Scenario opens a fresh permission.",
+          "browser": [
+            "full-equipment-loot-effects-1061.spec.cjs :: LT150 ends the owner’s turn once per Scenario, including after Trade, then works in the next Quest",
+            "full-equipment-loot-effects-1061.spec.cjs :: LT150 the room carries the single exhausted Orb across a committed transfer and a different Hero’s turn",
+            "unsupported-multiplayer.spec.cjs :: LT150 room authority: full extra turn draws twice, grants three, rejects chaining"
+          ],
+          "native": [
+            "Orb of Ages preserves a legacy owner’s spent use in the same Scenario, even after Victory Exploration changes Day",
+            "Orb of Ages uses the real Scenario attempt identity and preserves other extra-turn receipts",
+            "Orb of Ages rejects a passed Hero, an extra turn from another source and a missing physical Orb"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "LT026",
+      "sheet": "Loot Deck",
+      "rules": "Bypass one Locked or simple Trap restriction at your Location without paying its additional Action cost. Then immediately perform the associated Interact or Search without spending an additional Action. Discard.",
+      "clauses": [
+        {
+          "text": "Bypass the acting Hero’s Locked or simple Trap restriction and perform its associated Search or Interact immediately. Both the bypass and follow-up spend zero Actions.",
+          "browser": [
+            "lockpick-1061.spec.cjs :: LT026 uses a legal Simple Trap Interact for free and preserves the set when the action is unavailable",
+            "lockpick-1061.spec.cjs :: LT026 authentic room Simple Trap Interact rejects off-turn use and commits once without an Action",
+            "unsupported-multiplayer.spec.cjs :: LT026 room authority: failed Search preserves item; successful Search unlocks without Actions",
+            "unsupported.spec.cjs :: LT026: unlocks and immediately opens a free Search"
+          ],
+          "native": [
+            "paid Unlock and Interact cost Actions; Lockpick resolves the same interaction free"
+          ]
+        },
+        {
+          "text": "Discard one Lockpick Set only for a legal action. Refuse missing or already-resolved Interact, unavailable Search, invalid actor timing or Status and a repeated request without changing resources.",
+          "browser": [
+            "lockpick-1061.spec.cjs :: LT026 uses a legal Simple Trap Interact for free and preserves the set when the action is unavailable",
+            "lockpick-1061.spec.cjs :: LT026 authentic room Simple Trap Interact rejects off-turn use and commits once without an Action",
+            "unsupported-multiplayer.spec.cjs :: LT026 room authority: failed Search preserves item; successful Search unlocks without Actions",
+            "items.spec.cjs :: LT026: no valid recovery/lock target preserves item and actions"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "LT015",
+      "sheet": "Loot Deck",
+      "rules": "Choose your Location. Until the end of the turn, Heroes there may voluntarily Move while Engaged; discard.",
+      "clauses": [
+        {
+          "text": "At the user’s current Location, allow Heroes there to Move voluntarily while Engaged. Do not grant movement from another Location or bypass restrictions such as Rooted.",
+          "browser": [
+            "smoke-bomb-lifetime-1061.spec.cjs :: LT015 allows the user to leave while Engaged and ends before another Hero acts in the same round",
+            "smoke-bomb-lifetime-1061.spec.cjs :: room LT015 survives reconnects, then expires with its user’s turn even with a retained Action"
+          ],
+          "native": [
+            "LT015 applies only to the selected Location during the exact current turn"
+          ]
+        },
+        {
+          "text": "Keep the effect through the user’s current activation and any reconnect to that activation. Expire at its end before another Hero acts even in the same Round.",
+          "browser": [
+            "smoke-bomb-lifetime-1061.spec.cjs :: LT015 allows the user to leave while Engaged and ends before another Hero acts in the same round",
+            "smoke-bomb-lifetime-1061.spec.cjs :: room LT015 survives reconnects, then expires with its user’s turn even with a retained Action"
+          ],
+          "native": [
+            "room scope and snapshots preserve only active authority, and legacy Round markers grant no movement"
+          ]
+        },
+        {
+          "text": "Spend one general Action and discard exactly one Smoke Bomb on success. A legal waiver removes its own use, and a rejected use preserves Inventory, Actions and Location state.",
+          "browser": [
+            "smoke-bomb-lifetime-1061.spec.cjs :: LT015 allows the user to leave while Engaged and ends before another Hero acts in the same round",
+            "smoke-bomb-lifetime-1061.spec.cjs :: room LT015 survives reconnects, then expires with its user’s turn even with a retained Action"
+          ],
+          "native": [
+            "LT015 applies only to the selected Location during the exact current turn",
+            "invalid use preserves both inventory and Actions, and a free use consumes its once-use waiver",
+            "the printed L010 free consumable uses the same turn scope and spends no base Action"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "LT018",
+      "sheet": "Loot Deck",
+      "rules": "Choose an enemy at your Location. It gains Stunned; discard.",
+      "clauses": [
+        {
+          "text": "Choose one living Enemy at the acting Hero’s own Location. Leave every unselected Enemy unchanged and refuse connected Locations or off-turn use.",
+          "browser": [
+            "thunderstone-1061.spec.cjs :: LT018 stuns only the selected living Enemy here and discards the physical card",
+            "thunderstone-1061.spec.cjs :: room LT018 rejects remote or off-turn targets, honors Ward, and commits the final Action and discard together"
+          ],
+          "native": [
+            "LT018 refuses an adjacent Enemy without spending the item, Action or Master Engineer waiver"
+          ]
+        },
+        {
+          "text": "Apply Stunned without dealing damage. Respect Ward, and when Stunned applies, forfeit the Enemy’s next activation before clearing the Condition.",
+          "browser": [
+            "thunderstone-1061.spec.cjs :: LT018 stuns only the selected living Enemy here and discards the physical card",
+            "thunderstone-1061.spec.cjs :: room LT018 rejects remote or off-turn targets, honors Ward, and commits the final Action and discard together"
+          ],
+          "native": [
+            "LT018 costs a single Action and discard, applies Stunned without damage, and respects Ward"
+          ]
+        },
+        {
+          "text": "Spend one general Action or the explicit Master Engineer waiver and discard exactly one physical Thunderstone. Commit valid targets on the final Action and preserve all resources on refused or repeated uses.",
+          "browser": [
+            "thunderstone-1061.spec.cjs :: LT018 stuns only the selected living Enemy here and discards the physical card",
+            "thunderstone-1061.spec.cjs :: room LT018 rejects remote or off-turn targets, honors Ward, and commits the final Action and discard together"
+          ],
+          "native": [
+            "LT018 costs a single Action and discard, applies Stunned without damage, and respects Ward",
+            "LT018 refuses an adjacent Enemy without spending the item, Action or Master Engineer waiver"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "H003-016",
+      "sheet": "Hero Deck Cards",
+      "rules": "Choose one allied Hero in your Location. 1) You and the chosen Hero each move to the same connected Location. 2) After moving, one of you recovers 1 Health.",
+      "clauses": [
+        {
+          "text": "Choose one allied Hero from Elara’s Location and move both Heroes to the same connected Location, while refusing an invalid ally, disconnected destination, or Rooted movement.",
+          "browser": [
+            "healing-summons-33627.spec.cjs :: Shepherd the Faithful: a one-Hero party has no legal ally and spends nothing",
+            "healing-summons-33627.spec.cjs :: Shepherd the Faithful: Rooted Elara prevents both moves and spending",
+            "healing-summons-33627.spec.cjs :: Shepherd the Faithful: Rooted Aldric prevents both moves and spending",
+            "healing-summons-33627.spec.cjs :: Shepherd the Faithful: two native clients share only the acting Hero’s chosen recipient, movement, cost and discard"
+          ],
+          "native": [
+            "Shepherd: invalid ally refuses before any mutation",
+            "Shepherd: invalid destination refuses before any mutation"
+          ]
+        },
+        {
+          "text": "After both moves, only the selected participant recovers 1 Health. A completed resolution spends 1 Action and discards the exact card. Cancellation spends nothing.",
+          "browser": [
+            "healing-summons-33627.spec.cjs :: Shepherd the Faithful: acting Elara chooses Elara for the exact 1 Health after moving both Heroes",
+            "healing-summons-33627.spec.cjs :: Shepherd the Faithful: acting Elara chooses Aldric for the exact 1 Health after moving both Heroes",
+            "healing-summons-33627.spec.cjs :: Shepherd the Faithful: canceling the healing choice preserves positions, Health, Actions and card",
+            "healing-summons-33627.spec.cjs :: Shepherd: final Action queues one actor-owned First Visit, preserves both Heroes through peer reconnect, then commits one Encounter reward"
+          ],
+          "native": [
+            "Shepherd: exact injured Elara choice, both moves, one cost/discard",
+            "Shepherd: exact injured Aldric choice, both moves, one cost/discard"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "H007-012",
+      "sheet": "Hero Deck Cards",
+      "rules": "Choose one Hero in Thorne's Location. That Hero recovers 1 Health and removes Bleeding or Burning.",
+      "clauses": [
+        {
+          "text": "Choose exactly one Hero in Thorne’s Location. The recipient recovers 1 Health and removes exactly the chosen Bleeding or Burning. Exclude an afflicted Hero in an adjacent Location.",
+          "browser": [
+            "nature-blessing-33627.spec.cjs :: Nature's Blessing chooses exactly one of two harmful Conditions: 1",
+            "nature-blessing-33627.spec.cjs :: Nature's Blessing chooses exactly one of two harmful Conditions: 2"
+          ],
+          "native": [
+            "Nature's Blessing heals and removes exactly the selected Bleeding",
+            "Nature's Blessing heals and removes exactly the selected Burning",
+            "Nature's Blessing still heals when there is no Bleeding or Burning to remove"
+          ]
+        },
+        {
+          "text": "Spend 1 Action and discard the exact card only on resolution. An abandoned target or condition choice and a replay cannot spend again or apply recovery.",
+          "browser": [
+            "nature-blessing-33627.spec.cjs :: Nature's Blessing cancellation preserves the card, Actions and Health: target",
+            "nature-blessing-33627.spec.cjs :: Nature's Blessing cancellation preserves the card, Actions and Health: condition"
+          ],
+          "native": [
+            "Nature's Blessing is atomic on the room server, preserves the unchosen Condition, and rejects replayed spending"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "LT017",
+      "sheet": "Loot Deck",
+      "rules": "Choose an enemy at your Location or a connected Location. It gains Slowed until the end of its next activation; discard.",
+      "clauses": [
+        {
+          "text": "Choose only a living Enemy at your Location or a connected Location. Unselected Enemies remain unchanged, and cancellation, blocked connections, out-of-range targets and off-turn use preserve resources.",
+          "browser": [
+            "frost-flask-1061.spec.cjs :: LT017 Frost Flask slows only the chosen Enemy through its next actual activation and discards",
+            "frost-flask-1061.spec.cjs :: room LT017 honors Ward, refuses out-of-range or off-turn use, and commits the final Action once"
+          ],
+          "native": [
+            "LT017 refuses blocked connections and pays only a real Master Engineer waiver"
+          ]
+        },
+        {
+          "text": "Apply Slowed without damage when Ward permits it. The Enemy moves one fewer Location on its next activation and the Flask's Slowed expires at that activation's end. Other activations and round expiry leave it active, and an independent grant can survive it.",
+          "browser": [
+            "frost-flask-1061.spec.cjs :: LT017 Frost Flask slows only the chosen Enemy through its next actual activation and discards",
+            "frost-flask-1061.spec.cjs :: room LT017 honors Ward, refuses out-of-range or off-turn use, and commits the final Action once"
+          ],
+          "native": [
+            "LT017 expires after the selected Enemy activation and preserves an independent Slowed grant"
+          ]
+        },
+        {
+          "text": "When use resolves, spend one general Action or the explicit Master Engineer waiver and move one actual Flask to the Loot discard. Commit the final Action atomically and reject repeated spending.",
+          "browser": [
+            "frost-flask-1061.spec.cjs :: LT017 Frost Flask slows only the chosen Enemy through its next actual activation and discards",
+            "frost-flask-1061.spec.cjs :: room LT017 honors Ward, refuses out-of-range or off-turn use, and commits the final Action once"
+          ],
+          "native": [
+            "LT017 refuses blocked connections and pays only a real Master Engineer waiver"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "LT030",
+      "sheet": "Loot Deck",
+      "rules": "Remove all negative Conditions from one Hero and recover 3 Health; discard.",
+      "clauses": [
+        {
+          "text": "Choose one Hero in your Location. That Hero loses every Harmful Condition and recovers up to 3 Health, retaining neutral and beneficial Conditions. The user and distant Hero remain unaffected.",
+          "browser": [
+            "phoenix-effects-33629.spec.cjs :: LT030 Phoenix Ash removes all 40 authored harmful Conditions before recovering 3 Health and consumes one item",
+            "full-cleanse-effects-1061.spec.cjs :: LT030 final-Action use persists Health, Condition and Inventory on both game clients"
+          ]
+        },
+        {
+          "text": "On resolution, pay 1 Action and move exactly one physical item from the user's Inventory to the Loot discard. Cancellation, no Action, an invalid target, or reuse of the spent copy leaves the game unchanged.",
+          "browser": [
+            "items.spec.cjs :: LT030: printed healing, action and inventory consumption",
+            "phoenix-effects-33629.spec.cjs :: LT030 Phoenix Ash removes all 40 authored harmful Conditions before recovering 3 Health and consumes one item",
+            "phoenix-effects-33629.spec.cjs :: LT030 preserves Health, Conditions, Actions and discard with a canceled choice",
+            "phoenix-effects-33629.spec.cjs :: LT030 preserves Health, Conditions, Actions and discard with an unoffered target",
+            "phoenix-effects-33629.spec.cjs :: LT030 preserves Health, Conditions, Actions and discard with no available Action",
+            "full-cleanse-effects-1061.spec.cjs :: LT030 final-Action use persists Health, Condition and Inventory on both game clients"
+          ]
+        }
+      ]
     }
   ]
 }

@@ -30,13 +30,15 @@ function show(o){
  if(dialog?.open&&lastSignature===signature)return;
  close();currentOffer=o;lastSignature=signature;
  const d=make('dialog');dialog=d;d.id='firstVisitDialog1061';d.style.cssText='color:#efe7d5;background:#171b1d;border:1px solid #9d8150;border-radius:12px;width:min(600px,92vw);max-height:85dvh;overflow:auto;padding:20px;box-shadow:0 15px 70px #0009';
- const f=R.catalog[o.id],title=make('h2',o.title),meta=make('p',f.name+' · '+(f.campaign?'First Campaign Visit':f.timing==='arrival'?'Arrival':'Once Clear')+' · '+o.id);title.style.color='#e1be7d';
+ const f=R.catalog[o.locationId||o.id],title=make('h2',o.title);
+ const timing=o.timing==='postEncounter'?'After the Encounter':f.campaign?'First Campaign Visit':f.timing==='arrival'?'Arrival':'Once Clear';
+ const meta=make('p',f.name+' · '+timing+' · '+f.id);title.style.color='#e1be7d';
  const description=make('p',o.description);description.style.lineHeight='1.5';d.append(title,meta,description);
  const error=make('p');error.dataset.fvError='1';error.style.color='#e9a68c';d.append(error);
  const actions=make('div');actions.style.cssText='display:grid;gap:8px;margin-top:14px';
  if(o.stage==='ready'){
   for(const opt of o.options||[])actions.append(btn(opt.target+' — '+opt.label,()=>commit(o,'choose',{option:opt.index,target:opt.target})));
-  actions.append(btn((o.options||[]).length?'Decline this feature':'No eligible option — continue',()=>commit(o,'decline')));
+  if(!o.required)actions.append(btn((o.options||[]).length?'Decline this feature':'No eligible option — continue',()=>commit(o,'decline')));
  }else if(o.stage==='reserved'){
   actions.append(btn('Resolve reserved feature',()=>commit(o,'resume')),btn('Keep reserved until eligible',close));
  }else if(o.stage==='steps'&&o.pending){
@@ -52,7 +54,7 @@ function show(o){
    actions.append(confirmBtn);refresh()
   }
  }
- d.append(actions);d.addEventListener('cancel',e=>{e.preventDefault();if(o.stage==='ready')void commit(o,'decline');else if(o.stage==='reserved')close()});
+ d.append(actions);d.addEventListener('cancel',e=>{e.preventDefault();if(o.stage==='ready'&&!o.required)void commit(o,'decline');else if(o.stage==='reserved')close()});
  document.body.appendChild(d);try{d.showModal()}catch(_){d.setAttribute('open','')}
 }
 function menuOpen(){const e=document.getElementById('gameLobby');return !!e&&!e.hidden&&!e.classList.contains('hidden')&&getComputedStyle(e).display!=='none'}
@@ -60,11 +62,13 @@ function panel(gg){
  const h=hero(),pos=typeof heroPos==='function'?heroPos(h):null,t=pos&&gg?.tiles?.[pos.x+','+pos.y],f=R.catalog[t?.id],host=document.getElementById('locPanel');if(!host)return;
  host.querySelector('#firstVisitPanel1061')?.remove();if(!f?.title)return;
  const box=make('div');box.id='firstVisitPanel1061';box.style.cssText='padding:9px;margin-top:8px;border:1px solid #7a6945;border-radius:7px;background:#201f19;line-height:1.4';
- const state=R.rows(gg)[f.id],ready=options().find(x=>x.id===f.id);
+ const state=R.rows(gg)[f.id],offers=options(),ready=offers.find(x=>x.id===f.id),deposit=offers.find(x=>x.locationId===f.id);
  box.append(make('strong','First Visit — '+f.title),make('div',f.description));
  const note=make('div',!R.plans[f.id]?'Printed rule — specialized effect not automated yet.':R.campaignUsed(gg,f.id)?'Resolved or declined for this Campaign.':state?.stage==='used'?'Resolved or declined for this Quest.':state?.stage==='expired'?'Window expired.':state?.stage==='waiting'?'Waiting for entry Encounter.':state?.stage==='reserved'?'Action-cost option reserved.':state?'Pending named First Visit.':t.visited?'Previously visited; no retroactive reward.':'Requires a qualifying entry.');
  note.className='muted';box.append(note);
- for(const gate of R.gateOptions(gg,h,{turnHero:currentTurn(),requireActive:online()}))if(!pending()&&connected())box.append(btn(gate.label,()=>commit({id:gate.id},'gate')));if(ready&&!pending()&&connected())box.append(btn('Resolve First Visit',()=>show(ready)));host.append(box)
+ for(const gate of R.gateOptions(gg,h,{turnHero:currentTurn(),requireActive:online()}))if(!pending()&&connected())box.append(btn(gate.label,()=>commit({id:gate.id},'gate')));if(ready&&!pending()&&connected())box.append(btn('Resolve First Visit',()=>show(ready)));
+ if(deposit&&!pending()&&connected())box.append(btn(deposit.title,()=>show(deposit)));
+ host.append(box)
 }
 function tick(){
  scheduled=false;const gg=game();if(!gg||menuOpen()){close();return}
@@ -82,14 +86,14 @@ function install(){
   const gg=game(),k=x+','+y,qualifies=!online()&&(!t?.visited||R.catalog[t?.id]?.campaign)&&R.clear(t);
   if(qualifies)R.entry(gg,k,h,{waiting:!t.visited});
   const out=beforeEntry.apply(this,arguments);
-  if(qualifies&&gg===game()&&(!(typeof pEnc!=='undefined'&&pEnc)||!out))R.finish(gg,k);
+  if(qualifies&&gg===game()&&(!(typeof pEnc!=='undefined'&&pEnc)||!out))R.finish(gg,k,{encounterResolved:false});
   schedule();return out
  };
  const beforeResolve=window.resolveEnc;
  window.resolveEnc=async function(){
   const gg=game(),p=typeof pEnc==='undefined'?null:pEnc,o=p?.origin,k=p?.firstVisitTileKey||(o?o.x+','+o.y:null),fv=p?.source==='First Visit';
   const out=await beforeResolve.apply(this,arguments);
-  if(!online()&&gg===game()&&fv&&k&&(!pEnc||pEnc!==p))R.finish(gg,k);
+  if(!online()&&gg===game()&&fv&&k&&p?.card&&(!pEnc||pEnc!==p))R.finish(gg,k,{encounterId:p.card.id});
   schedule();return out
  };
  const beforeInit=window.init;
@@ -171,6 +175,7 @@ function install(){
    try{return await before.apply(this,arguments)}finally{localLedger();ledgerContext1069=previous}
   }
   if(hiddenBusy||p.roomWaiting3305)return false;
+  if(p.truePaths33621?.chosen===null){log('Choose which True Paths roll to keep first.');return false}
   if(online()&&(!p.roomAuthority3305||p.roomHero3300!==mpRole))return false;
   hiddenBusy=true;try{
    const severity=Number(p.severity??p.roll),choice=severity>=3&&severity<=6?await chooseTrail(g.encDeck||[],severity):null;
@@ -182,7 +187,7 @@ function install(){
     if(ack.exploration)window.ascExplorationApply33615?.(ack.exploration,'hidden-trail-ack');
    }else{
     const result=R.hiddenTrail(g,severity,choice);if(result.error){log(result.error);return false}
-    (g.encDiscard??=[]).push(p.card);const k=p.firstVisitTileKey||(p.source==='First Visit'&&p.origin?p.origin.x+','+p.origin.y:null);if(k&&g.tiles[k]){g.tiles[k].visited=true;globalThis.ascFirstVisit1061?.finish?.(g,k)}
+    (g.encDiscard??=[]).push(p.card);const k=p.firstVisitTileKey||(p.source==='First Visit'&&p.origin?p.origin.x+','+p.origin.y:null);if(k&&g.tiles[k]){g.tiles[k].visited=true;globalThis.ascFirstVisit1061?.finish?.(g,k,{encounterId:p.card.id})}
     pEnc=null;document.getElementById('encPanel')?.classList.add('hidden');
    }
    log('Hidden Trail resolved.');render();mpScheduleState();return true

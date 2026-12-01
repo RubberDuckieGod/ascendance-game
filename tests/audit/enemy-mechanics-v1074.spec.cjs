@@ -2,6 +2,158 @@ const {test,expect}=require('@playwright/test');
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),net=require('node:net');
 const {spawn}=require('node:child_process'),{once}=require('node:events');
 
+function firstRoomVolcanicFace(seed){
+ let t=((seed^0x4C303333)+0x6D2B79F5)>>>0;
+ t=Math.imul(t^(t>>>15),t|1);
+ t^=t+Math.imul(t^(t>>>7),t|61);
+ return 1+Math.floor(((t^(t>>>14))>>>0)*6/4294967296);
+}
+
+for(const multi of [false,true])test(`${multi?'Room':'Solo'} World phase effects and Round expiry bracket real Quest Progression`,async({browser})=>{
+ const room=await setup(browser,{enemyPieces:[
+  {id:'due-charge',kind:'Charge',key:'0,0',sourceId:'E053',sourceUid:'sapper',ability:'E053.SetCharge',dueRound:3,duration:'encounter'},
+  {id:'round-trail',kind:'BurningTrail',key:'0,0',sourceId:'E061',sourceUid:'trail-maker',ability:'E061.BurningTrail',duration:'round'},
+ ]},multi);
+ try{
+  for(const page of room.pages)await page.evaluate(()=>{
+   enemyAudit1074.roundBoundaries=[];
+   const capture=(stage,game)=>enemyAudit1074.roundBoundaries.push({
+    stage,round:game.round,hp:game.heroRuntimeStates.Mira.hp,actions:game.heroRuntimeStates.Mira.actions,
+    pieces:game.enemyRules1074.pieces.map(piece=>piece.id),
+    expiry:game.enemyRules1074.receipts.roundEnd||null,
+   });
+   const worldEnd=ascEnemyWorld1074.phaseEnd,roundEnd=ascEnemyWorld1074.roundEnd,progression=genericQuestEndWorldPhase;
+   ascEnemyWorld1074.phaseEnd=function(game){const result=worldEnd.apply(this,arguments);capture('World phase end',game);return result};
+   genericQuestEndWorldPhase=function(){const result=progression.apply(this,arguments);capture('Quest Progression',g);return result};
+   ascEnemyWorld1074.roundEnd=function(game){const result=roundEnd.apply(this,arguments);capture('Round end',game);return result};
+  });
+  await finishRound(room);
+  const observations=await Promise.all(room.pages.map(page=>page.evaluate(()=>enemyAudit1074.roundBoundaries)));
+  const workers=observations.map((stages,index)=>({stages,index})).filter(({stages})=>stages.length>0);
+  expect(workers).toHaveLength(1);
+  const {stages,index}=workers[0];
+  expect(stages).toEqual([
+   {stage:'World phase end',round:3,hp:78,actions:3,pieces:['round-trail'],expiry:null},
+   {stage:'Quest Progression',round:3,hp:78,actions:3,pieces:['round-trail'],expiry:null},
+   {stage:'Round end',round:3,hp:78,actions:3,pieces:[],expiry:expect.stringContaining(':round:3:Enemy')},
+  ]);
+  for(const page of room.pages)expect(await page.evaluate(()=>({round:g.round,hp:heroCurrentHp('Mira'),pieces:g.enemyRules1074.pieces,expiry:g.enemyRules1074.receipts.roundEnd}))).toMatchObject({round:4,hp:78,pieces:[],expiry:stages[2].expiry});
+  if(multi){
+   const worker=room.pages[index];
+   const at=await worker.evaluate(()=>{
+    const at=enemyAudit1074.packets.length,result=enemyAudit1074.sent.find(packet=>packet.type==='ROUND_RESOLVE_RESULT');
+    mpSend(result.type,result.data);
+    return at;
+   });
+   await worker.waitForFunction(at=>enemyAudit1074.packets.slice(at).some(packet=>packet.type==='ROUND_RESOLVE_REJECTED'&&/no longer valid/.test(packet.data.reason)),at);
+   const committed=await canonical(worker);
+   expect(committed.heroRuntimeStates.Mira.hp).toBe(78);
+   expect(committed.enemyRules1074.receipts.roundEnd).toBe(stages[2].expiry);
+  }
+ }finally{await room.close()}
+});
+
+test('Solo Enemy Volcanic Burst is separate from Attack damage and skips an Attack canceled before damage',async({browser})=>{
+ const room=await setup(browser,{tiles:{'0,0':{id:'L033',name:'Lava Vent'}},enemies:[{id:'E001',patch:{hp:2,armor:99}}]},false);
+ try{
+  const result=await room.pages[0].evaluate(async()=>{
+   const enemy=g.tiles['0,0'].enemies[0],target={id:'Mira',...heroPos('Mira')};
+   const oldRandom=Math.random,oldReaction=runtimeHeroReactionWindow;
+   const rolls=[],hazards=[],original=ascEnemyWorld1074.volcanicBurst;
+   ascEnemyWorld1074.volcanicBurst=function(){const result=original.apply(this,arguments);if(result)hazards.push(result);return result};
+   const initial=heroCurrentHp('Mira');
+   try{
+    Math.random=()=>{const draw=rolls.length%2===0?0.67:0;rolls.push(draw);return draw};
+    await ascEnemyRuntime1074.resolveAttack(enemy,target);
+    const heroAfter=heroCurrentHp('Mira'),hpAfter=enemy.hp;
+    runtimeHeroReactionWindow=async()=>({cancel:true});
+    await ascEnemyRuntime1074.resolveAttack(enemy,target);
+    const afterCancel={hero:heroCurrentHp('Mira'),enemy:enemy.hp,hazards:hazards.length};
+    runtimeHeroReactionWindow=async()=>({reduce:999});
+    let next=[0.67,0];Math.random=()=>next.shift();
+    await ascEnemyRuntime1074.resolveAttack(enemy,target);
+    return {initial,heroAfter,hpAfter,afterCancel,heroAtEnd:heroCurrentHp('Mira'),enemyAtEnd:enemy.hp,defeated:enemy.enemyState1074.defeatProcessed,rolls,firstAttack:enemyAudit1074.attacks[0],hazards,kills:g.heroKills3259};
+   }finally{Math.random=oldRandom;runtimeHeroReactionWindow=oldReaction;ascEnemyWorld1074.volcanicBurst=original}
+  });
+  expect(result.firstAttack.die).toBe(5);
+  expect(result.initial-result.heroAfter).toBe(result.firstAttack.rawDamage);
+  expect(result.rolls).toEqual([0.67,0,0.67]);
+  expect(result.hpAfter).toBe(1);
+  expect(result.afterCancel).toEqual({hero:result.heroAfter,enemy:1,hazards:1});
+  expect(result.heroAtEnd).toBe(result.heroAfter);
+  expect(result.enemyAtEnd).toBe(0);
+  expect(result.defeated).toBe(true);
+  expect(result.hazards).toEqual([{roll:1,damage:1,defeated:false},{roll:1,damage:1,defeated:true}]);
+  expect(Object.values(result.kills).every(count=>count===0)).toBe(true);
+ }finally{await room.close()}
+});
+
+test('Solo Enemy Volcanic Burst follows a real Enemy Attack that defeats a Bone Servant',async({browser})=>{
+ const room=await setup(browser,{party:['Mordren','Lyra'],tiles:{'0,0':{id:'L033',name:'Lava Vent'}},enemies:[{id:'E001',patch:{hp:2,max:2,move:0}}]},false);
+ try{
+  const page=room.pages[0];
+  const before=await page.evaluate(()=>{
+   if(!ascBattlefieldSupport1071.place(g,'0,0'))throw Error('The scenario needs a real Bone Servant.');
+   enemyAudit1074.hazards=[];
+   const original=ascEnemyWorld1074.volcanicBurst;
+   ascEnemyWorld1074.volcanicBurst=function(game,enemy,options){
+    const result=original.call(this,game,enemy,{...options,hazardRandom:()=>0});
+    if(result)enemyAudit1074.hazards.push(result);
+    return result;
+   };
+   return {id:ascBattlefieldSupport1071.target(g,0,0).id,mordren:heroCurrentHp('Mordren'),lyra:heroCurrentHp('Lyra')};
+  });
+  await finishRound(room);
+  const after=await page.evaluate(()=>({
+   bone:ascBattlefieldSupport1071.target(g,0,0),retired:g.boneRetired1071,
+   mordren:heroCurrentHp('Mordren'),lyra:heroCurrentHp('Lyra'),
+   enemy:g.tiles['0,0'].enemies[0].hp,hazards:enemyAudit1074.hazards,
+  }));
+  expect(after).toMatchObject({bone:null,mordren:before.mordren,lyra:before.lyra,enemy:1,hazards:[{roll:1,damage:1,defeated:false}]});
+  expect(after.retired).toContain(before.id);
+ }finally{await room.close()}
+});
+
+test('Room Enemy Volcanic Burst uses the seeded hazard stream only after an Enemy actually attacks from Lava Vent',async({browser})=>{
+ const room=await setup(browser,{heroes:{Lyra:{key:'1,0'}},tiles:{'0,0':{id:'L033',name:'Lava Vent'}},enemies:[
+  {id:'E001',patch:{hp:3,max:3,move:0}},
+  {id:'E001',key:'1,0',patch:{hp:3,max:3,move:0}},
+  {id:'E001',patch:{hp:3,max:3,move:0,conditions:['Stunned']}},
+ ]},true);
+ try{
+  for(const page of room.pages)await page.evaluate(()=>{
+   enemyAudit1074.hazards=[];
+   const original=ascEnemyWorld1074.volcanicBurst;
+   ascEnemyWorld1074.volcanicBurst=function(game,enemy,options){
+    const phaseRandom=Math.random;
+    let phaseDraws=0;
+    Math.random=()=>{phaseDraws++;return phaseRandom()};
+    try{
+     const result=original.apply(this,arguments);
+     enemyAudit1074.hazards.push({uid:enemy.enemyUid1074,phaseDraws,result,seeded:typeof options.hazardRandom==='function'});
+     return result;
+    }finally{Math.random=phaseRandom}
+   };
+  });
+  await finishRound(room);
+  const traces=await Promise.all(room.pages.map(page=>page.evaluate(()=>({
+   seed:enemyAudit1074.packets.find(message=>message.type==='ROUND_RESOLVE')?.data.serverSeed3320,
+   events:enemyAudit1074.hazards,attacks:enemyAudit1074.attacks,
+  }))));
+  const worker=traces.find(trace=>Number.isInteger(trace.seed));
+  expect(worker?.attacks).toHaveLength(2);
+  const roll=firstRoomVolcanicFace(worker.seed),damage=roll===1?1:0;
+  expect(worker.events).toEqual(expect.arrayContaining([
+   {uid:'fixture-E001-0',phaseDraws:0,result:{roll,damage,defeated:false},seeded:true},
+   {uid:'fixture-E001-1',phaseDraws:0,result:null,seeded:true},
+  ]));
+  expect(worker.events).toHaveLength(2);
+  for(const page of room.pages)expect(await page.evaluate(()=>Object.fromEntries(Object.values(g.tiles).flatMap(tile=>tile.enemies.map(en=>[en.enemyUid1074,en.hp]))))).toEqual({
+   'fixture-E001-0':3-damage,'fixture-E001-1':3,'fixture-E001-2':3,
+  });
+ }finally{await room.close()}
+});
+
 // These are real browser consumers of the v10.59 source contracts. The pure
 // Enemy suites record printed-clause coverage; this smaller suite tests integration
 // with actual Hero Actions, reactions, room authority, phase jobs, and saves.
@@ -106,13 +258,28 @@ async function setup(browser,options={},multi=false){
 }
 async function claim(room,hero){
  const page=room.pages[room.multi?room.party.indexOf(hero):0];
- if(room.multi){await page.evaluate(()=>ascRoomTurn33618.claim());await page.waitForFunction(hero=>ascRoomTurn33618.state()?.turnHero===hero,hero)}
+ if(room.multi){if(await page.evaluate(hero=>ascRoomTurn33618.state()?.turnHero!==hero,hero))await page.evaluate(()=>ascRoomTurn33618.claim());await page.waitForFunction(hero=>ascRoomTurn33618.state()?.turnHero===hero,hero)}
  else await page.evaluate(hero=>{g.activeHero=hero;render()},hero);
  return page;
 }
 async function finishRound(room){
  const next=await room.pages[0].evaluate(()=>g.round+1);
- if(room.multi){const current=await room.pages[0].evaluate(()=>ascRoomTurn33618.state()?.turnHero),order=[...(current?[current]:[]),...room.party.filter(hero=>hero!==current)];for(const hero of order){if(await room.pages[0].evaluate(hero=>ascRoomTurn33618.state()?.passed?.[hero]===true,hero))continue;const page=await claim(room,hero);await page.evaluate(()=>ascRoomTurn33618.end())}}
+ if(room.multi){
+  const round=next-1,current=await room.pages[0].evaluate(()=>ascRoomTurn33618.state()?.turnHero);
+  const order=[...(current?[current]:[]),...room.party.filter(hero=>hero!==current)];
+  for(const hero of order){
+   const page=room.pages[room.party.indexOf(hero)];
+   // A zero-AP activation may already be ending on the room. Wait for its
+   // authoritative receipt, never try to reclaim a completed activation.
+   await page.waitForFunction(({hero,round})=>{const t=ascRoomTurn33618.state();return t&&(t.round>round||t.passed?.[hero]===true||(!t.resolving&&t.phase==='Hero Phase'&&(!t.turnHero||t.turnHero===hero)&&!(t.turnHero===hero&&t.started?.[hero]&&t.actions?.[hero]===0)))},{hero,round});
+   const t=await page.evaluate(()=>ascRoomTurn33618.state());
+   if(t.round>round||t.passed?.[hero]===true)continue;
+   await claim(room,hero);
+   await page.evaluate(()=>ascRoomTurn33618.end());
+   // Observe the same pass on both clients before asking the next owner.
+   for(const peer of room.pages)await peer.waitForFunction(({hero,round})=>{const t=ascRoomTurn33618.state();return t&&(t.round>round||t.passed?.[hero]===true)},{hero,round});
+  }
+ }
  else await room.pages[0].evaluate(()=>endTurn());
  for(const page of room.pages)await page.waitForFunction(round=>g.round===round&&g.phase==='Hero Phase',next,{timeout:20000});
  if(room.multi)await room.pages[0].waitForFunction(round=>enemyAudit1074.packets.some(message=>message.type==='ROUND_RESOLVE_ACK'&&message.data?.toRound===round),next);
@@ -207,6 +374,24 @@ test('Solo: Cave Entrance checks printed Ranged card targets before spending the
   const after=await state();
   expect(after).toMatchObject({actions:2,card:false});
   expect(after.health).toBeLessThan(40);
+ }finally{await room.close()}
+});
+
+test('Solo: Rapid Shot uses the same Cave Entrance range as the first Attack',async({browser})=>{
+ const room=await setup(browser,{party:['Rowan'],tiles:{'0,0':{id:'L012',name:'Cave Entrance',terrain:'Cave'}},enemies:[{id:'E001',key:'0,0',patch:{hp:40,max:40}},{id:'E001',key:'2,0',patch:{hp:40,max:40}}]});
+ try{
+  const [page]=room.pages;
+  const rapidShot=[];
+  page.on('dialog',dialog=>{if(dialog.message().includes('Recurve Bow — Rapid Shot'))rapidShot.push(dialog.message())});
+  await page.evaluate(()=>{g.equipped.Rowan.Weapon='EQ048';render()});
+  await page.locator('#attack').click();
+  expect(await page.evaluate(()=>heroActionCount('Rowan'))).toBe(2);
+  expect(rapidShot).toHaveLength(0);
+  expect(await page.evaluate(()=>g.tiles['2,0'].enemies[0].hp)).toBe(40);
+  await page.evaluate(()=>{addHeroCondition('Rowan','True Sight');render()});
+  await page.locator('#attack').click();
+  await expect.poll(()=>rapidShot.length).toBe(1);
+  expect(await page.evaluate(()=>heroActionCount('Rowan'))).toBe(1);
  }finally{await room.close()}
 });
 

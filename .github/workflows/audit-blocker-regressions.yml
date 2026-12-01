@@ -1,0 +1,39 @@
+name: Previously failing mechanics regressions
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'public/**'
+      - 'server/**'
+      - 'server.js'
+      - 'tests/audit/**'
+      - '.github/workflows/audit-blocker-regressions.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: audit-blocker-regressions-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [blight-patch, downtime]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: Repeat entire previously failing browser suite
+        run: npx playwright test --config playwright.config.cjs --workers=1 tests/audit/${{ matrix.suite }}.spec.cjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: audit-blocker-${{ matrix.suite }}
+          path: test-results/

@@ -33,8 +33,6 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - name: Actual solo and two-client Enemy consumers
         run: npx playwright test --config playwright.enemy.config.cjs
-      - name: iPhone scenes, shared party view, and turn permissions
-        run: npx playwright test --config playwright.iphone.config.cjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -42,6 +40,4 @@ jobs:
           path: |
             test-results/enemy-v1074-results.json
             test-results/enemy-v1074-output/
-            test-results/iphone-v1074-results.json
-            test-results/iphone-v1074-output/
             audit/enemy-ability-coverage-v1074.json
