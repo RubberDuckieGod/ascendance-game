@@ -121,6 +121,87 @@ test('Q057 keeps Trench enemies off the opening board and applies the earned Bea
  }
 });
 
+test('Q058 opens at Crisis 0 with four authored Sites and a free solo selection',()=>{
+ for(const count of [1,4]){
+  const {before,state,cmd}=tempestQuestFixture('Q058',count),game=state.game;
+  game.campaign.c56Quest=rules.highTideSetup(before).quest;
+  game.pool=['L163','L164','L165','L166','L167','L193'].map(id=>({id}));
+  game.tiles={'0,0':{id:'L162',name:'Ashenport',terrain:'Urban',visited:true,enemies:[]}};
+  const opened=rules.validate(before,state,cmd);
+  assert.equal(opened.error,undefined);
+  const quest=opened.state.game.campaign.c56Quest;
+  assert.deepEqual(quest.counters,{crisis:0,savedSites:0});
+  assert.deepEqual(Object.keys(quest.objectives),['L163#0','L164#0','L165#0','L166#0']);
+  assert.deepEqual(quest.flags.q058ChosenSites,count===1?null:['L163','L164','L165','L166']);
+  for(const change of [
+   g=>g.campaign.c56Quest.objectives['L163#0'].hp=0,
+   g=>g.campaign.c56Quest.counters.crisis=1,
+   g=>g.pool.pop(),
+  ]){
+   const altered=clone(state);change(altered.game);
+   assert.match(rules.validate(before,altered,cmd).error,/Q058/);
+  }
+ }
+});
+
+function shatteredDeepFixture(){
+ const f=tempestQuestFixture('Q059',2),{before,state}=f,game=state.game;
+ const fresh={visited:false,searchCount:0,enc:false,enemies:[]};
+ const gate={...fresh,id:'L197',name:'Deepheart Gate',terrain:'Ruins',required:'Q059 gate condition',edges:{N:1,E:0,S:1,W:1}};
+ const heart={...fresh,id:'L198',name:'Leviathan Heart',terrain:'Abyssal',required:'Deepheart Gate',edges:{N:1,E:1,S:0,W:1}};
+ game.campaign.c56Quest=rules.shatteredDeepSetup(before,gate,heart).quest;
+ game.pool=['L195','L196'].map(id=>({id}));
+ game.tiles={'0,0':{id:'L194',name:'Shattered Deep Approach',terrain:'Sea',visited:true,enemies:[]}};
+ return {...f,gate,heart};
+}
+
+test('Q059 reserves the Gate and Heart, applies only earned Chain Sigils, and gates Q060',()=>{
+ for(const withSigil of [false,true]){
+  const {before,state,cmd,gate,heart}=shatteredDeepFixture(),game=state.game;
+  if(withSigil){
+   before.inventory.Garruk.push({key:'loot:LT183',id:'LT183',kind:'loot',qty:1});
+   game.inventory=clone(rules.canonicalResources(before,cmd.quest).values.inventory);
+  }
+  game.campaign.c56Quest=rules.shatteredDeepSetup(before,gate,heart).quest;
+  const opened=rules.validate(before,state,cmd);
+  assert.equal(opened.error,undefined);
+  const quest=opened.state.game.campaign.c56Quest;
+  assert.equal(quest.counters.descent,0);
+  assert.equal(quest.flags.q059RouteNeed,withSigil?2:3);
+  assert.equal(quest.flags.gated.L197.c56GateNeed,withSigil?2:3);
+  assert.equal(quest.flags.gated.L198.c56GateNeed,1);
+  for(const change of [
+   g=>g.campaign.c56Quest.flags.gated.L198.required='Shattered Deep Approach',
+   g=>g.campaign.c56Quest.flags.gated.L197.c56GateNeed=1,
+   g=>g.pool.push(heart),
+  ]){
+   const altered=clone(state);change(altered.game);
+   assert.match(rules.validate(before,altered,cmd).error,/Q059/);
+  }
+  assert.equal(rules.available(game,'Q060'),false);
+  game.campaign.questStatus.Q059='Completed';
+  assert.equal(rules.available(game,'Q060'),true);
+ }
+});
+test('Q059 applies a failed WE019 opening penalty once and preserves its extra Chainwarden',()=>{
+ for(const legacy of [false,true]){
+  const {before,state,cmd}=shatteredDeepFixture(),game=state.game,c=before.campaign;
+  c.c5Doomtide=5;
+  if(legacy)c.effects=['WE019 penalty: add one Chainwarden Golem'];
+  else before.worldEventAuthority33627={settlements:{[c.instanceId32537+'|WE019']:{required:false}}};
+  assert.match(rules.validate(before,state,cmd).error,/Chainwarden Golem/);
+  const enemy=require('../server/encounter-core-enemies-v1070.js').E103;
+  game.tiles['0,0'].enemies.push({...clone(enemy),enemyId:'E103',conditions:[]});
+  const opened=rules.validate(before,state,cmd);
+  assert.equal(opened.error,undefined);
+  assert.equal(opened.state.game.campaign.c5Doomtide,6);
+  assert.equal(opened.state.game.campaign.c5ShatteredDeepChainwarden,true);
+  assert.deepEqual(opened.state.game.tiles['0,0'].enemies.map(en=>en.enemyId),['E103']);
+  c.c5Doomtide=6;c.c5ShatteredDeepChainwarden=true;
+  assert.equal(rules.validate(before,state,cmd).state.game.campaign.c5Doomtide,6);
+ }
+});
+
 function maelstromFixture(){
  const fixture=regionalFixture('Q055'),{before,state}=fixture,game=state.game;
  before.campaign.c5Doomtide=5;
