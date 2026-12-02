@@ -114,7 +114,8 @@ function battle(game=g){
 }
 async function passRound(pages){
  const [actor,peer]=pages,round=await actor.evaluate(()=>g.round);
- if(await actor.evaluate(()=>!ascRoomTurn33618.state()?.passed?.Elara))await actor.locator('#pass32521').click();
+ const canPass=await actor.evaluate(()=>heroActionCount('Elara')>0&&!ascRoomTurn33618.state()?.passed?.Elara);
+ if(canPass)await actor.locator('#pass32521').click({timeout:10000});
  await actor.waitForFunction(()=>ascRoomTurn33618.state()?.passed?.Elara,null,{timeout:10000});
  await peer.locator('#startTurn33618').click();
  await peer.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Aldric',null,{timeout:10000});
