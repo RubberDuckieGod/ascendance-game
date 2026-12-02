@@ -128,3 +128,25 @@ for(const [field,value] of [['partyResourceSpent1058',{READ_AHEAD:'receipt'}],['
  const f=fixture();f.g.questTransitionAuthority33626={epoch:3};f.g[field]=value;
  const out=stage(f);delete out.game[field];assert.ok(O.validate(f.g,f.p,f.choice,out).error);
 });
+
+
+test('Blight accepts an empty Scout Kit discard projection without changing the canonical room',()=>{
+ const f=fixture(),out=stage(f);out.game.explorationDiscard3304=[];
+ const before=structuredClone(f.g),submitted=structuredClone(out.game),result=O.validate(f.g,f.p,f.choice,out);
+ assert.equal(result.error,undefined);assert.equal(result.trial.explorationDiscard3304,undefined);
+ assert.deepEqual(f.g,before);assert.deepEqual(out.game,submitted);
+});
+test('Blight preserves a canonical empty Location discard when the worker omits it',()=>{
+ const f=fixture();f.g.explorationDiscard3304=[];const out=stage(f);delete out.game.explorationDiscard3304;
+ const result=O.validate(f.g,f.p,f.choice,out);assert.equal(result.error,undefined);assert.deepEqual(result.trial.explorationDiscard3304,[]);
+});
+test('Blight cannot add, remove, replace or reorder Location discards',()=>{
+ const f=fixture(),a={id:'L001'},b={id:'L002'};
+ const invented=stage(f);invented.game.explorationDiscard3304=[a];assert.match(O.validate(f.g,f.p,f.choice,invented).error,/explorationDiscard3304/);
+ f.g.explorationDiscard3304=[a,b];
+ const exact=stage(f),result=O.validate(f.g,f.p,f.choice,exact);assert.equal(result.error,undefined);assert.deepEqual(result.trial.explorationDiscard3304,[a,b]);
+ for(const value of [undefined,[],[a],[b,a],[a,{id:'L003'}],[a,b,{id:'L003'}]]){
+  const out=stage(f);if(value===undefined)delete out.game.explorationDiscard3304;else out.game.explorationDiscard3304=value;
+  assert.match(O.validate(f.g,f.p,f.choice,out).error,/explorationDiscard3304/);
+ }
+});
