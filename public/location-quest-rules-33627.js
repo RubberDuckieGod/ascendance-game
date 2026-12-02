@@ -230,6 +230,50 @@ function preserve(before,next,context={}){
   if(prior.q055ChainworksReleased33627)flags.q055ChainworksReleased33627=copy(prior.q055ChainworksReleased33627);
   else delete flags.q055ChainworksReleased33627;
  }
+ function q056Quest(g){const c=g?.campaign;return c?.currentQuest==='Q056'&&c.activeEvent==='WE019'&&c.c56Quest?.id==='Q056'?c.c56Quest:null;}
+ function q056LighthouseOpenBy(g){
+  const lighthouse=Object.values(g.tiles||{}).find(t=>t?.id==='L187'&&explorationRevealed(t));
+  if(!lighthouse)return null;
+  if(Number(lighthouse.searchCount||0)>0)return 'search';
+  return Array.isArray(lighthouse.enemies)&&lighthouse.enemies.every(en=>en?.hp!=null&&Number.isFinite(Number(en.hp))&&Number(en.hp)<=0)?'clear':null;
+ }
+ function q056BeaconVaultAvailable(g,t){
+  const q=cardId(t)==='L188'&&q056Quest(g);
+  return !q||!!q.flags?.q056BeaconVaultReleased33627||!!q056LighthouseOpenBy(g);
+ }
+ function releaseQ056BeaconVault(g,context={}){
+  const q=q056Quest(g),c=g?.campaign,flags=q?.flags,vault=flags?.gated?.L188;
+  const result={changed:false,released:false};
+  if(!q||q.resolved||c.downtime||c.campaignEnded||(c.questStatus?.Q056??'Available')!=='Available'||!Array.isArray(g.pool))return result;
+  for(const card of [vault,...g.pool,...Object.values(g.tiles||{})]){
+   if(card?.id!=='L188'||card.enc!==true)continue;
+   card.enc=false;result.changed=true;
+  }
+  if(vault?.id!=='L188'||vault.c56GateNeed!==1)return result;
+  const openedBy=q056LighthouseOpenBy(g);
+  if(!openedBy)return result;
+  const played=locationInPlay(g,vault);
+  const legacySkipped=Array.isArray(context.legacyPending?.skipLoc)?context.legacyPending.skipLoc:[];
+  if(!played&&(reservedLocationIds(g,context).has('L188')||cardId(context.legacyPending?.pLoc)==='L188'||
+     legacySkipped.some(t=>cardId(t)==='L188')))return result;
+  if(!played&&!g.pool.some(t=>cardId(t)==='L188')){
+   delete vault.c56GateNeed;
+   g.pool.push(vault);
+  }
+  delete flags.gated.L188;
+  flags.q056BeaconVaultReleased33627??={round:Number(g.round||1),openedBy};
+  return {changed:true,released:true,openedBy};
+ }
+ function preserveQ056BeaconVault(before,next){
+  const old=q056Quest(before),a=before?.campaign,b=next?.campaign;
+  if(!old||b?.currentQuest!=='Q056'||b.activeEvent!=='WE019'||a.day!==b.day||a.instanceId32537!==b.instanceId32537)return;
+  if(!q056Quest(next))b.c56Quest=copy(old);
+  const flags=b.c56Quest.flags??={},prior=old.flags||{};
+  if(prior.gated?.L188)(flags.gated??={}).L188=copy(prior.gated.L188);
+  else if(flags.gated)delete flags.gated.L188;
+  if(prior.q056BeaconVaultReleased33627)flags.q056BeaconVaultReleased33627=copy(prior.q056BeaconVaultReleased33627);
+  else delete flags.q056BeaconVaultReleased33627;
+ }
  function recoverQ054SaltCrypt(g,context){
   // Only the room knows whether every saved or live Explore reservation is clear.
   if(!Object.hasOwn(context,'pendingByHero')||Object.values(context.pendingByHero||{}).some(Boolean)||
@@ -400,5 +444,5 @@ function preserve(before,next,context={}){
   }
   return null;
  }
-return {q054SaltCryptPassage,q002Active,raidQ002WagonAtStart,q002WagonEligibility,q002Victory,moveQ002Wagon,preserveQ002Wagons,validateQ002Round,q001ObjectiveEligibility,spendQ001Objective,preserveQ001Objectives,enemyPortraitId,claimQ001WorldPhase,validateQ001Round,preserveQ001WorldPhase,cardId,locationInPlay,q055RouteIds,q055RequiredConnection,q055RouteLink,q055RoutePlacementIssue,releaseQ055Chainworks,preserveQ055Route,reservedLocationIds,repairLocationPool,placementIssue,keyId,questId,locationId,body,pos,active,raider,awardRaiderKey,captureRaiders,reconcileDefeats,armoryEligibility,openArmory,markReveal,grantRevealArmor,grantRevealInspired,metadata,constrainKeyResources,preserve};
+return {q054SaltCryptPassage,q002Active,raidQ002WagonAtStart,q002WagonEligibility,q002Victory,moveQ002Wagon,preserveQ002Wagons,validateQ002Round,q001ObjectiveEligibility,spendQ001Objective,preserveQ001Objectives,enemyPortraitId,claimQ001WorldPhase,validateQ001Round,preserveQ001WorldPhase,cardId,locationInPlay,q055RouteIds,q055RequiredConnection,q055RouteLink,q055RoutePlacementIssue,releaseQ055Chainworks,preserveQ055Route,q056BeaconVaultAvailable,releaseQ056BeaconVault,preserveQ056BeaconVault,reservedLocationIds,repairLocationPool,placementIssue,keyId,questId,locationId,body,pos,active,raider,awardRaiderKey,captureRaiders,reconcileDefeats,armoryEligibility,openArmory,markReveal,grantRevealArmor,grantRevealInspired,metadata,constrainKeyResources,preserve};
 });

@@ -391,10 +391,30 @@ test('Leviathan Chainworks Gathering becomes a visible choice after the Q057 Cha
    access:g.campaign.serviceAccess}));
   expect(start).toEqual({tiles:'L189',anchors:3,access:undefined});
   await page.evaluate(()=>{
-   for(const objective of Object.values(g.campaign.c56Quest.objectives))objective.hp=0;
-   g.lootDeck=['LT039','LT031','LT039'];
-   resolveQuestAttempt('Completed');
+   const world=ascEnemyWorld1074,quest=g.campaign.c56Quest;
+   const trench=g.pool.find(location=>location.id==='L190');
+   g.pool=g.pool.filter(location=>location!==trench);
+   g.tiles['0,-1']={...trench,revealed:true,visited:true,enemies:[]};
+   const reveal=world.q057RevealTrench(g,'0,-1');
+   if(!reveal.changed)throw Error('Kraken Trench did not reveal its boss.');
+   g.actions=8;
+   for(const [anchorId,anchor] of Object.entries(quest.objectives)){
+    const y=anchor.loc==='L190'?-1:0;g.hero={x:0,y};
+    while(anchor.hp>0){
+     const hit=world.resolveQ057Anchor(g,'Aldric',{tileKey:'0,'+y,anchorId},{turnHero:'Aldric'});
+     if(hit.error)throw Error(hit.error);
+    }
+   }
+   const boss=world.find(g,reveal.bossUid).en;
+   for(const tile of Object.values(g.tiles))tile.enemies=tile.enemies.filter(enemy=>enemy===boss);
+   world.damageEnemy(g,boss,boss.hp-1,{attackerId:'Aldric'});
+   render();
   });
+  await page.locator('#attack').click();
+  await expect.poll(()=>page.evaluate(()=>g.campaign.questStatus.Q057)).toBe('Completed');
+  await page.locator('#board .tile[data-key="0,0"] .tname').click();
+  await page.waitForFunction(()=>g.hero.x===0&&g.hero.y===0);
+  await page.evaluate(()=>{g.lootDeck=['LT039','LT031','LT039'];});
   await page.getByRole('button',{name:/Proceed to Downtime/i}).click();
   const baseline=await page.evaluate(()=>({gold:g.gold,day:g.campaign.day,xp:g.xp}));
   await openActivities(page);

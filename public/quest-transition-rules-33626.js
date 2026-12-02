@@ -179,13 +179,15 @@ function breakwaterSetup(game){
  return {enemyIds:['E090','E090','E093'],boostedIds:boost?['E090','E093']:[],doomtide:doomTide,
   flood:routeFlood||stormgateFlooded,stormgateFlooded,quest};
 }
+function hasQuestItem(game,id){
+ return (game.partyQuestItems||[]).some(item=>(typeof item==='string'?item:item?.id)===id)||
+  party(game).some(hero=>(game.inventory?.[hero]||[]).some(item=>item.id===id&&item.kind==='loot'&&Number(item.qty)>0));
+}
 function cathedralSetup(game){
  const campaign=game.campaign||{},heroes=party(game),track=Number(campaign.c5Doomtide??2);
  const doomtide=Number.isFinite(track)?Math.max(0,Math.min(8,Math.trunc(track))):2;
- const hasItem=id=>(game.partyQuestItems||[]).some(item=>(typeof item==='string'?item:item?.id)===id)||
-  heroes.some(hero=>(game.inventory?.[hero]||[]).some(item=>item.id===id&&item.kind==='loot'&&Number(item.qty)>0));
- const bellbreaker=hasItem('LT180');
- const ghostFleetReleased=campaign.c5GhostFleetReleased===true||hasItem('LT181');
+ const bellbreaker=hasQuestItem(game,'LT180');
+ const ghostFleetReleased=campaign.c5GhostFleetReleased===true||hasQuestItem(game,'LT181');
  const enemyIds=['E100','E096','E098'];
  if(heroes.length>=3)enemyIds.push('E094');
  if(heroes.length>=4)enemyIds.push('E098');
@@ -211,6 +213,25 @@ function maelstromSetup(game,chainworks){
  const quest={id:'Q055',resolved:false,counters:{storm:0},flags:{optional:{},revealed:{L179:true},transformed:false,
   trackReduction:false,gated:{L189:{...copy(chainworks),c56GateNeed:3}}},objectives:{}};
  return {quest,doomtide,tempestHerald,enemyIds:tempestHerald?['E104']:[]};
+}
+function beaconSetup(game,vault){
+ const size=party(game).length;
+ const segment=loc=>({loc,hp:1,max:1,kind:'Lens Segment',label:'Lens Segment'});
+ const objectives={'L187#0':segment('L187')};
+ if(size>1)objectives['L187#1']=segment('L187');
+ objectives['L188#0']=segment('L188');
+ const flags={optional:{},revealed:{L187:true},transformed:false,trackReduction:false,gated:{L188:{...copy(vault),enc:false,c56GateNeed:1}}};
+ const quest={id:'Q056',resolved:false,counters:{segmentsRestored:0},flags,objectives};
+ return {quest,enemyIds:['E093',...(size>=3?['E098']:[]),...(size>=4?['E103']:[])]};
+}
+function chainsSetup(game){
+ const anchor=loc=>({loc,hp:2,max:2,kind:'Chain Anchor',label:'Chain Anchor'});
+ const objectives={'L189#0':anchor('L189'),'L189#1':anchor('L189'),'L190#0':anchor('L190')};
+ if(party(game).length>1)objectives['L190#1']=anchor('L190');
+ if(hasQuestItem(game,'LT182'))Object.assign(objectives['L189#0'],{hp:1,headStartByLT182:true});
+ const flags={optional:{},revealed:{L189:true},transformed:false,trackReduction:false,ghostCancelUsed:false,q057AnchorCount:Object.keys(objectives).length};
+ const quest={id:'Q057',resolved:false,counters:{anchorsDestroyed:0},flags,objectives};
+ return {quest};
 }
 function openingRoster(next,enemyIds,boostedIds){
  const opening=next.tiles['0,0'].enemies;
@@ -295,6 +316,31 @@ function openingMaelstrom(before,next){
  const enemies=openingRoster(next,setup.enemyIds,[]);
  if(!enemies)return {error:'Q055 opens with a Tempest Herald only when the previous World Event imposed that penalty.'};
  return {...setup,enemies};
+}
+function openingBeacon(before,next){
+ const start=next.tiles['0,0'];
+ if(start.name!=='Broken Lighthouse'||start.terrain!=='Coast'||start.visited!==true||start.revealed===false||
+    start.unrevealed||start.faceDown||!Array.isArray(start.enemies))return {error:'Q056 must start at Broken Lighthouse.'};
+ if(!equal(next.pool.map(tile=>tile.id).sort(),['L179','L186','L189']))return {error:'Q056 needs its authored Location Pool with Beacon Vault reserved.'};
+ const quest=next.campaign.c56Quest,vault=quest?.flags?.gated?.L188;
+ if(vault?.id!=='L188'||vault.name!=='Beacon Vault'||vault.terrain!=='Ruins'||vault.required!=='Broken Lighthouse'||
+    !equal(vault.edges,{N:1,E:1,S:1,W:0})||vault.visited!==false||vault.revealed===true||vault.searchCount!==0||vault.enc!==false||
+    !Array.isArray(vault.enemies)||vault.enemies.length)return {error:'Q056 must reserve the authored Beacon Vault Location card.'};
+ const setup=beaconSetup(before,vault),enemies=openingRoster(next,setup.enemyIds,[]);
+ if(!enemies)return {error:'Q056 needs the authored Broken Lighthouse enemies for this party.'};
+ if(!equal(quest,setup.quest))return {error:'Q056 must start with the authored Lens Segments and Beacon Vault gate.'};
+ return {quest:setup.quest,enemies};
+}
+function openingChains(before,next){
+ const start=next.tiles['0,0'];
+ if(start.name!=='Leviathan Chainworks'||start.terrain!=='Ruins'||start.visited!==true||start.revealed===false||
+    start.unrevealed||start.faceDown||!Array.isArray(start.enemies)||start.enemies.length){
+  return {error:'Q057 must start at Leviathan Chainworks before revealing the Trench enemies.'};
+ }
+ if(!equal(next.pool.map(tile=>tile.id).sort(),['L185','L186','L188','L190','L191']))return {error:'Q057 needs its authored Chainworks Location Pool.'};
+ const setup=chainsSetup(before);
+ if(!equal(next.campaign.c56Quest,setup.quest))return {error:'Q057 must start with the authored Chain Anchors and the earned Beacon Lens aid.'};
+ return setup;
 }
 function applyOpeningStatuses(before,game){
  const quest=game.campaign.currentQuest;
@@ -557,7 +603,11 @@ function validate(before,proposed,command={}){
  if(cathedral?.error)return cathedral;
  const maelstrom=quest==='Q055'?openingMaelstrom(before,next):null;
  if(maelstrom?.error)return maelstrom;
- if(!royalTomb&&!veiledSanctum&&!mountainHeart&&!hollowBloom&&!breakwater&&!cathedral&&!maelstrom&&quest!=='Q001'&&(next.tiles['0,0'].enemies||[]).length)return {error:'Opening enemies require an authored setup specification for this Quest.'};
+ const beacon=quest==='Q056'?openingBeacon(before,next):null;
+ if(beacon?.error)return beacon;
+ const chains=quest==='Q057'?openingChains(before,next):null;
+ if(chains?.error)return chains;
+ if(!royalTomb&&!veiledSanctum&&!mountainHeart&&!hollowBloom&&!breakwater&&!cathedral&&!maelstrom&&!beacon&&quest!=='Q001'&&(next.tiles['0,0'].enemies||[]).length)return {error:'Opening enemies require an authored setup specification for this Quest.'};
  const expected=canonicalResources(before,quest);if(expected.error)return expected;
  for(const key of resourceGuard){if(own(before,key)||own(next,key)){if(!equal(next[key],expected.values[key]))return {error:'Quest setup cannot change campaign '+key+' except the authored Lost Hero replacement.'}}}
  for(const key of ['history','questStatus','lastQuestOutcome','questRewardReceipts33622','questRewardEquipmentOwed33622','factionReputation3342'])if(!equal(key==='factionReputation3342'?(c[key]||{}):c[key],key==='factionReputation3342'?(nc[key]||{}):nc[key]))return {error:'Quest setup cannot grant completion rewards or alter campaign '+key+'.'};
@@ -580,6 +630,7 @@ function validate(before,proposed,command={}){
   delete opening.c56Flood;
  }
  if(maelstrom)g.tiles['0,0'].enemies=maelstrom.enemies;
+ if(beacon)g.tiles['0,0'].enemies=beacon.enemies;
  for(const k of persistent){if(own(expected.values,k))g[k]=copy(expected.values[k]);else delete g[k]}
  g.partyEvidence1058=0;g.partyResourceSpent1058={};g.partySupplySetupSpent1058=0;g.partyResourceSetupOpen1058=false;
  // The campaign record is canonical. Only the new scenario's runtime and scaling
@@ -601,6 +652,8 @@ function validate(before,proposed,command={}){
   preserved.c56Quest=maelstrom.quest;preserved.c5Doomtide=maelstrom.doomtide;
   if(maelstrom.tempestHerald)preserved.c5MaelstromTempestHerald=true;
  }
+ if(beacon)preserved.c56Quest=beacon.quest;
+ if(chains)preserved.c56Quest=chains.quest;
  if(nc.playerScaling32761?.current?.id===quest)preserved.playerScaling32761=copy(nc.playerScaling32761);
  preserved.currentQuest=quest;preserved.downtime=false;
  // Match level-progression root(): these are per-Quest/round counters, not
@@ -625,5 +678,5 @@ function validate(before,proposed,command={}){
  delete state.pending;state.pending={pLoc:null,pSearch:null,pEnc:null,selected:null};
  return {state,replacements:expected.replacements,quest,fromQuest:from};
 }
-return {version:'3.36.26',available,deadlineSpent,worldEventAdvance,starting,startingLocation,veiledSanctumSetup,mountainHeartSetup,hollowBloomSetup,breakwaterSetup,cathedralSetup,maelstromSetup,applyOpeningStatuses,maxHealth,setupMaxHealth:specMaxForSetup,canonicalResources,settlePermanentDeaths,stageFailedAttemptReset,applySetupFates,sealStartingItems,startingItemsSettled,applySetupBenefits,applySetupPropagation,validate,persistent:[...persistent]};
+return {version:'3.36.26',available,deadlineSpent,worldEventAdvance,starting,startingLocation,veiledSanctumSetup,mountainHeartSetup,hollowBloomSetup,breakwaterSetup,cathedralSetup,maelstromSetup,beaconSetup,chainsSetup,applyOpeningStatuses,maxHealth,setupMaxHealth:specMaxForSetup,canonicalResources,settlePermanentDeaths,stageFailedAttemptReset,applySetupFates,sealStartingItems,startingItemsSettled,applySetupBenefits,applySetupPropagation,validate,persistent:[...persistent]};
 });

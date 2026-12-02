@@ -123,7 +123,7 @@ function applyPlan(g,en,result,options={}){if(!result)return result;remember(g,e
 function run(g,en,hook,args=[],options={}){if(typeof A[hook]!=='function')return {effects:[],state:clone(en?.enemyState1074||{})};return applyPlan(g,en,A[hook](context(g,en,options),...args),options)}
 function pieceEvent(g,event,hero,options={}){if(typeof A.pieceEvent!=='function')return;const ctx=context(g,null,options),h=typeof hero==='string'?normalHero(g,hero,options):hero;const r=A.pieceEvent(ctx,event,h);for(const e of r?.effects||[])apply(g,e,options)}
 function phaseStart(g,options={}){const s=state(g),token=phaseToken(g);if(s.receipts.phaseStart===token)return false;s.receipts.phaseStart=token;for(const e of [...s.effects])if(e.duration==='phase'&&e.phaseToken!==token)retire(g,e);pieceEvent(g,'phaseStart',null,options);for(const q of all(g))run(g,q.en,'phaseStart',[],options);return true}
-function phaseEnd(g,options={}){const s=state(g),token=phaseToken(g);if(s.receipts.phaseEnd===token)return false;s.receipts.phaseEnd=token;pieceEvent(g,'phaseEnd',null,options);pieceEvent(g,'roundEnd',null,options);for(const q of all(g))run(g,q.en,'phaseEnd',[],options);expire(g,'phaseEnd');expire(g,'roundEnd');return true}
+function phaseEnd(g,options={}){const s=state(g),token=phaseToken(g);if(s.receipts.phaseEnd===token)return false;s.receipts.phaseEnd=token;pieceEvent(g,'phaseEnd',null,options);pieceEvent(g,'roundEnd',null,options);for(const q of all(g))run(g,q.en,'phaseEnd',[],options);expire(g,'phaseEnd');expire(g,'roundEnd');q057EndEnemyPhase(g);return true}
 function activationStart(g,en,options={}){const s=en.enemyState1074??={};s.activationToken=phaseToken(g)+':'+uid(g,en)+':'+(num(s.activationSerial)+1);s.movedThisActivation=0;en.movedThisActivation322=0;expire(g,'activationStart',{sourceUid:uid(g,en),token:s.activationToken});return run(g,en,'activationStart',[],options)}
 function activationEnd(g,en,options={}){const r=run(g,en,'activationEnd',[],options);expire(g,'activationEnd',{sourceUid:uid(g,en),token:en.enemyState1074?.activationToken});return r}
 function heroStart(g,h,options={}){const b=body(g,h);if(!b)return false;const s=state(g),token=options.token??b.statusActivation33627?.start??S.activationToken(g,h);if(s.heroTokens[h]?.start===token)return false;s.heroTokens[h]={start:token};for(const e of [...heroEffects(g,h,'actionLoss')]){b.actions=Math.max(0,num(b.actions)-num(e.amount));retire(g,e)}expire(g,'heroStart',{hero:h,token});pieceEvent(g,'heroActivationStart',h,options);for(const q of all(g))run(g,q.en,'heroActivationStart',[normalHero(g,h,options)],options);reconcileTethers(g);return true}
@@ -198,6 +198,7 @@ function damageEnemy(g,en,amount,attack={},options={}){
  if(finale)finaleAfterDamage(g,en,q,finale,options);
  if(before>0&&en.hp===0&&enemyId(en)==='E100'&&!en.summoned1074)q054RecordBossDefeat(g,q);
  if(before>0&&en.hp===0)q055RecordGuardDefeat(g,en);
+ if(before>0&&en.hp===0&&q057IsBoss(g,en))q057RecordBossDefeat(g,q);
  if(g.campaign?.currentQuest==='Q024'&&num(en.hp)>0){const id=enemyId(en),quest=questState(g);quest.flags??={};if(id==='E049'&&(num(en.hp)<=13||num(quest.counters?.haleStrain)>=3)){q.t.enemies=q.t.enemies.filter(e=>e!==en);apply(g,{type:'spawn',enemyId:'E050',key:q.key,count:1,sourceId:'Q024',sourceUid:q.uid,ability:'Q024.SovereignStage'},options);if(party(g).length>=4)apply(g,{type:'spawn',enemyId:'E045',key:q.key,count:1,sourceId:'Q024',sourceUid:q.uid,ability:'Q024.SovereignStage'},options);log(options,'Q024: Hale transforms into the Veiled Sovereign after the current damage effect.')}if(id==='E050'&&num(en.hp)<=15&&!quest.flags.sovereignSurge){quest.flags.sovereignSurge=true;apply(g,{type:'immediateActivation',sourceId:'Q024',sourceUid:q.uid,targetUid:q.uid,ability:'Q024.SovereignSurge',round:g.round},options)}}
  if(num(en.hp)<=0&&!en.enemyState1074?.defeatProcessed){(en.enemyState1074??={}).defeatProcessed=true;run(g,en,'enemyDefeat',[attack.attackerId?normalHero(g,attack.attackerId,options):null],options);reconcileTethers(g)}
  return {damage,defeated:num(en.hp)<=0,incoming,adjusted,actual,state:clone(en.enemyState1074)};
@@ -670,6 +671,326 @@ function q055ValidateGuardPhase(before,after){
   .filter(enemy=>num(enemy.hp)>0).map(enemy=>enemy.enemyUid1074||enemy.roomEnemyId3301));
  return prior.q055Guards.every(id=>living.has(id)!==defeated.includes(id))?null:error;
 }
+const q057Sites={'L189#0':'L189','L189#1':'L189','L190#0':'L190','L190#1':'L190'};
+const q057Flags=['ghostCancelUsed','q057AnchorCount','q057Trench','q057BossUid','q057BossDefeated','q057Round6'];
+function q057Quest(g){
+ const c=g?.campaign;
+ return c?.currentQuest==='Q057'&&c.activeEvent==='WE019'&&c.c56Quest?.id==='Q057'?c.c56Quest:null;
+}
+function q057Active(g){
+ const quest=q057Quest(g),c=g?.campaign;
+ return !!quest&&!quest.resolved&&!c.downtime&&!c.campaignEnded&&(c.questStatus?.Q057??'Available')==='Available';
+}
+function q057AnchorHealth(g){
+ const quest=q057Quest(g),rows=quest?.objectives,count=quest?.flags?.q057AnchorCount??(party(g).length===1?3:4);
+ if(!rows||![3,4].includes(count)||Object.keys(rows).length!==count)return null;
+ const ids=Object.keys(q057Sites).slice(0,count);
+ if(ids.some(id=>rows[id]?.loc!==q057Sites[id]||rows[id].max!==2||!Number.isInteger(rows[id].hp)||rows[id].hp<0||rows[id].hp>2))return null;
+ return Object.fromEntries(ids.map(id=>[id,rows[id].hp]));
+}
+function q057NormalizeAnchors(g){
+ if(!q057Active(g))return false;
+ const quest=q057Quest(g),health=q057AnchorHealth(g);
+ if(!health)return false;
+ let changed=false;
+ const flags=quest.flags??={};
+ if(flags.q057AnchorCount===undefined){flags.q057AnchorCount=Object.keys(health).length;changed=true}
+ for(const id of Object.keys(health)){
+  const anchor=quest.objectives[id];
+  if(!anchor.kind){anchor.kind='Chain Anchor';changed=true}
+  if(!anchor.label||anchor.label==='Objective'){anchor.label='Chain Anchor';changed=true}
+ }
+ const destroyed=Object.values(health).filter(hp=>hp===0).length;
+ if(quest.counters?.anchorsDestroyed!==destroyed){(quest.counters??={}).anchorsDestroyed=destroyed;changed=true}
+ return changed;
+}
+function q057IsBoss(g,en){
+ const bossUid=q057Quest(g)?.flags?.q057BossUid;
+ return !!bossUid&&enemyId(en)==='E105'&&!en.summoned1074&&(en.enemyUid1074===bossUid||en.roomEnemyId3301===bossUid);
+}
+function q057Boss(g){return all(g).find(({en})=>q057IsBoss(g,en))||null}
+function q057BossArmor(g){return Number(C.byId.E105.armor)+Math.floor(Object.values(q057AnchorHealth(g)||{}).filter(hp=>hp>0).length/2)}
+function q057SetArmor(g){const boss=q057Boss(g);if(boss)boss.en.armor=q057BossArmor(g)}
+function q057RevealTrench(g,tileKey,options={}){
+ const quest=q057Quest(g),flags=quest?.flags;
+ if(!q057Active(g)||!flags||!q057AnchorHealth(g)||flags.q057Trench||revealedLocationKey(g,'L190')!==tileKey)return {changed:false};
+ if(all(g,true).some(({en})=>enemyId(en)==='E105'&&!en.summoned1074))return {changed:false};
+ const size=party(g).length,enemyIds=['E105','E103','E104',...(size>=3?['E102']:[]),...(size>=4?['E104']:[])];
+ const tile=g.tiles[tileKey],index=(tile.enemies||[]).length;
+ const source={type:'spawn',sourceId:'Q057',sourceUid:'Q057:KrakenTrench',ability:'Q057.TrenchRoster',key:tileKey,count:1};
+ for(const id of enemyIds)apply(g,{...source,enemyId:id},options);
+ flags.q057Trench={tileKey,round:g.round};
+ flags.q057BossUid=uid(g,tile.enemies[index]);
+ (flags.revealed??={}).L190=true;
+ q057SetArmor(g);
+ log(options,'Q057: Admiral Serik Vane and the Kraken Trench guards are revealed.');
+ return {changed:true,enemyIds,bossUid:flags.q057BossUid};
+}
+function q057RecoverTrench(g){
+ const changed=q057NormalizeAnchors(g),flags=q057Quest(g)?.flags,tileKey=revealedLocationKey(g,'L190');
+ if(!q057Active(g)||!flags?.revealed?.L190||!tileKey||flags.q057Trench||!q057AnchorHealth(g))return changed;
+ const found=all(g,true).filter(({en})=>enemyId(en)==='E105'&&!en.summoned1074);
+ if(found.length!==1||!Number.isFinite(found[0].en.hp)||found[0].en.hp<0)return changed;
+ const [admiral]=found;
+ flags.q057Trench={tileKey};flags.q057BossUid=admiral.uid;
+ if(admiral.en.hp===0)q057RecordBossDefeat(g,admiral);
+ else q057SetArmor(g);
+ return true;
+}
+function q057AnchorEligibility(g,hero,args={},options={}){
+ const unit=body(g,hero);
+ if(!q057Active(g)||g.phase!=='Hero Phase'||(options.turnHero??g.activeHero)!==hero||!party(g).includes(hero)||
+    !unit||num(unit.hp)<=0||g.passedHeroes32521?.[hero])return {ok:false,reason:'Damage a Chain Anchor during your active living Hero turn.'};
+ const blocked=S.actionError(unit);
+ if(blocked)return {ok:false,reason:blocked};
+ const here=key(pos(g,hero)),id=args.anchorId,health=q057AnchorHealth(g);
+ if(!here||args.tileKey!==here||!Object.hasOwn(q057Sites,id)||revealedLocationKey(g,q057Sites[id])!==here||!(health?.[id]>0))
+  return {ok:false,reason:'Choose a living Chain Anchor at your current revealed Location.'};
+ if(num(unit.actions)-num(unit.attackOnlyActions)<1)return {ok:false,reason:'Damaging a Chain Anchor needs 1 general Action.'};
+ if(g.enemyRules1074?.pending?.some(e=>e.sourceId==='Q057'&&e.type==='immediateActivation'))return {ok:false,reason:'Resolve Admiral Serik’s immediate activation first.'};
+ return {ok:true,tileKey:here,anchorId:id,beforeHp:health[id],afterHp:health[id]-1};
+}
+function resolveQ057Anchor(g,hero,args={},options={}){
+ const eligible=q057AnchorEligibility(g,hero,args,options);
+ if(!eligible.ok)return {error:eligible.reason};
+ const {tileKey,anchorId,beforeHp,afterHp}=eligible,quest=q057Quest(g),flags=quest.flags??={};
+ const destroyed=afterHp===0;
+ body(g,hero).actions--;quest.objectives[anchorId].hp=afterHp;
+ const count=Object.values(q057AnchorHealth(g)).filter(hp=>hp===0).length;
+ (quest.counters??={}).anchorsDestroyed=count;
+ const result={cost:1,tileKey,anchorId,beforeHp,afterHp,destroyed,ordinal:destroyed?count:0,enemyChanged1074:true,patchChanged:true};
+ log(options,hero+' spends 1 Action: Chain Anchor '+anchorId+' has '+afterHp+'/2 Health.');
+ if(!destroyed)return result;
+ q057SetArmor(g);
+ const source={sourceId:'Q057',sourceUid:'Q057:ChainAnchor:'+anchorId,key:tileKey,round:g.round};
+ if(count===1||count===3){
+  if(!flags.ghostCancelUsed&&q054HasQuestItem(g,'LT181')){
+   flags.ghostCancelUsed=true;result.ghostFleetCancelled=true;
+   log(options,'The Ghost Fleet Pennant cancels the first Chain Anchor reinforcement.');
+  }else{
+   apply(g,{...source,type:'spawn',enemyId:'E102',count:1,ability:'Q057.AnchorReinforcement'},options);
+   result.spawnedEnemyId='E102';
+  }
+ }else if(count===2){
+  result.affectedHeroes=party(g).filter(h=>num(body(g,h)?.hp)>0&&key(pos(g,h))===tileKey);
+  for(const targetId of result.affectedHeroes){
+   apply(g,{...source,type:'damage',targetId,amount:1,ability:'Q057.AnchorBacklash'},options);
+   if(num(body(g,targetId)?.hp)<=0)S.markHeroDefeated(g,targetId);
+  }
+ }else if(count===4){
+  const boss=q057Boss(g);
+  if(boss){
+   const activation={...source,id:source.sourceUid+':activation',type:'immediateActivation',targetUid:boss.uid,ability:'Q057.AnchorBreak'};
+   state(g).pending.push(activation);options.defer?.(clone(activation));
+   result.activationUid=boss.uid;
+  }
+ }
+ return result;
+}
+function q057RecordBossDefeat(g,entry){
+ if(!q057Active(g)||!q057IsBoss(g,entry.en))return;
+ const flags=q057Quest(g).flags;
+ flags.q057BossDefeated??={uid:flags.q057BossUid,tileKey:entry.key,locationId:entry.t.id,round:g.round,hp:0};
+}
+function q057DefeatProof(g,maxRound=g?.round){
+ const flags=q057Quest(g)?.flags,receipt=flags?.q057BossDefeated;
+ if(!flags?.q057Trench||revealedLocationKey(g,'L190')!==flags.q057Trench.tileKey||!receipt||receipt.uid!==flags.q057BossUid||
+    receipt.hp!==0||!Number.isInteger(receipt.round)||receipt.round<1||receipt.round>maxRound||
+    g.tiles?.[receipt.tileKey]?.id!==receipt.locationId||q057Boss(g))return null;
+ return receipt;
+}
+function q057ReadRound6(g){
+ const health=q057AnchorHealth(g),receipt=q057Quest(g)?.flags?.q057Round6;
+ if(!health||receipt?.round!==6||!receipt.anchorHealth||Object.keys(health).length!==Object.keys(receipt.anchorHealth).length||
+    Object.keys(health).some(id=>!Number.isInteger(receipt.anchorHealth[id])||receipt.anchorHealth[id]<health[id]||receipt.anchorHealth[id]>2))return null;
+ return receipt;
+}
+function q057EndEnemyPhase(g){
+ if(!q057Active(g)||g.round!==6||!['Enemy Phase','World Phase'].includes(g.phase)||g.enemyRules1074?.receipts?.phaseEnd!==phaseToken(g))return null;
+ const existing=q057ReadRound6(g);if(existing)return clone(existing);
+ const anchorHealth=q057AnchorHealth(g);if(!anchorHealth)return null;
+ const receipt={round:6,anchorHealth};q057Quest(g).flags.q057Round6=receipt;
+ return clone(receipt);
+}
+function q057SameProof(a,b){return !!a&&!!b&&a.uid===b.uid&&a.tileKey===b.tileKey&&a.locationId===b.locationId&&a.round===b.round&&a.hp===b.hp}
+function q057Reduction(round,receipt){return round<=6||!!receipt&&Object.values(receipt.anchorHealth).every(hp=>hp===0)}
+function q057VictoryEvidence(g){
+ if(!q057Active(g))return null;
+ const anchorHealth=q057AnchorHealth(g),defeatedBoss=q057DefeatProof(g);
+ if(!anchorHealth||Object.values(anchorHealth).some(hp=>hp>0)||!defeatedBoss||!party(g).some(h=>num(body(g,h)?.hp)>0)||
+    g.enemyRules1074?.pending?.some(e=>e.sourceId==='Q057'&&e.type==='immediateActivation'))return null;
+ const round6=q057ReadRound6(g);
+ return {anchorHealth,defeatedBoss:clone(defeatedBoss),round6:clone(round6),reductionEligible:q057Reduction(g.round,round6)};
+}
+function q057VerifyPhaseVictory(before,after,proof){
+ const anchorHealth=q057AnchorHealth(before),defeat=proof?.defeatedBoss;
+ if(!anchorHealth||Object.values(anchorHealth).some(hp=>hp>0)||!q054SameHealth(anchorHealth,proof?.anchorHealth)||
+    !defeat||defeat.hp!==0||before.tiles?.[defeat.tileKey]?.id!==defeat.locationId)return false;
+ const prior=q057DefeatProof(before),boss=q057Boss(before);
+ if(prior?!q057SameProof(prior,defeat):!boss||defeat.round!==before.round)return false;
+ if(q057Quest(before).flags.q057BossUid!==defeat.uid||!party(after).some(h=>num(body(after,h)?.hp)>0)||
+    after.enemyRules1074?.pending?.some(e=>e.sourceId==='Q057'&&e.type==='immediateActivation'))return false;
+ if(q057Quest(after)){
+  if(!q054SameHealth(anchorHealth,q057AnchorHealth(after))||!q057SameProof(q057DefeatProof(after,before.round),defeat))return false;
+ }else{
+  if(all(after).some(({en})=>q057IsBoss(before,en))||after.tiles?.[defeat.tileKey]?.id!==defeat.locationId)return false;
+ }
+ const round6=q057ReadRound6(before)||(before.round===6&&proof.round6?{round:6,anchorHealth}:null);
+ if(round6?proof.round6?.round!==6||!q054SameHealth(round6.anchorHealth,proof.round6.anchorHealth):proof.round6!==null)return false;
+ return proof.reductionEligible===q057Reduction(before.round,round6);
+}
+function q057ValidatePhase(before,after,{roundEnd=true}={}){
+ const prior=q057Quest(before),next=q057Quest(after);
+ if(!q057Active(before)||!next)return null;
+ const completed=after.campaign.lastQuestOutcome;
+ if(completed?.quest==='Q057'&&completed.outcome==='Completed'&&completed.day===before.campaign.day)
+  return q057VerifyPhaseVictory(before,after,completed.q057LeviathanChains)?null:'Q057 victory requires paid Chain Anchors and the confirmed Admiral defeat.';
+ if(scope(before)!==scope(after))return null;
+ const protectedFields=q=>[q.objectives,q.counters?.anchorsDestroyed,q.flags?.ghostCancelUsed,q.flags?.q057AnchorCount,q.flags?.q057Trench,q.flags?.q057BossUid];
+ if(JSON.stringify(protectedFields(prior))!==JSON.stringify(protectedFields(next)))return 'Only a paid Chain Anchor action or the Kraken Trench reveal may change Q057 objectives.';
+ const oldDeath=q057DefeatProof(before),newDeath=q057DefeatProof(after,before.round),boss=q057Boss(before);
+ if(oldDeath&&!q057SameProof(oldDeath,newDeath)||!oldDeath&&next.flags?.q057BossDefeated&&!newDeath||
+    newDeath&&!oldDeath&&(!boss||newDeath.round!==before.round)||boss&&!q057Boss(after)&&!newDeath)return 'Q057 must preserve the bound Admiral or record its actual defeat.';
+ const oldRound6=prior.flags?.q057Round6,newRound6=next.flags?.q057Round6;
+ if(oldRound6||before.round!==6||!roundEnd)return JSON.stringify(oldRound6)===JSON.stringify(newRound6)?null:'Q057 Round 6 evidence cannot be rewritten.';
+ const receipt=q057ReadRound6(after);
+ return receipt&&q054SameHealth(q057AnchorHealth(before),receipt.anchorHealth)?null:'Round 6 must record the actual Chain Anchor Health.';
+}
+function q057Preserve(before,next){
+ const quest=q057Quest(before);if(!quest)return;
+ if(!q057Quest(next))next.campaign.c56Quest=clone(quest);
+ const current=q057Quest(next);current.objectives=clone(quest.objectives);
+ if((next.campaign.questStatus?.Q057??'Available')==='Available')current.resolved=quest.resolved;
+ const flags=current.flags??={};(current.counters??={}).anchorsDestroyed=quest.counters?.anchorsDestroyed??0;
+ for(const flag of q057Flags){if(Object.hasOwn(quest.flags||{},flag))flags[flag]=clone(quest.flags[flag]);else delete flags[flag]}
+ if(quest.flags?.revealed?.L190)(flags.revealed??={}).L190=true;
+ else if(flags.revealed)delete flags.revealed.L190;
+ q057SetArmor(next);
+}
+function q056Quest(g){
+ const c=g?.campaign;
+ return c?.currentQuest==='Q056'&&c.activeEvent==='WE019'&&c.c56Quest?.id==='Q056'?c.c56Quest:null;
+}
+function q056Active(g){
+ const quest=q056Quest(g),c=g?.campaign;
+ return !!quest&&!quest.resolved&&!c.downtime&&!c.campaignEnded&&(c.questStatus?.Q056??'Available')==='Available';
+}
+function q056SegmentIds(g){return party(g).length===1?['L187#0','L188#0']:['L187#0','L187#1','L188#0'];}
+function q056NormalizeSegments(g){
+ if(!q056Active(g))return false;
+ const quest=q056Quest(g),objectives=quest.objectives||{},ids=q056SegmentIds(g);
+ const legacySolo=ids.length===2&&objectives['L187#1']?.loc==='L187';
+ if(legacySolo){
+  objectives['L188#0']??={...objectives['L187#1'],loc:'L188'};
+  delete objectives['L187#1'];
+ }
+ let changed=!!legacySolo;
+ for(const id of ids){
+  const section=objectives[id];
+  if(!section||section.kind==='Lens Segment'&&section.label==='Lens Segment')continue;
+  section.kind=section.label='Lens Segment';changed=true;
+ }
+ const counters=(quest.counters??={});
+ if(legacySolo||!Object.hasOwn(counters,'segmentsRestored')){
+  counters.segmentsRestored=ids.filter(id=>objectives[id]?.hp===0).length;changed=true;
+ }
+ return changed;
+}
+function q056RestoreEligibility(g,hero,args={},options={}){
+ const fail=reason=>({ok:false,reason}),unit=body(g,hero);
+ if(!q056Active(g)||g.phase!=='Hero Phase'||!party(g).includes(hero)||num(unit?.hp)<=0||
+    (options.turnHero??g.activeHero)!==hero||g.passedHeroes32521?.[hero])return fail('Restore a Lens Segment during your active living Hero turn in Q056.');
+ const actionError=S.actionError(unit);if(actionError)return fail(actionError);
+ const here=key(pos(g,hero)),segmentId=args.segmentId,segment=q056Quest(g).objectives?.[segmentId];
+ if(!here||args.tileKey!==here||!q056SegmentIds(g).includes(segmentId)||segment?.loc!==segmentId.split('#')[0]||
+    revealedLocationKey(g,segment.loc)!==here||segment.max!==1)return fail('Choose a revealed Lens Segment in your current Location.');
+ if(segment.hp!==1)return fail('That Lens Segment has already been restored.');
+ if((g.tiles[here].enemies||[]).some(enemy=>num(enemy.hp)>0))return fail('Clear this Location of Enemies before restoring its Lens Segment.');
+ if(num(unit.actions)-num(unit.attackOnlyActions)<1)return fail('Restoring a Lens Segment needs 1 general Action.');
+ return {ok:true,segmentId,tileKey:here};
+}
+function q056RemoveLensMarker(g){
+ state(g);
+ for(const kind of ['Gale','Flood']){
+  const flag='c56'+kind;
+  const tileKey=Object.keys(g.tiles||{}).sort().find(k=>g.tiles[k]?.[flag]);
+  if(tileKey==null)continue;
+  delete g.tiles[tileKey][flag];
+  state(g); // Reconcile removes one owned marker or the native layer, not both.
+  return {kind,tileKey};
+ }
+ return null;
+}
+function q056VictoryEvidence(g){
+ if(!q056Active(g)||!party(g).some(hero=>num(body(g,hero)?.hp)>0))return null;
+ const quest=q056Quest(g),segments=q056SegmentIds(g),vaultKey=revealedLocationKey(g,'L188');
+ if(!vaultKey||!revealedLocationKey(g,'L187')||(g.tiles[vaultKey].enemies||[]).some(enemy=>num(enemy.hp)>0)||
+    quest.counters?.segmentsRestored!==segments.length)return null;
+ if(segments.some(id=>{const row=quest.objectives?.[id];return row?.loc!==id.split('#')[0]||row.max!==1||row.hp!==0}))return null;
+ return {vaultKey,segments};
+}
+function resolveQ056Segment(g,hero,args={},options={}){
+ q056NormalizeSegments(g);
+ const eligible=q056RestoreEligibility(g,hero,args,options);if(!eligible.ok)return {error:eligible.reason};
+ const quest=q056Quest(g),unit=body(g,hero),{segmentId}=eligible;
+ const ordinal=++quest.counters.segmentsRestored;
+ unit.actions--;quest.objectives[segmentId].hp=0;
+ log(options,hero+' spends 1 Action to restore a Lens Segment.');
+ let removedMarker=null,recovered=0;
+ if(ordinal===1){
+  removedMarker=q056RemoveLensMarker(g);
+  if(removedMarker){
+   (quest.flags??={}).q056LensMarkerRemoval=removedMarker;
+   log(options,'Q056: the restored Lens removes one '+removedMarker.kind+' marker.');
+  }
+ }else if(ordinal===2){
+  recovered=S.recoveryAmount(unit,2,{capacity:S.maxHp(g,hero)-num(unit.hp),round:g.round});
+  unit.hp=num(unit.hp)+recovered;
+  log(options,hero+' recovers '+recovered+' Health from the restored Lens.');
+ }
+ return {cost:1,segmentId,ordinal,removedMarker,recovered,completed:!!q056VictoryEvidence(g),patchChanged:true,enemyChanged1074:!!removedMarker};
+}
+function q056RevealBeaconVault(g,tileKey,options={}){
+ if(!q056Active(g)||!tileKey||revealedLocationKey(g,'L188')!==tileKey)return {changed:false};
+ const flags=(q056Quest(g).flags??={}),revealed=(flags.revealed??={});
+ if(flags.q056VaultRevealed||revealed.L188)return {changed:false};
+ const enemyIds=['E103'];
+ for(const enemyId of enemyIds)apply(g,{type:'spawn',sourceId:'Q056',sourceUid:'Q056:BeaconVault',ability:'Q056.BeaconVaultGuard',key:tileKey,enemyId,count:1},options);
+ revealed.L188=true;flags.q056VaultRevealed=true;
+ log(options,'Q056: a Chainwarden Golem guards the Beacon Vault.');
+ return {changed:true,enemyIds};
+}
+function q056ValidatePhase(before,after){
+ if(!q056Active(before)||scope(before)!==scope(after))return null;
+ const previous=q056Quest(before),next=q056Quest(after);
+ if(!next||previous.counters?.segmentsRestored!==next.counters?.segmentsRestored||q056SegmentIds(before).some(id=>{
+  const a=previous.objectives?.[id],b=next.objectives?.[id];
+  return a?.hp!==b?.hp||a?.max!==b?.max||a?.loc!==b?.loc;
+ }))return 'Lens Segments must be restored by the paid Hero Action.';
+ return null;
+}
+function q056Preserve(before,next){
+ const quest=q056Quest(before);if(!quest)return;
+ if(!q056Quest(next))next.campaign.c56Quest=clone(quest);
+ const current=q056Quest(next),flags=(current.flags??={});
+ current.objectives=clone(quest.objectives);
+ (current.counters??={}).segmentsRestored=quest.counters?.segmentsRestored;
+ for(const name of ['q056VaultRevealed','q056LensMarkerRemoval']){
+  if(Object.hasOwn(quest.flags||{},name))flags[name]=clone(quest.flags[name]);else delete flags[name];
+ }
+ if(quest.flags?.revealed?.L188&&revealedLocationKey(before,'L188'))(flags.revealed??={}).L188=true;
+ else if(flags.revealed)delete flags.revealed.L188;
+ const removal=flags.q056LensMarkerRemoval;
+ if(!removal)return;
+ const oldTile=before.tiles?.[removal.tileKey],newTile=next.tiles?.[removal.tileKey];
+ if(!oldTile||!newTile||oldTile.id!==newTile.id)return;
+ for(const name of ['c56'+removal.kind,'enemy'+removal.kind+'1074']){
+  if(Object.hasOwn(oldTile,name))newTile[name]=oldTile[name];else delete newTile[name];
+ }
+ const prior=oldTile.enemyMarkerNative1074?.[removal.kind];
+ if(prior!=null)(newTile.enemyMarkerNative1074??={})[removal.kind]=prior;
+ else if(newTile.enemyMarkerNative1074)delete newTile.enemyMarkerNative1074[removal.kind];
+}
 function q048Quest(g){const c=g?.campaign;return c?.currentQuest==='Q048'&&c.c34Quest?.id==='Q048'?c.c34Quest:null}
 function q048Roots(quest){return Object.entries(quest.objectives||{}).filter(([,objective])=>objective.loc==='L161')}
 function q048LivingHero(g,hero){
@@ -814,6 +1135,8 @@ function preserve(before,next){
   }
  }
  q055PreserveStorm(before,next);
+ q057Preserve(before,next);
+ q056Preserve(before,next);
  const q048=q048Quest(before);
  if(q048){
   if(!q048Quest(next))next.campaign.c34Quest=clone(q048);
@@ -826,5 +1149,5 @@ function preserve(before,next){
   }
  }
 }
-return {version:'10.74',C,A,B,S,M,scope,phaseToken,encounter,enemyId,state,uid,caveEnemyRevealed,all,find,body,pos,key,party,edges,objectives,context,normalHero,normalEnemy,heroEffects,buffs,apply,applyPlan,run,pieceEvent,phaseStart,phaseEnd,activationStart,activationEnd,heroStart,heroEnd,heroMoved,moveCost,moveUnit,enemyArmor,enemyAttackPenalty,attackMods,damageEnemy,recover,objectiveArmor,objectiveDamage,objectiveAfterDamage,q052RevealSection,q052RepairEligibility,resolveQ052Repair,q052SectionTarget,q052AttackSection,q052PhaseOutcome,q052EndEnemyPhase,q054BellHealth,q054BellEligibility,resolveQ054Bell,q054Pending,q054ResolveChoice,q054EndEnemyPhase,q054VictoryEvidence,q054VerifyPhaseVictory,q054ValidatePhase,q055EndEnemyPhase,q055StormReceipt,q055ValidateStormPhase,q055RevealChainworks,q055IsGuard,q055RecordGuardDefeat,q055RecoverChainworksGuards,q055ValidateGuardPhase,resolveQ048Root,q048RecoveryEligibility,recoverQ048Trinket,q030Setup,q030RevealEnemies,q030DamageLock,q030ResolveChoice,q030Pending,interactionOptions,interact,encounterEnd,reconcileTethers,preserve,expire,effectKey};
+return {version:'10.74',C,A,B,S,M,scope,phaseToken,encounter,enemyId,state,uid,caveEnemyRevealed,all,find,body,pos,key,party,edges,objectives,context,normalHero,normalEnemy,heroEffects,buffs,apply,applyPlan,run,pieceEvent,phaseStart,phaseEnd,activationStart,activationEnd,heroStart,heroEnd,heroMoved,moveCost,moveUnit,enemyArmor,enemyAttackPenalty,attackMods,damageEnemy,recover,objectiveArmor,objectiveDamage,objectiveAfterDamage,q052RevealSection,q052RepairEligibility,resolveQ052Repair,q052SectionTarget,q052AttackSection,q052PhaseOutcome,q052EndEnemyPhase,q054BellHealth,q054BellEligibility,resolveQ054Bell,q054Pending,q054ResolveChoice,q054EndEnemyPhase,q054VictoryEvidence,q054VerifyPhaseVictory,q054ValidatePhase,q055EndEnemyPhase,q055StormReceipt,q055ValidateStormPhase,q055RevealChainworks,q055IsGuard,q055RecordGuardDefeat,q055RecoverChainworksGuards,q055ValidateGuardPhase,q057AnchorHealth,q057RecoverTrench,q057RevealTrench,q057AnchorEligibility,resolveQ057Anchor,q057IsBoss,q057EndEnemyPhase,q057VictoryEvidence,q057VerifyPhaseVictory,q057ValidatePhase,q056SegmentIds,q056NormalizeSegments,q056RestoreEligibility,resolveQ056Segment,q056RevealBeaconVault,q056VictoryEvidence,q056ValidatePhase,resolveQ048Root,q048RecoveryEligibility,recoverQ048Trinket,q030Setup,q030RevealEnemies,q030DamageLock,q030ResolveChoice,q030Pending,interactionOptions,interact,encounterEnd,reconcileTethers,preserve,expire,effectKey};
 });
