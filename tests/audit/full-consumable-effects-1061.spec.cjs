@@ -97,7 +97,7 @@ test('LT012 is spent only by a resolved Rest and recovery cannot exceed maximum 
   origin.enemies = [{id: 'E001', type: 'E001', name: 'Nearby Raider', hp: 6, max: 6, conditions: []}];
   g.inventory.Elara = [{key: 'loot:LT012', kind: 'loot', id: 'LT012', qty: 2}];
   render();
-  const read = () => ({hp: actor.hp, maximum: heroMaxHp('Elara'), actions: actor.actions, quantity: g.inventory.Elara[0].qty});
+  const read = () => ({hp: actor.hp, maximum: heroMaxHp('Elara'), actions: actor.actions, quantity: g.inventory.Elara[0].qty, discard: [...g.lootDiscard]});
   const before = read();
   const shortcut = await useConsumable('Elara', 'loot:LT012');
   const direct = read();
@@ -110,7 +110,7 @@ test('LT012 is spent only by a resolved Rest and recovery cannot exceed maximum 
  expect(actual.shortcut.error).toMatch(/Engaged/);
  expect(actual.direct).toEqual(actual.before);
  expect(actual.rest).toMatchObject({heal: 1, cost: 2, rations: true});
- expect(actual.afterRest).toEqual({...actual.before, hp: actual.before.maximum, actions: 3, quantity: 1});
+ expect(actual.afterRest).toEqual({...actual.before, hp: actual.before.maximum, actions: 3, quantity: 1, discard: [...actual.before.discard, 'LT012']});
  expect(actual.repeat.error).toBeTruthy();
  expect(actual.afterRepeat).toEqual(actual.afterRest);
 });
