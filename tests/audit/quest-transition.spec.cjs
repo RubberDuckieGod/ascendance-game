@@ -1510,6 +1510,9 @@ test('Quest transition: Q055 records a two-client party wipe once before the fin
  const [host,peer]=connected.pages;
  const outcome=(game=g)=>({round:game.round,hp:[game.hp,game.lyra.hp],day:game.campaign.day,downtime:game.campaign.downtime,
   failed:game.campaign.history.filter(row=>row.quest==='Q055'&&row.outcome==='Failed')});
+ const reactions=setInterval(()=>{
+  for(const page of connected.pages)page.locator('#reactionOverlay:not(.hidden) #declineReaction').click({timeout:350}).catch(()=>{});
+ },500);
  try{
   for(const [index,page] of connected.pages.entries()){
    const hero=connected.heroes[index];
@@ -1517,10 +1520,7 @@ test('Quest transition: Q055 records a two-client party wipe once before the fin
    await page.waitForFunction(hero=>ascRoomTurn33618.state()?.turnHero===hero,hero);
    await page.locator('#pass32521').click();
   }
-  await expect.poll(async()=>{
-   for(const page of connected.pages){const decline=page.locator('#reactionOverlay:not(.hidden) #declineReaction');if(await decline.isVisible())await decline.click()}
-   return host.evaluate(()=>g.round);
-  },{timeout:12000}).toBe(1);
+  await expect.poll(()=>host.evaluate(()=>g.round),{timeout:12000}).toBe(1);
   const saved=await canonical(host),actual=outcome(saved);
   expect(actual).toMatchObject({round:1,hp:[0,0],day:3,downtime:true,failed:[{quest:'Q055',event:'WE019',outcome:'Failed',day:2}]});
   expect(actual.failed[0].q055Storm).toBeUndefined();
@@ -1528,7 +1528,7 @@ test('Quest transition: Q055 records a two-client party wipe once before the fin
   for(const page of connected.pages)await expect.poll(()=>page.evaluate(outcome)).toEqual(actual);
   await rejoinMaelstrom(peer,connected.code);
   await expect.poll(()=>peer.evaluate(outcome)).toEqual(actual);
- }finally{await connected.close()}
+ }finally{clearInterval(reactions);await connected.close()}
 });
 
 test('Quest transition: every solo Lost Hero returns at Level 1 on a clean next-Quest board',async({page},info)=>{
