@@ -22,9 +22,9 @@ test('LT004 can spend exactly one copy from a legacy numeric quantity', async ({
   g.lyra.conditions = ['Bleeding'];
   g.inventory.Rowan = [{key:'loot:LT004',kind:'loot',id:'LT004',qty:'2'}];
   await useConsumable('Rowan', 'loot:LT004');
-  return {actions:actor.actions, quantity:g.inventory.Rowan[0].qty, bleeding:heroHasCondition('Lyra','Bleeding')};
+  return {actions:actor.actions, quantity:g.inventory.Rowan[0].qty, bleeding:heroHasCondition('Lyra','Bleeding'), discard:g.lootDiscard};
  });
- expect(result).toEqual({actions:1, quantity:1, bleeding:false});
+ expect(result).toEqual({actions:1, quantity:1, bleeding:false, discard:['LT004']});
 });
 
 for (const [id, condition] of [
@@ -43,8 +43,10 @@ for (const [id, condition] of [
    actor.freeConsumable32526 = true;
    const key = 'loot:' + id;
    g.inventory.Rowan = [{key, kind: 'loot', id, qty: 2}];
+   g.lootDiscard = ['LT015'];
    const read = () => ({actions: actor.actions, waiver: actor.freeConsumable32526, quantity: g.inventory.Rowan[0].qty,
-    first: rules.has(first, condition), second: rules.has(second, condition), burning: rules.has(first, 'Burning')});
+    first: rules.has(first, condition), second: rules.has(second, condition), burning: rules.has(first, 'Burning'),
+    discard: [...g.lootDiscard]});
    const before = read();
    await useConsumable('Rowan', key);
    const refused = read();
@@ -57,11 +59,11 @@ for (const [id, condition] of [
    const used = read();
    return {before, refused, afflicted, cancelled, used};
   }, {id, condition});
-  expect(result.before).toEqual({actions: 2, waiver: true, quantity: 2, first: false, second: false, burning: false});
+  expect(result.before).toEqual({actions: 2, waiver: true, quantity: 2, first: false, second: false, burning: false, discard: ['LT015']});
   expect(result.refused).toEqual(result.before);
   expect(result.cancelled).toEqual(result.afflicted);
   expect(result.used).toEqual({...result.afflicted, first: false, waiver: false, quantity: 1,
-   burning: id === 'LT014'});
+   burning: id === 'LT014', discard: ['LT015', id]});
  });
 }
 
@@ -91,6 +93,7 @@ for (const [id, condition] of [
    const read = () => ({
     actions: actor.actions,
     quantity: g.inventory.Rowan[0].qty,
+    discard: [...g.lootDiscard],
     heroes: [actor, first, selected, far].map(body => ({
      hp: body.hp, printed: rules.has(body, condition), other: rules.has(body, 'Weakened'),
     })),
@@ -104,9 +107,9 @@ for (const [id, condition] of [
   }, {id, condition});
   const afflicted = {hp: 4, printed: true, other: true};
   const healthy = {hp: 4, printed: false, other: false};
-  expect(result.before).toEqual({actions: 3, quantity: 2, heroes: [healthy, afflicted, afflicted, afflicted]});
+  expect(result.before).toEqual({actions: 3, quantity: 2, discard: [], heroes: [healthy, afflicted, afflicted, afflicted]});
   expect(result.after).toEqual({actions: 2, quantity: 1,
-   heroes: [healthy, afflicted, {...afflicted, printed: false}, afflicted]});
+   discard: [id], heroes: [healthy, afflicted, {...afflicted, printed: false}, afflicted]});
   expect(result.denied).toEqual(result.after);
  });
 }
@@ -129,7 +132,7 @@ for (const condition of ['Poisoned', 'Burning']) {
    g.tiles['1,0'] = {...structuredClone(g.tiles['0,0']), id: 'L001', enemies: []};
    const key = 'loot:LT014';
    g.inventory.Rowan = [{key, kind: 'loot', id: 'LT014', qty: 2}];
-   const read = () => ({actions: actor.actions, quantity: g.inventory.Rowan[0].qty,
+   const read = () => ({actions: actor.actions, quantity: g.inventory.Rowan[0].qty, discard: [...g.lootDiscard],
     selected: conditions.filter(name => rules.has(selected, name)),
     far: conditions.filter(name => rules.has(far, name)),
    });
@@ -141,9 +144,9 @@ for (const condition of ['Poisoned', 'Burning']) {
    return {before, after, denied: read()};
   }, condition);
   expect(result.before).toEqual({actions: 3, quantity: 2, selected: ['Poisoned', 'Burning', 'Weakened'],
-   far: ['Poisoned', 'Burning', 'Weakened']});
+   far: ['Poisoned', 'Burning', 'Weakened'], discard: []});
   expect(result.after).toEqual({...result.before, actions: 2, quantity: 1,
-   selected: result.before.selected.filter(name => name !== condition)});
+   selected: result.before.selected.filter(name => name !== condition), discard: ['LT014']});
   expect(result.denied).toEqual(result.after);
  });
 }
@@ -167,7 +170,7 @@ test('LT013 heals one Health and clears only the acting Hero’s Bleeding, inclu
   g.inventory.Rowan = [{key, kind: 'loot', id: 'LT013', qty: 3}];
   const read = () => ({hp: actor.hp, actorBleeding: rules.has(actor, 'Bleeding'),
    actorWeakened: rules.has(actor, 'Weakened'), allyHp: ally.hp, allyBleeding: rules.has(ally, 'Bleeding'),
-   actions: actor.actions, quantity: g.inventory.Rowan[0]?.qty ?? 0});
+   actions: actor.actions, quantity: g.inventory.Rowan[0]?.qty ?? 0, discard: [...g.lootDiscard]});
   const before = read();
   await useConsumable('Rowan', key);
   const recovered = read();
@@ -182,12 +185,12 @@ test('LT013 heals one Health and clears only the acting Hero’s Bleeding, inclu
   return {maximum, before, recovered, capped, waived: actor.freeConsumable32526, afterWaiver: read()};
  });
  expect(result.before).toEqual({hp: result.maximum - 2, actorBleeding: true, actorWeakened: true,
-  allyHp: 4, allyBleeding: true, actions: 3, quantity: 3});
+  allyHp: 4, allyBleeding: true, actions: 3, quantity: 3, discard: []});
  expect(result.recovered).toEqual({...result.before, hp: result.maximum - 1, actorBleeding: false,
-  actions: 2, quantity: 2});
- expect(result.capped).toEqual({...result.recovered, hp: result.maximum, actions: 1, quantity: 1});
+  actions: 2, quantity: 2, discard: ['LT013']});
+ expect(result.capped).toEqual({...result.recovered, hp: result.maximum, actions: 1, quantity: 1, discard: ['LT013', 'LT013']});
  expect(result.waived).toBe(false);
- expect(result.afterWaiver).toEqual({...result.capped, hp: result.maximum - 1, quantity: 0});
+ expect(result.afterWaiver).toEqual({...result.capped, hp: result.maximum - 1, quantity: 0, discard: ['LT013', 'LT013', 'LT013']});
 });
 
 for (const [id, condition] of [['LT004', 'Bleeding'], ['LT013', 'Bleeding'], ['LT014', 'Burning'], ['LT030', 'Burning']]) {
@@ -235,7 +238,8 @@ for (const [id, condition] of [['LT004', 'Bleeding'], ['LT013', 'Bleeding'], ['L
     affected: ascStatusRules33627.has(id === 'LT013' ? g : g.lyra, condition),
     actorHp: g.hp,
     peerHp: g.lyra.hp,
-    ...(id === 'LT030' ? {ashDiscard: g.lootDiscard.filter(card => card === id).length,
+    discard: [...g.lootDiscard],
+    ...(id === 'LT030' ? {
      peerBleeding: ascStatusRules33627.has(g.lyra, 'Bleeding'), peerGuarded: ascStatusRules33627.has(g.lyra, 'Guarded')} : {}),
    }), {id, condition});
    await expect.poll(async () => (await read(actor)).actions).toBe(1);
@@ -245,7 +249,8 @@ for (const [id, condition] of [['LT004', 'Bleeding'], ['LT013', 'Bleeding'], ['L
    await actor.evaluate(id => useConsumable('Aldric', 'loot:' + id), id);
    const after = {...before, actions: 0, quantity: before.quantity - 1, affected: false,
     actorHp: before.actorHp + Number(id === 'LT013'),
-    ...(id === 'LT030' ? {ashDiscard: 1, peerHp: before.peerHp + 2, peerBleeding: false, peerGuarded: true} : {})};
+    discard: [...before.discard, id],
+    ...(id === 'LT030' ? {peerHp: before.peerHp + 2, peerBleeding: false, peerGuarded: true} : {})};
    await expect.poll(() => read(peer)).toEqual(after);
    expect(await read(actor)).toEqual(after);
    await actor.evaluate(id => useConsumable('Aldric', 'loot:' + id), id);
