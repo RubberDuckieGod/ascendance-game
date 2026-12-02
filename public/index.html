@@ -2308,7 +2308,7 @@ function envTerms(t){return [t.terrain,t.type,...(t.traits||[])].filter(Boolean)
 function accepts(a,b){let bt=envTerms(b);return (a.can||[]).some(x=>bt.includes(x))}
 function originCompatible(origin,newTile){return accepts(origin,newTile)||window.ascLocationQuestRules33627?.q055RouteLink(g,origin,newTile)}
 function requiredSatisfied(t,x,y,e){
- const route=window.ascLocationQuestRules33627?.q055RequiredConnection(g,t,x,y,e);
+ const rules=window.ascLocationQuestRules33627,route=rules?.q055RequiredConnection(g,t,x,y,e)??rules?.q059RequiredConnection(g,t,x,y,e);
  if(route!=null)return route;
  if(!t.required)return true;
  for(let d of DIR){if(!e[d])continue;let [dx,dy]=V[d],n=g.tiles[key(x+dx,y+dy)];if(n&&(n.name===t.required||envTerms(n).includes(t.required)))return true}

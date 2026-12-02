@@ -31,7 +31,7 @@ function forcedMove(h,steps,label){for(let z=0;z<steps;z++){let p=heroPos(h),ns=
 function moveSurcharge(h,x,y){let from=tileForHero(h),to=g?.tiles?.[key(x,y)];if(!from||!to)return {n:0,why:[]};let n=0,why=[];
  if(from.c56Flood&&!from.enemyFlood1074){n++;why.push('leave Flood')} if(to.c56Flood&&!to.enemyFlood1074){n++;why.push('enter Flood')}
  if(from.c56Gale&&!from.enemyGale1074){n++;why.push('leave Gale')}
- if(from.c56Crushed){n++;why.push('leave Crushed route')} if(to.c56Crushed){n++;why.push('enter Crushed route')}
+ if(from.c56Crushed&&!from.enemyCrushed1074){n++;why.push('leave Crushed route')} if(to.c56Crushed&&!to.enemyCrushed1074){n++;why.push('enter Crushed route')}
  if(to.c56Mirage&&!to.enemyMirage1074){let mk=`${g.round}:${h}:${key(x,y)}`;if(!P().miragePaid[mk]){n++;why.push('enter Mirage');P().miragePending=mk}}
  return {n,why};
 }
