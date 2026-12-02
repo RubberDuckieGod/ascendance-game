@@ -14,6 +14,17 @@ const weaponIds33628=new Set(["EQ001","EQ002","EQ003","EQ004","EQ005","EQ006","E
 const equipped=(g,h,id)=>Object.values(g.equipped?.[h]||{}).flat().includes(id)&&!(weaponIds33628.has(id)&&(body(g,h)?.conditions||[]).some(c=>['Disarmed','SE019'].includes(typeof c==='string'?c:c?.name||c?.id)));
 const owns=(g,h,id)=>(g.inventory?.[h]||[]).some(r=>r.id===id&&r.qty>0)||(g.partyQuestItems||[]).includes(id);
 const consume=(g,h,id)=>{const rows=g.inventory?.[h]||[],i=rows.findIndex(r=>r.id===id&&r.qty>0);if(i<0){const q=(g.partyQuestItems||[]).indexOf(id);if(q<0)return false;g.partyQuestItems.splice(q,1);return true}if(--rows[i].qty===0)rows.splice(i,1);return true};
+function consumableIndex(inventory,id){
+ return inventory.findIndex(row=>{
+  const qty=typeof row.qty==='string'?Number(row.qty):row.qty;
+  return row.id===id&&(row.kind===undefined||row.kind==='loot')&&Number.isSafeInteger(qty)&&qty>0;
+ });
+}
+function discardUsedLoot(g,inventory,index){
+ const row=inventory[index];
+ if(--row.qty===0)inventory.splice(index,1);
+ (g.lootDiscard??=[]).push(row.id);
+}
 const encounter=g=>String((g.mechanics33621?.encounterSerial?`${g.campaign?.currentQuest}:${g.campaign?.day}:${g.mechanics33621.encounterSerial}`:null)||g.activeEncounter320?.token||`${g.campaign?.instanceId32537||''}:${g.campaign?.currentQuest}:${g.campaign?.day}:${g.campaign?.questAttempt||0}`);
 const turn=(g,h)=>`${g.round}:${g.roomAuthority3300?.startSeqByHero?.[h]||g.heroAbilityRuntime3362?.counters?.['turn:'+h]||1}`;
 function neighbors(g,p){return Object.entries(g.tiles||{}).filter(([key,t])=>{const [x,y]=key.split(',').map(Number),dx=x-p.x,dy=y-p.y;if(Math.abs(dx)+Math.abs(dy)!==1)return false;const d=dx===1?'E':dx===-1?'W':dy===1?'S':'N',op={N:'S',S:'N',E:'W',W:'E'};return g.tiles[k(p.x,p.y)]?.edges?.[d]&&t.edges?.[op[d]]}).map(([key,t])=>({key,t}))}
@@ -283,11 +294,12 @@ function action(g,h,op,args={}){
   const cond=h==='Aldric'?(g.conditions||[]):(b.conditions||[]),prepared=cond.some(c=>(typeof c==='string'?c:c?.name)==='Prepared'),cost=prepared?0:2;
   if(b.actions<cost)return {error:'Rest needs 2 Actions.'};if(s.restTurn===turn(g,h))return {error:'Already Rested this turn.'};
   const hpRules=typeof module==='object'&&module.exports?require('./status-rules-33627.js'):globalThis.ascStatusRules33627;
-  const max=Number(hpRules.woundActive(g,h)?hpRules.maxHp(g,h):(args.maxHp||hpRules.maxHp(g,h))),rations=owns(g,h,'LT012'),regrouped=cond.some(c=>(typeof c==='string'?c:c?.name)==='Regrouped');
+  const inventory=g.inventory?.[h]||[],item=consumableIndex(inventory,'LT012'),rations=item>=0;
+  const max=Number(hpRules.woundActive(g,h)?hpRules.maxHp(g,h):(args.maxHp||hpRules.maxHp(g,h))),regrouped=cond.some(c=>(typeof c==='string'?c:c?.name)==='Regrouped');
   if(b.hp>=max&&!cond.some(c=>['Bleeding','Shaken','Mana Burn'].includes(typeof c==='string'?c:c?.name)))return {error:'No recovery is needed.'};
   const status=typeof module==='object'&&module.exports?require('./status-rules-33627.js'):globalThis.ascStatusRules33627;
   const heal=status.withRecovery(b,()=>status.recoveryAmount(b,3+Number(rations)+Number(regrouped)+Number(equipped(g,h,'EQ099'))+((equipped(g,h,'EQ068')&&s.stance==='Life'&&s.stanceEncounter===encounter(g))?2:0),{capacity:max-b.hp,round:g.round}));b.hp+=heal;b.actions-=cost;s.restTurn=turn(g,h);
-  const cleaned=(h==='Aldric'?(g.conditions||[]):(b.conditions||[])).filter(c=>!['Bleeding','Shaken','Mana Burn','Prepared','Regrouped'].includes(typeof c==='string'?c:c?.name));if(h==='Aldric')g.conditions=cleaned;else b.conditions=cleaned;if(rations)consume(g,h,'LT012');return {heal,draw:Number(regrouped),cost,rations};
+  const cleaned=(h==='Aldric'?(g.conditions||[]):(b.conditions||[])).filter(c=>!['Bleeding','Shaken','Mana Burn','Prepared','Regrouped'].includes(typeof c==='string'?c:c?.name));if(h==='Aldric')g.conditions=cleaned;else b.conditions=cleaned;if(rations)discardUsedLoot(g,inventory,item);return {heal,draw:Number(regrouped),cost,rations};
  }
  if(op==='RELOAD'){
   if(!equipped(g,h,'EQ055'))return {error:'Equip Repeating Crossbow first.'};if(b.actions<1)return {error:'Reload needs 1 Action.'};if((s.rapidUses||0)===0)return {error:'Magazine is already full.'};b.actions--;s.rapidUses=0;return {cost:1};

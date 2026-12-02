@@ -1,0 +1,35 @@
+name: Traveler's Rations release scope
+on:
+  pull_request:
+    paths:
+      - 'public/mechanics-rules-33621.js'
+      - 'tests/mechanics-foundations.test.cjs'
+      - 'tests/audit/unsupported.spec.cjs'
+      - 'tests/audit/unsupported-multiplayer.spec.cjs'
+      - 'tests/audit/full-consumable-effects-1061.spec.cjs'
+      - 'tests/audit/native-mechanics.spec.cjs'
+      - '.github/workflows/rations-release-scope.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  rations:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: node --test tests/mechanics-foundations.test.cjs
+      - run: npx playwright install --with-deps chromium
+      - name: Native solo and room Rations and Rest
+        run: npx playwright test tests/audit/unsupported.spec.cjs tests/audit/unsupported-multiplayer.spec.cjs tests/audit/full-consumable-effects-1061.spec.cjs tests/audit/native-mechanics.spec.cjs --grep 'LT012|Standard Rest without Rations|LT150: the extra turn resets|actual game clients: Rest synchronizes'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rations-scope-results
+          path: test-results/
