@@ -112,7 +112,7 @@ function localExtra(h,source){
 }
 function localPendingExtra(h){if(S(h).pendingNight){delete S(h).pendingNight;localExtra(h,'EQ044')}}
 function attackMods(h,c,q){
- const s=S(h),enc=R.encounter(g),mods={bonus:0,post:0};s.lastAttackTurn=R.turn(g,h);s.lastAttackData={weaponAttack:true,traits:String(c?.traits||'')};g.pendingWeaponAttack33621={enemyId:q.en?.roomEnemyId3301,traits:String(c?.traits||'')};
+ const s=S(h),enc=R.encounter(g),mods={bonus:0,post:0};s.lastAttackData={weaponAttack:true,traits:String(c?.traits||'')};g.pendingWeaponAttack33621={enemyId:q.en?.roomEnemyId3301,traits:String(c?.traits||'')};
  const statusRules=globalThis.ascStatusRules33627;if(statusRules){const p=heroPos(h),token=statusRules.body(g,h)?.statusActivation33627?.start||R.turn(g,h),effects=statusRules.attackEffects(statusRules.body(g,h),{round:g.round,token,alliedHere:partyHeroes().some(w=>w!==h&&!heroDefeated(w)&&heroPos(w).x===p.x&&heroPos(w).y===p.y),targetTraits:[q.en.traits,q.en.enemyType,q.en.type,q.en.name].flat().join(' ')});mods.bonus+=effects.bonus;mods.post+=effects.post}
  if(heroHasCondition(h,'Staggered')){mods.bonus--;removeHeroCondition(h,'Staggered')}
  if(eq(h,'EQ013')&&R.nearFeature(g,q.t))mods.post++;
@@ -124,10 +124,12 @@ function attackMods(h,c,q){
  return mods;
 }
 function afterAttack(h,c,q,damage,dead){
+ R.markAttack(g,h);
  if(dead&&globalThis.ascStatusRules33627){const rules=ascStatusRules33627,effect=rules.killEffects(rules.body(g,h),{round:g.round,token:rules.body(g,h)?.statusActivation33627?.start||R.turn(g,h)});if(effect.heal)healHeroBy(h,effect.heal,'Bloodthirsty')}
  if(damage<=0)return;const s=S(h),enc=R.encounter(g);
- if(eq(h,'EQ025')&&q.en.hp>0&&s.staggerTurn!==R.turn(g,h)){
-  s.staggerTurn=R.turn(g,h);if(!remote()){const die=1+Math.floor(Math.random()*6);log(`Stagger Save: ${q.en.name} rolled ${die}; 4+ succeeds.`);if(die<4)addCond(q.en,'Stunned')}
+ if(!boundRoom()){
+  const save=R.stunningBlow(g,h,q.en,damage,{apply:target=>addCond(target,'Stunned')});
+  if(save)log(`Stagger Save: ${q.en.name} rolled ${save.roll}; 4+ succeeds.`);
  }
  if(eq(h,'EQ068')&&s.stanceEncounter===enc){
   if(s.stance==='Frost'&&/cold|frost|ice/i.test([c?.traits,c?.rules].join(' '))&&q.en.hp>0){addCond(q.en,'Slowed');q.en.slowedUntilActivation=true}
@@ -135,7 +137,7 @@ function afterAttack(h,c,q,damage,dead){
  }
  if(dead&&eq(h,'EQ044')&&!remote()&&!g.extraTurns33621?.used?.[`${h}:EQ044:${enc}`])s.pendingNight=true;
 }
-function freeMoveAllowed(h){const allowed=!eq(h,'EQ025')||S(h).lastAttackTurn===R.turn(g,h);if(!allowed)log('Skullcrusher — Heavy Swing: make an Attack before taking a free Move.');return allowed}
+function freeMoveAllowed(h){const allowed=R.freeMoveAllowed(g,h);if(!allowed)log('Skullcrusher — Heavy Swing: make an Attack before taking a free Move.');return allowed}
 async function rapidFire(h=controlledHero()){
  if(!canAct(h)||!eq(h,'EQ055'))return fail('Equip Repeating Crossbow and start your turn.');const s=S(h);
  if((s.rapidUses||0)>=3)return fail('Reload before using Rapid Fire again.');if(heroActionCount(h)<1)return fail('Rapid Fire needs 1 Action.');
@@ -230,7 +232,8 @@ function install(){
  let legacyDepth=0;
  for(const [name,h,bonusIndex]of [['aldricCardAttack','Aldric',null],['lyraAttackEnemy','Lyra',2],['seraphineAttackEnemy','Seraphine',2],['playCard','Aldric',null]]){
   const old=window[name];if(typeof old!=='function')continue;window[name]=function(){
-   if(legacyDepth)return old.apply(this,arguments);const args=[...arguments],en=name==='playCard'?args[1]:args[0],ref=en&&findE(en);if(!ref)return old.apply(this,arguments);
+   if(legacyDepth)return old.apply(this,arguments);const args=[...arguments],en=name==='playCard'?args[1]:args[0],ref=en&&findE(en);if(!ref||en.hp<=0)return old.apply(this,arguments);
+   if(name==='playCard'&&(g.phase!=='Hero Phase'||g.actions<(args[2]?.cost??1)||!livingEnemies(cur()).includes(en)))return old.apply(this,arguments);
    const label=name==='playCard'?args[0]:args[1],row=WORKBOOK_DATABASE['Hero Deck Cards'].find(c=>c.Name===label),card={id:row?.['Card ID']||'BASIC',name:label||'Basic Attack',traits:row?.Traits||'',rules:row?.['Rules Text']||'',category:'Attack'},q={en,t:ref.t},mods=attackMods(h,card,q),before=en.hp,base=window.aldricBaseAttackValue;
    if(bonusIndex!==null)args[bonusIndex]=Number(args[bonusIndex]||0)+mods.bonus;else window.aldricBaseAttackValue=function(){return base.apply(this,arguments)+mods.bonus};
    legacyDepth++;let out;try{out=old.apply(this,args)}finally{legacyDepth--;if(bonusIndex===null)window.aldricBaseAttackValue=base}

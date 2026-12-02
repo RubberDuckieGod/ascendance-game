@@ -299,6 +299,32 @@
       ]
     },
     {
+      "id": "EQ025",
+      "sheet": "Equipment",
+      "rules": "Stunning Blow — once each turn after damage, target makes Stagger Save; failure becomes Stunned until end of next activation.\nHeavy Swing — cannot benefit from effects granting free Move Actions before attacking.",
+      "clauses": [
+        {
+          "text": "Heavy Swing permits a paid Move before an Attack, blocks a granted free Move until an Attack resolves, permits the free Move afterward and resets when the wearer begins their next turn.",
+          "browser": [
+            "skullcrusher-1061.spec.cjs :: EQ025 Heavy Swing blocks free movement before an Attack and resets on the next activation",
+            "skullcrusher-1061.spec.cjs :: EQ025 Heavy Swing preserves the room’s Useful Shortcut until an actual Attack"
+          ],
+          "native": [
+            "EQ025 free Move permission follows the wearer’s active turn and survives a saved snapshot"
+          ]
+        },
+        {
+          "text": "The first damaging Attack against a surviving target each turn triggers one Stagger Save. The target succeeds on 4–6 and fails on 1–3. A zero-damage Attack unlocks Heavy Swing without triggering the save. The save and Stunned status are shared in multiplayer and survive a rejoin. Stunned expires after that target’s next activation.",
+          "browser": [
+            "skullcrusher-1061.spec.cjs :: EQ025 Stunning Blow uses the Stagger Save once per turn and persists through a room rejoin"
+          ],
+          "native": [
+            "EQ025 Stunning Blow rolls every d6 face at the four-plus threshold and spends its first eligible hit"
+          ]
+        }
+      ]
+    },
+    {
       "id": "EQ086",
       "sheet": "Equipment",
       "rules": "Reliable Mail — no additional effect.",

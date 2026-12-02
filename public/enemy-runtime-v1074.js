@@ -21,6 +21,7 @@ function currentHeroAttack(en,opts={}){const frame=heroAttack||{};const h=opts.a
 function incoming(en,amount,opts={}){
  const gg=G();if(!gg||!handles(en)||damageDepth||!W.find(gg,en))return null;const event={...currentHeroAttack(en,opts),eventId:globalThis.crypto?.randomUUID?.()||'ED1074-'+Date.now().toString(36)+'-'+(++sequence)+'-'+Math.random().toString(36).slice(2)},before=copy(en.enemyState1074||{}),heroHpBefore=Object.fromEntries(W.party(gg).map(h=>[h,num(S.body(gg,h)?.hp)]));let result;
  damageDepth++;try{result=W.damageEnemy(gg,en,amount,event,options())}finally{damageDepth--}
+ if(event.isAttack&&event.attackerId)globalThis.ascMechanicsRules33621?.markAttack(gg,event.attackerId);
  if(online()&&gg.phase==='Hero Phase'&&en.roomEnemyId3301){(gg.pendingEnemyEvents1074??=[]).push({enemyId:en.roomEnemyId3301,incoming:num(amount),attack:event,beforeState:before,afterDamage:result.damage,sourceHash1074:C.source.sha256});for(const [h,hp]of Object.entries(heroHpBefore)){const delta=num(S.body(gg,h)?.hp)-hp;if(delta)(gg.pendingEnemyHeroEffects1074??=[]).push({eventId:event.eventId,hero:h,hpDelta:delta})}}
  scheduleDrain();return result.damage;
 }
@@ -180,7 +181,7 @@ async function drain(){
    if(durable)W.state(gg).pending=W.state(gg).pending.filter(x=>x.id!==e.id);
   }
   else if(e.type==='moveEnemy'){const en=W.find(gg,e.targetUid)?.en;if(en)await moveEnemy(en,e.toKey,e)}
-  else if(e.type==='moveHero'){const from=W.key(S.position(gg,e.targetId));if(from===e.fromKey&&W.edges(gg,from).some(x=>x.key===e.toKey&&!x.blocked&&!x.fractured)){const [x,y]=e.toKey.split(',').map(Number);enterHeroLocation(e.targetId,x,y,(e.forced?'Enemy forced Move: ':'Move: ')+e.ability)}}
+  else if(e.type==='moveHero'){const from=W.key(S.position(gg,e.targetId));if(from===e.fromKey&&W.edges(gg,from).some(x=>x.key===e.toKey&&!x.blocked&&!x.fractured)){const [x,y]=e.toKey.split(',').map(Number);enterHeroLocation(e.targetId,x,y,(e.forced?'Enemy forced Move: ':'Move: ')+e.ability,{forced:!!e.forced})}}
   else if(e.type==='choice'){
    const choices=(e.options||[]).filter(o=>!o.effects.some(x=>x.type==='discard')||cardHand(e.targetId).length>0).filter(o=>!o.effects.some(x=>x.type==='actionLoss'&&x.timing==='now'&&num(S.body(G(),e.targetId)?.actions)<num(x.amount)));
    if(!choices.length)continue;let choice;
@@ -222,13 +223,56 @@ function forceEnemy(en,toKey,h=controlledHero()){
  if(!allowed)log(en.name+' prevents the forced movement.');scheduleDrain();return allowed;
 }
 
-function recordMove(h,from,forced,cost,free=false){const gg=G(),to=W.key(S.position(gg,h));if(!to||from===to)return;const hp=num(S.body(gg,h)?.hp);W.heroMoved(gg,h,from,{...options(),forced});const entryHpDelta=num(S.body(gg,h)?.hp)-hp;if(online()&&gg.phase==='Hero Phase')(gg.pendingEnemyMoves1074??=[]).push({hero:h,fromKey:from,toKey:to,forced:!!forced,surcharge:num(cost),entryHpDelta,...(free&&['Q055','Q059'].includes(gg.campaign?.currentQuest)?{free:true}:{})});scheduleDrain()}
+function recordMove(h,from,forced,cost,free=false,source={}){
+ const gg=G(),to=W.key(S.position(gg,h));if(!to||from===to)return;
+ const hp=num(S.body(gg,h)?.hp);W.heroMoved(gg,h,from,{...options(),forced});
+ if(online()&&gg.phase==='Hero Phase'){
+  const event={hero:h,fromKey:from,toKey:to,forced:!!forced,surcharge:num(cost),entryHpDelta:num(S.body(gg,h)?.hp)-hp};
+  if(free&&['Q055','Q059'].includes(gg.campaign?.currentQuest))event.free=true;
+  if(source.freeMoveAction)event.heavySwingFree1061=true;
+  if(source.moveGrant1061)event.moveGrant1061=source.moveGrant1061;
+  if(source.shortcutTerrain)event.shortcutTerrain1061=source.shortcutTerrain;
+  if(source.ordinaryPaid)event.ordinaryPaid1061=true;
+  (gg.pendingEnemyMoves1074??=[]).push(event);
+ }
+ scheduleDrain();
+}
 function availableMovementActions(g,h,cost){
  const unit=S.body(g,h),kind={Q055:'Gale',Q059:'Crushed'}[g?.campaign?.currentQuest];
  const scoped=kind&&cost.markers?.reasons?.some(reason=>reason.kind===kind);
  return num(unit?.actions)-(scoped?num(unit?.attackOnlyActions):0);
 }
-function wrapMove(name,hero){const before=window[name];if(typeof before!=='function')return;window[name]=function(x,y){const h=typeof hero==='function'?hero():hero,gg=G(),b=S.body(gg,h);if(!gg||!b)return before.apply(this,arguments);const from=W.key(S.position(gg,h)),to=x+','+y,cost=W.moveCost(gg,h,to);if(!cost.allowed){log(cost.error);return false}if(availableMovementActions(gg,h,cost)<1+cost.cost){log('Move needs '+(1+cost.cost)+' Actions, including Enemy movement penalties.');return false}const previous=moving,transaction={hero:h,from,schedule:false},guard=window.ascActionGuard33621,ownsGuard=guard&&guard.depth()===0;if(ownsGuard)guard.begin(h,name);moving=transaction;window.ascEnemyMoveTransaction1074=true;try{b.actions=Math.max(0,num(b.actions)-cost.cost);const out=before.apply(this,arguments);if(W.key(S.position(gg,h))!==from){recordMove(h,from,false,cost.cost);render();mpScheduleState()}else b.actions+=cost.cost;return out}finally{if(ownsGuard)guard.finish();moving=previous;window.ascEnemyMoveTransaction1074=!!previous;if(transaction.schedule)mpScheduleState()}}}
+function wrapMove(name,hero){
+ const before=window[name];if(typeof before!=='function')return;
+ window[name]=function(x,y){
+  const h=typeof hero==='function'?hero():hero,gg=G(),b=S.body(gg,h);
+  if(!gg||!b)return before.apply(this,arguments);
+  const from=W.key(S.position(gg,h)),to=x+','+y,cost=W.moveCost(gg,h,to),shortcut=window.ascSearchShortcut1061;
+  const plan=gg.phase==='Hero Phase'&&!gg.passedHeroes32521?.[h]&&(!online()||window.ascRoomTurn33618?.state()?.turnHero===h)
+   ?shortcut?.plan(gg,h,to):null;
+  if(plan&&Math.max(0,num(b.actions)-num(b.attackOnlyActions))>=plan.total){
+   const guard=window.ascActionGuard33621,ownsGuard=guard&&guard.depth()===0;
+   if(ownsGuard)guard.begin(h,name);
+   try{
+    const result=enterHeroLocation(h,x,y,'Useful Shortcut',{freeMoveAction:true,moveGrant1061:'SD033',shortcutTerrain:plan.terrainCost,sureFooting:plan.sureFooting});
+    if(W.key(S.position(gg,h))!==from){render();mpScheduleState()}
+    return result;
+   }finally{if(ownsGuard)guard.finish()}
+  }
+  if(!cost.allowed){log(cost.error);return false}
+  if(availableMovementActions(gg,h,cost)<1+cost.cost){log('Move needs '+(1+cost.cost)+' Actions, including Enemy movement penalties.');return false}
+  const previous=moving,transaction={hero:h,from,schedule:false},guard=window.ascActionGuard33621,ownsGuard=guard&&guard.depth()===0;
+  if(ownsGuard)guard.begin(h,name);
+  moving=transaction;window.ascEnemyMoveTransaction1074=true;
+  try{
+   b.actions=Math.max(0,num(b.actions)-cost.cost);
+   const out=before.apply(this,arguments);
+   if(W.key(S.position(gg,h))!==from){recordMove(h,from,false,cost.cost,false,{ordinaryPaid:true});render();mpScheduleState()}
+   else b.actions+=cost.cost;
+   return out;
+  }finally{if(ownsGuard)guard.finish();moving=previous;window.ascEnemyMoveTransaction1074=!!previous;if(transaction.schedule)mpScheduleState()}
+ };
+}
 function guardObjectives(){
  const gg=G();if(!gg?.campaign)return;const id=gg.campaign.currentQuest;if(questEnemyChoice(id)||id==='Q048'||id==='Q056'||id==='Q058'||id==='Q060')return;for(const q of [gg.campaign.c2Quest,gg.campaign.genericQuest,gg.campaign.c34Quest,gg.campaign.c56Quest])if(q&&(!q.id||q.id===id))for(const [name,o] of Object.entries(q.objectives||{})){if(!o||typeof o!=='object'||o.hp==null)continue;const desc=Object.getOwnPropertyDescriptor(o,'hp');if(objectiveGuards.get(o)===desc?.get)continue;let value=num(o.hp);const get=()=>value;try{Object.defineProperty(o,'hp',{enumerable:true,configurable:true,get,set(v){let n=Math.max(0,num(v));if(n<value&&G()===gg&&gg.phase==='Hero Phase'){const obj=W.objectives(gg).find(x=>x.id===name)||{id:name,kind:'Quest objective',key:W.key(heroPos(controlledHero()))},amount=W.objectiveDamage(gg,obj,value-n,controlledHero(),options()),before=value;value=Math.max(0,value-amount);W.objectiveAfterDamage(gg,obj,before-value,controlledHero(),options());scheduleDrain()}else value=n}});objectiveGuards.set(o,get)}catch(_){}}
 }
@@ -510,9 +554,33 @@ function install(){
  const end=S.heroEnd;S.heroEnd=function(gg,h,opts={}){const out=end.apply(this,arguments);if(gg===G()&&!online()&&!out.duplicate)W.heroEnd(gg,h,{...options(),token:opts.token});return out};
  for(const name of ['playHandCard','playAldricMultiCard','playAdvancedAldric']){const original=window[name];if(original)window[name]=function(card){const id=card?.id||({'Coordinated Strike':'H001-013','Heroic Charge':'H001-020'}[card?.name]);if(!['H001-013','H001-020'].includes(id))return original.apply(this,arguments);const prior=activeGrant,guard=window.ascActionGuard33621,ownsGuard=!prior&&guard&&guard.depth()===0;if(ownsGuard)guard.begin('Aldric',name);activeGrant=prior||{cardId:id,cardUid:String(card.uid||''),byHero:'Aldric',resolutionId:crypto.randomUUID()};try{return original.apply(this,arguments)}finally{activeGrant=prior;if(ownsGuard)guard.finish()}}}
  wrapAttack('heroBasicAttackFor',a=>({hero:a[0],enemy:a[1],replace:e=>{a[1]=e}}));
+ wrapAttack('playCard',a=>({hero:'Aldric',card:a[2],enemy:a[1],replace:e=>{a[1]=e}}));
  wrapAttack('attack',()=>({hero:controlledHero()}));wrapAttack('lyraAttackEnemy',a=>({hero:'Lyra',enemy:a[0],replace:e=>{a[0]=e}}));wrapAttack('aldricCardAttack',a=>({hero:'Aldric',enemy:a[0],replace:e=>{a[0]=e}}));wrapAttack('seraphineAttackEnemy',a=>({hero:'Seraphine',enemy:a[0],replace:e=>{a[0]=e}}));wrapAttack('runtimeHeroAttackEnemy',a=>({hero:a[0],card:a[1],enemy:a[2]?.en,replace:e=>{Object.assign(a[2],{en:e,t:findE(e)?.t})}}));wrapAttack('resolveHeroAttack',a=>({hero:controlledHero(),enemy:a[0],replace:e=>{a[0]=e}}));
  for(const [n,h]of [['move','Aldric'],['moveLyra','Lyra'],['moveSeraphine','Seraphine'],['runtimeHeroMove',()=>controlledHero()]])wrapMove(n,h);
- const entry=window.enterHeroLocation;window.enterHeroLocation=function(h,x,y,label='Move'){const from=W.key(heroPos(h)),forced=/push|pull|forced|knockback|enemy/i.test(label),cost=W.moveCost(G(),h,x+','+y,{forced,free:!moving});if(!cost.allowed){log(cost.error);return false}if(!moving&&!forced&&availableMovementActions(G(),h,cost)<cost.cost){log('This Move needs '+cost.cost+' additional Action.');return false}if(moving)return entry.apply(this,arguments);const transaction={hero:h,from,schedule:false};moving=transaction;window.ascEnemyMoveTransaction1074=true;try{const out=entry.apply(this,arguments);if(W.key(heroPos(h))!==from){if(!forced)S.body(G(),h).actions=Math.max(0,num(S.body(G(),h).actions)-cost.cost);recordMove(h,from,forced,cost.cost,true)}return out}finally{moving=null;window.ascEnemyMoveTransaction1074=false;if(transaction.schedule)mpScheduleState()}};
+ const entry=window.enterHeroLocation;
+ window.enterHeroLocation=function(h,x,y,label='Move',source={}){
+  const from=W.key(heroPos(h)),forced=source.forced??/push|pull|forced|knockback|enemy/i.test(label);
+  if(source.freeMoveAction&&!forced&&window.heroMayMoveFree33621?.(h)===false)return false;
+  const cost=W.moveCost(G(),h,x+','+y,{forced,free:!moving});
+  if(!cost.allowed){log(cost.error);return false}
+  if(!moving&&!forced&&availableMovementActions(G(),h,cost)<cost.cost){log('This Move needs '+cost.cost+' additional Action.');return false}
+  if(moving)return entry.apply(this,arguments);
+  const transaction={hero:h,from,schedule:false};moving=transaction;window.ascEnemyMoveTransaction1074=true;
+  try{
+   const out=entry.apply(this,arguments);
+   if(W.key(heroPos(h))!==from){
+    const body=S.body(G(),h);
+    if(!forced&&!(online()&&source.moveGrant1061==='SD033'))body.actions=Math.max(0,num(body.actions)-cost.cost-num(source.shortcutTerrain));
+    if(source.moveGrant1061==='SD033'){
+     window.ascSearchShortcut1061?.consume(G(),h);
+     if(source.sureFooting)window.ascMerchantTerrainRules33627?.terrainFree(G(),h,G().tiles[from]);
+     body.difficultPrepared=false;
+    }
+    recordMove(h,from,forced,cost.cost,true,source);
+   }
+   return out;
+  }finally{moving=null;window.ascEnemyMoveTransaction1074=false;if(transaction.schedule)mpScheduleState()}
+ };
  const schedule=window.mpScheduleState;window.mpScheduleState=function(){if(moving){moving.schedule=true;return}return schedule.apply(this,arguments)};
  const free=window.heroMayMoveFree33621;window.heroMayMoveFree33621=function(h){if(W.heroEffects(G(),h,'suppressFreeMove').length){log('Suppressing Bolt prevents a free Move.');return false}return free.apply(this,arguments)};
  for(const [name,hero]of [['lyraDeclaredReactionWindow',()=> 'Lyra'],['runtimeHeroReactionWindow',a=>a[1]?.id],['reactionWindow',()=> 'Aldric']]){const old=window[name];window[name]=async function(...args){if(suppressed(hero(args))){log('Dirty Tricks prevents defensive bonuses.');return name==='reactionWindow'?null:{}}return old.apply(this,args)}}

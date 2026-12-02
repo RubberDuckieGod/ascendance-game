@@ -6,7 +6,7 @@ const roundMetadata33623=new Set(['actionTypes','firstSpellName','firstSpellRoun
 const unsafeRoundKeys33623=new Set(['__proto__','constructor','prototype']);
 const authoredRoundHeroes33623=new Set(['Aldric','Lyra','Elara','Vaelis','Rowan','Seraphine','Thorne','Cassian','Kael','Mira','Malachar','Garruk','Veyra','Mordren','Lucien','Asha']);
 const state=g=>(g.mechanics33621??={heroes:{}});
-const hero=(g,h)=>(state(g).heroes[h]??={});
+const hero=(g,h)=>((state(g).heroes??={})[h]??={});
 const body=(g,h)=>h==='Aldric'?g:h==='Lyra'?g.lyra:h==='Seraphine'?g.seraphine:g.heroRuntimeStates?.[h]||g.extraHeroes?.[h];
 const pos=(g,h)=>h==='Aldric'?g.hero:body(g,h);
 const tile=(g,h)=>{const p=pos(g,h);return p&&g.tiles?.[k(p.x,p.y)]};
@@ -70,6 +70,25 @@ function useRope1061(g,h,args){
 }
 const encounter=g=>String((g.mechanics33621?.encounterSerial?`${g.campaign?.currentQuest}:${g.campaign?.day}:${g.mechanics33621.encounterSerial}`:null)||g.activeEncounter320?.token||`${g.campaign?.instanceId32537||''}:${g.campaign?.currentQuest}:${g.campaign?.day}:${g.campaign?.questAttempt||0}`);
 const turn=(g,h)=>`${g.round}:${g.roomAuthority3300?.startSeqByHero?.[h]||g.heroAbilityRuntime3362?.counters?.['turn:'+h]||1}`;
+function ownsAttackTurn(g,h){
+ const actor=g.roomAuthority3300?.turnHero??g.activeHero;
+ return g.phase==='Hero Phase'&&(!actor||actor===h);
+}
+function markAttack(g,h){
+ if(ownsAttackTurn(g,h))hero(g,h).lastAttackTurn=turn(g,h);
+}
+function freeMoveAllowed(g,h){
+ return !equipped(g,h,'EQ025')||(ownsAttackTurn(g,h)&&g.mechanics33621?.heroes?.[h]?.lastAttackTurn===turn(g,h));
+}
+function stunningBlow(g,h,target,damage,{random=Math.random,apply}={}){
+ if(!(damage>0&&target?.hp>0)||!equipped(g,h,'EQ025'))return null;
+ const ledger=hero(g,h),current=turn(g,h);
+ if(ledger.staggerTurn===current)return null;
+ ledger.staggerTurn=current;
+ const roll=1+Math.floor(random()*6);
+ if(roll<4)apply?.(target);
+ return {roll,passed:roll>=4};
+}
 function orbScenarioKey(g){
  const campaign=g.campaign||{},epoch=g.partyResourceEpoch1058??g.questTransitionAuthority33626?.epoch??0;
  return 'LT150:'+JSON.stringify([campaign.instanceId32537||'',campaign.currentQuest||'',epoch,campaign.questAttempt??'']);
@@ -510,5 +529,5 @@ function craftPlan(recipe,inventory,lookup,crystal){
  if(crystal){for(const m of materials){const have=inventory.filter(x=>x.id===m.id).reduce((n,x)=>n+Number(x.qty||0),0);if(have<m.qty&&/^(Rare|Epic)$/i.test(lookup(m.id)?.rarity||'')){m.qty--;substitution={id:m.id,qty:1};break}}}
  return {materials:materials.filter(m=>m.qty>0),substitution,consumeCrystal:!!substitution&&(recipe.consumeCrystal33621===true||(recipe.consumeCrystal33621!==false&&!/\b(?:not|never)\s+(?:consume|discard)\b/i.test(recipe.rules||recipe.special||'')&&/\b(?:consume|discard)\s+(?:the\s+)?Crystal of Creation\b/i.test(recipe.rules||recipe.special||'')))};
 }
-return {state,hero,body,pos,tile,equipped,owns,consume,encounter,turn,orbScenarioKey,orbAvailable,carryExtraTurnUses,neighbors,nearFeature,restriction,cooldowns,cooldownSnapshot,validateCooldownSnapshot,applyCooldowns,action,ropeMoves1061,recoveryLootOptions,healingPotionOptions1082,useHealingPotion1082,craftPlan,boneCommandScope,boneCommandOptions,commandBoneServant,preserveBoneCommand};
+return {state,hero,body,pos,tile,equipped,owns,consume,encounter,turn,markAttack,freeMoveAllowed,stunningBlow,orbScenarioKey,orbAvailable,carryExtraTurnUses,neighbors,nearFeature,restriction,cooldowns,cooldownSnapshot,validateCooldownSnapshot,applyCooldowns,action,ropeMoves1061,recoveryLootOptions,healingPotionOptions1082,useHealingPotion1082,craftPlan,boneCommandScope,boneCommandOptions,commandBoneServant,preserveBoneCommand};
 });
