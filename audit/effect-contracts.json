@@ -999,6 +999,34 @@
       ]
     },
     {
+      "id": "LT027",
+      "sheet": "Loot Deck",
+      "rules": "When you Explore, draw 2 valid Exploration cards. Choose 1 to resolve and discard the other; discard this card after use.",
+      "clauses": [
+        {
+          "text": "For the acting Hero’s normal Explore Action, choose an unused open edge and offer the first two valid Location cards for that edge. Temporarily skip incompatible cards and preserve required Quest Locations. Cancel or refuse an incomplete offer without spending an Action or the Kit.",
+          "browser": [
+            "scouts-kit-1061.spec.cjs :: LT027 solo uses one Explore Action, restores the two-card choice and places the chosen Location once",
+            "scouts-kit-1061.spec.cjs :: LT027 solo preserves Actions, inventory and Location piles when the offer cannot resolve or is canceled",
+            "scouts-kit-1061.spec.cjs :: LT027 room shares the chosen Explore, rejects foreign and forged choices, and restores owner progress after reconnect"
+          ],
+          "native": [
+            "LT027 protects authored objective sites while they are required by the current Quest",
+            "LT027 preserves the Locations needed for a live objective or a route threshold"
+          ]
+        },
+        {
+          "text": "Choose one offered card for ordinary legal placement and reveal. Spend one Explore Action and discard the other Location and one Kit exactly once. Restore a pending owner choice or placement on save and rejoin and refuse foreign, forged, or replayed choices.",
+          "browser": [
+            "scouts-kit-1061.spec.cjs :: LT027 solo uses one Explore Action, restores the two-card choice and places the chosen Location once",
+            "scouts-kit-1061.spec.cjs :: LT027 solo resumes a saved Scout’s Kit preparation without consuming another copy",
+            "scouts-kit-1061.spec.cjs :: LT027 room shares the chosen Explore, rejects foreign and forged choices, and restores owner progress after reconnect",
+            "scouts-kit-1061.spec.cjs :: LT027 room recovers an unpaid offer and a paid placement after browser storage is cleared"
+          ]
+        }
+      ]
+    },
+    {
       "id": "LT029",
       "sheet": "Loot Deck",
       "rules": "Recover 2 Health and draw 1 Hero card; discard.",

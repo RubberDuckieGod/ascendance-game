@@ -111,7 +111,7 @@ function installConsumables(){
   const id=c.id;
   if(id==='LT012'){logx("ITEM: Traveler's Rations is tied to the Rest action. Rest is not defined as a normal Hero action in the current digital rules, so the card is preserved rather than consumed incorrectly.");return}
   if(id==='LT026'){logx('ITEM: Lockpick Set requires a Locked/simple-Trap Interact or Search hook. No current Quest/Location exposes that interaction, so the card and Action are preserved.');return}
-  if(id==='LT027'){if(!globalThis.itemSpendAction?.(h))return;G().scoutKitPrepared={hero:h,round:G().round};finishItem(h,key,c,'The next Explore this turn draws 2 valid Location cards; choose 1 and discard the other.');return}
+  if(id==='LT027')return globalThis.useScoutKit1061?.(h,key);
   const spend=()=>globalThis.itemSpendAction?.(h);
   const cancel=(msg='Item use cancelled; no Action or item was spent.')=>logx(`ITEM: ${msg}`);
   if(immediateConsumables33612.has(id)&&!spend())return;
