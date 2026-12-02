@@ -113,6 +113,34 @@ function useAbility(h,L){
  sync();
 }
 
+const enemyArmorHooks=new WeakSet(),activeEnemyArmorReads=new Set();
+function installEnemyArmorHook(){
+ if(typeof window.effArmor!=='function'||enemyArmorHooks.has(window.effArmor))return;
+ const base=window.effArmor;
+ window.effArmor=function(en){
+  // A later module can wrap or replace the Armor reader before a retry.
+  if(activeEnemyArmorReads.has(en))return base.apply(this,arguments);
+  activeEnemyArmorReads.add(en);
+  try{
+   let armor=base.apply(this,arguments);
+   if(en?.lastWord3360UntilRound>=g.round)armor-=2;
+   if(lvl('Veyra')>=14){
+    const harmful=(en?.conditions||[]).filter(status=>HARM.includes(typeof status==='string'?status:status.name));
+    if(harmful.length>=2)armor-=1;
+   }
+   const quarry=hs('Rowan').buff.quarry;
+   if(lvl('Rowan')>=14&&quarry===en&&isPartyHero('Rowan')&&!heroDefeated('Rowan')){
+    const hero=pos('Rowan'),enemy=findE?.(en);
+    if(enemy&&graphDistance(hero.x,hero.y,enemy.x,enemy.y)<=1)armor-=1;
+   }
+   return Math.max(0,armor);
+  }finally{
+   activeEnemyArmorReads.delete(en);
+  }
+ };
+ enemyArmorHooks.add(window.effArmor);
+}
+const heroAttackHooks=new WeakSet(),activeHeroAttacks=new Set();
 function installPassives(){
  if(typeof window.heroArmorValue==='function'&&!String(window.heroArmorValue).includes('LV3360_ARMOR')){let base=window.heroArmorValue;window.heroArmorValue=function(h){/* LV3360_ARMOR */let v=base.apply(this,arguments),x=hs(h);if(h==='Thorne'&&lvl(h)>=15&&x.buff.avatarUntilRound>=g.round)v+=2;if(h==='Garruk'&&lvl(h)>=16&&x.buff.titanUntilRound>=g.round)v+=2;if(h==='Aldric'&&lvl('Aldric')>=16&&hs('Aldric').buff.bastion&&hs('Aldric').buff.bastionUntilRound>=g.round)v+=2;if(h==='Elara'&&false){}if(lvl('Elara')>=14&&isPartyHero('Elara')&&!heroDefeated('Elara')&&same(h,'Elara')){let attacker=root().currentEnemy3360;if(attacker&&/Undead|Spirit|Blighted|Shadow/i.test(enemyTags(attacker)))v+=1}return v}}
  if(typeof window.activeAttackValue==='function'&&!String(window.activeAttackValue).includes('LV3360_ATTACK')){let base=window.activeAttackValue;window.activeAttackValue=function(){/* LV3360_ATTACK */let h=controlledHero(),v=base.apply(this,arguments),x=hs(h);if(h==='Thorne'&&lvl(h)>=15&&x.buff.avatarUntilRound>=g.round)v+=3;if(h==='Garruk'&&lvl(h)>=16&&x.buff.titanUntilRound>=g.round)v+=5;if(h==='Garruk'&&lvl(h)>=13&&x.buff.bloodMomentum)v+=Number(x.buff.bloodMomentum||0);if(h==='Kael'&&lvl(h)>=13&&x.buff.flowingStorm)v+=Number(x.buff.flowingStorm||0);if(h==='Rowan'&&lvl(h)>=13&&x.buff.trailblazer)v+=Number(x.buff.trailblazer||0);if(lvl('Cassian')>=14&&partyHeroes().filter(a=>heroHasCondition(a,'Inspired')).length>=3&&heroHasCondition(h,'Inspired'))v+=1;return v}}
@@ -122,8 +150,60 @@ function installPassives(){
  if(typeof window.damageHeroBy==='function'&&!String(window.damageHeroBy).includes('LV3360_DAMAGE')){let base=window.damageHeroBy;window.damageHeroBy=function(h,n,label='Effect'){/* LV3360_DAMAGE */n=Number(n)||0;let before=hp(h),att=root().currentEnemy3360;if(lvl('Elara')>=15&&isPartyHero('Elara')&&!used('Elara','miracleWeaver')&&before>0&&before-n<=0&&confirm(`Miracle Weaver: prevent ${heroDisplayName(h)} from being Defeated?`)){use('Elara','miracleWeaver');n=Math.max(0,before-2);let r=base.call(this,h,n,label);setHp(h,2);removeHarm(h);logL(`Miracle Weaver: ${heroDisplayName(h)} remains at 2 Health.`);return r}if(h==='Garruk'&&lvl(h)>=15&&!used(h,'rageBeyondDeath')&&before>0&&before-n<=0){use(h,'rageBeyondDeath');n=Math.max(0,before-1);let r=base.call(this,h,n,label);setHp(h,1);let q=chooseEnemy(h,'Rage Beyond Death — choose Enemy for free Basic Attack',1);if(q)directAttack(h,q,'Rage Beyond Death',4,0);return r}if(lvl('Seraphine')>=16&&hs('Seraphine').buff.oathRound===g.round&&same(h,'Seraphine')&&/ENEMY ATTACK/i.test(String(label))&&before>0&&before-n<1)n=Math.max(0,before-1);let r=base.call(this,h,n,label);if(h==='Lucien'&&lvl(h)>=14&&att&&n<=2&&onceRound(h,'perfectRiposte')){let q=findE(att);if(q)directAttack(h,q,'Perfect Riposte')}if(h!=='Seraphine'&&lvl('Seraphine')>=14&&isPartyHero('Seraphine')&&!heroDefeated('Seraphine')&&same(h,'Seraphine')&&att&&n>0&&onceRound('Seraphine','judgment')){hs('Seraphine').buff.judgmentTarget=att;hs('Seraphine').buff.judgmentBonus=2;logL(`Judgment Unbroken: Seraphine's next Attack against ${att.name} gains +2.`)}return r}}
  if(typeof window.enemyAttackValue322==='function'&&!String(window.enemyAttackValue322).includes('LV3360_ENATK')){let base=window.enemyAttackValue322;window.enemyAttackValue322=function(en,p,target){/* LV3360_ENATK */root().currentEnemy3360=en;let v=base.apply(this,arguments);if(en?.shadowWeb3360Round===g.round)v=Math.max(0,v-1);if(en?.lastWord3360UntilRound>=g.round)v=Math.max(0,v-2);if(lvl('Seraphine')>=15&&isPartyHero('Seraphine')&&!heroDefeated('Seraphine')){let ep=findE?.(en),sp=pos('Seraphine');if(ep&&ep.x===sp.x&&ep.y===sp.y&&!enemyBoss(en))v=Math.min(v,Number(effAttack(en)||v))}return v}}
  if(typeof window.enemyEndActivation322==='function'&&!String(window.enemyEndActivation322).includes('LV3360_ENEND')){let base=window.enemyEndActivation322;window.enemyEndActivation322=function(en,p,target){/* LV3360_ENEND */let r=base.apply(this,arguments);if(lvl('Veyra')>=16&&isPartyHero('Veyra')&&!heroDefeated('Veyra')&&enemyElite(en)&&!used('Veyra','lastWord')&&confirm(`Last Word: punish ${en.name} after its activation?`)){use('Veyra','lastWord');en.hp=Math.max(0,en.hp-3);en.lastWord3360UntilRound=g.round+1;en.lastWordArmor3360=2;logL(`Last Word: ${en.name} suffers 3 damage, -2 Attack and -2 Armor through its next activation.`)}root().currentEnemy3360=null;return r}}
- if(typeof window.effArmor==='function'&&!String(window.effArmor).includes('LV3360_EFFARM')){let base=window.effArmor;window.effArmor=function(en){/* LV3360_EFFARM */let v=base.apply(this,arguments);if(en?.lastWord3360UntilRound>=g.round)v-=2;if(lvl('Veyra')>=14){let c=(en?.conditions||[]).filter(x=>HARM.includes(typeof x==='string'?x:x.name)).length;if(c>=2)v-=1}let rq=hs('Rowan').buff.quarry;if(lvl('Rowan')>=14&&rq===en&&isPartyHero('Rowan')&&!heroDefeated('Rowan')){let rp=pos('Rowan'),ep=findE?.(en);if(ep&&graphDistance(rp.x,rp.y,ep.x,ep.y)<=1)v-=1}return Math.max(0,v)}}
- if(typeof window.runtimeHeroAttackEnemy==='function'&&!String(window.runtimeHeroAttackEnemy).includes('LV3360_RUNTIMEATK')){let base=window.runtimeHeroAttackEnemy;window.runtimeHeroAttackEnemy=function(h,c,q,bonus=0,ignore=0){/* LV3360_RUNTIMEATK */let x=hs(h),pre=q?.en?.hp||0;if(lvl('Cassian')>=14&&partyHeroes().filter(a=>heroHasCondition(a,'Inspired')).length>=3&&heroHasCondition(h,'Inspired'))bonus+=1;if(h==='Rowan'&&x.buff.trailblazer){bonus+=x.buff.trailblazer;x.buff.trailblazer=0}if(h==='Seraphine'&&x.buff.judgmentTarget===q.en){bonus+=Number(x.buff.judgmentBonus||0);x.buff.judgmentTarget=null;x.buff.judgmentBonus=0}if(h==='Kael'&&lvl(h)>=14&&!harmful(h).length&&/Basic/i.test(String(c?.name||'')))ignore+=1;if(h==='Malachar'&&lvl(h)>=13&&/Fire|Lightning/i.test(String([c?.traits,c?.keywords].join(' '))))ignore+=1;if(h==='Malachar'&&lvl(h)>=16&&x.buff.stormbornRound===g.round)bonus+=2;if(h==='Malachar'&&lvl(h)>=15&&x.buff.worldfire&&/Spell/i.test(String(c?.traits||'')))bonus+=3;if(h==='Lucien'&&lvl(h)>=16&&x.buff.untouchableRound===g.round&&q?.t&&livingEnemies(q.t).length===1)bonus+=4;if(h==='Lucien'&&lvl(h)>=13&&x.buff.webTarget===q.en){bonus+=1;x.buff.webTarget=null}if(h==='Garruk'&&lvl(h)>=13&&x.buff.bloodMomentum){bonus+=x.buff.bloodMomentum;x.buff.bloodMomentum=0}let r=base.call(this,h,c,q,bonus,ignore),dealt=Math.max(0,pre-(q?.en?.hp||0));if(h==='Malachar'&&lvl(h)>=13&&/Frost/i.test(String([c?.traits,c?.keywords,c?.name].join(' ')))&&dealt>0)q.en.movePenalty3360=1;if(h==='Malachar'&&lvl(h)>=14&&dealt>0){x.round.effectHits=x.round.effectHits||{};let ek=(c?.uid||c?.id||c?.name||'attack')+':'+g.round;x.round.effectHits[ek]=(x.round.effectHits[ek]||0)+1;if(x.round.effectHits[ek]===2&&onceRound(h,'chainReaction')){let pool=allEnemies().filter(z=>z.en!==q.en&&(z.t===q.t||graphDistance(q.x??0,q.y??0,z.x,z.y)<=1));let z=pool[0];if(z){z.en.hp=Math.max(0,z.en.hp-2);logL(`Chain Reaction: ${z.en.name} suffers 2 damage.`)}}}if(h==='Malachar'&&lvl(h)>=15&&x.buff.worldfire&&/Spell/i.test(String(c?.traits||''))){x.buff.worldfire=false;for(const z of livingEnemies(q.t).filter(e=>e!==q.en)){z.hp=Math.max(0,z.hp-Math.max(0,heroAttackDisplay(h)+3-enemyArmor(z)));logL(`Worldfire: ${z.name} is struck by the copied Location effect.`)}}if(h==='Lucien'&&lvl(h)>=13&&q?.t&&livingEnemies(q.t).length===1){let p=pos(h),pool=allEnemies().filter(z=>z.t!==q.t&&graphDistance(p.x,p.y,z.x,z.y)<=1&&livingEnemies(z.t).length===1);if(pool.length)x.buff.webTarget=pool[0].en}if(h==='Lucien'&&lvl(h)>=16&&x.buff.untouchableRound===g.round)freeMove(h,1,'Untouchable Legend');return r}}
+ installEnemyArmorHook();
+ if(typeof window.runtimeHeroAttackEnemy==='function'&&!heroAttackHooks.has(window.runtimeHeroAttackEnemy)){
+  const base=window.runtimeHeroAttackEnemy;
+  window.runtimeHeroAttackEnemy=function(h,c,q,bonus=0,ignore=0){
+   if(activeHeroAttacks.has(q))return base.call(this,h,c,q,bonus,ignore);
+   activeHeroAttacks.add(q);
+   try{
+    const x=hs(h),before=q?.en?.hp||0;
+    if(lvl('Cassian')>=14&&partyHeroes().filter(hero=>heroHasCondition(hero,'Inspired')).length>=3&&heroHasCondition(h,'Inspired'))bonus+=1;
+    if(h==='Rowan'&&x.buff.trailblazer){bonus+=x.buff.trailblazer;x.buff.trailblazer=0}
+    if(h==='Seraphine'&&x.buff.judgmentTarget===q.en){
+     bonus+=Number(x.buff.judgmentBonus||0);x.buff.judgmentTarget=null;x.buff.judgmentBonus=0;
+    }
+    if(h==='Kael'&&lvl(h)>=14&&!harmful(h).length&&/Basic/i.test(String(c?.name||'')))ignore+=1;
+    if(h==='Malachar'){
+     if(lvl(h)>=13&&/Fire|Lightning/i.test(String([c?.traits,c?.keywords].join(' '))))ignore+=1;
+     if(lvl(h)>=16&&x.buff.stormbornRound===g.round)bonus+=2;
+     if(lvl(h)>=15&&x.buff.worldfire&&/Spell/i.test(String(c?.traits||'')))bonus+=3;
+    }
+    if(h==='Lucien'&&lvl(h)>=16&&x.buff.untouchableRound===g.round&&q?.t&&livingEnemies(q.t).length===1)bonus+=4;
+    if(h==='Lucien'&&lvl(h)>=13&&x.buff.webTarget===q.en){bonus+=1;x.buff.webTarget=null}
+    if(h==='Garruk'&&lvl(h)>=13&&x.buff.bloodMomentum){bonus+=x.buff.bloodMomentum;x.buff.bloodMomentum=0}
+    const result=base.call(this,h,c,q,bonus,ignore),dealt=Math.max(0,before-(q?.en?.hp||0));
+    if(h==='Malachar'&&lvl(h)>=13&&/Frost/i.test(String([c?.traits,c?.keywords,c?.name].join(' ')))&&dealt>0)q.en.movePenalty3360=1;
+    if(h==='Malachar'&&lvl(h)>=14&&dealt>0){
+     const hits=x.round.effectHits??={},attackKey=(c?.uid||c?.id||c?.name||'attack')+':'+g.round;
+     hits[attackKey]=(hits[attackKey]||0)+1;
+     if(hits[attackKey]===2&&onceRound(h,'chainReaction')){
+      const other=allEnemies().find(target=>target.en!==q.en&&(target.t===q.t||graphDistance(q.x??0,q.y??0,target.x,target.y)<=1));
+      if(other){
+       other.en.hp=Math.max(0,other.en.hp-2);
+       logL('Chain Reaction: '+other.en.name+' suffers 2 damage.');
+      }
+     }
+    }
+    if(h==='Malachar'&&lvl(h)>=15&&x.buff.worldfire&&/Spell/i.test(String(c?.traits||''))){
+     x.buff.worldfire=false;
+     for(const other of livingEnemies(q.t).filter(enemy=>enemy!==q.en)){
+      other.hp=Math.max(0,other.hp-Math.max(0,heroAttackDisplay(h)+3-enemyArmor(other)));
+      logL('Worldfire: '+other.name+' is struck by the copied Location effect.');
+     }
+    }
+    if(h==='Lucien'&&lvl(h)>=13&&q?.t&&livingEnemies(q.t).length===1){
+     const position=pos(h),other=allEnemies().find(target=>target.t!==q.t&&graphDistance(position.x,position.y,target.x,target.y)<=1&&livingEnemies(target.t).length===1);
+     if(other)x.buff.webTarget=other.en;
+    }
+    if(h==='Lucien'&&lvl(h)>=16&&x.buff.untouchableRound===g.round)freeMove(h,1,'Untouchable Legend');
+    return result;
+   }finally{
+    activeHeroAttacks.delete(q);
+   }
+  };
+  heroAttackHooks.add(window.runtimeHeroAttackEnemy);
+ }
  if(typeof window.attack==='function'&&!String(window.attack).includes('LV3360_BASIC')){let base=window.attack;window.attack=function(){/* LV3360_BASIC */let h=controlledHero(),x=hs(h),beforeA=heroActionCount(h),beforePos=pos(h),blood=Number(x.buff.bloodMomentum||0),flow=Number(x.buff.flowingStorm||0),trail=Number(x.buff.trailblazer||0);let r=base.apply(this,arguments);let spent=heroActionCount(h)<beforeA;if(spent){if(h==='Garruk'&&blood)x.buff.bloodMomentum=0;if(h==='Kael'&&flow)x.buff.flowingStorm=0;if(h==='Rowan'&&trail)x.buff.trailblazer=0;if(h==='Garruk'&&lvl(h)>=16&&x.buff.titanUntilRound>=g.round){let q=chooseEnemy(h,'Titan Unbound — choose an additional target in Garruk\'s Location',0);if(q)directAttack(h,q,'Titan Unbound additional target')}if(h==='Lucien'&&lvl(h)>=16&&x.buff.untouchableRound===g.round)freeMove(h,1,'Untouchable Legend')}return r}}
  if(typeof window.recordKill32521==='function'&&!String(window.recordKill32521).includes('LV3360_KILL')){let base=window.recordKill32521;window.recordKill32521=function(h,en,label){/* LV3360_KILL */let q=findE?.(en),r=base.apply(this,arguments);if(q)onKill(h,q,label);return r}}
  if(typeof window.enemyStartActivation322==='function'&&!String(window.enemyStartActivation322).includes('LV3360_ENSTART')){let base=window.enemyStartActivation322;window.enemyStartActivation322=function(en,p){/* LV3360_ENSTART */if(lvl('Rowan')>=15&&hs('Rowan').buff.quarry===en&&!used('Rowan','apexHunter')&&confirm(`Apex Hunter: ${en.name} is activating. Move Rowan up to 2 connections toward it and make a free Basic Attack?`)){use('Rowan','apexHunter');freeMove('Rowan',2,'Apex Hunter');let q=findE?.(en);if(q)directAttack('Rowan',q,'Apex Hunter')}return base.apply(this,arguments)}}
@@ -170,6 +250,6 @@ function renderPieces(){document.querySelectorAll('.lvPiece3360').forEach(e=>e.r
 function roundStart(){let r=root();if(r.round===g.round)return;r.round=g.round;r.roundStart={};for(const h of partyHeroes()){r.roundStart[h]={...pos(h)};let x=hs(h);x.round={};x.turnStart=x.turnStart||{};x.turnStart[h]={...pos(h)};if(h==='Mira'&&lvl(h)>=14&&!x.buff.blueprint){let ch=prompt('Adaptive Blueprint — choose offense, defense, or support for this Quest.','offense')||'offense';x.buff.blueprint=/def/i.test(ch)?'defense':/sup/i.test(ch)?'support':'offense';logL('Adaptive Blueprint: '+x.buff.blueprint+'.')}if(h==='Seraphine'&&lvl(h)>=13){setTimeout(()=>{if(isPartyHero(h)&&!heroDefeated(h)&&g?.phase==='Hero Phase'&&hs(h).round.banner!==g.round){}},0)}if(h==='Asha'&&lvl(h)>=16&&x.buff.voiceRound===g.round)for(const k of totemKeys())triggerTotem(k,'Voice Beyond Veil — round start')}
 }
 function installRender(){if(typeof window.render==='function'&&!String(window.render).includes('LV3360_RENDER')){let base=window.render;window.render=function(){/* LV3360_RENDER */let r=base.apply(this,arguments);try{roundStart();renderPanel();renderPieces()}catch(e){console.warn('3360 level render',e)}return r}}}
-function install(){installPassives();installActionTracking();installRender();window.ascLevel3360={version:V,abilities:AB,meta:META,use:useAbility,state:()=>root(),level:lvl,status:abilityState,renderPanel};window.ASCENDANCE_LEVEL_RUNTIME_VERSION=V;try{roundStart();renderPanel()}catch(_){} }
+function install(){installPassives();installActionTracking();installRender();window.ascLevel3360={version:V,abilities:AB,meta:META,use:useAbility,state:()=>root(),level:lvl,status:abilityState,renderPanel,reconnectEnemyArmor:installEnemyArmorHook};window.ASCENDANCE_LEVEL_RUNTIME_VERSION=V;try{roundStart();renderPanel()}catch(_){} }
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',()=>setTimeout(install,40));else setTimeout(install,40);setTimeout(install,900);setTimeout(install,2200);
 })();
