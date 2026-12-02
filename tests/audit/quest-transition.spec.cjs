@@ -1797,6 +1797,242 @@ test('Quest transition: Q057 pays for the final Anchor beside a living E105 and 
  }finally{await connected.close()}
 });
 
+function prepareDeepheartOpening(){
+ const party=[...g.partyHeroes];
+ init('Q057',party);
+ const maelstrom={event:'WE019',quest:'Q055',day:1,outcome:'Completed'};
+ const chains={event:'WE019',quest:'Q057',day:2,outcome:'Completed'};
+ Object.assign(g.campaign,{instanceId32537:'deepheart-opening-native',masterworksDowntime1061:true,
+  masterworksDowntimeAuthority1061:'deepheart-opening-native',currentQuest:'Q057',activeEvent:'WE019',day:3,downtime:true,
+  questStatus:{Q055:'Completed',Q056:'Available',Q057:'Completed'},lastQuestOutcome:chains,history:[maelstrom,chains],
+  afterQuestExplore32920:{active:false,quest:'Q057'},afterQuestExploreDismissed32920:{Q057:true},
+  c5Doomtide:4,c5MaelstromRouteCharted:true,c5OuterChainsBroken:true});
+ g.campaign.c56Quest.resolved=true;
+ for(const anchor of Object.values(g.campaign.c56Quest.objectives))anchor.hp=0;
+ for(const tile of Object.values(g.tiles))tile.enemies=[];
+ g.partyQuestItems=['LT183'];
+ const key='deepheart-opening-native|WE019|Q057|2|Completed';
+ g.campaign.questRewardReceipts33622={[key]:{key,quest:'Q057',event:'WE019',day:2,instance:'deepheart-opening-native',questItems:['LT183']}};
+ for(const hero of party){g.xp[hero]=6500;g.levels[hero]=11;}
+ const equipment={Aldric:{Weapon:'EQ008',Armor:'EQ093',Shield:'EQ079',Offhand:null,Accessory:[]}};
+ if(party.includes('Lyra'))equipment.Lyra={...g.equipped.Lyra,Armor:'EQ094',Accessory:['EQ097']};
+ for(const [hero,slots] of Object.entries(equipment)){
+  g.equipped[hero]=slots;
+  g.inventory[hero]=Object.values(slots).flat().filter(id=>typeof id==='string')
+   .map(id=>({key:'equipment:'+id,kind:'equipment',id,qty:1}));
+ }
+ g.equipmentDecks.Epic=['EQ057','EQ066'];g.gold=37;g.round=10;g.phase='Hero Phase';
+}
+
+function inspectDeepheart(game=g){
+ const c=game.campaign,q=c.c56Quest,flags=q?.flags;
+ return {event:c.activeEvent,quest:c.currentQuest,status:c.questStatus.Q059,day:c.day,round:game.round,doomtide:c.c5Doomtide,
+  descent:q?.counters?.descent,routeNeed:flags?.q059RouteNeed,swift:c.c5SwiftDescent===true,
+  locations:Object.values(game.tiles).map(tile=>tile.id).sort(),pool:(game.pool||[]).map(tile=>tile.id).sort(),
+  reserved:Object.keys(flags?.gated||{}).sort(),deepheart:flags?.q059DeepheartReleased33627??null,
+  heart:flags?.q059LeviathanHeartReleased33627??null,
+  enemies:Object.values(game.tiles).flatMap(tile=>(tile.enemies||[]).filter(enemy=>enemy.hp>0)
+   .map(enemy=>({id:enemy.enemyId||enemy.workbookId,hp:enemy.hp,location:tile.id}))).sort((left,right)=>left.id.localeCompare(right.id)),
+  items:(game.partyQuestItems||[]).map(item=>typeof item==='string'?item:item.id),
+  history:(c.history||[]).filter(row=>row.quest==='Q059'),awards:Object.values(c.questRewardReceipts33622||{}).filter(row=>row.quest==='Q059'),
+  gold:game.gold,xp:Object.fromEntries(game.partyHeroes.map(hero=>[hero,game.xp[hero]]))};
+}
+
+async function advanceToDrownedTide(page){
+ await page.locator('#questTransition').getByRole('button',{name:'Advance to WE020',exact:true}).click();
+ await page.waitForFunction(()=>g.campaign.activeEvent==='WE020'&&g.campaign.downtime);
+}
+
+async function declineDeepheartVisit(page){
+ const visit=page.locator('#firstVisitDialog1061');
+ if(!await visit.isVisible())return false;
+ await visit.getByRole('button',{name:/Decline this feature|No eligible option/}).click();
+ await expect(visit).toBeHidden();
+ return true;
+}
+
+async function claimDeepheartTurn(page,hero){
+ await declineDeepheartVisit(page);
+ await claimBreakwaterTurn(page,hero);
+ await declineDeepheartVisit(page);
+}
+
+async function deepCoastExplore(page,ids,dir){
+ await declineDeepheartVisit(page);
+ await page.locator('#explore').click({timeout:5000});
+ await page.waitForFunction(ids=>ids.includes(pLoc?.id),ids,{timeout:10000});
+ const id=await page.evaluate(()=>pLoc.id);
+ await page.locator('#placements').getByRole('button',{name:new RegExp(`^Place ${dir} ·`)}).first().click();
+ await page.waitForFunction(id=>!pLoc&&Object.values(g.tiles).some(tile=>tile.id===id),id);
+ return id;
+}
+
+async function finishDeepheartRound(connected){
+ const [host,peer]=connected.pages;
+ const round=await host.evaluate(()=>g.round);
+ if(await host.evaluate(()=>heroActionCount('Aldric')>0))await host.locator('#pass32521').click();
+ await host.waitForFunction(()=>ascRoomTurn33618.state()?.passed?.Aldric===true);
+ await claimDeepheartTurn(peer,'Lyra');
+ await peer.locator('#pass32521').click();
+ await expect.poll(async()=>{
+  for(const page of connected.pages){
+   const decline=page.locator('#reactionOverlay #declineReaction');
+   if(await decline.isVisible())await decline.click();
+  }
+  return host.evaluate(round=>g.round>round&&g.phase==='Hero Phase',round);
+ },{timeout:15000}).toBe(true);
+ await claimDeepheartTurn(host,'Aldric');
+}
+
+test('Quest transition: Q059 room advances from Q057 and earns the Leviathan Heart route through actual gate combat',async({browser})=>{
+ test.setTimeout(110000);
+ const connected=await room(browser,2,{hostHero:'Aldric',fromDisk:true,orderedJoin:true,prepare:prepareDeepheartOpening});
+ const [host,peer]=connected.pages;
+ try{
+  const before=await canonical(host);
+  expect(before.campaign).toMatchObject({activeEvent:'WE019',currentQuest:'Q057',questStatus:{Q055:'Completed',Q057:'Completed'},downtime:true});
+  expect(before.partyQuestItems).toEqual(['LT183']);
+  await advanceToDrownedTide(host);
+  const advance=await host.evaluate(()=>questPackets.find(packet=>packet.type==='WORLD_EVENT_ADVANCE_ACK_33627')?.data.state.game);
+  expect(advance?.campaign).toMatchObject({activeEvent:'WE020',day:1,downtime:true});
+  await beginBeaconOrChains(host,'Q059');
+  await host.waitForFunction(()=>ascQuestTransition33626.result(),null,{timeout:15000});
+  const result=await host.evaluate(()=>ascQuestTransition33626.result());expect(result.accepted,result.reason).toBe(true);
+  const read=async()=>host.evaluate(inspectDeepheart,await canonical(host));
+  await expect.poll(read).toMatchObject({event:'WE020',quest:'Q059',status:'Available',descent:0,routeNeed:2,locations:['L194'],
+   pool:['L195','L196'],reserved:['L197','L198'],deepheart:null,heart:null,enemies:[],items:['LT183']});
+  await claimDeepheartTurn(host,'Aldric');
+  const first=await deepCoastExplore(host,['L195','L196'],'N');
+  const second=first==='L195'?'L196':'L195';
+  const release={round:1,routeIds:['L194',first],needed:2};
+  await expect.poll(read).toMatchObject({locations:['L194',first],pool:[second,'L197'],reserved:['L198'],deepheart:release,heart:null});
+  await deepCoastExplore(host,[second],'E');
+  await expect.poll(read).toMatchObject({locations:['L194','L195','L196'],pool:['L197'],deepheart:release,heart:null});
+  await finishDeepheartRound(connected);
+  await deepCoastExplore(host,['L197'],'S');
+  const initial=await canonical(host),gate=initial.tiles['0,1'];
+  expect(gate.id).toBe('L197');
+  expect(gate.enemies.map(enemy=>[enemy.enemyId,enemy.hp]).sort()).toEqual([['E103',22],['E104',19]]);
+  expect(initial.campaign.c56Quest.flags.gated.L198.id).toBe('L198');
+  const guardIds=gate.enemies.map(enemy=>enemy.enemyUid1074||enemy.roomEnemyId3301);
+  expect(guardIds.every(Boolean)).toBe(true);
+  await host.locator('#board .tile[data-key="0,1"] .tname').click();
+  await host.waitForFunction(()=>heroPos('Aldric').x===0&&heroPos('Aldric').y===1);
+  await declineDeepheartVisit(host);
+  host.removeAllListeners('dialog');
+  host.on('dialog',dialog=>{
+   if(dialog.type()==='prompt'&&/^Choose target:/i.test(dialog.message())){
+    const match=dialog.message().split('\n').map(line=>line.match(/^\s*(\d+)\.\s+(?:Tempest Herald|Chainwarden Golem)\b/)).find(Boolean);
+    if(match)return dialog.accept(match[1]);
+   }
+   return dialog.dismiss();
+  });
+  for(let attack=0;attack<10;attack++){
+   if(await host.evaluate(()=>g.campaign.questStatus.Q059==='Completed'||!g.tiles['0,1'].enemies.some(enemy=>enemy.hp>0)))break;
+   const before=await host.evaluate(()=>({hp:g.tiles['0,1'].enemies.reduce((sum,enemy)=>sum+Math.max(0,enemy.hp),0),actions:heroActionCount('Aldric')}));
+   if(before.actions===0)await finishDeepheartRound(connected);
+   await host.locator('#attack').click();
+   await host.waitForFunction(hp=>g.tiles['0,1'].enemies.reduce((sum,enemy)=>sum+Math.max(0,enemy.hp),0)<hp,before.hp,{timeout:10000});
+  }
+  await expect.poll(async()=>Object.values((await canonical(peer)).campaign.questRewardReceipts33622||{})
+   .filter(row=>row.quest==='Q059').length,{timeout:15000}).toBe(1);
+  const completed=await canonical(peer),observed=await peer.evaluate(inspectDeepheart,completed);
+  expect(observed).toMatchObject({status:'Completed',swift:true,pool:['L198'],reserved:[],heart:{deepheartTileKey:'0,1'},enemies:[],
+   items:['LT183'],gold:initial.gold+300,xp:{Aldric:6850,Lyra:6850},history:[{event:'WE020',quest:'Q059',day:1,outcome:'Completed'}],
+   awards:[{quest:'Q059',event:'WE020',day:1}]});
+  expect(completed.equipmentDecks.Epic).toEqual(['EQ066']);
+  expect(completed.inventory.Aldric.filter(item=>item.id==='EQ057')).toEqual([{key:'equipment:EQ057',kind:'equipment',id:'EQ057',qty:1}]);
+  const proof=completed.campaign.lastQuestOutcome.q059ShatteredDeep;
+  expect(proof).toMatchObject({tileKey:'0,1',swiftDescent:true});
+  expect([...proof.guardIds].sort()).toEqual([...guardIds].sort());
+  expect(proof.descent).toBeLessThanOrEqual(5);
+  expect(observed.awards[0].q059ShatteredDeep).toEqual(proof);
+  await rejoinBeaconOrChains(peer,connected.code,'Q059');
+  await expect.poll(()=>peer.evaluate(inspectDeepheart)).toEqual(observed);
+ }finally{await connected.close()}
+});
+
+test('Quest transition: Q058 solo chooses exactly three Ashenport sites and restores that choice from a save',async({page})=>{
+ await open(page);
+ await page.evaluate(source=>{init('Q001',['Aldric']);(0,eval)('('+source+')')();lobbyClose();render()},prepareDeepheartOpening.toString());
+ await advanceToDrownedTide(page);
+ await beginBeaconOrChains(page,'Q058');
+ const measure=()=>page.evaluate(()=>({quest:g.campaign.currentQuest,round:g.round,crisis:g.campaign.c56Quest.counters.crisis,
+  chosen:g.campaign.c56Quest.flags.q058ChosenSites,sites:Object.keys(g.campaign.c56Quest.objectives).sort(),
+  location:g.tiles['0,0'].id,actions:heroActionCount('Aldric')}));
+ const opened={quest:'Q058',round:1,crisis:0,chosen:null,sites:['L163#0','L164#0','L165#0','L166#0'],location:'L162',actions:3};
+ await expect.poll(measure).toEqual(opened);
+ const choices=page.locator('#questObjectiveStatus button[data-q058-omit-site]');
+ await expect(choices).toHaveCount(4);
+ await page.locator('#questObjectiveStatus button[data-q058-omit-site="L166"]').click();
+ const chosen={...opened,chosen:['L163','L164','L165']};
+ await expect.poll(measure).toEqual(chosen);
+ await expect(choices).toHaveCount(0);
+ const saved=await page.evaluate(()=>buildSaveFile('Ashenport — selected sites'));
+ await page.reload({waitUntil:'domcontentloaded'});
+ await page.waitForFunction(()=>window.ascQuestTransition33626?.ready());
+ await page.evaluate(payload=>{lobbyClose();applyLoadedSave(payload)},saved);
+ await expect.poll(measure).toEqual(chosen);
+ await expect(choices).toHaveCount(0);
+});
+
+test('Quest transition: Q058 one paid site rescue cannot prevent the real Crisis 7 failure',async({page})=>{
+ await open(page);
+ await page.evaluate(()=>{
+  init('Q058',['Aldric']);lobbyClose();
+  const c=g.campaign,q=c.c56Quest;
+  c.activeEvent='WE020';c.currentQuest='Q058';c.day=1;c.downtime=false;c.questStatus.Q058='Available';
+  c.questStatus.Q059='Available';c.history=[];delete c.lastQuestOutcome;delete c.c5SavedSites;
+  q.flags.q058ChosenSites=['L163','L164','L165'];
+  q.counters={crisis:6,savedSites:0};
+  const hall=g.pool.find(tile=>tile.id==='L163');
+  g.pool=g.pool.filter(tile=>tile.id!=='L163');
+  g.tiles['0,-1']={...hall,revealed:true,visited:true,enemies:[]};
+  q.flags.revealed.L163=true;
+  Object.assign(g.hero,{x:0,y:-1});
+  g.gold=37;g.xp.Aldric=6500;g.levels.Aldric=11;g.round=7;g.phase='Hero Phase';g.actions=3;render();
+ });
+ const site=page.locator('#questObjectiveStatus button[data-q058-site="L163#0"]');
+ await expect(site).toBeEnabled();
+ await expect(site).toHaveText(/1 Action/);
+ await site.click();
+ await expect.poll(()=>page.evaluate(()=>({actions:heroActionCount('Aldric'),hp:g.campaign.c56Quest.objectives['L163#0'].hp,
+  saved:g.campaign.c56Quest.counters.savedSites,status:g.campaign.questStatus.Q058}))).toEqual({actions:2,hp:0,saved:1,status:'Available'});
+ await page.locator('#pass32521').click();
+ const proof={round:7,beforeCrisis:6,crisis:7,wave:null,failure:true};
+ await expect.poll(()=>page.evaluate(()=>({status:g.campaign.questStatus.Q058,day:g.campaign.day,downtime:g.campaign.downtime,
+  last:g.campaign.lastQuestOutcome,gold:g.gold,xp:g.xp.Aldric,
+  awards:Object.values(g.campaign.questRewardReceipts33622||{}).filter(row=>row.quest==='Q058')}))).toMatchObject({status:'Available',day:2,downtime:true,
+  last:{quest:'Q058',outcome:'Failed',q058Crisis:proof},gold:37,xp:6500,awards:[]});
+ expect(await page.evaluate(()=>g.campaign.history.filter(row=>row.quest==='Q058'))).toMatchObject([{quest:'Q058',outcome:'Failed',q058Crisis:proof}]);
+});
+
+test('Quest transition: Q059 solo resumes alternating Descent and crushes a cleared route behind the Hero',async({page})=>{
+ await open(page);
+ await page.evaluate(()=>{
+  init('Q059',['Aldric']);lobbyClose();
+  const shelf=g.pool.find(tile=>tile.id==='L195');
+  g.pool=g.pool.filter(tile=>tile.id!=='L195');
+  g.tiles['0,-1']={...shelf,revealed:true,visited:true,enemies:[]};
+  g.campaign.c56Quest.flags.revealed.L195=true;
+  Object.assign(g.hero,{x:0,y:-1});render();
+ });
+ const measure=()=>page.evaluate(()=>({round:g.round,phase:g.phase,descent:g.campaign.c56Quest.counters.descent,
+  crushed:Object.values(g.tiles).filter(tile=>tile.c56Crushed&&tile.enemyCrushed1074).map(tile=>tile.id)}));
+ expect(await measure()).toEqual({round:1,phase:'Hero Phase',descent:0,crushed:[]});
+ for(const [round,descent,crushed] of [[2,1,[]],[3,1,[]],[4,2,['L194']],[5,2,['L194']]]){
+  await page.locator('#pass32521').click();
+  await expect.poll(measure).toEqual({round,phase:'Hero Phase',descent,crushed});
+  if(round!==2)continue;
+  const saved=await page.evaluate(()=>buildSaveFile('The Shattered Deep — first Descent tick'));
+  await page.reload({waitUntil:'domcontentloaded'});
+  await page.waitForFunction(()=>window.ascQuestTransition33626?.ready());
+  await page.evaluate(payload=>{lobbyClose();applyLoadedSave(payload)},saved);
+  await expect.poll(measure).toEqual({round,phase:'Hero Phase',descent,crushed});
+ }
+ await expect(page.locator('#questObjectiveStatus [data-q059-descent]')).toHaveText('Descent 2/8');
+});
+
 test('Quest transition: every solo Lost Hero returns at Level 1 on a clean next-Quest board',async({page},info)=>{
  await open(page);
  const results=await page.evaluate(()=>{

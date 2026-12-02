@@ -50,6 +50,10 @@ async function command(op,args={},h=controlledHero()){
  else if(op==='Q048_HEARTSEED_RECOVER_1074'){
   const t=remote()?ascRoomTurn33618.state():null;
   if(!G()||G().phase!=='Hero Phase'||h!==controlledHero()||!partyHeroes().includes(h)||heroDefeated(h)||!mpCanControl(h)||t?.resolving)return fail('A living controlled Hero must be available during Hero Phase to use the Heartseed Core.');
+ }else if(op==='Q058_CHOOSE_SITES_1074'){
+  const t=remote()?ascRoomTurn33618.state():null;
+  if(!t||t.resolving||t.passed?.[h]||h!==controlledHero()||heroDefeated(h)||!mpCanControl(h)||G()?.phase!=='Hero Phase'||
+     !window.ascEnemyWorld1074?.q058NeedsChoice(G()))return fail('The living solo Hero must choose the Sites before the city defense begins.');
  }else if(!canAct(h))return fail('Start your own living Hero’s turn before using this action.');
  if((pLoc||pSearch||pEnc)&&!['STANCE','REFRESH'].includes(op))return fail('Resolve the current prompt before taking another Action.');
  if(op==='COMMAND_BONE_SERVANT'&&(bonePending1059(h)||boundRoom()&&(!roomReady()||typeof mpSocket==='undefined'||mpSocket?.readyState!==1)))return fail('Resolve the pending effect or reconnect before commanding a Servant.');

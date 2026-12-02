@@ -854,6 +854,239 @@ test('Q057 adopts authenticated E105 phase defeat across the WE019 day limit wit
  assert.deepEqual(after,copy);
 });
 
+function ashenport(heroes=['Aldric','Lyra'],{sitesPending=false}={}){
+ const g=game('Q058',heroes);
+ g.activeHero='Aldric';
+ g.actions=3;
+ g.tiles={'0,0':{id:'L162',enemies:[]},'1,0':{id:'L163',enemies:[]},'0,1':{id:'L164',enemies:[]},
+  '-1,0':{id:'L165',enemies:[]},'0,-1':{id:'L166',enemies:[]}};
+ const solo=heroes.length===1,targets=solo?['0,-1','1,0']:['0,-1','-1,0','0,1'];
+ Object.assign(g.campaign,{activeEvent:'WE020',c5Doomtide:4,c56Quest:{id:'Q058',resolved:false,objectives:{},
+  flags:{q058ChosenSites:solo?null:['L163','L164','L165','L166']},counters:{crisis:6,savedSites:0}}});
+ enemyWorld.q058NormalizeSites(g);
+ if(solo){
+  const choice=enemyWorld.q058ChooseSites(g,'Aldric','L164',{turnHero:'Aldric'});
+  assert.deepEqual(choice.chosenSites,['L163','L165','L166']);
+  assert.equal(choice.cost,0);
+ }
+ for(const tileKey of sitesPending?targets.slice(0,-1):targets){
+  const [x,y]=tileKey.split(',').map(Number);
+  g.hero={x,y};
+  const result=enemyWorld.resolveQ058Site(g,'Aldric',{tileKey,siteId:g.tiles[tileKey].id+'#0'},{turnHero:'Aldric'});
+  assert.equal(result.error,undefined);
+  assert.equal(result.cost,1);
+ }
+ return g;
+}
+
+function completedAshenport(before,proof=enemyWorld.q058VictoryEvidence(before)){
+ const after=completed(before);
+ after.campaign.c56Quest.resolved=true;
+ after.campaign.lastQuestOutcome.q058Ashenport=structuredClone(proof);
+ after.campaign.c5SavedSites=structuredClone(proof?.savedSites||[]);
+ return after;
+}
+
+test('Q058 pays the exact defense rewards and carries only the selected Sites saved through paid Actions',()=>{
+ for(const [heroes,gold] of [[['Aldric'],150],[['Aldric','Lyra'],200],
+  [['Aldric','Lyra','Rowan'],250],[['Aldric','Lyra','Rowan','Seraphine'],300]]){
+  const before=ashenport(heroes),after=completedAshenport(before),solo=heroes.length===1;
+  const expected=solo?['L163','L166']:['L164','L165','L166'];
+  assert.deepEqual(after.campaign.c5SavedSites,expected);
+  assert.equal(before.actions,3-expected.length);
+  const result=rewards.awardTransition(before,after,{actor:'Aldric',turnHero:'Aldric'});
+  assert.equal(result.changed,true);
+  assert.equal(before.gold,gold);
+  assert.deepEqual(before.xp,Object.fromEntries(heroes.map(hero=>[hero,225])));
+  assert.equal(before.reputation,1);
+  assert.deepEqual(result.receipt.equipment,[]);
+  assert.deepEqual(result.receipt.q058Ashenport.savedSites,expected);
+  assert.equal(result.receipt.q058Ashenport.crisis,6);
+  assert.equal(after.campaign.c5Doomtide,4);
+  rewards.preserve(before,after);
+  const rejoined=JSON.parse(JSON.stringify(after)),snapshot=structuredClone(rejoined);
+  assert.deepEqual(rewards.awardTransition(rejoined,after),{duplicate:true,receipt:result.receipt});
+  assert.deepEqual(rejoined,snapshot);
+  const stale=ashenport(heroes,{sitesPending:true});
+  stale.campaign.c5SavedSites=['L163','L164','L165','L166'];
+  rewards.preserve(rejoined,stale);
+  assert.deepEqual(stale.campaign.c5SavedSites,expected);
+ }
+});
+
+test('Q058 rejects early, expired, hidden, and additional unearned Sites and preserves completed legacy aids',()=>{
+ const initial=ashenport(),proposal=completedAshenport(initial);
+ unchangedError(ashenport(undefined,{sitesPending:true}),proposal);
+ for(const invalid of [
+  before=>{before.campaign.c56Quest.counters.crisis=7},
+  before=>{before.tiles['0,-1'].revealed=false},
+  before=>{before.campaign.c56Quest.counters.savedSites=2},
+  (_before,after)=>{after.campaign.c5SavedSites=['L163','L164','L165','L166']},
+  (_before,after)=>{after.campaign.lastQuestOutcome.q058Ashenport.savedSites=['L163','L164','L165']},
+ ]){
+  const before=structuredClone(initial),after=structuredClone(proposal);
+  invalid(before,after);
+  unchangedError(before,after);
+ }
+ const old=ashenport();
+ old.campaign.questStatus.Q058='Completed';
+ old.campaign.c5SavedSites=['L163','L164','L165'];
+ assert.deepEqual(rewards.awardTransition(old,proposal),{ignored:true,legacyCompleted:true});
+ const next=game('Q059');
+ next.campaign.activeEvent='WE020';
+ rewards.preserve(old,next);
+ assert.deepEqual(next.campaign.c5SavedSites,['L163','L164','L165']);
+ assert.equal(next.campaign.questStatus.Q058,'Completed');
+});
+
+test('Q058 phase settlement adopts an already earned reward once and removes unrelated unearned finale aids',()=>{
+ const before=ashenport(),after=completedAshenport(before);
+ after.gold=200;
+ after.xp={Aldric:225,Lyra:225};
+ after.reputation=1;
+ after.campaign.c5SwiftDescent=true;
+ const incomplete=ashenport(undefined,{sitesPending:true});
+ assert.match(rewards.adoptPhaseResult(incomplete,structuredClone(after)).error,/Ashenport Sites/);
+ const result=rewards.adoptPhaseResult(before,after,{actor:'Lyra'});
+ assert.equal(result.adopted,true);
+ assert.deepEqual(result.receipt.q058Ashenport,enemyWorld.q058VictoryEvidence(before));
+ assert.deepEqual(after.campaign.c5SavedSites,['L164','L165','L166']);
+ assert.equal(after.campaign.c5SwiftDescent,undefined);
+ assert.equal(after.gold,200);
+ assert.deepEqual(after.xp,{Aldric:225,Lyra:225});
+ assert.equal(after.reputation,1);
+ const copy=structuredClone(after);
+ assert.deepEqual(rewards.adoptPhaseResult(after,copy,{actor:'Lyra'}),{duplicate:true,receipt:result.receipt});
+ assert.deepEqual(after,copy);
+});
+
+function shatteredDeep(heroes=['Aldric','Lyra'],{revealDescent=3}={}){
+ const g=game('Q059',heroes);
+ g.round=5;
+ g.hero={x:3,y:0};
+ g.equipmentDecks.Epic=['EQ006','EQ007'];
+ g.tiles={'0,0':{id:'L194',enemies:[]},'1,0':{id:'L195',enemies:[]},
+  '2,0':{id:'L196',enemies:[]},'3,0':{id:'L197',enemies:[]}};
+ Object.assign(g.campaign,{activeEvent:'WE020',c5Doomtide:4,c56Quest:{id:'Q059',resolved:false,
+  flags:{revealed:{L194:true,L195:true,L196:true}},counters:{descent:revealDescent}}});
+ const revealed=enemyWorld.q059RevealDeepheart(g,'3,0');
+ assert.equal(revealed.changed,true);
+ assert.deepEqual(revealed.enemyIds,['E104','E103',...(heroes.length>=3?['E102']:[]),...(heroes.length>=4?['E103']:[])]);
+ return g;
+}
+
+function defeatDeepheartGuard(g,id){
+ const entry=enemyWorld.find(g,id);
+ assert.ok(entry.en.hp>0);
+ const result=enemyWorld.damageEnemy(g,entry.en,entry.en.hp,{attackerKind:'status',damageType:'Fire'});
+ assert.equal(result.defeated,true);
+ entry.t.enemies=entry.t.enemies.filter(enemy=>enemy!==entry.en);
+}
+
+function completedShatteredDeep(before,proof=enemyWorld.q059VictoryEvidence(before)){
+ const after=completed(before),c=after.campaign;
+ c.c56Quest.resolved=true;
+ c.lastQuestOutcome.q059ShatteredDeep=structuredClone(proof);
+ if(proof?.swiftDescent)c.c5SwiftDescent=true;
+ return after;
+}
+
+test('Q059 pays the scaled rewards once and records Swift Descent only from the actual Deepheart clear',()=>{
+ for(const [heroes,gold,draws] of [[['Aldric'],225,1],[['Aldric','Lyra'],300,1],
+  [['Aldric','Lyra','Rowan'],375,2],[['Aldric','Lyra','Rowan','Seraphine'],450,2]]){
+  const before=shatteredDeep(heroes);
+  const guardIds=before.campaign.c56Quest.flags.q059Deepheart.guardIds;
+  const moved=enemyWorld.find(before,guardIds.at(-1));
+  moved.t.enemies=moved.t.enemies.filter(enemy=>enemy!==moved.en);
+  before.tiles['2,0'].enemies.push(moved.en);
+  before.campaign.c56Quest.counters.descent=5;
+  guardIds.slice(0,-1).forEach(id=>defeatDeepheartGuard(before,id));
+  assert.deepEqual(before.tiles['3,0'].enemies,[]);
+  assert.equal(enemyWorld.q059VictoryEvidence(before),null);
+  defeatDeepheartGuard(before,guardIds.at(-1));
+  before.campaign.c56Quest.counters.descent=6;
+  const proof=enemyWorld.q059VictoryEvidence(before),after=completedShatteredDeep(before,proof);
+  assert.deepEqual(proof,{tileKey:'3,0',descent:5,round:5,guardIds,swiftDescent:true});
+  const result=rewards.awardTransition(before,after,{actor:'Aldric',turnHero:'Aldric'});
+  assert.equal(result.changed,true);
+  assert.equal(before.gold,gold);
+  assert.deepEqual(before.xp,Object.fromEntries(heroes.map(hero=>[hero,350])));
+  assert.deepEqual(result.receipt.equipment.map(item=>item.id),['EQ006','EQ007'].slice(0,draws));
+  assert.deepEqual(before.equipmentDecks.Epic,['EQ006','EQ007'].slice(draws));
+  assert.equal(after.campaign.c5Doomtide,4);
+  assert.deepEqual(result.receipt.q059ShatteredDeep,proof);
+  rewards.preserve(before,after);
+  const rejoined=JSON.parse(JSON.stringify(after)),snapshot=structuredClone(rejoined);
+  assert.deepEqual(rewards.awardTransition(rejoined,after),{duplicate:true,receipt:result.receipt});
+  assert.deepEqual(rejoined,snapshot);
+  const stale=shatteredDeep(heroes);
+  rewards.preserve(rejoined,stale);
+  assert.equal(stale.campaign.c5SwiftDescent,true);
+  assert.equal(stale.campaign.questStatus.Q059,'Completed');
+ }
+});
+
+test('Q059 only settles on the actual revealed gate and never backdates a late clear for Swift Descent',()=>{
+ const before=shatteredDeep(undefined,{revealDescent:7});
+ const ids=before.campaign.c56Quest.flags.q059Deepheart.guardIds;
+ before.campaign.c56Quest.counters.descent=8;
+ ids.forEach(id=>defeatDeepheartGuard(before,id));
+ const after=completedShatteredDeep(before),proof=after.campaign.lastQuestOutcome.q059ShatteredDeep;
+ assert.equal(proof.descent,8);
+ assert.equal(proof.swiftDescent,false);
+ for(const invalid of [
+  g=>{g.hero={x:2,y:0}},
+  g=>{g.tiles['3,0'].revealed=false},
+  g=>{delete g.campaign.c56Quest.flags.q059GateClear},
+  g=>{g.campaign.c56Quest.flags.q059DefeatedGuards.pop()},
+  (_g,p)=>{Object.assign(p.campaign.lastQuestOutcome.q059ShatteredDeep,{descent:5,swiftDescent:true});p.campaign.c5SwiftDescent=true},
+  (_g,p)=>{p.campaign.c5SwiftDescent=true},
+ ]){
+  const g=structuredClone(before),p=structuredClone(after);
+  invalid(g,p);
+  unchangedError(g,p);
+ }
+ assert.equal(rewards.awardTransition(before,after).changed,true);
+ after.campaign.c5SwiftDescent=true;
+ rewards.preserve(before,after);
+ assert.equal(after.campaign.c5SwiftDescent,undefined);
+});
+
+test('Q059 adopts a genuine closing Enemy Phase defeat without paying its resources again',()=>{
+ const before=shatteredDeep();
+ before.campaign.questStatus.Q058='Completed';
+ before.campaign.c5SavedSites=['L163','L164','L166'];
+ before.campaign.c56Quest.counters.descent=5;
+ const ids=before.campaign.c56Quest.flags.q059Deepheart.guardIds;
+ defeatDeepheartGuard(before,ids[0]);
+ const worker=structuredClone(before);
+ worker.phase='Enemy Phase';
+ defeatDeepheartGuard(worker,ids[1]);
+ const after=completedShatteredDeep(worker);
+ after.phase='Hero Phase';
+ after.round++;
+ after.gold=300;
+ after.xp={Aldric:350,Lyra:350};
+ after.equipmentDecks.Epic=['EQ007'];
+ after.inventory.Aldric=[{id:'EQ006',kind:'equipment',key:'equipment:EQ006',qty:1}];
+ after.campaign.c5SavedSites=['L163','L164','L165','L166'];
+ const forged=structuredClone(after);
+ forged.campaign.lastQuestOutcome.q059ShatteredDeep.guardIds[1]='different-guard';
+ assert.match(rewards.adoptPhaseResult(before,forged,{actor:'Aldric'}).error,/Deepheart Gate/);
+ assert.match(rewards.awardTransition(before,after,{actor:'Aldric'}).error,/Deepheart Gate/);
+ const result=rewards.adoptPhaseResult(before,after,{actor:'Aldric'});
+ assert.equal(result.adopted,true);
+ assert.deepEqual(result.receipt.q059ShatteredDeep,after.campaign.lastQuestOutcome.q059ShatteredDeep);
+ assert.equal(after.campaign.c5SwiftDescent,true);
+ assert.deepEqual(after.campaign.c5SavedSites,['L163','L164','L166']);
+ assert.equal(after.gold,300);
+ assert.deepEqual(after.xp,{Aldric:350,Lyra:350});
+ assert.deepEqual(after.equipmentDecks.Epic,['EQ007']);
+ const copy=structuredClone(after);
+ assert.deepEqual(rewards.adoptPhaseResult(after,copy),{duplicate:true,receipt:result.receipt});
+ assert.deepEqual(after,copy);
+});
+
 test('Canonical phase rewards use the post-resolution survivors for XP and Equipment recipients',()=>{
  const before=game(),resolved=completed(before);resolved.hp=0;
  const result=rewards.awardTransition(before,resolved,{phaseResult:true,survivorGame:resolved});

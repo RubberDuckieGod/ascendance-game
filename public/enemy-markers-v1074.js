@@ -17,9 +17,9 @@
  if(node)module.exports=api;else root.ascEnemyMarkers1074=api;
 })(globalThis,function(S){
 'use strict';
-const native={Flood:'c56Flood',Gale:'c56Gale',Mirage:'c56Mirage'};
+const native={Flood:'c56Flood',Gale:'c56Gale',Mirage:'c56Mirage',Crushed:'c56Crushed'};
 const num=(v,d=0)=>Number.isFinite(Number(v))?Number(v):d;
-function kind(piece){const k=String(piece?.kind||'').toLowerCase().replace(/[^a-z]/g,'');return {cavein:'CaveIn',fracture:'Fracture',flood:'Flood',gale:'Gale',mirage:'Mirage',shard:'Shard',shardhazard:'Shard'}[k]||null}
+function kind(piece){const k=String(piece?.kind||'').toLowerCase().replace(/[^a-z]/g,'');return {cavein:'CaveIn',fracture:'Fracture',flood:'Flood',gale:'Gale',mirage:'Mirage',crushed:'Crushed',crushedroute:'Crushed',shard:'Shard',shardhazard:'Shard'}[k]||null}
 function key(value,g){if(typeof value==='string')return value;if(value?.key!=null)return String(value.key);if(Number.isFinite(Number(value?.x))&&Number.isFinite(Number(value?.y)))return Number(value.x)+','+Number(value.y);return Object.entries(g?.tiles||{}).find(([,t])=>t===value)?.[0]||null}
 function heroId(h){return typeof h==='string'?h:String(h?.id||h?.heroId||h?.name||'')}
 function heroKey(g,h){return key(typeof h==='object'&&h.key!=null?h:S?.position?.(g,heroId(h)),g)}
@@ -56,6 +56,10 @@ function movementCost(g,h,from,to,pieces=[]){const f=key(from,g),t=key(to,g),rea
   if(direction==='leave'&&at(pieces,k,'Gale').length)add('Gale',k,direction,1,'Quests!J56');
   if(direction==='enter'&&at(pieces,k,'Mirage').length&&!miragePaid(g,h,k))add('Mirage',k,direction,1,'World Events!D23');
  }
+ if(g.campaign?.currentQuest==='Q059'){
+  if(at(pieces,t,'Crushed').some(p=>p.sourceId==='Q059'))add('Crushed',t,'enter',1,'Quests!J60');
+  else if(at(pieces,f,'Crushed').some(p=>p.sourceId==='Q059'))add('Crushed',f,'leave',1,'Quests!J60');
+ }
  return {cost:reasons.reduce((n,r)=>n+r.amount,0),reasons};
 }
 function entry(g,h,from,to,pieces=[],options={}){const f=key(from,g),t=key(to,g),effects=[];if(!f||!t||f===t||!g?.tiles?.[t])return effects;
@@ -69,8 +73,9 @@ function removalOptions(g,h,pieces=[]){const here=heroKey(g,h),tile=g?.tiles?.[h
  if(type==='Flood'){cost=1;allowed=!enemies;source='World Events!D19'}
  if(type==='Mirage'){cost=1;source='World Events!D23'}
  if(type==='Fracture'){cost=1;source='World Events!D11'}
+ if(type==='Crushed'&&p.sourceId==='Q059'&&g.campaign?.currentQuest==='Q059'){cost=1;allowed=!enemies;source='Quests!J60'}
  if(type==='CaveIn'){const rule=caveRule(g,tile);cost=rule.clear;source=rule.source}
- if(cost!=null)out.push({pieceId:p.id,cost,label:(type==='Mirage'?'Dispel ':'Clear ')+(type==='CaveIn'?'Cave-In':type)+' — '+cost+' Action',allowed,source,...(!allowed?{reason:'An Enemy is present.'}:{})});
+ if(cost!=null)out.push({pieceId:p.id,cost,label:(type==='Mirage'?'Dispel ':'Clear ')+(type==='CaveIn'?'Cave-In':type==='Crushed'?'Crushed Route':type)+' — '+cost+' Action',allowed,source,...(!allowed?{reason:'An Enemy is present.'}:{})});
  }return out;
 }
 return {version:'10.74',kind,placed,removed,reconcile,movementCost,entry,removalOptions};
