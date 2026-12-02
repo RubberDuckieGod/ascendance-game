@@ -1491,6 +1491,46 @@ test('Quest transition: Q055 solo advances Storm on alternating Enemy Phases and
   markedKey:null,chainworksRevealed:false,failure:false});
 });
 
+test('Quest transition: Q055 records a two-client party wipe once before the final Storm tick',async({browser})=>{
+ const connected=await room(browser,2,{fromDisk:true,orderedJoin:true,hostHero:'Aldric',restoreRound:8,prepare:()=>{
+  init('Q055',['Aldric','Lyra']);lobbyClose();
+  const prior={event:'WE018',quest:'Q054',day:1,outcome:'Completed'};
+  Object.assign(g.campaign,{instanceId32537:'maelstrom-wipe-native',masterworksDowntime1061:true,
+   masterworksDowntimeAuthority1061:'maelstrom-wipe-native',currentQuest:'Q055',activeEvent:'WE019',day:2,downtime:false,
+   questStatus:{Q054:'Completed',Q055:'Available'},history:[prior],lastQuestOutcome:prior,c5Doomtide:2});
+  const routeTile=(id,edges)=>({...structuredClone(id==='L179'?g.tiles['0,0']:g.pool.find(tile=>tile.id===id)),
+   edges,revealed:true,visited:true,firstVisitUsed:true,firstVisitTriggered:true,revealResolved:true,enc:false,enemies:[]});
+  g.tiles={'0,0':routeTile('L179',{N:true}),'0,-1':routeTile('L185',{N:true,S:true}),'0,-2':routeTile('L186',{S:true})};
+  g.pool=g.pool.filter(tile=>!['L185','L186'].includes(tile.id));
+  g.campaign.c56Quest.counters.storm=7;g.campaign.c56Quest.flags.revealed={L179:true,L185:true,L186:true};
+  g.round=8;g.phase='Hero Phase';g.activeHero='Aldric';g.hero={x:0,y:-2};
+  Object.assign(g.lyra,{x:0,y:0,hp:1,actions:0});g.hp=1;g.actions=0;g.heroHand=[];g.lyraHand=[];
+  g.tiles['0,-1'].enemies=['E101','E102','E104','E101','E102','E104'].map(id=>encounterEnemy320(id));
+ }});
+ const [host,peer]=connected.pages;
+ const outcome=(game=g)=>({round:game.round,hp:[game.hp,game.lyra.hp],day:game.campaign.day,downtime:game.campaign.downtime,
+  failed:game.campaign.history.filter(row=>row.quest==='Q055'&&row.outcome==='Failed')});
+ try{
+  for(const [index,page] of connected.pages.entries()){
+   const hero=connected.heroes[index];
+   await page.evaluate(hero=>{if(ascRoomTurn33618.state()?.turnHero!==hero)ascRoomTurn33618.claim()},hero);
+   await page.waitForFunction(hero=>ascRoomTurn33618.state()?.turnHero===hero,hero);
+   await page.locator('#pass32521').click();
+  }
+  await expect.poll(async()=>{
+   for(const page of connected.pages){const decline=page.locator('#reactionOverlay:not(.hidden) #declineReaction');if(await decline.isVisible())await decline.click()}
+   return host.evaluate(()=>g.round);
+  },{timeout:12000}).toBe(1);
+  const saved=await canonical(host),actual=outcome(saved);
+  expect(actual).toMatchObject({round:1,hp:[0,0],day:3,downtime:true,failed:[{quest:'Q055',event:'WE019',outcome:'Failed',day:2}]});
+  expect(actual.failed[0].q055Storm).toBeUndefined();
+  expect(saved.campaign.heroFates).toMatchObject({Aldric:{status:'Lost',day:2},Lyra:{status:'Lost',day:2}});
+  for(const page of connected.pages)await expect.poll(()=>page.evaluate(outcome)).toEqual(actual);
+  await rejoinMaelstrom(peer,connected.code);
+  await expect.poll(()=>peer.evaluate(outcome)).toEqual(actual);
+ }finally{await connected.close()}
+});
+
 test('Quest transition: every solo Lost Hero returns at Level 1 on a clean next-Quest board',async({page},info)=>{
  await open(page);
  const results=await page.evaluate(()=>{
