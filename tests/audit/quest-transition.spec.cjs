@@ -1249,12 +1249,74 @@ async function rejoinMaelstrom(page,code,hero='Lyra'){
  await page.waitForFunction(()=>mpJoinReady&&document.body.dataset.ascAdventureActive==='1'&&g.campaign.currentQuest==='Q055');
 }
 
-test('Quest transition: Q055 solo advances completed Cathedral Below to WE019 and begins at Stormwatch Isle',async({page})=>{
+test('Quest transition: Q055 solo advances completed Cathedral Below, plays the full route and earns victory once',async({page})=>{
  await open(page);
- await page.evaluate(source=>{init('Q001',['Rowan']);(0,eval)('('+source+')')();lobbyClose();render()},prepareMaelstromOpening.toString());
+ page.removeAllListeners('dialog');
+ page.on('dialog',dialog=>{
+  if(dialog.type()==='prompt'&&/^Choose target:/i.test(dialog.message())){
+   const chosen=dialog.message().split('\n').map(line=>line.match(/^\s*(\d+)\.\s+(?:Tempest Herald|Kraken Spawn)\b/)).find(Boolean);
+   if(chosen)return dialog.accept(chosen[1]);
+  }
+  return dialog.dismiss();
+ });
+ await page.evaluate(source=>{
+  init('Q001',['Aldric']);(0,eval)('('+source+')')();lobbyClose();
+  const equipment={Weapon:'EQ008',Armor:'EQ093',Shield:'EQ079',Offhand:null,Accessory:[]};
+  g.equipped.Aldric=equipment;
+  g.inventory.Aldric=Object.values(equipment).filter(id=>typeof id==='string').map(id=>({key:'equipment:'+id,kind:'equipment',id,qty:1}));
+  render();
+ },prepareMaelstromOpening.toString());
  await advanceToMaelstrom(page);
  await beginMaelstrom(page);
- await expect.poll(()=>page.evaluate(inspectMaelstrom)).toMatchObject({...MAELSTROM_OPENING,xp:{Rowan:6500}});
+ await expect.poll(()=>page.evaluate(inspectMaelstrom)).toMatchObject({...MAELSTROM_OPENING,xp:{Aldric:6500}});
+ await page.evaluate(()=>{
+  g.pool=['L185','L186','L187','L180'].map(id=>g.pool.find(tile=>tile.id===id));
+  g.encDeck=[{...g.encDeck.find(card=>card.id==='EN080'),fixedSeverity:1}];g.encDiscard=[];
+  render();
+ });
+ const endRound=async round=>{
+  await page.locator('#pass32521').click();
+  await page.waitForFunction(round=>g.round===round&&g.phase==='Hero Phase',round);
+ };
+ const moveTo=async tileKey=>{
+  await page.locator(`#board .tile[data-key="${tileKey}"] .tname`).click();
+  await page.waitForFunction(tileKey=>{const p=heroPos('Aldric');return key(p.x,p.y)===tileKey},tileKey);
+  await settleMaelstromArrival(page);
+ };
+ await exploreMaelstrom(page,'L185','N');
+ await exploreMaelstrom(page,'L186','W');
+ await endRound(2);
+ await moveTo('-1,0');
+ await exploreMaelstrom(page,'L187','N');
+ await expect.poll(()=>page.evaluate(inspectMaelstrom)).toMatchObject({pool:['L180','L189'],
+  release:{round:2,routeIds:['L185','L186','L187']}});
+ await endRound(3);
+ await exploreMaelstrom(page,'L189','S');
+ await expect.poll(()=>page.evaluate(inspectMaelstrom)).toMatchObject({enemies:[{id:'E102',hp:18,location:'L189'},{id:'E104',hp:19,location:'L189'}],storm:1});
+ await moveTo('-1,1');
+ const before=await page.evaluate(()=>({guards:g.campaign.c56Quest.flags.q055Guards,rep:g.campaign.factionReputation3342?.tidewardens||0}));
+ const decline=page.locator('#reactionOverlay #declineReaction');
+ const attack=page.locator('#attack');
+ for(let attempt=0;attempt<10;attempt++){
+  if(await page.evaluate(()=>questStatus('Q055')==='Completed'))break;
+  await settleMaelstromArrival(page);
+  await attack.click();
+  await expect.poll(async()=>{
+   if(await decline.isVisible())await decline.click();
+   return page.evaluate(()=>questStatus('Q055')==='Completed'||g.phase==='Hero Phase'&&g.actions>0);
+  },{timeout:10000}).toBe(true);
+ }
+ const completed=await page.evaluate(inspectMaelstrom);
+ expect(completed).toMatchObject({status:'Completed',resolved:true,doomtide:1,gold:227,xp:{Aldric:6800},enemies:[],
+  history:[{quest:'Q055',event:'WE019',outcome:'Completed',day:1}]});
+ expect(await page.evaluate(()=>({won:g.campaign.c5MaelstromRouteCharted,rep:g.campaign.factionReputation3342.tidewardens,
+  proof:g.campaign.lastQuestOutcome.q055Maelstrom}))).toMatchObject({won:true,rep:before.rep+1,
+  proof:{tileKey:'-1,1',hero:'Aldric',revealStorm:1,guards:before.guards,reductionEligible:true}});
+ const saved=await page.evaluate(()=>buildSaveFile('Into the Maelstrom — completed'));
+ await page.reload({waitUntil:'domcontentloaded'});
+ await page.waitForFunction(()=>window.ascQuestTransition33626?.ready());
+ await page.evaluate(payload=>{lobbyClose();applyLoadedSave(payload)},saved);
+ await expect.poll(()=>page.evaluate(inspectMaelstrom)).toEqual(completed);
 });
 
 test('Quest transition: Q055 two-client room advances the completed Cathedral and commits the new Quest opening',async({browser})=>{
