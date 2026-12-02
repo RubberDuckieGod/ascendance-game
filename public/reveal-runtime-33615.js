@@ -91,7 +91,19 @@ function inspectPoolOne(label){if(!(g.pool||[]).length){log(`${label}: no unreve
 function reorderTop(list,n,label,onChanged){if(!list?.length){log(`${label}: deck is empty.`);return}const a=list.slice(0,Math.min(n,list.length));if(a.length<2){alert(`${label}: ${a[0]?.name||'No card'}`);return}const raw=prompt(`${label}\n${a.map((c,i)=>`${i+1}. ${c.id?c.id+' — ':''}${c.name}`).join('\n')}\n\nEnter the new order (example: 2,1). Cancel keeps the current order.`);if(raw===null||!raw.trim())return;const ix=raw.split(',').map(x=>Number.parseInt(x.trim(),10)-1);if(ix.length!==a.length||new Set(ix).size!==a.length||ix.some(i=>i<0||i>=a.length)){log(`${label}: invalid order; deck was not changed.`);return}list.splice(0,a.length,...ix.map(i=>a[i]));log(`${label}: top ${a.length} cards reordered.`);onChanged?.()}
 function inspectEncOne(label){if(!(g.encDeck||[]).length){log(`${label}: Encounter Deck is empty.`);return}const c=g.encDeck[0];if(confirm(`${label}\nTop Encounter: ${c.name}.\n\nPut it on the bottom?`)){g.encDeck.push(g.encDeck.shift());log(`${label}: ${c.name} moved to the bottom of the Encounter Deck.`);syncEncounter()}else log(`${label}: ${c.name} remains on top of the Encounter Deck.`)}
 function connectedDestinations(h){const p=heroPosFull(h),from=g.tiles?.[key(p.x,p.y)];if(!from)return[];const dirs=[['N',0,-1,'S'],['E',1,0,'W'],['S',0,1,'N'],['W',-1,0,'E']];return dirs.map(([d,dx,dy,op])=>{const x=p.x+dx,y=p.y+dy,t=g.tiles?.[key(x,y)];return t&&from.edges?.[d]&&t.edges?.[op]?{x,y,t}:null}).filter(Boolean)}
-function freeMove(h,label){const ds=connectedDestinations(h);if(!ds.length){log(`${label}: ${heroDisplayName(h)} has no connected revealed Location to Move to.`);return false}if(!confirm(`${label}: ${heroDisplayName(h)} may immediately Move 1 Location without spending an Action. Move now?`)){log(`${label}: free Move declined.`);return false}let d=ds[0];if(ds.length>1){const raw=prompt(`${label}: choose destination\n${ds.map((q,i)=>`${i+1}. ${q.t.name}`).join('\n')}`);if(raw===null)return false;d=ds[Number.parseInt(raw,10)-1];if(!d)return false}enterHeroLocation(h,d.x,d.y,label);log(`${label}: ${heroDisplayName(h)} moves to ${d.t.name} without spending an Action.`);return true}
+function freeMove(h,label){
+ if(globalThis.heroMayMoveFree33621?.(h)===false)return false;
+ const ds=connectedDestinations(h);
+ if(!ds.length){log(`${label}: ${heroDisplayName(h)} has no connected revealed Location to Move to.`);return false}
+ if(!confirm(`${label}: ${heroDisplayName(h)} may immediately Move 1 Location without spending an Action. Move now?`)){log(`${label}: free Move declined.`);return false}
+ let d=ds[0];
+ if(ds.length>1){const raw=prompt(`${label}: choose destination\n${ds.map((q,i)=>`${i+1}. ${q.t.name}`).join('\n')}`);if(raw===null)return false;d=ds[Number.parseInt(raw,10)-1];if(!d)return false}
+ enterHeroLocation(h,d.x,d.y,label,{freeMoveAction:true});
+ const after=heroPosFull(h);
+ if(after.x!==d.x||after.y!==d.y)return false;
+ log(`${label}: ${heroDisplayName(h)} moves to ${d.t.name} without spending an Action.`);
+ return true;
+}
 function startRevealSearch(h,x,y,label,discardAfter=false,consumeSearch=false){
   if(discardAfter)state().searchFollowup={hero:h,discard:true,label};
   const opts={source:label,consumeSearch};
