@@ -22,6 +22,10 @@ function normalizeViewDefaults(expected,out){
   if((!own(a,k)||same(a[k],value))&&(!own(b,k)||same(b[k],value)))copyField(b,a,k);
  };
  for(const k of ['partyLore1058','partyEvidence1058','partySupplies33615'])equivalentDefault(expected,out,k,0);
+ // Scout's Kit publishes the authoritative Location discard list even when
+ // empty. An older room may omit that field. Only the empty representation
+ // is equivalent; additions, removals and reordering still fail validation.
+ equivalentDefault(expected,out,'explorationDiscard3304',[]);
  // The browser's RESOURCE_STATE projection also initializes these values.
  // A nonempty spent receipt, nonzero setup expenditure, or different Quest
  // epoch is not a representation difference and must still be rejected.
