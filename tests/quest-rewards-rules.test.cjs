@@ -612,6 +612,248 @@ test('Q055 authenticates phase clear proof and does not pay the worker reward a 
  assert.deepEqual(after,copy);
 });
 
+function beacon(heroes=['Aldric','Lyra'],{lastSegmentPending=false}={}){
+ const g=game('Q056',heroes);
+ g.activeHero='Aldric';
+ g.actions=3;
+ g.hero={x:0,y:0};
+ g.tiles={'0,0':{id:'L187',enemies:[]},'0,-1':{id:'L188',enemies:[]}};
+ const segments=enemyWorld.q056SegmentIds(g);
+ const objectives=Object.fromEntries(segments.map(id=>[id,{loc:id.split('#')[0],max:1,hp:1,kind:'Lens Segment'}]));
+ Object.assign(g.campaign,{activeEvent:'WE019',c5Doomtide:4,c56Quest:{id:'Q056',resolved:false,objectives,counters:{segmentsRestored:0}}});
+ for(const segmentId of lastSegmentPending?segments.slice(0,-1):segments){
+  const atVault=segmentId==='L188#0',tileKey=atVault?'0,-1':'0,0';
+  g.hero={x:0,y:atVault?-1:0};
+  const result=enemyWorld.resolveQ056Segment(g,'Aldric',{tileKey,segmentId},{turnHero:'Aldric'});
+  assert.equal(result.error,undefined);
+  assert.equal(result.cost,1);
+ }
+ return g;
+}
+
+function finishedStormCoast(before,proof){
+ const after=completed(before),c=after.campaign,isBeacon=c.currentQuest==='Q056';
+ c.c56Quest.resolved=true;
+ c[isBeacon?'c5BeaconRestored':'c5OuterChainsBroken']=true;
+ c.lastQuestOutcome[isBeacon?'q056Beacon':'q057LeviathanChains']=structuredClone(proof);
+ if(isBeacon||proof?.reductionEligible)c.c5Doomtide=Math.max(0,c.c5Doomtide-1);
+ return after;
+}
+
+test('Q056 pays the exact Beacon reward once after two solo or three party Lens Segment Actions',()=>{
+ for(const [heroes,gold] of [[['Aldric'],130],[['Aldric','Lyra'],175],
+  [['Aldric','Lyra','Rowan'],220],[['Aldric','Lyra','Rowan','Seraphine'],265]]){
+  const before=beacon(heroes),proof=enemyWorld.q056VictoryEvidence(before);
+  assert.deepEqual(proof,{vaultKey:'0,-1',segments:heroes.length===1?['L187#0','L188#0']:['L187#0','L187#1','L188#0']});
+  const after=finishedStormCoast(before,proof);
+  assert.equal(before.actions,3-proof.segments.length);
+  assert.deepEqual(before.partyQuestItems,[]);
+  assert.equal(before.campaign.c5Doomtide,4);
+  const result=rewards.awardTransition(before,after,{actor:'Aldric',turnHero:'Aldric'});
+  assert.equal(result.changed,true);
+  assert.equal(before.gold,gold);
+  assert.deepEqual(before.xp,Object.fromEntries(heroes.map(hero=>[hero,200])));
+  assert.deepEqual(result.receipt.factionReputation,{beaconOrder:1});
+  assert.equal(before.campaign.factionReputation3342.beaconOrder,1);
+  assert.deepEqual(before.partyQuestItems,['LT182']);
+  assert.deepEqual(result.receipt.equipment,[]);
+  assert.deepEqual(result.receipt.q056Beacon,proof);
+  assert.equal(after.campaign.c5Doomtide,3);
+  rewards.preserve(before,after);
+  const rejoined=JSON.parse(JSON.stringify(after)),snapshot=structuredClone(rejoined);
+  assert.deepEqual(rewards.awardTransition(rejoined,after),{duplicate:true,receipt:result.receipt});
+  assert.deepEqual(rejoined,snapshot);
+  const stale=beacon(heroes,{lastSegmentPending:true});
+  rewards.preserve(rejoined,stale);
+  assert.equal(stale.campaign.c5BeaconRestored,true);
+  assert.equal(stale.campaign.questStatus.Q056,'Completed');
+ }
+});
+
+test('Q056 rejects early and forged settlements and keeps a legacy object Quest Item singular',()=>{
+ const initial=beacon(),proof=enemyWorld.q056VictoryEvidence(initial),candidate=finishedStormCoast(initial,proof);
+ unchangedError(beacon(undefined,{lastSegmentPending:true}),candidate);
+ for(const invalid of [
+  before=>{before.tiles['0,-1'].unrevealed=true},
+  before=>{before.campaign.c56Quest.counters.segmentsRestored=2},
+  (_before,after)=>{after.campaign.lastQuestOutcome.q056Beacon.segments[2]='L187#2'},
+  (_before,after)=>{after.campaign.c5BeaconRestored=false},
+  (_before,after)=>{after.campaign.c5Doomtide=2},
+ ]){
+  const before=structuredClone(initial),after=structuredClone(candidate);
+  invalid(before,after);
+  unchangedError(before,after);
+ }
+ const legacyItem={id:'LT182',obtained:'Beacon Lens'};
+ initial.partyQuestItems=[legacyItem];
+ initial.campaign.c5Doomtide=0;
+ const capped=finishedStormCoast(initial,proof);
+ assert.equal(rewards.awardTransition(initial,capped).changed,true);
+ assert.equal(capped.campaign.c5Doomtide,0);
+ assert.deepEqual(initial.partyQuestItems,[legacyItem]);
+});
+
+test('Q056 adopts a verified phase-worker settlement once with the already granted Beacon Lens',()=>{
+ const before=beacon();
+ before.campaign.day=6;
+ const after=finishedStormCoast(before,enemyWorld.q056VictoryEvidence(before));
+ Object.assign(after.campaign,{day:1,currentQuest:'Q058',activeEvent:'WE020',c56Quest:{id:'Q058'},factionReputation3342:{beaconOrder:1}});
+ after.gold=175;
+ after.xp={Aldric:200,Lyra:200};
+ assert.match(rewards.adoptPhaseResult(before,structuredClone(after),{actor:'Lyra'}).error,/Lens Segment/);
+ after.partyQuestItems=['LT182'];
+ const incomplete=beacon(undefined,{lastSegmentPending:true});
+ incomplete.campaign.day=6;
+ assert.match(rewards.adoptPhaseResult(incomplete,structuredClone(after),{actor:'Lyra'}).error,/Lens Segment/);
+ const result=rewards.adoptPhaseResult(before,after,{actor:'Lyra'});
+ assert.equal(result.adopted,true);
+ assert.equal(result.receipt.day,6);
+ assert.deepEqual(result.receipt.q056Beacon,enemyWorld.q056VictoryEvidence(before));
+ assert.equal(after.gold,175);
+ assert.deepEqual(after.xp,{Aldric:200,Lyra:200});
+ assert.deepEqual(after.partyQuestItems,['LT182']);
+ const copy=structuredClone(after);
+ assert.deepEqual(rewards.adoptPhaseResult(after,copy,{actor:'Lyra'}),{duplicate:true,receipt:result.receipt});
+ assert.deepEqual(after,copy);
+});
+
+function leviathanChains(heroes=['Aldric','Lyra'],{pendingAnchor=false}={}){
+ const g=game('Q057',heroes);
+ g.equipmentDecks.Epic=['EQ006','EQ007'];
+ g.partyQuestItems=['LT182'];
+ g.tiles={'0,0':{id:'L189',enemies:[]},'0,1':{id:'L190',enemies:[]}};
+ const ids=['L189#0','L189#1','L190#0',...(heroes.length>1?['L190#1']:[])];
+ const objectives=Object.fromEntries(ids.map(id=>[id,{loc:id.split('#')[0],max:2,hp:0,kind:'Chain Anchor'}]));
+ if(pendingAnchor)objectives[ids.at(-1)].hp=1;
+ Object.assign(g.campaign,{activeEvent:'WE019',c5Doomtide:4,c56Quest:{id:'Q057',resolved:false,objectives,
+  flags:{revealed:{L189:true}},counters:{anchorsDestroyed:ids.length-Number(pendingAnchor)}}});
+ const revealed=enemyWorld.q057RevealTrench(g,'0,1');
+ assert.equal(revealed.changed,true);
+ assert.ok(revealed.bossUid);
+ return g;
+}
+
+function defeatAdmiral(g){
+ const trench=g.tiles['0,1'];
+ const boss=trench.enemies.find(en=>en.enemyId==='E105');
+ const hit=enemyWorld.damageEnemy(g,boss,Math.max(1,boss.hp),{attackerKind:'status',damageType:'Fire'});
+ assert.equal(hit.defeated,true);
+ trench.enemies=trench.enemies.filter(en=>en!==boss);
+}
+
+test('Q057 awards the exact Sigil, Gold, XP and Epic Equipment after actual E105 defeat with every Anchor down',()=>{
+ for(const [heroes,gold,drawCount] of [[['Aldric'],225,1],[['Aldric','Lyra'],300,1],
+  [['Aldric','Lyra','Rowan'],375,2],[['Aldric','Lyra','Rowan','Seraphine'],450,2]]){
+  const before=leviathanChains(heroes);
+  assert.equal(enemyWorld.q057VictoryEvidence(before),null);
+  defeatAdmiral(before);
+  assert.ok(before.tiles['0,1'].enemies.some(en=>en.enemyId==='E104'&&en.hp>0));
+  const proof=enemyWorld.q057VictoryEvidence(before),after=finishedStormCoast(before,proof);
+  assert.equal(Object.keys(proof.anchorHealth).length,heroes.length===1?3:4);
+  assert.equal(proof.reductionEligible,true);
+  const result=rewards.awardTransition(before,after,{actor:'Aldric',turnHero:'Aldric'});
+  assert.equal(result.changed,true);
+  assert.equal(before.gold,gold);
+  assert.deepEqual(before.xp,Object.fromEntries(heroes.map(hero=>[hero,350])));
+  assert.deepEqual(result.receipt.q057LeviathanChains,proof);
+  assert.deepEqual(result.receipt.equipment.map(item=>item.id),['EQ006','EQ007'].slice(0,drawCount));
+  assert.deepEqual(before.equipmentDecks.Epic,['EQ006','EQ007'].slice(drawCount));
+  assert.deepEqual(before.partyQuestItems,['LT182','LT183']);
+  assert.equal(after.campaign.c5Doomtide,3);
+  rewards.preserve(before,after);
+  const rejoined=JSON.parse(JSON.stringify(after)),snapshot=structuredClone(rejoined);
+  assert.deepEqual(rewards.awardTransition(rejoined,after),{duplicate:true,receipt:result.receipt});
+  assert.deepEqual(rejoined,snapshot);
+  const stale=leviathanChains(heroes);
+  rewards.preserve(rejoined,stale);
+  assert.equal(stale.campaign.c5OuterChainsBroken,true);
+  assert.equal(stale.campaign.questStatus.Q057,'Completed');
+ }
+});
+
+test('Q057 rejects a missing multiplayer Anchor, stale or forged Admiral proof, and incorrect Doomtide',()=>{
+ const initial=leviathanChains(),absentBoss=structuredClone(initial);
+ absentBoss.tiles['0,1'].enemies=absentBoss.tiles['0,1'].enemies.filter(en=>en.enemyId!=='E105');
+ defeatAdmiral(initial);
+ const candidate=finishedStormCoast(initial,enemyWorld.q057VictoryEvidence(initial));
+ unchangedError(absentBoss,candidate);
+ for(const invalid of [
+  before=>{before.campaign.c56Quest.objectives['L190#1'].hp=1},
+  (before,after)=>{
+   delete before.campaign.c56Quest.objectives['L190#1'];
+   delete after.campaign.lastQuestOutcome.q057LeviathanChains.anchorHealth['L190#1'];
+  },
+  before=>{delete before.campaign.c56Quest.flags.q057BossDefeated},
+  (_before,after)=>{after.campaign.lastQuestOutcome.q057LeviathanChains.defeatedBoss.uid='other-admiral'},
+  (_before,after)=>{after.campaign.c5Doomtide=4},
+  (_before,after)=>{after.campaign.c5OuterChainsBroken=false},
+ ]){
+  const before=structuredClone(initial),after=structuredClone(candidate);
+  invalid(before,after);
+  unchangedError(before,after);
+ }
+});
+
+test('Q057 bases the late Doomtide bonus on the actual Round 6 Anchors even when E105 falls later',()=>{
+ for(const pendingAnchor of [false,true]){
+  const before=leviathanChains(undefined,{pendingAnchor});
+  before.round=6;
+  before.phase='Enemy Phase';
+  enemyWorld.phaseEnd(before);
+  const checkpoint=enemyWorld.q057EndEnemyPhase(before);
+  assert.equal(checkpoint.round,6);
+  assert.equal(checkpoint.anchorHealth['L190#1'],Number(pendingAnchor));
+  before.round=7;
+  before.phase='Hero Phase';
+  defeatAdmiral(before);
+  if(pendingAnchor){
+   assert.equal(enemyWorld.q057VictoryEvidence(before),null);
+   before.hero={x:0,y:1};
+   before.activeHero='Aldric';
+   before.actions=1;
+   assert.equal(enemyWorld.resolveQ057Anchor(before,'Aldric',{tileKey:'0,1',anchorId:'L190#1'},{turnHero:'Aldric'}).destroyed,true);
+  }
+  const proof=enemyWorld.q057VictoryEvidence(before),after=finishedStormCoast(before,proof);
+  assert.equal(proof.defeatedBoss.round,7);
+  assert.deepEqual(proof.round6,checkpoint);
+  assert.equal(proof.reductionEligible,!pendingAnchor);
+  assert.equal(rewards.awardTransition(before,after).changed,true);
+  assert.equal(after.campaign.c5Doomtide,pendingAnchor?4:3);
+ }
+});
+
+test('Q057 adopts authenticated E105 phase defeat across the WE019 day limit with no second payout',()=>{
+ const before=leviathanChains();
+ before.round=6;
+ before.campaign.day=6;
+ const worker=structuredClone(before);
+ worker.phase='Enemy Phase';
+ defeatAdmiral(worker);
+ const after=finishedStormCoast(worker,enemyWorld.q057VictoryEvidence(worker));
+ after.phase='Hero Phase';
+ Object.assign(after.campaign,{day:1,currentQuest:'Q058',activeEvent:'WE020',c56Quest:{id:'Q058'}});
+ after.gold=300;
+ after.xp={Aldric:350,Lyra:350};
+ after.equipmentDecks.Epic=['EQ007'];
+ after.inventory.Aldric=[{id:'EQ006',kind:'equipment',key:'equipment:EQ006',qty:1}];
+ after.partyQuestItems.push('LT183');
+ const forged=structuredClone(after);
+ forged.campaign.lastQuestOutcome.q057LeviathanChains.defeatedBoss.uid='other-admiral';
+ assert.match(rewards.adoptPhaseResult(before,forged).error,/Admiral Serik Vane/);
+ assert.match(rewards.awardTransition(before,after).error,/Admiral Serik Vane/);
+ const result=rewards.adoptPhaseResult(before,after,{actor:'Aldric'});
+ assert.equal(result.adopted,true);
+ assert.equal(result.receipt.day,6);
+ assert.deepEqual(result.receipt.q057LeviathanChains,after.campaign.lastQuestOutcome.q057LeviathanChains);
+ assert.equal(after.gold,300);
+ assert.deepEqual(after.xp,{Aldric:350,Lyra:350});
+ assert.deepEqual(after.equipmentDecks.Epic,['EQ007']);
+ assert.deepEqual(after.partyQuestItems,['LT182','LT183']);
+ const copy=structuredClone(after);
+ assert.deepEqual(rewards.adoptPhaseResult(after,copy),{duplicate:true,receipt:result.receipt});
+ assert.deepEqual(after,copy);
+});
+
 test('Canonical phase rewards use the post-resolution survivors for XP and Equipment recipients',()=>{
  const before=game(),resolved=completed(before);resolved.hp=0;
  const result=rewards.awardTransition(before,resolved,{phaseResult:true,survivorGame:resolved});

@@ -1531,6 +1531,272 @@ test('Quest transition: Q055 records a two-client party wipe once before the fin
  }finally{clearInterval(reactions);await connected.close()}
 });
 
+function prepareBeaconOpening(){
+ const party=[...g.partyHeroes];
+ init('Q055',party);
+ const maelstrom={event:'WE019',quest:'Q055',day:1,outcome:'Completed'};
+ Object.assign(g.campaign,{instanceId32537:'beacon-opening-native',masterworksDowntime1061:true,
+  masterworksDowntimeAuthority1061:'beacon-opening-native',currentQuest:'Q055',activeEvent:'WE019',day:2,downtime:true,
+  questStatus:{Q055:'Completed',Q056:'Available',Q057:'Available'},lastQuestOutcome:maelstrom,history:[maelstrom],
+  afterQuestExplore32920:{active:false,quest:'Q055'},afterQuestExploreDismissed32920:{Q055:true},c5Doomtide:4,c5MaelstromRouteCharted:true});
+ g.campaign.c56Quest.resolved=true;
+ g.tiles['0,0'].enemies=[];
+ for(const hero of party){g.xp[hero]=6500;g.levels[hero]=11;}
+ const equipment={Weapon:'EQ008',Armor:'EQ093',Shield:'EQ079',Offhand:null,Accessory:[]};
+ g.equipped.Aldric=equipment;
+ g.inventory.Aldric=Object.values(equipment).filter(id=>typeof id==='string').map(id=>({key:'equipment:'+id,kind:'equipment',id,qty:1}));
+ g.partyQuestItems=[];g.gold=37;g.round=10;g.phase='Hero Phase';
+}
+
+function inspectBeaconOrChains(game=g){
+ const c=game.campaign,state=c.c56Quest;
+ return {event:c.activeEvent,quest:c.currentQuest,status:c.questStatus[c.currentQuest],round:game.round,day:c.day,doomtide:c.c5Doomtide,
+  resolved:state?.resolved,location:game.tiles['0,0']?.id,pool:(game.pool||[]).map(tile=>tile.id).sort(),
+  reserved:state?.flags?.gated?.L188?.id??null,release:state?.flags?.q056BeaconVaultReleased33627??null,
+  objectives:Object.entries(state?.objectives||{}).sort(([left],[right])=>left.localeCompare(right))
+   .map(([id,value])=>({id,hp:value.hp,max:value.max,headStart:value.headStartByLT182===true})),
+  enemies:Object.values(game.tiles).flatMap(tile=>(tile.enemies||[]).filter(enemy=>enemy.hp>0)
+   .map(enemy=>({id:enemy.enemyId||enemy.workbookId,hp:enemy.hp,location:tile.id}))).sort((left,right)=>left.id.localeCompare(right.id)),
+  history:(c.history||[]).filter(row=>row.quest===c.currentQuest),
+  awards:Object.values(c.questRewardReceipts33622||{}).filter(row=>row.quest===c.currentQuest),
+  items:(game.partyQuestItems||[]).map(item=>typeof item==='string'?item:item.id),gold:game.gold,
+  xp:Object.fromEntries(game.partyHeroes.map(hero=>[hero,game.xp[hero]]))};
+}
+
+const beaconObjective=(id,hp=1,max=1,headStart=false)=>({id,hp,max,headStart});
+const BEACON_OPENING={event:'WE019',quest:'Q056',status:'Available',round:1,day:2,doomtide:4,resolved:false,location:'L187',
+ pool:['L179','L186','L189'],reserved:'L188',release:null,enemies:[{id:'E093',hp:15,location:'L187'}],history:[],awards:[],items:[],gold:37};
+
+async function beginBeaconOrChains(page,quest){
+ await page.locator('#questTransition').getByRole('button',{name:new RegExp(`^Begin ${quest}`)}).click();
+ await page.locator('#questNarrativeBegin3341').click();
+}
+
+async function rejoinBeaconOrChains(page,code,quest){
+ await page.reload({waitUntil:'domcontentloaded'});
+ await page.waitForFunction(()=>window.ascQuestTransition33626?.ready());
+ await page.evaluate(recordQuestPackets);
+ await page.evaluate(code=>{lobbySetMultiplayerControls('remote',code,'Lyra');mpConnect()},code);
+ await page.waitForFunction(quest=>mpJoinReady&&document.body.dataset.ascAdventureActive==='1'&&g.campaign.currentQuest===quest,quest);
+}
+
+const beaconSegment=(page,id)=>page.locator(`#questObjectiveStatus button[data-q056-segment="${id}"]`);
+const chainAnchor=(page,id)=>page.locator(`#questObjectiveStatus button[data-q057-anchor="${id}"]`);
+
+async function soloBeaconTurn(page){
+ const decline=page.locator('#reactionOverlay #declineReaction');
+ await expect.poll(async()=>{
+  if(await decline.isVisible())await decline.click();
+  return page.evaluate(()=>g.campaign.questStatus.Q056==='Completed'||g.phase==='Hero Phase'&&heroActionCount('Aldric')>0);
+ },{timeout:10000}).toBe(true);
+}
+
+test('Quest transition: Q056 solo clears and restores the Beacon, then starts Q057 with the earned Lens',async({page})=>{
+ await open(page);
+ await page.evaluate(source=>{init('Q001',['Aldric']);(0,eval)('('+source+')')();lobbyClose();render()},prepareBeaconOpening.toString());
+ await beginBeaconOrChains(page,'Q056');
+ await expect.poll(()=>page.evaluate(inspectBeaconOrChains)).toMatchObject({...BEACON_OPENING,xp:{Aldric:6500},
+  objectives:[beaconObjective('L187#0'),beaconObjective('L188#0')]});
+ const first=beaconSegment(page,'L187#0');
+ await expect(first).toBeDisabled();
+ for(let attack=0;attack<2;attack++)await page.locator('#attack').click();
+ await expect.poll(()=>page.evaluate(inspectBeaconOrChains)).toMatchObject({reserved:null,pool:['L179','L186','L188','L189'],
+  release:{round:1,openedBy:'clear'},enemies:[]});
+ await page.locator('#pass32521').click();
+ await page.waitForFunction(()=>g.round===2&&g.phase==='Hero Phase');
+ expect(await page.evaluate(()=>heroActionCount('Aldric'))).toBe(3);
+ await expect(first).toHaveText(/1 Action/);
+ await first.click();
+ await expect.poll(()=>page.evaluate(()=>({actions:heroActionCount('Aldric'),hp:g.campaign.c56Quest.objectives['L187#0'].hp}))).toEqual({actions:2,hp:0});
+ await page.locator('#explore').click();
+ await page.waitForFunction(()=>pLoc?.id==='L188');
+ await page.locator('#placements').getByRole('button',{name:/^Place N ·/}).first().click();
+ await expect.poll(()=>page.evaluate(inspectBeaconOrChains)).toMatchObject({enemies:[{id:'E103',hp:22,location:'L188'}]});
+ await page.locator('#board .tile[data-key="0,-1"] .tname').click();
+ await page.waitForFunction(()=>heroPos('Aldric').y===-1);
+ await soloBeaconTurn(page);
+ const vault=beaconSegment(page,'L188#0');
+ await expect(vault).toBeDisabled();
+ for(let attack=0;attack<6;attack++){
+  if(await vault.isEnabled())break;
+  await page.locator('#attack').click();
+  await soloBeaconTurn(page);
+ }
+ await expect(vault).toBeEnabled();
+ await vault.click();
+ await expect.poll(()=>page.evaluate(inspectBeaconOrChains)).toMatchObject({quest:'Q056',status:'Completed',doomtide:3,resolved:true,enemies:[],
+  items:['LT182'],gold:167,xp:{Aldric:6700},history:[{event:'WE019',quest:'Q056',day:2,outcome:'Completed'}]});
+ expect(await page.evaluate(()=>({restored:g.campaign.c5BeaconRestored,rep:g.campaign.factionReputation3342.beaconOrder,
+  proof:g.campaign.lastQuestOutcome.q056Beacon}))).toEqual({restored:true,rep:1,proof:{vaultKey:'0,-1',segments:['L187#0','L188#0']}});
+ const completed=await page.evaluate(inspectBeaconOrChains);
+ const saved=await page.evaluate(()=>buildSaveFile('Beacon in the Deep — completed'));
+ await page.reload({waitUntil:'domcontentloaded'});
+ await page.waitForFunction(()=>window.ascQuestTransition33626?.ready());
+ await page.evaluate(payload=>{lobbyClose();applyLoadedSave(payload)},saved);
+ await expect.poll(()=>page.evaluate(inspectBeaconOrChains)).toEqual(completed);
+ await page.getByRole('button',{name:'Proceed to Downtime →',exact:true}).click();
+ await beginBeaconOrChains(page,'Q057');
+ await expect.poll(()=>page.evaluate(inspectBeaconOrChains)).toMatchObject({quest:'Q057',event:'WE019',status:'Available',round:1,
+  location:'L189',items:['LT182'],enemies:[],objectives:[beaconObjective('L189#0',1,2,true),beaconObjective('L189#1',2,2),beaconObjective('L190#0',2,2)]});
+});
+
+test('Quest transition: Q056 room starts from Q055, pays for a real segment and keeps the Vault release after rejoin',async({browser})=>{
+ const connected=await room(browser,2,{hostHero:'Aldric',fromDisk:true,orderedJoin:true,prepare:prepareBeaconOpening});
+ const [host,peer]=connected.pages;
+ try{
+  const before=await canonical(host);
+  expect(before.campaign).toMatchObject({currentQuest:'Q055',questStatus:{Q055:'Completed'},downtime:true});
+  await beginBeaconOrChains(host,'Q056');
+  await host.waitForFunction(()=>ascQuestTransition33626.result(),null,{timeout:15000});
+  const result=await host.evaluate(()=>ascQuestTransition33626.result());
+  expect(result.accepted,result.reason).toBe(true);
+  const live=async()=>host.evaluate(inspectBeaconOrChains,await canonical(host));
+  const objectives=[beaconObjective('L187#0'),beaconObjective('L187#1'),beaconObjective('L188#0')];
+  await expect.poll(live).toMatchObject({...BEACON_OPENING,objectives,xp:{Aldric:6500,Lyra:6500}});
+  await claimBreakwaterTurn(host,'Aldric');
+  const segment=beaconSegment(host,'L187#0');
+  await expect(segment).toBeDisabled();
+  for(let actions=2;actions>=1;actions--){
+   await host.locator('#attack').click();
+   await expect.poll(async()=>(await canonical(host)).roomAuthority3300.actions.Aldric).toBe(actions);
+  }
+  await expect.poll(live).toMatchObject({reserved:null,pool:['L179','L186','L188','L189'],release:{round:1,openedBy:'clear'},enemies:[]});
+  await expect(segment).toBeEnabled();
+  await segment.click();
+  const progress={objectives:[beaconObjective('L187#0',0),...objectives.slice(1)],items:[],status:'Available',release:{round:1,openedBy:'clear'}};
+  await expect.poll(live).toMatchObject(progress);
+  expect((await canonical(host)).roomAuthority3300.actions.Aldric).toBe(0);
+  await rejoinBeaconOrChains(peer,connected.code,'Q056');
+  await expect.poll(()=>peer.evaluate(inspectBeaconOrChains)).toMatchObject(progress);
+ }finally{await connected.close()}
+});
+
+test('Quest transition: Q056 awards the paid last-Action Lens before the Enemy Phase',async({browser})=>{
+ const connected=await room(browser,2,{fromDisk:true,orderedJoin:true,hostHero:'Aldric',restoreRound:6,prepare:()=>{
+  init('Q056',['Aldric','Lyra']);lobbyClose();
+  const prior={event:'WE019',quest:'Q055',day:1,outcome:'Completed'},c=g.campaign;
+  Object.assign(c,{instanceId32537:'beacon-last-action-native',masterworksDowntime1061:true,
+   masterworksDowntimeAuthority1061:'beacon-last-action-native',currentQuest:'Q056',activeEvent:'WE019',day:2,downtime:false,
+   questStatus:{Q055:'Completed',Q056:'Available',Q057:'Available'},history:[prior],lastQuestOutcome:prior,
+   afterQuestExplore32920:{active:false,quest:'Q055'},afterQuestExploreDismissed32920:{Q055:true},c5Doomtide:4,c5MaelstromRouteCharted:true});
+  const state=c.c56Quest,vault=state.flags.gated.L188;
+  g.tiles['0,0'].edges={N:true};g.tiles['0,0'].enemies=[encounterEnemy320('E103')];
+  g.tiles['0,-1']={...vault,edges:{S:true},revealed:true,visited:true,firstVisitUsed:true,firstVisitTriggered:true,revealResolved:true,enc:false,enemies:[]};
+  delete state.flags.gated.L188;
+  Object.assign(state.flags,{revealed:{L187:true,L188:true},q056VaultRevealed:true,q056BeaconVaultReleased33627:{round:4,openedBy:'clear'}});
+  state.objectives['L187#0'].hp=0;state.objectives['L187#1'].hp=0;state.counters.segmentsRestored=2;
+  g.round=6;g.phase='Hero Phase';g.activeHero='Aldric';g.hero={x:0,y:-1};g.actions=1;g.partyQuestItems=[];
+  Object.assign(g.lyra,{x:0,y:0,hp:1,actions:0});
+  g.passedHeroes32521={Lyra:true};g.roomAuthority3300={version:'3.36.21',round:6,phase:'Hero Phase',seq:4,
+   actions:{Aldric:1,Lyra:0},started:{Aldric:true,Lyra:true},startSeqByHero:{Aldric:1,Lyra:1},turnHero:'Aldric',activationSeq:2};
+ }});
+ const [host,peer]=connected.pages;
+ try{
+  expect((await canonical(host)).roomAuthority3300).toMatchObject({turnHero:'Aldric',actions:{Aldric:1,Lyra:0},passed:{Lyra:true}});
+  await beaconSegment(host,'L188#0').click();
+  await host.waitForFunction(()=>questPackets.some(packet=>packet.type==='MECHANICS_COMMAND_ACK'&&packet.data?.result?.segmentId==='L188#0'&&
+   packet.data.result.cost===1&&packet.data.result.completed===true));
+  const proof={vaultKey:'0,-1',segments:['L187#0','L187#1','L188#0']};
+  const expected={quest:'Q056',status:'Completed',round:6,day:3,doomtide:3,items:['LT182'],
+   history:[{quest:'Q056',day:2,outcome:'Completed'}],awards:[{quest:'Q056',day:2,q056Beacon:proof,
+    questItems:['LT182'],gold:175,xpByHero:{Aldric:200,Lyra:200},factionReputation:{beaconOrder:1}}]};
+  for(const page of connected.pages)await expect.poll(()=>page.evaluate(inspectBeaconOrChains)).toMatchObject(expected);
+  const saved=await canonical(host);
+  expect(saved.lyra.hp).toBe(1);
+  expect(saved.roomAuthority3300.actions.Aldric).toBe(0);
+  expect(saved.campaign.lastQuestOutcome.q056Beacon).toEqual(proof);
+  for(const page of connected.pages)expect(await page.evaluate(()=>questPackets.some(packet=>/^ROUND_RESOLVE(?:_WAIT)?$/.test(packet.type)))).toBe(false);
+  await rejoinBeaconOrChains(peer,connected.code,'Q056');
+  await expect.poll(()=>peer.evaluate(inspectBeaconOrChains)).toMatchObject(expected);
+  await host.getByRole('button',{name:'Proceed to Downtime →',exact:true}).click();
+  await beginBeaconOrChains(host,'Q057');
+  for(const page of connected.pages)await expect.poll(()=>page.evaluate(inspectBeaconOrChains)).toMatchObject({quest:'Q057',status:'Available',
+   round:1,location:'L189',items:['LT182'],objectives:expect.arrayContaining([beaconObjective('L189#0',1,2,true)])});
+  expect((await canonical(peer)).campaign.c56Quest.objectives['L189#0']).toMatchObject({hp:1,max:2,headStartByLT182:true});
+ }finally{await connected.close()}
+});
+
+function prepareLeviathanCombat(){
+ const party=[...g.partyHeroes];
+ init('Q057',party);
+ const maelstrom={event:'WE019',quest:'Q055',day:1,outcome:'Completed'};
+ const beacon={event:'WE019',quest:'Q056',day:2,outcome:'Completed'};
+ Object.assign(g.campaign,{instanceId32537:'leviathan-combat-native',masterworksDowntime1061:true,
+  masterworksDowntimeAuthority1061:'leviathan-combat-native',currentQuest:'Q057',activeEvent:'WE019',day:3,downtime:false,
+  questStatus:{Q055:'Completed',Q056:'Completed',Q057:'Available'},lastQuestOutcome:beacon,history:[maelstrom,beacon],
+  afterQuestExplore32920:{active:false,quest:'Q056'},afterQuestExploreDismissed32920:{Q056:true},
+  c5Doomtide:4,c5MaelstromRouteCharted:true,c5BeaconRestored:true});
+ g.partyQuestItems=['LT182'];
+ const {quest}=ascQuestTransitionRules33626.chainsSetup(g);
+ g.campaign.c56Quest=quest;
+ for(const [id,anchor] of Object.entries(quest.objectives))anchor.hp=id==='L190#1'?1:0;
+ quest.counters.anchorsDestroyed=3;
+ const trench=g.pool.find(tile=>tile.id==='L190');
+ g.pool=g.pool.filter(tile=>tile.id!=='L190');
+ g.tiles['0,-1']={...trench,revealed:true,visited:true,enemies:[]};
+ quest.flags.revealed.L190=true;
+ g.round=3;g.phase='Hero Phase';
+ ascEnemyWorld1074.q057RevealTrench(g,'0,-1');
+ const boss=g.tiles['0,-1'].enemies.find(enemy=>enemy.enemyId==='E105');
+ boss.hp=1;
+ g.tiles['0,-1'].enemies=[boss];
+ Object.assign(g.hero,{x:0,y:-1});
+ for(const hero of party){g.xp[hero]=6500;g.levels[hero]=11;}
+ g.equipmentDecks.Epic=['EQ057','EQ066'];g.gold=37;
+}
+
+test('Quest transition: Q057 pays for the final Anchor beside a living E105 and awards one confirmed victory after rejoin',async({browser})=>{
+ const connected=await room(browser,2,{hostHero:'Aldric',fromDisk:true,orderedJoin:true,restoreRound:3,prepare:prepareLeviathanCombat});
+ const [host,peer]=connected.pages;
+ try{
+  await claimBreakwaterTurn(host,'Aldric');
+  const before=await canonical(host);
+  expect(await host.evaluate(inspectBeaconOrChains,before)).toMatchObject({quest:'Q057',round:3,status:'Available',doomtide:4,gold:37,
+   items:['LT182'],enemies:[{id:'E105',hp:1,location:'L190'}],history:[],awards:[],xp:{Aldric:6500,Lyra:6500},
+   objectives:[beaconObjective('L189#0',0,2,true),beaconObjective('L189#1',0,2),beaconObjective('L190#0',0,2),beaconObjective('L190#1',1,2)]});
+  const bossUid=before.campaign.c56Quest.flags.q057BossUid;
+  expect(bossUid).toBeTruthy();
+  expect(before.roomAuthority3300.actions.Aldric).toBe(3);
+  const anchor=chainAnchor(host,'L190#1');
+  await expect(anchor).toBeEnabled();
+  await expect(anchor).toHaveText(/1 Action/);
+  const at=await host.evaluate(()=>questPackets.length);
+  await anchor.click();
+  const survivor={status:'Available',objectives:[beaconObjective('L189#0',0,2,true),beaconObjective('L189#1',0,2),
+   beaconObjective('L190#0',0,2),beaconObjective('L190#1',0,2)],enemies:[{id:'E105',hp:1,location:'L190'}],awards:[]};
+  const decline=host.locator('#reactionOverlay #declineReaction');
+  await expect.poll(async()=>{
+   if(await decline.isVisible())await decline.click();
+   return host.evaluate(at=>questPackets.slice(at).some(packet=>packet.type==='ENEMY_ACTIVATION_ACK1074'),at);
+  },{timeout:12000}).toBe(true);
+  const activation=await host.evaluate(at=>questPackets.slice(at).find(packet=>packet.type==='ENEMY_ACTIVATION_ACK1074').data,at);
+  expect([bossUid,before.tiles['0,-1'].enemies[0].roomEnemyId3301]).toContain(activation.enemyId);
+  const afterAnchor=await canonical(peer);
+  expect(await peer.evaluate(inspectBeaconOrChains,afterAnchor)).toMatchObject(survivor);
+  expect(afterAnchor.roomAuthority3300.actions.Aldric).toBe(2);
+  expect(afterAnchor.enemyRules1074.activationJobs[activation.token]).toMatchObject({enemyId:activation.enemyId,round:3});
+  await host.locator('#attack').click();
+  await expect.poll(async()=>Object.values((await canonical(host)).campaign.questRewardReceipts33622||{})
+   .filter(receipt=>receipt.quest==='Q057').length,{timeout:15000}).toBe(1);
+  const completed=await canonical(host),observed=await host.evaluate(inspectBeaconOrChains,completed);
+  expect(observed).toMatchObject({status:'Completed',resolved:true,doomtide:3,gold:337,xp:{Aldric:6850,Lyra:6850},
+   items:['LT182','LT183'],enemies:[],history:[{event:'WE019',quest:'Q057',day:3,outcome:'Completed'}],
+   awards:[{quest:'Q057',event:'WE019',day:3}]});
+  const proof={anchorHealth:{'L189#0':0,'L189#1':0,'L190#0':0,'L190#1':0},
+   defeatedBoss:{uid:bossUid,tileKey:'0,-1',locationId:'L190',round:3,hp:0},round6:null,reductionEligible:true};
+  expect(completed.campaign.lastQuestOutcome.q057LeviathanChains).toMatchObject(proof);
+  expect(observed.awards[0].q057LeviathanChains).toMatchObject(proof);
+  expect(completed.campaign.c5OuterChainsBroken).toBe(true);
+  expect(completed.equipmentDecks.Epic).toEqual(['EQ066']);
+  expect(completed.inventory.Aldric.filter(item=>item.id==='EQ057')).toEqual([{key:'equipment:EQ057',kind:'equipment',id:'EQ057',qty:1}]);
+  await rejoinBeaconOrChains(peer,connected.code,'Q057');
+  await expect.poll(()=>peer.evaluate(inspectBeaconOrChains)).toEqual(observed);
+  const restored=await canonical(peer);
+  expect(restored.equipmentDecks.Epic).toEqual(['EQ066']);
+  expect(restored.inventory.Aldric.filter(item=>item.id==='EQ057')).toEqual(completed.inventory.Aldric.filter(item=>item.id==='EQ057'));
+ }finally{await connected.close()}
+});
+
 test('Quest transition: every solo Lost Hero returns at Level 1 on a clean next-Quest board',async({page},info)=>{
  await open(page);
  const results=await page.evaluate(()=>{
