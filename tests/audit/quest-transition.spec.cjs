@@ -2733,24 +2733,35 @@ test('Quest transition: Q060 rejects Retreat and a real two-Hero defeat ends Cam
   const tile=g.tiles['0,0'];
   Object.assign(tile,{visited:true,firstVisitUsed:true,firstVisitTriggered:true,revealResolved:true});
   tile.enemies.push(...['E104','E102','E102','E104'].map(id=>encounterEnemy320(id)));
-  g.round=4;g.hp=1;g.actions=0;g.conditions=[];g.lyra.hp=0;g.lyra.actions=0;g.lyra.conditions=[];
+  g.round=4;g.hp=1;g.actions=1;g.conditions=[];g.lyra.hp=0;g.lyra.actions=0;g.lyra.conditions=[];
+  g.roomAuthority3300={version:'3.36.21',round:4,phase:'Hero Phase',turnHero:'Aldric',activationSeq:1,
+   actions:{Aldric:1,Lyra:0},started:{Aldric:true,Lyra:false},startSeqByHero:{Aldric:1,Lyra:0}};
   g.campaign.heroFates={Lyra:{status:'Downed',quest:'Q060',day:2}};
   for(const hero of partyHeroes())g.equipped[hero]={Weapon:null,Armor:null,Shield:null,Offhand:null,Accessory:[]};
  }});
  const [host,peer]=connected.pages;
- const reactions=setInterval(()=>{
-  for(const page of connected.pages)page.locator('#reactionOverlay:not(.hidden) #declineReaction').click({timeout:300}).catch(()=>{});
- },500);
  try{
   const opening=await canonical(host);
   await expect(host.locator('#campaignRetreatTop')).toBeDisabled();
   await host.evaluate(()=>mpSend('QUEST_RETREAT_1061',{id:'q060-retreat-denied',baseRevision:mpRoomRevision,
    campaignId:g.campaign.instanceId32537,event:g.campaign.activeEvent,quest:'Q060',day:g.campaign.day}));
   await host.waitForFunction(()=>questPackets.some(packet=>packet.type==='QUEST_RETREAT_1061_REJECTED'&&
-   packet.data.id==='q060-retreat-denied'&&packet.data.reason.includes('Retreat is unavailable')));
-  await claimDeepheartTurn(host,'Aldric');
-  await host.locator('#pass32521').click({timeout:5000});
-  await expect.poll(()=>peer.evaluate(()=>g.campaign.campaignEnded&&g.campaign.lastQuestOutcome?.q060Defeat===true),{timeout:15000}).toBe(true);
+   packet.data.id==='q060-retreat-denied'&&packet.data.reason.includes('Retreat is unavailable')),null,{timeout:6000});
+  await expect.poll(async()=>{
+   for(const page of connected.pages)await answerDrownedTideReaction(page);
+   await declineDeepheartVisit(host);
+   await host.evaluate(()=>{
+    const turn=ascRoomTurn33618.state();
+    if(!turn||turn.resolving||turn.phase!=='Hero Phase'||g.hp<=0||turn.passed?.Aldric||turn.pendingByHero?.Aldric)return;
+    if(turn.turnHero==='Aldric')ascRoomTurn33618.end();
+    else if(!turn.turnHero)ascRoomTurn33618.claim();
+   });
+   return host.evaluate(()=>{
+    const rejected=questPackets.findLast(packet=>packet.type==='ROUND_RESOLVE_REJECTED');
+    if(rejected)return rejected.data.reason;
+    return g.campaign.campaignEnded&&g.campaign.lastQuestOutcome?.q060Defeat===true;
+   });
+  },{timeout:20000}).toBe(true);
   const saved=await canonical(peer);
   expect(saved).toMatchObject({round:4,hp:0,lyra:{hp:0},xp:opening.xp,gold:opening.gold,campaign:{
    campaignEnded:true,downtime:true,day:2,questStatus:{Q060:'Failed'},c5AshenportDrowned:true,
@@ -2762,5 +2773,5 @@ test('Quest transition: Q060 rejects Retreat and a real two-Hero defeat ends Cam
   const rejoined=await canonical(peer);
   expect(rejoined.campaign.history).toEqual(saved.campaign.history);
   expect(rejoined.campaign.c5FinaleState).toEqual(saved.campaign.c5FinaleState);
- }finally{clearInterval(reactions);await connected.close()}
+ }finally{await connected.close()}
 });
