@@ -201,6 +201,17 @@ function cathedralSetup(game){
  // The starting Cathedral is Ruins. WE018 Flood starts on the first eligible route revealed later.
  return {enemyIds,boostedIds,flood:false,doomtide,ghostFleetReleased,saltCrypt,quest};
 }
+function maelstromSetup(game,chainworks){
+ const c=game.campaign||{},track=Number(c.c5Doomtide??2);
+ const settlement=game.worldEventAuthority33627?.settlements?.[`${c.instanceId32537||'legacy'}|WE018`];
+ const tempestHerald=c.c5MaelstromTempestHerald===true||settlement?.required===false||
+  (!settlement&&(c.effects||[]).some(effect=>typeof effect==='string'&&effect.startsWith('WE018 penalty: ')));
+ const baseline=Number.isFinite(track)?Math.max(0,Math.min(8,Math.trunc(track))):2;
+ const doomtide=Math.min(8,baseline+Number(tempestHerald&&c.c5MaelstromTempestHerald!==true));
+ const quest={id:'Q055',resolved:false,counters:{storm:0},flags:{optional:{},revealed:{L179:true},transformed:false,
+  trackReduction:false,gated:{L189:{...copy(chainworks),c56GateNeed:3}}},objectives:{}};
+ return {quest,doomtide,tempestHerald,enemyIds:tempestHerald?['E104']:[]};
+}
 function openingRoster(next,enemyIds,boostedIds){
  const opening=next.tiles['0,0'].enemies;
  const fields=['type','name','hp','max','armor','attack','move','range','behavior','traits','abilities','workbookId'];
@@ -263,6 +274,27 @@ function openingCathedral(next,setup){
   return {error:'Q054 must start with the authored Choir Bells and earned Bellbreaker and Ghost Fleet aids.'};
  }
  return {enemies,quest:setup.quest};
+}
+function openingMaelstrom(before,next){
+ const start=next.tiles['0,0'];
+ if(start.name!=='Stormwatch Isle'||start.terrain!=='Coast'||start.visited!==true||start.revealed===false||
+    start.unrevealed||start.faceDown||!Array.isArray(start.enemies)){
+  return {error:'Q055 must start at Stormwatch Isle.'};
+ }
+ if(!equal(next.pool.map(tile=>tile.id).sort(),['L180','L185','L186','L187'])){
+  return {error:'Q055 needs its opening Location Pool with Leviathan Chainworks reserved.'};
+ }
+ const quest=next.campaign.c56Quest,chainworks=quest?.flags?.gated?.L189;
+ if(chainworks?.id!=='L189'||chainworks.name!=='Leviathan Chainworks'||chainworks.terrain!=='Ruins'||
+    chainworks.required!=='Maelstrom Rim'||!equal(chainworks.edges,{N:1,E:0,S:1,W:1})||chainworks.visited!==false||
+    chainworks.revealed===true||chainworks.searchCount!==0||!Array.isArray(chainworks.enemies)||chainworks.enemies.length){
+  return {error:'Q055 must reserve the authored Leviathan Chainworks Location card.'};
+ }
+ const setup=maelstromSetup(before,chainworks);
+ if(!equal(quest,setup.quest))return {error:'Q055 must begin at Storm 0 with Leviathan Chainworks gated behind three route Locations.'};
+ const enemies=openingRoster(next,setup.enemyIds,[]);
+ if(!enemies)return {error:'Q055 opens with a Tempest Herald only when the previous World Event imposed that penalty.'};
+ return {...setup,enemies};
 }
 function applyOpeningStatuses(before,game){
  const quest=game.campaign.currentQuest;
@@ -523,7 +555,9 @@ function validate(before,proposed,command={}){
  if(breakwater?.error)return breakwater;
  const cathedral=cathedralPlan?openingCathedral(next,cathedralPlan):null;
  if(cathedral?.error)return cathedral;
- if(!royalTomb&&!veiledSanctum&&!mountainHeart&&!hollowBloom&&!breakwater&&!cathedral&&quest!=='Q001'&&(next.tiles['0,0'].enemies||[]).length)return {error:'Opening enemies require an authored setup specification for this Quest.'};
+ const maelstrom=quest==='Q055'?openingMaelstrom(before,next):null;
+ if(maelstrom?.error)return maelstrom;
+ if(!royalTomb&&!veiledSanctum&&!mountainHeart&&!hollowBloom&&!breakwater&&!cathedral&&!maelstrom&&quest!=='Q001'&&(next.tiles['0,0'].enemies||[]).length)return {error:'Opening enemies require an authored setup specification for this Quest.'};
  const expected=canonicalResources(before,quest);if(expected.error)return expected;
  for(const key of resourceGuard){if(own(before,key)||own(next,key)){if(!equal(next[key],expected.values[key]))return {error:'Quest setup cannot change campaign '+key+' except the authored Lost Hero replacement.'}}}
  for(const key of ['history','questStatus','lastQuestOutcome','questRewardReceipts33622','questRewardEquipmentOwed33622','factionReputation3342'])if(!equal(key==='factionReputation3342'?(c[key]||{}):c[key],key==='factionReputation3342'?(nc[key]||{}):nc[key]))return {error:'Quest setup cannot grant completion rewards or alter campaign '+key+'.'};
@@ -545,6 +579,7 @@ function validate(before,proposed,command={}){
   const opening=g.tiles['0,0'];opening.enemies=cathedral.enemies;
   delete opening.c56Flood;
  }
+ if(maelstrom)g.tiles['0,0'].enemies=maelstrom.enemies;
  for(const k of persistent){if(own(expected.values,k))g[k]=copy(expected.values[k]);else delete g[k]}
  g.partyEvidence1058=0;g.partyResourceSpent1058={};g.partySupplySetupSpent1058=0;g.partyResourceSetupOpen1058=false;
  // The campaign record is canonical. Only the new scenario's runtime and scaling
@@ -562,6 +597,10 @@ function validate(before,proposed,command={}){
   if(breakwaterPlan.stormgateFlooded)preserved.c5StormgateFlooded=true;
  }
  if(cathedral){preserved.c56Quest=cathedral.quest;preserved.c5Doomtide=cathedralPlan.doomtide}
+ if(maelstrom){
+  preserved.c56Quest=maelstrom.quest;preserved.c5Doomtide=maelstrom.doomtide;
+  if(maelstrom.tempestHerald)preserved.c5MaelstromTempestHerald=true;
+ }
  if(nc.playerScaling32761?.current?.id===quest)preserved.playerScaling32761=copy(nc.playerScaling32761);
  preserved.currentQuest=quest;preserved.downtime=false;
  // Match level-progression root(): these are per-Quest/round counters, not
@@ -586,5 +625,5 @@ function validate(before,proposed,command={}){
  delete state.pending;state.pending={pLoc:null,pSearch:null,pEnc:null,selected:null};
  return {state,replacements:expected.replacements,quest,fromQuest:from};
 }
-return {version:'3.36.26',available,deadlineSpent,worldEventAdvance,starting,startingLocation,veiledSanctumSetup,mountainHeartSetup,hollowBloomSetup,breakwaterSetup,cathedralSetup,applyOpeningStatuses,maxHealth,setupMaxHealth:specMaxForSetup,canonicalResources,settlePermanentDeaths,stageFailedAttemptReset,applySetupFates,sealStartingItems,startingItemsSettled,applySetupBenefits,applySetupPropagation,validate,persistent:[...persistent]};
+return {version:'3.36.26',available,deadlineSpent,worldEventAdvance,starting,startingLocation,veiledSanctumSetup,mountainHeartSetup,hollowBloomSetup,breakwaterSetup,cathedralSetup,maelstromSetup,applyOpeningStatuses,maxHealth,setupMaxHealth:specMaxForSetup,canonicalResources,settlePermanentDeaths,stageFailedAttemptReset,applySetupFates,sealStartingItems,startingItemsSettled,applySetupBenefits,applySetupPropagation,validate,persistent:[...persistent]};
 });

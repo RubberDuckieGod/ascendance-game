@@ -197,6 +197,7 @@ function damageEnemy(g,en,amount,attack={},options={}){
  if(damage>0&&/fire/i.test(String(attack.damageType||'')))(en.enemyState1074??={}).fireSinceActivation=true;
  if(finale)finaleAfterDamage(g,en,q,finale,options);
  if(before>0&&en.hp===0&&enemyId(en)==='E100'&&!en.summoned1074)q054RecordBossDefeat(g,q);
+ if(before>0&&en.hp===0)q055RecordGuardDefeat(g,en);
  if(g.campaign?.currentQuest==='Q024'&&num(en.hp)>0){const id=enemyId(en),quest=questState(g);quest.flags??={};if(id==='E049'&&(num(en.hp)<=13||num(quest.counters?.haleStrain)>=3)){q.t.enemies=q.t.enemies.filter(e=>e!==en);apply(g,{type:'spawn',enemyId:'E050',key:q.key,count:1,sourceId:'Q024',sourceUid:q.uid,ability:'Q024.SovereignStage'},options);if(party(g).length>=4)apply(g,{type:'spawn',enemyId:'E045',key:q.key,count:1,sourceId:'Q024',sourceUid:q.uid,ability:'Q024.SovereignStage'},options);log(options,'Q024: Hale transforms into the Veiled Sovereign after the current damage effect.')}if(id==='E050'&&num(en.hp)<=15&&!quest.flags.sovereignSurge){quest.flags.sovereignSurge=true;apply(g,{type:'immediateActivation',sourceId:'Q024',sourceUid:q.uid,targetUid:q.uid,ability:'Q024.SovereignSurge',round:g.round},options)}}
  if(num(en.hp)<=0&&!en.enemyState1074?.defeatProcessed){(en.enemyState1074??={}).defeatProcessed=true;run(g,en,'enemyDefeat',[attack.attackerId?normalHero(g,attack.attackerId,options):null],options);reconcileTethers(g)}
  return {damage,defeated:num(en.hp)<=0,incoming,adjusted,actual,state:clone(en.enemyState1074)};
@@ -519,6 +520,154 @@ function q054ValidatePhase(before,after){
  return null;
 }
 
+function q055StormQuest(g){
+ const c=g?.campaign;
+ return c?.currentQuest==='Q055'&&c.activeEvent==='WE019'&&c.c56Quest?.id==='Q055'?c.c56Quest:null;
+}
+function q055StormActive(g){
+ const quest=q055StormQuest(g),c=g?.campaign;
+ return !!quest&&!quest.resolved&&!c.downtime&&!c.campaignEnded&&(c.questStatus?.Q055||'Available')==='Available';
+}
+function q055GaleSite(g){
+ const start=revealedLocationKey(g,'L179');if(start==null)return null;
+ const revealed=tile=>tile&&tile.revealed!==false&&!tile.unrevealed&&!tile.faceDown;
+ const distance=new Map([[start,0]]),queue=[start];
+ for(let i=0;i<queue.length;i++){
+  const from=queue[i];
+  for(const edge of edges(g,from)){
+   if(edge.blocked||edge.fractured||distance.has(edge.key)||!revealed(g.tiles[edge.key]))continue;
+   distance.set(edge.key,distance.get(from)+1);queue.push(edge.key);
+  }
+ }
+ return queue.filter(k=>/^(Coast|Sea|Storm)$/i.test(g.tiles[k].terrain||g.tiles[k].type||''))
+  .sort((a,b)=>distance.get(b)-distance.get(a)||String(g.tiles[a].id||'').localeCompare(String(g.tiles[b].id||''))||a.localeCompare(b))[0]??null;
+}
+function q055StormPlan(g,round){
+ const beforeStorm=Math.max(0,Math.min(8,Math.trunc(num(q055StormQuest(g)?.counters?.storm))));
+ const advanced=beforeStorm<8&&(party(g).length!==1||round%2===1),storm=beforeStorm+Number(advanced);
+ const chainworksRevealed=revealedLocationKey(g,'L189')!=null;
+ return {round,beforeStorm,storm,advanced,markedKey:advanced&&[2,4,6].includes(storm)?q055GaleSite(g):null,chainworksRevealed,failure:storm===8&&!chainworksRevealed};
+}
+function q055StormReceipt(g){return clone(q055StormQuest(g)?.flags?.q055StormPhase)||null;}
+function q055GaleId(storm){return 'Q055-Storm-Gale-'+storm;}
+function q055EndEnemyPhase(g,options={}){
+ const round=Number(g?.round);
+ if(!q055StormActive(g)||!['World Phase','Enemy Phase'].includes(g.phase)||!Number.isSafeInteger(round)||round<1||Number(options.round??round)!==round)return {applied:false};
+ if(state(g).receipts.phaseEnd!==phaseToken(g)||q055StormReceipt(g)?.round>=round)return {applied:false};
+ const quest=q055StormQuest(g),receipt=q055StormPlan(g,round);
+ (quest.counters??={}).storm=receipt.storm;
+ (quest.flags??={}).q055StormPhase=receipt;
+ if(receipt.advanced)log(options,'Q055 Storm rises to '+receipt.storm+'/8.');
+ if(receipt.markedKey!=null){
+  const id=q055GaleId(receipt.storm),key=receipt.markedKey;
+  apply(g,{type:'piece',kind:'Gale',id,key,sourceId:'Q055',sourceUid:id,ability:'Q055.StormGale'},options);
+  log(options,'Q055: Gale placed at '+(g.tiles[key].name||g.tiles[key].id)+'. Leaving costs 1 additional Action.');
+ }
+ return {applied:true,...receipt};
+}
+function q055StormPieces(g){
+ const store=g?.enemyRules1074;
+ return (store?.scope===scope(g)?store.pieces||[]:[]).filter(p=>p.sourceId==='Q055'&&p.ability==='Q055.StormGale');
+}
+function q055SameStorm(a,b){
+ return !!a&&!!b&&['round','beforeStorm','storm','advanced','markedKey','chainworksRevealed','failure'].every(field=>a[field]===b[field]);
+}
+function q055ValidateStormPhase(before,after){
+ if(!q055StormActive(before))return null;
+ const expected=q055StormPlan(before,Number(before.round));
+ const terminal=(after?.campaign?.history||[]).findLast(row=>row.quest==='Q055'&&row.day===before.campaign.day&&['Completed','Failed'].includes(row.outcome));
+ const suppliedOutcome=terminal?.q055Storm;
+ if(suppliedOutcome&&!q055SameStorm(suppliedOutcome,expected))return 'Q055 terminal Storm evidence does not match the actual Enemy Phase.';
+ if(expected.failure)return terminal?.outcome==='Failed'&&q055SameStorm(suppliedOutcome||q055StormReceipt(after),expected)?null:'Q055 must fail when Storm reaches 8 before the Chainworks are revealed.';
+ if(terminal){
+  if(suppliedOutcome?.failure)return 'Storm cannot end Q055 while the Chainworks are revealed or before it reaches 8.';
+  return null;
+ }
+ const quest=q055StormQuest(after),receipt=q055StormReceipt(after);
+ if(!quest||scope(before)!==scope(after)||quest.counters?.storm!==expected.storm||!q055SameStorm(receipt,expected))return 'Q055 Storm progression must match the completed Enemy Phase.';
+ const expectedPieces=q055StormPieces(before).map(piece=>[piece.id,piece.key]);
+ if(expected.markedKey!=null)expectedPieces.push([q055GaleId(expected.storm),expected.markedKey]);
+ const pieces=q055StormPieces(after);
+ if(pieces.length!==expectedPieces.length||expectedPieces.some(([id,key])=>!pieces.some(piece=>piece.id===id&&piece.key===key&&piece.kind==='Gale'&&piece.active!==false&&after.tiles?.[key]?.c56Gale&&after.tiles[key].enemyGale1074)))return 'Q055 Gale markers must match authored Storm thresholds and exposed route distance.';
+ return null;
+}
+function q055PreserveStorm(before,next){
+ const prior=q055StormQuest(before);if(!prior)return;
+ if(!q055StormQuest(next))next.campaign.c56Quest=clone(prior);
+ const current=next.campaign.c56Quest;
+ (current.counters??={}).storm=num(prior.counters?.storm);
+ current.flags??={};
+ if(prior.flags?.q055StormPhase)current.flags.q055StormPhase=clone(prior.flags.q055StormPhase);
+ else delete current.flags.q055StormPhase;
+ for(const piece of q055StormPieces(before)){
+  const tile=next.tiles?.[piece.key],priorTile=before.tiles?.[piece.key];
+  if(tile?.id!==priorTile?.id||!tile)continue;
+  tile.c56Gale=true;tile.enemyGale1074=true;
+  (tile.enemyMarkerNative1074??={}).Gale=!!priorTile.enemyMarkerNative1074?.Gale;
+ }
+}
+
+function q055GuardFlags(g){
+ const c=g?.campaign;
+ return c?.currentQuest==='Q055'&&c.activeEvent==='WE019'&&c.c56Quest?.id==='Q055'?c.c56Quest.flags:null;
+}
+function q055IsGuard(g,en){
+ const flags=q055GuardFlags(g),id=en?.enemyUid1074||en?.roomEnemyId3301;
+ return !!id&&Array.isArray(flags?.q055Guards)&&flags.q055Guards.includes(id);
+}
+function q055RecordGuardDefeat(g,en){
+ if(en?.hp!==0||!q055IsGuard(g,en))return;
+ const flags=q055GuardFlags(g),defeats=flags.q055DefeatedGuards??=[],id=uid(g,en);
+ if(!defeats.includes(id))defeats.push(id);
+}
+function q055SetGuards(g,flags,guards,storm){
+ flags.q055RevealStorm=storm;
+ flags.q055Guards=guards.map(enemy=>uid(g,enemy));
+ flags.q055DefeatedGuards=guards.filter(enemy=>enemy.hp===0).map(enemy=>uid(g,enemy));
+}
+function q055RevealChainworks(g,tileKey,options={}){
+ const flags=q055GuardFlags(g),campaign=g?.campaign,q=campaign?.c56Quest;
+ if(!flags||q.resolved||campaign.downtime||campaign.campaignEnded||
+    (campaign.questStatus?.Q055??'Available')!=='Available'||revealedLocationKey(g,'L189')!==tileKey||
+    flags.q055Guards)return {changed:false};
+ const storm=Number(q.counters?.storm??0);
+ if(!Number.isInteger(storm)||storm<0||storm>=8)return {changed:false};
+ const guards=[],size=party(g).length,enemyIds=['E104',...(size>=3?['E101']:[]),'E102',...(size>=4?['E101']:[])];
+ const tile=g.tiles[tileKey];
+ for(const enemyId of enemyIds){
+  const first=(tile.enemies||[]).length;
+  apply(g,{type:'spawn',sourceId:'Q055',sourceUid:'Q055:Chainworks',ability:'Q055.ChainworksGuard',key:tileKey,enemyId,count:1},options);
+  guards.push(...(tile.enemies||[]).slice(first));
+ }
+ q055SetGuards(g,flags,guards,storm);
+ log(options,'Q055: the Leviathan Chainworks guards are revealed.');
+ return {changed:true,guardIds:[...flags.q055Guards],enemyIds};
+}
+function q055RecoverChainworksGuards(g){
+ const flags=q055GuardFlags(g),key=revealedLocationKey(g,'L189'),q=g.campaign?.c56Quest;
+ if(!key||!flags?.revealed?.L189||flags.q055Guards||g.campaign.downtime||g.campaign.campaignEnded||q.resolved)return false;
+ const storm=Number(q.counters?.storm??0),size=party(g).length;
+ if(!Number.isInteger(storm)||storm<0||storm>=8)return false;
+ // Older saves retain the pre-scaling scripted roster. Recover only from its actual Enemy rows.
+ const expected=['E104','E102',...(size>=3?['E104']:[]),...(size>=4?['E102']:[])].sort();
+ const guards=(g.tiles[key].enemies||[]).filter(enemy=>expected.includes(enemyId(enemy))&&!enemy.summoned1074);
+ if(JSON.stringify(guards.map(enemyId).sort())!==JSON.stringify(expected))return false;
+ q055SetGuards(g,flags,guards,storm);
+ return true;
+}
+function q055ValidateGuardPhase(before,after){
+ const prior=q055GuardFlags(before),next=q055GuardFlags(after);
+ if(!prior||!next||scope(before)!==scope(after))return null;
+ const error='Q055 Chainworks guard evidence must match the room roster and actual defeats.';
+ if(prior.q055RevealStorm!==next.q055RevealStorm||JSON.stringify(prior.q055Guards)!==JSON.stringify(next.q055Guards))return error;
+ if(!Array.isArray(prior.q055Guards))return next.q055DefeatedGuards===undefined?null:error;
+ const defeated=next.q055DefeatedGuards;
+ if(!Array.isArray(defeated)||new Set(defeated).size!==defeated.length||defeated.some(id=>!prior.q055Guards.includes(id))||
+    (prior.q055DefeatedGuards||[]).some(id=>!defeated.includes(id)))return error;
+ const living=new Set(Object.values(after.tiles||{}).flatMap(tile=>tile.enemies||[])
+  .filter(enemy=>num(enemy.hp)>0).map(enemy=>enemy.enemyUid1074||enemy.roomEnemyId3301));
+ return prior.q055Guards.every(id=>living.has(id)!==defeated.includes(id))?null:error;
+}
 function q048Quest(g){const c=g?.campaign;return c?.currentQuest==='Q048'&&c.c34Quest?.id==='Q048'?c.c34Quest:null}
 function q048Roots(quest){return Object.entries(quest.objectives||{}).filter(([,objective])=>objective.loc==='L161')}
 function q048LivingHero(g,hero){
@@ -653,6 +802,16 @@ function preserve(before,next){
    else delete current.flags[flag];
   }
  }
+ const guardFlags=q055GuardFlags(before);
+ if(guardFlags){
+  if(!q055GuardFlags(next))next.campaign.c56Quest=clone(before.campaign.c56Quest);
+  const flags=(next.campaign.c56Quest.flags??={});
+  for(const field of ['q055RevealStorm','q055Guards','q055DefeatedGuards']){
+   if(Object.hasOwn(guardFlags,field))flags[field]=clone(guardFlags[field]);
+   else delete flags[field];
+  }
+ }
+ q055PreserveStorm(before,next);
  const q048=q048Quest(before);
  if(q048){
   if(!q048Quest(next))next.campaign.c34Quest=clone(q048);
@@ -665,5 +824,5 @@ function preserve(before,next){
   }
  }
 }
-return {version:'10.74',C,A,B,S,M,scope,phaseToken,encounter,enemyId,state,uid,caveEnemyRevealed,all,find,body,pos,key,party,edges,objectives,context,normalHero,normalEnemy,heroEffects,buffs,apply,applyPlan,run,pieceEvent,phaseStart,phaseEnd,activationStart,activationEnd,heroStart,heroEnd,heroMoved,moveCost,moveUnit,enemyArmor,enemyAttackPenalty,attackMods,damageEnemy,recover,objectiveArmor,objectiveDamage,objectiveAfterDamage,q052RevealSection,q052RepairEligibility,resolveQ052Repair,q052SectionTarget,q052AttackSection,q052PhaseOutcome,q052EndEnemyPhase,q054BellHealth,q054BellEligibility,resolveQ054Bell,q054Pending,q054ResolveChoice,q054EndEnemyPhase,q054VictoryEvidence,q054VerifyPhaseVictory,q054ValidatePhase,resolveQ048Root,q048RecoveryEligibility,recoverQ048Trinket,q030Setup,q030RevealEnemies,q030DamageLock,q030ResolveChoice,q030Pending,interactionOptions,interact,encounterEnd,reconcileTethers,preserve,expire,effectKey};
+return {version:'10.74',C,A,B,S,M,scope,phaseToken,encounter,enemyId,state,uid,caveEnemyRevealed,all,find,body,pos,key,party,edges,objectives,context,normalHero,normalEnemy,heroEffects,buffs,apply,applyPlan,run,pieceEvent,phaseStart,phaseEnd,activationStart,activationEnd,heroStart,heroEnd,heroMoved,moveCost,moveUnit,enemyArmor,enemyAttackPenalty,attackMods,damageEnemy,recover,objectiveArmor,objectiveDamage,objectiveAfterDamage,q052RevealSection,q052RepairEligibility,resolveQ052Repair,q052SectionTarget,q052AttackSection,q052PhaseOutcome,q052EndEnemyPhase,q054BellHealth,q054BellEligibility,resolveQ054Bell,q054Pending,q054ResolveChoice,q054EndEnemyPhase,q054VictoryEvidence,q054VerifyPhaseVictory,q054ValidatePhase,q055EndEnemyPhase,q055StormReceipt,q055ValidateStormPhase,q055RevealChainworks,q055IsGuard,q055RecordGuardDefeat,q055RecoverChainworksGuards,q055ValidateGuardPhase,resolveQ048Root,q048RecoveryEligibility,recoverQ048Trinket,q030Setup,q030RevealEnemies,q030DamageLock,q030ResolveChoice,q030Pending,interactionOptions,interact,encounterEnd,reconcileTethers,preserve,expire,effectKey};
 });

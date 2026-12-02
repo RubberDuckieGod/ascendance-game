@@ -73,6 +73,50 @@ function regionalFixture(quest){
  f.before.campaign.currentQuest=previous;f.before.campaign.activeEvent=event;f.before.campaign.questStatus={[previous]:'Completed',[quest]:'Available'};f.state.game.campaign=clone(f.before.campaign);f.state.game.campaign.currentQuest=quest;f.state.game.campaign.downtime=false;f.cmd.fromQuest=previous;f.cmd.quest=quest;f.state.game.tiles['0,0'].id=rules.startingLocation(quest);return f;
 }
 
+function maelstromFixture(){
+ const fixture=regionalFixture('Q055'),{before,state}=fixture,game=state.game;
+ before.campaign.c5Doomtide=5;
+ const chainworks={id:'L189',name:'Leviathan Chainworks',terrain:'Ruins',required:'Maelstrom Rim',
+  edges:{N:1,E:0,S:1,W:1},visited:false,searchCount:0,enemies:[]};
+ Object.assign(game,{tiles:{'0,0':{id:'L179',name:'Stormwatch Isle',terrain:'Coast',visited:true,enemies:[]}},
+  pool:['L180','L185','L186','L187'].map(id=>({id}))});
+ game.campaign.c56Quest=rules.maelstromSetup(before,chainworks).quest;
+ return fixture;
+}
+test('Q055 opens at Stormwatch Isle at Storm 0 with the authored route pool and one gated Chainworks card',()=>{
+ const {before,state,cmd}=maelstromFixture();
+ const result=rules.validate(before,state,cmd);
+ assert.equal(result.error,undefined);
+ assert.equal(result.state.game.campaign.c5Doomtide,5);
+ assert.deepEqual(result.state.game.campaign.c56Quest,state.game.campaign.c56Quest);
+ for(const change of [
+  g=>g.campaign.c56Quest.counters.storm=1,
+  g=>g.campaign.c56Quest.flags.gated.L189.c56GateNeed=2,
+  g=>g.campaign.c56Quest.flags.revealed.L186=true,
+  g=>g.campaign.c56Quest.flags.gated.L189.required='Stormwatch Isle',
+  g=>g.pool.push(g.campaign.c56Quest.flags.gated.L189),
+  g=>g.tiles['0,0'].enemies.push({enemyId:'E104'}),
+ ]){
+  const altered=clone(state);change(altered.game);
+  assert.match(rules.validate(before,altered,cmd).error,/Q055/);
+ }
+});
+test('Q055 carries the prior WE018 Doomtide penalty once and opens with its extra Tempest Herald',()=>{
+ const {before,state,cmd}=maelstromFixture(),game=state.game,c=before.campaign;
+ before.worldEventAuthority33627={settlements:{[c.instanceId32537+'|WE018']:{required:false}}};
+ const herald=require('../server/encounter-core-enemies-v1070.js').E104;
+ assert.deepEqual(rules.maelstromSetup(before,game.campaign.c56Quest.flags.gated.L189).enemyIds,['E104']);
+ assert.match(rules.validate(before,state,cmd).error,/Tempest Herald/);
+ game.tiles['0,0'].enemies.push({...clone(herald),enemyId:'E104',conditions:[]});
+ const accepted=rules.validate(before,state,cmd);
+ assert.equal(accepted.error,undefined);
+ assert.equal(accepted.state.game.campaign.c5Doomtide,6);
+ assert.equal(accepted.state.game.campaign.c5MaelstromTempestHerald,true);
+ assert.deepEqual(accepted.state.game.tiles['0,0'].enemies.map(e=>e.enemyId),['E104']);
+ c.c5Doomtide=6;c.c5MaelstromTempestHerald=true;
+ assert.equal(rules.validate(before,state,cmd).state.game.campaign.c5Doomtide,6);
+});
+
 test('Q020 binds its fixed Hollow Knight and Seal Locks to the authored opening',()=>{
  const canonical=require('../server/party-resource-enemies-v1058.js').E044;
  for(const count of [1,2]){
