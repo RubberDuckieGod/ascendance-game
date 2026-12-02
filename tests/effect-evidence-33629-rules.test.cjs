@@ -13,6 +13,7 @@ test('full-effect evidence rejects stale source, changed contracts, failed found
   ['native clause',e=>e.native.passed.shift()]
  ]){const changed=structuredClone(valid);change(changed);assert.ok(E.evidenceProblem(record,changed),label);}
  assert.ok(E.evidenceProblem(record,null));
+ assert.match(E.evidenceProblem({...record,clauses:[]},valid),/No reviewed effect clauses/);
 });
 test('browser evidence excludes skipped, failed, retried-flaky, and same-title tests in another file',()=>{
  const spec=(file,title,statuses,expectedStatus='passed')=>({file,title,tests:[{expectedStatus,results:statuses.map(status=>({status}))}]});

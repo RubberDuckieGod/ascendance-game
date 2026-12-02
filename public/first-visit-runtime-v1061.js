@@ -165,6 +165,7 @@ function install(){
  const priorReceive=mpHandleMessage;mpHandleMessage=function(m){const out=priorReceive.apply(this,arguments);if(m?.room===mpRoom&&g){const packet=m.type==='RESOURCE_STATE'?m.data:m.data?.resource;const l=packet?.resources?.goldLedger1067,seq=Number(packet?.seq??-1);if(l&&seq>=ledgerSeq){ledgerSeq=seq;g.goldLedger1067=l}if(['ADVENTURE_START','ADVENTURE_RESUME','ROOM_STATE'].includes(m.type))ledgerSeq=-1}return out};
  const before=window.resolveEnc;window.resolveEnc=async function(){
   const p=typeof pEnc!=='undefined'?pEnc:null;
+  if(p?.truePaths33621?.chosen===null){log('Choose which True Paths roll to keep first.');return false}
   if(p?.card?.id!=='EN028'){
    if(online()||!p?.card)return before.apply(this,arguments);
    localLedger();const previous=ledgerContext1069;ledgerContext1069={source:'Encounter reward / cost',hero:p.origin?.hero||controlledHero(),cardId:p.card.id,detail:p.card.name};

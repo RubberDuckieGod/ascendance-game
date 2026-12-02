@@ -31,3 +31,31 @@ test('throwable with no legal target refunds its Action and preserves the item',
   return {actions:ascStatusRules33627.body(g,'Elara').actions,qty:g.inventory.Elara[0]?.qty};
  },setup.toString());expect(result).toEqual({actions:3,qty:2});
 });
+
+test('LT016 Burning ticks once at the end of each affected Enemy activation and remains',async({page})=>{
+ await open(page);
+ await page.waitForFunction(()=>window.ascEnemyRuntime1074?.ready());
+ const result=await page.evaluate(async prepare=>{
+  const target=(0,eval)('('+prepare+')')({id:'LT016'});
+  await useConsumable('Elara','damage-oracle');
+  const other=encounterEnemy320('E001');
+  const origin=g.tiles['0,0'];
+  g.tiles['1,0']={...structuredClone(origin),id:'L001',name:'Connected',edges:{W:true},enemies:[other]};
+  const read=()=>({health:target.hp,burning:ascStatusRules33627.has(target,'Burning')});
+  const start=read(),decline=setInterval(()=>{
+   if(!document.querySelector('#reactionOverlay').classList.contains('hidden'))document.querySelector('#declineReaction').click();
+  },20);
+  try{
+   await ascEnemyRuntime1074.activate(other);
+   const unrelated=read();
+   await ascEnemyRuntime1074.activate(target);
+   const first=read();
+   await ascEnemyRuntime1074.activate(target);
+   return {start,unrelated,first,second:read()};
+  }finally{clearInterval(decline);}
+ },setup.toString());
+ expect(result).toEqual({
+  start:{health:8,burning:true},unrelated:{health:8,burning:true},
+  first:{health:7,burning:true},second:{health:6,burning:true},
+ });
+});

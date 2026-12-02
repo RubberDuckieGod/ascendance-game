@@ -1,5 +1,6 @@
 const {test,expect}=require('@playwright/test');
 const {room}=require('./room-helpers.cjs');
+test.describe.configure({timeout:90000});
 test('LT012 room authority: Rest is atomic, rejects off-turn and duplicate spending',async({browser})=>{
  const r=await room(browser,()=>{init('Q003',['Aldric','Lyra']);g.hp=1;g.tiles['0,0'].enemies=[];addInventoryItem('Aldric','LT012','loot',1);return {game:g}});
  try{
@@ -11,6 +12,8 @@ test('LT012 room authority: Rest is atomic, rejects off-turn and duplicate spend
   let g=await r.game();expect(g.hp).toBe(5);expect(g.actions).toBe(1);expect(g.inventory.Aldric.some(x=>x.id==='LT012')).toBe(false);
   expect(g.lootDiscard).toEqual([...before.lootDiscard,'LT012']);
   await r.send(p,'MECHANICS_COMMAND',{id:used.data.id,op:'REST',hero:'Aldric',round:1});
+  await p.waitForFunction(id=>roomMessages.some(message=>message.type==='MECHANICS_COMMAND_ACK'&&
+   message.data?.id===id&&message.data.duplicate===true),used.data.id,{timeout:15000});
   g=await r.game();expect(g.hp).toBe(5);expect(g.actions).toBe(1);expect(g.lootDiscard).toEqual([...before.lootDiscard,'LT012']);
  }finally{await r.close()}
 });

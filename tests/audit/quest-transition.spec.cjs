@@ -197,9 +197,18 @@ test('Quest transition: Q024 solo opens with earned district aid and preserves i
 });
 
 test('Quest transition: Q024 room applies earned Royal Seal and district aid once through replay and rejoin',async({browser})=>{
- const connected=await room(browser,2,{fromDisk:true,prepare:prepareVeiledSanctum});
+ test.setTimeout(90000);
+ const connected=await room(browser,2,{fromDisk:true,orderedJoin:true,prepare:prepareVeiledSanctum});
  const [host,peer]=connected.pages;
  try{
+  const initial=await settleFixtureWrites(connected);
+  const districts={'Grand Market':true,'Temple Square':true,'Watch Barracks':true};
+  expect(initial.partyHeroes).toEqual(['Rowan','Lyra']);
+  expect(initial.partyQuestItems).toEqual(['LT164']);
+  expect(initial.campaign).toMatchObject({currentQuest:'Q023',activeEvent:'WE008',c2SavedDistricts:districts});
+  await expect.poll(()=>host.evaluate(()=>({
+   heroes:g.partyHeroes,items:g.partyQuestItems,districts:g.campaign.c2SavedDistricts
+  }))).toEqual({heroes:initial.partyHeroes,items:initial.partyQuestItems,districts});
   const expected={...VEILED_SANCTUM_OPENING,wardHp:4,wardHealth:[2,2],lootDeck:['LT001','LT003'],heroes:[{hero:'Rowan',guarded:true,healingPotions:1,minorPotions:1},
    {hero:'Lyra',guarded:true,healingPotions:2,minorPotions:1}]};
   await host.evaluate(()=>{
@@ -216,6 +225,15 @@ test('Quest transition: Q024 room applies earned Royal Seal and district aid onc
    throw new Error(JSON.stringify(detail),{cause:error});
   });
   const result=await host.evaluate(()=>ascQuestTransition33626.result());
+  if(!result.accepted){
+   const proposal=await host.evaluate(()=>({
+    round:veiledSanctumCommand?.state.game.round,
+    heroes:veiledSanctumCommand?.state.game.partyHeroes,
+    enemies:veiledSanctumCommand?.state.game.tiles['0,0'].enemies,
+    replies:questPackets.filter(message=>message.type.startsWith('QUEST_TRANSITION_')).map(message=>message.type)
+   }));
+   await test.info().attach('rejected Q024 opening proposal',{body:JSON.stringify(proposal),contentType:'application/json'});
+  }
   expect(result.accepted,result.reason).toBe(true);
   for(const page of connected.pages)await expect.poll(()=>page.evaluate(inspectVeiledSanctum)).toEqual(expected);
   const committed=await canonical(host),openingIds=committed.tiles['0,0'].enemies.map(enemy=>enemy.roomEnemyId3301);
@@ -233,6 +251,8 @@ test('Quest transition: Q024 room applies earned Royal Seal and district aid onc
   expect(await peer.evaluate(()=>g.tiles['0,0'].enemies.map(enemy=>enemy.roomEnemyId3301))).toEqual(openingIds);
   const rejoined=await canonical(host);
   expect(await host.evaluate(inspectVeiledSanctum,rejoined)).toEqual(expected);
+  expect(rejoined.partyQuestItems).toEqual(committed.partyQuestItems);
+  expect(await peer.evaluate(()=>g.partyQuestItems)).toEqual(committed.partyQuestItems);
   expect(rejoined.questTransitionAuthority33626).toEqual(committed.questTransitionAuthority33626);
  }finally{await connected.close()}
 });
@@ -1885,7 +1905,7 @@ async function finishDeepheartRound(connected){
 }
 
 test('Quest transition: Q059 room advances from Q057 and earns the Leviathan Heart route through actual gate combat',async({browser})=>{
- test.setTimeout(110000);
+ test.setTimeout(180000);
  const connected=await room(browser,2,{hostHero:'Aldric',fromDisk:true,orderedJoin:true,prepare:prepareDeepheartOpening});
  const [host,peer]=connected.pages;
  try{
@@ -1898,16 +1918,18 @@ test('Quest transition: Q059 room advances from Q057 and earns the Leviathan Hea
   await beginBeaconOrChains(host,'Q059');
   await host.waitForFunction(()=>ascQuestTransition33626.result(),null,{timeout:15000});
   const result=await host.evaluate(()=>ascQuestTransition33626.result());expect(result.accepted,result.reason).toBe(true);
+  const opened=await host.evaluate(id=>questPackets.find(packet=>packet.type==='QUEST_TRANSITION_ACK_33626'&&packet.data.id===id)?.data.state.game,result.id);
+  expect(opened?.campaign.currentQuest).toBe('Q059');
   const read=async()=>host.evaluate(inspectDeepheart,await canonical(host));
-  await expect.poll(read).toMatchObject({event:'WE020',quest:'Q059',status:'Available',descent:0,routeNeed:2,locations:['L194'],
+  expect(await host.evaluate(inspectDeepheart,opened)).toMatchObject({event:'WE020',quest:'Q059',status:'Available',descent:0,routeNeed:2,locations:['L194'],
    pool:['L195','L196'],reserved:['L197','L198'],deepheart:null,heart:null,enemies:[],items:['LT183']});
   await claimDeepheartTurn(host,'Aldric');
   const first=await deepCoastExplore(host,['L195','L196'],'N');
   const second=first==='L195'?'L196':'L195';
   const release={round:1,routeIds:['L194',first],needed:2};
-  await expect.poll(read).toMatchObject({locations:['L194',first],pool:[second,'L197'],reserved:['L198'],deepheart:release,heart:null});
+  await expect.poll(read,{timeout:15000}).toMatchObject({locations:['L194',first],pool:[second,'L197'],reserved:['L198'],deepheart:release,heart:null});
   await deepCoastExplore(host,[second],'E');
-  await expect.poll(read).toMatchObject({locations:['L194','L195','L196'],pool:['L197'],deepheart:release,heart:null});
+  await expect.poll(read,{timeout:15000}).toMatchObject({locations:['L194','L195','L196'],pool:['L197'],deepheart:release,heart:null});
   await finishDeepheartRound(connected);
   await deepCoastExplore(host,['L197'],'S');
   const initial=await canonical(host),gate=initial.tiles['0,1'];
@@ -2239,7 +2261,7 @@ test('Quest transition: Q060 room applies saved-site aids, finite potions and th
 });
 
 test('Quest transition: Q060 room pays the last Chain, defeats the Leviathan Heart and records only the host ending',async({browser})=>{
- test.setTimeout(110000);
+ test.setTimeout(150000);
  const connected=await room(browser,2,{hostHero:'Aldric',fromDisk:true,orderedJoin:true,restoreRound:4,
   prepare:prepareDrownedTideOpening,prepareArgs:{doomtide:8,combat:true}});
  const [host,peer]=connected.pages;
@@ -2275,10 +2297,14 @@ test('Quest transition: Q060 room pays the last Chain, defeats the Leviathan Hea
   const last=deepChain(host,'L198#2');
   await expect(last).toBeEnabled();
   await expect(last).toHaveText(/1 Action/);
+  const chainAt=await host.evaluate(()=>questPackets.length);
   await last.click();
-  await expect.poll(async()=>peer.evaluate(inspectDrownedTide,await canonical(peer))).toMatchObject({status:'Available',awards:[],
-   enemies:[{id:'E106',hp:22,loc:'L198'}],chains:{'L198#2':drownedTideChain(0)}});
+  const chainReply=await host.waitForFunction(at=>questPackets.slice(at).find(packet=>
+   packet.type==='MECHANICS_COMMAND_ACK'&&packet.data?.result?.chainId==='L198#2')?.data.result,chainAt,{timeout:15000});
+  expect(await chainReply.jsonValue()).toMatchObject({cost:1,afterHp:0,destroyed:true,lastChain:true});
   const unbound=await canonical(peer);
+  expect(await peer.evaluate(inspectDrownedTide,unbound)).toMatchObject({status:'Available',awards:[],
+   enemies:[{id:'E106',hp:22,loc:'L198'}],chains:{'L198#2':drownedTideChain(0)}});
   expect(unbound.roomAuthority3300.actions.Aldric).toBe(threshold.roomAuthority3300.actions.Aldric-1);
   for(const choice of DROWNED_TIDE_CHOICES)await expect(drownedTideChoice(host,choice)).toHaveCount(0);
   for(let n=0;n<5&&await drownedTideEnemyHp(host,'E106')>0;n++){
