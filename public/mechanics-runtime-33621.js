@@ -39,8 +39,8 @@ async function useDamageConsumable1089(h,key,itemId){
  const item=lootById(itemId),target=chooseItemEnemy(h,item.name,itemId!=='LT020');
  if(!target)return {cancelled:true};
  const enemyId=target.en.roomEnemyId3301;
- if(!enemyId)return fail('Wait for the room to synchronize this Enemy before using the Consumable.');
- const result=await command('DAMAGE_CONSUMABLE_1089',{itemKey:key,enemyId},h);
+ if(!enemyId&&(boundRoom()||itemId!=='LT017'))return fail('Wait for the room to synchronize this Enemy before using the Consumable.');
+ const result=await command('DAMAGE_CONSUMABLE_1089',{itemKey:key,enemyId,...(!boundRoom()&&itemId==='LT017'?{localEnemy:target.en}:{})},h);
  if(!result?.error&&typeof renderInventory==='function')renderInventory();
  return result;
 }
@@ -171,6 +171,7 @@ function install(){
  window.useConsumable=function(h,key){
   const row=heroInventory(h).find(r=>r.key===key);
   if(['LT001','LT002','LT003'].includes(row?.id))return useHealingPotion1082(h,key);
+  if(row?.id==='LT017')return useDamageConsumable1089(h,key,row.id);
   if(boundRoom()&&window.ascRoomTurn33618?.state()?.damageConsumables1089===true&&['LT016','LT019','LT020'].includes(row?.id))return useDamageConsumable1089(h,key,row.id);
   if(row?.id==='LT015')return command('SMOKE_BOMB_1061',{itemKey:key},h).then(result=>{if(!result?.error)renderInventory();return result});
   if(row?.id==='LT009')return command('FOCUS_TONIC',{},h).then(async result=>{if(!result?.error)await window.ascHealingSummons33627?.resolvePassives(h);return result});

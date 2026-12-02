@@ -110,7 +110,7 @@ function ensureDurations(unit,options={}){
 function durationEnded(meta,stage,options){
  const duration=String(meta.duration||'').toLowerCase().replace(/\s+/g,' ');
  if(stage==='start'&&/until (?:the )?start of (?:your )?next (?:turn|activation)/.test(duration))return String(meta.appliedToken??'')!==String(options.token??'');
- if(stage==='end'&&/until (?:the )?end of (?:your )?next (?:turn|activation)/.test(duration))return String(meta.appliedToken??'')!==String(options.token??'');
+ if(stage==='end'&&/until (?:the )?end of (?:your |its )?next (?:turn|activation)/.test(duration))return String(meta.appliedToken??'')!==String(options.token??'');
  if(stage==='end'&&/(?:until|or) (?:the )?end of (?:your )?(?:current )?turn/.test(duration)&&!duration.includes('next'))return true;
  return stage==='round'&&/(?:until|or) (?:the )?end of (?:the )?round/.test(duration)&&meta.round<=Number(options.round);
 }

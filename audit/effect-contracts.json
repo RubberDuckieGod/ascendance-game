@@ -63,6 +63,43 @@
           ]
         }
       ]
+    },
+    {
+      "id": "LT017",
+      "sheet": "Loot Deck",
+      "rules": "Choose an enemy at your Location or a connected Location. It gains Slowed until the end of its next activation; discard.",
+      "clauses": [
+        {
+          "text": "Choose only a living Enemy at your Location or a connected Location. Unselected Enemies remain unchanged, and cancellation, blocked connections, out-of-range targets and off-turn use preserve resources.",
+          "browser": [
+            "frost-flask-1061.spec.cjs :: LT017 Frost Flask slows only the chosen Enemy through its next actual activation and discards",
+            "frost-flask-1061.spec.cjs :: room LT017 honors Ward, refuses out-of-range or off-turn use, and commits the final Action once"
+          ],
+          "native": [
+            "LT017 refuses blocked connections and pays only a real Master Engineer waiver"
+          ]
+        },
+        {
+          "text": "Apply Slowed without damage when Ward permits it. The Enemy moves one fewer Location on its next activation and the Flask's Slowed expires at that activation's end. Other activations and round expiry leave it active, and an independent grant can survive it.",
+          "browser": [
+            "frost-flask-1061.spec.cjs :: LT017 Frost Flask slows only the chosen Enemy through its next actual activation and discards",
+            "frost-flask-1061.spec.cjs :: room LT017 honors Ward, refuses out-of-range or off-turn use, and commits the final Action once"
+          ],
+          "native": [
+            "LT017 expires after the selected Enemy activation and preserves an independent Slowed grant"
+          ]
+        },
+        {
+          "text": "When use resolves, spend one general Action or the explicit Master Engineer waiver and move one actual Flask to the Loot discard. Commit the final Action atomically and reject repeated spending.",
+          "browser": [
+            "frost-flask-1061.spec.cjs :: LT017 Frost Flask slows only the chosen Enemy through its next actual activation and discards",
+            "frost-flask-1061.spec.cjs :: room LT017 honors Ward, refuses out-of-range or off-turn use, and commits the final Action once"
+          ],
+          "native": [
+            "LT017 refuses blocked connections and pays only a real Master Engineer waiver"
+          ]
+        }
+      ]
     }
   ]
 }

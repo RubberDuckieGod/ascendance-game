@@ -102,3 +102,40 @@ test('Master Engineer can waive the Action cost once, including for legacy saved
  assert.ok(use(g,'LT019').error);
  assert.deepEqual(g,committed);
 });
+
+test('LT017 expires after the selected Enemy activation and preserves an independent Slowed grant',()=>{
+ for(const mode of ['unaffected','permanent','legacy']){
+  const {g,enemy}=fixture('LT017',{targetKey:'1,0',hp:5,qty:'2',conditions:mode==='unaffected'?[]:['Slowed']});
+  if(mode==='legacy')enemy.slowedUntilActivation=true;
+  if(mode==='permanent')Status.recordApplication(enemy,'Slowed',{duration:'Until removed.'});
+  enemy.statusActivation33627={start:'previous'};
+  assert.equal(use(g,'LT017').slowed,true);
+  assert.equal(enemy.hp,5);
+  assert.equal(g.inventory.Aldric[0].qty,1);
+  assert.deepEqual(g.lootDiscard,['LT017']);
+  assert.equal(enemy.slowedUntilActivation,undefined);
+  Status.expireRound(g,g.round);
+  assert.equal(Status.has(enemy,'Slowed'),true);
+  assert.equal(Status.start(enemy,{token:'recipient',baseActions:3}).actions,2);
+  Status.end(enemy,{token:'recipient'});
+  assert.equal(Status.has(enemy,'Slowed'),mode==='permanent');
+  const committed=structuredClone(g);
+  assert.ok(use(g,'LT017').error);
+  assert.deepEqual(g,committed);
+ }
+});
+
+test('LT017 refuses blocked connections and pays only a real Master Engineer waiver',()=>{
+ const {g,enemy}=fixture('LT017',{targetKey:'1,0',hp:5,actions:0});
+ g.freeConsumable32526=true;g.tiles['0,0'].edges.E={blocked:true};
+ const before=structuredClone(g);
+ assert.ok(use(g,'LT017').error);
+ assert.deepEqual(g,before);
+ g.tiles['0,0'].edges.E=true;
+ assert.equal(use(g,'LT017').cost,0);
+ assert.equal(g.freeConsumable32526,false);
+ assert.deepEqual(g.inventory.Aldric,[]);
+ assert.deepEqual(g.lootDiscard,['LT017']);
+ assert.equal(enemy.hp,5);
+});
+
