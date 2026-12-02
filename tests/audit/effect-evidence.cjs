@@ -15,25 +15,41 @@ function browserPassed(report){
  }for(const child of s.suites||[])visit(child);}
  visit(report);return passed;
 }
-function evidenceProblem(record,evidence){
- if(!evidence||evidence.schema!==1)return 'No current full-effect evidence.';
- if(evidence.sourceFingerprint!==fingerprint())return 'Evidence source fingerprint is stale.';
- if(evidence.contractHash!==hash(JSON.stringify(contracts())))return 'Reviewed effect contracts changed.';
- if(evidence.native?.exitCode!==0||evidence.native?.command!=='npm test')return 'Foundation suite did not pass.';
- if(evidence.native?.sourceFingerprint!==evidence.sourceFingerprint)return 'Native and browser evidence refer to different sources.';
- for(const clause of record.clauses){
-  if(!clause.text||!((clause.browser||[]).length+(clause.native||[]).length))return 'A clause lacks an independent oracle.';
-  for(const title of clause.browser||[])if(!evidence.browserPassed?.includes(title))return 'Missing passing browser oracle: '+title;
-  for(const title of clause.native||[])if(!evidence.native.passed?.includes(title))return 'Missing passing native oracle: '+title;
- }
- return null;
+function evidenceVerifier(evidence,reviewed=contracts()){
+ if(!evidence||evidence.schema!==1)return ()=> 'No current full-effect evidence.';
+ if(evidence.sourceFingerprint!==fingerprint())return ()=> 'Evidence source fingerprint is stale.';
+ if(evidence.contractHash!==hash(JSON.stringify(reviewed)))return ()=> 'Reviewed effect contracts changed.';
+ if(evidence.native?.exitCode!==0||evidence.native?.command!=='npm test')return ()=> 'Foundation suite did not pass.';
+ if(evidence.native.sourceFingerprint!==evidence.sourceFingerprint)return ()=> 'Native and browser evidence refer to different sources.';
+ const browser=new Set(Array.isArray(evidence.browserPassed)?evidence.browserPassed:[]);
+ const native=new Set(Array.isArray(evidence.native.passed)?evidence.native.passed:[]);
+ return record=>{
+  if(!Array.isArray(record.clauses)||!record.clauses.length)return 'No reviewed effect clauses.';
+  for(const clause of record.clauses){
+   if(!clause.text||!((clause.browser||[]).length+(clause.native||[]).length))return 'A clause lacks an independent oracle.';
+   for(const title of clause.browser||[])if(!browser.has(title))return 'Missing passing browser oracle: '+title;
+   for(const title of clause.native||[])if(!native.has(title))return 'Missing passing native oracle: '+title;
+  }
+  return null;
+ };
 }
-module.exports={hash,fingerprint,contracts,required,browserPassed,evidenceProblem};
+function evidenceProblem(record,evidence){return evidenceVerifier(evidence)(record);}
+module.exports={hash,fingerprint,contracts,required,browserPassed,evidenceProblem,evidenceVerifier};
 if(require.main===module){
  const native=JSON.parse(fs.readFileSync('test-results/effect-native.json','utf8'));
- const report=JSON.parse(fs.readFileSync(process.argv[2]||'test-results/effect-browser.json','utf8'));
- const evidence={schema:1,sourceFingerprint:fingerprint(),contractHash:hash(JSON.stringify(contracts())),native,browserPassed:browserPassed(report),workflowRun:process.env.GITHUB_RUN_ID||null,headSha:process.env.GITHUB_SHA||null};
- for(const record of contracts().records){const problem=evidenceProblem(record,evidence);if(problem)throw Error(record.id+': '+problem);}
+ const focusedReport='test-results/effect-browser.json';
+ const reportPath=process.argv[2]||focusedReport;
+ const bytes=fs.readFileSync(reportPath);
+ const sourceFingerprint=fingerprint();
+ if(path.resolve(reportPath)===path.resolve(focusedReport)){
+  const provenance=JSON.parse(fs.readFileSync('test-results/effect-browser-source.json','utf8'));
+  if(provenance.sourceFingerprint!==sourceFingerprint||provenance.reportHash!==hash(bytes))throw Error('Focused browser evidence differs from the tested source or report.');
+ }
+ const report=JSON.parse(bytes);
+ const reviewed=contracts();
+ const evidence={schema:1,sourceFingerprint,contractHash:hash(JSON.stringify(reviewed)),native,browserPassed:browserPassed(report),workflowRun:process.env.GITHUB_RUN_ID||null,headSha:process.env.GITHUB_SHA||null};
+ const verify=evidenceVerifier(evidence,reviewed);
+ for(const record of reviewed.records){const problem=verify(record);if(problem)throw Error(record.id+': '+problem);}
  fs.writeFileSync('test-results/effect-evidence.json',JSON.stringify(evidence,null,2)+'\n');
- console.log('Current full-effect evidence: '+contracts().records.map(r=>r.id).join(', '));
+ console.log('Current full-effect evidence: '+reviewed.records.map(r=>r.id).join(', '));
 }

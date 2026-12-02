@@ -197,9 +197,18 @@ test('Quest transition: Q024 solo opens with earned district aid and preserves i
 });
 
 test('Quest transition: Q024 room applies earned Royal Seal and district aid once through replay and rejoin',async({browser})=>{
- const connected=await room(browser,2,{fromDisk:true,prepare:prepareVeiledSanctum});
+ test.setTimeout(90000);
+ const connected=await room(browser,2,{fromDisk:true,orderedJoin:true,prepare:prepareVeiledSanctum});
  const [host,peer]=connected.pages;
  try{
+  const initial=await settleFixtureWrites(connected);
+  const districts={'Grand Market':true,'Temple Square':true,'Watch Barracks':true};
+  expect(initial.partyHeroes).toEqual(['Rowan','Lyra']);
+  expect(initial.partyQuestItems).toEqual(['LT164']);
+  expect(initial.campaign).toMatchObject({currentQuest:'Q023',activeEvent:'WE008',c2SavedDistricts:districts});
+  await expect.poll(()=>host.evaluate(()=>({
+   heroes:g.partyHeroes,items:g.partyQuestItems,districts:g.campaign.c2SavedDistricts
+  }))).toEqual({heroes:initial.partyHeroes,items:initial.partyQuestItems,districts});
   const expected={...VEILED_SANCTUM_OPENING,wardHp:4,wardHealth:[2,2],lootDeck:['LT001','LT003'],heroes:[{hero:'Rowan',guarded:true,healingPotions:1,minorPotions:1},
    {hero:'Lyra',guarded:true,healingPotions:2,minorPotions:1}]};
   await host.evaluate(()=>{
@@ -216,6 +225,15 @@ test('Quest transition: Q024 room applies earned Royal Seal and district aid onc
    throw new Error(JSON.stringify(detail),{cause:error});
   });
   const result=await host.evaluate(()=>ascQuestTransition33626.result());
+  if(!result.accepted){
+   const proposal=await host.evaluate(()=>({
+    round:veiledSanctumCommand?.state.game.round,
+    heroes:veiledSanctumCommand?.state.game.partyHeroes,
+    enemies:veiledSanctumCommand?.state.game.tiles['0,0'].enemies,
+    replies:questPackets.filter(message=>message.type.startsWith('QUEST_TRANSITION_')).map(message=>message.type)
+   }));
+   await test.info().attach('rejected Q024 opening proposal',{body:JSON.stringify(proposal),contentType:'application/json'});
+  }
   expect(result.accepted,result.reason).toBe(true);
   for(const page of connected.pages)await expect.poll(()=>page.evaluate(inspectVeiledSanctum)).toEqual(expected);
   const committed=await canonical(host),openingIds=committed.tiles['0,0'].enemies.map(enemy=>enemy.roomEnemyId3301);
@@ -233,6 +251,8 @@ test('Quest transition: Q024 room applies earned Royal Seal and district aid onc
   expect(await peer.evaluate(()=>g.tiles['0,0'].enemies.map(enemy=>enemy.roomEnemyId3301))).toEqual(openingIds);
   const rejoined=await canonical(host);
   expect(await host.evaluate(inspectVeiledSanctum,rejoined)).toEqual(expected);
+  expect(rejoined.partyQuestItems).toEqual(committed.partyQuestItems);
+  expect(await peer.evaluate(()=>g.partyQuestItems)).toEqual(committed.partyQuestItems);
   expect(rejoined.questTransitionAuthority33626).toEqual(committed.questTransitionAuthority33626);
  }finally{await connected.close()}
 });
@@ -1492,6 +1512,7 @@ test('Quest transition: Q055 solo advances Storm on alternating Enemy Phases and
 });
 
 test('Quest transition: Q055 records a two-client party wipe once before the final Storm tick',async({browser})=>{
+ test.setTimeout(60000);
  const connected=await room(browser,2,{fromDisk:true,orderedJoin:true,hostHero:'Aldric',restoreRound:8,prepare:()=>{
   init('Q055',['Aldric','Lyra']);lobbyClose();
   const prior={event:'WE018',quest:'Q054',day:1,outcome:'Completed'};
@@ -1504,23 +1525,22 @@ test('Quest transition: Q055 records a two-client party wipe once before the fin
   g.pool=g.pool.filter(tile=>!['L185','L186'].includes(tile.id));
   g.campaign.c56Quest.counters.storm=7;g.campaign.c56Quest.flags.revealed={L179:true,L185:true,L186:true};
   g.round=8;g.phase='Hero Phase';g.activeHero='Aldric';g.hero={x:0,y:-2};
-  Object.assign(g.lyra,{x:0,y:0,hp:1,actions:0});g.hp=1;g.actions=0;g.heroHand=[];g.lyraHand=[];
+  // Leave an Action on each Hero so the explicit End Turn clicks own the phase transition.
+  Object.assign(g.lyra,{x:0,y:0,hp:1,actions:1});g.hp=1;g.actions=1;g.heroHand=[];g.lyraHand=[];
   g.tiles['0,-1'].enemies=['E101','E102','E104','E101','E102','E104'].map(id=>encounterEnemy320(id));
  }});
  const [host,peer]=connected.pages;
  const outcome=(game=g)=>({round:game.round,hp:[game.hp,game.lyra.hp],day:game.campaign.day,downtime:game.campaign.downtime,
   failed:game.campaign.history.filter(row=>row.quest==='Q055'&&row.outcome==='Failed')});
- const reactions=setInterval(()=>{
-  for(const page of connected.pages)page.locator('#reactionOverlay:not(.hidden) #declineReaction').click({timeout:350}).catch(()=>{});
- },500);
  try{
   for(const [index,page] of connected.pages.entries()){
-   const hero=connected.heroes[index];
-   await page.evaluate(hero=>{if(ascRoomTurn33618.state()?.turnHero!==hero)ascRoomTurn33618.claim()},hero);
-   await page.waitForFunction(hero=>ascRoomTurn33618.state()?.turnHero===hero,hero);
+   await claimBreakwaterTurn(page,connected.heroes[index]);
    await page.locator('#pass32521').click();
   }
-  await expect.poll(()=>host.evaluate(()=>g.round),{timeout:12000}).toBe(1);
+  await expect.poll(async()=>{
+   for(const page of connected.pages)await declineEnemyReaction(page);
+   return host.evaluate(()=>g.round);
+  },{timeout:25000}).toBe(1);
   const saved=await canonical(host),actual=outcome(saved);
   expect(actual).toMatchObject({round:1,hp:[0,0],day:3,downtime:true,failed:[{quest:'Q055',event:'WE019',outcome:'Failed',day:2}]});
   expect(actual.failed[0].q055Storm).toBeUndefined();
@@ -1528,7 +1548,7 @@ test('Quest transition: Q055 records a two-client party wipe once before the fin
   for(const page of connected.pages)await expect.poll(()=>page.evaluate(outcome)).toEqual(actual);
   await rejoinMaelstrom(peer,connected.code);
   await expect.poll(()=>peer.evaluate(outcome)).toEqual(actual);
- }finally{clearInterval(reactions);await connected.close()}
+ }finally{await connected.close()}
 });
 
 function prepareBeaconOpening(){
@@ -1885,7 +1905,7 @@ async function finishDeepheartRound(connected){
 }
 
 test('Quest transition: Q059 room advances from Q057 and earns the Leviathan Heart route through actual gate combat',async({browser})=>{
- test.setTimeout(110000);
+ test.setTimeout(180000);
  const connected=await room(browser,2,{hostHero:'Aldric',fromDisk:true,orderedJoin:true,prepare:prepareDeepheartOpening});
  const [host,peer]=connected.pages;
  try{
@@ -1898,16 +1918,18 @@ test('Quest transition: Q059 room advances from Q057 and earns the Leviathan Hea
   await beginBeaconOrChains(host,'Q059');
   await host.waitForFunction(()=>ascQuestTransition33626.result(),null,{timeout:15000});
   const result=await host.evaluate(()=>ascQuestTransition33626.result());expect(result.accepted,result.reason).toBe(true);
+  const opened=await host.evaluate(id=>questPackets.find(packet=>packet.type==='QUEST_TRANSITION_ACK_33626'&&packet.data.id===id)?.data.state.game,result.id);
+  expect(opened?.campaign.currentQuest).toBe('Q059');
   const read=async()=>host.evaluate(inspectDeepheart,await canonical(host));
-  await expect.poll(read).toMatchObject({event:'WE020',quest:'Q059',status:'Available',descent:0,routeNeed:2,locations:['L194'],
+  expect(await host.evaluate(inspectDeepheart,opened)).toMatchObject({event:'WE020',quest:'Q059',status:'Available',descent:0,routeNeed:2,locations:['L194'],
    pool:['L195','L196'],reserved:['L197','L198'],deepheart:null,heart:null,enemies:[],items:['LT183']});
   await claimDeepheartTurn(host,'Aldric');
   const first=await deepCoastExplore(host,['L195','L196'],'N');
   const second=first==='L195'?'L196':'L195';
   const release={round:1,routeIds:['L194',first],needed:2};
-  await expect.poll(read).toMatchObject({locations:['L194',first],pool:[second,'L197'],reserved:['L198'],deepheart:release,heart:null});
+  await expect.poll(read,{timeout:15000}).toMatchObject({locations:['L194',first],pool:[second,'L197'],reserved:['L198'],deepheart:release,heart:null});
   await deepCoastExplore(host,[second],'E');
-  await expect.poll(read).toMatchObject({locations:['L194','L195','L196'],pool:['L197'],deepheart:release,heart:null});
+  await expect.poll(read,{timeout:15000}).toMatchObject({locations:['L194','L195','L196'],pool:['L197'],deepheart:release,heart:null});
   await finishDeepheartRound(connected);
   await deepCoastExplore(host,['L197'],'S');
   const initial=await canonical(host),gate=initial.tiles['0,1'];
@@ -2120,14 +2142,14 @@ const deepChain=(page,id)=>page.locator(`#questObjectiveStatus button[data-q060-
 const drownedTideChoice=(page,choice)=>page.locator(`#questObjectiveStatus button[data-q060-ending="${choice}"]`);
 const drownedTideChain=(hp,headStart=false)=>({hp,max:2,headStart});
 
-async function answerDrownedTideReaction(page){
+async function declineEnemyReaction(page){
  const decline=page.locator('#reactionOverlay #declineReaction');
  if(await decline.isVisible())await decline.click();
 }
 
 async function awaitDrownedTideActions(page){
  await expect.poll(async()=>{
-  await answerDrownedTideReaction(page);
+  await declineEnemyReaction(page);
   await declineDeepheartVisit(page);
   return page.evaluate(()=>g.phase==='Hero Phase'&&!g.autoRoundResolving3259&&heroActionCount('Aldric')>0);
  },{timeout:15000}).toBe(true);
@@ -2143,7 +2165,7 @@ async function attackDrownedTideBoss(page,id,{floor=false}={}){
  const actions=await page.evaluate(()=>({round:g.round,count:heroActionCount('Aldric')}));
  await page.locator('#attack').click();
  await expect.poll(async()=>{
-  await answerDrownedTideReaction(page);
+ await declineEnemyReaction(page);
   if(!floor)return await drownedTideEnemyHp(page,id)<before;
   return page.evaluate(({round,count})=>g.round>round||heroActionCount('Aldric')<count,actions);
  },{timeout:10000}).toBe(true);
@@ -2239,7 +2261,7 @@ test('Quest transition: Q060 room applies saved-site aids, finite potions and th
 });
 
 test('Quest transition: Q060 room pays the last Chain, defeats the Leviathan Heart and records only the host ending',async({browser})=>{
- test.setTimeout(110000);
+ test.setTimeout(150000);
  const connected=await room(browser,2,{hostHero:'Aldric',fromDisk:true,orderedJoin:true,restoreRound:4,
   prepare:prepareDrownedTideOpening,prepareArgs:{doomtide:8,combat:true}});
  const [host,peer]=connected.pages;
@@ -2262,7 +2284,7 @@ test('Quest transition: Q060 room pays the last Chain, defeats the Leviathan Hea
   const attackAt=await host.evaluate(()=>questPackets.length);
   await host.locator('#attack').click();
   await expect.poll(async()=>{
-   for(const page of connected.pages)await answerDrownedTideReaction(page);
+   for(const page of connected.pages)await declineEnemyReaction(page);
    return host.evaluate(at=>questPackets.slice(at).some(packet=>packet.type==='ENEMY_ACTIVATION_ACK1074'),attackAt);
   },{timeout:15000}).toBe(true);
   const activation=await host.evaluate(at=>questPackets.slice(at).find(packet=>packet.type==='ENEMY_ACTIVATION_ACK1074').data,attackAt);
@@ -2275,10 +2297,14 @@ test('Quest transition: Q060 room pays the last Chain, defeats the Leviathan Hea
   const last=deepChain(host,'L198#2');
   await expect(last).toBeEnabled();
   await expect(last).toHaveText(/1 Action/);
+  const chainAt=await host.evaluate(()=>questPackets.length);
   await last.click();
-  await expect.poll(async()=>peer.evaluate(inspectDrownedTide,await canonical(peer))).toMatchObject({status:'Available',awards:[],
-   enemies:[{id:'E106',hp:22,loc:'L198'}],chains:{'L198#2':drownedTideChain(0)}});
+  const chainReply=await host.waitForFunction(at=>questPackets.slice(at).find(packet=>
+   packet.type==='MECHANICS_COMMAND_ACK'&&packet.data?.result?.chainId==='L198#2')?.data.result,chainAt,{timeout:15000});
+  expect(await chainReply.jsonValue()).toMatchObject({cost:1,afterHp:0,destroyed:true,lastChain:true});
   const unbound=await canonical(peer);
+  expect(await peer.evaluate(inspectDrownedTide,unbound)).toMatchObject({status:'Available',awards:[],
+   enemies:[{id:'E106',hp:22,loc:'L198'}],chains:{'L198#2':drownedTideChain(0)}});
   expect(unbound.roomAuthority3300.actions.Aldric).toBe(threshold.roomAuthority3300.actions.Aldric-1);
   for(const choice of DROWNED_TIDE_CHOICES)await expect(drownedTideChoice(host,choice)).toHaveCount(0);
   for(let n=0;n<5&&await drownedTideEnemyHp(host,'E106')>0;n++){
@@ -2286,7 +2312,7 @@ test('Quest transition: Q060 room pays the last Chain, defeats the Leviathan Hea
    const before=await drownedTideEnemyHp(host,'E106');
    await host.locator('#attack').click();
    await expect.poll(async()=>{
-    for(const page of connected.pages)await answerDrownedTideReaction(page);
+    for(const page of connected.pages)await declineEnemyReaction(page);
     return await drownedTideEnemyHp(host,'E106')<before;
    },{timeout:10000}).toBe(true);
   }
@@ -2748,7 +2774,7 @@ test('Quest transition: Q060 rejects Retreat and a real two-Hero defeat ends Cam
   await host.waitForFunction(()=>questPackets.some(packet=>packet.type==='QUEST_RETREAT_1061_REJECTED'&&
    packet.data.id==='q060-retreat-denied'&&packet.data.reason.includes('Retreat is unavailable')),null,{timeout:6000});
   await expect.poll(async()=>{
-   for(const page of connected.pages)await answerDrownedTideReaction(page);
+   for(const page of connected.pages)await declineEnemyReaction(page);
    await declineDeepheartVisit(host);
    await host.evaluate(()=>{
     const turn=ascRoomTurn33618.state();

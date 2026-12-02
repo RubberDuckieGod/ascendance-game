@@ -25,8 +25,69 @@ function discardUsedLoot(g,inventory,index){
  if(--row.qty===0)inventory.splice(index,1);
  (g.lootDiscard??=[]).push(row.id);
 }
+const ropeHealing1061=()=>typeof module==='object'&&module.exports?require('./healing-summons-rules-33627.js'):globalThis.ascHealingSummonsRules33627;
+const ropeWorld1061=()=>typeof module==='object'&&module.exports?require('./enemy-world-v1074.js'):globalThis.ascEnemyWorld1074;
+function ropeMoves1061(g,h,itemKey){
+ const b=body(g,h),origin=pos(g,h),from=tile(g,h),H=ropeHealing1061(),W=ropeWorld1061();
+ if(!H.alive(g,h)||g.phase!=='Hero Phase'||g.campaign?.downtime||g.campaign?.campaignEnded||g.passedHeroes32521?.[h]||!from)return {error:'Use Rope & Grapnel during your own living Hero turn.'};
+ if(H.hasPending(g,h))return {error:'Resolve the current movement or passive choice first.'};
+ const movement=H.moveError(g,h)||(b.partyMoveBlocked1058?.round===g.round?'Your movement has ended for this turn.':null);
+ if(movement)return {error:movement};
+ const inventory=g.inventory?.[h]||[],index=inventory.findIndex(row=>row.id==='LT025'&&row.kind==='loot'&&row.key===itemKey&&Number.isSafeInteger(Number(row.qty))&&Number(row.qty)>0);
+ if(index<0)return {error:'That Rope & Grapnel is no longer in your Inventory.'};
+ const free=b.freeConsumable32526===true,available=Number(b.actions||0)-Number(b.attackOnlyActions||0),baseCost=free?0:1;
+ if(available<baseCost)return {error:'Using Rope & Grapnel requires 1 general Action.'};
+ const fromKey=k(origin.x,origin.y),moves=[];
+ for(const edge of W.edges(g,fromKey)){
+  const dest=g.tiles[edge.key];
+  const [x,y]=edge.key.split(',').map(Number),dir=x>origin.x?'E':x<origin.x?'W':y>origin.y?'S':'N';
+  const opposite={N:'S',E:'W',S:'N',W:'E'}[dir];
+  if(edge.blocked||edge.fractured||from.edges?.[dir]?.open===false||dest.edges?.[opposite]?.open===false||
+     dest.revealed===false||dest.unrevealed||dest.faceDown||dest.sealed||dest.gateLocked)continue;
+  const blockedKeys=[`${fromKey}>${edge.key}`,`${edge.key}>${fromKey}`,`${fromKey}|${edge.key}`,`${edge.key}|${fromKey}`];
+  if(blockedKeys.some(key=>g.blockedConnections?.[key]||g.campaign?.blockedConnections?.[key]))continue;
+  const cost=W.moveCost(g,h,edge.key,{free:true});
+  if(!cost.allowed)continue;
+  const total=baseCost+Number(cost.penalties||0)+Number(cost.barricade||0);
+  if(total<=available)moves.push({tileKey:edge.key,name:dest.name||edge.key,cost:total});
+ }
+ if(!moves.length)return {error:'No legal connected revealed Location for Rope & Grapnel.'};
+ return {moves,fromKey,free,index};
+}
+function useRope1061(g,h,args){
+ const check=ropeMoves1061(g,h,args.itemKey);if(check.error)return check;
+ const chosen=check.moves.find(move=>move.tileKey===args.tileKey);
+ if(!chosen)return {error:'Choose a legal connected revealed Location for Rope & Grapnel.'};
+ const H=ropeHealing1061(),W=ropeWorld1061(),{fromKey,free,index}=check,b=body(g,h),to=chosen.tileKey,[x,y]=to.split(',').map(Number);
+ b.actions-=chosen.cost;if(free)b.freeConsumable32526=false;
+ discardUsedLoot(g,g.inventory[h],index);Object.assign(pos(g,h),{x,y});
+ W.heroMoved(g,h,fromKey);
+ H.entryPassives(g,[h],to,{}, {actor:h},h);
+ const entryReceipt=H.makeEntryReceipt(g,h,to,{});
+ const message=`${h} uses Rope & Grapnel to enter ${chosen.name} and discards it.`;
+ (g.adventureLog??=[]).unshift(message);
+ return {cost:chosen.cost,itemId:'LT025',message,entryReceipt,enemyEntries1074:[{hero:h,fromKey,toKey:to}]};
+}
 const encounter=g=>String((g.mechanics33621?.encounterSerial?`${g.campaign?.currentQuest}:${g.campaign?.day}:${g.mechanics33621.encounterSerial}`:null)||g.activeEncounter320?.token||`${g.campaign?.instanceId32537||''}:${g.campaign?.currentQuest}:${g.campaign?.day}:${g.campaign?.questAttempt||0}`);
 const turn=(g,h)=>`${g.round}:${g.roomAuthority3300?.startSeqByHero?.[h]||g.heroAbilityRuntime3362?.counters?.['turn:'+h]||1}`;
+function orbScenarioKey(g){
+ const campaign=g.campaign||{},epoch=g.partyResourceEpoch1058??g.questTransitionAuthority33626?.epoch??0;
+ return 'LT150:'+JSON.stringify([campaign.instanceId32537||'',campaign.currentQuest||'',epoch,campaign.questAttempt??'']);
+}
+function orbAvailable(g,h){
+ const campaign=g.campaign||{},turns=g.extraTurns33621,used=turns?.used||{};
+ if(!campaign.currentQuest||campaign.downtime||campaign.campaignEnded||g.passedHeroes32521?.[h]||
+    turns?.active?.[h]||used[orbScenarioKey(g)]||!(g.inventory?.[h]||[]).some(row=>row.id==='LT150'&&row.qty>0))return false;
+ // Older saves keyed the use by Hero and Campaign Day. Victory Exploration can
+ // advance the Day before the party leaves the same Scenario.
+ const victory=campaign.afterQuestExplore32920;
+ const days=victory?.active&&victory.quest===campaign.currentQuest?[campaign.day,Number(campaign.day)-1]:[campaign.day];
+ const legacy=days.map(day=>`:LT150:${campaign.instanceId32537||''}:${campaign.currentQuest}:${day}`);
+ return !Object.keys(used).some(key=>used[key]&&legacy.some(suffix=>key.endsWith(suffix)));
+}
+function carryExtraTurnUses(g){
+ return Object.fromEntries(Object.entries(g.extraTurns33621?.used||{}).filter(([key])=>!key.includes(':LT150:')));
+}
 function neighbors(g,p){return Object.entries(g.tiles||{}).filter(([key,t])=>{const [x,y]=key.split(',').map(Number),dx=x-p.x,dy=y-p.y;if(Math.abs(dx)+Math.abs(dy)!==1)return false;const d=dx===1?'E':dx===-1?'W':dy===1?'S':'N',op={N:'S',S:'N',E:'W',W:'E'};return g.tiles[k(p.x,p.y)]?.edges?.[d]&&t.edges?.[op[d]]}).map(([key,t])=>({key,t}))}
 function nearFeature(g,t){const entry=Object.entries(g.tiles||{}).find(([,v])=>v===t);if(!entry)return false;const [x,y]=entry[0].split(',').map(Number);return [t,...neighbors(g,{x,y}).map(q=>q.t)].some(z=>(z.structures||[]).length||(z.terrainFeatures||[]).length||/structure|obstacle|forest|woods|ruins?|fortress|mountain|rock/i.test([z.type,z.terrain,...(z.traits||[])].join(' ')))}
 function restriction(t){if(!t||t.lockpickBypassed33621)return null;const r=(t.restrictions||[]).find(x=>/^(locked|simple trap)$/i.test(x.type));if(r)return r;if(t.locked||t.simpleTrap||/\blocked\b|\bsimple trap\b/i.test([t.special,t.ongoing].join(' ')))return {type:t.locked?'Locked':'Simple Trap',action:t.interaction?'interact':'search',cost:1};return null}
@@ -131,6 +192,58 @@ function useSmokeBomb1061(g,h,args){
 // Potion use must be a single canonical transaction: validate recipient and
 // inventory before spending, then debit AP and consume exactly one potion.
 const healingPotions1082={LT001:{name:'Minor Healing Potion',amount:2},LT002:{name:'Healing Potion',amount:4},LT003:{name:'Greater Healing Potion',amount:6}};
+const recoveryLoot={LT007:'Restorative Tonic',LT010:'Guarding Draught',LT029:'Emergency Supplies'};
+function recoveryLootOptions(g,h,itemKey){
+ const b=body(g,h),statuses=boneStatuses1059(),fates=g?.campaign?.heroFates||{};
+ const available=hero=>{const unit=body(g,hero);return !!unit&&!unit.lost&&!unit.removed&&!['Dead','Lost','Removed'].includes(fates[hero]?.status)};
+ if(!g?.partyHeroes?.includes(h)||!available(h)||Number(b.hp)<=0)return {error:'A living Hero must use this consumable.'};
+ if(g.phase!=='Hero Phase'||g.campaign?.downtime||g.campaign?.campaignEnded||g.passedHeroes32521?.[h])return {error:'Use this consumable during your Hero turn.'};
+ const blocked=statuses.actionError(b);if(blocked)return {error:blocked};
+ const inventory=g.inventory?.[h]||[],index=inventory.findIndex(row=>row.key===itemKey&&row.kind==='loot'&&
+  Object.hasOwn(recoveryLoot,row.id)&&Number.isSafeInteger(Number(row.qty))&&Number(row.qty)>0);
+ if(index<0)return {error:'That consumable is no longer in your Inventory.'};
+ const free=b.freeConsumable32526===true,cost=free?0:1;
+ if(!free&&Number(b.actions||0)-Number(b.attackOnlyActions||0)<1)return {error:'Using this consumable requires 1 general Action.'};
+ const itemId=inventory[index].id,origin=pos(g,h);
+ const targets=itemId==='LT007'?g.partyHeroes.filter(hero=>{
+  if(!available(hero))return false;
+  const unit=body(g,hero),where=pos(g,hero);
+  return origin&&where&&where.x===origin.x&&where.y===origin.y&&(statuses.has(unit,'Weakened')||
+   Number(unit.hp)<statuses.maxHp(g,hero)&&!unit.noHealUntilTurnEnd&&unit.noHealUntilRound!==g.round);
+ }):[h];
+ if(!targets.length)return {error:'No Hero at this Location can recover Health or remove Weakened.'};
+ return {index,itemId,name:recoveryLoot[itemId],cost,free,targets};
+}
+function useRecoveryLoot(g,h,args={}){
+ const quote=recoveryLootOptions(g,h,args.itemKey);if(quote.error)return quote;
+ const target=args.targetHero||h;
+ if(!quote.targets.includes(target))return {error:'Choose an eligible Hero at your Location.'};
+ const statuses=boneStatuses1059(),healing=typeof module==='object'&&module.exports?require('./healing-summons-rules-33627.js'):globalThis.ascHealingSummonsRules33627;
+ if(!healing)return {error:'Recovery rules are unavailable.'};
+ const b=body(g,h),recipient=body(g,target),context={actor:h,random:args.random,log:message=>(g.adventureLog??=[]).unshift(message)};
+ if(quote.free)b.freeConsumable32526=false;else b.actions-=quote.cost;
+ discardUsedLoot(g,g.inventory[h],quote.index);
+ let healed=0,removedCondition=null,guarded=false,cardsDrawn=0;
+ if(quote.itemId==='LT007'){
+  if(statuses.has(recipient,'Weakened')){
+   healing.removeCondition(g,target,'Weakened',context,h);statuses.remove(recipient,'Weakened');removedCondition='Weakened';
+  }
+  if(Number(recipient.hp)<statuses.maxHp(g,target))healed=healing.heal(g,target,1,context,h);
+ }else if(quote.itemId==='LT010'){
+  const existing=statuses.has(b,'Guarded');
+  if(!existing)healing.grant(g,h,'Guarded',context,h);
+  guarded=statuses.has(b,'Guarded');
+  if(guarded)statuses.recordTemporaryApplication(b,'Guarded',{wasPresent:existing,source:'LT010',round:g.round,duration:'Until removed.'});
+ }else{
+  if(Number(b.hp)<statuses.maxHp(g,h))healed=healing.heal(g,h,2,context,h);
+  cardsDrawn=healing.draw(g,h,1,context);
+ }
+ const effect=quote.itemId==='LT010'?(guarded?' gains Guarded':' does not gain Guarded'):
+  (removedCondition?' removes Weakened and':'')+' recovers '+healed+' Health'+(quote.itemId==='LT029'?' and draws '+cardsDrawn+' Hero card'+(cardsDrawn===1?'':'s'):'');
+ const message='ITEM: '+h+' uses '+quote.name+'. '+target+effect+'. '+quote.name+' discarded.';
+ (g.adventureLog??=[]).unshift(message);
+ return {cost:quote.cost,free:quote.free,itemId:quote.itemId,targetHero:target,heal:healed,removedCondition,guarded,cardsDrawn,patchChanged:true,message};
+}
 function healingPotionOptions1082(g,h,itemKey){
  const statuses=boneStatuses1059(),b=body(g,h),p=pos(g,h),fates=g?.campaign?.heroFates||{};
  if(!g?.partyHeroes?.includes(h)||!b||Number(b.hp)<=0||b.lost||b.removed||['Dead','Lost','Removed'].includes(fates[h]?.status))return {error:'A living Hero must use the potion.'};
@@ -175,6 +288,7 @@ function useHealingPotion1082(g,h,args={}){
 const damageConsumables1089={
  LT016:{name:'Fire Flask',amount:2,connected:true,burning:true},
  LT017:{name:'Frost Flask',connected:true,slowed:true},
+ LT018:{name:'Thunderstone',connected:false,stunned:true},
  LT019:{name:'Throwing Knife',amount:2,connected:true},
  LT020:{name:'Heavy Throwing Axe',amount:3,connected:false}
 };
@@ -194,13 +308,13 @@ function useDamageConsumable1089(g,h,args={}){
  if(!free&&Number(b.actions||0)-Number(b.attackOnlyActions||0)<1)return {error:'Using this consumable requires 1 general Action.'};
  const world=typeof module==='object'&&module.exports?require('./enemy-world-v1074.js'):globalThis.ascEnemyWorld1074;
  if(!world)return {error:'Enemy rules are unavailable.'};
- const origin=world.key(p);
- if(!origin||!g.tiles?.[origin]||!args.enemyId&&!(item.slowed&&args.localEnemy))return {error:'Choose a living Enemy within this consumable’s range.'};
+ const origin=world.key(p),statusOnly=item.slowed||item.stunned;
+ if(!origin||!g.tiles?.[origin]||!args.enemyId&&!(statusOnly&&args.localEnemy))return {error:'Choose a living Enemy within this consumable’s range.'};
  const locations=[origin];
  if(item.connected)locations.push(...world.edges(g,origin).filter(edge=>!edge.blocked&&!edge.fractured).map(edge=>edge.key));
  let targetKey,en;
  for(const location of locations){
-  en=g.tiles?.[location]?.enemies?.find(enemy=>Number(enemy.hp)>0&&(args.enemyId?enemy.roomEnemyId3301===args.enemyId:item.slowed&&enemy===args.localEnemy));
+  en=g.tiles?.[location]?.enemies?.find(enemy=>Number(enemy.hp)>0&&(args.enemyId?enemy.roomEnemyId3301===args.enemyId:statusOnly&&enemy===args.localEnemy));
   if(en){targetKey=location;break}
  }
  if(!en)return {error:'Choose a living Enemy within this consumable’s range.'};
@@ -209,17 +323,17 @@ function useDamageConsumable1089(g,h,args={}){
  if(--inventory[index].qty===0)inventory.splice(index,1);
  (g.lootDiscard??=[]).push(itemId);
  const attack={attackerId:h,attackerKind:'hero',isAttack:false,ranged:targetKey!==origin,melee:targetKey===origin,damageType:item.burning?'Fire':'Physical',eventId:args.commandId};
- const {damage,defeated:killed}=item.slowed?{damage:0,defeated:false}:world.damageEnemy(g,en,item.amount,attack);
+ const {damage,defeated:killed}=statusOnly?{damage:0,defeated:false}:world.damageEnemy(g,en,item.amount,attack);
  const currentTarget=world.find(g,en);
- let burning=false,slowed=false;
+ const condition=item.slowed?'Slowed':item.stunned?'Stunned':item.burning?'Burning':null;
+ let applied=false;
  if(killed){
   if(!en._killOwner32521){
    en._killOwner32521=h;en._heroKillCredited32519=h;g.heroKills3259??={};
    g.heroKills3259[h]=Number(g.heroKills3259[h]||0)+1;
   }
   if(currentTarget)currentTarget.t.enemies=currentTarget.t.enemies.filter(enemy=>enemy!==en);
- }else if((item.burning||item.slowed)&&currentTarget){
-  const condition=item.slowed?'Slowed':'Burning';
+ }else if(condition&&currentTarget){
   const random=args.random||Math.random,context=world.context(g,en,{randomRoll:1+Math.floor(random()*6),statusHarmful:true});
   const rule=world.A.statusApplication(context,context.enemy,condition);
   world.applyPlan(g,en,rule);
@@ -230,24 +344,28 @@ function useDamageConsumable1089(g,h,args={}){
     const legacy=en.slowedUntilActivation&&!en.statusDurations33628?.Slowed?.sources;
     statuses.recordTemporaryApplication(en,condition,{wasPresent:wasPresent&&!legacy,source:itemId,round:g.round,duration:'Until the end of its next activation.'});
     delete en.slowedUntilActivation;
-    slowed=true;
    }else{
     statuses.recordApplication(en,condition,{round:g.round});
-    burning=true;
    }
+   applied=true;
   }
  }
- const enemyName=en.name||'Enemy',resultText=item.slowed?(slowed?'gains Slowed':'prevents Slowed'):`suffers ${damage} damage${burning?' and gains Burning':''}`,message=`ITEM: ${h} uses ${item.name} — ${free?'0 Actions (Master Engineer free consumable consumed)':'1 Action spent'}. ${enemyName} ${resultText}. ${item.name} discarded.`;
+ const burning=item.burning===true&&applied,enemyName=en.name||'Enemy';
+ const resultText=statusOnly?`${applied?'gains':'prevents'} ${condition}`:`suffers ${damage} damage${burning?' and gains Burning':''}`;
+ const message=`ITEM: ${h} uses ${item.name} — ${free?'0 Actions (Master Engineer free consumable consumed)':'1 Action spent'}. ${enemyName} ${resultText}. ${item.name} discarded.`;
  (g.adventureLog??=[]).unshift(message);
- return {cost,free,itemId,enemyId:args.enemyId,enemyName,from:targetKey,hpBefore,hpAfter:Number(en.hp),damage,killed,burning,...(item.slowed?{slowed}:{}),enemyChanged1074:true,message};
+ return {cost,free,itemId,enemyId:args.enemyId,enemyName,from:targetKey,hpBefore,hpAfter:Number(en.hp),damage,killed,burning,
+  ...(item.slowed?{slowed:applied}:{}),...(item.stunned?{stunned:applied}:{}),enemyChanged1074:true,message};
 }
 function action(g,h,op,args={}){
  if(op==='HEALING_POTION_1082')return useHealingPotion1082(g,h,args);
+ if(op==='RECOVERY_CONSUMABLE')return useRecoveryLoot(g,h,args);
  if(op==='REST'&&g?.campaign?.downtime){
   const capability=typeof module==='object'&&module.exports?require('./masterworks-downtime-capability-1061.js'):globalThis.ascMasterworksDowntimeCapability1061;
   if(capability?.enabled(g))return {error:'Rest is an adventure Action. Use available Downtime services instead.'};
  }
  if(op==='SMOKE_BOMB_1061')return useSmokeBomb1061(g,h,args);
+ if(op==='ROPE_GRAPNEL_1061')return useRope1061(g,h,args);
  if(op==='DAMAGE_CONSUMABLE_1089')return useDamageConsumable1089(g,h,args);
  if(op==='PLAY_UNYIELDING_STAND_1071')return battlefield1071().playStand(g,h,{...args,turnHero:h});
  if(op==='PLAY_TOTEM_1071')return battlefield1071().playTotem(g,h,{...args,turnHero:h},{actor:h});
@@ -267,16 +385,22 @@ function action(g,h,op,args={}){
   b.actions--;b.conditions=(b.conditions||[]).filter(c=>!['Knocked Down','SE016'].includes(typeof c==='string'?c:c?.name||c?.id));if(b.statusDurations33628)delete b.statusDurations33628['Knocked Down'];return {cost:1,stood:true};
  }
  if(down)return {error:'Stand before taking another Action.'};
- const s=hero(g,h);
  if(op==='STAMINA_DRAUGHT'){
   const statuses=typeof module==='object'&&module.exports?require('./status-rules-33627.js'):globalThis.ascStatusRules33627;
   if(!statuses)return {error:'Status rules are unavailable.'};
+  if(g.campaign?.downtime||g.campaign?.campaignEnded||g.passedHeroes32521?.[h])return {error:'Use a Stamina Draught during your Hero turn.'};
   const error=statuses.actionError(b);if(error)return {error};
-  if(!owns(g,h,'LT011'))return {error:'A Stamina Draught is required.'};
-  if(Number(b.actions||0)-Number(b.attackOnlyActions||0)<1)return {error:'Stamina Draught needs 1 general Action.'};
-  const granted=statuses.additionalActions(b,1);b.actions=b.actions-1+granted;consume(g,h,'LT011');
-  return {cost:1,granted};
+  const inventory=g.inventory?.[h]||[],index=args.itemKey==null?consumableIndex(inventory,'LT011'):
+   inventory.findIndex(row=>row.key===args.itemKey&&row.id==='LT011'&&row.kind==='loot'&&Number.isSafeInteger(Number(row.qty))&&Number(row.qty)>0);
+  if(index<0)return {error:'A Stamina Draught is required.'};
+  const free=b.freeConsumable32526===true,cost=free?0:1;
+  if(!free&&Number(b.actions||0)-Number(b.attackOnlyActions||0)<1)return {error:'Stamina Draught needs 1 general Action.'};
+  const granted=statuses.additionalActions(b,1);b.actions=Number(b.actions||0)-cost+granted;
+  if(free)b.freeConsumable32526=false;
+  discardUsedLoot(g,inventory,index);
+  return {cost,granted};
  }
+ const s=hero(g,h);
  if(op==='FOCUS_TONIC'){
   const statuses=typeof module==='object'&&module.exports?require('./status-rules-33627.js'):globalThis.ascStatusRules33627;
   if(!statuses)return {error:'Status rules are unavailable.'};
@@ -321,9 +445,11 @@ function action(g,h,op,args={}){
   if(!g.partyHeroes?.includes(h)||g.passedHeroes32521?.[h]||g.campaign?.downtime||g.campaign?.campaignEnded)return {error:'Use a Lockpick Set during your active Hero turn.'};
   const status=typeof module==='object'&&module.exports?require('./status-rules-33627.js'):globalThis.ascStatusRules33627;
   const error=status?.actionError(b);if(error)return {error};
-  const r=restriction(t);if(!owns(g,h,'LT026'))return {error:'A Lockpick Set is required.'};if(!r)return {error:'No Locked or simple Trap restriction here.'};if((t.enemies||[]).some(e=>e.hp>0))return {error:'Cannot unlock while Engaged.'};
+  const inventory=g.inventory?.[h]||[],r=restriction(t);
+  const item=consumableIndex(inventory,'LT026');
+  if(item<0)return {error:'A Lockpick Set is required.'};if(!r)return {error:'No Locked or simple Trap restriction here.'};if((t.enemies||[]).some(e=>e.hp>0))return {error:'Cannot unlock while Engaged.'};
   if(r.action==='interact'&&(!t.interaction||t.interactionResolved33621))return {error:'No associated Interact is available.'};
-  t.lockpickBypassed33621=true;t.locked=false;t.simpleTrap=false;consume(g,h,'LT026');if(r.action==='interact'){t.interactionResolved33621=true;const gold=Math.max(0,Math.min(1000,Number(t.interaction?.gold||0)));g.gold=Number(g.gold||0)+gold;return {interacted:true,gold}}return {search:true};
+  t.lockpickBypassed33621=true;t.locked=false;t.simpleTrap=false;discardUsedLoot(g,inventory,item);if(r.action==='interact'){t.interactionResolved33621=true;const gold=Math.max(0,Math.min(1000,Number(t.interaction?.gold||0)));g.gold=Number(g.gold||0)+gold;return {interacted:true,gold}}return {search:true};
  }
  return {error:'Unknown mechanics action.'};
 }
@@ -384,5 +510,5 @@ function craftPlan(recipe,inventory,lookup,crystal){
  if(crystal){for(const m of materials){const have=inventory.filter(x=>x.id===m.id).reduce((n,x)=>n+Number(x.qty||0),0);if(have<m.qty&&/^(Rare|Epic)$/i.test(lookup(m.id)?.rarity||'')){m.qty--;substitution={id:m.id,qty:1};break}}}
  return {materials:materials.filter(m=>m.qty>0),substitution,consumeCrystal:!!substitution&&(recipe.consumeCrystal33621===true||(recipe.consumeCrystal33621!==false&&!/\b(?:not|never)\s+(?:consume|discard)\b/i.test(recipe.rules||recipe.special||'')&&/\b(?:consume|discard)\s+(?:the\s+)?Crystal of Creation\b/i.test(recipe.rules||recipe.special||'')))};
 }
-return {state,hero,body,pos,tile,equipped,owns,consume,encounter,turn,neighbors,nearFeature,restriction,cooldowns,cooldownSnapshot,validateCooldownSnapshot,applyCooldowns,action,healingPotionOptions1082,useHealingPotion1082,craftPlan,boneCommandScope,boneCommandOptions,commandBoneServant,preserveBoneCommand};
+return {state,hero,body,pos,tile,equipped,owns,consume,encounter,turn,orbScenarioKey,orbAvailable,carryExtraTurnUses,neighbors,nearFeature,restriction,cooldowns,cooldownSnapshot,validateCooldownSnapshot,applyCooldowns,action,ropeMoves1061,recoveryLootOptions,healingPotionOptions1082,useHealingPotion1082,craftPlan,boneCommandScope,boneCommandOptions,commandBoneServant,preserveBoneCommand};
 });

@@ -8,6 +8,40 @@ async function open(page){
  await page.goto('/',{waitUntil:'domcontentloaded'});
  await page.waitForFunction(()=>window.ascMechanics33621&&window.ascHeroRuntime3362&&window.ascLevelParity3360&&window.ascLevel3360);
 }
+async function openWithLevelInstallRetries(page,consumer,{lateEnemyRuntime=false}={}){
+ if(lateEnemyRuntime){
+  await page.route('**/enemy-runtime-v1074.js*',route=>route.fulfill({contentType:'application/javascript',body:''}),{times:1});
+ }
+ await page.addInitScript(consumer=>{
+  const schedule=window.setTimeout.bind(window),retries=[];
+  window.setTimeout=function(callback,delay,...args){
+   const script=document.currentScript?.src;
+   if((delay===900||delay===2200)&&script&&new URL(script).pathname.endsWith('/level-progression-3360.js')){
+    retries.push(()=>callback(...args));
+    return 0;
+   }
+   return schedule(callback,delay,...args);
+  };
+  window.runLevelRetriesForAudit=()=>{
+   const pending=retries.splice(0);
+   for(const retry of pending){
+    // A late runtime may decorate the existing consumer before a startup retry.
+    const previous=window[consumer];
+    window[consumer]=function(...args){return previous.apply(this,args)};
+    retry();
+   }
+   return pending.length;
+  };
+ },consumer);
+ await open(page);
+ if(!lateEnemyRuntime)await page.waitForFunction(()=>window.ascEnemyRuntime1074?.ready());
+ expect(await page.evaluate(()=>window.runLevelRetriesForAudit())).toBeGreaterThan(0);
+ if(lateEnemyRuntime){
+  expect(await page.evaluate(()=>!!window.ascEnemyRuntime1074)).toBe(false);
+  await page.addScriptTag({url:'/enemy-runtime-v1074.js?v=1074'});
+  await page.waitForFunction(()=>window.ascEnemyRuntime1074?.ready());
+ }
+}
 function prepare({hero,unlock,below,party=[hero],armor=0,enemyCount=1}){
  init('Q003',party);lobbyClose();g.round=1;
  for(const h of party){g.xp[h]=0;g.levels[h]=1;g.equipped[h]={Weapon:null,Armor:null,Shield:null,Offhand:null,Accessory:[]};const state=searchHeroState(h);state.hp=heroMaxHp(h);state.actions=6;state.conditions=[];if(h!=='Aldric'){state.x=0;state.y=0}}
@@ -55,7 +89,8 @@ test('Hero passive: Veyra Level 4 Greater Malefic Hex is target-locked and consu
 });
 
 test('Hero passive: Malachar Level 13 Elemental Dominion ignores exactly 1 Armor in actual Fire Attack damage',async({page},info)=>{
- await open(page);const spec={hero:'Malachar',unlock:13,ability:'Elemental Dominion',armor:2};
+ await openWithLevelInstallRetries(page,'runtimeHeroAttackEnemy');
+ const spec={hero:'Malachar',unlock:13,ability:'Elemental Dominion',armor:2};
  const actual=await samples(page,spec,()=>{
   const tile=g.tiles['0,0'],en=tile.enemies[0];runtimeHeroAttackEnemy('Malachar',{id:'PASSIVE',name:'Passive Fire Attack',category:'Attack',rules:'',traits:'Fire; Spell'},{en,t:tile});return {damage:100-en.hp};
  });
@@ -63,11 +98,26 @@ test('Hero passive: Malachar Level 13 Elemental Dominion ignores exactly 1 Armor
 });
 
 test('Hero passive: Veyra Level 14 Doom Script reduces actual target Armor only with two harmful statuses',async({page},info)=>{
- await open(page);const spec={hero:'Veyra',unlock:14,ability:'Doom Script',armor:2};
+ await openWithLevelInstallRetries(page,'effArmor',{lateEnemyRuntime:true});
+ const spec={hero:'Veyra',unlock:14,ability:'Doom Script',armor:2,enemyCount:2};
  const actual=await samples(page,spec,()=>{
-  const tile=g.tiles['0,0'],en=tile.enemies[0];en.conditions=['Rooted'];const hit=()=>{const before=en.hp;runtimeHeroAttackEnemy('Veyra',{id:'PASSIVE',name:'Passive Attack',category:'Attack',rules:'',traits:''},{en,t:tile});return before-en.hp};const one=hit();en.conditions.push('Poisoned');return {one,two:hit()};
+  const tile=g.tiles['0,0'],[fallback,raider]=tile.enemies;
+  Object.assign(raider,{id:'E001',enemyId:'E001',type:'E001'});
+  function measure(en){
+   en.conditions=['Rooted'];
+   const hit=()=>{
+    const before=en.hp;
+    runtimeHeroAttackEnemy('Veyra',{id:'PASSIVE',name:'Passive Attack',category:'Attack',rules:'',traits:''},{en,t:tile});
+    return before-en.hp;
+   };
+   const one=hit();en.conditions.push('Poisoned');return {one,two:hit()};
+  }
+  return {...measure(fallback),raider:measure(raider)};
  });
- const expected=[{level:13,one:0,two:0},{level:14,one:0,two:1}];await evidence(info,spec,actual,expected);expect(actual.map(row=>({level:row.actualLevel,one:row.one,two:row.two}))).toEqual(expected);expect(page.passiveErrors).toEqual([]);
+ const expected=[{level:13,one:0,two:0},{level:14,one:0,two:1}];await evidence(info,spec,actual,expected);
+ expect(actual.map(row=>({level:row.actualLevel,one:row.one,two:row.two}))).toEqual(expected);
+ expect(actual.map(row=>({level:row.actualLevel,...row.raider}))).toEqual(expected);
+ expect(page.passiveErrors).toEqual([]);
 });
 
 test('Hero passive: Asha Level 14 Ancestors Shelter blocks exactly the first harmful status at a Totem each Round',async({page},info)=>{

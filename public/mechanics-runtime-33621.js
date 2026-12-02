@@ -8,6 +8,17 @@ const boundRoom=()=>typeof mpMode!=='undefined'&&mpMode==='remote'&&typeof mpRoo
 const roomReady=()=>typeof mpConnected==='function'&&mpConnected()&&typeof mpJoinReady!=='undefined'&&mpJoinReady;
 const owned=(h,id)=>R.owns(G(),h,id),eq=(h,id)=>R.equipped(G(),h,id),S=h=>R.hero(G(),h);
 function fail(message){log(message);return {error:message}}
+async function useRope1061(h,key){
+ if(!canAct(h))return fail('Start your own living Hero’s turn before using Rope & Grapnel.');
+ if(pLoc||pSearch||pEnc)return fail('Resolve the current prompt before using Rope & Grapnel.');
+ const offer=R.ropeMoves1061(G(),h,key);if(offer.error)return fail(offer.error);
+ const raw=prompt('Rope & Grapnel — choose a connected revealed Location:\n'+offer.moves.map((move,i)=>`${i+1}. ${move.name} · ${move.cost} Action${move.cost===1?'':'s'}`).join('\n'));
+ if(raw===null||!/^\d+$/.test(raw.trim()))return {cancelled:true};
+ const move=offer.moves[Number(raw)-1];if(!move)return {cancelled:true};
+ const result=await command('ROPE_GRAPNEL_1061',{itemKey:key,tileKey:move.tileKey},h);
+ if(!result?.error){renderInventory();await window.ascHealingSummons33627?.resolvePassives(h);await window.ascHealingSummons33627?.processEntry(g.healingEntries33627?.[h]);}
+ return result;
+}
 function canAct(h){
  if(boundRoom()&&!roomReady())return false;
  const gg=G();if(!gg||!partyHeroes().includes(h)||heroDefeated(h)||gg.phase!=='Hero Phase'||!mpCanControl(h))return false;
@@ -33,14 +44,36 @@ async function useHealingPotion1082(h,key){
   return out;
  }finally{potionPending1082=false}
 }
+let recoveryLootPending=false;
+async function useRecoveryConsumable(h,itemKey){
+ if(recoveryLootPending)return fail('Wait for the current consumable use to finish.');
+ if(!canAct(h))return fail('Start your own living Hero’s turn before using this consumable.');
+ if(pLoc||pSearch||pEnc)return fail('Resolve the current prompt before using a consumable.');
+ const quote=R.recoveryLootOptions(G(),h,itemKey);if(quote.error)return fail(quote.error);
+ let targetHero=quote.targets[0];
+ if(quote.targets.length>1){
+  const raw=prompt(quote.name+' — choose a Hero at this Location:\n'+quote.targets.map((hero,i)=>
+   (i+1)+'. '+heroDisplayName(hero)+' — '+R.body(G(),hero).hp+'/'+heroMaxHp(hero)+' HP').join('\n'));
+  if(raw===null)return {cancelled:true};
+  const index=Number(raw)-1;if(!Number.isInteger(index)||!quote.targets[index])return {cancelled:true};
+  targetHero=quote.targets[index];
+ }
+ recoveryLootPending=true;
+ try{
+  const result=await command('RECOVERY_CONSUMABLE',{itemKey,targetHero},h);
+  if(!result?.error){await window.ascHealingSummons33627?.resolvePassives(h);if(typeof renderInventory==='function')renderInventory()}
+  return result;
+ }finally{recoveryLootPending=false}
+}
 async function useDamageConsumable1089(h,key,itemId){
  if(!canAct(h))return fail('Start your own living Hero’s turn before using a Consumable.');
  if(pLoc||pSearch||pEnc||requests.size)return fail('Resolve the current action before using a Consumable.');
- const item=lootById(itemId),target=chooseItemEnemy(h,item.name,itemId!=='LT020');
+ const item=lootById(itemId),target=chooseItemEnemy(h,item.name,itemId!=='LT018'&&itemId!=='LT020');
  if(!target)return {cancelled:true};
  const enemyId=target.en.roomEnemyId3301;
- if(!enemyId&&(boundRoom()||itemId!=='LT017'))return fail('Wait for the room to synchronize this Enemy before using the Consumable.');
- const result=await command('DAMAGE_CONSUMABLE_1089',{itemKey:key,enemyId,...(!boundRoom()&&itemId==='LT017'?{localEnemy:target.en}:{})},h);
+ const localTarget=!boundRoom()&&['LT017','LT018'].includes(itemId);
+ if(!enemyId&&!localTarget)return fail('Wait for the room to synchronize this Enemy before using the Consumable.');
+ const result=await command('DAMAGE_CONSUMABLE_1089',{itemKey:key,enemyId,...(localTarget?{localEnemy:target.en}:{})},h);
  if(!result?.error&&typeof renderInventory==='function')renderInventory();
  return result;
 }
@@ -60,13 +93,18 @@ async function command(op,args={},h=controlledHero()){
  if(remote()){if(op==='LOCKPICK')args={...args,eligibleCardIds:g.searchDeck.filter(c=>valid(c,R.tile(g,h))).map(c=>String(c.id||c.uid||c.name))};const ack=await rpc('MECHANICS_COMMAND',op,args);if(ack.error)return ack.code==='STALE_MERCHANT_RESOURCE'?ack:fail(ack.error);render();return ack.result||ack}
  if(op==='LOCKPICK'&&R.restriction(R.tile(g,h))?.action!=='interact'){const t=R.tile(g,h);if(pSearch||pEnc||pLoc||t.searchCount>=t.searchLimit||!g.searchDeck.some(c=>valid(c,t)))return fail('No legal Search is available.');}
  const result=R.action(g,h,op,{...args,maxHp:heroMaxHp(h),...(op==='COMMAND_BONE_SERVANT'?{turnHero:h}: {})});if(result.error)return fail(result.error);if(result.draw)drawCardsForHero(h,result.draw);
+ if(op==='ROPE_GRAPNEL_1061'){
+  const [entry]=result.enemyEntries1074;
+  const [x,y]=entry.fromKey.split(',').map(Number),[tx,ty]=entry.toKey.split(',').map(Number);
+  window.ascPartyResourceEntry1058?.(h,{x,y},{x:tx,y:ty});
+ }
  if(result.search){const p=heroPos(h),ok=await startFreeLocationSearch(h,p.x,p.y,{source:'Lockpick Set',consumeSearch:true});if(ok===false)return fail('The Search could not start.');}
- if(op!=='SMOKE_BOMB_1061')log(`${heroDisplayName(h)}: ${op==='HEALING_POTION_1082'?result.message:op==='REST'?`Rest — recovered ${result.heal} Health${result.rations?' using Traveler’s Rations':''}`:op.toLowerCase().replaceAll('_',' ')}.`);render();mpScheduleState();return result;
+ if(!['SMOKE_BOMB_1061','RECOVERY_CONSUMABLE'].includes(op))log(`${heroDisplayName(h)}: ${op==='HEALING_POTION_1082'?result.message:op==='REST'?`Rest — recovered ${result.heal} Health${result.rations?' using Traveler’s Rations':''}`:op.toLowerCase().replaceAll('_',' ')}.`);render();mpScheduleState();return result;
 }
 function localExtra(h,source){
  if(!canAct(h)||pLoc||pSearch||pEnc)return fail('Only the current living Hero without a pending prompt can start an extra turn.');const extra=g.extraTurns33621??={used:{},active:{}};
- const scope=source==='LT150'?`${g.campaign?.instanceId32537||''}:${g.campaign?.currentQuest}:${g.campaign?.day}`:R.encounter(g),key=`${h}:${source}:${scope}`;
- if(extra.used[key]||(source==='LT150'&&(!owned(h,'LT150')||extra.active[h])))return fail('This extra turn is not available.');
+ const orb=source==='LT150',key=orb?R.orbScenarioKey(g):`${h}:${source}:${R.encounter(g)}`;
+ if(orb?!R.orbAvailable(g,h):extra.used[key])return fail('This extra turn is not available.');
  window.ascStatus33627?.heroEnd(h);if(heroDefeated(h)){render();return {ended:true,fatal:true}}
  extra.used[key]=true;extra.active[h]=source;const b=R.body(g,h);b.actions=3;b.difficultPrepared=false;for(const n of ['turnAttackBonus','nextAttackBonus','movedTurn','connectedAttackThisTurn'])b[n]=0;
  const root=window.ascHeroRuntime3362?.root()||(g.heroAbilityRuntime3362??={round:{},quest:{},turn:{},buffs:{},counters:{},flags:{}});if(root){root.counters['turn:'+h]=Math.max(1,Number(root.counters['turn:'+h]||0))+1;for(const key of Object.keys(root.turn))if(key.startsWith(h+'::'))delete root.turn[key]}
@@ -159,7 +197,7 @@ function renderControls(){
  if(eq(h,'EQ055')){add('Rapid Fire · 1 Action',()=>window.rapidFire33621(h));add('Reload · 1 Action',()=>command('RELOAD',{},h))}
  if(eq(h,'EQ068')){if(S(h).stanceEncounter!==R.encounter(g))add('Choose Worldheart Stance',()=>{const stance=prompt('Flame, Frost, Storm, or Life?','Flame');return stance?command('STANCE',{stance}):null},true);add('Worldheart’s Gift',refreshWorldheart,true)}
  if(eq(h,'EQ103')&&pEnc?.severityMode==='rolled'&&(!pEnc.truePaths33621||pEnc.truePaths33621.chosen===null))add(pEnc.truePaths33621?'Choose True Paths Roll':'True Paths · Reroll',truePaths,true);
- if(owned(h,'LT150')&&!g.extraTurns33621?.active?.[h])add('End turn / Orb of Ages',()=>window.extraTurn33621(h));
+ if(R.orbAvailable(g,h))add('End turn / Orb of Ages',()=>window.extraTurn33621(h));
  globalThis.ascBlightPatch33624?.render?.();
 }
 function install(){
@@ -175,11 +213,13 @@ function install(){
  window.useConsumable=function(h,key){
   const row=heroInventory(h).find(r=>r.key===key);
   if(['LT001','LT002','LT003'].includes(row?.id))return useHealingPotion1082(h,key);
-  if(row?.id==='LT017')return useDamageConsumable1089(h,key,row.id);
+  if(['LT007','LT010','LT029'].includes(row?.id))return useRecoveryConsumable(h,key);
+  if(['LT017','LT018'].includes(row?.id))return useDamageConsumable1089(h,key,row.id);
   if(boundRoom()&&window.ascRoomTurn33618?.state()?.damageConsumables1089===true&&['LT016','LT019','LT020'].includes(row?.id))return useDamageConsumable1089(h,key,row.id);
   if(row?.id==='LT015')return command('SMOKE_BOMB_1061',{itemKey:key},h).then(result=>{if(!result?.error)renderInventory();return result});
+  if(row?.id==='LT025')return useRope1061(h,key);
   if(row?.id==='LT009')return command('FOCUS_TONIC',{},h).then(async result=>{if(!result?.error)await window.ascHealingSummons33627?.resolvePassives(h);return result});
-  if(row?.id==='LT011')return command('STAMINA_DRAUGHT',{},h);
+  if(row?.id==='LT011')return command('STAMINA_DRAUGHT',{itemKey:key},h);
   if(row?.id==='LT012')return window.restHero33621(h);
   if(row?.id==='LT026')return command('LOCKPICK',{},h);
   return use.apply(this,arguments);

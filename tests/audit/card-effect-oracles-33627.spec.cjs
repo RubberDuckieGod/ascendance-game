@@ -54,29 +54,72 @@ for(const spec of drawCases)test(`Card effect oracle ${spec.id}: ${row(spec.id).
  expect(actual.hp).toBe(4-spec.selfDamage);expect(actual.actions).toBe(10-setup.cost);expect(page.oracleErrors).toEqual([]);await attach(info,spec.id,actual,{expected:{draw:spec.draw,discard:spec.discard,selfDamage:spec.selfDamage,cost:setup.cost}});
 });
 
+for(const {hero,id} of [{hero:'Kael',id:'H009-009'},{hero:'Mira',id:'H010-014'}]){
+ test(`Card effect oracle ${id}: ${row(id).Name} offers both newly drawn cards for its mandatory discard`,async({page})=>{
+  await open(page,{answers:['2']});
+  const setup=await fixture(page,{hero,id});
+  const actual=await page.evaluate(async hero=>{
+   const body=runtimeHeroState(hero);
+   body.deck=HERO_RUNTIME_CARDS[hero].slice(0,4).map((card,index)=>({...card,uid:`${hero}-draw-${index+1}`}));
+   const drawnNames=body.deck.slice(0,2).map(card=>card.name);
+   await playExtraCard(body.hand[0]);
+   return {hand:body.hand.map(card=>card.uid),deck:body.deck.map(card=>card.uid),
+    discard:body.discard.map(card=>card.uid),actions:body.actions,hp:body.hp,drawnNames};
+  },hero);
+  const {drawnNames,...zones}=actual;
+  expect(page.oraclePrompts).toContain(`Choose a card to discard\n1. ${drawnNames[0]}\n2. ${drawnNames[1]}`);
+  expect(zones).toEqual({hand:[`${hero}-draw-1`],deck:[`${hero}-draw-3`,`${hero}-draw-4`],
+   discard:[`${hero}-draw-2`,'oracle-played'],actions:10-setup.cost,hp:4});
+  expect(page.oracleErrors).toEqual([]);
+ });
+}
+
 test('Card effect oracle H007-014: Ancient Wisdom draws two exact cards only for the chosen co-located ally',async({page},info)=>{
  await open(page,{answers:['2']});const setup=await fixture(page,{hero:'Thorne',id:'H007-014',party:['Thorne','Rowan','Asha']});
  const actual=await page.evaluate(async()=>{runtimeHeroState('Asha').x=1;await playExtraCard(runtimeHeroState('Thorne').hand[0]);return Object.fromEntries(['Thorne','Rowan','Asha'].map(hero=>{const b=runtimeHeroState(hero);return [hero,{hand:b.hand.map(card=>card.uid),deck:b.deck.map(card=>card.uid),discard:b.discard.map(card=>card.uid),actions:b.actions}]}))});
+ expect(page.oraclePrompts.join('\n')).toContain('Rowan');expect(page.oraclePrompts.join('\n')).not.toContain('Asha');
  expect(actual.Rowan.hand).toEqual(['Rowan-draw-1','Rowan-draw-2']);expect(actual.Rowan.deck).toEqual(['Rowan-draw-3','Rowan-draw-4']);expect(actual.Asha.hand).toEqual([]);expect(actual.Thorne.hand).toEqual([]);expect(actual.Thorne.discard).toEqual(['oracle-played']);expect(actual.Thorne.actions).toBe(10-setup.cost);expect(actual.Rowan.actions).toBe(10);expect(page.oracleErrors).toEqual([]);await attach(info,'H007-014',actual);
 });
 
 for(const id of ['H008-012','H008-013'])test(`Card effect oracle ${id}: ${row(id).Name} affects each living co-located Hero and excludes the adjacent Hero`,async({page},info)=>{
- await open(page);const setup=await fixture(page,{hero:'Cassian',id,party:['Cassian','Rowan','Asha']});
- const actual=await page.evaluate(async id=>{runtimeHeroState('Asha').x=1;await playExtraCard(runtimeHeroState('Cassian').hand[0]);return Object.fromEntries(['Cassian','Rowan','Asha'].map(hero=>{const b=runtimeHeroState(hero);return [hero,{hp:b.hp,hand:b.hand.map(card=>card.uid),discard:b.discard.map(card=>card.uid),actions:b.actions}]}))},id);
+ await open(page);const setup=await fixture(page,{hero:'Cassian',id,party:['Cassian','Rowan','Asha','Elara']});
+ const actual=await page.evaluate(async()=>{
+  runtimeHeroState('Asha').x=1;runtimeHeroState('Elara').hp=0;
+  await playExtraCard(runtimeHeroState('Cassian').hand[0]);
+  return Object.fromEntries(['Cassian','Rowan','Asha','Elara'].map(hero=>{const b=runtimeHeroState(hero);
+   return [hero,{hp:b.hp,hand:b.hand.map(card=>card.uid),discard:b.discard.map(card=>card.uid),actions:b.actions}]}));
+ });
  for(const hero of ['Cassian','Rowan']){expect(actual[hero].hp).toBe(id==='H008-012'?5:4);expect(actual[hero].hand).toEqual(id==='H008-013'?[hero+'-draw-1']:[])}
+ expect(actual.Elara.hp).toBe(0);expect(actual.Elara.hand).toEqual([]);
  expect(actual.Asha.hp).toBe(4);expect(actual.Asha.hand).toEqual([]);expect(actual.Cassian.discard).toEqual(['oracle-played']);expect(actual.Cassian.actions).toBe(10-setup.cost);expect(actual.Rowan.actions).toBe(10);expect(page.oracleErrors).toEqual([]);await attach(info,id,actual);
 });
 
 test('Card effect oracle H008-011: Encore returns the selected ally Support UID and leaves its Attack discard untouched',async({page},info)=>{
- await open(page,{answers:['2']});const setup=await fixture(page,{hero:'Cassian',id:'H008-011',party:['Cassian','Rowan']});
- const actual=await page.evaluate(async()=>{const ally=runtimeHeroState('Rowan');ally.discard=[{id:'H005-011',uid:'ally-support',name:'Beast Lore',category:'Support'},{id:'H005-001',uid:'ally-attack',name:"Hunter's Shot",category:'Attack'}];await playExtraCard(runtimeHeroState('Cassian').hand[0]);return {allyHand:ally.hand.map(card=>card.uid),allyDiscard:ally.discard.map(card=>card.uid),actorDiscard:runtimeHeroState('Cassian').discard.map(card=>card.uid),actions:runtimeHeroState('Cassian').actions}});
- expect(actual).toEqual({allyHand:['ally-support'],allyDiscard:['ally-attack'],actorDiscard:['oracle-played'],actions:10-setup.cost});expect(page.oracleErrors).toEqual([]);await attach(info,'H008-011',actual);
+ await open(page,{answers:['2','2']});const setup=await fixture(page,{hero:'Cassian',id:'H008-011',party:['Cassian','Rowan','Asha']});
+ const actual=await page.evaluate(async()=>{
+  const ally=runtimeHeroState('Rowan'),adjacent=runtimeHeroState('Asha');adjacent.x=1;
+  const card=(id,uid)=>({...HERO_RUNTIME_CARDS.Rowan.find(card=>card.id===id),uid});
+  ally.discard=[card('H005-011','ally-first-support'),card('H005-001','ally-attack'),card('H005-012','ally-second-support')];
+  await playExtraCard(runtimeHeroState('Cassian').hand[0]);
+  return {allyHand:ally.hand.map(card=>card.uid),allyDiscard:ally.discard.map(card=>card.uid),
+   actorDiscard:runtimeHeroState('Cassian').discard.map(card=>card.uid),actions:runtimeHeroState('Cassian').actions};
+ });
+ expect(page.oraclePrompts.join('\n')).toContain('Rowan');expect(page.oraclePrompts.join('\n')).not.toContain('Asha');
+ expect(page.oraclePrompts).toContain('Encore: choose Support card\n1. Beast Lore\n2. Eagle Eye');
+ expect(actual).toEqual({allyHand:['ally-second-support'],allyDiscard:['ally-first-support','ally-attack'],actorDiscard:['oracle-played'],actions:10-setup.cost});expect(page.oracleErrors).toEqual([]);await attach(info,'H008-011',actual);
 });
 
 for(const spec of [{hero:'Asha',id:'H016-010',heal:2,condition:null},{hero:'Thorne',id:'H007-012',heal:1,condition:'Burning'}])test(`Card effect oracle ${spec.id}: ${row(spec.id).Name} changes only its selected eligible recipient`,async({page},info)=>{
- await open(page,{answers:['2']});const setup=await fixture(page,{...spec,party:[spec.hero,'Rowan']});
- const actual=await page.evaluate(async spec=>{const ally=runtimeHeroState('Rowan');if(spec.condition)ally.conditions=['Burning','Inspired'];await playExtraCard(runtimeHeroState(spec.hero).hand[0]);return {self:runtimeHeroState(spec.hero).hp,ally:ally.hp,conditions:ally.conditions,discard:runtimeHeroState(spec.hero).discard.map(card=>card.uid),actions:runtimeHeroState(spec.hero).actions}},spec);
- expect(actual).toEqual({self:4,ally:4+spec.heal,conditions:spec.condition?['Inspired']:[],discard:['oracle-played'],actions:10-setup.cost});expect(page.oracleErrors).toEqual([]);await attach(info,spec.id,actual);
+ await open(page,{answers:['2']});const setup=await fixture(page,{...spec,party:[spec.hero,'Rowan','Cassian']});
+ const actual=await page.evaluate(async spec=>{
+  const ally=runtimeHeroState('Rowan'),adjacent=runtimeHeroState('Cassian');adjacent.x=1;
+  if(spec.condition)ally.conditions=['Burning','Inspired'];
+  const actor=runtimeHeroState(spec.hero);await playExtraCard(actor.hand[0]);
+  return {self:actor.hp,ally:ally.hp,adjacent:adjacent.hp,conditions:ally.conditions,
+   discard:actor.discard.map(card=>card.uid),actions:actor.actions};
+ },spec);
+ expect(page.oraclePrompts.join('\n')).toContain('Rowan');expect(page.oraclePrompts.join('\n')).not.toContain('Cassian');
+ expect(actual).toEqual({self:4,ally:4+spec.heal,adjacent:4,conditions:spec.condition?['Inspired']:[],discard:['oracle-played'],actions:10-setup.cost});expect(page.oracleErrors).toEqual([]);await attach(info,spec.id,actual);
 });
 
 for(const spec of [{hero:'Asha',id:'H016-012',conditions:['Poisoned','Inspired'],expected:['Inspired']},{hero:'Garruk',id:'H012-016',conditions:['Rooted','Burning','Inspired'],expected:['Burning','Inspired']}])test(`Card effect oracle ${spec.id}: ${row(spec.id).Name} removes an eligible harmful Status and preserves other Statuses`,async({page},info)=>{

@@ -14,13 +14,13 @@ async function roomState(page){
   return {localActions:heroActionCount('Aldric'),actions:turn?.actions.Aldric,start:turn?.startSeqByHero.Aldric,owner:turn?.turnHero,
    pending:turn?.pendingByHero.Aldric,hand:g.heroHand.length,enemyHp:g.tiles['0,0'].enemies.map(en=>en.hp),
    activeExtra:g.extraTurns33621?.active?.Aldric||null,
-   used:Object.keys(g.extraTurns33621?.used||{}).filter(key=>key.startsWith('Aldric:')).sort()};
+   used:Object.keys(g.extraTurns33621?.used||{}).filter(key=>key.startsWith('Aldric:')||key.startsWith('LT150:')).sort()};
  });
 }
 async function expectBoth(pages,state){
  for(const page of pages)await expect.poll(()=>roomState(page)).toMatchObject(state);
 }
-async function setup(browser,{weapon='EQ044',targets,orb=false,priorEncounter=false}){
+async function setup(browser,{weapon='EQ044',targets,orb=false,priorEncounter=false,supplies=0}){
  const contexts=[await browser.newContext(),await browser.newContext()],pages=await Promise.all(contexts.map(c=>c.newPage()));
  const [owner,peer]=pages,code=`NATIVE-NIGHT${Date.now()}-${Math.random().toString(36).slice(2,7)}`,errors=[],frames=[];
  const close=()=>Promise.race([Promise.allSettled(contexts.map(c=>c.close())),new Promise(resolve=>setTimeout(resolve,1000))]);
@@ -37,12 +37,13 @@ async function setup(browser,{weapon='EQ044',targets,orb=false,priorEncounter=fa
    page.on('pageerror',error=>errors.push(error.message));
    await open(page);
   }
-  await owner.evaluate(({code,weapon,targets,orb,priorEncounter})=>{
+  await owner.evaluate(({code,weapon,targets,orb,priorEncounter,supplies})=>{
    const initGame=init;
    init=function(){
     const out=initGame.apply(this,arguments);
     g.equipped.Aldric={Weapon:weapon,Armor:null,Shield:null,Offhand:null,Accessory:[]};
     if(orb)addInventoryItem('Aldric','LT150');
+    if(supplies)addInventoryItem('Aldric','LT029','loot',supplies);
     if(priorEncounter){
      const mechanics=ascMechanicsRules33621,state=mechanics.state(g);
      state.encounterSerial=1;
@@ -53,7 +54,7 @@ async function setup(browser,{weapon='EQ044',targets,orb=false,priorEncounter=fa
     return out;
    };
    init('Q003',['Aldric']);lobbySetMultiplayerControls('remote',code,'Aldric');mpFreshNewGame32529=true;mpConnect();
-  },{code,weapon,targets,orb,priorEncounter});
+  },{code,weapon,targets,orb,priorEncounter,supplies});
   await owner.waitForFunction(()=>mpJoinReady&&mpSocket?.readyState===WebSocket.OPEN&&ascendancePartyLobby32759().players.some(p=>p.hero===mpRole));
   await join(peer,code,'Lyra');
   for(const page of pages)await page.evaluate(()=>mpSend('LOBBY_READY',{ready:true}));
@@ -92,7 +93,7 @@ async function expectNightPayment(room,since,before,start){
 
 test('actual game clients: Night’s Whisper pays once and starts one full extra turn after a lethal Basic Attack',async({browser},info)=>{
  test.setTimeout(60000);
- const room=await setup(browser,{targets:[1,1]});
+ const room=await setup(browser,{targets:[1,1],supplies:2});
  try{
   const {owner,peer,pages,frames}=room,hand=(await roomState(owner)).hand;
   const scope=await owner.evaluate(()=>ascMechanicsRules33621.encounter(g));
@@ -109,6 +110,12 @@ test('actual game clients: Night’s Whisper pays once and starts one full extra
   await open(peer);
   await join(peer,room.code,'Lyra');
   await expectBoth(pages,afterSecond);
+  for(const actions of [1,0]){
+   const receipt=await owner.evaluate(()=>useConsumable('Aldric','loot:LT029'));
+   expect(receipt).toMatchObject({cost:1,itemId:'LT029',cardsDrawn:1});
+   await expectBoth(pages,{...afterSecond,actions,localActions:actions,hand:hand+4-actions,
+    owner:actions?'Aldric':null,activeExtra:actions?'EQ044':null});
+  }
   expect(room.errors).toEqual([]);
  }finally{await attach(room,info)}
 });
@@ -146,7 +153,7 @@ test('actual game clients: ordinary lethal Basic Attack and Orb of Ages keep the
   const orb=owner.getByRole('button',{name:'End turn / Orb of Ages',exact:true});
   await expect(orb).toBeEnabled();
   await orb.click();
-  await expectBoth(pages,{owner:'Aldric',start:2,actions:3,localActions:3,hand:hand+2,enemyHp:[],activeExtra:'LT150',used:[expect.stringMatching(/^Aldric:LT150:/)]});
+  await expectBoth(pages,{owner:'Aldric',start:2,actions:3,localActions:3,hand:hand+2,enemyHp:[],activeExtra:'LT150',used:[expect.stringMatching(/^LT150:/)]});
   await expect(orb).toHaveCount(0);
   const {used}=await roomState(owner);
   expect(await owner.evaluate(()=>ascRoomTurn33618.end())).toBe(true);

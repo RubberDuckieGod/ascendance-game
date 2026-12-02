@@ -275,6 +275,953 @@
           ]
         }
       ]
+    },
+    {
+      "id": "EQ013",
+      "sheet": "Equipment",
+      "rules": "Chopping Blow — when attacking an enemy adjacent to terrain/structure, deal +1 Damage.",
+      "clauses": [
+        {
+          "text": "With the Woodcutter’s Axe equipped, a real Basic Attack deals exactly one extra damage if a structure is at the enemy or qualifying terrain is connected to it. Ordinary terrain and a disconnected neighboring Forest do not grant damage. Multiple eligible features give the bonus only once.",
+          "browser": [
+            "woodcutters-axe-1061.spec.cjs :: EQ013 Chopping Blow adds one damage only for terrain or structures at or connected to the target"
+          ]
+        },
+        {
+          "text": "Chopping Blow adds one damage through the existing Hero attack paths as well as the Basic Attack control.",
+          "browser": [
+            "unsupported.spec.cjs :: EQ013: Chopping Blow changes target Health by exactly one",
+            "unsupported.spec.cjs :: EQ013: Aldric legacy attack receives Chopping Blow",
+            "unsupported.spec.cjs :: EQ013: Lyra legacy attack receives Chopping Blow",
+            "unsupported.spec.cjs :: EQ013: Seraphine legacy attack receives Chopping Blow"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "EQ086",
+      "sheet": "Equipment",
+      "rules": "Reliable Mail — no additional effect.",
+      "clauses": [
+        {
+          "text": "Equipping Chain Shirt provides its printed two Armor in an actual Enemy attack. Reliable Mail applies no other Attack, Range, Health, Status or defensive effect.",
+          "browser": [
+            "full-equipment-loot-effects-1061.spec.cjs :: EQ086 Chain Shirt adds exactly two Armor to an actual Enemy hit and no bonus effect"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "EQ097",
+      "sheet": "Equipment",
+      "rules": "Vigor — increase Maximum Health by 2.",
+      "clauses": [
+        {
+          "text": "Amulet of Vigor increases the wearer’s actual Maximum Health by exactly two while equipped. Carrying, equipping or rendering the Amulet supplies no healing. Recovery uses the increased maximum and replacing the Amulet restores the original maximum. When removing the Amulet, Current Health above the new maximum is capped once.",
+          "browser": [
+            "full-equipment-loot-effects-1061.spec.cjs :: EQ097 adjusts Maximum Health by two while equipped and never heals damage on render",
+            "full-equipment-loot-effects-1061.spec.cjs :: EQ097 room removal caps Health once at the original Maximum Health and retains the carried Amulet"
+          ],
+          "native": [
+            "authored full Health setup keeps survivor EQ097 maximum without inventing a new Potion"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "EQ103",
+      "sheet": "Equipment",
+      "rules": "True Paths — once per Travel Encounter, after rolling Encounter Severity, reroll the die and keep either result.",
+      "clauses": [
+        {
+          "text": "An equipped Hero can request one authentic d6 reroll for a rolled Travel Encounter. Fixed Severity and off-turn requests preserve the pending Encounter.",
+          "browser": [
+            "unsupported-multiplayer.spec.cjs :: EQ103 room authority: offer and keep real server rolls, no fixed/off-turn/repeated rerolls",
+            "full-equipment-loot-effects-1061.spec.cjs :: EQ103 prevents Hidden Trail from closing before a kept roll and resets for the next Travel Encounter"
+          ]
+        },
+        {
+          "text": "Keep either offered result with the original Severity modifier and matching outcome. A pending choice survives the saved state and gates Encounter resolution. After the choice, refuse further rerolls for this Encounter and permit the next eligible Encounter.",
+          "browser": [
+            "unsupported.spec.cjs :: EQ103: True Paths keeps an offered roll exactly once",
+            "unsupported.spec.cjs :: EQ103: an unresolved saved roll choice can be resumed",
+            "full-equipment-loot-effects-1061.spec.cjs :: EQ103 prevents Hidden Trail from closing before a kept roll and resets for the next Travel Encounter",
+            "full-equipment-loot-effects-1061.spec.cjs :: EQ103 gates a saved solo Hidden Trail until the restored True Paths choice"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "H003-016",
+      "sheet": "Hero Deck Cards",
+      "rules": "Choose one allied Hero in your Location. 1) You and the chosen Hero each move to the same connected Location. 2) After moving, one of you recovers 1 Health.",
+      "clauses": [
+        {
+          "text": "Elara and exactly one allied Hero in her Location move to the same connected Location. The card rejects an invalid ally, an invalid destination, or a blocked move without relocating either Hero.",
+          "browser": [
+            "healing-summons-33627.spec.cjs :: Shepherd the Faithful: a one-Hero party has no legal ally and spends nothing",
+            "healing-summons-33627.spec.cjs :: Shepherd the Faithful: Rooted Elara prevents both moves and spending",
+            "healing-summons-33627.spec.cjs :: Shepherd the Faithful: Rooted Aldric prevents both moves and spending",
+            "healing-summons-33627.spec.cjs :: Shepherd the Faithful: two native clients share only the acting Hero’s chosen recipient, movement, cost and discard"
+          ],
+          "native": [
+            "Shepherd: invalid ally refuses before any mutation",
+            "Shepherd: invalid destination refuses before any mutation",
+            "Shepherd: invalid engaged refuses before any mutation"
+          ]
+        },
+        {
+          "text": "After both moves, the selected participant recovers 1 Health subject to ordinary recovery rules. Completing the card costs one general Action and discards the played copy once. Canceling the recovery choice preserves both Heroes and the card.",
+          "browser": [
+            "healing-summons-33627.spec.cjs :: Shepherd the Faithful: acting Elara chooses Elara for the exact 1 Health after moving both Heroes",
+            "healing-summons-33627.spec.cjs :: Shepherd the Faithful: acting Elara chooses Aldric for the exact 1 Health after moving both Heroes",
+            "healing-summons-33627.spec.cjs :: Shepherd the Faithful: canceling the healing choice preserves positions, Health, Actions and card",
+            "healing-summons-33627.spec.cjs :: Shepherd: final Action queues one actor-owned First Visit, preserves both Heroes through peer reconnect, then commits one Encounter reward"
+          ],
+          "native": [
+            "Shepherd: exact injured Elara choice, both moves, one cost/discard",
+            "Shepherd: exact injured Aldric choice, both moves, one cost/discard",
+            "Shepherd: Health cap and no-healing lock are retained"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "H007-012",
+      "sheet": "Hero Deck Cards",
+      "rules": "Choose one Hero in Thorne's Location. That Hero recovers 1 Health and removes Bleeding or Burning.",
+      "clauses": [
+        {
+          "text": "Exactly one chosen Hero in Thorne’s Location recovers 1 Health and removes the chosen Bleeding or Burning. The other condition remains. An adjacent Hero is ineligible and recovery is available when neither printed condition is present.",
+          "browser": [
+            "nature-blessing-33627.spec.cjs :: Nature's Blessing chooses exactly one of two harmful Conditions: 1",
+            "nature-blessing-33627.spec.cjs :: Nature's Blessing chooses exactly one of two harmful Conditions: 2",
+            "card-effect-oracles-33627.spec.cjs :: Card effect oracle H007-012: Nature's Blessing changes only its selected eligible recipient"
+          ],
+          "native": [
+            "Nature's Blessing heals and removes exactly the selected Bleeding",
+            "Nature's Blessing heals and removes exactly the selected Burning",
+            "Nature's Blessing still heals when there is no Bleeding or Burning to remove",
+            "Nature's Blessing rejects a Hero in an adjacent Location without spending or healing"
+          ]
+        },
+        {
+          "text": "Completing the action spends one Action and discards the played copy exactly once. Canceling either choice preserves the card, Actions, Health and Conditions. Room replay cannot repeat the effect or payment.",
+          "browser": [
+            "nature-blessing-33627.spec.cjs :: Nature's Blessing cancellation preserves the card, Actions and Health: target",
+            "nature-blessing-33627.spec.cjs :: Nature's Blessing cancellation preserves the card, Actions and Health: condition"
+          ],
+          "native": [
+            "Nature's Blessing is atomic on the room server, preserves the unchosen Condition, and rejects replayed spending"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "H007-014",
+      "sheet": "Hero Deck Cards",
+      "rules": "Choose one Hero in Thorne's Location. That Hero draws 2 cards.",
+      "clauses": [
+        {
+          "text": "Only co-located Heroes are offered. The chosen Hero draws their own two top cards and no other Hero draws. Only Thorne spends one Action and discards the played copy.",
+          "browser": [
+            "card-effect-oracles-33627.spec.cjs :: Card effect oracle H007-014: Ancient Wisdom draws two exact cards only for the chosen co-located ally"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "H008-011",
+      "sheet": "Hero Deck Cards",
+      "rules": "Choose one Hero in Cassian's Location. Return one Support card from that Hero's discard pile to their hand.",
+      "clauses": [
+        {
+          "text": "Offer only a Hero in Cassian’s Location and only that Hero’s Support cards. Return the player’s selected physical card from discard to that Hero’s hand. Leave the other Support and the Attack in discard. Spend one Action and discard Encore once.",
+          "browser": [
+            "card-effect-oracles-33627.spec.cjs :: Card effect oracle H008-011: Encore returns the selected ally Support UID and leaves its Attack discard untouched"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "H008-012",
+      "sheet": "Hero Deck Cards",
+      "rules": "Each Hero in Cassian's Location recovers 1 Health.",
+      "clauses": [
+        {
+          "text": "Restore one Health to Cassian and each other living Hero in his Location. A Hero at the adjacent Location and a Defeated Hero receive no recovery. Only Cassian pays one Action and discards the played copy.",
+          "browser": [
+            "card-effect-oracles-33627.spec.cjs :: Card effect oracle H008-012: Song of Rest affects each living co-located Hero and excludes the adjacent Hero"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "H008-013",
+      "sheet": "Hero Deck Cards",
+      "rules": "Each Hero in Cassian's Location draws 1 card.",
+      "clauses": [
+        {
+          "text": "Cassian and every other living Hero in his Location each draw their own top card. The adjacent Hero and the Defeated Hero draw none. Only Cassian pays two Actions and discards the played copy.",
+          "browser": [
+            "card-effect-oracles-33627.spec.cjs :: Card effect oracle H008-013: Rallying Chorus affects each living co-located Hero and excludes the adjacent Hero"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "H009-009",
+      "sheet": "Hero Deck Cards",
+      "rules": "Draw 2 cards, then discard 1 card.",
+      "clauses": [
+        {
+          "text": "Draw both top cards before offering the choice of one card to discard. Either newly drawn card and an existing hand card are eligible. The resolving card is excluded. Kael pays one Action and discards exactly the chosen copy plus the resolving card, including in a two-client room.",
+          "browser": [
+            "card-effect-oracles-33627.spec.cjs :: Card effect oracle H009-009: Centered Mind exact card UIDs and Health",
+            "card-effect-oracles-33627.spec.cjs :: Card effect oracle H009-009: Centered Mind offers both newly drawn cards for its mandatory discard",
+            "healing-summons-33627.spec.cjs :: H009-009: two native clients see two drawn cards followed by one chosen discard"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "H010-004",
+      "sheet": "Hero Deck Cards",
+      "rules": "Make an Attack against each Enemy in Mira's Location.",
+      "clauses": [
+        {
+          "text": "A single Scatter Shot attacks each Enemy in Mira’s Location once at her ordinary Attack strength. Enemies in a connected Location are unaffected. Solo and two-player rooms spend the card’s printed Action cost and discard the played copy once.",
+          "browser": [
+            "healing-summons-33627.spec.cjs :: Mira solo H010-004: printed damage, target scope, movement and one discard",
+            "healing-summons-33627.spec.cjs :: Mira multiplayer H010-004: printed damage, target scope, movement and one discard"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "H010-008",
+      "sheet": "Hero Deck Cards",
+      "rules": "Make an Attack with +3 Attack against each Enemy in Mira's Location. Enemies already Burning suffer +1 damage after Armor.",
+      "clauses": [
+        {
+          "text": "Attack each Enemy in Mira’s Location at Attack plus three and exclude the adjacent Location. Only an Enemy already Burning suffers the extra one damage. Armor can prevent all ordinary Attack damage and still leaves exactly one damage from the Burning rider.",
+          "browser": [
+            "healing-summons-33627.spec.cjs :: Mira solo H010-008: printed damage, target scope, movement and one discard",
+            "healing-summons-33627.spec.cjs :: Mira multiplayer H010-008: printed damage, target scope, movement and one discard"
+          ],
+          "native": [
+            "Overloaded Reactor checks Burning before Attack and grants a post-Armor damage rider only for already Burning targets"
+          ]
+        },
+        {
+          "text": "Resolve one played copy and its printed Action cost once across all targets. The Attack preserves existing Burning and does not apply Burning to its other targets.",
+          "browser": [
+            "healing-summons-33627.spec.cjs :: Mira solo H010-008: printed damage, target scope, movement and one discard",
+            "healing-summons-33627.spec.cjs :: Mira multiplayer H010-008: printed damage, target scope, movement and one discard"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "H010-014",
+      "sheet": "Hero Deck Cards",
+      "rules": "Draw 2 cards, then discard 1 card.",
+      "clauses": [
+        {
+          "text": "Draw both top cards before offering the choice of one card to discard. Either newly drawn card and an existing hand card are eligible. The resolving card is excluded. Mira pays one Action and discards exactly the chosen copy plus the resolving card, including in a two-client room.",
+          "browser": [
+            "card-effect-oracles-33627.spec.cjs :: Card effect oracle H010-014: Efficient Design exact card UIDs and Health",
+            "card-effect-oracles-33627.spec.cjs :: Card effect oracle H010-014: Efficient Design offers both newly drawn cards for its mandatory discard",
+            "healing-summons-33627.spec.cjs :: H010-014: two native clients see two drawn cards followed by one chosen discard"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "H016-010",
+      "sheet": "Hero Deck Cards",
+      "rules": "One Hero in Asha's Location recovers 2 Health.",
+      "clauses": [
+        {
+          "text": "Offer one Hero in Asha’s Location and recover exactly two Health to the chosen recipient with sufficient missing Health. The caster and adjacent Hero remain unchanged when an ally is chosen. Spend one Action and discard the played copy once.",
+          "browser": [
+            "card-effect-oracles-33627.spec.cjs :: Card effect oracle H016-010: Healing Spirit changes only its selected eligible recipient"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "LT001",
+      "sheet": "Loot Deck",
+      "rules": "Recover 2 Health; discard.",
+      "clauses": [
+        {
+          "text": "Recover 2 Health up to the selected eligible co-located Hero’s maximum. Other Heroes retain their Health and a target at another Location is excluded.",
+          "browser": [
+            "recovery-consumables.spec.cjs :: LT001 native potion choice, cancellation, exact recovery and physical discard",
+            "full-consumable-effects-1061.spec.cjs :: LT001 recovery caps at the chosen Hero's maximum and unavailable recovery preserves the potion"
+          ]
+        },
+        {
+          "text": "Spend one general Action and discard one physical Potion for a committed use. An explicit Master Engineer waiver pays instead of the Action. Cancellation and an unavailable effect, actor, target, or Action preserve the copy and waiver.",
+          "browser": [
+            "recovery-consumables.spec.cjs :: LT001 native potion choice, cancellation, exact recovery and physical discard",
+            "full-consumable-effects-1061.spec.cjs :: LT001 recovery caps at the chosen Hero's maximum and unavailable recovery preserves the potion"
+          ],
+          "native": [
+            "All three ordinary healing potions cost exactly one general Action and consume one copy from saved inventory",
+            "Zero or attack-only AP, a passed Hero, a Stunned Hero and Downtime reject ordinary potion use without changing state",
+            "Master Engineer permits one explicit free healing potion and consumes its waiver",
+            "Invalid or remote target, full health, missing or expired potion, and a Downed actor leave AP and inventory unchanged",
+            "A blocked or invalid target does not consume an explicit free-use waiver"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "LT002",
+      "sheet": "Loot Deck",
+      "rules": "Recover 4 Health; discard.",
+      "clauses": [
+        {
+          "text": "Recover 4 Health up to the selected eligible co-located Hero’s maximum. Other Heroes retain their Health and a target at another Location is excluded.",
+          "browser": [
+            "recovery-consumables.spec.cjs :: LT002 native potion choice, cancellation, exact recovery and physical discard",
+            "full-consumable-effects-1061.spec.cjs :: LT002 recovery caps at the chosen Hero's maximum and unavailable recovery preserves the potion"
+          ],
+          "native": [
+            "Last Action revives a Downed co-located ally without granting another Action",
+            "actual room: a last-Action Healing Potion keeps Elara active for her exact Purifying Light choice"
+          ]
+        },
+        {
+          "text": "Spend one general Action and discard one physical Potion for a committed use. An explicit Master Engineer waiver pays instead of the Action. Cancellation and an unavailable effect, actor, target, or Action preserve the copy and waiver.",
+          "browser": [
+            "recovery-consumables.spec.cjs :: LT002 native potion choice, cancellation, exact recovery and physical discard",
+            "full-consumable-effects-1061.spec.cjs :: LT002 recovery caps at the chosen Hero's maximum and unavailable recovery preserves the potion"
+          ],
+          "native": [
+            "All three ordinary healing potions cost exactly one general Action and consume one copy from saved inventory",
+            "Zero or attack-only AP, a passed Hero, a Stunned Hero and Downtime reject ordinary potion use without changing state",
+            "Master Engineer permits one explicit free healing potion and consumes its waiver",
+            "Invalid or remote target, full health, missing or expired potion, and a Downed actor leave AP and inventory unchanged",
+            "A blocked or invalid target does not consume an explicit free-use waiver"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "LT003",
+      "sheet": "Loot Deck",
+      "rules": "Recover 6 Health; discard.",
+      "clauses": [
+        {
+          "text": "Recover 6 Health up to the selected eligible co-located Hero’s maximum. Other Heroes retain their Health and a target at another Location is excluded.",
+          "browser": [
+            "recovery-consumables.spec.cjs :: LT003 native potion choice, cancellation, exact recovery and physical discard",
+            "full-consumable-effects-1061.spec.cjs :: LT003 recovery caps at the chosen Hero's maximum and unavailable recovery preserves the potion"
+          ],
+          "native": [
+            "Wound-adjusted maximum and harmful recovery modifiers are applied without waiving the cost"
+          ]
+        },
+        {
+          "text": "Spend one general Action and discard one physical Potion for a committed use. An explicit Master Engineer waiver pays instead of the Action. Cancellation and an unavailable effect, actor, target, or Action preserve the copy and waiver.",
+          "browser": [
+            "recovery-consumables.spec.cjs :: LT003 native potion choice, cancellation, exact recovery and physical discard",
+            "full-consumable-effects-1061.spec.cjs :: LT003 recovery caps at the chosen Hero's maximum and unavailable recovery preserves the potion"
+          ],
+          "native": [
+            "All three ordinary healing potions cost exactly one general Action and consume one copy from saved inventory",
+            "Zero or attack-only AP, a passed Hero, a Stunned Hero and Downtime reject ordinary potion use without changing state",
+            "Master Engineer permits one explicit free healing potion and consumes its waiver",
+            "Invalid or remote target, full health, missing or expired potion, and a Downed actor leave AP and inventory unchanged",
+            "A blocked or invalid target does not consume an explicit free-use waiver"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "LT007",
+      "sheet": "Loot Deck",
+      "rules": "Remove Weakened from a Hero and recover 1 Health; discard.",
+      "clauses": [
+        {
+          "text": "Remove Weakened and recover 1 Health, up to maximum, for the chosen Hero in the actor’s Location. A full-Health Hero can still have Weakened removed and other Conditions and Heroes are preserved.",
+          "browser": [
+            "recovery-consumables.spec.cjs :: LT007 native Tonic cleanses and recovers the chosen nearby Hero without spending on cancellation",
+            "recovery-consumables.spec.cjs :: LT007 LT010 LT011 LT029 canonical room prices, discards, effects and action handoff agree"
+          ],
+          "native": [
+            "Restorative Tonic clears exact Weakened and heals only its eligible recipient, including a full Health cleanse"
+          ]
+        },
+        {
+          "text": "Pay one general Action and discard exactly one physical copy. Cancel, distant targets, expired item or Action authority, and effects with no eligible target preserve all measured state.",
+          "browser": [
+            "recovery-consumables.spec.cjs :: LT007 native Tonic cleanses and recovers the chosen nearby Hero without spending on cancellation",
+            "recovery-consumables.spec.cjs :: LT007 LT010 LT011 LT029 canonical room prices, discards, effects and action handoff agree"
+          ],
+          "native": [
+            "Recovery consumables reject unavailable or out-of-turn Actions and targets without mutating resources"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "LT010",
+      "sheet": "Loot Deck",
+      "rules": "Gain Guard; discard.",
+      "clauses": [
+        {
+          "text": "Gain Guarded on the acting Hero for +1 Armor until removed. Guarded does not stack, and the Draught retains its own grant when an existing independent temporary effect expires.",
+          "browser": [
+            "recovery-consumables.spec.cjs :: LT010 native Draught gives one non-stacking Armor through Guarded and discards each use",
+            "recovery-consumables.spec.cjs :: LT007 LT010 LT011 LT029 canonical room prices, discards, effects and action handoff agree"
+          ],
+          "native": [
+            "Guarding Draught remains until removed alongside another independent temporary grant"
+          ]
+        },
+        {
+          "text": "Use one general Action and discard one physical copy for each authorized application. Rejection leaves the current Action total, Conditions, stock and Loot discard intact.",
+          "browser": [
+            "recovery-consumables.spec.cjs :: LT010 native Draught gives one non-stacking Armor through Guarded and discards each use",
+            "recovery-consumables.spec.cjs :: LT007 LT010 LT011 LT029 canonical room prices, discards, effects and action handoff agree"
+          ],
+          "native": [
+            "Recovery consumables reject unavailable or out-of-turn Actions and targets without mutating resources"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "LT011",
+      "sheet": "Loot Deck",
+      "rules": "Gain 1 Action this turn; discard.",
+      "clauses": [
+        {
+          "text": "Gain one Action in the current activation after the cost, including at more than three available Actions. Exhausted prevents the gain and Shocked prevents one eligible gain.",
+          "browser": [
+            "stamina-actions-33629.spec.cjs :: LT011 actual control respects more than 3 available Actions",
+            "stamina-actions-33629.spec.cjs :: LT011 actual control respects Exhausted",
+            "stamina-actions-33629.spec.cjs :: LT011 actual control respects Shocked",
+            "stamina-actions-33629.spec.cjs :: LT011 actual control respects Exhausted and Shocked"
+          ],
+          "native": [
+            "Stamina Draught respects a turn with more than 3 Actions",
+            "Stamina Draught respects Exhausted",
+            "Stamina Draught respects Shocked",
+            "Stamina Draught respects Exhausted and Shocked",
+            "Shocked consumes exactly one blocked Stamina gain and a second Draught can grant its Action"
+          ]
+        },
+        {
+          "text": "Pay one general Action unless the explicit Master Engineer waiver is available. A committed use physically discards exactly one Draught. Invalid use and an exact multiplayer command replay preserve the remaining resources.",
+          "browser": [
+            "recovery-consumables.spec.cjs :: LT011 native Draught appends one physical discard and applies the explicit free-use waiver",
+            "recovery-consumables.spec.cjs :: LT007 LT010 LT011 LT029 canonical room prices, discards, effects and action handoff agree"
+          ],
+          "native": [
+            "Stamina Draught discards the supplied physical copy and waives payment only when granted explicitly",
+            "Stamina Draught rejects no general Action without mutation",
+            "Stamina Draught rejects Stunned without mutation",
+            "Stamina Draught rejects Knocked Down without mutation",
+            "Stamina Draught rejects World Phase without mutation",
+            "canonical Stamina Draught: Hasted commits gain, cost and consumption once"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "LT015",
+      "sheet": "Loot Deck",
+      "rules": "Choose your Location. Until the end of the turn, Heroes there may voluntarily Move while Engaged; discard.",
+      "clauses": [
+        {
+          "text": "At the user’s current Location, allow Heroes there to Move voluntarily while Engaged. Do not grant movement from another Location or bypass restrictions such as Rooted.",
+          "browser": [
+            "smoke-bomb-lifetime-1061.spec.cjs :: LT015 allows the user to leave while Engaged and ends before another Hero acts in the same round",
+            "smoke-bomb-lifetime-1061.spec.cjs :: room LT015 survives reconnects, then expires with its user’s turn even with a retained Action"
+          ],
+          "native": [
+            "LT015 applies only to the selected Location during the exact current turn"
+          ]
+        },
+        {
+          "text": "Keep the effect through the user’s current activation and any reconnect to that activation. Expire at its end before another Hero acts even in the same Round.",
+          "browser": [
+            "smoke-bomb-lifetime-1061.spec.cjs :: LT015 allows the user to leave while Engaged and ends before another Hero acts in the same round",
+            "smoke-bomb-lifetime-1061.spec.cjs :: room LT015 survives reconnects, then expires with its user’s turn even with a retained Action"
+          ],
+          "native": [
+            "room scope and snapshots preserve only active authority, and legacy Round markers grant no movement"
+          ]
+        },
+        {
+          "text": "Spend one general Action and discard exactly one Smoke Bomb on success. A legal waiver removes its own use, and a rejected use preserves Inventory, Actions and Location state.",
+          "browser": [
+            "smoke-bomb-lifetime-1061.spec.cjs :: LT015 allows the user to leave while Engaged and ends before another Hero acts in the same round",
+            "smoke-bomb-lifetime-1061.spec.cjs :: room LT015 survives reconnects, then expires with its user’s turn even with a retained Action"
+          ],
+          "native": [
+            "LT015 applies only to the selected Location during the exact current turn",
+            "invalid use preserves both inventory and Actions, and a free use consumes its once-use waiver",
+            "the printed L010 free consumable uses the same turn scope and spends no base Action"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "LT016",
+      "sheet": "Loot Deck",
+      "rules": "Choose an enemy at your Location or a connected Location. It suffers 2 damage and gains Burning; discard.",
+      "clauses": [
+        {
+          "text": "Choose one living Enemy at your Location or a connected Location. Leave unselected or illegal Enemies unchanged.",
+          "browser": [
+            "full-consumable-effects-1061.spec.cjs :: LT016 affects exactly the selected legal Enemy and preserves the next use with no legal target",
+            "items.spec.cjs :: LT016: target damage and status"
+          ],
+          "native": [
+            "invalid range, ownership, turn, or Action balance preserves all state"
+          ]
+        },
+        {
+          "text": "It suffers 2 damage and gains Burning. Apply direct damage and the relevant prevention or immunity rules before settling a defeat. Burning deals 1 damage at the end of each affected Enemy activation and remains until removed.",
+          "browser": [
+            "full-consumable-effects-1061.spec.cjs :: LT016 affects exactly the selected legal Enemy and preserves the next use with no legal target",
+            "consumable-damage-33629.spec.cjs :: LT016 direct damage respects printed damage at a connected Location",
+            "consumable-damage-33629.spec.cjs :: LT016 direct damage respects Protected",
+            "consumable-damage-33629.spec.cjs :: LT016 direct damage respects Barrier",
+            "consumable-damage-33629.spec.cjs :: LT016 direct damage respects Fireproof",
+            "consumable-damage-33629.spec.cjs :: LT016 direct damage respects Arcane Shield",
+            "lethal-damage-consumables-production.spec.cjs :: Q001 LT016 uses the last Action, removes the Captain and commits one reward before turn release",
+            "consumable-damage-33629.spec.cjs :: LT016 Burning ticks once at the end of each affected Enemy activation and remains"
+          ],
+          "native": [
+            "lethal consumables spend their Action and item and record one defeat",
+            "Fire Flask applies Burning only if the surviving target can receive it",
+            "Fire Flask still applies Burning after a surviving Enemy moves in response"
+          ]
+        },
+        {
+          "text": "Discard one Fire Flask on successful resolution. A refused or cancelled use preserves the Action and item.",
+          "browser": [
+            "full-consumable-effects-1061.spec.cjs :: LT016 affects exactly the selected legal Enemy and preserves the next use with no legal target",
+            "lethal-damage-consumables-production.spec.cjs :: Q001 LT016 uses the last Action, removes the Captain and commits one reward before turn release"
+          ],
+          "native": [
+            "lethal consumables spend their Action and item and record one defeat",
+            "invalid range, ownership, turn, or Action balance preserves all state"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "LT018",
+      "sheet": "Loot Deck",
+      "rules": "Choose an enemy at your Location. It gains Stunned; discard.",
+      "clauses": [
+        {
+          "text": "Choose one living Enemy at the acting Hero’s own Location. Leave every unselected Enemy unchanged and refuse connected Locations or off-turn use.",
+          "browser": [
+            "thunderstone-1061.spec.cjs :: LT018 stuns only the selected living Enemy here and discards the physical card",
+            "thunderstone-1061.spec.cjs :: room LT018 rejects remote or off-turn targets, honors Ward, and commits the final Action and discard together"
+          ],
+          "native": [
+            "LT018 refuses an adjacent Enemy without spending the item, Action or Master Engineer waiver"
+          ]
+        },
+        {
+          "text": "Apply Stunned without dealing damage. Respect Ward, and when Stunned applies, forfeit the Enemy’s next activation before clearing the Condition.",
+          "browser": [
+            "thunderstone-1061.spec.cjs :: LT018 stuns only the selected living Enemy here and discards the physical card",
+            "thunderstone-1061.spec.cjs :: room LT018 rejects remote or off-turn targets, honors Ward, and commits the final Action and discard together"
+          ],
+          "native": [
+            "LT018 costs a single Action and discard, applies Stunned without damage, and respects Ward"
+          ]
+        },
+        {
+          "text": "Spend one general Action or the explicit Master Engineer waiver and discard exactly one physical Thunderstone. Commit valid targets on the final Action and preserve all resources on refused or repeated uses.",
+          "browser": [
+            "thunderstone-1061.spec.cjs :: LT018 stuns only the selected living Enemy here and discards the physical card",
+            "thunderstone-1061.spec.cjs :: room LT018 rejects remote or off-turn targets, honors Ward, and commits the final Action and discard together"
+          ],
+          "native": [
+            "LT018 costs a single Action and discard, applies Stunned without damage, and respects Ward",
+            "LT018 refuses an adjacent Enemy without spending the item, Action or Master Engineer waiver"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "LT019",
+      "sheet": "Loot Deck",
+      "rules": "Choose an enemy at your Location or a connected Location. It suffers 2 damage; discard.",
+      "clauses": [
+        {
+          "text": "Choose one living Enemy at your Location or a connected Location. Leave unselected or illegal Enemies unchanged.",
+          "browser": [
+            "full-consumable-effects-1061.spec.cjs :: LT019 affects exactly the selected legal Enemy and preserves the next use with no legal target",
+            "items.spec.cjs :: LT019: target damage and status"
+          ],
+          "native": [
+            "invalid range, ownership, turn, or Action balance preserves all state"
+          ]
+        },
+        {
+          "text": "It suffers 2 damage. Apply direct damage and the relevant prevention or immunity rules before settling a defeat.",
+          "browser": [
+            "full-consumable-effects-1061.spec.cjs :: LT019 affects exactly the selected legal Enemy and preserves the next use with no legal target",
+            "consumable-damage-33629.spec.cjs :: LT019 direct damage respects Protected at a connected Location",
+            "consumable-damage-33629.spec.cjs :: LT019 direct damage respects Barrier",
+            "lethal-damage-consumables-production.spec.cjs :: Q001 LT019 uses the last Action, removes the Captain and commits one reward before turn release"
+          ],
+          "native": [
+            "lethal consumables spend their Action and item and record one defeat"
+          ]
+        },
+        {
+          "text": "Discard one Throwing Knife on successful resolution. A refused or cancelled use preserves the Action and item.",
+          "browser": [
+            "full-consumable-effects-1061.spec.cjs :: LT019 affects exactly the selected legal Enemy and preserves the next use with no legal target",
+            "lethal-damage-consumables-production.spec.cjs :: Q001 LT019 uses the last Action, removes the Captain and commits one reward before turn release"
+          ],
+          "native": [
+            "lethal consumables spend their Action and item and record one defeat",
+            "invalid range, ownership, turn, or Action balance preserves all state",
+            "Master Engineer can waive the Action cost once, including for legacy saved quantities"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "LT020",
+      "sheet": "Loot Deck",
+      "rules": "Choose an enemy at your Location. It suffers 3 damage; discard.",
+      "clauses": [
+        {
+          "text": "Choose one living Enemy at your Location. Leave unselected or illegal Enemies unchanged.",
+          "browser": [
+            "full-consumable-effects-1061.spec.cjs :: LT020 affects exactly the selected legal Enemy and preserves the next use with no legal target",
+            "items.spec.cjs :: LT020: target damage and status"
+          ],
+          "native": [
+            "invalid range, ownership, turn, or Action balance preserves all state"
+          ]
+        },
+        {
+          "text": "It suffers 3 damage. Apply direct damage and the relevant prevention or immunity rules before settling a defeat.",
+          "browser": [
+            "full-consumable-effects-1061.spec.cjs :: LT020 affects exactly the selected legal Enemy and preserves the next use with no legal target",
+            "consumable-damage-33629.spec.cjs :: LT020 direct damage respects Barrier",
+            "consumable-damage-33629.spec.cjs :: LT020 direct damage respects Resolute",
+            "lethal-damage-consumables-production.spec.cjs :: Q001 LT020 uses the last Action, removes the Captain and commits one reward before turn release"
+          ],
+          "native": [
+            "lethal consumables spend their Action and item and record one defeat",
+            "Heavy Throwing Axe deals its printed three damage in the Hero’s Location"
+          ]
+        },
+        {
+          "text": "Discard one Heavy Throwing Axe on successful resolution. A refused or cancelled use preserves the Action and item.",
+          "browser": [
+            "full-consumable-effects-1061.spec.cjs :: LT020 affects exactly the selected legal Enemy and preserves the next use with no legal target",
+            "lethal-damage-consumables-production.spec.cjs :: Q001 LT020 uses the last Action, removes the Captain and commits one reward before turn release",
+            "lethal-damage-consumables-production.spec.cjs :: Q001 LT020 uses the last Action, removes the Captain and commits one reward before turn release on the final Masterworks day"
+          ],
+          "native": [
+            "lethal consumables spend their Action and item and record one defeat",
+            "invalid range, ownership, turn, or Action balance preserves all state"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "LT025",
+      "sheet": "Loot Deck",
+      "rules": "Move to one connected revealed Location. Ignore Difficult Terrain, climbing, rubble, and similar terrain-based movement restrictions during this movement. Discard.",
+      "clauses": [
+        {
+          "text": "Move to the chosen physically connected revealed Location. Exclude closed, fractured, hidden, and disconnected destinations, and respect nonterrain restrictions such as Rooted.",
+          "browser": [
+            "rope-and-grapnel-1061.spec.cjs :: LT025 solo ignores Difficult Terrain and rubble once, preserving item on cancel or Rooted",
+            "rope-and-grapnel-1061.spec.cjs :: LT025 solo entry into Treasure Vault still queues its once-per-Quest Hidden Traps roll",
+            "rope-and-grapnel-1061.spec.cjs :: LT025 room authorizes one connected revealed Move and physical discard, rejects illegal destinations and replay"
+          ]
+        },
+        {
+          "text": "Ignore terrain movement requirements for this one move, including Difficult Terrain, climbing, and rubble. Use the normal consumable Action and move only the acting Hero.",
+          "browser": [
+            "rope-and-grapnel-1061.spec.cjs :: LT025 solo ignores Difficult Terrain and rubble once, preserving item on cancel or Rooted",
+            "rope-and-grapnel-1061.spec.cjs :: LT025 room authorizes one connected revealed Move and physical discard, rejects illegal destinations and replay"
+          ]
+        },
+        {
+          "text": "On a valid Move, remove one held Rope & Grapnel and put it in the Loot discard. Cancelling, choosing an invalid destination, acting off turn, or retrying the same command never consumes another copy.",
+          "browser": [
+            "rope-and-grapnel-1061.spec.cjs :: LT025 solo ignores Difficult Terrain and rubble once, preserving item on cancel or Rooted",
+            "rope-and-grapnel-1061.spec.cjs :: LT025 room authorizes one connected revealed Move and physical discard, rejects illegal destinations and replay"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "LT026",
+      "sheet": "Loot Deck",
+      "rules": "Bypass one Locked or simple Trap restriction at your Location without paying its additional Action cost. Then immediately perform the associated Interact or Search without spending an additional Action. Discard.",
+      "clauses": [
+        {
+          "text": "Bypass the acting Hero’s Locked or simple Trap restriction and perform its associated Search or Interact immediately. Both the bypass and follow-up spend zero Actions.",
+          "browser": [
+            "lockpick-1061.spec.cjs :: LT026 uses a legal Simple Trap Interact for free and preserves the set when the action is unavailable",
+            "lockpick-1061.spec.cjs :: LT026 authentic room Simple Trap Interact rejects off-turn use and commits once without an Action",
+            "unsupported-multiplayer.spec.cjs :: LT026 room authority: failed Search preserves item; successful Search unlocks without Actions",
+            "unsupported.spec.cjs :: LT026: unlocks and immediately opens a free Search",
+            "lockpick-1061.spec.cjs :: LT026 room resolves its free Locked Search and discards the held set once"
+          ],
+          "native": [
+            "paid Unlock and Interact cost Actions; Lockpick resolves the same interaction free"
+          ]
+        },
+        {
+          "text": "Discard one held Lockpick Set into the Loot discard only for a legal action. Refuse missing or already-resolved Interact, unavailable Search, invalid actor timing or Status and a repeated request without changing resources.",
+          "browser": [
+            "lockpick-1061.spec.cjs :: LT026 uses a legal Simple Trap Interact for free and preserves the set when the action is unavailable",
+            "lockpick-1061.spec.cjs :: LT026 authentic room Simple Trap Interact rejects off-turn use and commits once without an Action",
+            "unsupported-multiplayer.spec.cjs :: LT026 room authority: failed Search preserves item; successful Search unlocks without Actions",
+            "items.spec.cjs :: LT026: no valid recovery/lock target preserves item and actions",
+            "lockpick-1061.spec.cjs :: LT026 room resolves its free Locked Search and discards the held set once"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "LT029",
+      "sheet": "Loot Deck",
+      "rules": "Recover 2 Health and draw 1 Hero card; discard.",
+      "clauses": [
+        {
+          "text": "The acting Hero recovers 2 Health up to maximum and draws the actual top card from their own Hero Deck. Drawing still resolves at full Health and the other Hero’s deck and hand remain intact.",
+          "browser": [
+            "recovery-consumables.spec.cjs :: LT029 native Supplies draw the acting Hero's exact top card and cap recovery",
+            "recovery-consumables.spec.cjs :: LT029 native Supplies draw the acting Hero's exact top card at full Health",
+            "recovery-consumables.spec.cjs :: LT007 LT010 LT011 LT029 canonical room prices, discards, effects and action handoff agree"
+          ],
+          "native": [
+            "Emergency Supplies heal 2, draw one physical top card to the acting Hero, and preserve state after use"
+          ]
+        },
+        {
+          "text": "Pay one general Action and discard exactly one physical copy after use. A missing copy or invalid actor or Action leaves all measured resources intact.",
+          "browser": [
+            "recovery-consumables.spec.cjs :: LT029 native Supplies draw the acting Hero's exact top card and cap recovery",
+            "recovery-consumables.spec.cjs :: LT029 native Supplies draw the acting Hero's exact top card at full Health",
+            "recovery-consumables.spec.cjs :: LT007 LT010 LT011 LT029 canonical room prices, discards, effects and action handoff agree"
+          ],
+          "native": [
+            "Emergency Supplies heal 2, draw one physical top card to the acting Hero, and preserve state after use",
+            "Recovery consumables reject unavailable or out-of-turn Actions and targets without mutating resources"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "LT150",
+      "sheet": "Loot Deck",
+      "rules": "Relic. Once per Scenario at the end of your turn, immediately take another Hero turn. You cannot use Orb of Ages during that extra turn.",
+      "clauses": [
+        {
+          "text": "The living owner ends their current activation and immediately starts a distinct full Hero turn with three Actions, two Hero cards and fresh per-turn permissions. The Relic remains carried.",
+          "browser": [
+            "full-equipment-loot-effects-1061.spec.cjs :: LT150 ends the owner’s turn once per Scenario, including after Trade, then works in the next Quest",
+            "unsupported.spec.cjs :: LT150: the extra turn resets the once-per-turn Rest limit",
+            "unsupported-multiplayer.spec.cjs :: LT150 room authority: full extra turn draws twice, grants three, rejects chaining"
+          ]
+        },
+        {
+          "text": "A use consumes the single Scenario-wide permission, including after Trade or during active Victory Exploration. Reject additional or off-turn uses and refuse the Orb during an extra turn from any source. A new Scenario opens a fresh permission.",
+          "browser": [
+            "full-equipment-loot-effects-1061.spec.cjs :: LT150 ends the owner’s turn once per Scenario, including after Trade, then works in the next Quest",
+            "full-equipment-loot-effects-1061.spec.cjs :: LT150 the room carries the single exhausted Orb across a committed transfer and a different Hero’s turn",
+            "unsupported-multiplayer.spec.cjs :: LT150 room authority: full extra turn draws twice, grants three, rejects chaining"
+          ],
+          "native": [
+            "Orb of Ages preserves a legacy owner’s spent use in the same Scenario, even after Victory Exploration changes Day",
+            "Orb of Ages uses the real Scenario attempt identity and preserves other extra-turn receipts",
+            "Orb of Ages rejects a passed Hero, an extra turn from another source and a missing physical Orb"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "LT164",
+      "sheet": "Loot Deck",
+      "rules": "At the start of Q024, remove 1 Crown Ward before play begins. The Seal remains a Campaign Quest Item unless the finale instructs otherwise.",
+      "clauses": [
+        {
+          "text": "An earned Royal Seal removes exactly one Crown Ward in the authored Q024 opening before play begins. The setup rejects extra or unauthorized changes.",
+          "browser": [
+            "quest-transition.spec.cjs :: Quest transition: Q024 room applies earned Royal Seal and district aid once through replay and rejoin"
+          ],
+          "native": [
+            "Q024 accepts only the authored Veiled Sanctum setup for one to four Heroes",
+            "Q024 settles prior campaign aid once, including retained legacy rewards and the WE007 penalty"
+          ]
+        },
+        {
+          "text": "The setup keeps the Royal Seal as a party Campaign Quest Item through the transition, replay, and rejoin. Any future disposition needs an explicit finale rule.",
+          "browser": [
+            "quest-transition.spec.cjs :: Quest transition: Q024 room applies earned Royal Seal and district aid once through replay and rejoin"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "LT180",
+      "sheet": "Loot Deck",
+      "rules": "During Q054 remove 1 Choir Bell before setup. May unlock specific Drowned Bell/ritual gates when explicitly stated.",
+      "clauses": [
+        {
+          "text": "An earned Bellbreaker Key starts Q054 with L183#0 removed at zero Health. The other authored Choir Bells start at full Health and the free removal does not advance the paid Bell-effect sequence.",
+          "browser": [
+            "quest-transition.spec.cjs :: Quest transition: Q054 solo opens the Cathedral with an earned Bellbreaker Key and restores it from a save"
+          ],
+          "native": [
+            "Q054 opens the Cathedral with the authored enemies, Bells, and Doomtide bonus for each party size",
+            "Q054 applies earned Bellbreaker and Ghost Fleet aids and rejects an altered room opening",
+            "Q054 migrates a real Bellbreaker removal and sends even backlash only to living Cathedral Heroes"
+          ]
+        },
+        {
+          "text": "The Bell removal and Key ownership persist on reload. Any additional Drowned Bell or ritual gate needs its own explicit Key rule.",
+          "browser": [
+            "quest-transition.spec.cjs :: Quest transition: Q054 solo opens the Cathedral with an earned Bellbreaker Key and restores it from a save"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "LT181",
+      "sheet": "Loot Deck",
+      "rules": "Q054 cancel first Ghost/Drowned reinforcement. Q059 ignore first Pursuit/Descent spawn. Cannot be sold.",
+      "clauses": [
+        {
+          "text": "In Q054 the Pennant cancels the first Ghost/Drowned reinforcement from the odd Bell sequence once. A subsequent eligible Bell still spawns its reinforcement, and the spent cancellation persists on save.",
+          "browser": [
+            "quest-transition.spec.cjs :: Quest transition: Q054 Ghost Fleet aid cancels the first odd Bell reinforcement and persists in a solo save"
+          ],
+          "native": [
+            "Q054 cancels only the first odd reinforcement and spends the last Action before resolving a real backlash"
+          ]
+        },
+        {
+          "text": "In Q059 the Pennant cancels the first Pursuit/Descent spawn, the E104 reinforcement at the actual Deepheart reveal. The remaining guards still spawn according to party size and the reveal cannot spawn them again.",
+          "native": [
+            "Q059 reveals exact initial defenders once for 1 Hero(s)",
+            "Q059 reveals exact initial defenders once for 2 Hero(s)",
+            "Q059 reveals exact initial defenders once for 3 Hero(s)",
+            "Q059 reveals exact initial defenders once for 4 Hero(s)"
+          ]
+        },
+        {
+          "text": "The Pennant has no merchant sale. A canonical Downtime sale cannot remove it from party Quest items, and the sale validator also protects legacy copies carried in a Hero inventory.",
+          "native": [
+            "LT181 Ghost Fleet Pennant stays in party ownership during a rejected Downtime sale"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "LT182",
+      "sheet": "Loot Deck",
+      "rules": "Q057 one Chain Anchor begins with 1 damage. Q060 ignore one Tempest Pressure roll/effect each Round where legal.",
+      "clauses": [
+        {
+          "text": "An earned Beacon Lens starts exactly one Q057 Chain Anchor, L189#0, with one damage. The remaining Anchors start at full Health and the Lens stays with the party.",
+          "browser": [
+            "quest-transition.spec.cjs :: Quest transition: Q056 solo clears and restores the Beacon, then starts Q057 with the earned Lens"
+          ],
+          "native": [
+            "Q057 keeps Trench enemies off the opening board and applies the earned Beacon Lens to one Anchor"
+          ]
+        },
+        {
+          "text": "In Q060 the Lens suppresses the first eligible Tempest Pressure roll for the party each Round, without consumption. A second eligible Hero can still roll. The receipt survives resynchronization and expires for the next Round or attempt.",
+          "native": [
+            "Q060 Beacon Lens spends one eligible roll for the party, retains that receipt on rejoin and refreshes next Round",
+            "Q060 protects canonical Tempest receipts from ordinary snapshots and adopts a phase worker entry"
+          ]
+        },
+        {
+          "text": "Suppression requires the qualifying revealed Coast or Sea entry at Doomtide 6–7. The normal Q060 Heart, Gate, and Palace tiles are ineligible. The shared-rule positive case supplies an eligible revealed Sea tile.",
+          "native": [
+            "Q060 Tempest Pressure requires an actual revealed Coast or Sea entry at Doomtide 6–7",
+            "Q060 Beacon Lens spends one eligible roll for the party, retains that receipt on rejoin and refreshes next Round"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "LT183",
+      "sheet": "Loot Deck",
+      "rules": "Q059 Deepheart Gate may unlock after 2 qualifying route Locations instead of 3. Q060 one Deep Chain begins with 1 damage.",
+      "clauses": [
+        {
+          "text": "In Q059 an earned Chain Sigil lowers the Deepheart Gate requirement from three distinct qualifying revealed Locations to two, counting the starting Location. It preserves normal route legality and the separate Heart gate still requires the actual Deepheart guards to fall.",
+          "browser": [
+            "quest-transition.spec.cjs :: Quest transition: Q059 room advances from Q057 and earns the Leviathan Heart route through actual gate combat"
+          ],
+          "native": [
+            "Q059 counts distinct face-up route cards including the start and releases the exact L197 once",
+            "Q059 earned and legacy LT183 open Deepheart after two route tiles without changing ordinary terrain",
+            "Q059 preserves exact gate ownership and Sigil threshold across stale room snapshots",
+            "Q059 keeps Heart reserved until all authored Deepheart guards actually fall, including a guard moved off site"
+          ]
+        },
+        {
+          "text": "An earned Chain Sigil starts the first Q060 Deep Chain with one damage in both solo and room play. The other Chains start at full Health, and possession and opening damage persist for reconnecting players.",
+          "browser": [
+            "quest-transition.spec.cjs :: Quest transition: Q060 solo completes the Drowned Tide from a saved Q059 using real combat and Chains",
+            "quest-transition.spec.cjs :: Quest transition: Q060 room applies saved-site aids, finite potions and the final Doomtide roster on Begin"
+          ],
+          "native": [
+            "Q060 accepts the authored finale from a completed Q059 for each party size and final Doomtide tier",
+            "Q060 applies earned Ashenport and prior-route aids, uses finite stock, and refuses forged setup"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "LT184",
+      "sheet": "Loot Deck",
+      "rules": "Campaign reward marker for Stormwardens of Ashenport. Future Storm Coast services/story may recognize this title.",
+      "clauses": [
+        {
+          "text": "Authenticated Q060 victory and a valid ending award one shared Stormwarden Sigil and record the Stormwardens of Ashenport title unlock. All Deep Chains must be destroyed and the actual Leviathan Heart defeated. Replay and rejoin preserve the single award.",
+          "browser": [
+            "quest-transition.spec.cjs :: Quest transition: Q060 solo completes the Drowned Tide from a saved Q059 using real combat and Chains",
+            "quest-transition.spec.cjs :: Quest transition: Q060 room pays the last Chain, defeats the Leviathan Heart and records only the host ending"
+          ],
+          "native": [
+            "Q060 requires a typed choice on authenticated Leviathan victory and preserves older terminal campaigns",
+            "Q060 pays each surviving Hero once after the paid Deep Chains and confirmed E106 defeat for every ending",
+            "Q060 rejects a missing Heart receipt and records exhausted eligible Equipment once"
+          ]
+        },
+        {
+          "text": "An actual campaign defeat carries no Sigil or title unlock. The victory marker persists as the earned title that future explicitly authored Storm Coast services or story may recognize.",
+          "browser": [
+            "quest-transition.spec.cjs :: Quest transition: Q060 rejects Retreat and a real two-Hero defeat ends Campaign V once",
+            "quest-transition.spec.cjs :: Quest transition: Q060 room pays the last Chain, defeats the Leviathan Heart and records only the host ending"
+          ],
+          "native": [
+            "Q060 preserves the authenticated defeat recap and terminal status through a stale reconnect"
+          ]
+        }
+      ]
     }
   ]
 }

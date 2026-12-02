@@ -97,7 +97,7 @@ function enemyArmor(en){try{return Number(globalThis.effArmor?.(en)||0)}catch(_)
 function enemyIs(en,re){return re.test(enemyTags(en))}
 
 // ---- Full 16-Hero Consumable runtime ----
-const immediateConsumables33612=new Set(['LT009','LT010','LT011','LT013','LT021','LT022','LT023','LT028','LT029']);
+const immediateConsumables33612=new Set(['LT009','LT013','LT021','LT022','LT023','LT028']);
 const singleCleanses33612={LT004:'Bleeding',LT005:'Poisoned',LT006:'Burning',LT008:'Stunned'};
 function installConsumables(){
  if(typeof globalThis.useConsumable!=='function')return;
@@ -126,10 +126,7 @@ function installConsumables(){
    finishItem(h,key,c,`${condition} removed from ${globalThis.heroDisplayName?.(target)||target}.`);
    return;
   }
-  if(id==='LT007'){let target=selectHero(h,`${c.name}: choose Hero`,x=>globalThis.heroHasCondition?.(x,'Weakened')||heroHp(x)<heroMax(x));if(!target)return cancel('No legal Restorative Tonic target.');if(!spend())return;globalThis.removeHeroCondition?.(target,'Weakened');heal(target,1,c.name);finishItem(h,key,c,`Weakened removed from ${globalThis.heroDisplayName?.(target)||target}; recover up to 1 Health.`);return}
   if(id==='LT009'){globalThis.addHeroCondition?.(h,'Inspired');es(h).focusTonicThroughRound=Number(G().round||0)+1;finishItem(h,key,c,'Gains Inspired through the end of the next turn.');return}
-  if(id==='LT010'){globalThis.addHeroCondition?.(h,'Guarded');finishItem(h,key,c,'Gains Guarded.');return}
-  if(id==='LT011'){addActions(h,1);finishItem(h,key,c,'Gains 1 Action this turn (net 0 Actions spent).');return}
   if(id==='LT013'){globalThis.removeHeroCondition?.(h,'Bleeding');heal(h,1,c.name);finishItem(h,key,c,'Recovers 1 Health and removes Bleeding.');return}
   if(id==='LT014'){
    const removable=['Poisoned','Burning'];
@@ -151,7 +148,6 @@ function installConsumables(){
   if(id==='LT024'){if(Number(es(h).ignoreVisibilityThroughRound||-1)<Number(G().round||0))return cancel('Lantern Oil needs an active Torch effect or an extinguishable Burning Location/object.');if(!spend())return;es(h).ignoreVisibilityThroughRound=Number(G().round||0)+1;finishItem(h,key,c,'Extends the Torch effect through the end of the next turn.');return}
   if(id==='LT025'){let p=pos(h),ns=(globalThis.neighbors?.(p.x,p.y)||[]).filter(n=>G().tiles[kxy(n.x,n.y)]),n=choose(ns,'Rope & Grapnel — choose connected revealed Location',x=>G().tiles[kxy(x.x,x.y)].name);if(!n)return cancel();if(!spend())return;removeLootRow(h,key);globalThis.enterHeroLocation?.(h,n.x,n.y,'ROPE & GRAPNEL');finishItem(h,key,c,'Moves ignoring terrain-based movement restrictions.',true);return}
   if(id==='LT028'){es(h).whetstoneBonus=1;finishItem(h,key,c,'Equipped Weapon gains +1 Attack for the next Attack this turn.');return}
-  if(id==='LT029'){heal(h,2,c.name);globalThis.drawCardsForHero?.(h,1);finishItem(h,key,c,'Recovers 2 Health and draws 1 Hero card.');return}
   if(id==='LT030'){
    const target=selectHero(h,'Phoenix Ash: choose one Hero');
    if(!target)return cancel();
@@ -288,8 +284,20 @@ function afterExtraAttack(h,c,q,damage,dead,ctx,forBasic=false){let en=q?.en,s=e
 function installAttackPipeline(){
  globalThis.equipmentGrantedAttack33621=freeBasic33612;
  // Basic Attack gets its own equipment channel so the combat log does not mislabel Equipment as a Hero Card.
- globalThis.equipmentBasicAttackMods33612=function(h,en,q){let ctx=baseExtraAttackMods(h,{id:'BASIC',name:'Basic Attack',category:'Attack'},q,true);es(h).lastBasic33612={en,q,before:Number(en?.hp||0),ctx};return{bonus:ctx.bonus,ignore:ctx.ignore,notes:ctx.notes}};
- globalThis.equipmentBasicAttackAfter33612=function(h,en,dead,q){let rec=es(h).lastBasic33612;if(!rec||rec.en!==en)return;delete es(h).lastBasic33612;let before=rec.before,damage=Math.max(0,before-Number(en.hp||0));if(rec.ctx.post&&en.hp>0)directEnemy(h,q,rec.ctx.post,'Equipment bonus damage');try{globalThis.equipmentAfterDamage321?.(h,en,Math.max(0,before-Number(en.hp||0)),Number(en.hp||0)<=0)}catch(_){};afterExtraAttack(h,{id:'BASIC',name:'Basic Attack',category:'Attack'},q,damage,Number(en.hp||0)<=0,{...rec.ctx,post:0},true)};
+ globalThis.equipmentBasicAttackMods33612=function(h,en,q){
+  const ctx=baseExtraAttackMods(h,{id:'BASIC',name:'Basic Attack',category:'Attack'},q,true);
+  q.equipmentBasicAttack33612={en,before:Number(en?.hp||0),ctx};
+  return {bonus:ctx.bonus,ignore:ctx.ignore,notes:ctx.notes};
+ };
+ globalThis.equipmentBasicAttackAfter33612=function(h,en,dead,q){
+  const rec=q.equipmentBasicAttack33612;
+  if(!rec||rec.en!==en)return;
+  delete q.equipmentBasicAttack33612;
+  const damage=Math.max(0,rec.before-Number(en.hp||0));
+  if(rec.ctx.post&&en.hp>0)directEnemy(h,q,rec.ctx.post,'Equipment bonus damage');
+  try{globalThis.equipmentAfterDamage321?.(h,en,Math.max(0,rec.before-Number(en.hp||0)),Number(en.hp||0)<=0)}catch(_){}
+  afterExtraAttack(h,{id:'BASIC',name:'Basic Attack',category:'Attack'},q,damage,Number(en.hp||0)<=0,{...rec.ctx,post:0},true);
+ };
  if(typeof globalThis.runtimeHeroAttackEnemy==='function'){const old=globalThis.runtimeHeroAttackEnemy;globalThis.runtimeHeroAttackEnemy=function(h,c,q,b=0,ig=0){let ctx=baseExtraAttackMods(h,c,q,false),before=Number(q?.en?.hp||0),r=old.call(this,h,c,q,Number(b||0)+ctx.bonus,Math.max(Number(ig||0),ctx.ignore)),damage=Math.max(0,before-Number(q?.en?.hp||0));if(ctx.post&&q?.en?.hp>0)directEnemy(h,q,ctx.post,'Equipment bonus damage');afterExtraAttack(h,c,q,damage,Number(q?.en?.hp||0)<=0,{...ctx,post:0},false);return Number(q?.en?.hp||0)<=0||r};}
  // Effective enemy Armor honors temporary equipment debuffs.
  if(typeof globalThis.effArmor==='function'){const old=globalThis.effArmor;globalThis.effArmor=function(en){let n=Number(old.apply(this,arguments)||0),r=Number(G()?.round||0);if(en?.eq072ArmorPenaltyRound33612===r)n-=Number(en.eq072ArmorPenalty33612||0);if(en?.eq073PenaltyRound33612===r)n-=Number(en.eq073ArmorPenalty33612||0);return Math.max(0,n)}}

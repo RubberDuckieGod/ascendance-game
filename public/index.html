@@ -1878,6 +1878,10 @@ function takeEquippedCopy1061(hero,slot,index=0){
  if(slot==='Accessory')id=equipped.Accessory.splice(index,1)[0];
  else{id=equipped[slot];equipped[slot]=null}
  if(!id)return null;
+ if(id==='EQ097'&&(mpMode!=='remote'||!mpRoom)){
+  const body=window.ascStatusRules33627?.body(g,hero),maximum=heroMaxHp(hero);
+  if(body&&body.hp>maximum)body.hp=maximum;
+ }
  return window.ascEquipmentInstances1061?.removeEquipped(g,hero,slot,index)||{key:`equipment:${id}`,kind:'equipment',id,qty:1};
 }
 function moveEquippedToInventory1061(hero,slot,index=0){
@@ -4089,10 +4093,17 @@ async function extraEnemyEntryReactionWindow(en,p){
 }
 function chooseHeroHere(h,includeSelf=true,label='Choose Hero'){return choosePartyHero(heroesAt(h,includeSelf),label)}
 function moveExtraByCard(h,c,maxSteps=1,ignoreEngage=false){let st=runtimeHeroState(h);for(let step=0;step<maxSteps;step++){let ns=neighbors(st.x,st.y);if(!ns.length)break;let raw=prompt(`${c.name}: choose Location${step?' (0 = stop)':''}\n`+ns.map((n,i)=>`${i+1}. ${g.tiles[key(n.x,n.y)].name}`).join('\n')+(step?'\n0. Stop':''));if(step&&parseInt(raw,10)===0)break;let n=ns[parseInt(raw,10)-1];if(!n)break;enterHeroLocation(h,n.x,n.y,c.name)} }
-function discardOneHeroRuntime(h){let st=runtimeHeroState(h);if(!st.hand.length)return;let raw=prompt('Choose a card to discard\n'+st.hand.map((c,i)=>`${i+1}. ${c.name}`).join('\n'));let c=st.hand[parseInt(raw,10)-1];if(c)discardExtraCard(h,c)}
+function discardOneHeroRuntime(h,resolvingCard=null){
+ const hand=runtimeHeroState(h).hand;
+ const choices=resolvingCard?hand.filter(card=>card!==resolvingCard&&(!resolvingCard.uid||card.uid!==resolvingCard.uid)):hand;
+ if(!choices.length)return;
+ const raw=prompt('Choose a card to discard\n'+choices.map((card,i)=>`${i+1}. ${card.name}`).join('\n'));
+ const chosen=choices[parseInt(raw,10)-1]||(resolvingCard?choices[0]:null);
+ if(chosen)discardExtraCard(h,chosen);
+}
 function resolveExtraNonAttack(h,c){let st=runtimeHeroState(h),id=c.id;
  // Card draw / self recovery / simple statuses.
- if(id==='H009-009'||id==='H010-014'){drawHeroRuntimeCards(h,2);discardOneHeroRuntime(h);return true}
+ if(id==='H009-009'||id==='H010-014'){drawHeroRuntimeCards(h,2);discardOneHeroRuntime(h,c);return true}
  if(id==='H009-012'){healHeroBy(h,2,c.name);removeOneHarmful(h);return true}
  if(id==='H009-010'){addHeroCondition(h,'Guarded');st.connectedAttackThisTurn=true;return true}
  if(id==='H009-011'){st.nextAttackBonus=(st.nextAttackBonus||0)+2;return true}
@@ -7990,23 +8001,6 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
 /* 3.27.11 Amulet of Vigor health authority fix */
 (function(){
   const VERSION='3.27.11';
-  function vigorEquipped(h){
-    try{return typeof hasEq321==='function' && hasEq321(h,'EQ097');}catch(_){return false;}
-  }
-  function reconcileVigor(h){
-    if(!vigorEquipped(h))return;
-    const max=heroMaxHp(h);
-    if(typeof isRuntimeHero==='function' && isRuntimeHero(h)){
-      const st=runtimeHeroState(h); if(!st)return;
-      // Fresh/full-health states created from the Hero's printed Health should begin full
-      // after persistent equipment modifiers are applied. Never heal an injured Hero.
-      if(Number(st.hp)===Number(st.maxHp) && Number(max)>Number(st.maxHp)) st.hp=Number(max);
-    } else if(h==='Lyra' && g.lyra && Number(g.lyra.hp)===Number(g.lyra.maxHp) && Number(max)>Number(g.lyra.maxHp)) g.lyra.hp=Number(max);
-    else if(h==='Seraphine' && g.seraphine && Number(g.seraphine.hp)===Number(g.seraphine.maxHp) && Number(max)>Number(g.seraphine.maxHp)) g.seraphine.hp=Number(max);
-    else if(h==='Aldric' && Number(g.hp)===14 && Number(max)>14) g.hp=Number(max);
-  }
-  function reconcileParty(){try{for(const h of partyHeroes())reconcileVigor(h)}catch(_){}}
-
   const priorHeal=healHeroBy;
   healHeroBy=function(h,n,label){
     if(!(typeof isRuntimeHero==='function'&&isRuntimeHero(h)))return priorHeal(h,n,label);
@@ -8020,7 +8014,6 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
 
   const priorRender=render;
   render=function(){
-    reconcileParty();
     priorRender();
     const h=controlledHero();
     if(typeof isRuntimeHero==='function'&&isRuntimeHero(h)){

@@ -144,7 +144,7 @@ test('Turret: two native clients share deployment and one canonical shot',async(
  }finally{await room.close()}
 });
 
-async function summonRoomSave(page){
+async function summonRoomSave(page,timeout){
  const at=await page.evaluate(()=>{
   if(!window.summonSavePackets){
    window.summonSavePackets=[];
@@ -155,8 +155,46 @@ async function summonRoomSave(page){
   mpSend('REQUEST_STATE',{});
   return at;
  });
- await page.waitForFunction(at=>summonSavePackets.length>at,at);
+ await page.waitForFunction(at=>summonSavePackets.length>at,at,{timeout});
  return page.evaluate(at=>summonSavePackets[at].data.game,at);
+}
+
+for(const {hero,id} of [{hero:'Kael',id:'H009-009'},{hero:'Mira',id:'H010-014'}]){
+ test(`${id}: two native clients see two drawn cards followed by one chosen discard`,async({browser})=>{
+  test.setTimeout(120000);
+  const room=await test.step('Start the room and claim the acting Hero',()=>nativeRoom(browser,hero,id,()=>{
+   const actor=g.partyHeroes[0],body=runtimeHeroState(actor);
+   const cards=HERO_RUNTIME_CARDS[actor].filter(card=>card.id!==body.hand[0].id);
+   body.hand.push(...cards.slice(0,4).map((card,index)=>({...card,uid:`room-held-${index+1}`})));
+   body.deck=cards.slice(4,9).map((card,index)=>({...card,uid:`room-draw-${index+1}`}));
+  }));
+  const [actor,peer]=room.pages;
+  const prompts=[],peerPrompts=[];
+  peer.on('dialog',dialog=>{peerPrompts.push(dialog.message());return dialog.dismiss()});
+  const projection=body=>({actions:body.actions,hp:body.hp,deck:body.deck.map(card=>card.uid),
+   hand:body.hand.map(card=>card.uid),discard:body.discard.map(card=>card.uid)});
+  try{
+   const before=(await summonRoomSave(actor,25000)).heroRuntimeStates[hero];
+   const existing=before.hand.filter(card=>card.uid!=='healing-summon-card');
+   expect(before.hand.filter(card=>card.uid==='healing-summon-card')).toHaveLength(1);
+   expect(before.deck.length).toBeGreaterThanOrEqual(2);
+   expect(before.discard).toEqual([]);
+   const options=[...existing,...before.deck.slice(0,2)].map((card,index)=>`${index+1}. ${card.name}`);
+   actor.on('dialog',dialog=>{prompts.push(dialog.message());return dialog.accept(String(options.length))});
+   await test.step('Play the card and choose the new discard',()=>play(actor));
+   const expected={actions:before.actions-1,hp:before.hp,deck:before.deck.slice(2).map(card=>card.uid),
+    hand:[...existing.map(card=>card.uid),before.deck[0].uid],discard:[before.deck[1].uid,'healing-summon-card']};
+   // REQUEST_STATE reloads the save into the room. Wait for normal synchronization
+   // before reading that save so a stale snapshot cannot interrupt the card commit.
+   await Promise.all(room.pages.map(page=>expect.poll(async()=>{
+    return projection(await page.evaluate(hero=>runtimeHeroState(hero),hero));
+   },{timeout:25000}).toEqual(expected)));
+   const saved=await summonRoomSave(peer,25000);
+   expect(projection(saved.heroRuntimeStates[hero])).toEqual(expected);
+   expect(prompts).toContain(['Choose a card to discard',...options].join('\n'));
+   expect(peerPrompts).toEqual([]);
+  }finally{await room.close()}
+ });
 }
 
 for(const {hero,card,name,type} of [

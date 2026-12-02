@@ -10,6 +10,16 @@ for(const args of [{targetHero:'Unknown',condition:'Burning'},{targetHero:'Elara
 test("Nature's Blessing still heals when there is no Bleeding or Burning to remove",()=>{
  const g=fixture();g.heroRuntimeStates.Elara.conditions=[];assert.equal(H.playCard(g,'Thorne',{cardId:'H007-012',cardUid:'blessing',targetHero:'Elara'}).error,undefined);assert.equal(g.heroRuntimeStates.Elara.hp,6);
 });
+test("Nature's Blessing rejects a Hero in an adjacent Location without spending or healing",()=>{
+ const g=fixture();
+ g.tiles['0,0'].edges.E=true;
+ g.tiles['1,0']={enemies:[],edges:{W:true}};
+ g.heroRuntimeStates.Elara.x=1;
+ const before=structuredClone(g);
+ const result=H.playCard(g,'Thorne',{cardId:'H007-012',cardUid:'blessing',targetHero:'Elara',condition:'Burning'});
+ assert.ok(result.error);
+ assert.deepEqual(g,before);
+});
 test("Nature's Blessing validates named-object Conditions and preserves the unchosen one",()=>{
  const g=fixture();g.heroRuntimeStates.Elara.conditions=[{name:'Bleeding',source:'first'},{name:'Burning',source:'second'}];H.playCard(g,'Thorne',{cardId:'H007-012',cardUid:'blessing',targetHero:'Elara',condition:'Burning'});assert.deepEqual(g.heroRuntimeStates.Elara.conditions,[{name:'Bleeding',source:'first'}]);
 });
