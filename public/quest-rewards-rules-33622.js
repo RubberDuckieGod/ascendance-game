@@ -264,6 +264,42 @@
   const doomtide=Math.max(0,Math.min(8,Number(prior.c5Doomtide??2)-Number(reduction)));
   return Number(c.c5Doomtide??2)===doomtide;
  }
+ const drownedTideSettlement={
+  Q058:{proof:'q058Ashenport',error:'Q058 requires the confirmed rescue of the required Ashenport Sites before the Crisis deadline.'},
+  Q059:{proof:'q059ShatteredDeep',error:'Q059 requires a timely arrival at Deepheart Gate and the confirmed defeat of its defenders.'},
+ };
+ function drownedTideCompleted(before,after,quest,{phaseResult}){
+  const prior=before.campaign,c=after.campaign,q=prior.c56Quest;
+  const proof=c.lastQuestOutcome[drownedTideSettlement[quest].proof];
+  if(prior.activeEvent!=='WE020'||prior.downtime||prior.campaignEnded||q?.id!==quest||q.resolved||
+     (prior.questStatus?.[quest]??'Available')!=='Available'||!surviving(phaseResult?after:before).length||
+     c.c56Quest?.id!==quest||c.c56Quest.resolved!==true||!proof)return false;
+  const world=worldRules();
+  if(quest==='Q058'){
+   // Saving a Site is a paid Hero Action, so a phase worker can only settle already recorded rescues.
+   const evidence=world?.q058VictoryEvidence?.(before);
+   return !!evidence&&JSON.stringify(evidence)===JSON.stringify(proof)&&
+    JSON.stringify(c.c5SavedSites)===JSON.stringify(evidence.savedSites);
+  }
+  if((c.c5SwiftDescent===true)!==(proof.swiftDescent===true))return false;
+  if(phaseResult)return !!world?.q059VerifyPhaseVictory?.(before,after,proof);
+  const evidence=world?.q059VictoryEvidence?.(before);
+  return !!evidence&&JSON.stringify(evidence)===JSON.stringify(proof);
+ }
+ function preserveDrownedTideCarryover(before,after,receipt){
+  const prior=before.campaign,c=after.campaign;
+  for(const quest of Object.keys(drownedTideSettlement)){
+   if(prior.questStatus?.[quest]==='Completed')(c.questStatus??={})[quest]='Completed';
+  }
+  const sites=receipt?.q058Ashenport?.savedSites??matchingReceipt(before,'Q058')?.q058Ashenport?.savedSites??
+   (prior.questStatus?.Q058==='Completed'?prior.c5SavedSites:null);
+  if(Array.isArray(sites))c.c5SavedSites=clone(sites);
+  else delete c.c5SavedSites;
+  const descent=receipt?.q059ShatteredDeep??matchingReceipt(before,'Q059')?.q059ShatteredDeep;
+  if(descent?.swiftDescent===true||(!descent&&prior.questStatus?.Q059==='Completed'&&prior.c5SwiftDescent===true))
+   c.c5SwiftDescent=true;
+  else delete c.c5SwiftDescent;
+ }
  function completion(before,after,options={}){
   const c=before?.campaign,p=after?.campaign,last=p?.lastQuestOutcome;
   if(!c||!p||last?.outcome!=='Completed')return {ignored:true};
@@ -278,6 +314,7 @@
   if(qid==='Q054'&&!cathedralCompleted(before,after,options))return {error:'Q054 requires the confirmed defeat of Sister Nerezza and destruction of every remaining Choir Bell.'};
   if(qid==='Q055'&&!maelstromCompleted(before,after,options))return {error:'Q055 requires a living Hero at Leviathan Chainworks, a timely Reveal and confirmed defeat of its defenders.'};
   if(stormCoastSettlement[qid]&&!stormCoastCompleted(before,after,qid,options))return {error:stormCoastSettlement[qid].error};
+  if(drownedTideSettlement[qid]&&!drownedTideCompleted(before,after,qid,options))return {error:drownedTideSettlement[qid].error};
   if(String(p.currentQuest||'')!==qid||String(p.activeEvent||'')!==String(c.activeEvent||'')){
    // resolveQuestAttempt advances the authored World Event immediately when the
    // attempt uses its last day. The completion still belongs to the old Quest/day.
@@ -342,7 +379,7 @@
   const receipt={quest:found.quest,instance:instance(before),event:c.activeEvent||'NONE',day:Number(found.last.day),key:found.key,source:options.phaseResult?'phase-result':'compatibility-transition',at:typeof options.now==='function'?options.now():options.now||new Date().toISOString()};
   if(found.quest==='Q054')receipt.q054Cathedral=clone(found.last.q054Cathedral);
   if(found.quest==='Q055')receipt.q055Maelstrom=clone(found.last.q055Maelstrom);
-  const settlement=stormCoastSettlement[found.quest];
+  const settlement=stormCoastSettlement[found.quest]||drownedTideSettlement[found.quest];
   if(settlement)receipt[settlement.proof]=clone(found.last[settlement.proof]);
   const heroInstances=stashRules()?.participatingInstances(before,alive);
   if(heroInstances&&Object.keys(heroInstances).length)receipt.heroInstances1061=heroInstances;
@@ -350,6 +387,7 @@
    if(found.quest==='Q052')receipt.q052Breakwater=clone(found.last.q052Breakwater);
    after.campaign.questRewardReceipts33622={...receipts(before),[found.key]:{...receipt,adopted:true}};
    after.campaign.questRewardEquipmentOwed33622=clone(before.campaign.questRewardEquipmentOwed33622||[]);
+   preserveDrownedTideCarryover(before,after,receipt);
    return {changed:true,adopted:true,receipt:clone(after.campaign.questRewardReceipts33622[found.key])};
   }
   trial.gold=Number(trial.gold||0)+gold;trial.xp??={};trial.levels??={};
@@ -389,6 +427,7 @@
     if(before.campaign[effect]===true||matchingReceipt(before,quest)?.[proof])after.campaign[effect]=true;
     else delete after.campaign[effect];
    }
+   preserveDrownedTideCarryover(before,after);
   }
   for(const receipt of Object.values(receipts(before)))if(receipt.instance===instance(before)){after.campaign.questStatus??={};after.campaign.questStatus[receipt.quest]='Completed'}
   return after;

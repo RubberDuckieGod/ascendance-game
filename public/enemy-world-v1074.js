@@ -197,7 +197,7 @@ function damageEnemy(g,en,amount,attack={},options={}){
  if(damage>0&&/fire/i.test(String(attack.damageType||'')))(en.enemyState1074??={}).fireSinceActivation=true;
  if(finale)finaleAfterDamage(g,en,q,finale,options);
  if(before>0&&en.hp===0&&enemyId(en)==='E100'&&!en.summoned1074)q054RecordBossDefeat(g,q);
- if(before>0&&en.hp===0)q055RecordGuardDefeat(g,en);
+ if(before>0&&en.hp===0){q055RecordGuardDefeat(g,en);q059RecordDefeat(g,en)}
  if(before>0&&en.hp===0&&q057IsBoss(g,en))q057RecordBossDefeat(g,q);
  if(g.campaign?.currentQuest==='Q024'&&num(en.hp)>0){const id=enemyId(en),quest=questState(g);quest.flags??={};if(id==='E049'&&(num(en.hp)<=13||num(quest.counters?.haleStrain)>=3)){q.t.enemies=q.t.enemies.filter(e=>e!==en);apply(g,{type:'spawn',enemyId:'E050',key:q.key,count:1,sourceId:'Q024',sourceUid:q.uid,ability:'Q024.SovereignStage'},options);if(party(g).length>=4)apply(g,{type:'spawn',enemyId:'E045',key:q.key,count:1,sourceId:'Q024',sourceUid:q.uid,ability:'Q024.SovereignStage'},options);log(options,'Q024: Hale transforms into the Veiled Sovereign after the current damage effect.')}if(id==='E050'&&num(en.hp)<=15&&!quest.flags.sovereignSurge){quest.flags.sovereignSurge=true;apply(g,{type:'immediateActivation',sourceId:'Q024',sourceUid:q.uid,targetUid:q.uid,ability:'Q024.SovereignSurge',round:g.round},options)}}
  if(num(en.hp)<=0&&!en.enemyState1074?.defeatProcessed){(en.enemyState1074??={}).defeatProcessed=true;run(g,en,'enemyDefeat',[attack.attackerId?normalHero(g,attack.attackerId,options):null],options);reconcileTethers(g)}
@@ -991,6 +991,386 @@ function q056Preserve(before,next){
  if(prior!=null)(newTile.enemyMarkerNative1074??={})[removal.kind]=prior;
  else if(newTile.enemyMarkerNative1074)delete newTile.enemyMarkerNative1074[removal.kind];
 }
+const q058Sites=['L163','L164','L165','L166'];
+function q058Quest(g){
+ const c=g?.campaign;
+ return c?.currentQuest==='Q058'&&c.activeEvent==='WE020'&&c.c56Quest?.id==='Q058'?c.c56Quest:null;
+}
+function q058Active(g){
+ const quest=q058Quest(g),c=g?.campaign;
+ return !!quest&&!quest.resolved&&!c.downtime&&!c.campaignEnded&&(c.questStatus?.Q058??'Available')==='Available';
+}
+function q058Site(quest,loc){
+ const site=quest.objectives?.[loc+'#0'];
+ return site?.loc===loc&&site.max===1&&(site.hp===0||site.hp===1)?site:null;
+}
+function q058Selected(g,quest=q058Quest(g)){
+ const ids=quest?.flags?.q058ChosenSites,need=party(g).length===1?3:4;
+ if(!Array.isArray(ids)||ids.length!==need||new Set(ids).size!==need||ids.some(id=>!q058Sites.includes(id)))return null;
+ return q058Sites.filter(loc=>ids.includes(loc));
+}
+function q058SiteStatus(g){
+ const quest=q058Quest(g);if(!quest)return null;
+ const chosenSites=q058Selected(g,quest),needed=party(g).length===1?2:3;
+ const savedSites=(chosenSites||q058Sites).filter(loc=>q058Site(quest,loc)?.hp===0&&revealedLocationKey(g,loc)!=null);
+ return {needsChoice:q058NeedsChoice(g),required:needed,chosenSites,savedSites,crisis:num(quest.counters?.crisis)};
+}
+function q058NeedsChoice(g){return q058Active(g)&&party(g).length===1&&!q058Selected(g);}
+function q058NormalizeSites(g){
+ if(!q058Active(g))return false;
+ const quest=q058Quest(g),flags=(quest.flags??={}),counters=(quest.counters??={}),objectives=(quest.objectives??={});
+ const original=q058Sites.filter(loc=>q058Site(quest,loc));
+ const legacy=!Object.hasOwn(flags,'q058ChosenSites');let changed=legacy;
+ if(legacy)flags.q058ChosenSites=party(g).length!==1?[...q058Sites]:original.length===3?original:null;
+ for(const loc of q058Sites){
+  const id=loc+'#0',site=q058Site(quest,loc);
+  if(!site){objectives[id]={loc,hp:1,max:1,kind:'Site',label:'Site'};changed=true;continue;}
+  if(site.kind!=='Site'||site.label!=='Site'){site.kind=site.label='Site';changed=true;}
+ }
+ if(legacy||!Object.hasOwn(counters,'savedSites')){
+  const candidates=q058Selected(g)||q058Sites;
+  counters.savedSites=candidates.filter(loc=>q058Site(quest,loc)?.hp===0&&revealedLocationKey(g,loc)!=null).length;changed=true;
+ }
+ return changed;
+}
+function q058InteractionError(g,hero,options){
+ const unit=body(g,hero);
+ if(!q058Active(g)||g.phase!=='Hero Phase'||!party(g).includes(hero)||num(unit?.hp)<=0||
+    (options.turnHero??g.activeHero)!==hero||g.passedHeroes32521?.[hero])return 'Defend Ashenport during your active living Hero turn in Q058.';
+ return null;
+}
+function q058ChooseSites(g,hero,omittedId,options={}){
+ q058NormalizeSites(g);
+ const problem=q058InteractionError(g,hero,options);if(problem)return {error:problem};
+ if(!q058NeedsChoice(g))return {error:'The Sites to defend are already set for this Quest.'};
+ const quest=q058Quest(g),omitted=q058Site(quest,omittedId);
+ if(!q058Sites.includes(omittedId)||!omitted||omitted.hp!==1)return {error:'Choose one unsaved Site to leave out of the city defense.'};
+ const chosenSites=q058Sites.filter(loc=>loc!==omittedId);quest.flags.q058ChosenSites=chosenSites;
+ log(options,'Q058: defend '+chosenSites.map(loc=>({L163:'Admiralty Hall',L164:'Tidewarden Bastion',L165:'Freewake Exchange',L166:'Beacon Chapel'}[loc])).join(', ')+'.');
+ return {cost:0,chosenSites:[...chosenSites],patchChanged:true};
+}
+function q058SaveSiteEligibility(g,hero,args={},options={}){
+ const fail=reason=>({ok:false,reason}),problem=q058InteractionError(g,hero,options);
+ if(problem)return fail(problem);
+ const status=q058SiteStatus(g);
+ if(!status.chosenSites)return fail('Choose the three Sites you will defend first.');
+ if(status.crisis>=7||status.savedSites.length>=status.required)return fail('The city defense is already decided.');
+ const unit=body(g,hero),actionError=S.actionError(unit);if(actionError)return fail(actionError);
+ const here=key(pos(g,hero)),loc=g.tiles?.[here]?.id,site=q058Site(q058Quest(g),loc);
+ if(!here||args.tileKey!==here||args.siteId!==loc+'#0'||!status.chosenSites.includes(loc)||
+    revealedLocationKey(g,loc)!==here||!site)return fail('Choose a revealed city Site in your current Location.');
+ if(site.hp===0)return fail('That Site has already been saved.');
+ if((g.tiles[here].enemies||[]).some(enemy=>num(enemy.hp)>0))return fail('Clear this Location of Enemies before saving its Site.');
+ if(num(unit.actions)-num(unit.attackOnlyActions)<1)return fail('Saving a Site needs 1 general Action.');
+ return {ok:true,siteId:args.siteId,tileKey:here,loc};
+}
+function q058VictoryEvidence(g){
+ if(!q058Active(g)||!party(g).some(hero=>num(body(g,hero)?.hp)>0))return null;
+ const {chosenSites,savedSites,required,crisis}=q058SiteStatus(g);
+ if(!chosenSites||savedSites.length!==required||q058Quest(g).counters?.savedSites!==required||crisis<0||crisis>=7)return null;
+ return {chosenSites,savedSites,crisis};
+}
+function resolveQ058Site(g,hero,args={},options={}){
+ q058NormalizeSites(g);
+ const eligible=q058SaveSiteEligibility(g,hero,args,options);if(!eligible.ok)return {error:eligible.reason};
+ const {siteId,loc,tileKey}=eligible,quest=q058Quest(g);
+ body(g,hero).actions--;quest.objectives[siteId].hp=0;quest.counters.savedSites++;
+ log(options,hero+' spends 1 Action to save '+(g.tiles[tileKey].name||loc)+'.');
+ return {cost:1,siteId,loc,savedSites:q058SiteStatus(g).savedSites,completed:!!q058VictoryEvidence(g),patchChanged:true};
+}
+const q058WaveId=crisis=>'Q058:Crisis:'+crisis;
+function q058CrisisPlan(g,round){
+ const status=q058SiteStatus(g),beforeCrisis=Math.max(0,Math.min(7,Math.trunc(status.crisis))),crisis=Math.min(7,beforeCrisis+1);
+ const baseEnemy={2:'E090',4:'E096',6:'E104'}[crisis],quest=q058Quest(g),size=party(g).length;
+ let wave=null;
+ if(baseEnemy){
+  const loc=status.chosenSites?.find(id=>q058Site(quest,id)?.hp===1&&revealedLocationKey(g,id)!=null);
+  if(loc){
+   const enemyIds=[baseEnemy];
+   if(crisis===2&&size>=3||crisis===4&&size>=4)enemyIds.push(baseEnemy);
+   wave={loc,tileKey:revealedLocationKey(g,loc),enemyIds};
+  }
+ }
+ return {round,beforeCrisis,crisis,wave,failure:crisis===7&&status.savedSites.length<status.required};
+}
+function q058CrisisReceipt(g){return clone(q058Quest(g)?.flags?.q058CrisisPhase)||null;}
+function q058EndEnemyPhase(g,options={}){
+ const round=Number(g?.round);
+ if(!q058Active(g)||q058NeedsChoice(g)||q058VictoryEvidence(g)||!['Enemy Phase','World Phase'].includes(g.phase)||
+    !Number.isSafeInteger(round)||round<1||Number(options.round??round)!==round||
+    state(g).receipts.phaseEnd!==phaseToken(g)||q058CrisisReceipt(g)?.round>=round)return {applied:false};
+ const receipt=q058CrisisPlan(g,round),quest=q058Quest(g),wave=receipt.wave;
+ (quest.counters??={}).crisis=receipt.crisis;(quest.flags??={}).q058CrisisPhase=receipt;
+ log(options,'Q058 Crisis rises to '+receipt.crisis+'/7.');
+ if(wave){
+  for(const enemyId of wave.enemyIds)apply(g,{type:'spawn',sourceId:'Q058',sourceUid:q058WaveId(receipt.crisis),
+   ability:'Q058.CrisisWave',key:wave.tileKey,enemyId,count:1},options);
+  log(options,'Q058: a Crisis wave reaches '+(g.tiles[wave.tileKey].name||wave.loc)+'.');
+ }
+ return {applied:true,...receipt};
+}
+function q058SameReceipt(a,b){
+ return !!a&&!!b&&['round','beforeCrisis','crisis','failure'].every(key=>a[key]===b[key])&&
+  (a.wave===null&&b.wave===null||!!a.wave&&!!b.wave&&a.wave.loc===b.wave.loc&&a.wave.tileKey===b.wave.tileKey&&
+   JSON.stringify(a.wave.enemyIds)===JSON.stringify(b.wave.enemyIds));
+}
+function q058ValidatePhase(before,after){
+ if(!q058Active(before))return null;
+ const previous=q058Quest(before),next=q058Quest(after),expected=q058CrisisPlan(before,Number(before.round));
+ const terminal=(after?.campaign?.history||[]).findLast(row=>row.quest==='Q058'&&row.day===before.campaign.day&&['Completed','Failed'].includes(row.outcome));
+ const proof=terminal?.q058Crisis;
+ if(proof&&!q058SameReceipt(proof,expected))return 'Q058 terminal Crisis evidence does not match the completed Enemy Phase.';
+ const heroes=party(before);
+ if(terminal?.outcome==='Failed'&&!proof&&heroes.length&&heroes.every(hero=>body(after,hero)?.hp===0))return null;
+ if(expected.failure)return terminal?.outcome==='Failed'&&q058SameReceipt(proof||q058CrisisReceipt(after),expected)?null:'Q058 must end when Crisis reaches 7 before enough Sites are saved.';
+ if(terminal)return terminal.outcome==='Completed'&&q058VictoryEvidence(before)?null:'Q058 can finish only at the saved Site quota or an authored defeat.';
+ if(!next||scope(before)!==scope(after)||q058NeedsChoice(before)||next.counters?.crisis!==expected.crisis||
+    !q058SameReceipt(q058CrisisReceipt(after),expected))return 'Q058 Crisis must match the completed Enemy Phase.';
+ if(previous.counters?.savedSites!==next.counters?.savedSites||JSON.stringify(q058Selected(before))!==JSON.stringify(q058Selected(after))||
+    q058Sites.some(loc=>q058Site(previous,loc)?.hp!==q058Site(next,loc)?.hp))return 'Q058 Sites must be saved by their paid Hero Action.';
+ const wave=[];
+ for(const [tileKey,tile] of Object.entries(after.tiles||{}))for(const enemy of tile.enemies||[]){
+  if(enemy.summonSource1074===q058WaveId(expected.crisis))wave.push([tileKey,enemyId(enemy)]);
+ }
+ const expectedWave=(expected.wave?.enemyIds||[]).map(id=>[expected.wave.tileKey,id]);
+ if(JSON.stringify(wave)!==JSON.stringify(expectedWave))return 'Q058 Crisis reinforcements must spawn on the eligible revealed Site.';
+ return null;
+}
+function q058Preserve(before,next){
+ const quest=q058Quest(before);if(!quest)return;
+ if(!q058Quest(next))next.campaign.c56Quest=clone(quest);
+ const current=q058Quest(next),flags=(current.flags??={});current.objectives=clone(quest.objectives);
+ const counters=(current.counters??={});
+ for(const name of ['crisis','savedSites'])if(Object.hasOwn(quest.counters||{},name))counters[name]=quest.counters[name];else delete counters[name];
+ for(const name of ['q058ChosenSites','q058CrisisPhase'])if(Object.hasOwn(quest.flags||{},name))flags[name]=clone(quest.flags[name]);else delete flags[name];
+}
+const q059Routes=['L194','L195','L196'];
+const q059Flags=['q059DescentPhase','q059Deepheart','q059DefeatedGuards','q059GateClear','ghostCancelUsed'];
+function q059Quest(g){
+ const c=g?.campaign;
+ return c?.currentQuest==='Q059'&&c.activeEvent==='WE020'&&c.c56Quest?.id==='Q059'?c.c56Quest:null;
+}
+function q059Active(g){
+ const q=q059Quest(g),c=g?.campaign;
+ return !!q&&!q.resolved&&!c.downtime&&!c.campaignEnded&&(c.questStatus?.Q059??'Available')==='Available';
+}
+function q059Descent(g){
+ const n=q059Quest(g)?.counters?.descent;
+ return Number.isInteger(n)&&n>=0&&n<=8?n:null;
+}
+function q059Roster(size,cancelled=false,legacy=false){
+ return [...(cancelled?[]:['E104']),'E103',...(size>=3?[legacy?'E104':'E102']:[]),...(size>=4?['E103']:[])];
+}
+function q059Deepheart(g){
+ const gate=q059Quest(g)?.flags?.q059Deepheart;
+ if(!gate||revealedLocationKey(g,'L197')!==gate.tileKey||!Number.isInteger(gate.descent)||gate.descent<0||gate.descent>=8||
+    !Number.isInteger(gate.round)||gate.round<1||![1,2,3,4].includes(gate.partySize)||!Array.isArray(gate.guardIds)||
+    gate.guardIds.some(id=>typeof id!=='string'||!id)||new Set(gate.guardIds).size!==gate.guardIds.length)return null;
+ const roster=q059Roster(gate.partySize,gate.ghostFleetCancelled===true,gate.legacy===true);
+ if(gate.guardIds.length!==roster.length||JSON.stringify(gate.enemyIds)!==JSON.stringify(roster))return null;
+ return gate;
+}
+function q059GuardUid(g,en){
+ const ids=q059Quest(g)?.flags?.q059Deepheart?.guardIds;
+ if(!Array.isArray(ids)||!en||en.summoned1074)return null;
+ return ids.find(id=>en.enemyUid1074===id||en.roomEnemyId3301===id)||null;
+}
+function q059IsGuard(g,en){return !!q059GuardUid(g,en)}
+function q059GateOccupied(g,tileKey){return (g.tiles?.[tileKey]?.enemies||[]).some(en=>num(en.hp)>0)}
+function q059GateHeroPresent(g,tileKey){return party(g).some(h=>num(body(g,h)?.hp)>0&&key(pos(g,h))===tileKey)}
+function q059GuardAlive(g,id){
+ return Object.values(g?.tiles||{}).some(tile=>(tile.enemies||[]).some(en=>num(en.hp)>0&&(en.enemyUid1074===id||en.roomEnemyId3301===id)));
+}
+function q059ClearedRoster(g,gate){
+ const defeats=q059Quest(g)?.flags?.q059DefeatedGuards;
+ return Array.isArray(defeats)&&defeats.length===gate.guardIds.length&&new Set(defeats).size===defeats.length&&
+  gate.guardIds.every(id=>defeats.includes(id)&&!q059GuardAlive(g,id));
+}
+function q059RecordClear(g){
+ const gate=q059Deepheart(g),descent=q059Descent(g),flags=q059Quest(g)?.flags;
+ if(!q059Active(g)||!gate||descent===null||flags.q059GateClear||!q059ClearedRoster(g,gate)||q059GateOccupied(g,gate.tileKey))return false;
+ flags.q059GateClear={tileKey:gate.tileKey,descent,round:g.round,guardIds:[...gate.guardIds],swiftDescent:descent<=5};
+ return true;
+}
+function q059RecordDefeat(g,en){
+ if(!q059Active(g)||en?.hp!==0)return;
+ const id=q059GuardUid(g,en);
+ if(id){const defeats=(q059Quest(g).flags.q059DefeatedGuards??=[]);if(!defeats.includes(id))defeats.push(id)}
+ q059RecordClear(g);
+}
+function q059DeepheartClear(g){
+ const gate=q059Deepheart(g),proof=q059Quest(g)?.flags?.q059GateClear;
+ if(!gate||!proof||proof.tileKey!==gate.tileKey||!q059ClearedRoster(g,gate)||!Number.isInteger(proof.descent)||
+    proof.descent<gate.descent||proof.descent>8||proof.swiftDescent!==(proof.descent<=5)||!Number.isInteger(proof.round)||
+    proof.round<gate.round||JSON.stringify(proof.guardIds)!==JSON.stringify(gate.guardIds))return null;
+ return clone(proof);
+}
+function q059VictoryEvidence(g){
+ if(!q059Active(g))return null;
+ const clear=q059DeepheartClear(g);
+ return clear&&q059GateHeroPresent(g,clear.tileKey)&&!q059GateOccupied(g,clear.tileKey)?clear:null;
+}
+function q059RevealDeepheart(g,tileKey,options={}){
+ const flags=q059Quest(g)?.flags,descent=q059Descent(g),size=party(g).length;
+ if(!q059Active(g)||!flags||!tileKey||revealedLocationKey(g,'L197')!==tileKey||flags.q059Deepheart||descent===null||descent>=8||size<1||size>4)return {changed:false};
+ const tile=g.tiles[tileKey];
+ if((tile.enemies||[]).some(en=>!en.summoned1074&&['E102','E103','E104'].includes(enemyId(en))))return {changed:false};
+ const cancelled=!flags.ghostCancelUsed&&q054HasQuestItem(g,'LT181'),enemyIds=q059Roster(size,cancelled),first=(tile.enemies||[]).length;
+ const base={type:'spawn',sourceId:'Q059',sourceUid:'Q059:Deepheart',key:tileKey,count:1,ability:'Q059.DeepheartGuard'};
+ for(const id of enemyIds)apply(g,{...base,enemyId:id},options);
+ const guardIds=tile.enemies.slice(first).map(en=>uid(g,en));
+ flags.q059Deepheart={tileKey,descent,round:g.round,partySize:size,guardIds,enemyIds,ghostFleetCancelled:cancelled};
+ flags.q059DefeatedGuards=[];
+ (flags.revealed??={}).L197=true;
+ if(cancelled){flags.ghostCancelUsed=true;log(options,'The Ghost Fleet Pennant cancels the first Deepheart reinforcement.')}
+ log(options,'Q059: the Deepheart Gate defenders are revealed.');
+ return {changed:true,guardIds:[...guardIds],enemyIds:[...enemyIds],ghostFleetCancelled:cancelled};
+}
+function q059RecoverDeepheart(g){
+ const flags=q059Quest(g)?.flags,tileKey=revealedLocationKey(g,'L197'),descent=q059Descent(g),size=party(g).length;
+ if(!q059Active(g)||!flags?.revealed?.L197||!tileKey||flags.q059Deepheart||descent===null||descent>=8||size<1||size>4)return false;
+ const roster=q059Roster(size,false,true),available=(g.tiles[tileKey].enemies||[]).filter(en=>
+  !en.summoned1074&&roster.includes(enemyId(en))&&Number.isFinite(en.hp)&&en.hp>=0);
+ if(available.length!==roster.length)return false;
+ const guards=[];
+ for(const id of roster){const en=available.find(enemy=>enemyId(enemy)===id&&!guards.includes(enemy));if(!en)return false;guards.push(en)}
+ const guardIds=guards.map(en=>uid(g,en));
+ if(new Set(guardIds).size!==guardIds.length)return false;
+ flags.q059Deepheart={tileKey,descent,round:g.round,partySize:size,guardIds,enemyIds:roster,ghostFleetCancelled:false,legacy:true};
+ flags.q059DefeatedGuards=guards.filter(en=>en.hp===0).map(en=>uid(g,en));
+ q059RecordClear(g);
+ return true;
+}
+function q059CrushedPieces(g){
+ const store=g?.enemyRules1074;
+ return (store?.scope===scope(g)?store.pieces||[]:[]).filter(piece=>piece.sourceId==='Q059'&&piece.kind==='Crushed'&&piece.active!==false);
+}
+function q059PlaceCrushed(g,key,id){
+ return apply(g,{type:'piece',kind:'Crushed',id,key,sourceId:'Q059',sourceUid:id,ability:'Q059.CrushedRoute'});
+}
+function q059RecoverCrushed(g){
+ if(!q059Active(g))return false;
+ let changed=false;
+ for(const [tileKey,tile] of Object.entries(g.tiles||{})){
+  if(!tile.c56Crushed||tile.enemyCrushed1074||!q059Routes.includes(tile.id)||revealedLocationKey(g,tile.id)!==tileKey)continue;
+  delete tile.c56Crushed;
+  q059PlaceCrushed(g,tileKey,'Q059-Crushed-legacy:'+tileKey);changed=true;
+ }
+ return changed;
+}
+function q059Distances(g,start){
+ const distance=new Map(),queue=[];
+ if(g.tiles?.[start]){distance.set(start,0);queue.push(start)}
+ for(let i=0;i<queue.length;i++)for(const edge of edges(g,queue[i])){
+  const tile=g.tiles[edge.key];
+  if(edge.blocked||edge.fractured||distance.has(edge.key)||tile.revealed===false||tile.unrevealed||tile.faceDown)continue;
+  distance.set(edge.key,distance.get(queue[i])+1);queue.push(edge.key);
+ }
+ return distance;
+}
+function q059CrushedSite(g,prior=g){
+ const fromStart=q059Distances(g,revealedLocationKey(g,'L194'));
+ const heroes=party(g).filter(h=>num(body(g,h)?.hp)>0).map(h=>key(pos(g,h)));
+ if(!heroes.length||heroes.some(k=>!fromStart.has(k)))return null;
+ const paths=heroes.map(hero=>({depth:fromStart.get(hero),distance:q059Distances(g,hero)}));
+ const marked=new Set(q059CrushedPieces(prior).map(p=>p.key));
+ return [...fromStart].flatMap(([key,depth])=>{
+  if(!q059Routes.includes(g.tiles[key].id)||marked.has(key)||q059GateOccupied(g,key)||
+     !paths.every(path=>depth<path.depth&&depth+path.distance.get(key)===path.depth))return [];
+  return [{key,distance:Math.min(...paths.map(path=>path.distance.get(key)))}];
+ }).sort((a,b)=>b.distance-a.distance||g.tiles[a.key].id.localeCompare(g.tiles[b.key].id)||a.key.localeCompare(b.key))[0]?.key??null;
+}
+function q059DescentPlan(before,board,round){
+ const beforeDescent=q059Descent(before);
+ if(beforeDescent===null||!Number.isInteger(round)||round<1)return null;
+ const advanced=beforeDescent<8&&(party(before).length!==1||round%2===1),descent=beforeDescent+Number(advanced);
+ const deepheartRevealed=revealedLocationKey(before,'L197')!=null;
+ return {round,beforeDescent,descent,advanced,markedKey:advanced&&[2,4,6].includes(descent)?q059CrushedSite(board,before):null,
+  deepheartRevealed,failure:descent===8&&!deepheartRevealed};
+}
+function q059DescentReceipt(g){return clone(q059Quest(g)?.flags?.q059DescentPhase)||null}
+function q059CrushedId(descent){return 'Q059-Descent-Crushed-'+descent}
+function q059EndEnemyPhase(g,options={}){
+ const round=g?.round;
+ if(!q059Active(g)||!['Enemy Phase','World Phase'].includes(g.phase)||g.enemyRules1074?.receipts?.phaseEnd!==phaseToken(g)||
+    Number(options.round??round)!==round||q059DescentReceipt(g)?.round>=round)return {applied:false};
+ q059RecordClear(g);
+ const receipt=q059DescentPlan(g,g,round);
+ if(!receipt)return {applied:false};
+ const quest=q059Quest(g);quest.counters.descent=receipt.descent;(quest.flags??={}).q059DescentPhase=receipt;
+ if(receipt.advanced)log(options,'Q059 Descent rises to '+receipt.descent+'/8.');
+ if(receipt.markedKey!==null){
+  q059PlaceCrushed(g,receipt.markedKey,q059CrushedId(receipt.descent));
+  log(options,'Q059: Crushed Route at '+g.tiles[receipt.markedKey].name+'. Entering or leaving costs 1 additional Action.');
+ }
+ return {applied:true,...receipt};
+}
+function q059SameProof(a,b){
+ return !!a&&!!b&&['tileKey','descent','round','swiftDescent'].every(field=>a[field]===b[field])&&JSON.stringify(a.guardIds)===JSON.stringify(b.guardIds);
+}
+function q059SameDescent(a,b){
+ return !!a&&!!b&&['round','beforeDescent','descent','advanced','markedKey','deepheartRevealed','failure'].every(field=>a[field]===b[field]);
+}
+function q059VerifyPhaseVictory(before,after,proof){
+ const gate=q059Deepheart(before),afterGate=q059Deepheart(after);
+ if(!gate||!afterGate||JSON.stringify(gate)!==JSON.stringify(afterGate)||!q059SameProof(proof,q059DeepheartClear(after))||
+    !q059GateHeroPresent(after,gate.tileKey)||q059GateOccupied(after,gate.tileKey))return false;
+ const prior=q059DeepheartClear(before);
+ if(prior)return q059SameProof(prior,proof);
+ const priorDefeats=q059Quest(before).flags.q059DefeatedGuards||[];
+ return proof.round===before.round&&proof.descent===q059Descent(before)&&
+  gate.guardIds.every(id=>q059GuardAlive(before,id)||priorDefeats.includes(id));
+}
+function q059ValidatePhase(before,after,{roundEnd=true}={}){
+ if(!q059Active(before))return null;
+ const terminal=(after?.campaign?.history||[]).findLast(row=>row.quest==='Q059'&&row.day===before.campaign.day&&['Completed','Failed'].includes(row.outcome));
+ if(terminal?.outcome==='Completed')return q059VerifyPhaseVictory(before,after,terminal.q059ShatteredDeep)?null:'Q059 victory requires reaching Deepheart Gate after defeating its actual guards.';
+ if(terminal?.outcome==='Failed'&&!terminal.q059Descent&&party(before).every(hero=>body(after,hero)?.hp===0))return null;
+ const expected=roundEnd?q059DescentPlan(before,after,before.round):null;
+ if(expected?.failure)return terminal?.outcome==='Failed'&&q059SameDescent(terminal.q059Descent,expected)?null:'Q059 must fail at Descent 8 before Deepheart Gate is revealed.';
+ if(terminal)return 'Q059 cannot fail from Descent after the timely Gate reveal or before Descent 8.';
+ const prior=q059Quest(before).flags,next=q059Quest(after)?.flags;
+ if(!next||scope(before)!==scope(after)||JSON.stringify(prior.q059Deepheart)!==JSON.stringify(next.q059Deepheart)||
+    prior.ghostCancelUsed!==next.ghostCancelUsed)return 'Q059 Deepheart defenders must match the actual Gate reveal.';
+ const gate=q059Deepheart(before),defeats=next.q059DefeatedGuards||[];
+ if(gate){
+  const priorDefeats=prior.q059DefeatedGuards||[];
+  if(!Array.isArray(defeats)||new Set(defeats).size!==defeats.length||defeats.some(id=>!gate.guardIds.includes(id))||
+     priorDefeats.some(id=>!defeats.includes(id))||gate.guardIds.some(id=>
+      q059GuardAlive(after,id)===defeats.includes(id)||!priorDefeats.includes(id)&&!q059GuardAlive(before,id)))
+   return 'Q059 guard defeat evidence must match the actual surviving Deepheart roster.';
+ }else if(defeats.length)return 'Q059 cannot record defeats before the Deepheart Gate reveal.';
+ const proof=q059DeepheartClear(after),old=q059DeepheartClear(before);
+ if(old&&!q059SameProof(old,proof)||next.q059GateClear&&!proof||!old&&proof&&(proof.round!==before.round||proof.descent!==q059Descent(before)))
+  return 'Q059 clearance must record the actual round and Descent of the Deepheart defeat.';
+ if(roundEnd?(!expected||q059Descent(after)!==expected.descent||!q059SameDescent(q059DescentReceipt(after),expected)):
+    (q059Descent(after)!==q059Descent(before)||JSON.stringify(q059DescentReceipt(after))!==JSON.stringify(q059DescentReceipt(before))))
+  return 'Q059 Descent must match the completed Enemy Phase.';
+ const marks=q059CrushedPieces(before).map(piece=>[piece.id,piece.key]);
+ if(expected?.markedKey!=null)marks.push([q059CrushedId(expected.descent),expected.markedKey]);
+ const pieces=q059CrushedPieces(after);
+ if(pieces.length!==marks.length||marks.some(([id,key])=>!pieces.some(piece=>piece.id===id&&piece.key===key&&after.tiles?.[key]?.c56Crushed&&after.tiles[key].enemyCrushed1074)))
+  return 'Q059 Crushed Routes must match the actual Descent milestones and cleared route.';
+ return null;
+}
+function q059Preserve(before,next){
+ const prior=q059Quest(before);if(!prior)return;
+ if(!q059Quest(next))next.campaign.c56Quest=clone(prior);
+ const current=q059Quest(next),flags=current.flags??={};
+ (current.counters??={}).descent=prior.counters?.descent??0;
+ if((next.campaign.questStatus?.Q059??'Available')==='Available')current.resolved=prior.resolved;
+ for(const field of q059Flags){if(Object.hasOwn(prior.flags||{},field))flags[field]=clone(prior.flags[field]);else delete flags[field]}
+ const byKey=new Set(q059CrushedPieces(before).map(piece=>piece.key));
+ for(const [key,tile] of Object.entries(next.tiles||{})){
+  if(byKey.has(key)&&before.tiles?.[key]?.id===tile.id){
+   tile.c56Crushed=true;tile.enemyCrushed1074=true;
+   (tile.enemyMarkerNative1074??={}).Crushed=before.tiles[key].enemyMarkerNative1074?.Crushed===true;
+  }else if(tile.enemyCrushed1074||tile.c56Crushed&&!before.tiles?.[key]?.c56Crushed){
+   delete tile.c56Crushed;delete tile.enemyCrushed1074;
+   if(tile.enemyMarkerNative1074){delete tile.enemyMarkerNative1074.Crushed;if(!Object.keys(tile.enemyMarkerNative1074).length)delete tile.enemyMarkerNative1074}
+  }
+ }
+}
 function q048Quest(g){const c=g?.campaign;return c?.currentQuest==='Q048'&&c.c34Quest?.id==='Q048'?c.c34Quest:null}
 function q048Roots(quest){return Object.entries(quest.objectives||{}).filter(([,objective])=>objective.loc==='L161')}
 function q048LivingHero(g,hero){
@@ -1136,7 +1516,9 @@ function preserve(before,next){
  }
  q055PreserveStorm(before,next);
  q057Preserve(before,next);
+ q059Preserve(before,next);
  q056Preserve(before,next);
+ q058Preserve(before,next);
  const q048=q048Quest(before);
  if(q048){
   if(!q048Quest(next))next.campaign.c34Quest=clone(q048);
@@ -1149,5 +1531,5 @@ function preserve(before,next){
   }
  }
 }
-return {version:'10.74',C,A,B,S,M,scope,phaseToken,encounter,enemyId,state,uid,caveEnemyRevealed,all,find,body,pos,key,party,edges,objectives,context,normalHero,normalEnemy,heroEffects,buffs,apply,applyPlan,run,pieceEvent,phaseStart,phaseEnd,activationStart,activationEnd,heroStart,heroEnd,heroMoved,moveCost,moveUnit,enemyArmor,enemyAttackPenalty,attackMods,damageEnemy,recover,objectiveArmor,objectiveDamage,objectiveAfterDamage,q052RevealSection,q052RepairEligibility,resolveQ052Repair,q052SectionTarget,q052AttackSection,q052PhaseOutcome,q052EndEnemyPhase,q054BellHealth,q054BellEligibility,resolveQ054Bell,q054Pending,q054ResolveChoice,q054EndEnemyPhase,q054VictoryEvidence,q054VerifyPhaseVictory,q054ValidatePhase,q055EndEnemyPhase,q055StormReceipt,q055ValidateStormPhase,q055RevealChainworks,q055IsGuard,q055RecordGuardDefeat,q055RecoverChainworksGuards,q055ValidateGuardPhase,q057AnchorHealth,q057RecoverTrench,q057RevealTrench,q057AnchorEligibility,resolveQ057Anchor,q057IsBoss,q057EndEnemyPhase,q057VictoryEvidence,q057VerifyPhaseVictory,q057ValidatePhase,q056SegmentIds,q056NormalizeSegments,q056RestoreEligibility,resolveQ056Segment,q056RevealBeaconVault,q056VictoryEvidence,q056ValidatePhase,resolveQ048Root,q048RecoveryEligibility,recoverQ048Trinket,q030Setup,q030RevealEnemies,q030DamageLock,q030ResolveChoice,q030Pending,interactionOptions,interact,encounterEnd,reconcileTethers,preserve,expire,effectKey};
+return {version:'10.74',C,A,B,S,M,scope,phaseToken,encounter,enemyId,state,uid,caveEnemyRevealed,all,find,body,pos,key,party,edges,objectives,context,normalHero,normalEnemy,heroEffects,buffs,apply,applyPlan,run,pieceEvent,phaseStart,phaseEnd,activationStart,activationEnd,heroStart,heroEnd,heroMoved,moveCost,moveUnit,enemyArmor,enemyAttackPenalty,attackMods,damageEnemy,recover,objectiveArmor,objectiveDamage,objectiveAfterDamage,q052RevealSection,q052RepairEligibility,resolveQ052Repair,q052SectionTarget,q052AttackSection,q052PhaseOutcome,q052EndEnemyPhase,q054BellHealth,q054BellEligibility,resolveQ054Bell,q054Pending,q054ResolveChoice,q054EndEnemyPhase,q054VictoryEvidence,q054VerifyPhaseVictory,q054ValidatePhase,q055EndEnemyPhase,q055StormReceipt,q055ValidateStormPhase,q055RevealChainworks,q055IsGuard,q055RecordGuardDefeat,q055RecoverChainworksGuards,q055ValidateGuardPhase,q057AnchorHealth,q057RecoverTrench,q057RevealTrench,q057AnchorEligibility,resolveQ057Anchor,q057IsBoss,q057EndEnemyPhase,q057VictoryEvidence,q057VerifyPhaseVictory,q057ValidatePhase,q059IsGuard,q059RevealDeepheart,q059RecoverDeepheart,q059RecoverCrushed,q059DeepheartClear,q059VictoryEvidence,q059VerifyPhaseVictory,q059EndEnemyPhase,q059DescentReceipt,q059ValidatePhase,q056SegmentIds,q056NormalizeSegments,q056RestoreEligibility,resolveQ056Segment,q056RevealBeaconVault,q056VictoryEvidence,q056ValidatePhase,q058SiteStatus,q058NeedsChoice,q058NormalizeSites,q058ChooseSites,q058SaveSiteEligibility,resolveQ058Site,q058VictoryEvidence,q058CrisisReceipt,q058EndEnemyPhase,q058ValidatePhase,resolveQ048Root,q048RecoveryEligibility,recoverQ048Trinket,q030Setup,q030RevealEnemies,q030DamageLock,q030ResolveChoice,q030Pending,interactionOptions,interact,encounterEnd,reconcileTethers,preserve,expire,effectKey};
 });

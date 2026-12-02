@@ -184,29 +184,32 @@ function preserve(before,next,context={}){
  }
  function explorationRevealed(tile){return !!tile&&tile.revealed!==false&&!tile.unrevealed&&!tile.faceDown;}
  function explorationOpen(edge){return edge===true||edge===1||(edge?.open===true&&!edge.blocked&&!edge.fractured);}
- function q055RequiredConnection(g,t,x,y,edges){
-  const id=cardId(t),required=q055Quest(g)&&q055Requirements[id];
-  if(!required)return null;
-  if(id==='L189'&&q055RouteIds(g).length<3)return false;
+ function requiredExploreConnection(g,required,x,y,edges){
   return Object.entries(explorationDirections).some(([dir,[dx,dy,opposite]])=>{
    const neighbor=g.tiles?.[`${x+dx},${y+dy}`];
    return required.includes(cardId(neighbor))&&explorationRevealed(neighbor)&&explorationOpen(edges?.[dir])&&explorationOpen(neighbor.edges?.[opposite]);
   });
  }
+ function q055RequiredConnection(g,t,x,y,edges){
+  const id=cardId(t),required=q055Quest(g)&&q055Requirements[id];
+  if(!required)return null;
+  if(id==='L189'&&q055RouteIds(g).length<3)return false;
+  return requiredExploreConnection(g,required,x,y,edges);
+ }
  function q055RouteLink(g,origin,t){return !!q055Quest(g)&&cardId(origin)==='L186'&&cardId(t)==='L189';}
- function q055RoutePlacementIssue(g,hero,t,x,y,edges){
-  const required=q055RequiredConnection(g,t,x,y,edges);
+ function routePlacementIssue(g,hero,t,x,y,edges,required,quest){
   if(required==null)return '';
-  if(!required)return 'Connect this Q055 Location to its required revealed route.';
+  if(!required)return `Connect this ${quest} Location to its required revealed route.`;
   const actor=pos(g,hero),origin=actor&&g.tiles?.[`${actor.x},${actor.y}`];
   const directions=Object.keys(explorationDirections);
   const rotation=directions.some((_,offset)=>directions.every((dir,i)=>explorationOpen(edges?.[dir])===explorationOpen(t.edges?.[directions[(i-offset+4)%4]])));
-  if(!rotation||!explorationRevealed(origin))return 'Choose an authored open edge for this Q055 placement.';
+  if(!rotation||!explorationRevealed(origin))return `Choose an authored open edge for this ${quest} placement.`;
   const path=Object.entries(explorationDirections).some(([dir,[dx,dy,opposite]])=>
    x===Number(actor.x)+dx&&y===Number(actor.y)+dy&&explorationOpen(origin.edges?.[dir])&&explorationOpen(edges?.[opposite]));
   const terrain=[t.terrain,t.type,...(t.traits||[])];
-  return path&&(q055RouteLink(g,origin,t)||(origin.can||[]).some(term=>terrain.includes(term)))?'':'Explore this Q055 Location through a legal connection from your Hero.';
+  return path&&(q055RouteLink(g,origin,t)||(origin.can||[]).some(term=>terrain.includes(term)))?'':`Explore this ${quest} Location through a legal connection from your Hero.`;
  }
+ function q055RoutePlacementIssue(g,hero,t,x,y,edges){return routePlacementIssue(g,hero,t,x,y,edges,q055RequiredConnection(g,t,x,y,edges),'Q055');}
  function releaseQ055Chainworks(g,context={}){
   const q=q055Quest(g),flags=q?.flags,c=g?.campaign,routeIds=q055RouteIds(g),gated=flags?.gated?.L189;
   if(!q||q.resolved||c.downtime||c.campaignEnded||(c.questStatus?.Q055??'Available')!=='Available'||
@@ -273,6 +276,95 @@ function preserve(before,next,context={}){
   else if(flags.gated)delete flags.gated.L188;
   if(prior.q056BeaconVaultReleased33627)flags.q056BeaconVaultReleased33627=copy(prior.q056BeaconVaultReleased33627);
   else delete flags.q056BeaconVaultReleased33627;
+ }
+ const q059Routes=['L194','L195','L196'];
+ const q059ReleaseFields={L197:'q059DeepheartReleased33627',L198:'q059LeviathanHeartReleased33627'};
+ function q059Quest(g){const c=g?.campaign;return c?.currentQuest==='Q059'&&c.activeEvent==='WE020'&&c.c56Quest?.id==='Q059'?c.c56Quest:null;}
+ function q059GateScope(g){
+  const q=q059Quest(g),c=g?.campaign;
+  return !!q&&!c.downtime&&!c.campaignEnded&&(!q.resolved&&(c.questStatus?.Q059??'Available')==='Available'||c.afterQuestExplore32920?.quest==='Q059'&&c.afterQuestExplore32920.active===true);
+ }
+ function q059RouteIds(g){
+  if(!q059Quest(g))return [];
+  const revealed=new Set(Object.values(g.tiles||{}).filter(explorationRevealed).map(cardId));
+  return q059Routes.filter(id=>revealed.has(id));
+ }
+ function q059RouteNeed(g){
+  const authored=q059Quest(g)?.flags?.q059RouteNeed;
+  if(authored===2||authored===3)return authored;
+  const sigil=(g?.partyQuestItems||[]).some(t=>cardId(t)==='LT183')||
+   party(g).some(h=>(g.inventory?.[h]||[]).some(t=>t.kind==='loot'&&t.id==='LT183'&&Number(t.qty)>0));
+  return sigil?2:3;
+ }
+ function q059LocationAvailable(g,t){
+  const id=cardId(t),field=q059ReleaseFields[id],q=field&&q059Quest(g);
+  if(!q)return true;
+  if(q.flags?.[field])return true;
+  return id==='L197'?q059RouteIds(g).length>=q059RouteNeed(g):!!enemyWorld()?.q059DeepheartClear?.(g);
+ }
+ function q059RequiredConnection(g,t,x,y,edges){
+  const id=cardId(t);
+  if(!q059Quest(g)||!Object.hasOwn(q059ReleaseFields,id))return null;
+  return q059LocationAvailable(g,t)&&requiredExploreConnection(g,id==='L197'?q059Routes:['L197'],x,y,edges);
+ }
+ function q059RoutePlacementIssue(g,hero,t,x,y,edges){return routePlacementIssue(g,hero,t,x,y,edges,q059RequiredConnection(g,t,x,y,edges),'Q059');}
+ function q059Reserved(g,context,id){
+  const legacy=context.legacyPending,skipped=Array.isArray(legacy?.skipLoc)?legacy.skipLoc:[];
+  return reservedLocationIds(g,context).has(id)||cardId(legacy?.pLoc)===id||skipped.some(t=>cardId(t)===id);
+ }
+ function releaseQ059Held(g,id,context,receipt){
+  const flags=q059Quest(g)?.flags,field=q059ReleaseFields[id];
+  if(!flags||flags[field]||!q059GateScope(g)||!Array.isArray(g.pool))return false;
+  const held=flags.gated?.[id],played=locationInPlay(g,id),inPool=g.pool.find(t=>cardId(t)===id);
+  if(held?.id!==id&&!played&&!inPool)return false;
+  if(!played&&q059Reserved(g,context,id))return false;
+  if(!played&&!inPool){
+   delete held.c56GateNeed;
+   g.pool.push(held);
+  }
+  if(flags.gated)delete flags.gated[id];
+  flags[field]=receipt;
+  return true;
+ }
+ function releaseQ059Deepheart(g,context={}){
+  const routeIds=q059RouteIds(g),needed=q059RouteNeed(g);
+  const changed=routeIds.length>=needed&&releaseQ059Held(g,'L197',context,{round:Number(g.round||1),routeIds,needed});
+  return {changed,released:changed,routeIds,needed};
+ }
+ function releaseQ059LeviathanHeart(g,context={}){
+  const proof=q059Quest(g)&&enemyWorld()?.q059DeepheartClear?.(g);
+  const changed=!!proof&&releaseQ059Held(g,'L198',context,{round:Number(g.round||1),deepheartTileKey:proof.tileKey});
+  return {changed,released:changed};
+ }
+ function reconcileQ059Gates(g,context={}){
+  const q=q059Quest(g);
+  if(!q059GateScope(g)||!q?.flags||!Array.isArray(g.pool))return {changed:false};
+  let reserved=false;
+  for(const id of Object.keys(q059ReleaseFields)){
+   if(q059LocationAvailable(g,id)||q059Reserved(g,context,id))continue;
+   const index=g.pool.findIndex(t=>t?.id===id);
+   if(index<0)continue;
+   const [held]=g.pool.splice(index,1),gated=q.flags.gated??={};
+   held.c56GateNeed=id==='L197'?q059RouteNeed(g):1;
+   gated[id]??=held;
+   reserved=true;
+  }
+  const deepheart=releaseQ059Deepheart(g,context),heart=releaseQ059LeviathanHeart(g,context);
+  return {changed:reserved||deepheart.changed||heart.changed};
+ }
+ function preserveQ059Gates(before,next){
+  const old=q059Quest(before),a=before?.campaign,b=next?.campaign;
+  if(!old||b?.currentQuest!=='Q059'||b.activeEvent!=='WE020'||a.day!==b.day||a.instanceId32537!==b.instanceId32537)return;
+  if(!q059Quest(next))b.c56Quest=copy(old);
+  const flags=b.c56Quest.flags??={},prior=old.flags||{};
+  for(const [id,field] of Object.entries(q059ReleaseFields)){
+   if(prior.gated?.[id])(flags.gated??={})[id]=copy(prior.gated[id]);
+   else if(flags.gated)delete flags.gated[id];
+   if(prior[field])flags[field]=copy(prior[field]);
+   else delete flags[field];
+  }
+  if(prior.q059RouteNeed===2||prior.q059RouteNeed===3)flags.q059RouteNeed=prior.q059RouteNeed;
+  else delete flags.q059RouteNeed;
  }
  function recoverQ054SaltCrypt(g,context){
   // Only the room knows whether every saved or live Explore reservation is clear.
@@ -444,5 +536,5 @@ function preserve(before,next,context={}){
   }
   return null;
  }
-return {q054SaltCryptPassage,q002Active,raidQ002WagonAtStart,q002WagonEligibility,q002Victory,moveQ002Wagon,preserveQ002Wagons,validateQ002Round,q001ObjectiveEligibility,spendQ001Objective,preserveQ001Objectives,enemyPortraitId,claimQ001WorldPhase,validateQ001Round,preserveQ001WorldPhase,cardId,locationInPlay,q055RouteIds,q055RequiredConnection,q055RouteLink,q055RoutePlacementIssue,releaseQ055Chainworks,preserveQ055Route,q056BeaconVaultAvailable,releaseQ056BeaconVault,preserveQ056BeaconVault,reservedLocationIds,repairLocationPool,placementIssue,keyId,questId,locationId,body,pos,active,raider,awardRaiderKey,captureRaiders,reconcileDefeats,armoryEligibility,openArmory,markReveal,grantRevealArmor,grantRevealInspired,metadata,constrainKeyResources,preserve};
+return {q054SaltCryptPassage,q002Active,raidQ002WagonAtStart,q002WagonEligibility,q002Victory,moveQ002Wagon,preserveQ002Wagons,validateQ002Round,q001ObjectiveEligibility,spendQ001Objective,preserveQ001Objectives,enemyPortraitId,claimQ001WorldPhase,validateQ001Round,preserveQ001WorldPhase,cardId,locationInPlay,q055RouteIds,q055RequiredConnection,q055RouteLink,q055RoutePlacementIssue,releaseQ055Chainworks,preserveQ055Route,q056BeaconVaultAvailable,releaseQ056BeaconVault,preserveQ056BeaconVault,q059RouteIds,q059RouteNeed,q059LocationAvailable,q059RequiredConnection,q059RoutePlacementIssue,releaseQ059Deepheart,releaseQ059LeviathanHeart,reconcileQ059Gates,preserveQ059Gates,reservedLocationIds,repairLocationPool,placementIssue,keyId,questId,locationId,body,pos,active,raider,awardRaiderKey,captureRaiders,reconcileDefeats,armoryEligibility,openArmory,markReveal,grantRevealArmor,grantRevealInspired,metadata,constrainKeyResources,preserve};
 });
