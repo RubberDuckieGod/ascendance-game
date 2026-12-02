@@ -1257,7 +1257,7 @@ function triggerFirstVisitIfEligible(t,x,y,who){
  }
  t.visited=true;
  log(`FIRST VISIT: ${t.name} (${who}).`);
- if(t.enc){startEncounter('First Visit',{x,y,hero:who});return true}
+ if(t.enc&&!window.ascLocationQuestRules33627?.q060SuppressesEncounter(g,t)){startEncounter('First Visit',{x,y,hero:who});return true}
  return false;
 }
 function locationHeavyAttackCheck(t,label,isHeavy=false){if(!isHeavy||t?.id!=='L017'||t.unstableStructureUsedRound===g.round)return false;t.unstableStructureUsedRound=g.round;let roll=1+Math.floor(Math.random()*6);log(`FALLEN WATCHTOWER — Unstable Structure: first Heavy attack this round rolls ${roll}.`);if(roll===6){if(g.hero.x===heroPos('Aldric').x){};livingEnemies(t).forEach(e=>{e.hp=Math.max(0,e.hp-1)});for(let who of partyHeroes()){let p=heroPos(who);let found=Object.entries(g.tiles).find(([k,v])=>v===t);if(found){let [x,y]=found[0].split(',').map(Number);if(p.x===x&&p.y===y)damageHeroBy(who,1,'Unstable Structure')}}log('Unstable Structure: all figures here suffer 1 damage.')}return roll===6}
@@ -2306,9 +2306,10 @@ function livingEnemies(t){return (t.enemies||[]).filter(e=>e.hp>0)}
 function isDifficult(t){return (t.traits||[]).includes('Difficult Terrain')} function engaged(){return livingEnemies(cur()).length>0} function busy(){return !!(pLoc||pSearch||pEnc)}
 function envTerms(t){return [t.terrain,t.type,...(t.traits||[])].filter(Boolean)}
 function accepts(a,b){let bt=envTerms(b);return (a.can||[]).some(x=>bt.includes(x))}
-function originCompatible(origin,newTile){return accepts(origin,newTile)||window.ascLocationQuestRules33627?.q055RouteLink(g,origin,newTile)}
+function originCompatible(origin,newTile){const rules=window.ascLocationQuestRules33627;return accepts(origin,newTile)||rules?.q055RouteLink(g,origin,newTile)||rules?.q060RouteLink(g,origin,newTile)}
+function displayedRequiredConnection(t){return window.ascLocationQuestRules33627?.q060RouteLink(g,'L198',t)?'Leviathan Heart':t.required||'—'}
 function requiredSatisfied(t,x,y,e){
- const rules=window.ascLocationQuestRules33627,route=rules?.q055RequiredConnection(g,t,x,y,e)??rules?.q059RequiredConnection(g,t,x,y,e);
+ const rules=window.ascLocationQuestRules33627,route=rules?.q055RequiredConnection(g,t,x,y,e)??rules?.q059RequiredConnection(g,t,x,y,e)??rules?.q060RequiredConnection(g,t,x,y,e);
  if(route!=null)return route;
  if(!t.required)return true;
  for(let d of DIR){if(!e[d])continue;let [dx,dy]=V[d],n=g.tiles[key(x+dx,y+dy)];if(n&&(n.name===t.required||envTerms(n).includes(t.required)))return true}
@@ -2336,6 +2337,7 @@ function legal(t,origin=activePos()){if(t?.id&&Object.values(g.tiles||{}).some(p
    let e=rot(t.edges,n);
    if(!e[OP[d]])continue;
    if(!requiredSatisfied(t,x,y,e))continue;
+   if(window.ascLocationQuestRules33627?.q060RoutePlacementIssue(g,null,t,x,y,e,origin))continue;
    if(!touchingLegal(t,x,y,e,d))continue;
    a.push({dir:d,x,y,r:n,edges:e})
  }
@@ -2625,7 +2627,7 @@ function applySerializedGameState(payload){
    pLoc=pendingExplore32738.tile;skipLoc=pendingExplore32738.skipped;g.pendingExploreHero3257=pendingExplore32738.hero;g.specialLocationReveal=pendingExplore32738.special;g.caseAreaRevealPending=pendingExplore32738.caseArea;
    const hero=pendingExplore32738.hero,origin=heroPos(hero),opts=legal(pLoc,origin);
    $('#locName').textContent=`${pLoc.id} — ${pLoc.name}`;$('#placements').innerHTML='';
-   $('#placeInfo').innerHTML=`Terrain: <b>${pLoc.terrain}</b><br>Can Connect To: <b>${(pLoc.can||[]).join('; ')}</b><br>Required Connection: <b>${pLoc.required||'—'}</b><br><span class="good">Legal draw. Choose where/how to place it.</span>`;
+   $('#placeInfo').innerHTML=`Terrain: <b>${pLoc.terrain}</b><br>Can Connect To: <b>${(pLoc.can||[]).join('; ')}</b><br>Required Connection: <b>${displayedRequiredConnection(pLoc)}</b><br><span class="good">Legal draw. Choose where/how to place it.</span>`;
    $('#locSkipped').textContent=skipLoc.length?'Skipped: '+skipLoc.map(x=>x.name).join(', '):'';
    opts.forEach(o=>{let b=document.createElement('button');b.textContent=`Place ${o.dir} · rotate ${o.r*90}°`;b.onclick=()=>place(o);$('#placements').appendChild(b)});
    $('#locDraw').classList.remove('hidden');
@@ -3334,7 +3336,7 @@ if($('#weaponStatRow'))$('#weaponStatRow').style.display='block';
 if($('#weaponStat')){let s=g.equipped?.[ch]||{},names=[s.Weapon,s.Offhand,s.Shield,s.Armor,...(s.Accessory||[])].filter(Boolean).map(id=>equipmentById(id)?.name||id);$('#weaponStat').textContent=names.length?names.join(' · '):'None';}
 let acts=isLyra?g.lyra.actions:isSeraphine?g.seraphine.actions:g.actions;
 $('#acts').textContent='●'.repeat(Math.max(0,acts))+'○'.repeat(Math.max(0,3-acts));let hs=$('#heroSummaryStatuses');if(hs){hs.innerHTML=statusChips(heroStatuses(ch));wireStatusHovers(hs)}
-$('#gold').textContent=g.gold;$('#kills').textContent=g.kills;$('#pool').textContent=g.pool.length+skipLoc.length;$('#searchCount').textContent=g.searchDeck.length+skipSearch.length+(pSearch?1:0);$('#encCount').textContent=g.encDeck.length;let currentFacilities=locationFacilities(t);$('#locPanel').innerHTML=`<b>Current Location</b><h3 style="margin:5px 0">${t.name}</h3>${currentFacilities.length?`<div class="locationFacilities"><b>Crafting:</b> ⚒ ${currentFacilities.join(' · ')}</div>`:''}<div>Terrain: <b>${t.terrain}</b></div><div>Traits: <b>${(t.traits||[]).join(', ')||'—'}</b></div><div>Difficult Terrain: <b>${isDifficult(t)?'Yes — 2 Move Actions to leave':'No'}</b></div><div>Search: <b>${t.searchCount}/${t.searchLimit}</b></div><div style="margin-top:6px">Can Connect To: <b>${(t.can||[]).join('; ')||'—'}</b></div><div>Required Connection: <b>${t.required||'—'}</b></div><div class="locationRuleStack33614"><div class="locationRuleBox33614"><span class="locationRuleTitle33614">Special Rules</span><div class="locationRuleText33614">${t.special||'None.'}</div></div><div class="locationRuleBox33614"><span class="locationRuleTitle33614">Reveal Effect</span><div class="locationRuleText33614">${t.reveal||'None.'}</div></div><div class="locationRuleBox33614"><span class="locationRuleTitle33614">Ongoing Effect</span><div class="locationRuleText33614">${t.ongoing||'None.'}</div></div></div>`;
+$('#gold').textContent=g.gold;$('#kills').textContent=g.kills;$('#pool').textContent=g.pool.length+skipLoc.length;$('#searchCount').textContent=g.searchDeck.length+skipSearch.length+(pSearch?1:0);$('#encCount').textContent=g.encDeck.length;let currentFacilities=locationFacilities(t);$('#locPanel').innerHTML=`<b>Current Location</b><h3 style="margin:5px 0">${t.name}</h3>${currentFacilities.length?`<div class="locationFacilities"><b>Crafting:</b> ⚒ ${currentFacilities.join(' · ')}</div>`:''}<div>Terrain: <b>${t.terrain}</b></div><div>Traits: <b>${(t.traits||[]).join(', ')||'—'}</b></div><div>Difficult Terrain: <b>${isDifficult(t)?'Yes — 2 Move Actions to leave':'No'}</b></div><div>Search: <b>${t.searchCount}/${t.searchLimit}</b></div><div style="margin-top:6px">Can Connect To: <b>${(t.can||[]).join('; ')||'—'}</b></div><div>Required Connection: <b>${displayedRequiredConnection(t)}</b></div><div class="locationRuleStack33614"><div class="locationRuleBox33614"><span class="locationRuleTitle33614">Special Rules</span><div class="locationRuleText33614">${t.special||'None.'}</div></div><div class="locationRuleBox33614"><span class="locationRuleTitle33614">Reveal Effect</span><div class="locationRuleText33614">${t.reveal||'None.'}</div></div><div class="locationRuleBox33614"><span class="locationRuleTitle33614">Ongoing Effect</span><div class="locationRuleText33614">${t.ongoing||'None.'}</div></div></div>`;
 $('#board').innerHTML='';
 let coords=Object.keys(g.tiles).map(k=>k.split(',').map(Number));
 let xs=coords.map(c=>c[0]),ys=coords.map(c=>c[1]);
@@ -3366,7 +3368,7 @@ async function heroCardRevealLocation(hero,label){
  let origin=heroPos(hero),skipped=[];
  if(!g.pool.some(x=>legal(x,origin).length)){log(`${label}: no legal unrevealed Location can be connected.`);return false}
  placeExploreDrawPanel();$('#locDraw').classList.remove('hidden');
- while(g.pool.length){let t=g.pool.shift(),p=legal(t,origin);$('#locName').textContent=`${t.id} — ${t.name}`;$('#placements').innerHTML='';$('#placeInfo').innerHTML=`${label} reveal.<br>Terrain: <b>${t.terrain}</b><br>Can Connect To: <b>${(t.can||[]).join('; ')}</b><br>Required Connection: <b>${t.required||'—'}</b>`;
+ while(g.pool.length){let t=g.pool.shift(),p=legal(t,origin);$('#locName').textContent=`${t.id} — ${t.name}`;$('#placements').innerHTML='';$('#placeInfo').innerHTML=`${label} reveal.<br>Terrain: <b>${t.terrain}</b><br>Can Connect To: <b>${(t.can||[]).join('; ')}</b><br>Required Connection: <b>${displayedRequiredConnection(t)}</b>`;
   if(p.length){pLoc=t;skipLoc=skipped;g.specialLocationReveal={hero,label};$('#locSkipped').textContent='Skipped: '+skipped.map(x=>x.name).join(', ');$('#placeInfo').innerHTML+=`<br><span class="good">Legal ${label} reveal. Choose where/how to place it. ${hero} stays put.</span>`;p.forEach(o=>{let b=document.createElement('button');b.textContent=`Place ${o.dir} · rotate ${o.r*90}°`;b.onclick=()=>place(o);$('#placements').appendChild(b)});render();return true}
   skipped.push(t);log(`${label}: ${t.id} ${t.name} is incompatible; temporarily set aside.`);await new Promise(r=>setTimeout(r,120));}
  g.pool=shuffle(skipped);skipLoc=[];g.specialLocationReveal=null;$('#locDraw').classList.add('hidden');render();return false
@@ -3378,7 +3380,7 @@ async function caseAreaRevealOne(){
  while(g.pool.length){
   let t=g.pool.shift(),p=legal(t,origin);
   $('#locName').textContent=`${t.id} — ${t.name}`;$('#placements').innerHTML='';
-  $('#placeInfo').innerHTML=`Case the Area reveal.<br>Terrain: <b>${t.terrain}</b><br>Can Connect To: <b>${(t.can||[]).join('; ')}</b><br>Required Connection: <b>${t.required||'—'}</b>`;
+  $('#placeInfo').innerHTML=`Case the Area reveal.<br>Terrain: <b>${t.terrain}</b><br>Can Connect To: <b>${(t.can||[]).join('; ')}</b><br>Required Connection: <b>${displayedRequiredConnection(t)}</b>`;
   if(p.length){
    pLoc=t;skipLoc=skipped;g.caseAreaRevealPending=true;
    $('#locSkipped').textContent='Skipped: '+skipped.map(x=>x.name).join(', ');
@@ -3398,7 +3400,7 @@ async function scoutAheadReveal(){
    let t=g.pool.shift();
    $('#locName').textContent=`${t.id} — ${t.name}`;
    $('#placements').innerHTML='';
-   $('#placeInfo').innerHTML=`Scout Ahead reveal.<br>Terrain: <b>${t.terrain}</b><br>Can Connect To: <b>${(t.can||[]).join('; ')}</b><br>Required Connection: <b>${t.required||'—'}</b>`;
+   $('#placeInfo').innerHTML=`Scout Ahead reveal.<br>Terrain: <b>${t.terrain}</b><br>Can Connect To: <b>${(t.can||[]).join('; ')}</b><br>Required Connection: <b>${displayedRequiredConnection(t)}</b>`;
    let p=legal(t,origin);
    if(p.length){
      pLoc=t;skipLoc=skipped;
@@ -3473,10 +3475,10 @@ async function explore(){if(!mpCanControl(activeName())){log(`MULTIPLAYER: ${mpR
    if(valid.length){let raw=prompt(`Scout's Kit — choose a valid Location to Explore:\n`+valid.map((t,i)=>`${i+1}. ${t.id} — ${t.name}`).join('\n'));let pick=valid[(raw===null?0:parseInt(raw,10)-1)]||valid[0];g.pool.splice(g.pool.indexOf(pick),1);g.pool.unshift(pick);log(`SCOUT'S KIT: ${explorer} chooses ${pick.name} from ${valid.length} valid draws.`)}
    delete g.scoutKitPrepared;
  }
- while(g.pool.length){let t=g.pool.shift();$('#locName').textContent=`${t.id} — ${t.name}`;$('#placements').innerHTML='';$('#placeInfo').innerHTML=`Terrain: <b>${t.terrain}</b><br>Can Connect To: <b>${(t.can||[]).join('; ')}</b><br>Required Connection: <b>${t.required||'—'}</b>`;let p=legal(t,origin);if(p.length){pLoc=t;$('#placeInfo').innerHTML+=`<br><span class="good">Legal draw. Choose where/how to place it.</span>`;p.forEach(o=>{let b=document.createElement('button');b.textContent=`Place ${o.dir} · rotate ${o.r*90}°`;b.onclick=()=>place(o);$('#placements').appendChild(b)});render();return}skipLoc.push(t);$('#locSkipped').textContent='Skipped: '+skipLoc.map(x=>x.name).join(', ');log(`${t.id} ${t.name} has no legal placement from ${g.tiles[key(origin.x,origin.y)].name}; temporarily set aside.`);await new Promise(r=>setTimeout(r,120))}g.pool=shuffle(skipLoc);skipLoc=[];if(explorer==='Lyra')g.lyra.actions++;else g.actions++;g.pendingExploreHero3257=null;$('#locDraw').classList.add('hidden');render();}
+ while(g.pool.length){let t=g.pool.shift();$('#locName').textContent=`${t.id} — ${t.name}`;$('#placements').innerHTML='';$('#placeInfo').innerHTML=`Terrain: <b>${t.terrain}</b><br>Can Connect To: <b>${(t.can||[]).join('; ')}</b><br>Required Connection: <b>${displayedRequiredConnection(t)}</b>`;let p=legal(t,origin);if(p.length){pLoc=t;$('#placeInfo').innerHTML+=`<br><span class="good">Legal draw. Choose where/how to place it.</span>`;p.forEach(o=>{let b=document.createElement('button');b.textContent=`Place ${o.dir} · rotate ${o.r*90}°`;b.onclick=()=>place(o);$('#placements').appendChild(b)});render();return}skipLoc.push(t);$('#locSkipped').textContent='Skipped: '+skipLoc.map(x=>x.name).join(', ');log(`${t.id} ${t.name} has no legal placement from ${g.tiles[key(origin.x,origin.y)].name}; temporarily set aside.`);await new Promise(r=>setTimeout(r,120))}g.pool=shuffle(skipLoc);skipLoc=[];if(explorer==='Lyra')g.lyra.actions++;else g.actions++;g.pendingExploreHero3257=null;$('#locDraw').classList.add('hidden');render();}
 function place(o){
  let wasCase=!!g.caseAreaRevealPending,specialReveal=g.specialLocationReveal,placedName=pLoc.name,revealedTile=pLoc,revealingHero=(specialReveal?.hero&&isPartyHero(specialReveal.hero))?specialReveal.hero:(isPartyHero(g.pendingExploreHero3257)?g.pendingExploreHero3257:(isPartyHero(controlledHero())?controlledHero():partyHeroes()[0]));
- pLoc.edges=o.edges;pLoc.enemies=pLoc.enemies||[];g.tiles[key(o.x,o.y)]=pLoc;
+ pLoc.edges=o.edges;pLoc.enemies=pLoc.enemies||[];if(window.ascLocationQuestRules33627?.q060SuppressesEncounter(g,pLoc))pLoc.enc=false;g.tiles[key(o.x,o.y)]=pLoc;
  log(`${specialReveal?.label||(wasCase?'CASE THE AREA':'EXPLORE')}: ${placedName} revealed. Heroes stay put.`);
  resolveLocationReveal(revealedTile,o.x,o.y,revealingHero);
  if(revealedTile.id==='L017')setupQ003Watchtower(revealedTile,o.x,o.y);
@@ -6489,7 +6491,7 @@ extraEnemyEntryReactionWindow=async function(en,p){let t=p?.t||g.tiles[key(p.x,p
         $('#locDraw').classList.remove('hidden');
         $('#locName').textContent=`${t.id} — ${t.name}`;
         $('#placements').innerHTML='';
-        $('#placeInfo').innerHTML=`Terrain: <b>${t.terrain}</b><br>Can Connect To: <b>${(t.can||[]).join('; ')}</b><br>Required Connection: <b>${t.required||'—'}</b><br><span class="good">Old Ranger Signal — free reveal. Choose where/how to place it. No Action is spent.</span>`;
+        $('#placeInfo').innerHTML=`Terrain: <b>${t.terrain}</b><br>Can Connect To: <b>${(t.can||[]).join('; ')}</b><br>Required Connection: <b>${displayedRequiredConnection(t)}</b><br><span class="good">Old Ranger Signal — free reveal. Choose where/how to place it. No Action is spent.</span>`;
         placements.forEach(o=>{let b=document.createElement('button');b.textContent=`Place ${o.dir} · rotate ${o.r*90}°`;b.onclick=()=>place(o);$('#placements').appendChild(b)});
         log(`Old Ranger Signal: ${t.name} drawn. Choose a legal connected placement.`);
         render();
@@ -8403,7 +8405,7 @@ body[data-asc-adventure-active="1"] #partyLobby32716{display:none!important}
    g.pendingExploreHero3257=h;g.specialLocationReveal={hero:h,label:'SCOUT AHEAD'};skipLoc=[];
    $('#locDraw').classList.remove('hidden');
    while(g.pool.length){
-     const t=g.pool.shift();$('#locName').textContent=`${t.id} — ${t.name}`;$('#placements').innerHTML='';$('#placeInfo').innerHTML=`Terrain: <b>${t.terrain}</b><br>Can Connect To: <b>${(t.can||[]).join('; ')}</b><br>Required Connection: <b>${t.required||'—'}</b>`;
+     const t=g.pool.shift();$('#locName').textContent=`${t.id} — ${t.name}`;$('#placements').innerHTML='';$('#placeInfo').innerHTML=`Terrain: <b>${t.terrain}</b><br>Can Connect To: <b>${(t.can||[]).join('; ')}</b><br>Required Connection: <b>${displayedRequiredConnection(t)}</b>`;
      const placements=legal(t,origin);
      if(placements.length){pLoc=t;$('#placeInfo').innerHTML+=`<br><span class="good">Scout Ahead — choose where/how to reveal this Location. No Explore Action is spent.</span>`;placements.forEach(o=>{const b=document.createElement('button');b.textContent=`Place ${o.dir} · rotate ${o.r*90}°`;b.onclick=()=>place(o);$('#placements').appendChild(b)});log(`Scout Ahead: ${t.name} drawn for free reveal placement.`);diag('SCOUT_AHEAD_READY',{hero:h,tile:t.id,placements:placements.length});render();return true}
      skipLoc.push(t);log(`Scout Ahead: ${t.name} has no legal placement; temporarily set aside.`);
@@ -9365,7 +9367,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
  wrapMove('move',()=> 'Aldric');wrapMove('moveLyra',()=> 'Lyra');wrapMove('moveSeraphine',()=> 'Seraphine');wrapMove('runtimeHeroMove',()=>controlledHero());
 
  // LT136 — Explorer's Compass: replace the just-drawn valid tile with the next valid draw.
- function showPlacement(t,origin){pLoc=t;$('#locName').textContent=`${t.id} — ${t.name}`;$('#placements').innerHTML='';$('#placeInfo').innerHTML=`Terrain: <b>${t.terrain}</b><br>Can Connect To: <b>${(t.can||[]).join('; ')}</b><br>Required Connection: <b>${t.required||'—'}</b><br><span class="good">Legal draw. Choose where/how to place it.</span>`;let p=legal(t,origin);p.forEach(o=>{let b=document.createElement('button');b.textContent=`Place ${o.dir} · rotate ${o.r*90}°`;b.onclick=()=>place(o);$('#placements').appendChild(b)});render()}
+ function showPlacement(t,origin){pLoc=t;$('#locName').textContent=`${t.id} — ${t.name}`;$('#placements').innerHTML='';$('#placeInfo').innerHTML=`Terrain: <b>${t.terrain}</b><br>Can Connect To: <b>${(t.can||[]).join('; ')}</b><br>Required Connection: <b>${displayedRequiredConnection(t)}</b><br><span class="good">Legal draw. Choose where/how to place it.</span>`;let p=legal(t,origin);p.forEach(o=>{let b=document.createElement('button');b.textContent=`Place ${o.dir} · rotate ${o.r*90}°`;b.onclick=()=>place(o);$('#placements').appendChild(b)});render()}
  const explore0=window.explore;window.explore=async function(){let h=controlledHero(),origin={...activePos()},r=await explore0.apply(this,arguments);try{if(!pLoc||!hasRelic(h,'LT136')||Number(st().compassUsed[h]||0)===Number(g.round||0)||g.caseAreaRevealPending||g.specialLocationReveal)return r;let hasNext=(g.pool||[]).some(t=>legal(t,origin).length);if(!hasNext)return r;let discard=pLoc;if(!confirm(`Explorer's Compass: discard ${discard.name} and draw the next valid Location instead?`))return r;st().compassUsed[h]=Number(g.round||0);g.explorationDiscard3304=g.explorationDiscard3304||[];g.explorationDiscard3304.push(discard);pLoc=null;while(g.pool.length){let t=g.pool.shift(),p=legal(t,origin);if(p.length){log(`EXPLORER'S COMPASS: ${heroDisplayName(h)} discards ${discard.name} and draws ${t.name}.`);showPlacement(t,origin);diag('RELIC_LT136_REDRAW_3304',{hero:h,discard:discard.id,next:t.id,round:g.round});return r}skipLoc.push(t);log(`${t.id} ${t.name} has no legal placement; temporarily set aside by Explorer's Compass.`)} }catch(e){diag('RELIC_LT136_ERROR_3304',{error:String(e?.stack||e)})}return r};
 
  // LT138 + LT145 — new Location reveal hooks.
@@ -9472,7 +9474,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
        const sig=`${p.hero}|${cardKey(p.card)}|${p.round}|${p.severity}`;if(lastEncounterSig!==sig){lastEncounterSig=sig;if(p.severityMode==='fixed')log(`ENCOUNTER (${p.source}): ${p.card?.name} uses fixed Severity ${p.severity}. No d6 Severity Roll is made; Severity Roll modifiers do not apply.`);else log(`ENCOUNTER (${p.source}): ${p.card?.name} — room Severity Roll d6 ${p.baseRoll}${p.worldModifier?` ${p.worldModifier>0?'+':''}${p.worldModifier} World Event`:''}${p.forewarned1058?' -1 Forewarned':''} = ${p.severity}.`)}
      }else if(p.kind==='explore'&&!pLoc){
        pLoc=clone(p.tile);pLoc.roomAuthority3305=true;skipLoc=clone(p.skipped||[]);g.pendingExploreHero3257=p.hero;const origin=p.origin||activePos();
-       $('#locDraw').classList.remove('hidden');$('#locName').textContent=`${pLoc.id} — ${pLoc.name}`;$('#placements').innerHTML='';$('#placeInfo').innerHTML=`Terrain: <b>${pLoc.terrain}</b><br>Can Connect To: <b>${(pLoc.can||[]).join('; ')}</b><br>Required Connection: <b>${pLoc.required||'—'}</b><br><span class="good">Room draw restored. Choose where/how to place it.</span>`;$('#locSkipped').textContent=skipLoc.length?'Skipped: '+skipLoc.map(x=>x.name).join(', '):'';
+       $('#locDraw').classList.remove('hidden');$('#locName').textContent=`${pLoc.id} — ${pLoc.name}`;$('#placements').innerHTML='';$('#placeInfo').innerHTML=`Terrain: <b>${pLoc.terrain}</b><br>Can Connect To: <b>${(pLoc.can||[]).join('; ')}</b><br>Required Connection: <b>${displayedRequiredConnection(pLoc)}</b><br><span class="good">Room draw restored. Choose where/how to place it.</span>`;$('#locSkipped').textContent=skipLoc.length?'Skipped: '+skipLoc.map(x=>x.name).join(', '):'';
        for(const o of legal(pLoc,origin)){let b=document.createElement('button');b.textContent=`Place ${o.dir} · rotate ${o.r*90}°`;b.onclick=()=>place(o);$('#placements').appendChild(b)}
      }
    }catch(e){diag('PENDING_UI_ERROR_3305',{error:String(e?.stack||e)})}

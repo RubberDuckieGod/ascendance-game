@@ -2033,6 +2033,300 @@ test('Quest transition: Q059 solo resumes alternating Descent and crushes a clea
  await expect(page.locator('#questObjectiveStatus [data-q059-descent]')).toHaveText('Descent 2/8');
 });
 
+function prepareDrownedTideOpening({doomtide=3,combat=false}={}){
+ const party=[...g.partyHeroes];
+ init('Q059',party);
+ const instance='drowned-tide-opening-native';
+ const savedSites=party.length===1?['L164','L165']:['L164','L165','L166'];
+ const beacon={event:'WE019',quest:'Q056',day:2,outcome:'Completed'};
+ const chains={event:'WE019',quest:'Q057',day:3,outcome:'Completed'};
+ const ash={event:'WE020',quest:'Q058',day:1,outcome:'Completed',q058Ashenport:{
+  chosenSites:party.length===1?['L163','L164','L165']:['L163','L164','L165','L166'],savedSites,crisis:3}};
+ const proof={tileKey:'0,1',descent:3,round:4,guardIds:['finale-prior-herald','finale-prior-golem'],swiftDescent:true};
+ const depths={event:'WE020',quest:'Q059',day:2,outcome:'Completed',q059ShatteredDeep:proof};
+ const receipt=(record,extra={})=>{
+  const key=[instance,record.event,record.quest,record.day,'Completed'].join('|');
+  return [key,{...record,key,instance,...extra}];
+ };
+ Object.assign(g.campaign,{instanceId32537:instance,masterworksDowntime1061:true,masterworksDowntimeAuthority1061:instance,
+  currentQuest:'Q059',activeEvent:'WE020',day:3,downtime:true,campaignEnded:false,
+  questStatus:{Q056:'Completed',Q057:'Completed',Q058:'Completed',Q059:'Completed',Q060:'Available'},
+  lastQuestOutcome:depths,history:[beacon,chains,ash,depths],
+  afterQuestExplore32920:{active:false,quest:'Q059'},afterQuestExploreDismissed32920:{Q059:true},
+  c5Doomtide:doomtide,c5SavedSites:savedSites,c5BeaconRestored:true,c5OuterChainsBroken:true,c5SwiftDescent:true,
+  factionReputation3342:{admiralty:2,tidewardens:3,freewake:1},
+  questRewardReceipts33622:Object.fromEntries([receipt(beacon,{questItems:['LT182']}),receipt(chains,{questItems:['LT183']}),receipt(ash),receipt(depths)])});
+ g.campaign.c56Quest.resolved=true;
+ for(const tile of Object.values(g.tiles))tile.enemies=[];
+ g.partyQuestItems=['LT182','LT183'];
+ g.lootDeck=['LT002','LT001'];
+ g.lootDiscard=[];
+ g.equipmentDecks={...g.equipmentDecks,Legendary:party.length===1?['EQ027']:['EQ027','EQ035'],Mythic:['EQ076']};
+ g.equipped.Aldric={Weapon:'EQ008',Armor:'EQ093',Shield:'EQ079',Offhand:null,Accessory:['EQ097']};
+ if(party.includes('Lyra'))g.equipped.Lyra={...g.equipped.Lyra,Armor:'EQ094'};
+ for(const hero of party){
+  g.xp[hero]=6500;g.levels[hero]=11;
+  g.inventory[hero]=Object.values(g.equipped[hero]||{}).flat().filter(id=>typeof id==='string')
+   .map(id=>({key:'equipment:'+id,kind:'equipment',id,qty:1}));
+ }
+ g.gold=37;g.reputation=4;g.round=10;g.phase='Hero Phase';
+ if(combat){
+  startCampaignQuest('Q060');
+  g.round=4;
+  const world=ascEnemyWorld1074,tile=g.tiles['0,0'],quest=g.campaign.c56Quest;
+  for(const [id,key] of [['L197','0,-1'],['L196','0,-2']]){
+   const location=g.pool.find(card=>card.id===id);
+   g.tiles[key]={...location,revealed:true,visited:true,enemies:[]};
+   quest.flags.revealed[id]=true;
+  }
+  g.pool=[];
+  Object.assign(g.lyra,{x:0,y:-2});
+  world.q060BindOpening(g,'0,0');
+  Object.assign(quest.objectives['L198#0'],{hp:0});
+  Object.assign(quest.objectives['L198#1'],{hp:0});
+  Object.assign(quest.objectives['L198#2'],{hp:1});
+  const serik=tile.enemies.find(enemy=>enemy.enemyId==='E105');
+  const herald=tile.enemies.find(enemy=>enemy.enemyId==='E104');
+  tile.enemies=[serik,herald];
+  herald.hp=3;
+  const attack={attackerId:'Aldric',damageType:'Slashing',isAttack:true};
+  ascEnemyRuntime1074.damage(serik,16,attack);
+  const heart=tile.enemies.find(enemy=>world.enemyId(enemy)==='E106');
+  ascEnemyRuntime1074.damage(heart,20,attack);
+ }
+}
+
+function inspectDrownedTide(game=g){
+ const c=game.campaign,q=c.c56Quest,flags=q?.flags;
+ const rows=Object.entries(q?.objectives||{}).sort(([left],[right])=>left.localeCompare(right));
+ return {event:c.activeEvent,quest:c.currentQuest,status:c.questStatus.Q060,day:c.day,round:game.round,doomtide:c.c5Doomtide,
+  effective:flags?.effectiveFinalTrack,aids:flags?.q060Aids,savedSites:c.c5SavedSites,
+  locations:Object.values(game.tiles).map(tile=>tile.id).sort(),pool:(game.pool||[]).map(tile=>tile.id).sort(),
+  chains:Object.fromEntries(rows.map(([id,chain])=>[id,{hp:chain.hp,max:chain.max,headStart:chain.headStartByLT183===true}])),
+  enemies:Object.values(game.tiles).flatMap(tile=>(tile.enemies||[]).filter(enemy=>enemy.hp>0)
+   .map(enemy=>({id:enemy.enemyId||enemy.workbookId,hp:enemy.hp,loc:tile.id}))).sort((left,right)=>left.id.localeCompare(right.id)),
+  choice:c.c5LeviathanOutcome??null,fate:c.c5SerikFate??null,victory:c.c5CampaignVictory===true,
+  unlocked:c.c5StormwardensUnlocked===true,ended:c.campaignEnded===true,finale:c.c5FinaleState,last:c.lastQuestOutcome,
+  history:(c.history||[]).filter(row=>row.quest==='Q060'),awards:Object.values(c.questRewardReceipts33622||{}).filter(row=>row.quest==='Q060'),
+  items:(game.partyQuestItems||[]).map(item=>typeof item==='string'?item:item.id),gold:game.gold,reputation:game.reputation,
+  xp:Object.fromEntries(game.partyHeroes.map(hero=>[hero,game.xp[hero]])),
+  potions:Object.fromEntries(game.partyHeroes.map(hero=>[hero,(game.inventory[hero]||[]).filter(item=>item.id==='LT002').reduce((sum,item)=>sum+item.qty,0)])),
+  equipment:Object.fromEntries(game.partyHeroes.map(hero=>[hero,(game.inventory[hero]||[]).filter(item=>item.kind==='equipment').map(item=>item.id).sort()])),
+  lootDeck:game.lootDeck,legendary:game.equipmentDecks.Legendary,mythic:game.equipmentDecks.Mythic};
+}
+
+const DROWNED_TIDE_CHOICES=['Bind','Banish','Bargain'];
+const deepChain=(page,id)=>page.locator(`#questObjectiveStatus button[data-q060-chain="${id}"]`);
+const drownedTideChoice=(page,choice)=>page.locator(`#questObjectiveStatus button[data-q060-ending="${choice}"]`);
+const drownedTideChain=(hp,headStart=false)=>({hp,max:2,headStart});
+
+async function answerDrownedTideReaction(page){
+ const decline=page.locator('#reactionOverlay #declineReaction');
+ if(await decline.isVisible())await decline.click();
+}
+
+async function awaitDrownedTideActions(page){
+ await expect.poll(async()=>{
+  await answerDrownedTideReaction(page);
+  await declineDeepheartVisit(page);
+  return page.evaluate(()=>g.phase==='Hero Phase'&&!g.autoRoundResolving3259&&heroActionCount('Aldric')>0);
+ },{timeout:15000}).toBe(true);
+}
+
+async function drownedTideEnemyHp(page,id){
+ return page.evaluate(id=>(g.tiles['0,0'].enemies||[]).find(enemy=>ascEnemyWorld1074.enemyId(enemy)===id)?.hp||0,id);
+}
+
+async function attackDrownedTideBoss(page,id,{floor=false}={}){
+ await awaitDrownedTideActions(page);
+ const before=await drownedTideEnemyHp(page,id);
+ const actions=await page.evaluate(()=>({round:g.round,count:heroActionCount('Aldric')}));
+ await page.locator('#attack').click();
+ await expect.poll(async()=>{
+  await answerDrownedTideReaction(page);
+  if(!floor)return await drownedTideEnemyHp(page,id)<before;
+  return page.evaluate(({round,count})=>g.round>round||heroActionCount('Aldric')<count,actions);
+ },{timeout:10000}).toBe(true);
+ if(floor)expect(await drownedTideEnemyHp(page,id)).toBe(before);
+}
+
+function expectDrownedTideReward(after,before,choice){
+ const xp=Object.fromEntries(Object.entries(before.xp).map(([hero,value])=>[hero,value+450]));
+ expect(after).toMatchObject({choice,fate:'Defeated',victory:true,unlocked:true,ended:true,status:'Completed',
+  last:{quest:'Q060',outcome:'Completed',q060Leviathan:{defeatedBoss:{hp:0}}},
+  history:[{quest:'Q060',event:'WE020',outcome:'Completed'}],
+  finale:{finalDoomtide:before.doomtide,savedSites:before.savedSites,factionReputation:{admiralty:2,tidewardens:3,freewake:1},serikFate:'Defeated',leviathanOutcome:choice},
+  xp,reputation:before.reputation+3,gold:before.gold,legendary:[],mythic:before.mythic,items:['LT182','LT183','LT184'],savedSites:before.savedSites});
+ expect(after.items.filter(id=>id==='LT184')).toHaveLength(1);
+ expect(after.awards).toHaveLength(1);
+ expect(after.awards[0]).toMatchObject({quest:'Q060',event:'WE020',drownedTideChoice:choice,reputation:3,questItems:['LT184'],q060Leviathan:after.last.q060Leviathan});
+ const equipment=Object.entries(after.equipment).map(([hero,ids])=>ids.filter(id=>!before.equipment[hero].includes(id)));
+ expect(equipment.every(cards=>cards.length===1)).toBe(true);
+ expect(equipment.flat().sort()).toEqual([...before.legendary].sort());
+}
+
+test('Quest transition: Q060 solo completes the Drowned Tide from a saved Q059 using real combat and Chains',async({page})=>{
+ test.setTimeout(110000);
+ await open(page);
+ const saved=await page.evaluate(source=>{
+  init('Q001',['Aldric']);(0,eval)('('+source+')')();lobbyClose();return buildSaveFile('Drowned Tide — after Shattered Deep');
+ },prepareDrownedTideOpening.toString());
+ await page.evaluate(payload=>applyLoadedSave(payload),saved);
+ await beginBeaconOrChains(page,'Q060');
+ await expect.poll(()=>page.evaluate(inspectDrownedTide)).toMatchObject({event:'WE020',quest:'Q060',status:'Available',day:3,round:1,
+  doomtide:3,effective:2,aids:{freewake:true,beaconChapel:false,beaconLens:true,chainSigil:true,swiftDescent:true},
+  locations:['L198'],pool:['L196','L197'],chains:{'L198#0':drownedTideChain(1,true),'L198#1':drownedTideChain(2)},
+  enemies:[{id:'E105',hp:32,loc:'L198'}],items:['LT182','LT183'],savedSites:['L164','L165'],lootDeck:['LT001'],potions:{Aldric:1},
+  history:[],awards:[],choice:null});
+ expect(await page.evaluate(()=>Object.keys(g.campaign.c56Quest.objectives).sort())).toEqual(['L198#0','L198#1']);
+ for(const choice of DROWNED_TIDE_CHOICES)await expect(drownedTideChoice(page,choice)).toHaveCount(0);
+ await awaitDrownedTideActions(page);
+ const firstChain=deepChain(page,'L198#0');
+ await expect(firstChain).toHaveText(/1 Action/);
+ await firstChain.click();
+ await expect.poll(()=>page.evaluate(()=>({actions:heroActionCount('Aldric'),hp:g.campaign.c56Quest.objectives['L198#0'].hp}))).toEqual({actions:2,hp:0});
+ for(let attacks=0;attacks<4&&await drownedTideEnemyHp(page,'E105')>0;attacks++)await attackDrownedTideBoss(page,'E105');
+ const replacement=await page.evaluate(()=>g.tiles['0,0'].enemies.map(enemy=>[ascEnemyWorld1074.enemyId(enemy),enemy.hp]));
+ expect(replacement).toEqual([['E106',44]]);
+ expect(await page.evaluate(()=>g.campaign.c56Quest.flags.q060Transformation)).toMatchObject({tileKey:'0,0',hp:16});
+ for(let attacks=0;attacks<5&&await drownedTideEnemyHp(page,'E106')>22;attacks++)await attackDrownedTideBoss(page,'E106');
+ expect(await drownedTideEnemyHp(page,'E106')).toBe(22);
+ await attackDrownedTideBoss(page,'E106',{floor:true});
+ expect(await page.evaluate(()=>g.campaign.c56Quest.flags.q060Surge)).toMatchObject({tileKey:'0,0',hp:22});
+ for(const choice of DROWNED_TIDE_CHOICES)await expect(drownedTideChoice(page,choice)).toHaveCount(0);
+ for(const hp of [1,0]){
+  await awaitDrownedTideActions(page);
+  await deepChain(page,'L198#1').click();
+  await expect.poll(()=>page.evaluate(()=>g.campaign.c56Quest.objectives['L198#1'].hp)).toBe(hp);
+ }
+ for(const choice of DROWNED_TIDE_CHOICES)await expect(drownedTideChoice(page,choice)).toHaveCount(0);
+ for(let attacks=0;attacks<5&&await drownedTideEnemyHp(page,'E106')>0;attacks++)await attackDrownedTideBoss(page,'E106');
+ for(const choice of DROWNED_TIDE_CHOICES)await expect(drownedTideChoice(page,choice)).toBeEnabled();
+ const before=await page.evaluate(inspectDrownedTide);
+ expect(before).toMatchObject({status:'Available',choice:null,awards:[]});
+ await drownedTideChoice(page,'Bind').click();
+ await expect.poll(()=>page.evaluate(()=>g.campaign.c5LeviathanOutcome)).toBe('Bind');
+ const completed=await page.evaluate(inspectDrownedTide);
+ expectDrownedTideReward(completed,before,'Bind');
+ const aftermath=await page.evaluate(()=>buildSaveFile('The Drowned Tide — Bind'));
+ await page.reload({waitUntil:'domcontentloaded'});
+ await page.waitForFunction(()=>window.ascQuestTransition33626?.ready());
+ await page.evaluate(payload=>{lobbyClose();applyLoadedSave(payload)},aftermath);
+ expect(await page.evaluate(inspectDrownedTide)).toEqual(completed);
+ for(const choice of DROWNED_TIDE_CHOICES)await expect(drownedTideChoice(page,choice)).toHaveCount(0);
+});
+
+test('Quest transition: Q060 room applies saved-site aids, finite potions and the final Doomtide roster on Begin',async({browser})=>{
+ const connected=await room(browser,2,{hostHero:'Aldric',fromDisk:true,orderedJoin:true,prepare:prepareDrownedTideOpening,prepareArgs:{doomtide:8}});
+ const [host,peer]=connected.pages;
+ try{
+  await beginBeaconOrChains(host,'Q060');
+  await host.waitForFunction(()=>ascQuestTransition33626.result());
+  const result=await host.evaluate(()=>ascQuestTransition33626.result());
+  expect(result.accepted,result.reason).toBe(true);
+  const opened=await canonical(host),observed=await host.evaluate(inspectDrownedTide,opened);
+  expect(observed).toMatchObject({event:'WE020',quest:'Q060',status:'Available',day:3,round:1,doomtide:8,effective:7,
+   aids:{freewake:true,beaconChapel:true,beaconLens:true,chainSigil:true,swiftDescent:true},locations:['L198'],pool:['L196','L197'],
+   chains:{'L198#0':drownedTideChain(1,true),'L198#1':drownedTideChain(2),'L198#2':drownedTideChain(2)},
+   enemies:[{id:'E103',hp:22,loc:'L198'},{id:'E104',hp:19,loc:'L198'},{id:'E105',hp:32,loc:'L198'}],
+   items:['LT182','LT183'],savedSites:['L164','L165','L166'],lootDeck:['LT001'],potions:{Aldric:1,Lyra:0},history:[],awards:[],choice:null});
+  expect(Object.keys(observed.chains)).toEqual(['L198#0','L198#1','L198#2']);
+  await expect.poll(()=>peer.evaluate(inspectDrownedTide)).toEqual(observed);
+  await expect.poll(()=>peer.evaluate(()=>partyHeroes().map(hero=>heroHasCondition(hero,'Guarded')))).toEqual([true,true]);
+  await rejoinBeaconOrChains(peer,connected.code,'Q060');
+  await expect.poll(()=>peer.evaluate(inspectDrownedTide)).toEqual(observed);
+ }finally{await connected.close()}
+});
+
+test('Quest transition: Q060 room pays the last Chain, defeats the Leviathan Heart and records only the host ending',async({browser})=>{
+ test.setTimeout(110000);
+ const connected=await room(browser,2,{hostHero:'Aldric',fromDisk:true,orderedJoin:true,restoreRound:4,
+  prepare:prepareDrownedTideOpening,prepareArgs:{doomtide:8,combat:true}});
+ const [host,peer]=connected.pages;
+ try{
+  const initial=await canonical(host),hearts=initial.tiles['0,0'].enemies.filter(enemy=>enemy.enemyId==='E106');
+  expect(hearts).toMatchObject([{hp:24}]);
+  const [heart]=hearts;
+  const transformed=initial.campaign.c56Quest.flags.q060Transformation;
+  expect(transformed).toMatchObject({tileKey:'0,0',hp:16});
+  for(const choice of DROWNED_TIDE_CHOICES)await expect(drownedTideChoice(host,choice)).toHaveCount(0);
+  await claimDeepheartTurn(host,'Aldric');
+  host.removeAllListeners('dialog');
+  host.on('dialog',dialog=>{
+   if(dialog.type()==='prompt'&&/^Choose target:/i.test(dialog.message())){
+    const match=dialog.message().split('\n').map(line=>line.match(/^\s*(\d+)\.\s+(?:The )?Leviathan Heart\b/i)).find(Boolean);
+    if(match)return dialog.accept(match[1]);
+   }
+   return dialog.dismiss();
+  });
+  const attackAt=await host.evaluate(()=>questPackets.length);
+  await host.locator('#attack').click();
+  await expect.poll(async()=>{
+   for(const page of connected.pages)await answerDrownedTideReaction(page);
+   return host.evaluate(at=>questPackets.slice(at).some(packet=>packet.type==='ENEMY_ACTIVATION_ACK1074'),attackAt);
+  },{timeout:15000}).toBe(true);
+  const activation=await host.evaluate(at=>questPackets.slice(at).find(packet=>packet.type==='ENEMY_ACTIVATION_ACK1074').data,attackAt);
+  const threshold=await canonical(peer),surge=threshold.campaign.c56Quest.flags.q060Surge;
+  expect(await peer.evaluate(inspectDrownedTide,threshold)).toMatchObject({status:'Available',awards:[],
+   enemies:[{id:'E104',hp:3,loc:'L198'},{id:'E106',hp:22,loc:'L198'}],chains:{'L198#2':drownedTideChain(1)}});
+  expect(surge).toMatchObject({tileKey:'0,0',hp:22});
+  expect([heart.enemyUid1074,heart.roomEnemyId3301]).toContain(activation.enemyId);
+  expect(threshold.enemyRules1074.activationJobs[activation.token]).toMatchObject({enemyId:activation.enemyId,round:4});
+  const last=deepChain(host,'L198#2');
+  await expect(last).toBeEnabled();
+  await expect(last).toHaveText(/1 Action/);
+  await last.click();
+  await expect.poll(async()=>peer.evaluate(inspectDrownedTide,await canonical(peer))).toMatchObject({status:'Available',awards:[],
+   enemies:[{id:'E106',hp:22,loc:'L198'}],chains:{'L198#2':drownedTideChain(0)}});
+  const unbound=await canonical(peer);
+  expect(unbound.roomAuthority3300.actions.Aldric).toBe(threshold.roomAuthority3300.actions.Aldric-1);
+  for(const choice of DROWNED_TIDE_CHOICES)await expect(drownedTideChoice(host,choice)).toHaveCount(0);
+  for(let n=0;n<5&&await drownedTideEnemyHp(host,'E106')>0;n++){
+   if(await host.evaluate(()=>heroActionCount('Aldric')===0))await finishDeepheartRound(connected);
+   const before=await drownedTideEnemyHp(host,'E106');
+   await host.locator('#attack').click();
+   await expect.poll(async()=>{
+    for(const page of connected.pages)await answerDrownedTideReaction(page);
+    return await drownedTideEnemyHp(host,'E106')<before;
+   },{timeout:10000}).toBe(true);
+  }
+  for(const choice of DROWNED_TIDE_CHOICES)await expect(drownedTideChoice(host,choice)).toBeEnabled();
+  await expect(peer.locator('#questObjectiveStatus').getByText('The room host chooses the Leviathan Heart outcome.',{exact:true})).toBeVisible();
+  for(const choice of DROWNED_TIDE_CHOICES)await expect(drownedTideChoice(peer,choice)).toHaveCount(0);
+  const before=await host.evaluate(inspectDrownedTide,await canonical(host));
+  expect(before).toMatchObject({status:'Available',choice:null,awards:[]});
+  const rejectedAt=await peer.evaluate(()=>{
+   const at=questPackets.length;
+   mpSend('Q060_DROWNED_TIDE_CHOICE',{id:'peer-drowned-tide',choice:'Banish',baseRevision:mpRoomRevision,
+    campaignId:g.campaign.instanceId32537,questEpoch33626:g.questTransitionAuthority33626?.epoch??0});
+   return at;
+  });
+  const rejection=await peer.waitForFunction(at=>questPackets.slice(at).find(packet=>packet.type==='Q060_DROWNED_TIDE_CHOICE_REJECTED'&&packet.data?.id==='peer-drowned-tide')?.data,rejectedAt);
+  const rejected=await rejection.jsonValue();
+  expect(rejected.reason||rejected.error).toMatch(/host/i);
+  const selectedAt=await host.evaluate(()=>{
+   const send=mpSend;
+   mpSend=function(type,data){
+    if(type==='Q060_DROWNED_TIDE_CHOICE')window.drownedTideChoiceCommand=structuredClone(data);
+    return send.apply(this,arguments);
+   };
+   return questPackets.length;
+  });
+  await drownedTideChoice(host,'Bargain').click();
+  await host.waitForFunction(at=>questPackets.slice(at).some(packet=>packet.type==='Q060_DROWNED_TIDE_CHOICE_ACK'),selectedAt);
+  const completed=await host.evaluate(inspectDrownedTide,await canonical(host));
+  expectDrownedTideReward(completed,before,'Bargain');
+  expect(completed.last.q060Leviathan).toMatchObject({chainHealth:{'L198#0':0,'L198#1':0,'L198#2':0},transformation:transformed,surge,
+   defeatedBoss:{uid:transformed.toUid,locationId:'L198',tileKey:'0,0',hp:0}});
+  await expect.poll(()=>peer.evaluate(inspectDrownedTide)).toEqual(completed);
+  const replayAt=await host.evaluate(()=>{const at=questPackets.length;mpSend('Q060_DROWNED_TIDE_CHOICE',drownedTideChoiceCommand);return at});
+  await host.waitForFunction(at=>questPackets.slice(at).some(packet=>packet.type==='Q060_DROWNED_TIDE_CHOICE_ACK'&&packet.data?.duplicate),replayAt);
+  await rejoinBeaconOrChains(peer,connected.code,'Q060');
+  await expect.poll(()=>peer.evaluate(inspectDrownedTide)).toEqual(completed);
+  expect(await host.evaluate(inspectDrownedTide,await canonical(host))).toEqual(completed);
+ }finally{await connected.close()}
+});
+
 test('Quest transition: every solo Lost Hero returns at Level 1 on a clean next-Quest board',async({page},info)=>{
  await open(page);
  const results=await page.evaluate(()=>{
@@ -2427,4 +2721,46 @@ test('Quest transition: a queued compatibility write refuses stale setup, and a 
 test('Quest transition: restoring a progressed legacy snapshot missing potion initialization flags never refills survivor inventory',async({page})=>{
  await open(page);const result=await page.evaluate(()=>{init('Q001',['Rowan','Lyra']);lobbyClose();g.round=10;g.campaign.day=2;g.campaign.history=[{quest:'Q001',outcome:'Completed',day:1}];g.campaign.questStatus.Q001='Completed';g.campaign.questStatus.Q002='Available';g.campaign.downtime=true;g.inventory.Rowan=[];g.inventory.Lyra=[{key:'loot:LT149',kind:'loot',id:'LT149',qty:1}];const expected=structuredClone(g.inventory),payload=serializableGameState();delete payload.game.startingHealingPotionsInitialized;delete payload.game.startingPotionRosterFix3233;applySerializedGameState(payload);render();render();const restored=structuredClone(g.inventory);startCampaignQuest('Q002');render();render();return {expected,restored,after:structuredClone(g.inventory),flags:[g.startingHealingPotionsInitialized,g.startingPotionRosterFix3233],quest:g.campaign.currentQuest}});
  expect(result.quest).toBe('Q002');expect(result.restored).toEqual(result.expected);expect(result.after).toEqual(result.expected);expect(result.flags).toEqual([true,true]);
+});
+
+test('Quest transition: Q060 rejects Retreat and a real two-Hero defeat ends Campaign V once',async({browser})=>{
+ const connected=await room(browser,2,{fromDisk:true,orderedJoin:true,hostHero:'Aldric',restoreRound:4,prepare:()=>{
+  init('Q060',['Aldric','Lyra']);lobbyClose();
+  const prior={event:'WE020',quest:'Q059',day:1,outcome:'Completed'};
+  Object.assign(g.campaign,{instanceId32537:'drowned-tide-defeat',masterworksDowntime1061:true,
+   masterworksDowntimeAuthority1061:'drowned-tide-defeat',day:2,downtime:false,
+   questStatus:{Q059:'Completed',Q060:'Available'},history:[prior],lastQuestOutcome:prior,c5SavedSites:['L164','L165','L166']});
+  const tile=g.tiles['0,0'];
+  Object.assign(tile,{visited:true,firstVisitUsed:true,firstVisitTriggered:true,revealResolved:true});
+  tile.enemies.push(...['E104','E102','E102','E104'].map(id=>encounterEnemy320(id)));
+  g.round=4;g.hp=1;g.actions=0;g.conditions=[];g.lyra.hp=0;g.lyra.actions=0;g.lyra.conditions=[];
+  g.campaign.heroFates={Lyra:{status:'Downed',quest:'Q060',day:2}};
+  for(const hero of partyHeroes())g.equipped[hero]={Weapon:null,Armor:null,Shield:null,Offhand:null,Accessory:[]};
+ }});
+ const [host,peer]=connected.pages;
+ const reactions=setInterval(()=>{
+  for(const page of connected.pages)page.locator('#reactionOverlay:not(.hidden) #declineReaction').click({timeout:300}).catch(()=>{});
+ },500);
+ try{
+  const opening=await canonical(host);
+  await expect(host.locator('#campaignRetreatTop')).toBeDisabled();
+  await host.evaluate(()=>mpSend('QUEST_RETREAT_1061',{id:'q060-retreat-denied',baseRevision:mpRoomRevision,
+   campaignId:g.campaign.instanceId32537,event:g.campaign.activeEvent,quest:'Q060',day:g.campaign.day}));
+  await host.waitForFunction(()=>questPackets.some(packet=>packet.type==='QUEST_RETREAT_1061_REJECTED'&&
+   packet.data.id==='q060-retreat-denied'&&packet.data.reason.includes('Retreat is unavailable')));
+  await claimDeepheartTurn(host,'Aldric');
+  await host.locator('#pass32521').click({timeout:5000});
+  await expect.poll(()=>peer.evaluate(()=>g.campaign.campaignEnded&&g.campaign.lastQuestOutcome?.q060Defeat===true),{timeout:15000}).toBe(true);
+  const saved=await canonical(peer);
+  expect(saved).toMatchObject({round:4,hp:0,lyra:{hp:0},xp:opening.xp,gold:opening.gold,campaign:{
+   campaignEnded:true,downtime:true,day:2,questStatus:{Q060:'Failed'},c5AshenportDrowned:true,
+   c5FinaleState:{savedSites:['L164','L165','L166'],serikFate:null,leviathanOutcome:null},
+  }});
+  expect(saved.campaign.history.filter(row=>row.quest==='Q060')).toMatchObject([{quest:'Q060',outcome:'Failed',q060Defeat:true}]);
+  expect(saved.partyQuestItems).toEqual(opening.partyQuestItems);
+  await rejoinBeaconOrChains(peer,connected.code,'Q060');
+  const rejoined=await canonical(peer);
+  expect(rejoined.campaign.history).toEqual(saved.campaign.history);
+  expect(rejoined.campaign.c5FinaleState).toEqual(saved.campaign.c5FinaleState);
+ }finally{clearInterval(reactions);await connected.close()}
 });

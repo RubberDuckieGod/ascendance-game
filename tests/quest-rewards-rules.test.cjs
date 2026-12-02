@@ -244,6 +244,164 @@ test('Q048 requires the Roots, confirmed defeat and explicit choice, and preserv
  assert.equal(incoming.campaign.c4HollowBloomChoice,undefined);
 });
 
+test('Q060 requires a typed choice on authenticated Leviathan victory and preserves older terminal campaigns',()=>{
+ const g=game('Q060'),opts={id:'leviathan-choice',actor:'Aldric'};
+ Object.assign(g.campaign,{activeEvent:'WE020',c56Quest:{id:'Q060',resolved:false,flags:{},objectives:{}}});
+ const proposed=completed(g),prior=structuredClone(g);
+ assert.deepEqual(rewards.drownedTideChoices,['Bind','Banish','Bargain']);
+ assert.equal(rewards.drownedTideReady(g),false);
+ assert.match(rewards.finishDrownedTide(g,'Bind',opts).error,/Deep Chains/);
+ assert.match(rewards.awardTransition(g,proposed).error,/Leviathan Heart choice/);
+ assert.match(rewards.adoptPhaseResult(g,proposed).error,/Leviathan Heart choice/);
+ assert.deepEqual(g,prior);
+
+ proposed.campaign.c5LeviathanOutcome='Bargain';
+ proposed.campaign.c5FinaleState={leviathanOutcome:'Bargain'};
+ rewards.preserveDrownedTide(g,proposed);
+ assert.equal(proposed.campaign.questStatus.Q060,'Available');
+ assert.equal(proposed.campaign.c5LeviathanOutcome,undefined);
+ assert.equal(proposed.campaign.c5FinaleState,undefined);
+ const legacy=completed(g);
+ Object.assign(legacy.campaign,{c5LeviathanOutcome:'Bind',c5CampaignVictory:true,c5StormwardensUnlocked:true,campaignEnded:true});
+ rewards.preserveDrownedTide(legacy,proposed);
+ assert.equal(proposed.campaign.questStatus.Q060,'Completed');
+ assert.equal(proposed.campaign.c5LeviathanOutcome,'Bind');
+ assert.equal(proposed.campaign.campaignEnded,true);
+ assert.equal(proposed.campaign.c56Quest.resolved,true);
+ assert.ok(rewards.finishDrownedTide(legacy,'Bind',opts).error);
+});
+
+function leviathanHeart(heroes=['Aldric','Lyra','Rowan'],{lethal=true}={}){
+ const g=game('Q060',heroes);
+ g.activeHero='Aldric';
+ g.hero={x:0,y:0};
+ g.gold=25;
+ g.reputation=2;
+ g.partyQuestItems=['LT182','LT183'];
+ g.equipmentDecks.Legendary=['EQ012','EQ008','EQ027'];
+ g.equipmentDecks.Mythic=['EQ076'];
+ Object.assign(g.campaign,{activeEvent:'WE020',c5Doomtide:7,c5SavedSites:['L163','L164','L166'],
+  factionReputation3342:{ashenportAdmiralty:2,tidewardens:3,beaconOrder:1}});
+ const plan=require('../public/quest-transition-rules-33626.js').drownedTideSetup(g);
+ g.campaign.c56Quest=plan.quest;
+ const serik={...require('../server/encounter-core-enemies-v1070.js').E105,enemyId:'E105',conditions:[]};
+ g.tiles={'0,0':{id:'L198',revealed:true,enemies:[serik]}};
+ assert.equal(enemyWorld.q060BindOpening(g,'0,0'),true);
+ assert.equal(rewards.drownedTideReady(g),false);
+ const hitOptions={attackerKind:'status',damageType:'Fire'};
+ assert.equal(enemyWorld.damageEnemy(g,serik,serik.hp,hitOptions).defeated,false);
+ const transformation=g.campaign.c56Quest.flags.q060Transformation;
+ const heart=enemyWorld.find(g,transformation.toUid).en;
+ assert.equal(heart.enemyId,'E106');
+ assert.equal(heart.hp,44);
+ assert.equal(rewards.drownedTideReady(g),false);
+ const chains=g.campaign.c56Quest.objectives;
+ g.actions=Object.values(chains).reduce((sum,row)=>sum+row.hp,0);
+ for(const [chainId,row] of Object.entries(chains)){
+  for(let hp=row.hp;hp>0;hp--){
+   const result=enemyWorld.resolveQ060DeepChain(g,'Aldric',{chainId,tileKey:'0,0'},{turnHero:'Aldric'});
+   assert.equal(result.cost,1);
+   assert.equal(result.afterHp,hp-1);
+  }
+ }
+ assert.equal(g.actions,0);
+ if(lethal){
+  assert.equal(enemyWorld.damageEnemy(g,heart,heart.hp,hitOptions).defeated,true);
+  g.tiles['0,0'].enemies=g.tiles['0,0'].enemies.filter(enemy=>enemy!==heart);
+ }
+ return g;
+}
+
+test('Q060 pays each surviving Hero once after the paid Deep Chains and confirmed E106 defeat for every ending',()=>{
+ for(const choice of rewards.drownedTideChoices){
+  const g=leviathanHeart();
+  g.lyra.hp=0;
+  const before=structuredClone(g),options={id:`ending-${choice}`,actor:'Aldric',now:'2026-12-02T10:00:00.000Z'};
+  const proof=enemyWorld.q060VictoryEvidence(g);
+  assert.equal(rewards.drownedTideReady(g),true);
+  const {game:result,receipt,error}=rewards.finishDrownedTide(g,choice,options);
+  assert.equal(error,undefined);
+  assert.deepEqual(g,before);
+  const c=result.campaign;
+  assert.equal(c.c5LeviathanOutcome,choice);
+  assert.equal(c.c5SerikFate,'Defeated');
+  assert.equal(c.c5CampaignVictory,true);
+  assert.equal(c.c5StormwardensUnlocked,true);
+  assert.equal(c.campaignEnded,true);
+  assert.equal(c.downtime,true);
+  assert.equal(c.c56Quest.resolved,true);
+  assert.equal(c.questStatus.Q060,'Completed');
+  assert.equal(c.day,2);
+  assert.deepEqual(c.lastQuestOutcome,{quest:'Q060',outcome:'Completed',day:1,q060Leviathan:proof});
+  assert.deepEqual(c.history.map(row=>[row.event,row.quest,row.outcome,row.drownedTideChoice]),[['WE020','Q060','Completed',choice]]);
+  assert.deepEqual(c.c5FinaleState,{finalDoomtide:7,savedSites:['L163','L164','L166'],factionReputation:g.campaign.factionReputation3342,
+   serikFate:'Defeated',leviathanOutcome:choice});
+  assert.deepEqual(result.xp,{Aldric:450,Lyra:0,Rowan:450});
+  assert.equal(result.gold,25);
+  assert.equal(result.reputation,5);
+  assert.deepEqual(result.partyQuestItems,['LT182','LT183','LT184']);
+  assert.deepEqual(result.equipmentDecks.Mythic,['EQ076']);
+  assert.deepEqual(result.equipmentDecks.Legendary,['EQ012']);
+  assert.deepEqual(receipt.equipment,[{hero:'Aldric',id:'EQ008',rarity:'Legendary'},{hero:'Rowan',id:'EQ027',rarity:'Legendary'}]);
+  assert.deepEqual(receipt.pendingEquipment,[]);
+  assert.deepEqual(receipt.q060Leviathan,proof);
+  assert.equal(receipt.drownedTideChoice,choice);
+  const rejoined=JSON.parse(JSON.stringify(result)),snapshot=structuredClone(rejoined);
+  assert.deepEqual(rewards.finishDrownedTide(rejoined,choice,options),{duplicate:true,receipt});
+  assert.match(rewards.finishDrownedTide(rejoined,rewards.drownedTideChoices.find(value=>value!==choice),options).error,/already recorded/);
+  assert.match(rewards.finishDrownedTide(rejoined,choice,{...options,id:'new-ending'}).error,/already recorded/);
+  assert.deepEqual(rejoined,snapshot);
+  const stale=leviathanHeart();
+  rewards.preserveDrownedTide(rejoined,stale);
+  assert.deepEqual(stale.campaign.c5FinaleState,c.c5FinaleState);
+  assert.equal(stale.campaign.c56Quest.resolved,true);
+ }
+});
+
+test('Q060 rejects a missing Heart receipt and records exhausted eligible Equipment once',()=>{
+ const active=leviathanHeart(['Aldric'],{lethal:false});
+ const opts={id:'fallen-heart',actor:'Aldric'};
+ assert.match(rewards.finishDrownedTide(active,'Bind',opts).error,/defeat the Leviathan Heart/);
+ active.tiles['0,0'].enemies=[];
+ assert.equal(rewards.drownedTideReady(active),false);
+ const valid=leviathanHeart(['Aldric']);
+ valid.equipmentDecks.Legendary=['EQ012'];
+ const early=completed(valid);
+ early.campaign.lastQuestOutcome.q060Leviathan={...enemyWorld.q060VictoryEvidence(valid),defeatedBoss:{uid:'different-heart'}};
+ assert.match(rewards.awardTransition(valid,early,{drownedTideChoice:'Bind'}).error,/confirmed defeat/);
+ assert.match(rewards.finishDrownedTide(valid,'Seal',opts).error,/Bind, Banish, or Bargain/);
+ const {game:result,receipt}=rewards.finishDrownedTide(valid,'Bind',opts);
+ assert.deepEqual(receipt.equipment,[]);
+ assert.deepEqual(result.equipmentDecks.Legendary,['EQ012']);
+ assert.deepEqual(result.equipmentDecks.Mythic,['EQ076']);
+ assert.deepEqual(result.campaign.questRewardEquipmentOwed33622,receipt.pendingEquipment);
+ assert.deepEqual(receipt.pendingEquipment,[{owed:true,hero:'Aldric',rarity:'Legendary',quest:'Q060',receipt:receipt.key,count:1}]);
+ assert.deepEqual(rewards.finishDrownedTide(result,'Bind',opts),{duplicate:true,receipt});
+});
+
+test('Q060 preserves the authenticated defeat recap and terminal status through a stale reconnect',()=>{
+ const before=leviathanHeart(['Aldric','Lyra'],{lethal:false}),after=structuredClone(before);
+ after.hp=0;
+ after.lyra.hp=0;
+ const transitions=require('../public/quest-transition-rules-33626.js');
+ assert.equal(transitions.finishDrownedTideDefeat(after),true);
+ assert.equal(transitions.validateDrownedTideOutcome(before,after,{phaseResult:true}),null);
+ const recap=structuredClone(after.campaign.c5FinaleState);
+ rewards.preserveDrownedTide(before,after,{phaseResult:true});
+ assert.deepEqual(after.campaign.c5FinaleState,recap);
+ assert.equal(after.campaign.c5SerikFate,'Defeated');
+ const stale=structuredClone(before);
+ rewards.preserveDrownedTide(after,stale);
+ assert.equal(stale.campaign.c5CampaignDefeat,true);
+ assert.equal(stale.campaign.c5AshenportDrowned,true);
+ assert.equal(stale.campaign.campaignEnded,true);
+ assert.equal(stale.campaign.questStatus.Q060,'Failed');
+ assert.equal(stale.campaign.c56Quest.resolved,true);
+ assert.deepEqual(stale.campaign.lastQuestOutcome,after.campaign.lastQuestOutcome);
+ assert.deepEqual(stale.campaign.c5FinaleState,recap);
+ assert.deepEqual(rewards.receipts(stale),{});
+});
+
 test('General and named faction Reputation use authored values once, including conditional survivor rewards',()=>{
  const g=game('Q014');rewards.awardTransition(g,completed(g));assert.equal(g.reputation,1);
  const named=game('Q015');rewards.awardTransition(named,completed(named));assert.equal(named.campaign.factionReputation3342.crownWatch,1);assert.ok(named.partyQuestItems.includes('LT162'));
@@ -1116,9 +1274,9 @@ test('A phase completion adopts only the surviving canonical Hero instances',()=
 });
 
 test('Mythic requests remain explicitly owed when the room lacks that deck; no rarity fallback is invented',()=>{
- const g=game('Q060');g.equipmentDecks.Legendary=Object.keys(rewards.equipmentCatalog).filter(id=>rewards.equipmentCatalog[id].rarity==='Legendary').slice(0,2);
+ const g=game('Q072');g.equipmentDecks.Legendary=Object.keys(rewards.equipmentCatalog).filter(id=>rewards.equipmentCatalog[id].rarity==='Legendary').slice(0,2);
  const untouched=structuredClone(g.equipmentDecks.Legendary),result=rewards.awardTransition(g,completed(g));
- assert.equal(g.xp.Aldric,450);assert.equal(g.reputation,3);assert.deepEqual(g.equipmentDecks.Legendary,untouched);assert.equal(result.unavailableEquipment.length,2);assert.ok(result.unavailableEquipment.every(row=>row.rarity==='Mythic'));
+ assert.equal(g.xp.Aldric,550);assert.equal(g.reputation,3);assert.deepEqual(g.equipmentDecks.Legendary,untouched);assert.equal(result.unavailableEquipment.length,2);assert.ok(result.unavailableEquipment.every(row=>row.rarity==='Mythic'));
 });
 
 test('Static reward catalog enumerates all 72 authored Quest numbers from the canonical browser module',()=>{

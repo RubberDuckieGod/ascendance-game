@@ -197,19 +197,30 @@ function preserve(before,next,context={}){
   return requiredExploreConnection(g,required,x,y,edges);
  }
  function q055RouteLink(g,origin,t){return !!q055Quest(g)&&cardId(origin)==='L186'&&cardId(t)==='L189';}
- function routePlacementIssue(g,hero,t,x,y,edges,required,quest){
+ function q060RouteScope(g){return g?.campaign?.currentQuest==='Q060'&&g.campaign.activeEvent==='WE020';}
+ function q060RouteLink(g,origin,t){return q060RouteScope(g)&&cardId(origin)==='L198'&&cardId(t)==='L197';}
+ function q060RequiredConnection(g,t,x,y,edges){
+  if(!q060RouteScope(g)||cardId(t)!=='L197')return null;
+  return requiredExploreConnection(g,['L198'],x,y,edges);
+ }
+ function q060SuppressesEncounter(g,t){return q060RouteScope(g)&&['L196','L197','L198'].includes(cardId(t));}
+ function routePlacementIssue(g,hero,t,x,y,edges,required,quest,actor=pos(g,hero)){
   if(required==null)return '';
   if(!required)return `Connect this ${quest} Location to its required revealed route.`;
-  const actor=pos(g,hero),origin=actor&&g.tiles?.[`${actor.x},${actor.y}`];
+  const origin=actor&&g.tiles?.[`${actor.x},${actor.y}`];
   const directions=Object.keys(explorationDirections);
   const rotation=directions.some((_,offset)=>directions.every((dir,i)=>explorationOpen(edges?.[dir])===explorationOpen(t.edges?.[directions[(i-offset+4)%4]])));
   if(!rotation||!explorationRevealed(origin))return `Choose an authored open edge for this ${quest} placement.`;
   const path=Object.entries(explorationDirections).some(([dir,[dx,dy,opposite]])=>
    x===Number(actor.x)+dx&&y===Number(actor.y)+dy&&explorationOpen(origin.edges?.[dir])&&explorationOpen(edges?.[opposite]));
   const terrain=[t.terrain,t.type,...(t.traits||[])];
-  return path&&(q055RouteLink(g,origin,t)||(origin.can||[]).some(term=>terrain.includes(term)))?'':`Explore this ${quest} Location through a legal connection from your Hero.`;
+  return path&&(q055RouteLink(g,origin,t)||q060RouteLink(g,origin,t)||(origin.can||[]).some(term=>terrain.includes(term)))?'':`Explore this ${quest} Location through a legal connection from your Hero.`;
  }
  function q055RoutePlacementIssue(g,hero,t,x,y,edges){return routePlacementIssue(g,hero,t,x,y,edges,q055RequiredConnection(g,t,x,y,edges),'Q055');}
+ function q060RoutePlacementIssue(g,hero,t,x,y,edges,actor){
+  const check=q060RequiredConnection(g,t,x,y,edges)??(q060RouteScope(g)&&cardId(t)==='L196'?true:null);
+  return routePlacementIssue(g,hero,t,x,y,edges,check,'Q060',actor);
+ }
  function releaseQ055Chainworks(g,context={}){
   const q=q055Quest(g),flags=q?.flags,c=g?.campaign,routeIds=q055RouteIds(g),gated=flags?.gated?.L189;
   if(!q||q.resolved||c.downtime||c.campaignEnded||(c.questStatus?.Q055??'Available')!=='Available'||
@@ -536,5 +547,5 @@ function preserve(before,next,context={}){
   }
   return null;
  }
-return {q054SaltCryptPassage,q002Active,raidQ002WagonAtStart,q002WagonEligibility,q002Victory,moveQ002Wagon,preserveQ002Wagons,validateQ002Round,q001ObjectiveEligibility,spendQ001Objective,preserveQ001Objectives,enemyPortraitId,claimQ001WorldPhase,validateQ001Round,preserveQ001WorldPhase,cardId,locationInPlay,q055RouteIds,q055RequiredConnection,q055RouteLink,q055RoutePlacementIssue,releaseQ055Chainworks,preserveQ055Route,q056BeaconVaultAvailable,releaseQ056BeaconVault,preserveQ056BeaconVault,q059RouteIds,q059RouteNeed,q059LocationAvailable,q059RequiredConnection,q059RoutePlacementIssue,releaseQ059Deepheart,releaseQ059LeviathanHeart,reconcileQ059Gates,preserveQ059Gates,reservedLocationIds,repairLocationPool,placementIssue,keyId,questId,locationId,body,pos,active,raider,awardRaiderKey,captureRaiders,reconcileDefeats,armoryEligibility,openArmory,markReveal,grantRevealArmor,grantRevealInspired,metadata,constrainKeyResources,preserve};
+return {q054SaltCryptPassage,q002Active,raidQ002WagonAtStart,q002WagonEligibility,q002Victory,moveQ002Wagon,preserveQ002Wagons,validateQ002Round,q001ObjectiveEligibility,spendQ001Objective,preserveQ001Objectives,enemyPortraitId,claimQ001WorldPhase,validateQ001Round,preserveQ001WorldPhase,cardId,locationInPlay,q055RouteIds,q055RequiredConnection,q055RouteLink,q055RoutePlacementIssue,releaseQ055Chainworks,preserveQ055Route,q056BeaconVaultAvailable,releaseQ056BeaconVault,preserveQ056BeaconVault,q059RouteIds,q059RouteNeed,q059LocationAvailable,q059RequiredConnection,q059RoutePlacementIssue,releaseQ059Deepheart,releaseQ059LeviathanHeart,reconcileQ059Gates,preserveQ059Gates,q060RouteLink,q060RequiredConnection,q060RoutePlacementIssue,q060SuppressesEncounter,reservedLocationIds,repairLocationPool,placementIssue,keyId,questId,locationId,body,pos,active,raider,awardRaiderKey,captureRaiders,reconcileDefeats,armoryEligibility,openArmory,markReveal,grantRevealArmor,grantRevealInspired,metadata,constrainKeyResources,preserve};
 });
