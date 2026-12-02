@@ -4,7 +4,7 @@ The current website gameplay-effects follow-up is documented in [WEBSITE_EFFECTS
 
 The strict effect audit covers 323 Hero cards, 144 Equipment records, and 190 Loot records. The gate reports a record as verified when its reviewed contract matches the workbook and every named clause passes on the tested source. A missing contract or a missing test leaves a record unverified. The separate Status, Enemy, Location, and campaign inventories track their own gaps. See [REPORT.md](REPORT.md) for scenario results and [exact run provenance](website-effects-validation-33627.json).
 
-The frozen v10.52 reference and published v10.65 workbook contain the same 657 card IDs. The 46 contracts in this batch match both versions. Six pending Equipment records have updated rules in v10.65 and need to be reviewed against those rules before certification: EQ002, EQ040, EQ043, EQ044, EQ068, and EQ071.
+The frozen v10.52 reference and published v10.65 workbook contain the same 657 card IDs. The reviewed contracts match both versions. Six pending Equipment records have updated rules in v10.65 and need review against that edition before certification. They are EQ002, EQ040, EQ043, EQ044, EQ068, and EQ071.
 
 Run `npm ci`, `npx playwright install --with-deps chromium`, then `npx playwright test` with `CHROMIUM_PATH` unset to use Playwright's installed browser. In the onboarding container, use `env -u CHROMIUM_PATH PLAYWRIGHT_BROWSERS_PATH=/workspace/.cache/ms-playwright npx playwright test` to select that bundle. The `stability:33621` Python wrapper can automatically select a different system Chromium when present; record the actual browser version or set `CHROMIUM_PATH` explicitly when comparing runs.
 
