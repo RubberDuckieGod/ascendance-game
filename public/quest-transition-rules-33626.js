@@ -20,7 +20,11 @@ function deadlineSpent(g){
  if(Number(c.day)<limit)return false;
  return (Array.isArray(c.history)?c.history:[]).some(row=>row?.event===c.activeEvent&&Number(row.day)>=limit&&['Completed','Failed','Retreated'].includes(row.outcome));
 }
-function available(g,quest){const c=g?.campaign,n=Number(String(quest).slice(1)),event='WE'+String(Math.floor((n-1)/3)+1).padStart(3,'0');return /^Q\d{3}$/.test(String(quest))&&n>=1&&n<=72&&String(c?.activeEvent)===event&&String(c?.questStatus?.[quest]||'Available')==='Available'&&!c?.campaignEnded&&!deadlineSpent(g)}
+function available(g,quest){
+ const c=g?.campaign,n=Number(String(quest).slice(1)),event='WE'+String(Math.floor((n-1)/3)+1).padStart(3,'0');
+ if(quest==='Q060'&&c?.questStatus?.Q059!=='Completed')return false;
+ return /^Q\d{3}$/.test(String(quest))&&n>=1&&n<=72&&String(c?.activeEvent)===event&&String(c?.questStatus?.[quest]||'Available')==='Available'&&!c?.campaignEnded&&!deadlineSpent(g);
+}
 function worldEventAdvance(before,after,questSpec){
  const a=before?.campaign,b=after?.campaign,event=EVENTS[a?.activeEvent],next=event?.next&&EVENTS[event.next];
  if(!a||!b||!next||b.activeEvent!==event.next||b.currentQuest!==next.firstQuest||Number(b.day)!==1||String(a.instanceId32537||'')!==String(b.instanceId32537||''))return false;
@@ -233,6 +237,24 @@ function chainsSetup(game){
  const quest={id:'Q057',resolved:false,counters:{anchorsDestroyed:0},flags,objectives};
  return {quest};
 }
+function highTideSetup(game){
+ const sites=['L163','L164','L165','L166'];
+ const objectives=Object.fromEntries(sites.map(loc=>[loc+'#0',{loc,hp:1,max:1,kind:'Site',label:'Site'}]));
+ const flags={optional:{},revealed:{L162:true},transformed:false,trackReduction:false,q058ChosenSites:party(game).length===1?null:sites};
+ return {quest:{id:'Q058',resolved:false,counters:{crisis:0,savedSites:0},flags,objectives}};
+}
+function shatteredDeepSetup(game,gate,heart){
+ const c=game.campaign||{},track=Number(c.c5Doomtide??2);
+ const settlement=game.worldEventAuthority33627?.settlements?.[`${c.instanceId32537||'legacy'}|WE019`];
+ const chainwarden=c.c5ShatteredDeepChainwarden===true||settlement?.required===false||
+  (!settlement&&(c.effects||[]).some(effect=>typeof effect==='string'&&effect.startsWith('WE019 penalty: ')));
+ const baseline=Number.isFinite(track)?Math.max(0,Math.min(8,Math.trunc(track))):2;
+ const doomtide=Math.min(8,baseline+Number(chainwarden&&c.c5ShatteredDeepChainwarden!==true));
+ const routeNeed=hasQuestItem(game,'LT183')?2:3;
+ const gated={L197:{...copy(gate),c56GateNeed:routeNeed},L198:{...copy(heart),c56GateNeed:1}};
+ const flags={optional:{},revealed:{L194:true},transformed:false,trackReduction:false,q059RouteNeed:routeNeed,ghostCancelUsed:false,gated};
+ return {quest:{id:'Q059',resolved:false,counters:{descent:0},flags,objectives:{}},doomtide,chainwarden,enemyIds:chainwarden?['E103']:[]};
+}
 function openingRoster(next,enemyIds,boostedIds){
  const opening=next.tiles['0,0'].enemies;
  const fields=['type','name','hp','max','armor','attack','move','range','behavior','traits','abilities','workbookId'];
@@ -331,16 +353,40 @@ function openingBeacon(before,next){
  if(!equal(quest,setup.quest))return {error:'Q056 must start with the authored Lens Segments and Beacon Vault gate.'};
  return {quest:setup.quest,enemies};
 }
-function openingChains(before,next){
+function revealedOpeningAt(next,name,terrain){
  const start=next.tiles['0,0'];
- if(start.name!=='Leviathan Chainworks'||start.terrain!=='Ruins'||start.visited!==true||start.revealed===false||
-    start.unrevealed||start.faceDown||!Array.isArray(start.enemies)||start.enemies.length){
+ return start.name===name&&start.terrain===terrain&&start.visited===true&&start.revealed!==false&&
+  !start.unrevealed&&!start.faceDown&&Array.isArray(start.enemies);
+}
+function openingChains(before,next){
+ if(!revealedOpeningAt(next,'Leviathan Chainworks','Ruins')||next.tiles['0,0'].enemies.length){
   return {error:'Q057 must start at Leviathan Chainworks before revealing the Trench enemies.'};
  }
  if(!equal(next.pool.map(tile=>tile.id).sort(),['L185','L186','L188','L190','L191']))return {error:'Q057 needs its authored Chainworks Location Pool.'};
  const setup=chainsSetup(before);
  if(!equal(next.campaign.c56Quest,setup.quest))return {error:'Q057 must start with the authored Chain Anchors and the earned Beacon Lens aid.'};
  return setup;
+}
+function openingHighTide(before,next){
+ if(!revealedOpeningAt(next,'Ashenport','Urban')||next.tiles['0,0'].enemies.length)return {error:'Q058 must open in Ashenport with no starting enemies.'};
+ if(!equal(next.pool.map(tile=>tile.id).sort(),['L163','L164','L165','L166','L167','L193']))return {error:'Q058 needs its authored Ashenport Location Pool.'};
+ const setup=highTideSetup(before);
+ if(!equal(next.campaign.c56Quest,setup.quest))return {error:'Q058 must begin at Crisis 0 with its authored Sites and solo selection.'};
+ return setup;
+}
+function openingShatteredDeep(before,next){
+ if(!revealedOpeningAt(next,'Shattered Deep Approach','Sea'))return {error:'Q059 must start at Shattered Deep Approach.'};
+ if(!equal(next.pool.map(tile=>tile.id).sort(),['L195','L196']))return {error:'Q059 needs both route Locations with Deepheart Gate and Leviathan Heart reserved.'};
+ const quest=next.campaign.c56Quest,{L197:gate,L198:heart}=quest?.flags?.gated||{};
+ const fresh=card=>card?.visited===false&&card.revealed!==true&&card.searchCount===0&&card.enc===false&&Array.isArray(card.enemies)&&!card.enemies.length;
+ if(!fresh(gate)||gate.id!=='L197'||gate.name!=='Deepheart Gate'||gate.terrain!=='Ruins'||gate.required!=='Q059 gate condition'||
+    !equal(gate.edges,{N:1,E:0,S:1,W:1})||!fresh(heart)||heart.id!=='L198'||heart.name!=='Leviathan Heart'||heart.terrain!=='Abyssal'||
+    heart.required!=='Deepheart Gate'||!equal(heart.edges,{N:1,E:1,S:0,W:1}))return {error:'Q059 must reserve its authored Gate and Heart Location cards.'};
+ const setup=shatteredDeepSetup(before,gate,heart);
+ const enemies=openingRoster(next,setup.enemyIds,[]);
+ if(!enemies)return {error:'Q059 opens with a Chainwarden Golem only when the previous World Event imposed that penalty.'};
+ if(!equal(quest,setup.quest))return {error:'Q059 must begin at Descent 0 with gates that reflect the earned Chain Sigil.'};
+ return {...setup,enemies};
 }
 function applyOpeningStatuses(before,game){
  const quest=game.campaign.currentQuest;
@@ -607,7 +653,11 @@ function validate(before,proposed,command={}){
  if(beacon?.error)return beacon;
  const chains=quest==='Q057'?openingChains(before,next):null;
  if(chains?.error)return chains;
- if(!royalTomb&&!veiledSanctum&&!mountainHeart&&!hollowBloom&&!breakwater&&!cathedral&&!maelstrom&&!beacon&&quest!=='Q001'&&(next.tiles['0,0'].enemies||[]).length)return {error:'Opening enemies require an authored setup specification for this Quest.'};
+ const highTide=quest==='Q058'?openingHighTide(before,next):null;
+ if(highTide?.error)return highTide;
+ const deep=quest==='Q059'?openingShatteredDeep(before,next):null;
+ if(deep?.error)return deep;
+ if(!royalTomb&&!veiledSanctum&&!mountainHeart&&!hollowBloom&&!breakwater&&!cathedral&&!maelstrom&&!beacon&&!deep&&quest!=='Q001'&&(next.tiles['0,0'].enemies||[]).length)return {error:'Opening enemies require an authored setup specification for this Quest.'};
  const expected=canonicalResources(before,quest);if(expected.error)return expected;
  for(const key of resourceGuard){if(own(before,key)||own(next,key)){if(!equal(next[key],expected.values[key]))return {error:'Quest setup cannot change campaign '+key+' except the authored Lost Hero replacement.'}}}
  for(const key of ['history','questStatus','lastQuestOutcome','questRewardReceipts33622','questRewardEquipmentOwed33622','factionReputation3342'])if(!equal(key==='factionReputation3342'?(c[key]||{}):c[key],key==='factionReputation3342'?(nc[key]||{}):nc[key]))return {error:'Quest setup cannot grant completion rewards or alter campaign '+key+'.'};
@@ -631,6 +681,7 @@ function validate(before,proposed,command={}){
  }
  if(maelstrom)g.tiles['0,0'].enemies=maelstrom.enemies;
  if(beacon)g.tiles['0,0'].enemies=beacon.enemies;
+ if(deep)g.tiles['0,0'].enemies=deep.enemies;
  for(const k of persistent){if(own(expected.values,k))g[k]=copy(expected.values[k]);else delete g[k]}
  g.partyEvidence1058=0;g.partyResourceSpent1058={};g.partySupplySetupSpent1058=0;g.partyResourceSetupOpen1058=false;
  // The campaign record is canonical. Only the new scenario's runtime and scaling
@@ -654,6 +705,11 @@ function validate(before,proposed,command={}){
  }
  if(beacon)preserved.c56Quest=beacon.quest;
  if(chains)preserved.c56Quest=chains.quest;
+ if(highTide)preserved.c56Quest=highTide.quest;
+ if(deep){
+  preserved.c56Quest=deep.quest;preserved.c5Doomtide=deep.doomtide;
+  if(deep.chainwarden)preserved.c5ShatteredDeepChainwarden=true;
+ }
  if(nc.playerScaling32761?.current?.id===quest)preserved.playerScaling32761=copy(nc.playerScaling32761);
  preserved.currentQuest=quest;preserved.downtime=false;
  // Match level-progression root(): these are per-Quest/round counters, not
@@ -678,5 +734,5 @@ function validate(before,proposed,command={}){
  delete state.pending;state.pending={pLoc:null,pSearch:null,pEnc:null,selected:null};
  return {state,replacements:expected.replacements,quest,fromQuest:from};
 }
-return {version:'3.36.26',available,deadlineSpent,worldEventAdvance,starting,startingLocation,veiledSanctumSetup,mountainHeartSetup,hollowBloomSetup,breakwaterSetup,cathedralSetup,maelstromSetup,beaconSetup,chainsSetup,applyOpeningStatuses,maxHealth,setupMaxHealth:specMaxForSetup,canonicalResources,settlePermanentDeaths,stageFailedAttemptReset,applySetupFates,sealStartingItems,startingItemsSettled,applySetupBenefits,applySetupPropagation,validate,persistent:[...persistent]};
+return {version:'3.36.26',available,deadlineSpent,worldEventAdvance,starting,startingLocation,veiledSanctumSetup,mountainHeartSetup,hollowBloomSetup,breakwaterSetup,cathedralSetup,maelstromSetup,beaconSetup,chainsSetup,highTideSetup,shatteredDeepSetup,applyOpeningStatuses,maxHealth,setupMaxHealth:specMaxForSetup,canonicalResources,settlePermanentDeaths,stageFailedAttemptReset,applySetupFates,sealStartingItems,startingItemsSettled,applySetupBenefits,applySetupPropagation,validate,persistent:[...persistent]};
 });
