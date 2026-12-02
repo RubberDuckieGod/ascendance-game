@@ -578,6 +578,8 @@ function q055ValidateStormPhase(before,after){
  const terminal=(after?.campaign?.history||[]).findLast(row=>row.quest==='Q055'&&row.day===before.campaign.day&&['Completed','Failed'].includes(row.outcome));
  const suppliedOutcome=terminal?.q055Storm;
  if(suppliedOutcome&&!q055SameStorm(suppliedOutcome,expected))return 'Q055 terminal Storm evidence does not match the actual Enemy Phase.';
+ const heroes=party(before);
+ if(terminal?.outcome==='Failed'&&!suppliedOutcome&&heroes.length&&heroes.every(hero=>body(after,hero)?.hp===0))return null;
  if(expected.failure)return terminal?.outcome==='Failed'&&q055SameStorm(suppliedOutcome||q055StormReceipt(after),expected)?null:'Q055 must fail when Storm reaches 8 before the Chainworks are revealed.';
  if(terminal){
   if(suppliedOutcome?.failure)return 'Storm cannot end Q055 while the Chainworks are revealed or before it reaches 8.';

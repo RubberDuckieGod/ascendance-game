@@ -71,4 +71,6 @@ test('Q055 failure evidence lives beyond a terminal reset and must match the rea
  assert.equal(W.q055ValidateStormPhase(before,terminal),null);
  terminal.campaign.history[0].q055Storm.storm=7;assert.match(W.q055ValidateStormPhase(before,terminal),/evidence/);
  delete terminal.campaign.history[0].q055Storm;assert.match(W.q055ValidateStormPhase(before,terminal),/must fail/);
+ terminal.hp=0;assert.match(W.q055ValidateStormPhase(before,terminal),/must fail/);
+ terminal.lyra.hp=0;assert.equal(W.q055ValidateStormPhase(before,terminal),null);
 });
