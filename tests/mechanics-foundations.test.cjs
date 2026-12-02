@@ -2,7 +2,18 @@ const {test}=require('node:test'),assert=require('node:assert/strict');
 const R=require('../public/mechanics-rules-33621.js');
 const heroes=['Aldric','Lyra','Elara','Vaelis','Rowan','Seraphine','Thorne','Cassian','Kael','Mira','Malachar','Garruk','Veyra','Mordren','Lucien','Asha'];
 function game(h){const g={phase:'Hero Phase',round:1,campaign:{currentQuest:'Q001',day:1},hero:{x:0,y:0},hp:1,actions:3,conditions:[],partyHeroes:[h],inventory:{[h]:[{id:'LT012',qty:1}]},equipped:{},tiles:{'0,0':{enemies:[],edges:{E:true}}},heroRuntimeStates:{},lyra:{hp:1,maxHp:8,actions:3,x:0,y:0,conditions:[]},seraphine:{hp:1,maxHp:11,actions:3,x:0,y:0,conditions:[]}};g.heroRuntimeStates[h]={hp:1,maxHp:9,actions:3,x:0,y:0,conditions:[]};return g}
-for(const h of heroes){test(`${h}: Rest costs two Actions, restores three base Health plus one Rations bonus`,()=>{const g=game(h),r=R.action(g,h,'REST');assert.equal(r.heal,4);assert.equal(R.body(g,h).hp,5);assert.equal(R.body(g,h).actions,1);assert.equal(R.owns(g,h,'LT012'),false);assert.ok(R.action(g,h,'REST').error)});test(`${h}: Engaged Rest preserves health, Actions and item`,()=>{const g=game(h);g.tiles['0,0'].enemies=[{hp:1}];assert.ok(R.action(g,h,'REST').error);assert.equal(R.body(g,h).hp,1);assert.equal(R.body(g,h).actions,3);assert.equal(R.owns(g,h,'LT012'),true)})}
+for(const h of heroes){
+ test(`${h}: Rest costs two Actions, restores three base Health plus one Rations bonus`,()=>{
+  const g=game(h),r=R.action(g,h,'REST');
+  assert.equal(r.heal,4);assert.equal(R.body(g,h).hp,5);assert.equal(R.body(g,h).actions,1);assert.equal(R.owns(g,h,'LT012'),false);
+  assert.ok(R.action(g,h,'REST').error);assert.deepEqual(g.lootDiscard,['LT012']);
+ });
+ test(`${h}: Engaged Rest preserves health, Actions and item`,()=>{
+  const g=game(h);g.tiles['0,0'].enemies=[{hp:1}];g.lootDiscard=['LT015'];
+  assert.ok(R.action(g,h,'REST').error);assert.equal(R.body(g,h).hp,1);assert.equal(R.body(g,h).actions,3);
+  assert.equal(R.owns(g,h,'LT012'),true);assert.deepEqual(g.lootDiscard,['LT015']);
+ });
+}
 
 test('Rest without Rations heals exactly 3 Health for 2 Actions',()=>{const g=game('Aldric');g.inventory.Aldric=[];const r=R.action(g,'Aldric','REST');assert.equal(r.heal,3);assert.equal(g.hp,4);assert.equal(g.actions,1)});
 test('Prepared and Regrouped modify an actual Rest and clear after use',()=>{const g=game('Elara');g.heroRuntimeStates.Elara.conditions=['Prepared','Regrouped','Bleeding'];const r=R.action(g,'Elara','REST');assert.equal(r.heal,5);assert.equal(r.cost,0);assert.equal(r.draw,1);assert.deepEqual(R.body(g,'Elara').conditions,[])});
