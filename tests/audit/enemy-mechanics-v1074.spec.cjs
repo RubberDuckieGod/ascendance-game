@@ -450,7 +450,7 @@ for(const multi of [false,true])for(const id of ['E020','E029'])test(`${multi?'T
   await actor.evaluate(()=>moveLyra(1,0));
   for(const page of room.pages)await expect.poll(()=>page.evaluate(()=>({x:g.lyra.x,actions:heroActionCount('Lyra')}))).toEqual({x:1,actions:0});
   // The movement snapshot can reach both clients before the room's automatic turn completion.
-  if(multi&&id==='E029')for(const page of room.pages)await page.waitForFunction(round=>{
+  if(multi)for(const page of room.pages)await page.waitForFunction(round=>{
    const turn=ascRoomTurn33618.state();
    return turn?.round===round&&turn.phase==='Hero Phase'&&turn.passed?.Lyra===true&&turn.turnHero!=='Lyra';
   },paidRound);
