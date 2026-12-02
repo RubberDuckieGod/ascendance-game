@@ -2,6 +2,7 @@ const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path');
 const rewards=require('../public/quest-rewards-rules-33622.js');
+const enemyWorld=require('../public/enemy-world-v1074.js');
 
 function game(qid='Q001',heroes=['Aldric','Lyra']){
  const g={round:2,phase:'Hero Phase',partyHeroes:heroes,hp:12,lyra:{hp:8},seraphine:{hp:11},extraHeroes:{Rowan:{hp:9}},gold:0,reputation:0,xp:{},levels:{},inventory:{},partyQuestItems:[],equipmentDecks:{Common:['EQ002','EQ003','EQ014'],Rare:['EQ004'],Legendary:[]},tiles:{},campaign:{currentQuest:qid,activeEvent:'WE-TEST',instanceId32537:'CAMPAIGN-A',day:1,history:[],questStatus:{[qid]:'Available'}}};
@@ -366,6 +367,140 @@ test('Q052 accepts a matching legacy phase and keeps original proof across day-l
  assert.equal(reward.receipt.event,'WE018');
  assert.equal(reward.receipt.day,6);
  assert.equal(reward.receipt.q052Breakwater.round,8);
+});
+
+function cathedral(heroes=['Aldric','Lyra'],{round=4,keyed=false,remainingAfterFour=1,bossHealth=0}={}){
+ const g=game('Q054',heroes);
+ const c=g.campaign;
+ g.round=round;
+ g.equipmentDecks.Epic=['EQ006','EQ007'];
+ g.partyQuestItems=keyed?['LT180']:[];
+ const boss={enemyId:'E100',enemyUid1074:'cathedral-boss',hp:bossHealth,max:28};
+ g.tiles={'0,0':{id:'L183',enemies:[boss]}};
+ const bells={
+  'L183#0':{loc:'L183',hp:0,max:2,kind:'Choir Bell',...(keyed?{removedByLT180:true}:{})},
+  'L183#1':{loc:'L183',hp:0,max:2,kind:'Choir Bell'},
+ };
+ if(heroes.length>1){
+  g.tiles['0,1']={id:'L184',enemies:[]};
+  bells['L184#0']={loc:'L184',hp:0,max:2,kind:'Choir Bell'};
+ }
+ const flags={};
+ if(bossHealth===0)flags.q054BossDefeated={uid:boss.enemyUid1074,tileKey:'0,0',locationId:'L183',round,hp:0};
+ if(round>4){
+  const bellHealth=Object.fromEntries(Object.keys(bells).map(id=>[id,0]));
+  for(const [id] of Object.entries(bells).filter(([,bell])=>!bell.removedByLT180).slice(-remainingAfterFour)){
+   if(remainingAfterFour)bellHealth[id]=1;
+  }
+  flags.q054Round4={round:4,remaining:remainingAfterFour,bellHealth};
+ }
+ Object.assign(c,{activeEvent:'WE018',c5Doomtide:4,c56Quest:{id:'Q054',resolved:false,flags,objectives:bells}});
+ return g;
+}
+function completedCathedral(before,evidence=enemyWorld.q054VictoryEvidence(before)){
+ const after=completed(before),c=after.campaign;
+ c.c56Quest.resolved=true;
+ c.c5DrownedChoirSilenced=true;
+ c.lastQuestOutcome.q054Cathedral=structuredClone(evidence);
+ if(evidence?.reductionEligible)c.c5Doomtide=Math.max(0,c.c5Doomtide-1);
+ return after;
+}
+
+test('Q054 requires the canonical Bells and E100 proof and awards the original reward exactly once',()=>{
+ for(const [heroes,gold,drawCount] of [
+  [['Aldric'],190,1],[['Aldric','Lyra'],250,1],[['Aldric','Lyra','Rowan'],315,2],
+  [['Aldric','Lyra','Rowan','Seraphine'],375,2],
+ ]){
+  const g=cathedral(heroes,{keyed:true}),proposed=completedCathedral(g);
+  const result=rewards.awardTransition(g,proposed,{actor:'Aldric',turnHero:'Aldric'});
+  assert.equal(result.changed,true);
+  assert.equal(g.gold,gold);
+  assert.deepEqual(g.xp,Object.fromEntries(heroes.map(id=>[id,300])));
+  assert.equal(result.receipt.equipment.length,drawCount);
+  assert.ok(result.receipt.equipment.every(item=>item.rarity==='Epic'));
+  assert.deepEqual(g.partyQuestItems,['LT180']);
+  assert.deepEqual(result.receipt.q054Cathedral,proposed.campaign.lastQuestOutcome.q054Cathedral);
+  assert.equal(result.receipt.q054Cathedral.removedBellId,'L183#0');
+  assert.equal(result.receipt.q054Cathedral.reductionEligible,true);
+  assert.equal(proposed.campaign.c5Doomtide,3);
+  rewards.preserve(g,proposed);
+  const restored=JSON.parse(JSON.stringify(proposed));
+  const snapshot=structuredClone(restored);
+  assert.deepEqual(rewards.awardTransition(restored,proposed),{duplicate:true,receipt:result.receipt});
+  assert.deepEqual(restored,snapshot);
+  const stale=cathedral(heroes);
+  rewards.preserve(restored,stale);
+  assert.equal(stale.campaign.c5DrownedChoirSilenced,true);
+  assert.equal(stale.campaign.questStatus.Q054,'Completed');
+ }
+});
+
+test('Q054 rejects stale and forged Bell, boss and Round 4 completion evidence without payoff',()=>{
+ for(const invalid of [
+  (g)=>{g.campaign.c56Quest.objectives['L183#1'].hp=1},
+  (g)=>{delete g.campaign.c56Quest.objectives['L184#0']},
+  (g)=>{g.tiles['0,0'].enemies[0].hp=14},
+  (g)=>{g.tiles['0,0'].enemies=[];delete g.campaign.c56Quest.flags.q054BossDefeated},
+  (g)=>{g.hp=0;g.lyra.hp=0},
+  (g,p)=>{p.campaign.lastQuestOutcome.q054Cathedral.reductionEligible=true},
+  (g,p)=>{p.campaign.lastQuestOutcome.q054Cathedral.defeatedBoss.uid='different-boss'},
+  (g,p)=>{p.campaign.c5DrownedChoirSilenced=false},
+  (g,p)=>{p.campaign.c5Doomtide--},
+ ]){
+  const before=cathedral(undefined,{round:7,remainingAfterFour:2}),proposed=completedCathedral(before);
+  assert.equal(proposed.campaign.lastQuestOutcome.q054Cathedral.reductionEligible,false);
+  invalid(before,proposed);
+  const saved=structuredClone(before);
+  assert.match(rewards.awardTransition(before,proposed).error,/confirmed defeat/);
+  assert.deepEqual(before,saved);
+ }
+});
+
+test('Q054 late victory uses the recorded Round 4 checkpoint and caps Doomtide at zero',()=>{
+ for(const [remaining,start,expected] of [[2,4,4],[1,4,3],[1,0,0]]){
+  const before=cathedral(undefined,{round:7,remainingAfterFour:remaining});
+  before.campaign.c5Doomtide=start;
+  const after=completedCathedral(before),result=rewards.awardTransition(before,after);
+  assert.equal(result.changed,true);
+  assert.equal(result.receipt.q054Cathedral.round4.remaining,remaining);
+  assert.equal(result.receipt.q054Cathedral.reductionEligible,remaining===1);
+  assert.equal(after.campaign.c5Doomtide,expected);
+ }
+});
+
+test('Q054 adopts an authenticated phase defeat once across a day-limit rollover',()=>{
+ const before=cathedral(undefined,{round:5,remainingAfterFour:1,bossHealth:1});
+ before.campaign.day=6;
+ const worker=structuredClone(before);
+ worker.phase='Enemy Phase';
+ const boss=worker.tiles['0,0'].enemies[0];
+ const hit=enemyWorld.damageEnemy(worker,boss,1,{attackerKind:'status',damageType:'Fire'});
+ assert.equal(hit.defeated,true);
+ worker.tiles['0,0'].enemies=[];
+ worker.phase='Hero Phase';
+ const after=completedCathedral(worker);
+ assert.equal(after.campaign.lastQuestOutcome.q054Cathedral.reductionEligible,true);
+ Object.assign(after.campaign,{day:1,currentQuest:'Q055',activeEvent:'WE019',c56Quest:{id:'Q055'}});
+ after.gold=250;
+ after.xp={Aldric:300,Lyra:300};
+ after.equipmentDecks.Epic=['EQ007'];
+ after.inventory.Aldric=[{id:'EQ006',kind:'equipment',key:'equipment:EQ006',qty:1}];
+ const forged=structuredClone(after);
+ forged.campaign.lastQuestOutcome.q054Cathedral.defeatedBoss.uid='other';
+ assert.match(rewards.adoptPhaseResult(before,forged,{actor:'Lyra'}).error,/confirmed defeat/);
+ assert.match(rewards.awardTransition(before,after,{actor:'Lyra'}).error,/confirmed defeat/);
+ const result=rewards.adoptPhaseResult(before,after,{actor:'Lyra'});
+ assert.equal(result.adopted,true);
+ assert.equal(result.receipt.day,6);
+ assert.equal(result.receipt.event,'WE018');
+ assert.deepEqual(result.receipt.q054Cathedral.round4,{round:4,remaining:1,bellHealth:{'L183#0':0,'L183#1':0,'L184#0':1}});
+ assert.equal(after.gold,250);
+ assert.deepEqual(after.xp,{Aldric:300,Lyra:300});
+ assert.deepEqual(after.equipmentDecks.Epic,['EQ007']);
+ assert.deepEqual(after.inventory.Aldric,[{id:'EQ006',kind:'equipment',key:'equipment:EQ006',qty:1}]);
+ const copy=structuredClone(after);
+ assert.deepEqual(rewards.adoptPhaseResult(after,copy,{actor:'Lyra'}),{duplicate:true,receipt:result.receipt});
+ assert.deepEqual(after,copy);
 });
 
 test('Canonical phase rewards use the post-resolution survivors for XP and Equipment recipients',()=>{

@@ -13,6 +13,17 @@ function active(g){
  const status=c.questStatus?.[questId]||'Available',victory=c.afterQuestExplore32920;
  return status==='Available'||status==='Completed'&&victory?.active===true&&victory.quest===questId;
 }
+function q054SaltCryptPassage(g,fromKey,toKey){
+ const c=g?.campaign,q=c?.c56Quest;
+ if(g?.phase!=='Hero Phase'||c?.currentQuest!=='Q054'||c.activeEvent!=='WE018'||c.downtime||c.campaignEnded||
+    (c.questStatus?.Q054??'Available')!=='Available'||q?.id!=='Q054'||q.resolved)return false;
+ const from=g.tiles?.[fromKey],to=g.tiles?.[toKey],bell=q.objectives?.['L184#0'];
+ if(from?.id!=='L183'||to?.id!=='L184'||[from,to].some(tile=>tile.revealed===false||tile.unrevealed||tile.faceDown)||
+    bell?.loc!=='L184'||bell.max!==2||![1,2].includes(bell.hp))return false;
+ const living=(from.enemies||[]).filter(enemy=>Number(enemy.hp)>0),world=enemyWorld();
+ return living.length===1&&!living[0].summoned1074&&world?.enemyId(living[0])==='E100'&&
+  world.edges(g,fromKey).some(edge=>edge.key===toKey&&!edge.blocked&&!edge.fractured);
+}
 function append(g,message){g.adventureLog??=[];g.adventureLog.unshift(message);if(g.adventureLog.length>1000)g.adventureLog.length=1000}
 function awardRaiderKey(g,hero,en,context={}){
  if(!active(g)||!raider(en))return {awarded:false};
@@ -162,12 +173,33 @@ function preserve(before,next,context={}){
   for(const p of Object.values(pendingByHero||{})){if(p?.kind!=='explore')continue;for(const t of [p.tile,...(Array.isArray(p.skipped)?p.skipped:[])]){const id=cardId(t);if(id)ids.add(id)}}
   return ids
  }
+ function recoverQ054SaltCrypt(g,context){
+  // Only the room knows whether every saved or live Explore reservation is clear.
+  if(!Object.hasOwn(context,'pendingByHero')||Object.values(context.pendingByHero||{}).some(Boolean)||
+     context.localPending||context.skipped?.length||context.legacyPending?.pLoc||context.legacyPending?.skipLoc?.length||
+     g.pendingExploreHero3257||g.specialLocationReveal||g.caseAreaRevealPending)return false;
+  const c=g.campaign,q=c?.c56Quest,origin=g.tiles?.['0,0'],bell=q?.objectives?.['L184#0'];
+  if(g.phase!=='Hero Phase'||c?.currentQuest!=='Q054'||c.activeEvent!=='WE018'||c.downtime||c.campaignEnded||
+     (c.questStatus?.Q054??'Available')!=='Available'||q?.id!=='Q054'||q.resolved||party(g).length<2||
+     Object.keys(g.tiles||{}).length!==1||origin?.id!=='L183'||origin.revealed===false||origin.unrevealed||origin.faceDown||
+     q.flags?.revealed?.L184||bell?.loc!=='L184'||bell.max!==2||![1,2].includes(bell.hp)||reservedLocationIds(g,context).has('L184'))return false;
+  const crypts=g.pool.filter(card=>cardId(card)==='L184'),crypt=crypts[0];
+  const open=edge=>edge===true||edge===1||(edge?.open===true&&!edge.blocked&&!edge.fractured);
+  if(crypts.length!==1||crypt?.id!=='L184'||origin.terrain!=='Ruins'||crypt.terrain!=='Ruins'||crypt.visited||
+     !Array.isArray(crypt.enemies)||crypt.enemies.length||!open(origin.edges?.N)||!open(crypt.edges?.S))return false;
+  g.pool.splice(g.pool.indexOf(crypt),1);
+  crypt.revealed=true;crypt.visited=false;delete crypt.unrevealed;delete crypt.faceDown;
+  g.tiles['0,-1']=crypt;
+  ((q.flags??={}).revealed??={}).L184=true;
+  return true;
+ }
  function repairLocationPool(g,context={}){
   if(!g||!Array.isArray(g.pool))return {changed:false,removed:[]};
+  const recovered=recoverQ054SaltCrypt(g,context);
   const used=reservedLocationIds(g,context),removed=[],keep=[];
   for(const t of g.pool){const id=cardId(t);if(id&&used.has(id)){removed.push(id);continue}if(id)used.add(id);keep.push(t)}
   if(removed.length)g.pool=keep;
-  return {changed:removed.length>0,removed}
+  return {changed:recovered||removed.length>0,removed}
  }
  function placementIssue(g,t,key){
   if(!cardId(t))return 'A valid Location Card is required.';
@@ -311,5 +343,5 @@ function preserve(before,next,context={}){
   }
   return null;
  }
-return {q002Active,raidQ002WagonAtStart,q002WagonEligibility,q002Victory,moveQ002Wagon,preserveQ002Wagons,validateQ002Round,q001ObjectiveEligibility,spendQ001Objective,preserveQ001Objectives,enemyPortraitId,claimQ001WorldPhase,validateQ001Round,preserveQ001WorldPhase,cardId,locationInPlay,reservedLocationIds,repairLocationPool,placementIssue,keyId,questId,locationId,body,pos,active,raider,awardRaiderKey,captureRaiders,reconcileDefeats,armoryEligibility,openArmory,markReveal,grantRevealArmor,grantRevealInspired,metadata,constrainKeyResources,preserve};
+return {q054SaltCryptPassage,q002Active,raidQ002WagonAtStart,q002WagonEligibility,q002Victory,moveQ002Wagon,preserveQ002Wagons,validateQ002Round,q001ObjectiveEligibility,spendQ001Objective,preserveQ001Objectives,enemyPortraitId,claimQ001WorldPhase,validateQ001Round,preserveQ001WorldPhase,cardId,locationInPlay,reservedLocationIds,repairLocationPool,placementIssue,keyId,questId,locationId,body,pos,active,raider,awardRaiderKey,captureRaiders,reconcileDefeats,armoryEligibility,openArmory,markReveal,grantRevealArmor,grantRevealInspired,metadata,constrainKeyResources,preserve};
 });

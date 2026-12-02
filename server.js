@@ -653,12 +653,32 @@ function enemyChoicePending1074(r,token){return [...(r.enemyChoices1074?.values(
 function offerEnemyChoice1074(r,rn,c){
  const live=[...r.clients].filter(p=>p.readyState===1&&p.joinReady),owner=live.find(p=>p.role===c.hero),resolver=live.find(p=>p.role===c.resolverRole),peer=owner||resolver||live.find(p=>p===r.host)||live[0];
  if(!peer)return false;c.responderRole=peer.role;c.fallback=peer.role!==c.hero;
- send(peer,{type:'ENEMY_CHOICE_OFFER1074',room:rn,from:'SERVER',data:{id:c.id,hero:c.hero,ability:c.ability,prompt:c.prompt,options:c.options,hand:c.hand,resolverRole:c.resolverRole,responderRole:c.responderRole,fallback:c.fallback,canonical:!!c.canonical,jobToken:c.jobToken}});return true;
+ const privateFallback=c.fallback&&c.questSource==='Q054';
+ const options=privateFallback?c.options.filter(option=>option.id==='damage'):c.options;
+ const hand=privateFallback?[]:c.hand;
+ send(peer,{type:'ENEMY_CHOICE_OFFER1074',room:rn,from:'SERVER',data:{id:c.id,hero:c.hero,ability:c.ability,prompt:c.prompt,options,hand,resolverRole:c.resolverRole,responderRole:c.responderRole,fallback:c.fallback,canonical:!!c.canonical,jobToken:c.jobToken,...(privateFallback?{requireConfirmation:true}:{})}});return true;
 }
 function cancelEnemyChoices1074(r,rn,token,reason){for(const c of r.enemyChoices1074?.values()||[]){if(c.jobToken!==token||c.result||c.cancelled)continue;c.cancelled=true;for(const peer of r.clients)if(peer.role===c.resolverRole||peer.role===c.responderRole)send(peer,{type:'ENEMY_CHOICE_CANCELLED1074',room:rn,from:'SERVER',data:{id:c.id,reason}})}}
 function enemyChoiceKey1074(e){return JSON.stringify([e.sourceUid,e.ability,e.targetId,e.round,e.phaseToken,e.activationToken])}
-function canonicalChoicePending1074(r){return [...(r.enemyChoices1074?.values()||[])].some(c=>c.canonical&&!c.result&&!c.cancelled)||(gameFromRoom3300(r)?.enemyRules1074?.pending||[]).some(e=>e.sourceId==='Q030'&&e.type==='choice')}
-function q030ChoiceResolver1074(r,rn){const g=gameFromRoom3300(r),store=g?.enemyRules1074,pending=(store?.pending||[]).filter(e=>e.sourceId==='Q030'&&e.type==='choice');if(!pending.length)return;const live=[...r.clients].filter(c=>c.readyState===1&&c.joinReady),current=store.q030?.choiceResolver||store.q030?.swings?.[pending[0].ordinal]?.actor;if(live.some(c=>c.role===current))return;const resolver=liveResolver3300(r);if(!resolver)return;store.q030.choiceResolver=resolver.role;for(const c of new Set(r.enemyChoices1074?.values()||[]))if(c.canonical&&!c.result&&!c.cancelled&&pending.some(e=>enemyChoiceKey1074(e)===c.sourceKey)){c.resolverRole=resolver.role;c.handoff=true}r.revision++;saveRoomState(rn,r.latestState);for(const peer of live)send(peer,{type:'STATE',room:rn,from:'SERVER',revision:r.revision,data:r.latestState})}
+const questEnemyChoice1074=source=>source==='Q030'||source==='Q054';
+function canonicalChoicePending1074(r){return [...(r.enemyChoices1074?.values()||[])].some(c=>c.canonical&&!c.result&&!c.cancelled)||(gameFromRoom3300(r)?.enemyRules1074?.pending||[]).some(e=>questEnemyChoice1074(e.sourceId)&&e.type==='choice')}
+function questEnemyChoiceResolver1074(store,e){
+ if(e?.sourceId==='Q030')return store.q030?.choiceResolver||store.q030?.swings?.[e.ordinal]?.actor;
+ if(e?.sourceId==='Q054')return store.q054?.choiceResolver;
+ return null;
+}
+function transferQuestChoiceResolver1074(r,rn){
+ const store=gameFromRoom3300(r)?.enemyRules1074;
+ const pending=(store?.pending||[]).filter(e=>questEnemyChoice1074(e.sourceId)&&e.type==='choice');
+ if(!pending.length)return;
+ const live=[...r.clients].filter(c=>c.readyState===1&&c.joinReady),current=questEnemyChoiceResolver1074(store,pending[0]);
+ if(live.some(c=>c.role===current))return;
+ const resolver=liveResolver3300(r);if(!resolver)return;
+ const key=pending[0].sourceId.toLowerCase();(store[key]??={}).choiceResolver=resolver.role;
+ for(const c of new Set(r.enemyChoices1074?.values()||[]))if(c.canonical&&!c.result&&!c.cancelled&&pending.some(e=>enemyChoiceKey1074(e)===c.sourceKey)){c.resolverRole=resolver.role;c.handoff=true}
+ r.revision++;saveRoomState(rn,r.latestState);
+ for(const peer of live)send(peer,{type:'STATE',room:rn,from:'SERVER',revision:r.revision,data:r.latestState});
+}
 function enemyChoiceCommand1074(r,rn,ws,type,cmd){
  const id=String(cmd.id||''),reject=reason=>send(ws,{type:'ENEMY_CHOICE_REJECTED1074',room:rn,from:'SERVER',data:{id,reason}}),job=enemyChoiceJob1074(r),g=gameFromRoom3300(r);
  if(!id||id.length>200||!g){reject('Enemy choices require an active room and an identifier.');return}
@@ -666,7 +686,7 @@ function enemyChoiceCommand1074(r,rn,ws,type,cmd){
  if(type==='ENEMY_CHOICE_REQUEST1074'){
   const receipt=g.enemyRules1074?.choiceReceipts?.[id];if(receipt&&receipt.resolverRole===ws.role){send(ws,{type:'ENEMY_CHOICE_RESULT1074',room:rn,from:'SERVER',data:receipt.result});return}
   const prior=r.enemyChoices1074.get(id);if(prior){if(prior.resolverRole!==ws.role||!prior.canonical&&prior.jobToken!==job?.token){reject('This Enemy choice belongs to another rules job.');return}if(prior.result)send(ws,{type:'ENEMY_CHOICE_RESULT1074',room:rn,from:'SERVER',data:prior.result});else offerEnemyChoice1074(r,rn,prior);return}
-  let hero=String(cmd.targetId||cmd.hero||''),options=cmd.options,hand=cmd.hand||[],canonical=false,sourceKey=null,ability=cmd.ability,prompt=cmd.prompt;
+  let hero=String(cmd.targetId||cmd.hero||''),options=cmd.options,hand=cmd.hand||[],canonical=false,sourceKey=null,ability=cmd.ability,prompt=cmd.prompt,questSource=null;
   if(job){if(ws.role!==job.resolverRole){reject('Only the current rules worker may request this Enemy choice.');return}}
   else {
    const t=ensureTurnAuthority3300(r),effect=(enemyStore1074(g).pending||[]).find(e=>e.type==='choice'&&e.sourceUid===cmd.sourceUid&&e.ability===cmd.ability&&e.targetId===hero);
@@ -674,20 +694,23 @@ function enemyChoiceCommand1074(r,rn,ws,type,cmd){
    // just before the replacement resolver's request arrives. Return that exact
    // canonical source receipt; a late request must not replay or falsely reject
    // the choice that the room has already committed.
-   if(!effect&&g.campaign?.currentQuest==='Q030'&&/^Q030\./.test(String(cmd.ability||''))){const prefix=JSON.stringify([cmd.sourceUid,cmd.ability,hero]).slice(0,-1)+',',receipt=Object.values(g.enemyRules1074?.choiceReceipts||{}).find(x=>x.resolverRole===ws.role&&String(x.sourceKey||'').startsWith(prefix));if(receipt){send(ws,{type:'ENEMY_CHOICE_RESULT1074',room:rn,from:'SERVER',data:{...receipt.result,id,duplicate:true,canonical:true}});return}}
-   const relayResolver=effect?.sourceId==='Q030'&&(g.enemyRules1074.q030?.choiceResolver||g.enemyRules1074.q030?.swings?.[effect.ordinal]?.actor)===ws.role;
-   if(!r.adventureStarted||g.phase!=='Hero Phase'||t?.turnHero!==ws.role&&!relayResolver||!effect){reject('This Hero-phase Enemy choice must match an unresolved canonical effect.');return}
-   canonical=true;sourceKey=enemyChoiceKey1074(effect);ability=effect.ability;prompt=effect.prompt;hand=heroCardZones3310(g,hero).hand;
+   const quest=g.campaign?.currentQuest;
+   if(!effect&&questEnemyChoice1074(quest)&&String(cmd.ability||'').startsWith(quest+'.')){const prefix=JSON.stringify([cmd.sourceUid,cmd.ability,hero]).slice(0,-1)+',',receipt=Object.values(g.enemyRules1074?.choiceReceipts||{}).find(x=>x.resolverRole===ws.role&&String(x.sourceKey||'').startsWith(prefix));if(receipt){send(ws,{type:'ENEMY_CHOICE_RESULT1074',room:rn,from:'SERVER',data:{...receipt.result,id,duplicate:true,canonical:true}});return}}
+   const questResolver=questEnemyChoiceResolver1074(g.enemyRules1074,effect)===ws.role;
+   const validResolver=effect?.sourceId==='Q054'?questResolver:t?.turnHero===ws.role||questResolver;
+   if(!r.adventureStarted||g.phase!=='Hero Phase'||!validResolver||!effect){reject('This Hero-phase Enemy choice must match an unresolved canonical effect.');return}
+   canonical=true;sourceKey=enemyChoiceKey1074(effect);ability=effect.ability;prompt=effect.prompt;hand=heroCardZones3310(g,hero).hand;questSource=effect.sourceId;
    options=(effect.options||[]).filter(o=>(o.effects||[]).every(e=>e.type!=='discard'||hand.length>=Number(e.count||1))).filter(o=>(o.effects||[]).every(e=>e.type!=='actionLoss'||Number(statusRules33627.body(g,hero)?.actions||0)>=Number(e.amount||1))).map(o=>({id:o.id,label:o.label,requiresCard:o.effects?.some(e=>e.type==='discard')}));
-   const existing=[...r.enemyChoices1074.values()].find(c=>c.canonical&&c.sourceKey===sourceKey&&!c.result&&!c.cancelled);if(existing){if(existing.handoff&&existing.resolverRole===ws.role){existing.handoff=false;existing.forwardId=id;r.enemyChoices1074.set(id,existing);offerEnemyChoice1074(r,rn,existing);return}reject('This canonical Enemy choice is already being answered.');return}
+   const existing=[...r.enemyChoices1074.values()].find(c=>c.canonical&&c.sourceKey===sourceKey&&!c.result&&!c.cancelled);if(existing){if((existing.handoff||effect.sourceId==='Q054')&&existing.resolverRole===ws.role){existing.handoff=false;existing.forwardId=id;r.enemyChoices1074.set(id,existing);offerEnemyChoice1074(r,rn,existing);return}reject('This canonical Enemy choice is already being answered.');return}
   }
   if(!party3300(g).includes(hero)||!Array.isArray(options)||options.length<1||options.length>8||!Array.isArray(hand)||hand.length>100){reject('Invalid Enemy choice Hero, options, or hand.');return}
   if(options.some(o=>!o||typeof o.id!=='string'||!o.id||o.id.length>100||typeof o.label!=='string'||o.label.length>500)||new Set(options.map(o=>o.id)).size!==options.length||hand.some(c=>!c||typeof c.uid!=='string'||!c.uid||c.uid.length>200)||new Set(hand.map(c=>c.uid)).size!==hand.length){reject('Enemy choice options and cards need distinct identifiers.');return}
-  const c={id,hero,ability:String(ability||'Enemy Ability').slice(0,200),prompt:String(prompt||'Choose how to resolve this Enemy Ability.').slice(0,2000),options:options.map(o=>({id:o.id,label:o.label,...(o.requiresCard?{requiresCard:true}:{})})),hand:hand.map(c=>({uid:c.uid,id:String(c.id||''),name:String(c.name||c.id||'Card').slice(0,200)})),jobToken:job?.token||sourceKey,resolverRole:job?.resolverRole||ws.role,canonical,sourceKey};r.enemyChoices1074.set(id,c);while(r.enemyChoices1074.size>200){const key=r.enemyChoices1074.keys().next().value;if(!r.enemyChoices1074.get(key)?.result&&!r.enemyChoices1074.get(key)?.cancelled)break;r.enemyChoices1074.delete(key)}
+  const c={id,hero,ability:String(ability||'Enemy Ability').slice(0,200),prompt:String(prompt||'Choose how to resolve this Enemy Ability.').slice(0,2000),options:options.map(o=>({id:o.id,label:o.label,...(o.requiresCard?{requiresCard:true}:{})})),hand:hand.map(c=>({uid:c.uid,id:String(c.id||''),name:String(c.name||c.id||'Card').slice(0,200)})),jobToken:job?.token||sourceKey,resolverRole:job?.resolverRole||ws.role,canonical,sourceKey,questSource};r.enemyChoices1074.set(id,c);while(r.enemyChoices1074.size>200){const key=r.enemyChoices1074.keys().next().value;if(!r.enemyChoices1074.get(key)?.result&&!r.enemyChoices1074.get(key)?.cancelled)break;r.enemyChoices1074.delete(key)}
   if(!offerEnemyChoice1074(r,rn,c)){r.enemyChoices1074.delete(id);reject('No connected Hero can answer this Enemy choice.')}return;
  }
  const c=r.enemyChoices1074.get(id);if(!c||c.cancelled||!c.canonical&&c.jobToken!==job?.token||ws.role!==c.responderRole){reject('Only the assigned Hero owner may answer this current Enemy choice.');return}
  const option=c.options.find(o=>o.id===cmd.optionId),cardUid=cmd.cardUid==null?null:String(cmd.cardUid);
+ if(c.questSource==='Q054'&&c.fallback&&(option?.id!=='damage'||cardUid!==null)){reject('Only the affected Hero’s owner may choose a card to discard.');return}
  if(!option||cardUid&&!c.hand.some(x=>x.uid===cardUid)||(option?.requiresCard||/^discard$/i.test(option?.id||''))&&c.hand.length&&!cardUid){reject('Choose an offered option and one of the offered cards when required.');return}
  if(c.result){if(c.result.optionId!==cmd.optionId||c.result.cardUid!==cardUid){reject('This Enemy choice was already answered.');return}send(ws,{type:'ENEMY_CHOICE_RESPONSE_ACK1074',room:rn,from:'SERVER',data:{id,duplicate:true}});return}
  const result={id:c.forwardId||id,hero:c.hero,ability:c.ability,optionId:option.id,cardUid,fallback:c.fallback,answeredBy:ws.role,canonical:!!c.canonical};
@@ -697,6 +720,9 @@ function enemyChoiceCommand1074(r,rn,ws,type,cmd){
   if(effect.sourceId==='Q030'){
    const resolved=withEnemyRules1074(trial,()=>enemyWorld1074.q030ResolveChoice(trial,effect,option.id,{discardIndex}));if(resolved.error){reject(resolved.error);return}
    for(const move of resolved.enemyEntries1074||[]){const [fx,fy]=move.fromKey.split(',').map(Number),[x,y]=move.toKey.split(',').map(Number);partyResourceSources1058.migrate(trial);partyResourceSources1058.witnessStart(trial,move.hero,{x:fx,y:fy},{x,y},resourceDie1058);C1058.entry(trial,move.hero,{x:fx,y:fy},{x,y},resourceDie1058,{forced:true,commandId:id});C1058.escortArrival(trial,move.hero)}
+  }else if(effect.sourceId==='Q054'){
+   const resolved=withEnemyRules1074(trial,()=>enemyWorld1074.q054ResolveChoice(trial,effect,option.id,{discardIndex,cardUid}));
+   if(resolved.error){reject(resolved.error);return}
   }else{for(const e of selection.effects||[])withEnemyRules1074(trial,()=>enemyWorld1074.apply(trial,e,{discardIndex}));store.pending=store.pending.filter(e=>e!==effect)}for(const receiptId of new Set([id,result.id]))(store.choiceReceipts??={})[receiptId]={sourceKey:c.sourceKey,resolverRole:c.resolverRole,result};
   r.latestState.game=trial;ensureEnemyIds3301(trial,r);const t=ensureTurnAuthority3300(r);for(const h of party3300(trial)){t.actions[h]=heroHpRead3303(trial,h)<=0?0:Math.min(Number(t.actions[h]||0),getHeroActions3300(trial,h));if(heroHpRead3303(trial,h)<=0)statusRules33627.markHeroDefeated(trial,h)}t.seq++;normalizeTurnHero3300(r);applyTurnAuthorityToGame3300(r);r.heroSeq3303++;r.resourceSeq3310++;r.combatSeq3301++;r.revision++;c.result=result;saveRoomState(rn,r.latestState);
   for(const peer of r.clients)send(peer,{type:'STATE',room:rn,from:'SERVER',revision:r.revision,data:r.latestState});broadcastHero3303(r,rn,{reason:'enemy-choice'});broadcastResources3310(r,rn,{reason:'enemy-choice'});broadcastCombat3301(r,rn,{reason:'enemy-choice'});broadcastTurn3300(r,rn,{reason:'enemy-choice'});
@@ -1602,7 +1628,7 @@ function ensureExploreStore3305(r){
     p.oldSupplyCrateManifest=isOldSupplyCrateManifest3305(g,g?.tiles?.[p.tileKey]);
   }
   const deckRepair=encounterDeck33624.repair(gameFromRoom3300(r),{pendingByHero:r.explorePending3305,localPending:r.latestState?.pending?.pEnc});
-  const locationRepair=locationQuest33627.repairLocationPool(gameFromRoom3300(r),{pendingByHero:r.explorePending3305});
+  const locationRepair=locationQuest33627.repairLocationPool(gameFromRoom3300(r),{pendingByHero:r.explorePending3305,legacyPending:r.latestState?.pending});
   if(deckRepair.changed||locationRepair.changed){
     r.exploreSeq3305=Number(r.exploreSeq3305||0)+1;
     r.latestState.explorationAuthority3305={version:ROOM_EXPLORATION_VERSION_3305,seq:r.exploreSeq3305,pendingByHero:clone3301(r.explorePending3305)};
@@ -2017,7 +2043,7 @@ wss.on('connection',ws=>{
    ws.rejoinToken3321=rejoin3321.token;
    ws.joinReady=true;
    if(m.type==='NEW_GAME_JOIN'&&m.data?.game)partyChat1078.reset(r,rn,send);
-   q030ChoiceResolver1074(r,rn);
+   transferQuestChoiceResolver1074(r,rn);
    sendRejoinCredential3321(ws,r,rn,rejoin3321.token);
    const heroes=[...new Set([...r.clients].map(c=>c.role).filter(Boolean))];
    for(const peer of r.clients){send(peer,{type:'PARTY_ROSTER',room:rn,from:'SERVER',data:{heroes,customHeroDefinitions:Object.fromEntries([...r.clients].filter(c=>c.heroDefinition?.id).map(c=>[c.role,c.heroDefinition]))}});send(peer,{type:'HOST_STATUS',room:rn,from:'SERVER',data:{isHost:peer===r.host,hostRole:r.host?.role||null}})}
@@ -2027,6 +2053,7 @@ wss.on('connection',ws=>{
    if(r.adventureStarted===true&&m.type!=='NEW_GAME_JOIN'&&r.latestState){
     send(ws,{type:'ADVENTURE_RESUME',room:rn,from:'SERVER',revision:r.revision,data:{started:true,game:r.latestState}});
     send(ws,{type:'TURN_STATE',room:rn,from:'SERVER',data:turnPublic3300(r)});
+    for(const c of new Set(r.enemyChoices1074?.values()||[]))if(c.questSource==='Q054'&&(c.hero===ws.role||c.resolverRole===ws.role)&&!c.result&&!c.cancelled)offerEnemyChoice1074(r,rn,c);
     persistLog(`ADVENTURE RESUME ${rn} hero=${ws.role} rev=${r.revision}`);
     debugEvent('ADVENTURE_RESUME',{room:rn,hero:ws.role,revision:r.revision});
    }
@@ -2263,6 +2290,16 @@ wss.on('connection',ws=>{
      else{
       const log=message=>{const history=trial.adventureLog??=[];history.unshift(String(message));history.length=Math.min(history.length,250)};
       result=withEnemyRules1074(trial,()=>enemyWorld1074.resolveQ052Repair(trial,hero,{tileKey:cmd.tileKey,sectionId:cmd.sectionId},{turnHero:t.turnHero,log}));
+     }
+    }else if(cmd.op==='Q054_CHOIR_BELL_1074'){
+     const sourceError=enemyProofSource1074(cmd);
+     const pendingEffect=resourceRollPending1058(g)||t.pendingByHero?.[hero]||firstVisit1061.blocking(g,hero);
+     if(sourceError||pendingEffect)result={error:sourceError||'Resolve the current effect before damaging a Choir Bell.'};
+     else if(typeof cmd.tileKey!=='string'||typeof cmd.bellId!=='string'||!cmd.bellId)result={error:'Choose a Choir Bell at your current Location.'};
+     else{
+      const log=message=>{const history=trial.adventureLog??=[];history.unshift(String(message));history.length=Math.min(history.length,250)};
+      result=withEnemyRules1074(trial,()=>enemyWorld1074.resolveQ054Bell(trial,hero,{tileKey:cmd.tileKey,bellId:cmd.bellId},{turnHero:t.turnHero,log}));
+      if(!result.error)for(const target of result.affectedHeroes||[])if(heroHpRead3303(trial,target)<=0)setHeroActions3300(trial,target,0);
      }
     }else if(cmd.op==='PLAY_UNYIELDING_STAND_1071'){
      result=battlefield1071.playStand(trial,hero,{cardUid:cmd.cardUid,turnHero:t.turnHero,pending:!!t.pendingByHero[hero]||!!resourceRollPending1058(g)});
@@ -2815,7 +2852,7 @@ wss.on('connection',ws=>{
    const phaseJobErr3320=validatePhaseJobResult3320(r,m,state);if(phaseJobErr3320){send(ws,{type:'ROUND_RESOLVE_REJECTED',room:rn,from:'SERVER',data:{reason:phaseJobErr3320,turn:turnPublic3300(r),phaseJob:phaseJobPublic3320(r)}});return}
    const failedQuestReset3302=failedQuestResetResolution3302(state,t,m.data?.fromRound);
    const priorGame=gameFromRoom3300(r);
-   const phaseErr3311=validateRoundResult3311(r,state,t,failedQuestReset3302)||enemyPhaseSource1074(priorGame,state.game,failedQuestReset3302)||equipmentInstances1061.validateTransition(priorGame,state.game)||(!failedQuestReset3302&&locationQuest33627.validateQ001Round(gameFromRoom3300(r),state.game,t.round))||(!failedQuestReset3302&&locationQuest33627.validateQ002Round(gameFromRoom3300(r),state.game))||(!failedQuestReset3302&&battlefield1071.validatePhaseBones(gameFromRoom3300(r),state.game));if(phaseErr3311){send(ws,{type:'ROUND_RESOLVE_REJECTED',room:rn,from:'SERVER',data:{reason:phaseErr3311,turn:turnPublic3300(r)}});return}
+   const phaseErr3311=validateRoundResult3311(r,state,t,failedQuestReset3302)||enemyPhaseSource1074(priorGame,state.game,failedQuestReset3302)||equipmentInstances1061.validateTransition(priorGame,state.game)||(!failedQuestReset3302&&locationQuest33627.validateQ001Round(gameFromRoom3300(r),state.game,t.round))||(!failedQuestReset3302&&locationQuest33627.validateQ002Round(priorGame,state.game))||(!failedQuestReset3302&&enemyWorld1074.q054ValidatePhase(priorGame,state.game))||(!failedQuestReset3302&&battlefield1071.validatePhaseBones(gameFromRoom3300(r),state.game));if(phaseErr3311){send(ws,{type:'ROUND_RESOLVE_REJECTED',room:rn,from:'SERVER',data:{reason:phaseErr3311,turn:turnPublic3300(r)}});return}
    const defeatedAftermath=closedDefeatedAftermath1061(r,priorGame,state,t.round);
    if((Number(resolvedGame.round||0)<Number(t.round||0)&&!failedQuestReset3302)||!defeatedAftermath&&['World Phase','End Phase'].includes(resolvedPhase)){
      send(ws,{type:'ROUND_RESOLVE_REJECTED',room:rn,from:'SERVER',data:{reason:'Resolved state stopped in the middle of round resolution.',turn:turnPublic3300(r)}});return
@@ -2902,9 +2939,10 @@ wss.on('connection',ws=>{
   }
   for(const peer of r.clients)if(peer!==ws)send(peer,m);
  });
- ws.on('close',()=>{if(ws.room&&rooms.has(ws.room)){const rn=ws.room,r=rooms.get(rn),oldHost=r.host,oldHostRole=r.host?.role||null;resetResolverIfGone3300(r,rn,ws.role);r.clients.delete(ws);q030ChoiceResolver1074(r,rn);for(const c of r.enemyChoices1074?.values()||[])if(!c.result&&!c.cancelled&&c.responderRole===ws.role)offerEnemyChoice1074(r,rn,c);
+ ws.on('close',()=>{if(ws.room&&rooms.has(ws.room)){const rn=ws.room,r=rooms.get(rn),oldHost=r.host,oldHostRole=r.host?.role||null;resetResolverIfGone3300(r,rn,ws.role);r.clients.delete(ws);transferQuestChoiceResolver1074(r,rn);for(const c of new Set(r.enemyChoices1074?.values()||[]))if(!c.result&&!c.cancelled&&c.responderRole===ws.role)offerEnemyChoice1074(r,rn,c);
    const turn33618=ensureTurnAuthority3300(r);
-   if(turn33618?.turnHero===ws.role&&!r.explorePending3305?.[ws.role]){
+   const settlingBell=Number(turn33618?.actions?.[ws.role])===0&&gameFromRoom3300(r)?.enemyRules1074?.pending?.some(e=>e.sourceId==='Q054'&&e.type==='choice');
+   if(turn33618?.turnHero===ws.role&&!r.explorePending3305?.[ws.role]&&!settlingBell){
      turn33618.turnHero=null;turn33618.activationSeq=Number(turn33618.activationSeq||0)+1;turn33618.seq++;
      applyTurnAuthorityToGame3300(r);saveRoomState(rn,r.latestState);
      debugEvent('ROOM_TURN_RELEASE_33618',{room:rn,hero:ws.role||null,reason:'disconnect',activationSeq:turn33618.activationSeq});

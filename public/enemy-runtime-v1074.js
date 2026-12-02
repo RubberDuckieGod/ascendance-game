@@ -8,7 +8,8 @@ if(!W||!A||!B||!C||!S)throw Error('Enemy runtime dependencies are missing.');
 const copy=x=>x==null?x:JSON.parse(JSON.stringify(x)),num=(x,d=0)=>Number.isFinite(Number(x))?Number(x):d;
 const G=()=>typeof g==='undefined'?null:g,online=()=>typeof mpMode!=='undefined'&&mpMode==='remote'&&typeof mpConnected==='function'&&mpConnected();
 let installed=false,damageDepth=0,heroAttack=null,enemyAttack=null,moving=null,draining=false,rendering=false,sequence=0,attackDepth=0,immediatePending=false,immediateWorker=false,activeGrant=null;
-let q048Pending=false,q052Pending=false;
+let q048Pending=false,q052Pending=false,q054BellPending=false;
+const questEnemyChoice=source=>source==='Q030'||source==='Q054';
 const choiceWaiters=new Map(),choiceAnswers=new Map(),questChoicesQueued=new Set();
 const pending=[],openActivations=new WeakSet(),hpGuards=new WeakMap(),objectiveGuards=new WeakMap(),baseArmor={},baseAttack={};
 function heroStats(h){const gg=G(),b=S.body(gg,h),row=globalThis.ascHeroStats33628?.get(h,num(gg.levels?.[h],1))||{};return {attack:baseAttack[h]?num(baseAttack[h](),row.attack):num(row.attack)+num(window.equipmentAttack?.(h)),armor:baseArmor[h]?num(baseArmor[h](),row.armor):num(row.armor)+num(window.equipmentArmor?.(h)),maxHp:window.heroMaxHp?.(h)||S.maxHp(gg,h),range:num(window.heroWeaponRange?.(h),h==='Rowan'?2:0),role:typeof HERO_RUNTIME_DATA!=='undefined'?HERO_RUNTIME_DATA[h]?.class||h:h}}
@@ -156,7 +157,7 @@ async function resolveAttack(en,target,meta={}){
 }
 function afterDamage(en,p,target,damage){if(!handles(en))return;const ctx=context(en),h=ctx.heroes.find(x=>x.id===target.id);sourceEffects(en,'afterDamage',[h,damage],{attack:{...(enemyAttack?.meta||{}),preArmorDamage:num(enemyAttack?.lastDie)+num(enemyAttack?.attack),damage}});if(h?.hp<=0)for(const q of W.all(G()))sourceEffects(q.en,'heroDefeat',[h]);}
 function questEffect(e){const gg=G();if(e.kind&&e.key&&gg.tiles[e.key])gg.tiles[e.key]['enemy'+e.kind+'1074']=true;}
-function cardHand(h){return h==='Aldric'?G().heroHand:h==='Lyra'?G().lyraHand:h==='Seraphine'?G().seraphineHand:S.body(G(),h)?.hand||[]}
+function cardHand(h){return (h==='Aldric'?G().heroHand:h==='Lyra'?G().lyraHand:h==='Seraphine'?G().seraphineHand:S.body(G(),h)?.hand)||[]}
 async function drain(){
  if(draining)return;draining=true;try{let count=0;while(pending.length){if(++count>300)throw Error('Enemy effect chain exceeded its finite action limit.');const e=pending.shift(),gg=G();if(!gg)continue;
   if(e.type==='immediateAttack'){const en=W.find(gg,e.attackerUid)?.en;if(en)await resolveAttack(en,heroTarget(e.targetId),e)}
@@ -167,22 +168,29 @@ async function drain(){
    const choices=(e.options||[]).filter(o=>!o.effects.some(x=>x.type==='discard')||cardHand(e.targetId).length>0).filter(o=>!o.effects.some(x=>x.type==='actionLoss'&&x.timing==='now'&&num(S.body(G(),e.targetId)?.actions)<num(x.amount)));
    if(!choices.length)continue;let choice;
    if(online())choice=await roomChoice(e,choices);else choice=promptChoice({hero:e.targetId,prompt:e.prompt,options:choices.map(o=>({id:o.id,label:o.label,requiresCard:o.effects.some(x=>x.type==='discard')})),hand:cardHand(e.targetId)});
-   if(choice.canonical){if(e.sourceId==='Q030'){questChoicesQueued.delete(W.scope(G())+'|'+e.id);syncQ030Choices()}continue}const selected=choices.find(o=>o.id===choice.optionId);if(!selected)throw Error('The selected Enemy choice is unavailable.');
-   if(e.sourceId==='Q030'){const result=W.q030ResolveChoice(G(),e,choice.optionId,options());questChoicesQueued.delete(W.scope(G())+'|'+e.id);if(result.error)throw Error(result.error);continue}
+   if(choice.canonical){if(questEnemyChoice(e.sourceId)){questChoicesQueued.delete(W.scope(G())+'|'+e.id);syncQuestChoices()}continue}const selected=choices.find(o=>o.id===choice.optionId);if(!selected)throw Error('The selected Enemy choice is unavailable.');
+   if(questEnemyChoice(e.sourceId)){
+    const resolve=e.sourceId==='Q030'?W.q030ResolveChoice:W.q054ResolveChoice;
+    const result=resolve(G(),e,choice.optionId,options({cardUid:choice.cardUid}));
+    questChoicesQueued.delete(W.scope(G())+'|'+e.id);if(result.error)throw Error(result.error);continue;
+   }
    for(const effect of selected.effects){const hand=cardHand(e.targetId),discardIndex=choice.cardUid?hand.findIndex(c=>c.uid===choice.cardUid):0;if(effect.type==='discard'&&discardIndex<0)throw Error('The selected discard card is no longer in hand.');W.apply(G(),effect,options({discardIndex}))}
   }else if(e.type==='pendingStatusRoll'){const en=W.find(gg,e.targetUid)?.en;if(en)addCond(en,e.status)}
  }}finally{draining=false}if(G())render();
 }
 
 function promptChoice(data){
+ if(data.requireConfirmation&&!confirm(`${heroDisplayName(data.hero)} is offline. ${data.options[0]?.label||'Resolve this choice'}? Cancel keeps the choice pending.`))return null;
  const choices=data.options,raw=choices.length===1?'1':prompt((data.fallback?'Owner offline — resolve for ':'')+heroDisplayName(data.hero)+' — '+data.prompt+'\n'+choices.map((o,i)=>(i+1)+'. '+o.label).join('\n'),'1'),selected=choices[Number(raw)-1]||choices.find(o=>!o.requiresCard)||choices[0];let cardUid=null;
  if(selected.requiresCard){const hand=data.hand||[];if(!hand.length)throw Error('No card is available for the offered discard.');const answer=hand.length===1?'1':prompt('Choose a card to discard\n'+hand.map((c,i)=>(i+1)+'. '+c.name).join('\n'),'1');cardUid=(hand[Math.max(0,Math.min(hand.length-1,(Number(answer)||1)-1))]||hand[0]).uid}
  return {optionId:selected.id,cardUid};
 }
 async function roomChoice(effect,choices){
  const id=crypto.randomUUID(),wait=new Promise((resolve,reject)=>choiceWaiters.set(id,{resolve,reject,sourceId:effect.sourceId,effectId:effect.id,scope:W.scope(G())}));
- if(G().phase==='Hero Phase'&&!immediateWorker&&effect.sourceId!=='Q030'){window.ascCombat33621?.flush('before-enemy-choice');mpSend('STATE',serializableGameState())}
- mpSend('ENEMY_CHOICE_REQUEST1074',{id,sourceUid:effect.sourceUid,ability:effect.ability,targetId:effect.targetId,prompt:effect.prompt,options:choices.map(o=>({id:o.id,label:o.label,requiresCard:o.effects.some(x=>x.type==='discard')})),hand:cardHand(effect.targetId).map(c=>({uid:c.uid,id:c.id,name:c.name})),sourceHash1074:C.source.sha256});
+ if(G().phase==='Hero Phase'&&!immediateWorker&&!questEnemyChoice(effect.sourceId)){window.ascCombat33621?.flush('before-enemy-choice');mpSend('STATE',serializableGameState())}
+ const request={id,sourceUid:effect.sourceUid,ability:effect.ability,targetId:effect.targetId,sourceHash1074:C.source.sha256};
+ if(effect.sourceId!=='Q054')Object.assign(request,{prompt:effect.prompt,options:choices.map(o=>({id:o.id,label:o.label,requiresCard:o.effects.some(x=>x.type==='discard')})),hand:cardHand(effect.targetId).map(c=>({uid:c.uid,id:c.id,name:c.name}))});
+ mpSend('ENEMY_CHOICE_REQUEST1074',request);
  return wait;
 }
 
@@ -200,21 +208,27 @@ function forceEnemy(en,toKey,h=controlledHero()){
 function recordMove(h,from,forced,cost){const gg=G(),to=W.key(S.position(gg,h));if(!to||from===to)return;const hp=num(S.body(gg,h)?.hp);W.heroMoved(gg,h,from,{...options(),forced});const entryHpDelta=num(S.body(gg,h)?.hp)-hp;if(online()&&gg.phase==='Hero Phase')(gg.pendingEnemyMoves1074??=[]).push({hero:h,fromKey:from,toKey:to,forced:!!forced,surcharge:num(cost),entryHpDelta});scheduleDrain()}
 function wrapMove(name,hero){const before=window[name];if(typeof before!=='function')return;window[name]=function(x,y){const h=typeof hero==='function'?hero():hero,gg=G(),b=S.body(gg,h);if(!gg||!b)return before.apply(this,arguments);const from=W.key(S.position(gg,h)),to=x+','+y,cost=W.moveCost(gg,h,to);if(!cost.allowed){log(cost.error);return false}if(num(b.actions)<1+cost.cost){log('Move needs '+(1+cost.cost)+' Actions, including Enemy movement penalties.');return false}const previous=moving,transaction={hero:h,from,schedule:false},guard=window.ascActionGuard33621,ownsGuard=guard&&guard.depth()===0;if(ownsGuard)guard.begin(h,name);moving=transaction;window.ascEnemyMoveTransaction1074=true;try{b.actions=Math.max(0,num(b.actions)-cost.cost);const out=before.apply(this,arguments);if(W.key(S.position(gg,h))!==from){recordMove(h,from,false,cost.cost);render();mpScheduleState()}else b.actions+=cost.cost;return out}finally{if(ownsGuard)guard.finish();moving=previous;window.ascEnemyMoveTransaction1074=!!previous;if(transaction.schedule)mpScheduleState()}}}
 function guardObjectives(){
- const gg=G();if(!gg?.campaign)return;const id=gg.campaign.currentQuest;if(id==='Q030'||id==='Q048')return;for(const q of [gg.campaign.c2Quest,gg.campaign.genericQuest,gg.campaign.c34Quest,gg.campaign.c56Quest])if(q&&(!q.id||q.id===id))for(const [name,o] of Object.entries(q.objectives||{})){if(!o||typeof o!=='object'||o.hp==null)continue;const desc=Object.getOwnPropertyDescriptor(o,'hp');if(objectiveGuards.get(o)===desc?.get)continue;let value=num(o.hp);const get=()=>value;try{Object.defineProperty(o,'hp',{enumerable:true,configurable:true,get,set(v){let n=Math.max(0,num(v));if(n<value&&G()===gg&&gg.phase==='Hero Phase'){const obj=W.objectives(gg).find(x=>x.id===name)||{id:name,kind:'Quest objective',key:W.key(heroPos(controlledHero()))},amount=W.objectiveDamage(gg,obj,value-n,controlledHero(),options()),before=value;value=Math.max(0,value-amount);W.objectiveAfterDamage(gg,obj,before-value,controlledHero(),options());scheduleDrain()}else value=n}});objectiveGuards.set(o,get)}catch(_){}}
+ const gg=G();if(!gg?.campaign)return;const id=gg.campaign.currentQuest;if(questEnemyChoice(id)||id==='Q048')return;for(const q of [gg.campaign.c2Quest,gg.campaign.genericQuest,gg.campaign.c34Quest,gg.campaign.c56Quest])if(q&&(!q.id||q.id===id))for(const [name,o] of Object.entries(q.objectives||{})){if(!o||typeof o!=='object'||o.hp==null)continue;const desc=Object.getOwnPropertyDescriptor(o,'hp');if(objectiveGuards.get(o)===desc?.get)continue;let value=num(o.hp);const get=()=>value;try{Object.defineProperty(o,'hp',{enumerable:true,configurable:true,get,set(v){let n=Math.max(0,num(v));if(n<value&&G()===gg&&gg.phase==='Hero Phase'){const obj=W.objectives(gg).find(x=>x.id===name)||{id:name,kind:'Quest objective',key:W.key(heroPos(controlledHero()))},amount=W.objectiveDamage(gg,obj,value-n,controlledHero(),options()),before=value;value=Math.max(0,value-amount);W.objectiveAfterDamage(gg,obj,before-value,controlledHero(),options());scheduleDrain()}else value=n}});objectiveGuards.set(o,get)}catch(_){}}
 }
-function syncQ030Choices(reconcile=false){
- const gg=G(),scope=gg&&W.scope(gg),choices=gg?.campaign?.currentQuest==='Q030'?W.q030Pending(gg).filter(e=>e.type==='choice'):[],owned=e=>!online()||(gg.enemyRules1074.q030?.choiceResolver||gg.enemyRules1074.q030?.swings?.[e.ordinal]?.actor)===controlledHero();
+function syncQuestChoices(reconcile=false){
+ const gg=G(),scope=gg&&W.scope(gg),quest=gg?.campaign?.currentQuest;
+ const pendingChoices=quest==='Q030'?W.q030Pending(gg):quest==='Q054'?W.q054Pending(gg):[];
+ const choices=pendingChoices.filter(e=>e.type==='choice');
+ const owned=e=>{
+  const store=gg.enemyRules1074;
+  if(e.sourceId==='Q054')return !boundObjectiveRoom()||(online()&&store.q054?.choiceResolver===controlledHero());
+  return !online()||(store.q030?.choiceResolver||store.q030?.swings?.[e.ordinal]?.actor)===controlledHero();
+ };
  if(reconcile){
-  // A same-page reconnect retains Promises. The server may already have
-  // completed this choice, or assigned its source resolver to another client.
-  // Settle only those Q030 waits; never replay their now-canonical effects.
-  for(const [id,wait]of choiceWaiters)if(wait.sourceId==='Q030'){const e=wait.scope===scope&&choices.find(e=>e.id===wait.effectId);if(!e||!owned(e)){choiceWaiters.delete(id);questChoicesQueued.delete(wait.scope+'|'+wait.effectId);wait.resolve({id,canonical:true,superseded:true})}}
-  for(let i=pending.length-1;i>=0;i--)if(pending[i].sourceId==='Q030'&&pending[i].type==='choice'&&!choices.some(e=>e.id===pending[i].id&&owned(e)))pending.splice(i,1);
+  // A reconnect can leave a Promise waiting for a choice the room has already
+  // committed, or transferred to another resolver.
+  for(const [id,wait]of choiceWaiters)if(questEnemyChoice(wait.sourceId)){const e=wait.scope===scope&&choices.find(e=>e.id===wait.effectId);if(!e||!owned(e)){choiceWaiters.delete(id);questChoicesQueued.delete(wait.scope+'|'+wait.effectId);wait.resolve({id,canonical:true,superseded:true})}}
+  for(let i=pending.length-1;i>=0;i--)if(questEnemyChoice(pending[i].sourceId)&&pending[i].type==='choice'&&!choices.some(e=>e.id===pending[i].id&&owned(e)))pending.splice(i,1);
   const active=new Set(choices.filter(owned).map(e=>scope+'|'+e.id));for(const id of questChoicesQueued)if(!active.has(id))questChoicesQueued.delete(id);
  }
  for(const e of choices){if(!owned(e))continue;const id=scope+'|'+e.id;if(questChoicesQueued.has(id)||pending.some(x=>x.id===e.id))continue;questChoicesQueued.add(id);pending.push(copy(e))}scheduleDrain();
 }
-async function chainLock(lockId){const h=controlledHero();let out;if(online()){window.ascCombat33621?.flush('before-chain-lock');mpSend('STATE',serializableGameState());out=await ascMechanics33621.command('Q030_CHAIN_LOCK_1074',{lockId,sourceHash1074:C.source.sha256},h);syncQ030Choices()}else{out=W.q030DamageLock(G(),h,{lockId},options({turnHero:h}));if(!out.error)await drain()}if(out.error)log(out.error);else{log(heroDisplayName(h)+': Chain Lock '+out.afterHp+' Health (1 Action).');window.checkGenericQuestObjective?.()}render();if(!online())mpScheduleState();return out}
+async function chainLock(lockId){const h=controlledHero();let out;if(online()){window.ascCombat33621?.flush('before-chain-lock');mpSend('STATE',serializableGameState());out=await ascMechanics33621.command('Q030_CHAIN_LOCK_1074',{lockId,sourceHash1074:C.source.sha256},h);syncQuestChoices()}else{out=W.q030DamageLock(G(),h,{lockId},options({turnHero:h}));if(!out.error)await drain()}if(out.error)log(out.error);else{log(heroDisplayName(h)+': Chain Lock '+out.afterHp+' Health (1 Action).');window.checkGenericQuestObjective?.()}render();if(!online())mpScheduleState();return out}
 const boundObjectiveRoom=()=>typeof mpMode!=='undefined'&&mpMode==='remote'&&typeof mpRoom!=='undefined'&&!!mpRoom;
 function objectiveInteractionError(h,activity){
  const gg=G();
@@ -276,6 +290,30 @@ async function q052Repair(tileKey,sectionId){
   return result;
  }finally{q052Pending=false;render()}
 }
+function q054BellEligibility(tileKey,bellId){
+ if(q054BellPending)return {ok:false,reason:'Wait for the current Choir Bell interaction to finish.'};
+ const h=controlledHero(),error=objectiveInteractionError(h,'damaging a Choir Bell');
+ if(error)return {ok:false,reason:error};
+ const turnHero=boundObjectiveRoom()?window.ascRoomTurn33618?.state()?.turnHero:h;
+ if(turnHero!==h)return {ok:false,reason:'Damage a Choir Bell during your active Hero turn.'};
+ return W.q054BellEligibility(G(),h,{tileKey,bellId},{turnHero});
+}
+async function q054Bell(tileKey,bellId){
+ const eligibility=q054BellEligibility(tileKey,bellId);
+ if(!eligibility.ok){log(eligibility.reason);return {error:eligibility.reason}}
+ const h=controlledHero(),args={tileKey,bellId};q054BellPending=true;
+ try{
+  if(boundObjectiveRoom()){
+   window.ascCombat33621?.flush('before-choir-bell');
+   const result=await ascMechanics33621.command('Q054_CHOIR_BELL_1074',{...args,sourceHash1074:C.source.sha256},h);
+   syncQuestChoices();return result;
+  }
+  const result=W.resolveQ054Bell(G(),h,args,options({turnHero:h}));
+  if(result.error)log(result.error);
+  else{await drain();window.checkGenericQuestObjective?.();mpScheduleState()}
+  return result;
+ }finally{q054BellPending=false;render()}
+}
 async function interact(kind,id){const h=controlledHero();if(online())return ascMechanics33621.command('ENEMY_INTERACT_1074',{interaction:{kind,id},sourceHash1074:C.source.sha256},h);const out=W.interact(G(),h,{kind,id},options({turnHero:h,attackValue:(who,piece)=>ascEnemyHeroAttack1074.resolve(G(),who,piece).attackValue}));if(out.error)log(out.error);else log(heroDisplayName(h)+': '+kind.replaceAll(/([A-Z])/g,' $1')+' ('+out.cost+' Action).');render();mpScheduleState();return out}
 function controls(){const gg=G();if(!gg)return;let panel=document.getElementById('enemyInteractions1074');if(!panel){panel=document.createElement('div');panel.id='enemyInteractions1074';panel.className='panel';panel.style.marginBottom='12px';document.getElementById('questObjectivePanel')?.after(panel)}const h=controlledHero(),opts=W.interactionOptions(gg,h);panel.replaceChildren();panel.hidden=!opts.length;if(!opts.length)return;const title=document.createElement('b');title.textContent='Enemy effects here';panel.append(title);const actions=document.createElement('div');actions.style.cssText='display:flex;flex-wrap:wrap;gap:6px;margin-top:7px';for(const o of opts){const b=document.createElement('button');b.textContent=o.label;b.dataset.enemyAction1074=o.kind;b.dataset.enemyId1074=o.id;b.disabled=o.allowed===false||gg.phase!=='Hero Phase'||heroDefeated(h)||!mpCanControl(h)||num(S.body(gg,h)?.actions)<1;b.onclick=()=>interact(o.kind,o.id);actions.append(b)}panel.append(actions)}
 
@@ -290,7 +328,7 @@ function installRoom(){
  const receive=window.mpHandleMessage;
  window.mpHandleMessage=function(message){
   if(message?.room!==mpRoom)return receive.apply(this,arguments);const data=message.data||{};if(immediateWorker&&!/^ENEMY_ACTIVATION_/.test(message.type)&&/^(?:ROOM_STATE|STATE|HERO_|COMBAT_|RESOURCE_|EXPLORATION_|TURN_|PHASE_)/.test(message.type))return;
-  if(message.type==='ENEMY_CHOICE_OFFER1074'){queueMicrotask(()=>{try{let answer=choiceAnswers.get(data.id);if(!answer){answer=promptChoice(data);choiceAnswers.set(data.id,answer)}mpSend('ENEMY_CHOICE_RESPONSE1074',{id:data.id,...answer})}catch(error){log(error.message)}});return;}
+  if(message.type==='ENEMY_CHOICE_OFFER1074'){queueMicrotask(()=>{try{let answer=choiceAnswers.get(data.id);if(!answer){answer=promptChoice(data);if(!answer)return;choiceAnswers.set(data.id,answer)}mpSend('ENEMY_CHOICE_RESPONSE1074',{id:data.id,...answer})}catch(error){log(error.message)}});return;}
   if(message.type==='ENEMY_CHOICE_RESULT1074'){const waiting=choiceWaiters.get(data.id);if(waiting){choiceWaiters.delete(data.id);waiting.resolve(data)}return;}
   if(['ENEMY_CHOICE_REJECTED1074','ENEMY_CHOICE_CANCELLED1074'].includes(message.type)){const waiting=choiceWaiters.get(data.id);if(waiting){choiceWaiters.delete(data.id);waiting.reject(new Error(data.reason||'Enemy choice was cancelled.'))}else log(data.reason||'Enemy choice was cancelled.');return;}
   if(message.type==='ENEMY_ACTIVATION_PENDING1074'){
@@ -312,9 +350,9 @@ function installRoom(){
   if(['ENEMY_ACTIVATION_ACK1074','ENEMY_ACTIVATION_REJECTED1074','ENEMY_ACTIVATION_ERROR1074'].includes(message.type)){immediatePending=false;document.body.classList.remove('roomResolving3300');const out=receive.apply(this,arguments);if(data.state){window.ascApplyingRoom33621=true;try{applySerializedGameState(copy(data.state))}finally{window.ascApplyingRoom33621=false}}ensure();render();return out}
   const meta=data.enemyRules1074||data.combat?.enemyRules1074||data.heroState?.enemyRules1074;
   if(meta&&G()&&meta.scope===W.scope(G()))G().enemyRules1074=copy(meta);
-  const out=receive.apply(this,arguments);if(['COMBAT_STATE','HERO_STATE','COMBAT_COMMAND_ACK','HERO_COMMAND_ACK','ROOM_STATE','STATE','TURN_STATE'].includes(message.type)){ensure();syncQ030Choices(message.type==='ROOM_STATE'||message.type==='STATE')}return out;
+  const out=receive.apply(this,arguments);if(['COMBAT_STATE','HERO_STATE','COMBAT_COMMAND_ACK','HERO_COMMAND_ACK','ROOM_STATE','STATE','TURN_STATE','ADVENTURE_RESUME'].includes(message.type)){ensure();syncQuestChoices(message.type==='ROOM_STATE'||message.type==='STATE'||message.type==='ADVENTURE_RESUME')}return out;
  };
- const busy0=window.busy;if(busy0)window.busy=function(){return choiceWaiters.size>0||immediatePending&&!immediateWorker||G()?.enemyRules1074?.pending?.some(e=>e.sourceId==='Q030')||busy0.apply(this,arguments)};
+ const busy0=window.busy;if(busy0)window.busy=function(){return choiceWaiters.size>0||immediatePending&&!immediateWorker||G()?.enemyRules1074?.pending?.some(e=>questEnemyChoice(e.sourceId))||busy0.apply(this,arguments)};
 }
 
 function install(){
@@ -353,12 +391,12 @@ function install(){
  installRoom();
  const questAction=window.genericQuestAction;window.genericQuestAction=function(kind){if(G()?.campaign?.currentQuest==='Q030'&&kind==='primary')return chainLock();return questAction.apply(this,arguments)};
  const credit=window.creditKill3259;if(credit)window.creditKill3259=function(h,en){if(en?.noXp1074||en?.noLoot1074){log((en.name||'Summon')+' is Summoned: no XP or loot.');return}return credit.apply(this,arguments)};
- const render0=window.render;window.render=function(){if(rendering)return render0.apply(this,arguments);rendering=true;try{patchCatalog();ensure();const r=render0.apply(this,arguments);controls();const release=document.querySelector('.frontVersion32714');if(release)release.textContent='v10.78';return r}finally{rendering=false}};
+ const render0=window.render;window.render=function(){if(rendering)return render0.apply(this,arguments);rendering=true;try{patchCatalog();ensure();const r=render0.apply(this,arguments);controls();if(!boundObjectiveRoom()&&G()?.campaign?.currentQuest==='Q054')syncQuestChoices();const release=document.querySelector('.frontVersion32714');if(release)release.textContent='v10.78';return r}finally{rendering=false}};
  const init0=window.init;window.init=function(){const out=init0.apply(this,arguments);ensure();return out};
  const complete=window.encounterCompletion320;if(complete)window.encounterCompletion320=function(){const token=G()?.activeEncounter320?.token,out=complete.apply(this,arguments);if(token&&!G()?.activeEncounter320?.token){W.encounterEnd(G(),options());scheduleDrain()}return out};
  const command=ascMechanics33621.command;ascMechanics33621.command=async function(op,args,h){if(op==='ENEMY_INTERACT_1074'&&!online())return interact(args.interaction?.kind||args.kind,args.interaction?.id||args.id);if(op==='Q030_CHAIN_LOCK_1074'&&!online())return chainLock(args.lockId);return command.apply(this,arguments)};
  installed=true;ensure();
 }
-window.ascEnemyRuntime1074={ready:()=>installed,handles,context,begin,finish,activate,resolveAttack,phaseStart:async()=>{ensure();W.phaseStart(G(),options());await drain()},phaseEnd:async()=>{W.phaseEnd(G(),options());await drain()},interact,chainLock,q048Root,q048CanRecoverTrinket,q048RecoverTrinket,q052Repair,q052RepairEligibility,forceEnemy,drain,pending:()=>pending.length||draining||immediatePending||choiceWaiters.size>0,ensure,damage:incoming,objectiveDamage:(obj,n,h)=>W.objectiveDamage(G(),obj,n,h,options()),objectiveAfterDamage:(obj,n,h)=>W.objectiveAfterDamage(G(),obj,n,h,options())};
+window.ascEnemyRuntime1074={ready:()=>installed,handles,context,begin,finish,activate,resolveAttack,phaseStart:async()=>{ensure();W.phaseStart(G(),options());await drain()},phaseEnd:async()=>{W.phaseEnd(G(),options());await drain()},interact,chainLock,q048Root,q048CanRecoverTrinket,q048RecoverTrinket,q052Repair,q052RepairEligibility,q054Bell,q054BellEligibility,forceEnemy,drain,pending:()=>pending.length||draining||immediatePending||choiceWaiters.size>0,ensure,damage:incoming,objectiveDamage:(obj,n,h)=>W.objectiveDamage(G(),obj,n,h,options()),objectiveAfterDamage:(obj,n,h)=>W.objectiveAfterDamage(G(),obj,n,h,options())};
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',install,{once:true});else install();
 })();

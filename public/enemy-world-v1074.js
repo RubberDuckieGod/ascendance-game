@@ -196,6 +196,7 @@ function damageEnemy(g,en,amount,attack={},options={}){
  if(attack.isAttack&&party(g).includes(attack.attackerId))(en.enemyState1074??={}).lastAttackerId=attack.attackerId;
  if(damage>0&&/fire/i.test(String(attack.damageType||'')))(en.enemyState1074??={}).fireSinceActivation=true;
  if(finale)finaleAfterDamage(g,en,q,finale,options);
+ if(before>0&&en.hp===0&&enemyId(en)==='E100'&&!en.summoned1074)q054RecordBossDefeat(g,q);
  if(g.campaign?.currentQuest==='Q024'&&num(en.hp)>0){const id=enemyId(en),quest=questState(g);quest.flags??={};if(id==='E049'&&(num(en.hp)<=13||num(quest.counters?.haleStrain)>=3)){q.t.enemies=q.t.enemies.filter(e=>e!==en);apply(g,{type:'spawn',enemyId:'E050',key:q.key,count:1,sourceId:'Q024',sourceUid:q.uid,ability:'Q024.SovereignStage'},options);if(party(g).length>=4)apply(g,{type:'spawn',enemyId:'E045',key:q.key,count:1,sourceId:'Q024',sourceUid:q.uid,ability:'Q024.SovereignStage'},options);log(options,'Q024: Hale transforms into the Veiled Sovereign after the current damage effect.')}if(id==='E050'&&num(en.hp)<=15&&!quest.flags.sovereignSurge){quest.flags.sovereignSurge=true;apply(g,{type:'immediateActivation',sourceId:'Q024',sourceUid:q.uid,targetUid:q.uid,ability:'Q024.SovereignSurge',round:g.round},options)}}
  if(num(en.hp)<=0&&!en.enemyState1074?.defeatProcessed){(en.enemyState1074??={}).defeatProcessed=true;run(g,en,'enemyDefeat',[attack.attackerId?normalHero(g,attack.attackerId,options):null],options);reconcileTethers(g)}
  return {damage,defeated:num(en.hp)<=0,incoming,adjusted,actual,state:clone(en.enemyState1074)};
@@ -324,6 +325,200 @@ function q052EndEnemyPhase(g,options={}){
  return {advanced:true,outcome,hold:round,sectionCount:sections.length,alive,destroyed:zero.length,receipt:clone(receipt)};
 }
 
+const q054Sites={'L183#0':'L183','L183#1':'L183','L184#0':'L184'};
+function q054Quest(g){const c=g?.campaign;return c?.currentQuest==='Q054'&&c.c56Quest?.id==='Q054'?c.c56Quest:null}
+function q054Active(g){
+ const q=q054Quest(g),c=g?.campaign;
+ return !!q&&!q.resolved&&!c.downtime&&!c.campaignEnded&&(c.questStatus?.Q054||'Available')==='Available';
+}
+function q054Bells(g){
+ const entries=q054Quest(g)?.objectives||{};
+ return Object.entries(q054Sites).flatMap(([id,loc])=>{
+  const row=entries[id];
+  return row?.loc===loc&&row.max===2&&Number.isInteger(row.hp)&&row.hp>=0&&row.hp<=2?[{id,loc,row}]:[];
+ });
+}
+function q054BellHealth(g){
+ const bells=q054Bells(g),health=Object.fromEntries(bells.map(({id,row})=>[id,row.hp]));
+ if(health['L183#0']==null||health['L183#1']==null||party(g).length>1&&health['L184#0']==null)return null;
+ return health;
+}
+function q054HasQuestItem(g,id){
+ return (g.partyQuestItems||[]).some(item=>item===id||item?.id===id)||
+  party(g).some(hero=>(g.inventory?.[hero]||[]).some(item=>item.id===id&&item.kind==='loot'&&num(item.qty)>0));
+}
+function q054RemovedBellId(g,bells=q054Bells(g)){
+ const first=bells.find(bell=>bell.id==='L183#0'&&bell.row.hp===0)?.row;
+ if(!first)return null;
+ const legacy=q054Quest(g)?.counters?.bellsDestroyed==null;
+ return first.removedByLT180===true||legacy&&q054HasQuestItem(g,'LT180')?'L183#0':null;
+}
+function q054Pending(g){
+ const store=g?.enemyRules1074;
+ return store?.scope===scope(g)?(store.pending||[]).filter(e=>e.sourceId==='Q054'):[];
+}
+function q054BellEligibility(g,hero,args={},options={}){
+ const fail=reason=>({ok:false,reason}),unit=body(g,hero),here=key(pos(g,hero));
+ if(!q054Active(g)||g.phase!=='Hero Phase'||!party(g).includes(hero)||num(unit?.hp)<=0||
+    (options.turnHero??g.activeHero)!==hero||g.passedHeroes32521?.[hero])return fail('Damage a Choir Bell during your active living Hero turn in Q054.');
+ const actionError=S.actionError(unit);if(actionError)return fail(actionError);
+ if(q054Pending(g).length)return fail('Resolve Choir Bell backlash before damaging another Bell.');
+ const bell=q054Bells(g).find(candidate=>candidate.id===args.bellId),tileKey=bell&&revealedLocationKey(g,bell.loc);
+ if(!here||args.tileKey!==here||tileKey!==here||!bell)return fail('Choose a revealed Choir Bell in your Location.');
+ if(bell.row.hp===0)return fail('That Choir Bell is already destroyed.');
+ if(num(unit.actions)-num(unit.attackOnlyActions)<1)return fail('Damaging a Choir Bell needs 1 general Action.');
+ return {ok:true,tileKey:here,bellId:bell.id,beforeHp:bell.row.hp,afterHp:bell.row.hp-1};
+}
+function q054Hand(g,hero){
+ if(hero==='Aldric')return g.heroHand||[];
+ if(hero==='Lyra')return g.lyraHand||[];
+ if(hero==='Seraphine')return g.seraphineHand||[];
+ return body(g,hero)?.hand||[];
+}
+function q054BacklashDamage(g,e,options){
+ const unit=body(g,e.targetId),before=num(unit?.hp);
+ apply(g,e,options);
+ if(before>0&&num(unit?.hp)<=0)S.markHeroDefeated(g,e.targetId);
+ return Math.max(0,before-num(unit?.hp));
+}
+function q054BellSource(g,bellId){return 'Q054:ChoirBell:'+g.campaign.day+':'+(g.questTransitionAuthority33626?.epoch??g.partyResourceEpoch1058??0)+':'+bellId;}
+function q054Backlash(g,actor,bellId,ordinal,options){
+ const cathedral=revealedLocationKey(g,'L183');if(cathedral==null)return [];
+ const store=state(g),progress=store.q054??={};progress.choiceResolver=actor;
+ const sourceUid=q054BellSource(g,bellId),ability='Q054.ChoirBell.Backlash';
+ const base={sourceId:'Q054',sourceUid,ability,round:g.round,ordinal},affected=[];
+ for(const hero of party(g).filter(h=>key(pos(g,h))===cathedral&&num(body(g,h)?.hp)>0)){
+  const damage={...base,type:'damage',targetId:hero,amount:1};
+  affected.push(hero);
+  if(!q054Hand(g,hero).length){q054BacklashDamage(g,damage,options);continue}
+  const e={...base,id:sourceUid+':backlash:'+hero,type:'choice',targetId:hero,
+   prompt:'An even Choir Bell is destroyed. Discard 1 Hero card or suffer 1 damage.',options:[
+    {id:'discard',label:'Discard 1 Hero card',effects:[{...base,type:'discard',targetId:hero,count:1}]},
+    {id:'damage',label:'Suffer 1 damage',effects:[damage]},
+   ]};
+  store.pending.push(e);options.defer?.(clone(e));
+ }
+ return affected;
+}
+function resolveQ054Bell(g,hero,args={},options={}){
+ const eligibility=q054BellEligibility(g,hero,args,options);
+ if(!eligibility.ok)return {error:eligibility.reason};
+ const {tileKey,bellId,beforeHp,afterHp}=eligibility,quest=q054Quest(g),bells=q054Bells(g),removedBellId=q054RemovedBellId(g,bells);
+ if(removedBellId)quest.objectives[removedBellId].removedByLT180=true;
+ const counters=quest.counters??={},flags=quest.flags??={};
+ const previouslyDestroyed=bells.filter(({id,row})=>id!==removedBellId&&row.hp===0).length;
+ body(g,hero).actions--;quest.objectives[bellId].hp=afterHp;
+ const destroyed=afterHp===0,ordinal=destroyed?previouslyDestroyed+1:0;
+ counters.bellsDestroyed=previouslyDestroyed+Number(destroyed);
+ const result={cost:1,tileKey,bellId,beforeHp,afterHp,damage:1,destroyed,ordinal,enemyChanged1074:true,patchChanged:true};
+ log(options,hero+' spends 1 Action: Choir Bell '+bellId+' has '+afterHp+'/2 Health.');
+ if(!destroyed)return result;
+ if(ordinal%2===0){result.affectedHeroes=q054Backlash(g,hero,bellId,ordinal,options);return result}
+ const ghost=flags.ghostFleetReleased??(g.campaign.c5GhostFleetReleased===true||q054HasQuestItem(g,'LT181'));
+ if(ghost&&!flags.ghostCancelUsed){
+  flags.ghostCancelUsed=true;result.ghostFleetCancelled=true;
+  log(options,'Ghost Fleet Released cancels the first Choir Bell reinforcement.');
+ }else{
+  apply(g,{type:'spawn',sourceId:'Q054',sourceUid:q054BellSource(g,bellId),ability:'Q054.ChoirBell.Reinforcement',enemyId:'E096',key:tileKey,count:1},options);
+  result.spawnedEnemyId='E096';
+  log(options,'The Choir Bell calls one Bell Thrall into this Location.');
+ }
+ return result;
+}
+function q054ResolveChoice(g,e,optionId,options={}){
+ const live=q054Pending(g).find(effect=>effect.id===e?.id&&effect.targetId===e.targetId);
+ const selected=live?.options?.find(option=>option.id===optionId),effect=selected?.effects?.[0];
+ if(!effect)return {error:'That Choir Bell backlash choice is no longer available.'};
+ let damage=0,cardUid=null;
+ if(optionId==='discard'){
+  const hand=q054Hand(g,live.targetId),index=options.cardUid?hand.findIndex(card=>card.uid===options.cardUid):options.discardIndex;
+  if(!Number.isInteger(index)||!hand[index])return {error:'Discard one card currently held by this Hero.'};
+  cardUid=hand[index].uid??null;
+  apply(g,effect,{...options,discardIndex:index});
+ }else damage=q054BacklashDamage(g,effect,options);
+ const store=state(g);
+ store.pending=store.pending.filter(entry=>entry!==live);
+ if(!q054Pending(g).length&&store.q054)delete store.q054.choiceResolver;
+ return {resolved:true,hero:live.targetId,optionId,cardUid,damage};
+}
+function q054ReadRound4(g){
+ const receipt=q054Quest(g)?.flags?.q054Round4;
+ if(receipt?.round!==4||!receipt.bellHealth||!Number.isInteger(receipt.remaining))return null;
+ const health=q054BellHealth(g),keys=Object.keys(receipt.bellHealth),values=Object.values(receipt.bellHealth);
+ const removed=q054RemovedBellId(g);
+ if(!health||keys.length!==Object.keys(health).length||keys.some(id=>health[id]==null||!Number.isInteger(receipt.bellHealth[id])||receipt.bellHealth[id]<health[id]||receipt.bellHealth[id]>2)||removed&&receipt.bellHealth[removed]!==0||
+    receipt.remaining!==values.filter(hp=>hp>0).length)return null;
+ return receipt;
+}
+function q054EndEnemyPhase(g){
+ if(!q054Active(g)||g.round!==4||!['Enemy Phase','World Phase'].includes(g.phase)||q054Pending(g).length)return null;
+ const existing=q054ReadRound4(g);if(existing)return clone(existing);
+ const bellHealth=q054BellHealth(g);if(!bellHealth)return null;
+ const receipt={round:4,remaining:Object.values(bellHealth).filter(hp=>hp>0).length,bellHealth};
+ (q054Quest(g).flags??={}).q054Round4=receipt;
+ return clone(receipt);
+}
+function q054Bosses(g){
+ return Object.entries(g.tiles||{}).flatMap(([tileKey,tile])=>(tile.enemies||[])
+  .filter(en=>enemyId(en)==='E100'&&!en.summoned1074)
+  .map(en=>({en,tileKey,locationId:tile.id,uid:en.roomEnemyId3301||en.enemyUid1074||en.uid})))
+}
+function q054RecordBossDefeat(g,entry){
+ const quest=q054Quest(g),health=q054BellHealth(g);
+ if(!quest||!q054Active(g)||!health||Object.values(health).some(hp=>hp>0))return;
+ const {en,t,key:tileKey}=entry,uid=en.roomEnemyId3301||entry.uid;
+ (quest.flags??={}).q054BossDefeated??={uid,tileKey,locationId:t.id,round:g.round,hp:0};
+}
+function q054DefeatProof(g){
+ const bosses=q054Bosses(g);if(bosses.some(({en})=>num(en.hp)>0))return null;
+ const receipt=q054Quest(g)?.flags?.q054BossDefeated;
+ if(receipt?.hp===0&&typeof receipt.uid==='string'&&receipt.uid&&Number.isInteger(receipt.round)&&receipt.round>=1&&receipt.round<=g.round&&g.tiles?.[receipt.tileKey]?.id===receipt.locationId)return receipt;
+ // A compatible snapshot may still hold the actual defeated Enemy before its row is removed.
+ const dead=bosses.find(({en,uid})=>en.hp===0&&typeof uid==='string'&&uid);
+ return dead?{uid:dead.uid,tileKey:dead.tileKey,locationId:dead.locationId,round:g.round,hp:0}:null;
+}
+function q054VictoryEvidence(g){
+ const bellHealth=q054BellHealth(g);
+ if(!bellHealth||Object.values(bellHealth).some(hp=>hp>0)||q054Pending(g).length||q054Bells(g).some(bell=>revealedLocationKey(g,bell.loc)==null))return null;
+ const defeatedBoss=q054DefeatProof(g);if(!defeatedBoss)return null;
+ const round4=q054ReadRound4(g),removedBellId=q054RemovedBellId(g);
+ return {bellHealth,removedBellId,defeatedBoss:clone(defeatedBoss),round4:clone(round4),reductionEligible:defeatedBoss.round<=4||!!round4&&round4.remaining<=1};
+}
+function q054SameHealth(a,b){
+ return !!a&&!!b&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(id=>a[id]===b[id]);
+}
+function q054VerifyPhaseVictory(before,after,proof){
+ const bellHealth=q054BellHealth(before),defeat=proof?.defeatedBoss;
+ if(!bellHealth||Object.values(bellHealth).some(hp=>hp>0)||q054Pending(before).length||
+    q054Bells(before).some(bell=>revealedLocationKey(before,bell.loc)==null)||
+    !q054SameHealth(bellHealth,proof?.bellHealth)||proof.removedBellId!==q054RemovedBellId(before)||
+    defeat?.hp!==0||typeof defeat.tileKey!=='string'||typeof defeat.locationId!=='string'||before.tiles?.[defeat.tileKey]?.id!==defeat.locationId)return false;
+ const prior=q054DefeatProof(before);
+ if(prior){if(prior.uid!==defeat.uid||prior.round!==defeat.round||prior.tileKey!==defeat.tileKey)return false}
+ else if(defeat.round!==before.round||!q054Bosses(before).some(({en,uid})=>uid===defeat.uid&&num(en.hp)>0))return false;
+ if(q054Quest(after)){
+  const afterDeath=q054DefeatProof(after);
+  if(!afterDeath||afterDeath.uid!==defeat.uid||afterDeath.tileKey!==defeat.tileKey||afterDeath.round!==defeat.round||!q054SameHealth(bellHealth,q054BellHealth(after)))return false;
+ }else if(q054Bosses(after).some(({en,uid})=>num(en.hp)>0&&uid===defeat.uid))return false;
+ const round4=q054ReadRound4(before)||(before.round===4&&proof.round4?{round:4,remaining:0,bellHealth}:null);
+ if(round4?proof.round4?.round!==4||proof.round4.remaining!==round4.remaining||!q054SameHealth(round4.bellHealth,proof.round4.bellHealth):proof.round4!==null)return false;
+ return proof.reductionEligible===(defeat.round<=4||!!round4&&round4.remaining<=1);
+}
+function q054ValidatePhase(before,after){
+ const q=q054Quest(before),next=q054Quest(after);
+ if(!q054Active(before)||!next||!q||scope(before)!==scope(after))return null;
+ const completed=after.campaign.lastQuestOutcome;
+ if(completed?.quest==='Q054'&&completed.outcome==='Completed'&&completed.day===before.campaign.day&&q054VerifyPhaseVictory(before,after,completed.q054Cathedral))return null;
+ const health=q054BellHealth(before);
+ const protectedState=x=>[x.resolved,x.objectives,x.counters?.bellsDestroyed,x.flags?.ghostFleetReleased,x.flags?.ghostCancelUsed,x.flags?.q054BossDefeated];
+ if(!q054SameHealth(health,q054BellHealth(after))||JSON.stringify(protectedState(q))!==JSON.stringify(protectedState(next))||q054Pending(after).length)return 'Only the paid Choir Bell and confirmed E100 defeat can change the Cathedral objectives.';
+ const supplied=next.flags?.q054Round4,prior=q.flags?.q054Round4;
+ if(prior||before.round!==4)return JSON.stringify(supplied)===JSON.stringify(prior)?null:'Choir Bell Round 4 evidence cannot change after it is recorded.';
+ const receipt=q054ReadRound4(after);
+ if(!receipt||!q054SameHealth(health,receipt.bellHealth))return 'Round 4 must record the actual surviving Choir Bells.';
+ return null;
+}
+
 function q048Quest(g){const c=g?.campaign;return c?.currentQuest==='Q048'&&c.c34Quest?.id==='Q048'?c.c34Quest:null}
 function q048Roots(quest){return Object.entries(quest.objectives||{}).filter(([,objective])=>objective.loc==='L161')}
 function q048LivingHero(g,hero){
@@ -444,6 +639,20 @@ function preserve(before,next){
   (current.counters??={}).hold=num(q052.counters?.hold);
   if(revealedLocationKey(before,'L179'))q052RevealSection(next);
  }
+ const q054=q054Quest(before);
+ if(q054){
+  if(!q054Quest(next))next.campaign.c56Quest=clone(q054);
+  const current=next.campaign.c56Quest;
+  current.resolved=q054.resolved;
+  current.objectives=clone(q054.objectives||{});
+  current.counters??={};current.flags??={};
+  if(Object.hasOwn(q054.counters||{},'bellsDestroyed'))current.counters.bellsDestroyed=q054.counters.bellsDestroyed;
+  else delete current.counters.bellsDestroyed;
+  for(const flag of ['ghostFleetReleased','ghostCancelUsed','q054BossDefeated','q054Round4']){
+   if(Object.hasOwn(q054.flags||{},flag))current.flags[flag]=clone(q054.flags[flag]);
+   else delete current.flags[flag];
+  }
+ }
  const q048=q048Quest(before);
  if(q048){
   if(!q048Quest(next))next.campaign.c34Quest=clone(q048);
@@ -456,5 +665,5 @@ function preserve(before,next){
   }
  }
 }
-return {version:'10.74',C,A,B,S,M,scope,phaseToken,encounter,enemyId,state,uid,caveEnemyRevealed,all,find,body,pos,key,party,edges,objectives,context,normalHero,normalEnemy,heroEffects,buffs,apply,applyPlan,run,pieceEvent,phaseStart,phaseEnd,activationStart,activationEnd,heroStart,heroEnd,heroMoved,moveCost,moveUnit,enemyArmor,enemyAttackPenalty,attackMods,damageEnemy,recover,objectiveArmor,objectiveDamage,objectiveAfterDamage,q052RevealSection,q052RepairEligibility,resolveQ052Repair,q052SectionTarget,q052AttackSection,q052PhaseOutcome,q052EndEnemyPhase,resolveQ048Root,q048RecoveryEligibility,recoverQ048Trinket,q030Setup,q030RevealEnemies,q030DamageLock,q030ResolveChoice,q030Pending,interactionOptions,interact,encounterEnd,reconcileTethers,preserve,expire,effectKey};
+return {version:'10.74',C,A,B,S,M,scope,phaseToken,encounter,enemyId,state,uid,caveEnemyRevealed,all,find,body,pos,key,party,edges,objectives,context,normalHero,normalEnemy,heroEffects,buffs,apply,applyPlan,run,pieceEvent,phaseStart,phaseEnd,activationStart,activationEnd,heroStart,heroEnd,heroMoved,moveCost,moveUnit,enemyArmor,enemyAttackPenalty,attackMods,damageEnemy,recover,objectiveArmor,objectiveDamage,objectiveAfterDamage,q052RevealSection,q052RepairEligibility,resolveQ052Repair,q052SectionTarget,q052AttackSection,q052PhaseOutcome,q052EndEnemyPhase,q054BellHealth,q054BellEligibility,resolveQ054Bell,q054Pending,q054ResolveChoice,q054EndEnemyPhase,q054VictoryEvidence,q054VerifyPhaseVictory,q054ValidatePhase,resolveQ048Root,q048RecoveryEligibility,recoverQ048Trinket,q030Setup,q030RevealEnemies,q030DamageLock,q030ResolveChoice,q030Pending,interactionOptions,interact,encounterEnd,reconcileTethers,preserve,expire,effectKey};
 });

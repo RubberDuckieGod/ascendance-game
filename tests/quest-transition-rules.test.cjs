@@ -401,6 +401,82 @@ test('Q052 carries the WE017 defeat penalty once and retains an additional disti
  }
 });
 
+function cathedralFixture(size,doomtide,items=[]){
+ const f=regionalFixture('Q054'),{before,state}=f,game=state.game;
+ before.partyHeroes=['Rowan','Garruk','Mira','Asha'].slice(0,size);
+ before.campaign.heroFates.Rowan={status:'Active'};
+ before.heroRuntimeStates.Rowan.hp=6;
+ before.campaign.c5Doomtide=doomtide;
+ before.partyQuestItems=items;
+ game.partyHeroes=[...before.partyHeroes];
+ for(const hero of game.partyHeroes)game.heroRuntimeStates[hero]={x:0,y:0,hp:rules.starting(hero).maxHp};
+ Object.assign(game,rules.canonicalResources(before,'Q054').values);
+ const setup=rules.cathedralSetup(before),defs=require('../server/encounter-core-enemies-v1070.js');
+ game.pool=['L185','L181','L180',...(setup.saltCrypt?[]:['L184']),'L182'].map(id=>({id}));
+ if(setup.saltCrypt){
+  game.tiles['0,0'].edges={N:true};
+  game.tiles['0,-1']={id:'L184',terrain:'Ruins',revealed:true,visited:false,enemies:[],edges:{S:true}};
+ }
+ game.tiles['0,0'].enemies=setup.enemyIds.map(id=>{
+  const enemy=clone(defs[id]),bonus=Number(setup.boostedIds.includes(id));
+  return {...enemy,hp:enemy.hp+bonus,max:enemy.max+bonus};
+ });
+ game.campaign.c56Quest=setup.quest;
+ return f;
+}
+
+test('Q054 opens the Cathedral with the authored enemies, Bells, and Doomtide bonus for each party size',()=>{
+ for(const [size,track,roster,health] of [
+  [1,2,['E100','E096','E098'],[28,12,14]],
+  [2,3,['E100','E096','E098'],[28,12,14]],
+  [3,6,['E100','E096','E098','E094'],[28,13,15,14]],
+  [4,7,['E100','E096','E098','E094','E098'],[28,13,15,14,15]],
+  [4,8,['E100','E096','E098','E094','E098'],[28,12,14,13,14]]
+ ]){
+  const {before,state,cmd}=cathedralFixture(size,track);
+  const result=rules.validate(before,state,cmd);
+  assert.equal(result.error,undefined);
+  const {campaign,tiles}=result.state.game;
+  assert.equal(campaign.c5Doomtide,track);
+  assert.deepEqual(tiles['0,0'].enemies.map(enemy=>enemy.enemyId),roster);
+  assert.deepEqual(tiles['0,0'].enemies.map(enemy=>enemy.hp),health);
+  assert.equal(tiles['0,0'].c56Flood,undefined);
+  const ids=size===1?['L183#0','L183#1']:['L183#0','L183#1','L184#0'];
+  assert.deepEqual(Object.keys(campaign.c56Quest.objectives),ids);
+  assert.equal(tiles['0,-1']?.id,size===1?undefined:'L184');
+  for(const id of ids){
+   assert.deepEqual(campaign.c56Quest.objectives[id],{loc:id.split('#')[0],hp:2,max:2,kind:'Choir Bell',label:'Choir Bell'});
+  }
+  assert.deepEqual(campaign.c56Quest.counters,{bellsDestroyed:0});
+ }
+});
+
+test('Q054 applies earned Bellbreaker and Ghost Fleet aids and rejects an altered room opening',()=>{
+ const {before,state,cmd}=cathedralFixture(2,4,[{id:'LT180'},'LT181']);
+ const accepted=rules.validate(before,state,cmd);
+ assert.equal(accepted.error,undefined);
+ const quest=accepted.state.game.campaign.c56Quest;
+ assert.deepEqual(quest.objectives['L183#0'],{loc:'L183',hp:0,max:2,kind:'Choir Bell',label:'Choir Bell',removedByLT180:true});
+ assert.equal(quest.objectives['L184#0'].hp,2);
+ assert.equal(quest.flags.ghostFleetReleased,true);
+ assert.equal(quest.flags.ghostCancelUsed,false);
+ assert.deepEqual(accepted.state.game.partyQuestItems,before.partyQuestItems);
+
+ const alteredBoss=clone(state);alteredBoss.game.tiles['0,0'].enemies[0].hp=14;
+ assert.match(rules.validate(before,alteredBoss,cmd).error,/authored Drowned Cathedral enemies/);
+ const hiddenCrypt=clone(state);hiddenCrypt.game.tiles['0,-1'].revealed=false;
+ assert.match(rules.validate(before,hiddenCrypt,cmd).error,/Salt Crypt revealed/);
+ const missingCave=clone(state);missingCave.game.pool=missingCave.game.pool.filter(tile=>tile.id!=='L180');
+ assert.match(rules.validate(before,missingCave,cmd).error,/Cathedral Location Pool/);
+ const alteredAid=clone(state);alteredAid.game.campaign.c56Quest.flags.ghostCancelUsed=true;
+ assert.match(rules.validate(before,alteredAid,cmd).error,/authored Choir Bells/);
+ const alteredBell=clone(state);alteredBell.game.campaign.c56Quest.objectives['L184#0'].hp=0;
+ assert.match(rules.validate(before,alteredBell,cmd).error,/authored Choir Bells/);
+ const legacy=cathedralFixture(2,2).before;
+ legacy.campaign.c5GhostFleetReleased=true;
+ assert.equal(rules.cathedralSetup(legacy).quest.flags.ghostFleetReleased,true);
+});
+
 test('Exalted opening blessings use canonical faction score, region and exact Quest gates',()=>{
  for(const [quest,faction,score,expected]of [['Q050','beaconOrder',5,'Guarded'],['Q050','beaconOrder',4,null],['Q044','beaconOrder',6,null],['Q068','firstDawn',5,'Inspired'],['Q065','firstDawn',6,null],['Q050','firstDawn',6,null]]){
   const {before,state,cmd}=regionalFixture(quest);before.campaign.factionReputation3342={[faction]:score};state.game.campaign.factionReputation3342=clone(before.campaign.factionReputation3342);state.game.heroRuntimeStates.Rowan.conditions=['Poisoned','Inspired'];

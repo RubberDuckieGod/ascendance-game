@@ -12,10 +12,13 @@ async function isolatedServer(){
  try{await expect.poll(async()=>{if(child.exitCode!==null)throw Error(logs);try{return(await fetch(url+'health')).ok}catch(_){return false}},{timeout:15000}).toBe(true);return {url,dir,close}}
  catch(error){await close();throw error}
 }
+function recordQuestPackets(){
+ window.questPackets=[];const before=mpHandleMessage;mpHandleMessage=function(message){questPackets.push(message);return before.apply(this,arguments)};
+}
 async function open(page){
  page.on('dialog',dialog=>dialog.dismiss());await page.goto(server.url,{waitUntil:'domcontentloaded'});
  await page.waitForFunction(()=>window.ascQuestTransition33626?.ready()&&window.ascPhaseSync33625?.ready()&&window.ascEnemyRuntime1074?.ready());
- await page.evaluate(()=>{window.questPackets=[];const before=mpHandleMessage;mpHandleMessage=function(message){questPackets.push(message);return before.apply(this,arguments)}});
+ await page.evaluate(recordQuestPackets);
 }
 function setup(){
  g.round=10;g.phase='Hero Phase';g.gold=37;g.reputation=4;
@@ -31,15 +34,15 @@ function setup(){
  g.tiles['1,0']={...structuredClone(g.tiles['0,0']),id:'L006',name:'Previous Quest board',searchCount:1,enemies:[{type:'audit-old-enemy',name:'Previous Quest Enemy',hp:6,max:6,attack:0,armor:0,move:0,range:0,conditions:[]}]};
  g.pool=[];render();
 }
-async function room(browser,count=2,{hostHero='Rowan',peerHero='Lyra',extraHeroes=[],prepare=setup,fromDisk=false,orderedJoin=false,restoreRound=10}={}){
+async function room(browser,count=2,{hostHero='Rowan',peerHero='Lyra',extraHeroes=[],prepare=setup,prepareArgs,fromDisk=false,orderedJoin=false,restoreRound=10}={}){
  const contexts=[],pages=[],code=`QUEST${Date.now()}${Math.floor(Math.random()*10000)}`;
  for(let i=0;i<count;i++){const context=await browser.newContext();contexts.push(context);const page=await context.newPage();pages.push(page);await open(page)}
  if(fromDisk){
   const heroes=[hostHero,peerHero,...extraHeroes];
-  const state=await pages[0].evaluate(({source,heroes})=>{
-   init('Q001',heroes);(0,eval)('('+source+')')();
+  const state=await pages[0].evaluate(({source,heroes,args})=>{
+   init('Q001',heroes);(0,eval)('('+source+')')(args);
    const state=serializableGameState();state.adventureStarted32723=true;state.game.adventureStarted32723=true;return state;
-  },{source:prepare.toString(),heroes});
+  },{source:prepare.toString(),heroes,args:prepareArgs});
   fs.writeFileSync(path.join(server.dir,code+'.json'),JSON.stringify({state}));
   const waitForRestore=page=>page.waitForFunction(round=>mpJoinReady&&document.body.dataset.ascAdventureActive==='1'&&ascRoomTurn33618.state()?.round===round,restoreRound);
   for(const [i,page] of pages.entries()){
@@ -51,10 +54,10 @@ async function room(browser,count=2,{hostHero='Rowan',peerHero='Lyra',extraHeroe
   if(!orderedJoin)for(const page of pages)await waitForRestore(page);
   return {pages,contexts,code,heroes:heroes.slice(0,count),close:()=>Promise.allSettled(contexts.map(context=>context.close()))};
  }
- await pages[0].evaluate(({code,prepare,hostHero})=>{
-  const prior=init;window.questOriginalInit33626=prior;init=function(){const out=prior.apply(this,arguments);(0,eval)('('+prepare+')')();return out};
+ await pages[0].evaluate(({code,prepare,hostHero,args})=>{
+  const prior=init;window.questOriginalInit33626=prior;init=function(){const out=prior.apply(this,arguments);(0,eval)('('+prepare+')')(args);return out};
   init('Q001',[hostHero]);lobbySetMultiplayerControls('remote',code,hostHero);mpFreshNewGame32529=true;mpConnect();
- },{code,prepare:prepare.toString(),hostHero});
+ },{code,prepare:prepare.toString(),hostHero,args:prepareArgs});
  await pages[0].waitForFunction(hostHero=>mpJoinReady&&mpSocket?.readyState===WebSocket.OPEN&&ascendancePartyLobby32759().players.some(player=>player.hero===hostHero),hostHero);
  if(count===2){await pages[1].evaluate(({code,peerHero})=>{lobbySetMultiplayerControls('remote',code,peerHero);mpConnect()},{code,peerHero});await pages[1].waitForFunction(peerHero=>mpJoinReady&&ascendancePartyLobby32759().players.some(player=>player.hero===peerHero),peerHero)}
  for(const page of pages)await page.evaluate(()=>mpSend('LOBBY_READY',{ready:true}));
@@ -904,6 +907,295 @@ for(const extraHeroes of [['Mira'],['Mira','Aldric']])test(`Quest transition: Q0
   const next=await canonical(host);
   expect(next.campaign.c56Quest.counters.hold).toBe(3);
   expect(Object.values(next.tiles).flatMap(tile=>tile.enemies||[]).filter(enemy=>enemy.hp>0).map(enemy=>enemy.roomEnemyId3301).sort()).toEqual(ids);
+ }finally{await connected.close()}
+});
+
+function prepareCathedralOpening(){
+ const party=[...g.partyHeroes],solo=party.length===1;
+ init('Q052',party);
+ const watch={event:'WE018',quest:'Q052',day:1,outcome:'Completed'};
+ const harbor={event:'WE017',quest:'Q051',day:2,outcome:'Completed'};
+ Object.assign(g.campaign,{instanceId32537:'cathedral-opening-native',masterworksDowntime1061:true,
+  masterworksDowntimeAuthority1061:'cathedral-opening-native',currentQuest:'Q052',activeEvent:'WE018',day:2,downtime:true,
+  questStatus:{Q049:'Completed',Q051:solo?'Completed':'Failed',Q052:'Completed',Q053:'Available',Q054:'Available'},
+  lastQuestOutcome:watch,history:solo?[harbor,watch]:[watch],afterQuestExplore32920:{active:false,quest:'Q052'},
+  afterQuestExploreDismissed32920:{Q052:true},c5Doomtide:2,c5BreakwaterHolds:true});
+ g.partyQuestItems=solo?['LT180']:[];
+ g.tiles['0,0'].enemies=[];
+ g.round=10;g.phase='Hero Phase';
+}
+
+function inspectCathedral(game=g){
+ const c=game.campaign,quest=c.c56Quest;
+ return {quest:c.currentQuest,round:game.round,phase:game.phase,location:game.tiles['0,0']?.id,
+  doomtide:c.c5Doomtide,status:c.questStatus.Q054,resolved:quest?.resolved,items:game.partyQuestItems,
+  pool:(game.pool||[]).map(tile=>tile.id).sort(),
+  bells:Object.entries(quest?.objectives||{}).sort(([left],[right])=>left.localeCompare(right))
+   .map(([id,bell])=>({id,location:bell.loc,hp:bell.hp,max:bell.max,removedByKey:bell.removedByLT180===true})),
+  enemies:Object.values(game.tiles).flatMap(tile=>(tile.enemies||[]).filter(enemy=>enemy.hp>0)
+   .map(enemy=>({id:enemy.enemyId||enemy.workbookId,hp:enemy.hp,location:tile.id}))).sort((left,right)=>left.id.localeCompare(right.id)),
+  history:(c.history||[]).filter(row=>row.quest==='Q054'),awards:Object.values(c.questRewardReceipts33622||{}).filter(row=>row.quest==='Q054'),
+  gold:game.gold,xp:Object.fromEntries(game.partyHeroes.map(hero=>[hero,game.xp[hero]]))};
+}
+
+const cathedralBell=(id,hp=2,removedByKey=false)=>({id,location:id.split('#')[0],hp,max:2,removedByKey});
+const cathedralEnemy=(id,hp)=>({id,hp,location:'L183'});
+const CATHEDRAL_ENEMIES=[cathedralEnemy('E096',12),cathedralEnemy('E098',14),cathedralEnemy('E100',28)];
+const CATHEDRAL_OPENING={quest:'Q054',round:1,phase:'Hero Phase',location:'L183',doomtide:2,status:'Available',resolved:false,
+ pool:['L180','L181','L182','L184','L185'],history:[],awards:[]};
+
+async function beginCathedral(page){
+ await page.locator('#questTransition').getByRole('button',{name:/^Begin Q054/}).click();
+ await page.locator('#questNarrativeBegin3341').click();
+}
+
+const cathedralBellButton=(page,id)=>page.locator(`#questObjectiveStatus button[data-q054-bell="${id}"]`);
+
+async function rejoinCathedral(page,code){
+ await page.reload({waitUntil:'domcontentloaded'});
+ await page.waitForFunction(()=>window.ascQuestTransition33626?.ready());
+ await page.evaluate(recordQuestPackets);
+ await page.evaluate(code=>{lobbySetMultiplayerControls('remote',code,'Lyra');mpConnect()},code);
+ await page.waitForFunction(()=>mpJoinReady&&document.body.dataset.ascAdventureActive==='1'&&g.campaign.currentQuest==='Q054');
+}
+
+test('Quest transition: Q054 solo opens the Cathedral with an earned Bellbreaker Key and restores it from a save',async({page})=>{
+ await open(page);
+ await page.evaluate(source=>{init('Q001',['Rowan']);(0,eval)('('+source+')')();lobbyClose();render()},prepareCathedralOpening.toString());
+ const expected={...CATHEDRAL_OPENING,items:['LT180'],bells:[cathedralBell('L183#0',0,true),cathedralBell('L183#1')],enemies:CATHEDRAL_ENEMIES};
+ await beginCathedral(page);
+ await expect.poll(()=>page.evaluate(inspectCathedral)).toMatchObject(expected);
+ await expect(cathedralBellButton(page,'L183#0')).toHaveCount(0);
+ await expect(cathedralBellButton(page,'L183#1')).toHaveText(/1 Action.*2\/2 HP/);
+ const saved=await page.evaluate(()=>buildSaveFile('Cathedral Below — Q054'));
+ await page.reload({waitUntil:'domcontentloaded'});
+ await page.waitForFunction(()=>window.ascQuestTransition33626?.ready());
+ await page.evaluate(payload=>{lobbyClose();applyLoadedSave(payload)},saved);
+ await expect.poll(()=>page.evaluate(inspectCathedral)).toMatchObject(expected);
+});
+
+test('Quest transition: Q054 opens scaled enemies and keeps the connected Salt Crypt Bell after a room rejoin',async({browser})=>{
+ const connected=await room(browser,3,{fromDisk:true,orderedJoin:true,extraHeroes:['Mira'],prepare:prepareCathedralOpening});
+ const [host,peer]=connected.pages;
+ try{
+  const previous=await canonical(host);
+  expect(previous.campaign).toMatchObject({currentQuest:'Q052',questStatus:{Q052:'Completed'},c5BreakwaterHolds:true});
+  await beginCathedral(host);
+  await host.waitForFunction(()=>ascQuestTransition33626.result(),null,{timeout:15000});
+  const result=await host.evaluate(()=>ascQuestTransition33626.result());
+  expect(result.accepted,result.reason).toBe(true);
+  const expected={...CATHEDRAL_OPENING,items:[],pool:['L180','L181','L182','L185'],
+   bells:[cathedralBell('L183#0'),cathedralBell('L183#1'),cathedralBell('L184#0')],
+   enemies:[cathedralEnemy('E094',13),...CATHEDRAL_ENEMIES]};
+  for(const observer of connected.pages)await expect.poll(()=>observer.evaluate(inspectCathedral)).toMatchObject(expected);
+  await expect(cathedralBellButton(host,'L184#0')).toHaveCount(0);
+  const saltCrypt=page=>page.evaluate(()=>({id:g.tiles['0,-1']?.id,revealed:g.tiles['0,-1']?.revealed!==false,
+   connected:neighbors(0,0).some(({x,y})=>x===0&&y===-1)}));
+  expect(await saltCrypt(host)).toEqual({id:'L184',revealed:true,connected:true});
+  const persisted=await canonical(host),ids=persisted.tiles['0,0'].enemies.map(enemy=>enemy.roomEnemyId3301).sort();
+  expect(ids.every(Boolean)).toBe(true);
+  expect(new Set(ids).size).toBe(expected.enemies.length);
+  await rejoinCathedral(peer,connected.code);
+  await expect.poll(()=>peer.evaluate(inspectCathedral)).toMatchObject(expected);
+  expect(await saltCrypt(peer)).toEqual({id:'L184',revealed:true,connected:true});
+  expect(await peer.evaluate(()=>g.tiles['0,0'].enemies.map(enemy=>enemy.roomEnemyId3301).sort())).toEqual(ids);
+ }finally{await connected.close()}
+});
+
+function prepareCathedralCombat({bossHp=1,bellHp=0,cryptBellHp=0,ghostFleet=false,round=3,legacyCrypt=false}={}){
+ const party=[...g.partyHeroes];
+ init('Q054',party);
+ const watch={event:'WE018',quest:'Q052',day:1,outcome:'Completed'};
+ const fleet={event:'WE018',quest:'Q053',day:2,outcome:'Completed'};
+ Object.assign(g.campaign,{instanceId32537:'cathedral-combat-native',masterworksDowntime1061:true,
+  masterworksDowntimeAuthority1061:'cathedral-combat-native',currentQuest:'Q054',activeEvent:'WE018',day:ghostFleet?3:2,downtime:false,
+  questStatus:{Q049:'Completed',Q051:'Failed',Q052:'Completed',Q053:ghostFleet?'Completed':'Available',Q054:'Available'},
+  lastQuestOutcome:ghostFleet?fleet:watch,history:ghostFleet?[watch,fleet]:[watch],afterQuestExplore32920:{active:false,quest:'Q052'},
+  afterQuestExploreDismissed32920:{Q052:true},c5Doomtide:5,c5BreakwaterHolds:true});
+ const first=ghostFleet?bellHp:0,second=ghostFleet?2:bellHp;
+ const bell=(loc,hp)=>({loc,hp,max:2,kind:'Choir Bell',label:'Choir Bell'});
+ const objectives={'L183#0':bell('L183',first),'L183#1':bell('L183',second)};
+ const revealed={L183:true};
+ if(party.length>1){
+  const crypt=g.tiles['0,-1']||g.pool.find(tile=>tile.id==='L184');
+  g.pool=g.pool.filter(tile=>tile.id!=='L184');
+  g.tiles['0,-1']={...crypt,revealed:true,enemies:[],searchCount:0};
+  revealed.L184=true;
+  objectives['L184#0']=bell('L184',cryptBellHp);
+  if(legacyCrypt){
+   delete g.tiles['0,-1'];
+   delete revealed.L184;
+   g.pool.splice(1,0,{...crypt,revealed:false,visited:false});
+  }
+ }
+ g.campaign.c56Quest={id:'Q054',resolved:false,counters:{},flags:{optional:{},revealed,transformed:false},objectives};
+ if(ghostFleet)g.campaign.c5GhostFleetReleased=true;
+ g.partyQuestItems=ghostFleet?['LT181']:[];
+ g.tiles['0,0'].enemies=[{...encounterEnemy320('E100'),enemyId:'E100',hp:bossHp}];
+ for(const hero of party){g.xp[hero]=6500;g.levels[hero]=11;}
+ g.equipmentDecks.Epic=['EQ057','EQ066'];
+ g.gold=37;g.round=round;g.phase='Hero Phase';
+}
+
+function inspectCathedralBattle(game=g){
+ const rowan=ascStatusRules33627.body(game,'Rowan'),lyra=ascStatusRules33627.body(game,'Lyra');
+ return {boss:game.tiles['0,0'].enemies.find(enemy=>enemy.enemyId==='E100')?.hp,
+  bell:game.campaign.c56Quest.objectives['L183#1'].hp,turnHero:game.roomAuthority3300?.turnHero,
+  actions:game.roomAuthority3300?.actions.Rowan,health:{Rowan:rowan.hp,Lyra:lyra.hp},
+  hand:rowan.hand.map(card=>card.uid),discard:rowan.discard.map(card=>card.uid)};
+}
+
+function cathedralPromptOption(dialog,label){
+ return dialog.message().split('\n').map(line=>line.match(/^\s*(\d+)\.\s+(.*)$/))
+  .find(choice=>choice&&label.test(choice[2]))?.[1];
+}
+
+test('Quest transition: Q054 restores a legacy Salt Crypt and lets the party reach its standing Bell for one Action',async({browser})=>{
+ const connected=await room(browser,2,{fromDisk:true,orderedJoin:true,restoreRound:3,prepare:prepareCathedralCombat,
+  prepareArgs:{bossHp:14,cryptBellHp:1,legacyCrypt:true}});
+ const [host,peer]=connected.pages;
+ try{
+  await claimBreakwaterTurn(host,'Rowan');
+  const before=await canonical(host);
+  expect(before.roomAuthority3300.actions.Rowan).toBe(3);
+  expect(before.tiles['0,0'].enemies.map(enemy=>[enemy.enemyId,enemy.hp])).toEqual([['E100',14]]);
+  expect(before.tiles['0,-1']).toMatchObject({id:'L184',revealed:true,visited:false});
+  expect(before.pool.some(tile=>tile.id==='L184')).toBe(false);
+  expect(before.campaign.c56Quest.flags.revealed.L184).toBe(true);
+  expect(before.campaign.c56Quest.objectives['L184#0'].hp).toBe(1);
+  await host.locator('#board .tile[data-key="0,-1"]').click();
+  await expect.poll(async()=>{
+   const state=await canonical(host);
+   return host.evaluate(game=>{
+    const position=ascStatusRules33627.position(game,'Rowan');
+    return {x:position.x,y:position.y,actions:game.roomAuthority3300.actions.Rowan,
+     bell:game.campaign.c56Quest.objectives['L184#0'].hp,boss:game.tiles['0,0'].enemies[0]?.hp};
+   },state);
+  }).toEqual({x:0,y:-1,actions:2,bell:1,boss:14});
+  await expect.poll(()=>peer.evaluate(()=>({x:heroPos('Rowan').x,y:heroPos('Rowan').y}))).toEqual({x:0,y:-1});
+ }finally{await connected.close()}
+});
+
+async function cathedralTrace(page){
+ return page.evaluate(()=>({log:g.adventureLog.slice(0,10),packets:questPackets
+  .filter(({type})=>/REJECTED|MECHANICS_COMMAND_ACK|ENEMY_CHOICE/.test(type)).slice(-16)
+  .map(({type,data})=>({type,reason:data?.reason,hero:data?.hero,ability:data?.ability,result:data?.result}))}));
+}
+
+test('Quest transition: Q054 holds E100 at 14 and resolves each owner’s choice on the paid last-Action Bell',async({browser})=>{
+ const connected=await room(browser,2,{fromDisk:true,orderedJoin:true,restoreRound:3,prepare:prepareCathedralCombat,
+  prepareArgs:{bossHp:15,bellHp:1,cryptBellHp:2}});
+ const [host,peer]=connected.pages;
+ try{
+  await claimBreakwaterTurn(host,'Rowan');
+  const battle=async()=>host.evaluate(inspectCathedralBattle,await canonical(host));
+  expect(await battle()).toMatchObject({boss:15,bell:1,turnHero:'Rowan',actions:3});
+  for(const actions of [2,1]){
+   await host.locator('#attack').click();
+   await expect.poll(battle).toMatchObject({boss:14,bell:1,turnHero:'Rowan',actions});
+  }
+  const before=await battle(),selected=before.hand[0];
+  expect(selected).toBeTruthy();
+  expect((await canonical(host)).lyraHand.length).toBeGreaterThan(0);
+  const bell=cathedralBellButton(host,'L183#1');
+  await expect(bell).toBeEnabled();
+  await expect(bell).toHaveText(/1 Action.*1\/2 HP/);
+  const hostPrompts=[];
+  host.removeAllListeners('dialog');
+  host.on('dialog',dialog=>{
+   const message=dialog.message();
+   hostPrompts.push(message);
+   if(/^Choose a card to discard/i.test(message))return dialog.accept('1');
+   const option=cathedralPromptOption(dialog,/discard/i);
+   return option?dialog.accept(option):dialog.dismiss();
+  });
+  peer.removeAllListeners('dialog');
+  const nextChoice=peer.waitForEvent('dialog',{predicate:dialog=>dialog.type()==='prompt'&&/choir bell|backlash/i.test(dialog.message()),timeout:15000});
+  await bell.click();
+  const choice=await nextChoice.catch(async error=>{
+   throw new Error(JSON.stringify({trace:await cathedralTrace(host),battle:await battle(),hostPrompts}),{cause:error});
+  });
+  try{
+   expect(choice.message()).toMatch(/Lyra/);
+   const pending=await battle();
+   expect(pending).toMatchObject({boss:14,bell:0,turnHero:'Rowan',actions:0});
+   expect(pending.health.Lyra).toBe(before.health.Lyra);
+   const damage=cathedralPromptOption(choice,/damage/i);
+   expect(damage).toBeTruthy();
+   await choice.accept(damage);
+  }finally{await choice.dismiss().catch(()=>{});}
+  await expect.poll(battle).toMatchObject({boss:14,bell:0,turnHero:null,actions:0,health:{Rowan:before.health.Rowan,Lyra:before.health.Lyra-1},
+   hand:before.hand.slice(1),discard:[...before.discard,selected]});
+  expect(hostPrompts.some(message=>/Rowan/.test(message)&&/choir bell|backlash/i.test(message))).toBe(true);
+  await expect(bell).toHaveCount(0);
+  const settled=await canonical(host);
+  expect(settled.campaign.questStatus.Q054).toBe('Available');
+  await rejoinCathedral(peer,connected.code);
+  await expect.poll(()=>peer.evaluate(inspectCathedralBattle)).toEqual(await host.evaluate(inspectCathedralBattle,settled));
+ }finally{await connected.close()}
+});
+
+test('Quest transition: Q054 Ghost Fleet aid cancels the first odd Bell reinforcement and persists in a solo save',async({page})=>{
+ await open(page);
+ await page.evaluate(source=>{
+  init('Q001',['Rowan']);(0,eval)('('+source+')')({bossHp:14,bellHp:2,ghostFleet:true});
+  lobbyClose();g.activeHero='Rowan';runtimeHeroState('Rowan').actions=3;render();
+ },prepareCathedralCombat.toString());
+ const bell=cathedralBellButton(page,'L183#0');
+ const measure=()=>page.evaluate(()=>{
+  const c=g.campaign,quest=c.c56Quest;
+  return {actions:heroActionCount('Rowan'),bells:Object.values(quest.objectives).map(row=>row.hp),
+   cancelled:quest.flags.ghostCancelUsed===true,enemies:g.tiles['0,0'].enemies.map(enemy=>enemy.enemyId),
+   status:c.questStatus.Q054,items:g.partyQuestItems};
+ });
+ await expect(bell).toBeEnabled();
+ await bell.click();
+ await expect.poll(measure).toEqual({actions:2,bells:[1,2],cancelled:false,enemies:['E100'],status:'Available',items:['LT181']});
+ await bell.click();
+ const cancelled={actions:1,bells:[0,2],cancelled:true,enemies:['E100'],status:'Available',items:['LT181']};
+ await expect.poll(measure).toEqual(cancelled);
+ await expect(bell).toHaveCount(0);
+ const saved=await page.evaluate(()=>buildSaveFile('Cathedral Below — after Ghost Fleet aid'));
+ await page.reload({waitUntil:'domcontentloaded'});
+ await page.waitForFunction(()=>window.ascQuestTransition33626?.ready());
+ await page.evaluate(payload=>{lobbyClose();applyLoadedSave(payload)},saved);
+ await expect.poll(measure).toEqual(cancelled);
+});
+
+test('Quest transition: Q054 real room boss defeat silences the Choir and commits one finite Epic reward after rejoin',async({browser})=>{
+ const connected=await room(browser,2,{fromDisk:true,orderedJoin:true,restoreRound:3,prepare:prepareCathedralCombat});
+ const [host,peer]=connected.pages;
+ try{
+  await claimBreakwaterTurn(host,'Rowan');
+  const before=await canonical(host);
+  expect(await host.evaluate(inspectCathedral,before)).toMatchObject({round:3,status:'Available',doomtide:5,gold:37,
+   bells:[cathedralBell('L183#0',0),cathedralBell('L183#1',0),cathedralBell('L184#0',0)],enemies:[cathedralEnemy('E100',1)],
+   history:[],awards:[],xp:{Rowan:6500,Lyra:6500}});
+  expect(before.equipmentDecks.Epic).toEqual(['EQ057','EQ066']);
+  await host.locator('#attack').click();
+  await host.waitForFunction(()=>g.campaign.questStatus.Q054==='Completed',null,{timeout:15000});
+  await expect.poll(async()=>Object.values((await canonical(host)).campaign.questRewardReceipts33622||{})
+   .filter(receipt=>receipt.quest==='Q054').length,{timeout:10000}).toBe(1).catch(async error=>{
+   throw new Error(JSON.stringify(await cathedralTrace(host)),{cause:error});
+  });
+  const completed=await canonical(host),projected=await host.evaluate(inspectCathedral,completed);
+  expect(projected).toMatchObject({status:'Completed',resolved:true,doomtide:4,gold:287,xp:{Rowan:6800,Lyra:6800},enemies:[],
+   history:[{quest:'Q054',event:'WE018',outcome:'Completed',day:2}],awards:[{quest:'Q054',event:'WE018',day:2}]});
+  const proof={bellHealth:{'L183#0':0,'L183#1':0,'L184#0':0},removedBellId:null,round4:null,reductionEligible:true,
+   defeatedBoss:{uid:before.tiles['0,0'].enemies[0].roomEnemyId3301,tileKey:'0,0',locationId:'L183',round:3,hp:0}};
+  expect(completed.campaign.lastQuestOutcome.q054Cathedral).toMatchObject(proof);
+  expect(projected.awards[0].q054Cathedral).toMatchObject(proof);
+  expect(completed.campaign.c5DrownedChoirSilenced).toBe(true);
+  expect(completed.equipmentDecks.Epic).toEqual(['EQ066']);
+  expect(completed.inventory.Rowan.filter(item=>item.id==='EQ057')).toEqual([{key:'equipment:EQ057',kind:'equipment',id:'EQ057',qty:1}]);
+  expect(completed.inventory.Lyra.some(item=>item.id==='EQ057')).toBe(false);
+  const saved=JSON.parse(fs.readFileSync(path.join(server.dir,`${connected.code}.json`),'utf8')).state.game;
+  expect(await host.evaluate(inspectCathedral,saved)).toEqual(projected);
+  await rejoinCathedral(peer,connected.code);
+  await expect.poll(()=>peer.evaluate(inspectCathedral)).toEqual(projected);
+  const reopened=await canonical(peer);
+  expect(reopened.equipmentDecks.Epic).toEqual(['EQ066']);
+  expect(reopened.inventory.Rowan.filter(item=>item.id==='EQ057')).toEqual(completed.inventory.Rowan.filter(item=>item.id==='EQ057'));
  }finally{await connected.close()}
 });
 
