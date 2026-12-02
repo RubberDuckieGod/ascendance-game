@@ -9545,7 +9545,10 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
  function apply(data,reason='server'){
    if(!data?.heroes||!g)return false;const incoming=Number(data.seq||0);if(incoming<heroSeq){diag('HERO_STATE_OLD_IGNORED_3303',{incoming,current:heroSeq,reason});return false}heroSeq=Math.max(heroSeq,incoming);
    try{for(const [h,s] of Object.entries(data.heroes||{})){const st=state(h);if(!st)continue;st.hp=Math.max(0,Number(s.hp||0));st.x=Math.trunc(Number(s.x)||0);st.y=Math.trunc(Number(s.y)||0);st.conditions=clone(Array.isArray(s.conditions)?s.conditions:[]);const root=h==='Aldric'?g:st;for(const k of FLAG_KEYS)if(Object.prototype.hasOwnProperty.call(s.flags||{},k))root[k]=k==='travelersCharmRound'?Number(s.flags[k]):!!s.flags[k]}
-     if(Object.hasOwn(data,'searchShortcut1061'))g.searchShortcut1061=clone(data.searchShortcut1061||{});
+     if(Object.hasOwn(data,'searchShortcut1061')){
+       if(data.searchShortcut1061===null)delete g.searchShortcut1061;
+       else g.searchShortcut1061=clone(data.searchShortcut1061);
+     }
      capture(reason);diag('HERO_STATE_APPLIED_3303',{reason,seq:heroSeq,round:data.round,heroes:Object.keys(data.heroes||{})});try{render()}catch(_){}return true
    }catch(e){diag('HERO_STATE_ERROR_3303',{error:String(e?.stack||e)});return false}
  }
@@ -9805,7 +9808,10 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
    try{
      g.pool=clone(data.pool||[]);g.searchDeck=clone(data.searchDeck||[]);g.encDeck=clone(data.encDeck||[]);g.encDiscard=clone(data.encDiscard||[]);g.tiles=g.tiles||{};
      if(Array.isArray(data.explorationDiscard3304))g.explorationDiscard3304=clone(data.explorationDiscard3304);
-     if(Object.hasOwn(data,'searchShortcut1061'))g.searchShortcut1061=clone(data.searchShortcut1061||{});
+     if(Object.hasOwn(data,'searchShortcut1061')){
+       if(data.searchShortcut1061===null)delete g.searchShortcut1061;
+       else g.searchShortcut1061=clone(data.searchShortcut1061);
+     }
      const authoritative=data.tiles||{};for(const k of Object.keys(g.tiles))if(!Object.prototype.hasOwnProperty.call(authoritative,k))delete g.tiles[k];
      for(const [k,src] of Object.entries(authoritative)){if(!g.tiles[k]){g.tiles[k]=clone(src);g.tiles[k].enemies=[]}else tileCoreApply(g.tiles[k],src)}
      scoutKitRoomScope1061=mpRoom;

@@ -10,7 +10,7 @@ async function open(page){
 }
 async function openWithLevelInstallRetries(page,consumer,{lateEnemyRuntime=false}={}){
  if(lateEnemyRuntime){
-  await page.route('**/enemy-runtime-v1074.js*',route=>route.fulfill({contentType:'application/javascript',body:''}),{times:1});
+  await page.route('**/enemy-runtime-v1074.js?v=1074',route=>route.fulfill({contentType:'application/javascript',headers:{'Cache-Control':'no-store'},body:''}),{times:1});
  }
  await page.addInitScript(consumer=>{
   const schedule=window.setTimeout.bind(window),retries=[];
@@ -38,7 +38,7 @@ async function openWithLevelInstallRetries(page,consumer,{lateEnemyRuntime=false
  expect(await page.evaluate(()=>window.runLevelRetriesForAudit())).toBeGreaterThan(0);
  if(lateEnemyRuntime){
   expect(await page.evaluate(()=>!!window.ascEnemyRuntime1074)).toBe(false);
-  await page.addScriptTag({url:'/enemy-runtime-v1074.js?v=1074'});
+  await page.addScriptTag({url:'/enemy-runtime-v1074.js?v=1074&late-audit=1'});
   await page.waitForFunction(()=>window.ascEnemyRuntime1074?.ready());
  }
 }
