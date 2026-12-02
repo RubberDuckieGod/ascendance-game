@@ -503,6 +503,115 @@ test('Q054 adopts an authenticated phase defeat once across a day-limit rollover
  assert.deepEqual(after,copy);
 });
 
+function maelstrom(heroes=['Aldric','Lyra'],{storm=5,revealStorm=Math.min(storm,3),liveGuard=false}={}){
+ const g=game('Q055',heroes);
+ g.hero={x:2,y:1};
+ g.tiles={
+  '0,0':{id:'L179',enemies:[]},'0,1':{id:'L180',enemies:[]},
+  '1,0':{id:'L185',enemies:[]},'1,1':{id:'L186',enemies:[]},'2,1':{id:'L189',enemies:[]},
+ };
+ if(liveGuard)g.tiles['2,1'].enemies.push({enemyId:'E104',hp:1,enemyUid1074:'herald',roomEnemyId3301:'room-herald'});
+ Object.assign(g.campaign,{activeEvent:'WE019',c5Doomtide:4,c56Quest:{id:'Q055',resolved:false,counters:{storm},flags:{
+  q055RevealStorm:revealStorm,q055Guards:['herald','corsair'],q055DefeatedGuards:liveGuard?['corsair']:['corsair','herald'],
+ }}});
+ return g;
+}
+function completedMaelstrom(before,proof=rewards.q055VictoryEvidence(before)){
+ const after=completed(before),c=after.campaign;
+ c.c56Quest.resolved=true;
+ c.c5MaelstromRouteCharted=true;
+ c.lastQuestOutcome.q055Maelstrom=structuredClone(proof);
+ if(proof?.reductionEligible)c.c5Doomtide=Math.max(0,c.c5Doomtide-1);
+ return after;
+}
+
+test('Q055 clears its real endpoint and pays once with exact party scaling, reputation and Storm-zero reduction',()=>{
+ for(const [heroes,gold] of [[['Aldric'],190],[['Aldric','Lyra'],250],
+  [['Aldric','Lyra','Rowan'],315],[['Aldric','Lyra','Rowan','Seraphine'],375]]){
+  const g=maelstrom(heroes,{storm:0}),p=completedMaelstrom(g);
+  const result=rewards.awardTransition(g,p,{actor:'Aldric',turnHero:'Aldric'});
+  assert.equal(result.changed,true);
+  assert.equal(g.gold,gold);
+  assert.deepEqual(g.xp,Object.fromEntries(heroes.map(hero=>[hero,300])));
+  assert.deepEqual(result.receipt.factionReputation,{tidewardens:1});
+  assert.equal(g.campaign.factionReputation3342.tidewardens,1);
+  assert.deepEqual(result.receipt.equipment,[]);
+  assert.deepEqual(result.receipt.q055Maelstrom,{tileKey:'2,1',hero:'Aldric',storm:0,revealStorm:0,
+   guards:['herald','corsair'],reductionEligible:true});
+  assert.equal(p.campaign.c5Doomtide,3);
+  rewards.preserve(g,p);
+  const restored=JSON.parse(JSON.stringify(p)),snapshot=structuredClone(restored);
+  assert.deepEqual(rewards.awardTransition(restored,p),{duplicate:true,receipt:result.receipt});
+  assert.deepEqual(restored,snapshot);
+  const stale=maelstrom(heroes);
+  rewards.preserve(restored,stale);
+  assert.equal(stale.campaign.c5MaelstromRouteCharted,true);
+  assert.equal(stale.campaign.questStatus.Q055,'Completed');
+ }
+});
+
+test('Q055 can clear a timely revealed Chainworks at Storm 8 without the fast bonus',()=>{
+ const before=maelstrom(undefined,{storm:8,revealStorm:7}),after=completedMaelstrom(before);
+ before.campaign.factionReputation3342={tidewardens:6};
+ const reward=rewards.awardTransition(before,after);
+ assert.equal(reward.changed,true);
+ assert.equal(reward.receipt.q055Maelstrom.reductionEligible,false);
+ assert.equal(before.campaign.factionReputation3342.tidewardens,6);
+ assert.equal(after.campaign.c5Doomtide,4);
+});
+
+test('Q055 forbids completion by inventing a Reveal, a Hero, a guard defeat, or a Doomtide reduction',()=>{
+ const g=maelstrom(),candidate=completedMaelstrom(g);
+ for(const invalid of [
+  before=>{before.hero={x:1,y:1}},
+  before=>{before.hp=0},
+  before=>{before.tiles['2,1'].revealed=false},
+  before=>{delete before.tiles['0,1']},
+  before=>{before.campaign.c56Quest.counters.storm=8;before.campaign.c56Quest.flags.q055RevealStorm=8},
+  before=>{before.campaign.c56Quest.flags.q055DefeatedGuards=['corsair']},
+  before=>{before.tiles['1,1'].enemies=[{enemyId:'E104',hp:1,enemyUid1074:'herald',roomEnemyId3301:'room-herald'}]},
+  before=>{before.tiles['2,1'].enemies=[{enemyId:'E101',hp:1,roomEnemyId3301:'other'}]},
+  (before,p)=>{p.campaign.lastQuestOutcome.q055Maelstrom.hero='Lyra'},
+  (before,p)=>{p.campaign.c5Doomtide=4},
+  (before,p)=>{p.campaign.c5MaelstromRouteCharted=false},
+ ]){
+  const before=structuredClone(g),p=structuredClone(candidate);
+  invalid(before,p);
+  const original=structuredClone(before);
+  assert.match(rewards.awardTransition(before,p).error,/Leviathan Chainworks/);
+  assert.deepEqual(before,original);
+ }
+});
+
+test('Q055 authenticates phase clear proof and does not pay the worker reward a second time after event advance',()=>{
+ const before=maelstrom(undefined,{storm:5,liveGuard:true});
+ before.campaign.day=6;
+ const clear=structuredClone(before);
+ clear.campaign.c56Quest.counters.storm=6;
+ clear.campaign.c56Quest.flags.q055DefeatedGuards.push('herald');
+ clear.tiles['2,1'].enemies=[];
+ const after=completedMaelstrom(clear);
+ Object.assign(after.campaign,{day:1,currentQuest:'Q058',activeEvent:'WE020',c56Quest:{id:'Q058'},factionReputation3342:{tidewardens:1}});
+ after.gold=250;
+ after.xp={Aldric:300,Lyra:300};
+ const forged=structuredClone(after);
+ forged.campaign.lastQuestOutcome.q055Maelstrom.storm=4;
+ assert.match(rewards.adoptPhaseResult(before,forged,{actor:'Lyra'}).error,/Leviathan Chainworks/);
+ assert.match(rewards.awardTransition(before,after,{actor:'Lyra'}).error,/Leviathan Chainworks/);
+ const result=rewards.adoptPhaseResult(before,after,{actor:'Lyra'});
+ assert.equal(result.adopted,true);
+ assert.equal(result.receipt.event,'WE019');
+ assert.equal(result.receipt.day,6);
+ assert.equal(result.receipt.q055Maelstrom.storm,6);
+ assert.equal(result.receipt.q055Maelstrom.reductionEligible,false);
+ assert.deepEqual(after.xp,{Aldric:300,Lyra:300});
+ assert.equal(after.gold,250);
+ assert.equal(after.campaign.factionReputation3342.tidewardens,1);
+ const copy=structuredClone(after);
+ assert.deepEqual(rewards.adoptPhaseResult(after,copy,{actor:'Lyra'}),{duplicate:true,receipt:result.receipt});
+ assert.deepEqual(after,copy);
+});
+
 test('Canonical phase rewards use the post-resolution survivors for XP and Equipment recipients',()=>{
  const before=game(),resolved=completed(before);resolved.hp=0;
  const result=rewards.awardTransition(before,resolved,{phaseResult:true,survivorGame:resolved});
