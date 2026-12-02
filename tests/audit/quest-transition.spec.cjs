@@ -1199,6 +1199,338 @@ test('Quest transition: Q054 real room boss defeat silences the Choir and commit
  }finally{await connected.close()}
 });
 
+function prepareMaelstromOpening(){
+ const party=[...g.partyHeroes];
+ init('Q054',party);
+ const watch={event:'WE018',quest:'Q052',day:1,outcome:'Completed'};
+ const cathedral={event:'WE018',quest:'Q054',day:2,outcome:'Completed'};
+ Object.assign(g.campaign,{instanceId32537:'maelstrom-opening-native',masterworksDowntime1061:true,
+  masterworksDowntimeAuthority1061:'maelstrom-opening-native',currentQuest:'Q054',activeEvent:'WE018',day:3,downtime:true,
+  questStatus:{Q052:'Completed',Q053:'Available',Q054:'Completed'},lastQuestOutcome:cathedral,history:[watch,cathedral],
+  afterQuestExplore32920:{active:false,quest:'Q054'},afterQuestExploreDismissed32920:{Q054:true},
+  c5Doomtide:2,c5BreakwaterHolds:true,c5DrownedChoirSilenced:true});
+ Object.assign(g.campaign.c56Quest,{resolved:true});
+ for(const bell of Object.values(g.campaign.c56Quest.objectives))bell.hp=0;
+ for(const tile of Object.values(g.tiles))tile.enemies=[];
+ for(const hero of party){g.xp[hero]=6500;g.levels[hero]=11;}
+ g.gold=37;g.round=10;g.phase='Hero Phase';
+}
+
+function inspectMaelstrom(game=g){
+ const c=game.campaign,state=c.c56Quest;
+ return {event:c.activeEvent,quest:c.currentQuest,status:c.questStatus.Q055,downtime:c.downtime,day:c.day,doomtide:c.c5Doomtide,
+  round:game.round,phase:game.phase,storm:state?.counters?.storm,resolved:state?.resolved,
+  locations:Object.values(game.tiles).map(tile=>tile.id).sort(),pool:(game.pool||[]).map(tile=>tile.id).sort(),
+  reserved:state?.flags?.gated?.L189?.id??null,release:state?.flags?.q055ChainworksReleased33627??null,
+  enemies:Object.values(game.tiles).flatMap(tile=>(tile.enemies||[]).filter(enemy=>enemy.hp>0)
+   .map(enemy=>({id:enemy.enemyId||enemy.workbookId,hp:enemy.hp,location:tile.id}))).sort((left,right)=>left.id.localeCompare(right.id)),
+  history:(c.history||[]).filter(row=>row.quest==='Q055'),awards:Object.values(c.questRewardReceipts33622||{}).filter(row=>row.quest==='Q055'),
+  gold:game.gold,xp:Object.fromEntries(game.partyHeroes.map(hero=>[hero,game.xp[hero]]))};
+}
+
+const MAELSTROM_OPENING={event:'WE019',quest:'Q055',status:'Available',downtime:false,day:1,doomtide:2,round:1,phase:'Hero Phase',
+ storm:0,resolved:false,locations:['L179'],pool:['L180','L185','L186','L187'],reserved:'L189',release:null,enemies:[],history:[],awards:[],gold:37};
+
+async function advanceToMaelstrom(page){
+ await page.locator('#questTransition').getByRole('button',{name:'Advance to WE019',exact:true}).click();
+ await page.waitForFunction(()=>g.campaign.activeEvent==='WE019'&&g.campaign.currentQuest==='Q055'&&g.campaign.downtime);
+}
+
+async function beginMaelstrom(page){
+ await page.locator('#questTransition').getByRole('button',{name:/^Begin Q055/}).click();
+ await page.locator('#questNarrativeBegin3341').click();
+}
+
+async function rejoinMaelstrom(page,code,hero='Lyra'){
+ await page.reload({waitUntil:'domcontentloaded'});
+ await page.waitForFunction(()=>window.ascQuestTransition33626?.ready());
+ await page.evaluate(recordQuestPackets);
+ await page.evaluate(({code,hero})=>{lobbySetMultiplayerControls('remote',code,hero);mpConnect()},{code,hero});
+ await page.waitForFunction(()=>mpJoinReady&&document.body.dataset.ascAdventureActive==='1'&&g.campaign.currentQuest==='Q055');
+}
+
+test('Quest transition: Q055 solo advances completed Cathedral Below, plays the full route and earns victory once',async({page})=>{
+ await open(page);
+ page.removeAllListeners('dialog');
+ page.on('dialog',dialog=>{
+  if(dialog.type()==='prompt'&&/^Choose target:/i.test(dialog.message())){
+   const chosen=dialog.message().split('\n').map(line=>line.match(/^\s*(\d+)\.\s+(?:Tempest Herald|Kraken Spawn)\b/)).find(Boolean);
+   if(chosen)return dialog.accept(chosen[1]);
+  }
+  return dialog.dismiss();
+ });
+ await page.evaluate(source=>{
+  init('Q001',['Aldric']);(0,eval)('('+source+')')();lobbyClose();
+  const equipment={Weapon:'EQ008',Armor:'EQ093',Shield:'EQ079',Offhand:null,Accessory:[]};
+  g.equipped.Aldric=equipment;
+  g.inventory.Aldric=Object.values(equipment).filter(id=>typeof id==='string').map(id=>({key:'equipment:'+id,kind:'equipment',id,qty:1}));
+  render();
+ },prepareMaelstromOpening.toString());
+ await advanceToMaelstrom(page);
+ await beginMaelstrom(page);
+ await expect.poll(()=>page.evaluate(inspectMaelstrom)).toMatchObject({...MAELSTROM_OPENING,xp:{Aldric:6500}});
+ await page.evaluate(()=>{
+  g.pool=['L185','L186','L187','L180'].map(id=>g.pool.find(tile=>tile.id===id));
+  g.encDeck=[{...g.encDeck.find(card=>card.id==='EN080'),fixedSeverity:1}];g.encDiscard=[];
+  render();
+ });
+ const endRound=async round=>{
+  await page.locator('#pass32521').click();
+  await page.waitForFunction(round=>g.round===round&&g.phase==='Hero Phase',round);
+ };
+ const moveTo=async tileKey=>{
+  await page.locator(`#board .tile[data-key="${tileKey}"] .tname`).click();
+  await page.waitForFunction(tileKey=>{const p=heroPos('Aldric');return key(p.x,p.y)===tileKey},tileKey);
+  await settleMaelstromArrival(page);
+ };
+ await exploreMaelstrom(page,'L185','N');
+ await exploreMaelstrom(page,'L186','W');
+ await endRound(2);
+ await moveTo('-1,0');
+ await exploreMaelstrom(page,'L187','N');
+ await expect.poll(()=>page.evaluate(inspectMaelstrom)).toMatchObject({pool:['L180','L189'],
+  release:{round:2,routeIds:['L185','L186','L187']}});
+ await endRound(3);
+ await exploreMaelstrom(page,'L189','S');
+ await expect.poll(()=>page.evaluate(inspectMaelstrom)).toMatchObject({enemies:[{id:'E102',hp:18,location:'L189'},{id:'E104',hp:19,location:'L189'}],storm:1});
+ await moveTo('-1,1');
+ const before=await page.evaluate(()=>({guards:g.campaign.c56Quest.flags.q055Guards,rep:g.campaign.factionReputation3342?.tidewardens||0}));
+ const decline=page.locator('#reactionOverlay #declineReaction');
+ const attack=page.locator('#attack');
+ for(let attempt=0;attempt<10;attempt++){
+  if(await page.evaluate(()=>questStatus('Q055')==='Completed'))break;
+  await settleMaelstromArrival(page);
+  await attack.click();
+  await expect.poll(async()=>{
+   if(await decline.isVisible())await decline.click();
+   return page.evaluate(()=>questStatus('Q055')==='Completed'||g.phase==='Hero Phase'&&g.actions>0);
+  },{timeout:10000}).toBe(true);
+ }
+ const completed=await page.evaluate(inspectMaelstrom);
+ expect(completed).toMatchObject({status:'Completed',resolved:true,doomtide:1,gold:227,xp:{Aldric:6800},enemies:[],
+  history:[{quest:'Q055',event:'WE019',outcome:'Completed',day:1}]});
+ expect(await page.evaluate(()=>({won:g.campaign.c5MaelstromRouteCharted,rep:g.campaign.factionReputation3342.tidewardens,
+  proof:g.campaign.lastQuestOutcome.q055Maelstrom}))).toMatchObject({won:true,rep:before.rep+1,
+  proof:{tileKey:'-1,1',hero:'Aldric',revealStorm:1,guards:before.guards,reductionEligible:true}});
+ const saved=await page.evaluate(()=>buildSaveFile('Into the Maelstrom — completed'));
+ await page.reload({waitUntil:'domcontentloaded'});
+ await page.waitForFunction(()=>window.ascQuestTransition33626?.ready());
+ await page.evaluate(payload=>{lobbyClose();applyLoadedSave(payload)},saved);
+ await expect.poll(()=>page.evaluate(inspectMaelstrom)).toEqual(completed);
+});
+
+test('Quest transition: Q055 two-client room advances the completed Cathedral and commits the new Quest opening',async({browser})=>{
+ const connected=await room(browser,2,{fromDisk:true,orderedJoin:true,prepare:prepareMaelstromOpening});
+ const [host,peer]=connected.pages;
+ try{
+  const before=await canonical(host);
+  expect(before.campaign).toMatchObject({activeEvent:'WE018',currentQuest:'Q054',questStatus:{Q052:'Completed',Q054:'Completed'},downtime:true});
+  await advanceToMaelstrom(host);
+  const advance=await host.evaluate(()=>questPackets.find(packet=>packet.type==='WORLD_EVENT_ADVANCE_ACK_33627')?.data.state.game);
+  expect(advance?.campaign).toMatchObject({activeEvent:'WE019',currentQuest:'Q055',day:1,downtime:true});
+  await beginMaelstrom(host);
+  await host.waitForFunction(()=>ascQuestTransition33626.result(),null,{timeout:15000});
+  const result=await host.evaluate(()=>ascQuestTransition33626.result());
+  expect(result.accepted,result.reason).toBe(true);
+  const expected={...MAELSTROM_OPENING,xp:{Rowan:6500,Lyra:6500}};
+  for(const observer of connected.pages)await expect.poll(()=>observer.evaluate(inspectMaelstrom)).toMatchObject(expected);
+  const started=await canonical(host);
+  expect(await host.evaluate(inspectMaelstrom,started)).toMatchObject(expected);
+  expect(started.campaign.history).toEqual(before.campaign.history);
+  await rejoinMaelstrom(peer,connected.code);
+  await expect.poll(()=>peer.evaluate(inspectMaelstrom)).toMatchObject(expected);
+ }finally{await connected.close()}
+});
+
+function prepareMaelstromRoute({progress='opening'}={}){
+ const party=[...g.partyHeroes];
+ init('Q055',party);
+ const watch={event:'WE018',quest:'Q052',day:1,outcome:'Completed'};
+ const cathedral={event:'WE018',quest:'Q054',day:2,outcome:'Completed'};
+ Object.assign(g.campaign,{instanceId32537:'maelstrom-route-native',masterworksDowntime1061:true,
+  masterworksDowntimeAuthority1061:'maelstrom-route-native',currentQuest:'Q055',activeEvent:'WE019',day:1,downtime:false,
+  questStatus:{Q052:'Completed',Q053:'Available',Q054:'Completed',Q055:'Available',Q056:'Available',Q057:'Available'},
+  lastQuestOutcome:cathedral,history:[watch,cathedral],afterQuestExplore32920:{active:false,quest:'Q054'},
+  afterQuestExploreDismissed32920:{Q054:true},c5Doomtide:2,c5BreakwaterHolds:true,c5DrownedChoirSilenced:true});
+ g.pool=['L185','L186','L187','L180'].map(id=>g.pool.find(tile=>tile.id===id));
+ const encounter=g.encDeck.find(card=>card.id==='EN080');
+ g.encDeck=[{...encounter,fixedSeverity:1}];g.encDiscard=[];
+ for(const hero of party){g.xp[hero]=6500;g.levels[hero]=11;}
+ g.gold=37;g.round=1;g.phase='Hero Phase';
+ if(progress==='opening')return;
+ const state=g.campaign.c56Quest,endpoint=progress==='endpoint';
+ const route=endpoint?[['0,-1','L185'],['-1,0','L186'],['-1,-1','L187'],['-1,1','L189']]:[['0,-1','L185'],['0,-2','L186']];
+ for(const [key,id] of route){
+  const tile=id==='L189'?state.flags.gated.L189:g.pool.find(tile=>tile.id===id);
+  g.pool=g.pool.filter(tile=>tile.id!==id);
+  g.tiles[key]={...tile,revealed:true,visited:endpoint,enemies:[]};
+  state.flags.revealed[id]=true;
+ }
+ if(!endpoint)return;
+ g.round=5;g.campaign.c5Doomtide=4;state.counters.storm=4;
+ delete state.flags.gated.L189;
+ state.flags.q055ChainworksReleased33627={round:2,routeIds:['L185','L186','L187']};
+ state.flags.q055RevealStorm=4;
+ state.flags.q055Guards=['q055-fixture-herald','q055-fixture-kraken'];
+ state.flags.q055DefeatedGuards=['q055-fixture-kraken'];
+ g.tiles['-1,1'].enemies=[{...encounterEnemy320('E104'),enemyId:'E104',enemyUid1074:'q055-fixture-herald',hp:1}];
+ Object.assign(runtimeHeroState('Rowan'),{x:-1,y:1});
+}
+
+async function settleMaelstromArrival(page){
+ const encounter=await page.evaluate(()=>pEnc?.card?.id);
+ if(encounter){
+  expect(encounter).toBe('EN080');
+  await page.locator('#resolveEnc').click();
+  await page.waitForFunction(()=>!pEnc);
+ }
+ const visit=page.locator('#firstVisitDialog1061');
+ if(!await visit.isVisible())return !!encounter;
+ await visit.getByRole('button',{name:/Decline this feature|No eligible option/}).click();
+ await expect(visit).toBeHidden();
+ return true;
+}
+
+async function exploreMaelstrom(page,id,dir){
+ const explore=page.locator('#explore');
+ await settleMaelstromArrival(page);
+ await explore.click({timeout:4000}).catch(async error=>{
+  if(!await settleMaelstromArrival(page))throw error;
+  await explore.click();
+ });
+ await page.waitForFunction(id=>pLoc?.id===id,id);
+ await page.locator('#placements').getByRole('button',{name:new RegExp(`^Place ${dir} ·`)}).first().click();
+ await page.waitForFunction(id=>!pLoc&&Object.values(g.tiles).some(tile=>tile.id===id),id);
+}
+
+test('Quest transition: Q055 three actual route Explores release one Chainworks card in the room and after rejoin',async({browser})=>{
+ const connected=await room(browser,2,{fromDisk:true,orderedJoin:true,restoreRound:1,prepare:prepareMaelstromRoute});
+ const [host,peer]=connected.pages;
+ try{
+  const measure=async()=>host.evaluate(inspectMaelstrom,await canonical(host));
+  expect(await measure()).toMatchObject({locations:['L179'],reserved:'L189',release:null});
+  expect(await host.evaluate(()=>legal(g.pool.find(tile=>tile.id==='L186'),heroPos('Rowan')).length)).toBeGreaterThan(0);
+  await claimBreakwaterTurn(host,'Rowan');
+  await exploreMaelstrom(host,'L185','N');
+  await expect.poll(measure).toMatchObject({locations:['L179','L185'],reserved:'L189',release:null,pool:['L180','L186','L187']});
+  await exploreMaelstrom(host,'L186','W');
+  await expect.poll(measure).toMatchObject({locations:['L179','L185','L186'],reserved:'L189',release:null,pool:['L180','L187']});
+  expect((await canonical(host)).roomAuthority3300.actions.Rowan).toBe(1);
+  await host.locator('#pass32521').click();
+  await claimBreakwaterTurn(peer,'Lyra');
+  await peer.locator('#board .tile[data-key="-1,0"]').click();
+  await peer.waitForFunction(()=>heroPos('Lyra').x===-1&&heroPos('Lyra').y===0);
+  await exploreMaelstrom(peer,'L187','N');
+  const release={round:1,routeIds:['L185','L186','L187']};
+  const unlocked={locations:['L179','L185','L186','L187'],reserved:null,release,pool:['L180','L189']};
+  await expect.poll(measure).toMatchObject(unlocked);
+  expect((await canonical(host)).roomAuthority3300.actions.Lyra).toBe(1);
+  await rejoinMaelstrom(peer,connected.code);
+  await expect.poll(()=>peer.evaluate(inspectMaelstrom)).toMatchObject(unlocked);
+  expect(await peer.evaluate(()=>legal(g.pool.find(tile=>tile.id==='L189'),heroPos('Lyra')).length)).toBeGreaterThan(0);
+  await claimBreakwaterTurn(peer,'Lyra');
+  expect((await canonical(host)).roomAuthority3300.actions.Lyra).toBe(1);
+  await exploreMaelstrom(peer,'L189','S');
+  await expect.poll(async()=>{
+   const game=await canonical(host),flags=game.campaign.c56Quest.flags;
+   const guards=Object.values(game.tiles).flatMap(tile=>tile.enemies||[]).filter(enemy=>flags.q055Guards?.includes(enemy.enemyUid1074));
+   return {endpoint:game.tiles['-1,1']?.id,revealStorm:flags.q055RevealStorm,guards:guards.map(enemy=>enemy.enemyId).sort()};
+  }).toEqual({endpoint:'L189',revealStorm:0,guards:['E102','E104']});
+ }finally{await connected.close()}
+});
+
+test('Quest transition: Q055 clears the last Chainworks guard and awards the route once after room rejoin',async({browser})=>{
+ const connected=await room(browser,2,{fromDisk:true,orderedJoin:true,restoreRound:5,prepare:prepareMaelstromRoute,prepareArgs:{progress:'endpoint'}});
+ const [host,peer]=connected.pages;
+ try{
+  await claimBreakwaterTurn(host,'Rowan');
+  const before=await canonical(host);
+  expect(await host.evaluate(inspectMaelstrom,before)).toMatchObject({quest:'Q055',round:5,storm:4,doomtide:4,status:'Available',
+   locations:['L179','L185','L186','L187','L189'],enemies:[{id:'E104',hp:1,location:'L189'}],
+   history:[],awards:[],gold:37,xp:{Rowan:6500,Lyra:6500}});
+  await host.locator('#attack').click();
+  await expect.poll(async()=>Object.values((await canonical(host)).campaign.questRewardReceipts33622||{})
+   .filter(receipt=>receipt.quest==='Q055').length,{timeout:15000}).toBe(1);
+  const completed=await canonical(host),observed=await host.evaluate(inspectMaelstrom,completed);
+  expect(observed).toMatchObject({status:'Completed',resolved:true,doomtide:3,storm:4,enemies:[],gold:287,xp:{Rowan:6800,Lyra:6800},
+   history:[{quest:'Q055',event:'WE019',outcome:'Completed',day:1}],awards:[{quest:'Q055',event:'WE019',day:1}]});
+  const proof={tileKey:'-1,1',hero:'Rowan',storm:4,revealStorm:4,guards:['q055-fixture-herald','q055-fixture-kraken'],reductionEligible:true};
+  expect(completed.campaign.lastQuestOutcome.q055Maelstrom).toEqual(proof);
+  expect(observed.awards[0].q055Maelstrom).toEqual(proof);
+  expect(completed.campaign.c5MaelstromRouteCharted).toBe(true);
+  expect(completed.campaign.factionReputation3342.tidewardens).toBe((before.campaign.factionReputation3342?.tidewardens||0)+1);
+  expect(completed.equipmentDecks).toEqual(before.equipmentDecks);
+  const persisted=JSON.parse(fs.readFileSync(path.join(server.dir,`${connected.code}.json`),'utf8')).state.game;
+  expect(await host.evaluate(inspectMaelstrom,persisted)).toEqual(observed);
+  await rejoinMaelstrom(peer,connected.code);
+  await expect.poll(()=>peer.evaluate(inspectMaelstrom)).toEqual(observed);
+ }finally{await connected.close()}
+});
+
+test('Quest transition: Q055 solo advances Storm on alternating Enemy Phases and places Gale at the farthest exposed route',async({page})=>{
+ await open(page);
+ await page.evaluate(source=>{
+  init('Q001',['Rowan']);(0,eval)('('+source+')')({progress:'cadence'});lobbyClose();render();
+ },prepareMaelstromRoute.toString());
+ const measure=()=>page.evaluate(()=>({round:g.round,phase:g.phase,storm:g.campaign.c56Quest.counters.storm,
+  gale:Object.values(g.tiles).filter(tile=>tile.c56Gale).map(tile=>tile.id)}));
+ expect(await measure()).toEqual({round:1,phase:'Hero Phase',storm:0,gale:[]});
+ for(const [round,storm,gale] of [[2,1,[]],[3,1,[]],[4,2,['L186']],[5,2,['L186']]]){
+  await page.locator('#pass32521').click();
+  await expect.poll(measure).toEqual({round,phase:'Hero Phase',storm,gale});
+  if(round!==2)continue;
+  const saved=await page.evaluate(()=>buildSaveFile('Into the Maelstrom — first Storm tick'));
+  await page.reload({waitUntil:'domcontentloaded'});
+  await page.waitForFunction(()=>window.ascQuestTransition33626?.ready());
+  await page.evaluate(payload=>{lobbyClose();applyLoadedSave(payload)},saved);
+  await expect.poll(measure).toEqual({round:2,phase:'Hero Phase',storm:1,gale:[]});
+ }
+ await expect(page.locator('#questObjectiveStatus [data-q055-storm]')).toHaveText('Storm 2/8');
+ await expect(page.locator('#questObjectiveStatus [data-q055-route]')).toContainText('2/3 route Locations revealed');
+ expect(await page.evaluate(()=>g.campaign.c56Quest.flags.q055StormPhase)).toEqual({round:4,beforeStorm:2,storm:2,advanced:false,
+  markedKey:null,chainworksRevealed:false,failure:false});
+});
+
+test('Quest transition: Q055 records a two-client party wipe once before the final Storm tick',async({browser})=>{
+ const connected=await room(browser,2,{fromDisk:true,orderedJoin:true,hostHero:'Aldric',restoreRound:8,prepare:()=>{
+  init('Q055',['Aldric','Lyra']);lobbyClose();
+  const prior={event:'WE018',quest:'Q054',day:1,outcome:'Completed'};
+  Object.assign(g.campaign,{instanceId32537:'maelstrom-wipe-native',masterworksDowntime1061:true,
+   masterworksDowntimeAuthority1061:'maelstrom-wipe-native',currentQuest:'Q055',activeEvent:'WE019',day:2,downtime:false,
+   questStatus:{Q054:'Completed',Q055:'Available'},history:[prior],lastQuestOutcome:prior,c5Doomtide:2});
+  const routeTile=(id,edges)=>({...structuredClone(id==='L179'?g.tiles['0,0']:g.pool.find(tile=>tile.id===id)),
+   edges,revealed:true,visited:true,firstVisitUsed:true,firstVisitTriggered:true,revealResolved:true,enc:false,enemies:[]});
+  g.tiles={'0,0':routeTile('L179',{N:true}),'0,-1':routeTile('L185',{N:true,S:true}),'0,-2':routeTile('L186',{S:true})};
+  g.pool=g.pool.filter(tile=>!['L185','L186'].includes(tile.id));
+  g.campaign.c56Quest.counters.storm=7;g.campaign.c56Quest.flags.revealed={L179:true,L185:true,L186:true};
+  g.round=8;g.phase='Hero Phase';g.activeHero='Aldric';g.hero={x:0,y:-2};
+  Object.assign(g.lyra,{x:0,y:0,hp:1,actions:0});g.hp=1;g.actions=0;g.heroHand=[];g.lyraHand=[];
+  g.tiles['0,-1'].enemies=['E101','E102','E104','E101','E102','E104'].map(id=>encounterEnemy320(id));
+ }});
+ const [host,peer]=connected.pages;
+ const outcome=(game=g)=>({round:game.round,hp:[game.hp,game.lyra.hp],day:game.campaign.day,downtime:game.campaign.downtime,
+  failed:game.campaign.history.filter(row=>row.quest==='Q055'&&row.outcome==='Failed')});
+ const reactions=setInterval(()=>{
+  for(const page of connected.pages)page.locator('#reactionOverlay:not(.hidden) #declineReaction').click({timeout:350}).catch(()=>{});
+ },500);
+ try{
+  for(const [index,page] of connected.pages.entries()){
+   const hero=connected.heroes[index];
+   await page.evaluate(hero=>{if(ascRoomTurn33618.state()?.turnHero!==hero)ascRoomTurn33618.claim()},hero);
+   await page.waitForFunction(hero=>ascRoomTurn33618.state()?.turnHero===hero,hero);
+   await page.locator('#pass32521').click();
+  }
+  await expect.poll(()=>host.evaluate(()=>g.round),{timeout:12000}).toBe(1);
+  const saved=await canonical(host),actual=outcome(saved);
+  expect(actual).toMatchObject({round:1,hp:[0,0],day:3,downtime:true,failed:[{quest:'Q055',event:'WE019',outcome:'Failed',day:2}]});
+  expect(actual.failed[0].q055Storm).toBeUndefined();
+  expect(saved.campaign.heroFates).toMatchObject({Aldric:{status:'Lost',day:2},Lyra:{status:'Lost',day:2}});
+  for(const page of connected.pages)await expect.poll(()=>page.evaluate(outcome)).toEqual(actual);
+  await rejoinMaelstrom(peer,connected.code);
+  await expect.poll(()=>peer.evaluate(outcome)).toEqual(actual);
+ }finally{clearInterval(reactions);await connected.close()}
+});
+
 test('Quest transition: every solo Lost Hero returns at Level 1 on a clean next-Quest board',async({page},info)=>{
  await open(page);
  const results=await page.evaluate(()=>{
