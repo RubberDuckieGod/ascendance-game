@@ -256,6 +256,32 @@ function healCore(g,h,n,context,actor){
  if(before<=0&&Number(b.hp)>0&&['Downed','Lost'].includes(g.campaign?.heroFates?.[h]?.status))g.campaign.heroFates[h]={status:'Active',quest:g.campaign.currentQuest,day:g.campaign.day};
  return Math.max(0,Number(b.hp)-before);
 }
+function q060TempestEntry(g,h,tileKey,context={}){
+ const c=g?.campaign,t=g?.tiles?.[tileKey],round=Number(g?.round),track=Number(c?.c5Doomtide);
+ if(c?.currentQuest!=='Q060'||c.activeEvent!=='WE020'||c.downtime||c.campaignEnded||
+    ![6,7].includes(track)||!Number.isInteger(round)||round<1||!alive(g,h)||key(position(g,h))!==tileKey||
+    !t||t.revealed===false||t.unrevealed||t.faceDown||!['Coast','Sea'].includes(t.terrain))return null;
+ const scope=JSON.stringify([c.instanceId32537,c.day,c.questAttempt]);
+ const stamp=`q060:${scope}:${round}:`,heroStamp=stamp+'hero:'+h,lensStamp=stamp+'lens';
+ const parity=c.parity3360??={quest:{},round:{},miragePaid:{},tempest:{},encounter:{}};
+ const tempest=parity.tempest??={};
+ if(tempest[heroStamp])return null;
+ tempest[heroStamp]=true;
+ if(!tempest[lensStamp]&&(g.partyQuestItems||[]).some(v=>(typeof v==='string'?v:v?.id)==='LT182')){
+  tempest[lensStamp]=true;
+  log(g,'Beacon Lens suppresses the Tempest Pressure roll.',context);
+  return {round,suppressed:true,damage:0};
+ }
+ const die=1+Math.floor((context.random||Math.random)()*6),b=body(g,h);
+ log(g,`Tempest Pressure: ${h} rolls ${die}.`,context);
+ const damage=die<=2&&!named(conditions(g,h),'Guarded')?1:0;
+ if(damage){
+  b.hp=Math.max(0,Number(b.hp)-damage);
+  log(g,`Tempest Pressure: ${h} suffers 1 Damage.`,context);
+  if(b.hp===0){const status=typeof module==='object'&&module.exports?require('./status-rules-33627.js'):globalThis.ascStatusRules33627;status?.markHeroDefeated(g,h);}
+ }
+ return {round,die,damage};
+}
 function entryPassives(g,moved,tileKey,args={},context={},actor=moved[0]){
  const t=g.tiles[tileKey],r=runtime(g),result=[];
  for(const h of moved){
@@ -290,6 +316,7 @@ function entryPassives(g,moved,tileKey,args={},context={},actor=moved[0]){
     if(lens&&!parity.tempest[`lens:${g.round}`])parity.tempest[`lens:${g.round}`]=true;else{const die=1+Math.floor((context.random||Math.random)()*6);log(g,`Tempest Pressure: ${h} rolls ${die}.`,context);if(die<=2&&!named(conditions(g,h),'Guarded')){b.hp=Math.max(0,Number(b.hp)-1);if(b.hp===0){const status=typeof module==='object'&&module.exports?require('./status-rules-33627.js'):globalThis.ascStatusRules33627;status?.markHeroDefeated(g,h)}}}
    }
   }
+  q060TempestEntry(g,h,tileKey,context);
   result.push(h);
  }
  return result;
@@ -463,7 +490,7 @@ function defeat(g,h,args={}){
 }
 // Once a Wolf is created by an atomic room command, ordinary compatibility
 // snapshots cannot delete it, restore a defeated one, or alter its owner/location.
-function preserveCanonical(current,incoming){
+function preserveCanonical(current,incoming,{phaseResult=false}={}){
  if(!current||!incoming)return incoming;
  const scope=g=>[g.campaign?.instanceId32537,g.campaign?.currentQuest,g.campaign?.day,g.campaign?.questAttempt].join(':');
  if(scope(current)!==scope(incoming))return incoming;
@@ -485,10 +512,10 @@ function preserveCanonical(current,incoming){
   if(authority.active){next.consecratedUntilRound=t.consecratedUntilRound;next.consecratedBy=t.consecratedBy}
   else if(wasStale){delete next.consecratedUntilRound;delete next.consecratedBy}
  }
- preserveConsumed(current,incoming);
+ preserveConsumed(current,incoming,{phaseResult});
  return incoming;
 }
-function preserveConsumed(current,incoming){
+function preserveConsumed(current,incoming,{phaseResult=false}={}){
  const maxStamps=(old,next,filter=()=>true)=>{if(!old||!next)return;for(const [k,v]of Object.entries(old))if(filter(k)&&Number.isSafeInteger(v)&&v>=0&&(!Number.isSafeInteger(next[k])||next[k]<v))next[k]=v};
  const trueFlags=(old,next,filter=()=>true)=>{if(!old||!next)return;for(const [k,v]of Object.entries(old))if(filter(k)&&v===true)next[k]=true};
  for(const h of current.partyHeroes||[]){const old=body(current,h),next=body(incoming,h);if(!old||!next)continue;
@@ -503,7 +530,16 @@ function preserveConsumed(current,incoming){
  const oldCampaign=current.campaign;if(!oldCampaign)return;if(!record(incoming.campaign))incoming.campaign={};
  if(oldCampaign.repPerks3360?.quest){if(!record(incoming.campaign.repPerks3360))incoming.campaign.repPerks3360={quest:{},event:{},downtime:{}};const perks=incoming.campaign.repPerks3360;if(!record(perks.quest))perks.quest={};for(const [quest,flags]of Object.entries(oldCampaign.repPerks3360.quest)){if(!record(perks.quest[quest]))perks.quest[quest]={};trueFlags(flags,perks.quest[quest],k=>['elderFirstHeal','dawnFirstHeal'].includes(k))}}
  if(oldCampaign.parity3360){if(!record(incoming.campaign.parity3360))incoming.campaign.parity3360={quest:{},round:{},tempest:{},miragePaid:{},encounter:{}};const p=incoming.campaign.parity3360;if(!record(p.round))p.round={};if(!record(p.tempest))p.tempest={};trueFlags(oldCampaign.parity3360.round,p.round,k=>/^(sunHeal:|encHeal:|prism:)/.test(k));trueFlags(oldCampaign.parity3360.tempest,p.tempest,k=>/^(tempest:|lens:)/.test(k))}
+ if(oldCampaign.currentQuest==='Q060'&&oldCampaign.activeEvent==='WE020'){
+  const canonical=oldCampaign.parity3360?.tempest;
+  if(!record(incoming.campaign.parity3360))incoming.campaign.parity3360={quest:{},round:{},miragePaid:{},tempest:{},encounter:{}};
+  const p=incoming.campaign.parity3360;
+  if(!record(p.tempest))p.tempest={};
+  const offered=p.tempest;
+  if(!phaseResult)for(const key of Object.keys(offered))if(key.startsWith('q060:'))delete offered[key];
+  trueFlags(canonical,offered,key=>key.startsWith('q060:'));
+ }
  if(oldCampaign.levelRuntime3360?.natureHealed){if(!record(incoming.campaign.levelRuntime3360))incoming.campaign.levelRuntime3360={quest:incoming.campaign.currentQuest,hero:{},groupDamage:{},round:0,roundStart:{}};const level=incoming.campaign.levelRuntime3360;if(!record(level.natureHealed))level.natureHealed={};trueFlags(oldCampaign.levelRuntime3360.natureHealed,level.natureHealed)}
 }
-return {CARDS,HARMFUL,body,position,alive,neighbors,constructs,choices,harmful,removable,consecrated,preview,playCard,moveError,continueRocketBoots,takeRocketBootsBonus,grandReceipt,completeGrand,MIRA_ATTACKS,miraTargets,miraTarget,miraAttackPlan,entryPassives,makeEntryReceipt,completeEntry,expireOnHeroStart,passiveChoices,hasPending,resolveChoice,heal,draw,grant,reconcile,fireTurret,defeat,preserveCanonical,preserveConsumed};
+return {CARDS,HARMFUL,body,position,alive,neighbors,constructs,choices,harmful,removable,consecrated,preview,playCard,moveError,continueRocketBoots,takeRocketBootsBonus,grandReceipt,completeGrand,MIRA_ATTACKS,miraTargets,miraTarget,miraAttackPlan,q060TempestEntry,entryPassives,makeEntryReceipt,completeEntry,expireOnHeroStart,passiveChoices,hasPending,resolveChoice,heal,draw,grant,reconcile,fireTurret,defeat,preserveCanonical,preserveConsumed};
 });

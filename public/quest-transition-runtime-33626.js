@@ -9,6 +9,7 @@
  const finales={
   Q036:{name:'Mountain Heart',type:'Q036_MOUNTAIN_HEART_CHOICE',key:'c3MountainHeartChoice',ready:'mountainHeartReady',finish:'finishMountainHeart'},
   Q048:{name:'Hollow Bloom',type:'Q048_HOLLOW_BLOOM_CHOICE',key:'c4HollowBloomChoice',ready:'hollowBloomReady',finish:'finishHollowBloom'},
+  Q060:{name:'Leviathan Heart',type:'Q060_DROWNED_TIDE_CHOICE',key:'c5LeviathanOutcome',ready:'drownedTideReady',finish:'finishDrownedTide'},
  };
  let soloQuestAward=null;
  let reconPending=null,reconOffer=null,reconError='',reconScope='',reconDelegate=null;
@@ -481,6 +482,7 @@
  window.ascQuestTransition33626={build:'atomic-next-quest-33626',ready:()=>installed,pending:()=>pending?{id:pending.id,quest:pending.quest,fromQuest:pending.fromQuest,attempts:pending.attempts}:null,result:()=>clone(lastResult),
   chooseMountainHeart:choice=>chooseFinale('Q036',choice),mountainHeartPending:()=>finalePending('Q036'),
   chooseHollowBloom:choice=>chooseFinale('Q048',choice),hollowBloomPending:()=>finalePending('Q048'),
+  chooseDrownedTide:choice=>chooseFinale('Q060',choice),drownedTidePending:()=>finalePending('Q060'),
   suppressesWire:type=>preparing||applying||!!(pending||recoveryError)&&mutating.has(type),
   captureQuestXP(quest,heroes){
    if(soloQuestAward?.quest===quest&&soloQuestAward.campaignId===g.campaign.instanceId32537){

@@ -255,6 +255,32 @@ function shatteredDeepSetup(game,gate,heart){
  const flags={optional:{},revealed:{L194:true},transformed:false,trackReduction:false,q059RouteNeed:routeNeed,ghostCancelUsed:false,gated};
  return {quest:{id:'Q059',resolved:false,counters:{descent:0},flags,objectives:{}},doomtide,chainwarden,enemyIds:chainwarden?['E103']:[]};
 }
+function drownedTideSetup(game){
+ const c=game.campaign||{},size=party(game).length,count=size===1?2:3,loc='L198';
+ const sites=new Set(Array.isArray(c.c5SavedSites)?c.c5SavedSites:[]);
+ const aids={admiralty:sites.has('L163'),freewake:sites.has('L165'),beaconChapel:sites.has('L166'),
+  beaconLens:hasQuestItem(game,'LT182'),chainSigil:hasQuestItem(game,'LT183'),swiftDescent:c.c5SwiftDescent===true};
+ const track=Number(c.c5Doomtide??2);
+ const doomtide=Number.isFinite(track)?Math.max(0,Math.min(8,Math.trunc(track))):2;
+ const effective=Math.max(0,doomtide-Number(sites.has('L164')));
+ const enemyIds=['E105','E104'];
+ if(size>1)enemyIds.push('E103');
+ if(size>=3)enemyIds.push('E104');
+ if(size>=4)enemyIds.push('E103');
+ if(effective<=2)enemyIds.splice(1,1);
+ else if(effective===8)enemyIds.push('E103','E104');
+ else if(effective>=6)enemyIds.push('E104');
+ // Admiralty Hall suppresses one Tideguard if a setup source includes one.
+ const tideguard=enemyIds.indexOf('E090');
+ if(aids.admiralty&&tideguard>=0)enemyIds.splice(tideguard,1);
+ if(aids.swiftDescent&&enemyIds.length>1)enemyIds.splice(1,1);
+ const objectives={};
+ for(let index=0;index<count;index++)objectives[loc+'#'+index]={loc,hp:2,max:2,kind:'Deep Chain',label:'Deep Chain'};
+ if(aids.chainSigil)Object.assign(objectives[loc+'#0'],{hp:1,headStartByLT183:true});
+ const flags={optional:{},revealed:{L198:true},transformed:false,trackReduction:false,q060PartySize:size,q060ChainCount:count,
+  effectiveFinalTrack:effective,finalSetupApplied:true,q060Aids:aids};
+ return {enemyIds,quest:{id:'Q060',resolved:false,counters:{},flags,objectives}};
+}
 function openingRoster(next,enemyIds,boostedIds){
  const opening=next.tiles['0,0'].enemies;
  const fields=['type','name','hp','max','armor','attack','move','range','behavior','traits','abilities','workbookId'];
@@ -388,9 +414,72 @@ function openingShatteredDeep(before,next){
  if(!equal(quest,setup.quest))return {error:'Q059 must begin at Descent 0 with gates that reflect the earned Chain Sigil.'};
  return {...setup,enemies};
 }
+function openingDrownedTide(before,next){
+ if(!revealedOpeningAt(next,'Leviathan Heart','Abyssal'))return {error:'Q060 must start at Leviathan Heart.'};
+ if(!equal(next.pool.map(tile=>tile.id).sort(),['L196','L197']))return {error:'Q060 needs the two authored final approach Locations.'};
+ const setup=drownedTideSetup(before),enemies=openingRoster(next,setup.enemyIds,[]);
+ if(!enemies)return {error:'Q060 must start with Admiral Serik and the defenders for the party’s Doomtide and earned aids.'};
+ if(!equal(next.campaign.c56Quest,setup.quest))return {error:'Q060 must start with the authored Deep Chains and earned campaign aids.'};
+ return {quest:setup.quest,enemies};
+}
+function activeDrownedTide(game){
+ const c=game?.campaign;
+ return c?.currentQuest==='Q060'&&c.activeEvent==='WE020'&&c.c56Quest?.id==='Q060'&&
+  !c.campaignEnded&&!c.downtime&&!c.c56Quest.resolved&&(c.questStatus?.Q060??'Available')==='Available';
+}
+function defeatedDrownedTideParty(game){
+ const heroes=party(game);
+ return heroes.length>0&&heroes.every(hero=>body(game,hero)?.hp===0);
+}
+function drownedTideDefeatRecap(c,defeatedSerik){
+ return {finalDoomtide:Number(c.c5Doomtide??2),savedSites:copy(c.c5SavedSites||[]),
+  factionReputation:copy(c.factionReputation3342||{}),serikFate:defeatedSerik?'Defeated':null,leviathanOutcome:null};
+}
+function finishDrownedTideDefeat(game,{now=()=>new Date().toISOString()}={}){
+ if(!activeDrownedTide(game)||!defeatedDrownedTideParty(game))return false;
+ const c=game.campaign,heroes=party(game);
+ const outcome={quest:'Q060',outcome:'Failed',day:c.day,q060Defeat:true};
+ const recap=drownedTideDefeatRecap(c,c.c56Quest.flags?.transformed===true);
+ c.lastQuestOutcome=outcome;
+ (c.history??=[]).push({event:'WE020',...outcome,at:now(),heroes32548:[...heroes],
+  kills32548:Object.fromEntries(heroes.map(hero=>[hero,Number(game.heroKills3259?.[hero]||0)]))});
+ for(const hero of heroes){body(game,hero).actions=0;statusRules()?.markHeroDefeated(game,hero)}
+ (c.questStatus??={}).Q060='Failed';
+ c.c56Quest.resolved=true;c.campaignEnded=true;c.downtime=true;
+ c.c5CampaignDefeat=true;c.c5AshenportDrowned=true;c.c5FinaleState=recap;
+ if(recap.serikFate)c.c5SerikFate=recap.serikFate;
+ c.afterQuestExplore32920={active:false,quest:'Q060',startedRound:Number(game.round||1),legacy:false};
+ (c.afterQuestExploreDismissed32920??={}).Q060=true;
+ const message='Campaign V Defeat — Ashenport Drowned.';
+ if(!(c.effects??=[]).includes(message))c.effects.push(message);
+ (game.adventureLog??=[]).unshift(message);
+ game.phase='Hero Phase';
+ return true;
+}
+function validateDrownedTideOutcome(before,after,{phaseResult=false}={}){
+ if(!activeDrownedTide(before))return null;
+ const c=before.campaign,next=after?.campaign,last=next?.lastQuestOutcome;
+ const sameAttempt=next?.currentQuest==='Q060'&&next.activeEvent===c.activeEvent&&next.day===c.day&&
+  next.instanceId32537===c.instanceId32537;
+ const terminal=next?.campaignEnded||next?.downtime||next?.c56Quest?.resolved||
+  (next?.questStatus?.Q060??'Available')!=='Available'||!equal(next?.lastQuestOutcome,c.lastQuestOutcome)||
+  !equal(next?.history||[],c.history||[]);
+ if(sameAttempt&&!terminal&&(!phaseResult||!defeatedDrownedTideParty(after)))return null;
+ if(!phaseResult)return 'Finish Q060 through the finale choice, or continue until the room confirms a final defeat.';
+ const history=next?.history,entry=history?.at(-1);
+ const outcome={quest:'Q060',outcome:'Failed',day:c.day,q060Defeat:true};
+ if(sameAttempt&&defeatedDrownedTideParty(after)&&equal(last,outcome)&&next.campaignEnded===true&&next.downtime===true&&
+    next.questStatus?.Q060==='Failed'&&next.c56Quest?.resolved===true&&next.c5CampaignDefeat===true&&next.c5AshenportDrowned===true&&
+    equal(history?.slice(0,-1),c.history||[])&&entry?.event==='WE020'&&Object.entries(outcome).every(([key,value])=>entry[key]===value)&&
+    equal(next.c5FinaleState,drownedTideDefeatRecap(c,next.c56Quest.flags?.transformed===true)))return null;
+ return 'Q060 can end in defeat only once after every party Hero is defeated.';
+}
 function applyOpeningStatuses(before,game){
  const quest=game.campaign.currentQuest;
- const status=quest==='Q024'&&veiledSanctumSetup(before).temple?'Guarded':quest==='Q048'&&hollowBloomSetup(before).spiritCourt?'Inspired':null;
+ let status=null;
+ if(quest==='Q024'&&veiledSanctumSetup(before).temple)status='Guarded';
+ if(quest==='Q048'&&hollowBloomSetup(before).spiritCourt)status='Inspired';
+ if(quest==='Q060'&&drownedTideSetup(before).quest.flags.q060Aids.beaconChapel)status='Guarded';
  if(!status)return;
  for(const hero of party(game)){
   const target=body(game,hero);
@@ -539,6 +628,7 @@ function canonicalResources(before,quest){
  if(out.equippedInstances1061&&!Object.keys(out.equippedInstances1061).length)delete out.equippedInstances1061;
  if((quest==='Q024'&&veiledSanctumSetup(before).market)||(quest==='Q036'&&mountainHeartSetup(before).clanWard))grantSetupHealingPotions(out,party(before));
  if(quest==='Q048'&&hollowBloomSetup(before).apothecary)grantSetupHealingPotions(out,party(before),'LT003');
+ if(quest==='Q060'&&drownedTideSetup(before).quest.flags.q060Aids.freewake)grantSetupHealingPotions(out,party(before));
  return {values:out,replacements,heroFates,partyStash:staged?.campaign.partyStash1061};
 }
 function applySetupFates(before,game,quest,carry=canonicalResources(before,quest)){
@@ -657,7 +747,9 @@ function validate(before,proposed,command={}){
  if(highTide?.error)return highTide;
  const deep=quest==='Q059'?openingShatteredDeep(before,next):null;
  if(deep?.error)return deep;
- if(!royalTomb&&!veiledSanctum&&!mountainHeart&&!hollowBloom&&!breakwater&&!cathedral&&!maelstrom&&!beacon&&!deep&&quest!=='Q001'&&(next.tiles['0,0'].enemies||[]).length)return {error:'Opening enemies require an authored setup specification for this Quest.'};
+ const drownedTide=quest==='Q060'?openingDrownedTide(before,next):null;
+ if(drownedTide?.error)return drownedTide;
+ if(!royalTomb&&!veiledSanctum&&!mountainHeart&&!hollowBloom&&!breakwater&&!cathedral&&!maelstrom&&!beacon&&!deep&&!drownedTide&&quest!=='Q001'&&(next.tiles['0,0'].enemies||[]).length)return {error:'Opening enemies require an authored setup specification for this Quest.'};
  const expected=canonicalResources(before,quest);if(expected.error)return expected;
  for(const key of resourceGuard){if(own(before,key)||own(next,key)){if(!equal(next[key],expected.values[key]))return {error:'Quest setup cannot change campaign '+key+' except the authored Lost Hero replacement.'}}}
  for(const key of ['history','questStatus','lastQuestOutcome','questRewardReceipts33622','questRewardEquipmentOwed33622','factionReputation3342'])if(!equal(key==='factionReputation3342'?(c[key]||{}):c[key],key==='factionReputation3342'?(nc[key]||{}):nc[key]))return {error:'Quest setup cannot grant completion rewards or alter campaign '+key+'.'};
@@ -682,6 +774,7 @@ function validate(before,proposed,command={}){
  if(maelstrom)g.tiles['0,0'].enemies=maelstrom.enemies;
  if(beacon)g.tiles['0,0'].enemies=beacon.enemies;
  if(deep)g.tiles['0,0'].enemies=deep.enemies;
+ if(drownedTide)g.tiles['0,0'].enemies=drownedTide.enemies;
  for(const k of persistent){if(own(expected.values,k))g[k]=copy(expected.values[k]);else delete g[k]}
  g.partyEvidence1058=0;g.partyResourceSpent1058={};g.partySupplySetupSpent1058=0;g.partyResourceSetupOpen1058=false;
  // The campaign record is canonical. Only the new scenario's runtime and scaling
@@ -710,6 +803,7 @@ function validate(before,proposed,command={}){
   preserved.c56Quest=deep.quest;preserved.c5Doomtide=deep.doomtide;
   if(deep.chainwarden)preserved.c5ShatteredDeepChainwarden=true;
  }
+ if(drownedTide)preserved.c56Quest=drownedTide.quest;
  if(nc.playerScaling32761?.current?.id===quest)preserved.playerScaling32761=copy(nc.playerScaling32761);
  preserved.currentQuest=quest;preserved.downtime=false;
  // Match level-progression root(): these are per-Quest/round counters, not
@@ -734,5 +828,5 @@ function validate(before,proposed,command={}){
  delete state.pending;state.pending={pLoc:null,pSearch:null,pEnc:null,selected:null};
  return {state,replacements:expected.replacements,quest,fromQuest:from};
 }
-return {version:'3.36.26',available,deadlineSpent,worldEventAdvance,starting,startingLocation,veiledSanctumSetup,mountainHeartSetup,hollowBloomSetup,breakwaterSetup,cathedralSetup,maelstromSetup,beaconSetup,chainsSetup,highTideSetup,shatteredDeepSetup,applyOpeningStatuses,maxHealth,setupMaxHealth:specMaxForSetup,canonicalResources,settlePermanentDeaths,stageFailedAttemptReset,applySetupFates,sealStartingItems,startingItemsSettled,applySetupBenefits,applySetupPropagation,validate,persistent:[...persistent]};
+return {version:'3.36.26',available,deadlineSpent,worldEventAdvance,starting,startingLocation,veiledSanctumSetup,mountainHeartSetup,hollowBloomSetup,breakwaterSetup,cathedralSetup,maelstromSetup,beaconSetup,chainsSetup,highTideSetup,shatteredDeepSetup,drownedTideSetup,finishDrownedTideDefeat,validateDrownedTideOutcome,applyOpeningStatuses,maxHealth,setupMaxHealth:specMaxForSetup,canonicalResources,settlePermanentDeaths,stageFailedAttemptReset,applySetupFates,sealStartingItems,startingItemsSettled,applySetupBenefits,applySetupPropagation,validate,persistent:[...persistent]};
 });

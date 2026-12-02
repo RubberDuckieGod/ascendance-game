@@ -191,11 +191,14 @@ function damageEnemy(g,en,amount,attack={},options={}){
  const finale=finalePhases[g.campaign?.currentQuest];
  const transformedLegacyDuplicate=finale?.replaceDuplicateOpening&&g.campaign.c34Quest?.flags?.transformed===true;
  if(finale?.opening===enemyId(en)&&!transformedLegacyDuplicate)r.minimumHp=Math.max(num(r.minimumHp),Math.min(num(en.hp),finale.openingThreshold));
+ const q060Stage=q060BossStage(g,en);
+ if(q060Stage)r.minimumHp=Math.max(num(r.minimumHp),q060BossHealthFloor(g,en));
  const adjusted=r.damageOverride!=null?num(r.damageOverride):Math.max(0,incoming-num(r.damageReduction)),before=num(en.hp);const actual=originalDamage(en,Math.min(adjusted,Math.max(0,before-num(r.minimumHp))),{...attack,enemyRules1074:true});const damage=Math.max(0,before-num(en.hp));
  run(g,en,'receivedDamage',[{...attack,amount:incoming,afterDamage:damage}],options);
  if(attack.isAttack&&party(g).includes(attack.attackerId))(en.enemyState1074??={}).lastAttackerId=attack.attackerId;
  if(damage>0&&/fire/i.test(String(attack.damageType||'')))(en.enemyState1074??={}).fireSinceActivation=true;
  if(finale)finaleAfterDamage(g,en,q,finale,options);
+ if(q060Stage)q060BossAfterDamage(g,q,q060Stage,before,options);
  if(before>0&&en.hp===0&&enemyId(en)==='E100'&&!en.summoned1074)q054RecordBossDefeat(g,q);
  if(before>0&&en.hp===0){q055RecordGuardDefeat(g,en);q059RecordDefeat(g,en)}
  if(before>0&&en.hp===0&&q057IsBoss(g,en))q057RecordBossDefeat(g,q);
@@ -1371,6 +1374,239 @@ function q059Preserve(before,next){
   }
  }
 }
+const q060ChainIds=['L198#0','L198#1','L198#2'];
+const q060OpeningFloor=16,q060HeartFloor=22;
+const q060Flags=['q060ChainCount','q060PartySize','q060Boss','q060Transformation','q060Surge','q060LegacySurgeUsed',
+ 'q060BossDefeated','q060LastChain','transformed','phase2Immediate','effectiveFinalTrack','q060Aids','finalSetupApplied'];
+function q060Quest(g){
+ const c=g?.campaign;
+ return c?.currentQuest==='Q060'&&c.activeEvent==='WE020'&&c.c56Quest?.id==='Q060'?c.c56Quest:null;
+}
+function q060Active(g){
+ const q=q060Quest(g),c=g?.campaign;
+ return !!q&&!q.resolved&&!c.downtime&&!c.campaignEnded&&(c.questStatus?.Q060??'Available')==='Available';
+}
+function q060PartySize(g){return q060Quest(g)?.flags?.q060PartySize??party(g).length}
+function q060ChainHealth(g){
+ const q=q060Quest(g);if(!q)return null;
+ const rows=q.objectives,count=q.flags?.q060ChainCount??(q060PartySize(g)===1?2:3),ids=q060ChainIds.slice(0,count);
+ if(!rows||![2,3].includes(count)||count!==(q060PartySize(g)===1?2:3)||Object.keys(rows).length!==count||
+    ids.some(id=>rows[id]?.loc!=='L198'||rows[id]?.max!==2||![0,1,2].includes(rows[id]?.hp)))return null;
+ return Object.fromEntries(ids.map(id=>[id,rows[id].hp]));
+}
+function q060RemainingChains(g){const health=q060ChainHealth(g);return health?Object.values(health).filter(hp=>hp>0).length:null}
+function q060Rows(g,id){
+ return Object.entries(g?.tiles||{}).flatMap(([key,t])=>(t.enemies||[]).filter(en=>
+  enemyId(en)===id&&!en.summoned1074&&Number.isFinite(en.hp)&&en.hp>=0).map(en=>({en,key,t})));
+}
+function q060Matches(en,id){return !!id&&(en?.enemyUid1074===id||en?.roomEnemyId3301===id)}
+function q060Opening(g){
+ const receipt=q060Quest(g)?.flags?.q060Boss;
+ if(!receipt||!receipt.tileKey||revealedLocationKey(g,'L198')!==receipt.tileKey||!Number.isInteger(receipt.round)||receipt.round<1||
+    (receipt.legacy===true?receipt.uid!==null&&typeof receipt.uid!=='string':typeof receipt.uid!=='string'||!receipt.uid))return null;
+ return receipt;
+}
+function q060Transformation(g){
+ const receipt=q060Quest(g)?.flags?.q060Transformation,opening=q060Opening(g);
+ if(!opening||!receipt||receipt.fromUid!==opening.uid||typeof receipt.toUid!=='string'||!receipt.toUid||receipt.toUid===receipt.fromUid||
+    !receipt.tileKey||!g.tiles?.[receipt.tileKey]||!Number.isInteger(receipt.round)||receipt.round<opening.round||
+    (receipt.legacy===true?opening.legacy!==true:receipt.hp!==q060OpeningFloor)||
+    (receipt.legacy!==true&&((q060PartySize(g)===4)!==!!receipt.reinforcementUid)))return null;
+ return receipt;
+}
+function q060BossStage(g,en){
+ if(!q060Active(g)||en?.summoned1074)return null;
+ const phase=q060Transformation(g),id=enemyId(en);
+ if(id==='E106'&&phase&&q060Matches(en,phase.toUid))return 'heart';
+ if(id==='E105'&&!phase&&q060Matches(en,q060Opening(g)?.uid))return 'serik';
+ return null;
+}
+function q060IsBoss(g,en){return q060BossStage(g,en)!==null}
+function q060BindOpening(g,tileKey){
+ const q=q060Quest(g),flags=q?.flags;
+ if(!q060Active(g)||!flags||!tileKey||revealedLocationKey(g,'L198')!==tileKey||!q060ChainHealth(g)||flags.q060Boss||flags.transformed)return false;
+ const serik=q060Rows(g,'E105');
+ if(serik.length!==1||serik[0].key!==tileKey||serik[0].en.hp<=0||q060Rows(g,'E106').length)return false;
+ flags.q060Boss={uid:uid(g,serik[0].en),tileKey,round:g.round};
+ return true;
+}
+function q060RecoverOpening(g){
+ const q=q060Quest(g),flags=q?.flags,tileKey=revealedLocationKey(g,'L198');
+ if(!q060Active(g)||!flags||!flags.revealed?.L198||!tileKey||flags.q060Boss||!q060ChainHealth(g))return false;
+ if(q060BindOpening(g,tileKey))return true;
+ const serik=q060Rows(g,'E105'),hearts=q060Rows(g,'E106');
+ if(!flags.transformed&&serik.length===1&&serik[0].en.hp>0&&!hearts.length){
+  flags.q060Boss={uid:uid(g,serik[0].en),tileKey,round:g.round,legacy:true};
+  return true;
+ }
+ // Older saves record the transformation flag without retaining the departed
+ // Admiral's identity. Adopt only the exact surviving Heart already on board.
+ if(flags.transformed!==true||serik.some(row=>row.en.hp>0)||hearts.length!==1||hearts[0].en.hp<=0)return false;
+ const [heart]=hearts;
+ flags.q060Boss={uid:null,tileKey,round:g.round,legacy:true};
+ flags.q060Transformation={fromUid:null,toUid:uid(g,heart.en),tileKey:heart.key,round:g.round,legacy:true};
+ if(flags.phase2Immediate===true)flags.q060LegacySurgeUsed=true;
+ return true;
+}
+function q060BossHealthFloor(g,en){
+ const stage=q060BossStage(g,en);
+ if(stage==='serik')return Math.min(num(en.hp),q060OpeningFloor);
+ if(stage==='heart'&&q060RemainingChains(g)>0)return Math.min(num(en.hp),q060HeartFloor);
+ return 0;
+}
+function q060BossAfterDamage(g,entry,stage,before,options){
+ if(!stage)return;
+ const {en,t,key:tileKey}=entry,flags=q060Quest(g).flags,health=num(en.hp);
+ if(stage==='serik'&&health>0&&health<=q060OpeningFloor&&!flags.q060Transformation&&t.enemies.includes(en)){
+  const opening=q060Opening(g),base={type:'spawn',sourceId:'Q060',sourceUid:opening.uid,key:tileKey,count:1,ability:'Q060.HeartTransformation'};
+  t.enemies=t.enemies.filter(other=>other!==en);
+  const first=t.enemies.length;
+  apply(g,{...base,enemyId:'E106'},options);
+  const heart=t.enemies[first];
+  // This replacement identity must agree across the acting client and room
+  // even if their general Enemy counters were restored from different saves.
+  heart.enemyUid1074='Q060:Heart:'+opening.uid;
+  heart.hp=Number(C.byId.E106.hp);heart.max=heart.hp;
+  const receipt={fromUid:opening.uid,toUid:uid(g,heart),tileKey,round:g.round,hp:q060OpeningFloor};
+  if(q060PartySize(g)===4){
+   apply(g,{...base,enemyId:'E102'},options);
+   t.enemies[first+1].enemyUid1074='Q060:HeartReinforcement:'+opening.uid;
+   receipt.reinforcementUid=uid(g,t.enemies[first+1]);
+  }
+  flags.q060Transformation=receipt;flags.transformed=true;
+  reconcileTethers(g);
+  log(options,'Q060: Admiral Serik gives way to the Leviathan Heart at full Health.');
+ }
+ if(stage!=='heart')return;
+ const transformed=q060Transformation(g);
+ if(health===0&&q060RemainingChains(g)===0){
+  flags.q060BossDefeated??={uid:transformed.toUid,tileKey,locationId:t.id,round:g.round,hp:0};
+  const store=state(g);
+  store.pending=store.pending.filter(e=>!(e.sourceId==='Q060'&&e.type==='immediateActivation'&&e.targetUid===transformed.toUid));
+ }else if(before>q060HeartFloor&&health>0&&health<=q060HeartFloor&&!flags.q060Surge&&!flags.q060LegacySurgeUsed){
+  const id='Q060:HeartSurge:'+transformed.toUid;
+  flags.q060Surge={uid:transformed.toUid,tileKey,round:g.round,hp:health,id};flags.phase2Immediate=true;
+  const activation={id,type:'immediateActivation',sourceId:'Q060',sourceUid:transformed.toUid,targetUid:transformed.toUid,
+   ability:'Q060.HeartSurge',key:tileKey,round:g.round};
+  state(g).pending.push(activation);options.defer?.(clone(activation));
+  log(options,'Q060: the Leviathan Heart surges and immediately activates.');
+ }
+}
+function q060PendingSurge(g){return !!g?.enemyRules1074?.pending?.some(e=>e.sourceId==='Q060'&&e.type==='immediateActivation')}
+function q060DeepChainEligibility(g,hero,args={},options={}){
+ const unit=body(g,hero),here=key(pos(g,hero));
+ if(!q060Active(g)||g.phase!=='Hero Phase'||(options.turnHero??g.activeHero)!==hero||!party(g).includes(hero)||num(unit?.hp)<=0||
+    g.passedHeroes32521?.[hero])return {ok:false,reason:'Damage a Deep Chain during your active living Hero turn.'};
+ const blocked=S.actionError(unit);if(blocked)return {ok:false,reason:blocked};
+ if(q060PendingSurge(g))return {ok:false,reason:'Resolve the Leviathan Heart’s immediate activation first.'};
+ const health=q060ChainHealth(g),chainId=args.chainId;
+ if(!here||args.tileKey!==here||revealedLocationKey(g,'L198')!==here||!Object.hasOwn(health||{},chainId)||!(health[chainId]>0))
+  return {ok:false,reason:'Choose a standing Deep Chain at the revealed Leviathan Heart.'};
+ if(num(unit.actions)-num(unit.attackOnlyActions)<1)return {ok:false,reason:'Damaging a Deep Chain needs 1 general Action.'};
+ return {ok:true,tileKey:here,chainId,beforeHp:health[chainId],afterHp:health[chainId]-1};
+}
+function q060ChainBurst(g,options){
+ const enemyDamage=[];
+ for(const {en,key:tileKey,t,uid:sourceUid} of all(g)){
+  const enemyCardId=enemyId(en),def=C.byId[enemyCardId];
+  const tags=[def?.type||en.enemyType||en.type,def?.traits||en.traits].flat().join(' ');
+  if(/\bboss\b/i.test([def?.role,def?.difficulty,tags].join(' '))||!/\b(?:drowned|sea)\b/i.test(tags))continue;
+  const hpBefore=en.hp,result=damageEnemy(g,en,3,{isAttack:false,attackerKind:'quest',source:'Q060.DeepChains'},options);
+  if(result.defeated)t.enemies=t.enemies.filter(other=>other!==en);
+  if(result.damage>0)enemyDamage.push({enemyId:en.roomEnemyId3301||sourceUid,enemyCardId,tileKey,hpBefore,hpAfter:en.hp,
+   tileBefore:tileKey,tileAfter:tileKey,damage:result.damage,removed:result.defeated});
+ }
+ log(options,'Q060: The last Deep Chain breaks. Each non-Boss Drowned or Sea Enemy suffers 3 damage.');
+ return enemyDamage;
+}
+function resolveQ060DeepChain(g,hero,args={},options={}){
+ const eligible=q060DeepChainEligibility(g,hero,args,options);
+ if(!eligible.ok)return {error:eligible.reason};
+ const {tileKey,chainId,beforeHp}=eligible,quest=q060Quest(g),row=quest.objectives[chainId],unit=body(g,hero);
+ const heroes=party(g).filter(h=>num(body(g,h)?.hp)>0),beforeHeroes=Object.fromEntries(heroes.map(h=>[h,body(g,h).hp]));
+ const objective={...row,id:chainId,key:tileKey,kind:'Deep Chain'},requestedDamage=objectiveDamage(g,objective,1,hero,options);
+ unit.actions--;
+ row.hp=Math.max(0,beforeHp-Math.min(requestedDamage,1));
+ const damage=beforeHp-row.hp,destroyed=row.hp===0,lastChain=destroyed&&q060RemainingChains(g)===0;
+ objectiveAfterDamage(g,objective,damage,hero,options);
+ let enemyDamage=[];
+ if(lastChain&&!quest.flags.q060LastChain){
+  quest.flags.q060LastChain={tileKey,chainId,round:g.round};
+  enemyDamage=q060ChainBurst(g,options);
+ }
+ const affectedHeroes=heroes.filter(h=>num(body(g,h)?.hp)<beforeHeroes[h]);
+ for(const h of affectedHeroes)if(num(body(g,h)?.hp)<=0)S.markHeroDefeated(g,h);
+ log(options,hero+' spends 1 Action: Deep Chain '+chainId+' has '+row.hp+'/2 Health.');
+ return {cost:1,tileKey,chainId,beforeHp,afterHp:row.hp,damage,destroyed,lastChain,enemyDamage,affectedHeroes,enemyChanged1074:true,patchChanged:true};
+}
+function q060ReadSurge(g){
+ const receipt=q060Quest(g)?.flags?.q060Surge,transformed=q060Transformation(g);
+ if(!receipt||!transformed||receipt.uid!==transformed.toUid||receipt.id!=='Q060:HeartSurge:'+transformed.toUid||
+    !g.tiles?.[receipt.tileKey]||!Number.isInteger(receipt.round)||receipt.round<transformed.round||!Number.isFinite(receipt.hp)||
+    receipt.hp<=0||receipt.hp>q060HeartFloor)return null;
+ return receipt;
+}
+function q060DefeatProof(g){
+ const receipt=q060Quest(g)?.flags?.q060BossDefeated,transformed=q060Transformation(g);
+ if(!receipt||!transformed||receipt.uid!==transformed.toUid||receipt.hp!==0||q060RemainingChains(g)!==0||
+    !Number.isInteger(receipt.round)||receipt.round<transformed.round||typeof receipt.tileKey!=='string'||
+    typeof receipt.locationId!=='string'||g.tiles?.[receipt.tileKey]?.id!==receipt.locationId||
+    q060Rows(g,'E106').some(({en})=>en.hp>0)||q060Rows(g,'E105').some(({en})=>en.hp>0))return null;
+ return receipt;
+}
+function q060VictoryEvidence(g){
+ if(!q060Active(g)||q060PendingSurge(g)||!party(g).some(h=>num(body(g,h)?.hp)>0))return null;
+ const chainHealth=q060ChainHealth(g),opening=q060Opening(g),transformation=q060Transformation(g),defeatedBoss=q060DefeatProof(g);
+ if(!chainHealth||!opening||!transformation||!defeatedBoss||defeatedBoss.round>g.round)return null;
+ return clone({chainHealth,opening,transformation,surge:q060ReadSurge(g),defeatedBoss});
+}
+function q060Same(a,b){return JSON.stringify(a)===JSON.stringify(b)}
+function q060VerifyPhaseVictory(before,after,proof){
+ if(!q060Active(before)||!proof?.opening||!proof.transformation||!proof.defeatedBoss||
+    !q054SameHealth(proof.chainHealth,q060ChainHealth(before))||!q054SameHealth(proof.chainHealth,q060ChainHealth(after))||
+    !q060Same(proof.opening,q060Opening(before))||!q060Same(proof.opening,q060Opening(after))||
+    !q060Same(proof.transformation,q060Transformation(after))||!q060Same(proof.surge,q060ReadSurge(after))||
+    !q060Same(proof.defeatedBoss,q060DefeatProof(after))||!party(after).some(h=>num(body(after,h)?.hp)>0)||q060PendingSurge(after))return false;
+ const prior=q060DefeatProof(before);
+ if(prior)return q060Same(prior,proof.defeatedBoss);
+ const transformed=q060Transformation(before);
+ if(transformed)return q060Same(transformed,proof.transformation)&&proof.defeatedBoss.round===before.round&&
+  q060Rows(before,'E106').some(({en})=>en.hp>0&&q060Matches(en,transformed.toUid));
+ return proof.transformation.round===before.round&&proof.defeatedBoss.round===before.round&&
+  q060Rows(before,'E105').some(({en})=>en.hp>0&&q060Matches(en,proof.opening.uid));
+}
+function q060ValidatePhase(before,after){
+ if(!q060Active(before))return null;
+ const terminal=(after?.campaign?.history||[]).findLast(row=>row.quest==='Q060'&&row.day===before.campaign.day&&['Completed','Failed'].includes(row.outcome));
+ if(terminal?.outcome==='Failed'&&terminal.q060Defeat===true&&party(before).length&&party(before).every(hero=>body(after,hero)?.hp===0))return null;
+ if(terminal)return 'Q060 requires its exact finale choice or a genuine defeat of every Hero.';
+ const old=q060Quest(before),next=q060Quest(after);
+ if(!next||scope(before)!==scope(after)||!q060Same(old.objectives,next.objectives)||
+    !q060Same(old.flags?.q060LastChain,next.flags?.q060LastChain)||!q060Same(q060Opening(before),q060Opening(after))||
+    q060PartySize(before)!==q060PartySize(after)||['q060ChainCount','effectiveFinalTrack','q060Aids','finalSetupApplied'].some(field=>
+     !q060Same(old.flags?.[field],next.flags?.[field])))return 'Only paid Deep Chain and canonical Q060 combat may change the finale.';
+ const prior=q060Transformation(before),changed=q060Transformation(after),original=q060Opening(before);
+ if(prior&&!q060Same(prior,changed)||next.flags?.q060Transformation&&!changed||
+    !prior&&changed&&(changed.round!==before.round||!q060Rows(before,'E105').some(({en})=>en.hp>0&&q060Matches(en,original?.uid))))
+  return 'Q060 cannot replace the Admiral without its confirmed phase transition.';
+ const priorSurge=q060ReadSurge(before),surge=q060ReadSurge(after),oldDeath=q060DefeatProof(before),death=q060DefeatProof(after);
+ if(priorSurge&&!q060Same(priorSurge,surge)||!priorSurge&&surge&&(surge.round!==before.round||prior&&!q060Rows(before,'E106').some(({en})=>en.hp>q060HeartFloor&&q060Matches(en,prior.toUid)))||
+    next.flags?.q060Surge&&!surge||oldDeath&&!q060Same(oldDeath,death)||next.flags?.q060BossDefeated&&!death||!oldDeath&&death&&death.round!==before.round)
+  return 'Q060 must preserve its actual Heart surge and defeat receipts.';
+ if(!changed){
+  if(original&&!q060Rows(after,'E105').some(({en})=>en.hp>0&&q060Matches(en,original.uid)))return 'Q060 cannot remove the living Admiral except by its Heart transformation.';
+ }else if(!death&&!q060Rows(after,'E106').some(({en})=>en.hp>0&&q060Matches(en,changed.toUid))||
+    q060Rows(after,'E105').some(({en})=>en.hp>0&&q060Matches(en,changed.fromUid)))return 'Q060 must preserve the bound Leviathan Heart or record its actual defeat.';
+ if(!oldDeath&&death&&prior&&!q060Rows(before,'E106').some(({en})=>en.hp>0&&q060Matches(en,prior.toUid)))return 'Q060 requires the actual living Heart before its defeat.';
+ return null;
+}
+function q060Preserve(before,next){
+ const q=q060Quest(before);if(!q)return;
+ if(!q060Quest(next))next.campaign.c56Quest=clone(q);
+ const current=q060Quest(next),flags=current.flags??={};current.objectives=clone(q.objectives);
+ if((next.campaign.questStatus?.Q060??'Available')==='Available')current.resolved=q.resolved;
+ for(const field of q060Flags){if(Object.hasOwn(q.flags||{},field))flags[field]=clone(q.flags[field]);else delete flags[field]}
+}
 function q048Quest(g){const c=g?.campaign;return c?.currentQuest==='Q048'&&c.c34Quest?.id==='Q048'?c.c34Quest:null}
 function q048Roots(quest){return Object.entries(quest.objectives||{}).filter(([,objective])=>objective.loc==='L161')}
 function q048LivingHero(g,hero){
@@ -1517,6 +1753,7 @@ function preserve(before,next){
  q055PreserveStorm(before,next);
  q057Preserve(before,next);
  q059Preserve(before,next);
+ q060Preserve(before,next);
  q056Preserve(before,next);
  q058Preserve(before,next);
  const q048=q048Quest(before);
@@ -1531,5 +1768,5 @@ function preserve(before,next){
   }
  }
 }
-return {version:'10.74',C,A,B,S,M,scope,phaseToken,encounter,enemyId,state,uid,caveEnemyRevealed,all,find,body,pos,key,party,edges,objectives,context,normalHero,normalEnemy,heroEffects,buffs,apply,applyPlan,run,pieceEvent,phaseStart,phaseEnd,activationStart,activationEnd,heroStart,heroEnd,heroMoved,moveCost,moveUnit,enemyArmor,enemyAttackPenalty,attackMods,damageEnemy,recover,objectiveArmor,objectiveDamage,objectiveAfterDamage,q052RevealSection,q052RepairEligibility,resolveQ052Repair,q052SectionTarget,q052AttackSection,q052PhaseOutcome,q052EndEnemyPhase,q054BellHealth,q054BellEligibility,resolveQ054Bell,q054Pending,q054ResolveChoice,q054EndEnemyPhase,q054VictoryEvidence,q054VerifyPhaseVictory,q054ValidatePhase,q055EndEnemyPhase,q055StormReceipt,q055ValidateStormPhase,q055RevealChainworks,q055IsGuard,q055RecordGuardDefeat,q055RecoverChainworksGuards,q055ValidateGuardPhase,q057AnchorHealth,q057RecoverTrench,q057RevealTrench,q057AnchorEligibility,resolveQ057Anchor,q057IsBoss,q057EndEnemyPhase,q057VictoryEvidence,q057VerifyPhaseVictory,q057ValidatePhase,q059IsGuard,q059RevealDeepheart,q059RecoverDeepheart,q059RecoverCrushed,q059DeepheartClear,q059VictoryEvidence,q059VerifyPhaseVictory,q059EndEnemyPhase,q059DescentReceipt,q059ValidatePhase,q056SegmentIds,q056NormalizeSegments,q056RestoreEligibility,resolveQ056Segment,q056RevealBeaconVault,q056VictoryEvidence,q056ValidatePhase,q058SiteStatus,q058NeedsChoice,q058NormalizeSites,q058ChooseSites,q058SaveSiteEligibility,resolveQ058Site,q058VictoryEvidence,q058CrisisReceipt,q058EndEnemyPhase,q058ValidatePhase,resolveQ048Root,q048RecoveryEligibility,recoverQ048Trinket,q030Setup,q030RevealEnemies,q030DamageLock,q030ResolveChoice,q030Pending,interactionOptions,interact,encounterEnd,reconcileTethers,preserve,expire,effectKey};
+return {version:'10.74',C,A,B,S,M,scope,phaseToken,encounter,enemyId,state,uid,caveEnemyRevealed,all,find,body,pos,key,party,edges,objectives,context,normalHero,normalEnemy,heroEffects,buffs,apply,applyPlan,run,pieceEvent,phaseStart,phaseEnd,activationStart,activationEnd,heroStart,heroEnd,heroMoved,moveCost,moveUnit,enemyArmor,enemyAttackPenalty,attackMods,damageEnemy,recover,objectiveArmor,objectiveDamage,objectiveAfterDamage,q052RevealSection,q052RepairEligibility,resolveQ052Repair,q052SectionTarget,q052AttackSection,q052PhaseOutcome,q052EndEnemyPhase,q054BellHealth,q054BellEligibility,resolveQ054Bell,q054Pending,q054ResolveChoice,q054EndEnemyPhase,q054VictoryEvidence,q054VerifyPhaseVictory,q054ValidatePhase,q055EndEnemyPhase,q055StormReceipt,q055ValidateStormPhase,q055RevealChainworks,q055IsGuard,q055RecordGuardDefeat,q055RecoverChainworksGuards,q055ValidateGuardPhase,q057AnchorHealth,q057RecoverTrench,q057RevealTrench,q057AnchorEligibility,resolveQ057Anchor,q057IsBoss,q057EndEnemyPhase,q057VictoryEvidence,q057VerifyPhaseVictory,q057ValidatePhase,q059IsGuard,q059RevealDeepheart,q059RecoverDeepheart,q059RecoverCrushed,q059DeepheartClear,q059VictoryEvidence,q059VerifyPhaseVictory,q059EndEnemyPhase,q059DescentReceipt,q059ValidatePhase,q060ChainHealth,q060BindOpening,q060RecoverOpening,q060IsBoss,q060DeepChainEligibility,resolveQ060DeepChain,q060VictoryEvidence,q060VerifyPhaseVictory,q060ValidatePhase,q056SegmentIds,q056NormalizeSegments,q056RestoreEligibility,resolveQ056Segment,q056RevealBeaconVault,q056VictoryEvidence,q056ValidatePhase,q058SiteStatus,q058NeedsChoice,q058NormalizeSites,q058ChooseSites,q058SaveSiteEligibility,resolveQ058Site,q058VictoryEvidence,q058CrisisReceipt,q058EndEnemyPhase,q058ValidatePhase,resolveQ048Root,q048RecoveryEligibility,recoverQ048Trinket,q030Setup,q030RevealEnemies,q030DamageLock,q030ResolveChoice,q030Pending,interactionOptions,interact,encounterEnd,reconcileTethers,preserve,expire,effectKey};
 });

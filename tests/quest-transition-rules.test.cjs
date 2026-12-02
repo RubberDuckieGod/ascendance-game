@@ -202,6 +202,109 @@ test('Q059 applies a failed WE019 opening penalty once and preserves its extra C
  }
 });
 
+function drownedTideFixture(count,prepare=()=>{}){
+ const fixture=tempestQuestFixture('Q060',count),{before,state}=fixture,game=state.game;
+ prepare(before);
+ const setup=rules.drownedTideSetup(before);
+ const enemies=require('../server/encounter-core-enemies-v1070.js');
+ Object.assign(game,rules.canonicalResources(before,'Q060').values);
+ game.campaign=clone(before.campaign);game.campaign.currentQuest='Q060';game.campaign.downtime=false;
+ game.campaign.c56Quest=setup.quest;
+ game.pool=['L197','L196'].map(id=>({id}));
+ game.tiles={'0,0':{id:'L198',name:'Leviathan Heart',terrain:'Abyssal',visited:true,
+  enemies:setup.enemyIds.map(enemyId=>({...clone(enemies[enemyId]),enemyId,conditions:[]}))}};
+ return fixture;
+}
+
+test('Q060 accepts the authored finale from a completed Q059 for each party size and final Doomtide tier',()=>{
+ const base=[['E105','E104'],['E105','E104','E103'],['E105','E104','E103','E104'],['E105','E104','E103','E104','E103']];
+ for(const count of [1,2,3,4])for(const track of [0,2,3,5,6,7,8]){
+  const {before,state,cmd}=drownedTideFixture(count,before=>{before.campaign.c5Doomtide=track});
+  const accepted=rules.validate(before,state,cmd);
+  assert.equal(accepted.error,undefined);
+  const g=accepted.state.game,q=g.campaign.c56Quest;
+  const ids=base[count-1];
+  const expected=track<=2?ids.filter((_,index)=>index!==1):
+   track===8?[...ids,'E103','E104']:track>=6?[...ids,'E104']:ids;
+  assert.deepEqual(g.tiles['0,0'].enemies.map(e=>e.enemyId),expected);
+  assert.equal(q.flags.q060PartySize,count);
+  assert.equal(q.flags.effectiveFinalTrack,track);
+  assert.deepEqual(Object.values(q.objectives).map(chain=>[chain.hp,chain.max]),count===1?[[2,2],[2,2]]:[[2,2],[2,2],[2,2]]);
+ }
+});
+
+test('Q060 applies earned Ashenport and prior-route aids, uses finite stock, and refuses forged setup',()=>{
+ const {before,state,cmd}=drownedTideFixture(3,before=>{
+  before.lootDeck=['LT002','LT001','LT002'];
+  before.partyQuestItems.push('LT182','LT183');
+  Object.assign(before.campaign,{c5Doomtide:8,c5SavedSites:['L164','L165','L166'],c5SwiftDescent:true});
+ });
+ const opened=rules.validate(before,state,cmd);
+ assert.equal(opened.error,undefined);
+ const g=opened.state.game,q=g.campaign.c56Quest;
+ assert.equal(g.campaign.c5Doomtide,8);
+ assert.equal(q.flags.effectiveFinalTrack,7);
+ assert.deepEqual(q.flags.q060Aids,{admiralty:false,freewake:true,beaconChapel:true,beaconLens:true,chainSigil:true,swiftDescent:true});
+ assert.deepEqual(g.tiles['0,0'].enemies.map(e=>e.enemyId),['E105','E103','E104','E104']);
+ assert.deepEqual(Object.values(q.objectives).map(chain=>chain.hp),[1,2,2]);
+ assert.equal(q.objectives['L198#0'].headStartByLT183,true);
+ assert.deepEqual(g.lootDeck,['LT001']);
+ assert.deepEqual(g.partyHeroes.map(hero=>g.inventory[hero]?.find(r=>r.id==='LT002')?.qty||0),[1,1,0]);
+ assert.ok(g.partyHeroes.every(hero=>g.heroRuntimeStates[hero].conditions.includes('Guarded')));
+ for(const change of [
+  g=>g.campaign.c56Quest.objectives['L198#0'].hp=0,
+  g=>g.campaign.c56Quest.flags.q060Aids.admiralty=true,
+  g=>g.campaign.c56Quest.flags.transformed=true,
+  g=>g.tiles['0,0'].enemies.shift(),
+  g=>g.pool.push({id:'L195'}),
+  g=>g.inventory.Rowan[0].qty++,
+ ]){
+  const altered=clone(state);change(altered.game);
+  assert.ok(rules.validate(before,altered,cmd).error);
+ }
+ const hall=drownedTideFixture(2,before=>{before.campaign.c5SavedSites=['L163'];before.campaign.c5Doomtide=5});
+ const hallOpened=rules.validate(hall.before,hall.state,hall.cmd);
+ assert.equal(hallOpened.error,undefined);
+ assert.equal(hallOpened.state.game.campaign.c56Quest.flags.q060Aids.admiralty,true);
+ assert.deepEqual(hallOpened.state.game.tiles['0,0'].enemies.map(e=>e.enemyId),['E105','E104','E103']);
+});
+
+test('Q060 records a final defeat once without rebuilding the board or accepting a retreat',()=>{
+ const {before,state,cmd}=drownedTideFixture(2,before=>{
+  before.campaign.c5Doomtide=6;before.campaign.c5SavedSites=['L164','L166'];
+  before.campaign.factionReputation3342={beaconOrder:2};
+ });
+ const opening=rules.validate(before,state,cmd).state.game;
+ assert.equal(rules.finishDrownedTideDefeat(opening),false);
+ const defeated=clone(opening);defeated.round=3;defeated.phase='Enemy Phase';
+ for(const hero of defeated.partyHeroes)defeated.heroRuntimeStates[hero].hp=0;
+ assert.equal(rules.finishDrownedTideDefeat(defeated,{now:()=> '2026-12-02T10:00:00Z'}),true);
+ assert.equal(rules.finishDrownedTideDefeat(defeated),false);
+ assert.equal(defeated.round,3);
+ assert.equal(defeated.phase,'Hero Phase');
+ assert.deepEqual(defeated.tiles,opening.tiles);
+ assert.equal(defeated.campaign.day,opening.campaign.day);
+ assert.equal(defeated.campaign.questStatus.Q060,'Failed');
+ assert.equal(defeated.campaign.campaignEnded,true);
+ assert.deepEqual(defeated.campaign.c5FinaleState,{finalDoomtide:6,savedSites:['L164','L166'],
+  factionReputation:{beaconOrder:2},serikFate:null,leviathanOutcome:null});
+ assert.deepEqual(defeated.campaign.lastQuestOutcome,{quest:'Q060',outcome:'Failed',day:opening.campaign.day,q060Defeat:true});
+ assert.equal(defeated.campaign.history.length,opening.campaign.history.length+1);
+ assert.equal(rules.validateDrownedTideOutcome(opening,defeated,{phaseResult:true}),null);
+ assert.match(rules.validateDrownedTideOutcome(opening,defeated),/room confirms a final defeat/);
+ for(const change of [
+  g=>g.heroRuntimeStates.Rowan.hp=1,
+  g=>g.campaign.history.push(g.campaign.history.at(-1)),
+  g=>g.campaign.lastQuestOutcome.outcome='Retreated',
+  g=>g.campaign.c5FinaleState.savedSites.push('L163'),
+ ]){
+  const forged=clone(defeated);change(forged);
+  assert.match(rules.validateDrownedTideOutcome(opening,forged,{phaseResult:true}),/every party Hero is defeated/);
+ }
+ assert.deepEqual(defeated.xp,opening.xp);
+ assert.deepEqual(defeated.partyQuestItems,opening.partyQuestItems);
+});
+
 function maelstromFixture(){
  const fixture=regionalFixture('Q055'),{before,state}=fixture,game=state.game;
  before.campaign.c5Doomtide=5;
