@@ -17,6 +17,53 @@ test('a new attempt may use the same physical Location IDs on a rebuilt board',(
  const g={tiles:{'0,0':t('L000')},pool:[t('L047'),t('L010')]};assert.equal(L.repairLocationPool(g).changed,false);
  assert.equal(L.placementIssue(g,t('L047'),'1,0'),'');
 });
+
+function stalledCathedral(){
+ const origin={id:'L183',terrain:'Ruins',revealed:true,visited:true,edges:{N:1,E:0,S:1,W:1},enemies:[{id:'E100',hp:14}]};
+ const crypt={id:'L184',terrain:'Ruins',edges:{N:1,E:1,S:1,W:0},searchCount:0,visited:false,enemies:[]};
+ const quest={id:'Q054',resolved:false,flags:{revealed:{L183:true}},objectives:{
+  'L183#0':{loc:'L183',hp:0,max:2},'L183#1':{loc:'L183',hp:1,max:2},'L184#0':{loc:'L184',hp:1,max:2}}};
+ const g={phase:'Hero Phase',partyHeroes:['Aldric','Lyra'],hero:{x:0,y:0},actions:1,lyra:{x:0,y:0,actions:2},
+  campaign:{currentQuest:'Q054',activeEvent:'WE018',questStatus:{Q054:'Available'},c56Quest:quest},tiles:{'0,0':origin},pool:[t('L181'),crypt,t('L185'),t('L180')]};
+ return {g,origin,crypt,quest};
+}
+test('Q054 room recovery places the exact saved Salt Crypt once while preserving actions, Bells, and pool order',()=>{
+ const {g,origin,crypt,quest}=stalledCathedral(),context={pendingByHero:{}},before=structuredClone(g);
+ const result=L.repairLocationPool(g,context);
+ assert.deepEqual(result,{changed:true,removed:[]});
+ assert.equal(g.tiles['0,-1'],crypt);assert.equal(g.tiles['0,0'],origin);assert.deepEqual(origin,before.tiles['0,0']);
+ assert.equal(crypt.revealed,true);assert.equal(crypt.visited,false);assert.deepEqual(crypt.enemies,[]);
+ assert.deepEqual(g.pool.map(card=>card.id),['L181','L185','L180']);
+ assert.deepEqual(quest.flags.revealed,{L183:true,L184:true});
+ assert.deepEqual(quest.objectives,before.campaign.c56Quest.objectives);
+ assert.equal(g.actions,before.actions);assert.deepEqual(g.lyra,before.lyra);
+ assert.deepEqual(L.repairLocationPool(g,context),{changed:false,removed:[]});
+});
+test('Q054 room recovery leaves reserved, already-explored, blocked, and out-of-scope saves alone',()=>{
+ const blockedCases=[
+  {context:{}},
+  {context:{pendingByHero:{Lyra:{kind:'explore',tile:t('L185')}}}},
+  {context:{pendingByHero:{},legacyPending:{pLoc:t('L184')}}},
+  {context:{pendingByHero:{},legacyPending:{skipLoc:[t('L184')]}}},
+  {alter:({g})=>{g.pendingExploreHero3257='Lyra'}},
+  {alter:({g})=>{g.partyHeroes=['Aldric']}},
+  {alter:({g})=>{g.campaign.downtime=true}},
+  {alter:({g})=>{g.tiles['1,0']=t('L185');g.pool=g.pool.filter(card=>card.id!=='L185')}},
+  {alter:({g})=>{g.pool=g.pool.filter(card=>card.id!=='L184')}},
+  {alter:({origin})=>{origin.edges.N={open:true,fractured:true}}},
+  {alter:({crypt})=>{crypt.edges.S={open:true,blocked:true}}},
+  {alter:({quest})=>{quest.objectives['L184#0'].hp=0}},
+ ];
+ for(const {context={pendingByHero:{}},alter} of blockedCases){
+  const fixture=stalledCathedral();alter?.(fixture);
+  const before=structuredClone(fixture.g),result=L.repairLocationPool(fixture.g,context);
+  // The unrelated pool de-duplication still applies to a live reserved card.
+  if(context.pendingByHero?.Lyra)before.pool=before.pool.filter(card=>card.id!=='L185');
+  assert.equal(result.changed,!!context.pendingByHero?.Lyra);
+  assert.deepEqual(fixture.g,before);
+ }
+});
+
 test('all timed events permit an attempt on the last day until that attempt resolves; cannot begin another after deadline',()=>{
  for(let i=1;i<=24;i++){const id='WE'+String(i).padStart(3,'0'),ev=W.event(id),q=ev.quests[0].id;
   if(!ev.dayLimit)continue;const c={activeEvent:id,currentQuest:q,day:ev.dayLimit,downtime:true,questStatus:{[q]:'Available'},history:[{event:id,quest:q,day:ev.dayLimit-1,outcome:'Failed'}]};

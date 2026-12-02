@@ -45,7 +45,7 @@ function c56NearestRevealedConnected(loc){let q=entry(loc);if(!q)return null;let
 function c56SpawnAt(loc,id,n=1){let t=tile(loc)||c56NearestRevealedConnected(loc);return spawn(t,id,n)}
 function c56LiveObjectiveCount(s=qs()){return Object.values(s?.objectives||{}).filter(o=>o.hp>0).length}
 function c56NormalizeObjectives(id,s,c){let n=psize();if(n!==1)return;
- let keep={Q049:2,Q051:2,Q053:2,Q054:2,Q056:2,Q057:3,Q058:3,Q060:2,Q061:2,Q063:2,Q065:2,Q066:2,Q067:2,Q068:2,Q069:3,Q070:3,Q072:2}[id];if(keep==null)return;let es=Object.entries(s.objectives||{});for(let i=keep;i<es.length;i++)delete s.objectives[es[i][0]];s.flags.oneHeroObjectiveNeed={Q058:2,Q070:2}[id]||keep}
+ let keep={Q049:2,Q051:2,Q053:2,Q056:2,Q057:3,Q058:3,Q060:2,Q061:2,Q063:2,Q065:2,Q066:2,Q067:2,Q068:2,Q069:3,Q070:3,Q072:2}[id];if(keep==null)return;let es=Object.entries(s.objectives||{});for(let i=keep;i<es.length;i++)delete s.objectives[es[i][0]];s.flags.oneHeroObjectiveNeed={Q058:2,Q070:2}[id]||keep}
 function c56RouteCount(s=qs(),ids=[]){return ids.filter(id=>s?.flags?.revealed?.[id]).length}
 function c56GateStore(id,s){let gate={Q055:['L189',3],Q056:['L188',1],Q059:['L197',3],Q071:['L233',hasItem('LT189')?3:4]}[id];if(!gate)return;let [gid,need]=gate,ix=(g.pool||[]).findIndex(t=>t?.id===gid);if(ix>=0){s.flags.gated=s.flags.gated||{};s.flags.gated[gid]=g.pool.splice(ix,1)[0];s.flags.gated[gid].c56GateNeed=need;log56(id+': '+gid+' is gated until its route condition is met.')}}
 function c56UnlockGate(){let id=qid(),s=qs();if(!s?.flags?.gated)return;for(const [gid,t] of Object.entries({...s.flags.gated})){let ok=false;if(id==='Q055')ok=c56RouteCount(s,['L180','L185','L186','L187'])>=Number(t.c56GateNeed||3);else if(id==='Q056'){let x=tile('L187');ok=!!x&&(Number(x.searchCount||0)>0||living(x).length===0)}else if(id==='Q059')ok=c56RouteCount(s,['L194','L195','L196'])>=Number(t.c56GateNeed||3);else if(id==='Q071')ok=c56RouteCount(s,['L228','L229','L230','L231','L232'])>=Number(t.c56GateNeed||4);if(ok){delete t.c56GateNeed;g.pool.push(t);delete s.flags.gated[gid];log56(id+': route condition met — '+gid+' is now available to Explore.')}}}
@@ -53,7 +53,6 @@ async function c56ImmediateActivation(e,label='Immediate activation'){try{let p=
 function c56ObjectiveDestroyed(id,loc,s){let n=completeCount(s);if(id==='Q049'){if(n===1)c56RemoveMarker('Flood');else if(n===2)c56SpawnAt(loc,'E089',1);}
  if(id==='Q051'){if(n===1)c56SpawnAt('L176','E088',1);else if(n===2)c56DamageHeroesAt('L176',1,'Q051 second Bell Lock surge');else if(n===3){let b=living(tile('L176')).find(e=>enemyId(e)==='E097');if(b)setTimeout(()=>c56ImmediateActivation(b,'Q051 final Bell Lock'),0)}}
  if(id==='Q053'){if(n===1){let h=controlledHero();drawCardsForHero(h,1);log56('Q053 first Memory Anchor: '+heroDisplayName(h)+' draws 1 card.')}else if(n===2)c56Pacify('E094');else if(n===3){gainItem('LT181');adjustTrack(-1)}}
- if(id==='Q054'){let ghost=!!g.campaign?.c5GhostFleetReleased;if(n%2===1){if(ghost&&!s.flags.ghostCancelUsed){s.flags.ghostCancelUsed=true;log56('Ghost Fleet Released cancels the first Choir Bell reinforcement.')}else c56SpawnAt(loc,'E096',1)}else c56DiscardOrDamageHere('L183','Q054 Choir Bell backlash')}
  if(id==='Q056'){if(n===1){c56RemoveMarker('Gale')||c56RemoveMarker('Flood')}else if(n===2){let hs=partyHeroes().filter(h=>!heroDefeated(h));let h=hs[0];if(h)healHeroBy(h,2,'Q056 second Lens Segment')}else if(n===3){gainItem('LT182');adjustTrack(-1)}}
  if(id==='Q057'){if(n===1||n===3){if(hasItem('LT181')&&!s.flags.ghostCancelUsed){s.flags.ghostCancelUsed=true;log56('Ghost Fleet Pennant cancels the first Chain reinforcement.')}else c56SpawnAt(loc,'E102',1)}else if(n===2)c56DamageHeroesAt(loc,1,'Q057 Chain Anchor surge');else if(n===4){let b=Object.values(g.tiles||{}).flatMap(t=>living(t)).find(e=>enemyId(e)==='E105');if(b)setTimeout(()=>c56ImmediateActivation(b,'Q057 final Chain Anchor'),0)}}
  if(id==='Q060'&&c56LiveObjectiveCount(s)===0){for(const t of Object.values(g.tiles||{}))for(const e of [...living(t)]){let tags=(C56_ENEMIES[enemyId(e)]?.enemyType||'')+' '+(C56_ENEMIES[enemyId(e)]?.traits||'');if(enemyId(e)!=='E106'&&!/Boss/i.test(C56_ENEMIES[enemyId(e)]?.difficulty||'')&&/Drowned|Sea/i.test(tags)){e.hp=Math.max(0,e.hp-3);log56('Last Deep Chain breaks: '+e.name+' suffers 3 damage.')}}}
@@ -69,7 +68,7 @@ function c56FinalSetup(id,t,s){if(s.flags.finalSetupApplied)return;s.flags.final
  if(eff<=2){let e=nonboss()[0];if(e){t.enemies=t.enemies.filter(x=>x!==e);log56('Low '+trackName()+': remove '+e.name+' from finale setup.')}}else if(eff>=8){spawn(t,id==='Q060'?'E103':'E117',1);spawn(t,id==='Q060'?'E104':'E122',1)}else if(eff>=6)spawn(t,id==='Q060'?'E104':'E122',1);
  if(id==='Q060'&&g.campaign?.c5SwiftDescent){let e=nonboss()[0];if(e){t.enemies=t.enemies.filter(x=>x!==e);log56('Swift Descent removes '+e.name+' from finale setup.')}}if(id==='Q072'&&g.campaign?.c6SwiftZenith){let e=nonboss()[0];if(e){t.enemies=t.enemies.filter(x=>x!==e);log56('Swift Zenith removes '+e.name+' from finale setup.')}}
  if(id==='Q060'&&g.campaign?.c5SavedSites?.includes?.('L165')&&!s.flags.freewakeSupplies){s.flags.freewakeSupplies=true;for(const h of partyHeroes())try{addInventoryItem(h,'LT002','loot',1)}catch(_){}log56('Freewake Exchange saved: each Hero receives 1 Common Healing Potion before the finale.')}if(id==='Q060'&&g.campaign?.c5SavedSites?.includes?.('L166')){for(const h of partyHeroes())addHeroCondition(h,'Guarded');log56('Beacon Chapel saved: Heroes begin Q060 Guarded.')}if(id==='Q072'&&g.campaign?.c6SavedSites?.includes?.('L204')){for(const h of partyHeroes())addHeroCondition(h,'Inspired');log56('First Dawn Temple saved: Heroes begin Q072 Inspired.')}}
-function c56RouteMarkerReveal(t){let id=qid(),s=qs(),track=Number(g.campaign[trackKey()]??2);if(track<3||id==='Q052'&&track>=8)return;if(['Q052','Q053','Q054'].includes(id)&&/(Coast|Dock|Cave|Cavern)/i.test(String(t.terrain)+' '+String(t.traits))){let cap=track>=6?2:1;s.flags.routeFloodCount=Number(s.flags.routeFloodCount||0);if(s.flags.routeFloodCount<cap&&!t.c56Flood){if(id==='Q051'&&hasItem('LT179')&&!s.flags.tideglassFloodIgnored){s.flags.tideglassFloodIgnored=true;log56('Tideglass Chart ignores the first Flood Marker.')}else{t.c56Flood=true;s.flags.routeFloodCount++;log56('Doomtide: Flood Marker placed on '+t.name+'.')}}}if(['Q064','Q065','Q066'].includes(id)&&/(Desert|Ruins)/i.test(String(t.terrain)+' '+String(t.traits))){let cap=track>=6?2:1;s.flags.routeMirageCount=Number(s.flags.routeMirageCount||0);if(s.flags.routeMirageCount<cap&&!t.c56Mirage){t.c56Mirage=true;s.flags.routeMirageCount++;log56('Sunfall: Mirage Marker placed on '+t.name+'.')}}}
+function c56RouteMarkerReveal(t){let id=qid(),s=qs(),track=Number(g.campaign[trackKey()]??2);if(track<3||['Q052','Q054'].includes(id)&&track>=8)return;const floodRoute=id==='Q054'?/^(Coast|Dock|Cave|Cavern)$/i.test(t.terrain):/(Coast|Dock|Cave|Cavern)/i.test(String(t.terrain)+' '+String(t.traits));if(['Q052','Q053','Q054'].includes(id)&&floodRoute){let cap=track>=6?2:1;s.flags.routeFloodCount=Number(s.flags.routeFloodCount||0);if(s.flags.routeFloodCount<cap&&!t.c56Flood){if(id==='Q051'&&hasItem('LT179')&&!s.flags.tideglassFloodIgnored){s.flags.tideglassFloodIgnored=true;log56('Tideglass Chart ignores the first Flood Marker.')}else{t.c56Flood=true;s.flags.routeFloodCount++;log56('Doomtide: Flood Marker placed on '+t.name+'.')}}}if(['Q064','Q065','Q066'].includes(id)&&/(Desert|Ruins)/i.test(String(t.terrain)+' '+String(t.traits))){let cap=track>=6?2:1;s.flags.routeMirageCount=Number(s.flags.routeMirageCount||0);if(s.flags.routeMirageCount<cap&&!t.c56Mirage){t.c56Mirage=true;s.flags.routeMirageCount++;log56('Sunfall: Mirage Marker placed on '+t.name+'.')}}}
 function c56Q052Sections(state){
  return Object.entries(state.objectives||{}).filter(([id,section])=>{
   const zone=tile(section.loc);
@@ -88,7 +87,13 @@ function revealBreakwater(t,state){
  }
  check();
 }
-function protect(e){if(!e||e.__c56Protected)return;e.__c56Protected=true;let val=Number(e.hp||e.max||1);try{Object.defineProperty(e,'hp',{enumerable:true,configurable:true,get(){return val},set(v){let old=val,n=Math.max(0,Number(v)||0),c=C56_CFG[qid()]||{},s=qs();if(c.boss&&enemyId(e)===c.boss&&c.floor&&remainingHp(s)>0)n=Math.max(Number(c.floor),n);if(c.transform&&enemyId(e)===c.transform[1]&&remainingHp(s)>0)n=Math.max(Math.ceil(Number(c.transform[3]||0)/2),n);val=n;if(qid()==='Q060'&&enemyId(e)==='E106'&&old>22&&n<=22&&!s.flags.phase2Immediate){s.flags.phase2Immediate=true;setTimeout(()=>c56ImmediateActivation(e,'Q060 Leviathan Heart threshold'),0)}if(qid()==='Q072'&&enemyId(e)==='E125'&&old>24&&n<=24&&!s.flags.phase2Immediate){s.flags.phase2Immediate=true;setTimeout(()=>c56ImmediateActivation(e,'Q072 Fallen Sun threshold'),0)}}})}catch(_){}}
+function protect(e){
+ if(!e)return;
+ const cathedralBoss=enemyId(e)==='E100';
+ // Saved enemies keep old markers, but serialization does not preserve setters.
+ if(cathedralBoss?Object.getOwnPropertyDescriptor(e,'hp')?.set:e.__c56Protected)return;
+ if(cathedralBoss)delete e.__c56Protected;else e.__c56Protected=true;
+ let val=Number(cathedralBoss?(e.hp??e.max??1):(e.hp||e.max||1));try{Object.defineProperty(e,'hp',{enumerable:true,configurable:true,get(){return val},set(v){let old=val,n=Math.max(0,Number(v)||0),c=C56_CFG[qid()]||{},s=qs();if(c.boss&&enemyId(e)===c.boss&&c.floor&&remainingHp(s)>0)n=Math.max(cathedralBoss?Math.min(old,Number(c.floor)):Number(c.floor),n);if(c.transform&&enemyId(e)===c.transform[1]&&remainingHp(s)>0)n=Math.max(Math.ceil(Number(c.transform[3]||0)/2),n);val=n;if(qid()==='Q060'&&enemyId(e)==='E106'&&old>22&&n<=22&&!s.flags.phase2Immediate){s.flags.phase2Immediate=true;setTimeout(()=>c56ImmediateActivation(e,'Q060 Leviathan Heart threshold'),0)}if(qid()==='Q072'&&enemyId(e)==='E125'&&old>24&&n<=24&&!s.flags.phase2Immediate){s.flags.phase2Immediate=true;setTimeout(()=>c56ImmediateActivation(e,'Q072 Fallen Sun threshold'),0)}}})}catch(_){}}
 function registerData(){
  for(const l of C56_LOCATIONS)if(!LOCS.some(x=>x.id===l.id))LOCS.push(clone(l));
  for(const l of C56_LOOT)if(!LOOT_CARDS.some(x=>x.id===l.id))LOOT_CARDS.push(clone(l));
@@ -101,7 +106,7 @@ function ensureCampaign(){g.campaign=g.campaign||{};g.campaign.questStatus=g.cam
 function eventSetup(id){ensureCampaign();let wid=EVENT_BY_QUEST[id];g.campaign.activeEvent=wid;g.campaign.currentQuest=id;g.campaign.campaignEnded=false;g.campaign.downtime=false;for(const q of C56_WORLD_EVENTS[wid].quests)if(!['Completed','Failed'].includes(g.campaign.questStatus[q.id]))g.campaign.questStatus[q.id]='Available';if(id<'Q061'&&g.campaign.c5Doomtide==null)g.campaign.c5Doomtide=2;if(id>='Q061'&&g.campaign.c6Sunfall==null)g.campaign.c6Sunfall=2}
 function standalone(id){let c=id<'Q061'?5:6,flag='c'+c+'StandaloneApplied';if((c===5&&id!=='Q049')||(c===6&&id!=='Q061')||g.campaign[flag])return;let hs=partyHeroes(),has=hs.some(h=>Number(g.xp?.[h]||0)>0);if(has)return;g.campaign[flag]=true;let xp=c===5?6500:9000,lvl=c===5?11:13;g.xp=g.xp||{};g.levels=g.levels||{};for(const h of hs){g.xp[h]=xp;g.levels[h]=lvl;for(const r of c===5?['Epic','Legendary']:['Legendary','Mythic'])try{drawEquipmentReward(r,h)}catch(_){}}g.gold=(c===5?225:275)*hs.length;let pm=g.campaign.professionMastery3280||(g.campaign.professionMastery3280={});if(!Object.keys(pm).length){pm[c===5?'Artificing':'Enchanting']=c===5?4:5;pm[c===5?'Blacksmithing':'Artificing']=c===5?3:4}log56('Standalone Campaign '+c+' entry applied: Level '+lvl+' / '+xp+' XP.')}
 function initState(id){let s=qs(),c=C56_CFG[id]||{};s.resolved=false;s.counters={};s.flags={optional:{},revealed:{},transformed:false,trackReduction:false};s.objectives={};for(const row of c.obj||[]){let [loc,count,hp]=row;for(let i=0;i<count;i++)s.objectives[loc+'#'+i]={loc,hp,max:hp,label:c.siteMode?'Site':'Objective'}}c56NormalizeObjectives(id,s,c);if(c.timer)s.counters[c.timer]=0;applyStartAids(id,s);c56GateStore(id,s)}
-function applyStartAids(id,s){if(id==='Q051'&&hasItem('LT179'))firstDamage(s,'L176');if(id==='Q054'&&hasItem('LT180'))removeOneObjective(s);if(id==='Q057'&&hasItem('LT182'))firstDamage(s,'L189');if(id==='Q060'&&hasItem('LT183'))firstDamage(s,'L198');if(id==='Q063'&&hasItem('LT185'))firstDamage(s,'L215');if(id==='Q066'&&hasItem('LT187'))removeOneObjective(s);if(id==='Q069'&&hasItem('LT188'))firstDamage(s,'L227');if(id==='Q072'&&g.campaign?.c6SavedSites?.includes?.('L203'))firstDamage(s,'L235');if(['Q061','Q063','Q066','Q072'].includes(id)&&window.ascRep3360?.objectiveHeadStart&&Object.values(s.objectives||{}).every(o=>o.hp===o.max)&&window.ascRep3360.objectiveHeadStart('Ward/Seal')){let o=Object.values(s.objectives||{})[0];if(o){o.hp=Math.max(0,o.hp-1);log56('Glasswright Enclave — Exalted: one Ward/Seal objective begins with 1 progress.')}}}
+function applyStartAids(id,s){if(id==='Q051'&&hasItem('LT179'))firstDamage(s,'L176');if(id==='Q057'&&hasItem('LT182'))firstDamage(s,'L189');if(id==='Q060'&&hasItem('LT183'))firstDamage(s,'L198');if(id==='Q063'&&hasItem('LT185'))firstDamage(s,'L215');if(id==='Q066'&&hasItem('LT187'))removeOneObjective(s);if(id==='Q069'&&hasItem('LT188'))firstDamage(s,'L227');if(id==='Q072'&&g.campaign?.c6SavedSites?.includes?.('L203'))firstDamage(s,'L235');if(['Q061','Q063','Q066','Q072'].includes(id)&&window.ascRep3360?.objectiveHeadStart&&Object.values(s.objectives||{}).every(o=>o.hp===o.max)&&window.ascRep3360.objectiveHeadStart('Ward/Seal')){let o=Object.values(s.objectives||{})[0];if(o){o.hp=Math.max(0,o.hp-1);log56('Glasswright Enclave — Exalted: one Ward/Seal objective begins with 1 progress.')}}}
 function firstDamage(s,loc){let x=Object.values(s.objectives||{}).find(o=>o.loc===loc&&o.hp>0);if(x)x.hp=Math.max(0,x.hp-1)} function removeOneObjective(s){let x=Object.values(s.objectives||{}).find(o=>o.hp>0);if(x)x.hp=0}
 function configure(id,stand=true,previousWorldEvents){
  if(!IDS.has(id)||!g)return;
@@ -113,13 +118,21 @@ function configure(id,stand=true,previousWorldEvents){
  g.encDeck=shuffle((id<'Q061'?C5_ENCS:C6_ENCS).map(clone));g.encDiscard=[];
  pLoc=pSearch=pEnc=selected=null;skipLoc=[];skipSearch=[];
  if(stand)standalone(id);
- if(id==='Q052'){
+ if(id==='Q052'||id==='Q054'){
   const source=previousWorldEvents?{...g,worldEventAuthority33627:previousWorldEvents}:g;
-  const setup=window.ascQuestTransitionRules33626.breakwaterSetup(source);
+  const rules=window.ascQuestTransitionRules33626;
+  const setup=id==='Q052'?rules.breakwaterSetup(source):rules.cathedralSetup(source);
   g.campaign.c5Doomtide=setup.doomtide;
-  if(setup.stormgateFlooded)g.campaign.c5StormgateFlooded=true;
+  if(id==='Q052'&&setup.stormgateFlooded)g.campaign.c5StormgateFlooded=true;
   g.campaign.c56Quest=setup.quest;
   if(setup.flood)start.c56Flood=true;
+  if(id==='Q054'&&setup.saltCrypt){
+   const cryptIndex=g.pool.findIndex(location=>location.id==='L184');
+   if(cryptIndex<0)throw Error('Q054 requires Salt Crypt in the Location supply.');
+   const [crypt]=g.pool.splice(cryptIndex,1);
+   g.tiles['0,-1']=crypt;
+   crypt.revealed=true;
+  }
   for(const enemy of setup.enemyIds)spawn(start,enemy);
   for(const enemy of start.enemies)if(setup.boostedIds.includes(enemyId(enemy))){
    enemy.hp++;enemy.max++;
@@ -131,9 +144,9 @@ function configure(id,stand=true,previousWorldEvents){
  log56(id+' — '+d.name+' loaded from '+WB+'. '+trackName()+' '+g.campaign[trackKey()]+'/8. Objective: '+d.win);
  try{render();mpLastSent='';mpScheduleState()}catch(_){}
 }
-function scaleSpawn(id,loc,list){let n=psize(),out=list.map(x=>[x[0],x[1]]);if(id==='Q057'&&loc==='L190')out=[['E105',1],['E103',1],['E104',1]];if(n===1){if(id==='Q051')out=[['E097',1],['E091',1]];else if(id==='Q054')out=[['E100',1],['E096',1]];else if(id==='Q060')out=[['E105',1],['E104',1]];else if(id==='Q063')out=[['E115',1],['E109',1]];else if(id==='Q072')out=[['E124',1],['E122',1]]}let extras=[];if(n>=3){let e={Q051:'E088',Q054:'E094',Q057:'E102',Q060:'E104',Q063:'E109',Q066:'E112',Q069:'E119',Q072:'E122'}[id];if(e)extras.push([e,1]);else if(out.length)extras.push([out[0][0],1])}if(n>=4){let e={Q051:'E092',Q054:'E098',Q057:'E104',Q060:'E103',Q063:'E114',Q066:'E117',Q069:'E122',Q072:'E117'}[id];if(e)extras.push([e,1]);else if(out.length>1)extras.push([out[1][0],1])}out.push(...extras);let t=tile(loc);for(const [eid,c] of out)spawn(t,eid,c)}
+function scaleSpawn(id,loc,list){let n=psize(),out=list.map(x=>[x[0],x[1]]);if(id==='Q057'&&loc==='L190')out=[['E105',1],['E103',1],['E104',1]];if(n===1){if(id==='Q051')out=[['E097',1],['E091',1]];else if(id==='Q060')out=[['E105',1],['E104',1]];else if(id==='Q063')out=[['E115',1],['E109',1]];else if(id==='Q072')out=[['E124',1],['E122',1]]}let extras=[];if(n>=3){let e={Q051:'E088',Q057:'E102',Q060:'E104',Q063:'E109',Q066:'E112',Q069:'E119',Q072:'E122'}[id];if(e)extras.push([e,1]);else if(out.length)extras.push([out[0][0],1])}if(n>=4){let e={Q051:'E092',Q057:'E104',Q060:'E103',Q063:'E114',Q066:'E117',Q069:'E122',Q072:'E117'}[id];if(e)extras.push([e,1]);else if(out.length>1)extras.push([out[1][0],1])}out.push(...extras);let t=tile(loc);for(const [eid,c] of out)spawn(t,eid,c)}
 function eligibleHigh(e,id){let d=C56_ENEMIES[enemyId(e)]||{},s=(d.enemyType||'')+' '+(d.traits||'');return id<'Q061'?/Drowned|Sea|Spirit/i.test(s):/Solar|Construct|Undead|Cinder/i.test(s)}
-function reveal(t,initial=false){if(!active()||!t)return;let c=C56_CFG[qid()]||{},s=qs();if(s.flags.revealed[t.id])return;s.flags.revealed[t.id]=true;if(qid()==='Q052')return revealBreakwater(t,s);if(c.reveal?.[t.id])scaleSpawn(qid(),t.id,c.reveal[t.id]);let track=Number(g.campaign[trackKey()]??2);if(track>=6&&!s.flags.highGroupApplied&&living(t).length){let group=living(t).filter(x=>eligibleHigh(x,qid())&&!/boss/i.test(String(C56_ENEMIES[enemyId(x)]?.difficulty||'')));if(group.length){for(const e of group){e.hp+=1;e.max=Number(e.max||e.hp)+1} s.flags.highGroupApplied=true;log56(trackName()+' 6+: first eligible scripted group gains +1 Health per enemy ('+group.length+' enemies).')}}c56RouteMarkerReveal(t);c56UnlockGate();if((qid()==='Q060'&&t.id==='L198')||(qid()==='Q072'&&t.id==='L235'))c56FinalSetup(qid(),t,s);check()}
+function reveal(t,initial=false){if(!active()||!t)return;let c=C56_CFG[qid()]||{},s=qs();if(s.flags.revealed[t.id])return;s.flags.revealed[t.id]=true;if(qid()==='Q052')return revealBreakwater(t,s);if(qid()==='Q054'){c56RouteMarkerReveal(t);check();return}if(c.reveal?.[t.id])scaleSpawn(qid(),t.id,c.reveal[t.id]);let track=Number(g.campaign[trackKey()]??2);if(track>=6&&!s.flags.highGroupApplied&&living(t).length){let group=living(t).filter(x=>eligibleHigh(x,qid())&&!/boss/i.test(String(C56_ENEMIES[enemyId(x)]?.difficulty||'')));if(group.length){for(const e of group){e.hp+=1;e.max=Number(e.max||e.hp)+1} s.flags.highGroupApplied=true;log56(trackName()+' 6+: first eligible scripted group gains +1 Health per enemy ('+group.length+' enemies).')}}c56RouteMarkerReveal(t);c56UnlockGate();if((qid()==='Q060'&&t.id==='L198')||(qid()==='Q072'&&t.id==='L235'))c56FinalSetup(qid(),t,s);check()}
 function objectiveAt(s,loc){return Object.entries(s.objectives||{}).find(([k,o])=>o.loc===loc&&o.hp>0)}
 function repairBreakwaterSection(sectionId){
  if(qid()!=='Q052'||qs().resolved||campaignDowntimeActive())return false;
@@ -143,7 +156,17 @@ function repairBreakwaterSection(sectionId){
  if(!repaired){log56('Q052: no damaged Breakwater Section here to repair.');return false}
  return window.ascEnemyRuntime1074?.q052Repair?.(tileKey,repaired);
 }
-function action(){let id=qid(),c=C56_CFG[id]||{},s=qs(),h=controlledHero(),p=heroPos(h),t=g.tiles[key(p.x,p.y)];if(!t)return;if(t.c56Mirage||((t.c56Flood||t.c56Crushed)&&living(t).length===0)){const owned=globalThis.ascEnemyWorld1074?.interactionOptions(g,h).find(o=>o.kind==='removeTerrain'&&o.allowed!==false&&['Flood','Mirage'].includes(globalThis.ascEnemyMarkers1074?.kind(g.enemyRules1074.pieces.find(p=>p.id===o.id))));if(owned&&globalThis.ascEnemyRuntime1074){ascEnemyRuntime1074.interact(owned.kind,owned.id);return}if(!spend(h,1))return;let k=t.c56Flood&&living(t).length===0?'c56Flood':t.c56Mirage?'c56Mirage':'c56Crushed',nm=k==='c56Flood'?'Flood':k==='c56Mirage'?'Mirage':'Crushed';delete t[k];log56(id+': '+heroDisplayName(h)+' clears '+nm+' Marker at '+t.name+'.');render();mpScheduleState();return}if(id==='Q052')return repairBreakwaterSection();let target=objectiveAt(s,t.id);if(target&&living(t).filter(e=>!c.boss||enemyId(e)!==c.boss).length===0){if(!spend(h,1))return;target[1].hp=Math.max(0,target[1].hp-1);log56(id+': '+t.name+' '+(c.siteMode?'site secured':'objective')+' '+target[1].hp+'/'+target[1].max+'.');if(target[1].hp===0){c56ObjectiveDestroyed(id,t.id,s);if(c.item&&completeCount(s)>=Number(s.flags.oneHeroObjectiveNeed||c.need||Object.keys(s.objectives).length))gainItem(c.item)}c56UnlockGate();check();render();mpScheduleState();return}let opt=(c.optional||[]).find(x=>x[0]===t.id&&!s.flags.optional[x[1]]);if(opt&&living(t).length===0){if(!spend(h,1))return;s.flags.optional[opt[1]]=true;log56(id+': optional objective '+opt[1]+' completed.');if(opt[1]==='survivor')adjustTrack(-1);check();render();mpScheduleState();return}log56('No current 1-Action Quest interaction is available here.')}
+const cathedralBellIds=['L183#0','L183#1','L184#0'];
+function damageChoirBell(bellId){
+ if(qid()!=='Q054'||qs().resolved||campaignDowntimeActive())return false;
+ const hero=controlledHero(),pos=heroPos(hero),tileKey=key(pos.x,pos.y),here=g.tiles[tileKey];
+ if(!here)return false;
+ const objectives=qs().objectives;
+ if(!bellId)bellId=cathedralBellIds.find(id=>objectives[id]?.loc===here.id&&objectives[id].hp>0);
+ if(!bellId){log56('Q054: no Choir Bell here to damage.');return false}
+ return window.ascEnemyRuntime1074?.q054Bell?.(tileKey,bellId);
+}
+function action(){let id=qid(),c=C56_CFG[id]||{},s=qs(),h=controlledHero(),p=heroPos(h),t=g.tiles[key(p.x,p.y)];if(!t)return;if(t.c56Mirage||((t.c56Flood||t.c56Crushed)&&living(t).length===0)){const owned=globalThis.ascEnemyWorld1074?.interactionOptions(g,h).find(o=>o.kind==='removeTerrain'&&o.allowed!==false&&['Flood','Mirage'].includes(globalThis.ascEnemyMarkers1074?.kind(g.enemyRules1074.pieces.find(p=>p.id===o.id))));if(owned&&globalThis.ascEnemyRuntime1074){ascEnemyRuntime1074.interact(owned.kind,owned.id);return}if(!spend(h,1))return;let k=t.c56Flood&&living(t).length===0?'c56Flood':t.c56Mirage?'c56Mirage':'c56Crushed',nm=k==='c56Flood'?'Flood':k==='c56Mirage'?'Mirage':'Crushed';delete t[k];log56(id+': '+heroDisplayName(h)+' clears '+nm+' Marker at '+t.name+'.');render();mpScheduleState();return}if(id==='Q052')return repairBreakwaterSection();if(id==='Q054')return damageChoirBell();let target=objectiveAt(s,t.id);if(target&&living(t).filter(e=>!c.boss||enemyId(e)!==c.boss).length===0){if(!spend(h,1))return;target[1].hp=Math.max(0,target[1].hp-1);log56(id+': '+t.name+' '+(c.siteMode?'site secured':'objective')+' '+target[1].hp+'/'+target[1].max+'.');if(target[1].hp===0){c56ObjectiveDestroyed(id,t.id,s);if(c.item&&completeCount(s)>=Number(s.flags.oneHeroObjectiveNeed||c.need||Object.keys(s.objectives).length))gainItem(c.item)}c56UnlockGate();check();render();mpScheduleState();return}let opt=(c.optional||[]).find(x=>x[0]===t.id&&!s.flags.optional[x[1]]);if(opt&&living(t).length===0){if(!spend(h,1))return;s.flags.optional[opt[1]]=true;log56(id+': optional objective '+opt[1]+' completed.');if(opt[1]==='survivor')adjustTrack(-1);check();render();mpScheduleState();return}log56('No current 1-Action Quest interaction is available here.')}
 function transformTick(){let c=C56_CFG[qid()]||{},s=qs();if(!c.transform||s.flags.transformed)return;let [from,to,at,hp]=c.transform;for(const t of Object.values(g.tiles||{})){let e=(t.enemies||[]).find(x=>enemyId(x)===from&&x.hp>0);if(e&&Number(e.hp)<=at){t.enemies=t.enemies.filter(x=>x!==e);spawn(t,to,1);let ne=(t.enemies||[]).find(x=>enemyId(x)===to);if(ne){ne.hp=hp;ne.max=hp;protect(ne)}s.flags.transformed=true;if(qid()==='Q060'&&psize()>=4)spawn(t,'E102',1);if(qid()==='Q072'&&psize()>=4)spawn(t,'E121',1);log56(qid()+': final phase — '+(C56_ENEMIES[to]?.name||to)+'.');break}}}
 function timerWave(c,s,v){let id=qid();if(c.timer==='crisis'&&[2,4,6].includes(v)){let open=Object.values(s.objectives||{}).find(o=>o.hp>0),eid=id==='Q058'?(v===2?'E090':v===4?'E096':'E104'):(v===2?'E109':v===4?'E118':'E122');if(open&&tile(open.loc))spawn(tile(open.loc),eid,1)}if(['storm','descent','ascent'].includes(c.timer)&&[2,4,6].includes(v)){let candidates=Object.values(g.tiles||{}).filter(t=>t&&t.id!==C56_QUESTS[id]?.start);if(candidates.length){let marker=c.timer==='storm'?'c56Gale':'c56Crushed',chosen=candidates[candidates.length-1];chosen[marker]=true;log56(id+': '+c.timer+' '+v+' places '+(marker==='c56Gale'?'Gale':'Crushed Route')+' Marker on '+chosen.name+'.')}}}
 let breakwaterSettlement=false;
@@ -172,15 +195,70 @@ function settleBreakwaterPhase(){
   }
  }finally{breakwaterSettlement=false}
 }
-function endPhase(){if(!active()||campaignDowntimeActive())return;let id=qid(),c=C56_CFG[id]||{},s=qs();if(s.resolved)return;if(id==='Q052')return settleBreakwaterPhase();if(c.production){s.flags.production=s.flags.production||{};for(const o of Object.values(s.objectives||{}))if(o.hp>0&&tile(o.loc)&&!heroAt(o.loc)){s.flags.production[o.loc]=(s.flags.production[o.loc]||0)+1;if(s.flags.production[o.loc]>=2){s.flags.production[o.loc]=0;spawn(tile(o.loc),'E117',1);log56('Q067: Solar Crucible spawns E117.')}}let golems=Object.values(g.tiles||{}).flatMap(t=>living(t)).filter(e=>enemyId(e)==='E117').length;if(id==='Q067'&&golems>=3)return resolve56('Failed','Q067 FAILED: 3 Sunforged Golems are simultaneously in play from the Crucibles.')}if(id==='Q054'&&g.round===4&&!s.flags.round4BellCheck){s.flags.round4BellCheck=true;s.flags.choirFast= c56LiveObjectiveCount(s)<=1;log56('Q054 Round 4 Bell check: '+c56LiveObjectiveCount(s)+' Bell(s) remain.')}if(c.timer){let advance=true;if(psize()===1&&['storm','descent','ascent'].includes(c.timer)&&Number(s.counters[c.timer]||0)%2===1)advance=false;if(advance)s.counters[c.timer]=(s.counters[c.timer]||0)+1;let v=s.counters[c.timer]||0;log56(id+' '+c.timer+' '+v+'/'+c.limit+'.');if(advance)timerWave(c,s,v);if(['Q055','Q059','Q071'].includes(id)&&v>=8){let gate={Q055:'L189',Q059:'L197',Q071:'L233'}[id];if(!s.flags.revealed[gate])return resolve56('Failed',id+' FAILED: '+c.timer+' reached 8 before '+gate+' was revealed.')}}transformTick();c56UnlockGate();check()}
+let cathedralSettlement=null,cathedralStateRequest=null;
+function cathedralRoom(){
+ return typeof mpMode!=='undefined'&&mpMode==='remote'&&typeof mpRoom!=='undefined'&&!!mpRoom;
+}
+function settleCathedralVictory(confirmedProof){
+ if(qid()!=='Q054'||qs().resolved||campaignDowntimeActive()||partyAllDefeated()||cathedralSettlement)return false;
+ if(cathedralRoom()&&!confirmedProof&&!window.ascRoomPhaseWorker33625?.executing?.())return false;
+ const proof=confirmedProof||window.ascEnemyWorld1074?.q054VictoryEvidence?.(g);
+ if(!proof)return false;
+ const day=g.campaign.day;
+ cathedralSettlement=proof;
+ try{
+  resolve56('Completed','Q054 COMPLETE: the Choir Bells are destroyed and Sister Nerezza is defeated.');
+  const outcome=g.campaign.lastQuestOutcome;
+  return outcome?.quest==='Q054'&&outcome.day===day&&outcome.outcome==='Completed';
+ }finally{cathedralSettlement=null}
+}
+function sameCathedralAttempt(state){
+ const campaign=state?.campaign,current=g?.campaign;
+ return campaign?.currentQuest==='Q054'&&current?.currentQuest==='Q054'&&campaign.day===current.day&&
+  campaign.instanceId32537===current.instanceId32537&&state.round===g.round&&
+  state.questTransitionAuthority33626?.epoch===g.questTransitionAuthority33626?.epoch;
+}
+function observeCathedralRoom(message){
+ if(!cathedralRoom()||message?.room!==mpRoom||message.from!=='SERVER'||!mpJoinReady||qid()!=='Q054'||qs().resolved)return;
+ if(['COMBAT_COMMAND_ACK','MECHANICS_COMMAND_ACK'].includes(message.type)&&!message.data?.duplicate&&
+    c56LiveObjectiveCount(qs())===0&&!bossAlive(C56_CFG.Q054,qs())){
+  cathedralStateRequest={room:mpRoom,hero:mpRole,instance:g.campaign.instanceId32537,day:g.campaign.day};
+  mpSend('REQUEST_STATE',{});
+  return;
+ }
+ if(!['STATE','ROOM_STATE'].includes(message.type))return;
+ const snapshot=message.data?.game;
+ if(!sameCathedralAttempt(snapshot)||Number(message.revision||0)<Number(mpRoomRevision||0))return;
+ const proof=window.ascEnemyWorld1074?.q054VictoryEvidence?.(snapshot);
+ if(!proof)return;
+ const room=mpRoom,hero=mpRole;
+ const turn=window.ascRoomTurn33618?.state?.();
+ const requested=cathedralStateRequest?.room===room&&cathedralStateRequest.hero===hero&&
+  cathedralStateRequest.instance===snapshot.campaign.instanceId32537&&cathedralStateRequest.day===snapshot.campaign.day;
+ const isHost=window.ascendancePartyLobby32759?.()?.players?.some(player=>player.hero===hero&&player.isHost===true);
+ if(turn?.turnHero?turn.turnHero!==hero:!requested&&!isHost)return;
+ queueMicrotask(()=>{
+  if(cathedralRoom()&&mpJoinReady&&mpRoom===room&&mpRole===hero&&sameCathedralAttempt(snapshot)&&!qs().resolved){
+   cathedralStateRequest=null;
+   settleCathedralVictory(proof);
+  }
+ });
+}
+function settleCathedralPhase(){
+ const recorded=!!qs().flags.q054Round4;
+ const round4=window.ascEnemyWorld1074?.q054EndEnemyPhase?.(g);
+ if(round4&&!recorded)log56('Q054: '+round4.remaining+' Choir Bell(s) remain after Round 4.');
+ return check();
+}
+function endPhase(){if(!active()||campaignDowntimeActive())return;let id=qid(),c=C56_CFG[id]||{},s=qs();if(s.resolved)return;if(id==='Q052')return settleBreakwaterPhase();if(id==='Q054')return settleCathedralPhase();if(c.production){s.flags.production=s.flags.production||{};for(const o of Object.values(s.objectives||{}))if(o.hp>0&&tile(o.loc)&&!heroAt(o.loc)){s.flags.production[o.loc]=(s.flags.production[o.loc]||0)+1;if(s.flags.production[o.loc]>=2){s.flags.production[o.loc]=0;spawn(tile(o.loc),'E117',1);log56('Q067: Solar Crucible spawns E117.')}}let golems=Object.values(g.tiles||{}).flatMap(t=>living(t)).filter(e=>enemyId(e)==='E117').length;if(id==='Q067'&&golems>=3)return resolve56('Failed','Q067 FAILED: 3 Sunforged Golems are simultaneously in play from the Crucibles.')}if(c.timer){let advance=true;if(psize()===1&&['storm','descent','ascent'].includes(c.timer)&&Number(s.counters[c.timer]||0)%2===1)advance=false;if(advance)s.counters[c.timer]=(s.counters[c.timer]||0)+1;let v=s.counters[c.timer]||0;log56(id+' '+c.timer+' '+v+'/'+c.limit+'.');if(advance)timerWave(c,s,v);if(['Q055','Q059','Q071'].includes(id)&&v>=8){let gate={Q055:'L189',Q059:'L197',Q071:'L233'}[id];if(!s.flags.revealed[gate])return resolve56('Failed',id+' FAILED: '+c.timer+' reached 8 before '+gate+' was revealed.')}}transformTick();c56UnlockGate();check()}
 function bossAlive(c,s){if(!c.boss)return false;let target=c.transform&&s.flags.transformed?c.transform[1]:c.boss;return Object.values(g.tiles||{}).some(t=>living(t).some(e=>enemyId(e)===target))}
 function victoryReady(){let id=qid(),c=C56_CFG[id]||{},s=qs();let need=Number(s.flags.oneHeroObjectiveNeed||c.need||0),done=completeCount(s)>=need;if((c.need!=null||s.flags.oneHeroObjectiveNeed!=null)&&!done)return false;if(c.hold&&Number(s.counters[c.timer]||0)<c.limit)return false;if(c.reach&&!heroAt(c.reach))return false;if(c.clear&&living(tile(c.clear)).length)return false;if(c.boss){if(bossAlive(c,s))return false;if(c.transform&&!s.flags.transformed)return false}return true}
-function check(){if(!active())return;let s=qs();if(!s||s.resolved)return;if(partyAllDefeated())return resolve56('Failed',qid()+' FAILED: all Heroes are Defeated.');if(qid()==='Q052')return;transformTick();if(victoryReady())return resolve56('Completed',qid()+' COMPLETE.')}
+function check(){if(!active())return;let s=qs();if(!s||s.resolved)return;if(partyAllDefeated())return resolve56('Failed',qid()+' FAILED: all Heroes are Defeated.');if(qid()==='Q052')return;if(qid()==='Q054')return settleCathedralVictory();transformTick();if(victoryReady())return resolve56('Completed',qid()+' COMPLETE.')}
 function resolve56(outcome,msg){let s=qs();if(!s||s.resolved)return;s.resolved=true;if(msg)log56(msg);resolveQuestAttempt(outcome)}
-function details(){let id=qid(),c=C56_CFG[id]||{},s=qs(),a=[];if(id==='Q052'){let sections=c56Q052Sections(s);let hp=sections.map(([,o])=>tile(o.loc).name+' '+o.hp+'/'+o.max).join(', ');a.push('Breakwater Sections '+sections.length+'/'+(psize()===1?2:3)+' revealed · '+hp)}else if(c.need!=null)a.push((c.siteMode?'Sites ':'Objectives ')+completeCount(s)+'/'+Number(s.flags.oneHeroObjectiveNeed||c.need));if(c.timer)a.push(c.timer[0].toUpperCase()+c.timer.slice(1)+' '+(s.counters[c.timer]||0)+'/'+c.limit);if(c.reach)a.push('Reach '+c.reach+(heroAt(c.reach)?' ✓':''));if(c.boss)a.push((C56_ENEMIES[c.boss]?.name||c.boss)+(c.transform&&s.flags.transformed?' → '+(C56_ENEMIES[c.transform[1]]?.name||c.transform[1]):''));let markers=[];for(const t of Object.values(g.tiles||{})){if(t.c56Flood)markers.push('Flood:'+t.name);if(t.c56Mirage)markers.push('Mirage:'+t.name);if(t.c56Gale)markers.push('Gale:'+t.name);if(t.c56Crushed)markers.push('Crushed:'+t.name)}a.push(trackName()+' '+Number(g.campaign[trackKey()]??2)+'/8');if(markers.length)a.push(markers.join(' | '));return a.join(' · ')}
+function details(){let id=qid(),c=C56_CFG[id]||{},s=qs(),a=[];if(id==='Q052'){let sections=c56Q052Sections(s);let hp=sections.map(([,o])=>tile(o.loc).name+' '+o.hp+'/'+o.max).join(', ');a.push('Breakwater Sections '+sections.length+'/'+(psize()===1?2:3)+' revealed · '+hp)}else if(id==='Q054')a.push('Choir Bells remaining '+c56LiveObjectiveCount(s));else if(c.need!=null)a.push((c.siteMode?'Sites ':'Objectives ')+completeCount(s)+'/'+Number(s.flags.oneHeroObjectiveNeed||c.need));if(c.timer)a.push(c.timer[0].toUpperCase()+c.timer.slice(1)+' '+(s.counters[c.timer]||0)+'/'+c.limit);if(c.reach)a.push('Reach '+c.reach+(heroAt(c.reach)?' ✓':''));if(c.boss)a.push((C56_ENEMIES[c.boss]?.name||c.boss)+(c.transform&&s.flags.transformed?' → '+(C56_ENEMIES[c.transform[1]]?.name||c.transform[1]):''));let markers=[];for(const t of Object.values(g.tiles||{})){if(t.c56Flood)markers.push('Flood:'+t.name);if(t.c56Mirage)markers.push('Mirage:'+t.name);if(t.c56Gale)markers.push('Gale:'+t.name);if(t.c56Crushed)markers.push('Crushed:'+t.name)}a.push(trackName()+' '+Number(g.campaign[trackKey()]??2)+'/8');if(markers.length)a.push(markers.join(' | '));return a.join(' · ')}
 function protectAll(){if(!active())return;let id=qid(),s=qs(),rem=remainingHp(s);for(const t of Object.values(g.tiles||{}))for(const e of t.enemies||[])if(C56_ENEMIES[enemyId(e)]){protect(e);if(e.__c56BaseArmor==null)e.__c56BaseArmor=Number(e.armor||0);if(id==='Q069'&&enemyId(e)==='E123')e.armor=e.__c56BaseArmor+Math.floor(Math.max(0,c56LiveObjectiveCount(s))/2);else if(id==='Q057'&&enemyId(e)==='E105')e.armor=e.__c56BaseArmor+Math.floor(Math.max(0,c56LiveObjectiveCount(s))/2);else e.armor=e.__c56BaseArmor}transformTick()}
 function applyReward(id){let r=C56_REWARDS[id];if(!r)return;let [xp,goldBase,equip,item]=r;awardPartyXp(xp,id);let gg=gold(goldBase);g.gold=(g.gold||0)+gg;if(equip==='MythicEach')for(const h of partyHeroes())drawEquipmentReward('Mythic',h);else if(equip){let n=psize()>=3?2:1,hs=partyHeroes().filter(h=>!heroDefeated(h));for(let i=0;i<n;i++)drawEquipmentReward(equip,hs[i%Math.max(1,hs.length)]||firstLivingPartyHero())}if(item)gainItem(item);log56(id+' reward applied: '+xp+' XP each, '+gg+' scaled Party Gold.')}
-function applyFollowOn(id,breakwaterSections){let c=g.campaign,s=qs(),round=Number(g.round||99);if(C56_CFG[id]?.reduceByRound&&round<=C56_CFG[id].reduceByRound&&!s.flags.trackReduction){s.flags.trackReduction=true;adjustTrack(-1)}if(id==='Q049'&&completeCount(s)>=Number(s.flags.oneHeroObjectiveNeed||3))adjustTrack(-1);if(id==='Q050'&&s.flags.optional?.survivor)c.c5ConvoyRescued=true;if(id==='Q052'){c.c5BreakwaterHolds=true;recordCampaignEffect('Breakwater Holds.');if(breakwaterSections.length===3&&breakwaterSections.every(([,section])=>section.hp>0))adjustTrack(-1)}if(id==='Q053'){c.c5GhostFleetReleased=true;if(completeCount(s)>=Number(s.flags.oneHeroObjectiveNeed||3)&&!s.flags.memoryTrackApplied){s.flags.memoryTrackApplied=true;adjustTrack(-1)}}if(id==='Q054'&&s.flags.choirFast)adjustTrack(-1);if(id==='Q055'&&(s.counters.storm||99)<=5)adjustTrack(-1);if(id==='Q056'){c.c5BeaconRestored=true;if(!s.flags.lensTrackApplied){s.flags.lensTrackApplied=true;adjustTrack(-1)}}if(id==='Q057'&&completeCount(s)>=Number(s.flags.oneHeroObjectiveNeed||4))adjustTrack(-1);if(id==='Q058')c.c5SavedSites=Object.values(s.objectives||{}).filter(o=>o.hp<=0).map(o=>o.loc);if(id==='Q059'&&(s.counters.descent||99)<=5)c.c5SwiftDescent=true;if(id==='Q060'){c.c5CampaignVictory=true;c.c5StormwardensUnlocked=true;c.campaignEnded=true;gainItem('LT184');c.c5LeviathanOutcome=chooseEnding('Leviathan Heart',['Bind','Banish','Bargain']);recordCampaignEffect('Campaign V Victory — Stormwardens of Ashenport unlocked.')}if(id==='Q061'&&round<=6)adjustTrack(-1);if(id==='Q062'&&s.flags.optional?.survivor)c.c6GlassCaravanSaved=true;if(id==='Q063'&&round<=7)adjustTrack(-1);if(id==='Q064'){c.c6SecondCrownshard=true;if(!Object.values(g.tiles||{}).some(t=>t.c56Mirage))adjustTrack(-1)}if(id==='Q065'){c.c6OasisCovenant=true;if(!s.flags.oasisTrackApplied){s.flags.oasisTrackApplied=true;adjustTrack(-1)}}if(id==='Q066'&&round<=5)adjustTrack(-1);if(id==='Q067'&&!s.flags.sunforgeTrackApplied){s.flags.sunforgeTrackApplied=true;adjustTrack(-1)}if(id==='Q068'){c.c6DawnBeaconRestored=true;if(!s.flags.dawnTrackApplied){s.flags.dawnTrackApplied=true;adjustTrack(-1)}}if(id==='Q069'&&completeCount(s)>=Number(s.flags.oneHeroObjectiveNeed||4))adjustTrack(-1);if(id==='Q070')c.c6SavedSites=Object.values(s.objectives||{}).filter(o=>o.hp<=0).map(o=>o.loc);if(id==='Q071'&&(s.counters.ascent||99)<=5)c.c6SwiftZenith=true;if(id==='Q072'){c.c6CampaignVictory=true;c.c6DawnbearersUnlocked=true;c.campaignEnded=true;gainItem('LT190');c.c6CrownOutcome=chooseEnding('Fallen Crown',['Restore','Shatter','Bear']);recordCampaignEffect('Campaign VI Victory — Dawnbearers of Sunspire unlocked. Initial six-campaign saga complete.')}}
+function applyFollowOn(id,breakwaterSections,cathedralProof){let c=g.campaign,s=qs(),round=Number(g.round||99);if(C56_CFG[id]?.reduceByRound&&round<=C56_CFG[id].reduceByRound&&!s.flags.trackReduction){s.flags.trackReduction=true;adjustTrack(-1)}if(id==='Q049'&&completeCount(s)>=Number(s.flags.oneHeroObjectiveNeed||3))adjustTrack(-1);if(id==='Q050'&&s.flags.optional?.survivor)c.c5ConvoyRescued=true;if(id==='Q052'){c.c5BreakwaterHolds=true;recordCampaignEffect('Breakwater Holds.');if(breakwaterSections.length===3&&breakwaterSections.every(([,section])=>section.hp>0))adjustTrack(-1)}if(id==='Q053'){c.c5GhostFleetReleased=true;if(completeCount(s)>=Number(s.flags.oneHeroObjectiveNeed||3)&&!s.flags.memoryTrackApplied){s.flags.memoryTrackApplied=true;adjustTrack(-1)}}if(id==='Q054'){c.c5DrownedChoirSilenced=true;recordCampaignEffect('Drowned Choir Silenced.');if(cathedralProof?.reductionEligible)adjustTrack(-1)}if(id==='Q055'&&(s.counters.storm||99)<=5)adjustTrack(-1);if(id==='Q056'){c.c5BeaconRestored=true;if(!s.flags.lensTrackApplied){s.flags.lensTrackApplied=true;adjustTrack(-1)}}if(id==='Q057'&&completeCount(s)>=Number(s.flags.oneHeroObjectiveNeed||4))adjustTrack(-1);if(id==='Q058')c.c5SavedSites=Object.values(s.objectives||{}).filter(o=>o.hp<=0).map(o=>o.loc);if(id==='Q059'&&(s.counters.descent||99)<=5)c.c5SwiftDescent=true;if(id==='Q060'){c.c5CampaignVictory=true;c.c5StormwardensUnlocked=true;c.campaignEnded=true;gainItem('LT184');c.c5LeviathanOutcome=chooseEnding('Leviathan Heart',['Bind','Banish','Bargain']);recordCampaignEffect('Campaign V Victory — Stormwardens of Ashenport unlocked.')}if(id==='Q061'&&round<=6)adjustTrack(-1);if(id==='Q062'&&s.flags.optional?.survivor)c.c6GlassCaravanSaved=true;if(id==='Q063'&&round<=7)adjustTrack(-1);if(id==='Q064'){c.c6SecondCrownshard=true;if(!Object.values(g.tiles||{}).some(t=>t.c56Mirage))adjustTrack(-1)}if(id==='Q065'){c.c6OasisCovenant=true;if(!s.flags.oasisTrackApplied){s.flags.oasisTrackApplied=true;adjustTrack(-1)}}if(id==='Q066'&&round<=5)adjustTrack(-1);if(id==='Q067'&&!s.flags.sunforgeTrackApplied){s.flags.sunforgeTrackApplied=true;adjustTrack(-1)}if(id==='Q068'){c.c6DawnBeaconRestored=true;if(!s.flags.dawnTrackApplied){s.flags.dawnTrackApplied=true;adjustTrack(-1)}}if(id==='Q069'&&completeCount(s)>=Number(s.flags.oneHeroObjectiveNeed||4))adjustTrack(-1);if(id==='Q070')c.c6SavedSites=Object.values(s.objectives||{}).filter(o=>o.hp<=0).map(o=>o.loc);if(id==='Q071'&&(s.counters.ascent||99)<=5)c.c6SwiftZenith=true;if(id==='Q072'){c.c6CampaignVictory=true;c.c6DawnbearersUnlocked=true;c.campaignEnded=true;gainItem('LT190');c.c6CrownOutcome=chooseEnding('Fallen Crown',['Restore','Shatter','Bear']);recordCampaignEffect('Campaign VI Victory — Dawnbearers of Sunspire unlocked. Initial six-campaign saga complete.')}}
 function chooseEnding(label,choices){try{let x=prompt(label+' outcome:\n'+choices.map((v,i)=>(i+1)+'. '+v).join('\n'),choices[0]);let n=Number(x);if(n>=1&&n<=choices.length)return choices[n-1];let f=choices.find(v=>String(v).toLowerCase()===String(x||'').toLowerCase());return f||choices[0]}catch(_){return choices[0]}}
 function eventCompletionReward(ev){if(!ev||!['WE017','WE018','WE019','WE021','WE022','WE023'].includes(ev.id))return;let key='c56EventReward_'+ev.id;if(g.campaign[key]||!ev.quests.every(q=>questStatus(q.id)==='Completed'))return;g.campaign[key]=true;let xp={WE017:125,WE018:150,WE019:175,WE021:150,WE022:175,WE023:200}[ev.id];awardPartyXp(xp);adjustTrack(-1);log56(ev.id+' completionist reward applied: '+xp+' XP each; '+trackName()+' -1.')}
 function renderBreakwaterActions(box){
@@ -211,6 +289,37 @@ function useBreakwaterAction(event){
  const button=event.target.closest?.('button[data-q052-section]');
  if(button&&!button.disabled)return repairBreakwaterSection(button.dataset.q052Section);
 }
+function renderCathedralActions(box){
+ const state=qs();
+ if(state.resolved||campaignDowntimeActive())return;
+ const hero=controlledHero(),pos=heroPos(hero),tileKey=key(pos.x,pos.y),here=g.tiles[tileKey];
+ if(!here||here.revealed===false||here.unrevealed||here.faceDown)return;
+ const runtime=window.ascEnemyRuntime1074,actions=document.createElement('div');
+ actions.className='invActions';actions.setAttribute('role','group');actions.setAttribute('aria-label','Choir Bells');
+ for(const [index,bellId] of cathedralBellIds.entries()){
+  const bell=state.objectives[bellId];
+  if(bell?.loc!==here.id||bell.hp<=0)continue;
+  const eligibility=runtime?.q054BellEligibility?.(tileKey,bellId);
+  const button=document.createElement('button');button.type='button';button.className='primary';
+  button.dataset.q054Bell=bellId;
+  button.textContent=`Damage Choir Bell ${index+1} · 1 Action (${bell.hp}/${bell.max} HP)`;
+  button.disabled=!eligibility?.ok;
+  if(eligibility?.reason)button.title=eligibility.reason;
+  actions.append(button);
+ }
+ if(here.c56Flood&&!living(here).length){
+  const clear=document.createElement('button');clear.type='button';clear.className='primary';
+  clear.textContent='Clear Flood · 1 Action';clear.setAttribute('onclick',"genericQuestAction('primary')");
+  clear.disabled=g.phase!=='Hero Phase'||heroDefeated(hero)||heroActionCount(hero)<1;
+  actions.append(clear);
+ }
+ if(actions.childElementCount)box.append(actions);
+}
+function useCathedralAction(event){
+ if(qid()!=='Q054')return;
+ const button=event.target.closest?.('button[data-q054-bell]');
+ if(button&&!button.disabled)return damageChoirBell(button.dataset.q054Bell);
+}
 function wireSelect(){let sel=document.getElementById('lobbyScenario');if(!sel)return;for(const [label,arr] of [['Campaign V — The Drowned Tide',Object.keys(C56_QUESTS).filter(x=>x<'Q061')],['Campaign VI — Crown of the Fallen Sun',Object.keys(C56_QUESTS).filter(x=>x>='Q061')]])if(!sel.querySelector('option[value="'+arr[0]+'"]')){let group=document.createElement('optgroup');group.label=label;for(const id of arr){let o=document.createElement('option');o.value=id;o.textContent=id+' — '+C56_QUESTS[id].name;group.appendChild(o)}sel.appendChild(group)}let note=document.querySelector('#lobbyNew .lobbyNote');if(note)note.textContent='Campaigns I–VI are playable. Direct Q049 applies the Level-11 Ashenport package; direct Q061 applies the Level-13 Sunspire package.'}
 registerData();wireSelect();
 let installed3350=false;
@@ -224,6 +333,7 @@ function finalInstall(){if(installed3350)return;installed3350=true;const finalIn
   if(box){
    box.innerHTML=`<b>Objectives</b><br><b>${details()}</b><br><span class="muted">Win: ${d.win}<br>Lose: ${d.lose}<br><br>${d.rules}</span>`;
    if(id==='Q052')renderBreakwaterActions(box);
+   else if(id==='Q054')renderCathedralActions(box);
    else box.insertAdjacentHTML('beforeend',`<div style="margin-top:8px"><button class="primary" onclick="genericQuestAction('primary')">Quest Interaction · 1 Action</button></div>`);
   }
   const retreat=document.getElementById('campaignRetreatTop');
@@ -231,11 +341,38 @@ function finalInstall(){if(installed3350)return;installed3350=true;const finalIn
   return result;
  };
  document.addEventListener('click',useBreakwaterAction);
+ document.addEventListener('click',useCathedralAction);
+ const receive=window.mpHandleMessage;
+ window.mpHandleMessage=function(message){
+  const result=receive.apply(this,arguments);
+  observeCathedralRoom(message);
+  return result;
+ };
  const bt=window.renderQuestTransition;window.renderQuestTransition=function(){let r=bt.apply(this,arguments);if(!g?.campaign?.downtime)return r;let el=document.getElementById('questTransition'),ev=campaignEvent(),choose=el?.querySelector('.downtimeBox > div:last-child');if(!choose||!ev?.quests)return r;for(const q of ev.quests.filter(q=>questStatus(q.id)==='Available'))if(![...choose.querySelectorAll('button')].some(x=>x.textContent.includes('Begin '+q.id))){let x=document.createElement('button');x.className='primary';x.textContent='Begin '+q.id+' — '+q.name;x.onclick=()=>startCampaignQuest(q.id);choose.prepend(x)}return r};
- const bwe=window.applyWorldEventResolution;window.applyWorldEventResolution=function(ev,forced){let all=ev?.quests?.every(q=>questStatus(q.id)==='Completed'),r=bwe.apply(this,arguments);if(all)eventCompletionReward(ev);return r};const bra=window.resolveQuestAttempt;window.resolveQuestAttempt=function(outcome){let id=qid(),was=IDS.has(id),already=was&&g?.campaign?.['c56Reward_'+id];
- if(id==='Q052'&&outcome==='Completed'&&!breakwaterSettlement){log56('Q052 requires holding two Breakwater Sections through the end of Round 6.');return false}
- const breakwaterSections=id==='Q052'?c56Q052Sections(qs()):null;
- if(was&&C56_CFG[id]?.final&&outcome==='Retreated'){log56(id+': Retreat is not allowed.');return}let r=bra.apply(this,arguments);if(was&&outcome==='Completed'&&!already){g.campaign['c56Reward_'+id]=true;applyReward(id);applyFollowOn(id,breakwaterSections)}if(was&&C56_CFG[id]?.final&&outcome==='Failed'){g.campaign.campaignEnded=true;recordCampaignEffect(id==='Q060'?'Campaign V Defeat — Ashenport Drowned.':'Campaign VI Defeat — Black Sun Ascendant.')}try{render();mpScheduleState()}catch(_){}return r};
+ const bwe=window.applyWorldEventResolution;window.applyWorldEventResolution=function(ev,forced){let all=ev?.quests?.every(q=>questStatus(q.id)==='Completed'),r=bwe.apply(this,arguments);if(all)eventCompletionReward(ev);return r};const bra=window.resolveQuestAttempt;
+ window.resolveQuestAttempt=function(outcome){
+  const id=qid(),was=IDS.has(id),already=was&&g?.campaign?.['c56Reward_'+id],day=g?.campaign?.day;
+  if(id==='Q052'&&outcome==='Completed'&&!breakwaterSettlement){log56('Q052 requires holding two Breakwater Sections through the end of Round 6.');return false}
+  if(id==='Q054'&&outcome==='Completed'&&!cathedralSettlement){log56('Q054 requires destroying the Choir Bells and defeating Sister Nerezza.');return false}
+  const breakwaterSections=id==='Q052'?c56Q052Sections(qs()):null;
+  if(was&&C56_CFG[id]?.final&&outcome==='Retreated'){log56(id+': Retreat is not allowed.');return}
+  const result=bra.apply(this,arguments);
+  if(id==='Q054'&&outcome==='Completed'){
+   const last=g.campaign.lastQuestOutcome;
+   if(last?.quest!==id||last.outcome!==outcome||last.day!==day)return result;
+   last.q054Cathedral=clone(cathedralSettlement);
+   g.phase='Hero Phase';
+  }
+  if(was&&outcome==='Completed'&&!already){
+   g.campaign['c56Reward_'+id]=true;applyReward(id);applyFollowOn(id,breakwaterSections,cathedralSettlement);
+  }
+  if(was&&C56_CFG[id]?.final&&outcome==='Failed'){
+   g.campaign.campaignEnded=true;
+   recordCampaignEffect(id==='Q060'?'Campaign V Defeat — Ashenport Drowned.':'Campaign VI Defeat — Black Sun Ascendant.');
+  }
+  try{render();mpScheduleState()}catch(_){}
+  return result;
+ };
  const ben=window.encounterEnemy320;window.encounterEnemy320=function(id){let e=ben.apply(this,arguments);if(e&&active())protect(e);return e};const bRender=window.render;window.render=function(){if(active())protectAll();return bRender.apply(this,arguments)};wireSelect();window.ASCENDANCE_BUILD=V;window.ASCENDANCE_CAMPAIGNS_V_VI_VERSION=V;let el=document.querySelector('.frontVersion32714');if(el)el.textContent='v'+V;}
 window.ascendance3350=()=>({build:'3.36.0-parity',workbook:WB,campaign5:true,campaign6:true,quests:[...IDS],locations:C56_LOCATIONS.length,enemies:Object.keys(C56_ENEMIES).length,encounters:C56_ENCOUNTERS.length,loot:C56_LOOT.length,levelThresholds:[...HERO_LEVEL_XP],heroProgression:Object.keys(C56_HERO_PROGRESSION).length,activeQuest:qid(),activeEvent:g?.campaign?.activeEvent||null,doomtide:g?.campaign?.c5Doomtide,sunfall:g?.campaign?.c6Sunfall,questState:active()?clone(qs()):null});
 function boot(){window.ASCENDANCE_BUILD=V;window.ASCENDANCE_CAMPAIGNS_V_VI_VERSION=V;let e=document.querySelector('.frontVersion32714');if(e)e.textContent='v'+V}boot();if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',()=>setTimeout(()=>{finalInstall();wireSelect();boot()},0));else setTimeout(()=>{finalInstall();wireSelect();boot()},0);setTimeout(boot,300);setTimeout(boot,1000);

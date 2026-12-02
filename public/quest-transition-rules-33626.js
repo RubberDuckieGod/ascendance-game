@@ -179,6 +179,28 @@ function breakwaterSetup(game){
  return {enemyIds:['E090','E090','E093'],boostedIds:boost?['E090','E093']:[],doomtide:doomTide,
   flood:routeFlood||stormgateFlooded,stormgateFlooded,quest};
 }
+function cathedralSetup(game){
+ const campaign=game.campaign||{},heroes=party(game),track=Number(campaign.c5Doomtide??2);
+ const doomtide=Number.isFinite(track)?Math.max(0,Math.min(8,Math.trunc(track))):2;
+ const hasItem=id=>(game.partyQuestItems||[]).some(item=>(typeof item==='string'?item:item?.id)===id)||
+  heroes.some(hero=>(game.inventory?.[hero]||[]).some(item=>item.id===id&&item.kind==='loot'&&Number(item.qty)>0));
+ const bellbreaker=hasItem('LT180');
+ const ghostFleetReleased=campaign.c5GhostFleetReleased===true||hasItem('LT181');
+ const enemyIds=['E100','E096','E098'];
+ if(heroes.length>=3)enemyIds.push('E094');
+ if(heroes.length>=4)enemyIds.push('E098');
+ const boostedIds=doomtide>=6&&doomtide<=7?[...new Set(enemyIds.slice(1))]:[];
+ const bell=loc=>({loc,hp:2,max:2,kind:'Choir Bell',label:'Choir Bell'});
+ const objectives={'L183#0':bell('L183'),'L183#1':bell('L183')};
+ const saltCrypt=heroes.length>=2;
+ if(saltCrypt)objectives['L184#0']=bell('L184');
+ if(bellbreaker)Object.assign(objectives['L183#0'],{hp:0,removedByLT180:true});
+ const flags={optional:{},revealed:{L183:true,...(saltCrypt?{L184:true}:{})},transformed:false,routeFloodCount:0,highGroupApplied:boostedIds.length>0,
+  ghostFleetReleased,ghostCancelUsed:false};
+ const quest={id:'Q054',resolved:false,counters:{bellsDestroyed:0},flags,objectives};
+ // The starting Cathedral is Ruins. WE018 Flood starts on the first eligible route revealed later.
+ return {enemyIds,boostedIds,flood:false,doomtide,ghostFleetReleased,saltCrypt,quest};
+}
 function openingRoster(next,enemyIds,boostedIds){
  const opening=next.tiles['0,0'].enemies;
  const fields=['type','name','hp','max','armor','attack','move','range','behavior','traits','abilities','workbookId'];
@@ -222,6 +244,23 @@ function openingBreakwater(next,setup){
     !equal(q.flags,setup.quest.flags)||
     (next.tiles['0,0'].c56Flood===true)!==setup.flood){
   return {error:'Q052 must start with the authored Breakwater Sections, Flood, and reinforcement timing.'};
+ }
+ return {enemies,quest:setup.quest};
+}
+function openingCathedral(next,setup){
+ const enemies=openingRoster(next,setup.enemyIds,setup.boostedIds);
+ if(!enemies)return {error:'Q054 must start with the authored Drowned Cathedral enemies for this party and Doomtide.'};
+ const poolIds=['L180','L181','L182',...(setup.saltCrypt?[]:['L184']),'L185'];
+ if(!equal(next.pool.map(tile=>tile.id).sort(),poolIds))return {error:'Q054 needs its authored Cathedral Location Pool.'};
+ if(setup.saltCrypt){
+  const crypt=next.tiles['0,-1'];
+  if(crypt?.id!=='L184'||crypt.terrain!=='Ruins'||crypt.revealed!==true||crypt.visited||crypt.unrevealed||crypt.faceDown||
+     crypt.c56Flood||!Array.isArray(crypt.enemies)||crypt.enemies.length||!next.tiles['0,0'].edges?.N||!crypt.edges?.S){
+   return {error:'Q054 multiplayer must start with Salt Crypt revealed beside the Cathedral.'};
+  }
+ }
+ if(!equal(next.campaign.c56Quest,setup.quest)||(next.tiles['0,0'].c56Flood===true)!==setup.flood){
+  return {error:'Q054 must start with the authored Choir Bells and earned Bellbreaker and Ghost Fleet aids.'};
  }
  return {enemies,quest:setup.quest};
 }
@@ -464,7 +503,8 @@ function validate(before,proposed,command={}){
  if(!isObject(nc)||nc.currentQuest!==quest||String(nc.activeEvent)!==String(c.activeEvent)||Number(nc.day)!==Number(c.day)||String(nc.instanceId32537||'')!==String(c.instanceId32537||''))return {error:'Quest transition changed campaign identity, World Event or Day.'};
  if(!equal(party(before),party(next))||!party(next).length||party(next).some(h=>!HEROES[h]))return {error:'Quest transition cannot change the party roster.'};
  if(next.round!==1||next.phase!=='Hero Phase'||nc.downtime!==false)return {error:'A new Quest must begin at Round 1 in Hero Phase.'};
- if(!isObject(next.tiles)||Object.keys(next.tiles).length!==1||next.tiles['0,0']?.id!==startingLocation(quest))return {error:'The next Quest must rebuild its authored starting Location.'};
+ const cathedralPlan=quest==='Q054'?cathedralSetup(before):null;
+ if(!isObject(next.tiles)||Object.keys(next.tiles).length!==(cathedralPlan?.saltCrypt?2:1)||next.tiles['0,0']?.id!==startingLocation(quest))return {error:'The next Quest must rebuild its authored starting Locations.'};
  if(!Array.isArray(next.pool)||!next.pool.length||next.pool.length>100||next.pool.some(t=>!/^L\d{3}$/.test(String(t?.id||''))||Number(String(t.id).slice(1))<1||Number(String(t.id).slice(1))>235)||new Set(next.pool.map(t=>t.id)).size!==next.pool.length||next.pool.some(t=>t.id===next.tiles['0,0'].id))return {error:'The next Quest Location Pool is invalid.'};
  const royalTomb=quest==='Q020'?openingRoyalTomb(before,next):null;
  if(royalTomb?.error)return royalTomb;
@@ -481,7 +521,9 @@ function validate(before,proposed,command={}){
  const breakwaterPlan=quest==='Q052'?breakwaterSetup(before):null;
  const breakwater=breakwaterPlan?openingBreakwater(next,breakwaterPlan):null;
  if(breakwater?.error)return breakwater;
- if(!royalTomb&&!veiledSanctum&&!mountainHeart&&!hollowBloom&&!breakwater&&quest!=='Q001'&&(next.tiles['0,0'].enemies||[]).length)return {error:'Opening enemies require an authored setup specification for this Quest.'};
+ const cathedral=cathedralPlan?openingCathedral(next,cathedralPlan):null;
+ if(cathedral?.error)return cathedral;
+ if(!royalTomb&&!veiledSanctum&&!mountainHeart&&!hollowBloom&&!breakwater&&!cathedral&&quest!=='Q001'&&(next.tiles['0,0'].enemies||[]).length)return {error:'Opening enemies require an authored setup specification for this Quest.'};
  const expected=canonicalResources(before,quest);if(expected.error)return expected;
  for(const key of resourceGuard){if(own(before,key)||own(next,key)){if(!equal(next[key],expected.values[key]))return {error:'Quest setup cannot change campaign '+key+' except the authored Lost Hero replacement.'}}}
  for(const key of ['history','questStatus','lastQuestOutcome','questRewardReceipts33622','questRewardEquipmentOwed33622','factionReputation3342'])if(!equal(key==='factionReputation3342'?(c[key]||{}):c[key],key==='factionReputation3342'?(nc[key]||{}):nc[key]))return {error:'Quest setup cannot grant completion rewards or alter campaign '+key+'.'};
@@ -499,6 +541,10 @@ function validate(before,proposed,command={}){
   const opening=g.tiles['0,0'];opening.enemies=breakwater.enemies;
   if(breakwaterPlan.flood)opening.c56Flood=true;else delete opening.c56Flood;
  }
+ if(cathedral){
+  const opening=g.tiles['0,0'];opening.enemies=cathedral.enemies;
+  delete opening.c56Flood;
+ }
  for(const k of persistent){if(own(expected.values,k))g[k]=copy(expected.values[k]);else delete g[k]}
  g.partyEvidence1058=0;g.partyResourceSpent1058={};g.partySupplySetupSpent1058=0;g.partyResourceSetupOpen1058=false;
  // The campaign record is canonical. Only the new scenario's runtime and scaling
@@ -515,6 +561,7 @@ function validate(before,proposed,command={}){
   preserved.c56Quest=breakwater.quest;preserved.c5Doomtide=breakwaterPlan.doomtide;
   if(breakwaterPlan.stormgateFlooded)preserved.c5StormgateFlooded=true;
  }
+ if(cathedral){preserved.c56Quest=cathedral.quest;preserved.c5Doomtide=cathedralPlan.doomtide}
  if(nc.playerScaling32761?.current?.id===quest)preserved.playerScaling32761=copy(nc.playerScaling32761);
  preserved.currentQuest=quest;preserved.downtime=false;
  // Match level-progression root(): these are per-Quest/round counters, not
@@ -539,5 +586,5 @@ function validate(before,proposed,command={}){
  delete state.pending;state.pending={pLoc:null,pSearch:null,pEnc:null,selected:null};
  return {state,replacements:expected.replacements,quest,fromQuest:from};
 }
-return {version:'3.36.26',available,deadlineSpent,worldEventAdvance,starting,startingLocation,veiledSanctumSetup,mountainHeartSetup,hollowBloomSetup,breakwaterSetup,applyOpeningStatuses,maxHealth,setupMaxHealth:specMaxForSetup,canonicalResources,settlePermanentDeaths,stageFailedAttemptReset,applySetupFates,sealStartingItems,startingItemsSettled,applySetupBenefits,applySetupPropagation,validate,persistent:[...persistent]};
+return {version:'3.36.26',available,deadlineSpent,worldEventAdvance,starting,startingLocation,veiledSanctumSetup,mountainHeartSetup,hollowBloomSetup,breakwaterSetup,cathedralSetup,applyOpeningStatuses,maxHealth,setupMaxHealth:specMaxForSetup,canonicalResources,settlePermanentDeaths,stageFailedAttemptReset,applySetupFates,sealStartingItems,startingItemsSettled,applySetupBenefits,applySetupPropagation,validate,persistent:[...persistent]};
 });

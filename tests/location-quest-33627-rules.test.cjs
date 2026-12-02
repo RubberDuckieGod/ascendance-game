@@ -17,3 +17,33 @@ test('first-Reveal receipt remains resolved across stale same-Quest client and p
 test('canonical acquisition and armory receipts cannot be erased by a stale compatibility patch',()=>{const g=game();R.awardRaiderKey(g,'Rowan',defeated());R.openArmory(g,'Rowan',{random:()=>0,equipmentById:source});const stale=structuredClone(g);stale.campaign.q003={};R.preserve(g,stale);assert.equal(stale.campaign.q003.vaultKeyClaimed3304,true);assert.equal(stale.campaign.q003.armoryOpened3304,true);assert.equal(stale.campaign.q003.armoryReward33627.item,'EQ001')});
 test('a compatibility patch cannot forge the server armory flags or receipts',()=>{const g=game(),forged=structuredClone(g);forged.campaign.q003={vaultKeyClaimed3304:true,armoryOpened3304:true,armoryReward33627:{item:'EQ001'}};R.preserve(g,forged);assert.equal(forged.campaign.q003.vaultKeyClaimed3304,false);assert.equal(forged.campaign.q003.armoryOpened3304,false);assert.equal(forged.campaign.q003.armoryReward33627,undefined)});
 test('ordinary resource updates cannot lose, consume, duplicate or forge the quest-only key',()=>{const g=game(),res={partyQuestItems:['LT118'],lootDeck:['LT118'],lootDiscard:['LT118']};R.constrainKeyResources(g,res);assert.deepEqual(res,{partyQuestItems:[],lootDeck:[],lootDiscard:[]});R.awardRaiderKey(g,'Rowan',defeated());R.constrainKeyResources(g,res);assert.deepEqual(res,{partyQuestItems:['LT118'],lootDeck:[],lootDiscard:[]});R.openArmory(g,'Rowan',{random:()=>0,equipmentById:source});R.constrainKeyResources(g,res);assert.deepEqual(res,{partyQuestItems:[],lootDeck:['LT118'],lootDiscard:[]})});
+
+test('Q054 allows only the connected passage to its standing Salt Crypt Bell past a lone live Sister Nerezza',()=>{
+ const g={phase:'Hero Phase',campaign:{currentQuest:'Q054',activeEvent:'WE018',questStatus:{Q054:'Available'},
+  c56Quest:{id:'Q054',resolved:false,objectives:{'L184#0':{loc:'L184',hp:1,max:2}}}},tiles:{
+  '0,0':{id:'L183',edges:{N:true,W:true},enemies:[{workbookId:'E100',hp:14},{enemyId:'E096',hp:0}]},
+  '0,-1':{id:'L184',edges:{S:true},enemies:[]},
+  '-1,0':{id:'L180',edges:{E:true},enemies:[]},
+ }};
+ const original=structuredClone(g);
+ assert.equal(R.q054SaltCryptPassage(g,'0,0','0,-1'),true);
+ assert.deepEqual(g,original);
+ assert.equal(R.q054SaltCryptPassage(g,'0,0','-1,0'),false);
+ assert.equal(R.q054SaltCryptPassage(g,'0,-1','0,0'),false);
+ for(const [reason,mutate]of [
+  ['living guard',x=>{x.tiles['0,0'].enemies[1].hp=1}],
+  ['ordinary Enemy only',x=>{x.tiles['0,0'].enemies=[{enemyId:'E096',hp:6}]}],
+  ['summoned substitute',x=>{x.tiles['0,0'].enemies[0].summoned1074=true}],
+  ['destroyed Bell',x=>{x.campaign.c56Quest.objectives['L184#0'].hp=0}],
+  ['hidden crypt',x=>{x.tiles['0,-1'].revealed=false}],
+  ['broken connection',x=>{x.tiles['0,-1'].edges.S={fractured:true}}],
+  ['one-sided connection',x=>{delete x.tiles['0,-1'].edges.S}],
+  ['completed Quest',x=>{x.campaign.questStatus.Q054='Completed'}],
+  ['different Quest',x=>{x.campaign.currentQuest='Q053'}],
+  ['Enemy Phase',x=>{x.phase='Enemy Phase'}],
+ ]){
+  const changed=structuredClone(g);
+  mutate(changed);
+  assert.equal(R.q054SaltCryptPassage(changed,'0,0','0,-1'),false,reason);
+ }
+});
