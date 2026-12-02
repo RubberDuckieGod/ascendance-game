@@ -65,6 +65,29 @@
       ]
     },
     {
+      "id": "LT012",
+      "sheet": "Loot Deck",
+      "rules": "When you Rest, recover 1 additional Health; discard after resolving the Rest.",
+      "clauses": [
+        {
+          "text": "Resolving a standard Rest with the ration yields exact recovery of four instead of three at sufficient missing Health. The ordinary Health cap applies.",
+          "browser": [
+            "unsupported.spec.cjs :: LT012: actual Rest heals four including Rations, spends two Actions, consumes Rations",
+            "unsupported.spec.cjs :: Standard Rest without Rations recovers exactly three Health and pays two Actions",
+            "full-consumable-effects-1061.spec.cjs :: LT012 is spent only by a resolved Rest and recovery cannot exceed maximum Health"
+          ]
+        },
+        {
+          "text": "The Inventory shortcut follows the same Rest rules. A successfully resolved Rest discards exactly one; rejected, off-turn or repeated requests do not discard another copy.",
+          "browser": [
+            "full-consumable-effects-1061.spec.cjs :: LT012 is spent only by a resolved Rest and recovery cannot exceed maximum Health",
+            "unsupported-multiplayer.spec.cjs :: LT012 room authority: Rest is atomic, rejects off-turn and duplicate spending",
+            "native-mechanics.spec.cjs :: actual game clients: Rest synchronizes Health/Actions and preserves the Action guard"
+          ]
+        }
+      ]
+    },
+    {
       "id": "LT004",
       "sheet": "Loot Deck",
       "rules": "Remove Bleeding from a Hero at your Location; discard.",
