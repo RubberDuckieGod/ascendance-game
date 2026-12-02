@@ -235,6 +235,35 @@
   const doomtide=Math.max(0,Math.min(8,Number(prior.c5Doomtide??2)-Number(proof.reductionEligible)));
   return Number(c.c5Doomtide??2)===doomtide;
  }
+ const stormCoastSettlement={
+  Q056:{proof:'q056Beacon',effect:'c5BeaconRestored',error:'Q056 requires every Lens Segment to be restored, including the segment in Beacon Vault.'},
+  Q057:{proof:'q057LeviathanChains',effect:'c5OuterChainsBroken',error:'Q057 requires every Chain Anchor to be destroyed and Admiral Serik Vane to be defeated.'},
+ };
+ function hasQuestItem(g,id){
+  return Array.isArray(g.partyQuestItems)&&g.partyQuestItems.some(item=>(typeof item==='string'?item:item?.id)===id);
+ }
+ function stormCoastCompleted(before,after,quest,{phaseResult,resourcesAlreadyApplied}){
+  const prior=before.campaign,c=after.campaign,q=prior.c56Quest,settlement=stormCoastSettlement[quest];
+  const proof=c.lastQuestOutcome[settlement.proof];
+  if(prior.activeEvent!=='WE019'||prior.downtime||prior.campaignEnded||q?.id!==quest||q.resolved||
+     (prior.questStatus?.[quest]??'Available')!=='Available'||!surviving(phaseResult?after:before).length||
+     !proof||c[settlement.effect]!==true||
+     (c.currentQuest===quest&&(c.c56Quest?.id!==quest||c.c56Quest.resolved!==true)))return false;
+  const world=worldRules();
+  // Restoring a Lens Segment is a paid Hero Action, so it must already be present before any phase settlement.
+  if(quest==='Q057'&&phaseResult){
+   if(!world?.q057VerifyPhaseVictory?.(before,after,proof))return false;
+  }else{
+   const evidence=quest==='Q056'?world?.q056VictoryEvidence?.(before):world?.q057VictoryEvidence?.(before);
+   if(!evidence||JSON.stringify(evidence)!==JSON.stringify(proof))return false;
+  }
+  if(resourcesAlreadyApplied&&!hasQuestItem(after,SPECS[quest].item))return false;
+  // A deadline may also settle WE019's independent reward or penalty in the same transaction.
+  if(c.activeEvent!==prior.activeEvent)return true;
+  const reduction=quest==='Q056'||proof.reductionEligible===true;
+  const doomtide=Math.max(0,Math.min(8,Number(prior.c5Doomtide??2)-Number(reduction)));
+  return Number(c.c5Doomtide??2)===doomtide;
+ }
  function completion(before,after,options={}){
   const c=before?.campaign,p=after?.campaign,last=p?.lastQuestOutcome;
   if(!c||!p||last?.outcome!=='Completed')return {ignored:true};
@@ -248,6 +277,7 @@
   if(qid==='Q052'&&!breakwaterCompleted(before,after,options))return {error:'Q052 can complete only when the Enemy Phase confirms at least two revealed Breakwater Sections survived the six-round hold.'};
   if(qid==='Q054'&&!cathedralCompleted(before,after,options))return {error:'Q054 requires the confirmed defeat of Sister Nerezza and destruction of every remaining Choir Bell.'};
   if(qid==='Q055'&&!maelstromCompleted(before,after,options))return {error:'Q055 requires a living Hero at Leviathan Chainworks, a timely Reveal and confirmed defeat of its defenders.'};
+  if(stormCoastSettlement[qid]&&!stormCoastCompleted(before,after,qid,options))return {error:stormCoastSettlement[qid].error};
   if(String(p.currentQuest||'')!==qid||String(p.activeEvent||'')!==String(c.activeEvent||'')){
    // resolveQuestAttempt advances the authored World Event immediately when the
    // attempt uses its last day. The completion still belongs to the old Quest/day.
@@ -312,6 +342,8 @@
   const receipt={quest:found.quest,instance:instance(before),event:c.activeEvent||'NONE',day:Number(found.last.day),key:found.key,source:options.phaseResult?'phase-result':'compatibility-transition',at:typeof options.now==='function'?options.now():options.now||new Date().toISOString()};
   if(found.quest==='Q054')receipt.q054Cathedral=clone(found.last.q054Cathedral);
   if(found.quest==='Q055')receipt.q055Maelstrom=clone(found.last.q055Maelstrom);
+  const settlement=stormCoastSettlement[found.quest];
+  if(settlement)receipt[settlement.proof]=clone(found.last[settlement.proof]);
   const heroInstances=stashRules()?.participatingInstances(before,alive);
   if(heroInstances&&Object.keys(heroInstances).length)receipt.heroInstances1061=heroInstances;
   if(options.resourcesAlreadyApplied){
@@ -334,7 +366,7 @@
   trial.partyQuestItems??=[];
   if(found.quest==='Q002')trial.partyQuestItems=trial.partyQuestItems.filter(id=>!['LT119','LT123'].includes(id));
   if(found.quest==='Q004')trial.partyQuestItems=trial.partyQuestItems.filter(id=>id!=='LT121');
-  if(row.item&&!trial.partyQuestItems.includes(row.item))trial.partyQuestItems.push(row.item);
+  if(row.item&&!hasQuestItem(trial,row.item))trial.partyQuestItems.push(row.item);
   c.questRewardEquipmentOwed33622=[...(c.questRewardEquipmentOwed33622||[]),...owed];
   const final={...receipt,gold,xpByHero,reputation:general,factionReputation:faction,equipment:awards,pendingEquipment:owed,questItems:row.item?[row.item]:[]};
   c.questRewardReceipts33622={...receipts(before),[found.key]:final};
@@ -353,6 +385,10 @@
    else delete after.campaign.c5DrownedChoirSilenced;
    if(before.campaign.c5MaelstromRouteCharted===true||matchingReceipt(before,'Q055')?.q055Maelstrom)after.campaign.c5MaelstromRouteCharted=true;
    else delete after.campaign.c5MaelstromRouteCharted;
+   for(const [quest,{proof,effect}] of Object.entries(stormCoastSettlement)){
+    if(before.campaign[effect]===true||matchingReceipt(before,quest)?.[proof])after.campaign[effect]=true;
+    else delete after.campaign[effect];
+   }
   }
   for(const receipt of Object.values(receipts(before)))if(receipt.instance===instance(before)){after.campaign.questStatus??={};after.campaign.questStatus[receipt.quest]='Completed'}
   return after;

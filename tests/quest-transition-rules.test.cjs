@@ -73,6 +73,54 @@ function regionalFixture(quest){
  f.before.campaign.currentQuest=previous;f.before.campaign.activeEvent=event;f.before.campaign.questStatus={[previous]:'Completed',[quest]:'Available'};f.state.game.campaign=clone(f.before.campaign);f.state.game.campaign.currentQuest=quest;f.state.game.campaign.downtime=false;f.cmd.fromQuest=previous;f.cmd.quest=quest;f.state.game.tiles['0,0'].id=rules.startingLocation(quest);return f;
 }
 
+function tempestQuestFixture(quest,count){
+ const f=regionalFixture(quest),{before,state}=f,game=state.game;
+ const heroes=['Rowan','Garruk','Mira','Asha'].slice(0,count);
+ before.partyHeroes=heroes;game.partyHeroes=[...heroes];
+ before.campaign.heroFates={};game.campaign.heroFates={};
+ for(const h of heroes)game.heroRuntimeStates[h]={x:0,y:0,hp:rules.starting(h).maxHp};
+ Object.assign(game,rules.canonicalResources(before,quest).values);
+ return f;
+}
+test('Q056 reserves Beacon Vault, scales the Lighthouse guards, and always includes a Vault segment',()=>{
+ const catalog=require('../server/encounter-core-enemies-v1070.js');
+ for(const count of [1,2,3,4]){
+  const {before,state,cmd}=tempestQuestFixture('Q056',count),game=state.game;
+  const vault={id:'L188',name:'Beacon Vault',terrain:'Ruins',required:'Broken Lighthouse',
+   edges:{N:1,E:1,S:1,W:0},visited:false,searchCount:0,enemies:[]};
+  const plan=rules.beaconSetup(before,vault),enemyIds=['E093',...(count>=3?['E098']:[]),...(count>=4?['E103']:[])];
+  game.campaign.c56Quest=plan.quest;
+  game.pool=['L179','L186','L189'].map(id=>({id}));
+  game.tiles={'0,0':{id:'L187',name:'Broken Lighthouse',terrain:'Coast',visited:true,
+   enemies:enemyIds.map(enemyId=>({...clone(catalog[enemyId]),enemyId,conditions:[]}))}};
+  const opened=rules.validate(before,state,cmd);
+  assert.equal(opened.error,undefined);
+  assert.deepEqual(opened.state.game.tiles['0,0'].enemies.map(enemy=>enemy.enemyId),enemyIds);
+  assert.deepEqual(Object.keys(opened.state.game.campaign.c56Quest.objectives),['L187#0',...(count>1?['L187#1']:[]),'L188#0']);
+  assert.equal(opened.state.game.campaign.c56Quest.flags.gated.L188.c56GateNeed,1);
+  for(const change of [g=>g.tiles['0,0'].enemies.pop(),g=>g.pool.push(vault),g=>g.campaign.c56Quest.objectives['L188#0'].hp=0]){
+   const altered=clone(state);change(altered.game);assert.match(rules.validate(before,altered,cmd).error,/Q056/);
+  }
+ }
+});
+test('Q057 keeps Trench enemies off the opening board and applies the earned Beacon Lens to one Anchor',()=>{
+ for(const count of [1,2])for(const withLens of [false,true]){
+  const {before,state,cmd}=tempestQuestFixture('Q057',count),game=state.game;
+  if(withLens){before.partyQuestItems.push('LT182');game.partyQuestItems.push('LT182')}
+  game.campaign.c56Quest=rules.chainsSetup(before).quest;
+  game.pool=['L185','L186','L188','L190','L191'].map(id=>({id}));
+  game.tiles={'0,0':{id:'L189',name:'Leviathan Chainworks',terrain:'Ruins',visited:true,enemies:[]}};
+  const opened=rules.validate(before,state,cmd);
+  assert.equal(opened.error,undefined);
+  const anchors=opened.state.game.campaign.c56Quest.objectives;
+  assert.deepEqual(Object.keys(anchors),['L189#0','L189#1','L190#0',...(count>1?['L190#1']:[])]);
+  assert.deepEqual(Object.values(anchors).map(anchor=>anchor.hp),[withLens?1:2,2,2,...(count>1?[2]:[])]);
+  assert.equal(anchors['L189#0'].headStartByLT182,withLens?true:undefined);
+  const altered=clone(state);altered.game.campaign.c56Quest.objectives['L189#1'].hp=1;
+  assert.match(rules.validate(before,altered,cmd).error,/earned Beacon Lens/);
+ }
+});
+
 function maelstromFixture(){
  const fixture=regionalFixture('Q055'),{before,state}=fixture,game=state.game;
  before.campaign.c5Doomtide=5;
