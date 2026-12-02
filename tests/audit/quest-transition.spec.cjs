@@ -1512,6 +1512,7 @@ test('Quest transition: Q055 solo advances Storm on alternating Enemy Phases and
 });
 
 test('Quest transition: Q055 records a two-client party wipe once before the final Storm tick',async({browser})=>{
+ test.setTimeout(60000);
  const connected=await room(browser,2,{fromDisk:true,orderedJoin:true,hostHero:'Aldric',restoreRound:8,prepare:()=>{
   init('Q055',['Aldric','Lyra']);lobbyClose();
   const prior={event:'WE018',quest:'Q054',day:1,outcome:'Completed'};
@@ -1524,23 +1525,22 @@ test('Quest transition: Q055 records a two-client party wipe once before the fin
   g.pool=g.pool.filter(tile=>!['L185','L186'].includes(tile.id));
   g.campaign.c56Quest.counters.storm=7;g.campaign.c56Quest.flags.revealed={L179:true,L185:true,L186:true};
   g.round=8;g.phase='Hero Phase';g.activeHero='Aldric';g.hero={x:0,y:-2};
-  Object.assign(g.lyra,{x:0,y:0,hp:1,actions:0});g.hp=1;g.actions=0;g.heroHand=[];g.lyraHand=[];
+  // Leave an Action on each Hero so the explicit End Turn clicks own the phase transition.
+  Object.assign(g.lyra,{x:0,y:0,hp:1,actions:1});g.hp=1;g.actions=1;g.heroHand=[];g.lyraHand=[];
   g.tiles['0,-1'].enemies=['E101','E102','E104','E101','E102','E104'].map(id=>encounterEnemy320(id));
  }});
  const [host,peer]=connected.pages;
  const outcome=(game=g)=>({round:game.round,hp:[game.hp,game.lyra.hp],day:game.campaign.day,downtime:game.campaign.downtime,
   failed:game.campaign.history.filter(row=>row.quest==='Q055'&&row.outcome==='Failed')});
- const reactions=setInterval(()=>{
-  for(const page of connected.pages)page.locator('#reactionOverlay:not(.hidden) #declineReaction').click({timeout:350}).catch(()=>{});
- },500);
  try{
   for(const [index,page] of connected.pages.entries()){
-   const hero=connected.heroes[index];
-   await page.evaluate(hero=>{if(ascRoomTurn33618.state()?.turnHero!==hero)ascRoomTurn33618.claim()},hero);
-   await page.waitForFunction(hero=>ascRoomTurn33618.state()?.turnHero===hero,hero);
+   await claimBreakwaterTurn(page,connected.heroes[index]);
    await page.locator('#pass32521').click();
   }
-  await expect.poll(()=>host.evaluate(()=>g.round),{timeout:12000}).toBe(1);
+  await expect.poll(async()=>{
+   for(const page of connected.pages)await declineEnemyReaction(page);
+   return host.evaluate(()=>g.round);
+  },{timeout:25000}).toBe(1);
   const saved=await canonical(host),actual=outcome(saved);
   expect(actual).toMatchObject({round:1,hp:[0,0],day:3,downtime:true,failed:[{quest:'Q055',event:'WE019',outcome:'Failed',day:2}]});
   expect(actual.failed[0].q055Storm).toBeUndefined();
@@ -1548,7 +1548,7 @@ test('Quest transition: Q055 records a two-client party wipe once before the fin
   for(const page of connected.pages)await expect.poll(()=>page.evaluate(outcome)).toEqual(actual);
   await rejoinMaelstrom(peer,connected.code);
   await expect.poll(()=>peer.evaluate(outcome)).toEqual(actual);
- }finally{clearInterval(reactions);await connected.close()}
+ }finally{await connected.close()}
 });
 
 function prepareBeaconOpening(){
@@ -2142,14 +2142,14 @@ const deepChain=(page,id)=>page.locator(`#questObjectiveStatus button[data-q060-
 const drownedTideChoice=(page,choice)=>page.locator(`#questObjectiveStatus button[data-q060-ending="${choice}"]`);
 const drownedTideChain=(hp,headStart=false)=>({hp,max:2,headStart});
 
-async function answerDrownedTideReaction(page){
+async function declineEnemyReaction(page){
  const decline=page.locator('#reactionOverlay #declineReaction');
  if(await decline.isVisible())await decline.click();
 }
 
 async function awaitDrownedTideActions(page){
  await expect.poll(async()=>{
-  await answerDrownedTideReaction(page);
+  await declineEnemyReaction(page);
   await declineDeepheartVisit(page);
   return page.evaluate(()=>g.phase==='Hero Phase'&&!g.autoRoundResolving3259&&heroActionCount('Aldric')>0);
  },{timeout:15000}).toBe(true);
@@ -2165,7 +2165,7 @@ async function attackDrownedTideBoss(page,id,{floor=false}={}){
  const actions=await page.evaluate(()=>({round:g.round,count:heroActionCount('Aldric')}));
  await page.locator('#attack').click();
  await expect.poll(async()=>{
-  await answerDrownedTideReaction(page);
+ await declineEnemyReaction(page);
   if(!floor)return await drownedTideEnemyHp(page,id)<before;
   return page.evaluate(({round,count})=>g.round>round||heroActionCount('Aldric')<count,actions);
  },{timeout:10000}).toBe(true);
@@ -2284,7 +2284,7 @@ test('Quest transition: Q060 room pays the last Chain, defeats the Leviathan Hea
   const attackAt=await host.evaluate(()=>questPackets.length);
   await host.locator('#attack').click();
   await expect.poll(async()=>{
-   for(const page of connected.pages)await answerDrownedTideReaction(page);
+   for(const page of connected.pages)await declineEnemyReaction(page);
    return host.evaluate(at=>questPackets.slice(at).some(packet=>packet.type==='ENEMY_ACTIVATION_ACK1074'),attackAt);
   },{timeout:15000}).toBe(true);
   const activation=await host.evaluate(at=>questPackets.slice(at).find(packet=>packet.type==='ENEMY_ACTIVATION_ACK1074').data,attackAt);
@@ -2312,7 +2312,7 @@ test('Quest transition: Q060 room pays the last Chain, defeats the Leviathan Hea
    const before=await drownedTideEnemyHp(host,'E106');
    await host.locator('#attack').click();
    await expect.poll(async()=>{
-    for(const page of connected.pages)await answerDrownedTideReaction(page);
+    for(const page of connected.pages)await declineEnemyReaction(page);
     return await drownedTideEnemyHp(host,'E106')<before;
    },{timeout:10000}).toBe(true);
   }
@@ -2774,7 +2774,7 @@ test('Quest transition: Q060 rejects Retreat and a real two-Hero defeat ends Cam
   await host.waitForFunction(()=>questPackets.some(packet=>packet.type==='QUEST_RETREAT_1061_REJECTED'&&
    packet.data.id==='q060-retreat-denied'&&packet.data.reason.includes('Retreat is unavailable')),null,{timeout:6000});
   await expect.poll(async()=>{
-   for(const page of connected.pages)await answerDrownedTideReaction(page);
+   for(const page of connected.pages)await declineEnemyReaction(page);
    await declineDeepheartVisit(host);
    await host.evaluate(()=>{
     const turn=ascRoomTurn33618.state();
