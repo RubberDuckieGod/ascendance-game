@@ -141,6 +141,14 @@ async function play(card){
   args.targetHero=choose(options.heroes,card.name+': choose one Hero',heroDisplayName,true);if(!args.targetHero)return {cancelled:true};
   const eligible=R.removable(g,args.targetHero).filter(n=>['Bleeding','Burning'].includes(n));
   if(eligible.length){args.condition=choose(eligible,card.name+': choose exactly one Condition to remove',x=>x);if(!args.condition)return {cancelled:true}}
+ }else if(card.id==='H016-012'){
+  const targets=R.cleansingSmokeTargets(g,h);
+  if(!targets.length){const error='Cleansing Smoke needs a Hero here with a removable harmful Status Effect.';log(error);return {error}}
+  args.targetHero=choose(targets,'Cleansing Smoke: choose a Hero in Asha’s Location',heroDisplayName);
+  if(!args.targetHero)return {cancelled:true};
+  const eligible=R.cleansingSmokeConditions(g,args.targetHero);
+  args.condition=choose(eligible,`Cleansing Smoke: choose a harmful Status Effect to remove from ${heroDisplayName(args.targetHero)}`,status=>status);
+  if(!args.condition)return {cancelled:true};
  }else if(['H003-013','H003-014'].includes(card.id)){
   const holy=R.consecrated(g,`${R.position(g,h).x},${R.position(g,h).y}`),prayer=card.id==='H003-013';args.selections=[];
   let selected=[];
