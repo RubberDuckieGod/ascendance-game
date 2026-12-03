@@ -38,6 +38,12 @@ async function useLightingLoot(h,itemKey){
   return result;
  }finally{lightingPending1061=false}
 }
+function placeEntryLoot(h,itemKey,itemId){
+ if(busy()||requests.size||window.ascFirstVisit1061?.blocking(G(),h)||window.ascPartyResourceExtras1058?.pending(G()))
+  return fail('Resolve the current effect before placing Caltrops or a Hunting Trap.');
+ const op=itemId==='LT021'?'PLACE_CALTROPS_1061':'PLACE_HUNTING_TRAP_1061';
+ return command(op,{itemKey},h).then(result=>{if(!result?.error){renderInventory();renderAdventureLog()}return result});
+}
 function canAct(h){
  if(boundRoom()&&!roomReady())return false;
  const gg=G();if(!gg||!partyHeroes().includes(h)||heroDefeated(h)||gg.phase!=='Hero Phase'||!mpCanControl(h))return false;
@@ -119,7 +125,7 @@ async function command(op,args={},h=controlledHero()){
   window.ascPartyResourceEntry1058?.(h,{x,y},{x:tx,y:ty});
  }
  if(result.search){const p=heroPos(h),ok=await startFreeLocationSearch(h,p.x,p.y,{source:'Lockpick Set',consumeSearch:true});if(ok===false)return fail('The Search could not start.');}
- if(!['SMOKE_BOMB_1061','RECOVERY_CONSUMABLE','USE_LIGHTING_LOOT_1061'].includes(op))log(`${heroDisplayName(h)}: ${op==='HEALING_POTION_1082'?result.message:op==='REST'?`Rest — recovered ${result.heal} Health${result.rations?' using Traveler’s Rations':''}`:op.toLowerCase().replaceAll('_',' ')}.`);render();mpScheduleState();return result;
+ if(!['SMOKE_BOMB_1061','RECOVERY_CONSUMABLE','USE_LIGHTING_LOOT_1061','PLACE_CALTROPS_1061','PLACE_HUNTING_TRAP_1061'].includes(op))log(`${heroDisplayName(h)}: ${op==='HEALING_POTION_1082'?result.message:op==='REST'?`Rest — recovered ${result.heal} Health${result.rations?' using Traveler’s Rations':''}`:op.toLowerCase().replaceAll('_',' ')}.`);render();mpScheduleState();return result;
 }
 function localExtra(h,source){
  if(!canAct(h)||pLoc||pSearch||pEnc)return fail('Only the current living Hero without a pending prompt can start an extra turn.');const extra=g.extraTurns33621??={used:{},active:{}};
@@ -229,7 +235,7 @@ function install(){
  window.commandBoneServant1059=commandBone1059;
  window.restHero33621=h=>command('REST',{},h||controlledHero());window.rapidFire33621=rapidFire;window.extraTurn33621=(h=controlledHero())=>remote()?command('EXTRA_TURN',{},h):localExtra(h,'LT150');
  window.craftingMaterialPlan33621=craftPlan;window.consumeCraftingCrystal33621=h=>R.consume(g,h,'LT159');window.heroMayMoveFree33621=freeMoveAllowed;
- window.ascMechanics33621={commandPending:()=>requests.size>0,command,useLightingLoot,attackMods,afterAttack,freeMoveAllowed,localPendingExtra,truePaths,refreshWorldheart,craftPlan,rapidFire,render:renderControls,rules:R};
+ window.ascMechanics33621={commandPending:()=>requests.size>0,command,useLightingLoot,placeEntryLoot,attackMods,afterAttack,freeMoveAllowed,localPendingExtra,truePaths,refreshWorldheart,craftPlan,rapidFire,render:renderControls,rules:R};
  const search0=window.search;window.search=function(){if(R.restriction(R.tile(g,controlledHero())))return fail('Unlock this Location or use a Lockpick Set before Searching.');return search0.apply(this,arguments)};
  const use=window.useConsumable;
  window.useConsumable=function(h,key){
@@ -237,6 +243,7 @@ function install(){
   if(['LT001','LT002','LT003'].includes(row?.id))return useHealingPotion1082(h,key);
   if(['LT007','LT010','LT029'].includes(row?.id))return useRecoveryConsumable(h,key);
   if(['LT023','LT024'].includes(row?.id))return useLightingLoot(h,key);
+  if(['LT021','LT022'].includes(row?.id))return placeEntryLoot(h,key,row.id);
   if(['LT017','LT018'].includes(row?.id))return useDamageConsumable1089(h,key,row.id);
   if(boundRoom()&&window.ascRoomTurn33618?.state()?.damageConsumables1089===true&&['LT016','LT019','LT020'].includes(row?.id))return useDamageConsumable1089(h,key,row.id);
   if(row?.id==='LT015')return command('SMOKE_BOMB_1061',{itemKey:key},h).then(result=>{if(!result?.error)renderInventory();return result});

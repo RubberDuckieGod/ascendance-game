@@ -78,6 +78,12 @@ function applyOrdinary(g,rec,h,q,env){const b=status().body(g,h),t=g.tiles?.[rec
  else if(q.type==='move'){if(rec.id==='L219'){if(status().actionError(b)||Number(b.actions||0)-Number(b.attackOnlyActions||0)<1||env.requireActive&&env.turnHero!==h)return {error:'This option requires one general Action on your turn.'};b.actions--}const r=performMove(g,rec,q.move,env);if(r.error)return r}
  else if(q.type==='consume'){
   const n=q.id;if(n==='LT015'&&!status().smokeTurn?.(g))return {error:'The current Hero turn has ended.'};
+  if(n==='LT021'){
+   const result=mechanics().placeBoardLoot1061(g,h,n,undefined,{firstVisit:true});
+   if(result.error)return result;
+   if(rec.id==='L071')recover(h,1);
+   return {resolved:true};
+  }
   if(q.lighting){
    const result=lighting().use(g,h,q.lighting,{firstVisit:true});
    if(result.error)return result;
@@ -91,7 +97,6 @@ function applyOrdinary(g,rec,h,q,env){const b=status().body(g,h),t=g.tiles?.[rec
   else if(n==='LT013'){recover(h,1);status().remove(b,'Bleeding')}
   else if(n==='LT015')status().placeSmoke(g,t);
   else if(n==='LT019'){const dest=g.tiles[q.target],en=dest?.enemies?.[q.enemyIndex];if(!en||Number(en.hp)<=0||String(en.roomEnemyId3301||en.uid||en.id||q.enemyIndex)!==String(q.enemyId))return {error:'Enemy target changed.'};const hpBefore=Number(en.hp),eid=en.roomEnemyId3301||en.uid||en.id;status().damage(en,2,{damageType:'physical'});const hpAfter=Number(en.hp),killed=hpAfter<=0;if(killed){dest.enemies.splice(q.enemyIndex,1);g.heroKills3259??={};g.heroKills3259[h]=Number(g.heroKills3259[h]||0)+1;if(h==='Aldric')g.kills=Number(g.kills||0)+1;const benefit=status().killEffects(b,{round:g.round,token:status().activationToken(g,h)});if(benefit.heal)recover(h,benefit.heal)}rec.outcome={...(rec.outcome||{}),fvDamage:[{enemyId:eid,hpBefore,hpAfter,tileBefore:q.target,tileAfter:q.target,removed:killed}]}}
-  else if(n==='LT021')t.caltrops=Number(t.caltrops||0)+1;
   else if(n==='LT025'){const r=performMove(g,rec,q.move,env);if(r.error)return r}
   else if(n==='LT028')b.firstVisitWhetstone1063={weapon:g.equipped[h].Weapon,round:g.round};
   (g.lootDiscard??=[]).push(n);if(rec.id==='L071')recover(h,1)

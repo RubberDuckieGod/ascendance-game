@@ -376,6 +376,36 @@ function useDamageConsumable1089(g,h,args={}){
  return {cost,free,itemId,enemyId:args.enemyId,enemyName,from:targetKey,hpBefore,hpAfter:Number(en.hp),damage,killed,burning,
   ...(item.slowed?{slowed:applied}:{}),...(item.stunned?{stunned:applied}:{}),enemyChanged1074:true,message};
 }
+const boardLoot1061={
+ LT021:{name:'Caltrops',counter:'caltrops',token:'Caltrops'},
+ LT022:{name:'Hunting Trap',counter:'traps',token:'Trap'}
+};
+function placeBoardLoot1061(g,h,itemId,itemKey,{turnHero,firstVisit=false}={}){
+ const item=boardLoot1061[itemId];
+ const b=body(g,h),location=tile(g,h);
+ if(!Object.hasOwn(boardLoot1061,itemId)||!location||location.revealed===false||location.unrevealed||location.faceDown||
+    !g.partyHeroes?.includes(h)||!(Number(b?.hp)>0)||b.lost||b.removed||
+    ['Dead','Lost','Removed'].includes(g.campaign?.heroFates?.[h]?.status))return {error:'A living Hero at a revealed Location must use this consumable.'};
+ const active=turnHero??(g.roomAuthority3300?g.roomAuthority3300.turnHero:g.activeHero);
+ if(g.phase!=='Hero Phase'||g.campaign?.downtime||g.campaign?.campaignEnded||
+    !firstVisit&&(g.passedHeroes32521?.[h]||active!==h))return {error:`Use ${item.name} during your Hero turn.`};
+ if(!firstVisit){const blocked=boneStatuses1059().actionError(b);if(blocked)return {error:blocked}}
+ const inventory=g.inventory?.[h]||[];
+ const index=inventory.findIndex(row=>row?.kind==='loot'&&row.id===itemId&&
+  (firstVisit?!row.quest&&!row.bound:typeof itemKey==='string'&&row.key===itemKey)&&
+  Number.isSafeInteger(Number(row.qty))&&Number(row.qty)>0);
+ if(index<0)return {error:`${item.name} is no longer in your Inventory.`};
+ const waiver=!firstVisit&&b.freeConsumable32526===true,free=firstVisit||waiver,cost=free?0:1;
+ if(cost&&Number(b.actions||0)-Number(b.attackOnlyActions||0)<cost)return {error:`Using ${item.name} requires 1 general Action.`};
+ const existing=Number(location[item.counter]||0);
+ if(existing===Number.MAX_SAFE_INTEGER)return {error:'This Location cannot hold another token.'};
+ if(waiver)b.freeConsumable32526=false;else if(cost)b.actions-=cost;
+ discardUsedLoot(g,inventory,index);
+ location[item.counter]=(Number.isSafeInteger(existing)&&existing>0?existing:0)+1;
+ const message=`ITEM: ${h} places a ${item.token} token at ${location.name}. ${item.name} discarded.`;
+ (g.adventureLog??=[]).unshift(message);
+ return {cost,free,itemId,patchChanged:true,message};
+}
 function action(g,h,op,args={}){
  if(op==='HEALING_POTION_1082')return useHealingPotion1082(g,h,args);
  if(op==='RECOVERY_CONSUMABLE')return useRecoveryLoot(g,h,args);
@@ -384,6 +414,8 @@ function action(g,h,op,args={}){
   if(capability?.enabled(g))return {error:'Rest is an adventure Action. Use available Downtime services instead.'};
  }
  if(op==='SMOKE_BOMB_1061')return useSmokeBomb1061(g,h,args);
+ if(op==='PLACE_CALTROPS_1061')return placeBoardLoot1061(g,h,'LT021',args.itemKey,{turnHero:args.turnHero});
+ if(op==='PLACE_HUNTING_TRAP_1061')return placeBoardLoot1061(g,h,'LT022',args.itemKey,{turnHero:args.turnHero});
  if(op==='USE_LIGHTING_LOOT_1061'){
   const lighting=typeof module==='object'&&module.exports?require('./lighting-loot-rules-1061.js'):globalThis.ascLightingLoot1061;
   return lighting.use(g,h,args,{turnHero:args.turnHero});
@@ -533,5 +565,5 @@ function craftPlan(recipe,inventory,lookup,crystal){
  if(crystal){for(const m of materials){const have=inventory.filter(x=>x.id===m.id).reduce((n,x)=>n+Number(x.qty||0),0);if(have<m.qty&&/^(Rare|Epic)$/i.test(lookup(m.id)?.rarity||'')){m.qty--;substitution={id:m.id,qty:1};break}}}
  return {materials:materials.filter(m=>m.qty>0),substitution,consumeCrystal:!!substitution&&(recipe.consumeCrystal33621===true||(recipe.consumeCrystal33621!==false&&!/\b(?:not|never)\s+(?:consume|discard)\b/i.test(recipe.rules||recipe.special||'')&&/\b(?:consume|discard)\s+(?:the\s+)?Crystal of Creation\b/i.test(recipe.rules||recipe.special||'')))};
 }
-return {state,hero,body,pos,tile,equipped,owns,consume,encounter,turn,markAttack,freeMoveAllowed,stunningBlow,orbScenarioKey,orbAvailable,carryExtraTurnUses,neighbors,nearFeature,restriction,cooldowns,cooldownSnapshot,validateCooldownSnapshot,applyCooldowns,action,ropeMoves1061,recoveryLootOptions,healingPotionOptions1082,useHealingPotion1082,craftPlan,boneCommandScope,boneCommandOptions,commandBoneServant,preserveBoneCommand};
+return {state,hero,body,pos,tile,equipped,owns,consume,encounter,turn,markAttack,freeMoveAllowed,stunningBlow,orbScenarioKey,orbAvailable,carryExtraTurnUses,neighbors,nearFeature,restriction,cooldowns,cooldownSnapshot,validateCooldownSnapshot,applyCooldowns,action,ropeMoves1061,recoveryLootOptions,healingPotionOptions1082,useHealingPotion1082,placeBoardLoot1061,craftPlan,boneCommandScope,boneCommandOptions,commandBoneServant,preserveBoneCommand};
 });

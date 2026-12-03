@@ -2210,6 +2210,7 @@ function useConsumable(hero,key){
  let id=c.id,target,q,hh,cap,before;
  if(id==='LT015')return window.ascMechanics33621?.command('SMOKE_BOMB_1061',{itemKey:key},hero);
  if(['LT023','LT024'].includes(id))return window.ascMechanics33621?.useLightingLoot(hero,key);
+ if(['LT021','LT022'].includes(id))return window.ascMechanics33621?.placeEntryLoot(hero,key,id);
  // Items with specific trigger timing are not consumed early.
  if(id==='LT012'){log("ITEM: Traveler's Rations is used when you Rest. This prototype does not yet have the full Rest action, so it remains in Inventory.");return}
  if(id==='LT027')return window.useScoutKit1061?.(hero,key);
@@ -2252,7 +2253,6 @@ function useConsumable(hero,key){
    if(id==='LT018')addCond(q.en,'Stunned');else{q.en.hp=Math.max(0,q.en.hp-3);if(q.en.hp<=0)q.t.enemies=q.t.enemies.filter(x=>x!==q.en)}
    finishItem(hero,key,c,id==='LT018'?`${q.en.name} gains Stunned.`:`${q.en.name} suffers 3 damage.`);return
  }
- if(id==='LT021'||id==='LT022'){let p=heroPos(hero),t=g.tiles[key(p.x,p.y)];if(id==='LT021')t.caltrops=(t.caltrops||0)+1;else t.traps=(t.traps||0)+1;finishItem(hero,key,c,`${id==='LT021'?'Caltrops':'Trap'} token placed at ${t.name}.`);return}
  if(id==='LT025'){
    let p=heroPos(hero),ns=neighbors(p.x,p.y).filter(n=>g.tiles[key(n.x,n.y)]);if(!ns.length){if(hero==='Lyra')g.lyra.actions++;else g.actions++;return}
    let raw=prompt('Rope & Grapnel — choose connected revealed Location:\n'+ns.map((n,i)=>`${i+1}. ${g.tiles[key(n.x,n.y)].name}`).join('\n'));let n=raw===null?-1:parseInt(raw,10)-1;
@@ -2394,6 +2394,11 @@ function enemyMapRangeBadge1073(e){
 function wireEnemyInspection1072(button,open){button.onclick=event=>{event.stopPropagation();open()};button.onkeydown=event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();event.stopPropagation();button.click()}}}
 function renderLocationEnemyRows1073(list,tile){
  list.setAttribute('role','group');list.setAttribute('aria-label','Enemies at '+tile.name);
+ for(const [field,label,attribute] of [['caltrops','Caltrops','data-caltrops1061'],['traps','Hunting Trap','data-hunting-trap1061']]){
+  const count=Number(tile[field]);if(!(count>0))continue;
+  const marker=document.createElement('span');marker.setAttribute(attribute,'true');marker.textContent=' · '+label+(count>1?' ×'+count:'');
+  list.parentElement.querySelector('.sub')?.append(marker);
+ }
  for(const en of livingEnemies(tile)){
   const row=document.createElement('div');row.className='enemy';row.enemy1072=en;row.setAttribute('role','button');row.tabIndex=0;row.setAttribute('aria-label','Inspect '+en.name);
   row.innerHTML=`<b>${enemyText1071(en.name)}</b><br>${enemyMapRangeBadge1073(en)}<br>♥${en.hp}/${en.max??en.maxHp??enemyReference1071(en).data.hp??en.hp} ⚔${effAttack(en)} 🛡${effArmor(en)}${(en.conditions||[]).length?'<br>['+enemyConditionHtml(en.conditions)+']':''}`;
@@ -4018,10 +4023,9 @@ async function endTurn(){
     m=0;
   }
   while(m>0&&d>effectiveEnemyRange){if(enemyEngagedAt(p.x,p.y)){log(`${en.name} is Engaged and cannot voluntarily Move.`);break}if(hasCond(en,'Rooted')){log(`${en.name} is Rooted and cannot Move.`);break}let cost=isDifficult(p.t)?2:1;if(m<cost){log(`${en.name} cannot leave ${p.t.name}; Difficult Terrain requires 2 Movement.`);break}let n=neighbors(p.x,p.y).sort((a,b)=>distance(a.x,a.y,target.x,target.y)-distance(b.x,b.y,target.x,target.y))[0];if(!n)break;m-=cost;p.t.enemies=(p.t.enemies||[]).filter(x=>x!==en);g.tiles[key(n.x,n.y)].enemies=g.tiles[key(n.x,n.y)].enemies||[];g.tiles[key(n.x,n.y)].enemies.push(en);p=findE(en);en.movedThisActivation322=(en.movedThisActivation322||0)+1;log(`${en.name} moves to ${p.t.name}.`);
-    await extraEnemyEntryReactionWindow(en,p);
+    if(window.ascEnemyRuntime1074?.entryLoot(en)?.stopMovement)m=0;
+    if(en.hp>0)await extraEnemyEntryReactionWindow(en,p);
     if(en.hp<=0){p=findE(en);if(p)p.t.enemies=p.t.enemies.filter(x=>x!==en);log(`${en.name} is Defeated before completing its activation.`);break}
-    if(p.t.caltrops>0){p.t.caltrops--;en.hp=Math.max(0,en.hp-1);m=0;log(`CALTROPS: ${en.name} suffers 1 damage and ends its movement entering ${p.t.name}.`);if(en.hp<=0){p.t.enemies=p.t.enemies.filter(x=>x!==en);log(`${en.name} is Defeated by Caltrops.`);break}}
-    if(p.t.traps>0){p.t.traps--;addCond(en,'Rooted');en.rootedUntilActivation33627=true;m=0;log(`HUNTING TRAP: ${en.name} gains Rooted until end of its activation entering ${p.t.name}.`)}
     const intercepted=window.ascBattlefieldSupport1071.target(g,p.x,p.y);if(intercepted){target=intercepted;d=0;break}
     let vanishedOnEntry=await lyraEnemyEntryReactionWindow(en);
     if(vanishedOnEntry){
@@ -4091,7 +4095,7 @@ async function endTurn(){
   }
   enemyEndActivation322(en,p,target);
   render();await new Promise(r=>setTimeout(r,150));
-  }finally{if(questResolutionEpoch3283===roundEpoch3283){if(window.ascEnemyRuntime1074?.ready())await ascEnemyRuntime1074.finish(en);window.ascStatus33627.enemyEnd(en,p)}render()}
+  }finally{if(questResolutionEpoch3283===roundEpoch3283){if(window.ascEnemyRuntime1074?.ready())await ascEnemyRuntime1074.finish(en);window.ascStatus33627.enemyEnd(en,p)}delete en.enemyMovementEnded1074;render()}
  }
  if(window.ascEnemyRuntime1074?.ready())await ascEnemyRuntime1074.phaseEnd();
  q002EndEnemyPhase();if(questResolutionEpoch3283!==roundEpoch3283)return;checkQ001Objective();if(questResolutionEpoch3283!==roundEpoch3283)return;q001EndWorldPhase();if(questResolutionEpoch3283!==roundEpoch3283)return;checkQ003Objective();if(questResolutionEpoch3283!==roundEpoch3283)return;q003EndWorldPhase();if(questResolutionEpoch3283!==roundEpoch3283)return;genericQuestEndWorldPhase();if(questResolutionEpoch3283!==roundEpoch3283)return;
@@ -4387,7 +4391,7 @@ function auditedExtraAttack(h,c){let pool=extraLegalEnemyTargets(h,c), here=extr
  if(id==='H004-003'&&hit.length)moveDamagedEnemyPrompt(h,c,hit.map(x=>x.q),extraArcaneHere(h)?2:1);
  if(id==='H004-004'&&hit.length){let others=livingEnemies(primary.q.t).filter(e=>e!==primary.q.en).map(en=>({en,t:primary.q.t}));if(extraArcaneHere(h)){let z=extraChooseFrom(others,'Arcane Surge: choose another Enemy for 1 damage',true);if(z)extraDealDirect(z,1,'Arcane Surge');moveDamagedEnemyPrompt(h,c,[primary.q],1)}else if(confirm('Arcane Surge: deal 1 damage to another Enemy?')){let z=extraChooseFrom(others,'Choose Enemy',true);if(z)extraDealDirect(z,1,'Arcane Surge')}else moveDamagedEnemyPrompt(h,c,[primary.q],1)}
  if(id==='H004-006'&&extraArcaneHere(h))for(const x of hit)if(x.q.en.hp>0)addCond(x.q.en,'Burning');
- if(id==='H007-001'&&hit.length&&primary.q.dist===1){primary.q.t.enemies=primary.q.t.enemies.filter(e=>e!==primary.q.en);here.enemies.push(primary.q.en);log(`Thorn Whip moves ${primary.q.en.name} into ${here.name}.`)}
+ if(id==='H007-001'&&hit.length&&primary.q.dist===1){const pos=heroPos(h);if(ascEnemyRuntime1074.forceEnemy(primary.q.en,key(pos.x,pos.y),h))log(`Thorn Whip moves ${primary.q.en.name} into ${here.name}.`)}
  if(id==='H007-003')addHeroCondition(h,'Guarded');
  if(id==='H007-007')for(const x of hit)if(x.q.en.hp>0)addCond(x.q.en,'Bleeding');
  if(id==='H007-008')for(const x of hit)if(hasCond(x.q.en,'Rooted')&&x.q.en.hp>0)extraDealDirect(x.q,1,'Wrath of the Forest');
@@ -5958,7 +5962,7 @@ auditedExtraAttack=function(h,c){let id=c.id,st=runtimeHeroState(h),before=[];fo
  if(id==='H005-006'&&damaged.length){let first=damaged[0],p=tileXY(first.t),opts=[];Object.entries(g.tiles).forEach(([k,t])=>{let [x,y]=k.split(',').map(Number);if(graphDistance(p[0],p[1],x,y)<=locationRangedAttackRange(h,1,first.t,t))livingEnemies(t).forEach(en=>{if(en!==first.en)opts.push({en,t})})});let z=extraChooseFrom(opts,'Ricochet Arrow: choose second Enemy',true);if(z)extraBasicAttackAgainst(h,z,'Ricochet Arrow')}
  if(id==='H005-019'&&killed.length){st.freeAttackCard32526=true;log(`Master's Hunt: ${heroDisplayName(h)} may immediately play one Attack card without paying its Action Cost.`)}
  if(id==='H005-020')for(const x of damaged)if(x.en.hp>0){addCond(x.en,'Marked');x.en.markedUntilRound=g.round}
- if(id==='H007-001'&&damaged.length){let x=damaged[0],hp=heroPos(h),ep=tileXY(x.t);if(graphDistance(hp.x,hp.y,ep[0],ep[1])===1&&x.en.hp>0){x.t.enemies=x.t.enemies.filter(e=>e!==x.en);extraTileForHero(h).enemies.push(x.en);log(`Thorn Whip pulls ${x.en.name} into ${extraTileForHero(h).name}.`)}}
+ if(id==='H007-001'&&damaged.length){let x=damaged[0],hp=heroPos(h),ep=tileXY(x.t);if(graphDistance(hp.x,hp.y,ep[0],ep[1])===1&&x.en.hp>0&&ascEnemyRuntime1074.forceEnemy(x.en,key(hp.x,hp.y),h))log(`Thorn Whip pulls ${x.en.name} into ${extraTileForHero(h).name}.`)}
  if(id==='H007-020'){st.avatarArmor32526=2;st.avatarUntilRound32526=g.round+1;removeHeroCondition(h,'Rooted');removeHeroCondition(h,'Slowed')}
  if(id==='H008-002'&&damaged.length&&!livingEnemies(extraTileForHero(h)).length&&confirm('Rapier Flourish: take the free Move?'))freeMoveHero32526(h,c.name);
  if(id==='H008-006'&&killed.length){let opts=extraLegalEnemyTargets(h,{...c,range:'Within 2 Connections'});let z=extraChooseFrom(opts,'Echoing Strike: choose another Enemy',true);if(z)extraBasicAttackAgainst(h,z,'Echoing Strike')}
@@ -9708,6 +9712,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
  function tileCoreApply(dst,src){
    if(!dst||!src)return;const fields=['id','name','terrain','can','traits','type','edges','required','searchLimit','searchCount','visited','enc','encounterLevel','reveal','ongoing','special','revealResolved','firstReveal33627','revealingHero33627','revealedRound33627'];
    for(const f of fields)if(Object.prototype.hasOwnProperty.call(src,f))dst[f]=clone(src[f]);
+   for(const field of ['caltrops','traps'])if(Object.hasOwn(src,field))dst[field]=src[field];else delete dst[field];
  }
  function ownPending(){return roomPending?.[mpRole]||null}
  window.ascRoomScoutKitPending1061=()=>scoutKitRoomMode1061()&&scoutKitRoomScope1061===mpRoom&&ownPending()?.kind==='scoutKit1061';

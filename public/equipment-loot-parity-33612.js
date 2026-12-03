@@ -83,7 +83,7 @@ function freeBasic33612(h,q,label='Equipment free Attack',finalDamageMod=0){
  if(ctx.post&&q.en.hp>0)directEnemy(h,q,ctx.post,'Equipment bonus damage');let dead=q.en.hp<=0;if(dead){try{globalThis.recordKill32521?.(h,q.en,label)}catch(_){};try{q.t.enemies=q.t.enemies.filter(x=>x!==q.en)}catch(_){};logx(`${q.en.name} is Defeated by ${globalThis.heroDisplayName?.(h)||h}.`);try{globalThis.q001AfterEnemyDefeat?.()}catch(_){}}
  try{globalThis.equipmentAfterDamage321?.(h,q.en,Math.max(0,before-Number(q.en.hp||0)),dead)}catch(_){};afterExtraAttack(h,fake,q,Math.max(0,before-Number(q.en.hp||0)),dead,{...ctx,post:0},true);return dead;
 }
-function moveEnemy(h,q,label){if(!q?.en||q.en.hp<=0)return false;let r=tileRef(q.t);if(!r)return false;let ns=(globalThis.neighbors?.(r.x,r.y)||[]).filter(n=>G()?.tiles?.[kxy(n.x,n.y)]);if(!ns.length)return false;let n=choose(ns,`${label}: choose connected Location for ${q.en.name}`,x=>G().tiles[kxy(x.x,x.y)].name);if(!n)return false;q.t.enemies=q.t.enemies.filter(x=>x!==q.en);let t=G().tiles[kxy(n.x,n.y)];t.enemies=t.enemies||[];t.enemies.push(q.en);logx(`${label}: ${q.en.name} moves to ${t.name}.`);return true}
+function moveEnemy(h,q,label){if(!q?.en||q.en.hp<=0)return false;let r=tileRef(q.t);if(!r)return false;let ns=(globalThis.neighbors?.(r.x,r.y)||[]).filter(n=>G()?.tiles?.[kxy(n.x,n.y)]);if(!ns.length)return false;let n=choose(ns,`${label}: choose connected Location for ${q.en.name}`,x=>G().tiles[kxy(x.x,x.y)].name);if(!n)return false;const destination=kxy(n.x,n.y);if(!globalThis.ascEnemyRuntime1074?.forceEnemy(q.en,destination,h))return false;logx(`${label}: ${q.en.name} moves to ${G().tiles[destination].name}.`);return true}
 function freeMove(h,label,max=1){if(globalThis.heroMayMoveFree33621?.(h)===false)return false;let p=pos(h),steps=0;while(steps<max){let ns=(globalThis.neighbors?.(p.x,p.y)||[]).filter(n=>G()?.tiles?.[kxy(n.x,n.y)]);if(!ns.length)return;let n=choose(ns,`${label}: choose connected Location${steps?' (Cancel to stop)':''}`,x=>G().tiles[kxy(x.x,x.y)].name);if(!n)return;globalThis.enterHeroLocation?.(h,n.x,n.y,label,{freeMoveAction:true});p=pos(h);steps++;if(max>1&&!confirm(`${label}: move one more Location?`))break}}
 function attackIsMelee(h,c,q){let cr=String(c?.range||'').toLowerCase();if(cr)return !/ranged|connected|\d/.test(cr);return Number(q?.dist??q?.d??0)===0&&Number(globalThis.equipmentRange?.(h)||0)===0}
 function attackIsRanged(h,c,q){return !attackIsMelee(h,c,q)}
@@ -97,7 +97,7 @@ function enemyArmor(en){try{return Number(globalThis.effArmor?.(en)||0)}catch(_)
 function enemyIs(en,re){return re.test(enemyTags(en))}
 
 // ---- Full 16-Hero Consumable runtime ----
-const immediateConsumables33612=new Set(['LT009','LT013','LT021','LT022','LT028']);
+const immediateConsumables33612=new Set(['LT009','LT013','LT028']);
 const singleCleanses33612={LT004:'Bleeding',LT005:'Poisoned',LT006:'Burning',LT008:'Stunned'};
 function installConsumables(){
  if(typeof globalThis.useConsumable!=='function')return;
@@ -112,6 +112,7 @@ function installConsumables(){
   if(id==='LT012'){logx("ITEM: Traveler's Rations is tied to the Rest action. Rest is not defined as a normal Hero action in the current digital rules, so the card is preserved rather than consumed incorrectly.");return}
   if(id==='LT026'){logx('ITEM: Lockpick Set requires a Locked/simple-Trap Interact or Search hook. No current Quest/Location exposes that interaction, so the card and Action are preserved.');return}
   if(['LT023','LT024'].includes(id))return globalThis.ascMechanics33621?.useLightingLoot(h,key);
+  if(['LT021','LT022'].includes(id))return globalThis.ascMechanics33621?.placeEntryLoot(h,key,id);
   if(id==='LT027')return globalThis.useScoutKit1061?.(h,key);
   const spend=()=>globalThis.itemSpendAction?.(h);
   const cancel=(msg='Item use cancelled; no Action or item was spent.')=>logx(`ITEM: ${msg}`);
@@ -144,7 +145,6 @@ function installConsumables(){
   if(id==='LT015')return globalThis.ascMechanics33621?.command('SMOKE_BOMB_1061',{itemKey:key},h);
   if(['LT016','LT017','LT019'].includes(id)){let q=selectEnemy(h,c.name,true);if(!q)return cancel('No legal Enemy target.');if(!spend())return;consumeThrowableLoot(h,key,id);if(id==='LT016'){directEnemy(h,q,2,c.name,'Fire');if(q.en.hp>0)globalThis.addCond?.(q.en,'Burning')}else if(id==='LT017'){globalThis.addCond?.(q.en,'Slowed');q.en.slowedUntilActivation=true}else directEnemy(h,q,2,c.name);finishItem(h,key,c,id==='LT016'?`${q.en.name} suffers 2 damage and gains Burning.`:id==='LT017'?`${q.en.name} gains Slowed until the end of its next activation.`:`${q.en.name} suffers 2 damage.`,true);return}
   if(['LT018','LT020'].includes(id)){let q=selectEnemy(h,c.name,false);if(!q)return cancel('No legal Enemy target in your Location.');if(!spend())return;consumeThrowableLoot(h,key,id);if(id==='LT018')globalThis.addCond?.(q.en,'Stunned');else directEnemy(h,q,3,c.name);finishItem(h,key,c,id==='LT018'?`${q.en.name} gains Stunned.`:`${q.en.name} suffers 3 damage.`,true);return}
-  if(id==='LT021'||id==='LT022'){let t=curTile(h);if(id==='LT021')t.caltrops=(t.caltrops||0)+1;else t.traps=(t.traps||0)+1;finishItem(h,key,c,`${id==='LT021'?'Caltrops':'Trap'} token placed at ${t.name}.`);return}
   if(id==='LT025'){let p=pos(h),ns=(globalThis.neighbors?.(p.x,p.y)||[]).filter(n=>G().tiles[kxy(n.x,n.y)]),n=choose(ns,'Rope & Grapnel — choose connected revealed Location',x=>G().tiles[kxy(x.x,x.y)].name);if(!n)return cancel();if(!spend())return;removeLootRow(h,key);globalThis.enterHeroLocation?.(h,n.x,n.y,'ROPE & GRAPNEL');finishItem(h,key,c,'Moves ignoring terrain-based movement restrictions.',true);return}
   if(id==='LT028'){es(h).whetstoneBonus=1;finishItem(h,key,c,'Equipped Weapon gains +1 Attack for the next Attack this turn.');return}
   if(id==='LT030'){
