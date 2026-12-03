@@ -109,6 +109,7 @@ function ensureDurations(unit,options={}){
 }
 function durationEnded(meta,stage,options){
  const duration=String(meta.duration||'').toLowerCase().replace(/\s+/g,' ');
+ if(stage==='end'&&/^until (?:the )?end of (?:its |your )?(?:current )?activation\.?$/.test(duration))return !meta.appliedToken||String(meta.appliedToken)===String(options.token??'');
  if(stage==='start'&&/until (?:the )?start of (?:your )?next (?:turn|activation)/.test(duration))return String(meta.appliedToken??'')!==String(options.token??'');
  if(stage==='end'&&/until (?:the )?end of (?:your |its )?next (?:turn|activation)/.test(duration))return String(meta.appliedToken??'')!==String(options.token??'');
  if(stage==='end'&&/(?:until|or) (?:the )?end of (?:your )?(?:current )?turn/.test(duration)&&!duration.includes('next'))return true;
@@ -117,10 +118,11 @@ function durationEnded(meta,stage,options){
 function expire(unit,stage,options={}){
  const removed=[];for(const c of [...conditions(unit)]){
   const n=name(c),meta=unit.statusDurations33628?.[n];if(!meta)continue;
+  const expires=entry=>(!options.source||entry.source===options.source)&&durationEnded(entry,stage,options);
   if(Array.isArray(meta.sources)){
-   const active=meta.sources.filter(entry=>!durationEnded(entry,stage,options));
+   const active=meta.sources.filter(entry=>!expires(entry));
    if(active.length){if(active.length!==meta.sources.length)unit.statusDurations33628[n]={...active[active.length-1],sources:active};continue}
-  }else if(!durationEnded(meta,stage,options))continue;
+  }else if(!expires(meta))continue;
   remove(unit,n);removed.push({status:n,kind:'remove'});
  }return removed;
 }
@@ -214,6 +216,11 @@ function end(unit,options={}){
  if(!receipt(unit,'end',options.token))return result(unit,options,[],true);
  ensureDurations(unit,{token:unit?.statusActivation33627?.start||null,round:options.round});const events=[];tickDamage(unit,'Burning',options,events);
  if(has(unit,'Stunned')){if(options.removeStatus)options.removeStatus('Stunned');else remove(unit,'Stunned');events.push({status:'Stunned',kind:'remove'})}
+ if(unit.rootedUntilActivation33627){
+  delete unit.rootedUntilActivation33627;
+  const rooted=unit.statusDurations33628?.Rooted;
+  if(!rooted?.source&&!rooted?.sources?.length&&remove(unit,'Rooted'))events.push({status:'Rooted',kind:'remove'});
+ }
  events.push(...expire(unit,'end',options));
  if(unit?.encounterFirstAttack1070)delete unit.encounterFirstAttack1070;
  return result(unit,options,events);

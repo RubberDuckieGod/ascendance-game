@@ -1349,6 +1349,64 @@
           ]
         }
       ]
+    },
+    {
+      "id": "LT021",
+      "sheet": "Loot Deck",
+      "rules": "Place a Caltrops token at your Location. The next enemy that enters suffers 1 damage and ends its movement; then remove the token.",
+      "clauses": [
+        {
+          "text": "Loot Deck!L22 places a Caltrops token at the acting Hero’s current Location. Move exactly one used copy from Inventory to Loot discard and settle its Action with the room placement.",
+          "browser": [
+            "caltrops-1061.spec.cjs :: LT021 solo Caltrops place and discard one copy, damage the first entrant and end only its movement",
+            "caltrops-1061.spec.cjs :: LT021 room Caltrops placement and Enemy entry synchronize one discard, one hit and one removed token",
+            "caltrops-1061.spec.cjs :: LT021 stops the first Raider during real Q002 movement into the Caravan approach"
+          ],
+          "native": [
+            "room Caltrops reject foreign use, commit one physical copy, and resolve lethal forced entry once",
+            "Board loot validates ownership and places one chosen token with one discard",
+            "First Visit Caltrops uses the same placement without spending a reserved waiver"
+          ]
+        },
+        {
+          "text": "The first Enemy to enter receives 1 damage and cannot continue that movement. Remove the token after the entry and leave a following Enemy’s movement and Health unaffected. A lethal forced entry settles once.",
+          "browser": [
+            "caltrops-1061.spec.cjs :: LT021 solo Caltrops place and discard one copy, damage the first entrant and end only its movement",
+            "caltrops-1061.spec.cjs :: LT021 room Caltrops placement and Enemy entry synchronize one discard, one hit and one removed token",
+            "caltrops-1061.spec.cjs :: LT021 stops the first Raider during real Q002 movement into the Caravan approach"
+          ],
+          "native": [
+            "room Caltrops reject foreign use, commit one physical copy, and resolve lethal forced entry once"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "LT022",
+      "sheet": "Loot Deck",
+      "rules": "Place a Trap token at your Location. The next enemy that enters gains Rooted until the end of its activation; then remove the token.",
+      "clauses": [
+        {
+          "text": "Place one Trap token at the acting Hero’s Location. Spend the normal consumable Action and move one physical Hunting Trap to Loot discard. In a shared room, preserve the exact token and Inventory through rejoin.",
+          "browser": [
+            "hunting-trap-1061.spec.cjs :: LT022 solo Hunting Trap discards once and Roots only the first entrant until its activation ends",
+            "hunting-trap-1061.spec.cjs :: LT022 room Hunting Trap placement survives rejoin and resolves one Rooted trigger"
+          ],
+          "native": [
+            "Board loot validates ownership and places one chosen token with one discard"
+          ]
+        },
+        {
+          "text": "Remove the token on the first Enemy entry. That Enemy gains Rooted through the end of its activation. A following Enemy can move normally and the temporary Rooted ends when that activation closes.",
+          "browser": [
+            "hunting-trap-1061.spec.cjs :: LT022 solo Hunting Trap discards once and Roots only the first entrant until its activation ends",
+            "hunting-trap-1061.spec.cjs :: LT022 room Hunting Trap placement survives rejoin and resolves one Rooted trigger"
+          ],
+          "native": [
+            "Hunting Trap forced entry expires only its own Rooted source"
+          ]
+        }
+      ]
     }
   ]
 }

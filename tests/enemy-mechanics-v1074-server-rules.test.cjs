@@ -309,6 +309,30 @@ function forcedPacket(g,to='1,0'){
  const event={kind:'forcedMove',enemyId:en.roomEnemyId3301,eventId:'FORCED-EVENT-'+(++eventSerial),attackerId:'Lyra',fromKey:q.key,toKey:to,beforeState:copy(en.enemyState1074||{}),allowed:!!permit.allowed};
  return {event,changes:permit.allowed?[{enemyId:en.roomEnemyId3301,toTileKey:to}]:[]};
 }
+test('room Caltrops reject foreign use, commit one physical copy, and resolve lethal forced entry once',{timeout:20000},async()=>{
+ const {a,b}=await room('E001',{enemy:{hp:1,max:8,armor:99},setup(g){
+  g.lyra.x=1;g.inventory.Lyra=[{key:'loot:LT021',id:'LT021',kind:'loot',qty:'2'}];g.lootDiscard=[];
+ }});
+ const use={itemKey:'loot:LT021'},before=(await a.canonical()).data;
+ assert.equal((await b.rpc('MECHANICS_COMMAND','PLACE_CALTROPS_1061',use)).type,'MECHANICS_COMMAND_REJECTED');
+ assert.equal((await a.rpc('MECHANICS_COMMAND','PLACE_CALTROPS_1061',{itemKey:'missing'})).type,'MECHANICS_COMMAND_REJECTED');
+ const placement=await a.rpc('MECHANICS_COMMAND','PLACE_CALTROPS_1061',use);
+ assert.equal(placement.type,'MECHANICS_COMMAND_ACK',placement.data.reason);
+ assert.equal((await a.rpc('MECHANICS_COMMAND','PLACE_CALTROPS_1061',{...use,id:placement.data.id})).data.duplicate,true);
+ let g=(await b.canonical()).data.game;
+ assert.equal(g.tiles['1,0'].caltrops,1);assert.equal(g.lyra.actions,2);assert.equal(g.inventory.Lyra[0].qty,1);assert.deepEqual(g.lootDiscard,['LT021']);
+ assert.equal(one(g).hp,1);assert.equal(W.find(g,one(g)).key,'0,0');
+ const {event}=forcedPacket(g),changes=[{enemyId:event.enemyId,toTileKey:'1,0',remove:true}],id='CALTROPS-FORCED-ENTRY';
+ const bad=await a.rpc('COMBAT_COMMAND','',{changes:[{...changes[0],hpDelta:-4}],enemyEvents1074:[event]});
+ assert.equal(bad.type,'COMBAT_COMMAND_REJECTED');
+ const entry=await a.rpc('COMBAT_COMMAND','',{id,changes,enemyEvents1074:[event]});
+ assert.equal(entry.type,'COMBAT_COMMAND_ACK',entry.data.reason);
+ await patch(a,before);
+ assert.equal((await a.rpc('COMBAT_COMMAND','',{id,changes,enemyEvents1074:[event]})).data.duplicate,true);
+ g=(await b.canonical()).data.game;
+ assert.equal(g.tiles['1,0'].caltrops,0);assert.equal(one(g),undefined);assert.deepEqual(g.lootDiscard,['LT021']);
+});
+
 test('Stonebound blocked movement spends its once-per-Round receipt without changing Location and the next legal push works',{timeout:20000},async()=>{
  const {a,b}=await room('E057'),old=copy((await a.canonical()).data);let packet=forcedPacket(old.game);assert.equal(packet.event.allowed,false);
  let ack=await a.rpc('COMBAT_COMMAND','',{changes:packet.changes,enemyEvents1074:[packet.event]});assert.equal(ack.type,'COMBAT_COMMAND_ACK',ack.data.reason);
