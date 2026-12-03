@@ -2431,7 +2431,7 @@ test('Masterworks preserves pre-reset death and Downed state through solo failur
 });
 
 test('Masterworks room closes aftermath, persists one death and preserves the receipt on replacement and rejoin',async({browser})=>{
- const connected=await room(browser,2,{hostHero:'Lyra',peerHero:'Rowan',fromDisk:true,prepare:()=>{
+ const connected=await room(browser,2,{hostHero:'Lyra',peerHero:'Rowan',fromDisk:true,orderedJoin:true,prepare:()=>{
   const c=g.campaign;c.instanceId32537='death-lifecycle-room';c.masterworksDowntime1061=true;c.masterworksDowntimeAuthority1061=c.instanceId32537;c.day=2;c.downtime=false;
   c.currentQuest='Q001';c.activeEvent='WE001';c.questStatus.Q001='Completed';c.questStatus.Q002='Available';
   c.history=[{event:'WE001',quest:'Q001',outcome:'Completed',day:1}];c.lastQuestOutcome={quest:'Q001',outcome:'Completed',day:1};
@@ -2445,6 +2445,9 @@ test('Masterworks room closes aftermath, persists one death and preserves the re
  }});
  const [host,peer]=connected.pages;
  try{
+  // The server assigns host to the first connected socket, not the fixture array index.
+  // Await the real roster before executing host-only actions.
+  for(const page of connected.pages)await expect.poll(()=>page.evaluate(()=>ascendancePartyLobby32759().players.find(player=>player.isHost)?.hero),{timeout:10000}).toBe('Lyra');
   await canonical(peer);
   const before=await canonical(host);
   expect(before.campaign.instanceId32537).toBe('death-lifecycle-room');
@@ -2472,7 +2475,10 @@ test('Masterworks room closes aftermath, persists one death and preserves the re
   expect(receipt.recovered.map(entry=>entry.item.id)).toEqual(['LT001','EQ045','EQ097']);
   expect(closed.inventory.Rowan).toEqual([]);expect(closed.equipped.Rowan.Weapon).toBeNull();
   await host.evaluate(()=>startCampaignQuest('Q002'));
-  await host.waitForFunction(()=>ascQuestTransition33626.result()&&!ascQuestTransition33626.pending(),null,{timeout:15000});
+  await host.waitForFunction(()=>ascQuestTransition33626.result()&&!ascQuestTransition33626.pending(),null,{timeout:15000}).catch(async error=>{
+   const diagnosis=await host.evaluate(()=>({role:mpRole,host:ascendancePartyLobby32759().players.find(player=>player.isHost)?.hero,revision:mpRoomRevision,quest:g.campaign.currentQuest,downtime:g.campaign.downtime,pending:ascQuestTransition33626.pending(),result:ascQuestTransition33626.result(),received:questPackets.slice(-20).map(p=>({type:p.type,revision:p.revision,reason:p.data?.reason})),lastLog:g.adventureLog?.slice(0,5)}));
+   throw Error(`${error.message}\n${JSON.stringify(diagnosis)}`);
+  });
   const outcome=await host.evaluate(()=>ascQuestTransition33626.result());expect(outcome.accepted,outcome.reason||'Server confirmed replacement').toBe(true);
   const saved=await canonical(host);
   expect(saved.campaign.partyStash1061.receipts).toEqual(closed.campaign.partyStash1061.receipts);
