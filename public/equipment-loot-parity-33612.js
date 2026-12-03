@@ -97,7 +97,7 @@ function enemyArmor(en){try{return Number(globalThis.effArmor?.(en)||0)}catch(_)
 function enemyIs(en,re){return re.test(enemyTags(en))}
 
 // ---- Full 16-Hero Consumable runtime ----
-const immediateConsumables33612=new Set(['LT009','LT013','LT021','LT022','LT023','LT028']);
+const immediateConsumables33612=new Set(['LT009','LT013','LT021','LT022','LT028']);
 const singleCleanses33612={LT004:'Bleeding',LT005:'Poisoned',LT006:'Burning',LT008:'Stunned'};
 function installConsumables(){
  if(typeof globalThis.useConsumable!=='function')return;
@@ -111,6 +111,7 @@ function installConsumables(){
   const id=c.id;
   if(id==='LT012'){logx("ITEM: Traveler's Rations is tied to the Rest action. Rest is not defined as a normal Hero action in the current digital rules, so the card is preserved rather than consumed incorrectly.");return}
   if(id==='LT026'){logx('ITEM: Lockpick Set requires a Locked/simple-Trap Interact or Search hook. No current Quest/Location exposes that interaction, so the card and Action are preserved.');return}
+  if(['LT023','LT024'].includes(id))return globalThis.ascMechanics33621?.useLightingLoot(h,key);
   if(id==='LT027')return globalThis.useScoutKit1061?.(h,key);
   const spend=()=>globalThis.itemSpendAction?.(h);
   const cancel=(msg='Item use cancelled; no Action or item was spent.')=>logx(`ITEM: ${msg}`);
@@ -144,8 +145,6 @@ function installConsumables(){
   if(['LT016','LT017','LT019'].includes(id)){let q=selectEnemy(h,c.name,true);if(!q)return cancel('No legal Enemy target.');if(!spend())return;consumeThrowableLoot(h,key,id);if(id==='LT016'){directEnemy(h,q,2,c.name,'Fire');if(q.en.hp>0)globalThis.addCond?.(q.en,'Burning')}else if(id==='LT017'){globalThis.addCond?.(q.en,'Slowed');q.en.slowedUntilActivation=true}else directEnemy(h,q,2,c.name);finishItem(h,key,c,id==='LT016'?`${q.en.name} suffers 2 damage and gains Burning.`:id==='LT017'?`${q.en.name} gains Slowed until the end of its next activation.`:`${q.en.name} suffers 2 damage.`,true);return}
   if(['LT018','LT020'].includes(id)){let q=selectEnemy(h,c.name,false);if(!q)return cancel('No legal Enemy target in your Location.');if(!spend())return;consumeThrowableLoot(h,key,id);if(id==='LT018')globalThis.addCond?.(q.en,'Stunned');else directEnemy(h,q,3,c.name);finishItem(h,key,c,id==='LT018'?`${q.en.name} gains Stunned.`:`${q.en.name} suffers 3 damage.`,true);return}
   if(id==='LT021'||id==='LT022'){let t=curTile(h);if(id==='LT021')t.caltrops=(t.caltrops||0)+1;else t.traps=(t.traps||0)+1;finishItem(h,key,c,`${id==='LT021'?'Caltrops':'Trap'} token placed at ${t.name}.`);return}
-  if(id==='LT023'){es(h).ignoreVisibilityThroughRound=G().round;finishItem(h,key,c,'Ignores one Dark or visibility restriction through end of round.');return}
-  if(id==='LT024'){if(Number(es(h).ignoreVisibilityThroughRound||-1)<Number(G().round||0))return cancel('Lantern Oil needs an active Torch effect or an extinguishable Burning Location/object.');if(!spend())return;es(h).ignoreVisibilityThroughRound=Number(G().round||0)+1;finishItem(h,key,c,'Extends the Torch effect through the end of the next turn.');return}
   if(id==='LT025'){let p=pos(h),ns=(globalThis.neighbors?.(p.x,p.y)||[]).filter(n=>G().tiles[kxy(n.x,n.y)]),n=choose(ns,'Rope & Grapnel — choose connected revealed Location',x=>G().tiles[kxy(x.x,x.y)].name);if(!n)return cancel();if(!spend())return;removeLootRow(h,key);globalThis.enterHeroLocation?.(h,n.x,n.y,'ROPE & GRAPNEL');finishItem(h,key,c,'Moves ignoring terrain-based movement restrictions.',true);return}
   if(id==='LT028'){es(h).whetstoneBonus=1;finishItem(h,key,c,'Equipped Weapon gains +1 Attack for the next Attack this turn.');return}
   if(id==='LT030'){
@@ -388,11 +387,6 @@ function installCompatibilityHooks(){
  if(typeof globalThis.aldricArmor==='function'){
   const old=globalThis.aldricArmor;
   globalThis.aldricArmor=function(){let v=Number(old.apply(this,arguments)||0);try{if(globalThis.heroHasCondition?.('Aldric','Guarded')&&!globalThis.heroHasCondition?.('Aldric','Guard'))v+=1}catch(_){}return v};
- }
- // Full-roster Torch/Lantern Oil support for Dark/visibility caps.
- if(typeof globalThis.rangedVisibilityCap==='function'){
-  const old=globalThis.rangedVisibilityCap;
-  globalThis.rangedVisibilityCap=function(h,from,to){try{if(Number(es(h).ignoreVisibilityThroughRound||-1)>=Number(G()?.round||0))return 999}catch(_){}return old.apply(this,arguments)};
  }
  // Iron Plate: no more than 2 paid Move Actions during a Hero turn.
  function heavyMoveWrap(name,heroGetter){let fn=globalThis[name];if(typeof fn!=='function')return;globalThis[name]=function(){let h=heroGetter(),s=es(h),r=Number(G()?.round||0);if(eq(h,'EQ091')&&s.heavyMoveRound===r&&Number(s.heavyMoveActions||0)>=2){logx(`Iron Plate — Heavy: ${globalThis.heroDisplayName?.(h)||h} cannot spend more than 2 Move Actions this turn.`);return false}let a0=Number(globalThis.heroActionCount?.(h)||0),out=fn.apply(this,arguments),a1=Number(globalThis.heroActionCount?.(h)||0);if(eq(h,'EQ091')&&a1<a0){if(s.heavyMoveRound!==r){s.heavyMoveRound=r;s.heavyMoveActions=0}s.heavyMoveActions+=Math.max(1,a0-a1)}return out}}
