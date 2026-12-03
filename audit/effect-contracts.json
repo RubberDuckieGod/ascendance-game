@@ -997,6 +997,48 @@
       ]
     },
     {
+      "id": "LT023",
+      "sheet": "Loot Deck",
+      "rules": "Ignore one Dark or visibility restriction affecting you until the end of the round; discard.",
+      "clauses": [
+        {
+          "text": "Choose one applicable printed visibility restriction that the Torch user may ignore through the current round. Other restrictions continue to apply. Discard one physical Torch only when use commits.",
+          "browser": [
+            "torch-lantern-oil-1061.spec.cjs :: LT023 Torch lifts only the selected visibility restriction until the round ends"
+          ],
+          "native": [
+            "LT023 tracks each paid Torch choice for its user through the round",
+            "First Visit lighting uses the same effect without spending an Action or the saved waiver"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "LT024",
+      "sheet": "Loot Deck",
+      "rules": "Choose: extend a Torch effect through the end of your next turn, or remove Burning from a Location/object if the effect can reasonably be extinguished; discard.",
+      "clauses": [
+        {
+          "text": "Choose an active Torch effect and retain its chosen restriction exemption through the end of the user’s next activation. The room shares and persists the extension, and one physical Lantern Oil is discarded once.",
+          "browser": [
+            "torch-lantern-oil-1061.spec.cjs :: LT024 Lantern Oil keeps the Torch through the owner’s next activation in a shared room"
+          ],
+          "native": [
+            "LT024 expires after the next actual activation without shortening the original Torch"
+          ]
+        },
+        {
+          "text": "Choose and extinguish one eligible Burning Location or object at the user’s Location. An active Torch effect is available as the other choice and is not extended when fire is chosen. Canceling or attempting an unavailable choice preserves the item and Action.",
+          "browser": [
+            "torch-lantern-oil-1061.spec.cjs :: LT024 Lantern Oil extinguishes an eligible Location without extending the Torch"
+          ],
+          "native": [
+            "LT024 consumes one copy only for an exact local extinguishable target"
+          ]
+        }
+      ]
+    },
+    {
       "id": "LT025",
       "sheet": "Loot Deck",
       "rules": "Move to one connected revealed Location. Ignore Difficult Terrain, climbing, rubble, and similar terrain-based movement restrictions during this movement. Discard.",
