@@ -1745,7 +1745,7 @@ function activeTile(){let p=activePos();return g.tiles[key(p.x,p.y)]}
 function activeActions(){let h=controlledHero();return h==='Lyra'?g.lyra.actions:h==='Seraphine'?g.seraphine.actions:g.actions}
 function spendActiveAction(n=1){let h=controlledHero();if(h==='Lyra')g.lyra.actions-=n;else if(h==='Seraphine')g.seraphine.actions-=n;else g.actions-=n}
 function activeEngaged(){return livingEnemies(activeTile()).length>0}
-function activeAttackValue(){let hero=controlledHero(),w=hero==='Lyra'?(g.lyra.whetstoneBonus||0):hero==='Seraphine'?(g.seraphine.whetstoneBonus||0):(g.whetstoneBonus||0);return (hero==='Lyra'?lyraAttackValue():hero==='Seraphine'?seraphineAttackValue():aldricBaseAttackValue()+(g.inspired?1:0))+w}
+function activeAttackValue(){let hero=controlledHero();return hero==='Lyra'?lyraAttackValue():hero==='Seraphine'?seraphineAttackValue():aldricBaseAttackValue()+(g.inspired?1:0)}
 function activeName(){return controlledHero()}
 const LOCS=[
 {id:'L001',name:'Forest Path',terrain:'Forest',can:['Forest','Road','Meadow','Hills','River'],traits:['Outdoor','Forest'],type:'Trail',edges:{N:1,E:1,S:1,W:0},required:null,special:"None.",reveal:"Fresh Tracks \u2014 Choose 1 Enemy in a connected revealed Location. That Enemy gets \u22121 Movement until the end of the round.",ongoing:"None.",encounterLevel:1,searchLimit:1,enc:true},
@@ -1873,6 +1873,7 @@ function takeEquippedCopy1061(hero,slot,index=0){
  if(slot==='Accessory')id=equipped.Accessory.splice(index,1)[0];
  else{id=equipped[slot];equipped[slot]=null}
  if(!id)return null;
+ if(slot==='Weapon')window.ascWhetstone1061?.expire(g,hero);
  if(id==='EQ097'&&(mpMode!=='remote'||!mpRoom)){
   const body=window.ascStatusRules33627?.body(g,hero),maximum=heroMaxHp(hero);
   if(body&&body.hp>maximum)body.hp=maximum;
@@ -2211,6 +2212,7 @@ function useConsumable(hero,key){
  if(id==='LT015')return window.ascMechanics33621?.command('SMOKE_BOMB_1061',{itemKey:key},hero);
  if(['LT023','LT024'].includes(id))return window.ascMechanics33621?.useLightingLoot(hero,key);
  if(['LT021','LT022'].includes(id))return window.ascMechanics33621?.placeEntryLoot(hero,key,id);
+ if(id==='LT028')return window.ascMechanics33621?.useWhetstone(hero,key);
  // Items with specific trigger timing are not consumed early.
  if(id==='LT012'){log("ITEM: Traveler's Rations is used when you Rest. This prototype does not yet have the full Rest action, so it remains in Inventory.");return}
  if(id==='LT027')return window.useScoutKit1061?.(hero,key);
@@ -2259,7 +2261,6 @@ function useConsumable(hero,key){
    if(!ns[n]){if(hero==='Lyra')g.lyra.actions++;else g.actions++;return}enterHeroLocation(hero,ns[n].x,ns[n].y,'ROPE & GRAPNEL');finishItem(hero,key,c,'Moves ignoring terrain-based movement restrictions.');return
  }
  if(id==='LT026'){if(hero==='Lyra')g.lyra.actions++;else g.actions++;log('ITEM: Lockpick Set requires a Locked or simple Trap restriction at your Location. No such interaction is currently present, so it is not consumed.');return}
- if(id==='LT028'){if(hero==='Lyra')g.lyra.whetstoneBonus=1;else g.whetstoneBonus=1;finishItem(hero,key,c,'Equipped Weapon gains +1 Attack for the next Attack this turn.');return}
  if(id==='LT029'){healHeroBy(hero,2,c.name);if(hero==='Lyra')drawLyraCards(1);else drawHeroCards(1);finishItem(hero,key,c,'Recovers 2 Health and draws 1 Hero card.');return}
  if(id==='LT030'){negativeHeroConditions().forEach(x=>removeHeroCondition(hero,x));healHeroBy(hero,3,c.name);finishItem(hero,key,c,'Removes all negative Conditions and recovers 3 Health.');return}
  if(hero==='Lyra')g.lyra.actions++;else g.actions++;
@@ -3802,14 +3803,16 @@ function attack(){
  if(hero==='Aldric')g.difficultPrepared=false;else if(hero==='Lyra')g.lyra.difficultPrepared=false;else if(hero==='Seraphine')g.seraphine.difficultPrepared=false;else if(isRuntimeHero(hero))runtimeHeroState(hero).difficultPrepared=false;
  let ranged=q.d>0||isRangedHeroAttack(hero),loc=ranged?locationRangedAttackModifier(from,t,hero):{mod:0,notes:[]};
  let blessing=hero==='Aldric'?(g.divineBlessing_Aldric||0):hero==='Lyra'?(g.divineBlessing_Lyra||0):hero==='Seraphine'?(g.seraphine.blessedAttack||0):0;
- let hc=globalThis.heroCardBasicAttackMods33611?.(hero,en,q)||{bonus:0,ignore:0},eqm=globalThis.equipmentBasicAttackMods33612?.(hero,en,q)||{bonus:0,ignore:0},exposed=hasCond(en,'Exposed'),av=activeAttackValue()+loc.mod+blessing+(exposed?1:0)+(g.shadowSignal&&exposed?1:0)+Number(hc.bonus||0)+Number(eqm.bonus||0);
+ const actor=window.ascStatusRules33627?.body(g,hero),savedTimeStop=Number(Number(actor?.whetstoneBonus)>0);
+ if(savedTimeStop)delete actor.whetstoneBonus;
+ const timeStop=Math.max(savedTimeStop,window.takeTimeStopAttackBonus32525?.(hero)||0);
+ let hc=globalThis.heroCardBasicAttackMods33611?.(hero,en,q)||{bonus:0,ignore:0},eqm=globalThis.equipmentBasicAttackMods33612?.(hero,en,q)||{bonus:0,ignore:0},exposed=hasCond(en,'Exposed'),av=activeAttackValue()+loc.mod+blessing+timeStop+(exposed?1:0)+(g.shadowSignal&&exposed?1:0)+Number(hc.bonus||0)+Number(eqm.bonus||0);
  // Post the guarded payment while the current turn still owns it. Death's Dance
  // can start the next activation as soon as the room receives lethal damage.
  if(globalThis.ascRoomTurn33618?.online()&&globalThis.ascMechanicsRules33621?.equipped(g,hero,'EQ044'))
    globalThis.ascRoomTurn33618.commitSpent(hero,'nights-whisper-basic-attack');
  clearHiddenOnAttack(hero);
  if(hero==='Aldric')g.divineBlessing_Aldric=0;else if(hero==='Lyra')g.divineBlessing_Lyra=0;else if(hero==='Seraphine')g.seraphine.blessedAttack=0;
- if(hero==='Lyra')g.lyra.whetstoneBonus=0;else if(hero==='Seraphine')g.seraphine.whetstoneBonus=0;else if(hero==='Aldric')g.whetstoneBonus=0;
  if(ranged&&locationGrantsCover(t))log(`COVER: ${en.name} has Cover at ${t.name}. No numeric modifier is invented because the current source does not define one here.`);
  let totalIgnore=Math.max(Number(hc.ignore||0),Number(eqm.ignore||0)),dmg=Math.max(1,av-Math.max(0,effArmor(en)-totalIgnore));if(globalThis.ascStatusRules33627)dmg=ascStatusRules33627.damage(en,dmg);else en.hp=Math.max(0,en.hp-dmg);
  {
@@ -3817,6 +3820,7 @@ function attack(){
    const parts=[`Base/Equipment Attack ${activeAttackValue()}`];
    if(hc.bonus)parts.push(`Hero Card ${hc.bonus>0?'+':''}${hc.bonus}`);if(eqm.bonus)parts.push(`Equipment ${eqm.bonus>0?'+':''}${eqm.bonus}`);if(totalIgnore)parts.push(`Ignore ${totalIgnore} Armor`);
    if(loc.mod)parts.push(`Location ${loc.mod>0?'+':''}${loc.mod}`);
+   if(timeStop)parts.push(`Time Stop +${timeStop}`);
    if(blessing)parts.push(`Blessing +${blessing}`);
    if(exposed)parts.push('Exposed +1');
    if(g.shadowSignal&&exposed)parts.push('Shadow Signal +1');
@@ -5896,8 +5900,8 @@ mpEnsureLocalHero3256=function(){
 
   // Time Stop first-Attack bonus — consume exactly once per living allied Hero.
   function takeTS32525(h){let x=g?.timeStop32525;if(x?.attackBonus?.[h]){x.attackBonus[h]=false;log(`Time Stop: ${heroDisplayName(h)}'s first Attack this round gains +1 Attack.`);return 1}return 0}
-  const _attack32525=attack;attack=function(){let h=controlledHero(),b=takeTS32525(h);if(b){if(h==='Aldric')g.whetstoneBonus=(g.whetstoneBonus||0)+1;else if(h==='Lyra')g.lyra.whetstoneBonus=(g.lyra.whetstoneBonus||0)+1;else if(h==='Seraphine')g.seraphine.whetstoneBonus=(g.seraphine.whetstoneBonus||0)+1;else{let q=runtimeHeroState(h);q.timeStopBasicBonus32525=1}}return _attack32525()};
-  const _runtimeHeroAttackEnemy32525=runtimeHeroAttackEnemy;runtimeHeroAttackEnemy=function(h,c,q,bonus=0,ignoreArmor=0){let s=runtimeHeroState(h),b=(s?.timeStopBasicBonus32525||0);if(s)s.timeStopBasicBonus32525=0;if(!b)b=takeTS32525(h);return _runtimeHeroAttackEnemy32525(h,c,q,bonus+b,ignoreArmor)};
+  window.takeTimeStopAttackBonus32525=takeTS32525;
+  const _runtimeHeroAttackEnemy32525=runtimeHeroAttackEnemy;runtimeHeroAttackEnemy=function(h,c,q,bonus=0,ignoreArmor=0){return _runtimeHeroAttackEnemy32525(h,c,q,bonus+takeTS32525(h),ignoreArmor)};
   const _aldricCardAttack32525=aldricCardAttack;aldricCardAttack=function(e,label){let b=takeTS32525('Aldric');if(b)g.divineBlessing_Aldric=(g.divineBlessing_Aldric||0)+b;return _aldricCardAttack32525(e,label)};
 
   // Enemies cannot Move during Time Stop. Preserve printed Move values after the Enemy Phase.
@@ -9406,8 +9410,9 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
    const changes=diff3301(),weaponAttack33621=g.pendingWeaponAttack33621||null,enemyEvents1074=g.pendingEnemyEvents1074||[];if(!changes.length&&!weaponAttack33621&&!enemyEvents1074.length)return false;
    flushLock3301=true;
    try{
-     if(window.ascMechanicsRules33621?.equipped(g,mpRole,'EQ025')&&enemyEvents1074.some(event=>event.attack?.isAttack&&event.attack.attackerId===mpRole&&!event.attack.grant))
-       window.ascRoomTurn33618?.commitSpent(mpRole,'skullcrusher-attack-payment');
+     const skullcrusher=window.ascMechanicsRules33621?.equipped(g,mpRole,'EQ025')&&enemyEvents1074.some(event=>event.attack?.isAttack&&event.attack.attackerId===mpRole&&!event.attack.grant);
+     if(skullcrusher||weaponAttack33621?.whetstone1061?.hero===mpRole)
+       window.ascRoomTurn33618?.commitSpent(mpRole,skullcrusher?'skullcrusher-attack-payment':'whetstone-attack-payment');
      const data={id:commandId3301(),hero:mpRole,round:Number(g.round||0),clientVersion:V,reason,changes,weaponAttack33621,enemyEvents1074,sourceHash1074:globalThis.ascEnemyCatalog1074?.source.sha256};delete g.pendingWeaponAttack33621;delete g.pendingEnemyEvents1074;
      sendBefore3301.call(this,'COMBAT_COMMAND',data);
      diag3301('COMBAT_COMMAND_SENT_3301',{id:data.id,reason,round:data.round,changes});
@@ -9425,6 +9430,11 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
    if(!data?.tiles||!g?.tiles||Number(data.seq||0)<combatSeq3301)return false;
    combatSeq3301=Math.max(combatSeq3301,Number(data.seq||0));
    try{
+     const whetstoneField=window.ascWhetstone1061?.field;
+     if(whetstoneField&&Object.hasOwn(data,whetstoneField)){
+       if(data[whetstoneField]===null)delete g[whetstoneField];
+       else g[whetstoneField]=JSON.parse(JSON.stringify(data[whetstoneField]));
+     }
      for(const [key,turns] of [['lastAttackTurn',data.verifiedAttackTurns1061],['staggerTurn',data.staggerTurns1061]]){
        if(!turns)continue;
        for(const hero of partyHeroes()){
@@ -9543,6 +9553,11 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
      if(Object.hasOwn(data,'torchLight1061')){
        if(data.torchLight1061===null)delete g.torchLight1061;
        else g.torchLight1061=clone(data.torchLight1061);
+     }
+     const whetstoneField=window.ascWhetstone1061?.field;
+     if(whetstoneField&&Object.hasOwn(data,whetstoneField)){
+       if(data[whetstoneField]===null)delete g[whetstoneField];
+       else g[whetstoneField]=clone(data[whetstoneField]);
      }
      capture(reason);diag('HERO_STATE_APPLIED_3303',{reason,seq:heroSeq,round:data.round,heroes:Object.keys(data.heroes||{})});try{render()}catch(_){}return true
    }catch(e){diag('HERO_STATE_ERROR_3303',{error:String(e?.stack||e)});return false}
@@ -10224,6 +10239,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
 <script src="turn-owner-33619.js"></script>
 <script src="stability-33621.js?v=33625"></script>
 
+<script src="whetstone-rules-1061.js"></script>
 <script src="lighting-loot-rules-1061.js"></script>
 <script src="mechanics-rules-33621.js?v=33625"></script>
 <script src="mechanics-runtime-33621.js?v=33625"></script>

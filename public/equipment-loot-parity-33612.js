@@ -79,7 +79,9 @@ function freeBasic33612(h,q,label='Equipment free Attack',finalDamageMod=0){
  let fake={id:'BASIC-EQ',name:label,category:'Attack',rules:'Make a basic Attack.',keywords:'',traits:'',range:'Your Location'};
  try{if(globalThis.isRuntimeHero?.(h))return !!globalThis.runtimeHeroAttackEnemy?.(h,fake,q,Number(finalDamageMod||0),0)}catch(_){}
  let before=Number(q.en.hp||0),base=Number(globalThis.heroAttackValueFor?.(h)||0),ctx=baseExtraAttackMods(h,fake,q,true),av=base+Number(ctx.bonus||0),arm=Math.max(0,Number(globalThis.effArmor?.(q.en)||q.en.armor||0)-Number(ctx.ignore||0)),dmg=Math.max(0,av-arm+Number(finalDamageMod||0));
- q.en.hp=Math.max(0,q.en.hp-dmg);logx(`${label}: ${globalThis.heroDisplayName?.(h)||h} Attack ${av} − ${q.en.name} Armor ${arm}${finalDamageMod?` ${finalDamageMod>0?'+':''}${finalDamageMod} Damage modifier`:''} = ${dmg} damage.`);
+ if(ctx.whetstoneWeaponId&&globalThis.ascStatusRules33627)globalThis.ascStatusRules33627.damage(q.en,dmg,{isAttack:true,attackerId:h,whetstoneWeaponId:ctx.whetstoneWeaponId});
+ else q.en.hp=Math.max(0,q.en.hp-dmg);
+ logx(`${label}: ${globalThis.heroDisplayName?.(h)||h} Attack ${av} − ${q.en.name} Armor ${arm}${finalDamageMod?` ${finalDamageMod>0?'+':''}${finalDamageMod} Damage modifier`:''} = ${dmg} damage.`);
  if(ctx.post&&q.en.hp>0)directEnemy(h,q,ctx.post,'Equipment bonus damage');let dead=q.en.hp<=0;if(dead){try{globalThis.recordKill32521?.(h,q.en,label)}catch(_){};try{q.t.enemies=q.t.enemies.filter(x=>x!==q.en)}catch(_){};logx(`${q.en.name} is Defeated by ${globalThis.heroDisplayName?.(h)||h}.`);try{globalThis.q001AfterEnemyDefeat?.()}catch(_){}}
  try{globalThis.equipmentAfterDamage321?.(h,q.en,Math.max(0,before-Number(q.en.hp||0)),dead)}catch(_){};afterExtraAttack(h,fake,q,Math.max(0,before-Number(q.en.hp||0)),dead,{...ctx,post:0},true);return dead;
 }
@@ -97,7 +99,7 @@ function enemyArmor(en){try{return Number(globalThis.effArmor?.(en)||0)}catch(_)
 function enemyIs(en,re){return re.test(enemyTags(en))}
 
 // ---- Full 16-Hero Consumable runtime ----
-const immediateConsumables33612=new Set(['LT009','LT013','LT028']);
+const immediateConsumables33612=new Set(['LT009','LT013']);
 const singleCleanses33612={LT004:'Bleeding',LT005:'Poisoned',LT006:'Burning',LT008:'Stunned'};
 function installConsumables(){
  if(typeof globalThis.useConsumable!=='function')return;
@@ -113,6 +115,7 @@ function installConsumables(){
   if(id==='LT026'){logx('ITEM: Lockpick Set requires a Locked/simple-Trap Interact or Search hook. No current Quest/Location exposes that interaction, so the card and Action are preserved.');return}
   if(['LT023','LT024'].includes(id))return globalThis.ascMechanics33621?.useLightingLoot(h,key);
   if(['LT021','LT022'].includes(id))return globalThis.ascMechanics33621?.placeEntryLoot(h,key,id);
+  if(id==='LT028')return globalThis.ascMechanics33621?.useWhetstone(h,key);
   if(id==='LT027')return globalThis.useScoutKit1061?.(h,key);
   const spend=()=>globalThis.itemSpendAction?.(h);
   const cancel=(msg='Item use cancelled; no Action or item was spent.')=>logx(`ITEM: ${msg}`);
@@ -146,7 +149,6 @@ function installConsumables(){
   if(['LT016','LT017','LT019'].includes(id)){let q=selectEnemy(h,c.name,true);if(!q)return cancel('No legal Enemy target.');if(!spend())return;consumeThrowableLoot(h,key,id);if(id==='LT016'){directEnemy(h,q,2,c.name,'Fire');if(q.en.hp>0)globalThis.addCond?.(q.en,'Burning')}else if(id==='LT017'){globalThis.addCond?.(q.en,'Slowed');q.en.slowedUntilActivation=true}else directEnemy(h,q,2,c.name);finishItem(h,key,c,id==='LT016'?`${q.en.name} suffers 2 damage and gains Burning.`:id==='LT017'?`${q.en.name} gains Slowed until the end of its next activation.`:`${q.en.name} suffers 2 damage.`,true);return}
   if(['LT018','LT020'].includes(id)){let q=selectEnemy(h,c.name,false);if(!q)return cancel('No legal Enemy target in your Location.');if(!spend())return;consumeThrowableLoot(h,key,id);if(id==='LT018')globalThis.addCond?.(q.en,'Stunned');else directEnemy(h,q,3,c.name);finishItem(h,key,c,id==='LT018'?`${q.en.name} gains Stunned.`:`${q.en.name} suffers 3 damage.`,true);return}
   if(id==='LT025'){let p=pos(h),ns=(globalThis.neighbors?.(p.x,p.y)||[]).filter(n=>G().tiles[kxy(n.x,n.y)]),n=choose(ns,'Rope & Grapnel — choose connected revealed Location',x=>G().tiles[kxy(x.x,x.y)].name);if(!n)return cancel();if(!spend())return;removeLootRow(h,key);globalThis.enterHeroLocation?.(h,n.x,n.y,'ROPE & GRAPNEL');finishItem(h,key,c,'Moves ignoring terrain-based movement restrictions.',true);return}
-  if(id==='LT028'){es(h).whetstoneBonus=1;finishItem(h,key,c,'Equipped Weapon gains +1 Attack for the next Attack this turn.');return}
   if(id==='LT030'){
    const target=selectHero(h,'Phoenix Ash: choose one Hero');
    if(!target)return cancel();
@@ -232,9 +234,8 @@ function baseExtraAttackMods(h,c,q,forBasic=false){
  if(eq(h,'EQ139')&&!forBasic&&damagingCard(c)&&arcaneCard(c)&&markCardOnce1085(h,c,'eq139'))bonus+=1
  if(eq(h,'EQ141')&&s.spiritMarkTarget===en&&s.spiritMarkRound===G().round){bonus+=1;delete s.spiritMarkTarget;delete s.spiritMarkRound}
  if(eq(h,'EQ143')&&s.tempoRound===G().round&&melee){bonus+=1;delete s.tempoRound}
- if(Number(s.whetstoneBonus||0)>0){bonus+=1;s.whetstoneBonus=0;notes.push('Whetstone +1')}
  const added=globalThis.ascMechanics33621?.attackMods(h,c,q);if(added){bonus+=added.bonus;post+=added.post}
- return{bonus,ignore,post,notes,melee,ranged,before:en.hp};
+ return{bonus,ignore,post,notes,melee,ranged,before:en.hp,whetstoneWeaponId:added?.whetstoneWeaponId};
 }
 function secondEnemy(q,exclude){let a=(globalThis.livingEnemies?.(q.t)||[]).filter(x=>x!==exclude);return a.length===1?a[0]:choose(a,'Choose another Enemy',x=>`${x.name} — ${x.hp} HP`)}
 function afterExtraAttack(h,c,q,damage,dead,ctx,forBasic=false){let en=q?.en,s=es(h);if(!en)return;globalThis.ascMechanics33621?.afterAttack(h,c,q,damage,dead);let et=enemyTags(en),enc=encKey();
