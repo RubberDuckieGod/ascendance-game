@@ -154,7 +154,7 @@ function stampCondition(unit,status,patch){
  unit.conditions=conditions(unit).map(c=>name(c)===status?{...(typeof c==='object'?c:{}),name:status,...patch}:c);
 }
 function attackEffects(unit,options={}){
- const mods={bonus:0,post:0},round=Number(options.round||0),token=String(options.token||'round:'+round),get=n=>conditions(unit).find(c=>name(c)===n);if(unit?.firstVisitWhetstone1063){mods.bonus++;delete unit.firstVisitWhetstone1063}
+ const mods={bonus:0,post:0},round=Number(options.round||0),token=String(options.token||'round:'+round),get=n=>conditions(unit).find(c=>name(c)===n);
  const shaken=get('Shaken'),blessed=get('Blessed'),rallied=get('Rallied');
  if(shaken&&(typeof shaken!=='object'||shaken.usedRound!==round)){mods.bonus--;stampCondition(unit,'Shaken',{usedRound:round})}
  if(blessed&&(typeof blessed!=='object'||blessed.usedRound!==round)){mods.bonus++;stampCondition(unit,'Blessed',{usedRound:round})}
