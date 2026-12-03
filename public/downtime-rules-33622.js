@@ -124,13 +124,15 @@
   if(facilities.includes(req)||['Forge','Bowyer Bench','Alchemy Kit','Workbench','Loom',"Jeweler's Bench",'Enchanting Table','Camp Kit','Sacred Bench','Sacred Altar'].includes(req))return null;
   return `Requires ${req}`;
  }
- function forgeAt(g,hero){
+ function craftingToolAt(g,hero,tool){
   const pos=mechanics?.pos(g,hero),key=pos&&`${pos.x},${pos.y}`,tile=g.tiles?.[key],c=g.campaign;
   if(!tile?.id||tile.revealed===false||tile.unrevealed||tile.faceDown||c.craftingPermitted===false||tile.craftingPermitted===false)return null;
   const changes=c.facilityChanges?.[tile.id],disabled=Array.isArray(changes?.disabled)?changes.disabled:[];
-  if(disabled.includes('Forge')||firstVisitRules()?.serviceAvailable(g,{id:tile.id,key,hero})!==true)return null;
-  const printed=tile.id==='L000'||tile.id==='L088'||tile.id==='L089'&&!disabled.includes('Master Forge');
-  const supplied=[tile.facilities,changes?.added].some(list=>Array.isArray(list)&&list.includes('Forge'));
+  if(disabled.includes(tool)||firstVisitRules()?.serviceAvailable(g,{id:tile.id,key,hero})!==true)return null;
+  const printed=(tile.id==='L000'&&tool==='Forge')||
+   (tile.id==='L088'&&['Forge','Workbench'].includes(tool))||
+   (tile.id==='L089'&&(tool==='Master Forge'||tool==='Forge'&&!disabled.includes('Master Forge')));
+  const supplied=[tile.facilities,changes?.added].some(list=>Array.isArray(list)&&list.includes(tool));
   return printed||supplied?tile:null;
  }
  function regionalCraftDiscount(g,row){
@@ -149,9 +151,10 @@
   const row=recipe(id);if(!row)return {error:'Choose a known crafting recipe.'};
   const profession=coreProfession(row),rank=Object.keys(TIER_AT);
   if(rank.indexOf(tier(g,profession))<rank.indexOf(row.tier))return {error:`${profession} Tier ${row.tier} required.`};
-  const needsSite=row.tool==='Forge'&&capability()?.enabled(g),forge=needsSite?forgeAt(g,hero):null;
-  if(needsSite&&!forge)return {error:'Requires Forge'};
-  const facility=firstVisit?firstVisitFacility(g,hero,row,firstVisit.site,forge):forge?null:facilityError(g,row);if(facility)return {error:facility};
+  const needsSite=['Forge','Master Forge','Workbench'].includes(row.tool)&&capability()?.enabled(g);
+  const site=needsSite?craftingToolAt(g,hero,row.tool):null;
+  if(needsSite&&!site)return {error:`Requires ${row.tool}`};
+  const facility=firstVisit?firstVisitFacility(g,hero,row,firstVisit.site,site):site?null:facilityError(g,row);if(facility)return {error:facility};
   const locked=unlockError(g,row);if(locked)return {error:`Unlock: ${locked}`};
   if(!mechanics?.craftPlan)return {error:'Crafting material rules are unavailable.'};
   const inventory=g.inventory?.[hero]||[],hasCrystal=inventory.some(item=>item.id==='LT159'&&item.qty>0)||(g.partyQuestItems||[]).includes('LT159');
@@ -160,15 +163,15 @@
    const count=inventory.reduce((sum,item)=>sum+materialQuantity(item,material.id),0);
    if(count<material.qty)return {error:`Missing ${material.name}: ${count}/${material.qty}.`};
   }
-  const forgeDiscount=forge?.id==='L089'&&row.profession==='Blacksmithing'&&!g.campaign.facilityChanges?.L089?.disabled?.includes('Master Forge')?5:0;
+  const forgeDiscount=site?.id==='L089'&&row.profession==='Blacksmithing'&&!g.campaign.facilityChanges?.L089?.disabled?.includes('Master Forge')?5:0;
   const regional=regionalCraftDiscount(g,row),baseGold=Math.max(0,Number(row.gold||0)-regional.discount-forgeDiscount-Number(firstVisit?.discount||0)),credits=Number(g.campaign.researchPrep3252?.[hero]?.[profession]||0),researchDiscount=credits>0?Math.min(25,baseGold):0,goldSpent=baseGold-researchDiscount;
   if(Number(g.gold||0)<goldSpent)return {error:`Gold ${Number(g.gold||0)}/${goldSpent}.`};
   if(/^EQ\d+$/i.test(row.resultId)&&!EQUIPMENT_IDS.includes(row.resultId))return {error:'The recipe Equipment result is unavailable.'};
   if(/^LT\d+$/i.test(row.resultId)&&!LOOT_META[row.resultId])return {error:'The recipe Loot result is unavailable.'};
   return {recipeId:id,profession,resultName:row.result,goldSpent,researchDiscount,regionalDiscount:regional.discount,...(forgeDiscount?{forgeDiscount}:{}),materials:clone(plan.materials),materialSubstitution:clone(plan.substitution),consumeCrystal:plan.consumeCrystal,discountMarks:regional.marks,discountKey:regional.key};
  }
- function firstVisitFacility(g,hero,row,site,forge){
-  const pos=mechanics?.pos(g,hero),t=forge||(g.campaign?.downtime?g.tiles?.['0,0']:pos&&g.tiles?.[pos.x+','+pos.y]),req=String(row.tool||'None');
+ function firstVisitFacility(g,hero,row,site,authorizedTile){
+  const pos=mechanics?.pos(g,hero),t=authorizedTile||(g.campaign?.downtime?g.tiles?.['0,0']:pos&&g.tiles?.[pos.x+','+pos.y]),req=String(row.tool||'None');
   if(t?.id!==site||t.damaged||t.functional===false||t.servicesSuspended||t.craftingPermitted===false||g.campaign?.craftingPermitted===false)return 'Crafting site unavailable.';
   const p=coreProfession(row);if(site==='L088'&&!['Blacksmithing','Artificing'].includes(p)||site==='L129'&&(p!=='Enchanting'||Number(g.campaign?.factionReputation3342?.spiritCourt||0)<1))return 'This recipe does not belong to this service.';
   if(!req||req==='None')return null;const facilities=new Set([...(site==='L088'?['Forge','Workbench']:['Enchanting Table','Sacred Bench']),...(t.facilities||[]),...(g.campaign?.facilityChanges?.[site]?.added||[])]);for(const name of g.campaign?.facilityChanges?.[site]?.disabled||[])facilities.delete(name);
