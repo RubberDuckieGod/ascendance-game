@@ -246,6 +246,38 @@ test('source-owned Web Shot and Constrict interactions spend one Action and remo
  assert.equal((await a.rpc('MECHANICS_COMMAND','ENEMY_INTERACT_1074',{interaction:tether})).type,'MECHANICS_COMMAND_REJECTED');
 });
 
+test('Cleansing Smoke clears only the matching room Web Shot or Constrict receipt',{timeout:20000},async()=>{
+ const card=(uid)=>({id:'H016-012',uid,name:'Cleansing Smoke',cost:1});
+ const {a,b}=await room('E027',{owner:'Asha',setup(g,snake){
+  g.partyHeroes=['Asha','Aldric'];g.activeHero='Asha';
+  g.heroRuntimeStates={Asha:{hp:8,maxHp:8,actions:0,x:0,y:0,conditions:[],deck:[],hand:[card('clean-web'),card('clean-tether')],discard:[]}};
+  const spider={...copy(C.get('E022')),enemyId:'E022',enemyUid1074:'spider',conditions:[]};
+  g.tiles['1,0'].enemies.push(spider);
+  W.run(g,spider,'actionPlan',[W.normalHero(g,'Aldric')]);
+  W.run(g,snake,'afterDamage',[W.normalHero(g,'Aldric'),1]);
+ }});
+ const read=async()=>(await b.canonical()).data.game;
+ const play=(cardUid,condition)=>a.rpc('MECHANICS_COMMAND','PLAY_HEAL_SUMMON',{cardId:'H016-012',cardUid,targetHero:'Aldric',condition});
+ let g=await read();
+ assert.ok(W.interactionOptions(g,'Aldric').some(x=>x.kind==='removeStatus'&&x.label.includes('Rooted')));
+ assert.ok(W.interactionOptions(g,'Aldric').some(x=>x.kind==='releaseTether'));
+ const web=await play('clean-web','Rooted');
+ assert.equal(web.type,'MECHANICS_COMMAND_ACK',web.data.reason);
+ g=await read();
+ assert.equal(S.has(g,'Rooted'),false);
+ assert.ok(!W.interactionOptions(g,'Aldric').some(x=>x.kind==='removeStatus'&&x.label.includes('Rooted')));
+ assert.ok(W.interactionOptions(g,'Aldric').some(x=>x.kind==='releaseTether'));
+ const tether=await play('clean-tether','Restrained');
+ assert.equal(tether.type,'MECHANICS_COMMAND_ACK',tether.data.reason);
+ g=await read();
+ assert.equal(S.has(g,'Restrained'),false);
+ assert.equal(S.has(g,'Poisoned'),true);
+ assert.ok(!W.interactionOptions(g,'Aldric').some(x=>x.kind==='releaseTether'));
+ assert.equal(one(g).enemyState1074.constrictTargetId,undefined);
+ assert.equal(g.heroRuntimeStates.Asha.actions,1);
+ assert.deepEqual(g.heroRuntimeStates.Asha.discard.map(c=>c.uid),['clean-web','clean-tether']);
+});
+
 test('hostile Tribal Totem Attack uses the shared Hero Attack resolver and breaks concealment',{timeout:20000},async()=>{
  const {a,b}=await room('E016',{setup(g,en){g.lyra.conditions=['Hidden','Stealth'];g.lyra.stealth=true;W.state(g).pieces.push({id:'tribal-totem',kind:'TribalTotem',key:'0,0',hp:2,armor:0,destructible:true,hostile:true,sourceId:'E016',sourceUid:en.enemyUid1074,active:true})}});
  const ack=await a.rpc('MECHANICS_COMMAND','ENEMY_INTERACT_1074',{interaction:{id:'tribal-totem',kind:'attackPiece'}});assert.equal(ack.type,'MECHANICS_COMMAND_ACK',ack.data.reason);assert.ok(ack.data.result.damage>=2);

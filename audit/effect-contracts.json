@@ -577,6 +577,37 @@
       ]
     },
     {
+      "id": "H016-012",
+      "sheet": "Hero Deck Cards",
+      "rules": "Remove one harmful Status Effect from a Hero in Asha's Location.",
+      "clauses": [
+        {
+          "text": "Choose one Hero at Asha’s exact Location, including Asha or a Downed Hero whose figure remains there. Remove one selected eligible harmful Status, its saved duration and matching enemy effects. Other Statuses and Health remain as they were. Cursed and specific cure requirements apply.",
+          "browser": [
+            "cleansing-smoke-1061.spec.cjs :: H016-012 Cleansing Smoke removes one chosen harmful Status from a Hero here",
+            "card-effect-oracles-33627.spec.cjs :: Card effect oracle H016-012: Cleansing Smoke removes an eligible harmful Status and preserves other Statuses"
+          ],
+          "native": [
+            "H016-012 removes the selected saved Status and its duration while charging the exact card once",
+            "H016-012 honors specific cure requirements and Cursed’s block on other removal",
+            "H016-012 can target a Downed Hero here and leaves the Hero Downed at zero Health",
+            "Cleansing Smoke clears only the matching room Web Shot or Constrict receipt"
+          ]
+        },
+        {
+          "text": "Spend the card’s one Action and discard the exact chosen copy when the cleanse commits. Canceling either choice or selecting an ineligible target or Status preserves the hand and Actions. Multiplayer shares one committed result through replay and reconnect.",
+          "browser": [
+            "cleansing-smoke-1061.spec.cjs :: H016-012 Cleansing Smoke removes one chosen harmful Status from a Hero here",
+            "cleansing-smoke-1061.spec.cjs :: H016-012 Cleansing Smoke charges one Action and one exact card in the shared room"
+          ],
+          "native": [
+            "H016-012 removes the selected saved Status and its duration while charging the exact card once",
+            "H016-012 preserves the hand and Actions when the target, Status or payment is ineligible"
+          ]
+        }
+      ]
+    },
+    {
       "id": "LT001",
       "sheet": "Loot Deck",
       "rules": "Recover 2 Health; discard.",

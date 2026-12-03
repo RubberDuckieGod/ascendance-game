@@ -11,7 +11,8 @@ const CARDS={
  'H010-020':{hero:'Mira',name:'Grand Invention',cost:3},'H010-016':{hero:'Mira',name:'Rocket Boots',cost:1},'H010-019':{hero:'Mira',name:'Master Engineer',cost:2},'H010-009':{hero:'Mira',name:'Deploy Turret',cost:2},'H010-011':{hero:'Mira',name:'Emergency Repair',cost:1},
  'H003-013':{hero:'Elara',name:'Prayer of Restoration',cost:1},'H003-014':{hero:'Elara',name:'Divine Communion',cost:2},
  'H003-015':{hero:'Elara',name:'Guided Path',cost:1},'H003-016':{hero:'Elara',name:'Shepherd the Faithful',cost:1},
- 'H003-017':{hero:'Elara',name:'Wings of Mercy',cost:2},'H007-006':{hero:'Thorne',name:'Spirit Wolf',cost:2},'H007-012':{hero:'Thorne',name:"Nature's Blessing",cost:1}
+ 'H003-017':{hero:'Elara',name:'Wings of Mercy',cost:2},'H007-006':{hero:'Thorne',name:'Spirit Wolf',cost:2},'H007-012':{hero:'Thorne',name:"Nature's Blessing",cost:1},
+ 'H016-012':{hero:'Asha',name:'Cleansing Smoke',cost:1}
 };
 const record=value=>!!value&&typeof value==='object'&&!Array.isArray(value)&&(Object.getPrototypeOf(value)===Object.prototype||Object.getPrototypeOf(value)===null);
 const body=(g,h)=>h==='Aldric'?g:h==='Lyra'?g.lyra:h==='Seraphine'?g.seraphine:g?.heroRuntimeStates?.[h]||g?.extraHeroes?.[h];
@@ -29,6 +30,21 @@ const HARMFUL=(typeof module==='object'&&module.exports?require('./status-refere
 const here=(g,k)=>(g.partyHeroes||[]).filter(w=>alive(g,w)&&key(position(g,w))===k);
 const harmful=(g,h)=>conditions(g,h).map(conditionName).filter(n=>HARMFUL.includes(n));
 const removable=(g,h)=>conditions(g,h).map(conditionName).filter(n=>typeof n==='string'&&n);
+const specificCures=new Set(['Crippled','Frozen','Cursed','Diseased','Infected']);
+function cleansingSmokeConditions(g,h){
+ const current=harmful(g,h);
+ if(current.includes('Cursed'))return [];
+ return [...new Set(current.filter(status=>!specificCures.has(status)))];
+}
+function cleansingSmokeTargets(g,h){
+ const origin=key(position(g,h)),tile=g.tiles?.[origin];
+ if(!alive(g,h)||!tile||tile.revealed===false||tile.unrevealed||tile.faceDown)return [];
+ return g.partyHeroes.filter(target=>{
+  const recipient=body(g,target),fate=g.campaign?.heroFates?.[target]?.status;
+  const downed=recipient&&Number(recipient.hp)===0&&fate==='Downed'&&!recipient.lost&&!recipient.removed;
+  return (alive(g,target)||downed)&&key(position(g,target))===origin&&cleansingSmokeConditions(g,target).length>0;
+ });
+}
 function consecrated(g,k){const t=g.tiles?.[k];return !!t&&(t.consecratedAuthority33627?.active===true||/consecrated/i.test([t.name,...(t.traits||[])].join(' '))||!!t.consecrated32526||Number(t.consecratedUntilRound||0)>=Number(g.round||1))}
 function constructs(g){return [...(g.heroCreatedPieces3294||[]).filter(p=>['turret','construct'].includes(p.type)),...(g.campaign?.levelRuntime3360?.constructs||[])]}
 function choices(g,h,cardId){const p=position(g,h),t=g.tiles?.[key(p)];return {heroes:here(g,key(p)),allies:(g.partyHeroes||[]).filter(w=>w!==h&&alive(g,w)&&key(position(g,w))===key(p)),locations:neighbors(g,h),enemies:(t?.enemies||[]).map((en,index)=>({en,index})).filter(q=>Number(q.en?.hp)>0),cardId}}
@@ -62,10 +78,19 @@ function previewBase(g,h,args={}){
  if(named(conditions(g,h),'Knocked Down'))return {error:'Stand before playing another card.'};
  if(named(conditions(g,h),'Stunned'))return {error:'Stunned Heroes cannot play cards.'};
  if(hasPending(g,h))return {error:'Resolve the current card entry or passive choice before playing another card.'};
+ if(args.cardId==='H016-012'&&(!args.cardUid||args.cardUid.length>200))return {error:'Choose the exact Cleansing Smoke card in Asha’s hand.'};
  const hand=Array.isArray(b.hand)?b.hand:[],index=hand.findIndex(c=>c?.id===args.cardId&&(!args.cardUid||String(c.uid||'')===String(args.cardUid)));
  if(index<0)return {error:'The card must be in the acting Hero’s hand.'};
  const cost=Math.max(0,authored.cost-Math.max(0,Number(b.nextCardDiscount)||0));
  if(Number(b.actions||0)-(args.cardId==='H010-020'||MIRA_ATTACKS[args.cardId]?0:Number(b.attackOnlyActions||0))<cost)return {error:`${authored.name} requires ${cost} general Action${cost===1?'':'s'}.`};
+ if(args.cardId==='H016-012'){
+  const turnHero=g.roomAuthority3300?g.roomAuthority3300.turnHero:g.activeHero;
+  if((turnHero&&turnHero!==h)||g.passedHeroes32521?.[h])return {error:'Play Cleansing Smoke during Asha’s turn.'};
+  if(!cleansingSmokeTargets(g,h).includes(args.targetHero))return {error:'Choose a Hero in Asha’s Location with a harmful Status Cleansing Smoke can remove.'};
+  const condition=typeof args.condition==='string'?conditionName(args.condition):null;
+  if(!cleansingSmokeConditions(g,args.targetHero).includes(condition))return {error:'Choose one current harmful Status that Cleansing Smoke can remove.'};
+  return {card:hand[index],index,cost,targetHero:args.targetHero,condition};
+ }
  const options=choices(g,h,args.cardId),originKey=key(position(g,h));
  if(MIRA_ATTACKS[args.cardId]){
   const spec=MIRA_ATTACKS[args.cardId],pool=miraTargets(g,h,args.cardId),matches=(a,b)=>a&&b&&a.tileKey===b.tileKey&&a.index===b.index&&a.id===b.id;
@@ -374,6 +399,11 @@ function playCard(g,h,args={},context={}){
  context={...context,actor:h,enemyEntries1074:[]};
  const b=body(g,h),card=plan.card;b.actions-=plan.cost;b.nextCardDiscount=0;b.hand.splice(plan.index,1);
  const finish=result=>{(b.discard??=[]).push(card);return {...result,enemyEntries1074:context.enemyEntries1074}};
+ if(args.cardId==='H016-012'){
+  const {enemyChanged}=enemyRules1074().removeHeroStatus(g,plan.targetHero,plan.condition);
+  log(g,`Cleansing Smoke: ${plan.targetHero} removes ${plan.condition}.`,context);
+  return finish({cardId:args.cardId,cost:plan.cost,targetHero:plan.targetHero,removed:plan.condition,...(enemyChanged?{enemyChanged1074:true}:{})});
+ }
  if(MIRA_ATTACKS[args.cardId]){
   b.attackOnlyActions=Math.max(0,Number(b.attackOnlyActions||0)-plan.cost);
   b.miraAttack1069={id:context.commandId||'MIRA-'+g.round+'-'+String(card.uid||card.id),card:{...card},tileKey:plan.originKey,targets:plan.targets,secondary:plan.secondary,discardUid:plan.discardUid,round:g.round,attack1069:true};
@@ -541,5 +571,5 @@ function preserveConsumed(current,incoming,{phaseResult=false}={}){
  }
  if(oldCampaign.levelRuntime3360?.natureHealed){if(!record(incoming.campaign.levelRuntime3360))incoming.campaign.levelRuntime3360={quest:incoming.campaign.currentQuest,hero:{},groupDamage:{},round:0,roundStart:{}};const level=incoming.campaign.levelRuntime3360;if(!record(level.natureHealed))level.natureHealed={};trueFlags(oldCampaign.levelRuntime3360.natureHealed,level.natureHealed)}
 }
-return {CARDS,HARMFUL,body,position,alive,neighbors,constructs,choices,harmful,removable,consecrated,preview,playCard,moveError,continueRocketBoots,takeRocketBootsBonus,grandReceipt,completeGrand,MIRA_ATTACKS,miraTargets,miraTarget,miraAttackPlan,q060TempestEntry,entryPassives,makeEntryReceipt,completeEntry,expireOnHeroStart,passiveChoices,hasPending,resolveChoice,heal,draw,grant,removeCondition,reconcile,fireTurret,defeat,preserveCanonical,preserveConsumed};
+return {CARDS,HARMFUL,body,position,alive,neighbors,constructs,choices,harmful,removable,cleansingSmokeConditions,cleansingSmokeTargets,consecrated,preview,playCard,moveError,continueRocketBoots,takeRocketBootsBonus,grandReceipt,completeGrand,MIRA_ATTACKS,miraTargets,miraTarget,miraAttackPlan,q060TempestEntry,entryPassives,makeEntryReceipt,completeEntry,expireOnHeroStart,passiveChoices,hasPending,resolveChoice,heal,draw,grant,removeCondition,reconcile,fireTurret,defeat,preserveCanonical,preserveConsumed};
 });
