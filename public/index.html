@@ -1118,7 +1118,7 @@ function playLyraCard(c){if(heroDefeated('Lyra')){log('Lyra is Downed and cannot
    if(c.name==='Death from the Shadows'){let regained=false;if(res.dead){drawLyraCards(1);g.lyra.stealth=true;regained=true;if(confirm('Death from the Shadows: move to a connected Location?'))lyraMoveChoice('Death from the Shadows',1,true)}if(!regained)g.lyra.stealth=false}
   }
  }else if(c.name==='Throwing Knife'){
-   let from=g.tiles[key(g.lyra.x,g.lyra.y)],opts=neighbors(g.lyra.x,g.lyra.y).flatMap(n=>{let tile=g.tiles[key(n.x,n.y)];return caveRangedAttackRange('Lyra',1,from,tile)>=1?livingEnemies(tile).map(e=>({e,n})):[]});if(!opts.length){log('Throwing Knife: no legal Enemy in a connected Location.');return}let raw=prompt('Throwing Knife: choose Enemy\n'+opts.map((o,i)=>`${i+1}. ${o.e.name} — ${g.tiles[key(o.n.x,o.n.y)].name}`).join('\n'));if(raw===null)return;let o=opts[parseInt(raw,10)-1];if(!o)return;g.lyra.actions-=c.cost;let wasExposed=hasCond(o.e,'Exposed');lyraAttackEnemy(o.e,'Throwing Knife',wasExposed?1:0);
+   let from=g.tiles[key(g.lyra.x,g.lyra.y)],opts=neighbors(g.lyra.x,g.lyra.y).flatMap(n=>{let tile=g.tiles[key(n.x,n.y)];return locationRangedAttackRange('Lyra',1,from,tile)>=1?livingEnemies(tile).map(e=>({e,n})):[]});if(!opts.length){log('Throwing Knife: no legal Enemy in a connected Location.');return}let raw=prompt('Throwing Knife: choose Enemy\n'+opts.map((o,i)=>`${i+1}. ${o.e.name} — ${g.tiles[key(o.n.x,o.n.y)].name}`).join('\n'));if(raw===null)return;let o=opts[parseInt(raw,10)-1];if(!o)return;g.lyra.actions-=c.cost;let wasExposed=hasCond(o.e,'Exposed');lyraAttackEnemy(o.e,'Throwing Knife',wasExposed?1:0);
  }else if(c.name==='Create Opening'){e=lyraEnemyHere(c.name);if(!e)return;g.lyra.actions-=c.cost;addExposed(e);if(lyraStealth())drawLyraCards(1);log(`Create Opening: ${e.name} gains Exposed.${lyraStealth()?' Lyra draws 1 card.':''}`);
  }else if(c.name==='Shadow Signal'){g.lyra.actions-=c.cost;if(lyraStealth())window.ascStatusRules33627?.breakConcealment(g.lyra);g.shadowSignal=true;log('Shadow Signal: Lyra reveals herself. Exposed attacks gain the card’s team bonus until her next turn.');
  }else if(c.name==='Shadowstep'){let ns=neighbors(g.lyra.x,g.lyra.y);if(!ns.length)return;g.lyra.actions-=c.cost;lyraMoveChoice('Shadowstep');let p=prompt('Shadowstep — choose:\n1. Gain Stealth\n2. Draw 1 card','1');if(p==='2')drawLyraCards(1);else g.lyra.stealth=true;
@@ -1456,9 +1456,10 @@ function equippedAbilityText(hero){
 function heroHasEquipped(hero,id){let s=g.equipped?.[hero]||{};return [s.Weapon,s.Offhand,s.Shield,s.Armor,...(s.Accessory||[])].includes(id)}
 function heroWeaponDef(hero){let id=g.equipped?.[hero]?.Weapon;return id&&equipmentById(id)}
 function isRangedHeroAttack(hero){return equipmentRange(hero)>0}
-function locationRangedAttackModifier(from,to){
+function locationRangedAttackModifier(from,to,hero=controlledHero()){
  let mod=0,notes=[];
- if(from?.id==='L002'||to?.id==='L002'){mod-=1;notes.push('Dense Woods −1')}
+ const penalty=window.ascLightingLoot1061?.denseWoodsPenalty(g,hero,from,to)??0;
+ if(penalty){mod+=penalty;notes.push('Dense Woods −1')}
  if(from?.id==='L003'||to?.id==='L003'){mod+=1;notes.push('Woodland Clearing +1')}
  return {mod,notes}
 }
@@ -1467,20 +1468,12 @@ function rangedHeroMaxRange(hero,from){
  if(n>0&&from?.id==='L017')n+=1; // Broken High Ground +1 Range
  return n
 }
-function rangedVisibilityCap(hero,from,to){
- if((from?.id==='L043'||to?.id==='L043')&&!(hero==='Lyra'?g.lyra.ignoreVisibilityThroughRound>=g.round:g.ignoreVisibilityThroughRound>=g.round))return 1;
- return 999
-}
-function caveRangedAttackRange(hero,range,from,to){
- if(from?.id!=='L012'&&to?.id!=='L012')return range;
- const body=globalThis.ascStatusRules33627?.body(g,hero);
- const torchRound=Math.max(Number(body?.ignoreVisibilityThroughRound??-1),Number(body?.equipmentLoot33612?.ignoreVisibilityThroughRound??-1));
- const ignoresDark=torchRound>=g.round||heroHasCondition(hero,'True Sight')||!!globalThis.relicIgnoresDark3304?.(hero);
- return globalThis.ascEnemyBehavior1074?.locationRangedRange(range,from,to,ignoresDark)??range;
+function locationRangedAttackRange(hero,range,from,to){
+ return window.ascLightingLoot1061?.attackRange(g,hero,range,from,to)??range;
 }
 function enemiesInWeaponRange(hero){
  let p=heroPos(hero),from=g.tiles[key(p.x,p.y)],max=rangedHeroMaxRange(hero,from),out=[];
- for(let [k,t] of Object.entries(g.tiles)){let [x,y]=k.split(',').map(Number),d=distance(p.x,p.y,x,y);if(d>caveRangedAttackRange(hero,max,from,t)||d>rangedVisibilityCap(hero,from,t))continue;livingEnemies(t).forEach(en=>out.push({en,t,x,y,d}))}
+ for(let [k,t] of Object.entries(g.tiles)){let [x,y]=k.split(',').map(Number),d=distance(p.x,p.y,x,y);if(d>locationRangedAttackRange(hero,max,from,t))continue;livingEnemies(t).forEach(en=>out.push({en,t,x,y,d}))}
  return out
 }
 function chooseWeaponTarget(hero,label='Choose target'){
@@ -2216,6 +2209,8 @@ function useConsumable(hero,key){
  let row=heroInventory(hero).find(x=>x.key===key),c=row&&lootById(row.id);if(!row||!c||!c.consumable)return;
  let id=c.id,target,q,hh,cap,before;
  if(id==='LT015')return window.ascMechanics33621?.command('SMOKE_BOMB_1061',{itemKey:key},hero);
+ if(['LT023','LT024'].includes(id))return window.ascMechanics33621?.useLightingLoot(hero,key);
+ if(['LT021','LT022'].includes(id))return window.ascMechanics33621?.placeEntryLoot(hero,key,id);
  // Items with specific trigger timing are not consumed early.
  if(id==='LT012'){log("ITEM: Traveler's Rations is used when you Rest. This prototype does not yet have the full Rest action, so it remains in Inventory.");return}
  if(id==='LT027')return window.useScoutKit1061?.(hero,key);
@@ -2257,13 +2252,6 @@ function useConsumable(hero,key){
    q=chooseItemEnemy(hero,c.name,false);if(!q){if(hero==='Lyra')g.lyra.actions++;else g.actions++;return}
    if(id==='LT018')addCond(q.en,'Stunned');else{q.en.hp=Math.max(0,q.en.hp-3);if(q.en.hp<=0)q.t.enemies=q.t.enemies.filter(x=>x!==q.en)}
    finishItem(hero,key,c,id==='LT018'?`${q.en.name} gains Stunned.`:`${q.en.name} suffers 3 damage.`);return
- }
- if(id==='LT021'||id==='LT022'){let p=heroPos(hero),t=g.tiles[key(p.x,p.y)];if(id==='LT021')t.caltrops=(t.caltrops||0)+1;else t.traps=(t.traps||0)+1;finishItem(hero,key,c,`${id==='LT021'?'Caltrops':'Trap'} token placed at ${t.name}.`);return}
- if(id==='LT023'){if(hero==='Lyra')g.lyra.ignoreVisibilityThroughRound=g.round;else g.ignoreVisibilityThroughRound=g.round;finishItem(hero,key,c,'Ignores one Dark/visibility restriction through end of round.');return}
- if(id==='LT024'){
-   let active=hero==='Lyra'?g.lyra.ignoreVisibilityThroughRound:g.ignoreVisibilityThroughRound;
-   if(active<g.round){if(hero==='Lyra')g.lyra.actions++;else g.actions++;log('ITEM: Lantern Oil needs an active Torch effect or an extinguishable Burning Location/object. No legal target exists.');return}
-   if(hero==='Lyra')g.lyra.ignoreVisibilityThroughRound=g.round+1;else g.ignoreVisibilityThroughRound=g.round+1;finishItem(hero,key,c,'Extends the Torch effect through the end of the next turn.');return
  }
  if(id==='LT025'){
    let p=heroPos(hero),ns=neighbors(p.x,p.y).filter(n=>g.tiles[key(n.x,n.y)]);if(!ns.length){if(hero==='Lyra')g.lyra.actions++;else g.actions++;return}
@@ -2406,6 +2394,11 @@ function enemyMapRangeBadge1073(e){
 function wireEnemyInspection1072(button,open){button.onclick=event=>{event.stopPropagation();open()};button.onkeydown=event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();event.stopPropagation();button.click()}}}
 function renderLocationEnemyRows1073(list,tile){
  list.setAttribute('role','group');list.setAttribute('aria-label','Enemies at '+tile.name);
+ for(const [field,label,attribute] of [['caltrops','Caltrops','data-caltrops1061'],['traps','Hunting Trap','data-hunting-trap1061']]){
+  const count=Number(tile[field]);if(!(count>0))continue;
+  const marker=document.createElement('span');marker.setAttribute(attribute,'true');marker.textContent=' · '+label+(count>1?' ×'+count:'');
+  list.parentElement.querySelector('.sub')?.append(marker);
+ }
  for(const en of livingEnemies(tile)){
   const row=document.createElement('div');row.className='enemy';row.enemy1072=en;row.setAttribute('role','button');row.tabIndex=0;row.setAttribute('aria-label','Inspect '+en.name);
   row.innerHTML=`<b>${enemyText1071(en.name)}</b><br>${enemyMapRangeBadge1073(en)}<br>♥${en.hp}/${en.max??en.maxHp??enemyReference1071(en).data.hp??en.hp} ⚔${effAttack(en)} 🛡${effArmor(en)}${(en.conditions||[]).length?'<br>['+enemyConditionHtml(en.conditions)+']':''}`;
@@ -3807,7 +3800,7 @@ function attack(){
  let en=q.en,t=q.t,p=heroPos(hero),from=g.tiles[key(p.x,p.y)];
  spendActiveAction(1);
  if(hero==='Aldric')g.difficultPrepared=false;else if(hero==='Lyra')g.lyra.difficultPrepared=false;else if(hero==='Seraphine')g.seraphine.difficultPrepared=false;else if(isRuntimeHero(hero))runtimeHeroState(hero).difficultPrepared=false;
- let ranged=q.d>0||isRangedHeroAttack(hero),loc=ranged?locationRangedAttackModifier(from,t):{mod:0,notes:[]};
+ let ranged=q.d>0||isRangedHeroAttack(hero),loc=ranged?locationRangedAttackModifier(from,t,hero):{mod:0,notes:[]};
  let blessing=hero==='Aldric'?(g.divineBlessing_Aldric||0):hero==='Lyra'?(g.divineBlessing_Lyra||0):hero==='Seraphine'?(g.seraphine.blessedAttack||0):0;
  let hc=globalThis.heroCardBasicAttackMods33611?.(hero,en,q)||{bonus:0,ignore:0},eqm=globalThis.equipmentBasicAttackMods33612?.(hero,en,q)||{bonus:0,ignore:0},exposed=hasCond(en,'Exposed'),av=activeAttackValue()+loc.mod+blessing+(exposed?1:0)+(g.shadowSignal&&exposed?1:0)+Number(hc.bonus||0)+Number(eqm.bonus||0);
  // Post the guarded payment while the current turn still owns it. Death's Dance
@@ -4030,10 +4023,9 @@ async function endTurn(){
     m=0;
   }
   while(m>0&&d>effectiveEnemyRange){if(enemyEngagedAt(p.x,p.y)){log(`${en.name} is Engaged and cannot voluntarily Move.`);break}if(hasCond(en,'Rooted')){log(`${en.name} is Rooted and cannot Move.`);break}let cost=isDifficult(p.t)?2:1;if(m<cost){log(`${en.name} cannot leave ${p.t.name}; Difficult Terrain requires 2 Movement.`);break}let n=neighbors(p.x,p.y).sort((a,b)=>distance(a.x,a.y,target.x,target.y)-distance(b.x,b.y,target.x,target.y))[0];if(!n)break;m-=cost;p.t.enemies=(p.t.enemies||[]).filter(x=>x!==en);g.tiles[key(n.x,n.y)].enemies=g.tiles[key(n.x,n.y)].enemies||[];g.tiles[key(n.x,n.y)].enemies.push(en);p=findE(en);en.movedThisActivation322=(en.movedThisActivation322||0)+1;log(`${en.name} moves to ${p.t.name}.`);
-    await extraEnemyEntryReactionWindow(en,p);
+    if(window.ascEnemyRuntime1074?.entryLoot(en)?.stopMovement)m=0;
+    if(en.hp>0)await extraEnemyEntryReactionWindow(en,p);
     if(en.hp<=0){p=findE(en);if(p)p.t.enemies=p.t.enemies.filter(x=>x!==en);log(`${en.name} is Defeated before completing its activation.`);break}
-    if(p.t.caltrops>0){p.t.caltrops--;en.hp=Math.max(0,en.hp-1);m=0;log(`CALTROPS: ${en.name} suffers 1 damage and ends its movement entering ${p.t.name}.`);if(en.hp<=0){p.t.enemies=p.t.enemies.filter(x=>x!==en);log(`${en.name} is Defeated by Caltrops.`);break}}
-    if(p.t.traps>0){p.t.traps--;addCond(en,'Rooted');en.rootedUntilActivation33627=true;m=0;log(`HUNTING TRAP: ${en.name} gains Rooted until end of its activation entering ${p.t.name}.`)}
     const intercepted=window.ascBattlefieldSupport1071.target(g,p.x,p.y);if(intercepted){target=intercepted;d=0;break}
     let vanishedOnEntry=await lyraEnemyEntryReactionWindow(en);
     if(vanishedOnEntry){
@@ -4103,7 +4095,7 @@ async function endTurn(){
   }
   enemyEndActivation322(en,p,target);
   render();await new Promise(r=>setTimeout(r,150));
-  }finally{if(questResolutionEpoch3283===roundEpoch3283){if(window.ascEnemyRuntime1074?.ready())await ascEnemyRuntime1074.finish(en);window.ascStatus33627.enemyEnd(en,p)}render()}
+  }finally{if(questResolutionEpoch3283===roundEpoch3283){if(window.ascEnemyRuntime1074?.ready())await ascEnemyRuntime1074.finish(en);window.ascStatus33627.enemyEnd(en,p)}delete en.enemyMovementEnded1074;render()}
  }
  if(window.ascEnemyRuntime1074?.ready())await ascEnemyRuntime1074.phaseEnd();
  q002EndEnemyPhase();if(questResolutionEpoch3283!==roundEpoch3283)return;checkQ001Objective();if(questResolutionEpoch3283!==roundEpoch3283)return;q001EndWorldPhase();if(questResolutionEpoch3283!==roundEpoch3283)return;checkQ003Objective();if(questResolutionEpoch3283!==roundEpoch3283)return;q003EndWorldPhase();if(questResolutionEpoch3283!==roundEpoch3283)return;genericQuestEndWorldPhase();if(questResolutionEpoch3283!==roundEpoch3283)return;
@@ -4155,7 +4147,7 @@ function genericExtraSupport(h,c){
 function drawCardsForHero(h,n){if(h==='Aldric')drawHeroCards(n);else if(h==='Lyra')drawLyraCards(n);else if(h==='Seraphine')drawSeraphineCards(n);else drawHeroRuntimeCards(h,n)}
 function caveCardRange(hero,card,range,from,to){
  const tags=[card?.traits,card?.keywords].flat().flatMap(value=>String(value||'').split(';'));
- return card?.category==='Attack'&&tags.some(tag=>/^Ranged$/i.test(tag.trim()))?caveRangedAttackRange(hero,range,from,to):range;
+ return card?.category==='Attack'&&tags.some(tag=>/^Ranged$/i.test(tag.trim()))?locationRangedAttackRange(hero,range,from,to):range;
 }
 function extraLegalEnemyTargets(h,c){
  const s=runtimeHeroState(h),txt=String(c.range||''),max=txt.match(/(\d+)/),range=max?Number(max[1]):Number(txt.toLowerCase().includes('connected'));
@@ -4307,7 +4299,7 @@ async function runtimeHeroReactionWindow(en,target,die,atk,raw,enemyRange){let h
  return out}
 async function extraEnemyEntryReactionWindow(en,p){
  if(isPartyHero('Mira')&&!heroDefeated('Mira')){let mp=heroPos('Mira');if(mp.x===p.x&&mp.y===p.y){let c=extraReactionOffer('Mira','H010-018',`${en.name} enters Mira's Location.`);if(c&&spendExtraReaction('Mira',c)){en.hp=Math.max(0,en.hp-2);log(`Automatic Countermeasure: ${en.name} suffers 2 damage before continuing.`)}}}
- if(en.hp>0&&isPartyHero('Rowan')&&!heroDefeated('Rowan')){let rp=heroPos('Rowan'),d=graphDistance(rp.x,rp.y,p.x,p.y);if(d<=caveRangedAttackRange('Rowan',3,g.tiles[key(rp.x,rp.y)],p.t)){let c=extraReactionOffer('Rowan','H005-017',`${en.name} enters ${p.t.name}, within Rowan's range.`);if(c&&spendExtraReaction('Rowan',c)){extraBasicAttackAgainst('Rowan',{en,t:p.t,dist:d},'Overwatch')}}}
+ if(en.hp>0&&isPartyHero('Rowan')&&!heroDefeated('Rowan')){let rp=heroPos('Rowan'),d=graphDistance(rp.x,rp.y,p.x,p.y);if(d<=locationRangedAttackRange('Rowan',3,g.tiles[key(rp.x,rp.y)],p.t)){let c=extraReactionOffer('Rowan','H005-017',`${en.name} enters ${p.t.name}, within Rowan's range.`);if(c&&spendExtraReaction('Rowan',c)){extraBasicAttackAgainst('Rowan',{en,t:p.t,dist:d},'Overwatch')}}}
 }
 function chooseHeroHere(h,includeSelf=true,label='Choose Hero'){return choosePartyHero(heroesAt(h,includeSelf),label)}
 function moveExtraByCard(h,c,maxSteps=1,ignoreEngage=false){let st=runtimeHeroState(h);for(let step=0;step<maxSteps;step++){let ns=neighbors(st.x,st.y);if(!ns.length)break;let raw=prompt(`${c.name}: choose Location${step?' (0 = stop)':''}\n`+ns.map((n,i)=>`${i+1}. ${g.tiles[key(n.x,n.y)].name}`).join('\n')+(step?'\n0. Stop':''));if(step&&parseInt(raw,10)===0)break;let n=ns[parseInt(raw,10)-1];if(!n)break;enterHeroLocation(h,n.x,n.y,c.name)} }
@@ -4399,7 +4391,7 @@ function auditedExtraAttack(h,c){let pool=extraLegalEnemyTargets(h,c), here=extr
  if(id==='H004-003'&&hit.length)moveDamagedEnemyPrompt(h,c,hit.map(x=>x.q),extraArcaneHere(h)?2:1);
  if(id==='H004-004'&&hit.length){let others=livingEnemies(primary.q.t).filter(e=>e!==primary.q.en).map(en=>({en,t:primary.q.t}));if(extraArcaneHere(h)){let z=extraChooseFrom(others,'Arcane Surge: choose another Enemy for 1 damage',true);if(z)extraDealDirect(z,1,'Arcane Surge');moveDamagedEnemyPrompt(h,c,[primary.q],1)}else if(confirm('Arcane Surge: deal 1 damage to another Enemy?')){let z=extraChooseFrom(others,'Choose Enemy',true);if(z)extraDealDirect(z,1,'Arcane Surge')}else moveDamagedEnemyPrompt(h,c,[primary.q],1)}
  if(id==='H004-006'&&extraArcaneHere(h))for(const x of hit)if(x.q.en.hp>0)addCond(x.q.en,'Burning');
- if(id==='H007-001'&&hit.length&&primary.q.dist===1){primary.q.t.enemies=primary.q.t.enemies.filter(e=>e!==primary.q.en);here.enemies.push(primary.q.en);log(`Thorn Whip moves ${primary.q.en.name} into ${here.name}.`)}
+ if(id==='H007-001'&&hit.length&&primary.q.dist===1){const pos=heroPos(h);if(ascEnemyRuntime1074.forceEnemy(primary.q.en,key(pos.x,pos.y),h))log(`Thorn Whip moves ${primary.q.en.name} into ${here.name}.`)}
  if(id==='H007-003')addHeroCondition(h,'Guarded');
  if(id==='H007-007')for(const x of hit)if(x.q.en.hp>0)addCond(x.q.en,'Bleeding');
  if(id==='H007-008')for(const x of hit)if(hasCond(x.q.en,'Rooted')&&x.q.en.hp>0)extraDealDirect(x.q,1,'Wrath of the Forest');
@@ -5967,10 +5959,10 @@ resolveExtraNonAttack=function(h,c){let st=runtimeHeroState(h),id=c.id,t=extraTi
 const _auditedExtraAttack32526=auditedExtraAttack;
 auditedExtraAttack=function(h,c){let id=c.id,st=runtimeHeroState(h),before=[];for(const [k,t] of Object.entries(g.tiles))for(const en of livingEnemies(t))before.push({en,t,hp:en.hp});let ok=_auditedExtraAttack32526(h,c);if(!ok)return ok;let damaged=before.filter(x=>x.en.hp<x.hp),killed=before.filter(x=>x.hp>0&&x.en.hp<=0);
  if(id==='H005-001'&&before[0]?.en&&hasCond(before[0].en,'Marked'))drawCardsForHero(h,1);
- if(id==='H005-006'&&damaged.length){let first=damaged[0],p=tileXY(first.t),opts=[];Object.entries(g.tiles).forEach(([k,t])=>{let [x,y]=k.split(',').map(Number);if(graphDistance(p[0],p[1],x,y)<=caveRangedAttackRange(h,1,first.t,t))livingEnemies(t).forEach(en=>{if(en!==first.en)opts.push({en,t})})});let z=extraChooseFrom(opts,'Ricochet Arrow: choose second Enemy',true);if(z)extraBasicAttackAgainst(h,z,'Ricochet Arrow')}
+ if(id==='H005-006'&&damaged.length){let first=damaged[0],p=tileXY(first.t),opts=[];Object.entries(g.tiles).forEach(([k,t])=>{let [x,y]=k.split(',').map(Number);if(graphDistance(p[0],p[1],x,y)<=locationRangedAttackRange(h,1,first.t,t))livingEnemies(t).forEach(en=>{if(en!==first.en)opts.push({en,t})})});let z=extraChooseFrom(opts,'Ricochet Arrow: choose second Enemy',true);if(z)extraBasicAttackAgainst(h,z,'Ricochet Arrow')}
  if(id==='H005-019'&&killed.length){st.freeAttackCard32526=true;log(`Master's Hunt: ${heroDisplayName(h)} may immediately play one Attack card without paying its Action Cost.`)}
  if(id==='H005-020')for(const x of damaged)if(x.en.hp>0){addCond(x.en,'Marked');x.en.markedUntilRound=g.round}
- if(id==='H007-001'&&damaged.length){let x=damaged[0],hp=heroPos(h),ep=tileXY(x.t);if(graphDistance(hp.x,hp.y,ep[0],ep[1])===1&&x.en.hp>0){x.t.enemies=x.t.enemies.filter(e=>e!==x.en);extraTileForHero(h).enemies.push(x.en);log(`Thorn Whip pulls ${x.en.name} into ${extraTileForHero(h).name}.`)}}
+ if(id==='H007-001'&&damaged.length){let x=damaged[0],hp=heroPos(h),ep=tileXY(x.t);if(graphDistance(hp.x,hp.y,ep[0],ep[1])===1&&x.en.hp>0&&ascEnemyRuntime1074.forceEnemy(x.en,key(hp.x,hp.y),h))log(`Thorn Whip pulls ${x.en.name} into ${extraTileForHero(h).name}.`)}
  if(id==='H007-020'){st.avatarArmor32526=2;st.avatarUntilRound32526=g.round+1;removeHeroCondition(h,'Rooted');removeHeroCondition(h,'Slowed')}
  if(id==='H008-002'&&damaged.length&&!livingEnemies(extraTileForHero(h)).length&&confirm('Rapier Flourish: take the free Move?'))freeMoveHero32526(h,c.name);
  if(id==='H008-006'&&killed.length){let opts=extraLegalEnemyTargets(h,{...c,range:'Within 2 Connections'});let z=extraChooseFrom(opts,'Echoing Strike: choose another Enemy',true);if(z)extraBasicAttackAgainst(h,z,'Echoing Strike')}
@@ -9548,6 +9540,10 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
        if(data.searchShortcut1061===null)delete g.searchShortcut1061;
        else g.searchShortcut1061=clone(data.searchShortcut1061);
      }
+     if(Object.hasOwn(data,'torchLight1061')){
+       if(data.torchLight1061===null)delete g.torchLight1061;
+       else g.torchLight1061=clone(data.torchLight1061);
+     }
      capture(reason);diag('HERO_STATE_APPLIED_3303',{reason,seq:heroSeq,round:data.round,heroes:Object.keys(data.heroes||{})});try{render()}catch(_){}return true
    }catch(e){diag('HERO_STATE_ERROR_3303',{error:String(e?.stack||e)});return false}
  }
@@ -9716,6 +9712,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
  function tileCoreApply(dst,src){
    if(!dst||!src)return;const fields=['id','name','terrain','can','traits','type','edges','required','searchLimit','searchCount','visited','enc','encounterLevel','reveal','ongoing','special','revealResolved','firstReveal33627','revealingHero33627','revealedRound33627'];
    for(const f of fields)if(Object.prototype.hasOwnProperty.call(src,f))dst[f]=clone(src[f]);
+   for(const field of ['caltrops','traps'])if(Object.hasOwn(src,field))dst[field]=src[field];else delete dst[field];
  }
  function ownPending(){return roomPending?.[mpRole]||null}
  window.ascRoomScoutKitPending1061=()=>scoutKitRoomMode1061()&&scoutKitRoomScope1061===mpRoom&&ownPending()?.kind==='scoutKit1061';
@@ -10227,6 +10224,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
 <script src="turn-owner-33619.js"></script>
 <script src="stability-33621.js?v=33625"></script>
 
+<script src="lighting-loot-rules-1061.js"></script>
 <script src="mechanics-rules-33621.js?v=33625"></script>
 <script src="mechanics-runtime-33621.js?v=33625"></script>
 <script src="downtime-rules-33622.js"></script>

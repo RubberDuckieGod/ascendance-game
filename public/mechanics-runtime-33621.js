@@ -19,6 +19,31 @@ async function useRope1061(h,key){
  if(!result?.error){renderInventory();await window.ascHealingSummons33627?.resolvePassives(h);await window.ascHealingSummons33627?.processEntry(g.healingEntries33627?.[h]);}
  return result;
 }
+let lightingPending1061=false;
+async function useLightingLoot(h,itemKey){
+ if(!canAct(h))return fail('Start your own living Hero’s turn before using Torch or Lantern Oil.');
+ if(lightingPending1061||requests.size||busy()||window.ascFirstVisit1061?.blocking(G(),h)||window.ascPartyResourceExtras1058?.pending(G()))
+  return fail('Resolve the current effect before using Torch or Lantern Oil.');
+ const quote=window.ascLightingLoot1061?.options(G(),h,itemKey);
+ if(!quote||quote.error)return fail(quote?.error||'Torch and Lantern Oil are unavailable.');
+ const item=lootById(quote.itemId);
+ const raw=prompt(`${item.name} — choose an effect (Cancel keeps the item):\n`+quote.options.map((choice,i)=>`${i+1}. ${choice.label}`).join('\n'));
+ if(raw===null||!/^\d+$/.test(raw.trim()))return {cancelled:true};
+ const choice=quote.options[Number(raw)-1];
+ if(!choice)return {cancelled:true};
+ lightingPending1061=true;
+ try{
+  const result=await command('USE_LIGHTING_LOOT_1061',{itemKey,choiceId:choice.id},h);
+  if(!result?.error){renderInventory();renderAdventureLog()}
+  return result;
+ }finally{lightingPending1061=false}
+}
+function placeEntryLoot(h,itemKey,itemId){
+ if(busy()||requests.size||window.ascFirstVisit1061?.blocking(G(),h)||window.ascPartyResourceExtras1058?.pending(G()))
+  return fail('Resolve the current effect before placing Caltrops or a Hunting Trap.');
+ const op=itemId==='LT021'?'PLACE_CALTROPS_1061':'PLACE_HUNTING_TRAP_1061';
+ return command(op,{itemKey},h).then(result=>{if(!result?.error){renderInventory();renderAdventureLog()}return result});
+}
 function canAct(h){
  if(boundRoom()&&!roomReady())return false;
  const gg=G();if(!gg||!partyHeroes().includes(h)||heroDefeated(h)||gg.phase!=='Hero Phase'||!mpCanControl(h))return false;
@@ -93,13 +118,14 @@ async function command(op,args={},h=controlledHero()){
  if(remote()){if(op==='LOCKPICK')args={...args,eligibleCardIds:g.searchDeck.filter(c=>valid(c,R.tile(g,h))).map(c=>String(c.id||c.uid||c.name))};const ack=await rpc('MECHANICS_COMMAND',op,args);if(ack.error)return ack.code==='STALE_MERCHANT_RESOURCE'?ack:fail(ack.error);render();return ack.result||ack}
  if(op==='LOCKPICK'&&R.restriction(R.tile(g,h))?.action!=='interact'){const t=R.tile(g,h);if(pSearch||pEnc||pLoc||t.searchCount>=t.searchLimit||!g.searchDeck.some(c=>valid(c,t)))return fail('No legal Search is available.');}
  const result=R.action(g,h,op,{...args,maxHp:heroMaxHp(h),...(op==='COMMAND_BONE_SERVANT'?{turnHero:h}: {})});if(result.error)return fail(result.error);if(result.draw)drawCardsForHero(h,result.draw);
+ if(op==='USE_LIGHTING_LOOT_1061'&&result.stonebrookFire)window.checkQ001Objective?.();
  if(op==='ROPE_GRAPNEL_1061'){
   const [entry]=result.enemyEntries1074;
   const [x,y]=entry.fromKey.split(',').map(Number),[tx,ty]=entry.toKey.split(',').map(Number);
   window.ascPartyResourceEntry1058?.(h,{x,y},{x:tx,y:ty});
  }
  if(result.search){const p=heroPos(h),ok=await startFreeLocationSearch(h,p.x,p.y,{source:'Lockpick Set',consumeSearch:true});if(ok===false)return fail('The Search could not start.');}
- if(!['SMOKE_BOMB_1061','RECOVERY_CONSUMABLE'].includes(op))log(`${heroDisplayName(h)}: ${op==='HEALING_POTION_1082'?result.message:op==='REST'?`Rest — recovered ${result.heal} Health${result.rations?' using Traveler’s Rations':''}`:op.toLowerCase().replaceAll('_',' ')}.`);render();mpScheduleState();return result;
+ if(!['SMOKE_BOMB_1061','RECOVERY_CONSUMABLE','USE_LIGHTING_LOOT_1061','PLACE_CALTROPS_1061','PLACE_HUNTING_TRAP_1061'].includes(op))log(`${heroDisplayName(h)}: ${op==='HEALING_POTION_1082'?result.message:op==='REST'?`Rest — recovered ${result.heal} Health${result.rations?' using Traveler’s Rations':''}`:op.toLowerCase().replaceAll('_',' ')}.`);render();mpScheduleState();return result;
 }
 function localExtra(h,source){
  if(!canAct(h)||pLoc||pSearch||pEnc)return fail('Only the current living Hero without a pending prompt can start an extra turn.');const extra=g.extraTurns33621??={used:{},active:{}};
@@ -209,13 +235,15 @@ function install(){
  window.commandBoneServant1059=commandBone1059;
  window.restHero33621=h=>command('REST',{},h||controlledHero());window.rapidFire33621=rapidFire;window.extraTurn33621=(h=controlledHero())=>remote()?command('EXTRA_TURN',{},h):localExtra(h,'LT150');
  window.craftingMaterialPlan33621=craftPlan;window.consumeCraftingCrystal33621=h=>R.consume(g,h,'LT159');window.heroMayMoveFree33621=freeMoveAllowed;
- window.ascMechanics33621={commandPending:()=>requests.size>0,command,attackMods,afterAttack,freeMoveAllowed,localPendingExtra,truePaths,refreshWorldheart,craftPlan,rapidFire,render:renderControls,rules:R};
+ window.ascMechanics33621={commandPending:()=>requests.size>0,command,useLightingLoot,placeEntryLoot,attackMods,afterAttack,freeMoveAllowed,localPendingExtra,truePaths,refreshWorldheart,craftPlan,rapidFire,render:renderControls,rules:R};
  const search0=window.search;window.search=function(){if(R.restriction(R.tile(g,controlledHero())))return fail('Unlock this Location or use a Lockpick Set before Searching.');return search0.apply(this,arguments)};
  const use=window.useConsumable;
  window.useConsumable=function(h,key){
   const row=heroInventory(h).find(r=>r.key===key);
   if(['LT001','LT002','LT003'].includes(row?.id))return useHealingPotion1082(h,key);
   if(['LT007','LT010','LT029'].includes(row?.id))return useRecoveryConsumable(h,key);
+  if(['LT023','LT024'].includes(row?.id))return useLightingLoot(h,key);
+  if(['LT021','LT022'].includes(row?.id))return placeEntryLoot(h,key,row.id);
   if(['LT017','LT018'].includes(row?.id))return useDamageConsumable1089(h,key,row.id);
   if(boundRoom()&&window.ascRoomTurn33618?.state()?.damageConsumables1089===true&&['LT016','LT019','LT020'].includes(row?.id))return useDamageConsumable1089(h,key,row.id);
   if(row?.id==='LT015')return command('SMOKE_BOMB_1061',{itemKey:key},h).then(result=>{if(!result?.error)renderInventory();return result});

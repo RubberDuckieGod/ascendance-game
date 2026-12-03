@@ -997,6 +997,48 @@
       ]
     },
     {
+      "id": "LT023",
+      "sheet": "Loot Deck",
+      "rules": "Ignore one Dark or visibility restriction affecting you until the end of the round; discard.",
+      "clauses": [
+        {
+          "text": "Choose one applicable printed visibility restriction that the Torch user may ignore through the current round. Other restrictions continue to apply. Discard one physical Torch only when use commits.",
+          "browser": [
+            "torch-lantern-oil-1061.spec.cjs :: LT023 Torch lifts only the selected visibility restriction until the round ends"
+          ],
+          "native": [
+            "LT023 tracks each paid Torch choice for its user through the round",
+            "First Visit lighting uses the same effect without spending an Action or the saved waiver"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "LT024",
+      "sheet": "Loot Deck",
+      "rules": "Choose: extend a Torch effect through the end of your next turn, or remove Burning from a Location/object if the effect can reasonably be extinguished; discard.",
+      "clauses": [
+        {
+          "text": "Choose an active Torch effect and retain its chosen restriction exemption through the end of the user’s next activation. The room shares and persists the extension, and one physical Lantern Oil is discarded once.",
+          "browser": [
+            "torch-lantern-oil-1061.spec.cjs :: LT024 Lantern Oil keeps the Torch through the owner’s next activation in a shared room"
+          ],
+          "native": [
+            "LT024 expires after the next actual activation without shortening the original Torch"
+          ]
+        },
+        {
+          "text": "Choose and extinguish one eligible Burning Location or object at the user’s Location. An active Torch effect is available as the other choice and is not extended when fire is chosen. Canceling or attempting an unavailable choice preserves the item and Action.",
+          "browser": [
+            "torch-lantern-oil-1061.spec.cjs :: LT024 Lantern Oil extinguishes an eligible Location without extending the Torch"
+          ],
+          "native": [
+            "LT024 consumes one copy only for an exact local extinguishable target"
+          ]
+        }
+      ]
+    },
+    {
       "id": "LT025",
       "sheet": "Loot Deck",
       "rules": "Move to one connected revealed Location. Ignore Difficult Terrain, climbing, rubble, and similar terrain-based movement restrictions during this movement. Discard.",
@@ -1304,6 +1346,64 @@
           ],
           "native": [
             "Q060 preserves the authenticated defeat recap and terminal status through a stale reconnect"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "LT021",
+      "sheet": "Loot Deck",
+      "rules": "Place a Caltrops token at your Location. The next enemy that enters suffers 1 damage and ends its movement; then remove the token.",
+      "clauses": [
+        {
+          "text": "Loot Deck!L22 places a Caltrops token at the acting Hero’s current Location. Move exactly one used copy from Inventory to Loot discard and settle its Action with the room placement.",
+          "browser": [
+            "caltrops-1061.spec.cjs :: LT021 solo Caltrops place and discard one copy, damage the first entrant and end only its movement",
+            "caltrops-1061.spec.cjs :: LT021 room Caltrops placement and Enemy entry synchronize one discard, one hit and one removed token",
+            "caltrops-1061.spec.cjs :: LT021 stops the first Raider during real Q002 movement into the Caravan approach"
+          ],
+          "native": [
+            "room Caltrops reject foreign use, commit one physical copy, and resolve lethal forced entry once",
+            "Board loot validates ownership and places one chosen token with one discard",
+            "First Visit Caltrops uses the same placement without spending a reserved waiver"
+          ]
+        },
+        {
+          "text": "The first Enemy to enter receives 1 damage and cannot continue that movement. Remove the token after the entry and leave a following Enemy’s movement and Health unaffected. A lethal forced entry settles once.",
+          "browser": [
+            "caltrops-1061.spec.cjs :: LT021 solo Caltrops place and discard one copy, damage the first entrant and end only its movement",
+            "caltrops-1061.spec.cjs :: LT021 room Caltrops placement and Enemy entry synchronize one discard, one hit and one removed token",
+            "caltrops-1061.spec.cjs :: LT021 stops the first Raider during real Q002 movement into the Caravan approach"
+          ],
+          "native": [
+            "room Caltrops reject foreign use, commit one physical copy, and resolve lethal forced entry once"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "LT022",
+      "sheet": "Loot Deck",
+      "rules": "Place a Trap token at your Location. The next enemy that enters gains Rooted until the end of its activation; then remove the token.",
+      "clauses": [
+        {
+          "text": "Place one Trap token at the acting Hero’s Location. Spend the normal consumable Action and move one physical Hunting Trap to Loot discard. In a shared room, preserve the exact token and Inventory through rejoin.",
+          "browser": [
+            "hunting-trap-1061.spec.cjs :: LT022 solo Hunting Trap discards once and Roots only the first entrant until its activation ends",
+            "hunting-trap-1061.spec.cjs :: LT022 room Hunting Trap placement survives rejoin and resolves one Rooted trigger"
+          ],
+          "native": [
+            "Board loot validates ownership and places one chosen token with one discard"
+          ]
+        },
+        {
+          "text": "Remove the token on the first Enemy entry. That Enemy gains Rooted through the end of its activation. A following Enemy can move normally and the temporary Rooted ends when that activation closes.",
+          "browser": [
+            "hunting-trap-1061.spec.cjs :: LT022 solo Hunting Trap discards once and Roots only the first entrant until its activation ends",
+            "hunting-trap-1061.spec.cjs :: LT022 room Hunting Trap placement survives rejoin and resolves one Rooted trigger"
+          ],
+          "native": [
+            "Hunting Trap forced entry expires only its own Rooted source"
           ]
         }
       ]

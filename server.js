@@ -38,6 +38,7 @@ const partyStashAllocation1061=require('./public/party-stash-allocation-1061.js'
 const merchantTerrain33627=require('./public/merchant-terrain-rules-33627.js');
 const statusRules33627=require('./public/status-rules-33627.js');
 const searchShortcut1061=require('./public/search-shortcut-rules-1061.js');
+const lightingLoot1061=require('./public/lighting-loot-rules-1061.js');
 const locationQuest33627=require('./public/location-quest-rules-33627.js');
 const scoutKit1061=require('./server/scout-kit-explore-1061.js');
 const firstVisit1061=require('./public/first-visit-rules-v1061.js');
@@ -278,7 +279,7 @@ function startHeroTurn33621(r,hero){
  g.partyResourceSetupOpen1058=false;
  t.started[hero]=true;t.startSeqByHero=t.startSeqByHero||{};t.startSeqByHero[hero]=Number(t.startSeqByHero[hero]||0)+1;
  t.actions[hero]=3;setHeroActions3300(g,hero,3);resetHeroTurnFlags33621(g,hero);
- const statusToken=`${g.campaign?.instanceId32537||''}:${g.campaign?.currentQuest||''}:${g.campaign?.day||0}:${g.questTransitionAuthority33626?.epoch||0}:${t.round}:${hero}:${t.startSeqByHero[hero]}`;
+ const statusToken=lightingLoot1061.roomActivationToken(g,hero,t);
  healingSummons33627.expireOnHeroStart?.(g,hero,{token:statusToken});
  const status=statusRules33627.heroStart(g,hero,{token:statusToken,reduceHealing:n=>blightRules33624.reduceHealing(g,hero,n)});
  setHeroActions3300(g,hero,status.actions);
@@ -301,8 +302,9 @@ function endActiveStunnedHero33627(r){
 }
 function finishHeroStatuses33627(r,hero){
  const t=r?.turnAuthority3300,g=gameFromRoom3300(r);if(!t||!g||!t.started?.[hero])return null;
- const token=`${g.campaign?.instanceId32537||''}:${g.campaign?.currentQuest||''}:${g.campaign?.day||0}:${g.questTransitionAuthority33626?.epoch||0}:${t.round}:${hero}:${t.startSeqByHero[hero]}`;
+ const token=lightingLoot1061.roomActivationToken(g,hero,t);
  const out=statusRules33627.heroEnd(g,hero,{token});
+ lightingLoot1061.expireHeroEnd(g,hero,token);
  enemyWorld1074.heroEnd(g,hero,{token});
  firstVisit1061.expireReserved(g,hero);
  if(!out.alive){t.actions[hero]=0;setHeroActions3300(g,hero,0);t.passed[hero]=true;(g.passedHeroes32521??={})[hero]=true;if(t.turnHero===hero)t.turnHero=null}
@@ -586,15 +588,18 @@ function validateEnemyAttackActor1074(g,attack,actor,q,commandId){
  if(receipt.attackers[attacker]||attacker!==actor&&Object.keys(receipt.attackers).some(h=>h!==actor))return 'This card play has already used its one granted Attack for that Hero or allied Hero.';
  receipt.attackers[attacker]={commandId,enemyId:q.enemy.roomEnemyId3301,eventId:attack.eventId};return null;
 }
+const entryLootFields1061=['caltrops','traps'];
 function prepareEnemyCombat1074(g,cmd,hero){
  const events=cmd.enemyEvents1074||[],changes=Array.isArray(cmd.changes)?cmd.changes:[];
  if(!Array.isArray(events)||events.length>80)return {error:'Invalid Enemy damage receipts.'};
- const covered=new Set(events.map(e=>String(e?.enemyId||''))),damaged=new Set(events.filter(e=>!e?.kind||e.kind==='damage').map(e=>String(e?.enemyId||''))),statusEvents=events.filter(e=>e?.kind==='statusApplication'),handledStatuses=new Map(),map=enemyMap3301(g);
+ const covered=new Set(events.map(e=>String(e?.enemyId||''))),damaged=new Set(events.filter(e=>!e?.kind||e.kind==='damage'||e.kind==='forcedMove'&&g.tiles?.[e.toKey]?.caltrops>0).map(e=>String(e?.enemyId||''))),statusEvents=events.filter(e=>e?.kind==='statusApplication'),handledStatuses=new Map(),map=enemyMap3301(g);
+ const trapMoves=new Set(events.filter(e=>e?.kind==='forcedMove'&&Number(g.tiles?.[e.toKey]?.traps)>0).map(e=>String(e.enemyId||'')));
+ let entryLootChanged1061=false;
  for(const c of changes){const en=map.get(String(c?.enemyId||''))?.enemy;if(!en||Number(c.hpDelta||0)>=0&&!c.remove)continue;
   if(!damaged.has(String(c.enemyId))&&(enemyNeedsProof1074(en)||enemyWorld1074.q055IsGuard(g,en)||enemyWorld1074.q057IsBoss(g,en)||enemyWorld1074.q059IsGuard(g,en)||enemyWorld1074.q060IsBoss(g,en)||statusRules33627.isConcealed(en)))return {error:'This Enemy damage needs its current rules receipt.'};
  }
  for(const c of changes){const q=map.get(String(c?.enemyId||''));if(q&&c.toTileKey&&c.toTileKey!==q.tileKey&&!covered.has(String(c.enemyId)))return {error:'Enemy movement needs its current forced-movement receipt.'}}
- for(const c of changes){const q=map.get(String(c?.enemyId||''));if(!q||enemyWorld1074.enemyId(q.enemy)!=='E109')continue;for(const status of Array.isArray(c.addConditions)?c.addConditions:[]){if(!statusRules33627.isHarmful(status)||statusEvents.some(e=>e.enemyId===c.enemyId&&statusRules33627.name(e.status)===statusRules33627.name(status)))continue;const ctx=enemyWorld1074.context(g,q.enemy,{statusHarmful:true});if(enemyWorld1074.A.statusApplication(ctx,ctx.enemy,statusRules33627.name(status)).needsRoll)return {error:'Zeal needs its current harmful-Condition application receipt.'}}}
+ for(const c of changes){const id=String(c?.enemyId||''),q=map.get(id);if(!q||enemyWorld1074.enemyId(q.enemy)!=='E109')continue;for(const status of Array.isArray(c.addConditions)?c.addConditions:[]){const name=statusRules33627.name(status);if(!statusRules33627.isHarmful(name)||name==='Rooted'&&trapMoves.has(id)||statusEvents.some(e=>e.enemyId===c.enemyId&&statusRules33627.name(e.status)===name))continue;const ctx=enemyWorld1074.context(g,q.enemy,{statusHarmful:true});if(enemyWorld1074.A.statusApplication(ctx,ctx.enemy,name).needsRoll)return {error:'Zeal needs its current harmful-Condition application receipt.'}}}
  if(!events.length)return {changed:false,changes};
  const sourceError=enemyProofSource1074(cmd);if(sourceError)return {error:sourceError};
  const trial=clone3301(g),before=enemyMap3301(trial),beforeHp=new Map([...before].map(([id,q])=>[id,Number(q.enemy.hp||0)])),applied=[],store=enemyStore1074(trial),verifiedAttackers=new Set(),verifiedAttackDamage=[];
@@ -615,10 +620,26 @@ function prepareEnemyCombat1074(g,cmd,hero){
   if(ev.kind==='forcedMove'){
    if(ev.attackerId!==hero||ev.fromKey!==q.tileKey||!trial.tiles?.[ev.toKey]||!enemyWorld1074.edges(trial,q.tileKey).some(e=>e.key===ev.toKey&&!e.blocked&&!e.fractured))return {error:'Choose a legally connected destination for the current Enemy movement.'};
    if(statusRules33627.isConcealed(q.enemy))return {error:'Hidden or Stealthed Enemies cannot be targeted.'};
-   const permit=enemyWorld1074.A.forcedMoveAllowed(enemyWorld1074.context(trial,q.enemy,{forcedMove:{byHero:true,attackerId:hero}}));if(ev.allowed!==!!permit.allowed)return {error:'The forced movement does not match this Enemy’s movement protection.'};
+   const rolls=ev.trapRolls;
+   if(rolls!=null&&(typeof rolls!=='object'||Array.isArray(rolls)||Object.entries(rolls).some(([key,value])=>!['zeal','sanctified'].includes(key)||!Number.isInteger(value)||value<1||value>6)))return {error:'Use valid d6 results for the Hunting Trap protection rolls.'};
+   const moveOptions={forcedMove:{byHero:true,attackerId:hero}},beforeContext=enemyWorld1074.context(trial,q.enemy,moveOptions);
+   const permit=enemyWorld1074.A.forcedMoveAllowed(beforeContext);if(ev.allowed!==!!permit.allowed)return {error:'The forced movement does not match this Enemy’s movement protection.'};
    enemyWorld1074.applyPlan(trial,q.enemy,permit);
-   if(permit.allowed){q.tile.enemies=q.tile.enemies.filter(e=>e!==q.enemy);(trial.tiles[ev.toKey].enemies??=[]).push(q.enemy);enemyWorld1074.run(trial,q.enemy,'unitMoved',[enemyWorld1074.context(trial,q.enemy).enemy,q.tileKey]);enemyWorld1074.reconcileTethers(trial)}
-   store.damageEventIds.push(eventId);store.damageEventIds=store.damageEventIds.slice(-2000);applied.push({enemyId:id,hpBefore:Number(q.enemy.hp),hpAfter:Number(q.enemy.hp),tileBefore:q.tileKey,tileAfter:permit.allowed?ev.toKey:q.tileKey,removed:false,forcedMove:true,allowed:!!permit.allowed});continue;
+   const hpBefore=Number(q.enemy.hp);
+   if(permit.allowed){
+    q.tile.enemies=q.tile.enemies.filter(e=>e!==q.enemy);(trial.tiles[ev.toKey].enemies??=[]).push(q.enemy);
+    const enemyState=q.enemy.enemyState1074??={};
+    enemyState.movedThisActivation=Number(enemyState.movedThisActivation||0)+1;
+    q.enemy.movedThisActivation322=enemyState.movedThisActivation;
+    const entry=withEnemyRules1074(trial,()=>enemyWorld1074.entryLoot1061(trial,q.enemy,{...moveOptions,trapRolls:rolls,log:message=>(trial.adventureLog??=[]).unshift(message)}));
+    if(entry){entryLootChanged1061=true;if(entry.caltrops)damaged.add(id)}
+    if(q.enemy.hp>0&&enemyWorld1074.find(trial,q.enemy,false)){
+     const movement={type:'moveEnemy',targetUid:beforeContext.enemy.uid,fromKey:q.tileKey,toKey:ev.toKey,forced:true};
+     enemyWorld1074.run(trial,q.enemy,'unitMoved',[enemyWorld1074.context(trial,q.enemy,moveOptions).enemy,q.tileKey,movement],moveOptions);
+    }
+    enemyWorld1074.reconcileTethers(trial);
+   }
+   store.damageEventIds.push(eventId);store.damageEventIds=store.damageEventIds.slice(-2000);applied.push({enemyId:id,hpBefore,hpAfter:Number(q.enemy.hp),tileBefore:q.tileKey,tileAfter:permit.allowed?ev.toKey:q.tileKey,removed:q.enemy.hp<=0,forcedMove:true,allowed:!!permit.allowed});continue;
   }
   if(ev.kind&&ev.kind!=='damage')return {error:'Unknown Enemy event receipt type.'};
   if(!Number.isSafeInteger(incoming)||incoming<0||incoming>9999||!Number.isSafeInteger(afterDamage)||afterDamage<0||afterDamage>9999)return {error:'Invalid Enemy damage receipt amount.'};
@@ -644,9 +665,16 @@ function prepareEnemyCombat1074(g,cmd,hero){
   if(rows.some(c=>c.remove&&Number(after.get(id)?.enemy.hp)>0)||rows.length&&delta!==expected&&!verifiedRemoval)return {error:'Enemy Health changes must match the verified damage receipts.'};
  }
  for(const c of changes){if(!c.toTileKey||!covered.has(String(c.enemyId)))continue;const q=after.get(String(c.enemyId));if(q&&c.toTileKey!==q.tileKey)return {error:'The Enemy Location must match its verified movement result.'}}
- const clean=changes.map(c=>covered.has(String(c?.enemyId||''))?{...c,...(damaged.has(String(c.enemyId))?{hpDelta:0,remove:Number(after.get(String(c.enemyId))?.enemy.hp)<=0}:{}),...(handledStatuses.has(String(c.enemyId))?{addConditions:(c.addConditions||[]).filter(n=>!handledStatuses.get(String(c.enemyId)).has(statusRules33627.name(n)))}:{}),toTileKey:''}:c);
+ const clean=changes.map(c=>{
+  const id=String(c?.enemyId||'');if(!covered.has(id))return c;
+  const trap=trapMoves.has(id),handled=handledStatuses.get(id),next={...c,toTileKey:''};
+  if(damaged.has(id)){next.hpDelta=0;next.remove=Number(after.get(id)?.enemy.hp)<=0}
+  if((trap||handled)&&Array.isArray(c.addConditions))next.addConditions=c.addConditions.filter(n=>{const name=statusRules33627.name(n);return !(trap&&name==='Rooted'||handled?.has(name))});
+  if(trap&&Array.isArray(c.removeConditions))next.removeConditions=c.removeConditions.filter(n=>!['Ward','Unstoppable'].includes(statusRules33627.name(n)));
+  return next;
+ });
  for(const id of covered)if(!clean.some(c=>String(c?.enemyId||'')===id))clean.push({enemyId:id,hpDelta:0,remove:Number(after.get(id)?.enemy.hp)<=0});
- return {changed:true,trial,changes:clean,applied,covered,verifiedAttackers,verifiedAttackDamage};
+ return {changed:true,trial,changes:clean,applied,covered,verifiedAttackers,verifiedAttackDamage,entryLootChanged1061};
 }
 function prepareEnemyHero1074(g,cmd,actor){
  const events=cmd.enemyDamageEvents1074||[];if(!Array.isArray(events)||events.length>80)return {error:'Invalid Enemy retaliation receipts.'};
@@ -725,6 +753,16 @@ function canonicalEnemyEntry1074(before,trial,actor,result){
 function enemyPhaseSource1074(before,next,failedReset=false){
  if(failedReset){delete next.enemyRules1074;for(const t of Object.values(next.tiles||{}))for(const en of t.enemies||[])delete en.enemyState1074;enemyStore1074(next);return null}
  if(!next.enemyRules1074||next.enemyRules1074.sourceHash!==enemyWorld1074.C.source.sha256||next.enemyRules1074.scope!==enemyWorld1074.scope(next))return 'The Enemy phase result is missing the current v10.59 rules source.';
+ if(enemyWorld1074.scope(before)===enemyWorld1074.scope(next))for(const [key,tile] of Object.entries(next.tiles||{})){
+  const prior=before.tiles?.[key];
+  for(const field of entryLootFields1061){
+   if(!tile||!Object.hasOwn(tile,field))continue;
+   const startingValue=prior?.id===tile.id?prior?.[field]:undefined;
+   if(isDeepStrictEqual(startingValue,tile[field]))continue;
+   const count=Number(tile[field]),startingCount=Number(startingValue||0);
+   if(!Number.isSafeInteger(count)||count<0||count>(Number.isSafeInteger(startingCount)?Math.max(0,startingCount):0))return 'The Enemy phase cannot create or move placed Loot tokens.';
+  }
+ }
  // The worker can advance Enemy effects, but cannot erase server replay guards.
  const prior=enemyStore1074(before),store=next.enemyRules1074;for(const key of ['combatCommands','heroCommands','damageEventIds'])store[key]=[...new Set([...(prior[key]||[]),...(store[key]||[])])].slice(-2000);
  for(const key of ['damageCredits','choiceReceipts','heroActionSpends','grantPlayCycles','grantAttackUses'])store[key]=clone3301(prior[key]||{});recordEnemyCardRecovery1074(next,heroCardZones3310(before,'Aldric'),heroCardZones3310(next,'Aldric'));return null;
@@ -996,7 +1034,7 @@ function applyCombatChanges3301(r,changes,hero,proof={}){
      r.enemyTombstones3301.add(id);changed=true;
      const award=locationQuest33627.awardRaiderKey(g,hero,e,{beforeHp,removed:true});if(award.awarded)keyAward=award;
    }
-   applied.push({enemyId:id,hpBefore:beforeHp,hpAfter:Number(e.hp||0),tileBefore:beforeTile,tileAfter:to||beforeTile,removed});
+   applied.push({enemyId:id,hpBefore:beforeHp,hpAfter:Number(e.hp||0),tileBefore:beforeTile,tileAfter:to||q.tileKey,removed});
    map=enemyMap3301(g);
  }
  return {changed,applied,keyAward};
@@ -1087,7 +1125,7 @@ function heroSnapshot3303(g,h){
 function heroPublic3303(r){
  const g=gameFromRoom3300(r);if(!g)return null;ensureHeroStore3303(r);
  const heroes={};for(const h of party3300(g)){const s=heroSnapshot3303(g,h);if(s)heroes[h]=s}
- return {version:ROOM_HERO_VERSION_3303,seq:Number(r.heroSeq3303||0),round:Number(g.round||1),heroes,searchShortcut1061:clone3301(g[searchShortcut1061.field]||null),...enemyMetadata1074(g)};
+ return {version:ROOM_HERO_VERSION_3303,seq:Number(r.heroSeq3303||0),round:Number(g.round||1),heroes,searchShortcut1061:clone3301(g[searchShortcut1061.field]||null),torchLight1061:clone3301(g[lightingLoot1061.field]||null),...enemyMetadata1074(g)};
 }
 function broadcastHero3303(r,rn,extra={}){
  const heroState=heroPublic3303(r);if(!heroState)return;
@@ -1316,6 +1354,7 @@ function mergeCanonicalDowntime33622(r,incoming,{phaseResult=false,freshAttempt=
  // returns a snapshot that predates this metadata. Never disable replay guards.
  if(current.questTransitionAuthority33626)next.questTransitionAuthority33626=clone3301(current.questTransitionAuthority33626);else delete next.questTransitionAuthority33626;
  statusRules33627.preserveSmoke(freshAttempt?null:current,next);
+ lightingLoot1061.preserve(freshAttempt?null:current,next);
  if(current.worldEventAuthority33627)next.worldEventAuthority33627=clone3301(current.worldEventAuthority33627);else delete next.worldEventAuthority33627;
  if(current.relicShardQuest33612)next.relicShardQuest33612=clone3301(current.relicShardQuest33612);else delete next.relicShardQuest33612;
  for(const field of ['downtimeActivityToken3252','downtimeActivities3252','researchPrep3252']){
@@ -1818,6 +1857,7 @@ function recoverScoutClaim1061(r,hero,oldClaim,newClaim){
 function clearFreshScoutSeed1061(state){
  delete state.game.scoutKitPrepared;
  preserveHeavySwing1061(null,state.game,true);
+ lightingLoot1061.preserve(null,state.game);
  const exploration=state.explorationAuthority3305;
  if(!exploration)return;
  delete exploration[scoutKit1061.receiptsKey];
@@ -1830,11 +1870,11 @@ function mergeCanonicalExploration3305(r,incoming){
   ig.encounterDeckRepair33624=clone3301(c.encounterDeckRepair33624||null);
  if(c.explorationDiscard3304)ig.explorationDiscard3304=clone3301(c.explorationDiscard3304);else delete ig.explorationDiscard3304;
  ig.tiles=ig.tiles&&typeof ig.tiles==='object'?ig.tiles:{};
- const structural=['id','name','terrain','can','traits','type','edges','required','searchLimit','searchCount','visited','enc','encounterLevel','reveal','ongoing','special','revealResolved','firstReveal33627','revealingHero33627','revealedRound33627','rubble1058','passageCleared1063','passageCleared','gatewayActivated1063','gatewayActivated','caltrops','royalHighwayRound1063','eclipseStatusRound1063'];
+ const structural=['id','name','terrain','can','traits','type','edges','required','searchLimit','searchCount','visited','enc','encounterLevel','reveal','ongoing','special','revealResolved','firstReveal33627','revealingHero33627','revealedRound33627','rubble1058','passageCleared1063','passageCleared','gatewayActivated1063','gatewayActivated','royalHighwayRound1063','eclipseStatusRound1063'];
  for(const k of Object.keys(ig.tiles))if(!Object.prototype.hasOwnProperty.call(c.tiles||{},k))delete ig.tiles[k];
  for(const [k,ct] of Object.entries(c.tiles||{})){
    if(!ig.tiles[k])ig.tiles[k]=clone3301(ct);else for(const f of structural)if(Object.prototype.hasOwnProperty.call(ct,f))ig.tiles[k][f]=clone3301(ct[f]);
-   for(const f of ['blightPatches33624','blightHealingSuppressedRound33624'])if(Object.prototype.hasOwnProperty.call(ct,f))ig.tiles[k][f]=clone3301(ct[f]);else delete ig.tiles[k][f];
+   for(const f of ['blightPatches33624','blightHealingSuppressedRound33624',...entryLootFields1061])if(Object.prototype.hasOwnProperty.call(ct,f))ig.tiles[k][f]=clone3301(ct[f]);else delete ig.tiles[k][f];
  }
  locationQuest33627.preserveQ055Route(c,ig);
  locationQuest33627.preserveQ056BeaconVault(c,ig);
@@ -2316,8 +2356,12 @@ wss.on('connection',ws=>{
    const bonesError=battlefield1071.validatePhaseBones(prior,next);if(bonesError){reject(bonesError);return}
    const t=ensureTurnAuthority3300(r);for(const h of party3300(prior)){t.actions[h]=heroHpRead3303(next,h)<=0?0:Math.min(Number(t.actions[h]||0),getHeroActions3300(next,h));if(heroHpRead3303(next,h)<=0)statusRules33627.markHeroDefeated(next,h)}
    next.enemyRules1074.activationJobs={...(prior.enemyRules1074?.activationJobs||{}),[job.token]:{enemyId:job.enemyId,round:job.round,beforeDigest:job.beforeDigest}};const keys=Object.keys(next.enemyRules1074.activationJobs);for(const key of keys.slice(0,-100))delete next.enemyRules1074.activationJobs[key];
-   r.latestState=preserveSnares33622(r,mergeCanonicalDowntime33622(r,state,{phaseResult:true}),true);r.enemyActivation1074=null;r.latestState.adventureStarted32723=true;ensureEnemyIds3301(r.latestState.game,r);r.heroSeq3303++;r.combatSeq3301++;r.resourceSeq3310++;t.seq++;normalizeTurnHero3300(r);applyTurnAuthorityToGame3300(r);r.revision++;saveRoomState(rn,r.latestState);
+   const entryLootChanged1061=Object.entries(prior.tiles||{}).some(([key,tile])=>entryLootFields1061.some(field=>Number(tile[field]||0)!==Number(next.tiles?.[key]?.[field]||0)));
+   r.latestState=preserveSnares33622(r,mergeCanonicalDowntime33622(r,state,{phaseResult:true}),true);r.enemyActivation1074=null;r.latestState.adventureStarted32723=true;ensureEnemyIds3301(r.latestState.game,r);r.heroSeq3303++;r.combatSeq3301++;r.resourceSeq3310++;t.seq++;normalizeTurnHero3300(r);applyTurnAuthorityToGame3300(r);r.revision++;
+   if(entryLootChanged1061)bumpExplore3305(r);
+   saveRoomState(rn,r.latestState);
    for(const peer of r.clients)send(peer,{type:'STATE',room:rn,from:'SERVER',revision:r.revision,data:r.latestState});broadcastTurn3300(r,rn,{reason:'immediate-enemy-activation'});broadcastHero3303(r,rn,{reason:'immediate-enemy-activation'});broadcastCombat3301(r,rn,{reason:'immediate-enemy-activation'});broadcastResources3310(r,rn,{reason:'immediate-enemy-activation'});
+   if(entryLootChanged1061)broadcastExploration3305(r,rn,{reason:'immediate-enemy-activation'});
    send(ws,{type:'ENEMY_ACTIVATION_ACK1074',room:rn,from:'SERVER',data:{token:job.token,enemyId:job.enemyId}});announceEnemyActivation1074(r,rn,ws);maybeRequestRoundResolution3300(r,rn,'immediate-enemy-activation');return;
   }
   if((r.enemyActivation1074||canonicalChoicePending1074(r)||(gameFromRoom3300(r)?.enemyRules1074?.pending||[]).some(e=>e.sourceId==='Q030'&&e.type==='immediateActivation'))&&new Set(['TURN_COMMAND','HERO_COMMAND','COMBAT_COMMAND','RESOURCE_COMMAND','PARTY_LORE_COMMAND','EXPLORATION_COMMAND','DOWNTIME_COMMAND','RECONNAISSANCE_1061','MECHANICS_COMMAND','GAME_PATCH_3322','STATE','LEAVE_PARTY','SET_AWAY','KICK_PLAYER','WORLD_EVENT_ADVANCE_33627','QUEST_TRANSITION_33626','MASTERWORK_SELECT_1066','ROUND_RESOLVE_RESULT']).has(m.type)){
@@ -2454,7 +2498,8 @@ wss.on('connection',ws=>{
   }
   if(m.type==='MECHANICS_COMMAND'){
    const cmd=m.data||{},id=String(cmd.id||''),hero=String(cmd.hero||''),g=gameFromRoom3300(r),t=ensureTurnAuthority3300(r),shop1067=cmd.op==='MERCHANT_BUY',fv=cmd.op==='FIRST_VISIT_FEATURE_1061',fvEntry=cmd.op==='CARD_ENTRY_COMPLETE'&&g?.healingEntries33627?.[hero]?.firstVisit1063===true;
-   const smokeBomb1061=cmd.op==='SMOKE_BOMB_1061',damageConsumable1089=cmd.op==='DAMAGE_CONSUMABLE_1089',heartseedRecovery=cmd.op==='Q048_HEARTSEED_RECOVER_1074';
+   const smokeBomb1061=cmd.op==='SMOKE_BOMB_1061',useLighting=cmd.op==='USE_LIGHTING_LOOT_1061',damageConsumable1089=cmd.op==='DAMAGE_CONSUMABLE_1089',heartseedRecovery=cmd.op==='Q048_HEARTSEED_RECOVER_1074';
+   const placeEntryLoot1061=['PLACE_CALTROPS_1061','PLACE_HUNTING_TRAP_1061'].includes(cmd.op);
    const cleansingSmoke=cmd.op==='PLAY_HEAL_SUMMON'&&cmd.cardId==='H016-012';
    const q058SetupChoice=cmd.op==='Q058_CHOOSE_SITES_1074'&&!t?.passed?.[hero]&&
     (enemyWorld1074.q058NeedsChoice(g)||g?.mechanicsProcessed33621?.includes(id));
@@ -2469,7 +2514,7 @@ wss.on('connection',ws=>{
    if(!fv&&!shop1067&&!heartseedRecovery&&!q058SetupChoice&&statusRules33627.has(statusRules33627.body(g,hero),'Stunned')&&!['CARD_ENTRY_COMPLETE','RESOLVE_HEAL_PASSIVE'].includes(cmd.op)){reject('Stunned Heroes cannot perform Actions.');return}
    if(g.mechanics33621?.heroes?.[hero]?.rapidPendingId&&cmd.op!=='FINISH_RAPID'){reject('Finish the pending Rapid Fire action first.');return}
    if(cmd.op==='COMMAND_BONE_SERVANT'&&(resourceRollPending1058(g)||t.pendingByHero?.[hero])){reject('Resolve the current effect before commanding a Servant.');return}
-   if((smokeBomb1061||damageConsumable1089||cmd.op==='ROPE_GRAPNEL_1061')&&(resourceRollPending1058(g)||t.pendingByHero?.[hero]||firstVisit1061.blocking(g,hero))){reject('Resolve the current effect before using this consumable.');return}
+   if((smokeBomb1061||useLighting||placeEntryLoot1061||damageConsumable1089||cmd.op==='ROPE_GRAPNEL_1061')&&(resourceRollPending1058(g)||t.pendingByHero?.[hero]||firstVisit1061.blocking(g,hero))){reject('Resolve the current effect before using this consumable.');return}
    if(cleansingSmoke&&(resourceRollPending1058(g)||t.pendingByHero?.[hero]||firstVisit1061.blocking(g,hero)||r.enemyActivation1074||pendingEnemyActivation1074(g))){reject('Resolve the current effect before playing Cleansing Smoke.');return}
    let result;
    if(cmd.op==='EXTRA_TURN')result=beginExtraTurn33621(r,hero,'LT150');
@@ -2482,6 +2527,8 @@ wss.on('connection',ws=>{
      }
     }else if(cmd.op==='Q001_OBJECTIVE_1065'){
      result=(resourceRollPending1058(g)||t.pendingByHero?.[hero])?{error:'Resolve the current effect before using the Stonebrook objective.'}:locationQuest33627.spendQ001Objective(trial,hero,String(cmd.kind||''));
+    }else if(useLighting){
+     result=mechanics33621.action(trial,hero,cmd.op,{itemKey:cmd.itemKey,choiceId:cmd.choiceId,turnHero:t.turnHero});
     }else if(cmd.op==='ROPE_GRAPNEL_1061'){
      result=withEnemyRules1074(trial,()=>mechanics33621.action(trial,hero,'ROPE_GRAPNEL_1061',{itemKey:cmd.itemKey,tileKey:cmd.tileKey}));
      if(!result.error){
@@ -2499,6 +2546,8 @@ wss.on('connection',ws=>{
       withEnemyRules1074(trial,()=>mechanics33621.action(trial,hero,cmd.op,{itemKey:cmd.itemKey,targetHero:cmd.targetHero,random:Math.random}));
     }else if(smokeBomb1061){
      result=mechanics33621.action(trial,hero,cmd.op,{itemKey:String(cmd.itemKey||'')});
+    }else if(placeEntryLoot1061){
+     result=mechanics33621.action(trial,hero,cmd.op,{itemKey:String(cmd.itemKey||''),turnHero:t.turnHero});
     }else if(cmd.op==='Q002_MOVE_WAGON_1080'){
      result=(resourceRollPending1058(g)||t.pendingByHero?.[hero]||firstVisit1061.blocking(g,hero))?{error:'Resolve the current effect before escorting a Wagon.'}:locationQuest33627.moveQ002Wagon(trial,hero,cmd,{turnHero:t.turnHero});
      if(!result.error&&result.victory){
@@ -2698,7 +2747,7 @@ wss.on('connection',ws=>{
    for(const peer of r.clients)send(peer,{type:'STATE',room:rn,from:'SERVER',revision:r.revision,data:r.latestState});
    broadcastTurn3300(r,rn,{reason:'mechanics-action'});broadcastResources3310(r,rn);broadcastHero3303(r,rn);if(cmd.op==='COMMAND_BONE_SERVANT'&&result.mode==='damage'||enemyDamage.length||result.enemyChanged1074)broadcastCombat3301(r,rn,{reason:'mechanics-enemy-effect',by:hero,locationQuest33627:locationQuest33627.metadata(r.latestState.game)});if(result.pending||result.patchChanged){bumpExplore3305(r);broadcastExploration3305(r,rn)}
    if(!terminalDamageVictory)acknowledge();
-   announceEnemyActivation1074(r,rn,ws);maybeRequestRoundResolution3300(r,rn,'mechanics-action',damageConsumable1089?hero:null);return;
+   announceEnemyActivation1074(r,rn,ws);maybeRequestRoundResolution3300(r,rn,'mechanics-action',damageConsumable1089||placeEntryLoot1061?hero:null);return;
   }
   if(m.type==='LOBBY_READY'){ws.ready32716=!!m.data?.ready;send(ws,{type:'PARTY_DEBUG',room:rn,from:'SERVER',data:{stage:'LOBBY_READY_RECEIVED',role:ws.role,ready:ws.ready32716,isHost:ws===r.host}});broadcastLobby32716();return}
   if(m.type==='START_ADVENTURE'){
@@ -3042,6 +3091,7 @@ wss.on('connection',ws=>{
    const q060Changed=q060Before&&['q060Transformation','q060Surge','q060BossDefeated'].some(field=>!isDeepStrictEqual(q060Before[field],g.campaign.c56Quest?.flags?.[field]));
    if(q060Changed){ensureEnemyIds3301(g,r);r.revision=Number(r.revision||0)+1}
    rememberCombatCommand3301(r,id);
+   if(enemyProof1074.entryLootChanged1061)bumpExplore3305(r);
    if(result.changed){r.combatSeq3301=Number(r.combatSeq3301||0)+1;saveRoomState(rn,r.latestState)}
    debugEvent('ROOM_COMBAT_COMMAND_3301',{room:rn,hero,id,round,combatSeq:r.combatSeq3301,changes:Array.isArray(cmd.changes)?cmd.changes.length:0,applied:result.applied});
    send(ws,{type:'COMBAT_COMMAND_ACK',room:rn,from:'SERVER',data:{id,combatSeq:r.combatSeq3301,combat:combatPublic3301(r),applied:result.applied}});
@@ -3049,7 +3099,7 @@ wss.on('connection',ws=>{
    if(beacon?.changed||heart?.changed){
     for(const peer of r.clients)send(peer,{type:'STATE',room:rn,from:'SERVER',revision:r.revision,data:r.latestState});
     broadcastExploration3305(r,rn,{reason:heart?.changed?'leviathan-heart-released':'beacon-vault-released',by:hero});
-   }
+   }else if(enemyProof1074.entryLootChanged1061)broadcastExploration3305(r,rn,{reason:'placed-loot-entry',by:hero});
    if(q060Changed)for(const peer of r.clients)send(peer,{type:'STATE',room:rn,from:'SERVER',revision:r.revision,data:r.latestState});
    if(enemyHeroChanged1074)broadcastHero3303(r,rn,{reason:'enemy-retaliation',by:hero});
    if(reward1058.granted||killer1058||completedBattle1058||hazard1058)broadcastResources3310(r,rn,{reason:'encounter-resource-victory',by:hero});

@@ -56,6 +56,10 @@ function suppressed(h){return W.heroEffects(G(),h,'suppressDefense').length>0}
 function sourceEffects(en,hook,args=[],extra={}){return W.run(G(),en,hook,args,options(extra))}
 async function begin(en){if(!handles(en)||openActivations.has(en))return;ensure();openActivations.add(en);W.activationStart(G(),en,options());await drain();}
 async function finish(en){if(!openActivations.has(en))return;openActivations.delete(en);W.activationEnd(G(),en,options());await drain()}
+function entryLoot(en){
+ damageDepth++;
+ try{return W.entryLoot1061(G(),en,options())}finally{damageDepth--}
+}
 async function moveEnemy(en,to,opts={}){
  const gg=G(),q=W.find(gg,en);if(!q||!gg.tiles[to]||q.key===to)return false;
  const ctx=context(en),edge=ctx.tiles[q.key].edges.find(e=>e.key===to);
@@ -67,11 +71,13 @@ async function moveEnemy(en,to,opts={}){
   if(engaged)return false;
  }
  if(S.movementError(en)&&!opts.forced)return false;
- q.t.enemies=q.t.enemies.filter(e=>e!==en);(gg.tiles[to].enemies??=[]).push(en);en.movedThisActivation322=num(en.movedThisActivation322)+1;sourceEffects(en,'unitMoved',[context(en).enemy,q.key,opts.moveInfo||opts]);
+ q.t.enemies=q.t.enemies.filter(e=>e!==en);(gg.tiles[to].enemies??=[]).push(en);en.movedThisActivation322=num(en.movedThisActivation322)+1;
  log(en.name+' moves to '+gg.tiles[to].name+'.');
- const p=findE(en);if(!opts.noReactions)await extraEnemyEntryReactionWindow(en,p);
- if(en.hp>0&&p.t.caltrops>0){p.t.caltrops--;S.damage(en,1,{isAttack:false});en.enemyMovementEnded1074=true;log('CALTROPS: '+en.name+' suffers 1 damage and ends movement.')}
- if(en.hp>0&&p.t.traps>0){p.t.traps--;addCond(en,'Rooted');en.rootedUntilActivation33627=true;en.enemyMovementEnded1074=true;log('HUNTING TRAP: '+en.name+' is Rooted.')}
+ const loot=entryLoot(en);
+ if(loot?.stopMovement)en.enemyMovementEnded1074=true;
+ if(loot?.defeated){gg.tiles[to].enemies=gg.tiles[to].enemies.filter(e=>e!==en);return true}
+ sourceEffects(en,'unitMoved',[context(en).enemy,q.key,opts.moveInfo||opts]);
+ const p=findE(en);if(p&&!opts.noReactions)await extraEnemyEntryReactionWindow(en,p);
  if(en.hp>0&&ctx.heroes.some(h=>h.hp>0&&h.key===to))S.remove(en,'Hidden');
  W.reconcileTethers(gg);return true;
 }
@@ -79,7 +85,7 @@ async function travel(en,target){
  const gg=G();let ctx=context(en),mods=A.movement(ctx);W.applyPlan(gg,en,mods,options());const budget=Math.max(0,num(en.move)+num(mods.movementBonus)+W.buffs(gg,W.uid(gg,en),'movement')-num(window.q003EnemyMovePenalty?.(en))-(en.locationMovePenaltyRound===gg.round?num(en.locationMovePenalty):0)-(S.has(en,'Slowed')?1:0));
  ctx=context(en,{movement:{...mods,budget,ignoreFirstTerrain:mods.ignoreFirstDifficult,ignoreDifficult:mods.ignoreTerrain}});const plan=B.movePlan(ctx,target);
  for(const step of plan.path||[]){const to=typeof step==='string'?step:step.key;if(!to||to===W.find(gg,en)?.key)continue;if(en.hp<=0||en.enemyMovementEnded1074)break;const from=W.find(gg,en)?.key,stepUse=(plan.stepUses||[]).find(s=>s.fromKey===from&&s.toKey===to)||{};if(!await moveEnemy(en,to,{ignoreEngagement:!!(mods.ignoreEngagement||plan.ignoreEngagement),passBlocked:!!stepUse.crossedBlockedConnection,moveInfo:stepUse,breakwaterSection:target?.kind==='Breakwater Section'}))break;
-  if(window.ascBattlefieldSupport1071.target(gg,...to.split(',').map(Number)))break;
+  if(en.hp<=0||window.ascBattlefieldSupport1071.target(gg,...to.split(',').map(Number)))break;
   if(await lyraEnemyEntryReactionWindow(en))break;
  }
  delete en.enemyMovementEnded1074;await drain();return choose(en,true);
@@ -97,7 +103,7 @@ async function activate(en,{started=false,extra=false,statusAlreadyStarted=false
    W.applyPlan(gg,en,plan,options());await drain();
    for(const attack of plan.attacks||[]){if(G()!==gg||en.hp<=0)break;const attacker=W.find(gg,attack.attackerUid)?.en||en;await resolveAttack(attacker,heroTarget(attack.targetId),attack);await drain()}
   }
- }finally{await finish(en);if(ownStatus)ascStatus33627.enemyEnd(en,findE(en))}
+ }finally{await finish(en);delete en.enemyMovementEnded1074;if(ownStatus)ascStatus33627.enemyEnd(en,findE(en))}
  if(!extra&&G()===gg&&en.hp>0&&A.extraActivations(context(en))>1)await activate(en,{extra:true});
  render();
 }
@@ -218,8 +224,13 @@ function wrapAttack(name,identify){const before=window[name];if(typeof before!==
 
 function forceEnemy(en,toKey,h=controlledHero()){
  const gg=G(),q=W.find(gg,en);if(!q||en.hp<=0||!W.edges(gg,q.key).some(e=>e.key===toKey&&!e.blocked&&!e.fractured))return false;
- const beforeState=copy(en.enemyState1074||{}),fromKey=q.key,allowed=W.moveUnit(gg,{type:'moveEnemy',targetUid:q.uid,fromKey,toKey,forced:true},options({forcedMove:{byHero:true}}));
- if(online()&&gg.phase==='Hero Phase'&&en.roomEnemyId3301)(gg.pendingEnemyEvents1074??=[]).push({kind:'forcedMove',enemyId:en.roomEnemyId3301,eventId:crypto.randomUUID(),fromKey,toKey,attackerId:h,beforeState,allowed});
+ const beforeState=copy(en.enemyState1074||{}),fromKey=q.key;
+ let allowed,entry;
+ damageDepth++;
+ try{allowed=W.moveUnit(gg,{type:'moveEnemy',targetUid:q.uid,fromKey,toKey,forced:true},options({forcedMove:{byHero:true},entryLoot:resolved=>{entry=resolved}}));}
+ finally{damageDepth--}
+ if(allowed&&en.hp<=0)gg.tiles[toKey].enemies=gg.tiles[toKey].enemies.filter(enemy=>enemy!==en);
+ if(online()&&gg.phase==='Hero Phase'&&en.roomEnemyId3301)(gg.pendingEnemyEvents1074??=[]).push({kind:'forcedMove',enemyId:en.roomEnemyId3301,eventId:crypto.randomUUID(),fromKey,toKey,attackerId:h,beforeState,allowed,...(entry?.trap?.rolls?{trapRolls:entry.trap.rolls}:{})});
  if(!allowed)log(en.name+' prevents the forced movement.');scheduleDrain();return allowed;
 }
 
@@ -601,6 +612,6 @@ function install(){
  const command=ascMechanics33621.command;ascMechanics33621.command=async function(op,args,h){if(op==='ENEMY_INTERACT_1074'&&!online())return interact(args.interaction?.kind||args.kind,args.interaction?.id||args.id);if(op==='Q030_CHAIN_LOCK_1074'&&!online())return chainLock(args.lockId);return command.apply(this,arguments)};
  installed=true;ensure();
 }
-window.ascEnemyRuntime1074={ready:()=>installed,handles,context,begin,finish,activate,resolveAttack,phaseStart:async()=>{ensure();W.phaseStart(G(),options());await drain()},phaseEnd:async()=>{W.phaseEnd(G(),options());await drain()},interact,chainLock,q048Root,q048CanRecoverTrinket,q048RecoverTrinket,q052Repair,q052RepairEligibility,q054Bell,q054BellEligibility,q056RestoreLens,q056LensEligibility,q057DamageAnchor,q057AnchorEligibility,q058ChooseSites,q058SaveSite,q058SiteEligibility,q060DamageChain,q060ChainEligibility,forceEnemy,drain,pending:()=>pending.length||draining||immediatePending||choiceWaiters.size>0,ensure,damage:incoming,objectiveDamage:(obj,n,h)=>W.objectiveDamage(G(),obj,n,h,options()),objectiveAfterDamage:(obj,n,h)=>W.objectiveAfterDamage(G(),obj,n,h,options())};
+window.ascEnemyRuntime1074={ready:()=>installed,handles,context,begin,finish,activate,resolveAttack,phaseStart:async()=>{ensure();W.phaseStart(G(),options());await drain()},phaseEnd:async()=>{W.phaseEnd(G(),options());await drain()},interact,chainLock,q048Root,q048CanRecoverTrinket,q048RecoverTrinket,q052Repair,q052RepairEligibility,q054Bell,q054BellEligibility,q056RestoreLens,q056LensEligibility,q057DamageAnchor,q057AnchorEligibility,q058ChooseSites,q058SaveSite,q058SiteEligibility,q060DamageChain,q060ChainEligibility,forceEnemy,entryLoot,drain,pending:()=>pending.length||draining||immediatePending||choiceWaiters.size>0,ensure,damage:incoming,objectiveDamage:(obj,n,h)=>W.objectiveDamage(G(),obj,n,h,options()),objectiveAfterDamage:(obj,n,h)=>W.objectiveAfterDamage(G(),obj,n,h,options())};
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',install,{once:true});else install();
 })();

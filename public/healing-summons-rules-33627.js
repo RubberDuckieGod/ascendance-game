@@ -2,7 +2,7 @@
 (function(root,factory){const api=factory();if(typeof module==='object'&&module.exports)module.exports=api;else root.ascHealingSummonsRules33627=api})(globalThis,()=>{
 'use strict';
 const MIRA_ATTACKS={
- 'H010-001':{name:'Precision Bolt',cost:1,range:3,bonus:0},'H010-002':{name:'Repeating Shot',cost:1,range:3,bonus:0},'H010-003':{name:'Shock Cartridge',cost:1,range:2,bonus:0},'H010-004':{name:'Scatter Shot',cost:2,range:0,bonus:0,area:true},
+ 'H010-001':{name:'Precision Bolt',cost:1,range:3,bonus:0,ranged:true},'H010-002':{name:'Repeating Shot',cost:1,range:3,bonus:0,ranged:true},'H010-003':{name:'Shock Cartridge',cost:1,range:2,bonus:0},'H010-004':{name:'Scatter Shot',cost:2,range:0,bonus:0,area:true},
  'H010-005':{name:'Explosive Charge',cost:2,range:2,bonus:2},'H010-006':{name:'Armor Breaker',cost:2,range:3,bonus:1,ignore:2},'H010-007':{name:'Arc Cannon',cost:2,range:3,bonus:2},'H010-008':{name:'Overloaded Reactor',cost:3,range:0,bonus:3,area:true}
 };
 const CARDS={
@@ -18,6 +18,7 @@ const record=value=>!!value&&typeof value==='object'&&!Array.isArray(value)&&(Ob
 const body=(g,h)=>h==='Aldric'?g:h==='Lyra'?g.lyra:h==='Seraphine'?g.seraphine:g?.heroRuntimeStates?.[h]||g?.extraHeroes?.[h];
 const position=(g,h)=>h==='Aldric'?g?.hero:body(g,h);
 const key=p=>p&&`${p.x},${p.y}`;
+const lighting=()=>typeof module==='object'&&module.exports?require('./lighting-loot-rules-1061.js'):globalThis.ascLightingLoot1061;
 const conditions=(g,h)=>(h==='Aldric'?g.conditions:body(g,h)?.conditions)||[];
 const conditionName=c=>{const raw=typeof c==='string'?c:c?.name;const defs=typeof module==='object'&&module.exports?require('./status-reference-33628.js'):globalThis.ascStatusDefinitions33628;return defs.byId[raw]?.Name||raw};
 const named=(list,name)=>list.some(c=>conditionName(c)===name);
@@ -62,7 +63,11 @@ function miraTargets(g,h,id){
  const visited=new Map([[origin,0]]),queue=[origin];
  for(const k of queue){const d=visited.get(k);if(d>=spec.range)continue;const [x,y]=k.split(',').map(Number),t=g.tiles[k];
   for(const [dx,dy,edge,opp]of [[1,0,'E','W'],[-1,0,'W','E'],[0,1,'S','N'],[0,-1,'N','S']]){const next=(x+dx)+','+(y+dy),n=g.tiles[next];if(n&&n.revealed!==false&&!n.unrevealed&&t.edges?.[edge]&&n.edges?.[opp]&&!visited.has(next)){visited.set(next,d+1);queue.push(next)}}}
- return [...visited].flatMap(([tileKey,d])=>(g.tiles[tileKey].enemies||[]).flatMap((en,index)=>Number(en.hp)>0?[{tileKey,index,id:String(en.roomEnemyId3301||en.uid||en.id||en.type||''),name:en.name||en.id||en.type,d}]:[]));
+ return [...visited].flatMap(([tileKey,d])=>{
+  const tile=g.tiles[tileKey];
+  if(spec.ranged&&d>lighting().attackRange(g,h,spec.range,g.tiles[origin],tile))return [];
+  return (tile.enemies||[]).flatMap((en,index)=>Number(en.hp)>0?[{tileKey,index,id:String(en.roomEnemyId3301||en.uid||en.id||en.type||''),name:en.name||en.id||en.type,d}]:[]);
+ });
 }
 function miraTarget(g,ref){
  const t=g.tiles?.[ref?.tileKey];if(!t)return null;
@@ -392,7 +397,8 @@ function completeGrand(g,h,id){
 function miraAttackPlan(g,h,receipt,ref){
  const spec=MIRA_ATTACKS[receipt.card.id],q=miraTarget(g,ref);if(!spec||!q)return null;
  const id=receipt.card.id,S=typeof module==='object'&&module.exports?require('./status-rules-33627.js'):globalThis.ascStatusRules33627;
- return {q,bonus:spec.bonus+Number(id==='H010-001'&&S.conditions(q.en).length>0),ignore:spec.ignore||0,post:id==='H010-008'&&S.has(q.en,'Burning')?1:0,onHit:id==='H010-003'?'Shocked':id==='H010-005'?'Burning':null};
+ const terrain=spec.ranged?lighting().denseWoodsPenalty(g,h,g.tiles[key(position(g,h))],q.t):0;
+ return {q,bonus:spec.bonus+terrain+Number(id==='H010-001'&&S.conditions(q.en).length>0),ignore:spec.ignore||0,post:id==='H010-008'&&S.has(q.en,'Burning')?1:0,onHit:id==='H010-003'?'Shocked':id==='H010-005'?'Burning':null};
 }
 function playCard(g,h,args={},context={}){
  const plan=preview(g,h,args);if(plan.error)return plan;
