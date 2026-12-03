@@ -1,0 +1,257 @@
+'use strict';
+const { test, expect } = require('@playwright/test');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const net = require('node:net');
+const { spawn } = require('node:child_process');
+const { once } = require('node:events');
+
+const sword = { id: 'CR001', name: 'Iron Shortsword', result: 'EQ002', gold: 10,
+  materials: [['LT031', 'Iron Ore', 2], ['LT034', 'Coal', 1]] };
+const caltrops = { id: 'CR138', name: 'Caltrops', result: 'LT021', gold: 5,
+  materials: [['LT032', 'Copper Ore', 1], ['LT031', 'Iron Ore', 1]] };
+
+async function startRoomServer() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'asc-iron-ore-'));
+  const listener = net.createServer().listen(0, '127.0.0.1');
+  await once(listener, 'listening');
+  const { port } = listener.address();
+  await new Promise(resolve => listener.close(resolve));
+  const url = `http://127.0.0.1:${port}/`;
+  const child = spawn(process.execPath, ['server.js'], {
+    cwd: path.resolve(__dirname, '../..'), env: { ...process.env, PORT: String(port), ASCENDANCE_DATA_DIR: dir },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let output = '';
+  for (const stream of [child.stdout, child.stderr]) stream.on('data', data => { output = (output + data).slice(-15000); });
+  async function close() {
+    if (child.exitCode === null && child.signalCode === null) {
+      const ended = once(child, 'exit');
+      child.kill('SIGTERM');
+      await ended;
+    }
+    fs.rmSync(dir, { force: true, recursive: true });
+  }
+  try {
+    await expect.poll(async () => {
+      if (child.exitCode !== null) throw Error(output);
+      try { return (await fetch(`${url}health`)).ok; } catch { return false; }
+    }, { timeout: 15000 }).toBe(true);
+    return { dir, url, close };
+  } catch (error) {
+    await close();
+    throw error;
+  }
+}
+
+test.use({ acceptDownloads: true });
+const roomTest = test.extend({ server: async ({}, use) => {
+  const server = await startRoomServer();
+  try { await use(server); } finally { await server.close(); }
+} });
+
+async function ready(page) {
+  await page.waitForFunction(() => window.ascDowntime33622 && window.ascMasterworksDowntimeCapability1061);
+}
+
+function fixture(page, recipe, hero, party, siteId) {
+  return page.evaluate(({ recipe, hero, party, siteId }) => {
+    const quest = siteId === 'L000' ? 'Q001' : 'Q027';
+    init(quest, party);
+    g.campaign.instanceId32537 = `iron-ore-${recipe.id}`;
+    if (!ascMasterworksDowntimeCapability1061.activateFresh(g)) throw Error('The fixture did not activate Masterworks.');
+    const site = structuredClone(siteId === 'L000' ? g.tiles['0,0'] : LOCS.find(tile => tile.id === siteId));
+    Object.assign(site, { revealed: true, visited: true, revealResolved: true, enemies: [] });
+    g.tiles = { '0,0': site };
+    g.hero = { x: 0, y: 0 };
+    if (party.includes('Lyra')) Object.assign(g.lyra, { x: 0, y: 0 });
+    const outcome = { quest, day: 1, outcome: 'Completed' };
+    Object.assign(g.campaign, {
+      name32537: `Iron Ore at ${site.name}`, day: 2, downtime: true, lastQuestOutcome: outcome,
+      history: [outcome], afterQuestExplore32920: { active: false }, afterQuestExploreDismissed32920: { [quest]: true },
+      serviceAccess: { [siteId]: true },
+    });
+    g.campaign.questStatus[quest] = 'Completed';
+    if (quest === 'Q001') g.campaign.q001.resolved = true;
+    g.campaign.factionReputation3342 = {};
+    g.gold = 100;
+    g.lootDiscard = [];
+    for (const [id, quantity] of [...recipe.materials.map(([id,, count]) => [id, count]), ['LT049', 1]]) {
+      for (let copy = 0; copy < quantity; copy++) {
+        const index = g.lootDeck.indexOf(id);
+        if (index < 0) throw Error(`The actual Loot deck has insufficient ${id}.`);
+        g.lootDeck.splice(index, 1);
+      }
+      addInventoryItem(hero, id, 'loot', quantity);
+    }
+    g.activeHero = 'Aldric';
+    lobbyClose();
+    render();
+    const state = serializableGameState();
+    state.adventureStarted32723 = state.game.adventureStarted32723 = true;
+    return state;
+  }, { recipe, hero, party, siteId });
+}
+
+function inspect(hero, game = g) {
+  const quantities = rows => Object.fromEntries(['LT031', 'LT034', 'LT032', 'LT049', 'EQ002', 'LT021'].map(id => [id,
+    (rows || []).filter(row => row.id === id).reduce((total, row) => total + Number(row.qty), 0),
+  ]));
+  return {
+    gold: game.gold, materials: quantities(game.inventory[hero]), discard: [...game.lootDiscard],
+    partyDeck: [...game.lootDeck], otherInventory: Object.fromEntries(game.partyHeroes.filter(h => h !== hero).map(h => [h, game.inventory[h]])),
+    actions: hero === 'Aldric' ? game.actions : game.lyra.actions,
+    day: game.campaign.day, workshop: game.tiles['0,0'].id,
+    activity: game.campaign.downtimeActivities3252?.[hero]?.type ?? null,
+    crafted: game.campaign.professionCraftedThisDowntime3280?.Blacksmithing === true,
+  };
+}
+
+function resultOf(before, recipe) {
+  const materials = { ...before.materials };
+  for (const [id,, quantity] of recipe.materials) materials[id] -= quantity;
+  materials[recipe.result]++;
+  return { ...before, gold: before.gold - recipe.gold, materials, crafted: true,
+    discard: [...before.discard, ...recipe.materials.flatMap(([id,, quantity]) => Array(quantity).fill(id))] };
+}
+
+async function openDowntime(page) {
+  await page.getByRole('button', { name: 'Downtime: Shop / Sell / Trade / Craft / Equipment', exact: true }).click();
+  await page.locator('#invTabDowntime').click();
+}
+
+async function chooseCraft(page, hero, declineWorkshop = false) {
+  await page.locator('#invTabDowntime').click();
+  const card = page.locator(`[data-downtime-hero33622="${hero}"]`);
+  await card.getByRole('button', { name: 'Craft', exact: true }).click();
+  await expect(card).toContainText('Chosen: Craft');
+  if (declineWorkshop) {
+    const workshop = page.getByRole('dialog').filter({ hasText: 'The Council Workshop' });
+    await workshop.getByRole('button', { name: 'Decline this feature', exact: true }).click({ timeout: 10000 });
+    await expect(workshop).toHaveCount(0);
+  }
+}
+
+async function recipeCard(page, recipe) {
+  await page.locator('#invTabCrafting').click();
+  await page.locator('#craftSearch').fill(recipe.id);
+  const card = page.locator('#craftingList .craftRecipe').filter({ hasText: `${recipe.id} — ${recipe.name}` });
+  await expect(card).toContainText(`${recipe.gold} Gold · Tool: Forge`);
+  for (const [, name, count] of recipe.materials) await expect(card).toContainText(`${name} x${count}`);
+  return card;
+}
+
+async function exportSave(page) {
+  page.once('dialog', dialog => dialog.accept('Iron Ore at Ironhaven'));
+  const download = page.waitForEvent('download');
+  await page.evaluate(() => saveGameFile());
+  const saved = await download;
+  return JSON.parse(fs.readFileSync(await saved.path(), 'utf8'));
+}
+
+roomTest('LT031 Iron Ore is consumed by the printed Iron Shortsword and Caltrops recipes in solo Downtime', async ({ page, server }) => {
+  test.setTimeout(60000);
+  await page.goto(server.url, { waitUntil: 'domcontentloaded' });
+  await ready(page);
+  for (const recipe of [sword, caltrops]) await test.step(recipe.name, async () => {
+    await fixture(page, recipe, 'Aldric', ['Aldric'], 'L088');
+    await openDowntime(page);
+    const card = await recipeCard(page, recipe);
+    const button = card.getByRole('button', { name: 'Craft', exact: true });
+    await expect(card).toContainText("Choose Craft as this Hero's Downtime Activity.");
+    await expect(button).toBeDisabled();
+
+    await chooseCraft(page, 'Aldric', true);
+    await recipeCard(page, recipe);
+    const before = await page.evaluate(inspect, 'Aldric');
+    const expected = resultOf(before, recipe);
+    await expect(button).toBeEnabled();
+    await button.click();
+    await expect.poll(() => page.evaluate(inspect, 'Aldric')).toEqual(expected);
+    await expect(button).toBeDisabled();
+    await expect(card).toContainText(/Missing (Iron Ore|Copper Ore): 0\//);
+
+    const exported = await exportSave(page);
+    expect(inspect('Aldric', exported.state.game)).toEqual(expected);
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await ready(page);
+    await page.evaluate(saved => { applyLoadedSave(saved); lobbyClose(); }, exported);
+    expect(await page.evaluate(inspect, 'Aldric')).toEqual(expected);
+  });
+});
+
+async function join(page, code, hero) {
+  await page.evaluate(({ code, hero }) => {
+    lobbySetMultiplayerControls('remote', code, hero);
+    mpFreshNewGame32529 = false;
+    mpConnect();
+  }, { code, hero });
+  await page.waitForFunction(() => mpJoinReady && mpConnected() && document.body.dataset.ascAdventureActive === '1' &&
+    g.campaign.downtime && ascMasterworksDowntimeCapability1061.enabled(g));
+}
+
+function request(page, data) {
+  return page.evaluate(data => new Promise(resolve => {
+    const receive = mpHandleMessage;
+    mpHandleMessage = function(message) {
+      if (message.data?.id === data.id && /^DOWNTIME_COMMAND_(ACK|REJECTED)$/.test(message.type)) {
+        mpHandleMessage = receive;
+        resolve(message);
+      }
+      return receive.apply(this, arguments);
+    };
+    mpSend('DOWNTIME_COMMAND', data);
+  }), data);
+}
+
+roomTest('LT031 Iron Ore crafting settles once and persists across room rejoin', async ({ browser, server }) => {
+  test.setTimeout(60000);
+  const contexts = await Promise.all([browser.newContext(), browser.newContext()]);
+  try {
+    const [peer, actor] = await Promise.all(contexts.map(context => context.newPage()));
+    const frames = [];
+    actor.on('websocket', socket => socket.on('framesent', frame => {
+      const message = JSON.parse(String(frame.payload));
+      if (message.type === 'DOWNTIME_COMMAND' && message.data.op === 'CRAFT_RECIPE') frames.push(message.data);
+    }));
+    await Promise.all([peer, actor].map(async page => { await page.goto(server.url, { waitUntil: 'domcontentloaded' }); await ready(page); }));
+    const saved = await fixture(peer, sword, 'Lyra', ['Aldric', 'Lyra'], 'L000');
+    const code = `IRONORE${Date.now()}`, file = path.join(server.dir, `${code}.json`);
+    fs.writeFileSync(file, JSON.stringify({ room: code, state: saved }));
+    await join(peer, code, 'Aldric');
+    await join(actor, code, 'Lyra');
+    await openDowntime(actor);
+    await chooseCraft(actor, 'Lyra');
+    const card = await recipeCard(actor, sword);
+    const before = await actor.evaluate(inspect, 'Lyra');
+    const expected = resultOf(before, sword);
+    await card.getByRole('button', { name: 'Craft', exact: true }).click();
+    for (const page of [actor, peer]) await expect.poll(() => page.evaluate(inspect, 'Lyra')).toEqual(expected);
+
+    const [command] = frames;
+    expect(command).toMatchObject({ hero: 'Lyra', type: 'CraftRecipe', recipeId: 'CR001' });
+    const persisted = () => JSON.parse(fs.readFileSync(file, 'utf8')).state.game;
+    expect(inspect('Lyra', persisted())).toEqual(expected);
+    expect(persisted().downtimeAuthority33622.commands[command.id].result).toMatchObject({
+      recipeId: 'CR001', goldSpent: 10, materials: [{ id: 'LT031', qty: 2 }, { id: 'LT034', qty: 1 }],
+    });
+    expect((await request(peer, { ...command, id: `${command.id}-peer` })).type).toBe('DOWNTIME_COMMAND_REJECTED');
+    expect((await request(actor, command)).data.duplicate).toBe(true);
+    const missing = await request(actor, { ...command, id: `${command.id}-missing` });
+    expect(missing.type).toBe('DOWNTIME_COMMAND_REJECTED');
+    expect(missing.data.reason).toBe('Missing Iron Ore: 0/2.');
+    expect(inspect('Lyra', persisted())).toEqual(expected);
+
+    await actor.evaluate(() => mpSocket.close());
+    await actor.waitForFunction(() => !mpConnected());
+    await actor.reload({ waitUntil: 'domcontentloaded' });
+    await ready(actor);
+    await join(actor, code, 'Lyra');
+    await expect.poll(() => actor.evaluate(inspect, 'Lyra')).toEqual(expected);
+    expect((await request(actor, command)).data.duplicate).toBe(true);
+    expect(inspect('Lyra', persisted())).toEqual(expected);
+  } finally {
+    await Promise.allSettled(contexts.map(context => context.close()));
+  }
+});

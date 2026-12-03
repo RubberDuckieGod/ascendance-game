@@ -86,8 +86,17 @@ function activate(game, attackId, {playtest = false, readAttack, random = Math.r
  const ledger = game[field];
  if (ledger?.scope === turn.scope && !record(ledger.heroes)) return deny('The Dragonfire Core turn receipt is unavailable.');
  const heroes = ledger?.scope === turn.scope ? ledger.heroes : {};
+ // A private committed fact is necessary, but it must not recycle a payment or
+ // Attack identity from an earlier activation in the same Quest attempt.
+ const paymentReceipts = ledger?.scope === turn.scope ? ledger.paymentReceipts : [];
+ if (!Array.isArray(paymentReceipts) || paymentReceipts.some(row => !record(row) || !identifier(row.attackId) || !identifier(row.paymentId))) {
+  return deny('The Dragonfire Core payment receipts are unavailable.');
+ }
  if (heroes[fact.hero]?.turnToken === turn.token || owned.row.attachment.receipts?.[instanceUse] === turn.stamp) {
   return {triggered: false, reason: 'already used this turn'};
+ }
+ if (paymentReceipts.some(row => row.attackId === attackId || row.paymentId === fact.payment.id)) {
+  return deny('This paid Attack identity was already used.');
  }
  const application = status.has(target, 'Burning') ? {applied: false, blockedBy: 'Already Burning'} : prepareBurn(game, hit, fact.hero, attackId, random);
  if (application.error) return application;
@@ -96,7 +105,8 @@ function activate(game, attackId, {playtest = false, readAttack, random = Math.r
  if (!instances.validCopy(weapon)) return deny('The Dragonfire Core copy cannot record this activation.');
  if (application.target) Object.assign(target, application.target);
  instances.storeEquipped(game, fact.hero, owned.placement, 0, weapon);
- game[field] = {scope: turn.scope, heroes: {...heroes, [fact.hero]: {turnToken: turn.token, attackId, enemyId: hit.enemyId}}};
+ game[field] = {scope: turn.scope, heroes: {...heroes, [fact.hero]: {turnToken: turn.token, attackId, enemyId: hit.enemyId}},
+  paymentReceipts: [...paymentReceipts, {attackId, paymentId: fact.payment.id}]};
  return {triggered: true, applied: application.applied, enemyId: hit.enemyId,
   ...(application.blockedBy ? {blockedBy: application.blockedBy} : {})};
 }

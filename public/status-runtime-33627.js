@@ -63,7 +63,10 @@ function heroStart(h,{extra=false}={}){
 }
 function heroEnd(h){
  const gg=G(),state=ledger(),b=R.body(gg,h);if(!state?.started?.[h]||state.ended[h]||!b||online())return null;
- state.ended[h]=true;const out=R.heroEnd(gg,h,{token:state.tokens[h],onDefeat:()=>handleHeroZero(h)});logEvents(heroDisplayName(h),out);if(!out.alive)b.actions=0;return out;
+ state.ended[h]=true;
+ const out=R.heroEnd(gg,h,{token:state.tokens[h],onDefeat:()=>handleHeroZero(h)});
+ window.ascWhetstone1061?.expire(gg,h);
+ logEvents(heroDisplayName(h),out);if(!out.alive)b.actions=0;return out;
 }
 function syncSolo(){
  const gg=G();if(syncing||online()||!gg||gg.phase!=='Hero Phase'||gg.campaign?.downtime)return;

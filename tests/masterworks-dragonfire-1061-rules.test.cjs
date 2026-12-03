@@ -185,3 +185,30 @@ test('another authenticated activation in the same round admits a fresh paid Att
  assert.match(activate(game, first).error, /another Hero turn or Quest attempt/);
  assert.equal(activate(game, attack(game, other, {id: 'extra-turn-attack'})).applied, true);
 });
+
+
+test('a fresh activation cannot recycle an earlier Attack or payment identity after restore', () => {
+ const {game, primary} = fixture({conditions: ['Wet']});
+ const first = attack(game, primary);
+ assert.deepEqual(activate(game, first), {triggered: true, applied: false, enemyId: 'enemy-a', blockedBy: 'Wet'});
+ const restored = clone(game);
+ status.heroEnd(restored, 'Aldric', {token: first.turnToken});
+ startTurn(restored, 'Aldric', 8);
+ const target = restored.tiles['0,0'].enemies[1];
+ const fresh = attack(restored, target, {id: 'fresh-attack'});
+ const before = clone(restored);
+ for (const reused of [{...fresh, payment: {...fresh.payment, id: first.payment.id}}, {...fresh, id: first.id}]) {
+  assert.match(activate(restored, reused).error, /already used/);
+  assert.deepEqual(restored, before);
+ }
+ const missing = clone(restored);
+ delete missing[dragonfire.field].paymentReceipts;
+ const missingBefore = clone(missing);
+ assert.match(activate(missing, fresh).error, /payment receipts are unavailable/);
+ assert.deepEqual(missing, missingBefore);
+ assert.equal(activate(restored, fresh).applied, true);
+ assert.deepEqual(restored[dragonfire.field].paymentReceipts, [
+  {attackId: first.id, paymentId: first.payment.id},
+  {attackId: fresh.id, paymentId: fresh.payment.id}
+ ]);
+});

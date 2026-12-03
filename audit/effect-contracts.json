@@ -1407,6 +1407,71 @@
           ]
         }
       ]
+    },
+    {
+      "id": "LT028",
+      "sheet": "Loot Deck",
+      "rules": "Choose your equipped Weapon. It gains +1 Weapon for your next Attack this turn; discard.",
+      "clauses": [
+        {
+          "text": "Choose the equipped Weapon. Refuse an unarmed Hero or a stale choice without spending. Discard one Whetstone on acceptance. First Visit uses the same effect and keeps an unused Action waiver.",
+          "browser": [
+            "whetstone-1061.spec.cjs :: LT028 solo Whetstone spends and discards one item for exactly the next weapon attack",
+            "whetstone-1061.spec.cjs :: LT028 solo Whetstone refuses an unarmed Hero and expires at turn end"
+          ],
+          "native": [
+            "Whetstone requires its exact equipped Weapon and discards one accepted use",
+            "First Visit Whetstone shares the exact Weapon bonus and preserves the Action waiver"
+          ]
+        },
+        {
+          "text": "Give that Weapon +1 for one qualifying Attack. Preserve the bonus through a room rejoin of the same turn. Expire it when that turn ends, including before an extra turn in the same round.",
+          "browser": [
+            "whetstone-1061.spec.cjs :: LT028 solo Whetstone spends and discards one item for exactly the next weapon attack",
+            "whetstone-1061.spec.cjs :: LT028 solo Whetstone refuses an unarmed Hero and expires at turn end",
+            "whetstone-1061.spec.cjs :: LT028 room Whetstone survives rejoin and adds one damage to one canonical weapon attack"
+          ],
+          "native": [
+            "Whetstone stays with its physical Weapon and expires before a new same-round turn",
+            "Whetstone survives a paused room turn and ignores forged snapshot grants",
+            "Whetstone object attack preview preserves its bonus until the committed weapon attack"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "LT031",
+      "sheet": "Loot Deck",
+      "rules": "Raw metal used by Blacksmithing. Combine with Coal or Refined Iron in basic metal recipes.",
+      "clauses": [
+        {
+          "text": "Use Iron Ore as a Blacksmithing input according to the nine exact Forge recipe rows. Two rows combine it with Coal. The named recipe rows control the actual inputs and results. Their printed Craft Time spends no combat Actions during ordinary Downtime.",
+          "browser": [
+            "iron-ore-crafting-1061.spec.cjs :: LT031 Iron Ore is consumed by the printed Iron Shortsword and Caltrops recipes in solo Downtime",
+            "iron-ore-crafting-1061.spec.cjs :: LT031 Iron Ore crafting settles once and persists across room rejoin"
+          ],
+          "native": [
+            "LT031 all nine Forge recipes spend the printed inputs and Gold without spending combat Actions"
+          ]
+        },
+        {
+          "text": "At an eligible Forge, discard the exact recipe inputs, pay the quoted Gold, and grant one printed result together. Refusal and a failed save preserve all resources. A room retry and rejoin preserve the one committed craft.",
+          "browser": [
+            "iron-ore-crafting-1061.spec.cjs :: LT031 Iron Ore is consumed by the printed Iron Shortsword and Caltrops recipes in solo Downtime",
+            "iron-ore-crafting-1061.spec.cjs :: LT031 Iron Ore crafting settles once and persists across room rejoin"
+          ],
+          "native": [
+            "LT031 refuses unavailable Forge, materials or Gold without spending",
+            "LT031 room Forge craft rolls back a failed save and accepts one retried receipt"
+          ]
+        },
+        {
+          "text": "High Forge applies its local 5 Gold crafting discount. Its separate First Smelt service exchanges one Iron Ore and one Coal for one available Refined Iron from merchant stock.",
+          "native": [
+            "LT031 High Forge honors its recipe discount and separate First Smelt exchange"
+          ]
+        }
+      ]
     }
   ]
 }

@@ -44,6 +44,17 @@ function placeEntryLoot(h,itemKey,itemId){
  const op=itemId==='LT021'?'PLACE_CALTROPS_1061':'PLACE_HUNTING_TRAP_1061';
  return command(op,{itemKey},h).then(result=>{if(!result?.error){renderInventory();renderAdventureLog()}return result});
 }
+async function useWhetstone(h,itemKey){
+ if(!canAct(h))return fail('Start your own living Hero’s turn before using Whetstone.');
+ if(busy()||requests.size||window.ascFirstVisit1061?.blocking(G(),h)||window.ascPartyResourceExtras1058?.pending(G()))
+  return fail('Resolve the current effect before using Whetstone.');
+ const quote=window.ascWhetstone1061?.options(G(),h,itemKey);
+ if(!quote||quote.error)return fail(quote?.error||'Whetstone is unavailable.');
+ if(!confirm(`Use Whetstone on ${quote.weaponName}?`))return {cancelled:true};
+ const result=await command('USE_WHETSTONE_1061',{itemKey,weaponId:quote.weaponId},h);
+ if(!result?.error){renderInventory();renderAdventureLog()}
+ return result;
+}
 function canAct(h){
  if(boundRoom()&&!roomReady())return false;
  const gg=G();if(!gg||!partyHeroes().includes(h)||heroDefeated(h)||gg.phase!=='Hero Phase'||!mpCanControl(h))return false;
@@ -125,7 +136,7 @@ async function command(op,args={},h=controlledHero()){
   window.ascPartyResourceEntry1058?.(h,{x,y},{x:tx,y:ty});
  }
  if(result.search){const p=heroPos(h),ok=await startFreeLocationSearch(h,p.x,p.y,{source:'Lockpick Set',consumeSearch:true});if(ok===false)return fail('The Search could not start.');}
- if(!['SMOKE_BOMB_1061','RECOVERY_CONSUMABLE','USE_LIGHTING_LOOT_1061','PLACE_CALTROPS_1061','PLACE_HUNTING_TRAP_1061'].includes(op))log(`${heroDisplayName(h)}: ${op==='HEALING_POTION_1082'?result.message:op==='REST'?`Rest — recovered ${result.heal} Health${result.rations?' using Traveler’s Rations':''}`:op.toLowerCase().replaceAll('_',' ')}.`);render();mpScheduleState();return result;
+ if(!['SMOKE_BOMB_1061','RECOVERY_CONSUMABLE','USE_LIGHTING_LOOT_1061','PLACE_CALTROPS_1061','PLACE_HUNTING_TRAP_1061','USE_WHETSTONE_1061'].includes(op))log(`${heroDisplayName(h)}: ${op==='HEALING_POTION_1082'?result.message:op==='REST'?`Rest — recovered ${result.heal} Health${result.rations?' using Traveler’s Rations':''}`:op.toLowerCase().replaceAll('_',' ')}.`);render();mpScheduleState();return result;
 }
 function localExtra(h,source){
  if(!canAct(h)||pLoc||pSearch||pEnc)return fail('Only the current living Hero without a pending prompt can start an extra turn.');const extra=g.extraTurns33621??={used:{},active:{}};
@@ -138,7 +149,18 @@ function localExtra(h,source){
 }
 function localPendingExtra(h){if(S(h).pendingNight){delete S(h).pendingNight;localExtra(h,'EQ044')}}
 function attackMods(h,c,q){
- const s=S(h),enc=R.encounter(g),mods={bonus:0,post:0};s.lastAttackData={weaponAttack:true,traits:String(c?.traits||'')};g.pendingWeaponAttack33621={enemyId:q.en?.roomEnemyId3301,traits:String(c?.traits||'')};
+ const s=S(h),enc=R.encounter(g),mods={bonus:0,post:0},enemyId=q.en?.roomEnemyId3301,traits=String(c?.traits||'');
+ const priorWhetstone=g.pendingWeaponAttack33621?.whetstone1061;
+ s.lastAttackData={weaponAttack:true,traits};
+ g.pendingWeaponAttack33621={enemyId,traits,...(priorWhetstone?{whetstone1061:priorWhetstone}:{})};
+ const weaponId=g.equipped?.[h]?.Weapon;
+ if(q.en?.hp>0&&weaponId&&window.ascWhetstone1061?.bonus(g,h,{weaponId,consume:true})){
+  mods.bonus++;
+  mods.whetstoneWeaponId=weaponId;
+  window.ascEnemyRuntime1074?.noteWhetstone(h,q.en,weaponId);
+  if(remote()&&enemyId)g.pendingWeaponAttack33621.whetstone1061={hero:h,weaponId,enemyId};
+  log('Whetstone: '+heroDisplayName(h)+' gains +1 Weapon for this Attack.');
+ }
  const statusRules=globalThis.ascStatusRules33627;if(statusRules){const p=heroPos(h),token=statusRules.body(g,h)?.statusActivation33627?.start||R.turn(g,h),effects=statusRules.attackEffects(statusRules.body(g,h),{round:g.round,token,alliedHere:partyHeroes().some(w=>w!==h&&!heroDefeated(w)&&heroPos(w).x===p.x&&heroPos(w).y===p.y),targetTraits:[q.en.traits,q.en.enemyType,q.en.type,q.en.name].flat().join(' ')});mods.bonus+=effects.bonus;mods.post+=effects.post}
  if(heroHasCondition(h,'Staggered')){mods.bonus--;removeHeroCondition(h,'Staggered')}
  if(eq(h,'EQ013')&&R.nearFeature(g,q.t))mods.post++;
@@ -235,7 +257,7 @@ function install(){
  window.commandBoneServant1059=commandBone1059;
  window.restHero33621=h=>command('REST',{},h||controlledHero());window.rapidFire33621=rapidFire;window.extraTurn33621=(h=controlledHero())=>remote()?command('EXTRA_TURN',{},h):localExtra(h,'LT150');
  window.craftingMaterialPlan33621=craftPlan;window.consumeCraftingCrystal33621=h=>R.consume(g,h,'LT159');window.heroMayMoveFree33621=freeMoveAllowed;
- window.ascMechanics33621={commandPending:()=>requests.size>0,command,useLightingLoot,placeEntryLoot,attackMods,afterAttack,freeMoveAllowed,localPendingExtra,truePaths,refreshWorldheart,craftPlan,rapidFire,render:renderControls,rules:R};
+ window.ascMechanics33621={commandPending:()=>requests.size>0,command,useLightingLoot,placeEntryLoot,useWhetstone,attackMods,afterAttack,freeMoveAllowed,localPendingExtra,truePaths,refreshWorldheart,craftPlan,rapidFire,render:renderControls,rules:R};
  const search0=window.search;window.search=function(){if(R.restriction(R.tile(g,controlledHero())))return fail('Unlock this Location or use a Lockpick Set before Searching.');return search0.apply(this,arguments)};
  const use=window.useConsumable;
  window.useConsumable=function(h,key){
@@ -244,6 +266,7 @@ function install(){
   if(['LT007','LT010','LT029'].includes(row?.id))return useRecoveryConsumable(h,key);
   if(['LT023','LT024'].includes(row?.id))return useLightingLoot(h,key);
   if(['LT021','LT022'].includes(row?.id))return placeEntryLoot(h,key,row.id);
+  if(row?.id==='LT028')return useWhetstone(h,key);
   if(['LT017','LT018'].includes(row?.id))return useDamageConsumable1089(h,key,row.id);
   if(boundRoom()&&window.ascRoomTurn33618?.state()?.damageConsumables1089===true&&['LT016','LT019','LT020'].includes(row?.id))return useDamageConsumable1089(h,key,row.id);
   if(row?.id==='LT015')return command('SMOKE_BOMB_1061',{itemKey:key},h).then(result=>{if(!result?.error)renderInventory();return result});
