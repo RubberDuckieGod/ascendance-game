@@ -1438,6 +1438,40 @@
           ]
         }
       ]
+    },
+    {
+      "id": "LT031",
+      "sheet": "Loot Deck",
+      "rules": "Raw metal used by Blacksmithing. Combine with Coal or Refined Iron in basic metal recipes.",
+      "clauses": [
+        {
+          "text": "Use Iron Ore as a Blacksmithing input according to the nine exact Forge recipe rows. Two rows combine it with Coal. The named recipe rows control the actual inputs and results. Their printed Craft Time spends no combat Actions during ordinary Downtime.",
+          "browser": [
+            "iron-ore-crafting-1061.spec.cjs :: LT031 Iron Ore is consumed by the printed Iron Shortsword and Caltrops recipes in solo Downtime",
+            "iron-ore-crafting-1061.spec.cjs :: LT031 Iron Ore crafting settles once and persists across room rejoin"
+          ],
+          "native": [
+            "LT031 all nine Forge recipes spend the printed inputs and Gold without spending combat Actions"
+          ]
+        },
+        {
+          "text": "At an eligible Forge, discard the exact recipe inputs, pay the quoted Gold, and grant one printed result together. Refusal and a failed save preserve all resources. A room retry and rejoin preserve the one committed craft.",
+          "browser": [
+            "iron-ore-crafting-1061.spec.cjs :: LT031 Iron Ore is consumed by the printed Iron Shortsword and Caltrops recipes in solo Downtime",
+            "iron-ore-crafting-1061.spec.cjs :: LT031 Iron Ore crafting settles once and persists across room rejoin"
+          ],
+          "native": [
+            "LT031 refuses unavailable Forge, materials or Gold without spending",
+            "LT031 room Forge craft rolls back a failed save and accepts one retried receipt"
+          ]
+        },
+        {
+          "text": "High Forge applies its local 5 Gold crafting discount. Its separate First Smelt service exchanges one Iron Ore and one Coal for one available Refined Iron from merchant stock.",
+          "native": [
+            "LT031 High Forge honors its recipe discount and separate First Smelt exchange"
+          ]
+        }
+      ]
     }
   ]
 }

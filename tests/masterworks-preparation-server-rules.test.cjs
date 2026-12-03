@@ -41,6 +41,52 @@ function fixture() {
  };
 }
 
+test('LT031 room Forge craft rolls back a failed save and accepts one retried receipt', {timeout: 20000}, async () => {
+ const dir=await fs.mkdtemp(path.join(os.tmpdir(),'asc-iron-ore-room-'));
+ let host;
+ const players=[];
+ try{
+  const port=await reservePort(),game=fixture(),file=path.join(dir,`${room}.json`);
+  Object.assign(game.tiles['0,0'],{id:'L000',name:'Stonebrook',revealed:true});
+  game.inventory={Aldric:[item('LT031',2),item('LT034',1)],Lyra:[item('LT049',1)]};
+  game.lootDeck=['LT039'];game.lootDiscard=['LT015'];
+  assert.equal(legacy.act(game,'Aldric','Craft').error,undefined);
+  await fs.writeFile(file,JSON.stringify({state:{game,adventureStarted32723:true}}));
+  host=await startHost(dir,port);
+  const aldric=await connect(port,'Aldric'),lyra=await connect(port,'Lyra');
+  players.push(aldric,lyra);
+  const initial=await lyra.state();
+  const command={id:'craft-iron-once',op:'CRAFT_RECIPE',type:'CraftRecipe',token:legacy.token(initial.data.game),recipeId:'CR001'};
+  assert.match((await lyra.command({...command,hero:'Aldric'})).data.reason,/own connected Hero/);
+  await fs.mkdir(file+'.tmp');
+  assert.match((await aldric.command(command)).data.reason,/could not be saved/);
+  const afterFailure=await lyra.state();
+  assert.equal(afterFailure.revision,initial.revision);
+  for(const field of ['inventory','gold','lootDeck','lootDiscard','downtimeAuthority33622'])
+   assert.deepEqual(afterFailure.data.game[field],initial.data.game[field],field);
+  await fs.rmdir(file+'.tmp');
+  const accepted=await aldric.command(command);
+  assert.equal(accepted.type,'DOWNTIME_COMMAND_ACK',accepted.data.reason);
+  assert.equal(accepted.data.result.resultName,'Iron Shortsword');
+  assert.equal(accepted.data.result.goldSpent,10);
+  assert.equal((await aldric.command(command)).data.duplicate,true);
+  const snapshot=await lyra.state(),saved=JSON.parse(await fs.readFile(file,'utf8')).state;
+  assert.equal(snapshot.revision,accepted.revision);
+  for(const state of [snapshot.data,saved]){
+   assert.equal(state.game.gold,initial.data.game.gold-10);
+   assert.equal(state.game.actions,initial.data.game.actions);
+   assert.deepEqual(state.game.lootDiscard,['LT015','LT031','LT031','LT034']);
+   assert.deepEqual(state.game.inventory.Aldric,[{key:'equipment:EQ002',kind:'equipment',id:'EQ002',qty:1}]);
+   assert.deepEqual(state.game.inventory.Lyra,[item('LT049',1)]);
+   assert.equal(state.game.downtimeAuthority33622.commands[command.id].result.recipeId,'CR001');
+  }
+ }finally{
+  for(const player of players)player.socket.terminate();
+  await stopHost(host);
+  await fs.rm(dir,{recursive:true,force:true});
+ }
+});
+
 async function reservePort() {
  const listener = net.createServer();
  listener.listen(0, '127.0.0.1');

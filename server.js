@@ -2490,8 +2490,8 @@ wss.on('connection',ws=>{
    if(ensureTurnAuthority3300(r)?.resolving){reject('Wait for room phase resolution before choosing a Downtime Activity.');return}
    const expectedToken=typed?masterworksPreparation1061.token(g):downtime33622.token(g);
    if(token!==expectedToken){reject('This Downtime has changed. Choose an Activity from the current Downtime.');return}
-   // Stage preparation and the restored profession activities before saving their result and receipt.
-   const staged=typed||(modern&&op==='ACTIVITY'&&['Gather','Research'].includes(type));
+   // Commit crafting inputs, output, and its replay receipt only after the save succeeds.
+   const staged=typed||op==='CRAFT_RECIPE'||(modern&&op==='ACTIVITY'&&['Gather','Research'].includes(type));
    ensureResourceStore3310(r);
    const next=staged?clone3301(r.latestState):r.latestState,game=next.game;
    const options={random:()=>crypto.randomInt(0,0x100000000)/0x100000000,now:()=>new Date().toISOString()};
