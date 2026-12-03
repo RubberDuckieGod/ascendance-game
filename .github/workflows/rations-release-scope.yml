@@ -27,7 +27,8 @@ jobs:
       - run: node --test tests/mechanics-foundations.test.cjs
       - run: npx playwright install --with-deps chromium
       - name: Native solo and room Rations and Rest
-        run: npx playwright test tests/audit/unsupported.spec.cjs tests/audit/unsupported-multiplayer.spec.cjs tests/audit/full-consumable-effects-1061.spec.cjs tests/audit/native-mechanics.spec.cjs --grep 'LT012|Standard Rest without Rations|LT150: the extra turn resets|actual game clients: Rest synchronizes'
+        run: >-
+          npx playwright test tests/audit/unsupported.spec.cjs tests/audit/unsupported-multiplayer.spec.cjs tests/audit/full-consumable-effects-1061.spec.cjs tests/audit/native-mechanics.spec.cjs --grep 'LT012|Standard Rest without Rations|LT150: the extra turn resets|actual game clients: Rest synchronizes'
       - uses: actions/upload-artifact@v4
         if: always()
         with:
