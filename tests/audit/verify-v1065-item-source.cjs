@@ -60,3 +60,290 @@ for (const mutate of [
   assert.throws(() => verify(old, invalid));
 }
 console.log('Source-only comparison: 657 normalized item rows; six changed Equipment IDs; five rejection checks passed. No gameplay effect certified.');
+
+// Additional source-only comparison: preserve printed workbook rows independently
+// of governing Bible corrections and existing explicit overrides. In particular,
+// workbook SE011 and SE102 still contain older concealment rules; Bible pp. 30–31
+// explicitly governs their current behavior. SE003 conflicts with the old user
+// override; keep that conflict visible and do not change active rules here.
+// Row indices refer exclusively to the pinned legacy blob, not arbitrary input.
+const statusDelta = [
+  [
+    3,
+    [
+      "SE004",
+      "Stunned",
+      "Harmful",
+      "Control",
+      "You cannot perform Actions or Reactions. If applied during your activation, immediately end that activation. At your next scheduled activation, resolve mandatory start/end effects but skip the normal card draw, Action gain, movement, Attacks and activated abilities. That skipped activation still reaches its end for duration tracking.",
+      "Until the end of your next scheduled activation after application, unless the source explicitly gives another duration.",
+      "Remove at the end of that next scheduled activation, even though its active steps were skipped, or when an effect removes Stunned.",
+      "No",
+      "Control; Condition",
+      "Playtest"
+    ]
+  ],
+  [
+    102,
+    [
+      "SE103",
+      "Invisible",
+      "Beneficial",
+      "Targeting",
+      "Enemy Behavior Profiles ignore you when choosing a target unless you are their only legal target or an effect explicitly allows them to target Invisible units. Invisible is distinct from Hidden and Stealth.",
+      "Until immediately after you perform an Attack, its source expires, or another effect removes it.",
+      "Remove immediately after you perform an Attack unless the granting effect explicitly says otherwise.",
+      "No",
+      "Stealth; Targeting",
+      "Playtest v10.55"
+    ]
+  ]
+];
+const keywordDelta = [
+  [
+    3,
+    [
+      "General Rule",
+      "Duration",
+      "An immediate effect resolves once. A Status with no duration printed by its source uses the Duration and Removal rules in Status Effects. A continuous non-Status effect lasts only for its printed duration or while its source applies.",
+      "Playtest"
+    ]
+  ],
+  [
+    8,
+    [
+      "Core Action",
+      "Reaction",
+      "A Reaction requires its stated trigger and normally costs 1 Action from the Hero's normal Action pool, plus any additional printed costs, unless explicitly free or given a different cost. Retained Actions may pay for valid Reactions through End Phase resolution. There is no separate Reaction resource or universal one-Reaction-per-Round limit; printed limits and the same-named-Reaction restriction for one triggering event still apply.",
+      "Playtest v10.56"
+    ]
+  ],
+  [
+    14,
+    [
+      "Condition",
+      "Bleeding",
+      "SE003 Bleeding — suffer 1 damage each time you perform an Attack. It remains until removed by Rest, an appropriate cure or another effect.",
+      "Playtest"
+    ]
+  ],
+  [
+    15,
+    [
+      "Condition",
+      "Burning",
+      "SE002 Burning — suffer 1 damage at the end of your activation. It remains until an appropriate extinguishing or removal effect ends it; it does not stack.",
+      "Playtest"
+    ]
+  ],
+  [
+    16,
+    [
+      "Condition",
+      "Poisoned",
+      "SE001 Poisoned — suffer 1 damage at the start of your activation. It remains until an Antidote, Purifying Herbs or another effect removes it; it does not stack and does not itself prohibit Health recovery.",
+      "Playtest"
+    ]
+  ],
+  [
+    18,
+    [
+      "Condition",
+      "Stunned",
+      "SE004 Stunned — you cannot perform Actions or Reactions. If applied during your activation, end it immediately. Your next scheduled activation resolves required start/end effects but skips normal draw, Action gain, movement, Attacks and activated abilities; remove Stunned at its end. An explicitly printed source duration overrides the default duration.",
+      "Playtest"
+    ]
+  ],
+  [
+    23,
+    [
+      "Hero Mechanic",
+      "Faith (Cleric)",
+      "Faith is thematic terminology, not a tracked resource. Sister Elara uses the normal Action and Hero-card systems, with Consecrated, Inspired and other effects exactly as printed on her current cards.",
+      "Needs Reconciliation"
+    ]
+  ],
+  [
+    42,
+    [
+      "Combat",
+      "Basic Attack",
+      "A Hero Basic Attack automatically hits: Hero Attack + equipped Weapon Bonus + applicable modifiers, then subtract target Armor using System 004. Do not roll 1d6 for a Hero Attack. An Enemy Basic Attack uses its printed Attack Dice and normal Enemy combat rules.",
+      "Draft"
+    ]
+  ],
+  [
+    46,
+    [
+      "Core Action",
+      "Explore",
+      "Standard Action costing 1 Action: from the current revealed Location choose an unused Open Connection, find and legally place a Location from the Quest Location Stack or an eligible unlocked Gated Location, and resolve Reveal effects. The Hero remains at the origin. Cannot normally Explore while Engaged. Use directional origin compatibility and temporary skipped-tile rules; if no legal placement exists through that edge, spend no Action. Explore does not draw a Search card.",
+      "Playtest v10.56"
+    ]
+  ],
+  [
+    47,
+    [
+      "Search",
+      "Search Deck",
+      "The deck of discoveries, opportunities, hazards, Encounters, NPCs, story effects and rewards used when a Search effect or another rule instructs a Search card draw. Apply the current Location eligibility, temporary skip, resolution, discard or Keep, and reshuffle rules. Explore instead uses the Quest Location Stack.",
+      "Playtest v10.56"
+    ]
+  ],
+  [
+    48,
+    [
+      "Search",
+      "Valid Search Card",
+      "A Search card is valid when its exact printed eligibility matches an applicable Terrain, Trait, Keyword, Location Type, Point of Interest, Resource Node or other stated condition of the current Location. Any is valid at any searchable Location; Any Outdoor requires the Outdoor Trait. Temporarily set invalid cards aside, find and resolve a valid card, then return skipped cards and shuffle. Invalid cards do not resolve or become permanently discarded for failing eligibility.",
+      "Playtest v10.56"
+    ]
+  ],
+  [
+    49,
+    [
+      "Exploration",
+      "Free Explore",
+      "An explicit free Explore or Explore without spending an Action places a Location through the normal Explore procedure at 0 Action cost. An instruction merely to Explore does not waive its normal 1-Action cost. All unwaived placement, gate, connection and Hero restrictions remain. This does not Move the Hero or perform a Search.",
+      "Playtest v10.56"
+    ]
+  ],
+  [
+    63,
+    [
+      "Condition",
+      "Exposed",
+      "SE101 Exposed — the next Attack against the affected unit gains +1 Attack; remove Exposed after that Attack resolves, or when another effect removes it.",
+      "Playtest"
+    ]
+  ],
+  [
+    65,
+    [
+      "Standard Action",
+      "Rest",
+      "Spend 2 Actions to recover 3 Health, up to maximum Health and subject to normal recovery modifiers. Cannot normally Rest while Engaged. Apply explicit Rest Status and card effects. An explicitly free Rest or Prepared waives the normal Action cost; other requirements remain. Separate Downtime and village recovery services use their own instructions. Rest does not remove a Wound Token; recovery uses its reduced maximum-Health cap.",
+      "Playtest v10.57"
+    ]
+  ],
+  [
+    66,
+    [
+      "Quest Marker",
+      "Wound Token",
+      "Quest marker; maximum 1 per Hero. Reduce maximum Health by 1 after other current modifiers, minimum 1; clamp current Health only if above that cap. This is neither damage nor recovery and cannot Revive a Hero. Rest and ordinary healing do not remove it. Condition-only prevention and cleansing do not apply. Recovery uses the reduced maximum. Remove at the committed Quest result or other Quest end, or through explicit Wound Token removal. Restoring maximum Health alone grants no Health. WE003 applies once at the first affected Q010 setup; loading and otherwise permitted retries do not reapply the consumed penalty. See System Rules: Wound Token.",
+      "Playtest v10.57"
+    ]
+  ],
+  [
+    67,
+    [
+      "Resource",
+      "Lore",
+      "Shared persistent party knowledge resource; cap 12; start 0; gain and spend with Lore cards under System 031. Never substitute for Evidence or Quest Items.",
+      "Playtest v10.58"
+    ]
+  ],
+  [
+    68,
+    [
+      "Resource",
+      "Evidence",
+      "Shared Quest-bound clue/proof resource; clears at Quest end unless explicitly retained. No generic spend ability. Distinct from persistent Quest Items such as LT161.",
+      "Playtest v10.58"
+    ]
+  ],
+  [
+    69,
+    [
+      "Resource",
+      "Supply (Party)",
+      "Shared persistent party provisions; cap 9; start 0. Setup use limited to 2 Supply total and the listed effects under System 033.",
+      "Playtest v10.58"
+    ]
+  ],
+  [
+    70,
+    [
+      "Quest Objective",
+      "Supply Token (Quest)",
+      "Wagon cargo, crate supplies and objective Supply Tokens are Quest components, not Party Supply unless an effect expressly grants Party Supply.",
+      "Playtest v10.58"
+    ]
+  ],
+  [
+    71,
+    [
+      "Quest Objective",
+      "Trail / Lead marker",
+      "An investigation marker on a Quest/Location; it counts as Evidence only if its printed Quest says so.",
+      "Playtest v10.58"
+    ]
+  ],
+  [
+    72,
+    [
+      "Quest Objective",
+      "Follower Token",
+      "Noncombat unit/objective (Witness, Survivor, Prisoner, Crew, etc.) with movement, harm and removal governed by the creating Quest.",
+      "Playtest v10.58"
+    ]
+  ],
+  [
+    73,
+    [
+      "Quest Objective",
+      "Suspect Token",
+      "Face-down investigation marker revealed to Cult or Innocent only at the Quest's reveal step. Use separate hidden token pairing if double-sided printing unavailable.",
+      "Playtest v10.58"
+    ]
+  ],
+  [
+    74,
+    [
+      "Quest Objective",
+      "Track Marker",
+      "A counter on a named Quest Track (Suspicion, Murder, Collapse, etc.). Initialization and thresholds always follow the creating Quest or World Event.",
+      "Playtest v10.58"
+    ]
+  ],
+  [
+    75,
+    [
+      "Resource",
+      "Lore / Evidence choice",
+      "A combined Lore/Evidence award grants one resource, never both: choose Evidence for a currently active Quest Evidence objective; otherwise Lore. Does not create a persistent Quest Item.",
+      "Playtest v10.58"
+    ]
+  ]
+];
+function verifyAdditional(name, columns, beforeCount, afterCount, delta, expectedHash, keyWidth) {
+  const rows = old.sheets[name].map(r => columns.map(c => norm(r[c])));
+  assert.equal(rows.length, beforeCount);
+  assert.deepEqual(Object.keys(old.sheets[name][0]), columns);
+  const changed = new Set();
+  for (const [index, value] of delta) {
+    assert.ok(Number.isInteger(index) && index >= 0 && index <= rows.length);
+    assert.ok(!changed.has(index), 'duplicate source row change');
+    changed.add(index);
+    assert.equal(value.length, columns.length);
+    assert.notDeepEqual(rows[index], value, 'no-op source row change');
+    rows[index] = value;
+  }
+  assert.equal(rows.length, afterCount);
+  assert.equal(new Set(rows.map(r => JSON.stringify(r.slice(0,keyWidth)))).size, afterCount);
+  assert.equal(crypto.createHash('sha256').update(JSON.stringify(rows),'utf8').digest('hex'), expectedHash);
+}
+const statusCols = ['Status ID','Name','Type','Category','Effect','Duration','Removal','Stacks','Keywords','Status'];
+const keywordCols = ['Category','Keyword / Rule','Definition','Status'];
+const runStatus = d => verifyAdditional('Status Effects',statusCols,102,103,d,'f46dda550b39bbe16839d909fce2f3076f6f1dc051b29dd485b2572fc9d52a30',1);
+const runKeywords = d => verifyAdditional('Keywords',keywordCols,65,76,d,'aec69b2cb4accb9f4e16c7f6be372f8996bddcd34ad7ddfa5a2f3b03169cfb96',2);
+for (const [run, delta] of [[runStatus,statusDelta],[runKeywords,keywordDelta]]) {
+  run(delta);
+  assert.throws(() => run(delta.slice(0,-1)));
+  assert.throws(() => run([...delta,delta[0]]));
+  const corrupted = structuredClone(delta);
+  corrupted[0][1][2] = 'incorrect';
+  assert.throws(() => run(corrupted));
+}
+console.log('Source-only: 103 Status and 76 Keyword rows reconstructed; 6 additional rejection checks passed. Bible precedence and effect certification remain separate.');
