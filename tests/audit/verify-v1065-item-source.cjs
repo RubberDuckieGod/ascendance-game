@@ -600,7 +600,7 @@ function heroSourceDelta(abilities, command) {
   const changes = [];
   old.sheets.Heroes.forEach((entry,index)=>{
     const id = entry['Card ID'];
-    const match = /^H(010|014)-L(\\d+)$/.exec(id);
+    const match = /^H(010|014)-L([0-9]+)$/.exec(id);
     if (!match) return;
     const level = Number(match[2]);
     assert.ok(level>=1 && level<=16 && !seen.has(id));
