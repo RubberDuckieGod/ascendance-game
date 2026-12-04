@@ -928,3 +928,68 @@ console.log('Source-only: L001–L012 reconstructed against independent workbook
 // Independently extracted full v10.65 Location projection SHA-256 for eventual complete reconstruction:
 // 3ec43b7e1af577effd39a0a66bcbecdfd5314e28d16c232c6de0f8851ffd7c6f
 // Not asserted as complete until every remaining row has its source delta.
+
+
+const stonebrookMidLocationDelta = [
+  [
+    "L013",
+    "Narrow Crossing — only two characters per side may occupy at once. No Escape — figures here cannot voluntarily retreat except through a connected Location.",
+    "Safe Crossing — The revealing Hero may immediately Move 1 Location without spending an Action.",
+    "Encounter — Draw 1 Travel Encounter when the first Hero enters this Location. Resolve it at Encounter Level 2. After the Encounter resolves: Traveler's Offering — choose: draw 1 source-matched Loot card, or gain 25 Gold. Arrival — Pass a Helping Hand: If not Engaged, you may transfer 1 Common non-Quest Consumable from your own Inventory to another unengaged Hero in an adjacent, connected revealed Location reached through one open legal connection. Alternatively, draw 1 Hero card, then discard 1 from your own hand. No Action is required.",
+    "Occupation limit is a special exception specific to this Location."
+  ],
+  [
+    "L016",
+    "Refreshing Waters — end of Hero activation here may recover 1 Health. Roaring Falls — no Opportunity Attacks into/out.",
+    "Refreshing Mist — Each Hero here may recover 1 Health.",
+    "Encounter — Draw 1 Travel Encounter when the first Hero enters this Location. Resolve it at Encounter Level 1. After the Encounter resolves: Hidden Grotto — roll 1d6: 1–2 gain nothing; 3–5 resolve 1 Search card without spending the Location's Search Limit; 6 draw 1 source-matched Loot card and gain 25 Gold. Once clear — Stand in the Spray: One Hero here may remove Burning or Corroded from themselves. If they remove one, they also recover 1 Health, subject to normal recovery restrictions.",
+    "Scenic recovery and Search."
+  ],
+  [
+    "L019",
+    "Organized Defense — Goblins here gain +1 Attack. Call to Arms — the first time combat begins in this Location each Quest, spawn 1 E001 Goblin Raider here from the available Enemy supply. This is an additional reinforcement, not another Travel Encounter draw.",
+    "Battle Plans — The revealing Hero gains +1 Attack against Goblins until the end of the round.",
+    "Encounter — Draw 1 Travel Encounter when the first Hero enters this Location. Resolve it at Encounter Level 4. After the Encounter resolves: War Supplies — after the Location is clear, draw 1 Equipment Card and gain 50 Gold. Arrival — Read the Enemy's Intent: Choose: gain Braced until the end of this Round, or discard 1 Hero card from your own hand to remove Marked from yourself. Braced retains its normal trigger and consumption rules.",
+    "Late-campaign military staging area."
+  ],
+  [
+    "L022",
+    "Nature's Blessing — first Hero ending activation here each round may remove 1 negative Condition from self or ally in Location. Peaceful Sanctuary — enemies cannot be placed here during setup unless Quest directs.",
+    "Sanctuary Discovered — The revealing Hero may remove 1 negative Condition.",
+    "Encounter — Draw 1 Travel Encounter when the first Hero enters this Location. Resolve it at Encounter Level 1. After the Encounter resolves: Ancient Tree — choose: resolve 1 Search card without spending the Location's Search Limit; one Hero here recovers 2 Health; or one Hero here gains Inspired until the end of their next turn. Once clear — A Leaf-Cup Remedy: One Hero here chooses: remove Poisoned from themselves, or recover 1 Health.",
+    "Sanctuary and branching hub."
+  ],
+  [
+    "L023",
+    "Locked Cells — this Location cannot be Searched while a hostile Enemy is here. Rescue the Prisoners — follow the Quest's printed prisoner release, Action costs and escort requirements. If no Quest defines prisoners here, they are freed the first time this Location becomes clear. Once per Quest after the prisoners here have been legally freed, choose one: one Hero here gains Inspired until the end of their next turn; distribute 2 Health recovery among non-Defeated Heroes here; or resolve 1 Search card without spending the Location's Search Limit.",
+    "Cries for Help — The revealing Hero gains +1 Attack until the end of the round.",
+    "Encounter — Draw 1 Travel Encounter when the first Hero enters this Location. Resolve it at Encounter Level 3. After the Encounter resolves: Confiscated Belongings — after the prisoners have been legally freed, choose: draw 1 Equipment Card, or draw 2 source-matched Loot cards. The Quest's prisoner release and escort requirements still apply. Once clear — A Shared Escape Plan: One Hero here may draw 1 Hero card, then discard 1 Hero card from their own hand. This does not free prisoners, open cells or satisfy a Quest objective.",
+    "Rescue/story location."
+  ],
+  [
+    "L024",
+    "Dark Ritual — at the end of each Round while an Enemy Shaman or Spellcaster is here, place 1 Ritual Token here. When the total reaches 3, spawn 1 E001 Goblin Raider here from the available Enemy supply, then remove those 3 Ritual Tokens. Disrupt Ritual — a Hero here may spend 1 Action to remove 1 Ritual Token. Quest-specific Ritual Tokens and objectives follow their own printed rules.",
+    "Unstable Magic — The revealing Hero may remove 1 Ritual Token from this Location, if present.",
+    "Encounter — Draw 1 Travel Encounter when the first Hero enters this Location. Resolve it at Encounter Level 4. After the Encounter resolves: Desecrated Altar — after all Ritual Tokens here have been removed, choose: draw 1 Equipment Card; draw 1 source-matched Loot card; or remove 1 Harmful Condition from any non-Defeated Hero. Searching remains prohibited while Ritual Tokens remain. Arrival — Protective Chalk: You may discard 1 Hero card from your own hand to choose: remove Hexed from yourself, or gain Ward until the end of your next turn or until you leave this Location, whichever comes first. Ritual Tokens and Search restrictions are unchanged.",
+    "Dynamic objective with time pressure."
+  ]
+];
+const stonebrookMidIds = ['L013','L016','L019','L022','L023','L024'];
+function verifyStonebrookMidLocationSource(changes) {
+  assert.deepEqual(changes.map(r=>r[0]),stonebrookMidIds);
+  assert.ok(changes.every(r=>r.length===5 && !expectedLocationPriorityIds.includes(r[0]) && !additionalLocationIds.includes(r[0]) && !stonebrookEarlyIds.includes(r[0])));
+  const projection=changes.map(([id,special,reveal,firstVisit,notes])=>{
+    const row={...locationRows.find(r=>r['Card ID']===id)};
+    assert.equal(row['Card ID'],id);
+    Object.assign(row,{'Special Rules':special,'Reveal Effect':reveal,'First Visit Effect':firstVisit,'Ongoing Effect':special,'Design Notes':notes});
+    return locationColumns.map(c=>norm(row[c]));
+  });
+  assert.equal(locationHash(projection),'05976eb71420fc78b49cb403f75b3acbc2feca5d6df9874a675c0e86adae3a6e');
+}
+verifyStonebrookMidLocationSource(stonebrookMidLocationDelta);
+assert.throws(()=>verifyStonebrookMidLocationSource(stonebrookMidLocationDelta.slice(1)));
+assert.throws(()=>verifyStonebrookMidLocationSource([...stonebrookMidLocationDelta,stonebrookMidLocationDelta[0]]));
+const wrongRitualDelta=structuredClone(stonebrookMidLocationDelta);
+wrongRitualDelta[5][1]=wrongRitualDelta[5][1].replace('reaches 3','reaches 2');
+assert.throws(()=>verifyStonebrookMidLocationSource(wrongRitualDelta));
+console.log('Source-only: six more complete Location rows match workbook fingerprint; 38 of 236 complete rows reconciled, three rejection cases. Not gameplay certification.');
