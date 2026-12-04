@@ -14,6 +14,7 @@ const salvage = require('../public/masterworks-salvage-1061.js');
 const legacy = require('../public/downtime-rules-33622.js');
 const encounterDeck = require('../public/encounter-deck-rules-33624.js');
 const questRewards = require('../public/quest-rewards-rules-33622.js');
+const firstVisit = require('../public/first-visit-rules-v1061.js');
 
 const room = 'MASTERWORKS-PREPARATION';
 const epoch = 4;
@@ -68,6 +69,127 @@ function goldIngotFixture() {
  for (const hero of game.partyHeroes) assert.equal(legacy.act(game, hero, 'Craft').error, undefined);
  return game;
 }
+
+test('CR151 room discovers Forge-Shrine through paid Explore, then refines stocked Blessed Silver in Downtime', {timeout: 20000}, async () => {
+ const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'asc-cr151-sacred-forge-room-'));
+ const players = [];
+ let host;
+ try {
+  const port = await reservePort(), game = fixture(), file = path.join(dir, `${room}.json`);
+  const shrine = {id:'L107',name:'Forge-Shrine',terrain:'Ancient',can:['Ancient','Forge','Cavern'],traits:['Ironspine','Shrine','Forge'],
+   edges:{N:1,E:0,S:1,W:1},enc:true,visited:false,enemies:[]};
+  Object.assign(game.campaign,{currentQuest:'Q030',activeEvent:'WE010',day:2,downtime:false,history:[],
+   questStatus:{Q030:'Available'},professionMastery3280:{Enchanting:4},sacredForgeLegacyChecked1061:true});
+  delete game.campaign.lastQuestOutcome;
+  game.tiles={'0,0':{id:'L105',name:'Chasm Bridge',terrain:'Ancient',can:['Ancient','Cavern','Deep Road'],
+   edges:{N:1,E:1,S:0,W:1},revealed:true,visited:true,enemies:[]}};
+  game.pool=[shrine];game.round=1;game.lyra.x=0;
+  game.inventory.Aldric=[item('LT097',1),item('LT059',1),item('LT068',1)];
+  game.lootDeck=['LT039','LT070','LT015'];game.lootDiscard=[];
+  await fs.writeFile(file,JSON.stringify({state:{game,adventureStarted32723:true}}));
+  host = await startHost(dir,port);
+  const aldric=await connect(port,'Aldric'),lyra=await connect(port,'Lyra');
+  players.push(aldric,lyra);
+  const owner={hero:'Aldric',round:1,questEpoch33626:epoch};
+  const original=await aldric.state(),forged=structuredClone(original.data);
+  forged.game.firstVisitCampaign1063={instance:game.campaign.instanceId32537,sacredForge:true,used:{},deferred:{},returns:{}};
+  forged.game.tiles['9,0']=shrine;
+  const patch=await aldric.wait(aldric.send('GAME_PATCH_3322',{baseRevision:original.revision,questEpoch33626:epoch,state:forged}),
+   packet=>['STATE','GAME_PATCH_REJECTED_3322'].includes(packet.type));
+  assert.equal(patch.type,'STATE',patch.data.reason);
+  assert.equal(firstVisit.sacredForgeDiscovered(patch.data.game),false);
+  assert.equal(patch.data.game.tiles['9,0'],undefined);
+  assert.equal((await aldric.wait(aldric.send('TURN_COMMAND',{...owner,id:'forge-claim',op:'CLAIM_TURN'}),p=>p.type==='TURN_COMMAND_ACK')).data.turn.actions.Aldric,3);
+  const explore=(id,op,args={})=>aldric.wait(aldric.send('EXPLORATION_COMMAND',{...owner,id,op,...args}),
+   p=>p.data?.id===id&&['EXPLORATION_COMMAND_ACK','EXPLORATION_COMMAND_REJECTED'].includes(p.type));
+  const draw=await explore('shrine-draw','EXPLORE_DRAW',{validTileIds:['L107']});
+  assert.equal(draw.type,'EXPLORATION_COMMAND_ACK',draw.data.reason);
+  assert.equal(draw.data.result.pending.tile.id,'L107');
+  assert.equal(draw.data.turn.actions.Aldric,2);
+  const placement={tileId:'L107',x:1,y:0,edges:shrine.edges};
+  const tooFar=await explore('shrine-far','EXPLORE_PLACE',{...placement,x:9});
+  assert.match(tooFar.data.reason,/connected edge/);
+  await fs.mkdir(file+'.tmp');
+  const lostPlacement=await explore('shrine-place','EXPLORE_PLACE',placement);
+  assert.match(lostPlacement.data.reason,/discovery could not be saved/);
+  assert.equal(firstVisit.sacredForgeDiscovered((await aldric.state()).data.game),false);
+  await fs.rmdir(file+'.tmp');
+  const placed=await explore('shrine-place','EXPLORE_PLACE',placement);
+  assert.equal(placed.type,'EXPLORATION_COMMAND_ACK',placed.data.reason);
+  assert.equal(firstVisit.sacredForgeDiscovered(placed.data.state.game),true);
+  const revealed=await lyra.wait(0,p=>p.type==='STATE'&&p.revision===placed.revision);
+  assert.equal(firstVisit.sacredForgeDiscovered(revealed.data.game),true);
+  assert.equal(revealed.data.game.tiles['1,0'].visited,false);
+  assert.deepEqual(revealed.data.game.hero,{x:0,y:0});
+
+  const active=await aldric.state(),c=active.data.game.campaign;
+  const retreat={id:'forge-retreat',baseRevision:active.revision,questEpoch33626:epoch,
+   campaignId:c.instanceId32537,event:c.activeEvent,quest:c.currentQuest,day:c.day};
+  const downtimed=await aldric.wait(aldric.send('QUEST_RETREAT_1061',retreat),p=>p.type.startsWith('QUEST_RETREAT_1061_'));
+  assert.equal(downtimed.type,'QUEST_RETREAT_1061_ACK',downtimed.data.reason);
+  const token=legacy.token((await aldric.state()).data.game);
+  const activity=await aldric.command({id:'select-sacred-craft',token,op:'ACTIVITY',type:'Craft'});
+  assert.equal(activity.type,'DOWNTIME_COMMAND_ACK',activity.data.reason);
+  const craft={id:'refine-blessed-silver',token,op:'CRAFT_RECIPE',type:'CraftRecipe',recipeId:'CR151',craftSite:'L107'};
+  assert.match((await lyra.command({...craft,hero:'Aldric'})).data.reason,/own connected Hero/);
+  assert.match((await aldric.command({...craft,craftSite:'L089'})).data.reason,/crafting site/);
+  const beforeCraft=await aldric.state();
+  await fs.mkdir(file+'.tmp');
+  const failed=await aldric.command(craft);
+  assert.match(failed.data.reason,/could not be saved/);
+  assert.deepEqual((await aldric.state()).data.game,beforeCraft.data.game);
+  await fs.rmdir(file+'.tmp');
+  const crafted=await aldric.command(craft);
+  assert.equal(crafted.type,'DOWNTIME_COMMAND_ACK',crafted.data.reason);
+  assert.equal(crafted.data.result.goldSpent,30);
+  const peer=await lyra.wait(0,p=>p.type==='STATE'&&p.revision===crafted.revision);
+  assert.deepEqual(peer.data.game.inventory.Aldric,[item('LT070',1)]);
+  for(const player of players)player.socket.terminate();
+  await stopHost(host);
+  host=await startHost(dir,port);
+  const rejoined=await connect(port,'Aldric',aldric.token);players.push(rejoined);
+  const replay=await rejoined.command(craft);
+  assert.equal(replay.data.duplicate,true);
+  const after=(await rejoined.state()).data.game;
+  assert.equal(after.gold,beforeCraft.data.game.gold-30);
+  assert.equal(after.actions,beforeCraft.data.game.actions);
+  assert.deepEqual(after.lootDeck,['LT039','LT015']);
+  assert.deepEqual(after.lootDiscard,['LT097','LT059','LT068']);
+  assert.deepEqual(after.inventory.Aldric,[item('LT070',1)]);
+  assert.equal(firstVisit.sacredForgeDiscovered(after),true);
+ } finally {
+  for(const player of players)player.socket.terminate();
+  await stopHost(host);
+  await fs.rm(dir,{recursive:true,force:true});
+ }
+});
+
+for (const [label,shrine,expected] of [
+ ['revealed Forge-Shrine',{id:'L107',revealed:true,enemies:[]},true],
+ ['face-down Forge-Shrine',{id:'L107',faceDown:true,enemies:[]},false],
+ ['Q030 completion alone',null,false],
+]) test(`Sacred Forge trusted old room restore checks ${label}`, {timeout: 12000}, async () => {
+ const dir=await fs.mkdtemp(path.join(os.tmpdir(),'asc-sacred-forge-restore-'));
+ let host,player;
+ try {
+  const game=fixture(),port=await reservePort();
+  const outcome={quest:'Q030',outcome:'Completed',day:1};
+  Object.assign(game.campaign,{currentQuest:'Q030',activeEvent:'WE010',day:2,downtime:true,
+   history:[{...outcome,event:'WE010'}],lastQuestOutcome:outcome,questStatus:{Q030:'Completed'}});
+  if(shrine)game.tiles['1,0']=shrine;
+  const file=path.join(dir,`${room}.json`);
+  await fs.writeFile(file,JSON.stringify({state:{game,adventureStarted32723:true}}));
+  host=await startHost(dir,port);
+  player=await connect(port,'Aldric');
+  const restored=(await player.state()).data.game;
+  assert.equal(restored.campaign.sacredForgeLegacyChecked1061,true);
+  assert.equal(firstVisit.sacredForgeDiscovered(restored),expected);
+ } finally {
+  player?.socket.terminate();
+  await stopHost(host);
+  await fs.rm(dir,{recursive:true,force:true});
+ }
+});
 
 for (const [recipeId, site, result, ingot, ore, price, makeGame] of [
  ['CR148', 'Forge', 'Silver Ingot', 'LT097', 'LT035', 12, silverIngotFixture],
