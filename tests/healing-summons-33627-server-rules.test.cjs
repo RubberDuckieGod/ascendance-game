@@ -1,7 +1,7 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path'),net=require('node:net'),{spawn}=require('node:child_process'),{once}=require('node:events'),WebSocket=require('ws');
 const clone=x=>structuredClone(x);
-function fixture({entry=false,prayer=false,passage=false,wings=false,lostChild=false,en009=0}={}){
+function fixture({entry=false,prayer=false,passage=false,wings=false,lostChild=false,en009=0,rally=false}={}){
  const card=(id,uid)=>({id,uid,name:id==='H003-016'?'Shepherd the Faithful':'Prayer of Restoration',cost:1,category:id==='H003-016'?'Movement':'Support',speed:'Action'});
  const g={round:1,phase:'Hero Phase',activeHero:'Elara',partyHeroes:['Elara','Aldric'],hero:{x:0,y:0},hp:5,actions:0,conditions:[],inspired:false,heroDeck:[{id:'H001-001',uid:'aldric-entry-draw',name:'Audit draw'}],heroHand:[{id:'H001-002',uid:'aldric-initial',name:'Audit initial'}],heroDiscard:[],heroRuntimeStates:{Elara:{hp:5,maxHp:10,actions:3,x:0,y:0,conditions:[],deck:[1,2,3].map(n=>({id:'H003-001',uid:'elara-draw-'+n,name:'Audit draw '+n})),hand:prayer?[card('H003-013','prayer-1'),card('H003-013','prayer-2')]:[card('H003-016','shepherd')],discard:[]}},equipped:{Elara:{Weapon:null,Armor:null,Accessory:['EQ142']},Aldric:{Weapon:'EQ003',Armor:'EQ086',Shield:'EQ078',Accessory:[]}},inventory:{Elara:[],Aldric:[]},partyQuestItems:[],lootDeck:[],lootDiscard:[],equipmentDecks:{Common:['EQ001']},gold:100,reputation:0,xp:{Elara:500,Aldric:0},levels:{Elara:3,Aldric:1},heroKills3259:{Elara:0,Aldric:0},tiles:{'0,0':{id:'L001',name:'Origin',terrain:'Road',traits:['Outdoor'],edges:{E:true},visited:true,revealResolved:true,enc:false,enemies:[],searchLimit:1,searchCount:0},'1,0':{id:'L003',name:'Destination',terrain:'Road',traits:['Outdoor'],edges:{W:true},visited:!entry,revealResolved:true,enc:entry,enemies:[],searchLimit:1,searchCount:0}},pool:[],searchDeck:[],encDeck:[{id:'EN029',name:'Traveling Merchant',type:'Merchant',a:'Buy/sell Common Equipment',b:'Buy/sell Common or Uncommon Equipment',c:'Buy/sell up to Rare Equipment; one Item is free',d:'Buy/sell any non-Unique Equipment; one purchase costs 25 Gold less',reward:'Merchant access'}],encDiscard:[],campaign:{currentQuest:'Q002',activeEvent:'WE001',instanceId32537:'HEALING-SERVER-33627',day:1,downtime:false,questStatus:{Q002:'Available'},history:[],heroFates:{},q002:{resolved:false,wagons:[]}}};
  if(passage){g.partyHeroes.push('Asha');g.heroRuntimeStates.Asha={hp:10,maxHp:10,actions:0,x:0,y:0,conditions:[],deck:[],hand:[],discard:[]};g.equipped.Asha={Accessory:[]};g.inventory.Asha=[];g.levels.Asha=5;g.asc329={totem:{'1,0':1}}}
@@ -9,15 +9,77 @@ function fixture({entry=false,prayer=false,passage=false,wings=false,lostChild=f
  if(wings){g.partyHeroes=['Garruk','Elara'];g.heroRuntimeStates.Garruk={hp:5,maxHp:12,x:1,y:0,actions:0,conditions:[],deck:[{id:'H012-001',uid:'garruk-a',name:'Audit card'},{id:'H012-002',uid:'garruk-b',name:'Audit card'}],hand:[],discard:[]};g.equipped.Garruk={Accessory:[]};g.inventory.Garruk=[];g.levels.Garruk=1;g.xp.Garruk=0;g.heroRuntimeStates.Elara.hand=[{id:'H003-017',uid:'wings',name:'Wings of Mercy',cost:2,category:'Movement',speed:'Action'}];g.equipped.Elara={Accessory:[]};}
  if(en009){g.encDeck=[{id:'EN009',name:'Abandoned Goblin Camp',type:'Discovery',fixedSeverity:en009,a:'Gain 10 Gold',b:'Draw 1 Loot card',c:'Draw 1 Loot and 1 Item',d:'Draw 1 Loot and 1 Equipment; then spawn 1 E011',reward:'As listed'}];}
  if(lostChild){g.encDeck=[{id:'EN019',name:'Lost Child',type:'Story',a:'Return child: +1 Reputation',b:'Search: spend 1 Action next quest to gain +1 Reputation and 10 Gold',c:'1 E020 threatens child; defeat it for +1 Reputation',d:'1 E021 + 1 E020; rescue for +2 Reputation',reward:'Reputation and Gold as listed'}];}
+ if(rally){
+  g.equipped.Elara.Accessory=['EQ109'];g.levels.Elara=1;
+  g.hp=0;g.campaign.heroFates.Aldric={status:'Downed',quest:'Q002',day:1};
+  g.tiles['1,0'].enemies=[{id:'E001',name:'Goblin Scout',hp:6,maxHp:6}];
+  g.encDeck.push({id:'EN009',name:'Abandoned Goblin Camp',type:'Discovery',a:'Gain 10 Gold',b:'Draw 1 Loot card',c:'Draw 1 Loot and 1 Item',d:'Draw 1 Loot and 1 Equipment; then spawn 1 E011'});
+ }
  return g;
 }
 async function port(){return new Promise((resolve,reject)=>{const s=net.createServer();s.on('error',reject);s.listen(0,'127.0.0.1',()=>{const p=s.address().port;s.close(()=>resolve(p))})})}
 async function server(dir,p){const child=spawn(process.execPath,['server.js'],{cwd:path.resolve(__dirname,'..'),env:{...process.env,PORT:String(p),ASCENDANCE_DATA_DIR:dir},stdio:['ignore','pipe','pipe']});let log='';for(const s of[child.stdout,child.stderr])s.on('data',d=>log=(log+d).slice(-9000));for(let n=0;n<150;n++){if(child.exitCode!==null)throw Error(log);try{if((await fetch(`http://127.0.0.1:${p}/health`)).ok)return {child,log:()=>log}}catch(_){}await new Promise(r=>setTimeout(r,40))}child.kill();throw Error(log||'Isolated server did not start')}
-async function stop(host){if(host?.child.exitCode===null){const ended=once(host.child,'exit');host.child.kill('SIGTERM');await ended}}
+async function stop(host){if(host?.child.exitCode===null&&host.child.signalCode===null){const ended=once(host.child,'exit');host.child.kill('SIGTERM');await ended}}
 async function client(p,room,hero){const ws=new WebSocket(`ws://127.0.0.1:${p}/ws`),messages=[];ws.on('message',raw=>messages.push(JSON.parse(String(raw))));await once(ws,'open');return {ws,messages,send(type,data){const at=messages.length;ws.send(JSON.stringify({type,room,from:hero,data}));return at},async wait(at,predicate){for(let n=0;n<350;n++){const found=messages.slice(at).find(predicate);if(found)return found;await new Promise(r=>setTimeout(r,10))}throw Error('Missing reply; got '+messages.slice(at).map(m=>m.type+':'+(m.data?.reason||'')).join(','))},async rpc(type,op,args={}){const id=args.id||`HEAL-WS-${Date.now()}-${Math.random()}`,at=this.send(type,{hero,round:1,op,...args,id});return this.wait(at,m=>m.data?.id===id&&/_(ACK|REJECTED)$/.test(m.type))},async canonical(){const at=this.send('REQUEST_STATE',{});return this.wait(at,m=>m.type==='ROOM_STATE')},async turn(){const at=this.send('REQUEST_TURN_STATE',{});return (await this.wait(at,m=>m.type==='TURN_STATE')).data},close(){ws.close()}}}
 async function room(options={}){const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-heal-server-33627-')),p=await port(),name='HEALING-LOCAL',clients=[];let host;try{host=await server(dir,p);const a=await client(p,name,'Elara');clients.push(a);let at=a.send('NEW_GAME_JOIN',{game:fixture(options)});await a.wait(at,m=>m.type==='PARTY_LOBBY');const b=await client(p,name,'Aldric');clients.push(b);at=b.send('JOIN',{});await b.wait(at,m=>m.type==='PARTY_LOBBY');a.send('LOBBY_READY',{ready:true});b.send('LOBBY_READY',{ready:true});await a.wait(0,m=>m.type==='PARTY_LOBBY'&&m.data.players.length===2&&m.data.players.every(p=>p.ready));at=a.send('START_ADVENTURE',{});await a.wait(at,m=>m.type==='ADVENTURE_START');const claimed=await a.rpc('TURN_COMMAND','CLAIM_TURN');assert.equal(claimed.type,'TURN_COMMAND_ACK');return {a,b,dir,name,host,close:async()=>{for(const c of clients)c.close();await stop(host);fs.rmSync(dir,{recursive:true,force:true})}}}catch(e){for(const c of clients)c.close();await stop(host);fs.rmSync(dir,{recursive:true,force:true});throw e}}
 const shepherd={cardId:'H003-016',cardUid:'shepherd',allyHero:'Aldric',healHero:'Aldric',tileKey:'1,0'};
 const uids=rows=>(rows||[]).map(c=>c.uid);
+
+test('actual room: Rallying Presence heals nearby Heroes once per live combat across rollback, reconnect and another Encounter',{timeout:20000},async()=>{
+ const r=await room({rally:true});let resumedHost,resumed;
+ try{
+  const activate=(socket,id,extra={})=>socket.rpc('MECHANICS_COMMAND','RALLYING_PRESENCE',{id,...extra});
+  const initial=await r.a.canonical(),saveFile=path.join(r.dir,r.name+'.json');
+  assert.equal((await activate(r.b,'rally-foreign',{hero:'Elara'})).type,'MECHANICS_COMMAND_REJECTED');
+  fs.mkdirSync(saveFile+'.tmp');
+  assert.match((await activate(r.a,'rally-first')).data.reason,/could not be saved/);
+  fs.rmdirSync(saveFile+'.tmp');
+  assert.equal((await r.a.canonical()).data.game.hp,0);
+  const first=await activate(r.a,'rally-first',{targets:['Nobody'],amount:99});
+  assert.equal(first.type,'MECHANICS_COMMAND_ACK',first.data.reason);
+  assert.equal(first.data.result.cost,0);
+  assert.deepEqual(first.data.result.healed,{Elara:2,Aldric:2});
+  let peer=await r.b.canonical();
+  assert.equal(peer.data.game.hp,2);
+  assert.equal(peer.data.game.campaign.heroFates.Aldric.status,'Active');
+  assert.equal(peer.data.game.heroRuntimeStates.Elara.hp,7);
+  assert.equal(peer.data.game.heroRuntimeStates.Elara.actions,initial.data.game.heroRuntimeStates.Elara.actions);
+  const stale=clone(initial.data);
+  stale.game.activeEncounter320={id:'EN001',token:'fake-token'};
+  const update=r.b.send('GAME_PATCH_3322',{baseRevision:peer.revision,state:stale});
+  await r.b.wait(update,m=>m.type==='STATE');
+  assert.match((await activate(r.a,'rally-early')).data.reason,/already used/);
+  assert.equal((await activate(r.a,'rally-first')).data.duplicate,true);
+  const draw=(socket,id,fixedSeverity=1)=>socket.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{source:'Search Card',origin:{x:0,y:0,hero:'Elara'},fixedSeverity,id});
+  const resolve=(socket,drawn)=>socket.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{encounterSerial33621:drawn.data.result.pending.encounterSerial33621,spawnedEnemies:[]});
+  const merchant=await draw(r.a,'rally-merchant');
+  assert.equal(merchant.data.result.pending.card.id,'EN029');
+  assert.equal((await resolve(r.a,merchant)).type,'EXPLORATION_COMMAND_ACK');
+  assert.match((await activate(r.a,'rally-after-merchant')).data.reason,/already used/);
+  const combat=await draw(r.a,'rally-combat',7);
+  assert.equal(combat.data.result.pending.card.id,'EN009');
+  const report=await resolve(r.a,combat);
+  assert.equal(report.type,'EXPLORATION_COMMAND_ACK',report.data.reason);
+  const second=await activate(r.a,'rally-next');
+  assert.equal(second.type,'MECHANICS_COMMAND_ACK',second.data.reason);
+  assert.deepEqual(second.data.result.healed,{Elara:2,Aldric:2});
+  assert.notEqual(second.data.result.encounter,first.data.result.encounter);
+  peer=await r.b.canonical();
+  assert.equal(peer.data.game.rallyingPresence1061.uses.length,2);
+  assert.equal(peer.data.game.hp,4);
+  r.a.ws.terminate();r.b.ws.terminate();await stop(r.host);
+  const restartedPort=await port();resumedHost=await server(r.dir,restartedPort);
+  resumed=await client(restartedPort,r.name,'Elara');
+  await resumed.wait(resumed.send('JOIN',{}),m=>m.type==='ROOM_STATE');
+  assert.equal((await activate(resumed,'rally-first')).data.duplicate,true);
+  assert.match((await activate(resumed,'rally-rejoin')).data.reason,/already used/);
+  const final=(await resumed.canonical()).data.game;
+  assert.equal(final.hp,4);
+  assert.deepEqual(final.rallyingPresence1061,peer.data.game.rallyingPresence1061);
+ }finally{
+  resumed?.close();await stop(resumedHost);await r.close();
+ }
+});
 
 test('actual room: atomic Shepherd commits pair movement, chosen ally Health and both Hero draws to peer/state/save once',{timeout:20000},async()=>{
  const r=await room({passage:true});try{

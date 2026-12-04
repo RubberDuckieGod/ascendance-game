@@ -28,14 +28,28 @@ function markers(){
   el.setAttribute('role','img');el.setAttribute('aria-label',text);el.title='Spirit Wolf remains at this Location until Defeated or the encounter ends.';
  }
  const h=controlledHero(),turret=(g?.heroCreatedPieces3294||[]).find(p=>p.type==='turret'&&p.owner===h),wolf=(g?.heroCreatedPieces3294||[]).find(p=>p.type==='wolf'&&p.owner===h),choice=R.passiveChoices(g,h)[0],rocket=R.body(g,h)?.rocketBootsMove1068,grand=R.grandReceipt(g,h);
+ const crown=g?.equipped?.[h]?.Accessory?.includes('EQ109'),hasActions=wolf||turret||choice||rocket||grand||crown;
  let panel=document.getElementById('healingSummonActions33627');
- if(!panel&&(wolf||turret||choice||rocket||grand)){const attack=document.getElementById('attack');if(attack){panel=document.createElement('div');panel.id='healingSummonActions33627';panel.className='mechanicsActions';panel.style.cssText='display:flex;flex-wrap:wrap;gap:6px;margin-top:8px';attack.parentElement.appendChild(panel)}}
- if(panel){panel.replaceChildren();panel.hidden=!(wolf||turret||choice||rocket||grand);panel.style.display=wolf||turret||choice||rocket||grand?'flex':'none'}
+ if(!panel&&hasActions){const attack=document.getElementById('attack');if(attack){panel=document.createElement('div');panel.id='healingSummonActions33627';panel.className='mechanicsActions';panel.style.cssText='display:flex;flex-wrap:wrap;gap:6px;margin-top:8px';attack.parentElement.appendChild(panel)}}
+ if(panel){panel.replaceChildren();panel.hidden=!hasActions;panel.style.display=hasActions?'flex':'none'}
+ if(panel&&crown&&R.rallyingPresenceState){
+  const quote=R.rallyingPresenceState(g,h),button=document.createElement('button');
+  button.type='button';button.id='rallyingPresence1061';button.textContent=quote.used?'Rallying Presence · Used':'Rallying Presence';
+  button.disabled=pending||!permitted(h)||!!quote.error;
+  button.title=quote.error||'Recover 2 Health for all Heroes here. Once per Encounter.';
+  button.onclick=()=>rallyingPresence(h);panel.appendChild(button);
+ }
  if(panel&&turret){const button=document.createElement('button');button.id='fireTurret33628';button.textContent='Fire Turret';const token=String(R.body(g,h)?.statusActivation33627?.start||'round:'+g.round);button.disabled=pending||!permitted(h)||turret.data?.firedToken===token;button.onclick=()=>fireTurret(turret.id,h);panel.appendChild(button)}
  if(panel&&wolf){const button=document.createElement('button');button.id='defeatSpiritWolf33627';button.textContent='Remove Defeated Spirit Wolf';button.disabled=pending||!permitted(h);button.onclick=()=>defeat(wolf.id,h);panel.appendChild(button)}
  if(panel&&grand){const button=document.createElement('button');button.id='grandInventionResolve1068';button.textContent='Resolve '+(grand.card?.name||'Mira')+' Attack';button.disabled=pending||!permitted(h)||grandInFlight===grand.id;button.onclick=()=>resolveGrand();panel.appendChild(button)}
  if(panel&&rocket){const button=document.createElement('button');button.id='rocketBootsContinue1068';button.textContent='Rocket Boots: second Move or Stop';button.disabled=pending||!permitted(h)||!!g.healingEntries33627?.[h]||!!choice;button.onclick=()=>continueRocketBoots();panel.appendChild(button)}
  if(panel&&choice){const button=document.createElement('button');button.id='resolveHealingPassive33627';button.textContent='Resolve '+choice.label;button.disabled=pending||!permitted(h);button.onclick=async()=>{pending=true;try{await resolvePassives(h);await processEntry(g.healingEntries33627?.[h])}finally{pending=false;render()}};panel.appendChild(button)}
+}
+async function rallyingPresence(h=controlledHero()){
+ if(pending||!permitted(h))return {error:'Use Rallying Presence during your own Hero turn.'};
+ const quote=R.rallyingPresenceState(g,h);if(quote.error)return quote;
+ pending=true;
+ try{return await globalThis.ascMechanics33621.command('RALLYING_PRESENCE',{},h)}finally{pending=false;render()}
 }
 async function fireTurret(pieceId,h=controlledHero()){
  if(pending||!permitted(h))return {error:'Fire during Mira’s turn.'};const p=(g.heroCreatedPieces3294||[]).find(p=>p.id===pieceId);if(!p)return {error:'Turret no longer exists.'};

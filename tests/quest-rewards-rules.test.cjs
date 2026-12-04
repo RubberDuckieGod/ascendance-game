@@ -3,6 +3,7 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path');
 const rewards=require('../public/quest-rewards-rules-33622.js');
 const enemyWorld=require('../public/enemy-world-v1074.js');
+const q012Room=require('../server/q012-banner-1061.js');
 
 function game(qid='Q001',heroes=['Aldric','Lyra']){
  const g={round:2,phase:'Hero Phase',partyHeroes:heroes,hp:12,lyra:{hp:8},seraphine:{hp:11},extraHeroes:{Rowan:{hp:9}},gold:0,reputation:0,xp:{},levels:{},inventory:{},partyQuestItems:[],equipmentDecks:{Common:['EQ002','EQ003','EQ014'],Rare:['EQ004'],Legendary:[]},tiles:{},campaign:{currentQuest:qid,activeEvent:'WE-TEST',instanceId32537:'CAMPAIGN-A',day:1,history:[],questStatus:{[qid]:'Available'}}};
@@ -54,7 +55,10 @@ test('Q012 trophies use finite ordinary stock and fall back to an eligible survi
  assert.deepEqual(result.receipt.q012Trophies1061.items,items);
  assert.deepEqual(g.lootDeck,['LT031','LT034']);
  assert.deepEqual(g.inventory.Lyra,[{key:'loot:LT094',kind:'loot',id:'LT094',qty:1},{key:'loot:LT160',kind:'loot',id:'LT160',qty:1}]);
- assert.deepEqual(g.partyQuestItems,['LT134']);
+ assert.deepEqual(g.partyQuestItems,['LT134','LT135']);
+ assert.deepEqual(result.receipt.questItems,['LT134','LT135']);
+ assert.deepEqual(result.receipt.q012HeroWrit1061,{quest:'Q012',event:'WE004',instance:'CAMPAIGN-A',day:1,
+  source:'Q012-victory',itemId:'LT135',status:'awarded'});
  assert.equal(rewards.goblinTrophyVictory(g),null);
  rewards.preserve(g,proposed);
  proposed.campaign.q012Trophies1061=g.campaign.q012Trophies1061;
@@ -89,6 +93,61 @@ test('Q012 trophy proof survives missing or protected stock without minting phys
  assert.deepEqual(g.lootDeck,deck);
  assert.deepEqual(g.inventory,{Aldric:[],Lyra:[]});
  assert.deepEqual(rewards.goblinTrophyVictory(g),proof);
+});
+
+test('Q012 Writ reconciles only exact same-campaign legacy proof and never duplicates held or spent copies',()=>{
+ const original=completed(game('Q012')),c=original.campaign;
+ c.activeEvent='WE004';
+ const proof={quest:'Q012',event:'WE004',instance:'CAMPAIGN-A',day:1,source:'Q012-victory'};
+ const copy={key:'loot:LT135',kind:'loot',id:'LT135',qty:1};
+ for(const configure of [()=>{},g=>{g.campaign.ancientBanner1061={...proof,instance:'OTHER'}},
+  g=>{g.campaign.ancientBanner1061={...proof,source:'prior-victory'}}]){
+  const g=structuredClone(original);configure(g);
+  const before=structuredClone(g);assert.equal(rewards.historicalHeroWrit(g),null);assert.deepEqual(g,before);
+ }
+ for(const [configure,status] of [
+  [g=>{g.lootDeck=['LT031','LT135','LT034']},'awarded'],
+  [g=>{g.inventory.Lyra=[copy]},'held'],
+  [g=>{g.partyQuestItems=['LT135']},'held'],
+  [g=>{g.campaign.partyStash1061={items:[{item:copy}]}},'held'],
+  [g=>{g.craftedSpecials=[{recipeId:'CR200'}]},'spent'],
+  [g=>{g.lootDiscard=['LT135']},'spent'],
+  [g=>{g.lootDeck=['LT135','LT135']},'unavailable'],
+  [g=>{g.lootDeck=[{id:'LT135',sealed:true}]},'unavailable'],
+ ]){
+  const g=structuredClone(original);g.campaign.ancientBanner1061=proof;configure(g);
+  const award=rewards.historicalHeroWrit(g);
+  assert.deepEqual(award,{...proof,source:'prior-victory',itemId:'LT135',status});
+  if(status==='awarded'){
+   assert.deepEqual(g.lootDeck,['LT031','LT034']);
+   assert.deepEqual(g.partyQuestItems,['LT135']);
+   g.partyQuestItems=[];
+   g.craftedSpecials=[{recipeId:'CR200'}];
+  }
+  const reloaded=JSON.parse(JSON.stringify(g)),before=structuredClone(reloaded);
+  assert.equal(rewards.historicalHeroWrit(reloaded),null);
+  assert.equal(rewards.settleHeroWrit(reloaded,'Q012-victory',1),null);
+  assert.deepEqual(reloaded,before);
+ }
+});
+
+test('Q012 room preservation rejects a proposed Writ or reward receipt and keeps authorized ownership',()=>{
+ const g=game('Q012');g.campaign.activeEvent='WE004';
+ const message=structuredClone(g);
+ message.partyQuestItems=['LT135'];
+ message.inventory.Lyra=[{key:'loot:LT135',kind:'loot',id:'LT135',qty:1}];
+ message.campaign.q012HeroWrit1061={status:'awarded'};
+ const seeded=structuredClone(message);
+ q012Room.clearSeed(seeded);
+ assert.deepEqual(seeded.partyQuestItems,[]);assert.deepEqual(seeded.inventory.Lyra,[]);
+ assert.equal(seeded.campaign.q012HeroWrit1061,undefined);
+ q012Room.preserve(g,message);
+ assert.deepEqual(message.partyQuestItems,[]);assert.deepEqual(message.inventory.Lyra,[]);
+ assert.equal(message.campaign.q012HeroWrit1061,undefined);
+ const award=rewards.settleHeroWrit(g,'Q012-victory',1);
+ q012Room.preserve(g,message);
+ assert.deepEqual(message.partyQuestItems,['LT135']);
+ assert.deepEqual(message.campaign.q012HeroWrit1061,award);
 });
 
 test('Receipt replays and save/load reconnects never duplicate payouts or canonical deck draws',()=>{

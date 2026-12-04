@@ -2,6 +2,11 @@
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path'),net=require('node:net'),{spawn}=require('node:child_process'),{once}=require('node:events'),WebSocket=require('ws');
 const rules=require('../public/quest-transition-rules-33626.js');
 const clone=x=>structuredClone(x);
+const craftedArtifacts=[
+ {recipeId:'CR187',resultId:'Campaign',name:'Restored Chieftain Crown',owner:'Garruk',at:'2026-12-04T12:00:00.000Z'},
+ {recipeId:'CR190',resultId:'Campaign',name:'Mounted Ascendant Keystone',owner:'Rowan',at:'2026-12-04T12:01:00.000Z'},
+];
+const craftedRelic={recipeId:'CR200',resultId:'Campaign',name:'Goblin Uprising Commemorative Relic',owner:'Garruk',at:'2026-12-04T12:00:00.000Z'};
 function game(){return {hp:14,actions:3,hero:{x:0,y:0},heroDeck:[],heroHand:[],heroDiscard:[],partyHeroes:['Rowan','Garruk'],activeHero:'Rowan',round:1,phase:'Hero Phase',gold:75,reputation:3,xp:{Rowan:250,Garruk:175},levels:{Rowan:3,Garruk:2},inventory:{Rowan:[],Garruk:[]},equipped:{Rowan:{Weapon:'EQ001',Armor:null,Accessory:[]},Garruk:{Weapon:'EQ130',Armor:'EQ137',Accessory:['EQ140']}},partyQuestItems:[],lootDeck:[],lootDiscard:[],equipmentDecks:{Common:[]},heroKills3259:{Rowan:9,Garruk:8},heroRuntimeStates:{Rowan:{hp:0,maxHp:9,actions:0,x:1,y:0,conditions:[],deck:[],hand:[],discard:[]},Garruk:{hp:4,maxHp:12,actions:0,x:0,y:0,conditions:[],deck:[],hand:[],discard:[]}},tiles:{'0,0':{id:'L000',name:'Stonebrook',enemies:[]},'1,0':{id:'L017',name:'Old board',enemies:[{name:'Old Enemy',type:'Raider',hp:5,attack:1,armor:0}]}},pool:[{id:'L001'}],encDeck:[],encDiscard:[],searchDeck:[],campaign:{currentQuest:'Q001',activeEvent:'WE001',day:2,instanceId32537:'ISOLATED-CAMPAIGN',downtime:true,questStatus:{Q001:'Completed',Q002:'Available'},history:[{quest:'Q001',outcome:'Completed'}],lastQuestOutcome:{quest:'Q001',outcome:'Completed'},heroFates:{Rowan:{status:'Lost'},Garruk:{status:'Active'}},q001:{resolved:true,captainDefeated:true}}}}
 async function port(){return new Promise((resolve,reject)=>{const s=net.createServer();s.on('error',reject);s.listen(0,'127.0.0.1',()=>{const p=s.address().port;s.close(()=>resolve(p))})})}
 async function start(dir,p){const proc=spawn(process.execPath,['server.js'],{cwd:path.resolve(__dirname,'..'),env:{...process.env,PORT:String(p),ASCENDANCE_DATA_DIR:dir},stdio:['ignore','pipe','pipe']});let log='';for(const stream of[proc.stdout,proc.stderr])stream.on('data',d=>{log=(log+d).slice(-5000)});for(let n=0;n<100;n++){try{if((await fetch(`http://127.0.0.1:${p}/health`)).ok)return proc}catch(_){}if(proc.exitCode!==null)throw Error(log);await new Promise(r=>setTimeout(r,50))}proc.kill();throw Error('Isolated server startup deadline')}
@@ -11,7 +16,7 @@ function candidate(state){const out=clone(state),g=out.game;Object.assign(g,rule
 test('actual server commits/rebases/persists next Quest atomically and refuses forged, stale, replayed and foreign work',{timeout:20000},async()=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-quest-atomic-')),p=await port(),room='ATOMIC-TEST',clients=[];let proc;
  try{
-  proc=await start(dir,p);const a=await client(p,room,'Rowan');clients.push(a);const initial=game();initial.inventory.Garruk=[{kind:'loot',id:'LT149',qty:1}];initial.campaign.usesAscendanceTokens=true;initial.campaign.ascendanceTokens=7;initial.campaign.repPerks3360={quest:{Q001:{startPerks3360:true}},event:{},downtime:{}};let at=a.send('NEW_GAME_JOIN',{game:initial});await a.wait(at,m=>m.type==='PARTY_LOBBY');
+  proc=await start(dir,p);const a=await client(p,room,'Rowan');clients.push(a);const initial=game();initial.inventory.Garruk=[{kind:'loot',id:'LT149',qty:1}];initial.campaign.usesAscendanceTokens=true;initial.campaign.ascendanceTokens=7;initial.campaign.repPerks3360={quest:{Q001:{startPerks3360:true}},event:{},downtime:{}};initial.craftedSpecials=clone(craftedArtifacts);let at=a.send('NEW_GAME_JOIN',{game:initial});await a.wait(at,m=>m.type==='PARTY_LOBBY');
   const b=await client(p,room,'Garruk');clients.push(b);at=b.send('JOIN',{});await b.wait(at,m=>m.type==='PARTY_LOBBY');a.send('LOBBY_READY',{ready:true});b.send('LOBBY_READY',{ready:true});await new Promise(r=>setTimeout(r,30));at=a.send('START_ADVENTURE',{});await a.wait(at,m=>m.type==='ADVENTURE_START');
   at=a.send('REQUEST_STATE',{});let current=await a.wait(at,m=>m.type==='ROOM_STATE');const before=clone(current.data),rev=current.revision;
   const cmd={id:'NEXT-Q002',baseRevision:rev,fromQuest:'Q001',quest:'Q002',state:candidate(before)};
@@ -19,6 +24,7 @@ test('actual server commits/rebases/persists next Quest atomically and refuses f
   at=a.send('QUEST_TRANSITION_33626',{...cmd,baseRevision:rev-1});assert.match((await a.wait(at,m=>m.type==='QUEST_TRANSITION_REJECTED_33626')).data.reason,/changed/);
   const forged=clone(cmd);forged.state.game.gold++;at=a.send('QUEST_TRANSITION_33626',forged);assert.match((await a.wait(at,m=>m.type==='QUEST_TRANSITION_REJECTED_33626')).data.reason,/gold/);
   at=a.send('QUEST_TRANSITION_33626',cmd);const ack=await a.wait(at,m=>m.type==='QUEST_TRANSITION_ACK_33626');assert.equal(ack.data.duplicate,false);assert.equal(ack.data.state.game.campaign.currentQuest,'Q002');assert.equal(ack.data.state.game.round,1);assert.deepEqual(Object.keys(ack.data.state.game.tiles),['0,0']);assert.equal(ack.data.state.game.heroRuntimeStates.Rowan.hp,9);assert.equal(ack.data.state.game.heroRuntimeStates.Garruk.hp,12);assert.equal(ack.data.state.game.levels.Rowan,1);assert.equal(ack.data.state.game.levels.Garruk,2);assert.equal(ack.data.state.game.gold,75);assert.equal(ack.data.state.game.reputation,3);assert.equal(ack.data.turn.actions.Rowan,0);assert.equal(ack.data.turn.actions.Garruk,0);assert.equal(ack.data.turn.started.Rowan,false);assert.deepEqual(ack.data.exploration.pendingByHero,{});
+  assert.deepEqual(ack.data.state.game.craftedSpecials,craftedArtifacts);
   for(const key of ['heroState','resource','combat','phase','exploration'])assert.ok(ack.data[key].seq>Number(before.game[key==='heroState'?'heroAuthority3303':key==='resource'?'resourceAuthority3310':key==='phase'?'phaseAuthority3311':key==='exploration'?'explorationAuthority3305':'combatAuthority3301']?.seq||0));
   await b.wait(0,m=>m.type==='QUEST_TRANSITION_STATE_33626'&&m.data.id===cmd.id);
   assert.equal(ack.data.state.game.startingHealingPotionsInitialized,true);assert.equal(ack.data.state.game.startingPotionRosterFix3233,true);assert.deepEqual(ack.data.state.game.inventory.Garruk,before.game.inventory.Garruk);assert.deepEqual(ack.data.state.game.inventory.Rowan,[{key:'loot:LT002',kind:'loot',id:'LT002',qty:1}]);
@@ -28,13 +34,46 @@ test('actual server commits/rebases/persists next Quest atomically and refuses f
   at=a.send('RESOURCE_COMMAND',{id:'OLD-RESOURCE',hero:'Rowan',round:1,baseSeq:0,questEpoch33626:0,resources:{gold:999}});assert.match((await a.wait(at,m=>m.type==='RESOURCE_COMMAND_REJECTED')).data.reason,/Quest changed/);
   at=a.send('QUEST_TRANSITION_33626',cmd);const duplicate=await a.wait(at,m=>m.type==='QUEST_TRANSITION_ACK_33626');assert.equal(duplicate.data.duplicate,true);assert.equal(duplicate.data.turn.turnHero,'Rowan');assert.equal(duplicate.data.state.game.heroRuntimeStates.Rowan.hp,9);assert.equal(duplicate.data.state.game.gold,75);
   const oldPatch=clone(duplicate.data.state);oldPatch.game.campaign.currentQuest='Q003';at=a.send('GAME_PATCH_3322',{baseRevision:duplicate.revision,state:oldPatch,questEpoch33626:1});assert.match((await a.wait(at,m=>m.type==='GAME_PATCH_REJECTED_3322')).data.reason,/atomic Quest transition/);
-  const stripped=clone(duplicate.data.state);delete stripped.game.questTransitionAuthority33626;delete stripped.game.startingHealingPotionsInitialized;delete stripped.game.startingPotionRosterFix3233;delete stripped.game.relicShardQuest33612;delete stripped.game.campaign.repPerks3360;
+  const stripped=clone(duplicate.data.state);delete stripped.game.questTransitionAuthority33626;delete stripped.game.startingHealingPotionsInitialized;delete stripped.game.startingPotionRosterFix3233;delete stripped.game.relicShardQuest33612;delete stripped.game.campaign.repPerks3360;delete stripped.game.craftedSpecials;
   at=a.send('GAME_PATCH_3322',{baseRevision:duplicate.revision,state:stripped,questEpoch33626:1});const kept=await a.wait(at,m=>m.type==='STATE');assert.equal(kept.data.game.startingHealingPotionsInitialized,true);assert.equal(kept.data.game.startingPotionRosterFix3233,true);assert.deepEqual(kept.data.game.inventory.Garruk,before.game.inventory.Garruk);assert.equal(kept.data.game.questTransitionAuthority33626.epoch,1);assert.equal(kept.data.game.relicShardQuest33612['Q002:2:0'],true);assert.equal(kept.data.game.campaign.repPerks3360.quest.Q002.startPerks3360,true);
+  assert.deepEqual(kept.data.game.craftedSpecials,craftedArtifacts);
   at=a.send('RESOURCE_COMMAND',{id:'OLD-AFTER-PATCH',hero:'Rowan',round:1,questEpoch33626:0,resources:{gold:999}});assert.match((await a.wait(at,m=>m.type==='RESOURCE_COMMAND_REJECTED')).data.reason,/Quest changed/);
   for(const type of ['LEAVE_PARTY','SET_AWAY']){at=a.send(type,{hero:'Garruk',state:before,questEpoch33626:0});assert.match((await a.wait(at,m=>m.type===type+'_REJECTED')).data.reason,/Quest changed/)}
   const newcomer=await client(p,room,'Aldric');clients.push(newcomer);at=newcomer.send('JOIN',{});await newcomer.wait(at,m=>m.type==='ROOM_STATE');at=newcomer.send('REQUEST_TURN_STATE',{});const freshTurn=await newcomer.wait(at,m=>m.type==='TURN_STATE');assert.equal(freshTurn.data.started.Aldric,false);assert.equal(freshTurn.data.actions.Aldric,0);
   const persisted=JSON.parse(fs.readFileSync(path.join(dir,room+'.json'),'utf8')).state;assert.equal(persisted.game.questTransitionAuthority33626.epoch,1);assert.equal(persisted.game.questTransitionAuthority33626.commands[cmd.id].quest,'Q002');assert.equal(persisted.game.heroRuntimeStates.Rowan.hp,9);
   for(const c of clients)c.close();await new Promise(r=>setTimeout(r,30));await stop(proc);proc=await start(dir,p);const c=await client(p,room,'Rowan');clients.push(c);at=c.send('JOIN',{});const restored=await c.wait(at,m=>m.type==='ROOM_STATE');assert.equal(restored.data.game.campaign.currentQuest,'Q002');assert.equal(restored.data.game.round,1);assert.equal(restored.data.game.questTransitionAuthority33626.epoch,1);assert.equal(restored.data.game.heroRuntimeStates.Rowan.hp,9);assert.equal(restored.data.game.levels.Rowan,1);assert.ok(restored.data.game.roomAuthority3300.seq>=duplicate.data.turn.seq);assert.ok(restored.data.game.combatAuthority3301.seq>=ack.data.combat.seq);at=c.send('QUEST_TRANSITION_33626',cmd);const restartedDuplicate=await c.wait(at,m=>m.type==='QUEST_TRANSITION_ACK_33626');assert.equal(restartedDuplicate.data.duplicate,true);assert.equal(restartedDuplicate.data.state.game.questTransitionAuthority33626.epoch,1);assert.equal(restartedDuplicate.data.state.game.campaign.ascendanceTokens,8);assert.deepEqual(restartedDuplicate.data.state.game.partyHeroes,restored.data.game.partyHeroes);
+  assert.deepEqual(restored.data.game.craftedSpecials,craftedArtifacts);
+ }finally{for(const c of clients)c.close();await stop(proc);fs.rmSync(dir,{recursive:true,force:true})}
+});
+
+test('older active room saves retain only their canonical crafted Campaign records on compatibility patches',{timeout:20000},async()=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-crafted-campaign-')),p=await port(),clients=[];let proc;
+ const cases=[['LEGACY-CRAFTED',craftedArtifacts],['LEGACY-RELIC',[craftedRelic,craftedArtifacts[1]]],['LEGACY-UNCRAFTED',undefined]];
+ try{
+  for(const [room,records] of cases){
+   const g=game();g.campaign.downtime=false;
+   if(records)g.craftedSpecials=clone(records);
+   fs.writeFileSync(path.join(dir,room+'.json'),JSON.stringify({state:{game:g,adventureStarted32723:true}}));
+  }
+  proc=await start(dir,p);
+  for(const [room,records] of cases){
+   const socket=await client(p,room,'Garruk');clients.push(socket);
+   const initial=await socket.wait(socket.send('JOIN',{}),m=>m.type==='ROOM_STATE');
+   assert.deepEqual(initial.data.game.craftedSpecials,records);
+   const forged=clone(initial.data);
+   forged.game.craftedSpecials=[{...craftedArtifacts[0],owner:'Garruk',name:'Forged result'},{...craftedRelic,owner:'Rowan'}];
+   const reply=await socket.wait(socket.send('GAME_PATCH_3322',{baseRevision:initial.revision,state:forged}),m=>m.type==='STATE'||m.type==='GAME_PATCH_REJECTED_3322');
+   assert.equal(reply.type,'STATE',reply.data.reason);
+   assert.deepEqual(reply.data.game.craftedSpecials,records);
+   const legacy={recipeId:'CR181',resultId:'Upgrade',name:'Bear-Hide Armor Padding',owner:'Garruk',at:'2026-12-04T12:02:00.000Z'};
+   const withLegacy=clone(reply.data),expected=[legacy,...(records||[])];
+   withLegacy.game.craftedSpecials=[...forged.game.craftedSpecials,legacy];
+   const merged=await socket.wait(socket.send('GAME_PATCH_3322',{baseRevision:reply.revision,state:withLegacy}),m=>m.type==='STATE'||m.type==='GAME_PATCH_REJECTED_3322');
+   assert.equal(merged.type,'STATE',merged.data.reason);
+   assert.deepEqual(merged.data.game.craftedSpecials,expected);
+   const saved=JSON.parse(fs.readFileSync(path.join(dir,room+'.json'),'utf8')).state.game;
+   assert.deepEqual(saved.craftedSpecials,expected);
+  }
  }finally{for(const c of clients)c.close();await stop(proc);fs.rmSync(dir,{recursive:true,force:true})}
 });
 

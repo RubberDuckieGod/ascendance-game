@@ -114,6 +114,13 @@ function applyOrdinary(g,rec,h,q,env){const b=status().body(g,h),t=g.tiles?.[rec
 }
 
 function campaignState(g,create=true){if(g.firstVisitCampaign1063?.instance===instance(g))return g.firstVisitCampaign1063;if(!create)return null;return g.firstVisitCampaign1063={instance:instance(g),used:{},deferred:{},returns:{}}}
+function sacredForgeDiscovered(g){return !!g&&campaignState(g,false)?.sacredForge===true}
+function rememberSacredForge(g,key){
+ const tile=g?.tiles?.[key];
+ if(!g?.campaign||tile?.id!=='L107'||tile.revealed===false||tile.unrevealed||tile.faceDown||sacredForgeDiscovered(g))return false;
+ campaignState(g).sacredForge=true;
+ return true;
+}
 function campaignUsed(g,id){return !!campaignState(g,false)?.used?.[id]}
 function markUsed(g,rec){if(catalog[rec.id]?.campaign&&!rec.deferred){const st=campaignState(g);st.used[rec.id]={hero:rec.target||rec.owner||rec.hero,quest:g.campaign?.currentQuest,day:g.campaign?.day,declined:!!rec.declined}}}
 function serviceAvailable(g,rec){const t=g.tiles?.[rec.key],c=g.campaign||{},id=rec.id;if(!t||t.id!==id||!clear(t)||c.campaignEnded||t.locked||t.sealed||t.serviceDisabled||t.servicesSuspended||t.servicesAvailable===false||t.damaged||t.destroyed||t.functional===false||c.servicesSuspended===true||c.serviceAccess?.[id]===false||c.facilityChanges?.[id]?.disabledAll)return false;
@@ -281,7 +288,12 @@ function finish(g,k){
  if(cache?.tileKey===k&&cache.stage!=='resolved')return false;
  if(row?.stage==='waiting'){row.stage='ready';return true}return false;
 }
-function seed(g){if(!g||terminal(g)||Number(g.round)!==1)return false;const k='0,0',h=here(g,k)[0];return h?entry(g,k,h,{starting:true}):false}
+function seed(g){
+ if(!g||terminal(g)||Number(g.round)!==1)return false;
+ const k='0,0',h=here(g,k)[0];if(!h)return false;
+ const discovered=g.campaign?.currentQuest==='Q032'&&rememberSacredForge(g,k);
+ return entry(g,k,h,{starting:true})||discovered;
+}
 function log(g,text){g.adventureLog??=[];g.adventureLog.unshift(text);if(g.adventureLog.length>1000)g.adventureLog.length=1000}
 function z(g,h){return resource().zones(g,h)}
 function cards(a){return Array.isArray(a)?a:[]}
@@ -292,7 +304,7 @@ const flag=(u,n)=>status().has(u,n);
 const split=s=>s.split('/');
 function duration(s){return s==='r'||s==='rl'?'Until end of round.':'Until the end of your next turn.'}
 function grant(g,h,token,rec,env){
- const [n,d]=token.split('@'),b=status().body(g,h),was=flag(b,n),a=status().application(b,n,{random:env.random});
+ const [n,d]=token.split('@'),b=status().body(g,h),was=flag(b,n),a=status().application(b,n,{game:g,hero:h,random:env.random});
  if(!a.allowed)return false;
  if(!was)healRules().grant(g,h,n,{actor:rec.owner,random:env.random},rec.owner);
  if(!flag(b,n))return false;
@@ -521,5 +533,5 @@ function execute(g,actor,cmd={},env={}){
 }
 function blocking(g,h){return Object.values(rows(g)).some(rec=>rec.stage==='steps'&&(rec.deferred||rec.owner===h)&&ready(g,rec))}
 function audit(){return {catalog:Object.keys(catalog).length,named:Object.values(catalog).filter(x=>x.title).length,automated:Object.keys(plans).length,referenceOnly:Object.values(catalog).filter(x=>x.title&&!plans[x.id]).map(x=>x.id)}}
-return {catalog,plans,scope,rows,store,entry,finish,seed,setupDeferred,campaignState,campaignUsed,serviceChoices,serviceAvailable,ordinaryChoices,gateOptions,gateNeeded,reconcile,expireReserved,expireLocation,preserve,offers,execute,audit,clear,here,blocking,cacheName,cacheLootFits,cacheReward,cacheRewardLog};
+return {catalog,plans,scope,rows,store,entry,finish,seed,setupDeferred,campaignState,campaignUsed,sacredForgeDiscovered,rememberSacredForge,serviceChoices,serviceAvailable,ordinaryChoices,gateOptions,gateNeeded,reconcile,expireReserved,expireLocation,preserve,offers,execute,audit,clear,here,blocking,cacheName,cacheLootFits,cacheReward,cacheRewardLog};
 });

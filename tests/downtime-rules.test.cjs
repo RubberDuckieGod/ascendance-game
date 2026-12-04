@@ -4,7 +4,7 @@ const fs=require('node:fs');
 const path=require('node:path');
 const rules=require('../public/downtime-rules-33622.js');
 const rewards=require('../public/quest-rewards-rules-33622.js');
-const directlySourcedLoot=['LT094','LT098','LT160'];
+const directlySourcedLoot=['LT070','LT093','LT094','LT098','LT135','LT160'];
 
 function game(){
  return {gold:10,phase:'End Phase',partyHeroes:['Rowan','Lyra'],inventory:{Rowan:[]},campaign:{downtime:true,currentQuest:'Q003',day:4,lastQuestOutcome:{quest:'Q003',day:4,outcome:'Failed'}}};
@@ -57,8 +57,8 @@ test('Gather eligibility and weighting match final authored recipe order at ever
  }
 });
 
-test('legacy Gather cannot create the two Q012 trophies or Gold Ingot, or move their stocked copies',()=>{
- for(const profession of ['Enchanting','Artificing']){
+test('legacy Gather cannot create the named campaign rewards or finite refinement output',()=>{
+ for(const profession of ['Blacksmithing','Enchanting','Artificing']){
   const g=game();g.campaign.professionMastery3280={[profession]:10};g.lootDeck=[...directlySourcedLoot];
   const pool=rules.gatherPool(g,profession);
   assert.ok(pool.length);assert.equal(directlySourcedLoot.some(id=>pool.includes(id)),false);
@@ -220,6 +220,7 @@ function mountainHeartCrafter(recipeId='CR104'){
  const g=crafter(recipeId);
  g.phase='Hero Phase';g.actions=3;g.heroRuntimeStates={Rowan:{x:0,y:0,hp:8}};
  g.tiles={'0,0':{id:'L124',name:'Mountain Heart Chamber',enemies:[]}};
+ if(recipeId==='CR104')g.equipmentDecks={Legendary:['EQ008','EQ027','EQ109','EQ119']};
  g.campaign={currentQuest:'Q036',activeEvent:'WE012',instanceId32537:'mountain-heart-forge',day:4,
   questStatus:{Q036:'Available'},history:[],professionMastery3280:{Enchanting:10,Blacksmithing:10},
   c3SavedFacilities:{L089:true},c34Quest:{id:'Q036',flags:{transformed:true,heartforgedDefeated:true},
@@ -256,8 +257,31 @@ test('Q036 victory unlocks a High Forge visit for all four Gold Ingot recipes at
   assert.equal(g.gold,before.gold-cost);assert.equal(g.actions,before.actions);
   assert.deepEqual(g.lootDiscard,recipe.materials.flatMap(({id,qty})=>Array(qty).fill(id)));
   assert.deepEqual(g.tiles,before.tiles);assert.deepEqual(g.heroRuntimeStates,before.heroRuntimeStates);
-  if(id==='CR104')assert.deepEqual(g.inventory.Rowan,[{key:'equipment:EQ109',kind:'equipment',id:'EQ109',qty:1}]);
+  if(id==='CR104'){
+   assert.deepEqual(g.inventory.Rowan,[...before.inventory.Rowan.filter(item=>item.kind==='equipment'),
+    {key:'equipment:EQ109',kind:'equipment',id:'EQ109',qty:1}]);
+   assert.ok(before.equipmentDecks.Legendary.includes('EQ109'));
+   assert.deepEqual(g.equipmentDecks.Legendary,before.equipmentDecks.Legendary.filter(id=>id!=='EQ109'));
+  }
   else assert.deepEqual(g.craftedSpecials,[{recipeId:id,resultId:recipe.resultId,name:recipe.result,owner:'Rowan',at}]);
+ }
+});
+
+test('CR104 refuses unavailable, duplicate or already-owned crowns without changing older saves',()=>{
+ const copy={key:'equipment:EQ109',kind:'equipment',id:'EQ109',qty:1};
+ for(const [change,error] of [
+  [g=>delete g.equipmentDecks,/one available card/],
+  [g=>g.equipmentDecks.Legendary=['EQ119'],/one available card/],
+  [g=>g.equipmentDecks.Legendary.push('EQ109'),/stock is inconsistent/],
+  [g=>g.equipmentDecks.Epic=['EQ109'],/stock is inconsistent/],
+  [g=>g.equipmentDecks.Legendary=[copy],/stock is inconsistent/],
+  [g=>g.inventory.Lyra=[copy],/party already has/],
+  [g=>g.equipped={Lyra:{Accessory:['EQ109']}},/party already has/],
+  [g=>g.campaign.partyStash1061={items:[{item:copy}]},/party already has/],
+ ]){
+  const g=mountainHeartCrafter();change(g);
+  assert.match(rules.craftState(g,'Rowan','CR104',null,'L089').error,error);
+  unchangedAfterError(g,()=>rules.craft(g,'Rowan','CR104',{craftSite:'L089'}));
  }
 });
 
@@ -359,6 +383,41 @@ test('Crystal of Creation cannot stand in for the Unique Crown Fragment in CR187
   assert.equal(result.materialSubstitution,null);
   assert.deepEqual(g.inventory.Rowan,[{key:'loot:LT159',kind:'loot',id:'LT159',qty:1}]);
  }
+});
+
+test('CR200 spends the Party Writ and shared Crown Fragment after all main quests',()=>{
+ const g=mountainHeartCrafter('CR200');
+ recordGoblinKingVictory(g);
+ for(const quest of ['Q001','Q002','Q004','Q005','Q007','Q008','Q010','Q011','Q012'])g.campaign.questStatus[quest]='Completed';
+ const carried=(id)=>({key:'loot:'+id,kind:'loot',id,qty:1});
+ g.inventory.Rowan=g.inventory.Rowan.filter(item=>item.id!=='LT135');
+ g.inventory.Rowan.push(carried('LT098'),carried('LT159'));
+ g.partyQuestItems=['LT134','LT135'];
+ const preview=game=>rules.craftState(game,'Rowan','CR200',null,'L089');
+ const craft=(game,recipe='CR200')=>rules.craft(game,'Rowan',recipe,{craftSite:'L089'});
+
+ const missingQuest=structuredClone(g);delete missingQuest.campaign.questStatus.Q011;
+ assert.match(preview(missingQuest).error,/Complete all Main Quests/);
+ for(const [id,name] of [['LT135',"Hero's Writ"],['LT093',"War Chief's Signet"]]){
+  const missing=structuredClone(g);
+  missing.partyQuestItems=missing.partyQuestItems.filter(item=>item!==id);
+  missing.inventory.Rowan=missing.inventory.Rowan.filter(item=>item.id!==id);
+  assert.ok(preview(missing).error.includes(`Missing ${name}`));
+  unchangedAfterError(missing,()=>craft(missing));
+ }
+
+ const crown=structuredClone(g);
+ assert.equal(craft(crown,'CR187').resultName,'Restored Chieftain Crown');
+ assert.match(preview(crown).error,/Missing Chieftain's Crown Fragment/);
+ assert.deepEqual(crown.partyQuestItems,g.partyQuestItems);
+
+ const result=craft(g);
+ assert.equal(result.resultName,'Goblin Uprising Commemorative Relic');
+ assert.equal(result.goldSpent,0);assert.equal(result.materialSubstitution,null);
+ assert.deepEqual(g.partyQuestItems,['LT134']);
+ assert.deepEqual(g.inventory.Rowan,[carried('LT098'),carried('LT159')]);
+ assert.deepEqual(g.lootDiscard,['LT093','LT094','LT070']);
+ assert.match(rules.craftState(g,'Rowan','CR187',null,'L089').error,/Missing Chieftain's Crown Fragment/);
 });
 
 test('Arcane Forge upgrades preserve all six printed Equipment ingredients',()=>{

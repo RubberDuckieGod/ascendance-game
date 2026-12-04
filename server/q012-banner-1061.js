@@ -63,14 +63,17 @@ function preserve(before,next,{freshAttempt=false,phaseResult=false}={}){
   next.campaign.q012TrophiesLegacyChecked1061=true;
   const trophies=before?.campaign?.q012Trophies1061;
   if(trophies)next.campaign.q012Trophies1061=structuredClone(trophies);else delete next.campaign.q012Trophies1061;
+  const writ=before?.campaign?.q012HeroWrit1061;
+  if(writ)next.campaign.q012HeroWrit1061=structuredClone(writ);else delete next.campaign.q012HeroWrit1061;
  }
  constrain(before,next);
  constrainTrophyResources(before,next);
  preserveStash(before,next,isTrophy);
 }
 
-const isBanner=item=>(typeof item==='string'?item:item?.id)==='LT134';
-const isTrophy=item=>rules.goblinTrophyIds.includes(typeof item==='string'?item:item?.id);
+const isStoryReward=item=>['LT134',rules.heroWrit].includes(typeof item==='string'?item:item?.id);
+const victoryTrophies=[...rules.goblinTrophyIds,'LT093'];
+const isTrophy=item=>victoryTrophies.includes(typeof item==='string'?item:item?.id);
 function preserveRows(old,proposed,match){
  const previous=Array.isArray(old)?old:[];
  const kept=previous.filter(match);
@@ -94,7 +97,7 @@ function constrainTrophyResources(before,next,{allowCarriedChanges=false}={}){
  }
  const previous=before?.inventory||{};
  const heroes=new Set([...Object.keys(previous),...Object.keys(next.inventory||{})]);
- for(const id of rules.goblinTrophyIds){
+ for(const id of victoryTrophies){
   const matches=item=>item?.id===id;
   const count=rows=>(Array.isArray(rows)?rows:[]).filter(matches).reduce((sum,item)=>sum+Number(item.qty??1),0);
   if(allowCarriedChanges){
@@ -111,26 +114,26 @@ function constrainTrophyResources(before,next,{allowCarriedChanges=false}={}){
 }
 function constrain(before,next){
  for(const key of ['partyQuestItems','lootDeck','lootDiscard']){
-  const old=(Array.isArray(before?.[key])?before[key]:[]).filter(isBanner);
+  const old=(Array.isArray(before?.[key])?before[key]:[]).filter(isStoryReward);
   if(!Array.isArray(next[key])&&!old.length)continue;
   const proposed=Array.isArray(next[key])?next[key]:[];
-  if(JSON.stringify(proposed.filter(isBanner))===JSON.stringify(old))continue;
-  next[key]=[...proposed.filter(item=>!isBanner(item)),...old];
+  if(JSON.stringify(proposed.filter(isStoryReward))===JSON.stringify(old))continue;
+  next[key]=[...proposed.filter(item=>!isStoryReward(item)),...old];
  }
  const priorInventory=before?.inventory||{};
  for(const hero of new Set([...Object.keys(priorInventory),...Object.keys(next.inventory||{})])){
   const rows=Array.isArray(next.inventory?.[hero])?next.inventory[hero]:[];
-  const held=(Array.isArray(priorInventory[hero])?priorInventory[hero]:[]).filter(isBanner);
-  if(JSON.stringify(rows.filter(isBanner))!==JSON.stringify(held)){
-   (next.inventory??={})[hero]=[...rows.filter(item=>!isBanner(item)),...held];
+  const held=(Array.isArray(priorInventory[hero])?priorInventory[hero]:[]).filter(isStoryReward);
+  if(JSON.stringify(rows.filter(isStoryReward))!==JSON.stringify(held)){
+   (next.inventory??={})[hero]=[...rows.filter(item=>!isStoryReward(item)),...held];
   }
  }
  if(next.campaign){
   const priorStash=before?.campaign?.partyStash1061,stash=next.campaign.partyStash1061;
-  const held=(priorStash?.items||[]).filter(entry=>isBanner(entry?.item));
+  const held=(priorStash?.items||[]).filter(entry=>isStoryReward(entry?.item));
   if(!Array.isArray(stash?.items)&&held.length)next.campaign.partyStash1061=structuredClone(priorStash);
-  else if(Array.isArray(stash?.items)&&JSON.stringify(stash.items.filter(entry=>isBanner(entry?.item)))!==JSON.stringify(held)){
-   stash.items=[...stash.items.filter(entry=>!isBanner(entry?.item)),...held];
+  else if(Array.isArray(stash?.items)&&JSON.stringify(stash.items.filter(entry=>isStoryReward(entry?.item)))!==JSON.stringify(held)){
+   stash.items=[...stash.items.filter(entry=>!isStoryReward(entry?.item)),...held];
   }
  }
 }
@@ -146,11 +149,14 @@ function completionError(before,proposed,evidence=before){
 }
 function clearSeed(game){
  if(!game?.campaign)return;
+ delete game.q005WarChiefDefeat1061;delete game.campaign.q005WarChiefSignet1061;
+ for(const tile of Object.values(game.tiles||{}))for(const enemy of tile?.enemies||[])delete enemy.q005WarChief1061;
  delete game[ledger];delete game[defeat];delete game.campaign.ancientBanner1061;
  game.campaign.ancientBannerLegacyChecked1061=true;
  delete game.campaign.q012Trophies1061;
  game.campaign.q012TrophiesLegacyChecked1061=true;
- const protectedReward=item=>isBanner(item)||isTrophy(item);
+ delete game.campaign.q012HeroWrit1061;
+ const protectedReward=item=>isStoryReward(item)||isTrophy(item);
  if(Array.isArray(game.partyQuestItems))game.partyQuestItems=game.partyQuestItems.filter(item=>!protectedReward(item));
  for(const [hero,rows] of Object.entries(game.inventory||{}))if(Array.isArray(rows))game.inventory[hero]=rows.filter(item=>!protectedReward(item));
  const stash=game.campaign.partyStash1061;

@@ -8,11 +8,15 @@
 
  const physicalItem = /^(?:LT|EQ|XR)\d+$/;
  const authoredId = /^(?:LT|EQ|XR|CR)\d+$/i;
+ const fragmentCost = "Spends the only Chieftain's Crown Fragment in the campaign.";
  const recipeNotes = {
   CR148: ['Transfers the single available Silver Ingot from the Loot Deck.'],
   CR149: ['Transfers the single available Gold Ingot from the Loot Deck.'],
+  CR151: ['Transfers the single available Blessed Silver from the Loot Deck. Salvage draws from the same supply.'],
   CR173: ['Draws one eligible Merchant or Caravan Loot card.'],
+  CR187: [fragmentCost, 'CR200 also requires that copy.'],
   CR199: ['Ancient Banner can be spent from Party Quest Items.'],
+  CR200: [fragmentCost, 'CR187 also requires that copy.', "Hero's Writ can be spent from Party Quest Items.", 'Complete all nine Goblin Uprising main quests through Q012.'],
  };
 
  function itemKey(value) {
@@ -72,6 +76,7 @@
    const notes = [...(recipeNotes[id] || [])];
    if (row.tool === 'Arcane Forge') notes.push('High Forge unlocks this tool after Q025.');
    if (row.tool === 'Legendary Forge') notes.push('After Q036, visit the Legendary Forge at High Forge from Downtime Crafting.');
+   if (row.tool === 'Sacred Forge') notes.push('Discover Forge-Shrine, then visit the Sacred Forge from Downtime Crafting.');
    if (masterwork && row.slot) notes.push(`Installation requires eligible equipment for ${row.slot}.`);
    const recipe = {
     id, name: row.name || id, resultId: row.resultId || outputKey, result, outputKey,
