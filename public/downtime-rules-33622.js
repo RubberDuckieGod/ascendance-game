@@ -35,6 +35,8 @@
   if(input)recipe.materials.unshift({id:input[0],name:input[1],qty:1});
  }
  const mechanics=typeof module==='object'&&module.exports?require('./mechanics-rules-33621.js'):root.ascMechanicsRules33621;
+ const silverRecipe='CR148',silverIngot='LT097';
+ const masterworks=()=>typeof module==='object'&&module.exports?require('./masterworks-downtime-rules-1061.js'):root.ascMasterworksDowntime1061;
  const equipmentRules=()=>typeof module==='object'&&module.exports?require('./equipment-instances-1061.js'):root.ascEquipmentInstances1061;
  const capability=()=>typeof module==='object'&&module.exports?require('./masterworks-downtime-capability-1061.js'):root.ascMasterworksDowntimeCapability1061;
  const firstVisitRules=()=>typeof module==='object'&&module.exports?require('./first-visit-rules-v1061.js'):root.ascFirstVisit1061;
@@ -183,7 +185,7 @@
   const profession=coreProfession(row),rank=Object.keys(TIER_AT);
   if(rank.indexOf(tier(g,profession))<rank.indexOf(row.tier))return {error:`${profession} Tier ${row.tier} required.`};
   const repairingStrongbox=id==='CR173';
-  const needsSite=repairingStrongbox||id==='CR201'||row.tool==='Arcane Forge'||['Forge','Master Forge','Workbench'].includes(row.tool)&&capability()?.enabled(g);
+  const needsSite=repairingStrongbox||id===silverRecipe||id==='CR201'||row.tool==='Arcane Forge'||['Forge','Master Forge','Workbench'].includes(row.tool)&&capability()?.enabled(g);
   const site=needsSite?craftingToolAt(g,hero,row.tool):null;
   if(needsSite&&!site)return {error:row.tool==='Arcane Forge'?'Requires Arcane Forge at a functioning High Forge after completing Q025.':`Requires ${row.tool}`};
   const facility=firstVisit?firstVisitFacility(g,hero,row,firstVisit.site,site):site?null:facilityError(g,row);if(facility)return {error:facility};
@@ -201,6 +203,7 @@
   if(Number(g.gold||0)<goldSpent)return {error:`Gold ${Number(g.gold||0)}/${goldSpent}.`};
   if(/^EQ\d+$/i.test(row.resultId)&&!EQUIPMENT_IDS.includes(row.resultId))return {error:'The recipe Equipment result is unavailable.'};
   if(/^LT\d+$/i.test(row.resultId)&&!LOOT_META[row.resultId])return {error:'The recipe Loot result is unavailable.'};
+  if(id===silverRecipe){const stock=silverIngotStock(g);if(stock.error)return stock;}
   return {recipeId:id,profession,resultName:row.result,goldSpent,researchDiscount,regionalDiscount:regional.discount,...(forgeDiscount?{forgeDiscount}:{}),materials:clone(plan.materials),materialSubstitution:clone(plan.substitution),consumeCrystal:plan.consumeCrystal,discountMarks:regional.marks,discountKey:regional.key};
  }
  function firstVisitFacility(g,hero,row,site,authorizedTile){
@@ -232,6 +235,27 @@
   const key=kind+':'+id,limit=kind==='loot'?LOOT_META[id].stack:1,row=rows.find(item=>item.key===key);
   if(row&&Number(row.qty)<limit)row.qty=Number(row.qty)+1;else rows.push({key,kind,id,qty:1});
  }
+ function silverIngotCopies(entry){
+  if(typeof entry==='string')return Number(entry===silverIngot);
+  if(entry?.id!==silverIngot)return 0;
+  const qty=Number(entry.qty??1);
+  return Number.isSafeInteger(qty)&&qty>0?qty:0;
+ }
+ function silverIngotStock(g){
+  const hasCopy=rows=>Array.isArray(rows)&&rows.some(silverIngotCopies);
+  const stash=g.campaign?.partyStash1061?.items;
+  if(Object.values(g.inventory||{}).some(hasCopy)||hasCopy(g.partyQuestItems)||
+     Array.isArray(stash)&&stash.some(entry=>silverIngotCopies(entry?.item))){
+   return {error:'The party already has the only printed Silver Ingot.'};
+  }
+  if(hasCopy(g.lootDiscard))return {error:'The Silver Ingot is in the Loot discard.'};
+  const rules=masterworks(),stock=rules?.lootStock(g)||[];
+  if(stock.reduce((sum,entry)=>sum+silverIngotCopies(entry),0)!==1||
+     stock.reduce((sum,entry)=>sum+rules.lootCopyCount(entry,silverIngot),0)!==1){
+   return {error:'Refined Silver requires one available Silver Ingot in the Loot Deck.'};
+  }
+  return {stock,rules};
+ }
  function craft(g,hero,id,options={}){
   const plan=craftState(g,hero,id,options.firstVisit||null);if(plan.error)return plan;
   const row=recipe(id),trial=clone(g),rows=trial.inventory?.[hero]||[];
@@ -250,7 +274,12 @@
    strongbox=locationQuestRules().settleQ002StrongboxRepair(trial,hero,options);
    if(strongbox.error)return strongbox;
   }else if(/^EQ\d+$/i.test(rid))addResult(rows,rid,'equipment');
-  else if(/^LT\d+$/i.test(rid)){
+  else if(id===silverRecipe){
+   const {stock,rules,error}=silverIngotStock(trial);
+   if(error)return {error};
+   trial.lootDeck=rules.takeLootCopies(stock,silverIngot,1);
+   addResult(rows,silverIngot,'loot');
+  }else if(/^LT\d+$/i.test(rid)){
    if(LOOT_META[rid].quest){if(!trial.partyQuestItems.includes(rid))trial.partyQuestItems.push(rid)}else addResult(rows,rid,'loot');
   }else if(rid==='Quest Item')trial.partyQuestItems.push(`CRAFT:${row.id}:${row.result}`);
   else{trial.craftedSpecials=Array.isArray(trial.craftedSpecials)?trial.craftedSpecials:[];trial.craftedSpecials.push({recipeId:row.id,resultId:rid,name:row.result,owner:hero,at})}
@@ -261,7 +290,8 @@
   // The complete validated result commits together; previews and failures never spend.
   for(const field of ['gold','inventory','partyQuestItems','craftedSpecials','lootDiscard'])if(Object.prototype.hasOwnProperty.call(trial,field))g[field]=trial[field];
   for(const field of ['researchPrep3252','professionCraftedThisDowntime3280','repPerks3360'])if(Object.prototype.hasOwnProperty.call(trial.campaign,field))g.campaign[field]=trial.campaign[field];
-  if(strongbox){g.lootDeck=trial.lootDeck;g.campaign.q002=trial.campaign.q002;}
+  if(strongbox||id===silverRecipe)g.lootDeck=trial.lootDeck;
+  if(strongbox)g.campaign.q002=trial.campaign.q002;
   return {...plan,type:'CraftRecipe',choice:clone(state(g).activities[hero]),...(strongbox?{strongboxLootId:strongbox.itemId}:{})};
  }
  return {version:VERSION,token,state,tier,gatherPool,validate,act,recipe,craftState,craft,firstVisitRecipes,firstVisitCraft,availableTool:craftingToolAt,arcaneForgeUnlocked,ingredientQuantity,professions:[...PROFESSIONS],types:[...TYPES]};

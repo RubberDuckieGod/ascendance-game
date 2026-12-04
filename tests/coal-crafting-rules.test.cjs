@@ -28,6 +28,7 @@ function fixture(recipe) {
    '0,1': {id: 'L031', name: 'Goblin Mines', enemies: []},
   },
   inventory: {Aldric: inventory}, partyQuestItems: [], lootDiscard: ['LT015'],
+  lootDeck: recipe.id === 'CR148' ? ['LT004', 'LT097'] : ['LT004'],
  };
  assert.equal(crafting.act(g, 'Aldric', 'Craft').error, undefined);
  return g;
@@ -60,6 +61,7 @@ test('All eleven Coal recipes consume the exact inventory, leave Hero Actions al
   assert.equal(result.error, undefined, recipe.id);
   assert.equal(g.gold, 500 - gold, recipe.id);
   assert.equal(g.actions, 3, recipe.id);
+  assert.deepEqual(g.lootDeck, ['LT004'], recipe.id);
   assert.deepEqual(g.lootDiscard, ['LT015', ...recipe.materials.filter(({id}) => id.startsWith('LT'))
    .flatMap(({id, qty}) => Array(qty).fill(id))], recipe.id);
   if (recipe.resultId === 'Quest Item') {
@@ -71,4 +73,34 @@ test('All eleven Coal recipes consume the exact inventory, leave Hero Actions al
    assert.deepEqual(g.partyQuestItems, [], recipe.id);
   }
  }
+});
+
+test('Refined Silver refuses inaccessible or conflicting ingot stock without spending', () => {
+ const recipe = crafting.recipe('CR148');
+ const ingot = {key: 'loot:LT097', kind: 'loot', id: 'LT097', qty: 1};
+ for (const [alter, error] of [
+  [g => {g.lootDeck = ['LT004'];}, /available Silver Ingot/],
+  [g => {g.lootDeck.push('LT097');}, /available Silver Ingot/],
+  [g => {g.lootDeck[1] = {id: 'LT097', qty: 1, sealed: true};}, /available Silver Ingot/],
+  [g => {g.sealedLootDeck = true;}, /available Silver Ingot/],
+  [g => {g.lootDiscard.push('LT097');}, /Loot discard/],
+  [g => {g.inventory.Lyra = [ingot];}, /only printed Silver Ingot/],
+  [g => {g.campaign.partyStash1061 = {items: [{item: ingot}]};}, /only printed Silver Ingot/],
+  [g => {g.hero.x = 1;}, /Requires Forge/],
+ ]) {
+  const g = fixture(recipe);
+  alter(g);
+  const before = structuredClone(g);
+  assert.match(crafting.craftState(g, 'Aldric', recipe.id).error, error);
+  assert.match(crafting.craft(g, 'Aldric', recipe.id).error, error);
+  assert.deepEqual(g, before);
+ }
+});
+
+test('Refined Silver accepts one ordinary stock copy from a previously saved row', () => {
+ const g = fixture(crafting.recipe('CR148'));
+ g.lootDeck[1] = {id: 'LT097', qty: '1'};
+ assert.equal(crafting.craft(g, 'Aldric', 'CR148').goldSpent, 12);
+ assert.deepEqual(g.lootDeck, ['LT004']);
+ assert.deepEqual(g.inventory.Aldric, [{key: 'loot:LT097', kind: 'loot', id: 'LT097', qty: 1}]);
 });
