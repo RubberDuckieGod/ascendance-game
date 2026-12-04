@@ -79,7 +79,8 @@ function freeBasic33612(h,q,label='Equipment free Attack',finalDamageMod=0){
  let fake={id:'BASIC-EQ',name:label,category:'Attack',rules:'Make a basic Attack.',keywords:'',traits:'',range:'Your Location'};
  try{if(globalThis.isRuntimeHero?.(h))return !!globalThis.runtimeHeroAttackEnemy?.(h,fake,q,Number(finalDamageMod||0),0)}catch(_){}
  let before=Number(q.en.hp||0),base=Number(globalThis.heroAttackValueFor?.(h)||0),ctx=baseExtraAttackMods(h,fake,q,true),av=base+Number(ctx.bonus||0),arm=Math.max(0,Number(globalThis.effArmor?.(q.en)||q.en.armor||0)-Number(ctx.ignore||0)),dmg=Math.max(0,av-arm+Number(finalDamageMod||0));
- if(ctx.whetstoneWeaponId&&globalThis.ascStatusRules33627)globalThis.ascStatusRules33627.damage(q.en,dmg,{isAttack:true,attackerId:h,whetstoneWeaponId:ctx.whetstoneWeaponId});
+ const weaponAttack=wdef(h)?.id==='EQ024';
+ if((ctx.whetstoneWeaponId||weaponAttack)&&globalThis.ascStatusRules33627)globalThis.ascStatusRules33627.damage(q.en,dmg,{isAttack:true,attackerId:h,weaponAttack,whetstoneWeaponId:ctx.whetstoneWeaponId});
  else q.en.hp=Math.max(0,q.en.hp-dmg);
  logx(`${label}: ${globalThis.heroDisplayName?.(h)||h} Attack ${av} − ${q.en.name} Armor ${arm}${finalDamageMod?` ${finalDamageMod>0?'+':''}${finalDamageMod} Damage modifier`:''} = ${dmg} damage.`);
  if(ctx.post&&q.en.hp>0)directEnemy(h,q,ctx.post,'Equipment bonus damage');let dead=q.en.hp<=0;if(dead){try{globalThis.recordKill32521?.(h,q.en,label)}catch(_){};try{q.t.enemies=q.t.enemies.filter(x=>x!==q.en)}catch(_){};logx(`${q.en.name} is Defeated by ${globalThis.heroDisplayName?.(h)||h}.`);try{globalThis.q001AfterEnemyDefeat?.()}catch(_){}}
@@ -245,7 +246,6 @@ function afterExtraAttack(h,c,q,damage,dead,ctx,forBasic=false){let en=q?.en,s=e
  if(dead&&eq(h,'EQ018')&&s.eq018CrashEnc!==enc){s.eq018CrashEnc=enc;for(const other of (globalThis.livingEnemies?.(q.t)||[]))globalThis.addCond?.(other,'Staggered');logx('Stormcleaver — Thunder Crash: nearby Enemies gain Staggered (-1 Attack on their next Attack).')}
  if(damage>0&&eq(h,'EQ022')&&s.eq022Enc!==enc){s.eq022Enc=enc;globalThis.addCond?.(en,'Staggered');logx('Steel Warhammer — Concussive Strike: Staggered recorded on target.')}
  if(damage>0&&eq(h,'EQ023')&&en.hp>0){let ref=enemyRef(en);if(ref&&confirm(`Maul of the Mountain — Earthbreaker: Push ${en.name}?`)){if(!moveEnemy(h,ref,'Earthbreaker'))directEnemy(h,ref,1,'Heavy Impact')}}
- if(dead&&eq(h,'EQ024')&&/(undead|demon)/.test(et)&&s.eq024Enc!==enc){s.eq024Enc=enc;heal(h,2,'Blessed Morningstar — Divine Resolve')}
  if(damage>0&&eq(h,'EQ032')&&markOnce(h,'eq032','round')){let other=secondEnemy(q,en);if(other)directEnemy(h,{en:other,t:q.t},1,'Halberd — Sweeping Strike')}
  if(dead&&eq(h,'EQ033')&&markOnce(h,'eq033move','round')&&confirm('Dragon Lance — Skewer: move 1 connected Location for free?'))freeMove(h,'Skewer',1)
  if(damage>0&&eq(h,'EQ034')&&markOnce(h,'eq034','round')&&en.hp>0&&confirm(`Trident of the Tides — Tidal Pull: move ${en.name}?`)){let ref=enemyRef(en);if(ref)moveEnemy(h,ref,'Tidal Pull')}
