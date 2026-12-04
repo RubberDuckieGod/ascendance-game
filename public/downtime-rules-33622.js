@@ -156,12 +156,36 @@
   const instance=String(c.instanceId32537||c.playerScaling32761?.current?.instance||'legacy');
   return Object.values(c.questRewardReceipts33622||{}).some(receipt=>receipt?.quest==='Q025'&&receipt.event==='WE009'&&receipt.instance===instance);
  }
- function craftingToolAt(g,hero,tool){
-  if(!g?.campaign||tool==='Arcane Forge'&&g.campaign.downtime!==true)return null;
-  const pos=mechanics?.pos(g,hero),key=pos&&`${pos.x},${pos.y}`,tile=g.tiles?.[key],c=g.campaign;
+ const mountainHeartChoices=['Seal','Harmonize','Shatter'];
+ const highForgeLegendaryRecipes=new Set(['CR104','CR187','CR190','CR195']);
+ const legendaryForgeRequirement='Requires Legendary Forge at a functioning High Forge after completing Q036.';
+ function legendaryForgeUnlocked(g){
+  const c=g?.campaign;
+  if(c?.questStatus?.Q036!=='Completed')return false;
+  const instance=String(c.instanceId32537||c.playerScaling32761?.current?.instance||'legacy');
+  if(Object.values(c.questRewardReceipts33622||{}).some(receipt=>receipt?.quest==='Q036'&&receipt.event==='WE012'&&
+     receipt.instance===instance&&receipt.source==='mountain-heart-choice'&&mountainHeartChoices.includes(receipt.mountainHeartChoice)))return true;
+  if(g.roomAuthority3300)return c.legacyLegendaryForge1061===true;
+  return mountainHeartChoices.includes(c.c3MountainHeartChoice)&&Array.isArray(c.history)&&
+   c.history.some(entry=>entry?.quest==='Q036'&&entry.event==='WE012'&&entry.outcome==='Completed');
+ }
+ function craftingToolAt(g,hero,tool,craftSite=null){
+  const c=g?.campaign;
+  if(!c||['Arcane Forge','Legendary Forge'].includes(tool)&&c.downtime!==true)return null;
+  const visiting=craftSite==='L089'&&tool==='Legendary Forge'&&g.partyHeroes?.includes(hero);
+  if(craftSite!=null&&!visiting)return null;
+  const pos=mechanics?.pos(g,hero),position=pos&&`${pos.x},${pos.y}`;
+  const [key,tile]=visiting?(Object.entries(g.tiles||{}).find(([,t])=>t?.id==='L089')||
+   ['L089',{id:'L089',name:'High Forge',revealed:true,enemies:[]}]) : [position,g.tiles?.[position]];
   if(!tile?.id||tile.revealed===false||tile.unrevealed||tile.faceDown||c.craftingPermitted===false||tile.craftingPermitted===false)return null;
   const changes=c.facilityChanges?.[tile.id],disabled=Array.isArray(changes?.disabled)?changes.disabled:[];
-  if(disabled.includes(tool)||firstVisitRules()?.serviceAvailable(g,{id:tile.id,key,hero})!==true)return null;
+  const legendary=tool==='Legendary Forge'&&tile.id==='L089';
+  if(disabled.includes(tool)||legendary&&!legendaryForgeUnlocked(g))return null;
+  // Q036 ends Campaign III and opens Downtime. Apply the ordinary service checks to its post-victory forge.
+  const serviceGame=legendary?{...g,campaign:{...c,campaignEnded:false},
+   tiles:visiting&&!g.tiles?.[key]?{...g.tiles,[key]:tile}:g.tiles}:g;
+  if(firstVisitRules()?.serviceAvailable(serviceGame,{id:tile.id,key,hero})!==true)return null;
+  if(legendary)return tile;
   if(tool==='Arcane Forge')return tile.id==='L089'&&arcaneForgeUnlocked(g)?tile:null;
   const printed=(tile.id==='L000'&&tool==='Forge')||
    (tile.id==='L088'&&['Forge','Workbench'].includes(tool))||
@@ -178,16 +202,21 @@
   if(region==='sunscar'&&Number(scores.glasswrights||0)>=1&&/artific|enchant/.test(p)&&!used.glassFriendly){discount+=5;marks.push('glassFriendly')}
   return {discount,marks,key};
  }
- function craftState(g,hero,id,firstVisit=null){
+ function craftState(g,hero,id,firstVisit=null,craftSite=null){
   if(!g?.campaign||g.campaign.downtime!==true)return {error:'Craft during Campaign Downtime.'};
   if(!HEROES.includes(hero)||!g.partyHeroes?.includes(hero))return {error:'Choose a Hero in the current party.'};
   if(state(g).activities[hero]?.type!=='Craft')return {error:'Choose Craft as this Hero\'s Downtime Activity.'};
   const row=recipe(id);if(!row)return {error:'Choose a known crafting recipe.'};
+  const legendary=row.tool==='Legendary Forge';
+  if(craftSite!=null&&(craftSite!=='L089'||!legendary||firstVisit))return {error:'Choose a valid crafting site.'};
   const profession=coreProfession(row),rank=Object.keys(TIER_AT);
   if(rank.indexOf(tier(g,profession))<rank.indexOf(row.tier))return {error:`${profession} Tier ${row.tier} required.`};
   const repairingStrongbox=id==='CR173';
-  const needsSite=repairingStrongbox||isStockRefinement(id)||id==='CR101'||id==='CR201'||row.tool==='Arcane Forge'||['Forge','Master Forge','Workbench'].includes(row.tool)&&capability()?.enabled(g);
-  const site=needsSite?craftingToolAt(g,hero,row.tool):null;
+  const needsHighForge=legendary&&(craftSite==='L089'||highForgeLegendaryRecipes.has(id)||g.tiles?.['0,0']?.id==='L089');
+  const needsSite=needsHighForge||repairingStrongbox||isStockRefinement(id)||id==='CR101'||id==='CR201'||row.tool==='Arcane Forge'||['Forge','Master Forge','Workbench'].includes(row.tool)&&capability()?.enabled(g);
+  const heroSite=needsSite||legendary?craftingToolAt(g,hero,row.tool,craftSite):null;
+  const site=legendary&&heroSite?.id!=='L089'?null:heroSite;
+  if(needsHighForge&&!site)return {error:legendaryForgeRequirement};
   if(needsSite&&!site)return {error:row.tool==='Arcane Forge'?'Requires Arcane Forge at a functioning High Forge after completing Q025.':`Requires ${row.tool}`};
   const facility=firstVisit?firstVisitFacility(g,hero,row,firstVisit.site,site):site?null:facilityError(g,row);if(facility)return {error:facility};
   const locked=unlockError(g,row);if(locked)return {error:`Unlock: ${locked}`};
@@ -265,7 +294,7 @@
   return {stock,rules};
  }
  function craft(g,hero,id,options={}){
-  const plan=craftState(g,hero,id,options.firstVisit||null);if(plan.error)return plan;
+  const plan=craftState(g,hero,id,options.firstVisit||null,options.craftSite);if(plan.error)return plan;
   const row=recipe(id),trial=clone(g),rows=trial.inventory?.[hero]||[];
   if(trial.lootDiscard!=null&&!Array.isArray(trial.lootDiscard))return {error:'The Loot discard is unavailable.'};
   for(const material of plan.materials){
@@ -305,5 +334,5 @@
   if(strongbox)g.campaign.q002=trial.campaign.q002;
   return {...plan,type:'CraftRecipe',choice:clone(state(g).activities[hero]),...(strongbox?{strongboxLootId:strongbox.itemId}:{})};
  }
- return {version:VERSION,token,state,tier,gatherPool,validate,act,recipe,listRecipes:()=>CRAFT_RECIPES.map(clone),craftState,craft,isStockRefinement,firstVisitRecipes,firstVisitCraft,availableTool:craftingToolAt,arcaneForgeUnlocked,ingredientQuantity,professions:[...PROFESSIONS],types:[...TYPES]};
+ return {version:VERSION,token,state,tier,gatherPool,validate,act,recipe,listRecipes:()=>CRAFT_RECIPES.map(clone),craftState,craft,isStockRefinement,firstVisitRecipes,firstVisitCraft,availableTool:craftingToolAt,arcaneForgeUnlocked,legendaryForgeUnlocked,ingredientQuantity,professions:[...PROFESSIONS],types:[...TYPES]};
 });

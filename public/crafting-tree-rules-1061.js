@@ -71,6 +71,7 @@
     blueprint?.id ? `Learn ${blueprint.id}${blueprint.hubName ? ' at ' + blueprint.hubName : ''}.` : row.unlock || '';
    const notes = [...(recipeNotes[id] || [])];
    if (row.tool === 'Arcane Forge') notes.push('High Forge unlocks this tool after Q025.');
+   if (row.tool === 'Legendary Forge') notes.push('After Q036, visit the Legendary Forge at High Forge from Downtime Crafting.');
    if (masterwork && row.slot) notes.push(`Installation requires eligible equipment for ${row.slot}.`);
    const recipe = {
     id, name: row.name || id, resultId: row.resultId || outputKey, result, outputKey,
