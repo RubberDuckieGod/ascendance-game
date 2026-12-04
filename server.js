@@ -220,6 +220,10 @@ function parseSavedRoom3364(f){
    questRewards33622.mountainHeartChoices.includes(campaign.c3MountainHeartChoice)&&
    Array.isArray(campaign.history)&&campaign.history.some(entry=>entry?.quest==='Q036'&&entry.event==='WE012'&&entry.outcome==='Completed');
  }
+ if(campaign&&!Object.hasOwn(campaign,'sacredForgeLegacyChecked1061')){
+  Object.keys(saved.state.game.tiles||{}).some(key=>firstVisit1061.rememberSacredForge(saved.state.game,key));
+  campaign.sacredForgeLegacyChecked1061=true;
+ }
  if(campaign&&!Object.hasOwn(campaign,'ancientBannerLegacyChecked1061')){
   questRewards33622.historicalGoblinBanner(saved.state.game);
   campaign.ancientBannerLegacyChecked1061=true;
@@ -238,6 +242,9 @@ function preserveForgeAccess1061(game,previous){
  const sameCampaign=existing&&existing.instanceId32537===campaign.instanceId32537;
  campaign.legacyArcaneForge1061=!!sameCampaign&&existing.legacyArcaneForge1061===true;
  campaign.legacyLegendaryForge1061=!!sameCampaign&&existing.legacyLegendaryForge1061===true;
+ campaign.sacredForgeLegacyChecked1061=true;
+ if(game.firstVisitCampaign1063&&typeof game.firstVisitCampaign1063==='object')delete game.firstVisitCampaign1063.sacredForge;
+ if(sameCampaign&&firstVisit1061.sacredForgeDiscovered(previous))firstVisit1061.campaignState(game).sacredForge=true;
  const receipts=campaign.questRewardReceipts33622;
  if(receipts&&typeof receipts==='object'&&!Array.isArray(receipts)){
   for(const [key,receipt] of Object.entries(receipts))if(['Q025','Q036'].includes(receipt?.quest))delete receipts[key];
@@ -2154,6 +2161,11 @@ function placeLocation3305(r,hero,cmd,direct=false){
   if(!placement)return {error:'Choose an authored rotation on the edge selected for Scout’s Kit.'};
   placedEdges=placement.edges;
  }
+ if(tile.id==='L107'&&!p?.scoutKit1061){
+  const place={...cmd,edges:placedEdges};
+  const valid=['N','E','S','W'].some(direction=>scoutKit1061.findPlacement(g,hero,tile,place,direction));
+  if(!valid)return {error:'Place Forge-Shrine on a connected edge of your Hero’s revealed Location.'};
+ }
  const issue=locationQuest33627.placementIssue(g,tile,k)||locationQuest33627.q055RoutePlacementIssue(g,hero,tile,x,y,placedEdges)||
   locationQuest33627.q059RoutePlacementIssue(g,hero,tile,x,y,placedEdges)||locationQuest33627.q060RoutePlacementIssue(g,hero,tile,x,y,placedEdges)||
   locationQuest33627.q063RoutePlacementIssue(g,tile,x,y,placedEdges);
@@ -2164,6 +2176,7 @@ function placeLocation3305(r,hero,cmd,direct=false){
    const skipIds=new Set((Array.isArray(cmd.skippedIds)?cmd.skippedIds:[]).map(String));if(skipIds.size){const keep=[];for(const t of g.pool){if(skipIds.has(exploreCardKey3305(t)))skipped.push(t);else keep.push(t)}g.pool=keep}
  }
  tile.edges=clone3301(placedEdges);tile.enemies=Array.isArray(tile.enemies)?tile.enemies:[];tile.revealingHero33627=hero;tile.revealedRound33627=Number(g.round||1);tile.revealResolved=false;delete tile.firstReveal33627;g.tiles=g.tiles||{};g.tiles[k]=tile;
+ const sacredForge=tile.id==='L107'&&firstVisit1061.rememberSacredForge(g,k);
  if(tile.id==='L021')q012Banner1061.init(g);
  if((tile.id==='L188'&&g.campaign?.currentQuest==='Q056')||locationQuest33627.q060SuppressesEncounter(g,tile))tile.enc=false;
  // Placement commits the mandatory Reveal grants in the revealing activation.
@@ -2186,7 +2199,7 @@ function placeLocation3305(r,hero,cmd,direct=false){
  const caravan=hotfix1067.caravan(g,k,party3300(g).length),combatChanged=!!(caravan.changed||chainworks?.changed||vault?.changed||trench?.changed||deepheart?.changed||warCamp?.changed);
  if(combatChanged)ensureEnemyIds3301(g,r);
  return {changed:true,placed:{tileKey:k,tile:explorationTile3305(tile)},...(heroChanged?{heroChanged}:{}),...(inspiredReveal?{inspiredReveal}:{}),
-  ...(combatChanged||inspiredReveal||route.changed||descentGate.changed?{fullStateChanged:true}:{}),...(combatChanged?{combatChanged:true}:{})};
+  ...(combatChanged||inspiredReveal||route.changed||descentGate.changed||sacredForge?{fullStateChanged:true}:{}),...(combatChanged?{combatChanged:true}:{})};
 }
 function reorderPool3305(r,cmd){
  const g=gameFromRoom3300(r),ids=(Array.isArray(cmd.order)?cmd.order:[]).map(String),pool=g.pool||[];if(ids.length!==pool.length)return {error:'Pool reorder length mismatch.'};
@@ -2793,7 +2806,7 @@ wss.on('connection',ws=>{
    if(!g||!r.adventureStarted){reject('Adventure is not active.');return}
    if(!id||id.length>200||['__proto__','constructor','prototype'].includes(id)){reject('A valid Downtime command id is required.');return}
    if(hero!==String(ws.role||'')||!party3300(g).includes(hero)){reject('A player may only choose their own connected Hero’s Downtime Activity.');return}
-   if(craftSite!==undefined&&(op!=='CRAFT_RECIPE'||craftSite!=='L089')){reject('Choose an authorized crafting site.');return}
+   if(craftSite!==undefined&&(op!=='CRAFT_RECIPE'||!['L089','L107'].includes(craftSite))){reject('Choose an authorized crafting site.');return}
    const legacy=op==='ACTIVITY'||op==='CRAFT_RECIPE',modern=masterworksDowntimeCapability1061.enabled(g);
    const typed=legacy||!modern?null:typedDowntime1061(op,type,cmd,token);
    if(!legacy&&!typed){
@@ -3197,6 +3210,9 @@ wss.on('connection',ws=>{
       send(ws,{type:'PARTY_DEBUG',room:rn,from:'SERVER',data:{stage:'AUTHORITATIVE_START_STATE_ACCEPTED',players:roles,revision:r.revision,openingEnemies:snap.game?.tiles?.['0,0']?.enemies?.length??null}});
     }
     if(!r.adventureStarted&&r.latestState?.game?.enemyRules1074?.q030?.setup&&!r.latestState.game.enemyRules1074.q030.setup.finalized)enemyWorld1074.q030Setup(r.latestState.game,{fresh:true,finalize:true});
+    const startingGame=gameFromRoom3300(r);
+    if(!r.adventureStarted&&startingGame?.campaign?.currentQuest==='Q032'&&startingGame.campaign.activeEvent==='WE011'&&
+       Number(startingGame.round)===1&&Object.keys(startingGame.tiles||{}).length===1)firstVisit1061.rememberSacredForge(startingGame,'0,0');
     r.adventureStarted=true;
     if(r.latestState&&typeof r.latestState==='object'){r.latestState.adventureStarted32723=true;ensureEnemyIds3301(r.latestState.game,r);if(!r.turnAuthority3300)r.turnAuthority3300=buildTurnAuthority3300(r);applyTurnAuthorityToGame3300(r);saveRoomState(rn,r.latestState)}
     for(const peer of live){send(peer,{type:'PARTY_DEBUG',room:rn,from:'SERVER',data:{stage:'ADVENTURE_START_SENDING',to:peer.role,revision:r.revision}});send(peer,{type:'ADVENTURE_START',room:rn,from:'SERVER',revision:r.revision,data:{started:true,game:r.latestState,heroes:[...roles]}})}
@@ -3706,7 +3722,8 @@ wss.on('connection',ws=>{
    if(cacheResolve&&cmd.encounterSerial33621!==pending.encounterSerial33621){reject('Resolve the current First Visit Encounter.');return;}
    const cacheDraw=op==='ENCOUNTER_DRAW'&&cmd.source==='First Visit'&&firstVisitCache1061.isCache(g.tiles?.[cmd.origin?.firstVisitTileKey||`${cmd.origin?.x},${cmd.origin?.y}`]);
    const cacheTransaction=cacheResolve||cacheDraw;
-   const explorationBaseline=(scoutTransaction||signalTransaction||cacheTransaction)&&scoutRoomBaseline1061(r);
+   const sacredForgePlacement=['EXPLORE_PLACE','EXPLORE_DIRECT_PLACE'].includes(op)&&cmd.tileId==='L107';
+   const explorationBaseline=(scoutTransaction||signalTransaction||cacheTransaction||sacredForgePlacement)&&scoutRoomBaseline1061(r);
    let result;
    if(scoutOffer){
     if(pending)result={error:'This Hero already has a room-owned prompt pending.'};
@@ -3777,7 +3794,7 @@ wss.on('connection',ws=>{
    if(result?.changed||turnChanged33010){
     if(result?.changed)bumpExplore3305(r);
     if(!saveRoomState(rn,r.latestState)&&explorationBaseline){
-     Object.assign(r,explorationBaseline);reject(cacheTransaction?'The First Visit Encounter could not be saved. Retry the same action.':signalTransaction?'The Goblin Signal Flags step could not be saved. Retry the same action.':'The Scout’s Kit step could not be saved. Retry the same action.');return;
+     Object.assign(r,explorationBaseline);reject(cacheTransaction?'The First Visit Encounter could not be saved. Retry the same action.':signalTransaction?'The Goblin Signal Flags step could not be saved. Retry the same action.':sacredForgePlacement?'Forge-Shrine discovery could not be saved. Retry the same placement.':'The Scout’s Kit step could not be saved. Retry the same action.');return;
     }
    }
    debugEvent('ROOM_EXPLORATION_COMMAND_3305',{room:rn,hero,id,op,round,exploreSeq:r.exploreSeq3305,result,actions:t?.actions?.[hero]});

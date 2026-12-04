@@ -38,14 +38,14 @@
   if(requiresGoblinKingVictory(recipe.id))recipe.unlock=goblinKingUnlock;
  }
  const mechanics=typeof module==='object'&&module.exports?require('./mechanics-rules-33621.js'):root.ascMechanicsRules33621;
- const isStockRefinement=id=>id==='CR148'||id==='CR149';
+ const isStockRefinement=id=>id==='CR148'||id==='CR149'||id==='CR151';
  const masterworks=()=>typeof module==='object'&&module.exports?require('./masterworks-downtime-rules-1061.js'):root.ascMasterworksDowntime1061;
  const equipmentRules=()=>typeof module==='object'&&module.exports?require('./equipment-instances-1061.js'):root.ascEquipmentInstances1061;
  const capability=()=>typeof module==='object'&&module.exports?require('./masterworks-downtime-capability-1061.js'):root.ascMasterworksDowntimeCapability1061;
  const firstVisitRules=()=>typeof module==='object'&&module.exports?require('./first-visit-rules-v1061.js'):root.ascFirstVisit1061;
  const locationQuestRules=()=>typeof module==='object'&&module.exports?require('./location-quest-rules-33627.js'):root.ascLocationQuestRules33627;
  const questRewards=()=>typeof module==='object'&&module.exports?require('./quest-rewards-rules-33622.js'):root.ascQuestRewardRules33622;
- const sourcedLoot=new Set(['LT093','LT094','LT098','LT135','LT160']);
+ const sourcedLoot=new Set(['LT070','LT093','LT094','LT098','LT135','LT160']);
  const clone=value=>value==null?value:JSON.parse(JSON.stringify(value));
  function token(g){
   const c=g?.campaign||{},o=c.lastQuestOutcome||{};
@@ -62,7 +62,7 @@
  }
  function gatherPool(g,profession){
   const rank=Object.keys(TIER_AT),max=rank.indexOf(tier(g,profession));
-  // Named campaign rewards and refined Gold have their own finite Loot sources.
+  // These campaign rewards and refined materials have their own finite Loot sources.
   return (GATHER_MATERIALS[profession]||[]).filter(([tierRank,id])=>tierRank<=max&&!sourcedLoot.has(id)).map(([,id])=>id);
  }
  function validate(g,hero,type,profession=''){
@@ -115,10 +115,11 @@
   return Object.entries(disciplines).find(([,values])=>values.includes(row.profession))?.[0]||'Artificing';
  }
  function ownsPartyLoot(g,id){return (g.partyQuestItems||[]).includes(id)||(g.partyHeroes||[]).some(h=>(g.inventory?.[h]||[]).some(row=>row.kind==='loot'&&row.id===id&&row.qty>0))}
- function unlockError(g,row){
+ function unlockError(g,row,site){
   const u=String(row.unlock||'None').trim(),c=g.campaign;
   if(!u||u==='None'||/^Crafting Tier (II|III|IV|V)$/i.test(u))return null;
   if(requiresGoblinKingVictory(row.id))return questRewards()?.goblinTrophyVictory?.(g)?null:u;
+  if(row.tool==='Sacred Forge'&&['Access to Sacred crafting','Access to a Sacred forge or priest'].includes(u))return site?.id==='L107'?null:u;
   if(row.id==='CR166')return c.goblinSignalMethods1061===true?null:'Discover Goblin signal methods by resolving the Travel Encounter from Goblin Signal Flags.';
   if(row.id==='CR173')return locationQuestRules().repairQ002StrongboxError(g);
   const chargeSite={CR168:'L019',CR169:'L031'}[row.id];
@@ -165,6 +166,8 @@
  const mountainHeartChoices=['Seal','Harmonize','Shatter'];
  const highForgeLegendaryRecipes=new Set(['CR104','CR187','CR190','CR195','CR200']);
  const legendaryForgeRequirement='Requires Legendary Forge at a functioning High Forge after completing Q036.';
+ const forgeVisitSites={'Legendary Forge':'L089','Sacred Forge':'L107'};
+ const sacredForgeRequirement='Discover Forge-Shrine, then visit its functioning Sacred Forge during Downtime.';
  function legendaryForgeUnlocked(g){
   const c=g?.campaign;
   if(c?.questStatus?.Q036!=='Completed')return false;
@@ -177,21 +180,23 @@
  }
  function craftingToolAt(g,hero,tool,craftSite=null){
   const c=g?.campaign;
-  if(!c||['Arcane Forge','Legendary Forge'].includes(tool)&&c.downtime!==true)return null;
-  const visiting=craftSite==='L089'&&tool==='Legendary Forge'&&g.partyHeroes?.includes(hero);
+  if(!c||(tool==='Arcane Forge'||forgeVisitSites[tool])&&c.downtime!==true)return null;
+  const visiting=craftSite!=null&&craftSite===forgeVisitSites[tool]&&g.partyHeroes?.includes(hero);
   if(craftSite!=null&&!visiting)return null;
   const pos=mechanics?.pos(g,hero),position=pos&&`${pos.x},${pos.y}`;
-  const [key,tile]=visiting?(Object.entries(g.tiles||{}).find(([,t])=>t?.id==='L089')||
-   ['L089',{id:'L089',name:'High Forge',revealed:true,enemies:[]}]) : [position,g.tiles?.[position]];
+  const [key,tile]=visiting?(Object.entries(g.tiles||{}).find(([,t])=>t?.id===craftSite)||
+   [craftSite,{id:craftSite,name:craftSite==='L089'?'High Forge':'Forge-Shrine',revealed:true,enemies:[]}]) : [position,g.tiles?.[position]];
   if(!tile?.id||tile.revealed===false||tile.unrevealed||tile.faceDown||c.craftingPermitted===false||tile.craftingPermitted===false)return null;
   const changes=c.facilityChanges?.[tile.id],disabled=Array.isArray(changes?.disabled)?changes.disabled:[];
   const legendary=tool==='Legendary Forge'&&tile.id==='L089';
+  const sacred=tool==='Sacred Forge';
   if(disabled.includes(tool)||legendary&&!legendaryForgeUnlocked(g))return null;
-  // Q036 ends Campaign III and opens Downtime. Apply the ordinary service checks to its post-victory forge.
-  const serviceGame=legendary?{...g,campaign:{...c,campaignEnded:false},
+  if(sacred&&(tile.id!=='L107'||!firstVisitRules()?.sacredForgeDiscovered(g)))return null;
+  // Apply ordinary service checks during Downtime after a campaign finale, too.
+  const serviceGame=legendary||sacred?{...g,campaign:{...c,campaignEnded:false},
    tiles:visiting&&!g.tiles?.[key]?{...g.tiles,[key]:tile}:g.tiles}:g;
   if(firstVisitRules()?.serviceAvailable(serviceGame,{id:tile.id,key,hero})!==true)return null;
-  if(legendary)return tile;
+  if(legendary||sacred)return tile;
   if(tool==='Arcane Forge')return tile.id==='L089'&&arcaneForgeUnlocked(g)?tile:null;
   const printed=(tile.id==='L000'&&tool==='Forge')||
    (tile.id==='L088'&&['Forge','Workbench'].includes(tool))||
@@ -213,19 +218,20 @@
   if(!HEROES.includes(hero)||!g.partyHeroes?.includes(hero))return {error:'Choose a Hero in the current party.'};
   if(state(g).activities[hero]?.type!=='Craft')return {error:'Choose Craft as this Hero\'s Downtime Activity.'};
   const row=recipe(id);if(!row)return {error:'Choose a known crafting recipe.'};
-  const legendary=row.tool==='Legendary Forge';
-  if(craftSite!=null&&(craftSite!=='L089'||!legendary||firstVisit))return {error:'Choose a valid crafting site.'};
+  const legendary=row.tool==='Legendary Forge',sacred=row.tool==='Sacred Forge';
+  if(craftSite!=null&&(craftSite!==forgeVisitSites[row.tool]||firstVisit))return {error:'Choose a valid crafting site.'};
   const profession=coreProfession(row),rank=Object.keys(TIER_AT);
   if(rank.indexOf(tier(g,profession))<rank.indexOf(row.tier))return {error:`${profession} Tier ${row.tier} required.`};
   const repairingStrongbox=id==='CR173';
   const needsHighForge=legendary&&(craftSite==='L089'||highForgeLegendaryRecipes.has(id)||g.tiles?.['0,0']?.id==='L089');
-  const needsSite=needsHighForge||repairingStrongbox||isStockRefinement(id)||id==='CR101'||id==='CR201'||row.tool==='Arcane Forge'||['Forge','Master Forge','Workbench'].includes(row.tool)&&capability()?.enabled(g);
+  const needsSite=needsHighForge||sacred||repairingStrongbox||isStockRefinement(id)||id==='CR101'||id==='CR201'||row.tool==='Arcane Forge'||['Forge','Master Forge','Workbench'].includes(row.tool)&&capability()?.enabled(g);
   const heroSite=needsSite||legendary?craftingToolAt(g,hero,row.tool,craftSite):null;
   const site=legendary&&heroSite?.id!=='L089'?null:heroSite;
   if(needsHighForge&&!site)return {error:legendaryForgeRequirement};
+  if(sacred&&!site)return {error:sacredForgeRequirement};
   if(needsSite&&!site)return {error:row.tool==='Arcane Forge'?'Requires Arcane Forge at a functioning High Forge after completing Q025.':`Requires ${row.tool}`};
   const facility=firstVisit?firstVisitFacility(g,hero,row,firstVisit.site,site):site?null:facilityError(g,row);if(facility)return {error:facility};
-  const locked=unlockError(g,row);if(locked)return {error:`Unlock: ${locked}`};
+  const locked=unlockError(g,row,site);if(locked)return {error:`Unlock: ${locked}`};
   if(!mechanics?.craftPlan)return {error:'Crafting material rules are unavailable.'};
   const inventory=g.inventory?.[hero]||[],hasCrystal=inventory.some(item=>item.id==='LT159'&&item.qty>0)||(g.partyQuestItems||[]).includes('LT159');
   const required=repairingStrongbox?{...row,materials:row.materials.filter(material=>material.id!=='LT119')}:row;
@@ -282,7 +288,7 @@
   const key=kind+':'+id,limit=kind==='loot'?LOOT_META[id].stack:1,row=rows.find(item=>item.key===key);
   if(row&&Number(row.qty)<limit)row.qty=Number(row.qty)+1;else rows.push({key,kind,id,qty:1});
  }
- function ingotCopies(entry,id){
+ function refinementCopies(entry,id){
   if(typeof entry==='string')return Number(entry===id);
   if(entry?.id!==id)return 0;
   const qty=Number(entry.qty??1);
@@ -290,7 +296,7 @@
  }
  function refinementStock(g,recipe){
   const {resultId,result,name}=recipe;
-  const copies=entry=>ingotCopies(entry,resultId);
+  const copies=entry=>refinementCopies(entry,resultId);
   const hasCopy=rows=>Array.isArray(rows)&&rows.some(copies);
   const stash=g.campaign?.partyStash1061?.items;
   if(Object.values(g.inventory||{}).some(hasCopy)||hasCopy(g.partyQuestItems)||

@@ -4,7 +4,7 @@ const fs=require('node:fs');
 const path=require('node:path');
 const rules=require('../public/downtime-rules-33622.js');
 const rewards=require('../public/quest-rewards-rules-33622.js');
-const directlySourcedLoot=['LT093','LT094','LT098','LT135','LT160'];
+const directlySourcedLoot=['LT070','LT093','LT094','LT098','LT135','LT160'];
 
 function game(){
  return {gold:10,phase:'End Phase',partyHeroes:['Rowan','Lyra'],inventory:{Rowan:[]},campaign:{downtime:true,currentQuest:'Q003',day:4,lastQuestOutcome:{quest:'Q003',day:4,outcome:'Failed'}}};
@@ -57,7 +57,7 @@ test('Gather eligibility and weighting match final authored recipe order at ever
  }
 });
 
-test('legacy Gather cannot create named campaign rewards or Gold Ingot, or move their stocked copies',()=>{
+test('legacy Gather cannot create the named campaign rewards or finite refinement output',()=>{
  for(const profession of ['Blacksmithing','Enchanting','Artificing']){
   const g=game();g.campaign.professionMastery3280={[profession]:10};g.lootDeck=[...directlySourcedLoot];
   const pool=rules.gatherPool(g,profession);

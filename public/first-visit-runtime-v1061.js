@@ -167,7 +167,11 @@ function install(){
   }
   return beforeProceed.apply(this,arguments);
  };
- const beforeRender=window.render;window.render=function(){const result=beforeRender.apply(this,arguments);schedule();return result};
+ const beforeRender=window.render;window.render=function(){
+  const gg=game();
+  if(gg&&!online()&&!R.sacredForgeDiscovered(gg))Object.keys(gg.tiles||{}).some(key=>R.rememberSacredForge(gg,key));
+  const result=beforeRender.apply(this,arguments);schedule();return result
+ };
  const receive=window.mpHandleMessage;
  window.mpHandleMessage=function(m){
   const out=receive.apply(this,arguments);

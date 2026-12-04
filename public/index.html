@@ -1000,6 +1000,7 @@ button:active:not(:disabled){transform:translateY(1px)}
 <div class="panel"><h2 style="margin-top:0">Crafting</h2>
 <div class="muted" id="craftLocation"></div>
 <button type="button" id="legendaryForgeVisit1061" hidden>Visit Legendary Forge</button>
+<button type="button" id="sacredForgeVisit1061" hidden>Visit Sacred Forge</button>
 <form class="merchantFilters3351 craftRecipeFilters" aria-label="Filter crafting recipes" oninput="renderCrafting()" onreset="setTimeout(()=>renderCrafting(),0)" onsubmit="event.preventDefault()">
   <input id="craftSearch" type="search" placeholder="Search recipes" aria-label="Search crafting recipes" />
   <select id="craftProfession" aria-label="Filter recipes by profession"><option value="">All Professions</option></select>
@@ -2154,13 +2155,20 @@ function renderCrafting(professions,professionOf=recipe=>recipe.profession){
  const tile=heroTile?.id==='L089'?heroTile:currentHeroTile(hero);
  const highForgeTools=['Forge','Master Forge','Arcane Forge','Legendary Forge'];
  const facilities=locationFacilities(tile).filter(tool=>tool!=='Arcane Forge'&&(tile?.id!=='L089'||!highForgeTools.includes(tool)));
- const downtime=window.ascDowntime33622,forgeVisit=downtime?.craftSite?.(hero)==='L089',visitButton=$('#legendaryForgeVisit1061');
+ const downtime=window.ascDowntime33622,site=downtime?.craftSite?.(hero);
+ const forgeVisit=site==='L089',visitButton=$('#legendaryForgeVisit1061');
  const canVisit=rules?.availableTool?.(g,hero,'Legendary Forge','L089')&&mpCanControl(hero);
  visitButton.hidden=!canVisit||heroTile?.id==='L089'&&!forgeVisit;
  visitButton.textContent=forgeVisit?'Return from Legendary Forge':'Visit Legendary Forge';
  visitButton.onclick=()=>downtime?.toggleLegendaryForgeVisit?.(hero);
+ const shrineVisit=site==='L107',shrineButton=$('#sacredForgeVisit1061');
+ shrineButton.hidden=!rules?.availableTool?.(g,hero,'Sacred Forge','L107')||!mpCanControl(hero);
+ shrineButton.textContent=shrineVisit?'Return from Sacred Forge':'Visit Sacred Forge';
+ shrineButton.onclick=()=>downtime?.toggleForgeVisit?.(hero,'L107');
  if(tile?.id==='L089')facilities.push(...highForgeTools.filter(tool=>rules?.availableTool?.(g,hero,tool)));
- $('#craftLocation').textContent=forgeVisit?`${hero} · High Forge · Legendary Forge`:`${hero} · Current Location: ${tile?.name||'Unknown'} · Facilities: ${facilities.length?facilities.join(', '):'None'}`;
+ if(heroTile?.id==='L107'&&rules?.availableTool?.(g,hero,'Sacred Forge')&&!facilities.includes('Sacred Forge'))facilities.push('Sacred Forge');
+ const visitLabel=forgeVisit?'High Forge · Legendary Forge':shrineVisit?'Forge-Shrine · Sacred Forge':'';
+ $('#craftLocation').textContent=visitLabel?`${hero} · ${visitLabel}`:`${hero} · Current Location: ${tile?.name||'Unknown'} · Facilities: ${facilities.length?facilities.join(', '):'None'}`;
  const forgeUnlockQuest={'Arcane Forge':rules?.arcaneForgeUnlocked?.(g)===false?'Q025':null,'Legendary Forge':rules?.legendaryForgeUnlocked?.(g)===false?'Q036':null};
  const catalog=CRAFTING_RECIPES.map(recipe=>({recipe,profession:professionOf(recipe),type:craftResultType(recipe)}));
  const professionsSelect=$('#craftProfession'),typesSelect=$('#craftType');
@@ -2170,6 +2178,7 @@ function renderCrafting(professions,professionOf=recipe=>recipe.profession){
  const query=$('#craftSearch').value.trim().toLowerCase();
  let matching=catalog.filter(({recipe,profession,type})=>{
   if(forgeVisit&&recipe.tool!=='Legendary Forge')return false;
+  if(shrineVisit&&recipe.tool!=='Sacred Forge')return false;
   if(selectedProfession&&profession!==selectedProfession||selectedTier&&recipe.tier!==selectedTier||selectedType&&type!==selectedType)return false;
   if(!query)return true;
   const terms=[recipe.id,recipe.name,recipe.result,recipe.resultId,recipe.profession,profession,type,...recipe.materials.map(material=>material.name)];
@@ -2200,7 +2209,7 @@ function renderCrafting(professions,professionOf=recipe=>recipe.profession){
   const resultKey=window.ascCraftingTreeRules1061?.resultKey(r)||r.resultId;
   const discipline=professions?`<b>${profession}</b> · ${r.profession} discipline`:r.profession;
   const availability=eligibility.ok?'<span class="craftOk">Ready to craft</span>':`<span class="craftNo">${eligibility.reasons.join(' · ')}</span>`;
-  const timing=['CR101','CR148','CR149','CR168','CR169','CR173','CR199','CR201'].includes(r.id)||['Arcane Forge','Legendary Forge'].includes(r.tool)?'Downtime':`${r.actions} Action${r.actions===1?'':'s'}`;
+  const timing=['CR101','CR148','CR149','CR168','CR169','CR173','CR199','CR201'].includes(r.id)||['Arcane Forge','Legendary Forge','Sacred Forge'].includes(r.tool)?'Downtime':`${r.actions} Action${r.actions===1?'':'s'}`;
   const unlockQuest=forgeUnlockQuest[r.tool];
   const tool=unlockQuest?`${r.tool} (complete ${unlockQuest} to unlock at High Forge)`:r.tool;
   card.innerHTML=`<b class="craftingRecipeName1061"></b><div class="craftMeta">${discipline} · ${type} · Tier ${r.tier} · ${timing} · ${r.gold} Gold · Tool: ${tool}</div><div class="craftReq craftingIngredients1061">Materials: </div><div class="craftReq craftingResult1061">Result: <b></b></div><div class="craftReq">${availability}</div>`;
