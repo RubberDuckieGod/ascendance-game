@@ -182,6 +182,8 @@ async function checkCrafting(page, learned) {
       serviceAccess: { L088: true }, professionMastery3280: { Artificing: 4 }, factionReputation3342: {},
     });
     g.campaign.questStatus[quest] = 'Completed';
+    // The Council Workshop was declined on an earlier visit in this campaign.
+    ascFirstVisit1061.campaignState(g).used.L088 = { hero: 'Garruk', quest, day: 1, declined: true };
     for (const material of ['LT032', 'LT073', 'LT069']) addInventoryItem('Garruk', material, 'loot', 1);
     render();
   });
@@ -190,10 +192,6 @@ async function checkCrafting(page, learned) {
   const activity = page.locator('[data-downtime-hero33622="Garruk"]');
   await activity.getByRole('button', { name: 'Craft', exact: true }).click();
   await expect(activity).toContainText('Chosen: Craft');
-  const workshop = page.getByRole('dialog').filter({ hasText: 'The Council Workshop' });
-  if (await workshop.isVisible()) {
-    await workshop.getByRole('button', { name: 'Decline this feature', exact: true }).click();
-  }
   await page.locator('#invTabCrafting').click();
   await page.locator('#craftSearch').fill('CR166');
   const recipe = page.locator('#craftingList .craftRecipe').filter({ hasText: 'CR166 — Goblin Signal Replica' });
