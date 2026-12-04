@@ -183,6 +183,28 @@ body.remoteOwned.remoteSeraphine #seraphineDeckPanel{display:block!important}
 .craftMeta{font-size:11px;color:#9da8b6;margin-top:3px}
 .craftReq{font-size:11px;margin-top:5px}
 .craftOk{font-weight:800}.craftNo{font-weight:800}
+.craftingTreeLink1061{appearance:none;display:inline;color:#f0d398;background:none;border:0;border-radius:3px;padding:0;min-height:0;max-width:100%;font:inherit;text-align:left;text-decoration:underline;text-underline-offset:.18em;white-space:normal;overflow-wrap:anywhere;vertical-align:baseline}
+.craftingTreeLink1061:hover{color:#fff0bf;background:none}
+.craftingTreeLink1061:focus-visible,.craftingTreeDialog1061 button:focus-visible,.craftingTreeDialog1061 summary:focus-visible{outline:2px solid #f0d398;outline-offset:3px}
+.craftingTreeDialog1061{box-sizing:border-box;width:min(50rem,calc(100% - 2rem));max-height:min(84vh,52rem);max-height:min(84dvh,52rem);margin:auto;color:#f1eadf;background:#151b1b;border:1px solid #776141;border-radius:12px;padding:0;overflow:hidden;box-shadow:0 18px 60px #000b}
+.craftingTreeDialog1061[open]{display:flex;flex-direction:column}
+.craftingTreeDialog1061::backdrop{background:#070909c9}
+.craftingTreeHeader1061{display:flex;align-items:flex-start;justify-content:space-between;flex-wrap:wrap;gap:.75rem;padding:1rem 1.25rem;border-bottom:1px solid #514739;background:#1e2422}
+.craftingTreeHeader1061 h2{margin:0;color:#f0d398;font:700 clamp(1.25rem,4vw,1.8rem)/1.2 Georgia,serif;overflow-wrap:anywhere}
+.craftingTreeControls1061{display:flex;gap:.4rem}
+.craftingTreeBody1061{overflow:auto;min-height:0;overscroll-behavior:contain;padding:1rem 1.25rem 1.25rem;font-size:.9rem;line-height:1.45}
+.craftingTreeBody1061 h3{color:#ead3a5;font-size:1rem;margin:1rem 0 .45rem}
+.craftingTreeBody1061 h3:first-child{margin-top:0}
+.craftingTreeList1061{list-style:none;display:grid;gap:.45rem;margin:0;padding:0}
+.craftingTreeList1061 .craftingTreeList1061{border-inline-start:1px solid #846942;margin:.45rem 0 0 .22rem;padding-inline-start:.9rem}
+.craftingTreeList1061 .craftingTreeList1061>li{position:relative}
+.craftingTreeList1061 .craftingTreeList1061>li::before{content:'';position:absolute;inset-inline-start:-.9rem;top:.78em;width:.65rem;border-top:1px solid #846942}
+.craftingTreeBranch1061{padding:.62rem;border:1px solid #554633;border-radius:7px;background:#1b2222}
+.craftingTreeMeta1061,.craftingTreeNote1061{color:#c6bdad;font-size:.83rem;overflow-wrap:anywhere}
+.craftingTreeQuantity1061{font-weight:700;color:#e9cb86;font-variant-numeric:tabular-nums;margin-inline-start:.35rem;white-space:nowrap}
+.craftingTreeBody1061 details{margin:.25rem 0 .35rem;color:#e2c489}
+.craftingTreeBody1061 summary{cursor:pointer}
+@media(max-width:600px){.craftingTreeDialog1061{width:calc(100% - 1rem);max-height:calc(93dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom))}.craftingTreeHeader1061{padding:.75rem}.craftingTreeHeader1061 button{min-height:42px}.craftingTreeBody1061{padding:.75rem}.craftingTreeBody1061 .craftingTreeLink1061{min-height:32px}.craftingTreeList1061 .craftingTreeList1061{padding-inline-start:.7rem}.craftingTreeList1061 .craftingTreeList1061>li::before{inset-inline-start:-.7rem;width:.45rem}}
 
 
 .facilityBadge{margin-top:4px;padding:2px 4px;border:1px solid #8d733f;border-radius:4px;font-size:9px;background:#211c13;color:#e2bd70;white-space:normal}
@@ -1824,7 +1846,7 @@ function lootEligible(card,source){
 }
 function drawLootForHero(hero,source={}){
  ensureLootState();
- let pos=heroPos(hero),t=g.tiles[key(pos.x,pos.y)];
+ let pos=heroPos(hero),t=source.tile||g.tiles[key(pos.x,pos.y)];
  let tags=[...(source.tags||[]),'Exploration',t?.terrain,t?.type,t?.name,...(t?.traits||[])].filter(Boolean);
  let eligible=g.lootDeck.filter(id=>lootEligible(lootById(id),{tags}));
  if(!eligible.length)eligible=g.lootDeck.filter(id=>{let c=lootById(id);return c&&!c.quest&&(c.tags||[]).includes('Any')});
@@ -2111,6 +2133,15 @@ function updateCraftFilterOptions(select,choices){
  choices.forEach(choice=>select.add(new Option(choice,choice)));
  select.value=choices.includes(selected)?selected:'';
 }
+function craftingTreeItemName1061(key,name,recipeId){
+ if(!key)return document.createTextNode(name);
+ const button=document.createElement('button');
+ button.type='button';button.className='craftingTreeLink1061';button.textContent=name;
+ button.dataset.craftingTreeItem=key;
+ if(recipeId)button.dataset.craftingTreeRecipe=recipeId;
+ button.setAttribute('aria-haspopup','dialog');
+ return button;
+}
 function renderCrafting(professions,professionOf=recipe=>recipe.profession){
  const list=$('#craftingList');if(!g||!list)return;
  ensureLootState();
@@ -2156,17 +2187,27 @@ function renderCrafting(professions,professionOf=recipe=>recipe.profession){
  shown.forEach(({recipe:r,profession,type,state})=>{
   const eligibility=state||recipeState(r,hero),card=document.createElement('div');
   card.className='craftRecipe'+(eligibility.ok?'':' locked');
-  const materials=r.materials.map(m=>{
-   if(!/^EQ\d+$/.test(m.id))return `${m.name} x${m.qty}`;
-   const owned=rules?.ingredientQuantity?.(g,hero,m.id);
-   return `${m.id} ${m.name} x${m.qty} (unequipped, without enhancements${Number.isInteger(owned)?` · ${owned} eligible in Inventory`:''})`;
-  }).join('; ')||'None';
+  const resultKey=window.ascCraftingTreeRules1061?.resultKey(r)||r.resultId;
   const discipline=professions?`<b>${profession}</b> · ${r.profession} discipline`:r.profession;
   const availability=eligibility.ok?'<span class="craftOk">Ready to craft</span>':`<span class="craftNo">${eligibility.reasons.join(' · ')}</span>`;
-  const timing=r.id==='CR148'||r.id==='CR173'||r.id==='CR201'||r.tool==='Arcane Forge'?'Downtime':`${r.actions} Action${r.actions===1?'':'s'}`;
+  const timing=['CR101','CR148','CR149','CR168','CR169','CR173','CR201'].includes(r.id)||r.tool==='Arcane Forge'?'Downtime':`${r.actions} Action${r.actions===1?'':'s'}`;
   const tool=r.tool==='Arcane Forge'&&!arcaneForge&&rules?.arcaneForgeUnlocked?.(g)===false?'Arcane Forge (complete Q025 to unlock at High Forge)':r.tool;
-  const result=r.id==='CR173'?`${r.result} · Draw 1 eligible Loot card`:r.result;
-  card.innerHTML=`<b>${r.id} — ${r.name}</b><div class="craftMeta">${discipline} · ${type} · Tier ${r.tier} · ${timing} · ${r.gold} Gold · Tool: ${tool}</div><div class="craftReq">Materials: ${materials}</div><div class="craftReq">Result: <b>${result}</b></div><div class="craftReq">${availability}</div>`;
+  card.innerHTML=`<b class="craftingRecipeName1061"></b><div class="craftMeta">${discipline} · ${type} · Tier ${r.tier} · ${timing} · ${r.gold} Gold · Tool: ${tool}</div><div class="craftReq craftingIngredients1061">Materials: </div><div class="craftReq craftingResult1061">Result: <b></b></div><div class="craftReq">${availability}</div>`;
+  card.querySelector('.craftingRecipeName1061').append(`${r.id} — `,craftingTreeItemName1061(resultKey,r.name,r.id));
+  const materials=card.querySelector('.craftingIngredients1061');
+  if(!r.materials.length)materials.append('None');
+  r.materials.forEach((m,index)=>{
+   if(index)materials.append('; ');
+   const equipment=/^EQ\d+$/.test(m.id),label=equipment?`${m.id} ${m.name}`:m.name;
+   materials.append(craftingTreeItemName1061(m.id,label),` x${m.qty}`);
+   if(equipment){
+    const owned=rules?.ingredientQuantity?.(g,hero,m.id);
+    materials.append(` (unequipped, without enhancements${Number.isInteger(owned)?` · ${owned} eligible in Inventory`:''})`);
+   }
+  });
+  const result=card.querySelector('.craftingResult1061 b');
+  result.append(craftingTreeItemName1061(resultKey,r.result,r.id));
+  if(r.id==='CR173')result.append(' · Draw 1 eligible Loot card');
   const actions=document.createElement('div'),button=document.createElement('button');
   actions.className='invActions';button.textContent='Craft';button.disabled=!eligibility.ok;button.onclick=()=>craftRecipe(r.id);
   actions.append(button);card.append(actions);list.append(card);
@@ -2292,18 +2333,21 @@ function renderInventory(){
  $('#inventoryOwner').textContent=`Viewing ${hero}${can?'':' · read only'}${campaignDowntimeActive()?' · CAMPAIGN DOWNTIME':''}`;$('#invGold').textContent=g.gold||0;let rt=reputationTier();$('#invRep').textContent=`${g.reputation||0} (${rt.name}) — ${rt.label}`;
  let eq=$('#equippedList');eq.innerHTML='';let slots=g.equipped[hero];
  [['Weapon',slots.Weapon],['Offhand',slots.Offhand],['Shield',slots.Shield],['Armor',slots.Armor]].filter(([slot,id])=>slot==='Weapon'||slot==='Armor'||id).forEach(([slot,id])=>{
-   let d=document.createElement('div');d.className='invCard';let e=id&&equipmentById(id);d.innerHTML=`<b>${slot}</b>: ${e?e.name:'Empty'}${e?`<div class="muted">${[e.attack?`Attack +${e.attack}`:'',e.armor?`Armor +${e.armor}`:'',e.range!==''&&e.range!=null?`Range ${e.range}`:''].filter(Boolean).join(' · ')}</div><div>${[e.ability1,e.ability2].filter(Boolean).join(' · ')}</div>`:''}`;
+   let d=document.createElement('div');d.className='invCard';let e=id&&equipmentById(id);d.innerHTML=`<b>${slot}</b>: <span class="craftingEquippedName1061">Empty</span>${e?`<div class="muted">${[e.attack?`Attack +${e.attack}`:'',e.armor?`Armor +${e.armor}`:'',e.range!==''&&e.range!=null?`Range ${e.range}`:''].filter(Boolean).join(' · ')}</div><div>${[e.ability1,e.ability2].filter(Boolean).join(' · ')}</div>`:''}`;
+   if(e)d.querySelector('.craftingEquippedName1061').replaceWith(craftingTreeItemName1061(id,e.name));
    const copy=window.ascEquipmentInstances1061?.equippedAt(g,hero,slot);showAttachment1061(d,copy);
    if(e&&can){let a=document.createElement('div');a.className='invActions';let u=document.createElement('button');u.textContent='Unequip';u.onclick=()=>unequipItem(hero,slot);a.appendChild(u);if(!copy&&merchantAccess(hero).ok){let s=document.createElement('button');s.textContent=`Sell ${sellPrice(e)}`;s.onclick=()=>merchantSellEquipped(hero,slot);a.appendChild(s)}d.appendChild(a)}eq.appendChild(d)
  });
- for(let i=0;i<2;i++){let id=slots.Accessory[i],e=id&&equipmentById(id),d=document.createElement('div');d.className='invCard';d.innerHTML=`<b>Accessory ${i+1}</b>: ${e?e.name:'Empty'}${e?`<div class="muted">${[e.attack?`Attack +${e.attack}`:'',e.armor?`Armor +${e.armor}`:''].filter(Boolean).join(' · ')}</div><div>${[e.ability1,e.ability2].filter(Boolean).join(' · ')}</div>`:''}`;const copy=window.ascEquipmentInstances1061?.equippedAt(g,hero,'Accessory',i);showAttachment1061(d,copy);if(e&&can){let a=document.createElement('div');a.className='invActions';let u=document.createElement('button');u.textContent='Unequip';u.onclick=()=>unequipItem(hero,'Accessory',i);a.appendChild(u);if(!copy&&merchantAccess(hero).ok){let s=document.createElement('button');s.textContent=`Sell ${sellPrice(e)}`;s.onclick=()=>merchantSellEquipped(hero,'Accessory',i);a.appendChild(s)}d.appendChild(a)}eq.appendChild(d)}
+ for(let i=0;i<2;i++){let id=slots.Accessory[i],e=id&&equipmentById(id),d=document.createElement('div');d.className='invCard';d.innerHTML=`<b>Accessory ${i+1}</b>: <span class="craftingEquippedName1061">Empty</span>${e?`<div class="muted">${[e.attack?`Attack +${e.attack}`:'',e.armor?`Armor +${e.armor}`:''].filter(Boolean).join(' · ')}</div><div>${[e.ability1,e.ability2].filter(Boolean).join(' · ')}</div>`:''}`;if(e)d.querySelector('.craftingEquippedName1061').replaceWith(craftingTreeItemName1061(id,e.name));const copy=window.ascEquipmentInstances1061?.equippedAt(g,hero,'Accessory',i);showAttachment1061(d,copy);if(e&&can){let a=document.createElement('div');a.className='invActions';let u=document.createElement('button');u.textContent='Unequip';u.onclick=()=>unequipItem(hero,'Accessory',i);a.appendChild(u);if(!copy&&merchantAccess(hero).ok){let s=document.createElement('button');s.textContent=`Sell ${sellPrice(e)}`;s.onclick=()=>merchantSellEquipped(hero,'Accessory',i);a.appendChild(s)}d.appendChild(a)}eq.appendChild(d)}
  let inv=$('#inventoryList'),mat=$('#materialsList');inv.innerHTML='';mat.innerHTML='';if($('#inventoryOwner'))$('#inventoryOwner').title='Only Equipment cards are equipped. Loot Consumables are used; materials/monster parts support Crafting; Trade Goods are sold; Relics/Treasures use their printed persistent or campaign effects.';
- heroInventory(hero).forEach(row=>{let def=row.kind==='equipment'?equipmentById(row.id):lootById(row.id);if(!def)return;let d=document.createElement('div');d.className='invCard';let stats=row.kind==='equipment'?[def.attack?`Attack +${def.attack}`:'',def.armor?`Armor +${def.armor}`:'',def.range!==''&&def.range!=null?`Range ${def.range}`:''].filter(Boolean).join(' · '):'';d.innerHTML=`<b>${def.name}</b>${row.qty>1?' ×'+row.qty:''}<div class="muted">${row.id} · ${def.rarity||''} · ${row.kind==='equipment'?def.type:def.category}${stats?' · '+stats:''}</div><div>${row.kind==='equipment'?[def.ability1,def.ability2].filter(Boolean).join(' · '):(def.effect||'')}</div>`;showAttachment1061(d,row);let acts=document.createElement('div');acts.className='invActions';if(row.kind==='equipment'&&can&&['Weapon','Shield','Armor','Accessory'].includes(def.slot)){let x=document.createElement('button');x.textContent='Equip';x.onclick=()=>equipInventoryItem(hero,row.key,row.instanceId);acts.appendChild(x)}if(row.kind==='loot'&&def.consumable&&can){let x=document.createElement('button');x.textContent='Use';x.onclick=()=>useConsumable(hero,row.key);acts.appendChild(x)}if(can&&!window.ascEquipmentInstances1061?.isMarked(row)&&merchantAccess(hero).ok&&merchantCanSellDef(def)){let x=document.createElement('button');x.textContent=`Sell ${sellPrice(def)}`;x.onclick=()=>merchantSellCarried(hero,row.key);acts.appendChild(x)}if(acts.children.length)d.appendChild(acts);(row.kind==='loot'&&def.crafting?mat:inv).appendChild(d)});
+ heroInventory(hero).forEach(row=>{let def=row.kind==='equipment'?equipmentById(row.id):lootById(row.id);if(!def)return;let d=document.createElement('div');d.className='invCard';let stats=row.kind==='equipment'?[def.attack?`Attack +${def.attack}`:'',def.armor?`Armor +${def.armor}`:'',def.range!==''&&def.range!=null?`Range ${def.range}`:''].filter(Boolean).join(' · '):'';d.innerHTML=`<b></b>${row.qty>1?' ×'+row.qty:''}<div class="muted">${row.id} · ${def.rarity||''} · ${row.kind==='equipment'?def.type:def.category}${stats?' · '+stats:''}</div><div>${row.kind==='equipment'?[def.ability1,def.ability2].filter(Boolean).join(' · '):(def.effect||'')}</div>`;d.querySelector('b').append(craftingTreeItemName1061(row.id,def.name));showAttachment1061(d,row);let acts=document.createElement('div');acts.className='invActions';if(row.kind==='equipment'&&can&&['Weapon','Shield','Armor','Accessory'].includes(def.slot)){let x=document.createElement('button');x.textContent='Equip';x.onclick=()=>equipInventoryItem(hero,row.key,row.instanceId);acts.appendChild(x)}if(row.kind==='loot'&&def.consumable&&can){let x=document.createElement('button');x.textContent='Use';x.onclick=()=>useConsumable(hero,row.key);acts.appendChild(x)}if(can&&!window.ascEquipmentInstances1061?.isMarked(row)&&merchantAccess(hero).ok&&merchantCanSellDef(def)){let x=document.createElement('button');x.textContent=`Sell ${sellPrice(def)}`;x.onclick=()=>merchantSellCarried(hero,row.key);acts.appendChild(x)}if(acts.children.length)d.appendChild(acts);(row.kind==='loot'&&def.crafting?mat:inv).appendChild(d)});
  if(!inv.children.length)inv.innerHTML='<div class="muted">No carried items.</div>';if(!mat.children.length)mat.innerHTML='<div class="muted">No crafting materials.</div>';
  let qi=$('#questItemsList');qi.innerHTML='';(g.partyQuestItems||[]).forEach(id=>{
   const card=lootById(id),entry=document.createElement('div'),sabotage=id===window.ascQ005Supply1061?.charge,mine=id===window.ascQ010MineCharge1061?.charge;
   entry.className='invCard';
-  entry.innerHTML=`<b>${sabotage?'Sabotage Charges':mine?'Mine Collapse Charge':card?.name||id}</b><div class="muted">${sabotage?'CR168':mine?'CR169':id} · Party controlled</div>`;
+  entry.innerHTML=`<b></b><div class="muted">${sabotage?'CR168':mine?'CR169':id} · Party controlled</div>`;
+  const itemKey=window.ascCraftingTreeRules1061?.itemKey(id)||id;
+  entry.querySelector('b').append(craftingTreeItemName1061(itemKey,sabotage?'Sabotage Charges':mine?'Mine Collapse Charge':card?.name||id));
   if(sabotage||mine){const effect=document.createElement('div');effect.textContent=sabotage?'In Q005, spend 1 Action at the Goblin War Camp to use one charge and destroy up to two Supply Crates.':'In Q010, spend 1 Action at Goblin Mines to skip the next regular Goblin Raider reinforcement at the Fortress Gate.';entry.append(effect)}
   qi.appendChild(entry);
  });if(!qi.children.length)qi.innerHTML='<div class="muted">No Quest Items.</div>';
@@ -3917,7 +3961,8 @@ async function startFreeLocationSearch(searchHero,x,y,options={}){
  let searchTile=g.tiles[key(x,y)],consumeSearch=options?.consumeSearch!==false,source=String(options?.source||'Forgotten Remains');
  if(!searchTile){log('FORGOTTEN REMAINS: revealed Location could not be found.');return}
  if(consumeSearch&&searchTile.searchCount>=searchTile.searchLimit){log(`${source}: ${searchTile.name} has already reached its Search limit.`);return}
- if(pSearch||pEnc||pLoc){log('FORGOTTEN REMAINS: another resolution is already pending.');return}
+ // A reveal may Search the committed tile before the placement handler clears its prompt.
+ if(pSearch||pEnc||pLoc&&pLoc!==searchTile){log('FORGOTTEN REMAINS: another resolution is already pending.');return}
  skipSearch=[];
  log(`SEARCH (${searchHero}, FREE): ${searchTile.name} · Source: ${source}${consumeSearch?'':' · does not consume Location Search'}.`);
  while(g.searchDeck.length){
@@ -4619,28 +4664,29 @@ function searchStartEncounter(state,c,mod=0,after=null){
 const _encounterSeverityResolution319=encounterSeverityResolution;encounterSeverityResolution=function(source,origin={},card=null){let r=_encounterSeverityResolution319(source,origin,card);if(r.mode==='rolled'){let mod=Number(origin.goblinSignalLocal1061?0:origin.searchSeverityMod||0)+Number(g.searchNextEncounterMod||0);if(mod){r.modifier+=mod;r.severity=Math.max(1,r.severity+mod);r.label+=` ${mod>0?'+':''}${mod} Search`;g.searchNextEncounterMod=0}}return r}
 const _resolveEnc319=resolveEnc;resolveEnc=function(){let after=g.searchEncounterAfter;g.searchEncounterAfter=null;_resolveEnc319();if(after){if(after.gold){g.gold+=after.gold;log(`SEARCH FOLLOW-UP: +${after.gold} Gold.`)}if(after.loot)for(let i=0;i<after.loot;i++)drawLootForHero(after.hero||controlledHero(),{tags:['Exploration']});render()}}
 function searchRevealNote(c){log(`${c.name}: connected unrevealed-Location inspection/reveal is recorded, but the current scenario map draws locations through the Explore placement interface; no location is auto-placed or Reveal Effect invented.`)}
+function drawSearchLootForHero(hero,tile){return drawLootForHero(hero,{tile,tags:['Exploration']})}
 function searchResolveWorkbook(state,c,t){let h=state.hero,id=c.id,trigger=null;
  switch(id){
- case'SD001':drawLootForHero(h,{tags:['Exploration']});break;case'SD002':g.gold+=15;break;
- case'SD003':drawLootForHero(h,{tags:['Exploration']});if(!searchDiscardHeroCard(h)){g.gold=Math.max(0,g.gold-5);log('Abandoned Pack: no Hero card to discard; lose 5 Gold.')}break;
- case'SD004':if(confirm('Old Supply Crate: OK = gain 20 Gold; Cancel = draw 1 Loot card.'))g.gold+=20;else drawLootForHero(h,{tags:['Exploration']});break;
- case'SD005':case'SD006':case'SD021':case'SD032':case'SD079':case'SD096':searchRevealNote(c);if(id==='SD021'&&/Goblin Structure|Goblin Camp|Fortress/i.test(t?.terrain+' '+(t?.traits||[]).join(' ')))drawLootForHero(h,{tags:['Exploration']});break;
- case'SD007':g.gold+=30;drawLootForHero(h,{tags:['Exploration']});break;case'SD008':searchHeal(h,1,c.name);drawLootForHero(h,{tags:['Exploration']});break;
+ case'SD001':drawSearchLootForHero(h,t);break;case'SD002':g.gold+=15;break;
+ case'SD003':drawSearchLootForHero(h,t);if(!searchDiscardHeroCard(h)){g.gold=Math.max(0,g.gold-5);log('Abandoned Pack: no Hero card to discard; lose 5 Gold.')}break;
+ case'SD004':if(confirm('Old Supply Crate: OK = gain 20 Gold; Cancel = draw 1 Loot card.'))g.gold+=20;else drawSearchLootForHero(h,t);break;
+ case'SD005':case'SD006':case'SD021':case'SD032':case'SD079':case'SD096':searchRevealNote(c);if(id==='SD021'&&/Goblin Structure|Goblin Camp|Fortress/i.test(t?.terrain+' '+(t?.traits||[]).join(' ')))drawSearchLootForHero(h,t);break;
+ case'SD007':g.gold+=30;drawSearchLootForHero(h,t);break;case'SD008':searchHeal(h,1,c.name);drawSearchLootForHero(h,t);break;
  case'SD009':{let e=searchDrawEquipment(h);if(e&&!['Common','Uncommon'].includes(e.rarity)){removeInventoryEntry(h,`equipment:${e.id}`);g.equipmentDecks[e.rarity].push(e.id);g.gold+=25;log('Lost Weapon Bundle: high-rarity Equipment returned; +25 Gold.')}}break;
- case'SD010':searchLookExploration(2);break;case'SD011':g.gold+=10;drawLootForHero(h,{tags:['Exploration']});break;
- case'SD012':drawLootForHero(h,{tags:['Exploration']});drawLootForHero(h,{tags:['Exploration']});log('Hidden Compartment: two Loot cards drawn; choose one to keep from Inventory and discard the other manually if needed.');break;
+ case'SD010':searchLookExploration(2);break;case'SD011':g.gold+=10;drawSearchLootForHero(h,t);break;
+ case'SD012':drawSearchLootForHero(h,t);drawSearchLootForHero(h,t);log('Hidden Compartment: two Loot cards drawn; choose one to keep from Inventory and discard the other manually if needed.');break;
  case'SD013':g.gold+=25;if(/Ancient|Sacred|Ruins/i.test((t?.traits||[]).join(' ')+' '+t?.terrain))g.gold+=10;break;
- case'SD014':g.gold+=25;drawLootForHero(h,{tags:['Exploration']});trigger={mod:0};break;
+ case'SD014':g.gold+=25;drawSearchLootForHero(h,t);trigger={mod:0};break;
  case'SD015':searchHeroesAt(state.x,state.y).forEach(x=>searchHeal(x,1,c.name));break;
  case'SD016':searchRemoveNegative(h);break;case'SD017':if(confirm('Old Battlefield Spoils: OK = 30 Gold; Cancel = draw Common Equipment.'))g.gold+=30;else searchDrawEquipment(h,['Common']);break;
- case'SD018':drawLootForHero(h,{tags:['Exploration']});break;case'SD019':searchDrawTwoEquipmentChoose(h);break;
+ case'SD018':drawSearchLootForHero(h,t);break;case'SD019':searchDrawTwoEquipmentChoose(h);break;
  case'SD020':{let who=choosePartyHero(searchHeroesAt(state.x,state.y),'Shrine Offering: choose Hero');if(who){if(confirm('OK = recover 2 Health; Cancel = remove one negative Condition.'))searchHeal(who,2,c.name);else searchRemoveNegative(who)}}break;
- case'SD022':log('Secret Footpath: one free Move is available now.');searchHeroState(h).freeMoveSearch=1;break;case'SD023':g.gold+=15;if(/Ancient|Ruins/i.test((t?.traits||[]).join(' ')+' '+t?.terrain))drawLootForHero(h,{tags:['Exploration']});break;
+ case'SD022':log('Secret Footpath: one free Move is available now.');searchHeroState(h).freeMoveSearch=1;break;case'SD023':g.gold+=15;if(/Ancient|Ruins/i.test((t?.traits||[]).join(' ')+' '+t?.terrain))drawSearchLootForHero(h,t);break;
  case'SD024':searchDrawHero(h,1);if((h==='Aldric'?g.heroHand:h==='Lyra'?g.lyraHand:h==='Seraphine'?g.seraphineHand:runtimeHeroState(h).hand).length<=5)searchHeal(h,1,c.name);break;
  case'SD025':g.gold+=20;searchLookEncounter(1);break;case'SD026':searchHeal(h,2,c.name);searchLookExploration(1,true);break;
  case'SD027':g.searchKeys=g.searchKeys||{};g.searchKeys[h]=(g.searchKeys[h]||0)+1;log('Forgotten Key kept: one Locked/Sealed/Gate/Trap restriction may be ignored later.');break;
- case'SD028':drawLootForHero(h,{tags:['Exploration']});drawLootForHero(h,{tags:['Exploration']});g.gold+=25;break;
- case'SD029':g.gold+=25;drawLootForHero(h,{tags:['Exploration']});if(q001Active())g.gold+=10;break;case'SD030':searchDrawEquipment(h);break;
+ case'SD028':drawSearchLootForHero(h,t);drawSearchLootForHero(h,t);g.gold+=25;break;
+ case'SD029':g.gold+=25;drawSearchLootForHero(h,t);if(q001Active())g.gold+=10;break;case'SD030':searchDrawEquipment(h);break;
  case'SD031':if(confirm('Moment of Calm: OK = draw Hero card; Cancel = recover 1 Health.'))searchDrawHero(h,1);else searchHeal(h,1,c.name);break;
  case'SD033':window.ascSearchShortcut1061?.grant(g,h);log('Useful Shortcut: the next eligible Move this turn costs 0 Actions.');break;
  case'SD034':if(searchConditions(h).includes('Poisoned')&&confirm('Fresh Water: remove Poisoned?'))searchRemoveCond(h,'Poisoned');else searchHeal(h,2,c.name);break;
@@ -4651,23 +4697,23 @@ function searchResolveWorkbook(state,c,t){let h=state.hero,id=c.id,trigger=null;
  case'SD044':searchActions(h,1);break;case'SD045':searchDrawHero(h,1);break;case'SD046':searchAddCond(h,'Rooted');break;case'SD047':searchDamage(h,1,c.name);break;case'SD048':searchAddCond(h,'Poisoned');break;
  case'SD049':searchDamage(h,1,c.name);searchActions(h,-1);break;case'SD050':searchDamage(h,1,c.name);trigger={mod:0};break;case'SD051':searchHeroesAt(state.x,state.y).forEach(x=>searchDamage(x,1,c.name));break;
  case'SD052':searchHeroesAt(state.x,state.y).forEach(x=>searchAddCond(x,'Slowed'));break;case'SD053':searchAddCond(h,'Rooted');break;case'SD054':searchHeroState(h).movementEndedRound=g.round;break;case'SD055':searchAddCond(h,'Burning');break;
- case'SD056':searchAddCond(h,'Weakened');drawLootForHero(h,{tags:['Exploration']});break;case'SD057':g.gold+=10;trigger={mod:0};break;case'SD058':t.rubbleSearch=true;break;case'SD059':searchDamage(h,1,c.name);searchHeroState(h).noHealUntilTurnEnd=true;break;
+ case'SD056':searchAddCond(h,'Weakened');drawSearchLootForHero(h,t);break;case'SD057':g.gold+=10;trigger={mod:0};break;case'SD058':t.rubbleSearch=true;break;case'SD059':searchDamage(h,1,c.name);searchHeroState(h).noHealUntilTurnEnd=true;break;
  case'SD060':case'SD063':trigger={mod:1};break;case'SD061':case'SD067':trigger={mod:0};break;case'SD062':trigger={mod:0,ambushPlus:1};break;case'SD064':trigger={mod:0,beastGold:10};break;case'SD065':trigger={mod:0,goblinGold:10};break;
  case'SD068':trigger={mod:0,beastGuard:true};break;case'SD069':trigger={mod:1};break;case'SD070':trigger={mod:0,after:{gold:15}};break;case'SD071':partyHeroes().forEach(x=>searchDrawHero(x,1));trigger={mod:1};break;case'SD072':trigger={mod:2};break;
  case'SD073':trigger={mod:0};log('Beast Territory: if the drawn Encounter is not Beast, use the Encounter deck controls to bottom it and draw again.');break;case'SD074':trigger={mod:0};break;case'SD075':trigger={mod:1};g.noRetreatUntilEnemyDefeated=true;break;
  case'SD076':if(confirm('Wounded Hunter: spend 1 additional Action to help?')){if((searchHeroState(h).actions||0)>0){searchActions(h,-1);g.gold+=20;searchLookEncounter(1)}else log('Wounded Hunter: not enough Actions to help.')}break;
- case'SD077':if(g.gold>=15&&confirm('Traveling Tinker: pay 15 Gold to draw 2 Loot cards?')){g.gold-=15;drawLootForHero(h,{tags:['Exploration']});drawLootForHero(h,{tags:['Exploration']});log('Traveling Tinker: keep one of the two Loot cards; discard the other manually if needed.')}break;
+ case'SD077':if(g.gold>=15&&confirm('Traveling Tinker: pay 15 Gold to draw 2 Loot cards?')){g.gold-=15;drawSearchLootForHero(h,t);drawSearchLootForHero(h,t);log('Traveling Tinker: keep one of the two Loot cards; discard the other manually if needed.')}break;
  case'SD078':if(confirm('Frightened Refugee: OK = escort later for 10 Gold; Cancel = recover 1 Health now.')){g.refugeeEscort=(g.refugeeEscort||0)+1;log('Frightened Refugee: escort objective recorded.')}else searchHeal(h,1,c.name);break;
  case'SD080':g.searchMerchantDiscount=10;log('Lost Merchant: next Common Item/Equipment purchase costs 10 Gold less.');break;
  case'SD082':if(confirm('Goblin Deserter: OK = let flee for 25 Gold; Cancel = Encounter at -1 Severity + Loot after.'))g.gold+=25;else trigger={mod:-1,after:{loot:1,hero:h}};break;
  case'SD083':{let who=choosePartyHero(searchHeroesAt(state.x,state.y),'Herbalist: choose Hero');if(who){let a=searchConditions(who),cnd=['Poisoned','Bleeding','Burning'].find(x=>a.includes(x));if(cnd)searchRemoveCond(who,cnd);else searchHeal(who,2,c.name)}}break;
  case'SD084':{let who=choosePartyHero(searchHeroesAt(state.x,state.y),'Old Soldier: choose Hero');if(who)searchAddCond(who,'Inspired')}break;case'SD085':log('Treasure Seeker: choose between the next two Exploration cards.');searchLookExploration(2);break;
  case'SD086':g.gold+=10;if(['WE001','WE002'].includes(g.campaign?.activeEvent))searchLookEncounter(1);break;case'SD087':if(q001Active())g.gold+=20;else searchHeroesAt(state.x,state.y).forEach(x=>searchHeal(x,1,c.name));break;
- case'SD088':drawLootForHero(h,{tags:['Exploration']});searchAddCond(h,'Inspired');break;case'SD089':g.searchWarPlans=(g.searchWarPlans||0)+1;log('Goblin War Plans kept: may reduce one Travel Encounter Severity by 2.');break;
- case'SD090':trigger={mod:0,after:{gold:25}};break;case'SD091':if(/captive/i.test(String(g.campaign?.effects||'')))searchActions(h,1);else drawLootForHero(h,{tags:['Exploration']});break;
+ case'SD088':drawSearchLootForHero(h,t);searchAddCond(h,'Inspired');break;case'SD089':g.searchWarPlans=(g.searchWarPlans||0)+1;log('Goblin War Plans kept: may reduce one Travel Encounter Severity by 2.');break;
+ case'SD090':trigger={mod:0,after:{gold:25}};break;case'SD091':if(/captive/i.test(String(g.campaign?.effects||'')))searchActions(h,1);else drawSearchLootForHero(h,t);break;
  case'SD092':g.searchConditionWardRound=g.round;break;case'SD093':g.gold+=20;g.searchNextGoblinEncounterMod=-1;break;case'SD094':searchLookEncounter(3,true);g.gold+=10;break;case'SD095':searchDrawHero(h,1);searchHeal(h,1,c.name);break;
  case'SD097':g.gold+=15;if(g.campaign?.currentQuest==='Q002')g.gold+=10;break;case'SD098':if(g.campaign?.currentQuest==='Q003'){g.q003BeaconDiscountRound=g.round;log('Beacon Instructions: Fallen Watchtower Beacon costs 1 fewer Action this round.')}else searchDrawHero(h,1);break;
- case'SD099':g.gold+=30;drawLootForHero(h,{tags:['Exploration']});if(g.campaign?.activeEvent==='WE004')partyHeroes().forEach(x=>searchDrawHero(x,1));break;case'SD100':partyHeroes().filter(x=>!heroDefeated(x)).forEach(x=>{searchHeal(x,2,c.name);searchRemoveNegative(x)});break;
+ case'SD099':g.gold+=30;drawSearchLootForHero(h,t);if(g.campaign?.activeEvent==='WE004')partyHeroes().forEach(x=>searchDrawHero(x,1));break;case'SD100':partyHeroes().filter(x=>!heroDefeated(x)).forEach(x=>{searchHeal(x,2,c.name);searchRemoveNegative(x)});break;
  default:log(`${c.id} ${c.name}: ${c.text}`)
  }
  return trigger
@@ -10495,6 +10541,8 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
 <script src="masterworks-salvage-1061.js"></script>
 <script src="masterworks-crafting-1061.js"></script>
 <script src="masterworks-forge-1061.js"></script>
+<script src="crafting-tree-rules-1061.js"></script>
+<script src="crafting-tree-runtime-1061.js"></script>
 <script src="masterworks-remembrance-1061.js"></script>
 <script src="masterworks-remembrance-runtime-1061.js"></script>
 <script src="party-stash-allocation-1061.js"></script>

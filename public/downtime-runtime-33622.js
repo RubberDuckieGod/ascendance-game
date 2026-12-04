@@ -6,7 +6,7 @@ const selections=new Map();
 let sequence=0,roomKey='',lastSequence=-1,installed=false,receiveBefore=null;
 const G=()=>typeof g==='undefined'?null:g;
 const R=()=>window.ascDowntimeRules33622;
-const downtimeRecipe=recipe=>['CR148','CR168','CR169','CR201'].includes(recipe?.id)||recipe?.tool==='Arcane Forge';
+const downtimeRecipe=recipe=>R()?.isStockRefinement?.(recipe?.id)||['CR101','CR168','CR169','CR201'].includes(recipe?.id)||recipe?.tool==='Arcane Forge';
 const preparation=()=>window.ascMasterworksDowntime1061;
 const research=()=>window.ascMasterworksResearch1061;
 const salvage=()=>window.ascMasterworksSalvage1061;
@@ -542,7 +542,7 @@ function install(){
  if(installed)return;
  if(!R()||typeof window.chooseDowntimeActivity3252!=='function'||typeof window.mpHandleMessage!=='function')return;
  if(typeof CRAFTING_RECIPES!=='undefined'&&Array.isArray(CRAFTING_RECIPES)){
-  for(const id of ['CR092','CR114','CR116','CR119','CR123','CR124','CR201']){
+  for(const id of ['CR092','CR101','CR114','CR116','CR119','CR123','CR124','CR201']){
    const recipe=R().recipe(id);
    if(!recipe)continue;
    const at=CRAFTING_RECIPES.findIndex(row=>row.id===id);

@@ -91,3 +91,64 @@ for(const mode of ['offline solo','online one Hero','online two clients'])for(co
   await info.attach('isolated-exploration-server',{body:server.log(),contentType:'text/plain'});if(room)await room.close();await server.close();
  }
 });
+
+test('Ancient Ruins reveal Searches its own Loot source without moving the Hero or spending another Action', async ({ page }) => {
+  const server = await isolatedServer();
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  try {
+    await page.goto(server.url, { waitUntil: 'domcontentloaded' });
+    await page.waitForFunction(() => window.ascFirstVisitRuntime1061?.ready?.());
+    await page.evaluate(() => {
+      init('Q003', ['Aldric']);
+      const forest = g.pool.find(tile => tile.id === 'L003');
+      const ruins = g.pool.find(tile => tile.id === 'L005');
+      if (!forest || !ruins) throw Error('Expected Woodland Clearing and Ancient Ruins in the Q003 Location pool.');
+      g.tiles['0,0'] = { ...forest, revealed: true, visited: true, enemies: [], searchCount: 0 };
+      g.pool = [ruins, ...g.pool.filter(tile => tile !== forest && tile !== ruins)];
+      const goldOre = g.lootDeck.filter(id => id === 'LT036');
+      if (goldOre.length !== 2 || !g.lootDeck.includes('LT071')) throw Error('Expected the authored Loot supply.');
+      g.lootDeck = ['LT071', ...goldOre];
+      g.searchDeck = [structuredClone(SEARCH.find(card => card.id === 'SD001'))];
+      lobbySetMultiplayerControls('local', 'LOCAL-RUINS-SEARCH', 'Aldric');
+      lobbyClose();
+      render();
+    });
+
+    const explore = page.locator('#explore');
+    await expect(explore).toBeEnabled();
+    expect(await page.evaluate(() => heroActionCount('Aldric'))).toBe(3);
+    await explore.click();
+    await page.waitForFunction(() => pLoc?.id === 'L005');
+    await expect(page.locator('#locName')).toHaveText('L005 — Ancient Ruins');
+    const actionsAfterExplore = await page.evaluate(() => heroActionCount('Aldric'));
+    expect(actionsAfterExplore).toBe(2);
+
+    const acceptSearch = page.waitForEvent('dialog').then(async dialog => {
+      const message = dialog.message();
+      await dialog.accept();
+      return message;
+    });
+    await page.locator('#placements').getByRole('button', { name: 'Place E · rotate 0°', exact: true }).click();
+    expect(await acceptSearch).toBe('Forgotten Remains: immediately Search Ancient Ruins without spending an Action?');
+    await expect(page.locator('#searchName')).toHaveText('Hidden Cache');
+    expect(await page.evaluate(() => ({ free: pSearch?.free, x: pSearch?.x, y: pSearch?.y })))
+      .toEqual({ free: true, x: 1, y: 0 });
+
+    await page.locator('#resolveSearch').click();
+    await page.waitForFunction(() => !pSearch);
+    expect(await page.evaluate(() => ({
+      actions: heroActionCount('Aldric'), position: heroPos('Aldric'),
+      forestSearches: g.tiles['0,0'].searchCount, ruinsSearches: g.tiles['1,0'].searchCount,
+      goldOre: heroInventory('Aldric').filter(row => row.kind === 'loot' && row.id === 'LT036').map(row => row.qty),
+      lootDeck: g.lootDeck,
+    }))).toEqual({
+      actions: actionsAfterExplore, position: { x: 0, y: 0 }, forestSearches: 0, ruinsSearches: 1,
+      goldOre: [1], lootDeck: ['LT071', 'LT036'],
+    });
+    await expect(page.locator('#lootNotice')).toContainText('Gold Ore');
+    expect(errors).toEqual([]);
+  } finally {
+    await server.close();
+  }
+});
