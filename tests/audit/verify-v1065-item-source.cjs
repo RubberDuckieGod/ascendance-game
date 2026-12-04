@@ -622,3 +622,78 @@ assert.throws(()=>checkHeroSource([...heroesDelta,heroesDelta[0]]));
 assert.throws(()=>checkHeroSource(heroSourceDelta(miraSourceAbilities.slice(0,-1),mordrenCommandSource)));
 assert.throws(()=>checkHeroSource(heroSourceDelta(miraSourceAbilities,'wrong command')));
 console.log('Source-only: 256 Hero progression rows reconstructed; 32 Mira/Mordren rows changed; four rejection checks passed. No runtime or evidence changes.');
+
+
+// Independently extracted Location projection from the supplied v10.65 workbook.
+// Partial reconciliation: only seven named complete rows are reconstructed;
+// all 236 rows are checked for unchanged non-delta columns. Never certify the
+// other Location effects or replace the active audit source with this subset.
+const locationColumns = ["Card ID","Location","Terrain","Can Connect To (Terrain)","Difficulty","North","East","South","West","Traits","Keywords","Special Rules","Flavor Text","Threat Rating","Required Connection","Region","Location Type","Reveal Effect","First Visit Effect","Ongoing Effect","Search","Search Deck","Search Limit","Encounter Deck","Encounter Level","Points of Interest","Resource Node","Story Entry","Design Notes","Recommended Uses","Status"];
+const locationChangedFields = new Set(["Special Rules","Reveal Effect","First Visit Effect","Ongoing Effect","Design Notes"]);
+const locationRows = old.sheets.Locations.slice().sort((a,b)=>norm(a["Card ID"]).localeCompare(norm(b["Card ID"])));
+const locationHash = x => crypto.createHash('sha256').update(JSON.stringify(x),'utf8').digest('hex');
+assert.equal(locationRows.length,236);
+assert.deepEqual(locationRows.map(r=>r["Card ID"]),Array.from({length:236},(_,i)=>'L'+String(i).padStart(3,'0')));
+for(const row of locationRows) assert.deepEqual(Object.keys(row),locationColumns);
+const stableLocationColumns = locationColumns.filter(c=>!locationChangedFields.has(c));
+assert.equal(locationHash(locationRows.map(r=>stableLocationColumns.map(c=>norm(r[c])))),'ea3d275bf18cd8bce975821b6ca036318568fe78cfc90e6e48b2221bca387812','unchanged Location projection differs');
+const locationPriorityDelta = [
+  [
+    "L017",
+    "Broken High Ground — figures here gain +1 connection of Range on Ranged Attacks whose printed Range already reaches a connected Location. Unstable Structure — after the first Heavy Attack made by a figure here each Round resolves, roll a separate 1d6 hazard die; on 6, all figures here suffer 1 damage. This is not an Attack roll.",
+    "Encounter — Draw 1 Travel Encounter when the first Hero enters this Location. Resolve it at Encounter Level 2. After the Encounter resolves: Forgotten Armory — choose: draw 1 Equipment Card, or draw 1 source-matched Loot card. Arrival — Shelter Behind the Parapet: Gain Evasive until the end of your next turn or until you leave this Location, whichever comes first."
+  ],
+  [
+    "L018",
+    "Weak Supports — after the first Heavy Attack made by a figure here each Round resolves, roll a separate 1d6 hazard die. On 5–6, place a Rubble marker here if none is present. While present, this Location has Difficult Terrain; additional Rubble markers do not stack. Remove it when the Quest ends unless an effect removes it earlier. Echoing Tunnels — an Enemy summoned or reinforced into this Location may instead be placed in one legally connected revealed Location that the effect allows it to occupy; Quest-fixed placement still takes precedence.",
+    "Encounter — Draw 1 Travel Encounter when the first Hero enters this Location. Resolve it at Encounter Level 3. After the Encounter resolves: Miner's Cache — roll 1d6: 1–2 gain nothing; 3–4 gain 25 Gold; 5–6 draw 1 source-matched Loot card and gain 25 Gold. Once clear — The Miners' Maintenance Kit: One Hero here may discard 1 Hero card from their own hand to remove Cracked Armor or Corroded from themselves."
+  ],
+  [
+    "L029",
+    "Blocked Passage — the first Hero entry each Quest reveals a blockage. While blocked, Heroes cannot voluntarily leave through this Location's connections. A Hero here may spend 1 Action during their turn to clear it; clearing remains effective for the rest of the Quest. Entry, Forced Movement and Special Movement still obey their own rules. Falling Debris — after a figure is forcibly moved into this Location, roll 1d6; on 3–6, that figure suffers 1 damage.",
+    "Encounter — Draw 1 Travel Encounter when the first Hero enters this Location. Resolve it at Encounter Level 3. After the Encounter resolves: Buried Supplies — after Blocked Passage has been cleared, roll 1d6: 1–2 gain nothing; 3–4 gain 25 Gold; 5–6 draw 1 Equipment Card. Once clear — Make a Safe Foothold: This feature's window opens only after Blocked Passage has also been cleared. One Hero here gains Protected until the end of their next turn. Its normal consumption trigger still applies. Clearing the passage still requires its printed cost."
+  ],
+  [
+    "L031",
+    "Forced Labor — at the start of each Round, every Goblin here gains +1 Movement until the end of the Round. Explosive Charges — once per encounter, after the first Heavy Attack made by a figure here resolves, roll a separate 1d6 hazard die; on 4–6, all figures here suffer 1 damage. This is not an Attack roll.",
+    "Encounter — Draw 1 Travel Encounter when the first Hero enters this Location. Resolve it at Encounter Level 4. After the Encounter resolves: Miner's Storehouse — after the Location is clear, choose: draw 1 Equipment Card; draw 2 source-matched Loot cards; or gain 75 Gold. Once clear — Salvage a Working Shield: One Hero here chooses: remove Corroded from themselves, or gain Protected until the end of their next turn. Protected retains its normal consumption trigger."
+  ],
+  [
+    "L033",
+    "Scorching Heat — at the end of each Round, all figures here suffer 1 Fire damage. Volcanic Burst — after a figure here resolves an Attack, roll a separate 1d6 hazard die; on 1, the attacker suffers 1 additional Fire damage. This hazard check does not determine whether the Attack hits and does not modify the Attack's damage.",
+    "Encounter — Draw 1 Travel Encounter when the first Hero enters this Location. Resolve it at Encounter Level 4. After the Encounter resolves: Obsidian Deposit — choose: draw 1 Equipment Card; gain 75 Gold; or gain 1 LT040 Obsidian Chunk from the available Loot supply. Arrival — A Screen of Cool Stone: Gain Fireproof until the end of your next turn or until you leave this Location, whichever comes first. This does not undo damage already suffered or remove existing Burning."
+  ],
+  [
+    "L040",
+    "Ancient Power — the first Hero entering this Location each Round chooses: gain +1 Attack until Round end; gain +1 Armor until Round end; or have their next Move Action this turn cost no base Action. All additional Move costs, gates and Engagement restrictions still apply. Ley Line Nexus — once per Round, one Hero here may reroll 1 die they just rolled for a Location or Search hazard resolved here; use the new result. This does not reroll Attack dice, Encounter Severity or scripted Quest rolls.",
+    "Encounter — Draw 1 Travel Encounter when the first Hero enters this Location. Resolve it at Encounter Level 1. After the Encounter resolves: Weathered Monolith — choose: resolve 1 Search card without spending the Location's Search Limit; draw 1 source-matched Loot card; or gain 1 LT063 Runestone Fragment from the available Loot supply. Arrival — Trace a Protective Rune: Choose Focused or Ward for yourself until the end of your next turn or until you leave this Location, whichever comes first. The chosen Status retains its normal consumption trigger."
+  ],
+  [
+    "L092",
+    "Stone-Singer Rite — Once per Downtime, if the party has access to Edda Runevoice, spend 25 Gold to remove one temporary Campaign hazard marker created by a prior Quest; this cannot directly reduce Instability unless an effect says so.",
+    "Encounter — No random First Visit Encounter during WE009. Arrival — Resonant Breath: During an active Quest, choose: remove Silenced or Mana Burn from yourself, or gain Consecrated until the end of your next turn or until you leave this Location, whichever comes first."
+  ]
+];
+const expectedLocationPriorityIds = ['L017','L018','L029','L031','L033','L040','L092'];
+function verifyPriorityLocationSource(changes) {
+  assert.deepEqual(changes.map(r=>r[0]),expectedLocationPriorityIds);
+  const projection = changes.map(([id,special,firstVisit])=>{
+    const row = {...locationRows.find(r=>r['Card ID']===id)};
+    assert.equal(row['Card ID'],id);
+    row['Special Rules']=special;
+    row['Ongoing Effect']=special;
+    row['First Visit Effect']=firstVisit;
+    return locationColumns.map(c=>norm(row[c]));
+  });
+  assert.equal(locationHash(projection),'96cc922dc54516a2ff4505e2e86cb73177124b3137314be5f5a79cd9e398fd9b');
+}
+verifyPriorityLocationSource(locationPriorityDelta);
+assert.throws(()=>verifyPriorityLocationSource(locationPriorityDelta.slice(0,-1)));
+assert.throws(()=>verifyPriorityLocationSource([...locationPriorityDelta,locationPriorityDelta[0]]));
+const wrongLocation=structuredClone(locationPriorityDelta);
+wrongLocation[4][1]='Apply Heat after retained Actions expire';
+assert.throws(()=>verifyPriorityLocationSource(wrongLocation));
+// Target fingerprint for a FUTURE complete reconciliation, NOT an assertion
+// that the seven-row patch reconstructs the entire source.
+const targetFullLocationSourceSha256='3ec43b7e1af577effd39a0a66bcbecdfd5314e28d16c232c6de0f8851ffd7c6f';
+console.log('Source-only: 236 Location IDs and 26 unchanged fields per row verified; seven priority Location rows reconstructed; three rejection checks passed. Full Location source still pending.');
