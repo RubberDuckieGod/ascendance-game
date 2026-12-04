@@ -245,6 +245,25 @@ const keyOf=(g,h)=>{const p=status().position(g,h);return p?String(p.x)+','+Stri
 const here=(g,k)=>(g?.partyHeroes||[]).filter(h=>live(g,h)&&keyOf(g,h)===k);
 const clear=t=>!!t&&!(t.enemies||[]).some(e=>Number(e.hp)>0);
 const scope=g=>resource().scope(g);
+const cacheNames={L005:'Forgotten Cache',L018:'Miner’s Cache'};
+function cacheName(tile){return Object.hasOwn(cacheNames,tile?.id)?cacheNames[tile.id]:null}
+function cacheLootFits(g,hero,id,stack){
+ const count=(g.inventory?.[hero]||[]).reduce((sum,row)=>sum+(row.kind==='loot'&&row.id===id?Number(row.qty||0):0),0);
+ return count<Number(stack||1);
+}
+function cacheReward(g,tile,hero,{drawLoot,random=Math.random}){
+ const name=cacheName(tile);if(!name)return null;
+ const ruins=tile.id==='L005',roll=ruins?null:1+Math.floor(random()*6);
+ const lootId=ruins||roll>=5?drawLoot(g,hero,tile)||null:null;
+ const gold=(ruins?!lootId:roll>=3)?25:0;
+ if(gold)g.gold=Number(g.gold||0)+gold;
+ return {name,roll,lootId,gold};
+}
+function cacheRewardLog({name,roll,lootId,gold}){
+ const draw=lootId?`Loot ${lootId}`:roll===null||roll>=5?'no eligible Loot remains':null;
+ const results=[draw,gold?`+${gold} Gold`:null].filter(Boolean);
+ return `${name}${roll===null?'':` rolled ${roll}`} — ${results.join(', ')||'no reward'}.`;
+}
 const terminal=g=>!g?.campaign?.currentQuest||g.campaign.campaignEnded||resource().terminal(g);
 function store(g){const id=scope(g);if(g.firstVisit1061?.scope!==id)g.firstVisit1061={scope:id,entries:{}};return g.firstVisit1061}
 function rows(g){return g?.firstVisit1061?.scope===scope(g)?g.firstVisit1061.entries||{}:{}}
@@ -256,7 +275,12 @@ function entry(g,k,h,{waiting=false,starting=false,roomEntry=false}={}){
  const all=store(g).entries;if(all[t.id]&&!(f.campaign&&all[t.id].stage==='expired'))return false;
  all[t.id]={id:t.id,key:k,hero:h,stage:waiting?'waiting':'ready',round:Number(g.round||1),starting:!!starting,arrived:keyOf(g,h)===k};return true
 }
-function finish(g,k){const t=g?.tiles?.[k],row=rows(g)[t?.id];if(row?.stage==='waiting'){row.stage='ready';return true}return false}
+function finish(g,k){
+ const t=g?.tiles?.[k],row=rows(g)[t?.id],caches=g?.firstVisitCacheSolo1061;
+ const cache=caches?.scope===scope(g)&&caches.entries?.[t?.id];
+ if(cache?.tileKey===k&&cache.stage!=='resolved')return false;
+ if(row?.stage==='waiting'){row.stage='ready';return true}return false;
+}
 function seed(g){if(!g||terminal(g)||Number(g.round)!==1)return false;const k='0,0',h=here(g,k)[0];return h?entry(g,k,h,{starting:true}):false}
 function log(g,text){g.adventureLog??=[];g.adventureLog.unshift(text);if(g.adventureLog.length>1000)g.adventureLog.length=1000}
 function z(g,h){return resource().zones(g,h)}
@@ -497,5 +521,5 @@ function execute(g,actor,cmd={},env={}){
 }
 function blocking(g,h){return Object.values(rows(g)).some(rec=>rec.stage==='steps'&&(rec.deferred||rec.owner===h)&&ready(g,rec))}
 function audit(){return {catalog:Object.keys(catalog).length,named:Object.values(catalog).filter(x=>x.title).length,automated:Object.keys(plans).length,referenceOnly:Object.values(catalog).filter(x=>x.title&&!plans[x.id]).map(x=>x.id)}}
-return {catalog,plans,scope,rows,store,entry,finish,seed,setupDeferred,campaignState,campaignUsed,serviceChoices,serviceAvailable,ordinaryChoices,gateOptions,gateNeeded,reconcile,expireReserved,expireLocation,preserve,offers,execute,audit,clear,here,blocking};
+return {catalog,plans,scope,rows,store,entry,finish,seed,setupDeferred,campaignState,campaignUsed,serviceChoices,serviceAvailable,ordinaryChoices,gateOptions,gateNeeded,reconcile,expireReserved,expireLocation,preserve,offers,execute,audit,clear,here,blocking,cacheName,cacheLootFits,cacheReward,cacheRewardLog};
 });
