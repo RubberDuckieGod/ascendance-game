@@ -10034,7 +10034,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
  };
  const exploreBefore=window.explore;
  window.explore=async function(options){
-   window.ascLocationQuestRules33627?.repairLocationPool(g,{localPending:pLoc,skipped:skipLoc});
+   window.ascLocationQuestRules33627?.repairLocationPool(g,{localPending:pLoc,skipped:skipLoc,roomClient:mpMode==='remote'&&!!mpRoom});
    if(!remote())return exploreBefore.apply(this,arguments);if(waitingExplore||window.ascRoomScoutKitPending1061?.()||scoutKitLocalOffer1061())return;
    const hero=controlledHero(),origin={...activePos()};
    if(!options?.skipScoutLegacy1061&&scoutKitLegacy1061(hero)&&await useScoutKit1061(hero,null,true))return;

@@ -405,13 +405,47 @@ function preserve(before,next,context={}){
   ((q.flags??={}).revealed??={}).L184=true;
   return true;
  }
+ const q063Road={
+  id:'L208',name:'Scorched Road',terrain:'Desert',can:['Desert','Road','Ruins'],
+  traits:['Sunscar','Road'],type:'Road',edges:{N:1,E:1,S:1,W:0},required:null,
+  special:'At Sunfall 3+, first Move through here each Round may cost +1 Action when a Heat Hazard is active.',
+  reveal:'Q061 Road Ward site.',ongoing:'Heat route.',encounterLevel:3,searchLimit:1,enc:true,
+  region:'Sunscar Expanse',keywords:['Heat','Objective'],searchCount:0,visited:false,enemies:[],
+ };
+ function q063Exploring(g){
+  const c=g?.campaign;
+  if(c?.currentQuest!=='Q063'||c.downtime||c.campaignEnded||g.phase!=='Hero Phase'||g.tiles?.['0,0']?.id!=='L214')return false;
+  const status=c.questStatus?.Q063??'Available';
+  return status==='Available'&&!c.c56Quest?.resolved||
+   status==='Completed'&&c.afterQuestExplore32920?.active===true&&c.afterQuestExplore32920.quest==='Q063';
+ }
+ function q063LocationAvailable(g,tile){
+  return g?.campaign?.currentQuest!=='Q063'||cardId(tile)!=='L211'||
+   Object.values(g.tiles||{}).some(t=>cardId(t)===q063Road.id&&explorationRevealed(t));
+ }
+ function q063RoutePlacementIssue(g,tile,x,y,edges){
+  if(g?.campaign?.currentQuest==='Q063'&&cardId(tile)==='L211'&&
+     !requiredExploreConnection(g,[q063Road.id],x,y,edges)){
+   return 'Ember Wells requires an open connection to Scorched Road.';
+  }
+  return '';
+ }
  function repairLocationPool(g,context={}){
   if(!g||!Array.isArray(g.pool))return {changed:false,removed:[]};
   const recovered=recoverQ054SaltCrypt(g,context);
   const used=reservedLocationIds(g,context),removed=[],keep=[];
+  if(g.campaign?.currentQuest==='Q063'){
+   const legacy=context.legacyPending;
+   const legacySkipped=Array.isArray(legacy?.skipLoc)?legacy.skipLoc:[];
+   for(const t of [legacy?.pLoc,...legacySkipped]){const id=cardId(t);if(id)used.add(id)}
+  }
   for(const t of g.pool){const id=cardId(t);if(id&&used.has(id)){removed.push(id);continue}if(id)used.add(id);keep.push(t)}
   if(removed.length)g.pool=keep;
-  return {changed:recovered||removed.length>0,removed}
+  // Old Q063 saves omitted the Road entirely. Add it behind the existing draw order.
+  const restored=!context.roomClient&&q063Exploring(g)&&!used.has(q063Road.id)&&
+   !g.campaign.c56Quest?.flags?.revealed?.[q063Road.id];
+  if(restored)g.pool.push(copy(q063Road));
+  return {changed:recovered||restored||removed.length>0,removed}
  }
  function placementIssue(g,t,key){
   if(!cardId(t))return 'A valid Location Card is required.';
@@ -645,5 +679,5 @@ function preserve(before,next,context={}){
   }
   return null;
  }
-return {q054SaltCryptPassage,q002Active,restoreQ002StrongboxKey,finishQ002StrongboxVictory,q002StrongboxOpenError,openQ002Strongbox,repairQ002StrongboxError,settleQ002StrongboxRepair,raidQ002WagonAtStart,q002WagonEligibility,q002Victory,moveQ002Wagon,preserveQ002Wagons,validateQ002Round,q001ObjectiveEligibility,spendQ001Objective,preserveQ001Objectives,enemyPortraitId,claimQ001WorldPhase,validateQ001Round,preserveQ001WorldPhase,cardId,locationInPlay,q055RouteIds,q055RequiredConnection,q055RouteLink,q055RoutePlacementIssue,releaseQ055Chainworks,preserveQ055Route,q056BeaconVaultAvailable,releaseQ056BeaconVault,preserveQ056BeaconVault,q059RouteIds,q059RouteNeed,q059LocationAvailable,q059RequiredConnection,q059RoutePlacementIssue,releaseQ059Deepheart,releaseQ059LeviathanHeart,reconcileQ059Gates,preserveQ059Gates,q060RouteLink,q060RequiredConnection,q060RoutePlacementIssue,q060SuppressesEncounter,reservedLocationIds,repairLocationPool,placementIssue,keyId,questId,locationId,body,pos,active,raider,awardRaiderKey,captureRaiders,reconcileDefeats,armoryEligibility,openArmory,markReveal,grantRevealArmor,grantRevealInspired,metadata,constrainKeyResources,preserve};
+return {q054SaltCryptPassage,q002Active,restoreQ002StrongboxKey,finishQ002StrongboxVictory,q002StrongboxOpenError,openQ002Strongbox,repairQ002StrongboxError,settleQ002StrongboxRepair,raidQ002WagonAtStart,q002WagonEligibility,q002Victory,moveQ002Wagon,preserveQ002Wagons,validateQ002Round,q001ObjectiveEligibility,spendQ001Objective,preserveQ001Objectives,enemyPortraitId,claimQ001WorldPhase,validateQ001Round,preserveQ001WorldPhase,cardId,locationInPlay,q055RouteIds,q055RequiredConnection,q055RouteLink,q055RoutePlacementIssue,releaseQ055Chainworks,preserveQ055Route,q056BeaconVaultAvailable,releaseQ056BeaconVault,preserveQ056BeaconVault,q059RouteIds,q059RouteNeed,q059LocationAvailable,q059RequiredConnection,q059RoutePlacementIssue,releaseQ059Deepheart,releaseQ059LeviathanHeart,reconcileQ059Gates,preserveQ059Gates,q060RouteLink,q060RequiredConnection,q060RoutePlacementIssue,q060SuppressesEncounter,reservedLocationIds,repairLocationPool,q063LocationAvailable,q063RoutePlacementIssue,placementIssue,keyId,questId,locationId,body,pos,active,raider,awardRaiderKey,captureRaiders,reconcileDefeats,armoryEligibility,openArmory,markReveal,grantRevealArmor,grantRevealInspired,metadata,constrainKeyResources,preserve};
 });
