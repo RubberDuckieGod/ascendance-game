@@ -6,6 +6,7 @@ const selections=new Map();
 let sequence=0,roomKey='',lastSequence=-1,installed=false,receiveBefore=null;
 const G=()=>typeof g==='undefined'?null:g;
 const R=()=>window.ascDowntimeRules33622;
+const downtimeRecipe=recipe=>recipe?.id==='CR201'||recipe?.tool==='Arcane Forge';
 const preparation=()=>window.ascMasterworksDowntime1061;
 const research=()=>window.ascMasterworksResearch1061;
 const salvage=()=>window.ascMasterworksSalvage1061;
@@ -540,8 +541,15 @@ function renderPending(){
 function install(){
  if(installed)return;
  if(!R()||typeof window.chooseDowntimeActivity3252!=='function'||typeof window.mpHandleMessage!=='function')return;
- const bronzeCaltrops=R().recipe('CR201');
- if(bronzeCaltrops&&typeof CRAFTING_RECIPES!=='undefined'&&!CRAFTING_RECIPES.some(recipe=>recipe.id===bronzeCaltrops.id))CRAFTING_RECIPES.push(bronzeCaltrops);
+ if(typeof CRAFTING_RECIPES!=='undefined'&&Array.isArray(CRAFTING_RECIPES)){
+  for(const id of ['CR092','CR114','CR116','CR119','CR123','CR124','CR201']){
+   const recipe=R().recipe(id);
+   if(!recipe)continue;
+   const at=CRAFTING_RECIPES.findIndex(row=>row.id===id);
+   if(at<0)CRAFTING_RECIPES.push(recipe);
+   else CRAFTING_RECIPES[at]=recipe;
+  }
+ }
  installed=true;window.chooseDowntimeActivity3252=choose;
  receiveBefore=window.mpHandleMessage;
  window.mpHandleMessage=function(message){
@@ -595,11 +603,11 @@ function install(){
  window.renderDowntimeActivities3252=function(){const out=renderBefore.apply(this,arguments);renderPending();return out};
  const craftBefore=window.craftRecipe;
  if(typeof craftBefore==='function')window.craftRecipe=function(recipeId){
-  return recipeId==='CR201'||G()?.campaign?.downtime===true?craft(recipeId):craftBefore.apply(this,arguments);
+  return G()?.campaign?.downtime===true||downtimeRecipe(R().recipe(recipeId))?craft(recipeId):craftBefore.apply(this,arguments);
  };
  const recipeBefore=window.recipeState;
  if(typeof recipeBefore==='function')window.recipeState=function(recipe,hero){
-  if((recipe.id!=='CR201'&&G()?.campaign?.downtime!==true)||!R()?.craftState)return recipeBefore.apply(this,arguments);
+  if((!downtimeRecipe(recipe)&&G()?.campaign?.downtime!==true)||!R()?.craftState)return recipeBefore.apply(this,arguments);
   const state=R().craftState(G(),hero,recipe.id),pending=[...requests.values()].some(entry=>entry.hero===hero);
   const error=state.error||(pending?'Wait for your current Downtime activity to finish.':remoteMode()&&!connected()?'Reconnect to the party before crafting.':typeof mpCanControl==='function'&&!mpCanControl(hero)?'Craft with your own Hero.':null);
   return {ok:!error,reasons:error?[error]:[],researchDiscount3252:state.researchDiscount||0,downtimeCraft33622:state};

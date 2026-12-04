@@ -23,7 +23,19 @@
   materials:[{id:'LT032',name:'Copper Ore',qty:1},{id:'LT033',name:'Tin Ore',qty:1}],
   tool:'Forge',actions:1,gold:5,resultId:'LT021',result:'Caltrops',unlock:'None',status:'Playtest',
  });
+ // The older crafting table imported Loot ingredients only. Restore the printed
+ // Equipment inputs for upgrades made available by the Arcane Forge.
+ const arcaneUpgradeInputs={
+  CR092:['EQ087','Scale Mail'],CR114:['EQ038','Steel Dagger'],
+  CR116:['EQ040','Venomfang'],CR119:['EQ047','Elven Longbow'],
+  CR123:['EQ054','Heavy Crossbow'],CR124:['EQ054','Heavy Crossbow'],
+ };
+ for(const recipe of CRAFT_RECIPES){
+  const input=arcaneUpgradeInputs[recipe.id];
+  if(input)recipe.materials.unshift({id:input[0],name:input[1],qty:1});
+ }
  const mechanics=typeof module==='object'&&module.exports?require('./mechanics-rules-33621.js'):root.ascMechanicsRules33621;
+ const equipmentRules=()=>typeof module==='object'&&module.exports?require('./equipment-instances-1061.js'):root.ascEquipmentInstances1061;
  const capability=()=>typeof module==='object'&&module.exports?require('./masterworks-downtime-capability-1061.js'):root.ascMasterworksDowntimeCapability1061;
  const firstVisitRules=()=>typeof module==='object'&&module.exports?require('./first-visit-rules-v1061.js'):root.ascFirstVisit1061;
  const locationQuestRules=()=>typeof module==='object'&&module.exports?require('./location-quest-rules-33627.js'):root.ascLocationQuestRules33627;
@@ -132,11 +144,20 @@
   if(facilities.includes(req)||['Forge','Bowyer Bench','Alchemy Kit','Workbench','Loom',"Jeweler's Bench",'Enchanting Table','Camp Kit','Sacred Bench','Sacred Altar'].includes(req))return null;
   return `Requires ${req}`;
  }
+ function arcaneForgeUnlocked(g){
+  const c=g?.campaign;
+  if(c?.questStatus?.Q025!=='Completed')return false;
+  if(!g.roomAuthority3300||c.legacyArcaneForge1061===true)return true;
+  const instance=String(c.instanceId32537||c.playerScaling32761?.current?.instance||'legacy');
+  return Object.values(c.questRewardReceipts33622||{}).some(receipt=>receipt?.quest==='Q025'&&receipt.event==='WE009'&&receipt.instance===instance);
+ }
  function craftingToolAt(g,hero,tool){
+  if(!g?.campaign||tool==='Arcane Forge'&&g.campaign.downtime!==true)return null;
   const pos=mechanics?.pos(g,hero),key=pos&&`${pos.x},${pos.y}`,tile=g.tiles?.[key],c=g.campaign;
   if(!tile?.id||tile.revealed===false||tile.unrevealed||tile.faceDown||c.craftingPermitted===false||tile.craftingPermitted===false)return null;
   const changes=c.facilityChanges?.[tile.id],disabled=Array.isArray(changes?.disabled)?changes.disabled:[];
   if(disabled.includes(tool)||firstVisitRules()?.serviceAvailable(g,{id:tile.id,key,hero})!==true)return null;
+  if(tool==='Arcane Forge')return tile.id==='L089'&&arcaneForgeUnlocked(g)?tile:null;
   const printed=(tile.id==='L000'&&tool==='Forge')||
    (tile.id==='L088'&&['Forge','Workbench'].includes(tool))||
    (tile.id==='L089'&&(tool==='Master Forge'||tool==='Forge'&&!disabled.includes('Master Forge')));
@@ -160,9 +181,9 @@
   const profession=coreProfession(row),rank=Object.keys(TIER_AT);
   if(rank.indexOf(tier(g,profession))<rank.indexOf(row.tier))return {error:`${profession} Tier ${row.tier} required.`};
   const repairingStrongbox=id==='CR173';
-  const needsSite=repairingStrongbox||id==='CR201'||['Forge','Master Forge','Workbench'].includes(row.tool)&&capability()?.enabled(g);
+  const needsSite=repairingStrongbox||id==='CR201'||row.tool==='Arcane Forge'||['Forge','Master Forge','Workbench'].includes(row.tool)&&capability()?.enabled(g);
   const site=needsSite?craftingToolAt(g,hero,row.tool):null;
-  if(needsSite&&!site)return {error:`Requires ${row.tool}`};
+  if(needsSite&&!site)return {error:row.tool==='Arcane Forge'?'Requires Arcane Forge at a functioning High Forge after completing Q025.':`Requires ${row.tool}`};
   const facility=firstVisit?firstVisitFacility(g,hero,row,firstVisit.site,site):site?null:facilityError(g,row);if(facility)return {error:facility};
   const locked=unlockError(g,row);if(locked)return {error:`Unlock: ${locked}`};
   if(!mechanics?.craftPlan)return {error:'Crafting material rules are unavailable.'};
@@ -170,7 +191,7 @@
   const required=repairingStrongbox?{...row,materials:row.materials.filter(material=>material.id!=='LT119')}:row;
   const plan=mechanics.craftPlan(required,inventory,id=>LOOT_META[id],!repairingStrongbox&&hasCrystal);
   for(const material of plan.materials){
-   const count=inventory.reduce((sum,item)=>sum+materialQuantity(item,material.id),0);
+   const count=ingredientQuantity(g,hero,material.id);
    if(count<material.qty)return {error:`Missing ${material.name}: ${count}/${material.qty}.`};
   }
   const forgeDiscount=site?.id==='L089'&&row.profession==='Blacksmithing'&&!g.campaign.facilityChanges?.L089?.disabled?.includes('Master Forge')?5:0;
@@ -189,9 +210,17 @@
  }
  function firstVisitRecipes(g,hero,site){if(!['L088','L129'].includes(site))return [];const discount=site==='L088'?5:10;return CRAFT_RECIPES.map(row=>craftState(g,hero,row.id,{site,discount})).filter(q=>!q.error)}
  function firstVisitCraft(g,hero,id,site){if(!firstVisitRecipes(g,hero,site).some(q=>q.recipeId===id))return {error:'The printed crafting service is not currently legal.'};return craft(g,hero,id,{firstVisit:{site,discount:site==='L088'?5:10}})}
+ const isEquipmentMaterial=id=>/^EQ\d+$/.test(id);
  function materialQuantity(row,id){
   const quantity=Number(row?.qty);
-  return row?.kind==='loot'&&row.id===id&&Number.isSafeInteger(quantity)&&quantity>0?quantity:0;
+  if(row?.id!==id||!Number.isSafeInteger(quantity)||quantity<1)return 0;
+  if(!isEquipmentMaterial(id))return row.kind==='loot'?quantity:0;
+  const equipment=equipmentRules();
+  return row.kind==='equipment'&&equipment?.isProtected&&!equipment.isMarked(row)&&!equipment.isProtected(row)&&!row.equipped&&!row.artifact&&!row.craftExclusive?quantity:0;
+ }
+ function ingredientQuantity(g,hero,id){
+  if(isEquipmentMaterial(id)&&g?.partyQuestItems?.includes(id))return 0;
+  return (g?.inventory?.[hero]||[]).reduce((sum,item)=>sum+materialQuantity(item,id),0);
  }
  function consumeMaterial(rows,id,quantity){
   for(let i=rows.length-1;i>=0&&quantity>0;i--){const row=rows[i],have=materialQuantity(row,id);if(!have)continue;const take=Math.min(quantity,have);row.qty=have-take;quantity-=take;if(row.qty===0)rows.splice(i,1)}
@@ -207,6 +236,7 @@
   if(trial.lootDiscard!=null&&!Array.isArray(trial.lootDiscard))return {error:'The Loot discard is unavailable.'};
   for(const material of plan.materials){
    if(!consumeMaterial(rows,material.id,material.qty))return {error:'Crafting materials changed.'};
+   if(isEquipmentMaterial(material.id))continue;
    const discard=trial.lootDiscard??=[];
    for(let i=0;i<material.qty;i++)discard.push(material.id);
   }
@@ -232,5 +262,5 @@
   if(strongbox){g.lootDeck=trial.lootDeck;g.campaign.q002=trial.campaign.q002;}
   return {...plan,type:'CraftRecipe',choice:clone(state(g).activities[hero]),...(strongbox?{strongboxLootId:strongbox.itemId}:{})};
  }
- return {version:VERSION,token,state,tier,gatherPool,validate,act,recipe,craftState,craft,firstVisitRecipes,firstVisitCraft,professions:[...PROFESSIONS],types:[...TYPES]};
+ return {version:VERSION,token,state,tier,gatherPool,validate,act,recipe,craftState,craft,firstVisitRecipes,firstVisitCraft,availableTool:craftingToolAt,arcaneForgeUnlocked,ingredientQuantity,professions:[...PROFESSIONS],types:[...TYPES]};
 });

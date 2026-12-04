@@ -111,7 +111,10 @@ test('Node and browser share the canonical public module without a root duplicat
 function crafter(recipeId='CR001'){
  const g=game(),row=rules.recipe(recipeId);g.gold=1000;
  rules.act(g,'Rowan','Craft');
- g.inventory.Rowan=row.materials.map(material=>({key:'loot:'+material.id,kind:'loot',id:material.id,qty:material.qty}));
+ g.inventory.Rowan=row.materials.map(material=>{
+  const kind=material.id.startsWith('EQ')?'equipment':'loot';
+  return {key:kind+':'+material.id,kind,id:material.id,qty:material.qty};
+ });
  return g;
 }
 
@@ -175,12 +178,38 @@ test('Crystal cannot replace two missing units or a missing Common material',()=
  const common=crafter();common.inventory.Rowan=common.inventory.Rowan.filter(row=>row.id!=='LT031');common.inventory.Rowan.push({key:'loot:LT159',kind:'loot',id:'LT159',qty:1});unchangedAfterError(common,()=>rules.craft(common,'Rowan','CR001'));
 });
 
-test('Facilities honor standard downtime services and require tracked advanced facility additions',()=>{
+test('Arcane Forge requires High Forge while standard legacy Downtime services remain available',()=>{
  const g=crafter('CR124');g.campaign.professionMastery3280={Enchanting:7};
  assert.match(rules.craftState(g,'Rowan','CR124').error,/Requires Arcane Forge/);
- g.campaign.facilityChanges={L000:{added:['Arcane Forge']}};
- assert.equal(rules.craft(g,'Rowan','CR124').error,undefined);
+ g.heroRuntimeStates={Rowan:{x:0,y:0,hp:8}};
+ g.tiles={'0,0':{id:'L000',name:'Stonebrook',revealed:true,enemies:[]}};
+ g.campaign.facilityChanges={L000:{added:['Arcane Forge']}};g.campaign.questStatus={Q025:'Completed'};
+ assert.match(rules.craftState(g,'Rowan','CR124').error,/Requires Arcane Forge/);
  const standard=crafter();standard.tiles={'0,0':{id:'L999',name:'Remote Outpost'}};assert.equal(rules.craft(standard,'Rowan','CR001').error,undefined);
+});
+
+test('L089 Arcane Forge opens during Downtime after Q025 and requires the Hero at the working site',()=>{
+ const g=crafter('CR123');g.campaign.professionMastery3280={Blacksmithing:7};
+ const site={id:'L089',name:'High Forge',revealed:true,enemies:[]};
+ g.tiles={'0,0':{id:'L088',name:'Ironhaven',revealed:true,enemies:[]},'1,0':site};
+ const rowan={x:1,y:0,hp:8};g.heroRuntimeStates={Rowan:rowan};
+ assert.match(rules.craftState(g,'Rowan','CR123').error,/Requires Arcane Forge/);
+ g.campaign.questStatus={Q025:'Completed'};
+ assert.equal(rules.craftState(g,'Rowan','CR123').goldSpent,205);
+ rowan.x=0;assert.match(rules.craftState(g,'Rowan','CR123').error,/Requires Arcane Forge/);
+ rowan.x=1;site.enemies.push({hp:1});assert.match(rules.craftState(g,'Rowan','CR123').error,/Requires Arcane Forge/);
+ site.enemies=[];site.damaged=true;assert.match(rules.craftState(g,'Rowan','CR123').error,/Requires Arcane Forge/);
+ delete site.damaged;g.campaign.facilityChanges={L089:{disabled:['Arcane Forge']}};
+ assert.match(rules.craftState(g,'Rowan','CR123').error,/Requires Arcane Forge/);
+});
+
+test('Arcane Forge upgrades preserve all six printed Equipment ingredients',()=>{
+ const expected={CR092:'EQ087',CR114:'EQ038',CR116:'EQ040',CR119:'EQ047',CR123:'EQ054',CR124:'EQ054'};
+ for(const [id,input] of Object.entries(expected)){
+  const recipe=rules.recipe(id);
+  assert.equal(recipe.tool,'Arcane Forge',id);
+  assert.deepEqual(recipe.materials.filter(material=>material.id.startsWith('EQ')).map(material=>[material.id,material.qty]),[[input,1]],id);
+ }
 });
 
 test('Downtime respects a closed crafting service until the campaign restores it',()=>{

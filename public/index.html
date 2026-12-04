@@ -2114,7 +2114,13 @@ function updateCraftFilterOptions(select,choices){
 function renderCrafting(professions,professionOf=recipe=>recipe.profession){
  const list=$('#craftingList');if(!g||!list)return;
  ensureLootState();
- const hero=inventoryHero(),tile=currentHeroTile(hero),facilities=locationFacilities(tile);
+ const hero=inventoryHero(),rules=window.ascDowntimeRules33622;
+ const position=heroPos(hero),heroTile=g.tiles[key(position.x,position.y)];
+ const tile=heroTile?.id==='L089'?heroTile:currentHeroTile(hero);
+ const highForgeTools=['Forge','Master Forge','Arcane Forge'];
+ const facilities=locationFacilities(tile).filter(tool=>tool!=='Arcane Forge'&&(tile?.id!=='L089'||!highForgeTools.includes(tool)));
+ const arcaneForge=rules?.availableTool?.(g,hero,'Arcane Forge');
+ if(tile?.id==='L089')facilities.push(...highForgeTools.filter(tool=>rules?.availableTool?.(g,hero,tool)));
  $('#craftLocation').textContent=`${hero} · Current Location: ${tile?.name||'Unknown'} · Facilities: ${facilities.length?facilities.join(', '):'None'}`;
  const catalog=CRAFTING_RECIPES.map(recipe=>({recipe,profession:professionOf(recipe),type:craftResultType(recipe)}));
  const professionsSelect=$('#craftProfession'),typesSelect=$('#craftType');
@@ -2150,12 +2156,17 @@ function renderCrafting(professions,professionOf=recipe=>recipe.profession){
  shown.forEach(({recipe:r,profession,type,state})=>{
   const eligibility=state||recipeState(r,hero),card=document.createElement('div');
   card.className='craftRecipe'+(eligibility.ok?'':' locked');
-  const materials=r.materials.map(m=>`${m.name} x${m.qty}`).join('; ')||'None';
+  const materials=r.materials.map(m=>{
+   if(!/^EQ\d+$/.test(m.id))return `${m.name} x${m.qty}`;
+   const owned=rules?.ingredientQuantity?.(g,hero,m.id);
+   return `${m.id} ${m.name} x${m.qty} (unequipped, without enhancements${Number.isInteger(owned)?` · ${owned} eligible in Inventory`:''})`;
+  }).join('; ')||'None';
   const discipline=professions?`<b>${profession}</b> · ${r.profession} discipline`:r.profession;
   const availability=eligibility.ok?'<span class="craftOk">Ready to craft</span>':`<span class="craftNo">${eligibility.reasons.join(' · ')}</span>`;
-  const timing=r.id==='CR173'||r.id==='CR201'?'Downtime':`${r.actions} Action${r.actions===1?'':'s'}`;
+  const timing=r.id==='CR173'||r.id==='CR201'||r.tool==='Arcane Forge'?'Downtime':`${r.actions} Action${r.actions===1?'':'s'}`;
+  const tool=r.tool==='Arcane Forge'&&!arcaneForge&&rules?.arcaneForgeUnlocked?.(g)===false?'Arcane Forge (complete Q025 to unlock at High Forge)':r.tool;
   const result=r.id==='CR173'?`${r.result} · Draw 1 eligible Loot card`:r.result;
-  card.innerHTML=`<b>${r.id} — ${r.name}</b><div class="craftMeta">${discipline} · ${type} · Tier ${r.tier} · ${timing} · ${r.gold} Gold · Tool: ${r.tool}</div><div class="craftReq">Materials: ${materials}</div><div class="craftReq">Result: <b>${result}</b></div><div class="craftReq">${availability}</div>`;
+  card.innerHTML=`<b>${r.id} — ${r.name}</b><div class="craftMeta">${discipline} · ${type} · Tier ${r.tier} · ${timing} · ${r.gold} Gold · Tool: ${tool}</div><div class="craftReq">Materials: ${materials}</div><div class="craftReq">Result: <b>${result}</b></div><div class="craftReq">${availability}</div>`;
   const actions=document.createElement('div'),button=document.createElement('button');
   actions.className='invActions';button.textContent='Craft';button.disabled=!eligibility.ok;button.onclick=()=>craftRecipe(r.id);
   actions.append(button);card.append(actions);list.append(card);

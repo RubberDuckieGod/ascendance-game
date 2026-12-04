@@ -171,7 +171,25 @@ function persistLog(message){console.log(`[PERSIST] ${message}`);debugEvent('SER
 function parseSavedRoom3364(f){
  const raw=fs.readFileSync(f,'utf8'),saved=JSON.parse(raw);if(!saved||!saved.state||typeof saved.state!=='object')throw new Error('Saved room has no state object.');
  locationQuest33627.restoreQ002StrongboxKey(saved.state.game);
+ const campaign=saved.state.game?.campaign;
+ if(campaign&&!Object.hasOwn(campaign,'legacyArcaneForge1061')){
+  campaign.legacyArcaneForge1061=campaign.questStatus?.Q025==='Completed'&&
+   Array.isArray(campaign.history)&&campaign.history.some(entry=>entry?.quest==='Q025'&&entry.event==='WE009'&&entry.outcome==='Completed');
+ }
  return {raw,saved,state:saved.state};
+}
+function preserveArcaneForgeAccess1061(game,previous){
+ const campaign=game?.campaign;if(!campaign)return;
+ const existing=previous?.campaign;
+ const sameCampaign=existing&&existing.instanceId32537===campaign.instanceId32537;
+ campaign.legacyArcaneForge1061=!!sameCampaign&&existing.legacyArcaneForge1061===true;
+ const receipts=campaign.questRewardReceipts33622;
+ if(receipts&&typeof receipts==='object'&&!Array.isArray(receipts)){
+  for(const [key,receipt] of Object.entries(receipts))if(receipt?.quest==='Q025')delete receipts[key];
+ }else delete campaign.questRewardReceipts33622;
+ if(sameCampaign)for(const [key,receipt] of Object.entries(existing.questRewardReceipts33622||{})){
+  if(receipt?.quest==='Q025')(campaign.questRewardReceipts33622??={})[key]=clone3301(receipt);
+ }
 }
 function loadRoomState(name){
  if(!persistenceEnabled){persistLog(`LOAD ${name} -> persistence disabled`);return null}
@@ -1359,6 +1377,7 @@ function typedDowntime1061(op,type,cmd,token){
 function mergeCanonicalDowntime33622(r,incoming,{phaseResult=false,freshAttempt=false}={}){
  const current=gameFromRoom3300(r),next=incoming?.game;if(!current||!next)return incoming;
  next.campaign=next.campaign||{};
+ preserveArcaneForgeAccess1061(next,current);
  if(Object.hasOwn(current.campaign||{},'facilityChanges'))next.campaign.facilityChanges=clone3301(current.campaign.facilityChanges);
  else delete next.campaign.facilityChanges;
  for(const [key,tile] of Object.entries(next.tiles||{})){
@@ -2335,6 +2354,7 @@ wss.on('connection',ws=>{
      clearFreshScoutSeed1061(m.data);
      goblinSignal1061.clearSeed(m.data);
      q002Strongbox1061.clearSeed(m.data.game);
+     preserveArcaneForgeAccess1061(m.data.game);
      for(const [hero,p] of Object.entries(r.explorePending3305||{}))if(p?.[goblinSignal1061.pendingKey]||p?.[goblinSignal1061.tokenKey])delete r.explorePending3305[hero];
      r.exploreScoutReceipts1061=[];
      r.latestState=m.data;
@@ -2854,6 +2874,7 @@ wss.on('connection',ws=>{
       clearFreshScoutSeed1061(snap);
       goblinSignal1061.clearSeed(snap);
       q002Strongbox1061.clearSeed(snap.game);
+      preserveArcaneForgeAccess1061(snap.game,openingGame);
       masterworksDowntimeCapability1061.preserve(gameFromRoom3300(r),snap.game);
       if(masterworksDowntimeCapability1061.enabled(snap.game)){
        if(!masterworksDowntimeCapability1061.activateFresh(snap.game)){
@@ -3473,6 +3494,9 @@ wss.on('connection',ws=>{
    encounterGold1065.preserve(gameFromRoom3300(r),resolvedGame,failedQuestReset3302);if(!failedQuestReset3302)encounterGold1065.settle(resolvedGame);
    state.game.extraTurns33621=clone3301(r.latestState?.game?.extraTurns33621||{used:{},active:{}});state.game.extraTurns33621.active={};state.game.mechanicsProcessed33621=clone3301(r.latestState?.game?.mechanicsProcessed33621||[]);
    const merged=preserveSnares33622(r,mergeCanonicalDowntime33622(r,state,{phaseResult:!failedQuestReset3302,freshAttempt:failedQuestReset3302}),true,failedQuestReset3302);
+   if(phaseReward.changed&&phaseReward.receipt?.quest==='Q025'){
+    (merged.game.campaign.questRewardReceipts33622??={})[phaseReward.receipt.key]=clone3301(phaseReward.receipt);
+   }
    if(!failedQuestReset3302)goblinSignal1061.settle(merged.game,drawSearchLoot3305);
    if(!failedQuestReset3302)q002Strongbox1061.award(merged.game,strongboxBefore1061,ws.role);
    if(!priorGame.campaign?.downtime&&merged.game.campaign?.downtime===true){

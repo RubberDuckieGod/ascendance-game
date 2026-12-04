@@ -173,7 +173,11 @@ function serviceChoices(g,rec,h){if(!serviceAvailable(g,rec)||!live(g,h)||siteKe
  case'L073':for(const x of eq.filter(x=>commonDef(x,'equipment').slot==='Armor'))buy(x,'equipment',priceFor(g,rec,h,x,'equipment',10,5));break;
  case'L075':sell('LT038',10);sell('LT031',5);break;
  case'L088':case'L129':for(const q of crafting()?.firstVisitRecipes?.(g,h,id)||[])add('craft:'+q.recipeId,'Craft '+q.resultName+' — '+q.goldSpent+' Gold',{type:'craft',recipeId:q.recipeId});break;
- case'L089':if(countItem(g,h,'LT031')&&countItem(g,h,'LT034')&&can('LT038'))add('smelt','Exchange Iron Ore and Coal for Refined Iron',{type:'smelt'});break;
+ case'L089':{
+  const forge=crafting()?.availableTool?.(g,h,'Forge')||crafting()?.availableTool?.(g,h,'Master Forge');
+  if(forge&&countItem(g,h,'LT031')&&countItem(g,h,'LT034')&&can('LT038'))add('smelt','Exchange Iron Ore and Coal for Refined Iron',{type:'smelt'});
+  break;
+ }
  case'L091':buy('LT012','loot',0);break;
  case'L093':buy('LT001','loot',10);break;
  case'L126':if(gold>=5)add('defer','Pay 5 Gold; this Hero draws next Quest',{type:'defer',hero:h,price:5});break;

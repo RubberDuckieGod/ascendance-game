@@ -87,6 +87,9 @@ test('LT031 High Forge honors its recipe discount and separate First Smelt excha
  assert.ok(crafting.craftState(g,'Aldric','CR138').error);
  delete g.tiles['0,0'].damaged;
  g.inventory.Aldric=[loot(ore,1),loot('LT034',1)];
+ g.campaign.facilityChanges={L089:{disabled:['Forge','Master Forge']}};
+ assert.deepEqual(firstVisit.serviceChoices(g,{id:'L089',key:'0,0',hero:'Aldric'},'Aldric'),[]);
+ delete g.campaign.facilityChanges;
  const choose=(action,extra)=>firstVisit.execute(g,'Aldric',{feature:'L089',action,...extra},{turnHero:'Aldric',requireActive:true});
  assert.equal(firstVisit.entry(g,'0,0','Aldric'),true);
  const pending=choose('choose',{option:0,target:'Aldric'}).pending;
