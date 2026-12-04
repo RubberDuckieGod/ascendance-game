@@ -997,6 +997,7 @@ button:active:not(:disabled){transform:translateY(1px)}
 <section class="inventoryScreen inventoryScreenStandalone" id="craftingScreen">
 <div class="panel"><h2 style="margin-top:0">Crafting</h2>
 <div class="muted" id="craftLocation"></div>
+<button type="button" id="legendaryForgeVisit1061" hidden>Visit Legendary Forge</button>
 <form class="merchantFilters3351 craftRecipeFilters" aria-label="Filter crafting recipes" oninput="renderCrafting()" onreset="setTimeout(()=>renderCrafting(),0)" onsubmit="event.preventDefault()">
   <input id="craftSearch" type="search" placeholder="Search recipes" aria-label="Search crafting recipes" />
   <select id="craftProfession" aria-label="Filter recipes by profession"><option value="">All Professions</option></select>
@@ -2149,11 +2150,16 @@ function renderCrafting(professions,professionOf=recipe=>recipe.profession){
  const hero=inventoryHero(),rules=window.ascDowntimeRules33622;
  const position=heroPos(hero),heroTile=g.tiles[key(position.x,position.y)];
  const tile=heroTile?.id==='L089'?heroTile:currentHeroTile(hero);
- const highForgeTools=['Forge','Master Forge','Arcane Forge'];
+ const highForgeTools=['Forge','Master Forge','Arcane Forge','Legendary Forge'];
  const facilities=locationFacilities(tile).filter(tool=>tool!=='Arcane Forge'&&(tile?.id!=='L089'||!highForgeTools.includes(tool)));
- const arcaneForge=rules?.availableTool?.(g,hero,'Arcane Forge');
+ const downtime=window.ascDowntime33622,forgeVisit=downtime?.craftSite?.(hero)==='L089',visitButton=$('#legendaryForgeVisit1061');
+ const canVisit=rules?.availableTool?.(g,hero,'Legendary Forge','L089')&&mpCanControl(hero);
+ visitButton.hidden=!canVisit||heroTile?.id==='L089'&&!forgeVisit;
+ visitButton.textContent=forgeVisit?'Return from Legendary Forge':'Visit Legendary Forge';
+ visitButton.onclick=()=>downtime?.toggleLegendaryForgeVisit?.(hero);
  if(tile?.id==='L089')facilities.push(...highForgeTools.filter(tool=>rules?.availableTool?.(g,hero,tool)));
- $('#craftLocation').textContent=`${hero} · Current Location: ${tile?.name||'Unknown'} · Facilities: ${facilities.length?facilities.join(', '):'None'}`;
+ $('#craftLocation').textContent=forgeVisit?`${hero} · High Forge · Legendary Forge`:`${hero} · Current Location: ${tile?.name||'Unknown'} · Facilities: ${facilities.length?facilities.join(', '):'None'}`;
+ const forgeUnlockQuest={'Arcane Forge':rules?.arcaneForgeUnlocked?.(g)===false?'Q025':null,'Legendary Forge':rules?.legendaryForgeUnlocked?.(g)===false?'Q036':null};
  const catalog=CRAFTING_RECIPES.map(recipe=>({recipe,profession:professionOf(recipe),type:craftResultType(recipe)}));
  const professionsSelect=$('#craftProfession'),typesSelect=$('#craftType');
  updateCraftFilterOptions(professionsSelect,professions||[...new Set(catalog.map(row=>row.profession))].sort());
@@ -2161,6 +2167,7 @@ function renderCrafting(professions,professionOf=recipe=>recipe.profession){
  const selectedProfession=professionsSelect.value,selectedType=typesSelect.value,selectedTier=$('#craftTier').value;
  const query=$('#craftSearch').value.trim().toLowerCase();
  let matching=catalog.filter(({recipe,profession,type})=>{
+  if(forgeVisit&&recipe.tool!=='Legendary Forge')return false;
   if(selectedProfession&&profession!==selectedProfession||selectedTier&&recipe.tier!==selectedTier||selectedType&&type!==selectedType)return false;
   if(!query)return true;
   const terms=[recipe.id,recipe.name,recipe.result,recipe.resultId,recipe.profession,profession,type,...recipe.materials.map(material=>material.name)];
@@ -2191,8 +2198,9 @@ function renderCrafting(professions,professionOf=recipe=>recipe.profession){
   const resultKey=window.ascCraftingTreeRules1061?.resultKey(r)||r.resultId;
   const discipline=professions?`<b>${profession}</b> · ${r.profession} discipline`:r.profession;
   const availability=eligibility.ok?'<span class="craftOk">Ready to craft</span>':`<span class="craftNo">${eligibility.reasons.join(' · ')}</span>`;
-  const timing=['CR101','CR148','CR149','CR168','CR169','CR173','CR201'].includes(r.id)||r.tool==='Arcane Forge'?'Downtime':`${r.actions} Action${r.actions===1?'':'s'}`;
-  const tool=r.tool==='Arcane Forge'&&!arcaneForge&&rules?.arcaneForgeUnlocked?.(g)===false?'Arcane Forge (complete Q025 to unlock at High Forge)':r.tool;
+  const timing=['CR101','CR148','CR149','CR168','CR169','CR173','CR199','CR201'].includes(r.id)||['Arcane Forge','Legendary Forge'].includes(r.tool)?'Downtime':`${r.actions} Action${r.actions===1?'':'s'}`;
+  const unlockQuest=forgeUnlockQuest[r.tool];
+  const tool=unlockQuest?`${r.tool} (complete ${unlockQuest} to unlock at High Forge)`:r.tool;
   card.innerHTML=`<b class="craftingRecipeName1061"></b><div class="craftMeta">${discipline} · ${type} · Tier ${r.tier} · ${timing} · ${r.gold} Gold · Tool: ${tool}</div><div class="craftReq craftingIngredients1061">Materials: </div><div class="craftReq craftingResult1061">Result: <b></b></div><div class="craftReq">${availability}</div>`;
   card.querySelector('.craftingRecipeName1061').append(`${r.id} — `,craftingTreeItemName1061(resultKey,r.name,r.id));
   const materials=card.querySelector('.craftingIngredients1061');
@@ -2205,6 +2213,7 @@ function renderCrafting(professions,professionOf=recipe=>recipe.profession){
     const owned=rules?.ingredientQuantity?.(g,hero,m.id);
     materials.append(` (unequipped, without enhancements${Number.isInteger(owned)?` · ${owned} eligible in Inventory`:''})`);
    }
+   if(r.id==='CR199'&&m.id==='LT134')materials.append(' (Party Quest Item)');
   });
   const result=card.querySelector('.craftingResult1061 b');
   result.append(craftingTreeItemName1061(resultKey,r.result,r.id));
@@ -4994,7 +5003,7 @@ const _genericQuestReveal3231=genericQuestReveal;genericQuestReveal=function(t,x
 const _startCampaignQuest3231=startCampaignQuest;startCampaignQuest=function(qid){_startCampaignQuest3231(qid);if(qid==='Q012'){let e=questTileEntry('L021');if(e)q012Setup3231(e.t)}render();mpScheduleState()};
 function q010ObjectiveAttack3231(h,t){let q=q3231(),bs=q.counters.ballistas||[],i=bs.findIndex(v=>v>0),atk=heroAttackValueFor(h);if(i>=0){let dmg=Math.max(1,atk-Q010_STATS_3231.ballistaDefense);bs[i]=Math.max(0,bs[i]-dmg);spendHeroActions(h,1);clearHiddenOnAttack(h);log(`Q010: ${heroDisplayName(h)} attacks Ballista ${i+1}: ${atk} − Defense ${Q010_STATS_3231.ballistaDefense} = ${dmg} damage (${bs[i]}/${Q010_STATS_3231.ballistaHp} Health).`);if(bs[i]===0){log(`Q010: Ballista ${i+1} destroyed.`);spawnQuestEnemies(t,[['E002',1]]);if(!q.counters.ballistaRepairUsed&&Object.values(g.tiles).some(z=>(z.enemies||[]).some(e=>e.hp>0&&enemyId322(e)==='E016'))){q.counters.ballistaRepairUsed=true;q.counters.ballistaRepairPending=i;log('Q010 FIELD REPAIRS: destroyed Ballista set aside; Siege Engineer may restore it after the next Enemy Phase.')}}if(bs.every(v=>v<=0)){q.counters.gateDefense=Q010_STATS_3231.gateDefenseAfterBallistas;log(`Q010: both Ballistas destroyed — Fortress Gate Defense reduced to ${q.counters.gateDefense}.`)}}
  else if((q.counters.gateHp||0)>0){let def=q.counters.gateDefense??Q010_STATS_3231.gateDefense,dmg=Math.max(1,atk-def);q.counters.gateHp=Math.max(0,q.counters.gateHp-dmg);spendHeroActions(h,1);clearHiddenOnAttack(h);log(`Q010: ${heroDisplayName(h)} attacks Fortress Gate: ${atk} − Defense ${def} = ${dmg} damage (${q.counters.gateHp}/${Q010_STATS_3231.gateHp} Health).`);if(q.counters.gateHp<=6&&!q.flags.gateReinforced){q.flags.gateReinforced=true;spawnQuestEnemies(t,[['E015',1],['E018',2]]);log('Q010 FORTRESS REINFORCEMENTS: Champion + 2 Bodyguards spawn.')}if(q.counters.gateHp===0)log('Q010: Fortress Gate destroyed. Gate Reinforcements stop.')}else log('Q010: Fortress Gate is already destroyed.')}
-function q012BannerAction3231(h,t){let q=q3231();if((q.counters.banners||0)<=0){log('Q012: all Banner Tokens are already destroyed.');return}q.counters.banners--;spendHeroActions(h,1);let n=4-q.counters.banners;log(`Q012: ${heroDisplayName(h)} destroys Banner ${n}/4. ${q.counters.banners} remain.`);if(n===1||n===3)spawnQuestEnemies(t,[['E011',1]]);if(n===2)spawnQuestEnemies(t,[['E012',1]]);if(n===4){let king=(t.enemies||[]).find(e=>enemyId322(e)==='E032'&&e.hp>0);if(king){log('Q012: final Banner destroyed — The Goblin King immediately activates.');setTimeout(()=>{try{enemyActivationSingle322?enemyActivationSingle322(king):null}catch(e){}},0)}}}
+function q012BannerAction3231(h,t){let q=q3231();if((q.counters.banners||0)<=0){log('Q012: all Banner Tokens are already destroyed.');return}q.counters.banners--;spendHeroActions(h,1);window.ascRoomTurn33618?.commitSpent(h,'q012-banner-payment');let n=4-q.counters.banners;log(`Q012: ${heroDisplayName(h)} destroys Banner ${n}/4. ${q.counters.banners} remain.`);if(n===1||n===3)spawnQuestEnemies(t,[['E011',1]]);if(n===2)spawnQuestEnemies(t,[['E012',1]]);if(n===4){let king=(t.enemies||[]).find(e=>enemyId322(e)==='E032'&&e.hp>0);if(king){log('Q012: final Banner destroyed — The Goblin King immediately activates.');setTimeout(()=>{try{enemyActivationSingle322?enemyActivationSingle322(king):null}catch(e){}},0)}}}
 const _genericQuestAction3231=genericQuestAction;genericQuestAction=function(kind){let qid=g?.campaign?.currentQuest,h=controlledHero(),p=heroPos(h),t=g.tiles[key(p.x,p.y)];if(kind==='primary'&&qid==='Q010'){if(heroActionCount(h)<1){log('Q010: 1 Action required.');return}if(t?.id!=='L020'){log('Q010: Hero must be at the Fortress Gate to attack the Ballistas or Gate.');return}q010ObjectiveAttack3231(h,t);checkGenericQuestObjective();render();mpScheduleState();return}if(kind==='primary'&&qid==='Q012'){if(heroActionCount(h)<1){log('Q012: 1 Action required.');return}if(t?.id!=='L021'){log('Q012: Hero must be in the Goblin Throne Room to destroy a Banner.');return}q012BannerAction3231(h,t);checkGenericQuestObjective();render();mpScheduleState();return}_genericQuestAction3231(kind)};
 function q010BallistaFire3231(){let q=q3231(),gate=questTileEntry('L020');if(!gate)return;for(let i=0;i<(q.counters.ballistas||[]).length;i++){if(q.counters.ballistas[i]<=0)continue;let hs=heroCandidates(gate.x,gate.y).sort((a,b)=>distance(gate.x,gate.y,a.x,a.y)-distance(gate.x,gate.y,b.x,b.y));let target=hs.find(x=>distance(gate.x,gate.y,x.x,x.y)<=Q010_STATS_3231.ballistaRange);if(!target)continue;let die=1+Math.floor(Math.random()*6),dmg=Math.max(1,die+Q010_STATS_3231.ballistaAttack-heroArmorValue(target.id));damageHeroBy(target.id,dmg,`Q010 Ballista ${i+1} (${die}+${Q010_STATS_3231.ballistaAttack} vs Armor ${heroArmorValue(target.id)})`)}}
 const _genericQuestEndWorldPhase3231=genericQuestEndWorldPhase;genericQuestEndWorldPhase=function(){let qid=g?.campaign?.currentQuest;if(qid==='Q010'&&!campaignDowntimeActive()){let q=q3231(),gate=questTileEntry('L020');if(gate&&q.flags.q010Setup){q010BallistaFire3231();if((q.counters.gateHp||0)>0){if(window.ascQ010MineCharge1061?.skipReinforcement(g))log('Q010: Mine Collapse Charge skips this Goblin Raider reinforcement at the Fortress Gate.');else{spawnQuestEnemies(gate.t,[['E001',1]]);log('Q010 GATE REINFORCEMENTS: 1 Goblin Raider spawns at the Fortress Gate.')}}if(q.counters.ballistaRepairPending>=0){let eng=Object.values(g.tiles).some(z=>(z.enemies||[]).some(e=>e.hp>0&&enemyId322(e)==='E016'));if(eng){let i=q.counters.ballistaRepairPending;q.counters.ballistas[i]=Q010_STATS_3231.ballistaHp;q.counters.ballistaRepairPending=-1;q.counters.gateDefense=Q010_STATS_3231.gateDefense;log(`Q010 FIELD REPAIRS: Ballista ${i+1} returns at full Health.`)}else q.counters.ballistaRepairPending=-1}}}_genericQuestEndWorldPhase3231()};

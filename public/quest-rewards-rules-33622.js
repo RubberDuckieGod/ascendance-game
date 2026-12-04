@@ -283,6 +283,41 @@
  function hasQuestItem(g,id){
   return Array.isArray(g.partyQuestItems)&&g.partyQuestItems.some(item=>(typeof item==='string'?item:item?.id)===id);
  }
+ function goblinBannerVictoryReady(g){
+  const c=g?.campaign,q=c?.genericQuest,authority=g?.q012BannerAuthority1061,proof=g?.q012GoblinKingDefeat1061;
+  if(c?.currentQuest!=='Q012'||c.activeEvent!=='WE004'||c.downtime||c.campaignEnded||!surviving(g).length||
+     (authority?.remaining??q?.counters?.banners)!==0||!proof?.uid||g.tiles?.[proof.tileKey]?.id!=='L021'||
+     authority&&authority.tileKey!==proof.tileKey||g.roomAuthority3300&&!authority)return false;
+  return !Object.values(g.tiles||{}).some(tile=>(tile.enemies||[]).some(enemy=>Number(enemy.hp)>0&&
+    !enemy.summoned1074&&!enemy.encounterToken&&worldRules()?.enemyId(enemy)==='E032'));
+ }
+ const ancientBanner='LT134';
+ const isAncientBanner=item=>(typeof item==='string'?item:item?.id)===ancientBanner;
+ function gainAncientBanner(g,source,day){
+  const c=g.campaign;
+  if(c.ancientBanner1061)return false;
+  const spent=(g.craftedSpecials||[]).some(item=>item?.recipeId==='CR199');
+  c.ancientBanner1061={quest:'Q012',event:'WE004',instance:instance(g),day,source};
+  if(spent)return false;
+  const held=hasQuestItem(g,ancientBanner)||Object.values(g.inventory||{}).some(rows=>rows.some(isAncientBanner))||
+   c.partyStash1061?.items?.some(entry=>isAncientBanner(entry?.item));
+  if(!held)(g.partyQuestItems??=[]).push(ancientBanner);
+  for(const key of ['lootDeck','lootDiscard'])if(Array.isArray(g[key]))g[key]=g[key].filter(item=>!isAncientBanner(item));
+  return true;
+ }
+ function historicalGoblinBanner(g){
+  const c=g?.campaign;if(!c||c.ancientBanner1061||c.questStatus?.Q012!=='Completed')return false;
+  const receipt=matchingReceipt(g,'Q012'),history=Array.isArray(c.history)&&c.history.find(row=>row?.quest==='Q012'&&row.event==='WE004'&&row.outcome==='Completed');
+  const terminal=c.campaignEnded===true&&c.currentQuest==='Q012'&&c.activeEvent==='WE004'&&c.genericQuest?.id==='Q012'&&
+   c.genericQuest.resolved===true&&c.genericQuest.counters?.banners===0&&Object.values(g.tiles||{}).some(tile=>tile.id==='L021')&&
+   !Object.values(g.tiles||{}).some(tile=>(tile.enemies||[]).some(enemy=>Number(enemy.hp)>0&&worldRules()?.enemyId(enemy)==='E032'));
+  if(receipt?.event!=='WE004'&&!(history&&terminal))return false;
+  if(receipt?.questItems?.includes(ancientBanner)){
+   c.ancientBanner1061={quest:'Q012',event:'WE004',instance:instance(g),day:receipt.day,source:'prior-receipt'};
+   return false;
+  }
+  return gainAncientBanner(g,'prior-victory',receipt?.day??history?.day);
+ }
  function stormCoastCompleted(before,after,quest,{phaseResult,resourcesAlreadyApplied}){
   const prior=before.campaign,c=after.campaign,q=prior.c56Quest,settlement=stormCoastSettlement[quest];
   const proof=c.lastQuestOutcome[settlement.proof];
@@ -433,6 +468,7 @@
   if(options.resourcesAlreadyApplied){
    if(found.quest==='Q052')receipt.q052Breakwater=clone(found.last.q052Breakwater);
    if(found.quest==='Q002')locationRules().finishQ002StrongboxVictory(after,before);
+   if(found.quest==='Q012'&&options.goblinBannerEvidence&&gainAncientBanner(after,'Q012-victory',receipt.day))receipt.questItems=[ancientBanner];
    after.campaign.questRewardReceipts33622={...receipts(before),[found.key]:{...receipt,adopted:true}};
    after.campaign.questRewardEquipmentOwed33622=clone(before.campaign.questRewardEquipmentOwed33622||[]);
    preserveDrownedTideCarryover(before,after,receipt);
@@ -453,11 +489,16 @@
   if(found.quest==='Q002')locationRules().finishQ002StrongboxVictory(trial,before);
   if(found.quest==='Q004')trial.partyQuestItems=trial.partyQuestItems.filter(id=>id!=='LT121');
   if(row.item&&!hasQuestItem(trial,row.item))trial.partyQuestItems.push(row.item);
+  const banner=found.quest==='Q012'&&goblinBannerVictoryReady(before)&&gainAncientBanner(trial,'Q012-victory',receipt.day);
   c.questRewardEquipmentOwed33622=[...(c.questRewardEquipmentOwed33622||[]),...owed];
-  const final={...receipt,gold,xpByHero,reputation:general,factionReputation:faction,equipment:awards,pendingEquipment:owed,questItems:row.item?[row.item]:[]};
+  const final={...receipt,gold,xpByHero,reputation:general,factionReputation:faction,equipment:awards,pendingEquipment:owed,questItems:banner?[ancientBanner]:row.item?[row.item]:[]};
   c.questRewardReceipts33622={...receipts(before),[found.key]:final};
   for(const key of ['gold','xp','levels','reputation','inventory','equipmentDecks','partyQuestItems'])if(Object.prototype.hasOwnProperty.call(trial,key))before[key]=trial[key];
   if(found.quest==='Q002'&&Array.isArray(trial.lootDeck))before.lootDeck=trial.lootDeck;
+  if(banner){
+   for(const key of ['lootDeck','lootDiscard'])if(Array.isArray(trial[key]))before[key]=trial[key];
+   before.campaign.ancientBanner1061=c.ancientBanner1061;
+  }
   for(const key of ['factionReputation3342','questRewardReceipts33622','questRewardEquipmentOwed33622'])before.campaign[key]=c[key];
   return {changed:true,receipt:clone(final),unavailableEquipment:clone(owed)};
  }
@@ -483,6 +524,7 @@
  }
  function adoptPhaseResult(before,after,options={}){return awardTransition(before,after,{...options,phaseResult:true,resourcesAlreadyApplied:true})}
  return {version:'3.36.22',spec,questIds:Object.keys(SPECS),completion,awardTransition,adoptPhaseResult,preserve,receipts,receiptKey,
+  goblinBannerVictoryReady,gainAncientBanner,historicalGoblinBanner,
   mountainHeartChoices,mountainHeartReady,mountainHeartChoiceReceipt,preserveMountainHeart,finishMountainHeart,
   hollowBloomChoices,hollowBloomReady,hollowBloomChoiceReceipt,preserveHollowBloom,finishHollowBloom,
   drownedTideChoices,drownedTideReady,drownedTideChoiceReceipt,preserveDrownedTide,finishDrownedTide,q055VictoryEvidence,equipmentCatalog:clone(EQUIPMENT)};

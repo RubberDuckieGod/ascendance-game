@@ -19,6 +19,12 @@ test('Rest without Rations heals exactly 3 Health for 2 Actions',()=>{const g=ga
 test('Prepared and Regrouped modify an actual Rest and clear after use',()=>{const g=game('Elara');g.heroRuntimeStates.Elara.conditions=['Prepared','Regrouped','Bleeding'];const r=R.action(g,'Elara','REST');assert.equal(r.heal,5);assert.equal(r.cost,0);assert.equal(r.draw,1);assert.deepEqual(R.body(g,'Elara').conditions,[])});
 test('Crystal substitutes only one Rare or Epic material unit',()=>{const recipe={materials:[{id:'rare',qty:2},{id:'common',qty:1}]},inv=[{id:'rare',qty:1},{id:'common',qty:1}],lookup=id=>({rarity:id==='rare'?'Rare':'Common'});const plan=R.craftPlan(recipe,inv,lookup,true);assert.deepEqual(plan.materials,[{id:'rare',qty:1},{id:'common',qty:1}]);assert.deepEqual(plan.substitution,{id:'rare',qty:1});assert.equal(plan.consumeCrystal,false);assert.equal(recipe.materials[0].qty,2);assert.equal(R.craftPlan(recipe,inv,lookup,false).substitution,null)});
 test('Crystal cannot substitute a Common material',()=>{assert.equal(R.craftPlan({materials:[{id:'a',qty:1}]},[],()=>({rarity:'Common'}),true).substitution,null)});
+test('Crystal keeps the required Gold Ingot and can replace a later eligible material',()=>{
+ const recipe={materials:[{id:'LT098',qty:1},{id:'LT105',qty:1}]};
+ const result=R.craftPlan(recipe,[],()=>({rarity:'Rare'}),true);
+ assert.deepEqual(result.materials,[{id:'LT098',qty:1}]);
+ assert.deepEqual(result.substitution,{id:'LT105',qty:1});
+});
 test('Crystal is consumed only when the recipe explicitly requires it',()=>{assert.equal(R.craftPlan({consumeCrystal33621:true,materials:[{id:'a',qty:1}]},[],()=>({rarity:'Epic'}),true).consumeCrystal,true)});
 test('feature adjacency requires a connected revealed tile',()=>{const g=game('Elara'),t=g.tiles['0,0'];g.tiles['1,0']={terrain:'Forest',edges:{W:true}};assert.equal(R.nearFeature(g,t),true);g.tiles['1,0'].edges.W=false;assert.equal(R.nearFeature(g,t),false)});
 test('Worldheart refresh clears one round cooldown, preserving Quest limits',()=>{const g=game('Garruk');g.equipped.Garruk={Weapon:'EQ068'};g.heroAbilityRuntime3362={round:{'Garruk::Bloodrage':1},quest:{'Garruk::Never Die':true}};const r=R.action(g,'Garruk','REFRESH',{key:'Garruk::Bloodrage',kind:'round'});assert.equal(r.refreshed,'Bloodrage');assert.equal(g.heroAbilityRuntime3362.round['Garruk::Bloodrage'],undefined);assert.equal(g.heroAbilityRuntime3362.quest['Garruk::Never Die'],true);assert.ok(R.action(g,'Garruk','REFRESH',{key:'Garruk::Bloodrage',kind:'round'}).error)});

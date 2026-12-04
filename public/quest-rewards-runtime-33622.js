@@ -6,12 +6,22 @@ const fields=['gold','xp','levels','reputation','inventory','equipmentDecks','pa
 const clone=v=>v==null?v:JSON.parse(JSON.stringify(v));
 let resolving=false,pending=null;
 const remote=()=>typeof mpMode!=='undefined'&&mpMode==='remote'&&mpConnected();
+const roomBound=()=>typeof mpMode!=='undefined'&&mpMode==='remote'&&!!mpRoom;
 function resources(game){return {gold:Number(game.gold||0),xp:clone(game.xp||{}),levels:clone(game.levels||{}),reputation:Number(game.reputation||0),inventory:clone(game.inventory||{}),equipmentDecks:clone(game.equipmentDecks||{}),partyQuestItems:clone(game.partyQuestItems||[]),factionReputation:clone(game.campaign?.factionReputation3342||{})}}
 function install(){
  if(window.ascQuestRewards33622)return;
  if(!window.ascMechanics33621){setTimeout(install,25);return}
  const resolveBefore=window.resolveQuestAttempt,scheduleBefore=window.mpScheduleState,sendBefore=window.mpSend,receiveBefore=window.mpHandleMessage;
  window.resolveQuestAttempt=function(outcome){
+  const bannerRules=window.ascQuestRewardRules33622;
+  if(!roomBound()&&outcome==='Completed'&&bannerRules?.goblinBannerVictoryReady(g)){
+   const game=g,day=g.campaign.day;
+   const result=resolveBefore.apply(this,arguments),last=game.campaign.lastQuestOutcome;
+   if(last?.quest==='Q012'&&last.outcome==='Completed'&&last.day===day&&bannerRules.gainAncientBanner(game,'Q012-victory',day)){
+    log('The party gains LT134 — Ancient Banner.');window.render?.();
+   }
+   return result;
+  }
   if(!remote()||outcome!=='Completed'||resolving||!g?.campaign||g.campaign.questStatus?.[g.campaign.currentQuest]==='Completed')return resolveBefore.apply(this,arguments);
   const before={room:mpRoom,quest:g.campaign.currentQuest,instance:String(g.campaign.instanceId32537||g.campaign.playerScaling32761?.current?.instance||'legacy'),history:g.campaign.history?.length||0,resources:resources(g)};
   resolving=true;let result;
@@ -21,6 +31,11 @@ function install(){
    scheduleBefore.call(window);
   }
   return result;
+ };
+ const applyBefore=window.applySerializedGameState;
+ if(typeof applyBefore==='function')window.applySerializedGameState=function(payload){
+  if(!roomBound()&&payload?.game)window.ascQuestRewardRules33622?.historicalGoblinBanner(payload.game);
+  return applyBefore.apply(this,arguments);
  };
  window.mpScheduleState=function(){if(resolving)return false;return scheduleBefore.apply(this,arguments)};
  window.mpSend=function(type){if(resolving&&['STATE','GAME_PATCH_3322'].includes(type))return false;return sendBefore.apply(this,arguments)};
