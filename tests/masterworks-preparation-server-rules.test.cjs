@@ -156,6 +156,99 @@ test('CR201 room Forge craft spends Copper and Tin once and rolls back a failed 
  }
 });
 
+test('Q010 Mine Collapse Charge spends one Action and one crafted copy in its authorized room', {timeout: 20000}, async () => {
+ const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'asc-q010-mine-charge-room-'));
+ const players = [];
+ let host;
+ try {
+  const port = await reservePort(), game = fixture(), file = path.join(dir, `${room}.json`);
+  const charge = 'CRAFT:CR169:Mine Collapse Charge';
+  game.campaign = {
+   instanceId32537: 'mine-charge-test', activeEvent: 'WE004', currentQuest: 'Q010',
+   day: 1, downtime: false, questStatus: {Q010: 'Available'},
+   genericQuest: {id: 'Q010', counters: {gateHp: 12, ballistas: [0, 0]}, flags: {q010Setup: true}},
+  };
+  game.tiles = {
+   '0,0': {id: 'L031', name: 'Goblin Mines', enemies: [], revealed: true, visited: true},
+   '1,0': {id: 'L000', name: 'Stonebrook', enemies: [], revealed: true, visited: true},
+   '2,0': {id: 'L020', name: 'Goblin Fortress Gate', enemies: [], revealed: true, visited: true},
+  };
+  game.partyQuestItems = ['LT118', charge, charge];
+  await fs.writeFile(file, JSON.stringify({state: {game, adventureStarted32723: true}}));
+  host = await startHost(dir, port);
+  const aldric = await connect(port, 'Aldric');
+  players.push(aldric);
+  const lyra = await connect(port, 'Lyra');
+  players.push(lyra);
+  const send = (player, type, payload) => player.wait(player.send(type, {
+   questEpoch33626: epoch, round: game.round, ...payload,
+  }), packet => [type + '_ACK', type + '_REJECTED'].includes(packet.type) && packet.data.id === payload.id);
+  const use = (player, payload = {}) => send(player, 'MECHANICS_COMMAND', {
+   id: 'arm-mine-charge', hero: 'Aldric', op: 'Q010_MINE_CHARGE_1061', tileKey: '0,0', ...payload,
+  });
+
+  const lyraTurn = await send(lyra, 'TURN_COMMAND', {id: 'claim-off-site', hero: 'Lyra', op: 'CLAIM_TURN'});
+  assert.equal(lyraTurn.type, 'TURN_COMMAND_ACK', lyraTurn.data.reason);
+  const offSite = await use(lyra, {id: 'arm-off-site', hero: 'Lyra', tileKey: '1,0'});
+  assert.equal(offSite.type, 'MECHANICS_COMMAND_REJECTED');
+  assert.match(offSite.data.reason, /revealed Goblin Mines/);
+  assert.match((await use(lyra, {id: 'arm-other-hero'})).data.reason, /your own Hero/);
+  assert.match((await use(aldric, {id: 'arm-off-turn'})).data.reason, /current Hero/);
+  const offSiteState = (await lyra.state()).data.game;
+  assert.equal(offSiteState.roomAuthority3300.actions.Lyra, lyraTurn.data.turn.actions.Lyra);
+  assert.deepEqual(offSiteState.partyQuestItems, game.partyQuestItems);
+  assert.equal(offSiteState.campaign.q010MineCharge1061, undefined);
+
+  const passed = await send(lyra, 'TURN_COMMAND', {id: 'pass-off-site', hero: 'Lyra', op: 'PASS'});
+  assert.equal(passed.type, 'TURN_COMMAND_ACK', passed.data.reason);
+  const aldricTurn = await send(aldric, 'TURN_COMMAND', {id: 'claim-charge', hero: 'Aldric', op: 'CLAIM_TURN'});
+  assert.equal(aldricTurn.type, 'TURN_COMMAND_ACK', aldricTurn.data.reason);
+  assert.equal(aldricTurn.data.turn.actions.Aldric, 3);
+  const before = await aldric.state();
+  const accepted = await use(aldric);
+  assert.equal(accepted.type, 'MECHANICS_COMMAND_ACK', accepted.data.reason);
+  assert.deepEqual(accepted.data.result, {changed: true, armed: true, cost: 1, armedRound: game.round, tileKey: '0,0'});
+  assert.equal(accepted.data.turn.actions.Aldric, 2);
+  assert.equal((await use(aldric)).data.duplicate, true);
+  assert.match((await use(aldric, {tileKey: '2,0'})).data.reason, /different sabotage action/);
+  assert.match((await use(lyra, {hero: 'Lyra'})).data.reason, /different sabotage action/);
+  const second = await use(aldric, {id: 'arm-second-charge'});
+  assert.equal(second.type, 'MECHANICS_COMMAND_REJECTED');
+  assert.match(second.data.reason, /already blocked/);
+
+  const committed = await lyra.state();
+  const stale = structuredClone(before.data);
+  const patch = aldric.send('GAME_PATCH_3322', {baseRevision: committed.revision, questEpoch33626: epoch, state: stale});
+  await aldric.wait(patch, packet => ['STATE', 'GAME_PATCH_REJECTED_3322'].includes(packet.type));
+  const peers = await lyra.state();
+
+  for (const player of players) player.socket.terminate();
+  await stopHost(host);
+  host = await startHost(dir, port);
+  const rejoined = await connect(port, 'Aldric', aldric.token);
+  players.push(rejoined);
+  const replay = await use(rejoined);
+  assert.equal(replay.type, 'MECHANICS_COMMAND_ACK', replay.data.reason);
+  assert.equal(replay.data.duplicate, true);
+  assert.deepEqual(replay.data.result, accepted.data.result);
+  const restored = await rejoined.state(), saved = JSON.parse(await fs.readFile(file, 'utf8')).state;
+  for (const {game: state} of [committed.data, peers.data, restored.data, saved]) {
+   assert.deepEqual(state.partyQuestItems, ['LT118', charge]);
+   assert.deepEqual(state.campaign.q010MineCharge1061, {hero: 'Aldric', armedRound: game.round});
+   assert.deepEqual(state.sabotageActionReceipts1061, [{
+    id: 'arm-mine-charge', hero: 'Aldric', op: 'Q010_MINE_CHARGE_1061', tileKey: '0,0',
+    round: game.round, epoch, result: accepted.data.result,
+   }]);
+   assert.equal(state.roomAuthority3300.actions.Aldric, 2);
+   assert.equal(state.campaign.genericQuest.counters.gateHp, 12);
+  }
+ } finally {
+  for (const player of players) player.socket.terminate();
+  await stopHost(host);
+  await fs.rm(dir, {recursive: true, force: true});
+ }
+});
+
 test('CR123 room Arcane Forge upgrades one unequipped Heavy Crossbow after Q025', {timeout: 20000}, async () => {
  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'asc-explosive-crossbow-room-'));
  const players = [];

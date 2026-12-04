@@ -2300,7 +2300,13 @@ function renderInventory(){
  let inv=$('#inventoryList'),mat=$('#materialsList');inv.innerHTML='';mat.innerHTML='';if($('#inventoryOwner'))$('#inventoryOwner').title='Only Equipment cards are equipped. Loot Consumables are used; materials/monster parts support Crafting; Trade Goods are sold; Relics/Treasures use their printed persistent or campaign effects.';
  heroInventory(hero).forEach(row=>{let def=row.kind==='equipment'?equipmentById(row.id):lootById(row.id);if(!def)return;let d=document.createElement('div');d.className='invCard';let stats=row.kind==='equipment'?[def.attack?`Attack +${def.attack}`:'',def.armor?`Armor +${def.armor}`:'',def.range!==''&&def.range!=null?`Range ${def.range}`:''].filter(Boolean).join(' · '):'';d.innerHTML=`<b>${def.name}</b>${row.qty>1?' ×'+row.qty:''}<div class="muted">${row.id} · ${def.rarity||''} · ${row.kind==='equipment'?def.type:def.category}${stats?' · '+stats:''}</div><div>${row.kind==='equipment'?[def.ability1,def.ability2].filter(Boolean).join(' · '):(def.effect||'')}</div>`;showAttachment1061(d,row);let acts=document.createElement('div');acts.className='invActions';if(row.kind==='equipment'&&can&&['Weapon','Shield','Armor','Accessory'].includes(def.slot)){let x=document.createElement('button');x.textContent='Equip';x.onclick=()=>equipInventoryItem(hero,row.key,row.instanceId);acts.appendChild(x)}if(row.kind==='loot'&&def.consumable&&can){let x=document.createElement('button');x.textContent='Use';x.onclick=()=>useConsumable(hero,row.key);acts.appendChild(x)}if(can&&!window.ascEquipmentInstances1061?.isMarked(row)&&merchantAccess(hero).ok&&merchantCanSellDef(def)){let x=document.createElement('button');x.textContent=`Sell ${sellPrice(def)}`;x.onclick=()=>merchantSellCarried(hero,row.key);acts.appendChild(x)}if(acts.children.length)d.appendChild(acts);(row.kind==='loot'&&def.crafting?mat:inv).appendChild(d)});
  if(!inv.children.length)inv.innerHTML='<div class="muted">No carried items.</div>';if(!mat.children.length)mat.innerHTML='<div class="muted">No crafting materials.</div>';
- let qi=$('#questItemsList');qi.innerHTML='';(g.partyQuestItems||[]).forEach(id=>{let c=lootById(id),d=document.createElement('div');d.className='invCard';d.innerHTML=`<b>${c?.name||id}</b><div class="muted">${id} · Party controlled</div>`;qi.appendChild(d)});if(!qi.children.length)qi.innerHTML='<div class="muted">No Quest Items.</div>';
+ let qi=$('#questItemsList');qi.innerHTML='';(g.partyQuestItems||[]).forEach(id=>{
+  const card=lootById(id),entry=document.createElement('div'),sabotage=id===window.ascQ005Supply1061?.charge,mine=id===window.ascQ010MineCharge1061?.charge;
+  entry.className='invCard';
+  entry.innerHTML=`<b>${sabotage?'Sabotage Charges':mine?'Mine Collapse Charge':card?.name||id}</b><div class="muted">${sabotage?'CR168':mine?'CR169':id} · Party controlled</div>`;
+  if(sabotage||mine){const effect=document.createElement('div');effect.textContent=sabotage?'In Q005, spend 1 Action at the Goblin War Camp to use one charge and destroy up to two Supply Crates.':'In Q010, spend 1 Action at Goblin Mines to skip the next regular Goblin Raider reinforcement at the Fortress Gate.';entry.append(effect)}
+  qi.appendChild(entry);
+ });if(!qi.children.length)qi.innerHTML='<div class="muted">No Quest Items.</div>';
  renderMerchant();renderTrade();renderCrafting();
 }
 
@@ -2850,7 +2856,11 @@ function setupQ001Lookout(t,x,y){
 }
 function q001CaptainAlive(){return Object.values(g.tiles||{}).some(t=>(t.enemies||[]).some(e=>e.hp>0&&e.type==='Captain'))}
 function q001RefreshCaptain(){let q=q001State();if(q.captainSpawned&&!q001CaptainAlive())q.captainDefeated=true}
-function q001AfterEnemyDefeat(){if(g?.campaign?.currentQuest!=='Q001')return;q001RefreshCaptain();checkQ001Objective()}
+function q001AfterEnemyDefeat(){
+ const quest=g?.campaign?.currentQuest;
+ if(quest==='Q005'&&!(mpMode==='remote'&&mpRoom)){checkGenericQuestObjective();return}
+ if(quest==='Q001'){q001RefreshCaptain();checkQ001Objective()}
+}
 function heroActionCount(hero){return hero==='Lyra'?g.lyra.actions:hero==='Seraphine'?g.seraphine.actions:g.actions}
 function spendHeroActions(hero,n){if(hero==='Lyra')g.lyra.actions-=n;else if(hero==='Seraphine')g.seraphine.actions-=n;else g.actions-=n}
 function q001SpendAction(kind){
@@ -3013,7 +3023,11 @@ function questTileEntry(id){for(let [k,t] of Object.entries(g.tiles||{}))if(t.id
 function spawnQuestEnemies(t,list){if(!t)return;list.forEach(([id,n])=>{for(let i=0;i<n;i++)t.enemies.push(encounterEnemy320(id))})}
 function genericQuestReveal(t,x,y){let qid=g?.campaign?.currentQuest,d=QUEST_RUNTIME_DATA[qid];if(!d||campaignDowntimeActive())return;let q=genericQuestState();q.revealed[t.id]=true;
  if(qid==='Q004'){if((t.traits||[]).includes('Forest')&&t.id!=='L019'){q.counters.trails=(q.counters.trails||0)+1;let need=g.partyQuestItems?.includes('LT121')?2:3;log(`Q004 FOLLOW THE TRAIL: Trail Marker ${q.counters.trails}/${need}.`);if(q.counters.trails===1)spawnQuestEnemies(t,[['E001',1]]);if(q.counters.trails===2)spawnQuestEnemies(t,[['E002',1],['E001',1]]);if(q.counters.trails===3)spawnQuestEnemies(t,[['E013',1],['E004',1]]);if(q.counters.trails>=need){let i=g.pool.findIndex(z=>z.id==='L019');if(i>=0){let camp=g.pool.splice(i,1)[0],at=Math.min(2,g.pool.length);g.pool.splice(Math.floor(Math.random()*(at+1)),0,camp);log('Q004: Goblin War Camp is shuffled into the top 3 Location cards.')}}}if(t.id==='L019'&&!q.flags.campSpawned){q.flags.campSpawned=true;spawnQuestEnemies(t,[['E010',1],['E013',1],['E001',2],['E002',1]]);log('Q004 WAR CAMP REVEALED: War Chief, Wolf Rider, 2 Raiders, and Archer spawn.')}}
- if(qid==='Q005'&&t.id==='L019'&&!q.flags.camp){q.flags.camp=true;q.counters.crates=4;spawnQuestEnemies(t,[['E001',2],['E002',1]]);log('Q005: 4 Supply Crates placed in Goblin War Camp; 2 Raiders + Archer spawn.')}
+ if(qid==='Q005'&&t.id==='L019'&&!(mpMode==='remote'&&mpRoom)){
+   const result=window.ascQ005Supply1061?.revealQ005Camp(g,key(x,y),{makeEnemy:encounterEnemy320});
+   if(result?.changed)log('Q005: 4 Supply Crates and their defenders are placed in Goblin War Camp.');
+   else if(result?.error)log(result.error);
+ }
  if(qid==='Q006'&&t.id==='L023'&&!q.flags.pens){q.flags.pens=true;q.counters.captive=6;q.counters.freed=0;q.counters.rescued=0;q.counters.executed=0;spawnQuestEnemies(t,[['E001',2],['E002',1],['E006',1]]);log('Q006: 6 Prisoners placed; 2 Raiders, Archer, Captain spawn.')}
  if(qid==='Q007'&&t.id==='L047'&&!q.flags.convoy){q.flags.convoy=true;q.counters.wagons=3;q.counters.destroyed=0;q.counters.sabotage=[0,0,0];spawnQuestEnemies(t,[['E001',2],['E002',1],['E006',1],['E013',1]]);log('Q007: 3 Supply Wagons placed; convoy guards spawn.')}
  if(qid==='Q008'&&((t.traits||[]).some(z=>/Goblin Structure/i.test(z))||t.id==='L019'||t.id==='L020')&&(q.counters.engines||0)<2){q.counters.engines=(q.counters.engines||0)+1;q.counters.wall=q.counters.wall??6;spawnQuestEnemies(t,[['E016',1],['E001',2],['E002',1]]);log(`Q008: Siege Engine #${q.counters.engines} placed here; Engineer, 2 Raiders, Archer spawn.`)}
@@ -3021,14 +3035,88 @@ function genericQuestReveal(t,x,y){let qid=g?.campaign?.currentQuest,d=QUEST_RUN
  if(qid==='Q011'){let qual=(t.traits||[]).some(z=>/Fortress|Goblin Stronghold|Goblin Structure/i.test(z));if(qual&&t.id!=='L021'&&(q.counters.reinforce||0)<3){q.counters.reinforce=(q.counters.reinforce||0)+1;let n=q.counters.reinforce;if(n===1)spawnQuestEnemies(t,[['E001',1],['E002',1]]);if(n===2)spawnQuestEnemies(t,[['E018',1],['E017',1]]);if(n===3){spawnQuestEnemies(t,[['E018',1],['E002',1],['E017',1]]);q.flags.shamanWaiting=true}log(`Q011: Reinforcement Token #${n} resolves.`)}if(t.id==='L021'){spawnQuestEnemies(t,[['E001',1],['E002',1]]);if(q.flags.shamanWaiting){spawnQuestEnemies(t,[['E019',1]]);q.flags.shamanWaiting=false}log('Q011: Goblin Throne Room revealed; defenders spawn.')}}
  checkGenericQuestObjective();
 }
-function genericQuestAction(kind){let qid=g.campaign.currentQuest,q=genericQuestState(),h=controlledHero(),p=heroPos(h),t=g.tiles[key(p.x,p.y)];if(heroActionCount(h)<1){log(`${qid}: ${h} needs 1 Action.`);return}
- if(qid==='Q005'&&kind==='primary'&&t?.id==='L019'&&(q.counters.crates||0)>0){q.counters.crates--;spendHeroActions(h,1);log(`Q005: ${h} destroys a Supply Crate. ${q.counters.crates} remain.`);if(q.counters.crates===2)spawnQuestEnemies(t,[['E002',1],['E013',1]]);if(q.counters.crates===1)spawnQuestEnemies(t,[['E010',1],['E016',1],['E001',1]]);if(q.counters.crates===0)spawnQuestEnemies(t,[['E013',1],['E002',1]])}
- else if(qid==='Q006'&&kind==='primary'&&t?.id==='L023'&&(q.counters.captive||0)>0){q.counters.captive--;q.counters.freed++;q.counters.rescued++;spendHeroActions(h,1);log(`Q006: ${h} frees a Prisoner (${q.counters.freed}); digital escort tracks the freed Prisoner with that Hero.`);if(q.counters.freed===1)spawnQuestEnemies(t,[['E011',1]]);if(q.counters.freed===3)spawnQuestEnemies(t,[['E002',1],['E001',1]])}
+let questChargePending1061=false;
+function questChargeContext1061(){
+ const hero=controlledHero(),pos=heroPos(hero),room=mpMode==='remote'&&!!mpRoom;
+ const turn=room?window.ascRoomTurn33618?.state?.():null;
+ const pending=!!(pLoc||pSearch||pEnc||questChargePending1061||turn?.resolving||
+   (room&&(!mpConnected()||!mpJoinReady))||window.ascEnemyRuntime1074?.pending?.());
+ return {hero,room,tileKey:pos?key(pos.x,pos.y):null,turnHero:room?turn?.turnHero??null:hero,pending};
+}
+async function q005DestroyCrates1061(useCharge){
+ const rules=window.ascQ005Supply1061;
+ if(!rules)return false;
+ const {hero,room,tileKey,turnHero,pending}=questChargeContext1061(),choice={tileKey,useCharge};
+ const plan=rules.planCrates(g,hero,choice,{turnHero,pending});
+ if(plan?.error){log(plan.error);return false}
+ questChargePending1061=true;
+ try{
+   const result=room?await window.ascMechanics33621?.command('Q005_SUPPLY_CRATE_1061',choice,hero):
+     rules.resolveQ005Crates(g,hero,choice,{turnHero,pending,makeEnemy:encounterEnemy320});
+   if(!result||result.error){if(result?.error&&!room)log(result.error);return false}
+   if(!room){
+     log(`Q005: ${heroDisplayName(hero)}${result.usedCharge?' uses Sabotage Charges and':''} destroys ${result.destroyed} Supply ${result.destroyed===1?'Crate':'Crates'}. ${result.cratesRemaining} remain.`);
+     if(result.spawned.length)log('Q005 War Camp defense: '+result.spawned.map(id=>ENEMY_WORKBOOK_320[id]?.name||id).join(', ')+'.');
+     checkGenericQuestObjective();mpScheduleState();
+   }
+   return result;
+ }finally{questChargePending1061=false;render()}
+}
+function renderQ005CrateActions1061(box){
+ const ordinary=box.querySelector('button.primary');
+ if(!ordinary)return;
+ ordinary.textContent='Destroy Supply Crate · 1 Action';
+ ordinary.dataset.q005Crate='';
+ const rules=window.ascQ005Supply1061;
+ const {hero,tileKey,turnHero,pending}=questChargeContext1061();
+ ordinary.disabled=!rules||!!rules.planCrates(g,hero,{tileKey,useCharge:false},{turnHero,pending})?.error;
+ if(!rules||rules.planCrates(g,hero,{tileKey,useCharge:true},{turnHero,pending})?.error)return;
+ const charge=document.createElement('button');
+ charge.type='button';charge.dataset.q005SabotageCharge='';
+ charge.textContent='Use Sabotage Charges · 1 Action';
+ charge.title='Spend one crafted charge to destroy up to two Supply Crates.';
+ charge.setAttribute('onclick','q005DestroyCrates1061(true)');
+ ordinary.after(charge);
+}
+async function q010UseMineCharge1061(){
+ const rules=window.ascQ010MineCharge1061;
+ if(!rules)return false;
+ const {hero,room,tileKey,turnHero,pending}=questChargeContext1061(),choice={tileKey};
+ const plan=rules.plan(g,hero,choice,{turnHero,pending});
+ if(plan?.error){log(plan.error);return false}
+ questChargePending1061=true;
+ try{
+   const result=room?await window.ascMechanics33621?.command('Q010_MINE_CHARGE_1061',choice,hero):
+     rules.use(g,hero,choice,{turnHero,pending});
+   if(!result||result.error){if(result?.error&&!room)log(result.error);return false}
+   if(!room){log(`Q010: ${heroDisplayName(hero)} arms the Mine Collapse Charge. The next regular Goblin Raider reinforcement at the Fortress Gate will be skipped.`);mpScheduleState()}
+   return result;
+ }finally{questChargePending1061=false;render()}
+}
+function renderQ010MineCharge1061(box){
+ const rules=window.ascQ010MineCharge1061,actions=box.querySelector('button.primary')?.parentElement;
+ if(!rules||!actions)return;
+ if(rules.armed(g)){
+   const status=document.createElement('div');
+   status.dataset.q010MineChargeArmed='';
+   status.textContent='Mine Collapse Charge armed. The next Gate Raider reinforcement will be skipped.';
+   actions.before(status);
+ }
+ const {hero,tileKey,turnHero,pending}=questChargeContext1061();
+ if(rules.plan(g,hero,{tileKey},{turnHero,pending})?.error)return;
+ const charge=document.createElement('button');
+ charge.type='button';charge.dataset.q010MineCharge='';
+ charge.textContent='Use Mine Collapse Charge · 1 Action';
+ charge.setAttribute('onclick','q010UseMineCharge1061()');
+ actions.append(charge);
+}
+function genericQuestAction(kind){let qid=g.campaign.currentQuest,q=genericQuestState(),h=controlledHero(),p=heroPos(h),t=g.tiles[key(p.x,p.y)];if(qid==='Q005'&&kind==='primary')return q005DestroyCrates1061(false);if(heroActionCount(h)<1){log(`${qid}: ${h} needs 1 Action.`);return}
+ if(qid==='Q006'&&kind==='primary'&&t?.id==='L023'&&(q.counters.captive||0)>0){q.counters.captive--;q.counters.freed++;q.counters.rescued++;spendHeroActions(h,1);log(`Q006: ${h} frees a Prisoner (${q.counters.freed}); digital escort tracks the freed Prisoner with that Hero.`);if(q.counters.freed===1)spawnQuestEnemies(t,[['E011',1]]);if(q.counters.freed===3)spawnQuestEnemies(t,[['E002',1],['E001',1]])}
  else if(qid==='Q007'&&kind==='primary'&&t?.id==='L047'&&(q.counters.destroyed||0)<3){let i=(q.counters.sabotage||[]).findIndex(v=>v<2);if(i<0)return;q.counters.sabotage[i]++;spendHeroActions(h,1);log(`Q007: ${h} places Sabotage on Wagon ${i+1} (${q.counters.sabotage[i]}/2).`);if(q.counters.sabotage[i]>=2){q.counters.destroyed++;log(`Q007: Wagon ${i+1} destroyed (${q.counters.destroyed}/3).`)}}
  else if(qid==='Q009'&&kind==='primary'&&t?.id==='L023'&&!q.flags.rolandFreed){q.flags.rolandFreed=true;q.flags.rolandHero=h;spendHeroActions(h,1);spawnQuestEnemies(t,[['E011',1],['E002',1],['E001',1]]);log(`Q009: ${h} frees Captain Roland. Execution Track stops.`)}
  else {log(`${qid}: no workbook-defined 1-Action objective interaction is available here.`);return}checkGenericQuestObjective();render();mpScheduleState()}
 function genericQuestEndWorldPhase(){let qid=g?.campaign?.currentQuest,d=QUEST_RUNTIME_DATA[qid];if(!d||campaignDowntimeActive())return;let q=genericQuestState();if(q.resolved)return;if(qid==='Q006'&&q.flags.pens&&!partyHeroes().some(h=>{let p=heroPos(h),e=questTileEntry('L023');return e&&p.x===e.x&&p.y===e.y})&&Math.floor(Math.random()*6)+1===6){q.counters.captive=Math.max(0,(q.counters.captive||0)-1);q.counters.executed=(q.counters.executed||0)+1;log(`Q006: a captive Prisoner is executed (${q.counters.executed}/4).`)}if(qid==='Q008'&&(q.counters.engines||0)>0){q.counters.wall=Math.max(0,(q.counters.wall??6)-(q.counters.engines||0));log(`Q008 BOMBARDMENT: Stonebrook Wall Track ${q.counters.wall}/6.`)}if(qid==='Q009'&&q.flags.roland&&!q.flags.rolandFreed){q.counters.execution=Math.max(0,(q.counters.execution??5)-1);log(`Q009 EXECUTION TRACK: ${q.counters.execution}/5.`)}checkGenericQuestObjective()}
-function checkGenericQuestObjective(){let qid=g?.campaign?.currentQuest,d=QUEST_RUNTIME_DATA[qid];if(!d)return;let q=genericQuestState();if(q.resolved)return;if(partyAllDefeated()){q.resolved=true;log(`${qid} FAILED: all Heroes are defeated.`);resolveQuestAttempt('Failed');return}if(qid==='Q004'){let camp=questTileEntry('L019'),chief=camp&&(camp.t.enemies||[]).some(e=>e.hp>0&&(e.enemyId==='E010'||/War Chief/i.test(e.name)));if(camp&&!chief){q.resolved=true;log('Q004 COMPLETE: Goblin War Camp revealed and War Chief defeated.');resolveQuestAttempt('Completed')}}if(qid==='Q005'&&(q.counters.crates===0)){let chief=Object.values(g.tiles).some(t=>(t.enemies||[]).some(e=>e.hp>0&&(e.enemyId==='E010'||/War Chief/i.test(e.name))));if(!chief){q.resolved=true;log('Q005 COMPLETE.');resolveQuestAttempt('Completed')}}if(qid==='Q006'){if((q.counters.executed||0)>=4){q.resolved=true;log('Q006 FAILED: 4 Prisoners executed.');resolveQuestAttempt('Failed')}else if((q.counters.rescued||0)>=4){let cap=Object.values(g.tiles).some(t=>(t.enemies||[]).some(e=>e.hp>0&&(e.enemyId==='E006'||/Captain/i.test(e.name))));if(!cap){q.resolved=true;log('Q006 COMPLETE.');resolveQuestAttempt('Completed')}}}if(qid==='Q007'&&(q.counters.destroyed||0)>=3){q.resolved=true;log('Q007 COMPLETE: all 3 Supply Wagons destroyed.');resolveQuestAttempt('Completed')}if(qid==='Q008'&&(q.counters.wall??6)<=0){q.resolved=true;log('Q008 FAILED: Stonebrook Wall Track reaches 0.');resolveQuestAttempt('Failed')}if(qid==='Q009'){if((q.counters.execution??5)<=0&&!q.flags.rolandFreed){q.resolved=true;log('Q009 FAILED: Execution Track reaches 0.');resolveQuestAttempt('Failed')}else if(q.flags.rolandFreed){let p=heroPos(q.flags.rolandHero);if(p.x===0&&p.y===0){q.resolved=true;log('Q009 COMPLETE: Captain Roland reaches Stonebrook.');resolveQuestAttempt('Completed')}}}if(qid==='Q011'){let throne=questTileEntry('L021');if(throne&&livingEnemies(throne.t).length===0){q.resolved=true;log('Q011 COMPLETE: Throne Room reached and cleared.');resolveQuestAttempt('Completed')}}}
+function checkGenericQuestObjective(){let qid=g?.campaign?.currentQuest,d=QUEST_RUNTIME_DATA[qid];if(!d)return;let q=genericQuestState();if(q.resolved)return;if(partyAllDefeated()){q.resolved=true;log(`${qid} FAILED: all Heroes are defeated.`);resolveQuestAttempt('Failed');return}if(qid==='Q004'){let camp=questTileEntry('L019'),chief=camp&&(camp.t.enemies||[]).some(e=>e.hp>0&&(e.enemyId==='E010'||/War Chief/i.test(e.name)));if(camp&&!chief){q.resolved=true;log('Q004 COMPLETE: Goblin War Camp revealed and War Chief defeated.');resolveQuestAttempt('Completed')}}if(qid==='Q005'&&!(mpMode==='remote'&&mpRoom)&&window.ascQ005Supply1061?.victory?.(g)){q.resolved=true;log('Q005 COMPLETE: all Supply Crates destroyed and the Goblin War Chief defeated.');resolveQuestAttempt('Completed')}if(qid==='Q006'){if((q.counters.executed||0)>=4){q.resolved=true;log('Q006 FAILED: 4 Prisoners executed.');resolveQuestAttempt('Failed')}else if((q.counters.rescued||0)>=4){let cap=Object.values(g.tiles).some(t=>(t.enemies||[]).some(e=>e.hp>0&&(e.enemyId==='E006'||/Captain/i.test(e.name))));if(!cap){q.resolved=true;log('Q006 COMPLETE.');resolveQuestAttempt('Completed')}}}if(qid==='Q007'&&(q.counters.destroyed||0)>=3){q.resolved=true;log('Q007 COMPLETE: all 3 Supply Wagons destroyed.');resolveQuestAttempt('Completed')}if(qid==='Q008'&&(q.counters.wall??6)<=0){q.resolved=true;log('Q008 FAILED: Stonebrook Wall Track reaches 0.');resolveQuestAttempt('Failed')}if(qid==='Q009'){if((q.counters.execution??5)<=0&&!q.flags.rolandFreed){q.resolved=true;log('Q009 FAILED: Execution Track reaches 0.');resolveQuestAttempt('Failed')}else if(q.flags.rolandFreed){let p=heroPos(q.flags.rolandHero);if(p.x===0&&p.y===0){q.resolved=true;log('Q009 COMPLETE: Captain Roland reaches Stonebrook.');resolveQuestAttempt('Completed')}}}if(qid==='Q011'){let throne=questTileEntry('L021');if(throne&&livingEnemies(throne.t).length===0){q.resolved=true;log('Q011 COMPLETE: Throne Room reached and cleared.');resolveQuestAttempt('Completed')}}}
 function renderQuestObjective(){
  let box=$('#questObjectiveStatus'),beacon=$('#lightBeacon'),fire=$('#q001Fire'),vill=$('#q001Villager'),wagon=$('#q002MoveWagon'),strongbox=$('#q002Strongbox'),ret=$('#campaignRetreatTop');if(!box)return;ensureCampaign();
  let qid=g.campaign.currentQuest||'Q003';
@@ -3042,7 +3130,7 @@ function renderQuestObjective(){
   box.innerHTML=`<b>Objectives</b><br>Merchant Caravan: ${q.caravanRevealed?'Revealed':'Not Revealed'}<br>Wagons: ${rescued}/2 Rescued · ${destroyed} Destroyed<br>Supply delivered: ${supply}/4<br>Reinforcement wave: ${Math.max(0,Math.min(3,Number(q.reinforcementCount)||0))}/3${q.captainSpawned?' · Complete':''}<br>Goblin Captain: ${q.captainDefeated?'Defeated':q.captainSpawned?'In Play':'Not Yet In Play'}<br>Manifest: ${q.manifestClaimed?'Claimed':'Not Claimed'} · Strongbox: ${q.strongboxOpened?'Opened':q.strongboxKeyClaimed?'Key Acquired':'Locked'}<br><span class="muted">Win: rescue both Wagons and deliver at least 4 total Supply. Lose: both Wagons are destroyed or all Heroes are defeated.</span>`;
   beacon.style.display='none';fire.style.display='none';vill.style.display='none';wagon.style.display='';strongbox.style.display='';wagon.disabled=!active;strongbox.disabled=!active||!q.strongboxKeyClaimed||q.strongboxOpened;ret.disabled=!active;return
  }
- if(QUEST_RUNTIME_DATA[qid]){let d=QUEST_RUNTIME_DATA[qid],q=genericQuestState();$('#questTitle').textContent=`${qid} — ${d.name}`;$('#questStory').textContent=d.story;let details='';if(qid==='Q004')details=`Trail Markers: ${q.counters.trails||0}`;if(qid==='Q005')details=`Supply Crates remaining: ${q.counters.crates??'Not revealed'}`;if(qid==='Q006')details=`Prisoners: ${q.counters.rescued||0} rescued · ${q.counters.executed||0} executed`;if(qid==='Q007')details=`Supply Wagons destroyed: ${q.counters.destroyed||0}/3`;if(qid==='Q008')details=`Stonebrook Wall: ${q.counters.wall??6}/6 · Siege Engines placed: ${q.counters.engines||0}/2`;if(qid==='Q009')details=`Execution Track: ${q.counters.execution??5}/5 · Roland: ${q.flags.rolandFreed?'Freed':'Captive'}`;if(qid==='Q011')details=`Reinforcement Tokens resolved: ${q.counters.reinforce||0}/3`;box.innerHTML=`<b>Objectives</b><br>${details?details+'<br>':''}<span class="muted">Win: ${d.win}<br>Lose: ${d.lose}</span>${d.blocker?`<br><span class="bad"><b>Source blocker:</b> ${d.blocker}</span>`:''}<div style="margin-top:8px"><button class="primary" onclick="genericQuestAction('primary')">Quest Interaction · 1 Action</button></div>`;beacon.style.display='none';fire.style.display='none';vill.style.display='none';wagon.style.display='none';strongbox.style.display='none';ret.disabled=!!d.blocker||q.resolved;return}
+ if(QUEST_RUNTIME_DATA[qid]){let d=QUEST_RUNTIME_DATA[qid],q=genericQuestState();$('#questTitle').textContent=`${qid} — ${d.name}`;$('#questStory').textContent=d.story;let details='';if(qid==='Q004')details=`Trail Markers: ${q.counters.trails||0}`;if(qid==='Q005')details=`Supply Crates remaining: ${q.counters.crates??'Not revealed'}`;if(qid==='Q006')details=`Prisoners: ${q.counters.rescued||0} rescued · ${q.counters.executed||0} executed`;if(qid==='Q007')details=`Supply Wagons destroyed: ${q.counters.destroyed||0}/3`;if(qid==='Q008')details=`Stonebrook Wall: ${q.counters.wall??6}/6 · Siege Engines placed: ${q.counters.engines||0}/2`;if(qid==='Q009')details=`Execution Track: ${q.counters.execution??5}/5 · Roland: ${q.flags.rolandFreed?'Freed':'Captive'}`;if(qid==='Q011')details=`Reinforcement Tokens resolved: ${q.counters.reinforce||0}/3`;box.innerHTML=`<b>Objectives</b><br>${details?details+'<br>':''}<span class="muted">Win: ${d.win}<br>Lose: ${d.lose}</span>${d.blocker?`<br><span class="bad"><b>Source blocker:</b> ${d.blocker}</span>`:''}<div style="margin-top:8px"><button class="primary" onclick="genericQuestAction('primary')">Quest Interaction · 1 Action</button></div>`;if(qid==='Q005')renderQ005CrateActions1061(box);beacon.style.display='none';fire.style.display='none';vill.style.display='none';wagon.style.display='none';strongbox.style.display='none';ret.disabled=!!d.blocker||q.resolved;return}
  let q=q003State(),active=g.campaign.currentQuest==='Q003'&&questStatus('Q003')==='Available'&&!q.resolved,w=q003WatchtowerEntry(),clear=q003WatchtowerClear();$('#questTitle').textContent='Q003 — Clear the Abandoned Watchtower';$('#questStory').textContent='Goblin scouts have occupied an old watchtower overlooking the frontier. Reclaim it and relight its warning beacon.';
  box.innerHTML=`<b>Objectives</b><br>Watchtower: ${q.watchtowerRevealed?'Revealed':'Not Revealed'}<br>Beacon: ${q.beaconLit?'Lit':'Unlit'}<br>Enemies at Watchtower: ${w?livingEnemies(w.t).length:'—'}<br>Empty-round failure track: ${q.emptyRounds||0}/3`;
  beacon.style.display='';fire.style.display='none';vill.style.display='none';wagon.style.display='none';strongbox.style.display='none';beacon.disabled=!active||!q.watchtowerRevealed||q.beaconLit||clear===false&&false;ret.disabled=!active
@@ -3086,6 +3174,8 @@ function campaignPersistentSnapshot(){
 }
 function resetQuestRuntime(qid){
  ensureCampaign();
+ const mineCharge=window.ascQ010MineCharge1061?.marker;
+ if(mineCharge)delete g.campaign[mineCharge];
  if(qid==='Q001')g.campaign.q001={villagers:4,rescued:0,lost:0,fires:0,lookoutRevealed:false,captainSpawned:false,captainDefeated:false,resolved:false};
  if(qid==='Q002')g.campaign.q002={caravanRevealed:false,wagons:[],reinforcementCount:0,captainSpawned:false,captainDefeated:false,manifestClaimed:false,strongboxKeyClaimed:false,strongboxOpened:false,resolved:false};
  if(qid==='Q003')g.campaign.q003={watchtowerRevealed:false,spawned:false,beaconLit:false,emptyRounds:0,resolved:false};if(QUEST_RUNTIME_DATA[qid])g.campaign.genericQuest={id:qid,resolved:false,revealed:{},counters:{},flags:{}};
@@ -4860,9 +4950,9 @@ function q010ObjectiveAttack3231(h,t){let q=q3231(),bs=q.counters.ballistas||[],
 function q012BannerAction3231(h,t){let q=q3231();if((q.counters.banners||0)<=0){log('Q012: all Banner Tokens are already destroyed.');return}q.counters.banners--;spendHeroActions(h,1);let n=4-q.counters.banners;log(`Q012: ${heroDisplayName(h)} destroys Banner ${n}/4. ${q.counters.banners} remain.`);if(n===1||n===3)spawnQuestEnemies(t,[['E011',1]]);if(n===2)spawnQuestEnemies(t,[['E012',1]]);if(n===4){let king=(t.enemies||[]).find(e=>enemyId322(e)==='E032'&&e.hp>0);if(king){log('Q012: final Banner destroyed — The Goblin King immediately activates.');setTimeout(()=>{try{enemyActivationSingle322?enemyActivationSingle322(king):null}catch(e){}},0)}}}
 const _genericQuestAction3231=genericQuestAction;genericQuestAction=function(kind){let qid=g?.campaign?.currentQuest,h=controlledHero(),p=heroPos(h),t=g.tiles[key(p.x,p.y)];if(kind==='primary'&&qid==='Q010'){if(heroActionCount(h)<1){log('Q010: 1 Action required.');return}if(t?.id!=='L020'){log('Q010: Hero must be at the Fortress Gate to attack the Ballistas or Gate.');return}q010ObjectiveAttack3231(h,t);checkGenericQuestObjective();render();mpScheduleState();return}if(kind==='primary'&&qid==='Q012'){if(heroActionCount(h)<1){log('Q012: 1 Action required.');return}if(t?.id!=='L021'){log('Q012: Hero must be in the Goblin Throne Room to destroy a Banner.');return}q012BannerAction3231(h,t);checkGenericQuestObjective();render();mpScheduleState();return}_genericQuestAction3231(kind)};
 function q010BallistaFire3231(){let q=q3231(),gate=questTileEntry('L020');if(!gate)return;for(let i=0;i<(q.counters.ballistas||[]).length;i++){if(q.counters.ballistas[i]<=0)continue;let hs=heroCandidates(gate.x,gate.y).sort((a,b)=>distance(gate.x,gate.y,a.x,a.y)-distance(gate.x,gate.y,b.x,b.y));let target=hs.find(x=>distance(gate.x,gate.y,x.x,x.y)<=Q010_STATS_3231.ballistaRange);if(!target)continue;let die=1+Math.floor(Math.random()*6),dmg=Math.max(1,die+Q010_STATS_3231.ballistaAttack-heroArmorValue(target.id));damageHeroBy(target.id,dmg,`Q010 Ballista ${i+1} (${die}+${Q010_STATS_3231.ballistaAttack} vs Armor ${heroArmorValue(target.id)})`)}}
-const _genericQuestEndWorldPhase3231=genericQuestEndWorldPhase;genericQuestEndWorldPhase=function(){let qid=g?.campaign?.currentQuest;if(qid==='Q010'&&!campaignDowntimeActive()){let q=q3231(),gate=questTileEntry('L020');if(gate&&q.flags.q010Setup){q010BallistaFire3231();if((q.counters.gateHp||0)>0){spawnQuestEnemies(gate.t,[['E001',1]]);log('Q010 GATE REINFORCEMENTS: 1 Goblin Raider spawns at the Fortress Gate.')}if(q.counters.ballistaRepairPending>=0){let eng=Object.values(g.tiles).some(z=>(z.enemies||[]).some(e=>e.hp>0&&enemyId322(e)==='E016'));if(eng){let i=q.counters.ballistaRepairPending;q.counters.ballistas[i]=Q010_STATS_3231.ballistaHp;q.counters.ballistaRepairPending=-1;q.counters.gateDefense=Q010_STATS_3231.gateDefense;log(`Q010 FIELD REPAIRS: Ballista ${i+1} returns at full Health.`)}else q.counters.ballistaRepairPending=-1}}}_genericQuestEndWorldPhase3231()};
+const _genericQuestEndWorldPhase3231=genericQuestEndWorldPhase;genericQuestEndWorldPhase=function(){let qid=g?.campaign?.currentQuest;if(qid==='Q010'&&!campaignDowntimeActive()){let q=q3231(),gate=questTileEntry('L020');if(gate&&q.flags.q010Setup){q010BallistaFire3231();if((q.counters.gateHp||0)>0){if(window.ascQ010MineCharge1061?.skipReinforcement(g))log('Q010: Mine Collapse Charge skips this Goblin Raider reinforcement at the Fortress Gate.');else{spawnQuestEnemies(gate.t,[['E001',1]]);log('Q010 GATE REINFORCEMENTS: 1 Goblin Raider spawns at the Fortress Gate.')}}if(q.counters.ballistaRepairPending>=0){let eng=Object.values(g.tiles).some(z=>(z.enemies||[]).some(e=>e.hp>0&&enemyId322(e)==='E016'));if(eng){let i=q.counters.ballistaRepairPending;q.counters.ballistas[i]=Q010_STATS_3231.ballistaHp;q.counters.ballistaRepairPending=-1;q.counters.gateDefense=Q010_STATS_3231.gateDefense;log(`Q010 FIELD REPAIRS: Ballista ${i+1} returns at full Health.`)}else q.counters.ballistaRepairPending=-1}}}_genericQuestEndWorldPhase3231()};
 const _checkGenericQuestObjective3231=checkGenericQuestObjective;checkGenericQuestObjective=function(){_checkGenericQuestObjective3231();let qid=g?.campaign?.currentQuest,q=q3231();if(q.resolved)return;if(qid==='Q010'&&q.flags.q010Setup){let champ=Object.values(g.tiles).some(t=>(t.enemies||[]).some(e=>e.hp>0&&enemyId322(e)==='E015'));if((q.counters.gateHp||0)<=0&&!champ){q.resolved=true;log('Q010 COMPLETE: Fortress Gate destroyed and Goblin Champion defeated.');resolveQuestAttempt('Completed')}}if(qid==='Q012'&&q.flags.q012Setup){let king=Object.values(g.tiles).some(t=>(t.enemies||[]).some(e=>e.hp>0&&enemyId322(e)==='E032'));if((q.counters.banners||0)<=0&&!king){q.resolved=true;log('Q012 COMPLETE: all four Banners destroyed and The Goblin King defeated. CAMPAIGN VICTORY.');resolveQuestAttempt('Completed')}}};
-const _renderQuestObjective3231=renderQuestObjective;renderQuestObjective=function(){_renderQuestObjective3231();let qid=g?.campaign?.currentQuest,q=q3231(),box=$('#questObjectiveStatus');if(!box)return;if(qid==='Q010'){let bs=q.counters.ballistas||[Q010_STATS_3231.ballistaHp,Q010_STATS_3231.ballistaHp],def=q.counters.gateDefense??Q010_STATS_3231.gateDefense;box.innerHTML=`<b>Objectives</b><br>Ballista 1: ${bs[0]}/${Q010_STATS_3231.ballistaHp} HP · Ballista 2: ${bs[1]}/${Q010_STATS_3231.ballistaHp} HP<br>Fortress Gate: ${q.counters.gateHp??Q010_STATS_3231.gateHp}/${Q010_STATS_3231.gateHp} HP · Defense ${def}<br><span class="muted">Ballistas: Defense ${Q010_STATS_3231.ballistaDefense}, Attack ${Q010_STATS_3231.ballistaAttack}, Range ${Q010_STATS_3231.ballistaRange}. Destroying both reduces Gate Defense to ${Q010_STATS_3231.gateDefenseAfterBallistas}.<br>Win: destroy Gate and defeat Goblin Champion.</span><div style="margin-top:8px"><button class="primary" onclick="genericQuestAction('primary')">Attack Objective · 1 Action</button></div>`}if(qid==='Q012'){box.innerHTML=`<b>Objectives</b><br>Banner Tokens: ${q.counters.banners??4}/4<br>The Goblin King: E032 · 28 Health · Attack 6 · Armor 3<br><span class="muted">While 2 or more Banners remain, the Goblin King cannot lose Health. Destroy a Banner in the Throne Room for 1 Action.</span><div style="margin-top:8px"><button class="primary" onclick="genericQuestAction('primary')">Destroy Banner · 1 Action</button></div>`}};
+const _renderQuestObjective3231=renderQuestObjective;renderQuestObjective=function(){_renderQuestObjective3231();let qid=g?.campaign?.currentQuest,q=q3231(),box=$('#questObjectiveStatus');if(!box)return;if(qid==='Q010'){let bs=q.counters.ballistas||[Q010_STATS_3231.ballistaHp,Q010_STATS_3231.ballistaHp],def=q.counters.gateDefense??Q010_STATS_3231.gateDefense;box.innerHTML=`<b>Objectives</b><br>Ballista 1: ${bs[0]}/${Q010_STATS_3231.ballistaHp} HP · Ballista 2: ${bs[1]}/${Q010_STATS_3231.ballistaHp} HP<br>Fortress Gate: ${q.counters.gateHp??Q010_STATS_3231.gateHp}/${Q010_STATS_3231.gateHp} HP · Defense ${def}<br><span class="muted">Ballistas: Defense ${Q010_STATS_3231.ballistaDefense}, Attack ${Q010_STATS_3231.ballistaAttack}, Range ${Q010_STATS_3231.ballistaRange}. Destroying both reduces Gate Defense to ${Q010_STATS_3231.gateDefenseAfterBallistas}.<br>Win: destroy Gate and defeat Goblin Champion.</span><div style="margin-top:8px"><button class="primary" onclick="genericQuestAction('primary')">Attack Objective · 1 Action</button></div>`;renderQ010MineCharge1061(box)}if(qid==='Q012'){box.innerHTML=`<b>Objectives</b><br>Banner Tokens: ${q.counters.banners??4}/4<br>The Goblin King: E032 · 28 Health · Attack 6 · Armor 3<br><span class="muted">While 2 or more Banners remain, the Goblin King cannot lose Health. Destroy a Banner in the Throne Room for 1 Action.</span><div style="margin-top:8px"><button class="primary" onclick="genericQuestAction('primary')">Destroy Banner · 1 Action</button></div>`}};
 // Keep the Goblin King from being damaged while 2+ Banners remain by restoring any lost HP before rendering/checking.
 function protectGoblinKing3231(){if(g?.campaign?.currentQuest!=='Q012')return;let q=q3231();if((q.counters.banners??4)<2)return;for(let t of Object.values(g.tiles||{}))for(let e of (t.enemies||[]))if(enemyId322(e)==='E032'&&e.hp<28){e.hp=28;log('BANNERS OF THE HORDE: The Goblin King cannot lose Health while 2 or more Banner Tokens remain.')}}
 const _render3231=render;render=function(){protectGoblinKing3231();return _render3231()};
@@ -10379,6 +10469,8 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
 <script src="merchant-terrain-rules-33627.js"></script>
 <script src="merchant-terrain-runtime-33627.js"></script>
 <script src="location-quest-rules-33627.js"></script>
+<script src="q005-supply-rules-1061.js"></script>
+<script src="q010-mine-charge-rules-1061.js"></script>
 <script src="search-shortcut-rules-1061.js"></script>
 <script src="scout-kit-rules-1061.js"></script>
 <script src="location-quest-runtime-33627.js"></script>

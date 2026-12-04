@@ -112,6 +112,8 @@
   if(!u||u==='None'||/^Crafting Tier (II|III|IV|V)$/i.test(u))return null;
   if(row.id==='CR166')return c.goblinSignalMethods1061===true?null:'Discover Goblin signal methods by resolving the Travel Encounter from Goblin Signal Flags.';
   if(row.id==='CR173')return locationQuestRules().repairQ002StrongboxError(g);
+  const chargeSite={CR168:'L019',CR169:'L031'}[row.id];
+  if(chargeSite)return Object.values(g.tiles||{}).some(t=>t?.id===chargeSite&&t.revealed!==false&&!t.unrevealed&&!t.faceDown)?null:u;
   // Only tracked requirements are accepted. An additional campaign condition after
   // an ownership clause must not be bypassed by the old prefix-only regular expression.
   if(/^Own LT\d+(?: [^;]*?)?$/i.test(u)){
