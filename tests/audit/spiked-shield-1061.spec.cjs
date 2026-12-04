@@ -122,12 +122,10 @@ async function startRoom(browser,server,{weapon,push=false,onDialog}={}){
 }
 
 function snapshot(game){
- const attacks=game.adventureLog.filter(line=>line.startsWith('ENEMY ATTACK —')&&line.includes('→ Sir Aldric'));
  const hydra=Object.values(game.tiles).flatMap(tile=>tile.enemies||[]).find(enemy=>enemy.enemyUid1074==='spiked-hydra');
  const soldier=Object.values(game.tiles).flatMap(tile=>tile.enemies||[]).find(enemy=>enemy.enemyUid1074==='spiked-soldier');
  return {hp:game.hp,round:game.round,kills:game.heroKills3259.Aldric,hydra:hydra?.hp??0,soldier:soldier?.hp??0,
-  conditions:game.conditions,hydraAttacks:attacks.filter(line=>line.includes('Forest Hydra')).length,
-  soldierAttacks:attacks.filter(line=>line.includes('Gravebound Soldier')).length,
+  conditions:game.conditions,
   retaliations:game.adventureLog.filter(line=>/Spiked Shield.*Shield Bash: .* deals .* Physical Damage/i.test(line)),
   divineResolve:game.divineResolve1061??[]};
 }
@@ -135,13 +133,18 @@ function snapshot(game){
 async function declineDefenses(page,count=3){
  const reaction=page.locator('#reactionOverlay');
  const decline=reaction.locator('#declineReaction');
+ const attackers=[];
  for(let attack=0;attack<count;attack++){
   await expect(decline).toBeVisible({timeout:12000});
+  const prompt=await reaction.locator('#reactionText').innerText();
+  attackers.push(prompt.match(/^(.+?) is attacking Aldric/)?.[1]);
   await decline.click();
  }
+ return attackers;
 }
 
-const expected={hp:7,round:2,kills:1,hydra:6,soldier:0,conditions:[],hydraAttacks:2,soldierAttacks:1};
+const expected={hp:7,round:2,kills:1,hydra:6,soldier:0,conditions:[]};
+const expectedAttackers=['Forest Hydra','Forest Hydra','Gravebound Soldier'];
 
 test('Solo Spiked Shield retaliates once during a Hydra’s two-hit turn and again on the next Enemy turn',async({page},info)=>{
  test.setTimeout(60000);
@@ -154,13 +157,14 @@ test('Solo Spiked Shield retaliates once during a Hydra’s two-hit turn and aga
   },seedSpikedEncounter.toString());
   expect(await shieldArmor(page)).toEqual({shield:'EQ080',armor:2});
   await page.locator('#pass32521').click();
-  await declineDefenses(page);
+  const attackers=await declineDefenses(page);
+  expect(attackers.sort()).toEqual(expectedAttackers);
   await page.waitForFunction(()=>g.round===2&&g.phase==='Hero Phase');
   const state=await page.evaluate(()=>serializableGameState().game);
   const result=snapshot(state);
   expect(result).toMatchObject({...expected,divineResolve:[]});
   expect(result.retaliations).toHaveLength(2);
-  await info.attach('spiked-shield-solo',{contentType:'application/json',body:JSON.stringify(result)});
+  await info.attach('spiked-shield-solo',{contentType:'application/json',body:JSON.stringify({...result,attackers})});
  }finally{await server.close()}
 });
 
@@ -176,7 +180,8 @@ test('Two-client Spiked Shield commits the same per-Enemy-turn retaliations and 
   expect(await shieldArmor(wearer)).toEqual({shield:'EQ080',armor:2});
   expect(snapshot(initial)).toMatchObject({hp:7,round:1,kills:0,hydra:4,soldier:1,conditions:['Protected','Barrier']});
   await hold(wearer,'Aldric');await hold(peer,'Lyra');
-  await declineDefenses(wearer);
+  const attackers=await declineDefenses(wearer);
+  expect(attackers.sort()).toEqual(expectedAttackers);
   await wearer.waitForFunction(()=>shieldPackets.some(message=>message.type==='ROUND_RESOLVE_ACK'));
   const result=snapshot(await canonical(peer));
   const saved=snapshot(JSON.parse(fs.readFileSync(path.join(server.dir,code+'.json'),'utf8')).state.game);
@@ -185,7 +190,7 @@ test('Two-client Spiked Shield commits the same per-Enemy-turn retaliations and 
    expect(state.retaliations).toHaveLength(2);
    expect(state.divineResolve).toHaveLength(1);
   }
-  await info.attach('spiked-shield-room',{contentType:'application/json',body:JSON.stringify(result)});
+  await info.attach('spiked-shield-room',{contentType:'application/json',body:JSON.stringify({...result,attackers})});
  }finally{await room?.close();await server.close()}
 });
 
@@ -207,7 +212,7 @@ test('Two-client Brutal Counter offers the Push to the Shield wearer and commits
   const [destination,tile]=Object.entries(initial.tiles).find(([,row])=>row.id==='L053');
   expect(enemyId).toBeTruthy();
   await hold(wearer,'Aldric');await hold(peer,'Lyra');
-  await declineDefenses(wearer,1);
+  expect(await declineDefenses(wearer,1)).toEqual(['Gravebound Soldier']);
   await wearer.waitForFunction(()=>shieldPackets.some(message=>message.type==='ROUND_RESOLVE_ACK'));
   const ability='EQ080.BrutalCounter';
   const offered=await wearer.evaluate(ability=>shieldPackets.filter(message=>message.type==='ENEMY_CHOICE_OFFER1074'&&message.data.ability===ability).map(message=>message.data),ability);
@@ -240,7 +245,7 @@ test('Spiked Shield Brutal Counter can push a surviving attacker along a legal c
    lobbySetMultiplayerControls('local','SOLO-BRUTAL','Aldric');lobbyClose();render();
   },seedSpikedEncounter.toString());
   await page.locator('#pass32521').click();
-  await declineDefenses(page,1);
+  expect(await declineDefenses(page,1)).toEqual(['Gravebound Soldier']);
   await page.waitForFunction(()=>g.round===2&&g.phase==='Hero Phase');
   const result=await page.evaluate(()=>{
    const target=Object.entries(g.tiles).find(([,tile])=>tile.enemies.some(enemy=>enemy.enemyUid1074==='spiked-soldier'));
