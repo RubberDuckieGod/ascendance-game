@@ -3,6 +3,7 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const path=require('node:path');
 const rules=require('../public/downtime-rules-33622.js');
+const rewards=require('../public/quest-rewards-rules-33622.js');
 
 function game(){
  return {gold:10,phase:'End Phase',partyHeroes:['Rowan','Lyra'],inventory:{Rowan:[]},campaign:{downtime:true,currentQuest:'Q003',day:4,lastQuestOutcome:{quest:'Q003',day:4,outcome:'Failed'}}};
@@ -212,6 +213,98 @@ test('L089 Arcane Forge opens during Downtime after Q025 and requires the Hero a
  site.enemies=[];site.damaged=true;assert.match(rules.craftState(g,'Rowan','CR123').error,/Requires Arcane Forge/);
  delete site.damaged;g.campaign.facilityChanges={L089:{disabled:['Arcane Forge']}};
  assert.match(rules.craftState(g,'Rowan','CR123').error,/Requires Arcane Forge/);
+});
+
+function mountainHeartCrafter(recipeId='CR104'){
+ const g=crafter(recipeId);
+ g.phase='Hero Phase';g.actions=3;g.heroRuntimeStates={Rowan:{x:0,y:0,hp:8}};
+ g.tiles={'0,0':{id:'L124',name:'Mountain Heart Chamber',enemies:[]}};
+ g.campaign={currentQuest:'Q036',activeEvent:'WE012',instanceId32537:'mountain-heart-forge',day:4,
+  questStatus:{Q036:'Available'},history:[],professionMastery3280:{Enchanting:10,Blacksmithing:10},
+  c3SavedFacilities:{L089:true},c34Quest:{id:'Q036',flags:{transformed:true,heartforgedDefeated:true},
+   objectives:Object.fromEntries([0,1,2].map(index=>[`L124#${index}`,{loc:'L124',hp:0,max:2}]))}};
+ assert.equal(rules.legendaryForgeUnlocked(g),false);
+ const result=rewards.finishMountainHeart(g,'Harmonize',{id:'forge-unlock',actor:'Rowan'});
+ assert.equal(result.error,undefined);
+ assert.equal(result.receipt.source,'mountain-heart-choice');
+ assert.equal(result.game.campaign.campaignEnded,true);
+ assert.equal(rules.act(result.game,'Rowan','Craft').error,undefined);
+ return result.game;
+}
+
+test('Q036 victory unlocks a High Forge visit for all four Gold Ingot recipes at the exact printed cost',()=>{
+ for(const [id,cost] of [['CR104',220],['CR187',120],['CR190',0],['CR195',0]]){
+  const g=mountainHeartCrafter(id),recipe=rules.recipe(id);
+  g.campaign.defeatedEnemyNames=['Goblin Chieftain'];
+  assert.equal(rules.legendaryForgeUnlocked(g),true);
+  assert.equal(rules.availableTool(g,'Rowan','Legendary Forge'),null);
+  assert.equal(rules.availableTool(g,'Rowan','Legendary Forge','L089')?.id,'L089');
+  assert.equal(rules.availableTool(g,'Aldric','Legendary Forge','L089'),null);
+  assert.match(rules.craftState(g,'Rowan',id).error,/Requires Legendary Forge/);
+  const before=structuredClone(g);
+  assert.equal(rules.craftState(g,'Rowan',id,null,'L089').goldSpent,cost);
+  assert.deepEqual(g,before);
+  const at='2026-12-04T00:00:00.000Z',result=rules.craft(g,'Rowan',id,{craftSite:'L089',now:at});
+  assert.equal(result.goldSpent,cost);assert.equal(result.forgeDiscount,undefined);
+  assert.equal(g.gold,before.gold-cost);assert.equal(g.actions,before.actions);
+  assert.deepEqual(g.lootDiscard,recipe.materials.flatMap(({id,qty})=>Array(qty).fill(id)));
+  assert.deepEqual(g.tiles,before.tiles);assert.deepEqual(g.heroRuntimeStates,before.heroRuntimeStates);
+  if(id==='CR104')assert.deepEqual(g.inventory.Rowan,[{key:'equipment:EQ109',kind:'equipment',id:'EQ109',qty:1}]);
+  else assert.deepEqual(g.craftedSpecials,[{recipeId:id,resultId:recipe.resultId,name:recipe.result,owner:'Rowan',at}]);
+ }
+});
+
+test('Legendary Forge uses canonical Q036 room proof and honors site restrictions or physical presence',()=>{
+ const g=mountainHeartCrafter(),receipt=Object.values(g.campaign.questRewardReceipts33622)[0];
+ const authoritative=structuredClone(g);authoritative.roomAuthority3300={};
+ assert.equal(rules.legendaryForgeUnlocked(authoritative),true);
+ for(const change of [
+  game=>delete game.campaign.questRewardReceipts33622,
+  game=>game.campaign.instanceId32537='different-campaign',
+  game=>game.campaign.questRewardReceipts33622[receipt.key].event='WE011',
+  game=>game.campaign.questRewardReceipts33622[receipt.key].source='compatibility-transition',
+  game=>game.campaign.questRewardReceipts33622[receipt.key].mountainHeartChoice='unresolved',
+ ]){
+  const candidate=structuredClone(authoritative);change(candidate);
+  assert.equal(rules.legendaryForgeUnlocked(candidate),false);
+  unchangedAfterError(candidate,()=>rules.craft(candidate,'Rowan','CR104',{craftSite:'L089'}));
+ }
+ delete authoritative.campaign.questRewardReceipts33622;
+ authoritative.campaign.legacyLegendaryForge1061=true;
+ assert.equal(rules.legendaryForgeUnlocked(authoritative),true);
+ delete g.campaign.questRewardReceipts33622;
+ assert.equal(rules.legendaryForgeUnlocked(g),true);
+ for(const [condition,possible] of [
+  [game=>game.campaign.history=[],false],
+  [game=>game.campaign.c3SavedFacilities.L089=false,false],
+  [game=>game.campaign.serviceAccess={L089:false},false],
+  [game=>game.campaign.facilityChanges={L089:{disabled:['Legendary Forge']}},false],
+  [game=>game.campaign.downtime=false,false],
+  [game=>game.tiles['1,0']={id:'L089',revealed:false,enemies:[]},false],
+  [game=>game.tiles['1,0']={id:'L089',revealed:true,damaged:true,enemies:[]},false],
+  [game=>game.tiles['1,0']={id:'L089',revealed:true,enemies:[{hp:1}]},false],
+  [game=>game.tiles['1,0']={id:'L089',revealed:true,enemies:[]},true],
+ ]){
+  const candidate=structuredClone(g);condition(candidate);
+  assert.equal(!!rules.availableTool(candidate,'Rowan','Legendary Forge','L089'),possible);
+  if(!possible)unchangedAfterError(candidate,()=>rules.craft(candidate,'Rowan','CR104',{craftSite:'L089'}));
+ }
+ g.tiles['1,0']={id:'L089',revealed:true,enemies:[]};g.heroRuntimeStates.Rowan.x=1;
+ assert.equal(rules.craftState(g,'Rowan','CR104').goldSpent,220);
+ unchangedAfterError(g,()=>rules.craft(g,'Rowan','CR001',{craftSite:'L089'}));
+ unchangedAfterError(g,()=>rules.craft(g,'Rowan','CR104',{craftSite:'L088'}));
+});
+
+test('High Forge honors other Legendary Forge recipes and keeps their existing custom providers',()=>{
+ const g=mountainHeartCrafter('CR106');
+ assert.equal(rules.craftState(g,'Rowan','CR106',null,'L089').goldSpent,295);
+ const custom=crafter('CR106');custom.campaign.professionMastery3280={Blacksmithing:10};
+ custom.tiles={'0,0':{id:'L000',name:'Stonebrook',facilities:['Legendary Forge']}};
+ assert.equal(rules.craftState(custom,'Rowan','CR106').goldSpent,300);
+ custom.tiles['0,0'].id='L089';
+ assert.match(rules.craftState(custom,'Rowan','CR106').error,/after completing Q036/);
+ const crown=mountainHeartCrafter('CR187');
+ assert.match(rules.craftState(crown,'Rowan','CR187',null,'L089').error,/Defeat the Goblin Chieftain/);
 });
 
 test('Arcane Forge upgrades preserve all six printed Equipment ingredients',()=>{
