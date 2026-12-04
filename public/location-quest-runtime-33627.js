@@ -188,7 +188,7 @@ function install(){
  const beforeRender=window.render;
  window.render=function(){
   if(typeof g!=='undefined'&&g&&!remote()&&g===lastGame&&tracked){const result=R.reconcileDefeats(tracked,g,controlledHero());announce(result)}
-  if(typeof g!=='undefined'&&g)R.repairLocationPool(g,{localPending:typeof pLoc==='undefined'?null:pLoc,skipped:typeof skipLoc==='undefined'?[]:skipLoc});
+  if(typeof g!=='undefined'&&g)R.repairLocationPool(g,{localPending:typeof pLoc==='undefined'?null:pLoc,skipped:typeof skipLoc==='undefined'?[]:skipLoc,roomClient:remote()});
   capture();const out=beforeRender.apply(this,arguments);renderStatus();return out;
  };
  const receive=window.mpHandleMessage;

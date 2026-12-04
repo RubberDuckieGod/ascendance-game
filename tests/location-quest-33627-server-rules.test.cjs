@@ -5,6 +5,141 @@ async function port(){return new Promise((resolve,reject)=>{const s=net.createSe
 async function start(dir,p){const proc=spawn(process.execPath,['server.js'],{cwd:path.resolve(__dirname,'..'),env:{...process.env,PORT:String(p),ASCENDANCE_DATA_DIR:dir},stdio:['ignore','pipe','pipe']});let out='';for(const s of [proc.stdout,proc.stderr])s.on('data',d=>{out=(out+d).slice(-6000)});for(let n=0;n<150;n++){if(proc.exitCode!==null)throw Error(out);try{if((await fetch(`http://127.0.0.1:${p}/health`)).ok)return proc}catch(_){}await new Promise(r=>setTimeout(r,40))}proc.kill();throw Error(out||'Isolated server did not start')}
 async function stop(proc){if(proc&&proc.exitCode===null){const done=once(proc,'exit');proc.kill('SIGTERM');await done}}
 async function client(p,room,hero){const ws=new WebSocket(`ws://127.0.0.1:${p}/ws`),messages=[];ws.on('message',raw=>messages.push(JSON.parse(String(raw))));await once(ws,'open');return {ws,messages,send(type,data){const at=messages.length;ws.send(JSON.stringify({type,room,from:hero,data}));return at},async wait(at,predicate){for(let n=0;n<250;n++){const found=messages.slice(at).find(predicate);if(found)return found;await new Promise(r=>setTimeout(r,10))}throw Error('Missing reply; got '+messages.slice(at).map(m=>m.type).join(','))},async rpc(type,op,extra={}){const id=extra.id||`${type}-${op}-${Date.now()}-${Math.random()}`,at=this.send(type,{id,op,hero,round:1,...extra});return this.wait(at,m=>m.data?.id===id&&/_(ACK|REJECTED)$/.test(m.type))},async canonical(){const at=this.send('REQUEST_STATE',{});return this.wait(at,m=>m.type==='ROOM_STATE')},close(){ws.close()}}}
+
+function q063Save(){
+ const initial=game(false);
+ const location=(id,name,terrain,edges,fields={})=>({id,name,terrain,edges,enemies:[],...fields});
+ initial.activeHero='Aldric';
+ initial.hero={x:0,y:0};
+ Object.assign(initial.heroRuntimeStates.Rowan,{x:0,y:0});
+ initial.tiles={'0,0':location('L214','Whispering Dunes','Desert',{N:1,E:1,S:1,W:0},{can:['Desert','Ruins','Mirage'],visited:true,revealResolved:true})};
+ initial.pool=[
+  location('L210','Fallen Obelisk','Ruins',{N:1,E:1,S:1,W:0}),
+  location('L211','Ember Wells','Desert',{N:1,E:0,S:1,W:1},{required:'Scorched Road'}),
+  location('L215','Tomb of Kings','Ruins',{N:1,E:0,S:1,W:1},{required:'Whispering Dunes',enc:false}),
+  location('L216','Crownshard Vault','Ruins',{N:1,E:1,S:1,W:0},{required:'Tomb of Kings or Glass Desert'})
+ ];
+ initial.campaign={currentQuest:'Q063',activeEvent:'WE021',day:3,instanceId32537:'ISOLATED-Q063-ROAD',
+  questStatus:{Q063:'Available'},downtime:false,history:[],c6Sunfall:2,
+  c56Quest:{id:'Q063',resolved:false,counters:{},flags:{revealed:{L214:true}},
+   objectives:Object.fromEntries([0,1,2].map(n=>[`L215#${n}`,{loc:'L215',hp:2,max:2,kind:'Solar Seal'}]))}};
+ return {game:initial,adventureStarted32723:true};
+}
+
+test('actual Q063 room: an old save restores Scorched Road and pays to Explore Ember Wells through it',{timeout:20000},async()=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-q063-road-room-')),p=await port(),room='Q063-ROAD-ROOM',clients=[];
+ const roomSave=path.join(dir,room+'.json');
+ const save=()=>JSON.parse(fs.readFileSync(roomSave,'utf8')).state;
+ let proc;
+ try{
+  fs.writeFileSync(roomSave,JSON.stringify({state:q063Save()}));
+  proc=await start(dir,p);
+  const join=async(hero,token)=>{
+   const socket=await client(p,room,hero);clients.push(socket);
+   const startAt=socket.send('JOIN',token?{rejoinToken3321:token}:{});
+   const joined=await socket.wait(startAt,m=>m.type==='ROOM_STATE');
+   const credential=await socket.wait(startAt,m=>m.type==='REJOIN_CREDENTIAL');
+   return {socket,joined,token:credential.data.token};
+  };
+  const {socket:host,joined,token}=await join('Aldric');
+  const {socket:guest}=await join('Rowan');
+  const ids=state=>state.game.pool.map(tile=>tile.id);
+  const originalOrder=['L210','L211','L215','L216','L208'];
+  assert.deepEqual(ids(joined.data),originalOrder);
+  assert.deepEqual(ids(save()),originalOrder);
+  for(const socket of [host,guest])assert.deepEqual(ids((await socket.canonical()).data),originalOrder);
+  assert.equal(joined.data.game.pool.at(-1).name,'Scorched Road');
+  assert.equal(joined.data.game.pool.at(-1).searchLimit,1);
+  assert.equal(joined.data.game.pool.at(-1).encounterLevel,3);
+
+  assert.equal((await host.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+  const old=(await host.canonical()).data;
+  const explore=(op,data)=>host.rpc('EXPLORATION_COMMAND',op,data);
+  const draw=(id,x)=>explore('EXPLORE_DRAW',{origin:{x,y:0},validTileIds:[id]});
+  const wellsEdges={N:1,E:0,S:1,W:1};
+  assert.equal((await draw('L211',0)).type,'EXPLORATION_COMMAND_REJECTED');
+  const direct=await explore('EXPLORE_DIRECT_PLACE',{tileId:'L211',x:0,y:1,edges:wellsEdges});
+  assert.equal(direct.type,'EXPLORATION_COMMAND_REJECTED');
+  assert.match(direct.data.reason,/open connection to Scorched Road/);
+  assert.equal((await host.canonical()).data.game.actions,3);
+  assert.deepEqual(ids(save()),originalOrder);
+
+  const drewRoad=await draw('L208',0);
+  assert.equal(drewRoad.type,'EXPLORATION_COMMAND_ACK',drewRoad.data.reason);
+  assert.equal(drewRoad.data.result.pending.tile.id,'L208');
+  assert.equal(drewRoad.data.turn.actions.Aldric,2);
+  const roadPending=save();
+  assert.ok(!ids(roadPending).includes('L208'));
+  assert.equal(roadPending.explorationAuthority3305.pendingByHero.Aldric.tile.id,'L208');
+  assert.equal((await explore('EXPLORE_REPLACE',{tileId:'L211',discardOld:true})).type,'EXPLORATION_COMMAND_REJECTED');
+  const road=await explore('EXPLORE_PLACE',{tileId:'L208',x:1,y:0,edges:{N:0,E:1,S:1,W:1}});
+  assert.equal(road.type,'EXPLORATION_COMMAND_ACK',road.data.reason);
+  assert.equal((await guest.canonical()).data.game.tiles['1,0'].id,'L208');
+  assert.equal((await explore('REVEAL_RESOLVE',{tileKey:'1,0'})).type,'EXPLORATION_COMMAND_ACK');
+
+  const stale=structuredClone(old);
+  stale.game.tiles['1,0']={id:'L208',revealed:false,faceDown:true,enemies:[]};
+  stale.game.partyHeroes=['Aldric'];
+  let at=host.send('SET_AWAY',{hero:'Rowan',state:stale});
+  await host.wait(at,m=>m.type==='SET_AWAY_NOTICE'&&m.data.hero==='Rowan');
+  const afterAway=(await host.canonical()).data;
+  assert.deepEqual(afterAway.game.partyHeroes,['Aldric']);
+  assert.equal(afterAway.game.tiles['1,0'].id,'L208');
+  assert.equal(afterAway.game.tiles['1,0'].revealResolved,true);
+  assert.notEqual(afterAway.game.tiles['1,0'].revealed,false);
+  assert.notEqual(afterAway.game.tiles['1,0'].faceDown,true);
+  assert.ok(!ids(afterAway).includes('L208'));
+  assert.equal((await explore('EXPLORE_DIRECT_PLACE',{tileId:'L211',x:0,y:1,edges:wellsEdges})).type,'EXPLORATION_COMMAND_REJECTED');
+  assert.ok(ids(save()).includes('L215'));
+
+  assert.equal((await host.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1})).type,'TURN_COMMAND_ACK');
+  const move=await host.rpc('HERO_COMMAND',null,{changes:[{hero:'Aldric',to:{x:1,y:0}}]});
+  assert.equal(move.type,'HERO_COMMAND_ACK',move.data.reason);
+  const drewWells=await draw('L211',1);
+  assert.equal(drewWells.type,'EXPLORATION_COMMAND_ACK',drewWells.data.reason);
+  assert.equal(drewWells.data.result.pending.tile.id,'L211');
+  assert.equal(drewWells.data.turn.actions.Aldric,0);
+  const wells=await explore('EXPLORE_PLACE',{tileId:'L211',x:2,y:0,edges:wellsEdges});
+  assert.equal(wells.type,'EXPLORATION_COMMAND_ACK',wells.data.reason);
+  const placed=save();
+  assert.equal(placed.game.tiles['2,0'].id,'L211');
+  assert.ok(!ids(placed).some(id=>id==='L208'||id==='L211'));
+
+  host.close();await stop(proc);proc=await start(dir,p);
+  const restored=await join('Aldric',token);
+  assert.deepEqual(ids(restored.joined.data),ids(placed));
+  for(const key of ['1,0','2,0'])assert.deepEqual(restored.joined.data.game.tiles[key],placed.game.tiles[key]);
+ }finally{for(const socket of clients)socket.close();await stop(proc);fs.rmSync(dir,{recursive:true,force:true})}
+});
+
+test('actual Q063 room: a reserved or discarded Scorched Road is never restored into the deck',{timeout:15000},async()=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-q063-road-zones-')),p=await port(),clients=[];
+ const road={id:'L208',name:'Scorched Road',terrain:'Desert',edges:{N:1,E:1,S:1,W:0},enemies:[]};
+ const pending={kind:'explore',hero:'Aldric',round:1,origin:{x:0,y:0},tile:road,skipped:[]};
+ const zones={
+  DISCARD:s=>{s.game.explorationDiscard3304=[road]},
+  DRAWN:s=>{s.explorationAuthority3305={seq:2,pendingByHero:{Aldric:pending}}},
+  SKIPPED:s=>{s.explorationAuthority3305={seq:2,pendingByHero:{Aldric:{...pending,tile:s.game.pool.shift(),skipped:[road]}}}},
+  LEGACYDRAW:s=>{s.pending={pLoc:road}},
+  LEGACYSKIP:s=>{s.pending={skipLoc:[road]}}
+ };
+ let proc;
+ try{
+  for(const [name,reserve] of Object.entries(zones)){
+   const state=q063Save();reserve(state);
+   fs.writeFileSync(path.join(dir,`${name}.json`),JSON.stringify({state}));
+  }
+  proc=await start(dir,p);
+  for(const name of Object.keys(zones)){
+   const socket=await client(p,name,'Aldric');clients.push(socket);
+   const joined=await socket.wait(socket.send('JOIN',{}),m=>m.type==='ROOM_STATE');
+   const current=(await socket.canonical()).data;
+   const saved=JSON.parse(fs.readFileSync(path.join(dir,`${name}.json`),'utf8')).state;
+   for(const state of [joined.data,current,saved])assert.ok(!state.game.pool.some(tile=>tile.id==='L208'),name);
+  }
+ }finally{for(const socket of clients)socket.close();await stop(proc);fs.rmSync(dir,{recursive:true,force:true})}
+});
+
 for(const op of ['SET_AWAY','LEAVE_PARTY'])test(`actual room: stale ${op} cannot remove the Q005 War Chief`,{timeout:20000},async()=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-q005-away-')),p=await port(),room='Q005-CANONICAL-AWAY';
  let server,host,guest;
