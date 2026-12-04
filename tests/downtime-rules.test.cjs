@@ -220,6 +220,7 @@ function mountainHeartCrafter(recipeId='CR104'){
  const g=crafter(recipeId);
  g.phase='Hero Phase';g.actions=3;g.heroRuntimeStates={Rowan:{x:0,y:0,hp:8}};
  g.tiles={'0,0':{id:'L124',name:'Mountain Heart Chamber',enemies:[]}};
+ if(recipeId==='CR104')g.equipmentDecks={Legendary:['EQ008','EQ027','EQ109','EQ119']};
  g.campaign={currentQuest:'Q036',activeEvent:'WE012',instanceId32537:'mountain-heart-forge',day:4,
   questStatus:{Q036:'Available'},history:[],professionMastery3280:{Enchanting:10,Blacksmithing:10},
   c3SavedFacilities:{L089:true},c34Quest:{id:'Q036',flags:{transformed:true,heartforgedDefeated:true},
@@ -256,8 +257,31 @@ test('Q036 victory unlocks a High Forge visit for all four Gold Ingot recipes at
   assert.equal(g.gold,before.gold-cost);assert.equal(g.actions,before.actions);
   assert.deepEqual(g.lootDiscard,recipe.materials.flatMap(({id,qty})=>Array(qty).fill(id)));
   assert.deepEqual(g.tiles,before.tiles);assert.deepEqual(g.heroRuntimeStates,before.heroRuntimeStates);
-  if(id==='CR104')assert.deepEqual(g.inventory.Rowan,[{key:'equipment:EQ109',kind:'equipment',id:'EQ109',qty:1}]);
+  if(id==='CR104'){
+   assert.deepEqual(g.inventory.Rowan,[...before.inventory.Rowan.filter(item=>item.kind==='equipment'),
+    {key:'equipment:EQ109',kind:'equipment',id:'EQ109',qty:1}]);
+   assert.ok(before.equipmentDecks.Legendary.includes('EQ109'));
+   assert.deepEqual(g.equipmentDecks.Legendary,before.equipmentDecks.Legendary.filter(id=>id!=='EQ109'));
+  }
   else assert.deepEqual(g.craftedSpecials,[{recipeId:id,resultId:recipe.resultId,name:recipe.result,owner:'Rowan',at}]);
+ }
+});
+
+test('CR104 refuses unavailable, duplicate or already-owned crowns without changing older saves',()=>{
+ const copy={key:'equipment:EQ109',kind:'equipment',id:'EQ109',qty:1};
+ for(const [change,error] of [
+  [g=>delete g.equipmentDecks,/one available card/],
+  [g=>g.equipmentDecks.Legendary=['EQ119'],/one available card/],
+  [g=>g.equipmentDecks.Legendary.push('EQ109'),/stock is inconsistent/],
+  [g=>g.equipmentDecks.Epic=['EQ109'],/stock is inconsistent/],
+  [g=>g.equipmentDecks.Legendary=[copy],/stock is inconsistent/],
+  [g=>g.inventory.Lyra=[copy],/party already has/],
+  [g=>g.equipped={Lyra:{Accessory:['EQ109']}},/party already has/],
+  [g=>g.campaign.partyStash1061={items:[{item:copy}]},/party already has/],
+ ]){
+  const g=mountainHeartCrafter();change(g);
+  assert.match(rules.craftState(g,'Rowan','CR104',null,'L089').error,error);
+  unchangedAfterError(g,()=>rules.craft(g,'Rowan','CR104',{craftSite:'L089'}));
  }
 });
 

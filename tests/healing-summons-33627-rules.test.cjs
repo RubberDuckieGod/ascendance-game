@@ -5,6 +5,45 @@ function game(){return {round:1,phase:'Hero Phase',partyHeroes:['Elara','Aldric'
 const shepherd=healHero=>({cardId:'H003-016',cardUid:'shepherd',allyHero:'Aldric',tileKey:'1,0',healHero});
 function wolf(){const g=game();g.partyHeroes=['Thorne','Aldric'];g.heroRuntimeStates.Thorne={x:0,y:0,hp:8,maxHp:10,actions:3,hand:[{id:'H007-006',uid:'wolf',name:'Spirit Wolf',cost:2}],discard:[]};g.tiles['0,0'].enemies=[{id:'E001',roomEnemyId3301:'enemy-1',hp:6,armor:9}];return g}
 const summon={cardId:'H007-006',cardUid:'wolf',enemyIndex:0,enemyId:'enemy-1'};
+test('Rallying Presence respects Health caps, normal recovery and the physical Location of every Hero',()=>{
+ const g=game(),actor=g.heroRuntimeStates.Elara;
+ g.activeHero='Elara';g.equipped.Elara={Accessory:['EQ109']};actor.actions=0;
+ g.tiles['0,0'].enemies=[{id:'E001',hp:4}];
+ g.partyHeroes.push('Asha','Thorne');g.heroRuntimeStates.Asha={x:1,y:0,hp:2,maxHp:10};
+ g.heroRuntimeStates.Thorne={x:0,y:0,hp:0,maxHp:10};g.campaign.heroFates={Thorne:{status:'Dead'}};
+ g.conditions=['Withered'];actor.hp=9;
+ const result=R.rallyingPresence(g,'Elara');
+ assert.equal(result.cost,0);
+ assert.deepEqual(result.healed,{Elara:1,Aldric:1});
+ assert.equal(actor.hp,10);assert.equal(actor.actions,0);assert.equal(g.hp,6);
+ assert.equal(g.heroRuntimeStates.Asha.hp,2);assert.equal(g.heroRuntimeStates.Thorne.hp,0);
+});
+test('Rallying Presence follows living combat across rounds and preserves the interrupted Encounter’s use',()=>{
+ const g=game();g.activeHero='Elara';g.equipped.Elara={Accessory:['EQ109']};
+ g.activeEncounter320={token:'stale'};
+ assert.match(R.rallyingPresence(g,'Elara').error,/active combat/);
+ g.tiles['0,0'].enemies=[{id:'E001',hp:6,encounterToken:'first'}];
+ g.activeEncounter320={token:'first'};
+ g.hp=12;g.heroRuntimeStates.Elara.hp=10;
+ assert.match(R.rallyingPresence(g,'Elara').error,/No Hero here/);
+ assert.equal(g.rallyingPresence1061,undefined);
+ g.hp=5;
+ const first=R.rallyingPresence(g,'Elara');
+ assert.equal(first.healed.Aldric,2);
+ g.round++;g.campaign.day=2;g.mechanics33621={encounterSerial:9};g.activeEncounter320={token:'unrelated'};
+ assert.equal(R.rallyingPresenceState(g,'Elara').used,true);
+ g.activeEncounter320={token:'follow-up'};
+ g.tiles['1,0'].enemies=[{id:'E001',hp:6,encounterToken:'follow-up'}];
+ const second=R.rallyingPresence(g,'Elara');
+ assert.notEqual(second.encounter,first.encounter);
+ const loaded=JSON.parse(JSON.stringify(g));
+ loaded.tiles['1,0'].enemies[0].hp=0;
+ assert.equal(R.rallyingPresenceState(loaded,'Elara').used,true);
+ loaded.activeHero='Aldric';loaded.equipped.Elara.Accessory=[];loaded.equipped.Aldric={Accessory:['EQ109']};
+ assert.equal(R.rallyingPresenceState(loaded,'Aldric').used,true);
+ loaded.tiles['0,0'].enemies[0].hp=0;
+ assert.match(R.rallyingPresence(loaded,'Aldric').error,/active combat/);
+});
 for(const recipient of ['Elara','Aldric'])test(`Shepherd: exact injured ${recipient} choice, both moves, one cost/discard`,()=>{
  const g=game(),result=R.playCard(g,'Elara',shepherd(recipient));assert.equal(result.error,undefined);assert.equal(g.hp,recipient==='Aldric'?6:5);assert.equal(g.heroRuntimeStates.Elara.hp,recipient==='Elara'?6:5);assert.equal(g.hero.x,1);assert.equal(g.heroRuntimeStates.Elara.x,1);assert.equal(g.heroRuntimeStates.Elara.actions,2);assert.equal(g.heroRuntimeStates.Elara.hand.length,0);assert.equal(g.heroRuntimeStates.Elara.discard.length,1);
 });

@@ -292,7 +292,7 @@ const flag=(u,n)=>status().has(u,n);
 const split=s=>s.split('/');
 function duration(s){return s==='r'||s==='rl'?'Until end of round.':'Until the end of your next turn.'}
 function grant(g,h,token,rec,env){
- const [n,d]=token.split('@'),b=status().body(g,h),was=flag(b,n),a=status().application(b,n,{random:env.random});
+ const [n,d]=token.split('@'),b=status().body(g,h),was=flag(b,n),a=status().application(b,n,{game:g,hero:h,random:env.random});
  if(!a.allowed)return false;
  if(!was)healRules().grant(g,h,n,{actor:rec.owner,random:env.random},rec.owner);
  if(!flag(b,n))return false;

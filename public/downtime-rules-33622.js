@@ -244,6 +244,7 @@
   if(/^EQ\d+$/i.test(row.resultId)&&!EQUIPMENT_IDS.includes(row.resultId))return {error:'The recipe Equipment result is unavailable.'};
   if(/^LT\d+$/i.test(row.resultId)&&!LOOT_META[row.resultId])return {error:'The recipe Loot result is unavailable.'};
   if(isStockRefinement(id)){const stock=refinementStock(g,row);if(stock.error)return stock;}
+  if(id==='CR104'){const stock=crownStock(g);if(stock.error)return stock;}
   return {recipeId:id,profession,resultName:row.result,goldSpent,researchDiscount,regionalDiscount:regional.discount,...(forgeDiscount?{forgeDiscount}:{}),materials:clone(plan.materials),materialSubstitution:clone(plan.substitution),consumeCrystal:plan.consumeCrystal,discountMarks:regional.marks,discountKey:regional.key};
  }
  function firstVisitFacility(g,hero,row,site,authorizedTile){
@@ -303,6 +304,21 @@
   }
   return {stock,rules};
  }
+ function crownStock(g){
+  const id='EQ109',matches=row=>row===id||row?.id===id||row?.key===`equipment:${id}`;
+  const carried=Object.values(g.inventory||{}).flat();
+  const equipped=[g.equipped,g[equipmentRules()?.field]].flatMap(heroes=>
+   Object.values(heroes||{}).flatMap(slots=>Object.values(slots||{}).flat()));
+  const stash=g.campaign?.partyStash1061?.items;
+  if(carried.some(matches)||equipped.some(matches)||Array.isArray(stash)&&stash.some(entry=>matches(entry?.item))){
+   return {error:'The party already has the only printed Crown of Resolve.'};
+  }
+  const deck=g.equipmentDecks?.Legendary,index=Array.isArray(deck)?deck.indexOf(id):-1;
+  const stockCount=Object.values(g.equipmentDecks||{}).flat().filter(matches).length;
+  if(stockCount===0)return {error:'Crown of Resolve requires its one available card in the Legendary Equipment Deck.'};
+  if(stockCount!==1||index<0)return {error:'The Crown of Resolve stock is inconsistent.'};
+  return {deck,index};
+ }
  function craft(g,hero,id,options={}){
   const plan=craftState(g,hero,id,options.firstVisit||null,options.craftSite);if(plan.error)return plan;
   const row=recipe(id),trial=clone(g),rows=trial.inventory?.[hero]||[];
@@ -319,11 +335,15 @@
   trial.inventory=trial.inventory||{};trial.inventory[hero]=rows;trial.partyQuestItems=trial.partyQuestItems||[];
   const rid=String(row.resultId||''),at=typeof options.now==='function'?options.now():options.now||new Date().toISOString();
   const stockRefinement=isStockRefinement(id);
+  const crown=id==='CR104';
   let strongbox;
   if(id==='CR173'){
    strongbox=locationQuestRules().settleQ002StrongboxRepair(trial,hero,options);
    if(strongbox.error)return strongbox;
-  }else if(/^EQ\d+$/i.test(rid))addResult(rows,rid,'equipment');
+  }else if(/^EQ\d+$/i.test(rid)){
+   if(crown){const {deck,index,error}=crownStock(trial);if(error)return {error};deck.splice(index,1);}
+   addResult(rows,rid,'equipment');
+  }
   else if(stockRefinement){
    const {stock,rules,error}=refinementStock(trial,row);
    if(error)return {error};
@@ -341,6 +361,7 @@
   for(const field of ['gold','inventory','partyQuestItems','craftedSpecials','lootDiscard'])if(Object.prototype.hasOwnProperty.call(trial,field))g[field]=trial[field];
   for(const field of ['researchPrep3252','professionCraftedThisDowntime3280','repPerks3360'])if(Object.prototype.hasOwnProperty.call(trial.campaign,field))g.campaign[field]=trial.campaign[field];
   if(strongbox||stockRefinement)g.lootDeck=trial.lootDeck;
+  if(crown)g.equipmentDecks=trial.equipmentDecks;
   if(strongbox)g.campaign.q002=trial.campaign.q002;
   return {...plan,type:'CraftRecipe',choice:clone(state(g).activities[hero]),...(strongbox?{strongboxLootId:strongbox.itemId}:{})};
  }
