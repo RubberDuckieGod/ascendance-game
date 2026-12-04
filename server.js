@@ -228,6 +228,7 @@ function parseSavedRoom3364(f){
   questRewards33622.historicalGoblinTrophies(saved.state.game);
   campaign.q012TrophiesLegacyChecked1061=true;
  }
+ questRewards33622.historicalHeroWrit(saved.state.game);
  q012Banner1061.init(saved.state.game,{saved:true});
  return {raw,saved,state:saved.state};
 }
@@ -534,6 +535,8 @@ function settleQ005Victory1061(r,rn,actor){
  game.campaign=campaign;
  if(finalDay&&masterworksDowntimeCapability1061.enabled(game)&&questTransition33626.settlePermanentDeaths(game).error)return false;
  (game.adventureLog??=[]).unshift('Q005 COMPLETE — all Supply Crates destroyed and the Goblin War Chief defeated.');
+ const signet=reward.receipt.q005WarChiefSignet1061;
+ if(signet?.status==='awarded')game.adventureLog.unshift(`${signet.hero} gains LT093 — War Chief’s Signet.`);
  ensureResourceStore3310(r);
  const previous={latestState:r.latestState,resourceSeq3310:r.resourceSeq3310,revision:r.revision,goldLedger1067:r.goldLedger1067,
   goldContext1067:r.goldContext1067,combatResourceRebase1075:r.combatResourceRebase1075};
@@ -621,7 +624,7 @@ statusRules33627.setRecoveryInterceptor1074((unit,amount)=>{
  const games=[...enemyTransactions1074].reverse();for(const r of rooms.values())if(r.latestState?.game)games.push(r.latestState.game);
  for(const g of games){const h=party3300(g).find(h=>statusRules33627.body(g,h)===unit);if(h)return enemyWorld1074.recover(g,h,amount)}return amount;
 });
-function enemyNeedsProof1074(en){return (enemyWorld1074.A.contracts[enemyWorld1074.enemyId(en)]?.clauses||[]).some(c=>c.hooks.some(h=>['defense','receivedDamage','enemyDefeat'].includes(h)))}
+function enemyNeedsProof1074(en){return en?.q005WarChief1061===true||(enemyWorld1074.A.contracts[enemyWorld1074.enemyId(en)]?.clauses||[]).some(c=>c.hooks.some(h=>['defense','receivedDamage','enemyDefeat'].includes(h)))}
 function enemyMoveSignature1074(g){return {rules:clone3301(enemyStore1074(g)),enemies:[...enemyMap3301(g)].map(([id,q])=>({id,key:q.tileKey,hp:q.enemy.hp,conditions:q.enemy.conditions||[],state:q.enemy.enemyState1074||{}}))}}
 const enemyGrantedAttacks1074=Object.freeze({'H001-013':{cost:2,distance:2,self:false},'H001-020':{cost:1,distance:0,self:true}});
 function enemyGrantActivation1074(g,h){return [enemyWorld1074.scope(g),g.round,h,g.roomAuthority3300?.startSeqByHero?.[h]||0].join(':')}
@@ -1036,6 +1039,7 @@ function ensureEnemyIds3301(g,r){
   const strongboxBefore1061=previous&&r.adventureStarted?q002Strongbox1061.capture(g):null;
   const events=previous?snares33622.resolveEntries(g,previous,{onKilled:(en,hero)=>{
    r.enemyTombstones3301.add(en.roomEnemyId3301);enemyWorld1074.q055RecordGuardDefeat(g,en);
+   if(enemyWorld1074.enemyId(en)==='E010')q005Supply1061.recordWarChiefDefeat(g,en,en.roomEnemyId3301);
    const award=locationQuest33627.awardRaiderKey(g,hero,en,{beforeHp:1,removed:true});
    const strongboxAward=strongboxBefore1061&&q002Strongbox1061.award(g,strongboxBefore1061,hero,[{enemyId:en.roomEnemyId3301,hpBefore:strongboxBefore1061.hp,hpAfter:0}]);
    if(award.awarded||strongboxAward){ensureResourceStore3310(r);r.resourceSeq3310++;r.latestState.resourceAuthority3310={version:ROOM_RESOURCE_VERSION_3310,seq:r.resourceSeq3310};g.resourceAuthority3310={...r.latestState.resourceAuthority3310}}
@@ -1483,7 +1487,7 @@ function typedDowntime1061(op,type,cmd,token){
  }
 }
 function preserveGoblinArtifactRecords1061(current,next){
- const isGoblinArtifact=row=>row?.recipeId==='CR187'||row?.recipeId==='CR190';
+ const isGoblinArtifact=row=>['CR187','CR190','CR200'].includes(row?.recipeId);
  const old=Array.isArray(current.craftedSpecials)?current.craftedSpecials:[];
  const proposed=Array.isArray(next.craftedSpecials)?next.craftedSpecials:[];
  const canonical=old.filter(isGoblinArtifact);
@@ -1498,6 +1502,7 @@ function mergeCanonicalDowntime33622(r,incoming,{phaseResult=false,freshAttempt=
  next.campaign=next.campaign||{};
  preserveSabotageCharges1061(current,next);
  preserveQ005Progress1061(current,next,freshAttempt||startingQ005);
+ q005Supply1061.preserveWarChiefDefeat(current,next,{freshAttempt:freshAttempt||startingQ005,phaseResult});
  q010MineCharge1061.preserve(current,next,{roundEnd,freshAttempt});
  if(!freshAttempt&&current.campaign?.currentQuest===next.campaign.currentQuest&&current.sabotageActionReceipts1061){
   next.sabotageActionReceipts1061=clone3301(current.sabotageActionReceipts1061);
@@ -3856,8 +3861,13 @@ wss.on('connection',ws=>{
    }
    if(goblinVictory&&phaseReward.receipt?.quest==='Q012'){
     const trophies=questRewards33622.settleGoblinTrophies(merged.game,'Q012-victory',phaseReward.receipt.day,{actor:ws.role});
+    const writ=questRewards33622.settleHeroWrit(merged.game,'Q012-victory',phaseReward.receipt.day);
     const receipt=merged.game.campaign.questRewardReceipts33622?.[phaseReward.receipt.key];
     if(trophies&&receipt)receipt.q012Trophies1061=trophies;
+    if(writ&&receipt){
+     receipt.q012HeroWrit1061=writ;
+     if(writ.status==='awarded')(receipt.questItems??=[]).push(questRewards33622.heroWrit);
+    }
    }
    if(!failedQuestReset3302){goblinSignal1061.settle(merged.game,drawSearchLoot3305);settleFirstVisitCaches1061(r,merged.game);}
    if(!failedQuestReset3302)q002Strongbox1061.award(merged.game,strongboxBefore1061,ws.role);

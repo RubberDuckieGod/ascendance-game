@@ -4,7 +4,7 @@ const fs=require('node:fs');
 const path=require('node:path');
 const rules=require('../public/downtime-rules-33622.js');
 const rewards=require('../public/quest-rewards-rules-33622.js');
-const directlySourcedLoot=['LT094','LT098','LT160'];
+const directlySourcedLoot=['LT093','LT094','LT098','LT135','LT160'];
 
 function game(){
  return {gold:10,phase:'End Phase',partyHeroes:['Rowan','Lyra'],inventory:{Rowan:[]},campaign:{downtime:true,currentQuest:'Q003',day:4,lastQuestOutcome:{quest:'Q003',day:4,outcome:'Failed'}}};
@@ -57,8 +57,8 @@ test('Gather eligibility and weighting match final authored recipe order at ever
  }
 });
 
-test('legacy Gather cannot create the two Q012 trophies or Gold Ingot, or move their stocked copies',()=>{
- for(const profession of ['Enchanting','Artificing']){
+test('legacy Gather cannot create named campaign rewards or Gold Ingot, or move their stocked copies',()=>{
+ for(const profession of ['Blacksmithing','Enchanting','Artificing']){
   const g=game();g.campaign.professionMastery3280={[profession]:10};g.lootDeck=[...directlySourcedLoot];
   const pool=rules.gatherPool(g,profession);
   assert.ok(pool.length);assert.equal(directlySourcedLoot.some(id=>pool.includes(id)),false);
@@ -383,6 +383,41 @@ test('Crystal of Creation cannot stand in for the Unique Crown Fragment in CR187
   assert.equal(result.materialSubstitution,null);
   assert.deepEqual(g.inventory.Rowan,[{key:'loot:LT159',kind:'loot',id:'LT159',qty:1}]);
  }
+});
+
+test('CR200 spends the Party Writ and shared Crown Fragment after all main quests',()=>{
+ const g=mountainHeartCrafter('CR200');
+ recordGoblinKingVictory(g);
+ for(const quest of ['Q001','Q002','Q004','Q005','Q007','Q008','Q010','Q011','Q012'])g.campaign.questStatus[quest]='Completed';
+ const carried=(id)=>({key:'loot:'+id,kind:'loot',id,qty:1});
+ g.inventory.Rowan=g.inventory.Rowan.filter(item=>item.id!=='LT135');
+ g.inventory.Rowan.push(carried('LT098'),carried('LT159'));
+ g.partyQuestItems=['LT134','LT135'];
+ const preview=game=>rules.craftState(game,'Rowan','CR200',null,'L089');
+ const craft=(game,recipe='CR200')=>rules.craft(game,'Rowan',recipe,{craftSite:'L089'});
+
+ const missingQuest=structuredClone(g);delete missingQuest.campaign.questStatus.Q011;
+ assert.match(preview(missingQuest).error,/Complete all Main Quests/);
+ for(const [id,name] of [['LT135',"Hero's Writ"],['LT093',"War Chief's Signet"]]){
+  const missing=structuredClone(g);
+  missing.partyQuestItems=missing.partyQuestItems.filter(item=>item!==id);
+  missing.inventory.Rowan=missing.inventory.Rowan.filter(item=>item.id!==id);
+  assert.ok(preview(missing).error.includes(`Missing ${name}`));
+  unchangedAfterError(missing,()=>craft(missing));
+ }
+
+ const crown=structuredClone(g);
+ assert.equal(craft(crown,'CR187').resultName,'Restored Chieftain Crown');
+ assert.match(preview(crown).error,/Missing Chieftain's Crown Fragment/);
+ assert.deepEqual(crown.partyQuestItems,g.partyQuestItems);
+
+ const result=craft(g);
+ assert.equal(result.resultName,'Goblin Uprising Commemorative Relic');
+ assert.equal(result.goldSpent,0);assert.equal(result.materialSubstitution,null);
+ assert.deepEqual(g.partyQuestItems,['LT134']);
+ assert.deepEqual(g.inventory.Rowan,[carried('LT098'),carried('LT159')]);
+ assert.deepEqual(g.lootDiscard,['LT093','LT094','LT070']);
+ assert.match(rules.craftState(g,'Rowan','CR187',null,'L089').error,/Missing Chieftain's Crown Fragment/);
 });
 
 test('Arcane Forge upgrades preserve all six printed Equipment ingredients',()=>{

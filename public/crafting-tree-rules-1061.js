@@ -8,11 +8,14 @@
 
  const physicalItem = /^(?:LT|EQ|XR)\d+$/;
  const authoredId = /^(?:LT|EQ|XR|CR)\d+$/i;
+ const fragmentCost = "Spends the only Chieftain's Crown Fragment in the campaign.";
  const recipeNotes = {
   CR148: ['Transfers the single available Silver Ingot from the Loot Deck.'],
   CR149: ['Transfers the single available Gold Ingot from the Loot Deck.'],
   CR173: ['Draws one eligible Merchant or Caravan Loot card.'],
+  CR187: [fragmentCost, 'CR200 also requires that copy.'],
   CR199: ['Ancient Banner can be spent from Party Quest Items.'],
+  CR200: [fragmentCost, 'CR187 also requires that copy.', "Hero's Writ can be spent from Party Quest Items.", 'Complete all nine Goblin Uprising main quests through Q012.'],
  };
 
  function itemKey(value) {

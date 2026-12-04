@@ -45,7 +45,7 @@
  const firstVisitRules=()=>typeof module==='object'&&module.exports?require('./first-visit-rules-v1061.js'):root.ascFirstVisit1061;
  const locationQuestRules=()=>typeof module==='object'&&module.exports?require('./location-quest-rules-33627.js'):root.ascLocationQuestRules33627;
  const questRewards=()=>typeof module==='object'&&module.exports?require('./quest-rewards-rules-33622.js'):root.ascQuestRewardRules33622;
- const sourcedLoot=new Set(['LT094','LT098','LT160']);
+ const sourcedLoot=new Set(['LT093','LT094','LT098','LT135','LT160']);
  const clone=value=>value==null?value:JSON.parse(JSON.stringify(value));
  function token(g){
   const c=g?.campaign||{},o=c.lastQuestOutcome||{};
@@ -62,7 +62,7 @@
  }
  function gatherPool(g,profession){
   const rank=Object.keys(TIER_AT),max=rank.indexOf(tier(g,profession));
-  // The named Q012 trophies and refined Gold have their own finite Loot sources.
+  // Named campaign rewards and refined Gold have their own finite Loot sources.
   return (GATHER_MATERIALS[profession]||[]).filter(([tierRank,id])=>tierRank<=max&&!sourcedLoot.has(id)).map(([,id])=>id);
  }
  function validate(g,hero,type,profession=''){
@@ -163,7 +163,7 @@
   return Object.values(c.questRewardReceipts33622||{}).some(receipt=>receipt?.quest==='Q025'&&receipt.event==='WE009'&&receipt.instance===instance);
  }
  const mountainHeartChoices=['Seal','Harmonize','Shatter'];
- const highForgeLegendaryRecipes=new Set(['CR104','CR187','CR190','CR195']);
+ const highForgeLegendaryRecipes=new Set(['CR104','CR187','CR190','CR195','CR200']);
  const legendaryForgeRequirement='Requires Legendary Forge at a functioning High Forge after completing Q036.';
  function legendaryForgeUnlocked(g){
   const c=g?.campaign;
@@ -230,9 +230,10 @@
   const inventory=g.inventory?.[hero]||[],hasCrystal=inventory.some(item=>item.id==='LT159'&&item.qty>0)||(g.partyQuestItems||[]).includes('LT159');
   const required=repairingStrongbox?{...row,materials:row.materials.filter(material=>material.id!=='LT119')}:row;
   const plan=mechanics.craftPlan(required,inventory,material=>{
-   // These two trophy recipes require the physical Crown Fragment from the boss reward.
+   // Campaign Restoration uses the physical Quest Item and Unique trophies.
    const crownFragment=material==='LT094'&&(id==='CR187'||id==='CR200');
-   return crownFragment||isMonumentBanner(id,material)?null:LOOT_META[material];
+   const signet=id==='CR200'&&material==='LT093';
+   return crownFragment||signet||isPartyQuestIngredient(id,material)?null:LOOT_META[material];
   },!repairingStrongbox&&hasCrystal);
   for(const material of plan.materials){
    const count=ingredientQuantity(g,hero,material.id,id);
@@ -264,9 +265,9 @@
   const equipment=equipmentRules();
   return row.kind==='equipment'&&equipment?.isProtected&&!equipment.isMarked(row)&&!equipment.isProtected(row)&&!row.equipped&&!row.artifact&&!row.craftExclusive?quantity:0;
  }
- const isMonumentBanner=(recipeId,id)=>recipeId==='CR199'&&id==='LT134';
+ const isPartyQuestIngredient=(recipeId,id)=>recipeId==='CR199'&&id==='LT134'||recipeId==='CR200'&&id==='LT135';
  function partyIngredientIndex(g,recipeId,id){
-  return isMonumentBanner(recipeId,id)&&Array.isArray(g?.partyQuestItems)?g.partyQuestItems.indexOf(id):-1;
+  return isPartyQuestIngredient(recipeId,id)&&Array.isArray(g?.partyQuestItems)?g.partyQuestItems.indexOf(id):-1;
  }
  function ingredientQuantity(g,hero,id,recipeId){
   if(partyIngredientIndex(g,recipeId,id)!==-1)return 1;

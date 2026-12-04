@@ -526,6 +526,150 @@ for(const [recipeId,trophy,otherTrophy,cost,resultName] of [
  }
 });
 
+test('CR200 room crafts one saved Campaign record from a prepared Goblin Uprising victory save', {timeout: 20000}, async () => {
+ const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'asc-cr200-prepared-room-'));
+ const players = [];
+ let host;
+ try {
+  const port = await reservePort(), game = fixture(), file = path.join(dir, `${room}.json`);
+  const instance = 'prepared-cr200-room', recipeId = 'CR200';
+  const mainQuests = {Q001:'WE001',Q002:'WE001',Q004:'WE002',Q005:'WE002',Q007:'WE003',Q008:'WE003',Q010:'WE004',Q011:'WE004',Q012:'WE004'};
+  const history = Object.entries(mainQuests).map(([quest,event],index)=>({quest,event,outcome:'Completed',day:index%2+1}));
+  game.campaign = {currentQuest:'Q036',activeEvent:'WE012',instanceId32537:instance,day:12,downtime:false,
+   history,questStatus:{...Object.fromEntries(history.map(({quest})=>[quest,'Completed'])),Q036:'Available'},
+   c3SavedFacilities:{L089:true},professionMastery3280:{Enchanting:10},
+   c34Quest:{id:'Q036',resolved:false,flags:{transformed:true,heartforgedDefeated:true},
+    objectives:Object.fromEntries([0,1,2].map(index=>[`L124#${index}`,{loc:'L124',hp:0,max:2}]))},
+   q012Trophies1061:{quest:'Q012',event:'WE004',instance,day:history.at(-1).day,source:'Q012-victory',
+    items:{LT094:{status:'awarded',hero:'Aldric'},LT160:{status:'awarded',hero:'Aldric'}}}};
+  game.tiles = {'0,0':{id:'L124',name:'Mountain Heart Chamber',revealed:true,enemies:[]}};
+  game.lyra.x = 0;
+  game.gold = 35;
+  game.partyQuestItems = ['LT135'];
+  game.inventory.Aldric = [item('LT093',1),item('LT094',1),item('LT070',2),item('LT160',1)];
+  const victory = questRewards.finishMountainHeart(game,'Seal',{id:'forge-relic-test',actor:'Aldric'});
+  assert.equal(victory.error,undefined);
+  assert.equal(legacy.act(victory.game,'Aldric','Craft').error,undefined);
+  await fs.writeFile(file,JSON.stringify({state:{game:victory.game,adventureStarted32723:true}}));
+  host = await startHost(dir,port);
+  const aldric = await connect(port,'Aldric'), lyra = await connect(port,'Lyra');
+  players.push(aldric,lyra);
+  const before = await aldric.state(), readOnly = structuredClone(before.data.game);
+  delete readOnly.campaign.questStatus.Q011;
+  assert.match(legacy.craftState(readOnly,'Aldric',recipeId,null,'L089').error,/Complete all Main Quests/);
+  const command = {id:'craft-cr200-relic',op:'CRAFT_RECIPE',type:'CraftRecipe',token:legacy.token(before.data.game),recipeId,craftSite:'L089'};
+  assert.match((await lyra.command({...command,hero:'Aldric'})).data.reason,/own connected Hero/);
+  await fs.mkdir(file+'.tmp');
+  const refused = await aldric.command(command);
+  assert.equal(refused.type,'DOWNTIME_COMMAND_REJECTED');
+  assert.match(refused.data.reason,/could not be saved/);
+  assert.deepEqual((await aldric.state()).data.game,before.data.game);
+  await fs.rmdir(file+'.tmp');
+
+  const accepted = await aldric.command(command), recipe = legacy.recipe(recipeId);
+  assert.equal(accepted.type,'DOWNTIME_COMMAND_ACK',accepted.data.reason);
+  assert.equal(accepted.data.result.resultName,recipe.result);
+  assert.equal(accepted.data.result.goldSpent,0);
+  assert.deepEqual(accepted.data.result.materials,recipe.materials);
+  const receipt = accepted.data.downtime.craftedSpecials[0];
+  assert.deepEqual(receipt,{recipeId,resultId:'Campaign',name:recipe.result,owner:'Aldric',at:receipt.at});
+  assert.ok(Number.isFinite(Date.parse(receipt.at)));
+  const peer = await lyra.wait(0,packet=>packet.type==='STATE'&&packet.revision===accepted.revision);
+  for(const player of players)player.socket.terminate();
+  await stopHost(host);
+  host = await startHost(dir,port);
+  const rejoined = await connect(port,'Aldric',aldric.token);
+  players.push(rejoined);
+  const replay = await rejoined.command(command);
+  assert.equal(replay.data.duplicate,true);
+  assert.deepEqual(replay.data.result,accepted.data.result);
+  const repeated = await rejoined.command({...command,id:'craft-cr200-relic-again'});
+  assert.equal(repeated.type,'DOWNTIME_COMMAND_REJECTED',repeated.data.reason);
+  const restored = await rejoined.state(), saved = JSON.parse(await fs.readFile(file,'utf8')).state;
+  for (const state of [peer.data.game,restored.data.game,saved.game]) {
+   assert.equal(state.gold,before.data.game.gold);
+   assert.equal(state.actions,before.data.game.actions);
+   assert.deepEqual(state.partyQuestItems,before.data.game.partyQuestItems.filter(id=>id!=='LT135'));
+   assert.deepEqual(state.inventory.Aldric,[item('LT070',1),item('LT160',1)]);
+   assert.deepEqual(state.lootDeck,before.data.game.lootDeck);
+   assert.deepEqual(state.lootDiscard,[...before.data.game.lootDiscard,'LT093','LT094','LT070']);
+   assert.deepEqual(state.campaign.q012Trophies1061,before.data.game.campaign.q012Trophies1061);
+   assert.deepEqual(state.craftedSpecials,[receipt]);
+  }
+ } finally {
+  for(const player of players)player.socket.terminate();
+  await stopHost(host);
+  await fs.rm(dir,{recursive:true,force:true});
+ }
+});
+
+test('Q005 room pays the Signet once after the real War Chief and final crate are resolved', {timeout: 20000}, async () => {
+ const supply=require('../public/q005-supply-rules-1061.js');
+ const world=require('../public/enemy-world-v1074.js');
+ const dir=await fs.mkdtemp(path.join(os.tmpdir(),'asc-q005-signet-room-'));
+ const players=[];
+ let host;
+ try{
+  const port=await reservePort(), game=fixture(), file=path.join(dir,`${room}.json`);
+  game.campaign={currentQuest:'Q005',activeEvent:'WE002',instanceId32537:'q005-signet-room',day:3,
+   downtime:false,history:[],questStatus:{Q005:'Available'}};
+  game.tiles={'0,0':{id:'L019',name:'Goblin War Camp',revealed:true,enemies:[]}};
+  game.lyra.x=0;game.actions=3;
+  game.inventory.Aldric=[item('LT016',1)];game.lootDeck=['LT070','LT093','LT098'];
+  const makeEnemy=id=>({enemyId:id,name:world.C.get(id).name,hp:world.C.get(id).hp});
+  assert.equal(supply.revealQ005Camp(game,'0,0',{makeEnemy}).changed,true);
+  for(let i=0;i<3;i++)assert.equal(supply.resolveQ005Crates(game,'Aldric',{tileKey:'0,0'},{makeEnemy}).error,undefined);
+  const chief=game.tiles['0,0'].enemies.find(enemy=>enemy.enemyId==='E010');
+  assert.equal(chief.q005WarChief1061,true);chief.hp=1;
+  game.actions=3;game.round=2;
+  game.roomAuthority3300={version:'3.36.21',round:2,phase:'Hero Phase',turnHero:'Aldric',
+   started:{Aldric:true,Lyra:false},actions:{Aldric:3,Lyra:0},startSeqByHero:{Aldric:1,Lyra:0},
+   passed:{Aldric:false,Lyra:false},activationSeq:1,seq:4};
+  await fs.writeFile(file,JSON.stringify({state:{game,adventureStarted32723:true}}));
+  host=await startHost(dir,port);
+  const aldric=await connect(port,'Aldric'), lyra=await connect(port,'Lyra');players.push(aldric,lyra);
+  const rpc=(player,command)=>player.wait(player.send('MECHANICS_COMMAND',command),packet=>
+   packet.data?.id===command.id&&['MECHANICS_COMMAND_ACK','MECHANICS_COMMAND_REJECTED'].includes(packet.type));
+  const before=await aldric.state();
+  const questEpoch33626=before.data.game.questTransitionAuthority33626.epoch;
+  const target=before.data.game.tiles['0,0'].enemies.find(enemy=>enemy.enemyId==='E010');
+  const attack={id:'finish-chief-with-a-fire-flask',op:'DAMAGE_CONSUMABLE_1089',round:2,hero:'Aldric',questEpoch33626,
+   itemKey:'loot:LT016',enemyId:target.roomEnemyId3301};
+  const hit=await rpc(aldric,attack);
+  assert.equal(hit.type,'MECHANICS_COMMAND_ACK',hit.data.reason);
+  const afterHit=(await lyra.state()).data.game;
+  assert.equal(afterHit.q005WarChiefDefeat1061.uid,target.roomEnemyId3301);
+  assert.equal(afterHit.campaign.genericQuest.counters.crates,1);
+  assert.equal(afterHit.campaign.q005WarChiefSignet1061,undefined);
+  assert.deepEqual(afterHit.lootDeck,before.data.game.lootDeck);
+  const crate={id:'destroy-final-signet-crate',op:'Q005_SUPPLY_CRATE_1061',round:2,hero:'Aldric',questEpoch33626,tileKey:'0,0',useCharge:false};
+  const paid=await rpc(aldric,crate);
+  assert.equal(paid.type,'MECHANICS_COMMAND_ACK',paid.data.reason);
+  const victory=(await lyra.state()).data.game;
+  assert.equal(victory.campaign.questStatus.Q005,'Completed');
+  const signet={quest:'Q005',event:'WE002',instance:'q005-signet-room',day:3,status:'awarded',hero:'Aldric'};
+  const check=state=>{
+   assert.deepEqual(state.campaign.q005WarChiefSignet1061,signet);
+   assert.deepEqual(Object.values(state.campaign.questRewardReceipts33622).find(row=>row.quest==='Q005').q005WarChiefSignet1061,signet);
+   assert.deepEqual(state.inventory.Aldric.filter(row=>row.id==='LT093'),[item('LT093',1)]);
+   assert.deepEqual(state.inventory.Lyra,before.data.game.inventory.Lyra);
+   assert.deepEqual(state.lootDeck,['LT070','LT098']);
+  };
+  check(victory);
+  for(const player of players)player.socket.terminate();
+  await stopHost(host);host=await startHost(dir,port);
+  const rejoined=await connect(port,'Aldric',aldric.token);players.push(rejoined);
+  const duplicate=await rpc(rejoined,crate);
+  assert.equal(duplicate.data.duplicate,true);
+  check((await rejoined.state()).data.game);
+  check(JSON.parse(await fs.readFile(file,'utf8')).state.game);
+ }finally{
+  for(const player of players)player.socket.terminate();
+  await stopHost(host);
+  await fs.rm(dir,{recursive:true,force:true});
+ }
+});
+
 test('Q010 Mine Collapse Charge spends one Action and one crafted copy in its authorized room', {timeout: 20000}, async () => {
  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'asc-q010-mine-charge-room-'));
  const players = [];

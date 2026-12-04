@@ -6,6 +6,7 @@ const craftedArtifacts=[
  {recipeId:'CR187',resultId:'Campaign',name:'Restored Chieftain Crown',owner:'Garruk',at:'2026-12-04T12:00:00.000Z'},
  {recipeId:'CR190',resultId:'Campaign',name:'Mounted Ascendant Keystone',owner:'Rowan',at:'2026-12-04T12:01:00.000Z'},
 ];
+const craftedRelic={recipeId:'CR200',resultId:'Campaign',name:'Goblin Uprising Commemorative Relic',owner:'Garruk',at:'2026-12-04T12:00:00.000Z'};
 function game(){return {hp:14,actions:3,hero:{x:0,y:0},heroDeck:[],heroHand:[],heroDiscard:[],partyHeroes:['Rowan','Garruk'],activeHero:'Rowan',round:1,phase:'Hero Phase',gold:75,reputation:3,xp:{Rowan:250,Garruk:175},levels:{Rowan:3,Garruk:2},inventory:{Rowan:[],Garruk:[]},equipped:{Rowan:{Weapon:'EQ001',Armor:null,Accessory:[]},Garruk:{Weapon:'EQ130',Armor:'EQ137',Accessory:['EQ140']}},partyQuestItems:[],lootDeck:[],lootDiscard:[],equipmentDecks:{Common:[]},heroKills3259:{Rowan:9,Garruk:8},heroRuntimeStates:{Rowan:{hp:0,maxHp:9,actions:0,x:1,y:0,conditions:[],deck:[],hand:[],discard:[]},Garruk:{hp:4,maxHp:12,actions:0,x:0,y:0,conditions:[],deck:[],hand:[],discard:[]}},tiles:{'0,0':{id:'L000',name:'Stonebrook',enemies:[]},'1,0':{id:'L017',name:'Old board',enemies:[{name:'Old Enemy',type:'Raider',hp:5,attack:1,armor:0}]}},pool:[{id:'L001'}],encDeck:[],encDiscard:[],searchDeck:[],campaign:{currentQuest:'Q001',activeEvent:'WE001',day:2,instanceId32537:'ISOLATED-CAMPAIGN',downtime:true,questStatus:{Q001:'Completed',Q002:'Available'},history:[{quest:'Q001',outcome:'Completed'}],lastQuestOutcome:{quest:'Q001',outcome:'Completed'},heroFates:{Rowan:{status:'Lost'},Garruk:{status:'Active'}},q001:{resolved:true,captainDefeated:true}}}}
 async function port(){return new Promise((resolve,reject)=>{const s=net.createServer();s.on('error',reject);s.listen(0,'127.0.0.1',()=>{const p=s.address().port;s.close(()=>resolve(p))})})}
 async function start(dir,p){const proc=spawn(process.execPath,['server.js'],{cwd:path.resolve(__dirname,'..'),env:{...process.env,PORT:String(p),ASCENDANCE_DATA_DIR:dir},stdio:['ignore','pipe','pipe']});let log='';for(const stream of[proc.stdout,proc.stderr])stream.on('data',d=>{log=(log+d).slice(-5000)});for(let n=0;n<100;n++){try{if((await fetch(`http://127.0.0.1:${p}/health`)).ok)return proc}catch(_){}if(proc.exitCode!==null)throw Error(log);await new Promise(r=>setTimeout(r,50))}proc.kill();throw Error('Isolated server startup deadline')}
@@ -47,7 +48,7 @@ test('actual server commits/rebases/persists next Quest atomically and refuses f
 
 test('older active room saves retain only their canonical crafted Campaign records on compatibility patches',{timeout:20000},async()=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-crafted-campaign-')),p=await port(),clients=[];let proc;
- const cases=[['LEGACY-CRAFTED',craftedArtifacts],['LEGACY-UNCRAFTED',undefined]];
+ const cases=[['LEGACY-CRAFTED',craftedArtifacts],['LEGACY-RELIC',[craftedRelic,craftedArtifacts[1]]],['LEGACY-UNCRAFTED',undefined]];
  try{
   for(const [room,records] of cases){
    const g=game();g.campaign.downtime=false;
@@ -60,7 +61,7 @@ test('older active room saves retain only their canonical crafted Campaign recor
    const initial=await socket.wait(socket.send('JOIN',{}),m=>m.type==='ROOM_STATE');
    assert.deepEqual(initial.data.game.craftedSpecials,records);
    const forged=clone(initial.data);
-   forged.game.craftedSpecials=[{...craftedArtifacts[0],owner:'Garruk',name:'Forged result'}];
+   forged.game.craftedSpecials=[{...craftedArtifacts[0],owner:'Garruk',name:'Forged result'},{...craftedRelic,owner:'Rowan'}];
    const reply=await socket.wait(socket.send('GAME_PATCH_3322',{baseRevision:initial.revision,state:forged}),m=>m.type==='STATE'||m.type==='GAME_PATCH_REJECTED_3322');
    assert.equal(reply.type,'STATE',reply.data.reason);
    assert.deepEqual(reply.data.game.craftedSpecials,records);
