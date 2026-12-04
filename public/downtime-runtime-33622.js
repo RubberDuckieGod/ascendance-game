@@ -540,6 +540,8 @@ function renderPending(){
 function install(){
  if(installed)return;
  if(!R()||typeof window.chooseDowntimeActivity3252!=='function'||typeof window.mpHandleMessage!=='function')return;
+ const bronzeCaltrops=R().recipe('CR201');
+ if(bronzeCaltrops&&typeof CRAFTING_RECIPES!=='undefined'&&!CRAFTING_RECIPES.some(recipe=>recipe.id===bronzeCaltrops.id))CRAFTING_RECIPES.push(bronzeCaltrops);
  installed=true;window.chooseDowntimeActivity3252=choose;
  receiveBefore=window.mpHandleMessage;
  window.mpHandleMessage=function(message){
@@ -592,10 +594,12 @@ function install(){
  const renderBefore=window.renderDowntimeActivities3252;
  window.renderDowntimeActivities3252=function(){const out=renderBefore.apply(this,arguments);renderPending();return out};
  const craftBefore=window.craftRecipe;
- if(typeof craftBefore==='function')window.craftRecipe=function(recipeId){return G()?.campaign?.downtime===true?craft(recipeId):craftBefore.apply(this,arguments)};
+ if(typeof craftBefore==='function')window.craftRecipe=function(recipeId){
+  return recipeId==='CR201'||G()?.campaign?.downtime===true?craft(recipeId):craftBefore.apply(this,arguments);
+ };
  const recipeBefore=window.recipeState;
  if(typeof recipeBefore==='function')window.recipeState=function(recipe,hero){
-  if(G()?.campaign?.downtime!==true||!R()?.craftState)return recipeBefore.apply(this,arguments);
+  if((recipe.id!=='CR201'&&G()?.campaign?.downtime!==true)||!R()?.craftState)return recipeBefore.apply(this,arguments);
   const state=R().craftState(G(),hero,recipe.id),pending=[...requests.values()].some(entry=>entry.hero===hero);
   const error=state.error||(pending?'Wait for your current Downtime activity to finish.':remoteMode()&&!connected()?'Reconnect to the party before crafting.':typeof mpCanControl==='function'&&!mpCanControl(hero)?'Craft with your own Hero.':null);
   return {ok:!error,reasons:error?[error]:[],researchDiscount3252:state.researchDiscount||0,downtimeCraft33622:state};

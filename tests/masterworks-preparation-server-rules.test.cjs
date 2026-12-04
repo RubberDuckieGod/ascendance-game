@@ -87,6 +87,75 @@ test('LT031 room Forge craft rolls back a failed save and accepts one retried re
  }
 });
 
+test('CR201 room Forge craft spends Copper and Tin once and rolls back a failed save', {timeout: 20000}, async () => {
+ const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'asc-bronze-caltrops-room-'));
+ const players = [];
+ let host;
+ try {
+  const port = await reservePort(), game = fixture(), file = path.join(dir, `${room}.json`);
+  delete game.campaign.masterworksDowntime1061;
+  delete game.campaign.masterworksDowntimeAuthority1061;
+  game.inventory = {
+   Aldric: [item('LT032', 2), item('LT033', 2), item('LT031', 1), item('LT021', 1)],
+   Lyra: [item('LT032', 1), item('LT033', 1)],
+  };
+  game.lootDeck = ['LT021', 'LT042'];
+  game.lootDiscard = ['LT015'];
+  assert.equal(legacy.act(game, 'Aldric', 'Craft').error, undefined);
+  assert.equal(legacy.act(game, 'Lyra', 'Craft').error, undefined);
+  await fs.writeFile(file, JSON.stringify({state: {game, adventureStarted32723: true}}));
+  host = await startHost(dir, port);
+  const aldric = await connect(port, 'Aldric'), lyra = await connect(port, 'Lyra');
+  players.push(aldric, lyra);
+  const initial = await lyra.state();
+  const command = {id: 'craft-bronze-caltrops', op: 'CRAFT_RECIPE', type: 'CraftRecipe', token: legacy.token(initial.data.game), recipeId: 'CR201'};
+
+  const offSite = await lyra.command({...command, id: 'bronze-offsite'});
+  assert.equal(offSite.type, 'DOWNTIME_COMMAND_REJECTED');
+  assert.match(offSite.data.reason, /Requires Forge/);
+  assert.match((await lyra.command({...command, hero: 'Aldric'})).data.reason, /own connected Hero/);
+
+  await fs.mkdir(file + '.tmp');
+  const refused = await aldric.command(command);
+  assert.equal(refused.type, 'DOWNTIME_COMMAND_REJECTED');
+  assert.match(refused.data.reason, /could not be saved/);
+  const rolledBack = await lyra.state();
+  assert.equal(rolledBack.revision, initial.revision);
+  for (const field of ['inventory', 'gold', 'lootDeck', 'lootDiscard', 'downtimeAuthority33622']) {
+   assert.deepEqual(rolledBack.data.game[field], initial.data.game[field], field);
+  }
+  await fs.rmdir(file + '.tmp');
+
+  const accepted = await aldric.command(command);
+  assert.equal(accepted.type, 'DOWNTIME_COMMAND_ACK', accepted.data.reason);
+  assert.equal(accepted.data.result.recipeId, 'CR201');
+  assert.equal(accepted.data.result.goldSpent, 5);
+  assert.deepEqual(accepted.data.result.materials.map(({id, qty}) => ({id, qty})), [{id: 'LT032', qty: 1}, {id: 'LT033', qty: 1}]);
+  assert.equal((await aldric.command(command)).data.duplicate, true);
+
+  for (const player of players) player.socket.terminate();
+  await stopHost(host);
+  host = await startHost(dir, port);
+  const rejoined = await connect(port, 'Aldric', aldric.token);
+  players.push(rejoined);
+  assert.equal((await rejoined.command(command)).data.duplicate, true);
+  const restored = await rejoined.state(), saved = JSON.parse(await fs.readFile(file, 'utf8')).state;
+  for (const state of [restored.data, saved]) {
+   assert.equal(state.game.gold, initial.data.game.gold - 5);
+   assert.equal(state.game.actions, initial.data.game.actions);
+   assert.deepEqual(state.game.lootDeck, initial.data.game.lootDeck);
+   assert.deepEqual(state.game.lootDiscard, ['LT015', 'LT032', 'LT033']);
+   assert.deepEqual(state.game.inventory.Aldric, [item('LT032', 1), item('LT033', 1), item('LT031', 1), item('LT021', 2)]);
+   assert.deepEqual(state.game.inventory.Lyra, initial.data.game.inventory.Lyra);
+   assert.equal(state.game.downtimeAuthority33622.commands[command.id].result.recipeId, 'CR201');
+  }
+ } finally {
+  for (const player of players) player.socket.terminate();
+  await stopHost(host);
+  await fs.rm(dir, {recursive: true, force: true});
+ }
+});
+
 async function reservePort() {
  const listener = net.createServer();
  listener.listen(0, '127.0.0.1');
