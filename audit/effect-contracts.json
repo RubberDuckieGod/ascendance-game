@@ -1516,6 +1516,42 @@
           "native": [
             "LT032 Merchant Strongbox Repair spends the earned party key and grants one matching Loot"
           ]
+        },
+        {
+          "text": "Bronze Caltrops adds a seventh Copper Ore recipe. CR201 uses one Copper Ore and one Tin Ore at a Forge during Downtime for the same existing Caltrops. The Copper and Iron Ore recipe remains available.",
+          "browser": [
+            "bronze-caltrops-1061.spec.cjs :: LT033 Bronze Caltrops and the original recipe make the same item at the Forge in solo Downtime",
+            "bronze-caltrops-1061.spec.cjs :: LT033 room Bronze Caltrops commits Copper and Tin once and keeps the result across rejoin"
+          ],
+          "native": [
+            "CR201 room Forge craft spends Copper and Tin once and rolls back a failed save"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "LT033",
+      "sheet": "Loot Deck",
+      "rules": "Combine with Copper Ore in bronze recipes or use for light metal fittings.",
+      "clauses": [
+        {
+          "text": "Tin Ore is a Blacksmithing input for Bronze Caltrops. The Tier I recipe uses one Tin Ore and one Copper Ore at a working Forge, costs 5 Gold before discounts, and produces one existing Caltrops item. Crafting in ordinary Downtime spends no Hero Actions.",
+          "browser": [
+            "bronze-caltrops-1061.spec.cjs :: LT033 Bronze Caltrops and the original recipe make the same item at the Forge in solo Downtime",
+            "bronze-caltrops-1061.spec.cjs :: LT033 Bronze Caltrops stays blocked when Stonebrook’s Forge is unavailable"
+          ],
+          "native": [
+            "CR201 room Forge craft spends Copper and Tin once and rolls back a failed save"
+          ]
+        },
+        {
+          "text": "A successful room craft discards the exact ores and grants one Caltrops together. A failed save leaves the ores and Gold available. Rejoining or replaying the request preserves a single result.",
+          "browser": [
+            "bronze-caltrops-1061.spec.cjs :: LT033 room Bronze Caltrops commits Copper and Tin once and keeps the result across rejoin"
+          ],
+          "native": [
+            "CR201 room Forge craft spends Copper and Tin once and rolls back a failed save"
+          ]
         }
       ]
     }
