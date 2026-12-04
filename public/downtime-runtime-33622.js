@@ -557,7 +557,7 @@ function install(){
  if(installed)return;
  if(!R()||typeof window.chooseDowntimeActivity3252!=='function'||typeof window.mpHandleMessage!=='function')return;
  if(typeof CRAFTING_RECIPES!=='undefined'&&Array.isArray(CRAFTING_RECIPES)){
-  for(const id of ['CR092','CR101','CR114','CR116','CR119','CR123','CR124','CR187','CR190','CR201']){
+  for(const id of ['CR025','CR092','CR101','CR114','CR116','CR119','CR123','CR124','CR187','CR190','CR201']){
    const recipe=R().recipe(id);
    if(!recipe)continue;
    const at=CRAFTING_RECIPES.findIndex(row=>row.id===id);

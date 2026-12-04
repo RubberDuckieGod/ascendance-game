@@ -10,6 +10,7 @@
  const authoredId = /^(?:LT|EQ|XR|CR)\d+$/i;
  const fragmentCost = "Spends the only Chieftain's Crown Fragment in the campaign.";
  const recipeNotes = {
+  CR025: ['Transfers the available Blessed Morningstar from the Rare Equipment Deck.'],
   CR148: ['Transfers the single available Silver Ingot from the Loot Deck.'],
   CR149: ['Transfers the single available Gold Ingot from the Loot Deck.'],
   CR151: ['Transfers the single available Blessed Silver from the Loot Deck. Salvage draws from the same supply.'],
