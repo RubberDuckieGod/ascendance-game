@@ -107,6 +107,13 @@ test('Q012 room awards one Ancient Banner after four paid Banners and an actual 
  assert.equal(paid.campaign.ancientBanner1061.source,'Q012-victory');
  assert.equal((await patch(aldric,claim)).type,'STATE');
  assert.deepEqual((await lyra.canonical()).data.game.partyQuestItems,['LT134']);
+ for(const socket of [lyra,aldric])socket.ws.terminate();
+ const stopped=once(processHandle,'exit');processHandle.kill('SIGTERM');await stopped;
+ await startServer();
+ const resumed=await connect(name,'Lyra');
+ const joined=await resumed.wait(resumed.send('JOIN',{}),m=>m.type==='ROOM_STATE');
+ assert.deepEqual(joined.data.game.partyQuestItems,['LT134']);
+ assert.deepEqual(joined.data.game.campaign.questRewardReceipts33622[receipt.key],receipt);
 });
 
 function q030Setup(prior=0,core=false){return (g,en)=>{g.campaign.currentQuest='Q030';g.campaign.activeEvent='WE010';g.campaign.c34Quest={id:'Q030',resolved:false,counters:{},flags:{},objectives:Object.fromEntries([0,1,2].map(i=>['L109#'+i,{loc:'L109',hp:i<prior?0:1,max:2}]))};g.tiles['0,0'].id='L109';g.partyQuestItems=core?['LT168']:[];W.state(g).q030={destroyed:Array.from({length:prior},(_,i)=>'L109#'+i),swings:Object.fromEntries(Array.from({length:prior},(_,i)=>[i+1,{status:'resolved'}])),coreUsed:false,historyOrigin:'explicit-fixture-history'};en.hp=15}}
