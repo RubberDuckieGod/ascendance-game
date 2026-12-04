@@ -9620,7 +9620,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
    status:(pending=false,reason='stability-33621')=>sendCmd3300('STATUS',{pending:!!pending,reason}),
    adjust:(delta,opts={})=>sendCmd3300('ADJUST_ACTIONS',{delta:Number(delta),reason:opts.reason||'stability-33621',reaction:opts.reaction===true,transaction:'33621'})
  };
- window.ascRoomPhaseWorker33625={executing:()=>!!resolve3300?.executing,pending:()=>!!resolve3300};
+ window.ascRoomPhaseWorker33625={executing:()=>!!resolve3300?.executing,pending:()=>!!resolve3300,id:()=>resolve3300?.phaseTxnId};
  window.ascendance3300=()=>({build:V,authority:'room-command-sequential-turns',room:mpRoom,role:mpRole,revision:Number(mpRoomRevision||0),turn:roomTurn3300?JSON.parse(JSON.stringify(roomTurn3300)):null,resolving:resolve3300?{round:resolve3300.round,token:String(resolve3300.token).slice(0,8)}:null,local:{round:g?.round,phase:g?.phase,actions:typeof partyHeroes==='function'?Object.fromEntries(partyHeroes().map(h=>[h,localActions3300(h)])):{}},pendingForMe:pendingForMe3300()});
  window.ASCENDANCE_BUILD=V;
  function boot3300(){window.ASCENDANCE_BUILD=V;const e=document.querySelector('.frontVersion32714');if(e)e.textContent='v'+V}
