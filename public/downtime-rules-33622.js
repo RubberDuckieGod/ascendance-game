@@ -30,9 +30,12 @@
   CR116:['EQ040','Venomfang'],CR119:['EQ047','Elven Longbow'],
   CR123:['EQ054','Heavy Crossbow'],CR124:['EQ054','Heavy Crossbow'],
  };
+ const requiresGoblinKingVictory=id=>id==='CR187'||id==='CR190';
+ const goblinKingUnlock='Complete Q012 by defeating E032 The Goblin King.';
  for(const recipe of CRAFT_RECIPES){
   const input=upgradeEquipmentInputs[recipe.id];
   if(input)recipe.materials.unshift({id:input[0],name:input[1],qty:1});
+  if(requiresGoblinKingVictory(recipe.id))recipe.unlock=goblinKingUnlock;
  }
  const mechanics=typeof module==='object'&&module.exports?require('./mechanics-rules-33621.js'):root.ascMechanicsRules33621;
  const isStockRefinement=id=>id==='CR148'||id==='CR149';
@@ -41,6 +44,8 @@
  const capability=()=>typeof module==='object'&&module.exports?require('./masterworks-downtime-capability-1061.js'):root.ascMasterworksDowntimeCapability1061;
  const firstVisitRules=()=>typeof module==='object'&&module.exports?require('./first-visit-rules-v1061.js'):root.ascFirstVisit1061;
  const locationQuestRules=()=>typeof module==='object'&&module.exports?require('./location-quest-rules-33627.js'):root.ascLocationQuestRules33627;
+ const questRewards=()=>typeof module==='object'&&module.exports?require('./quest-rewards-rules-33622.js'):root.ascQuestRewardRules33622;
+ const sourcedLoot=new Set(['LT094','LT098','LT160']);
  const clone=value=>value==null?value:JSON.parse(JSON.stringify(value));
  function token(g){
   const c=g?.campaign||{},o=c.lastQuestOutcome||{};
@@ -57,8 +62,8 @@
  }
  function gatherPool(g,profession){
   const rank=Object.keys(TIER_AT),max=rank.indexOf(tier(g,profession));
-  // Gold Ingot is one physical Loot copy. Legacy Gather creates materials from the recipe pool.
-  return (GATHER_MATERIALS[profession]||[]).filter(([tierRank,id])=>tierRank<=max&&id!=='LT098').map(([,id])=>id);
+  // The named Q012 trophies and refined Gold have their own finite Loot sources.
+  return (GATHER_MATERIALS[profession]||[]).filter(([tierRank,id])=>tierRank<=max&&!sourcedLoot.has(id)).map(([,id])=>id);
  }
  function validate(g,hero,type,profession=''){
   if(!g?.campaign||g.campaign.downtime!==true)return 'Downtime Activities are only available between Quest attempts.';
@@ -113,6 +118,7 @@
  function unlockError(g,row){
   const u=String(row.unlock||'None').trim(),c=g.campaign;
   if(!u||u==='None'||/^Crafting Tier (II|III|IV|V)$/i.test(u))return null;
+  if(requiresGoblinKingVictory(row.id))return questRewards()?.goblinTrophyVictory?.(g)?null:u;
   if(row.id==='CR166')return c.goblinSignalMethods1061===true?null:'Discover Goblin signal methods by resolving the Travel Encounter from Goblin Signal Flags.';
   if(row.id==='CR173')return locationQuestRules().repairQ002StrongboxError(g);
   const chargeSite={CR168:'L019',CR169:'L031'}[row.id];
@@ -223,7 +229,11 @@
   if(!mechanics?.craftPlan)return {error:'Crafting material rules are unavailable.'};
   const inventory=g.inventory?.[hero]||[],hasCrystal=inventory.some(item=>item.id==='LT159'&&item.qty>0)||(g.partyQuestItems||[]).includes('LT159');
   const required=repairingStrongbox?{...row,materials:row.materials.filter(material=>material.id!=='LT119')}:row;
-  const plan=mechanics.craftPlan(required,inventory,material=>isMonumentBanner(id,material)?null:LOOT_META[material],!repairingStrongbox&&hasCrystal);
+  const plan=mechanics.craftPlan(required,inventory,material=>{
+   // These two trophy recipes require the physical Crown Fragment from the boss reward.
+   const crownFragment=material==='LT094'&&(id==='CR187'||id==='CR200');
+   return crownFragment||isMonumentBanner(id,material)?null:LOOT_META[material];
+  },!repairingStrongbox&&hasCrystal);
   for(const material of plan.materials){
    const count=ingredientQuantity(g,hero,material.id,id);
    if(count<material.qty)return {error:`Missing ${material.name}: ${count}/${material.qty}.`};
