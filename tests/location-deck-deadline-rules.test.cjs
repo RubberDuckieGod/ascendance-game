@@ -84,3 +84,82 @@ test('legacy Q002 repairs reserve drawn and skipped Locations, and solo legal ch
  }
  assert.ok(html.includes('Object.values(g.tiles||{}).some(placed=>placed?.id===t.id)'));
 });
+
+function oldQ063() {
+ return {
+  phase: 'Hero Phase', round: 3, actions: 2, hero: {x: 0, y: 0}, gold: 90,
+  tiles: {'0,0': {id: 'L214', visited: true, enemies: []}},
+  pool: [t('L210'), t('L211'), t('L215'), t('L216')],
+  campaign: {
+   currentQuest: 'Q063', activeEvent: 'WE021', day: 3, questStatus: {Q063: 'Available'},
+   c56Quest: {id: 'Q063', resolved: false, flags: {revealed: {}}, objectives: {'L215#0': {hp: 1, max: 2}}},
+  },
+ };
+}
+
+test('Q063 saves recover the exact authored Road once, behind the existing pool order', () => {
+ const content = fs.readFileSync('public/campaign56-3350.js', 'utf8');
+ const readCatalog = name => {
+  const prefix = `const ${name}=`;
+  return JSON.parse(content.split('\n').find(line => line.startsWith(prefix)).slice(prefix.length, -1));
+ };
+ const printed = readCatalog('C56_QUESTS').Q063;
+ const road = readCatalog('C56_LOCATIONS').find(location => location.id === 'L208');
+ const mirror = readCatalog('C56_WORKBOOK_ROWS').Quests.find(row => row['Card ID'] === 'Q063');
+ assert.deepEqual(printed.pool, ['L208', 'L210', 'L211', 'L214', 'L215', 'L216']);
+ assert.deepEqual(mirror['Shuffle / Include Locations'].split(','), printed.pool);
+ assert.equal(printed.start, 'L214');
+ const g = oldQ063();
+ const before = structuredClone(g);
+ assert.deepEqual(L.repairLocationPool(g), {changed: true, removed: []});
+ assert.deepEqual(g, {...before, pool: [...before.pool, {...road, searchCount: 0, visited: false, enemies: []}]});
+ assert.deepEqual(L.repairLocationPool(g), {changed: false, removed: []});
+});
+
+test('Q063 does not reissue the Road from any draw, discard, revealed board, or other quest', () => {
+ const road = t('L208');
+ for (const [mutate, context = {}] of [
+  [g => {g.pool.push(road);}],
+  [g => {g.tiles['0,-1'] = road;}],
+  [g => {g.explorationDiscard3304 = [road];}],
+  [g => {g.campaign.c56Quest.flags.revealed.L208 = true;}],
+  [g => {g.campaign.currentQuest = 'Q062';}],
+  [g => {g.campaign.downtime = true;}],
+  [g => {g.campaign.questStatus.Q063 = 'Completed';}],
+  [() => {}, {localPending: road}],
+  [() => {}, {skipped: [road]}],
+  [() => {}, {legacyPending: {pLoc: road}}],
+  [() => {}, {legacyPending: {skipLoc: [road]}}],
+  [() => {}, {pendingByHero: {Aldric: {kind: 'explore', tile: road}}}],
+  [() => {}, {pendingByHero: {Aldric: {kind: 'explore', skipped: [road]}}}],
+  [() => {}, {roomClient: true}],
+ ]) {
+  const g = oldQ063();
+  mutate(g);
+  const before = structuredClone(g);
+  assert.deepEqual(L.repairLocationPool(g, context), {changed: false, removed: []});
+  assert.deepEqual(g, before);
+ }
+ const victory = oldQ063();
+ victory.campaign.questStatus.Q063 = 'Completed';
+ victory.campaign.afterQuestExplore32920 = {active: true, quest: 'Q063'};
+ victory.campaign.c56Quest.resolved = true;
+ assert.equal(L.repairLocationPool(victory).changed, true);
+});
+
+test('Q063 requires a revealed, open Scorched Road connection only for Ember Wells', () => {
+ const g = oldQ063();
+ const wells = {id: 'L211', edges: {W: 1}};
+ assert.equal(L.q063LocationAvailable(g, wells), false);
+ assert.match(L.q063RoutePlacementIssue(g, wells, 1, -1, wells.edges), /open connection/);
+ assert.equal(L.q063LocationAvailable(g, t('L215')), true);
+ assert.equal(L.q063RoutePlacementIssue(g, t('L215'), 1, 0, {W: 1}), '');
+ g.tiles['0,-1'] = {id: 'L208', revealed: false, edges: {E: 1}};
+ assert.equal(L.q063LocationAvailable(g, wells), false);
+ g.tiles['0,-1'].revealed = true;
+ assert.equal(L.q063LocationAvailable(g, wells), true);
+ assert.match(L.q063RoutePlacementIssue(g, wells, 1, 0, wells.edges), /open connection/);
+ assert.equal(L.q063RoutePlacementIssue(g, wells, 1, -1, wells.edges), '');
+ g.tiles['0,-1'].edges.E = {open: true, blocked: true};
+ assert.match(L.q063RoutePlacementIssue(g, wells, 1, -1, wells.edges), /open connection/);
+});

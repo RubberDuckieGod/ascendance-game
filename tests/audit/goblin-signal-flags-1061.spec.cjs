@@ -1,0 +1,358 @@
+'use strict';
+
+const { test, expect } = require('@playwright/test');
+const fs = require('node:fs');
+const net = require('node:net');
+const os = require('node:os');
+const path = require('node:path');
+const { spawn } = require('node:child_process');
+const { once } = require('node:events');
+
+const room = 'GOBLINSIGNAL1061';
+const reward = 'LT002';
+
+const signalTest = test.extend({
+  server: async ({}, use) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'asc-goblin-signal-'));
+    const listener = net.createServer().listen(0, '127.0.0.1');
+    await once(listener, 'listening');
+    const { port } = listener.address();
+    await new Promise(resolve => listener.close(resolve));
+
+    const url = `http://127.0.0.1:${port}/`;
+    const child = spawn(process.execPath, ['server.js'], {
+      cwd: path.resolve(__dirname, '../..'),
+      env: { ...process.env, PORT: String(port), ASCENDANCE_DATA_DIR: dir },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    let output = '';
+    for (const stream of [child.stdout, child.stderr]) {
+      stream.on('data', data => { output = (output + data).slice(-15000); });
+    }
+    try {
+      await expect.poll(async () => {
+        if (child.exitCode !== null) throw Error(output);
+        try { return (await fetch(`${url}health`)).ok; } catch { return false; }
+      }, { timeout: 15000 }).toBe(true);
+      await use({ dir, url });
+    } finally {
+      if (child.exitCode === null && child.signalCode === null) {
+        const ended = once(child, 'exit');
+        child.kill('SIGTERM');
+        await ended;
+      }
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  },
+});
+
+async function open(page, url, errors) {
+  page.on('pageerror', error => errors.push(error.message));
+  page.on('dialog', dialog => {
+    if (dialog.type() === 'prompt') return dialog.accept('1');
+    if (dialog.type() === 'alert') errors.push(dialog.message());
+    return dialog.dismiss();
+  });
+  await page.goto(url, { waitUntil: 'domcontentloaded' });
+  await page.waitForFunction(() => window.ascEncounterDeck33624 && window.ascDowntime33622);
+}
+
+async function seed(page, { search = 'SD069', encounter = 'EN030', online = false } = {}) {
+  return page.evaluate(({ search, encounter, online, reward }) => {
+    init('Q003', online ? ['Garruk', 'Rowan'] : ['Garruk']);
+    g.campaign.instanceId32537 = 'goblin-signal-audit';
+    if (!ascMasterworksDowntimeCapability1061.activateFresh(g)) throw Error('Masterworks did not activate.');
+    const tile = structuredClone(LOCS.find(location => location.id === 'L006'));
+    Object.assign(tile, { revealed: true, visited: true, revealResolved: true, enemies: [], searchCount: 0, searchLimit: 2 });
+    g.tiles['0,0'] = tile;
+    g.round = 10;
+    g.phase = 'Hero Phase';
+    g.activeHero = g.turnHero = 'Garruk';
+    Object.assign(runtimeHeroState('Garruk'), { x: 0, y: 0, hp: heroMaxHp('Garruk') - 2, actions: 3 });
+    if (online) runtimeHeroState('Rowan').actions = 0;
+    g.gold = 100;
+    g.encDeck = [structuredClone(ENCS.find(card => card.id === encounter))];
+    g.encDiscard = [];
+    g.searchDeck = [structuredClone(SEARCH.find(card => card.id === search))];
+    g.lootDeck = [reward, reward];
+    g.lootDiscard = [];
+    if (!online) {
+      lobbySetMultiplayerControls('local', 'LOCAL-SIGNAL', 'Garruk');
+      lobbyClose();
+      render();
+    }
+    const save = serializableGameState();
+    save.adventureStarted32723 = save.game.adventureStarted32723 = true;
+    if (online) {
+      save.game.roomAuthority3300 = {
+        version: '3.36.21', round: 10, phase: 'Hero Phase', turnHero: 'Garruk',
+        started: { Garruk: true, Rowan: false }, actions: { Garruk: 3, Rowan: 0 },
+        startSeqByHero: { Garruk: 1, Rowan: 0 }, passed: { Garruk: false, Rowan: false }, activationSeq: 1, seq: 4,
+      };
+      save.explorationAuthority3305 = { version: '3.30.7', seq: 6, pendingByHero: {} };
+    }
+    return save;
+  }, { search, encounter, online, reward });
+}
+
+async function join(page, hero) {
+  await page.evaluate(({ room, hero }) => {
+    window.signalRoomPackets = [];
+    const handle = mpHandleMessage;
+    mpHandleMessage = function (message) {
+      if (message.type === 'ROOM_STATE') signalRoomPackets.push(message);
+      return handle.apply(this, arguments);
+    };
+    lobbySetMultiplayerControls('remote', room, hero);
+    mpFreshNewGame32529 = false;
+    mpConnect();
+  }, { room, hero });
+  await page.waitForFunction(() => mpJoinReady && mpConnected() && document.body.dataset.ascAdventureActive === '1');
+}
+
+async function canonical(page) {
+  const index = await page.evaluate(() => {
+    const length = signalRoomPackets.length;
+    mpSend('REQUEST_STATE', {});
+    return length;
+  });
+  await page.waitForFunction(index => signalRoomPackets.length > index, index);
+  return page.evaluate(index => signalRoomPackets[index].data, index);
+}
+
+function outcome(game, reward) {
+  return {
+    learned: game.campaign.goblinSignalMethods1061 === true,
+    rewardCount: (game.inventory?.Garruk || []).filter(item => item.kind === 'loot' && item.id === reward)
+      .reduce((sum, item) => sum + item.qty, 0),
+    lootDeck: game.lootDeck,
+    encounterDiscard: game.encDiscard.map(card => card.id),
+    searches: game.tiles['0,0'].searchCount,
+  };
+}
+
+function current(page) {
+  return page.evaluate(([inspect, reward]) => (0, eval)(`(${inspect})`)(g, reward), [outcome.toString(), reward]);
+}
+
+async function drawSearch(page, cardId, name) {
+  await expect(page.locator('#search')).toBeEnabled();
+  await page.locator('#search').click();
+  await page.waitForFunction(cardId => pSearch?.card?.id === cardId, cardId);
+  await expect(page.locator('#searchName')).toHaveText(name);
+}
+
+async function encounterPending(page, encounterId = 'EN030', name = 'Quiet Road') {
+  await page.waitForFunction(encounterId => pEnc?.card?.id === encounterId, encounterId);
+  await expect(page.locator('#encName')).toHaveText(name);
+  await expect(page.locator('#resolveEnc')).toBeEnabled();
+}
+
+async function saveFile(page, destination) {
+  const downloading = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Save Game', exact: true }).click();
+  await (await downloading).saveAs(destination);
+  return JSON.parse(fs.readFileSync(destination, 'utf8')).state;
+}
+
+async function loadFileAfterReload(page, file) {
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.waitForFunction(() => window.ascEncounterDeck33624 && window.ascDowntime33622);
+  const choosing = page.waitForEvent('filechooser');
+  await page.evaluate(() => {
+    lobbySetMultiplayerControls('local', 'LOCAL-SIGNAL', 'Garruk');
+    lobbyLoadGame();
+  });
+  await (await choosing).setFiles(file);
+  await expect(page.locator('#gameLobby')).toHaveClass(/\bhidden\b/);
+}
+
+async function checkCrafting(page, learned) {
+  // Move the restored campaign to a completed-quest Downtime with the actual L088 Workbench.
+  await page.evaluate(() => {
+    if (!ascMasterworksDowntimeCapability1061.enabled(g)) throw Error('Restored Masterworks campaign is unavailable.');
+    const site = structuredClone(LOCS.find(tile => tile.id === 'L088'));
+    Object.assign(site, { revealed: true, visited: true, revealResolved: true, enemies: [] });
+    g.tiles = { '0,0': site };
+    const quest = g.campaign.currentQuest;
+    const outcome = { quest, day: 1, outcome: 'Completed' };
+    Object.assign(g.campaign, {
+      day: 2, downtime: true, lastQuestOutcome: outcome, history: [outcome],
+      afterQuestExplore32920: { active: false }, afterQuestExploreDismissed32920: { [quest]: true },
+      serviceAccess: { L088: true }, professionMastery3280: { Artificing: 4 }, factionReputation3342: {},
+    });
+    g.campaign.questStatus[quest] = 'Completed';
+    // The Council Workshop was declined on an earlier visit in this campaign.
+    ascFirstVisit1061.campaignState(g).used.L088 = { hero: 'Garruk', quest, day: 1, declined: true };
+    for (const material of ['LT032', 'LT073', 'LT069']) addInventoryItem('Garruk', material, 'loot', 1);
+    render();
+  });
+  await page.getByRole('button', { name: 'Downtime: Shop / Sell / Trade / Craft / Equipment', exact: true }).click();
+  await page.locator('#invTabDowntime').click();
+  const activity = page.locator('[data-downtime-hero33622="Garruk"]');
+  await activity.getByRole('button', { name: 'Craft', exact: true }).click();
+  await expect(activity).toContainText('Chosen: Craft');
+  await page.locator('#invTabCrafting').click();
+  await page.locator('#craftSearch').fill('CR166');
+  const recipe = page.locator('#craftingList .craftRecipe').filter({ hasText: 'CR166 — Goblin Signal Replica' });
+  await expect(recipe).toContainText('Tool: Workbench');
+  for (const material of ['Copper Ore', 'Goblin Banner Scrap', 'Runic Ink']) {
+    await expect(recipe).toContainText(`${material} x1`);
+  }
+  const button = recipe.getByRole('button', { name: 'Craft', exact: true });
+  if (!learned) {
+    await expect(recipe).toContainText(/Discover Goblin signal methods/i);
+    await expect(button).toBeDisabled();
+    return;
+  }
+  const expectedGold = await page.evaluate(() => g.gold - 25);
+  await expect(button).toBeEnabled();
+  await button.click();
+  await expect.poll(() => page.evaluate(() => ({
+    gold: g.gold, replicas: g.partyQuestItems.filter(id => id === 'CRAFT:CR166:Goblin Signal Replica').length,
+    remainingMaterials: g.inventory.Garruk.filter(item => ['LT032', 'LT073', 'LT069'].includes(item.id)),
+  }))).toEqual({ gold: expectedGold, replicas: 1, remainingMaterials: [] });
+}
+
+signalTest('SD069 solo saves preserve the pending Encounter and its earned crafting unlock', async ({ page, server }) => {
+  const errors = [];
+  await open(page, server.url, errors);
+  await seed(page);
+  const before = await current(page);
+  expect(before).toMatchObject({ learned: false, lootDeck: [reward, reward], encounterDiscard: [], searches: 0 });
+  await drawSearch(page, 'SD069', 'Goblin Signal Flags');
+  expect(await current(page)).toEqual(before);
+  await page.locator('#resolveSearch').click();
+  await encounterPending(page);
+  expect(await page.evaluate(() => pEnc.severity - pEnc.baseRoll - worldEncounterSeverityModifier())).toBe(1);
+
+  const waiting = { ...before, searches: 1 };
+  const pendingFile = path.join(server.dir, 'signal-pending.ascendance.json');
+  const pending = await saveFile(page, pendingFile);
+  expect(pending.pending.pEnc.card.id).toBe('EN030');
+  expect(outcome(pending.game, reward)).toEqual(waiting);
+  await loadFileAfterReload(page, pendingFile);
+  await encounterPending(page);
+  expect(await current(page)).toEqual(waiting);
+
+  await page.locator('#resolveEnc').click();
+  await page.waitForFunction(() => !pEnc);
+  const earned = { ...waiting, learned: true, rewardCount: before.rewardCount + 1, lootDeck: [reward], encounterDiscard: ['EN030'] };
+  await expect.poll(() => current(page)).toEqual(earned);
+  const earnedFile = path.join(server.dir, 'signal-earned.ascendance.json');
+  const save = await saveFile(page, earnedFile);
+  expect(save.pending.pEnc).toBeFalsy();
+  expect(outcome(save.game, reward)).toEqual(earned);
+  await loadFileAfterReload(page, earnedFile);
+  expect(await current(page)).toEqual(earned);
+  await checkCrafting(page, true);
+  expect(errors).toEqual([]);
+});
+
+signalTest('SD057 ordinary Search and the same Travel Encounter leave Goblin Signal Replica undiscovered', async ({ page, server }) => {
+  const errors = [];
+  await open(page, server.url, errors);
+  await seed(page, { search: 'SD057' });
+  const before = await current(page);
+  await drawSearch(page, 'SD057', 'False Cache');
+  await page.locator('#resolveSearch').click();
+  await encounterPending(page);
+  await page.locator('#resolveEnc').click();
+  await page.waitForFunction(() => !pEnc);
+  expect(await current(page)).toEqual({ ...before, learned: false, encounterDiscard: ['EN030'], searches: 1 });
+  await checkCrafting(page, false);
+  expect(errors).toEqual([]);
+});
+
+signalTest('SD069 restored combat awards the crafting unlock and one Loot after the last enemy falls', async ({ page, server }) => {
+  const errors = [];
+  await open(page, server.url, errors);
+  await seed(page, { encounter: 'EN003' });
+  const before = await current(page);
+  await drawSearch(page, 'SD069', 'Goblin Signal Flags');
+  await page.locator('#resolveSearch').click();
+  await encounterPending(page, 'EN003', 'Scout Patrol');
+  await page.locator('#resolveEnc').click();
+  await page.waitForFunction(() => !pEnc && g.tiles['0,0'].enemies.some(enemy => enemy.hp > 0));
+  const waiting = { ...before, learned: false, encounterDiscard: ['EN003'], searches: 1 };
+  expect(await current(page)).toEqual(waiting);
+
+  const file = path.join(server.dir, 'signal-combat.ascendance.json');
+  expect(outcome((await saveFile(page, file)).game, reward)).toEqual(waiting);
+  await loadFileAfterReload(page, file);
+  expect(await current(page)).toEqual(waiting);
+  const livingEnemies = () => page.evaluate(() => g.tiles['0,0'].enemies.filter(enemy => enemy.hp > 0).length);
+  const count = await livingEnemies();
+  expect(count).toBeGreaterThan(0);
+  // Give the player enough Actions and leave each real spawned enemy ready for a finishing attack.
+  await page.evaluate(count => {
+    runtimeHeroState('Garruk').actions = count;
+    for (const enemy of g.tiles['0,0'].enemies) enemy.hp = 1;
+    render();
+  }, count);
+  for (let remaining = count; remaining > 0; remaining--) {
+    const attack = page.locator('#attack');
+    await expect(attack).toBeEnabled();
+    await attack.click();
+    await expect.poll(livingEnemies).toBe(remaining - 1);
+    if (remaining > 1) expect(await current(page)).toEqual(waiting);
+  }
+  const earned = { ...waiting, learned: true, rewardCount: before.rewardCount + 1, lootDeck: [reward] };
+  await expect.poll(() => current(page)).toEqual(earned);
+  await page.evaluate(() => {
+    encounterCompletion320();
+    encounterCompletion320();
+  });
+  expect(await current(page)).toEqual(earned);
+  expect(errors).toEqual([]);
+});
+
+signalTest('SD069 room Encounter survives actor rejoin and shares one earned reward with both clients', async ({ browser, server }) => {
+  const errors = [];
+  const actorContext = await browser.newContext();
+  const peerContext = await browser.newContext();
+  try {
+    let actor = await actorContext.newPage();
+    const peer = await peerContext.newPage();
+    await Promise.all([open(actor, server.url, errors), open(peer, server.url, errors)]);
+    const initial = await seed(actor, { online: true });
+    fs.writeFileSync(path.join(server.dir, `${room}.json`), JSON.stringify({ room, state: initial }));
+    await join(actor, 'Garruk');
+    await join(peer, 'Rowan');
+    await actor.waitForFunction(() => ascRoomTurn33618.state()?.turnHero === 'Garruk');
+    const before = outcome((await canonical(peer)).game, reward);
+    await drawSearch(actor, 'SD069', 'Goblin Signal Flags');
+    await actor.locator('#resolveSearch').click();
+    await encounterPending(actor);
+    expect(await actor.evaluate(() => pEnc.severity - pEnc.baseRoll - worldEncounterSeverityModifier())).toBe(1);
+    const waiting = { ...before, learned: false, searches: 1 };
+    const pending = await canonical(peer);
+    expect(pending.explorationAuthority3305.pendingByHero.Garruk.card.id).toBe('EN030');
+    expect(outcome(pending.game, reward)).toEqual(waiting);
+
+    await actor.close();
+    actor = await actorContext.newPage();
+    await open(actor, server.url, errors);
+    await join(actor, 'Garruk');
+    await encounterPending(actor);
+    expect(await current(actor)).toEqual(waiting);
+    await actor.locator('#resolveEnc').click();
+    await actor.waitForFunction(() => !pEnc);
+    const earned = { ...waiting, learned: true, rewardCount: before.rewardCount + 1, lootDeck: [reward], encounterDiscard: ['EN030'] };
+    await expect.poll(() => current(actor)).toEqual(earned);
+    await expect.poll(() => current(peer)).toEqual(earned);
+    const settled = await canonical(peer);
+    expect(settled.explorationAuthority3305.pendingByHero.Garruk).toBeUndefined();
+    expect(outcome(settled.game, reward)).toEqual(earned);
+
+    await actor.close();
+    actor = await actorContext.newPage();
+    await open(actor, server.url, errors);
+    await join(actor, 'Garruk');
+    expect(await current(actor)).toEqual(earned);
+    expect(await actor.evaluate(() => !pEnc)).toBe(true);
+    expect(errors).toEqual([]);
+  } finally {
+    await Promise.all([actorContext.close(), peerContext.close()]);
+  }
+});

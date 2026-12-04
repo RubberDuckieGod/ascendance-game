@@ -3,9 +3,10 @@
 'use strict';
 const requests=new Map();
 const selections=new Map();
-let sequence=0,roomKey='',lastSequence=-1,installed=false,receiveBefore=null;
+let sequence=0,roomKey='',lastSequence=-1,installed=false,receiveBefore=null,forgeVisit=null;
 const G=()=>typeof g==='undefined'?null:g;
 const R=()=>window.ascDowntimeRules33622;
+const downtimeRecipe=recipe=>R()?.isStockRefinement?.(recipe?.id)||['CR101','CR168','CR169','CR199','CR201'].includes(recipe?.id)||['Arcane Forge','Legendary Forge'].includes(recipe?.tool);
 const preparation=()=>window.ascMasterworksDowntime1061;
 const research=()=>window.ascMasterworksResearch1061;
 const salvage=()=>window.ascMasterworksSalvage1061;
@@ -21,6 +22,15 @@ const clone=value=>JSON.parse(JSON.stringify(value));
 const currentRoom=()=>typeof mpRoom==='undefined'?'':String(mpRoom||'');
 const remoteMode=()=>typeof mpMode!=='undefined'&&mpMode==='remote'&&!!currentRoom();
 const connected=()=>remoteMode()&&typeof mpConnected==='function'&&mpConnected()&&!!mpJoinReady&&typeof mpSocket!=='undefined'&&mpSocket?.readyState===1;
+const forgeVisitKey=hero=>JSON.stringify([currentRoom(),G()?.campaign?.instanceId32537,R().token(G()),hero]);
+function craftSite(hero){
+ return forgeVisit!==null&&forgeVisit===forgeVisitKey(hero)&&R()?.availableTool?.(G(),hero,'Legendary Forge','L089')?'L089':null;
+}
+function toggleLegendaryForgeVisit(hero){
+ if(!R()?.availableTool?.(G(),hero,'Legendary Forge','L089')||typeof mpCanControl==='function'&&!mpCanControl(hero))return;
+ forgeVisit=craftSite(hero)?null:forgeVisitKey(hero);
+ redraw();
+}
 const inventoryPending=state=>!!(state?.inFlight||state?.queued);
 const name=hero=>typeof heroDisplayName==='function'?heroDisplayName(hero):hero;
 function notice(title,message){if(typeof showLootNotice==='function')showLootNotice(title,message)}
@@ -39,7 +49,7 @@ function finish(entry,result,announceResult=true){
 function resetRoom(){
  const next=remoteMode()?currentRoom():'';
  if(next===roomKey)return;
- roomKey=next;lastSequence=-1;selections.clear();
+ roomKey=next;lastSequence=-1;selections.clear();forgeVisit=null;
  for(const entry of [...requests.values()])finish(entry,{error:'The active game changed.'},false);
 }
 function announce(hero,type,profession,result={}){
@@ -76,6 +86,12 @@ function announce(hero,type,profession,result={}){
   notice(`${name(hero)} chose Craft`,'Crafting is enabled for this Downtime. Profession progress still comes only from successful crafts.');
  }else if(type==='CraftRecipe'){
   const resultName=result.resultName||result.recipeId||'item';
+  if(result.strongboxLootId){
+   const loot=typeof lootById==='function'?lootById(result.strongboxLootId):null,itemName=loot?.name||result.strongboxLootId;
+   if(typeof log==='function')log(`CRAFTING: ${hero} repairs the Merchant Strongbox and gains ${itemName}.`);
+   notice('Merchant Strongbox repaired',`${name(hero)} gained ${itemName}.`);
+   return;
+  }
   if(typeof log==='function')log(`CRAFTING: ${hero} crafts ${result.recipeId} — ${resultName} during Campaign Downtime${result.goldSpent?` · Spent ${result.goldSpent} Gold`:''}${result.researchDiscount?` · Research saves ${result.researchDiscount} Gold`:''}.`);
   notice(`${name(hero)} crafted ${resultName}`,`${result.profession||'Crafting'}${result.goldSpent?` · Spent ${result.goldSpent} Gold`:''}${result.researchDiscount?` · Research saves ${result.researchDiscount} Gold`:''}`);
  }else if(type==='MasterworksInstall'){
@@ -244,10 +260,11 @@ async function craft(recipeId){
  if(typeof mpCanControl==='function'&&!mpCanControl(hero))return fail('Craft with your own Hero.');
  if([...requests.values()].some(entry=>entry.hero===hero))return {pending:true};
  if(remoteMode()&&!connected())return fail('Reconnect to the party before crafting.');
- const preview=R().craftState?.(G(),hero,recipeId);
+ const visit=R().recipe(recipeId)?.tool==='Legendary Forge'?craftSite(hero):null;
+ const preview=R().craftState?.(G(),hero,recipeId,null,visit);
  if(preview?.error)return fail(preview.error);
- if(remoteMode())return request(hero,'CraftRecipe','',{op:'CRAFT_RECIPE',recipeId});
- const result=R().craft(G(),hero,recipeId);
+ if(remoteMode())return request(hero,'CraftRecipe','',{op:'CRAFT_RECIPE',recipeId,...(visit?{craftSite:visit}:{})});
+ const result=R().craft(G(),hero,recipeId,{craftSite:visit});
  if(result?.error)return fail(result.error);
  announce(hero,'CraftRecipe',result.profession||'',result);redraw();
  if(typeof mpScheduleState==='function')mpScheduleState();
@@ -534,6 +551,15 @@ function renderPending(){
 function install(){
  if(installed)return;
  if(!R()||typeof window.chooseDowntimeActivity3252!=='function'||typeof window.mpHandleMessage!=='function')return;
+ if(typeof CRAFTING_RECIPES!=='undefined'&&Array.isArray(CRAFTING_RECIPES)){
+  for(const id of ['CR092','CR101','CR114','CR116','CR119','CR123','CR124','CR187','CR190','CR201']){
+   const recipe=R().recipe(id);
+   if(!recipe)continue;
+   const at=CRAFTING_RECIPES.findIndex(row=>row.id===id);
+   if(at<0)CRAFTING_RECIPES.push(recipe);
+   else CRAFTING_RECIPES[at]=recipe;
+  }
+ }
  installed=true;window.chooseDowntimeActivity3252=choose;
  receiveBefore=window.mpHandleMessage;
  window.mpHandleMessage=function(message){
@@ -586,15 +612,18 @@ function install(){
  const renderBefore=window.renderDowntimeActivities3252;
  window.renderDowntimeActivities3252=function(){const out=renderBefore.apply(this,arguments);renderPending();return out};
  const craftBefore=window.craftRecipe;
- if(typeof craftBefore==='function')window.craftRecipe=function(recipeId){return G()?.campaign?.downtime===true?craft(recipeId):craftBefore.apply(this,arguments)};
+ if(typeof craftBefore==='function')window.craftRecipe=function(recipeId){
+  return G()?.campaign?.downtime===true||downtimeRecipe(R().recipe(recipeId))?craft(recipeId):craftBefore.apply(this,arguments);
+ };
  const recipeBefore=window.recipeState;
  if(typeof recipeBefore==='function')window.recipeState=function(recipe,hero){
-  if(G()?.campaign?.downtime!==true||!R()?.craftState)return recipeBefore.apply(this,arguments);
-  const state=R().craftState(G(),hero,recipe.id),pending=[...requests.values()].some(entry=>entry.hero===hero);
+  if((!downtimeRecipe(recipe)&&G()?.campaign?.downtime!==true)||!R()?.craftState)return recipeBefore.apply(this,arguments);
+  const visit=recipe.tool==='Legendary Forge'?craftSite(hero):null;
+  const state=R().craftState(G(),hero,recipe.id,null,visit),pending=[...requests.values()].some(entry=>entry.hero===hero);
   const error=state.error||(pending?'Wait for your current Downtime activity to finish.':remoteMode()&&!connected()?'Reconnect to the party before crafting.':typeof mpCanControl==='function'&&!mpCanControl(hero)?'Craft with your own Hero.':null);
   return {ok:!error,reasons:error?[error]:[],researchDiscount3252:state.researchDiscount||0,downtimeCraft33622:state};
  };
- window.ascDowntime33622={choose,craft,prepare,preparationEnabled,requestEpitaph,requestStashAllocation,pending:()=>[...requests.values()].map(({id,hero,type,profession,token,timedOut,op,recipeId})=>({id,hero,type,profession,token,timedOut,op,recipeId})),version:'3.36.22'};
+ window.ascDowntime33622={choose,craft,craftSite,toggleLegendaryForgeVisit,prepare,preparationEnabled,requestEpitaph,requestStashAllocation,pending:()=>[...requests.values()].map(({id,hero,type,profession,token,timedOut,op,recipeId})=>({id,hero,type,profession,token,timedOut,op,recipeId})),version:'3.36.22'};
  renderPending();
 }
 install();

@@ -158,7 +158,7 @@ function install(){
   const p=typeof pEnc==='undefined'?null:pEnc;
   if(!remote()||!p?.roomAuthority3305||p.roomHero3300!==controlledHero()||! /^(?:gain\s+)?\d+\s+gold\.?$/i.test(String(p.text||'').trim()))return legacyEncounterResolve.apply(this,arguments);
   if(goldPending)return false;goldPending=true;const b=document.getElementById('resolveEnc');if(b)b.disabled=true;
-  try{const ack=await window.ascExplorationCommand33615('ENCOUNTER_RESOLVE',{spawnedEnemies:[],firstVisitTileKey:p.firstVisitTileKey||null},true);if(!ack||ack.rejected)return false;if(ack.exploration)window.ascExplorationApply33615?.(ack.exploration,'authoritative-encounter-gold');render();return true}finally{goldPending=false;if(b)b.disabled=false}
+  try{const ack=await window.ascExplorationCommand33615('ENCOUNTER_RESOLVE',{spawnedEnemies:[],firstVisitTileKey:p.firstVisitTileKey||null,encounterSerial33621:p.encounterSerial33621},true);if(!ack||ack.rejected)return false;if(ack.exploration)window.ascExplorationApply33615?.(ack.exploration,'authoritative-encounter-gold');render();return true}finally{goldPending=false;if(b)b.disabled=false}
  };
  const encounterButton=document.getElementById('resolveEnc');if(encounterButton)encounterButton.onclick=()=>window.resolveEnc();
  const legacyQ001=window.q001SpendAction;
@@ -188,7 +188,7 @@ function install(){
  const beforeRender=window.render;
  window.render=function(){
   if(typeof g!=='undefined'&&g&&!remote()&&g===lastGame&&tracked){const result=R.reconcileDefeats(tracked,g,controlledHero());announce(result)}
-  if(typeof g!=='undefined'&&g)R.repairLocationPool(g,{localPending:typeof pLoc==='undefined'?null:pLoc,skipped:typeof skipLoc==='undefined'?[]:skipLoc});
+  if(typeof g!=='undefined'&&g)R.repairLocationPool(g,{localPending:typeof pLoc==='undefined'?null:pLoc,skipped:typeof skipLoc==='undefined'?[]:skipLoc,roomClient:remote()});
   capture();const out=beforeRender.apply(this,arguments);renderStatus();return out;
  };
  const receive=window.mpHandleMessage;

@@ -203,6 +203,17 @@ function finaleAfterDamage(g,enemy,entry,phase,options){
   }
  }
 }
+function q012GoblinKing(g,en){
+ const c=g.campaign,q=c?.genericQuest,authority=g.q012BannerAuthority1061;
+ if(enemyId(en)!=='E032'||en.summoned1074||en.encounterToken||c?.currentQuest!=='Q012'||c.activeEvent!=='WE004'||c.downtime||
+    (!authority&&!(q?.id==='Q012'&&q.flags?.q012Setup===true)))return null;
+ const throne=Object.entries(g.tiles||{}).find(([key,tile])=>(!authority||key===authority.tileKey)&&tile.id==='L021'&&
+  tile.revealed!==false&&!tile.unrevealed&&!tile.faceDown);
+ const remaining=authority?.remaining??q?.counters?.banners;
+ if(!throne||!Number.isInteger(remaining)||remaining<0||remaining>4)return null;
+ const kings=all(g,true).filter(({en})=>enemyId(en)==='E032'&&!en.summoned1074&&!en.encounterToken&&Number(en.hp)>0);
+ return kings.length===1&&kings[0].en===en?{tileKey:throne[0],remaining}:null;
+}
 function damageEnemy(g,en,amount,attack={},options={}){
  const q=find(g,en);if(!q||num(en.hp)<=0)return {damage:0,defeated:false};const incoming=Math.max(0,num(amount)),ctx=context(g,en,{...options,attack:{...attack,amount:incoming}}),r=A.defense(ctx,{...attack,amount:incoming});applyPlan(g,en,r,options);
  if(g.campaign?.currentQuest==='Q024'){const id=enemyId(en),quest=questState(g);if(id==='E049')r.minimumHp=Math.max(num(r.minimumHp),13);if(id==='E050'&&num(quest.counters?.wardHp)>0)r.minimumHp=Math.max(num(r.minimumHp),15)}
@@ -211,12 +222,17 @@ function damageEnemy(g,en,amount,attack={},options={}){
  if(finale?.opening===enemyId(en)&&!transformedLegacyDuplicate)r.minimumHp=Math.max(num(r.minimumHp),Math.min(num(en.hp),finale.openingThreshold));
  const q060Stage=q060BossStage(g,en);
  if(q060Stage)r.minimumHp=Math.max(num(r.minimumHp),q060BossHealthFloor(g,en));
+ const goblinKing=q012GoblinKing(g,en);
+ if(goblinKing?.remaining>=2)r.minimumHp=num(en.hp);
  const adjusted=r.damageOverride!=null?num(r.damageOverride):Math.max(0,incoming-num(r.damageReduction)),before=num(en.hp);const actual=originalDamage(en,Math.min(adjusted,Math.max(0,before-num(r.minimumHp))),{...attack,enemyRules1074:true});const damage=Math.max(0,before-num(en.hp));
  run(g,en,'receivedDamage',[{...attack,amount:incoming,afterDamage:damage}],options);
  if(attack.isAttack&&party(g).includes(attack.attackerId))(en.enemyState1074??={}).lastAttackerId=attack.attackerId;
  if(damage>0&&/fire/i.test(String(attack.damageType||'')))(en.enemyState1074??={}).fireSinceActivation=true;
  if(finale)finaleAfterDamage(g,en,q,finale,options);
  if(q060Stage)q060BossAfterDamage(g,q,q060Stage,before,options);
+ if(goblinKing&&before>0&&en.hp===0&&!g.q012GoblinKingDefeat1061){
+  g.q012GoblinKingDefeat1061={uid:String(en.roomEnemyId3301||q.uid),tileKey:goblinKing.tileKey,round:Number(g.round||1)};
+ }
  if(before>0&&en.hp===0&&enemyId(en)==='E100'&&!en.summoned1074)q054RecordBossDefeat(g,q);
  if(before>0&&en.hp===0){q055RecordGuardDefeat(g,en);q059RecordDefeat(g,en)}
  if(before>0&&en.hp===0&&q057IsBoss(g,en))q057RecordBossDefeat(g,q);

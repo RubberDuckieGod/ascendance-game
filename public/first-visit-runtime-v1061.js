@@ -11,6 +11,64 @@ function pending(){const gg=game();return !!((typeof pLoc!=='undefined'&&pLoc)||
 function currentTurn(){return online()?globalThis.ascRoomTurn33618?.state?.()?.turnHero||null:hero()}
 function options(){const gg=game();if(!gg||!hero()||gg.phase!=='Hero Phase'&&!gg.campaign?.downtime)return [];return R.offers(gg,hero(),{turnHero:currentTurn(),requireActive:online()})}
 function msg(x){if(typeof log==='function')log(String(x))}
+const encounterTokens=gg=>[...new Set(Object.values(gg.tiles||{}).flatMap(tile=>(tile.enemies||[]).filter(enemy=>enemy.hp>0&&enemy.encounterToken).map(enemy=>enemy.encounterToken)))];
+function cacheEntries(gg,create=false){
+ const scope=R.scope(gg);
+ if(gg.firstVisitCacheSolo1061?.scope===scope)return gg.firstVisitCacheSolo1061.entries;
+ if(create)return (gg.firstVisitCacheSolo1061={scope,entries:{}}).entries;
+ return {};
+}
+function trackCacheDraw(gg){
+ const p=typeof pEnc==='undefined'?null:pEnc;
+ if(!p?.card||p.roomAuthority3305||p.roomWaiting3305||!p.origin)return;
+ const {x,y,firstVisitCacheFollowUp1061}=p.origin;
+ const tileKey=p.firstVisitTileKey||x+','+y,tile=gg.tiles?.[tileKey];
+ if(!R.cacheName(tile))return;
+ let row=cacheEntries(gg)[tile.id];
+ if(p.source==='First Visit'&&!row){
+  const recipient=p.origin.hero||p.hero||p.roomHero3300||hero();
+  if(!recipient)return;
+  row=cacheEntries(gg,true)[tile.id]={tileKey,hero:recipient,stage:'draw',priorTokens:encounterTokens(gg)};
+ }
+ if(row?.tileKey!==tileKey||row.stage!=='draw'||(p.source!=='First Visit'&&firstVisitCacheFollowUp1061!==tileKey))return;
+ // The committed discard carries this marker through all Encounter resolvers and save files.
+ if(p.card.firstVisitCacheDraw1061!==tileKey)p.card={...p.card,firstVisitCacheDraw1061:tileKey};
+}
+function settleLocalCaches(gg){
+ trackCacheDraw(gg);
+ if(typeof pEnc!=='undefined'&&pEnc)return false;
+ if(gg.phase==='Defeat'||gg.campaign?.downtime||gg.campaign?.campaignEnded)return false;
+ const rows=Object.values(cacheEntries(gg)).filter(row=>row.stage!=='resolved');
+ if(!rows.length)return false;
+ const tokens=encounterTokens(gg);let changed=false;
+ for(const row of rows){
+  const tile=gg.tiles?.[row.tileKey];if(!R.cacheName(tile))continue;
+  if(row.stage==='draw'){
+   const discard=gg.encDiscard||[],index=discard.findIndex(card=>card?.firstVisitCacheDraw1061===row.tileKey);
+   if(index<0)continue;
+   const card=discard[index],followUp=card.id==='EN027'&&gg.forceNextEncounterSeverity320===3&&!row.followUp;
+   if(followUp&&!gg.encDeck?.length&&discard.length===1)continue;
+   delete card.firstVisitCacheDraw1061;
+   (row.heldCards??=[]).push(...discard.splice(index,1));
+   if(followUp){
+    row.followUp=true;
+    const [x,y]=row.tileKey.split(',').map(Number);
+    window.startEncounter('First Visit follow-up',{x,y,hero:row.hero,firstVisitCacheFollowUp1061:row.tileKey,fixedSeverity:3});
+    trackCacheDraw(gg);
+    return true;
+   }
+   row.stage='combat';row.enemyTokens=tokens.filter(token=>!row.priorTokens.includes(token));delete row.priorTokens;
+  }
+  if(row.enemyTokens.some(token=>tokens.includes(token)||token===gg.activeEncounter320?.token))continue;
+  (gg.encDiscard??=[]).push(...(row.heldCards||[]));delete row.heldCards;
+  row.stage='resolved';delete row.enemyTokens;
+  row.reward=R.cacheReward(gg,tile,row.hero,{drawLoot:(state,recipient,source)=>drawLootForHero(recipient,{
+   tile:source,canGain:card=>R.cacheLootFits(state,recipient,card.id,card.stack)
+  })?.id});
+  msg(R.cacheRewardLog(row.reward));R.finish(gg,row.tileKey);changed=true;
+ }
+ return changed;
+}
 function send(args){
  const gg=game(),h=hero();if(!gg)return Promise.resolve({error:'No active Quest.'});
  if(!connected())return Promise.resolve({error:'Reconnect to the room first.'});
@@ -68,7 +126,10 @@ function panel(gg){
 }
 function tick(){
  scheduled=false;const gg=game();if(!gg||menuOpen()){close();return}
- if(!online())R.reconcile(gg);
+ if(!online()){
+  if(settleLocalCaches(gg)){window.render?.();window.mpScheduleState?.()}
+  R.reconcile(gg);
+ }
  panel(gg);if(busy||pending()||!connected())return;
  const o=options().find(x=>x.stage==='steps'||x.stage==='ready');if(o)show(o);else if(dialog&&currentOffer?.stage!=='reserved')close()
 }
@@ -82,6 +143,7 @@ function install(){
   const gg=game(),k=x+','+y,qualifies=!online()&&(!t?.visited||R.catalog[t?.id]?.campaign)&&R.clear(t);
   if(qualifies)R.entry(gg,k,h,{waiting:!t.visited});
   const out=beforeEntry.apply(this,arguments);
+  if(!online()&&gg===game())trackCacheDraw(gg);
   if(qualifies&&gg===game()&&(!(typeof pEnc!=='undefined'&&pEnc)||!out))R.finish(gg,k);
   schedule();return out
  };
@@ -94,6 +156,17 @@ function install(){
  };
  const beforeInit=window.init;
  if(typeof beforeInit==='function')window.init=function(){const out=beforeInit.apply(this,arguments);if(!online())R.seed(game());schedule();return out};
+ const beforeProceed=window.proceedAfterQuest32920;
+ if(typeof beforeProceed==='function')window.proceedAfterQuest32920=function(){
+  const gg=game();
+  if(gg&&!online()){
+   settleLocalCaches(gg);
+   if(Object.values(cacheEntries(gg)).some(row=>row.stage!=='resolved')){
+    msg('Finish the First Visit Encounter before proceeding to Downtime.');return false;
+   }
+  }
+  return beforeProceed.apply(this,arguments);
+ };
  const beforeRender=window.render;window.render=function(){const result=beforeRender.apply(this,arguments);schedule();return result};
  const receive=window.mpHandleMessage;
  window.mpHandleMessage=function(m){
@@ -171,14 +244,14 @@ function install(){
    localLedger();const previous=ledgerContext1069;ledgerContext1069={source:'Encounter reward / cost',hero:p.origin?.hero||controlledHero(),cardId:p.card.id,detail:p.card.name};
    try{return await before.apply(this,arguments)}finally{localLedger();ledgerContext1069=previous}
   }
-  if(hiddenBusy||p.roomWaiting3305)return false;
+  if(hiddenBusy||p.roomWaiting3305||p.goblinSignalSearch1061&&(!online()||!mpJoinReady))return false;
   if(online()&&(!p.roomAuthority3305||p.roomHero3300!==mpRole))return false;
   hiddenBusy=true;try{
    const severity=Number(p.severity??p.roll),choice=severity>=3&&severity<=6?await chooseTrail(g.encDeck||[],severity):null;
    if(severity>=3&&severity<=6&&!choice)return false;
    if(pEnc!==p)return false;
    if(online()){
-    const ack=await window.ascExplorationCommand33615('ENCOUNTER_RESOLVE',{hiddenTrail1067:choice},true);
+    const ack=await window.ascExplorationCommand33615('ENCOUNTER_RESOLVE',{hiddenTrail1067:choice,encounterSerial33621:p.encounterSerial33621},true);
     if(!ack||ack.rejected){if(ack?.exploration)window.ascExplorationApply33615?.(ack.exploration,'hidden-trail-rejected');log(ack?.reason||'Hidden Trail did not resolve; try again.');return false}
     if(ack.exploration)window.ascExplorationApply33615?.(ack.exploration,'hidden-trail-ack');
    }else{

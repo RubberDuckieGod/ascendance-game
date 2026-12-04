@@ -209,6 +209,11 @@ function gatheringAvailability(g,hero,{canGatherAt}={}){
   :'Visit an accessible mapped Gathering source.'};
 }
 
+function mappedGatherSources(materialId){
+ return sources.filter(source=>source.materials.includes(materialId))
+  .map(({id,locationId,name,region})=>({id,locationId,name,region}));
+}
+
 function gatherOptions(g,hero,options){
  return gatheringAvailability(g,hero,options).options;
 }
@@ -260,5 +265,5 @@ function gather(g,hero,choice,{canGatherAt}={}){
  return {...result,sourceId,materialId,quantity};
 }
 
-return {preparationKey,token,state,validatePreparation,recordPreparation,gatheringAvailability,gatherOptions,gather,planMaterial,villageServiceState,useVillageService};
+return {preparationKey,token,state,validatePreparation,recordPreparation,gatheringAvailability,gatherOptions,mappedGatherSources,gather,planMaterial,villageServiceState,useVillageService,lootStock:stock,lootCopyCount:countLoot,takeLootCopies:takeCopies};
 });

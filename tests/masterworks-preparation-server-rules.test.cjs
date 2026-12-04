@@ -13,6 +13,7 @@ const prep = require('../public/masterworks-downtime-rules-1061.js');
 const salvage = require('../public/masterworks-salvage-1061.js');
 const legacy = require('../public/downtime-rules-33622.js');
 const encounterDeck = require('../public/encounter-deck-rules-33624.js');
+const questRewards = require('../public/quest-rewards-rules-33622.js');
 
 const room = 'MASTERWORKS-PREPARATION';
 const epoch = 4;
@@ -40,6 +41,139 @@ function fixture() {
   },
  };
 }
+
+function silverIngotFixture() {
+ const game = fixture();
+ const completed = {quest: 'Q003', day: 1, outcome: 'Completed'};
+ Object.assign(game.campaign, {currentQuest: 'Q003', activeEvent: 'WE001', day: 2, questStatus: {Q003: 'Completed'},
+  history: [completed], lastQuestOutcome: completed, serviceAccess: {L000: true}, professionMastery3280: {Blacksmithing: 2}});
+ game.tiles = {'0,0': {id: 'L000', name: 'Stonebrook', revealed: true, enemies: []}};
+ game.lyra.x = 0;
+ game.inventory = {Aldric: [item('LT035', 2), item('LT034', 1)], Lyra: [item('LT035', 2), item('LT034', 1)]};
+ game.lootDeck = ['LT039', 'LT097', 'LT015'];
+ game.lootDiscard = ['LT032'];
+ for (const hero of game.partyHeroes) assert.equal(legacy.act(game, hero, 'Craft').error, undefined);
+ return game;
+}
+
+function goldIngotFixture() {
+ const game = fixture();
+ delete game.campaign.masterworksDowntime1061;
+ delete game.campaign.masterworksDowntimeAuthority1061;
+ game.tiles['0,0'] = {id: 'L089', name: 'High Forge', revealed: true, enemies: []};
+ game.lyra.x = 0;
+ game.inventory = {Aldric: [item('LT036', 2), item('LT034', 1)], Lyra: [item('LT036', 2), item('LT034', 1)]};
+ game.lootDeck = ['LT039', 'LT098', 'LT015'];
+ game.lootDiscard = ['LT032'];
+ for (const hero of game.partyHeroes) assert.equal(legacy.act(game, hero, 'Craft').error, undefined);
+ return game;
+}
+
+for (const [recipeId, site, result, ingot, ore, price, makeGame] of [
+ ['CR148', 'Forge', 'Silver Ingot', 'LT097', 'LT035', 12, silverIngotFixture],
+ ['CR149', 'High Forge', 'Gold Ingot', 'LT098', 'LT036', 13, goldIngotFixture],
+]) test(`${recipeId} room ${site} transfers exactly one ${result} and rolls back a failed save`, {timeout: 20000}, async () => {
+ const dir = await fs.mkdtemp(path.join(os.tmpdir(), `asc-${recipeId.toLowerCase()}-ingot-room-`));
+ const players = [];
+ let host;
+ try {
+  const port = await reservePort(), game = makeGame(), file = path.join(dir, `${room}.json`);
+  await fs.writeFile(file, JSON.stringify({state: {game, adventureStarted32723: true}}));
+  host = await startHost(dir, port);
+  const aldric = await connect(port, 'Aldric'), lyra = await connect(port, 'Lyra');
+  players.push(aldric, lyra);
+  const initial = await lyra.state();
+  const command = {id: `craft-${recipeId}-ingot`, op: 'CRAFT_RECIPE', type: 'CraftRecipe', token: legacy.token(initial.data.game), recipeId};
+  assert.match((await lyra.command({...command, hero: 'Aldric'})).data.reason, /own connected Hero/);
+
+  await fs.mkdir(file + '.tmp');
+  const failed = await aldric.command(command);
+  assert.equal(failed.type, 'DOWNTIME_COMMAND_REJECTED');
+  assert.match(failed.data.reason, /could not be saved/);
+  const rolledBack = await lyra.state();
+  assert.equal(rolledBack.revision, initial.revision);
+  for (const field of ['inventory', 'gold', 'lootDeck', 'lootDiscard', 'downtimeAuthority33622']) {
+   assert.deepEqual(rolledBack.data.game[field], initial.data.game[field], field);
+  }
+  await fs.rmdir(file + '.tmp');
+
+  const accepted = await aldric.command(command);
+  assert.equal(accepted.type, 'DOWNTIME_COMMAND_ACK', accepted.data.reason);
+  assert.equal(accepted.data.result.recipeId, recipeId);
+  assert.equal(accepted.data.result.resultName, result);
+  assert.equal(accepted.data.result.goldSpent, price);
+  assert.equal(accepted.data.result.forgeDiscount, recipeId === 'CR149' ? 5 : undefined);
+  assert.deepEqual(accepted.data.result.materials.map(({id, qty}) => ({id, qty})), [{id: ore, qty: 2}, {id: 'LT034', qty: 1}]);
+  assert.equal((await aldric.command(command)).data.duplicate, true);
+  const secondHero = await lyra.command({...command, id: `craft-${recipeId}-ingot-again`});
+  assert.equal(secondHero.type, 'DOWNTIME_COMMAND_REJECTED');
+  assert.match(secondHero.data.reason, new RegExp(result));
+  const synced = await lyra.state();
+  assert.equal(synced.revision, accepted.revision);
+
+  for (const player of players) player.socket.terminate();
+  await stopHost(host);
+  host = await startHost(dir, port);
+  const rejoined = await connect(port, 'Aldric', aldric.token);
+  players.push(rejoined);
+  const replay = await rejoined.command(command);
+  assert.equal(replay.data.duplicate, true);
+  assert.deepEqual(replay.data.result, accepted.data.result);
+  const restored = await rejoined.state(), saved = JSON.parse(await fs.readFile(file, 'utf8')).state;
+  for (const state of [synced.data, restored.data, saved]) {
+   assert.equal(state.game.gold, initial.data.game.gold - price);
+   assert.equal(state.game.actions, initial.data.game.actions);
+   assert.equal(state.game.lyra.actions, initial.data.game.lyra.actions);
+   assert.deepEqual(state.game.lootDeck, ['LT039', 'LT015']);
+   assert.deepEqual(state.game.lootDiscard, ['LT032', ore, ore, 'LT034']);
+   assert.deepEqual(state.game.inventory.Aldric, [item(ingot, 1)]);
+   assert.deepEqual(state.game.inventory.Lyra, initial.data.game.inventory.Lyra);
+   assert.equal(state.game.downtimeAuthority33622.commands[command.id].result.recipeId, recipeId);
+  }
+ } finally {
+  for (const player of players) player.socket.terminate();
+  await stopHost(host);
+  await fs.rm(dir, {recursive: true, force: true});
+ }
+});
+
+for (const [recipeId, site, result, ingot, makeGame] of [
+ ['CR148', 'Forge', 'Silver Ingot', 'LT097', silverIngotFixture],
+ ['CR149', 'High Forge', 'Gold Ingot', 'LT098', goldIngotFixture],
+]) for (const [location, modify] of [
+ ['another Hero', (game, id) => game.inventory.Lyra.push(item(id, 1))],
+ ['Party Stash', (game, id) => {
+  game.campaign.partyStash1061 = {campaignId: game.campaign.instanceId32537, receipts: {}, heroInstances: {}, replacements: {},
+   items: [{id: 'recovered-ingot', item: item(id, 1), origin: {area: 'inventory', index: 0}}]};
+ }],
+ ['duplicate stock', (game, id) => game.lootDeck.push(id)],
+ ['Loot discard', (game, id) => game.lootDiscard.push(id)],
+]) test(`${recipeId} room ${site} rejects a conflicting ${result} in ${location}`, {timeout: 20000}, async () => {
+ const dir = await fs.mkdtemp(path.join(os.tmpdir(), `asc-${recipeId.toLowerCase()}-conflict-room-`));
+ let host, player;
+ try {
+  const port = await reservePort(), game = makeGame(), file = path.join(dir, `${room}.json`);
+  modify(game, ingot);
+  await fs.writeFile(file, JSON.stringify({state: {game, adventureStarted32723: true}}));
+  host = await startHost(dir, port);
+  player = await connect(port, 'Aldric');
+  const before = await player.state();
+  const rejected = await player.command({id: `conflicting-${recipeId}-ingot`, op: 'CRAFT_RECIPE', type: 'CraftRecipe',
+   token: legacy.token(before.data.game), recipeId});
+  assert.equal(rejected.type, 'DOWNTIME_COMMAND_REJECTED');
+  assert.match(rejected.data.reason, new RegExp(result));
+  const after = await player.state();
+  assert.equal(after.revision, before.revision);
+  for (const field of ['inventory', 'gold', 'lootDeck', 'lootDiscard', 'downtimeAuthority33622']) {
+   assert.deepEqual(after.data.game[field], before.data.game[field], field);
+  }
+  assert.deepEqual(after.data.game.campaign.partyStash1061, before.data.game.campaign.partyStash1061);
+ } finally {
+  player?.socket.terminate();
+  await stopHost(host);
+  await fs.rm(dir, {recursive: true, force: true});
+ }
+});
 
 test('LT031 room Forge craft rolls back a failed save and accepts one retried receipt', {timeout: 20000}, async () => {
  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'asc-iron-ore-room-'));
@@ -86,6 +220,573 @@ test('LT031 room Forge craft rolls back a failed save and accepts one retried re
   await fs.rm(dir,{recursive:true,force:true});
  }
 });
+
+test('CR201 room Forge craft spends Copper and Tin once and rolls back a failed save', {timeout: 20000}, async () => {
+ const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'asc-bronze-caltrops-room-'));
+ const players = [];
+ let host;
+ try {
+  const port = await reservePort(), game = fixture(), file = path.join(dir, `${room}.json`);
+  delete game.campaign.masterworksDowntime1061;
+  delete game.campaign.masterworksDowntimeAuthority1061;
+  game.inventory = {
+   Aldric: [item('LT032', 2), item('LT033', 2), item('LT031', 1), item('LT021', 1)],
+   Lyra: [item('LT032', 1), item('LT033', 1)],
+  };
+  game.lootDeck = ['LT021', 'LT042'];
+  game.lootDiscard = ['LT015'];
+  assert.equal(legacy.act(game, 'Aldric', 'Craft').error, undefined);
+  assert.equal(legacy.act(game, 'Lyra', 'Craft').error, undefined);
+  await fs.writeFile(file, JSON.stringify({state: {game, adventureStarted32723: true}}));
+  host = await startHost(dir, port);
+  const aldric = await connect(port, 'Aldric'), lyra = await connect(port, 'Lyra');
+  players.push(aldric, lyra);
+  const initial = await lyra.state();
+  const command = {id: 'craft-bronze-caltrops', op: 'CRAFT_RECIPE', type: 'CraftRecipe', token: legacy.token(initial.data.game), recipeId: 'CR201'};
+
+  const offSite = await lyra.command({...command, id: 'bronze-offsite'});
+  assert.equal(offSite.type, 'DOWNTIME_COMMAND_REJECTED');
+  assert.match(offSite.data.reason, /Requires Forge/);
+  assert.match((await lyra.command({...command, hero: 'Aldric'})).data.reason, /own connected Hero/);
+
+  await fs.mkdir(file + '.tmp');
+  const refused = await aldric.command(command);
+  assert.equal(refused.type, 'DOWNTIME_COMMAND_REJECTED');
+  assert.match(refused.data.reason, /could not be saved/);
+  const rolledBack = await lyra.state();
+  assert.equal(rolledBack.revision, initial.revision);
+  for (const field of ['inventory', 'gold', 'lootDeck', 'lootDiscard', 'downtimeAuthority33622']) {
+   assert.deepEqual(rolledBack.data.game[field], initial.data.game[field], field);
+  }
+  await fs.rmdir(file + '.tmp');
+
+  const accepted = await aldric.command(command);
+  assert.equal(accepted.type, 'DOWNTIME_COMMAND_ACK', accepted.data.reason);
+  assert.equal(accepted.data.result.recipeId, 'CR201');
+  assert.equal(accepted.data.result.goldSpent, 5);
+  assert.deepEqual(accepted.data.result.materials.map(({id, qty}) => ({id, qty})), [{id: 'LT032', qty: 1}, {id: 'LT033', qty: 1}]);
+  assert.equal((await aldric.command(command)).data.duplicate, true);
+
+  for (const player of players) player.socket.terminate();
+  await stopHost(host);
+  host = await startHost(dir, port);
+  const rejoined = await connect(port, 'Aldric', aldric.token);
+  players.push(rejoined);
+  assert.equal((await rejoined.command(command)).data.duplicate, true);
+  const restored = await rejoined.state(), saved = JSON.parse(await fs.readFile(file, 'utf8')).state;
+  for (const state of [restored.data, saved]) {
+   assert.equal(state.game.gold, initial.data.game.gold - 5);
+   assert.equal(state.game.actions, initial.data.game.actions);
+   assert.deepEqual(state.game.lootDeck, initial.data.game.lootDeck);
+   assert.deepEqual(state.game.lootDiscard, ['LT015', 'LT032', 'LT033']);
+   assert.deepEqual(state.game.inventory.Aldric, [item('LT032', 1), item('LT033', 1), item('LT031', 1), item('LT021', 2)]);
+   assert.deepEqual(state.game.inventory.Lyra, initial.data.game.inventory.Lyra);
+   assert.equal(state.game.downtimeAuthority33622.commands[command.id].result.recipeId, 'CR201');
+  }
+ } finally {
+  for (const player of players) player.socket.terminate();
+  await stopHost(host);
+  await fs.rm(dir, {recursive: true, force: true});
+ }
+});
+
+test('CR199 room saves the Monument, Banner use, and resource spend together', {timeout: 20000}, async () => {
+ const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'asc-stonebrook-monument-room-'));
+ const players = [];
+ let host;
+ try {
+  const port = await reservePort(), game = fixture(), file = path.join(dir, `${room}.json`);
+  const victory = {quest:'Q012', event:'WE004', day:12, outcome:'Completed'};
+  Object.assign(game.campaign, {currentQuest:'Q012', activeEvent:'WE004', questStatus:{Q012:'Completed'},
+   history:[victory], lastQuestOutcome:victory, professionMastery3280:{Artificing:10}});
+  const rewardKey = [game.campaign.instanceId32537,'WE004','Q012',12,'Completed'].join('|');
+  game.campaign.questRewardReceipts33622 = {[rewardKey]:{...victory,key:rewardKey,instance:game.campaign.instanceId32537,source:'compatibility-transition'}};
+  game.tiles['0,0'] = {id:'L000', name:'Stonebrook', revealed:true, enemies:[]};
+  game.gold = 250;
+  game.actions = 3;
+  game.inventory.Aldric = [item('LT098',1), item('LT100',2)];
+  game.partyQuestItems = ['LT134','LT119'];
+  game.lootDiscard = ['LT032'];
+  assert.equal(legacy.act(game,'Aldric','Craft').error,undefined);
+  await fs.writeFile(file,JSON.stringify({state:{game,adventureStarted32723:true}}));
+  host = await startHost(dir,port);
+  const aldric = await connect(port,'Aldric');
+  players.push(aldric);
+  const initial = await aldric.state();
+  const bannerReceipt = initial.data.game.campaign.ancientBanner1061;
+  assert.equal(bannerReceipt?.quest,'Q012');
+  const command = {id:'craft-monument',op:'CRAFT_RECIPE',type:'CraftRecipe',token:legacy.token(initial.data.game),recipeId:'CR199'};
+
+  await fs.mkdir(file+'.tmp');
+  const refused = await aldric.command(command);
+  assert.equal(refused.type,'DOWNTIME_COMMAND_REJECTED');
+  assert.match(refused.data.reason,/could not be saved/);
+  const rolledBack = await aldric.state();
+  assert.equal(rolledBack.revision,initial.revision);
+  assert.deepEqual(rolledBack.data.game.campaign.ancientBanner1061,bannerReceipt);
+  for (const field of ['partyQuestItems','craftedSpecials','inventory','gold','lootDiscard']) {
+   assert.deepEqual(rolledBack.data.game[field],initial.data.game[field],field);
+  }
+  await fs.rmdir(file+'.tmp');
+
+  const accepted = await aldric.command(command);
+  assert.equal(accepted.type,'DOWNTIME_COMMAND_ACK',accepted.data.reason);
+  assert.equal(accepted.data.result.resultName,'Stonebrook Hero Monument');
+  assert.equal(accepted.data.result.goldSpent,200);
+  aldric.socket.terminate();
+  await stopHost(host);
+  host = await startHost(dir,port);
+  const rejoined = await connect(port,'Aldric',aldric.token);
+  players.push(rejoined);
+  const replay = await rejoined.command(command);
+  assert.equal(replay.data.duplicate,true);
+  assert.deepEqual(replay.data.result,accepted.data.result);
+  const restored = await rejoined.state(), saved = JSON.parse(await fs.readFile(file,'utf8')).state;
+  for (const state of [restored.data.game,saved.game]) {
+   assert.equal(state.gold,50);
+   assert.equal(state.actions,initial.data.game.actions);
+   assert.deepEqual(state.partyQuestItems,['LT119']);
+   assert.deepEqual(state.campaign.ancientBanner1061,bannerReceipt);
+   assert.deepEqual(state.inventory.Aldric,[]);
+   assert.deepEqual(state.inventory.Lyra,initial.data.game.inventory.Lyra);
+   assert.deepEqual(state.lootDiscard,['LT032','LT098','LT100','LT100']);
+   assert.equal(state.craftedSpecials.length,1);
+   assert.equal(state.craftedSpecials[0].recipeId,'CR199');
+  }
+ } finally {
+  for (const player of players) player.socket.terminate();
+  await stopHost(host);
+  await fs.rm(dir,{recursive:true,force:true});
+ }
+});
+
+test('Q036 room victory unlocks a durable visit to the Legendary Forge without moving the party', {timeout: 20000}, async () => {
+ const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'asc-legendary-forge-room-'));
+ const players = [];
+ let host;
+ try {
+  const port = await reservePort(), game = fixture(), file = path.join(dir, `${room}.json`);
+  const descent = {quest:'Q035',event:'WE012',day:2,outcome:'Completed'};
+  const instance = 'legendary-forge-room';
+  game.campaign = {currentQuest:'Q036',activeEvent:'WE012',instanceId32537:instance,day:3,downtime:false,
+   lastQuestOutcome:descent,history:[descent],questStatus:{Q035:'Completed',Q036:'Available'},
+   c3SavedFacilities:{L089:true},professionMastery3280:{Enchanting:10},
+   c34Quest:{id:'Q036',resolved:false,flags:{transformed:true},objectives:Object.fromEntries([0,1,2].map(index=>
+    [`L124#${index}`,{loc:'L124',hp:0,max:2}]))}};
+  game.tiles = {'0,0':{id:'L124',name:'Mountain Heart Chamber',revealed:true,enemies:[{enemyId:'E068',type:'E068',name:'Heartforged King',hp:0}]}};
+  game.lyra.x = 0;
+  game.gold = 300;
+  game.inventory.Aldric = [item('LT098',1),item('LT105',1),item('LT068',2)];
+  game.lootDiscard = ['LT032'];
+  await fs.writeFile(file,JSON.stringify({state:{game,adventureStarted32723:true}}));
+  host = await startHost(dir,port);
+  const aldric = await connect(port,'Aldric');
+  players.push(aldric);
+  const initial = await aldric.state();
+  assert.equal(legacy.legendaryForgeUnlocked(initial.data.game),false);
+  const visit = {id:'craft-crown-at-legendary-forge',op:'CRAFT_RECIPE',type:'CraftRecipe',recipeId:'CR104',craftSite:'L089'};
+  const locked = await aldric.command({...visit,token:legacy.token(initial.data.game)});
+  assert.equal(locked.type,'DOWNTIME_COMMAND_REJECTED');
+  assert.match(locked.data.reason,/Campaign Downtime/);
+
+  const choice = {id:'finish-mountain-heart',choice:'Harmonize',baseRevision:initial.revision,campaignId:instance,questEpoch33626:epoch};
+  const answer = await aldric.wait(aldric.send('Q036_MOUNTAIN_HEART_CHOICE',choice),packet=>
+   ['Q036_MOUNTAIN_HEART_CHOICE_ACK','Q036_MOUNTAIN_HEART_CHOICE_REJECTED'].includes(packet.type));
+  assert.equal(answer.type,'Q036_MOUNTAIN_HEART_CHOICE_ACK',answer.data.reason);
+  const victory = await aldric.state(), campaign = victory.data.game.campaign;
+  assert.equal(campaign.questStatus.Q036,'Completed');
+  assert.equal(campaign.c3MountainHeartChoice,'Harmonize');
+  assert.equal(legacy.legendaryForgeUnlocked(victory.data.game),true);
+  assert.equal(campaign.legacyLegendaryForge1061,false);
+  assert.deepEqual(Object.values(victory.data.game.tiles).map(tile=>tile.id),['L124']);
+
+  const token = legacy.token(victory.data.game);
+  const selected = await aldric.command({id:'choose-craft-after-q036',op:'ACTIVITY',type:'Craft',token});
+  assert.equal(selected.type,'DOWNTIME_COMMAND_ACK',selected.data.reason);
+  const before = await aldric.state(), command = {...visit,token};
+  const wrongSite = await aldric.command({...command,id:'unauthorized-forge',craftSite:'L088'});
+  assert.equal(wrongSite.type,'DOWNTIME_COMMAND_REJECTED');
+  assert.match(wrongSite.data.reason,/authorized crafting site/);
+  const noVisit = await aldric.command({...command,id:'attempt-without-visiting',craftSite:undefined});
+  assert.equal(noVisit.type,'DOWNTIME_COMMAND_REJECTED');
+  assert.match(noVisit.data.reason,/Requires Legendary Forge/);
+  await fs.mkdir(file+'.tmp');
+  const refused = await aldric.command(command);
+  assert.equal(refused.type,'DOWNTIME_COMMAND_REJECTED');
+  assert.match(refused.data.reason,/could not be saved/);
+  const rolledBack = await aldric.state();
+  assert.equal(rolledBack.revision,before.revision);
+  assert.deepEqual(rolledBack.data.game,before.data.game);
+  await fs.rmdir(file+'.tmp');
+
+  const accepted = await aldric.command(command);
+  assert.equal(accepted.type,'DOWNTIME_COMMAND_ACK',accepted.data.reason);
+  assert.equal(accepted.data.result.resultName,'Crown of Resolve');
+  assert.equal(accepted.data.result.goldSpent,220);
+  assert.deepEqual(accepted.data.result.materials.map(({id,qty})=>({id,qty})),[{id:'LT098',qty:1},{id:'LT105',qty:1},{id:'LT068',qty:2}]);
+  aldric.socket.terminate();
+  await stopHost(host);
+  host = await startHost(dir,port);
+  const rejoined = await connect(port,'Aldric',aldric.token);
+  players.push(rejoined);
+  const replay = await rejoined.command(command);
+  assert.equal(replay.data.duplicate,true);
+  assert.deepEqual(replay.data.result,accepted.data.result);
+  const restored = await rejoined.state(), saved = JSON.parse(await fs.readFile(file,'utf8')).state;
+  for(const state of [restored.data.game,saved.game]){
+   assert.equal(state.gold,before.data.game.gold-220);
+   assert.equal(state.actions,before.data.game.actions);
+   assert.deepEqual(state.hero,before.data.game.hero);
+   assert.deepEqual(state.tiles,before.data.game.tiles);
+   assert.deepEqual(state.inventory.Aldric,[{key:'equipment:EQ109',kind:'equipment',id:'EQ109',qty:1}]);
+   assert.deepEqual(state.inventory.Lyra,before.data.game.inventory.Lyra);
+   assert.deepEqual(state.lootDiscard,['LT032','LT098','LT105','LT068','LT068']);
+   assert.deepEqual(state.partyQuestItems,before.data.game.partyQuestItems);
+   assert.equal(legacy.legendaryForgeUnlocked(state),true);
+  }
+ } finally {
+  for(const player of players)player.socket.terminate();
+  await stopHost(host);
+  await fs.rm(dir,{recursive:true,force:true});
+ }
+});
+
+for(const [recipeId,trophy,otherTrophy,cost,resultName] of [
+ ['CR187','LT094','LT160',120,'Restored Chieftain Crown'],
+ ['CR190','LT160','LT094',0,'Mounted Ascendant Keystone'],
+]) test(`${recipeId} room preserves the other Q012 trophy and saves one result across replay`, {timeout: 20000}, async () => {
+ const dir = await fs.mkdtemp(path.join(os.tmpdir(), `asc-q012-trophy-${recipeId}-room-`));
+ const players = [];
+ let host;
+ try {
+  const port = await reservePort(), game = fixture(), file = path.join(dir, `${room}.json`);
+  const instance = `q012-trophy-${recipeId}`;
+  game.campaign = {currentQuest:'Q036',activeEvent:'WE012',instanceId32537:instance,day:12,downtime:false,
+   history:[],questStatus:{Q012:'Completed',Q036:'Available'},c3SavedFacilities:{L089:true},
+   professionMastery3280:{Enchanting:10},c34Quest:{id:'Q036',resolved:false,flags:{transformed:true,heartforgedDefeated:true},
+    objectives:Object.fromEntries([0,1,2].map(index=>[`L124#${index}`,{loc:'L124',hp:0,max:2}]))},
+   q012Trophies1061:{quest:'Q012',event:'WE004',instance,day:2,source:'Q012-victory',
+    items:{LT094:{status:'awarded',hero:'Aldric'},LT160:{status:'awarded',hero:'Aldric'}}}};
+  game.tiles = {'0,0':{id:'L124',name:'Mountain Heart Chamber',revealed:true,enemies:[]}};
+  game.lyra.x = 0;
+  game.gold = 200;
+  const recipe = legacy.recipe(recipeId);
+  game.inventory.Aldric = [...recipe.materials.map(({id,qty})=>item(id,qty)),item(otherTrophy,1)];
+  const victory = questRewards.finishMountainHeart(game,'Seal',{id:'forge-trophy-test',actor:'Aldric'});
+  assert.equal(victory.error,undefined);
+  assert.equal(legacy.act(victory.game,'Aldric','Craft').error,undefined);
+  await fs.writeFile(file,JSON.stringify({state:{game:victory.game,adventureStarted32723:true}}));
+  host = await startHost(dir,port);
+  const aldric = await connect(port,'Aldric');
+  players.push(aldric);
+  const before = await aldric.state();
+  const command = {id:`trophy-craft-${recipeId}`,op:'CRAFT_RECIPE',type:'CraftRecipe',token:legacy.token(before.data.game),recipeId,craftSite:'L089'};
+  await fs.mkdir(file+'.tmp');
+  const refused = await aldric.command(command);
+  assert.equal(refused.type,'DOWNTIME_COMMAND_REJECTED');
+  assert.match(refused.data.reason,/could not be saved/);
+  const rolledBack = await aldric.state();
+  assert.equal(rolledBack.revision,before.revision);
+  assert.deepEqual(rolledBack.data.game,before.data.game);
+  await fs.rmdir(file+'.tmp');
+
+  const accepted = await aldric.command(command);
+  assert.equal(accepted.type,'DOWNTIME_COMMAND_ACK',accepted.data.reason);
+  assert.equal(accepted.data.result.resultName,resultName);
+  assert.equal(accepted.data.result.goldSpent,cost);
+  assert.deepEqual(accepted.data.result.materials,recipe.materials);
+  aldric.socket.terminate();
+  await stopHost(host);
+  host = await startHost(dir,port);
+  const rejoined = await connect(port,'Aldric',aldric.token);
+  players.push(rejoined);
+  const replay = await rejoined.command(command);
+  assert.equal(replay.data.duplicate,true);
+  assert.deepEqual(replay.data.result,accepted.data.result);
+  const restored = await rejoined.state(), saved = JSON.parse(await fs.readFile(file,'utf8')).state;
+  for (const state of [restored.data.game,saved.game]) {
+   assert.equal(state.gold,before.data.game.gold-cost);
+   assert.equal(state.actions,before.data.game.actions);
+   assert.deepEqual(state.inventory.Aldric,[item(otherTrophy,1)]);
+   assert.deepEqual(state.lootDeck,before.data.game.lootDeck);
+   assert.deepEqual(state.lootDiscard,recipe.materials.map(({id})=>id));
+   assert.equal(state.lootDiscard.filter(id=>id===trophy).length,1);
+   assert.deepEqual(state.campaign.q012Trophies1061,before.data.game.campaign.q012Trophies1061);
+   assert.equal(state.craftedSpecials.length,1);
+   assert.equal(state.craftedSpecials[0].name,resultName);
+  }
+ } finally {
+  for(const player of players)player.socket.terminate();
+  await stopHost(host);
+  await fs.rm(dir,{recursive:true,force:true});
+ }
+});
+
+test('Q010 Mine Collapse Charge spends one Action and one crafted copy in its authorized room', {timeout: 20000}, async () => {
+ const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'asc-q010-mine-charge-room-'));
+ const players = [];
+ let host;
+ try {
+  const port = await reservePort(), game = fixture(), file = path.join(dir, `${room}.json`);
+  const charge = 'CRAFT:CR169:Mine Collapse Charge';
+  game.campaign = {
+   instanceId32537: 'mine-charge-test', activeEvent: 'WE004', currentQuest: 'Q010',
+   day: 1, downtime: false, questStatus: {Q010: 'Available'},
+   genericQuest: {id: 'Q010', counters: {gateHp: 12, ballistas: [0, 0]}, flags: {q010Setup: true}},
+  };
+  game.tiles = {
+   '0,0': {id: 'L031', name: 'Goblin Mines', enemies: [], revealed: true, visited: true},
+   '1,0': {id: 'L000', name: 'Stonebrook', enemies: [], revealed: true, visited: true},
+   '2,0': {id: 'L020', name: 'Goblin Fortress Gate', enemies: [], revealed: true, visited: true},
+  };
+  game.partyQuestItems = ['LT118', charge, charge];
+  await fs.writeFile(file, JSON.stringify({state: {game, adventureStarted32723: true}}));
+  host = await startHost(dir, port);
+  const aldric = await connect(port, 'Aldric');
+  players.push(aldric);
+  const lyra = await connect(port, 'Lyra');
+  players.push(lyra);
+  const send = (player, type, payload) => player.wait(player.send(type, {
+   questEpoch33626: epoch, round: game.round, ...payload,
+  }), packet => [type + '_ACK', type + '_REJECTED'].includes(packet.type) && packet.data.id === payload.id);
+  const use = (player, payload = {}) => send(player, 'MECHANICS_COMMAND', {
+   id: 'arm-mine-charge', hero: 'Aldric', op: 'Q010_MINE_CHARGE_1061', tileKey: '0,0', ...payload,
+  });
+
+  const lyraTurn = await send(lyra, 'TURN_COMMAND', {id: 'claim-off-site', hero: 'Lyra', op: 'CLAIM_TURN'});
+  assert.equal(lyraTurn.type, 'TURN_COMMAND_ACK', lyraTurn.data.reason);
+  const offSite = await use(lyra, {id: 'arm-off-site', hero: 'Lyra', tileKey: '1,0'});
+  assert.equal(offSite.type, 'MECHANICS_COMMAND_REJECTED');
+  assert.match(offSite.data.reason, /revealed Goblin Mines/);
+  assert.match((await use(lyra, {id: 'arm-other-hero'})).data.reason, /your own Hero/);
+  assert.match((await use(aldric, {id: 'arm-off-turn'})).data.reason, /current Hero/);
+  const offSiteState = (await lyra.state()).data.game;
+  assert.equal(offSiteState.roomAuthority3300.actions.Lyra, lyraTurn.data.turn.actions.Lyra);
+  assert.deepEqual(offSiteState.partyQuestItems, game.partyQuestItems);
+  assert.equal(offSiteState.campaign.q010MineCharge1061, undefined);
+
+  const passed = await send(lyra, 'TURN_COMMAND', {id: 'pass-off-site', hero: 'Lyra', op: 'PASS'});
+  assert.equal(passed.type, 'TURN_COMMAND_ACK', passed.data.reason);
+  const aldricTurn = await send(aldric, 'TURN_COMMAND', {id: 'claim-charge', hero: 'Aldric', op: 'CLAIM_TURN'});
+  assert.equal(aldricTurn.type, 'TURN_COMMAND_ACK', aldricTurn.data.reason);
+  assert.equal(aldricTurn.data.turn.actions.Aldric, 3);
+  const before = await aldric.state();
+  const accepted = await use(aldric);
+  assert.equal(accepted.type, 'MECHANICS_COMMAND_ACK', accepted.data.reason);
+  assert.deepEqual(accepted.data.result, {changed: true, armed: true, cost: 1, armedRound: game.round, tileKey: '0,0'});
+  assert.equal(accepted.data.turn.actions.Aldric, 2);
+  assert.equal((await use(aldric)).data.duplicate, true);
+  assert.match((await use(aldric, {tileKey: '2,0'})).data.reason, /different sabotage action/);
+  assert.match((await use(lyra, {hero: 'Lyra'})).data.reason, /different sabotage action/);
+  const second = await use(aldric, {id: 'arm-second-charge'});
+  assert.equal(second.type, 'MECHANICS_COMMAND_REJECTED');
+  assert.match(second.data.reason, /already blocked/);
+
+  const committed = await lyra.state();
+  const stale = structuredClone(before.data);
+  const patch = aldric.send('GAME_PATCH_3322', {baseRevision: committed.revision, questEpoch33626: epoch, state: stale});
+  await aldric.wait(patch, packet => ['STATE', 'GAME_PATCH_REJECTED_3322'].includes(packet.type));
+  const peers = await lyra.state();
+
+  for (const player of players) player.socket.terminate();
+  await stopHost(host);
+  host = await startHost(dir, port);
+  const rejoined = await connect(port, 'Aldric', aldric.token);
+  players.push(rejoined);
+  const replay = await use(rejoined);
+  assert.equal(replay.type, 'MECHANICS_COMMAND_ACK', replay.data.reason);
+  assert.equal(replay.data.duplicate, true);
+  assert.deepEqual(replay.data.result, accepted.data.result);
+  const restored = await rejoined.state(), saved = JSON.parse(await fs.readFile(file, 'utf8')).state;
+  for (const {game: state} of [committed.data, peers.data, restored.data, saved]) {
+   assert.deepEqual(state.partyQuestItems, ['LT118', charge]);
+   assert.deepEqual(state.campaign.q010MineCharge1061, {hero: 'Aldric', armedRound: game.round});
+   assert.deepEqual(state.sabotageActionReceipts1061, [{
+    id: 'arm-mine-charge', hero: 'Aldric', op: 'Q010_MINE_CHARGE_1061', tileKey: '0,0',
+    round: game.round, epoch, result: accepted.data.result,
+   }]);
+   assert.equal(state.roomAuthority3300.actions.Aldric, 2);
+   assert.equal(state.campaign.genericQuest.counters.gateHp, 12);
+  }
+ } finally {
+  for (const player of players) player.socket.terminate();
+  await stopHost(host);
+  await fs.rm(dir, {recursive: true, force: true});
+ }
+});
+
+test('CR123 room Arcane Forge upgrades one unequipped Heavy Crossbow after Q025', {timeout: 20000}, async () => {
+ const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'asc-explosive-crossbow-room-'));
+ const players = [];
+ let host;
+ try {
+  const port = await reservePort(), game = fixture(), file = path.join(dir, `${room}.json`);
+  delete game.campaign.masterworksDowntime1061;
+  delete game.campaign.masterworksDowntimeAuthority1061;
+  game.campaign.questRewardReceipts33622 = {
+   'prep-ironspine|WE009|Q025|12|Completed': {key: 'prep-ironspine|WE009|Q025|12|Completed', quest: 'Q025', event: 'WE009', instance: 'prep-ironspine', day: 12},
+  };
+  game.campaign.lastQuestOutcome.event = 'WE009';
+  game.campaign.history[0].event = 'WE009';
+  game.campaign.professionMastery3280.Blacksmithing = 7;
+  game.campaign.serviceAccess.L089 = true;
+  game.tiles['1,0'] = {id: 'L089', name: 'High Forge', enemies: [], edges: {W: true}, revealed: true};
+  game.hero.x = 1;
+  game.lyra.x = 0;
+  const crossbow = {key: 'equipment:EQ054', kind: 'equipment', id: 'EQ054', qty: 1};
+  const attached = {...crossbow, instanceId: 'mounted-crossbow', attachment: {id: 'XR013'}};
+  const materials = [item('LT039', 2), item('LT065', 3), item('LT034', 3)];
+  game.inventory = {Aldric: [attached, ...materials], Lyra: [crossbow, ...materials]};
+  game.equipped.Aldric.Weapon = 'EQ054';
+  game.gold = 260;
+  game.lootDeck = ['LT034', 'LT039'];
+  game.lootDiscard = ['LT015'];
+  game.equipmentDecks = {Uncommon: ['EQ030'], Epic: ['EQ058']};
+  assert.equal(legacy.act(game, 'Aldric', 'Craft').error, undefined);
+  assert.equal(legacy.act(game, 'Lyra', 'Craft').error, undefined);
+  await fs.writeFile(file, JSON.stringify({state: {game, adventureStarted32723: true}}));
+  host = await startHost(dir, port);
+  const aldric = await connect(port, 'Aldric'), lyra = await connect(port, 'Lyra');
+  players.push(aldric, lyra);
+  const initial = await lyra.state();
+  const command = {id: 'upgrade-heavy-crossbow', op: 'CRAFT_RECIPE', type: 'CraftRecipe', token: legacy.token(initial.data.game), recipeId: 'CR123'};
+
+  const offSite = await lyra.command({...command, id: 'no-arcane-forge'});
+  assert.equal(offSite.type, 'DOWNTIME_COMMAND_REJECTED');
+  assert.match(offSite.data.reason, /Requires Arcane Forge/);
+  assert.match((await lyra.command({...command, hero: 'Aldric'})).data.reason, /own connected Hero/);
+  const blocked = await aldric.command(command);
+  assert.equal(blocked.type, 'DOWNTIME_COMMAND_REJECTED');
+  assert.match(blocked.data.reason, /Heavy Crossbow/);
+  const beforeUnequip = await lyra.state();
+  assert.equal(beforeUnequip.revision, initial.revision);
+  for (const field of ['inventory', 'equipped', 'gold', 'lootDiscard']) {
+   assert.deepEqual(beforeUnequip.data.game[field], initial.data.game[field], field);
+  }
+
+  let at = aldric.send('REQUEST_RESOURCE_STATE', {});
+  const resources = (await aldric.wait(at, packet => packet.type === 'RESOURCE_STATE')).data;
+  const unequipped = structuredClone(resources.resources);
+  for (const field of ['goldLedger1067', 'lore', 'evidence', 'partyResources1058', 'mechanics33621', 'extraTurns33621', 'activeMerchant']) {
+   delete unequipped[field];
+  }
+  unequipped.equipped.Aldric.Weapon = null;
+  unequipped.inventory.Aldric.push(crossbow);
+  at = aldric.send('RESOURCE_COMMAND', {id: 'unequip-heavy-crossbow', hero: 'Aldric', round: game.round, questEpoch33626: epoch,
+   baseSeq: resources.seq, resources: unequipped});
+  const moved = await aldric.wait(at, packet => packet.data?.id === 'unequip-heavy-crossbow');
+  assert.equal(moved.type, 'RESOURCE_COMMAND_ACK', moved.data.reason);
+  const ready = await lyra.state();
+  assert.equal(ready.data.game.equipped.Aldric.Weapon, null);
+  assert.deepEqual(ready.data.game.inventory.Aldric, [attached, ...materials, crossbow]);
+
+  await fs.mkdir(file + '.tmp');
+  const refused = await aldric.command(command);
+  assert.equal(refused.type, 'DOWNTIME_COMMAND_REJECTED');
+  assert.match(refused.data.reason, /could not be saved/);
+  const rolledBack = await lyra.state();
+  assert.equal(rolledBack.revision, ready.revision);
+  for (const field of ['inventory', 'equipped', 'gold', 'lootDeck', 'lootDiscard', 'equipmentDecks', 'downtimeAuthority33622']) {
+   assert.deepEqual(rolledBack.data.game[field], ready.data.game[field], field);
+  }
+  await fs.rmdir(file + '.tmp');
+
+  const accepted = await aldric.command(command);
+  assert.equal(accepted.type, 'DOWNTIME_COMMAND_ACK', accepted.data.reason);
+  assert.equal(accepted.data.result.recipeId, 'CR123');
+  assert.equal(accepted.data.result.goldSpent, 205);
+  assert.equal((await aldric.command(command)).data.duplicate, true);
+  const synced = await lyra.state(), saved = JSON.parse(await fs.readFile(file, 'utf8')).state;
+  for (const state of [synced.data, saved]) {
+   assert.equal(state.game.gold, initial.data.game.gold - 205);
+   assert.equal(state.game.actions, initial.data.game.actions);
+   assert.deepEqual(state.game.lootDeck, initial.data.game.lootDeck);
+   assert.deepEqual(state.game.equipmentDecks, initial.data.game.equipmentDecks);
+   assert.deepEqual(state.game.lootDiscard, ['LT015', 'LT039', 'LT065', 'LT065', 'LT034', 'LT034']);
+   assert.deepEqual(state.game.inventory.Aldric, [attached, item('LT039', 1), item('LT065', 1), item('LT034', 1),
+    {key: 'equipment:EQ057', kind: 'equipment', id: 'EQ057', qty: 1}]);
+   assert.deepEqual(state.game.inventory.Lyra, initial.data.game.inventory.Lyra);
+   assert.equal(state.game.downtimeAuthority33622.commands[command.id].result.recipeId, 'CR123');
+  }
+ } finally {
+  for (const player of players) player.socket.terminate();
+  await stopHost(host);
+  await fs.rm(dir, {recursive: true, force: true});
+ }
+});
+
+for (const trustedHistory of [false, true]) {
+ const title = trustedHistory
+  ? 'High Forge restores Arcane Forge access from a trusted legacy Q025 completion'
+  : 'Forged Q025 status and receipts do not unlock High Forge before or after a room restart';
+ test(title, {timeout: 20000}, async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'asc-arcane-forge-evidence-'));
+  const players = [];
+  let host;
+  try {
+   const port = await reservePort(), game = fixture(), file = path.join(dir, `${room}.json`);
+   delete game.campaign.masterworksDowntime1061;
+   delete game.campaign.masterworksDowntimeAuthority1061;
+   const rescue = {quest: 'Q025', event: 'WE009', day: 1, outcome: 'Completed'};
+   const nextQuest = {quest: 'Q026', event: 'WE009', day: 2, outcome: 'Completed'};
+   Object.assign(game.campaign, {currentQuest: 'Q026', day: 3, lastQuestOutcome: nextQuest,
+    questStatus: {Q025: trustedHistory ? 'Completed' : 'Available', Q026: 'Completed'},
+    history: trustedHistory ? [rescue, nextQuest] : [nextQuest], professionMastery3280: {Blacksmithing: 7}});
+   game.tiles['1,0'] = {id: 'L089', name: 'High Forge', enemies: [], edges: {W: true}, revealed: true};
+   game.hero.x = 1;
+   game.gold = 260;
+   game.inventory.Aldric = [{key: 'equipment:EQ054', kind: 'equipment', id: 'EQ054', qty: 1},
+    item('LT039', 1), item('LT065', 2), item('LT034', 2)];
+   assert.equal(legacy.act(game, 'Aldric', 'Craft').error, undefined);
+   await fs.writeFile(file, JSON.stringify({state: {game, adventureStarted32723: true}}));
+   host = await startHost(dir, port);
+   const owner = await connect(port, 'Aldric');
+   players.push(owner);
+   const initial = await owner.state();
+   const command = {id: 'craft-with-q025-evidence', op: 'CRAFT_RECIPE', type: 'CraftRecipe',
+    token: legacy.token(initial.data.game), recipeId: 'CR123'};
+   assert.equal(initial.data.game.campaign.legacyArcaneForge1061, trustedHistory);
+   if (trustedHistory) {
+    const crafted = await owner.command(command);
+    assert.equal(crafted.type, 'DOWNTIME_COMMAND_ACK', crafted.data.reason);
+    assert.equal(crafted.data.result.goldSpent, 205);
+    return;
+   }
+
+   const forged = structuredClone(initial.data);
+   const campaign = forged.game.campaign;
+   campaign.questStatus.Q025 = 'Completed';
+   campaign.history.unshift(rescue);
+   campaign.legacyArcaneForge1061 = true;
+   const key = 'prep-ironspine|WE009|Q025|1|Completed';
+   campaign.questRewardReceipts33622 = {[key]: {key, quest: 'Q025', event: 'WE009', instance: campaign.instanceId32537, day: 1}};
+   const at = owner.send('GAME_PATCH_3322', {baseRevision: initial.revision, questEpoch33626: epoch, state: forged});
+   await owner.wait(at, packet => ['STATE', 'GAME_PATCH_REJECTED_3322'].includes(packet.type));
+   const current = await owner.state();
+   assert.equal(current.data.game.campaign.legacyArcaneForge1061, false);
+   assert.equal(current.data.game.campaign.questRewardReceipts33622?.[key], undefined);
+   assert.match((await owner.command(command)).data.reason, /Requires Arcane Forge/);
+
+   owner.socket.terminate();
+   await stopHost(host);
+   host = await startHost(dir, port);
+   const rejoined = await connect(port, 'Aldric', owner.token);
+   players.push(rejoined);
+   const restored = await rejoined.state();
+   assert.equal(restored.data.game.campaign.legacyArcaneForge1061, false);
+   assert.equal(restored.data.game.campaign.questRewardReceipts33622?.[key], undefined);
+   const denied = await rejoined.command(command);
+   assert.equal(denied.type, 'DOWNTIME_COMMAND_REJECTED');
+   assert.match(denied.data.reason, /Requires Arcane Forge/);
+   assert.deepEqual(restored.data.game.inventory, initial.data.game.inventory);
+   assert.equal(restored.data.game.gold, initial.data.game.gold);
+  } finally {
+   for (const player of players) player.socket.terminate();
+   await stopHost(host);
+   await fs.rm(dir, {recursive: true, force: true});
+  }
+ });
+}
 
 async function reservePort() {
  const listener = net.createServer();
