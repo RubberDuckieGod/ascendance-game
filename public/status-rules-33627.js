@@ -12,7 +12,7 @@ const TEXT={
 };
 const definitions=typeof module==='object'&&module.exports?require('./status-reference-33628.js'):globalThis.ascStatusDefinitions33628;
 for(const row of definitions.rows)if(!['Bleeding','Stunned','Slowed'].includes(row.Name))TEXT[row.Name]=row.Effect;
-const name=c=>{const raw=typeof c==='string'?c:c?.name,n=definitions.byId[raw]?.Name||raw;return n==='Stealthed'?'Stealth':n};
+const name=c=>{const raw=typeof c==='string'?c:c?.name||definitions.byId[c?.id]?.Name,n=definitions.byId[raw]?.Name||raw;return n==='Stealthed'?'Stealth':n};
 const conditions=unit=>Array.isArray(unit?.conditions)?unit.conditions:[];
 const has=(unit,status)=>conditions(unit).some(c=>name(c)===name(status));
 // Preserve absent legacy flags during no-op cleanup; existing flags remain
@@ -252,8 +252,13 @@ function heroEnd(g,h,options={}){
 const HARMFUL=new Set(definitions.rows.filter(row=>row.Type==='Harmful').map(row=>row.Name));
 const isHarmful=status=>HARMFUL.has(name(status));
 function eclipseCheck(g,h,n,random=Math.random){const b=body(g,h),p=position(g,h),t=p&&g.tiles?.[p.x+','+p.y];if(t?.id!=='L226'||Number(g.campaign?.c6Sunfall||0)<6||definitions.byName[name(n)]?.Type!=='Beneficial'||t.eclipseStatusRound1063===g.round)return true;t.eclipseStatusRound1063=g.round;if(t.firstDawnAid===true||g.campaign?.firstDawnEclipseAid===true)return true;const die=1+Math.floor(random()*6);if(die<=2){remove(b,name(n));return false}return true}
+function equipmentImmunity(g,hero,status){
+ const accessories=g?.equipped?.[hero]?.Accessory;
+ return name(status)==='Weakened'&&Array.isArray(accessories)&&accessories.includes('EQ109')?'Crown of Resolve — Unbroken':null;
+}
 function application(unit,status,options={}){
  const n=name(status),blocked=by=>({allowed:false,blockedBy:by});
+ const immunity=equipmentImmunity(options.game,options.hero,n);if(immunity)return blocked(immunity);
  if(n==='Burning'&&(has(unit,'Wet')||has(unit,'Fireproof')))return blocked(has(unit,'Wet')?'Wet':'Fireproof');
  for(const [immune,names]of [['Coldproof',['Chilled','Frozen']],['Shockproof',['Shocked','Electrified']],['Venomproof',['Poisoned']],['Consecrated',['Cursed','Hexed']],['Steadfast',['Frightened','Panicked','Shaken']]])if(names.includes(n)&&has(unit,immune))return blocked(immune);
  for(const [immune,eligible]of [['Unstoppable',['Rooted','Knocked Down','Grappled','Restrained'].includes(n)],['Ward',HARMFUL.has(n)]])if(eligible&&has(unit,immune)){remove(unit,immune);return {...blocked(immune),consumed:immune}}
@@ -264,5 +269,5 @@ function attackModifier(unit){return (has(unit,'Berserk')?2:0)+Number(has(unit,'
 function armorValue(unit,base,options={}){let value=Number(base||0)-Number(has(unit,'Vulnerable'))-Number(has(unit,'Cracked Armor'))-Number(has(unit,'Berserk'));if(has(unit,'Corroded'))value=Math.min(value-1,Number(options.printedArmor??unit?.armor??base));return Math.max(0,value)}
 function movementError(unit){if(has(unit,'Frozen')||has(unit,'Restrained'))return 'Frozen or Restrained figures cannot Move.';if(has(unit,'Stunned'))return 'Stunned figures cannot Move.';if(has(unit,'Rooted')||has(unit,'Knocked Down'))return 'Rooted or Knocked Down figures cannot voluntarily Move.';return null}
 function actionError(unit,options={}){if(has(unit,'Stunned'))return 'Stunned figures cannot perform Actions or Reactions.';if(options.duringTurn!==false&&has(unit,'Knocked Down'))return 'Your first Action must be Stand while Knocked Down.';return null}
-return {TEXT,definitions,woundActive,woundPending,woundSetup,woundReconcile,woundPreserve,eclipseCheck,name,conditions,has,remove,body,position,isConcealed,ignoresEngagement,canEnemyTarget,breakConcealment,maxHp,activationToken,smokeTurn,smokeAllowsMove,placeSmoke,expireSmoke,preserveSmoke,isHarmful,application,recordApplication,recordTemporaryApplication,expire,expireRound,withRecovery,recoveryAmount,setRecoveryInterceptor1074,additionalActions,attackModifier,armorValue,attackEffects,killEffects,damage,setDamageInterceptor1074,start,end,heroStart,heroEnd,markHeroDefeated,movementError,actionError};
+return {TEXT,definitions,woundActive,woundPending,woundSetup,woundReconcile,woundPreserve,eclipseCheck,name,conditions,has,remove,body,position,isConcealed,ignoresEngagement,canEnemyTarget,breakConcealment,maxHp,activationToken,smokeTurn,smokeAllowsMove,placeSmoke,expireSmoke,preserveSmoke,isHarmful,equipmentImmunity,application,recordApplication,recordTemporaryApplication,expire,expireRound,withRecovery,recoveryAmount,setRecoveryInterceptor1074,additionalActions,attackModifier,armorValue,attackEffects,killEffects,damage,setDamageInterceptor1074,start,end,heroStart,heroEnd,markHeroDefeated,movementError,actionError};
 });

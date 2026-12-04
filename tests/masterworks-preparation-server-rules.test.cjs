@@ -378,6 +378,7 @@ test('Q036 room victory unlocks a durable visit to the Legendary Forge without m
   game.gold = 300;
   game.inventory.Aldric = [item('LT098',1),item('LT105',1),item('LT068',2)];
   game.lootDiscard = ['LT032'];
+  game.equipmentDecks = {Legendary:['EQ008','EQ027','EQ109','EQ119']};
   await fs.writeFile(file,JSON.stringify({state:{game,adventureStarted32723:true}}));
   host = await startHost(dir,port);
   const aldric = await connect(port,'Aldric');
@@ -404,6 +405,7 @@ test('Q036 room victory unlocks a durable visit to the Legendary Forge without m
   const selected = await aldric.command({id:'choose-craft-after-q036',op:'ACTIVITY',type:'Craft',token});
   assert.equal(selected.type,'DOWNTIME_COMMAND_ACK',selected.data.reason);
   const before = await aldric.state(), command = {...visit,token};
+  assert.equal(before.data.game.equipmentDecks.Legendary.filter(id=>id==='EQ109').length,1);
   const wrongSite = await aldric.command({...command,id:'unauthorized-forge',craftSite:'L088'});
   assert.equal(wrongSite.type,'DOWNTIME_COMMAND_REJECTED');
   assert.match(wrongSite.data.reason,/authorized crafting site/);
@@ -438,8 +440,10 @@ test('Q036 room victory unlocks a durable visit to the Legendary Forge without m
    assert.equal(state.actions,before.data.game.actions);
    assert.deepEqual(state.hero,before.data.game.hero);
    assert.deepEqual(state.tiles,before.data.game.tiles);
-   assert.deepEqual(state.inventory.Aldric,[{key:'equipment:EQ109',kind:'equipment',id:'EQ109',qty:1}]);
+   assert.deepEqual(state.inventory.Aldric,[...before.data.game.inventory.Aldric.filter(item=>item.kind==='equipment'),
+    {key:'equipment:EQ109',kind:'equipment',id:'EQ109',qty:1}]);
    assert.deepEqual(state.inventory.Lyra,before.data.game.inventory.Lyra);
+   assert.deepEqual(state.equipmentDecks.Legendary,before.data.game.equipmentDecks.Legendary.filter(id=>id!=='EQ109'));
    assert.deepEqual(state.lootDiscard,['LT032','LT098','LT105','LT068','LT068']);
    assert.deepEqual(state.partyQuestItems,before.data.game.partyQuestItems);
    assert.equal(legacy.legendaryForgeUnlocked(state),true);

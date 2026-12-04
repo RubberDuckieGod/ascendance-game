@@ -1,12 +1,17 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path'),net=require('node:net'),{spawn}=require('node:child_process'),{once}=require('node:events'),WebSocket=require('ws');
 const clone=x=>structuredClone(x);
-function fixture({entry=false,prayer=false,passage=false,passive=false}={}){
+function fixture({entry=false,prayer=false,passage=false,passive=false,crown=false}={}){
  const card=(id,uid)=>({id,uid,name:id==='H003-016'?'Shepherd the Faithful':'Prayer of Restoration',cost:1,category:id==='H003-016'?'Movement':'Support',speed:'Action'});
  const g={round:1,phase:'Hero Phase',activeHero:'Elara',partyHeroes:['Elara','Aldric'],hero:{x:0,y:0},hp:5,actions:0,conditions:[],inspired:false,heroDeck:[{id:'H001-001',uid:'aldric-entry-draw',name:'Audit draw'}],heroHand:[{id:'H001-002',uid:'aldric-initial',name:'Audit initial'}],heroDiscard:[],heroRuntimeStates:{Elara:{hp:5,maxHp:10,actions:3,x:0,y:0,conditions:[],deck:[1,2,3].map(n=>({id:'H003-001',uid:'elara-draw-'+n,name:'Audit draw '+n})),hand:prayer?[card('H003-013','prayer-1'),card('H003-013','prayer-2')]:[card('H003-016','shepherd')],discard:[]}},equipped:{Elara:{Weapon:null,Armor:null,Accessory:['EQ142']},Aldric:{Weapon:'EQ003',Armor:'EQ086',Shield:'EQ078',Accessory:[]}},inventory:{Elara:[],Aldric:[]},partyQuestItems:[],lootDeck:[],lootDiscard:[],equipmentDecks:{Common:['EQ001']},gold:100,reputation:0,xp:{Elara:500,Aldric:0},levels:{Elara:3,Aldric:1},heroKills3259:{Elara:0,Aldric:0},tiles:{'0,0':{id:'L001',name:'Origin',terrain:'Road',traits:['Outdoor'],edges:{E:true},visited:true,revealResolved:true,enc:false,enemies:[],searchLimit:1,searchCount:0},'1,0':{id:'L003',name:'Destination',terrain:'Road',traits:['Outdoor'],edges:{W:true},visited:!entry,revealResolved:true,enc:entry,enemies:[],searchLimit:1,searchCount:0}},pool:[],searchDeck:[],encDeck:[{id:'EN029',name:'Traveling Merchant',type:'Merchant',a:'Buy/sell Common Equipment',b:'Buy/sell Common or Uncommon Equipment',c:'Buy/sell up to Rare Equipment; one Item is free',d:'Buy/sell any non-Unique Equipment; one purchase costs 25 Gold less',reward:'Merchant access'}],encDiscard:[],campaign:{currentQuest:'Q002',activeEvent:'WE001',instanceId32537:'HEALING-SERVER-33627',day:1,downtime:false,questStatus:{Q002:'Available'},history:[],heroFates:{},q002:{resolved:false,wagons:[]}}};
  if(passage){g.partyHeroes.push('Asha');g.heroRuntimeStates.Asha={hp:10,maxHp:10,actions:0,x:0,y:0,conditions:[],deck:[],hand:[],discard:[]};g.equipped.Asha={Accessory:[]};g.inventory.Asha=[];g.levels.Asha=5;g.asc329={totem:{'1,0':1}}}
  if(prayer){g.partyHeroes.push('Seraphine');g.seraphine={hp:11,maxHp:11,actions:0,x:0,y:0,conditions:[],oathboundRound:0};g.seraphineDeck=[];g.seraphineHand=[];g.seraphineDiscard=[];g.equipped.Seraphine={Accessory:[]};g.inventory.Seraphine=[];g.levels.Seraphine=1}
  if(passive){g.partyHeroes.push('Thorne');g.heroRuntimeStates.Thorne={hp:10,maxHp:10,actions:0,x:0,y:0,conditions:[],deck:[],hand:[],discard:[]};g.equipped.Thorne={Accessory:[]};g.inventory.Thorne=[];g.levels.Thorne=7;g.tiles['0,0'].vineTerrain32526={owner:'Thorne'}}
+ if(crown){
+  g.equipped.Elara.Accessory.push('EQ109');
+  g.heroRuntimeStates.Elara.conditions=['SE007','Ward'];
+  g.heroRuntimeStates.Elara.statusDurations33628={Weakened:{duration:'Until removed.',appliedToken:'prior'}};
+ }
  return g;
 }
 async function port(){return new Promise((resolve,reject)=>{const s=net.createServer();s.on('error',reject);s.listen(0,'127.0.0.1',()=>{const p=s.address().port;s.close(()=>resolve(p))})})}
@@ -25,5 +30,29 @@ test('Hero ledger applies immunity and consumes Ward without losing other condit
   let g=(await r.a.canonical()).data.game;assert.equal(g.heroRuntimeStates.Elara.conditions.includes('Burning'),false);assert.equal(g.heroRuntimeStates.Elara.conditions.includes('Ward'),false);assert.equal(g.heroRuntimeStates.Elara.conditions.includes('Inspired'),true);
   await r.a.rpc('HERO_COMMAND','',{changes:[{hero:'Elara',addConditions:['Burning']}]});g=(await r.a.canonical()).data.game;assert.equal(g.heroRuntimeStates.Elara.conditions.includes('Burning'),true);
   await r.a.rpc('HERO_COMMAND','',{changes:[{hero:'Elara',addConditions:['Venomproof','Poisoned']}]});g=(await r.a.canonical()).data.game;assert.equal(g.heroRuntimeStates.Elara.conditions.includes('Venomproof'),true);assert.equal(g.heroRuntimeStates.Elara.conditions.includes('Poisoned'),false);
+ }finally{await r.close()}
+});
+
+test('Hero ledger enforces Unbroken while preserving existing Weakened and independent Conditions',{timeout:20000},async()=>{
+ const r=await room({crown:true});
+ try{
+  const S=require('../public/status-rules-33627.js');
+  const before=(await r.a.canonical()).data.game.heroRuntimeStates.Elara;
+  const addConditions=['Weakened',{name:'Weakened'},{id:'SE007'},'Inspired'];
+  const result=await r.a.rpc('HERO_COMMAND','',{changes:[{hero:'Elara',addConditions}]});
+  assert.equal(result.type,'HERO_COMMAND_ACK',result.data.reason);
+  for(const client of [r.a,r.b]){
+   const unit=(await client.canonical()).data.game.heroRuntimeStates.Elara;
+   assert.deepEqual(unit.conditions,['SE007','Ward','Inspired']);
+   assert.deepEqual(unit.statusDurations33628.Weakened,before.statusDurations33628.Weakened);
+  }
+  const partial=await r.a.rpc('HERO_COMMAND','',{changes:[{hero:'Elara',removeConditions:['SE007'],addConditions:[{name:'Weakened'}]}]});
+  assert.equal(partial.type,'HERO_COMMAND_ACK',partial.data.reason);
+  await r.a.rpc('HERO_COMMAND','',{changes:[{hero:'Elara',addConditions:['SE007']}]});
+  let unit=(await r.b.canonical()).data.game.heroRuntimeStates.Elara;
+  assert.equal(S.has(unit,'Weakened'),false);assert.equal(S.has(unit,'Ward'),true);
+  await r.a.rpc('HERO_COMMAND','',{changes:[{hero:'Elara',addConditions:['Vulnerable']}]});
+  unit=(await r.b.canonical()).data.game.heroRuntimeStates.Elara;
+  assert.deepEqual(unit.conditions,['Inspired']);
  }finally{await r.close()}
 });

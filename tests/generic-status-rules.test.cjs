@@ -9,6 +9,42 @@ test('Ward ignores exactly the next harmful application and preserves beneficial
 test('permanent immunity is checked before spending Ward or Unstoppable',()=>{
  const b={conditions:['Coldproof','Ward','Unstoppable']};assert.equal(R.application(b,'Frozen').blockedBy,'Coldproof');assert.equal(R.has(b,'Ward'),true);assert.equal(R.has(b,'Unstoppable'),true);
 });
+test('Crown of Resolve prevents new Weakened without removing legacy Conditions or spending other defenses',()=>{
+ const g={equipped:{Aldric:{Accessory:['EQ109']},Lyra:{Accessory:[]}},
+  inventory:{Lyra:[{id:'EQ109',kind:'equipment',qty:1}]},lyra:{conditions:[]},
+  conditions:['Ward','Sanctified',{name:'SE007'},...Array(50).fill('Inspired')],
+  statusDurations33628:{Weakened:{duration:'Until removed.',appliedToken:'prior'}}};
+ const saved=JSON.parse(JSON.stringify(g));
+ let rolls=0;
+ for(const status of ['Weakened','SE007',{name:'SE007'},{id:'SE007'}]){
+  assert.deepEqual(R.application(g,status,{game:g,hero:'Aldric',random:()=>{rolls++;return 0.999}}),
+   {allowed:false,blockedBy:'Crown of Resolve — Unbroken'});
+ }
+ assert.equal(rolls,0);
+ assert.deepEqual(g,saved);
+ assert.equal(R.application(g.lyra,'Weakened',{game:g,hero:'Lyra'}).allowed,true);
+ assert.equal(R.application(g,'Vulnerable',{game:g,hero:'Aldric'}).consumed,'Ward');
+ g.equipped.Aldric.Accessory=[];
+ assert.equal(R.application(g,'Weakened',{game:g,hero:'Aldric',rollSanctified:false}).allowed,true);
+ assert.equal(R.remove(g,'SE007'),true);
+ assert.equal(R.has(g,'Weakened'),false);
+ assert.equal(g.statusDurations33628.Weakened,undefined);
+});
+
+test('authoritative enemy effects do not create a new Weakened marker or source for the Crown wearer',()=>{
+ const world=require('../public/enemy-world-v1074.js');
+ const g={round:1,phase:'Hero Phase',partyHeroes:['Aldric','Lyra'],hero:{x:0,y:0},hp:10,conditions:['Ward'],
+  lyra:{hp:7,x:0,y:0,conditions:[]},equipped:{Aldric:{Accessory:['EQ109']}},campaign:{currentQuest:'Q002'},
+  tiles:{'0,0':{id:'L001',enemies:[]}}};
+ const curse={type:'status',status:'SE007',ability:'Curse of Weakness',duration:'endNextHeroActivation'};
+ assert.equal(world.apply(g,{...curse,targetId:'Aldric'}),false);
+ assert.deepEqual(g.conditions,['Ward']);
+ assert.equal(g.statusDurations33628,undefined);
+ assert.equal(world.heroEffects(g,'Aldric','status').length,0);
+ assert.equal(world.apply(g,{...curse,targetId:'Lyra'}),true);
+ assert.equal(R.has(g.lyra,'Weakened'),true);
+ assert.equal(world.heroEffects(g,'Lyra','status').length,1);
+});
 test('Unstoppable consumes only for the printed movement-affecting Conditions',()=>{
  const b={conditions:['Unstoppable']};assert.equal(R.application(b,'Poisoned').allowed,true);assert.equal(R.has(b,'Unstoppable'),true);assert.equal(R.application(b,'Restrained').allowed,false);assert.equal(R.has(b,'Unstoppable'),false);
 });

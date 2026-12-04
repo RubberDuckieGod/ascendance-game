@@ -235,6 +235,65 @@ function grant(g,h,status,context={},actor=h){
  return true;
 }
 function heal(g,h,n,context,actor){const status=typeof module==='object'&&module.exports?require('./status-rules-33627.js'):globalThis.ascStatusRules33627;return status.withRecovery(body(g,h),()=>healCore(g,h,n,context,actor))}
+const rallyingPresenceField='rallyingPresence1061';
+function rallyingEncounter(g){
+ const campaign=g?.campaign;
+ if(!campaign?.currentQuest)return null;
+ const identity=campaign.instanceId32537||campaign.playerScaling32761?.current?.instance||'legacy';
+ const attempt=g.roomAuthority3300?['room',g.questTransitionAuthority33626?.epoch??0]:
+  [campaign.activeEvent,campaign.currentQuest,campaign.questAttempt??0];
+ const enemies=Object.values(g.tiles||{}).filter(tile=>tile&&tile.revealed!==false&&!tile.unrevealed&&!tile.faceDown)
+  .flatMap(tile=>tile.enemies||[]).filter(enemy=>Number(enemy?.hp)>0);
+ if(!enemies.length)return null;
+ const tokens=[...new Set(enemies.map(enemy=>enemy.encounterToken).filter(token=>typeof token==='string'&&token))];
+ const active=g.activeEncounter320?.token;
+ const travel=tokens.includes(active)?active:tokens.sort()[0];
+ return JSON.stringify([identity,...attempt,...(travel?['travel',travel]:['quest'])]);
+}
+const rallyingPresenceUses=g=>Array.isArray(g?.[rallyingPresenceField]?.uses)?g[rallyingPresenceField].uses:[];
+function rallyingPresenceState(g,hero,{turnHero}={}){
+ if(!g)return {error:'No Hero is available.'};
+ const tileKey=key(position(g,hero)),site=g?.tiles?.[tileKey],unit=body(g,hero);
+ const actor=turnHero??(g?.roomAuthority3300?g.roomAuthority3300.turnHero:g?.activeHero);
+ const encounter=rallyingEncounter(g);
+ if(!alive(g,hero)||g.phase!=='Hero Phase'||actor!==hero||g.passedHeroes32521?.[hero]||
+    g.campaign?.downtime||g.campaign?.campaignEnded||!site||site.revealed===false||site.unrevealed||site.faceDown){
+  return {error:'Use Rallying Presence during your own living Hero turn.'};
+ }
+ if(![g.equipped?.[hero]?.Accessory].flat().includes('EQ109'))return {error:'Equip the Crown of Resolve first.'};
+ const status=typeof module==='object'&&module.exports?require('./status-rules-33627.js'):globalThis.ascStatusRules33627;
+ const actionError=status.actionError(unit);if(actionError)return {error:actionError};
+ if(hasPending(g,hero))return {error:'Resolve the current effect before using Rallying Presence.'};
+ if(!encounter)return {error:'Rallying Presence needs an active combat Encounter.'};
+ if(rallyingPresenceUses(g).some(use=>use.encounter===encounter))return {error:'Rallying Presence was already used this Encounter.',used:true};
+ const targets=(g.partyHeroes||[]).filter(ally=>{
+  const target=body(g,ally),fate=g.campaign?.heroFates?.[ally]?.status;
+  return target&&key(position(g,ally))===tileKey&&Number(target.hp)>=0&&
+   !target.lost&&!target.removed&&!['Dead','Lost','Removed'].includes(fate);
+ });
+ if(!targets.some(ally=>{
+  const target=body(g,ally);
+  return Number(target.hp)<status.maxHp(g,ally)&&!target.noHealUntilTurnEnd&&target.noHealUntilRound!==g.round;
+ }))return {error:'No Hero here can recover Health.'};
+ return {encounter,tileKey,targets};
+}
+function rallyingPresence(g,hero,context={}){
+ const plan=rallyingPresenceState(g,hero,context);if(plan.error)return plan;
+ const healed=Object.fromEntries(plan.targets.map(target=>[target,heal(g,target,2,context,hero)]));
+ const result={...plan,healed,cost:0,patchChanged:true};
+ const uses=rallyingPresenceUses(g);
+ g[rallyingPresenceField]={uses:[...uses,{encounter:plan.encounter,hero,commandId:context.commandId??null,result}]};
+ const details=Object.entries(healed).filter(([,amount])=>amount>0).map(([target,amount])=>`${target} +${amount} Health`);
+ const message=`Crown of Resolve — ${hero} uses Rallying Presence${details.length?': '+details.join(', '):' (no Health recovered)'}.`;
+ if(context.log)context.log(message);
+ else{(g.adventureLog??=[]).unshift(message);if(g.adventureLog.length>250)g.adventureLog.length=250}
+ return result;
+}
+function preserveRallyingPresence(before,after,{freshAttempt=false}={}){
+ if(!after)return;
+ if(!freshAttempt&&before?.[rallyingPresenceField])after[rallyingPresenceField]=JSON.parse(JSON.stringify(before[rallyingPresenceField]));
+ else delete after[rallyingPresenceField];
+}
 function healCore(g,h,n,context,actor){
  const b=body(g,h);if(b.noHealUntilTurnEnd||b.noHealUntilRound===g.round)return 0;
  g.campaign??={};
@@ -577,5 +636,5 @@ function preserveConsumed(current,incoming,{phaseResult=false}={}){
  }
  if(oldCampaign.levelRuntime3360?.natureHealed){if(!record(incoming.campaign.levelRuntime3360))incoming.campaign.levelRuntime3360={quest:incoming.campaign.currentQuest,hero:{},groupDamage:{},round:0,roundStart:{}};const level=incoming.campaign.levelRuntime3360;if(!record(level.natureHealed))level.natureHealed={};trueFlags(oldCampaign.levelRuntime3360.natureHealed,level.natureHealed)}
 }
-return {CARDS,HARMFUL,body,position,alive,neighbors,constructs,choices,harmful,removable,cleansingSmokeConditions,cleansingSmokeTargets,consecrated,preview,playCard,moveError,continueRocketBoots,takeRocketBootsBonus,grandReceipt,completeGrand,MIRA_ATTACKS,miraTargets,miraTarget,miraAttackPlan,q060TempestEntry,entryPassives,makeEntryReceipt,completeEntry,expireOnHeroStart,passiveChoices,hasPending,resolveChoice,heal,draw,grant,removeCondition,reconcile,fireTurret,defeat,preserveCanonical,preserveConsumed};
+return {CARDS,HARMFUL,body,position,alive,neighbors,constructs,choices,harmful,removable,cleansingSmokeConditions,cleansingSmokeTargets,consecrated,preview,playCard,moveError,continueRocketBoots,takeRocketBootsBonus,grandReceipt,completeGrand,MIRA_ATTACKS,miraTargets,miraTarget,miraAttackPlan,q060TempestEntry,entryPassives,makeEntryReceipt,completeEntry,expireOnHeroStart,passiveChoices,hasPending,resolveChoice,heal,draw,grant,removeCondition,reconcile,fireTurret,defeat,preserveCanonical,preserveConsumed,rallyingPresenceUses,rallyingEncounter,rallyingPresenceState,rallyingPresence,preserveRallyingPresence};
 });

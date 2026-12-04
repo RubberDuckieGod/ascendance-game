@@ -77,7 +77,7 @@ function apply(g,e,options={}){
   if(!unit||num(unit.hp)<=0)return false;const wasPresent=S.has(unit,e.status),n=S.name(e.status);
   if(e.targetId){for(const a of all(g)){const r=A.statusApplication?.(context(g,a.en,options),normalHero(g,e.targetId,options),n);if(r?.prevented||r?.allowed===false||r?.effects?.some(x=>x.type==='preventStatus')){remember(g,a.en,r);return false}}}
   if(q){const ctx=context(g,q.en,{...options,statusHarmful:S.isHarmful(n)}),rule=A.statusApplication(ctx,ctx.enemy,n);applyPlan(g,q.en,rule,options);if(rule.allowed!==true)return false;}
-  const permit=S.application(unit,n);if(!permit.allowed)return false;if(!S.has(unit,n))(unit.conditions??=[]).push(n);
+  const permit=S.application(unit,n,{game:g,hero:e.targetId});if(!permit.allowed)return false;if(!S.has(unit,n))(unit.conditions??=[]).push(n);
   const granted=grant(g,{...e,status:n});S.recordTemporaryApplication(unit,n,{wasPresent,source:'enemy1074:'+effectKey(granted),round:g.round,token:unit.statusActivation33627?.start??null,duration:e.duration==='endNextHeroActivation'?'Until the end of your next activation.':e.duration==='startNextHeroActivation'?'Until the start of your next activation.':'Until removed.'});
   if(source&&A.afterApply)run(g,source,'afterApply',[e,true],options);log(options,(e.targetId||q?.en.name)+' gains '+n+' ('+e.ability+').');return true;
  }
