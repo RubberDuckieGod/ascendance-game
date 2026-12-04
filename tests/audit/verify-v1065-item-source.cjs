@@ -993,3 +993,132 @@ const wrongRitualDelta=structuredClone(stonebrookMidLocationDelta);
 wrongRitualDelta[5][1]=wrongRitualDelta[5][1].replace('reaches 3','reaches 2');
 assert.throws(()=>verifyStonebrookMidLocationSource(wrongRitualDelta));
 console.log('Source-only: six more complete Location rows match workbook fingerprint; 38 of 236 complete rows reconciled, three rejection cases. Not gameplay certification.');
+
+
+const stonebrookLateLocationDelta = [
+  [
+    "L027",
+    "Swift Current — a Pushed/Knocked Back figure moves one additional Location if possible. Slippery Stone — this Location has Difficult Terrain.",
+    "Cold Water — The revealing Hero may remove 1 negative Condition but cannot perform another free Move this turn.",
+    "Encounter — Draw 1 Travel Encounter when the first Hero enters this Location. Resolve it at Encounter Level 3. After the Encounter resolves: Sunken Satchel — roll 1d6: 1–2 gain nothing; 3–4 gain 25 Gold; 5–6 draw 1 source-matched Loot card. Arrival — Keep the River's Chill at Bay: Gain Coldproof until the end of your next turn or until you leave this Location, whichever comes first. Existing Chilled or Frozen is not removed.",
+    "Forced-movement hazard."
+  ],
+  [
+    "L030",
+    "Web-Choked Passages — the first Hero entering this Location each Round gains Rooted until the start of their next turn. That Hero may spend 1 Action during their turn to remove this Rooted effect by cutting free. From the Shadows — the first Spider revealed here each Quest gains +1 Attack on its first Attack that Round; the bonus then expires.",
+    "Web-Choked Passage — The revealing Hero cannot perform a free Move Action this turn.",
+    "Encounter — Draw 1 Travel Encounter when the first Hero enters this Location. Resolve it at Encounter Level 4. After the Encounter resolves: Web-Wrapped Victims — roll 1d6: 1–2 gain nothing; 3–4 draw 1 source-matched Loot card; 5–6 draw 1 Equipment Card. Arrival — Tear a Clean Strip: You may discard 1 Hero card from your own hand to remove Poisoned or Bleeding from yourself. This does not remove Rooted or waive the cost to cut free.",
+    "Major spider encounter area."
+  ],
+  [
+    "L034",
+    "Echoing Sounds — Sound/Command abilities gain +1 range. Disorienting Echoes — first ranged attack against a target here each round suffers -1 Attack.",
+    "Distant Echoes — Look at 1 unrevealed Location Tile in the Quest Location Pool. Return it unrevealed.",
+    "Encounter — Draw 1 Travel Encounter when the first Hero enters this Location. Resolve it at Encounter Level 3. After the Encounter resolves: Hidden Alcove — roll 1d6: 1–2 gain nothing; 3–4 draw 1 source-matched Loot card; 5–6 draw 1 Equipment Card. Arrival — Listen Between the Echoes: You may inspect up to 2 cards from the top of your own Hero deck and return them on top in either order.",
+    "Crossroads; sound interaction."
+  ],
+  [
+    "L036",
+    "Well-Stocked Cabin — the first Hero to Search this Location each Quest draws 1 additional source-matched Loot card after resolving that Search. Defensible Position — Heroes here gain Cover against Ranged Attacks.",
+    "Hunter's Supplies — Draw 1 source-matched Loot.",
+    "Encounter — Draw 1 Travel Encounter when the first Hero enters this Location. Resolve it at Encounter Level 1. After the Encounter resolves: Hunter's Journal — choose: resolve 1 Search card without spending the Location's Search Limit; draw 1 source-matched Loot card; or reveal 1 Location through an open legal connection using the normal Quest Location Stack, placement rules and gates. This reveal costs no Action and does not Move a Hero. Once clear — The Hunter's Lesson: One Hero here may choose 1 Hero card already in their own discard pile and place it on top of their own Hero deck.",
+    "Secure waypoint and clue source."
+  ],
+  [
+    "L037",
+    "Steep Drop — Pushed/Knocked Back figure here suffers 1 additional Damage. Commanding View — Heroes here gain +1 Range with ranged attacks.",
+    "High Ground — The revealing Hero gains +1 Range until the end of the round.",
+    "Encounter — Draw 1 Travel Encounter when the first Hero enters this Location. Resolve it at Encounter Level 2. After the Encounter resolves: Eagle's Nest — roll 1d6: 1–2 gain nothing; 3–4 draw 1 source-matched Loot card; 5–6 draw 1 Equipment Card. Arrival — The Old Rope Handhold: Gain Protected until the end of your next turn or until you leave this Location, whichever comes first. Its normal consumption trigger still applies.",
+    "Forced movement danger plus ranged advantage."
+  ],
+  [
+    "L038",
+    "Deep Mud — this Location has Difficult Terrain. Unstable Ground — Heroes here cannot ignore Difficult Terrain more than once per turn.",
+    "Sucking Mud — The revealing Hero's next voluntary Move Action this turn costs 1 additional Action.",
+    "Encounter — Draw 1 Travel Encounter when the first Hero enters this Location. Resolve it at Encounter Level 2. After the Encounter resolves: Forgotten Wagon — roll 1d6: 1–2 gain nothing; 3–4 draw 1 source-matched Loot card; 5–6 draw 1 Equipment Card and gain 25 Gold. Arrival — Follow the Reed Markers: Gain Surefooted until the end of your next turn. This does not override Unstable Ground's limit on ignoring Difficult Terrain more than once per turn.",
+    "Slows fast builds; ambush terrain."
+  ],
+  [
+    "L039",
+    "Ground of Fallen Heroes — the first Hero entering this Location each Round gains Inspired until the end of that Round. Scattered Debris — when a Hero Searches this Location, draw 2 eligible Search cards, choose 1 to resolve, and discard the other without resolving it. This is one Search and uses one unit of the Location's Search Limit.",
+    "Remnants of War — The revealing Hero may immediately Search this Location without spending an Action.",
+    "Encounter — Draw 1 Travel Encounter when the first Hero enters this Location. Resolve it at Encounter Level 2. After the Encounter resolves: Forgotten Relics — roll 1d6: 1–2 gain 25 Gold; 3–4 draw 1 source-matched Loot card; 5–6 draw 1 Equipment Card. Once clear — Raise the Fallen Standard: One Hero here chooses: remove Shaken from themselves, or gain Inspired until the end of their next turn.",
+    "Four-way story hub; the first entrant each Round gains Inspired and Searching offers a two-card choice."
+  ],
+  [
+    "L041",
+    "Prepared Defenses — Heroes here gain Cover. Signal Beacon — once per party per Quest, one Hero here may reveal 1 Location through an open legal connection without spending an Action. Use the normal Quest Location Stack, placement rules and gates; this does not Move a Hero.",
+    "Scout's Report — Look at 1 unrevealed Location Tile in the Quest Location Pool. Return it unrevealed.",
+    "Encounter — Draw 1 Travel Encounter when the first Hero enters this Location. Resolve it at Encounter Level 1. After the Encounter resolves: Abandoned Supplies — choose: draw 1 Equipment Card; draw 1 source-matched Loot card and let one Hero here recover 1 Health; or gain 50 Gold. Once clear — Compare the Patrol Notes: One Hero here may inspect up to 2 cards from the top of the active shuffled random Encounter deck and return them in their original order. Do not resolve them; exclude fixed, sealed and scripted cards.",
+    "Recon waypoint and defensive hub."
+  ],
+  [
+    "L042",
+    "Territorial Beast — the first Bear or Large Beast revealed here each Quest gains +1 Attack until the end of the Round. Confined Space — Heroes cannot benefit from Flanking here.",
+    "Abandoned Pack — Draw 1 source-matched Loot.",
+    "Encounter — Draw 1 Travel Encounter when the first Hero enters this Location. Resolve it at Encounter Level 3. After the Encounter resolves: Hidden Cache — after the Location is clear, roll 1d6: 1–2 gain nothing; 3–4 draw 1 source-matched Loot card; 5–6 draw 1 Equipment Card and gain 25 Gold. Arrival — Keep Your Guard Against the Den: You may discard 1 Hero card from your own hand to gain Guarded until the end of your next turn or until you leave this Location, whichever comes first.",
+    "Large Beast encounter space."
+  ],
+  [
+    "L043",
+    "Dense Fog — ranged attacks may only target current or adjacent Location. Hidden Movement — first Hero entering each activation may Hide if able or gain +1 Armor until start of next turn.",
+    "Blanketing Fog — The revealing Hero gains +1 Armor until the start of their next turn.",
+    "Encounter — Draw 1 Travel Encounter when the first Hero enters this Location. Resolve it at Encounter Level 2. After the Encounter resolves: Lost Traveler — roll 1d6: 1–2 gain nothing; 3–4 draw 1 source-matched Loot card; 5–6 choose: draw 1 Equipment Card, or gain 50 Gold. Arrival — Find Your Bearings in the Mist: You may place 1 Hero card from your own hand on the bottom of your own Hero deck, then draw 1 Hero card.",
+    "Limits range; favors stealth."
+  ],
+  [
+    "L044",
+    "Natural Barricade — figures here gain Cover vs ranged. Climb the Trunk — Hero may spend 1 Action; until start next turn gain +1 Range/+1 Attack with ranged attacks.",
+    "Natural Vantage — The revealing Hero gains +1 Range until the end of the round.",
+    "Encounter — Draw 1 Travel Encounter when the first Hero enters this Location. Resolve it at Encounter Level 1. After the Encounter resolves: Hollow Trunk — roll 1d6: 1–2 gain nothing; 3–4 draw 1 source-matched Loot card; 5–6 choose: draw 1 Equipment Card, or gain 50 Gold. Arrival — Settle Behind the Trunk: Gain Entrenched until the end of your next turn or until you leave this Location, whichever comes first. Its normal removal on voluntary movement still applies.",
+    "Cover plus optional ranged perch."
+  ],
+  [
+    "L046",
+    "Twisting Paths — first Hero entering this Location each round may immediately perform 1 Move Action without spending an Action; this Move ignores Difficult Terrain. Fey Glamour — first Enemy targeting a Hero here each round suffers -1 Attack.",
+    "Twisting Path — The revealing Hero may immediately Move 1 Location without spending an Action.",
+    "Encounter — Draw 1 Travel Encounter when the first Hero enters this Location. Resolve it at Encounter Level 2. After the Encounter resolves: Fair Folk's Gift — choose: draw 1 Equipment Card; draw 2 source-matched Loot cards; or remove all Harmful Conditions from one non-Defeated Hero. Arrival — The Silver-Leaf Bargain: You may place 1 Hero card from your own hand on the bottom of your own Hero deck, then draw 2 Hero cards and discard 1 Hero card from your own hand.",
+    "Secret mobility hub and Fey foreshadowing."
+  ],
+  [
+    "L048",
+    "Concealed Entrance — this Location is not placed during setup unless the Quest or a Search effect discovers it. Natural Sanctuary — at the start of their activation here, a Hero may recover 2 Health.",
+    "Hidden Sanctuary — Each Hero here may recover 1 Health.",
+    "Encounter — Draw 1 Travel Encounter when the first Hero enters this Location. Resolve it at Encounter Level 1. After the Encounter resolves: Forgotten Treasure — choose: draw 1 Equipment Card; draw 2 source-matched Loot cards; or gain 75 Gold. Once clear — Tend Wounds Behind the Curtain: One Hero here may discard 1 Hero card from their own hand to remove Bleeding and Burning from themselves.",
+    "Secret reward Location; beginning an activation here recovers 2 Health under normal recovery limits."
+  ],
+  [
+    "L050",
+    "Highest Ground — figures here gain +2 Range with ranged attacks. Dominating Position — first attack by a figure here each round gains +1 Attack.",
+    "Dominating View — The revealing Hero gains +1 Attack and +1 Range until the end of the round.",
+    "Encounter — Draw 1 Travel Encounter when the first Hero enters this Location. Resolve it at Encounter Level 4. After the Encounter resolves: Ancient Dragon Hoard — choose: draw 1 Legendary Equipment Card (or 1 Equipment Card if no eligible Legendary Equipment remains); draw 2 source-matched Loot cards; or gain 100 Gold. Arrival — Weather the Summit: You may discard 1 Hero card from your own hand to gain Steadfast and Protected until the end of your next turn or until you leave this Location, whichever comes first. Protected retains its normal consumption trigger.",
+    "Legendary landmark and future dragon foreshadowing."
+  ]
+];
+const stonebrookLateIds = ['L027','L030','L034','L036','L037','L038','L039','L041','L042','L043','L044','L046','L048','L050'];
+function verifyStonebrookLateLocationSource(changes) {
+  assert.deepEqual(changes.map(r=>r[0]),stonebrookLateIds);
+  const earlier = new Set([...expectedLocationPriorityIds,...additionalLocationIds,...stonebrookEarlyIds,...stonebrookMidIds]);
+  assert.ok(changes.every(r=>r.length===5 && !earlier.has(r[0])));
+  const projection=changes.map(([id,special,reveal,firstVisit,notes])=>{
+    const row={...locationRows.find(r=>r['Card ID']===id)};
+    assert.equal(row['Card ID'],id);
+    Object.assign(row,{'Special Rules':special,'Reveal Effect':reveal,'First Visit Effect':firstVisit,'Ongoing Effect':special,'Design Notes':notes});
+    return locationColumns.map(c=>norm(row[c]));
+  });
+  assert.equal(locationHash(projection),'4180cc73db458291d63cbe9437df3039bf36894b5c8ca14a296377880e0b72ef');
+}
+verifyStonebrookLateLocationSource(stonebrookLateLocationDelta);
+assert.throws(()=>verifyStonebrookLateLocationSource(stonebrookLateLocationDelta.slice(1)));
+assert.throws(()=>verifyStonebrookLateLocationSource([...stonebrookLateLocationDelta,stonebrookLateLocationDelta[0]]));
+const wrongSearchLimit=structuredClone(stonebrookLateLocationDelta);
+wrongSearchLimit.find(r=>r[0]==='L039')[1]=wrongSearchLimit.find(r=>r[0]==='L039')[1].replace('one unit','two units');
+assert.throws(()=>verifyStonebrookLateLocationSource(wrongSearchLimit));
+const wrongHoard=structuredClone(stonebrookLateLocationDelta);
+wrongHoard.find(r=>r[0]==='L050')[3]=wrongHoard.find(r=>r[0]==='L050')[3].replace('Legendary Equipment','Equipment');
+assert.throws(()=>verifyStonebrookLateLocationSource(wrongHoard));
+const combinedLocationIds=[...expectedLocationPriorityIds,...additionalLocationIds,...stonebrookEarlyIds,...stonebrookMidIds,...stonebrookLateIds];
+assert.equal(combinedLocationIds.length,52);
+assert.equal(new Set(combinedLocationIds).size,52);
+assert.ok(Array.from({length:51},(_,i)=>'L'+String(i).padStart(3,'0')).every(id=>combinedLocationIds.includes(id)));
+console.log('Source-only: fourteen more complete Location rows match the independent workbook fingerprint; L000–L050 and L092 covered (52 of 236); four rejection cases. Not gameplay certification.');
