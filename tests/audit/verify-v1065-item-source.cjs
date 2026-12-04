@@ -1295,3 +1295,57 @@ assert.equal(combined106Ids.length,106);
 assert.equal(new Set(combined106Ids).size,106);
 assert.ok(Array.from({length:106},(_,i)=>'L'+String(i).padStart(3,'0')).every(id=>combined106Ids.includes(id)));
 console.log('Source-only: 14 complete Location rows L091 and L093–L105; 106 of 236 total; three rejection checks. No gameplay certification.');
+
+
+// L106–L115: exact normalized five-field extract from original verified workbook.
+const location116SourceBytes=require('node:zlib').inflateSync(Buffer.from(
+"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",'base64'));
+assert.equal(crypto.createHash('sha256').update(location116SourceBytes).digest('hex'),'bfca44d81cbfa1bf4bb79ec88929a47b9d0f3eef462ced4e8285f3fe4d8982b4');
+const location116Delta=JSON.parse(location116SourceBytes.toString('utf8'));
+const location116Ids=Array.from({length:10},(_,i)=>'L'+String(i+106).padStart(3,'0'));
+function verifyLocation116Source(changes) {
+  assert.deepEqual(changes.map(r=>r[0]),location116Ids);
+  assert.ok(changes.every(r=>r.length===6 && r.every(v=>typeof v==='string') && !combined106Ids.includes(r[0])));
+  const projection=changes.map(([id,special,reveal,firstVisit,ongoing,notes])=>{
+    const row={...locationRows.find(r=>r['Card ID']===id)};
+    assert.equal(row['Card ID'],id);
+    Object.assign(row,{'Special Rules':special,'Reveal Effect':reveal,'First Visit Effect':firstVisit,'Ongoing Effect':ongoing,'Design Notes':notes});
+    return locationColumns.map(c=>norm(row[c]));
+  });
+  assert.equal(locationHash(projection),'c2ac0273b7620c1555c783f3f58aaa22c21486a39c80ac87916fe9b6f907bbf3');
+  return projection;
+}
+verifyLocation116Source(location116Delta);
+assert.throws(()=>verifyLocation116Source(location116Delta.slice(1)));
+assert.throws(()=>verifyLocation116Source([...location116Delta,location116Delta[0]]));
+const wrongLocation116=structuredClone(location116Delta);
+wrongLocation116[0][3]+=' incorrect';
+assert.throws(()=>verifyLocation116Source(wrongLocation116));
+const combined116Ids=[...combined106Ids,...location116Ids];
+assert.equal(combined116Ids.length,116);
+assert.equal(new Set(combined116Ids).size,116);
+assert.ok(Array.from({length:116},(_,i)=>'L'+String(i).padStart(3,'0')).every(id=>combined116Ids.includes(id)));
+console.log('Source-only: ten complete Location rows L106–L115; 116 of 236 total; three rejection checks. No gameplay certification.');
