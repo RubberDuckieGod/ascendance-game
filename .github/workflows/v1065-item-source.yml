@@ -1,0 +1,20 @@
+name: v10.65 item source reconciliation
+on:
+  pull_request:
+    paths:
+      - 'audit/workbook-v10.65-item-source-delta.json'
+      - 'audit/workbook-reference-v10.52.json'
+      - 'tests/audit/verify-v1065-item-source.cjs'
+      - '.github/workflows/v1065-item-source.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  source-comparison:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node tests/audit/verify-v1065-item-source.cjs
