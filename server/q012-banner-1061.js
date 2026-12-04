@@ -60,11 +60,55 @@ function preserve(before,next,{freshAttempt=false,phaseResult=false}={}){
  if(next.campaign){
   next.campaign.ancientBannerLegacyChecked1061=true;
   if(earned)next.campaign.ancientBanner1061=structuredClone(earned);else delete next.campaign.ancientBanner1061;
+  next.campaign.q012TrophiesLegacyChecked1061=true;
+  const trophies=before?.campaign?.q012Trophies1061;
+  if(trophies)next.campaign.q012Trophies1061=structuredClone(trophies);else delete next.campaign.q012Trophies1061;
  }
  constrain(before,next);
+ constrainTrophyResources(before,next);
+ preserveStash(before,next,isTrophy);
 }
 
 const isBanner=item=>(typeof item==='string'?item:item?.id)==='LT134';
+const isTrophy=item=>rules.goblinTrophyIds.includes(typeof item==='string'?item:item?.id);
+function preserveRows(old,proposed,match){
+ const previous=Array.isArray(old)?old:[];
+ const kept=previous.filter(match);
+ const rows=Array.isArray(proposed)?proposed:[];
+ if(JSON.stringify(rows.filter(match))===JSON.stringify(kept))return proposed;
+ const restored=rows.filter(item=>!match(item));
+ previous.forEach((item,index)=>{if(match(item))restored.splice(index,0,item)});
+ return restored;
+}
+function preserveStash(before,next,match){
+ if(!next.campaign)return;
+ const priorStash=before?.campaign?.partyStash1061,stash=next.campaign.partyStash1061;
+ const matches=entry=>match(entry?.item);
+ if(!Array.isArray(stash?.items)&&(priorStash?.items||[]).some(matches))next.campaign.partyStash1061=structuredClone(priorStash);
+ else if(Array.isArray(stash?.items))stash.items=preserveRows(priorStash?.items,stash.items,matches);
+}
+function constrainTrophyResources(before,next,{allowCarriedChanges=false}={}){
+ for(const key of ['partyQuestItems','lootDeck','lootDiscard']){
+  const rows=preserveRows(before?.[key],next[key],isTrophy);
+  if(rows!==undefined)next[key]=rows;
+ }
+ const previous=before?.inventory||{};
+ const heroes=new Set([...Object.keys(previous),...Object.keys(next.inventory||{})]);
+ for(const id of rules.goblinTrophyIds){
+  const matches=item=>item?.id===id;
+  const count=rows=>(Array.isArray(rows)?rows:[]).filter(matches).reduce((sum,item)=>sum+Number(item.qty??1),0);
+  if(allowCarriedChanges){
+   const proposed=Object.values(next.inventory||{}).flat().filter(matches);
+   const total=proposed.reduce((sum,item)=>sum+Number(item.qty),0);
+   const owned=Object.values(previous).reduce((sum,rows)=>sum+count(rows),0);
+   if(proposed.every(item=>item.kind==='loot')&&total<=owned)continue;
+  }
+  for(const hero of heroes){
+   const rows=preserveRows(previous[hero],next.inventory?.[hero],matches);
+   if(rows!==undefined)(next.inventory??={})[hero]=rows;
+  }
+ }
+}
 function constrain(before,next){
  for(const key of ['partyQuestItems','lootDeck','lootDiscard']){
   const old=(Array.isArray(before?.[key])?before[key]:[]).filter(isBanner);
@@ -104,12 +148,15 @@ function clearSeed(game){
  if(!game?.campaign)return;
  delete game[ledger];delete game[defeat];delete game.campaign.ancientBanner1061;
  game.campaign.ancientBannerLegacyChecked1061=true;
- if(Array.isArray(game.partyQuestItems))game.partyQuestItems=game.partyQuestItems.filter(item=>!isBanner(item));
- for(const [hero,rows] of Object.entries(game.inventory||{}))if(Array.isArray(rows))game.inventory[hero]=rows.filter(item=>!isBanner(item));
+ delete game.campaign.q012Trophies1061;
+ game.campaign.q012TrophiesLegacyChecked1061=true;
+ const protectedReward=item=>isBanner(item)||isTrophy(item);
+ if(Array.isArray(game.partyQuestItems))game.partyQuestItems=game.partyQuestItems.filter(item=>!protectedReward(item));
+ for(const [hero,rows] of Object.entries(game.inventory||{}))if(Array.isArray(rows))game.inventory[hero]=rows.filter(item=>!protectedReward(item));
  const stash=game.campaign.partyStash1061;
- if(Array.isArray(stash?.items))stash.items=stash.items.filter(entry=>!isBanner(entry?.item));
+ if(Array.isArray(stash?.items))stash.items=stash.items.filter(entry=>!protectedReward(entry?.item));
  const receipts=game.campaign.questRewardReceipts33622;
  if(receipts&&typeof receipts==='object')for(const [id,receipt] of Object.entries(receipts))if(receipt?.quest==='Q012')delete receipts[id];
 }
 
-module.exports={init,payment,preserve,constrain,completionError,clearSeed,phaseEvidence,active,ledger,defeat};
+module.exports={init,payment,preserve,constrain,constrainTrophyResources,completionError,clearSeed,phaseEvidence,active,ledger,defeat};

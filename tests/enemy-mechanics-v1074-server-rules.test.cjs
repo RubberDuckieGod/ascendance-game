@@ -46,7 +46,7 @@ test('Q012 room awards one Ancient Banner after four paid Banners and an actual 
   Object.assign(g.campaign,{currentQuest:'Q012',activeEvent:'WE004',questStatus:{Q012:'Available'},
    genericQuest:{id:'Q012',resolved:false,flags:{q012Setup:true},counters:{banners:4}}});
   Object.assign(g.tiles['0,0'],{id:'L021',name:'Goblin Throne Room'});
-  g.partyQuestItems=[];g.lootDeck=['LT031','LT134','LT034'];g.equipmentDecks={Legendary:['EQ008','EQ012']};
+  g.partyQuestItems=[];g.lootDeck=['LT031','LT134','LT094',{id:'LT160',qty:'1'},'LT034'];g.equipmentDecks={Legendary:['EQ008','EQ012']};
  }});
  const completion=state=>{
   const proposed=copy(state),c=proposed.game.campaign;
@@ -61,13 +61,24 @@ test('Q012 room awards one Ancient Banner after four paid Banners and an actual 
  injected.game.q012BannerAuthority1061.remaining=0;
  injected.game.q012GoblinKingDefeat1061={uid:one(initial.game).roomEnemyId3301,tileKey:'0,0',round:1};
  injected.game.partyQuestItems.push('LT134');
- injected.game.inventory.Lyra.push({key:'loot:LT134',kind:'loot',id:'LT134',qty:1});
+ for(const id of ['LT134','LT094','LT160'])injected.game.inventory.Lyra.push({key:'loot:'+id,kind:'loot',id,qty:1});
+ injected.game.campaign.q012Trophies1061={quest:'Q012',event:'WE004',instance:injected.game.campaign.instanceId32537,day:1,source:'Q012-victory'};
  assert.equal((await patch(lyra,injected)).type,'STATE');
  let canonical=(await aldric.canonical()).data;
  assert.equal(canonical.game.q012BannerAuthority1061.remaining,4);
  assert.equal(canonical.game.q012GoblinKingDefeat1061,undefined);
  assert.deepEqual(canonical.game.inventory.Lyra,[]);
  assert.deepEqual(canonical.game.partyQuestItems,[]);
+ assert.equal(canonical.game.campaign.q012Trophies1061,undefined);
+ const resourceAt=lyra.send('REQUEST_RESOURCE_STATE',{});
+ const {data:resource}=await lyra.wait(resourceAt,m=>m.type==='RESOURCE_STATE');
+ const forged=copy(resource.resources);
+ forged.lootDeck=forged.lootDeck.filter(item=>!['LT094','LT160'].includes(typeof item==='string'?item:item.id));
+ forged.inventory.Lyra.push({key:'loot:LT094',kind:'loot',id:'LT094',qty:1},{key:'loot:LT160',kind:'loot',id:'LT160',qty:1});
+ const attempted=await lyra.rpc('RESOURCE_COMMAND','',{baseSeq:resource.seq,resources:forged});
+ assert.equal(attempted.type,'RESOURCE_COMMAND_ACK',attempted.data.reason);
+ assert.deepEqual(attempted.data.resource.resources.inventory.Lyra,[]);
+ assert.deepEqual(attempted.data.resource.resources.lootDeck,resource.resources.lootDeck);
  assert.match((await patch(lyra,completion(canonical))).data.reason,/Destroy all four Banners/);
  const prevented=await hit(lyra,2);
  assert.equal(prevented.ack.type,'COMBAT_COMMAND_ACK',prevented.ack.data.reason);
@@ -96,7 +107,10 @@ test('Q012 room awards one Ancient Banner after four paid Banners and an actual 
  fs.mkdirSync(file+'.tmp');
  assert.match((await patch(aldric,claim)).data.reason,/victory could not be saved/);
  fs.rmdirSync(file+'.tmp');
- assert.equal((await aldric.canonical()).data.game.campaign.questStatus.Q012,'Available');
+ const afterFailedSave=(await aldric.canonical()).data.game;
+ assert.equal(afterFailedSave.campaign.questStatus.Q012,'Available');
+ assert.equal(afterFailedSave.campaign.q012Trophies1061,undefined);
+ assert.deepEqual(afterFailedSave.lootDeck,resource.resources.lootDeck);
  assert.equal((await patch(aldric,claim)).type,'STATE');
  const paid=(await lyra.canonical()).data.game;
  assert.equal(paid.campaign.questStatus.Q012,'Completed');
@@ -105,6 +119,11 @@ test('Q012 room awards one Ancient Banner after four paid Banners and an actual 
  const receipt=Object.values(paid.campaign.questRewardReceipts33622).find(row=>row.quest==='Q012');
  assert.deepEqual(receipt.questItems,['LT134']);
  assert.equal(paid.campaign.ancientBanner1061.source,'Q012-victory');
+ const trophies={LT094:{status:'awarded',hero:'Aldric'},LT160:{status:'awarded',hero:'Aldric'}};
+ assert.deepEqual(paid.campaign.q012Trophies1061.items,trophies);
+ assert.deepEqual(receipt.q012Trophies1061,paid.campaign.q012Trophies1061);
+ assert.deepEqual(paid.inventory.Aldric.filter(item=>item.kind==='loot').map(({id,qty})=>({id,qty})),[{id:'LT094',qty:1},{id:'LT160',qty:1}]);
+ assert.deepEqual(paid.inventory.Lyra.filter(item=>item.kind==='loot'),[]);
  assert.equal((await patch(aldric,claim)).type,'STATE');
  assert.deepEqual((await lyra.canonical()).data.game.partyQuestItems,['LT134']);
  for(const socket of [lyra,aldric])socket.ws.terminate();
@@ -114,6 +133,8 @@ test('Q012 room awards one Ancient Banner after four paid Banners and an actual 
  const joined=await resumed.wait(resumed.send('JOIN',{}),m=>m.type==='ROOM_STATE');
  assert.deepEqual(joined.data.game.partyQuestItems,['LT134']);
  assert.deepEqual(joined.data.game.campaign.questRewardReceipts33622[receipt.key],receipt);
+ assert.deepEqual(joined.data.game.campaign.q012Trophies1061.items,trophies);
+ assert.deepEqual(joined.data.game.inventory.Aldric,paid.inventory.Aldric);
 });
 
 function q030Setup(prior=0,core=false){return (g,en)=>{g.campaign.currentQuest='Q030';g.campaign.activeEvent='WE010';g.campaign.c34Quest={id:'Q030',resolved:false,counters:{},flags:{},objectives:Object.fromEntries([0,1,2].map(i=>['L109#'+i,{loc:'L109',hp:i<prior?0:1,max:2}]))};g.tiles['0,0'].id='L109';g.partyQuestItems=core?['LT168']:[];W.state(g).q030={destroyed:Array.from({length:prior},(_,i)=>'L109#'+i),swings:Object.fromEntries(Array.from({length:prior},(_,i)=>[i+1,{status:'resolved'}])),coreUsed:false,historyOrigin:'explicit-fixture-history'};en.hp=15}}

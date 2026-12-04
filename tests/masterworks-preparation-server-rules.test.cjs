@@ -13,6 +13,7 @@ const prep = require('../public/masterworks-downtime-rules-1061.js');
 const salvage = require('../public/masterworks-salvage-1061.js');
 const legacy = require('../public/downtime-rules-33622.js');
 const encounterDeck = require('../public/encounter-deck-rules-33624.js');
+const questRewards = require('../public/quest-rewards-rules-33622.js');
 
 const room = 'MASTERWORKS-PREPARATION';
 const epoch = 4;
@@ -442,6 +443,77 @@ test('Q036 room victory unlocks a durable visit to the Legendary Forge without m
    assert.deepEqual(state.lootDiscard,['LT032','LT098','LT105','LT068','LT068']);
    assert.deepEqual(state.partyQuestItems,before.data.game.partyQuestItems);
    assert.equal(legacy.legendaryForgeUnlocked(state),true);
+  }
+ } finally {
+  for(const player of players)player.socket.terminate();
+  await stopHost(host);
+  await fs.rm(dir,{recursive:true,force:true});
+ }
+});
+
+for(const [recipeId,trophy,otherTrophy,cost,resultName] of [
+ ['CR187','LT094','LT160',120,'Restored Chieftain Crown'],
+ ['CR190','LT160','LT094',0,'Mounted Ascendant Keystone'],
+]) test(`${recipeId} room preserves the other Q012 trophy and saves one result across replay`, {timeout: 20000}, async () => {
+ const dir = await fs.mkdtemp(path.join(os.tmpdir(), `asc-q012-trophy-${recipeId}-room-`));
+ const players = [];
+ let host;
+ try {
+  const port = await reservePort(), game = fixture(), file = path.join(dir, `${room}.json`);
+  const instance = `q012-trophy-${recipeId}`;
+  game.campaign = {currentQuest:'Q036',activeEvent:'WE012',instanceId32537:instance,day:12,downtime:false,
+   history:[],questStatus:{Q012:'Completed',Q036:'Available'},c3SavedFacilities:{L089:true},
+   professionMastery3280:{Enchanting:10},c34Quest:{id:'Q036',resolved:false,flags:{transformed:true,heartforgedDefeated:true},
+    objectives:Object.fromEntries([0,1,2].map(index=>[`L124#${index}`,{loc:'L124',hp:0,max:2}]))},
+   q012Trophies1061:{quest:'Q012',event:'WE004',instance,day:2,source:'Q012-victory',
+    items:{LT094:{status:'awarded',hero:'Aldric'},LT160:{status:'awarded',hero:'Aldric'}}}};
+  game.tiles = {'0,0':{id:'L124',name:'Mountain Heart Chamber',revealed:true,enemies:[]}};
+  game.lyra.x = 0;
+  game.gold = 200;
+  const recipe = legacy.recipe(recipeId);
+  game.inventory.Aldric = [...recipe.materials.map(({id,qty})=>item(id,qty)),item(otherTrophy,1)];
+  const victory = questRewards.finishMountainHeart(game,'Seal',{id:'forge-trophy-test',actor:'Aldric'});
+  assert.equal(victory.error,undefined);
+  assert.equal(legacy.act(victory.game,'Aldric','Craft').error,undefined);
+  await fs.writeFile(file,JSON.stringify({state:{game:victory.game,adventureStarted32723:true}}));
+  host = await startHost(dir,port);
+  const aldric = await connect(port,'Aldric');
+  players.push(aldric);
+  const before = await aldric.state();
+  const command = {id:`trophy-craft-${recipeId}`,op:'CRAFT_RECIPE',type:'CraftRecipe',token:legacy.token(before.data.game),recipeId,craftSite:'L089'};
+  await fs.mkdir(file+'.tmp');
+  const refused = await aldric.command(command);
+  assert.equal(refused.type,'DOWNTIME_COMMAND_REJECTED');
+  assert.match(refused.data.reason,/could not be saved/);
+  const rolledBack = await aldric.state();
+  assert.equal(rolledBack.revision,before.revision);
+  assert.deepEqual(rolledBack.data.game,before.data.game);
+  await fs.rmdir(file+'.tmp');
+
+  const accepted = await aldric.command(command);
+  assert.equal(accepted.type,'DOWNTIME_COMMAND_ACK',accepted.data.reason);
+  assert.equal(accepted.data.result.resultName,resultName);
+  assert.equal(accepted.data.result.goldSpent,cost);
+  assert.deepEqual(accepted.data.result.materials,recipe.materials);
+  aldric.socket.terminate();
+  await stopHost(host);
+  host = await startHost(dir,port);
+  const rejoined = await connect(port,'Aldric',aldric.token);
+  players.push(rejoined);
+  const replay = await rejoined.command(command);
+  assert.equal(replay.data.duplicate,true);
+  assert.deepEqual(replay.data.result,accepted.data.result);
+  const restored = await rejoined.state(), saved = JSON.parse(await fs.readFile(file,'utf8')).state;
+  for (const state of [restored.data.game,saved.game]) {
+   assert.equal(state.gold,before.data.game.gold-cost);
+   assert.equal(state.actions,before.data.game.actions);
+   assert.deepEqual(state.inventory.Aldric,[item(otherTrophy,1)]);
+   assert.deepEqual(state.lootDeck,before.data.game.lootDeck);
+   assert.deepEqual(state.lootDiscard,recipe.materials.map(({id})=>id));
+   assert.equal(state.lootDiscard.filter(id=>id===trophy).length,1);
+   assert.deepEqual(state.campaign.q012Trophies1061,before.data.game.campaign.q012Trophies1061);
+   assert.equal(state.craftedSpecials.length,1);
+   assert.equal(state.craftedSpecials[0].name,resultName);
   }
  } finally {
   for(const player of players)player.socket.terminate();
