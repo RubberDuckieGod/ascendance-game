@@ -6,6 +6,140 @@ async function start(dir,p){const proc=spawn(process.execPath,['server.js'],{cwd
 async function stop(proc){if(proc&&proc.exitCode===null){const done=once(proc,'exit');proc.kill('SIGTERM');await done}}
 async function client(p,room,hero){const ws=new WebSocket(`ws://127.0.0.1:${p}/ws`),messages=[];ws.on('message',raw=>messages.push(JSON.parse(String(raw))));await once(ws,'open');return {ws,messages,send(type,data){const at=messages.length;ws.send(JSON.stringify({type,room,from:hero,data}));return at},async wait(at,predicate){for(let n=0;n<250;n++){const found=messages.slice(at).find(predicate);if(found)return found;await new Promise(r=>setTimeout(r,10))}throw Error('Missing reply; got '+messages.slice(at).map(m=>m.type).join(','))},async rpc(type,op,extra={}){const id=extra.id||`${type}-${op}-${Date.now()}-${Math.random()}`,at=this.send(type,{id,op,hero,round:1,...extra});return this.wait(at,m=>m.data?.id===id&&/_(ACK|REJECTED)$/.test(m.type))},async canonical(){const at=this.send('REQUEST_STATE',{});return this.wait(at,m=>m.type==='ROOM_STATE')},close(){ws.close()}}}
 
+const cacheCombat={id:'EN001',name:'Goblin Roadblock',type:'Combat',a:'1 E001',b:'2 E001',c:'2 E001 + 1 E003',d:'1 E006 + 2 E001',fixedSeverity:1};
+const cacheDraw={source:'First Visit',origin:{x:1,y:0,firstVisitTileKey:'1,0'}};
+const cacheSpawn=(id,hp=2)=>({tileKey:'1,0',clientSpawnId:id,enemy:{workbookId:'E001',type:'E001',name:'Goblin Raider',hp,max:6,conditions:[]}});
+const loot=(id,qty)=>({key:`loot:${id}`,kind:'loot',id,qty});
+
+async function cacheRoom(t,id,encounters,stock,carried=[]){
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-first-visit-cache-room-')),p=await port(),room='FIRST-VISIT-CACHE',file=path.join(dir,room+'.json'),clients=[];
+ let proc;
+ t.after(async()=>{for(const socket of clients)socket.close();await stop(proc);fs.rmSync(dir,{recursive:true,force:true})});
+ const g=game(false),mine=id==='L018';
+ g.hero={x:0,y:0};Object.assign(g.heroRuntimeStates.Rowan,{x:0,y:0});
+ g.tiles['1,0']={id,name:mine?'Abandoned Mine':'Ancient Ruins',terrain:mine?'Mine':'Ruins',edges:{W:true},enc:true,encounterLevel:mine?3:1,visited:false,revealResolved:true,enemies:[]};
+ g.encDeck=encounters;g.lootDeck=stock;g.inventory.Rowan=carried;
+ fs.writeFileSync(file,JSON.stringify({state:{game:g,adventureStarted32723:true}}));
+ const launch=async()=>{proc=await start(dir,p)};
+ const join=async hero=>{const socket=await client(p,room,hero);clients.push(socket);await socket.wait(socket.send('JOIN',{}),m=>m.type==='ROOM_STATE');await socket.wait(0,m=>m.type==='REJOIN_CREDENTIAL');return socket};
+ await launch();
+ const rowan=await join('Rowan'),aldric=await join('Aldric');
+ assert.equal((await rowan.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const enter=async()=>{
+  assert.equal((await rowan.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1})).type,'TURN_COMMAND_ACK');
+  assert.equal((await rowan.rpc('HERO_COMMAND',null,{changes:[{hero:'Rowan',to:{x:1,y:0}}]})).type,'HERO_COMMAND_ACK');
+  const reply=await rowan.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',cacheDraw);
+  assert.equal(reply.type,'EXPLORATION_COMMAND_ACK',reply.data.reason);
+  return reply.data.result.pending;
+ };
+ return {rowan,aldric,file,enter,join,read:()=>JSON.parse(fs.readFileSync(file,'utf8')).state,
+  async restart(){for(const socket of clients)socket.close();await stop(proc);await launch()}};
+}
+
+test('Ancient Ruins room cache waits for its actual combat and grants only one matching physical Loot copy',{timeout:20000},async t=>{
+ const stock=['LT044','LT120',{id:'LT036',qty:'1'}];
+ const r=await cacheRoom(t,'L005',[cacheCombat],stock);
+ const early=await r.rowan.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',cacheDraw);
+ assert.match(early.data.reason,/Enter this revealed Location/);
+ const pending=await r.enter();
+ const commit={id:'FORGOTTEN-CACHE-COMBAT',encounterSerial33621:pending.encounterSerial33621,spawnedEnemies:[cacheSpawn('cache-raider-1')]};
+ assert.equal((await r.aldric.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{...commit,hero:'Rowan'})).type,'EXPLORATION_COMMAND_REJECTED');
+ const stale=await r.rowan.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{...commit,encounterSerial33621:0});
+ assert.match(stale.data.reason,/current First Visit Encounter/);
+ fs.mkdirSync(r.file+'.tmp');
+ const failed=await r.rowan.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',commit);
+ assert.match(failed.data.reason,/could not be saved/);
+ assert.equal(r.read().game.firstVisitCaches1061,undefined);
+ assert.deepEqual(r.read().game.lootDeck,stock);
+ fs.rmdirSync(r.file+'.tmp');
+ const started=await r.rowan.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',commit);
+ assert.equal(started.type,'EXPLORATION_COMMAND_ACK',started.data.reason);
+ const receipt=started.data.result.firstVisitCache1061,enemyId=receipt.enemyIds[0];
+ assert.ok(enemyId);
+ assert.equal(receipt.stage,'waiting');
+ assert.deepEqual(r.read().game.encDiscard,[]);
+ assert.deepEqual(r.read().game.lootDeck,stock);
+ assert.equal(r.read().game.gold,0);
+ assert.equal((await r.rowan.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',commit)).data.duplicate,true);
+
+ const state=await r.aldric.canonical(),staleBattle=structuredClone(state.data);
+ delete staleBattle.game.firstVisitCaches1061;
+ staleBattle.game.tiles['1,0'].visited=false;staleBattle.game.tiles['1,0'].enemies=[];
+ let at=r.aldric.send('GAME_PATCH_3322',{baseRevision:state.revision,state:staleBattle});
+ await r.aldric.wait(at,m=>m.type==='STATE');
+ assert.equal(r.read().game.firstVisitCaches1061.entries.L005.stage,'waiting');
+ assert.ok(r.read().game.tiles['1,0'].enemies.some(enemy=>enemy.roomEnemyId3301===enemyId));
+
+ await r.restart();
+ const rowan=await r.join('Rowan'),aldric=await r.join('Aldric');
+ assert.equal(r.read().game.firstVisitCaches1061.entries.L005.stage,'waiting');
+ assert.equal((await rowan.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1})).type,'TURN_COMMAND_ACK');
+ const damage={id:'CACHE-RAIDER-DEFEATED',changes:[{enemyId,hpDelta:-2,remove:true}]};
+ at=aldric.messages.length;
+ const lethal=await rowan.rpc('COMBAT_COMMAND',null,damage);
+ assert.equal(lethal.type,'COMBAT_COMMAND_ACK',lethal.data.reason);
+ assert.deepEqual(lethal.data.firstVisitCaches1061[0].reward,{name:'Forgotten Cache',roll:null,lootId:'LT036',gold:0});
+ await aldric.wait(at,m=>m.type==='RESOURCE_STATE'&&m.data.resources.inventory.Rowan.some(item=>item.id==='LT036'));
+ assert.equal((await rowan.rpc('COMBAT_COMMAND',null,damage)).data.duplicate,true);
+ const settled=r.read().game;
+ assert.deepEqual(settled.lootDeck,['LT044','LT120']);
+ assert.deepEqual(settled.inventory.Rowan,[loot('LT036',1)]);
+ assert.deepEqual(settled.inventory.Aldric,[]);
+ assert.deepEqual(settled.encDiscard.map(card=>card.id),['EN001']);
+ assert.equal(settled.firstVisitCaches1061.entries.L005.stage,'resolved');
+});
+
+test('Ancient Ruins room cache grants 25 Gold when matching stock cannot be gained',{timeout:15000},async t=>{
+ const encounter={id:'EN020',name:'Travelers’ Rest',type:'Story',a:'Heal 1 Health',fixedSeverity:1};
+ const stock=['LT001','LT120',{id:'LT036',qty:1,sealed:true},'LT044'];
+ const r=await cacheRoom(t,'L005',[encounter],stock,[loot('LT001',3)]);
+ const pending=await r.enter();
+ const settled=await r.rowan.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{encounterSerial33621:pending.encounterSerial33621});
+ assert.equal(settled.type,'EXPLORATION_COMMAND_ACK',settled.data.reason);
+ assert.deepEqual(settled.data.result.firstVisitCache1061.reward,{name:'Forgotten Cache',roll:null,lootId:null,gold:25});
+ assert.equal(r.read().game.gold,25);
+ assert.deepEqual(r.read().game.lootDeck,stock);
+ assert.deepEqual(r.read().game.inventory.Rowan,[loot('LT001',3)]);
+});
+
+test('Abandoned Mine room cache waits through the EN027 follow-up and records its printed roll once',{timeout:15000},async t=>{
+ const supply={id:'EN027',name:'Supply Wagon Wreck',type:'Discovery',d:'1 Equipment. Draw another Encounter at fixed Severity 3–4.',fixedSeverity:7};
+ const r=await cacheRoom(t,'L018',[supply,cacheCombat],['LT032']);
+ const pending=await r.enter();
+ const chained=await r.rowan.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{encounterSerial33621:pending.encounterSerial33621});
+ assert.equal(chained.type,'EXPLORATION_COMMAND_ACK',chained.data.reason);
+ assert.equal(chained.data.result.firstVisitCache1061.stage,'waiting');
+ const next=chained.data.result.pending;
+ assert.equal(next.source,'First Visit Follow-up');
+ assert.equal(next.card.id,'EN001');
+ assert.equal(next.severityMode,'fixed');
+ assert.equal(next.severity,3);
+ assert.equal(r.read().game.gold,0);
+ assert.deepEqual(r.read().game.encDiscard,[]);
+ const second=await r.rowan.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{encounterSerial33621:next.encounterSerial33621,spawnedEnemies:[cacheSpawn('mine-raider-1'),cacheSpawn('mine-raider-2')]});
+ assert.equal(second.type,'EXPLORATION_COMMAND_ACK',second.data.reason);
+ const wait=second.data.result.firstVisitCache1061;
+ assert.equal(wait.stage,'waiting');
+ assert.equal(wait.enemyIds.length,2);
+ assert.deepEqual(r.read().game.encDiscard,[]);
+ for(const enemyId of wait.enemyIds){
+  assert.equal((await r.rowan.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,combatPending33621:true})).type,'TURN_COMMAND_ACK');
+  const defeated=await r.rowan.rpc('COMBAT_COMMAND',null,{changes:[{enemyId,hpDelta:-2,remove:true}]});
+  assert.equal(defeated.type,'COMBAT_COMMAND_ACK',defeated.data.reason);
+ }
+ const final=r.read().game,receipt=final.firstVisitCaches1061.entries.L018;
+ assert.equal(receipt.stage,'resolved');
+ assert.deepEqual(final.encDiscard.map(card=>card.id),['EN027','EN001']);
+ const {name,roll,lootId,gold}=receipt.reward;
+ assert.equal(name,'Miner’s Cache');
+ assert.ok(Number.isInteger(roll)&&roll>=1&&roll<=6);
+ assert.equal(gold,roll>=3?25:0);
+ assert.equal(lootId,roll>=5?'LT032':null);
+ assert.equal(final.gold,15+gold); // EN001 also pays its normal Band 3–4 reward.
+ assert.deepEqual(final.lootDeck,roll>=5?[]:['LT032']);
+ assert.deepEqual(final.inventory.Rowan,roll>=5?[loot('LT032',1)]:[]);
+});
+
 test('actual multiplayer: named Arrival waits, resolves once, persists and reconnects',{timeout:20000},async()=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-firstvisit-1061-')),p=await port(),room='FIRSTVISIT-LOCAL',clients=[];let proc;
  try{
