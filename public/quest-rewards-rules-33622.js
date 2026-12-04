@@ -432,6 +432,7 @@
   if(heroInstances&&Object.keys(heroInstances).length)receipt.heroInstances1061=heroInstances;
   if(options.resourcesAlreadyApplied){
    if(found.quest==='Q052')receipt.q052Breakwater=clone(found.last.q052Breakwater);
+   if(found.quest==='Q002')locationRules().finishQ002StrongboxVictory(after,before);
    after.campaign.questRewardReceipts33622={...receipts(before),[found.key]:{...receipt,adopted:true}};
    after.campaign.questRewardEquipmentOwed33622=clone(before.campaign.questRewardEquipmentOwed33622||[]);
    preserveDrownedTideCarryover(before,after,receipt);
@@ -449,13 +450,14 @@
   else if(row.equip){const count=row.partyEquipment&&n>=3?2:1;recipients=Array.from({length:count},(_,i)=>({hero:alive[i%Math.max(1,alive.length)]||first,rarity:row.equip}))}
   try{for(const recipient of recipients){const result=draw(trial,recipient.hero,recipient.rarity,random,['Q048','Q060'].includes(found.quest));if(result.error)return result;if(result.owed)owed.push({...result,quest:found.quest,receipt:found.key,count:1});else awards.push(result)}}catch(_){return {error:'Equipment reward selection failed.'}}
   trial.partyQuestItems??=[];
-  if(found.quest==='Q002')trial.partyQuestItems=trial.partyQuestItems.filter(id=>!['LT119','LT123'].includes(id));
+  if(found.quest==='Q002')locationRules().finishQ002StrongboxVictory(trial,before);
   if(found.quest==='Q004')trial.partyQuestItems=trial.partyQuestItems.filter(id=>id!=='LT121');
   if(row.item&&!hasQuestItem(trial,row.item))trial.partyQuestItems.push(row.item);
   c.questRewardEquipmentOwed33622=[...(c.questRewardEquipmentOwed33622||[]),...owed];
   const final={...receipt,gold,xpByHero,reputation:general,factionReputation:faction,equipment:awards,pendingEquipment:owed,questItems:row.item?[row.item]:[]};
   c.questRewardReceipts33622={...receipts(before),[found.key]:final};
   for(const key of ['gold','xp','levels','reputation','inventory','equipmentDecks','partyQuestItems'])if(Object.prototype.hasOwnProperty.call(trial,key))before[key]=trial[key];
+  if(found.quest==='Q002'&&Array.isArray(trial.lootDeck))before.lootDeck=trial.lootDeck;
   for(const key of ['factionReputation3342','questRewardReceipts33622','questRewardEquipmentOwed33622'])before.campaign[key]=c[key];
   return {changed:true,receipt:clone(final),unavailableEquipment:clone(owed)};
  }

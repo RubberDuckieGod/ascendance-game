@@ -2,6 +2,7 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const crafting=require('../public/downtime-rules-33622.js');
+const locations=require('../public/location-quest-rules-33627.js');
 const reference=require('../audit/workbook-reference-v10.52.json');
 
 const ore='LT032';
@@ -106,10 +107,32 @@ test('LT032 Goblin Signal Replica requires the campaign discovery and crafts one
  refusal(restored,'CR166',/Missing Copper Ore/);
 });
 
-test('LT032 unimplemented Strongbox recipe preserves the Q002 key',()=>{
+test('LT032 Merchant Strongbox Repair spends the earned party key and grants one matching Loot',()=>{
  const repair=fixture('CR173',ironhaven());
  repair.inventory.Aldric=repair.inventory.Aldric.filter(item=>item.id!=='LT119');
- repair.partyQuestItems=['LT119'];
+ repair.campaign.q002={strongboxKeyClaimed:true,strongboxOpened:false};
+ refusal(repair,'CR173',/Complete Q002/);
  repair.campaign.questStatus={Q002:'Completed'};
  refusal(repair,'CR173',/Merchant Strongbox Key/);
+ assert.equal(locations.restoreQ002StrongboxKey(repair),true);
+ assert.equal(locations.restoreQ002StrongboxKey(repair),false);
+ refusal(repair,'CR173',/No eligible Merchant or Caravan Loot/);
+ const protectedCopy={id:'LT052',qty:1,sealed:true};
+ repair.lootDeck=['LT002',protectedCopy,{id:'LT052',qty:2}];
+ repair.sealedLootDeck=true;
+ refusal(repair,'CR173',/No eligible Merchant or Caravan Loot/);
+ delete repair.sealedLootDeck;
+ const result=crafting.craft(repair,'Aldric','CR173',{random:()=>0});
+ assert.equal(result.error,undefined);
+ assert.equal(result.goldSpent,15);
+ assert.equal(result.strongboxLootId,'LT052');
+ assert.equal(repair.gold,105);
+ assert.equal(repair.actions,3);
+ assert.deepEqual(repair.lootDiscard,['LT015','LT032','LT038']);
+ assert.deepEqual(repair.lootDeck,['LT002',protectedCopy,{id:'LT052',qty:1},'LT119']);
+ assert.deepEqual(repair.inventory.Aldric,[loot('LT052',1)]);
+ assert.deepEqual(repair.partyQuestItems,[]);
+ assert.equal(repair.campaign.q002.strongboxRepaired1061,true);
+ assert.equal(locations.restoreQ002StrongboxKey(repair),false);
+ refusal(repair,'CR173',/already open/);
 });

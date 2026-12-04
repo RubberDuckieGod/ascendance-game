@@ -2059,6 +2059,7 @@ function recipeUnlockState(recipe,hero){
 }
 function recipeState(recipe,hero){
  ensureLootState();let missing=[];
+ if(recipe.id==='CR173'&&!campaignDowntimeActive())return {ok:false,reasons:['Recover the unopened Strongbox during Downtime after completing Q002.']};
  const materialPlan=globalThis.craftingMaterialPlan33621?.(recipe,hero);
  (materialPlan?.materials||recipe.materials).forEach(m=>{let have=countInventoryItem(hero,m.id);if(have<m.qty)missing.push(`${m.name} ${have}/${m.qty}`)});
  let actions=heroActionCount(hero),downtime=campaignDowntimeActive();
@@ -2152,7 +2153,9 @@ function renderCrafting(professions,professionOf=recipe=>recipe.profession){
   const materials=r.materials.map(m=>`${m.name} x${m.qty}`).join('; ')||'None';
   const discipline=professions?`<b>${profession}</b> · ${r.profession} discipline`:r.profession;
   const availability=eligibility.ok?'<span class="craftOk">Ready to craft</span>':`<span class="craftNo">${eligibility.reasons.join(' · ')}</span>`;
-  card.innerHTML=`<b>${r.id} — ${r.name}</b><div class="craftMeta">${discipline} · ${type} · Tier ${r.tier} · ${r.actions} Action${r.actions===1?'':'s'} · ${r.gold} Gold · Tool: ${r.tool}</div><div class="craftReq">Materials: ${materials}</div><div class="craftReq">Result: <b>${r.result}</b></div><div class="craftReq">${availability}</div>`;
+  const timing=r.id==='CR173'?'Downtime':`${r.actions} Action${r.actions===1?'':'s'}`;
+  const result=r.id==='CR173'?`${r.result} · Draw 1 eligible Loot card`:r.result;
+  card.innerHTML=`<b>${r.id} — ${r.name}</b><div class="craftMeta">${discipline} · ${type} · Tier ${r.tier} · ${timing} · ${r.gold} Gold · Tool: ${r.tool}</div><div class="craftReq">Materials: ${materials}</div><div class="craftReq">Result: <b>${result}</b></div><div class="craftReq">${availability}</div>`;
   const actions=document.createElement('div'),button=document.createElement('button');
   actions.className='invActions';button.textContent='Craft';button.disabled=!eligibility.ok;button.onclick=()=>craftRecipe(r.id);
   actions.append(button);card.append(actions);list.append(card);
@@ -2623,6 +2626,7 @@ function applySerializedGameState(payload){
  const pendingExplore32738=savedScoutPlacement||(pLoc&&!pLoc.scoutKitLocal1061?{tile:pLoc,skipped:[...(skipLoc||[])],hero:g?.pendingExploreHero3257||controlledHero(),special:g?.specialLocationReveal||null,caseArea:!!g?.caseAreaRevealPending}:null);
  const pendingSearch32739=pSearch?{state:pSearch,skipped:[...(skipSearch||[])]}:null;
  g=payload.game;if(!Array.isArray(g.adventureLog))g.adventureLog=[];pLoc=null;skipLoc=[];pEnc=payload.pending?.pEnc||null;pSearch=payload.pending?.pSearch||null;skipSearch=payload.pending?.skipSearch||[];
+ if(!(mpMode==='remote'&&mpRoom))window.ascLocationQuestRules33627?.restoreQ002StrongboxKey?.(g);
  scoutKitLocal1061=null;
  if(!scoutKitRoomMode1061()&&!savedScoutPlacement&&payload.pending?.scoutKitChoice1061){
    scoutKitLocal1061={game:g,choice:payload.pending.scoutKitChoice1061};
@@ -2882,7 +2886,31 @@ function q002SetupCaravan(t,x,y){
  checkQ002Objective()
 }
 function q002CaptainAlive(){return window.ascHotfix1067?.q002CaptainInPlay?.(g)??Object.values(g.tiles||{}).some(t=>(t.enemies||[]).some(e=>e.hp>0&&e.type==='Captain'))}
-function q002RefreshCaptain(){let q=q002State();if(q.captainSpawned&&!q002CaptainAlive()&&!q.captainDefeated){q.captainDefeated=true;if(!q.strongboxKeyClaimed){q.strongboxKeyClaimed=true;if(!g.partyQuestItems.includes('LT119'))g.partyQuestItems.push('LT119');log('Q002 QUEST ITEM: Goblin Captain defeated — gain LT119 Merchant Strongbox Key.')}}}
+function q002RefreshCaptain(defeatedEnemy){
+ const c=g?.campaign;
+ if(!c||c.currentQuest!=='Q002'||mpMode==='remote'&&mpRoom)return;
+ if(defeatedEnemy){
+   const isCaptain=en=>!en.summoned1074&&window.ascLocationQuestRules33627?.enemyPortraitId(en)==='E006';
+   if(defeatedEnemy.hp!==0||!isCaptain(defeatedEnemy))return;
+   const live=Object.values(g.tiles||{}).flatMap(t=>(t.enemies||[]).filter(en=>en.hp>0&&isCaptain(en)));
+   const captains=[defeatedEnemy,...live];
+   const authored=captains.filter(en=>!en.encounterToken);
+   const eligible=authored.length?authored:captains;
+   if(eligible.length!==1||eligible[0]!==defeatedEnemy)return;
+ }
+ const aftermath=c.afterQuestExplore32920;
+ const aftermathDefeat=defeatedEnemy&&c.questStatus?.Q002==='Completed'&&!c.downtime&&aftermath?.quest==='Q002'&&aftermath.active;
+ if(!q002Active()&&!aftermathDefeat)return;
+ const q=q002State();
+ if(!q.captainSpawned||q.captainDefeated||!defeatedEnemy&&q002CaptainAlive())return;
+ q.captainDefeated=true;
+ if(q.strongboxKeyClaimed||q.strongboxOpened)return;
+ q.strongboxKeyClaimed=true;
+ const items=g.partyQuestItems??=[];
+ if(!items.includes('LT119'))items.push('LT119');
+ for(const field of ['lootDeck','lootDiscard'])if(Array.isArray(g[field]))g[field]=g[field].filter(id=>id!=='LT119');
+ log('Q002 QUEST ITEM: Goblin Captain defeated — gain LT119 Merchant Strongbox Key.');
+}
 function q002MoveWagon(){
  if(!q002Active())return;let hero=controlledHero(),p=heroPos(hero),q=q002State(),wagons=q002WagonHere(p.x,p.y);
  if(!wagons.length){log(`Q002: ${hero} must share a Location with an active Wagon to escort it.`);return}
@@ -2894,13 +2922,18 @@ function q002MoveWagon(){
  if(dest.x===0&&dest.y===0){wagon.rescued=true;log(`Q002 OBJECTIVE: ${hero} escorts Wagon ${wagon.id} into Stonebrook with ${wagon.supply} Supply. Wagon rescued.`)}else log(`Q002: ${hero} escorts Wagon ${wagon.id} to ${g.tiles[key(dest.x,dest.y)].name}.`);
  checkQ002Objective();render();mpScheduleState()
 }
-function q002OpenStrongbox(){
- if(!q002Active())return;let hero=controlledHero(),p=heroPos(hero),q=q002State(),c=q002CaravanEntry();
- if(!c||p.x!==c.x||p.y!==c.y){log(`Q002: ${hero} must be at Merchant Caravan to open the strongbox.`);return}
- if(q.strongboxOpened){log('Q002: Merchant strongbox is already open.');return}
- if(!g.partyQuestItems.includes('LT119')){log('Q002: LT119 Merchant Strongbox Key is required.');return}
- let acts=heroActionCount(hero);if(acts<1){log(`Q002: ${hero} needs 1 Action to open the strongbox.`);return}
- spendHeroActions(hero,1);g.partyQuestItems=g.partyQuestItems.filter(id=>id!=='LT119');q.strongboxOpened=true;drawLootForHero(hero,{tags:['Merchant','Caravan']});log(`Q002: ${hero} spends 1 Action, returns LT119 to the Loot Deck, and opens the Merchant Strongbox.`);render();mpScheduleState()
+async function q002OpenStrongbox(){
+ if(!q002Active())return false;
+ const hero=controlledHero(),room=mpMode==='remote'&&!!mpRoom;
+ if(pLoc||pSearch||pEnc){log('Finish the current prompt before opening the Merchant Strongbox.');return false}
+ const result=room?await window.ascMechanics33621?.command('OPEN_Q002_STRONGBOX',{},hero):window.ascLocationQuestRules33627?.openQ002Strongbox?.(g,hero);
+ if(!result)return false;
+ if(result.error){if(!room)log(result.error);return false}
+ if(!result.strongboxOpened)return false;
+ const loot=lootById(result.itemId);
+ if(!room)log(loot?`LOOT: ${hero} gains ${loot.id} — ${loot.name} (${loot.rarity}).`:'LOOT: No eligible normal Loot card remains.');
+ if(loot)showLootNotice(`${hero} gained ${loot.name}`,`${loot.category} · ${loot.rarity}<br>${loot.effect||''}`);
+ render();if(!room)mpScheduleState();return true;
 }
 function q002EnemyWagonRaid(en,p){
  if(!q002Active())return false;
@@ -3122,7 +3155,7 @@ function resolveQuestAttempt(outcome){
    }
    if(qid==='Q002'&&!g.campaign.q002RewardClaimed){
      g.campaign.q002RewardClaimed=true;g.gold=(g.gold||0)+100;ensureLootState();awardPartyXp(125,qid);let recipient=firstLivingPartyHero();drawEquipmentReward('Common',recipient);recordCampaignEffect('Q002: gain 1 Supply for the next quest.');log(`Q002 REWARD: each surviving Hero gains 125 XP; party gains 100 Gold; ${recipient} draws 1 Equipment Card; gain 1 Supply for the next quest.`);
-     g.partyQuestItems=(g.partyQuestItems||[]).filter(id=>id!=='LT123'&&id!=='LT119');
+     window.ascLocationQuestRules33627?.finishQ002StrongboxVictory?.(g);
    }
    if(qid==='Q003'&&!g.campaign.q003RewardClaimed){
      g.campaign.q003RewardClaimed=true;g.gold=(g.gold||0)+50;g.reputation=(g.reputation||0)+1;
@@ -4305,7 +4338,7 @@ const _resetLost315=resetLostHeroForNextQuest;resetLostHeroForNextQuest=function
 heroCandidates=function(enX=null,enY=null){return partyHeroes().filter(h=>!heroDefeated(h)).map((h,i)=>{let p=heroPos(h),hp=h==='Aldric'?g.hp:h==='Lyra'?g.lyra.hp:h==='Seraphine'?g.seraphine.hp:runtimeHeroState(h).hp;return {id:h,name:h,x:p.x,y:p.y,hp,armor:heroArmorValue(h),threat:(isRuntimeHero(h)?runtimeHeroState(h).threat:0)||0,order:i}}).filter(x=>heroCanBeEnemyTarget(x.id))};
 enemyEngagedAt=function(x,y){return partyHeroes().some(h=>heroCanBeEnemyTarget(h)&&heroPos(h).x===x&&heroPos(h).y===y)||window.ascBattlefieldSupport1071.engaged(g,x,y)};
 
-$('#restart').onclick=()=>init(g?.campaign?.currentQuest||'Q003',[...partyHeroes()]);$('#lightBeacon').onclick=lightQ003Beacon;$('#q001Fire').onclick=()=>q001SpendAction('fire');$('#q001Villager').onclick=()=>q001SpendAction('villager');$('#q002MoveWagon').onclick=q002MoveWagon;$('#q002Strongbox').onclick=q002OpenStrongbox;$('#campaignRetreatTop').onclick=()=>{let qid=g.campaign.currentQuest||'Q003';if(confirm(`Retreat from ${qid}? This ends the Quest attempt and consumes the current Campaign Day.`)){if(qid==='Q001')q001State().resolved=true;else if(qid==='Q002')q002State().resolved=true;else q003State().resolved=true;resolveQuestAttempt('Retreated')}};$('#mpConnect').onclick=mpConnect;$('#mpDisconnect').onclick=mpDisconnect;$('#mpForceSync').onclick=()=>{mpLastSent='';mpScheduleState();};$('#mpAudit').onclick=mpRunAudit;$('#explore').onclick=explore;$('#attack').onclick=attack;$('#search').onclick=search;$('#end').onclick=endTurn;$('#resolveSearch').onclick=resolveSearch;$('#cancelSearch').onclick=cancelSearch;$('#resolveEnc').onclick=resolveEnc;$('#closeEnemy').onclick=()=>closeEnemyInspection1072();
+$('#restart').onclick=()=>init(g?.campaign?.currentQuest||'Q003',[...partyHeroes()]);$('#lightBeacon').onclick=lightQ003Beacon;$('#q001Fire').onclick=()=>q001SpendAction('fire');$('#q001Villager').onclick=()=>q001SpendAction('villager');$('#q002MoveWagon').onclick=q002MoveWagon;$('#q002Strongbox').onclick=()=>window.q002OpenStrongbox();$('#campaignRetreatTop').onclick=()=>{let qid=g.campaign.currentQuest||'Q003';if(confirm(`Retreat from ${qid}? This ends the Quest attempt and consumes the current Campaign Day.`)){if(qid==='Q001')q001State().resolved=true;else if(qid==='Q002')q002State().resolved=true;else q003State().resolved=true;resolveQuestAttempt('Retreated')}};$('#mpConnect').onclick=mpConnect;$('#mpDisconnect').onclick=mpDisconnect;$('#mpForceSync').onclick=()=>{mpLastSent='';mpScheduleState();};$('#mpAudit').onclick=mpRunAudit;$('#explore').onclick=explore;$('#attack').onclick=attack;$('#search').onclick=search;$('#end').onclick=endTurn;$('#resolveSearch').onclick=resolveSearch;$('#cancelSearch').onclick=cancelSearch;$('#resolveEnc').onclick=resolveEnc;$('#closeEnemy').onclick=()=>closeEnemyInspection1072();
 
 
 // 3.18.0 — Hero Reactions, Defense, Support & Utility audit
@@ -5721,6 +5754,7 @@ mpEnsureLocalHero3256=function(){
     en._killOwner32521=hero; en._heroKillCredited32519=hero;
     g.heroKills3259=g.heroKills3259||{};
     g.heroKills3259[hero]=(g.heroKills3259[hero]||0)+1;
+    q002RefreshCaptain(en);
     log(`${heroDisplayName(hero)} defeated ${en.name||'an Enemy'} with ${label}. ${heroDisplayName(hero)} Kills: ${g.heroKills3259[hero]}.`);
     return true;
   }
@@ -9637,7 +9671,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
  const RELICS=['LT136','LT137','LT138','LT139','LT140','LT141','LT142','LT143','LT144','LT145'];
  const QI_HINT={
    LT118:'Q003 — defeat a Goblin Raider; spend 1 Action at Fallen Watchtower to open the sealed armory.',
-   LT119:'Q002 — defeat the Goblin Captain; spend 1 Action at Merchant Caravan to open the strongbox.',
+   LT119:'Defeat Q002’s Goblin Captain to earn the key. Open the Strongbox for 1 Action at Merchant Caravan during Q002, or use Merchant Strongbox Repair at a Workbench during Downtime after Q002 succeeds.',
    LT121:"Q004 — first Goblin Scout defeated; while carried, only 2 Trail Markers are required. Returned when War Camp is revealed or Quest ends.",
    LT123:'Q002 — first Search of Merchant Caravan; replaces that normal Search reward. Returned when Quest ends.'
  };
