@@ -46,6 +46,7 @@ const firstVisit1061=require('./public/first-visit-rules-v1061.js');
 const firstVisitCache1061=require('./server/first-visit-cache-1061.js');
 const worldEventChain33627=require('./public/world-event-chain-rules-33627.js');
 const healingSummons33627=require('./public/healing-summons-rules-33627.js');
+const roomBrace1061=require('./room-brace-reaction-1061.js');
 const encounterCompletion33627=require('./server/encounter-completion-rules-33627.js');
 const encounterGold1065=require('./server/encounter-gold-1065.js');
 const goblinSignal1061=require('./server/goblin-signal-1061.js');
@@ -963,13 +964,68 @@ function startEnemyActivation1074(r,rn,ws){
 }
 function enemyChoiceJob1074(r){const t=r.turnAuthority3300;return r.enemyActivation1074?{token:r.enemyActivation1074.token,resolverRole:r.enemyActivation1074.resolverRole}:t?.resolving?{token:t.resolveToken,resolverRole:t.resolverRole}:null}
 function enemyChoicePending1074(r,token){return [...(r.enemyChoices1074?.values()||[])].some(c=>c.jobToken===token&&!c.result&&!c.cancelled)}
+function rememberEnemyChoice1074(r,choice){
+ r.enemyChoices1074.set(choice.id,choice);
+ if(r.enemyChoices1074.size<=200)return;
+ for(const [id,prior] of r.enemyChoices1074){
+  if(prior.result||prior.cancelled)r.enemyChoices1074.delete(id);
+  if(r.enemyChoices1074.size<=200)return;
+ }
+}
 function offerEnemyChoice1074(r,rn,c){
  const live=[...r.clients].filter(p=>p.readyState===1&&p.joinReady),owner=live.find(p=>p.role===c.hero),resolver=live.find(p=>p.role===c.resolverRole),peer=owner||resolver||live.find(p=>p===r.host)||live[0];
+ if(c.braceStage&&!owner){
+  c.result={id:c.id,hero:c.hero,optionId:'decline'};
+  if(resolver)send(resolver,{type:'ENEMY_CHOICE_RESULT1074',room:rn,from:'SERVER',data:c.result});
+  return true;
+ }
  if(!peer)return false;c.responderRole=peer.role;c.fallback=peer.role!==c.hero;
  const privateFallback=c.fallback&&c.questSource==='Q054';
  const options=privateFallback?c.options.filter(option=>option.id==='damage'):c.options;
  const hand=privateFallback?[]:c.hand;
- send(peer,{type:'ENEMY_CHOICE_OFFER1074',room:rn,from:'SERVER',data:{id:c.id,hero:c.hero,ability:c.ability,prompt:c.prompt,options,hand,resolverRole:c.resolverRole,responderRole:c.responderRole,fallback:c.fallback,canonical:!!c.canonical,jobToken:c.jobToken,...(privateFallback?{requireConfirmation:true}:{})}});return true;
+ send(peer,{type:'ENEMY_CHOICE_OFFER1074',room:rn,from:'SERVER',data:{id:c.id,hero:c.hero,ability:c.ability,prompt:c.prompt,options,hand,resolverRole:c.resolverRole,responderRole:c.responderRole,fallback:c.fallback,canonical:!!c.canonical,jobToken:c.jobToken,...(c.braceStage?{braceStage:c.braceStage}:{}),...(privateFallback?{requireConfirmation:true}:{})}});return true;
+}
+function braceChoice1074(r,rn,ws,id,cmd,g,reject){
+ const job=r.phaseTxn3320,stage=cmd.braceStage;
+ if(!job||cmd.phaseTxnId!==job.id||job.resolverRole!==ws.role||job.token!==r.turnAuthority3300?.resolveToken||
+    cmd.sourceHash1074!==enemyWorld1074.C.source.sha256){reject('Brace requires the current room phase worker.');return}
+ const answer=data=>send(ws,{type:'ENEMY_CHOICE_RESULT1074',room:rn,from:'SERVER',data:{id,...data}});
+ const plays=job.bracePlays??=new Map();
+ const declines={id:'decline',label:'Decline Reaction'};
+ const offer=(proof,options,prompt,ability)=>{
+  const choice={id,hero:'Aldric',ability,prompt,options:[...options,declines],hand:[],jobToken:job.token,resolverRole:job.resolverRole,braceStage:stage,braceProof:proof};
+  rememberEnemyChoice1074(r,choice);offerEnemyChoice1074(r,rn,choice);
+ };
+ if(stage==='play'){
+  if(plays.has(cmd.cardUid)||[...r.enemyChoices1074.values()].some(c=>c.jobToken===job.token&&c.braceStage==='play'&&!c.result)){answer({optionId:'decline'});return}
+  const play=roomBrace1061.play(g,cmd.sourceUid,cmd.cardUid);
+  const heldActions=Number(r.turnAuthority3300.actions.Aldric||0)-Number(job.braceActionsSpent||0);
+  if(play.error||heldActions-Number(g.attackOnlyActions||0)<2||!Number.isSafeInteger(cmd.generalActions)||cmd.generalActions<2){answer({optionId:'decline'});return}
+  const options=[{id:'brace',label:'Use Brace — 2 Actions'}];
+  if(g.heroHand.some(card=>card.id==='H001-007'&&card.uid===cmd.shieldUid)&&!job.braceShieldCards?.has(cmd.shieldUid)){
+   play.shieldUid=cmd.shieldUid;options.unshift({id:'raise-shield',label:'Use Raise Shield — 1 Action'});
+  }
+  const damage=Number.isSafeInteger(cmd.damage)&&cmd.damage>=0&&cmd.damage<=100?` It would deal ${cmd.damage} damage before Reactions.`:'';
+  offer(play,options,`${play.enemyName} targets Aldric.${damage} Brace adds 3 Armor against this Attack.`, 'H001-010.Brace');
+  return;
+ }
+ const play=plays.get(cmd.cardUid);
+ if(!play||play.enemyId!==cmd.sourceUid){reject('This Brace was not played against the attacker.');return}
+ if(stage==='counter'){
+  if(play.counterRequested){answer({optionId:'decline'});return}
+  play.counterRequested=true;
+  const counter=roomBrace1061.counter(g,play,cmd.hit);
+  if(counter.error){answer({optionId:'decline'});return}
+  offer(counter,[{id:'counter',label:'Make basic Attack'}],`Brace: ${play.enemyName} dealt ${counter.heroHpBefore-counter.heroHpAfter} damage. Make an immediate basic Attack against the attacker?`, 'H001-010.Counter');
+  return;
+ }
+ if(stage!=='settle'||!play.counter){reject('The affected Hero must accept the Brace counterattack first.');return}
+ if(play.settled){answer(play.settled);return}
+ const priorUses=Array.from(plays.values()).flatMap(p=>p.settled?.used?[p.settled.encounter]:[]);
+ const result=roomBrace1061.settle(g,play.counter,cmd.strike,priorUses,{withRules:withEnemyRules1074,encounter:divineResolveCombatEncounter1061});
+ if(result.error){answer({used:false});return}
+ play.settled=result;
+ answer(result);
 }
 function cancelEnemyChoices1074(r,rn,token,reason){for(const c of r.enemyChoices1074?.values()||[]){if(c.jobToken!==token||c.result||c.cancelled)continue;c.cancelled=true;for(const peer of r.clients)if(peer.role===c.resolverRole||peer.role===c.responderRole)send(peer,{type:'ENEMY_CHOICE_CANCELLED1074',room:rn,from:'SERVER',data:{id:c.id,reason}})}}
 function enemyChoiceKey1074(e){return JSON.stringify([e.sourceUid,e.ability,e.targetId,e.round,e.phaseToken,e.activationToken])}
@@ -999,6 +1055,7 @@ function enemyChoiceCommand1074(r,rn,ws,type,cmd){
  if(type==='ENEMY_CHOICE_REQUEST1074'){
   const receipt=g.enemyRules1074?.choiceReceipts?.[id];if(receipt&&receipt.resolverRole===ws.role){send(ws,{type:'ENEMY_CHOICE_RESULT1074',room:rn,from:'SERVER',data:receipt.result});return}
   const prior=r.enemyChoices1074.get(id);if(prior){if(prior.resolverRole!==ws.role||!prior.canonical&&prior.jobToken!==job?.token){reject('This Enemy choice belongs to another rules job.');return}if(prior.result)send(ws,{type:'ENEMY_CHOICE_RESULT1074',room:rn,from:'SERVER',data:prior.result});else offerEnemyChoice1074(r,rn,prior);return}
+  if(cmd.braceStage){braceChoice1074(r,rn,ws,id,cmd,g,reject);return}
   let hero=String(cmd.targetId||cmd.hero||''),options=cmd.options,hand=cmd.hand||[],canonical=false,sourceKey=null,ability=cmd.ability,prompt=cmd.prompt,questSource=null;
   if(job){if(ws.role!==job.resolverRole){reject('Only the current rules worker may request this Enemy choice.');return}}
   else {
@@ -1018,7 +1075,7 @@ function enemyChoiceCommand1074(r,rn,ws,type,cmd){
   }
   if(!party3300(g).includes(hero)||!Array.isArray(options)||options.length<1||options.length>8||!Array.isArray(hand)||hand.length>100){reject('Invalid Enemy choice Hero, options, or hand.');return}
   if(options.some(o=>!o||typeof o.id!=='string'||!o.id||o.id.length>100||typeof o.label!=='string'||o.label.length>500)||new Set(options.map(o=>o.id)).size!==options.length||hand.some(c=>!c||typeof c.uid!=='string'||!c.uid||c.uid.length>200)||new Set(hand.map(c=>c.uid)).size!==hand.length){reject('Enemy choice options and cards need distinct identifiers.');return}
-  const c={id,hero,ability:String(ability||'Enemy Ability').slice(0,200),prompt:String(prompt||'Choose how to resolve this Enemy Ability.').slice(0,2000),options:options.map(o=>({id:o.id,label:o.label,...(o.requiresCard?{requiresCard:true}:{})})),hand:hand.map(c=>({uid:c.uid,id:String(c.id||''),name:String(c.name||c.id||'Card').slice(0,200)})),jobToken:job?.token||sourceKey,resolverRole:job?.resolverRole||ws.role,canonical,sourceKey,questSource};r.enemyChoices1074.set(id,c);while(r.enemyChoices1074.size>200){const key=r.enemyChoices1074.keys().next().value;if(!r.enemyChoices1074.get(key)?.result&&!r.enemyChoices1074.get(key)?.cancelled)break;r.enemyChoices1074.delete(key)}
+  const c={id,hero,ability:String(ability||'Enemy Ability').slice(0,200),prompt:String(prompt||'Choose how to resolve this Enemy Ability.').slice(0,2000),options:options.map(o=>({id:o.id,label:o.label,...(o.requiresCard?{requiresCard:true}:{})})),hand:hand.map(c=>({uid:c.uid,id:String(c.id||''),name:String(c.name||c.id||'Card').slice(0,200)})),jobToken:job?.token||sourceKey,resolverRole:job?.resolverRole||ws.role,canonical,sourceKey,questSource};rememberEnemyChoice1074(r,c);
   if(!offerEnemyChoice1074(r,rn,c)){r.enemyChoices1074.delete(id);reject('No connected Hero can answer this Enemy choice.')}return;
  }
  const c=r.enemyChoices1074.get(id);if(!c||c.cancelled||!c.canonical&&c.jobToken!==job?.token||ws.role!==c.responderRole){reject('Only the assigned Hero owner may answer this current Enemy choice.');return}
@@ -1027,6 +1084,15 @@ function enemyChoiceCommand1074(r,rn,ws,type,cmd){
  if(!option||cardUid&&!c.hand.some(x=>x.uid===cardUid)||(option?.requiresCard||/^discard$/i.test(option?.id||''))&&c.hand.length&&!cardUid){reject('Choose an offered option and one of the offered cards when required.');return}
  if(c.result){if(c.result.optionId!==cmd.optionId||c.result.cardUid!==cardUid){reject('This Enemy choice was already answered.');return}send(ws,{type:'ENEMY_CHOICE_RESPONSE_ACK1074',room:rn,from:'SERVER',data:{id,duplicate:true}});return}
  const result={id:c.forwardId||id,hero:c.hero,ability:c.ability,optionId:option.id,cardUid,fallback:c.fallback,answeredBy:ws.role,canonical:!!c.canonical};
+ if(c.braceStage&&r.phaseTxn3320?.token===c.jobToken){
+  const phase=r.phaseTxn3320,plays=phase.bracePlays;
+  if(option.id==='brace')plays.set(c.braceProof.cardUid,c.braceProof);
+  if(option.id==='raise-shield')(phase.braceShieldCards??=new Set()).add(c.braceProof.shieldUid);
+  if(option.id==='counter')plays.get(c.braceProof.cardUid).counter=c.braceProof;
+  if(option.id==='brace'||option.id==='raise-shield'){
+   phase.braceActionsSpent=Number(phase.braceActionsSpent||0)+(option.id==='brace'?2:1);
+  }
+ }
  if(c.canonical){
   const trial=clone3301(g),store=enemyStore1074(trial),effect=store.pending.find(e=>e.type==='choice'&&enemyChoiceKey1074(e)===c.sourceKey),selection=effect?.options?.find(o=>o.id===option.id),hand=heroCardZones3310(trial,c.hero).hand,discardIndex=cardUid?hand.findIndex(x=>x.uid===cardUid):0;
   if(!selection||cardUid&&discardIndex<0||(selection.effects||[]).some(e=>e.type==='actionLoss'&&Number(statusRules33627.body(trial,c.hero)?.actions||0)<Number(e.amount||1))){reject('The canonical Enemy choice changed before it was answered.');return}
@@ -3878,6 +3944,20 @@ wss.on('connection',ws=>{
    const phaseJobErr3320=validatePhaseJobResult3320(r,m,state);if(phaseJobErr3320){send(ws,{type:'ROUND_RESOLVE_REJECTED',room:rn,from:'SERVER',data:{reason:phaseJobErr3320,turn:turnPublic3300(r),phaseJob:phaseJobPublic3320(r)}});return}
    const failedQuestReset3302=failedQuestResetResolution3302(state,t,m.data?.fromRound);
    const priorGame=gameFromRoom3300(r);
+   const bracePlays=failedQuestReset3302?[]:[...(r.phaseTxn3320.bracePlays?.values()||[])];
+   if(!resolvedGame.campaign?.downtime&&bracePlays.some(play=>
+      !Array.isArray(resolvedGame.heroDiscard)||!resolvedGame.heroDiscard.some(card=>card?.uid===play.cardUid&&card.id==='H001-010')||
+      resolvedGame.heroHand?.some(card=>card?.uid===play.cardUid))){
+    send(ws,{type:'ROUND_RESOLVE_REJECTED',room:rn,from:'SERVER',data:{reason:'Aldric’s played Brace must enter his discard pile.',turn:turnPublic3300(r)}});return;
+   }
+   const braceRewards=bracePlays.filter(play=>play.settled?.used);
+   if(braceRewards.length){
+    const finalEnemies=enemyMap3301(resolvedGame),credited=Number(resolvedGame.heroKills3259?.Aldric||0)-Number(priorGame.heroKills3259?.Aldric||0);
+    if(credited<braceRewards.length||braceRewards.some(play=>Number(finalEnemies.get(play.enemyId)?.enemy?.hp||0)>0||
+       !Array.isArray(resolvedGame.divineResolve1061)||!resolvedGame.divineResolve1061.includes(play.settled.encounter))){
+     send(ws,{type:'ROUND_RESOLVE_REJECTED',room:rn,from:'SERVER',data:{reason:'The phase result did not include Aldric’s resolved Brace counterattack.',turn:turnPublic3300(r)}});return;
+    }
+   }
    const mineRound1061=!failedQuestReset3302&&q010MineCharge1061.eligibleReinforcement(resolvedGame);
    if(mineRound1061&&q010MineCharge1061.armed(priorGame)&&q010MineCharge1061.eligibleReinforcement(priorGame)&&
       !q010MineCharge1061.phaseReceiptMatches(priorGame,resolvedGame)){
@@ -3907,7 +3987,7 @@ wss.on('connection',ws=>{
    const bannerError=q012Finished&&q012Banner1061.completionError(priorGame,resolvedGame,bannerGame);
    if(bannerError){send(ws,{type:'ROUND_RESOLVE_REJECTED',room:rn,from:'SERVER',data:{reason:bannerError,turn:turnPublic3300(r)}});return;}
    const goblinVictory=bannerGame&&questRewards33622.goblinBannerVictoryReady(bannerGame);
-   const phaseBannerBaseline=goblinVictory?{...scoutRoomBaseline1061(r),phaseSeq3311:r.phaseSeq3311,phaseTxn3320:r.phaseTxn3320}:null;
+   const phaseSaveBaseline=goblinVictory||braceRewards.length?{...scoutRoomBaseline1061(r),phaseSeq3311:r.phaseSeq3311,phaseTxn3320:r.phaseTxn3320}:null;
    const phaseReward=questRewards33622.adoptPhaseResult(priorGame,resolvedGame,{actor:ws.role,goblinBannerEvidence:goblinVictory});
    if(phaseReward.error){send(ws,{type:'ROUND_RESOLVE_REJECTED',room:rn,from:'SERVER',data:{reason:phaseReward.error,turn:turnPublic3300(r)}});return}
    if(!phaseReward.changed)questRewards33622.preserve(gameFromRoom3300(r),resolvedGame);
@@ -3915,6 +3995,7 @@ wss.on('connection',ws=>{
    encounterGold1065.preserve(gameFromRoom3300(r),resolvedGame,failedQuestReset3302);if(!failedQuestReset3302)encounterGold1065.settle(resolvedGame);
    state.game.extraTurns33621=clone3301(r.latestState?.game?.extraTurns33621||{used:{},active:{}});state.game.extraTurns33621.active={};state.game.mechanicsProcessed33621=clone3301(r.latestState?.game?.mechanicsProcessed33621||[]);
    const merged=preserveSnares33622(r,mergeCanonicalDowntime33622(r,state,{phaseResult:!failedQuestReset3302,freshAttempt:failedQuestReset3302,roundEnd:mineRound1061}),true,failedQuestReset3302);
+   if(braceRewards.length)(merged.game.divineResolve1061??=[]).push(...braceRewards.map(play=>play.settled.encounter));
    if(phaseReward.changed&&phaseReward.receipt?.quest==='Q025'){
     (merged.game.campaign.questRewardReceipts33622??={})[phaseReward.receipt.key]=clone3301(phaseReward.receipt);
    }
@@ -3946,9 +4027,9 @@ wss.on('connection',ws=>{
    const committedPhaseJob3320=r.phaseTxn3320;r.phaseTxn3320=null;
    const oldRound=t.round,oldSeq=t.seq;r.turnAuthority3300=buildTurnAuthority3300(r,oldSeq+1);applyTurnAuthorityToGame3300(r);
    r.revision=(r.revision||0)+1;
-   if(!saveRoomState(rn,r.latestState)&&phaseBannerBaseline){
-    Object.assign(r,phaseBannerBaseline);
-    send(ws,{type:'ROUND_RESOLVE_REJECTED',room:rn,from:'SERVER',data:{reason:'Q012 victory could not be saved. Retry with the current room state.',turn:turnPublic3300(r)}});return;
+   if(!saveRoomState(rn,r.latestState)&&phaseSaveBaseline){
+    Object.assign(r,phaseSaveBaseline);
+    send(ws,{type:'ROUND_RESOLVE_REJECTED',room:rn,from:'SERVER',data:{reason:goblinVictory?'Q012 victory could not be saved. Retry with the current room state.':'The Brace counterattack could not be saved. Retry with the current room state.',turn:turnPublic3300(r)}});return;
    }
    debugEvent('ROOM_ROUND_RESOLVE_COMMIT_3300',{room:rn,fromRound:oldRound,toRound:r.turnAuthority3300?.round,resolverRole:ws.role,revision:r.revision,seq:r.turnAuthority3300?.seq});
    persistLog(`ROOM AUTH ${rn} resolver=${ws.role} committed round ${oldRound} -> ${r.turnAuthority3300?.round} rev=${r.revision}`);

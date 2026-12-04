@@ -9,6 +9,7 @@ const copy=x=>x==null?x:JSON.parse(JSON.stringify(x)),num=(x,d=0)=>Number.isFini
 const G=()=>typeof g==='undefined'?null:g,online=()=>typeof mpMode!=='undefined'&&mpMode==='remote'&&typeof mpConnected==='function'&&mpConnected();
 let installed=false,damageDepth=0,heroAttack=null,enemyAttack=null,moving=null,draining=false,rendering=false,sequence=0,attackDepth=0,immediatePending=false,immediateWorker=false,activeGrant=null;
 let q048Pending=false,q052Pending=false,q054BellPending=false,q056LensPending=false;
+let braceStrike=null,bracePrompt=null;
 const questEnemyChoice=source=>source==='Q030'||source==='Q054';
 const choiceWaiters=new Map(),choiceAnswers=new Map(),questChoicesQueued=new Set();
 const pending=[],openActivations=new WeakSet(),hpGuards=new WeakMap(),objectiveGuards=new WeakMap(),baseArmor={},baseAttack={};
@@ -31,7 +32,11 @@ function incoming(en,amount,opts={}){
  }
  const whetstone=heroAttack&&whetstoneFrames.get(heroAttack);
  if(event.isAttack&&whetstone?.en===en&&event.attackerId===heroAttack.attackerId){event.whetstoneWeaponId=whetstone.weaponId;whetstoneFrames.delete(heroAttack)}
+ const braceHit=braceStrike?.enemy===en&&event.attackerId==='Aldric'&&event.weaponAttack&&!braceStrike.receipt;
+ const enemyHpBefore=braceHit?num(en.hp):0,heroConditions=braceHit?copy(gg.conditions||[]):null;
  damageDepth++;try{result=W.damageEnemy(gg,en,amount,event,options())}finally{damageDepth--}
+ if(braceHit)braceStrike.receipt={enemyId:en.roomEnemyId3301,enemyHpBefore,enemyHpAfter:num(en.hp),incoming:num(amount),afterDamage:result.damage,beforeState:before,heroConditions,
+  attack:{attackerId:event.attackerId,isAttack:event.isAttack,weaponAttack:event.weaponAttack,ranged:event.ranged,damageType:event.damageType}};
  if(event.isAttack&&event.attackerId)globalThis.ascMechanicsRules33621?.markAttack(gg,event.attackerId);
  if(online()&&gg.phase==='Hero Phase'&&en.roomEnemyId3301){(gg.pendingEnemyEvents1074??=[]).push({enemyId:en.roomEnemyId3301,incoming:num(amount),attack:event,beforeState:before,afterDamage:result.damage,sourceHash1074:C.source.sha256});for(const [h,hp]of Object.entries(heroHpBefore)){const delta=num(S.body(gg,h)?.hp)-hp;if(delta)(gg.pendingEnemyHeroEffects1074??=[]).push({eventId:event.eventId,hero:h,hpDelta:delta})}}
  scheduleDrain();return result.damage;
@@ -135,7 +140,19 @@ async function resolveAttack(en,target,meta={}){
    log(`ENEMY ATTACK — ${en.name} → ${heroDisplayName(target.id)}: d6 ${die} · Enemy Attack ${atk} · Effective Armor ${armor} · Pre-Reaction Damage ${dmg}.`);
    if(shieldWall)log(`IRON SHIELD — Shield Wall: ${target.name} gains +1 Armor against this ranged Attack from an allied Iron Shield.`);
    if(!suppressed(target.id)&&ironLongswordParryAvailable(target.id,en)){dmg=Math.max(0,dmg-1);g[`parryUsed_${target.id}`]=g.round;log(`IRON LONGSWORD — Parry (equipment ability): ${target.name} automatically reduces melee damage by 1; no Action is spent.`)}
-   if(target.id==='Aldric'){log(`${en.name} targets Aldric. Reaction window: Before Damage is applied.`);let reaction=await reactionWindow(en,die,dmg);if(reaction)dmg=Math.max(1,die+atk-Math.max(0,aldricArmor()+num(reaction.bonus)+shieldWall-enemyAttack.ignore));dmg=sanctuaryReduce('Aldric',dmg);dmg=seraphineIntercession('Aldric',dmg);const beforeDamage33628=heroCurrentHp(target.id);damageHero(target,dmg);dmg=Math.max(0,beforeDamage33628-heroCurrentHp(target.id));markEnemyHeroDamage(en,'Aldric',dmg);enemyAfterDamage322(en,p,target,dmg);log(`${en.name}: ${die} + Attack ${atk} − Aldric Armor ${aldricArmor()}${reaction?` − ${reaction.name} (+${reaction.bonus} Armor)`:''} = ${dmg} damage.`);if(reaction&&reaction.name==='Brace'&&dmg>2&&en.hp>0){if(confirm(`Brace: the Attack dealt ${dmg} damage. Make an immediate basic Attack against ${en.name}?`)){aldricCardAttack(en,'Brace counterattack');log('Brace: Aldric immediately makes a basic Attack against the attacker.')}}}
+   if(target.id==='Aldric'){
+    log(`${en.name} targets Aldric. Reaction window: Before Damage is applied.`);
+    const reaction=await aldricDefense(en,die,dmg);
+    if(reaction)dmg=Math.max(1,die+atk-Math.max(0,aldricArmor()+num(reaction.bonus)+shieldWall-enemyAttack.ignore));
+    dmg=seraphineIntercession('Aldric',sanctuaryReduce('Aldric',dmg));
+    const beforeDamage=heroCurrentHp(target.id);
+    damageHero(target,dmg);
+    const afterDamage=heroCurrentHp(target.id);
+    dmg=Math.max(0,beforeDamage-afterDamage);
+    markEnemyHeroDamage(en,'Aldric',dmg);enemyAfterDamage322(en,p,target,dmg);
+    log(`${en.name}: ${die} + Attack ${atk} − Aldric Armor ${aldricArmor()}${reaction?` − ${reaction.name} (+${reaction.bonus} Armor)`:''} = ${dmg} damage.`);
+    if(reaction?.name==='Brace'&&dmg>2&&en.hp>0)await braceCounter(en,reaction,beforeDamage,afterDamage);
+   }
    else if(target.id==='Seraphine'){
     let sArmor=Math.max(0,seraphineArmor()+shieldWall-enemyAttack.ignore);
     let sDmg=Math.max(1,die+atk-sArmor);
@@ -219,6 +236,69 @@ function promptChoice(data){
  const choices=data.options,raw=choices.length===1?'1':prompt((data.fallback?'Owner offline — resolve for ':'')+heroDisplayName(data.hero)+' — '+data.prompt+'\n'+choices.map((o,i)=>(i+1)+'. '+o.label).join('\n'),'1'),selected=choices[Number(raw)-1]||choices.find(o=>!o.requiresCard)||choices[0];let cardUid=null;
  if(selected.requiresCard){const hand=data.hand||[];if(!hand.length)throw Error('No card is available for the offered discard.');const answer=hand.length===1?'1':prompt('Choose a card to discard\n'+hand.map((c,i)=>(i+1)+'. '+c.name).join('\n'),'1');cardUid=(hand[Math.max(0,Math.min(hand.length-1,(Number(answer)||1)-1))]||hand[0]).uid}
  return {optionId:selected.id,cardUid};
+}
+function showBraceChoice(data){
+ if(bracePrompt?.id===data.id)return bracePrompt.answer;
+ bracePrompt?.finish(null);
+ const promptState={id:data.id};
+ promptState.answer=new Promise(resolve=>{
+  const overlay=document.getElementById('reactionOverlay'),use=document.getElementById('useReaction'),decline=document.getElementById('declineReaction');
+  const choices=data.options.filter(option=>option.id!=='decline');
+  document.getElementById('reactionText').textContent=data.prompt;
+  use.textContent=choices.length===1?choices[0].label:'Choose Defensive Reaction';
+  use.disabled=false;overlay.classList.remove('hidden');
+  const finish=optionId=>{overlay.classList.add('hidden');use.onclick=null;decline.onclick=null;bracePrompt=null;resolve(optionId?{optionId}:null)};
+  promptState.finish=finish;
+  use.onclick=()=>{
+   const selected=choices.length===1?choices[0]:choices[Number(prompt(choices.map((choice,index)=>`${index+1}. ${choice.label}`).join('\n')))-1];
+   if(selected)finish(selected.id);
+  };
+  decline.onclick=()=>finish('decline');
+ });
+ bracePrompt=promptState;
+ return promptState.answer;
+}
+function roomBraceChoice(en,braceStage,details){
+ const id=crypto.randomUUID(),wait=new Promise((resolve,reject)=>choiceWaiters.set(id,{resolve,reject}));
+ mpSend('ENEMY_CHOICE_REQUEST1074',{id,phaseTxnId:window.ascRoomPhaseWorker33625.id(),sourceUid:en.roomEnemyId3301,sourceHash1074:C.source.sha256,braceStage,...details});
+ return wait;
+}
+async function aldricDefense(en,die,damage){
+ const brace=findHandCard('Brace');
+ const game=G(),generalActions=num(game.actions)-num(game.attackOnlyActions);
+ if(!online()||!window.ascRoomPhaseWorker33625?.executing?.()||!en.roomEnemyId3301||!brace?.uid||generalActions<2){
+  return reactionWindow(en,die,damage);
+ }
+ if(S.actionError(game,{duringTurn:false}))return null;
+ const shield=findHandCard('Raise Shield');
+ const answer=await roomBraceChoice(en,'play',{cardUid:brace.uid,shieldUid:shield?.uid,generalActions,damage});
+ if(!['brace','raise-shield'].includes(answer.optionId))return null;
+ const pick=answer.optionId==='brace'?{card:brace,name:'Brace',cost:2,bonus:3,room:true}:{card:shield,name:'Raise Shield',cost:1,bonus:2};
+ game.actions-=pick.cost;
+ game.reactionsUsed=num(game.reactionsUsed)+1;
+ discardHeroCard(pick.card);
+ log(`REACTION: Aldric plays ${pick.name}, spends ${pick.cost} saved Action${pick.cost===1?'':'s'}, then discards it.`);
+ render();return pick;
+}
+async function braceCounter(en,reaction,heroHpBefore,heroHpAfter){
+ if(!reaction.room){
+  if(confirm(`Brace: the Attack dealt ${heroHpBefore-heroHpAfter} damage. Make an immediate basic Attack against ${en.name}?`)){
+   aldricCardAttack(en,'Brace counterattack');log('Brace: Aldric immediately makes a basic Attack against the attacker.');
+  }
+  return;
+ }
+ const game=G(),enemyKey=W.find(game,en)?.key,heroKey=W.key(S.position(game,'Aldric'));
+ if(heroHpAfter<=0||S.actionError(game,{duringTurn:false})||!enemiesInWeaponRange('Aldric').some(target=>target.en===en))return;
+ const cardUid=reaction.card.uid;
+ const answer=await roomBraceChoice(en,'counter',{cardUid,hit:{heroHpBefore,heroHpAfter,heroKey,enemyKey}});
+ if(answer.optionId!=='counter'||G()!==game||en.hp<=0)return;
+ const exchange={enemy:en,receipt:null};
+ braceStrike=exchange;
+ try{aldricCardAttack(en,'Brace counterattack')}finally{braceStrike=null}
+ log('Brace: Aldric immediately makes a basic Attack against the attacker.');
+ if(en.hp>0||!exchange.receipt||G()!==game)return;
+ const result=await roomBraceChoice(en,'settle',{cardUid,strike:exchange.receipt});
+ if(result.used&&G()===game)window.ascHealingSummonsRules33627.divineResolve(game,'Aldric',en,{encounter:result.encounter,log});
 }
 async function roomChoice(effect,choices){
  const id=crypto.randomUUID(),wait=new Promise((resolve,reject)=>choiceWaiters.set(id,{resolve,reject,sourceId:effect.sourceId,effectId:effect.id,scope:W.scope(G())}));
@@ -555,9 +635,9 @@ function installRoom(){
  const receive=window.mpHandleMessage;
  window.mpHandleMessage=function(message){
   if(message?.room!==mpRoom)return receive.apply(this,arguments);const data=message.data||{};if(immediateWorker&&!/^ENEMY_ACTIVATION_/.test(message.type)&&/^(?:ROOM_STATE|STATE|HERO_|COMBAT_|RESOURCE_|EXPLORATION_|TURN_|PHASE_)/.test(message.type))return;
-  if(message.type==='ENEMY_CHOICE_OFFER1074'){queueMicrotask(()=>{try{let answer=choiceAnswers.get(data.id);if(!answer){answer=promptChoice(data);if(!answer)return;choiceAnswers.set(data.id,answer)}mpSend('ENEMY_CHOICE_RESPONSE1074',{id:data.id,...answer})}catch(error){log(error.message)}});return;}
+  if(message.type==='ENEMY_CHOICE_OFFER1074'){queueMicrotask(async()=>{try{let answer=choiceAnswers.get(data.id);if(!answer){answer=data.braceStage?await showBraceChoice(data):promptChoice(data);if(!answer)return;choiceAnswers.set(data.id,answer)}mpSend('ENEMY_CHOICE_RESPONSE1074',{id:data.id,...answer})}catch(error){log(error.message)}});return;}
   if(message.type==='ENEMY_CHOICE_RESULT1074'){const waiting=choiceWaiters.get(data.id);if(waiting){choiceWaiters.delete(data.id);waiting.resolve(data)}return;}
-  if(['ENEMY_CHOICE_REJECTED1074','ENEMY_CHOICE_CANCELLED1074'].includes(message.type)){const waiting=choiceWaiters.get(data.id);if(waiting){choiceWaiters.delete(data.id);waiting.reject(new Error(data.reason||'Enemy choice was cancelled.'))}else log(data.reason||'Enemy choice was cancelled.');return;}
+  if(['ENEMY_CHOICE_REJECTED1074','ENEMY_CHOICE_CANCELLED1074'].includes(message.type)){if(bracePrompt?.id===data.id)bracePrompt.finish(null);const waiting=choiceWaiters.get(data.id);if(waiting){choiceWaiters.delete(data.id);waiting.reject(new Error(data.reason||'Enemy choice was cancelled.'))}else log(data.reason||'Enemy choice was cancelled.');return;}
   if(message.type==='ENEMY_ACTIVATION_PENDING1074'){
    immediatePending=true;queueMicrotask(()=>{if(!['Q030','Q057','Q060'].includes(data.sourceId)){window.ascCombat33621?.flush('before-immediate-enemy');mpSend('STATE',serializableGameState())}mpSend('ENEMY_ACTIVATION_REQUEST1074',{enemyId:data.enemyId,sourceHash1074:C.source.sha256})});return;
   }
