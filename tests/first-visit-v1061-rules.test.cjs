@@ -33,6 +33,27 @@ test('Once Clear waits for clearance and does not open merely because enemies ar
  assert.ok(run(g,'choose',{option:0,target:'Aldric'}).resolved);assert.equal(g.hp,9);
  assert.equal(F.offers(g,'Lyra').length,0);
 });
+test('Forgotten Cache draws one eligible Loot card or uses the 25 Gold fallback, without rolling',()=>{
+ for(const item of ['LT036',null]){
+  const g=fresh('L005'),tile=g.tiles['0,0'];let draws=0;
+  const reward=F.cacheReward(g,tile,'Lyra',{
+   random:()=>assert.fail('Forgotten Cache does not roll'),
+   drawLoot:(game,recipient,source)=>{assert.equal(game,g);assert.equal(recipient,'Lyra');assert.equal(source,tile);draws++;return item;}
+  });
+  assert.deepEqual(reward,{name:'Forgotten Cache',roll:null,lootId:item,gold:item?0:25});
+  assert.equal(draws,1);assert.equal(g.gold,item?25:50);
+ }
+});
+test('Miner’s Cache rolls once, with Loot only on 5–6 and 25 Gold even when its Loot runs out',()=>{
+ for(const stock of ['LT036',null])for(const roll of [1,2,3,4,5,6]){
+  const g=fresh('L018');let draws=0,rolls=0;
+  const reward=F.cacheReward(g,g.tiles['0,0'],'Aldric',{
+   random:()=>{rolls++;return (roll-0.5)/6;},drawLoot:()=>{draws++;return stock;}
+  });
+  assert.equal(reward.roll,roll);assert.equal(rolls,1);assert.equal(draws,roll>=5?1:0);
+  assert.equal(reward.lootId,roll>=5?stock:null);assert.equal(g.gold,roll>=3?50:25);
+ }
+});
 test('receipt survives serialization; once per Quest; no retrofit for already visited legacy locations',()=>{
  const g=fresh();g.tiles['0,0'].visited=true;assert.equal(F.entry(g,'0,0','Aldric'),false);
  g.tiles['0,0'].visited=false;F.entry(g,'0,0','Aldric');run(g,'decline');

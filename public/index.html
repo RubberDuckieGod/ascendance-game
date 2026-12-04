@@ -1848,8 +1848,9 @@ function drawLootForHero(hero,source={}){
  ensureLootState();
  let pos=heroPos(hero),t=source.tile||g.tiles[key(pos.x,pos.y)];
  let tags=[...(source.tags||[]),'Exploration',t?.terrain,t?.type,t?.name,...(t?.traits||[])].filter(Boolean);
- let eligible=g.lootDeck.filter(id=>lootEligible(lootById(id),{tags}));
- if(!eligible.length)eligible=g.lootDeck.filter(id=>{let c=lootById(id);return c&&!c.quest&&(c.tags||[]).includes('Any')});
+ const allowed=card=>!source.canGain||source.canGain(card);
+ let eligible=g.lootDeck.filter(id=>{const card=lootById(id);return lootEligible(card,{tags})&&allowed(card)});
+ if(!eligible.length)eligible=g.lootDeck.filter(id=>{let c=lootById(id);return c&&!c.quest&&(c.tags||[]).includes('Any')&&allowed(c)});
  if(!eligible.length){log('LOOT: no eligible normal Loot card remains.');return null}
  let id=eligible[Math.floor(Math.random()*eligible.length)],idx=g.lootDeck.indexOf(id);if(idx>=0)g.lootDeck.splice(idx,1);
  let c=lootById(id);addInventoryItem(hero,id,'loot',1);
@@ -9803,7 +9804,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
  // the race window before another player's snapshot can arrive.
  const renderBefore=window.render;window.render=function(){if(remote())flush('render');return renderBefore.apply(this,arguments)};
  setTimeout(()=>{capture('boot');if(remote())sendBefore('REQUEST_HERO_STATE',{})},250);
- window.ascHeroLedger33621={rebase:capture};
+ window.ascHeroLedger33621={rebase:capture,flush};
  window.ascendance3303=()=>({build:V,authority:'room-hero-ledger',room:mpRoom,role:mpRole,revision:Number(mpRoomRevision||0),heroSeq,baselineHeroes:baseline.size,pendingDiff:diff()});
  window.ASCENDANCE_BUILD=V;function boot(){window.ASCENDANCE_BUILD=V;const e=document.querySelector('.frontVersion32714');if(e)e.textContent='v'+V}if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',boot);else boot();
 })();
@@ -10034,6 +10035,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
        let [x,y]=String(p.tileKey||'0,0').split(',').map(Number);pSearch={card:clone(p.card),hero:p.hero,x,y,free:!!p.free,consumeSearch:p.consumeSearch,source:p.source,roomAuthority3305:true,lostHistory1058:p.lostHistory1058,directReward1058:p.directReward1058};skipSearch=clone(p.skipped||[]);
        $('#searchDraw').classList.remove('hidden');$('#searchName').textContent=p.card?.name||'Search';$('#elig').textContent=(p.card?.elig||[]).join(' / ');$('#searchEffect').textContent=p.card?.text||'';$('#searchSkipped').textContent=skipSearch.length?'Temporarily skipped: '+skipSearch.map(x=>x.name).join(', '):'Top card was eligible.';
      }else if(p.kind==='encounter'&&!resolvingEncounter3306&&(!pEnc||!pEnc.roomAuthority3305||pEnc.roomHero3300!==mpRole||cardKey(pEnc.card)!==cardKey(p.card)||pEnc.encounterSerial33621!==p.encounterSerial33621||pEnc.roomWaiting3305||pEnc.baseRoll!==p.baseRoll||pEnc.severity!==p.severity||pEnc.text!==p.text||pEnc.forewarned1058!==!!p.forewarned1058||JSON.stringify(pEnc.truePaths33621)!==JSON.stringify(p.truePaths33621))){
+       if(p.source==='First Visit Follow-up')delete g.forceNextEncounterSeverity320;
        g.mechanics33621??={heroes:{}};if(p.encounterSerial33621)g.mechanics33621.encounterSerial=p.encounterSerial33621;
        pEnc={card:clone(p.card),source:p.source,roll:p.severity,baseRoll:p.baseRoll,severity:p.severity,worldModifier:p.worldModifier,fixedSeverity:p.fixedSeverity,severityMode:p.severityMode,forewarned1058:!!p.forewarned1058,text:p.text,origin:clone(p.origin||{}),firstVisitTileKey:p.firstVisitTileKey||null,truePaths33621:clone(p.truePaths33621||null),encounterSerial33621:p.encounterSerial33621,effectSeed1070:p.effectSeed1070,goblinSignalSearch1061:clone(p.goblinSignalSearch1061||null),roomHero3300:p.hero,roomAuthority3305:true};
        $('#encPanel').classList.remove('hidden');$('#encName').textContent=p.card?.name||'Encounter';$('#severity').textContent=p.severityMode==='fixed'?`${p.severity} (Fixed — no Severity Roll)`:`${p.severity} (d6 ${p.baseRoll}${p.worldModifier?` ${p.worldModifier>0?'+':''}${p.worldModifier} World Event`:''}${p.forewarned1058?' -1 Forewarned':''})`;$('#encEffect').textContent=p.text||'';
@@ -10190,14 +10192,23 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
    if(!remote())return encounterBefore.apply(this,arguments);const hero=(origin?.hero&&isPartyHero(origin.hero))?origin.hero:controlledHero();if(hero!==mpRole){diag('ENCOUNTER_NONOWNER_IGNORED_3305',{hero,role:mpRole,source});return}
    const roomOrigin=clone(origin||{});if(source==='First Visit'&&!roomOrigin.firstVisitTileKey)roomOrigin.firstVisitTileKey=key(Number(roomOrigin.x||0),Number(roomOrigin.y||0));
    if((pEnc&&!pEnc.roomWaiting3305)||encounterDraw33026)return;
-   const draw={id:`${mpRole}-${Date.now()}-${Math.random()}`,hero};encounterDraw33026=draw;
+   const draw={id:`${mpRole}-${Date.now()}-${Math.random()}`,hero,room:mpRoom};encounterDraw33026=draw;
+   const cacheEntry=source==='First Visit'&&window.ascFirstVisit1061?.cacheName(g.tiles?.[roomOrigin.firstVisitTileKey]);
    pEnc={roomWaiting3305:true,roomHero3300:hero,encounterRequest33026:draw.id,source,origin:roomOrigin,text:'Waiting for room Encounter draw…'};render();
-   sendCommand('ENCOUNTER_DRAW',{source,origin:roomOrigin,fixedSeverity:roomOrigin?.fixedSeverity??roomOrigin?.severity??null,worldModifier:typeof worldEncounterSeverityModifier==='function'?worldEncounterSeverityModifier():0},true).then(ack=>{
+   const submit=()=>sendCommand('ENCOUNTER_DRAW',{source,origin:roomOrigin,fixedSeverity:roomOrigin?.fixedSeverity??roomOrigin?.severity??null,worldModifier:typeof worldEncounterSeverityModifier==='function'?worldEncounterSeverityModifier():0},true).then(ack=>{
      if(encounterDraw33026!==draw)return;encounterDraw33026=null;
-     if(!ack||ack.rejected){if(pEnc?.encounterRequest33026===draw.id)pEnc=null;sendBefore.call(this,'REQUEST_EXPLORATION_STATE',{});render();return}
+     if(!ack||ack.rejected){if(pEnc?.encounterRequest33026===draw.id)pEnc=null;if(cacheEntry&&ack?.reason)log(ack.reason);sendBefore.call(this,'REQUEST_EXPLORATION_STATE',{});render();return}
      if(ack.exploration)apply(ack.exploration,'encounter-draw-ack');
      clearOwnedUiIfServerCleared();restorePendingUi();render();
    });
+   if(cacheEntry){
+     // The Move transaction must emit its Hero ledger update before the room validates entry.
+     queueMicrotask(()=>{
+       if(encounterDraw33026!==draw)return;
+       if(draw.room!==mpRoom||draw.hero!==mpRole){encounterDraw33026=null;return}
+       window.ascHeroLedger33621?.flush('first-visit-entry');void submit();
+     });
+   }else void submit();
  };
  const resolveEncBefore=window.resolveEnc;
  window.resolveEnc=async function(){
@@ -10231,9 +10242,10 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
    const ack=await sendCommand('ENCOUNTER_RESOLVE',{spawnedEnemies,firstVisitTileKey:beforeEnc.firstVisitTileKey||null,encounterSerial33621:beforeEnc.encounterSerial33621},true);
    if(!ack||ack.rejected){resolvingEncounter3306=false;if(deferredState)try{scheduleNow.call(this)}catch(_){};sendBefore.call(this,'REQUEST_EXPLORATION_STATE',{});return out}
    for(const m of (ack.result?.spawned||[])){const e=(g.tiles?.[m.tileKey]?.enemies||[]).find(x=>String(x?.roomSpawnNonce3306||'')===String(m.clientSpawnId||''));if(e&&m.roomEnemyId)e.roomEnemyId3301=m.roomEnemyId}
-   if(beforeEnc.goblinSignalSearch1061&&ack.resource)mpHandleMessage({type:'RESOURCE_STATE',room:mpRoom,from:'SERVER',data:ack.resource});
+   if((beforeEnc.goblinSignalSearch1061||ack.result?.firstVisitCache1061)&&ack.resource)mpHandleMessage({type:'RESOURCE_STATE',room:mpRoom,from:'SERVER',data:ack.resource});
+   resolvingEncounter3306=false;
    if(ack.exploration)apply(ack.exploration,'encounter-resolve-ack');
-   resolvingEncounter3306=false;if(deferredState||spawnedEnemies.length)try{scheduleNow.call(this)}catch(_){}
+   if(deferredState||spawnedEnemies.length)try{scheduleNow.call(this)}catch(_){}
    return out;
    }finally{resolvingEncounter3306=false;window.mpScheduleState=scheduleNow}
  };
