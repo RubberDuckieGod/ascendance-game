@@ -11,6 +11,7 @@
 'use strict';
 const clone=x=>x==null?x:JSON.parse(JSON.stringify(x)),num=(x,d=0)=>Number.isFinite(Number(x))?Number(x):d;
 const originalDamage=S.damage,body=S.body,pos=S.position;
+const q005Rules=()=>typeof module==='object'&&module.exports?require('./q005-supply-rules-1061.js'):globalThis.ascQ005Supply1061;
 const directions={N:[0,-1,'S'],E:[1,0,'W'],S:[0,1,'N'],W:[-1,0,'E']};
 const key=p=>p&&Number.isFinite(Number(p.x))&&Number.isFinite(Number(p.y))?Number(p.x)+','+Number(p.y):null;
 const scope=g=>JSON.stringify([g?.campaign?.instanceId32537||'',g?.campaign?.currentQuest||'',g?.campaign?.day||0,g?.campaign?.questAttempt||'',g?.questTransitionAuthority33626?.epoch??g?.partyResourceEpoch1058??0]);
@@ -233,6 +234,7 @@ function damageEnemy(g,en,amount,attack={},options={}){
  if(goblinKing&&before>0&&en.hp===0&&!g.q012GoblinKingDefeat1061){
   g.q012GoblinKingDefeat1061={uid:String(en.roomEnemyId3301||q.uid),tileKey:goblinKing.tileKey,round:Number(g.round||1)};
  }
+ if(before>0&&en.hp===0&&enemyId(en)==='E010')q005Rules()?.recordWarChiefDefeat(g,en,en.roomEnemyId3301||q.uid);
  if(before>0&&en.hp===0&&enemyId(en)==='E100'&&!en.summoned1074)q054RecordBossDefeat(g,q);
  if(before>0&&en.hp===0){q055RecordGuardDefeat(g,en);q059RecordDefeat(g,en)}
  if(before>0&&en.hp===0&&q057IsBoss(g,en))q057RecordBossDefeat(g,q);

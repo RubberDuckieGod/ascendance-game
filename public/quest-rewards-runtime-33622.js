@@ -14,17 +14,28 @@ function install(){
  const resolveBefore=window.resolveQuestAttempt,scheduleBefore=window.mpScheduleState,sendBefore=window.mpSend,receiveBefore=window.mpHandleMessage;
  window.resolveQuestAttempt=function(outcome){
   const bannerRules=window.ascQuestRewardRules33622;
+  if(!roomBound()&&outcome==='Completed'&&window.ascQ005Supply1061?.signetVictory(g)){
+   const game=g,day=game.campaign.day,actor=controlledHero();
+   const result=resolveBefore.apply(this,arguments),last=game.campaign.lastQuestOutcome;
+   if(last?.quest==='Q005'&&last.outcome==='Completed'&&last.day===day){
+    const signet=bannerRules?.settleWarChiefSignet(game,day,{actor});
+    if(signet?.status==='awarded'){log(`${signet.hero} gains LT093 — War Chief’s Signet.`);window.render?.()}
+   }
+   return result;
+  }
   if(!roomBound()&&outcome==='Completed'&&bannerRules?.goblinBannerVictoryReady(g)){
    const game=g,day=g.campaign.day,actor=controlledHero();
    const result=resolveBefore.apply(this,arguments),last=game.campaign.lastQuestOutcome;
    if(last?.quest==='Q012'&&last.outcome==='Completed'&&last.day===day){
     const banner=bannerRules.gainAncientBanner(game,'Q012-victory',day);
+    const writ=bannerRules.settleHeroWrit(game,'Q012-victory',day);
     const trophies=bannerRules.settleGoblinTrophies(game,'Q012-victory',day,{actor});
     if(banner)log('The party gains LT134 — Ancient Banner.');
+    if(writ?.status==='awarded')log('The party gains LT135 — Hero’s Writ.');
     for(const [id,item] of Object.entries(trophies?.items||{})){
      if(item.status==='awarded')log(`${item.hero} gains ${lootById(id)?.name||id}.`);
     }
-    if(banner||trophies)window.render?.();
+    if(banner||writ||trophies)window.render?.();
    }
    return result;
   }
@@ -43,6 +54,7 @@ function install(){
   if(!roomBound()&&payload?.game){
    window.ascQuestRewardRules33622?.historicalGoblinBanner(payload.game);
    window.ascQuestRewardRules33622?.historicalGoblinTrophies(payload.game);
+   window.ascQuestRewardRules33622?.historicalHeroWrit(payload.game);
   }
   return applyBefore.apply(this,arguments);
  };

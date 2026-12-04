@@ -9,6 +9,8 @@
 
  const questId = 'Q005';
  const campId = 'L019';
+ const signet = 'LT093';
+ const defeatField = 'q005WarChiefDefeat1061';
  const charge = 'CRAFT:CR168:Sabotage Charges';
  const opening = ['E001', 'E001', 'E002'];
  const waves = {
@@ -38,6 +40,8 @@
   if (typeof makeEnemy !== 'function') return null;
   const enemies = ids.map(id => makeEnemy(id));
   if (enemies.some(enemy => !enemy || typeof enemy !== 'object' || !Number.isFinite(enemy.hp) || enemy.hp <= 0)) return null;
+  const chief = ids.indexOf('E010');
+  if (chief >= 0) enemies[chief].q005WarChief1061 = true;
   return enemies;
  }
 
@@ -62,6 +66,46 @@
    Object.values(g.tiles || {}).some(revealedCamp) && !Object.values(g.tiles || {}).some(tile =>
     (tile?.enemies || []).some(enemy => Number(enemy.hp) > 0 &&
      (enemy.enemyId === 'E010' || enemy.id === 'E010' || /\bWar Chief\b/i.test(enemy.name || '')))));
+ }
+
+ const campaignId = g => String(g?.campaign?.instanceId32537 || g?.campaign?.playerScaling32761?.current?.instance || 'legacy');
+ const enemyUid = enemy => String(enemy?.roomEnemyId3301 || enemy?.enemyUid1074 || '');
+
+ function recordWarChiefDefeat(g, enemy, uid) {
+  const c = g?.campaign, day = Number(c?.day), round = Number(g?.round);
+  if (!active(g) || c.activeEvent !== 'WE002' || !state(g)?.flags?.camp || !enemy?.q005WarChief1061 ||
+      enemy.summoned1074 || enemy.encounterToken || enemy.hp !== 0 || !uid || g[defeatField] ||
+      !Number.isSafeInteger(day) || !Number.isSafeInteger(round)) return false;
+  g[defeatField] = {uid: String(uid), instance: campaignId(g), day, round};
+  return true;
+ }
+
+ function signetVictory(g) {
+  const c = g?.campaign, q = c?.genericQuest, proof = g?.[defeatField];
+  return !!(active(g) && c.activeEvent === 'WE002' && q?.id === questId && q.flags?.camp && q.counters?.crates === 0 &&
+   proof?.uid && proof.instance === campaignId(g) && proof.day === Number(c.day) && Object.values(g.tiles || {}).some(revealedCamp) &&
+   !Object.values(g.tiles || {}).some(tile => (tile?.enemies || []).some(enemy => enemy.q005WarChief1061 && enemy.hp > 0)));
+ }
+
+ function preserveWarChiefDefeat(before, next, {freshAttempt = false, phaseResult = false} = {}) {
+  const sameAttempt = !freshAttempt && before?.campaign?.currentQuest === questId && next?.campaign?.currentQuest === questId &&
+   campaignId(before) === campaignId(next) && Number(before.campaign.day) === Number(next.campaign.day);
+  let proof = sameAttempt ? before[defeatField] : null;
+  const chiefIds = new Set(sameAttempt ? Object.values(before.tiles || {}).flatMap(tile => tile?.enemies || [])
+   .filter(enemy => enemy.q005WarChief1061).map(enemyUid).filter(Boolean) : []);
+  if (sameAttempt && !proof && phaseResult) {
+   const claimed = next[defeatField];
+   const matches = enemy => enemyUid(enemy) === claimed?.uid && Number(enemy.hp) > 0;
+   const living = g => Object.values(g.tiles || {}).some(tile => (tile?.enemies || []).some(matches));
+   if (claimed?.instance === campaignId(before) && claimed.day === Number(before.campaign.day) &&
+       claimed.round === Number(before.round) && chiefIds.has(claimed.uid) && living(before) && !living(next)) proof = claimed;
+  }
+  for(const tile of Object.values(next.tiles || {}))for(const enemy of tile?.enemies || []){
+   if(chiefIds.has(enemyUid(enemy)))enemy.q005WarChief1061=true;
+   else delete enemy.q005WarChief1061;
+  }
+  if (proof) next[defeatField] = {...proof};
+  else delete next[defeatField];
  }
 
  function planCrates(g, hero, {tileKey, useCharge = false} = {}, {turnHero = g?.activeHero, pending = false} = {}) {
@@ -107,5 +151,6 @@
   return {...result, changed: true, victory: victory(g)};
  }
 
- return {charge, planCrates, resolveQ005Crates, revealQ005Camp, victory};
+ return {charge, signet, planCrates, resolveQ005Crates, revealQ005Camp, victory,
+  recordWarChiefDefeat, signetVictory, preserveWarChiefDefeat};
 });
