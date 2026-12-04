@@ -19,11 +19,16 @@ function handles(en){return !!C.byId[W.enemyId(en)]}
 function patchCatalog(){if(typeof ENEMY_WORKBOOK_320==='undefined')return;for(const r of C.rows){const row=ENEMY_WORKBOOK_320[r.id]??={};Object.assign(row,{...copy(r),attackText:String(r.attack),attack:num(String(r.attack).split('/')[0]),enemyType:r.type,behavior:r.profile,hp:r.hp});}if(typeof WORKBOOK_DATABASE!=='undefined')WORKBOOK_DATABASE.Enemies=C.rows.map(r=>({'Card ID':r.id,'Enemy Name':r.name,'Enemy Type':r.type,'Role':r.role,'Behavior Profile':r.profile,'Difficulty':r.difficulty,'Traits':r.traits,'Keywords':r.keywords,'Health':r.hp,'Attack':r.attack,'Armor':r.armor,'Range':r.rangeText,'Movement':r.move,'Abilities':r.abilities,'Behavior':r.behaviorText}));}
 function currentHeroAttack(en,opts={}){const frame=heroAttack||{};const h=opts.attackerId||frame.attackerId,q=W.find(G(),en),p=h&&W.key(S.position(G(),h)),ranged=opts.ranged??frame.ranged??(p&&q?p!==q.key:false);return {...frame,...opts,attackerId:h,attackerKind:opts.attackerKind||'hero',isAttack:opts.isAttack??!!frame.isAttack,ranged:!!ranged,melee:!ranged,damageType:opts.damageType||frame.damageType||'Physical',eventId:frame.eventId||'ED1074-'+(++sequence)}}
 const whetstoneFrames=new WeakMap();
+const weaponHitFrames=new WeakSet();
 function noteWhetstone(h,en,weaponId){
  if(heroAttack?.attackerId===h)whetstoneFrames.set(heroAttack,{en,weaponId});
 }
 function incoming(en,amount,opts={}){
  const gg=G();if(!gg||!handles(en)||damageDepth||!W.find(gg,en))return null;const event={...currentHeroAttack(en,opts),eventId:globalThis.crypto?.randomUUID?.()||'ED1074-'+Date.now().toString(36)+'-'+(++sequence)+'-'+Math.random().toString(36).slice(2)},before=copy(en.enemyState1074||{}),heroHpBefore=Object.fromEntries(W.party(gg).map(h=>[h,num(S.body(gg,h)?.hp)]));let result;
+ if(heroAttack&&opts.weaponAttack===undefined&&event.weaponAttack){
+  event.weaponAttack=event.isAttack&&(!heroAttack.targetUid||heroAttack.targetUid===W.uid(gg,en))&&!weaponHitFrames.has(heroAttack);
+  if(event.weaponAttack)weaponHitFrames.add(heroAttack);
+ }
  const whetstone=heroAttack&&whetstoneFrames.get(heroAttack);
  if(event.isAttack&&whetstone?.en===en&&event.attackerId===heroAttack.attackerId){event.whetstoneWeaponId=whetstone.weaponId;whetstoneFrames.delete(heroAttack)}
  damageDepth++;try{result=W.damageEnemy(gg,en,amount,event,options())}finally{damageDepth--}
@@ -226,7 +231,38 @@ async function roomChoice(effect,choices){
 
 function scheduleDrain(){if(!pending.length||draining||attackDepth)return;queueMicrotask(()=>{drain().catch(error=>{console.error(error);log('Enemy effect resolution stopped: '+error.message)})})}
 function redirect(en,frame){if(!en||!handles(en)||!frame.isAttack)return en;if(S.isConcealed(en)){log(en.name+' is Hidden and cannot be targeted.');return null}const r=A.redirectTarget(context(en),frame),guard=r.redirectUid&&W.find(G(),r.redirectUid)?.en;if(guard){log(guard.name+' intercepts the Attack using Shield the Chieftain.');return guard}return en}
-function wrapAttack(name,identify){const before=window[name];if(typeof before!=='function')return;window[name]=function(...args){ensure();if(activeGrant&&online()&&!attackDepth){ascRoomTurn33618.commitSpent(activeGrant.byHero,'granted-attack-card-payment');mpScheduleState()}const info=identify(args);if(!info)return before.apply(this,args);const prior=heroAttack,frame={...(prior||{}),attackerId:info.hero,isAttack:true,eventId:'HA1074-'+(++sequence),damageType:/\bFire\b/i.test(String(info.card?.traits||info.card?.keywords||''))?'Fire':prior?.damageType||'Physical',...(activeGrant?{grant:copy(activeGrant)}:{})};if(info.enemy){const en=redirect(info.enemy,frame);if(!en)return false;info.replace?.(en);frame.targetUid=W.uid(G(),en);frame.ranged=W.key(S.position(G(),info.hero))!==W.find(G(),en)?.key;frame.melee=!frame.ranged;}heroAttack=frame;attackDepth++;try{return before.apply(this,args)}finally{attackDepth--;heroAttack=prior;if(!attackDepth)scheduleDrain()}}}
+function weaponCard(hero,card,label){
+ if(['BASIC','BASIC-EQ'].includes(card?.id)||['Basic Attack','Heroic Charge — Aldric basic Attack','Brace counterattack'].includes(label))return true;
+ const heroId={Aldric:'H001',Lyra:'H002',Seraphine:'H006'}[hero];
+ const rows=typeof WORKBOOK_DATABASE!=='undefined'?WORKBOOK_DATABASE['Hero Deck Cards']||[]:[];
+ const name=typeof label==='string'?label.replace(/ second Attack$/,''):null;
+ const printed=rows.find(row=>card?.id?row['Card ID']===card.id:name&&row['Card ID']?.startsWith(heroId+'-')&&row.Name===name);
+ if(!printed&&!card?.traits&&!card?.rules)return undefined;
+ const traits=String(printed?.Traits||card?.traits||'').split(';').map(trait=>trait.trim());
+ if(traits.some(trait=>['Spell','Shield','Bow','Monk'].includes(trait)))return false;
+ return traits.includes('Martial')||/\bmake (?:a |one |1 )?(?:basic|weapon) attacks?\b/i.test(printed?.['Rules Text']||card?.rules||'');
+}
+function wrapAttack(name,identify){
+ const before=window[name];if(typeof before!=='function')return;
+ window[name]=function(...args){
+  ensure();
+  if(activeGrant&&online()&&!attackDepth){ascRoomTurn33618.commitSpent(activeGrant.byHero,'granted-attack-card-payment');mpScheduleState()}
+  const info=identify(args);if(!info)return before.apply(this,args);
+  const prior=heroAttack;
+  const frame={...(prior||{}),attackerId:info.hero,isAttack:true,
+   weaponAttack:G()?.equipped?.[info.hero]?.Weapon==='EQ024'&&
+    (info.weaponAttack??weaponCard(info.hero,info.card,info.label)??(prior?.attackerId===info.hero&&prior?.weaponAttack===true)),
+   eventId:'HA1074-'+(++sequence),damageType:/\bFire\b/i.test(String(info.card?.traits||info.card?.keywords||''))?'Fire':prior?.damageType||'Physical',
+   ...(activeGrant?{grant:copy(activeGrant)}:{})};
+  if(info.enemy){
+   const en=redirect(info.enemy,frame);if(!en)return false;
+   info.replace?.(en);frame.targetUid=W.uid(G(),en);
+   frame.ranged=W.key(S.position(G(),info.hero))!==W.find(G(),en)?.key;frame.melee=!frame.ranged;
+  }
+  heroAttack=frame;attackDepth++;
+  try{return before.apply(this,args)}finally{attackDepth--;heroAttack=prior;if(!attackDepth)scheduleDrain()}
+ };
+}
 
 function forceEnemy(en,toKey,h=controlledHero()){
  const gg=G(),q=W.find(gg,en);if(!q||en.hp<=0||!W.edges(gg,q.key).some(e=>e.key===toKey&&!e.blocked&&!e.fractured))return false;
@@ -570,9 +606,12 @@ function install(){
  const start=S.heroStart;S.heroStart=function(gg,h,opts={}){const out=start.apply(this,arguments);if(gg===G()&&!online()&&!out.duplicate){S.body(gg,h).actions=out.actions;W.heroStart(gg,h,{...options(),token:opts.token});out.actions=num(S.body(gg,h).actions);out.hp=num(S.body(gg,h).hp);out.alive=out.hp>0;scheduleDrain()}return out};
  const end=S.heroEnd;S.heroEnd=function(gg,h,opts={}){const out=end.apply(this,arguments);if(gg===G()&&!online()&&!out.duplicate)W.heroEnd(gg,h,{...options(),token:opts.token});return out};
  for(const name of ['playHandCard','playAldricMultiCard','playAdvancedAldric']){const original=window[name];if(original)window[name]=function(card){const id=card?.id||({'Coordinated Strike':'H001-013','Heroic Charge':'H001-020'}[card?.name]);if(!['H001-013','H001-020'].includes(id))return original.apply(this,arguments);const prior=activeGrant,guard=window.ascActionGuard33621,ownsGuard=!prior&&guard&&guard.depth()===0;if(ownsGuard)guard.begin('Aldric',name);activeGrant=prior||{cardId:id,cardUid:String(card.uid||''),byHero:'Aldric',resolutionId:crypto.randomUUID()};try{return original.apply(this,arguments)}finally{activeGrant=prior;if(ownsGuard)guard.finish()}}}
- wrapAttack('heroBasicAttackFor',a=>({hero:a[0],enemy:a[1],replace:e=>{a[1]=e}}));
- wrapAttack('playCard',a=>({hero:'Aldric',card:a[2],enemy:a[1],replace:e=>{a[1]=e}}));
- wrapAttack('attack',()=>({hero:controlledHero()}));wrapAttack('lyraAttackEnemy',a=>({hero:'Lyra',enemy:a[0],replace:e=>{a[0]=e}}));wrapAttack('aldricCardAttack',a=>({hero:'Aldric',enemy:a[0],replace:e=>{a[0]=e}}));wrapAttack('seraphineAttackEnemy',a=>({hero:'Seraphine',enemy:a[0],replace:e=>{a[0]=e}}));wrapAttack('runtimeHeroAttackEnemy',a=>({hero:a[0],card:a[1],enemy:a[2]?.en,replace:e=>{Object.assign(a[2],{en:e,t:findE(e)?.t})}}));wrapAttack('resolveHeroAttack',a=>({hero:controlledHero(),enemy:a[0],replace:e=>{a[0]=e}}));
+ wrapAttack('heroBasicAttackFor',a=>({hero:a[0],enemy:a[1],weaponAttack:true,replace:e=>{a[1]=e}}));
+ wrapAttack('playCard',a=>({hero:'Aldric',card:a[2],label:a[0],enemy:a[1],replace:e=>{a[1]=e}}));
+ wrapAttack('attack',()=>({hero:controlledHero(),weaponAttack:true}));
+ for(const [name,hero] of [['lyraAttackEnemy','Lyra'],['aldricCardAttack','Aldric'],['seraphineAttackEnemy','Seraphine']])wrapAttack(name,a=>({hero,label:a[1],enemy:a[0],replace:e=>{a[0]=e}}));
+ wrapAttack('runtimeHeroAttackEnemy',a=>({hero:a[0],card:a[1],enemy:a[2]?.en,replace:e=>{Object.assign(a[2],{en:e,t:findE(e)?.t})}}));
+ wrapAttack('resolveHeroAttack',a=>({hero:controlledHero(),enemy:a[0],weaponAttack:true,replace:e=>{a[0]=e}}));
  for(const [n,h]of [['move','Aldric'],['moveLyra','Lyra'],['moveSeraphine','Seraphine'],['runtimeHeroMove',()=>controlledHero()]])wrapMove(n,h);
  const entry=window.enterHeroLocation;
  window.enterHeroLocation=function(h,x,y,label='Move',source={}){
