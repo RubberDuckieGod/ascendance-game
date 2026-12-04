@@ -3334,7 +3334,7 @@ document.addEventListener('DOMContentLoaded',()=>{
 });
 
 function init(scenario='Q003',initialParty=['Aldric','Lyra','Seraphine']){closeEnemyInspection1072(false);let scenarioPools={Q001:['L001','L003','L006','L007','L017','L036','L043','L047'],Q002:['L001','L003','L004','L007','L010','L013','L043','L047'],Q003:['L001','L002','L003','L005','L009','L017','L036','L043']};Object.entries(QUEST_RUNTIME_DATA).forEach(([id,d])=>scenarioPools[id]=d.pool);let scenarioPool=scenarioPools[scenario]||scenarioPools.Q003;g={partyHeroes:[...initialParty],adventureLog:[],round:1,phase:'Hero Phase',actions:3,hp:12,maxHp:12,armor:3,gold:0,kills:0,hero:{x:0,y:0},difficultPrepared:false,reactionsUsed:0,tiles:{},pool:shuffle(LOCS.filter(x=>scenarioPool.includes(x.id)).map(x=>({...x,edges:{...x.edges},searchCount:0,visited:false,enemies:[]}))),searchDeck:shuffle(SEARCH.map(x=>({...x}))),encDeck:shuffle(ENCS.map(x=>({...x}))),encDiscard:[],heroDeck:buildAldricDeck(),heroHand:[],heroDiscard:[],lyraDeck:buildLyraDeck(),lyraHand:[],lyraDiscard:[],seraphineDeck:buildSeraphineDeck(),seraphineHand:[],seraphineDiscard:[],armorBuff:0,holdLine:false,unyielding:false,lastBastion:false,inspired:false,activeHero:'Aldric',holdFast:false,shieldEscort:false,lyra:{name:'Lyra Nightshade',hp:8,maxHp:8,armor:1,attack:4,actions:3,x:0,y:0,threat:0,stealth:false,conditions:[],vanishUntargetable:false},seraphine:{name:'Seraphine Oathkeeper',hp:11,maxHp:11,actions:3,x:0,y:0,conditions:[],oathboundRound:0,attackedSinceTurn:false,allyDamagedRound:0},shadowSignal:false,shadowSignalDefeatDrawUsed:false,quickDrawUsed:false,caseAreaRevealPending:false,caseAreaRevealsRemaining:0,campaign:{activeEvent:'WE001',day:1,downtime:false,questStatus:{Q001:'Available',Q002:'Available',Q003:'Available'},currentQuest:scenario,history:[],effects:[],campaignEnded:false,heroFates:{},q001:{villagers:4,rescued:0,lost:0,fires:0,lookoutRevealed:false,captainSpawned:false,captainDefeated:false,resolved:false},q002:{caravanRevealed:false,wagons:[],reinforcementCount:0,captainSpawned:false,captainDefeated:false,manifestClaimed:false,strongboxKeyClaimed:false,strongboxOpened:false,resolved:false},q003:{watchtowerRevealed:false,spawned:false,beaconLit:false,emptyRounds:0,resolved:false}},inventory:{Aldric:[],Lyra:[],Seraphine:[]},equipped:{Aldric:{Weapon:null,Armor:null,Accessory:[]},Lyra:{Weapon:null,Armor:null,Accessory:[]},Seraphine:{Weapon:null,Shield:null,Armor:null,Accessory:[]}},partyQuestItems:[],lootDeck:null,lootDiscard:[],equipmentDecks:null,reputation:0,xp:{Aldric:0,Lyra:0,Seraphine:0},levels:{Aldric:1,Lyra:1,Seraphine:1}};g.tiles['0,0']={id:'L000',name:'Stonebrook',terrain:'Village',can:['Forest','Road','River','Meadow'],traits:['Settlement','Safe Haven','Civilized'],type:'Village',edges:{N:1,E:1,S:1,W:1},required:null,searchLimit:1,searchCount:0,visited:true,enc:false,enemies:[]};pLoc=pSearch=pEnc=selected=null;skipLoc=[];skipSearch=[];$('#log').innerHTML='';['#locDraw','#searchDraw','#encPanel','#enemyPanel'].forEach(x=>$(x).classList.add('hidden'));log('Quest begins. Aldric Hero Deck shuffled: 30 cards, including 2 Shield Escort.');if(scenario==='Q001'){q001Setup();log('Q001: Objective — defeat the Goblin Captain, rescue at least 2 Villagers, and keep Stonebrook below 5 Fire Tokens.')}else if(scenario==='Q002'){log('Q002: Objective — reveal Merchant Caravan, rescue both Wagons, and deliver at least 4 total Supply to Stonebrook.')}else if(scenario==='Q003')log('Q003: Objective — defeat all enemies occupying Fallen Watchtower and light the Beacon.');else {let d=QUEST_RUNTIME_DATA[scenario];if(d){log(`${scenario}: Objective — ${d.win}`);if(d.blocker)log(`${scenario} SOURCE BLOCKER: ${d.blocker}`);}}if(isPartyHero('Aldric')){drawHeroCards(5);log('Aldric draws an opening hand of 5 cards.')}if(isPartyHero('Lyra')){drawLyraCards(5);log('Lyra draws an opening hand of 5 cards.')}if(isPartyHero('Seraphine')){drawSeraphineCards(5);log('Seraphine draws an opening hand of 5 cards.')}ensureLootState();render()}
-function render(){refreshHeroLevels(false);renderAdventureLog();placeHeroDeckPanels();placeExploreDrawPanel();placeEventDrawPanels();
+function render(){settleGoblinSignalSearch1061();refreshHeroLevels(false);renderAdventureLog();placeHeroDeckPanels();placeExploreDrawPanel();placeEventDrawPanels();
  ['Aldric','Lyra','Seraphine'].forEach(h=>{let p=$('#'+h.toLowerCase()+'DeckPanel'),b=$('#active'+h);if(p)p.style.display=isPartyHero(h)?'':'none';if(b)b.style.display=isPartyHero(h)?'':'none'});
  renderCampaign();ensureLootState();if(!$('#inventoryOverlay').classList.contains('hidden'))renderInventory();applyRemoteOwnership();let t=activeTile();renderHand();renderLyraHand();renderSeraphineHand();renderParty();$('#phase').textContent=`Round ${g.round} · ${g.phase}`;
 let ch=controlledHero(),isLyra=ch==='Lyra',isSeraphine=ch==='Seraphine';
@@ -3719,9 +3719,49 @@ function place(o){
 }
 function move(x,y){if(g.locationMovementEndedRound===g.round){log('MOVE: Aldric movement has ended for this turn.');return}if(!mpCanControl('Aldric')){log(`MULTIPLAYER: ${mpRole} cannot move ${'Aldric'}.`);return}let from=cur();if(paidMoveBlockedByEngagement33627('Aldric',from,key(x,y))){log('Aldric cannot voluntarily Move while Engaged.');return}if(!spendDifficultMove33627('Aldric',from))return;if(g.actions<1)return;g.actions--;g.difficultPrepared=false;enterHeroLocation('Aldric',x,y,'MOVE');render()}
 function encResult(c,n){return n<=2?c.a:n<=4?c.b:n<=6?c.c:c.d}
+function goblinSignalScope1061(){
+ const c=g.campaign;
+ return JSON.stringify([c?.instanceId32537,c?.currentQuest||g.scenario,c?.questAttempt??c?.attempt]);
+}
+function goblinSignalEnemyTokens1061(){
+ return [...new Set(Object.values(g.tiles||{}).flatMap(t=>(t.enemies||[]).filter(e=>e.hp>0&&e.encounterToken).map(e=>e.encounterToken)))];
+}
+function settleGoblinSignalSearch1061(){
+ if(!g||scoutKitRoomMode1061()||pEnc)return;
+ // All Encounter resolvers discard the physical draw only after resolution succeeds.
+ const discarded=(g.encDiscard||[]).find(c=>c?.goblinSignalLocal1061);
+ const battles=g.goblinSignalLocalBattles1061;
+ if(!discarded&&!battles?.length)return;
+ const scope=goblinSignalScope1061(),live=goblinSignalEnemyTokens1061(),waiting=[],ready=[];
+ if(discarded){
+   const draw=discarded.goblinSignalLocal1061;
+   delete discarded.goblinSignalLocal1061;
+   if(draw.scope===scope){
+     const tokens=live.filter(token=>!draw.priorTokens.includes(token));
+     if(tokens.length)waiting.push({scope,hero:draw.hero,tokens});else ready.push(draw.hero);
+   }
+ }
+ for(const battle of battles||[]){
+   if(battle.scope!==scope)continue;
+   if(battle.tokens.some(token=>live.includes(token)))waiting.push(battle);else ready.push(battle.hero);
+ }
+ if(waiting.length)g.goblinSignalLocalBattles1061=waiting;else delete g.goblinSignalLocalBattles1061;
+ const outcome=g.campaign?.lastQuestOutcome;
+ if(g.phase==='Defeat'||(outcome&&g.campaign?.downtime&&outcome.quest===g.campaign.currentQuest&&outcome.outcome!=='Completed')||!partyHeroes().some(h=>!heroDefeated(h)))return;
+ for(const h of ready){
+   if(g.campaign&&g.campaign.goblinSignalMethods1061!==true){
+     g.campaign.goblinSignalMethods1061=true;
+     log('Goblin signal methods discovered. Goblin Signal Replica recipe unlocked.');
+   }
+   drawLootForHero(h,{tags:['Exploration']});
+   mpScheduleState();
+ }
+}
 function startEncounter(source,origin=null){
  if(!g.encDeck.length){g.encDeck=shuffle(g.encDiscard);g.encDiscard=[]}
+ if(origin?.goblinSignalLocal1061&&!g.encDeck.length){log('Goblin Signal Flags: no Travel Encounter remains.');render();return}
  let card=g.encDeck.shift(),ctx=origin||{x:g.hero.x,y:g.hero.y},sr=encounterSeverityResolution(source,ctx,card),severity=sr.severity;
+ if(ctx.goblinSignalLocal1061)card={...card,goblinSignalLocal1061:ctx.goblinSignalLocal1061};
  pEnc={card,source,roll:severity,baseRoll:sr.baseRoll,severity,worldModifier:sr.modifier,fixedSeverity:sr.mode==='fixed'?severity:null,severityMode:sr.mode,text:encResult(card,severity),origin:ctx};
  $('#encPanel').classList.remove('hidden');$('#encName').textContent=card.name;
  $('#severity').textContent=sr.mode==='fixed'?`${severity} (Fixed — no Severity Roll)`:`${severity} (d6 ${sr.baseRoll}${sr.modifier?` ${sr.modifier>0?'+':''}${sr.modifier} World Event`:''})`;
@@ -4433,8 +4473,16 @@ function searchDrawEquipment(h,allowed=null){ensureLootState();let rar=allowed||
 function searchDrawTwoEquipmentChoose(h,allowed=['Common','Uncommon']){ensureLootState();let drawn=[];for(let k=0;k<2;k++){let choices=Object.entries(g.equipmentDecks||{}).flatMap(([r,d])=>d.map(id=>({r,id})));if(!choices.length)break;let q=choices[Math.floor(Math.random()*choices.length)],d=g.equipmentDecks[q.r],i=d.indexOf(q.id);d.splice(i,1);drawn.push({...q,e:equipmentById(q.id)})}let eligible=drawn.filter(q=>allowed.includes(q.e?.rarity));if(!eligible.length){g.gold+=30;log('Forgotten Armory: neither Equipment card qualifies; +30 Gold.')}else{let q=eligible.length===1?eligible[0]:eligible[Math.max(0,(parseInt(prompt('Keep which Equipment?\n'+eligible.map((x,i)=>`${i+1}. ${x.e.name} (${x.e.rarity})`).join('\n')),10)||1)-1)];addInventoryItem(h,q.id,'equipment',1);log(`Forgotten Armory: ${heroDisplayName(h)} keeps ${q.e.name}.`);drawn=drawn.filter(x=>x!==q)}for(const q of drawn)(g.equipmentDecks[q.r]||[]).push(q.id)}
 function searchLookEncounter(n=1,reorder=false){if(!g.encDeck?.length)return;let a=g.encDeck.slice(0,n);if(n===1){if(confirm(`Top Encounter: ${a[0].name}. Put it on the bottom?`))g.encDeck.push(g.encDeck.shift());return}let order=prompt(`Top ${a.length} Encounter cards:\n`+a.map((c,i)=>`${i+1}. ${c.name}`).join('\n')+'\nEnter order like 2,1,3 (Cancel keeps order).');if(order){let ix=order.split(',').map(x=>parseInt(x.trim(),10)-1);if(ix.length===a.length&&new Set(ix).size===a.length&&ix.every(i=>i>=0&&i<a.length)){g.encDeck.splice(0,a.length,...ix.map(i=>a[i]))}}}
 function searchLookExploration(n=1,mayDiscard=false){let a=g.searchDeck.slice(0,n);if(!a.length)return;if(n===1){if(mayDiscard&&confirm(`Top Exploration card: ${a[0].name}. Discard it?`)){g.searchDeck.shift();g.searchDiscard=g.searchDiscard||[];g.searchDiscard.push(a[0])}else alert(`Top Exploration card: ${a[0].name}`);return}let order=prompt(`Top ${a.length} Exploration cards:\n`+a.map((c,i)=>`${i+1}. ${c.name}`).join('\n')+'\nEnter order like 2,1,3 (Cancel keeps order).');if(order){let ix=order.split(',').map(x=>parseInt(x.trim(),10)-1);if(ix.length===a.length&&new Set(ix).size===a.length&&ix.every(i=>i>=0&&i<a.length))g.searchDeck.splice(0,a.length,...ix.map(i=>a[i]))}}
-function searchStartEncounter(state,c,mod=0,after=null){g.searchEncounterAfter=after;startEncounter('Search Card',{x:state.x,y:state.y,hero:state.hero,searchSeverityMod:mod});}
-const _encounterSeverityResolution319=encounterSeverityResolution;encounterSeverityResolution=function(source,origin={},card=null){let r=_encounterSeverityResolution319(source,origin,card);if(r.mode==='rolled'){let mod=Number(origin.searchSeverityMod||0)+Number(g.searchNextEncounterMod||0);if(mod){r.modifier+=mod;r.severity=Math.max(1,r.severity+mod);r.label+=` ${mod>0?'+':''}${mod} Search`;g.searchNextEncounterMod=0}}return r}
+function searchStartEncounter(state,c,mod=0,after=null){
+ const origin={x:state.x,y:state.y,hero:state.hero,searchSeverityMod:mod};
+ if(c.id==='SD069'){
+   if(scoutKitRoomMode1061())return;
+   origin.goblinSignalLocal1061={scope:goblinSignalScope1061(),hero:state.hero,priorTokens:goblinSignalEnemyTokens1061()};
+ }
+ g.searchEncounterAfter=after;
+ startEncounter('Search Card',origin);
+}
+const _encounterSeverityResolution319=encounterSeverityResolution;encounterSeverityResolution=function(source,origin={},card=null){let r=_encounterSeverityResolution319(source,origin,card);if(r.mode==='rolled'){let mod=Number(origin.goblinSignalLocal1061?0:origin.searchSeverityMod||0)+Number(g.searchNextEncounterMod||0);if(mod){r.modifier+=mod;r.severity=Math.max(1,r.severity+mod);r.label+=` ${mod>0?'+':''}${mod} Search`;g.searchNextEncounterMod=0}}return r}
 const _resolveEnc319=resolveEnc;resolveEnc=function(){let after=g.searchEncounterAfter;g.searchEncounterAfter=null;_resolveEnc319();if(after){if(after.gold){g.gold+=after.gold;log(`SEARCH FOLLOW-UP: +${after.gold} Gold.`)}if(after.loot)for(let i=0;i<after.loot;i++)drawLootForHero(after.hero||controlledHero(),{tags:['Exploration']});render()}}
 function searchRevealNote(c){log(`${c.name}: connected unrevealed-Location inspection/reveal is recorded, but the current scenario map draws locations through the Explore placement interface; no location is auto-placed or Reveal Effect invented.`)}
 function searchResolveWorkbook(state,c,t){let h=state.hero,id=c.id,trigger=null;
@@ -4471,7 +4519,7 @@ function searchResolveWorkbook(state,c,t){let h=state.hero,id=c.id,trigger=null;
  case'SD052':searchHeroesAt(state.x,state.y).forEach(x=>searchAddCond(x,'Slowed'));break;case'SD053':searchAddCond(h,'Rooted');break;case'SD054':searchHeroState(h).movementEndedRound=g.round;break;case'SD055':searchAddCond(h,'Burning');break;
  case'SD056':searchAddCond(h,'Weakened');drawLootForHero(h,{tags:['Exploration']});break;case'SD057':g.gold+=10;trigger={mod:0};break;case'SD058':t.rubbleSearch=true;break;case'SD059':searchDamage(h,1,c.name);searchHeroState(h).noHealUntilTurnEnd=true;break;
  case'SD060':case'SD063':trigger={mod:1};break;case'SD061':case'SD067':trigger={mod:0};break;case'SD062':trigger={mod:0,ambushPlus:1};break;case'SD064':trigger={mod:0,beastGold:10};break;case'SD065':trigger={mod:0,goblinGold:10};break;
- case'SD068':trigger={mod:0,beastGuard:true};break;case'SD069':trigger={mod:1,after:{loot:1,hero:h}};break;case'SD070':trigger={mod:0,after:{gold:15}};break;case'SD071':partyHeroes().forEach(x=>searchDrawHero(x,1));trigger={mod:1};break;case'SD072':trigger={mod:2};break;
+ case'SD068':trigger={mod:0,beastGuard:true};break;case'SD069':trigger={mod:1};break;case'SD070':trigger={mod:0,after:{gold:15}};break;case'SD071':partyHeroes().forEach(x=>searchDrawHero(x,1));trigger={mod:1};break;case'SD072':trigger={mod:2};break;
  case'SD073':trigger={mod:0};log('Beast Territory: if the drawn Encounter is not Beast, use the Encounter deck controls to bottom it and draw again.');break;case'SD074':trigger={mod:0};break;case'SD075':trigger={mod:1};g.noRetreatUntilEnemyDefeated=true;break;
  case'SD076':if(confirm('Wounded Hunter: spend 1 additional Action to help?')){if((searchHeroState(h).actions||0)>0){searchActions(h,-1);g.gold+=20;searchLookEncounter(1)}else log('Wounded Hunter: not enough Actions to help.')}break;
  case'SD077':if(g.gold>=15&&confirm('Traveling Tinker: pay 15 Gold to draw 2 Loot cards?')){g.gold-=15;drawLootForHero(h,{tags:['Exploration']});drawLootForHero(h,{tags:['Exploration']});log('Traveling Tinker: keep one of the two Loot cards; discard the other manually if needed.')}break;
@@ -9786,6 +9834,9 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
      if(pLoc?.roomAuthority3305){pLoc=null;skipLoc=[];g.pendingExploreHero3257=null;$('#locDraw')?.classList.add('hidden')}
      if(pSearch?.roomAuthority3305){pSearch=null;skipSearch=[];$('#searchDraw')?.classList.add('hidden')}
    }
+   if(p?.kind==='encounter'&&p.goblinSignalSearch1061&&cardKey(pSearch?.card)==='SD069'){
+     pSearch=null;skipSearch=[];$('#searchDraw')?.classList.add('hidden');
+   }
    // A serialized STATE may contain another client's transient waiting panel.
    // Only the local in-flight request can retain a cardless waiting placeholder.
    const waitingHere=!!(pEnc?.roomWaiting3305&&pEnc.roomHero3300===mpRole&&encounterDraw33026&&pEnc.encounterRequest33026===encounterDraw33026.id);
@@ -9803,7 +9854,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
        $('#searchDraw').classList.remove('hidden');$('#searchName').textContent=p.card?.name||'Search';$('#elig').textContent=(p.card?.elig||[]).join(' / ');$('#searchEffect').textContent=p.card?.text||'';$('#searchSkipped').textContent=skipSearch.length?'Temporarily skipped: '+skipSearch.map(x=>x.name).join(', '):'Top card was eligible.';
      }else if(p.kind==='encounter'&&!resolvingEncounter3306&&(!pEnc||!pEnc.roomAuthority3305||pEnc.roomHero3300!==mpRole||cardKey(pEnc.card)!==cardKey(p.card)||pEnc.encounterSerial33621!==p.encounterSerial33621||pEnc.roomWaiting3305||pEnc.baseRoll!==p.baseRoll||pEnc.severity!==p.severity||pEnc.text!==p.text||pEnc.forewarned1058!==!!p.forewarned1058||JSON.stringify(pEnc.truePaths33621)!==JSON.stringify(p.truePaths33621))){
        g.mechanics33621??={heroes:{}};if(p.encounterSerial33621)g.mechanics33621.encounterSerial=p.encounterSerial33621;
-       pEnc={card:clone(p.card),source:p.source,roll:p.severity,baseRoll:p.baseRoll,severity:p.severity,worldModifier:p.worldModifier,fixedSeverity:p.fixedSeverity,severityMode:p.severityMode,forewarned1058:!!p.forewarned1058,text:p.text,origin:clone(p.origin||{}),firstVisitTileKey:p.firstVisitTileKey||null,truePaths33621:clone(p.truePaths33621||null),encounterSerial33621:p.encounterSerial33621,effectSeed1070:p.effectSeed1070,roomHero3300:p.hero,roomAuthority3305:true};
+       pEnc={card:clone(p.card),source:p.source,roll:p.severity,baseRoll:p.baseRoll,severity:p.severity,worldModifier:p.worldModifier,fixedSeverity:p.fixedSeverity,severityMode:p.severityMode,forewarned1058:!!p.forewarned1058,text:p.text,origin:clone(p.origin||{}),firstVisitTileKey:p.firstVisitTileKey||null,truePaths33621:clone(p.truePaths33621||null),encounterSerial33621:p.encounterSerial33621,effectSeed1070:p.effectSeed1070,goblinSignalSearch1061:clone(p.goblinSignalSearch1061||null),roomHero3300:p.hero,roomAuthority3305:true};
        $('#encPanel').classList.remove('hidden');$('#encName').textContent=p.card?.name||'Encounter';$('#severity').textContent=p.severityMode==='fixed'?`${p.severity} (Fixed — no Severity Roll)`:`${p.severity} (d6 ${p.baseRoll}${p.worldModifier?` ${p.worldModifier>0?'+':''}${p.worldModifier} World Event`:''}${p.forewarned1058?' -1 Forewarned':''})`;$('#encEffect').textContent=p.text||'';
        const sig=`${p.hero}|${cardKey(p.card)}|${p.round}|${p.severity}`;if(lastEncounterSig!==sig){lastEncounterSig=sig;if(p.severityMode==='fixed')log(`ENCOUNTER (${p.source}): ${p.card?.name} uses fixed Severity ${p.severity}. No d6 Severity Roll is made; Severity Roll modifiers do not apply.`);else log(`ENCOUNTER (${p.source}): ${p.card?.name} — room Severity Roll d6 ${p.baseRoll}${p.worldModifier?` ${p.worldModifier>0?'+':''}${p.worldModifier} World Event`:''}${p.forewarned1058?' -1 Forewarned':''} = ${p.severity}.`)}
      }else if(p.kind==='explore'&&!pLoc){
@@ -9888,6 +9939,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
  };
  const cancelSearchBefore=window.cancelSearch;
  window.cancelSearch=async function(){
+   if(cardKey(pSearch?.card)==='SD069'&&(scoutKitRoomMode1061()||pSearch.roomAuthority3305)&&(!remote()||!pSearch.roomAuthority3305))return false;
    if(!(remote()&&pSearch?.roomAuthority3305))return cancelSearchBefore.apply(this,arguments);
    const ack=await sendCommand('SEARCH_CANCEL',{},true);if(!ack||ack.rejected)return false;
    pSearch=null;skipSearch=[];$('#searchDraw')?.classList.add('hidden');if(ack.exploration)apply(ack.exploration,'search-cancel-ack');
@@ -9921,7 +9973,21 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
      return true;
    }finally{resolvingSupplyCrate=false}
  }
+ async function resolveGoblinSignalSearch1061(){
+   const pending=ownPending();
+   if(!remote()||!pSearch.roomAuthority3305||pending?.kind!=='search'||cardKey(pending.card)!=='SD069'||!pending.goblinSignalSearchToken1061){
+     log('Reconnect and restore your Goblin Signal Flags Search before resolving it.');
+     if(remote())sendBefore('REQUEST_EXPLORATION_STATE',{});
+     return false;
+   }
+   const ack=await sendCommand('SEARCH_RESOLVE',{goblinSignalSearchToken1061:pending.goblinSignalSearchToken1061});
+   if(!ack||ack.rejected){if(ack?.reason)log(ack.reason);return false}
+   if(!ack.result?.goblinSignalSearch1061)return false;
+   if(ack.resource)mpHandleMessage({type:'RESOURCE_STATE',room:mpRoom,from:'SERVER',data:ack.resource});
+   return apply(ack.exploration,'goblin-signal-search');
+ }
  window.resolveSearch=async function(){
+   if(cardKey(pSearch?.card)==='SD069'&&(scoutKitRoomMode1061()||pSearch.roomAuthority3305))return resolveGoblinSignalSearch1061();
    if(!(remote()&&pSearch?.roomAuthority3305))return resolveSearchBefore.apply(this,arguments);
    if(cardKey(pSearch.card)==='SD004')return resolveOldSupplyCrate();
    // Commit the Search exactly once in the room BEFORE local reward resolution. This makes
@@ -9956,6 +10022,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
  window.resolveEnc=async function(){
    if(!pEnc)return false;
    if(pEnc.roomWaiting3305||!pEnc.card){diag('ENCOUNTER_NOT_READY_33026',{waiting:!!pEnc.roomWaiting3305});return false}
+   if(pEnc.goblinSignalSearch1061&&!remote()){log('Reconnect before resolving this Encounter.');return false}
    if(!remote())return resolveEncBefore.apply(this,arguments);
    if(resolvingEncounter3306)return false;
    const pending=ownPending();
@@ -9980,9 +10047,10 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
      usedNonces.add(e.roomSpawnNonce3306);
      spawnedEnemies.push({tileKey,clientSpawnId:e.roomSpawnNonce3306,enemy:clone(e)});
    }
-   const ack=await sendCommand('ENCOUNTER_RESOLVE',{spawnedEnemies,firstVisitTileKey:beforeEnc.firstVisitTileKey||null},true);
+   const ack=await sendCommand('ENCOUNTER_RESOLVE',{spawnedEnemies,firstVisitTileKey:beforeEnc.firstVisitTileKey||null,encounterSerial33621:beforeEnc.encounterSerial33621},true);
    if(!ack||ack.rejected){resolvingEncounter3306=false;if(deferredState)try{scheduleNow.call(this)}catch(_){};sendBefore.call(this,'REQUEST_EXPLORATION_STATE',{});return out}
    for(const m of (ack.result?.spawned||[])){const e=(g.tiles?.[m.tileKey]?.enemies||[]).find(x=>String(x?.roomSpawnNonce3306||'')===String(m.clientSpawnId||''));if(e&&m.roomEnemyId)e.roomEnemyId3301=m.roomEnemyId}
+   if(beforeEnc.goblinSignalSearch1061&&ack.resource)mpHandleMessage({type:'RESOURCE_STATE',room:mpRoom,from:'SERVER',data:ack.resource});
    if(ack.exploration)apply(ack.exploration,'encounter-resolve-ack');
    resolvingEncounter3306=false;if(deferredState||spawnedEnemies.length)try{scheduleNow.call(this)}catch(_){}
    return out;
