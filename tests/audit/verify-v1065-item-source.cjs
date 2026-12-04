@@ -697,3 +697,120 @@ assert.throws(()=>verifyPriorityLocationSource(wrongLocation));
 // that the seven-row patch reconstructs the entire source.
 const targetFullLocationSourceSha256='3ec43b7e1af577effd39a0a66bcbecdfd5314e28d16c232c6de0f8851ffd7c6f';
 console.log('Source-only: 236 Location IDs and 26 unchanged fields per row verified; seven priority Location rows reconstructed; three rejection checks passed. Full Location source still pending.');
+
+
+// Additional independent workbook Location slice. Keep Special Rules and
+// Ongoing Effect distinct when the printed cells differ (L047).
+const additionalLocationDelta = [
+  [
+    "L000",
+    "Safe Haven — Heroes may not be targeted by random encounter effects while in Stonebrook unless a Quest states otherwise. Village Services — outside a Quest, Heroes may purchase/sell Equipment, recover all Health, and remove all Conditions. Gather Information — once per visit, one Hero may draw 1 Search card.",
+    "Home Base — The first time Stonebrook is revealed each Quest, each Hero there may recover 1 Health.",
+    "None — Stonebrook is the starting hub and does not trigger a first-visit Encounter.",
+    "Primary Campaign 1 starting hub. Quest rules may temporarily override Safe Haven during attacks or sieges."
+  ],
+  [
+    "L014",
+    "Uneasy Silence — Heroes cannot recover Health here. Disturbed Graves — once per party per Quest, on the first Hero entry here, spawn 1 E026 Giant Bat from the available Enemy supply. Resolve this compulsory entry spawn before checking First Visit eligibility; if the Bat is placed, the First Visit remains unused until a later qualifying re-entry. Quest-specific spawn restrictions take precedence.",
+    "Uneasy Presence — The revealing Hero cannot recover Health until the end of the round.",
+    "Encounter — Draw 1 Travel Encounter when the first Hero enters this Location. Resolve it at Encounter Level 2. After the Encounter resolves: Weathered Headstone — choose: resolve 1 Search card without spending the Location's Search Limit, or gain 1 LT099 Ancient Coin from the available Loot supply. Arrival — Remember the Living: Gain Steadfast until the end of your next turn or until you leave this Location, whichever comes first. This feature grants no Health recovery.",
+    "Foreshadows undead content."
+  ],
+  [
+    "L015",
+    "Predator's Territory — Warg and Wolf Enemies here gain +1 Attack during the first Round of each encounter here. Bone-Strewn Ground — once per party per Quest, after a Hero enters while Searching here is legal and its Search Limit is unused, that Hero immediately Searches it without spending an Action. This uses the normal Search Limit; an ineligible entry does not consume this opportunity. Resolve this compulsory Search before checking First Visit eligibility; any hostile Enemies it creates can block that First Visit.",
+    "Gnawed Remains — Draw 1 source-matched Loot.",
+    "Encounter — Draw 1 Travel Encounter when the first Hero enters this Location. Resolve it at Encounter Level 3. After the Encounter resolves: Fresh Kill — roll 1d6: 1–2 gain nothing; 3–4 gain 25 Gold; 5–6 draw 1 source-matched Loot card. Arrival — Bind the Bite: Choose: remove Bleeding from yourself, or gain Protected until the end of your next turn or until you leave this Location, whichever comes first. Protected retains its normal consumption trigger.",
+    "Beast lair; branching cave."
+  ],
+  [
+    "L020",
+    "Reinforced Gate — North connection blocked until Gate destroyed/unlocked/Quest removes. Defender's Advantage — Goblins here gain Cover and +1 Armor.",
+    "Survey the Defenses — The revealing Hero gains +1 Attack against Objectives and Structures until the end of the round.",
+    "Encounter — Draw 1 Travel Encounter when the first Hero enters this Location. Resolve it at Encounter Level 4. After the Encounter resolves: Breach the Gate — after the Location is clear, choose: draw 1 Equipment Card, or gain 75 Gold. This does not open the Gate or bypass its normal access conditions. Arrival — Take Shelter at the Gate: Gain Shielded until the end of your next turn or until you leave this Location, whichever comes first. Its normal consumption trigger still applies; the blocked connection remains blocked.",
+    "Climactic threshold and objective."
+  ],
+  [
+    "L021",
+    "Seat of the Chieftain — E032 The Goblin King and E019 Goblin High Shaman gain +1 Armor while here and cannot be forcibly moved. Fight to the Last — Goblins here cannot voluntarily retreat.",
+    "Seat of Power — The revealing Hero gains +1 Armor until the start of their next turn.",
+    "Encounter — Draw 1 Travel Encounter when the first Hero enters this Location. Resolve it at Encounter Level Boss. After the Encounter resolves: The Chieftain's Hoard — after all Enemies here are defeated, draw 2 Equipment Cards and gain 100 Gold. Additional Quest-named Relics are gained only through their printed Quest rewards, without duplication. Arrival — Challenge the Chieftain: You may discard 1 Hero card from your own hand to gain Inspired until the end of your next turn or until you leave this Location, whichever comes first.",
+    "Campaign finale battlefield."
+  ],
+  [
+    "L025",
+    "Sealed Vault — this Location cannot be Searched until all hostile Enemies here are defeated and any Quest access conditions are satisfied. Hidden Traps — the first Hero entering this Location each Quest rolls 1d6: on 1–3, suffer 2 damage and perform no further Move Actions that turn; on 4–6, avoid the trap. This is a hazard check, not an Attack or attribute test.",
+    "Glimmering Riches — The revealing Hero gains 10 Gold. This does not count as Searching the Location.",
+    "Encounter — Draw 1 Travel Encounter when the first Hero enters this Location. Resolve it at Encounter Level 4. After the Encounter resolves: The Goblin Hoard — after the vault has been secured and its access restrictions satisfied, draw 1 Equipment Card, draw 2 source-matched Loot cards, and gain 100 Gold. Additional Quest-named Relics are gained only through their printed Quest rewards, without duplication. Once clear — A Pause Behind the Vault Door: One Hero here may draw 2 Hero cards, then discard 2 Hero cards from their own hand. This does not count as Searching or grant an additional vault reward.",
+    "High-reward optional dead end."
+  ],
+  [
+    "L026",
+    "Crystal Reflections — first ranged attack each round here gains +1 Attack. Resonating Crystals — Area Damage causes all figures here to suffer +1 damage from shards.",
+    "Resonating Crystal — The revealing Hero gains +1 Attack on their next Attack this round.",
+    "Encounter — Draw 1 Travel Encounter when the first Hero enters this Location. Resolve it at Encounter Level 3. After the Encounter resolves: Rare Crystal Vein — choose: draw 1 Equipment Card; gain 50 Gold; or gain 1 LT061 Crystal Shard from the available Loot supply. Arrival — Catch the Resonance: You may discard 1 Hero card from your own hand to gain Empowered until the end of your next turn or until you leave this Location, whichever comes first. Its normal consumption trigger still applies.",
+    "Open crossroads; AoE risk/reward."
+  ],
+  [
+    "L028",
+    "Glowing Fungi — this Location is Illuminated; ignore Dark and visibility penalties caused only by darkness here. Spore Clouds — the first Hero entering this Location each Quest rolls 1d6: on 1–3, gain Poisoned; on 4–6, avoid the spores. This is a hazard check, not an attribute or Attack roll.",
+    "Restorative Fungi — The revealing Hero may recover 1 Health.",
+    "Encounter — Draw 1 Travel Encounter when the first Hero enters this Location. Resolve it at Encounter Level 2. After the Encounter resolves: Rare Mushrooms — choose: draw 1 source-matched Loot card; remove Poisoned from any non-Defeated Hero; or gain 1 LT057 Glow Moss from the available Loot supply. Once clear — A Careful Herbal Preparation: One Hero here may discard 1 Hero card from their own hand to remove Poisoned or Weakened from themselves.",
+    "Environmental risk with utility reward."
+  ],
+  [
+    "L032",
+    "Deathly Silence — Heroes cannot recover Health here. Restless Dead — once per party per Quest, after the first Search here resolves, draw 1 card from the active Travel Encounter deck and roll its normal Severity with current modifiers. Resolve that Encounter only if the resulting band would spawn at least one Undead Enemy; otherwise discard it without effect or reward. Use only the active regional deck, never import another region's cards, and obey Encounter suppression and Quest restrictions.",
+    "Funerary Offering — The revealing Hero may immediately Search this Location without spending an Action.",
+    "Encounter — Draw 1 Travel Encounter when the first Hero enters this Location. Resolve it at Encounter Level 3. After the Encounter resolves: Forgotten Sarcophagus — roll 1d6: 1–2 gain nothing; 3–4 draw 1 source-matched Loot card; 5–6 draw 1 Equipment Card and gain 50 Gold. Arrival — Speak the Burial Rite: Gain Consecrated until the end of your next turn or until you leave this Location, whichever comes first. Existing Cursed or Hexed is not removed; Health recovery remains prohibited here.",
+    "High-risk optional Search; undead foreshadowing."
+  ],
+  [
+    "L035",
+    "Forge Fire — at the start of each Round, each Hero here may choose +1 Attack or +1 Armor until the end of the Round. A Hero accepting the bonus rolls 1d6; on 1, they suffer 1 Fire damage. Masterwork Anvil — the first Hero to spend 1 Action to Interact with the anvil each Quest chooses: remove Broken from 1 Equipment they own, or reset 1 used once-per-Round ability on Equipment they own. This never resets a once-per-Quest, Scenario or Campaign limit.",
+    "Ancient Embers — The revealing Hero chooses +1 Attack or +1 Armor until the end of the round.",
+    "Encounter — Draw 1 Travel Encounter when the first Hero enters this Location. Resolve it at Encounter Level 3. After the Encounter resolves: Forgotten Smith's Workshop — choose: draw 1 Equipment Card; draw 2 source-matched Loot cards; or gain 1 LT100 Dwarven Steel Bar from the available Loot supply. Once clear — A Simple Anvil Repair: If the anvil is accessible, one Hero here may discard 1 Hero card from their own hand to remove Broken from 1 Common non-Quest Equipment in their own Inventory. This grants no new Equipment and does not refresh an Equipment ability.",
+    "Equipment/preparation reward site."
+  ],
+  [
+    "L045",
+    "Guardian of the Forest — the first Hero entering each Round may remove 1 Harmful Condition from themselves or another Hero here. Ancient Wisdom — once per party per Quest, a Hero here may reroll any one die just rolled to resolve an effect in this Location; use the second result. This permits rerolling an existing die, never creates an Attack roll for a Hero.",
+    "Ancient Blessing — The revealing Hero may recover 2 Health or remove 1 negative Condition.",
+    "Encounter — Draw 1 Travel Encounter when the first Hero enters this Location. Resolve it at Encounter Level 1. After the Encounter resolves: Roots of Ages — choose: draw 1 Equipment Card; draw 1 source-matched Loot card and let one Hero here recover 2 Health; or gain 1 LT045 Ancient Bark from the available Loot supply. Once clear — Rest Beneath the Old Branches: One Hero here gains Regrouped until the end of their next turn. Their next legal Rest triggers and removes it normally; this does not itself grant a Rest Action.",
+    "Reusable sacred landmark and recovery."
+  ],
+  [
+    "L047",
+    "Quest Trigger (Q001, Q002). Traveling Merchants — Heroes may buy, sell and trade only while this Location has no hostile Enemies and the Quest permits trading. Friendly Faces — once per Quest, the first Hero to spend 1 Action to Interact with the available merchants chooses: gain 1 currently stocked Common Consumable Loot card, or draw 1 source-matched Loot card. Respect normal stock, copy, stack and Quest Item restrictions.",
+    "Friendly Merchants — if trading here is currently permitted, the revealing Hero may gain 1 currently stocked Common Consumable Loot card. Normal copy and stack limits apply.",
+    "Encounter — Draw 1 Travel Encounter when the first Hero enters this Location. Resolve it at Encounter Level 1. After the Encounter resolves: Merchant's Wares — choose: draw 1 Equipment Card; draw 2 source-matched Loot cards; or make one currently permitted purchase from available merchant stock now for 25 Gold less than its normal modified price, minimum 0 Gold. This discount creates no token, cannot be saved, and obeys normal trading and stock restrictions. Once clear — A Traveler's Exchange: First Campaign visit: if caravan trading is available, one Hero here may trade 1 eligible Common non-Quest Consumable from their own Inventory for 1 currently stocked Common non-Quest Consumable of equal or lower listed Value. No change is paid. Normal access, stock, copy and stack limits apply.",
+    "Trading hub and respite.",
+    "Traveling Merchants — Heroes may buy, sell and trade only while this Location has no hostile Enemies and the Quest permits trading. Friendly Faces — once per Quest, the first Hero to spend 1 Action to Interact with the available merchants chooses: gain 1 currently stocked Common Consumable Loot card, or draw 1 source-matched Loot card. Respect normal stock, copy, stack and Quest Item restrictions."
+  ],
+  [
+    "L049",
+    "Dormant Gateway — inactive until a Hero spends 1 Action to activate it. Arcane Conduit — once active, a Hero here may spend 1 Action to Teleport to any revealed Ancient Portal. This is Special Movement and does not require adjacency.",
+    "Arcane Resonance — The revealing Hero may remove 1 negative Condition or recover 1 Health.",
+    "Encounter — Draw 1 Travel Encounter when the first Hero enters this Location. Resolve it at Encounter Level 3. After the Encounter resolves: Forgotten Runes — on this portal's first activation, choose: draw 1 Equipment Card; draw 1 source-matched Loot card and let one Hero here recover 2 Health; or gain 75 Gold. Pay the normal portal activation cost. Once clear — Read the Living Runes: This feature's window opens only after Dormant Gateway has also been activated. One Hero here may inspect up to 3 cards from the top of their own Hero deck and return them on top in any order. The normal activation cost and teleport restrictions remain.",
+    "Fast-travel infrastructure for larger maps."
+  ]
+];
+const additionalLocationIds = ['L000','L014','L015','L020','L021','L025','L026','L028','L032','L035','L045','L047','L049'];
+function verifyAdditionalLocationSource(changes) {
+  assert.deepEqual(changes.map(r=>r[0]), additionalLocationIds);
+  assert.ok(changes.every(r=>!expectedLocationPriorityIds.includes(r[0])));
+  const projection=changes.map(([id,special,reveal,firstVisit,notes,ongoing=special])=>{
+    const row={...locationRows.find(r=>r['Card ID']===id)};
+    assert.equal(row['Card ID'],id);
+    Object.assign(row,{'Special Rules':special,'Reveal Effect':reveal,'First Visit Effect':firstVisit,'Ongoing Effect':ongoing,'Design Notes':notes});
+    return locationColumns.map(c=>norm(row[c]));
+  });
+  assert.equal(locationHash(projection),'a62b94e11b2ceb6bcec4ad6a08244e30c3c8792af17ac0703cd1d3225482ff5d');
+}
+verifyAdditionalLocationSource(additionalLocationDelta);
+assert.throws(()=>verifyAdditionalLocationSource(additionalLocationDelta.slice(1)));
+assert.throws(()=>verifyAdditionalLocationSource([...additionalLocationDelta,additionalLocationDelta[0]]));
+const wrongAdditionalLocation=structuredClone(additionalLocationDelta);
+wrongAdditionalLocation.find(r=>r[0]==='L047').pop(); // would conflate the two fields
+assert.throws(()=>verifyAdditionalLocationSource(wrongAdditionalLocation));
+console.log('Source-only: 13 additional complete Location rows checked; three rejection cases. 20 of 236 complete Location rows reconciled; full source migration remains pending.');
