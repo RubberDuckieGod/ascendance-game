@@ -83,9 +83,30 @@ test('LT032 proven Downtime recipes discard exact ingredients and grant one resu
  }
 });
 
-test('LT032 unresolved quest recipe prerequisites preserve owned materials and the Q002 key',()=>{
- const replica=fixture('CR166',ironhaven());
+test('LT032 Goblin Signal Replica requires the campaign discovery and crafts one Quest Item',()=>{
+ const replica=fixture('CR166',ironhaven()),recipe=crafting.recipe('CR166');
  refusal(replica,'CR166',/Discover Goblin signal methods/);
+ replica.campaign.goblinSignalMethods1061='true';
+ refusal(replica,'CR166',/Discover Goblin signal methods/);
+ replica.campaign.goblinSignalMethods1061=true;
+ replica.tiles['1,0']=stonebrook();
+ replica.hero.x=1;
+ refusal(replica,'CR166',/Requires Workbench/);
+ replica.hero.x=0;
+ const restored=JSON.parse(JSON.stringify(replica));
+ const result=crafting.craft(restored,'Aldric','CR166');
+ assert.equal(result.error,undefined);
+ assert.equal(result.goldSpent,25);
+ assert.equal(restored.gold,95);
+ assert.equal(restored.actions,3);
+ assert.deepEqual(restored.inventory.Aldric,[]);
+ assert.deepEqual(restored.lootDiscard,['LT015',...recipe.materials.map(material=>material.id)]);
+ assert.deepEqual(restored.partyQuestItems,['CRAFT:CR166:Goblin Signal Replica']);
+ assert.equal(restored.campaign.goblinSignalMethods1061,true);
+ refusal(restored,'CR166',/Missing Copper Ore/);
+});
+
+test('LT032 unimplemented Strongbox recipe preserves the Q002 key',()=>{
  const repair=fixture('CR173',ironhaven());
  repair.inventory.Aldric=repair.inventory.Aldric.filter(item=>item.id!=='LT119');
  repair.partyQuestItems=['LT119'];

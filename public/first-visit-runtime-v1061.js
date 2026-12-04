@@ -171,14 +171,14 @@ function install(){
    localLedger();const previous=ledgerContext1069;ledgerContext1069={source:'Encounter reward / cost',hero:p.origin?.hero||controlledHero(),cardId:p.card.id,detail:p.card.name};
    try{return await before.apply(this,arguments)}finally{localLedger();ledgerContext1069=previous}
   }
-  if(hiddenBusy||p.roomWaiting3305)return false;
+  if(hiddenBusy||p.roomWaiting3305||p.goblinSignalSearch1061&&(!online()||!mpJoinReady))return false;
   if(online()&&(!p.roomAuthority3305||p.roomHero3300!==mpRole))return false;
   hiddenBusy=true;try{
    const severity=Number(p.severity??p.roll),choice=severity>=3&&severity<=6?await chooseTrail(g.encDeck||[],severity):null;
    if(severity>=3&&severity<=6&&!choice)return false;
    if(pEnc!==p)return false;
    if(online()){
-    const ack=await window.ascExplorationCommand33615('ENCOUNTER_RESOLVE',{hiddenTrail1067:choice},true);
+    const ack=await window.ascExplorationCommand33615('ENCOUNTER_RESOLVE',{hiddenTrail1067:choice,encounterSerial33621:p.encounterSerial33621},true);
     if(!ack||ack.rejected){if(ack?.exploration)window.ascExplorationApply33615?.(ack.exploration,'hidden-trail-rejected');log(ack?.reason||'Hidden Trail did not resolve; try again.');return false}
     if(ack.exploration)window.ascExplorationApply33615?.(ack.exploration,'hidden-trail-ack');
    }else{
