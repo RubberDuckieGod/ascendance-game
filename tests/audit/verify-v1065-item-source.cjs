@@ -814,3 +814,117 @@ const wrongAdditionalLocation=structuredClone(additionalLocationDelta);
 wrongAdditionalLocation.find(r=>r[0]==='L047').pop(); // would conflate the two fields
 assert.throws(()=>verifyAdditionalLocationSource(wrongAdditionalLocation));
 console.log('Source-only: 13 additional complete Location rows checked; three rejection cases. 20 of 236 complete Location rows reconciled; full source migration remains pending.');
+
+
+const stonebrookEarlyLocationDelta = [
+  [
+    "L001",
+    "None.",
+    "Fresh Tracks — Choose 1 Enemy in a connected revealed Location. That Enemy gets −1 Movement until the end of the round.",
+    "Encounter — Draw 1 Travel Encounter when the first Hero enters this Location. Resolve it at Encounter Level 1. Arrival — Trailside Bearings: You may draw 1 Hero card, then discard 1 Hero card from your own hand.",
+    "Baseline Forest connector; no combat modifiers.",
+    "Open Trail — This Location has no inherent ongoing modifier. Apply only its Reveal, Encounter, Search, and Quest effects."
+  ],
+  [
+    "L002",
+    "Dense Undergrowth — this Location has Difficult Terrain. Limited Visibility — ranged attacks into/out suffer -1 Attack.",
+    "Concealing Brush — The revealing Hero may Hide.",
+    "Encounter — Draw 1 Travel Encounter when the first Hero enters this Location. Resolve it at Encounter Level 1. Arrival — An Opening in the Brush: Gain Focused until the end of your next turn or until you leave this Location, whichever comes first. Its normal consumption trigger still applies.",
+    "Tactical chokepoint; slows movement and ranged combat."
+  ],
+  [
+    "L003",
+    "Open Sightlines — ranged attacks within/into/out gain +1 Attack. No Cover — figures here cannot benefit from Cover.",
+    "Quiet Respite — Each Hero here may recover 1 Health.",
+    "Encounter — Draw 1 Travel Encounter when the first Hero enters this Location. Resolve it at Encounter Level 1. Once clear — A Moment in the Sun: One Hero here chooses: recover 1 Health, or draw 1 Hero card and then discard 1 Hero card from their own hand.",
+    "Four-way hub; opposite of Dense Woods."
+  ],
+  [
+    "L004",
+    "Swift Current — this Location has Difficult Terrain. Exposed Crossing — no Cover.",
+    "Fresh Water — The revealing Hero may recover 1 Health or remove Poisoned.",
+    "Encounter — Draw 1 Travel Encounter when the first Hero enters this Location. Resolve it at Encounter Level 1. Arrival — Wash in the Ford: You may remove Burning or Corroded from yourself. If you remove one, gain Wet until the end of this Round.",
+    "Natural chokepoint; slows and exposes."
+  ],
+  [
+    "L005",
+    "Crumbling Walls — figures gain Cover vs ranged. Unstable Masonry — first Push/Knockback each round is prevented.",
+    "Forgotten Remains — The revealing Hero may immediately Search this Location without spending an Action.",
+    "Encounter — Draw 1 Travel Encounter when the first Hero enters this Location. Resolve it at Encounter Level 1. After the Encounter resolves: Forgotten Cache — draw 1 source-matched Loot card; if no eligible Loot card is available, gain 25 Gold instead. Once clear — Read the Fallen Masonry: One Hero here may inspect up to 2 cards from the top of their own Hero deck and return them on top in either order.",
+    "First defensive terrain and Search reward."
+  ],
+  [
+    "L006",
+    "Quest Trigger (Q001, Q003). High Ground — Ranged Attacks made from this Location gain +1 Attack. Raised Alarm — the first Enemy revealed here each Quest gains Alerted and +1 Movement until the end of the Round. This creates no Quest Alarm Token and does not advance scripted alarms.",
+    "Abandoned Supplies — Gain 10 Gold.",
+    "Encounter — Draw 1 Travel Encounter when the first Hero enters this Location. Resolve it at Encounter Level 2. After the Encounter resolves: Abandoned Supplies — choose: draw 1 source-matched Loot card, or draw 1 source-matched Consumable Loot card. Arrival — Watch the Signal Line: You may inspect the top card of the active shuffled random Encounter deck without moving it. Never inspect fixed, sealed or scripted cards. This does not prevent or reverse Raised Alarm.",
+    "Enemy-controlled structure; alarm pressure.",
+    "High Ground — Ranged Attacks made from this Location gain +1 Attack. Raised Alarm — the first Enemy revealed here each Quest gains Alerted and +1 Movement until the end of the Round. This creates no Quest Alarm Token and does not advance scripted alarms."
+  ],
+  [
+    "L007",
+    "Temporary Shelter — at the end of their activation here, a Hero may recover 1 Health. Old Fire Pit — the first Hero to Search this Location each Quest gains Inspired until the end of their next turn.",
+    "Left-Behind Supplies — Draw 1 source-matched Loot.",
+    "Encounter — Draw 1 Travel Encounter when the first Hero enters this Location. Resolve it at Encounter Level 1. After the Encounter resolves: Left Behind — the entering Hero resolves 1 Search card and claims any Loot it grants. This reward does not spend the Location's Search Limit. Once clear — Rekindle the Old Fire: One Hero here may discard 1 Hero card from their own hand to choose: recover 2 Health, or remove Bleeding from themselves.",
+    "Respite and story Location; recovery uses Health and the first Search grants a bounded Inspired effect."
+  ],
+  [
+    "L008",
+    "Sticky Webs — after the first Hero enters this Location during their turn, that Hero cannot perform another Move Action that turn. Webbed Terrain — Heroes here cannot benefit from effects that grant free Move Actions.",
+    "Sticky Webs — The revealing Hero's next Move Action this turn costs 1 additional Action.",
+    "Encounter — Draw 1 Travel Encounter when the first Hero enters this Location. Resolve it at Encounter Level 2. After the Encounter resolves: Wrapped Remains — roll 1d6: 1–2 gain nothing; 3–5 draw 1 source-matched Loot card; 6 draw 1 source-matched Loot card and gain 25 Gold. Arrival — A Silk-Wrapped Mask: Gain Venomproof until the end of your next turn or until you leave this Location, whichever comes first. Existing Poisoned and the web movement restrictions remain.",
+    "Movement interruption; pairs with Spiders."
+  ],
+  [
+    "L009",
+    "Narrow Passage — only one Hero and one Enemy may be engaged in melee here at a time. Stone Cover — defenders gain Cover vs ranged.",
+    "Loose Stones — The revealing Hero may choose: suffer 1 Damage or end their movement for this turn.",
+    "Encounter — Draw 1 Travel Encounter when the first Hero enters this Location. Resolve it at Encounter Level 2. After the Encounter resolves: Loose Stones — resolve 1 Search card without spending the Location's Search Limit. If no eligible Search card is available, gain 10 Gold instead. Arrival — Brace Between the Rocks: Gain Unstoppable until the end of your next turn or until you leave this Location, whichever comes first. Its normal consumption trigger still applies.",
+    "True tactical bottleneck."
+  ],
+  [
+    "L010",
+    "Home Territory — Goblins here gain +1 Armor. Battle Ready — the first Goblin revealed here each Quest may immediately Move to one legally connected revealed Location following its normal behavior and movement restrictions. This extra Move does not grant an Attack.",
+    "Scattered Supplies — Draw 1 source-matched Loot.",
+    "Encounter — Draw 1 Travel Encounter when the first Hero enters this Location. Resolve it at Encounter Level 3. After the Encounter resolves: Loot the Camp — after the Location is clear, draw 2 source-matched Loot cards and gain 50 Gold. Once clear — Sort the Captured Stores: One Hero here may immediately use 1 Common non-Quest Consumable from their own Inventory without spending an Action. Pay all other printed costs and discard it normally.",
+    "Major enemy camp; multi-enemy encounter."
+  ],
+  [
+    "L011",
+    "Blessed Ground — the first time each Hero enters this Location each Quest, that Hero recovers 2 Health. Ancient Ward — Undead and Demonic Enemies here suffer -1 Attack.",
+    "Lingering Blessing — The revealing Hero may recover 2 Health or remove 1 negative Condition.",
+    "Encounter — Draw 1 Travel Encounter when the first Hero enters this Location. Resolve it at Encounter Level 1. After the Encounter resolves: Ancient Offering — choose: draw 1 source-matched Loot card; one Hero here draws 1 Hero card; or one Hero here gains Blessed until the end of their next turn. Arrival — A Quiet Vow: Choose: remove Frightened from yourself, or discard 1 Hero card from your own hand to gain Ward until the end of your next turn or until you leave this Location, whichever comes first.",
+    "Recovery/foreshadowing site."
+  ],
+  [
+    "L012",
+    "Dark Interior — Ranged Attacks made from or targeting this Location have their Range reduced by 1 connection, minimum 0. An effect that ignores Dark or visibility restrictions ignores this penalty. Echoing Sounds — the first Enemy revealed here each Quest gains +1 Attack until the end of the Round.",
+    "Sounds Below — Look at 1 unrevealed Cave, Mine, or Underground Location Tile in the Quest Location Pool. Return it unrevealed.",
+    "Encounter — Draw 1 Travel Encounter when the first Hero enters this Location. Resolve it at Encounter Level 2. After the Encounter resolves: Into the Darkness — roll 1d6: 1–2 gain nothing; 3–4 resolve 1 Search card without spending the Location's Search Limit; 5–6 draw 1 source-matched Loot card. Arrival — Let Your Eyes Adjust: Choose: gain True Sight until the end of your next turn or until you leave this Location, whichever comes first; or inspect up to 2 cards from the top of your own Hero deck and return them on top in either order.",
+    "Wilderness-to-underground transition."
+  ]
+];
+const stonebrookEarlyIds = Array.from({length:12},(_,i)=>'L'+String(i+1).padStart(3,'0'));
+function verifyStonebrookEarlyLocationSource(changes) {
+  assert.deepEqual(changes.map(r=>r[0]),stonebrookEarlyIds);
+  assert.ok(changes.every(r=>!expectedLocationPriorityIds.includes(r[0])&&!additionalLocationIds.includes(r[0])));
+  const projection=changes.map(([id,special,reveal,firstVisit,notes,ongoing=special])=>{
+    const row={...locationRows.find(r=>r['Card ID']===id)};
+    assert.equal(row['Card ID'],id);
+    Object.assign(row,{'Special Rules':special,'Reveal Effect':reveal,'First Visit Effect':firstVisit,'Ongoing Effect':ongoing,'Design Notes':notes});
+    return locationColumns.map(c=>norm(row[c]));
+  });
+  assert.equal(locationHash(projection),'8e60419430aee549dbe31b471e6b5381e67ba25a104c7978f0b3cc127956fa48');
+}
+verifyStonebrookEarlyLocationSource(stonebrookEarlyLocationDelta);
+assert.throws(()=>verifyStonebrookEarlyLocationSource(stonebrookEarlyLocationDelta.slice(1)));
+assert.throws(()=>verifyStonebrookEarlyLocationSource([...stonebrookEarlyLocationDelta,stonebrookEarlyLocationDelta[0]]));
+for (const id of ['L001','L006']) {
+  const incorrect=structuredClone(stonebrookEarlyLocationDelta);
+  incorrect.find(r=>r[0]===id).pop();
+  assert.throws(()=>verifyStonebrookEarlyLocationSource(incorrect));
+}
+console.log('Source-only: L001–L012 reconstructed against independent workbook fingerprint; four rejection cases. 32 of 236 complete Location rows reconciled; full source migration remains pending.');
+// Independently extracted full v10.65 Location projection SHA-256 for eventual complete reconstruction:
+// 3ec43b7e1af577effd39a0a66bcbecdfd5314e28d16c232c6de0f8851ffd7c6f
+// Not asserted as complete until every remaining row has its source delta.
