@@ -6,7 +6,7 @@ const selections=new Map();
 let sequence=0,roomKey='',lastSequence=-1,installed=false,receiveBefore=null;
 const G=()=>typeof g==='undefined'?null:g;
 const R=()=>window.ascDowntimeRules33622;
-const downtimeRecipe=recipe=>recipe?.id==='CR201'||recipe?.tool==='Arcane Forge';
+const downtimeRecipe=recipe=>['CR168','CR169','CR201'].includes(recipe?.id)||recipe?.tool==='Arcane Forge';
 const preparation=()=>window.ascMasterworksDowntime1061;
 const research=()=>window.ascMasterworksResearch1061;
 const salvage=()=>window.ascMasterworksSalvage1061;

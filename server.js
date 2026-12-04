@@ -58,7 +58,44 @@ const combatResourceRebase1075=require('./server/combat-resource-rebase-v1075.js
 const partyChat1078=require('./server/party-chat-v1078.js');
 const q001Victory1079=require('./server/q001-victory-v1079.js');
 const q002Strongbox1061=require('./server/q002-strongbox-1061.js');
+const q005Supply1061=require('./public/q005-supply-rules-1061.js');
+const q010MineCharge1061=require('./public/q010-mine-charge-rules-1061.js');
 const SERVER_BUILD_33621='3.36.21';
+
+const sabotageCharges1061=new Set([q005Supply1061.charge,q010MineCharge1061.charge]);
+
+function preserveSabotageCharges1061(before,next){
+ const previous=Array.isArray(before?.partyQuestItems)?before.partyQuestItems:[];
+ const proposed=Array.isArray(next.partyQuestItems)?next.partyQuestItems:[];
+ const exact=previous.filter(item=>sabotageCharges1061.has(item));
+ if(!Object.hasOwn(next,'partyQuestItems')&&!exact.length)return;
+ next.partyQuestItems=[...proposed.filter(item=>!sabotageCharges1061.has(item)),...exact];
+}
+
+function preserveQ005Progress1061(before,next,freshAttempt){
+ const c=before?.campaign,nc=next.campaign;
+ if(c?.currentQuest!=='Q005'||nc.currentQuest!=='Q005'||freshAttempt)return;
+ if(c.genericQuest?.id==='Q005')nc.genericQuest=clone3301(c.genericQuest);
+ else if(nc.genericQuest?.id==='Q005')delete nc.genericQuest;
+ if(c.questStatus?.Q005!=='Completed')return;
+ const dismiss=nc.downtime===true&&nc.afterQuestExploreDismissed32920?.Q005===true;
+ for(const field of ['q005RewardClaimed','lastQuestOutcome','history','day','afterQuestExplore32920','afterQuestExploreDismissed32920','downtime']){
+  if(Object.hasOwn(c,field))nc[field]=clone3301(c[field]);
+ }
+ (nc.questStatus??={}).Q005='Completed';
+ if(dismiss&&c.afterQuestExplore32920?.active){
+  nc.afterQuestExplore32920.active=false;
+  (nc.afterQuestExploreDismissed32920??={}).Q005=true;
+  nc.downtime=true;
+ }
+}
+
+function clearFreshSabotage1061(game,previous){
+ preserveSabotageCharges1061(previous,game);
+ if(game.campaign)delete game.campaign[q010MineCharge1061.marker];
+ delete game.sabotageActionReceipts1061;
+ if(game.campaign?.currentQuest==='Q005'&&game.campaign.genericQuest?.id==='Q005')delete game.campaign.genericQuest;
+}
 
 function statusReceiptUpdate33628(unit,change,incoming){
  const n=statusRules33627.name(incoming);return statusRules33627.has(unit,n)&&(Array.isArray(change.removeConditions)?change.removeConditions:[]).some(prior=>statusRules33627.name(prior)===n);
@@ -451,9 +488,54 @@ function settleQ001Victory1079(r,rn){
  if(result.receipt){broadcastResources3310(r,rn,{reason:'q001-victory'});broadcastHero3303(r,rn,{reason:'q001-victory'});broadcastTurn3300(r,rn,{reason:'q001-victory'})}
  return true;
 }
+function q005VictoryReady1061(g){
+ return q005Supply1061.victory(g)&&party3300(g).some(hero=>!heroDefeated3300(g,hero));
+}
+
+function settleQ005Victory1061(r,rn,actor){
+ const current=gameFromRoom3300(r);
+ if(!r.adventureStarted||!q005VictoryReady1061(current)||current.phase!=='Hero Phase')return false;
+ const turn=ensureTurnAuthority3300(r);
+ if(turn.resolving||r.phaseTxn3320||r.enemyActivation1074||pendingEnemyActivation1074(current)||
+    Object.values(turn.pendingByHero||{}).some(Boolean)||terminalPromptPending1061(r))return false;
+ const state=clone3301(r.latestState),game=state.game,outcome=clone3301(game),campaign=outcome.campaign;
+ const day=Number(campaign.day||1),finalDay=campaign.activeEvent==='WE002'&&day>=6;
+ campaign.genericQuest.resolved=true;
+ campaign.q005RewardClaimed=true;
+ (campaign.questStatus??={}).Q005='Completed';
+ campaign.lastQuestOutcome={quest:'Q005',outcome:'Completed',day};
+ (campaign.history??=[]).push({event:campaign.activeEvent,...campaign.lastQuestOutcome,at:new Date().toISOString(),
+  heroes32548:party3300(game),kills32548:Object.fromEntries(party3300(game).map(hero=>[hero,Number(game.heroKills3259?.[hero]||0)]))});
+ campaign.day=finalDay?day:day+1;
+ campaign.downtime=finalDay;
+ campaign.afterQuestExplore32920={active:!finalDay,quest:'Q005',startedRound:Number(game.round||1),legacy:false};
+ (campaign.afterQuestExploreDismissed32920??={}).Q005=finalDay;
+ const reward=questRewards33622.awardTransition(game,outcome,{actor:party3300(game).includes(actor)?actor:undefined});
+ if(!reward.changed)return false;
+ questRewards33622.preserve(game,outcome);
+ if(game.campaign.factionReputation3342)campaign.factionReputation3342=clone3301(game.campaign.factionReputation3342);
+ game.campaign=campaign;
+ if(finalDay&&masterworksDowntimeCapability1061.enabled(game)&&questTransition33626.settlePermanentDeaths(game).error)return false;
+ (game.adventureLog??=[]).unshift('Q005 COMPLETE — all Supply Crates destroyed and the Goblin War Chief defeated.');
+ ensureResourceStore3310(r);
+ const previous={latestState:r.latestState,resourceSeq3310:r.resourceSeq3310,revision:r.revision,goldLedger1067:r.goldLedger1067,
+  goldContext1067:r.goldContext1067,combatResourceRebase1075:r.combatResourceRebase1075};
+ r.latestState=state;r.revision++;r.resourceSeq3310++;
+ r.goldContext1067={source:'Quest reward',cardId:'Q005',detail:'War Camp victory'};
+ r.combatResourceRebase1075=null;
+ state.resourceAuthority3310={version:ROOM_RESOURCE_VERSION_3310,seq:r.resourceSeq3310};game.resourceAuthority3310={...state.resourceAuthority3310};
+ if(!saveRoomState(rn,state)){Object.assign(r,previous);return false;}
+ debugEvent('ROOM_QUEST_REWARD_33622',{room:rn,receipt:reward.receipt});
+ for(const peer of r.clients)send(peer,{type:'STATE',room:rn,from:'SERVER',revision:r.revision,data:state});
+ broadcastResources3310(r,rn,{reason:'q005-victory'});broadcastHero3303(r,rn,{reason:'q005-victory'});broadcastTurn3300(r,rn,{reason:'q005-victory'});
+ return true;
+}
+
 function maybeRequestRoundResolution3300(r,rn,reason='turn-state',settledHero=null){
  const activeGame1074=gameFromRoom3300(r);if(r.enemyActivation1074||activeGame1074&&(pendingEnemyActivation1074(activeGame1074)||(enemyStore1074(activeGame1074).pending||[]).some(e=>e.type==='choice'&&heroHpRead3303(activeGame1074,e.targetId)>0)))return false;
  settleQ001Victory1079(r,rn);
+ settleQ005Victory1061(r,rn,settledHero);
+ if(q005VictoryReady1061(gameFromRoom3300(r)))return false;
  // Keep the same turn and revision while the confirmed final Action settles the Quest.
  if(enemyWorld1074.q056VictoryEvidence(activeGame1074)||enemyWorld1074.q057VictoryEvidence(activeGame1074)||
     enemyWorld1074.q058NeedsChoice(activeGame1074)||enemyWorld1074.q058VictoryEvidence(activeGame1074)||
@@ -1314,6 +1396,7 @@ function validateResources3310(g,res){
 function applyResources3310(g,res,actor){
  if(actor)locationQuest33627.constrainKeyResources(g,res);
  if(actor)q002Strongbox1061.constrainResources(g,res);
+ if(actor)preserveSabotageCharges1061(g,res);
  if(actor&&res.abilityCooldowns33621)mechanics33621.applyCooldowns(g,res.abilityCooldowns33621,actor);
  if(actor&&res.cards?.Aldric)recordEnemyCardRecovery1074(g,heroCardZones3310(g,'Aldric'),res.cards.Aldric);
  for(const h of party3300(g))if(res.cards?.[h])writeHeroCardZones3310(g,h,res.cards[h]);
@@ -1374,9 +1457,15 @@ function typedDowntime1061(op,type,cmd,token){
    return null;
  }
 }
-function mergeCanonicalDowntime33622(r,incoming,{phaseResult=false,freshAttempt=false}={}){
+function mergeCanonicalDowntime33622(r,incoming,{phaseResult=false,freshAttempt=false,startingQ005=false,roundEnd=false}={}){
  const current=gameFromRoom3300(r),next=incoming?.game;if(!current||!next)return incoming;
  next.campaign=next.campaign||{};
+ preserveSabotageCharges1061(current,next);
+ preserveQ005Progress1061(current,next,freshAttempt||startingQ005);
+ q010MineCharge1061.preserve(current,next,{roundEnd,freshAttempt});
+ if(!freshAttempt&&current.campaign?.currentQuest===next.campaign.currentQuest&&current.sabotageActionReceipts1061){
+  next.sabotageActionReceipts1061=clone3301(current.sabotageActionReceipts1061);
+ }else delete next.sabotageActionReceipts1061;
  preserveArcaneForgeAccess1061(next,current);
  if(Object.hasOwn(current.campaign||{},'facilityChanges'))next.campaign.facilityChanges=clone3301(current.campaign.facilityChanges);
  else delete next.campaign.facilityChanges;
@@ -1538,6 +1627,11 @@ function commitCompatibilityPatch3322(r,rn,ws,base,proposed){
  if(r.turnAuthority3300?.resolving)return {ok:false,reason:'Room is resolving a server phase job.'};
  if(r.latestState&&(!Number.isInteger(base)||base!==r.revision))return {ok:false,reason:'stale',state:r.latestState};
  if(!proposed?.game||typeof proposed.game!=='object')return {ok:false,reason:'Missing game patch.'};
+ const priorCampaign=gameFromRoom3300(r)?.campaign,proposedCampaign=proposed.game.campaign;
+ if(priorCampaign?.currentQuest==='Q005'&&priorCampaign.questStatus?.Q005!=='Completed'&&
+    (proposedCampaign?.questStatus?.Q005==='Completed'||proposedCampaign?.lastQuestOutcome?.quest==='Q005'&&proposedCampaign.lastQuestOutcome.outcome==='Completed')){
+  return {ok:false,reason:'Destroy the Supply Crates and defeat the War Chief through room actions.'};
+ }
  if((String(proposed.game.campaign?.currentQuest||'')!==String(gameFromRoom3300(r)?.campaign?.currentQuest||'')||String(proposed.game.campaign?.activeEvent||'')!==String(gameFromRoom3300(r)?.campaign?.activeEvent||''))&&!questRewards33622.completion(gameFromRoom3300(r),proposed.game,{actor:ws.role,turnHero:r.turnAuthority3300?.turnHero}).quest)return {ok:false,reason:'Starting another Quest requires an atomic Quest transition; World Event advancement requires its own atomic campaign transaction. Refresh this client.'};
  const beforeParty=party3300(gameFromRoom3300(r)).slice().sort().join('|'),incomingParty=party3300(proposed.game).slice().sort().join('|');
  if(beforeParty&&incomingParty&&beforeParty!==incomingParty)return {ok:false,reason:'Compatibility patches cannot change the party roster.'};
@@ -1757,7 +1851,8 @@ function commitQuestTransition33626(r,rn,ws,cmd){
  const old={latestState:r.latestState,turnAuthority3300:r.turnAuthority3300,phaseTxn3320:r.phaseTxn3320,explorePending3305:r.explorePending3305,explorePendingHydrated3307:r.explorePendingHydrated3307,snareLocations33622:r.snareLocations33622,heroSeq3303:r.heroSeq3303,combatSeq3301:r.combatSeq3301,resourceSeq3310:r.resourceSeq3310,exploreSeq3305:r.exploreSeq3305,phaseSeq3311:r.phaseSeq3311,legacyPatchSeq3322:r.legacyPatchSeq3322,revision:r.revision};
  const setupPerks=clone3301(prepared.state.game.campaign.repPerks3360),setupShard=clone3301(prepared.state.game.relicShardQuest33612),setupWounds=clone3301(prepared.state.game.campaign.wound1062);
  const setupStash=clone3301(prepared.state.game.campaign.partyStash1061);
- const state=mergeCanonicalDowntime33622(r,prepared.state),next=state.game;
+ const state=mergeCanonicalDowntime33622(r,prepared.state,{startingQ005:prepared.quest==='Q005'}),next=state.game;
+ if(prepared.quest==='Q005'||prepared.quest==='Q010')clearFreshSabotage1061(next,g);
  const reconnaissance=applyReconnaissance1061(g,next);if(reconnaissance.error)return reconnaissance;
  if(masterworksDowntimeCapability1061.enabled(g)&&setupStash)next.campaign.partyStash1061=setupStash;
  next.campaign.repPerks3360=setupPerks;
@@ -2018,7 +2113,9 @@ function placeLocation3305(r,hero,cmd,direct=false){
  const vault=tile.id==='L188'&&enemyWorld1074.q056RevealBeaconVault?.(g,k);
  const trench=tile.id==='L190'&&enemyWorld1074.q057RevealTrench?.(g,k);
  const deepheart=tile.id==='L197'&&enemyWorld1074.q059RevealDeepheart?.(g,k);
- const caravan=hotfix1067.caravan(g,k,party3300(g).length),combatChanged=!!(caravan.changed||chainworks?.changed||vault?.changed||trench?.changed||deepheart?.changed);
+ const warCamp=tile.id==='L019'&&q005Supply1061.revealQ005Camp(g,k,{makeEnemy:encounterEnemy1070});
+ if(warCamp?.changed)(g.adventureLog??=[]).unshift('Q005: 4 Supply Crates and their defenders are placed in Goblin War Camp.');
+ const caravan=hotfix1067.caravan(g,k,party3300(g).length),combatChanged=!!(caravan.changed||chainworks?.changed||vault?.changed||trench?.changed||deepheart?.changed||warCamp?.changed);
  if(combatChanged)ensureEnemyIds3301(g,r);
  return {changed:true,placed:{tileKey:k,tile:explorationTile3305(tile)},...(heroChanged?{heroChanged}:{}),...(inspiredReveal?{inspiredReveal}:{}),
   ...(combatChanged||inspiredReveal||route.changed||descentGate.changed?{fullStateChanged:true}:{}),...(combatChanged?{combatChanged:true}:{})};
@@ -2354,6 +2451,7 @@ wss.on('connection',ws=>{
      clearFreshScoutSeed1061(m.data);
      goblinSignal1061.clearSeed(m.data);
      q002Strongbox1061.clearSeed(m.data.game);
+     clearFreshSabotage1061(m.data.game);
      preserveArcaneForgeAccess1061(m.data.game);
      for(const [hero,p] of Object.entries(r.explorePending3305||{}))if(p?.[goblinSignal1061.pendingKey]||p?.[goblinSignal1061.tokenKey])delete r.explorePending3305[hero];
      r.exploreScoutReceipts1061=[];
@@ -2597,15 +2695,33 @@ wss.on('connection',ws=>{
    const smokeBomb1061=cmd.op==='SMOKE_BOMB_1061',useLighting=cmd.op==='USE_LIGHTING_LOOT_1061',damageConsumable1089=cmd.op==='DAMAGE_CONSUMABLE_1089',heartseedRecovery=cmd.op==='Q048_HEARTSEED_RECOVER_1074';
    const useWhetstone1061=cmd.op==='USE_WHETSTONE_1061';
    const strongboxOpen1061=cmd.op==='OPEN_Q002_STRONGBOX';
+   const q005Crates1061=cmd.op==='Q005_SUPPLY_CRATE_1061';
+   const q010Mine1061=cmd.op==='Q010_MINE_CHARGE_1061';
+   const sabotage1061=q005Crates1061||q010Mine1061;
    const placeEntryLoot1061=['PLACE_CALTROPS_1061','PLACE_HUNTING_TRAP_1061'].includes(cmd.op);
    const cleansingSmoke=cmd.op==='PLAY_HEAL_SUMMON'&&cmd.cardId==='H016-012';
    const q058SetupChoice=cmd.op==='Q058_CHOOSE_SITES_1074'&&!t?.passed?.[hero]&&
     (enemyWorld1074.q058NeedsChoice(g)||g?.mechanicsProcessed33621?.includes(id));
    const reject=(reason,details={})=>send(ws,{type:'MECHANICS_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason,...details}});
    if(!id||id.length>200||hero!==ws.role||!party3300(g).includes(hero)){reject('A command id and your own Hero are required.');return}
+   const sabotageQuest1061=q005Crates1061?'Q005':'Q010';
+   const sabotageReceipt1061=sabotage1061&&Array.isArray(g?.sabotageActionReceipts1061)&&g.sabotageActionReceipts1061.find(receipt=>receipt.id===id);
+   if(sabotageReceipt1061&&r.adventureStarted&&t&&!t.resolving&&t.phase==='Hero Phase'&&Number(cmd.round)===t.round&&g.campaign?.currentQuest===sabotageQuest1061){
+    const requestedCharge=cmd.useCharge===undefined?false:cmd.useCharge;
+    if(sabotageReceipt1061.hero!==hero||sabotageReceipt1061.op!==cmd.op||sabotageReceipt1061.tileKey!==cmd.tileKey||
+       sabotageReceipt1061.round!==t.round||sabotageReceipt1061.epoch!==questEpoch33626(r)||q005Crates1061&&sabotageReceipt1061.result.usedCharge!==requestedCharge){
+     reject('That command id belongs to a different sabotage action.');return;
+    }
+    send(ws,{type:'MECHANICS_COMMAND_ACK',room:rn,from:'SERVER',data:{id,duplicate:true,result:clone3301(sabotageReceipt1061.result),turn:turnPublic3300(r)}});return;
+   }
    if(!r.adventureStarted||!t||t.resolving||(t.phase!=='Hero Phase'&&!(fv&&g.campaign?.downtime))||Number(cmd.round)!==t.round||(!fv&&!fvEntry&&!shop1067&&!heartseedRecovery&&!q058SetupChoice&&(t.turnHero!==hero||t.passed[hero]))||heroDefeated3300(g,hero)){reject('Only the living eligible current Hero may use this action during their turn.');return}
    if(fv&&resourceRollPending1058(g)){reject('Resolve the mandatory hazard or Quest roll first.');return}
-   r.mechanicsCommands33621??=new Set(g.mechanicsProcessed33621||[]);if(r.mechanicsCommands33621.has(id)){send(ws,{type:'MECHANICS_COMMAND_ACK',room:rn,from:'SERVER',data:{id,duplicate:true}});return}
+   r.mechanicsCommands33621??=new Set(g.mechanicsProcessed33621||[]);
+   if(r.mechanicsCommands33621.has(id)){
+    if(sabotage1061)reject('That command id has already been used.');
+    else send(ws,{type:'MECHANICS_COMMAND_ACK',room:rn,from:'SERVER',data:{id,duplicate:true}});
+    return;
+   }
    if(scoutKit1061.owned(r.explorePending3305?.[hero])||r.explorePending3305?.[hero]&&!['STANCE','REFRESH'].includes(cmd.op)){reject('Resolve the current prompt before taking another Action.');return}
    if(healingSummons33627.hasPending(g,hero)&&!['CARD_ENTRY_COMPLETE','RESOLVE_HEAL_PASSIVE','ROCKET_BOOTS_CONTINUE'].includes(cmd.op)){reject('Resolve the card movement First Visit before another Action.');return}
    if(!fv&&!shop1067&&!heartseedRecovery&&!q058SetupChoice&&statusRules33627.has(statusRules33627.body(g,hero),'Knocked Down')&&!['STAND','CARD_ENTRY_COMPLETE','RESOLVE_HEAL_PASSIVE'].includes(cmd.op)){reject('Stand before taking another Action.');return}
@@ -2615,7 +2731,8 @@ wss.on('connection',ws=>{
    if((smokeBomb1061||useLighting||useWhetstone1061||placeEntryLoot1061||damageConsumable1089||cmd.op==='ROPE_GRAPNEL_1061')&&(resourceRollPending1058(g)||t.pendingByHero?.[hero]||firstVisit1061.blocking(g,hero))){reject('Resolve the current effect before using this consumable.');return}
    if(cleansingSmoke&&(resourceRollPending1058(g)||t.pendingByHero?.[hero]||firstVisit1061.blocking(g,hero)||r.enemyActivation1074||pendingEnemyActivation1074(g))){reject('Resolve the current effect before playing Cleansing Smoke.');return}
    if(strongboxOpen1061&&(resourceRollPending1058(g)||t.pendingByHero?.[hero]||firstVisit1061.blocking(g,hero))){reject('Resolve the current effect before opening the Strongbox.');return}
-   const strongboxBaseline1061=strongboxOpen1061?{...scoutRoomBaseline1061(r),mechanicsCommands33621:new Set(r.mechanicsCommands33621)}:null;
+   const mechanicsBaseline1061=strongboxOpen1061||sabotage1061?
+    {...scoutRoomBaseline1061(r),mechanicsCommands33621:new Set(r.mechanicsCommands33621),snareLocations33622:r.snareLocations33622}:null;
    let result;
    if(cmd.op==='EXTRA_TURN')result=beginExtraTurn33621(r,hero,'LT150');
    else if(cmd.op==='FINISH_RAPID'){const ms=mechanics33621.hero(g,hero);if(!ms.rapidPendingId)result={error:'No Rapid Fire action is pending.'};else{delete ms.rapidPendingId;t.pendingByHero[hero]=false;result={finished:true}}}
@@ -2627,6 +2744,18 @@ wss.on('connection',ws=>{
      }
     }else if(cmd.op==='Q001_OBJECTIVE_1065'){
      result=(resourceRollPending1058(g)||t.pendingByHero?.[hero])?{error:'Resolve the current effect before using the Stonebrook objective.'}:locationQuest33627.spendQ001Objective(trial,hero,String(cmd.kind||''));
+    }else if(q005Crates1061){
+     const pending=!!(resourceRollPending1058(g)||t.pendingByHero?.[hero]||firstVisit1061.blocking(g,hero));
+     result=q005Supply1061.resolveQ005Crates(trial,hero,{tileKey:cmd.tileKey,useCharge:cmd.useCharge},{turnHero:t.turnHero,pending,makeEnemy:encounterEnemy1070});
+     if(!result.error){
+      const log=trial.adventureLog??=[],names=result.spawned.map(enemyId=>encounterEnemy1070(enemyId)?.name||enemyId);
+      log.unshift(`Q005: ${hero}${result.usedCharge?' uses Sabotage Charges and':''} destroys ${result.destroyed} Supply ${result.destroyed===1?'Crate':'Crates'}. ${result.cratesRemaining} remain.`);
+      if(names.length)log.unshift(`Q005 War Camp defense: ${names.join(', ')}.`);
+     }
+    }else if(q010Mine1061){
+     const pending=!!(resourceRollPending1058(g)||t.pendingByHero?.[hero]||firstVisit1061.blocking(g,hero));
+     result=q010MineCharge1061.use(trial,hero,{tileKey:cmd.tileKey},{turnHero:t.turnHero,pending});
+     if(!result.error)(trial.adventureLog??=[]).unshift(`Q010: ${hero} arms the Mine Collapse Charge to block the next Goblin Raider reinforcement.`);
     }else if(useLighting){
      result=mechanics33621.action(trial,hero,cmd.op,{itemKey:cmd.itemKey,choiceId:cmd.choiceId,turnHero:t.turnHero});
     }else if(useWhetstone1061){
@@ -2837,15 +2966,25 @@ wss.on('connection',ws=>{
    }
    r.mechanicsCommands33621.add(id);while(r.mechanicsCommands33621.size>1000)r.mechanicsCommands33621.delete(r.mechanicsCommands33621.values().next().value);
    r.latestState.game.mechanicsProcessed33621=[...r.mechanicsCommands33621];
+   if(sabotage1061){
+    const game=r.latestState.game,receipts=game.sabotageActionReceipts1061??=[];
+    receipts.push({id,hero,op:cmd.op,tileKey:cmd.tileKey,round:t.round,epoch:questEpoch33626(r),result:clone3301(result)});
+    game.sabotageActionReceipts1061=receipts.slice(-100);
+   }
    const enemyDamage=result.fvDamage||result.enemyDamage||[];
-   if(cmd.op==='COMMAND_BONE_SERVANT'&&result.mode==='damage'||enemyDamage.length||result.enemyChanged1074){
+   const crateWave1061=q005Crates1061&&result.spawned?.length>0;
+   if(cmd.op==='COMMAND_BONE_SERVANT'&&result.mode==='damage'||enemyDamage.length||result.enemyChanged1074||crateWave1061){
     ensureCombatStore3301(r);if(result.killed)r.enemyTombstones3301.add(result.enemyId);for(const change of enemyDamage)if(change.removed&&change.enemyId)r.enemyTombstones3301.add(change.enemyId);
     ensureEnemyIds3301(r.latestState.game,r);r.combatSeq3301=Number(r.combatSeq3301||0)+1;
     r.latestState.combatAuthority3301={version:ROOM_COMBAT_VERSION_3301,seq:r.combatSeq3301};
     r.latestState.game.combatAuthority3301={...r.latestState.combatAuthority3301};
    }
    r.resourceSeq3310=Number(r.resourceSeq3310||0)+1;r.latestState.resourceAuthority3310={version:ROOM_RESOURCE_VERSION_3310,seq:r.resourceSeq3310};r.latestState.game.resourceAuthority3310={...r.latestState.resourceAuthority3310};r.heroSeq3303=Number(r.heroSeq3303||0)+1;r.latestState.heroAuthority3303={version:ROOM_HERO_VERSION_3303,seq:r.heroSeq3303};r.latestState.game.heroAuthority3303={...r.latestState.heroAuthority3303};r.revision=(r.revision||0)+1;
-   if(!saveRoomState(rn,r.latestState)&&strongboxBaseline1061){Object.assign(r,strongboxBaseline1061);reject('The Strongbox opening could not be saved. Retry the same action.');return;}
+   if(!saveRoomState(rn,r.latestState)&&mechanicsBaseline1061){
+    Object.assign(r,mechanicsBaseline1061);
+    const action=q005Crates1061?'Supply Crate action':q010Mine1061?'Mine Collapse Charge action':'Strongbox opening';
+    reject(`The ${action} could not be saved. Retry the same action.`);return;
+   }
    const acknowledge=()=>send(ws,{type:'MECHANICS_COMMAND_ACK',room:rn,from:'SERVER',data:{id,result,turn:turnPublic3300(r)}});
    // The terminal STATE can start forced World Event advancement, which filters older replies.
    const terminalDamageVictory=!!result.q001Victory1089&&r.latestState.game.campaign.downtime===true;
@@ -2853,6 +2992,7 @@ wss.on('connection',ws=>{
    for(const peer of r.clients)send(peer,{type:'STATE',room:rn,from:'SERVER',revision:r.revision,data:r.latestState});
    broadcastTurn3300(r,rn,{reason:'mechanics-action'});broadcastResources3310(r,rn);broadcastHero3303(r,rn);if(cmd.op==='COMMAND_BONE_SERVANT'&&result.mode==='damage'||enemyDamage.length||result.enemyChanged1074)broadcastCombat3301(r,rn,{reason:'mechanics-enemy-effect',by:hero,locationQuest33627:locationQuest33627.metadata(r.latestState.game)});if(result.pending||result.patchChanged){bumpExplore3305(r);broadcastExploration3305(r,rn)}
    if(!terminalDamageVictory)acknowledge();
+   if(crateWave1061)broadcastCombat3301(r,rn,{reason:'war-camp-alarm',by:hero});
    announceEnemyActivation1074(r,rn,ws);maybeRequestRoundResolution3300(r,rn,'mechanics-action',damageConsumable1089||placeEntryLoot1061||useWhetstone1061?hero:null);return;
   }
   if(m.type==='LOBBY_READY'){ws.ready32716=!!m.data?.ready;send(ws,{type:'PARTY_DEBUG',room:rn,from:'SERVER',data:{stage:'LOBBY_READY_RECEIVED',role:ws.role,ready:ws.ready32716,isHost:ws===r.host}});broadcastLobby32716();return}
@@ -2865,7 +3005,7 @@ wss.on('connection',ws=>{
     const submitted=m.data?.authoritativeGame;
     const openingGame=gameFromRoom3300(r),q002=openingGame?.campaign?.q002;
     const strongboxProtected=openingGame?.campaign?.currentQuest==='Q002'||q002?.strongboxKeyClaimed||q002?.strongboxOpened;
-    if(submitted&&r.adventureStarted&&(strongboxProtected||r.exploreScoutReceipts1061?.length||Object.values(r.explorePending3305||{}).some(p=>scoutKit1061.owned(p)||p?.[goblinSignal1061.pendingKey]||p?.[goblinSignal1061.tokenKey])||openingGame?.[goblinSignal1061.rosterKey]||openingGame?.campaign?.[goblinSignal1061.discoveryKey])){
+    if(submitted&&r.adventureStarted&&(strongboxProtected||['Q005','Q010'].includes(openingGame?.campaign?.currentQuest)||r.exploreScoutReceipts1061?.length||Object.values(r.explorePending3305||{}).some(p=>scoutKit1061.owned(p)||p?.[goblinSignal1061.pendingKey]||p?.[goblinSignal1061.tokenKey])||openingGame?.[goblinSignal1061.rosterKey]||openingGame?.campaign?.[goblinSignal1061.discoveryKey])){
      send(ws,{type:'START_DENIED',room:rn,from:'SERVER',data:{reason:'This room’s adventure is already active.'}});return;
     }
     if(submitted&&typeof submitted==='object'&&submitted.game&&typeof submitted.game==='object'&&
@@ -2874,6 +3014,7 @@ wss.on('connection',ws=>{
       clearFreshScoutSeed1061(snap);
       goblinSignal1061.clearSeed(snap);
       q002Strongbox1061.clearSeed(snap.game);
+      clearFreshSabotage1061(snap.game,openingGame);
       preserveArcaneForgeAccess1061(snap.game,openingGame);
       masterworksDowntimeCapability1061.preserve(gameFromRoom3300(r),snap.game);
       if(masterworksDowntimeCapability1061.enabled(snap.game)){
@@ -2930,7 +3071,11 @@ wss.on('connection',ws=>{
    if(!target||(hostAction&&target===ws.role)){send(ws,{type:'KICK_DENIED',room:rn,from:'SERVER',data:{reason:'Invalid Away target.'}});return}
    // The sender supplies the already-updated authoritative game snapshot. Preserve it before closing sockets.
    if(m.data?.state?.game){
-    const incoming=scoutKit1061.owned(r.explorePending3305?.[target])?mergeCanonicalExploration3305(r,m.data.state):m.data.state;
+    const canonical=gameFromRoom3300(r),campaign=canonical?.campaign;
+    const warCampActive=campaign?.currentQuest==='Q005'&&!campaign.downtime&&campaign.questStatus?.Q005!=='Completed';
+    const incoming=warCampActive||scoutKit1061.owned(r.explorePending3305?.[target])?mergeCanonicalExploration3305(r,m.data.state):m.data.state;
+    // An Away update changes the party while the room retains the War Camp and its Enemies.
+    if(warCampActive)incoming.game.tiles=clone3301(canonical.tiles||{});
     r.latestState=mergeCanonicalDowntime33622(r,mergeCanonicalResources3310(r,incoming));
     releaseScoutKit1061(r,target);saveRoomState(rn,r.latestState);
    }
@@ -3473,6 +3618,15 @@ wss.on('connection',ws=>{
    const phaseJobErr3320=validatePhaseJobResult3320(r,m,state);if(phaseJobErr3320){send(ws,{type:'ROUND_RESOLVE_REJECTED',room:rn,from:'SERVER',data:{reason:phaseJobErr3320,turn:turnPublic3300(r),phaseJob:phaseJobPublic3320(r)}});return}
    const failedQuestReset3302=failedQuestResetResolution3302(state,t,m.data?.fromRound);
    const priorGame=gameFromRoom3300(r);
+   const mineRound1061=!failedQuestReset3302&&q010MineCharge1061.eligibleReinforcement(resolvedGame);
+   if(mineRound1061&&q010MineCharge1061.armed(priorGame)&&q010MineCharge1061.eligibleReinforcement(priorGame)&&
+      !q010MineCharge1061.phaseReceiptMatches(priorGame,resolvedGame)){
+    send(ws,{type:'ROUND_RESOLVE_REJECTED',room:rn,from:'SERVER',data:{reason:'Reload the latest rules to resolve the armed Mine Collapse Charge on this Gate reinforcement.',turn:turnPublic3300(r)}});return;
+   }
+   if(priorGame.campaign?.currentQuest==='Q005'&&priorGame.campaign.questStatus?.Q005!=='Completed'&&
+      resolvedGame.campaign?.questStatus?.Q005==='Completed'){
+    send(ws,{type:'ROUND_RESOLVE_REJECTED',room:rn,from:'SERVER',data:{reason:'The room settles Q005 after the War Chief defeat. Reload the latest rules and retry this round.',turn:turnPublic3300(r)}});return;
+   }
    const strongboxBefore1061=q002Strongbox1061.capture(priorGame);
    const drownedTideOutcomeError=questTransition33626.validateDrownedTideOutcome(priorGame,resolvedGame,{phaseResult:true});
    if(drownedTideOutcomeError){send(ws,{type:'ROUND_RESOLVE_REJECTED',room:rn,from:'SERVER',data:{reason:drownedTideOutcomeError,turn:turnPublic3300(r)}});return}
@@ -3493,7 +3647,7 @@ wss.on('connection',ws=>{
    masterwork1066.preserve(gameFromRoom3300(r),resolvedGame,failedQuestReset3302);
    encounterGold1065.preserve(gameFromRoom3300(r),resolvedGame,failedQuestReset3302);if(!failedQuestReset3302)encounterGold1065.settle(resolvedGame);
    state.game.extraTurns33621=clone3301(r.latestState?.game?.extraTurns33621||{used:{},active:{}});state.game.extraTurns33621.active={};state.game.mechanicsProcessed33621=clone3301(r.latestState?.game?.mechanicsProcessed33621||[]);
-   const merged=preserveSnares33622(r,mergeCanonicalDowntime33622(r,state,{phaseResult:!failedQuestReset3302,freshAttempt:failedQuestReset3302}),true,failedQuestReset3302);
+   const merged=preserveSnares33622(r,mergeCanonicalDowntime33622(r,state,{phaseResult:!failedQuestReset3302,freshAttempt:failedQuestReset3302,roundEnd:mineRound1061}),true,failedQuestReset3302);
    if(phaseReward.changed&&phaseReward.receipt?.quest==='Q025'){
     (merged.game.campaign.questRewardReceipts33622??={})[phaseReward.receipt.key]=clone3301(phaseReward.receipt);
    }
@@ -3519,7 +3673,8 @@ wss.on('connection',ws=>{
    broadcastHero3303(r,rn,{reason:'round-resolved'});
    broadcastExploration3305(r,rn,{reason:'round-resolved'});
    broadcastResources3310(r,rn,{reason:'round-resolved'});broadcastPhase3311(r,rn,{reason:'round-resolved'});
-   send(ws,{type:'ROUND_RESOLVE_ACK',room:rn,from:'SERVER',revision:r.revision,data:{fromRound:oldRound,toRound:r.turnAuthority3300?.round,seq:r.turnAuthority3300?.seq}});return;
+   send(ws,{type:'ROUND_RESOLVE_ACK',room:rn,from:'SERVER',revision:r.revision,data:{fromRound:oldRound,toRound:r.turnAuthority3300?.round,seq:r.turnAuthority3300?.seq}});
+   settleQ005Victory1061(r,rn,ws.role);return;
   }
   if(m.type==='GAME_PATCH_3322'&&m.data?.state){
    const result=commitCompatibilityPatch3322(r,rn,ws,Number(m.data?.baseRevision),m.data.state);

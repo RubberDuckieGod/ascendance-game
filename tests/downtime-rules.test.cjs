@@ -234,7 +234,7 @@ test('Tracked defeat and revealed-location unlocks create special and party Ques
  unchangedAfterError(special,()=>rules.craft(special,'Rowan','CR181'));
  special.campaign.defeatedEnemyNames=['Ancient Cave Bear'];assert.equal(rules.craft(special,'Rowan','CR181',{now:'2026-10-24T00:00:00.000Z'}).error,undefined);
  assert.deepEqual(special.craftedSpecials,[{recipeId:'CR181',resultId:'Upgrade',name:rules.recipe('CR181').result,owner:'Rowan',at:'2026-10-24T00:00:00.000Z'}]);
- const quest=crafter('CR168');quest.campaign.professionMastery3280={Alchemy:4};quest.tiles={'1,0':{name:'Goblin War Camp'}};
+ const quest=crafter('CR168');quest.campaign.professionMastery3280={Alchemy:4};quest.tiles={'1,0':{id:'L019',name:'Goblin War Camp',revealed:true}};
  assert.equal(rules.craft(quest,'Rowan','CR168').error,undefined);assert.deepEqual(quest.partyQuestItems,['CRAFT:CR168:Sabotage Charges']);
 });
 

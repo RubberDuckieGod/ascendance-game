@@ -5,6 +5,47 @@ async function port(){return new Promise((resolve,reject)=>{const s=net.createSe
 async function start(dir,p){const proc=spawn(process.execPath,['server.js'],{cwd:path.resolve(__dirname,'..'),env:{...process.env,PORT:String(p),ASCENDANCE_DATA_DIR:dir},stdio:['ignore','pipe','pipe']});let out='';for(const s of [proc.stdout,proc.stderr])s.on('data',d=>{out=(out+d).slice(-6000)});for(let n=0;n<150;n++){if(proc.exitCode!==null)throw Error(out);try{if((await fetch(`http://127.0.0.1:${p}/health`)).ok)return proc}catch(_){}await new Promise(r=>setTimeout(r,40))}proc.kill();throw Error(out||'Isolated server did not start')}
 async function stop(proc){if(proc&&proc.exitCode===null){const done=once(proc,'exit');proc.kill('SIGTERM');await done}}
 async function client(p,room,hero){const ws=new WebSocket(`ws://127.0.0.1:${p}/ws`),messages=[];ws.on('message',raw=>messages.push(JSON.parse(String(raw))));await once(ws,'open');return {ws,messages,send(type,data){const at=messages.length;ws.send(JSON.stringify({type,room,from:hero,data}));return at},async wait(at,predicate){for(let n=0;n<250;n++){const found=messages.slice(at).find(predicate);if(found)return found;await new Promise(r=>setTimeout(r,10))}throw Error('Missing reply; got '+messages.slice(at).map(m=>m.type).join(','))},async rpc(type,op,extra={}){const id=extra.id||`${type}-${op}-${Date.now()}-${Math.random()}`,at=this.send(type,{id,op,hero,round:1,...extra});return this.wait(at,m=>m.data?.id===id&&/_(ACK|REJECTED)$/.test(m.type))},async canonical(){const at=this.send('REQUEST_STATE',{});return this.wait(at,m=>m.type==='ROOM_STATE')},close(){ws.close()}}}
+for(const op of ['SET_AWAY','LEAVE_PARTY'])test(`actual room: stale ${op} cannot remove the Q005 War Chief`,{timeout:20000},async()=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-q005-away-')),p=await port(),room='Q005-CANONICAL-AWAY';
+ let server,host,guest;
+ try{
+  const initial=game(false);
+  Object.assign(initial.campaign,{currentQuest:'Q005',activeEvent:'WE002',questStatus:{Q005:'Available'},
+   genericQuest:{id:'Q005',resolved:false,flags:{camp:true},revealed:{L019:true},counters:{crates:2}}});
+  initial.tiles['1,0']={id:'L019',name:'Goblin War Camp',edges:{W:true},visited:true,revealResolved:true,enemies:[]};
+  initial.partyQuestItems=['CRAFT:CR168:Sabotage Charges'];
+  fs.writeFileSync(path.join(dir,room+'.json'),JSON.stringify({state:{game:initial,adventureStarted32723:true}}));
+  server=await start(dir,p);
+  host=await client(p,room,'Rowan');await host.wait(host.send('JOIN',{}),packet=>packet.type==='ROOM_STATE');
+  guest=await client(p,room,'Aldric');await guest.wait(guest.send('JOIN',{}),packet=>packet.type==='ROOM_STATE');
+  assert.equal((await host.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+  const stale=structuredClone((await host.canonical()).data);
+  stale.game.partyHeroes=['Rowan'];
+  const charge=await host.rpc('MECHANICS_COMMAND','Q005_SUPPLY_CRATE_1061',{tileKey:'1,0',useCharge:true});
+  assert.equal(charge.type,'MECHANICS_COMMAND_ACK',charge.data.reason);
+  const placed=(await host.canonical()).data.game;
+  const chief=placed.tiles['1,0'].enemies.find(enemy=>enemy.workbookId==='E010');
+  assert.ok(chief?.roomEnemyId3301);
+  assert.equal(placed.campaign.genericQuest.counters.crates,0);
+  assert.equal(placed.campaign.questStatus.Q005,'Available');
+  const notice=host.messages.length;
+  if(op==='SET_AWAY'){
+   Object.assign(stale.game.tiles['1,0'],{revealed:false,faceDown:true});
+   host.send(op,{hero:'Aldric',state:stale});
+  }
+  else{delete stale.game.tiles['1,0'];guest.send(op,{state:stale});}
+  await host.wait(notice,packet=>packet.type==='SET_AWAY_NOTICE');
+  const after=(await host.canonical()).data.game;
+  assert.equal(after.campaign.questStatus.Q005,'Available');
+  assert.equal(after.campaign.genericQuest.counters.crates,0);
+  assert.deepEqual(after.partyHeroes,['Rowan']);
+  assert.deepEqual(after.partyQuestItems,[]);
+  assert.equal(after.gold,placed.gold);
+  assert.notEqual(after.tiles['1,0']?.revealed,false);
+  assert.notEqual(after.tiles['1,0']?.faceDown,true);
+  assert.deepEqual(after.tiles['1,0']?.enemies?.find(enemy=>enemy.workbookId==='E010'),chief);
+ }finally{host?.close();guest?.close();await stop(server);fs.rmSync(dir,{recursive:true,force:true})}
+});
 test('actual room: a Q002 Captain defeat earns one Strongbox key and only the paid Caravan action spends it',{timeout:25000},async()=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-caravan-strongbox-'));
  const room='Q002-CAPTAIN-STRONGBOX',p=await port(),clients=[];
