@@ -188,5 +188,5 @@
   return row;
  }
 
- return {field, isMarked, validCopy, collect, validateTransition, snapshot, apply, equippedAt, activeMountReceipt, eternalSteelArmor, storeEquipped, removeEquipped, clearHero};
+ return {field, isMarked, isProtected:protectedItem, validCopy, collect, validateTransition, snapshot, apply, equippedAt, activeMountReceipt, eternalSteelArmor, storeEquipped, removeEquipped, clearHero};
 });
