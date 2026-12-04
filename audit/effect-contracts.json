@@ -1472,6 +1472,52 @@
           ]
         }
       ]
+    },
+    {
+      "id": "LT032",
+      "sheet": "Loot Deck",
+      "rules": "Raw metal used for fittings, traps, tools, and low-tier weapon components.",
+      "clauses": [
+        {
+          "text": "Copper Ore is a crafting input. Repeating Crossbow uses two copies at a Master Forge. Scout’s Compass uses one at a Workbench. Caltrops and Lockpick Set each use one at a Forge. The exact remaining ingredients, Gold, and results follow each recipe. Ordinary Downtime crafting spends no Hero Actions.",
+          "browser": [
+            "copper-ore-crafting-1061.spec.cjs :: LT032 Repeating Crossbow consumes exact Copper Ore at the High Forge for 85 Gold",
+            "copper-ore-crafting-1061.spec.cjs :: LT032 Scout’s Compass requires an available Workbench",
+            "iron-ore-crafting-1061.spec.cjs :: LT031 Iron Ore is consumed by the printed Iron Shortsword and Caltrops recipes in solo Downtime",
+            "copper-ore-crafting-1061.spec.cjs :: LT032 room Lockpick Set crafting commits printed costs once across rejoin"
+          ],
+          "native": [
+            "LT032 exact published recipe ingredients, tools, tiers and results match the crafting catalog",
+            "LT032 Master Forge and Workbench depend on the Hero’s actual accessible Location",
+            "LT032 proven Downtime recipes discard exact ingredients and grant one result without combat Actions"
+          ]
+        },
+        {
+          "text": "Goblin Signal Replica uses one Copper Ore at a Workbench. The party learns the recipe after resolving the Travel Encounter from Goblin Signal Flags, including defeating any enemies it spawns. The discovery survives saves and room rejoin.",
+          "browser": [
+            "goblin-signal-flags-1061.spec.cjs :: SD069 solo saves preserve the pending Encounter and its earned crafting unlock",
+            "goblin-signal-flags-1061.spec.cjs :: SD057 ordinary Search and the same Travel Encounter leave Goblin Signal Replica undiscovered",
+            "goblin-signal-flags-1061.spec.cjs :: SD069 restored combat awards the crafting unlock and one Loot after the last enemy falls",
+            "goblin-signal-flags-1061.spec.cjs :: SD069 room Encounter survives actor rejoin and shares one earned reward with both clients"
+          ],
+          "native": [
+            "LT032 Goblin Signal Replica requires the campaign discovery and crafts one Quest Item",
+            "actual room: Goblin Signal Flags teach CR166 and give one Loot after the spawned enemies are defeated"
+          ]
+        },
+        {
+          "text": "Merchant Strongbox Repair uses one Copper Ore at a working Workbench during Downtime after successful Q002. The party must have earned the key and left the box unopened. The craft returns the key and awards one eligible Merchant or Caravan Loot card. The same box cannot be claimed twice.",
+          "browser": [
+            "merchant-strongbox-repair-1061.spec.cjs :: CR173 loads a legacy Q002 victory and repairs the unopened strongbox exactly once",
+            "merchant-strongbox-repair-1061.spec.cjs :: CR173 checks the actual Workbench before spending the earned key or materials",
+            "merchant-strongbox-repair-1061.spec.cjs :: CR173 shares one room repair and leaves no second claim after rejoin",
+            "merchant-strongbox-repair-1061.spec.cjs :: Winning Q002 with the strongbox unopened carries the earned key into Downtime"
+          ],
+          "native": [
+            "LT032 Merchant Strongbox Repair spends the earned party key and grants one matching Loot"
+          ]
+        }
+      ]
     }
   ]
 }
