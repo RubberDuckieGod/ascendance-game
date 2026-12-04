@@ -57,7 +57,8 @@
  }
  function gatherPool(g,profession){
   const rank=Object.keys(TIER_AT),max=rank.indexOf(tier(g,profession));
-  return (GATHER_MATERIALS[profession]||[]).filter(([tierRank])=>tierRank<=max).map(([,id])=>id);
+  // Gold Ingot is one physical Loot copy. Legacy Gather creates materials from the recipe pool.
+  return (GATHER_MATERIALS[profession]||[]).filter(([tierRank,id])=>tierRank<=max&&id!=='LT098').map(([,id])=>id);
  }
  function validate(g,hero,type,profession=''){
   if(!g?.campaign||g.campaign.downtime!==true)return 'Downtime Activities are only available between Quest attempts.';
@@ -193,9 +194,9 @@
   if(!mechanics?.craftPlan)return {error:'Crafting material rules are unavailable.'};
   const inventory=g.inventory?.[hero]||[],hasCrystal=inventory.some(item=>item.id==='LT159'&&item.qty>0)||(g.partyQuestItems||[]).includes('LT159');
   const required=repairingStrongbox?{...row,materials:row.materials.filter(material=>material.id!=='LT119')}:row;
-  const plan=mechanics.craftPlan(required,inventory,id=>LOOT_META[id],!repairingStrongbox&&hasCrystal);
+  const plan=mechanics.craftPlan(required,inventory,material=>isMonumentBanner(id,material)?null:LOOT_META[material],!repairingStrongbox&&hasCrystal);
   for(const material of plan.materials){
-   const count=ingredientQuantity(g,hero,material.id);
+   const count=ingredientQuantity(g,hero,material.id,id);
    if(count<material.qty)return {error:`Missing ${material.name}: ${count}/${material.qty}.`};
   }
   const forgeDiscount=site?.id==='L089'&&row.profession==='Blacksmithing'&&!g.campaign.facilityChanges?.L089?.disabled?.includes('Master Forge')?5:0;
@@ -223,7 +224,12 @@
   const equipment=equipmentRules();
   return row.kind==='equipment'&&equipment?.isProtected&&!equipment.isMarked(row)&&!equipment.isProtected(row)&&!row.equipped&&!row.artifact&&!row.craftExclusive?quantity:0;
  }
- function ingredientQuantity(g,hero,id){
+ const isMonumentBanner=(recipeId,id)=>recipeId==='CR199'&&id==='LT134';
+ function partyIngredientIndex(g,recipeId,id){
+  return isMonumentBanner(recipeId,id)&&Array.isArray(g?.partyQuestItems)?g.partyQuestItems.indexOf(id):-1;
+ }
+ function ingredientQuantity(g,hero,id,recipeId){
+  if(partyIngredientIndex(g,recipeId,id)!==-1)return 1;
   if(isEquipmentMaterial(id)&&g?.partyQuestItems?.includes(id))return 0;
   return (g?.inventory?.[hero]||[]).reduce((sum,item)=>sum+materialQuantity(item,id),0);
  }
@@ -263,6 +269,8 @@
   const row=recipe(id),trial=clone(g),rows=trial.inventory?.[hero]||[];
   if(trial.lootDiscard!=null&&!Array.isArray(trial.lootDiscard))return {error:'The Loot discard is unavailable.'};
   for(const material of plan.materials){
+   const partyIndex=partyIngredientIndex(trial,id,material.id);
+   if(partyIndex!==-1){trial.partyQuestItems.splice(partyIndex,1);continue}
    if(!consumeMaterial(rows,material.id,material.qty))return {error:'Crafting materials changed.'};
    if(isEquipmentMaterial(material.id))continue;
    const discard=trial.lootDiscard??=[];

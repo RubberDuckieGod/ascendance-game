@@ -12,6 +12,7 @@
   CR148: ['Transfers the single available Silver Ingot from the Loot Deck.'],
   CR149: ['Transfers the single available Gold Ingot from the Loot Deck.'],
   CR173: ['Draws one eligible Merchant or Caravan Loot card.'],
+  CR199: ['Ancient Banner can be spent from Party Quest Items.'],
  };
 
  function itemKey(value) {

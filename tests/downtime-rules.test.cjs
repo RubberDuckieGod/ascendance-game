@@ -50,8 +50,19 @@ test('Gather eligibility and weighting match final authored recipe order at ever
   const expected=recipes.filter(recipe=>{
    const core=Object.entries(disciplines).find(([,values])=>values.includes(recipe.profession))?.[0]||'Artificing';
    return core===profession&&tiers.indexOf(recipe.tier)<=tiers.indexOf(tier);
-  }).flatMap(recipe=>recipe.materials.map(material=>material.id));
+  }).flatMap(recipe=>recipe.materials.map(material=>material.id)).filter(id=>id!=='LT098');
   assert.equal(rules.tier(g,profession),tier);assert.deepEqual(rules.gatherPool(g,profession),expected);
+ }
+});
+
+test('legacy Gather cannot create Gold Ingot or move its one stocked copy',()=>{
+ for(const profession of ['Enchanting','Artificing']){
+  const g=game();g.campaign.professionMastery3280={[profession]:10};g.lootDeck=['LT098'];
+  const pool=rules.gatherPool(g,profession);
+  assert.ok(pool.length);assert.equal(pool.includes('LT098'),false);
+  const result=rules.act(g,'Rowan','Gather',profession,{random:()=>0.999});
+  assert.equal(result.materialIds.length,2);assert.equal(result.materialIds.includes('LT098'),false);
+  assert.deepEqual(g.lootDeck,['LT098']);assert.equal(g.inventory.Rowan.some(row=>row.id==='LT098'),false);
  }
 });
 
@@ -236,6 +247,33 @@ test('Tracked defeat and revealed-location unlocks create special and party Ques
  assert.deepEqual(special.craftedSpecials,[{recipeId:'CR181',resultId:'Upgrade',name:rules.recipe('CR181').result,owner:'Rowan',at:'2026-10-24T00:00:00.000Z'}]);
  const quest=crafter('CR168');quest.campaign.professionMastery3280={Alchemy:4};quest.tiles={'1,0':{id:'L019',name:'Goblin War Camp',revealed:true}};
  assert.equal(rules.craft(quest,'Rowan','CR168').error,undefined);assert.deepEqual(quest.partyQuestItems,['CRAFT:CR168:Sabotage Charges']);
+});
+
+test('CR199 consumes the party Ancient Banner while supporting older carried copies',()=>{
+ const g=crafter('CR199');
+ g.campaign.professionMastery3280={Artificing:10};g.campaign.questStatus={Q012:'Completed'};
+ g.tiles={'0,0':{id:'L000',name:'Stonebrook'}};
+ const legacy=structuredClone(g);
+ g.inventory.Rowan=g.inventory.Rowan.filter(({id})=>id!=='LT134');
+ g.inventory.Rowan.push({key:'loot:LT159',kind:'loot',id:'LT159',qty:1});
+ assert.match(rules.craftState(g,'Rowan','CR199').error,/Missing Ancient Banner: 0\/1/);
+ g.partyQuestItems=['LT134','LT119'];
+ assert.equal(rules.ingredientQuantity(g,'Rowan','LT134','CR199'),1);
+ assert.equal(rules.ingredientQuantity(g,'Rowan','LT134'),0);
+ assert.equal(rules.ingredientQuantity(g,'Rowan','LT134','CR187'),0);
+ assert.equal(rules.ingredientQuantity(g,'Rowan','LT119','CR199'),0);
+ g.gold=199;
+ unchangedAfterError(g,()=>rules.craft(g,'Rowan','CR199'));
+ g.gold=200;g.actions=3;
+ const result=rules.craft(g,'Rowan','CR199',{now:'2026-12-04T00:00:00.000Z'});
+ assert.equal(result.goldSpent,200);assert.equal(result.materialSubstitution,null);
+ assert.equal(g.gold,0);assert.equal(g.actions,3);
+ assert.deepEqual(g.partyQuestItems,['LT119']);
+ assert.deepEqual(g.inventory.Rowan,[{key:'loot:LT159',kind:'loot',id:'LT159',qty:1}]);
+ assert.deepEqual(g.lootDiscard,['LT098','LT100','LT100']);
+ assert.deepEqual(g.craftedSpecials,[{recipeId:'CR199',resultId:'Campaign',name:'Stonebrook Hero Monument',owner:'Rowan',at:'2026-12-04T00:00:00.000Z'}]);
+ assert.equal(rules.craft(legacy,'Rowan','CR199').resultName,'Stonebrook Hero Monument');
+ assert.deepEqual(legacy.inventory.Rowan,[]);
 });
 
 test('Untracked authored campaign unlocks remain locked even with all materials and a matching facility',()=>{

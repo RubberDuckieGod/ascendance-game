@@ -2191,7 +2191,7 @@ function renderCrafting(professions,professionOf=recipe=>recipe.profession){
   const resultKey=window.ascCraftingTreeRules1061?.resultKey(r)||r.resultId;
   const discipline=professions?`<b>${profession}</b> · ${r.profession} discipline`:r.profession;
   const availability=eligibility.ok?'<span class="craftOk">Ready to craft</span>':`<span class="craftNo">${eligibility.reasons.join(' · ')}</span>`;
-  const timing=['CR101','CR148','CR149','CR168','CR169','CR173','CR201'].includes(r.id)||r.tool==='Arcane Forge'?'Downtime':`${r.actions} Action${r.actions===1?'':'s'}`;
+  const timing=['CR101','CR148','CR149','CR168','CR169','CR173','CR199','CR201'].includes(r.id)||r.tool==='Arcane Forge'?'Downtime':`${r.actions} Action${r.actions===1?'':'s'}`;
   const tool=r.tool==='Arcane Forge'&&!arcaneForge&&rules?.arcaneForgeUnlocked?.(g)===false?'Arcane Forge (complete Q025 to unlock at High Forge)':r.tool;
   card.innerHTML=`<b class="craftingRecipeName1061"></b><div class="craftMeta">${discipline} · ${type} · Tier ${r.tier} · ${timing} · ${r.gold} Gold · Tool: ${tool}</div><div class="craftReq craftingIngredients1061">Materials: </div><div class="craftReq craftingResult1061">Result: <b></b></div><div class="craftReq">${availability}</div>`;
   card.querySelector('.craftingRecipeName1061').append(`${r.id} — `,craftingTreeItemName1061(resultKey,r.name,r.id));
@@ -2205,6 +2205,7 @@ function renderCrafting(professions,professionOf=recipe=>recipe.profession){
     const owned=rules?.ingredientQuantity?.(g,hero,m.id);
     materials.append(` (unequipped, without enhancements${Number.isInteger(owned)?` · ${owned} eligible in Inventory`:''})`);
    }
+   if(r.id==='CR199'&&m.id==='LT134')materials.append(' (Party Quest Item)');
   });
   const result=card.querySelector('.craftingResult1061 b');
   result.append(craftingTreeItemName1061(resultKey,r.result,r.id));
