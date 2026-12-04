@@ -347,3 +347,22 @@ for (const [run, delta] of [[runStatus,statusDelta],[runKeywords,keywordDelta]])
   assert.throws(() => run(corrupted));
 }
 console.log('Source-only: 103 Status and 76 Keyword rows reconstructed; 6 additional rejection checks passed. Bible precedence and effect certification remain separate.');
+
+
+ // Independently extracted from the exact v10.65 OOXML workbook, SHA-256
+ // fc78a805405d96240570093ddd0285df7962c9dfcd21fafef7f0ee675848e843.
+ // Source-only checks; neither a runtime claim nor an audit gate migration.
+const recipeCols = ['Recipe ID','Recipe Name','Profession','Tier','Required Materials','Required Tool','Craft Time','Gold Cost','Result ID','Result','Unlock Requirement','Flavor Text','Status'];
+const searchCols = ['Card ID','Name','Category','Terrain','Rarity','Trigger','Effect','Follow-up','Flavor Text','Copies','Status'];
+const searchDelta = [[79,["SD080","Lost Merchant","NPC","Road; Forest; Settlement","Uncommon","Explore","You may immediately buy 1 currently stocked Common non-Quest Loot or Common Equipment card for 10 Gold less than its normal modified price, minimum 0 Gold. Normal merchant access, stock, copy and stack restrictions apply. If no legal purchase is available, this offer expires.","Trade","The merchant insists this was supposed to be the safe road.","1","Playtest"]]];
+assert.equal(old.sheets['Search Deck'][79]['Card ID'], 'SD080');
+assert.equal(old.sheets['Search Deck'][79].Effect, 'You may buy one Common Item or Equipment for 10 Gold less than its normal cost, minimum 0.');
+const runSearch = d => verifyAdditional('Search Deck',searchCols,100,100,d,'a3896b1a74290b4fe61ea8a20409fea54ec6d4507d0f57a68853a1821cc537c4',1);
+verifyAdditional('Crafting Recipes',recipeCols,200,200,[],'0c2278576ccdc9e9c9c3e20ef6aaa61f5474297db74fe616b895280d632934ea',1);
+runSearch(searchDelta);
+assert.throws(() => runSearch([]));
+assert.throws(() => runSearch([...searchDelta,searchDelta[0]]));
+const badSearch = structuredClone(searchDelta);
+badSearch[0][1][6] = 'Free purchase of any Equipment.';
+assert.throws(() => runSearch(badSearch));
+console.log('Source-only: 200 ordinary crafting recipes unchanged, 100 Search rows reconstructed, SD080 updated, three additional rejection checks passed. No runtime or evidence changes.');
