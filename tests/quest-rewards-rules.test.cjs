@@ -40,6 +40,57 @@ test('Downed Heroes do not gain XP and the first surviving Hero receives party E
  assert.deepEqual(result.receipt.heroInstances1061,{Lyra:1});
 });
 
+test('Q012 trophies use finite ordinary stock and fall back to an eligible survivor',()=>{
+ const g=game('Q012');
+ g.campaign.activeEvent='WE004';g.hp=0;
+ g.craftedSpecials={};
+ g.lootDeck=['LT031',{id:'LT094',qty:'1'},'LT160','LT034'];
+ g.tiles['0,0']={id:'L021',enemies:[]};
+ g.q012BannerAuthority1061={remaining:0,tileKey:'0,0'};
+ g.q012GoblinKingDefeat1061={uid:'king',tileKey:'0,0',round:2};
+ const proposed=completed(g),result=rewards.awardTransition(g,proposed,{actor:'Aldric'});
+ assert.equal(result.changed,true);
+ const items={LT094:{status:'awarded',hero:'Lyra'},LT160:{status:'awarded',hero:'Lyra'}};
+ assert.deepEqual(result.receipt.q012Trophies1061.items,items);
+ assert.deepEqual(g.lootDeck,['LT031','LT034']);
+ assert.deepEqual(g.inventory.Lyra,[{key:'loot:LT094',kind:'loot',id:'LT094',qty:1},{key:'loot:LT160',kind:'loot',id:'LT160',qty:1}]);
+ assert.deepEqual(g.partyQuestItems,['LT134']);
+ assert.equal(rewards.goblinTrophyVictory(g),null);
+ rewards.preserve(g,proposed);
+ proposed.campaign.q012Trophies1061=g.campaign.q012Trophies1061;
+ assert.deepEqual(rewards.goblinTrophyVictory(proposed).items,items);
+ proposed.campaign.instanceId32537='OTHER';
+ assert.equal(rewards.goblinTrophyVictory(proposed),null);
+});
+
+test('Q012 historical trophy migration requires exact trusted victory, keeps prior ownership and does not replace spent copies',()=>{
+ const g=completed(game('Q012'));
+ g.campaign.activeEvent='WE004';
+ g.lootDeck=['LT094','LT160'];
+ assert.equal(rewards.historicalGoblinTrophies(g),null);
+ g.campaign.ancientBanner1061={quest:'Q012',event:'WE004',instance:'CAMPAIGN-A',day:1,source:'prior-receipt'};
+ g.inventory.Lyra.push({key:'loot:LT094',kind:'loot',id:'LT094',qty:1});
+ g.craftedSpecials=[{recipeId:'CR190'}];
+ const proof=rewards.historicalGoblinTrophies(g);
+ assert.deepEqual(proof.items,{LT094:{status:'held',hero:'Lyra'},LT160:{status:'spent'}});
+ assert.equal(proof.source,'prior-victory');
+ assert.equal(rewards.historicalGoblinTrophies(g),null);
+ assert.equal(rewards.settleGoblinTrophies(g,'Q012-victory',1),null);
+ assert.deepEqual(g.inventory.Aldric,[]);
+ assert.deepEqual(g.lootDeck,['LT094','LT160']);
+ assert.deepEqual(rewards.goblinTrophyVictory(g),proof);
+});
+
+test('Q012 trophy proof survives missing or protected stock without minting physical prizes',()=>{
+ const g=completed(game('Q012'));
+ g.lootDeck=[{id:'LT094',sealed:true},'LT094',{id:'LT160',fixed:true}];
+ const deck=structuredClone(g.lootDeck),proof=rewards.settleGoblinTrophies(g,'Q012-victory',1);
+ assert.deepEqual(proof.items,{LT094:{status:'unavailable'},LT160:{status:'unavailable'}});
+ assert.deepEqual(g.lootDeck,deck);
+ assert.deepEqual(g.inventory,{Aldric:[],Lyra:[]});
+ assert.deepEqual(rewards.goblinTrophyVictory(g),proof);
+});
+
 test('Receipt replays and save/load reconnects never duplicate payouts or canonical deck draws',()=>{
  const g=game(),proposed=completed(g);rewards.awardTransition(g,proposed);
  const before=structuredClone(g);assert.equal(rewards.awardTransition(g,proposed).duplicate,true);assert.deepEqual(g,before);

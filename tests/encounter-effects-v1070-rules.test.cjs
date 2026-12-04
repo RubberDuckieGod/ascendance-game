@@ -10,6 +10,15 @@ test('Every enemy ID E001–E125 has a canonical server definition',()=>{for(let
 function play(g,p,preferences={}){const choices={...preferences};for(let i=0;i<80;i++){const r=E.resolve(g,p,choices,env);if(!r.choice)return r;choices[r.choice.key]=r.choice.options[0].value}throw Error('too many choices')}
 for(const card of catalog)for(const severity of [1,3,5,7]){const p=pending(card,severity);if(!E.supports(p))continue;test(card.id+' S'+severity+': shared resolver conserves pending draw and rejects duplicate serial',()=>{const g=fixture(card),old=JSON.stringify(g),out=play(g,p);assert.ok(!out.error,out.error);assert.ok(out.game);assert.equal(JSON.stringify(g),old,'planning must not mutate current game');assert.equal(out.game.encDiscard.filter(c=>c.id===card.id).length,1);assert.equal(new Set(out.result.spawned.map(e=>e.roomEnemyId)).size,out.result.spawned.length);assert.ok(E.resolve(out.game,p,{},env).error,'duplicate serial rejected');})}
 const card=id=>catalog.find(c=>c.id===id);
+test('ordinary Loot leaves the named Q012 trophies in the supply',()=>{
+ const encounter=card('EN009'),g=fixture(encounter);
+ g.tiles['0,0'].traits=['Q012 Goblin King Victory'];
+ g.lootDeck=['LT094','LT160','LT001'];
+ const result=play(g,pending(encounter,3));
+ assert.equal(result.error,undefined);
+ assert.deepEqual(result.game.lootDeck,['LT094','LT160']);
+ assert.ok(result.game.inventory.Aldric.some(item=>item.id==='LT001'));
+});
 test('EN033 payment or Action loss is explicit and atomic',()=>{const c=card('EN033'),g=fixture(c),p=pending(c,3);assert.equal(E.resolve(g,p,{},env).choice.key,'watch-pay');const a=play(g,p,{'watch-pay':'pay'}),b=play(g,p,{'watch-pay':'action'});assert.equal(a.game.gold,90);assert.equal(a.game.actions,3);assert.equal(b.game.gold,100);assert.equal(b.game.actions,2);assert.ok(E.resolve(g,p,{'watch-pay':'fabricated'},env).error)});
 test('EN034 supply grant and next-activation cost are each applied once',()=>{const c=card('EN034'),g=fixture(c),a=play(g,pending(c,1));assert.equal(R.balances(a.game).supply,1);const b=play(g,pending(c,3),{'market-Aldric':'action','market-Rowan':'damage'});assert.equal(b.game.hp,8);assert.equal(b.game.heroRuntimeStates.Rowan.hp,4);assert.equal(S.heroStart(b.game,'Aldric',{token:'a',baseActions:3}).actions,2);assert.equal(S.heroStart(b.game,'Aldric',{token:'a',baseActions:3}).actions,2);assert.equal(S.heroStart(b.game,'Aldric',{token:'b',baseActions:3}).actions,3)});
 test('EN064 two distinct targets recover exact Health, strongest band removes Poison only if selected',()=>{const c=card('EN064'),g=fixture(c),a=play(g,pending(c,3));assert.equal(a.game.hp,10);assert.equal(a.game.heroRuntimeStates.Rowan.hp,7);const b=play(g,pending(c,7),{'spring-poison-Rowan':'yes'});assert.equal(b.game.hp,11);assert.equal(b.game.heroRuntimeStates.Rowan.hp,8);assert.ok(!S.has(b.game.heroRuntimeStates.Rowan,'Poisoned'))});

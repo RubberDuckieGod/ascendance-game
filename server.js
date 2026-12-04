@@ -224,6 +224,10 @@ function parseSavedRoom3364(f){
   questRewards33622.historicalGoblinBanner(saved.state.game);
   campaign.ancientBannerLegacyChecked1061=true;
  }
+ if(campaign&&!Object.hasOwn(campaign,'q012TrophiesLegacyChecked1061')){
+  questRewards33622.historicalGoblinTrophies(saved.state.game);
+  campaign.q012TrophiesLegacyChecked1061=true;
+ }
  q012Banner1061.init(saved.state.game,{saved:true});
  return {raw,saved,state:saved.state};
 }
@@ -1410,6 +1414,7 @@ function applyResources3310(g,res,actor){
  if(actor)locationQuest33627.constrainKeyResources(g,res);
  if(actor)q002Strongbox1061.constrainResources(g,res);
  if(actor)q012Banner1061.constrain(g,res);
+ if(actor)q012Banner1061.constrainTrophyResources(g,res,{allowCarriedChanges:true});
  if(actor)preserveSabotageCharges1061(g,res);
  if(actor&&res.abilityCooldowns33621)mechanics33621.applyCooldowns(g,res.abilityCooldowns33621,actor);
  if(actor&&res.cards?.Aldric)recordEnemyCardRecovery1074(g,heroCardZones3310(g,'Aldric'),res.cards.Aldric);
@@ -2214,7 +2219,7 @@ function settleOldSupplyCrate3305(g,hero,tile,choice){
 function drawSearchLoot3305(g,hero,tile,{cache=false}={}){
  const definitions=encounterEffects1070.LOOT;
  const tags=new Set(['any','exploration',tile?.terrain,tile?.type,tile?.name,...(tile?.traits||[])].filter(Boolean).map(tag=>String(tag).toLowerCase()));
- const matches=id=>Object.hasOwn(definitions,id)&&!definitions[id].quest&&definitions[id].tags.some(tag=>tags.has(tag.toLowerCase()));
+ const matches=id=>Object.hasOwn(definitions,id)&&!definitions[id].quest&&!definitions[id].rewardOnly&&definitions[id].tags.some(tag=>tags.has(tag.toLowerCase()));
  const deck=g.lootDeck||[];
  if(cache){
   const stock=masterworksPreparation1061.lootStock(g),eligible=[];
@@ -3803,7 +3808,9 @@ wss.on('connection',ws=>{
    const bannerGame=q012Finished?q012Banner1061.phaseEvidence(priorGame,resolvedGame):null;
    const bannerError=q012Finished&&q012Banner1061.completionError(priorGame,resolvedGame,bannerGame);
    if(bannerError){send(ws,{type:'ROUND_RESOLVE_REJECTED',room:rn,from:'SERVER',data:{reason:bannerError,turn:turnPublic3300(r)}});return;}
-   const phaseReward=questRewards33622.adoptPhaseResult(priorGame,resolvedGame,{actor:ws.role,goblinBannerEvidence:bannerGame&&questRewards33622.goblinBannerVictoryReady(bannerGame)});
+   const goblinVictory=bannerGame&&questRewards33622.goblinBannerVictoryReady(bannerGame);
+   const phaseBannerBaseline=goblinVictory?{...scoutRoomBaseline1061(r),phaseSeq3311:r.phaseSeq3311,phaseTxn3320:r.phaseTxn3320}:null;
+   const phaseReward=questRewards33622.adoptPhaseResult(priorGame,resolvedGame,{actor:ws.role,goblinBannerEvidence:goblinVictory});
    if(phaseReward.error){send(ws,{type:'ROUND_RESOLVE_REJECTED',room:rn,from:'SERVER',data:{reason:phaseReward.error,turn:turnPublic3300(r)}});return}
    if(!phaseReward.changed)questRewards33622.preserve(gameFromRoom3300(r),resolvedGame);
    masterwork1066.preserve(gameFromRoom3300(r),resolvedGame,failedQuestReset3302);
@@ -3815,6 +3822,11 @@ wss.on('connection',ws=>{
    }
    if(phaseReward.receipt?.questItems?.includes('LT134')){
     questRewards33622.gainAncientBanner(merged.game,'Q012-victory',phaseReward.receipt.day);
+   }
+   if(goblinVictory&&phaseReward.receipt?.quest==='Q012'){
+    const trophies=questRewards33622.settleGoblinTrophies(merged.game,'Q012-victory',phaseReward.receipt.day,{actor:ws.role});
+    const receipt=merged.game.campaign.questRewardReceipts33622?.[phaseReward.receipt.key];
+    if(trophies&&receipt)receipt.q012Trophies1061=trophies;
    }
    if(!failedQuestReset3302){goblinSignal1061.settle(merged.game,drawSearchLoot3305);settleFirstVisitCaches1061(r,merged.game);}
    if(!failedQuestReset3302)q002Strongbox1061.award(merged.game,strongboxBefore1061,ws.role);
@@ -3830,7 +3842,11 @@ wss.on('connection',ws=>{
    r.latestState.heroOwners32724={...(r.heroOwners32724||{})};if(r.latestState.game)r.latestState.game.heroOwners32724={...(r.heroOwners32724||{})};
    const committedPhaseJob3320=r.phaseTxn3320;r.phaseTxn3320=null;
    const oldRound=t.round,oldSeq=t.seq;r.turnAuthority3300=buildTurnAuthority3300(r,oldSeq+1);applyTurnAuthorityToGame3300(r);
-   r.revision=(r.revision||0)+1;saveRoomState(rn,r.latestState);
+   r.revision=(r.revision||0)+1;
+   if(!saveRoomState(rn,r.latestState)&&phaseBannerBaseline){
+    Object.assign(r,phaseBannerBaseline);
+    send(ws,{type:'ROUND_RESOLVE_REJECTED',room:rn,from:'SERVER',data:{reason:'Q012 victory could not be saved. Retry with the current room state.',turn:turnPublic3300(r)}});return;
+   }
    debugEvent('ROOM_ROUND_RESOLVE_COMMIT_3300',{room:rn,fromRound:oldRound,toRound:r.turnAuthority3300?.round,resolverRole:ws.role,revision:r.revision,seq:r.turnAuthority3300?.seq});
    persistLog(`ROOM AUTH ${rn} resolver=${ws.role} committed round ${oldRound} -> ${r.turnAuthority3300?.round} rev=${r.revision}`);
    for(const peer of r.clients)send(peer,{type:'STATE',room:rn,from:'SERVER',revision:r.revision,data:r.latestState});

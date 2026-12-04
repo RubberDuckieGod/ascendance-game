@@ -15,10 +15,16 @@ function install(){
  window.resolveQuestAttempt=function(outcome){
   const bannerRules=window.ascQuestRewardRules33622;
   if(!roomBound()&&outcome==='Completed'&&bannerRules?.goblinBannerVictoryReady(g)){
-   const game=g,day=g.campaign.day;
+   const game=g,day=g.campaign.day,actor=controlledHero();
    const result=resolveBefore.apply(this,arguments),last=game.campaign.lastQuestOutcome;
-   if(last?.quest==='Q012'&&last.outcome==='Completed'&&last.day===day&&bannerRules.gainAncientBanner(game,'Q012-victory',day)){
-    log('The party gains LT134 — Ancient Banner.');window.render?.();
+   if(last?.quest==='Q012'&&last.outcome==='Completed'&&last.day===day){
+    const banner=bannerRules.gainAncientBanner(game,'Q012-victory',day);
+    const trophies=bannerRules.settleGoblinTrophies(game,'Q012-victory',day,{actor});
+    if(banner)log('The party gains LT134 — Ancient Banner.');
+    for(const [id,item] of Object.entries(trophies?.items||{})){
+     if(item.status==='awarded')log(`${item.hero} gains ${lootById(id)?.name||id}.`);
+    }
+    if(banner||trophies)window.render?.();
    }
    return result;
   }
@@ -34,7 +40,10 @@ function install(){
  };
  const applyBefore=window.applySerializedGameState;
  if(typeof applyBefore==='function')window.applySerializedGameState=function(payload){
-  if(!roomBound()&&payload?.game)window.ascQuestRewardRules33622?.historicalGoblinBanner(payload.game);
+  if(!roomBound()&&payload?.game){
+   window.ascQuestRewardRules33622?.historicalGoblinBanner(payload.game);
+   window.ascQuestRewardRules33622?.historicalGoblinTrophies(payload.game);
+  }
   return applyBefore.apply(this,arguments);
  };
  window.mpScheduleState=function(){if(resolving)return false;return scheduleBefore.apply(this,arguments)};
