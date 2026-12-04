@@ -41,6 +41,119 @@ function fixture() {
  };
 }
 
+function silverIngotFixture() {
+ const game = fixture();
+ const completed = {quest: 'Q003', day: 1, outcome: 'Completed'};
+ Object.assign(game.campaign, {currentQuest: 'Q003', activeEvent: 'WE001', day: 2, questStatus: {Q003: 'Completed'},
+  history: [completed], lastQuestOutcome: completed, serviceAccess: {L000: true}, professionMastery3280: {Blacksmithing: 2}});
+ game.tiles = {'0,0': {id: 'L000', name: 'Stonebrook', revealed: true, enemies: []}};
+ game.lyra.x = 0;
+ game.inventory = {Aldric: [item('LT035', 2), item('LT034', 1)], Lyra: [item('LT035', 2), item('LT034', 1)]};
+ game.lootDeck = ['LT039', 'LT097', 'LT015'];
+ game.lootDiscard = ['LT032'];
+ for (const hero of game.partyHeroes) assert.equal(legacy.act(game, hero, 'Craft').error, undefined);
+ return game;
+}
+
+test('CR148 room Forge transfers exactly one Silver Ingot and rolls back a failed save', {timeout: 20000}, async () => {
+ const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'asc-silver-ingot-room-'));
+ const players = [];
+ let host;
+ try {
+  const port = await reservePort(), game = silverIngotFixture(), file = path.join(dir, `${room}.json`);
+  await fs.writeFile(file, JSON.stringify({state: {game, adventureStarted32723: true}}));
+  host = await startHost(dir, port);
+  const aldric = await connect(port, 'Aldric'), lyra = await connect(port, 'Lyra');
+  players.push(aldric, lyra);
+  const initial = await lyra.state();
+  const command = {id: 'craft-silver-ingot', op: 'CRAFT_RECIPE', type: 'CraftRecipe', token: legacy.token(initial.data.game), recipeId: 'CR148'};
+  assert.match((await lyra.command({...command, hero: 'Aldric'})).data.reason, /own connected Hero/);
+
+  await fs.mkdir(file + '.tmp');
+  const failed = await aldric.command(command);
+  assert.equal(failed.type, 'DOWNTIME_COMMAND_REJECTED');
+  assert.match(failed.data.reason, /could not be saved/);
+  const rolledBack = await lyra.state();
+  assert.equal(rolledBack.revision, initial.revision);
+  for (const field of ['inventory', 'gold', 'lootDeck', 'lootDiscard', 'downtimeAuthority33622']) {
+   assert.deepEqual(rolledBack.data.game[field], initial.data.game[field], field);
+  }
+  await fs.rmdir(file + '.tmp');
+
+  const accepted = await aldric.command(command);
+  assert.equal(accepted.type, 'DOWNTIME_COMMAND_ACK', accepted.data.reason);
+  assert.equal(accepted.data.result.recipeId, 'CR148');
+  assert.equal(accepted.data.result.resultName, 'Silver Ingot');
+  assert.equal(accepted.data.result.goldSpent, 12);
+  assert.deepEqual(accepted.data.result.materials.map(({id, qty}) => ({id, qty})), [{id: 'LT035', qty: 2}, {id: 'LT034', qty: 1}]);
+  assert.equal((await aldric.command(command)).data.duplicate, true);
+  const secondHero = await lyra.command({...command, id: 'craft-silver-ingot-again'});
+  assert.equal(secondHero.type, 'DOWNTIME_COMMAND_REJECTED');
+  assert.match(secondHero.data.reason, /Silver Ingot|LT097/);
+  const synced = await lyra.state();
+  assert.equal(synced.revision, accepted.revision);
+
+  for (const player of players) player.socket.terminate();
+  await stopHost(host);
+  host = await startHost(dir, port);
+  const rejoined = await connect(port, 'Aldric', aldric.token);
+  players.push(rejoined);
+  const replay = await rejoined.command(command);
+  assert.equal(replay.data.duplicate, true);
+  assert.deepEqual(replay.data.result, accepted.data.result);
+  const restored = await rejoined.state(), saved = JSON.parse(await fs.readFile(file, 'utf8')).state;
+  for (const state of [synced.data, restored.data, saved]) {
+   assert.equal(state.game.gold, initial.data.game.gold - 12);
+   assert.equal(state.game.actions, initial.data.game.actions);
+   assert.equal(state.game.lyra.actions, initial.data.game.lyra.actions);
+   assert.deepEqual(state.game.lootDeck, ['LT039', 'LT015']);
+   assert.deepEqual(state.game.lootDiscard, ['LT032', 'LT035', 'LT035', 'LT034']);
+   assert.deepEqual(state.game.inventory.Aldric, [item('LT097', 1)]);
+   assert.deepEqual(state.game.inventory.Lyra, initial.data.game.inventory.Lyra);
+   assert.equal(state.game.downtimeAuthority33622.commands[command.id].result.recipeId, 'CR148');
+  }
+ } finally {
+  for (const player of players) player.socket.terminate();
+  await stopHost(host);
+  await fs.rm(dir, {recursive: true, force: true});
+ }
+});
+
+for (const [location, modify] of [
+ ['another Hero', game => game.inventory.Lyra.push(item('LT097', 1))],
+ ['Party Stash', game => {
+  game.campaign.partyStash1061 = {campaignId: game.campaign.instanceId32537, receipts: {}, heroInstances: {}, replacements: {},
+   items: [{id: 'recovered-silver-ingot', item: item('LT097', 1), origin: {area: 'inventory', index: 0}}]};
+ }],
+ ['duplicate stock', game => game.lootDeck.push('LT097')],
+ ['Loot discard', game => game.lootDiscard.push('LT097')],
+]) test(`CR148 room Forge rejects a conflicting Silver Ingot in ${location}`, {timeout: 20000}, async () => {
+ const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'asc-silver-conflict-room-'));
+ let host, player;
+ try {
+  const port = await reservePort(), game = silverIngotFixture(), file = path.join(dir, `${room}.json`);
+  modify(game);
+  await fs.writeFile(file, JSON.stringify({state: {game, adventureStarted32723: true}}));
+  host = await startHost(dir, port);
+  player = await connect(port, 'Aldric');
+  const before = await player.state();
+  const rejected = await player.command({id: 'conflicting-silver-ingot', op: 'CRAFT_RECIPE', type: 'CraftRecipe',
+   token: legacy.token(before.data.game), recipeId: 'CR148'});
+  assert.equal(rejected.type, 'DOWNTIME_COMMAND_REJECTED');
+  assert.match(rejected.data.reason, /Silver Ingot|LT097/);
+  const after = await player.state();
+  assert.equal(after.revision, before.revision);
+  for (const field of ['inventory', 'gold', 'lootDeck', 'lootDiscard', 'downtimeAuthority33622']) {
+   assert.deepEqual(after.data.game[field], before.data.game[field], field);
+  }
+  assert.deepEqual(after.data.game.campaign.partyStash1061, before.data.game.campaign.partyStash1061);
+ } finally {
+  player?.socket.terminate();
+  await stopHost(host);
+  await fs.rm(dir, {recursive: true, force: true});
+ }
+});
+
 test('LT031 room Forge craft rolls back a failed save and accepts one retried receipt', {timeout: 20000}, async () => {
  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'asc-iron-ore-room-'));
  let host;
