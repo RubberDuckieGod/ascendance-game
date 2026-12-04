@@ -1,0 +1,254 @@
+'use strict';
+
+const {test,expect}=require('@playwright/test');
+const fs=require('node:fs');
+const net=require('node:net');
+const os=require('node:os');
+const path=require('node:path');
+const {spawn}=require('node:child_process');
+const {once}=require('node:events');
+
+async function startServer(){
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-native-spiked-'));
+ const socket=net.createServer().listen(0,'127.0.0.1');
+ await once(socket,'listening');
+ const port=socket.address().port;
+ await new Promise(resolve=>socket.close(resolve));
+ const url=`http://127.0.0.1:${port}/`;
+ const child=spawn(process.execPath,['server.js'],{cwd:path.join(__dirname,'../..'),env:{...process.env,PORT:String(port),ASCENDANCE_DATA_DIR:dir},stdio:['ignore','pipe','pipe']});
+ let log='';
+ for(const stream of [child.stdout,child.stderr])stream.on('data',data=>{log=(log+data).slice(-10000)});
+ async function close(){
+  if(child.exitCode===null&&child.signalCode===null){const ended=once(child,'exit');child.kill('SIGTERM');await ended}
+  fs.rmSync(dir,{recursive:true,force:true});
+ }
+ try{
+  await expect.poll(async()=>{if(child.exitCode!==null)throw Error(log);try{return(await fetch(url+'health')).ok}catch{return false}},{timeout:15000}).toBe(true);
+  return {url,dir,close};
+ }catch(error){await close();throw error}
+}
+
+function seedSpikedEncounter(weapon='EQ002',push=false){
+ const road=g.pool.find(tile=>tile.id==='L052');
+ if(!road)throw Error('Expected the Campaign II fixture Location.');
+ const hydra=encounterEnemy320('E030'),soldier=encounterEnemy320('E040');
+ Object.assign(hydra,{hp:4,enemyUid1074:'spiked-hydra'});
+ Object.assign(soldier,{hp:1,enemyUid1074:'spiked-soldier'});
+ g.tiles={'0,0':{...road,revealed:true,visited:true,revealResolved:true,edges:{},enemies:[hydra,soldier]},
+  '2,0':{...road,id:'L053',name:'Auditor’s isolated road',revealed:true,visited:true,revealResolved:true,edges:{},enemies:[]}};
+ g.hero={x:0,y:0};
+ if(g.lyra){g.lyra.x=2;g.lyra.y=0;g.lyraHand=[]}
+ g.hp=7;
+ g.actions=3;
+ g.conditions=['Protected','Barrier'];
+ const reactions=['H001-006','H001-010'];
+ const noDefenseCard=card=>!reactions.includes(card.id);
+ g.heroHand=g.heroHand.filter(noDefenseCard);
+ g.heroDeck=g.heroDeck.filter(noDefenseCard);
+ g.heroDiscard=g.heroDiscard.filter(noDefenseCard);
+ // Even a maximum roll deals one damage before these existing protections.
+ g.equipped.Aldric={Weapon:weapon,Armor:'EQ093',Shield:'EQ080',Offhand:null,Accessory:['EQ102']};
+ (g.heroKills3259??={}).Aldric=0;
+ if(push){
+  const next=g.pool.find(tile=>tile.id==='L053');
+  const origin=g.tiles['0,0'];
+  origin.edges=road.edges;
+  origin.enemies=[soldier];soldier.hp=2;
+  delete g.tiles['2,0'];
+  const route=next&&legal(next,{x:0,y:0})[0];
+  if(!route)throw Error('Expected a reciprocal route next to the prepared Shield Bash attacker.');
+  g.tiles[`${route.x},${route.y}`]={...next,edges:route.edges,revealed:true,visited:true,revealResolved:true,enemies:[]};
+  if(g.lyra)g.tiles['2,0']={...road,id:'AUDIT-SAFE',name:'Auditor’s isolated road',revealed:true,visited:true,revealResolved:true,edges:{},enemies:[]};
+ }
+}
+
+async function open(page,url,onDialog=dialog=>dialog.dismiss()){
+ page.on('dialog',onDialog);
+ await page.goto(url,{waitUntil:'domcontentloaded'});
+ await page.waitForFunction(()=>window.ascPhaseSync33625?.ready()&&window.ascEnemyRuntime1074?.ready()&&window.ascStatus33627?.ready());
+ await page.evaluate(()=>{
+  window.shieldPackets=[];
+  const handle=mpHandleMessage;
+  mpHandleMessage=function(message){shieldPackets.push(message);return handle.apply(this,arguments)};
+ });
+}
+
+async function connect(page,code,hero){
+ await page.evaluate(({code,hero})=>{lobbySetMultiplayerControls('remote',code,hero);mpConnect()},{code,hero});
+ await page.waitForFunction(()=>mpJoinReady&&mpSocket?.readyState===WebSocket.OPEN);
+}
+
+async function canonical(page){
+ const at=await page.evaluate(()=>{const at=shieldPackets.length;mpSend('REQUEST_STATE',{});return at});
+ await page.waitForFunction(at=>shieldPackets.slice(at).some(message=>message.type==='ROOM_STATE'),at);
+ return page.evaluate(at=>shieldPackets.slice(at).find(message=>message.type==='ROOM_STATE').data.game,at);
+}
+
+async function hold(page,hero){
+ await page.evaluate(()=>ascRoomTurn33618.claim());
+ await page.waitForFunction(hero=>ascRoomTurn33618.state()?.turnHero===hero,hero);
+ await page.evaluate(()=>ascRoomTurn33618.end());
+}
+
+async function shieldArmor(page){
+ return page.evaluate(()=>{
+  const equipment=g.equipped.Aldric,shield=equipment.Shield;
+  const equipped=equipmentArmor('Aldric');
+  equipment.Shield=null;
+  try{return {shield,armor:equipped-equipmentArmor('Aldric')}}finally{equipment.Shield=shield}
+ });
+}
+
+async function startRoom(browser,server,{weapon,push=false,onDialog}={}){
+ const contexts=await Promise.all([browser.newContext(),browser.newContext()]);
+ const [wearer,peer]=await Promise.all(contexts.map(context=>context.newPage()));
+ const code='SPIKESH'+Date.now();
+ const close=()=>Promise.allSettled(contexts.map(context=>context.close()));
+ try{
+  await Promise.all([open(wearer,server.url,onDialog),open(peer,server.url)]);
+  await wearer.evaluate(({seed,weapon,push})=>{
+   window.shieldFixtureInit=init;
+   init=function(){const out=shieldFixtureInit.apply(this,arguments);(0,eval)('('+seed+')')(weapon,push);return out};
+   init('Q013',['Aldric']);mpFreshNewGame32529=true;
+  },{seed:seedSpikedEncounter.toString(),weapon,push});
+  await connect(wearer,code,'Aldric');await connect(peer,code,'Lyra');
+  for(const page of [wearer,peer])await page.evaluate(()=>mpSend('LOBBY_READY',{ready:true}));
+  await expect.poll(()=>wearer.evaluate(()=>ascendancePartyLobby32759().players.filter(player=>player.ready).length)).toBe(2);
+  await wearer.evaluate(()=>partyStart32716());
+  for(const page of [wearer,peer])await page.waitForFunction(()=>document.body.dataset.ascAdventureActive==='1'&&ascRoomTurn33618.state()?.phase==='Hero Phase');
+  await wearer.evaluate(()=>{init=shieldFixtureInit;delete window.shieldFixtureInit});
+  return {wearer,peer,code,close};
+ }catch(error){await close();throw error}
+}
+
+function snapshot(game){
+ const attacks=game.adventureLog.filter(line=>line.startsWith('ENEMY ATTACK —')&&line.includes('→ Sir Aldric'));
+ const hydra=Object.values(game.tiles).flatMap(tile=>tile.enemies||[]).find(enemy=>enemy.enemyUid1074==='spiked-hydra');
+ const soldier=Object.values(game.tiles).flatMap(tile=>tile.enemies||[]).find(enemy=>enemy.enemyUid1074==='spiked-soldier');
+ return {hp:game.hp,round:game.round,kills:game.heroKills3259.Aldric,hydra:hydra?.hp??0,soldier:soldier?.hp??0,
+  conditions:game.conditions,hydraAttacks:attacks.filter(line=>line.includes('Forest Hydra')).length,
+  soldierAttacks:attacks.filter(line=>line.includes('Gravebound Soldier')).length,
+  retaliations:game.adventureLog.filter(line=>/Spiked Shield.*Shield Bash: .* deals .* Physical Damage/i.test(line)),
+  divineResolve:game.divineResolve1061??[]};
+}
+
+async function declineDefenses(page,count=3){
+ const reaction=page.locator('#reactionOverlay');
+ const decline=reaction.locator('#declineReaction');
+ for(let attack=0;attack<count;attack++){
+  await expect(decline).toBeVisible({timeout:12000});
+  await decline.click();
+ }
+}
+
+const expected={hp:7,round:2,kills:1,hydra:6,soldier:0,conditions:[],hydraAttacks:2,soldierAttacks:1};
+
+test('Solo Spiked Shield retaliates once during a Hydra’s two-hit turn and again on the next Enemy turn',async({page},info)=>{
+ test.setTimeout(60000);
+ const server=await startServer();
+ try{
+  await open(page,server.url);
+  await page.evaluate(seed=>{
+   init('Q013',['Aldric']);(0,eval)('('+seed+')')();
+   lobbySetMultiplayerControls('local','SOLO-SPIKED','Aldric');lobbyClose();render();
+  },seedSpikedEncounter.toString());
+  expect(await shieldArmor(page)).toEqual({shield:'EQ080',armor:2});
+  await page.locator('#pass32521').click();
+  await declineDefenses(page);
+  await page.waitForFunction(()=>g.round===2&&g.phase==='Hero Phase');
+  const state=await page.evaluate(()=>serializableGameState().game);
+  const result=snapshot(state);
+  expect(result).toMatchObject({...expected,divineResolve:[]});
+  expect(result.retaliations).toHaveLength(2);
+  await info.attach('spiked-shield-solo',{contentType:'application/json',body:JSON.stringify(result)});
+ }finally{await server.close()}
+});
+
+test('Two-client Spiked Shield commits the same per-Enemy-turn retaliations and lethal Hero credit',async({browser},info)=>{
+ test.setTimeout(75000);
+ const server=await startServer();
+ let room;
+ try{
+  room=await startRoom(browser,server,{weapon:'EQ024'});
+  const {wearer,peer,code}=room;
+  const initial=await canonical(wearer);
+  expect(initial.equipped.Aldric).toMatchObject({Shield:'EQ080',Weapon:'EQ024'});
+  expect(await shieldArmor(wearer)).toEqual({shield:'EQ080',armor:2});
+  expect(snapshot(initial)).toMatchObject({hp:7,round:1,kills:0,hydra:4,soldier:1,conditions:['Protected','Barrier']});
+  await hold(wearer,'Aldric');await hold(peer,'Lyra');
+  await declineDefenses(wearer);
+  await wearer.waitForFunction(()=>shieldPackets.some(message=>message.type==='ROUND_RESOLVE_ACK'));
+  const result=snapshot(await canonical(peer));
+  const saved=snapshot(JSON.parse(fs.readFileSync(path.join(server.dir,code+'.json'),'utf8')).state.game);
+  for(const state of [result,saved]){
+   expect(state).toMatchObject({...expected,hp:9});
+   expect(state.retaliations).toHaveLength(2);
+   expect(state.divineResolve).toHaveLength(1);
+  }
+  await info.attach('spiked-shield-room',{contentType:'application/json',body:JSON.stringify(result)});
+ }finally{await room?.close();await server.close()}
+});
+
+test('Two-client Brutal Counter offers the Push to the Shield wearer and commits the chosen Location',async({browser},info)=>{
+ test.setTimeout(75000);
+ const server=await startServer();
+ const pushPrompts=[];
+ let room;
+ try{
+  const onDialog=dialog=>{
+   if(!/Brutal Counter/.test(dialog.message()))return dialog.dismiss();
+   pushPrompts.push(dialog.message());
+   return dialog.accept('2');
+  };
+  room=await startRoom(browser,server,{push:true,onDialog});
+  const {wearer,peer,code}=room;
+  const initial=await canonical(wearer);
+  const enemyId=initial.tiles['0,0'].enemies[0].roomEnemyId3301;
+  const [destination,tile]=Object.entries(initial.tiles).find(([,row])=>row.id==='L053');
+  expect(enemyId).toBeTruthy();
+  await hold(wearer,'Aldric');await hold(peer,'Lyra');
+  await declineDefenses(wearer,1);
+  await wearer.waitForFunction(()=>shieldPackets.some(message=>message.type==='ROUND_RESOLVE_ACK'));
+  const ability='EQ080.BrutalCounter';
+  const offered=await wearer.evaluate(ability=>shieldPackets.filter(message=>message.type==='ENEMY_CHOICE_OFFER1074'&&message.data.ability===ability).map(message=>message.data),ability);
+  expect(offered).toHaveLength(1);
+  expect(offered[0]).toMatchObject({hero:'Aldric',responderRole:'Aldric',options:[{id:'decline'},{id:destination,label:tile.name}]});
+  expect(pushPrompts).toHaveLength(1);
+  expect(await peer.evaluate(ability=>shieldPackets.some(message=>message.type==='ENEMY_CHOICE_OFFER1074'&&message.data.ability===ability),ability)).toBe(false);
+  const result=await canonical(peer),saved=JSON.parse(fs.readFileSync(path.join(server.dir,code+'.json'),'utf8')).state.game;
+  for(const state of [result,saved]){
+   expect(state.tiles['0,0'].enemies).toEqual([]);
+   expect(state.tiles[destination].enemies).toMatchObject([{roomEnemyId3301:enemyId,hp:1}]);
+   expect(state.hero).toMatchObject({x:0,y:0});
+   expect(state.hp).toBe(7);
+  }
+  await info.attach('room-brutal-counter-route',{contentType:'application/json',body:JSON.stringify({hero:'Aldric',enemyId,destination})});
+ }finally{await room?.close();await server.close()}
+});
+
+test('Spiked Shield Brutal Counter can push a surviving attacker along a legal connection',async({page},info)=>{
+ const server=await startServer();
+ const pushPrompts=[];
+ try{
+  await open(page,server.url,dialog=>{
+   if(!/Brutal Counter/.test(dialog.message()))return dialog.dismiss();
+   pushPrompts.push(dialog.message());
+   return dialog.accept('2');
+  });
+  await page.evaluate(seed=>{
+   init('Q013',['Aldric']);(0,eval)('('+seed+')')('EQ002',true);
+   lobbySetMultiplayerControls('local','SOLO-BRUTAL','Aldric');lobbyClose();render();
+  },seedSpikedEncounter.toString());
+  await page.locator('#pass32521').click();
+  await declineDefenses(page,1);
+  await page.waitForFunction(()=>g.round===2&&g.phase==='Hero Phase');
+  const result=await page.evaluate(()=>{
+   const target=Object.entries(g.tiles).find(([,tile])=>tile.enemies.some(enemy=>enemy.enemyUid1074==='spiked-soldier'));
+   return {id:target?.[1].id,hp:target?.[1].enemies[0].hp,hero:heroPos('Aldric'),heroHp:g.hp,kills:g.heroKills3259.Aldric};
+  });
+  expect(pushPrompts).toHaveLength(1);
+  expect(pushPrompts[0]).toMatch(/1\. Decline Push\s+2\. Push to /);
+  expect(result).toMatchObject({id:'L053',hp:1,hero:{x:0,y:0},heroHp:7,kills:0});
+  await info.attach('brutal-counter-route',{contentType:'application/json',body:JSON.stringify({prompt:pushPrompts[0],result})});
+ }finally{await server.close()}
+});

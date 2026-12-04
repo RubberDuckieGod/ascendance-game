@@ -9,10 +9,11 @@ const copy=x=>x==null?x:JSON.parse(JSON.stringify(x)),num=(x,d=0)=>Number.isFini
 const G=()=>typeof g==='undefined'?null:g,online=()=>typeof mpMode!=='undefined'&&mpMode==='remote'&&typeof mpConnected==='function'&&mpConnected();
 let installed=false,damageDepth=0,heroAttack=null,enemyAttack=null,moving=null,draining=false,rendering=false,sequence=0,attackDepth=0,immediatePending=false,immediateWorker=false,activeGrant=null;
 let q048Pending=false,q052Pending=false,q054BellPending=false,q056LensPending=false;
-let braceStrike=null,bracePrompt=null;
+let braceStrike=null,bracePrompt=null,immediateJobId=null;
 const questEnemyChoice=source=>source==='Q030'||source==='Q054';
 const choiceWaiters=new Map(),choiceAnswers=new Map(),questChoicesQueued=new Set();
 const pending=[],openActivations=new WeakSet(),hpGuards=new WeakMap(),objectiveGuards=new WeakMap(),baseArmor={},baseAttack={};
+const enemyTurns=[];
 function heroStats(h){const gg=G(),b=S.body(gg,h),row=globalThis.ascHeroStats33628?.get(h,num(gg.levels?.[h],1))||{};return {attack:baseAttack[h]?num(baseAttack[h](),row.attack):num(row.attack)+num(window.equipmentAttack?.(h)),armor:baseArmor[h]?num(baseArmor[h](),row.armor):num(row.armor)+num(window.equipmentArmor?.(h)),maxHp:window.heroMaxHp?.(h)||S.maxHp(gg,h),range:num(window.heroWeaponRange?.(h),h==='Rowan'?2:0),role:typeof HERO_RUNTIME_DATA!=='undefined'?HERO_RUNTIME_DATA[h]?.class||h:h}}
 function options(extra={}){return {heroStats,filterEffects,move:true,defer:e=>pending.push(e),log:message=>window.log?.(message),damageHero:(h,n,label,opts)=>window.damageHeroBy(h,n,label,opts),spawn:(id,k,e)=>{const en=C.byId[id]?window.encounterEnemy320?.(id):null;if(en)return en;return null},questText:typeof QUEST_RUNTIME_DATA!=='undefined'?JSON.stringify(QUEST_RUNTIME_DATA[G()?.campaign?.currentQuest]||{}):'',questEffect,...extra}}
 function context(en,extra={}){return W.context(G(),en,options(extra))}
@@ -70,8 +71,21 @@ function heroTarget(h){const p=window.heroPos(h);return {id:h,name:window.heroDi
 function choose(en,persist=false){const ctx=context(en),target=B.chooseTarget(ctx);if(persist&&target&&B.strategies[W.enemyId(en)]?.focus)(en.enemyState1074??={}).behaviorTargetId=target.id;return target?{...target,...heroTarget(target.id)}:null}
 function suppressed(h){return W.heroEffects(G(),h,'suppressDefense').length>0}
 function sourceEffects(en,hook,args=[],extra={}){return W.run(G(),en,hook,args,options(extra))}
-async function begin(en){if(!handles(en)||openActivations.has(en))return;ensure();openActivations.add(en);W.activationStart(G(),en,options());await drain();}
-async function finish(en){if(!openActivations.has(en))return;openActivations.delete(en);W.activationEnd(G(),en,options());await drain()}
+async function begin(en){
+ if(!handles(en)||openActivations.has(en))return;
+ ensure();openActivations.add(en);
+ const game=G();
+ W.activationStart(game,en,options());
+ enemyTurns.push({game,enemy:en,id:en.enemyState1074.activationToken,shieldWearers:new Set()});
+ await drain();
+}
+async function finish(en){
+ if(!openActivations.has(en))return;
+ openActivations.delete(en);
+ const index=enemyTurns.findLastIndex(turn=>turn.enemy===en);
+ try{W.activationEnd(G(),en,options());await drain()}
+ finally{if(index>=0)enemyTurns.splice(index,1)}
+}
 function entryLoot(en){
  damageDepth++;
  try{return W.entryLoot1061(G(),en,options())}finally{damageDepth--}
@@ -145,19 +159,16 @@ async function resolveAttack(en,target,meta={}){
     const reaction=await aldricDefense(en,die,dmg);
     if(reaction)dmg=Math.max(1,die+atk-Math.max(0,aldricArmor()+num(reaction.bonus)+shieldWall-enemyAttack.ignore));
     dmg=seraphineIntercession('Aldric',sanctuaryReduce('Aldric',dmg));
-    const beforeDamage=heroCurrentHp(target.id);
-    damageHero(target,dmg);
-    const afterDamage=heroCurrentHp(target.id);
-    dmg=Math.max(0,beforeDamage-afterDamage);
-    markEnemyHeroDamage(en,'Aldric',dmg);enemyAfterDamage322(en,p,target,dmg);
+    const blocked=await resolvedHeroDamage(en,p,target,dmg);
+    dmg=blocked.dealt;
     log(`${en.name}: ${die} + Attack ${atk} − Aldric Armor ${aldricArmor()}${reaction?` − ${reaction.name} (+${reaction.bonus} Armor)`:''} = ${dmg} damage.`);
-    if(reaction?.name==='Brace'&&dmg>2&&en.hp>0)await braceCounter(en,reaction,beforeDamage,afterDamage);
+    if(reaction?.name==='Brace'&&dmg>2&&en.hp>0)await braceCounter(en,reaction,blocked.before,blocked.after);
    }
    else if(target.id==='Seraphine'){
     let sArmor=Math.max(0,seraphineArmor()+shieldWall-enemyAttack.ignore);
     let sDmg=Math.max(1,die+atk-sArmor);
     if(!suppressed('Seraphine')&&g.seraphine.sanctuaryUntilRound>g.round){sDmg=Math.max(0,sDmg-1);log(`Sanctuary: Seraphine reduces Enemy Attack damage by 1.`)}
-    const beforeDamage33628=heroCurrentHp(target.id);damageHero(target,sDmg);sDmg=Math.max(0,beforeDamage33628-heroCurrentHp(target.id));markEnemyHeroDamage(en,'Seraphine',sDmg);enemyAfterDamage322(en,p,target,sDmg);
+    sDmg=(await resolvedHeroDamage(en,p,target,sDmg)).dealt;
     log(`${en.name}: ${die} + Attack ${atk} − Seraphine Armor ${sArmor} = ${sDmg} damage to Seraphine.`);
    }
    else if(target.id==='Lyra'){
@@ -170,12 +181,12 @@ async function resolveAttack(en,target,meta={}){
       let protect=await allyProtectionWindow(en,die,currentAtk,target);
       if(protect){
         let aArmor=aldricArmor()+protect.bonus,d2=Math.max(1,die+currentAtk-aArmor);
-        const hp=heroCurrentHp('Aldric');damageHero({id:'Aldric'},d2);d2=Math.max(0,hp-heroCurrentHp('Aldric'));enemyAfterDamage322(en,p,heroTarget('Aldric'),d2);
+        d2=(await resolvedHeroDamage(en,p,heroTarget('Aldric'),d2,{mark:false})).dealt;
         log(`${en.name}: redirected to Aldric by ${protect.kind}. ${die} + Attack ${currentAtk} − Aldric Armor ${aldricArmor()}${protect.bonus?` − ${protect.kind} (+${protect.bonus} Armor)`:''} = ${d2} damage.`);
         if(protect.kind==='Last Bastion'){drawHeroCards(1);log('Last Bastion: Aldric prevented damage to Lyra and draws 1 card.')}
       }else{
         lyraDmg=await lyraAfterAttackWindow(en,lyraDmg,false,lr.smoke);lyraDmg=sanctuaryReduce('Lyra',lyraDmg);lyraDmg=seraphineIntercession('Lyra',lyraDmg);
-        const beforeDamage33628=heroCurrentHp(target.id);damageHero(target,lyraDmg);lyraDmg=Math.max(0,beforeDamage33628-heroCurrentHp(target.id));markEnemyHeroDamage(en,'Lyra',lyraDmg);enemyAfterDamage322(en,p,target,lyraDmg);log(`${en.name}: ${die} + Attack ${currentAtk} − Lyra Armor ${lArmor} = ${lyraDmg} damage to Lyra.`);
+        lyraDmg=(await resolvedHeroDamage(en,p,target,lyraDmg)).dealt;log(`${en.name}: ${die} + Attack ${currentAtk} − Lyra Armor ${lArmor} = ${lyraDmg} damage to Lyra.`);
       }
     }
    }
@@ -188,7 +199,7 @@ async function resolveAttack(en,target,meta={}){
       a+=xr?.armor||0;d2=Math.max(0,Math.max(1,die+atk-a)-(xr?.reduce||0));
       d2=sanctuaryReduce(target.id,d2);d2=seraphineIntercession(target.id,d2);
       if(xr?.floorOne)d2=Math.min(d2,Math.max(0,heroCurrentHp(target.id)-1));
-      const beforeDamage33628=heroCurrentHp(target.id);damageHero(target,d2);d2=Math.max(0,beforeDamage33628-heroCurrentHp(target.id));markEnemyHeroDamage(en,target.id,d2);enemyAfterDamage322(en,p,target,d2);
+      d2=(await resolvedHeroDamage(en,p,target,d2)).dealt;
       if(xr?.healIfZero&&d2===0)healHeroBy(target.id,1,xr.name);
       if(xr?.counter&&d2===0&&en.hp>0){let q=findE(en);if(q)extraBasicAttackAgainst(target.id,q,xr.name+' counter');}
       log(`${en.name}: ${die} + Attack ${atk} − ${heroDisplayName(target.id)} Armor ${a}${xr?.reduce?` − ${xr.reduce} prevention`:''} = ${d2} damage to ${heroDisplayName(target.id)}.`);
@@ -201,6 +212,51 @@ async function resolveAttack(en,target,meta={}){
  await drain();
 }
 function afterDamage(en,p,target,damage){if(!handles(en))return;const ctx=context(en),h=ctx.heroes.find(x=>x.id===target.id);sourceEffects(en,'afterDamage',[h,damage],{attack:{...(enemyAttack?.meta||{}),preArmorDamage:num(enemyAttack?.lastDie)+num(enemyAttack?.attack),damage}});if(h?.hp<=0)for(const q of W.all(G()))sourceEffects(q.en,'heroDefeat',[h]);}
+async function resolvedHeroDamage(en,p,target,damage,{mark=true}={}){
+ const before=heroCurrentHp(target.id);
+ damageHero(target,damage);
+ const after=heroCurrentHp(target.id),dealt=Math.max(0,before-after);
+ if(mark)markEnemyHeroDamage(en,target.id,dealt);
+ enemyAfterDamage322(en,p,target,dealt);
+ if(dealt===0&&G().equipped?.[target.id]?.Shield==='EQ080')await spikedShield(en,target.id,before,after);
+ return {before,after,dealt};
+}
+async function spikedShield(en,hero,heroHpBefore,heroHpAfter){
+ const game=G(),turn=enemyTurns.at(-1);
+ if(turn?.game!==game||turn.shieldWearers.has(hero)||heroHpBefore!==heroHpAfter||heroHpAfter<=0||
+    heroCurrentHp(hero)<=0||en.hp<=0||S.actionError(S.body(game,hero),{duringTurn:false}))return;
+ const target=W.find(game,en);
+ if(!target)return;
+ turn.shieldWearers.add(hero);
+ const heroKey=W.key(S.position(game,hero)),enemyKey=target.key;
+ const evidence={turnId:turn.id,activeEnemyId:turn.enemy.roomEnemyId3301,enemyId:en.roomEnemyId3301,
+  heroHpBefore,heroHpAfter,heroKey,enemyKey,enemyHpBefore:Number(en.hp),beforeState:copy(en.enemyState1074||{}),
+  heroConditions:copy(S.body(game,hero)?.conditions||[]),enemyConditions:copy(en.conditions||[])};
+ const damage=incoming(en,1,{attackerId:hero,isAttack:false,weaponAttack:false,damageType:'Physical'});
+ evidence.enemyHpAfter=Number(en.hp);
+ log(`Spiked Shield — Shield Bash: ${heroDisplayName(hero)} deals ${damage} Physical Damage to ${en.name}.`);
+ if(en.hp<=0){
+  creditKill3259(hero,en,'Spiked Shield — Shield Bash');
+  target.t.enemies=target.t.enemies.filter(enemy=>enemy!==en);
+ }
+ const room=online(),phaseTxnId=immediateJobId||window.ascRoomPhaseWorker33625?.id?.();
+ let answer;
+ if(room&&phaseTxnId&&evidence.enemyId&&evidence.activeEnemyId){
+  const id=crypto.randomUUID(),wait=new Promise((resolve,reject)=>choiceWaiters.set(id,{resolve,reject}));
+  mpSend('ENEMY_CHOICE_REQUEST1074',{id,targetId:hero,phaseTxnId,sourceHash1074:C.source.sha256,shieldBash:evidence});
+  answer=await wait;
+ }else if(!room&&en.hp>0&&heroKey===enemyKey){
+  const choices=W.edges(game,enemyKey).filter(edge=>!edge.blocked&&!edge.fractured&&game.tiles[edge.key]?.revealed!==false&&
+   !game.tiles[edge.key]?.unrevealed&&!game.tiles[edge.key]?.faceDown).map(edge=>({id:edge.key,label:`Push to ${game.tiles[edge.key].name}`}));
+  if(choices.length)answer=promptChoice({hero,prompt:`Spiked Shield — Brutal Counter: Push ${en.name}?`,options:[{id:'decline',label:'Decline Push'},...choices]});
+ }
+ if(G()!==game)return;
+ if(answer?.reward?.used)window.ascHealingSummonsRules33627.divineResolve(game,hero,en,{encounter:answer.reward.encounter,log});
+ if(en.hp<=0){q001AfterEnemyDefeat();return}
+ if(answer?.optionId&&answer.optionId!=='decline'&&W.key(S.position(game,hero))===W.find(game,en)?.key&&forceEnemy(en,answer.optionId,hero)){
+  log(`Spiked Shield — Brutal Counter: ${en.name} is pushed to ${game.tiles[answer.optionId]?.name}.`);
+ }
+}
 function questEffect(e){const gg=G();if(e.kind&&e.key&&gg.tiles[e.key])gg.tiles[e.key]['enemy'+e.kind+'1074']=true;}
 function cardHand(h){return (h==='Aldric'?G().heroHand:h==='Lyra'?G().lyraHand:h==='Seraphine'?G().seraphineHand:S.body(G(),h)?.hand)||[]}
 async function drain(){
@@ -648,10 +704,10 @@ function installRoom(){
     try{
      if(data.sourceHash1074!==C.source.sha256)throw Error('The room Enemy rules version differs; refresh the game.');
      window.ascApplyingRoom33621=true;try{applySerializedGameState(copy(data.state))}finally{window.ascApplyingRoom33621=false}
-     immediateWorker=true;window.ascEnemyImmediateWorker1074=true;document.body.classList.add('roomResolving3300');G().enemyImmediateWorker1074=true;Math.random=random;ensure();const en=W.find(G(),data.enemyId)?.en;if(!en)throw Error('The immediate Enemy is no longer in play.');W.state(G()).pending=W.state(G()).pending.filter(e=>!(e.type==='immediateActivation'&&[W.uid(G(),en),String(en.roomEnemyId3301),String(en.enemyUid1074)].includes(String(e.targetUid))));
+     immediateWorker=true;immediateJobId=data.token;window.ascEnemyImmediateWorker1074=true;document.body.classList.add('roomResolving3300');G().enemyImmediateWorker1074=true;Math.random=random;ensure();const en=W.find(G(),data.enemyId)?.en;if(!en)throw Error('The immediate Enemy is no longer in play.');W.state(G()).pending=W.state(G()).pending.filter(e=>!(e.type==='immediateActivation'&&[W.uid(G(),en),String(en.roomEnemyId3301),String(en.enemyUid1074)].includes(String(e.targetUid))));
      await activate(en,{extra:true});await drain();delete G().enemyImmediateWorker1074;delete G().pendingEnemyEvents1074;delete G().pendingEnemyMoves1074;delete G().pendingEnemyHeroEffects1074;
      mpSend('ENEMY_ACTIVATION_RESULT1074',{token:data.token,beforeDigest:data.beforeDigest,enemyId:data.enemyId,sourceHash1074:C.source.sha256,state:serializableGameState()});
-    }catch(error){mpSend('ENEMY_ACTIVATION_ERROR1074',{token:data.token,error:String(error?.stack||error)})}finally{Math.random=oldRandom;immediateWorker=false;window.ascEnemyImmediateWorker1074=false;delete G()?.enemyImmediateWorker1074;}
+    }catch(error){mpSend('ENEMY_ACTIVATION_ERROR1074',{token:data.token,error:String(error?.stack||error)})}finally{Math.random=oldRandom;immediateWorker=false;immediateJobId=null;window.ascEnemyImmediateWorker1074=false;delete G()?.enemyImmediateWorker1074;}
    });return;
   }
   if(['ENEMY_ACTIVATION_ACK1074','ENEMY_ACTIVATION_REJECTED1074','ENEMY_ACTIVATION_ERROR1074'].includes(message.type)){immediatePending=false;document.body.classList.remove('roomResolving3300');const out=receive.apply(this,arguments);if(data.state){window.ascApplyingRoom33621=true;try{applySerializedGameState(copy(data.state))}finally{window.ascApplyingRoom33621=false}}ensure();render();return out}
