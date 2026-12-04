@@ -76,6 +76,12 @@ function announce(hero,type,profession,result={}){
   notice(`${name(hero)} chose Craft`,'Crafting is enabled for this Downtime. Profession progress still comes only from successful crafts.');
  }else if(type==='CraftRecipe'){
   const resultName=result.resultName||result.recipeId||'item';
+  if(result.strongboxLootId){
+   const loot=typeof lootById==='function'?lootById(result.strongboxLootId):null,itemName=loot?.name||result.strongboxLootId;
+   if(typeof log==='function')log(`CRAFTING: ${hero} repairs the Merchant Strongbox and gains ${itemName}.`);
+   notice('Merchant Strongbox repaired',`${name(hero)} gained ${itemName}.`);
+   return;
+  }
   if(typeof log==='function')log(`CRAFTING: ${hero} crafts ${result.recipeId} — ${resultName} during Campaign Downtime${result.goldSpent?` · Spent ${result.goldSpent} Gold`:''}${result.researchDiscount?` · Research saves ${result.researchDiscount} Gold`:''}.`);
   notice(`${name(hero)} crafted ${resultName}`,`${result.profession||'Crafting'}${result.goldSpent?` · Spent ${result.goldSpent} Gold`:''}${result.researchDiscount?` · Research saves ${result.researchDiscount} Gold`:''}`);
  }else if(type==='MasterworksInstall'){

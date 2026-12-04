@@ -1,5 +1,13 @@
 // Shared first-Reveal receipts and the authored Q003 Vault Key / sealed armory.
-(function(root,factory){const node=typeof module==='object'&&module.exports,api=factory(node?()=>require('./enemy-world-v1074.js'):()=>root.ascEnemyWorld1074);if(node)module.exports=api;else root.ascLocationQuestRules33627=api})(globalThis,enemyWorld=>{
+(function(root,factory){
+ const node=typeof module==='object'&&module.exports;
+ const api=factory(
+  ()=>node?require('./enemy-world-v1074.js'):root.ascEnemyWorld1074,
+  ()=>node?require('./encounter-effects-v1070.js').LOOT:root.ascEncounterEffects1070?.LOOT,
+  ()=>node?require('./masterworks-downtime-rules-1061.js'):root.ascMasterworksDowntime1061,
+ );
+ if(node)module.exports=api;else root.ascLocationQuestRules33627=api;
+})(globalThis,(enemyWorld,lootDefinitions,lootStockRules)=>{
 'use strict';
 const keyId='LT118',questId='Q003',locationId='L017';
 const copy=v=>v==null?v:JSON.parse(JSON.stringify(v));
@@ -463,6 +471,96 @@ function preserve(before,next,context={}){
  // Q002: exactly one general Action and one connected Wagon movement are a
  // single transaction. No Hero movement or client-authored Wagon relocation.
  function q002Active(g){const c=g?.campaign;return c?.currentQuest==='Q002'&&!c.downtime&&!c.campaignEnded&&(c.questStatus?.Q002||'Available')==='Available'&&!!c.q002&&!c.q002.resolved}
+ const strongboxKey='LT119';
+ const lootStockId=item=>typeof item==='string'?item:item?.id;
+ function earnedUnopenedStrongbox(g){
+  const q=g?.campaign?.q002;
+  return q?.strongboxKeyClaimed===true&&q.strongboxOpened===false&&q.strongboxRepaired1061!==true;
+ }
+ function restoreQ002StrongboxKey(g){
+  if(g?.campaign?.questStatus?.Q002!=='Completed'||!earnedUnopenedStrongbox(g))return false;
+  const items=g.partyQuestItems??=[];
+  if(items.includes(strongboxKey))return false;
+  items.push(strongboxKey);
+  if(Array.isArray(g.lootDeck))g.lootDeck=g.lootDeck.filter(item=>lootStockId(item)!==strongboxKey);
+  return true;
+ }
+ function finishQ002StrongboxVictory(g,evidenceGame=g){
+  const items=(g.partyQuestItems||[]).filter(id=>id!=='LT123'&&id!==strongboxKey);
+  if(earnedUnopenedStrongbox(evidenceGame)){
+   items.push(strongboxKey);
+   if(Array.isArray(g.lootDeck))g.lootDeck=g.lootDeck.filter(item=>lootStockId(item)!==strongboxKey);
+  }
+  g.partyQuestItems=items;
+ }
+ function strongboxLoot(g,tags){
+  const definitions=lootDefinitions();
+  return (g.lootDeck||[]).filter(id=>{
+   const card=definitions?.[id];
+   return card&&!card.quest&&card.tags.some(tag=>tags.has(tag.toLowerCase()));
+  });
+ }
+ function finishStrongbox(g,hero,itemId){
+  const deck=g.lootDeck??=[];
+  if(itemId){
+   const rows=(g.inventory??={})[hero]??=[];
+   const limit=lootDefinitions()[itemId].stack;
+   const row=rows.find(entry=>entry.kind==='loot'&&entry.id===itemId&&!entry.instanceId&&Number(entry.qty)<limit);
+   if(row)row.qty=Number(row.qty)+1;else rows.push({key:'loot:'+itemId,kind:'loot',id:itemId,qty:1});
+  }
+  g.partyQuestItems=g.partyQuestItems.filter(id=>id!==strongboxKey);
+  if(!deck.some(item=>lootStockId(item)===strongboxKey))deck.push(strongboxKey);
+  g.campaign.q002.strongboxOpened=true;
+ }
+ function q002StrongboxOpenError(g,hero){
+  if(!q002Active(g)||g.phase!=='Hero Phase')return 'Open the strongbox during the active Q002 Hero Phase.';
+  const at=pos(g,hero),owner=body(g,hero);
+  if(!party(g).includes(hero)||Number(owner?.hp||0)<=0)return 'Choose a living party Hero.';
+  if(!at||g.tiles?.[`${at.x},${at.y}`]?.id!=='L047')return 'Be at Merchant Caravan to open the strongbox.';
+  if(g.campaign.q002.strongboxOpened===true)return 'The Merchant Strongbox is already open.';
+  if(!earnedUnopenedStrongbox(g)||!g.partyQuestItems?.includes(strongboxKey))return 'LT119 Merchant Strongbox Key is required.';
+  if(Number(owner.actions||0)-Number(owner.attackOnlyActions||0)<1)return 'Opening the Merchant Strongbox requires 1 Action.';
+  return null;
+ }
+ function openQ002Strongbox(g,hero,{random=Math.random}={}){
+  const error=q002StrongboxOpenError(g,hero);if(error)return {error};
+  const at=pos(g,hero),tile=g.tiles[`${at.x},${at.y}`];
+  const tags=new Set(['Any','Exploration','Merchant','Caravan',tile.terrain,tile.type,tile.name,...(tile.traits||[])].filter(Boolean).map(tag=>tag.toLowerCase()));
+  const eligible=strongboxLoot(g,tags),itemId=eligible[Math.floor(random()*eligible.length)]||null;
+  if(itemId)g.lootDeck.splice(g.lootDeck.indexOf(itemId),1);
+  finishStrongbox(g,hero,itemId);
+  body(g,hero).actions--;
+  append(g,`Q002: ${hero} spends 1 Action, returns LT119 to the Loot Deck, and opens the Merchant Strongbox.`);
+  return {itemId,cost:1,strongboxOpened:true};
+ }
+ const strongboxRepairTags=new Set(['merchant','caravan']);
+ function strongboxRepairStock(g){
+  const rules=lootStockRules(),definitions=lootDefinitions();
+  if(!rules||!definitions)return [];
+  return rules.lootStock(g).flatMap(entry=>{
+   const id=lootStockId(entry),card=definitions[id];
+   if(!card||card.quest||!card.tags.some(tag=>strongboxRepairTags.has(tag.toLowerCase())))return [];
+   const count=rules.lootCopyCount(entry,id);
+   return count>0?[{id,count}]:[];
+  });
+ }
+ function repairQ002StrongboxError(g){
+  if(g?.campaign?.downtime!==true||g.campaign.questStatus?.Q002!=='Completed')return 'Complete Q002 before repairing the Merchant Strongbox during Downtime.';
+  if(g.campaign.q002?.strongboxOpened===true||g.campaign.q002?.strongboxRepaired1061===true)return 'The Merchant Strongbox is already open.';
+  if(!earnedUnopenedStrongbox(g)||!g.partyQuestItems?.includes(strongboxKey))return 'LT119 Merchant Strongbox Key is required.';
+  if(!strongboxRepairStock(g).length)return 'No eligible Merchant or Caravan Loot remains.';
+  return null;
+ }
+ function settleQ002StrongboxRepair(g,hero,{random=Math.random}={}){
+  const error=repairQ002StrongboxError(g);if(error)return {error};
+  const eligible=strongboxRepairStock(g);
+  let roll=Math.floor(random()*eligible.reduce((sum,entry)=>sum+entry.count,0));
+  const itemId=eligible.find(entry=>(roll-=entry.count)<0).id;
+  g.lootDeck=lootStockRules().takeLootCopies(g.lootDeck,itemId,1);
+  finishStrongbox(g,hero,itemId);
+  g.campaign.q002.strongboxRepaired1061=true;
+  return {itemId};
+ }
  const wagonKey=w=>Number(w.x)+','+Number(w.y);
  const wagonEdges={N:[0,-1,'S'],E:[1,0,'W'],S:[0,1,'N'],W:[-1,0,'E']};
  function raidQ002WagonAtStart(g,from,traits){
@@ -547,5 +645,5 @@ function preserve(before,next,context={}){
   }
   return null;
  }
-return {q054SaltCryptPassage,q002Active,raidQ002WagonAtStart,q002WagonEligibility,q002Victory,moveQ002Wagon,preserveQ002Wagons,validateQ002Round,q001ObjectiveEligibility,spendQ001Objective,preserveQ001Objectives,enemyPortraitId,claimQ001WorldPhase,validateQ001Round,preserveQ001WorldPhase,cardId,locationInPlay,q055RouteIds,q055RequiredConnection,q055RouteLink,q055RoutePlacementIssue,releaseQ055Chainworks,preserveQ055Route,q056BeaconVaultAvailable,releaseQ056BeaconVault,preserveQ056BeaconVault,q059RouteIds,q059RouteNeed,q059LocationAvailable,q059RequiredConnection,q059RoutePlacementIssue,releaseQ059Deepheart,releaseQ059LeviathanHeart,reconcileQ059Gates,preserveQ059Gates,q060RouteLink,q060RequiredConnection,q060RoutePlacementIssue,q060SuppressesEncounter,reservedLocationIds,repairLocationPool,placementIssue,keyId,questId,locationId,body,pos,active,raider,awardRaiderKey,captureRaiders,reconcileDefeats,armoryEligibility,openArmory,markReveal,grantRevealArmor,grantRevealInspired,metadata,constrainKeyResources,preserve};
+return {q054SaltCryptPassage,q002Active,restoreQ002StrongboxKey,finishQ002StrongboxVictory,q002StrongboxOpenError,openQ002Strongbox,repairQ002StrongboxError,settleQ002StrongboxRepair,raidQ002WagonAtStart,q002WagonEligibility,q002Victory,moveQ002Wagon,preserveQ002Wagons,validateQ002Round,q001ObjectiveEligibility,spendQ001Objective,preserveQ001Objectives,enemyPortraitId,claimQ001WorldPhase,validateQ001Round,preserveQ001WorldPhase,cardId,locationInPlay,q055RouteIds,q055RequiredConnection,q055RouteLink,q055RoutePlacementIssue,releaseQ055Chainworks,preserveQ055Route,q056BeaconVaultAvailable,releaseQ056BeaconVault,preserveQ056BeaconVault,q059RouteIds,q059RouteNeed,q059LocationAvailable,q059RequiredConnection,q059RoutePlacementIssue,releaseQ059Deepheart,releaseQ059LeviathanHeart,reconcileQ059Gates,preserveQ059Gates,q060RouteLink,q060RequiredConnection,q060RoutePlacementIssue,q060SuppressesEncounter,reservedLocationIds,repairLocationPool,placementIssue,keyId,questId,locationId,body,pos,active,raider,awardRaiderKey,captureRaiders,reconcileDefeats,armoryEligibility,openArmory,markReveal,grantRevealArmor,grantRevealInspired,metadata,constrainKeyResources,preserve};
 });

@@ -21,6 +21,7 @@
  const mechanics=typeof module==='object'&&module.exports?require('./mechanics-rules-33621.js'):root.ascMechanicsRules33621;
  const capability=()=>typeof module==='object'&&module.exports?require('./masterworks-downtime-capability-1061.js'):root.ascMasterworksDowntimeCapability1061;
  const firstVisitRules=()=>typeof module==='object'&&module.exports?require('./first-visit-rules-v1061.js'):root.ascFirstVisit1061;
+ const locationQuestRules=()=>typeof module==='object'&&module.exports?require('./location-quest-rules-33627.js'):root.ascLocationQuestRules33627;
  const clone=value=>value==null?value:JSON.parse(JSON.stringify(value));
  function token(g){
   const c=g?.campaign||{},o=c.lastQuestOutcome||{};
@@ -93,6 +94,7 @@
   const u=String(row.unlock||'None').trim(),c=g.campaign;
   if(!u||u==='None'||/^Crafting Tier (II|III|IV|V)$/i.test(u))return null;
   if(row.id==='CR166')return c.goblinSignalMethods1061===true?null:'Discover Goblin signal methods by resolving the Travel Encounter from Goblin Signal Flags.';
+  if(row.id==='CR173')return locationQuestRules().repairQ002StrongboxError(g);
   // Only tracked requirements are accepted. An additional campaign condition after
   // an ownership clause must not be bypassed by the old prefix-only regular expression.
   if(/^Own LT\d+(?: [^;]*?)?$/i.test(u)){
@@ -152,14 +154,16 @@
   const row=recipe(id);if(!row)return {error:'Choose a known crafting recipe.'};
   const profession=coreProfession(row),rank=Object.keys(TIER_AT);
   if(rank.indexOf(tier(g,profession))<rank.indexOf(row.tier))return {error:`${profession} Tier ${row.tier} required.`};
-  const needsSite=['Forge','Master Forge','Workbench'].includes(row.tool)&&capability()?.enabled(g);
+  const repairingStrongbox=id==='CR173';
+  const needsSite=repairingStrongbox||['Forge','Master Forge','Workbench'].includes(row.tool)&&capability()?.enabled(g);
   const site=needsSite?craftingToolAt(g,hero,row.tool):null;
   if(needsSite&&!site)return {error:`Requires ${row.tool}`};
   const facility=firstVisit?firstVisitFacility(g,hero,row,firstVisit.site,site):site?null:facilityError(g,row);if(facility)return {error:facility};
   const locked=unlockError(g,row);if(locked)return {error:`Unlock: ${locked}`};
   if(!mechanics?.craftPlan)return {error:'Crafting material rules are unavailable.'};
   const inventory=g.inventory?.[hero]||[],hasCrystal=inventory.some(item=>item.id==='LT159'&&item.qty>0)||(g.partyQuestItems||[]).includes('LT159');
-  const plan=mechanics.craftPlan(row,inventory,id=>LOOT_META[id],hasCrystal);
+  const required=repairingStrongbox?{...row,materials:row.materials.filter(material=>material.id!=='LT119')}:row;
+  const plan=mechanics.craftPlan(required,inventory,id=>LOOT_META[id],!repairingStrongbox&&hasCrystal);
   for(const material of plan.materials){
    const count=inventory.reduce((sum,item)=>sum+materialQuantity(item,material.id),0);
    if(count<material.qty)return {error:`Missing ${material.name}: ${count}/${material.qty}.`};
@@ -204,7 +208,11 @@
   if(plan.consumeCrystal&&!mechanics.consume(trial,hero,'LT159'))return {error:'Crystal of Creation is unavailable.'};
   trial.inventory=trial.inventory||{};trial.inventory[hero]=rows;trial.partyQuestItems=trial.partyQuestItems||[];
   const rid=String(row.resultId||''),at=typeof options.now==='function'?options.now():options.now||new Date().toISOString();
-  if(/^EQ\d+$/i.test(rid))addResult(rows,rid,'equipment');
+  let strongbox;
+  if(id==='CR173'){
+   strongbox=locationQuestRules().settleQ002StrongboxRepair(trial,hero,options);
+   if(strongbox.error)return strongbox;
+  }else if(/^EQ\d+$/i.test(rid))addResult(rows,rid,'equipment');
   else if(/^LT\d+$/i.test(rid)){
    if(LOOT_META[rid].quest){if(!trial.partyQuestItems.includes(rid))trial.partyQuestItems.push(rid)}else addResult(rows,rid,'loot');
   }else if(rid==='Quest Item')trial.partyQuestItems.push(`CRAFT:${row.id}:${row.result}`);
@@ -216,7 +224,8 @@
   // The complete validated result commits together; previews and failures never spend.
   for(const field of ['gold','inventory','partyQuestItems','craftedSpecials','lootDiscard'])if(Object.prototype.hasOwnProperty.call(trial,field))g[field]=trial[field];
   for(const field of ['researchPrep3252','professionCraftedThisDowntime3280','repPerks3360'])if(Object.prototype.hasOwnProperty.call(trial.campaign,field))g.campaign[field]=trial.campaign[field];
-  return {...plan,type:'CraftRecipe',choice:clone(state(g).activities[hero])};
+  if(strongbox){g.lootDeck=trial.lootDeck;g.campaign.q002=trial.campaign.q002;}
+  return {...plan,type:'CraftRecipe',choice:clone(state(g).activities[hero]),...(strongbox?{strongboxLootId:strongbox.itemId}:{})};
  }
  return {version:VERSION,token,state,tier,gatherPool,validate,act,recipe,craftState,craft,firstVisitRecipes,firstVisitCraft,professions:[...PROFESSIONS],types:[...TYPES]};
 });
