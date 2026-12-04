@@ -2153,7 +2153,7 @@ function renderCrafting(professions,professionOf=recipe=>recipe.profession){
   const materials=r.materials.map(m=>`${m.name} x${m.qty}`).join('; ')||'None';
   const discipline=professions?`<b>${profession}</b> · ${r.profession} discipline`:r.profession;
   const availability=eligibility.ok?'<span class="craftOk">Ready to craft</span>':`<span class="craftNo">${eligibility.reasons.join(' · ')}</span>`;
-  const timing=r.id==='CR173'?'Downtime':`${r.actions} Action${r.actions===1?'':'s'}`;
+  const timing=r.id==='CR173'||r.id==='CR201'?'Downtime':`${r.actions} Action${r.actions===1?'':'s'}`;
   const result=r.id==='CR173'?`${r.result} · Draw 1 eligible Loot card`:r.result;
   card.innerHTML=`<b>${r.id} — ${r.name}</b><div class="craftMeta">${discipline} · ${type} · Tier ${r.tier} · ${timing} · ${r.gold} Gold · Tool: ${r.tool}</div><div class="craftReq">Materials: ${materials}</div><div class="craftReq">Result: <b>${result}</b></div><div class="craftReq">${availability}</div>`;
   const actions=document.createElement('div'),button=document.createElement('button');
