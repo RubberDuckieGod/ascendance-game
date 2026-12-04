@@ -289,6 +289,70 @@ test('CR201 room Forge craft spends Copper and Tin once and rolls back a failed 
  }
 });
 
+test('CR199 room saves the Monument, Banner use, and resource spend together', {timeout: 20000}, async () => {
+ const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'asc-stonebrook-monument-room-'));
+ const players = [];
+ let host;
+ try {
+  const port = await reservePort(), game = fixture(), file = path.join(dir, `${room}.json`);
+  const victory = {quest:'Q012', day:12, outcome:'Completed'};
+  Object.assign(game.campaign, {currentQuest:'Q012', activeEvent:'WE004', questStatus:{Q012:'Completed'},
+   history:[victory], lastQuestOutcome:victory, professionMastery3280:{Artificing:10}});
+  game.tiles['0,0'] = {id:'L000', name:'Stonebrook', revealed:true, enemies:[]};
+  game.gold = 250;
+  game.actions = 3;
+  game.inventory.Aldric = [item('LT098',1), item('LT100',2)];
+  game.partyQuestItems = ['LT134','LT119'];
+  game.lootDiscard = ['LT032'];
+  assert.equal(legacy.act(game,'Aldric','Craft').error,undefined);
+  await fs.writeFile(file,JSON.stringify({state:{game,adventureStarted32723:true}}));
+  host = await startHost(dir,port);
+  const aldric = await connect(port,'Aldric');
+  players.push(aldric);
+  const initial = await aldric.state();
+  const command = {id:'craft-monument',op:'CRAFT_RECIPE',type:'CraftRecipe',token:legacy.token(initial.data.game),recipeId:'CR199'};
+
+  await fs.mkdir(file+'.tmp');
+  const refused = await aldric.command(command);
+  assert.equal(refused.type,'DOWNTIME_COMMAND_REJECTED');
+  assert.match(refused.data.reason,/could not be saved/);
+  const rolledBack = await aldric.state();
+  assert.equal(rolledBack.revision,initial.revision);
+  for (const field of ['partyQuestItems','craftedSpecials','inventory','gold','lootDiscard']) {
+   assert.deepEqual(rolledBack.data.game[field],initial.data.game[field],field);
+  }
+  await fs.rmdir(file+'.tmp');
+
+  const accepted = await aldric.command(command);
+  assert.equal(accepted.type,'DOWNTIME_COMMAND_ACK',accepted.data.reason);
+  assert.equal(accepted.data.result.resultName,'Stonebrook Hero Monument');
+  assert.equal(accepted.data.result.goldSpent,200);
+  aldric.socket.terminate();
+  await stopHost(host);
+  host = await startHost(dir,port);
+  const rejoined = await connect(port,'Aldric',aldric.token);
+  players.push(rejoined);
+  const replay = await rejoined.command(command);
+  assert.equal(replay.data.duplicate,true);
+  assert.deepEqual(replay.data.result,accepted.data.result);
+  const restored = await rejoined.state(), saved = JSON.parse(await fs.readFile(file,'utf8')).state;
+  for (const state of [restored.data.game,saved.game]) {
+   assert.equal(state.gold,50);
+   assert.equal(state.actions,initial.data.game.actions);
+   assert.deepEqual(state.partyQuestItems,['LT119']);
+   assert.deepEqual(state.inventory.Aldric,[]);
+   assert.deepEqual(state.inventory.Lyra,initial.data.game.inventory.Lyra);
+   assert.deepEqual(state.lootDiscard,['LT032','LT098','LT100','LT100']);
+   assert.equal(state.craftedSpecials.length,1);
+   assert.equal(state.craftedSpecials[0].recipeId,'CR199');
+  }
+ } finally {
+  for (const player of players) player.socket.terminate();
+  await stopHost(host);
+  await fs.rm(dir,{recursive:true,force:true});
+ }
+});
+
 test('Q010 Mine Collapse Charge spends one Action and one crafted copy in its authorized room', {timeout: 20000}, async () => {
  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'asc-q010-mine-charge-room-'));
  const players = [];

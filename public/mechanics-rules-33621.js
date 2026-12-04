@@ -566,7 +566,16 @@ function applyCooldowns(g,data,actor){
 }
 function craftPlan(recipe,inventory,lookup,crystal){
  const materials=(recipe.materials||[]).map(m=>({...m}));let substitution=null;
- if(crystal){for(const m of materials){const have=inventory.filter(x=>x.id===m.id).reduce((n,x)=>n+Number(x.qty||0),0);if(have<m.qty&&/^(Rare|Epic)$/i.test(lookup(m.id)?.rarity||'')){m.qty--;substitution={id:m.id,qty:1};break}}}
+ if(crystal)for(const material of materials){
+  // Gold Ingot is a Trade Good. The Crystal replaces a Crafting Material.
+  if(material.id==='LT098'||!/^(Rare|Epic)$/i.test(lookup(material.id)?.rarity||''))continue;
+  const held=inventory.filter(item=>item.id===material.id).reduce((total,item)=>total+Number(item.qty||0),0);
+  if(held<material.qty){
+   material.qty--;
+   substitution={id:material.id,qty:1};
+   break;
+  }
+ }
  return {materials:materials.filter(m=>m.qty>0),substitution,consumeCrystal:!!substitution&&(recipe.consumeCrystal33621===true||(recipe.consumeCrystal33621!==false&&!/\b(?:not|never)\s+(?:consume|discard)\b/i.test(recipe.rules||recipe.special||'')&&/\b(?:consume|discard)\s+(?:the\s+)?Crystal of Creation\b/i.test(recipe.rules||recipe.special||'')))};
 }
 return {state,hero,body,pos,tile,equipped,owns,consume,encounter,turn,markAttack,freeMoveAllowed,stunningBlow,orbScenarioKey,orbAvailable,carryExtraTurnUses,neighbors,nearFeature,restriction,cooldowns,cooldownSnapshot,validateCooldownSnapshot,applyCooldowns,action,ropeMoves1061,recoveryLootOptions,healingPotionOptions1082,useHealingPotion1082,placeBoardLoot1061,craftPlan,boneCommandScope,boneCommandOptions,commandBoneServant,preserveBoneCommand};
