@@ -366,3 +366,207 @@ const badSearch = structuredClone(searchDelta);
 badSearch[0][1][6] = 'Free purchase of any Equipment.';
 assert.throws(() => runSearch(badSearch));
 console.log('Source-only: 200 ordinary crafting recipes unchanged, 100 Search rows reconstructed, SD080 updated, three additional rejection checks passed. No runtime or evidence changes.');
+
+
+// Independently extracted normalized workbook projections, v10.65 SHA-256
+// fc78a805405d96240570093ddd0285df7962c9dfcd21fafef7f0ee675848e843.
+// The source differences do not constitute implementation or browser proof.
+const enemySourceCols = ["Card ID","Name","Enemy Type","Role","Behavior Profile","Difficulty","Traits","Keywords","Health","Attack","Attack Dice","Armor","Range","Movement","Abilities","Behavior","Flavor Text","Recommended Uses","Threat Rating","Status"];
+const encounterSourceCols = ["Copies","Card ID","Name","Encounter Type","Terrain","Trigger","Severity 1-2","Severity 3-4","Severity 5–6","Severity 7+","Reward","Failure / Consequence","World Event Scaling","Flavor Text","Status"];
+const enemySourceChanges = [
+  [
+    3,
+    "E004",
+    "Scout Ahead — If activation begins unengaged, gain Hidden until this Scout attacks or becomes Engaged. Swarm — gain +1 Attack for each other allied Goblin Enemy in this Location."
+  ],
+  [
+    15,
+    "E016",
+    "Construct Barricade — Instead of attacking, place 1 Barricade Token in this Location, maximum 1 per Location. Allied Goblins here gain +2 Armor while it remains. A Hero must pay 1 additional Action before voluntarily entering this Location; Forced Movement pays no Action cost. A Hero here may spend 1 Action to remove the Barricade. Remove it when the encounter ends. Demolition Expert — gain +2 damage against Objectives, Structures and Destructible Terrain."
+  ],
+  [
+    16,
+    "E017",
+    "Vile Hex — Instead of attacking, choose a Hero within Range; that Hero gains Weakened and Vulnerable until the end of their next activation. Dark Ritual — whenever a Hero currently affected by both Weakened and Vulnerable is Defeated, this Witch Doctor recovers 3 Health."
+  ],
+  [
+    18,
+    "E019",
+    "Dark Ritual — At the start of the World Phase, choose one allied Goblin in this or a connected Location; it gains +2 Attack or +2 Armor until the end of that phase. The same named bonus cannot be applied to that Goblin twice in the phase. Curse of Weakness — Instead of a Basic Attack, choose a Hero within Range; that Hero gains Weakened and Vulnerable until the end of their next activation. Totem of the Tribe — once per encounter, place one Totem here with 5 Health and 0 Armor. It is a hostile destructible object that can be targeted by Attacks, cannot Move or Attack, and is removed at 0 Health or encounter end. While it remains, Goblins here gain +1 Attack and recover 1 Health at the start of the World Phase."
+  ],
+  [
+    19,
+    "E020",
+    "Pack Hunter — While another allied Beast is in this or a connected Location, gain +1 Attack. Hamstring Bite — a Hero damaged by this Wolf's Attack must pay 1 additional Action for their next voluntary Move before the end of their next activation. This named movement penalty does not stack with itself and expires after that Move."
+  ],
+  [
+    21,
+    "E022",
+    "Web Shot — Instead of a Basic Attack, choose a Hero in this or a connected Location. That Hero gains Rooted until the end of their next activation; during their turn they may spend 1 Action to remove this Web Shot's Rooted effect. Venomous Bite — a Hero damaged by this Spider's Attack gains Poisoned. Poisoned does not stack."
+  ],
+  [
+    22,
+    "E023",
+    "Brood Call — once per encounter, spawn 2 Spiderling Enemy tokens in legally connected revealed Locations. Each is a Summoned Beast with Spider trait, 2 Health, 0 Armor, Attack 1, Attack Dice 1d6, Melee Range and Movement 1; it activates normally in the World Phase, pursuing the nearest Hero and attacking if able. Spiderlings grant no XP or Loot and are removed when the encounter ends. Massive Web — instead of a Basic Attack, place one Web Zone in this or a connected Location, maximum 1 per Location. A Hero entering ends that movement and cannot perform further Move Actions that turn; Heroes here suffer -1 Armor, minimum 0. A Hero here may spend 1 Action to remove the zone; remove all such zones at encounter end. Paralyzing Venom — a Hero damaged by this Matriarch's Attack gains Poisoned. If already Poisoned before that Attack, the Hero also gains Stunned until the end of their next activation. Poisoned never stacks."
+  ],
+  [
+    26,
+    "E027",
+    "Constrict — after damaging a Hero, this Snake may apply Restrained to that Hero. Constrict begins only if that application succeeds; immunity or prevention such as Unstoppable prevents Constrict. While constricted, the Hero suffers 1 damage at the start of their activation. A Hero in their Location may spend 1 Action to remove this Constrict's Restrained and release them; the victim may pay during their own turn. Constrict ends if its Restrained is removed by any effect, either figure is Defeated, or the Snake and victim no longer share a Location; remove this Constrict's Restrained when it ends. The Snake may constrict only one Hero; successfully constricting another releases the previous victim. Venomous Fangs — a Hero damaged by this Snake's Attack gains Poisoned. Poisoned does not stack and is not removed merely by escaping Constrict."
+  ],
+  [
+    28,
+    "E029",
+    "Coordinated Hunt — when this Warg attacks a Hero, allied Beasts in this or connected Locations gain +1 Attack against that Hero until the end of the World Phase. Crippling Bite — a damaged Hero gains Vulnerable until the end of their next activation and must pay 1 additional Action for their next voluntary Move before then. This named Move penalty does not stack with itself and expires after that Move."
+  ],
+  [
+    30,
+    "E031",
+    "Nature's Wrath — Instead of a Basic Attack, choose a Location within Range; all Heroes there suffer 3 Nature damage and, if it is Forest terrain, gain Rooted until the end of their next activation. Blessing of the Wild — at the start of the World Phase, one allied Beast in this or a connected Location recovers 2 Health and gains +1 Armor until phase end. Ethereal Form — the first Attack each Round that would deal damage to this Spirit deals 0 damage instead."
+  ]
+];
+const encounterSourceChanges = [
+  [
+    4,
+    "EN005",
+    "1 E020",
+    "1 E029",
+    "1 E029 + 1 E020",
+    "2 E029 + 1 E013",
+    "25 Gold or draw 1 source-matched Loot card."
+  ],
+  [
+    6,
+    "EN007",
+    "Extinguish: spend 1 Action; gain 10 Gold",
+    "1 Fire Token + 1 E001",
+    "2 Fire Tokens + 1 E014",
+    "2 Fire Tokens + 1 E014 + 1 E002",
+    "25 Gold; draw 1 source-matched Loot card if all Fire Tokens from this Encounter were removed."
+  ],
+  [
+    7,
+    "EN008",
+    "Draw 1 source-matched Loot card.",
+    "Choose: give 10 Gold to gain +1 Reputation, or continue",
+    "Escort them through 1 E001 + 1 E004 to gain +1 Reputation",
+    "Escort them through 1 E006 + 2 E001 to gain +2 Reputation",
+    "Reputation as listed; 15 Gold if escort succeeds"
+  ],
+  [
+    8,
+    "EN009",
+    "Gain 10 Gold",
+    "Draw 1 Loot card",
+    "Draw 2 source-matched Loot cards.",
+    "Draw 1 Loot and 1 Equipment; then spawn 1 E011",
+    "As listed"
+  ],
+  [
+    11,
+    "EN012",
+    "Clear webs; no combat",
+    "1 E022",
+    "2 E022",
+    "1 E023 + 2 E022",
+    "Draw 1 source-matched Loot card; draw 1 additional source-matched Loot card if the resolved Encounter Severity was 5 or higher."
+  ],
+  [
+    12,
+    "EN013",
+    "1 E024",
+    "1 E024 + each Hero may move 1 Location after encounter",
+    "2 E024",
+    "2 E024 + 1 E020",
+    "Draw 1 source-matched Loot card or gain 20 Gold."
+  ],
+  [
+    16,
+    "EN017",
+    "Draw 1 source-matched Loot card.",
+    "Gain 20 Gold",
+    "Gain 1 Equipment; then 1 E011 appears",
+    "Gain 1 Equipment; 1 E011 + 1 E012 appear",
+    "Rewards as listed"
+  ],
+  [
+    20,
+    "EN021",
+    "Cross safely",
+    "Each Hero rolls 1d6; on 1 suffers 1 damage",
+    "One Hero may discard 1 LT025 Rope & Grapnel from their Inventory to help the party cross safely. If none is discarded, each Hero suffers 1 damage. Discarding it here replaces its normal use effect.",
+    "1 E027 appears during crossing; all Heroes begin Slowed",
+    "None"
+  ],
+  [
+    26,
+    "EN027",
+    "Gain 10 Gold",
+    "Draw 1 source-matched Loot card.",
+    "Draw 1 source-matched Loot card and gain 20 Gold.",
+    "Gain 1 Equipment, then draw another Encounter and resolve it at 3-4 severity",
+    "Rewards as listed"
+  ],
+  [
+    28,
+    "EN029",
+    "Buy/sell Common Equipment",
+    "Buy/sell Common or Uncommon Equipment",
+    "Buy or sell eligible Equipment up to Rare rarity. One Hero may also gain 1 currently stocked Common Consumable Loot card for free; normal stock, copy and stack limits apply.",
+    "Buy/sell any non-Unique Equipment; one purchase costs 25 Gold less",
+    "Merchant access"
+  ],
+  [
+    36,
+    "EN037",
+    "Cross safely",
+    "Next Move from this Location costs +1 Action",
+    "Each Hero chooses separately: suffer 1 damage, or discard 1 eligible non-Quest Consumable or Crafting Material Loot card from their own Inventory without resolving its effect.",
+    "1 E039 + each Hero suffers 1 damage before combat",
+    "None"
+  ],
+  [
+    37,
+    "EN038",
+    "Buy 1 Consumable at -10 Gold",
+    "Buy/sell normally",
+    "Choose: pay 25 Gold to draw 1 source-matched Uncommon Loot card, or fight 1 E033 and 1 E036. The purchase option is unavailable if no eligible Loot remains.",
+    "Choose: pay 40 Gold for 1 Rare-eligible Equipment draw or fight 1 E037 + 1 E036",
+    "Merchant access or combat rewards"
+  ],
+  [
+    42,
+    "EN043",
+    "1 E045",
+    "1 E045 + 1 E040",
+    "2 E045",
+    "1 E046 + 2 E045",
+    "Choose: gain 30 Gold from recovered salvage, or draw 1 source-matched Loot card."
+  ]
+];
+function verifyCombatSource(name, cols, count, changes, indexes, hash) {
+  const sourceRows = old.sheets[name];
+  assert.equal(new Set(sourceRows.map(row => row['Card ID'])).size, count);
+  const delta = changes.map(([index,id,...values]) => {
+    assert.equal(sourceRows[index]?.['Card ID'],id,'changed source row identity');
+    assert.equal(values.length,indexes.length,'wrong changed column count');
+    const row = cols.map(c => norm(sourceRows[index][c]));
+    indexes.forEach((c,i) => {row[c]=values[i];});
+    return [index,row];
+  });
+  verifyAdditional(name,cols,count,count,delta,hash,cols.indexOf('Card ID')+1);
+}
+const runEnemySource = d => verifyCombatSource('Enemies',enemySourceCols,125,d,[14],'86e34979ebdd5d115ed550bba756475b4c24294d5467a8bcbc13fbd7ff62883b');
+const runEncounterSource = d => verifyCombatSource('Encounter Deck',encounterSourceCols,105,d,[6,7,8,9,10],'a786355f6f44f34d6cf9e1b98474d8efff01c5d4df889a7a57aa7d079e7fe78f');
+for (const [run,delta] of [[runEnemySource,enemySourceChanges],[runEncounterSource,encounterSourceChanges]]) {
+  run(delta);
+  assert.throws(() => run(delta.slice(0,-1)));
+  assert.throws(() => run([...delta,delta[0]]));
+  const wrongId=structuredClone(delta);
+  wrongId[0][1]='INVALID';
+  assert.throws(() => run(wrongId));
+  const wrongText=structuredClone(delta);
+  wrongText[0][2]='incorrect';
+  assert.throws(() => run(wrongText));
+}
+console.log('Source-only: 125 Enemy and 105 Encounter rows reconstructed; 10 Enemy and 13 Encounter records changed; eight additional rejection checks passed. No runtime or evidence changes.');
