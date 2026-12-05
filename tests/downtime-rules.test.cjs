@@ -177,7 +177,7 @@ test('Dwarven Steel transfers exactly one card from bounded physical High Forge 
 test('Wood and textile expansions add one new card each without returning held or spent stock',()=>{
  const g=game(),materials=['LT043','LT049','LT051','LT052'];
  Object.assign(g.campaign,{ironOreStock1061:3,refinedIronStock1061:4,steelIngotStock1061:6,obsidianStock1061:3,dwarvenSteelStock1061:3,fineSilkStock1061:3,goblinToothStock1061:3,goblinBannerScrapStock1061:3,
-  manaCrystalStock1061:2,spiritEssenceStock1061:2,blessedSilverStock1061:2,owlbearFeatherStock1061:3,dragonScaleFragmentStock1061:2});
+  manaCrystalStock1061:2,spiritEssenceStock1061:2,blessedSilverStock1061:2,owlbearFeatherStock1061:3,moonstoneStock1061:2,dragonScaleFragmentStock1061:2});
  g.inventory.Rowan=[{key:'loot:LT043',kind:'loot',id:'LT043',qty:2}];
  g.lootDeck=['LT049','LT051','LT052'];
  g.lootDiscard=['LT049','LT051','LT052'];
@@ -224,6 +224,35 @@ test('Dwarven Steel adds only the increase over each prior stock version and nev
   const resumed=JSON.parse(JSON.stringify(g));
   assert.equal(rules.migrateDwarvenSteelStock(resumed),false);
   assert.deepEqual(resumed,g);
+ }
+});
+
+test('Moonstone expands a normal older supply exactly once and counts held, spent, stashed and merchant stock',()=>{
+ const item=qty=>({key:'loot:LT105',kind:'loot',id:'LT105',qty});
+ const master=game();master.campaign.professionMastery3280={Enchanting:10};
+ assert.equal(rules.gatherPool(master,'Enchanting').includes('LT105'),false);
+ const oldSaves=[
+  {deck:['LT105'],change:()=>{},added:1},
+  {deck:[],change:g=>{g.lootDiscard=[item(1)]},added:1},
+  {deck:[],change:g=>{g.inventory.Rowan=[item(1)]},added:1},
+  {deck:[],change:g=>{g.campaign.partyStash1061={items:[{item:item(1)}]}},added:1},
+  {deck:['LT105'],change:g=>{g.activeMerchant={stock:[item(1)]}},added:0},
+  {deck:[],change:g=>{g.firstVisitCampaign1063={returns:{L035:{loot:[item(2)]}}}},added:0},
+  {deck:[],change:()=>{},added:1},
+  {deck:[],change:g=>{g.campaign.moonstoneStock1061=2},added:0},
+ ];
+ const prime=g=>{for(const marker of rules.expandedStockMarkers)if(marker!=='moonstoneStock1061')g.campaign[marker]=100};
+ for(const {deck,change,added} of oldSaves){
+  const g=game();prime(g);g.lootDeck=[...deck];change(g);
+  const before=structuredClone(g);
+  rules.migrateExpandedMaterialStock(g);
+  assert.deepEqual(g,{...before,campaign:{...before.campaign,moonstoneStock1061:2},lootDeck:[...deck,...Array(added).fill('LT105')]});
+  const restored=JSON.parse(JSON.stringify(g));rules.migrateExpandedMaterialStock(restored);
+  assert.deepEqual(restored,g);
+ }
+ for(const mode of ['fixedLootDeck','sealedLootDeck','scriptedLootDeck']){
+  const g=game();prime(g);g.lootDeck=['LT105'];g[mode]=true;
+  const before=structuredClone(g);rules.migrateExpandedMaterialStock(g);assert.deepEqual(g,before);
  }
 });
 
@@ -275,10 +304,18 @@ test('A Ruins Loot award transfers the stocked Moonstone, and a Crystal cannot r
  assert.ok(encounter.resolve(earned.game,pending,{}, {random:()=>0.5}).error);
 
  const g=legendaryCrafter('CR193');
+ const orb=g.inventory.Rowan.find(item=>item.id==='LT156');
+ assert.ok(orb);
+ g.inventory.Rowan.splice(g.inventory.Rowan.indexOf(orb),1);
+ const ember={key:'loot:LT155',kind:'loot',id:'LT155',qty:1};
+ g.inventory.Rowan.push(ember);
+ assert.match(rules.craftState(g,'Rowan','CR193').error,/LT156|Orb of the Celestial Gate/);
+ unchangedAfterError(g,()=>rules.craft(g,'Rowan','CR193'));
+ g.inventory.Rowan.splice(0,0,orb);
  const moonstoneIndex=g.inventory.Rowan.findIndex(item=>item.id==='LT105');
  g.inventory.Rowan.splice(moonstoneIndex,1,moonstone);
  const extra=id=>({key:`loot:${id}`,kind:'loot',id,qty:1});
- g.inventory.Rowan.push(extra('LT155'),extra('LT159'));
+ g.inventory.Rowan.push(extra('LT159'));
  assert.equal(rules.craftState(g,'Rowan','CR193').error,'Missing Moonstone: 1/2.');
  unchangedAfterError(g,()=>rules.craft(g,'Rowan','CR193'));
  // A prepared second copy confirms that the recipe cost and result remain intact.
@@ -289,7 +326,24 @@ test('A Ruins Loot award transfers the stocked Moonstone, and a Crystal cannot r
  assert.equal(g.actions,2);
  assert.deepEqual(g.lootDiscard,['LT156','LT037','LT105','LT105']);
  assert.deepEqual(g.inventory.Rowan,[extra('LT155'),extra('LT159')]);
- assert.equal(g.craftedSpecials[0].recipeId,'CR193');
+ assert.deepEqual(g.craftedSpecials[0],{recipeId:'CR193',resultId:'Legendary Treasure',name:'Framed Orb of the Celestial Gate',owner:'Rowan',at:g.craftedSpecials[0].at});
+ assert.ok(!g.partyQuestItems.some(id=>String(id).includes('Celestial Gate')));
+ unchangedAfterError(g,()=>rules.craft(g,'Rowan','CR193'));
+});
+
+test('LT156 matches the defined Ancient Portal source but stays out of an ordinary Ruins draw',()=>{
+ const card=encounterDeck.catalog({}).find(row=>row.id==='EN009');
+ const portal=require('../public/first-visit-rules-v1061.js').catalog.L049;
+ assert.deepEqual(encounter.LOOT.LT156.tags,['Ancient Portal','Celestial Quest']);
+ for(const [location,eligible] of [[{id:'L005',name:'Ancient Ruins'},false],[{id:portal.id,name:portal.name},true]]){
+  const g={round:2,phase:'Hero Phase',actions:3,hp:12,hero:{x:0,y:0},partyHeroes:['Aldric'],inventory:{Aldric:[]},
+   campaign:{currentQuest:'Q003',questStatus:{}},tiles:{'0,0':{...location,terrain:'Ruins',enemies:[]}},lootDeck:['LT156']};
+  const pending={card,hero:'Aldric',origin:{x:0,y:0},severity:3,encounterSerial33621:1};
+  const result=encounter.resolve(g,pending,{}, {random:()=>0.5});
+  assert.equal(result.error,undefined);
+  assert.deepEqual(result.game.lootDeck,eligible?[]:['LT156']);
+  assert.deepEqual(result.game.inventory.Aldric,eligible?[{key:'loot:LT156',kind:'loot',id:'LT156',qty:1}]:[]);
+ }
 });
 
 test('Fortress Plate requires both physical Dwarven Steel Bars and reserves one Epic Equipment copy',()=>{
@@ -370,7 +424,7 @@ test('Fine Silk migration adds two cards once, preserves an old spent card and n
  const g=spiritCourtCrafter('CR057');
  Object.assign(g.campaign,{ironOreStock1061:3,refinedIronStock1061:4,steelIngotStock1061:6,obsidianStock1061:3,
   hardwoodStock1061:3,leatherHideStock1061:3,fineLeatherStock1061:3,linenClothStock1061:3,dwarvenSteelStock1061:3,goblinToothStock1061:3,goblinBannerScrapStock1061:3,
-  manaCrystalStock1061:2,spiritEssenceStock1061:2,blessedSilverStock1061:2,owlbearFeatherStock1061:3,dragonScaleFragmentStock1061:2});
+  manaCrystalStock1061:2,spiritEssenceStock1061:2,blessedSilverStock1061:2,owlbearFeatherStock1061:3,moonstoneStock1061:2,dragonScaleFragmentStock1061:2});
  g.inventory.Rowan=[];
  g.lootDeck=['LT015'];
  g.lootDiscard=['LT106'];
@@ -1274,7 +1328,7 @@ test('Goblin Tooth migration honors existing physical supply and seals the bound
  const g=game();
  Object.assign(g.campaign,{ironOreStock1061:3,refinedIronStock1061:4,steelIngotStock1061:6,obsidianStock1061:3,
   hardwoodStock1061:3,leatherHideStock1061:3,fineLeatherStock1061:3,linenClothStock1061:3,dwarvenSteelStock1061:3,
-  goblinBannerScrapStock1061:3,fineSilkStock1061:3,manaCrystalStock1061:2,spiritEssenceStock1061:2,blessedSilverStock1061:2,owlbearFeatherStock1061:3,dragonScaleFragmentStock1061:2});
+  goblinBannerScrapStock1061:3,fineSilkStock1061:3,manaCrystalStock1061:2,spiritEssenceStock1061:2,blessedSilverStock1061:2,owlbearFeatherStock1061:3,moonstoneStock1061:2,dragonScaleFragmentStock1061:2});
  g.lootDeck=['LT015'];
  g.lootDiscard=['LT072'];
  g.inventory.Rowan=[{key:'loot:LT072',kind:'loot',id:'LT072',qty:1}];
@@ -1386,7 +1440,7 @@ test('Existing standard Loot gains exactly two scoped Dragon Scale cards once wi
  const g=game();
  Object.assign(g.campaign,{ironOreStock1061:3,refinedIronStock1061:4,steelIngotStock1061:6,obsidianStock1061:3,hardwoodStock1061:3,
   leatherHideStock1061:3,fineLeatherStock1061:3,linenClothStock1061:3,dwarvenSteelStock1061:3,goblinBannerScrapStock1061:3,goblinToothStock1061:3,fineSilkStock1061:3,
-  manaCrystalStock1061:2,spiritEssenceStock1061:2,blessedSilverStock1061:2,owlbearFeatherStock1061:3});
+  manaCrystalStock1061:2,spiritEssenceStock1061:2,blessedSilverStock1061:2,owlbearFeatherStock1061:3,moonstoneStock1061:2});
  g.lootDeck=['LT060'];g.lootDiscard=[];
  const sealed=structuredClone(g);
  sealed.sealedLootDeck=true;

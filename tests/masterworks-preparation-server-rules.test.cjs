@@ -73,7 +73,7 @@ function goldIngotFixture() {
 const materialStockVersions = {
  ironOreStock1061:3, refinedIronStock1061:4, steelIngotStock1061:6, obsidianStock1061:3, hardwoodStock1061:3,
  leatherHideStock1061:3, fineLeatherStock1061:3, linenClothStock1061:3, dwarvenSteelStock1061:3,fineSilkStock1061:3,goblinToothStock1061:3,goblinBannerScrapStock1061:3,
- manaCrystalStock1061:2,spiritEssenceStock1061:2,blessedSilverStock1061:2,dragonScaleFragmentStock1061:2,
+ manaCrystalStock1061:2,spiritEssenceStock1061:2,blessedSilverStock1061:2,owlbearFeatherStock1061:3,moonstoneStock1061:2,dragonScaleFragmentStock1061:2,
 };
 for (const [material, itemId, stockField, extraCopies, otherId, otherField, priorVersion] of [
  ['Iron Ore', 'LT031', 'ironOreStock1061', 1, 'LT038', 'refinedIronStock1061'],
@@ -85,6 +85,7 @@ for (const [material, itemId, stockField, extraCopies, otherId, otherField, prio
  ['Dwarven Steel Bar from a two-copy save', 'LT100', 'dwarvenSteelStock1061', 1, 'LT038', 'refinedIronStock1061', 2],
  ['Fine Silk', 'LT106', 'fineSilkStock1061', 2, 'LT038', 'refinedIronStock1061'],
  ['Mana Crystal', 'LT062', 'manaCrystalStock1061', 1, 'LT068', 'spiritEssenceStock1061'],
+ ['Moonstone', 'LT105', 'moonstoneStock1061', 1, 'LT068', 'spiritEssenceStock1061'],
  ['Spirit Essence', 'LT068', 'spiritEssenceStock1061', 1, 'LT070', 'blessedSilverStock1061'],
  ['Blessed Silver', 'LT070', 'blessedSilverStock1061', 1, 'LT068', 'spiritEssenceStock1061'],
  ['Goblin Tooth', 'LT072', 'goblinToothStock1061', 2, 'LT038', 'refinedIronStock1061'],
@@ -2098,6 +2099,60 @@ test('CR052 room Workbench saves the exact talisman, materials and defeat eviden
   assert.equal(recovered.campaign.goblinDefeatCount,3);
  }finally{
   for(const player of players)player.socket.terminate();
+  await stopHost(host);
+  await fs.rm(dir,{recursive:true,force:true});
+ }
+});
+
+for(const configuredOrb of [false,true])test(`CR193 room ${configuredOrb?'settles once with a prepared physical Orb':'rejects a missing Orb even with both Moonstones'}`,{timeout:22000},async()=>{
+ const dir=await fs.mkdtemp(path.join(os.tmpdir(),'asc-room-orb-frame-'));
+ const players=[];
+ let host;
+ try{
+  const port=await reservePort(),instance='prepared-orb-frame',game=fixture(),file=path.join(dir,`${room}.json`);
+  const first={quest:'Q025',event:'WE009',day:1,outcome:'Completed'},finale={quest:'Q036',event:'WE012',day:4,outcome:'Completed'};
+  Object.assign(game.campaign,{...materialStockVersions,instanceId32537:instance,currentQuest:'Q036',activeEvent:'WE012',day:5,
+   questStatus:{Q025:'Completed',Q036:'Completed'},history:[first,finale],lastQuestOutcome:finale,
+   serviceAccess:{L089:true},c3SavedFacilities:{L089:true},professionMastery3280:{Enchanting:10},
+   questRewardReceipts33622:{arcane:{...first,instance},legendary:{...finale,instance,source:'mountain-heart-choice',mountainHeartChoice:'Seal'}}});
+  game.campaign.masterworksDowntimeAuthority1061=instance;
+  game.tiles={'0,0':{id:'L089',name:'High Forge',revealed:true,visited:true,enemies:[]}};
+  game.lyra.x=0;game.lootDeck=configuredOrb?[]:['LT156'];
+  game.inventory.Aldric=[item('LT105',2),item('LT037',1),item('LT155',1),item('LT159',1)];
+  if(configuredOrb)game.inventory.Aldric.push(item('LT156',1));
+  assert.equal(legacy.act(game,'Aldric','Craft').error,undefined);
+  await fs.writeFile(file,JSON.stringify({state:{version:'3.14.3',game,adventureStarted32723:true}}));
+  host=await startHost(dir,port);
+  const al=await connect(port,'Aldric'),lyra=await connect(port,'Lyra');players.push(al,lyra);
+  const initial=(await al.state()).data.game;
+  assert.equal(legacy.legendaryForgeUnlocked(initial),true);
+  const command={id:'physical-orb-frame',op:'CRAFT_RECIPE',type:'CraftRecipe',recipeId:'CR193',craftSite:'L089',token:legacy.token(initial)};
+  const result=await al.command(command);
+  if(!configuredOrb){
+   assert.equal(result.type,'DOWNTIME_COMMAND_REJECTED');assert.match(result.data.reason,/Own LT156 and LT155/);
+   assert.deepEqual((await al.state()).data.game,initial);
+   return;
+  }
+  assert.equal(result.type,'DOWNTIME_COMMAND_ACK',result.data.reason);
+  assert.deepEqual(result.data.result.materials.map(({id,qty})=>({id,qty})),[{id:'LT156',qty:1},{id:'LT037',qty:1},{id:'LT105',qty:2}]);
+  assert.equal(result.data.result.goldSpent,0);
+  const check=state=>{
+   assert.deepEqual(state.inventory.Aldric,[item('LT155',1),item('LT159',1)]);
+   assert.deepEqual(state.lootDiscard,['LT156','LT037','LT105','LT105']);
+   assert.equal(state.gold,initial.gold);assert.equal(state.actions,initial.actions);
+   assert.deepEqual(state.craftedSpecials.map(({recipeId,resultId,name,owner})=>({recipeId,resultId,name,owner})),
+    [{recipeId:'CR193',resultId:'Legendary Treasure',name:'Framed Orb of the Celestial Gate',owner:'Aldric'}]);
+   assert.deepEqual(state.partyQuestItems,[]);
+  };
+  check((await lyra.state()).data.game);
+  for(const {socket} of players)socket.terminate();
+  await stopHost(host);host=await startHost(dir,port);
+  const resumed=await connect(port,'Aldric',al.token);players.push(resumed);
+  const replay=await resumed.command(command);
+  assert.equal(replay.data.duplicate,true);assert.deepEqual(replay.data.result,result.data.result);
+  check((await resumed.state()).data.game);
+ }finally{
+  for(const {socket} of players)socket.terminate();
   await stopHost(host);
   await fs.rm(dir,{recursive:true,force:true});
  }

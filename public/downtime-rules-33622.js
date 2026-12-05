@@ -50,7 +50,7 @@
  const firstVisitRules=()=>typeof module==='object'&&module.exports?require('./first-visit-rules-v1061.js'):root.ascFirstVisit1061;
  const locationQuestRules=()=>typeof module==='object'&&module.exports?require('./location-quest-rules-33627.js'):root.ascLocationQuestRules33627;
  const questRewards=()=>typeof module==='object'&&module.exports?require('./quest-rewards-rules-33622.js'):root.ascQuestRewardRules33622;
- const sourcedLoot=new Set(['LT031','LT037','LT038','LT039','LT040','LT041','LT042','LT043','LT044','LT045','LT046','LT047','LT049','LT051','LT052','LT054','LT062','LT067','LT068','LT070','LT072','LT073','LT089','LT093','LT094','LT098','LT100','LT106','LT135','LT155','LT160','LT191']);
+ const sourcedLoot=new Set(['LT031','LT037','LT038','LT039','LT040','LT041','LT042','LT043','LT044','LT045','LT046','LT047','LT049','LT051','LT052','LT054','LT062','LT067','LT068','LT070','LT072','LT073','LT089','LT093','LT094','LT098','LT100','LT105','LT106','LT135','LT155','LT160','LT191']);
  const stockExpansions={
   LT031:['ironOreStock1061',2,3],
   LT038:['refinedIronStock1061',2,4],
@@ -67,6 +67,7 @@
   LT073:['goblinBannerScrapStock1061',1,3],
   LT089:['owlbearFeatherStock1061',1,3],
   LT100:['dwarvenSteelStock1061',1,3],
+  LT105:['moonstoneStock1061',1,2],
   LT106:['fineSilkStock1061',1,3],
   LT191:['dragonScaleFragmentStock1061',0,2],
  };
