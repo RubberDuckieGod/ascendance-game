@@ -4536,15 +4536,30 @@ async function lyraArrowsEvasive1061(enemy,card,effectiveRange){
  const source=findE(enemy),outOfRange=!source||distance(source.x,source.y,g.lyra.x,g.lyra.y)>Number(effectiveRange??enemy.range);
  return {ended:outOfRange||!heroCanBeEnemyTarget('Lyra'),armorBonus:0,attackPenalty:0,smoke:false};
 }
+async function lyraArrowsSmokeBomb1061(enemy,card,effectiveRange){
+ const answer=await chooseLyraTiming1061({lyraStage:'smoke',enemy,cardUid:card.uid});
+ if(!answer.smokeOption)return null;
+ const result=window.ascEncounterEffects1070.applyArrowsReaction(g,'Lyra',card.uid,answer.smokeOption,{log});
+ if(!result)throw Error('Lyra’s approved Smoke Bomb no longer matches the active Enemy Attack.');
+ const settled=await chooseLyraTiming1061({lyraStage:'settle-smoke',enemy,cardUid:card.uid,priorId:answer.id,smokeResult:result});
+ if(!settled.smokeSettled)throw Error('The room did not confirm Lyra’s Smoke Bomb.');
+ lyraTimingReceipt1061(answer,card);
+ const source=result.to&&findE(enemy);
+ const ended=!!result.to&&(!source||graphDistance(source.x,source.y,g.lyra.x,g.lyra.y)>Number(effectiveRange??enemy.range));
+ return {ended,armorBonus:0,attackPenalty:2,smoke:true};
+}
 async function lyraDeclaredReactionWindow(enemy,effectiveRange){
  const uncanny=await lyraUncannyDeclared1061(enemy);
  if(uncanny)return {ended:false,armorBonus:0,attackPenalty:0,smoke:false,...uncanny};
  const ambushRoom=mpMode==='remote'&&mpRoom&&['Enemy Phase','World Phase'].includes(g.phase)&&window.ascEncounterEffects1070?.armedArrows(g).length;
  const ambushCard=ambushRoom&&lyraTimingCard1061('H002-007');
  if(ambushCard){const result=await lyraArrowsEvasive1061(enemy,ambushCard,effectiveRange);if(result)return result}
+ const smokeRoom=window.ascEnemyRuntime1074?.arrowsPhaseReactionWindow1061?.();
+ const smokeCard=smokeRoom&&lyraTimingCard1061('H002-008');
+ if(smokeCard){const result=await lyraArrowsSmokeBomb1061(enemy,smokeCard,effectiveRange);if(result)return result}
  let opts=[];
  let ev=findLyraCard('Evasive Maneuver');if(!ambushRoom&&ev&&g.lyra.actions>=ev.cost)opts.push(ev);
- let sm=findLyraCard('Smoke Bomb');if(sm&&g.lyra.actions>=sm.cost)opts.push(sm);
+ let sm=findLyraCard('Smoke Bomb');if(!smokeRoom&&sm&&g.lyra.actions>=sm.cost)opts.push(sm);
  let va=findLyraCard('Vanish Without a Trace');if(va&&g.lyra.actions>=va.cost)opts.push(va);
  if(!opts.length)return {ended:false,armorBonus:0,attackPenalty:0,smoke:false};
  let raw=prompt(`${enemy.name} declares an Attack against Lyra.\n\nAvailable Reactions:\n${opts.map((c,i)=>`${i+1}. ${c.name} — ${c.cost} Action${c.cost===1?'':'s'}`).join('\n')}\n\nCancel = no Reaction`);
@@ -8219,7 +8234,7 @@ if(typeof addHeroCondition==='function'){
    if(h==='Lucien'){
     if((c=offer('H015-013',`${en.name} targets Lucien.`)))out.reduce+=2;
     const runtime=window.ascEnemyRuntime1074;
-    const moved=runtime?.arrowsSidestepWindow1061?.()?await runtime.arrowsSidestep1061(en):
+    const moved=runtime?.arrowsPhaseReactionWindow1061?.()?await runtime.arrowsSidestep1061(en):
      offer('H015-014',`${en.name} targets Lucien. Sidestep?`)&&moveOne(h,true,'Sidestep');
     if(moved){
      const ep=findE(en),np=heroPos(h);

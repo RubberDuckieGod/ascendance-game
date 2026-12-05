@@ -3082,20 +3082,22 @@ function phaseArrowsMoves1061(job){
   .map(play=>play.arrowsReaction).filter(proof=>proof?.option.arrows);
 }
 function arrowsReactionChoice1061(r,rn,ws,id,cmd,g,job,reject){
- const hero=cmd.targetId,isLyra=hero==='Lyra',rule=encounterEffects1070.arrowsReactions[hero];
+ const hero=cmd.targetId,isLyra=hero==='Lyra',stage=cmd.lyraStage;
+ const smoke=stage==='smoke'||stage==='settle-smoke';
+ const rule=encounterEffects1070.arrowsReactions[isLyra?(smoke?'H002-008':'H002-007'):'H015-014'];
  const plays=isLyra?(job.lyraPlays1061??=new Map()):(job.sidestepPlays1061??=new Map());
  const answer=data=>send(ws,{type:'ENEMY_CHOICE_RESULT1074',room:rn,from:'SERVER',data:{id,hero,...data}});
  if(job===r.enemyActivation1074){answer({optionId:'decline'});return}
- if(cmd.lyraStage==='settle-evasive'||cmd.sidestepStage==='settle'){
+ if(stage==='settle-evasive'||stage==='settle-smoke'||cmd.sidestepStage==='settle'){
   const play=plays.get(cmd.cardUid),proof=play?.arrowsReaction,expected=proof&&{beforeActions:play.actionsBefore,
    afterActions:play.actionsBefore-proof.option.cost,to:proof.option.to||null};
-  if(!proof||play.id!==cmd.priorId||play.enemyId!==cmd.sourceUid||!isDeepStrictEqual(expected,cmd.evasiveResult??cmd.sidestepResult)){
+  if(!proof||proof.card.id!==rule.id||play.id!==cmd.priorId||play.enemyId!==cmd.sourceUid||!isDeepStrictEqual(expected,smoke?cmd.smokeResult:isLyra?cmd.evasiveResult:cmd.sidestepResult)){
    reject(`${rule.name} requires the approved Move and its full saved Action cost.`);return;
   }
   proof.confirmed=true;
-  answer(isLyra?{evasiveSettled:true}:{sidestepSettled:true});return;
+  answer(smoke?{smokeSettled:true}:isLyra?{evasiveSettled:true}:{sidestepSettled:true});return;
  }
- const witness=isLyra?cmd.evasiveProof:cmd.sidestepProof,trial=clone3301(g),source=enemyWorld1074.find(trial,cmd.sourceUid,false);
+ const witness=smoke?cmd.smokeProof:isLyra?cmd.evasiveProof:cmd.sidestepProof,trial=clone3301(g),source=enemyWorld1074.find(trial,cmd.sourceUid,false);
  const body=statusRules33627.body(trial,hero),card=heroCardZones3310(trial,hero).hand.find(row=>row.uid===cmd.cardUid&&row.id===rule.id);
  const alreadyCountered=!isLyra&&[...(job.postDamageCounterPlays1061?.values()||[])].filter(play=>play.hero===hero).length;
  const actionsSpent=[...plays.values()].reduce((n,play)=>n+(play.arrowsReaction?.option.cost||1),Number(alreadyCountered));
@@ -3119,12 +3121,14 @@ function arrowsReactionChoice1061(r,rn,ws,id,cmd,g,job,reject){
   decline();return;
  }
  const options=encounterEffects1070.arrowsReactionChoices(trial,hero,cmd.cardUid,actionsSpent);
- if(!options.length||[...r.enemyChoices1074.values()].some(choice=>choice.jobToken===job.token&&choice.arrowsReaction?.hitId===witness.hitId)){
+ const offered=[...r.enemyChoices1074.values()].some(choice=>choice.jobToken===job.token&&choice.arrowsReaction?.hitId===witness.hitId&&
+  (choice.arrowsReaction.card.id===rule.id||!choice.result||choice.result.optionId!=='decline'));
+ if(!options.length||offered){
   decline();return;
  }
- const choice={id,hero,ability:isLyra?'H002-007.Evasive':'H015-014.Sidestep',prompt:`${source.en.name} declares an Attack against ${hero}. ${rule.name} — choose one.`,
+ const choice={id,hero,ability:smoke?'H002-008.SmokeBomb':isLyra?'H002-007.Evasive':'H015-014.Sidestep',prompt:`${source.en.name} declares an Attack against ${hero}. ${rule.name} — choose one.`,
   options:[...options.map(({id,label})=>({id,label})),{id:'decline',label:'Decline Reaction'}],hand:[],jobToken:job.token,
-  resolverRole:job.resolverRole,...(isLyra?{lyraStage:'evasive'}:{}),
+  resolverRole:job.resolverRole,...(isLyra?{lyraStage:stage}:{}),
   arrowsReaction:{hero,card,options,round:g.round,hitId:witness.hitId,enemyId:cmd.sourceUid,actions}};
  rememberEnemyChoice1074(r,choice);offerEnemyChoice1074(r,rn,choice);
 }
@@ -3132,8 +3136,8 @@ function arrowsReactionChoice1061(r,rn,ws,id,cmd,g,job,reject){
 function lyraTimingChoice1061(r,rn,ws,id,cmd,g,reject){
  const job=equipmentReactionJob1061(r,ws,cmd,g),stage=cmd.lyraStage,hero='Lyra';
  const immediate=job===r.enemyActivation1074;
- if(!job||cmd.targetId!==hero||!['declare','feint','feint-discard','settle-counter','evasive','settle-evasive'].includes(stage)){reject('Lyra’s Reaction requires the active rules worker and Attack window.');return}
- if(stage==='evasive'||stage==='settle-evasive'){arrowsReactionChoice1061(r,rn,ws,id,cmd,g,job,reject);return}
+ if(!job||cmd.targetId!==hero||!['declare','feint','feint-discard','settle-counter','evasive','settle-evasive','smoke','settle-smoke'].includes(stage)){reject('Lyra’s Reaction requires the active rules worker and Attack window.');return}
+ if(['evasive','settle-evasive','smoke','settle-smoke'].includes(stage)){arrowsReactionChoice1061(r,rn,ws,id,cmd,g,job,reject);return}
  const answer=(result={optionId:'decline'})=>send(ws,{type:'ENEMY_CHOICE_RESULT1074',room:rn,from:'SERVER',data:{id,hero,...result}});
  const source=enemyWorld1074.find(g,cmd.sourceUid)?.en;
  const zones=heroCardZones3310(g,hero),body=statusRules33627.body(g,hero),plays=job.lyraPlays1061??=new Map();
@@ -3203,7 +3207,7 @@ function validateArrowsReaction1061(next,proof){
  const discarded=zones.discard.find(held=>held.uid===card.uid),projected=encounterEffects1070.arrowsMoveState(next);
  if(!confirmed||!isDeepStrictEqual(discarded,card)||[...zones.hand,...zones.deck].some(held=>held.uid===card.uid)||
     option.arrows?.ids.some(id=>!isDeepStrictEqual(projected[id],{hero,round})))
-  return `${encounterEffects1070.arrowsReactions[hero].name} must pay, discard and settle the approved voluntary Move.`;
+  return `${encounterEffects1070.arrowsReactions[card.id].name} must pay, discard and settle the approved Reaction.`;
  return null;
 }
 function validateSidestep1061(job,next){
@@ -3498,7 +3502,7 @@ function enemyChoiceCommand1074(r,rn,ws,type,cmd){
   }
   plays.set(proof.card.uid,{id,enemyId:proof.enemyId,actionsBefore:proof.actions,
    arrowsReaction:{hero:proof.hero,card:proof.card,round:proof.round,option:selected},receipt:{cardUid:proof.card.uid,optionId:option.id,discardUid:null}});
-  if(isLyra)result.evasiveOption=selected;else result.sidestepOption=selected;
+  if(c.lyraStage==='smoke')result.smokeOption=selected;else if(isLyra)result.evasiveOption=selected;else result.sidestepOption=selected;
  }
  if(c.lyraStage&&['stealth','counter','expose','discard'].includes(option.id)){
   const stageJob=r.enemyActivation1074||r.phaseTxn3320,plays=stageJob?.lyraPlays1061;
