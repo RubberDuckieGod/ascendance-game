@@ -57,8 +57,8 @@ async function open(page, url, errors) {
   await page.waitForFunction(() => window.ascEncounterDeck33624 && window.ascDowntime33622);
 }
 
-async function seed(page, { search = 'SD069', encounter = 'EN030', online = false, location, fixed, actions=3, quest='Q003', followUp=null, ambushTarget=false } = {}) {
-  return page.evaluate(({ search, encounter, online, reward, location, fixed, actions, quest, followUp, ambushTarget }) => {
+async function seed(page, { search = 'SD069', encounter = 'EN030', online = false, location, fixed, actions=3, quest='Q003', followUp=null, ambushTarget=false, nextSearch=[] } = {}) {
+  return page.evaluate(({ search, encounter, online, reward, location, fixed, actions, quest, followUp, ambushTarget, nextSearch }) => {
     init(quest, online ? ['Garruk', 'Rowan'] : ['Garruk']);
     g.campaign.instanceId32537 = 'goblin-signal-audit';
     if (!ascMasterworksDowntimeCapability1061.activateFresh(g)) throw Error('Masterworks did not activate.');
@@ -88,7 +88,7 @@ async function seed(page, { search = 'SD069', encounter = 'EN030', online = fals
       g.encDeck.push(extra);
       if(followUp.equipment)g.equipmentDecks={Rare:[followUp.equipment]};
     }
-    g.searchDeck = [structuredClone(SEARCH.find(card => card.id === search))];
+    g.searchDeck = [search,...nextSearch].map(id=>structuredClone(SEARCH.find(card=>card.id===id)));
     if (!valid(g.searchDeck[0], tile)) throw Error(`${tileId} must be eligible for ${search}.`);
     g.lootDeck = [reward, reward];
     g.lootDiscard = [];
@@ -108,7 +108,7 @@ async function seed(page, { search = 'SD069', encounter = 'EN030', online = fals
       save.explorationAuthority3305 = { version: '3.30.7', seq: 6, pendingByHero: {} };
     }
     return save;
-  }, { search, encounter, online, reward, location, fixed, actions, quest, followUp, ambushTarget });
+  }, { search, encounter, online, reward, location, fixed, actions, quest, followUp, ambushTarget, nextSearch });
 }
 
 async function join(page, hero) {
@@ -723,6 +723,44 @@ for(const scenario of [
    }
    expect(prompts.filter(text=>text.includes('Top Encounter: Quiet Road'))).toHaveLength(scenario.answer==='leave'?0:scenario.rejoin?2:1);
    await info.attach('wounded-hunter-native', {contentType:'application/json',body:JSON.stringify({scenario,final,prompts})});
+   expect(errors).toEqual([]);
+  }finally{if(peer)await peer.close()}
+ });
+}
+
+for(const online of [false,true]){
+ signalTest(`SD045 moves one owned physical Hero card and bottoms Quiet Discovery in ${online?'a room':'solo'}`,
+ async({page,browser,server},info)=>{
+  const errors=[];
+  await open(page,server.url,errors);
+  const initial=await seed(page,{search:'SD045',nextSearch:['SD076','SD071'],online,location:'L001',actions:1});
+  const peer=online?await browser.newPage():null;
+  const view=(game=g)=>{
+   const owner=game.heroRuntimeStates.Garruk;
+   return {hand:owner.hand.map(card=>card.uid),deck:owner.deck.map(card=>card.uid),
+    search:game.searchDeck.map(card=>card.id),discard:(game.partySearchDiscard1058||[]).map(card=>card.id),
+    actions:owner.actions,searches:game.tiles['0,0'].searchCount};
+  };
+  try{
+   if(peer){
+    fs.writeFileSync(path.join(server.dir,`${room}.json`),JSON.stringify({room,state:initial}));
+    await open(peer,server.url,errors);
+    await join(page,'Garruk');
+    await join(peer,'Rowan');
+    await page.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Garruk');
+   }
+   await drawSearch(page,'SD045','Quiet Discovery');
+   const before=await page.evaluate(view);
+   expect(before).toMatchObject({search:['SD076','SD071'],discard:[],actions:0,searches:0});
+   expect(before.deck.length).toBeGreaterThan(0);
+   await page.locator('#resolveSearch').click();
+   await page.waitForFunction(()=>!pSearch);
+   const expected={...before,hand:[...before.hand,before.deck[0]],deck:before.deck.slice(1),
+    search:['SD076','SD071','SD045'],searches:1};
+   await expect.poll(()=>page.evaluate(view)).toEqual(expected);
+   if(peer)await expect.poll(async()=>peer.evaluate(view,(await canonical(peer)).game)).toEqual(expected);
+   await info.attach('quiet-discovery', {contentType:'application/json',
+    body:JSON.stringify({online,drawn:before.deck[0],search:expected.search,searches:1})});
    expect(errors).toEqual([]);
   }finally{if(peer)await peer.close()}
  });

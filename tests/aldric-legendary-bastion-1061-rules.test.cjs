@@ -22,6 +22,26 @@ function fixture(){
 }
 const firstHit={hitId:'typed-attack/1',heroHpBefore:14,heroHpAfter:12};
 
+test('Q021 Ritual Pulse reads the remaining Cathedral Foci and damages only the Heroes in Ysara’s Location',()=>{
+ const g=fixture(),printed=W.C.get('E048'),enemy={...printed,enemyId:'E048',enemyUid1074:'YSARA',conditions:[]};
+ Object.assign(g.campaign,{currentQuest:'Q021',c2Quest:{id:'Q021',counters:{focus:3},flags:{cathedralSetup:true}}});
+ Object.assign(g.tiles['0,0'],{id:'L086',name:'Black Cathedral',enemies:[enemy]});
+ g.phase='Enemy Phase';
+ const pulse=W.activationStart(g,enemy,{activationPlan:plan=>plan}).effects.filter(effect=>effect.ability==='E048.RitualPulse');
+ assert.deepEqual(pulse.map(effect=>[effect.targetId,effect.amount,effect.unavoidable]),[['Aldric',1,true]]);
+ g.conditions=['Protected','Barrier'];
+ W.apply(g,pulse[0]);
+ assert.deepEqual([g.hp,g.lyra.hp],[13,7]);
+ assert.deepEqual(g.conditions,['Protected','Barrier']);
+ assert.equal(S.heroDamage(g,'Aldric',1),0);
+ assert.deepEqual(g.conditions,['Barrier']);
+ assert.equal(S.heroDamage(g,'Aldric',2),0);
+ assert.deepEqual(g.conditions,[]);
+ assert.equal(g.hp,13);
+ g.campaign.c2Quest.counters.focus=0;
+ assert.equal(W.activationStart(g,enemy,{activationPlan:plan=>plan}).effects.some(effect=>effect.ability==='E048.RitualPulse'),false);
+});
+
 test('Last Citadel pays one general Action, protects current other allies from Enemy movement and expires at Aldric’s next start',()=>{
  const C=R.lastCitadel,g=fixture();
  g.xp.Aldric=7699;

@@ -1332,7 +1332,9 @@ function runicEquipmentCastScope1061(game,hero,card,claim,weapon){
     !isDeepStrictEqual(claim,{cardId:card.id,cardUid:card.uid,encounter:encounterKey})||
     !/\bArcane\b/i.test(card.traits||'')||weapon==='EQ074'&&!/\bSpell\b/i.test(card.traits||'')||
     game.phase!=='Hero Phase'||game.roomAuthority3300?.turnHero!==hero||
-    !equipmentInstances1061.weaponEtchingDamage(game,hero,weapon))return null;
+    !(weapon==='EQ061'?statusRules33627.wearWeapon(game,hero,weapon):
+      equipmentInstances1061.weaponEtchingDamage(game,hero,weapon))||
+    weapon==='EQ061'&&statusRules33627.body(game,hero)?.apprenticeStaffUsedEncounter32611===encounterKey)return null;
  const store=enemyStore1074(game),field=weapon==='EQ061'?'runicApprenticeCasts1061':'runicWandCasts1061';
  const used=store[field]?.[hero];
  return {store,field,current:used?.encounter===encounterKey?used:null};
@@ -2990,7 +2992,7 @@ function arcaneBarrierChoice1061(r,rn,ws,id,cmd,g,reject){
  if(!proof){answer({optionId:'decline'});return;}
  const enemy=enemyWorld1074.find(g,proof.enemyId,false).en;
  const choice={id,hero,ability:'H004-007.ArcaneBarrier',prompt:`${enemy.name} attacks ${proof.defender} in Vaelis’s Location. Play Arcane Barrier?`,
-  options:[{id:'barrier',label:'Play Arcane Barrier (1 Action)'},{id:'decline',label:'Decline Reaction'}],hand:[],
+  options:[{id:'barrier',label:`Play Arcane Barrier (${proof.cost===0?'0 Actions':'1 Action'})`},{id:'decline',label:'Decline Reaction'}],hand:[],
   jobToken:job.token,resolverRole:job.resolverRole,arcaneBarrier1061:{...proof,choiceId:id,
    ...(request.command===undefined?{phaseTidalMoves:Math.max(0,(request.route?.length||1)-1)}:{})}};
  rememberEnemyChoice1074(r,choice);offerEnemyChoice1074(r,rn,choice);
@@ -3003,8 +3005,10 @@ function validateArcaneBarrierPhase1061(job,before,next,{immediate=false}={}){
  if(!plays.size)return null;
  const zones=heroCardZones3310(next,rule.hero),prior=heroCardZones3310(before,rule.hero);
  const enemies=enemyMap3301(next),defeats=[];
- let blood,drain;
+ let blood,drain,staffEncounter,totalCost=0;
  for(const {settled:{receipt,requiresAbsent}} of plays.values()){
+  totalCost+=receipt.cost??rule.cost;
+  if(receipt.staffEncounter)staffEncounter=receipt.staffEncounter;
   const {cardUid,retaliation}=receipt,card=prior.hand.find(row=>row.uid===cardUid),copies=zones.discard.filter(row=>row.uid===cardUid);
   if(!card||copies.length!==1||!isDeepStrictEqual(copies[0],card)||[...zones.hand,...zones.deck].some(row=>row.uid===cardUid))
    return 'Vaelis must discard the approved physical Arcane Barrier.';
@@ -3014,10 +3018,11 @@ function validateArcaneBarrierPhase1061(job,before,next,{immediate=false}={}){
   blood=retaliation?.vampiric?.effects?.blood||blood;
   drain=retaliation?.vampiric?.effects?.lifeDrain||drain;
  }
- if(immediate&&getHeroActions3300(next,rule.hero)>getHeroActions3300(before,rule.hero)-plays.size*rule.cost)
+ if(immediate&&getHeroActions3300(next,rule.hero)>getHeroActions3300(before,rule.hero)-totalCost)
   return 'Vaelis must pay the approved Arcane Barrier Actions.';
  if(enemyWorld1074.scope(before)===enemyWorld1074.scope(next)){
   const store=enemyWorld1074.state(next);
+  if(staffEncounter)statusRules33627.body(next,rule.hero).apprenticeStaffUsedEncounter32611=staffEncounter;
   const effects=blood&&store.effects.filter(effect=>enemyWorld1074.effectKey(effect)===enemyWorld1074.effectKey(blood));
   if(blood&&(effects.length!==1||!isDeepStrictEqual(effects[0],blood))||drain&&store.receipts.lifeDrain1061?.[rule.hero]!==drain.turn)
    return 'The Enemy job must retain Arcane Barrier’s approved Vampiric Longsword effects.';
@@ -3457,12 +3462,13 @@ function lastCitadelChoice1061(r,rn,ws,id,cmd,g,reject){
  }
  if(direct){
   const sword=knightsLongsword1061,sourceId=source.en.roomEnemyId3301||source.uid;
+  const ritual=R.ritualPulse(direct),drowning=direct.ability==='E097.DrowningToll'&&sword.directRule(direct);
   const route=proof.sourceRoute===undefined?null:dragonfireOverwatch1061.enemyEntryRoute(g,sourceId,proof.sourceRoute);
   const validSource=proof.sourceRoute===undefined?source.key===proof.sourceKey:route?.at(-1)===proof.sourceKey;
-  if(!sword.directRule(direct)||direct.ability!=='E097.DrowningToll'||W.find(g,direct.sourceUid,false)?.en!==source.en||
+  if(!ritual&&!drowning||ritual&&redirection||W.find(g,direct.sourceUid,false)?.en!==source.en||
      proof.hitId!==sword.directHitId(direct)||!validSource||!g.tiles[proof.sourceKey]||
      (redirection?.hero??direct.targetId)!==hero||proof.heroHpBefore-proof.heroHpAfter!==direct.amount){
-   reject('Last Citadel needs Drowning Toll’s real damaged Hero and activation.');return;
+   reject('Last Citadel needs the Enemy effect’s real damaged Hero and activation.');return;
   }
   const preview=clone3301(g),row=W.find(preview,sourceId,false);
   if(row.key!==proof.sourceKey){
@@ -3470,8 +3476,8 @@ function lastCitadelChoice1061(r,rn,ws,id,cmd,g,reject){
    (preview.tiles[proof.sourceKey].enemies??=[]).push(row.en);
   }
   const expected=W.activationStart(preview,row.en,{choices:{[direct.ability]:direct.targetId},activationPlan:plan=>plan}).effects
-   .find(effect=>effect.ability===direct.ability&&effect.type==='damage');
-  if(!isDeepStrictEqual(expected,direct)){reject('Last Citadel needs Drowning Toll’s printed damage effect.');return;}
+   .find(effect=>effect.ability===direct.ability&&effect.type==='damage'&&effect.targetId===direct.targetId);
+  if(!isDeepStrictEqual(expected,direct)){reject('Last Citadel needs the printed Enemy damage effect.');return;}
  }
  const count=value=>Number.isSafeInteger(value)&&value>=0;
  const available=getHeroActions3300(g,hero)-holdTheLinePaid1061(job,hero);
@@ -6418,6 +6424,11 @@ function finishSearch3305(r,hero,cancel=false,cmd={}){
   if(hunterResult.stage!=='done')return {changed:!!hunterResult.paid,pending:clone3301(p),woundedHunter1061:hunterResult,
    ...(hunterResult.paid?{resourceChanged:true,fullStateChanged:true}:{})};
  }
+ const quietDiscovery=!cancel&&!manifest&&searchId==='SD045';
+ if(quietDiscovery&&(
+  p.hero!==hero||p.round!==Number(g.round||1)||!tile||tile.revealed===false||tile.unrevealed||tile.faceDown||
+  !p.free&&(p.tileKey!==enemyWorld1074.key(statusRules33627.position(g,hero))||(tile.enemies||[]).some(enemy=>Number(enemy.hp)>0))
+ ))return {error:'Resolve Quiet Discovery at the current Search Location.'};
  const settlesStats=!cancel&&!manifest&&cmd.canonicalSearchStats1061===true&&roomSearchStats1061.has(searchId)&&getHeroActions3300(g,hero)===0;
  if(settlesStats&&(p.hero!==hero||p.round!==Number(g.round)||!tile||!p.free&&
     p.tileKey!==enemyWorld1074.key(statusRules33627.position(g,hero))))return {error:'Resolve the current Search at its Location.'};
@@ -6531,6 +6542,7 @@ function finishSearch3305(r,hero,cancel=false,cmd={}){
   partyResourceSources1058.questLedgerSearch(g,hero,p.tileKey);
  const merchant=!cancel&&!manifest&&merchantTerrain33627.searchOffer(g,p);
  if(debris)scatteredDebris1061.settle(g,p,{cancel,shuffle:shuffle3305,skipped:p.skipped});
+ else if(!special&&!cancel&&searchId==='SD045')C1058.bottomQuietDiscovery(g,p.card,p.skipped||[],shuffle3305);
  else if(!special&&!cancel&&searchId===woundedHunter1061.cardId)woundedHunter1061.discard(g,p,p.skipped||[],shuffle3305);
  else if(!special)g.searchDeck=shuffle3305([...(g.searchDeck||[]),...(p.skipped||[]),p.card]);
  const beforeEvidence1058=partyResources1058.balances(g).evidence,evidence1058=awardSearchEvidence1058(g,p,cancel),suspicion1058=C1058.evidenceGain(g,beforeEvidence1058,'search');
@@ -6563,6 +6575,13 @@ function finishSearch3305(r,hero,cancel=false,cmd={}){
  }
  if(moveCard==='SD033')searchShortcut1061.grant(g,hero);
  if(moveCard==='SD022'&&(!mechanics33621.equipped(g,hero,'EQ025')||verifiedAttackTurn1061(g,hero)))holdSearchMove1061(g,hero,moveCard);
+ let quietDiscoveryReward;
+ if(quietDiscovery){
+  const drawn=healingSummons33627.draw(g,hero,1,{random:()=>crypto.randomInt(0,0x100000000)/0x100000000});
+  const cabinLoot=searchPackCache1061.cabinLoot(g,hero,tile,p.consumeSearch,count=>crypto.randomInt(count));
+  if(cabinLoot?.dragonlordsHoard1061)r.goldContext1067={source:'Loot acquisition',hero,cardId:'LT153',detail:'Dragonlord’s Hoard'};
+  quietDiscoveryReward={drawn,...(cabinLoot?{cabinLoot}:{})};
+ }
  const inscriptionReward=inscription?withEnemyRules1074(g,()=>
   C1058.oldKingdomInscription(g,hero,tile,()=>crypto.randomInt(0,0x100000000)/0x100000000)):null;
  const silenceDraws=unnaturalSilence&&searchEncounter?.pending?C1058.unnaturalSilence(g,()=>crypto.randomInt(0,0x100000000)/0x100000000):null;
@@ -6573,6 +6592,7 @@ function finishSearch3305(r,hero,cancel=false,cmd={}){
   ...(hunterResult?{woundedHunter1061:hunterResult,fullStateChanged:true,...(hunterResult.paid?{resourceChanged:true}:{})}:{}),
   ...(silenceDraws?{unnaturalSilenceDraws1061:silenceDraws,heroChanged:true,fullStateChanged:true}:{}),
   ...(inscriptionReward?{oldKingdomInscription1061:inscriptionReward,heroChanged:true,fullStateChanged:true}:{}),
+  ...(quietDiscoveryReward?{quietDiscovery1061:quietDiscoveryReward,heroChanged:true,resourceChanged:true,fullStateChanged:true}:{}),
   ...(preparedAmbush&&searchEncounter?.pending&&preparedAmbush1061.begin(g)?{preparedAmbush1061:true,fullStateChanged:true}:{}),
   ...(packCacheReward?{packCacheReward1061:packCacheReward,fullStateChanged:true,resourceChanged:true,heroChanged:!abandonedPack}:{}),
   ...(searchStats?{searchStats1061:searchStats,fullStateChanged:true,heroChanged:true}:{}),
@@ -9487,7 +9507,7 @@ wss.on('connection',ws=>{
    const debrisTransaction=op==='SEARCH_DRAW'&&scatteredDebris1061.applies(g.tiles?.[cmd.tileKey],cmd.consumeSearch)||
     (op==='SEARCH_RESOLVE'||op==='SEARCH_CANCEL')&&!!pending?.scatteredDebris1061;
    const searchRewardTransaction=op==='SEARCH_RESOLVE'&&pending?.kind==='search'&&(
-    ['SD004','SD076','SD080','SD095'].includes(exploreCardKey3305(pending.card))||cmd.canonicalHiddenCache1061===true&&exploreCardKey3305(pending.card)==='SD001'||
+    ['SD004','SD045','SD076','SD080','SD095'].includes(exploreCardKey3305(pending.card))||cmd.canonicalHiddenCache1061===true&&exploreCardKey3305(pending.card)==='SD001'||
     searchPackCache1061.handles(exploreCardKey3305(pending.card))||searchGoldRewards1061.handles(exploreCardKey3305(pending.card))||Object.hasOwn(directTravelSearchModifier,exploreCardKey3305(pending.card))||
     cmd.canonicalSearchStats1061===true&&roomSearchStats1061.has(exploreCardKey3305(pending.card))&&getHeroActions3300(g,hero)===0||
     oneDamageSearch1061.has(exploreCardKey3305(pending.card))&&party3300(g).some(h=>statusRules33627.armorDefenseReady1061(g,h,'EQ083'))||

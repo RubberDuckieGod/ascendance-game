@@ -5424,7 +5424,8 @@ resolveSearch=function(packChoice){
  if(!rules?.handles(c.id)&&t.id==='L036'&&!t.wellStockedCabinUsed){t.wellStockedCabinUsed=true;drawItemLootForHero(state.hero)}
  if(state.scatteredDebris1061){
   if(!state.roomAuthority3305)window.ascScatteredDebris1061.settle(g,state,{shuffle,skipped:skipSearch});
- }else if(hunterSearch)hunter.discard(g,state,skipSearch,shuffle);
+ }else if(c.id==='SD045'&&window.ascPartyResourceExtras1058)window.ascPartyResourceExtras1058.bottomQuietDiscovery(g,c,skipSearch,shuffle);
+ else if(hunterSearch)hunter.discard(g,state,skipSearch,shuffle);
  else{g.searchDeck.push(...skipSearch,c);shuffle(g.searchDeck)}
  skipSearch=[];pSearch=null;
  paintScatteredDebris1061();paintPackSearchChoice1061();$('#searchDraw').classList.add('hidden');log('Skipped Search cards returned; deck shuffled.');
@@ -11261,6 +11262,15 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
     if(ack.resource)mpHandleMessage({type:'RESOURCE_STATE',room:mpRoom,from:'SERVER',data:ack.resource});
     if(ack.exploration)apply(ack.exploration,'lost-merchant');
     window.ascMerchantTerrain33627?.showLostMerchant(ack.result.lostMerchant1061,searchingHero);
+    return true;
+   }
+   if(ack.result?.quietDiscovery1061){
+    if(ack.state)mpHandleMessage({type:'STATE',room:mpRoom,from:'SERVER',data:ack.state});
+    if(ack.heroState)mpHandleMessage({type:'HERO_STATE',room:mpRoom,from:'SERVER',data:ack.heroState});
+    if(ack.resource)mpHandleMessage({type:'RESOURCE_STATE',room:mpRoom,from:'SERVER',data:ack.resource});
+    if(ack.exploration)apply(ack.exploration,'quiet-discovery');
+    const cabin=ack.result.quietDiscovery1061.cabinLoot;
+    if(cabin?.itemId)showSearchLootReward(searchingHero,cabin);
     return true;
    }
    if(ack.result?.oldKingdomInscription1061){
