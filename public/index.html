@@ -4870,9 +4870,9 @@ async function runtimeHeroReactionWindow(en,target,die,atk,raw,enemyRange){let h
   if(ally==='Mira'&&!heroDefeated('Mira')){let mp=heroPos('Mira');if(mp.x===target.x&&mp.y===target.y){c=extraReactionOffer('Mira','H010-017',`${heroDisplayName(h)} would suffer damage. Mira may use Energy Shield.`);if(c&&spendExtraReaction('Mira',c)){out.reduce+=2;out.name=c.name}}}
  }
  return out}
-async function extraEnemyEntryReactionWindow(en,p){
+async function extraEnemyEntryReactionWindow(en,p,route){
  if(isPartyHero('Mira')&&!heroDefeated('Mira')){let mp=heroPos('Mira');if(mp.x===p.x&&mp.y===p.y){let c=extraReactionOffer('Mira','H010-018',`${en.name} enters Mira's Location.`);if(c&&spendExtraReaction('Mira',c)){en.hp=Math.max(0,en.hp-2);log(`Automatic Countermeasure: ${en.name} suffers 2 damage before continuing.`)}}}
- if(en.hp>0&&isPartyHero('Rowan')&&!heroDefeated('Rowan')&&!window.ascEnemyHeroAttack1074?.crossbowUnloaded(g,'Rowan')){let rp=heroPos('Rowan'),d=graphDistance(rp.x,rp.y,p.x,p.y);if(d<=locationRangedAttackRange('Rowan',3,g.tiles[key(rp.x,rp.y)],p.t)){let c=extraReactionOffer('Rowan','H005-017',`${en.name} enters ${p.t.name}, within Rowan's range.`);if(c&&spendExtraReaction('Rowan',c)){extraBasicAttackAgainst('Rowan',{en,t:p.t,dist:d},'Overwatch',c.uid)}}}
+ if(en.hp>0&&isPartyHero('Rowan')&&!heroDefeated('Rowan')&&!window.ascEnemyHeroAttack1074?.crossbowUnloaded(g,'Rowan')){let rp=heroPos('Rowan'),d=graphDistance(rp.x,rp.y,p.x,p.y);if(d<=locationRangedAttackRange('Rowan',3,g.tiles[key(rp.x,rp.y)],p.t)){const held=extraCardInHand('Rowan','H005-017');if(await window.ascEnemyRuntime1074?.dragonfireOverwatch(en,p,held,route))return;let c=extraReactionOffer('Rowan','H005-017',`${en.name} enters ${p.t.name}, within Rowan's range.`);if(c&&spendExtraReaction('Rowan',c)){extraBasicAttackAgainst('Rowan',{en,t:p.t,dist:d},'Overwatch',c.uid)}}}
 }
 function chooseHeroHere(h,includeSelf=true,label='Choose Hero'){return choosePartyHero(heroesAt(h,includeSelf),label)}
 function moveExtraByCard(h,c,maxSteps=1,ignoreEngage=false){let st=runtimeHeroState(h);for(let step=0;step<maxSteps;step++){let ns=neighbors(st.x,st.y);if(!ns.length)break;let raw=prompt(`${c.name}: choose Location${step?' (0 = stop)':''}\n`+ns.map((n,i)=>`${i+1}. ${g.tiles[key(n.x,n.y)].name}`).join('\n')+(step?'\n0. Stop':''));if(step&&parseInt(raw,10)===0)break;let n=ns[parseInt(raw,10)-1];if(!n)break;enterHeroLocation(h,n.x,n.y,c.name)} }
@@ -5241,7 +5241,6 @@ function equipmentAfterDamage321(hero,e,dmg,dead){if(dmg<=0)return;let ids=eqIds
  if(ids.includes('EQ007')){let k='eq007r'+g.round;if(st[k]!==g.round){healHeroBy(hero,1,'Vampiric Longsword');st[k]=g.round}}
  if(ids.includes('EQ015')&&!e.eq015Sundered){e.armor=Math.max(0,(e.armor||0)-1);e.eq015Sundered=true;log(`Sundering Blow: ${e.name} loses 1 Armor for this encounter.`)}
  if(ids.includes('EQ019'))addCond(e,'Bleeding');if(ids.includes('EQ040'))addCond(e,'Poisoned');
- if(ids.includes('EQ147')||carriedLoot321(hero,'LT147')){let k='lt147r';if(st[k]!==g.round){e.hp=Math.max(0,e.hp-1);st[k]=g.round;log('Dragonfire Ember: +1 damage.')}}
  if(dead&&ids.includes('EQ007')){addHeroCondition(hero,'Inspired');log('Blood Hunger: Inspired represents the +1 Attack through the next turn.')}
  if(dead&&ids.includes('EQ101')){g.gold=(g.gold||0)+5;log('Goblin Fang Talisman: +5 Gold.')}}
 const _runtimeHeroAttackEnemy321=runtimeHeroAttackEnemy;runtimeHeroAttackEnemy=function(h,c,q,bonus=0,ignoreArmor=0){let ctx=equipmentAttackContext321(h,q.en),before=q.en.hp,res=_runtimeHeroAttackEnemy321(h,c,q,bonus+ctx.bonus,Math.max(ignoreArmor,ctx.ignore));if(ctx.post&&q.en.hp>0){q.en.hp=Math.max(0,q.en.hp-ctx.post);log(`${equipmentById(g.equipped?.[h]?.Weapon)?.name||'Equipment'}: +${ctx.post} bonus damage.`)}equipmentAfterDamage321(h,q.en,Math.max(0,before-q.en.hp),q.en.hp<=0);if(q.en.hp<=0&&q.t?.enemies?.includes(q.en))q.t.enemies=q.t.enemies.filter(x=>x!==q.en);return q.en.hp<=0};
@@ -8173,7 +8172,7 @@ if(typeof addHeroCondition==='function'){
    if(h==='Garruk'&&(c=offer('H012-013',`${en.name} would damage Garruk.`)))out.reduce+=2;
    if(h==='Veyra'){if((c=offer('H013-014',`${en.name} declares an Attack.`)))addEnemyStatus(en,'Weakened');if((c=offer('H013-015',`${en.name} would damage Veyra.`)))out.reduce+=hasHarmful(en)?3:2}
    if(h==='Mordren'&&(S().bone[locKey(h)]||0)>0&&(c=offer('H014-012',`${en.name} would damage Mordren.`))){removeBone(locKey(h));out.reduce+=4}
-   if(h==='Lucien'){if((c=offer('H015-013',`${en.name} targets Lucien.`)))out.reduce+=2;if((c=offer('H015-014',`${en.name} targets Lucien. Sidestep?`))){let before={...heroPos(h)};if(moveOne(h,true,'Sidestep')){let ep=findE(en),np=heroPos(h);if(ep&&graphDistance(ep.x,ep.y,np.x,np.y)>enemyRange)out.cancel=true}}if(!out.cancel&&Math.max(0,raw-(out.reduce||0)-(out.armor||0))===0){c=offer('H015-005',`${en.name}'s Attack will deal 0 damage. Riposte?`);if(c)out.counter=true}}
+   if(h==='Lucien'){if((c=offer('H015-013',`${en.name} targets Lucien.`)))out.reduce+=2;if((c=offer('H015-014',`${en.name} targets Lucien. Sidestep?`))){let before={...heroPos(h)};if(moveOne(h,true,'Sidestep')){let ep=findE(en),np=heroPos(h);if(ep&&graphDistance(ep.x,ep.y,np.x,np.y)>enemyRange)out.cancel=true}}if(!window.ascEnemyRuntime1074?.handles(en)&&!out.cancel&&Math.max(0,raw-(out.reduce||0)-(out.armor||0))===0){c=offer('H015-005',`${en.name}'s Attack will deal 0 damage. Riposte?`);if(c)out.counter=true}}
    if(h==='Asha'){if((c=offer('H016-015',`${en.name} would damage Asha.`)))out.reduce+=2;if((c=offer('H016-016',`${en.name} targets Asha.`)))out.armor+=1}
    return out};
  // Cross-Hero reactions: Dead Interpose and Asha Protective Ancestor / Spirit Warning.
@@ -8186,7 +8185,7 @@ if(typeof addHeroCondition==='function'){
      if(h==='Garruk'&&!globalThis.ascHeroRuntime3362&&x.bloodrageRound!==g.round){x.bloodrageRound=g.round;x.bloodrageBonus=2;log('Bloodrage: Garruk’s next Attack this Round gains +2 Attack.')}
      let en=x.lastEnemyAttacker329,ep=en?findE(en):null;
      if(h==='Malachar'&&en&&ep&&graphDistance(heroPos(h).x,heroPos(h).y,ep.x,ep.y)<=3){let c=extraReactionOffer(h,'H011-018',`${en.name} damaged Malachar.`);if(c&&spendExtraReaction(h,c)){const before=Number(en.hp),resolved=window.ascEnemyRuntime1074?.damage(en,2,{attackerId:h,isAttack:false,weaponAttack:false,damageType:'Lightning'});if(resolved==null)en.hp=Math.max(0,before-2);log(`Static Reprisal: ${en.name} suffers ${before-en.hp} Lightning damage.`)}}
-     if(h==='Garruk'&&en&&ep&&ep.x===heroPos(h).x&&ep.y===heroPos(h).y){let c=extraReactionOffer(h,'H012-018',`${en.name} damaged Garruk in his Location.`);if(c&&spendExtraReaction(h,c))extraBasicAttackAgainst(h,{en,t:ep.t,dist:0},'Blood for Blood')}
+     if(h==='Garruk'&&en&&ep&&!window.ascEnemyRuntime1074?.handles(en)&&ep.x===heroPos(h).x&&ep.y===heroPos(h).y){let c=extraReactionOffer(h,'H012-018',`${en.name} damaged Garruk in his Location.`);if(c&&spendExtraReaction(h,c))extraBasicAttackAgainst(h,{en,t:ep.t,dist:0},'Blood for Blood')}
      if(h==='Lucien'){let c=extraReactionOffer(h,'H015-018',`Lucien suffered ${dealt} damage.`);if(c&&spendExtraReaction(h,c))moveOne(h,true,'Acrobatic Escape')}
    }
    if(x)x.lastEnemyAttacker329=null;
@@ -10097,6 +10096,8 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
        window.ascRoomTurn33618?.commitSpent(mpRole,'explosive-crossbow-attack-payment');
      else if(enemyEvents1074.some(event=>event.attack?.lavaAttack1061&&event.attack.attackerId===mpRole))
        window.ascRoomTurn33618?.commitSpent(mpRole,'volcanic-burst-attack-payment');
+     else if(enemyEvents1074.some(event=>event.attack?.dragonfireEmber1061&&event.attack.attackerId===mpRole&&!event.attack.grant))
+       window.ascRoomTurn33618?.commitSpent(mpRole,'dragonfire-attack-payment');
      const data={id:commandId3301(),hero:mpRole,round:Number(g.round||0),clientVersion:V,reason,changes,weaponAttack33621,enemyEvents1074,sourceHash1074:globalThis.ascEnemyCatalog1074?.source.sha256};delete g.pendingWeaponAttack33621;delete g.pendingEnemyEvents1074;
      if(weaponAttack33621?.perfectFormAttack1061)
        window.ascHeroCardParity33611?.reservePerfectFormCombat?.(data.id,weaponAttack33621.perfectFormAttack1061);
@@ -10133,6 +10134,11 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
      if(crossbowField&&Object.hasOwn(data,crossbowField)){
        if(data[crossbowField])g[crossbowField]=structuredClone(data[crossbowField]);
        else delete g[crossbowField];
+     }
+     const dragonfireField=window.ascEnemyWorld1074?.dragonfireField;
+     if(dragonfireField&&Object.hasOwn(data,dragonfireField)){
+       if(data[dragonfireField])g[dragonfireField]=structuredClone(data[dragonfireField]);
+       else delete g[dragonfireField];
      }
      const quiverField=window.ascEnemyHeroAttack1074?.deepQuiverField;
      if(quiverField&&Object.hasOwn(data,quiverField)){

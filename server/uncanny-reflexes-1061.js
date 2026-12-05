@@ -30,7 +30,7 @@ function targetInRange(game,enemy,from,to){
  return World.B.distance(World.context(game,enemy),from,to)<=Lighting.attackRange(game,hero,max,origin,destination);
 }
 
-function settle(game,play,strike,{withRules=(_,apply)=>apply(),immediate=false}={}){
+function settle(game,play,strike,{withRules=(_,apply)=>apply(),immediate=false,allowDragonfire=false}={}){
  if(!identifier(play?.id)||play?.receipt?.optionId!=='counter'||!identifier(play.receipt.cardUid)||
     !identifier(strike?.sourceEnemyId)||strike.sourceEnemyId!==play.enemyId){
   return invalid('Uncanny Reflexes requires Lyra’s accepted counterattack against the declaring Enemy.');
@@ -81,12 +81,16 @@ function settle(game,play,strike,{withRules=(_,apply)=>apply(),immediate=false}=
  if((redirected||sourceEntry.uid)!==targetEntry.uid){
   return invalid('Uncanny Reflexes must strike the original attacker or its legal defender.');
  }
- const result=withRules(trial,()=>World.damageEnemy(trial,actual,incoming,frame));
+ const result=withRules(trial,()=>World.damageEnemy(trial,actual,incoming,frame,{dragonfireAttack:false}));
  if(result.damage!==afterDamage||Number(actual.hp)!==enemyHpAfter){
   return invalid('The Uncanny Reflexes strike does not match the Enemy’s defenses.');
  }
- return {strike:{hero,cardUid,eventId:attack.eventId,sourceEnemyId:play.enemyId,targetId:enemyId,
-  beforeHp:enemyHpBefore,afterHp:enemyHpAfter,damage:afterDamage}};
+ const verified={hero,cardUid,eventId:attack.eventId,sourceEnemyId:play.enemyId,targetId:enemyId,
+  beforeHp:enemyHpBefore,afterHp:enemyHpAfter,damage:afterDamage};
+ const ember=allowDragonfire&&withRules(trial,()=>World.resolveDragonfire(trial,actual,hero,verified.damage,verified.eventId));
+ if(!ember)return {strike:verified};
+ return {strike:verified,dragonfire:{hero,receipt:trial[World.dragonfireField][hero],targetId:enemyId,
+  baseHp:enemyHpAfter,afterHp:Number(actual.hp),damage:ember.damage}};
 }
 
 module.exports={settle};

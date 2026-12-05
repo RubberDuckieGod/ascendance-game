@@ -65,6 +65,12 @@ function fixture(options={}){
   if(hero==='Aldric')g.hero={x:point[0],y:point[1]};else Object.assign(body,{x:point[0],y:point[1]});
   g.levels[hero]=1;g.xp[hero]=0;g.equipped[hero]={Weapon:null,Offhand:null,Armor:null,Accessory:[],...options.equipped?.[hero]};g.inventory[hero]=[];
   if(options.orbOwner===hero)addInventoryItem(hero,'LT150');
+  if(options.emberOwner===hero){
+   const index=g.lootDeck.indexOf('LT147');
+   if(index<0)throw Error('Missing the physical Dragonfire Ember.');
+   g.lootDeck.splice(index,1);
+   addInventoryItem(hero,'LT147','loot',1);
+  }
   const zones=hero==='Aldric'?[g.heroHand,g.heroDeck,g.heroDiscard]:hero==='Lyra'?[g.lyraHand,g.lyraDeck,g.lyraDiscard]:hero==='Seraphine'?[g.seraphineHand,g.seraphineDeck,g.seraphineDiscard]:[body.hand,body.deck,body.discard];
   const source=zones.flat(),cards=(options.cards?.[hero]||[]).map(id=>{const card=source.find(c=>c.id===id||c.name===id);if(!card)throw Error('Missing printed reaction card '+id);return card});
   for(const zone of zones)zone.splice(0);
@@ -325,10 +331,11 @@ for (const scenario of [
  { card: 'H002-009', name: 'Feint is unavailable after damage', prevented: false, choice: '2' },
  { card: 'H002-010', name: 'Uncanny Reflexes declares Stealth before damage', prevented: false, choice: '1', stage: 'declare', stealth: true },
  { card: 'H002-010', name: 'Uncanny Reflexes counters after damage', prevented: false, choice: '2', stage: 'declare', counter: true },
+ { card: 'H002-010', name: 'Uncanny Reflexes counters with LT147 Dragonfire Ember', prevented: false, choice: '2', stage: 'declare', counter: true, ember: true },
 ]) test(`${scenario.card} ${scenario.name} in an immediate Last Stand activation`, async ({ browser }) => {
  test.setTimeout(90000);
  const room = await setup(browser, {
-  party: ['Aldric', 'Lyra'], turnActions: { Aldric: 3, Lyra: 1 },
+  party: ['Aldric', 'Lyra'], turnActions: { Aldric: 3, Lyra: 1 }, emberOwner: scenario.ember ? 'Lyra' : null,
   tiles: { '0,0': { id: 'L021', name: 'Goblin Throne Room' } },
   heroes: { Aldric: { key: '1,0' }, Lyra: { conditions: scenario.prevented ? ['Protected'] : [] } },
   equipped: { Aldric: { Weapon: 'EQ045' }, Lyra: { Weapon: scenario.counter ? 'EQ045' : null, Armor: 'EQ086', Shield: 'EQ078' } },
@@ -385,7 +392,8 @@ for (const scenario of [
    return { enemyId: king?.roomEnemyId3301, enemyHp: king?.hp, enemyConditions: king?.conditions,
     hp: g.lyra.hp, actions: g.lyra.actions, stealth: g.lyra.stealth,
     hand: g.lyraHand.map(card => card.uid), deck: g.lyraDeck.map(card => card.uid),
-    discard: g.lyraDiscard.map(card => card.uid), round: g.round, phase: g.phase };
+    discard: g.lyraDiscard.map(card => card.uid), round: g.round, phase: g.phase,
+    ember: g.dragonfireEmber1061?.Lyra, emberCopies: g.inventory.Lyra.find(row=>row.id==='LT147')?.qty||0 };
   };
   const before = await worker.evaluate(read);
   expect(before).toMatchObject({ enemyHp: 15, hp: 80, actions: 1, discard: [], round: 3 });
@@ -427,7 +435,8 @@ for (const scenario of [
   expect(workerPrompts.every(prompt => !/Feint|Uncanny Reflexes/.test(prompt))).toBe(true);
   expect(committed.enemyConditions?.includes('Exposed') || false).toBe(scenario.prevented && !scenario.draw);
   if (scenario.counter) {
-   expect(lyraCounters).toEqual([{ enemyId: before.enemyId, hp: expected.hp, before: jobEnemyHP, after: committed.enemyHp }]);
+   const afterBasic=committed.enemyHp+Number(!!scenario.ember);
+   expect(lyraCounters).toEqual([{ enemyId: before.enemyId, hp: expected.hp, before: jobEnemyHP, after: afterBasic }]);
    expect(committed.enemyHp).toBeLessThan(jobEnemyHP);
    const proof=await worker.evaluate(() => {
     const request=enemyAudit1074.sent.find(message=>message.data.lyraStage==='settle-counter')?.data;
@@ -439,8 +448,15 @@ for (const scenario of [
    expect(proof.request).toMatchObject({priorId:offers[1][0].id, sourceUid:before.enemyId, cardUid:before.hand[0],
     strike:{payment:{cardUid:before.hand[0],before:1,after:0,attackOnly:0,discarded:true},heroHp:expected.hp}});
    expect(proof.accepted?.strike).toEqual({hero:'Lyra',cardUid:before.hand[0],eventId:proof.request.strike.attack.eventId,
-    sourceEnemyId:before.enemyId,targetId:before.enemyId,beforeHp:jobEnemyHP,afterHp:committed.enemyHp,
-    damage:jobEnemyHP-committed.enemyHp});
+    sourceEnemyId:before.enemyId,targetId:before.enemyId,beforeHp:jobEnemyHP,afterHp:afterBasic,
+    damage:jobEnemyHP-afterBasic});
+   if(scenario.ember){
+    expect(committed.emberCopies).toBe(1);
+    expect(proof.accepted.dragonfire).toMatchObject({hero:'Lyra',targetId:before.enemyId,baseHp:afterBasic,
+     afterHp:committed.enemyHp,damage:1,receipt:{round:3,eventId:proof.accepted.strike.eventId}});
+    expect(proof.duplicate.dragonfire).toEqual(proof.accepted.dragonfire);
+    expect(committed.ember).toEqual(proof.accepted.dragonfire.receipt);
+   }else expect(proof.accepted.dragonfire).toBeUndefined();
    expect(proof.duplicate?.strike).toEqual(proof.accepted.strike);
    expect(proof.altered?.reason).toMatch(/already settled/);
   } else {
