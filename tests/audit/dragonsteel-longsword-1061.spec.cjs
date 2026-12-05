@@ -25,6 +25,11 @@ function prepare(room){
   }
   addInventoryItem(role,id,'loot',quantity);
  }
+ // Prepare a legal reward order in which the one sword remains available to craft.
+ const legendary=g.equipmentDecks.Legendary;
+ const stockIndex=legendary.indexOf('EQ008');
+ if(stockIndex<0||legendary.length<=g.partyHeroes.length)throw Error('Missing Legendary stock for Q036.');
+ legendary.push(...legendary.splice(stockIndex,1));
  const mountain=ascQuestRewardRules33622.finishMountainHeart(g,'Harmonize',{id:'dragonsteel-forge-unlock',actor:role});
  if(mountain.error||mountain.receipt.source!=='mountain-heart-choice')throw Error(mountain.error||'Expected the authentic Q036 Forge unlock.');
  if(mountain.game!==g)Object.assign(g,mountain.game);
