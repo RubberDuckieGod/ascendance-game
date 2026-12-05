@@ -310,6 +310,7 @@ function incoming(en,amount,opts={}){
   flamingLongswordRolls1061:event.flamingLongswordRolls1061,...(maulCounter?{maulWeapon1061:maulWeapon}:{}),...(braceHit&&braceStrike.wandCurse?{enemyStatusSerial}:{}),
   attack:{attackerId:event.attackerId,isAttack:event.isAttack,weaponAttack:event.weaponAttack,ranged:event.ranged,damageType:event.damageType,eventId:event.eventId,
    ...(event.etchedWeapon1061?{etchedWeapon1061:event.etchedWeapon1061}:{})}};
+ if(counter)counter.target=en;
  if(counter)counter.receipt={...counterBefore,enemyStatusSerial,sourceEnemyId:counter.sourceEnemyId,sourceKey:counter.sourceKey,
   sourceConditions:counter.sourceConditions,payment:counter.payment,enemyHpAfter:num(en.hp),incoming:num(amount),
   afterDamage:result.damage,beforeState:before,flamingLongswordRolls1061:event.flamingLongswordRolls1061,...(maulCounter?{maulWeapon1061:maulWeapon}:{}),
@@ -979,6 +980,7 @@ async function uncannyReflexesStrike(enemy,reaction){
   const target=result.dragonfire&&W.find(game,result.dragonfire.targetId,false)?.en;
   if(target)applyPhaseDragonfire(game,target,result.dragonfire,exchange.receipt);
   applyPhaseMaulChoice1061(game,'Lyra',exchange.receipt.enemyId,result);
+  applyPhaseDivineResolve1061(game,'Lyra',exchange.target,result.divineResolve);
  }
 }
 async function aldricDefense(en,die,damage,calculation){
@@ -1024,6 +1026,14 @@ function applyPhaseDragonfire(game,en,proof,strike){
   target.t.enemies=target.t.enemies.filter(enemy=>enemy!==en);
   window.q001AfterEnemyDefeat();
  }
+}
+function applyPhaseDivineResolve1061(game,hero,enemy,receipt){
+ if(!receipt||G()!==game)return;
+ if(!enemy||enemy.roomEnemyId3301!==receipt.enemyId||num(enemy.hp)!==0)
+  throw Error('Divine Resolve requires the verified defeated Enemy.');
+ const recovered=window.ascHealingSummonsRules33627.divineResolve(game,hero,enemy,{encounter:receipt.encounter,log});
+ if(recovered!==receipt.heal||!game.divineResolve1061?.includes(receipt.encounter))
+  throw Error('Divine Resolve recovery changed during the Enemy phase.');
 }
 async function braceCounter(en,reaction,heroHpBefore,heroHpAfter){
  const game=G(),maul=globalThis.ascMaulOfTheMountain1061;
@@ -1104,6 +1114,7 @@ async function postDamageCounter1061(en,hero,hit){
   const result=await request('settle',{strike:strike.receipt});
   if(strike.receipt)applyPhaseDragonfire(game,en,result.dragonfire,strike.receipt);
   applyPhaseMaulChoice1061(game,hero,sourceUid,result);
+  applyPhaseDivineResolve1061(game,hero,en,result.divineResolve);
  }else if(maul)await chooseLocalPhaseMaul1061(game,hero);
 }
 async function dragonfireOverwatch(en,p,card,route){

@@ -115,6 +115,57 @@ test('A paid Maul Attack preserves the carried Dragonfire Ember and applies both
  assert.deepEqual((await b.canonical()).data.game.dragonfireEmber1061,after.dragonfireEmber1061);
 });
 
+test('Divine Resolve grants and persists one authenticated free Counter Strike recovery on an Undead kill',{timeout:20000},async()=>{
+ const card={id:'H009-018',uid:'native-free-morningstar-counter',name:'Counter Strike',cost:0,speed:'Reaction'};
+ const {a,b,name}=await room('E040',{owner:'Aldric',peer:'Kael',enemy:{hp:5,encounterToken:'crypt-reactive-recovery'},setup(g){
+  g.partyHeroes=['Aldric','Kael'];g.activeHero='Aldric';
+  Object.assign(g.campaign,{currentQuest:'Q013',activeEvent:'WE005',questStatus:{Q013:'Available'}});
+  g.heroRuntimeStates={Kael:{hp:4,maxHp:9,x:0,y:0,actions:0,conditions:[],deck:[],hand:[card],discard:[]}};
+  g.equipped.Kael={Weapon:'EQ024',Armor:null,Accessory:[]};g.inventory.Kael=[];
+ }});
+ assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const jobAt=a.messages.length;
+ assert.equal((await b.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await a.wait(jobAt,m=>m.type==='ROUND_RESOLVE')).data;
+ const prior=(await a.canonical()).data,enemy=one(prior.game),sourceUid=enemy.roomEnemyId3301;
+ const common={phaseTxnId:job.phaseTxnId,sourceHash1074:C.source.sha256,sourceUid,targetId:'Kael'};
+ const hitId=`${W.phaseToken(prior.game)}:${enemy.enemyUid1074}:1/1`,choiceId='MORNINGSTAR-FREE-PHASE-COUNTER';
+ const promptAt=b.messages.length;
+ a.send('ENEMY_CHOICE_REQUEST1074',{...common,id:choiceId,postDamageCounter1061:{stage:'offer',cardUid:card.uid,hitId,
+  hit:{heroHpBefore:4,heroHpAfter:4,heroKey:'0,0',enemyKey:'0,0',attackResolved:true}}});
+ assert.equal((await b.wait(promptAt,m=>m.type==='ENEMY_CHOICE_OFFER1074'&&m.data.id===choiceId)).data.hero,'Kael');
+ const chargedAt=a.messages.length;
+ b.send('ENEMY_CHOICE_RESPONSE1074',{id:choiceId,optionId:'counter'});
+ await a.wait(chargedAt,m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data.id===choiceId);
+ const strike={enemyId:sourceUid,enemyHpBefore:5,enemyHpAfter:0,incoming:3,afterDamage:5,beforeState:{},heroConditions:[],
+  attack:{attackerId:'Kael',isAttack:true,weaponAttack:true,ranged:false,damageType:'Physical',eventId:'exact-morningstar-counter'}};
+ const settle=(id,receipt)=>a.wait(a.send('ENEMY_CHOICE_REQUEST1074',{...common,id,
+  postDamageCounter1061:{stage:'settle',cardUid:card.uid,hitId,strike:receipt}}),
+  m=>m.data?.id===id&&['ENEMY_CHOICE_RESULT1074','ENEMY_CHOICE_REJECTED1074'].includes(m.type));
+ const approved=await settle('MORNINGSTAR-REACTIVE-KILL',strike),reward=approved.data.divineResolve;
+ assert.deepEqual(reward,{hero:'Kael',enemyId:sourceUid,heal:2,used:true,encounter:reward?.encounter});
+ assert.ok(reward.encounter);
+ assert.deepEqual((await settle('MORNINGSTAR-REACTIVE-SAME-STRIKE',strike)).data.divineResolve,reward);
+ assert.equal((await settle('MORNINGSTAR-REACTIVE-FORGED-STRIKE',{...strike,afterDamage:7})).type,'ENEMY_CHOICE_REJECTED1074');
+
+ const state=copy(prior),hero=state.game.heroRuntimeStates.Kael;
+ hero.discard.push(hero.hand.splice(0)[0]);
+ hero.hp+=reward.heal;
+ Object.assign(state.game,{round:prior.game.round+1,phase:'Hero Phase',heroKills3259:{Kael:1,Aldric:0}});
+ state.game.tiles['0,0'].enemies=[];
+ const finish={token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,fromRound:job.round,state};
+ const missingAt=a.send('ROUND_RESOLVE_RESULT',finish);
+ assert.match((await a.wait(missingAt,m=>m.type==='ROUND_RESOLVE_REJECTED')).data.reason,/Divine Resolve from Counter Strike/);
+ state.game.divineResolve1061=[reward.encounter];
+ const ack=await a.wait(a.send('ROUND_RESOLVE_RESULT',finish),m=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(m.type));
+ assert.equal(ack.type,'ROUND_RESOLVE_ACK',ack.data.reason);
+ const disk=JSON.parse(fs.readFileSync(path.join(dir,name+'.json'),'utf8')).state.game;
+ assert.deepEqual(disk.divineResolve1061,[reward.encounter]);
+ assert.equal(disk.heroRuntimeStates.Kael.hp,6);
+ assert.equal(disk.heroRuntimeStates.Kael.discard[0].uid,card.uid);
+});
+
 test('Blessed Morningstar recovers on credited room defeats once per Encounter across stale sync and restart',{timeout:20000},async()=>{
  const {a:lyra,b:aldric,name}=await room('E041',{enemy:{hp:3,encounterToken:'first-crypt-ambush'},setup(g,enemy){
   Object.assign(g.campaign,{currentQuest:'Q013',activeEvent:'WE005',questStatus:{Q013:'Available'}});

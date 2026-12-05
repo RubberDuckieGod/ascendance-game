@@ -2217,10 +2217,30 @@ function offerEnemyChoice1074(r,rn,c){
 function phaseEquipmentReactions1061(job){
  return [...(job?.shieldBashes1061?.values()||[]),...(job?.stormwovenReprisals1061?.values()||[])];
 }
+function phaseCounterDivineResolve1061(job){
+ return [job?.postDamageCounterPlays1061,job?.lyraPlays1061].flatMap(plays=>[...(plays?.values()||[])])
+  .map(play=>play.settled?.divineResolve).filter(Boolean);
+}
+function stagePhaseDivineResolve1061(game,job,trial,hero,enemy){
+ const enemyId=enemy.roomEnemyId3301,source=enemyMap3301(game).get(enemyId)?.enemy;
+ if(!(Number(source?.hp)>0)||source._killOwner32521||Number(enemy.hp)!==0||!healingSummons33627.morningstarTarget(source)||
+    !mechanics33621.equipped(trial,hero,'EQ024'))return null;
+ const encounter=divineResolveCombatEncounter1061(game,source);
+ const used=[...(Array.isArray(game.divineResolve1061)?game.divineResolve1061:[]),...phaseDivineResolveUses1061(job)];
+ if(!encounter||used.includes(encounter))return null;
+ trial.divineResolve1061=used;
+ const heal=withEnemyRules1074(trial,()=>healingSummons33627.divineResolve(trial,hero,enemy,{encounter,actor:hero}));
+ return trial.divineResolve1061.includes(encounter)?{hero,enemyId,used:true,heal,encounter}:null;
+}
+function phaseDivineResolveDefeats1061(job){
+ return phaseCounterDivineResolve1061(job).map(reward=>({hero:reward.hero,enemyId:reward.enemyId,reward,
+  reaction:dragonfireCounter1061.rule(reward.hero)?.name||'Uncanny Reflexes'}));
+}
 function phaseDivineResolveUses1061(job){
  return [
   ...[...(job?.bracePlays?.values()||[])].filter(play=>play.settled?.used).map(play=>play.settled.encounter),
   ...phaseEquipmentReactions1061(job).filter(play=>play.reward.used).map(play=>play.reward.encounter),
+  ...phaseCounterDivineResolve1061(job).map(reward=>reward.encounter),
  ];
 }
 function phaseFlamingLongswordUses1061(job){
@@ -2459,6 +2479,7 @@ function postDamageCounterChoice1061(r,rn,ws,id,cmd,g,reject){
   const result=request.strike==null?{}:dragonfireCounter1061.settle(g,play,request.strike,{
    withRules:withEnemyRules1074,allowDragonfire:phaseDragonfireReceipts1061(job).length===0,
    flamingLongswordUses:phaseFlamingLongswordUses1061(job),
+   divineResolve:(trial,hero,enemy)=>stagePhaseDivineResolve1061(g,job,trial,hero,enemy),
   });
   if(result?.error){
    if(request.strike?.maulWeapon1061!==undefined||
@@ -2631,7 +2652,8 @@ function lyraTimingChoice1061(r,rn,ws,id,cmd,g,reject){
   }
   const allowDragonfire=phaseDragonfireReceipts1061(job).length===0;
   const result=uncannyReflexes1061.settle(g,play,cmd.strike,{withRules:withEnemyRules1074,immediate,allowDragonfire,
-   flamingLongswordUses:phaseFlamingLongswordUses1061(job)});
+   flamingLongswordUses:phaseFlamingLongswordUses1061(job),
+   divineResolve:(trial,hero,enemy)=>stagePhaseDivineResolve1061(g,job,trial,hero,enemy)});
   if(result.error){
    if(cmd.strike?.maulWeapon1061!==undefined||maulOfTheMountain1061.weapon(g,hero))play.maulProofRejected=true;
    reject(result.error);return;
@@ -5133,7 +5155,7 @@ wss.on('connection',ws=>{
    const sourceError=enemyPhaseSource1074(prior,next)||wargHunterSalve1061.phaseError(prior,next,{immediateEnemy:job.enemyId})||bearHidePadding1061.phaseError(prior,next,{immediateEnemy:job.enemyId})||enemyWorld1074.lavaVentRoundError(prior,next,{roundEnd:false})||enemyWorld1074.q039ValidatePhase(prior,next)||enemyWorld1074.q057ValidatePhase(prior,next,{roundEnd:false})||enemyWorld1074.q059ValidatePhase(prior,next,{roundEnd:false})||enemyWorld1074.q060ValidatePhase(prior,next)||equipmentInstances1061.validateTransition(prior,next);if(sourceError){reject(sourceError);return}
    if((next.enemyRules1074.pending||[]).some(e=>e.type==='immediateActivation'&&(e.targetUid||e.sourceUid)===job.enemyId&&e.ability===job.effect.ability)){reject('Resolve the pending immediate Enemy activation before returning its state.');return}
    const bonesError=battlefield1071.validatePhaseBones(prior,next);if(bonesError){reject(bonesError);return}
-   const reactionDefeats=phaseEquipmentReactions1061(job).filter(play=>play.credited);
+   const reactionDefeats=phaseEquipmentReactions1061(job).filter(play=>play.credited).concat(phaseDivineResolveDefeats1061(job));
    const reactionError=equipmentReactionResultError1061(prior,next,reactionDefeats)||validatePhaseSteelLongswordRiposte1061(job,prior,next);
    if(reactionError){reject(reactionError);return}
    const reactionChoiceError=validateLyraTiming1061(job,next,{immediate:true})||validateMaleficEcho1061(job,next)||validateWandReaction1061(job,next)||validateTooAngryToFall1061(job,prior,next,{immediate:true})||validatePhaseDragonfire1061(job,prior,next)||validatePhaseWandCurse1061(job,prior,next)||validateElaraDefense1061(job,prior,next,{immediate:true});
@@ -7222,7 +7244,7 @@ wss.on('connection',ws=>{
    const lyraError=validateLyraTiming1061(phaseReactions,resolvedGame)||validateMaleficEcho1061(phaseReactions,resolvedGame)||validateWandReaction1061(phaseReactions,resolvedGame)||
     (!failedQuestReset3302&&(validateTooAngryToFall1061(phaseReactions,priorGame,resolvedGame)||validatePhaseDragonfire1061(phaseReactions,priorGame,resolvedGame)||validatePhaseWandCurse1061(phaseReactions,priorGame,resolvedGame)||validateElaraDefense1061(phaseReactions,priorGame,resolvedGame)));
    if(lyraError){send(ws,{type:'ROUND_RESOLVE_REJECTED',room:rn,from:'SERVER',data:{reason:lyraError,turn:turnPublic3300(r)}});return}
-   const reactionDefeats=phaseEquipmentReactions1061(phaseReactions).filter(play=>play.credited);
+   const reactionDefeats=phaseEquipmentReactions1061(phaseReactions).filter(play=>play.credited).concat(phaseDivineResolveDefeats1061(phaseReactions));
    const reactionError=equipmentReactionResultError1061(priorGame,resolvedGame,reactionDefeats,braceRewards)||
     (!failedQuestReset3302&&validatePhaseSteelLongswordRiposte1061(phaseReactions,priorGame,resolvedGame,braceRewards));
    if(reactionError){send(ws,{type:'ROUND_RESOLVE_REJECTED',room:rn,from:'SERVER',data:{reason:reactionError,turn:turnPublic3300(r)}});return}
