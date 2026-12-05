@@ -33,8 +33,8 @@ async function load(page,server){
  await page.waitForFunction(()=>window.ascDowntime33622&&window.ascMasterworksResearch1061);
 }
 
-async function preparationFixture(page,party=['Aldric','Lyra']){
- return page.evaluate(party=>{
+async function preparationFixture(page,party=['Aldric','Lyra'],{preserveLoot=false}={}){
+ return page.evaluate(({party,preserveLoot})=>{
   init('Q027',party);
   const tile=id=>({...structuredClone(LOCS.find(t=>t.id===id)),revealed:true,enemies:[],revealResolved:true});
   g.tiles={'0,0':tile('L088'),'1,0':tile('L094')};
@@ -47,13 +47,13 @@ async function preparationFixture(page,party=['Aldric','Lyra']){
   g.campaign.questStatus.Q027='Completed';
   g.campaign.afterQuestExplore32920={active:false};
   g.campaign.afterQuestExploreDismissed32920={Q027:true};
-  g.lootDeck=['LT031','LT031','LT032'];
+  if(!preserveLoot)g.lootDeck=['LT031','LT031','LT032'];
   g.partyLore1058=1;
   lobbyClose();render();
   const save=serializableGameState();
   save.adventureStarted32723=true;save.game.adventureStarted32723=true;
   return save;
- },party);
+ },{party,preserveLoot});
 }
 
 async function join(page,code,hero,enabled=true){
@@ -1069,4 +1069,85 @@ test('Salvaging excludes an installed enhancement and the equipped base Equipmen
   expect(await page.evaluate(()=>({gold:g.gold,armor:g.equipped.Aldric.Armor,
    attached:g.equippedInstances1061.Aldric.Armor.attachment.id,stock:g.lootDeck}))).toEqual({...base,attached:'XR017',stock:['LT039']});
  }finally{await context.close();await server.close()}
+});
+
+const arcaneSalvageCases=[
+ {materialId:'LT064',materialName:'Enchanted Dust',itemId:'EQ102',itemName:'Ring of Guarding'},
+ {materialId:'LT069',materialName:'Runic Ink',itemId:'EQ096',itemName:'Runed Battlerobes'},
+];
+async function prepareArcaneSalvage(page,fixture,remaining){
+ await preparationFixture(page,['Aldric','Lyra'],{preserveLoot:true});
+ return page.evaluate(({fixture,remaining})=>{
+  const {itemId,materialId}=fixture;
+  g.campaign.day=2;
+  g.campaign.history=[structuredClone(g.campaign.lastQuestOutcome)];
+  g.tiles['0,0'].visited=true;
+  const rarity=equipmentById(itemId).rarity,deck=g.equipmentDecks[rarity],index=deck.indexOf(itemId);
+  const fresh=g.lootDeck.filter(id=>id===materialId).length;
+  if(index<0||fresh!==2)throw Error('The donor and both printed material cards must start in the physical supplies.');
+  deck.splice(index,1);
+  g.inventory.Aldric=[{key:`equipment:${itemId}`,kind:'equipment',id:itemId,qty:1}];
+  g.inventory.Lyra=[];
+  for(let i=remaining;i<fresh;i++)g.lootDiscard.push(...g.lootDeck.splice(g.lootDeck.indexOf(materialId),1));
+  render();
+  const save=serializableGameState();
+  save.adventureStarted32723=save.game.adventureStarted32723=true;
+  return {save,rarity,fresh};
+ },{fixture,remaining});
+}
+
+function inspectArcaneSalvage({fixture,rarity},game=g){
+ const {itemId,materialId}=fixture;
+ const held=id=>game.inventory.Aldric.filter(row=>row.id===id).reduce((qty,row)=>qty+Number(row.qty),0);
+ return {donor:held(itemId),stockedDonor:game.equipmentDecks[rarity].filter(id=>id===itemId).length,
+  material:held(materialId),stockedMaterial:game.lootDeck.filter(id=>id===materialId).length,
+  discardedMaterial:game.lootDiscard.filter(id=>id===materialId).length,
+  receipts:game.campaign.masterworksPreparation1061?.receipts||[],gold:game.gold,actions:game.actions};
+}
+
+test('LT064 and LT069 System 039 Salvaging transfers its last physical supply and blocks exhausted supply in authenticated rooms',async({browser},info)=>{
+ test.setTimeout(150000);
+ const server=await isolatedServer(),contexts=await Promise.all([browser.newContext(),browser.newContext()]);
+ const proof=[];
+ try{
+  const [owner,peer]=await Promise.all(contexts.map(context=>context.newPage()));
+  for(const page of [owner,peer])page.on('dialog',dialog=>dialog.dismiss());
+  for(const fixture of arcaneSalvageCases)for(const remaining of [1,0])await test.step(`${fixture.materialName}, ${remaining} available`,async()=>{
+   await Promise.all([load(owner,server),load(peer,server)]);
+   const {save,rarity,fresh}=await prepareArcaneSalvage(owner,fixture,remaining),room=`MWSALVAGE${fixture.materialId}${remaining}${Date.now()}`;
+   const file=path.join(server.dir,`${room}.json`),inspect={fixture,rarity};
+   fs.writeFileSync(file,JSON.stringify({room,state:save}));
+   await join(owner,room,'Aldric');await join(peer,room,'Lyra');
+   await openActivities(owner);
+   const persisted=()=>JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+   const before=inspectArcaneSalvage(inspect,persisted());
+   expect(before).toMatchObject({donor:1,stockedDonor:0,material:0,stockedMaterial:remaining,discardedMaterial:fresh-remaining,receipts:[]});
+   const card=activityCard(owner,'Aldric');
+   const label=`${fixture.itemName} · Inventory → 1 × ${fixture.materialName}`;
+   if(remaining){
+    await card.getByRole('searchbox',{name:'Find salvage item'}).fill(fixture.itemName);
+    await card.getByLabel('Item to salvage').selectOption({label});
+    await card.getByRole('button',{name:'Salvage item',exact:true}).click();
+    await expect(card).toContainText('Preparation completed: Salvaging.');
+    const expected={...before,donor:0,stockedDonor:1,material:1,stockedMaterial:0,receipts:[{
+     hero:'Aldric',activity:'DT09',details:{source:'inventory',itemId:fixture.itemId,materialId:fixture.materialId,quantity:1},
+    }]};
+    await expect.poll(()=>inspectArcaneSalvage(inspect,persisted())).toEqual(expected);
+    await expect.poll(()=>peer.evaluate(inspectArcaneSalvage,inspect)).toEqual(expected);
+   }else{
+    const unavailable=card.locator('details').filter({hasText:'Unavailable items'});
+    await unavailable.locator('summary').click();
+    await expect(unavailable).toContainText(fixture.itemName);
+    await expect(unavailable).toContainText(fixture.materialName);
+    await expect(unavailable).toContainText('available Loot supply');
+    await expect(card.getByLabel('Item to salvage').locator('option').filter({hasText:label})).toHaveCount(0);
+    expect(inspectArcaneSalvage(inspect,persisted())).toEqual(before);
+    expect(await peer.evaluate(inspectArcaneSalvage,inspect)).toEqual(before);
+   }
+   proof.push({fixture,fresh,before,after:inspectArcaneSalvage(inspect,persisted())});
+  });
+ }finally{
+  await info.attach('arcane-material-salvage',{body:JSON.stringify(proof),contentType:'application/json'});
+  await Promise.allSettled(contexts.map(context=>context.close()));await server.close();
+ }
 });

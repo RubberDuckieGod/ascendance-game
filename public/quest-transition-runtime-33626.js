@@ -241,13 +241,15 @@
  function renderChapterContinuation(){
   const section=document.getElementById('questTransition');
   if(!section)return;
-  section.querySelector('[data-continue-to-eldergrove1061]')?.remove();
+  section.querySelector('[data-continue-to-eldergrove1061],[data-continue-to-ironhaven1061]')?.remove();
   const opening=window.ascQuestTransitionRules33626?.chapterContinuation(g);
   const box=section.querySelector('.downtimeBox');
   if(!opening||!box)return;
   const button=document.createElement('button');
-  button.dataset.continueToEldergrove1061='';button.type='button';button.className='primary';
-  button.textContent='Continue to Eldergrove · Q037';
+  const ironhaven=opening.quest==='Q025';
+  button.dataset[ironhaven?'continueToIronhaven1061':'continueToEldergrove1061']='';
+  button.type='button';button.className='primary';
+  button.textContent=ironhaven?'Continue to Ironhaven · Q025':'Continue to Eldergrove · Q037';
   const player=roomMode()&&window.ascendancePartyLobby32759?.().players?.find(row=>row.hero===mpRole);
   button.disabled=!!(pending||recoveryError||pLoc||pSearch||pEnc||roomMode()&&(!remote()||!mpJoinReady||player?.isHost!==true));
   button.onclick=()=>window.startCampaignQuest(opening.quest);
@@ -335,9 +337,9 @@
    if(window.ascQuestTransitionRules33626?.deadlineSpent(g)){log('Final Campaign Day spent. Advance the World Event before starting another Quest.');window.render?.();return false}
    if(window.ascWorldEventChain33627?.pending?.()){log('Wait for the room to confirm World Event advancement before beginning a Quest.');window.render?.();return false}
    const campaign=g?.campaign,rules=window.ascQuestTransitionRules33626;
-   const chapterExit=rules.ironhavenChapterExit(g),opening=chapterExit&&rules.chapterContinuation(g,qid);
-   if(chapterExit&&!opening){log('Only a completed Mountain Heart victory can continue to Q037.');window.render?.();return false}
-   if(opening&&(pLoc||pSearch||pEnc)){log('Resolve the current prompt before continuing to Eldergrove.');window.render?.();return false}
+   const opening=rules.chapterContinuation(g,qid);
+   if(rules.ironhavenChapterExit(g)&&!opening){log('Only a completed Mountain Heart victory can continue to Q037.');window.render?.();return false}
+   if(opening&&(pLoc||pSearch||pEnc)){log('Resolve the current prompt before continuing.');window.render?.();return false}
    if(optedIn(g)&&failedResolutionDepth>0&&campaign.downtime&&campaign.lastQuestOutcome?.outcome==='Failed'&&campaign.lastQuestOutcome.quest===qid){
     const before=clone(g),out=runSetup(delegate,this,arguments,{});
     if(window.ascQuestTransitionRules33626.stageFailedAttemptReset(before,g)&&before.questTransitionAuthority33626)g.questTransitionAuthority33626=before.questTransitionAuthority33626;

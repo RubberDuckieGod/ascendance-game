@@ -325,31 +325,33 @@ async function resolveAttack(en,target,meta={}){
   const ignoreArmor=enemyArmorIgnore322(en,p);
   const defenseSuppressed=suppressed(id);
   const runeArmor=defenseSuppressed?0:globalThis.ascEquipmentInstances1061?.protectiveRuneArmor?.(gg,id)||0;
-  const attackArmor=baseArmor+runeArmor;
-  return Tower?.incomingArmor?.(gg,id,{baseArmor:attackArmor,ignoreArmor,ranged,defenseSuppressed})??
+  const shieldWall=S.shieldWallArmor1061(gg,id,{rangedAttack:ranged,armorSuppressed:defenseSuppressed});
+  const attackArmor=baseArmor+runeArmor+shieldWall;
+  const result=Tower?.incomingArmor?.(gg,id,{baseArmor:attackArmor,ignoreArmor,ranged,defenseSuppressed})||
    {armor:Math.max(0,attackArmor-ignoreArmor),coverSource:null};
+  return {...result,shieldWall};
  };
- const reportCover=(id,source)=>{if(source)log(`Tower Shield — Cover: ${heroDisplayName(id)} gains +1 Armor against this ranged Attack.`)};
+ const reportArmorSupport=(id,{coverSource,shieldWall})=>{
+  if(coverSource)log(`Tower Shield — Cover: ${heroDisplayName(id)} gains +1 Armor against this ranged Attack.`);
+  if(shieldWall)log(`IRON SHIELD — Shield Wall: ${heroDisplayName(id)} gains +1 Armor against this ranged Attack from an allied Iron Shield.`);
+ };
  try{
    if(d<=effectiveEnemyRange){
    let targetTile=g.tiles[key(target.x,target.y)],hasCover=ranged&&locationGrantsCover(targetTile);
    if(hasCover)log(`COVER: ${target.name} has terrain Cover at ${targetTile.name}.`);
    const die=(enemyAttack.lastDie=1+Math.floor(Math.random()*6)),atk=enemyAttackValue322(en,p,target);
-   const shieldWall=suppressed(target.id)?0:shieldWallRangedBonus(target.id,en);
-   const {armor,coverSource}=armorFor(target.id,heroArmorValue(target.id)+shieldWall);
+   const incomingArmor=armorFor(target.id,heroArmorValue(target.id)),{armor}=incomingArmor;
    let dmg=Math.max(1,die+atk-armor);
    if(hasCond(en,'Staggered')){
     removeCond(en,'Staggered');
     await offerMaleficEcho(en,'Staggered');
    }
    log(`ENEMY ATTACK — ${en.name} → ${heroDisplayName(target.id)}: d6 ${die} · Enemy Attack ${atk} · Effective Armor ${armor} · Pre-Reaction Damage ${dmg}.`);
-   reportCover(target.id,coverSource);
-   if(shieldWall)log(`IRON SHIELD — Shield Wall: ${target.name} gains +1 Armor against this ranged Attack from an allied Iron Shield.`);
-   if(!suppressed(target.id)&&ironLongswordParryAvailable(target.id,en)){dmg=Math.max(0,dmg-1);g[`parryUsed_${target.id}`]=g.round;log(`IRON LONGSWORD — Parry (equipment ability): ${target.name} automatically reduces melee damage by 1; no Action is spent.`)}
+   reportArmorSupport(target.id,incomingArmor);
    if(target.id==='Aldric'){
     log(`${en.name} targets Aldric. Reaction window: Before Damage is applied.`);
     const reaction=await aldricDefense(en,die,dmg,{armor,attack:atk});
-    const effectiveArmor=reaction?armorFor('Aldric',aldricArmor()+num(reaction.bonus)+shieldWall).armor:armor;
+    const effectiveArmor=reaction?armorFor('Aldric',aldricArmor()+num(reaction.bonus)).armor:armor;
     if(reaction)dmg=Math.max(1,die+atk-effectiveArmor);
     dmg=seraphineIntercession('Aldric',sanctuaryReduce('Aldric',dmg));
     const blocked=await resolvedHeroDamage(en,p,target,dmg);
@@ -359,7 +361,7 @@ async function resolveAttack(en,target,meta={}){
     if(reaction?.name==='Brace'&&dmg>2&&en.hp>0)await braceCounter(en,reaction,blocked.before,blocked.after);
    }
    else if(target.id==='Seraphine'){
-    const sArmor=armorFor('Seraphine',seraphineArmor()+shieldWall).armor;
+    const sArmor=armorFor('Seraphine',seraphineArmor()).armor;
     let sDmg=Math.max(1,die+atk-sArmor);
     if(!suppressed('Seraphine')&&g.seraphine.sanctuaryUntilRound>g.round){sDmg=Math.max(0,sDmg-1);log(`Sanctuary: Seraphine reduces Enemy Attack damage by 1.`)}
     sDmg=(await resolvedHeroDamage(en,p,target,sDmg)).dealt;
@@ -372,13 +374,13 @@ async function resolveAttack(en,target,meta={}){
     if(lr.ended){log(`${en.name}'s Attack against Lyra ends before damage.`);}
     else{
       resolvedAttack=true;
-      const currentAtk=Math.max(0,atk-(lr.attackPenalty||0)),lArmor=armorFor('Lyra',lyraArmor()+(lr.armorBonus||0)+shieldWall).armor;
+      const currentAtk=Math.max(0,atk-(lr.attackPenalty||0)),lArmor=armorFor('Lyra',lyraArmor()+(lr.armorBonus||0)).armor;
       // Current combat system is automatic-hit; "miss" reactions are retained but cannot naturally trigger until a miss/Accuracy rule exists.
       let lyraDmg=Math.max(1,die+currentAtk-lArmor);
       let protect=await allyProtectionWindow(en,die,currentAtk,target);
       if(protect){
         const redirected=armorFor('Aldric',aldricArmor()+protect.bonus);
-        reportCover('Aldric',redirected.coverSource);
+        reportArmorSupport('Aldric',redirected);
         let d2=Math.max(1,die+currentAtk-redirected.armor);
         d2=(await resolvedHeroDamage(en,p,heroTarget('Aldric'),d2,{mark:false})).dealt;
         log(`${en.name}: redirected to Aldric by ${protect.kind}. ${die} + Attack ${currentAtk} − Aldric Armor ${redirected.armor} = ${d2} damage.`);
@@ -392,7 +394,6 @@ async function resolveAttack(en,target,meta={}){
     }
    }
    else{
-    const base=heroArmorValue(target.id)+shieldWall;
     let a=armor,d2=Math.max(1,die+atk-a);
     let xr=await runtimeHeroReactionWindow(en,target,die,atk,d2,effectiveEnemyRange);
     const beforeShadow=W.key(S.position(gg,target.id));
@@ -402,7 +403,7 @@ async function resolveAttack(en,target,meta={}){
     if(xr?.cancel||outOfRange){log(`${en.name}'s Attack against ${heroDisplayName(target.id)} ends before damage.`);d2=0;}else{
       // Armor alone leaves the normal minimum of 1 damage. Explicit prevention
       // applies after that floor and may reduce the Attack to 0.
-      a=armorFor(target.id,base+(xr?.armor||0)).armor;
+      a=armorFor(target.id,heroArmorValue(target.id)+(xr?.armor||0)).armor;
       d2=Math.max(0,Math.max(1,die+atk-a)-(xr?.reduce||0));
       d2=sanctuaryReduce(target.id,d2);d2=seraphineIntercession(target.id,d2);
       if(xr?.floorOne)d2=Math.min(d2,Math.max(0,heroCurrentHp(target.id)-1));
@@ -437,7 +438,8 @@ async function resolvedHeroDamage(en,p,target,damage,{mark=true}={}){
   return true;
  }:undefined;
  S.heroDamage(game,target.id,damage,{
-  damageType,rangedAttack:enemyAttack?.meta.ranged===true,armorSuppressed:suppressed(target.id),log,deferDefeat,
+  damageType,rangedAttack:enemyAttack?.meta.ranged===true,meleeAttack:enemyAttack?.meta.melee===true,
+  armorSuppressed:suppressed(target.id),log,deferDefeat,
  },amount=>damageHero(target,amount));
  if(pendingDefeat){
   const {loss,settle,card}=pendingDefeat,lossId=crypto.randomUUID();
@@ -1256,8 +1258,6 @@ function install(){
  for(const name of ['enemiesInWeaponRange','extraLegalEnemyTargets','itemEnemyTargets']){const old=window[name];if(old)window[name]=function(){return (old.apply(this,arguments)||[]).filter(q=>!S.isConcealed(q.en||q.enemy||q))}};
  for(const name of ['chooseEnemyAtTile','chooseEnemyForCard','chooseExtraEnemy','chooseItemEnemy']){const old=window[name];if(old)window[name]=function(){const living=window.livingEnemies;window.livingEnemies=function(){return (living.apply(this,arguments)||[]).filter(en=>!S.isConcealed(en))};try{return old.apply(this,arguments)}finally{window.livingEnemies=living}}};
  const chooseWeapon=window.chooseWeaponTarget;window.chooseWeaponTarget=function(h){let q=chooseWeapon.apply(this,arguments);if(q&&heroAttack){const en=redirect(q.en,heroAttack);if(!en)return null;q={...q,en,t:findE(en)?.t};heroAttack.targetUid=W.uid(G(),en);heroAttack.ranged=heroAttack.equipmentBasic1061?false:W.key(heroPos(h))!==W.find(G(),en)?.key;heroAttack.melee=!heroAttack.ranged;heroAttack.equipmentMelee1061=heroAttack.melee}return q};
- const shield=window.shieldWallRangedBonus;window.shieldWallRangedBonus=function(h,en){if(enemyAttack?.en===en&&!enemyAttack.meta.ranged)return 0;return shield.apply(this,arguments)};
- const parry=window.ironLongswordParryAvailable;window.ironLongswordParryAvailable=function(h,en){if(enemyAttack?.en===en)return enemyAttack.meta.melee&&heroHasEquipped(h,'EQ003')&&G()['parryUsed_'+h]!==G().round;return parry.apply(this,arguments)};
 
  const target0=window.chooseEnemyTarget;window.chooseEnemyTarget=function(en){return handles(en)?choose(en):target0.apply(this,arguments)};
  S.setDamageInterceptor1074((unit,n,opts)=>incoming(unit,n,opts));S.setRecoveryInterceptor1074((unit,n)=>{const h=G()&&W.party(G()).find(h=>S.body(G(),h)===unit);return h?W.recover(G(),h,n,options()):n});
