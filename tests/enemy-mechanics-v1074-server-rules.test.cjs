@@ -449,6 +449,73 @@ test('A canonical Maul Push into Rowan’s armed Snare credits Rowan and recover
  assert.equal(after.tiles['1,0'].snare32526,undefined);
 });
 
+test('Arcane Barrier authenticates Vaelis’s paid Reaction and its original attacker through room rollback and rejoin',async()=>{
+ const Barrier=require('../public/arcane-barrier-1061.js');
+ const card={id:Barrier.cardId,uid:'paid-barrier-room-card',name:'Arcane Barrier',cost:1,speed:'Reaction'};
+ const {a,b,name}=await room('E001',{owner:'Aldric',peer:'Vaelis',enemy:{hp:1},setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.partyHeroes=['Aldric','Vaelis'];g.activeHero='Aldric';g.tiles['0,0'].traits=['Arcane'];
+  g.equipped.Vaelis={Weapon:'EQ007',Accessory:[]};g.inventory.Vaelis=[];
+  g.heroRuntimeStates={Vaelis:{hp:4,maxHp:10,x:0,y:0,actions:1,conditions:[],deck:[],hand:[card],discard:[]}};
+ }});
+ assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const started=a.messages.length;
+ assert.equal((await b.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await a.wait(started,m=>m.type==='ROUND_RESOLVE')).data;
+ const prior=(await a.canonical()).data,enemy=one(prior.game),enemyId=enemy.roomEnemyId3301,choiceId='ARCANE-BARRIER-OFFER';
+ const hitId=`${W.phaseToken(prior.game)}:${enemy.enemyUid1074}:1/1`;
+ const offer={stage:'offer',cardUid:card.uid,enemyId,enemyKey:'0,0',defender:'Aldric',hitId};
+ const send=(socket,id,witness)=>socket.send('ENEMY_CHOICE_REQUEST1074',{id,targetId:'Vaelis',phaseTxnId:job.phaseTxnId,
+  sourceHash1074:C.source.sha256,arcaneBarrier1061:witness});
+ const expected=(socket,id,witness)=>socket.wait(send(socket,id,witness),m=>m.data?.id===id);
+ assert.equal((await expected(b,'BARRIER-FOREIGN-RESOLVER',offer)).type,'ENEMY_CHOICE_REJECTED1074');
+ assert.equal((await expected(a,'BARRIER-FALSE-ORIGIN',{...offer,enemyKey:'1,0'})).data.optionId,'decline');
+ const ownerAt=b.messages.length;send(a,choiceId,offer);
+ const choice=(await b.wait(ownerAt,m=>m.data?.id===choiceId&&m.type==='ENEMY_CHOICE_OFFER1074')).data;
+ assert.equal(choice.hero,'Vaelis');assert.equal(choice.fallback,false);
+ const select={id:choiceId,optionId:'barrier'};
+ assert.equal((await a.wait(a.send('ENEMY_CHOICE_RESPONSE1074',select),m=>m.type==='ENEMY_CHOICE_REJECTED1074')).data.id,choiceId);
+ const accepted=a.messages.length;b.send('ENEMY_CHOICE_RESPONSE1074',select);
+ assert.equal((await a.wait(accepted,m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data?.id===choiceId)).data.arcaneBarrier1061.choiceId,choiceId);
+ const settlement={stage:'settle',choiceId,hitId,resolved:true,enemyHp:1,heroHp:4};
+ assert.equal((await expected(a,'BARRIER-WRONG-ATTACK',{...settlement,hitId:'other'})).type,'ENEMY_CHOICE_REJECTED1074');
+ const proof=(await expected(a,'BARRIER-REAL-ATTACK',settlement)).data.arcaneBarrier1061;
+ assert.equal(proof.defender,'Aldric');assert.equal(proof.enemyId,enemyId);assert.equal(proof.retaliation.damage,1);
+ assert.equal(proof.retaliation.credited,true);assert.equal(proof.retaliation.heroHpAfter,5);
+ assert.equal(proof.retaliation.vampiric.weapon,'EQ007');
+ assert.deepEqual((await expected(a,'BARRIER-REPLAY',settlement)).data.arcaneBarrier1061,proof);
+ assert.equal((await expected(a,'BARRIER-CHANGED-REPLAY',{...settlement,enemyHp:null})).type,'ENEMY_CHOICE_REJECTED1074');
+ const state=copy(prior),game=state.game,caster=game.heroRuntimeStates.Vaelis;
+ Object.assign(game,{round:2,phase:'Hero Phase',heroKills3259:{Vaelis:1}});
+ game.tiles['0,0'].enemies=[];
+ const commit=()=>a.wait(a.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,
+  fromRound:job.round,state}),m=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(m.type));
+ assert.match((await commit()).data.reason,/exact approved Arcane Barrier/);
+ game[Barrier.proofField]={[choiceId]:proof};
+ assert.match((await commit()).data.reason,/physical Arcane Barrier/);
+ caster.discard.push(caster.hand.shift());caster.actions--;caster.hp=5;
+ assert.match((await commit()).data.reason,/approved Vampiric Longsword/);
+ const effects=proof.retaliation.vampiric.effects;
+ W.state(game).effects.push(effects.blood);(W.state(game).receipts.lifeDrain1061??={}).Vaelis=effects.lifeDrain.turn;
+ const file=path.join(dir,name+'.json');fs.mkdirSync(file+'.tmp');
+ try{assert.match((await commit()).data.reason,/Arcane Barrier could not be saved/);}
+ finally{fs.rmdirSync(file+'.tmp');}
+ const rolledBack=(await b.canonical()).data.game;
+ assert.equal(one(rolledBack).hp,1);assert.equal(rolledBack.heroRuntimeStates.Vaelis.hp,4);
+ assert.equal(rolledBack.heroRuntimeStates.Vaelis.hand[0].uid,card.uid);
+ const done=await commit();assert.equal(done.type,'ROUND_RESOLVE_ACK',done.data.reason);
+ const saved=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+ assert.equal(one(saved),undefined);assert.equal(saved.heroKills3259.Vaelis,1);
+ assert.equal(saved.heroRuntimeStates.Vaelis.hp,5);assert.equal(saved.heroRuntimeStates.Vaelis.discard[0].uid,card.uid);
+ assert.equal(W.buffs(saved,'Vaelis','attack'),1);assert.equal(saved[Barrier.proofField],undefined);
+ const credential=(await b.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+ const ended=once(b.ws,'close');b.ws.terminate();await ended;
+ const resumed=await connect(name,'Vaelis');
+ await resumed.wait(resumed.send('JOIN',{rejoinToken3321:credential}),m=>m.type==='ROOM_STATE');
+ assert.equal((await resumed.canonical()).data.game.heroRuntimeStates.Vaelis.hp,5);
+});
+
 test('A paid Arcane Ward verifies its Enemy entry, credited defeat, recovery and persisted round charge',async()=>{
  const Ward=require('../public/arcane-ward-1061.js');
  const card={id:Ward.cardId,uid:'ROOM-WARD-CARD',name:'Arcane Ward',cost:2,speed:'Action'};
@@ -2195,4 +2262,142 @@ test('EN040 Sidestep commits Lucien’s authenticated voluntary Move with the tw
   assert.deepEqual(Object.values(E.arrowsMoveState(game)),[{hero:'Lucien',round:1}]);
   assert.equal(game.sidestepReceipts1061,undefined);
  }
+});
+
+test('EN040 Smoke Bomb authenticates the stationary Reaction without consuming the party Move surcharge',async()=>{
+ const E=require('../public/encounter-effects-v1070.js'),D=require('../public/encounter-deck-rules-33624.js');
+ const physical={id:'H002-008',uid:'room-arrows-smoke',name:'Smoke Bomb',cost:1,speed:'Reaction'};
+ const evasive={id:'H002-007',uid:'room-arrows-other-card',name:'Evasive Maneuver',cost:1,speed:'Reaction'};
+ const {a,b,name}=await room('E041',{owner:'Aldric',peer:'Lyra',setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q019',activeEvent:'WE007',questStatus:{Q019:'Available'}});
+  Object.assign(g.tiles['0,0'],{id:'L079',name:'Forgotten Crypt',terrain:'Crypt',enemies:[]});
+  const card=D.catalog(g).find(row=>row.id==='EN040');
+  const pending={card,hero:'Lyra',origin:{x:0,y:0},severity:5,encounterSerial33621:1};
+  const outcome=E.resolve(g,pending,{}, {room:true,makeEnemy:id=>({...C.get(id),enemyId:id,max:C.get(id).hp,conditions:[]})});
+  assert.equal(outcome.error,undefined);
+  Object.assign(g,outcome.game);g.lyra.x=2;g.hero.x=4;g.lyraHand=[physical,evasive];g.lyraDeck=[];g.lyraDiscard=[];
+  Object.assign(g.tiles['2,0'],{id:'L082',name:'Buried Plaza',edges:{W:1,E:1}});
+  g.tiles['3,0']={id:'L084',name:'Sealed Archive',edges:{W:1,E:1},revealed:true,visited:true,enemies:[]};
+  g.tiles['4,0']={id:'L085',name:'Ancient Throneway',edges:{W:1},revealed:true,visited:true,enemies:[]};
+ }});
+ assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const start=a.messages.length;
+ assert.equal((await b.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await a.wait(start,event=>event.type==='ROUND_RESOLVE')).data;
+ const prior=(await a.canonical()).data,source=W.find(prior.game,one(prior.game));
+ const activation=`${W.phaseToken(prior.game)}:${source.uid}:${Number(source.en.enemyState1074?.activationSerial||0)+1}`;
+ const common={phaseTxnId:job.phaseTxnId,sourceHash1074:C.source.sha256,targetId:'Lyra',sourceUid:source.en.roomEnemyId3301,cardUid:physical.uid};
+ const smokeProof={activation,hitId:activation+'/1',from:'2,0',enemyKey:'0,0',actions:3};
+ const request=(socket,id,stage='smoke',details={smokeProof})=>socket.send('ENEMY_CHOICE_REQUEST1074',{...common,id,lyraStage:stage,...details});
+ assert.equal((await b.wait(request(b,'SMOKE-FOREIGN'),m=>m.data?.id==='SMOKE-FOREIGN')).type,'ENEMY_CHOICE_REJECTED1074');
+ const stale={...smokeProof,actions:2};
+ assert.equal((await a.wait(request(a,'SMOKE-STALE','smoke',{smokeProof:stale}),m=>m.data?.id==='SMOKE-STALE')).data.optionId,'decline');
+ const other=b.messages.length;
+ const evasiveOffer=a.send('ENEMY_CHOICE_REQUEST1074',{...common,id:'SMOKE-OTHER-REACTION',lyraStage:'evasive',cardUid:evasive.uid,evasiveProof:smokeProof});
+ const priorChoice=await b.wait(other,m=>m.type==='ENEMY_CHOICE_OFFER1074'&&m.data.id==='SMOKE-OTHER-REACTION');
+ assert.equal(priorChoice.data.ability,'H002-007.Evasive');
+ b.send('ENEMY_CHOICE_RESPONSE1074',{id:priorChoice.data.id,optionId:'decline'});
+ assert.equal((await a.wait(evasiveOffer,m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data.id===priorChoice.data.id)).data.optionId,'decline');
+ const target=b.messages.length,sent=request(a,'SMOKE-OWNED');
+ const offer=await b.wait(target,m=>m.type==='ENEMY_CHOICE_OFFER1074'&&m.data.id==='SMOKE-OWNED');
+ assert.equal(offer.data.ability,'H002-008.SmokeBomb');
+ assert.equal(offer.data.responderRole,'Lyra');
+ assert.ok(offer.data.options.some(option=>option.id==='stay'&&option.label.endsWith('(1 Action)')));
+ assert.ok(offer.data.options.some(option=>option.id==='move:3,0'&&option.label.endsWith('(2 Actions)')));
+ b.send('ENEMY_CHOICE_RESPONSE1074',{id:offer.data.id,optionId:'stay'});
+ const approved=(await a.wait(sent,m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data.id===offer.data.id)).data.smokeOption;
+ const state=copy(prior),used=E.applyArrowsReaction(state.game,'Lyra',physical.uid,approved);
+ assert.deepEqual(used,{beforeActions:3,afterActions:2,to:null});
+ const settle=(id,stage,details)=>a.wait(request(a,id,stage,{priorId:offer.data.id,...details}),m=>m.data?.id===id);
+ assert.equal((await settle('SMOKE-MISLABELED','settle-evasive',{evasiveResult:used})).type,'ENEMY_CHOICE_REJECTED1074');
+ assert.equal((await settle('SMOKE-INVALID','settle-smoke',{smokeResult:{...used,afterActions:3}})).type,'ENEMY_CHOICE_REJECTED1074');
+ assert.equal((await settle('SMOKE-APPROVED','settle-smoke',{smokeResult:used})).data.smokeSettled,true);
+ state.game.lyraTimingReceipts1061={[offer.data.id]:{cardUid:physical.uid,optionId:'stay',discardUid:null}};
+ Object.assign(state.game,{phase:'Hero Phase',round:2});
+ const committed=await a.wait(a.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,fromRound:job.round,state}),
+  m=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(m.type));
+ assert.equal(committed.type,'ROUND_RESOLVE_ACK',committed.data.reason);
+ const disk=JSON.parse(fs.readFileSync(path.join(dir,name+'.json'),'utf8')).state.game;
+ const peer=(await b.canonical()).data.game;
+ for(const game of [disk,peer]){
+  assert.equal(game.lyra.x,2);assert.equal(game.lyra.stealth,true);
+  assert.deepEqual(game.lyraHand,[evasive]);assert.deepEqual(game.lyraDiscard,[physical]);
+  assert.deepEqual(Object.values(E.arrowsMoveState(game)),[null]);
+  assert.equal(game.lyraTimingReceipts1061,undefined);
+ }
+});
+
+test('Q024 room spends the last Crown Ward Action and actual E050 defeat earns one Warden’s Signet across restart',async()=>{
+ const Rewards=require('../public/quest-rewards-rules-33622.js'),name='WARDENS-SIGNET-EXACT';
+ const seeded=fixture('E050',{enemy:{hp:15,armor:0},setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q024',activeEvent:'WE008',day:4,
+   questStatus:{Q023:'Completed',Q024:'Available'},history:[{quest:'Q023',event:'WE008',outcome:'Completed',day:3}]});
+  g.partyHeroes=['Aldric','Lyra'];g.activeHero='Aldric';g.actions=3;g.gold=20;
+  g.equipmentDecks={Rare:[],Legendary:['EQ125','EQ126']};g.lootDeck=['LT031','LT166'];
+  g.campaign.genericQuest={id:'Q024',resolved:false,counters:{wards:1,wardHp:1,wardHealth:[0,0,1],haleStrain:3},
+   flags:{setup:true,sovereignSurge:true}};
+  Object.assign(g.tiles['0,0'],{id:'L087',name:'Veiled Sanctum',revealed:true});
+  g.lyra.x=2;g.tiles['1,0'].enemies.push({...C.get('E045'),enemyId:'E045',enemyUid1074:'crown-veilspawn',hp:5});
+ }});
+ fs.writeFileSync(path.join(dir,name+'.json'),JSON.stringify({state:{game:seeded,adventureStarted32723:true}}));
+ const a=await connect(name,'Aldric'),b=await connect(name,'Lyra');
+ for(const player of [a,b])await player.wait(player.send('JOIN',{}),message=>message.type==='ROOM_STATE');
+ assert.equal((await a.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const before=(await a.canonical()).data,starting=before.game;
+ assert.equal(starting.actions,3);
+ assert.equal(starting.campaign.genericQuest.counters.wardHp,1);
+ assert.equal(Rewards.recognizedWardens(starting),false);
+ assert.deepEqual(starting.lootDeck,['LT031']);
+ const forged=copy(before),f=forged.game.campaign;
+ f.questStatus.Q024='Completed';f.lastQuestOutcome={quest:'Q024',outcome:'Completed',day:4};
+ f.history.push({...f.lastQuestOutcome,event:'WE008'});
+ (forged.game.partyQuestItems??=[]).push('LT166');
+ assert.match((await patch(a,forged)).data.reason,/Warden’s Signet/);
+
+ const cmd={id:'paid-last-sanctum-ward',tileKey:'0,0'};
+ const damageWard=(player,args)=>player.rpc('MECHANICS_COMMAND','Q024_CROWN_WARD_1061',args);
+ assert.equal((await damageWard(b,cmd)).type,'MECHANICS_COMMAND_REJECTED');
+ assert.match((await damageWard(a,{...cmd,id:'wrong-sanctum',tileKey:'1,0'})).data.reason,/Veiled Sanctum/);
+ const blocker=path.join(dir,name+'.json.tmp');fs.mkdirSync(blocker);
+ try{assert.match((await damageWard(a,cmd)).data.reason,/could not be saved/)}finally{fs.rmdirSync(blocker)}
+ assert.equal((await b.canonical()).data.game.campaign.genericQuest.counters.wardHp,1);
+ const paid=await damageWard(a,cmd);
+ assert.equal(paid.type,'MECHANICS_COMMAND_ACK',paid.data.reason);
+ assert.equal(paid.data.result.cost,1);
+ assert.equal((await damageWard(a,cmd)).data.duplicate,true);
+ const cleared=(await b.canonical()).data.game;
+ assert.equal(cleared.actions,2);assert.equal(cleared.campaign.genericQuest.counters.wardHp,0);
+ assert.equal(cleared.tiles['1,0'].enemies[0].hp,2);
+ assert.equal(Rewards.recognizedWardens(cleared),false);
+
+ const hit=damagePacket(cleared,90,{attackerId:'Aldric'});
+ assert.equal(hit.event.afterDamage,15);
+ const defeated=await a.rpc('COMBAT_COMMAND','',{id:'actual-sovereign-defeat',changes:hit.changes,enemyEvents1074:[hit.event]});
+ assert.equal(defeated.type,'COMBAT_COMMAND_ACK',defeated.data.reason);
+ const won=await b.wait(0,event=>event.type==='STATE'&&event.data.game.campaign.questStatus.Q024==='Completed');
+ const game=won.data.game;
+ assert.equal(game.campaign.campaignEnded,true);
+ assert.equal(game.campaign.downtime,true);
+ assert.equal(Rewards.recognizedWardens(game),true);
+ assert.deepEqual(game.partyQuestItems,['LT166']);
+ assert.deepEqual(game.lootDeck,['LT031']);
+ assert.equal(game.gold,20);
+ assert.equal(game.reputation,3);
+ assert.equal(game.xp.Lyra,300);
+ const receipt=Object.values(game.campaign.questRewardReceipts33622).find(receipt=>receipt.quest==='Q024');
+ assert.deepEqual(receipt.questItems,['LT166']);
+ assert.equal(receipt.q024Wardens1061.source,'sovereign-victory');
+ const persisted=JSON.parse(fs.readFileSync(path.join(dir,name+'.json'),'utf8')).state.game;
+ assert.deepEqual(persisted.campaign.q024Wardens1061,receipt.q024Wardens1061);
+
+ for(const connection of [a,b])connection.ws.terminate();
+ const stopped=once(processHandle,'exit');processHandle.kill('SIGTERM');await stopped;await startServer();
+ const rejoined=await connect(name,'Aldric');
+ await rejoined.wait(rejoined.send('JOIN',{}),event=>event.type==='ROOM_STATE');
+ const recovered=(await rejoined.canonical()).data.game;
+ assert.equal(Rewards.recognizedWardens(recovered),true);
+ assert.deepEqual(recovered.partyQuestItems,['LT166']);
+ assert.equal(recovered.xp.Lyra,300);
+ assert.equal(recovered.campaign.history.filter(row=>row.quest==='Q024'&&row.outcome==='Completed').length,1);
 });

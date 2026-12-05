@@ -367,7 +367,7 @@ for(const online of [false,true])test(`Arrows of the Dead charges the first nati
  }finally{await Promise.all(contexts.map(context=>context.close()))}
 });
 
-function seedArrowsReactionAmbush(reactor='Lyra'){
+function seedArrowsReactionAmbush({reactor='Lyra',cardId=reactor==='Lyra'?'H002-007':'H015-014',withEvasive=false}={}){
  init('Q019',['Aldric',reactor]);lobbyClose();
  lobbySetMultiplayerControls('local','EVASIVE-AMBUSH-SETUP','Aldric');
  g.campaign.instanceId32537='native-evasive-ambush';
@@ -394,11 +394,14 @@ function seedArrowsReactionAmbush(reactor='Lyra'){
  for(const enemy of otherFoes)enemy.conditions=['Stunned'];
  const isLyra=reactor==='Lyra',unit=isLyra?g.lyra:g.heroRuntimeStates[reactor];
  const cards=isLyra?[...g.lyraHand,...g.lyraDeck,...g.lyraDiscard]:[...unit.hand,...unit.deck,...unit.discard];
- const action=cards.find(card=>card.id===(isLyra?'H002-007':'H015-014'));
+ const action=cards.find(card=>card.id===cardId);
  if(!action?.uid||action.cost!==1||action.speed!=='Reaction')throw Error(`Missing ${reactor}’s printed Reaction and its physical UID.`);
- const deck=cards.filter(card=>card.uid!==action.uid);
+ const hand=withEvasive?[action,cards.find(card=>card.id==='H002-007')]:[action];
+ if(hand.some(card=>!card?.uid))throw Error('Missing the earlier physical Evasive Maneuver.');
+ const deck=cards.filter(card=>!hand.some(held=>held.uid===card.uid));
+ deck.sort((a,b)=>Number(a.speed==='Reaction')-Number(b.speed==='Reaction'));
  Object.assign(unit,{x:2,y:0,actions:3,stealth:false,conditions:[]});
- if(isLyra){g.lyraHand=[action];g.lyraDeck=deck;g.lyraDiscard=[]}
+ if(isLyra){g.lyraHand=hand;g.lyraDeck=deck;g.lyraDiscard=[]}
  else Object.assign(unit,{hand:[action],deck,discard:[]});
  g.hero={x:3,y:-1};g.heroDeck.unshift(...g.heroHand);g.heroHand=[];
  g.adventureStarted32723=true;
@@ -411,7 +414,7 @@ function seedArrowsReactionAmbush(reactor='Lyra'){
 function evasiveState(cardUid){
  const receipt=Object.values(g.printedHazardCombat1070||{}).find(row=>row.cardId==='EN040');
  const position=ascStatusRules33627.position(g,'Lyra');
- return {round:g.round,phase:g.phase,position:[position.x,position.y],lyraActions:g.lyra.actions,lyraHp:g.lyra.hp,
+ return {round:g.round,phase:g.phase,position:[position.x,position.y],lyraActions:g.lyra.actions,lyraHp:g.lyra.hp,stealth:g.lyra.stealth,
   partyMove:receipt?.firstMove||null,stage:receipt?.stage||null,
   inHand:g.lyraHand.some(card=>card.uid===cardUid),discarded:g.lyraDiscard.filter(card=>card.uid===cardUid).length,
   aldricPosition:[g.hero.x,g.hero.y],lastLog:g.adventureLog.slice(0,20)};
@@ -436,7 +439,7 @@ test('Arrows of the Dead charges Lyra’s owned Evasive Maneuver Move in the roo
    if(!move)return dialog.dismiss();
    decisions.push(dialog.message());return dialog.accept(move[1]);
   });
-  const {state,cardUid:physicalCard,archerId}=await host.evaluate(seedArrowsReactionAmbush,'Lyra');
+  const {state,cardUid:physicalCard,archerId}=await host.evaluate(seedArrowsReactionAmbush,{reactor:'Lyra'});
   cardUid=physicalCard;
   const room=`EVASIVEAMBUSH${Date.now()}`,savedFile=path.join(server.dir,room+'.json');
   await fs.writeFile(savedFile,JSON.stringify({room,state}));
@@ -519,7 +522,7 @@ test('Arrows of the Dead charges Lucien’s owned Sidestep and the Crypt Archer 
    if(!move)return dialog.dismiss();
    decisions.push(dialog.message());return dialog.accept(move[1]);
   });
-  const {state,cardUid:physicalCard,archerId}=await host.evaluate(seedArrowsReactionAmbush,'Lucien');
+  const {state,cardUid:physicalCard,archerId}=await host.evaluate(seedArrowsReactionAmbush,{reactor:'Lucien'});
   cardUid=physicalCard;
   const room=`SIDESTEPAMBUSH${Date.now()}`,savedFile=path.join(server.dir,room+'.json');
   await fs.writeFile(savedFile,JSON.stringify({room,state}));
@@ -570,3 +573,99 @@ test('Arrows of the Dead charges Lucien’s owned Sidestep and the Crypt Archer 
   throw error;
  }finally{await Promise.all(contexts.map(context=>context.close()))}
 });
+
+for(const branch of ['stay','in range','out of range']){
+ const move=branch!=='stay',evaded=branch==='out of range';
+ test('Arrows of the Dead charges Lyra’s owned Smoke Bomb — '+branch,async({browser},info)=>{
+  test.setTimeout(42000);
+  const contexts=await Promise.all([browser.newContext(),browser.newContext()]);
+  const [host,lyra]=await Promise.all(contexts.map(context=>context.newPage())),wire=[];
+  let cardUid;
+  try{
+   await Promise.all([open(host,[]),open(lyra,[])]);
+   for(const [page,role] of [[host,'Aldric'],[lyra,'Lyra']])page.on('websocket',socket=>{
+    for(const direction of ['framesent','framereceived'])socket.on(direction,({payload})=>{
+     let packet;try{packet=JSON.parse(String(payload))}catch{return}
+     if(/^(?:ROUND_RESOLVE|ENEMY_CHOICE)/.test(packet.type))wire.push({role,direction,type:packet.type,data:packet.data});
+    });
+   });
+   const label=evaded?'Move to Sealed Archive (2 Actions)':move?'Move to Ossuary (2 Actions)':'Use Smoke Bomb without moving (1 Action)';
+   const destination=evaded?'3,0':move?'1,0':null;
+   lyra.removeAllListeners('dialog');
+   lyra.on('dialog',dialog=>{
+    const choice=dialog.type()==='prompt'&&dialog.message().split('\n').find(line=>line.trim().endsWith('. '+label));
+    return choice?dialog.accept(choice.trim().split('.')[0]):dialog.dismiss();
+   });
+   const seed=await host.evaluate(seedArrowsReactionAmbush,{cardId:'H002-008',withEvasive:!move});
+   cardUid=seed.cardUid;
+   const room=`SMOKEAMBUSH${branch.toUpperCase().replaceAll(' ','')}${Date.now()}`,savedFile=path.join(server.dir,room+'.json');
+   await fs.writeFile(savedFile,JSON.stringify({room,state:seed.state}));
+   await join(host,room,'Aldric');await join(lyra,room,'Lyra');
+   const before=await lyra.evaluate(evasiveState,cardUid);
+   expect(before).toMatchObject({round:1,phase:'Hero Phase',position:[2,0],lyraActions:3,stealth:false,stage:'combat',partyMove:null,inHand:true,discarded:0});
+   await pass(host);
+   await lyra.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero===null);
+   await lyra.evaluate(()=>ascRoomTurn33618.claim());
+   await lyra.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Lyra');
+   await pass(lyra);
+
+   const overlay=lyra.locator('#reactionOverlay');
+   if(!move){
+    await expect(overlay).toContainText('Evasive Maneuver',{timeout:12000});
+    await overlay.locator('#declineReaction').click();
+   }
+   const optionId=move?'move:'+destination:'stay';
+   const getOffer=()=>wire.find(packet=>packet.type==='ENEMY_CHOICE_OFFER1074'&&packet.data?.ability==='H002-008.SmokeBomb');
+   await expect.poll(getOffer,{timeout:12000}).toMatchObject({role:'Lyra',direction:'framereceived',data:{hero:'Lyra',responderRole:'Lyra',
+    resolverRole:'Aldric',lyraStage:'smoke',options:expect.arrayContaining([{id:optionId,label}])}});
+   await expect(overlay).toBeVisible();
+   await expect(overlay).toContainText('Crypt Archer');
+   await expect(host.locator('#reactionOverlay')).toBeHidden();
+   await overlay.locator('#useReaction').click();
+   const offer=getOffer().data;
+   await expect.poll(()=>wire.find(packet=>packet.role==='Lyra'&&packet.type==='ENEMY_CHOICE_RESPONSE1074'&&packet.data?.id===offer.id)?.data)
+    .toMatchObject({optionId});
+   await expect.poll(()=>wire.find(packet=>packet.role==='Aldric'&&packet.type==='ENEMY_CHOICE_REQUEST1074'&&packet.data?.lyraStage==='settle-smoke')?.data)
+    .toMatchObject({cardUid,priorId:offer.id,sourceUid:seed.archerId,smokeResult:{beforeActions:3,afterActions:move?1:2,to:destination}});
+   await expect.poll(()=>wire.some(packet=>packet.role==='Aldric'&&packet.type==='ENEMY_CHOICE_RESULT1074'&&packet.data?.smokeSettled===true)).toBe(true);
+   await expect.poll(()=>wire.find(packet=>packet.role==='Aldric'&&packet.type==='ROUND_RESOLVE_ACK')?.data?.toRound,{timeout:12000}).toBe(2);
+
+   const paid=move?{hero:'Lyra',round:1}:null;
+   const committed={round:2,phase:'Hero Phase',position:evaded?[3,0]:move?[1,0]:[2,0],stealth:true,partyMove:paid,stage:'combat',inHand:false,discarded:1};
+   await Promise.all([host,lyra].map(page=>expect.poll(()=>page.evaluate(evasiveState,cardUid)).toMatchObject(committed)));
+   const observed=await lyra.evaluate(evasiveState,cardUid);
+   const attack=observed.lastLog.map(line=>line.match(/Crypt Archer → Lyra[^:]*: d6 (\d+) · Enemy Attack (\d+)/)).find(Boolean);
+   const hit=observed.lastLog.map(line=>line.match(/Crypt Archer: (\d+) \+ Attack (\d+) − Lyra Armor (\d+) = (\d+) damage to Lyra/)).find(Boolean);
+   expect(attack).toBeTruthy();
+   if(evaded){
+    expect(hit).toBeUndefined();
+    expect(observed.lastLog).toContain("Crypt Archer's Attack against Lyra ends before damage.");
+    expect(observed.lyraHp).toBe(before.lyraHp);
+   }else{
+    expect(hit).toBeTruthy();
+    expect(Number(attack[2])).toBeGreaterThanOrEqual(2);
+    expect(Number(hit[1])).toBe(Number(attack[1]));
+    expect(Number(hit[2])).toBe(Number(attack[2])-2);
+    expect(Number(hit[4])).toBe(Math.max(1,Number(hit[1])+Number(hit[2])-Number(hit[3])));
+    expect(observed.lyraHp).toBe(before.lyraHp-Number(hit[4]));
+   }
+   const persisted=JSON.parse(await fs.readFile(savedFile,'utf8')).state.game;
+   expect(persisted.lyra.stealth).toBe(true);
+   expect(Object.values(persisted.printedHazardCombat1070).find(row=>row.cardId==='EN040').firstMove??null).toEqual(paid);
+   await lyra.reload({waitUntil:'domcontentloaded'});await join(lyra,room,'Lyra');
+   await expect.poll(()=>lyra.evaluate(evasiveState,cardUid)).toMatchObject(committed);
+
+   await host.evaluate(()=>ascRoomTurn33618.claim());
+   await host.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Aldric');
+   const actions=await host.evaluate(()=>ascRoomTurn33618.state().actions.Aldric);
+   await host.locator('.tile[data-key="3,0"] .tname').click({timeout:6500});
+   const nextPayer=paid||{hero:'Aldric',round:2};
+   await expect.poll(()=>lyra.evaluate(evasiveState,cardUid)).toMatchObject({aldricPosition:[3,0],partyMove:nextPayer});
+   await expect.poll(()=>lyra.evaluate(()=>ascRoomTurn33618.state()?.actions?.Aldric)).toBe(actions-(move?1:2));
+  }catch(error){
+   const views=cardUid?await Promise.all([host,lyra].map(page=>page.evaluate(evasiveState,cardUid).catch(()=>null))):[];
+   await info.attach('Arrows of the Dead and Smoke Bomb',{body:JSON.stringify({wire,views}),contentType:'application/json'});
+   throw error;
+  }finally{await Promise.all(contexts.map(context=>context.close()))}
+ });
+}

@@ -1,0 +1,57 @@
+'use strict';
+
+const Barrier=require('../public/arcane-barrier-1061.js');
+const World=require('../public/enemy-world-v1074.js');
+const {hitFromActivation}=require('./dragonfire-counter-1061.js');
+const {enemyEntryRoute}=require('./dragonfire-overwatch-1061.js');
+const {commandedAttack}=require('./steel-longsword-riposte-1061.js');
+const points=value=>Number.isSafeInteger(value)&&value>=0;
+const visible=tile=>!!tile&&tile.revealed!==false&&!tile.unrevealed&&!tile.faceDown;
+
+function offer(game,witness,{immediateEnemy,plays=[]}={}){
+ const {defender,enemyId,enemyKey,hitId,route,command,cardUid}=witness;
+ if(typeof enemyId!=='string'||typeof hitId!=='string'||hitId.length>300||typeof cardUid!=='string'||
+    !World.S.canEnemyTarget(game,defender)||!visible(game.tiles?.[enemyKey]))return null;
+ const entry=World.find(game,enemyId,false),printed=entry&&World.C.get(World.enemyId(entry.en));
+ if(!printed||entry.en.roomEnemyId3301!==enemyId)return null;
+ const source={enemy:entry.en,key:entry.key,printed},trial=structuredClone(game);
+ let ordered;
+ if(command!==undefined){
+  if(route!==undefined||!command||typeof command!=='object')return null;
+  ordered=commandedAttack(game,trial,source,defender,{...witness,heroKey:World.key(World.S.position(game,defender))},immediateEnemy);
+  if(!ordered)return null;
+ }else if(immediateEnemy&&immediateEnemy!==enemyId||!hitFromActivation(game,source,hitId,!!immediateEnemy)||
+    (route===undefined?entry.key!==enemyKey:enemyEntryRoute(game,enemyId,route)?.at(-1)!==enemyKey))return null;
+ for(const play of plays)if(!Barrier.play(trial,play.defender,play.cardUid))return null;
+ const result=Barrier.offer(trial,defender,cardUid);
+ if(!result)return null;
+ const context=World.context(game,entry.en),distance=World.B.distance(context,enemyKey,result.origin);
+ if(distance>World.B.attackRange(context,context.enemy,enemyKey,result.origin,distance,
+   Math.max(Number(context.enemy.range)||0,Number(ordered?.range)||0)))return null;
+ return {...result,enemyId,enemyKey,hitId};
+}
+
+function settle(game,play,witness,{immediate=false,prior=[],withRules=(_,apply)=>apply()}={}){
+ const {resolved,enemyHp,heroHp}=witness,source=World.find(game,play.enemyId,false);
+ if(!source||witness.hitId!==play.hitId||typeof resolved!=='boolean'||!points(heroHp)||
+    heroHp>Math.max(World.S.maxHp(game,Barrier.hero),Number(World.S.body(game,Barrier.hero)?.hp)||0)||
+    ((!resolved||!play.arcane)?enemyHp!==null:enemyHp!==null&&(!points(enemyHp)||enemyHp<=0||enemyHp>source.en.hp)))return null;
+ let retaliation=null;
+ if(enemyHp!==null){
+  const trial=structuredClone(game),entry=World.find(trial,play.enemyId,false),actor=World.S.body(trial,Barrier.hero);
+  if(!immediate)trial.phase='World Phase';
+  actor.hp=heroHp;
+  entry.en.hp=enemyHp;
+  if(entry.key!==play.enemyKey){
+   entry.t.enemies=entry.t.enemies.filter(enemy=>enemy!==entry.en);
+   (trial.tiles[play.enemyKey].enemies??=[]).push(entry.en);
+  }
+  const vampiricTurn=play.hitId.slice(0,play.hitId.lastIndexOf('/'));
+  for(const use of prior)World.rememberVampiricBrace(trial,use);
+  retaliation=withRules(trial,()=>Barrier.retaliate(trial,entry.en,play,{vampiricTurn}));
+ }
+ const receipt={cardUid:play.cardUid,defender:play.defender,enemyId:play.enemyId,hitId:play.hitId,resolved,retaliation};
+ return {receipt,requiresAbsent:resolved&&play.arcane&&enemyHp===null};
+}
+
+module.exports={offer,settle};

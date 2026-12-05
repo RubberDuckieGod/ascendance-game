@@ -165,6 +165,25 @@ test('Hale transforms at the printed half-Health threshold while preserving Crow
  const {g,enemy}=fixture('E049');const out=W.damageEnemy(g,enemy,99,{isAttack:true,attackerId:'Aldric',eventId:'hale'});assert.equal(out.damage,13);assert.equal(out.defeated,false);
  assert.equal(W.all(g).some(x=>W.enemyId(x.en)==='E049'),false);const sovereign=W.all(g).find(x=>W.enemyId(x.en)==='E050');assert.ok(sovereign);assert.equal(sovereign.en.hp,30);assert.equal(sovereign.en.noXp1074,false);assert.equal(g.campaign.genericQuest.counters.wardHp,6);
 });
+test('Q024 binds the new Sovereign when a real Hale is pushed out of the Veiled Sanctum',()=>{
+ const {g,enemy}=fixture('E049');
+ const {campaign,tiles}=g;
+ campaign.activeEvent='WE008';
+ campaign.questStatus={Q024:'Available'};
+ Object.assign(campaign.genericQuest.counters,{wardHp:0,wards:0,wardHealth:[0,0,0]});
+ tiles['0,0'].revealed=true;
+ tiles['1,0'].revealed=true;
+ assert.equal(W.moveUnit(g,{type:'moveEnemy',targetUid:'source',fromKey:'0,0',toKey:'1,0',forced:true},
+  {forcedMove:{byHero:true}}),true);
+ const attack={attackerId:'Aldric',attackerKind:'hero',isAttack:true};
+ assert.equal(W.damageEnemy(g,enemy,99,attack).defeated,false);
+ assert.equal(tiles['0,0'].enemies.length,0);
+ const [sovereign]=tiles['1,0'].enemies;
+ assert.equal(W.enemyId(sovereign),'E050');
+ assert.deepEqual(campaign.genericQuest.flags.q024Sovereign1061,{uid:W.uid(g,sovereign),site:'0,0'});
+ assert.equal(W.damageEnemy(g,sovereign,99,attack).defeated,true);
+ assert.equal(W.q024SovereignVictory(g),true);
+});
 test('Q024 half-Health floor queues one real Sovereign activation, durable through serialization',()=>{
  const {g,enemy}=fixture('E050');const out=W.damageEnemy(g,enemy,99,{isAttack:true,attackerId:'Aldric',eventId:'surge'});assert.equal(out.damage,15);assert.equal(enemy.hp,15);assert.equal(g.campaign.genericQuest.flags.sovereignSurge,true);
  assert.equal(W.state(g).pending.filter(e=>e.type==='immediateActivation').length,1);const saved=structuredClone(g),again=W.find(saved,'source').en;W.damageEnemy(saved,again,9,{isAttack:true,attackerId:'Aldric',eventId:'again'});assert.equal(again.hp,15);assert.equal(W.state(saved).pending.filter(e=>e.type==='immediateActivation').length,1);
