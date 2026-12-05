@@ -361,7 +361,7 @@ function damage(unit,amount,options={}){
  if(options.game&&body(options.game,options.hero)===unit)value=damageArmor1061(options.game,options.hero,value,options);
  if(!value)return 0;
  const type=String(options.damageType||'').toLowerCase();
- const witness=options.deferDefeat?{amount:value,type,conditions:conditions(unit).map(condition=>
+ let witness=options.deferDefeat?{amount:value,type,conditions:conditions(unit).map(condition=>
   typeof condition==='object'&&condition!==null?{...condition}:condition)}:null;
  if(type==='lightning'&&has(unit,'Electrified')){value++;remove(unit,'Electrified')}
  if(type==='fire'&&has(unit,'Fireproof'))value=Math.max(0,value-1);
@@ -370,6 +370,13 @@ function damage(unit,amount,options={}){
  if(value&&has(unit,'Barrier')){
   const condition=conditions(unit).find(c=>name(c)==='Barrier'),remaining=Math.max(0,Math.min(2,Number(typeof condition==='object'?condition.remaining??2:2))),blocked=Math.min(value,remaining),left=remaining-blocked;value-=blocked;
   if(left===0)remove(unit,'Barrier');else unit.conditions=conditions(unit).map(c=>name(c)==='Barrier'?{name:'Barrier',remaining:left}:c);
+ }
+ if(value&&options.wargSalve&&Number(unit.hp)>(options.minimumHealth===1?1:0)){
+  const receipt=options.wargSalve(value);
+  if(receipt){
+   value-=receipt.prevented;
+   if(witness)witness={amount:value,type:'',conditions:[]};
+  }
  }
  const before=Number(unit.hp);let after=Math.max(options.minimumHealth===1?1:0,before-value);
  if(after===0&&has(unit,'Resolute')){after=1;remove(unit,'Resolute')}

@@ -127,6 +127,7 @@ function installConsumables(){
   if(['LT023','LT024'].includes(id))return globalThis.ascMechanics33621?.useLightingLoot(h,key);
   if(['LT021','LT022'].includes(id))return globalThis.ascMechanics33621?.placeEntryLoot(h,key,id);
   if(id==='LT193')return globalThis.ascMechanics33621?.useGoblinbaneOil(h,key);
+  if(id==='LT194')return globalThis.ascMechanics33621?.useWargHunterSalve(h,key);
   if(id==='LT192')return globalThis.ascMechanics33621?.useOwlbearFletching(h,key);
   if(id==='LT028')return globalThis.ascMechanics33621?.useWhetstone(h,key);
   if(id==='LT027')return globalThis.useScoutKit1061?.(h,key);

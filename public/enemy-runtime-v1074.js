@@ -631,6 +631,11 @@ async function resolveAttack(en,target,meta={}){
 function afterDamage(en,p,target,damage){if(!handles(en))return;const ctx=context(en),h=ctx.heroes.find(x=>x.id===target.id);sourceEffects(en,'afterDamage',[h,damage],{attack:{...(enemyAttack?.meta||{}),preArmorDamage:num(enemyAttack?.lastDie)+num(enemyAttack?.attack),damage}});if(h?.hp<=0)for(const q of W.all(G()))sourceEffects(q.en,'heroDefeat',[h]);}
 async function resolvedHeroDamage(en,p,target,damage,{mark=true}={}){
  const game=G(),before=heroCurrentHp(target.id),damageType=enemyAttack?.meta.damageType;
+ const salve=window.ascWargHunterSalve1061;
+ const wargSalve=salve&&enemyAttack?.en===en&&enemyAttack.targetId===target.id&&W.enemyId(en)==='E029'
+  ?amount=>salve.reduce(game,target.id,en,amount,{log,record:online()&&equipmentPhaseId()?receipt=>{
+   (game[salve.usedField]??={})[target.id]=receipt;
+  }:undefined}):undefined;
  const reaction=window.ascTooAngryToFall1061;
  const phaseTxnId=target.id==='Garruk'&&online()&&equipmentPhaseId();
  let pendingDefeat;
@@ -642,7 +647,7 @@ async function resolvedHeroDamage(en,p,target,damage,{mark=true}={}){
  }:undefined;
  S.heroDamage(game,target.id,damage,{
   damageType,rangedAttack:enemyAttack?.meta.ranged===true,meleeAttack:enemyAttack?.meta.melee===true,
-  armorSuppressed:suppressed(target.id),log,deferDefeat,
+  armorSuppressed:suppressed(target.id),log,deferDefeat,wargSalve,
   minimumHealth:window.ascHealingSummonsRules33627.aegisFloor(game,target.id,enemyAttack?.meta.aegis),
  },amount=>damageHero(target,amount));
  if(pendingDefeat){
