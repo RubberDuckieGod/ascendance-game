@@ -113,3 +113,26 @@ test('Enemy Scouts applies the optional reward once and reshuffles only the chos
  eq(C.chooseEnemyScouts(g,pending,'Aldric','Rowan','choose'),{duplicate:true,...chosen});
  eq(C.enemyScoutsOffer(g,pending),null);
 });
+
+test('SD081 uses one saved same-Round receipt and leaves legacy Search modifiers alone',()=>{
+ const before=fresh(),after=structuredClone(before);
+ before.searchNextEncounterMod=after.searchNextEncounterMod=-1;
+ assert.equal(C.grantVillageScout(before).round,1);
+ assert.equal(C.villageScoutCount(before),1);
+ C.preserveVillageScout(before,after);
+ assert.equal(C.villageScoutCount(after),1);
+ const nextRound={...structuredClone(before),round:2};
+ const nextQuest={...structuredClone(before),campaign:{...before.campaign,currentQuest:'Q015'}};
+ for(const changed of [nextRound,nextQuest]){
+  assert.equal(C.villageScoutCount(changed),0);
+  C.preserveVillageScout(before,changed);
+  assert.equal(changed.villageScout1061,undefined);
+ }
+ const freshAttempt=structuredClone(before);
+ C.preserveVillageScout(before,freshAttempt,true);
+ assert.equal(freshAttempt.villageScout1061,undefined);
+ assert.equal(C.reduceVillageScoutSeverity(1,C.villageScoutCount(after)),1);
+ assert.equal(C.reduceVillageScoutSeverity(4,C.takeVillageScout(after)),3);
+ assert.equal(C.takeVillageScout(after),0);
+ assert.equal(after.searchNextEncounterMod,-1);
+});
