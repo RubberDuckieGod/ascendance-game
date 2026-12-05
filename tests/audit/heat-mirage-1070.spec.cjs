@@ -223,8 +223,11 @@ for(const [quest,site,item,follow] of [
    await expect(page.locator('#encName')).toContainText('Tempest Herald',{timeout:8000});
    await page.evaluate(()=>resolveEnc());
    await page.waitForFunction(()=>g.tiles['1,0'].enemies.some(enemy=>ascEnemyWorld1074.enemyId(enemy)==='E104'),null,{timeout:10000});
-   const decline=page.locator('#firstVisitDialog1061').getByRole('button',{name:/Decline this feature|No eligible option/});
-   if(await decline.isVisible())await decline.click();
+   await page.evaluate(()=>{
+    const buttons=document.querySelectorAll('#firstVisitDialog1061 button');
+    const decline=Array.from(buttons).find(button=>button.getClientRects().length&&/Decline this feature|No eligible option/.test(button.textContent));
+    decline?.click();
+   });
    await page.locator('#pass32521').click({timeout:10000});
    await expect.poll(()=>page.evaluate(routeAidView)).toMatchObject({quest:follow,held:[item],
     prevented:{item,kind:'Flood',sourceId:'E104'}});
