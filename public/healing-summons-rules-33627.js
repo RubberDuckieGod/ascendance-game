@@ -273,7 +273,11 @@ function previewBase(g,h,args={}){
   if(args.cardId==='H003-015'&&args.mode==='cleanse'&&args.condition&&!removable(g,h).includes(args.condition))return {error:'Choose one of your current Conditions.'};
   const allies=here(g,destination.key).filter(w=>w!==h);
   if(args.cardId==='H003-017'&&args.mode==='heal'&&!allies.includes(args.healHero))return {error:'Choose an allied Hero in the destination to recover Health.'};
-  if(args.cardId==='H003-017'&&args.mode==='cleanse')for(const [who,n]of Object.entries(args.cleanse||{}))if(!allies.includes(who)||!removable(g,who).includes(n))return {error:'Choose one actual Condition for each allied Hero in the destination.'};
+  if(args.cardId==='H003-017'&&args.mode==='cleanse'){
+   const chosen=args.cleanse??{},eligible=allies.filter(who=>removable(g,who).length);
+   if(!record(chosen)||Object.keys(chosen).length!==eligible.length||eligible.some(who=>!removable(g,who).includes(chosen[who])))
+    return {error:'Choose one actual Condition for each allied Hero in the destination.'};
+  }
   return {card:hand[index],index,cost,originKey,tileKey:destination.key,allies};
  }
  if(args.cardId==='H003-016'){

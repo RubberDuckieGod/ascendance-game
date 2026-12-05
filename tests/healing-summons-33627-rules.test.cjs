@@ -126,6 +126,23 @@ test('Wings of Mercy: cleanse removes one selected Condition per destination all
  const g=elaraCard('H003-017');g.hero.x=1;g.conditions=['Bleeding','Poisoned'];
  const r=R.playCard(g,'Elara',{cardId:'H003-017',tileKey:'1,0',mode:'cleanse',cleanse:{Aldric:'Poisoned'}});assert.equal(r.error,undefined);assert.deepEqual(g.conditions,['Bleeding']);assert.equal(g.hp,5);
 });
+test('Wings of Mercy cannot skip a destination ally who has a removable Condition',()=>{
+ const g=elaraCard('H003-017');
+ g.hero.x=1;g.conditions=['Bleeding','Poisoned'];
+ g.partyHeroes.push('Lyra');g.lyra={x:1,y:0,hp:6,conditions:['Burning','Rooted']};
+ const before=JSON.stringify(g),args={cardId:'H003-017',tileKey:'1,0',mode:'cleanse'};
+ assert.match(R.playCard(g,'Elara',{...args,cleanse:{Aldric:'Poisoned'}}).error,/each allied Hero/);
+ assert.equal(JSON.stringify(g),before);
+ assert.equal(R.playCard(g,'Elara',{...args,cleanse:{Aldric:'Poisoned',Lyra:'Burning'}}).error,undefined);
+ assert.deepEqual(g.conditions,['Bleeding']);
+ assert.deepEqual(g.lyra.conditions,['Rooted']);
+ assert.equal(g.heroRuntimeStates.Elara.actions,1);
+ assert.equal(R.consecrated(g,'1,0'),true);
+ assert.equal(R.expireOnHeroStart(g,'Aldric',{token:'other-turn'}).expired,0);
+ assert.equal(R.consecrated(g,'1,0'),true);
+ assert.equal(R.expireOnHeroStart(g,'Elara',{token:'next-elara-turn'}).expired,1);
+ assert.equal(R.consecrated(g,'1,0'),false);
+});
 test('Support card: Divine Grace is a separate acting-Hero recipient choice for the printed 1 Health',()=>{
  const g=elaraCard('H003-013');delete g.heroRuntimeStates.Elara.supportInnateRound;
  const r=R.playCard(g,'Elara',{cardId:'H003-013',selections:[{hero:'Elara',options:['heal']}],graceHero:'Aldric'});assert.equal(r.error,undefined);assert.equal(g.heroRuntimeStates.Elara.hp,6);assert.equal(g.hp,6);assert.equal(g.heroRuntimeStates.Elara.supportInnateRound,1);
