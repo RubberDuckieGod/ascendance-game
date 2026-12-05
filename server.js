@@ -2752,6 +2752,28 @@ function equipmentReactionJob1061(r,ws,cmd,g){
 function holdTheLinePaid1061(job,hero){
  return [...(job?.holdTheLine1061?.values()||[])].filter(receipt=>receipt.hero===hero).length;
 }
+function q010BallistaHoldTheLineChoice1061(r,rn,ws,id,cmd,g,reject){
+ const W=enemyWorld1074,S=statusRules33627,R=knightsLongsword1061;
+ const job=equipmentReactionJob1061(r,ws,cmd,g),hero=cmd.targetId,proof=cmd.q010BallistaHoldTheLine1061;
+ if(!job||job!==r.phaseTxn3320||!proof||g.campaign?.currentQuest!=='Q010'){
+  reject('A Fortress Gate Ballista requires the current Q010 phase worker.');return;
+ }
+ const decline=()=>send(ws,{type:'ENEMY_CHOICE_RESULT1074',room:rn,from:'SERVER',data:{id,hero,optionId:'decline'}});
+ const shot=W.q010BallistaShot(g,proof.index);
+ const available=getHeroActions3300(g,hero)-holdTheLinePaid1061(job,hero)-Number(hero==='Aldric'&&job.braceActionsSpent||0);
+ if(!shot||cmd.sourceUid!==shot.sourceId||!Number.isSafeInteger(proof.actions)||proof.actions<1||proof.actions>available){decline();return;}
+ const trial=clone3301(g),unit=S.body(trial,hero);
+ if(!unit){decline();return;}
+ unit.actions=proof.actions;
+ for(const use of job.holdTheLine1061?.values()||[])R.append(trial,use);
+ const receipt=R.ballistaOffer(trial,hero,proof),offers=job.holdTheLineOffers1061??=new Set(),key=JSON.stringify([hero,shot.hitId]);
+ if(!receipt||offers.has(key)){decline();return;}
+ offers.add(key);
+ const choice={id,hero,ability:R.ability,jobToken:job.token,resolverRole:job.resolverRole,hand:[],holdTheLine1061:receipt,
+  prompt:`Hold the Line — spend 1 saved Action to take Fortress Gate Ballista ${receipt.ballista}’s Attack instead of ${receipt.victim}?`,
+  options:[{id:'redirect',label:'Redirect Attack · 1 Action'},{id:'decline',label:'Decline Reaction'}]};
+ rememberEnemyChoice1074(r,choice);offerEnemyChoice1074(r,rn,choice);
+}
 function holdTheLineChoice1061(r,rn,ws,id,cmd,g,reject){
  const W=enemyWorld1074,S=statusRules33627,R=knightsLongsword1061,hero=cmd.targetId,proof=cmd.holdTheLine1061;
  const job=equipmentReactionJob1061(r,ws,cmd,g),source=W.find(g,cmd.sourceUid,false);
@@ -4578,6 +4600,7 @@ function enemyChoiceCommand1074(r,rn,ws,type,cmd){
   if(Object.hasOwn(cmd,'wandReaction1061')){wandReactionChoice1061(r,rn,ws,id,cmd,g,reject);return}
   if(Object.hasOwn(cmd,'tooAngryToFall1061')){tooAngryToFallChoice1061(r,rn,ws,id,cmd,g,reject);return}
   if(Object.hasOwn(cmd,'rageBeyondDeath1061')){rageBeyondDeathChoice1061(r,rn,ws,id,cmd,g,reject);return}
+  if(Object.hasOwn(cmd,'q010BallistaHoldTheLine1061')){q010BallistaHoldTheLineChoice1061(r,rn,ws,id,cmd,g,reject);return}
   if(Object.hasOwn(cmd,'holdTheLine1061')){holdTheLineChoice1061(r,rn,ws,id,cmd,g,reject);return}
   if(Object.hasOwn(cmd,'spellReflection1061')){spellReflectionChoice1061(r,rn,ws,id,cmd,g,reject);return}
   if(Object.hasOwn(cmd,'sanctuary1061')){elaraDefenseChoice1061(r,rn,ws,id,cmd,g,reject,'H003-009');return}

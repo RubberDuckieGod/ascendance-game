@@ -6658,6 +6658,66 @@ test('EQ005 Hold the Line routes its optional paid redirect to the equipped Hero
  assert.deepEqual(Sword.uses((await resumed.canonical()).data.game),[receipt]);
 });
 
+test('EQ005 Fortress Gate Ballista verifies its live slot, nearest Hero, and once-per-Encounter owner payment across rejoin',async()=>{
+ const Sword=require('../public/knights-longsword-1061.js');
+ const {a,b,name}=await room('E001',{setup(g){
+  g.hero.x=g.lyra.x=2;
+  g.equipped.Aldric.Weapon='EQ005';
+  Object.assign(g.tiles['0,0'],{id:'L020',name:'Goblin Fortress Gate',revealed:true,enemies:[]});
+  Object.assign(g.campaign,{currentQuest:'Q010',activeEvent:'WE004',questStatus:{Q010:'Available'},
+   genericQuest:{id:'Q010',flags:{q010Setup:true},counters:{ballistas:[0,8],gateHp:12,ballistaRepairPending:-1}}});
+ }});
+ const runRound=async(peer,round)=>{
+  assert.equal((await a.rpc('TURN_COMMAND','PASS',{round})).type,'TURN_COMMAND_ACK');
+  assert.equal((await peer.rpc('TURN_COMMAND','CLAIM_TURN',{round})).type,'TURN_COMMAND_ACK');
+  const at=a.messages.length;
+  assert.equal((await peer.rpc('TURN_COMMAND','PASS',{round})).type,'TURN_COMMAND_ACK');
+  return (await a.wait(at,m=>m.type==='ROUND_RESOLVE')).data;
+ };
+ const job=await runRound(b,1),state=(await a.canonical()).data,game=state.game,shot=W.q010BallistaShot(game,1);
+ const proof={...shot,die:4,armor:1,actions:game.actions};
+ assert.deepEqual([shot.victim,shot.victimKey,shot.distance],['Lyra','2,0',2]);
+ const request=(current,id,shot,claim)=>a.send('ENEMY_CHOICE_REQUEST1074',{id,phaseTxnId:current.phaseTxnId,targetId:'Aldric',
+  sourceUid:shot.sourceId,sourceHash1074:C.source.sha256,q010BallistaHoldTheLine1061:claim});
+ const decline=async(id,claim)=>{
+  const result=await a.wait(request(job,id,shot,claim),m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data?.id===id);
+  assert.equal(result.data.optionId,'decline');
+ };
+ await decline('BALLISTA-DESTROYED-SLOT',{...proof,index:0});
+ await decline('BALLISTA-WRONG-NEAREST',{...proof,victim:'Aldric'});
+ await decline('BALLISTA-OUTSIDE-RANGE',{...proof,victimKey:'4,0'});
+ await decline('BALLISTA-STALE-ROUND',{...proof,hitId:'another-round'});
+ const id='BALLISTA-OWNER-REDIRECT',promptAt=b.messages.length,resultAt=request(job,id,shot,proof);
+ const offer=(await b.wait(promptAt,m=>m.type==='ENEMY_CHOICE_OFFER1074'&&m.data?.id===id)).data;
+ assert.equal(offer.responderRole,'Aldric');
+ assert.match(offer.prompt,/Ballista 2’s Attack instead of Lyra/);
+ const choice={id,optionId:'redirect'},wrong=a.send('ENEMY_CHOICE_RESPONSE1074',choice);
+ assert.equal((await a.wait(wrong,m=>m.data?.id===id)).type,'ENEMY_CHOICE_REJECTED1074');
+ b.send('ENEMY_CHOICE_RESPONSE1074',choice);
+ const approval=(await a.wait(resultAt,m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data?.id===id)).data.holdTheLine;
+ assert.deepEqual(Sword.ballistaAccept(game,'Aldric',proof),approval);
+ assert.equal(game.actions,proof.actions-1);
+ const hp=[game.hp,game.lyra.hp];
+ assert.equal(S.heroDamage(game,'Aldric',Math.max(1,proof.die+4-3)),5);
+ Object.assign(game,{round:2,phase:'Hero Phase',passedHeroes32521:{}});
+ const resolution=await a.wait(a.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,
+  fromRound:job.round,state}),m=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(m.type));
+ assert.equal(resolution.type,'ROUND_RESOLVE_ACK',resolution.data.reason);
+ const credential=(await b.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+ const disconnected=once(b.ws,'close');b.ws.terminate();await disconnected;
+ const resumed=await connect(name,'Aldric');
+ await resumed.wait(resumed.send('JOIN',{rejoinToken3321:credential}),m=>m.type==='ROOM_STATE');
+ const restored=(await resumed.canonical()).data.game;
+ assert.deepEqual([restored.hp,restored.lyra.hp],[hp[0]-5,hp[1]]);
+ assert.deepEqual(Sword.uses(restored),[approval]);
+ assert.equal((await a.rpc('TURN_COMMAND','CLAIM_TURN',{round:2})).type,'TURN_COMMAND_ACK');
+ const next=await runRound(resumed,2),fresh=(await a.canonical()).data.game,nextShot=W.q010BallistaShot(fresh,1);
+ const retry='BALLISTA-SAME-ENCOUNTER';
+ const replay=await a.wait(request(next,retry,nextShot,{...nextShot,die:4,armor:1,actions:fresh.actions}),m=>m.data?.id===retry);
+ assert.equal(replay.type,'ENEMY_CHOICE_RESULT1074');
+ assert.equal(replay.data.optionId,'decline');
+});
+
 test('EQ005 Drowning Toll proves its printed current activation and lets only the wearer redirect its damage',async()=>{
  const Sword=require('../public/knights-longsword-1061.js');
  const {a,b}=await room('E097',{owner:'Lyra',peer:'Rowan',setup(g){

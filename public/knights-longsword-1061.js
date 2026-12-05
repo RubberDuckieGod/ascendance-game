@@ -75,6 +75,21 @@
   if(!proof)return null;
   return pay(g,proof);
  }
+ function ballistaOffer(g,hero,proof){
+  const W=world(),S=status(),shot=W.q010BallistaShot(g,proof?.index);
+  if(!shot||shot.hitId!==proof.hitId||shot.sourceKey!==proof.sourceKey||shot.victim!==proof.victim||shot.victimKey!==proof.victimKey||
+     !Number.isSafeInteger(proof.die)||proof.die<1||proof.die>6||!Number.isSafeInteger(proof.armor)||proof.armor<0)return null;
+  const wearer=eligibleHero(g,hero,shot.victim),encounter=healing().divineResolveEncounter(g);
+  if(!wearer||!W.B.legalHeroes(W.context(g,null)).some(target=>target.id===hero)||!encounter||used(g,encounter,shot.hitId))return null;
+  const damage=Math.max(1,proof.die+4-proof.armor);
+  if(!S.heroDamage(clone(g),shot.victim,damage))return null;
+  return {scope:scope(g),hero,victim:shot.victim,sourceId:shot.sourceId,hitId:shot.hitId,tile:wearer.tile,
+   encounter,cost,beforeActions:Number(wearer.unit.actions),ballista:shot.index+1};
+ }
+ function ballistaAccept(g,hero,proof){
+  const receipt=ballistaOffer(g,hero,proof);
+  return receipt?pay(g,receipt):null;
+ }
  function pay(g,receipt){
   status().body(g,receipt.hero).actions-=cost;
   append(g,receipt);
@@ -170,6 +185,6 @@
   // A last objective can defeat the source after its pulse was already emitted.
   return {receipt:pay(g,receipt),effect:replacementDamage(g,hero,effect)};
  }
- return {field,ability,cost,armor,offer,accept,uses,append,preserve,legacyEnemy,legacyHitId,legacyRoute,
+ return {field,ability,cost,armor,offer,accept,uses,append,preserve,legacyEnemy,legacyHitId,legacyRoute,ballistaOffer,ballistaAccept,
   directRule,directHitId,directOffer,directAccept,isDamageChoice,queueDamage,acceptQueuedDamage};
 });

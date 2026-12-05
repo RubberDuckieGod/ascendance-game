@@ -71,6 +71,39 @@ function namedFixture(id,quest,location){
  return {g,source};
 }
 
+test('EQ005 identifies a live Fortress Gate Ballista and spends once on its nearest legal co-located target',()=>{
+ const g=fixture();
+ g.partyHeroes=['Lyra','Aldric'];g.hero.x=g.lyra.x=2;
+ Object.assign(g.campaign,{currentQuest:'Q010',genericQuest:{id:'Q010',flags:{q010Setup:true},counters:{ballistas:[0,8],gateHp:12}}});
+ g.tiles=Object.fromEntries(Array.from({length:5},(_,x)=>[`${x},0`,{id:x===0?'L020':'L001',revealed:true,
+  edges:{E:x<4,W:x>0},enemies:[]} ]));
+ assert.equal(W.q010BallistaShot(g,0),null);
+ const shot=W.q010BallistaShot(g,1),proof={...shot,die:4,armor:1};
+ assert.deepEqual([shot.victim,shot.distance,shot.sourceKey],['Lyra',2,'0,0']);
+ assert.equal(Sword.ballistaOffer(g,'Aldric',{...proof,victim:'Aldric'}),null);
+ g.hero.x=3;
+ assert.equal(Sword.ballistaOffer(g,'Aldric',proof),null);
+ g.hero.x=2;g.conditions=['Invisible'];
+ assert.equal(Sword.ballistaOffer(g,'Aldric',proof),null);
+ g.conditions=[];
+ assert.equal(Sword.ballistaOffer(g,'Aldric',{...proof,die:1,armor:2}).cost,1);
+ g.lyra.conditions=['Protected','Barrier'];
+ assert.equal(Sword.ballistaOffer(g,'Aldric',{...proof,die:1,armor:2}),null);
+ assert.deepEqual(g.lyra.conditions,['Protected','Barrier']);
+ g.lyra.conditions=[];
+ const receipt=Sword.ballistaAccept(g,'Aldric',proof);
+ assert.equal(receipt.ballista,2);
+ assert.equal(receipt.cost,1);
+ assert.equal(g.actions,1);
+ const saved=structuredClone(g);saved.round++;
+ assert.equal(Sword.ballistaOffer(saved,'Aldric',{...W.q010BallistaShot(saved,1),die:4,armor:1}),null);
+ assert.deepEqual(Sword.uses(saved),[receipt]);
+ g.hero.x=g.lyra.x=4;
+ assert.equal(W.q010BallistaShot(g,1),null);
+ g.hero.x=g.lyra.x=2;g.tiles['1,0'].edges.E={blocked:true};
+ assert.equal(W.q010BallistaShot(g,1),null);
+});
+
 test('EQ005 redirects Drowning Toll only to a printed legal Hero and applies that Hero’s Inspired branch',()=>{
  const {g,source}=namedFixture('E097','Q051','L176');
  const toll=()=>W.activationStart(g,source,{choices:{'E097.DrowningToll':'Lyra'},activationPlan:plan=>plan}).effects
