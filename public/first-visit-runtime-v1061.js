@@ -8,6 +8,7 @@ const online=()=>typeof mpMode!=='undefined'&&mpMode==='remote'&&typeof mpRoom!=
 const connected=()=>!online()||typeof mpConnected==='function'&&mpConnected()&&typeof mpJoinReady!=='undefined'&&mpJoinReady;
 const copy=v=>v==null?v:JSON.parse(JSON.stringify(v));
 const waiting=new Map();let busy=false,scheduled=false,installed=false,dialog=null,lastSignature='',currentOffer=null;
+let postponedCourtOffer=null;
 function pending(){const gg=game();return !!((typeof pLoc!=='undefined'&&pLoc)||(typeof pEnc!=='undefined'&&pEnc)||(typeof pSearch!=='undefined'&&pSearch)||globalThis.ascPartyResourceExtras1058?.pending?.(gg)||globalThis.ascHealingSummonsRules33627?.hasPending?.(gg,hero())||gg?.autoRoundResolving3259||globalThis.ascRoomPhaseWorker33625?.executing?.())}
 function currentTurn(){return online()?globalThis.ascRoomTurn33618?.state?.()?.turnHero||null:hero()}
 function options(){const gg=game();if(!gg||!hero()||gg.phase!=='Hero Phase'&&!gg.campaign?.downtime)return [];return R.offers(gg,hero(),{turnHero:currentTurn(),requireActive:online()})}
@@ -182,6 +183,8 @@ function encounterRewardPanel(gg,h,tile,tileKey,priorRecipient){
  return box;
 }
 function close(){if(dialog?.open)try{dialog.close()}catch(_){}dialog?.remove();dialog=null;currentOffer=null;lastSignature=''}
+const courtOfferKey=(gg,offer)=>JSON.stringify([R.scope(gg),hero(),offer.key]);
+function postponeCourt(o){postponedCourtOffer=courtOfferKey(game(),o);close();schedule()}
 async function commit(o,action,extra={}){if(busy)return;busy=true;try{const out=await send({feature:o.id,action,...extra});if(out?.error){msg(out.error);if(dialog?.open){const e=dialog.querySelector('[data-fv-error]');if(e)e.textContent=out.error}return}close()}finally{busy=false;schedule()}}
 function show(o){
  const signature=JSON.stringify([o.id,o.stage,o.target,o.options,o.pending]);
@@ -194,6 +197,7 @@ function show(o){
  const actions=make('div');actions.style.cssText='display:grid;gap:8px;margin-top:14px';
  if(o.stage==='ready'){
   for(const opt of o.options||[])actions.append(btn(opt.target+' — '+opt.label,()=>commit(o,'choose',{option:opt.index,target:opt.target})));
+  if(o.id==='L129')actions.append(btn('Keep available',()=>postponeCourt(o)));
   actions.append(btn((o.options||[]).length?'Decline this feature':'No eligible option — continue',()=>commit(o,'decline')));
  }else if(o.stage==='reserved'){
   actions.append(btn('Resolve reserved feature',()=>commit(o,'resume')),btn('Keep reserved until eligible',close));
@@ -210,12 +214,13 @@ function show(o){
    actions.append(confirmBtn);refresh()
   }
  }
- d.append(actions);d.addEventListener('cancel',e=>{e.preventDefault();if(o.stage==='ready')void commit(o,'decline');else if(o.stage==='reserved')close()});
+ d.append(actions);d.addEventListener('cancel',e=>{e.preventDefault();if(o.stage==='ready'&&o.id==='L129')postponeCourt(o);else if(o.stage==='ready')void commit(o,'decline');else if(o.stage==='reserved')close()});
  document.body.appendChild(d);try{d.showModal()}catch(_){d.setAttribute('open','')}
 }
 function menuOpen(){const e=document.getElementById('gameLobby');return !!e&&!e.hidden&&!e.classList.contains('hidden')&&getComputedStyle(e).display!=='none'}
 function panel(gg){
- const h=hero(),pos=typeof heroPos==='function'?heroPos(h):null,t=pos&&gg?.tiles?.[pos.x+','+pos.y],f=R.catalog[t?.id],host=document.getElementById('locPanel');if(!host)return;
+ const h=hero(),courtHub=gg.campaign?.downtime&&gg.tiles?.['0,0']?.id==='L129';
+ const pos=courtHub?{x:0,y:0}:typeof heroPos==='function'?heroPos(h):null,t=pos&&gg.tiles?.[pos.x+','+pos.y],f=R.catalog[t?.id],host=document.getElementById('locPanel');if(!host)return;
  const previousReward=host.querySelector('[data-first-visit-encounter-reward1061]'),priorRecipient=previousReward?.querySelector('select')?.value;
  host.querySelector('#firstVisitPanel1061')?.remove();previousReward?.remove();
  const reward=t&&encounterRewardPanel(gg,h,t,`${pos.x},${pos.y}`,priorRecipient);if(reward)host.append(reward);
@@ -323,9 +328,12 @@ function tick(){
  }
  panel(gg);oakPanel(gg);owlbearPanel(gg);if(busy||pending()||!connected()||R.oakOffers(gg,hero()).length)return;
  const available=options();
- const offer=available.find(x=>x.stage==='steps'||x.stage==='ready'&&x.id!=='L035');
- const openRepair=currentOffer?.id==='L035'&&available.some(x=>x.id==='L035'&&x.stage==='ready'&&x.options?.length);
- if(offer)show(offer);else if(dialog&&currentOffer?.stage!=='reserved'&&!openRepair)close()
+ const craftChosen=globalThis.ascDowntimeRules33622?.state(gg)?.activities?.[hero()]?.type==='Craft';
+ const offer=available.find(x=>x.stage==='steps'||x.stage==='ready'&&x.id!=='L035'&&
+  (x.id!=='L129'||craftChosen&&postponedCourtOffer!==courtOfferKey(gg,x)));
+ const manualOffer=['L035','L129'].includes(currentOffer?.id)&&available.find(x=>
+  x.id===currentOffer.id&&x.stage==='ready'&&x.options?.length);
+ if(offer||manualOffer)show(offer||manualOffer);else if(dialog&&currentOffer?.stage!=='reserved')close()
 }
 function schedule(){if(!scheduled){scheduled=true;setTimeout(tick,30)}}
 function install(){
