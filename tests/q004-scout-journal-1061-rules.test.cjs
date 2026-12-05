@@ -54,6 +54,8 @@ test('Q004 holds the one real War Camp until three distinct Forest reveals even 
 
 test('Only a real defeat of a Q004 opening Scout awards the physical Journal once, even across camp reveal and reload',()=>{
  const g=game();
+ g.lootDeck.push('LT121');
+ g.lootDiscard.push({id:'LT121',origin:'legacy'},'LT034');
  Q.prepare(g);
  reveal(g,'1,0','L002','Forest');
  const [first,second]=g.tiles['1,0'].enemies;
@@ -66,6 +68,7 @@ test('Only a real defeat of a Q004 opening Scout awards the physical Journal onc
  assert.equal(damage(g,first).defeated,true);
  assert.deepEqual(g.partyQuestItems,['LT121']);
  assert.deepEqual(g.lootDeck,['LT031']);
+ assert.deepEqual(g.lootDiscard,['LT034']);
  assert.equal(proof(g).enemyUid,first.enemyUid1074);
  assert.equal(proof(g).sourceTileKey,'1,0');
  assert.equal(proof(g).actor,'Aldric');

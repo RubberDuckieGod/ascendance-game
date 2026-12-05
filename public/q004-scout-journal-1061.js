@@ -100,14 +100,22 @@
   return active(g)&&enemy?.enemyId==='E004'&&source?.attempt===attempt(g)&&
    typeof source.tileKey==='string'&&!enemy.summoned1074&&!enemy.encounterToken;
  }
- function award(g,enemy,enemyUid,actor,{beforeHp,log}={}){
-  if(!isOpeningScout(g,enemy)||!(Number(beforeHp)>0)||Number(enemy.hp)!==0||!enemyUid||g.campaign[recordField])return false;
+ function receive(g){
   const party=g.partyQuestItems??=[];
   const has=party.some(row=>itemId(row)===id)||Object.values(g.inventory||{}).some(rows=>Array.isArray(rows)&&rows.some(row=>itemId(row)===id&&Number(row.qty)>0));
+  for(const field of ['lootDeck','lootDiscard']){
+   if(Array.isArray(g[field]))g[field]=g[field].filter(row=>itemId(row)!==id);
+  }
+  if(!has)party.push(id);
+  return !has;
+ }
+ function award(g,enemy,enemyUid,actor,{beforeHp,log}={}){
+  if(!isOpeningScout(g,enemy)||!(Number(beforeHp)>0)||Number(enemy.hp)!==0||!enemyUid||g.campaign[recordField])return false;
   g.campaign[recordField]={attempt:attempt(g),enemyUid:String(enemyUid),sourceTileKey:enemy[sourceField].tileKey,
    round:Number(g.round||1),actor:(g.partyHeroes||[]).includes(actor)?actor:null};
-  if(!has){party.push(id);log?.("Q004: The first defeated opening Goblin Scout leaves the Scout’s Journal.");}
-  return !has;
+  const added=receive(g);
+  if(added)log?.("Q004: The first defeated opening Goblin Scout leaves the Scout’s Journal.");
+  return added;
  }
  function constrain(g,next){
   for(const field of ['partyQuestItems','lootDeck','lootDiscard']){
@@ -141,7 +149,7 @@
   if(old)next.campaign[recordField]=copy(old);
   else if(!matching)delete next.campaign[recordField];
   constrain(before,next);
-  if(matching&&!(next.partyQuestItems||[]).some(row=>itemId(row)===id))(next.partyQuestItems??=[]).push(id);
+  if(matching)receive(next);
   const sameAttempt=before.campaign?.currentQuest===questId&&next.campaign.currentQuest===questId&&attempt(before)===attempt(next);
   const original=sameAttempt?before.campaign.genericQuest:null;
   if(sameAttempt&&next.campaign.genericQuest?.id===questId){
