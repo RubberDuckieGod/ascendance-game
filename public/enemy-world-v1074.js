@@ -155,6 +155,7 @@ function apply(g,e,options={}){
  case 'damage':{
   if(!unit||num(unit.hp)<=0)return false;
   const before=num(unit.hp),amount=num(e.amount),damageOptions={damageType:e.damageType,unavoidable:!!e.unavoidable};
+  if(e.deferHeroFate)damageOptions.deferHeroFate=true;
   if(e.targetId){
    const pending=e.hazard===true?S.trailwiseDamage(g,e.targetId,amount,{encounter:encounter(g),...damageOptions,log:options.log}):amount;
    if(pending||e.hazard!==true){
@@ -163,7 +164,7 @@ function apply(g,e,options={}){
    }
    const after=num(unit.hp);
    if(source&&after<before)options.afterHeroDamage?.(g,source,e.targetId,before,after);
-   if(after<=0)for(const en of all(g))run(g,en.en,'heroDefeat',[normalHero(g,e.targetId,options)],options);
+   if(after<=0&&!e.deferHeroFate)for(const en of all(g))run(g,en.en,'heroDefeat',[normalHero(g,e.targetId,options)],options);
   }else originalDamage(unit,amount,damageOptions);
   return before>num(unit.hp);
  }
@@ -213,6 +214,106 @@ function run(g,en,hook,args=[],options={}){if(typeof A[hook]!=='function')return
 function pieceEvent(g,event,hero,options={}){if(typeof A.pieceEvent!=='function')return;const ctx=context(g,null,options),h=typeof hero==='string'?normalHero(g,hero,options):hero;const r=A.pieceEvent(ctx,event,h);for(const e of r?.effects||[])apply(g,e,options)}
 function phaseStart(g,options={}){const s=state(g),token=phaseToken(g);if(s.receipts.phaseStart===token)return false;s.receipts.phaseStart=token;for(const e of [...s.effects])if(e.duration==='phase'&&e.phaseToken!==token)retire(g,e);pieceEvent(g,'phaseStart',null,options);for(const q of all(g))run(g,q.en,'phaseStart',[],options);return true}
 function phaseEnd(g,options={}){const s=state(g),token=phaseToken(g);if(s.receipts.phaseEnd===token)return false;s.receipts.phaseEnd=token;pieceEvent(g,'phaseEnd',null,options);pieceEvent(g,'roundEnd',null,options);for(const q of all(g))run(g,q.en,'phaseEnd',[],options);expire(g,'phaseEnd');expire(g,'roundEnd');q057EndEnemyPhase(g);return true}
+function lavaVent(tile){
+ return tile?.id==='L033'&&tile.revealed!==false&&!tile.unrevealed&&!tile.faceDown;
+}
+function lavaVentFire(g,hero,ability,options,{deferHeroFate=false}={}){
+ const unit=body(g,hero),before=num(unit.hp);
+ apply(g,{type:'damage',targetId:hero,amount:1,damageType:'Fire',
+  hazard:!S.has(unit,'Fireproof'),ability,deferHeroFate},options);
+ return before-num(unit.hp);
+}
+function lavaVentReveal(g,tileKey,hero,options={}){
+ const tile=g.tiles?.[tileKey],unit=body(g,hero);
+ if(!lavaVent(tile)||tile.revealResolved||tile.firstReveal33627||!party(g).includes(hero)||num(unit?.hp)<=0)return null;
+ const locationRules=typeof module==='object'&&module.exports?
+  require('./location-quest-rules-33627.js'):globalThis.ascLocationQuestRules33627;
+ locationRules.markReveal(g,tileKey,hero);
+ const damage=lavaVentFire(g,hero,'Blast of Heat',options);
+ tile.firstReveal33627.damage=damage;
+ if(num(unit.hp)<=0&&!options.damageHero)S.markHeroDefeated(g,hero);
+ return {hero,damage};
+}
+function lavaVentRoland(g,tiles){
+ const campaign=g.campaign,q=campaign?.genericQuest;
+ return campaign?.currentQuest==='Q009'&&q?.id==='Q009'&&!q.resolved&&q.flags?.rolandFreed===true&&
+  party(g).includes(q.flags.rolandHero)&&tiles.includes(key(pos(g,q.flags.rolandHero)))&&num(q.counters?.rolandHp)>0?q:null;
+}
+function lavaVentRoundApplied(before,next){
+ return scope(before)===scope(next)&&next.enemyRules1074?.receipts?.lavaVent1061?.round===Number(before.round);
+}
+function lavaVentRoundEnd(g,options={}){
+ if(!['World Phase','Enemy Phase'].includes(g.phase))return null;
+ const tiles=Object.keys(g.tiles||{}).filter(k=>lavaVent(g.tiles[k]));
+ if(!tiles.length)return null;
+ const receipts=state(g).receipts,token=phaseToken(g);
+ if(receipts.phaseEnd!==token||receipts.lavaVent1061?.round===num(g.round,1))return null;
+ const round=num(g.round,1),heroes=party(g).filter(h=>num(body(g,h)?.hp)>0&&tiles.includes(key(pos(g,h))));
+ const enemies=all(g).filter(q=>tiles.includes(q.key));
+ const heroTiles=new Map(heroes.map(hero=>[hero,key(pos(g,hero))]));
+ const companions=healingRules();
+ companions?.reconcile(g);
+ const wolf=(g.heroCreatedPieces3294||[]).find(piece=>piece.type==='wolf'&&
+  tiles.includes(piece.locationKey)&&num(piece.hp)>0);
+ const roland=lavaVentRoland(g,tiles);
+ const receipt=receipts.lavaVent1061={round,tiles,heroes,enemies:enemies.map(q=>q.uid)};
+ for(const hero of heroes)lavaVentFire(g,hero,'Scorching Heat',options,{deferHeroFate:true});
+ for(const {en,t} of enemies){
+  const result=damageEnemy(g,en,1,{attackerKind:'environment',isAttack:false,damageType:'Fire'},
+   {...options,recordQuickStrike:false});
+  log(options,`Scorching Heat: ${en.name} suffers ${result.damage} Fire damage.`);
+  if(result.defeated)t.enemies=t.enemies.filter(enemy=>enemy!==en);
+ }
+ if(wolf){
+  const before=Number(wolf.hp),damage=originalDamage(wolf,1,{damageType:'Fire'});
+  receipt.wolf={id:wolf.id,locationKey:wolf.locationKey,before,after:before-damage};
+  companions?.reconcile(g);
+  log(options,`Scorching Heat: Spirit Wolf suffers ${damage} Fire damage.`);
+ }
+ if(roland){
+  const before=Number(roland.counters.rolandHp);
+  roland.counters.rolandHp=before-1;
+  log(options,'Scorching Heat: Captain Roland suffers 1 Fire damage.');
+ }
+ for(const [hero,tile] of heroTiles)if(num(body(g,hero)?.hp)<=0){
+  const protection={hasLivingAlly:[...heroTiles].some(([other,where])=>other!==hero&&where===tile)};
+  if(options.heroDefeat)options.heroDefeat(hero,protection);
+  else S.markHeroDefeated(g,hero,protection);
+  for(const {en} of all(g))run(g,en,'heroDefeat',[normalHero(g,hero,options)],options);
+ }
+ return receipt;
+}
+function lavaVentRoundError(before,next,{roundEnd=true}={}){
+ if(scope(before)!==scope(next))return null;
+ const prior=before.enemyRules1074?.receipts?.lavaVent1061;
+ const received=next.enemyRules1074?.receipts?.lavaVent1061;
+ const tiles=Object.keys(before.tiles||{}).filter(k=>lavaVent(before.tiles[k]));
+ if(!roundEnd||!tiles.length){
+  return JSON.stringify(prior)===JSON.stringify(received)?null:'Scorching Heat can only resolve at the end of a round with a revealed Lava Vent.';
+ }
+ if(received?.round!==Number(before.round)||next.enemyRules1074?.receipts?.phaseEnd!==phaseToken(before)||
+    !Array.isArray(received.tiles)||received.tiles.length!==tiles.length||
+    !tiles.every(k=>received.tiles.includes(k)))return 'Reload the latest rules to resolve Scorching Heat at Lava Vent.';
+ const heroes=received.heroes,enemies=received.enemies;
+ if(!Array.isArray(heroes)||new Set(heroes).size!==heroes.length||
+    heroes.some(h=>!party(before).includes(h)||!tiles.includes(key(pos(next,h))))||
+    party(next).some(h=>num(body(next,h)?.hp)>0&&tiles.includes(key(pos(next,h)))&&!heroes.includes(h))||
+    !Array.isArray(enemies)||new Set(enemies).size!==enemies.length||
+    enemies.some(id=>typeof id!=='string'||!id))return 'Scorching Heat must affect the figures at Lava Vent.';
+ if(received.wolf){
+  const {id,locationKey,before:hp,after}=received.wolf;
+  const legacy=body(before,'Thorne')?.spiritWolf32526;
+  let figures=before;
+  if(legacy&&!(before.heroCreatedPieces3294||[]).some(piece=>piece.type==='wolf')){
+   figures=clone(before);
+   healingRules()?.reconcile(figures);
+  }
+  const wolf=(figures.heroCreatedPieces3294||[]).find(piece=>piece.type==='wolf'&&piece.id===id);
+  if(!wolf||!tiles.includes(wolf.locationKey)||locationKey!==wolf.locationKey||hp!==Number(wolf.hp)||
+     hp<=0||![hp,hp-1].includes(after))return 'Scorching Heat cannot alter an unrelated Spirit Wolf.';
+ }
+ return null;
+}
 function activationStart(g,en,options={}){const s=en.enemyState1074??={};s.activationToken=phaseToken(g)+':'+uid(g,en)+':'+(num(s.activationSerial)+1);s.movedThisActivation=0;en.movedThisActivation322=0;expire(g,'activationStart',{sourceUid:uid(g,en),token:s.activationToken});return run(g,en,'activationStart',[],options)}
 function activationEnd(g,en,options={}){const r=run(g,en,'activationEnd',[],options);expire(g,'activationEnd',{sourceUid:uid(g,en),token:en.enemyState1074?.activationToken});S.expire(en,'end',{source:'LT022',token:en.statusActivation33627?.start});return r}
 function heroStart(g,h,options={}){const b=body(g,h);if(!b)return false;const s=state(g),token=options.token??b.statusActivation33627?.start??S.activationToken(g,h);if(s.heroTokens[h]?.start===token)return false;s.heroTokens[h]={start:token};for(const e of [...heroEffects(g,h,'actionLoss')]){b.actions=Math.max(0,num(b.actions)-num(e.amount));retire(g,e)}expire(g,'heroStart',{hero:h,token});pieceEvent(g,'heroActivationStart',h,options);for(const q of all(g))run(g,q.en,'heroActivationStart',[normalHero(g,h,options)],options);reconcileTethers(g);return true}
@@ -2107,5 +2208,5 @@ function preserve(before,next){
   }
  }
 }
-return {version:'10.74',C,A,B,S,M,scope,phaseToken,stormwovenUsed,markStormwoven,preserveStormwoven,preserveTrailwise,encounter,enemyId,recordCraftingDefeat,state,uid,caveEnemyRevealed,all,find,body,pos,key,party,edges,oakQuarterstaffTarget,objectives,context,normalHero,normalEnemy,heroEffects,buffs,apply,applyPlan,run,pieceEvent,phaseStart,phaseEnd,activationStart,activationEnd,heroStart,heroEnd,heroMoved,removeHeroStatus,moveCost,moveUnit,enemyArmor,enemyAttackPenalty,attackMods,damageEnemy,nightglassFade,caltropsEntry,entryLoot1061,recover,objectiveArmor,objectiveDamage,objectiveAfterDamage,q052RevealSection,q052RepairEligibility,resolveQ052Repair,q052SectionTarget,q052AttackSection,q052PhaseOutcome,q052EndEnemyPhase,q054BellHealth,q054BellEligibility,resolveQ054Bell,q054Pending,q054ResolveChoice,q054EndEnemyPhase,q054VictoryEvidence,q054VerifyPhaseVictory,q054ValidatePhase,q055EndEnemyPhase,q055StormReceipt,q055ValidateStormPhase,q055RevealChainworks,q055IsGuard,q055RecordGuardDefeat,q055RecoverChainworksGuards,q055ValidateGuardPhase,q057AnchorHealth,q057RecoverTrench,q057RevealTrench,q057AnchorEligibility,resolveQ057Anchor,q057IsBoss,q057EndEnemyPhase,q057VictoryEvidence,q057VerifyPhaseVictory,q057ValidatePhase,q059IsGuard,q059RevealDeepheart,q059RecoverDeepheart,q059RecoverCrushed,q059DeepheartClear,q059VictoryEvidence,q059VerifyPhaseVictory,q059EndEnemyPhase,q059DescentReceipt,q059ValidatePhase,q060ChainHealth,q060BindOpening,q060RecoverOpening,q060IsBoss,q060DeepChainEligibility,resolveQ060DeepChain,q060VictoryEvidence,q060VerifyPhaseVictory,q060ValidatePhase,q056SegmentIds,q056NormalizeSegments,q056RestoreEligibility,resolveQ056Segment,q056RevealBeaconVault,q056VictoryEvidence,q056ValidatePhase,q058SiteStatus,q058NeedsChoice,q058NormalizeSites,q058ChooseSites,q058SaveSiteEligibility,resolveQ058Site,q058VictoryEvidence,q058CrisisReceipt,q058EndEnemyPhase,q058ValidatePhase,resolveQ048Root,q048RecoveryEligibility,recoverQ048Trinket,resolveQ033Node,q035LiftOptions,moveQ035Lift,q038Ready,q038Choices,resolveQ038Action,q030Setup,q030RevealEnemies,q030DamageLock,q030ResolveChoice,q030Pending,interactionOptions,interact,encounterEnd,reconcileTethers,preserve,expire,effectKey};
+return {version:'10.74',C,A,B,S,M,scope,phaseToken,stormwovenUsed,markStormwoven,preserveStormwoven,preserveTrailwise,encounter,enemyId,recordCraftingDefeat,state,uid,caveEnemyRevealed,all,find,body,pos,key,party,edges,oakQuarterstaffTarget,objectives,context,normalHero,normalEnemy,heroEffects,buffs,apply,applyPlan,run,pieceEvent,phaseStart,phaseEnd,lavaVentReveal,lavaVentRoundEnd,lavaVentRoundError,lavaVentRoundApplied,activationStart,activationEnd,heroStart,heroEnd,heroMoved,removeHeroStatus,moveCost,moveUnit,enemyArmor,enemyAttackPenalty,attackMods,damageEnemy,nightglassFade,caltropsEntry,entryLoot1061,recover,objectiveArmor,objectiveDamage,objectiveAfterDamage,q052RevealSection,q052RepairEligibility,resolveQ052Repair,q052SectionTarget,q052AttackSection,q052PhaseOutcome,q052EndEnemyPhase,q054BellHealth,q054BellEligibility,resolveQ054Bell,q054Pending,q054ResolveChoice,q054EndEnemyPhase,q054VictoryEvidence,q054VerifyPhaseVictory,q054ValidatePhase,q055EndEnemyPhase,q055StormReceipt,q055ValidateStormPhase,q055RevealChainworks,q055IsGuard,q055RecordGuardDefeat,q055RecoverChainworksGuards,q055ValidateGuardPhase,q057AnchorHealth,q057RecoverTrench,q057RevealTrench,q057AnchorEligibility,resolveQ057Anchor,q057IsBoss,q057EndEnemyPhase,q057VictoryEvidence,q057VerifyPhaseVictory,q057ValidatePhase,q059IsGuard,q059RevealDeepheart,q059RecoverDeepheart,q059RecoverCrushed,q059DeepheartClear,q059VictoryEvidence,q059VerifyPhaseVictory,q059EndEnemyPhase,q059DescentReceipt,q059ValidatePhase,q060ChainHealth,q060BindOpening,q060RecoverOpening,q060IsBoss,q060DeepChainEligibility,resolveQ060DeepChain,q060VictoryEvidence,q060VerifyPhaseVictory,q060ValidatePhase,q056SegmentIds,q056NormalizeSegments,q056RestoreEligibility,resolveQ056Segment,q056RevealBeaconVault,q056VictoryEvidence,q056ValidatePhase,q058SiteStatus,q058NeedsChoice,q058NormalizeSites,q058ChooseSites,q058SaveSiteEligibility,resolveQ058Site,q058VictoryEvidence,q058CrisisReceipt,q058EndEnemyPhase,q058ValidatePhase,resolveQ048Root,q048RecoveryEligibility,recoverQ048Trinket,resolveQ033Node,q035LiftOptions,moveQ035Lift,q038Ready,q038Choices,resolveQ038Action,q030Setup,q030RevealEnemies,q030DamageLock,q030ResolveChoice,q030Pending,interactionOptions,interact,encounterEnd,reconcileTethers,preserve,expire,effectKey};
 });

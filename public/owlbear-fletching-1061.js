@@ -54,8 +54,10 @@ function clear(g,h){
  delete g[field][h];if(!Object.keys(g[field]).length)delete g[field];
  return true;
 }
-function cardRange(card,normalRange,allowLocalBow){
- if(!card||typeof card.uid!=='string'||!card.uid||card.category!=='Attack'||card.speed!=='Action')return null;
+function cardRange(card,normalRange,{allowLocalBow,allowOverwatch}){
+ if(!card||typeof card.uid!=='string'||!card.uid)return null;
+ if(allowOverwatch&&card.id==='H005-017'&&card.speed==='Reaction')return 3;
+ if(card.category!=='Attack'||card.speed!=='Action')return null;
  const rules=String(card.rules||''),traits=String([card.traits,card.keywords].flat().join(';')),range=String(card.range||'');
  if(/\b(?:spell|magic|arcane|unarmed|shield)\b/i.test(traits)||/\bmelee\b/i.test(range))return null;
  if(allowLocalBow&&/^your location$/i.test(range)&&/\b(?:bow|ranged)\b/i.test(traits))return 0;
@@ -81,17 +83,17 @@ function within(g,from,to,max){
  }
  return false;
 }
-function rangedAttack(g,h,{tileKey,card,basic=false,allowLocalBow=false}={}){
+function rangedAttack(g,h,{tileKey,card,basic=false,allowLocalBow=false,allowOverwatch=false}={}){
  const current=weapon(g,h);
  if(!current)return null;
  const from=keyOf(status().position(g,h)),origin=g.tiles?.[from],target=g.tiles?.[tileKey];
  if(!origin||!target||target.revealed===false||target.unrevealed||target.faceDown)return null;
- const normalRange=current.range+(origin.id==='L017'?1:0),range=basic?normalRange:cardRange(card,normalRange,allowLocalBow);
+ const normalRange=current.range+(origin.id==='L017'?1:0),range=basic?normalRange:cardRange(card,normalRange,{allowLocalBow,allowOverwatch});
  if(range==null||!within(g,from,tileKey,lighting().attackRange(g,h,range,origin,target)))return null;
  return {weaponId:current.id,...(!basic?{cardId:card.id,cardUid:card.uid}:{})};
 }
-function attack(g,h,options){
- const selected=selection(g,h),plan=selected&&rangedAttack(g,h,options);
+function attack(g,h,{tileKey,card,basic}={}){
+ const selected=selection(g,h),plan=selected&&rangedAttack(g,h,{tileKey,card,basic});
  return plan?{id:selected.id,...plan}:null;
 }
 function spend(g,h,id){

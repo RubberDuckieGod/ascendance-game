@@ -34,6 +34,8 @@ async function openEncounter(page,id,severity,loot,carried){
   if(!forest||!printed)throw Error('Expected the printed Forest Path and Encounter.');
   if(g.lootDeck.filter(id=>id==='LT082').length!==2||g.lootDeck.filter(id=>id==='LT084').length!==2||
      g.lootDeck.filter(id=>id==='LT087').length!==2||g.lootDeck.filter(id=>id==='LT086').length!==1)throw Error('Wrong fresh beast material stock.');
+  if(id==='EN004'&&['LT079','LT080'].some(item=>g.lootDeck.filter(card=>card===item).length!==1))
+   throw Error('Expected one printed Wolf Pelt and Wolf Fang.');
   const placement=legal(forest,heroPos('Aldric')).find(option=>option.dir==='E');
   if(!placement)throw Error('Forest Path must have a printed route from Stonebrook.');
   g.tiles['1,0']={...forest,edges:placement.edges,enc:true,revealed:true,revealResolved:true,visited:false,enemies:[]};
@@ -60,7 +62,7 @@ async function openEncounter(page,id,severity,loot,carried){
  await page.waitForFunction(()=>!pEnc);
 }
 
-async function defeats(page,count){
+async function defeats(page,count,onStep){
  for(let left=count;left>0;left--){
   // Keep the printed Enemy and its receipt identity, using a prepared late-combat Health value.
   await page.evaluate(()=>{for(const enemy of g.tiles['1,0'].enemies)enemy.hp=1;render()});
@@ -69,6 +71,7 @@ async function defeats(page,count){
   await expect(page.locator('#attack')).toBeEnabled();
   await page.locator('#attack').click();
   await page.waitForFunction(left=>g.tiles['1,0'].enemies.filter(enemy=>enemy.hp>0).length===left,left-1);
+  if(onStep)await onStep(left-1);
  }
 }
 
@@ -151,4 +154,46 @@ test('LT082 Warg Hunt transfers one physical Thick Beast Hide and Fortress Plate
  expect(await page.evaluate(()=>({
   gold:g.gold,actions:g.actions,stock:g.equipmentDecks.Epic.filter(id=>id==='EQ093').length,discard:g.lootDiscard
  }))).toEqual({gold:225,actions:3,stock:0,discard:[...Array(6).fill('LT039'),'LT100','LT100','LT050','LT082']});
+});
+
+test('LT050 Warg Hunt gives a stocked Thick Hide and Fortress Plate uses both ordinary Hides',async({page})=>{
+ await openEncounter(page,'EN005',3,['LT084','LT050'],[['LT039',6],['LT100',2],['LT050',1]]);
+ expect(await page.evaluate(()=>g.tiles['1,0'].enemies.map(enemy=>enemy.workbookId))).toEqual(['E029']);
+ expect(await held(page,'LT050')).toBe(1);
+ await expect(page.locator('#beastEncounterReward1061')).toBeHidden();
+ await defeats(page,1);
+ const dialog=page.locator('#firstVisitDialog1061');
+ if(await dialog.isVisible())await dialog.getByRole('button',{name:'Decline this feature'}).click();
+ await page.locator('#beastEncounterReward1061').getByRole('button',{name:'Draw one source-matched Loot card'}).click();
+ await expect.poll(()=>held(page,'LT050')).toBe(2);
+ expect(await page.evaluate(()=>g.lootDeck)).toEqual(['LT084']);
+
+ await forge(page,'Blacksmithing','CR093','Master Forge',175);
+ await expect.poll(()=>held(page,'EQ093')).toBe(1);
+ expect(await held(page,'LT050')).toBe(0);
+ expect(await held(page,'LT082')).toBe(0);
+ expect(await page.evaluate(()=>g.lootDiscard.filter(id=>id==='LT050'))).toEqual(['LT050','LT050']);
+});
+
+test('Wolf Pack naturally awards one stocked Wolf Fang after the second actual Wolf across a saved combat',async({page})=>{
+ await openEncounter(page,'EN004',3,['LT080','LT084'],[]);
+ expect(await page.evaluate(()=>g.tiles['1,0'].enemies.map(enemy=>enemy.workbookId))).toEqual(['E020','E020']);
+ expect(await held(page,'LT080')).toBe(0);
+ await defeats(page,2,async left=>{
+  if(left!==1)return;
+  expect(await held(page,'LT080')).toBe(0);
+  const before=await page.evaluate(()=>buildSaveFile('One Wolf remains'));
+  expect(before.state.game.lootDeck).toEqual(['LT080','LT084']);
+  await page.evaluate(state=>{lobbyClose();applyLoadedSave(state)},before);
+  expect(await held(page,'LT080')).toBe(0);
+ });
+ await expect.poll(()=>held(page,'LT080')).toBe(1);
+ const finish=await page.evaluate(()=>({stock:g.lootDeck,gold:g.gold,
+  reward:Object.values(g.beastEncounterRewards1061).find(row=>row.cardId==='EN004').reward,
+  active:g.activeEncounter320?.id??null}));
+ expect(finish).toEqual({stock:['LT084'],gold:400,reward:{choice:'loot',gold:0,lootIds:['LT080']},active:null});
+ const saved=await page.evaluate(()=>buildSaveFile('Earned Wolf Fang'));
+ await page.evaluate(state=>{lobbyClose();applyLoadedSave(state)},saved);
+ expect(await held(page,'LT080')).toBe(1);
+ expect(await page.evaluate(()=>g.lootDeck)).toEqual(['LT084']);
 });

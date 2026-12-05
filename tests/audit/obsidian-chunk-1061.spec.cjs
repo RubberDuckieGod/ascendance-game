@@ -173,17 +173,26 @@ async function craftWhetstone(page,hero,activity,before){
 
 async function earnObsidianAtVent(page){
  const hero='Aldric',option=page.locator(obsidianChoice),before=await page.evaluate(inspect,hero);
+ const hp=await page.evaluate(()=>({actor:heroCurrentHp('Aldric'),peer:heroCurrentHp('Lyra')}));
  expect(before).toMatchObject({gold:100,actions:3,obsidian:0,stock:printedObsidianCopies,stockVersion:printedObsidianCopies});
  await page.locator('#explore').click();
  await page.waitForFunction(()=>pLoc?.id==='L033');
  await expect(page.locator('#locName')).toHaveText('L033 — Lava Vent');
  await page.locator('#placements button').first().click();
  await page.waitForFunction(()=>!pLoc&&Object.values(g.tiles).some(tile=>tile.id==='L033'&&tile.revealResolved));
+ await expect.poll(()=>page.evaluate(()=>({
+  hp:heroCurrentHp('Aldric'),
+  damage:Object.values(g.tiles).find(tile=>tile.id==='L033')?.firstReveal33627?.damage,
+  conditions:heroStatuses('Aldric'),
+ })),{timeout:10000}).toMatchObject({hp:hp.actor-1,damage:1});
  const revealed=await page.evaluate(()=>({
   destination:Object.keys(g.tiles).find(k=>g.tiles[k].id==='L033'),
   inPool:g.pool.filter(tile=>tile.id==='L033').length,actions:g.actions,
+  actorHp:heroCurrentHp('Aldric'),peerHp:heroCurrentHp('Lyra'),
+  reveal:Object.values(g.tiles).find(t=>t.id==='L033').firstReveal33627,
  }));
- expect(revealed).toMatchObject({inPool:0,actions:before.actions-1});
+ expect(revealed).toMatchObject({inPool:0,actions:before.actions-1,actorHp:hp.actor-1,peerHp:hp.peer,
+  reveal:{location:'L033',hero:'Aldric'}});
  const {destination}=revealed;
  await page.locator(`.tile[data-key="${destination}"] .tname`).click();
  await page.waitForFunction(()=>pEnc?.card?.id==='EN017');
@@ -240,6 +249,7 @@ isolated('Solo Lava Vent Encounter unlocks the Obsidian Deposit and funds a Ston
 });
 
 isolated('Two-client Lava Vent Deposit pays one stocked Obsidian and carries it into Whetstone crafting',async({browser,server})=>{
+ isolated.setTimeout(60000);
  const contexts=await Promise.all([browser.newContext(),browser.newContext()]);
  try{
   const [actor,peer]=await Promise.all(contexts.map(context=>context.newPage())),hero='Aldric';
@@ -248,11 +258,16 @@ isolated('Two-client Lava Vent Deposit pays one stocked Obsidian and carries it 
   await join(actor,vent.code,hero,{downtime:false});await join(peer,vent.code,'Lyra',{downtime:false});
   await actor.evaluate(()=>ascRoomTurn33618.claim());
   await actor.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Aldric');
+  const initialHp=await actor.evaluate(()=>heroCurrentHp('Aldric'));
   const award=await earnObsidianAtVent(actor);
+  await expect.poll(()=>peer.evaluate(()=>heroCurrentHp('Aldric'))).toBe(initialHp-1);
   await expect.poll(()=>peer.evaluate(inspect,hero)).toEqual(award);
   const earned=vent.read();
   expect(inspect(hero,earned.game)).toEqual(award);
   expect(earned.game.firstVisitCaches1061.entries.L033).toMatchObject({hero,stage:'resolved',reward:{choice:'obsidian',itemIds:['LT040']}});
+  expect(Object.values(earned.game.tiles).find(tile=>tile.id==='L033').firstReveal33627).toMatchObject({hero,damage:1});
+  await open(peer,server);await join(peer,vent.code,'Lyra',{downtime:false});
+  expect(await peer.evaluate(()=>heroCurrentHp('Aldric'))).toBe(initialHp-1);
 
   await Promise.all([open(actor,server),open(peer,server)]);
   const prepared=await actor.evaluate(seed,{hero,earned}),forge=makeRoom(server,prepared,'OBSIDIANFORGE');

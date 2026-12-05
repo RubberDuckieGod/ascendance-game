@@ -92,6 +92,15 @@ function finishRoll(g,actor,env={}){const p=pending(g);if(!p||p.actor!==actor||p
   const node=typeof module==='object'&&module.exports;
   const statuses=node?require('./status-rules-33627.js'):globalThis.ascStatusRules33627;
   const world=node?require('./enemy-world-v1074.js'):globalThis.ascEnemyWorld1074;
+  if(source==='L033_BURST'){
+   const target=body(g,h);
+   const amount=statuses.has(target,'Fireproof')?0:statuses.trailwiseDamage(g,h,n,{encounter:world.encounter(g),log:env.log});
+   if(amount&&env.damage)env.damage(g,h,amount,source,{damageType:'Fire'});
+   else if(amount)statuses.heroDamage(g,h,amount,{damageType:'Fire',log:env.log});
+   if(amount&&Number(target?.hp)<=0)statuses.markHeroDefeated(g,h);
+   heroChanged=true;
+   return;
+  }
   const amount=p.kind==='hazard'?statuses?.trailwiseDamage(g,h,n,{encounter:world?.encounter(g),log:env.log})??n:n;
   if(amount&&env.damage)env.damage(g,h,amount,source);
   else if(amount){const b=body(g,h);if(b)b.hp=Math.max(0,Number(b.hp||0)-amount)}

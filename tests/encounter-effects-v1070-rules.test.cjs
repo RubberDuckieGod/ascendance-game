@@ -166,3 +166,37 @@ test('legacy beast stock migration adds only one new copy of each approved mater
  assert.equal(g.campaign.venomSacStock1061,2);
  assert.equal(g.campaign.wargFangStock1061,2);
 });
+
+test('Wolf Pack awards one available source-matched Wolf Pelt or Fang only after the actual pack is defeated',()=>{
+ const encounter=card('EN004');
+ const lineups=[[1,['E020']],[3,['E020','E020']],[5,['E021','E020','E020']],[7,['E021','E021','E020','E020']]];
+ for(const [severity,printed] of lineups){
+  const source=fixture(encounter);
+  Object.assign(source.tiles['0,0'],{name:'Open Meadow',terrain:'Meadow',traits:['Outdoor']});
+  source.lootDeck=['LT084','LT079','LT080','LT086'];
+  const played=play(source,pending(encounter,severity));
+  assert.equal(played.error,undefined);
+  const g=played.game,tile=g.tiles['0,0'];
+  assert.deepEqual(tile.enemies.map(enemy=>enemy.workbookId),printed);
+  assert.equal(g.activeEncounter320.failure,encounter.failure);
+  const [receipt]=Object.values(g[E.beastRewardKey]);
+  assert.deepEqual(receipt.tags,['Wolf','Beast',...(severity>=5?['Dire Wolf']:[])]);
+  assert.equal(receipt.draws,1);
+  assert.deepEqual(E.beastRewardOffers(g,'Aldric'),[]);
+  assert.ok(E.claimBeastReward(g,'Aldric',{receipt:receipt.id,choice:'loot'}).error);
+  for(const enemy of tile.enemies.slice(1))enemy.hp=0;
+  assert.deepEqual(E.settleBeastRewards(g),[]);
+  assert.deepEqual(g.lootDeck,source.lootDeck);
+  const unrelated=env.makeEnemy('E020');unrelated.roomEnemyId3301='unrelated-wolf';
+  tile.enemies.push(unrelated);
+  tile.enemies[0].hp=0;
+  for(const [roll,id] of [[0,'LT079'],[0.9,'LT080']]){
+   const state=structuredClone(g),reward=E.settleBeastRewards(state,{random:()=>roll});
+   assert.deepEqual(reward[0].lootIds,[id]);
+   assert.deepEqual(state.lootDeck,source.lootDeck.filter(card=>card!==id));
+   assert.deepEqual(state.inventory.Aldric.filter(row=>row.id===id),[{id,key:'loot:'+id,kind:'loot',qty:1}]);
+   assert.deepEqual(E.settleBeastRewards(state),[]);
+   assert.equal(state.tiles['0,0'].enemies.at(-1).hp,unrelated.hp);
+  }
+ }
+});

@@ -858,12 +858,18 @@ function preserveCanonical(current,incoming,{phaseResult=false}={}){
  const scope=g=>[g.campaign?.instanceId32537,g.campaign?.currentQuest,g.campaign?.day,g.campaign?.questAttempt].join(':');
  if(scope(current)!==scope(incoming))return incoming;
  reconcile(current);
- const canonical=(current.heroCreatedPieces3294||[]).filter(p=>['wolf','turret'].includes(p.type));
- incoming.heroCreatedPieces3294=[...(incoming.heroCreatedPieces3294||[]).filter(p=>!['wolf','turret'].includes(p.type)),...JSON.parse(JSON.stringify(canonical))];
+ const canonical=JSON.parse(JSON.stringify((current.heroCreatedPieces3294||[]).filter(p=>['wolf','turret'].includes(p.type))));
+ const scorching=incoming.enemyRules1074?.receipts?.lavaVent1061;
+ const damagedWolf=phaseResult&&scorching?.round===Number(current.round)&&scorching.wolf;
+ const wolf=damagedWolf&&canonical.find(piece=>piece.type==='wolf'&&piece.id===damagedWolf.id&&
+  piece.locationKey===damagedWolf.locationKey&&Number(piece.hp)===damagedWolf.before);
+ if(wolf)wolf.hp=damagedWolf.after;
+ incoming.heroCreatedPieces3294=[...(incoming.heroCreatedPieces3294||[]).filter(p=>!['wolf','turret'].includes(p.type)),...canonical];
  const oldMira=body(current,'Mira'),nextMira=body(incoming,'Mira');if(nextMira){if(oldMira?.turret)nextMira.turret=JSON.parse(JSON.stringify(oldMira.turret));else delete nextMira.turret}
  if(nextMira)for(const field of ['rocketBootsMove1068','rocketBootsBonus1068','grandInvention1068','miraAttack1069']){if(oldMira?.[field])nextMira[field]=JSON.parse(JSON.stringify(oldMira[field]));else delete nextMira[field]}
  const old=body(current,'Thorne'),next=body(incoming,'Thorne');
  if(next){if(old?.spiritWolf32526)next.spiritWolf32526=JSON.parse(JSON.stringify(old.spiritWolf32526));else delete next.spiritWolf32526}
+ if(wolf)reconcile(incoming);
  if(current.healingSummonSequence33627!==undefined)incoming.healingSummonSequence33627=current.healingSummonSequence33627;
  if(current.healingEntries33627)incoming.healingEntries33627=JSON.parse(JSON.stringify(current.healingEntries33627));else delete incoming.healingEntries33627;
  if(current.healingEntrySequence33627!==undefined)incoming.healingEntrySequence33627=current.healingEntrySequence33627;
