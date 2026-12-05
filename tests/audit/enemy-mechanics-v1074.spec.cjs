@@ -119,7 +119,11 @@ function fixture(options={}){
   const enemy=encounterEnemy320(spec.id);Object.assign(enemy,structuredClone(spec.patch||{}));enemy.enemyUid1074='fixture-'+spec.id+'-'+index;
   g.tiles[spec.key||'0,0'].enemies.push(enemy);
  }
- if(options.encounterCard){g.encDeck=[structuredClone(ENCS.find(card=>card.id===options.encounterCard))];g.encDiscard=[]}
+ if(options.encounterCard){
+  const encounter=structuredClone(ENCS.find(card=>card.id===options.encounterCard));
+  if(options.encounterFixedSeverity!==undefined)encounter.fixedSeverity=options.encounterFixedSeverity;
+  g.encDeck=[encounter];g.encDiscard=[];
+ }
  if(options.searchCard)g.searchDeck=[structuredClone(SEARCH.find(card=>card.id===options.searchCard))];
  if(options.activeEncounterToken){
   g.activeEncounter320={id:'EN001',token:options.activeEncounterToken};
@@ -420,6 +424,46 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: Last Citadel gives
   await reload(room,multi?1:0);
   await expect.poll(()=>read(peer||owner)).toEqual(result);
   await info.attach('paid-last-citadel-heavy-crossbow',{body:JSON.stringify({before,result},null,2),contentType:'application/json'});
+ }finally{await room.close()}
+});
+
+test('Room: Last Citadel keeps the damaged ally’s Broken Bridge choice after reconnect',async({browser},info)=>{
+ test.setTimeout(65000);
+ const room=await setup(browser,{party:['Aldric','Lyra'],actor:'Aldric',heroLevels:{Aldric:12},heroXp:{Aldric:7700},
+  turnActions:{Aldric:3,Lyra:2},equipped:{Lyra:{Weapon:'EQ054'}},encounterCard:'EN010',encounterFixedSeverity:5,
+  enemies:[{id:'E018',patch:{hp:40,max:40}}]},true);
+ const [owner,peer]=room.pages;
+ const read=page=>page.evaluate(()=>({health:[g.hp,g.lyra.hp],actions:[heroActionCount('Aldric'),heroActionCount('Lyra')],
+  enemyHp:g.tiles['0,0'].enemies[0]?.hp,unloaded:ascEnemyHeroAttack1074.crossbowUnloaded(g,'Lyra'),
+  state:g.aldricLastCitadel1061,turn:ascRoomTurn33618.state()?.turnHero}));
+ const attack=page=>page.getByRole('button',{name:/^Attack .*Bodyguard · 1 Action$/i});
+ try{
+  const before=await read(owner);
+  await owner.locator('#heroAbilities3360 [data-ability3362="Last Citadel"]').evaluate(button=>button.click());
+  await expect.poll(()=>read(owner)).toMatchObject({actions:[before.actions[0]-1,2],unloaded:false});
+  await owner.evaluate(()=>startEncounter('Travel',{x:0,y:0,hero:'Aldric'}));
+  await owner.waitForFunction(()=>pEnc?.card?.id==='EN010'&&pEnc.severity===5);
+  await owner.locator('#resolveEnc').click();
+  await expect(attack(peer)).toBeVisible();
+  await expect(attack(owner)).toHaveCount(0);
+  const pending=await read(peer);
+  expect(pending).toMatchObject({health:before.health.map(hp=>hp-1),actions:[before.actions[0]-1,2],enemyHp:40,unloaded:false,turn:'Aldric',
+   state:{pending:{Lyra:{sourceId:expect.stringMatching(/^ENC1070-/)}}}});
+  expect((await canonical(owner)).aldricLastCitadel1061).toEqual(pending.state);
+  await reload(room,1);
+  await expect(attack(peer)).toBeVisible();
+  expect(await read(peer)).toEqual(pending);
+  await attack(peer).click();
+  await expect.poll(()=>read(owner)).toMatchObject({health:pending.health,actions:[pending.actions[0],1],unloaded:true,turn:'Aldric',
+   state:{hits:{Lyra:{sourceId:pending.state.pending.Lyra.sourceId,cost:1,actionsBefore:2,actionsAfter:1,attack:{armor:1,weaponId:'EQ054'}}}}});
+  const after=await read(owner);
+  expect(after.state.pending).toBeUndefined();
+  expect(after.enemyHp).toBe(40-after.state.hits.Lyra.attack.damage);
+  await expect.poll(()=>read(peer)).toEqual(after);
+  await reload(room,1);
+  await expect(attack(peer)).toHaveCount(0);
+  expect(await read(peer)).toEqual(after);
+  await info.attach('last-citadel-broken-bridge-reconnect',{body:JSON.stringify({before,pending,after},null,2),contentType:'application/json'});
  }finally{await room.close()}
 });
 
