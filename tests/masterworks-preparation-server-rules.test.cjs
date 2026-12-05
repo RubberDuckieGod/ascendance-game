@@ -70,6 +70,56 @@ function goldIngotFixture() {
  return game;
 }
 
+for (const spec of [
+ {id:'CR050',result:'EQ097',rarity:'Common',gold:35,materials:[['LT101',1],['LT097',1],['LT055',1]]},
+ {id:'CR058',result:'EQ099',rarity:'Uncommon',gold:40,materials:[['LT097',1],['LT055',2],['LT101',1]]},
+]) test(`${spec.id} Jeweler's Bench spends the exact Silver Ingot and transfers one stocked accessory`, {timeout:20000}, async()=>{
+ const dir=await fs.mkdtemp(path.join(os.tmpdir(),'asc-jewelry-recipe-room-'));
+ const players=[];
+ let host;
+ try{
+  const game=silverIngotFixture(),port=await reservePort(),file=path.join(dir,room+'.json');
+  game.campaign.professionMastery3280={Enchanting:2};
+  game.inventory.Aldric=spec.materials.map(([id,qty])=>item(id,qty));
+  game.lootDeck=['LT039','LT015'];
+  game.equipmentDecks={[spec.rarity]:[spec.result]};
+  await fs.writeFile(file,JSON.stringify({state:{game,adventureStarted32723:true}}));
+  host=await startHost(dir,port);
+  const aldric=await connect(port,'Aldric'),lyra=await connect(port,'Lyra');
+  players.push(aldric,lyra);
+  const before=(await aldric.state()).data.game;
+  const blocked=structuredClone(before);
+  blocked.campaign.professionMastery3280={Enchanting:0};
+  assert.match(legacy.craftState(blocked,'Aldric',spec.id).error,/Tier II/);
+  const craft={id:`craft-${spec.id}`,op:'CRAFT_RECIPE',type:'CraftRecipe',recipeId:spec.id,token:legacy.token(before)};
+  const accepted=await aldric.command(craft);
+  assert.equal(accepted.type,'DOWNTIME_COMMAND_ACK',accepted.data.reason);
+  assert.equal(accepted.data.result.goldSpent,spec.gold);
+  assert.deepEqual(accepted.data.result.materials.map(({id,qty})=>[id,qty]),spec.materials);
+  const peer=await lyra.wait(0,packet=>packet.type==='STATE'&&packet.revision===accepted.revision);
+  for(const player of players)player.socket.terminate();
+  await stopHost(host);
+  host=await startHost(dir,port);
+  const rejoined=await connect(port,'Aldric',aldric.token);
+  players.push(rejoined);
+  assert.equal((await rejoined.command(craft)).data.duplicate,true);
+  const repeated=await rejoined.command({...craft,id:`repeat-${spec.id}`});
+  assert.equal(repeated.type,'DOWNTIME_COMMAND_REJECTED',repeated.data.reason);
+  for(const settled of [peer.data.game,(await rejoined.state()).data.game,JSON.parse(await fs.readFile(file,'utf8')).state.game]){
+   assert.equal(settled.gold,before.gold-spec.gold);
+   assert.equal(settled.actions,before.actions);
+   assert.deepEqual(settled.inventory.Aldric.map(({id,qty})=>({id,qty})),[{id:spec.result,qty:1}]);
+   assert.deepEqual(settled.inventory.Lyra,before.inventory.Lyra);
+   assert.deepEqual(settled.equipmentDecks[spec.rarity],[]);
+   assert.deepEqual(settled.lootDiscard,[...before.lootDiscard,...spec.materials.flatMap(([id,qty])=>Array(qty).fill(id))]);
+  }
+ }finally{
+  for(const player of players)player.socket.terminate();
+  await stopHost(host);
+  await fs.rm(dir,{recursive:true,force:true});
+ }
+});
+
 test('CR002 room allocates the last Common Iron Longsword once without charging the other Hero', {timeout: 20000}, async () => {
  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'asc-ordinary-equipment-stock-room-'));
  const players = [];
