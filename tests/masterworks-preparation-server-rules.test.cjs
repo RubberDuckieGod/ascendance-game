@@ -70,6 +70,65 @@ function goldIngotFixture() {
  return game;
 }
 
+test('CR002 room allocates the last Common Iron Longsword once without charging the other Hero', {timeout: 20000}, async () => {
+ const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'asc-ordinary-equipment-stock-room-'));
+ const players = [];
+ let host;
+ try {
+  const game = silverIngotFixture(), port = await reservePort(), file = path.join(dir, `${room}.json`);
+  const ingredients = [item('LT031', 3), item('LT034', 1)];
+  game.inventory = {Aldric: structuredClone(ingredients), Lyra: structuredClone(ingredients)};
+  game.equipped.Aldric.Weapon = 'EQ003';
+  game.equipmentDecks = {Common: ['EQ002', 'EQ003'], Rare: ['EQ005']};
+  await fs.writeFile(file, JSON.stringify({state: {game, adventureStarted32723: true}}));
+  host = await startHost(dir, port);
+  for (const hero of game.partyHeroes) players.push(await connect(port, hero));
+  const initial = await players[0].state();
+  const commands = game.partyHeroes.map(hero => ({id: `cr002-stock-${hero}`, op: 'CRAFT_RECIPE',
+   type: 'CraftRecipe', recipeId: 'CR002', token: legacy.token(initial.data.game)}));
+
+  await fs.mkdir(file + '.tmp');
+  const failed = await players[0].command(commands[0]);
+  assert.match(failed.data.reason, /could not be saved/);
+  assert.deepEqual((await players[1].state()).data.game, initial.data.game);
+  await fs.rmdir(file + '.tmp');
+
+  const replies = await Promise.all(players.map((player, index) => player.command(commands[index])));
+  assert.equal(replies.filter(reply => reply.type === 'DOWNTIME_COMMAND_ACK').length, 1, JSON.stringify(replies.map(reply => reply.data.reason)));
+  const winnerIndex = replies.findIndex(reply => reply.type === 'DOWNTIME_COMMAND_ACK');
+  const loserIndex = 1 - winnerIndex;
+  const completed = replies[winnerIndex];
+  const winner = game.partyHeroes[winnerIndex], loser = game.partyHeroes[loserIndex];
+  assert.equal(completed.data.result.goldSpent, 15);
+  assert.match(replies[loserIndex].data.reason, /requires an available card in the Common Equipment Deck/);
+  const peer = await players[loserIndex].wait(0, packet => packet.type === 'STATE' && packet.revision === completed.revision);
+  for (const player of players) player.socket.terminate();
+  await stopHost(host);
+  host = await startHost(dir, port);
+  const rejoined = await connect(port, winner, players[winnerIndex].token);
+  players.push(rejoined);
+  const replay = await rejoined.command(commands[winnerIndex]);
+  assert.equal(replay.data.duplicate, true);
+  assert.deepEqual(replay.data.result, completed.data.result);
+
+  const restored = await rejoined.state();
+  for (const {game: after} of [peer.data, restored.data]) {
+   assert.equal(after.gold, initial.data.game.gold - 15);
+   assert.equal(after.actions, initial.data.game.actions);
+   assert.equal(after.lyra.actions, initial.data.game.lyra.actions);
+   assert.equal(after.equipped.Aldric.Weapon, 'EQ003');
+   assert.deepEqual(after.inventory[winner], [{key: 'equipment:EQ003', kind: 'equipment', id: 'EQ003', qty: 1}]);
+   assert.deepEqual(after.inventory[loser], ingredients);
+   assert.deepEqual(after.equipmentDecks, {Common: ['EQ002'], Rare: ['EQ005']});
+   assert.deepEqual(after.lootDiscard, [...initial.data.game.lootDiscard, 'LT031', 'LT031', 'LT031', 'LT034']);
+  }
+ } finally {
+  for (const player of players) player.socket.terminate();
+  await stopHost(host);
+  await fs.rm(dir, {recursive: true, force: true});
+ }
+});
+
 const materialStockVersions = {
  ironOreStock1061:3, refinedIronStock1061:4, steelIngotStock1061:6, obsidianStock1061:3, hardwoodStock1061:3,
  leatherHideStock1061:3, fineLeatherStock1061:3, linenClothStock1061:3, dwarvenSteelStock1061:3,fineSilkStock1061:3,goblinToothStock1061:3,goblinBannerScrapStock1061:3,
