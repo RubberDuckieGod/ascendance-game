@@ -351,3 +351,40 @@ test('Versatile Grip adds one to the same two-handed melee damage before defense
   assert.equal(result.damage,bonus);
  }
 });
+
+test('Precise Strike uses the true turn and counts every living Enemy in the exact wielder Location',()=>{
+ const {g,enemy}=fixture('E001','Q003');
+ const hero='Aldric',attack={attackerId:hero,isAttack:true,weaponAttack:true};
+ g.equipped={Aldric:{Weapon:'EQ010'}};
+ g.roomAuthority3300={turnHero:hero,startSeqByHero:{Aldric:1}};
+ const other={...enemy,roomEnemyId3301:'another',conditions:['Hidden']};
+ g.tiles['1,0'].enemies=[other];
+ assert.equal(W.preciseStrikeTurn(g,other,attack),null);
+ g.tiles['0,0'].enemies.push(other);
+ g.tiles['1,0'].enemies=[];
+ assert.equal(W.preciseStrikeTurn(g,enemy,attack),null);
+ other.hp=0;
+ assert.equal(W.preciseStrikeTurn(g,enemy,{...attack,weaponAttack:false}),null);
+ assert.equal(W.preciseStrikeTurn(g,enemy,{...attack,equipmentRider1061:true}),null);
+ g.conditions=['Disarmed'];
+ assert.equal(W.preciseStrikeTurn(g,enemy,attack),null);
+ g.conditions=[];
+ const first=W.preciseStrikeTurn(g,enemy,attack);
+ assert.match(first,/:Aldric:1$/);
+ assert.equal(W.preciseStrikeDamage(1,1,-4),1);
+ assert.equal(W.preciseStrikeDamage(1,1,1),2);
+ assert.equal(W.preciseStrikeDamage(0,0,0),1);
+ assert.equal(W.preciseStrikeDamage(1,0,0),null);
+ W.recordPreciseStrike(g,hero,first);
+ const save=structuredClone(g);
+ save[W.preciseStrikeField][hero]='untrusted value';
+ W.preservePreciseStrike(g,save);
+ assert.equal(save[W.preciseStrikeField][hero],first);
+ const savedEnemy=save.tiles['0,0'].enemies[0];
+ assert.equal(W.preciseStrikeTurn(save,savedEnemy,attack),null);
+ save.roomAuthority3300.startSeqByHero.Aldric=2;
+ assert.equal(save.round,g.round);
+ assert.match(W.preciseStrikeTurn(save,savedEnemy,attack),/:Aldric:2$/);
+ W.preservePreciseStrike(g,save,{freshAttempt:true});
+ assert.equal(save[W.preciseStrikeField],undefined);
+});

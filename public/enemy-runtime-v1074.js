@@ -158,7 +158,23 @@ function incoming(en,amount,opts={}){
   }
  }
  const quiver=globalThis.ascEnemyHeroAttack1074,baseAmount=amount,quiverDamage=event.deepQuiverDamage1061;
+ const weaponBasis=event.weaponAttackDamage1061??quiverDamage;
  delete event.deepQuiverDamage1061;
+ delete event.weaponAttackDamage1061;
+ const roomBound=typeof mpMode!=='undefined'&&mpMode==='remote'&&typeof mpRoom!=='undefined'&&!!mpRoom;
+ let preciseStrike=false;
+ if(weaponBasis&&event.weaponAttack&&(!roomBound||online()&&mpJoinReady&&en.roomEnemyId3301)){
+  const turn=W.preciseStrikeTurn(gg,en,event);
+  const {withoutBonus,minimum}=weaponBasis;
+  const boosted=turn&&W.preciseStrikeDamage(baseAmount,minimum,withoutBonus);
+  if(turn&&boosted!==null){
+   amount=boosted;
+   preciseStrike=true;
+   if(online())event.preciseStrike1061={turn,withoutBonus,minimum};
+   W.recordPreciseStrike(gg,event.attackerId,turn);
+   log(W.preciseStrikeMessage);
+  }
+ }
  let rowanAttack=null;
  if(event.isAttack&&event.attackerId){
   const source=deepQuiverFrames.get(heroAttack),target=W.find(gg,en);
@@ -178,7 +194,7 @@ function incoming(en,amount,opts={}){
    if(rowanAttack){
     const {enemyId,minimum,withoutBonus,armor}=rowanAttack;
     event.rowanQuarry1061={enemyId,withoutBonus,minimum,armor,basic:rowanBasic===true,...(rowanCard?{cardUid:source.card.uid}:{})};
-    amount=Math.max(minimum,withoutBonus+rowanAttack.adjustment+Number(!!event.deepQuiver1061));
+    amount=Math.max(minimum,withoutBonus+rowanAttack.adjustment+Number(!!event.deepQuiver1061)+Number(preciseStrike));
    }
   }
   quiver?.recordDeepQuiverAttack(gg,event.attackerId,{eventId:event.eventId,weaponId:event.deepQuiver1061?.weaponId??null,overwatchUid:source?.overwatchUid});
@@ -266,7 +282,6 @@ function incoming(en,amount,opts={}){
  const maulAttack=!!maulWeapon&&(maulCounter||gg.phase==='Hero Phase'&&!phaseStrike&&!counter);
  if(maulAttack&&online()&&!maulCounter)event.maulAttack1061={weapon:maulWeapon,
   ...(!maulSource?.basic&&maulCard?.uid?{cardUid:String(maulCard.uid)}:{})};
- const roomBound=typeof mpMode!=='undefined'&&mpMode==='remote'&&typeof mpRoom!=='undefined'&&!!mpRoom;
  const dragonfireAttack=!roomBound||online()&&gg.phase==='Hero Phase'&&!immediateWorker&&!counter&&!!en.roomEnemyId3301;
  const committedHeroDamage=!roomBound||dragonfireAttack&&!phaseStrike;
  const commitCurse=!boundObjectiveRoom()||online()&&gg.phase==='Hero Phase'&&!immediateWorker&&!!en.roomEnemyId3301;
@@ -1543,7 +1558,7 @@ function wrapAttack(name,identify){
    log(gear.crossbowError);return false;
   }
   const prior=heroAttack,printed=printedHeroAttackCard(info.hero,info.card,info.label);
-  const trackedSword=['EQ006','EQ008'].includes(G()?.equipped?.[info.hero]?.Weapon);
+  const trackedSword=['EQ006','EQ008','EQ010'].includes(G()?.equipped?.[info.hero]?.Weapon);
   const printedId=printed?.['Card ID']??info.card?.id;
   const held=trackedSword&&printedId?cardHand(info.hero).filter(card=>card.id===printedId):[];
   const cardUid=info.card?.uid||(held.length===1?held[0].uid:null)||
@@ -1556,7 +1571,7 @@ function wrapAttack(name,identify){
    consecrationClaim33627:info.hero==='Elara'&&globalThis.ascHealingSummonsRules33627?.isConsecratingAttack(printedId)&&info.card?.uid?{id:printedId,uid:info.card.uid}:undefined,
    ...(info.hero==='Garruk'&&printedId?.startsWith('H012-')&&cardUid?{relentlessFuryCard1061:cardUid}:{}),
    beganHidden:prior?.attackerId===info.hero?prior.beganHidden:S.has(S.body(G(),info.hero),'Hidden'),
-   weaponAttack:(['EQ006','EQ008','EQ009','EQ024'].includes(G()?.equipped?.[info.hero]?.Weapon)||W.steelDaggerEquipped(G(),info.hero)||
+   weaponAttack:(['EQ006','EQ008','EQ009','EQ010','EQ024'].includes(G()?.equipped?.[info.hero]?.Weapon)||W.steelDaggerEquipped(G(),info.hero)||
     W.vampiricLongsword(G(),info.hero)||globalThis.ascMaulOfTheMountain1061?.weapon(G(),info.hero))&&
     (info.weaponAttack??weaponCard(info.hero,info.card,info.label)??(prior?.attackerId===info.hero&&prior?.weaponAttack===true)),
    eventId:'HA1074-'+(++sequence),damageType:/\bFire\b/i.test(String(info.card?.traits||info.card?.keywords||''))?'Fire':prior?.damageType||'Physical',
