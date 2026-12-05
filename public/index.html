@@ -1519,13 +1519,20 @@ function chooseWeaponTarget(hero,label='Choose target'){
  let a=enemiesInWeaponRange(hero);if(!a.length)return null;if(a.length===1)return a[0];
  let raw=prompt(`${label}:\n`+a.map((q,i)=>`${i+1}. ${q.en.name} — ${q.t.name} — ${q.en.hp} HP, Armor ${effArmor(q.en)}`).join('\n'));if(raw===null)return null;return a[parseInt(raw,10)-1]||null
 }
-function shieldWallRangedBonus(targetId,en){
- if(en.range<=0)return 0;
- let tp=heroPos(targetId);
- return partyHeroes().some(h=>h!==targetId&&heroHasEquipped(h,'EQ078')&&heroPos(h).x===tp.x&&heroPos(h).y===tp.y)?1:0
+function enemyAttackKindForDefense1061(hero,en){
+ const behavior=window.ascEnemyBehavior1074,found=findE(en),target=heroPos(hero);
+ if(found&&target&&window.ascEnemyCatalog1074?.byId[behavior?.enemyId(en)]){
+  return behavior.attackKind(en,distance(found.x,found.y,target.x,target.y));
+ }
+ return Number(en.range)>0?'ranged':'melee';
 }
-function ironLongswordParryAvailable(hero,en){
- return en.range<=0&&heroHasEquipped(hero,'EQ003')&&g[`parryUsed_${hero}`]!==g.round
+function shieldWallRangedBonus(targetId,en){
+ return window.ascStatusRules33627?.shieldWallArmor1061(g,targetId,
+  {rangedAttack:enemyAttackKindForDefense1061(targetId,en)==='ranged'})||0;
+}
+function parryEnemyDamage1061(hero,en,amount){
+ return window.ascStatusRules33627?.ironLongswordParry1061(g,hero,amount,
+  {meleeAttack:enemyAttackKindForDefense1061(hero,en)!=='ranged',log})??amount;
 }
 
 function aldricBaseAttackValue(){return HERO_BUILD.Aldric.baseAttack+equipmentAttack('Aldric')}
@@ -4588,31 +4595,30 @@ async function endTurn(){
    }
    log(`ENEMY ATTACK — ${en.name} → ${heroDisplayName(target.id)}: d6 ${die} · Enemy Attack ${atk} · Effective Armor ${armor} · Pre-Reaction Damage ${dmg}.`);
    if(shieldWall)log(`IRON SHIELD — Shield Wall: ${target.name} gains +1 Armor against this ranged Attack from an allied Iron Shield.`);
-   if(ironLongswordParryAvailable(target.id,en)){dmg=Math.max(0,dmg-1);g[`parryUsed_${target.id}`]=g.round;log(`IRON LONGSWORD — Parry (equipment ability): ${target.name} automatically reduces melee damage by 1; no Action is spent.`)}
-   if(target.id==='Aldric'){log(`${en.name} targets Aldric. Reaction window: Before Damage is applied.`);let reaction=await reactionWindow(en,die,dmg);if(reaction)dmg=Math.max(1,die+atk-(aldricArmor()+reaction.bonus));dmg=sanctuaryReduce('Aldric',dmg);dmg=seraphineIntercession('Aldric',dmg);const beforeDamage33628=heroCurrentHp(target.id);damageHero(target,dmg);dmg=Math.max(0,beforeDamage33628-heroCurrentHp(target.id));markEnemyHeroDamage(en,'Aldric',dmg);enemyAfterDamage322(en,p,target,dmg);log(`${en.name}: ${die} + Attack ${atk} − Aldric Armor ${aldricArmor()}${reaction?` − ${reaction.name} (+${reaction.bonus} Armor)`:''} = ${dmg} damage.`);if(reaction&&reaction.name==='Brace'&&dmg>2&&en.hp>0){if(confirm(`Brace: the Attack dealt ${dmg} damage. Make an immediate basic Attack against ${en.name}?`)){aldricCardAttack(en,'Brace counterattack');log('Brace: Aldric immediately makes a basic Attack against the attacker.')}}}
+   if(target.id==='Aldric'){log(`${en.name} targets Aldric. Reaction window: Before Damage is applied.`);let reaction=await reactionWindow(en,die,dmg);if(reaction)dmg=Math.max(1,die+atk-(aldricArmor()+reaction.bonus+shieldWallRangedBonus('Aldric',en)-enemyArmorIgnore322(en,p)));dmg=sanctuaryReduce('Aldric',dmg);dmg=seraphineIntercession('Aldric',dmg);const beforeDamage33628=heroCurrentHp(target.id);damageHero(target,parryEnemyDamage1061(target.id,en,dmg));dmg=Math.max(0,beforeDamage33628-heroCurrentHp(target.id));markEnemyHeroDamage(en,'Aldric',dmg);enemyAfterDamage322(en,p,target,dmg);log(`${en.name}: ${die} + Attack ${atk} − Aldric Armor ${aldricArmor()}${reaction?` − ${reaction.name} (+${reaction.bonus} Armor)`:''} = ${dmg} damage.`);if(reaction&&reaction.name==='Brace'&&dmg>2&&en.hp>0){if(confirm(`Brace: the Attack dealt ${dmg} damage. Make an immediate basic Attack against ${en.name}?`)){aldricCardAttack(en,'Brace counterattack');log('Brace: Aldric immediately makes a basic Attack against the attacker.')}}}
    else if(target.id==='Seraphine'){
     let sArmor=seraphineArmor()+shieldWall;
     let sDmg=Math.max(1,die+atk-sArmor);
     if(g.seraphine.sanctuaryUntilRound>g.round){sDmg=Math.max(0,sDmg-1);log(`Sanctuary: Seraphine reduces Enemy Attack damage by 1.`)}
-    const beforeDamage33628=heroCurrentHp(target.id);damageHero(target,sDmg);sDmg=Math.max(0,beforeDamage33628-heroCurrentHp(target.id));markEnemyHeroDamage(en,'Seraphine',sDmg);enemyAfterDamage322(en,p,target,sDmg);
+    const beforeDamage33628=heroCurrentHp(target.id);damageHero(target,parryEnemyDamage1061(target.id,en,sDmg));sDmg=Math.max(0,beforeDamage33628-heroCurrentHp(target.id));markEnemyHeroDamage(en,'Seraphine',sDmg);enemyAfterDamage322(en,p,target,sDmg);
     log(`${en.name}: ${die} + Attack ${atk} − Seraphine Armor ${sArmor} = ${sDmg} damage to Seraphine.`);
    }
    else if(target.id==='Lyra'){
     let lr=await lyraDeclaredReactionWindow(en);
     if(lr.ended){log(`${en.name}'s Attack against Lyra ends before damage.`);}
     else{
-      let currentAtk=Math.max(0,atk-(lr.attackPenalty||0)),lArmor=lyraArmor()+(lr.armorBonus||0);
+      let currentAtk=Math.max(0,atk-(lr.attackPenalty||0)),lArmor=lyraArmor()+(lr.armorBonus||0)+shieldWallRangedBonus('Lyra',en);
       // Current combat system is automatic-hit; "miss" reactions are retained but cannot naturally trigger until a miss/Accuracy rule exists.
       let lyraDmg=Math.max(1,die+currentAtk-lArmor);
       let protect=await allyProtectionWindow(en,die,currentAtk,target);
       if(protect){
-        let aArmor=aldricArmor()+protect.bonus,d2=Math.max(1,die+currentAtk-aArmor);
-        damageHero({id:'Aldric'},d2);
+        let aArmor=aldricArmor()+protect.bonus+shieldWallRangedBonus('Aldric',en),d2=Math.max(1,die+currentAtk-aArmor);
+        d2=parryEnemyDamage1061('Aldric',en,d2);damageHero({id:'Aldric'},d2);
         log(`${en.name}: redirected to Aldric by ${protect.kind}. ${die} + Attack ${currentAtk} − Aldric Armor ${aldricArmor()}${protect.bonus?` − ${protect.kind} (+${protect.bonus} Armor)`:''} = ${d2} damage.`);
         if(protect.kind==='Last Bastion'){drawHeroCards(1);log('Last Bastion: Aldric prevented damage to Lyra and draws 1 card.')}
       }else{
         lyraDmg=await lyraAfterAttackWindow(en,lyraDmg);lyraDmg=sanctuaryReduce('Lyra',lyraDmg);lyraDmg=seraphineIntercession('Lyra',lyraDmg);
-        const beforeDamage33628=heroCurrentHp(target.id);damageHero(target,lyraDmg);const afterDamage=heroCurrentHp(target.id);lyraDmg=Math.max(0,beforeDamage33628-afterDamage);markEnemyHeroDamage(en,'Lyra',lyraDmg);enemyAfterDamage322(en,p,target,lyraDmg);log(`${en.name}: ${die} + Attack ${currentAtk} − Lyra Armor ${lArmor} = ${lyraDmg} damage to Lyra.`);
+        const beforeDamage33628=heroCurrentHp(target.id);damageHero(target,parryEnemyDamage1061(target.id,en,lyraDmg));const afterDamage=heroCurrentHp(target.id);lyraDmg=Math.max(0,beforeDamage33628-afterDamage);markEnemyHeroDamage(en,'Lyra',lyraDmg);enemyAfterDamage322(en,p,target,lyraDmg);log(`${en.name}: ${die} + Attack ${currentAtk} − Lyra Armor ${lArmor} = ${lyraDmg} damage to Lyra.`);
         await lyraFeintAfterAttack1061(en,{before:beforeDamage33628,after:afterDamage,damage:lyraDmg});
       }
       await lyraUncannyAfter1061(en,lr);
@@ -4622,10 +4628,10 @@ async function endTurn(){
     let a=Math.max(0,heroArmorValue(target.id)+shieldWall-enemyArmorIgnore322(en,p)),d2=Math.max(1,die+atk-a);
     let xr=await runtimeHeroReactionWindow(en,target,die,atk,d2,effectiveEnemyRange);
     if(xr?.cancel){log(`${en.name}'s Attack against ${heroDisplayName(target.id)} ends before damage.`);d2=0;}else{
-      a+=xr?.armor||0;d2=Math.max(0,die+atk-a-(xr?.reduce||0));
+      a=Math.max(0,heroArmorValue(target.id)+shieldWallRangedBonus(target.id,en)-enemyArmorIgnore322(en,p))+(xr?.armor||0);d2=Math.max(0,die+atk-a-(xr?.reduce||0));
       d2=sanctuaryReduce(target.id,d2);d2=seraphineIntercession(target.id,d2);
       if(xr?.floorOne)d2=Math.min(d2,Math.max(0,heroCurrentHp(target.id)-1));
-      const beforeDamage33628=heroCurrentHp(target.id);damageHero(target,d2);d2=Math.max(0,beforeDamage33628-heroCurrentHp(target.id));markEnemyHeroDamage(en,target.id,d2);enemyAfterDamage322(en,p,target,d2);
+      const beforeDamage33628=heroCurrentHp(target.id);damageHero(target,parryEnemyDamage1061(target.id,en,d2));d2=Math.max(0,beforeDamage33628-heroCurrentHp(target.id));markEnemyHeroDamage(en,target.id,d2);enemyAfterDamage322(en,p,target,d2);
       if(xr?.healIfZero&&d2===0)healHeroBy(target.id,1,xr.name);
       if(xr?.counter&&d2===0&&en.hp>0){let q=findE(en);if(q)extraBasicAttackAgainst(target.id,q,xr.name+' counter');}
       log(`${en.name}: ${die} + Attack ${atk} − ${heroDisplayName(target.id)} Armor ${a}${xr?.reduce?` − ${xr.reduce} prevention`:''} = ${d2} damage to ${heroDisplayName(target.id)}.`);
