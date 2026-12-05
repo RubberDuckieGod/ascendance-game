@@ -1,0 +1,133 @@
+'use strict';
+const {test,expect}=require('@playwright/test');
+const fs=require('node:fs/promises'),net=require('node:net'),os=require('node:os'),path=require('node:path');
+const {spawn}=require('node:child_process'),{once}=require('node:events');
+let server;
+test.beforeAll(async()=>{
+ const dir=await fs.mkdtemp(path.join(os.tmpdir(),'asc-automatic-countermeasure-'));
+ const listener=net.createServer().listen(0,'127.0.0.1');await once(listener,'listening');
+ const {port}=listener.address();await new Promise(resolve=>listener.close(resolve));
+ const child=spawn(process.execPath,['--preserve-symlinks','server.js'],{cwd:path.resolve(__dirname,'../..'),
+  env:{...process.env,PORT:String(port),ASCENDANCE_DATA_DIR:dir},stdio:['ignore','pipe','pipe']});
+ let output='';for(const stream of [child.stdout,child.stderr])stream.on('data',value=>{output=(output+value).slice(-12000)});
+ server={dir,child,url:`http://127.0.0.1:${port}/`,output:()=>output};
+ await expect.poll(async()=>{if(child.exitCode!==null)throw Error(output);try{return(await fetch(server.url+'health')).ok}catch{return false}}).toBe(true);
+});
+test.afterAll(async()=>{
+ if(!server)return;
+ if(server.child.exitCode===null){const ended=once(server.child,'exit');server.child.kill();await ended;}
+ await fs.rm(server.dir,{recursive:true,force:true});
+});
+async function open(page,wire=[],role='solo',accept=true){
+ page.on('dialog',dialog=>dialog.type()==='confirm'&&dialog.message().includes('Play Automatic Countermeasure')&&accept?dialog.accept():dialog.dismiss());
+ page.on('websocket',socket=>{
+  for(const direction of ['framereceived','framesent'])socket.on(direction,frame=>{
+   let packet;try{packet=JSON.parse(frame.payload)}catch{return;}
+   if(packet.data?.automaticCountermeasure1061||packet.data?.ability==='H010-018.AutomaticCountermeasure'||packet.type==='ROUND_RESOLVE_REJECTED')
+    wire.push({...packet,direction,role});
+  });
+ });
+ await page.goto(server.url,{waitUntil:'domcontentloaded'});
+ await page.waitForFunction(()=>window.ascEnemyRuntime1074?.ready()&&window.ascAutomaticCountermeasure1061);
+}
+function seed({room=false,enemyHp=2}={}){
+ init('Q003',room?['Aldric','Mira']:['Mira']);lobbyClose();
+ const hero='Mira',sword='EQ007',stock=g.equipmentDecks.Epic,index=stock.indexOf(sword);
+ if(index<0)throw Error('Missing the one stocked Vampiric Longsword.');
+ stock.splice(index,1);addInventoryItem(hero,sword,'equipment',1);equipInventoryItem(hero,'equipment:'+sword);
+ const actor=ascStatusRules33627.body(g,hero),cards=[...actor.hand,...actor.deck,...actor.discard];
+ const card=cards.find(row=>row.id==='H010-018');
+ if(!card?.uid||card.cost!==0||g.equipped.Mira?.Weapon!==sword)throw Error('The actual Countermeasure card and finite sword are required.');
+ const ids=['L068','L052','L053'],edges=[{E:true},{W:true,E:true},{W:true}];
+ const tiles=ids.map(id=>LOCS.find(tile=>tile.id===id));
+ if(tiles.some(tile=>!tile))throw Error('Missing a printed Location.');
+ const original={...encounterEnemy320('E001'),enemyUid1074:'native-countermeasure-entrant',hp:enemyHp};
+ g.tiles=Object.fromEntries(tiles.map((tile,index)=>[`${index},0`,{...tile,edges:edges[index],enc:false,revealed:true,visited:true,
+  revealResolved:true,enemies:index===0?[original]:[]} ]));
+ g.campaign.instanceId32537='native-automatic-countermeasure';
+ const active=room?'Aldric':hero;
+ Object.assign(g,{activeHero:active,turnHero:active,phase:'Hero Phase',round:1,hero:{x:2,y:0},hp:9,conditions:[],actions:2,
+  heroHand:[],heroDeck:[],heroDiscard:[],adventureLog:[]});
+ Object.assign(actor,{x:1,y:0,hp:4,actions:2,conditions:[],hand:[card],deck:cards.filter(row=>row.id!=='H010-018'&&row.speed!=='Reaction'),discard:[]});
+ if(room){
+  g.adventureStarted32723=true;
+  g.roomAuthority3300={version:'3.36.21',round:1,phase:'Hero Phase',turnHero:'Aldric',
+   started:{Aldric:true,Mira:false},actions:{Aldric:2,Mira:2},startSeqByHero:{Aldric:1,Mira:0},
+   passed:{Aldric:false,Mira:false},activationSeq:1,seq:4};
+ }else{
+  lobbySetMultiplayerControls('local','AUTOMATIC-COUNTERMEASURE-SOLO',hero);
+  Math.random=()=>0.01;
+ }
+ render();const state=serializableGameState();if(room)state.adventureStarted32723=true;
+ return {uid:card.uid,state};
+}
+function view(uid){
+ const actor=ascStatusRules33627.body(g,'Mira');
+ return {round:g.round,hp:actor.hp,held:actor.hand.some(row=>row.uid===uid),discard:actor.discard.filter(row=>row.uid===uid).length,
+  actions:actor.actions,kills:g.heroKills3259?.Mira||0,drain:g.enemyRules1074?.receipts?.lifeDrain1061?.Mira??null,
+  blood:(g.enemyRules1074?.effects||[]).filter(effect=>effect.sourceId==='EQ007'&&effect.targetId==='Mira'),
+  enemies:Object.entries(g.tiles).flatMap(([key,tile])=>tile.enemies.map(enemy=>({key,id:enemy.roomEnemyId3301,uid:enemy.enemyUid1074,hp:enemy.hp}))),
+  log:g.adventureLog.slice(0,40)};
+}
+async function join(page,room,hero){
+ await page.evaluate(({room,hero})=>{lobbySetMultiplayerControls('remote',room,hero);mpFreshNewGame32529=false;mpConnect()},{room,hero});
+ await page.waitForFunction(()=>mpJoinReady&&mpConnected()&&document.body.dataset.ascAdventureActive==='1');
+}
+async function pass(page){const button=page.locator('#pass32521');await expect(button).toBeEnabled();await button.click();}
+for(const {title,accept,enemyHp} of [
+ {title:'defeats the entering Enemy before its Attack',accept:true,enemyHp:2},
+ {title:'damages a survivor before that Enemy continues its Attack',accept:true,enemyHp:4},
+ {title:'declines and preserves the card',accept:false,enemyHp:2},
+])test(`Automatic Countermeasure solo ${title}`,async({page})=>{
+ await open(page,[],'solo',accept);
+ const {uid}=await page.evaluate(seed,{enemyHp});
+ expect(await page.evaluate(view,uid)).toMatchObject({hp:4,held:true,actions:2,kills:0});
+ await pass(page);
+ await expect.poll(async()=>(await page.evaluate(view,uid)).round).toBe(2);
+ const result=await page.evaluate(view,uid);
+ const defeated=accept&&enemyHp===2;
+ expect(result).toMatchObject({kills:defeated?1:0,discard:accept?1:0,held:!accept});
+ expect(result.enemies).toHaveLength(defeated?0:1);expect(result.blood).toHaveLength(defeated?1:0);
+ expect(Boolean(result.drain)).toBe(accept);
+ const attackIndex=result.log.findIndex(line=>line.startsWith('ENEMY ATTACK — Goblin Raider → Mira'));
+ const counterIndex=result.log.findIndex(line=>line.includes('Automatic Countermeasure: Goblin Raider suffers 2 damage'));
+ if(defeated){expect(result.hp).toBe(5);expect(counterIndex).toBeGreaterThan(-1);expect(attackIndex).toBe(-1);}
+ else{
+  expect(result.enemies[0]).toMatchObject({key:'1,0',hp:enemyHp-(accept?2:0)});
+  expect(attackIndex).toBeGreaterThan(-1);
+  // Adventure log entries are newest first.
+  if(accept)expect(counterIndex).toBeGreaterThan(attackIndex);
+  else expect(counterIndex).toBe(-1);
+ }
+});
+test('Automatic Countermeasure room binds zero-Action entry retaliation to Mira and survives rejoin',async({browser},info)=>{
+ const contexts=await Promise.all([browser.newContext(),browser.newContext()]);
+ const [aldric,mira]=await Promise.all(contexts.map(context=>context.newPage())),wire=[];
+ let uid;
+ try{
+  await Promise.all([open(aldric,wire,'Aldric'),open(mira,wire,'Mira')]);
+  const seeded=await aldric.evaluate(seed,{room:true});uid=seeded.uid;
+  const room='AUTOMATICCOUNTERMEASURE'+Date.now(),file=path.join(server.dir,room+'.json');
+  await fs.writeFile(file,JSON.stringify({room,state:seeded.state,adventureStarted32723:true}));
+  await join(aldric,room,'Aldric');await join(mira,room,'Mira');
+  const before=await aldric.evaluate(view,uid),original=before.enemies[0].id;
+  await pass(aldric);await mira.evaluate(()=>ascRoomTurn33618.claim());
+  await mira.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Mira');await pass(mira);
+  const choice=mira.locator('#reactionOverlay');
+  await expect(choice).toContainText('enters Mira’s Location');
+  await expect(aldric.locator('#reactionOverlay')).toBeHidden();
+  await choice.getByRole('button',{name:'Play Automatic Countermeasure (0 Actions)'}).click();
+  await expect.poll(()=>aldric.evaluate(view,uid),{timeout:18000}).toMatchObject({round:2,hp:5,kills:1,discard:1,held:false,enemies:[]});
+  const final=await aldric.evaluate(view,uid);
+  expect(final.blood).toHaveLength(1);expect(final.drain).toBeTruthy();
+  const proof=wire.find(packet=>packet.type==='ENEMY_CHOICE_RESULT1074'&&packet.data.automaticCountermeasure1061)?.data.automaticCountermeasure1061;
+  expect(proof).toMatchObject({cardUid:uid,enemyId:original,from:'0,0',to:'1,0',hpBefore:2,hpAfter:0,damage:2,credited:true,
+   heroHpBefore:4,heroHpAfter:5,vampiric:{weapon:'EQ007'}});
+  await mira.reload({waitUntil:'domcontentloaded'});await join(mira,room,'Mira');
+  await expect.poll(()=>mira.evaluate(view,uid)).toMatchObject({round:2,hp:5,kills:1,blood:final.blood,discard:1});
+ }catch(error){
+  const views=await Promise.all([aldric,mira].map(page=>page.evaluate(view,uid).catch(()=>null)));
+  await info.attach('Automatic Countermeasure room',{contentType:'application/json',body:JSON.stringify({wire,views,server:server.output()})});
+  throw error;
+ }finally{await Promise.all(contexts.map(context=>context.close()));}
+});

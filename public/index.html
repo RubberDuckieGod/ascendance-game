@@ -4964,7 +4964,9 @@ async function runtimeHeroReactionWindow(en,target,die,atk,raw,enemyRange){let h
  }
  return out}
 async function extraEnemyEntryReactionWindow(en,p,route){
- if(isPartyHero('Mira')&&!heroDefeated('Mira')){let mp=heroPos('Mira');if(mp.x===p.x&&mp.y===p.y){let c=extraReactionOffer('Mira','H010-018',`${en.name} enters Mira's Location.`);if(c&&spendExtraReaction('Mira',c)){en.hp=Math.max(0,en.hp-2);log(`Automatic Countermeasure: ${en.name} suffers 2 damage before continuing.`)}}}
+ const runtime=window.ascEnemyRuntime1074;
+ if(runtime?.handles(en))await runtime.automaticCountermeasure(en,route);
+ else if(isPartyHero('Mira')&&!heroDefeated('Mira')){let mp=heroPos('Mira');if(mp.x===p.x&&mp.y===p.y){let c=extraReactionOffer('Mira','H010-018',`${en.name} enters Mira's Location.`);if(c&&spendExtraReaction('Mira',c)){en.hp=Math.max(0,en.hp-2);log(`Automatic Countermeasure: ${en.name} suffers 2 damage before continuing.`)}}}
  if(en.hp>0&&isPartyHero('Rowan')&&!heroDefeated('Rowan')&&!window.ascEnemyHeroAttack1074?.crossbowUnloaded(g,'Rowan')){let rp=heroPos('Rowan'),d=graphDistance(rp.x,rp.y,p.x,p.y);if(d<=locationRangedAttackRange('Rowan',3,g.tiles[key(rp.x,rp.y)],p.t)){const held=extraCardInHand('Rowan','H005-017');if(await window.ascEnemyRuntime1074?.dragonfireOverwatch(en,p,held,route))return;let c=extraReactionOffer('Rowan','H005-017',`${en.name} enters ${p.t.name}, within Rowan's range.`);if(c&&spendExtraReaction('Rowan',c)){extraBasicAttackAgainst('Rowan',{en,t:p.t,dist:d},'Overwatch',c.uid)}}}
 }
 function chooseHeroHere(h,includeSelf=true,label='Choose Hero'){return choosePartyHero(heroesAt(h,includeSelf),label)}
@@ -11314,6 +11316,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
 
 <script src="arcane-ward-1061.js"></script>
 <script src="arcane-barrier-1061.js"></script>
+<script src="automatic-countermeasure-1061.js"></script>
 <script src="snare-rules-33622.js"></script>
 <script src="snare-runtime-33622.js"></script>
 <script src="encounter-deck-rules-33624.js"></script>
