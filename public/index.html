@@ -2035,7 +2035,7 @@ function reputationBuyPrice(base){return Math.ceil(Number(base||0)*reputationTie
 function merchantAccess(hero){let t=currentLocationForHero(hero);if(!t)return {ok:false,reason:'Unknown Location',rarities:[]};let settlement=(t.traits||[]).includes('Settlement')||t.id==='L000';if(settlement){let rt=reputationTier();if(rt.refuse)return {ok:false,reason:`${rt.name} Reputation (${g.reputation||0}): normal merchants refuse service`,rarities:[]};return {ok:true,name:t.name,rarities:['Common','Uncommon','Rare','Epic','Legendary'],source:'Settlement Shop'}}if(g.activeMerchant&&g.activeMerchant.locationKey===key(heroPos(hero).x,heroPos(hero).y))return {ok:true,name:g.activeMerchant.name||'Traveling Merchant',rarities:g.activeMerchant.rarities||['Common'],source:'Traveling Merchant',freeItem:!!g.activeMerchant.freeItem,discount:Number(g.activeMerchant.discount)||0};return {ok:false,reason:'No Merchant or Shop at this Location',rarities:[]}}
 function sellPrice(def){return window.ascMerchantTerrainRules33627.salePrice(def)}
 function merchantCanSellDef(def){return window.ascMerchantTerrainRules33627.canSell(def)}
-function merchantPrice(a,e){let base=numericValue(e.value),price=reputationBuyPrice(base);if(a.source==='Traveling Merchant'&&g.activeMerchant){if(g.activeMerchant.freeItem&&!g.activeMerchant.freeUsed)return 0;if(g.activeMerchant.discount>0&&!g.activeMerchant.discountUsed)price=Math.max(0,price-g.activeMerchant.discount)}return price}
+function merchantPrice(a,e){let base=numericValue(e.value),price=reputationBuyPrice(base);if(a.source==='Traveling Merchant'&&g.activeMerchant&&!g.activeMerchant.closed){if(g.activeMerchant.freeItem&&!g.activeMerchant.freeUsed)return 0;if(g.activeMerchant.discount>0&&!g.activeMerchant.discountUsed)price=Math.max(0,price-g.activeMerchant.discount)}return price}
 function merchantBuyEquipment(hero,id){
  let a=merchantAccess(hero),e=equipmentById(id);if(!a.ok||!e||!a.rarities.includes(e.rarity))return;
  let base=numericValue(e.value);if(!base)return;let price=merchantPrice(a,e);
@@ -2070,10 +2070,11 @@ function merchantSyncControls3351(base){
 }
 function renderMerchant(){
  let hero=inventoryHero(),st=merchantAccess(hero),s=$('#merchantStatus'),list=$('#merchantList'),count=$('#merchantResultCount3351');if(!s||!list)return;
- let rt=reputationTier(),special='';if(st.ok&&st.source==='Traveling Merchant'&&g.activeMerchant){if(g.activeMerchant.freeItem&&!g.activeMerchant.freeUsed)special=' · One Item FREE';else if(g.activeMerchant.discount>0&&!g.activeMerchant.discountUsed)special=` · Next purchase −${g.activeMerchant.discount} Gold`}
+ let rt=reputationTier(),special='';if(st.ok&&st.source==='Traveling Merchant'&&g.activeMerchant&&!g.activeMerchant.closed){if(g.activeMerchant.freeItem&&!g.activeMerchant.freeUsed)special=' · One Item FREE';else if(g.activeMerchant.discount>0&&!g.activeMerchant.discountUsed)special=` · Next purchase −${g.activeMerchant.discount} Gold`}
  s.textContent=st.ok?`${st.source}: ${st.name} · Party Gold ${partyGold()} · Reputation ${g.reputation||0} (${rt.name}) · ${rt.label}${special}`:`${st.reason} · Party Gold ${partyGold()} · Reputation ${g.reputation||0} (${rt.name})`;
  list.innerHTML='';if(count)count.textContent='';if(!st.ok){document.getElementById('merchantFilters3351')?.classList.add('hidden');return}document.getElementById('merchantFilters3351')?.classList.remove('hidden');
- let base=EQUIPMENT_CARDS.filter(e=>st.rarities.includes(e.rarity)&&numericValue(e.value)>0);merchantSyncControls3351(base);let f=window.merchantFilter3351||{};let q=String(f.q||'').trim().toLowerCase();
+ const merchantRules=window.ascMerchantTerrainRules33627,lostMerchant=merchantRules?.offer(g,hero)?.sourceCard==='SD080';
+ let base=EQUIPMENT_CARDS.filter(e=>st.rarities.includes(e.rarity)&&numericValue(e.value)>0&&(!lostMerchant||!merchantRules.quote(g,hero,e.id).error));merchantSyncControls3351(base);let f=window.merchantFilter3351||{};let q=String(f.q||'').trim().toLowerCase();
  let rows=base.filter(e=>{let price=merchantPrice(st,e);return(!q||merchantSearchBlob3351(e).includes(q))&&(f.type==='All'||e.type===f.type||e.slot===f.type)&&(f.rarity==='All'||e.rarity===f.rarity)&&(f.family==='All'||e.family===f.family)&&(!f.affordable||partyGold()>=price)});
  rows.sort((a,b)=>{let pa=merchantPrice(st,a),pb=merchantPrice(st,b);if(f.sort==='priceAsc')return pa-pb||a.name.localeCompare(b.name);if(f.sort==='priceDesc')return pb-pa||a.name.localeCompare(b.name);if(f.sort==='rarity')return merchantRarityRank3351(a.rarity)-merchantRarityRank3351(b.rarity)||a.name.localeCompare(b.name);return a.name.localeCompare(b.name)});
  if(count)count.textContent=`Showing ${rows.length} of ${base.length} items`;
@@ -5202,7 +5203,7 @@ function searchResolveWorkbook(state,c,t){let h=state.hero,id=c.id,trigger=null;
  case'SD076':if(confirm('Wounded Hunter: spend 1 additional Action to help?')){if((searchHeroState(h).actions||0)>0){searchActions(h,-1);g.gold+=20;searchLookEncounter(1)}else log('Wounded Hunter: not enough Actions to help.')}break;
  case'SD077':if(g.gold>=15&&confirm('Traveling Tinker: pay 15 Gold to draw 2 Loot cards?')){g.gold-=15;drawSearchLootForHero(h,t);drawSearchLootForHero(h,t);log('Traveling Tinker: keep one of the two Loot cards; discard the other manually if needed.')}break;
  case'SD078':if(confirm('Frightened Refugee: OK = escort later for 10 Gold; Cancel = recover 1 Health now.')){g.refugeeEscort=(g.refugeeEscort||0)+1;log('Frightened Refugee: escort objective recorded.')}else searchHeal(h,1,c.name);break;
- case'SD080':g.searchMerchantDiscount=10;log('Lost Merchant: next Common Item/Equipment purchase costs 10 Gold less.');break;
+ case'SD080':break; // The merchant runtime creates the stock-backed offer.
  case'SD082':if(confirm('Goblin Deserter: OK = let flee for 25 Gold; Cancel = Encounter at -1 Severity + Loot after.'))g.gold+=25;else trigger={mod:-1,after:{loot:1,hero:h}};break;
  case'SD083':{let who=choosePartyHero(searchHeroesAt(state.x,state.y),'Herbalist: choose Hero');if(who){let a=searchConditions(who),cnd=['Poisoned','Bleeding','Burning'].find(x=>a.includes(x));if(cnd)searchRemoveCond(who,cnd);else searchHeal(who,2,c.name)}}break;
  case'SD084':{let who=choosePartyHero(searchHeroesAt(state.x,state.y),'Old Soldier: choose Hero');if(who)searchAddCond(who,'Inspired')}break;case'SD085':log('Treasure Seeker: choose between the next two Exploration cards.');searchLookExploration(2);break;
@@ -5764,8 +5765,7 @@ const _encounterCompletion3255=encounterCompletion320;encounterCompletion320=fun
 // Merchant Caravan is itself a merchant whenever it is clear of enemies.
 const _merchantAccess3255=merchantAccess;merchantAccess=function(hero){let t=currentLocationForHero(hero);if(t?.id==='L047'&&livingEnemies(t).length===0)return {ok:true,name:'Merchant Caravan',rarities:['Common','Uncommon','Rare'],source:'Traveling Merchant',freeItem:false,discount:0};return _merchantAccess3255(hero)};
 
-// SD080 Lost Merchant opens the Merchant screen at the Search Location with its printed 10 Gold discount.
-const _searchResolveWorkbook3255=searchResolveWorkbook;searchResolveWorkbook=function(state,c,t){let out=_searchResolveWorkbook3255(state,c,t);if(c?.id==='SD080'){g.activeMerchant={name:'Lost Merchant',locationKey:key(state.x,state.y),rarities:['Common'],discount:10,discountUsed:false,freeItem:false,severity:0};log('Lost Merchant: Common Item/Equipment merchant access opened here; next purchase costs 10 Gold less.')}if(c?.id==='SD021'){g.freeExplore3255={hero:state.hero};log('Old Ranger Signal: after this Search closes, reveal/place 1 connected Location without spending an Action.')}return out};
+const _searchResolveWorkbook3255=searchResolveWorkbook;searchResolveWorkbook=function(state,c,t){let out=_searchResolveWorkbook3255(state,c,t);if(c?.id==='SD021'){g.freeExplore3255={hero:state.hero};log('Old Ranger Signal: after this Search closes, reveal/place 1 connected Location without spending an Action.')}return out};
 
 // Implement SD021 through the existing Explore placement system without charging an Action.
 const _spendActiveAction3255=spendActiveAction;spendActiveAction=function(n=1){if(g.freeExploreBypass3255){g.freeExploreBypass3255=false;return}return _spendActiveAction3255(n)};
@@ -10961,6 +10961,13 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
    const roomSearchStats=['SD044','SD047','SD049','SD051'].includes(searchId)&&heroActionCount(searchingHero)===0;
    const ack=await sendCommand('SEARCH_RESOLVE',roomSearchStats?{canonicalSearchStats1061:true}:{},true);if(!ack||ack.rejected)return false;
    if(applyManifestSearch1061(ack))return true;
+   if(ack.result?.lostMerchant1061){
+    if(ack.state)mpHandleMessage({type:'STATE',room:mpRoom,from:'SERVER',data:ack.state});
+    if(ack.resource)mpHandleMessage({type:'RESOURCE_STATE',room:mpRoom,from:'SERVER',data:ack.resource});
+    if(ack.exploration)apply(ack.exploration,'lost-merchant');
+    window.ascMerchantTerrain33627?.showLostMerchant(ack.result.lostMerchant1061,searchingHero);
+    return true;
+   }
    if(ack.result?.searchStats1061){
     const {name,damage,actions}=ack.result.searchStats1061;
     if(ack.state)mpHandleMessage({type:'STATE',room:mpRoom,from:'SERVER',data:ack.state});

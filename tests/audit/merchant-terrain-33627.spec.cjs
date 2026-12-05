@@ -9,19 +9,26 @@ async function isolated(){
  try{await expect.poll(async()=>{try{return(await fetch(url+'health')).ok}catch(_){return false}},{timeout:15000}).toBe(true);return{url,dir,close,log:()=>log}}catch(e){await close();throw e}
 }
 async function open(page,server){page.on('dialog',d=>d.type()==='prompt'?d.accept('1'):d.dismiss());await page.goto(server.url,{waitUntil:'domcontentloaded'});await page.waitForFunction(()=>window.ascEncounterDeck33624&&window.ascRoomTurn33618&&window.ascMerchantTerrain33627&&window.ascEncounterEffectsRuntime1070?.ready());await page.evaluate(()=>{window.effect33627Packets=[];const old=mpHandleMessage;mpHandleMessage=function(m){effect33627Packets.push(m);return old.apply(this,arguments)}})}
-async function fixture(page,server,room,{hero='Aldric',merchant=true,settlement=false,charm=false,aftermath=false,encounterCard='EN011',searchCard=null}={}){
- const snapshot=await page.evaluate(({hero,merchant,settlement,charm,aftermath,encounterCard,searchCard})=>{
+async function fixture(page,server,room,{hero='Aldric',merchant=true,settlement=false,charm=false,aftermath=false,encounterCard='EN011',searchCard=null,actions=3,lostStock=null}={}){
+ const snapshot=await page.evaluate(({hero,merchant,settlement,charm,aftermath,encounterCard,searchCard,actions,lostStock})=>{
   init('Q002',[hero,'Rowan']);lobbySetMultiplayerControls('local','LOCAL33627',hero);lobbyClose();if(aftermath)resolveQuestAttempt('Completed');
   for(const t of Object.values(g.tiles))t.enemies=[];
   const base={name:'Audit Road',terrain:'Road',type:'Road',traits:settlement?['Settlement']:['Outdoor','Road'],can:['Road','Forest'],edges:{N:1,E:1,S:1,W:1},enemies:[],visited:true,reveal:'None.',ongoing:'None.',special:'None.',searchLimit:2,searchCount:0,enc:false};
   g.tiles={'0,0':{...structuredClone(base),id:'L001'},'1,0':{...structuredClone(base),id:'L002',name:'Audit Difficult Terrain',traits:['Outdoor','Difficult Terrain']},'2,0':{...structuredClone(base),id:'L003'}};
   g.round=10;g.phase='Hero Phase';g.activeHero=hero;g.turnHero=hero;g.gold=100;g.reputation=0;g.activeMerchant=null;g.pendingMerchant320=null;
-  for(const h of partyHeroes()){const st=searchHeroState(h);st.actions=h===hero?3:0;st.hp=heroMaxHp(h);st.difficultPrepared=false;st.travelersCharmUsed=false;if(h==='Aldric')g.hero={x:0,y:0};else{st.x=0;st.y=0}g.equipped[h].Accessory=charm&&h===hero?['EQ098']:[];g.inventory[h]=[]}
+  for(const h of partyHeroes()){const st=searchHeroState(h);st.actions=h===hero?actions:0;st.hp=heroMaxHp(h);st.difficultPrepared=false;st.travelersCharmUsed=false;if(h==='Aldric')g.hero={x:0,y:0};else{st.x=0;st.y=0}g.equipped[h].Accessory=charm&&h===hero?['EQ098']:[];g.inventory[h]=[]}
+  if(lostStock){
+   const origin=LOCS.find(tile=>tile.id==='L001');
+   if(!origin||lostStock.loot.some(id=>!g.lootDeck.includes(id))||lostStock.equipment.some(id=>!g.equipmentDecks.Common.includes(id)))throw new Error('Expected the authored Forest Path and available merchant cards.');
+   g.tiles['0,0']={...origin,visited:true,revealed:true,revealResolved:true,searchCount:0,enemies:[]};
+   g.lootDeck=lostStock.loot;
+   g.equipmentDecks={Common:lostStock.equipment};
+  }
   if(merchant){g.encDeck=[structuredClone(ENCS.find(c=>c.id===encounterCard))];g.encDiscard=[]}if(searchCard)g.searchDeck=[structuredClone(SEARCH.find(c=>c.id===searchCard))];
   const save=serializableGameState();save.adventureStarted32723=true;save.game.adventureStarted32723=true;
-  save.game.roomAuthority3300={version:'3.36.21',round:10,phase:'Hero Phase',turnHero:hero,started:{[hero]:true,Rowan:false},actions:{[hero]:3,Rowan:0},startSeqByHero:{[hero]:1,Rowan:0},passed:{[hero]:false,Rowan:false},activationSeq:1,seq:4};
+  save.game.roomAuthority3300={version:'3.36.21',round:10,phase:'Hero Phase',turnHero:hero,started:{[hero]:true,Rowan:false},actions:{[hero]:actions,Rowan:0},startSeqByHero:{[hero]:1,Rowan:0},passed:{[hero]:false,Rowan:false},activationSeq:1,seq:4};
   save.explorationAuthority3305={version:'3.30.7',seq:6,pendingByHero:{}};return save;
- },{hero,merchant,settlement,charm,aftermath,encounterCard,searchCard});
+ },{hero,merchant,settlement,charm,aftermath,encounterCard,searchCard,actions,lostStock});
  fs.writeFileSync(path.join(server.dir,room+'.json'),JSON.stringify({room,state:snapshot}));return snapshot;
 }
 async function join(page,room,hero){await page.evaluate(({room,hero})=>{lobbySetMultiplayerControls('remote',room,hero);mpConnect()},{room,hero});await page.waitForFunction(()=>mpJoinReady&&mpSocket?.readyState===WebSocket.OPEN&&document.body.dataset.ascAdventureActive==='1',null,{timeout:15000})}
@@ -91,15 +98,60 @@ test('Terrain 33627: a multiplayer Charm use survives canonical state and reconn
 });
 
 async function nativeMerchant33627(browser,options={}){const server=await isolated(),contexts=[await browser.newContext(),await browser.newContext()],pages=await Promise.all(contexts.map(c=>c.newPage())),room=`EXTRAMERCHANT33627${Date.now()}${Math.floor(Math.random()*1000)}`;try{for(const p of pages)await open(p,server);await fixture(pages[0],server,room,options);await join(pages[0],room,'Aldric');await join(pages[1],room,'Rowan');await pages[0].waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Aldric');return {pages,server,close:async()=>{await Promise.allSettled(contexts.map(c=>c.close()));await server.close()}}}catch(e){await Promise.allSettled(contexts.map(c=>c.close()));await server.close();throw e}}
-test('Merchant 33627: SD080 Common Item choice charges Gold and grants a real Consumable on both clients',async({browser},info)=>{
- const r=await nativeMerchant33627(browser,{merchant:false,searchCard:'SD080'}),actor=r.pages[0];
+function lostMerchantState(game=g){
+ return {gold:game.gold,inventory:game.inventory.Aldric,loot:game.lootDeck,equipment:game.equipmentDecks.Common,
+  offer:game.activeMerchant,actions:game.actions,searches:game.tiles['0,0'].searchCount};
+}
+for(const row of [
+ {mode:'room',id:'LT096',kind:'loot',price:8,actions:1},
+ {mode:'room',id:'LT001',kind:'loot',price:10,actions:3},
+ {mode:'solo',id:'EQ097',kind:'equipment',price:55,actions:3},
+ {mode:'room',decline:true,actions:1},
+ {mode:'solo',empty:true,actions:2},
+])test(`SD080 Lost Merchant ${row.mode} ${row.id|| (row.decline?'decline':'stock exhaustion')}`,async({browser},info)=>{
+ test.setTimeout(65000);
+ const server=await isolated(),contexts=[],pages=[],room=`LOSTMERCHANT${Date.now()}`;
+ const lostStock=row.empty?{loot:[],equipment:[]}:{loot:row.id==='LT001'?['LT001']:['LT096'],equipment:['EQ097']};
  try{
-  await actor.locator('#search').click();await actor.waitForFunction(()=>pSearch?.card?.id==='SD080');await actor.locator('#resolveSearch').click();await actor.waitForFunction(()=>!pSearch&&g.activeMerchant?.sourceCard==='SD080');
-  await actor.evaluate(()=>openInventoryScreen('merchant'));await actor.locator('#merchantSearch3351').fill('LT001');await actor.locator('#merchantList .invCard').filter({hasText:'LT001'}).getByRole('button',{name:'Buy 10',exact:true}).click();
-  await expect.poll(()=>actor.evaluate(()=>({gold:g.gold,count:heroInventory('Aldric').filter(row=>row.id==='LT001').reduce((n,row)=>n+row.qty,0)}))).toEqual({gold:90,count:1});
-  const saved=await canonical(actor);expect(saved.gold).toBe(90);expect(qty(saved,'Aldric','LT001')).toBe(1);expect(saved.activeMerchant.closed).toBe(true);expect(saved.tiles['0,0'].searchCount).toBe(1);expect(saved.actions).toBe(2);for(const p of r.pages)await expect.poll(()=>p.evaluate(()=>({gold:g.gold,inventory:g.inventory.Aldric,closed:g.activeMerchant.closed}))).toEqual({gold:saved.gold,inventory:saved.inventory.Aldric,closed:true});
-  await info.attach('lost-merchant-item',{body:JSON.stringify({gold:saved.gold,inventory:saved.inventory,merchant:saved.activeMerchant,actions:saved.actions,search:saved.tiles['0,0'].searchCount}),contentType:'application/json'});
- }finally{await r.close()}
+  for(const hero of (row.mode==='room'?['Aldric','Rowan']:['Aldric'])){
+   const context=await browser.newContext();contexts.push(context);
+   const page=await context.newPage();pages.push(page);await open(page,server);
+  }
+  const [actor,peer]=pages;
+  await fixture(actor,server,room,{merchant:false,searchCard:'SD080',actions:row.actions,lostStock});
+  if(peer){await join(actor,room,'Aldric');await join(peer,room,'Rowan')}
+  await actor.locator('#search').click();await actor.waitForFunction(()=>pSearch?.card?.id==='SD080');
+  await actor.locator('#resolveSearch').click();await actor.waitForFunction(()=>!pSearch&&g.activeMerchant?.sourceCard==='SD080');
+  const overlay=actor.locator('#inventoryOverlay');
+  if(row.empty){
+   await expect(overlay).toBeHidden();
+  }else{
+   await expect(overlay).toBeVisible();
+   if(peer)await expect(peer.locator('#inventoryOverlay')).toBeHidden();
+   if(row.decline){
+    await overlay.getByRole('button',{name:'Close',exact:true}).click();
+   }else{
+    await actor.locator('#merchantSearch3351').fill(row.id==='LT001'?'LT096':'LT001');
+    await expect(actor.locator('#merchantList .invCard')).toHaveCount(0);
+    await actor.locator('#merchantSearch3351').fill(row.id);
+    await actor.locator('#merchantList .invCard').filter({hasText:row.id}).getByRole('button',{name:`Buy ${row.price}`,exact:true}).click();
+   }
+  }
+  const expected={gold:100-(row.price||0),inventory:row.id?[{key:`${row.kind}:${row.id}`,id:row.id,kind:row.kind,qty:1}]:[],
+   loot:lostStock.loot.filter(id=>id!==row.id),equipment:lostStock.equipment.filter(id=>id!==row.id),
+   actions:row.actions-1,searches:1,offer:expect.objectContaining({sourceCard:'SD080',closed:true})};
+  for(const page of pages)await expect.poll(()=>page.evaluate(lostMerchantState)).toMatchObject(expected);
+  if(peer){
+   expect(await actor.evaluate(lostMerchantState,await canonical(actor))).toMatchObject(expected);
+   const saved=JSON.parse(fs.readFileSync(path.join(server.dir,room+'.json'),'utf8')).state.game;
+   expect(await actor.evaluate(lostMerchantState,saved)).toMatchObject(expected);
+   await actor.reload({waitUntil:'domcontentloaded'});
+   await actor.waitForFunction(()=>window.ascMerchantTerrain33627&&window.ascRoomTurn33618);
+   await join(actor,room,'Aldric');
+   await expect.poll(()=>actor.evaluate(lostMerchantState)).toMatchObject(expected);
+  }
+  await info.attach('lost-merchant-stock',{body:JSON.stringify({row,result:await actor.evaluate(lostMerchantState)}),contentType:'application/json'});
+ }finally{await Promise.allSettled(contexts.map(c=>c.close()));await server.close()}
 });
 test('Merchant 33627: EN029 free Item grants one Consumable while Equipment keeps its listed price',async({browser},info)=>{
  const r=await nativeMerchant33627(browser,{encounterCard:'EN029'}),actor=r.pages[0];

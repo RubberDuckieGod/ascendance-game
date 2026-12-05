@@ -257,6 +257,57 @@ for(const scenario of [{card:'SD044',name:'Lucky Break',actions:1,hp:14},{card:'
   }finally{for(const socket of sockets)socket.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
  });
 
+test('actual room: SD080 holds the final Search for one stocked purchase and rolls back a failed write',{timeout:20000},async()=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-lost-merchant-room-')),p=await port(),sockets=[];
+ const room='SD080-LOST-MERCHANT',file=path.join(dir,room+'.json'),g=game(false);
+ g.activeHero='Aldric';g.gold=100;g.actions=1;
+ g.tiles['1,0']={id:'L001',name:'Forest Path',terrain:'Forest',enemies:[],revealed:true,visited:true,revealResolved:true,searchCount:0,searchLimit:1};
+ g.searchDeck=[{id:'SD080',name:'Lost Merchant',elig:['Forest']}];
+ g.lootDeck=['LT096'];g.equipmentDecks={Common:['EQ097']};
+ g.roomAuthority3300={round:1,phase:'Hero Phase',turnHero:'Aldric',started:{Aldric:true,Rowan:false},
+  actions:{Aldric:1,Rowan:0},passed:{Aldric:false,Rowan:false},startSeqByHero:{Aldric:1,Rowan:0},activationSeq:1,seq:4};
+ let child;
+ try{
+  fs.writeFileSync(file,JSON.stringify({state:{game:g,adventureStarted32723:true}}));
+  child=await start(dir,p);
+  for(const hero of ['Aldric','Rowan'])sockets.push(await client(p,room,hero));
+  for(const socket of sockets)await socket.wait(socket.send('JOIN',{}),packet=>packet.type==='ROOM_STATE');
+  const [actor,peer]=sockets;
+  const credential=(await actor.wait(0,packet=>packet.type==='REJOIN_CREDENTIAL')).data.token;
+  const draw=await actor.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:'1,0',eligibleCardIds:['SD080']});
+  assert.equal(draw.type,'EXPLORATION_COMMAND_ACK',draw.data.reason);
+  assert.equal(draw.data.turn.actions.Aldric,0);
+  const resolved=await actor.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE');
+  assert.equal(resolved.type,'EXPLORATION_COMMAND_ACK',resolved.data.reason);
+  assert.equal(resolved.data.result.lostMerchant1061.opened,true);
+  const before=(await peer.canonical()).data.game;
+  assert.equal(before.roomAuthority3300.turnHero,'Aldric');
+  const buy={id:'buy-stocked-copper',itemId:'LT096',kind:'loot',baseResourceSeq:before.resourceAuthority3310.seq,quotedPrice:8};
+  assert.equal((await peer.rpc('MECHANICS_COMMAND','MERCHANT_BUY',buy)).type,'MECHANICS_COMMAND_REJECTED');
+  const absent=await actor.rpc('MECHANICS_COMMAND','MERCHANT_BUY',{...buy,id:'absent-potion',itemId:'LT001',quotedPrice:10});
+  assert.equal(absent.type,'MECHANICS_COMMAND_REJECTED');
+  fs.mkdirSync(file+'.tmp');
+  const failed=await actor.rpc('MECHANICS_COMMAND','MERCHANT_BUY',buy);
+  assert.match(failed.data.reason,/Lost Merchant transaction could not be saved/);
+  assert.deepEqual((await peer.canonical()).data.game,before);
+  fs.rmdirSync(file+'.tmp');
+  const accepted=await actor.rpc('MECHANICS_COMMAND','MERCHANT_BUY',buy);
+  assert.equal(accepted.type,'MECHANICS_COMMAND_ACK',accepted.data.reason);
+  assert.equal(accepted.data.result.price,8);
+  assert.equal((await actor.rpc('MECHANICS_COMMAND','MERCHANT_BUY',buy)).data.duplicate,true);
+  for(const socket of sockets)socket.close();
+  await stop(child);child=await start(dir,p);
+  const resumed=await client(p,room,'Aldric');sockets.push(resumed);
+  const joined=await resumed.wait(resumed.send('JOIN',{rejoinToken3321:credential}),packet=>packet.type==='ROOM_STATE');
+  for(const settled of [joined.data.game,JSON.parse(fs.readFileSync(file,'utf8')).state.game]){
+   assert.equal(settled.gold,92);assert.equal(settled.actions,0);assert.equal(settled.activeMerchant.closed,true);
+   assert.deepEqual(settled.lootDeck,[]);assert.deepEqual(settled.equipmentDecks.Common,['EQ097']);
+   assert.deepEqual(settled.inventory.Aldric,[{key:'loot:LT096',kind:'loot',id:'LT096',qty:1}]);
+   assert.equal(settled.tiles['1,0'].searchCount,1);
+  }
+ }finally{for(const socket of sockets)socket.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
+});
+
 test('actual room: each stocked gem and LT113 Royal Seal come from one paid source-matched Hidden Cache', { timeout: 28000 }, async () => {
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-gem-source-room-')),p=await port(),sockets=[];
  const gems=['LT101','LT102','LT103','LT104'];

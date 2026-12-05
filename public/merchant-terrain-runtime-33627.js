@@ -50,17 +50,41 @@ function install(){
  }
  window.merchantBuyEquipment=(h,id)=>purchase(h,id,'equipment');
  window.merchantBuyLoot33627=(h,id)=>purchase(h,id,'loot');
+ function showLostMerchant(result,h){
+  if(!result.opened){log('Lost Merchant: no eligible purchase is available.');return}
+  log('Lost Merchant: one stocked Common purchase costs 10 Gold less.');
+  setTimeout(()=>{if(!pSearch&&!pEnc&&R.hasLostMerchantChoice(g,h))window.openInventoryScreen?.('merchant')},0);
+ }
+ const closeInventory=window.closeInventory;
+ window.closeInventory=function(){
+  const h=controlledHero(),decline=!purchasePending&&document.querySelector('#inventoryOverlay:not(.hidden)')&&R.offer(g,h)?.sourceCard==='SD080';
+  const result=closeInventory.apply(this,arguments);
+  if(decline){
+   if(remote())window.ascMechanics33621.command('DECLINE_LOST_MERCHANT',{},h).then(reply=>{if(reply?.error)fail(reply.error)}).catch(error=>fail(error.message));
+   else if(!boundRoom()){R.declineLostMerchant(g,h);redraw()}
+  }
+  return result;
+ };
  const merchantRender=window.renderMerchant;
  window.renderMerchant=function(){
   const out=merchantRender.apply(this,arguments),h=inventoryHero(),a=R.offer(g,h),list=document.querySelector('#merchantList'),filter=window.merchantFilter3351||{};
-  if(!R.access(g,h)||!list||!['All','Consumable'].includes(filter.type||'All'))return out;
+  const access=R.access(g,h);
+  if(!access||!list)return out;
   const query=String(filter.q||'').trim().toLowerCase();
-  const rows=LOOT_CARDS.filter(d=>d.consumable&&(R.access(g,h)?.rarities||[]).includes(d.rarity)&&!d.quest&&(!query||[d.id,d.name,d.effect].join(' ').toLowerCase().includes(query))&&(!filter.rarity||filter.rarity==='All'||d.rarity===filter.rarity)&&(!filter.family||filter.family==='All')).map(d=>({d,q:R.quote(g,h,d.id,'loot')})).filter(({q})=>!q.error&&(!filter.affordable||Number(g.gold||0)>=q.price));
+  const available=LOOT_CARDS.filter(d=>(a?.sourceCard==='SD080'||d.consumable)&&access.rarities.includes(d.rarity))
+   .map(d=>({d,q:R.quote(g,h,d.id,'loot')})).filter(({q})=>!q.error);
+  const type=document.getElementById('merchantType3351');
+  for(const category of new Set(available.map(({d})=>d.category))){
+   if(type&&!Array.from(type.options).some(o=>o.value===category)){const opt=document.createElement('option');opt.value=category;opt.textContent=category;type.append(opt)}
+  }
+  if(type&&Array.from(type.options).some(o=>o.value===filter.type))type.value=filter.type;
+  const rows=available.filter(({d,q})=>(!filter.type||filter.type==='All'||filter.type===d.category)&&
+   (!query||[d.id,d.name,d.effect].join(' ').toLowerCase().includes(query))&&
+   (!filter.rarity||filter.rarity==='All'||d.rarity===filter.rarity)&&(!filter.family||filter.family==='All')&&
+   (!filter.affordable||Number(g.gold||0)>=q.price));
   if(!rows.length)return out;
-  const type=document.getElementById('merchantType3351');if(type&&!Array.from(type.options||[]).some(o=>o.value==='Consumable')){const opt=document.createElement('option');opt.value='Consumable';opt.textContent='Consumable';type.append(opt)}
-  if(type&&filter.type==='Consumable')type.value='Consumable';
   list.querySelector('.merchantEmpty3351')?.remove();
-  for(const {d,q}of rows){const card=document.createElement('div');card.className='invCard';const name=document.createElement('b');name.textContent=d.name;const detail=document.createElement('div');detail.className='muted';detail.textContent=`${d.id} · Consumable · ${d.rarity} · Buy ${q.price} Gold`;const text=document.createElement('div');text.className='merchantAbility3351';text.textContent=d.effect;const button=document.createElement('button');button.textContent=q.price?`Buy ${q.price}`:'Buy FREE';button.disabled=Number(g.gold||0)<q.price;button.onclick=()=>window.merchantBuyLoot33627(h,d.id);card.append(name,detail,text,button);list.appendChild(card)}
+  for(const {d,q}of rows){const card=document.createElement('div');card.className='invCard';const name=document.createElement('b');name.textContent=d.name;const detail=document.createElement('div');detail.className='muted';detail.textContent=`${d.id} · ${d.category} · ${d.rarity} · Buy ${q.price} Gold`;const text=document.createElement('div');text.className='merchantAbility3351';text.textContent=d.effect;const button=document.createElement('button');button.textContent=q.price?`Buy ${q.price}`:'Buy FREE';button.disabled=Number(g.gold||0)<q.price;button.onclick=()=>window.merchantBuyLoot33627(h,d.id);card.append(name,detail,text,button);list.appendChild(card)}
   const count=document.querySelector('#merchantResultCount3351');if(count)count.textContent=`Showing ${list.querySelectorAll('.invCard').length} available items`;
   return out;
  };
@@ -78,12 +102,12 @@ function install(){
   return result;
  };
  const search=window.searchResolveWorkbook;
- if(typeof search==='function')window.searchResolveWorkbook=function(state,card,tile){const result=search.apply(this,arguments);if(card?.id==='SD080'){if(!remote())R.searchOffer(g,{...state,card,tileKey:`${state.x},${state.y}`});setTimeout(()=>{if(!pSearch&&!pEnc)window.openInventoryScreen?.('merchant')},0)}return result};
+ if(typeof search==='function')window.searchResolveWorkbook=function(state,card,tile){const result=search.apply(this,arguments);if(card?.id==='SD080'&&!remote())showLostMerchant(R.searchOffer(g,{...state,card,tileKey:`${state.x},${state.y}`}),state.hero);return result};
  const complete=window.encounterCompletion320;
  if(typeof complete==='function')window.encounterCompletion320=function(){const opened=!remote()&&R.completeGuardedOffer(g),result=complete.apply(this,arguments);if(opened){log('Merchant Under Guard: all listed Enemies are Defeated. Merchant access and the printed discount are available here.');redraw()}return result};
  const statuses=window.heroStatuses;
  window.heroStatuses=function(h){const out=statuses.apply(this,arguments).filter(s=>!String(s).startsWith("Traveler's Charm (Sure Footing used"));if(Number(R.body(g,h)?.travelersCharmRound??-1)===Number(g?.round))out.push("Traveler's Charm (Sure Footing used this Round)");return out};
- window.ascMerchantTerrain33627={version:R.version,rules:R,pending:()=>purchasePending,spendDifficultMove};
+ window.ascMerchantTerrain33627={version:R.version,rules:R,pending:()=>purchasePending,spendDifficultMove,showLostMerchant};
 }
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',()=>queueMicrotask(install),{once:true});else install();
 })();
