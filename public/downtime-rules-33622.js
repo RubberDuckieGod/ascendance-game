@@ -72,7 +72,7 @@
  const locationQuestRules=()=>typeof module==='object'&&module.exports?require('./location-quest-rules-33627.js'):root.ascLocationQuestRules33627;
  const owlbearHunt=()=>typeof module==='object'&&module.exports?require('./q004-owlbear-hunt-1061.js'):root.ascQ004OwlbearHunt1061;
  const questRewards=()=>typeof module==='object'&&module.exports?require('./quest-rewards-rules-33622.js'):root.ascQuestRewardRules33622;
- const sourcedLoot=new Set(['LT031','LT037','LT038','LT039','LT040','LT041','LT042','LT043','LT044','LT045','LT046','LT047','LT049','LT051','LT052','LT054','LT055','LT056','LT058','LT059','LT060','LT062','LT064','LT065','LT067','LT068','LT069','LT070','LT072','LT073','LT082','LT084','LT086','LT087','LT089','LT093','LT094','LT098','LT100','LT101','LT102','LT103','LT104','LT105','LT106','LT135','LT155','LT160','LT191']);
+ const sourcedLoot=new Set(['LT031','LT037','LT038','LT039','LT040','LT041','LT042','LT043','LT044','LT045','LT046','LT047','LT048','LT049','LT051','LT052','LT053','LT054','LT055','LT056','LT057','LT058','LT059','LT060','LT061','LT062','LT063','LT064','LT065','LT067','LT068','LT069','LT070','LT072','LT073','LT082','LT084','LT086','LT087','LT089','LT093','LT094','LT098','LT100','LT101','LT102','LT103','LT104','LT105','LT106','LT135','LT155','LT160','LT191']);
  const stockExpansions={
   LT031:['ironOreStock1061',2,3],
   LT038:['refinedIronStock1061',2,4],

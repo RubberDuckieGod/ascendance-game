@@ -4516,6 +4516,8 @@ function chooseEnemyTarget(en,x,y){
  if(hs.length>1){let v=Math.max(...hs.map(q=>q.threat));hs=hs.filter(q=>q.threat===v)}
  return hs.sort((a,b)=>a.order-b.order)[0]
 }
+const volatileReinforcedClaims1061=new WeakMap(),overloadReinforcedClaims1061=new WeakMap();
+const overchargedReinforcedClaims1061=new WeakMap();
 function damageHero(q,d){if(q.id==='Aldric')g.hp=Math.max(0,g.hp-d);else if(q.id==='Seraphine'){g.seraphine.hp=Math.max(0,g.seraphine.hp-d);g.seraphine.attackedSinceTurn=true}else g.lyra.hp=Math.max(0,g.lyra.hp-d);handleHeroZero(q.id)}
 function spendSeraphineReaction(card){if(!card||g.seraphine.actions<card.cost)return false;g.seraphine.actions-=card.cost;discardSeraphineCard(card);log(`REACTION: Seraphine plays ${card.name}, spends ${card.cost} saved Action${card.cost===1?'':'s'}, then discards it.`);return true}
 function findSeraphineCard(n){return (g.seraphineHand||[]).find(c=>c.name===n)}
@@ -4961,7 +4963,15 @@ playExtraCard=function(c){let h=controlledHero(),st=runtimeHeroState(h);if(!st)r
 // 3.19.0 — Search Deck Mechanics Audit (SD001–SD100)
 function searchHeroState(h){if(h==='Aldric')return {get hp(){return g.hp},set hp(v){g.hp=v},maxHp:heroMaxHp('Aldric'),get actions(){return g.actions},set actions(v){g.actions=v},conditions:g.heroConditions||(g.heroConditions=[])};if(h==='Lyra')return g.lyra;if(h==='Seraphine')return g.seraphine;if(isRuntimeHero(h))return runtimeHeroState(h);return null}
 function searchHeal(h,n,label='Search'){let s=searchHeroState(h);if(!s)return 0;let b=s.hp,cap=s.maxHp??14;s.hp=b+(globalThis.ascStatusRules33627?ascStatusRules33627.withRecovery(ascStatusRules33627.body(g,h),()=>ascStatusRules33627.recoveryAmount(ascStatusRules33627.body(g,h),n,{capacity:cap-b,round:g.round})):Math.max(0,Math.min(n,cap-b)));log(`${label}: ${heroDisplayName(h)} recovers ${s.hp-b} Health.`);return s.hp-b}
-function searchDamage(h,n,label='Search'){let s=searchHeroState(h);if(!s)return;s.hp=Math.max(0,s.hp-n);log(`${label}: ${heroDisplayName(h)} suffers ${n} damage ignoring Armor.`)}
+let reinforcedSearchTargets1061=null;
+function searchDamage(h,n,label='Search'){
+ const unit=searchHeroState(h);if(!unit)return;
+ const reserved=n===1&&reinforcedSearchTargets1061?.has(h);
+ if(reserved)log('Studded Leather — Reinforced: prevented 1 damage.');
+ const damage=reserved?0:window.ascStatusRules33627?.damageArmor1061(g,h,n,{log})??n;
+ unit.hp=Math.max(0,unit.hp-damage);
+ log(`${label}: ${heroDisplayName(h)} suffers ${damage} damage ignoring Armor.`);
+}
 function searchActions(h,n){let s=searchHeroState(h);if(s){const amount=n>0&&globalThis.ascStatusRules33627?ascStatusRules33627.additionalActions(ascStatusRules33627.body(g,h),n):n;s.actions=Math.max(0,(s.actions||0)+amount)}}
 function searchConditions(h){let s=searchHeroState(h);if(!s)return[];s.conditions=s.conditions||[];return s.conditions}
 function searchAddCond(h,c){if(typeof addHeroCondition==='function')addHeroCondition(h,c);else{let a=searchConditions(h);if(!a.includes(c))a.push(c)}}
@@ -5887,7 +5897,14 @@ mpEnsureLocalHero3256=function(){
     damageOptions={...damageOptions,fallbackBeforeDefeat:globalThis.ascTooAngryToFall1061?.soloChoice(g,sourceId)};
    }
    const unit=status?.body(g,h),before=Number(st.hp),deferHeroFate=status?.deferredHeroFate?.(unit);
-   if(status)status.damage(unit,n,damageOptions);else st.hp=Math.max(0,st.hp-n);
+   const voluntaryLoss=h==='Malachar'&&label==='Volatile Magic',arcaneOverload=h==='Malachar'&&label==='Arcane Overload';
+   const overchargedCasting=h==='Malachar'&&label==='Overcharged Casting';
+   const armorReady=(voluntaryLoss||arcaneOverload||overchargedCasting)&&status?.armorDefenseReady1061(g,h,'EQ083');
+   if(status)status.damage(unit,n,{...damageOptions,game:g,hero:h,log});else st.hp=Math.max(0,st.hp-n);
+   const usedArmor=!!armorReady&&status.reinforcedUsed1061(g,h);
+   if(voluntaryLoss)volatileReinforcedClaims1061.set(g,{round:Number(g.round),used:usedArmor});
+   if(arcaneOverload&&usedArmor)overloadReinforcedClaims1061.set(g,Number(g.round));
+   if(overchargedCasting&&usedArmor)overchargedReinforcedClaims1061.set(g,Number(g.round));
    const finish=()=>{
     if(h==='Seraphine')g.seraphine.attackedSinceTurn=true;
     log(`${label}: ${heroDisplayName(h)} suffers ${before-st.hp} Damage.`);if(!deferHeroFate)handleHeroZero(h);
@@ -10192,13 +10209,15 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
  function commandId(){cmd++;return `${mpRoom||'ROOM'}-R${g?.round||0}-${mpRole||'H'}-HERO-${Date.now().toString(36)}-${cmd.toString(36)}`}
  const sendBefore=mpSend;
  function flush(reason='sync'){
-   if(window.ascApplyingRoom33621||window.ascEnemyImmediateWorker1074||window.ascEnemyMoveTransaction1074||window.ascMechanics33621?.commandPending?.()||flushLock||!remote()||!g||resolving())return false;if(g.pendingEnemyEvents1074?.length)window.ascCombat33621?.flush('before-hero-enemy-effects');const changes=diff(),enemyMoves1074=g.pendingEnemyMoves1074||[],enemyDamageEvents1074=g.pendingEnemyHeroEffects1074||[];if(!changes.length&&!enemyMoves1074.length&&!enemyDamageEvents1074.length)return false;flushLock=true;
+   if(window.ascApplyingRoom33621||window.ascEnemyImmediateWorker1074||window.ascEnemyMoveTransaction1074||window.ascMechanics33621?.commandPending?.()||flushLock||!remote()||!g||resolving())return false;if(g.pendingEnemyEvents1074?.length)window.ascCombat33621?.flush('before-hero-enemy-effects');const changes=diff(),enemyMoves1074=g.pendingEnemyMoves1074||[],enemyDamageEvents1074=g.pendingEnemyHeroEffects1074||[];const observedVolatile=mpRole==='Malachar'?volatileReinforcedClaims1061.get(g):null;
+   const reinforcedVolatile1061=observedVolatile?.round===Number(g.round)?observedVolatile:null;
+   if(!changes.length&&!enemyMoves1074.length&&!enemyDamageEvents1074.length&&!reinforcedVolatile1061)return false;flushLock=true;
    try{
      const moves=enemyMoves1074.filter(event=>event.hero===mpRole);
      if(moves.some(event=>event.towerCharge1061>0))window.ascRoomTurn33618?.commitSpent(mpRole,'tower-shield-move-payment');
      else if(window.ascMechanicsRules33621?.equipped(g,mpRole,'EQ025')&&moves.some(event=>event.ordinaryPaid1061))
        window.ascRoomTurn33618?.commitSpent(mpRole,'skullcrusher-move-payment');
-     const data={id:commandId(),hero:mpRole,round:Number(g.round||0),clientVersion:V,reason,changes,enemyMoves1074,enemyDamageEvents1074,sourceHash1074:globalThis.ascEnemyCatalog1074?.source.sha256};delete g.pendingEnemyMoves1074;delete g.pendingEnemyHeroEffects1074;sendBefore.call(this,'HERO_COMMAND',data);diag('HERO_COMMAND_SENT_3303',{id:data.id,round:data.round,reason,changes});baseline=scan();return true}finally{flushLock=false}
+     const data={id:commandId(),hero:mpRole,round:Number(g.round||0),clientVersion:V,reason,changes,enemyMoves1074,enemyDamageEvents1074,sourceHash1074:globalThis.ascEnemyCatalog1074?.source.sha256,...(reinforcedVolatile1061?{reinforcedVolatile1061:reinforcedVolatile1061.used}:{})};if(reinforcedVolatile1061)volatileReinforcedClaims1061.delete(g);delete g.pendingEnemyMoves1074;delete g.pendingEnemyHeroEffects1074;sendBefore.call(this,'HERO_COMMAND',data);diag('HERO_COMMAND_SENT_3303',{id:data.id,round:data.round,reason,changes});baseline=scan();return true}finally{flushLock=false}
  }
  mpSend=function(type,data={}){if(type==='STATE'&&remote())flush('before-state');return sendBefore.apply(this,arguments)};
  const scheduleBefore=mpScheduleState;mpScheduleState=function(){if(remote())flush('schedule-state');return scheduleBefore.apply(this,arguments)};
@@ -10742,7 +10761,13 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
    let queuedEncounter=null,deferredState=false;const startNow=window.startEncounter,scheduleNow=window.mpScheduleState;
    window.startEncounter=function(source,origin=null){queuedEncounter={source,origin:clone(origin||{})};return true};
    window.mpScheduleState=function(){deferredState=true};
-   let out;try{out=resolveSearchBefore.apply(this,arguments)}finally{window.startEncounter=startNow;window.mpScheduleState=scheduleNow}
+   let out;
+   const priorArmor=reinforcedSearchTargets1061;
+   reinforcedSearchTargets1061=new Set(ack.result?.reinforcedSearch1061||[]);
+   try{out=resolveSearchBefore.apply(this,arguments)}finally{
+    reinforcedSearchTargets1061=priorArmor;
+    window.startEncounter=startNow;window.mpScheduleState=scheduleNow;
+   }
    // Base rules apply the reward locally; then restore room-owned deck/count fields so the
    // local resolver cannot double-increment Search or duplicate cards.
    if(ack.exploration)apply(ack.exploration,'search-resolve-ack');
@@ -10933,7 +10958,17 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
    const scanned=scan(),now=window.ascQuestRewards33622?.resources(scanned)||scanned,txt=JSON.stringify(now);if(txt===baseline)return false;
    if(inFlight){queued=clone(now);return false}
    const wandSpell1061=window.ascWandSpellClaim1061?.(mpRole,now.cards?.[mpRole]);
-   const data={id:id(),hero:mpRole,round:Number(g.round||0),baseSeq:resourceSeq,clientVersion:V,reason,resources:now,...(wandSpell1061?{wandSpell1061}:{})};inFlight={id:data.id,sent:clone(now)};baseline=txt;raw('RESOURCE_COMMAND',data);diag('RESOURCE_COMMAND_SENT_3310',{id:data.id,baseSeq:resourceSeq,reason});return true;
+   const status=window.ascStatusRules33627,prior=JSON.parse(baseline).cards?.[mpRole],next=now.cards?.[mpRole];
+   const overload=mpRole==='Malachar'&&overloadReinforcedClaims1061.get(g)===Number(g.round)?status?.arcaneOverloadCard1061(prior,next):null;
+   const overcharged=mpRole==='Malachar'&&overchargedReinforcedClaims1061.get(g)===Number(g.round)?status?.shortDeckOverchargedCard1061(prior,next):null;
+   const reinforcedCard=status?.reinforcedUsed1061(g,mpRole)?status.reinforcedDamageCard1061(mpRole,prior,next):null;
+   const protection=overload?{reinforcedDamageCardUid1061:overload.uid,reinforcedArcaneOverload1061:true}:
+    overcharged?{reinforcedDamageCardUid1061:overcharged.uid,reinforcedOverchargedCasting1061:true}:
+     reinforcedCard?{reinforcedDamageCardUid1061:reinforcedCard.uid}:{};
+   if(overload)overloadReinforcedClaims1061.delete(g);
+   if(overcharged||reinforcedCard?.id==='H011-019')overchargedReinforcedClaims1061.delete(g);
+   const data={id:id(),hero:mpRole,round:Number(g.round||0),baseSeq:resourceSeq,clientVersion:V,reason,resources:now,
+    ...(wandSpell1061?{wandSpell1061}:{}),...protection};inFlight={id:data.id,sent:clone(now)};baseline=txt;raw('RESOURCE_COMMAND',data);diag('RESOURCE_COMMAND_SENT_3310',{id:data.id,baseSeq:resourceSeq,reason});return true;
  }
  mpSend=function(type,data={}){if(type==='STATE'&&remote()){flush('before-state');try{if(data&&typeof data==='object')data.patchOnly3312=true}catch(_){}}return sendBefore.apply(this,arguments)};
  const scheduleBefore=mpScheduleState;mpScheduleState=function(){if(remote())flush('schedule-state');return scheduleBefore.apply(this,arguments)};

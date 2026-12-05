@@ -22,7 +22,7 @@ function applyRoomMetadata(message){
  if(message.statusOnly33627===true){
   globalThis.ascBattlefieldSupport1071?.copyStand(source,gg);
   R.preserveSmoke?.(source,gg);
-  R.preserveScaleMail1061(source,gg);
+  R.preserveArmorDefense1061(source,gg);
   for(const h of gg.partyHeroes||[]){
    if(!(source.partyHeroes||[]).includes(h))continue;
    const target=R.body(gg,h),from=R.body(source,h);if(!target||!from)continue;
@@ -67,7 +67,7 @@ function heroStart(h,{extra=false}={}){
   b.actions=saved;
   return protectedFromDefeat;
  }:undefined;
- const out=R.heroStart(gg,h,{token,maxHp:heroMaxHp(h),baseActions:Number(b.actions||3),beforeStatusDefeat,onDefeat:()=>handleHeroZero(h)});
+ const out=R.heroStart(gg,h,{token,maxHp:heroMaxHp(h),baseActions:Number(b.actions||3),log,beforeStatusDefeat,onDefeat:()=>handleHeroZero(h)});
  out.actions=Math.max(0,out.actions-spent);b.actions=out.actions;logEvents(heroDisplayName(h),out);
  if(!out.alive||out.stunned){b.actions=0;(gg.passedHeroes32521??={})[h]=true;heroEnd(h)}
  return out;
@@ -77,7 +77,7 @@ function heroEnd(h){
  state.ended[h]=true;
  const token=state.tokens[h];
  const beforeStatusDefeat=h==='Garruk'?(status,loss)=>window.ascTooAngryToFall1061?.soloChoice(gg,status,token+':end:'+status)?.(loss):undefined;
- const out=R.heroEnd(gg,h,{token,beforeStatusDefeat,onDefeat:()=>handleHeroZero(h)});
+ const out=R.heroEnd(gg,h,{token,log,beforeStatusDefeat,onDefeat:()=>handleHeroZero(h)});
  window.ascWhetstone1061?.expire(gg,h);
  logEvents(heroDisplayName(h),out);if(!out.alive)b.actions=0;return out;
 }

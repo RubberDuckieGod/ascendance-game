@@ -80,6 +80,7 @@ function fixture(options={}){
   g.tiles[spec.key||'0,0'].enemies.push(enemy);
  }
  if(options.encounterCard){g.encDeck=[structuredClone(ENCS.find(card=>card.id===options.encounterCard))];g.encDiscard=[]}
+ if(options.searchCard)g.searchDeck=[structuredClone(SEARCH.find(card=>card.id===options.searchCard))];
  if(options.activeEncounterToken){
   g.activeEncounter320={id:'EN001',token:options.activeEncounterToken};
   (g.mechanics33621??={}).encounterSerial=0;
@@ -1553,5 +1554,265 @@ test('EQ087 saves Overlapping Plates for real damage when Blink cancels a ranged
    hits:enemyAudit1074.armorHits,log:g.adventureLog,
   }))).toMatchObject({hp:before,x:2,armor:3,hits:[{incoming:1,dealt:0}],
    log:expect.arrayContaining([expect.stringMatching(/Tidebound Gunner.*Attack against.*Vaelis.*ends before damage/)])});
+ }finally{await room.close()}
+});
+
+for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ083 Reinforced prevents only the first exact one-damage hit each Round`,async({browser})=>{
+ test.setTimeout(90000);
+ const room=await setup(browser,{
+  party:['Lyra','Aldric'],actor:'Aldric',turnActions:{Lyra:3,Aldric:3},
+  heroes:{Lyra:{key:'3,0',stealth:true},Aldric:{key:'0,0'}},equipped:{Aldric:{Armor:'EQ083'}},
+  enemies:[{id:'E001',patch:{attack:11,move:0}},{id:'E001',patch:{attack:0,move:0}},{id:'E001',patch:{attack:0,move:0}}],
+ },multi);
+ const [host,peer]=room.pages,owner=peer||host;
+ try{
+  await trackIncomingArmor(room,'Aldric');
+  const before=await owner.evaluate(()=>heroCurrentHp('Aldric'));
+  await finishRound(room);
+  const hits=await host.evaluate(()=>enemyAudit1074.armorHits);
+  expect(hits).toHaveLength(3);
+  expect(hits[0].incoming).toBeGreaterThan(1);
+  expect(hits[0].dealt).toBe(hits[0].incoming);
+  expect(hits.slice(1)).toEqual([{incoming:1,dealt:0},{incoming:1,dealt:1}]);
+  const after=before-hits[0].dealt-1;
+  expect(await owner.evaluate(()=>({hp:g.hp,receipt:g.armorDefense1061?.rounds.EQ083}))).toEqual({hp:after,receipt:3});
+  if(multi){
+   const saved=await canonical(host);
+   expect(saved.hp).toBe(after);
+   expect(saved.armorDefense1061.rounds).toEqual({EQ083:3});
+   await reload(room,1);
+   expect(await owner.evaluate(()=>({hp:g.hp,receipt:g.armorDefense1061?.rounds.EQ083}))).toEqual({hp:after,receipt:3});
+  }
+  await trackIncomingArmor(room,'Aldric');
+  await finishRound(room);
+  expect((await host.evaluate(()=>enemyAudit1074.armorHits)).slice(1)).toEqual([{incoming:1,dealt:0},{incoming:1,dealt:1}]);
+  expect(await owner.evaluate(()=>g.armorDefense1061?.rounds.EQ083)).toBe(4);
+ }finally{await room.close()}
+});
+
+test('EQ083 keeps one native Bleeding prevention through a room rejoin and takes same-round Burning damage',async({browser})=>{
+ test.setTimeout(90000);
+ const room=await setup(browser,{
+  party:['Lyra','Garruk'],actor:'Lyra',turnActions:{Lyra:3},
+  heroes:{Garruk:{hp:5,conditions:['Bleeding','Burning']}},equipped:{Garruk:{Armor:'EQ083'}},
+ },true);
+ const [host,owner]=room.pages;
+ try{
+  await host.evaluate(()=>ascRoomTurn33618.end());
+  await owner.waitForFunction(()=>!ascRoomTurn33618.state()?.turnHero);
+  await claim(room,'Garruk');
+  await owner.waitForFunction(()=>enemyAudit1074.packets.some(message=>message.type==='TURN_COMMAND_ACK'&&message.data.op==='CLAIM_TURN'));
+  const afterClaim=await canonical(host);
+  expect(afterClaim.heroRuntimeStates.Garruk).toMatchObject({hp:5,armorDefense1061:{rounds:{EQ083:3}}});
+  await reload(room,1);
+  await expect.poll(()=>owner.evaluate(()=>({hp:heroCurrentHp('Garruk'),used:ascStatusRules33627.body(g,'Garruk').armorDefense1061?.rounds.EQ083}))).toEqual({hp:5,used:3});
+  await owner.evaluate(()=>ascRoomTurn33618.end());
+  await owner.waitForFunction(()=>enemyAudit1074.packets.some(message=>message.type==='TURN_COMMAND_ACK'&&message.data.op==='PASS'));
+  const afterPass=await canonical(host);
+  expect(afterPass.heroRuntimeStates.Garruk).toMatchObject({hp:4,armorDefense1061:{rounds:{EQ083:3}}});
+ }finally{await room.close()}
+});
+
+for(const [wearer,card,name,deck,attacks] of [
+ ['Malachar','H011-012','Mana Burn',['H011-001','H011-002','H011-003'],false],
+ ['Garruk','H012-002','Reckless Swing',['H012-001','H012-004','H012-003'],true],
+ ['Garruk','H012-012','Feed the Rage',['H012-001','H012-004','H012-003'],false],
+ ['Garruk','H012-019','Berserker Frenzy',['H012-001','H012-004','H012-003'],true],
+ ['Veyra','H013-012','Dark Bargain',['H013-001','H013-002','H013-003'],false],
+])test(`EQ083 room pays ${name}, saves the exact Reinforced use, and takes same-round Burning after rejoin`,async({browser})=>{
+ test.setTimeout(90000);
+ const room=await setup(browser,{
+  party:['Lyra',wearer],actor:wearer,turnActions:{Lyra:3,[wearer]:3},
+  heroes:{[wearer]:{hp:5,conditions:['Burning']}},equipped:{[wearer]:{Armor:'EQ083'}},
+  cards:{[wearer]:[card]},deckCards:{[wearer]:deck},enemies:attacks?[{id:'E001',patch:{hp:20,attack:0,move:0}}]:[],
+ },true);
+ const [host,owner]=room.pages;
+ try{
+  const button=owner.locator('#runtimeHeroHand button').filter({hasText:name});
+  const uid=await owner.evaluate(({wearer,card})=>runtimeHeroState(wearer).hand.find(row=>row.id===card).uid,{wearer,card});
+  await expect(button).toBeEnabled();await button.click();
+  const disk=()=>JSON.parse(fs.readFileSync(path.join(server.dir,room.code+'.json'),'utf8')).state.game.heroRuntimeStates[wearer];
+  await expect.poll(()=>disk().discard.filter(row=>row.uid===uid).length).toBe(1);
+  const game=await canonical(host);
+  expect(game.heroRuntimeStates[wearer]).toMatchObject({hp:5,armorDefense1061:{rounds:{EQ083:3}}});
+  await reload(room,1);
+  expect(await owner.evaluate(wearer=>ascStatusRules33627.body(g,wearer).armorDefense1061?.rounds.EQ083,wearer)).toBe(3);
+  await owner.evaluate(()=>ascRoomTurn33618.end());
+  await owner.waitForFunction(()=>enemyAudit1074.packets.some(message=>message.type==='TURN_COMMAND_ACK'&&message.data.op==='PASS'));
+  const burned=await canonical(host);
+  expect(burned.heroRuntimeStates[wearer]).toMatchObject({hp:4,armorDefense1061:{rounds:{EQ083:3}}});
+ }finally{await room.close()}
+});
+
+for(const choose of [false,true])test(`EQ083 Overcharged Casting ${choose?'saves the selected third draw with Reinforced':'keeps Reinforced when the third draw is declined'}`,async({browser})=>{
+ test.setTimeout(90000);
+ const room=await setup(browser,{
+  party:['Lyra','Malachar'],actor:'Malachar',turnActions:{Lyra:3,Malachar:3},
+  heroes:{Malachar:{hp:5}},equipped:{Malachar:{Armor:'EQ083'}},cards:{Malachar:['H011-019']},
+  deckCards:{Malachar:['H011-001','H011-002','H011-003','H011-004']},
+ },true);
+ const [host,owner]=room.pages;
+ try{
+  owner.removeAllListeners('dialog');
+  owner.on('dialog',dialog=>dialog.type()==='prompt'?dialog.accept('1'):
+   dialog.message().includes('Overcharged Casting')&&choose?dialog.accept():dialog.dismiss());
+  const before=await canonical(host),prior=before.heroRuntimeStates.Malachar;
+  const uid=prior.hand.find(card=>card.id==='H011-019').uid;
+  const button=owner.locator('#runtimeHeroHand button').filter({hasText:'Overcharged Casting'});
+  await expect(button).toBeEnabled();await button.click();
+  const disk=()=>JSON.parse(fs.readFileSync(path.join(server.dir,room.code+'.json'),'utf8')).state.game.heroRuntimeStates.Malachar;
+  await expect.poll(()=>disk().discard.filter(row=>row.uid===uid).length).toBe(1);
+  const result=(await canonical(host)).heroRuntimeStates.Malachar;
+  expect(result.hp).toBe(5);
+  expect(result.deck.map(row=>row.uid)).toEqual(prior.deck.slice(choose?3:2).map(row=>row.uid));
+  expect(result.armorDefense1061?.rounds.EQ083).toBe(choose?3:undefined);
+ }finally{await room.close()}
+});
+
+for(const [absorbed,heatSink] of [[false,false],[true,false],[false,true]])test(`EQ083 Volatile Magic settles after the next paid ranged Spell Attack${absorbed?' even at zero damage':heatSink?' and keeps Reinforced when Heat Sink prevents the loss':''}`,async({browser})=>{
+ test.setTimeout(90000);
+ const room=await setup(browser,{
+  party:['Lyra','Malachar'],actor:'Malachar',turnActions:{Lyra:3,Malachar:3},
+  heroes:{Malachar:{hp:5,key:'0,0',conditions:heatSink?['Burning']:[]},Lyra:{key:'3,0'}},
+  equipped:{Malachar:{Armor:'EQ083',Accessory:heatSink?['EQ140']:[]}},
+  cards:{Malachar:['H011-015','H011-001']},deckCards:{Malachar:['H011-002','H011-003','H011-004']},
+  enemies:[{id:'E001',key:'1,0',patch:{hp:30,move:0,armor:absorbed?99:0}}],
+ },true);
+ const [host,owner]=room.pages;
+ try{
+  const disk=()=>JSON.parse(fs.readFileSync(path.join(server.dir,room.code+'.json'),'utf8')).state.game;
+  const play=async(name,id)=>{
+   const button=owner.locator('#runtimeHeroHand button').filter({hasText:name});
+   await expect(button).toBeEnabled();await button.click();
+   await expect.poll(()=>disk().heroRuntimeStates.Malachar.discard.some(card=>card.id===id)).toBe(true);
+  };
+  await play('Volatile Magic','H011-015');
+  expect(disk().heroRuntimeStates.Malachar.armorDefense1061).toBeUndefined();
+  expect(disk().reinforcedVolatile1061?.activation).toContain(':Malachar:');
+  if(absorbed)await reload(room,1);
+  expect(await owner.evaluate(()=>heroCurrentHp('Malachar'))).toBe(5);
+  await play('Fire Bolt','H011-001');
+  const local=await owner.evaluate(()=>({
+   volatileAfter:runtimeHeroState('Malachar').volatileAfter,hp:heroCurrentHp('Malachar'),
+   armor:runtimeHeroState('Malachar').armorDefense1061??null,
+   combat:enemyAudit1074.commands.filter(({message})=>message.type==='COMBAT_COMMAND').map(({message})=>({
+    attack:message.data.weaponAttack33621,events:message.data.enemyEvents1074,reason:message.data.reason,
+   })),
+  }));
+  const after=await canonical(host);
+  const hit=local.combat.flatMap(command=>command.events||[]).find(event=>event.attack?.equipmentCard1061==='H011-001');
+  expect(hit?.afterDamage).toBeDefined();
+  if(absorbed)expect(hit.afterDamage).toBe(0);else expect(hit.afterDamage).toBeGreaterThan(0);
+  expect(after.tiles['1,0'].enemies[0].hp).toBe(30-hit.afterDamage);
+  expect(after.heroRuntimeStates.Malachar.hp).toBe(5);
+  expect(after.heroRuntimeStates.Malachar.armorDefense1061?.rounds.EQ083).toBe(heatSink?undefined:3);
+  expect(after.reinforcedVolatile1061).toBeUndefined();
+  if(heatSink){
+   await owner.evaluate(()=>ascRoomTurn33618.end());
+   await owner.waitForFunction(()=>enemyAudit1074.packets.some(message=>message.type==='TURN_COMMAND_ACK'&&message.data.op==='PASS'));
+   expect((await canonical(host)).heroRuntimeStates.Malachar).toMatchObject({hp:5,armorDefense1061:{rounds:{EQ083:3}}});
+  }
+ }finally{await room.close()}
+});
+
+for(const [choose,absorbed] of [[true,false],[true,true],[false,false]])test(`EQ083 Arcane Overload ${choose?'records the chosen self-damage':'keeps its prevention when declined'}${absorbed?' after full absorption':''}`,async({browser})=>{
+ test.setTimeout(90000);
+ const room=await setup(browser,{
+  party:['Lyra','Malachar'],actor:'Malachar',turnActions:{Lyra:3,Malachar:3},
+  heroes:{Malachar:{hp:5,key:'0,0'},Lyra:{key:'3,0'}},equipped:{Malachar:{Armor:'EQ083'}},
+  cards:{Malachar:['H011-002']},deckCards:{Malachar:['H011-001','H011-003','H011-004']},
+  enemies:[{id:'E001',key:'1,0',patch:{hp:30,move:0,armor:absorbed?99:0}}],
+ },true);
+ const [host,owner]=room.pages;
+ try{
+  owner.removeAllListeners('dialog');
+  const prompts=[];
+  owner.on('dialog',dialog=>{
+   if(/Arcane Overload/.test(dialog.message())){prompts.push(dialog.message());return choose?dialog.accept():dialog.dismiss();}
+   return dialog.type()==='prompt'?dialog.accept('1'):dialog.dismiss();
+  });
+  const disk=()=>JSON.parse(fs.readFileSync(path.join(server.dir,room.code+'.json'),'utf8')).state.game;
+  const button=owner.locator('#runtimeHeroHand button').filter({hasText:'Lightning Lance'});
+  await expect(button).toBeEnabled();await button.click();
+  await expect.poll(()=>disk().heroRuntimeStates.Malachar.discard.some(card=>card.id==='H011-002')).toBe(true);
+  const local=await owner.evaluate(()=>({
+   hp:heroCurrentHp('Malachar'),armor:runtimeHeroState('Malachar').armorDefense1061??null,
+   overload:runtimeHeroState('Malachar').overloadRound,log:g.adventureLog.filter(line=>/Arcane Overload|Reinforced/.test(line)),
+   combat:enemyAudit1074.commands.filter(({message})=>message.type==='COMBAT_COMMAND').map(({message})=>({
+    attack:message.data.weaponAttack33621,events:message.data.enemyEvents1074,reason:message.data.reason,
+   })),
+  }));
+  const game=await canonical(host);
+  expect(prompts).toHaveLength(1);
+  const hit=local.combat.flatMap(command=>command.events||[]).find(event=>event.attack?.equipmentCard1061==='H011-002');
+  expect(hit?.afterDamage).toBeDefined();
+  if(absorbed)expect(hit.afterDamage).toBe(0);else expect(hit.afterDamage).toBeGreaterThan(0);
+  expect(game.tiles['1,0'].enemies[0].hp).toBe(30-hit.afterDamage);
+  expect(game.heroRuntimeStates.Malachar.hp).toBe(5);
+  expect(game.heroRuntimeStates.Malachar.armorDefense1061?.rounds.EQ083).toBe(choose?3:undefined);
+ }finally{await room.close()}
+});
+
+for(const choose of [false,true])test(`EQ083 Overcharged Casting ${choose?'preserves the exact prevention across a reshuffled deck':'leaves Reinforced available when the reshuffle is declined'}`,async({browser})=>{
+ test.setTimeout(90000);
+ const room=await setup(browser,{
+  party:['Lyra','Malachar'],actor:'Malachar',turnActions:{Lyra:3,Malachar:3},
+  heroes:{Malachar:{hp:5}},equipped:{Malachar:{Armor:'EQ083'}},cards:{Malachar:['H011-019']},
+  deckCards:{Malachar:['H011-001','H011-002']},
+ },true);
+ const [host,owner]=room.pages;
+ try{
+  owner.removeAllListeners('dialog');
+  owner.on('dialog',dialog=>{
+   if(dialog.type()==='confirm'&&dialog.message().includes('Overcharged Casting'))return choose?dialog.accept():dialog.dismiss();
+   if(dialog.type()==='prompt')return dialog.accept(/discard/i.test(dialog.message())?'2':'1');
+   return dialog.dismiss();
+  });
+  const prior=(await canonical(host)).heroRuntimeStates.Malachar;
+  expect(prior.deck.map(card=>card.id)).toEqual(['H011-001','H011-002']);
+  const button=owner.locator('#runtimeHeroHand button').filter({hasText:'Overcharged Casting'});
+  const uid=prior.hand.find(card=>card.id==='H011-019').uid;
+  await expect(button).toBeEnabled();await button.click();
+  const disk=()=>JSON.parse(fs.readFileSync(path.join(server.dir,room.code+'.json'),'utf8')).state.game.heroRuntimeStates.Malachar;
+  await expect.poll(()=>disk().discard.filter(row=>row.uid===uid).length).toBe(1);
+  const result=(await canonical(host)).heroRuntimeStates.Malachar;
+  expect(result.hp).toBe(5);
+  expect(result.deck).toEqual([]);
+  const drawn=new Set(prior.deck.map(card=>card.uid));
+  expect(result.hand.filter(card=>drawn.has(card.uid))).toHaveLength(choose?2:1);
+  expect(result.armorDefense1061?.rounds.EQ083).toBe(choose?3:undefined);
+ }finally{await room.close()}
+});
+
+for(const scenario of [
+ {mode:'Solo',actor:'Garruk',card:'SD047',site:'L009',terrain:'Mountain'},
+ {mode:'Room',actor:'Garruk',card:'SD047',site:'L009',terrain:'Mountain'},
+ {mode:'Room bystander',actor:'Lyra',card:'SD051',site:'L026',terrain:'Cave'},
+])test(`${scenario.mode}: EQ083 preserves the exact Reinforced use during ${scenario.card} Search damage`,async({browser})=>{
+ test.setTimeout(90000);
+ const multi=scenario.mode!=='Solo';
+ const room=await setup(browser,{
+  party:['Lyra','Garruk'],actor:scenario.actor,turnActions:{Lyra:3,Garruk:3},
+  heroes:{Garruk:{hp:5,conditions:['Burning']}},equipped:{Garruk:{Armor:'EQ083'}},searchCard:scenario.card,
+  tiles:{'0,0':{id:scenario.site,terrain:scenario.terrain,name:'Authored Search site',type:scenario.terrain,
+   traits:[scenario.terrain],revealed:true,searchLimit:1,searchCount:0}},
+ },multi);
+ const [host]=room.pages,page=multi?room.pages[room.party.indexOf(scenario.actor)]:host;
+ try{
+  const before=await page.evaluate(()=>heroCurrentHp('Lyra'));
+  await page.locator('#search').click();
+  await page.waitForFunction(card=>pSearch?.card?.id===card,scenario.card);
+  await page.locator('#resolveSearch').click();
+  await page.waitForFunction(()=>!pSearch&&g.tiles['0,0'].searchCount===1);
+  const result=multi?await canonical(host):await page.evaluate(()=>g);
+  expect(result.heroRuntimeStates.Garruk).toMatchObject({hp:5,armorDefense1061:{rounds:{EQ083:3}}});
+  expect(result.lyra.hp).toBe(before-(scenario.card==='SD051'?1:0));
+  if(multi&&scenario.actor==='Garruk'){
+   await reload(room,1);
+   await page.evaluate(()=>ascRoomTurn33618.end());
+   await page.waitForFunction(()=>enemyAudit1074.packets.some(message=>message.type==='TURN_COMMAND_ACK'&&message.data.op==='PASS'));
+   const burned=await canonical(host);
+   expect(burned.heroRuntimeStates.Garruk).toMatchObject({hp:4,armorDefense1061:{rounds:{EQ083:3}}});
+  }
  }finally{await room.close()}
 });
