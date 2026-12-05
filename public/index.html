@@ -6569,7 +6569,6 @@ resolveExtraNonAttack=function(h,c){let st=runtimeHeroState(h),id=c.id,t=extraTi
 const _auditedExtraAttack32526=auditedExtraAttack;
 auditedExtraAttack=function(h,c){let id=c.id,st=runtimeHeroState(h),before=[];for(const [k,t] of Object.entries(g.tiles))for(const en of livingEnemies(t))before.push({en,t,hp:en.hp});let ok=_auditedExtraAttack32526(h,c);if(!ok)return ok;let damaged=before.filter(x=>x.en.hp<x.hp),killed=before.filter(x=>x.hp>0&&x.en.hp<=0);
  if(id==='H005-006'&&damaged.length){let first=damaged[0],p=tileXY(first.t),opts=[];Object.entries(g.tiles).forEach(([k,t])=>{let [x,y]=k.split(',').map(Number);if(graphDistance(p[0],p[1],x,y)<=locationRangedAttackRange(h,1,first.t,t))livingEnemies(t).forEach(en=>{if(en!==first.en)opts.push({en,t})})});let z=extraChooseFrom(opts,'Ricochet Arrow: choose second Enemy',true);if(z)extraBasicAttackAgainst(h,z,'Ricochet Arrow')}
- if(id==='H005-019'&&killed.length){st.freeAttackCard32526=true;log(`Master's Hunt: ${heroDisplayName(h)} may immediately play one Attack card without paying its Action Cost.`)}
  if(id==='H005-020')for(const x of damaged)if(x.en.hp>0){addCond(x.en,'Marked');x.en.markedUntilRound=g.round}
  if(id==='H007-001'&&damaged.length){let x=damaged[0],hp=heroPos(h),ep=tileXY(x.t);if(graphDistance(hp.x,hp.y,ep[0],ep[1])===1&&x.en.hp>0&&ascEnemyRuntime1074.forceEnemy(x.en,key(hp.x,hp.y),h))log(`Thorn Whip pulls ${x.en.name} into ${extraTileForHero(h).name}.`)}
  if(id==='H007-020'){st.avatarArmor32526=2;st.avatarUntilRound32526=g.round+1;removeHeroCondition(h,'Rooted');removeHeroCondition(h,'Slowed')}
@@ -10055,6 +10054,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
      const data={id:commandId3301(),hero:mpRole,round:Number(g.round||0),clientVersion:V,reason,changes,weaponAttack33621,enemyEvents1074,sourceHash1074:globalThis.ascEnemyCatalog1074?.source.sha256};delete g.pendingWeaponAttack33621;delete g.pendingEnemyEvents1074;
      if(weaponAttack33621?.perfectFormAttack1061)
        window.ascHeroCardParity33611?.reservePerfectFormCombat?.(data.id,weaponAttack33621.perfectFormAttack1061);
+     if(weaponAttack33621?.mastersHunt1061)window.ascHeroCardParity33611?.reserveMastersHuntCombat?.(data.id,weaponAttack33621.mastersHunt1061);
      sendBefore3301.call(this,'COMBAT_COMMAND',data);
      diag3301('COMBAT_COMMAND_SENT_3301',{id:data.id,reason,round:data.round,changes});
      // Advance the local baseline immediately so repeated render/schedule calls cannot
@@ -11139,6 +11139,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
 <script src="enemy-hero-attack-v1074.js?v=1074"></script>
 <script src="enemy-markers-v1074.js?v=1074"></script>
 <script src="enemy-world-v1074.js?v=1074"></script>
+<script src="masters-hunt-rules-1061.js"></script>
 <script src="enemy-runtime-v1074.js?v=1074"></script>
 <script src="world-tree-bow-runtime-1061.js"></script>
 <script src="battlefield-inspector-rules-1061.js"></script>

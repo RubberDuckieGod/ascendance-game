@@ -62,6 +62,7 @@ const masterwork1066=require('./public/masterwork-rules-1066.js');
 const hotfix1067=require('./public/hotfix-rules-v1067.js');
 const battlefield1071=require('./public/battlefield-support-v1071.js');
 const enemyWorld1074=require('./public/enemy-world-v1074.js');
+const mastersHunt1061=require('./public/masters-hunt-rules-1061.js');
 const quickStrike1061=require('./public/quick-strike-rules-1061.js');
 const wandShadows1061=require('./public/wand-shadows-1061.js');
 const whetstone1061=require('./public/whetstone-rules-1061.js');
@@ -932,7 +933,7 @@ function validateEnemyAttackActor1074(g,attack,actor,q,commandId){
  if(receipt.attackers[attacker]||attacker!==actor&&Object.keys(receipt.attackers).some(h=>h!==actor))return 'This card play has already used its one granted Attack for that Hero or allied Hero.';
  receipt.attackers[attacker]={commandId,enemyId:q.enemy.roomEnemyId3301,eventId:attack.eventId};return null;
 }
-function prepareRowanQuarryAttack1061(g,q,attack,actor,incoming){
+function prepareRowanQuarryAttack1061(g,q,attack,actor,incoming,mastersHuntPaid=false){
  const claim=attack.rowanQuarry1061,hero='Rowan';
  if(claim===undefined)return null;
  const fail={error:'Rowan’s Quarry bonus requires the actual paid Attack on his current visible Quarry.'};
@@ -942,7 +943,7 @@ function prepareRowanQuarryAttack1061(g,q,attack,actor,incoming){
  const expected=healingSummons33627.rowanAttackQuote(g,hero,q.enemy,claim);
  const payment=enemyStore1074(g).heroActionSpends?.[hero];
  if(!expected||claim.enemyId!==expected.enemyId||Math.max(expected.minimum,expected.withoutBonus)!==incoming||
-    payment?.activation!==enemyGrantActivation1074(g,hero)||!(payment.rowanQuarryPaid1061>0))return fail;
+    !mastersHuntPaid&&(payment?.activation!==enemyGrantActivation1074(g,hero)||!(payment.rowanQuarryPaid1061>0)))return fail;
  const from=enemyWorld1074.key(statusRules33627.position(g,hero)),origin=g.tiles[from];
  const ctx=enemyWorld1074.context(g,q.enemy),distance=enemyWorld1074.B.distance(ctx,from,q.tileKey);
  if(q.tile.revealed===false||q.tile.unrevealed||q.tile.faceDown)return fail;
@@ -955,11 +956,12 @@ function prepareRowanQuarryAttack1061(g,q,attack,actor,incoming){
  }else{
   const z=heroCardZones3310(g,hero);
   const card=[...z.hand,...z.discard].find(row=>row.uid===claim.cardUid&&row.id===attack.equipmentCard1061);
-  if(!card?.id?.startsWith('H005-')||card.category!=='Attack'||card.speed!=='Action'||expected.minimum!==0)return fail;
+  if(!card?.id?.startsWith('H005-')||card.category!=='Attack'&&!(mastersHuntPaid&&card.id==='H005-019')||card.speed!=='Action'||expected.minimum!==0)return fail;
   const range=String(card.range||''),ranged=/\bRanged\b/i.test([card.traits,card.keywords].join(';'));
   const printedRange=Number(range.match(/\d+/)?.[0]??Number(/connected/i.test(range)));
   if(distance>(ranged?lightingLoot1061.attackRange(g,hero,printedRange,origin,q.tile):printedRange))return fail;
   cost=Math.max(1,Number(card.cost||1)-Math.max(0,Number(statusRules33627.body(g,hero).nextCardDiscount||0)));
+  if(mastersHuntPaid)return expected;
   const used=payment.rowanCards1061??=[];
   if(used.includes(card.uid))return fail;
   used.push(card.uid);
@@ -1023,13 +1025,18 @@ function prepareEnemyCombat1074(g,cmd,hero){
  }
  for(const c of changes){const q=map.get(String(c?.enemyId||''));if(q&&c.toTileKey&&c.toTileKey!==q.tileKey&&!covered.has(String(c.enemyId)))return {error:'Enemy movement needs its current forced-movement receipt.'}}
  for(const c of changes){const id=String(c?.enemyId||''),q=map.get(id);if(!q||enemyWorld1074.enemyId(q.enemy)!=='E109')continue;for(const status of Array.isArray(c.addConditions)?c.addConditions:[]){const name=statusRules33627.name(status);if(!statusRules33627.isHarmful(name)||name==='Rooted'&&trapMoves.has(id)||statusEvents.some(e=>e.enemyId===c.enemyId&&statusRules33627.name(e.status)===name))continue;const ctx=enemyWorld1074.context(g,q.enemy,{statusHarmful:true});if(enemyWorld1074.A.statusApplication(ctx,ctx.enemy,name).needsRoll)return {error:'Zeal needs its current harmful-Condition application receipt.'}}}
- if(!events.length&&!whetstoneClaim)return {changed:false,changes};
+ const mastersHuntClaim=cmd.weaponAttack33621?.mastersHunt1061;
+ if(!events.length&&!whetstoneClaim&&!mastersHuntClaim)return {changed:false,changes};
  const sourceError=enemyProofSource1074(cmd);if(sourceError)return {error:sourceError};
  const lavaAttacks=[];
  const trial=clone3301(g),before=enemyMap3301(trial),beforeHp=new Map([...before].map(([id,q])=>[id,Number(q.enemy.hp||0)])),applied=[],store=enemyStore1074(trial),verifiedAttackers=new Set(),verifiedAttackDamage=[],divineResolve=[];
  const stormwovenReprisals=[],reprisalDefeats=new Map(),resolvedHits=new Set(),bowPaidCards=new Set();
  let livingArrowUsed1061=false;
- let rowanArrow1061=null;
+ let rowanArrow1061=null,mastersHuntPlan=null,mastersHuntResult=null;
+ if(mastersHuntClaim!==undefined||events.some(event=>event?.attack?.mastersHunt1061!==undefined)){
+  mastersHuntPlan=withEnemyRules1074(trial,()=>mastersHunt1061.begin(trial,hero,mastersHuntClaim,events));
+  if(mastersHuntPlan.error)return mastersHuntPlan;
+ }
  const log=message=>{const history=trial.adventureLog??=[];history.unshift(message);history.length=Math.min(history.length,250)};
  const afterHeroDamage=(game,enemy,wearer,hpBefore,hpAfter)=>{
   if(game.phase!=='Hero Phase'||game.campaign?.downtime||game.campaign?.campaignEnded||
@@ -1046,7 +1053,7 @@ function prepareEnemyCombat1074(g,cmd,hero){
   if(whetstone1061.bonus(trial,hero,{weaponId:whetstoneClaim.weaponId,consume:true})!==1)return {error:'The Whetstone effect no longer matches this Weapon or turn.'};
   whetstoneChanged1061=true;
  }
- for(const ev of events){
+ for(const [eventIndex,ev] of events.entries()){
   const id=String(ev?.enemyId||''),q=enemyMap3301(trial).get(id),incoming=ev?.incoming,afterDamage=ev?.afterDamage;
   if(!q||Number(q.enemy.hp)<=0)return {error:'The Enemy damage target is no longer available.'};
   if(!ev.beforeState||typeof ev.beforeState!=='object'||Array.isArray(ev.beforeState)||!isDeepStrictEqual(ev.beforeState,q.enemy.enemyState1074||{}))return {error:'Enemy ability state changed. Resolve against the current room state.'};
@@ -1085,6 +1092,10 @@ function prepareEnemyCombat1074(g,cmd,hero){
   }
   if(ev.kind&&ev.kind!=='damage')return {error:'Unknown Enemy event receipt type.'};
   if(!Number.isSafeInteger(incoming)||incoming<0||incoming>9999||!Number.isSafeInteger(afterDamage)||afterDamage<0||afterDamage>9999)return {error:'Invalid Enemy damage receipt amount.'};
+  if(mastersHuntPlan){
+   const verified=withEnemyRules1074(trial,()=>mastersHunt1061.hit(trial,mastersHuntPlan,eventIndex,q,attack,incoming));
+   if(verified.error)return verified;
+  }
   if(attack.ranged&&attack.melee)return {error:'An Attack cannot be both ranged and melee.'};const actorError=validateEnemyAttackActor1074(trial,attack,hero,q,cmd.id);if(actorError)return {error:actorError};
   if(attack.isAttack&&statusRules33627.isConcealed(q.enemy))return {error:'Hidden or Stealthed Enemies cannot be targeted.'};
   const paidWeapon=attack.equipmentBasic1061;
@@ -1184,7 +1195,7 @@ function prepareEnemyCombat1074(g,cmd,hero){
    (trial.adventureLog??=[]).unshift(goblinbaneOil1061.message);
    goblinbaneOilSpent1061=true;
   }
-  const rowan=prepareRowanQuarryAttack1061(trial,q,attack,hero,incoming);
+  const rowan=prepareRowanQuarryAttack1061(trial,q,attack,hero,incoming,!!(mastersHuntPlan&&attack.mastersHunt1061));
   if(rowan?.error)return rowan;
   if(rowan){
    const withQuiver=Number(quiver!==undefined);
@@ -1196,6 +1207,7 @@ function prepareEnemyCombat1074(g,cmd,hero){
   const hp=Number(q.enemy.hp),result=withEnemyRules1074(trial,()=>enemyWorld1074.damageEnemy(trial,q.enemy,damage,{attackerId:attack.attackerId||null,isAttack:!!attack.isAttack,weaponAttack:attack.weaponAttack===true,ranged:!!attack.ranged,melee:!!attack.melee,damageType:String(attack.damageType||''),equipmentRider1061:equipmentRider,eventId},{afterHeroDamage,equipmentAttackId}));
   if(attack.isAttack&&damage>0&&!attack.equipmentRider1061)resolvedHits.add(hitKey);
   if(result.damage!==afterDamage)return {error:'Enemy damage no longer matches its printed defenses. Refresh the combat result.'};
+  if(mastersHuntPlan)mastersHunt1061.witness(mastersHuntPlan,eventIndex,q,result);
   if(rowan){
    const settled=healingSummons33627.settleRowanAttack(trial,rowan,{eventId,defeated:result.defeated},
     {random:()=>crypto.randomInt(0,0x100000000)/0x100000000,log});
@@ -1259,6 +1271,11 @@ function prepareEnemyCombat1074(g,cmd,hero){
   const amount=withEnemyRules1074(trial,()=>healingSummons33627.divineResolve(trial,wearer,enemy,{encounter,actor:wearer,commandId:cmd.id,random:Math.random,log}));
   if(amount)divineResolve.push({hero:wearer,enemyId,amount});
  }
+ if(mastersHuntPlan){
+  mastersHuntResult=mastersHunt1061.settle(trial,mastersHuntPlan,(game,h,count)=>healingSummons33627.draw(game,h,count,{log}));
+  if(!mastersHuntResult)return {error:'Master’s Hunt no longer has the committed cards.'};
+  verifiedAttackers.add(hero);
+ }
  const after=enemyMap3301(trial);
  const clean=changes.map(c=>{
   const id=String(c?.enemyId||'');if(!covered.has(id))return c;
@@ -1270,7 +1287,7 @@ function prepareEnemyCombat1074(g,cmd,hero){
  });
  for(const id of covered)if(!clean.some(c=>String(c?.enemyId||'')===id))clean.push({enemyId:id,hpDelta:0,remove:Number(after.get(id)?.enemy.hp)<=0});
  return {changed:true,trial,changes:clean,applied,covered,verifiedAttackers,verifiedAttackDamage,lavaAttacks,entryLootChanged1061,whetstoneChanged1061,fletchingSpent1061,
-  livingArrowUsed1061,goblinbaneOilSpent1061,divineResolve,rowanArrow1061,reprisalDefeats,stormwovenChanged1061:stormwovenReprisals.length>0};
+  livingArrowUsed1061,goblinbaneOilSpent1061,divineResolve,rowanArrow1061,mastersHuntResult,reprisalDefeats,stormwovenChanged1061:stormwovenReprisals.length>0};
 }
 function prepareEnemyHero1074(g,cmd,actor){
  const events=cmd.enemyDamageEvents1074||[];if(!Array.isArray(events)||events.length>80)return {error:'Invalid Enemy retaliation receipts.'};
@@ -4933,11 +4950,16 @@ wss.on('connection',ws=>{
    const activeBeastEncounter=encounterEffects1070.beastCombatActive(g);
    const deepQuiverClaim=Array.isArray(cmd.enemyEvents1074)&&cmd.enemyEvents1074.some(event=>event?.attack?.deepQuiver1061);
    const rowanAttackClaim=Array.isArray(cmd.enemyEvents1074)&&cmd.enemyEvents1074.some(event=>event?.attack?.rowanQuarry1061);
+   const mastersHuntClaim=cmd.weaponAttack33621?.mastersHunt1061!==undefined;
+   if(mastersHuntClaim&&(!t||t.turnHero!==hero||t.phase!=='Hero Phase'||t.round!==round||t.resolving||
+      t.passed?.[hero]||t.pendingByHero?.[hero]||r.explorePending3305?.[hero]||firstVisit1061.blocking(g,hero)||resourceRollPending1058(g))){
+    rejectPerfectForm('Master’s Hunt needs Rowan’s current Hero turn without another unresolved action.');return;
+   }
    const lavaCombat=party3300(g).some(h=>C1058.volcanicVent(g,h))&&
     (cmd.weaponAttack33621||Array.isArray(cmd.enemyEvents1074)&&cmd.enemyEvents1074.some(event=>event.attack?.isAttack===true));
    const livingArrowClaim=Array.isArray(cmd.enemyEvents1074)&&cmd.enemyEvents1074.some(event=>event?.attack?.livingArrow1061!==undefined);
    const mayPauseNightstalker=hero==='Garruk'&&cmd.weaponAttack33621&&mechanics33621.equipped(g,hero,'EQ044');
-   const perfectFormBaseline=rowanAttackClaim||lavaCombat||mayPauseNightstalker||livingArrowClaim||deepQuiverClaim||perfectFormPlan||activeHunt||activeBeastEncounter||encounterEffects1070.hazardCombatActive(g)||cmd.weaponAttack33621?.owlbearFletching1061||cmd.weaponAttack33621?.goblinbaneOil1061?{...scoutRoomBaseline1061(r),processedCombat3301:new Map(r.processedCombat3301),
+   const perfectFormBaseline=mastersHuntClaim||rowanAttackClaim||lavaCombat||mayPauseNightstalker||livingArrowClaim||deepQuiverClaim||perfectFormPlan||activeHunt||activeBeastEncounter||encounterEffects1070.hazardCombatActive(g)||cmd.weaponAttack33621?.owlbearFletching1061||cmd.weaponAttack33621?.goblinbaneOil1061?{...scoutRoomBaseline1061(r),processedCombat3301:new Map(r.processedCombat3301),
     enemyTombstones3301:new Set(r.enemyTombstones3301),combatResourceRebase1075:r.combatResourceRebase1075}:null;
    ensureResourceStore3310(r);const combatResourceBefore1075={baseSeq:Number(r.resourceSeq3310||0),hero,scope:enemyWorld1074.scope(g),round:Number(g.round||1),resources:resourceSnapshot3310(g)};r.combatResourceRebase1075=null;
    const battleBefore1058=C1058.battleBefore(g),beforeEvidence1058=partyResources1058.balances(g).evidence;
@@ -4991,7 +5013,7 @@ wss.on('connection',ws=>{
     r.resourceSeq3310++;r.latestState.resourceAuthority3310={version:ROOM_RESOURCE_VERSION_3310,seq:r.resourceSeq3310};
     g.resourceAuthority3310={...r.latestState.resourceAuthority3310};r.revision=Number(r.revision||0)+1;
    }
-   if(perfectFormResult){
+   if(perfectFormResult||enemyProof1074.mastersHuntResult){
     result.changed=true;t.actions[hero]=getHeroActions3300(g,hero);t.seq++;applyTurnAuthorityToGame3300(r);
     r.resourceSeq3310++;r.latestState.resourceAuthority3310={version:ROOM_RESOURCE_VERSION_3310,seq:r.resourceSeq3310};
     g.resourceAuthority3310={...r.latestState.resourceAuthority3310};r.revision=Number(r.revision||0)+1;
@@ -5087,16 +5109,17 @@ wss.on('connection',ws=>{
     r.combatSeq3301=Number(r.combatSeq3301||0)+1;
     if(!saveRoomState(rn,r.latestState)&&perfectFormBaseline){
      Object.assign(r,perfectFormBaseline);
-     rejectPerfectForm(nightstalkerOffer?'The Nightstalker Attack could not be saved. Try it again.':livingArrowClaim?'The Living Arrow Attack could not be saved. Try it again.':rowanAttackClaim?'Rowan’s Quarry Attack could not be saved. Try it again.':deepQuiverClaim?'The Deep Quiver Attack could not be saved. Try it again.':enemyProof1074.goblinbaneOilSpent1061?'The Goblinbane Oil Attack could not be saved. Try it again.':enemyProof1074.fletchingSpent1061?'The Owlbear Fletching Attack could not be saved. Try it again.':activeHunt?'The Owlbear Hunt combat could not be saved. Try it again.':activeBeastEncounter?'The Encounter combat could not be saved. Try it again.':'The paid Perfect Form Attack could not be saved. Try it again.');return;
+     rejectPerfectForm(mastersHuntClaim?'Master’s Hunt could not be saved. Try it again.':nightstalkerOffer?'The Nightstalker Attack could not be saved. Try it again.':livingArrowClaim?'The Living Arrow Attack could not be saved. Try it again.':rowanAttackClaim?'Rowan’s Quarry Attack could not be saved. Try it again.':deepQuiverClaim?'The Deep Quiver Attack could not be saved. Try it again.':enemyProof1074.goblinbaneOilSpent1061?'The Goblinbane Oil Attack could not be saved. Try it again.':enemyProof1074.fletchingSpent1061?'The Owlbear Fletching Attack could not be saved. Try it again.':activeHunt?'The Owlbear Hunt combat could not be saved. Try it again.':activeBeastEncounter?'The Encounter combat could not be saved. Try it again.':'The paid Perfect Form Attack could not be saved. Try it again.');return;
     }
    }
    if(enemyProof1074.fletchingSpent1061||enemyProof1074.goblinbaneOilSpent1061)
     broadcastResources3310(r,rn,{reason:enemyProof1074.goblinbaneOilSpent1061?'goblinbane-oil-used':'owlbear-fletching-used',by:hero});
-   if(perfectFormResult){
-    broadcastTurn3300(r,rn,{reason:'perfect-form-attack'});broadcastResources3310(r,rn,{reason:'perfect-form-draw',by:hero});
+   if(perfectFormResult||enemyProof1074.mastersHuntResult){
+    const reason=enemyProof1074.mastersHuntResult?'masters-hunt-1061':'perfect-form-attack';
+    broadcastTurn3300(r,rn,{reason});broadcastResources3310(r,rn,{reason,by:hero});
    }
    debugEvent('ROOM_COMBAT_COMMAND_3301',{room:rn,hero,id,round,combatSeq:r.combatSeq3301,changes:Array.isArray(cmd.changes)?cmd.changes.length:0,applied:result.applied});
-   send(ws,{type:'COMBAT_COMMAND_ACK',room:rn,from:'SERVER',data:{id,combatSeq:r.combatSeq3301,combat:combatPublic3301(r),applied:result.applied,...(perfectFormResult?{perfectFormAttack1061:perfectFormResult}:{}),...(cacheAwards.length?{firstVisitCaches1061:cacheAwards}:{}),...(divineResolve.length?{divineResolve}:{}),...(rowanArrow?{rowanArrow1061:rowanArrow}:{})}});
+   send(ws,{type:'COMBAT_COMMAND_ACK',room:rn,from:'SERVER',data:{id,combatSeq:r.combatSeq3301,combat:combatPublic3301(r),applied:result.applied,...(perfectFormResult?{perfectFormAttack1061:perfectFormResult}:{}),...(cacheAwards.length?{firstVisitCaches1061:cacheAwards}:{}),...(divineResolve.length?{divineResolve}:{}),...(rowanArrow?{rowanArrow1061:rowanArrow}:{}),...(enemyProof1074.mastersHuntResult?{mastersHunt1061:enemyProof1074.mastersHuntResult}:{})}});
    if(result.changed)broadcastCombat3301(r,rn,{reason:'combat-command',by:hero,locationQuest33627:locationQuest33627.metadata(g)});
    if(nightstalkerOffer)offerGarrukStatus1061(r,rn,ws,nightstalkerOffer);
    if(beacon?.changed||heart?.changed){

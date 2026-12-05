@@ -70,6 +70,72 @@ function roomPerfectFormAttack(h,s,card,dispatch){
  }
  return out;
 }
+let mastersHuntFrame=null,mastersHuntFreeUid=null,mastersHuntPending=null;
+function mastersHuntProof(h){
+ return h==='Rowan'?mastersHuntFrame:null;
+}
+function reserveMastersHuntCombat(id,claim){
+ if(mastersHuntPending?.claim===claim)mastersHuntPending.id=id;
+}
+function playHuntRicochet(g,h,card,rule){
+ const first=globalThis.chooseExtraEnemy(h,card);
+ if(!first)return false;
+ const firstKey=tileRef(first.t)?.k;
+ const hit=attack(h,card,first);
+ if(hit.damage>0&&firstKey){
+  const targets=rule.ricochetTargets(g,{key:firstKey,en:first.en}).map(target=>({...target,name:`${target.en.name} — ${target.t.name}`}));
+  const second=choose(targets,`${card.name}: choose a second Enemy within 1 connection of the first`,true);
+  if(second)globalThis.extraBasicAttackAgainst(h,second,`${card.name} — basic Attack`);
+ }
+ globalThis.discardExtraCard(h,card);
+ return true;
+}
+function playMastersHunt(h,card){
+ const g=G(),rule=globalThis.ascMastersHunt1061,unit=rule?.current(g),bound=typeof mpMode!=='undefined'&&mpMode==='remote'&&!!mpRoom;
+ if(!unit||h!==rule.hero||!unit.hand.includes(card)||actions(h)-Number(unit.attackOnlyActions||0)<rule.cost(unit)||
+    globalThis.busy?.()||mastersHuntPending||bound&&(!mpConnected()||!mpJoinReady||window.ascRoomTurn33618?.state()?.turnHero!==h))return false;
+ const choices=rule.targets(g).map(target=>({...target,name:`${target.en.name} — ${target.t.name}`}));
+ const target=choose(choices,`${card.name}: choose a Marked Enemy within 3 connections`);
+ if(!target){if(!choices.length)logx(`${card.name}: no legal Marked Enemy.`);return false}
+ const claim={originalUid:card.uid,selectedEnemyId:target.en.roomEnemyId3301||target.uid,followUid:null};
+ const before={actions:unit.actions,hand:[...unit.hand],deck:[...unit.deck],discard:[...unit.discard],
+  leylineDiscount32517:unit.leylineDiscount32517,nextCardDiscount:unit.nextCardDiscount};
+ const prior=window.ascApplyingRoom33621;
+ if(bound)window.ascApplyingRoom33621=true;
+ let resolved=false;
+ try{
+  mastersHuntFrame=card.uid;
+  const hit=window.ascEnemyRuntime1074?.mastersHuntAttack?.(h,card,target);
+  if(!hit)return false;
+  resolved=true;
+  unit.actions-=rule.cost(unit);
+  if(unit.nextCardDiscount||unit.leylineDiscount32517){unit.nextCardDiscount=0;unit.leylineDiscount32517=false}
+  globalThis.discardExtraCard(h,card);
+  if(hit.enemy===target.en&&Number(target.en.hp)<=0){
+   const follow=choose(rule.eligibleFollowUps(g,target.en),`${card.name}: immediately play one Attack card for 0 Actions`,true);
+   if(follow){
+    mastersHuntFrame=mastersHuntFreeUid=follow.uid;
+    if(follow.id==='H005-006')playHuntRicochet(g,h,follow,rule);
+    else globalThis.playExtraCard(follow);
+    if(!unit.hand.some(held=>held.uid===follow.uid))claim.followUid=follow.uid;
+   }
+  }
+ }finally{
+  mastersHuntFrame=mastersHuntFreeUid=null;
+  if(bound&&resolved)Object.assign(unit,before);
+  if(bound)window.ascApplyingRoom33621=prior;
+ }
+ if(!bound){renderx();return true}
+ mastersHuntPending={claim,id:null};
+ g.pendingWeaponAttack33621={...g.pendingWeaponAttack33621,mastersHunt1061:claim};
+ if(!window.ascCombat33621?.flush('masters-hunt-1061')){
+  mastersHuntPending=null;
+  delete g.pendingWeaponAttack33621.mastersHunt1061;
+  mpSend('REQUEST_STATE',{});
+  return false;
+ }
+ return true;
+}
 function logx(s){try{globalThis.log?.(s)}catch(_){}}
 function renderx(){try{globalThis.render?.();globalThis.mpScheduleState?.()}catch(_){}}
 function cardInHand(h,id){try{return globalThis.extraCardInHand?.(h,id)||st(h)?.hand?.find(c=>c.id===id)||null}catch(_){return null}}
@@ -193,12 +259,13 @@ function install(){
  // Action-cost flags that previously had writers but no readers.
  if(typeof globalThis.extraCardActionCost32611==='function'){
   const old=globalThis.extraCardActionCost32611;
-  globalThis.extraCardActionCost32611=function(h,c,s){let cost=Number(old.apply(this,arguments));if(h==='Rowan'&&s?.freeAttackCard32526&&String(c?.category)==='Attack')cost=0;if(globalThis.ascStatusRules33627?.perfectForm(G(),h)&&String(c?.category)==='Attack')cost=Math.max(1,cost-1);let equipmentRelated=/Equipment/i.test([c?.category,c?.traits,c?.keywords,c?.rules].filter(Boolean).join(' '));if(s?.equipmentDiscount32526&&equipmentRelated&&c?.id!=='H010-012'){cost=Math.max(0,cost-1);c._equipmentDiscount33611=true}return cost};
+  globalThis.extraCardActionCost32611=function(h,c,s){if(h==='Rowan'&&mastersHuntFreeUid&&c?.uid===mastersHuntFreeUid)return 0;let cost=Number(old.apply(this,arguments));if(globalThis.ascStatusRules33627?.perfectForm(G(),h)&&String(c?.category)==='Attack')cost=Math.max(1,cost-1);let equipmentRelated=/Equipment/i.test([c?.category,c?.traits,c?.keywords,c?.rules].filter(Boolean).join(' '));if(s?.equipmentDiscount32526&&equipmentRelated&&c?.id!=='H010-012'){cost=Math.max(0,cost-1);c._equipmentDiscount33611=true}return cost};
  }
  // Hero-card action lifecycle + dedicated fixes for cards whose old state could never resolve correctly.
  if(typeof globalThis.playExtraCard==='function'){
   const old=globalThis.playExtraCard;
   globalThis.playExtraCard=function(c){let h=globalThis.controlledHero?.(),s=st(h),id=c?.id;if(!c||!s)return old.apply(this,arguments);
+   if(id==='H005-019')return playMastersHunt(h,c);
    if(id==='H005-011'){
     const target=globalThis.chooseExtraEnemy?.(h,c);if(!target)return {cancelled:true};
     const enemy=target.en;
@@ -223,7 +290,6 @@ function install(){
    if(resolved&&id==='H012-020'){s.turnAttackBonus=0;s.avatarCardUntilRound33611=Number(G().round||0)+1;logx(`Avatar of Rage: +3 Attack and 1-Health floor are active through the end of Garruk's next turn.`)}
    if(resolved&&id==='H011-012'){s.manaBurnAttackOnly=false;s.manaBurnRestrictedActions33611=1}
    if(resolved&&h==='Malachar'&&String(c.category)==='Attack'&&s.manaBurnRestrictedActions33611)s.manaBurnRestrictedActions33611=Math.max(0,Number(s.manaBurnRestrictedActions33611)-1);
-   if(resolved&&h==='Rowan'&&s.freeAttackCard32526&&String(c.category)==='Attack')s.freeAttackCard32526=false;
    if(resolved&&drawFromPerfectForm&&!perfectFormRoom)globalThis.drawCardsForHero?.(h,1);
    if(resolved&&h==='Kael'&&s.connectedAttackThisTurn&&String(c.category)==='Attack')s.connectedAttackThisTurn=false;
    return out;
@@ -293,6 +359,17 @@ function install(){
  const receiveBeforePerfectForm=globalThis.mpHandleMessage;
 if(typeof receiveBeforePerfectForm==='function')globalThis.mpHandleMessage=function(message){
  const out=receiveBeforePerfectForm.apply(this,arguments),pending=perfectFormCombatPending;
+ if(mastersHuntPending&&message?.room===mpRoom){
+  if(message.type==='ADVENTURE_RESUME')mastersHuntPending=null;
+  else if(mastersHuntPending.id&&message.data?.id===mastersHuntPending.id&&['COMBAT_COMMAND_ACK','COMBAT_COMMAND_REJECTED'].includes(message.type)){
+   mastersHuntPending=null;
+   if(message.type==='COMBAT_COMMAND_REJECTED'){
+    logx(message.data.reason);
+    if(mpConnected())setTimeout(()=>mpSend('REQUEST_STATE',{}),0);
+   }
+  }
+ }
+
  if(pending&&message?.room===mpRoom){
   if(message.type==='ADVENTURE_RESUME')perfectFormCombatPending=null;
   else if(pending.id&&message.data?.id===pending.id&&['COMBAT_COMMAND_ACK','COMBAT_COMMAND_REJECTED'].includes(message.type)){
@@ -307,7 +384,7 @@ if(typeof receiveBeforePerfectForm==='function')globalThis.mpHandleMessage=funct
 };
 const report=()=>({build:V,patched:[...PATCHED],patchedCount:PATCHED.size,battleRoarBasic:true,bloodrageSharedTrigger:true,
   nextAttackConsumption:true,directDamageRouted:true,dynamicBoneMax:boneMax(),dynamicTotemMax:totemMax()});
- globalThis.ascHeroCardParity33611=Object.assign(report,{perfectFormAttackProof,reservePerfectFormCombat});
+ globalThis.ascHeroCardParity33611=Object.assign(report,{perfectFormAttackProof,reservePerfectFormCombat,mastersHuntProof,reserveMastersHuntCombat});
  function mark(){try{globalThis.ASCENDANCE_BUILD=V;document.documentElement.dataset.ascendanceBuild=V;let e=document.querySelector('.frontVersion32714');if(e)e.textContent='v'+V}catch(_){}}
  mark();setTimeout(mark,250);setTimeout(mark,1800);setTimeout(mark,5200);setTimeout(mark,8200);
  logx('3.36.11 HERO CARD PARITY: full Hero-card trigger/Attack modifier audit layer loaded.');

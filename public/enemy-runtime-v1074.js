@@ -86,7 +86,7 @@ function incoming(en,amount,opts={}){
   }
   const shared=globalThis.ascHealingSummonsRules33627;
   const rowanBasic=source?.basic&&(!heroAttack?.equipmentCard1061||heroAttack.equipmentCard1061==='BASIC');
-  const rowanCard=source?.card?.id?.startsWith('H005-')&&source.card.category==='Attack'&&source.card.speed==='Action';
+  const rowanCard=source?.card?.id?.startsWith('H005-')&&(source.card.category==='Attack'||source.card.id==='H005-019')&&source.card.speed==='Action';
   if(event.attackerId==='Rowan'&&gg.phase==='Hero Phase'&&!event.grant&&(rowanBasic||rowanCard)){
    rowanAttack=shared?.rowanAttackQuote(gg,'Rowan',en,quiverDamage);
    if(rowanAttack){
@@ -698,6 +698,8 @@ function wrapAttack(name,identify){
     (info.weaponAttack??weaponCard(info.hero,info.card,info.label)??(prior?.attackerId===info.hero&&prior?.weaponAttack===true)),
    eventId:'HA1074-'+(++sequence),damageType:/\bFire\b/i.test(String(info.card?.traits||info.card?.keywords||''))?'Fire':prior?.damageType||'Physical',
    ...(activeGrant?{grant:copy(activeGrant)}:{})};
+  const mastersHunt=globalThis.ascHeroCardParity33611?.mastersHuntProof?.(info.hero);
+  if(mastersHunt)frame.mastersHunt1061=mastersHunt;
   const perfectForm=globalThis.ascHeroCardParity33611?.perfectFormAttackProof?.(info.hero,info.card);
   if(perfectForm)frame.perfectFormCard1061=perfectForm;
   else delete frame.perfectFormCard1061;
@@ -1191,6 +1193,22 @@ function install(){
   return {hero,weaponAttack:true,owlbearBasic1061:true,equipmentBasic:W.equipmentMeleeReachWeapon(G(),hero)||undefined};
  });
  for(const [name,hero] of [['lyraAttackEnemy','Lyra'],['aldricCardAttack','Aldric'],['seraphineAttackEnemy','Seraphine']])wrapAttack(name,a=>({hero,label:a[1],enemy:a[0],replace:e=>{a[0]=e}}));
+ window.mastersHuntAttack1061=function(h,card,target){
+  const en=target.en,game=G(),rule=globalThis.ascMastersHunt1061;
+  if(!rule||Number(en?.hp)<=0)return null;
+  const value=rule.damage(game,en,{consume:true});
+  if(value===null)return null;
+  window.clearHiddenOnAttack?.(h);
+  const damage=S.damage(en,value,{deepQuiverDamage1061:{withoutBonus:value,minimum:0,armor:0}});
+  log(`Master’s Hunt: ${en.name} suffers ${damage} Damage, ignoring Armor.`);
+  if(Number(en.hp)<=0){
+   window.recordKill32521?.(h,en,card.name);
+   target.t.enemies=target.t.enemies.filter(enemy=>enemy!==en);
+   window.q001AfterEnemyDefeat?.();
+  }
+  return {enemy:en};
+ };
+ wrapAttack('mastersHuntAttack1061',a=>({hero:a[0],card:a[1],enemy:a[2]?.en,replace:e=>{a[2]={...a[2],en:e,t:findE(e)?.t}}}));
  wrapAttack('runtimeHeroAttackEnemy',a=>({hero:a[0],card:a[1],enemy:a[2]?.en,replace:e=>{Object.assign(a[2],{en:e,t:findE(e)?.t})}}));
  wrapAttack('resolveHeroAttack',a=>({hero:controlledHero(),enemy:a[0],weaponAttack:true,replace:e=>{a[0]=e}}));
  for(const [n,h]of [['move','Aldric'],['moveLyra','Lyra'],['moveSeraphine','Seraphine'],['runtimeHeroMove',()=>controlledHero()]])wrapMove(n,h);
@@ -1256,7 +1274,7 @@ function install(){
  const command=ascMechanics33621.command;ascMechanics33621.command=async function(op,args,h){if(op==='ENEMY_INTERACT_1074'&&!online())return interact(args.interaction?.kind||args.kind,args.interaction?.id||args.id);if(op==='Q030_CHAIN_LOCK_1074'&&!online())return chainLock(args.lockId);return command.apply(this,arguments)};
  installed=true;ensure();
 }
-window.ascEnemyRuntime1074={equipmentAttackId:()=>heroAttack?.eventId,equipmentAttackSource:()=>heroAttack,ready:()=>installed,handles,context,begin,finish,activate,resolveAttack,chooseLyraTiming,offerMaleficEcho,phaseStart:async()=>{ensure();W.phaseStart(G(),options());await drain()},phaseEnd:async()=>{W.phaseEnd(G(),options());await drain()},
+window.ascEnemyRuntime1074={equipmentAttackId:()=>heroAttack?.eventId,equipmentAttackSource:()=>heroAttack,ready:()=>installed,mastersHuntAttack:(...args)=>window.mastersHuntAttack1061?.(...args),handles,context,begin,finish,activate,resolveAttack,chooseLyraTiming,offerMaleficEcho,phaseStart:async()=>{ensure();W.phaseStart(G(),options());await drain()},phaseEnd:async()=>{W.phaseEnd(G(),options());await drain()},
  lavaVentReveal:(tileKey,hero)=>W.lavaVentReveal(G(),tileKey,hero,options()),
  lavaVentRoundEnd:async()=>{const result=W.lavaVentRoundEnd(G(),options({heroDefeat:window.handleHeroZero}));await drain();return result},
  interact,chainLock,q033Node,q035Lift,q038Action,q039Vein,q048Root,q048CanRecoverTrinket,q048RecoverTrinket,q052Repair,q052RepairEligibility,q054Bell,q054BellEligibility,q056RestoreLens,q056LensEligibility,q057DamageAnchor,q057AnchorEligibility,q058ChooseSites,q058SaveSite,q058SiteEligibility,q060DamageChain,q060ChainEligibility,forceEnemy,entryLoot,drain,takeAldricDefeatPayment1061,owesAldricDefeatCredit1061:enemy=>aldricDefeatPayment1061?.enemy===enemy&&aldricDefeatPayment1061.game===G(),pending:()=>pending.length||draining||immediatePending||choiceWaiters.size>0,ensure,damage:incoming,noteWhetstone,noteOwlbearFletching,objectiveDamage:(obj,n,h)=>W.objectiveDamage(G(),obj,n,h,options()),objectiveAfterDamage:(obj,n,h)=>W.objectiveAfterDamage(G(),obj,n,h,options())};
