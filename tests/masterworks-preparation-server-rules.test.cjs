@@ -3153,6 +3153,12 @@ for(const spec of [
   materials:[['LT061',1],['LT062',1],['LT069',1]]},
  {id:'CR144',result:'LT027',copies:2,tool:'Camp Kit',profession:'Artificing',mastery:2,tier:'II',time:2,gold:15,
   materials:[['LT052',1],['LT069',1],['LT047',1]]},
+ {id:'CR139',result:'LT022',copies:2,tool:'Forge',profession:'Blacksmithing',mastery:2,tier:'II',time:2,gold:12,
+  materials:[['LT039',1],['LT049',1],['LT047',1]]},
+ {id:'CR140',result:'LT023',copies:3,tool:'Camp Kit',profession:'Artificing',mastery:0,tier:'I',time:1,gold:2,
+  materials:[['LT042',1],['LT048',1],['LT052',1]]},
+ {id:'CR145',result:'LT028',copies:2,tool:'Forge',profession:'Blacksmithing',mastery:0,tier:'I',time:1,gold:3,
+  materials:[['LT040',1]]},
 ]) test(`${spec.id} at Stonebrook pays the exact cost and preserves final Loot stock across rollback and rejoin`,{timeout:20000},async()=>{
  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'asc-consumable-craft-room-')),players=[];
  let host;
@@ -3185,10 +3191,10 @@ for(const spec of [
   assert.equal(recipe.actions,spec.time);
   assert.equal(legacy.tier(before,spec.profession),spec.tier);
   assert.equal(legacy.craftState(before,'Aldric',spec.id).error,undefined);
-  for(const [mutate,error] of [
-   [trial=>{trial.campaign.professionMastery3280[spec.profession]--},new RegExp(`${spec.profession} Tier ${spec.tier}`)],
-   [trial=>{trial.campaign.facilityChanges={L000:{disabled:[spec.tool]}}},new RegExp(`Requires ${spec.tool}`)],
-  ]){
+  const unavailable=[[trial=>{trial.campaign.facilityChanges={L000:{disabled:[spec.tool]}}},new RegExp(`Requires ${spec.tool}`)]];
+  if(spec.mastery>0)unavailable.push([
+   trial=>{trial.campaign.professionMastery3280[spec.profession]--},new RegExp(`${spec.profession} Tier ${spec.tier}`)]);
+  for(const [mutate,error] of unavailable){
    const trial=structuredClone(before);
    mutate(trial);
    const unchanged=structuredClone(trial);

@@ -1083,6 +1083,61 @@ test('Enemy-turn Tidal Pull follows Vaelis’s owner-approved Arcane Barrier dam
  assert.deepEqual(saved.heroRuntimeStates.Vaelis.discard,[card]);
 });
 
+for(const currentTurn of [true,false])test(`Stormwoven Tidal Pull ${currentTurn?'follows the approved Static Reprisal from the current attacker':'requires the verified Enemy activation'}`,async()=>{
+ const rule=require('../public/trident-of-the-tides-1061.js');
+ const {a,b,name}=await room('E001',{owner:'Aldric',peer:'Mira',enemy:{hp:3},setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.partyHeroes=['Aldric','Mira'];g.activeHero='Aldric';g.hero={x:2,y:0};
+  g.equipped.Mira={Weapon:rule.id,Armor:'EQ090',Accessory:[]};g.inventory.Mira=[];
+  g.heroRuntimeStates={Mira:{hp:8,maxHp:9,x:0,y:0,actions:1,conditions:[],deck:[],hand:[],discard:[]}};
+ }});
+ assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const started=a.messages.length;
+ assert.equal((await b.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await a.wait(started,m=>m.type==='ROUND_RESOLVE')).data;
+ const state=copy((await a.canonical()).data),game=state.game,enemy=one(game),enemyId=enemy.roomEnemyId3301;
+ game.phase='World Phase';W.activationStart(game,enemy);
+ const turn=enemy.enemyState1074.activationToken,id='STORMWOVEN-TIDAL-DAMAGE';
+ const evidence={enemyId,round:1,heroHpBefore:8,heroHpAfter:7,heroKey:'0,0',enemyKey:'0,0',enemyHpBefore:3,enemyHpAfter:2,
+  beforeState:copy(enemy.enemyState1074),heroConditions:[],enemyConditions:[],hitId:currentTurn?`${turn}/1`:`${turn}:99/1`};
+ const request=(socket,requestId,detail)=>socket.send('ENEMY_CHOICE_REQUEST1074',{id:requestId,targetId:'Mira',sourceUid:enemyId,
+  phaseTxnId:job.phaseTxnId,sourceHash1074:C.source.sha256,...detail});
+ const observed=request(a,id,{stormwovenReprisal:evidence});
+ const response=(await a.wait(observed,m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data.id===id)).data;
+ assert.equal(response.used,true);
+ assert.equal(!!response.tidalPullOffered,currentTurn);
+ const tidalId='STORMWOVEN-TIDAL-CHOICE',tidal={phaseTidalPull1061:{sourceId:id}};
+ if(!currentTurn){
+  const refused=request(a,tidalId,tidal);
+  assert.equal((await a.wait(refused,m=>m.data?.id===tidalId)).type,'ENEMY_CHOICE_REJECTED1074');
+  return;
+ }
+ const offered=b.messages.length;request(a,tidalId,tidal);
+ const confirm=(await b.wait(offered,m=>m.type==='ENEMY_CHOICE_OFFER1074'&&m.data.id===tidalId)).data;
+ assert.equal(confirm.hero,'Mira');assert.equal(confirm.ability,'EQ034.TidalPull');
+ assert.deepEqual(confirm.options.map(choice=>choice.id),['decline','1,0']);
+ const falseOwner=a.send('ENEMY_CHOICE_RESPONSE1074',{id:tidalId,optionId:'1,0'});
+ assert.equal((await a.wait(falseOwner,m=>m.data?.id===tidalId)).type,'ENEMY_CHOICE_REJECTED1074');
+ const accepted=a.messages.length;b.send('ENEMY_CHOICE_RESPONSE1074',{id:tidalId,optionId:'1,0'});
+ const moved=(await a.wait(accepted,m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data.id===tidalId)).data.phaseTidalPull1061;
+ assert.deepEqual(moved,{enemyId,destination:'1,0',turn});
+ game.heroRuntimeStates.Mira.hp=7;
+ const hit=W.damageEnemy(game,enemy,1,{attackerId:'Mira',attackerKind:'hero',isAttack:false,damageType:'Lightning'});
+ assert.equal(hit.damage,1);W.markStormwoven(game,'Mira');
+ const offeredMove=rule.record(game,'Mira',enemy,{eventId:`${id}:tidal`,hpBefore:3,enemyTurn:turn});
+ assert.ok(offeredMove);
+ const finish=()=>a.wait(a.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,
+  fromRound:job.round,state:{...state,game:{...game,round:2,phase:'Hero Phase'}}}),m=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(m.type));
+ assert.match((await finish()).data.reason,/must apply the chosen Tidal Pull movement/);
+ assert.equal(rule.decide(game,'Mira',{offerId:offeredMove.id,destination:'1,0'},{enemyTurn:turn}).moved,true);
+ game[rule.phaseProofField]={[id]:moved};
+ const done=await finish();assert.equal(done.type,'ROUND_RESOLVE_ACK',done.data.reason);
+ const saved=JSON.parse(fs.readFileSync(path.join(dir,name+'.json'),'utf8')).state.game;
+ assert.equal(saved.heroRuntimeStates.Mira.hp,7);assert.equal(saved.tiles['1,0'].enemies[0].hp,2);
+ assert.equal(saved.tiles['1,0'].enemies[0].roomEnemyId3301,enemyId);assert.deepEqual(saved.tiles['0,0'].enemies,[]);
+});
+
 for(const protectedTarget of [false,true])test(`Arcane Barrier verifies Bloodletter Axe in an authenticated Enemy phase with ${protectedTarget?'Ward':'a surviving attacker'}`,async()=>{
  const Barrier=require('../public/arcane-barrier-1061.js');
  const card={id:Barrier.cardId,uid:'bloodletter-barrier-room-card',name:'Arcane Barrier',cost:1,speed:'Reaction'};
@@ -3563,4 +3618,306 @@ test('SD048 Poisonous Spores settles the final paid Search at Q003 Forest Path',
  assert.equal(S.has(disk,'Poisoned'),false);
  assert.equal(disk.lyra.actions,0);
  assert.equal(disk.tiles['0,0'].searchCount,1);
+});
+
+for(const scenario of [
+ {search:'SD064',name:'Predator Signs',encounter:'EN012',card:'Spider Webs',type:'Beast / Hazard',text:'Clear webs; no combat',award:10},
+ {search:'SD064',name:'Predator Signs',encounter:'EN030',card:'Quiet Road',type:'Respite',text:'Recover 1 Health each',award:0},
+ {search:'SD090',name:'Missing Patrol',encounter:'EN030',card:'Quiet Road',type:'Respite',text:'Recover 1 Health each',award:25},
+])test(`${scenario.search} settles the linked ${scenario.encounter} after the authenticated final paid Search`,{timeout:20000},async()=>{
+ const {a,b,name}=await room('E001',{setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q003',activeEvent:'WE001',questStatus:{Q003:'Available'}});
+  Object.assign(g.tiles['0,0'],{id:'L001',name:'Forest Path',terrain:'Forest',searchLimit:2,searchCount:0,enemies:[],revealed:true});
+  g.searchDeck=[{id:scenario.search,name:scenario.name,elig:['Forest']}];
+  g.encDeck=[{id:scenario.encounter,name:scenario.card,type:scenario.type,a:scenario.text,fixedSeverity:1}];
+  g.gold=100;
+ }});
+ const file=path.join(dir,name+'.json'),draw=()=>a.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:'0,0',eligibleCardIds:[scenario.search]});
+ assert.equal((await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-2})).type,'TURN_COMMAND_ACK');
+ assert.equal((await draw()).data.result.pending.card.id,scenario.search);
+ const cancel=await a.rpc('EXPLORATION_COMMAND','SEARCH_CANCEL');
+ assert.equal(cancel.type,'EXPLORATION_COMMAND_ACK',cancel.data.reason);
+ let g=(await b.canonical()).data.game;
+ assert.equal(g.lyra.actions,1);assert.equal(g.gold,100);assert.equal(g.tiles['0,0'].searchCount,0);assert.equal(g.encDeck.length,1);
+ assert.equal((await draw()).data.result.pending.card.id,scenario.search);
+ const follow=await a.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE');
+ assert.equal(follow.type,'EXPLORATION_COMMAND_ACK',follow.data.reason);
+ assert.equal(follow.data.result.directTravelSearch,scenario.search);
+ const pending=follow.data.result.pending,command={encounterSerial33621:pending.encounterSerial33621,id:'LINKED-SEARCH-RESOLVE'};
+ assert.equal(pending.card.id,scenario.encounter);assert.equal(pending.severity,1);
+ assert.equal(follow.data.turn.pendingByHero.Lyra,true);
+ assert.equal((await b.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',command)).type,'EXPLORATION_COMMAND_REJECTED');
+ assert.match((await a.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{encounterSerial33621:pending.encounterSerial33621+1})).data.reason,/current Search Encounter/);
+ fs.mkdirSync(file+'.tmp');
+ try{
+  assert.match((await a.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',command)).data.reason,/could not be saved/);
+  g=(await b.canonical()).data.game;
+  assert.equal(g.gold,100);assert.equal(g.tiles['0,0'].searchCount,1);assert.equal(g.lyra.actions,0);
+  assert.equal(g.searchTravelGold1061,undefined);
+ }finally{fs.rmdirSync(file+'.tmp')}
+ const resolve=await a.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',command);
+ assert.equal(resolve.type,'EXPLORATION_COMMAND_ACK',resolve.data.reason);
+ assert.equal((await a.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',command)).data.duplicate,true);
+ const disk=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+ assert.equal(disk.gold,100+scenario.award);assert.deepEqual(disk.encDiscard.map(card=>card.id),[scenario.encounter]);
+ const receipts=Object.values(disk.searchTravelGold1061?.entries||{});
+ assert.deepEqual(receipts.map(row=>[row.searchId,row.amount,row.status]),scenario.award?[[scenario.search,scenario.award,'awarded']]:[]);
+});
+
+test('SD090 waits across the exact Scout Patrol and ignores a different Encounter Enemy',{timeout:20000},async()=>{
+ const {a,b,name}=await room('E004',{setup(g,en){
+  Object.assign(g.campaign,{currentQuest:'Q003',activeEvent:'WE001',questStatus:{Q003:'Available'}});
+  Object.assign(g.tiles['0,0'],{id:'L001',name:'Forest Path',terrain:'Forest',searchLimit:1,searchCount:0,enemies:[],revealed:true});
+  en.encounterToken='unrelated-scout';g.tiles['1,0'].enemies=[en];
+  g.searchDeck=[{id:'SD090',name:'Missing Patrol',elig:['Forest']}];
+  g.encDeck=[{id:'EN003',name:'Scout Patrol',type:'Combat',fixedSeverity:3,b:'2 E004'}];g.gold=100;
+ }});
+ const draw=await a.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:'0,0',eligibleCardIds:['SD090']});
+ assert.equal(draw.data.result.pending.card.id,'SD090');
+ const follow=await a.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE'),p=follow.data.result.pending;
+ assert.equal(p.card.id,'EN003');assert.equal(p.severity,3);
+ const scouts=[1,2].map(n=>({tileKey:'0,0',clientSpawnId:'LINKED-SCOUT-'+n,enemy:{...copy(C.get('E004')),
+  encounterToken:'native-linked-patrol',enemyId:'E004',roomSpawnNonce3306:'LINKED-SCOUT-'+n}}));
+ const start=await a.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{encounterSerial33621:p.encounterSerial33621,spawnedEnemies:scouts});
+ assert.equal(start.type,'EXPLORATION_COMMAND_ACK',start.data.reason);
+ const file=path.join(dir,name+'.json');
+ const observed=async()=>{const g=(await b.canonical()).data.game;return [g.gold,g.tiles['0,0'].enemies.filter(e=>e.hp>0).length,
+  Object.values(g.searchTravelGold1061.entries)[0].status]};
+ assert.deepEqual(await observed(),[100,2,'combat']);
+ const first=await hit(a,5);
+ assert.equal(first.ack.type,'COMBAT_COMMAND_ACK',first.ack.data.reason);
+ assert.deepEqual(await observed(),[100,1,'combat']);
+ const game=(await a.canonical()).data.game,packet=damagePacket(game,5),id='LINKED-PATROL-DEFEAT';
+ const commit=()=>a.rpc('COMBAT_COMMAND','',{id,changes:packet.changes,enemyEvents1074:[packet.event]});
+ fs.mkdirSync(file+'.tmp');
+ try{
+  assert.match((await commit()).data.reason,/could not be saved/);
+  assert.deepEqual(await observed(),[100,1,'combat']);
+ }finally{fs.rmdirSync(file+'.tmp')}
+ const won=await commit();
+ assert.equal(won.type,'COMBAT_COMMAND_ACK',won.data.reason);
+ assert.deepEqual(await observed(),[135,0,'awarded']);
+ assert.equal((await commit()).data.duplicate,true);
+ const saved=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+ assert.equal(saved.gold,135);
+ assert.equal(saved.tiles['1,0'].enemies[0].encounterToken,'unrelated-scout');
+ assert.equal(Object.values(saved.searchTravelGold1061.entries)[0].defeatedIds.length,2);
+});
+
+test('SD090 waits for the mandatory EN027 fixed-Severity Encounter after the ordinary Equipment draw',{timeout:20000},async()=>{
+ const {a,b,name}=await room('E001',{setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q007',activeEvent:'WE003',questStatus:{Q007:'Available'}});
+  Object.assign(g.tiles['0,0'],{id:'L047',name:'Merchant Caravan',terrain:'Road',searchLimit:1,searchCount:0,enemies:[],revealed:true});
+  g.searchDeck=[{id:'SD090',name:'Missing Patrol',elig:['Forest','Road','Outpost']}];
+  g.encDeck=[{id:'EN027',name:'Supply Wagon Wreck',type:'Discovery',d:'Gain 1 Equipment, then draw another Encounter and resolve it at 3-4 severity',fixedSeverity:7},
+   {id:'EN030',name:'Quiet Road',type:'Respite',fixedSeverity:6,b:'One Hero may Rest without spending an Action',c:'All Heroes recover 1 Health and one Hero removes a Condition'}];
+  g.gold=100;g.equipmentDecks={Rare:['EQ024']};
+ }});
+ assert.equal((await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-2})).type,'TURN_COMMAND_ACK');
+ const draw=await a.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:'0,0',eligibleCardIds:['SD090']});
+ assert.equal(draw.data.result.pending.card.id,'SD090');
+ const first=(await a.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE')).data.result.pending;
+ assert.equal(first.card.id,'EN027');
+ const wagon=await a.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{id:'WRECK-EQUIPMENT',
+  encounterSerial33621:first.encounterSerial33621,encounterChoices1070:{'wreck-equipment-hero':'Aldric'}});
+ assert.equal(wagon.type,'EXPLORATION_COMMAND_ACK',wagon.data.reason);
+ const second=wagon.data.result.pending;
+ assert.equal(second.card.id,'EN030');assert.equal(second.severity,3);assert.equal(second.severityMode,'fixed');
+ assert.equal(wagon.data.turn.pendingByHero.Lyra,true);
+ let game=(await b.canonical()).data.game;
+ assert.equal(game.gold,100);
+ assert.equal(game.lyra.actions,0);
+ assert.deepEqual(game.inventory.Aldric.filter(row=>row.id==='EQ024').map(row=>row.qty),[1]);
+ assert.deepEqual(game.equipmentDecks.Rare,[]);
+ assert.deepEqual(game.encDiscard,[]);
+ const id='WRECK-FOLLOW-UP',command={id,encounterSerial33621:second.encounterSerial33621,encounterChoices1070:{rest:'decline'}};
+ const file=path.join(dir,name+'.json');
+ fs.mkdirSync(file+'.tmp');
+ try{assert.match((await a.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',command)).data.reason,/could not be saved/);}
+ finally{fs.rmdirSync(file+'.tmp')}
+ assert.equal((await b.canonical()).data.game.gold,100);
+ const done=await a.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',command);
+ assert.equal(done.type,'EXPLORATION_COMMAND_ACK',done.data.reason);
+ assert.equal((await a.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',command)).data.duplicate,true);
+ game=(await b.canonical()).data.game;
+ assert.equal(game.gold,125);
+ assert.deepEqual(game.encDiscard.map(card=>card.id).sort(),['EN027','EN030']);
+ assert.equal(Object.values(game.searchTravelGold1061.entries)[0].encounterId,'EN027');
+});
+
+test('SD064 waits for the printed EN005 choice after its Wolf is defeated',{timeout:20000},async()=>{
+ const {a,b}=await room('E001',{setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q003',activeEvent:'WE001',questStatus:{Q003:'Available'}});
+  Object.assign(g.tiles['0,0'],{id:'L001',name:'Forest Path',terrain:'Forest',searchLimit:1,searchCount:0,enemies:[],revealed:true});
+  g.searchDeck=[{id:'SD064',name:'Predator Signs',elig:['Forest','Cave','Hills']}];
+  g.encDeck=[{id:'EN005',name:'Warg Hunt',type:'Beast',a:'1 E020',fixedSeverity:1}];g.gold=100;
+ }});
+ const draw=await a.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:'0,0',eligibleCardIds:['SD064']});
+ assert.equal(draw.data.result.pending.card.id,'SD064');
+ const pending=(await a.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE')).data.result.pending;
+ const start=await a.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{encounterSerial33621:pending.encounterSerial33621});
+ assert.equal(start.type,'EXPLORATION_COMMAND_ACK',start.data.reason);
+ assert.equal(one((await b.canonical()).data.game).enemyId,'E020');
+ const won=await hit(a,25);
+ assert.equal(won.ack.type,'COMBAT_COMMAND_ACK',won.ack.data.reason);
+ const offered=(await b.canonical()).data.game;
+ assert.equal(offered.gold,100);
+ const choice=Object.values(offered.beastEncounterRewards1061)[0];
+ assert.equal(choice.stage,'ready');
+ const cmd={receipt:choice.id,choice:'gold',id:'WARG-HUNT-OWNED-REWARD'};
+ assert.equal((await b.rpc('MECHANICS_COMMAND','CLAIM_BEAST_ENCOUNTER_1061',cmd)).type,'MECHANICS_COMMAND_REJECTED');
+ const paid=await a.rpc('MECHANICS_COMMAND','CLAIM_BEAST_ENCOUNTER_1061',cmd);
+ assert.equal(paid.type,'MECHANICS_COMMAND_ACK',paid.data.reason);
+ assert.equal((await a.rpc('MECHANICS_COMMAND','CLAIM_BEAST_ENCOUNTER_1061',cmd)).data.duplicate,true);
+ const settled=(await b.canonical()).data.game;
+ assert.equal(settled.gold,135);
+ assert.equal(Object.values(settled.searchTravelGold1061.entries)[0].amount,10);
+});
+
+test('SD090 holds across the authenticated round transition and late Flooded Crossing child',{timeout:20000},async()=>{
+ const {a,b,name}=await room('E001',{setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q007',activeEvent:'WE003',questStatus:{Q007:'Available'}});
+  Object.assign(g.tiles['0,0'],{id:'L004',name:'River Crossing',terrain:'Forest',traits:['Outdoor','Water'],searchLimit:1,searchCount:0,enemies:[],revealed:true});
+  g.searchDeck=[{id:'SD090',name:'Missing Patrol',elig:['Forest','Road','Outpost']}];
+  g.encDeck=[{id:'EN021',name:'Flooded Crossing',type:'Hazard',d:'1 E027 appears during crossing; all Heroes begin Slowed',fixedSeverity:7},
+   {id:'EN030',name:'Quiet Road',type:'Respite',fixedSeverity:1,a:'Recover 1 Health each'}];g.gold=100;
+ }});
+ const draw=await a.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:'0,0',eligibleCardIds:['SD090']});
+ assert.equal(draw.data.result.pending.card.id,'SD090');
+ const pending=(await a.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE')).data.result.pending;
+ assert.equal(pending.card.id,'EN021');
+ const resolved=await a.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{encounterSerial33621:pending.encounterSerial33621});
+ assert.equal(resolved.type,'EXPLORATION_COMMAND_ACK',resolved.data.reason);
+ assert.equal(one((await b.canonical()).data.game).enemyId,'E027');
+ assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const jobAt=a.messages.length;
+ assert.equal((await b.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await a.wait(jobAt,m=>m.type==='ROUND_RESOLVE')).data;
+ const state=copy((await a.canonical()).data);
+ Object.assign(state.game,{round:2,phase:'Hero Phase',passedHeroes32521:{},activeHero:'Lyra',turnHero:null});
+ delete state.game.roomAuthority3300;
+ const finish={token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,fromRound:job.round,state};
+ const round=await a.wait(a.send('ROUND_RESOLVE_RESULT',finish),m=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(m.type));
+ assert.equal(round.type,'ROUND_RESOLVE_ACK',round.data.reason);
+ const turn=await a.rpc('TURN_COMMAND','CLAIM_TURN',{round:2});
+ assert.equal(turn.type,'TURN_COMMAND_ACK',turn.data.reason);
+ let game=(await b.canonical()).data.game;
+ assert.equal(game.gold,100);
+ const packet=damagePacket(game,30);
+ const kill=await a.rpc('COMBAT_COMMAND','',{round:2,changes:packet.changes,enemyEvents1074:[packet.event]});
+ assert.equal(kill.type,'COMBAT_COMMAND_ACK',kill.data.reason);
+ game=(await b.canonical()).data.game;
+ assert.equal(game.gold,100);
+ const crossing=require('../public/encounter-effects-v1070.js').hazardFollowUp(game);
+ assert.ok(crossing);assert.equal(crossing.serial,pending.encounterSerial33621);
+ const next=await a.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{round:2,source:'Flooded Crossing Follow-up',
+  origin:{crossingFollowUp1070:crossing.id}});
+ assert.equal(next.type,'EXPLORATION_COMMAND_ACK',next.data.reason);
+ assert.equal(next.data.result.pending.card.id,'EN030');
+ assert.equal((await b.canonical()).data.game.gold,100);
+ const follow={round:2,encounterSerial33621:next.data.result.pending.encounterSerial33621,id:'LATE-CROSSING-QUIET-ROAD'};
+ const done=await a.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',follow);
+ assert.equal(done.type,'EXPLORATION_COMMAND_ACK',done.data.reason);
+ const disk=JSON.parse(fs.readFileSync(path.join(dir,name+'.json'),'utf8')).state.game;
+ assert.equal(disk.gold,125);
+ assert.deepEqual(disk.encDiscard.map(element=>element.id),['EN021','EN030']);
+});
+
+for(const tidal of [false,true])test(`Spell Reflection leaves the Owlbear hit, cancels Rending Claws and wounds the source${tidal?' before Stormwoven Tidal Pull':''} through rejoin`,async()=>{
+ const Rule=require('../public/spell-reflection-1061.js');
+ const Trident=require('../public/trident-of-the-tides-1061.js');
+ const card={id:Rule.cardId,uid:'rending-claws-reflection',name:'Spell Reflection',cost:1,speed:'Reaction'};
+ const {a,b,name}=await room('E028',{owner:'Aldric',peer:'Vaelis',setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.partyHeroes=['Aldric','Vaelis'];g.activeHero='Aldric';g.tiles['1,0'].traits=['Arcane'];
+  g.equipped.Vaelis={Weapon:'EQ019',Accessory:[]};g.inventory.Vaelis=[];
+  if(tidal)g.equipped.Aldric={Weapon:Trident.id,Armor:'EQ090',Accessory:[]};
+  g.heroRuntimeStates={Vaelis:{hp:7,maxHp:10,x:1,y:0,actions:1,conditions:[],deck:[],hand:[card],discard:[]}};
+ }});
+ assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const started=a.messages.length;
+ assert.equal((await b.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await a.wait(started,m=>m.type==='ROUND_RESOLVE')).data;
+ const state=(await a.canonical()).data,game=state.game,enemy=one(game),enemyId=enemy.roomEnemyId3301;
+ const activationToken=`${W.phaseToken(game)}:${W.uid(game,enemy)}:1`;
+ const choiceId='REFLECT-RENDING-CLAWS',hit={id:activationToken+'/1',defender:'Aldric',before:12,after:7,heroKey:'0,0',sourceHp:18};
+ const offer={cardUid:card.uid,enemyKey:'0,0',activationToken,ability:Rule.rendingClaws,targets:['Aldric'],hit};
+ const send=(id,witness)=>a.send('ENEMY_CHOICE_REQUEST1074',{id,phaseTxnId:job.phaseTxnId,targetId:'Vaelis',
+  sourceHash1074:C.source.sha256,sourceUid:enemyId,spellReflection1061:witness});
+ const reply=(id,witness)=>a.wait(send(id,witness),message=>message.data?.id===id);
+ assert.equal((await reply('REFLECT-ZERO-HIT',{...offer,hit:{...hit,after:12}})).data.optionId,'decline');
+ assert.equal((await reply('REFLECT-WRONG-TURN',{...offer,hit:{...hit,id:activationToken+'/2'}})).data.optionId,'decline');
+ assert.equal((await reply('REFLECT-WRONG-TARGET',{...offer,hit:{...hit,defender:'Vaelis',heroKey:'1,0'}})).data.optionId,'decline');
+ assert.equal((await reply('REFLECT-WRONG-HEALTH',{...offer,hit:{...hit,sourceHp:17}})).data.optionId,'decline');
+ const offered=b.messages.length;send(choiceId,offer);
+ const prompt=(await b.wait(offered,m=>m.type==='ENEMY_CHOICE_OFFER1074'&&m.data?.id===choiceId)).data;
+ assert.equal(prompt.hero,'Vaelis');assert.equal(prompt.fallback,false);assert.match(prompt.prompt,/Owlbear.*Rending Claws.*Aldric/);
+ const accepted=a.messages.length;b.send('ENEMY_CHOICE_RESPONSE1074',{id:choiceId,optionId:'reflect'});
+ const proof=(await a.wait(accepted,m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data?.id===choiceId)).data.spellReflection1061;
+ assert.equal(proof.hitId,hit.id);
+ assert.equal(proof.retaliation.hpAfter,16);
+ assert.deepEqual(proof.retaliation.deepWounds,{enemyId,applied:true,wardSpent:false,rolls:{}});
+ game.phase='World Phase';
+ game.hp=hit.after;
+ W.activationStart(game,enemy);
+ const ctx=W.context(game,enemy),hitPlan=W.A.afterDamage(ctx,ctx.heroes.find(hero=>hero.id==='Aldric'),hit.before-hit.after);
+ assert.deepEqual(Rule.groups(game,hitPlan,hit),[{ability:Rule.rendingClaws,targets:['Aldric']}]);
+ assert.equal(Rule.play(game,proof),true);
+ W.applyPlan(game,enemy,hitPlan,{filterEffects:(_,effects)=>effects.filter(effect=>effect.ability!==proof.ability)});
+ assert.deepEqual(Rule.retaliate(game,enemy),proof.retaliation);
+ game[Rule.proofField]={[choiceId]:proof};
+ if(tidal){
+  const stormId='STORMWOVEN-AFTER-REFLECTION',tidalId='TIDAL-AFTER-REFLECTION';
+  const request=(id,details)=>a.send('ENEMY_CHOICE_REQUEST1074',{id,targetId:'Aldric',sourceUid:enemyId,
+   phaseTxnId:job.phaseTxnId,sourceHash1074:C.source.sha256,...details});
+  const hpBefore=enemy.hp;
+  const checkpoint={enemyId,round:1,heroHpBefore:hit.before,heroHpAfter:hit.after,heroKey:'0,0',enemyKey:'0,0',
+   hitId:hit.id,enemyHpBefore:hpBefore,enemyHpAfter:hpBefore-1,beforeState:copy(enemy.enemyState1074),
+   heroConditions:[],enemyConditions:copy(enemy.conditions)};
+  const response=await a.wait(request(stormId,{stormwovenReprisal:checkpoint}),
+   message=>message.type==='ENEMY_CHOICE_RESULT1074'&&message.data?.id===stormId);
+  assert.equal(response.data.used,true);assert.equal(response.data.tidalPullOffered,true);
+  const offered=await a.wait(request(tidalId,{phaseTidalPull1061:{sourceId:stormId}}),
+   message=>message.type==='ENEMY_CHOICE_OFFER1074'&&message.data?.id===tidalId);
+  assert.equal(offered.data.hero,'Aldric');assert.equal(offered.data.ability,'EQ034.TidalPull');
+  const select={id:tidalId,optionId:'1,0'};
+  assert.equal((await b.wait(b.send('ENEMY_CHOICE_RESPONSE1074',select),m=>m.data?.id===tidalId)).type,'ENEMY_CHOICE_REJECTED1074');
+  const moved=await a.wait(a.send('ENEMY_CHOICE_RESPONSE1074',select),
+   message=>message.type==='ENEMY_CHOICE_RESULT1074'&&message.data?.id===tidalId);
+  assert.deepEqual(moved.data.phaseTidalPull1061,{enemyId,destination:'1,0',turn:activationToken});
+  assert.equal(W.damageEnemy(game,enemy,1,{attackerId:'Aldric',attackerKind:'hero',isAttack:false,damageType:'Lightning'}).damage,1);
+  W.markStormwoven(game,'Aldric');
+  const move=Trident.record(game,'Aldric',enemy,{eventId:`${stormId}:tidal`,hpBefore,enemyTurn:activationToken});
+  assert.ok(move);
+  assert.equal(Trident.decide(game,'Aldric',{offerId:move.id,destination:'1,0'},{enemyTurn:activationToken}).moved,true);
+  game[Trident.phaseProofField]={[stormId]:moved.data.phaseTidalPull1061};
+ }
+ Object.assign(game,{round:2,phase:'Hero Phase'});
+ const commit=()=>a.wait(a.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,
+  fromRound:job.round,state}),m=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(m.type));
+ const [claws]=hitPlan.effects;
+ assert.equal(W.apply(game,claws),true);
+ assert.match((await commit()).data.reason,/canceled Enemy ability/);
+ W.S.remove(W.S.body(game,'Aldric'),'Bleeding');
+ W.state(game).effects=W.state(game).effects.filter(effect=>effect.ability!==proof.ability);
+ const done=await commit();assert.equal(done.type,'ROUND_RESOLVE_ACK',done.data.reason);
+ const saved=JSON.parse(fs.readFileSync(path.join(dir,name+'.json'),'utf8')).state.game;
+ assert.equal(saved.hp,7);
+ assert.equal(W.S.has(W.S.body(saved,'Aldric'),'Bleeding'),false);
+ assert.equal(one(saved).hp,tidal?15:16);
+ assert.equal(W.find(saved,enemyId,false)?.key,tidal?'1,0':'0,0');
+ assert.equal(one(saved).statusDurations33628.Bleeding.duration,'Until removed.');
+ assert.equal(saved.heroRuntimeStates.Vaelis.discard[0].uid,card.uid);
+ assert.equal(saved[Rule.proofField],undefined);
+ const credential=(await b.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+ const ended=once(b.ws,'close');b.ws.terminate();await ended;
+ const resumed=await connect(name,'Vaelis');
+ await resumed.wait(resumed.send('JOIN',{rejoinToken3321:credential}),m=>m.type==='ROOM_STATE');
+ const joined=(await resumed.canonical()).data.game;
+ assert.equal(joined.hp,7);
+ assert.equal(one(joined).hp,tidal?15:16);
+ assert.equal(W.find(joined,enemyId,false)?.key,tidal?'1,0':'0,0');
+ assert.equal(one(joined).statusDurations33628.Bleeding.duration,'Until removed.');
 });

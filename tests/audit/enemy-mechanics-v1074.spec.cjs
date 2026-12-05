@@ -69,10 +69,10 @@ function fixture(options={}){
   Object.assign(body,{actions:options.turnActions?.[hero]??3,hp:80,maxHp:80,conditions:[],stealth:false,...placement});delete body.key;
   if(hero==='Aldric')g.hero={x:point[0],y:point[1]};else Object.assign(body,{x:point[0],y:point[1]});
   g.levels[hero]=1;g.xp[hero]=0;g.equipped[hero]={Weapon:null,Offhand:null,Armor:null,Accessory:[],...options.equipped?.[hero]};g.inventory[hero]=[];
-  const weapon=g.equipped[hero].Weapon;
-  if(['EQ073','EQ019'].includes(weapon)){
-   const stock=g.equipmentDecks.Epic,index=stock.indexOf(weapon);
-   if(index<0)throw Error('Expected the stocked Epic Weapon.');
+  for(const item of [g.equipped[hero].Weapon,g.equipped[hero].Armor]){
+   if(!['EQ073','EQ019','EQ034','EQ090'].includes(item))continue;
+   const stock=g.equipmentDecks.Epic,index=stock.indexOf(item);
+   if(index<0)throw Error('Expected the stocked Epic Equipment.');
    stock.splice(index,1);
   }
   if(g.equipped[hero].Armor==='EQ092'){
@@ -2050,5 +2050,78 @@ for(const multi of [false,true])test(`${multi?'Two clients':'Solo'}: Spell Refle
   for(const page of room.pages)expect(await view(page)).toEqual(expected);
   await evidence(info,room,[{enemy:'E005',clauses:['Spell Reflection cancels the single Hero-targeting Crude Hex',
    'Vaelis deals 2 untyped damage to the original source','Bloodletter applies Bleeding until removed and survives save or rejoin']}]);
+ }finally{await room.close();}
+});
+
+for(const {multi,tidal} of [{multi:false},{multi:true},{multi:true,tidal:true}])
+test(`${multi?'Two clients':'Solo'}: Spell Reflection cancels Rending Claws but keeps the Owlbear Attack damage${tidal?' before Stormwoven Tidal Pull':''}`,async({browser},info)=>{
+ const encounter='reflection-rending-claws';
+ const room=await setup(browser,{party:['Aldric','Vaelis'],turnActions:{Aldric:2,Vaelis:2},
+  heroes:{Vaelis:{key:'-1,0'}},tiles:{'-1,0':{id:'L068',name:"Scholar's Row",terrain:'Urban',
+   traits:['Urban','Academic','Arcane'],edges:{W:false,E:true},visited:true,revealResolved:true}},
+  cards:{Vaelis:['H004-009']},equipped:{Vaelis:{Weapon:'EQ019'},...(tidal?{Aldric:{Weapon:'EQ034',Armor:'EQ090'}}:{})},
+  activeEncounterToken:encounter,
+  enemies:[{id:'E028',patch:{enemyState1074:{receipts:{TerrifyingRoar:encounter}}}}]},multi);
+ try{
+  const offers=[];
+  for(const page of room.pages){
+   page.removeAllListeners('dialog');
+   page.on('dialog',dialog=>{
+    if(dialog.type()==='confirm'&&dialog.message().includes('Spell Reflection')){
+     offers.push(dialog.message());
+     return multi?dialog.dismiss():dialog.accept();
+    }
+    return dialog.dismiss();
+   });
+  }
+  const before=await room.pages[0].evaluate(()=>heroCurrentHp('Aldric'));
+  const round=finishRound(room);
+  const defense=room.pages[0].locator('#reactionOverlay');
+  await expect(defense).toContainText('Owlbear is attacking Aldric');
+  await defense.locator('#declineReaction').click();
+  if(multi){
+   const owner=room.pages[1],choice=owner.locator('#reactionOverlay');
+   await expect(choice).toContainText('Rending Claws on Aldric');
+   await expect(room.pages[0].locator('#reactionOverlay')).toBeHidden();
+   await choice.getByRole('button',{name:'Play Spell Reflection (1 Action)'}).click();
+  }
+  if(tidal){
+   const movement=room.pages[0].locator('#reactionOverlay');
+   await expect(movement).toContainText('Tidal Pull');
+   await expect(room.pages[1].locator('#reactionOverlay')).toBeHidden();
+   await movement.getByRole('button',{name:'Push to Enemy rules road 1'}).click();
+  }
+  await round;
+  const view=page=>page.evaluate(tile=>{
+   const enemy=g.tiles[tile].enemies.find(enemy=>enemyId322(enemy)==='E028');
+   return {hp:enemy?.hp,bleeding:ascStatusRules33627.has(enemy,'Bleeding'),aldric:heroCurrentHp('Aldric'),
+    duration:enemy?.statusDurations33628?.Bleeding?.duration,aldricBleeding:heroHasCondition('Aldric','Bleeding')};
+  },tidal?'1,0':'0,0');
+  const outcome=await view(room.pages[0]);
+  expect(outcome).toMatchObject({hp:tidal?15:16,bleeding:true,duration:'Until removed.',aldricBleeding:false});
+  expect(outcome.aldric).toBeLessThan(before);
+  expect(outcome.aldric).toBeGreaterThan(0);
+  for(const page of room.pages)expect(await view(page)).toEqual(outcome);
+  if(multi){
+   const result=await room.pages[0].evaluate(()=>enemyAudit1074.packets.find(
+    packet=>packet.type==='ENEMY_CHOICE_RESULT1074'&&packet.data.spellReflection1061)?.data.spellReflection1061);
+   expect(result).toMatchObject({targets:['Aldric'],arcane:true,ability:'E028.RendingClaws',hitId:expect.stringMatching(/\/1$/),
+    retaliation:{hpBefore:18,hpAfter:16,damage:2,deepWounds:{applied:true}}});
+   if(tidal){
+    const push=await room.pages[0].evaluate(()=>enemyAudit1074.packets.find(
+     packet=>packet.type==='ENEMY_CHOICE_RESULT1074'&&packet.data.phaseTidalPull1061)?.data);
+    expect(push).toMatchObject({answeredBy:'Aldric',phaseTidalPull1061:{enemyId:result.enemyId,destination:'1,0'}});
+   }
+   expect(offers).toHaveLength(0);
+  }else{
+   expect(offers).toHaveLength(1);expect(offers[0]).toContain('Rending Claws');
+   const paid=await room.pages[0].evaluate(()=>enemyAudit1074.reactions.filter(reaction=>reaction.id==='H004-009'));
+   expect(paid).toEqual([{hero:'Vaelis',id:'H004-009',accepted:true,before:2,after:1,inHand:false,inDiscard:true}]);
+  }
+  await reload(room,multi?1:0);
+  for(const page of room.pages)expect(await view(page)).toEqual(outcome);
+  await evidence(info,room,[{enemy:'E028',clauses:['the Owlbear Attack deals positive damage to Aldric before Rending Claws',
+   'the accepted Spell Reflection cancels the Bleeding rider, and the Attack Health loss persists',
+   'Vaelis deals 2 untyped damage and applies lasting Bloodletter Bleeding to the original Owlbear']}]);
  }finally{await room.close();}
 });

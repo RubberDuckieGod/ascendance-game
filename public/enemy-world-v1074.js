@@ -1251,7 +1251,13 @@ function damageEnemy(g,en,amount,attack={},options={}){
   const orders=typeof module==='object'&&module.exports?require('./captains-orders-1061.js'):globalThis.ascCaptainsOrders1061;
   orders?.recordDefeat(g,en,{hpBefore:before,actor:hero,eventId:attack.eventId});
  }
- if(before>0&&en.hp===0){recordCraftingDefeat(g,en);q055RecordGuardDefeat(g,en);q059RecordDefeat(g,en);owlbearHunt()?.recordDefeat(g,en,hero)}
+ if(before>0&&en.hp===0){
+  recordCraftingDefeat(g,en);q055RecordGuardDefeat(g,en);q059RecordDefeat(g,en);owlbearHunt()?.recordDefeat(g,en,hero);
+  if(g.searchTravelGold1061){
+   const searchGold=typeof module==='object'&&module.exports?require('./search-travel-gold-1061.js'):globalThis.ascSearchTravelGold1061;
+   searchGold?.recordDefeats(g,[{enemyId:en.roomEnemyId3301||q.uid,hpBefore:before,hpAfter:0}]);
+  }
+ }
  if(before>0&&en.hp===0&&q057IsBoss(g,en))q057RecordBossDefeat(g,q);
  if(g.campaign?.currentQuest==='Q024'&&num(en.hp)>0){const id=enemyId(en),quest=questState(g);quest.flags??={};if(id==='E049'&&(num(en.hp)<=13||num(quest.counters?.haleStrain)>=3)){const followsHale=!en.summoned1074&&!en.encounterToken;q.t.enemies=q.t.enemies.filter(e=>e!==en);apply(g,{type:'spawn',enemyId:'E050',key:q.key,count:1,sourceId:'Q024',sourceUid:q.uid,ability:'Q024.SovereignStage'},options);if(party(g).length>=4)apply(g,{type:'spawn',enemyId:'E045',key:q.key,count:1,sourceId:'Q024',sourceUid:q.uid,ability:'Q024.SovereignStage'},options);q024BindSovereign(g,null,{followsHale});log(options,'Q024: Hale transforms into the Veiled Sovereign after the current damage effect.')}if(id==='E050'&&num(en.hp)<=15&&!quest.flags.sovereignSurge){quest.flags.sovereignSurge=true;apply(g,{type:'immediateActivation',sourceId:'Q024',sourceUid:q.uid,targetUid:q.uid,ability:'Q024.SovereignSurge',round:g.round},options)}}
  if(num(en.hp)<=0&&!en.enemyState1074?.defeatProcessed){

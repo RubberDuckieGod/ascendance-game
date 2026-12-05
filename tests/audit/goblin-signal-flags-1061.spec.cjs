@@ -57,9 +57,9 @@ async function open(page, url, errors) {
   await page.waitForFunction(() => window.ascEncounterDeck33624 && window.ascDowntime33622);
 }
 
-async function seed(page, { search = 'SD069', encounter = 'EN030', online = false, location, fixed, actions=3 } = {}) {
-  return page.evaluate(({ search, encounter, online, reward, location, fixed, actions }) => {
-    init('Q003', online ? ['Garruk', 'Rowan'] : ['Garruk']);
+async function seed(page, { search = 'SD069', encounter = 'EN030', online = false, location, fixed, actions=3, quest='Q003', followUp=null } = {}) {
+  return page.evaluate(({ search, encounter, online, reward, location, fixed, actions, quest, followUp }) => {
+    init(quest, online ? ['Garruk', 'Rowan'] : ['Garruk']);
     g.campaign.instanceId32537 = 'goblin-signal-audit';
     if (!ascMasterworksDowntimeCapability1061.activateFresh(g)) throw Error('Masterworks did not activate.');
     const tileId = location ?? (search === 'SD072' ? 'L010' : 'L006');
@@ -75,6 +75,12 @@ async function seed(page, { search = 'SD069', encounter = 'EN030', online = fals
     g.encDeck = [structuredClone(ENCS.find(card => card.id === encounter))];
     if (fixed != null) g.encDeck[0].fixedSeverity = fixed;
     g.encDiscard = [];
+    if (followUp) {
+      const extra=structuredClone(ENCS.find(card=>card.id===followUp.id));
+      extra.fixedSeverity=followUp.fixed;
+      g.encDeck.push(extra);
+      if(followUp.equipment)g.equipmentDecks={Rare:[followUp.equipment]};
+    }
     g.searchDeck = [structuredClone(SEARCH.find(card => card.id === search))];
     if (!valid(g.searchDeck[0], tile)) throw Error(`${tileId} must be eligible for ${search}.`);
     g.lootDeck = [reward, reward];
@@ -95,7 +101,7 @@ async function seed(page, { search = 'SD069', encounter = 'EN030', online = fals
       save.explorationAuthority3305 = { version: '3.30.7', seq: 6, pendingByHero: {} };
     }
     return save;
-  }, { search, encounter, online, reward, location, fixed, actions });
+  }, { search, encounter, online, reward, location, fixed, actions, quest, followUp });
 }
 
 async function join(page, hero) {
@@ -564,4 +570,151 @@ for(const online of [false,true])signalTest(`SD048 Poisonous Spores settles fina
  }finally{
   await actorContext.close();if(peerContext)await peerContext.close();
  }
+});
+
+const linkedSearchCases=[
+ {search:'SD064',name:'Predator Signs',encounter:'EN012',encounterName:'Spider Webs',severity:1,amount:10},
+ {search:'SD064',name:'Predator Signs',encounter:'EN030',encounterName:'Quiet Road',severity:1,amount:0},
+ {search:'SD090',name:'Missing Patrol',encounter:'EN030',encounterName:'Quiet Road',severity:1,amount:25},
+ {search:'SD090',name:'Missing Patrol',encounter:'EN003',encounterName:'Scout Patrol',severity:3,amount:25,combat:true},
+];
+for(const online of [false,true])for(const scenario of linkedSearchCases)signalTest(
+ `${scenario.search} ${scenario.encounter} completes its printed Search follow-up in ${online?'two clients':'solo'}`,
+ async({browser,server},info)=>{
+  const ownerContext=await browser.newContext(),peerContext=online?await browser.newContext():null;
+  const errors=[],acks=[],commands=[];
+  let actor=await ownerContext.newPage();
+  const peer=peerContext?await peerContext.newPage():null;
+  const file=path.join(server.dir,`${room}.json`),measured={};
+  const startActions=scenario.combat?3:1;
+  actor.on('websocket',socket=>{
+   socket.on('framesent',({payload})=>{const p=JSON.parse(String(payload));if(p.type==='EXPLORATION_COMMAND')commands.push(p.data)});
+   socket.on('framereceived',({payload})=>{const p=JSON.parse(String(payload));if(/^EXPLORATION_COMMAND_(ACK|REJECTED)$/.test(p.type))acks.push(p)});
+  });
+  try{
+   await open(actor,server.url,errors);
+   if(peer)await open(peer,server.url,errors);
+   const state=await seed(actor,{search:scenario.search,location:'L001',encounter:scenario.encounter,
+    online,fixed:scenario.severity,actions:startActions});
+   if(peer){
+    fs.writeFileSync(file,JSON.stringify({room,state}));
+    await join(actor,'Garruk');await join(peer,'Rowan');
+    await actor.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Garruk');
+   }
+   const quantify=game=>{const body=game.heroRuntimeStates.Garruk;return {gold:game.gold,searches:game.tiles['0,0'].searchCount,
+    scouts:game.tiles['0,0'].enemies.filter(e=>e.hp>0).length,actions:body.actions,
+    poisoned:(body.conditions||[]).some(c=>(typeof c==='string'?c:c.name)==='Poisoned'),
+    actorHp:body.hp,deck:game.encDeck.length,discard:game.encDiscard.map(card=>card.id),
+    bonuses:Object.values(game.searchTravelGold1061?.entries||{}).map(r=>[r.searchId,r.amount,r.status])}};
+   const read=async()=>quantify((peer?await canonical(peer):await actor.evaluate(()=>({game:g}))).game);
+   const before=await read();
+   expect(before).toMatchObject({gold:100,searches:0,scouts:0,actions:startActions,poisoned:false,deck:1,discard:[],bonuses:[]});
+   await drawSearch(actor,scenario.search,scenario.name);
+   await actor.locator('#resolveSearch').click();
+   await encounterPending(actor,scenario.encounter,scenario.encounterName);
+   expect(await actor.evaluate(()=>pEnc.severity)).toBe(scenario.severity);
+   const waiting={...before,searches:1,actions:startActions-1,deck:0};
+   expect(await read()).toEqual(waiting);
+   await actor.locator('#resolveEnc').click();
+   await actor.waitForFunction(()=>!pEnc);
+   if(scenario.combat){
+    const battling={...waiting,scouts:2,discard:[scenario.encounter],bonuses:[[scenario.search,scenario.amount,'combat']]};
+    await expect.poll(read).toEqual(battling);
+    measured.started=await read();
+    await actor.locator('#attack').click();
+    await expect.poll(read).toEqual({...battling,scouts:1,actions:1});
+    measured.afterFirst=await read();
+    await actor.locator('#attack').click();
+   }
+   const settled={gold:100+scenario.amount+(scenario.combat?10:0),searches:1,scouts:0,deck:0,discard:[scenario.encounter],
+    bonuses:scenario.amount?[[scenario.search,scenario.amount,'awarded']]:[]};
+   await expect.poll(read).toMatchObject(settled);
+   if(peer){
+    const resolve=commands.findLast(c=>c.op==='ENCOUNTER_RESOLVE');
+    await actor.evaluate(cmd=>mpSend('EXPLORATION_COMMAND',cmd),resolve);
+    await expect.poll(()=>acks.some(p=>p.data.id===resolve.id&&p.data.duplicate)).toBe(true);
+    await actor.close();actor=await ownerContext.newPage();await open(actor,server.url,errors);await join(actor,'Garruk');
+    await expect.poll(()=>actor.evaluate(()=>g.gold)).toBe(settled.gold);
+    expect(await read()).toMatchObject(settled);
+   }
+   expect(errors).toEqual([]);
+   measured.settled=await read();
+  }finally{
+   await info.attach('linked-search-gold',{body:JSON.stringify(measured),contentType:'application/json'});
+   await ownerContext.close();if(peerContext)await peerContext.close();
+  }
+ });
+
+for(const online of [false,true])signalTest(`SD090 waits for the printed Supply Wagon Wreck follow-up in ${online?'two clients':'solo'}`,async({browser,server},info)=>{
+ const actorContext=await browser.newContext(),peerContext=online?await browser.newContext():null;
+ const actor=await actorContext.newPage(),peer=peerContext?await peerContext.newPage():null;
+ const errors=[];
+ try{
+  await open(actor,server.url,errors);
+  if(peer)await open(peer,server.url,errors);
+  const state=await seed(actor,{quest:'Q007',location:'L047',search:'SD090',encounter:'EN027',online,fixed:7,actions:1,
+   followUp:{id:'EN030',fixed:6,equipment:'EQ024'}});
+  if(peer){
+   fs.writeFileSync(path.join(server.dir,`${room}.json`),JSON.stringify({room,state}));
+   await join(actor,'Garruk');await join(peer,'Rowan');
+   await actor.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Garruk');
+  }
+  const read=async()=>{
+   const game=(peer?await canonical(peer):await actor.evaluate(()=>({game:g}))).game;
+   return {gold:game.gold,equipment:game.partyHeroes.flatMap(hero=>(game.inventory[hero]||[]).filter(item=>item.id==='EQ024').map(()=>hero)),
+    stock:game.equipmentDecks.Rare,discard:game.encDiscard.map(card=>card.id).sort(),
+    deck:game.encDeck.map(card=>card.id)};
+  };
+  expect(await read()).toEqual({gold:100,equipment:[],stock:['EQ024'],discard:[],deck:['EN027','EN030']});
+  await drawSearch(actor,'SD090','Missing Patrol');
+  await actor.locator('#resolveSearch').click();
+  await encounterPending(actor,'EN027','Supply Wagon Wreck');
+  await actor.locator('#resolveEnc').click();
+  await encounterPending(actor,'EN030','Quiet Road');
+  expect(await actor.evaluate(()=>({severity:pEnc.severity,mode:pEnc.severityMode}))).toEqual({severity:3,mode:'fixed'});
+  await expect.poll(read).toEqual({gold:100,equipment:['Garruk'],stock:[],discard:[],deck:[]});
+  await actor.locator('#resolveEnc').click();
+  await expect.poll(read).toEqual({gold:125,equipment:['Garruk'],stock:[],discard:['EN027','EN030'],deck:[]});
+  expect(errors).toEqual([]);
+  await info.attach('deferred-search-reward',{body:JSON.stringify(await read()),contentType:'application/json'});
+ }finally{await actorContext.close();if(peerContext)await peerContext.close()}
+});
+
+for(const online of [false,true])signalTest(`SD064 waits for the printed Warg Hunt reward choice in ${online?'two clients':'solo'}`,async({browser,server},info)=>{
+ const actorContext=await browser.newContext(),peerContext=online?await browser.newContext():null;
+ const actor=await actorContext.newPage(),peer=peerContext?await peerContext.newPage():null;
+ const errors=[];
+ try{
+  await open(actor,server.url,errors);
+  if(peer)await open(peer,server.url,errors);
+  const state=await seed(actor,{location:'L001',search:'SD064',encounter:'EN005',online,fixed:1,actions:4});
+  if(peer){
+   fs.writeFileSync(path.join(server.dir,`${room}.json`),JSON.stringify({room,state}));
+   await join(actor,'Garruk');await join(peer,'Rowan');
+   await actor.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Garruk');
+  }
+  const read=async()=>{
+   const game=(peer?await canonical(peer):await actor.evaluate(()=>({game:g}))).game;
+   return {gold:game.gold,wolf:game.tiles['0,0'].enemies.find(enemy=>enemy.hp>0)?.hp||0,
+    reward:Object.values(game.beastEncounterRewards1061||{}).map(row=>row.stage),
+    search:Object.values(game.searchTravelGold1061?.entries||{}).map(row=>[row.searchId,row.amount,row.status])};
+  };
+  await drawSearch(actor,'SD064','Predator Signs');
+  await actor.locator('#resolveSearch').click();
+  await encounterPending(actor,'EN005','Warg Hunt');
+  await actor.locator('#resolveEnc').click();
+  await expect.poll(async()=>(await read()).wolf).toBeGreaterThan(0);
+  for(let hit=0;hit<3&&(await read()).wolf;hit++){
+   const hp=(await read()).wolf;
+   await actor.locator('#attack').click();
+   await expect.poll(async()=>(await read()).wolf).toBeLessThan(hp);
+  }
+  const reward=actor.getByRole('button',{name:'Gain 25 Gold',exact:true});
+  await expect(reward).toBeVisible();
+  await expect.poll(read).toEqual({gold:100,wolf:0,reward:['ready'],search:[['SD064',10,'combat']]});
+  await reward.click();
+  await expect.poll(read).toEqual({gold:135,wolf:0,reward:['resolved'],search:[['SD064',10,'awarded']]});
+  expect(errors).toEqual([]);
+  await info.attach('deferred-search-reward',{body:JSON.stringify(await read()),contentType:'application/json'});
+ }finally{await actorContext.close();if(peerContext)await peerContext.close()}
 });

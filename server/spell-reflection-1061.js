@@ -5,6 +5,22 @@ const {isDeepStrictEqual}=require('node:util');
 const Rule=require('../public/spell-reflection-1061.js');
 const W=require('../public/enemy-world-v1074.js');
 const {enemyEntryRoute}=require('./dragonfire-overwatch-1061.js');
+const points=value=>Number.isSafeInteger(value)&&value>0;
+
+function rendingClaws(game,entry,context,witness){
+ const {hit}=witness,defender=context.heroes.find(hero=>hero.id===hit?.defender);
+ if(W.enemyId(entry.en)!=='E028'||witness.ability!==Rule.rendingClaws||
+    hit?.id!==witness.activationToken+'/1'||!defender?.targetable||
+    defender.key!==witness.enemyKey||hit.heroKey!==defender.key||hit.sourceHp!==entry.en.hp||
+    !points(hit.before)||!points(hit.after)||hit.after>=hit.before||
+    hit.before>Math.max(defender.hp,defender.maxHp))return null;
+ const damage=hit.before-hit.after;
+ const mods=W.attackMods(game,entry.en,defender,{preview:true,isAttack:true,melee:true,ranged:false});
+ const maximum=6+Math.max(0,Number(context.enemy.attack)+Number(mods.attackBonus||0));
+ if(damage>maximum)return null;
+ W.S.body(game,defender.id).hp=defender.hp=hit.after;
+ return W.A.afterDamage({...context,attack:{isAttack:true,melee:true,ranged:false,damage}},defender,damage);
+}
 
 function offer(game,enemyId,witness,{immediateEnemy,prior=[],withRules=(_,run)=>run(),random=()=>randomInt(6)/6}={}){
  if(typeof witness.cardUid!=='string'||typeof witness.activationToken!=='string'||
@@ -29,14 +45,17 @@ function offer(game,enemyId,witness,{immediateEnemy,prior=[],withRules=(_,run)=>
   if(!Rule.play(trial,play))return null;
   if(play.retaliation?.vampiric)W.rememberVampiricBrace(trial,{hero:Rule.hero,effects:play.retaliation.vampiric.effects});
  }
- const context=W.context(trial,en),plan=W.A.actionPlan(context,W.B.chooseTarget(context));
- const group=Rule.groups(trial,plan).find(group=>group.ability===witness.ability);
+ const context=W.context(trial,en);
+ const plan=Object.hasOwn(witness,'hit')?rendingClaws(trial,entry,context,witness):
+  W.A.actionPlan(context,W.B.chooseTarget(context));
+ if(!plan)return null;
+ const group=Rule.groups(trial,plan,witness.hit).find(group=>group.ability===witness.ability);
  if(!group||!isDeepStrictEqual(group.targets,witness.targets))return null;
  const proof=Rule.offer(trial,group.targets,witness.cardUid);
  if(!proof||!Rule.play(trial,proof))return null;
  W.applyPlan(trial,en,plan,{filterEffects:(_,effects)=>effects.filter(effect=>effect.ability!==group.ability)});
  const retaliation=proof.arcane?withRules(trial,()=>Rule.retaliate(trial,en,{random})):null;
- return {...proof,enemyId,sourceUid:entry.uid,ability:group.ability,activationToken:witness.activationToken,retaliation};
+ return {...proof,enemyId,sourceUid:entry.uid,ability:group.ability,activationToken:witness.activationToken,...(witness.hit?{hitId:witness.hit.id}:{}),retaliation};
 }
 
 module.exports={offer};

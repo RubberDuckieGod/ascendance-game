@@ -162,6 +162,7 @@ function prepareRitualCircle(shaman=false){
  const encounter=shaman?'EN018':'EN030';
  g.encDeck=[{...structuredClone(ENCS.find(card=>card.id===encounter)),fixedSeverity:4}];g.encDiscard=[];
  if(shaman){
+  g.campaign.activeEvent='WE002';
   const swords=g.equipmentDecks.Legendary,at=swords.indexOf('EQ008');
   if(at<0)throw Error('Expected a physical Dragonsteel Longsword for the Q006 combat checkpoint.');
   swords.splice(at,1);
@@ -261,7 +262,7 @@ isolated('Q006 Ritual Circle advances its printed Dark Ritual and gates Search a
  const reward=page.locator('#desecratedAltar1061').getByRole('button',{name:'Draw 1 source-matched Loot card',exact:true});
  const inspect=()=>page.evaluate(key=>{
   const tile=g.tiles[key];
-  return {round:g.round,position:g.hero,actions:g.actions,tokens:tile.ritualTokens||0,processed:tile.ritualRound1061,
+  return {event:g.campaign.activeEvent,round:g.round,position:g.hero,actions:g.actions,tokens:tile.ritualTokens||0,processed:tile.ritualRound1061,
    enemies:tile.enemies.map(enemy=>({id:enemy.workbookId,hp:enemy.hp})),stock:g.lootDeck.filter(id=>id==='LT095').length};
  },altarKey);
  const finishRound=async round=>{
@@ -280,7 +281,7 @@ isolated('Q006 Ritual Circle advances its printed Dark Ritual and gates Search a
  const chalk=page.locator('#firstVisitDialog1061');
  if(await chalk.isVisible())await chalk.getByRole('button',{name:'Decline this feature'}).click();
  const entered=await inspect();
- expect(entered).toMatchObject({round:3,position,tokens:0,enemies:[{id:'E005',hp:5}]});
+ expect(entered).toMatchObject({event:'WE002',round:3,position,tokens:0,enemies:[{id:'E005',hp:5}]});
  await finishRound(4);
  await expect(location).toContainText('Ritual Tokens: 1/3');
  const first=await inspect();
@@ -290,9 +291,18 @@ isolated('Q006 Ritual Circle advances its printed Dark Ritual and gates Search a
  const second=await inspect();
  expect(second).toMatchObject({round:5,tokens:2,processed:4});
  await expect(page.locator('#search')).toBeDisabled();
- await activate(disrupt);
+ await page.setViewportSize({width:390,height:844});
+ await expect(page.locator('#ascPhone1074')).toBeVisible();
+ await expect(page.locator('[data-phone-command="search"]')).toBeDisabled();
+ await page.locator('#phoneLocationInfo1074').click();
+ const phoneRitual=page.locator('#phoneRitualCircle1061');
+ await expect(phoneRitual).toContainText('Ritual Tokens: 2/3');
+ await phoneRitual.getByRole('button',{name:'Disrupt Ritual · 1 Action',exact:true}).click();
+ await expect(phoneRitual).toContainText('Ritual Tokens: 1/3');
  const partial=await inspect();
  expect(partial).toMatchObject({round:5,tokens:1,actions:second.actions-1});
+ await page.locator('#phoneMoreClose1074').click();
+ await page.setViewportSize({width:1280,height:900});
 
  await page.evaluate(()=>{window.altarRandom=Math.random;Math.random=()=>0.999});
  try{

@@ -4230,6 +4230,14 @@ function startEncounter(source,origin=null){
  const severity=sr.severity+(ambush?.modifier||0);
  if(ctx.goblinSignalLocal1061)card={...card,goblinSignalLocal1061:ctx.goblinSignalLocal1061};
  pEnc={card,source,roll:severity,baseRoll:sr.baseRoll,severity,worldModifier:sr.modifier,fixedSeverity:sr.mode==='fixed'?sr.severity:null,severityMode:sr.mode,text:encResult(card,severity),origin:ctx,...(ambush?{ambush1061:ambush}:{})};
+ const linkedSearch=source==='Search Card'&&window.ascSearchTravelGold1061?.handles(ctx.searchTravelGoldCard1061);
+ if(linkedSearch||ctx.searchRewardFollowUp1061){
+  const mechanics=g.mechanics33621??={heroes:{}};
+  mechanics.encounterSerial=Number(mechanics.encounterSerial||0)+1;
+  pEnc.encounterSerial33621=mechanics.encounterSerial;
+  if(linkedSearch)ascSearchTravelGold1061.link(g,pEnc,ctx.searchTravelGoldCard1061);
+  else ascSearchTravelGold1061.continueWith(g,ctx.searchRewardFollowUp1061,pEnc);
+ }
  $('#encPanel').classList.remove('hidden');$('#encName').textContent=card.name;
  $('#severity').textContent=(sr.mode==='fixed'?`${severity} (Fixed — no Severity Roll)`:`${severity} (d6 ${sr.baseRoll}${sr.modifier?` ${sr.modifier>0?'+':''}${sr.modifier} World Event`:''})`)+ambushSeverityLabel1061(ambush);
  $('#encEffect').textContent=pEnc.text;
@@ -5148,6 +5156,7 @@ function searchLookExploration(n=1,mayDiscard=false){let a=g.searchDeck.slice(0,
 function searchStartEncounter(state,c,mod=0,after=null){
  const origin={x:state.x,y:state.y,hero:state.hero,searchSeverityMod:mod};
  if(c.id==='SD062')origin.ambushSearch1061=c.id;
+ if(window.ascSearchTravelGold1061?.handles(c.id))origin.searchTravelGoldCard1061=c.id;
  if(c.id==='SD066')origin.brokenBarricade=true;
  if(c.id==='SD069'){
    if(scoutKitRoomMode1061())return;
@@ -5200,7 +5209,7 @@ function searchResolveWorkbook(state,c,t){let h=state.hero,id=c.id,trigger=null;
  case'SD049':searchDamage(h,1,c.name);searchActions(h,-1);break;case'SD050':searchDamage(h,1,c.name);trigger={mod:0};break;case'SD051':searchHeroesAt(state.x,state.y).forEach(x=>searchDamage(x,1,c.name));break;
  case'SD052':searchHeroesAt(state.x,state.y).forEach(x=>searchAddCond(x,'Slowed'));break;case'SD053':searchAddCond(h,'Rooted');break;case'SD054':searchHeroState(h).movementEndedRound=g.round;break;case'SD055':searchAddCond(h,'Burning');break;
  case'SD056':searchAddCond(h,'Weakened');drawSearchLootForHero(h,t);break;case'SD057':g.gold+=10;trigger={mod:0};break;case'SD058':t.rubbleSearch=true;break;case'SD059':searchDamage(h,1,c.name);searchHeroState(h).noHealUntilTurnEnd=true;break;
- case'SD060':case'SD063':trigger={mod:1};break;case'SD061':case'SD062':case'SD067':trigger={mod:0};break;case'SD064':trigger={mod:0,beastGold:10};break;case'SD065':trigger={mod:0,goblinGold:10};break;case'SD066':trigger={mod:-1};break;
+ case'SD060':case'SD063':trigger={mod:1};break;case'SD061':case'SD062':case'SD067':trigger={mod:0};break;case'SD064':trigger={mod:0};break;case'SD065':trigger={mod:0,goblinGold:10};break;case'SD066':trigger={mod:-1};break;
  case'SD068':trigger={mod:0,beastGuard:true};break;case'SD069':trigger={mod:1};break;case'SD070':trigger={mod:0,after:{gold:15}};break;case'SD071':partyHeroes().forEach(x=>searchDrawHero(x,1));trigger={mod:1};break;case'SD072':trigger={mod:2};break;
  case'SD073':trigger={mod:0};log('Beast Territory: if the drawn Encounter is not Beast, use the Encounter deck controls to bottom it and draw again.');break;case'SD074':trigger={mod:0};break;case'SD075':trigger={mod:1};g.noRetreatUntilEnemyDefeated=true;break;
  case'SD076':if(confirm('Wounded Hunter: spend 1 additional Action to help?')){if((searchHeroState(h).actions||0)>0){searchActions(h,-1);g.gold+=20;searchLookEncounter(1)}else log('Wounded Hunter: not enough Actions to help.')}break;
@@ -5212,7 +5221,7 @@ function searchResolveWorkbook(state,c,t){let h=state.hero,id=c.id,trigger=null;
  case'SD084':{let who=choosePartyHero(searchHeroesAt(state.x,state.y),'Old Soldier: choose Hero');if(who)searchAddCond(who,'Inspired')}break;case'SD085':log('Treasure Seeker: choose between the next two Exploration cards.');searchLookExploration(2);break;
  case'SD086':g.gold+=10;if(['WE001','WE002'].includes(g.campaign?.activeEvent))searchLookEncounter(1);break;case'SD087':if(q001Active())g.gold+=20;else searchHeroesAt(state.x,state.y).forEach(x=>searchHeal(x,1,c.name));break;
  case'SD088':drawSearchLootForHero(h,t);searchAddCond(h,'Inspired');break;case'SD089':g.searchWarPlans=(g.searchWarPlans||0)+1;log('Goblin War Plans kept: may reduce one Travel Encounter Severity by 2.');break;
- case'SD090':trigger={mod:0,after:{gold:25}};break;case'SD091':if(/captive/i.test(String(g.campaign?.effects||'')))searchActions(h,1);else drawSearchLootForHero(h,t);break;
+ case'SD090':trigger={mod:0};break;case'SD091':if(/captive/i.test(String(g.campaign?.effects||'')))searchActions(h,1);else drawSearchLootForHero(h,t);break;
  case'SD092':g.searchConditionWardRound=g.round;break;case'SD093':g.gold+=20;g.searchNextGoblinEncounterMod=-1;break;case'SD094':searchLookEncounter(3,true);g.gold+=10;break;case'SD095':searchDrawHero(h,1);searchHeal(h,1,c.name);break;
  case'SD098':if(g.campaign?.currentQuest==='Q003'){g.q003BeaconDiscountRound=g.round;log('Beacon Instructions: Fallen Watchtower Beacon costs 1 fewer Action this round.')}else searchDrawHero(h,1);break;
  case'SD099':g.gold+=30;drawSearchLootForHero(h,t);if(g.campaign?.activeEvent==='WE004')partyHeroes().forEach(x=>searchDrawHero(x,1));break;case'SD100':partyHeroes().filter(x=>!heroDefeated(x)).forEach(x=>{searchHeal(x,2,c.name);searchRemoveNegative(x)});break;
@@ -10711,7 +10720,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
        const regionalPressureLabel=window.ascEncounterEffects1070?.pressureLabel(p)||'';
        if(p.source==='First Visit Follow-up')delete g.forceNextEncounterSeverity320;
        g.mechanics33621??={heroes:{}};if(p.encounterSerial33621)g.mechanics33621.encounterSerial=p.encounterSerial33621;
-       pEnc={card:clone(p.card),source:p.source,roll:p.severity,baseRoll:p.baseRoll,severity:p.severity,worldModifier:p.worldModifier,regionalPressure1070:window.ascEncounterEffects1070?.pressureModifier(p),fixedSeverity:p.fixedSeverity,severityMode:p.severityMode,forewarned1058:!!p.forewarned1058,text:p.text,origin:clone(p.origin||{}),firstVisitTileKey:p.firstVisitTileKey||null,truePaths33621:clone(p.truePaths33621||null),encounterSerial33621:p.encounterSerial33621,effectSeed1070:p.effectSeed1070,goblinSignalSearch1061:clone(p.goblinSignalSearch1061||null),ambush1061:p.ambush1061,ancientWisdom1061:clone(p.ancientWisdom1061||null),roomHero3300:p.hero,roomAuthority3305:true};
+       pEnc={card:clone(p.card),source:p.source,roll:p.severity,baseRoll:p.baseRoll,severity:p.severity,worldModifier:p.worldModifier,regionalPressure1070:window.ascEncounterEffects1070?.pressureModifier(p),fixedSeverity:p.fixedSeverity,severityMode:p.severityMode,forewarned1058:!!p.forewarned1058,text:p.text,origin:clone(p.origin||{}),firstVisitTileKey:p.firstVisitTileKey||null,truePaths33621:clone(p.truePaths33621||null),encounterSerial33621:p.encounterSerial33621,effectSeed1070:p.effectSeed1070,goblinSignalSearch1061:clone(p.goblinSignalSearch1061||null),searchTravelGold1061:clone(p.searchTravelGold1061||null),ambush1061:p.ambush1061,ancientWisdom1061:clone(p.ancientWisdom1061||null),roomHero3300:p.hero,roomAuthority3305:true};
        $('#encPanel').classList.remove('hidden');$('#encName').textContent=p.card?.name||'Encounter';$('#severity').textContent=(p.severityMode==='fixed'?`${p.severity} (Fixed — no Severity Roll)`:`${p.severity} (d6 ${p.baseRoll}${p.worldModifier?` ${p.worldModifier>0?'+':''}${p.worldModifier} World Event`:''}${p.forewarned1058?' -1 Forewarned':''})`)+ambushSeverityLabel1061(p.ambush1061)+(regionalPressureLabel?' ·'+regionalPressureLabel:'');$('#encEffect').textContent=p.text||'';
        const sig=`${p.hero}|${cardKey(p.card)}|${p.round}|${p.severity}`;if(lastEncounterSig!==sig){lastEncounterSig=sig;if(p.severityMode==='fixed')log(`ENCOUNTER (${p.source}): ${p.card?.name} uses fixed Severity ${p.severity}. No d6 Severity Roll is made; Severity Roll modifiers do not apply.`);else log(`ENCOUNTER (${p.source}): ${p.card?.name} — room Severity Roll d6 ${p.baseRoll}${p.worldModifier?` ${p.worldModifier>0?'+':''}${p.worldModifier} World Event`:''}${p.forewarned1058?' -1 Forewarned':''}${regionalPressureLabel} = ${p.severity}.`)}
      }else if(p.kind==='explore'&&(!pLoc||pLoc.roomAuthority3305&&cardKey(pLoc)!==cardKey(p.tile))){
@@ -10946,7 +10955,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
      return true;
     }finally{resolvingSearchGold1061=false}
    }
-   if(['SD060','SD061','SD062','SD063','SD066','SD067','SD072'].includes(searchId))return resolveEncounterSearch1061(searchId);
+   if(['SD060','SD061','SD062','SD063','SD066','SD067','SD072'].includes(searchId)||window.ascSearchTravelGold1061?.handles(searchId))return resolveEncounterSearch1061(searchId);
    if(searchId==='SD048'&&(g.campaign?.currentQuest==='Q039'||heroActionCount(pSearch.hero)===0)){
     const ack=await sendCommand('SEARCH_RESOLVE',{},true);
     if(!ack||ack.rejected)return false;
@@ -11412,6 +11421,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
 <script src="party-stash-allocation-1061.js"></script>
 <script src="party-stash-runtime-1061.js"></script>
 <script src="/encounter-effects-v1070.js?v=1070"></script>
+<script src="/search-travel-gold-1061.js"></script>
 <script src="/encounter-effects-runtime-v1070.js?v=1070"></script>
 <script src="/battlefield-support-runtime-v1071.js?v=1071"></script>
 <script src="enemy-behavior-v1074.js?v=1074"></script>

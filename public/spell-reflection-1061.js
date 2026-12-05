@@ -6,13 +6,14 @@
 })(globalThis,world=>{
  'use strict';
  const hero='Vaelis',cardId='H004-009',cost=1,proofField='spellReflectionProof1061';
+ const rendingClaws='E028.RendingClaws';
  const targetedTypes=new Set(['status','damage','buff','moveHero','removeStatus','discard','actionLoss','choice','movePenalty']);
  const visible=tile=>!!tile&&tile.revealed!==false&&!tile.unrevealed&&!tile.faceDown;
- function groups(game,plan){
-  if(!plan?.replaceBasic||plan.attacks?.length)return [];
+ function groups(game,plan,hit){
+  if(!hit&&(!plan?.replaceBasic||plan.attacks?.length))return [];
   const byAbility=new Map();
   for(const effect of plan.effects||[]){
-   if(!effect.ability||!targetedTypes.has(effect.type))continue;
+   if(!effect.ability||!targetedTypes.has(effect.type)||hit&&effect.ability!==rendingClaws)continue;
    if(!byAbility.has(effect.ability))byAbility.set(effect.ability,new Set());
    if(game.partyHeroes?.includes(effect.targetId))byAbility.get(effect.ability).add(effect.targetId);
   }
@@ -65,5 +66,5 @@
   return {enemyId,hpBefore,hpAfter,damage:result.damage,credited,
    ...(effects?{vampiric:{weapon,effects}}:{}),...(deepWounds?{deepWounds}:{})};
  }
- return {hero,cardId,cost,proofField,groups,offer,play,retaliate};
+ return {hero,cardId,cost,proofField,rendingClaws,groups,offer,play,retaliate};
 });
