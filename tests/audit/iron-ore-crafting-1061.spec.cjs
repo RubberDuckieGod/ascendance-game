@@ -100,6 +100,7 @@ function inspect(hero, game = g) {
   ]));
   return {
     gold: game.gold, materials: quantities(game.inventory[hero]), discard: [...game.lootDiscard],
+    equipmentStock: [...game.equipmentDecks.Common],
     partyDeck: [...game.lootDeck], otherInventory: Object.fromEntries(game.partyHeroes.filter(h => h !== hero).map(h => [h, game.inventory[h]])),
     actions: hero === 'Aldric' ? game.actions : game.lyra.actions,
     day: game.campaign.day, workshop: game.tiles['0,0'].id,
@@ -112,7 +113,12 @@ function resultOf(before, recipe) {
   const materials = { ...before.materials };
   for (const [id,, quantity] of recipe.materials) materials[id] -= quantity;
   materials[recipe.result]++;
-  return { ...before, gold: before.gold - recipe.gold, materials, crafted: true,
+  const equipmentStock = [...before.equipmentStock];
+  if (recipe.result === sword.result) {
+    expect(equipmentStock.filter(id => id === sword.result)).toHaveLength(1);
+    equipmentStock.splice(equipmentStock.indexOf(sword.result), 1);
+  }
+  return { ...before, gold: before.gold - recipe.gold, materials, equipmentStock, crafted: true,
     discard: [...before.discard, ...recipe.materials.flatMap(([id,, quantity]) => Array(quantity).fill(id))] };
 }
 

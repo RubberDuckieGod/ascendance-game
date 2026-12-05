@@ -474,8 +474,10 @@ test('LT031 room Forge craft rolls back a failed save and accepts one retried re
  try{
   const port=await reservePort(),game=fixture(),file=path.join(dir,`${room}.json`);
   Object.assign(game.tiles['0,0'],{id:'L000',name:'Stonebrook',revealed:true});
-  game.inventory={Aldric:[item('LT031',2),item('LT034',1)],Lyra:[item('LT049',1)]};
+  const sword={key:'equipment:EQ002',kind:'equipment',id:'EQ002',qty:1};
+  game.inventory={Aldric:[item('LT031',2),item('LT034',1),sword],Lyra:[item('LT049',1)]};
   game.lootDeck=['LT039'];game.lootDiscard=['LT015'];
+  game.equipmentDecks={Common:['EQ002','EQ001','EQ002'],Uncommon:['EQ089']};
   assert.equal(legacy.act(game,'Aldric','Craft').error,undefined);
   await fs.writeFile(file,JSON.stringify({state:{game,adventureStarted32723:true}}));
   host=await startHost(dir,port);
@@ -488,7 +490,7 @@ test('LT031 room Forge craft rolls back a failed save and accepts one retried re
   assert.match((await aldric.command(command)).data.reason,/could not be saved/);
   const afterFailure=await lyra.state();
   assert.equal(afterFailure.revision,initial.revision);
-  for(const field of ['inventory','gold','lootDeck','lootDiscard','downtimeAuthority33622'])
+  for(const field of ['inventory','gold','lootDeck','lootDiscard','equipmentDecks','downtimeAuthority33622'])
    assert.deepEqual(afterFailure.data.game[field],initial.data.game[field],field);
   await fs.rmdir(file+'.tmp');
   const accepted=await aldric.command(command);
@@ -502,9 +504,54 @@ test('LT031 room Forge craft rolls back a failed save and accepts one retried re
    assert.equal(state.game.gold,initial.data.game.gold-10);
    assert.equal(state.game.actions,initial.data.game.actions);
    assert.deepEqual(state.game.lootDiscard,['LT015','LT031','LT031','LT034']);
-   assert.deepEqual(state.game.inventory.Aldric,[{key:'equipment:EQ002',kind:'equipment',id:'EQ002',qty:1}]);
+   assert.deepEqual(state.game.inventory.Aldric,[sword,sword]);
    assert.deepEqual(state.game.inventory.Lyra,[item('LT049',1)]);
+   assert.deepEqual(state.game.equipmentDecks,{Common:['EQ001','EQ002'],Uncommon:['EQ089']});
    assert.equal(state.game.downtimeAuthority33622.commands[command.id].result.recipeId,'CR001');
+  }
+ }finally{
+  for(const player of players)player.socket.terminate();
+  await stopHost(host);
+  await fs.rm(dir,{recursive:true,force:true});
+ }
+});
+
+test('CR127 room Workbench transfers one available staff while preserving a carried starter and second stock copy', {timeout: 20000}, async () => {
+ const dir=await fs.mkdtemp(path.join(os.tmpdir(),'asc-workbench-stock-room-'));
+ let host;
+ const players=[];
+ try{
+  const port=await reservePort(),game=fixture(),file=path.join(dir,`${room}.json`);
+  const staff={key:'equipment:EQ061',kind:'equipment',id:'EQ061',qty:1};
+  game.inventory.Aldric=[item('LT041',2),item('LT057',1),staff];
+  game.equipmentDecks={Common:['EQ061','EQ001','EQ061'],Uncommon:['EQ089']};
+  assert.equal(legacy.act(game,'Aldric','Craft').error,undefined);
+  await fs.writeFile(file,JSON.stringify({state:{game,adventureStarted32723:true}}));
+  host=await startHost(dir,port);
+  const aldric=await connect(port,'Aldric'),lyra=await connect(port,'Lyra');
+  players.push(aldric,lyra);
+  const initial=await lyra.state();
+  const command={id:'native-workbench-stock',op:'CRAFT_RECIPE',type:'CraftRecipe',
+   token:legacy.token(initial.data.game),recipeId:'CR127'};
+  assert.match((await lyra.command({...command,hero:'Aldric'})).data.reason,/own connected Hero/);
+  await fs.mkdir(file+'.tmp');
+  assert.match((await aldric.command(command)).data.reason,/could not be saved/);
+  const unchanged=(await lyra.state()).data.game;
+  assert.deepEqual(unchanged.equipmentDecks,initial.data.game.equipmentDecks);
+  assert.deepEqual(unchanged.inventory,initial.data.game.inventory);
+  assert.equal(unchanged.gold,initial.data.game.gold);
+  await fs.rmdir(file+'.tmp');
+  const accepted=await aldric.command(command);
+  assert.equal(accepted.type,'DOWNTIME_COMMAND_ACK',accepted.data.reason);
+  assert.equal(accepted.data.result.goldSpent,10);
+  assert.equal((await aldric.command(command)).data.duplicate,true);
+  const payload=(await lyra.state()).data.game,saved=JSON.parse(await fs.readFile(file,'utf8')).state.game;
+  for(const g of [payload,saved]){
+   assert.deepEqual(g.equipmentDecks,{Common:['EQ001','EQ061'],Uncommon:['EQ089']});
+   assert.deepEqual(g.inventory.Aldric,[staff,staff]);
+   assert.deepEqual(g.lootDiscard,['LT041','LT041','LT057']);
+   assert.equal(g.gold,initial.data.game.gold-10);
+   assert.equal(g.actions,initial.data.game.actions);
   }
  }finally{
   for(const player of players)player.socket.terminate();
