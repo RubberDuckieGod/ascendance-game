@@ -26,8 +26,10 @@ function weapon(g,h){
  return {weaponId,instanceId:held?.id===weaponId?held.instanceId??null:null};
 }
 function selection(g,h){
- const selected=g[field]?.[h],current=weapon(g,h);
- return selected&&current&&common().ready(g,h)&&selected.scope===common().scope(g,h)&&
+ const selected=g[field]?.[h];
+ if(!selected)return null;
+ const current=weapon(g,h);
+ return current&&common().ready(g,h)&&selected.scope===common().scope(g,h)&&
   selected.weaponId===current.weaponId&&selected.instanceId===current.instanceId&&row(g,h,selected.itemKey)?selected:null;
 }
 function prepare(g,h,{itemKey,weaponId}={},context={}){
