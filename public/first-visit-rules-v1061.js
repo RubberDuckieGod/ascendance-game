@@ -275,8 +275,11 @@ function cacheRewardLog({name,roll,lootId,gold}){
  return `${name}${roll===null?'':` rolled ${roll}`} — ${results.join(', ')||'no reward'}.`;
 }
 const workshopName=tile=>tile?.id==='L035'?'Forgotten Smith’s Workshop':null;
-const workshopRarities=['Common','Uncommon','Rare','Epic','Legendary'];
-function workshopEquipment(g){
+const depositName=tile=>tile?.id==='L033'?'Obsidian Deposit':null;
+const afterEncounterRewardName=tile=>workshopName(tile)||depositName(tile);
+const ordinaryRewardRarities=['Common','Uncommon','Rare','Epic','Legendary'];
+const depositGold=75;
+function ordinaryRewardEquipment(g){
  const carried=Object.values(g.inventory||{}).flat().map(row=>lootId(row));
  const equipped=[g.equipped,g[equipmentStock()?.field]].flatMap(heroes=>
   Object.values(heroes||{}).flatMap(slots=>Object.values(slots||{}).flat().map(row=>lootId(row))));
@@ -287,17 +290,17 @@ function workshopEquipment(g){
   const id=lootId(row);
   if(id)count.set(id,(count.get(id)||0)+1);
  }
- return workshopRarities.flatMap(rarity=>cards(g.equipmentDecks?.[rarity]).flatMap((id,index)=>{
+ return ordinaryRewardRarities.flatMap(rarity=>cards(g.equipmentDecks?.[rarity]).flatMap((id,index)=>{
   const def=typeof id==='string'&&merchant()?.definition(id,'equipment');
   return def?.rarity===rarity&&!def.quest&&!def.rewardOnly&&!used.has(id)&&count.get(id)===1?[{id,rarity,index}]:[];
  }));
 }
-function workshopLoot(g,tile,hero,steelOnly){
+function siteRewardLoot(g,tile,hero,exactId){
  const rules=materialStock(),defs=encounterEffects().LOOT,counts=new Map();
  const tags=new Set(['any','exploration',tile.terrain,tile.type,tile.name,...(tile.traits||[])].filter(Boolean).map(tag=>String(tag).toLowerCase()));
  for(const row of rules.lootStock(g)){
   const id=lootId(row),def=Object.hasOwn(defs,id)&&defs[id];
-  if(!def||def.quest||def.rewardOnly||(steelOnly?id!=='LT100':!def.tags.some(tag=>tags.has(tag.toLowerCase()))))continue;
+  if(!def||def.quest||def.rewardOnly||(exactId?id!==exactId:!def.tags.some(tag=>tags.has(tag.toLowerCase()))))continue;
   counts.set(id,(counts.get(id)||0)+rules.lootCopyCount(row,id));
  }
  return [...counts].flatMap(([id,stock])=>{
@@ -306,50 +309,81 @@ function workshopLoot(g,tile,hero,steelOnly){
   return Number.isSafeInteger(stock)&&Number.isSafeInteger(room)&&stock>0&&room>0?[{id,stock,room}]:[];
  });
 }
-const workshopAt=(g,tile,hero)=>!!workshopName(tile)&&live(g,hero)&&g.tiles?.[keyOf(g,hero)]===tile&&
+const siteRewardAt=(g,tile,hero)=>live(g,hero)&&g.tiles?.[keyOf(g,hero)]===tile&&
  g.phase==='Hero Phase'&&!g.campaign?.downtime&&!g.campaign?.campaignEnded&&
  tile.revealed!==false&&!tile.unrevealed&&!tile.faceDown&&clear(tile);
+const equipmentOption=g=>['equipment','Draw 1 Equipment Card',ordinaryRewardEquipment(g).length>0,'No eligible Equipment Card remains.'];
+const optionRows=options=>options.map(([id,label,available,reason])=>({id,label,available,...(!available&&{reason})}));
+const pickRewardIndex=(total,random)=>{
+ const value=Number(random());
+ return Number.isFinite(value)&&value>=0&&value<1?Math.floor(value*total):-1;
+};
+function drawRewardEquipment(g,hero,random){
+ const stock=ordinaryRewardEquipment(g);
+ if(!stock.length)return {error:'No eligible Equipment Card remains.'};
+ const chosen=stock[pickRewardIndex(stock.length,random)];
+ if(!chosen)return {error:'Could not draw an Equipment Card.'};
+ g.equipmentDecks[chosen.rarity].splice(chosen.index,1);
+ g.inventory??={};(g.inventory[hero]??=[]).push({key:'equipment:'+chosen.id,kind:'equipment',id:chosen.id,qty:1});
+ return {itemIds:[chosen.id]};
+}
 function workshopOptions(g,tile,hero){
- if(!workshopAt(g,tile,hero))return [];
- const options=[
-  ['equipment','Draw 1 Equipment Card',workshopEquipment(g).length>0,'No eligible Equipment Card remains.'],
-  ['loot','Draw 2 source-matched Loot cards',workshopLoot(g,tile,hero,false).reduce((n,row)=>n+Math.min(row.stock,row.room),0)>=2,'Two source-matched Loot cards must be available to take this reward.'],
-  ['steel','Gain 1 Dwarven Steel Bar',workshopLoot(g,tile,hero,true).length>0,'No Dwarven Steel Bar is available to this Hero.'],
- ];
- return options.map(([id,label,available,reason])=>({id,label,available,...(!available&&{reason})}));
+ if(!workshopName(tile)||!siteRewardAt(g,tile,hero))return [];
+ return optionRows([
+  equipmentOption(g),
+  ['loot','Draw 2 source-matched Loot cards',canDrawRewardLoot(siteRewardLoot(g,tile,hero),2),'Two source-matched Loot cards must be available to take this reward.'],
+  ['steel','Gain 1 Dwarven Steel Bar',siteRewardLoot(g,tile,hero,'LT100').length>0,'No Dwarven Steel Bar is available to this Hero.'],
+ ]);
 }
 function workshopReward(g,tile,hero,choice,{random=Math.random}={}){
- if(!workshopAt(g,tile,hero))return {error:'The Hero who entered must be at the cleared Forgotten Forge during the Hero Phase to choose the Workshop reward.'};
  const name=workshopName(tile);
- const pick=total=>{const value=Number(random());return Number.isFinite(value)&&value>=0&&value<1?Math.floor(value*total):-1};
- if(choice==='equipment'){
-  const stock=workshopEquipment(g);
-  if(!stock.length)return {error:'No eligible Equipment Card remains.'};
-  const chosen=stock[pick(stock.length)];
-  if(!chosen)return {error:'Could not draw an Equipment Card.'};
-  g.equipmentDecks[chosen.rarity].splice(chosen.index,1);
-  g.inventory??={};(g.inventory[hero]??=[]).push({key:'equipment:'+chosen.id,kind:'equipment',id:chosen.id,qty:1});
-  return {name,choice,itemIds:[chosen.id]};
- }
- if(choice!=='loot'&&choice!=='steel')return {error:'Choose a printed Workshop reward.'};
- const count=choice==='loot'?2:1,stock=workshopLoot(g,tile,hero,choice==='steel');
- if(stock.reduce((n,row)=>n+Math.min(row.stock,row.room),0)<count)return {error:choice==='loot'?
-  'Two source-matched Loot cards must be available to take this reward.':'No Dwarven Steel Bar is available to this Hero.'};
+ if(!name||!siteRewardAt(g,tile,hero))return {error:'The Hero who entered must be at the cleared Forgotten Forge during the Hero Phase to choose the Workshop reward.'};
+ const result=choice==='equipment'?drawRewardEquipment(g,hero,random):
+  choice==='loot'?drawRewardLoot(g,tile,hero,2,null,random,'Two source-matched Loot cards must be available to take this reward.'):
+  choice==='steel'?drawRewardLoot(g,tile,hero,1,'LT100',random,'No Dwarven Steel Bar is available to this Hero.'):
+  {error:'Choose a printed Workshop reward.'};
+ return result.error?result:{name,choice,...result};
+}
+const canDrawRewardLoot=(stock,count)=>stock.reduce((n,row)=>n+Math.min(row.stock,row.room),0)>=count;
+function drawRewardLoot(g,tile,hero,count,exactId,random,unavailable){
+ const stock=siteRewardLoot(g,tile,hero,exactId);
+ if(!canDrawRewardLoot(stock,count))return {error:unavailable};
  const rules=materialStock(),trial={inventory:{[hero]:clone(cards(g.inventory?.[hero]))}};
  let deck=rules.lootStock(g);
  const itemIds=[];
  for(let i=0;i<count;i++){
   const choices=stock.filter(row=>row.stock>0&&row.room>0),total=choices.reduce((n,row)=>n+row.stock,0);
-  let index=Number.isSafeInteger(total)&&total>0?(choice==='steel'?0:pick(total)):-1;
+  let index=Number.isSafeInteger(total)&&total>0?(exactId?0:pickRewardIndex(total,random)):-1;
   const selected=index<0?null:choices.find(row=>(index-=row.stock)<0);
-  if(!selected||!addLoot(trial,hero,selected.id))return {error:'The Workshop Loot draw could not be completed.'};
+  if(!selected||!addLoot(trial,hero,selected.id))return {error:'The Loot draw could not be completed.'};
   deck=rules.takeLootCopies(deck,selected.id,1);selected.stock--;selected.room--;itemIds.push(selected.id);
  }
  g.lootDeck=deck;
  (g.inventory??={})[hero]=trial.inventory[hero];
- return {name,choice,itemIds};
+ return {itemIds};
 }
 function workshopRewardLog({name,itemIds}){return `${name} — gained ${itemIds.join(', ')}.`;}
+function depositOptions(g,tile,hero){
+ if(!depositName(tile)||!siteRewardAt(g,tile,hero))return [];
+ return optionRows([
+  equipmentOption(g),
+  ['gold',`Gain ${depositGold} Gold`,true],
+  ['obsidian','Gain 1 Obsidian Chunk',siteRewardLoot(g,tile,hero,'LT040').length>0,'No Obsidian Chunk is available to this Hero.'],
+ ]);
+}
+function depositReward(g,tile,hero,choice,{random=Math.random}={}){
+ const name=depositName(tile);
+ if(!name||!siteRewardAt(g,tile,hero))return {error:'The Hero who entered must be at the cleared Lava Vent during the Hero Phase to choose the Deposit reward.'};
+ if(choice==='gold'){
+  g.gold=Number(g.gold||0)+depositGold;
+  return {name,choice,itemIds:[],gold:depositGold};
+ }
+ const result=choice==='equipment'?drawRewardEquipment(g,hero,random):
+  choice==='obsidian'?drawRewardLoot(g,tile,hero,1,'LT040',random,'No Obsidian Chunk is available to this Hero.'):
+  {error:'Choose a printed Obsidian Deposit reward.'};
+ return result.error?result:{name,choice,...result};
+}
+function depositRewardLog(reward){return reward.gold?`${reward.name} — gained ${reward.gold} Gold.`:workshopRewardLog(reward);}
 const terminal=g=>!g?.campaign?.currentQuest||g.campaign.campaignEnded||resource().terminal(g);
 function store(g){const id=scope(g);if(g.firstVisit1061?.scope!==id)g.firstVisit1061={scope:id,entries:{}};return g.firstVisit1061}
 function rows(g){return g?.firstVisit1061?.scope===scope(g)?g.firstVisit1061.entries||{}:{}}
@@ -612,5 +646,5 @@ function execute(g,actor,cmd={},env={}){
 }
 function blocking(g,h){return Object.values(rows(g)).some(rec=>rec.stage==='steps'&&(rec.deferred||rec.owner===h)&&ready(g,rec))}
 function audit(){return {catalog:Object.keys(catalog).length,named:Object.values(catalog).filter(x=>x.title).length,automated:Object.keys(plans).length,referenceOnly:Object.values(catalog).filter(x=>x.title&&!plans[x.id]).map(x=>x.id)}}
-return {catalog,plans,scope,rows,store,entry,finish,seed,setupDeferred,campaignState,campaignUsed,sacredForgeDiscovered,rememberSacredForge,serviceChoices,serviceAvailable,ordinaryChoices,gateOptions,gateNeeded,reconcile,expireReserved,expireLocation,preserve,offers,execute,audit,clear,here,blocking,cacheName,cacheLootFits,cacheReward,cacheRewardLog,workshopName,workshopOptions,workshopReward,workshopRewardLog};
+return {catalog,plans,scope,rows,store,entry,finish,seed,setupDeferred,campaignState,campaignUsed,sacredForgeDiscovered,rememberSacredForge,serviceChoices,serviceAvailable,ordinaryChoices,gateOptions,gateNeeded,reconcile,expireReserved,expireLocation,preserve,offers,execute,audit,clear,here,blocking,cacheName,cacheLootFits,cacheReward,cacheRewardLog,afterEncounterRewardName,workshopName,workshopOptions,workshopReward,workshopRewardLog,depositName,depositOptions,depositReward,depositRewardLog};
 });

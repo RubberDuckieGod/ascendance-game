@@ -23,14 +23,14 @@ function trackCacheDraw(gg){
  if(!p?.card||p.roomAuthority3305||p.roomWaiting3305||!p.origin)return;
  const {x,y,firstVisitCacheFollowUp1061}=p.origin;
  const tileKey=p.firstVisitTileKey||x+','+y,tile=gg.tiles?.[tileKey];
- const workshop=R.workshopName?.(tile);
- if(!R.cacheName(tile)&&!workshop)return;
+ const rewardName=R.afterEncounterRewardName(tile);
+ if(!R.cacheName(tile)&&!rewardName)return;
  let row=cacheEntries(gg)[tile.id];
  if(p.source==='First Visit'&&!row){
   const recipient=p.origin.hero||p.hero||p.roomHero3300||hero();
   if(!recipient)return;
   row=cacheEntries(gg,true)[tile.id]={tileKey,hero:recipient,stage:'draw',priorTokens:encounterTokens(gg)};
-  if(workshop){
+  if(rewardName){
    row.locationId=tile.id;
    row.encounterSerial=`${R.scope(gg)}:${tileKey}:${p.card.id}`;
   }
@@ -47,8 +47,8 @@ function settleLocalCaches(gg){
  if(!rows.length)return false;
  const tokens=encounterTokens(gg);let changed=false;
  for(const row of rows){
-  const tile=gg.tiles?.[row.tileKey],workshop=R.workshopName?.(tile);
-  if(!R.cacheName(tile)&&!workshop)continue;
+  const tile=gg.tiles?.[row.tileKey],rewardName=R.afterEncounterRewardName(tile);
+  if(!R.cacheName(tile)&&!rewardName)continue;
   if(row.stage==='draw'){
    const discard=gg.encDiscard||[],index=discard.findIndex(card=>card?.firstVisitCacheDraw1061===row.tileKey);
    if(index<0)continue;
@@ -68,9 +68,9 @@ function settleLocalCaches(gg){
   if(row.enemyTokens.some(token=>tokens.includes(token)||token===gg.activeEncounter320?.token))continue;
   (gg.encDiscard??=[]).push(...(row.heldCards||[]));delete row.heldCards;
   delete row.enemyTokens;
-  if(workshop){
+  if(rewardName){
    row.stage='ready';
-   msg(`${workshop}: the First Visit Encounter is clear. ${row.hero} can choose one reward at the Forge.`);
+   msg(`${rewardName}: the First Visit Encounter is clear. ${row.hero} can choose one reward here.`);
    R.finish(gg,row.tileKey);changed=true;continue;
   }
   row.stage='resolved';
@@ -81,30 +81,38 @@ function settleLocalCaches(gg){
  }
  return changed;
 }
-function workshopAt(gg,tileKey){
- const row=online()?gg.firstVisitCaches1061?.entries?.L035:cacheEntries(gg).L035;
+function rewardAt(gg,tileKey,feature){
+ const entries=online()?gg.firstVisitCaches1061?.entries:cacheEntries(gg);
+ const row=entries?.[feature];
  return row?.tileKey===tileKey?row:null;
 }
-function claimLocalWorkshop(gg,h,{option,encounterSerial33621}){
+function rewardNames(reward){
+ const names=(reward?.itemIds||[]).map(id=>lootById(id)?.name||equipmentById(id)?.name||id);
+ if(reward?.gold)names.push(`${reward.gold} Gold`);
+ return names;
+}
+function claimLocalReward(gg,h,{feature,option,encounterSerial33621}){
  const pos=globalThis.ascStatusRules33627?.position(gg,h),k=pos&&`${pos.x},${pos.y}`,tile=gg.tiles?.[k];
- const row=workshopAt(gg,k);
- if(!R.workshopName?.(tile)||row?.stage!=='ready'||row.hero!==h||row.encounterSerial!==encounterSerial33621||
+ const row=rewardAt(gg,k,feature);
+ if(tile?.id!==feature||!R.afterEncounterRewardName(tile)||row?.stage!=='ready'||row.hero!==h||row.encounterSerial!==encounterSerial33621||
     gg.phase!=='Hero Phase'||gg.campaign?.downtime||gg.campaign?.campaignEnded||pending()||!R.clear(tile)||
-    !(Number(globalThis.ascStatusRules33627?.body(gg,h)?.hp)>0))return {error:'The workshop reward is not available to this Hero here.'};
- const reward=R.workshopReward(gg,tile,h,option,{random:Math.random});
+    !(Number(globalThis.ascStatusRules33627?.body(gg,h)?.hp)>0))return {error:'The First Visit reward is not available to this Hero here.'};
+ const award=feature==='L033'?R.depositReward:R.workshopReward;
+ const reward=award(gg,tile,h,option,{random:Math.random});
  if(reward.error)return reward;
  row.reward=reward;
  row.stage='resolved';
- const names=reward.itemIds.map(id=>lootById(id)?.name||equipmentById(id)?.name||id);
- msg(`${reward.name}: ${h} gains ${names.join(' and ')}.`);
+ msg(`${reward.name}: ${h} gains ${rewardNames(reward).join(' and ')}.`);
  window.render?.();window.mpScheduleState?.();
- return {workshop:reward};
+ return feature==='L035'?{workshop:reward}:{reward};
 }
 function send(args){
  const gg=game(),h=hero();if(!gg)return Promise.resolve({error:'No active Quest.'});
  if(!connected())return Promise.resolve({error:'Reconnect to the room first.'});
  if(!online()){
-  if(args.feature==='L035'&&args.action==='workshop')return Promise.resolve(claimLocalWorkshop(gg,h,args));
+  if(args.feature==='L035'&&args.action==='workshop'||args.feature==='L033'&&args.action==='deposit'){
+   return Promise.resolve(claimLocalReward(gg,h,args));
+  }
   const trial=copy(gg);let result;try{result=R.execute(trial,h,args,{turnHero:currentTurn(),random:Math.random})}catch(_){result={error:'Invalid First Visit choice.'}}
   if(!result.error){Object.assign(gg,trial);if(result.fvMove){const m=result.fvMove,pos=globalThis.ascStatusRules33627.position(gg,m.hero),[x,y]=m.to.split(',').map(Number),[fx,fy]=m.from.split(',').map(Number);pos.x=fx;pos.y=fy;window.enterHeroLocation?.(m.hero,x,y,'FIRST VISIT MOVE')}if(result.fvDamage?.some(x=>x.removed)){window.encounterCompletion320?.();window.q001AfterEnemyDefeat?.();window.checkQ003Objective?.()}window.render?.();window.mpScheduleState?.()}return Promise.resolve(result)
  }
@@ -113,33 +121,35 @@ function send(args){
 }
 function make(tag,txt){const e=document.createElement(tag);if(txt!=null)e.textContent=txt;return e}
 function btn(txt,fn){const e=make('button',txt);e.type='button';e.onclick=fn;return e}
-async function claimWorkshop(record,option,box){
+async function claimReward(feature,record,option,box){
  if(busy)return;
  busy=true;
  for(const button of box.querySelectorAll('button'))button.disabled=true;
  try{
-  const result=await send({feature:'L035',action:'workshop',option,encounterSerial33621:record.encounterSerial});
+  const result=await send({feature,action:feature==='L033'?'deposit':'workshop',option,encounterSerial33621:record.encounterSerial});
   if(result.error){msg(result.error);return}
-  const reward=result.workshop||result.reward;
-  if(reward?.itemIds?.length){
+  const reward=result.reward||result.workshop,names=rewardNames(reward);
+  if(names.length){
    const notice=document.getElementById('lootNotice');
-   const names=reward.itemIds.map(id=>lootById(id)?.name||equipmentById(id)?.name||id);
    if(notice){notice.replaceChildren(make('b',reward.name),make('div',names.join(' · ')));notice.classList.remove('hidden')}
   }
  }finally{busy=false;schedule()}
 }
-function workshopPanel(gg,h,tile,tileKey){
- const title=R.workshopName?.(tile);if(!title)return null;
- const box=make('section');box.id='forgottenForgeWorkshop1061';box.style.cssText='padding:9px;margin:8px 0;border:1px solid #7a6945;border-radius:7px';
+function encounterRewardPanel(gg,h,tile,tileKey){
+ const title=R.afterEncounterRewardName(tile);if(!title)return null;
+ const deposit=tile.id==='L033';
+ const box=make('section');box.id=deposit?'lavaVentObsidianDeposit1061':'forgottenForgeWorkshop1061';box.style.cssText='padding:9px;margin:8px 0;border:1px solid #7a6945;border-radius:7px';
  box.append(make('strong',title));
- const record=workshopAt(gg,tileKey);
+ const record=rewardAt(gg,tileKey,tile.id);
  if(record?.stage==='ready'&&record.hero===h){
-  box.append(make('div','Choose one reward from the Forgotten Forge.'));
+  box.append(make('div','Choose one reward.'));
   const available=connected()&&!busy&&!pending()&&gg.phase==='Hero Phase'&&!gg.campaign?.downtime&&!gg.campaign?.campaignEnded&&R.clear(tile)&&Number(globalThis.ascStatusRules33627?.body(gg,h)?.hp)>0;
   const list=make('div');list.style.cssText='display:grid;gap:6px;margin-top:6px';
-  for(const option of R.workshopOptions(gg,tile,h)){
-   const button=btn(option.label,()=>void claimWorkshop(record,option.id,box));
-   button.dataset.forgottenForgeReward=option.id;
+  const optionsForReward=deposit?R.depositOptions:R.workshopOptions;
+  for(const option of optionsForReward(gg,tile,h)){
+   const button=btn(option.label,()=>void claimReward(tile.id,record,option.id,box));
+   if(deposit)button.dataset.lavaVentReward=option.id;
+   else button.dataset.forgottenForgeReward=option.id;
    button.disabled=!available||!option.available;
    if(option.reason){
     const explanation=make('div',option.reason);explanation.className='muted';
@@ -148,7 +158,7 @@ function workshopPanel(gg,h,tile,tileKey){
   }
   box.append(list);
  }else{
-  const text=record?.stage==='resolved'?'Reward claimed.':record?.stage==='ready'?`The workshop reward is reserved for ${record.hero}.`:record?'Finish the First Visit Encounter to open the workshop.':tile.visited?'The workshop was available on the first visit.':'Finish the First Visit Encounter to open the workshop.';
+  const text=record?.stage==='resolved'?'Reward claimed.':record?.stage==='ready'?`The reward is reserved for ${record.hero}.`:record||!tile.visited?'Finish the First Visit Encounter to unlock the reward.':'The reward was available on the first visit.';
   const note=make('div',text);note.className='muted';box.append(note);
  }
  return box;
@@ -188,8 +198,8 @@ function show(o){
 function menuOpen(){const e=document.getElementById('gameLobby');return !!e&&!e.hidden&&!e.classList.contains('hidden')&&getComputedStyle(e).display!=='none'}
 function panel(gg){
  const h=hero(),pos=typeof heroPos==='function'?heroPos(h):null,t=pos&&gg?.tiles?.[pos.x+','+pos.y],f=R.catalog[t?.id],host=document.getElementById('locPanel');if(!host)return;
- host.querySelector('#firstVisitPanel1061')?.remove();host.querySelector('#forgottenForgeWorkshop1061')?.remove();
- const workshop=t&&workshopPanel(gg,h,t,`${pos.x},${pos.y}`);if(workshop)host.append(workshop);
+ host.querySelector('#firstVisitPanel1061')?.remove();host.querySelector('#forgottenForgeWorkshop1061,#lavaVentObsidianDeposit1061')?.remove();
+ const reward=t&&encounterRewardPanel(gg,h,t,`${pos.x},${pos.y}`);if(reward)host.append(reward);
  if(!f?.title)return;
  const box=make('div');box.id='firstVisitPanel1061';box.style.cssText='padding:9px;margin-top:8px;border:1px solid #7a6945;border-radius:7px;background:#201f19;line-height:1.4';
  const state=R.rows(gg)[f.id],ready=options().find(x=>x.id===f.id&&(f.id!=='L035'||x.stage!=='ready'||x.options?.length));

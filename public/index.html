@@ -10245,7 +10245,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
    if((pEnc&&!pEnc.roomWaiting3305)||encounterDraw33026)return;
    const draw={id:`${mpRole}-${Date.now()}-${Math.random()}`,hero,room:mpRoom};encounterDraw33026=draw;
    const firstVisitTile=g.tiles?.[roomOrigin.firstVisitTileKey],features=window.ascFirstVisit1061;
-   const cacheEntry=source==='First Visit'&&(features?.cacheName(firstVisitTile)||features?.workshopName?.(firstVisitTile));
+   const cacheEntry=source==='First Visit'&&(features?.cacheName(firstVisitTile)||features?.afterEncounterRewardName?.(firstVisitTile));
    pEnc={roomWaiting3305:true,roomHero3300:hero,encounterRequest33026:draw.id,source,origin:roomOrigin,text:'Waiting for room Encounter draw…'};render();
    const submit=()=>sendCommand('ENCOUNTER_DRAW',{source,origin:roomOrigin,fixedSeverity:roomOrigin?.fixedSeverity??roomOrigin?.severity??null,worldModifier:typeof worldEncounterSeverityModifier==='function'?worldEncounterSeverityModifier():0},true).then(ack=>{
      if(encounterDraw33026!==draw)return;encounterDraw33026=null;
