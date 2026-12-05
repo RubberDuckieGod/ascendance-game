@@ -284,6 +284,7 @@ function parseSavedRoom3364(f){
 function preserveForgeAccess1061(game,previous){
  const campaign=game?.campaign;if(!campaign)return;
  encounterEffects1070.preserveDragonHoard(previous,game);
+ encounterEffects1070.preserveFirstKingCrown(previous,game);
  const existing=previous?.campaign;
  const sameCampaign=existing&&existing.instanceId32537===campaign.instanceId32537;
  campaign.legacyArcaneForge1061=!!sameCampaign&&existing.legacyArcaneForge1061===true;
@@ -3307,7 +3308,7 @@ function resourceSnapshot3310(g){
  if(!g)return null;
  const cards={};for(const h of party3300(g))cards[h]=clone3301(heroCardZones3310(g,h));
  const equippedInstances1061=equipmentInstances1061.snapshot(g);
- return {...(equippedInstances1061===undefined?{}:{equippedInstances1061}),abilityCooldowns33621:mechanics33621.cooldownSnapshot(g),mechanics33621:clone3301(g.mechanics33621||{heroes:{}}),extraTurns33621:clone3301(g.extraTurns33621||{used:{},active:{}}),cards,inventory:clone3301(g.inventory||{}),equipped:clone3301(g.equipped||{}),activeMerchant:clone3301(g.activeMerchant||null),partyQuestItems:clone3301(g.partyQuestItems||[]),lootDeck:clone3301(g.lootDeck||[]),lootDiscard:clone3301(g.lootDiscard||[]),equipmentDecks:clone3301(g.equipmentDecks||{}),gold:Number(g.gold||0),goldLedger1067:clone3301(g.goldLedger1067||null),...partyResources1058.snapshot(g),reputation:Number(g.reputation||0),factionReputation:clone3301(g.campaign?.factionReputation3342||{}),xp:clone3301(g.xp||{}),levels:clone3301(g.levels||{}),professions:clone3301(g.professions||g.professionState3250||null),crafting:clone3301(g.crafting||g.craftingState3250||null)};
+ return {...(equippedInstances1061===undefined?{}:{equippedInstances1061}),...(g.firstKingCrown1061?{firstKingCrown1061:clone3301(g.firstKingCrown1061)}:{}),abilityCooldowns33621:mechanics33621.cooldownSnapshot(g),mechanics33621:clone3301(g.mechanics33621||{heroes:{}}),extraTurns33621:clone3301(g.extraTurns33621||{used:{},active:{}}),cards,inventory:clone3301(g.inventory||{}),equipped:clone3301(g.equipped||{}),activeMerchant:clone3301(g.activeMerchant||null),partyQuestItems:clone3301(g.partyQuestItems||[]),lootDeck:clone3301(g.lootDeck||[]),lootDiscard:clone3301(g.lootDiscard||[]),equipmentDecks:clone3301(g.equipmentDecks||{}),gold:Number(g.gold||0),goldLedger1067:clone3301(g.goldLedger1067||null),...partyResources1058.snapshot(g),reputation:Number(g.reputation||0),factionReputation:clone3301(g.campaign?.factionReputation3342||{}),xp:clone3301(g.xp||{}),levels:clone3301(g.levels||{}),professions:clone3301(g.professions||g.professionState3250||null),crafting:clone3301(g.crafting||g.craftingState3250||null)};
 }
 function resourcePublic3310(r){ensureResourceStore3310(r);const x=resourceSnapshot3310(gameFromRoom3300(r));return x?{version:ROOM_RESOURCE_VERSION_3310,seq:r.resourceSeq3310,round:Number(gameFromRoom3300(r)?.round||1),resources:x,locationQuest33627:locationQuest33627.metadata(gameFromRoom3300(r))}:null}
 function validateResources3310(g,res){
@@ -4296,8 +4297,13 @@ function drawSearchLoot3305(g,hero,tile,{cache=false,physical=false,itemOnly=fal
  const tags=new Set(['any','exploration',sourceTag,tile?.terrain,tile?.type,tile?.name,...(tile?.traits||[])].filter(Boolean).map(tag=>String(tag).toLowerCase()));
  const matches=id=>Object.hasOwn(definitions,id)&&!definitions[id].quest&&!definitions[id].rewardOnly&&statusRules33627.canGainArmorRelic(g,hero,id)&&
   (itemOnly?definitions[id].category==='Consumable':
+   id==='LT151'?encounterEffects1070.availableFirstKingCrown(g,hero,tile):
    definitions[id].tags.some(tag=>tags.has(tag.toLowerCase()))||id==='LT139'&&encounterEffects1070.forgottenKingCrownSource(tile));
  const deck=g.lootDeck||[];
+ const crownResult=()=>{
+  const reward=encounterEffects1070.takeFirstKingCrown(g,hero,tile);
+  return reward?{kind:'loot',itemId:'LT151',firstKingCrown1061:reward}:{kind:'loot',itemId:null};
+ };
  const lootResult=itemId=>{
   const hoard=itemId==='LT153'&&encounterEffects1070.settleDragonHoard(g,hero);
   return {kind:'loot',itemId,...(hoard?{dragonlordsHoard1061:hoard}:{})};
@@ -4315,6 +4321,7 @@ function drawSearchLoot3305(g,hero,tile,{cache=false,physical=false,itemOnly=fal
   let index=crypto.randomInt(total);
   const picked=eligible.find(choice=>(index-=choice.count)<0);
   const itemId=picked.id,limit=Number(definitions[itemId].stack||1);
+  if(itemId==='LT151')return crownResult();
   g.lootDeck=masterworksPreparation1061.takeLootCopies(stock,itemId,1);
   const inventory=g.inventory??={},rows=inventory[hero]??=[];
   const row=rows.find(x=>x.key==='loot:'+itemId&&!x.instanceId&&Number(x.qty)<limit);
@@ -4325,6 +4332,7 @@ function drawSearchLoot3305(g,hero,tile,{cache=false,physical=false,itemOnly=fal
  const eligible=deck.filter(matches);
  if(!eligible.length)return {kind:'loot',itemId:null};
  const itemId=eligible[crypto.randomInt(eligible.length)],limit=Number(definitions[itemId].stack||1);
+ if(itemId==='LT151')return crownResult();
  deck.splice(deck.indexOf(itemId),1);
  const inventory=g.inventory??={},rows=inventory[hero]??=[];
  const row=rows.find(x=>x.key==='loot:'+itemId&&!x.instanceId&&Number(x.qty)<limit);

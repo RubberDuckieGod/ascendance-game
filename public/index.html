@@ -1905,11 +1905,21 @@ function drawLootForHero(hero,source={}){
  let pos=heroPos(hero),t=source.tile||g.tiles[key(pos.x,pos.y)];
  let tags=[...(source.tags||[]),'Exploration',t?.terrain,t?.type,t?.name,...(t?.traits||[])].filter(Boolean);
  const allowed=card=>globalThis.ascStatusRules33627?.canGainArmorRelic(g,hero,card.id)!==false&&(!source.canGain||source.canGain(card));
- let eligible=g.lootDeck.filter(id=>{const card=lootById(id);return lootEligible(card,{tags,tile:t})&&allowed(card)});
+ const crowns=window.ascEncounterEffects1070;
+ const localCrown=!(mpMode==='remote'&&mpRoom)&&crowns?.availableFirstKingCrown(g,hero,t);
+ const deckIds=g.lootDeck.map(entry=>entry?.id==='LT151'?entry.id:entry);
+ let eligible=deckIds.filter(id=>{const card=lootById(id);return id==='LT151'?localCrown&&allowed(card):lootEligible(card,{tags,tile:t})&&allowed(card)});
  if(!eligible.length)eligible=g.lootDeck.filter(id=>{let c=lootById(id);return c&&!c.quest&&(c.tags||[]).includes('Any')&&allowed(c)});
  if(!eligible.length){log('LOOT: no eligible normal Loot card remains.');return null}
- let id=eligible[Math.floor(Math.random()*eligible.length)],idx=g.lootDeck.indexOf(id);if(idx>=0)g.lootDeck.splice(idx,1);
- let c=lootById(id);addInventoryItem(hero,id,'loot',1);
+ const id=eligible[Math.floor(Math.random()*eligible.length)],c=lootById(id);
+ if(id==='LT151'){
+  const reward=crowns.takeFirstKingCrown(g,hero,t);
+  if(!reward)return null;
+  if(reward.reputation)log(`Crown of the First King: +${reward.reputation} Reputation.`);
+ }else{
+  const index=g.lootDeck.indexOf(id);if(index>=0)g.lootDeck.splice(index,1);
+  addInventoryItem(hero,id,'loot',1);
+ }
  if(id==='LT153')window.ascEncounterEffects1070?.settleDragonHoard(g,hero);
  log(`LOOT: ${hero} gains ${c.id} — ${c.name} (${c.rarity}).`);
  showLootNotice(`${hero} gained ${c.name}`,`${c.category} · ${c.rarity}${c.crafting?' · Crafting Material':''}<br>${c.effect||''}`);
@@ -5258,7 +5268,7 @@ function equipmentAfterDamage321(hero,e,dmg,dead){if(dmg<=0)return;let ids=eqIds
  if(dead&&ids.includes('EQ007')){addHeroCondition(hero,'Inspired');log('Blood Hunger: Inspired represents the +1 Attack through the next turn.')}
  if(dead&&ids.includes('EQ101')){g.gold=(g.gold||0)+5;log('Goblin Fang Talisman: +5 Gold.')}}
 const _runtimeHeroAttackEnemy321=runtimeHeroAttackEnemy;runtimeHeroAttackEnemy=function(h,c,q,bonus=0,ignoreArmor=0){let ctx=equipmentAttackContext321(h,q.en),before=q.en.hp,res=_runtimeHeroAttackEnemy321(h,c,q,bonus+ctx.bonus,Math.max(ignoreArmor,ctx.ignore));if(ctx.post&&q.en.hp>0){q.en.hp=Math.max(0,q.en.hp-ctx.post);log(`${equipmentById(g.equipped?.[h]?.Weapon)?.name||'Equipment'}: +${ctx.post} bonus damage.`)}equipmentAfterDamage321(h,q.en,Math.max(0,before-q.en.hp),q.en.hp<=0);if(q.en.hp<=0&&q.t?.enemies?.includes(q.en))q.t.enemies=q.t.enemies.filter(x=>x!==q.en);return q.en.hp<=0};
-const _addInventory321=addInventoryItem;addInventoryItem=function(hero,id,kind,qty=1){let before=countInventoryItem?countInventoryItem(hero,id):0,res=_addInventory321(hero,id,kind,qty);if(kind==='loot'&&id!=='LT153'&&before===0){g.lootAcquired321=g.lootAcquired321||{};if(!g.lootAcquired321[id]){g.lootAcquired321[id]=true;if(id==='LT151'){g.reputation=(g.reputation||0)+2;log('Crown of the First King: +2 Reputation.')}if(id==='LT154')log('Blade of the Ascendant: CR100 can be forged when the Campaign permits it and all requirements are met.');if(id==='LT155')g.legendaryBlacksmithingUnlocked=true;if(id==='LT158')g.advancedEnchantingUnlocked=true}}return res};
+const _addInventory321=addInventoryItem;addInventoryItem=function(hero,id,kind,qty=1){let before=countInventoryItem?countInventoryItem(hero,id):0,res=_addInventory321(hero,id,kind,qty);if(kind==='loot'&&!['LT151','LT153'].includes(id)&&before===0){g.lootAcquired321=g.lootAcquired321||{};if(!g.lootAcquired321[id]){g.lootAcquired321[id]=true;if(id==='LT154')log('Blade of the Ascendant: CR100 can be forged when the Campaign permits it and all requirements are met.');if(id==='LT155')g.legendaryBlacksmithingUnlocked=true;if(id==='LT158')g.advancedEnchantingUnlocked=true}}return res};
 // Keep equipment/loot text authoritative and expose implementation state in the log.
 log('3.21.0: Equipment + Loot mechanics layer active — conditional Armor/Health, common weapon traits, status riders, Relic activations, and Legendary Treasure acquisition effects are enabled.');
 
@@ -10734,6 +10744,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
    const card=lootById(reward?.itemId);
    if(!card){log('LOOT: no eligible normal Loot card remains.');return}
    log(`LOOT: ${hero} gains ${card.id} — ${card.name} (${card.rarity}).`);
+   if(reward.firstKingCrown1061?.reputation)log(`Crown of the First King: +${reward.firstKingCrown1061.reputation} Reputation.`);
    showLootNotice(`${hero} gained ${card.name}`,`${card.category} · ${card.rarity}${card.crafting?' · Crafting Material':''}<br>${card.effect||''}`);
  }
  function applyManifestSearch1061(ack){
@@ -11067,7 +11078,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
  }
  mpSend=function(type,data={}){if(type==='STATE'&&remote()){flush('before-state');try{if(data&&typeof data==='object')data.patchOnly3312=true}catch(_){}}return sendBefore.apply(this,arguments)};
  const scheduleBefore=mpScheduleState;mpScheduleState=function(){if(remote())flush('schedule-state');return scheduleBefore.apply(this,arguments)};
- function applyPacket(packet,reason){if(!packet?.resources)return false;const incoming=Number(packet.seq||0);if(incoming<resourceSeq){diag('RESOURCE_STATE_OLD_IGNORED_3310',{incoming,current:resourceSeq,reason});return false}resourceSeq=incoming;if(g)window.ascPartyResources1058?.applySnapshot(g,packet.resources);return applyResources(packet.resources,reason)}
+ function applyPacket(packet,reason){if(!packet?.resources)return false;const incoming=Number(packet.seq||0);if(incoming<resourceSeq){diag('RESOURCE_STATE_OLD_IGNORED_3310',{incoming,current:resourceSeq,reason});return false}resourceSeq=incoming;if(g){window.ascPartyResources1058?.applySnapshot(g,packet.resources);if(packet.resources.firstKingCrown1061){g.firstKingCrown1061=clone(packet.resources.firstKingCrown1061);(g.lootAcquired321??={}).LT151=true}}return applyResources(packet.resources,reason)}
  const handleBefore=mpHandleMessage;mpHandleMessage=function(m){
    if(m?.room===mpRoom&&m.type==='RESOURCE_STATE'){applyPacket(m.data,'resource-state');return}
    if(m?.room===mpRoom&&m.type==='RESOURCE_COMMAND_ACK'){

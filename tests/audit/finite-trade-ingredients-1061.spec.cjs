@@ -54,7 +54,7 @@ function prepare({ id, quest, location, room, reputation = 0 }) {
   window.tradeIngredientTown = structuredClone(g.tiles['0,0']);
   if (quest !== 'Q003') init(quest, party);
   if (g.lootDeck.filter(card => card === id).length !== 1) throw Error('Expected the sole printed copy of ' + id);
-  const site = g.pool.find(tile => tile.id === location);
+  const site = Object.values(g.tiles).find(tile => tile.id === location) || g.pool.find(tile => tile.id === location);
   const hidden = g.searchDeck.find(card => card.id === 'SD001');
   if (!site || !hidden || !valid(hidden, site)) throw Error('Expected the authored Quest, Location and eligible Hidden Cache.');
   g.tiles = { '0,0': { ...site, revealed: true, revealResolved: true, visited: true, searchCount: 0, enemies: [] } };
@@ -270,6 +270,101 @@ function hoardCatalog(game = g) {
     discarded: game.lootDiscard.slice(-3),
     results: (game.craftedSpecials || []).filter(row => row.recipeId === 'CR196').map(({ owner, name }) => ({ owner, name })) };
 }
+
+const firstKingCrown = { id: 'LT151', quest: 'Q020', location: 'L083', reputation: 1 };
+const earnedCrown = { hero: 'Aldric', locationId: 'L083', quest: 'Q020', reputation: 2 };
+
+function inspectFirstKingCrown(game = g) {
+  const items = ['LT151', 'LT097', 'LT105', 'LT155', 'EQ043'];
+  const held = Object.fromEntries(items.map(id => [id, game.inventory.Aldric.filter(item => item.id === id).reduce((sum, row) => sum + row.qty, 0)]));
+  return {
+    actions: game.actions, reputation: game.reputation, gold: game.gold, held,
+    crownStock: game.lootDeck.filter(id => id === 'LT151').length,
+    mercyStock: game.equipmentDecks.Legendary.filter(id => id === 'EQ043').length,
+    receipt: game.firstKingCrown1061 || null,
+    discard: game.lootDiscard.slice(-3),
+  };
+}
+
+function prepareKingsMercy(earned) {
+  init('Q036', earned.game.partyHeroes);
+  const outcome = { quest: 'Q036', event: 'WE012', day: 1, outcome: 'Completed' };
+  Object.assign(g.campaign, {
+    instanceId32537: 'first-king-legendary-forge', masterworksDowntime1061: true,
+    masterworksDowntimeAuthority1061: 'first-king-legendary-forge',
+    day: 2, downtime: true, campaignEnded: true, c3CampaignVictory: true, c3MountainHeartChoice: 'Harmonize',
+    history: [outcome], lastQuestOutcome: outcome, professionMastery3280: { Enchanting: 10 },
+    afterQuestExplore32920: { active: false }, afterQuestExploreDismissed32920: { Q036: true },
+  });
+  g.campaign.questStatus.Q036 = 'Completed';
+  for (const key of ['actions', 'gold', 'reputation', 'inventory', 'lootDeck', 'lootDiscard', 'lootAcquired321', 'firstKingCrown1061']) {
+    g[key] = structuredClone(earned.game[key]);
+  }
+  // Keep the earned Crown and move exact supporting stock into this post-Q036 checkpoint.
+  for (const id of ['LT097', 'LT105', 'LT155']) {
+    const index = g.lootDiscard.indexOf(id);
+    if (index < 0) throw Error('Expected physical supporting stock for ' + id);
+    g.lootDiscard.splice(index, 1);
+    addInventoryItem('Aldric', id, 'loot', 1);
+  }
+  if (g.equipmentDecks.Legendary.filter(id => id === 'EQ043').length !== 1) throw Error('Expected the one stocked King’s Mercy.');
+  return buildSaveFile('King’s Mercy after Heart of the Mountain');
+}
+
+test('LT151 earned in Royal Catacombs grants Reputation once and enables the exact CR117 craft at a post-Q036 checkpoint', async ({ page }) => {
+  await open(page);
+  await page.evaluate(prepare, { ...firstKingCrown, room: false });
+  await search(page);
+  await expect.poll(() => page.evaluate(inspectFirstKingCrown)).toMatchObject({ actions: 2, reputation: 3, crownStock: 0, held: { LT151: 1 }, receipt: earnedCrown });
+  const earned = await page.evaluate(() => buildSaveFile('Earned Crown of the First King'));
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.waitForFunction(() => window.ascEnemyRuntime1074?.ready() && window.ascDowntime33622);
+  await page.evaluate(save => { applyLoadedSave(save); lobbyClose(); }, earned);
+  expect(await page.evaluate(inspectFirstKingCrown)).toMatchObject({ reputation: 3, crownStock: 0, held: { LT151: 1 }, receipt: earnedCrown });
+  const forge = await page.evaluate(prepareKingsMercy, earned.state);
+  await page.evaluate(save => { applyLoadedSave(save); lobbyClose(); }, forge);
+  const before = await page.evaluate(inspectFirstKingCrown);
+  expect(before).toMatchObject({ mercyStock: 1, held: { LT151: 1, LT097: 1, LT105: 1, LT155: 1, EQ043: 0 } });
+
+  await page.getByRole('button', { name: 'Downtime: Shop / Sell / Trade / Craft / Equipment', exact: true }).click();
+  await page.locator('#invTabDowntime').click();
+  await page.locator('[data-downtime-hero33622="Aldric"]').getByRole('button', { name: 'Craft', exact: true }).click();
+  await page.locator('#invTabCrafting').click();
+  await page.locator('#craftSearch').fill('CR117');
+  const recipe = page.locator('#craftingList .craftRecipe').filter({ hasText: /CR117 — King.s Mercy/ });
+  for (const text of ['Crown of the First King x1', 'Silver Ingot x1', 'Moonstone x1', '0 Gold']) await expect(recipe).toContainText(text);
+  const craft = recipe.getByRole('button', { name: 'Craft', exact: true });
+  await expect(craft).toBeDisabled();
+  await page.getByRole('button', { name: 'Visit Legendary Forge', exact: true }).click();
+  await craft.click();
+  await expect.poll(() => page.evaluate(inspectFirstKingCrown)).toEqual({
+    ...before, mercyStock: 0, held: { LT151: 0, LT097: 0, LT105: 0, LT155: 1, EQ043: 1 },
+    discard: ['LT151', 'LT097', 'LT105'],
+  });
+  await expect(craft).toBeDisabled();
+});
+
+test('LT151 Royal Catacombs Hidden Cache gives one Crown and +2 Reputation in two native clients and after rejoin', async ({ browser }) => {
+  test.setTimeout(65000);
+  const [owner, peer] = await Promise.all([browser.newPage(), browser.newPage()]);
+  try {
+    await Promise.all([open(owner), open(peer)]);
+    const { room, file } = storeRoom(await owner.evaluate(prepare, { ...firstKingCrown, room: true }));
+    await joinRoom(owner, room, 'Aldric');
+    await joinRoom(peer, room, 'Lyra');
+    await owner.evaluate(() => ascRoomTurn33618.claim());
+    await owner.waitForFunction(() => ascRoomTurn33618.state()?.turnHero === 'Aldric');
+    await search(owner);
+    const expected = { reputation: 3, crownStock: 0, held: { LT151: 1 }, receipt: earnedCrown };
+    for (const page of [owner, peer]) await expect.poll(() => page.evaluate(inspectFirstKingCrown)).toMatchObject(expected);
+    expect(inspectFirstKingCrown(JSON.parse(readFileSync(file, 'utf8')).state.game)).toMatchObject(expected);
+    await open(owner);
+    await joinRoom(owner, room, 'Aldric');
+    await expect.poll(() => owner.evaluate(inspectFirstKingCrown)).toMatchObject(expected);
+  } finally {
+    await Promise.all([owner.close(), peer.close()]);
+  }
+});
 
 test('CR196 uses the naturally found Merchant Ledger in the normal Stonebrook Craft menu', async ({ page }) => {
   const ledger = cases.find(row => row.id === 'LT114');
