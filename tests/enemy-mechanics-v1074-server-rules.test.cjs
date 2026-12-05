@@ -742,3 +742,48 @@ test('LT141 room draws the one stocked Chalice at Roadside Shrine before the wea
  const after=(await aldric.canonical()).data.game;
  assert.equal(after.lyra.hp,6);assert.equal(after.lyra.actions,0);assert.deepEqual(after.inventory.Lyra,[chalice]);
 });
+
+test('Priest’s Reliquary uses the acting carrier and printed Undead or Corrupted identity after Armor',()=>{
+ const carry={id:'LT143',kind:'loot',key:'loot:LT143',qty:1};
+ function hitPrinted(id,{wearer='Lyra',attack={},damage=2,morningstar=false}={}){
+  const g=fixture(id,{enemy:{hp:8},setup(game){game.inventory[wearer]=[carry];if(morningstar)game.equipped.Lyra.Weapon='EQ024'}});
+  const target=one(g),before=target.hp;
+  const result=W.damageEnemy(g,target,damage,{attackerId:'Lyra',isAttack:true,...attack});
+  assert.equal(target.hp,before-result.damage);
+  return result;
+ }
+ for(const id of ['E041','E038','E080'])assert.equal(hitPrinted(id).incoming,3,id);
+ assert.equal(hitPrinted('E041',{damage:0}).damage,1);
+ assert.equal(hitPrinted('E004').incoming,2);
+ assert.equal(hitPrinted('E041',{wearer:'Aldric'}).incoming,2);
+ assert.equal(hitPrinted('E041',{attack:{isAttack:false}}).incoming,2);
+ assert.equal(hitPrinted('E041',{attack:{attackerKind:'enemy'}}).incoming,2);
+ assert.equal(hitPrinted('E041',{attack:{weaponAttack:true},morningstar:true}).incoming,5);
+});
+
+test('Priest’s Reliquary resolves one lethal canonical Attack and persists across authenticated replay',{timeout:15000},async()=>{
+ const carry={id:'LT143',kind:'loot',key:'loot:LT143',qty:1};
+ const {a:lyra,b:aldric,name}=await room('E041',{enemy:{hp:3},setup(g){g.inventory.Lyra=[carry]}});
+ const credential=(await lyra.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+ const current=(await lyra.canonical()).data.game;
+ const packet=damagePacket(current,2),payload={id:'RELIQUARY-ATTACK',changes:packet.changes,enemyEvents1074:[packet.event]};
+ assert.equal(packet.event.afterDamage,3);
+ assert.equal((await aldric.rpc('COMBAT_COMMAND','',payload)).type,'COMBAT_COMMAND_REJECTED');
+ const paid=await lyra.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,combatPending33621:true});
+ assert.equal(paid.type,'TURN_COMMAND_ACK',paid.data.reason);
+ const ack=await lyra.rpc('COMBAT_COMMAND','',payload);
+ assert.equal(ack.type,'COMBAT_COMMAND_ACK',ack.data.reason);
+ const won=(await aldric.canonical()).data.game;
+ assert.equal(one(won),undefined);
+ assert.deepEqual(won.inventory.Lyra,[carry]);
+ assert.equal(won.lootDiscard.includes('LT143'),false);
+ assert.equal((await lyra.rpc('COMBAT_COMMAND','',payload)).data.duplicate,true);
+ lyra.ws.terminate();aldric.ws.terminate();
+ const ended=once(processHandle,'exit');processHandle.kill('SIGTERM');await ended;await startServer();
+ const resumed=await connect(name,'Lyra');
+ await resumed.wait(resumed.send('JOIN',{rejoinToken3321:credential}),m=>m.type==='ROOM_STATE');
+ assert.equal((await resumed.rpc('COMBAT_COMMAND','',payload)).data.duplicate,true);
+ const fresh=(await resumed.canonical()).data.game;
+ assert.equal(one(fresh),undefined);
+ assert.deepEqual(fresh.inventory.Lyra,[carry]);
+});

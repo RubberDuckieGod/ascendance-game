@@ -299,13 +299,20 @@ function nightglassFade(g,hero,tile,target,{isAttack=false,random,deferNightglas
  S.recordApplication(wearer,'Hidden',{round:g.round});
  return true;
 }
+function priestReliquaryDamage(g,hero,target,attack){
+ if(attack.isAttack!==true||attack.attackerKind==='enemy'||!target||!party(g).includes(hero)||num(body(g,hero)?.hp)<=0)return 0;
+ if(!(g.inventory?.[hero]||[]).some(item=>item.kind==='loot'&&item.id==='LT143'&&num(item.qty)>0))return 0;
+ return /\b(?:Undead|Corrupted)\b/i.test([target.type,target.traits].join(';'))?1:0;
+}
 function damageEnemy(g,en,amount,attack={},options={}){
  const q=find(g,en);if(!q||num(en.hp)<=0)return {damage:0,defeated:false};
- const hit=Math.max(0,num(amount)),hero=attack.attackerId;
+ const hit=Math.max(0,num(amount)),hero=attack.attackerId,target=C.byId[enemyId(en)];
  const holyStrike=hit>0&&attack.isAttack===true&&attack.weaponAttack===true&&g.equipped?.[hero]?.Weapon==='EQ024'&&
   party(g).includes(hero)&&num(body(g,hero).hp)>0&&!S.has(body(g,hero),'Disarmed')&&
-  healingRules()?.morningstarTarget(C.byId[enemyId(en)]||en);
- const incoming=hit+(holyStrike?2:0),ctx=context(g,en,{...options,attack:{...attack,amount:incoming}}),r=A.defense(ctx,{...attack,amount:incoming});applyPlan(g,en,r,options);
+  healingRules()?.morningstarTarget(target||en);
+ const reliquary=priestReliquaryDamage(g,hero,target,attack);
+ if(reliquary)log(options,`PRIEST'S RELIQUARY: +1 damage after Armor against ${en.name}.`);
+ const incoming=hit+(holyStrike?2:0)+reliquary,ctx=context(g,en,{...options,attack:{...attack,amount:incoming}}),r=A.defense(ctx,{...attack,amount:incoming});applyPlan(g,en,r,options);
  if(g.campaign?.currentQuest==='Q024'){const id=enemyId(en),quest=questState(g);if(id==='E049')r.minimumHp=Math.max(num(r.minimumHp),13);if(id==='E050'&&num(quest.counters?.wardHp)>0)r.minimumHp=Math.max(num(r.minimumHp),15)}
  const finale=finalePhases[g.campaign?.currentQuest];
  const transformedLegacyDuplicate=finale?.replaceDuplicateOpening&&g.campaign.c34Quest?.flags?.transformed===true;
