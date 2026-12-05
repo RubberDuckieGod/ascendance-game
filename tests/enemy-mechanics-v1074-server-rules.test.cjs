@@ -1810,6 +1810,59 @@ test('Steel Battle Axe commits one target-specific Sundering use across replay, 
  assert.equal(W.enemyArmor(state,state.tiles['0,0'].enemies[1]),0);
 });
 
+test('Bloodletter Axe settles the authored Bleeding rider on the authenticated direct damage owner and saves once',async()=>{
+ const {a,b,name}=await room('E040',{enemy:{hp:12,conditions:['Guarded']},setup(g){g.equipped.Lyra.Weapon='EQ019';}});
+ const damage=async()=>damagePacket((await a.canonical()).data.game,2,{attackerKind:'hero',isAttack:false,weaponAttack:false});
+ const environment=damagePacket((await a.canonical()).data.game,2,{attackerKind:'environment',isAttack:false});
+ assert.equal((await a.rpc('COMBAT_COMMAND','',{changes:environment.changes,enemyEvents1074:[environment.event]})).type,'COMBAT_COMMAND_ACK');
+ const initial=one((await a.canonical()).data.game);
+ assert.deepEqual(initial.conditions,['Guarded']);
+ const packet=await damage();
+ const command={id:'bloodletter-credited-hit',changes:packet.changes,enemyEvents1074:[packet.event]};
+ assert.equal((await b.rpc('COMBAT_COMMAND','',command)).type,'COMBAT_COMMAND_REJECTED');
+
+ const saved=path.join(dir,name+'.json'),blocked=saved+'.tmp';
+ fs.mkdirSync(blocked);
+ try{assert.match((await a.rpc('COMBAT_COMMAND','',command)).data.reason,/Bloodletter Axe damage could not be saved/)}
+ finally{fs.rmdirSync(blocked)}
+ assert.deepEqual(one((await b.canonical()).data.game),initial);
+ const accepted=await a.rpc('COMBAT_COMMAND','',command);
+ assert.equal(accepted.type,'COMBAT_COMMAND_ACK',accepted.data.reason);
+ const state=(await b.canonical()).data.game;
+ assert.equal(one(state).hp,initial.hp-2);
+ assert.deepEqual(one(state).conditions,['Guarded','Bleeding']);
+ assert.equal((await a.rpc('COMBAT_COMMAND','',command)).data.duplicate,true);
+ const later=await damage();
+ assert.equal((await a.rpc('COMBAT_COMMAND','',{changes:later.changes,enemyEvents1074:[later.event]})).type,'COMBAT_COMMAND_ACK');
+ const persisted=JSON.parse(fs.readFileSync(saved,'utf8')).state.game;
+ assert.equal(one(persisted).hp,initial.hp-4);
+ assert.deepEqual(one(persisted).conditions,['Guarded','Bleeding']);
+
+ const closed=once(a.ws,'close');a.ws.terminate();await closed;
+ const rejoined=await connect(name,'Lyra');await rejoined.wait(rejoined.send('JOIN',{}),m=>m.type==='ROOM_STATE');
+ assert.deepEqual(one((await rejoined.canonical()).data.game),one(persisted));
+});
+
+test('Bloodletter Axe replays the exact protected Condition roll and rejects a resisted Bleeding claim',async()=>{
+ const {a,b}=await room('E109',{enemy:{conditions:['Sanctified']},setup(g){g.equipped.Lyra.Weapon='EQ019';}});
+ const initial=(await a.canonical()).data.game,enemy=one(initial);
+ const packet=damagePacket(initial,1,{attackerKind:'hero'});
+ const strike=(rolls,add=true)=>({changes:[{...packet.changes[0],...(add?{addConditions:['Bleeding']}:{})}],
+  enemyEvents1074:[{...packet.event,attack:{...packet.event.attack,deepWoundsRolls1061:rolls}}]});
+ for(const bad of [undefined,{zeal:3},{zeal:3,sanctified:6},{zeal:5,sanctified:2},{zeal:8}]){
+  assert.equal((await a.rpc('COMBAT_COMMAND','',strike(bad))).type,'COMBAT_COMMAND_REJECTED');
+  assert.deepEqual(one((await b.canonical()).data.game),enemy);
+ }
+ const resisted=await a.rpc('COMBAT_COMMAND','',strike({zeal:3,sanctified:6},false));
+ assert.equal(resisted.type,'COMBAT_COMMAND_ACK',resisted.data.reason);
+ assert.equal(one((await b.canonical()).data.game).hp,enemy.hp-1);
+ assert.deepEqual(one((await b.canonical()).data.game).conditions,['Sanctified']);
+ const next=damagePacket((await a.canonical()).data.game,1,{attackerKind:'hero',deepWoundsRolls1061:{sanctified:1}});
+ const accepted=await a.rpc('COMBAT_COMMAND','',{changes:next.changes,enemyEvents1074:[next.event]});
+ assert.equal(accepted.type,'COMBAT_COMMAND_ACK',accepted.data.reason);
+ assert.deepEqual(one((await b.canonical()).data.game).conditions,['Sanctified','Bleeding']);
+});
+
 test('Steel Longsword Riposte replays an authenticated Enemy-phase block once and keeps its exact attacker and kill credit',{timeout:20000},async()=>{
  const {a,b,name}=await room('E001',{enemy:{hp:1},setup(g){
   Object.assign(g.campaign,{currentQuest:'Q013',activeEvent:'WE005',questStatus:{Q013:'Available'}});

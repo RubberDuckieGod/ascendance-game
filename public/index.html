@@ -5360,7 +5360,10 @@ function equipmentAttackContext321(hero,e){let ids=eqIds321(hero),tags=enemyTags
  if(ids.includes('EQ043')&&Number(e?.hp||0)<Number(e?.max||e?.maxHp||e?.hp||0)*.5)ignore=99;
  return {bonus:b,ignore,post};}
 function equipmentAfterDamage321(hero,e,dmg,dead){if(dmg<=0)return;let ids=eqIds321(hero);
- if(ids.includes('EQ019'))addCond(e,'Bleeding');if(ids.includes('EQ040'))addCond(e,'Poisoned');
+ const world=globalThis.ascEnemyWorld1074;
+ const legacyBleeding=!world?.C.byId[world.enemyId(e)]||mpMode==='remote'&&mpRoom&&g.phase!=='Hero Phase';
+ if(legacyBleeding&&!dead&&ids.includes('EQ019')&&!hasCond(e,'Bleeding'))addCond(e,'Bleeding');
+ if(ids.includes('EQ040'))addCond(e,'Poisoned');
  if(dead&&ids.includes('EQ101')){g.gold=(g.gold||0)+5;log('Goblin Fang Talisman: +5 Gold.')}}
 const _runtimeHeroAttackEnemy321=runtimeHeroAttackEnemy;runtimeHeroAttackEnemy=function(h,c,q,bonus=0,ignoreArmor=0){let ctx=equipmentAttackContext321(h,q.en),before=q.en.hp,res=_runtimeHeroAttackEnemy321(h,c,q,bonus+ctx.bonus,Math.max(ignoreArmor,ctx.ignore));if(ctx.post&&q.en.hp>0){q.en.hp=Math.max(0,q.en.hp-ctx.post);log(`${equipmentById(g.equipped?.[h]?.Weapon)?.name||'Equipment'}: +${ctx.post} bonus damage.`)}equipmentAfterDamage321(h,q.en,Math.max(0,before-q.en.hp),q.en.hp<=0);if(q.en.hp<=0&&q.t?.enemies?.includes(q.en))q.t.enemies=q.t.enemies.filter(x=>x!==q.en);return q.en.hp<=0};
 const _addInventory321=addInventoryItem;addInventoryItem=function(hero,id,kind,qty=1){let before=countInventoryItem?countInventoryItem(hero,id):0,res=_addInventory321(hero,id,kind,qty);if(kind==='loot'&&!['LT151','LT153'].includes(id)&&before===0){g.lootAcquired321=g.lootAcquired321||{};if(!g.lootAcquired321[id]){g.lootAcquired321[id]=true;if(id==='LT154')log('Blade of the Ascendant: CR100 can be forged when the Campaign permits it and all requirements are met.');if(id==='LT155')g.legendaryBlacksmithingUnlocked=true;if(id==='LT158')g.advancedEnchantingUnlocked=true}}return res};

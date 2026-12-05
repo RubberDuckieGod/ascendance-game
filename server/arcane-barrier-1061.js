@@ -48,7 +48,7 @@ function settle(game,play,witness,{immediate=false,prior=[],withRules=(_,apply)=
   }
   const vampiricTurn=play.hitId.slice(0,play.hitId.lastIndexOf('/'));
   for(const use of prior)World.rememberVampiricBrace(trial,use);
-  retaliation=withRules(trial,()=>Barrier.retaliate(trial,entry.en,play,{vampiricTurn}));
+  retaliation=withRules(trial,()=>Barrier.retaliate(trial,entry.en,play,{vampiricTurn,deepWounds:false}));
  }
  const receipt={cardUid:play.cardUid,defender:play.defender,enemyId:play.enemyId,hitId:play.hitId,resolved,retaliation};
  return {receipt,requiresAbsent:resolved&&play.arcane&&enemyHp===null};

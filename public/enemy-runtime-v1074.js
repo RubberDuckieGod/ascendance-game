@@ -291,7 +291,7 @@ function incoming(en,amount,opts={}){
  }:undefined;
  const consecrationCard33627=event.isAttack&&!event.equipmentRider1061?event.consecrationClaim33627?.id:null;
  const beforeHitHp=num(en.hp);
- const flamingLongswordRolls={},concussiveRolls={};
+ const flamingLongswordRolls={},concussiveRolls={},deepWoundsRolls={};
  const vampiricStrike=counter?.vampiric?counter:phaseStrike;
  if(event.isAttack&&!event.equipmentRider1061&&heroAttack?.attackerId===event.attackerId&&
     bannerAttackValues.get(heroAttack)&&W.bannerAttackBonus(gg,event.attackerId))
@@ -301,11 +301,13 @@ function incoming(en,amount,opts={}){
   ...(vampiricStrike?.vampiric?{vampiricTurn:vampiricStrike.vampiricTurn??before.activationToken}:{}),
   vampiricRecovery:!roomBound||immediateWorker||window.ascRoomPhaseWorker33625?.executing?.(),
   suppressQ004Journal:online()&&!equipmentPhaseId(),
-  concussiveStrike:committedHeroDamage,sunderingBlow:committedHeroDamage,
+  concussiveStrike:committedHeroDamage,sunderingBlow:committedHeroDamage,deepWounds:committedHeroDamage,
   recordConcussiveRoll1061:(kind,roll)=>{concussiveRolls[kind]=roll},
+  recordDeepWoundsRoll1061:(kind,roll)=>{deepWoundsRolls[kind]=roll},
   recordFlamingLongswordRolls:(kind,roll)=>{flamingLongswordRolls[kind]=roll}}))}finally{damageDepth--}
  if(Object.keys(flamingLongswordRolls).length)event.flamingLongswordRolls1061=flamingLongswordRolls;
  if(Object.keys(concussiveRolls).length)event.concussiveRolls1061=concussiveRolls;
+ if(Object.keys(deepWoundsRolls).length)event.deepWoundsRolls1061=deepWoundsRolls;
  if(result.dragonfire)event.dragonfireEmber1061=true;
  if(result.curseHex)event.wandCurseHex1061=result.curseHex;
  if(event.titanBasic1061&&!online()){
@@ -775,7 +777,7 @@ async function finishArcaneBarrier1061(game,en,proof,resolved){
  if(live){
   const vampiricTurn=proof.hitId.includes('/')?proof.hitId.slice(0,proof.hitId.lastIndexOf('/')):undefined;
   damageDepth++;
-  try{retaliation=rule.retaliate(game,en,proof,options({vampiricTurn}));}finally{damageDepth--;}
+  try{retaliation=rule.retaliate(game,en,proof,options({vampiricTurn,deepWounds:!approved}));}finally{damageDepth--;}
  }
  if(approved){
   const receipt={cardUid:proof.cardUid,defender:proof.defender,enemyId:proof.enemyId,hitId:proof.hitId,resolved,retaliation};

@@ -63,7 +63,7 @@
   const guard=guardPlan.redirectUid&&W.find(g,guardPlan.redirectUid,false);
   const target=guard&&mode(g,guard.key)&&!S.isConcealed(guard.en)?guard:original;
   const attack=mode(g,target.key),enemyId=target.en.roomEnemyId3301||target.uid;
-  const base=A.resolve(g,hero,{key:target.key},{primaryWeaponOnly:true}).attackValue;
+  const base=A.resolve(g,hero,{key:target.key},{primaryWeaponOnly:true,enemy:target.en}).attackValue;
   const value=Math.max(0,base+7-W.enemyAttackPenalty(g,target.en,attack));
   const quote=H.rowanAttackQuote(g,hero,target.en,{withoutBonus:value,minimum:1,armor:0});
   const amount=Math.max(1,value+(quote?.adjustment||0));
