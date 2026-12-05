@@ -27,6 +27,7 @@
   return {id,instanceId:item?.instanceId??null};
  }
  function targets(g,inProgress=receipt(g)){
+  if(attacks().crossbowUnloaded(g,hero))return [];
   const W=world(),S=status();
   const from=W.key(S.position(g,hero)),moves=new Map(healing().stormBladesMoves(g,hero).map(move=>[move.key,move]));
   const already=new Set((inProgress?.attacks||[]).flatMap(hit=>[hit.targetId,hit.enemyId]));

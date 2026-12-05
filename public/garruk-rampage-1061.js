@@ -68,7 +68,7 @@
  }
  function targets(g,h){
   const progress=current(g,h);
-  if(!progress||progress.tileKey!==position(g))return [];
+  if(!progress||progress.tileKey!==position(g)||attacks().crossbowUnloaded(g,h))return [];
   return nearby(g,progress.tileKey).filter(row=>!progress.attacks.some(hit=>hit.enemyId===enemyId(row)));
  }
  function strike(g,h,request={},context={}){
@@ -83,7 +83,7 @@
   const selected=options.find(row=>enemyId(row)===request.enemyId);
   if(!selected)return {error:'Choose a different visible Enemy in Rampage’s destination.'};
   const W=world(),A=attacks(),S=status(),body=unit(g),basic=progress.stage==='bonus';
-  if(A.crossbowUnloaded(g,h))return {error:A.crossbowError};
+  if(A.crossbowUnloaded(g,h))return {error:A.reloadError(g,h)};
   const weaponId=S.has(body,'Disarmed')?null:g.equipped?.[h]?.Weapon??null;
   const item=weaponId&&instances().equippedAt(g,h,'Weapon'),physical=!!A.equipment[weaponId]?.weapon;
   const ranged=physical&&/ranged|long range/i.test(A.equipment[weaponId]?.range||'');

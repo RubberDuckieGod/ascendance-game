@@ -125,6 +125,21 @@ test('Light Crossbow requires an actual Attack by its living wielder with a usab
  assert.equal(W.enemyArmor(g,target,attack),0);
 });
 
+test('An equipped Heavy Crossbow can make only one Night Sovereign Attack before its Reload',()=>{
+ const Attack=require('../public/enemy-hero-attack-v1074.js'),g=game();
+ g.equipped.Lyra.Weapon='EQ054';
+ g.equippedInstances1061.Lyra.Weapon={id:'EQ054',instanceId:'heavy-crossbow-copy'};
+ g.tiles['1,0'].enemies[0].armor=3;
+ assert.equal(rules.options(g,'Lyra',room).maxTargets,1);
+ const before=structuredClone(g);
+ assert.match(play(g,['adjacent','same-b']).error,/one Attack before it needs a Reload/);
+ assert.deepEqual(g,before);
+ const [hit]=play(g,['adjacent']).attacks;
+ assert.equal(hit.weaponId,'EQ054');
+ assert.equal(hit.armor,1);
+ assert.equal(Attack.crossbowUnloaded(g,'Lyra'),true);
+});
+
 test('Night Sovereign receipts survive routine snapshots and clear on an authenticated new Quest',()=>{
  const g=game();play(g,[]);
  const stale=game();rules.preserve(g,stale);

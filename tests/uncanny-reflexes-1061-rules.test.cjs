@@ -4,6 +4,7 @@ const assert=require('node:assert/strict');
 const {test}=require('node:test');
 const Rules=require('../server/uncanny-reflexes-1061.js');
 const World=require('../public/enemy-world-v1074.js');
+const Attack=require('../public/enemy-hero-attack-v1074.js');
 
 function fixture(){
  const attacker={id:'E001',roomEnemyId3301:'attacker',hp:8,max:8,conditions:[]};
@@ -97,6 +98,40 @@ test('H002-010 can counter with the loaded crossbow but cannot fire its unloaded
  assert.equal(Rules.settle(game,play,strike).strike?.damage,2);
  game.explosiveCrossbow1061={EQ057:true};
  assert.match(Rules.settle(game,play,strike).error,/legal Basic Attack target/);
+});
+
+test('Heavy Crossbow Uncanny Reflexes verifies the ranged shot and unloads on prevented damage',()=>{
+ for(const immediate of [false,true]){
+  const {game,play,strike}=fixture();
+  game.equipped.Lyra.Weapon='EQ054';
+  game.equippedInstances1061={Lyra:{Weapon:{id:'EQ054',instanceId:'heavy-uncanny'}}};
+  const copy=Attack.reloadableCrossbow(game,'Lyra','EQ054').copy;
+  const before=structuredClone(game),attack={...strike.attack,weaponId:'EQ054',ranged:true};
+  const claim={...strike,attack,sourceKey:'1,0',enemyKey:'1,0'};
+  const resolved=Rules.settle(game,play,claim,{immediate});
+  assert.equal(resolved.heavyCrossbowCopy,copy);
+  assert.equal(resolved.strike.damage,2);
+  const prevented=Rules.settle(game,play,{...claim,sourceConditions:['Barrier'],enemyConditions:['Barrier'],enemyHpAfter:8,afterDamage:0},{immediate});
+  assert.equal(prevented.strike.damage,0);
+  assert.equal(prevented.heavyCrossbowCopy,copy);
+  assert.match(Rules.settle(game,play,{...claim,attack:{...attack,weaponId:undefined}},{immediate}).error,/actual equipped Heavy Crossbow/);
+  assert.deepEqual(game,before);
+  game.tiles['1,0'].edges.W=false;
+  assert.match(Rules.settle(game,play,claim,{immediate}).error,/legal Basic Attack target/);
+  game.tiles['1,0'].edges.W=true;
+  game[Attack.explosiveCrossbowField]={[copy]:true};
+  assert.match(Rules.settle(game,play,claim,{immediate}).error,/Reload the Heavy Crossbow/);
+ }
+});
+
+test('Uncanny Reflexes can counter unarmed when disarmed and does not unload an unusable Heavy Crossbow',()=>{
+ const {game,play,strike}=fixture();
+ game.equipped.Lyra.Weapon='EQ054';
+ strike.heroConditions=['Disarmed'];
+ const result=Rules.settle(game,play,strike);
+ assert.equal(result.strike.damage,2);
+ assert.equal(result.heavyCrossbowCopy,undefined);
+ assert.match(Rules.settle(game,play,{...strike,attack:{...strike.attack,weaponId:'EQ054'}}).error,/actual equipped Heavy Crossbow/);
 });
 
 test('H002-010 admits EQ073 Hex only on the exact verified positive counterattack',()=>{

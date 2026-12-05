@@ -68,6 +68,36 @@ test('Light Crossbow reduces real Armor in the owner-only Night Sovereign Attack
  assert.deepEqual(resumed.nightSovereign1061,after.nightSovereign1061);
 });
 
+test('Heavy Crossbow requires its owner to pay one Action to Reload before a second room Attack',async()=>{
+ const Attack=require('../public/enemy-hero-attack-v1074.js');
+ const {a,b,name}=await room('E018',{enemy:{hp:40,max:40},setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q013',activeEvent:'WE005',questStatus:{Q013:'Available'}});
+  g.equipped.Lyra.Weapon='EQ054';
+ }});
+ const before=(await a.canonical()).data.game,frame={weaponAttack:true,weaponId:'EQ054'};
+ const first=await hit(a,5,frame);
+ assert.equal(first.ack.type,'COMBAT_COMMAND_ACK',first.ack.data.reason);
+ const unloaded=(await b.canonical()).data.game;
+ assert.equal(one(unloaded).hp,one(before).hp-5);
+ assert.equal(Attack.crossbowUnloaded(unloaded,'Lyra'),true);
+ assert.match((await hit(a,5,frame)).ack.data.reason,/Reload the Heavy Crossbow/);
+ assert.equal((await b.rpc('MECHANICS_COMMAND','RELOAD_HEAVY_CROSSBOW_1061')).type,'MECHANICS_COMMAND_REJECTED');
+ const reloadId='HEAVY-CROSSBOW-RELOAD',reload=await a.rpc('MECHANICS_COMMAND','RELOAD_HEAVY_CROSSBOW_1061',{id:reloadId});
+ assert.equal(reload.type,'MECHANICS_COMMAND_ACK',reload.data.reason);
+ assert.equal(reload.data.result.cost,1);
+ assert.equal((await a.rpc('MECHANICS_COMMAND','RELOAD_HEAVY_CROSSBOW_1061',{id:reloadId})).data.duplicate,true);
+ const loaded=(await b.canonical()).data.game;
+ assert.equal(loaded.lyra.actions,before.lyra.actions-1);
+ assert.equal(Attack.crossbowUnloaded(loaded,'Lyra'),false);
+ assert.equal((await hit(a,4,frame)).ack.type,'COMBAT_COMMAND_ACK');
+ a.ws.terminate();
+ const owner=await connect(name,'Lyra');
+ await owner.wait(owner.send('JOIN',{}),message=>message.type==='ROOM_STATE');
+ const resumed=(await owner.canonical()).data.game;
+ assert.equal(one(resumed).hp,one(before).hp-9);
+ assert.equal(Attack.crossbowUnloaded(resumed,'Lyra'),true);
+});
+
 test('Night Sovereign settles Divine Resolve on the first Undead defeat of each actual Encounter',async()=>{
  const Night=require('../public/night-sovereign-1061.js');
  const {a,b,name}=await room('E040',{enemy:{hp:1,encounterToken:'native-night-crypt'},setup(g){
@@ -269,6 +299,78 @@ test('A paid Maul Attack preserves the carried Dragonfire Ember and applies both
  assert.deepEqual((await b.canonical()).data.game.dragonfireEmber1061,after.dragonfireEmber1061);
 });
 
+test('Heavy Crossbow Overwatch unloads on a prevented Enemy Phase Attack and persists on rejoin',async()=>{
+ const Attack=require('../public/enemy-hero-attack-v1074.js');
+ const hero='Rowan',card={id:'H005-017',uid:'heavy-crossbow-overwatch',name:'Overwatch',cost:1,speed:'Reaction',category:'Attack'};
+ const {a,b,name}=await room('E031',{owner:'Aldric',peer:hero,setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.partyHeroes=['Aldric',hero];g.activeHero='Aldric';g.tiles['2,0'].enemies=g.tiles['0,0'].enemies.splice(0);
+  g.heroRuntimeStates={Rowan:{hp:8,maxHp:8,x:0,y:0,actions:0,conditions:[],deck:[],hand:[card],discard:[]}};
+  g.equipped.Rowan={Weapon:'EQ054',Accessory:[]};g.inventory.Rowan=[];
+  g.equippedInstances1061={Rowan:{Weapon:{id:'EQ054',kind:'equipment',key:'equipment:EQ054',qty:1,
+   instanceId:'rowan-overwatch-copy',attachment:{id:'CR183'}}}};
+ }});
+ assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const started=a.messages.length;
+ assert.equal((await b.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await a.wait(started,m=>m.type==='ROUND_RESOLVE')).data;
+ const prior=(await a.canonical()).data,enemy=one(prior.game),sourceUid=enemy.roomEnemyId3301;
+ const heavyCrossbowCopy=Attack.reloadableCrossbow(prior.game,hero,'EQ054').copy;
+ const common={phaseTxnId:job.phaseTxnId,sourceHash1074:C.source.sha256,sourceUid,targetId:hero,cardUid:card.uid,route:['2,0','1,0']};
+ const request=(client,id,stage,other={})=>client.send('ENEMY_CHOICE_REQUEST1074',{...common,id,dragonfireOverwatchStage:stage,...other});
+ const reply=(client,at,id)=>client.wait(at,m=>m.data?.id===id&&['ENEMY_CHOICE_RESULT1074','ENEMY_CHOICE_REJECTED1074'].includes(m.type));
+ assert.equal((await reply(b,request(b,'OVERWATCH-WRONG-RESOLVER','offer'),'OVERWATCH-WRONG-RESOLVER')).type,'ENEMY_CHOICE_REJECTED1074');
+ const offered=b.messages.length,choiceId='HEAVY-CROSSBOW-OVERWATCH-OFFER';
+ request(a,choiceId,'offer');
+ assert.equal((await b.wait(offered,m=>m.type==='ENEMY_CHOICE_OFFER1074'&&m.data.id===choiceId)).data.hero,hero);
+ const choice={id:choiceId,optionId:'overwatch'};
+ assert.equal((await reply(a,a.send('ENEMY_CHOICE_RESPONSE1074',choice),choiceId)).type,'ENEMY_CHOICE_REJECTED1074');
+ const accepted=a.messages.length;b.send('ENEMY_CHOICE_RESPONSE1074',choice);
+ assert.equal((await reply(a,accepted,choiceId)).data.optionId,'overwatch');
+
+ const state=copy(prior),game=state.game,rowan=game.heroRuntimeStates.Rowan;
+ const target=game.tiles['2,0'].enemies.pop();game.tiles['1,0'].enemies.push(target);
+ game.phase='World Phase';
+ const attack={attackerId:hero,attackerKind:'hero',weaponId:'EQ054',isAttack:true,weaponAttack:false,ranged:true,
+  damageType:'Physical',eventId:'HEAVY-CROSSBOW-OVERWATCH-ATTACK'};
+ const beforeState=copy(target.enemyState1074||{}),played=W.damageEnemy(game,target,6,attack);
+ assert.equal(played.damage,0);
+ assert.equal(Attack.crossbowUnloaded(game,hero),true);
+ const strike={enemyId:sourceUid,enemyHpBefore:enemy.hp,enemyHpAfter:target.hp,incoming:6,afterDamage:played.damage,
+  beforeState,heroConditions:[],attack};
+ const settleId='HEAVY-CROSSBOW-OVERWATCH-SETTLE';
+ const settled=await reply(a,request(a,settleId,'settle',{strike}),settleId);
+ assert.equal(settled.data.heavyCrossbowCopy,heavyCrossbowCopy,settled.data.reason);
+ assert.equal(settled.data.dragonfire,undefined);
+ rowan.discard.push(rowan.hand.shift());rowan.actions--;
+ Object.assign(game,{round:2,phase:'Hero Phase'});
+ const commit=()=>a.wait(a.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,
+  fromRound:job.round,state}),m=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(m.type));
+ delete game[Attack.explosiveCrossbowField];
+ assert.match((await commit()).data.reason,/Heavy Crossbow load state/i);
+ game[Attack.explosiveCrossbowField]={'EQ054:copy:incorrect-overwatch-copy':true};
+ assert.match((await commit()).data.reason,/Heavy Crossbow load state/i);
+ game[Attack.explosiveCrossbowField]={[heavyCrossbowCopy]:true};
+ const file=path.join(dir,name+'.json');fs.mkdirSync(file+'.tmp');
+ try{assert.match((await commit()).data.reason,/Heavy Crossbow could not be saved/i);}
+ finally{fs.rmdirSync(file+'.tmp');}
+ const rolledBack=(await b.canonical()).data.game;
+ assert.equal(Attack.crossbowUnloaded(rolledBack,hero),false);
+ assert.equal(rolledBack.heroRuntimeStates.Rowan.hand[0].uid,card.uid);
+ const done=await commit();assert.equal(done.type,'ROUND_RESOLVE_ACK',done.data.reason);
+ const saved=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+ assert.equal(Attack.crossbowUnloaded(saved,hero),true);
+ assert.equal(one(saved).hp,enemy.hp);
+ assert.equal(saved.heroRuntimeStates.Rowan.discard[0].uid,card.uid);
+ b.ws.terminate();
+ const owner=await connect(name,hero);
+ await owner.wait(owner.send('JOIN',{}),m=>m.type==='ROOM_STATE');
+ const resumed=(await owner.canonical()).data.game;
+ assert.equal(Attack.crossbowUnloaded(resumed,hero),true);
+ assert.deepEqual(resumed[Attack.explosiveCrossbowField],saved[Attack.explosiveCrossbowField]);
+});
+
 test('Divine Resolve grants and persists one authenticated free Counter Strike recovery on an Undead kill',{timeout:20000},async()=>{
  const card={id:'H009-018',uid:'native-free-morningstar-counter',name:'Counter Strike',cost:0,speed:'Reaction'};
  const {a,b,name}=await room('E040',{owner:'Aldric',peer:'Kael',enemy:{hp:5,encounterToken:'crypt-reactive-recovery'},setup(g){
@@ -372,6 +474,63 @@ test('An owned Bloodletter Axe Counter Strike commits only the verified lasting 
  await resumed.wait(resumed.send('JOIN',{rejoinToken3321:credential}),m=>m.type==='ROOM_STATE');
  const joined=(await resumed.canonical()).data.game;
  assert.deepEqual(one(joined).conditions,['Bleeding']);assert.equal(one(joined).hp,3);
+ assert.equal(joined.heroRuntimeStates[hero].discard[0].uid,card.uid);
+});
+
+test('A Heavy Crossbow Counter Strike saves its exact copy unloaded only through the approved Enemy Phase',async()=>{
+ const Attack=require('../public/enemy-hero-attack-v1074.js');
+ const hero='Kael',card={id:'H009-018',uid:'heavy-crossbow-counter-card',name:'Counter Strike',cost:0,speed:'Reaction'};
+ const {a,b,name}=await room('E001',{owner:'Aldric',peer:hero,enemy:{hp:6},setup(g){
+  g.partyHeroes=['Aldric',hero];g.activeHero='Aldric';
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.heroRuntimeStates={[hero]:{hp:9,maxHp:9,x:0,y:0,actions:0,conditions:[],deck:[],hand:[card],discard:[]}};
+  g.equipped[hero]={Weapon:'EQ054',Accessory:[]};g.inventory[hero]=[];
+ }});
+ assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const jobAt=a.messages.length;
+ assert.equal((await b.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await a.wait(jobAt,m=>m.type==='ROUND_RESOLVE')).data;
+ const state=(await a.canonical()).data,game=state.game,enemy=one(game),enemyId=enemy.roomEnemyId3301;
+ const command={phaseTxnId:job.phaseTxnId,sourceHash1074:C.source.sha256,sourceUid:enemyId,targetId:hero};
+ const hitId=`${W.phaseToken(game)}:${enemy.enemyUid1074}:1/1`,choiceId='HEAVY-CROSSBOW-PHASE-COUNTER';
+ const ownerAt=b.messages.length;
+ a.send('ENEMY_CHOICE_REQUEST1074',{...command,id:choiceId,postDamageCounter1061:{stage:'offer',cardUid:card.uid,hitId,
+  hit:{heroHpBefore:9,heroHpAfter:9,heroKey:'0,0',enemyKey:'0,0',attackResolved:true}}});
+ assert.equal((await b.wait(ownerAt,m=>m.type==='ENEMY_CHOICE_OFFER1074'&&m.data.id===choiceId)).data.hero,hero);
+ const answer={id:choiceId,optionId:'counter'};
+ assert.equal((await a.wait(a.send('ENEMY_CHOICE_RESPONSE1074',answer),m=>m.type==='ENEMY_CHOICE_REJECTED1074')).data.id,choiceId);
+ const accepted=a.messages.length;
+ b.send('ENEMY_CHOICE_RESPONSE1074',answer);
+ await a.wait(accepted,m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data.id===choiceId);
+ const strike={enemyId,enemyHpBefore:6,enemyHpAfter:3,incoming:3,afterDamage:3,beforeState:{},heroConditions:[],enemyConditions:[],
+  attack:{attackerId:hero,isAttack:true,weaponAttack:false,ranged:false,damageType:'Physical',weaponId:'EQ054',eventId:'heavy-crossbow-owner-counter'}};
+ const settle=(id,receipt)=>a.wait(a.send('ENEMY_CHOICE_REQUEST1074',{...command,id,
+  postDamageCounter1061:{stage:'settle',cardUid:card.uid,hitId,strike:receipt}}),m=>m.data?.id===id);
+ assert.equal((await settle('NO-HEAVY-CROSSBOW-WITNESS',null)).type,'ENEMY_CHOICE_REJECTED1074');
+ const physical=Attack.reloadableCrossbow(game,hero,'EQ054').copy;
+ const settled=await settle('HEAVY-CROSSBOW-COUNTER',strike);
+ assert.equal(settled.data.heavyCrossbowCopy,physical,settled.data.reason);
+ assert.equal((await settle('HEAVY-CROSSBOW-SAME-STRIKE',strike)).data.heavyCrossbowCopy,physical);
+ const unit=game.heroRuntimeStates[hero];unit.discard.push(unit.hand.shift());enemy.hp=3;
+ Object.assign(game,{round:2,phase:'Hero Phase'});
+ const commit=()=>a.wait(a.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,
+  fromRound:job.round,state}),m=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(m.type));
+ assert.match((await commit()).data.reason,/authorized Heavy Crossbow load state/);
+ game[Attack.explosiveCrossbowField]={[physical]:true};
+ const file=path.join(dir,name+'.json');fs.mkdirSync(file+'.tmp');
+ try{assert.match((await commit()).data.reason,/Heavy Crossbow could not be saved/);}
+ finally{fs.rmdirSync(file+'.tmp');}
+ assert.equal(Attack.crossbowUnloaded((await b.canonical()).data.game,hero),false);
+ const saved=await commit();assert.equal(saved.type,'ROUND_RESOLVE_ACK',saved.data.reason);
+ assert.equal(Attack.crossbowUnloaded(JSON.parse(fs.readFileSync(file,'utf8')).state.game,hero),true);
+ const credential=(await b.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+ const ended=once(b.ws,'close');b.ws.terminate();await ended;
+ const resumed=await connect(name,hero);
+ await resumed.wait(resumed.send('JOIN',{rejoinToken3321:credential}),m=>m.type==='ROOM_STATE');
+ const joined=(await resumed.canonical()).data.game;
+ assert.equal(one(joined).hp,3);
+ assert.equal(Attack.crossbowUnloaded(joined,hero),true);
  assert.equal(joined.heroRuntimeStates[hero].discard[0].uid,card.uid);
 });
 

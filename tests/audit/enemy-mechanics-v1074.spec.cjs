@@ -31,7 +31,7 @@ async function observe(page){
   const activate=ascEnemyWorld1074.activationStart;ascEnemyWorld1074.activationStart=function(game,enemy){enemyAudit1074.activations.push({enemy:enemyId322(enemy),uid:enemy.roomEnemyId3301||enemy.enemyUid1074,round:game.round,phase:game.phase});return activate.apply(this,arguments)};
   const reaction=spendExtraReaction;spendExtraReaction=function(hero,card){const before=heroActionCount(hero),out=reaction.apply(this,arguments),body=runtimeHeroState(hero);enemyAudit1074.reactions.push({hero,id:card.id,accepted:!!out,before,after:heroActionCount(hero),inHand:body.hand.some(c=>c.uid===card.uid),inDiscard:body.discard.some(c=>c.uid===card.uid)});return out};
   const receive=mpHandleMessage;mpHandleMessage=function(message){enemyAudit1074.packets.push(message);traceObjective('receive',message);return receive.apply(this,arguments)};
-  const send=WebSocket.prototype.send;WebSocket.prototype.send=function(text){try{const message=JSON.parse(text);traceObjective('send',message);if(['ROUND_RESOLVE_RESULT','ENEMY_ACTIVATION_RESULT1074'].includes(message.type)||message.type==='ENEMY_CHOICE_REQUEST1074'&&message.data?.lyraStage==='settle-counter')enemyAudit1074.sent.push(message);if(['COMBAT_COMMAND','HERO_COMMAND'].includes(message.type))enemyAudit1074.commands.push({message,stack:new Error('actual command dispatch').stack})}catch{}return send.apply(this,arguments)};
+  const send=WebSocket.prototype.send;WebSocket.prototype.send=function(text){try{const message=JSON.parse(text);traceObjective('send',message);if(['ROUND_RESOLVE_RESULT','ENEMY_ACTIVATION_RESULT1074'].includes(message.type)||message.type==='ENEMY_CHOICE_REQUEST1074'&&message.data?.lyraStage==='settle-counter')enemyAudit1074.sent.push(message);if(['COMBAT_COMMAND','HERO_COMMAND'].includes(message.type)||message.type==='MECHANICS_COMMAND'&&message.data?.op==='RELOAD_HEAVY_CROSSBOW_1061')enemyAudit1074.commands.push({message,stack:new Error('actual command dispatch').stack})}catch{}return send.apply(this,arguments)};
   for(const [name,hero]of [['runtimeHeroReactionWindow',null],['lyraDeclaredReactionWindow','Lyra'],['reactionWindow','Aldric']]){
    const original=window[name];if(typeof original!=='function')continue;
    window[name]=function(enemy,target){const location=findE(enemy);enemyAudit1074.attacks.push({enemy:enemyId322(enemy),uid:enemy.roomEnemyId3301||enemy.enemyUid1074,hero:hero||target?.id,key:location?location.x+','+location.y:null,round:g.round,...(name==='runtimeHeroReactionWindow'?{die:Number(arguments[2]),attackValue:Number(arguments[3]),rawDamage:Number(arguments[4])}:{})});
@@ -91,10 +91,10 @@ function fixture(options={}){
    if(index<0)throw Error('Expected the stocked Common Equipment.');
    stock.splice(index,1);
   }
-  const commonWeapon=g.equipped[hero].Weapon;
-  if(['EQ045','EQ053'].includes(commonWeapon)){
-   const stock=g.equipmentDecks.Common,index=stock.indexOf(commonWeapon);
-   if(index<0)throw Error('Missing the physical Common Weapon '+commonWeapon);
+  const weapon=g.equipped[hero].Weapon;
+  if(['EQ045','EQ053','EQ054'].includes(weapon)){
+   const stock=g.equipmentDecks[equipmentById(weapon).rarity],index=stock.indexOf(weapon);
+   if(index<0)throw Error('Missing the physical Weapon '+weapon);
    stock.splice(index,1);
   }
   if(options.orbOwner===hero)addInventoryItem(hero,'LT150');
@@ -228,6 +228,51 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ053 Light Crossb
   await info.attach('light-crossbow-armor-deltas',{body:JSON.stringify({value,afterBasic,expected,commands:await checkCommands()},null,2),contentType:'application/json'});
   await evidence(info,room,[{equipment:'EQ053',clauses:['a paid ranged Basic Attack ignores exactly one Armor',
    'the independent H005-005 Hero card adds its own two points of Armor bypass and +2 Attack','the resulting damage and Action payment persist on save or rejoin']}]);
+ }finally{await room.close()}
+});
+
+for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ054 Heavy Crossbow ignores two Armor and pays Reload between real Basic Attacks`,async({browser},info)=>{
+ test.setTimeout(65000);
+ const room=await setup(browser,{party:['Rowan','Aldric'],turnActions:{Rowan:3},
+  tiles:{'0,0':{id:'L001'},'1,0':{id:'L007'}},equipped:{Rowan:{Weapon:'EQ054'}},
+  enemies:[{id:'E018',key:'1,0',patch:{hp:40,max:40}}]},multi);
+ const [owner,peer]=room.pages;
+ const read=page=>page.evaluate(()=>({hp:g.tiles['1,0'].enemies[0].hp,actions:heroActionCount('Rowan'),
+  unloaded:ascEnemyHeroAttack1074.crossbowUnloaded(g,'Rowan')}));
+ const attack=owner.locator('#attack'),reloadButton=owner.getByRole('button',{name:'Reload Heavy Crossbow · 1 Action',exact:true});
+ try{
+  const {value,terrain}=await owner.evaluate(()=>({value:heroAttackValueFor('Rowan'),
+   terrain:locationRangedAttackModifier(g.tiles['0,0'],g.tiles['1,0'],'Rowan').mod}));
+  expect(terrain).toBe(0);
+  await expect(attack).toBeEnabled();
+  await attack.evaluate(element=>element.click());
+  const fired={hp:40-(value-1),actions:2,unloaded:true};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(fired);
+  await expect(owner.locator('#log')).toContainText(`Enemy Armor 1 · Damage ${value-1}`);
+  await expect(attack).toBeDisabled();
+  await reload(room,0);
+  await expect.poll(()=>read(owner)).toEqual(fired);
+  await expect(attack).toBeDisabled();
+  await expect(reloadButton).toBeEnabled();
+  await reloadButton.click();
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual({...fired,actions:1,unloaded:false});
+  await expect(attack).toBeEnabled();
+  await attack.evaluate(element=>element.click());
+  const expected={hp:fired.hp-(value-1),actions:0,unloaded:true};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(expected);
+  if(peer){
+   await expect.poll(()=>owner.evaluate(()=>{
+    const request=enemyAudit1074.commands.find(row=>row.message.data?.op==='RELOAD_HEAVY_CROSSBOW_1061')?.message.data;
+    return request&&enemyAudit1074.packets.some(packet=>packet.type==='MECHANICS_COMMAND_ACK'&&packet.data?.id===request.id&&packet.data.result?.cost===1);
+   })).toBe(true);
+   const saved=await canonical(owner);
+   expect(saved.tiles['1,0'].enemies[0].hp).toBe(expected.hp);
+  }
+  await reload(room,multi?1:0);
+  await expect.poll(()=>read(multi?peer:owner)).toEqual(expected);
+  await info.attach('heavy-crossbow-attack-and-reload',{body:JSON.stringify({value,fired,expected},null,2),contentType:'application/json'});
+  await evidence(info,room,[{equipment:'EQ054',clauses:['Powerful Shot ignores two Armor',
+   'the physical crossbow stays unloaded after the Attack and through save or rejoin','the owner spends one Action to Reload before firing again']}]);
  }finally{await room.close()}
 });
 

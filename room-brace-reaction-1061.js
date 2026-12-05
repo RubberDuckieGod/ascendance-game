@@ -6,6 +6,7 @@ const Status=require('./public/status-rules-33627.js');
 const Healing=require('./public/healing-summons-rules-33627.js');
 const Lighting=require('./public/lighting-loot-rules-1061.js');
 const HeroAttack=require('./public/enemy-hero-attack-v1074.js');
+const Fletching=require('./public/owlbear-fletching-1061.js');
 const Maul=require('./public/maul-of-the-mountain-1061.js');
 const {hitFromActivation}=require('./server/dragonfire-counter-1061.js');
 const {enemyEntryRoute}=require('./server/dragonfire-overwatch-1061.js');
@@ -103,12 +104,17 @@ function counter(g,played,hit){
  if(played.immediate&&(hit.hitId!==played.immediate.hitId||hit.attackResolved!==true||
     heroKey!==played.immediate.heroKey||enemyKey!==played.immediate.enemyKey))
   return {error:'Brace must counter the same resolved immediate Attack.'};
+ const heavyConditions=g.equipped?.[hero]?.Weapon==='EQ054'&&Array.isArray(hit.heroConditions)?hit.heroConditions:null;
+ const defender=heavyConditions?{...g,conditions:heavyConditions}:g;
+ if(HeroAttack.reloadableCrossbow(defender,hero,'EQ054')&&HeroAttack.crossbowUnloaded(defender,hero))
+  return {error:HeroAttack.reloadError(defender,hero)};
  const qualifies=heroKey===enemyKey&&g.equipped?.[hero]?.Weapon==='EQ024'&&Healing.morningstarTarget(target.printed);
  const maulWeapon=Maul.weapon({...g,conditions:[]},hero);
  const vampiricWeapon=World.vampiricSwordCopy({...g,conditions:[]},hero);
  if((maulWeapon||vampiricWeapon)&&heroKey!==enemyKey)return {error:'Brace with this Weapon requires the original attacker in Aldric’s Location.'};
  return {...played,heroHpBefore,heroHpAfter,heroKey,enemyKey,qualifies,...(maulWeapon?{maulWeapon}:{}),
   ...(vampiricWeapon?{vampiricWeapon}:{}),
+  ...(heavyConditions?{heroConditions:heavyConditions}:{}),
   ...(played.immediate?{hitId:hit.hitId,attackResolved:true}:{})};
 }
 
@@ -142,16 +148,23 @@ function settle(g,approved,strike,uses=[],options={}){
   return {error:'Brace requires the actual equipped Vampiric Longsword for this Basic Attack.'};
  if(current.vampiricWeapon&&!vampiricWeapon&&strike?.attack?.weaponAttack===true)
   return {error:'Disarmed Aldric must make the counterattack without his Vampiric Longsword.'};
+ const {enemyHpBefore,enemyHpAfter,incoming,afterDamage,beforeState,heroConditions}=strike||{};
+ const frame=strike?.attack||strike;
+ const hasHeavyCrossbow=g.equipped?.[hero]?.Weapon==='EQ054';
+ if(hasHeavyCrossbow&&!Array.isArray(heroConditions))return {error:'The Heavy Crossbow counterattack needs Aldric’s current Conditions.'};
+ const equipped=hasHeavyCrossbow?{...g,conditions:heroConditions}:g;
+ const heavyCrossbow=hasHeavyCrossbow&&HeroAttack.reloadableCrossbow(equipped,hero,'EQ054');
+ if(heavyCrossbow?frame?.weaponId!==heavyCrossbow.id:frame?.weaponId==='EQ054')
+  return {error:'Brace requires the actual equipped Heavy Crossbow for this Basic Attack.'};
+ if(heavyCrossbow&&HeroAttack.crossbowUnloaded(equipped,hero))return {error:HeroAttack.reloadError(equipped,hero)};
  const target=indexedEnemy(g,current.enemyId),warChief=Q004.boundChief(g,target?.enemy);
  const sovereign=World.q024SovereignTarget(g,target?.enemy);
  const fallenSun=World.q072Boss(g,target?.enemy)?.stage==='E125';
- if(!current.qualifies&&!wand&&!allowsEmber&&!flamingSword&&!bloodletter&&!maulWeapon&&!vampiricWeapon&&!warChief&&!sovereign&&!fallenSun&&!reckless)return unchanged();
- const {enemyHpBefore,enemyHpAfter,incoming,afterDamage,beforeState,heroConditions}=strike||{};
- const frame=strike?.attack||strike;
+ if(!current.qualifies&&!wand&&!allowsEmber&&!flamingSword&&!bloodletter&&!maulWeapon&&!vampiricWeapon&&!heavyCrossbow&&!warChief&&!sovereign&&!fallenSun&&!reckless)return unchanged();
  const ranged=current.heroKey!==current.enemyKey;
- const invalidWeapon=wand?frame?.weaponAttack===true:!bloodletter&&!reckless&&frame?.weaponAttack!==true&&(!allowsEmber||current.qualifies||flamingSword||maulWeapon||vampiricWeapon);
+ const invalidWeapon=wand?frame?.weaponAttack===true:!heavyCrossbow&&!bloodletter&&!reckless&&frame?.weaponAttack!==true&&(!allowsEmber||current.qualifies||flamingSword||maulWeapon||vampiricWeapon);
  if(strike?.enemyId!==current.enemyId||frame?.attackerId!==hero||frame.isAttack!==true||
-    invalidWeapon||(frame.ranged===true)!==ranged||ranged&&!wand||
+    invalidWeapon||(frame.ranged===true)!==ranged||ranged&&!wand&&!heavyCrossbow||
     typeof frame.damageType!=='undefined'&&String(frame.damageType).toLowerCase()!=='physical'){
   return {error:'The receipt must identify Aldric’s Basic counterattack on the original attacker.'};
  }
@@ -186,13 +199,16 @@ function settle(g,approved,strike,uses=[],options={}){
  trial.conditions=structuredClone(heroConditions);
  if(Status.has(trial,'Disarmed')||Status.actionError(trial,{duringTurn:false})){
   if(reckless)return {error:'Aldric must still be able to attack with the Berserker’s Greataxe.'};
+  if(heavyCrossbow)return {error:'Aldric must still be able to make this Heavy Crossbow Attack.'};
   return maulWeapon?{error:'Aldric must still be able to make this Maul Attack.'}:unchanged();
  }
- if(maulWeapon||vampiricWeapon||reckless){
+ if(maulWeapon||vampiricWeapon||reckless||heavyCrossbow){
   if(!Array.isArray(strike.enemyConditions)||!identifier(frame.eventId))return {error:'The Brace counterattack needs its original Attack and Enemy Conditions.'};
   enemy.conditions=structuredClone(strike.enemyConditions);
   if(Status.isConcealed(enemy))return {error:'The original attacker must remain a legal target.'};
  }
+ if(heavyCrossbow&&!Fletching.rangedAttack(trial,hero,{tileKey:current.enemyKey,basic:true}))
+  return {error:'Brace still requires the original attacker in Aldric’s Heavy Crossbow range.'};
  if(wand){
   const origin=trial.tiles[current.heroKey],destination=trial.tiles[current.enemyKey];
   const distance=World.B.distance(World.context(trial,enemy),current.heroKey,current.enemyKey);
@@ -213,7 +229,8 @@ function settle(g,approved,strike,uses=[],options={}){
  const withRules=options.withRules||((_,apply)=>apply());
  const etchedWeapon1061=HeroAttack.etchedWeaponAttack(trial,hero,{tileKey:current.enemyKey,basic:true});
  const attack={attackerId:hero,attackerKind:'hero',isAttack:true,weaponAttack:frame.weaponAttack===true,ranged,melee:!ranged,
-  damageType:'Physical',etchedWeapon1061,...(maulWeapon||vampiricWeapon||reckless?{eventId:frame.eventId}:{}),
+  damageType:'Physical',etchedWeapon1061,...(maulWeapon||vampiricWeapon||reckless||heavyCrossbow?{eventId:frame.eventId}:{}),
+  ...(heavyCrossbow?{weaponId:heavyCrossbow.id}:{}),
   ...(reckless?{recklessAssault1061:true}:{})};
  let missingRoll=false;
  const hadWard=Status.has(enemy,'Ward');
@@ -224,7 +241,10 @@ function settle(g,approved,strike,uses=[],options={}){
  })));
  if(wound.error)return wound;
  const damage=wound.result;
+ if(damage.error)return {error:damage.error};
  if(missingRoll||damage.damage!==afterDamage||enemy.hp!==enemyHpAfter)return {error:'The counterattack damage no longer matches the Enemy’s defenses.'};
+ if(heavyCrossbow&&trial[HeroAttack.explosiveCrossbowField]?.[heavyCrossbow.copy]!==true)
+  return {error:'Brace must unload the physical Heavy Crossbow after firing.'};
  if(reckless&&trial.hp!==health.heroHpAfter)return {error:'Reckless Assault requires the exact Health payment.'};
  const recklessBrace1061=reckless?{eventId:frame.eventId,enemyId:current.enemyId,heroHpBefore:health.heroHpBefore,
   heroHpAfter:health.heroHpAfter,enemyHpAfter}:null;
@@ -244,6 +264,7 @@ function settle(g,approved,strike,uses=[],options={}){
   ...(sovereign&&World.q024SovereignVictory(trial)?{q024SovereignDefeat:{enemyId:current.enemyId,hpBefore:enemyHpBefore}}:{}),
   ...(fallenSun&&World.q072VictoryEvidence(trial)?{q072FallenSunDefeat:{enemyId:current.enemyId,hpBefore:enemyHpBefore}}:{}),
   ...(vampiricBrace?{vampiricBrace}:{}),
+  ...(heavyCrossbow?{heavyCrossbowCopy:heavyCrossbow.copy}:{}),
   ...(recklessBrace1061?{recklessBrace1061}:{}),
   ...(wound.proof?{deepWounds:wound.proof}:{}),
   ...(wandCurseProof1061?{wandCurseProof1061}:{}),...(damage.flamingLongsword?{flamingLongsword:damage.flamingLongsword}:{}),

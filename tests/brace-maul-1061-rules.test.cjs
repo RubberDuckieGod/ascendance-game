@@ -4,6 +4,7 @@ const assert=require('node:assert/strict');
 const {test}=require('node:test');
 const Brace=require('../room-brace-reaction-1061.js');
 const W=require('../public/enemy-world-v1074.js');
+const Attack=require('../public/enemy-hero-attack-v1074.js');
 
 function fixture(){
  const enemy={id:'E001',roomEnemyId3301:'original-raider',name:'Goblin Raider',hp:10,max:10,conditions:[]};
@@ -71,6 +72,52 @@ test('An Enemy Attack that disarms Aldric leaves an ordinary unarmed Brace count
  assert.deepEqual(Brace.settle(game,approved,unarmed),{used:false,heal:0,encounter:null});
  assert.match(Brace.settle(game,approved,{...unarmed,maulWeapon1061}).error,/actual equipped Maul/);
  assert.match(Brace.settle(game,approved,{...unarmed,attack:strike.attack}).error,/Disarmed Aldric/);
+});
+
+test('Heavy Crossbow Brace replays the actual ranged counter and unloads its copy even when prevented',()=>{
+ for(const immediate of [false,true]){
+  const {game,played,hit,strike}=fixture(),enemy=game.tiles['0,0'].enemies.pop();
+  enemy.id='E002';
+  game.tiles['1,0'].enemies.push(enemy);
+  game.equipped.Aldric.Weapon='EQ054';
+  game.equippedInstances1061.Aldric.Weapon={id:'EQ054',instanceId:'heavy-brace'};
+  const copy=Attack.reloadableCrossbow(game,'Aldric','EQ054').copy;
+  const activationToken=W.phaseToken(game)+':'+enemy.roomEnemyId3301+':1',hitId=activationToken+'/1';
+  const source=immediate?Brace.immediatePlay(game,played,{hitId,heroKey:hit.heroKey,enemyKey:'1,0'}):played;
+  const approval=Brace.counter(game,source,{...hit,enemyKey:'1,0',hitId,attackResolved:true});
+  assert.equal(approval.error,undefined);
+  const {maulWeapon1061,...ordinary}=strike;
+  const attack={...strike.attack,weaponAttack:false,weaponId:'EQ054',ranged:true};
+  const claimed={...ordinary,attack,beforeState:{activationToken}};
+  const before=structuredClone(game);
+  assert.equal(Brace.settle(game,approval,claimed).heavyCrossbowCopy,copy);
+  assert.equal(Brace.settle(game,approval,{...claimed,enemyConditions:['Barrier'],enemyHpAfter:10,afterDamage:0}).heavyCrossbowCopy,copy);
+  for(const weaponId of ['EQ053',undefined])
+   assert.match(Brace.settle(game,approval,{...claimed,attack:{...attack,weaponId}}).error,/actual equipped Heavy Crossbow/);
+  assert.match(Brace.settle(game,approval,{...claimed,enemyConditions:['Hidden']}).error,/legal target/);
+  assert.deepEqual(game,before);
+  game.tiles['1,0'].edges.W=false;
+  assert.match(Brace.settle(game,approval,claimed).error,/Heavy Crossbow range/);
+  game.tiles['1,0'].edges.W=true;
+  game[Attack.explosiveCrossbowField]={[copy]:true};
+  assert.match(Brace.counter(game,source,{...hit,enemyKey:'1,0',hitId,attackResolved:true}).error,/Reload the Heavy Crossbow/);
+  assert.match(Brace.settle(game,approval,claimed).error,/Reload the Heavy Crossbow/);
+ }
+});
+
+test('Brace after being disarmed cannot claim that the Heavy Crossbow fired',()=>{
+ const {game,played,hit,strike}=fixture();
+ game.equipped.Aldric.Weapon='EQ054';
+ delete game.equippedInstances1061;
+ const approval=Brace.counter(game,played,hit);
+ const {maulWeapon1061,...ordinary}=strike;
+ const unarmed={...ordinary,heroConditions:['Disarmed'],attack:{...strike.attack,weaponAttack:false}};
+ assert.deepEqual(Brace.settle(game,approval,unarmed),{used:false,heal:0,encounter:null});
+ assert.match(Brace.settle(game,approval,{...unarmed,attack:{...unarmed.attack,weaponId:'EQ054'}}).error,/actual equipped Heavy Crossbow/);
+ game[Attack.explosiveCrossbowField]={EQ054:true};
+ const armedBeforeHit=Brace.counter(game,played,{...hit,heroConditions:['Disarmed']});
+ assert.equal(armedBeforeHit.error,undefined);
+ assert.deepEqual(Brace.settle(game,armedBeforeHit,unarmed),{used:false,heal:0,encounter:null});
 });
 
 test('Immediate Brace binds the paid Maul counter to the original Enemy, activation and survived Attack',()=>{
