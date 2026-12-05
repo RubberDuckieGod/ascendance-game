@@ -72,7 +72,7 @@ function goldIngotFixture() {
 
 const materialStockVersions = {
  ironOreStock1061:3, refinedIronStock1061:4, steelIngotStock1061:6, obsidianStock1061:3, hardwoodStock1061:3,
- leatherHideStock1061:3, fineLeatherStock1061:3, linenClothStock1061:3, dwarvenSteelStock1061:3,fineSilkStock1061:3,goblinBannerScrapStock1061:3,
+ leatherHideStock1061:3, fineLeatherStock1061:3, linenClothStock1061:3, dwarvenSteelStock1061:3,fineSilkStock1061:3,goblinToothStock1061:3,goblinBannerScrapStock1061:3,
 };
 for (const [material, itemId, stockField, extraCopies, otherId, otherField, priorVersion] of [
  ['Iron Ore', 'LT031', 'ironOreStock1061', 1, 'LT038', 'refinedIronStock1061'],
@@ -83,6 +83,7 @@ for (const [material, itemId, stockField, extraCopies, otherId, otherField, prio
  ['Dwarven Steel Bar from a one-copy save', 'LT100', 'dwarvenSteelStock1061', 2, 'LT038', 'refinedIronStock1061'],
  ['Dwarven Steel Bar from a two-copy save', 'LT100', 'dwarvenSteelStock1061', 1, 'LT038', 'refinedIronStock1061', 2],
  ['Fine Silk', 'LT106', 'fineSilkStock1061', 2, 'LT038', 'refinedIronStock1061'],
+ ['Goblin Tooth', 'LT072', 'goblinToothStock1061', 2, 'LT038', 'refinedIronStock1061'],
  ['Goblin Banner Scrap', 'LT073', 'goblinBannerScrapStock1061', 2, 'LT038', 'refinedIronStock1061'],
 ]) test(`${material} stock migrates a serialized legacy room once and survives compatibility sync and restart`, {timeout: 20000}, async () => {
  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'asc-refining-stock-room-'));
@@ -1972,6 +1973,70 @@ test('The room commits one Ironwood alternative with exact materials and preserv
   assert.deepEqual(replay.data.result,accepted.data.result);
   const saved=(await restored.state()).data.game;
   for(const field of ['inventory','gold','lootDiscard','equipmentDecks','downtimeAuthority33622'])assert.deepEqual(saved[field],committed.data.game[field]);
+ }finally{
+  for(const player of players)player.socket.terminate();
+  await stopHost(host);
+  await fs.rm(dir,{recursive:true,force:true});
+ }
+});
+
+test('CR052 room Workbench saves the exact talisman, materials and defeat evidence together and retries once', {timeout:20000},async()=>{
+ const dir=await fs.mkdtemp(path.join(os.tmpdir(),'asc-goblin-tooth-craft-room-'));
+ const players=[];
+ let host;
+ try{
+  const port=await reservePort(),game=fixture(),file=path.join(dir,`${room}.json`);
+  const W=require('../public/enemy-world-v1074.js');
+  const base=W.C.get('E001');
+  const enemies=Array.from({length:3},(_,index)=>({...structuredClone(base),enemyId:'E001',hp:1,conditions:[],roomEnemyId3301:`goblin-${index}`}));
+  game.tiles['0,0'].enemies=enemies;
+  // Resume this prepared Downtime with three separate authored defeat receipts.
+  game.campaign.downtime=false;
+  for(const enemy of enemies)assert.equal(W.damageEnemy(game,enemy,1,{attackerId:'Aldric',isAttack:true}).defeated,true);
+  assert.equal(game.campaign.goblinDefeatCount,3);
+  assert.deepEqual(game.campaign.defeatedEnemyNames,['Goblin Raider']);
+  game.tiles['0,0'].enemies=[];
+  game.campaign.downtime=true;
+  game.inventory.Aldric=[item('LT072',3),item('LT049',1),item('LT073',1)];
+  game.equipmentDecks.Uncommon=['EQ101','EQ079'];
+  game.gold=75;
+  for(const hero of game.partyHeroes)assert.equal(legacy.act(game,hero,'Craft').error,undefined);
+  await fs.writeFile(file,JSON.stringify({state:{game,adventureStarted32723:true}}));
+  host=await startHost(dir,port);
+  const aldric=await connect(port,'Aldric'),lyra=await connect(port,'Lyra');
+  players.push(aldric,lyra);
+  const initial=await lyra.state();
+  const command={id:'goblin-fang-talisman',op:'CRAFT_RECIPE',type:'CraftRecipe',token:legacy.token(initial.data.game),recipeId:'CR052'};
+  assert.match((await lyra.command({...command,hero:'Aldric'})).data.reason,/own connected Hero/);
+  assert.match((await lyra.command(command)).data.reason,/Requires Workbench/);
+  await fs.mkdir(file+'.tmp');
+  assert.match((await aldric.command(command)).data.reason,/could not be saved/);
+  await fs.rmdir(file+'.tmp');
+  const rejected=await lyra.state();
+  for(const field of ['gold','inventory','lootDiscard','equipmentDecks','downtimeAuthority33622'])assert.deepEqual(rejected.data.game[field],initial.data.game[field]);
+
+  const accepted=await aldric.command(command);
+  assert.equal(accepted.type,'DOWNTIME_COMMAND_ACK',accepted.data.reason);
+  assert.equal(accepted.data.result.goldSpent,55);
+  const committed=(await lyra.state()).data.game;
+  assert.equal(committed.gold,20);
+  assert.equal(committed.actions,initial.data.game.actions);
+  assert.deepEqual(committed.inventory.Aldric,[{key:'equipment:EQ101',kind:'equipment',id:'EQ101',qty:1}]);
+  assert.deepEqual(committed.lootDiscard,['LT072','LT072','LT072','LT049','LT073']);
+  assert.deepEqual(committed.equipmentDecks.Uncommon,['EQ079']);
+  assert.equal(committed.campaign.goblinDefeatCount,3);
+  assert.equal((await aldric.command(command)).data.duplicate,true);
+  for(const player of players)player.socket.terminate();
+  await stopHost(host);
+  host=await startHost(dir,port);
+  const restored=await connect(port,'Aldric',aldric.token);
+  players.push(restored);
+  const replay=await restored.command(command);
+  assert.deepEqual(replay.data.result,accepted.data.result);
+  assert.equal(replay.data.duplicate,true);
+  const recovered=(await restored.state()).data.game;
+  for(const field of ['gold','inventory','lootDiscard','equipmentDecks'])assert.deepEqual(recovered[field],committed[field]);
+  assert.equal(recovered.campaign.goblinDefeatCount,3);
  }finally{
   for(const player of players)player.socket.terminate();
   await stopHost(host);

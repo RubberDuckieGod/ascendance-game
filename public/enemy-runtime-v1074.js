@@ -427,12 +427,15 @@ async function roomChoice(effect,choices){
 
 function scheduleDrain(){if(!pending.length||draining||attackDepth)return;queueMicrotask(()=>{drain().catch(error=>{console.error(error);log('Enemy effect resolution stopped: '+error.message)})})}
 function redirect(en,frame){if(!en||!handles(en)||!frame.isAttack)return en;if(S.isConcealed(en)){log(en.name+' is Hidden and cannot be targeted.');return null}const r=A.redirectTarget(context(en),frame),guard=r.redirectUid&&W.find(G(),r.redirectUid)?.en;if(guard){log(guard.name+' intercepts the Attack using Shield the Chieftain.');return guard}return en}
-function weaponCard(hero,card,label){
- if(['BASIC','BASIC-EQ'].includes(card?.id)||['Basic Attack','Heroic Charge — Aldric basic Attack','Brace counterattack','Uncanny Reflexes counterattack'].includes(label))return true;
+function printedHeroAttackCard(hero,card,label){
  const heroId={Aldric:'H001',Lyra:'H002',Seraphine:'H006'}[hero];
  const rows=typeof WORKBOOK_DATABASE!=='undefined'?WORKBOOK_DATABASE['Hero Deck Cards']||[]:[];
  const name=typeof label==='string'?label.replace(/ second Attack$/,''):null;
- const printed=rows.find(row=>card?.id?row['Card ID']===card.id:name&&row['Card ID']?.startsWith(heroId+'-')&&row.Name===name);
+ return rows.find(row=>card?.id?row['Card ID']===card.id:name&&row['Card ID']?.startsWith(heroId+'-')&&row.Name===name);
+}
+function weaponCard(hero,card,label){
+ if(['BASIC','BASIC-EQ'].includes(card?.id)||['Basic Attack','Heroic Charge — Aldric basic Attack','Brace counterattack','Uncanny Reflexes counterattack'].includes(label))return true;
+ const printed=printedHeroAttackCard(hero,card,label);
  if(!printed&&!card?.traits&&!card?.rules)return undefined;
  const traits=String(printed?.Traits||card?.traits||'').split(';').map(trait=>trait.trim());
  if(traits.some(trait=>['Spell','Shield','Bow','Monk'].includes(trait)))return false;
@@ -444,8 +447,10 @@ function wrapAttack(name,identify){
   ensure();
   if(activeGrant&&online()&&!attackDepth){ascRoomTurn33618.commitSpent(activeGrant.byHero,'granted-attack-card-payment');mpScheduleState()}
   const info=identify(args);if(!info)return before.apply(this,args);
-  const prior=heroAttack;
+  const prior=heroAttack,printed=printedHeroAttackCard(info.hero,info.card,info.label);
   const frame={...(prior||{}),attackerId:info.hero,isAttack:true,
+   equipmentBasic1061:info.equipmentBasic,
+   equipmentCard1061:printed?.['Card ID']??info.card?.id,
    beganHidden:prior?.attackerId===info.hero?prior.beganHidden:S.has(S.body(G(),info.hero),'Hidden'),
    weaponAttack:G()?.equipped?.[info.hero]?.Weapon==='EQ024'&&
     (info.weaponAttack??weaponCard(info.hero,info.card,info.label)??(prior?.attackerId===info.hero&&prior?.weaponAttack===true)),
@@ -455,6 +460,7 @@ function wrapAttack(name,identify){
    const en=redirect(info.enemy,frame);if(!en)return false;
    info.replace?.(en);frame.targetUid=W.uid(G(),en);
    frame.ranged=W.key(S.position(G(),info.hero))!==W.find(G(),en)?.key;frame.melee=!frame.ranged;
+   frame.equipmentMelee1061=frame.equipmentBasic1061==='EQ124'||S.meleeAttackSource(printed??info.card,frame.ranged);
   }
   heroAttack=frame;attackDepth++;
   try{return before.apply(this,args)}finally{attackDepth--;heroAttack=prior;if(!attackDepth)scheduleDrain()}
@@ -797,7 +803,7 @@ function install(){
 
  for(const name of ['enemiesInWeaponRange','extraLegalEnemyTargets','itemEnemyTargets']){const old=window[name];if(old)window[name]=function(){return (old.apply(this,arguments)||[]).filter(q=>!S.isConcealed(q.en||q.enemy||q))}};
  for(const name of ['chooseEnemyAtTile','chooseEnemyForCard','chooseExtraEnemy','chooseItemEnemy']){const old=window[name];if(old)window[name]=function(){const living=window.livingEnemies;window.livingEnemies=function(){return (living.apply(this,arguments)||[]).filter(en=>!S.isConcealed(en))};try{return old.apply(this,arguments)}finally{window.livingEnemies=living}}};
- const chooseWeapon=window.chooseWeaponTarget;window.chooseWeaponTarget=function(h){let q=chooseWeapon.apply(this,arguments);if(q&&heroAttack){const en=redirect(q.en,heroAttack);if(!en)return null;q={...q,en,t:findE(en)?.t};heroAttack.targetUid=W.uid(G(),en);heroAttack.ranged=W.key(heroPos(h))!==W.find(G(),en)?.key;heroAttack.melee=!heroAttack.ranged}return q};
+ const chooseWeapon=window.chooseWeaponTarget;window.chooseWeaponTarget=function(h){let q=chooseWeapon.apply(this,arguments);if(q&&heroAttack){const en=redirect(q.en,heroAttack);if(!en)return null;q={...q,en,t:findE(en)?.t};heroAttack.targetUid=W.uid(G(),en);heroAttack.ranged=heroAttack.equipmentBasic1061==='EQ124'?false:W.key(heroPos(h))!==W.find(G(),en)?.key;heroAttack.melee=!heroAttack.ranged;heroAttack.equipmentMelee1061=heroAttack.melee}return q};
  const shield=window.shieldWallRangedBonus;window.shieldWallRangedBonus=function(h,en){if(enemyAttack?.en===en&&!enemyAttack.meta.ranged)return 0;return shield.apply(this,arguments)};
  const parry=window.ironLongswordParryAvailable;window.ironLongswordParryAvailable=function(h,en){if(enemyAttack?.en===en)return enemyAttack.meta.melee&&heroHasEquipped(h,'EQ003')&&G()['parryUsed_'+h]!==G().round;return parry.apply(this,arguments)};
 
@@ -808,7 +814,10 @@ function install(){
  for(const name of ['playHandCard','playAldricMultiCard','playAdvancedAldric']){const original=window[name];if(original)window[name]=function(card){const id=card?.id||({'Coordinated Strike':'H001-013','Heroic Charge':'H001-020'}[card?.name]);if(!['H001-013','H001-020'].includes(id))return original.apply(this,arguments);const prior=activeGrant,guard=window.ascActionGuard33621,ownsGuard=!prior&&guard&&guard.depth()===0;if(ownsGuard)guard.begin('Aldric',name);activeGrant=prior||{cardId:id,cardUid:String(card.uid||''),byHero:'Aldric',resolutionId:crypto.randomUUID()};try{return original.apply(this,arguments)}finally{activeGrant=prior;if(ownsGuard)guard.finish()}}}
  wrapAttack('heroBasicAttackFor',a=>({hero:a[0],enemy:a[1],weaponAttack:true,replace:e=>{a[1]=e}}));
  wrapAttack('playCard',a=>({hero:'Aldric',card:a[2],label:a[0],enemy:a[1],replace:e=>{a[1]=e}}));
- wrapAttack('attack',()=>({hero:controlledHero(),weaponAttack:true}));
+ wrapAttack('attack',()=>{
+  const hero=controlledHero(),weapon=G()?.equipped?.[hero]?.Weapon;
+  return {hero,weaponAttack:true,equipmentBasic:weapon==='EQ124'&&S.wearWeapon(G(),hero,weapon)?weapon:undefined};
+ });
  for(const [name,hero] of [['lyraAttackEnemy','Lyra'],['aldricCardAttack','Aldric'],['seraphineAttackEnemy','Seraphine']])wrapAttack(name,a=>({hero,label:a[1],enemy:a[0],replace:e=>{a[0]=e}}));
  wrapAttack('runtimeHeroAttackEnemy',a=>({hero:a[0],card:a[1],enemy:a[2]?.en,replace:e=>{Object.assign(a[2],{en:e,t:findE(e)?.t})}}));
  wrapAttack('resolveHeroAttack',a=>({hero:controlledHero(),enemy:a[0],weaponAttack:true,replace:e=>{a[0]=e}}));
@@ -858,6 +867,6 @@ function install(){
  const command=ascMechanics33621.command;ascMechanics33621.command=async function(op,args,h){if(op==='ENEMY_INTERACT_1074'&&!online())return interact(args.interaction?.kind||args.kind,args.interaction?.id||args.id);if(op==='Q030_CHAIN_LOCK_1074'&&!online())return chainLock(args.lockId);return command.apply(this,arguments)};
  installed=true;ensure();
 }
-window.ascEnemyRuntime1074={equipmentAttackId:()=>heroAttack?.eventId,ready:()=>installed,handles,context,begin,finish,activate,resolveAttack,chooseLyraTiming,phaseStart:async()=>{ensure();W.phaseStart(G(),options());await drain()},phaseEnd:async()=>{W.phaseEnd(G(),options());await drain()},interact,chainLock,q048Root,q048CanRecoverTrinket,q048RecoverTrinket,q052Repair,q052RepairEligibility,q054Bell,q054BellEligibility,q056RestoreLens,q056LensEligibility,q057DamageAnchor,q057AnchorEligibility,q058ChooseSites,q058SaveSite,q058SiteEligibility,q060DamageChain,q060ChainEligibility,forceEnemy,entryLoot,drain,pending:()=>pending.length||draining||immediatePending||choiceWaiters.size>0,ensure,damage:incoming,noteWhetstone,objectiveDamage:(obj,n,h)=>W.objectiveDamage(G(),obj,n,h,options()),objectiveAfterDamage:(obj,n,h)=>W.objectiveAfterDamage(G(),obj,n,h,options())};
+window.ascEnemyRuntime1074={equipmentAttackId:()=>heroAttack?.eventId,equipmentAttackSource:()=>heroAttack,ready:()=>installed,handles,context,begin,finish,activate,resolveAttack,chooseLyraTiming,phaseStart:async()=>{ensure();W.phaseStart(G(),options());await drain()},phaseEnd:async()=>{W.phaseEnd(G(),options());await drain()},interact,chainLock,q048Root,q048CanRecoverTrinket,q048RecoverTrinket,q052Repair,q052RepairEligibility,q054Bell,q054BellEligibility,q056RestoreLens,q056LensEligibility,q057DamageAnchor,q057AnchorEligibility,q058ChooseSites,q058SaveSite,q058SiteEligibility,q060DamageChain,q060ChainEligibility,forceEnemy,entryLoot,drain,pending:()=>pending.length||draining||immediatePending||choiceWaiters.size>0,ensure,damage:incoming,noteWhetstone,objectiveDamage:(obj,n,h)=>W.objectiveDamage(G(),obj,n,h,options()),objectiveAfterDamage:(obj,n,h)=>W.objectiveAfterDamage(G(),obj,n,h,options())};
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',install,{once:true});else install();
 })();

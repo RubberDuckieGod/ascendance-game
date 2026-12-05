@@ -26,14 +26,19 @@ test('campaign defeat receipts count printed Goblins and feed recipe requirement
   ...g,campaign:{...g.campaign,downtime:true,masterworksDowntime1061:true,masterworksDowntimeAuthority1061:'q024',
    professionMastery3280:{Blacksmithing:2},lastQuestOutcome:{quest:'Q003',outcome:'Completed',day:1},
    downtimeActivityToken3252:'Q003:1:Completed',downtimeActivities3252:{Aldric:{type:'Craft'}},goblinDefeatCount:targetCount},
-  tiles:{'0,0':{id:'L088',name:'Town Workshop',revealed:true,enemies:[]}},gold:100,lootDeck:[],lootDiscard:[],
+  tiles:{'0,0':{id:'L088',name:'Ironhaven',revealed:true,enemies:[]}},gold:100,lootDeck:[],lootDiscard:[],equipmentDecks:{Uncommon:['EQ101','EQ079']},
   inventory:{Aldric:[['LT072',3],['LT049',1],['LT073',1]].map(([id,qty])=>({key:'loot:'+id,kind:'loot',id,qty}))},
  });
  assert.match(crafting.craftState(candidate(g.campaign.goblinDefeatCount),'Aldric','CR052').error,/Defeat at least 3 Goblins/);
  kill(captain);
  assert.equal(g.campaign.goblinDefeatCount,3);
  assert.deepEqual(g.campaign.defeatedEnemyNames,['Goblin Raider','Wolf','Goblin Captain']);
- assert.equal(crafting.craftState(candidate(g.campaign.goblinDefeatCount),'Aldric','CR052').goldSpent,55);
+ const ready=candidate(g.campaign.goblinDefeatCount);
+ const result=crafting.craft(ready,'Aldric','CR052');
+ assert.equal(result.goldSpent,55);
+ assert.deepEqual(ready.lootDiscard,['LT072','LT072','LT072','LT049','LT073']);
+ assert.deepEqual(ready.equipmentDecks.Uncommon,['EQ079']);
+ assert.deepEqual(ready.inventory.Aldric,[{key:'equipment:EQ101',kind:'equipment',id:'EQ101',qty:1}]);
 });
 test('Holy Strike augments one Blessed Morningstar weapon hit against a printed Undead target before defenses',()=>{
  const {g,enemy}=fixture('E041','Q013');

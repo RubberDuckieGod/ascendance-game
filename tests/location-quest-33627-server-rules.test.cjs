@@ -440,3 +440,59 @@ test('actual room: Goblin Signal Flags teach CR166 and give one Loot after the s
   assert.equal(reloaded.campaign.goblinSignalMethods1061,true);assert.deepEqual(reloaded.inventory.Rowan,completed.inventory.Rowan);
  }finally{for(const c of clients)c.close();await stop(proc);fs.rmSync(dir,{recursive:true,force:true})}
 });
+
+test('LT123 actual room Hidden Cache awards only the Manifest and both paid deliveries return its sole copy',{timeout:20000},async()=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-caravan-manifest-')),p=await port(),room='LT123-MANIFEST',clients=[];
+ let proc;
+ const file=path.join(dir,room+'.json');
+ try{
+  const initial=game(false);
+  initial.campaign.currentQuest='Q002';initial.campaign.questStatus={Q002:'Available'};
+  initial.campaign.q002={caravanRevealed:true,manifestClaimed:false,captainSpawned:true,captainDefeated:false,resolved:false,
+   wagons:[1,2].map(id=>({id,x:1,y:0,supply:2,rescued:false,destroyed:false}))};
+  initial.tiles['0,0']={id:'L000',name:'Stonebrook',terrain:'Village',edges:{E:1},visited:true,enemies:[]};
+  initial.tiles['1,0']={id:'L047',name:'Merchant Caravan',terrain:'Road',type:'Caravan',edges:{W:1},visited:true,enemies:[],searchLimit:2,searchCount:0};
+  initial.searchDeck=[{id:'SD001',name:'Hidden Cache',category:'Discovery',elig:['Any'],text:'Draw 1 Loot card.'}];
+  initial.lootDeck=['LT002'];
+  fs.writeFileSync(file,JSON.stringify({state:{game:initial,adventureStarted32723:true}}));
+  proc=await start(dir,p);
+  const actor=await client(p,room,'Aldric'),peer=await client(p,room,'Rowan');clients.push(actor,peer);
+  for(const player of clients){const at=player.send('JOIN',{});await player.wait(at,m=>m.type==='ROOM_STATE')}
+  assert.equal((await actor.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+  const current=async()=>(await peer.canonical()).data.game;
+  const draw=async()=>actor.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:'1,0',eligibleCardIds:['SD001'],free:false,source:'Search'});
+  assert.equal((await draw()).data.result.pending.card.id,'SD001');
+  assert.equal((await actor.rpc('EXPLORATION_COMMAND','SEARCH_CANCEL')).type,'EXPLORATION_COMMAND_ACK');
+  assert.deepEqual((await current()).partyQuestItems,[]);assert.equal((await current()).actions,3);
+  assert.equal((await draw()).data.result.pending.card.id,'SD001');
+  const resolve={id:'ltf-manifest-search',canonicalHiddenCache1061:true};
+  fs.mkdirSync(file+'.tmp');
+  const rollback=await actor.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',resolve);
+  assert.equal(rollback.type,'EXPLORATION_COMMAND_REJECTED');
+  assert.match(rollback.data.reason,/could not be saved/);
+  assert.deepEqual((await current()).partyQuestItems,[]);assert.deepEqual((await current()).lootDeck,['LT002']);
+  fs.rmdirSync(file+'.tmp');
+  const award=await actor.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',resolve);
+  assert.equal(award.type,'EXPLORATION_COMMAND_ACK',award.data.reason);
+  assert.equal(award.data.result.q002ManifestAward1061,true);
+  assert.equal(award.data.result.hiddenCacheReward,undefined);
+  assert.equal((await actor.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',resolve)).data.duplicate,true);
+  const acquired=await current();
+  assert.deepEqual(acquired.partyQuestItems,['LT123']);assert.deepEqual(acquired.lootDeck,['LT002']);
+  assert.deepEqual(acquired.inventory.Aldric,[]);assert.equal(acquired.tiles['1,0'].searchCount,1);assert.equal(acquired.actions,2);
+
+  const escort=id=>actor.rpc('MECHANICS_COMMAND','Q002_MOVE_WAGON_1080',{id:'escort-'+id,wagonId:String(id),from:'1,0',to:'0,0'});
+  assert.equal((await escort(1)).type,'MECHANICS_COMMAND_ACK');
+  assert.deepEqual((await current()).partyQuestItems,['LT123']);
+  const victory=await escort(2);
+  assert.equal(victory.type,'MECHANICS_COMMAND_ACK',victory.data.reason);
+  const replay=await escort(2);
+  assert.ok(replay.data.duplicate===true||replay.type==='MECHANICS_COMMAND_REJECTED',replay.data.reason);
+  for(const state of [await current(),JSON.parse(fs.readFileSync(file,'utf8')).state.game]){
+   assert.equal(state.campaign.questStatus.Q002,'Completed');
+   assert.equal(state.campaign.q002.wagons.every(wagon=>wagon.rescued),true);
+   assert.deepEqual(state.partyQuestItems,[]);assert.deepEqual(state.lootDeck,['LT002','LT123']);
+   assert.equal(state.actions,0);
+  }
+ }finally{for(const c of clients)c.close();await stop(proc);fs.rmSync(dir,{recursive:true,force:true})}
+});
