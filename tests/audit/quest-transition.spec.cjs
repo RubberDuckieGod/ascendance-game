@@ -5659,3 +5659,214 @@ for(const row of [
   }finally{await connected.close()}
  });
 }
+
+function prepareFallenSunOpening({combat=false,sunfall=2}={}){
+ const party=[...g.partyHeroes];
+ init('Q071',party);
+ const instance='fallen-sun-native';
+ const sites={event:'WE024',quest:'Q070',day:1,outcome:'Completed'};
+ const prior={event:'WE024',quest:'Q071',day:2,outcome:'Completed'};
+ Object.assign(g.campaign,{instanceId32537:instance,masterworksDowntime1061:true,masterworksDowntimeAuthority1061:instance,
+  currentQuest:'Q071',activeEvent:'WE024',day:3,downtime:true,campaignEnded:false,
+  questStatus:{Q070:'Completed',Q071:'Completed',Q072:'Available'},history:[sites,prior],lastQuestOutcome:prior,
+  afterQuestExplore32920:{active:false,quest:'Q071'},afterQuestExploreDismissed32920:{Q071:true},
+  c6Sunfall:sunfall,c6SavedSites:['L202','L203','L204'],c6SwiftZenith:false,
+  factionReputation3342:{concord:2,duneWardens:3,firstDawn:2}});
+ g.campaign.c56Quest.resolved=true;
+ for(const tile of Object.values(g.tiles))tile.enemies=[];
+ g.equipmentDecks={...g.equipmentDecks,Legendary:['EQ027'],Mythic:['EQ076']};
+ g.equipped.Aldric={Weapon:'EQ008',Armor:'EQ093',Shield:'EQ079',Offhand:null,Accessory:['EQ097']};
+ for(const hero of party){
+  g.xp[hero]=6500;g.levels[hero]=11;
+  g.inventory[hero]=Object.values(g.equipped[hero]||{}).flat().filter(id=>typeof id==='string')
+   .map(id=>({key:'equipment:'+id,kind:'equipment',id,qty:1}));
+ }
+ g.gold=37;g.reputation=4;g.round=10;g.phase='Hero Phase';
+ if(!combat)return;
+ startCampaignQuest('Q072');
+ g.round=4;
+ const world=ascEnemyWorld1074,tile=g.tiles['0,0'],quest=g.campaign.c56Quest;
+ const aurelian=tile.enemies.find(enemy=>world.enemyId(enemy)==='E124');
+ tile.enemies=[aurelian];
+ for(const id of ['L235#0','L235#1'])quest.objectives[id].hp=0;
+ quest.objectives['L235#2'].hp=1;
+ const attack={attackerId:'Aldric',damageType:'Slashing',isAttack:true};
+ ascEnemyRuntime1074.damage(aurelian,18,attack);
+ const sun=tile.enemies.find(enemy=>world.enemyId(enemy)==='E125');
+ ascEnemyRuntime1074.damage(sun,22,attack);
+}
+
+function inspectFallenSun(game=g){
+ const c=game.campaign,q=c.c56Quest,flags=q.flags,awards=Object.values(c.questRewardReceipts33622||{});
+ return {quest:c.currentQuest,event:c.activeEvent,day:c.day,round:game.round,status:c.questStatus.Q072,
+  sunfall:c.c6Sunfall,savedSites:c.c6SavedSites,effective:flags.effectiveFinalTrack,
+  locations:Object.values(game.tiles).map(tile=>tile.id).sort(),pool:(game.pool||[]).map(tile=>tile.id).sort(),
+  wards:Object.fromEntries(Object.entries(q.objectives).map(([id,ward])=>[id,ward.hp])),
+  enemies:Object.values(game.tiles).flatMap(tile=>(tile.enemies||[]).filter(enemy=>enemy.hp>0)
+   .map(enemy=>({id:enemy.enemyId||enemy.workbookId,hp:enemy.hp}))).sort((a,b)=>a.id.localeCompare(b.id)),
+  boss:flags.q072Boss,defeat:flags.q072Defeat,choice:c.c6CrownOutcome||null,fate:c.c6AurelianFate||null,
+  saga:c.c6InitialSagaCompleted===true,ended:c.campaignEnded===true,title:c.c6DawnbearersUnlocked===true,
+  state:c.c6FinaleState,reputation:game.reputation,gold:game.gold,xp:Object.fromEntries(game.partyHeroes.map(hero=>[hero,game.xp[hero]])),mythic:game.equipmentDecks.Mythic,
+  legendary:game.equipmentDecks.Legendary,items:game.partyQuestItems||[],last:c.lastQuestOutcome,
+  awards:awards.filter(award=>award.quest==='Q072')};
+}
+
+const solarCrownWard=(page,id)=>page.locator(`#questObjectiveStatus button[data-q072-ward="${id}"]`);
+const fallenSunChoice=(page,choice)=>page.locator(`#questObjectiveStatus button[data-q072-ending="${choice}"]`);
+const FALLEN_SUN_CHOICES=['Restore','Shatter','Bear'];
+
+async function expectFallenSunChoices(page,{shown=false}={}){
+ for(const choice of FALLEN_SUN_CHOICES){
+  const button=fallenSunChoice(page,choice);
+  if(shown)await expect(button).toBeEnabled();
+  else await expect(button).toHaveCount(0);
+ }
+}
+
+function expectFallenSunReward(after,before,choice){
+ const xp=Object.fromEntries(Object.entries(before.xp).map(([hero,value])=>[hero,value+550]));
+ expect(after).toMatchObject({quest:'Q072',event:'WE024',status:'Completed',choice,fate:'Defeated',saga:true,ended:true,title:true,
+  state:{finalSunfall:before.sunfall,savedSites:before.savedSites,aurelianFate:'Defeated',crownOutcome:choice},
+  reputation:before.reputation+3,gold:before.gold,xp,mythic:[],legendary:before.legendary,
+  items:['LT190'],last:{quest:'Q072',outcome:'Completed',q072FallenSun:{fallenSun:before.defeat}}});
+ expect(after.awards).toHaveLength(1);
+ expect(after.awards[0]).toMatchObject({fallenSunChoice:choice,questItems:['LT190'],equipment:[{hero:'Aldric',id:'EQ076',rarity:'Mythic'}]});
+}
+
+test('Quest transition: Q072 solo earns the Dawnbearer Sigil after real fights and paid Solar Crown Wards',async({page})=>{
+ test.setTimeout(100000);
+ await open(page);
+ const prior=await page.evaluate(source=>{
+  init('Q001',['Aldric']);(0,eval)('('+source+')')();lobbyClose();return buildSaveFile('After The Zenith Gate');
+ },prepareFallenSunOpening.toString());
+ await page.evaluate(payload=>applyLoadedSave(payload),prior);
+ await beginBeaconOrChains(page,'Q072');
+ await expect.poll(()=>page.evaluate(inspectFallenSun)).toMatchObject({quest:'Q072',event:'WE024',status:'Available',day:3,round:1,
+  sunfall:2,effective:1,locations:['L235'],pool:['L233','L234'],wards:{'L235#0':1,'L235#1':2},enemies:[{id:'E124',hp:36}],items:[],awards:[]});
+ await expectFallenSunChoices(page);
+ const bossHp=id=>page.evaluate(id=>g.tiles['0,0'].enemies.find(enemy=>ascEnemyWorld1074.enemyId(enemy)===id)?.hp||0,id);
+ const attack=async id=>{
+  await awaitDrownedTideActions(page);
+  const before=await bossHp(id);
+  await page.locator('#attack').click();
+  await expect.poll(async()=>{await declineEnemyReaction(page);return await bossHp(id)<before},{timeout:12000}).toBe(true);
+ };
+ for(let n=0;n<6&&await bossHp('E124')>0;n++)await attack('E124');
+ const replacement=await page.evaluate(inspectFallenSun);
+ expect(replacement).toMatchObject({enemies:[{id:'E125',hp:48}],boss:{stage:'E125'}});
+ expect(replacement.boss.activeId).toBe('Q072:FallenSun:'+replacement.boss.openingId);
+ for(let n=0;n<6&&await bossHp('E125')>24;n++)await attack('E125');
+ expect(await bossHp('E125')).toBe(24);
+ await expectFallenSunChoices(page);
+ for(const [id,health] of [['L235#0',0],['L235#1',1],['L235#1',0]]){
+  await awaitDrownedTideActions(page);
+  const ward=solarCrownWard(page,id);
+  await expect(ward).toHaveText(/1 Action/);
+  await ward.click();
+  await expect.poll(()=>page.evaluate(id=>g.campaign.c56Quest.objectives[id].hp,id)).toBe(health);
+ }
+ await expectFallenSunChoices(page);
+ for(let n=0;n<6&&await bossHp('E125')>0;n++)await attack('E125');
+ await expectFallenSunChoices(page,{shown:true});
+ const before=await page.evaluate(inspectFallenSun);
+ expect(before).toMatchObject({status:'Available',choice:null,items:[],awards:[],wards:{'L235#0':0,'L235#1':0},enemies:[]});
+ await fallenSunChoice(page,'Restore').click();
+ await expect.poll(()=>page.evaluate(()=>g.campaign.c6CrownOutcome)).toBe('Restore');
+ const completed=await page.evaluate(inspectFallenSun);
+ expectFallenSunReward(completed,before,'Restore');
+ const saved=await page.evaluate(()=>buildSaveFile('Fallen Crown — Restore'));
+ await page.reload({waitUntil:'domcontentloaded'});
+ await page.waitForFunction(()=>window.ascQuestTransition33626?.ready());
+ await page.evaluate(payload=>{lobbyClose();applyLoadedSave(payload)},saved);
+ expect(await page.evaluate(inspectFallenSun)).toEqual(completed);
+ await expectFallenSunChoices(page);
+});
+
+test('Quest transition: Q072 hosted opening commits its High Sunfall defenders and saved Sites',async({browser})=>{
+ test.setTimeout(65000);
+ const connected=await room(browser,2,{hostHero:'Aldric',fromDisk:true,orderedJoin:true,
+  prepare:prepareFallenSunOpening,prepareArgs:{sunfall:8}});
+ const [host,peer]=connected.pages;
+ try{
+  await beginBeaconOrChains(host,'Q072');
+  await host.waitForFunction(()=>ascQuestTransition33626.result(),null,{timeout:10000}).catch(async error=>{
+   throw new Error('Q072 transition did not commit: '+JSON.stringify(await host.evaluate(()=>({
+    quest:g.campaign.currentQuest,mode:mpMode,pending:ascQuestTransition33626.pending(),log:g.adventureLog?.slice(0,8),
+    packets:questPackets.slice(-8).map(packet=>packet.type)})))+' '+error.message);
+  });
+  const result=await host.evaluate(()=>ascQuestTransition33626.result());
+  expect(result.accepted,result.reason).toBe(true);
+  const opened=await host.evaluate(inspectFallenSun,await canonical(host));
+  expect(opened).toMatchObject({quest:'Q072',event:'WE024',status:'Available',day:3,round:1,sunfall:8,effective:7,
+   savedSites:['L202','L203','L204'],locations:['L235'],pool:['L233','L234'],wards:{'L235#0':1,'L235#1':2,'L235#2':2},
+   enemies:[{id:'E117'},{id:'E122'},{id:'E122'},{id:'E124'}],boss:{stage:'E124'},items:[],awards:[]});
+  await expect.poll(()=>peer.evaluate(inspectFallenSun)).toEqual(opened);
+  await rejoinBeaconOrChains(peer,connected.code,'Q072');
+  await expect.poll(()=>peer.evaluate(inspectFallenSun)).toEqual(opened);
+  await expectFallenSunChoices(host);
+ }finally{await connected.close()}
+});
+
+test('Quest transition: Q072 hosted paid Ward and actual Fallen Sun combat earn one persisted Crown choice',async({browser})=>{
+ test.setTimeout(100000);
+ const connected=await room(browser,2,{hostHero:'Aldric',fromDisk:true,orderedJoin:true,restoreRound:4,
+  prepare:prepareFallenSunOpening,prepareArgs:{combat:true}});
+ const [host,peer]=connected.pages;
+ try{
+  const initial=await canonical(host),view=await host.evaluate(inspectFallenSun,initial);
+  expect(view).toMatchObject({boss:{stage:'E125'},wards:{'L235#0':0,'L235#1':0,'L235#2':1},enemies:[{id:'E125',hp:26}],items:[],awards:[]});
+  await expectFallenSunChoices(host);
+  await claimDeepheartTurn(host,'Aldric');
+  const activationAt=await host.evaluate(()=>questPackets.length);
+  await host.locator('#attack').click();
+  await expect.poll(async()=>{
+   for(const page of connected.pages)await declineEnemyReaction(page);
+   return host.evaluate(at=>questPackets.slice(at).some(packet=>packet.type==='ENEMY_ACTIVATION_ACK1074'),activationAt);
+  },{timeout:15000}).toBe(true);
+  const threshold=await canonical(peer);
+  expect(await peer.evaluate(inspectFallenSun,threshold)).toMatchObject({enemies:[{id:'E125',hp:24}],awards:[]});
+  const wardAt=await host.evaluate(()=>questPackets.length);
+  await solarCrownWard(host,'L235#2').click();
+  const wardReply=await host.waitForFunction(at=>questPackets.slice(at).find(packet=>
+   packet.type==='MECHANICS_COMMAND_ACK'&&packet.data?.result?.wardId==='L235#2')?.data.result,wardAt,{timeout:15000});
+  expect(await wardReply.jsonValue()).toMatchObject({cost:1,damage:1,afterHp:0,lastWard:true});
+  expect((await canonical(peer)).roomAuthority3300.actions.Aldric).toBe(threshold.roomAuthority3300.actions.Aldric-1);
+  await expectFallenSunChoices(host);
+  let lastAttackRound=threshold.round;
+  for(let n=0;n<8;n++){
+   const before=await host.evaluate(()=>g.tiles['0,0'].enemies.find(enemy=>enemy.enemyId==='E125')?.hp||0);
+   if(before===0)break;
+   if(await host.evaluate(()=>heroActionCount('Aldric')===0)){
+    if(await host.evaluate(round=>g.round>round,lastAttackRound))await claimDeepheartTurn(host,'Aldric');
+    else if(await peer.evaluate(()=>g.lyra.hp>0))await finishDeepheartRound(connected);
+    else{
+     await expect.poll(async()=>{
+      for(const page of connected.pages)await declineEnemyReaction(page);
+      return host.evaluate(round=>g.round>round&&g.phase==='Hero Phase',lastAttackRound);
+     },{timeout:15000}).toBe(true);
+     await claimDeepheartTurn(host,'Aldric');
+    }
+   }
+   lastAttackRound=await host.evaluate(()=>g.round);
+   await host.locator('#attack').click();
+   await expect.poll(async()=>{
+    for(const page of connected.pages)await declineEnemyReaction(page);
+    return host.evaluate(before=>(g.tiles['0,0'].enemies.find(enemy=>enemy.enemyId==='E125')?.hp||0)<before,before);
+   },{timeout:12500}).toBe(true);
+  }
+  await expectFallenSunChoices(host,{shown:true});
+  await expect(peer.locator('#questObjectiveStatus').getByText('The room host chooses the Fallen Crown outcome.',{exact:true})).toBeVisible();
+  await expectFallenSunChoices(peer);
+  const before=await host.evaluate(inspectFallenSun,await canonical(host));
+  expect(before).toMatchObject({status:'Available',choice:null,awards:[],items:[],enemies:[]});
+  const choiceAt=await host.evaluate(()=>questPackets.length);
+  await fallenSunChoice(host,'Bear').click();
+  await host.waitForFunction(at=>questPackets.slice(at).some(packet=>packet.type==='Q072_FALLEN_CROWN_CHOICE_ACK'),choiceAt);
+  const closed=await host.evaluate(inspectFallenSun,await canonical(host));
+  expectFallenSunReward(closed,before,'Bear');
+  expect(closed.awards[0].pendingEquipment).toMatchObject([{hero:'Lyra',rarity:'Mythic'}]);
+  await expect.poll(()=>peer.evaluate(inspectFallenSun)).toEqual(closed);
+  await rejoinBeaconOrChains(peer,connected.code,'Q072');
+  await expect.poll(()=>peer.evaluate(inspectFallenSun)).toEqual(closed);
+ }finally{await connected.close()}
+});
