@@ -98,6 +98,55 @@ test('No Ember receipt is created if the base counter deals zero or already defe
  assert.equal(World.dragonfireAvailable(game,hero),true);
 });
 
+test('Lucien’s approved Riposte uses the original Enemy activation for Life Drain, even during a Hero turn',()=>{
+ const hero='Lucien',game=state(hero,false),unit=game.heroRuntimeStates[hero];
+ unit.maxHp=12;
+ Object.assign(game,{activeHero:hero});
+ game.equipped[hero].Weapon='EQ007';
+ game.equippedInstances1061={[hero]:{Weapon:{id:'EQ007',instanceId:'lucien-vampiric-copy'}}};
+ const offered=request(game,hero),turn=offered.hitId.split('/')[0],before=structuredClone(game);
+ const original=strike(hero);
+ const attack={...original,attack:{...original.attack,weaponAttack:true},vampiricWeapon1061:'lucien-vampiric-copy',
+  beforeState:{activationToken:turn,activationSerial:1}};
+ for(const immediate of [false,true]){
+  const approved=Counter.offer(game,{...offered,immediate});
+  const {vampiricCounter:proof}=Counter.settle(game,approved,attack);
+  assert.deepEqual(proof,{hero,enemyId:'raider',weapon:'lucien-vampiric-copy',eventId:'counter-1',turn,
+   heroHpBefore:8,heroHpAfter:9,enemyHpBefore:6,enemyHpAfter:3,effects:{lifeDrain:{turn,healed:1},blood:null}});
+  assert.deepEqual(game,before);
+  assert.match(Counter.settle(game,approved,{...attack,vampiricWeapon1061:'different-copy'}).error,/actual equipped Vampiric Longsword/);
+  assert.match(Counter.settle(game,approved,{...attack,beforeState:{activationToken:'other-turn'}}).error,/original Enemy activation/);
+  assert.match(Counter.settle(game,approved,attack,{vampiricUses:[proof]}).error,/distinct counterattack/);
+  const secondAttack={...attack,attack:{...attack.attack,eventId:'counter-2'}};
+  const once=Counter.settle(game,approved,secondAttack,{vampiricUses:[proof]}).vampiricCounter;
+  assert.equal(once.heroHpAfter,8);
+  assert.equal(once.effects?.lifeDrain??null,null);
+  const blocked=Counter.settle(game,approved,{...attack,incoming:0,afterDamage:0,enemyHpAfter:6}).vampiricCounter;
+  assert.equal(blocked.heroHpAfter,8);
+  assert.equal(blocked.effects,null);
+ }
+ assert.equal(unit.actions,1);
+});
+
+test('A lethal Lucien Riposte credits Blood Hunger once even if Dragonfire Ember finishes the Enemy',()=>{
+ const hero='Lucien',game=state(hero),offered=request(game,hero);
+ game.heroRuntimeStates[hero].maxHp=12;
+ game.equipped[hero].Weapon='EQ007';
+ const approved=Counter.offer(game,offered),base=strike(hero);
+ const attack={...base,incoming:5,afterDamage:5,enemyHpAfter:1,vampiricWeapon1061:'EQ007',
+  beforeState:{activationToken:offered.hitId.split('/')[0],activationSerial:1},attack:{...base.attack,weaponAttack:true}};
+ const result=Counter.settle(game,approved,attack),proof=result.vampiricCounter;
+ assert.equal(result.dragonfire.damage,1);
+ assert.equal(result.afterHp,0);
+ assert.equal(proof.enemyHpAfter,0);
+ assert.equal(proof.heroHpAfter,9);
+ assert.equal(proof.effects.lifeDrain.healed,1);
+ assert.equal(proof.effects.blood.targetId,hero);
+ assert.equal(proof.effects.blood.amount,1);
+ assert.equal(proof.effects.blood.duration,'endNextHeroActivation');
+ assert.equal(game.inventory.Lucien[0].qty,1);
+});
+
 
 test('Counter Strike needs the exact zero-cost physical card, actual prevention and the original attacker',()=>{
  const hero='Kael',game=state(hero),offer=request(game,hero),approved=Counter.offer(game,offer);
