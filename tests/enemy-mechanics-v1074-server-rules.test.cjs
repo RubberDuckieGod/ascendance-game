@@ -671,6 +671,90 @@ test('EQ111 Brace survives authentic Enemy entry, Round changes, rejoin, and one
  assert.equal((await read(owner)).data.game[W.militiaSpearField],undefined);
 });
 
+test('EQ070 arcs a paid Lightning Basic Attack to one other Enemy in its Location',async()=>{
+ const {a,b,name}=await room('E001',{enemy:{hp:20,max:20},setup(g,en){
+  Object.assign(g.campaign,{currentQuest:'Q003',activeEvent:'WE001',questStatus:{Q003:'Available'}});
+  g.equipped.Lyra={Weapon:'EQ070',Accessory:[]};
+  const main=g.tiles['1,0'],far=g.tiles['2,0'];
+  g.tiles['0,0'].enemies=[];
+  Object.assign(main,{id:'L007',name:'Abandoned Campsite',terrain:'Forest',revealed:true});
+  Object.assign(far,{id:'L001',name:'Forest Path',terrain:'Forest',revealed:true});
+  main.enemies=[en,{...copy(en),name:'Second Raider',enemyUid1074:'sparks-second'},
+   {...copy(en),name:'Third Raider',enemyUid1074:'sparks-third'}];
+  far.enemies=[{...copy(en),name:'Distant Raider',enemyUid1074:'sparks-distant'}];
+ }});
+ const pay=async(client)=>{
+  const paid=await client.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:'basic-attack-payment'});
+  assert.equal(paid.type,'TURN_COMMAND_ACK',paid.data.reason);
+ };
+ const fire=(client,snapshot,target,id,overrides={})=>{
+  const strike=damagePacket(snapshot,3,{weaponAttack:true,weaponId:'EQ070',equipmentCard1061:'BASIC',
+   ranged:true,melee:false,damageType:'Lightning',arcLightningTarget1061:target,...overrides});
+  return client.rpc('COMBAT_COMMAND','',{id,changes:strike.changes,enemyEvents1074:[strike.event]});
+ };
+ const hitPoints=game=>[...game.tiles['1,0'].enemies,...game.tiles['2,0'].enemies].map(enemy=>enemy.hp);
+ await pay(a);
+ const game=(await a.canonical()).data.game,second=game.tiles['1,0'].enemies[1],distant=game.tiles['2,0'].enemies[0];
+ const wrongPlace=await fire(a,game,distant.roomEnemyId3301,'WAND-WRONG-LOCATION');
+ assert.match(wrongPlace.data.reason,/different living Enemy in the damaged Enemy’s Location/);
+ assert.deepEqual(hitPoints((await b.canonical()).data.game),[20,20,20,20]);
+ const missingChoice=await fire(a,game,undefined,'WAND-MISSING-CHOICE');
+ assert.match(missingChoice.data.reason,/different living Enemy/);
+ const wronglyTyped=await fire(a,game,second.roomEnemyId3301,'WAND-PHYSICAL',{damageType:'Physical'});
+ assert.equal(wronglyTyped.type,'COMBAT_COMMAND_REJECTED');
+ const commit=()=>fire(a,game,second.roomEnemyId3301,'WAND-OF-SPARKS-BASIC');
+ const file=path.join(dir,name+'.json');
+ fs.mkdirSync(file+'.tmp');
+ try{
+  const failed=await commit();
+  assert.match(failed.data.reason,/Arc Lightning could not be saved/);
+  assert.deepEqual(hitPoints((await b.canonical()).data.game),[20,20,20,20]);
+ }finally{fs.rmdirSync(file+'.tmp')}
+ const attack=await commit();
+ assert.equal(attack.type,'COMBAT_COMMAND_ACK',attack.data.reason);
+ assert.equal((await commit()).data.duplicate,true);
+ assert.deepEqual(hitPoints((await b.canonical()).data.game),[17,19,20,20]);
+ const token=(await a.wait(0,message=>message.type==='REJOIN_CREDENTIAL')).data.token;
+ const closed=once(a.ws,'close');a.ws.close();await closed;
+ const owner=await connect(name,'Lyra');
+ await owner.wait(owner.send('JOIN',{rejoinToken3321:token}),message=>message.type==='ROOM_STATE');
+ assert.deepEqual(hitPoints((await owner.canonical()).data.game),[17,19,20,20]);
+ const claimed=await owner.rpc('TURN_COMMAND','CLAIM_TURN');
+ assert.equal(claimed.type,'TURN_COMMAND_ACK',claimed.data.reason);
+ await pay(owner);
+ const rejoined=(await owner.canonical()).data.game,other=rejoined.tiles['1,0'].enemies[2];
+ const repeated=await fire(owner,rejoined,other.roomEnemyId3301,'WAND-OF-SPARKS-SECOND-BASIC');
+ assert.equal(repeated.type,'COMBAT_COMMAND_ACK',repeated.data.reason);
+ assert.deepEqual(hitPoints((await b.canonical()).data.game),[14,19,19,20]);
+});
+
+test('EQ070 verifies the owner’s exact Lightning Hero Card before settling the separate damage',async()=>{
+ const owned={id:'H010-003',uid:'native-sparks-shock-cartridge',name:'Shock Cartridge',category:'Attack',
+  speed:'Action',cost:1,traits:'Engineering; Artificer',keywords:'Lightning; Shocked'};
+ const {a,b}=await room('E001',{owner:'Mira',enemy:{hp:20,max:20},setup(g,en){
+  Object.assign(g.campaign,{currentQuest:'Q003',activeEvent:'WE001',questStatus:{Q003:'Available'}});
+  g.partyHeroes=['Mira','Aldric'];g.activeHero='Mira';
+  g.heroRuntimeStates={Mira:{hp:10,maxHp:10,x:0,y:0,actions:0,conditions:[],deck:[],hand:[owned],discard:[]}};
+  g.equipped.Mira={Weapon:'EQ070',Accessory:[]};
+  const main=g.tiles['1,0'];g.tiles['0,0'].enemies=[];
+  Object.assign(main,{id:'L007',name:'Abandoned Campsite',terrain:'Forest',revealed:true});
+  main.enemies=[en,{...copy(en),name:'Second Raider',enemyUid1074:'sparks-card-second'}];
+ }});
+ const paid=await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:'card-action-payment'});
+ assert.equal(paid.type,'TURN_COMMAND_ACK',paid.data.reason);
+ const game=(await a.canonical()).data.game,other=game.tiles['1,0'].enemies[1];
+ const fire=(uid,id)=>{
+  const hit=damagePacket(game,3,{attackerId:'Mira',ranged:true,melee:false,damageType:'Lightning',
+   equipmentCard1061:'H010-003',arcLightningCardUid1061:uid,arcLightningTarget1061:other.roomEnemyId3301});
+  return a.rpc('COMBAT_COMMAND','',{id,changes:hit.changes,enemyEvents1074:[hit.event]});
+ };
+ const falseCard=await fire('wrong-card-copy','WAND-UNPAID-CARD');
+ assert.match(falseCard.data.reason,/actual Lightning Attack source/);
+ const card=await fire(owned.uid,'WAND-SHOCK-CARTRIDGE');
+ assert.equal(card.type,'COMBAT_COMMAND_ACK',card.data.reason);
+ assert.deepEqual((await b.canonical()).data.game.tiles['1,0'].enemies.map(enemy=>enemy.hp),[17,19]);
+});
+
 test('EQ113 adds exactly one High Ground Weapon Bonus to Rowan’s server-resolved One Shot',async()=>{
  const Shot=require('../public/rowan-one-shot-1061.js');
  const sites=[
@@ -1513,6 +1597,45 @@ test('Last Citadel gives the damaged ally an owner-only saved Action Reaction af
  assert.equal(R.pending(saved,'Lyra'),null);
  assert.deepEqual(R.receipt(saved).hits.Lyra,hit);
  assert.equal(one(saved).hp,one(before).hp-hit.attack.damage);
+});
+
+test('EQ114 Last Citadel settles the authenticated Broken Bridge damage without offering a third Attack or spending its saved Action',async()=>{
+ const R=require('../public/aldric-legendary-bastion-1061.js').lastCitadel;
+ const bridge=require('../public/encounter-deck-rules-33624.js').catalog({}).find(card=>card.id==='EN010');
+ const {a,b,name}=await room('E018',{owner:'Aldric',peer:'Lyra',enemy:{hp:40,max:40},setup(g){
+  g.activeHero='Aldric';g.xp.Aldric=7700;g.levels.Aldric=12;g.equipped.Lyra.Weapon='EQ114';
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.encDeck=[{...bridge,fixedSeverity:5}];
+ }});
+ assert.equal((await a.rpc('MECHANICS_COMMAND',R.op)).type,'MECHANICS_COMMAND_ACK');
+ assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ for(let i=0;i<2;i++){
+  assert.equal((await b.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,combatPending33621:true,reason:'attack'})).type,'TURN_COMMAND_ACK');
+  const shot=await hit(b,3,{weaponId:'EQ114',weaponAttack:true});
+  assert.equal(shot.ack.type,'COMBAT_COMMAND_ACK',shot.ack.data.reason);
+ }
+ const before=(await b.canonical()).data.game;
+ assert.equal(before.lyra.actions,1);
+ const draw=await b.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{source:'Travel',origin:{x:0,y:0,hero:'Lyra'}});
+ assert.equal(draw.type,'EXPLORATION_COMMAND_ACK',draw.data.reason);
+ const {card,severity,encounterSerial33621}=draw.data.result.pending;
+ assert.deepEqual([card.id,severity],['EN010',5]);
+ const crossed=await b.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{encounterSerial33621,encounterChoices1070:{'bridge-supplies':'damage'}});
+ assert.equal(crossed.type,'EXPLORATION_COMMAND_ACK',crossed.data.reason);
+ const after=(await b.canonical()).data.game;
+ const recorded=R.receipt(after).hits.Lyra;
+ assert.equal(after.lyra.hp,before.lyra.hp-1);
+ assert.equal(after.lyra.actions,before.lyra.actions);
+ assert.equal(one(after).hp,one(before).hp);
+ assert.equal(R.pending(after,'Lyra'),null);
+ assert.equal(recorded.cost,0);
+ assert.equal(recorded.attack,undefined);
+ const replay=await b.rpc('MECHANICS_COMMAND',R.damageOp,{hitId:recorded.hitId,targetId:one(after).roomEnemyId3301});
+ assert.equal(replay.type,'MECHANICS_COMMAND_REJECTED');
+ const saved=JSON.parse(fs.readFileSync(path.join(dir,name+'.json'),'utf8')).state.game;
+ assert.deepEqual(R.receipt(saved).hits.Lyra,recorded);
+ assert.deepEqual(saved.enemyRules1074.receipts.wargHunter1061,before.enemyRules1074.receipts.wargHunter1061);
 });
 
 test('Last Citadel atomically pays Aldric once and lets the damaged ally spend one Action on another legal Enemy',async()=>{
@@ -2454,6 +2577,95 @@ test('Enemy-turn Tidal Pull follows Vaelis’s owner-approved Arcane Barrier dam
  assert.deepEqual(saved.heroRuntimeStates.Vaelis.discard,[card]);
 });
 
+test('Enemy-turn EQ070 binds verified Stormwoven damage and the selected nearby Enemy to its wearer across rejoin',async()=>{
+ const tide=require('../public/trident-of-the-tides-1061.js');
+ const {a,b,name}=await room('E001',{owner:'Aldric',peer:'Mira',enemy:{hp:3},setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.partyHeroes=['Aldric','Mira'];g.activeHero='Aldric';g.hero={x:2,y:0};
+  g.equipped.Mira={Weapon:'EQ070',Armor:'EQ090',Accessory:[]};g.inventory.Mira=[];
+  g.equipped.Aldric={Weapon:tide.id,Armor:'EQ090',Accessory:[]};
+  g.heroRuntimeStates={Mira:{hp:8,maxHp:9,x:0,y:0,actions:1,conditions:[],deck:[],hand:[],discard:[]}};
+  const reference=C.get('E001');
+  const enemy=(name,hp)=>({...copy(reference),name,enemyId:'E001',enemyUid1074:name,hp,max:hp,conditions:[],enemyState1074:{}});
+  g.tiles['0,0'].enemies.push(enemy('Arc candidate one',10),enemy('Arc candidate two',8));
+  g.tiles['1,0'].enemies=[enemy('Arc candidate distant',10)];
+  g.tiles['2,0'].enemies=[enemy('Tidal attacker',3)];
+ }});
+ assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const started=a.messages.length;
+ assert.equal((await b.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await a.wait(started,m=>m.type==='ROUND_RESOLVE')).data;
+ const state=copy((await a.canonical()).data),game=state.game,[attacker,first,second]=game.tiles['0,0'].enemies;
+ const enemyId=attacker.roomEnemyId3301,distant=game.tiles['1,0'].enemies[0],id='STORMWOVEN-WAND-ENEMY-PHASE';
+ game.phase='World Phase';W.activationStart(game,attacker);
+ const evidence={enemyId,round:1,heroHpBefore:8,heroHpAfter:7,heroKey:'0,0',enemyKey:'0,0',enemyHpBefore:3,enemyHpAfter:2,
+  beforeState:copy(attacker.enemyState1074),heroConditions:[],enemyConditions:[],arcLightningRoutes1061:{}};
+ const request=socket=>socket.send('ENEMY_CHOICE_REQUEST1074',{id,targetId:'Mira',sourceUid:enemyId,
+  phaseTxnId:job.phaseTxnId,sourceHash1074:C.source.sha256,stormwovenReprisal:evidence});
+ const offered=b.messages.length;request(a);
+ const choice=(await b.wait(offered,m=>m.type==='ENEMY_CHOICE_OFFER1074'&&m.data.id===id)).data;
+ assert.equal(choice.hero,'Mira');
+ assert.equal(choice.ability,'EQ070.ArcLightning');
+ assert.deepEqual(choice.options.map(option=>option.id),[first.roomEnemyId3301,second.roomEnemyId3301]);
+ async function finish(){
+  return a.wait(a.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,
+   fromRound:job.round,state:{...state,game:{...game,round:2,phase:'Hero Phase'}}}),m=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(m.type));
+ }
+ assert.match((await finish()).data.reason,/pending Enemy choice/);
+ const respond=(socket,optionId)=>socket.send('ENEMY_CHOICE_RESPONSE1074',{id,optionId});
+ assert.equal((await a.wait(respond(a,second.roomEnemyId3301),m=>m.data?.id===id)).type,'ENEMY_CHOICE_REJECTED1074');
+ assert.equal((await b.wait(respond(b,distant.roomEnemyId3301),m=>m.data?.id===id)).type,'ENEMY_CHOICE_REJECTED1074');
+ const token=(await b.wait(0,message=>message.type==='REJOIN_CREDENTIAL')).data.token;
+ const ended=once(b.ws,'close');b.ws.close();await ended;
+ const owner=await connect(name,'Mira');
+ const joined=owner.send('JOIN',{rejoinToken3321:token});
+ assert.equal((await owner.wait(joined,message=>message.type==='ENEMY_CHOICE_OFFER1074'&&message.data.id===id)).data.hero,'Mira');
+ const origin=a.messages.length;respond(owner,second.roomEnemyId3301);
+ const response=(await a.wait(origin,m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data.id===id)).data;
+ const receipt={enemyId:second.roomEnemyId3301,tileKey:'0,0',hpBefore:8,hpAfter:7,damage:1,defeated:false};
+ assert.deepEqual(response.phaseArcLightning1061,receipt);
+ assert.equal(response.answeredBy,'Mira');
+ assert.deepEqual((await a.wait(request(a),m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data.id===id)).data,response);
+ game.heroRuntimeStates.Mira.hp=7;
+ const attack={attackerId:'Mira',attackerKind:'hero',isAttack:false,weaponAttack:false,damageType:'Lightning',eventId:id};
+ assert.equal(W.damageEnemy(game,attacker,1,attack).damage,1);
+ W.markStormwoven(game,'Mira');
+ assert.match((await finish()).data.reason,/apply the approved Arc Lightning damage/);
+ const applied=W.resolveArcLightning(game,'0,0',attacker,attack,1,second.roomEnemyId3301);
+ assert.deepEqual(applied,receipt);
+ assert.match((await finish()).data.reason,/include exactly the approved Arc Lightning damage/);
+ game[W.arcLightningPhaseField]={[id]:applied};
+ const tidalAttacker=game.tiles['2,0'].enemies[0],tidalEnemyId=tidalAttacker.roomEnemyId3301;
+ W.activationStart(game,tidalAttacker);
+ const turn=tidalAttacker.enemyState1074.activationToken,tidalId='STORMWOVEN-WAND-INDEPENDENT-TIDAL';
+ const requestTidal=(id,detail)=>a.send('ENEMY_CHOICE_REQUEST1074',{id,targetId:'Aldric',sourceUid:tidalEnemyId,
+  phaseTxnId:job.phaseTxnId,sourceHash1074:C.source.sha256,...detail});
+ const observed=requestTidal(tidalId,{stormwovenReprisal:{enemyId:tidalEnemyId,round:1,heroHpBefore:12,heroHpAfter:11,
+  heroKey:'2,0',enemyKey:'2,0',enemyHpBefore:3,enemyHpAfter:2,beforeState:copy(tidalAttacker.enemyState1074),
+  heroConditions:[],enemyConditions:[],hitId:turn+'/1'}});
+ const retaliation=(await a.wait(observed,m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data.id===tidalId)).data;
+ assert.equal(retaliation.tidalPullOffered,true);
+ const moveId=tidalId+'-CHOOSE',prompted=requestTidal(moveId,{phaseTidalPull1061:{sourceId:tidalId}});
+ assert.equal((await a.wait(prompted,m=>m.type==='ENEMY_CHOICE_OFFER1074'&&m.data.id===moveId)).data.ability,'EQ034.TidalPull');
+ const settled=a.send('ENEMY_CHOICE_RESPONSE1074',{id:moveId,optionId:'1,0'});
+ const tidalChoice=(await a.wait(settled,m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data.id===moveId)).data.phaseTidalPull1061;
+ game.hp=11;
+ const wound=W.damageEnemy(game,tidalAttacker,1,{...attack,attackerId:'Aldric',eventId:tidalId});
+ assert.equal(wound.damage,1);W.markStormwoven(game,'Aldric');
+ const push=tide.record(game,'Aldric',tidalAttacker,{eventId:tidalId+':tidal',hpBefore:3,enemyTurn:turn});
+ assert.equal(tide.decide(game,'Aldric',{offerId:push.id,destination:'1,0'},{enemyTurn:turn}).moved,true);
+ game[tide.phaseProofField]={[tidalId]:tidalChoice};
+ const result=await finish();
+ assert.equal(result.type,'ROUND_RESOLVE_ACK',result.data.reason);
+ const saved=JSON.parse(fs.readFileSync(path.join(dir,name+'.json'),'utf8')).state.game;
+ assert.equal(saved.heroRuntimeStates.Mira.hp,7);
+ assert.deepEqual(saved.tiles['0,0'].enemies.map(enemy=>enemy.hp),[2,10,7]);
+ assert.equal(saved.hp,11);
+ assert.deepEqual(saved.tiles['1,0'].enemies.map(enemy=>enemy.hp),[10,2]);
+ assert.equal(saved[W.arcLightningPhaseField],undefined);
+});
+
 for(const currentTurn of [true,false])test(`Stormwoven Tidal Pull ${currentTurn?'follows the approved Static Reprisal from the current attacker':'requires the verified Enemy activation'}`,async()=>{
  const rule=require('../public/trident-of-the-tides-1061.js');
  const {a,b,name}=await room('E001',{owner:'Aldric',peer:'Mira',enemy:{hp:3},setup(g){
@@ -3332,6 +3544,90 @@ test('Glass Body retaliation commits in COMBAT and its Hero ledger credit preven
  const retry=await a.rpc('HERO_COMMAND','',data);assert.equal(retry.type,'HERO_COMMAND_REJECTED');assert.equal((await a.canonical()).data.game.lyra.hp,7);
 });
 
+async function stormwovenWandRoom(count){
+ const blade={id:'H002-002',uid:'stormwoven-wand-backstab',name:'Backstab',category:'Attack',cost:1,speed:'Action'};
+ const run=await room('E116',{enemy:{hp:6},setup(g,enemy){
+  g.equipped.Lyra={Weapon:'EQ070',Armor:'EQ090',Accessory:[]};
+  g.lyraHand=[blade];
+  const ref=C.get('E001');
+  const raider=id=>({...copy(ref),enemyId:'E001',enemyUid1074:id,hp:10,max:10,conditions:[],enemyState1074:{}});
+  for(let i=0;i<count;i++)g.tiles['0,0'].enemies.push(raider(`stormwoven-wand-near-${i}`));
+  g.tiles['1,0'].enemies=[raider('stormwoven-wand-distant')];
+ }});
+ const {a}=run;
+ const paid=await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:'card-action-payment'});
+ assert.equal(paid.type,'TURN_COMMAND_ACK',paid.data.reason);
+ const game=(await a.canonical()).data.game;
+ const attack=damagePacket(game,5,{melee:true,ranged:false,weaponAttack:false,damageType:'Physical',equipmentCard1061:blade.id});
+ const fire=()=>a.rpc('COMBAT_COMMAND','',{id:'STORMWOVEN-WAND-ACTUAL-RETALIATION',changes:attack.changes,enemyEvents1074:[attack.event]});
+ return {...run,fire};
+}
+test('EQ070 Stormwoven Mail’s Lightning retaliation hits the only same-Location secondary',async()=>{
+ const {a,b,fire}=await stormwovenWandRoom(1);
+ const first=await fire();
+ assert.equal(first.type,'COMBAT_COMMAND_ACK',first.data.reason);
+ const game=(await b.canonical()).data.game;
+ assert.equal(W.stormwovenUsed(game,'Lyra'),true);
+ assert.equal(game.lyra.hp,7);
+ assert.equal(game.tiles['0,0'].enemies[0].enemyUid1074,'stormwoven-wand-near-0');
+ assert.equal(game.tiles['0,0'].enemies[0].hp,9);
+ assert.equal(game.tiles['1,0'].enemies[0].hp,10);
+ assert.equal((await fire()).data.duplicate,true);
+});
+
+test('EQ070 Stormwoven Mail saves a mandatory target choice for the authenticated wearer through rejoin',async()=>{
+ const {a,b,name,fire}=await stormwovenWandRoom(2);
+ const file=path.join(dir,name+'.json');
+ fs.mkdirSync(file+'.tmp');
+ try{
+  const unsaved=await fire();
+  assert.match(unsaved.data.reason,/Arc Lightning could not be saved/);
+  const unchanged=(await b.canonical()).data.game;
+  assert.equal(unchanged.lyra.hp,8);
+  assert.equal(unchanged.tiles['0,0'].enemies[0].hp,6);
+  assert.deepEqual(W.pendingArcLightning(unchanged),[]);
+ }finally{fs.rmdirSync(file+'.tmp')}
+ const dealt=await fire();
+ assert.equal(dealt.type,'COMBAT_COMMAND_ACK',dealt.data.reason);
+ const state=(await b.canonical()).data,game=state.game;
+ const [first,second]=game.tiles['0,0'].enemies,distant=game.tiles['1,0'].enemies[0];
+ const [offer]=W.pendingArcLightning(game,'Lyra');
+ assert.deepEqual(offer.candidates,[first.roomEnemyId3301,second.roomEnemyId3301]);
+ assert.deepEqual([first.hp,second.hp,distant.hp],[10,10,10]);
+ assert.equal(game.lyra.hp,7);
+ assert.deepEqual(W.pendingArcLightning(JSON.parse(fs.readFileSync(file,'utf8')).state.game),[offer]);
+ assert.equal((await fire()).data.duplicate,true);
+ const blocked=await a.rpc('TURN_COMMAND','PASS');
+ assert.match(blocked.data.reason,/Arc Lightning first/);
+ const choose=(client,targetId,id)=>client.rpc('MECHANICS_COMMAND',W.arcLightningChoiceOp,{id,offerId:offer.id,targetId});
+ assert.equal((await choose(b,second.roomEnemyId3301,'STORMWOVEN-ARC-PEER')).type,'MECHANICS_COMMAND_REJECTED');
+ assert.equal((await choose(a,distant.roomEnemyId3301,'STORMWOVEN-ARC-WRONG-LOCATION')).type,'MECHANICS_COMMAND_REJECTED');
+ const token=(await a.wait(0,message=>message.type==='REJOIN_CREDENTIAL')).data.token;
+ const ended=once(a.ws,'close');a.ws.close();await ended;
+ const owner=await connect(name,'Lyra');
+ await owner.wait(owner.send('JOIN',{rejoinToken3321:token}),message=>message.type==='ROOM_STATE');
+ assert.deepEqual(W.pendingArcLightning((await owner.canonical()).data.game,'Lyra'),[offer]);
+ const pick=()=>choose(owner,second.roomEnemyId3301,'STORMWOVEN-ARC-CORRECT');
+ fs.mkdirSync(file+'.tmp');
+ try{
+  const failed=await pick();
+  assert.match(failed.data.reason,/Arc Lightning choice could not be saved/);
+  const still=(await b.canonical()).data.game;
+  assert.deepEqual(W.pendingArcLightning(still,'Lyra'),[offer]);
+  assert.deepEqual(still.tiles['0,0'].enemies.map(enemy=>enemy.hp),[10,10]);
+ }finally{fs.rmdirSync(file+'.tmp')}
+ const selected=await pick();
+ assert.equal(selected.type,'MECHANICS_COMMAND_ACK',selected.data.reason);
+ assert.equal(selected.data.result.arcLightning.damage,1);
+ assert.equal((await pick()).data.duplicate,true);
+ const committed=(await b.canonical()).data.game;
+ assert.deepEqual(W.pendingArcLightning(committed),[]);
+ assert.deepEqual(committed.tiles['0,0'].enemies.map(enemy=>enemy.hp),[10,9]);
+ assert.equal(committed.tiles['1,0'].enemies[0].hp,10);
+ assert.ok(await patch(b,state));
+ assert.deepEqual(W.pendingArcLightning((await owner.canonical()).data.game),[]);
+});
+
 test('Stormwoven Mail answers Glass Body once during the Hero Phase and preserves the room defeat credit',{timeout:20000},async()=>{
  const {a,b}=await room('E116',{enemy:{hp:6},setup(g,enemy){
   g.equipped.Lyra.Armor='EQ090';
@@ -3466,6 +3762,42 @@ test('allowed Zeal roll delegates Ward once and neutral Exhausted does not spend
 async function resources(c,edit){const at=c.send('REQUEST_RESOURCE_STATE',{}),data=(await c.wait(at,m=>m.type==='RESOURCE_STATE')).data,after=copy(data.resources);edit(after);const ack=await c.rpc('RESOURCE_COMMAND','',{baseSeq:data.seq,resources:after});assert.equal(ack.type,'RESOURCE_COMMAND_ACK',ack.data.reason)}
 async function aldricTurn(r){assert.equal((await r.a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');assert.equal((await r.b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');return r.b}
 const grantCard=(id,uid)=>({id,uid,name:id==='H001-013'?'Coordinated Strike':'Heroic Charge',cost:2,speed:'Action'});
+test('EQ114 caps three authenticated allied grants inside Aldric’s one actual Hero turn',async()=>{
+ const name='ENEMY1074-'+(++roomSerial),file=path.join(dir,name+'.json');
+ const cards=[grantCard('H001-013','eq114-first-order'),grantCard('H001-013','eq114-second-order'),
+  grantCard('H001-020','eq114-charge')];
+ const game=fixture('E001',{enemy:{hp:30,max:30},setup(g){
+  g.partyHeroes=['Aldric','Lyra'];g.activeHero='Aldric';g.actions=6;
+  g.equipped.Lyra.Weapon='EQ114';g.heroHand=cards;
+  g.roomAuthority3300={version:'3.36.21',round:1,phase:'Hero Phase',turnHero:'Aldric',
+   actions:{Aldric:6,Lyra:0},passed:{},started:{Aldric:true,Lyra:false},startSeqByHero:{Aldric:1,Lyra:0},activationSeq:1,seq:1};
+ }});
+ fs.writeFileSync(file,JSON.stringify({room:name,state:{adventureStarted32723:true,game}}));
+ const sponsor=await connect(name,'Aldric'),wearer=await connect(name,'Lyra');
+ for(const client of [sponsor,wearer])await client.wait(client.send('JOIN',{}),m=>m.type==='ROOM_STATE');
+ const read=async ()=>(await wearer.canonical()).data.game;
+ for(const [index,card] of cards.entries()){
+  const paid=await sponsor.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-2,combatPending33621:true});
+  assert.equal(paid.type,'TURN_COMMAND_ACK',paid.data.reason);
+  const before=await read(),packet=damagePacket(before,3,{weaponAttack:true,weaponId:'EQ114',
+   grant:{cardId:card.id,cardUid:card.uid,byHero:'Aldric',resolutionId:'eq114-same-hero-turn-'+index}});
+  assert.equal(before.roomAuthority3300.turnHero,'Aldric');
+  assert.equal(before.lyra.actions,0);
+  const hit=await sponsor.rpc('COMBAT_COMMAND','',{changes:packet.changes,enemyEvents1074:[packet.event]});
+  if(index<2){
+   assert.equal(hit.type,'COMBAT_COMMAND_ACK',hit.data.reason);
+   const after=await read();
+   assert.equal(one(after).hp,27-3*index);
+   assert.equal(after.enemyRules1074.receipts.wargHunter1061.Lyra.attacks.length,index+1);
+  }else{
+   assert.equal(hit.type,'COMBAT_COMMAND_REJECTED');
+   assert.match(hit.data.reason,/Slow Reload prevents a third Attack/);
+   assert.deepEqual(await read(),before);
+   assert.equal(Object.keys(before.enemyRules1074.grantAttackUses).length,2);
+  }
+ }
+});
+
 test('A paid Coordinated Strike grants the allied Maul wearer the Earthbreaker choice',async()=>{
  const maul=require('../public/maul-of-the-mountain-1061.js');
  const r=await room('E025',{enemy:{hp:8},setup(g){

@@ -1425,7 +1425,8 @@ function playAldricMultiCard(c){
    })
  }
  else if(c.name==='Coordinated Strike'){
-   let eligible=alliesAt('Aldric',2);if(!eligible.length){log('Coordinated Strike: no allied Hero is within 2 connected Locations.');return}
+   let nearby=alliesAt('Aldric',2),eligible=nearby.filter(h=>!window.ascEnemyWorld1074.wargHunterAttackBlocked(g,h));
+   if(!eligible.length){log(nearby.length?window.ascEnemyWorld1074.wargHunterSlowReload:'Coordinated Strike: no allied Hero is within 2 connected Locations.');return}
    let h=chooseHeroFromList(eligible,'Coordinated Strike: choose allied Hero');if(!h)return;
    let p=heroPos(h),t=g.tiles[key(p.x,p.y)],e=chooseEnemyAtTile(t,`Coordinated Strike — ${h}`);if(!e){log(`Coordinated Strike: no Enemy for ${h} to attack.`);return}
    g.actions-=c.cost;
@@ -1595,7 +1596,7 @@ function playAdvancedAldric(c){
   g.actions-=c.cost;g.difficultPrepared=false;g.lastBastion=true;let allies=alliesAt('Aldric',0);allies.forEach(grantInspired);g.lastBastionHeroes=['Aldric',...allies];log(`CARD Last Bastion: Aldric gains +2 Armor until the start of his next turn.${allies.length?' '+allies.join(', ')+' gain Inspired.':''}`);
  }
  else if(c.name==='Heroic Charge'){
-  let d=chooseConnectedDestination(c.name);if(!d)return;let eligible=alliesAt('Aldric',0),chosen=[];for(let h of eligible){if(chosen.length>=2)break;if(confirm(`Heroic Charge: choose ${h} for the charge?`))chosen.push(h)}g.actions-=c.cost;enterHeroLocation('Aldric',d.x,d.y,'Heroic Charge');chosen.forEach(h=>enterHeroLocation(h,d.x,d.y,'Heroic Charge'));g.difficultPrepared=false;['Aldric',...chosen].forEach(grantInspired);log(`CARD Heroic Charge: ${['Aldric',...chosen].join(', ')} move to ${cur().name} and gain Inspired until the start of Aldric's next turn.`);if(livingEnemies(cur()).length&&confirm('Heroic Charge: Aldric may immediately make a basic Attack. Use it?')){let e=chooseEnemyAtTile(cur(),'Heroic Charge — Aldric');if(e)aldricCardAttack(e,'Heroic Charge — Aldric basic Attack')}if(chosen.length&&livingEnemies(cur()).length){let h=chooseHeroFromList(chosen,'Heroic Charge: choose one other Hero for the immediate basic Attack');if(h&&confirm(`Heroic Charge: ${h} may immediately make a basic Attack. Use it?`)){let e=chooseEnemyAtTile(cur(),`Heroic Charge — ${h}`);if(e)heroBasicAttackFor(h,e,`Heroic Charge — ${h} basic Attack`)}}
+  let d=chooseConnectedDestination(c.name);if(!d)return;let eligible=alliesAt('Aldric',0),chosen=[];for(let h of eligible){if(chosen.length>=2)break;if(confirm(`Heroic Charge: choose ${h} for the charge?`))chosen.push(h)}g.actions-=c.cost;enterHeroLocation('Aldric',d.x,d.y,'Heroic Charge');chosen.forEach(h=>enterHeroLocation(h,d.x,d.y,'Heroic Charge'));g.difficultPrepared=false;['Aldric',...chosen].forEach(grantInspired);log(`CARD Heroic Charge: ${['Aldric',...chosen].join(', ')} move to ${cur().name} and gain Inspired until the start of Aldric's next turn.`);if(livingEnemies(cur()).length&&!window.ascEnemyWorld1074.wargHunterAttackBlocked(g,'Aldric')&&confirm('Heroic Charge: Aldric may immediately make a basic Attack. Use it?')){let e=chooseEnemyAtTile(cur(),'Heroic Charge — Aldric');if(e)aldricCardAttack(e,'Heroic Charge — Aldric basic Attack')}let attackers=chosen.filter(h=>!window.ascEnemyWorld1074.wargHunterAttackBlocked(g,h));if(attackers.length&&livingEnemies(cur()).length){let h=chooseHeroFromList(attackers,'Heroic Charge: choose one other Hero for the immediate basic Attack');if(h&&confirm(`Heroic Charge: ${h} may immediately make a basic Attack. Use it?`)){let e=chooseEnemyAtTile(cur(),`Heroic Charge — ${h}`);if(e)heroBasicAttackFor(h,e,`Heroic Charge — ${h} basic Attack`)}}
  }
  discardHeroCard(c);log(`${c.name} resolves and enters Aldric's discard pile.`);render();
 }
@@ -6726,7 +6727,8 @@ mpEnsureLocalHero3256=function(){
   playAldricMultiCard=function(c){
     if(c?.name!=='Coordinated Strike')return _multi32521(c);
     if(g.phase!=='Hero Phase'||g.actions<c.cost||busy())return;
-    let eligible=alliesAt('Aldric',2);if(!eligible.length){log('Coordinated Strike: no allied Hero is within 2 connected Locations.');return}
+    let nearby=alliesAt('Aldric',2),eligible=nearby.filter(h=>!window.ascEnemyWorld1074.wargHunterAttackBlocked(g,h));
+   if(!eligible.length){log(nearby.length?window.ascEnemyWorld1074.wargHunterSlowReload:'Coordinated Strike: no allied Hero is within 2 connected Locations.');return}
     let h=chooseHeroFromList(eligible,'Coordinated Strike: choose allied Hero');if(!h)return;
     let p=heroPos(h),t=g.tiles[key(p.x,p.y)],e=chooseEnemyAtTile(t,`Coordinated Strike — ${heroDisplayName(h)}`);if(!e){log(`Coordinated Strike: ${heroDisplayName(h)} has no Enemy in their Location.`);return}
     g.actions-=c.cost;let res=heroBasicAttackFor(h,e,'Coordinated Strike');

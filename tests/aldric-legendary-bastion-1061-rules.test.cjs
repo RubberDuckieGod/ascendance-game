@@ -91,6 +91,36 @@ test('Last Citadel records the first Poisoned Health loss, and the ally can decl
  assert.equal(C.receipt(g).hits.Lyra.sourceId,'Poisoned');
 });
 
+test('EQ114 records the triggering Last Citadel and Legendary Bastion damage without a third Attack or Action cost on Aldric’s turn',()=>{
+ const citadel=R.lastCitadel;
+ for(const count of [1,2]){
+  const g=fixture(),enemy=g.tiles['0,0'].enemies[0];
+  g.lyra.x=0;g.lyra.actions=2;g.equipped.Lyra.Weapon='EQ114';
+  assert.equal(citadel.start(g,'Aldric').cost,1);
+  assert.equal(R.start(g,'Aldric').cost,1);
+  for(let i=0;i<count;i++)W.damageEnemy(g,enemy,0,{attackerId:'Lyra',isAttack:true,eventId:'ally-grant-'+i});
+  assert.equal(S.heroDamage(g,'Lyra',1,{damageSource1061:'HERO-PHASE-HAZARD'}),1);
+  const hit={hitId:'enemy-first-damage',heroHpBefore:7,heroHpAfter:6};
+  const protectedGame=structuredClone(g),free=R.resolve(protectedGame,'Lyra',enemy.enemyUid1074,hit,true);
+  assert.equal(!!free.attack,count===1);
+  assert.equal(protectedGame.lyra.actions,2);
+  if(count===1){
+   const pending=citadel.pending(g,'Lyra');
+   assert.equal(pending.options.length,1);
+   const paid=citadel.answer(g,'Lyra',pending.hit.hitId,enemy.enemyUid1074);
+   assert.equal(paid.cost,1);
+   assert.ok(paid.attack.damage>0);
+   assert.equal(g.lyra.actions,1);
+  }else{
+   assert.equal(citadel.pending(g,'Lyra'),null);
+   assert.equal(citadel.receipt(g).hits.Lyra.cost,0);
+   assert.equal(citadel.receipt(g).hits.Lyra.attack,undefined);
+   assert.equal(enemy.hp,40);
+   assert.equal(g.lyra.actions,2);
+  }
+ }
+});
+
 test('Legendary Bastion pays a general Action and protects living party members until Aldric actually starts',()=>{
  const g=fixture();
  assert.match(R.start(g,'Lyra').error,/Level 16 Aldric/);

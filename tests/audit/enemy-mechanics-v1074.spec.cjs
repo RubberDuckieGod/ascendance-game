@@ -94,7 +94,7 @@ function fixture(options={}){
    stock.splice(index,1);
   }
   const weapon=g.equipped[hero].Weapon;
-  if(['EQ005','EQ045','EQ053','EQ054','EQ111','EQ113','EQ114'].includes(weapon)||['EQ061','EQ069'].includes(weapon)&&weapon!==startingWeapon){
+  if(['EQ005','EQ045','EQ053','EQ054','EQ070','EQ111','EQ113','EQ114'].includes(weapon)||['EQ061','EQ069'].includes(weapon)&&weapon!==startingWeapon){
    const stock=g.equipmentDecks[equipmentById(weapon).rarity],index=stock.indexOf(weapon);
    if(index<0)throw Error('Missing the physical Weapon '+weapon);
    stock.splice(index,1);
@@ -107,7 +107,12 @@ function fixture(options={}){
    addInventoryItem(hero,'LT147','loot',1);
   }
   const zones=hero==='Aldric'?[g.heroHand,g.heroDeck,g.heroDiscard]:hero==='Lyra'?[g.lyraHand,g.lyraDeck,g.lyraDiscard]:hero==='Seraphine'?[g.seraphineHand,g.seraphineDeck,g.seraphineDiscard]:[body.hand,body.deck,body.discard];
-  const source=zones.flat(),cards=(options.cards?.[hero]||[]).map(id=>{const card=source.find(c=>c.id===id||c.name===id);if(!card)throw Error('Missing printed reaction card '+id);return card});
+  const source=zones.flat(),cards=[];
+  for(const id of options.cards?.[hero]||[]){
+   const card=source.find(row=>(row.id===id||row.name===id)&&!cards.includes(row));
+   if(!card)throw Error('Missing printed Hero card copy '+id);
+   cards.push(card);
+  }
   for(const zone of zones)zone.splice(0);
   zones[0].push(...cards);
   // A real non-Reaction card prevents the production empty-deck repair from
@@ -141,6 +146,7 @@ function fixture(options={}){
  for(const piece of options.enemyPieces||[])ascEnemyWorld1074.apply(g,{type:'piece',...piece});
  g.gold=0;g.heroKills3259={};
  if(options.kaelSequenceActions)(g.equippedInstances1061??={}).Kael={Weapon:{id:'EQ054',instanceId:'native-kael-crossbow'}};
+ if(options.aldricLeylineDiscount)Object.assign(g,{leylineDiscount32517:true,nextCardDiscount:1});
  lobbyClose();render();
  const save=serializableGameState();save.adventureStarted32723=true;save.game.adventureStarted32723=true;
  if(options.savedGarrukStatus)save.game.heroRuntimeStates.Garruk.conditions=[options.savedGarrukStatus];
@@ -486,6 +492,154 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ111 uses Reach a
    expect(saved.tiles['0,0'].enemies.find(enemy=>enemy.enemyUid1074===before.enemy||enemy.roomEnemyId3301===before.enemy).hp).toBe(settled);
   }
   await info.attach('militia-spear-native',{body:JSON.stringify({before,firstHp,armed,bracedHp,settled},null,2),contentType:'application/json'});
+ }finally{await room.close()}
+});
+
+for(const scenario of [
+ {name:'Shock Cartridge',hero:'Mira',card:'H010-003',multi:false},
+ {name:'Arcane Surge',hero:'Vaelis',card:'H004-004',multi:true},
+])test(`${scenario.multi?'Room':'Solo'}: EQ070 Arc Lightning from ${scenario.name} and the Wand’s Basic Attack`,async({browser},info)=>{
+ test.setTimeout(65000);
+ const {hero,card,multi}=scenario;
+ const room=await setup(browser,{party:[hero,'Aldric'],turnActions:{[hero]:4},cards:{[hero]:[card]},
+  tiles:{'0,0':{id:'L001',name:'Forest Path',terrain:'Forest'},
+   '1,0':{id:'L007',name:'Abandoned Campsite',terrain:'Forest'},
+   '2,0':{id:'L004',name:'River Crossing',terrain:'Forest'}},
+  equipped:{[hero]:{Weapon:'EQ070'}},enemies:[
+   {id:'E001',key:'1,0',patch:{name:'Primary Raider',hp:35,max:35}},
+   {id:'E001',key:'1,0',patch:{name:'First Other Raider',hp:35,max:35}},
+   {id:'E001',key:'1,0',patch:{name:'Second Other Raider',hp:35,max:35}},
+   {id:'E001',key:'2,0',patch:{name:'Distant Raider',hp:35,max:35}},
+  ]},multi);
+ const [owner,peer]=room.pages,choices=[];
+ const read=page=>page.evaluate(()=>Object.fromEntries(ascEnemyWorld1074.all(g).map(({key,en})=>[en.enemyUid1074,{key,hp:en.hp}])));
+ const roomHits=()=>owner.evaluate(()=>enemyAudit1074.commands.filter(row=>row.message.type==='COMBAT_COMMAND')
+  .flatMap(row=>row.message.data.enemyEvents1074||[]).filter(row=>row.attack?.arcLightningTarget1061)
+  .map(row=>({source:row.attack.equipmentCard1061,type:row.attack.damageType,chosen:row.attack.arcLightningTarget1061})));
+ owner.removeAllListeners('dialog');
+ owner.on('dialog',dialog=>{
+  const message=dialog.message();
+  if(dialog.type()!=='prompt')return dialog.dismiss();
+  if(message.startsWith('Wand of Sparks')){
+   const target=choices.length===0?'Second Other Raider':'First Other Raider';
+   const choice=message.split('\n').find(line=>line.includes(target));
+   choices.push(choice||'');
+   return dialog.accept(choice?.split('.')[0]||'1');
+  }
+  if(/^Arcane Surge: move/.test(message)){
+   const destination=message.split('\n').find(line=>line.includes('River Crossing'));
+   return dialog.accept(destination?.split('.')[0]||'1');
+  }
+  return dialog.accept('1');
+ });
+ try{
+  const before=await read(owner),ids=Object.keys(before).sort();
+  expect(ids).toHaveLength(4);
+  const [primary,first,second,distant]=ids;
+  const button=owner.locator('#runtimeHeroHand').getByRole('button',{name:new RegExp(scenario.name)}).first();
+  await expect(button).toBeEnabled();
+  await button.evaluate(element=>element.click());
+  await expect.poll(async()=>(await read(owner))[second]?.hp).toBe(34);
+  await expect.poll(async()=>(await read(owner))[primary]?.key).toBe(multi?'2,0':'1,0');
+  const after=await read(owner);
+  expect(after[primary].hp).toBeLessThan(35);
+  expect(after[first].hp).toBe(35);
+  expect(after[distant].hp).toBe(35);
+  expect(choices[0]).toContain('Second Other Raider');
+  if(peer)await expect.poll(()=>read(peer)).toEqual(after);
+  const firstTyped=multi?await roomHits():[];
+  if(peer)expect(firstTyped).toEqual([expect.objectContaining({source:card,type:'Lightning'})]);
+  await reload(room);
+  if(peer)await claim(room,hero);
+  expect(await read(owner)).toEqual(after);
+  const basic=owner.locator('#attack');
+  await expect(basic).toBeEnabled();
+  await basic.evaluate(element=>element.click());
+  if(multi){
+   await expect.poll(async()=>(await read(owner))[second]?.hp).toBe(33);
+   const final=await read(owner);
+   expect(final[first].hp).toBeLessThan(35);
+   expect(final[primary].hp).toBe(after[primary].hp);
+   expect(final[distant].hp).toBe(35);
+   await expect.poll(()=>read(peer)).toEqual(final);
+   expect(await roomHits()).toEqual([expect.objectContaining({source:'BASIC',type:'Lightning'})]);
+  }else{
+   await expect.poll(async()=>(await read(owner))[first]?.hp).toBe(34);
+   const final=await read(owner);
+   expect(final[primary].hp).toBeLessThan(after[primary].hp);
+   expect(final[second].hp).toBe(34);
+   expect(final[distant].hp).toBe(35);
+   expect(choices[1]).toContain('First Other Raider');
+  }
+  await info.attach('wand-of-sparks-native',{body:JSON.stringify({before,after,final:await read(owner),choices,firstTyped},null,2),contentType:'application/json'});
+ }finally{await room.close()}
+});
+
+test('Room: EQ070 chooses a second Enemy after actual Stormwoven Mail retaliation and rejoin',async({browser},info)=>{
+ test.setTimeout(65000);
+ const room=await setup(browser,{party:['Lyra','Aldric'],turnActions:{Lyra:3},cards:{Lyra:['H002-002']},
+  heroes:{Lyra:{conditions:['Inspired']}},
+  tiles:{'0,0':{id:'L001'},'1,0':{id:'L007'}},equipped:{Lyra:{Weapon:'EQ070',Armor:'EQ090'}},
+  enemies:[{id:'E116',key:'0,0',patch:{hp:16,max:16}},
+   {id:'E001',key:'0,0',patch:{name:'First Nearby Raider',hp:10,max:10}},
+   {id:'E001',key:'0,0',patch:{name:'Second Nearby Raider',hp:10,max:10}},
+   {id:'E001',key:'1,0',patch:{name:'Distant Raider',hp:10,max:10}}]},true);
+ const [owner,peer]=room.pages;
+ const panel=page=>page.getByRole('group',{name:'Arc Lightning target'});
+ try{
+  const attack=owner.locator('#lyraHand').getByRole('button',{name:/Backstab/}).first();
+  await expect(attack).toBeEnabled();
+  await attack.evaluate(element=>element.click());
+  await expect(panel(owner)).toBeVisible();
+  await expect(panel(owner).getByRole('button')).toHaveCount(2);
+  await expect(panel(peer)).toHaveCount(0);
+  const afterAttack=await canonical(peer),[pending]=afterAttack.stormwovenArcLightning1061;
+  expect(pending.hero).toBe('Lyra');
+  expect(afterAttack.lyra.hp).toBe(79);
+  await reload(room);
+  await expect(panel(owner)).toBeVisible();
+  await panel(owner).getByRole('button',{name:'Second Nearby Raider',exact:true}).click();
+  await expect(panel(owner)).toHaveCount(0);
+  const final=await canonical(peer);
+  expect(final.stormwovenArcLightning1061).toBeUndefined();
+  expect(final.tiles['0,0'].enemies.find(enemy=>enemy.enemyUid1074==='fixture-E001-1').hp).toBe(10);
+  expect(final.tiles['0,0'].enemies.find(enemy=>enemy.enemyUid1074==='fixture-E001-2').hp).toBe(9);
+  expect(final.tiles['1,0'].enemies.find(enemy=>enemy.enemyUid1074==='fixture-E001-3').hp).toBe(10);
+  await info.attach('stormwoven-wand-native',{body:JSON.stringify({pending,selected:'fixture-E001-2',damage:1}),contentType:'application/json'});
+ }finally{await room.close()}
+});
+
+test('Room: Enemy phase EQ070 asks the Stormwoven wearer to choose the second Enemy',async({browser},info)=>{
+ test.setTimeout(65000);
+ const room=await setup(browser,{party:['Aldric','Mira'],actor:'Mira',turnActions:{Aldric:3,Mira:1},
+  heroes:{Aldric:{key:'3,0'},Mira:{key:'0,0'}},equipped:{Mira:{Weapon:'EQ070',Armor:'EQ090'}},
+  enemies:[{id:'E093',key:'-1,0',patch:{hp:20,move:0,attack:8}},
+   {id:'E001',key:'-1,0',patch:{name:'First Arc Raider',hp:10,max:10,move:0,attack:0,conditions:['Rooted']}},
+   {id:'E001',key:'-1,0',patch:{name:'Second Arc Raider',hp:8,max:8,move:0,attack:0,conditions:['Rooted']}},
+   {id:'E001',key:'-2,0',patch:{name:'Distant Arc Raider',hp:10,max:10,move:0,attack:0,conditions:['Rooted']}}]},true);
+ const [worker,owner]=room.pages;
+ const targets=owner.getByRole('group',{name:'Arc Lightning targets'});
+ const enemyHealth=game=>Object.fromEntries(Object.values(game.tiles).flatMap(tile=>tile.enemies||[])
+  .map(enemy=>[enemy.enemyUid1074,enemy.hp]));
+ try{
+  const initial=await canonical(owner),phase=finishRound(room);
+  await expect(targets).toBeVisible();
+  await expect(targets.getByRole('button')).toHaveCount(2);
+  await expect(worker.getByRole('group',{name:'Arc Lightning targets'})).toHaveCount(0);
+  await reload(room,1);
+  await expect(targets).toBeVisible();
+  await targets.getByRole('button',{name:/Second Arc Raider/}).click();
+  await phase;
+  const final=await canonical(worker),remaining=enemyHealth(final);
+  expect(remaining).toEqual({...enemyHealth(initial),'fixture-E093-0':19,'fixture-E001-2':7});
+  expect(final.heroRuntimeStates.Mira.hp).toBeLessThan(initial.heroRuntimeStates.Mira.hp);
+  expect(final.arcLightningPhaseReceipts1061).toBeUndefined();
+  const effects=await worker.evaluate(()=>enemyAudit1074.packets.filter(packet=>
+   packet.type==='ENEMY_CHOICE_RESULT1074'&&packet.data.phaseArcLightning1061).map(packet=>packet.data));
+  expect(effects).toEqual([expect.objectContaining({answeredBy:'Mira',
+   phaseArcLightning1061:expect.objectContaining({hpBefore:8,hpAfter:7,damage:1,tileKey:'-1,0'})})]);
+  expect(enemyHealth(await canonical(owner))).toEqual(remaining);
+  await info.attach('stormwoven-enemy-phase',{body:JSON.stringify({before:enemyHealth(initial),remaining,effects},null,2),contentType:'application/json'});
  }finally{await room.close()}
 });
 
@@ -1722,6 +1876,71 @@ test('Two clients: actual Heroic Charge commits both Heroes movement before its 
   const committed=await read(actor);await reload(room,1);await canonical(actor);for(const page of room.pages)expect(await read(page)).toEqual(committed);
   expect(await actor.evaluate(()=>enemyAudit1074.packets.filter(m=>m.type==='COMBAT_COMMAND_REJECTED'||m.type==='HERO_COMMAND_REJECTED'))).toEqual([]);
   await evidence(info,room,[{enemy:'E015',clauses:['Heroic Charge commits both chosen Heroes to the selected connected Location','one explicit card play grants Aldric and exactly one ally an Attack','both canonical Attack proofs use the real same card resolution','Enemy damage and Hero movement survive rejoin without rejected gameplay commands']}]);
+ }finally{await room.close()}
+});
+
+test('Two clients: EQ114 caps allied Coordinated Strike and preserves Heroic Charge movement after rejoin',async({browser},info)=>{
+ test.setTimeout(75000);
+ const room=await setup(browser,{party:['Aldric','Lyra'],turnActions:{Aldric:6},aldricLeylineDiscount:true,
+  cards:{Aldric:['H001-013','H001-018','H001-020']},equipped:{Lyra:{Weapon:'EQ114'}},
+  enemies:[{id:'E001',patch:{hp:40,max:40}},{id:'E020',key:'1,0',patch:{hp:40,max:40}}]},true);
+ const [actor,ally]=room.pages,coordinated='H001-013',recovery='H001-018',charge='H001-020';
+ const read=page=>page.evaluate(()=>{
+  const ledger=g.enemyRules1074?.receipts?.wargHunter1061?.Lyra;
+  return {owner:ascRoomTurn33618.state()?.turnHero,shots:ledger?.attacks.length??0,turn:ledger?.turn??null,
+   blocked:ascEnemyWorld1074.wargHunterAttackBlocked(g,'Lyra'),aldric:heroActionCount('Aldric'),lyra:heroActionCount('Lyra'),
+   aldricLocation:{...heroPos('Aldric')},lyraLocation:{...heroPos('Lyra')},lyraInspired:!!g.lyra.inspired||heroHasCondition('Lyra','Inspired'),
+   goblin:g.tiles['0,0'].enemies.find(enemy=>enemyId322(enemy)==='E001')?.hp,
+   wolf:g.tiles['1,0'].enemies.find(enemy=>enemyId322(enemy)==='E020')?.hp,
+   held:g.heroHand.filter(card=>card.id==='H001-013').map(card=>card.uid),
+   discarded:g.heroDiscard.filter(card=>['H001-013','H001-018','H001-020'].includes(card.id)).map(card=>card.uid)};
+ });
+ const play=id=>actor.evaluate(cardId=>playHandCard(g.heroHand.find(card=>card.id===cardId)),id);
+ try{
+  const cards=await actor.evaluate(()=>g.heroHand.map(({id,uid,cost})=>({id,uid,cost})));
+  expect(cards.map(card=>[card.id,card.cost])).toEqual([[coordinated,2],[recovery,1],[charge,2]]);
+  expect(new Set(cards.map(card=>card.uid)).size).toBe(3);
+  const [physicalStrike,veteransResolve,heroicCharge]=cards.map(card=>card.uid);
+  const before=await read(actor);
+  expect(before).toMatchObject({owner:'Aldric',shots:0,aldric:6,lyra:0,goblin:40,wolf:40,held:[physicalStrike],discarded:[]});
+  await play(coordinated);
+  for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject({owner:'Aldric',shots:1,
+   blocked:false,aldric:5,lyra:0,held:[],discarded:[physicalStrike]});
+  await play(recovery);
+  for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject({owner:'Aldric',shots:1,
+   blocked:false,aldric:4,lyra:0,held:[physicalStrike],discarded:[veteransResolve]});
+  await play(coordinated);
+  for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject({owner:'Aldric',shots:2,
+   blocked:true,aldric:2,lyra:0,held:[],discarded:[veteransResolve,physicalStrike]});
+  const cap=await read(actor);
+  expect(cap.goblin).toBeLessThan(before.goblin);
+  expect(cap.turn).toBeTruthy();
+  await reload(room,1);
+  expect(await read(ally)).toEqual(cap);
+
+  const prompts=[];
+  actor.removeAllListeners('dialog');actor.on('dialog',dialog=>{
+   const message=dialog.message();prompts.push(message);
+   if(dialog.type()==='confirm'&&message.includes('choose Lyra for the charge?'))return dialog.accept();
+   if(dialog.type()!=='prompt')return dialog.dismiss();
+   const line=message.split('\n').find(line=>line.includes('Enemy rules road 1'));
+   const index=line?.match(/^\s*(\d+)[.)]/)?.[1];
+   return index?dialog.accept(index):dialog.dismiss();
+  });
+  await play(charge);
+  for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject({shots:2,turn:cap.turn,
+   aldric:0,lyra:0,aldricLocation:{x:1,y:0},lyraLocation:{x:1,y:0},lyraInspired:true,
+   goblin:cap.goblin,wolf:40,discarded:[veteransResolve,physicalStrike,heroicCharge]});
+  expect(prompts.some(message=>/choose Lyra for the charge/i.test(message))).toBe(true);
+  expect(prompts.some(message=>/choose one other Hero for the immediate basic Attack|Lyra may immediately make a basic Attack/i.test(message))).toBe(false);
+  const proofs=await actor.evaluate(()=>enemyAudit1074.commands.flatMap(({message})=>message.data.enemyEvents1074||[])
+   .filter(event=>['H001-013','H001-020'].includes(event.attack?.grant?.cardId))
+   .map(({attack})=>({hero:attack.attackerId,id:attack.grant.cardId,uid:attack.grant.cardUid,resolution:attack.grant.resolutionId})));
+  expect(proofs.map(({resolution,...proof})=>proof)).toEqual(Array.from({length:2},()=>({hero:'Lyra',id:coordinated,uid:physicalStrike})));
+  expect(new Set(proofs.map(proof=>proof.resolution)).size).toBe(2);
+  await info.attach('warg-allied-turn-native',{
+   body:JSON.stringify({cards,before,cap,after:await read(actor),prompts,proofs},null,2),contentType:'application/json',
+  });
  }finally{await room.close()}
 });
 

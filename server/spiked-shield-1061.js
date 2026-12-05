@@ -121,6 +121,8 @@ function verifyReprisal(g,hero,data={},options={}){
  const result=replay(g,hero,data,attacker,'Static Reprisal','Lightning',options);
  if(result.error)return result;
  const {enemyKey,heroKey,hitId,route,enemyHpBefore,enemyHpAfter}=data;
+ if(options.onLightning&&enemyHpBefore>enemyHpAfter)
+  options.onLightning(result.trial,result.enemy,{damage:enemyHpBefore-enemyHpAfter});
  if(options.onRetaliation&&enemyHpAfter>0&&enemyHpBefore>enemyHpAfter&&heroKey===enemyKey&&
     heroKey===World.key(Status.position(g,hero))&&typeof hitId==='string'&&hitId.length<=300&&
     hitFromActivation(g,attacker,hitId,false)){

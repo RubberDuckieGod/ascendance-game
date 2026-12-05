@@ -106,6 +106,29 @@ test('EQ111 Melee Reach extends to one open revealed connection and respects Dis
  assert.equal(W.equipmentMeleeReachTarget(g,'Aldric','1,0'),false);
 });
 
+test('EQ070 applies the one Lightning rider to a chosen eligible Enemy and cannot arc again from that damage',()=>{
+ const g=fixture('Aldric');
+ g.equipped.Aldric.Weapon='EQ070';
+ const row=W.C.get('E001');
+ const unit=id=>({...row,enemyId:'E001',enemyUid1074:id,hp:10,maxHp:10,conditions:[],enemyState1074:{}});
+ const primary=unit('primary'),second=unit('same-place'),other=unit('same-place-unselected'),distant=unit('distant');
+ g.tiles['0,0'].enemies=[primary,second,other];
+ g.tiles['1,0']={id:'L007',name:'Abandoned Campsite',terrain:'Forest',edges:{W:1},enemies:[distant]};
+ const attack={attackerId:'Aldric',attackerKind:'hero',isAttack:true,weaponAttack:true,damageType:'Lightning'};
+ const got=W.damageEnemy(g,primary,3,attack);
+ assert.equal(got.damage,3);
+ assert.deepEqual(W.arcLightningTargets(g,'0,0',primary,attack,got.damage),[second,other]);
+ assert.ok(W.resolveArcLightning(g,'0,0',primary,attack,got.damage,distant.enemyUid1074).error);
+ assert.ok(W.resolveArcLightning(g,'0,0',primary,attack,got.damage,primary.enemyUid1074).error);
+ const arc=W.resolveArcLightning(g,'0,0',primary,attack,got.damage,second.enemyUid1074);
+ assert.deepEqual([arc.hpBefore,arc.hpAfter,arc.damage,other.hp,distant.hp],[10,9,1,10,10]);
+ assert.deepEqual(W.arcLightningTargets(g,'0,0',primary,attack,0),[]);
+ assert.deepEqual(W.arcLightningTargets(g,'0,0',second,{...attack,arcLightningRider1061:true},1),[]);
+ assert.deepEqual(W.arcLightningTargets(g,'0,0',primary,{...attack,damageType:'Arcane'},1),[]);
+ g.conditions=['Disarmed'];
+ assert.deepEqual(W.arcLightningTargets(g,'0,0',primary,attack,1),[]);
+});
+
 test('EQ113 High Ground counts one Weapon Bonus from the equipped Longbow and the attacking Location',()=>{
  const g=fixture('Rowan');
  g.equipped.Rowan.Weapon='EQ113';

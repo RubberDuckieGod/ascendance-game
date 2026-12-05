@@ -117,6 +117,25 @@ test('Warg-Hunter Crossbow counts resolved Attack frames and resets on the weare
  assert.equal(fire(saved,target,'next-turn').damage,1);
 });
 
+test('EQ114 follows the current Hero turn for an allied Attack and keeps Enemy activations separate',()=>{
+ const {g,enemy}=fixture('E001','Q003');
+ g.equipped={Aldric:{Weapon:'EQ114'}};
+ g.activeHero='Lyra';
+ const strike=id=>W.damageEnemy(g,enemy,0,{attackerId:'Aldric',attackerKind:'hero',isAttack:true,eventId:id});
+ assert.equal(strike('ally-grant-1').error,undefined);
+ assert.equal(strike('ally-grant-2').error,undefined);
+ assert.equal(strike('ally-grant-3').error,W.wargHunterSlowReload);
+ const allyTurn=g.enemyRules1074.receipts.wargHunter1061.Aldric.turn;
+ assert.equal(allyTurn,W.S.activationToken(g,'Lyra'));
+ g.phase='Enemy Phase';
+ assert.equal(strike('enemy-activation-reaction').error,undefined);
+ assert.equal(g.enemyRules1074.receipts.wargHunter1061.Aldric.turn,allyTurn);
+ g.phase='Hero Phase';g.activeHero='Aldric';
+ assert.equal(strike('new-owner-turn').error,undefined);
+ assert.equal(g.enemyRules1074.receipts.wargHunter1061.Aldric.turn,W.S.activationToken(g,'Aldric'));
+ assert.deepEqual(g.enemyRules1074.receipts.wargHunter1061.Aldric.attacks,['new-owner-turn']);
+});
+
 test('campaign defeat receipts count printed Goblins and feed recipe requirements without replay',()=>{
  const {g,enemy}=fixture('E001','Q003');
  const newEnemy=(id,uid,extra={})=>({...C.get(id),enemyId:id,roomEnemyId3301:uid,conditions:[],...extra});

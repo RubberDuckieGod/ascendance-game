@@ -306,7 +306,6 @@ function afterExtraAttack(h,c,q,damage,dead,ctx,forBasic=false){let en=q?.en,s=e
  if(damage>0&&eq(h,'EQ063')){if(forBasic&&en.hp>0){globalThis.addCond?.(en,'Slowed');en.slowedUntilActivation=true}if(!forBasic&&coldCard(c)&&s.eq063Enc!==enc&&en.hp>0){s.eq063Enc=enc;globalThis.addCond?.(en,'Rooted')}}
  if(damage>0&&eq(h,'EQ064')&&lightningCard(c)){if(markOnce(h,'eq064chain','round')){let other=secondEnemy(q,en);if(other)directEnemy(h,{en:other,t:q.t},1,"Stormcaller's Staff — Chain Lightning",'Lightning')}s.chargedFocusRound=G().round}
  if(damage>0&&eq(h,'EQ066')&&natureCard(c)&&markOnce(h,'eq066','round')&&en.hp>0&&confirm('Staff of the Ancient Grove — Grasping Vines: Root target?'))globalThis.addCond?.(en,'Rooted')
- if(damage>0&&eq(h,'EQ070')&&lightningCard(c)){let other=secondEnemy(q,en);if(other)directEnemy(h,{en:other,t:q.t},1,'Wand of Sparks — Arc Lightning','Lightning')}
  if(damage>0&&eq(h,'EQ071')&&arcaneCard(c)&&en.hp>0)globalThis.addCond?.(en,'Weakened')
  if(damage>0&&eq(h,'EQ075')&&fireCard(c))heal(h,1,'Wand of the Phoenix — Phoenix Flame')
  if(dead&&eq(h,'EQ117')){let allies=hereHeroes(h,false);let ally=choose(allies,"Captain's Warblade — choose ally to Move",x=>globalThis.heroDisplayName?.(x)||x);if(ally)freeMove(ally,'Commanding Strike',1)}
