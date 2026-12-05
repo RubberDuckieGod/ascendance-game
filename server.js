@@ -212,12 +212,8 @@ function persistLog(message){console.log(`[PERSIST] ${message}`);debugEvent('SER
 function migrateRoomLootStock1061(state){
  // The browser's serialized-state version and initialized equipment flag
  // identify a player campaign with an established Loot supply.
- if(state?.version==='3.14.3'||state?.game?.startingEquipmentInitialized===true){
-  downtime33622.migrateRefinedIronStock(state.game);
-  downtime33622.migrateSteelIngotStock(state.game);
-  downtime33622.migrateObsidianStock(state.game);
-  downtime33622.migrateDwarvenSteelStock(state.game);
- }
+ if(state?.version==='3.14.3'||state?.game?.startingEquipmentInitialized===true)
+  downtime33622.migrateExpandedMaterialStock(state.game);
 }
 function parseSavedRoom3364(f){
  const raw=fs.readFileSync(f,'utf8'),saved=JSON.parse(raw);if(!saved||!saved.state||typeof saved.state!=='object')throw new Error('Saved room has no state object.');
@@ -852,6 +848,7 @@ function prepareEnemyCombat1074(g,cmd,hero){
   const divineEncounter=divineHero&&divineResolveCombatEncounter1061(trial,q.enemy);
   const hp=Number(q.enemy.hp),result=withEnemyRules1074(trial,()=>enemyWorld1074.damageEnemy(trial,q.enemy,incoming,{attackerId:attack.attackerId||null,isAttack:!!attack.isAttack,weaponAttack:attack.weaponAttack===true,ranged:!!attack.ranged,melee:!!attack.melee,damageType:String(attack.damageType||''),eventId},{afterHeroDamage}));
   if(result.damage!==afterDamage)return {error:'Enemy damage no longer matches its printed defenses. Refresh the combat result.'};
+  if(attack.isAttack===true)statusRules33627.takeOpeningCut(trial,attack.attackerId);
   if(attack.isAttack===true&&incoming>0){
    const h=attack.attackerId,payment=store.heroActionSpends?.[h];
    if(attack.grant||payment?.activation===enemyGrantActivation1074(trial,h)&&Number(payment.heavySwingAttackPaid1061||0)>0){
@@ -1734,7 +1731,7 @@ function preserveGoblinArtifactRecords1061(current,next){
 function preserveLootStockVersions1061(current,next){
  const campaign=next?.campaign,previous=current?.campaign;
  if(!campaign)return;
- for(const field of ['refinedIronStock1061','steelIngotStock1061','obsidianStock1061','dwarvenSteelStock1061']){
+ for(const field of downtime33622.expandedStockMarkers){
   if(Object.hasOwn(previous||{},field))campaign[field]=clone3301(previous[field]);
   else delete campaign[field];
  }

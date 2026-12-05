@@ -21,6 +21,7 @@ function fixture(row=recipes[0]){
   currentQuest:'Q003',day:4,downtime:true,lastQuestOutcome:{quest:'Q003',day:3,outcome:'Completed'}};
  const g={campaign,round:4,phase:'End Phase',partyHeroes:['Aldric','Lyra'],hp:8,actions:3,hero:{x:0,y:0},
   lyra:{hp:8,actions:2,x:0,y:0},gold:100,lootDeck:['LT039'],lootDiscard:['LT015'],
+  equipmentDecks:{Common:['EQ111']},
   tiles:{'0,0':{id:'L000',name:'Stonebrook',revealed:true,enemies:[]}},equipped:{Aldric:{Weapon:'EQ001'}},
   inventory:{Aldric:[loot('LT159',1),...materials(row).flatMap(input=>input.id===ore?
    [loot(ore,input.qty),loot(ore,1)]:[loot(input.id,input.qty+1)])],Lyra:[loot(ore,2)]}};
@@ -47,6 +48,7 @@ test('LT031 all nine Forge recipes spend the printed inputs and Gold without spe
   assert.equal(g.inventory.Aldric.find(v=>v.id===resultId).kind,resultId.startsWith('EQ')?'equipment':'loot',id);
   assert.deepEqual(g.lootDiscard,['LT015',...inputs.flatMap(input=>Array(input.qty).fill(input.id))],id);
   assert.deepEqual(g.lootDeck,before.lootDeck,id);
+  assert.deepEqual(g.equipmentDecks.Common,id==='CR009'?[]:before.equipmentDecks.Common,id);
   assert.deepEqual(g.equipped,before.equipped,id);
   assert.deepEqual(g.inventory.Lyra,before.inventory.Lyra,id);
   assert.equal(quantity(g,'Aldric','LT159'),1,id);
