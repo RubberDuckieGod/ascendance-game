@@ -8,7 +8,7 @@ const encounter=require('../public/encounter-effects-v1070.js');
 const encounterDeck=require('../public/encounter-deck-rules-33624.js');
 const firstVisitCaches=require('../server/first-visit-cache-1061.js');
 const downtimeResources=require('../public/downtime-resource-rules-33622.js');
-const directlySourcedLoot=['LT031','LT037','LT038','LT039','LT040','LT041','LT042','LT043','LT044','LT045','LT047','LT048','LT049','LT051','LT052','LT053','LT054','LT055','LT056','LT057','LT058','LT059','LT060','LT061','LT062','LT063','LT064','LT065','LT066','LT067','LT068','LT069','LT070','LT072','LT073','LT078','LT082','LT084','LT086','LT087','LT089','LT093','LT094','LT097','LT098','LT100','LT101','LT102','LT103','LT104','LT105','LT106','LT107','LT135','LT155','LT160','LT191'];
+const directlySourcedLoot=['LT031','LT037','LT038','LT039','LT040','LT041','LT042','LT043','LT044','LT045','LT047','LT048','LT049','LT051','LT052','LT053','LT054','LT055','LT056','LT057','LT058','LT059','LT060','LT061','LT062','LT063','LT064','LT065','LT066','LT067','LT068','LT069','LT070','LT072','LT073','LT078','LT082','LT084','LT086','LT087','LT088','LT089','LT093','LT094','LT097','LT098','LT100','LT101','LT102','LT103','LT104','LT105','LT106','LT107','LT135','LT155','LT160','LT191'];
 
 function game(){
  return {gold:10,phase:'End Phase',partyHeroes:['Rowan','Lyra'],inventory:{Rowan:[]},campaign:{downtime:true,currentQuest:'Q003',day:4,lastQuestOutcome:{quest:'Q003',day:4,outcome:'Failed'}}};
@@ -360,6 +360,41 @@ function highForgeCrafter(recipeId){
  Object.assign(g.campaign,{currentQuest:'Q027',serviceAccess:{L089:true},professionMastery3280:{Blacksmithing:7}});
  return g;
 }
+
+test('Cave Bear Paw pays the two printed Master Forge recipes for their one available Equipment copy',()=>{
+ for(const [id,resultId,rarity,tier,actions,baseGold] of [
+  ['CR024','EQ023','Rare','III',5,90],['CR039','EQ025','Epic','IV',6,150],
+ ]){
+  const recipe=rules.recipe(id);
+  assert.deepEqual([recipe.tool,recipe.resultId,recipe.tier,recipe.actions,recipe.gold],['Master Forge',resultId,tier,actions,baseGold]);
+  assert.deepEqual(recipe.materials.map(({id,qty})=>[id,qty]).sort(),[['LT039',4],['LT040',2],['LT088',1]]);
+  const g=highForgeCrafter(id);
+  g.equipmentDecks={[rarity]:[]};
+  assert.match(rules.craftState(g,'Rowan',id).error,/requires its one available card/);
+  unchangedAfterError(g,()=>rules.craft(g,'Rowan',id));
+  g.equipmentDecks[rarity]=[resultId,resultId];
+  unchangedAfterError(g,()=>rules.craft(g,'Rowan',id));
+  g.equipmentDecks[rarity].pop();
+  g.campaign.facilityChanges={L089:{disabled:['Master Forge']}};
+  unchangedAfterError(g,()=>rules.craft(g,'Rowan',id));
+  delete g.campaign.facilityChanges;
+  const paw=g.inventory.Rowan.splice(g.inventory.Rowan.findIndex(row=>row.id==='LT088'),1)[0];
+  g.inventory.Lyra=[paw];
+  g.lootDeck=['LT088'];
+  assert.match(rules.craftState(g,'Rowan',id).error,/Missing Cave Bear Paw: 0\/1/);
+  unchangedAfterError(g,()=>rules.craft(g,'Rowan',id));
+  g.inventory.Rowan.push(g.inventory.Lyra.pop());
+  g.lootDeck=[];
+  const result=rules.craft(g,'Rowan',id);
+  assert.equal(result.goldSpent,baseGold-5);
+  assert.equal(g.gold,1000-baseGold+5);
+  assert.equal(g.heroRuntimeStates.Rowan.actions,2);
+  assert.deepEqual(g.inventory.Rowan,[{key:'equipment:'+resultId,kind:'equipment',id:resultId,qty:1}]);
+  assert.deepEqual(g.equipmentDecks[rarity],[]);
+  assert.deepEqual(g.lootDiscard.sort(),['LT039','LT039','LT039','LT039','LT040','LT040','LT088']);
+  unchangedAfterError(g,()=>rules.craft(g,'Rowan',id));
+ }
+});
 
 test('Dwarven Steel transfers exactly one card from bounded physical High Forge stock',()=>{
  const bar={key:'loot:LT100',kind:'loot',id:'LT100',qty:1};
@@ -1933,7 +1968,7 @@ function hideCrafter(id,holds){
  Object.assign(g.campaign,{instanceId32537:'thick-hide-proof',masterworksDowntime1061:true,
   masterworksDowntimeAuthority1061:'thick-hide-proof'});
  g.inventory.Rowan=g.inventory.Rowan.filter(row=>row.id!=='LT050').concat(holds);
- g.equipmentDecks={Epic:['EQ093','EQ094']};
+ g.equipmentDecks={Rare:['EQ009','EQ016'],Uncommon:['EQ091'],Epic:['EQ093','EQ094']};
  return g;
 }
 
@@ -1958,7 +1993,8 @@ test('LT082 substitutes one for one in the four printed Thick Hide recipes, pres
   assert.deepEqual(g.lootDiscard,quote.materials.flatMap(m=>Array(m.qty).fill(m.id)));
   assert.equal(g.heroRuntimeStates.Rowan.actions,2);
   assert.deepEqual(g.lootDeck,before.lootDeck);
-  if(id==='CR093')assert.deepEqual(g.equipmentDecks.Epic,['EQ094']);
+  const deck=Object.keys(before.equipmentDecks).find(rarity=>before.equipmentDecks[rarity].includes(output));
+  assert.deepEqual(g.equipmentDecks,{...before.equipmentDecks,[deck]:before.equipmentDecks[deck].filter(id=>id!==output)});
  }
 });
 
