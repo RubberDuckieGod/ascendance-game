@@ -1841,6 +1841,7 @@ function arcLightningAttackSource1061(g,attack,tileKey){
 function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice}={}){
  const events=cmd.enemyEvents1074||[],changes=Array.isArray(cmd.changes)?cmd.changes:[];
  if(!Array.isArray(events)||events.length>80)return {error:'Invalid Enemy damage receipts.'};
+ const printedStatusHits=new Map();
  const missile=planArcaneMissile1061(g,cmd,hero,events);
  if(missile?.error)return missile;
  let arcaneMissile1061;
@@ -1971,7 +1972,16 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice}={}){
    const ctx=enemyWorld1074.context(trial,q.enemy,{randomRoll:ev.roll,statusHarmful:statusRules33627.isHarmful(status)}),permit=enemyWorld1074.A.statusApplication(ctx,ctx.enemy,status);if(ev.allowed!==!!permit.allowed)return {error:'This Condition does not match the Enemy’s application protection.'};
    enemyWorld1074.applyPlan(trial,q.enemy,permit);
    if(!permit.allowed&&changes.some(c=>String(c.enemyId)===id&&(c.addConditions||[]).some(n=>statusRules33627.name(n)===status)))return {error:'A Condition prevented by the Enemy ability cannot be applied.'};
-   if(permit.allowed){const application=statusRules33627.application(q.enemy,status);if(application.allowed){if(!statusRules33627.has(q.enemy,status))(q.enemy.conditions??=[]).push(status);statusRules33627.recordApplication(q.enemy,status,{round:g.round})}}
+   if(permit.allowed){
+    const application=statusRules33627.application(q.enemy,status);
+    if(application.allowed){
+     const wasPresent=statusRules33627.has(q.enemy,status);
+     if(!wasPresent)(q.enemy.conditions??=[]).push(status);
+     const cardId=printedStatusHits.get(id)?.get(status);
+     if(cardId)statusRules33627.recordPrintedAttackStatus(q.enemy,cardId,{round:g.round,wasPresent});
+     else statusRules33627.recordApplication(q.enemy,status,{round:g.round});
+    }
+   }
    if(!handledStatuses.has(id))handledStatuses.set(id,new Set());handledStatuses.get(id).add(status);store.damageEventIds.push(eventId);store.damageEventIds=store.damageEventIds.slice(-2000);continue;
   }
   if(ev.kind==='forcedMove'){
@@ -2370,6 +2380,29 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice}={}){
   }
   if(attack.isAttack&&damage>0&&!attack.equipmentRider1061)resolvedHits.add(hitKey);
   if(result.damage!==afterDamage)return {error:'Enemy damage no longer matches its printed defenses. Refresh the combat result.'};
+  const printedStatus=statusRules33627.printedAttackStatus(attack.equipmentCard1061);
+  if(printedStatus&&attack.isAttack===true&&attack.attackerId===hero&&attack.equipmentCardUid1061&&
+     !attack.equipmentRider1061&&result.damage>0&&q.enemy.hp>0){
+   const zones=heroCardZones3310(trial,hero);
+   const card=[...zones.hand,...zones.discard].find(row=>row.id===attack.equipmentCard1061&&row.uid===attack.equipmentCardUid1061);
+   if(card){
+    if(statusEvents.some(event=>event.enemyId===id&&statusRules33627.name(event.status)===printedStatus)){
+     if(!printedStatusHits.has(id))printedStatusHits.set(id,new Map());
+     printedStatusHits.get(id).set(printedStatus,card.id);
+    }else{
+     const ctx=enemyWorld1074.context(trial,q.enemy,{statusHarmful:true});
+     const permit=enemyWorld1074.A.statusApplication(ctx,ctx.enemy,printedStatus);
+     const application=permit.allowed&&statusRules33627.application(q.enemy,printedStatus);
+     if(application?.allowed){
+      const wasPresent=statusRules33627.has(q.enemy,printedStatus);
+      if(!wasPresent)(q.enemy.conditions??=[]).push(printedStatus);
+      statusRules33627.recordPrintedAttackStatus(q.enemy,card.id,{round:g.round,wasPresent});
+     }
+     if(!handledStatuses.has(id))handledStatuses.set(id,new Set());
+     handledStatuses.get(id).add(printedStatus);
+    }
+   }
+  }
   const arcDamage=result.primaryDamage??result.damage;
   if((attack.arcLightningTarget1061!==undefined||
      enemyWorld1074.arcLightningTargets(trial,q.tileKey,q.enemy,attack,arcDamage).length)&&

@@ -175,8 +175,17 @@ function install(){
  const gainHero=window.addHeroCondition;if(typeof gainHero==='function')window.addHeroCondition=function(h,status){
   status=R.name(status);const game=G(),pressure=!online()&&R.pendingHollowPressure(game,h,status)&&!R.beneficialStatuses(R.body(game,h)).includes(status),out=R.application(R.body(game,h),status,{game,hero:h,rollSanctified:!online()});if(!out.allowed){log(`${heroDisplayName(h)} ignores ${R.name(status)} because of ${out.blockedBy}.`);render();return false}const args=[...arguments];args[1]=status;const value=gainHero.apply(this,args);if(R.has(R.body(game,h),status)){R.recordApplication(R.body(game,h),status,{round:game.round});if(!online()){R.eclipseCheck(game,h,status);if(pressure)R.hollowPressure(game,h,status,{log})}}return value;
  };
- const gainEnemy=window.addCond;if(typeof gainEnemy==='function')window.addCond=function(en,status){
-  status=R.name(status);const out=R.application(en,status,{rollSanctified:!online()});if(!out.allowed){log(`${en.name} ignores ${R.name(status)} because of ${out.blockedBy}.`);render();return false}const args=[...arguments];args[1]=status;const value=gainEnemy.apply(this,args);if(R.has(en,status))R.recordApplication(en,status,{round:G().round});return value;
+ const gainEnemy=window.addCond;if(typeof gainEnemy==='function')window.addCond=function(en,status,cardId){
+  status=R.name(status);
+  const out=R.application(en,status,{rollSanctified:!online()});
+  if(!out.allowed){log(`${en.name} ignores ${status} because of ${out.blockedBy}.`);render();return false}
+  const wasPresent=R.has(en,status),result=gainEnemy.call(this,en,status);
+  if(R.has(en,status)){
+   const round=G().round;
+   if(R.printedAttackStatus(cardId)===status)R.recordPrintedAttackStatus(en,cardId,{round,wasPresent});
+   else R.recordApplication(en,status,{round});
+  }
+  return result;
  };
  const healBefore=window.healHeroBy;if(typeof healBefore==='function')window.healHeroBy=function(h,n,label){const unit=R.body(G(),h);return unit?R.withRecovery(unit,()=>healBefore.call(this,h,n,label)):0};
  const searchStateBefore=window.searchHeroState;if(typeof searchStateBefore==='function')window.searchHeroState=function(h){const out=searchStateBefore.apply(this,arguments);if(h==='Aldric'&&out)Object.defineProperty(out,'conditions',{configurable:true,enumerable:true,get:()=>G().conditions||(G().conditions=[]),set:value=>{G().conditions=value}});return out};
