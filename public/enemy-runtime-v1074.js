@@ -158,6 +158,7 @@ async function resolveAttack(en,target,meta={}){
  const keywords=String(C.byId[W.enemyId(en)]?.keywords||'').split(/[;,]/).map(value=>value.trim());
  const attack={...meta,isAttack:true,ranged,melee:!ranged,damageType:meta.damageType??(keywords.includes('Lightning')?'Lightning':undefined)};
  const mods=W.attackMods(gg,en,h,attack,options());
+ let lyraReaction=null,lyraDamage=null;
  const previous=enemyAttack;enemyAttack={en,targetId:target.id,meta:attack,mods,attack:Math.max(0,effAttack(en)+num(mods.attackBonus)+num(meta.attackBonus)),ignore:num(mods.ignoreArmor)+num(meta.ignoreArmor),before:heroCurrentHp(target.id)};S.breakConcealment(en);
  try{
    if(d<=effectiveEnemyRange){let targetTile=g.tiles[key(target.x,target.y)],hasCover=effectiveEnemyRange>0&&locationGrantsCover(targetTile);if(hasCover)log(`COVER: ${target.name} has Cover at ${targetTile.name}. The current source defines Cover as standardized but does not assign a numeric modifier here, so no invented modifier is applied.`);let die=(enemyAttack.lastDie=1+Math.floor(Math.random()*6)),atk=enemyAttackValue322(en,p,target),shieldWall=suppressed(target.id)?0:shieldWallRangedBonus(target.id,en),armor=Math.max(0,heroArmorValue(target.id)+shieldWall-enemyArmorIgnore322(en,p)),dmg=Math.max(1,die+atk-armor);
@@ -184,6 +185,7 @@ async function resolveAttack(en,target,meta={}){
    }
    else if(target.id==='Lyra'){
     let lr=await lyraDeclaredReactionWindow(en);
+    lyraReaction=lr;
     if(lr.ended){log(`${en.name}'s Attack against Lyra ends before damage.`);}
     else{
       let currentAtk=Math.max(0,atk-(lr.attackPenalty||0)),lArmor=Math.max(0,lyraArmor()+(lr.armorBonus||0)+shieldWall-enemyAttack.ignore);
@@ -196,8 +198,10 @@ async function resolveAttack(en,target,meta={}){
         log(`${en.name}: redirected to Aldric by ${protect.kind}. ${die} + Attack ${currentAtk} − Aldric Armor ${aldricArmor()}${protect.bonus?` − ${protect.kind} (+${protect.bonus} Armor)`:''} = ${d2} damage.`);
         if(protect.kind==='Last Bastion'){drawHeroCards(1);log('Last Bastion: Aldric prevented damage to Lyra and draws 1 card.')}
       }else{
-        lyraDmg=await lyraAfterAttackWindow(en,lyraDmg,false,lr.smoke);lyraDmg=sanctuaryReduce('Lyra',lyraDmg);lyraDmg=seraphineIntercession('Lyra',lyraDmg);
-        lyraDmg=(await resolvedHeroDamage(en,p,target,lyraDmg)).dealt;log(`${en.name}: ${die} + Attack ${currentAtk} − Lyra Armor ${lArmor} = ${lyraDmg} damage to Lyra.`);
+        lyraDmg=await lyraAfterAttackWindow(en,lyraDmg);lyraDmg=sanctuaryReduce('Lyra',lyraDmg);lyraDmg=seraphineIntercession('Lyra',lyraDmg);
+        const resolved=await resolvedHeroDamage(en,p,target,lyraDmg);
+        lyraDamage={before:resolved.before,after:resolved.after,damage:resolved.dealt};
+        log(`${en.name}: ${die} + Attack ${currentAtk} − Lyra Armor ${lArmor} = ${resolved.dealt} damage to Lyra.`);
       }
     }
    }
@@ -221,6 +225,10 @@ async function resolveAttack(en,target,meta={}){
   const actual=Math.max(0,enemyAttack.before-heroCurrentHp(target.id));sourceEffects(en,'afterAttack',[context(en).heroes.find(h=>h.id===target.id)],{attack:{...enemyAttack.meta,damage:actual,beforeArmor:num(enemyAttack.lastDie)+num(enemyAttack.attack)}});enemyAttack=previous;
  }
  await drain();
+ if(G()===gg){
+  if(lyraDamage)await lyraFeintAfterAttack1061(en,lyraDamage);
+  lyraUncannyAfter1061(en,lyraReaction);
+ }
 }
 function afterDamage(en,p,target,damage){if(!handles(en))return;const ctx=context(en),h=ctx.heroes.find(x=>x.id===target.id);sourceEffects(en,'afterDamage',[h,damage],{attack:{...(enemyAttack?.meta||{}),preArmorDamage:num(enemyAttack?.lastDie)+num(enemyAttack?.attack),damage}});if(h?.hp<=0)for(const q of W.all(G()))sourceEffects(q.en,'heroDefeat',[h]);}
 async function resolvedHeroDamage(en,p,target,damage,{mark=true}={}){
@@ -363,6 +371,14 @@ function roomBraceChoice(en,braceStage,details){
  mpSend('ENEMY_CHOICE_REQUEST1074',{id,phaseTxnId:window.ascRoomPhaseWorker33625.id(),sourceUid:en.roomEnemyId3301,sourceHash1074:C.source.sha256,braceStage,...details});
  return wait;
 }
+function chooseLyraTiming({enemy,lyraStage,cardUid,before,after,damage,canDraw,canExpose,priorId,hand}){
+ const phaseTxnId=equipmentPhaseId();
+ if(!online()||!phaseTxnId||!enemy.roomEnemyId3301)return {optionId:'decline'};
+ const id=crypto.randomUUID(),wait=new Promise((resolve,reject)=>choiceWaiters.set(id,{resolve,reject}));
+ mpSend('ENEMY_CHOICE_REQUEST1074',{id,phaseTxnId,targetId:'Lyra',sourceUid:enemy.roomEnemyId3301,sourceHash1074:C.source.sha256,
+  lyraStage,cardUid,before,after,damage,canDraw,canExpose,priorId,hand:hand?.map(card=>({uid:card.uid}))});
+ return wait;
+}
 async function aldricDefense(en,die,damage){
  const brace=findHandCard('Brace');
  const game=G(),generalActions=num(game.actions)-num(game.attackOnlyActions);
@@ -412,7 +428,7 @@ async function roomChoice(effect,choices){
 function scheduleDrain(){if(!pending.length||draining||attackDepth)return;queueMicrotask(()=>{drain().catch(error=>{console.error(error);log('Enemy effect resolution stopped: '+error.message)})})}
 function redirect(en,frame){if(!en||!handles(en)||!frame.isAttack)return en;if(S.isConcealed(en)){log(en.name+' is Hidden and cannot be targeted.');return null}const r=A.redirectTarget(context(en),frame),guard=r.redirectUid&&W.find(G(),r.redirectUid)?.en;if(guard){log(guard.name+' intercepts the Attack using Shield the Chieftain.');return guard}return en}
 function weaponCard(hero,card,label){
- if(['BASIC','BASIC-EQ'].includes(card?.id)||['Basic Attack','Heroic Charge — Aldric basic Attack','Brace counterattack'].includes(label))return true;
+ if(['BASIC','BASIC-EQ'].includes(card?.id)||['Basic Attack','Heroic Charge — Aldric basic Attack','Brace counterattack','Uncanny Reflexes counterattack'].includes(label))return true;
  const heroId={Aldric:'H001',Lyra:'H002',Seraphine:'H006'}[hero];
  const rows=typeof WORKBOOK_DATABASE!=='undefined'?WORKBOOK_DATABASE['Hero Deck Cards']||[]:[];
  const name=typeof label==='string'?label.replace(/ second Attack$/,''):null;
@@ -482,13 +498,16 @@ function wrapMove(name,hero){
   const h=typeof hero==='function'?hero():hero,gg=G(),b=S.body(gg,h);
   if(!gg||!b)return before.apply(this,arguments);
   const from=W.key(S.position(gg,h)),to=x+','+y,cost=W.moveCost(gg,h,to),shortcut=window.ascSearchShortcut1061;
-  const plan=gg.phase==='Hero Phase'&&!gg.passedHeroes32521?.[h]&&(!online()||window.ascRoomTurn33618?.state()?.turnHero===h)
-   ?shortcut?.plan(gg,h,to):null;
+  const canAct=gg.phase==='Hero Phase'&&!gg.passedHeroes32521?.[h]&&(!online()||window.ascRoomTurn33618?.state()?.turnHero===h);
+  const pathfinder=canAct&&h===controlledHero()&&!window.busy?.()&&shortcut?.pathfinderPlan(gg,h,to);
+  const plan=pathfinder||(canAct&&shortcut?.plan(gg,h,to));
   if(plan&&Math.max(0,num(b.actions)-num(b.attackOnlyActions))>=plan.total){
    const guard=window.ascActionGuard33621,ownsGuard=guard&&guard.depth()===0;
    if(ownsGuard)guard.begin(h,name);
    try{
-    const result=enterHeroLocation(h,x,y,'Useful Shortcut',{freeMoveAction:true,moveGrant1061:'SD033',shortcutTerrain:plan.terrainCost,sureFooting:plan.sureFooting});
+    const result=enterHeroLocation(h,x,y,pathfinder?'Ring of the Pathfinder':'Useful Shortcut',{
+     freeMoveAction:true,moveGrant1061:pathfinder?'LT140':'SD033',shortcutTerrain:plan.terrainCost,sureFooting:plan.sureFooting,
+    });
     if(W.key(S.position(gg,h))!==from){render();mpScheduleState()}
     return result;
    }finally{if(ownsGuard)guard.finish()}
@@ -736,7 +755,7 @@ function installRoom(){
  const receive=window.mpHandleMessage;
  window.mpHandleMessage=function(message){
   if(message?.room!==mpRoom)return receive.apply(this,arguments);const data=message.data||{};if(immediateWorker&&!/^ENEMY_ACTIVATION_/.test(message.type)&&/^(?:ROOM_STATE|STATE|HERO_|COMBAT_|RESOURCE_|EXPLORATION_|TURN_|PHASE_)/.test(message.type))return;
-  if(message.type==='ENEMY_CHOICE_OFFER1074'){queueMicrotask(async()=>{try{let answer=choiceAnswers.get(data.id);if(!answer){answer=data.braceStage?await showBraceChoice(data):promptChoice(data);if(!answer)return;choiceAnswers.set(data.id,answer)}mpSend('ENEMY_CHOICE_RESPONSE1074',{id:data.id,...answer})}catch(error){log(error.message)}});return;}
+  if(message.type==='ENEMY_CHOICE_OFFER1074'){queueMicrotask(async()=>{try{let answer=choiceAnswers.get(data.id);if(!answer){answer=data.braceStage?await showBraceChoice(data):data.lyraStage?lyraReactionDialog1061(data):promptChoice(data);if(!answer)return;choiceAnswers.set(data.id,answer)}mpSend('ENEMY_CHOICE_RESPONSE1074',{id:data.id,...answer})}catch(error){log(error.message)}});return;}
   if(message.type==='ENEMY_CHOICE_RESULT1074'){const waiting=choiceWaiters.get(data.id);if(waiting){choiceWaiters.delete(data.id);waiting.resolve(data)}return;}
   if(['ENEMY_CHOICE_REJECTED1074','ENEMY_CHOICE_CANCELLED1074'].includes(message.type)){if(bracePrompt?.id===data.id)bracePrompt.finish(null);const waiting=choiceWaiters.get(data.id);if(waiting){choiceWaiters.delete(data.id);waiting.reject(new Error(data.reason||'Enemy choice was cancelled.'))}else log(data.reason||'Enemy choice was cancelled.');return;}
   if(message.type==='ENEMY_ACTIVATION_PENDING1074'){
@@ -807,9 +826,10 @@ function install(){
    const out=entry.apply(this,arguments);
    if(W.key(heroPos(h))!==from){
     const body=S.body(G(),h);
-    if(!forced&&!(online()&&source.moveGrant1061==='SD033'))body.actions=Math.max(0,num(body.actions)-cost.cost-num(source.shortcutTerrain));
-    if(source.moveGrant1061==='SD033'){
-     window.ascSearchShortcut1061?.consume(G(),h);
+    const plannedFreeMove=source.moveGrant1061==='SD033'||source.moveGrant1061==='LT140';
+    if(!forced&&!(online()&&plannedFreeMove))body.actions=Math.max(0,num(body.actions)-cost.cost-num(source.shortcutTerrain));
+    if(plannedFreeMove){
+     if(source.moveGrant1061==='SD033')window.ascSearchShortcut1061?.consume(G(),h);
      if(source.sureFooting)window.ascMerchantTerrainRules33627?.terrainFree(G(),h,G().tiles[from]);
      body.difficultPrepared=false;
     }
@@ -838,6 +858,6 @@ function install(){
  const command=ascMechanics33621.command;ascMechanics33621.command=async function(op,args,h){if(op==='ENEMY_INTERACT_1074'&&!online())return interact(args.interaction?.kind||args.kind,args.interaction?.id||args.id);if(op==='Q030_CHAIN_LOCK_1074'&&!online())return chainLock(args.lockId);return command.apply(this,arguments)};
  installed=true;ensure();
 }
-window.ascEnemyRuntime1074={ready:()=>installed,handles,context,begin,finish,activate,resolveAttack,phaseStart:async()=>{ensure();W.phaseStart(G(),options());await drain()},phaseEnd:async()=>{W.phaseEnd(G(),options());await drain()},interact,chainLock,q048Root,q048CanRecoverTrinket,q048RecoverTrinket,q052Repair,q052RepairEligibility,q054Bell,q054BellEligibility,q056RestoreLens,q056LensEligibility,q057DamageAnchor,q057AnchorEligibility,q058ChooseSites,q058SaveSite,q058SiteEligibility,q060DamageChain,q060ChainEligibility,forceEnemy,entryLoot,drain,pending:()=>pending.length||draining||immediatePending||choiceWaiters.size>0,ensure,damage:incoming,noteWhetstone,objectiveDamage:(obj,n,h)=>W.objectiveDamage(G(),obj,n,h,options()),objectiveAfterDamage:(obj,n,h)=>W.objectiveAfterDamage(G(),obj,n,h,options())};
+window.ascEnemyRuntime1074={ready:()=>installed,handles,context,begin,finish,activate,resolveAttack,chooseLyraTiming,phaseStart:async()=>{ensure();W.phaseStart(G(),options());await drain()},phaseEnd:async()=>{W.phaseEnd(G(),options());await drain()},interact,chainLock,q048Root,q048CanRecoverTrinket,q048RecoverTrinket,q052Repair,q052RepairEligibility,q054Bell,q054BellEligibility,q056RestoreLens,q056LensEligibility,q057DamageAnchor,q057AnchorEligibility,q058ChooseSites,q058SaveSite,q058SiteEligibility,q060DamageChain,q060ChainEligibility,forceEnemy,entryLoot,drain,pending:()=>pending.length||draining||immediatePending||choiceWaiters.size>0,ensure,damage:incoming,noteWhetstone,objectiveDamage:(obj,n,h)=>W.objectiveDamage(G(),obj,n,h,options()),objectiveAfterDamage:(obj,n,h)=>W.objectiveAfterDamage(G(),obj,n,h,options())};
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',install,{once:true});else install();
 })();

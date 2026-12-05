@@ -135,11 +135,30 @@ for(const multi of [false,true])test(`${multi?'Two clients':'Solo'}: a non-attac
 });
 
 test('Solo: Uncanny Reflexes reaction Attack removes Hidden and Stealth',async({browser})=>{
- const room=await setup(browser,{conceal:'both',cards:['H002-010']});
+ const room=await setup(browser,{conceal:'none',cards:['H002-010']});
  try{
-  const page=room.pages[0];page.removeAllListeners('dialog');page.on('dialog',dialog=>dialog.accept(dialog.message().startsWith('Uncanny Reflexes')?'2':'1'));
+  const page=room.pages[0];page.removeAllListeners('dialog');page.on('dialog',dialog=>dialog.message().includes('Uncanny Reflexes')?dialog.accept('2'):dialog.dismiss());
+  await page.waitForFunction(()=>window.ascEnemyRuntime1074?.ready());
   const before=await page.evaluate(()=>g.tiles['0,0'].enemies[0].hp);
-  await page.evaluate(()=>lyraAfterAttackWindow(g.tiles['0,0'].enemies[0],1,false,false));
+  const observed=await page.evaluate(async()=>{
+   g.phase='Enemy Phase';g.hero.x=1;
+   const enemy=g.tiles['0,0'].enemies[0],hp=g.lyra.hp;
+   const afterAttack=window.lyraUncannyAfter1061,random=Math.random;
+   let beforeCounter=null;
+   window.lyraUncannyAfter1061=function(attacker,reaction){
+    if(reaction?.counter){
+     // Lyra must be visible at declaration. Give her concealment after the Enemy Attack to test the deferred counter's reveal.
+     g.lyra.stealth=true;g.lyra.conditions.push('Hidden','Stealth',{name:'Stealthed'});
+     beforeCounter={tookDamage:hp-g.lyra.hp,concealed:ascStatusRules33627.isConcealed(g.lyra)};
+    }
+    return afterAttack.apply(this,arguments);
+   };
+   Math.random=()=>0;
+   try{await ascEnemyRuntime1074.resolveAttack(enemy,{id:'Lyra',name:'Lyra',x:0,y:0},{attackBonus:-10})}
+   finally{window.lyraUncannyAfter1061=afterAttack;Math.random=random}
+   return beforeCounter;
+  });
+  expect(observed).toEqual({tookDamage:1,concealed:true});
   expect(await page.evaluate(()=>({concealed:ascStatusRules33627.isConcealed(g.lyra),discard:g.lyraDiscard.filter(c=>c.id==='H002-010').length,actions:heroActionCount('Lyra')}))).toEqual({concealed:false,discard:1,actions:2});
   expect(await page.evaluate(()=>g.tiles['0,0'].enemies[0].hp)).toBeLessThan(before);
  }finally{await room.close()}

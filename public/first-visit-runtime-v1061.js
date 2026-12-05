@@ -66,6 +66,10 @@ function settleLocalCaches(gg){
    row.stage='combat';row.enemyTokens=tokens.filter(token=>!row.priorTokens.includes(token));delete row.priorTokens;
   }
   if(row.enemyTokens.some(token=>tokens.includes(token)||token===gg.activeEncounter320?.token))continue;
+  const reward=!rewardName&&R.cacheReward(gg,tile,row.hero,{drawLoot:(state,recipient,source)=>drawLootForHero(recipient,{
+   tile:source,canGain:card=>R.cacheLootFits(state,recipient,card.id,card.stack)
+  })?.id});
+  if(!rewardName&&!reward)continue;
   (gg.encDiscard??=[]).push(...(row.heldCards||[]));delete row.heldCards;
   delete row.enemyTokens;
   if(rewardName){
@@ -74,9 +78,7 @@ function settleLocalCaches(gg){
    R.finish(gg,row.tileKey);changed=true;continue;
   }
   row.stage='resolved';
-  row.reward=R.cacheReward(gg,tile,row.hero,{drawLoot:(state,recipient,source)=>drawLootForHero(recipient,{
-   tile:source,canGain:card=>R.cacheLootFits(state,recipient,card.id,card.stack)
-  })?.id});
+  row.reward=reward;
   msg(R.cacheRewardLog(row.reward));R.finish(gg,row.tileKey);changed=true;
  }
  return changed;

@@ -355,7 +355,7 @@ test('Quest transition: Q036 room persists the Mountain Heart opening and earned
  }finally{await connected.close()}
 });
 
-function prepareMountainHeartDecision({wardHp=0,kingHp=0,emberCraft=false}={}){
+function prepareMountainHeartDecision({wardHp=0,kingHp=0,emberCraft=false,crystalCraft=false}={}){
  const party=[...g.partyHeroes];
  init('Q036',party);
  const descent={event:'WE012',quest:'Q035',day:2,outcome:'Completed'};
@@ -370,18 +370,24 @@ function prepareMountainHeartDecision({wardHp=0,kingHp=0,emberCraft=false}={}){
  Object.assign(king,{enemyId:'E068',hp:kingHp,armor:0});
  g.tiles['0,0'].enemies=[king];
  g.partyQuestItems=['LT170'];
- g.equipmentDecks={...g.equipmentDecks,Legendary:party.length===1?['EQ008']:['EQ008','EQ027']};
+ const legendaryRewards=party.length===1?['EQ008']:['EQ008','EQ027'];
+ if(crystalCraft){
+  if(g.equipmentDecks.Legendary.filter(id=>id==='EQ109').length!==1)throw Error('Fresh Q036 needs the one physical Crown of Resolve.');
+  legendaryRewards.push('EQ109');
+ }
+ g.equipmentDecks={...g.equipmentDecks,Legendary:legendaryRewards};
  for(const hero of party){g.xp[hero]=900;g.levels[hero]=4;g.inventory[hero]=[];}
  g.reputation=1;g.gold=37;g.round=10;g.phase='Hero Phase';
  g.questTransitionAuthority33626={version:'3.36.26',epoch:4,commands:{}};
- if(emberCraft){
+ if(emberCraft||crystalCraft){
   g.gold=400;
   g.lootDiscard=[];
   g.campaign.c3SavedFacilities={L089:true};
-  g.campaign.professionMastery3280={Blacksmithing:10};
+  g.campaign.professionMastery3280={Blacksmithing:10,Enchanting:10};
   g.campaign.factionReputation3342={};
   // Stage existing printed stock on Rowan. The Ember itself stays in the Loot Deck.
-  for(const [id,quantity] of [['LT100',2],['LT040',3]]){
+  const materials=crystalCraft?[['LT100',2],['LT040',2],['LT098',1],['LT105',1],['LT068',1]]:[['LT100',2],['LT040',3]];
+  for(const [id,quantity] of materials){
    for(let copy=0;copy<quantity;copy++){
     const index=g.lootDeck.indexOf(id);
     if(index<0)throw Error(`Fresh Q036 is missing a physical ${id}.`);
@@ -389,7 +395,7 @@ function prepareMountainHeartDecision({wardHp=0,kingHp=0,emberCraft=false}={}){
    }
    addInventoryItem('Rowan',id,'loot',quantity);
   }
-  if(g.lootDeck.filter(id=>id==='LT155').length!==1)throw Error('Fresh Q036 needs the one physical Eternal Forge Ember.');
+  for(const id of ['LT155','LT159'])if(g.lootDeck.filter(card=>card===id).length!==1)throw Error(`Fresh Q036 needs the one physical ${id}.`);
  }
 }
 
@@ -508,38 +514,41 @@ test('Quest transition: Q036 room host chooses once with an authoritative reward
 
 function inspectEmberForge(game=g){
  const count=(rows,id)=>(rows||[]).reduce((total,row)=>total+(typeof row==='string'?Number(row===id):row?.id===id?Number(row.qty??1):0),0);
- const inventory=Object.fromEntries(game.partyHeroes.map(hero=>[hero,Object.fromEntries(['LT100','LT040','LT155','EQ020'].map(id=>[id,count(game.inventory[hero],id)]))]));
+ const inventory=Object.fromEntries(game.partyHeroes.map(hero=>[hero,Object.fromEntries(['LT100','LT040','LT068','LT098','LT105','LT155','LT159','EQ020','EQ109'].map(id=>[id,count(game.inventory[hero],id)]))]));
  const c=game.campaign;
- return {inventory,emberStock:count(game.lootDeck,'LT155'),discard:game.lootDiscard,items:game.partyQuestItems,
+ return {inventory,emberStock:count(game.lootDeck,'LT155'),crystalStock:count(game.lootDeck,'LT159'),
+  crownStock:count(game.equipmentDecks.Legendary,'EQ109'),discard:game.lootDiscard,items:game.partyQuestItems,
   gold:game.gold,status:c.questStatus.Q036,choice:c.c3MountainHeartChoice??null,
   awards:Object.values(c.questRewardReceipts33622||{}).filter(receipt=>receipt.quest==='Q036'),
   position:{x:game.heroRuntimeStates.Rowan.x,y:game.heroRuntimeStates.Rowan.y},actions:game.heroRuntimeStates.Rowan.actions};
 }
 
-async function earnMountainEmber(page){
+async function earnMountainEmber(page,crystalCraft=false){
  const option=mountainChoice(page,'Harmonize');
  const before=await page.evaluate(inspectEmberForge);
- expect(before).toMatchObject({emberStock:1,status:'Available',choice:null,items:['LT170'],gold:400,awards:[],
-  inventory:{Rowan:{LT100:2,LT040:3,LT155:0,EQ020:0}}});
+ const materials={LT100:2,LT040:crystalCraft?2:3,LT068:crystalCraft?1:0,LT098:crystalCraft?1:0,LT105:crystalCraft?1:0};
+ expect(before).toMatchObject({emberStock:1,crystalStock:1,crownStock:crystalCraft?1:0,status:'Available',choice:null,items:['LT170'],gold:400,awards:[],
+  inventory:{Rowan:{...materials,LT155:0,LT159:0,EQ020:0,EQ109:0}}});
  await expect(option).toHaveCount(0);
  await page.locator('#attack').click();
  await expect(option).toBeEnabled({timeout:12000});
  await option.click();
  await expect.poll(()=>page.evaluate(()=>g.campaign.c3MountainHeartChoice)).toBe('Harmonize');
- await expect(page.locator('#lootNotice')).toContainText('Eternal Forge Ember');
- await expect(page.locator('#lootNotice')).toContainText('Rowan Greenward received this for completing Heart of the Mountain.');
+ await expect(page.locator('#lootNotice')).toContainText('Eternal Forge Ember and Crystal of Creation');
+ await expect(page.locator('#lootNotice')).toContainText('Rowan Greenward received these for completing Heart of the Mountain.');
  const awarded=await page.evaluate(inspectEmberForge);
- expect(awarded).toMatchObject({emberStock:0,gold:400,status:'Completed',choice:'Harmonize',items:['LT170','LT172'],
-  inventory:{Rowan:{LT100:2,LT040:3,LT155:1,EQ020:0}}});
+ expect(awarded).toMatchObject({emberStock:0,crystalStock:0,crownStock:crystalCraft?1:0,gold:400,status:'Completed',choice:'Harmonize',items:['LT170','LT172'],
+  inventory:{Rowan:{...materials,LT155:1,LT159:1,EQ020:0,EQ109:0}}});
  expect(awarded.awards).toHaveLength(1);
  expect(awarded.awards[0]).toMatchObject({quest:'Q036',source:'mountain-heart-choice',choiceActor:'Rowan',questItems:['LT172'],
-  mountainHeartEmber1061:{itemId:'LT155',status:'awarded',hero:'Rowan'}});
- expect(Object.values(awarded.inventory).reduce((total,items)=>total+items.LT155,0)).toBe(1);
+  mountainHeartEmber1061:{itemId:'LT155',status:'awarded',hero:'Rowan'},
+  mountainHeartCrystal1061:{itemId:'LT159',status:'awarded',hero:'Rowan'}});
+ for(const id of ['LT155','LT159'])expect(Object.values(awarded.inventory).reduce((total,items)=>total+items[id],0)).toBe(1);
  await expect(option).toHaveCount(0);
  return awarded;
 }
 
-async function craftWorldsplitter(page,before){
+async function openMountainLegendaryForge(page){
  await page.getByRole('button',{name:'Downtime: Shop / Sell / Trade / Craft / Equipment',exact:true}).click();
  await page.locator('#invTabDowntime').click();
  const activity=page.locator('[data-downtime-hero33622="Rowan"]');
@@ -548,13 +557,17 @@ async function craftWorldsplitter(page,before){
  await page.locator('#invTabCrafting').click();
  await page.locator('#legendaryForgeVisit1061').click();
  await expect(page.locator('#craftLocation')).toHaveText('Rowan · High Forge · Legendary Forge');
+}
+
+async function craftWorldsplitter(page,before){
+ await openMountainLegendaryForge(page);
  await page.locator('#craftSearch').fill('CR107');
  const recipe=page.locator('#craftingList .craftRecipe').filter({hasText:'CR107 — Worldsplitter'});
  for(const material of ['Dwarven Steel Bar x2','Obsidian Chunk x3','Eternal Forge Ember x1'])await expect(recipe).toContainText(material);
  const button=recipe.getByRole('button',{name:'Craft',exact:true});
  await expect(button).toBeEnabled();await button.click();
  const crafted={...before,gold:105,discard:['LT100','LT100','LT040','LT040','LT040','LT155'],
-  inventory:{...before.inventory,Rowan:{LT100:0,LT040:0,LT155:0,EQ020:1}}};
+  inventory:{...before.inventory,Rowan:{...before.inventory.Rowan,LT100:0,LT040:0,LT155:0,EQ020:1}}};
  await expect.poll(()=>page.evaluate(inspectEmberForge)).toEqual(crafted);
  await expect(button).toBeDisabled();
  return crafted;
@@ -601,6 +614,82 @@ test('Quest transition: Q036 room awards the stocked Ember once and syncs Worlds
   });
   for(const ack of ['Q036_MOUNTAIN_HEART_CHOICE_ACK','DOWNTIME_COMMAND_ACK']){
    await host.waitForFunction(({at,type})=>questPackets.slice(at).some(packet=>packet.type===type&&packet.data?.duplicate),{at:replayAt,type:ack});
+  }
+  const persisted=JSON.parse(fs.readFileSync(path.join(server.dir,`${connected.code}.json`),'utf8')).state.game;
+  expect(inspectEmberForge(persisted)).toEqual(crafted);
+  await peer.reload({waitUntil:'domcontentloaded'});
+  await peer.waitForFunction(()=>window.ascQuestTransition33626?.ready());
+  await peer.evaluate(code=>{lobbySetMultiplayerControls('remote',code,'Lyra');mpConnect()},connected.code);
+  await peer.waitForFunction(()=>mpJoinReady&&document.body.dataset.ascAdventureActive==='1'&&g.campaign.currentQuest==='Q036');
+  await expect.poll(()=>peer.evaluate(inspectEmberForge)).toEqual(crafted);
+ }finally{await connected.close()}
+});
+
+async function craftCrownWithMountainCrystal(page,before){
+ await openMountainLegendaryForge(page);
+ await page.locator('#craftSearch').fill('CR107');
+ const worldsplitter=page.locator('#craftingList .craftRecipe').filter({hasText:'CR107 — Worldsplitter'});
+ await expect(worldsplitter).toContainText('Missing Obsidian Chunk: 2/3.');
+ await expect(worldsplitter.getByRole('button',{name:'Craft',exact:true})).toBeDisabled();
+ await page.locator('#craftSearch').fill('CR104');
+ const crown=page.locator('#craftingList .craftRecipe').filter({hasText:'CR104 — Crown of Resolve'});
+ for(const material of ['Gold Ingot x1','Moonstone x1','Spirit Essence x2'])await expect(crown).toContainText(material);
+ await expect(crown).toContainText('Crystal of Creation covers one Spirit Essence.');
+ const quote=await page.evaluate(()=>recipeState(ascDowntimeRules33622.recipe('CR104'),'Rowan').downtimeCraft33622);
+ expect(quote).toMatchObject({goldSpent:220,materialSubstitution:{id:'LT068',qty:1},consumeCrystal:false});
+ expect(quote.materials.map(({id,qty})=>[id,qty])).toEqual([['LT098',1],['LT105',1],['LT068',1]]);
+ const button=crown.getByRole('button',{name:'Craft',exact:true});
+ await expect(button).toBeEnabled();await button.click();
+ const crafted={...before,gold:180,crownStock:0,discard:['LT098','LT105','LT068'],
+  inventory:{...before.inventory,Rowan:{...before.inventory.Rowan,LT098:0,LT105:0,LT068:0,EQ109:1}}};
+ await expect.poll(()=>page.evaluate(inspectEmberForge)).toEqual(crafted);
+ await expect(button).toBeDisabled();
+ return crafted;
+}
+
+test('Quest transition: Q036 solo awards the physical Crystal with the Ember and replaces one Rare crafting material',async({page})=>{
+ await open(page);
+ await seedSoloMountainDecision(page,{kingHp:1,crystalCraft:true});
+ const awarded=await earnMountainEmber(page,true);
+ const crafted=await craftCrownWithMountainCrystal(page,awarded);
+ const saved=await page.evaluate(()=>buildSaveFile('Earned Crystal of Creation'));
+ await page.reload({waitUntil:'domcontentloaded'});
+ await page.waitForFunction(()=>window.ascQuestTransition33626?.ready());
+ await page.evaluate(payload=>{lobbyClose();applyLoadedSave(payload)},saved);
+ expect(await page.evaluate(inspectEmberForge)).toEqual(crafted);
+ await expect(mountainChoice(page,'Harmonize')).toHaveCount(0);
+});
+
+test('Quest transition: Q036 room Crystal substitutes once per craft, survives replay, and persists through rejoin',async({browser})=>{
+ const connected=await room(browser,2,{fromDisk:true,orderedJoin:true,prepare:prepareMountainHeartDecision,prepareArgs:{kingHp:1,crystalCraft:true}});
+ const [host,peer]=connected.pages;
+ try{
+  await host.evaluate(()=>ascRoomTurn33618.claim());
+  await host.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Rowan');
+  await host.evaluate(()=>{
+   const send=mpSend;
+   window.crystalCommands={};
+   mpSend=function(type,data){
+    if(type==='Q036_MOUNTAIN_HEART_CHOICE'||type==='DOWNTIME_COMMAND'&&data.op==='CRAFT_RECIPE')crystalCommands[type]=structuredClone(data);
+    return send.apply(this,arguments);
+   };
+  });
+  const awarded=await earnMountainEmber(host,true);
+  await expect.poll(()=>peer.evaluate(inspectEmberForge)).toEqual(awarded);
+  const crafted=await craftCrownWithMountainCrystal(host,awarded);
+  await expect.poll(()=>peer.evaluate(inspectEmberForge)).toEqual(crafted);
+  const command=await host.evaluate(()=>crystalCommands.DOWNTIME_COMMAND);
+  expect(command).toMatchObject({hero:'Rowan',op:'CRAFT_RECIPE',recipeId:'CR104',craftSite:'L089'});
+  const ack=await host.evaluate(id=>questPackets.find(packet=>packet.type==='DOWNTIME_COMMAND_ACK'&&packet.data?.id===id)?.data?.result,command.id);
+  expect(ack).toMatchObject({materialSubstitution:{id:'LT068',qty:1},consumeCrystal:false,goldSpent:220});
+  const replayAt=await host.evaluate(()=>{
+   const at=questPackets.length;
+   mpSend('Q036_MOUNTAIN_HEART_CHOICE',crystalCommands.Q036_MOUNTAIN_HEART_CHOICE);
+   mpSend('DOWNTIME_COMMAND',crystalCommands.DOWNTIME_COMMAND);
+   return at;
+  });
+  for(const type of ['Q036_MOUNTAIN_HEART_CHOICE_ACK','DOWNTIME_COMMAND_ACK']){
+   await host.waitForFunction(({at,type})=>questPackets.slice(at).some(packet=>packet.type===type&&packet.data?.duplicate),{at:replayAt,type});
   }
   const persisted=JSON.parse(fs.readFileSync(path.join(server.dir,`${connected.code}.json`),'utf8')).state.game;
   expect(inspectEmberForge(persisted)).toEqual(crafted);

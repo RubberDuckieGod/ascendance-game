@@ -255,21 +255,34 @@ const keyOf=(g,h)=>{const p=status().position(g,h);return p?String(p.x)+','+Stri
 const here=(g,k)=>(g?.partyHeroes||[]).filter(h=>live(g,h)&&keyOf(g,h)===k);
 const clear=t=>!!t&&!(t.enemies||[]).some(e=>Number(e.hp)>0);
 const scope=g=>resource().scope(g);
-const cacheNames={L005:'Forgotten Cache',L018:'Miner’s Cache'};
+const cacheNames={L005:'Forgotten Cache',L010:'Loot the Camp',L018:'Miner’s Cache'};
 function cacheName(tile){return Object.hasOwn(cacheNames,tile?.id)?cacheNames[tile.id]:null}
 function cacheLootFits(g,hero,id,stack){
  const count=(g.inventory?.[hero]||[]).reduce((sum,row)=>sum+(row.kind==='loot'&&row.id===id?Number(row.qty||0):0),0);
  return count<Number(stack||1);
 }
-function cacheReward(g,tile,hero,{drawLoot,random=Math.random}){
+function cacheReward(g,tile,hero,{drawLoot,random=Math.random,lootRandom=Math.random}){
  const name=cacheName(tile);if(!name)return null;
+ if(tile.id==='L010'){
+  if(!clear(tile))return null;
+  const remaining=siteRewardLoot(g,tile,hero).reduce((n,row)=>n+Math.min(row.stock,row.room),0);
+  const draw=remaining?drawRewardLoot(g,tile,hero,Math.min(2,remaining),null,lootRandom,'No eligible Loot remains.'):{itemIds:[]};
+  if(draw.error)return null;
+  const gold=50;
+  g.gold=Number(g.gold||0)+gold;
+  return {name,itemIds:draw.itemIds,gold};
+ }
  const ruins=tile.id==='L005',roll=ruins?null:1+Math.floor(random()*6);
  const lootId=ruins||roll>=5?drawLoot(g,hero,tile)||null:null;
  const gold=(ruins?!lootId:roll>=3)?25:0;
  if(gold)g.gold=Number(g.gold||0)+gold;
  return {name,roll,lootId,gold};
 }
-function cacheRewardLog({name,roll,lootId,gold}){
+function cacheRewardLog({name,roll,lootId,gold,itemIds}){
+ if(itemIds){
+  const loot=itemIds.map(id=>merchant().definition(id,'loot')?.name||id).join(', ');
+  return `${name} — ${loot||'no eligible Loot remains'}, +${gold} Gold.`;
+ }
  const draw=lootId?`Loot ${lootId}`:roll===null||roll>=5?'no eligible Loot remains':null;
  const results=[draw,gold?`+${gold} Gold`:null].filter(Boolean);
  return `${name}${roll===null?'':` rolled ${roll}`} — ${results.join(', ')||'no reward'}.`;

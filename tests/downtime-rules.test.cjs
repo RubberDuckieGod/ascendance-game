@@ -6,7 +6,7 @@ const rules=require('../public/downtime-rules-33622.js');
 const rewards=require('../public/quest-rewards-rules-33622.js');
 const encounter=require('../public/encounter-effects-v1070.js');
 const encounterDeck=require('../public/encounter-deck-rules-33624.js');
-const directlySourcedLoot=['LT031','LT037','LT038','LT039','LT040','LT041','LT042','LT043','LT044','LT045','LT047','LT049','LT051','LT052','LT070','LT093','LT094','LT098','LT100','LT135','LT155','LT160'];
+const directlySourcedLoot=['LT031','LT037','LT038','LT039','LT040','LT041','LT042','LT043','LT044','LT045','LT047','LT049','LT051','LT052','LT070','LT093','LT094','LT098','LT100','LT106','LT135','LT155','LT160'];
 
 function game(){
  return {gold:10,phase:'End Phase',partyHeroes:['Rowan','Lyra'],inventory:{Rowan:[]},campaign:{downtime:true,currentQuest:'Q003',day:4,lastQuestOutcome:{quest:'Q003',day:4,outcome:'Failed'}}};
@@ -175,7 +175,7 @@ test('Dwarven Steel transfers exactly one card from bounded physical High Forge 
 
 test('Wood and textile expansions add one new card each without returning held or spent stock',()=>{
  const g=game(),materials=['LT043','LT049','LT051','LT052'];
- Object.assign(g.campaign,{ironOreStock1061:3,refinedIronStock1061:4,steelIngotStock1061:6,obsidianStock1061:3,dwarvenSteelStock1061:3});
+ Object.assign(g.campaign,{ironOreStock1061:3,refinedIronStock1061:4,steelIngotStock1061:6,obsidianStock1061:3,dwarvenSteelStock1061:3,fineSilkStock1061:3});
  g.inventory.Rowan=[{key:'loot:LT043',kind:'loot',id:'LT043',qty:2}];
  g.lootDeck=['LT049','LT051','LT052'];
  g.lootDiscard=['LT049','LT051','LT052'];
@@ -317,6 +317,105 @@ test('Fortress Plate requires both physical Dwarven Steel Bars and reserves one 
  assert.deepEqual(g.inventory.Rowan,[crystal,{key:'equipment:EQ093',kind:'equipment',id:'EQ093',qty:1}]);
  assert.deepEqual(g.lootDiscard,[...Array(6).fill('LT039'),'LT100','LT100','LT050','LT050']);
  assert.deepEqual(g.equipmentDecks.Epic,['EQ094']);
+});
+
+function spiritCourtCrafter(id){
+ const g=crafter(id);
+ g.actions=2;
+ g.heroRuntimeStates={Rowan:{x:1,y:0,hp:10,actions:2}};
+ g.tiles={'0,0':{id:'L125',name:'Eldergrove',revealed:true},
+  '1,0':{id:'L129',name:'Spirit Court',revealed:true,visited:true,enemies:[]}};
+ Object.assign(g.campaign,{currentQuest:'Q046',day:9,lastQuestOutcome:{quest:'Q046',day:8,outcome:'Completed'},
+  professionMastery3280:{Blacksmithing:7},factionReputation3342:{spiritCourt:1},c4SavedSites:['L127','L128','L129']});
+ assert.equal(rules.act(g,'Rowan','Craft').error,undefined);
+ return g;
+}
+
+test('A friendly Spirit Court is an actual Enchanter’s Loom and both Tailoring recipes preserve costs and transfer printed Equipment',()=>{
+ const tool="Enchanter's Loom";
+ for(const [id,resultId,rarity,tier,price,printedActions,inputs] of [
+  ['CR057','EQ096','Rare',4,85,5,['LT106','LT106','LT106','LT069','LT069','LT061']],
+  ['CR095','EQ108','Epic',7,160,6,['LT106','LT106','LT106','LT054','LT054','LT104','LT067']],
+ ]){
+  const g=spiritCourtCrafter(id);
+  assert.equal(rules.recipe(id).actions,printedActions);
+  assert.equal(rules.availableTool(g,'Rowan',tool).id,'L129');
+  assert.equal(rules.firstVisitRecipes(g,'Rowan','L129').some(recipe=>recipe.recipeId===id),false);
+  g.campaign.professionMastery3280.Blacksmithing=tier-1;
+  assert.match(rules.craftState(g,'Rowan',id).error,/Blacksmithing Tier/);
+  g.campaign.professionMastery3280.Blacksmithing=tier;
+  const silk=g.inventory.Rowan.find(item=>item.id==='LT106');
+  silk.qty=1;
+  const crystal={key:'loot:LT159',kind:'loot',id:'LT159',qty:1};
+  g.inventory.Rowan.push(crystal);
+  assert.equal(rules.craftState(g,'Rowan',id).error,'Missing Fine Silk: 1/3.');
+  unchangedAfterError(g,()=>rules.craft(g,'Rowan',id));
+  silk.qty=3;
+  assert.match(rules.craftState(g,'Rowan',id).error,/one available card/);
+  unchangedAfterError(g,()=>rules.craft(g,'Rowan',id));
+  g.equipmentDecks={[rarity]:[resultId]};
+  const result=rules.craft(g,'Rowan',id);
+  assert.equal(result.goldSpent,price);
+  assert.deepEqual(g.inventory.Rowan,[crystal,{key:`equipment:${resultId}`,kind:'equipment',id:resultId,qty:1}]);
+  assert.deepEqual(g.equipmentDecks[rarity],[]);
+  assert.deepEqual(g.lootDiscard,inputs);
+  assert.equal(g.actions,2);
+  assert.equal(g.heroRuntimeStates.Rowan.actions,2);
+ }
+});
+
+test('Fine Silk migration adds two cards once, preserves an old spent card and never opens a sealed deck',()=>{
+ const g=spiritCourtCrafter('CR057');
+ Object.assign(g.campaign,{ironOreStock1061:3,refinedIronStock1061:4,steelIngotStock1061:6,obsidianStock1061:3,
+  hardwoodStock1061:3,leatherHideStock1061:3,fineLeatherStock1061:3,linenClothStock1061:3,dwarvenSteelStock1061:3});
+ g.inventory.Rowan=[];
+ g.lootDeck=['LT015'];
+ g.lootDiscard=['LT106'];
+ const sealed=structuredClone(g);
+ sealed.sealedLootDeck=true;
+ rules.migrateExpandedMaterialStock(sealed);
+ assert.deepEqual(sealed.lootDeck,['LT015']);
+ assert.equal(sealed.campaign.fineSilkStock1061,undefined);
+ rules.migrateExpandedMaterialStock(g);
+ assert.equal(g.campaign.fineSilkStock1061,3);
+ assert.deepEqual(g.lootDeck,['LT015','LT106','LT106']);
+ assert.deepEqual(g.lootDiscard,['LT106']);
+ const reloaded=JSON.parse(JSON.stringify(g));
+ rules.migrateExpandedMaterialStock(reloaded);
+ assert.deepEqual(reloaded,g);
+});
+
+test('The Merchant Caravan can supply all three Fine Silk cards across eligible Campaign I encounters',()=>{
+ const actor='Aldric',card=encounterDeck.catalog({}).find(row=>row.id==='EN009');
+ const tile={id:'L047',name:'Merchant Caravan',terrain:'Road',traits:['Outdoor','Caravan'],enemies:[]};
+ let g={round:2,phase:'Hero Phase',actions:3,hp:12,hero:{x:0,y:0},partyHeroes:[actor],inventory:{[actor]:[]},
+  campaign:{questStatus:{}},tiles:{'0,0':tile},lootDeck:['LT106','LT106','LT106','LT100']};
+ for(const [index,quest] of ['Q001','Q002','Q010'].entries()){
+  g.campaign.currentQuest=quest;
+  const pending={card,hero:actor,origin:{x:0,y:0},severity:3,encounterSerial33621:index+1};
+  const result=encounter.resolve(g,pending,{}, {random:()=>0.5});
+  assert.equal(result.error,undefined);
+  g=JSON.parse(JSON.stringify(result.game));
+  assert.equal(g.inventory[actor].find(item=>item.id==='LT106').qty,index+1);
+  assert.equal(g.lootDeck.filter(id=>id==='LT106').length,2-index);
+ }
+ assert.deepEqual(g.lootDeck,['LT100']);
+});
+
+test('Enchanter’s Loom closes with neutral standing, an inaccessible Court, combat, or a Hero elsewhere',()=>{
+ for(const close of [
+  g=>{g.campaign.factionReputation3342.spiritCourt=0;},
+  g=>{g.campaign.c4SavedSites=['L127','L128','L130'];},
+  g=>{g.campaign.facilityChanges={L129:{disabled:["Enchanter's Loom"]}};},
+  g=>{g.tiles['1,0'].enemies.push({hp:1});},
+  g=>{g.tiles['1,0'].revealed=false;},
+  g=>{g.heroRuntimeStates.Rowan.x=0;},
+ ]){
+  const g=spiritCourtCrafter('CR057');
+  close(g);
+  assert.match(rules.craftState(g,'Rowan','CR057').error,/friendly Spirit Court/);
+  unchangedAfterError(g,()=>rules.craft(g,'Rowan','CR057'));
+ }
 });
 
 test('Research grants one profession credit and preserves it across downtime changes',()=>{

@@ -5,6 +5,8 @@
 })(globalThis,()=>{
 'use strict';
 const field='torchLight1061';
+const ambushField='lanternAmbush1061';
+const ambushEncounterIds=new Set(['EN002','EN031','EN032','EN040','EN048','EN051','EN063']);
 const dep=(path,key)=>typeof module==='object'&&module.exports?require(path):globalThis[key];
 const statuses=()=>dep('./status-rules-33627.js','ascStatusRules33627');
 const world=()=>dep('./enemy-world-v1074.js','ascEnemyWorld1074');
@@ -49,11 +51,23 @@ function ignores(g,h,id){
  return record?activeRecord(g,h,record):legacy(g,h)?.id===id;
 }
 const endpoint=(id,from,to)=>from?.id===id||to?.id===id;
+function lanternBearerAt(g,tileKey){
+ return (g.partyHeroes||[]).find(hero=>Number(statuses().body(g,hero)?.hp)>0&&position(g,hero)===tileKey&&
+  (g.inventory?.[hero]||[]).some(row=>row.kind==='loot'&&row.id==='LT137'&&Number(row.qty)>0));
+}
 function ignoresCaveDark(g,h){
  if(ignores(g,h,'cave-dark')||statuses().has(statuses().body(g,h),'True Sight'))return true;
- const key=position(g,h);
- return (g.partyHeroes||[]).some(hero=>Number(statuses().body(g,hero)?.hp)>0&&position(g,hero)===key&&
-  (g.inventory?.[hero]||[]).some(row=>row.kind==='loot'&&row.id==='LT137'&&Number(row.qty)>0));
+ return !!lanternBearerAt(g,position(g,h));
+}
+function searchAmbush(g,searchId,encounter,hero,tileKey){
+ // v10.82 Encounter Deck classifies these cards as Ambush, including both hybrids.
+ if(searchId!=='SD062'||!ambushEncounterIds.has(encounter?.id)||position(g,hero)!==tileKey||!revealed(g.tiles?.[tileKey]))return null;
+ const token=scope(g),round=Number(g.round||1),prior=g[ambushField];
+ const locations=prior?.scope===token&&prior.round===round&&Array.isArray(prior.locations)?prior.locations:[];
+ if(locations.includes(tileKey))return {modifier:1};
+ g[ambushField]={scope:token,round,locations:[...locations,tileKey]};
+ const bearer=lanternBearerAt(g,tileKey);
+ return bearer?{modifier:0,bearer}:{modifier:1};
 }
 function attackRange(g,h,range,from,to){
  const dark=Number(endpoint('L012',from,to)&&!ignoresCaveDark(g,h));
@@ -151,6 +165,9 @@ function expireHeroEnd(g,h,token){
 }
 function preserve(before,next){
  const same=!!before&&scope(before)===scope(next),S=statuses(),keep={};
+ const ambush=before?.[ambushField];
+ if(same&&ambush?.scope===scope(next)&&ambush.round===Number(next.round||1)&&Array.isArray(ambush.locations))next[ambushField]={...ambush,locations:[...ambush.locations]};
+ else delete next[ambushField];
  for(const h of next.partyHeroes||[]){
   const b=S.body(next,h),old=same?S.body(before,h):null;
   if(!b)continue;
@@ -166,5 +183,5 @@ function preserve(before,next){
   for(const flag of ['burning','extinguishableBurning'])if(Object.hasOwn(prior,flag))tile[flag]=prior[flag];else delete tile[flag];
  }
 }
-return {field,restrictions,options,use,ignores,attackRange,denseWoodsPenalty,roomActivationToken,expireHeroEnd,preserve};
+return {field,ambushField,restrictions,options,use,ignores,attackRange,denseWoodsPenalty,roomActivationToken,expireHeroEnd,searchAmbush,preserve};
 });

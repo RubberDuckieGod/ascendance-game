@@ -1609,6 +1609,178 @@
           ]
         }
       ]
+    },
+    {
+      "id": "H005-011",
+      "sheet": "Hero Deck Cards",
+      "rules": "Choose one Enemy in your Location. Until the end of the round, allied Heroes gain +1 Attack against it.",
+      "clauses": [
+        {
+          "text": "Choose one Enemy in Rowan’s own Location. Spend one general Action and discard the exact played card once. An adjacent Enemy or a canceled choice leaves the card, Action, and both Enemies unchanged.",
+          "browser": [
+            "beast-lore-1061.spec.cjs :: H005-011 Beast Lore refuses a canceled target without spending",
+            "beast-lore-1061.spec.cjs :: H005-011 Beast Lore refuses a adjacent Enemy without spending",
+            "beast-lore-1061.spec.cjs :: H005-011 Beast Lore commits one exact Enemy bonus which another room Hero can then use"
+          ]
+        },
+        {
+          "text": "Grant allied Attacks against only the chosen Enemy +1 through the current Round. Do not add a Marked Condition. The next-round Attack receives no bonus. A second room Hero uses the same canonical attack bonus when targeting that Enemy.",
+          "browser": [
+            "beast-lore-1061.spec.cjs :: H005-011 Beast Lore grants the chosen target bonus for one Round without adding Marked",
+            "beast-lore-1061.spec.cjs :: H005-011 Beast Lore commits one exact Enemy bonus which another room Hero can then use"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "EQ046",
+      "sheet": "Equipment",
+      "rules": "Deadly Aim — if you did not Move this turn, gain +1 Attack.",
+      "clauses": [
+        {
+          "text": "Deadly Aim grants exactly +1 Attack when the active Longbow wearer has made no voluntary Move during the current Hero turn. A paid Move removes the bonus for that turn, a distinct same-Round activation restores it, and forced movement does not remove it. Disarmed or carrying the Longbow grants no bonus.",
+          "browser": [
+            "native-night.spec.cjs :: EQ046 room Deadly Aim resets on the same-Round extra turn after a paid Move"
+          ],
+          "native": [
+            "EQ046 Deadly Aim follows accepted voluntary movement in the current Hero activation"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "EQ130",
+      "sheet": "Equipment",
+      "rules": "Desperate Swing — while at half your Maximum Health or less, your first Attack each turn gains +1 Attack.\nHeavy Weapon — you cannot equip a Shield while this weapon is equipped.",
+      "clauses": [
+        {
+          "text": "Desperate Swing grants exactly +1 Attack on the first committed Attack of the active Raider’s Greataxe user when their Health is at or below half Maximum Health. A first Attack above half consumes that chance. Preview does not consume it. A separate same-Round activation can use it again. The saved room preserves the committed first Attack receipt.",
+          "browser": [
+            "native-night.spec.cjs :: EQ130 room Desperate Swing grants +1 only on the first Attack at half Health each activation"
+          ],
+          "native": [
+            "EQ130 Desperate Swing tests current Health only on the first committed Attack of each activation"
+          ]
+        },
+        {
+          "text": "Heavy Weapon rejects a Shield while Raider’s Greataxe is equipped. The valid inventory transaction can carry the Axe while equipping the Shield.",
+          "native": [
+            "EQ130 Heavy Weapon allows a Shield while carried and rejects it while equipped"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "EQ127",
+      "sheet": "Equipment",
+      "rules": "Steady Aim — if you did not Move this turn, your first Attack gains +1 Attack.",
+      "clauses": [
+        {
+          "text": "Steady Aim grants exactly +1 Attack on the first committed Attack of each Hero activation when the active Longbow wearer has made no voluntary Move. It gives no bonus after a paid Move or on a later Attack in the same activation. The next same-Round activation can qualify. Forced movement and previews do not consume it.",
+          "browser": [
+            "native-night.spec.cjs :: EQ127 room Steady Aim applies to only the first Attack of the next stationary same-Round turn"
+          ],
+          "native": [
+            "EQ127 Steady Aim uses only the first Attack during each unmoved Hero activation"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "LT140",
+      "sheet": "Loot Deck",
+      "rules": "Relic. Once per round, your first voluntary Move costs 0 Actions, provided you are not Engaged.",
+      "clauses": [
+        {
+          "text": "A Hero carrying the Ring can pay 0 Actions for their first eligible voluntary Move in a round, provided they are not Engaged.",
+          "browser": [
+            "pathfinder-ring-1061.spec.cjs :: LT140 normal map Move costs zero Actions and consumes the allowance",
+            "pathfinder-ring-1061.spec.cjs :: LT140 paid Hidden Cache commits before the owner takes a zero-Action Move in a two-client room"
+          ],
+          "native": [
+            "LT140 first voluntary Move is free at 0 Actions, a forced move preserves it, and the next Round restores it",
+            "LT140 respects movement restrictions and independent terrain costs, and considers the first voluntary Move before acquisition"
+          ]
+        },
+        {
+          "text": "Only the first voluntary Move can qualify in the same round. Forced movement does not count, and the next round renews the allowance. The used round survives a room rejoin.",
+          "browser": [
+            "pathfinder-ring-1061.spec.cjs :: LT140 paid Hidden Cache commits before the owner takes a zero-Action Move in a two-client room"
+          ],
+          "native": [
+            "LT140 first voluntary Move is free at 0 Actions, a forced move preserves it, and the next Round restores it",
+            "LT140 respects movement restrictions and independent terrain costs, and considers the first voluntary Move before acquisition"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "LT137",
+      "sheet": "Loot Deck",
+      "rules": "Relic. Heroes at your Location ignore Dark and the first Ambush modifier applied there each round.",
+      "clauses": [
+        {
+          "text": "A Hero at the living bearer’s Location ignores Dark. The ordinary Cave Entrance ranged restriction applies while the bearer is elsewhere.",
+          "browser": [
+            "lantern-first-watch-1061.spec.cjs :: LT137 co-located Lantern bearer restores the native Ranged Attack at Cave Entrance"
+          ],
+          "native": [
+            "LT137 continues to ignore Cave Entrance Dark only for Heroes sharing the bearer’s Location"
+          ]
+        },
+        {
+          "text": "Ignore the first applicable Ambush modifier at the living bearer’s Location each round. Arrows in the Bark normally applies +1 to its Ambush and any independent World Event modifier still applies.",
+          "browser": [
+            "lantern-first-watch-1061.spec.cjs :: LT137 native Arrows in the Bark ignores the first colocated Ambush modifier, preserving the World Event",
+            "lantern-first-watch-1061.spec.cjs :: LT137 native Arrows in the Bark adds the Ambush modifier with no colocated bearer, preserving the World Event",
+            "lantern-first-watch-1061.spec.cjs :: LT137 canonical two-client Arrows in the Bark persists its compensated Ambush and survives rejoin"
+          ],
+          "native": [
+            "LT137 ignores only the first printed SD062 Ambush at its bearer’s Location per Round",
+            "LT137 bearer must be co-located and living, and cannot cancel a later Ambush after arriving"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "LT159",
+      "sheet": "Loot Deck",
+      "rules": "Legendary Treasure. Once per crafting recipe, this may satisfy one required Rare or Epic Crafting Material. It is not consumed unless the recipe says otherwise.",
+      "clauses": [
+        {
+          "text": "Confirmed Q036 victory transfers the single available Crystal of Creation once, with the independent Ember. A trusted prior victory may restore the card only from actual stock.",
+          "browser": [
+            "quest-transition.spec.cjs :: Quest transition: Q036 solo awards the physical Crystal with the Ember and replaces one Rare crafting material",
+            "quest-transition.spec.cjs :: Quest transition: Q036 room Crystal substitutes once per craft, survives replay, and persists through rejoin"
+          ],
+          "native": [
+            "Q036 restores the Crystal once only for a saved canonical victory with real stock"
+          ]
+        },
+        {
+          "text": "The held Crystal substitutes only one Rare or Epic Crafting Material unit per recipe. Reject Common and Uncommon materials and Crafting Material exclusions including Trade Goods.",
+          "browser": [
+            "quest-transition.spec.cjs :: Quest transition: Q036 solo awards the physical Crystal with the Ember and replaces one Rare crafting material",
+            "quest-transition.spec.cjs :: Quest transition: Q036 room Crystal substitutes once per craft, survives replay, and persists through rejoin"
+          ],
+          "native": [
+            "Crystal substitutes only one Rare or Epic material unit",
+            "Crystal cannot substitute a Common material",
+            "Crystal skips Rare or Epic cards the workbook excludes from Crafting Materials"
+          ]
+        },
+        {
+          "text": "Ordinary substitution leaves the Crystal in inventory, including after replay and reconnect. A recipe that explicitly consumes it may remove one copy.",
+          "browser": [
+            "quest-transition.spec.cjs :: Quest transition: Q036 room Crystal substitutes once per craft, survives replay, and persists through rejoin"
+          ],
+          "native": [
+            "Crystal is consumed only when the recipe explicitly requires it",
+            "explicit non-consumption text never consumes the Crystal",
+            "an explicitly consumed party-held Crystal is removed exactly once"
+          ]
+        }
+      ]
     }
   ]
 }

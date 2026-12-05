@@ -221,7 +221,7 @@ function mountainHeart(){
 
 test('each Mountain Heart decision records the same authored victory rewards once and survives replay',()=>{
  for(const choice of ['Seal','Harmonize','Shatter']){
-  const g=mountainHeart();g.lootDeck=['LT038','LT155','LT040'];
+  const g=mountainHeart();g.lootDeck=['LT038','LT155','LT040','LT159'];
   const initial=structuredClone(g),request={id:'heart-choice',actor:'Lyra',now:'2026-12-01T00:00:00Z'};
   const result=rewards.finishMountainHeart(g,choice,request);
   assert.equal(result.error,undefined);assert.deepEqual(g,initial);
@@ -233,9 +233,10 @@ test('each Mountain Heart decision records the same authored victory rewards onc
   assert.equal(c.day,2);assert.deepEqual(settled.xp,{Aldric:350,Lyra:350});assert.equal(settled.reputation,3);
   assert.deepEqual(settled.partyQuestItems,['LT172']);assert.deepEqual(settled.equipmentDecks.Legendary,[]);
   assert.equal(settled.inventory.Aldric[0].id,g.equipmentDecks.Legendary[0]);
-  assert.deepEqual(settled.inventory.Lyra,[{key:'loot:LT155',kind:'loot',id:'LT155',qty:1}]);
+  assert.deepEqual(settled.inventory.Lyra,['LT155','LT159'].map(id=>({key:'loot:'+id,kind:'loot',id,qty:1})));
   assert.deepEqual(settled.lootDeck,['LT038','LT040']);
   assert.deepEqual(result.receipt.mountainHeartEmber1061,{itemId:'LT155',status:'awarded',hero:'Lyra'});
+  assert.deepEqual(result.receipt.mountainHeartCrystal1061,{itemId:'LT159',status:'awarded',hero:'Lyra'});
   assert.equal(c.questRewardEquipmentOwed33622[0].hero,'Lyra');
   assert.equal(rewards.mountainHeartReady(settled),false);
   const restored=JSON.parse(JSON.stringify(settled)),beforeReplay=structuredClone(restored);
@@ -243,6 +244,27 @@ test('each Mountain Heart decision records the same authored victory rewards onc
   assert.match(rewards.finishMountainHeart(restored,choice,{...request,id:'new'}).error,/already recorded/);
   assert.deepEqual(restored,beforeReplay);
  }
+});
+
+test('Q036 restores the Crystal once only for a saved canonical victory with real stock',()=>{
+ const crystal={itemId:'LT159',status:'awarded',hero:'Lyra'};
+ const g=mountainHeart();g.lootDeck=['LT155','LT159'];
+ const completed=rewards.finishMountainHeart(g,'Seal',{id:'saved-choice',actor:'Lyra'});
+ assert.deepEqual(completed.receipt.mountainHeartCrystal1061,crystal);
+ const previous=structuredClone(completed.game);
+ const receipt=previous.campaign.questRewardReceipts33622[completed.receipt.key];
+ delete receipt.mountainHeartCrystal1061;
+ previous.inventory.Lyra=previous.inventory.Lyra.filter(row=>row.id!=='LT159');
+ previous.lootDeck.push('LT159');
+
+ const stale=structuredClone(previous);
+ stale.campaign.history=[];
+ assert.deepEqual(rewards.restoreMountainHeartLoot(stale),[]);
+ assert.deepEqual(stale.lootDeck,['LT159']);
+ assert.deepEqual(rewards.restoreMountainHeartLoot(previous),[crystal]);
+ assert.deepEqual(previous.lootDeck,[]);
+ assert.deepEqual(rewards.restoreMountainHeartLoot(structuredClone(previous)),[]);
+ assert.deepEqual(rewards.mountainHeartChoiceReceipt(previous).mountainHeartEmber1061,completed.receipt.mountainHeartEmber1061);
 });
 
 test('Mountain Heart Ember preserves physical stock and falls back from a Downed completing Hero',()=>{

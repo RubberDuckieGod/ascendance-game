@@ -102,7 +102,7 @@ test('LT031 migrates an older two-copy save only once, and cleared Chainworks Ga
  g.lootDeck=['LT015'];
  g.lootDiscard=[ore];
  Object.assign(g.campaign,{refinedIronStock1061:4,steelIngotStock1061:6,obsidianStock1061:3,hardwoodStock1061:3,
-  leatherHideStock1061:3,fineLeatherStock1061:3,linenClothStock1061:3,dwarvenSteelStock1061:3,currentQuest:'Q055',
+  leatherHideStock1061:3,fineLeatherStock1061:3,linenClothStock1061:3,dwarvenSteelStock1061:3,fineSilkStock1061:3,currentQuest:'Q055',
   lastQuestOutcome:{quest:'Q055',day:3,outcome:'Completed'},questStatus:{Q055:'Completed'}});
  g.tiles['1,0']={id:'L189',name:'Leviathan Chainworks',revealed:true,visited:true,enemies:[]};
  g.hero.x=1;

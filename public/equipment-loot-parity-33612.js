@@ -207,7 +207,8 @@ function baseExtraAttackMods(h,c,q,forBasic=false){
  if(eq(h,'EQ038')&&alliesAtEnemy(h,en))post+=2
  if(eq(h,'EQ039')&&harmfulEnemy(en)&&markOnce(h,'eq039','round'))bonus+=1
  if(eq(h,'EQ042')&&Number(en.activatedRound33612||0)!==Number(G().round||0))post+=2
- if(eq(h,'EQ046')&&!moved)bonus+=1
+ const deadlyAim=globalThis.ascStatusRules33627?.deadlyAim(G(),h)||0;
+ if(deadlyAim){bonus+=deadlyAim;notes.push('Deadly Aim +1')}
  if(eq(h,'EQ050'))post+=1
  if(eq(h,'EQ056')&&!moved){bonus+=2;if(markOnce(h,'eq056ignore','round'))ignore=Math.max(ignore,2)}
  if(eq(h,'EQ060'))ignore=99
@@ -225,9 +226,9 @@ function baseExtraAttackMods(h,c,q,forBasic=false){
  if(eq(h,'EQ124')&&!moved&&melee&&markOnce(h,'eq124','round'))bonus+=1
  if(en.eq125Guide33612&&en.eq125Guide33612.round===G().round&&en.eq125Guide33612.owner!==h){bonus+=1;delete en.eq125Guide33612;notes.push('Guiding Light +1')}
  if(eq(h,'EQ126')&&moved&&markOnce(h,'eq126','round'))bonus+=1
- if(eq(h,'EQ127')&&!moved&&markOnce(h,'eq127','round'))bonus+=1
  if(eq(h,'EQ128')&&s.eq128Enc!==enc){ignore=Math.max(ignore,1);s.eq128Enc=enc}
- if(eq(h,'EQ130')&&heroHp(h)<=heroMax(h)/2&&markOnce(h,'eq130','round'))bonus+=1
+ const firstAttackBonus=globalThis.ascStatusRules33627?.takeFirstAttackWeaponBonus(G(),h)||0;
+ if(firstAttackBonus){bonus+=firstAttackBonus;notes.push(wdef(h)?.id==='EQ127'?'Steady Aim +1':'Desperate Swing +1')}
  if(eq(h,'EQ131')&&enemyArmor(en)>=2&&s.eq131Enc!==enc){ignore=Math.max(ignore,1);s.eq131Enc=enc}
  if(eq(h,'EQ133')&&sameLocEnemyCount(h)===1&&markOnce(h,'eq133','round'))bonus+=1
  if(eq(h,'EQ134')&&noOtherHeroAtEnemy(h,en)&&markOnce(h,'eq134','round'))bonus+=1

@@ -17,7 +17,9 @@ async function cacheRoom(t,id,encounters,stock,carried=[],equipmentDecks,configu
  t.after(async()=>{for(const socket of clients)socket.close();await stop(proc);fs.rmSync(dir,{recursive:true,force:true})});
  const g=game(false);
  g.hero={x:0,y:0};Object.assign(g.heroRuntimeStates.Rowan,{x:0,y:0});
- const tiles={L005:{name:'Ancient Ruins',terrain:'Ruins',encounterLevel:1},L018:{name:'Abandoned Mine',terrain:'Mine',encounterLevel:3},
+ const tiles={L005:{name:'Ancient Ruins',terrain:'Ruins',encounterLevel:1},
+  L010:{name:'Goblin Encampment',terrain:'Forest',type:'Camp',traits:['Outdoor','Goblin Camp'],encounterLevel:3},
+  L018:{name:'Abandoned Mine',terrain:'Mine',encounterLevel:3},
   L033:{name:'Lava Vent',terrain:'Cave',type:'Volcanic Cavern',traits:['Underground','Volcanic'],encounterLevel:4},
   L035:{name:'Forgotten Forge',terrain:'Forge',type:'Ancient Forge',traits:['Underground','Ancient Forge'],encounterLevel:3},
   L045:{name:'Ancient Oak',terrain:'Forest',type:'Natural Landmark',traits:['Outdoor','Ancient Tree'],encounterLevel:1}};
@@ -41,6 +43,47 @@ async function cacheRoom(t,id,encounters,stock,carried=[],equipmentDecks,configu
  return {rowan,aldric,file,enter,join,read:()=>JSON.parse(fs.readFileSync(file,'utf8')).state,
   async restart(){for(const socket of clients)socket.close();await stop(proc);await launch()}};
 }
+
+test('Loot the Camp grants two matched physical Loot cards and 50 Gold once after its actual room combat clears',{timeout:20000},async t=>{
+ const sealed={id:'LT073',qty:1,sealed:true};
+ const stock=['LT073','LT044','LT119','LT100',sealed];
+ const room=await cacheRoom(t,'L010',[cacheCombat],stock,[],null,game=>{
+  Object.assign(game.campaign,{currentQuest:'Q004',activeEvent:'WE002',questStatus:{Q004:'Available'}});
+ });
+ const pending=await room.enter();
+ const encounterSerial33621=pending.encounterSerial33621;
+ const started=await room.rowan.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{encounterSerial33621,spawnedEnemies:[cacheSpawn('camp-raider')]});
+ assert.equal(started.type,'EXPLORATION_COMMAND_ACK',started.data.reason);
+ const receipt=started.data.result.firstVisitCache1061;
+ assert.equal(receipt.stage,'waiting');
+ assert.equal(room.read().game.gold,0);
+ assert.deepEqual(room.read().game.lootDeck,stock);
+ const action=await room.rowan.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,combatPending33621:true});
+ assert.equal(action.type,'TURN_COMMAND_ACK',action.data.reason);
+ const defeat={id:'END-CAMP-COMBAT',changes:[{enemyId:receipt.enemyIds[0],hpDelta:-2,remove:true}]};
+ const peerStart=room.aldric.messages.length;
+ const lethal=await room.rowan.rpc('COMBAT_COMMAND',null,defeat);
+ assert.equal(lethal.type,'COMBAT_COMMAND_ACK',lethal.data.reason);
+ const after=room.read().game;
+ const resolved=after.firstVisitCaches1061.entries.L010;
+ assert.equal(resolved.stage,'resolved');
+ assert.equal(resolved.reward.name,'Loot the Camp');
+ assert.equal(resolved.reward.gold,50);
+ assert.deepEqual([...resolved.reward.itemIds].sort(),['LT044','LT073']);
+ assert.deepEqual(after.inventory.Rowan.map(item=>item.id).sort(),['LT044','LT073']);
+ assert.deepEqual(after.inventory.Aldric,[]);
+ assert.deepEqual(after.lootDeck,['LT119','LT100',sealed]);
+ assert.equal(after.gold,65);
+ const payouts=after.goldLedger1067.entries.filter(entry=>entry.source==='First Visit reward');
+ assert.equal(payouts.length,1);
+ assert.equal(payouts[0].cardId,'L010');
+ await room.aldric.wait(peerStart,packet=>packet.type==='RESOURCE_STATE'&&packet.data.resources.inventory.Rowan.some(item=>item.id==='LT073'));
+
+ await room.rowan.rpc('COMBAT_COMMAND',null,defeat);
+ await room.restart();
+ const peer=await room.join('Aldric'),reloaded=(await peer.canonical()).data.game;
+ for(const field of ['inventory','lootDeck','gold','goldLedger1067','firstVisitCaches1061'])assert.deepEqual(reloaded[field],after[field],field);
+});
 
 test('Forgotten Smith’s Workshop rewards its initiating Hero only after the connected fight and settles once across reconnect', {timeout:20000},async t=>{
  const stock=['LT044',{id:'LT100',qty:2}],r=await cacheRoom(t,'L035',[cacheCombat],stock);
