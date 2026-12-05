@@ -131,11 +131,14 @@ function fixture(options={}){
  for(const effect of options.priorEnemyDamage||[]){const enemy=Object.values(g.tiles).flatMap(t=>t.enemies).find(e=>enemyId322(e)===effect.id);ascEnemyWorld1074.run(g,enemy,'afterDamage',[ascEnemyWorld1074.normalHero(g,effect.hero),effect.amount]);if(effect.sourceDefeated)for(const t of Object.values(g.tiles))t.enemies=t.enemies.filter(e=>e!==enemy)}
  for(const piece of options.enemyPieces||[])ascEnemyWorld1074.apply(g,{type:'piece',...piece});
  g.gold=0;g.heroKills3259={};
+ if(options.kaelSequenceActions)(g.equippedInstances1061??={}).Kael={Weapon:{id:'EQ054',instanceId:'native-kael-crossbow'}};
  lobbyClose();render();
  const save=serializableGameState();save.adventureStarted32723=true;save.game.adventureStarted32723=true;
  if(options.savedGarrukStatus)save.game.heroRuntimeStates.Garruk.conditions=[options.savedGarrukStatus];
  save.game.roomAuthority3300={version:'3.36.21',round:g.round,phase:'Hero Phase',turnHero:actor,started:Object.fromEntries(party.map(h=>[h,h===actor||Object.hasOwn(options.turnActions||{},h)])),actions:Object.fromEntries(party.map(h=>[h,options.turnActions?.[h]??(h===actor?3:0)])),startSeqByHero:Object.fromEntries(party.map(h=>[h,h===actor||Object.hasOwn(options.turnActions||{},h)?1:0])),passed:Object.fromEntries(party.map(h=>[h,false])),activationSeq:1,seq:4};
  save.explorationAuthority3305={version:'3.30.7',seq:1,pendingByHero:{}};
+ if(options.kaelSequenceActions)save.game[ascKaelPerfectSequence1061.historyField]={
+  activation:ascStatusRules33627.activationToken(save.game,'Kael'),types:options.kaelSequenceActions};
  return {save,party,actor};
 }
 async function setup(browser,options={},multi=false){
@@ -277,11 +280,41 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ054 Heavy Crossb
  }finally{await room.close()}
 });
 
+for(const multi of [false,true])test(`${multi?'Room':'Solo'}: Kael’s Perfect Sequence repeats a loaded Heavy Crossbow Basic Attack for free`,async({browser},info)=>{
+ const round=3;
+ const room=await setup(browser,{party:['Kael','Aldric'],round,turnActions:{Kael:1},heroLevels:{Kael:15},heroXp:{Kael:11900},
+  kaelSequenceActions:['Attack','Move','Search'],
+  questState:{levelRuntime3360:{quest:'Q003',round,hero:{Kael:{used:{},round:{actionTypes:['Attack','Move','Search']},buff:{}}}}},
+  tiles:{'0,0':{id:'L001'},'1,0':{id:'L007'},'2,0':{id:'L001'}},equipped:{Kael:{Weapon:'EQ054'}},
+  enemies:[{id:'E018',key:'2,0',patch:{hp:40,max:40}}]},multi);
+ const [owner]=room.pages,sequence=owner.locator('[data-lv3360="15"]');
+ const read=page=>page.evaluate(()=>({hp:g.tiles['2,0'].enemies[0].hp,actions:heroActionCount('Kael'),
+  copy:ascEnemyHeroAttack1074.reloadableCrossbow(g,'Kael')?.copy,
+  unloaded:ascEnemyHeroAttack1074.crossbowUnloaded(g,'Kael')}));
+ try{
+  const before=await read(owner);
+  const attack=await owner.evaluate(()=>ascEnemyHeroAttack1074.preview(g,'Kael',{key:'2,0'}).attackValue);
+  expect(before.copy).toBe('EQ054:copy:native-kael-crossbow');
+  expect(before.unloaded).toBe(false);
+  await expect(sequence).toBeEnabled();
+  await sequence.evaluate(button=>button.click());
+  const expected={...before,hp:40-attack,unloaded:true};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(expected);
+  await expect(sequence).toBeDisabled();
+  await reload(room,0);
+  await expect.poll(()=>read(owner)).toEqual(expected);
+  await expect(sequence).toBeDisabled();
+  await info.attach('perfect-sequence-heavy-crossbow',{
+   body:JSON.stringify({before,expected},null,2),contentType:'application/json'});
+ }finally{await room.close()}
+});
+
 for(const multi of [false,true])test(`${multi?'Room':'Solo'}: Lucien’s Perfect Riposte automatically fires and unloads his Heavy Crossbow`,async({browser},info)=>{
  test.setTimeout(65000);
  const room=await setup(browser,{party:['Aldric','Lucien'],heroes:{Aldric:{key:'2,0'}},heroLevels:{Lucien:14},heroXp:{Lucien:10400},
   tiles:{'0,0':{id:'L001'}},equipped:{Lucien:{Weapon:'EQ054',Armor:'EQ092'}},
-  enemies:[{id:'E018',key:'0,0',patch:{hp:40,max:40}}]},multi);
+  // The authenticated phase rolls its own d6. Any roll here must qualify for Perfect Riposte.
+  enemies:[{id:'E018',key:'0,0',patch:{hp:40,max:40,attack:1}}]},multi);
  const [owner]=room.pages;
  const read=page=>page.evaluate(()=>({hp:g.tiles['0,0'].enemies[0]?.hp,Lucien:ascStatusRules33627.body(g,'Lucien').hp,
   unloaded:ascEnemyHeroAttack1074.crossbowUnloaded(g,'Lucien'),riposte:g.perfectRiposte1061}));

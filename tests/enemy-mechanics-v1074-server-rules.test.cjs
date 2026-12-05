@@ -534,6 +534,83 @@ test('A Heavy Crossbow Counter Strike saves its exact copy unloaded only through
  assert.equal(joined.heroRuntimeStates[hero].discard[0].uid,card.uid);
 });
 
+test('Kael’s Perfect Sequence authenticates Attack, Move and Search before the 0 Action Heavy Crossbow repeat',async()=>{
+ const Attack=require('../public/enemy-hero-attack-v1074.js'),Sequence=require('../public/kael-perfect-sequence-1061.js');
+ const hero='Kael',name='ENEMY1074-'+(++roomSerial),file=path.join(dir,name+'.json');
+ const g=fixture('E018',{enemy:{hp:40,max:40},setup(game,enemy){
+  game.partyHeroes=[hero,'Aldric'];game.activeHero=hero;game.hero={x:2,y:0};
+  Object.assign(game.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  game.xp[hero]=11900;game.levels[hero]=15;
+  game.heroRuntimeStates={[hero]:{hp:9,maxHp:9,x:0,y:0,actions:4,conditions:[],deck:[],hand:[],discard:[]}};
+  game.equipped[hero]={Weapon:'EQ054',Accessory:[]};game.inventory[hero]=[];
+  game.equippedInstances1061={[hero]:{Weapon:{id:'EQ054',instanceId:'sequence-auth-equipped'}}};
+  game.tiles['0,0'].enemies=[];game.tiles['2,0'].enemies=[enemy];
+  Object.assign(game.tiles['1,0'],{id:'L007',searchLimit:1,searchCount:0});
+  Object.assign(game.tiles['2,0'],{id:'L001'});
+  game.searchDeck=[{id:'SD001',name:'Hidden Cache',category:'Discovery',elig:['Any'],text:'Draw 1 Loot card.'}];
+  game.lootDeck=['LT031'];
+  game.roomAuthority3300={version:'3.36.21',round:1,phase:'Hero Phase',turnHero:hero,
+   actions:{[hero]:4,Aldric:0},passed:{},started:{[hero]:true,Aldric:false},startSeqByHero:{[hero]:1,Aldric:0},activationSeq:1,seq:1};
+ }});
+ fs.writeFileSync(file,JSON.stringify({room:name,state:{adventureStarted32723:true,game:g}}));
+ const a=await connect(name,hero),b=await connect(name,'Aldric');
+ for(const client of [a,b])await client.wait(client.send('JOIN',{}),m=>m.type==='ROOM_STATE');
+ const before=(await a.canonical()).data.game;
+ const targetId=one(before).roomEnemyId3301,bow=Attack.reloadableCrossbow(before,hero);
+ const request={id:'PERFECT-SEQUENCE-SAVED',targetId,copy:bow.copy};
+ const use=(client=a,command=request)=>client.rpc('MECHANICS_COMMAND',Sequence.op,command);
+ assert.match((await use()).data.reason,/two other different Actions/);
+ assert.equal((await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:'completed-basic-attack-payment',combatPending33621:true})).type,'TURN_COMMAND_ACK');
+ const frame={eventId:'sequence-original-strike',attackerId:hero,attackerKind:'hero',isAttack:true,weaponAttack:true,
+  weaponId:'EQ054',ranged:true,melee:false,damageType:'Physical'};
+ const incoming=7;
+ const original=await a.rpc('COMBAT_COMMAND','',{changes:[{enemyId:targetId,hpDelta:-incoming}],
+  enemyEvents1074:[{enemyId:targetId,incoming,attack:frame,beforeState:{},afterDamage:incoming}]});
+ assert.equal(original.type,'COMBAT_COMMAND_ACK',original.data.reason);
+ assert.deepEqual(Sequence.types((await a.canonical()).data.game,true),['Attack']);
+ assert.equal((await a.rpc('MECHANICS_COMMAND','RELOAD_HEAVY_CROSSBOW_1061')).type,'MECHANICS_COMMAND_ACK');
+ assert.equal((await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:'move'})).type,'TURN_COMMAND_ACK');
+ const moved=await a.rpc('HERO_COMMAND','',{changes:[{hero,to:{x:1,y:0}}],enemyMoves1074:[
+  {hero,fromKey:'0,0',toKey:'1,0',forced:false,surcharge:0,entryHpDelta:0,ordinaryPaid1061:true}]});
+ assert.equal(moved.type,'HERO_COMMAND_ACK',moved.data.reason);
+ assert.deepEqual(Sequence.types((await a.canonical()).data.game,true),['Attack','Move']);
+ const draw=await a.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:'1,0',eligibleCardIds:['SD001'],free:false,source:'Search'});
+ assert.equal(draw.type,'EXPLORATION_COMMAND_ACK',draw.data.reason);
+ assert.match((await use()).data.reason,/current prompt/);
+ const search=await a.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',{canonicalHiddenCache1061:true});
+ assert.equal(search.type,'EXPLORATION_COMMAND_ACK',search.data.reason);
+ const ready=(await b.canonical()).data.game;
+ assert.equal(ready.heroRuntimeStates[hero].actions,0);
+ assert.equal(ready.roomAuthority3300.turnHero,hero);
+ assert.deepEqual(Sequence.types(ready,true),['Attack','Move','Search']);
+ assert.equal((await use(b)).type,'MECHANICS_COMMAND_REJECTED');
+ const blocked=file+'.tmp';fs.mkdirSync(blocked);
+ try{assert.match((await use()).data.reason,/could not be saved/)}finally{fs.rmdirSync(blocked)}
+ const rolledBack=(await b.canonical()).data.game;
+ assert.equal(Sequence.used(rolledBack),false);
+ assert.equal(one(rolledBack).hp,33);
+ assert.equal(Attack.crossbowUnloaded(rolledBack,hero),false);
+ const reply=await use();
+ assert.equal(reply.type,'MECHANICS_COMMAND_ACK',reply.data.reason);
+ assert.equal(reply.data.result.cost,0);
+ assert.equal(reply.data.result.perfectSequence.armor,0);
+ const settled=(await b.canonical()).data.game;
+ assert.equal(Attack.crossbowUnloaded(settled,hero),true);
+ assert.equal(settled.heroRuntimeStates[hero].actions,0);
+ assert.equal(one(settled).hp,33-reply.data.result.perfectSequence.damage);
+ assert.deepEqual(Sequence.receipt(settled),reply.data.result.perfectSequence);
+ assert.equal((await use()).data.duplicate,true);
+ const credential=(await a.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+ const ended=once(a.ws,'close');a.ws.terminate();await ended;
+ const resumed=await connect(name,hero);
+ await resumed.wait(resumed.send('JOIN',{rejoinToken3321:credential}),m=>m.type==='ROOM_STATE');
+ for(const game of [(await resumed.canonical()).data.game,JSON.parse(fs.readFileSync(file,'utf8')).state.game]){
+  assert.deepEqual(Sequence.receipt(game),Sequence.receipt(settled));
+  assert.equal(one(game).hp,one(settled).hp);
+  assert.equal(Attack.crossbowUnloaded(game,hero),true);
+ }
+});
+
 test('Level 14 Perfect Riposte commits its authenticated Heavy Crossbow Attack once per round',async()=>{
  const Attack=require('../public/enemy-hero-attack-v1074.js');
  const Riposte=require('../public/perfect-riposte-1061.js'),hero='Lucien';
