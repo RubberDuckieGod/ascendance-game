@@ -7,7 +7,7 @@ const rewards=require('../public/quest-rewards-rules-33622.js');
 const encounter=require('../public/encounter-effects-v1070.js');
 const encounterDeck=require('../public/encounter-deck-rules-33624.js');
 const firstVisitCaches=require('../server/first-visit-cache-1061.js');
-const directlySourcedLoot=['LT031','LT037','LT038','LT039','LT040','LT041','LT042','LT043','LT044','LT045','LT047','LT049','LT051','LT052','LT054','LT055','LT056','LT058','LT059','LT060','LT062','LT064','LT065','LT067','LT068','LT069','LT070','LT072','LT073','LT082','LT084','LT086','LT087','LT089','LT093','LT094','LT098','LT100','LT101','LT102','LT103','LT104','LT105','LT106','LT135','LT155','LT160','LT191'];
+const directlySourcedLoot=['LT031','LT037','LT038','LT039','LT040','LT041','LT042','LT043','LT044','LT045','LT047','LT048','LT049','LT051','LT052','LT053','LT054','LT055','LT056','LT057','LT058','LT059','LT060','LT061','LT062','LT063','LT064','LT065','LT067','LT068','LT069','LT070','LT072','LT073','LT082','LT084','LT086','LT087','LT089','LT093','LT094','LT098','LT100','LT101','LT102','LT103','LT104','LT105','LT106','LT135','LT155','LT160','LT191'];
 
 function game(){
  return {gold:10,phase:'End Phase',partyHeroes:['Rowan','Lyra'],inventory:{Rowan:[]},campaign:{downtime:true,currentQuest:'Q003',day:4,lastQuestOutcome:{quest:'Q003',day:4,outcome:'Failed'}}};

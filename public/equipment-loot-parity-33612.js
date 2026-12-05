@@ -330,7 +330,6 @@ function installDefenseHealing(){
  // Apply Equipment protections to every damage source routed through the shared damage function.
  if(typeof globalThis.damageHeroBy==='function'){const old=globalThis.damageHeroBy;globalThis.damageHeroBy=function(h,n,label='Effect'){n=Number(n||0);let s=es(h),txt=String(label||''),round=Number(G()?.round||0),hp=heroHp(h);for(const a of (globalThis.partyHeroes?.()||[])){if(a!==h&&sameLoc(a,h)&&eq(a,'EQ092')&&markOnce(a,'eq092','round')&&n>0){n=Math.max(0,n-1);logx(`Knight's Plate — Protector: damage to ${globalThis.heroDisplayName?.(h)||h} reduced by 1.`);break}}
    if(n>0&&eq(h,'EQ077')&&/attack/i.test(txt)&&markOnce(h,'eq077','round')){n=Math.max(0,n-1);logx('Wooden Buckler — Quick Block: damage reduced by 1.')}
-   if(n===1&&eq(h,'EQ083')&&markOnce(h,'eq083','round')){n=0;logx('Studded Leather — Reinforced: 1 damage reduced to 0.')}
    if(n>0&&eq(h,'EQ094')&&/fire|burn|flame|ember/i.test(txt)){n=Math.max(0,n-2);logx('Dragonhide Cuirass — Fire damage reduced by 2.')}
    if(n>0&&eq(h,'EQ096')&&/magic|magical|arcane|fire|cold|frost|lightning|radiant|shadow|element/i.test(txt)&&markOnce(h,'eq096','round')){n=Math.max(0,n-2);logx('Runed Battlerobes — Runic Ward: damage reduced by 2.')}
    if(n>0&&eq(h,'EQ135')&&/magic|magical|arcane|fire|cold|frost|lightning|radiant|shadow|element/i.test(txt)&&markOnce(h,'eq135','round')){n=Math.max(0,n-1);logx("Initiate's Robes — Spellguard: damage reduced by 1.")}

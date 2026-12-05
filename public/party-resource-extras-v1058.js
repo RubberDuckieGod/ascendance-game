@@ -111,7 +111,10 @@ function finishRoll(g,actor,env={}){const p=pending(g);if(!p||p.actor!==actor||p
   }
   const amount=p.kind==='hazard'?statuses?.trailwiseDamage(g,h,n,{encounter:world?.encounter(g),log:env.log})??n:n;
   if(amount&&env.damage)env.damage(g,h,amount,source);
-  else if(amount){const b=body(g,h);if(b)b.hp=Math.max(0,Number(b.hp||0)-amount)}
+  else if(amount){
+   const b=body(g,h),pending=statuses?.damageArmor1061(g,h,amount,{log:env.log})??amount;
+   if(b)b.hp=Math.max(0,Number(b.hp||0)-pending);
+  }
   heroChanged=true;
  };
  const heal=(h,n)=>{if(env.heal)env.heal(g,h,n);else{const b=body(g,h);if(b&&b.hp>0)b.hp=Math.min(Number(b.maxHp||b.hp),b.hp+n);}heroChanged=true;};

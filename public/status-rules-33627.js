@@ -185,37 +185,97 @@ function trailwiseDamage(g,hero,amount,{encounter,unavoidable,log}={}){
  log?.("Warden's Hide — Trailwise: first Hazard damage ignored.");
  return 0;
 }
-function scaleMailScope1061(g){
+const damageArmorMarkers1061={EQ083:'eq083:round',EQ087:'eq087:round'};
+function armorDefenseScope1061(g){
  const c=g.campaign||{};
  return JSON.stringify([c.instanceId32537??'',c.currentQuest??'',c.questAttempt??c.attempt??'',g.questTransitionAuthority33626?.epoch??g.partyResourceEpoch1058??0]);
 }
-function scaleMailUsedRound1061(g,h){
- const unit=body(g,h),mark=unit?.armorDefense1061;
- if(mark)return mark.scope===scaleMailScope1061(g)?mark.rounds?.EQ087:undefined;
- return unit?.equipmentLoot33612?.['eq087:round'];
+function armorDefenseReady1061(g,h,id){
+ const unit=body(g,h),key=damageArmorMarkers1061[id],round=Number(g?.round);
+ if(!key||!Number.isSafeInteger(round)||!g.partyHeroes?.includes(h)||!(Number(unit?.hp)>0)||g.equipped?.[h]?.Armor!==id)return false;
+ const saved=unit.armorDefense1061;
+ if(!saved)return unit.equipmentLoot33612?.[key]!==round;
+ return saved.scope!==armorDefenseScope1061(g)||saved.rounds?.[id]!==round;
+}
+const reinforcedDamageCards1061={Malachar:{'H011-012':1,'H011-019':1},Garruk:{'H012-002':1,'H012-012':1,'H012-019':2},Veyra:{'H013-012':1}};
+function overchargedCastingDraw1061(before,after){
+ if(!Array.isArray(before.deck)||!Array.isArray(after.deck)||before.deck.length<3||after.deck.length!==before.deck.length-3)return false;
+ const kept=[...after.hand,...after.discard];
+ return before.deck.slice(0,3).every(card=>kept.some(row=>row.uid===card.uid&&row.id===card.id))&&
+  after.deck.every((card,index)=>card.uid===before.deck[index+3].uid&&card.id===before.deck[index+3].id);
+}
+function matchDiscardedAction1061(before,after,eligible){
+ if(!Array.isArray(before?.hand)||!Array.isArray(after?.hand)||!Array.isArray(after?.discard))return null;
+ return before.hand.find(card=>typeof card.uid==='string'&&card.speed==='Action'&&eligible(card)&&
+  !before.discard?.some(row=>row.uid===card.uid)&&
+  ![...after.hand,...(after.deck||[])].some(row=>row.uid===card.uid)&&
+  after.discard.filter(row=>row.uid===card.uid).length===1&&
+  after.discard.some(row=>row.uid===card.uid&&row.id===card.id&&row.speed===card.speed&&Number(row.cost)===Number(card.cost)))||null;
+}
+function reinforcedDamageCard1061(hero,before,after){
+ return matchDiscardedAction1061(before,after,card=>reinforcedDamageCards1061[hero]?.[card.id]===Number(card.cost)&&
+  (card.id!=='H011-019'||overchargedCastingDraw1061(before,after)));
+}
+function shortDeckOverchargedCard1061(before,after){
+ if(!Array.isArray(before?.deck)||before.deck.length>=3)return null;
+ return matchDiscardedAction1061(before,after,card=>card.id==='H011-019'&&Number(card.cost)===1);
+}
+function volatileMagicCard1061(before,after){
+ return matchDiscardedAction1061(before,after,card=>card.id==='H011-015'&&Number(card.cost)===1);
+}
+const arcaneOverloadCosts1061={
+ 'H011-002':2,'H011-003':2,'H011-004':2,'H011-005':3,'H011-006':3,'H011-007':2,
+ 'H011-008':2,'H011-009':2,'H011-010':2,'H011-017':3,'H011-020':3,
+};
+function arcaneOverloadEligible1061(card){
+ return !!card&&card.speed==='Action'&&arcaneOverloadCosts1061[card.id]===Number(card.cost);
+}
+function arcaneOverloadCard1061(before,after){
+ return matchDiscardedAction1061(before,after,arcaneOverloadEligible1061);
+}
+function reinforcedUsed1061(g,h){
+ const saved=body(g,h)?.armorDefense1061;
+ return !!saved&&saved.scope===armorDefenseScope1061(g)&&saved.rounds?.EQ083===Number(g.round);
+}
+function recordArmorDefense1061(g,h,id,log){
+ const unit=body(g,h),scope=armorDefenseScope1061(g),round=Number(g.round);
+ const saved=unit.armorDefense1061;
+ const rounds=saved?.scope===scope?{...saved.rounds}:{};
+ if(!saved)for(const [armor,key] of Object.entries(damageArmorMarkers1061)){
+  if(unit.equipmentLoot33612?.[key]===round)rounds[armor]=round;
+ }
+ unit.armorDefense1061={scope,rounds:{...rounds,[id]:round}};
+ log?.(id==='EQ083'?'Studded Leather — Reinforced: prevented 1 damage.':'Scale Mail — Overlapping Plates: reduced ranged Attack damage by 1.');
+}
+function damageArmor1061(g,h,value,{unavoidable=false,log}={}){
+ if(unavoidable||value!==1||!armorDefenseReady1061(g,h,'EQ083'))return value;
+ recordArmorDefense1061(g,h,'EQ083',log);
+ return 0;
 }
 function reduceScaleMail1061(g,h,value,{rangedAttack=false,armorSuppressed=false,unavoidable=false,log}={}){
- const round=Number(g.round);
- if(value<=0||!rangedAttack||armorSuppressed||unavoidable||!Number.isSafeInteger(round)||
-    !g.partyHeroes?.includes(h)||g.equipped?.[h]?.Armor!=='EQ087'||scaleMailUsedRound1061(g,h)===round)return value;
- body(g,h).armorDefense1061={scope:scaleMailScope1061(g),rounds:{EQ087:round}};
- log?.('Scale Mail — Overlapping Plates: reduced ranged Attack damage by 1.');
- return value-1;
+ if(value<=0||!rangedAttack||armorSuppressed||unavoidable||!armorDefenseReady1061(g,h,'EQ087'))return value;
+ recordArmorDefense1061(g,h,'EQ087',log);
+ return Math.max(0,value-1);
 }
-function preserveScaleMail1061(before,next,{phaseResult=false,freshAttempt=false}={}){
- const scope=scaleMailScope1061(next),sameAttempt=!freshAttempt&&scope===scaleMailScope1061(before);
+
+function preserveArmorDefense1061(before,next,{phaseResult=false,freshAttempt=false}={}){
+ const scope=armorDefenseScope1061(next),sameAttempt=!freshAttempt&&scope===armorDefenseScope1061(before);
+ const round=Number(before.round);
  for(const h of next.partyHeroes||[]){
   const old=body(before,h),unit=body(next,h);
   if(!unit)continue;
-  const received=unit.armorDefense1061,sourceRound=Number(before.round);
-  const committed=sameAttempt&&phaseResult&&received?.scope===scope&&received.rounds?.EQ087===sourceRound&&
-   before.equipped?.[h]?.Armor==='EQ087';
-  const round=committed?sourceRound:sameAttempt?scaleMailUsedRound1061(before,h):undefined;
-  if(Number.isSafeInteger(round))unit.armorDefense1061={scope,rounds:{EQ087:round}};
-  else delete unit.armorDefense1061;
-  const legacy=old?.equipmentLoot33612?.['eq087:round'];
-  if(sameAttempt&&Number.isSafeInteger(legacy))(unit.equipmentLoot33612??={})['eq087:round']=legacy;
-  else if(unit.equipmentLoot33612)delete unit.equipmentLoot33612['eq087:round'];
+  const canonical=old?.armorDefense1061;
+  const received=unit.armorDefense1061;
+  const rounds=sameAttempt&&canonical?.scope===scope?{...canonical.rounds}:{};
+  for(const [id,key] of Object.entries(damageArmorMarkers1061)){
+   if(sameAttempt&&phaseResult&&received?.scope===scope&&received.rounds?.[id]===round&&before.equipped?.[h]?.Armor===id)rounds[id]=round;
+   const legacy=old?.equipmentLoot33612?.[key];
+   if(sameAttempt&&Number.isSafeInteger(legacy)){
+    (unit.equipmentLoot33612??={})[key]=legacy;
+    if(!canonical&&rounds[id]===undefined)rounds[id]=legacy;
+   }else if(unit.equipmentLoot33612)delete unit.equipmentLoot33612[key];
+  }
+  if(Object.keys(rounds).length)unit.armorDefense1061={scope,rounds};else delete unit.armorDefense1061;
  }
 }
 let damageInterceptor1074=null,heroDamageContext=null;
@@ -230,9 +290,10 @@ function heroDamage(g,hero,amount,options={},apply){
   options.log?.(`Stormwoven Mail — Grounded: prevented ${blocked} Lightning damage.`);
  }
  pending=reduceScaleMail1061(g,hero,pending,options);
- if(!apply)return damage(unit,pending,options);
+ const context={...options,game:g,hero};
+ if(!apply)return damage(unit,pending,context);
  const previous=heroDamageContext;
- heroDamageContext={unit,options,used:false};
+ heroDamageContext={unit,options:context,used:false};
  try{return apply(pending)}finally{heroDamageContext=previous}
 }
 // A simultaneous effect records the affected Heroes before any of their fates are decided.
@@ -266,6 +327,8 @@ function damage(unit,amount,options={}){
  }
  if(!options.enemyRules1074&&damageInterceptor1074){const handled=damageInterceptor1074(unit,amount,options);if(handled!=null)return handled}
  if(!unit||Number(unit.hp)<=0)return 0;let value=Math.max(0,Number(amount)||0);if(!value)return 0;
+ if(options.game&&body(options.game,options.hero)===unit)value=damageArmor1061(options.game,options.hero,value,options);
+ if(!value)return 0;
  const type=String(options.damageType||'').toLowerCase();
  const witness=options.deferDefeat?{amount:value,type,conditions:conditions(unit).map(condition=>
   typeof condition==='object'&&condition!==null?{...condition}:condition)}:null;
@@ -289,7 +352,7 @@ function damage(unit,amount,options={}){
 }
 function tickDamage(unit,status,options,events){
  if(!has(unit,status)||Number(unit.hp)<=0)return;
- const amount=damage(unit,1,{damageType:status==='Burning'?'Fire':status==='Poisoned'?'Poison':'Physical',
+ const amount=damage(unit,1,{game:options.game,hero:options.hero,log:options.log,damageType:status==='Burning'?'Fire':status==='Poisoned'?'Poison':'Physical',
   beforeDefeat:options.beforeStatusDefeat?(loss)=>options.beforeStatusDefeat(status,loss,result(unit,options,[]).actions):undefined});
  events.push({status,kind:'damage',amount});
  if(unit.hp===0)options.onDefeat?.(unit,status);
@@ -333,7 +396,7 @@ function markHeroDefeated(g,h,{hasLivingAlly}={}){
  const p=position(g,h),companion=hasLivingAlly??(g.partyHeroes||[]).some(w=>{const q=position(g,w);return w!==h&&Number(body(g,w)?.hp)>0&&p&&q&&p.x===q.x&&p.y===q.y});
  return g.campaign.heroFates[h]={status:companion?'Downed':'Lost',quest:g.campaign.currentQuest,day:g.campaign.day};
 }
-function heroOptions(g,h,options){const b=body(g,h);return {round:g.round,token:options.token??activationToken(g,h),maxHp:options.maxHp??maxHp(g,h),...options,noHeal:!!(options.noHeal||b?.noHealUntilTurnEnd||b?.noHealUntilRound===g.round||b?.noHealEnemyTurn33611&&g.phase==='World Phase'),onDefeat:()=>{markHeroDefeated(g,h);options.onDefeat?.(h)}}}
+function heroOptions(g,h,options){const b=body(g,h);return {round:g.round,token:options.token??activationToken(g,h),maxHp:options.maxHp??maxHp(g,h),...options,game:g,hero:h,noHeal:!!(options.noHeal||b?.noHealUntilTurnEnd||b?.noHealUntilRound===g.round||b?.noHealEnemyTurn33611&&g.phase==='World Phase'),onDefeat:()=>{markHeroDefeated(g,h);options.onDefeat?.(h)}}}
 function nightglassEquipped(g,h){return g.equipped?.[h]?.Weapon==='EQ118'&&!has(body(g,h),'Disarmed')}
 function takeOpeningCut(g,h){
  const b=body(g,h),activation=b?.statusActivation33627;
@@ -519,5 +582,5 @@ function attackModifier(unit){return (has(unit,'Berserk')?2:0)+Number(has(unit,'
 function armorValue(unit,base,options={}){let value=Number(base||0)-Number(has(unit,'Vulnerable'))-Number(has(unit,'Cracked Armor'))-Number(has(unit,'Berserk'));if(has(unit,'Corroded'))value=Math.min(value-1,Number(options.printedArmor??unit?.armor??base));return Math.max(0,value)}
 function movementError(unit){if(has(unit,'Frozen')||has(unit,'Restrained'))return 'Frozen or Restrained figures cannot Move.';if(has(unit,'Stunned'))return 'Stunned figures cannot Move.';if(has(unit,'Rooted')||has(unit,'Knocked Down'))return 'Rooted or Knocked Down figures cannot voluntarily Move.';return null}
 function actionError(unit,options={}){if(has(unit,'Stunned'))return 'Stunned figures cannot perform Actions or Reactions.';if(options.duringTurn!==false&&has(unit,'Knocked Down'))return 'Your first Action must be Stand while Knocked Down.';return null}
-return {TEXT,definitions,woundActive,woundPending,woundSetup,woundReconcile,woundPreserve,pendingEclipseTile,eclipseCheck,name,conditions,has,remove,body,position,isConcealed,ignoresEngagement,canEnemyTarget,breakConcealment,maxHp,activationToken,smokeTurn,smokeAllowsMove,placeSmoke,expireSmoke,preserveSmoke,isHarmful,equipmentImmunity,application,recordApplication,recordTemporaryApplication,expire,expireRound,withRecovery,recoveryAmount,setRecoveryInterceptor1074,additionalActions,attackModifier,armorValue,attackEffects,killEffects,damage,heroDamage,deferredHeroFate,afterHeroDamage,preserveScaleMail1061,trailwiseReady,trailwiseDamage,setDamageInterceptor1074,start,end,heroStart,heroEnd,nightglassEquipped,takeOpeningCut,moveActionsUsed,recordMoveActions,heavyMoveError,recordEquipmentMove,deadlyAim,takeFirstAttackWeaponBonus,wearWeapon,deadeye,meleeAttackSource,takeRootedStance,takeWornEdge,armCleavingEdge,takeCleavingEdge,markHeroDefeated,movementError,actionError,canArmPerfectForm,armPerfectForm,perfectForm,preservePerfectForm};
+return {TEXT,definitions,woundActive,woundPending,woundSetup,woundReconcile,woundPreserve,pendingEclipseTile,eclipseCheck,name,conditions,has,remove,body,position,isConcealed,ignoresEngagement,canEnemyTarget,breakConcealment,maxHp,activationToken,smokeTurn,smokeAllowsMove,placeSmoke,expireSmoke,preserveSmoke,isHarmful,equipmentImmunity,application,recordApplication,recordTemporaryApplication,expire,expireRound,withRecovery,recoveryAmount,setRecoveryInterceptor1074,additionalActions,attackModifier,armorValue,attackEffects,killEffects,damage,heroDamage,deferredHeroFate,afterHeroDamage,armorDefenseReady1061,damageArmor1061,reinforcedDamageCard1061,reinforcedUsed1061,shortDeckOverchargedCard1061,volatileMagicCard1061,arcaneOverloadEligible1061,arcaneOverloadCard1061,preserveArmorDefense1061,preserveScaleMail1061:preserveArmorDefense1061,trailwiseReady,trailwiseDamage,setDamageInterceptor1074,start,end,heroStart,heroEnd,nightglassEquipped,takeOpeningCut,moveActionsUsed,recordMoveActions,heavyMoveError,recordEquipmentMove,deadlyAim,takeFirstAttackWeaponBonus,wearWeapon,deadeye,meleeAttackSource,takeRootedStance,takeWornEdge,armCleavingEdge,takeCleavingEdge,markHeroDefeated,movementError,actionError,canArmPerfectForm,armPerfectForm,perfectForm,preservePerfectForm};
 });

@@ -547,6 +547,13 @@ function healCore(g,h,n,context,actor){
  if(before<=0&&Number(b.hp)>0&&['Downed','Lost'].includes(g.campaign?.heroFates?.[h]?.status))g.campaign.heroFates[h]={status:'Active',quest:g.campaign.currentQuest,day:g.campaign.day};
  return Math.max(0,Number(b.hp)-before);
 }
+function tempestPressureDamage(g,h,context){
+ const status=typeof module==='object'&&module.exports?require('./status-rules-33627.js'):globalThis.ascStatusRules33627;
+ const damage=status?.damageArmor1061?.(g,h,1,{log:message=>log(g,message,context)})??1;
+ const unit=body(g,h);unit.hp=Math.max(0,Number(unit.hp)-damage);
+ if(unit.hp===0)status?.markHeroDefeated(g,h);
+ return damage;
+}
 function stormgateTempestEntry(g,h,tileKey,context={}){
  const c=g.campaign,t=g.tiles?.[tileKey];
  if(!['Q055','Q056','Q057'].includes(c?.currentQuest)||Number(c.c5Doomtide??2)<6||
@@ -559,12 +566,9 @@ function stormgateTempestEntry(g,h,tileKey,context={}){
   tempest[lens]=true;
   return;
  }
- const die=1+Math.floor((context.random||Math.random)()*6),b=body(g,h);
+ const die=1+Math.floor((context.random||Math.random)()*6);
  log(g,`Tempest Pressure: ${h} rolls ${die}.`,context);
- if(die<=2&&!named(conditions(g,h),'Guarded')){
-  b.hp=Math.max(0,Number(b.hp)-1);
-  if(b.hp===0){const status=typeof module==='object'&&module.exports?require('./status-rules-33627.js'):globalThis.ascStatusRules33627;status?.markHeroDefeated(g,h)}
- }
+ if(die<=2&&!named(conditions(g,h),'Guarded'))tempestPressureDamage(g,h,context);
 }
 function q060TempestEntry(g,h,tileKey,context={}){
  const c=g?.campaign,t=g?.tiles?.[tileKey],round=Number(g?.round),track=Number(c?.c5Doomtide);
@@ -582,14 +586,10 @@ function q060TempestEntry(g,h,tileKey,context={}){
   log(g,'Beacon Lens suppresses the Tempest Pressure roll.',context);
   return {round,suppressed:true,damage:0};
  }
- const die=1+Math.floor((context.random||Math.random)()*6),b=body(g,h);
+ const die=1+Math.floor((context.random||Math.random)()*6);
  log(g,`Tempest Pressure: ${h} rolls ${die}.`,context);
- const damage=die<=2&&!named(conditions(g,h),'Guarded')?1:0;
- if(damage){
-  b.hp=Math.max(0,Number(b.hp)-damage);
-  log(g,`Tempest Pressure: ${h} suffers 1 Damage.`,context);
-  if(b.hp===0){const status=typeof module==='object'&&module.exports?require('./status-rules-33627.js'):globalThis.ascStatusRules33627;status?.markHeroDefeated(g,h);}
- }
+ const damage=die<=2&&!named(conditions(g,h),'Guarded')?tempestPressureDamage(g,h,context):0;
+ if(damage)log(g,`Tempest Pressure: ${h} suffers ${damage} Damage.`,context);
  return {round,die,damage};
 }
 function entryPassives(g,moved,tileKey,args={},context={},actor=moved[0]){
