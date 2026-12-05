@@ -6,6 +6,8 @@ const Healing=require('./public/healing-summons-rules-33627.js');
 const Lighting=require('./public/lighting-loot-rules-1061.js');
 const HeroAttack=require('./public/enemy-hero-attack-v1074.js');
 const Maul=require('./public/maul-of-the-mountain-1061.js');
+const {hitFromActivation}=require('./server/dragonfire-counter-1061.js');
+const {enemyEntryRoute}=require('./server/dragonfire-overwatch-1061.js');
 
 const hero='Aldric';
 const cardId='H001-010';
@@ -41,6 +43,18 @@ function play(g,enemyId,cardUid){
  return {enemyId,cardUid,enemyName:target.printed.name};
 }
 
+function immediatePlay(g,played,source){
+ const target=indexedEnemy(g,played?.enemyId),{hitId,heroKey,enemyKey,route}=source||{};
+ if(!target||!identifier(hitId)||!hitFromActivation(g,target,hitId,true)||
+    heroKey!==World.key(Status.position(g,hero))||!revealed(g.tiles?.[heroKey])||!revealed(g.tiles?.[enemyKey])||
+    (route===undefined?target.key!==enemyKey:enemyEntryRoute(g,played.enemyId,route)?.at(-1)!==enemyKey))
+  return {error:'Brace requires the original Enemy’s immediate Attack on Aldric.'};
+ const context=World.context(g,target.enemy),distance=World.B.distance(context,enemyKey,heroKey);
+ if(distance>World.B.attackRange(context,context.enemy,enemyKey,heroKey,distance))
+  return {error:'Brace requires Aldric in range of the immediate Enemy Attack.'};
+ return {...played,immediate:{hitId,heroKey,enemyKey}};
+}
+
 function counter(g,played,hit){
  const target=indexedEnemy(g,played?.enemyId);
  if(!target||!identifier(played.cardUid))return {error:'This counterattack needs its current Brace and original Enemy.'};
@@ -51,10 +65,14 @@ function counter(g,played,hit){
  }
  if(!locationKey(heroKey)||!locationKey(enemyKey)||!Object.hasOwn(g.tiles,heroKey)||!Object.hasOwn(g.tiles,enemyKey)||
     !revealed(g.tiles[heroKey])||!revealed(g.tiles[enemyKey]))return {error:'Brace requires the current revealed locations of Aldric and his attacker.'};
+ if(played.immediate&&(hit.hitId!==played.immediate.hitId||hit.attackResolved!==true||
+    heroKey!==played.immediate.heroKey||enemyKey!==played.immediate.enemyKey))
+  return {error:'Brace must counter the same resolved immediate Attack.'};
  const qualifies=heroKey===enemyKey&&g.equipped?.[hero]?.Weapon==='EQ024'&&Healing.morningstarTarget(target.printed);
  const maulWeapon=Maul.weapon({...g,conditions:[]},hero);
  if(maulWeapon&&heroKey!==enemyKey)return {error:'Brace with the Maul requires the original attacker in Aldric’s Location.'};
- return {...played,heroHpBefore,heroHpAfter,heroKey,enemyKey,qualifies,...(maulWeapon?{maulWeapon}:{})};
+ return {...played,heroHpBefore,heroHpAfter,heroKey,enemyKey,qualifies,...(maulWeapon?{maulWeapon}:{}),
+  ...(played.immediate?{hitId:hit.hitId,attackResolved:true}:{})};
 }
 
 function settle(g,approved,strike,uses=[],options={}){
@@ -85,9 +103,11 @@ function settle(g,approved,strike,uses=[],options={}){
     !points(incoming)||incoming>9999||!points(afterDamage)||afterDamage!==enemyHpBefore-enemyHpAfter||
     !record(beforeState)||!Array.isArray(heroConditions))return {error:'The counterattack receipt does not match the Enemy’s current Health and damage.'};
 
+ if(current.immediate&&beforeState.activationToken!==current.hitId.slice(0,current.hitId.lastIndexOf('/')))
+  return {error:'Brace must use the immediate attacker’s current activation.'};
  const trial=structuredClone(g),original=indexedEnemy(trial,current.enemyId);
  // The standard phase worker runs Enemy attacks inside its World Phase.
- trial.phase='World Phase';
+ if(!current.immediate)trial.phase='World Phase';
  const enemy=original.enemy;
  enemy.hp=enemyHpBefore;
  enemy.enemyState1074=structuredClone(beforeState);
@@ -129,6 +149,7 @@ function settle(g,approved,strike,uses=[],options={}){
  const flamingLongswordRolls=flamingSword?strike.flamingLongswordRolls1061:null;
  const damage=withRules(trial,()=>World.damageEnemy(trial,enemy,incoming,attack,{
   dragonfireAttack:false,maulAttack:!!maulWeapon,flamingLongswordRolls,recordFlamingLongswordRolls:(kind,roll)=>{if(flamingLongswordRolls?.[kind]!==roll)missingRoll=true},
+  flamingLongswordTurn:current.immediate?World.flamingLongswordTurn(g):null,
  }));
  if(missingRoll||damage.damage!==afterDamage||enemy.hp!==enemyHpAfter)return {error:'The counterattack damage no longer matches the Enemy’s defenses.'};
  const wandCurseProof1061=wand?World.wandCurseCounterProof(g,trial,enemy,hero,{eventId:frame.eventId,
@@ -137,6 +158,7 @@ function settle(g,approved,strike,uses=[],options={}){
  const ember=allowsEmber&&identifier(frame.eventId)&&withRules(trial,()=>World.resolveDragonfire(trial,enemy,hero,damage.primaryDamage??damage.damage,frame.eventId));
  const maulOffer=maulWeapon&&enemy.hp>0?Maul.pending(trial,hero)[0]:null;
  const result={...unchanged(),...(wandCurseProof1061?{wandCurseProof1061}:{}),...(damage.flamingLongsword?{flamingLongsword:damage.flamingLongsword}:{}),
+  ...(maulWeapon&&current.immediate?{maulAfterHp:Number(enemy.hp)}:{}),
   ...(maulOffer?{maulOffer,maulBefore:{enemyId:current.enemyId,activation:Number(enemy.enemyState1074?.activationSerial||0),
    moves:Number(enemy.enemyState1074?.movedThisActivation||0)}}:{}),
   ...(ember?{dragonfire:{hero,receipt:trial[World.dragonfireField][hero],targetId:current.enemyId,
@@ -152,4 +174,4 @@ function settle(g,approved,strike,uses=[],options={}){
  return trial.divineResolve1061.includes(encounter)?{...result,used:true,heal,encounter}:result;
 }
 
-module.exports={play,counter,settle};
+module.exports={play,immediatePlay,counter,settle};

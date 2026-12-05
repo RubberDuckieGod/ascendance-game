@@ -5,6 +5,7 @@ const fs=require('node:fs'),net=require('node:net'),os=require('node:os'),path=r
 const {spawn}=require('node:child_process'),{once}=require('node:events'),WebSocket=require('ws');
 const W=require('../public/enemy-world-v1074.js');
 const S=require('../public/status-rules-33627.js');
+const Driving=require('../public/aldric-driving-assault-1061.js');
 const card=uid=>({id:'H001-003',name:'Defensive Slash',uid,category:'Attack',speed:'Action',cost:1});
 function fixture(){
  const enemy=()=>({name:'Goblin Raider',enemyId:'E001',hp:6,maxHp:6,armor:2,conditions:['Protected']});
@@ -153,4 +154,59 @@ test('Room Pommel Strike needs an exact paid local Attack and applies durable St
  const off=once(b.ws,'close');b.ws.terminate();await off;
  const peer=await connect(port,room,'Lyra',b.token);players.push(peer);
  assert.deepEqual((await peer.game()).tiles['0,0'].enemies[0].statusDurations33628.Stunned,stunned.statusDurations33628.Stunned);
+});
+
+for(const protectedHit of [false,true])test(`Authenticated Driving Assault stages the paid Move and ${protectedHit?'suppresses displacement on a prevented Attack':'allows one forced Enemy Move after an accepted Attack'}`,{timeout:22000},async t=>{
+ const port=await openPort(),dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-driving-assault-')),room='DRIVING-ROOM';
+ const file=path.join(dir,room+'.json'),players=[];
+ let host;
+ t.after(async()=>{players.forEach(c=>c.ws.terminate());await stop(host);fs.rmSync(dir,{recursive:true,force:true})});
+ const setup=fixture();
+ setup.heroHand=[{...card('physical-driving'),id:'H001-005',name:'Driving Assault',cost:2}];
+ setup.tiles['0,0'].enemies=[];setup.tiles['1,0'].edges.E=1;
+ if(!protectedHit)setup.tiles['1,0'].enemies[0].conditions=[];
+ setup.tiles['2,0']={id:'L003',name:'Woodland Clearing',edges:{W:1},visited:true,enc:false,enemies:[]};
+ setup.actions=setup.roomAuthority3300.actions.Aldric=2;
+ fs.writeFileSync(file,JSON.stringify({state:{game:setup,adventureStarted32723:true}}));
+ host=await launch(port,dir);
+ const a=await connect(port,room,'Aldric'),b=await connect(port,room,'Lyra');players.push(a,b);
+ const move=(socket,tileKey,id)=>socket.rpc('MECHANICS_COMMAND','DRIVING_ASSAULT_MOVE_1061',{id,cardUid:'physical-driving',tileKey});
+ refused(await move(b,'1,0','other-hero-move'),'MECHANICS_COMMAND');
+ refused(await move(a,'2,0','distant-move'),'MECHANICS_COMMAND');
+ fs.mkdirSync(file+'.tmp');
+ assert.match(refused(await move(a,'1,0','move-card'),'MECHANICS_COMMAND'),/could not be saved/);
+ fs.rmdirSync(file+'.tmp');
+ const original=await a.game();assert.equal(original.actions,2);assert.equal(original.heroHand.length,1);
+ accepted(await move(a,'1,0','move-card'),'MECHANICS_COMMAND');
+ const arrived=await b.game(),enemy=arrived.tiles['1,0'].enemies[0];
+ assert.equal(arrived.actions,0);assert.deepEqual(arrived.hero,{x:1,y:0});
+ assert.equal(arrived.heroHand.length,0);assert.deepEqual(arrived.heroDiscard.map(card=>card.uid),['physical-driving']);
+ assert.equal(Driving.current(arrived).stage,'attack');
+ refused(await a.rpc('TURN_COMMAND','PASS'),'TURN_COMMAND');
+ const closed=once(a.ws,'close');a.ws.terminate();await closed;
+ const rejoin=await connect(port,room,'Aldric',a.token);players.push(rejoin);
+ assert.equal(Driving.current(await rejoin.game()).id,'move-card');
+ const event={enemyId:enemy.roomEnemyId3301,incoming:protectedHit?1:2,afterDamage:protectedHit?0:2,beforeState:enemy.enemyState1074||{},
+  attack:{eventId:'driving-hit',attackerId:'Aldric',attackerKind:'hero',isAttack:true,melee:true,equipmentCard1061:'H001-005',drivingAssault1061:{moveId:'move-card'}}};
+ const command={id:'driving-hit',sourceHash1074:W.C.source.sha256,changes:[],enemyEvents1074:[event]};
+ const bogus={...command,id:'fake-hit',enemyEvents1074:[{...event,attack:{...event.attack,drivingAssault1061:{moveId:'not-authorized'}}}]};
+ refused(await rejoin.rpc('COMBAT_COMMAND',null,bogus),'COMBAT_COMMAND');
+ accepted(await rejoin.rpc('COMBAT_COMMAND',null,command),'COMBAT_COMMAND');
+ const attacked=await b.game();assert.equal(attacked.tiles['1,0'].enemies[0].hp,protectedHit?6:4);
+ assert.equal(attacked.actions,0);
+ const choice=(socket,tileKey)=>socket.rpc('MECHANICS_COMMAND','DRIVING_ASSAULT_CHOICE_1061',{moveId:'move-card',tileKey});
+ if(protectedHit){
+  assert.equal(Driving.receipt(attacked).stage,'finished');
+  refused(await choice(rejoin,'2,0'),'MECHANICS_COMMAND');
+ }else{
+  assert.equal(Driving.current(attacked).stage,'enemyMove');
+  const active=(await rejoin.wait(rejoin.send('REQUEST_TURN_STATE',{}),packet=>packet.type==='TURN_STATE')).data;
+  assert.equal(active.turnHero,'Aldric',JSON.stringify(active));
+  refused(await choice(b,'2,0'),'MECHANICS_COMMAND');
+  refused(await choice(rejoin,'3,0'),'MECHANICS_COMMAND');
+  accepted(await choice(rejoin,'2,0'),'MECHANICS_COMMAND');
+  const finish=await b.game();assert.equal(finish.tiles['2,0'].enemies[0].hp,4);assert.deepEqual(finish.hero,{x:1,y:0});
+  assert.equal(Driving.receipt(finish).stage,'finished');
+  refused(await choice(rejoin,'0,0'),'MECHANICS_COMMAND');
+ }
 });

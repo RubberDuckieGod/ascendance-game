@@ -88,7 +88,7 @@ function syncSolo(){
   const state=ledger();if(state.selected&&state.selected!==h)R.expireSmoke?.(gg,state.selected);state.selected=h;
   heroStart(h);const b=R.body(gg,h);
   if(R.has(b,'Stunned')&&!state.ended[h]){b.actions=0;(gg.passedHeroes32521??={})[h]=true;heroEnd(h)}
-  else if(Number(b?.actions)<=0&&!state.ended[h]&&!window.ascHealingSummonsRules33627?.hasPending(gg,h)&&!window.ascQuickStrike1061?.moves(gg,h).length&&!window.ascWorldTreeBow1061?.pending(gg,h)&&!window.ascGarrukTitan1061?.pending(gg,h)&&!window.ascGarrukRampage1061?.current(gg,h))heroEnd(h);
+  else if(Number(b?.actions)<=0&&!state.ended[h]&&!window.ascHealingSummonsRules33627?.hasPending(gg,h)&&!window.ascQuickStrike1061?.moves(gg,h).length&&!window.ascWorldTreeBow1061?.pending(gg,h)&&!window.ascGarrukTitan1061?.pending(gg,h)&&!window.ascGarrukRampage1061?.current(gg,h)&&!window.ascAldricDrivingAssault1061?.current(gg,h))heroEnd(h);
  }}finally{syncing=false}
 }
 function beforeRoundEnd(){

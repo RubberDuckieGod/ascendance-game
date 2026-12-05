@@ -3919,3 +3919,68 @@ test('Q036 continuation: the host starts Q037 once for both room clients and the
   expectEldergrove(await host.evaluate(inspectEldergroveContinuation,await canonical(host)),before);
  }finally{await connected.close()}
 });
+
+function prepareThornsigilCheckpoint(){
+ const heroes=[...g.partyHeroes];
+ init('Q041',heroes);
+ g.campaign.instanceId32537='thornsigil-checkpoint';
+ g.partyQuestItems=[];
+ const site=LOCS.find(location=>location.id==='L145');
+ const rows=Object.values(g.campaign.c34Quest.objectives);
+ if(!site||rows.length!==(heroes.length===1?2:3)||rows.some(row=>row.loc!=='L145'||row.hp!==1)){
+  throw Error('Expected the authored Spirit Well and party-sized Anchors.');
+ }
+ for(const row of rows.slice(0,-1))row.hp=0;
+ g.tiles['1,0']={...structuredClone(site),enemies:[],revealed:true,visited:true,revealResolved:true};
+ g.hero={x:1,y:0};g.activeHero=g.turnHero='Aldric';g.actions=3;
+ g.round=3;g.phase='Hero Phase';g.campaign.downtime=false;
+}
+function thornsigilState(game=g){
+ const c=game.campaign,q=c.c34Quest;
+ return {quest:c.currentQuest,status:c.questStatus[c.currentQuest],downtime:c.downtime,
+  item:game.partyQuestItems.filter(item=>(typeof item==='string'?item:item.id)==='LT175'),
+  objectives:Object.values(q?.objectives||{}).map(row=>[row.loc,row.hp]),
+  bossPlaced:Object.values(game.tiles).some(tile=>tile.enemies.some(enemy=>ascEnemyWorld1074.enemyId(enemy)==='E077'))};
+}
+test('Thornsigil: a paid solo Spirit Anchor removes one physical next-Quest Ward before combat',async({page})=>{
+ await open(page);
+ await page.evaluate(source=>{
+  init('Q001',['Aldric']);(0,eval)('('+source+')')();lobbySetMultiplayerControls('local','LOCAL-THORNSIGIL','Aldric');lobbyClose();render();
+ },prepareThornsigilCheckpoint.toString());
+ expect(await page.evaluate(thornsigilState)).toMatchObject({quest:'Q041',status:'Available',item:[],objectives:[['L145',0],['L145',1]]});
+ await page.evaluate(()=>genericQuestAction('primary'));
+ await expect.poll(()=>page.evaluate(thornsigilState)).toMatchObject({quest:'Q041',status:'Completed',item:['LT175']});
+ const proceed=page.getByRole('button',{name:/^Proceed to Downtime/});
+ if(await proceed.isVisible())await proceed.click({timeout:8000});
+ await page.evaluate(()=>startCampaignQuest('Q042'));
+ await expect.poll(()=>page.evaluate(thornsigilState)).toMatchObject({quest:'Q042',status:'Available',
+  item:['LT175'],objectives:[['L146',2]],bossPlaced:false});
+});
+
+test('Thornsigil: the authenticated paid Q041 reward opens Q042 with two intact Wards and survives rejoin',async({browser})=>{
+ const connected=await room(browser,2,{hostHero:'Aldric',peerHero:'Lyra',prepare:prepareThornsigilCheckpoint,fromDisk:true,restoreRound:3});
+ const [host,peer]=connected.pages;
+ try{
+  await expect.poll(async()=>{
+   await host.evaluate(()=>{const turn=ascRoomTurn33618.state();if(turn&&!turn.turnHero&&!turn.passed.Aldric)ascRoomTurn33618.claim()});
+   return host.evaluate(()=>ascRoomTurn33618.state()?.turnHero);
+  },{timeout:12000}).toBe('Aldric');
+  expect(await host.evaluate(thornsigilState)).toMatchObject({quest:'Q041',status:'Available',item:[],objectives:[['L145',0],['L145',0],['L145',1]]});
+  await host.evaluate(()=>genericQuestAction('primary'));
+  await expect.poll(async()=>{const saved=await canonical(peer);return [saved.campaign.questStatus.Q041,saved.partyQuestItems]})
+   .toEqual(['Completed',['LT175']]);
+  await host.getByRole('button',{name:/^Proceed to Downtime/}).click({timeout:8000});
+  await expect.poll(async()=>(await canonical(peer)).campaign.downtime).toBe(true);
+  await host.evaluate(()=>startCampaignQuest('Q042'));
+  const expected={quest:'Q042',status:'Available',item:['LT175'],objectives:[['L146',2],['L146',2]],bossPlaced:false};
+  for(const page of connected.pages)await expect.poll(()=>page.evaluate(thornsigilState)).toMatchObject(expected);
+  expect((await canonical(peer)).partyQuestItems).toEqual(['LT175']);
+  await host.evaluate(()=>mpSocket.close());
+  await host.waitForFunction(()=>!mpConnected());
+  await host.reload({waitUntil:'domcontentloaded'});
+  await host.waitForFunction(()=>window.ascQuestTransition33626?.ready());
+  await host.evaluate(code=>{lobbySetMultiplayerControls('remote',code,'Aldric');mpFreshNewGame32529=false;mpConnect()},connected.code);
+  await host.waitForFunction(()=>mpJoinReady&&mpConnected());
+  await expect.poll(()=>host.evaluate(thornsigilState)).toMatchObject(expected);
+ }finally{await connected.close()}
+});

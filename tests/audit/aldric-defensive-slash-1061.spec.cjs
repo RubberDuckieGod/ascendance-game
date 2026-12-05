@@ -185,3 +185,88 @@ test('H001-004 native two-client last-Action Pommel Strike and its expiry agree 
   for(const page of [actor,peer])await check(page,{hp:5,stunned:false,round:3,stunDuration:null});
  }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
 });
+
+function drivingFixture({online=false,blocked=false,protectedHit=false}={}){
+ init('Q003',online?['Aldric','Lyra']:['Aldric']);
+ lobbyClose();
+ g.adventureStarted32723=true;g.phase='Hero Phase';g.round=2;g.activeHero='Aldric';g.actions=2;
+ g.heroHand=[{...ALDRIC_CARDS.find(row=>row.id==='H001-005'),uid:'physical-driving-assault'}];g.heroDeck=[];g.heroDiscard=[];
+ const base=g.tiles['0,0'];
+ const origin={...base,enemies:[],enc:false,visited:true,edges:{E:blocked?{blocked:true}:1}};
+ const enemy=encounterEnemy320('E001');
+ Object.assign(enemy,{hp:6,max:6,armor:aldricBaseAttackValue()-1,conditions:protectedHit?['Protected']:[]});
+ g.tiles={'0,0':origin,'1,0':{...origin,id:'L001',name:'Forest Path',enemies:[enemy],edges:{W:1,E:1}},
+  '2,0':{...origin,id:'L003',name:'Woodland Clearing',enemies:[],edges:{W:1}}};
+ if(online){
+  g.lyra.actions=3;
+  g.roomAuthority3300={version:'3.36.21',round:2,phase:'Hero Phase',turnHero:'Aldric',seq:4,activationSeq:1,
+   started:{Aldric:true,Lyra:false},startSeqByHero:{Aldric:1,Lyra:0},passed:{Aldric:false,Lyra:false},actions:{Aldric:2,Lyra:3}};
+  return serializableGameState();
+ }
+ lobbySetMultiplayerControls('local','DRIVING-ASSAULT-SOLO','Aldric');render();
+}
+function drivingView(){
+ const targets=['1,0','2,0'].map(key=>g.tiles[key].enemies.find(enemy=>ascEnemyWorld1074.enemyId(enemy)==='E001')?.hp??null);
+ return {targets,position:`${g.hero.x},${g.hero.y}`,actions:g.actions,round:g.round,
+  hand:g.heroHand.some(card=>card.uid==='physical-driving-assault'),discard:g.heroDiscard.filter(card=>card.uid==='physical-driving-assault').length,
+  stage:ascAldricDrivingAssault1061.receipt(g)?.stage??null,turn:window.ascRoomTurn33618?.state()?.turnHero??null};
+}
+const drivingHand=page=>page.locator('#hand').getByRole('button',{name:/^Driving Assault/});
+const drivingPanel=page=>page.getByRole('group',{name:'Driving Assault',exact:true});
+const drivingCheck=(page,state)=>expect.poll(()=>page.evaluate(drivingView),{timeout:15000}).toMatchObject(state);
+async function enterDriving(page){
+ page.removeAllListeners('dialog');
+ page.once('dialog',async dialog=>{expect(dialog.message()).toContain('Forest Path');await dialog.accept('1')});
+ await drivingHand(page).click();
+ page.on('dialog',dialog=>dialog.dismiss());
+}
+
+test('H001-005 canceled and blocked Driving Assault keeps the actual card and both Actions',async({page})=>{
+ await open(page);await page.evaluate(drivingFixture);
+ const before=await page.evaluate(drivingView);
+ await drivingHand(page).click();
+ await drivingCheck(page,before);
+ await page.evaluate(drivingFixture,{blocked:true});
+ await drivingHand(page).click();
+ await drivingCheck(page,before);
+});
+
+test('H001-005 Driving Assault survives a local save before the Attack and moves only the damaged Enemy',async({page})=>{
+ await open(page);await page.evaluate(drivingFixture);
+ await enterDriving(page);
+ const entered={targets:[6,null],position:'1,0',actions:0,round:2,hand:false,discard:1,stage:'attack'};
+ await drivingCheck(page,entered);
+ await page.evaluate(()=>applyLoadedSave(buildSaveFile('Driving Assault')));
+ await drivingCheck(page,entered);
+ await drivingPanel(page).getByRole('button',{name:'Choose Driving Assault target'}).click();
+ await drivingCheck(page,{...entered,targets:[5,null],stage:'enemyMove'});
+ await drivingPanel(page).getByRole('button',{name:'Move Enemy to Woodland Clearing'}).click();
+ await drivingCheck(page,{...entered,targets:[null,5],stage:'finished'});
+ await expect(drivingPanel(page)).toHaveCount(0);
+});
+
+test('H001-005 two room clients verify the last-Action Attack and its optional Enemy Move after owner rejoin',async({browser})=>{
+ test.setTimeout(90000);
+ const contexts=await Promise.all([browser.newContext(),browser.newContext()]);
+ const [actor,peer]=await Promise.all(contexts.map(context=>context.newPage()));
+ try{
+  await Promise.all([open(actor),open(peer)]);
+  const room='DRIVINGASSAULT'+randomUUID().toUpperCase();
+  const state=await actor.evaluate(drivingFixture,{online:true});
+  const file=path.join(host.dir,room+'.json');fs.writeFileSync(file,JSON.stringify({room,state}));
+  await connect(actor,room,'Aldric');await connect(peer,room,'Lyra');
+  await drivingCheck(actor,{turn:'Aldric',actions:2});
+  await enterDriving(actor);
+  const entered={targets:[6,null],position:'1,0',actions:0,round:2,hand:false,discard:1,stage:'attack',turn:'Aldric'};
+  await drivingCheck(actor,entered);await drivingCheck(peer,entered);
+  await expect(drivingPanel(peer)).toHaveCount(0);
+  await actor.reload({waitUntil:'domcontentloaded'});await connect(actor,room,'Aldric');
+  await drivingCheck(actor,entered);
+  await drivingPanel(actor).getByRole('button',{name:'Choose Driving Assault target'}).click();
+  for(const page of [actor,peer])await drivingCheck(page,{...entered,targets:[5,null],stage:'enemyMove'});
+  expect(JSON.parse(fs.readFileSync(file,'utf8')).state.game.drivingAssault1061.stage).toBe('enemyMove');
+  await drivingPanel(actor).getByRole('button',{name:'Move Enemy to Woodland Clearing'}).click();
+  for(const page of [actor,peer])await drivingCheck(page,{...entered,targets:[null,5],stage:'finished',turn:null});
+  expect(JSON.parse(fs.readFileSync(file,'utf8')).state.game.drivingAssault1061.stage).toBe('finished');
+ }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
+});

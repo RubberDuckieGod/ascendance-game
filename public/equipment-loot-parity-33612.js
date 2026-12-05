@@ -252,10 +252,10 @@ function baseExtraAttackMods(h,c,q,forBasic=false){
  if(eq(h,'EQ141')&&s.spiritMarkTarget===en&&s.spiritMarkRound===G().round){bonus+=1;delete s.spiritMarkTarget;delete s.spiritMarkRound}
  if(eq(h,'EQ143')&&s.tempoRound===G().round&&melee){bonus+=1;delete s.tempoRound}
  const added=globalThis.ascMechanics33621?.attackMods(h,c,q);if(added){bonus+=added.bonus;post+=added.post}
- return{bonus,ignore,post,firebolt,notes,melee,ranged,before:en.hp,whetstoneWeaponId:added?.whetstoneWeaponId};
+ return{bonus,ignore,post,firebolt,notes,melee,ranged,before:en.hp,whetstoneWeaponId:added?.whetstoneWeaponId,nightEncounter:added?.nightEncounter};
 }
 function secondEnemy(q,exclude){let a=(globalThis.livingEnemies?.(q.t)||[]).filter(x=>x!==exclude);return a.length===1?a[0]:choose(a,'Choose another Enemy',x=>`${x.name} — ${x.hp} HP`)}
-function afterExtraAttack(h,c,q,damage,dead,ctx,forBasic=false){let en=q?.en,s=es(h);if(!en)return;globalThis.ascMechanics33621?.afterAttack(h,c,q,damage,dead);let et=enemyTags(en),enc=encKey();
+function afterExtraAttack(h,c,q,damage,dead,ctx,forBasic=false){let en=q?.en,s=es(h);if(!en)return;globalThis.ascMechanics33621?.afterAttack(h,c,q,damage,dead,ctx?.nightEncounter);let et=enemyTags(en),enc=encKey();
  equipmentAttackRiders(h,q,ctx);
  if(dead&&!en.enemyState1074?.defeatProcessed)globalThis.ascStatusRules33627?.armCleavingEdge(G(),h,globalThis.ascEnemyRuntime1074?.equipmentAttackId?.());
  if(damage>0&&eq(h,'EQ018')&&markOnce(h,'eq018chain','round')){let other=secondEnemy(q,en);if(other)directEnemy(h,{en:other,t:q.t},1,'Stormcleaver — Chain Lightning','Lightning')}

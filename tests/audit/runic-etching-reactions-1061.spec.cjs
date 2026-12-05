@@ -347,6 +347,118 @@ test('EQ023 authentic Aldric Brace owns Earthbreaker and adds one damage only wh
  }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
 });
 
+function immediateBraceArena({room}){
+ init('Q003',['Aldric','Lyra']);lobbyClose();
+ g.campaign.instanceId32537='native-immediate-maul-brace';
+ equipReactionMaul('Aldric','Lyra');installReactionEtching('Aldric');
+ const bow=g.equipmentDecks.Common,index=bow.indexOf('EQ045');
+ if(index<0)throw Error('Expected a stocked Hunting Bow.');
+ bow.splice(index,1);addInventoryItem('Lyra','EQ045','equipment',1);equipInventoryItem('Lyra','equipment:EQ045');
+ if(g.equipped.Lyra.Weapon!=='EQ045')throw Error('Lyra must equip her actual ranged Weapon.');
+ const loot=g.lootDeck.indexOf('LT147');
+ if(loot<0)throw Error('Expected the stocked Dragonfire Ember.');
+ g.lootDeck.splice(loot,1);addInventoryItem('Aldric','LT147','loot',1);
+ const tile=(id,edges)=>({...structuredClone(LOCS.find(row=>row.id===id)),edges,revealed:true,visited:true,revealResolved:true,enemies:[],enc:false});
+ const throne=tile('L021',{E:true}),exit=tile('L001',{W:true});exit.name='Brace passage';
+ const king={...encounterEnemy320('E032'),enemyId:'E032',enemyUid1074:'brace-last-stand-king',name:'The Goblin King',hp:17,
+  attack:8,conditions:[]};
+ throne.enemies.push(king);g.tiles={'0,0':throne,'1,0':exit};
+ const brace=[...g.heroHand,...g.heroDeck,...g.heroDiscard].find(card=>card.id==='H001-010');
+ if(!brace?.uid)throw Error('Expected Aldric’s physical Brace card.');
+ Object.assign(g,{hero:{x:0,y:0},hp:12,actions:3,conditions:[],heroHand:[brace],heroDeck:[],heroDiscard:[],
+  round:1,phase:'Hero Phase',activeHero:'Lyra',turnHero:'Lyra',adventureStarted32723:true,adventureLog:[]});
+ Object.assign(g.lyra,{x:1,y:0,actions:3,conditions:[]});
+ if(room)g.roomAuthority3300={version:'3.36.21',round:1,phase:'Hero Phase',turnHero:'Lyra',started:{Aldric:true,Lyra:true},
+  actions:{Aldric:3,Lyra:3},startSeqByHero:{Aldric:1,Lyra:1},passed:{Aldric:false,Lyra:false},activationSeq:1,seq:4};
+ else lobbySetMultiplayerControls('local','LOCAL-IMMEDIATE-MAUL-BRACE','Lyra');
+ render();
+ const state=serializableGameState();state.adventureStarted32723=true;
+ return {state,uid:brace.uid,instance:g.equippedInstances1061.Aldric.Weapon.instanceId};
+}
+
+function immediateBraceState(uid){
+ const king=Object.entries(g.tiles).map(([tileKey,tile])=>({tileKey,enemy:tile.enemies.find(enemy=>enemy.enemyUid1074==='brace-last-stand-king')})).find(row=>row.enemy);
+ return {round:g.round,phase:g.phase,aldricHp:g.hp,aldricActions:g.actions,lyraActions:g.lyra.actions,
+  hp:king?.enemy.hp,tileKey:king?.tileKey,lastStand:!!king?.enemy.enemyState1074?.lastStand,
+  heroKey:g.hero.x+','+g.hero.y,held:g.heroHand.some(card=>card.uid===uid),spent:g.heroDiscard.filter(card=>card.uid===uid).length,
+  paymentLogs:g.adventureLog.filter(line=>line.includes('Aldric plays Brace, spends 2 saved Actions')).length,
+  attachment:g.equippedInstances1061?.Aldric?.Weapon?.attachment?.id,ember:g.dragonfireEmber1061?.Aldric?.round??null};
+}
+
+for(const room of [false,true])test(`EQ023 Brace counters the Goblin King’s real immediate Last Stand in ${room?'two clients':'solo'}`,async({browser},info)=>{
+ test.setTimeout(100000);
+ const contexts=await Promise.all(Array.from({length:room?2:1},()=>browser.newContext()));
+ const [worker,peer]=await Promise.all(contexts.map(context=>context.newPage())),owner=peer||worker,wire=[];
+ try{
+  worker.on('websocket',socket=>{for(const direction of ['framesent','framereceived'])socket.on(direction,({payload})=>{
+   const packet=JSON.parse(String(payload));
+   if(/^(?:ENEMY_CHOICE|ENEMY_ACTIVATION|COMBAT_COMMAND)/.test(packet.type))wire.push({direction,...packet});
+  })});
+  await open(worker,{brace:true});
+  const {state,uid,instance}=await worker.evaluate(immediateBraceArena,{room}),code='MAULBRACEIMMEDIATE'+Date.now();
+  if(peer){
+   await open(owner,{brace:true});
+   fs.writeFileSync(path.join(server.dir,code+'.json'),JSON.stringify({room:code,state}));
+   await join(worker,code,'Lyra');await join(owner,code,'Aldric');
+   await worker.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Lyra');
+  }
+  await expect(worker.locator('#attack')).toBeEnabled();
+  await worker.locator('#attack').click();
+  const overlay=owner.locator('#reactionOverlay');
+  await expect(overlay.locator('#reactionText')).toContainText('The Goblin King');
+  if(room){
+   const declaration=await reactionOffer(owner,'H001-010.Brace');
+   expect(declaration).toMatchObject({hero:'Aldric',responderRole:'Aldric',resolverRole:'Lyra',braceStage:'play'});
+   await expect(worker.locator('#reactionOverlay')).toBeHidden();
+  }
+  await overlay.getByRole('button',{name:/Use Brace.*2 Actions/}).click();
+  let received;
+  if(room){
+   const attack=await reactionOffer(owner,'H001-010.Counter');
+   received=Number(attack.prompt.match(/dealt (\d+) damage/)?.[1]);
+   expect(received).toBeGreaterThan(2);
+   await overlay.getByRole('button',{name:'Make basic Attack',exact:true}).click();
+   const push=await reactionOffer(owner,'EQ023.Earthbreaker');
+   expect(push).toMatchObject({hero:'Aldric',responderRole:'Aldric',resolverRole:'Lyra'});
+   expect(push.options.map(option=>option.id)).toEqual(['decline','1,0']);
+   await worker.evaluate(id=>mpSend('ENEMY_CHOICE_RESPONSE1074',{id,optionId:'1,0'}),push.id);
+   await worker.waitForFunction(id=>runicReactionPackets.some(packet=>packet.type==='ENEMY_CHOICE_REJECTED1074'&&packet.data.id===id&&/assigned Hero owner/.test(packet.data.reason)),push.id);
+  }
+  await expect(overlay.locator('#reactionText')).toContainText('Earthbreaker');
+  await overlay.getByRole('button',{name:'Push to Brace passage',exact:true}).click();
+  if(room){
+   await expect.poll(()=>wire.find(packet=>packet.type==='ENEMY_ACTIVATION_ACK1074'&&!packet.data.duplicate),{timeout:14000}).toBeTruthy();
+   const job=wire.find(packet=>packet.type==='ENEMY_ACTIVATION_RESOLVE1074')?.data;
+   const requests=wire.filter(packet=>packet.direction==='framesent'&&packet.data?.braceStage);
+   expect(requests.map(packet=>packet.data.braceStage)).toEqual(['play','counter','settle']);
+   const [declaration,counter,strike]=requests.map(packet=>packet.data);
+   expect(declaration.phaseTxnId).toBe(job.token);
+   expect(counter.hit).toMatchObject({hitId:declaration.immediate.hitId,attackResolved:true,heroHpBefore:12,heroHpAfter:12-received});
+   expect(strike).toMatchObject({cardUid:uid,strike:{enemyId:declaration.sourceUid,maulWeapon1061:instance,
+    attack:{weaponAttack:true,etchedWeapon1061:{weaponId:'EQ023',instanceId:instance}}}});
+   expect(wire.filter(packet=>packet.type==='COMBAT_COMMAND'&&packet.direction==='framesent').flatMap(packet=>packet.data.enemyEvents1074||[])
+    .some(event=>event.attack?.attackerId==='Aldric')).toBe(false);
+  }
+  await expect.poll(()=>worker.evaluate(immediateBraceState,uid)).toMatchObject({round:1,phase:'Hero Phase',
+   aldricActions:1,lyraActions:2,tileKey:'1,0',heroKey:'1,0',lastStand:true,held:false,spent:1,paymentLogs:1,attachment:'CR183',ember:1});
+  const snapshot=await worker.evaluate(immediateBraceState,uid);
+  expect(snapshot.aldricHp).toBeLessThan(10);expect(snapshot.hp).toBeGreaterThan(0);expect(snapshot.hp).toBeLessThan(14);
+  if(peer){
+   expect(snapshot.aldricHp).toBe(12-received);
+   const strike=wire.find(packet=>packet.data?.braceStage==='settle'&&packet.direction==='framesent').data.strike;
+   expect(snapshot.hp).toBe(strike.enemyHpAfter-1);
+   await expect.poll(()=>owner.evaluate(immediateBraceState,uid)).toEqual(snapshot);
+   await open(owner);await join(owner,code,'Aldric');
+   await expect.poll(()=>owner.evaluate(immediateBraceState,uid)).toEqual(snapshot);
+  }
+ }catch(error){
+  await info.attach('immediate-brace-wire',{contentType:'application/json',body:JSON.stringify(wire.map(packet=>({
+   direction:packet.direction,type:packet.type,reason:packet.data?.reason,stage:packet.data?.braceStage,
+  })))});
+  throw error;
+ }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
+});
+
 function uncannyArena({etched,online,maul=false,blocked=false}){
  init('Q013',online?['Aldric','Lyra']:['Lyra']);lobbyClose();
  g.campaign.instanceId32537='native-uncanny-etching';

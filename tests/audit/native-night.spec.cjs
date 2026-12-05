@@ -12,7 +12,7 @@ async function roomState(page,hero='Aldric'){
  return page.evaluate(hero=>{
   const turn=ascRoomTurn33618.state();
   return {localActions:heroActionCount(hero),actions:turn?.actions[hero],start:turn?.startSeqByHero[hero],owner:turn?.turnHero,
-   pending:turn?.pendingByHero[hero],hand:(hero==='Lyra'?g.lyraHand:g.heroHand).length,enemyHp:g.tiles['0,0'].enemies.map(en=>en.hp),
+   pending:turn?.pendingByHero[hero]===true,hand:(hero==='Lyra'?g.lyraHand:g.heroHand).length,enemyHp:g.tiles['0,0'].enemies.map(en=>en.hp),
    activeExtra:g.extraTurns33621?.active?.[hero]||null,
    used:Object.keys(g.extraTurns33621?.used||{}).filter(key=>key.startsWith(hero+':')||key.startsWith('LT150:')).sort()};
  },hero);
@@ -573,4 +573,53 @@ test('EQ124 room a ranged Throwing Knife does not spend the first melee Attack',
   await basicAttack(owner);
   await expectBoth(pages,{actions:0,enemyHp:[17]},hero,15000);
  }finally{await attach(room,info)}
+});
+
+test('Night’s Whisper grants its first Attack bonus and one extra turn in each actual local Encounter',async({page})=>{
+ await open(page);
+ page.on('dialog',dialog=>dialog.message().startsWith('Choose target:')?dialog.accept('1'):dialog.dismiss());
+ await page.evaluate(()=>{
+  init('Q003',['Aldric']);
+  lobbySetMultiplayerControls('local','NIGHTWHISPER-SOLO','Aldric');
+  lobbyClose();
+  g.campaign.instanceId32537='night-whisper-solo';
+  addInventoryItem('Aldric','EQ044','equipment',1);
+  const dagger=g.inventory.Aldric.find(item=>item.id==='EQ044');
+  equipInventoryItem('Aldric',dagger.key,dagger.instanceId);
+  g.equipped.Aldric.Accessory=[];
+  const origin=g.tiles['0,0'];
+  const token='night-whisper-first';
+  Object.assign(origin,{edges:{E:true},enc:false,visited:true,revealResolved:true});
+  origin.enemies=[14,1].map(hp=>({...encounterEnemy320('E001'),hp,max:hp,maxHp:hp,armor:0,encounterToken:token}));
+  g.activeEncounter320={id:'EN001',name:'Goblin Roadblock',token,severity:1,origin:{x:0,y:0}};
+  const clearing=structuredClone(LOCS.find(tile=>tile.id==='L003'));
+  g.tiles['1,0']={...clearing,edges:{W:true},enc:true,revealed:true,revealResolved:true,visited:false,enemies:[]};
+  g.encDeck=[{...structuredClone(ENCS.find(card=>card.id==='EN001')),fixedSeverity:1}];
+  g.encDiscard=[];
+  g.forceNextEncounterSeverity320=1;
+  render();
+ });
+ const read=()=>page.evaluate(()=>({
+  actions:g.actions,hand:g.heroHand.length,active:ascMechanicsRules33621.encounter(g),
+  hp:livingEnemies(g.tiles[key(g.hero.x,g.hero.y)]).map(enemy=>enemy.hp),
+  uses:Object.keys(g.extraTurns33621?.used||{}),extra:g.extraTurns33621?.active?.Aldric||null,
+ }));
+ const before=await read();
+ const first='Aldric:EQ044:'+before.active;
+ await basicAttack(page);
+ await expect.poll(read).toMatchObject({actions:2,hp:[6,1],uses:[]});
+ await basicAttack(page);
+ await expect.poll(read).toMatchObject({actions:3,hp:[1],extra:'EQ044',uses:[first],hand:before.hand+2});
+ await basicAttack(page);
+ await expect.poll(read).toMatchObject({actions:2,hp:[],extra:'EQ044',uses:[first]});
+ await page.locator('#board .tile[data-key="1,0"] .tname').click();
+ await page.waitForFunction(()=>pEnc?.card?.id==='EN001');
+ await page.locator('#resolveEnc').click();
+ await expect.poll(async()=>(await read()).actions).toBe(1);
+ const next=await read();
+ expect(next.active).not.toBe(before.active);
+ expect(next.hp).toHaveLength(1);
+ const nextUse='Aldric:EQ044:'+next.active;
+ await basicAttack(page);
+ await expect.poll(read).toMatchObject({actions:3,hp:[],extra:'EQ044',uses:[first,nextUse],hand:before.hand+4});
 });

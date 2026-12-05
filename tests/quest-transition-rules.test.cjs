@@ -921,3 +921,47 @@ test('only an earned same-campaign Goblin King victory can continue to the autho
  const stale=clone(next);delete stale.explosiveCrossbow1061;
  assert.deepEqual(rules.validate(before,{game:stale},command).state.game.explosiveCrossbow1061,{EQ057:true});
 });
+
+test('Q041 uses one fewer solo Anchor and Q042 removes a Ward only for the exact held Thornsigil',()=>{
+ for(const partySize of [1,2,3,4]){
+  const expected=partySize===1?2:3;
+  const anchors=tempestQuestFixture('Q041',partySize);
+  const first=rules.validate(anchors.before,anchors.state,anchors.cmd);
+  assert.equal(first.error,undefined);
+  assert.equal(Object.keys(first.state.game.campaign.c34Quest.objectives).length,expected);
+  assert.ok(Object.values(first.state.game.campaign.c34Quest.objectives).every(row=>row.loc==='L145'&&row.hp===1&&row.max===1));
+  for(const [items,discount] of [[[],0],[['LT175'],1],[[{id:'LT175',qty:0}],0],[[{id:'LT175',qty:1}],1]]){
+   const {before,state,cmd}=tempestQuestFixture('Q042',partySize);
+   before.partyQuestItems=items;
+   state.game.partyQuestItems=clone(items);
+   state.game.campaign.c34Quest={id:'Q042',resolved:false,objectives:{forged:{loc:'L146',hp:0,max:2}},
+    flags:{wardSurges:99}};
+   const opened=rules.validate(before,state,cmd);
+   assert.equal(opened.error,undefined);
+   const next=opened.state.game,story=next.campaign.c34Quest;
+   assert.deepEqual(next.partyQuestItems,items);
+   assert.equal(Object.keys(story.objectives).length,expected-discount);
+   assert.ok(Object.values(story.objectives).every(row=>row.loc==='L146'&&row.hp===2&&row.max===2));
+   assert.deepEqual(story.flags,{optional:{},transformed:false,revealed:{L143:true}});
+   assert.deepEqual(story.counters,{});
+  }
+ }
+});
+
+test('Q042 never removes the last Thorn Ward from the physical boss gate',()=>{
+ const W=require('../public/enemy-world-v1074.js');
+ const {before,state,cmd}=tempestQuestFixture('Q042',1);
+ before.partyQuestItems=['LT175'];state.game.partyQuestItems=['LT175'];
+ const opened=rules.validate(before,state,cmd);
+ assert.equal(opened.error,undefined);
+ const g=opened.state.game;
+ g.tiles['0,0'].id='L146';
+ const boss={...clone(W.C.get('E077')),enemyId:'E077',hp:23,max:23,conditions:[]};
+ g.tiles['0,0'].enemies=[boss];
+ assert.equal(Object.keys(g.campaign.c34Quest.objectives).length,1);
+ assert.equal(W.damageEnemy(g,boss,20,{attackerId:'Rowan',isAttack:true}).damage,10);
+ assert.equal(boss.hp,13);
+ g.campaign.c34Quest.objectives['L146#0'].hp=0;
+ assert.equal(W.damageEnemy(g,boss,20,{attackerId:'Rowan',isAttack:true}).defeated,true);
+ assert.deepEqual(g.partyQuestItems,['LT175']);
+});

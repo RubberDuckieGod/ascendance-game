@@ -1264,6 +1264,38 @@ test('Q036 victory unlocks a High Forge visit for all four Gold Ingot recipes at
  }
 });
 
+test('CR118 uses the earned Legendary Forge and transfers one unique Night’s Whisper',()=>{
+ const makeGame=()=>{
+  const g=mountainHeartCrafter('CR118',{earnEmber:true});
+  g.campaign.factionReputation3342={};
+  g.equipmentDecks={Legendary:['EQ119']};
+  g.gold=400;
+  return g;
+ };
+ const site={craftSite:'L089'};
+ const deckless=makeGame();
+ const carried=makeGame();
+ carried.equipped={Rowan:{Weapon:'EQ044'}};
+ assert.match(rules.craftState(carried,'Rowan','CR118',null,site.craftSite).error,/only printed Night/);
+ unchangedAfterError(carried,()=>rules.craft(carried,'Rowan','CR118',site));
+ const recipe=rules.recipe('CR118');
+ assert.deepEqual(recipe.materials.map(({id,qty})=>[id,qty]),[['LT066',1],['LT104',1],['LT155',1]]);
+ for(const stocked of [false,true]){
+  const g=stocked?makeGame():deckless;
+  if(stocked)g.equipmentDecks['Legendary Artifact']=['EQ044','EQ052'];
+  const noVisit=rules.craftState(g,'Rowan','CR118');
+  assert.match(noVisit.error,/Requires Legendary Forge/);
+  const result=rules.craft(g,'Rowan','CR118',{...site,now:'night-whisper-forge'});
+  assert.equal(result.error,undefined);
+  assert.deepEqual(g.inventory.Rowan,[{key:'equipment:EQ044',kind:'equipment',id:'EQ044',qty:1}]);
+  assert.deepEqual(g.equipmentDecks,{Legendary:['EQ119'],...(stocked?{'Legendary Artifact':['EQ052']}:{})});
+  assert.deepEqual([g.gold,g.actions],[130,3]);
+  assert.deepEqual(g.lootDiscard,['LT066','LT104','LT155']);
+  assert.deepEqual(g.craftedSpecials,[{recipeId:'CR118',resultId:'EQ044',name:recipe.result,owner:'Rowan',at:'night-whisper-forge'}]);
+  assert.match(rules.equipmentResultStock(g,recipe).error,/already been crafted/);
+ }
+});
+
 test('Worldsplitter at the earned Legendary Forge spends three Obsidian and the other printed ingredients',()=>{
  const g=mountainHeartCrafter('CR107');
  g.roomAuthority3300={};

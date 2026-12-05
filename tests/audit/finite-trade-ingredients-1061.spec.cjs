@@ -709,3 +709,48 @@ test('L014 room Weathered Headstone grants one stocked Ancient Coin to its nativ
     await Promise.all([owner.close(), peer.close()]);
   }
 });
+
+test('CR118 forges one Night’s Whisper at the earned Legendary Forge in solo Downtime', async ({ page }) => {
+  await open(page);
+  const before = await page.evaluate(() => {
+    init('Q036', ['Aldric']);
+    lobbySetMultiplayerControls('local', 'NIGHTWHISPER-FORGE', 'Aldric');
+    lobbyClose();
+    const instance = 'night-whisper-forge-native';
+    const outcome = { quest: 'Q036', event: 'WE012', day: 1, outcome: 'Completed' };
+    Object.assign(g.campaign, {
+      instanceId32537: instance, masterworksDowntime1061: true, masterworksDowntimeAuthority1061: instance,
+      day: 2, downtime: true, campaignEnded: true, c3CampaignVictory: true, c3MountainHeartChoice: 'Harmonize',
+      history: [outcome], lastQuestOutcome: outcome, professionMastery3280: { Enchanting: 10 },
+      factionReputation3342: {}, afterQuestExplore32920: { active: false }, afterQuestExploreDismissed32920: { Q036: true },
+    });
+    g.campaign.questStatus.Q036 = 'Completed';
+    for (const id of ['LT066', 'LT104', 'LT155']) {
+      const stock = g.lootDeck.indexOf(id);
+      if (stock < 0) throw Error('Expected the available physical ' + id);
+      g.lootDeck.splice(stock, 1);
+      addInventoryItem('Aldric', id, 'loot', 1);
+    }
+    g.gold = 400;
+    render();
+    return { gold: g.gold, actions: g.actions };
+  });
+  const recipe = await selectCrownRecipe(page, 'CR118');
+  await expect(recipe).toContainText(/CR118 — Night.s Whisper/);
+  for (const text of ['Void Crystal x1', 'Black Pearl x1', 'Eternal Forge Ember x1', '270 Gold']) await expect(recipe).toContainText(text);
+  const craft = recipe.getByRole('button', { name: 'Craft', exact: true });
+  await expect(craft).toBeDisabled();
+  await page.getByRole('button', { name: 'Visit Legendary Forge', exact: true }).click();
+  await craft.click();
+  const result = await page.evaluate(() => buildSaveFile('Forged Night’s Whisper'));
+  const game = result.state.game;
+  expect(game.gold).toBe(before.gold - 270);
+  expect(game.actions).toBe(before.actions);
+  expect(game.lootDiscard.slice(-3)).toEqual(['LT066', 'LT104', 'LT155']);
+  expect(game.inventory.Aldric.filter(row => row.id === 'EQ044')).toMatchObject([{ kind: 'equipment', qty: 1 }]);
+  expect(game.craftedSpecials.filter(row => row.recipeId === 'CR118')).toMatchObject([{ resultId: 'EQ044', owner: 'Aldric' }]);
+  await expect(craft).toBeDisabled();
+  await open(page);
+  await page.evaluate(save => { applyLoadedSave(save); lobbyClose(); }, result);
+  expect(await page.evaluate(() => g.inventory.Aldric.filter(row => row.id === 'EQ044'))).toMatchObject([{ kind: 'equipment', qty: 1 }]);
+});

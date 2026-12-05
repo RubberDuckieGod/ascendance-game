@@ -1,10 +1,11 @@
 // One entry hook for spawned, moved and forcibly moved Enemies, with live map markers.
 (()=>{
 'use strict';
-const S=window.ascSnareRules33622,R=window.ascMechanicsRules33621,wired=new WeakSet();
+const S=window.ascSnareRules33622,R=window.ascMechanicsRules33621,wired=new WeakSet(),entryDefeats=new WeakMap();
 let current=null,positions=new Map(),pending=false;
-const remote=()=>typeof mpMode!=='undefined'&&mpMode==='remote'&&mpConnected();
-const resolver=()=>{try{return document.body.classList.contains('roomResolving3300')&&ascRoomTurn33618.state()?.resolverRole===mpRole}catch(_){return false}};
+const boundRoom=()=>typeof mpMode!=='undefined'&&mpMode==='remote'&&!!mpRoom;
+const remote=()=>boundRoom()&&mpConnected();
+const resolver=()=>{try{return window.ascEnemyImmediateWorker1074===true||document.body.classList.contains('roomResolving3300')&&ascRoomTurn33618.state()?.resolverRole===mpRole}catch(_){return false}};
 function locate(t){return Object.entries(g?.tiles||{}).find(([,value])=>value===t)?.[0]}
 function entry(en,t,label='Enemy entry'){
  if(!g||!t||!en)return {triggered:false};
@@ -13,7 +14,13 @@ function entry(en,t,label='Enemy entry'){
  // The room resolves ordinary remote spawn/movement transactions. Its designated
  // phase worker executes the same hook inside the server-owned phase transaction.
  if(remote()&&!resolver()){positions.set(id,key);return {triggered:false,awaitingRoom:true}}
- const result=S.enter(g,key,en,{fromKey:from,log:message=>log(message),onKilled:()=>{if(typeof q001AfterEnemyDefeat==='function')q001AfterEnemyDefeat()}});
+ const result=S.enter(g,key,en,{fromKey:from,log:message=>log(message),onKilled:(defeated,hero,tileKey,hit)=>{
+  if(hit.credited){
+   if(remote())entryDefeats.set(defeated,{game:g,hero,tileKey,fromKey:from,enemyId:hit.enemyId,snareId:hit.snareId,beforeHp:hit.beforeHp});
+   else if(!boundRoom())window.ascHealingSummonsRules33627?.divineResolve(g,hero,defeated,{log});
+  }
+  if(typeof q001AfterEnemyDefeat==='function')q001AfterEnemyDefeat();
+ }});
  positions.set(id,key);if(result.triggered)S.reconcilePieces(g);return result;
 }
 function instrument(){
@@ -90,7 +97,10 @@ function install(){
   }
   return out;
  };
- window.ascSnare33622={entry,instrument,render:markers,pending:()=>pending};
+ window.ascSnare33622={entry,instrument,render:markers,pending:()=>pending,takeDefeat(en){
+  const result=entryDefeats.get(en);entryDefeats.delete(en);
+  if(result?.game===g)return result;
+ }};
  instrument();if(g)render();
 }
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',()=>setTimeout(install,110));else setTimeout(install,110);

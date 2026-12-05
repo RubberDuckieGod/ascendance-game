@@ -39,11 +39,12 @@ function enter(g,key,en,context={}){
  const killed=en.hp===0;
  if(killed){
   t.enemies=(t.enemies||[]).filter(e=>e!==en);
-  if(!en._killOwner32521){
+  const credited=!en._killOwner32521;
+  if(credited){
    en._killOwner32521=owner;en._heroKillCredited32519=owner;
    g.heroKills3259??={};g.heroKills3259[owner]=Number(g.heroKills3259[owner]||0)+1;
   }
-  context.onKilled?.(en,owner,key);
+  context.onKilled?.(en,owner,key,{credited,snareId:trap.id||null,enemyId:id,beforeHp:before});
  }
  reconcilePieces(g);
  log(g,`SET SNARE — ${en.name||'Enemy'} enters ${t.name||key}, suffers 2 damage and gains Rooted. Snare removed.`,context);
