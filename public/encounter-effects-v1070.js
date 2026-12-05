@@ -89,8 +89,12 @@ function preserveFirstKingCrown(before,next){
  if(same&&(before[firstKingCrownField]||before.lootAcquired321?.[firstKingCrownId]))(next.lootAcquired321??={})[firstKingCrownId]=true;
  else if(next.lootAcquired321)delete next.lootAcquired321[firstKingCrownId];
 }
+function lootLocationTags(tile,sourceTags=[]){
+ const merchantTag=tile?.id==='L047'?'Merchant':null;
+ return ['Any','Exploration',tile?.terrain,tile?.type,tile?.name,...(tile?.traits||[]),merchantTag,...sourceTags].filter(Boolean);
+}
 function locationLootFilter(tile,sourceTags=[]){
- const tags=new Set(['Any','Exploration',tile.terrain,tile.type,tile.name,...(tile.traits||[]),...sourceTags].filter(Boolean).map(value=>String(value).toLowerCase()));
+ const tags=new Set(lootLocationTags(tile,sourceTags).map(value=>String(value).toLowerCase()));
  return (def,id)=>!!def&&!def.quest&&!def.rewardOnly&&(def.tags.some(tag=>tags.has(String(tag).toLowerCase()))||id==='LT139'&&forgottenKingCrownSource(tile));
 }
 function dragonHoardEncounterReady(g,p){
@@ -716,5 +720,5 @@ function resolve(current,p,choices={},env={}){
   return {game:g,result:{changed:true,resourceChanged:true,heroChanged:true,fullStateChanged:true,combatChanged:spawned.length>0,spawned,messages,...(undertowProgress?{undertow:undertowProgress}:{}),...(actionCost?{actionCost}:{}),firstVisitTileKey:p.firstVisitTileKey||null,...(dragonHoard?{[dragonHoardField]:dragonHoard}:{})}};
  }catch(err){if(err?.choice)return {choice:err.choice};return {error:err?.error||String(err?.message||err)}}
 }
-return {supports,supported,resolve,heatMiragePressure,regionalHazardCard,canonicalRegionalHazard,protectedHazard,hazardOwnerOptions,recordHazardOwnerChoice,hazardCombatActive,hazardCombatOwns,settleHazardCombat,hazardBlocksFirstVisit,hazardFollowUp,hazardFollowUpHero,completeHazardFollowUp,regionalPressure,pressureModifier,pressureLabel,undertow,undertowWaiting,continueUndertow,LOOT,forgottenKingCrownSource,availableFirstKingCrown,takeFirstKingCrown,preserveFirstKingCrown,preserve,hazardsAt,tax,settleMoveTax,clearHazard,moveHazard,dragonHoardField,settleDragonHoard,preserveDragonHoard,dragonHoardEncounterReady,beastEncounter,beastRewardKey,beastCombatActive,settleBeastRewards,claimBeastReward,beastRewardOffers,spiderWebs,clearSpiderWebs};
+return {supports,supported,resolve,heatMiragePressure,regionalHazardCard,canonicalRegionalHazard,protectedHazard,hazardOwnerOptions,recordHazardOwnerChoice,hazardCombatActive,hazardCombatOwns,settleHazardCombat,hazardBlocksFirstVisit,hazardFollowUp,hazardFollowUpHero,completeHazardFollowUp,regionalPressure,pressureModifier,pressureLabel,undertow,undertowWaiting,continueUndertow,LOOT,lootLocationTags,forgottenKingCrownSource,availableFirstKingCrown,takeFirstKingCrown,preserveFirstKingCrown,preserve,hazardsAt,tax,settleMoveTax,clearHazard,moveHazard,dragonHoardField,settleDragonHoard,preserveDragonHoard,dragonHoardEncounterReady,beastEncounter,beastRewardKey,beastCombatActive,settleBeastRewards,claimBeastReward,beastRewardOffers,spiderWebs,clearSpiderWebs};
 });

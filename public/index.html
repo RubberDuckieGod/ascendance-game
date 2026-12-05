@@ -1903,7 +1903,8 @@ function lootEligible(card,source){
 function drawLootForHero(hero,source={}){
  ensureLootState();
  let pos=heroPos(hero),t=source.tile||g.tiles[key(pos.x,pos.y)];
- let tags=[...(source.tags||[]),'Exploration',t?.terrain,t?.type,t?.name,...(t?.traits||[])].filter(Boolean);
+ const tags=window.ascEncounterEffects1070?.lootLocationTags(t,source.tags||[])||
+  [...(source.tags||[]),'Exploration',t?.terrain,t?.type,t?.name,...(t?.traits||[])].filter(Boolean);
  const allowed=card=>globalThis.ascStatusRules33627?.canGainArmorRelic(g,hero,card.id)!==false&&(!source.canGain||source.canGain(card));
  const crowns=window.ascEncounterEffects1070;
  const localCrown=!(mpMode==='remote'&&mpRoom)&&crowns?.availableFirstKingCrown(g,hero,t);
