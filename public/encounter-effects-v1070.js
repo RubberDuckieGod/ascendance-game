@@ -319,7 +319,21 @@ function resolve(current,p,choices={},env={}){
    case 'EN020':if(n===0)all.forEach(h=>heal(h,1));else if(n===1){const h=hero('cleanse-hero','Choose one Hero to remove a Condition');cleanse(h,'cleanse')}else all.forEach(h=>heal(h,2));break;
    case 'EN025':group(...beastmasterPack[n]);break;
    case 'EN027':if(n===0)gold(10);else {item(actor);if(n===2)gold(20)}break;
-   case 'EN030':if(n===0)all.forEach(h=>heal(h,1));else if(n===1){const h=hero('rest','Choose one Hero to Rest without an Action');if(h)rest(h)}else if(n===2){all.forEach(h=>heal(h,1));const h=hero('cleanse-hero','Choose a Hero to remove a Condition');cleanse(h,'cleanse')}else{all.forEach(h=>heal(h,2));g.searchNextEncounterMod=Number(g.searchNextEncounterMod||0)+1}break;
+   case 'EN030':{
+    if(n===0)all.forEach(h=>heal(h,1));
+    else if(n===1){
+     const h=choose('rest','One Hero may Rest without spending an Action',[...all.map(h=>opt(h)),opt('decline','Continue without Rest')]);
+     if(h&&h!=='decline')rest(h);
+    }else if(n===2){
+     all.forEach(h=>heal(h,1));
+     const h=hero('cleanse-hero','Choose a Hero to remove a Condition');
+     cleanse(h,'cleanse');
+    }else{
+     all.forEach(h=>heal(h,2));
+     g.searchNextEncounterMod=Number(g.searchNextEncounterMod||0)+1;
+    }
+    break;
+   }
    case 'EN033':if(n===0)log('Pass without incident.');else if(n===1){const answer=choose('watch-pay','Pay 10 Gold or lose 1 Action',[...(g.gold>=10?[opt('pay','Pay 10 Gold')]:[]),opt('action','Lose 1 Action')]);if(answer==='pay')gold(-10);else body(g,actor).actions=Math.max(0,Number(body(g,actor).actions||0)-1)}else if(Number(g.campaign?.factionReputation3342?.crownWatch||0)>0)log('Positive Crown Watch Reputation: pass without combat.');else if(n===2)spawn('E038');else group(['E038',2],['E036',1]);break;
    case 'EN034':if(n===1)for(const h of all){const answer=choose('market-'+h,h+': spend 1 Action next turn or suffer 1 damage',[opt('action','Spend 1 Action next turn'),opt('damage','Suffer 1 damage')]);if(answer==='action')penalty(h);else damage(h,1)}break;
    case 'EN037':if(n===0)log('Cross safely.');else if(n===1){addHazard(g,receipt,id,'flood-exit',[k],actor);log('The next Move leaving this Location costs 1 additional Action.')}else if(n===2)for(const h of all)discardItem(h,'cross-'+h);else {all.forEach(h=>damage(h,1));spawn('E039')}break;

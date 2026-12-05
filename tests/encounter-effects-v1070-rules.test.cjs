@@ -342,3 +342,33 @@ test('EN091 uses one normal Sunfall increase per Quest, or Round under Eclipse P
  legacy.campaign.parity3360={quest:{Q061:{hazardQuest:true}}};
  assert.equal(E.heatMiragePressure(legacy,c,'rolled'),0);
 });
+
+test('Quiet Road offers an explicit decline even when one Hero could Rest',()=>{
+ const encounter=card('EN030'),g=fixture(encounter),draw=pending(encounter,4);
+ g.partyHeroes=['Aldric'];g.conditions=['Bleeding','Weakened'];
+ const before=structuredClone(g);
+ assert.deepEqual(E.resolve(g,draw,{},env).choice.options.map(option=>option.value),['Aldric','decline']);
+ assert.match(E.resolve(g,draw,{rest:'Rowan'},env).error,/Invalid or stale choice/);
+ const declined=E.resolve(g,draw,{rest:'decline'},env).game;
+ assert.equal(declined.hp,8);assert.equal(declined.actions,3);
+ assert.deepEqual(declined.conditions,['Bleeding','Weakened']);
+ const rested=E.resolve(g,draw,{rest:'Aldric'},env).game;
+ assert.equal(rested.hp,11);assert.equal(rested.actions,3);
+ assert.deepEqual(rested.conditions,['Weakened']);
+ assert.deepEqual(g,before);
+});
+
+test('Quiet Road applies only the printed party recovery and condition effects, with one severe-roll modifier',()=>{
+ const encounter=card('EN030'),g=fixture(encounter);
+ const recovered=play(g,pending(encounter,2)).game;
+ assert.equal(recovered.hp,9);assert.equal(recovered.heroRuntimeStates.Rowan.hp,6);
+ assert.equal(recovered.searchNextEncounterMod,undefined);
+ const cleansed=play(g,pending(encounter,6),{'cleanse-hero':'Rowan'}).game;
+ assert.equal(cleansed.hp,9);assert.equal(cleansed.heroRuntimeStates.Rowan.hp,6);
+ assert.deepEqual(cleansed.conditions,['Weakened']);assert.deepEqual(cleansed.heroRuntimeStates.Rowan.conditions,[]);
+ const high=pending(encounter,7),warned=play(g,high).game;
+ assert.equal(warned.hp,10);assert.equal(warned.heroRuntimeStates.Rowan.hp,7);
+ assert.equal(warned.searchNextEncounterMod,1);
+ assert.match(E.resolve(warned,high,{},env).error,/already resolved/);
+ assert.equal(warned.searchNextEncounterMod,1);
+});
