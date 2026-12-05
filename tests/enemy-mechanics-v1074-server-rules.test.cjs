@@ -1886,3 +1886,62 @@ test('Arrows of the Dead creates canonical arrivals, spends the actual Ward once
  assert.deepEqual(recovered.tiles['0,0'].enemies,arrivals);
  assert.deepEqual(Ward.active(recovered),Ward.active(after));
 });
+
+test('Arrows of the Dead authorizes exactly one paid party voluntary movement and saves the receipt',async()=>{
+ const E=require('../public/encounter-effects-v1070.js'),D=require('../public/encounter-deck-rules-33624.js');
+ const {a,b:initial,name}=await room('E041',{setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q019',activeEvent:'WE007',questStatus:{Q019:'Available'}});
+  Object.assign(g.tiles['0,0'],{id:'L080',name:'Ossuary',terrain:'Crypt',enemies:[]});
+  g.hero.x=1;g.conditions=['Hasted'];
+  g.encDeck=[{...D.catalog(g).find(row=>row.id==='EN040'),fixedSeverity:5}];
+ }});
+ const draw=await a.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{source:'Search Card',origin:{x:0,y:0,hero:'Lyra'}});
+ const pending=draw.data.result.pending;
+ assert.equal(pending.card.id,'EN040');assert.equal(pending.severity,5);
+ const resolve=await a.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{encounterSerial33621:pending.encounterSerial33621});
+ assert.equal(resolve.type,'EXPLORATION_COMMAND_ACK',resolve.data.reason);
+ let b=initial;
+ assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const move=(p)=>b.rpc('HERO_COMMAND','',{changes:[{hero:'Aldric',to:{x:Number(p.toKey[0]),y:0}}],enemyMoves1074:[p]});
+ const before=(await b.canonical()).data.game,quote=E.arrowsMove(before,'1,0','2,0');
+ assert.equal(quote.cost,1);
+ const forced={hero:'Aldric',fromKey:'1,0',toKey:'2,0',forced:true,surcharge:0,entryHpDelta:0};
+ assert.equal((await move(forced)).type,'HERO_COMMAND_ACK');
+ const still=(await a.canonical()).data.game;
+ assert.equal(E.arrowsMove(still,'2,0','1,0').cost,1);
+ const paid={hero:'Aldric',fromKey:'2,0',toKey:'1,0',forced:false,surcharge:1,entryHpDelta:0,ordinaryPaid1061:true,arrowsMove1061:quote};
+ assert.match((await move(paid)).data.reason,/Pay the extra Action/);
+ const pay=p=>b.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-2,reason:'arrows-of-the-dead-move-payment',arrowsMovePayment1061:p});
+ const payment={fromKey:paid.fromKey,toKey:paid.toKey,ordinary:true,quote};
+ assert.equal((await pay({...payment,quote:{...quote,ids:['forged']}})).type,'TURN_COMMAND_REJECTED');
+ const blocked=path.join(dir,name+'.json.tmp');fs.mkdirSync(blocked);
+ try{assert.match((await pay(payment)).data.reason,/could not be saved/)}finally{fs.rmdirSync(blocked)}
+ assert.equal((await a.canonical()).data.game.actions,before.actions);
+ assert.equal((await pay(payment)).type,'TURN_COMMAND_ACK');
+ b.ws.terminate();
+ b=await connect(name,'Aldric');
+ await b.wait(b.send('JOIN',{}),message=>message.type==='ADVENTURE_RESUME');
+ const rejoined=(await b.canonical()).data.game;
+ assert.equal(rejoined.actions,before.actions);
+ if(rejoined.roomAuthority3300.turnHero!=='Aldric')assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const repaid=await pay(payment);assert.equal(repaid.type,'TURN_COMMAND_ACK',repaid.data.reason);
+ fs.mkdirSync(blocked);
+ try{assert.match((await move(paid)).data.reason,/could not be saved/)}finally{fs.rmdirSync(blocked)}
+ const rolledBack=(await a.canonical()).data.game;
+ assert.equal(rolledBack.actions,before.actions);assert.equal(rolledBack.hero.x,2);
+ assert.equal(E.arrowsMove(rolledBack,'2,0','1,0').cost,1);
+ assert.equal((await pay(payment)).type,'TURN_COMMAND_ACK');
+ const moved=await move(paid);
+ assert.equal(moved.type,'HERO_COMMAND_ACK',moved.data.reason);
+ const peer=(await a.canonical()).data.game;
+ assert.equal(peer.hero.x,1);assert.equal(peer.actions,before.actions-2);
+ assert.deepEqual(E.arrowsMoveState(peer),{[quote.ids[0]]:{hero:'Aldric',round:1}});
+ assert.match((await move(paid)).data.reason,/current Hero movement/);
+ assert.equal((await b.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1})).type,'TURN_COMMAND_ACK');
+ const later=await move({...forced,forced:false,ordinaryPaid1061:true});
+ assert.equal(later.type,'HERO_COMMAND_ACK',later.data.reason);
+ const file=JSON.parse(fs.readFileSync(path.join(dir,name+'.json'),'utf8')).state.game;
+ assert.equal(file.hero.x,2);assert.equal(file.actions,1);
+ assert.deepEqual(E.arrowsMoveState(file),E.arrowsMoveState(peer));
+});

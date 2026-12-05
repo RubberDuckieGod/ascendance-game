@@ -53,7 +53,7 @@
       !edge||!back||[edge,back].some(side=>side.open===false||side.blocked||side.fractured)||
       [`${from}>${tileKey}`,`${tileKey}>${from}`,`${from}|${tileKey}`,`${tileKey}|${from}`]
        .some(pair=>g.blockedConnections?.[pair]||g.campaign?.blockedConnections?.[pair]))return [];
-   const move=W().moveCost(g,h,tileKey,{free:true});
+   const move=W().moveCost(g,h,tileKey,{free:true,arrowsMove:false});
    return move.allowed&&move.cost===0?[{tileKey,name:tile.name||tileKey}]:[];
   });
  }

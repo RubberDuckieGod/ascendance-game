@@ -9895,7 +9895,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
    const data={id:commandId3300(op),op,hero:mpRole,round:Number(roomTurn3300.round||g?.round||0),clientVersion:V,...extra};
    rawSend3300('TURN_COMMAND',data);diag3300('TURN_COMMAND_SENT_3300',data);return true;
  }
- function flushTurn3300(reason='sync',completedSpend=false){
+ function flushTurn3300(reason='sync',completedSpend=false,arrowsMovePayment1061){
    if(window.ascApplyingRoom33621||window.ascQuestRewards33622?.resolving?.()||window.ascMechanics33621?.commandPending?.())return;
    if(!remote3300()||!roomTurn3300||!g||resolve3300||roomTurn3300.resolving||!adventureActive3300())return;
    if(Number(g.round||0)!==Number(roomTurn3300.round||0)){rawSend3300('REQUEST_TURN_STATE',{});return}
@@ -9917,7 +9917,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
      }else{
        const defeatResolution=h==='Aldric'&&delta<0&&window.ascEnemyRuntime1074?.takeAldricDefeatPayment1061();
        const paymentReason=defeatResolution?'aldric-defeat-payment:'+defeatResolution:reason;
-       let left=delta;while(left){const step=Math.max(-6,Math.min(6,left));sendCmd3300('ADJUST_ACTIONS',{delta:step,reason:paymentReason,localActions:local,reaction:reactionAllowed&&step<0,combatPending33621:!!g.pendingWeaponAttack33621,goblinbaneOil1061:g.pendingWeaponAttack33621?.goblinbaneOil1061?.id,transaction:'33621'});roomTurn3300.actions[h]=Number(roomTurn3300.actions[h]||0)+step;left-=step}
+       let left=delta;while(left){const step=Math.max(-6,Math.min(6,left));sendCmd3300('ADJUST_ACTIONS',{delta:step,reason:paymentReason,localActions:local,reaction:reactionAllowed&&step<0,...(arrowsMovePayment1061?{arrowsMovePayment1061}:{}),combatPending33621:!!g.pendingWeaponAttack33621,goblinbaneOil1061:g.pendingWeaponAttack33621?.goblinbaneOil1061?.id,transaction:'33621'});roomTurn3300.actions[h]=Number(roomTurn3300.actions[h]||0)+step;left-=step}
      }
    }
    const localPassed=!!g.passedHeroes32521?.[h],authPassed=!!roomTurn3300.passed?.[h];
@@ -10019,7 +10019,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
  setInterval(()=>{if(remote3300()&&adventureActive3300()&&!roomTurn3300)rawSend3300('REQUEST_TURN_STATE',{})},1500);
  window.ascRoomTurn33618={
    online:()=>remote3300(),
-   commitSpent:(hero,reason='completed-card-payment')=>{if(hero!==mpRole)return false;const guard=window.ascActionGuard33621;if(guard?.depth?.()>0&&!guard.checkpoint?.(hero,reason))return false;flushTurn3300(reason,true);return true},
+   commitSpent:(hero,reason='completed-card-payment',arrowsMovePayment1061)=>{if(hero!==mpRole)return false;const guard=window.ascActionGuard33621;if(guard?.depth?.()>0&&!guard.checkpoint?.(hero,reason))return false;flushTurn3300(reason,true,arrowsMovePayment1061);return true},
    state:()=>roomTurn3300?JSON.parse(JSON.stringify(roomTurn3300)):null,
    claim:()=>sendCmd3300('CLAIM_TURN',{reason:'manual-start'}),
    end:()=>sendCmd3300('PASS',{reason:'end-hero-turn',heldActions:localActions3300(mpRole)}),
@@ -10300,11 +10300,14 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
    if(!changes.length&&!enemyMoves1074.length&&!enemyDamageEvents1074.length&&!reinforcedVolatile1061)return false;flushLock=true;
    try{
      const moves=enemyMoves1074.filter(event=>event.hero===mpRole);
-     if(moves.some(event=>event.towerCharge1061>0))window.ascRoomTurn33618?.commitSpent(mpRole,'tower-shield-move-payment');
+     const ambush=moves.find(event=>event.arrowsMove1061?.cost>0&&!['SD033','LT140'].includes(event.moveGrant1061));
+     const payment=ambush&&{fromKey:ambush.fromKey,toKey:ambush.toKey,quote:ambush.arrowsMove1061,ordinary:ambush.ordinaryPaid1061===true};
+     if(moves.some(event=>event.towerCharge1061>0))window.ascRoomTurn33618?.commitSpent(mpRole,'tower-shield-move-payment',payment);
      else if(window.ascMechanicsRules33621?.equipped(g,mpRole,'EQ025')&&moves.some(event=>event.ordinaryPaid1061))
-       window.ascRoomTurn33618?.commitSpent(mpRole,'skullcrusher-move-payment');
+       window.ascRoomTurn33618?.commitSpent(mpRole,'skullcrusher-move-payment',payment);
      else if(moves.some(event=>event.q047Choked&&!event.moveGrant1061))
-       window.ascRoomTurn33618?.commitSpent(mpRole,'q047-choked-move-payment');
+       window.ascRoomTurn33618?.commitSpent(mpRole,'q047-choked-move-payment',payment);
+     else if(payment)window.ascRoomTurn33618?.commitSpent(mpRole,'arrows-of-the-dead-move-payment',payment);
      const data={id:commandId(),hero:mpRole,round:Number(g.round||0),clientVersion:V,reason,changes,enemyMoves1074,enemyDamageEvents1074,sourceHash1074:globalThis.ascEnemyCatalog1074?.source.sha256,...(reinforcedVolatile1061?{reinforcedVolatile1061:reinforcedVolatile1061.used}:{})};if(reinforcedVolatile1061)volatileReinforcedClaims1061.delete(g);delete g.pendingEnemyMoves1074;delete g.pendingEnemyHeroEffects1074;sendBefore.call(this,'HERO_COMMAND',data);diag('HERO_COMMAND_SENT_3303',{id:data.id,round:data.round,reason,changes});baseline=scan();return true}finally{flushLock=false}
  }
  mpSend=function(type,data={}){if(type==='STATE'&&remote())flush('before-state');return sendBefore.apply(this,arguments)};
@@ -10312,6 +10315,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
  function apply(data,reason='server'){
    if(!data?.heroes||!g)return false;const incoming=Number(data.seq||0);if(incoming<heroSeq){diag('HERO_STATE_OLD_IGNORED_3303',{incoming,current:heroSeq,reason});return false}heroSeq=Math.max(heroSeq,incoming);
    try{for(const [h,s] of Object.entries(data.heroes||{})){const st=state(h);if(!st)continue;st.hp=Math.max(0,Number(s.hp||0));st.x=Math.trunc(Number(s.x)||0);st.y=Math.trunc(Number(s.y)||0);st.conditions=clone(Array.isArray(s.conditions)?s.conditions:[]);const root=h==='Aldric'?g:st;for(const k of FLAG_KEYS)if(Object.prototype.hasOwnProperty.call(s.flags||{},k))root[k]=k==='travelersCharmRound'?Number(s.flags[k]):!!s.flags[k]}
+     if(data.arrowsMoveState1070)window.ascEncounterEffects1070?.applyArrowsMoveState(g,data.arrowsMoveState1070);
      if(Object.hasOwn(data,'towerShieldMoves1061')){
        if(data.towerShieldMoves1061===null)delete g.towerShieldMoves1061;else g.towerShieldMoves1061=clone(data.towerShieldMoves1061);
      }

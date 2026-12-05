@@ -48,8 +48,8 @@ function ropeMoves1061(g,h,itemKey){
   if(blockedKeys.some(key=>g.blockedConnections?.[key]||g.campaign?.blockedConnections?.[key]))continue;
   const cost=W.moveCost(g,h,edge.key,{free:true});
   if(!cost.allowed)continue;
-  const total=baseCost+Number(cost.penalties||0)+Number(cost.barricade||0);
-  if(total<=available)moves.push({tileKey:edge.key,name:dest.name||edge.key,cost:total});
+  const total=baseCost+Number(cost.penalties||0)+Number(cost.barricade||0)+Number(cost.arrows?.cost||0);
+  if(total<=available)moves.push({tileKey:edge.key,name:dest.name||edge.key,cost:total,...(cost.arrows?{arrows:cost.arrows}:{})});
  }
  if(!moves.length)return {error:'No legal connected revealed Location for Rope & Grapnel.'};
  return {moves,fromKey,free,index};
@@ -61,7 +61,7 @@ function useRope1061(g,h,args){
  const H=healingRules33627(),W=ropeWorld1061(),{fromKey,free,index}=check,b=body(g,h),to=chosen.tileKey,[x,y]=to.split(',').map(Number);
  b.actions-=chosen.cost;if(free)b.freeConsumable32526=false;
  discardUsedLoot(g,g.inventory[h],index);Object.assign(pos(g,h),{x,y});
- W.heroMoved(g,h,fromKey);
+ W.heroMoved(g,h,fromKey,{arrowsMove:chosen.arrows});
  H.entryPassives(g,[h],to,{}, {actor:h},h);
  const entryReceipt=H.makeEntryReceipt(g,h,to,{});
  const message=`${h} uses Rope & Grapnel to enter ${chosen.name} and discards it.`;

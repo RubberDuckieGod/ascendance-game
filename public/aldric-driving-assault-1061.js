@@ -53,7 +53,7 @@
   const [x,y]=tileKey.split(',').map(Number);
   Object.assign(W.pos(g,h),{x,y});
   g[field]={id:context.commandId,scope:scope(g),stage:'attack',cardUid:card.uid,fromKey,tileKey};
-  W.heroMoved(g,h,fromKey,context);
+  W.heroMoved(g,h,fromKey,{...context,arrowsMove:selected.arrows});
   healing().entryPassives(g,[h],tileKey,request,context,h);
   context.log?.(`Driving Assault: Aldric moves to ${destination.name} and discards Driving Assault.`);
   const entryReceipt=healing().makeEntryReceipt(g,h,tileKey,context);

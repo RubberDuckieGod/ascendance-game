@@ -291,6 +291,32 @@ const hazardCombatKey='printedHazardCombat1070';
 const hazardCombatRows=g=>Object.values(g?.[hazardCombatKey]||{}).filter(row=>row.scope===R.scope(g));
 const hazardCombatActive=g=>hazardCombatRows(g).some(row=>row.stage==='combat');
 const hazardCombatOwns=(g,token)=>hazardCombatRows(g).some(row=>row.token===token);
+function arrowsMove(g,from,to,{roadUsed=false}={}){
+ if(!from||from===to||!g.tiles?.[to])return null;
+ const ids=hazardCombatRows(g).filter(row=>arrowsOfDead(row.cardId)&&row.stage==='combat'&&row.severity>=5&&!row.firstMove&&
+  Object.values(g.tiles).some(tile=>(tile.enemies||[]).some(enemy=>Number(enemy.hp)>0&&row.enemyIds.includes(enemy.roomEnemyId3301))))
+  .map(row=>row.id);
+ if(!ids.length)return null;
+ const departure=g.tiles[from],road=!roadUsed&&departure?.id==='L052'&&departure.royalHighwayRound1063!==g.round;
+ return {ids,cost:ids.length-Number(road),road};
+}
+function arrowsMoveState(g){
+ return Object.fromEntries(hazardCombatRows(g).filter(row=>arrowsOfDead(row.cardId)).map(row=>[row.id,row.firstMove??null]));
+}
+function applyArrowsMoveState(g,moves){
+ for(const row of hazardCombatRows(g))if(arrowsOfDead(row.cardId)&&own(moves,row.id)){
+  if(moves[row.id])row.firstMove=copy(moves[row.id]);else delete row.firstMove;
+ }
+}
+function settleArrowsMove(g,hero,from,to,quote){
+ if(!quote?.ids?.length||from===to||at(pos(g,hero))!==to)return false;
+ for(const row of hazardCombatRows(g)){
+  if(!row.firstMove&&quote.ids.includes(row.id))row.firstMove={hero,round:g.round};
+ }
+ if(quote.road)g.tiles[from].royalHighwayRound1063=g.round;
+ return true;
+}
+
 const hazardFollowUp=g=>hazardCombatRows(g).find(row=>row.stage==='followup');
 const hazardBlocksFirstVisit=(g,record)=>hazardCombatRows(g).some(row=>row.serial===record.encounterSerial&&
  row.firstVisitTileKey===record.tileKey&&['combat','followup'].includes(row.stage));
@@ -358,6 +384,7 @@ function settleMoveTax(g,tokens){
 }
 function moveHazard(g,h,args={},context={}){
  const b=body(g,h),from=at(pos(g,h)),to=args.tileKey,origin=g.tiles?.[from],destination=g.tiles?.[to],costInfo=tax(g,from,to);
+ const arrows=arrowsMove(g,from,to);
  if(!living(g).includes(h)||g.phase!=='Hero Phase'||g.campaign?.downtime||!destination||!H.neighbors(g,h).some(q=>q.key===to)||!costInfo.cost)return {error:'Choose a connected revealed Location with a current Encounter movement surcharge.'};
  const err=H.moveError(g,h);if(err)return {error:err};if(Extra.pending(g)||Extra.moveBlocked(g,h))return {error:'Resolve the existing hazard before moving.'};
  const FV=typeof module==='object'&&module.exports?require('./first-visit-rules-v1061.js'):globalThis.ascFirstVisit1061;
@@ -367,7 +394,7 @@ function moveHazard(g,h,args={},context={}){
  let extra=0;
  if(origin.c56Flood)extra++;if(destination.c56Flood)extra++;if(origin.c56Gale&&!origin.enemyGale1074)extra++;if(origin.c56Crushed)extra++;if(destination.c56Crushed)extra++;
  if(destination.c56Mirage){const stamp=g.round+':'+h+':'+to;if(!g.campaign?.parity3360?.miragePaid?.[stamp])extra++}
- const cost=1+costInfo.cost+extra;
+ const cost=1+costInfo.cost+extra+(arrows?.cost||0);
  const needsPreparation=difficult&&!b.difficultPrepared&&!M.terrainFree(g,h,origin,false);
  const heavyError=S.heavyMoveError(g,h,1+Number(needsPreparation));
  if(heavyError)return {error:heavyError};
@@ -379,8 +406,9 @@ function moveHazard(g,h,args={},context={}){
  if(difficult&&!b.difficultPrepared)M.terrainFree(g,h,origin,true);b.actions-=cost;S.recordMoveActions(g,h);const [x,y]=to.split(',').map(Number);Object.assign(pos(g,h),{x,y});b.difficultPrepared=false;
  if(destination.c56Mirage){g.campaign.parity3360??={};(g.campaign.parity3360.miragePaid??={})[g.round+':'+h+':'+to]=true}
  settleMoveTax(g,costInfo.tokens);
+ settleArrowsMove(g,h,from,to,arrows);
  H.entryPassives(g,[h],to,args,context,h);const entryReceipt=H.makeEntryReceipt(g,h,to,context);
- return {cost,from,to,moved:[h],entryReceipt,patchChanged:true};
+ return {cost,from,to,moved:[h],entryReceipt,patchChanged:true,...(arrows?{arrowsMovePaid1070:true}:{})};
 }
 const enemyRules=()=>typeof module==='object'&&module.exports?require('./enemy-world-v1074.js'):globalThis.ascEnemyWorld1074;
 const galeSite=t=>[t.terrain,t.keywords].flat().flatMap(value=>String(value||'').split(/[;,]/))
@@ -747,7 +775,8 @@ function resolve(current,p,choices={},env={}){
    (g[hazardCombatKey]??={})[receipt]={id:receipt,scope:R.scope(g),token:'ENC1070-'+receipt,cardId:id,name:p.card.name,
     hero:actor,tileKey:k,serial,firstVisitTileKey:p.firstVisitTileKey||null,
     tags:String(p.card.terrain||'').split(';').map(tag=>tag.trim()),round:g.round,stage:'combat',
-    enemyIds:spawned.map(enemy=>enemy.roomEnemyId),...(heldCrossing?{card:copy(p.card)}:{})};
+    enemyIds:spawned.map(enemy=>enemy.roomEnemyId),...(arrowsOfDead(id)?{severity:Number(p.severity??p.roll)}:{}),
+    ...(heldCrossing?{card:copy(p.card)}:{})};
   }
   g.encounterEffectReceipts1070[receipt]=placedRouteMarker||id==='EN091'&&n>=2?{id,tileKey:k,locationId:t.id}:true;
   g.mechanics33621??={heroes:{}};g.mechanics33621.encounterSerial=Math.max(Number(g.mechanics33621.encounterSerial||0),serial);
@@ -756,5 +785,5 @@ function resolve(current,p,choices={},env={}){
   return {game:g,result:{changed:true,resourceChanged:true,heroChanged:true,fullStateChanged:true,combatChanged:spawned.length>0,spawned,messages,...(undertowProgress?{undertow:undertowProgress}:{}),...(actionCost?{actionCost}:{}),firstVisitTileKey:p.firstVisitTileKey||null,...(dragonHoard?{[dragonHoardField]:dragonHoard}:{})}};
  }catch(err){if(err?.choice)return {choice:err.choice};return {error:err?.error||String(err?.message||err)}}
 }
-return {supports,supported,resolve,arrowsOfDead,heatMiragePressure,regionalHazardCard,canonicalRegionalHazard,protectedHazard,hazardOwnerOptions,recordHazardOwnerChoice,hazardCombatActive,hazardCombatOwns,settleHazardCombat,hazardBlocksFirstVisit,hazardFollowUp,hazardFollowUpHero,completeHazardFollowUp,regionalPressure,pressureModifier,pressureLabel,undertow,undertowWaiting,continueUndertow,LOOT,lootLocationTags,forgottenKingCrownSource,availableFirstKingCrown,takeFirstKingCrown,preserveFirstKingCrown,preserve,hazardsAt,tax,settleMoveTax,clearHazard,moveHazard,dragonHoardField,settleDragonHoard,preserveDragonHoard,dragonHoardEncounterReady,beastEncounter,beastRewardKey,beastCombatActive,settleBeastRewards,claimBeastReward,beastRewardOffers,spiderWebs,clearSpiderWebs};
+return {supports,supported,resolve,arrowsOfDead,arrowsMove,arrowsMoveState,applyArrowsMoveState,settleArrowsMove,heatMiragePressure,regionalHazardCard,canonicalRegionalHazard,protectedHazard,hazardOwnerOptions,recordHazardOwnerChoice,hazardCombatActive,hazardCombatOwns,settleHazardCombat,hazardBlocksFirstVisit,hazardFollowUp,hazardFollowUpHero,completeHazardFollowUp,regionalPressure,pressureModifier,pressureLabel,undertow,undertowWaiting,continueUndertow,LOOT,lootLocationTags,forgottenKingCrownSource,availableFirstKingCrown,takeFirstKingCrown,preserveFirstKingCrown,preserve,hazardsAt,tax,settleMoveTax,clearHazard,moveHazard,dragonHoardField,settleDragonHoard,preserveDragonHoard,dragonHoardEncounterReady,beastEncounter,beastRewardKey,beastCombatActive,settleBeastRewards,claimBeastReward,beastRewardOffers,spiderWebs,clearSpiderWebs};
 });
