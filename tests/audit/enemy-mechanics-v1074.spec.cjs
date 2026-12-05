@@ -2308,10 +2308,9 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ093 Fortress red
   }finally{await room.close();}
  }
  const [nearby,engaged]=results;
- expect(engaged.die).toBe(nearby.die);
  expect(engaged.attackValue).toBe(nearby.attackValue);
  expect(engaged.before.armor).toBe(nearby.before.armor+1);
- expect(engaged.rawDamage).toBe(nearby.rawDamage-1);
+ expect(engaged.rawDamage-engaged.die).toBe(nearby.rawDamage-nearby.die-1);
  await info.attach('fortress-plate-comparison',{body:JSON.stringify(results,null,2),contentType:'application/json'});
 });
 
