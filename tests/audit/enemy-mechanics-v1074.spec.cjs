@@ -2969,6 +2969,105 @@ async function trackIncomingArmor(room,hero){
  },hero);
 }
 
+const printedAttackCards=[
+ {hero:'Malachar',range:3,cards:[
+  {id:'H011-001',name:'Fire Bolt',cost:1,bonus:2,rules:'Make an Attack against one Enemy within 3 connections. This Attack gains +2 Attack.'},
+  {id:'H011-002',name:'Lightning Lance',cost:2,bonus:4,rules:'Make an Attack against one Enemy within 3 connections. This Attack gains +4 Attack.'},
+  {id:'H011-010',name:'Focused Destruction',cost:2,bonus:5,rules:'Make an Attack with +5 Attack against one Enemy within 3 connections.'},
+ ]},
+ {hero:'Garruk',range:0,cards:[
+  {id:'H012-001',name:'Savage Chop',cost:1,bonus:2,rules:'Make an Attack with +2 Attack against one Enemy in your Location.'},
+ ]},
+ {hero:'Veyra',range:2,cards:[
+  {id:'H013-001',name:'Shadow Bolt',cost:1,bonus:1,rules:'Make an Attack with +1 Attack against one Enemy within 2 connections.'},
+ ]},
+ {hero:'Mordren',range:2,cards:[
+  {id:'H014-001',name:'Grave Bolt',cost:1,bonus:1,rules:'Make an Attack with +1 Attack against one Enemy within 2 connections.'},
+ ]},
+ {hero:'Asha',range:2,cards:[
+  {id:'H016-001',name:'Spirit Bolt',cost:1,bonus:1,rules:'Make an Attack with +1 Attack against one Enemy within 2 connections.'},
+  {id:'H016-002',name:'Storm Spirit',cost:1,bonus:2,rules:'Make an Attack with +2 Attack against one Enemy within 2 connections.'},
+  {id:'H016-004',name:'Spirit Flame',cost:2,bonus:3,rules:'Make an Attack with +3 Attack against one Enemy within 2 connections.'},
+ ]},
+];
+
+for(const multi of [false,true])for(const {hero,range,cards} of printedAttackCards){
+ test(`${multi?'Room':'Solo'}: printed single-target Attack costs and range for ${hero}`,async({browser},info)=>{
+  test.setTimeout(60000);
+  const targetKey=`${range+1},0`;
+  const room=await setup(browser,{party:[hero,'Aldric'],actor:hero,turnActions:{[hero]:6,Aldric:3},
+   heroes:{Aldric:{key:'-2,0'}},cards:{[hero]:cards.map(card=>card.id)},
+   tiles:{'3,0':{edges:{W:1,E:1}},'4,0':{name:'Far Road',edges:{W:1}},
+    '0,1':{name:'Disconnected Road',edges:{N:0}}},
+   enemies:[{id:'E001',key:targetKey,patch:{hp:100,max:100,armor:1}},
+    {id:'E020',key:'0,1',patch:{hp:100,max:100,armor:1}}]},multi);
+  const [actor,peer]=room.pages;
+  const read=page=>page.evaluate(({hero,targetKey})=>{
+   const body=runtimeHeroState(hero),target=g.tiles[targetKey].enemies[0];
+   return {actions:heroActionCount(hero),position:heroPos(hero),hp:target.hp,decoy:g.tiles['0,1'].enemies[0].hp,
+    hand:body.hand.map(card=>card.uid),discard:body.discard.map(card=>card.uid)};
+  },{hero,targetKey});
+  const handle=name=>actor.locator('#runtimeHeroHand button').filter({hasText:name});
+  const getTargets=id=>actor.evaluate(({hero,id})=>{
+   const held=runtimeHeroState(hero).hand.find(card=>card.id===id);
+   return extraLegalEnemyTargets(hero,held).map(({x,y,dist})=>({key:`${x},${y}`,distance:dist}));
+  },{hero,id});
+  try{
+   const held=await actor.evaluate(h=>runtimeHeroState(h).hand.map(({id,uid,name,cost,rules,range,target,category,speed})=>
+    ({id,uid,name,cost,rules,range,target,category,speed})),hero);
+   expect(held).toHaveLength(cards.length);
+   expect(new Set(held.map(card=>card.uid)).size).toBe(cards.length);
+   const printedRange=range===0?'Your Location':`Within ${range} Connections`;
+   const before=await read(actor);
+   expect(before).toMatchObject({actions:6,position:{x:0,y:0},hp:100,decoy:100,discard:[]});
+   const refusals=[];
+   for(const {id,name,cost,rules} of cards){
+    expect(held.find(card=>card.id===id)).toMatchObject({id,name,cost,rules,range:printedRange,target:'One Enemy',category:'Attack',speed:'Action'});
+    expect(await getTargets(id)).toEqual([]);
+    const button=handle(name);
+    await expect(button).toBeVisible();
+    const disabled=await button.isDisabled();
+    if(!disabled)await button.click();
+    expect(await read(actor)).toEqual(before);
+    refusals.push({id,disabled});
+   }
+   if(peer)expect(await read(peer)).toEqual(before);
+   expect(await actor.evaluate(()=>enemyAudit1074.commands.filter(({message})=>message.type==='COMBAT_COMMAND'))).toEqual([]);
+   await actor.locator('.tile[data-key="1,0"] .tname').click();
+   const inRange={...before,actions:5,position:{x:1,y:0}};
+   for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(inRange);
+   const proofs=[];
+   let expected=inRange;
+   for(const {id,name,cost,bonus} of cards){
+    const {uid}=held.find(card=>card.id===id);
+    expect(await getTargets(id)).toEqual([{key:targetKey,distance:range}]);
+    const base=await actor.evaluate(h=>extraAttack(h),hero),damage=base+bonus-1;
+    expect(damage).toBeGreaterThan(0);
+    const button=handle(name);
+    await expect(button).toBeEnabled();
+    await button.click();
+    expected={...expected,actions:expected.actions-cost,hp:expected.hp-damage,
+     hand:expected.hand.filter(copy=>copy!==uid),discard:[...expected.discard,uid]};
+    for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(expected);
+    proofs.push({id,uid,cost,bonus,base,armor:1,damage,after:expected});
+   }
+   if(peer){
+    const events=await actor.evaluate(()=>enemyAudit1074.commands.flatMap(({message})=>message.data.enemyEvents1074||[])
+     .filter(event=>event.attack?.isAttack).map(event=>({card:event.attack.equipmentCard1061,hero:event.attack.attackerId,
+      ranged:event.attack.ranged,damage:event.afterDamage})));
+    expect(events).toEqual(proofs.map(({id,damage})=>({card:id,hero,ranged:range>0,damage})));
+    const game=await canonical(peer),body=game.heroRuntimeStates[hero];
+    expect(body.actions).toBe(expected.actions);
+    expect(body.discard.map(card=>card.uid)).toEqual(expected.discard);
+    expect(game.tiles[targetKey].enemies[0].hp).toBe(expected.hp);
+   }
+   await reload(room,multi?1:0);
+   expect(await read(peer||actor)).toEqual(expected);
+   await info.attach('printed-single-target-attacks',{body:JSON.stringify({hero,range,held,refusals,before,inRange,proofs},null,2),contentType:'application/json'});
+  }finally{await room.close();}
+ });
+}
+
 for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ088 reduces the live Goblin Attack with the same Armor and leaves the Wolf unchanged`,async({browser},info)=>{
  test.setTimeout(90000);
  const trials=[];
