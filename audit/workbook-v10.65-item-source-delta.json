@@ -1,0 +1,153 @@
+{
+  "schema": 1,
+  "scope": "Normalized item-table source reconciliation only; not gameplay certification. No active audit consumer changes.",
+  "source": {
+    "workbook": "Ascendance_v10.65_Systems_037-039.xlsx",
+    "sha256": "fc78a805405d96240570093ddd0285df7962c9dfcd21fafef7f0ee675848e843",
+    "bible": "Ascendance_Design_Bible_v5.3_Systems_037-039.pdf",
+    "bibleSha256": "727e6570cdc982ebb3c79d70a9ac8b6a528e660945ab34f1f200e1cde0afbef3"
+  },
+  "baseline": {
+    "commit": "e6a23c721c368e6ea13cb1e777fdd30064171226",
+    "reference": "audit/workbook-reference-v10.52.json",
+    "blob": "7ae1e6624c5c8eb88fadea8052285783ea04da8d"
+  },
+  "normalization": "NFC, CRLF/CR to LF, trim outer whitespace, null to empty string, sort by Card ID, preserve column order, JSON arrays UTF-8",
+  "columns": {
+    "Hero Deck Cards": [
+      "Card ID",
+      "Level",
+      "Copies",
+      "Hero",
+      "Name",
+      "Category",
+      "Cost",
+      "Speed",
+      "Target Range",
+      "Target",
+      "Traits",
+      "Keywords",
+      "Rules Text",
+      "Flavor Text",
+      "Deck #",
+      "Hero ID",
+      "Status",
+      "Hero Deck Import Status",
+      "Source"
+    ],
+    "Equipment": [
+      "Card ID",
+      "Name",
+      "Type",
+      "Family",
+      "Rarity",
+      "Slot",
+      "Hands",
+      "Value",
+      "Attack",
+      "Armor",
+      "Range",
+      "Damage Type",
+      "Ability 1",
+      "Ability 2",
+      "Flavor Text",
+      "Design Notes",
+      "Power",
+      "Recommended For",
+      "Status"
+    ],
+    "Loot Deck": [
+      "Card ID",
+      "Name",
+      "Category",
+      "Rarity",
+      "Value",
+      "Stack Limit",
+      "Drop Tags",
+      "Used By",
+      "Consumable",
+      "Crafting Material",
+      "Quest Item",
+      "Effect",
+      "Flavor Text",
+      "Copies",
+      "Status"
+    ]
+  },
+  "expected": {
+    "Hero Deck Cards": {
+      "count": 323,
+      "fnv": "0a4f9e7c",
+      "sha256": "add0df010810a540a43284a48a991872957f06ba140902ae352caf38f517c743"
+    },
+    "Equipment": {
+      "count": 144,
+      "fnv": "62789531",
+      "sha256": "0a1d57be479530dbfa53f1d5c46165c341f38a3dfbd0b82652c234a3e892fe26"
+    },
+    "Loot Deck": {
+      "count": 190,
+      "fnv": "0fc91d82",
+      "sha256": "ccb60c4096ea6fba48cd01daa382be38d53a7d9f920337fbbc090cad2c9ac846"
+    }
+  },
+  "changes": [
+    {
+      "id": "EQ002",
+      "field": "Ability 1",
+      "before": "Quick Strike — once per turn after defeating an Enemy, move 1 space/Location-equivalent without reactions.",
+      "after": "Quick Strike — once per turn after you Defeat an Enemy, if not Engaged, you may make one legal Move to an adjacent connected revealed Location without paying its base Action cost. Pay additional movement costs. This Move triggers normal Leaving and Entering effects but does not trigger Reactions to the movement itself."
+    },
+    {
+      "id": "EQ040",
+      "field": "Ability 1",
+      "before": "Envenomed Blade — when you deal damage, target gains 1 Poison Token.",
+      "after": "Envenomed Blade — when you deal damage to a target, that target gains Poisoned. Poisoned does not stack."
+    },
+    {
+      "id": "EQ043",
+      "field": "Ability 2",
+      "before": "Precise Finish — if this weapon defeats enemy, refresh one Hero Ability on cooldown.",
+      "after": "Precise Finish — once per encounter, after an Attack with this weapon Defeats an Enemy, choose one ability on your current Hero state whose printed limit is once per Round and that you have already used this Round. You may use that ability one additional time this Round at a future legal opportunity, paying its normal costs and satisfying its trigger. This does not refresh a Hero card, an Equipment effect, or an ability limited per Quest or Campaign."
+    },
+    {
+      "id": "EQ043",
+      "field": "Design Notes",
+      "before": "Execution/cooldown artifact.",
+      "after": "Execution and limited Hero-ability refresh."
+    },
+    {
+      "id": "EQ044",
+      "field": "Ability 1",
+      "before": "Invisible Death — first attack each encounter automatically gains Advantage.",
+      "after": "Invisible Death — your first Attack with this weapon each encounter gains +2 Attack."
+    },
+    {
+      "id": "EQ068",
+      "field": "Ability 2",
+      "before": "Worldheart's Gift — once per encounter refresh one Ability on cooldown.",
+      "after": "Worldheart's Gift — once per encounter during your turn, choose one ability on your current Hero state whose printed limit is once per Round and that you have already used this Round. You may use that ability one additional time this Round at a future legal opportunity, paying its normal costs and satisfying its trigger. This does not refresh a Hero card, an Equipment effect, or an ability limited per Quest or Campaign."
+    },
+    {
+      "id": "EQ071",
+      "field": "Ability 1",
+      "before": "Mirror Image — once per encounter when targeted, force attacker to reroll attack.",
+      "after": "Mirror Image — once per encounter, when an Enemy Attacks you, after its Attack Die is rolled but before damage is calculated, you may make it reroll that die. Use the new result. This does not create a hit roll or a Hero Attack Die."
+    }
+  ],
+  "retainedUserOverrides": {
+    "Bleeding": "Suffer 1 damage at the start of your activation.",
+    "GarrukAttack": 2,
+    "LucienAttack": 3,
+    "HeroCardRules": {
+      "H002-009": "Play after an Enemy Attack against you deals 1 damage. Choose one: 1) Draw 2 cards, then discard 1 card. 2) The attacking Enemy gains Exposed.",
+      "H002-010": "Play after an Enemy Attack against you deals 1 damage. 1) Choose one: Gain Stealth. 2) Immediately make a basic Attack against the attacking Enemy, if it is a legal target.",
+      "H002-018": "Look at the top 3 cards of your Hero Deck. Add 1 to your hand and return the others to the top of your deck in any order. If you have Stealth: look at the top 4 cards instead."
+    }
+  },
+  "remaining": [
+    "Reconcile current Bible and explicit user overrides, including Bleeding.",
+    "Reconcile other workbook sheets and new rules, Masterworks and Downtime separately.",
+    "Switch strict coverage and all source consumers only after reviewing contracts and independent native/browser oracles; rerun exact evidence."
+  ]
+}
