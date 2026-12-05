@@ -122,7 +122,12 @@
  body.ascPhone1074 #phoneMore1074:not(.hidden),body.ascPhone1074 #enemyPanel:not(.hidden){left:calc(8px + var(--asc-safe-left))!important;right:calc(8px + var(--asc-safe-right))!important;max-width:none!important}
  body.ascPhone1074 .inventoryHead{display:flex!important;flex-wrap:wrap!important;gap:6px!important;position:relative!important;top:auto!important}
  body.ascPhone1074 .inventoryTabs{position:relative!important;top:auto!important;max-width:100%!important}
- body.ascPhone1074 .inventoryBox{overflow:auto!important;overscroll-behavior:contain;box-sizing:border-box!important}
+ body.ascPhone1074 .inventoryBox{min-width:0;overflow:auto!important;overscroll-behavior:contain;box-sizing:border-box!important}
+ body.ascPhone1074 #downtimeScreen .invCard,body.ascPhone1074 #downtimeScreen fieldset{min-inline-size:0;max-inline-size:100%;box-sizing:border-box}
+ body.ascPhone1074 [data-salvage-filters]{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;margin-block:8px}
+ body.ascPhone1074 [data-salvage-section] label:not([hidden]){display:grid;grid-template-columns:minmax(0,1fr);gap:4px;min-inline-size:0}
+ body.ascPhone1074 [data-salvage-section] :is(select,input[type="search"]){box-sizing:border-box;inline-size:100%;min-inline-size:0;min-block-size:44px}
+ body.ascPhone1074 [data-salvage-yield]:not([hidden]){display:block;overflow-wrap:anywhere}
  body.ascPhoneMap1074 .boardwrap{left:calc(8px + var(--asc-safe-left))!important;right:calc(8px + var(--asc-safe-right))!important;max-height:none!important}
  body.ascPhoneMap1074 #phoneMapBar1074{left:calc(8px + var(--asc-safe-left));right:calc(8px + var(--asc-safe-right))}
  body.ascPhone1074.ascPhoneSheet1074 .ascMobileDock3361{display:none!important}
