@@ -8782,3 +8782,108 @@ for(const mode of ['remove','recover'])test(`Veteran’s Resolve applies one aut
  assert.deepEqual(read((await resumed.canonical()).data.game),after);
  assert.deepEqual(read(JSON.parse(fs.readFileSync(pathToSave,'utf8')).state.game),after);
 });
+
+for(const weapon of ['EQ061','EQ069'])test(`${weapon} Rot Cloud holds the final Blightling’s lethal damage for Vaelis’s own Temporal Stasis`,async()=>{
+ const Stasis=require('../public/temporal-stasis-1061.js'),R=require('../server/temporal-stasis-1061.js');
+ const name=`${weapon}-LETHAL-ROT-CLOUD`,file=path.join(dir,name+'.json'),token='real-blightling-encounter';
+ const card={id:Stasis.cardId,uid:'rot-cloud-exact-stasis',name:'Temporal Stasis',cost:2,speed:'Reaction',traits:'Arcane; Time; Spell'};
+ const cost=weapon==='EQ061'?1:2;
+ const seed=fixture('E069',{enemy:{hp:1,encounterToken:token},setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q034',activeEvent:'WE012',questStatus:{Q034:'Available'}});
+  Object.assign(g.tiles['1,0'],{id:'L068',traits:['Arcane'],revealed:true});
+  g.partyHeroes=['Lyra','Vaelis'];g.lyra.hp=1;g.lyra.actions=2;
+  g.heroRuntimeStates={Vaelis:{x:1,y:0,hp:6,maxHp:6,actions:cost,conditions:[],hand:[card],deck:[],discard:[],
+   statusActivation33627:{start:'vaelis-earlier-activation'}}};
+  g.equipped.Vaelis={Weapon:weapon,Accessory:[]};
+  g.activeEncounter320={id:'EN001',token};
+  g.roomAuthority3300={version:'3.36.21',round:1,turnHero:'Lyra',started:{Lyra:true,Vaelis:true},actions:{Lyra:2,Vaelis:cost}};
+ }});
+ fs.writeFileSync(file,JSON.stringify({state:{game:seed,adventureStarted32723:true}}));
+ const attacker=await connect(name,'Lyra'),caster=await connect(name,'Vaelis');
+ for(const player of [attacker,caster])await player.wait(player.send('JOIN',{}),m=>m.type==='ROOM_STATE');
+ const check=g=>({hp:g.lyra.hp,pos:W.key(S.position(g,'Lyra')),stasis:g.lyra[Stasis.field],fate:g.campaign.heroFates.Lyra,
+  casterActions:S.body(g,'Vaelis').actions,hand:S.body(g,'Vaelis').hand,discard:S.body(g,'Vaelis').discard,
+  focus:S.body(g,'Vaelis').apprenticeStaffUsedEncounter32611,quick:W.state(g).apprenticeWandCasts1061?.Vaelis,
+  pending:W.state(g).pending.filter(R.isRotCloudChoice),enemies:W.all(g).length});
+ const before=(await attacker.canonical()).data.game,source=W.uid(before,one(before));
+ const packet=damagePacket(before,1,{attackerKind:'hero'});
+ const reply=await attacker.rpc('COMBAT_COMMAND','',{id:`${weapon}-ACTUAL-BLIGHTLING-DEFEAT`,changes:packet.changes,enemyEvents1074:[packet.event]});
+ assert.equal(reply.type,'COMBAT_COMMAND_ACK',reply.data.reason);
+ const staged=(await caster.canonical()).data.game,pending=check(staged),[choice]=pending.pending;
+ assert.deepEqual([pending.hp,pending.pos,pending.casterActions,pending.enemies,pending.pending.length],[1,'0,0',cost,0,1]);
+ assert.equal(choice.sourceUid,source);assert.equal(choice.rotCloudStasis1061.cardUid,card.uid);
+ assert.equal(choice.rotCloudStasis1061.triggerEncounter,token);
+ const request=(peer,id)=>peer.wait(peer.send('ENEMY_CHOICE_REQUEST1074',{id,sourceUid:choice.sourceUid,
+  targetId:'Vaelis',sourceHash1074:C.source.sha256,ability:Stasis.ability}),m=>m.data?.id===id);
+ assert.equal((await request(attacker,'ROT-CLOUD-WRONG-OWNER')).type,'ENEMY_CHOICE_REJECTED1074');
+ assert.equal((await attacker.rpc('TURN_COMMAND','PASS_TURN',{id:'ROT-CLOUD-CANNOT-PASS'})).type,'TURN_COMMAND_REJECTED');
+ const offered=await request(caster,'ROT-CLOUD-OWNER');
+ assert.equal(offered.type,'ENEMY_CHOICE_OFFER1074');
+ assert.equal(offered.data.options[0].label,`Play Temporal Stasis (${cost} Action${cost===1?'':'s'})`);
+ const rejoin=(await caster.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+ const ended=once(caster.ws,'close');caster.ws.terminate();await ended;
+ const resumed=await connect(name,'Vaelis');
+ await resumed.wait(resumed.send('JOIN',{rejoinToken3321:rejoin}),m=>m.type==='ROOM_STATE');
+ assert.deepEqual(check((await resumed.canonical()).data.game),pending);
+ assert.equal((await request(resumed,'ROT-CLOUD-OWNER-RESUMED')).type,'ENEMY_CHOICE_OFFER1074');
+ const answer=(peer,id)=>(peer.wait(peer.send('ENEMY_CHOICE_RESPONSE1074',{id,optionId:'stasis'}),m=>m.data?.id===id&&
+  ['ENEMY_CHOICE_RESPONSE_ACK1074','ENEMY_CHOICE_REJECTED1074'].includes(m.type)));
+ assert.equal((await answer(attacker,'ROT-CLOUD-OWNER-RESUMED')).type,'ENEMY_CHOICE_REJECTED1074');
+ fs.mkdirSync(file+'.tmp');
+ try{assert.match((await answer(resumed,'ROT-CLOUD-OWNER-RESUMED')).data.reason,/Temporal Stasis could not be saved/);}
+ finally{fs.rmdirSync(file+'.tmp');}
+ assert.deepEqual(check((await attacker.canonical()).data.game),pending);
+ assert.equal((await answer(resumed,'ROT-CLOUD-OWNER-RESUMED')).type,'ENEMY_CHOICE_RESPONSE_ACK1074');
+ assert.equal((await answer(resumed,'ROT-CLOUD-OWNER-RESUMED')).data.duplicate,true);
+ const saved=check(JSON.parse(fs.readFileSync(file,'utf8')).state.game);
+ assert.deepEqual(check((await resumed.canonical()).data.game),saved);
+ assert.deepEqual([saved.hp,saved.pos,saved.casterActions,saved.pending,saved.fate],[1,'9999,9999',0,[],undefined]);
+ assert.deepEqual([saved.stasis.from,saved.stasis.draw,saved.stasis.cardUid,saved.stasis.casterTurn],['0,0',true,card.uid,'vaelis-earlier-activation']);
+ assert.deepEqual(saved.hand,[]);assert.deepEqual(saved.discard,[card]);
+ if(weapon==='EQ061'){assert.equal(saved.focus,token);assert.equal(saved.quick,undefined)}
+ else{assert.equal(saved.focus,undefined);assert.deepEqual(saved.quick,{cardId:card.id,cardUid:card.uid,round:1})}
+});
+
+test('EQ061 Rot Cloud can save the Hero who took the lethal hit through Hold the Line',async()=>{
+ const Stasis=require('../public/temporal-stasis-1061.js'),R=require('../server/temporal-stasis-1061.js');
+ const Sword=require('../public/knights-longsword-1061.js'),name='ROT-CLOUD-HOLD-THEN-STASIS',token='shared-rot-cloud';
+ const card={id:Stasis.cardId,uid:'rot-cloud-redirected-stasis',name:'Temporal Stasis',cost:2,speed:'Reaction',traits:'Arcane; Time; Spell'};
+ const seed=fixture('E069',{enemy:{hp:1,encounterToken:token},setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q034',activeEvent:'WE012',questStatus:{Q034:'Available'}});
+  g.partyHeroes=['Lyra','Rowan','Vaelis'];g.lyra.hp=1;g.lyra.actions=2;
+  g.heroRuntimeStates={Rowan:{x:0,y:0,hp:1,maxHp:12,actions:1,conditions:[],hand:[],deck:[],discard:[]},
+   Vaelis:{x:1,y:0,hp:6,maxHp:6,actions:1,conditions:[],hand:[card],deck:[],discard:[]}};
+  g.equipped.Rowan={Weapon:'EQ005',Accessory:[]};g.equipped.Vaelis={Weapon:'EQ061',Accessory:[]};
+  g.activeEncounter320={id:'EN001',token};
+  g.roomAuthority3300={version:'3.36.21',round:1,turnHero:'Lyra',started:{Lyra:true,Rowan:true,Vaelis:true},actions:{Lyra:2,Rowan:1,Vaelis:1}};
+ }});
+ fs.writeFileSync(path.join(dir,name+'.json'),JSON.stringify({state:{game:seed,adventureStarted32723:true}}));
+ const attacker=await connect(name,'Lyra'),wearer=await connect(name,'Rowan'),caster=await connect(name,'Vaelis');
+ for(const player of [attacker,wearer,caster])await player.wait(player.send('JOIN',{}),m=>m.type==='ROOM_STATE');
+ const before=(await attacker.canonical()).data.game,packet=damagePacket(before,1,{attackerKind:'hero'});
+ const defeated=await attacker.rpc('COMBAT_COMMAND','',{changes:packet.changes,enemyEvents1074:[packet.event]});
+ assert.equal(defeated.type,'COMBAT_COMMAND_ACK',defeated.data.reason);
+ const select=async(peer,effect,id,optionId)=>{
+  const offered=await peer.wait(peer.send('ENEMY_CHOICE_REQUEST1074',{id,targetId:effect.targetId,ability:effect.ability,
+   sourceUid:effect.sourceUid,sourceHash1074:C.source.sha256}),m=>m.data?.id===id);
+  assert.equal(offered.type,'ENEMY_CHOICE_OFFER1074',offered.data.reason);
+  const answered=await peer.wait(peer.send('ENEMY_CHOICE_RESPONSE1074',{id,optionId}),m=>m.data?.id===id&&
+   ['ENEMY_CHOICE_RESPONSE_ACK1074','ENEMY_CHOICE_REJECTED1074'].includes(m.type));
+  assert.equal(answered.type,'ENEMY_CHOICE_RESPONSE_ACK1074',answered.data.reason);
+ };
+ const pending=game=>W.state(game).pending;
+ const staged=(await caster.canonical()).data.game;
+ assert.equal(pending(staged).some(R.isRotCloudChoice),false);
+ const hold=pending(staged).find(Sword.isDamageChoice);
+ assert.equal(hold.holdTheLineDamage1061.targetId,'Lyra');
+ await select(wearer,hold,'HOLD-ROT-CLOUD','redirect');
+ const redirected=(await caster.canonical()).data.game,stasis=pending(redirected).find(R.isRotCloudChoice);
+ assert.equal(stasis.rotCloudStasis1061.effect.targetId,'Rowan');
+ assert.deepEqual([redirected.lyra.hp,S.body(redirected,'Rowan').hp,S.body(redirected,'Rowan').actions],[1,1,0]);
+ await select(caster,stasis,'STASIS-ROT-CLOUD','stasis');
+ const after=(await attacker.canonical()).data.game;
+ assert.deepEqual([after.lyra.hp,after.lyra[Stasis.field],S.body(after,'Rowan').hp,W.key(S.position(after,'Rowan'))],[1,undefined,1,'9999,9999']);
+ assert.equal(S.body(after,'Vaelis').apprenticeStaffUsedEncounter32611,token);
+ assert.equal(Sword.uses(after).length,1);
+ assert.equal(pending(after).some(R.isRotCloudChoice),false);
+});

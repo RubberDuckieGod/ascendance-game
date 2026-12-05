@@ -4931,3 +4931,43 @@ for(const multi of [false,true])for(const mode of ['Condition removal','discard 
   await info.attach('veterans-resolve-exact-choice',{body:JSON.stringify({before,after:await read(aldric),prompts}),contentType:'application/json'});
  }finally{await room.close()}
 });
+
+for(const multi of [false,true])test(`${multi?'Room Apprentice’s Wand':'Solo Apprentice’s Staff'}: Temporal Stasis saves Lyra from the last Blightling Rot Cloud`,async({browser},info)=>{
+ const room=await setup(browser,{quest:'Q037',party:['Lyra','Vaelis'],turnActions:{Lyra:2,Vaelis:multi?2:1},
+  heroes:{Lyra:{key:'0,0',hp:1},Vaelis:{key:'1,0'}},equipped:{Vaelis:{Weapon:multi?'EQ069':'EQ061'}},
+  tiles:{'0,0':{id:'L134',revealed:true},'1,0':{id:'L068',name:'Scholar’s Row',traits:['Arcane'],revealed:true}},
+  cards:{Vaelis:['H004-011']},activeEncounterToken:'stasis-rot-cloud',enemies:[{id:'E069',patch:{hp:1}}]},multi);
+ const [attacker,owner=attacker]=room.pages,prompts=[];
+ const read=page=>page.evaluate(()=>({hp:g.lyra.hp,at:ascEnemyWorld1074.key(heroPos('Lyra')),alive:ascEnemyWorld1074.all(g).length,
+  stasis:g.lyra.temporalStasis33611,card:runtimeHeroState('Vaelis').discard.find(card=>card.id==='H004-011')?.uid,
+  actions:runtimeHeroState('Vaelis').actions,staff:runtimeHeroState('Vaelis').apprenticeStaffUsedEncounter32611,
+  wand:g.enemyRules1074.apprenticeWandCasts1061?.Vaelis}));
+ try{
+  if(!multi){
+   attacker.removeAllListeners('dialog');
+   attacker.on('dialog',dialog=>{
+    if(!dialog.message().includes('Play Temporal Stasis'))return dialog.dismiss();
+    prompts.push(dialog.message());return dialog.accept();
+   });
+  }
+  const before=await read(owner);
+  expect(before).toMatchObject({hp:1,at:'0,0',alive:1,actions:multi?2:1});
+  await attacker.locator('#attack').click();
+  if(multi){
+   const overlay=owner.locator('#reactionOverlay');
+   await expect(overlay).toContainText('Rot Cloud would defeat Lyra');
+   await expect(attacker.locator('#reactionOverlay')).toBeHidden();
+   expect(await read(owner)).toMatchObject({hp:1,at:'0,0',alive:0,actions:2});
+   await reload(room,1);
+   await overlay.getByRole('button',{name:'Play Temporal Stasis (2 Actions)',exact:true}).click();
+  }
+  await expect.poll(()=>read(owner)).toMatchObject({hp:1,at:'9999,9999',alive:0,actions:0,card:expect.any(String),
+   stasis:{from:'0,0',draw:true}});
+  const saved=await read(owner);
+  if(multi)expect(saved.wand).toEqual({cardId:'H004-011',cardUid:saved.card,round:3});
+  else{expect(prompts).toEqual([expect.stringContaining('for 1 Action?')]);expect(saved.staff).toBe('stasis-rot-cloud')}
+  await reload(room,multi?1:0);
+  expect(await read(owner)).toEqual(saved);
+  await info.attach('temporal-stasis-rot-cloud',{body:JSON.stringify({before,saved}),contentType:'application/json'});
+ }finally{await room.close()}
+});

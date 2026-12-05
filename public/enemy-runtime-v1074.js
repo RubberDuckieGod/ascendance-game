@@ -16,7 +16,7 @@ const pendingAldricDefenses1061=new WeakSet();
 const dragonfirePhaseHits1061=new WeakMap();
 let uncannyStrike=null;
 const questEnemyChoice=source=>['Q030','Q039','Q054'].includes(source);
-const canonicalEnemyChoice=source=>questEnemyChoice(source)||source==='EQ005';
+const canonicalEnemyChoice=source=>questEnemyChoice(source)||source==='EQ005'||source===window.ascTemporalStasis1061?.cardId;
 const choiceWaiters=new Map(),choiceAnswers=new Map(),questChoicesQueued=new Set();
 const pending=[],openActivations=new WeakSet(),hpGuards=new WeakMap(),objectiveGuards=new WeakMap(),baseArmor={},baseAttack={};
 const enemyTurns=[],enemyTurnHistory1061=new WeakMap();
@@ -1237,15 +1237,16 @@ async function finishArcaneBarrier1061(game,en,proof,resolved){
   await damagedEnemyTidalPull(game,en,rule.hero,{...retaliation,turn:damageTurn},proof.choiceId);
 }
 function afterDamage(en,p,target,damage){if(!handles(en))return;const ctx=context(en),h=ctx.heroes.find(x=>x.id===target.id);sourceEffects(en,'afterDamage',[h,damage],{attack:{...(enemyAttack?.meta||{}),preArmorDamage:num(enemyAttack?.lastDie)+num(enemyAttack?.attack),damage}});if(h?.hp<=0)for(const q of W.all(G()))sourceEffects(q.en,'heroDefeat',[h]);}
-function temporalStasisWindow1061(game,en,target){
- const rule=window.ascTemporalStasis1061,plan=rule?.option(game,target),entry=W.find(game,en);
+function temporalStasisWindow1061(game,en,target,effect){
+ const rule=window.ascTemporalStasis1061,triggerEncounter=effect&&effect.ability===rule?.rotCloud?rule.rotCloudEncounter(game,en):undefined;
+ const plan=rule?.option(game,target,undefined,triggerEncounter),entry=W.find(game,en);
  if(!plan||!entry||!handles(en))return null;
  const phaseTxnId=equipmentPhaseId();
  if(boundObjectiveRoom()&&(!online()||!phaseTxnId||!en.roomEnemyId3301))return null;
- return {game,en,target,plan,entry,phaseTxnId};
+ return {game,en,target,plan,entry,phaseTxnId,triggerEncounter};
 }
 async function approveTemporalStasis1061(current,loss,effect){
- const rule=window.ascTemporalStasis1061,{game,en,target,plan,entry,phaseTxnId}=current;
+ const rule=window.ascTemporalStasis1061,{game,en,target,plan,entry,phaseTxnId,triggerEncounter}=current;
  let approved;
  if(boundObjectiveRoom()){
   const route=enemyEntryRoutes1074.get(en),turn=enemyTurns.findLast(entry=>entry.enemy===en);
@@ -1261,7 +1262,7 @@ async function approveTemporalStasis1061(current,loss,effect){
  if(G()!==game)throw Error('The room changed before Temporal Stasis could resolve.');
  return hit=>{
   const caster=S.body(game,rule.hero),card=caster.hand.find(card=>card.uid===plan.cardUid);
-  const play=rule.play(game,target,plan.cardUid,hit);
+  const play=rule.play(game,target,plan.cardUid,hit,triggerEncounter);
   if(!play||approved&&Object.entries(play).some(([key,value])=>JSON.stringify(approved[key])!==JSON.stringify(value)))
    throw Error('The approved Temporal Stasis could not resolve.');
   if(approved)(game[rule.proofField]??={})[approved.id]=approved;
@@ -1273,7 +1274,7 @@ async function approveTemporalStasis1061(current,loss,effect){
 }
 function abilityHeroDamage1061(hero,amount,label,opts={}){
  const game=G(),effect=opts.enemyEffect1061,en=effect&&W.find(game,effect.sourceUid)?.en;
- const current=!opts.unavoidable&&en&&temporalStasisWindow1061(game,en,hero);
+ const current=!opts.unavoidable&&en&&temporalStasisWindow1061(game,en,hero,effect);
  const deferDefeat=current?(loss,settle)=>{
   pending.push({type:'temporalStasisDefeat1061',game,current,loss,settle,effect});
   return true;
@@ -1283,7 +1284,9 @@ function abilityHeroDamage1061(hero,amount,label,opts={}){
 async function settleAbilityStasis1061({current,loss,settle,effect}){
  const {game,en,target}=current;
  if(heroCurrentHp(target)<=0||S.offBoard(S.body(game,target)))return;
- const decide=temporalStasisWindow1061(game,en,target)?await approveTemporalStasis1061(current,loss,effect):null;
+ const rule=window.ascTemporalStasis1061;
+ const available=rule.option(game,target,current.plan.cardUid,current.triggerEncounter);
+ const decide=available?await approveTemporalStasis1061(current,loss,effect):null;
  settle(decide);
  const after=heroCurrentHp(target);
  if(after<loss.before)queueStormwoven(game,en,target,loss.before,after);
@@ -1900,7 +1903,7 @@ async function drain(elaraGroups){
    if(!choices.length)continue;let choice;
    if(online()){
     try{choice=await roomChoice(e,choices)}catch(error){
-     if(e.sourceId!=='EQ005'||!error.message.startsWith('Hold the Line could not be saved.'))throw error;
+     if(!canonicalEnemyChoice(e.sourceId)||!(/^(?:Hold the Line|Temporal Stasis) could not be saved\./).test(error.message))throw error;
      log(error.message);questChoicesQueued.delete(W.scope(G())+'|'+e.id);syncQuestChoices();continue;
     }
    }else choice=promptChoice({hero:e.targetId,prompt:e.prompt,options:choices.map(o=>({id:o.id,label:o.label,requiresCard:o.effects.some(x=>x.type==='discard')})),hand:cardHand(e.targetId)});
@@ -2928,11 +2931,13 @@ function guardObjectives(){
 function syncQuestChoices(reconcile=false){
  const gg=G(),scope=gg&&W.scope(gg),quest=gg?.campaign?.currentQuest;
  const pendingChoices=quest==='Q030'?W.q030Pending(gg):quest==='Q054'?W.q054Pending(gg):quest==='Q039'?(gg.enemyRules1074?.pending||[]).filter(effect=>effect.sourceId==='Q039'):[];
- const protectedDamage=(gg?.enemyRules1074?.pending||[]).filter(e=>window.ascKnightsLongsword1061?.isDamageChoice(e));
- const choices=[...pendingChoices.filter(e=>e.type==='choice'),...protectedDamage];
+ const savedDamage=gg?.enemyRules1074?.pending||[],stasis=window.ascTemporalStasis1061;
+ const protectedDamage=savedDamage.filter(e=>window.ascKnightsLongsword1061?.isDamageChoice(e));
+ const stasisChoice=stasis&&savedDamage.find(e=>e.type==='choice'&&e.sourceId===stasis.cardId&&e.ability===stasis.ability);
+ const choices=[...pendingChoices.filter(e=>e.type==='choice'),...protectedDamage,...(stasisChoice?[stasisChoice]:[])];
  const owned=e=>{
   const store=gg.enemyRules1074;
-  if(e.sourceId==='EQ005')return online()&&e.targetId===controlledHero();
+  if(e.sourceId==='EQ005'||e.sourceId===stasis?.cardId)return online()&&e.targetId===controlledHero();
   if(e.sourceId==='Q039')return !boundObjectiveRoom()||(online()&&store.q039?.choiceResolver===controlledHero());
   if(e.sourceId==='Q054')return !boundObjectiveRoom()||(online()&&store.q054?.choiceResolver===controlledHero());
   return !online()||(store.q030?.choiceResolver||store.q030?.swings?.[e.ordinal]?.actor)===controlledHero();
@@ -3398,7 +3403,7 @@ function installRoom(){
  }
  return out;
  };
- const busy0=window.busy;if(busy0)window.busy=function(){return !!W.pendingArcLightning(G()).length||!!window.ascTridentOfTheTides1061?.pending(G()).length||arcaneMissileSettlement1061?.game===G()||!!globalThis.ascAldricDrivingAssault1061?.current(G(),controlledHero())||aldricLocalStrikePending1061?.game===G()&&!!aldricLocalStrikePending1061||!!window.ascGarrukRelentlessFury1061?.pending(G(),controlledHero())||!!maulChoice()||!!window.ascAutomaticCountermeasure1061?.pendingForced(G())||choiceWaiters.size>0||immediatePending&&!immediateWorker||!immediateWorker&&window.ascEncounterEffects1070?.pendingWolfRiderSweep?.(G())||G()?.enemyRules1074?.pending?.some(e=>questEnemyChoice(e.sourceId))||busy0.apply(this,arguments)};
+ const busy0=window.busy;if(busy0)window.busy=function(){return !!W.pendingArcLightning(G()).length||!!window.ascTridentOfTheTides1061?.pending(G()).length||arcaneMissileSettlement1061?.game===G()||!!globalThis.ascAldricDrivingAssault1061?.current(G(),controlledHero())||aldricLocalStrikePending1061?.game===G()&&!!aldricLocalStrikePending1061||!!window.ascGarrukRelentlessFury1061?.pending(G(),controlledHero())||!!maulChoice()||!!window.ascAutomaticCountermeasure1061?.pendingForced(G())||choiceWaiters.size>0||immediatePending&&!immediateWorker||!immediateWorker&&window.ascEncounterEffects1070?.pendingWolfRiderSweep?.(G())||G()?.enemyRules1074?.pending?.some(e=>questEnemyChoice(e.sourceId)||e.ability===window.ascTemporalStasis1061?.ability)||busy0.apply(this,arguments)};
 }
 
 function install(){

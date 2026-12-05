@@ -60,4 +60,34 @@ function offer(game,request,{immediateEnemy,prior=[],priorPosition}={}){
  return plan&&{...plan,stasis:Stasis.record(trial,plan),before,damage,enemyId,hitId:effect?`${effect.activationToken}:${effect.ability}:${target}`:hitId};
 }
 
-module.exports={offer};
+function rotCloudOffer(game,effect,triggerEncounter,cardUid,minimumHealth){
+ if(effect?.type!=='damage'||effect.sourceId!=='E069'||effect.ability!==Stasis.rotCloud||effect.amount!==1||
+    effect.round!==game.round||effect.unavoidable||effect.hazard||W.S.has(W.S.body(game,effect.targetId),'Guarded'))return null;
+ const candidate=Stasis.option(game,effect.targetId,cardUid,triggerEncounter);
+ if(!candidate)return null;
+ let lethal=false;
+ W.S.heroDamage(structuredClone(game),effect.targetId,effect.amount,{damageType:effect.damageType,minimumHealth,
+  beforeDefeat:()=>{lethal=true;return true;}});
+ return lethal?candidate:null;
+}
+
+const isRotCloudChoice=effect=>effect?.type==='choice'&&effect.sourceId===Stasis.cardId&&
+ effect.ability===Stasis.ability&&effect.rotCloudStasis1061?.effect?.ability===Stasis.rotCloud;
+
+function queueRotCloud(game,effect,{eventId,triggerEncounter,minimumHealth}={}){
+ if(!eventId)return false;
+ const candidate=rotCloudOffer(game,effect,triggerEncounter,undefined,minimumHealth);
+ if(!candidate)return false;
+ const {sourceUid,round,phaseToken,activationToken}=effect;
+ const id=JSON.stringify([Stasis.ability,sourceUid,eventId,effect.targetId]);
+ const pending=W.state(game).pending;
+ if(pending.some(choice=>choice.id===id))return true;
+ pending.push({id,type:'choice',sourceId:Stasis.cardId,ability:Stasis.ability,targetId:Stasis.hero,
+  sourceUid,round,phaseToken,activationToken,rotCloudStasis1061:{effect,cardUid:candidate.cardUid,triggerEncounter,minimumHealth},
+  prompt:`Rot Cloud would defeat ${effect.targetId}. Play Temporal Stasis?`,
+  options:[{id:'stasis',label:`Play Temporal Stasis (${candidate.cost} Action${candidate.cost===1?'':'s'})`,effects:[]},
+   {id:'decline',label:'Decline Reaction',effects:[]}]});
+ return true;
+}
+
+module.exports={offer,rotCloudOffer,isRotCloudChoice,queueRotCloud};

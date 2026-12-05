@@ -72,3 +72,21 @@ test('Temporal Stasis checks the final lethal amount, living target, blocked con
  assert.equal(cast('Aldric',3,{unavoidable:true}),undefined);
  assert.equal(g.hp,0);assert.equal(caster.discard.length,0);
 });
+
+test('A final Blightling’s Rot Cloud uses its triggering Encounter for Arcane Focus and still requires lethal Health loss',()=>{
+ const {g,caster,card,token}=setup();
+ const {rotCloudOffer}=require('../server/temporal-stasis-1061.js');
+ const enemy={enemyId:'E069',encounterToken:token,hp:0};
+ g.phase='Hero Phase';g.hp=1;g.tiles['0,0'].enemies=[enemy];
+ const trigger=Stasis.rotCloudEncounter(g,enemy),effect={type:'damage',sourceId:'E069',ability:Stasis.rotCloud,
+  sourceUid:'defeated-blightling',round:1,targetId:'Aldric',amount:1};
+ delete g.activeEncounter320;
+ assert.equal(W.all(g).length,0);
+ assert.equal(Stasis.option(g,'Aldric',card.uid),null);
+ assert.equal(rotCloudOffer(g,effect,trigger,card.uid).cost,1);
+ g.conditions=['Protected'];
+ assert.equal(rotCloudOffer(g,effect,trigger,card.uid),null);
+ assert.deepEqual(g.conditions,['Protected']);
+ g.conditions=[];caster.apprenticeStaffUsedEncounter32611=token;
+ assert.equal(rotCloudOffer(g,effect,trigger,card.uid),null);
+});
