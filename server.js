@@ -62,6 +62,7 @@ const combatResourceRebase1075=require('./server/combat-resource-rebase-v1075.js
 const partyChat1078=require('./server/party-chat-v1078.js');
 const q001Victory1079=require('./server/q001-victory-v1079.js');
 const q002Strongbox1061=require('./server/q002-strongbox-1061.js');
+const owlbearHunt1061=require('./public/q004-owlbear-hunt-1061.js');
 const q005Supply1061=require('./public/q005-supply-rules-1061.js');
 const q010MineCharge1061=require('./public/q010-mine-charge-rules-1061.js');
 const SERVER_BUILD_33621='3.36.21';
@@ -794,7 +795,7 @@ function prepareEnemyCombat1074(g,cmd,hero){
  const trapMoves=new Set(events.filter(e=>e?.kind==='forcedMove'&&Number(g.tiles?.[e.toKey]?.traps)>0).map(e=>String(e.enemyId||'')));
  let entryLootChanged1061=false,whetstoneChanged1061=false;
  for(const c of changes){const en=map.get(String(c?.enemyId||''))?.enemy;if(!en||Number(c.hpDelta||0)>=0&&!c.remove)continue;
-  if(!damaged.has(String(c.enemyId))&&(enemyNeedsProof1074(en)||enemyWorld1074.q055IsGuard(g,en)||enemyWorld1074.q057IsBoss(g,en)||enemyWorld1074.q059IsGuard(g,en)||enemyWorld1074.q060IsBoss(g,en)||statusRules33627.isConcealed(en)))return {error:'This Enemy damage needs its current rules receipt.'};
+  if(!damaged.has(String(c.enemyId))&&(enemyNeedsProof1074(en)||owlbearHunt1061.target(g,en)||enemyWorld1074.q055IsGuard(g,en)||enemyWorld1074.q057IsBoss(g,en)||enemyWorld1074.q059IsGuard(g,en)||enemyWorld1074.q060IsBoss(g,en)||statusRules33627.isConcealed(en)))return {error:'This Enemy damage needs its current rules receipt.'};
  }
  for(const c of changes){const q=map.get(String(c?.enemyId||''));if(q&&c.toTileKey&&c.toTileKey!==q.tileKey&&!covered.has(String(c.enemyId)))return {error:'Enemy movement needs its current forced-movement receipt.'}}
  for(const c of changes){const id=String(c?.enemyId||''),q=map.get(id);if(!q||enemyWorld1074.enemyId(q.enemy)!=='E109')continue;for(const status of Array.isArray(c.addConditions)?c.addConditions:[]){const name=statusRules33627.name(status);if(!statusRules33627.isHarmful(name)||name==='Rooted'&&trapMoves.has(id)||statusEvents.some(e=>e.enemyId===c.enemyId&&statusRules33627.name(e.status)===name))continue;const ctx=enemyWorld1074.context(g,q.enemy,{statusHarmful:true});if(enemyWorld1074.A.statusApplication(ctx,ctx.enemy,name).needsRoll)return {error:'Zeal needs its current harmful-Condition application receipt.'}}}
@@ -1408,9 +1409,11 @@ function ensureEnemyIds3301(g,r){
   const events=previous?snares33622.resolveEntries(g,previous,{onKilled:(en,hero)=>{
    r.enemyTombstones3301.add(en.roomEnemyId3301);enemyWorld1074.q055RecordGuardDefeat(g,en);
    if(enemyWorld1074.enemyId(en)==='E010')q005Supply1061.recordWarChiefDefeat(g,en,en.roomEnemyId3301);
+   const huntAward=owlbearHunt1061.recordDefeat(g,en,hero)&&owlbearHunt1061.settle(g);
+   if(huntAward)enemyWorld1074.recordCraftingDefeat(g,en);
    const award=locationQuest33627.awardRaiderKey(g,hero,en,{beforeHp:1,removed:true});
    const strongboxAward=strongboxBefore1061&&q002Strongbox1061.award(g,strongboxBefore1061,hero,[{enemyId:en.roomEnemyId3301,hpBefore:strongboxBefore1061.hp,hpAfter:0}]);
-   if(award.awarded||strongboxAward){ensureResourceStore3310(r);r.resourceSeq3310++;r.latestState.resourceAuthority3310={version:ROOM_RESOURCE_VERSION_3310,seq:r.resourceSeq3310};g.resourceAuthority3310={...r.latestState.resourceAuthority3310}}
+   if(award.awarded||strongboxAward||huntAward){ensureResourceStore3310(r);r.resourceSeq3310++;r.latestState.resourceAuthority3310={version:ROOM_RESOURCE_VERSION_3310,seq:r.resourceSeq3310};g.resourceAuthority3310={...r.latestState.resourceAuthority3310}}
   }}):[];
   r.snareLocations33622=snares33622.capture(g);
   const merchantOpened=merchantTerrain33627.completeGuardedOffer(g);if(merchantOpened){ensureResourceStore3310(r);r.resourceSeq3310++;r.latestState.resourceAuthority3310={version:ROOM_RESOURCE_VERSION_3310,seq:r.resourceSeq3310};g.resourceAuthority3310={...r.latestState.resourceAuthority3310}}
@@ -1941,6 +1944,7 @@ function mergeCanonicalDowntime33622(r,incoming,{phaseResult=false,freshAttempt=
  goblinSignal1061.preserve(current,next,freshAttempt);
  firstVisitCache1061.preserve(current,next,freshAttempt);
  q002Strongbox1061.preserve(current,next,freshAttempt);
+ owlbearHunt1061.preserve(current,next,{freshAttempt,phaseResult});
  locationQuest33627.preserveQ002Manifest(current,next,{freshAttempt});
  q012Banner1061.preserve(current,next,{freshAttempt,phaseResult});
  statusRules33627.preserveSmoke(freshAttempt?null:current,next);
@@ -3046,7 +3050,7 @@ wss.on('connection',ws=>{
      // 3.25.29: explicit New Game is authoritative. Never restore an older persisted snapshot into it.
      clearFreshScoutSeed1061(m.data);
      goblinSignal1061.clearSeed(m.data);
-     firstVisitCache1061.clearSeed(m.data);
+     firstVisitCache1061.clearSeed(m.data);owlbearHunt1061.clearSeed(m.data.game);
      q002Strongbox1061.clearSeed(m.data.game);
      q012Banner1061.clearSeed(m.data.game);q012Banner1061.init(m.data.game);
      healingSummons33627.preserveRallyingPresence(null,m.data.game,{freshAttempt:true});
@@ -3311,6 +3315,7 @@ wss.on('connection',ws=>{
    const worldrootSeed1061=cmd.op==='USE_WORLDROOT_SEED_1061';
    const beastLore1061=cmd.op==='BEAST_LORE_1061';
    const strongboxOpen1061=cmd.op==='OPEN_Q002_STRONGBOX';
+   const startOwlbearHunt=cmd.op==='Q004_OWLBEAR_HUNT_1061';
    const q005Crates1061=cmd.op==='Q005_SUPPLY_CRATE_1061';
    const q010Mine1061=cmd.op==='Q010_MINE_CHARGE_1061';
    const sabotage1061=q005Crates1061||q010Mine1061;
@@ -3327,6 +3332,11 @@ wss.on('connection',ws=>{
     (enemyWorld1074.q058NeedsChoice(g)||g?.mechanicsProcessed33621?.includes(id));
    const reject=(reason,details={})=>send(ws,{type:'MECHANICS_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason,...details}});
    if(!id||id.length>200||hero!==ws.role||!party3300(g).includes(hero)){reject('A command id and your own Hero are required.');return}
+   const savedHunt=startOwlbearHunt&&owlbearHunt1061.record(g);
+   if(savedHunt?.commandId===id){
+    if(savedHunt.hero!==hero||savedHunt.tileKey!==cmd.tileKey){reject('This Hunt choice belongs to another Hero or Location.');return}
+    send(ws,{type:'MECHANICS_COMMAND_ACK',room:rn,from:'SERVER',data:{id,duplicate:true,turn:turnPublic3300(r)}});return;
+   }
    const rallyReceipt=rallyingPresence&&healingSummons33627.rallyingPresenceUses(g).find(receipt=>receipt.commandId===id);
    if(rallyReceipt?.commandId===id){
     if(rallyReceipt.hero!==hero){reject('That command id belongs to another Hero.');return}
@@ -3365,7 +3375,7 @@ wss.on('connection',ws=>{
    if(strongboxOpen1061&&(resourceRollPending1058(g)||t.pendingByHero?.[hero]||firstVisit1061.blocking(g,hero))){reject('Resolve the current effect before opening the Strongbox.');return}
    if(worldrootSeed1061&&(resourceRollPending1058(g)||t.pendingByHero?.[hero]||firstVisit1061.blocking(g,hero)||r.enemyActivation1074||pendingEnemyActivation1074(g))){reject('Resolve the current effect before using Worldroot Seed.');return}
    if(beastLore1061&&(resourceRollPending1058(g)||t.pendingByHero?.[hero]||firstVisit1061.blocking(g,hero))){reject('Resolve the current effect before playing Beast Lore.');return}
-   const mechanicsBaseline1061=strongboxOpen1061||sabotage1061||rallyingPresence||firstVisitReward1061||startFinale1061||continueFinale1061||beastLore1061||ancientOakChoice||perfectForm1061||worldrootSeed1061?
+   const mechanicsBaseline1061=startOwlbearHunt||owlbearHunt1061.record(g)?.stage==='hunting'||strongboxOpen1061||sabotage1061||rallyingPresence||firstVisitReward1061||startFinale1061||continueFinale1061||beastLore1061||ancientOakChoice||perfectForm1061||worldrootSeed1061?
     {...scoutRoomBaseline1061(r),mechanicsCommands33621:new Set(r.mechanicsCommands33621),snareLocations33622:r.snareLocations33622}:null;
    let result;
    if(cmd.op==='EXTRA_TURN')result=beginExtraTurn33621(r,hero,'LT150');
@@ -3380,6 +3390,10 @@ wss.on('connection',ws=>{
      }
     }else if(cmd.op==='Q001_OBJECTIVE_1065'){
      result=(resourceRollPending1058(g)||t.pendingByHero?.[hero])?{error:'Resolve the current effect before using the Stonebrook objective.'}:locationQuest33627.spendQ001Objective(trial,hero,String(cmd.kind||''));
+    }else if(startOwlbearHunt){
+     const pending=!!(resourceRollPending1058(g)||t.pendingByHero?.[hero]||firstVisit1061.blocking(g,hero));
+     result=owlbearHunt1061.start(trial,hero,cmd.tileKey,{turnHero:t.turnHero,pending,makeEnemy:encounterEnemy1070,
+      commandId:id,enemyUid:`owlbear-${crypto.randomUUID()}`});
     }else if(q005Crates1061){
      const pending=!!(resourceRollPending1058(g)||t.pendingByHero?.[hero]||firstVisit1061.blocking(g,hero));
      result=q005Supply1061.resolveQ005Crates(trial,hero,{tileKey:cmd.tileKey,useCharge:cmd.useCharge},{turnHero:t.turnHero,pending,makeEnemy:encounterEnemy1070});
@@ -3605,6 +3619,7 @@ wss.on('connection',ws=>{
      merchantTerrain33627.completeGuardedOffer(trial);
      const gold1065=encounterGold1065.settle(trial);if(gold1065.granted){result.encounterGold1065=gold1065.granted;r.goldContext1067={source:'Encounter reward',hero,detail:'Combat completion'}}
      const signalAwards=goblinSignal1061.settle(trial,drawSearchLoot3305);if(signalAwards.length)result.goblinSignalLoot1061=signalAwards;
+     const huntAward=owlbearHunt1061.settle(trial);if(huntAward)result.owlbearHuntVictory1061=huntAward;
      const cacheAwards=settleFirstVisitCaches1061(r,trial);if(cacheAwards.length)result.firstVisitCaches1061=cacheAwards;
      if(firstVisitReward1061?.action==='deposit'&&result.reward.gold)cacheRewardContext1061(r,[{hero,locationId:'L033',reward:result.reward}]);
      recordEnemyCardRecovery1074(trial,heroCardZones3310(g,'Aldric'),heroCardZones3310(trial,'Aldric'));r.latestState.game=trial;
@@ -3639,7 +3654,7 @@ wss.on('connection',ws=>{
    r.resourceSeq3310=Number(r.resourceSeq3310||0)+1;r.latestState.resourceAuthority3310={version:ROOM_RESOURCE_VERSION_3310,seq:r.resourceSeq3310};r.latestState.game.resourceAuthority3310={...r.latestState.resourceAuthority3310};r.heroSeq3303=Number(r.heroSeq3303||0)+1;r.latestState.heroAuthority3303={version:ROOM_HERO_VERSION_3303,seq:r.heroSeq3303};r.latestState.game.heroAuthority3303={...r.latestState.heroAuthority3303};r.revision=(r.revision||0)+1;
    if(!saveRoomState(rn,r.latestState)&&mechanicsBaseline1061){
     Object.assign(r,mechanicsBaseline1061);
-    const action=q005Crates1061?'Supply Crate action':q010Mine1061?'Mine Collapse Charge action':rallyingPresence?'Rallying Presence use':startFinale1061||continueFinale1061?'Perfect Finale action':ancientOakChoice?'Ancient Oak choice':worldrootSeed1061?'Worldroot Seed use':firstVisitReward1061?`${firstVisitReward1061.label} reward`:beastLore1061?'Beast Lore play':perfectForm1061?'Perfect Form play':'Strongbox opening';
+    const action=startOwlbearHunt?'Owlbear Hunt':result.owlbearHuntVictory1061?'Owlbear Hunt victory':q005Crates1061?'Supply Crate action':q010Mine1061?'Mine Collapse Charge action':rallyingPresence?'Rallying Presence use':startFinale1061||continueFinale1061?'Perfect Finale action':ancientOakChoice?'Ancient Oak choice':worldrootSeed1061?'Worldroot Seed use':firstVisitReward1061?`${firstVisitReward1061.label} reward`:beastLore1061?'Beast Lore play':perfectForm1061?'Perfect Form play':'Strongbox opening';
     reject(`The ${action} could not be saved. Retry the same action.`);return;
    }
    const acknowledge=()=>send(ws,{type:'MECHANICS_COMMAND_ACK',room:rn,from:'SERVER',data:{id,result,turn:turnPublic3300(r)}});
@@ -3663,7 +3678,7 @@ wss.on('connection',ws=>{
     const openingGame=gameFromRoom3300(r),q002=openingGame?.campaign?.q002;
     const strongboxProtected=openingGame?.campaign?.currentQuest==='Q002'||q002?.strongboxKeyClaimed||q002?.strongboxOpened;
     const cacheProtected=Object.keys(firstVisitCache1061.entries(openingGame)).length>0||Object.values(r.explorePending3305||{}).some(p=>firstVisitCache1061.identify(openingGame,p));
-    if(submitted&&r.adventureStarted&&(strongboxProtected||cacheProtected||['Q005','Q010'].includes(openingGame?.campaign?.currentQuest)||r.exploreScoutReceipts1061?.length||Object.values(r.explorePending3305||{}).some(p=>scoutKit1061.owned(p)||p?.[goblinSignal1061.pendingKey]||p?.[goblinSignal1061.tokenKey])||openingGame?.[goblinSignal1061.rosterKey]||openingGame?.campaign?.[goblinSignal1061.discoveryKey])){
+    if(submitted&&r.adventureStarted&&(strongboxProtected||cacheProtected||owlbearHunt1061.record(openingGame)||owlbearHunt1061.victory(openingGame)||['Q005','Q010'].includes(openingGame?.campaign?.currentQuest)||r.exploreScoutReceipts1061?.length||Object.values(r.explorePending3305||{}).some(p=>scoutKit1061.owned(p)||p?.[goblinSignal1061.pendingKey]||p?.[goblinSignal1061.tokenKey])||openingGame?.[goblinSignal1061.rosterKey]||openingGame?.campaign?.[goblinSignal1061.discoveryKey])){
      send(ws,{type:'START_DENIED',room:rn,from:'SERVER',data:{reason:'This room’s adventure is already active.'}});return;
     }
     if(submitted&&typeof submitted==='object'&&submitted.game&&typeof submitted.game==='object'&&
@@ -3671,7 +3686,7 @@ wss.on('connection',ws=>{
       const snap=JSON.parse(JSON.stringify(submitted));
       clearFreshScoutSeed1061(snap);
       goblinSignal1061.clearSeed(snap);
-      firstVisitCache1061.clearSeed(snap);
+      firstVisitCache1061.clearSeed(snap);owlbearHunt1061.clearSeed(snap.game);
       q002Strongbox1061.clearSeed(snap.game);
       q012Banner1061.clearSeed(snap.game);q012Banner1061.init(snap.game);
       healingSummons33627.preserveRallyingPresence(openingGame,snap.game,{freshAttempt:!r.adventureStarted});
@@ -3744,9 +3759,10 @@ wss.on('connection',ws=>{
     const q063Route=campaign?.currentQuest==='Q063'&&campaign.activeEvent==='WE021';
     const cachePending=firstVisitCache1061.waiting(canonical)||Object.values(r.explorePending3305||{}).some(p=>firstVisitCache1061.identify(canonical,p));
     const throneActive=q012Banner1061.active(canonical)&&!!canonical[q012Banner1061.ledger];
-    const incoming=warCampActive||q063Route||cachePending||throneActive||scoutKit1061.owned(r.explorePending3305?.[target])?mergeCanonicalExploration3305(r,m.data.state):m.data.state;
+    const huntActive=owlbearHunt1061.record(canonical)?.stage==='hunting';
+    const incoming=warCampActive||q063Route||cachePending||throneActive||huntActive||scoutKit1061.owned(r.explorePending3305?.[target])?mergeCanonicalExploration3305(r,m.data.state):m.data.state;
     // An Away update changes the party while the room retains the War Camp and its Enemies.
-    if(warCampActive||cachePending||throneActive)incoming.game.tiles=clone3301(canonical.tiles||{});
+    if(warCampActive||cachePending||throneActive||huntActive)incoming.game.tiles=clone3301(canonical.tiles||{});
     r.latestState=mergeCanonicalDowntime33622(r,mergeCanonicalResources3310(r,incoming));
     releaseScoutKit1061(r,target);saveRoomState(rn,r.latestState);
    }
@@ -4022,7 +4038,8 @@ wss.on('connection',ws=>{
    ensureEnemyIds3301(g,r);const encounterBefore33627=encounterCompletion33627.capture(g),strongboxBefore1061=q002Strongbox1061.capture(g);
    const q060Before=g.campaign?.currentQuest==='Q060'?g.campaign.c56Quest?.flags:null;
    const kingWasDefeated=!!g[q012Banner1061.defeat];
-   const perfectFormBaseline=perfectFormPlan?{...scoutRoomBaseline1061(r),processedCombat3301:new Map(r.processedCombat3301),
+   const activeHunt=owlbearHunt1061.record(g)?.stage==='hunting';
+   const perfectFormBaseline=perfectFormPlan||activeHunt?{...scoutRoomBaseline1061(r),processedCombat3301:new Map(r.processedCombat3301),
     enemyTombstones3301:new Set(r.enemyTombstones3301),combatResourceRebase1075:r.combatResourceRebase1075}:null;
    ensureResourceStore3310(r);const combatResourceBefore1075={baseSeq:Number(r.resourceSeq3310||0),hero,scope:enemyWorld1074.scope(g),round:Number(g.round||1),resources:resourceSnapshot3310(g)};r.combatResourceRebase1075=null;
    const battleBefore1058=C1058.battleBefore(g),beforeEvidence1058=partyResources1058.balances(g).evidence;
@@ -4112,8 +4129,8 @@ wss.on('connection',ws=>{
    const gold1065=encounterGold1065.settle(g),signalAwards=goblinSignal1061.settle(g,drawSearchLoot3305);
    const strongboxKeyAward1061=q002Strongbox1061.award(g,strongboxBefore1061,hero,result.applied);
    if(gold1065.granted){r.goldContext1067={source:'Encounter reward',hero,detail:'Combat completion'};debugEvent('ROOM_ENCOUNTER_GOLD_1065',{room:rn,hero,amount:gold1065.granted,gold:g.gold});}
-   const cacheAwards=settleFirstVisitCaches1061(r,g);
-   if(gold1065.granted||signalAwards.length||cacheAwards.length||strongboxKeyAward1061){result.changed=true;ensureResourceStore3310(r);r.resourceSeq3310++;r.latestState.resourceAuthority3310={version:ROOM_RESOURCE_VERSION_3310,seq:r.resourceSeq3310};g.resourceAuthority3310={...r.latestState.resourceAuthority3310};r.revision=Number(r.revision||0)+1;}
+   const cacheAwards=settleFirstVisitCaches1061(r,g),huntAward=owlbearHunt1061.settle(g);
+   if(gold1065.granted||signalAwards.length||cacheAwards.length||strongboxKeyAward1061||huntAward){result.changed=true;ensureResourceStore3310(r);r.resourceSeq3310++;r.latestState.resourceAuthority3310={version:ROOM_RESOURCE_VERSION_3310,seq:r.resourceSeq3310};g.resourceAuthority3310={...r.latestState.resourceAuthority3310};r.revision=Number(r.revision||0)+1;}
    if(encounterClosed33627.closed){result.changed=true;r.revision=Number(r.revision||0)+1;debugEvent('ROOM_ENCOUNTER_CLOSED_33627',{room:rn,hero,token:encounterClosed33627.token,id:encounterClosed33627.id})}
    if(Number(r.resourceSeq3310||0)>combatResourceBefore1075.baseSeq&&enemyWorld1074.scope(g)===combatResourceBefore1075.scope)r.combatResourceRebase1075={...combatResourceBefore1075,afterSeq:Number(r.resourceSeq3310)};
    const beacon=result.changed&&locationQuest33627.releaseQ056BeaconVault(g,{pendingByHero:r.explorePending3305});
@@ -4127,7 +4144,8 @@ wss.on('connection',ws=>{
    if(result.changed){
     r.combatSeq3301=Number(r.combatSeq3301||0)+1;
     if(!saveRoomState(rn,r.latestState)&&perfectFormBaseline){
-     Object.assign(r,perfectFormBaseline);rejectPerfectForm('The paid Perfect Form Attack could not be saved. Try it again.');return;
+     Object.assign(r,perfectFormBaseline);
+     rejectPerfectForm(activeHunt?'The Owlbear Hunt combat could not be saved. Try it again.':'The paid Perfect Form Attack could not be saved. Try it again.');return;
     }
    }
    if(perfectFormResult){
@@ -4154,6 +4172,10 @@ wss.on('connection',ws=>{
    if(cacheAwards.length){
     for(const peer of r.clients)send(peer,{type:'STATE',room:rn,from:'SERVER',revision:r.revision,data:r.latestState});
     broadcastResources3310(r,rn,{reason:'first-visit-cache',by:hero});
+   }
+   if(huntAward){
+    for(const peer of r.clients)send(peer,{type:'STATE',room:rn,from:'SERVER',revision:r.revision,data:r.latestState});
+    broadcastResources3310(r,rn,{reason:'owlbear-hunt',by:huntAward.hero});
    }
    if(strongboxKeyAward1061){
     for(const peer of r.clients)send(peer,{type:'STATE',room:rn,from:'SERVER',revision:r.revision,data:r.latestState});
@@ -4454,6 +4476,8 @@ wss.on('connection',ws=>{
       resolvedGame.campaign?.questStatus?.Q005==='Completed'){
     send(ws,{type:'ROUND_RESOLVE_REJECTED',room:rn,from:'SERVER',data:{reason:'The room settles Q005 after the War Chief defeat. Reload the latest rules and retry this round.',turn:turnPublic3300(r)}});return;
    }
+   const huntError=!failedQuestReset3302&&owlbearHunt1061.phaseError(priorGame,resolvedGame);
+   if(huntError){send(ws,{type:'ROUND_RESOLVE_REJECTED',room:rn,from:'SERVER',data:{reason:huntError,turn:turnPublic3300(r)}});return}
    const strongboxBefore1061=q002Strongbox1061.capture(priorGame);
    const drownedTideOutcomeError=questTransition33626.validateDrownedTideOutcome(priorGame,resolvedGame,{phaseResult:true});
    if(drownedTideOutcomeError){send(ws,{type:'ROUND_RESOLVE_REJECTED',room:rn,from:'SERVER',data:{reason:drownedTideOutcomeError,turn:turnPublic3300(r)}});return}
@@ -4474,7 +4498,8 @@ wss.on('connection',ws=>{
    const bannerError=q012Finished&&q012Banner1061.completionError(priorGame,resolvedGame,bannerGame);
    if(bannerError){send(ws,{type:'ROUND_RESOLVE_REJECTED',room:rn,from:'SERVER',data:{reason:bannerError,turn:turnPublic3300(r)}});return;}
    const goblinVictory=bannerGame&&questRewards33622.goblinBannerVictoryReady(bannerGame);
-   const phaseSaveSource=goblinVictory?'Q012 victory':phaseReactions?.stormwovenReprisals1061?.size?'Static Reprisal':
+   const huntPhase=owlbearHunt1061.record(priorGame)?.stage==='hunting'&&resolvedGame[owlbearHunt1061.field]?.stage==='defeated';
+   const phaseSaveSource=goblinVictory?'Q012 victory':huntPhase?'The Owlbear Hunt':phaseReactions?.stormwovenReprisals1061?.size?'Static Reprisal':
     reactionDefeats[0]?.reaction||(braceRewards.length?'The Brace counterattack':null)||(phaseReactions?.lyraPlays1061?.size?'Lyra’s Reaction':null)||(phaseReactions?.maleficEchoPlays1061?.size?'Malefic Echo':null);
    const phaseSaveBaseline=phaseSaveSource?{...scoutRoomBaseline1061(r),phaseSeq3311:r.phaseSeq3311,phaseTxn3320:phaseJob}:null;
    const phaseReward=questRewards33622.adoptPhaseResult(priorGame,resolvedGame,{actor:ws.role,goblinBannerEvidence:goblinVictory});
@@ -4503,6 +4528,11 @@ wss.on('connection',ws=>{
    }
    if(!failedQuestReset3302){goblinSignal1061.settle(merged.game,drawSearchLoot3305);settleFirstVisitCaches1061(r,merged.game);}
    if(!failedQuestReset3302)q002Strongbox1061.award(merged.game,strongboxBefore1061,ws.role);
+   if(!failedQuestReset3302&&owlbearHunt1061.settle(merged.game)){
+    const campaign=merged.game.campaign;
+    const defeated=campaign.defeatedEnemyNames??=[];
+    if(!defeated.includes('Owlbear'))defeated.push('Owlbear');
+   }
    if(!priorGame.campaign?.downtime&&merged.game.campaign?.downtime===true){
     const deaths=questTransition33626.settlePermanentDeaths(merged.game);
     if(deaths.error){send(ws,{type:'ROUND_RESOLVE_REJECTED',room:rn,from:'SERVER',data:{reason:deaths.error,turn:turnPublic3300(r)}});return}

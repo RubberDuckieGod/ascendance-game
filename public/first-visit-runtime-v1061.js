@@ -1,6 +1,7 @@
 /* Ascendance v10.59 named First Visit choices. Shared reducer; room validates multiplayer. */
 (()=>{
 'use strict';
+const hunt=()=>globalThis.ascQ004OwlbearHunt1061;
 const R=globalThis.ascFirstVisit1061;if(!R||globalThis.ascFirstVisitRuntime1061)return;
 const game=()=>typeof g==='undefined'?null:g,hero=()=>typeof controlledHero==='function'?controlledHero():'';
 const online=()=>typeof mpMode!=='undefined'&&mpMode==='remote'&&typeof mpRoom!=='undefined'&&!!mpRoom;
@@ -112,6 +113,12 @@ function send(args){
  const gg=game(),h=hero();if(!gg)return Promise.resolve({error:'No active Quest.'});
  if(!connected())return Promise.resolve({error:'Reconnect to the room first.'});
  if(!online()){
+  if(args.op==='Q004_OWLBEAR_HUNT_1061'){
+   const id=globalThis.crypto.randomUUID(),result=hunt().start(gg,h,args.tileKey,{turnHero:currentTurn(),
+    pending:pending()||R.blocking(gg,h),makeEnemy:window.encounterEnemy320,commandId:id,enemyUid:`owlbear-${id}`});
+   if(!result.error){window.render?.();window.mpScheduleState?.()}
+   return Promise.resolve(result);
+  }
   if(args.feature==='L045'&&args.action==='oak-choice')return Promise.resolve(R.chooseOak(gg,h,args.choice));
   const choice=R.afterEncounterReward(args.feature);
   if(choice&&choice.action===args.action){
@@ -220,6 +227,33 @@ function panel(gg){
  note.className='muted';box.append(note);
  for(const gate of R.gateOptions(gg,h,{turnHero:currentTurn(),requireActive:online()}))if(!pending()&&connected())box.append(btn(gate.label,()=>commit({id:gate.id},'gate')));if(ready&&!pending()&&connected())box.append(btn('Resolve First Visit',()=>show(ready)));host.append(box)
 }
+async function startOwlbearHunt(tileKey){
+ if(busy)return;
+ busy=true;
+ try{
+  const result=await send({op:'Q004_OWLBEAR_HUNT_1061',tileKey});
+  if(result.error)msg(result.error);
+ }finally{busy=false;schedule()}
+}
+function owlbearPanel(gg){
+ const host=document.getElementById('locPanel');if(!host)return;
+ host.querySelector('#owlbearHunt1061')?.remove();
+ const h=hero(),position=globalThis.ascStatusRules33627?.position(gg,h),tileKey=position&&`${position.x},${position.y}`;
+ if(gg.campaign?.currentQuest!=='Q004'||gg.tiles?.[tileKey]?.id!=='L022'||!hunt())return;
+ const entry=hunt().record(gg),receipt=hunt().victory(gg);
+ if(!gg.tiles[tileKey].visited&&!entry&&!receipt)return;
+ const box=make('section');box.id='owlbearHunt1061';box.style.cssText='padding:9px;margin:8px 0;border:1px solid #7a6945;border-radius:7px';
+ box.append(make('strong','Owlbear Hunt'));
+ if(receipt)box.append(make('div',`Hunt complete. ${receipt.quantity} Owlbear Feather${receipt.quantity===1?'':'s'} recovered.`));
+ else if(entry?.stage==='hunting')box.append(make('div','Defeat the Owlbear from this hunt.'));
+ else if(entry?.stage==='defeated')box.append(make('div','The Owlbear is defeated. The reward requires available feather stock and space in Inventory.'));
+ else{
+  box.append(make('div','Optional: Defeat the Owlbear to recover the stocked Owlbear Feathers.'));
+  const error=hunt().eligibility(gg,h,tileKey,{turnHero:currentTurn(),pending:pending()||R.blocking(gg,h)||!!dialog?.open});
+  const button=btn('Begin Owlbear Hunt',()=>void startOwlbearHunt(tileKey));button.disabled=busy||!connected()||!!error;box.append(button);
+ }
+ host.append(box);
+}
 async function chooseOakEffect(offer,option){
  if(busy)return;
  busy=true;
@@ -269,10 +303,11 @@ function oakPanel(gg){
 function tick(){
  scheduled=false;const gg=game();if(!gg||menuOpen()){close();return}
  if(!online()){
-  if(settleLocalCaches(gg)){window.render?.();window.mpScheduleState?.()}
+  const huntReward=hunt()?.settle(gg);
+  if(settleLocalCaches(gg)||huntReward){window.render?.();window.mpScheduleState?.()}
   R.reconcile(gg);
  }
- panel(gg);oakPanel(gg);if(busy||pending()||!connected()||R.oakOffers(gg,hero()).length)return;
+ panel(gg);oakPanel(gg);owlbearPanel(gg);if(busy||pending()||!connected()||R.oakOffers(gg,hero()).length)return;
  const available=options();
  const offer=available.find(x=>x.stage==='steps'||x.stage==='ready'&&x.id!=='L035');
  const openRepair=currentOffer?.id==='L035'&&available.some(x=>x.id==='L035'&&x.stage==='ready'&&x.options?.length);
