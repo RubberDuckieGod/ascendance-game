@@ -341,6 +341,7 @@ test('Stormwoven Mail needs the actual Arcane Forge, carried Scale Mail and one 
 
 test('Wood and textile expansions add one new card each without returning held or spent stock',()=>{
  const g=game(),materials=['LT043','LT049','LT051','LT052'];
+ g.campaign.arcaneResinStock1061=2;
  Object.assign(g.campaign,{ironOreStock1061:3,refinedIronStock1061:4,steelIngotStock1061:6,obsidianStock1061:3,dwarvenSteelStock1061:3,fineSilkStock1061:3,goblinToothStock1061:3,goblinBannerScrapStock1061:3,
   manaCrystalStock1061:2,spiritEssenceStock1061:2,blessedSilverStock1061:2,thickBeastHideStock1061:2,venomSacStock1061:2,wargFangStock1061:2,owlbearFeatherStock1061:3,moonstoneStock1061:2,dragonScaleFragmentStock1061:2});
  g.inventory.Rowan=[{key:'loot:LT043',kind:'loot',id:'LT043',qty:2}];
@@ -587,6 +588,7 @@ test('A friendly Spirit Court is an actual Enchanter’s Loom and both Tailoring
 
 test('Fine Silk migration adds two cards once, preserves an old spent card and never opens a sealed deck',()=>{
  const g=spiritCourtCrafter('CR057');
+ g.campaign.arcaneResinStock1061=2;
  Object.assign(g.campaign,{ironOreStock1061:3,refinedIronStock1061:4,steelIngotStock1061:6,obsidianStock1061:3,
   hardwoodStock1061:3,leatherHideStock1061:3,fineLeatherStock1061:3,linenClothStock1061:3,dwarvenSteelStock1061:3,goblinToothStock1061:3,goblinBannerScrapStock1061:3,
   manaCrystalStock1061:2,spiritEssenceStock1061:2,blessedSilverStock1061:2,thickBeastHideStock1061:2,venomSacStock1061:2,wargFangStock1061:2,owlbearFeatherStock1061:3,moonstoneStock1061:2,dragonScaleFragmentStock1061:2});
@@ -1063,6 +1065,7 @@ test('Arcane Forge requires High Forge while standard legacy Downtime services r
 
 test('L089 Arcane Forge opens during Downtime after Q025 and requires the Hero at the working site',()=>{
  const g=crafter('CR123');g.campaign.professionMastery3280={Blacksmithing:7};
+ g.equipmentDecks={Epic:['EQ057']};
  const site={id:'L089',name:'High Forge',revealed:true,enemies:[]};
  g.tiles={'0,0':{id:'L088',name:'Ironhaven',revealed:true,enemies:[]},'1,0':site};
  const rowan={x:1,y:0,hp:8};g.heroRuntimeStates={Rowan:rowan};
@@ -1656,6 +1659,7 @@ test('Goblin Tooth matches the existing Encampment only and preserves the prior 
 
 test('Goblin Tooth migration honors existing physical supply and seals the bounded update once',()=>{
  const g=game();
+ g.campaign.arcaneResinStock1061=2;
  Object.assign(g.campaign,{ironOreStock1061:3,refinedIronStock1061:4,steelIngotStock1061:6,obsidianStock1061:3,
   hardwoodStock1061:3,leatherHideStock1061:3,fineLeatherStock1061:3,linenClothStock1061:3,dwarvenSteelStock1061:3,
   goblinBannerScrapStock1061:3,fineSilkStock1061:3,manaCrystalStock1061:2,spiritEssenceStock1061:2,blessedSilverStock1061:2,thickBeastHideStock1061:2,venomSacStock1061:2,wargFangStock1061:2,owlbearFeatherStock1061:3,moonstoneStock1061:2,dragonScaleFragmentStock1061:2});
@@ -1768,6 +1772,7 @@ test('Dragon Scale and Mythril keep the existing Crystal of Creation Rare/Epic m
 
 test('Existing standard Loot gains exactly two scoped Dragon Scale cards once without opening sealed supplies',()=>{
  const g=game();
+ g.campaign.arcaneResinStock1061=2;
  Object.assign(g.campaign,{ironOreStock1061:3,refinedIronStock1061:4,steelIngotStock1061:6,obsidianStock1061:3,hardwoodStock1061:3,
   leatherHideStock1061:3,fineLeatherStock1061:3,linenClothStock1061:3,dwarvenSteelStock1061:3,goblinBannerScrapStock1061:3,goblinToothStock1061:3,fineSilkStock1061:3,
   manaCrystalStock1061:2,spiritEssenceStock1061:2,blessedSilverStock1061:2,thickBeastHideStock1061:2,venomSacStock1061:2,wargFangStock1061:2,owlbearFeatherStock1061:3,moonstoneStock1061:2});
