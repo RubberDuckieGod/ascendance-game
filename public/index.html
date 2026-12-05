@@ -4946,7 +4946,6 @@ async function runtimeHeroReactionWindow(en,target,die,atk,raw,enemyRange){let h
  if(h==='Vaelis'){
   c=extraReactionOffer(h,'H004-008',`${en.name} targets Vaelis. Blink may move him before the Attack resolves.`);if(c&&spendExtraReaction(h,c)){let st=runtimeHeroState(h),ns=neighbors(st.x,st.y);if(ns.length){let raw=prompt('Blink: choose connected Location\n'+ns.map((n,i)=>`${i+1}. ${g.tiles[key(n.x,n.y)].name}`).join('\n'));let n=ns[parseInt(raw,10)-1];if(n){enterHeroLocation(h,n.x,n.y,'Blink');let p=heroPos(h),ep=findE(en);if(ep&&distance(ep.x,ep.y,p.x,p.y)>enemyRange)out.cancel=true}}out.name=c.name}
   if(!out.cancel){c=extraReactionOffer(h,'H004-010',`${en.name}'s Attack would deal damage to Vaelis.`);if(c&&spendExtraReaction(h,c)){out.reduce+=2;out.name=c.name}}
-  c=extraReactionOffer(h,'H004-007',`${en.name} targets Vaelis.`);if(c&&spendExtraReaction(h,c)){out.armor+=2;out.name=c.name}
  }
  if(h==='Rowan'){
   c=extraReactionOffer(h,'H005-018',`${en.name} targets Rowan.`);if(c&&spendExtraReaction(h,c)){out.armor+=1;out.name=c.name}
@@ -11314,6 +11313,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
 <script src="quest-rewards-runtime-33622.js"></script>
 
 <script src="arcane-ward-1061.js"></script>
+<script src="arcane-barrier-1061.js"></script>
 <script src="snare-rules-33622.js"></script>
 <script src="snare-runtime-33622.js"></script>
 <script src="encounter-deck-rules-33624.js"></script>

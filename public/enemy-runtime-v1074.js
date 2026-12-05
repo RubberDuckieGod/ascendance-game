@@ -617,7 +617,7 @@ async function resolveAttack(en,target,meta={}){
  const keywords=String(C.byId[W.enemyId(en)]?.keywords||'').split(/[;,]/).map(value=>value.trim());
  const attack={...meta,isAttack:true,ranged,melee:!ranged,damageType:meta.damageType??(keywords.includes('Lightning')?'Lightning':undefined)};
  const mods=W.attackMods(gg,en,h,attack,options());
- let lyraReaction=null,lyraDamage=null,postDamage=null,duelistRiposte=null,resolvedAttack=false;
+ let lyraReaction=null,lyraDamage=null,postDamage=null,duelistRiposte=null,resolvedAttack=false,barrier=null;
  const previous=enemyAttack;enemyAttack={en,targetId:target.id,meta:attack,mods,attack:Math.max(0,effAttack(en)+num(mods.attackBonus)+num(meta.attackBonus)),ignore:num(mods.ignoreArmor)+num(meta.ignoreArmor),before:heroCurrentHp(target.id)};S.breakConcealment(en);
  const armorFor=(id,baseArmor)=>{
   const ignoreArmor=enemyArmorIgnore322(en,p);
@@ -625,7 +625,8 @@ async function resolveAttack(en,target,meta={}){
   const runeArmor=defenseSuppressed?0:globalThis.ascEquipmentInstances1061?.protectiveRuneArmor?.(gg,id)||0;
   const shieldWall=S.shieldWallArmor1061(gg,id,{rangedAttack:ranged,armorSuppressed:defenseSuppressed});
   const sanctuary=defenseSuppressed?0:window.ascHealingSummonsRules33627.sanctuaryArmor(gg,id,meta.sanctuary);
-  const attackArmor=baseArmor+runeArmor+shieldWall+sanctuary;
+  const attackArmor=baseArmor+runeArmor+shieldWall+sanctuary+
+   (barrier?.defender===id?window.ascArcaneBarrier1061.armor:0);
   const result=Tower?.incomingArmor?.(gg,id,{baseArmor:attackArmor,ignoreArmor,ranged,defenseSuppressed})||
    {armor:Math.max(0,attackArmor-ignoreArmor),coverSource:null};
   return {...result,shieldWall};
@@ -639,14 +640,17 @@ async function resolveAttack(en,target,meta={}){
    let targetTile=g.tiles[key(target.x,target.y)],hasCover=ranged&&locationGrantsCover(targetTile);
    if(hasCover)log(`COVER: ${target.name} has terrain Cover at ${targetTile.name}.`);
    const die=(enemyAttack.lastDie=1+Math.floor(Math.random()*6)),atk=enemyAttackValue322(en,p,target);
-   const incomingArmor=armorFor(target.id,heroArmorValue(target.id)),{armor}=incomingArmor;
-   let dmg=Math.max(1,die+atk-armor);
+   const incomingArmor=armorFor(target.id,heroArmorValue(target.id));
+   const beforeBarrier=Math.max(1,die+atk-incomingArmor.armor);
    if(hasCond(en,'Staggered')){
     removeCond(en,'Staggered');
     await offerMaleficEcho(en,'Staggered');
    }
-   log(`ENEMY ATTACK — ${en.name} → ${heroDisplayName(target.id)}: d6 ${die} · Enemy Attack ${atk} · Effective Armor ${armor} · Pre-Reaction Damage ${dmg}.`);
+   log(`ENEMY ATTACK — ${en.name} → ${heroDisplayName(target.id)}: d6 ${die} · Enemy Attack ${atk} · Effective Armor ${incomingArmor.armor} · Pre-Reaction Damage ${beforeBarrier}.`);
    reportArmorSupport(target.id,incomingArmor);
+   barrier=await arcaneBarrierChoice1061(gg,en,target.id);
+   const armor=barrier?armorFor(target.id,heroArmorValue(target.id)).armor:incomingArmor.armor;
+   let dmg=Math.max(1,die+atk-armor);
    if(target.id==='Aldric'){
     log(`${en.name} targets Aldric. Reaction window: Before Damage is applied.`);
     const reaction=await aldricDefense(en,die,dmg,{armor,attack:atk});
@@ -728,12 +732,57 @@ async function resolveAttack(en,target,meta={}){
  }
  await drain();
  if(G()===gg){
+  if(barrier)await finishArcaneBarrier1061(gg,en,barrier,resolvedAttack);
   if(lyraDamage)await lyraFeintAfterAttack1061(en,lyraDamage);
   if(resolvedAttack)await lyraUncannyAfter1061(en,lyraReaction);
   if(postDamage)await postDamageCounter1061(en,target.id,postDamage);
   if(resolvedAttack&&duelistRiposte)await offerDuelistRapierRiposte1061(gg,en,duelistRiposte);
   if(resolvedAttack)lavaVentAfterEnemyAttack(gg,en);
  }
+}
+async function arcaneBarrierChoice1061(game,en,defender){
+ const rule=window.ascArcaneBarrier1061,offer=rule?.offer(game,defender);
+ if(!offer)return null;
+ const enemy=W.find(game,en,false),phaseTxnId=equipmentPhaseId();
+ const order=enemyAttack?.meta.riposteOrder1061,commander=order?.game===game?order.source:null;
+ const turn=commander?enemyTurnHistory1061.get(commander):enemyTurns.findLast(entry=>entry.enemy===en);
+ const hitId=enemyHitId1061(en,turn),enemyId=en.roomEnemyId3301||enemy?.uid;
+ if(!enemy||!hitId)return null;
+ const witness={...offer,enemyId,enemyKey:enemy.key,hitId};
+ if(boundObjectiveRoom()){
+  if(!online()||!phaseTxnId||!en.roomEnemyId3301||turn?.game!==game)return null;
+  const route=enemyEntryRoutes1074.get(en);
+  const proof={...witness,...(commander?{command:order.proof}:route?.token===phaseTxnId?{route:route.keys}:{})};
+  const answer=await roomEquipmentDamage(rule.hero,phaseTxnId,'arcaneBarrier1061',{stage:'offer',...proof});
+  if(answer.optionId!=='barrier'||!answer.arcaneBarrier1061)return null;
+  witness.choiceId=answer.arcaneBarrier1061.choiceId;
+ }else if(!confirm(`${en.name} targets ${heroDisplayName(defender)} in Vaelis’s Location.\n\nPlay Arcane Barrier for 1 Action?`))return null;
+ if(G()!==game||!rule.play(game,defender,offer.cardUid,{log}))throw Error('Vaelis’s Arcane Barrier is no longer available.');
+ return witness;
+}
+async function finishArcaneBarrier1061(game,en,proof,resolved){
+ const rule=window.ascArcaneBarrier1061,phaseTxnId=equipmentPhaseId(),caster=S.body(game,rule.hero);
+ const live=resolved&&proof.arcane&&W.find(game,en,false);
+ const status={resolved,enemyHp:live?Number(en.hp):null,heroHp:Number(caster.hp)};
+ let approved;
+ if(proof.choiceId){
+  approved=(await roomEquipmentDamage(rule.hero,phaseTxnId,'arcaneBarrier1061',{
+   stage:'settle',choiceId:proof.choiceId,hitId:proof.hitId,...status,
+  })).arcaneBarrier1061;
+  if(!approved||G()!==game)throw Error('The original Arcane Barrier Attack could not be verified.');
+ }
+ let retaliation=null;
+ if(live){
+  const vampiricTurn=proof.hitId.includes('/')?proof.hitId.slice(0,proof.hitId.lastIndexOf('/')):undefined;
+  damageDepth++;
+  try{retaliation=rule.retaliate(game,en,proof,options({vampiricTurn}));}finally{damageDepth--;}
+ }
+ if(approved){
+  const receipt={cardUid:proof.cardUid,defender:proof.defender,enemyId:proof.enemyId,hitId:proof.hitId,resolved,retaliation};
+  if(JSON.stringify(receipt)!==JSON.stringify(approved))throw Error('The Arcane Barrier retaliation changed during the Enemy Attack.');
+  (game[rule.proofField]??={})[proof.choiceId]=receipt;
+ }
+ if(retaliation?.hpAfter===0)window.q001AfterEnemyDefeat?.();
 }
 function afterDamage(en,p,target,damage){if(!handles(en))return;const ctx=context(en),h=ctx.heroes.find(x=>x.id===target.id);sourceEffects(en,'afterDamage',[h,damage],{attack:{...(enemyAttack?.meta||{}),preArmorDamage:num(enemyAttack?.lastDie)+num(enemyAttack?.attack),damage}});if(h?.hp<=0)for(const q of W.all(G()))sourceEffects(q.en,'heroDefeat',[h]);}
 async function resolvedHeroDamage(en,p,target,damage,{mark=true}={}){
@@ -2184,7 +2233,7 @@ function installRoom(){
  const receive=window.mpHandleMessage;
  window.mpHandleMessage=function(message){
   if(message?.room!==mpRoom)return receive.apply(this,arguments);const data=message.data||{};if(immediateWorker&&!/^ENEMY_ACTIVATION_/.test(message.type)&&/^(?:ROOM_STATE|STATE|HERO_|COMBAT_|RESOURCE_|EXPLORATION_|TURN_|PHASE_)/.test(message.type))return;
-  if(message.type==='ENEMY_CHOICE_OFFER1074'){queueMicrotask(async()=>{try{let answer=choiceAnswers.get(data.id);if(!answer){answer=(data.braceStage||['evasive','smoke'].includes(data.lyraStage)||data.phaseWandCurse1061||data.phaseMaulCounter1061||data.postDamageCounter1061||['H003-009.Sanctuary','H003-011.Aegis','H005-017.Overwatch','H015-014.Sidestep','EQ010.RiposteMaster'].includes(data.ability))?await showEnemyReactionChoice(data):data.lyraStage?lyraReactionDialog1061(data):data.maleficEcho1061?{optionId:confirm(data.prompt)?'echo':'decline'}:data.tooAngryToFall1061?{optionId:confirm(data.prompt)?'survive':'decline'}:promptChoice(data);if(!answer)return;choiceAnswers.set(data.id,answer)}mpSend('ENEMY_CHOICE_RESPONSE1074',{id:data.id,...answer})}catch(error){log(error.message)}});return;}
+  if(message.type==='ENEMY_CHOICE_OFFER1074'){queueMicrotask(async()=>{try{let answer=choiceAnswers.get(data.id);if(!answer){answer=(data.braceStage||['evasive','smoke'].includes(data.lyraStage)||data.phaseWandCurse1061||data.phaseMaulCounter1061||data.postDamageCounter1061||['H003-009.Sanctuary','H003-011.Aegis','H004-007.ArcaneBarrier','H005-017.Overwatch','H015-014.Sidestep','EQ010.RiposteMaster'].includes(data.ability))?await showEnemyReactionChoice(data):data.lyraStage?lyraReactionDialog1061(data):data.maleficEcho1061?{optionId:confirm(data.prompt)?'echo':'decline'}:data.tooAngryToFall1061?{optionId:confirm(data.prompt)?'survive':'decline'}:promptChoice(data);if(!answer)return;choiceAnswers.set(data.id,answer)}mpSend('ENEMY_CHOICE_RESPONSE1074',{id:data.id,...answer})}catch(error){log(error.message)}});return;}
   if(message.type==='ENEMY_CHOICE_RESULT1074'){const waiting=choiceWaiters.get(data.id);if(waiting){choiceWaiters.delete(data.id);waiting.resolve(data)}return;}
   if(['ENEMY_CHOICE_REJECTED1074','ENEMY_CHOICE_CANCELLED1074'].includes(message.type)){if(enemyReactionPrompt?.id===data.id)enemyReactionPrompt.finish(null);const waiting=choiceWaiters.get(data.id);if(waiting){choiceWaiters.delete(data.id);waiting.reject(new Error(data.reason||'Enemy choice was cancelled.'))}else log(data.reason||'Enemy choice was cancelled.');return;}
   if(message.type==='ENEMY_ACTIVATION_PENDING1074'){
