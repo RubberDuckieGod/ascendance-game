@@ -35,9 +35,10 @@
    delete g[field].heroes[hero];
    return true;
   }
+  if(prior?.stage==='offer'&&prior.from===from&&prior.to===to)return false;
   if(g[field]?.scope!==scope(g))g[field]={scope:scope(g),heroes:{}};
   const serial=(prior?.serial||0)+1;
-  g[field].heroes[hero]={hero,id:`${Number(g.round)}:${hero}:${serial}`,serial,to,stage:'offer'};
+  g[field].heroes[hero]={hero,id:`${Number(g.round)}:${hero}:${serial}`,serial,from,to,stage:'offer'};
   return true;
  }
 

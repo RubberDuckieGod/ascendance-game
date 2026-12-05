@@ -3,6 +3,7 @@ const test=require('node:test');
 const assert=require('node:assert/strict');
 const compass=require('../public/scout-compass-1061.js');
 const world=require('../public/enemy-world-v1074.js');
+const firstVisit=require('../public/first-visit-rules-v1061.js');
 
 const owner='Aldric';
 function fixture(){
@@ -92,4 +93,40 @@ test('A preexisting Enemy prevents First Visit without spending the Pathfinder o
  assert.ok(compass.ready(g,owner));
  assert.equal(g.tiles['1,0'].visited,false);
  assert.deepEqual(uids(g),['first','second','last']);
+});
+
+test('Initial setup offers only the named First Visit, whereas the actual nonconnected Portal Stabilizer creates a Pathfinder entry',()=>{
+ const g=fixture();
+ g.round=1;g.actions=3;g.activeHero=owner;g.campaign.currentQuest='Q035';g.campaign.questStatus={Q035:'Available'};
+ g.tiles={'0,0':{id:'L116',name:'Heartshaft',visited:true,revealed:true,enemies:[]},
+  '4,0':{id:'L119',name:'Heartstone Gallery',visited:false,revealed:false,enemies:[]}};
+ g.partyQuestItems=[firstVisit.portalStabilizer];
+ assert.equal(firstVisit.seed(g),true);
+ assert.ok(firstVisit.offers(g,owner).some(offer=>offer.title==='Safety Harness'));
+ assert.equal(compass.candidate(g,owner),null);
+ const args={feature:'L049',action:'portal-stabilizer',destination:'4,0'};
+ const options={turnHero:owner};
+ assert.ok(firstVisit.execute(g,owner,{feature:'L116',action:'decline'},options).resolved);
+ assert.ok(firstVisit.execute(g,owner,args,options).error);
+ assert.equal(compass.candidate(g,owner),null);
+ assert.deepEqual(g.partyQuestItems,[firstVisit.portalStabilizer]);
+ g.tiles['4,0'].revealed=true;
+ assert.equal(world.openRevealedConnection(g,'0,0','4,0'),false);
+ assert.deepEqual(firstVisit.execute(g,owner,args,options).fvMove,{hero:owner,from:'0,0',to:'4,0'});
+ assert.deepEqual(g.partyQuestItems,[]);
+ assert.equal(g.actions,3);
+ assert.deepEqual(g.hero,{x:4,y:0});
+ assert.ok(compass.candidate(g,owner));
+ assert.equal(compass.ready(g,owner),null);
+ assert.ok(firstVisit.entry(g,'4,0',owner));
+ g.tiles['4,0'].visited=true;
+ assert.ok(firstVisit.arrivalPending(g,owner,'4,0'));
+ assert.equal(compass.ready(g,owner),null);
+ assert.ok(firstVisit.execute(g,owner,{feature:'L119',action:'decline'},options).resolved);
+ const offer=compass.ready(g,owner);
+ assert.ok(offer);
+ assert.equal(g.actions,3);
+ assert.deepEqual(compass.resolve(g,owner,{offerId:offer.id,choice:'peek'}),{choice:'peek'});
+ assert.deepEqual(compass.resolve(g,owner,{offerId:offer.id,choice:'bottom'}),{choice:'bottom'});
+ assert.deepEqual(uids(g),['second','last','first']);
 });
