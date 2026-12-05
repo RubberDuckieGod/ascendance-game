@@ -33,7 +33,7 @@ async function open(page,{overwatch,decisions=[]}={}){
  await page.goto(server.url,{waitUntil:'domcontentloaded'});
  await page.waitForFunction(()=>window.ascEnemyRuntime1074?.ready()&&window.ascEnemyHeroAttack1074?.deepQuiverPlan&&window.ascQuestTransition33626?.ready());
 }
-function arena({online=false,quiver=true,melee=false,sameTile=false,hero='Aldric',bundle=false,volley=false,oil=false}={}){
+function arena({online=false,quiver=true,melee=false,sameTile=false,hero='Aldric',bundle=false,volley=false,oil=false,quarryHp}={}){
  init('Q003',online?[hero,'Lyra']:[hero]);lobbyClose();
  g.campaign.instanceId32537='deep-quiver-native';g.activeHero=g.turnHero=hero;g.round=1;g.phase='Hero Phase';
  const origin=g.tiles['0,0'],weapon=melee?(oil?'EQ003':'EQ001'):'EQ045';
@@ -51,6 +51,13 @@ function arena({online=false,quiver=true,melee=false,sameTile=false,hero='Aldric
   const card=body.deck.find(row=>row.id===chosenCard)||body.hand.find(row=>row.id===chosenCard);
   if(!card)throw Error('Expected authored Attack card '+chosenCard);
   body.deck=body.deck.filter(row=>row.uid!==card.uid);body.hand=[card];
+ }
+ if(quarryHp!==undefined){
+  g.xp.Rowan=7700;refreshHeroLevels();
+  Object.assign(targets[0],{hp:quarryHp,maxHp:quarryHp,armor:6});
+  const mark=body.deck.find(row=>row.id==='H005-007');
+  if(!mark?.uid||heroLevel('Rowan')!==12)throw Error('Expected a Level 12 Rowan with a physical Predator’s Mark');
+  body.deck=body.deck.filter(row=>row.uid!==mark.uid);body.hand.push(mark);
  }
  if(!online){render();return}
  g.adventureStarted32723=true;
@@ -250,6 +257,75 @@ test('Longbow Volley adds Deep Quiver to only the first of its same-Location Att
  };
  const normal=await losses(false),boosted=await losses(true);
  expect(boosted).toEqual([normal[0]+1,normal[1]]);
+});
+
+function quarryView(){
+ const body=runtimeHeroState('Rowan'),enemy=g.tiles['1,0'].enemies[0];
+ return {hp:enemy?.hp??0,actions:body.actions,marked:!!enemy&&ascStatusRules33627.has(enemy,'Marked'),
+  quarry:ascHealingSummonsRules33627.rowanQuarry(g),hand:body.hand.map(card=>card.uid),
+  discarded:body.discard.map(card=>card.id),choices:ascHealingSummonsRules33627.passiveChoices(g,'Rowan').map(choice=>choice.key)};
+}
+async function quarryCard(page,name){
+ const card=page.locator('#runtimeHeroHand').getByRole('button',{name}).first();
+ await expect(card).toBeEnabled();await card.evaluate(button=>button.click());
+}
+
+test('Rowan pays Predator’s Mark then spends Last Arrow on a single paid shot in solo',async({page})=>{
+ await open(page);await page.evaluate(arena,{hero:'Rowan',quarryHp:35});
+ await quarryCard(page,/Predator.s Mark/);
+ await expect.poll(()=>page.evaluate(quarryView)).toMatchObject({actions:2,marked:true,discarded:['H005-007'],quarry:{legendary:true}});
+ await attack(page);
+ await expect.poll(()=>page.evaluate(quarryView)).toMatchObject({actions:1,quarry:{lastArrow:{round:1,defeated:false}}});
+ const first=await page.evaluate(quarryView);
+ await page.evaluate(()=>applyLoadedSave(buildSaveFile('Last Arrow after the paid shot')));
+ await expect.poll(()=>page.evaluate(quarryView)).toEqual(first);
+ await attack(page);
+ const second=await page.evaluate(quarryView);
+ expect(second.actions).toBe(0);
+ expect(second.quarry.lastArrow).toEqual(first.quarry.lastArrow);
+ // The first shot adds Apex, Last Arrow, four more Armor ignored, and Deep Quiver.
+ expect(35-first.hp-(first.hp-second.hp)).toBe(12);
+});
+
+test('Rowan’s paid Last Arrow defeat saves its exact draw and discard through room rejoin',async({browser})=>{
+ const ownerContext=await browser.newContext(),peerContext=await browser.newContext();
+ try{
+  const owner=await ownerContext.newPage(),peer=await peerContext.newPage(),commands=[],replies=[];
+  owner.on('websocket',socket=>{
+   socket.on('framesent',({payload})=>{const packet=JSON.parse(String(payload));if(packet.type==='COMBAT_COMMAND')commands.push(packet.data)});
+   socket.on('framereceived',({payload})=>{const packet=JSON.parse(String(payload));if(packet.type==='COMBAT_COMMAND_ACK'||packet.type==='COMBAT_COMMAND_REJECTED')replies.push(packet)});
+  });
+  await Promise.all([open(owner),open(peer)]);
+  const code='ROWANQUARRY'+Date.now(),file=path.join(server.dir,code+'.json');
+  const state=await owner.evaluate(arena,{online:true,hero:'Rowan',quarryHp:7});
+  fs.writeFileSync(file,JSON.stringify({room:code,state}));
+  await join(owner,code,'Rowan');await join(peer,code,'Lyra');
+  await quarryCard(owner,/Predator.s Mark/);
+  await expect.poll(()=>peer.evaluate(quarryView)).toMatchObject({actions:2,marked:true,quarry:{legendary:true}});
+  const before=await peer.evaluate(quarryView);
+  await quarryCard(owner,/Hunter.s Shot/);
+  await expect.poll(()=>commands.find(cmd=>cmd.enemyEvents1074.some(event=>event.attack?.rowanQuarry1061))).toBeTruthy();
+  const command=commands.find(cmd=>cmd.enemyEvents1074.some(event=>event.attack?.rowanQuarry1061));
+  await expect.poll(()=>replies.find(reply=>reply.data.id===command.id)).toMatchObject({type:'COMBAT_COMMAND_ACK'});
+  await expect.poll(()=>peer.evaluate(quarryView)).toMatchObject({hp:0,actions:1,quarry:{lastArrow:{defeated:true}}});
+  await open(owner);await join(owner,code,'Rowan');
+  const canonical=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+  expect(canonical.rowanQuarry1061.lastArrow).toMatchObject({defeated:true,round:1});
+  await owner.evaluate(()=>{if(ascRoomTurn33618.turnHero()!=='Rowan')ascRoomTurn33618.claim()});
+  await owner.waitForFunction(()=>ascRoomTurn33618.turnHero()==='Rowan');
+  await expect.poll(()=>owner.evaluate(quarryView)).toMatchObject({actions:1,quarry:{lastArrow:{defeated:true}},choices:['Rowan::Last Arrow discard']});
+  await expect.poll(async()=> (await owner.evaluate(quarryView)).hand.length).toBe(before.hand.length-1+3);
+  const discard=owner.getByRole('button',{name:'Resolve The Last Arrow'});
+  await expect(discard).toBeEnabled();await discard.evaluate(button=>button.click());
+  await expect.poll(async()=>{
+   const after=await owner.evaluate(quarryView);
+   return {hand:after.hand.length,choices:after.choices};
+  }).toEqual({hand:before.hand.length-1+3-1,choices:[]});
+  const after=await owner.evaluate(quarryView);
+  await owner.evaluate(packet=>mpSend('COMBAT_COMMAND',packet),command);
+  await expect.poll(()=>replies.some(reply=>reply.data.id===command.id&&reply.data.duplicate===true)).toBe(true);
+  await expect.poll(()=>owner.evaluate(quarryView)).toEqual(after);
+ }finally{await Promise.all([ownerContext.close(),peerContext.close()])}
 });
 
 test('Room Hunter’s Shot proves its held card and adds Deep Quiver before canonical defenses',async({browser})=>{

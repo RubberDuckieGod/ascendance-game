@@ -816,6 +816,10 @@ function recordEnemyActionSpend1074(g,h,amount,command={}){
  if(bow?.mode&&(command.combatPending33621===true||command.reason==='living-arrow-attack-payment'||command.reason==='deep-quiver-attack-payment'||
     command.reason==='whetstone-attack-payment'||String(command.reason||'').startsWith('owlbear-fletching-payment:')))
   row.livingArrowPaid1061=Number(row.livingArrowPaid1061||0)+amount;
+ if(h==='Rowan'&&(command.combatPending33621===true||['rowan-quarry-attack-payment','deep-quiver-attack-payment',
+    'living-arrow-attack-payment','goblinbane-oil-attack-payment','whetstone-attack-payment','quick-strike-combat-payment'].includes(command.reason)||
+    String(command.reason||'').startsWith('owlbear-fletching-payment:')))
+  row.rowanQuarryPaid1061=Number(row.rowanQuarryPaid1061||0)+amount;
  if(command.reason==='skullcrusher-move-payment')row.heavySwingMovePaid1061=Number(row.heavySwingMovePaid1061||0)+amount;
  if(command.reason==='tower-shield-move-payment'&&towerShield1061.equipped(g,h))row.towerShieldMovePaid1061=Number(row.towerShieldMovePaid1061||0)+amount;
  if(command.reason==='equipment-basic-attack-payment'&&amount===1&&g.equipped?.[h]?.Weapon==='EQ124')row.equipmentBasicPaid1061=Number(row.equipmentBasicPaid1061||0)+amount;
@@ -919,6 +923,47 @@ function validateEnemyAttackActor1074(g,attack,actor,q,commandId){
  if(receipt.attackers[attacker]||attacker!==actor&&Object.keys(receipt.attackers).some(h=>h!==actor))return 'This card play has already used its one granted Attack for that Hero or allied Hero.';
  receipt.attackers[attacker]={commandId,enemyId:q.enemy.roomEnemyId3301,eventId:attack.eventId};return null;
 }
+function prepareRowanQuarryAttack1061(g,q,attack,actor,incoming){
+ const claim=attack.rowanQuarry1061,hero='Rowan';
+ if(claim===undefined)return null;
+ const fail={error:'Rowan’s Quarry bonus requires the actual paid Attack on his current visible Quarry.'};
+ if(actor!==hero||attack.attackerId!==hero||attack.isAttack!==true||attack.grant||
+    g.phase!=='Hero Phase'||g.roomAuthority3300?.turnHero!==hero||
+    statusRules33627.actionError(statusRules33627.body(g,hero)))return fail;
+ const expected=healingSummons33627.rowanAttackQuote(g,hero,q.enemy,claim);
+ const payment=enemyStore1074(g).heroActionSpends?.[hero];
+ if(!expected||claim.enemyId!==expected.enemyId||Math.max(expected.minimum,expected.withoutBonus)!==incoming||
+    payment?.activation!==enemyGrantActivation1074(g,hero)||!(payment.rowanQuarryPaid1061>0))return fail;
+ const from=enemyWorld1074.key(statusRules33627.position(g,hero)),origin=g.tiles[from];
+ const ctx=enemyWorld1074.context(g,q.enemy),distance=enemyWorld1074.B.distance(ctx,from,q.tileKey);
+ if(q.tile.revealed===false||q.tile.unrevealed||q.tile.faceDown)return fail;
+ let cost=1,played=null;
+ if(claim.basic===true){
+  if(claim.cardUid||attack.equipmentCard1061&&attack.equipmentCard1061!=='BASIC'||expected.minimum!==1)return fail;
+  const weapon=g.equipped?.Rowan?.Weapon,gear=heroAttackValue1074.equipment[weapon];
+  const reach=statusRules33627.wearWeapon(g,hero,weapon)&&/reach/i.test(gear?.range||'')?(/long reach/i.test(gear.range)?2:1):0;
+  if(distance!==0&&distance>reach&&!owlbearFletching1061.rangedAttack(g,hero,{tileKey:q.tileKey,basic:true}))return fail;
+ }else{
+  const z=heroCardZones3310(g,hero);
+  const card=[...z.hand,...z.discard].find(row=>row.uid===claim.cardUid&&row.id===attack.equipmentCard1061);
+  if(!card?.id?.startsWith('H005-')||card.category!=='Attack'||card.speed!=='Action'||expected.minimum!==0)return fail;
+  const range=String(card.range||''),ranged=/\bRanged\b/i.test([card.traits,card.keywords].join(';'));
+  const printedRange=Number(range.match(/\d+/)?.[0]??Number(/connected/i.test(range)));
+  if(distance>(ranged?lightingLoot1061.attackRange(g,hero,printedRange,origin,q.tile):printedRange))return fail;
+  cost=Math.max(1,Number(card.cost||1)-Math.max(0,Number(statusRules33627.body(g,hero).nextCardDiscount||0)));
+  const used=payment.rowanCards1061??=[];
+  if(used.includes(card.uid))return fail;
+  used.push(card.uid);
+  played={zones:z,card};
+ }
+ if(payment.rowanQuarryPaid1061<cost)return fail;
+ payment.rowanQuarryPaid1061-=cost;
+ if(played){
+  const index=played.zones.hand.indexOf(played.card);
+  if(index>=0)played.zones.discard.push(played.zones.hand.splice(index,1)[0]);
+ }
+ return {...expected,cardPlayed:!!played};
+}
 const entryLootFields1061=['caltrops','traps'];
 const divineResolveEnemyScope1061='roomDivineResolveEncounter1061';
 function divineResolveCombatEncounter1061(g,enemy){
@@ -975,6 +1020,7 @@ function prepareEnemyCombat1074(g,cmd,hero){
  const trial=clone3301(g),before=enemyMap3301(trial),beforeHp=new Map([...before].map(([id,q])=>[id,Number(q.enemy.hp||0)])),applied=[],store=enemyStore1074(trial),verifiedAttackers=new Set(),verifiedAttackDamage=[],divineResolve=[];
  const stormwovenReprisals=[],reprisalDefeats=new Map(),resolvedHits=new Set(),bowPaidCards=new Set();
  let livingArrowUsed1061=false;
+ let rowanArrow1061=null;
  const log=message=>{const history=trial.adventureLog??=[];history.unshift(message);history.length=Math.min(history.length,250)};
  const afterHeroDamage=(game,enemy,wearer,hpBefore,hpAfter)=>{
   if(game.phase!=='Hero Phase'||game.campaign?.downtime||game.campaign?.campaignEnded||
@@ -1129,12 +1175,23 @@ function prepareEnemyCombat1074(g,cmd,hero){
    (trial.adventureLog??=[]).unshift(goblinbaneOil1061.message);
    goblinbaneOilSpent1061=true;
   }
+  const rowan=prepareRowanQuarryAttack1061(trial,q,attack,hero,incoming);
+  if(rowan?.error)return rowan;
+  if(rowan){
+   const withQuiver=Number(quiver!==undefined);
+   damage+=Math.max(rowan.minimum,rowan.withoutBonus+rowan.adjustment+withQuiver)-Math.max(rowan.minimum,rowan.withoutBonus+withQuiver);
+  }
   if(attack.isAttack)heroAttackValue1074.recordDeepQuiverAttack(trial,attack.attackerId,{eventId,weaponId:quiver?.weaponId??null});
   const hitKey=JSON.stringify([attack.attackerId,id]);
   const equipmentRider=attack.equipmentRider1061===true&&resolvedHits.has(hitKey);
   const hp=Number(q.enemy.hp),result=withEnemyRules1074(trial,()=>enemyWorld1074.damageEnemy(trial,q.enemy,damage,{attackerId:attack.attackerId||null,isAttack:!!attack.isAttack,weaponAttack:attack.weaponAttack===true,ranged:!!attack.ranged,melee:!!attack.melee,damageType:String(attack.damageType||''),equipmentRider1061:equipmentRider,eventId},{afterHeroDamage,equipmentAttackId}));
   if(attack.isAttack&&damage>0&&!attack.equipmentRider1061)resolvedHits.add(hitKey);
   if(result.damage!==afterDamage)return {error:'Enemy damage no longer matches its printed defenses. Refresh the combat result.'};
+  if(rowan){
+   const settled=healingSummons33627.settleRowanAttack(trial,rowan,{eventId,defeated:result.defeated},
+    {random:()=>crypto.randomInt(0,0x100000000)/0x100000000,log});
+   if(settled?.changed||rowan.cardPlayed)rowanArrow1061={...settled,cardPlayed:rowan.cardPlayed};
+  }
   if(attack.isAttack===true&&!attack.equipmentRider1061&&C1058.volcanicVent(trial,attack.attackerId)){
    const frame=typeof attack.lavaAttack1061==='string'&&attack.lavaAttack1061.length<=200?attack.lavaAttack1061:null;
    lavaAttacks.push({hero:attack.attackerId,id:frame||cmd.id});
@@ -1204,7 +1261,7 @@ function prepareEnemyCombat1074(g,cmd,hero){
  });
  for(const id of covered)if(!clean.some(c=>String(c?.enemyId||'')===id))clean.push({enemyId:id,hpDelta:0,remove:Number(after.get(id)?.enemy.hp)<=0});
  return {changed:true,trial,changes:clean,applied,covered,verifiedAttackers,verifiedAttackDamage,lavaAttacks,entryLootChanged1061,whetstoneChanged1061,fletchingSpent1061,
-  livingArrowUsed1061,goblinbaneOilSpent1061,divineResolve,reprisalDefeats,stormwovenChanged1061:stormwovenReprisals.length>0};
+  livingArrowUsed1061,goblinbaneOilSpent1061,divineResolve,rowanArrow1061,reprisalDefeats,stormwovenChanged1061:stormwovenReprisals.length>0};
 }
 function prepareEnemyHero1074(g,cmd,actor){
  const events=cmd.enemyDamageEvents1074||[];if(!Array.isArray(events)||events.length>80)return {error:'Invalid Enemy retaliation receipts.'};
@@ -2271,6 +2328,7 @@ function mergeCanonicalDowntime33622(r,incoming,{phaseResult=false,freshAttempt=
  // Only an authenticated board reset can refresh the Scenario’s one use.
  mechanics33621.preserveSaintIcon(current,next,{freshAttempt});
  heroAttackValue1074.preserveDeepQuiver(current,next,{freshAttempt,phaseResult});
+ healingSummons33627.preserveRowanQuarry(current,next,{freshAttempt});
  mechanics33621.preserveWorldTreeHeart(current,next,{freshAttempt});
  enemyWorld1074.preserveStormwoven(current,next,{freshAttempt});
  enemyWorld1074.preserveTrailwise(current,next,{phaseResult,freshAttempt});
@@ -2654,6 +2712,7 @@ function commitQuestTransition33626(r,rn,ws,cmd){
  healingSummons33627.preserveDivineResolve(null,next,{freshAttempt:true});
  mechanics33621.preserveSaintIcon(null,next,{freshAttempt:true});
  heroAttackValue1074.preserveDeepQuiver(null,next,{freshAttempt:true});
+ healingSummons33627.preserveRowanQuarry(null,next,{freshAttempt:true});
  mechanics33621.preserveWorldTreeHeart(null,next,{freshAttempt:true});
  delete next[q012Banner1061.ledger];delete next[q012Banner1061.defeat];q012Banner1061.init(next);
  firstVisitCache1061.preserve(null,next,true);
@@ -3520,6 +3579,7 @@ wss.on('connection',ws=>{
      q002Strongbox1061.clearSeed(m.data.game);
      mechanics33621.preserveSaintIcon(null,m.data.game,{freshAttempt:true});
      heroAttackValue1074.preserveDeepQuiver(null,m.data.game,{freshAttempt:true});
+     healingSummons33627.preserveRowanQuarry(null,m.data.game,{freshAttempt:true});
      mechanics33621.preserveWorldTreeHeart(null,m.data.game,{freshAttempt:true});
      q012Banner1061.clearSeed(m.data.game);q012Banner1061.init(m.data.game);
      healingSummons33627.preserveRallyingPresence(null,m.data.game,{freshAttempt:true});
@@ -3808,6 +3868,7 @@ wss.on('connection',ws=>{
    const sabotage1061=q005Crates1061||q010Mine1061;
    const placeEntryLoot1061=['PLACE_CALTROPS_1061','PLACE_HUNTING_TRAP_1061'].includes(cmd.op);
    const cleansingSmoke=cmd.op==='PLAY_HEAL_SUMMON'&&cmd.cardId==='H016-012';
+   const predatorMark=cmd.op==='PLAY_HEAL_SUMMON'&&cmd.cardId==='H005-007';
    const perfectForm1061=cmd.op==='PLAY_HEAL_SUMMON'&&cmd.cardId==='H009-020';
    const startFinale1061=cmd.op==='PLAY_HEAL_SUMMON'&&cmd.cardId==='H015-020',continueFinale1061=cmd.op==='PERFECT_FINALE_CONTINUE_1061';
    const finishFinale1061=continueFinale1061&&cmd.tileKey===null;
@@ -3892,7 +3953,7 @@ wss.on('connection',ws=>{
    const extraReaction=extraTurnSource?prepareGarrukExtraTurn1061(r,rn,ws,cmd,extraTurnSource):null;
    if(extraReaction?.waiting)return;
    if(extraReaction?.error){reject(extraReaction.error);return}
-   const mechanicsBaseline1061=extraReaction?.pending||chooseArrow||bowObjectAttack||prepareFletching||prepareOil||fletchingObjectAttack||saintIcon1061||worldTreeHeart1061||quickStrikeMove||firstVisitMove||startOwlbearHunt||owlbearHunt1061.record(g)?.stage==='hunting'||strongboxOpen1061||sabotage1061||rallyingPresence||firstVisitReward1061||startFinale1061||continueFinale1061||beastLore1061||ancientOakChoice||perfectForm1061||worldrootSeed1061||beastRewardClaim||clearBeastWebs||beastCombatActive||q033ForgeNode1074||q035Lift1074||q038Herbalist1074||q039Vein1074||sampleInspect33624?
+   const mechanicsBaseline1061=predatorMark||extraReaction?.pending||chooseArrow||bowObjectAttack||prepareFletching||prepareOil||fletchingObjectAttack||saintIcon1061||worldTreeHeart1061||quickStrikeMove||firstVisitMove||startOwlbearHunt||owlbearHunt1061.record(g)?.stage==='hunting'||strongboxOpen1061||sabotage1061||rallyingPresence||firstVisitReward1061||startFinale1061||continueFinale1061||beastLore1061||ancientOakChoice||perfectForm1061||worldrootSeed1061||beastRewardClaim||clearBeastWebs||beastCombatActive||q033ForgeNode1074||q035Lift1074||q038Herbalist1074||q039Vein1074||sampleInspect33624?
     {...scoutRoomBaseline1061(r),mechanicsCommands33621:new Set(r.mechanicsCommands33621),snareLocations33622:r.snareLocations33622}:null;
    let result;
    if(extraTurnSource){
@@ -4281,6 +4342,7 @@ wss.on('connection',ws=>{
       q002Strongbox1061.clearSeed(snap.game);
       mechanics33621.preserveSaintIcon(r.adventureStarted?openingGame:null,snap.game,{freshAttempt:!r.adventureStarted});
       heroAttackValue1074.preserveDeepQuiver(r.adventureStarted?openingGame:null,snap.game,{freshAttempt:!r.adventureStarted});
+      healingSummons33627.preserveRowanQuarry(r.adventureStarted?openingGame:null,snap.game,{freshAttempt:!r.adventureStarted});
       mechanics33621.preserveWorldTreeHeart(r.adventureStarted?openingGame:null,snap.game,{freshAttempt:!r.adventureStarted});
       q012Banner1061.clearSeed(snap.game);q012Banner1061.init(snap.game);
       healingSummons33627.preserveRallyingPresence(openingGame,snap.game,{freshAttempt:!r.adventureStarted});
@@ -4694,11 +4756,12 @@ wss.on('connection',ws=>{
    const activeHunt=owlbearHunt1061.record(g)?.stage==='hunting';
    const activeBeastEncounter=encounterEffects1070.beastCombatActive(g);
    const deepQuiverClaim=Array.isArray(cmd.enemyEvents1074)&&cmd.enemyEvents1074.some(event=>event?.attack?.deepQuiver1061);
+   const rowanAttackClaim=Array.isArray(cmd.enemyEvents1074)&&cmd.enemyEvents1074.some(event=>event?.attack?.rowanQuarry1061);
    const lavaCombat=party3300(g).some(h=>C1058.volcanicVent(g,h))&&
     (cmd.weaponAttack33621||Array.isArray(cmd.enemyEvents1074)&&cmd.enemyEvents1074.some(event=>event.attack?.isAttack===true));
    const livingArrowClaim=Array.isArray(cmd.enemyEvents1074)&&cmd.enemyEvents1074.some(event=>event?.attack?.livingArrow1061!==undefined);
    const mayPauseNightstalker=hero==='Garruk'&&cmd.weaponAttack33621&&mechanics33621.equipped(g,hero,'EQ044');
-   const perfectFormBaseline=lavaCombat||mayPauseNightstalker||livingArrowClaim||deepQuiverClaim||perfectFormPlan||activeHunt||activeBeastEncounter||cmd.weaponAttack33621?.owlbearFletching1061||cmd.weaponAttack33621?.goblinbaneOil1061?{...scoutRoomBaseline1061(r),processedCombat3301:new Map(r.processedCombat3301),
+   const perfectFormBaseline=rowanAttackClaim||lavaCombat||mayPauseNightstalker||livingArrowClaim||deepQuiverClaim||perfectFormPlan||activeHunt||activeBeastEncounter||cmd.weaponAttack33621?.owlbearFletching1061||cmd.weaponAttack33621?.goblinbaneOil1061?{...scoutRoomBaseline1061(r),processedCombat3301:new Map(r.processedCombat3301),
     enemyTombstones3301:new Set(r.enemyTombstones3301),combatResourceRebase1075:r.combatResourceRebase1075}:null;
    ensureResourceStore3310(r);const combatResourceBefore1075={baseSeq:Number(r.resourceSeq3310||0),hero,scope:enemyWorld1074.scope(g),round:Number(g.round||1),resources:resourceSnapshot3310(g)};r.combatResourceRebase1075=null;
    const battleBefore1058=C1058.battleBefore(g),beforeEvidence1058=partyResources1058.balances(g).evidence;
@@ -4734,18 +4797,24 @@ wss.on('connection',ws=>{
    if(enemyProof1074.trial){g=enemyProof1074.trial;r.latestState.game=g}
    const divineResolve=enemyProof1074.divineResolve||[];
    const divineChoice=divineResolve.length>0&&healingSummons33627.hasPending(g,hero);
+   const rowanArrow=enemyProof1074.rowanArrow1061;
+   const rowanChoice=rowanArrow?.pendingChoices&&healingSummons33627.hasPending(g,hero);
    const bloomChoice=enemyProof1074.livingArrowUsed1061&&healingSummons33627.passiveChoices(g,hero).some(choice=>choice.type==='livingArrowBloom');
-   const mechanicsState=mechanics33621.hero(g,hero);if(mechanicsState.combatPending){delete mechanicsState.combatPending;t.pendingByHero[hero]=!!mechanicsState.rapidPendingId||divineChoice||bloomChoice}
+   const mechanicsState=mechanics33621.hero(g,hero);if(mechanicsState.combatPending){delete mechanicsState.combatPending;t.pendingByHero[hero]=!!mechanicsState.rapidPendingId||divineChoice||bloomChoice||rowanChoice}
    if(mechanicsState.quickStrikeCombatPending){
     delete mechanicsState.quickStrikeCombatPending;
-    t.pendingByHero[hero]=!!mechanicsState.rapidPendingId||divineChoice||healingSummons33627.hasPending(g,hero)||!!r.explorePending3305?.[hero];
+    t.pendingByHero[hero]=!!mechanicsState.rapidPendingId||healingSummons33627.hasPending(g,hero)||!!r.explorePending3305?.[hero];
     t.seq++;applyTurnAuthorityToGame3300(r);
     broadcastTurn3300(r,rn,{reason:'quick-strike-combat-completed'});
    }
-   if(divineChoice||bloomChoice){t.pendingByHero[hero]=true;t.seq++;applyTurnAuthorityToGame3300(r)}
+   if(divineChoice||bloomChoice||rowanChoice){t.pendingByHero[hero]=true;t.seq++;applyTurnAuthorityToGame3300(r)}
    partyResourceSources1058.migrate(g);
    const proof=enemyProof1074.changed?{...enemyBaseline1074,reprisalDefeats:enemyProof1074.reprisalDefeats}:{};
    const result=applyCombatChanges3301(r,enemyProof1074.changes,hero,proof);result.changed=result.changed||enemyProof1074.changed;
+   if(rowanArrow?.drawn){
+    r.resourceSeq3310++;r.latestState.resourceAuthority3310={version:ROOM_RESOURCE_VERSION_3310,seq:r.resourceSeq3310};
+    g.resourceAuthority3310={...r.latestState.resourceAuthority3310};r.revision=Number(r.revision||0)+1;
+   }
    if(perfectFormResult){
     result.changed=true;t.actions[hero]=getHeroActions3300(g,hero);t.seq++;applyTurnAuthorityToGame3300(r);
     r.resourceSeq3310++;r.latestState.resourceAuthority3310={version:ROOM_RESOURCE_VERSION_3310,seq:r.resourceSeq3310};
@@ -4825,7 +4894,7 @@ wss.on('connection',ws=>{
    if(gold1065.granted){r.goldContext1067={source:'Encounter reward',hero,detail:'Combat completion'};debugEvent('ROOM_ENCOUNTER_GOLD_1065',{room:rn,hero,amount:gold1065.granted,gold:g.gold});}
    const cacheAwards=settleFirstVisitCaches1061(r,g),huntAward=owlbearHunt1061.settle(g);
    const beastAwards=settleBeastRewards1061(r,g);
-   if(gold1065.granted||signalAwards.length||cacheAwards.length||beastAwards.length||strongboxKeyAward1061||huntAward){result.changed=true;ensureResourceStore3310(r);r.resourceSeq3310++;r.latestState.resourceAuthority3310={version:ROOM_RESOURCE_VERSION_3310,seq:r.resourceSeq3310};g.resourceAuthority3310={...r.latestState.resourceAuthority3310};r.revision=Number(r.revision||0)+1;}
+   if(gold1065.granted||signalAwards.length||cacheAwards.length||beastAwards.length||strongboxKeyAward1061||huntAward||rowanArrow?.cardPlayed||rowanArrow?.drawn){result.changed=true;ensureResourceStore3310(r);r.resourceSeq3310++;r.latestState.resourceAuthority3310={version:ROOM_RESOURCE_VERSION_3310,seq:r.resourceSeq3310};g.resourceAuthority3310={...r.latestState.resourceAuthority3310};r.revision=Number(r.revision||0)+1;}
    if(encounterClosed33627.closed){result.changed=true;r.revision=Number(r.revision||0)+1;debugEvent('ROOM_ENCOUNTER_CLOSED_33627',{room:rn,hero,token:encounterClosed33627.token,id:encounterClosed33627.id})}
    if(Number(r.resourceSeq3310||0)>combatResourceBefore1075.baseSeq&&enemyWorld1074.scope(g)===combatResourceBefore1075.scope)r.combatResourceRebase1075={...combatResourceBefore1075,afterSeq:Number(r.resourceSeq3310)};
    const beacon=result.changed&&locationQuest33627.releaseQ056BeaconVault(g,{pendingByHero:r.explorePending3305});
@@ -4842,7 +4911,7 @@ wss.on('connection',ws=>{
     r.combatSeq3301=Number(r.combatSeq3301||0)+1;
     if(!saveRoomState(rn,r.latestState)&&perfectFormBaseline){
      Object.assign(r,perfectFormBaseline);
-     rejectPerfectForm(nightstalkerOffer?'The Nightstalker Attack could not be saved. Try it again.':livingArrowClaim?'The Living Arrow Attack could not be saved. Try it again.':deepQuiverClaim?'The Deep Quiver Attack could not be saved. Try it again.':enemyProof1074.goblinbaneOilSpent1061?'The Goblinbane Oil Attack could not be saved. Try it again.':enemyProof1074.fletchingSpent1061?'The Owlbear Fletching Attack could not be saved. Try it again.':activeHunt?'The Owlbear Hunt combat could not be saved. Try it again.':activeBeastEncounter?'The Encounter combat could not be saved. Try it again.':'The paid Perfect Form Attack could not be saved. Try it again.');return;
+     rejectPerfectForm(nightstalkerOffer?'The Nightstalker Attack could not be saved. Try it again.':livingArrowClaim?'The Living Arrow Attack could not be saved. Try it again.':rowanAttackClaim?'Rowan’s Quarry Attack could not be saved. Try it again.':deepQuiverClaim?'The Deep Quiver Attack could not be saved. Try it again.':enemyProof1074.goblinbaneOilSpent1061?'The Goblinbane Oil Attack could not be saved. Try it again.':enemyProof1074.fletchingSpent1061?'The Owlbear Fletching Attack could not be saved. Try it again.':activeHunt?'The Owlbear Hunt combat could not be saved. Try it again.':activeBeastEncounter?'The Encounter combat could not be saved. Try it again.':'The paid Perfect Form Attack could not be saved. Try it again.');return;
     }
    }
    if(enemyProof1074.fletchingSpent1061||enemyProof1074.goblinbaneOilSpent1061)
@@ -4851,17 +4920,18 @@ wss.on('connection',ws=>{
     broadcastTurn3300(r,rn,{reason:'perfect-form-attack'});broadcastResources3310(r,rn,{reason:'perfect-form-draw',by:hero});
    }
    debugEvent('ROOM_COMBAT_COMMAND_3301',{room:rn,hero,id,round,combatSeq:r.combatSeq3301,changes:Array.isArray(cmd.changes)?cmd.changes.length:0,applied:result.applied});
-   send(ws,{type:'COMBAT_COMMAND_ACK',room:rn,from:'SERVER',data:{id,combatSeq:r.combatSeq3301,combat:combatPublic3301(r),applied:result.applied,...(perfectFormResult?{perfectFormAttack1061:perfectFormResult}:{}),...(cacheAwards.length?{firstVisitCaches1061:cacheAwards}:{}),...(divineResolve.length?{divineResolve}:{})}});
+   send(ws,{type:'COMBAT_COMMAND_ACK',room:rn,from:'SERVER',data:{id,combatSeq:r.combatSeq3301,combat:combatPublic3301(r),applied:result.applied,...(perfectFormResult?{perfectFormAttack1061:perfectFormResult}:{}),...(cacheAwards.length?{firstVisitCaches1061:cacheAwards}:{}),...(divineResolve.length?{divineResolve}:{}),...(rowanArrow?{rowanArrow1061:rowanArrow}:{})}});
    if(result.changed)broadcastCombat3301(r,rn,{reason:'combat-command',by:hero,locationQuest33627:locationQuest33627.metadata(g)});
    if(nightstalkerOffer)offerGarrukStatus1061(r,rn,ws,nightstalkerOffer);
    if(beacon?.changed||heart?.changed){
     for(const peer of r.clients)send(peer,{type:'STATE',room:rn,from:'SERVER',revision:r.revision,data:r.latestState});
     broadcastExploration3305(r,rn,{reason:heart?.changed?'leviathan-heart-released':'beacon-vault-released',by:hero});
    }else if(enemyProof1074.entryLootChanged1061)broadcastExploration3305(r,rn,{reason:'placed-loot-entry',by:hero});
-   if(q060Changed||kingDefeated||matronDefeated||divineResolve.length||bloomChoice||enemyProof1074.stormwovenChanged1061||enemyProof1074.fletchingSpent1061||enemyProof1074.goblinbaneOilSpent1061||finaleTarget)for(const peer of r.clients)send(peer,{type:'STATE',room:rn,from:'SERVER',revision:r.revision,data:r.latestState});
+   if(q060Changed||kingDefeated||matronDefeated||divineResolve.length||rowanArrow||bloomChoice||enemyProof1074.stormwovenChanged1061||enemyProof1074.fletchingSpent1061||enemyProof1074.goblinbaneOilSpent1061||finaleTarget)for(const peer of r.clients)send(peer,{type:'STATE',room:rn,from:'SERVER',revision:r.revision,data:r.latestState});
    if(enemyHeroChanged1074)broadcastHero3303(r,rn,{reason:divineResolve.length?'divine-resolve':'enemy-retaliation',by:hero});
    else if(enemyProof1074.whetstoneChanged1061)broadcastHero3303(r,rn,{reason:'whetstone-used',by:hero});
-   if(divineChoice||bloomChoice)broadcastTurn3300(r,rn,{reason:bloomChoice?'living-arrow-bloom-choice':'divine-resolve-choice'});
+   if(rowanArrow?.cardPlayed||rowanArrow?.drawn)broadcastResources3310(r,rn,{reason:'rowan-quarry-cards',by:hero});
+   if(divineChoice||bloomChoice||rowanChoice)broadcastTurn3300(r,rn,{reason:rowanChoice?'last-arrow-discard':bloomChoice?'living-arrow-bloom-choice':'divine-resolve-choice'});
    if(reward1058.granted||killer1058||completedBattle1058||hazard1058)broadcastResources3310(r,rn,{reason:'encounter-resource-victory',by:hero});
    if(killer1058){r.revision++;saveRoomState(rn,r.latestState);for(const peer of r.clients)send(peer,{type:'STATE',room:rn,from:'SERVER',revision:r.revision,data:r.latestState});}
    if(gold1065.granted)broadcastResources3310(r,rn,{reason:'encounter-gold-1065',by:hero});

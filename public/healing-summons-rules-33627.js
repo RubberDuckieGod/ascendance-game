@@ -13,6 +13,7 @@ const CARDS={
  'H003-015':{hero:'Elara',name:'Guided Path',cost:1},'H003-016':{hero:'Elara',name:'Shepherd the Faithful',cost:1},
  'H003-017':{hero:'Elara',name:'Wings of Mercy',cost:2},'H007-006':{hero:'Thorne',name:'Spirit Wolf',cost:2},'H007-012':{hero:'Thorne',name:"Nature's Blessing",cost:1},
  'H016-012':{hero:'Asha',name:'Cleansing Smoke',cost:1},
+ 'H005-007':{hero:'Rowan',name:'Predator’s Mark',cost:1},
  'H009-020':{hero:'Kael',name:'Perfect Form',cost:3},
  'H015-020':{hero:'Lucien',name:'Perfect Finale',cost:3}
 };
@@ -91,11 +92,18 @@ function previewBase(g,h,args={}){
  if(named(conditions(g,h),'Knocked Down'))return {error:'Stand before playing another card.'};
  if(named(conditions(g,h),'Stunned'))return {error:'Stunned Heroes cannot play cards.'};
  if(hasPending(g,h))return {error:'Resolve the current card entry or passive choice before playing another card.'};
- if(['H016-012','H015-020','H009-020'].includes(args.cardId)&&(!args.cardUid||args.cardUid.length>200))return {error:'Choose the exact '+authored.name+' card in your hand.'};
+ if(['H005-007','H016-012','H015-020','H009-020'].includes(args.cardId)&&(!args.cardUid||args.cardUid.length>200))return {error:'Choose the exact '+authored.name+' card in your hand.'};
  const hand=Array.isArray(b.hand)?b.hand:[],index=hand.findIndex(c=>c?.id===args.cardId&&(!args.cardUid||String(c.uid||'')===String(args.cardUid)));
  if(index<0)return {error:'The card must be in the acting Hero’s hand.'};
  const cost=Math.max(0,authored.cost-Math.max(0,Number(b.nextCardDiscount)||0));
  if(Number(b.actions||0)-(args.cardId==='H010-020'||MIRA_ATTACKS[args.cardId]?0:Number(b.attackOnlyActions||0))<cost)return {error:`${authored.name} requires ${cost} general Action${cost===1?'':'s'}.`};
+ if(args.cardId==='H005-007'){
+  const turnHero=g.roomAuthority3300?g.roomAuthority3300.turnHero:g.activeHero;
+  if(turnHero!==h||g.passedHeroes32521?.[h]||g.campaign?.campaignEnded)return {error:'Play Predator’s Mark during Rowan’s own turn.'};
+  const target=rowanMarkTargets(g).find(row=>row.uid===args.enemyId);
+  if(!target)return {error:'Choose a visible Enemy within three legal connections.'};
+  return {card:hand[index],index,cost,target};
+ }
  if(args.cardId==='H009-020'){
   const S=typeof module==='object'&&module.exports?require('./status-rules-33627.js'):globalThis.ascStatusRules33627;
   if(!S.canArmPerfectForm(g,h)||g.campaign?.campaignEnded)return {error:'Start Kael’s turn before using Perfect Form.'};
@@ -201,6 +209,67 @@ function moveHero1074(g,h,tileKey,context){
 function log(g,text,context){if(context.log)context.log(text);else(g.adventureLog??=[]).push(text)}
 function runtime(g){if(!record(g.heroAbilityRuntime3362))g.heroAbilityRuntime3362={};const r=g.heroAbilityRuntime3362;for(const k of ['round','quest','turn','buffs','counters','flags'])if(!record(r[k]))r[k]={};return r}
 const level=(g,h)=>Number(g.levels?.[h]||1);
+const rowanQuarryField='rowanQuarry1061';
+const rowanScope=g=>JSON.stringify([g.campaign?.instanceId32537||'',g.campaign?.currentQuest||'',g.questTransitionAuthority33626?.epoch??0,g.campaign?.questAttempt??'']);
+const rowanQuarry=g=>g?.[rowanQuarryField]&&g[rowanQuarryField].scope===rowanScope(g)?g[rowanQuarryField]:null;
+function rowanMarkTargets(g){
+ const W=enemyRules1074(),S=typeof module==='object'&&module.exports?require('./status-rules-33627.js'):globalThis.ascStatusRules33627;
+ const origin=key(position(g,'Rowan'));
+ if(!W||!g.tiles?.[origin])return [];
+ const seen=new Map([[origin,0]]),queue=[origin];
+ for(const tileKey of queue){
+  const distance=seen.get(tileKey);if(distance>=3)continue;
+  for(const edge of W.edges(g,tileKey)){
+   const target=g.tiles[edge.key];
+   if(seen.has(edge.key)||edge.blocked||edge.fractured||target.revealed===false||target.unrevealed||target.faceDown)continue;
+   seen.set(edge.key,distance+1);queue.push(edge.key);
+  }
+ }
+ return W.all(g).filter(row=>seen.has(row.key)&&!S.isConcealed(row.en));
+}
+function applyPredatorsMark(g,plan,context){
+ const W=enemyRules1074(),S=typeof module==='object'&&module.exports?require('./status-rules-33627.js'):globalThis.ascStatusRules33627;
+ const {en,uid}=plan.target,present=S.has(en,'Marked');
+ const enemyContext=W.context(g,en,{statusHarmful:S.isHarmful('Marked'),randomRoll:1+Math.floor((context.random||Math.random)()*6)});
+ const protection=W.A.statusApplication(enemyContext,enemyContext.enemy,'Marked');
+ W.applyPlan(g,en,protection,context);
+ if(!protection.allowed||!S.application(en,'Marked').allowed)return {marked:false,enemyChanged1074:true};
+ if(!present)(en.conditions??=[]).push('Marked');
+ S.recordTemporaryApplication(en,'Marked',{source:'H005-007',duration:'Until the end of the round.',round:g.round,wasPresent:present});
+ en.markedUntilRound=Number(g.round);
+ if(level(g,'Rowan')>=6&&!rowanQuarry(g)){
+  g[rowanQuarryField]={scope:rowanScope(g),enemyId:uid,markCardUid:plan.card.uid,legendary:level(g,'Rowan')>=10};
+  log(g,`Perfect Quarry: ${en.name} is Rowan’s Quarry.`,context);
+ }
+ log(g,`Predator’s Mark: ${en.name} is Marked until the end of the Round.`,context);
+ return {marked:true,enemyChanged1074:true,enemyId:uid};
+}
+function preserveRowanQuarry(before,next,{freshAttempt=false}={}){
+ const current=!freshAttempt&&rowanQuarry(before);
+ if(current&&current.scope===rowanScope(next))next[rowanQuarryField]=JSON.parse(JSON.stringify(current));
+ else delete next[rowanQuarryField];
+}
+function rowanAttackQuote(g,h,enemy,math){
+ const quarry=rowanQuarry(g),W=enemyRules1074();
+ if(h!=='Rowan'||!quarry||!alive(g,h)||!enemy||W.uid(g,enemy)!==quarry.enemyId||g.campaign?.downtime||g.campaign?.campaignEnded)return null;
+ const {withoutBonus,minimum,armor}=math||{},rank=level(g,h);
+ if(!Number.isSafeInteger(withoutBonus)||![0,1].includes(minimum)||!Number.isSafeInteger(armor)||armor<0)return null;
+ const apex=rank>=9&&quarry.apexRound!==g.round,lastArrow=rank>=12&&!quarry.lastArrow&&g.phase==='Hero Phase';
+ const bonus=Number(rank>=7)+2*Number(apex)+2*Number(quarry.legendary)+5*Number(lastArrow);
+ const ignored=lastArrow?armor:Math.min(armor,quarry.legendary||rank>=11?2:1);
+ return {enemyId:quarry.enemyId,withoutBonus,minimum,armor,apex,lastArrow,adjustment:bonus+ignored};
+}
+function settleRowanAttack(g,quote,{eventId,defeated=false}={},context={}){
+ const state=rowanQuarry(g);
+ if(!state||!quote||quote.enemyId!==state.enemyId)return null;
+ if(quote.apex)state.apexRound=g.round;
+ if(!quote.lastArrow||state.lastArrow)return {changed:quote.apex};
+ state.lastArrow={eventId:eventId??null,round:g.round,defeated};
+ log(g,'The Last Arrow: Rowan’s Attack against his Quarry gains +5 Attack and ignores all Armor.',context);
+ const drawn=defeated?draw(g,'Rowan',3,context):0;
+ if(defeated&&body(g,'Rowan')?.hand?.length)queueChoice(g,'Rowan',{type:'discard',owner:'Rowan',hero:'Rowan',key:'Rowan::Last Arrow discard',label:'The Last Arrow'});
+ return {changed:true,lastArrow:true,drawn,pendingChoices:passiveChoices(g,'Rowan').length>0};
+}
 function zones(g,h){if(h==='Aldric')return {owner:g,deck:'heroDeck',hand:'heroHand',discard:'heroDiscard'};if(h==='Lyra')return {owner:g,deck:'lyraDeck',hand:'lyraHand',discard:'lyraDiscard'};if(h==='Seraphine')return {owner:g,deck:'seraphineDeck',hand:'seraphineHand',discard:'seraphineDiscard'};return {owner:body(g,h),deck:'deck',hand:'hand',discard:'discard'}}
 const perfectFormAttackCosts=Object.freeze({
  'H009-001':1,'H009-002':1,'H009-003':1,'H009-004':2,
@@ -737,6 +806,7 @@ function playCard(g,h,args={},context={}){
  context={...context,actor:h,enemyEntries1074:[]};
  const b=body(g,h),card=plan.card;b.actions-=plan.cost;b.nextCardDiscount=0;b.hand.splice(plan.index,1);
  const finish=result=>{(b.discard??=[]).push(card);return {...result,enemyEntries1074:context.enemyEntries1074}};
+ if(args.cardId==='H005-007')return finish({cardId:args.cardId,cost:plan.cost,...applyPredatorsMark(g,plan,context)});
  if(args.cardId==='H009-020'){
   const S=typeof module==='object'&&module.exports?require('./status-rules-33627.js'):globalThis.ascStatusRules33627;
   S.armPerfectForm(g,h);
@@ -929,5 +999,5 @@ function preserveConsumed(current,incoming,{phaseResult=false}={}){
  }
  if(oldCampaign.levelRuntime3360?.natureHealed){if(!record(incoming.campaign.levelRuntime3360))incoming.campaign.levelRuntime3360={quest:incoming.campaign.currentQuest,hero:{},groupDamage:{},round:0,roundStart:{}};const level=incoming.campaign.levelRuntime3360;if(!record(level.natureHealed))level.natureHealed={};trueFlags(oldCampaign.levelRuntime3360.natureHealed,level.natureHealed)}
 }
-return {CARDS,HARMFUL,body,position,alive,chaliceRestBonus,neighbors,constructs,choices,harmful,removable,cleansingSmokeConditions,cleansingSmokeTargets,consecrated,preview,playCard,moveError,continueRocketBoots,takeRocketBootsBonus,perfectFinaleUsed,perfectFinaleMoves,perfectFinaleTargets,perfectFinaleFootworkMoves,perfectFinaleReceipt,perfectFinaleAttack,recordPerfectFinaleAttack,continuePerfectFinale,perfectFinaleSweepAvailable,permitPerfectFinaleSweep,markPerfectFinaleSweep,preservePerfectFinale,grandReceipt,completeGrand,MIRA_ATTACKS,miraTargets,miraTarget,miraAttackPlan,q060TempestEntry,entryPassives,makeEntryReceipt,completeEntry,expireOnHeroStart,passiveChoices,livingArrowAllies,livingArrowBloom,hasPending,resolveChoice,heal,draw,perfectFormAttackPlan,settlePerfectFormAttack,grant,removeCondition,reconcile,fireTurret,defeat,preserveCanonical,preserveConsumed,rallyingPresenceUses,rallyingEncounter,rallyingPresenceState,rallyingPresence,preserveRallyingPresence,morningstarTarget,divineResolve,divineResolveEncounter,preserveDivineResolve};
+return {rowanQuarryField,rowanQuarry,rowanMarkTargets,preserveRowanQuarry,rowanAttackQuote,settleRowanAttack,CARDS,HARMFUL,body,position,alive,chaliceRestBonus,neighbors,constructs,choices,harmful,removable,cleansingSmokeConditions,cleansingSmokeTargets,consecrated,preview,playCard,moveError,continueRocketBoots,takeRocketBootsBonus,perfectFinaleUsed,perfectFinaleMoves,perfectFinaleTargets,perfectFinaleFootworkMoves,perfectFinaleReceipt,perfectFinaleAttack,recordPerfectFinaleAttack,continuePerfectFinale,perfectFinaleSweepAvailable,permitPerfectFinaleSweep,markPerfectFinaleSweep,preservePerfectFinale,grandReceipt,completeGrand,MIRA_ATTACKS,miraTargets,miraTarget,miraAttackPlan,q060TempestEntry,entryPassives,makeEntryReceipt,completeEntry,expireOnHeroStart,passiveChoices,livingArrowAllies,livingArrowBloom,hasPending,resolveChoice,heal,draw,perfectFormAttackPlan,settlePerfectFormAttack,grant,removeCondition,reconcile,fireTurret,defeat,preserveCanonical,preserveConsumed,rallyingPresenceUses,rallyingEncounter,rallyingPresenceState,rallyingPresence,preserveRallyingPresence,morningstarTarget,divineResolve,divineResolveEncounter,preserveDivineResolve};
 });

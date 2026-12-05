@@ -44,8 +44,10 @@ function isEnemyDamage(label){return /enemy attack|enemy phase|enemy activation|
 function half(h){try{return heroCurrentHp(h)<=Math.ceil(heroMaxHp(h)/2)}catch(_){return false}}
 function isHarm(n){return globalThis.ascStatusRules33627.isHarmful(n)}
 function isBen(n){return BENEFICIAL.includes(String(n))}
-function quarry(){return root().flags['Rowan::Quarry']||null}
-function setQuarry(en){root().flags['Rowan::Quarry']=en;logA('Rowan','Quarry',`${en.name} is Rowan's Quarry.`)}
+function quarry(){
+ const state=globalThis.ascHealingSummonsRules33627?.rowanQuarry(G());
+ return state?globalThis.ascEnemyWorld1074?.find(G(),state.enemyId,false)?.en||null:root().flags['Rowan::Quarry']||null;
+}
 function totemMax(){let L=lvl('Asha');return L>=7?3:L>=4?2:1}
 function boneMax(){let L=lvl('Mordren');return L>=11?6:L>=9?5:L>=7?4:L>=4?3:L>=2?2:1}
 function pieceCount(type){let d=G()?.asc329?.[type]||{};return Object.values(d).reduce((a,b)=>a+Number(b||0),0)}
@@ -73,10 +75,7 @@ const ACT={
   'Master of Time':()=>{if(usedQ('Vaelis','Master of Time'))return false;markQ('Vaelis','Master of Time');let s=St('Vaelis');s.actions+=2;root().buffs[k('Vaelis','MasterTime')]=true;logA('Vaelis','Master of Time','takes an immediate 2-Action extra turn.');sync();return true}
  },
  'Rowan':{
-  'Perfect Quarry':()=>chooseQuarryAbility('Perfect Quarry',false),
-  'No Escape':()=>{if(usedQ('Rowan','No Escape'))return false;let os=enemyOpts('Rowan',2);if(!os.length)return false;markQ('Rowan','No Escape');for(const q of os.slice(0,3)){enemyStatus(q.en,'Marked');q.en.noEscapeRow3362=G().round}logA('Rowan','No Escape',`marks ${Math.min(3,os.length)} Enemies.`);sync();return true},
-  'Legendary Quarry':()=>chooseQuarryAbility('Legendary Quarry',true),
-  'The Last Arrow':()=>{if(usedQ('Rowan','The Last Arrow'))return false;let q=quarry(),f=findE(q);if(!q||!f)return false;markQ('Rowan','The Last Arrow');let before=q.hp;runtimeHeroAttackEnemy('Rowan',{name:'The Last Arrow',rules:'',traits:'',keywords:'',id:'ABILITY'}, {en:q,t:f.t},5,99);if(before>0&&q.hp<=0){drawCardsForHero('Rowan',3);try{discardOne('Rowan')}catch(_){}}sync();return true}
+  'No Escape':()=>{if(usedQ('Rowan','No Escape'))return false;let os=enemyOpts('Rowan',2);if(!os.length)return false;markQ('Rowan','No Escape');for(const q of os.slice(0,3)){enemyStatus(q.en,'Marked');q.en.noEscapeRow3362=G().round}logA('Rowan','No Escape',`marks ${Math.min(3,os.length)} Enemies.`);sync();return true}
  },
  'Seraphine':{
   'Sacred Stand':()=>{if(!consumeQuestAction('Seraphine','Sacred Stand',1))return false;for(const h of party().filter(x=>same(x,'Seraphine'))){healHeroBy(h,2,'Sacred Stand');addStatus(h,'Guarded');removeHarm(h,false)}sync();return true},
@@ -135,7 +134,6 @@ const ACT={
 function consumeQuestAction(h,n,cost){if(usedQ(h,n))return false;if(cost&&!spend(h,cost))return false;markQ(h,n);return true}
 function timedDefense(h,n,cost,data){if(!consumeQuestAction(h,n,cost))return false;root().buffs[k(h,n)]={...data,round:G().round,active:true};logA(h,n,'active until the start of the next turn.');sync();return true}
 function tempMoves(h,n,steps){if(usedQ(h,n)||!freeMove(h,steps,n,true))return false;markQ(h,n);sync();return true}
-function chooseQuarryAbility(n,legendary){if(usedQ('Rowan',n))return false;let q=chooseEnemy(enemyOpts('Rowan',2),`${n}: choose Rowan's Quarry`);if(!q)return false;markQ('Rowan',n);setQuarry(q.en);if(legendary)q.en.legendaryQuarry3362=true;sync();return true}
 function natureDominion(){if(usedQ('Thorne',"Nature's Dominion"))return false;markQ('Thorne',"Nature's Dominion");for(const kk of connectedKeys('Thorne')){let t=G().tiles[kk];t.vineTerrain32526=true;for(const e of livingEnemies(t))enemyStatus(e,'Rooted');for(const h of heroesAtKey(kk))addStatus(h,'Regenerating')}logA('Thorne',"Nature's Dominion",'Nature surges through Thorne and connected Locations.');sync();return true}
 function worldrootBurst(){if(usedQ('Thorne','Worldroot'))return false;markQ('Thorne','Worldroot');for(const kk of connectedKeys('Thorne').slice(0,3)){G().tiles[kk].vineTerrain32526=true;for(const h of heroesAtKey(kk))addStatus(h,'Regenerating')}logA('Thorne','Worldroot','places Vine Terrain in up to three Locations.');sync();return true}
 function worldrootAwakening(){if(!consumeQuestAction('Thorne','Worldroot Awakening',1))return false;let p=pos('Thorne'),kk=key(p.x,p.y);G().tiles[kk].worldroot3362=true;G().tiles[kk].vineTerrain32526=true;logA('Thorne','Worldroot Awakening',`${G().tiles[kk].name} becomes a Worldroot for this Quest.`);sync();return true}
@@ -191,7 +189,7 @@ function afterDamage(h,dealt,label){let L=lvl(h),r=root();if(dealt<=0)return;
 }
 function attackMods(h,en,c){let L=lvl(h),r=root(),bonus=0,ignore=0;
  if(h==='Rowan'){
-  let q=quarry();if(q===en){if(L>=6)ignore=Math.max(ignore,1);if(L>=7)bonus++;if(L>=9&&!usedR(h,'Apex Pursuit Attack')){markR(h,'Apex Pursuit Attack');bonus+=2}if(L>=10){bonus+=2;ignore=Math.max(ignore,2)}if(L>=11)ignore=Math.max(ignore,2)}
+  let q=quarry();if(q===en&&!globalThis.ascHealingSummonsRules33627?.rowanQuarry(G())){if(L>=6)ignore=Math.max(ignore,1);if(L>=7)bonus++;if(L>=9&&!usedR(h,'Apex Pursuit Attack')){markR(h,'Apex Pursuit Attack');bonus+=2}if(L>=10){bonus+=2;ignore=Math.max(ignore,2)}if(L>=11)ignore=Math.max(ignore,2)}
   if(en?.noEscapeRow3362===G().round&&!en.noEscapeHit3362){en.noEscapeHit3362=true;bonus+=2}
  }
  if(h==='Garruk'){
@@ -394,7 +392,10 @@ function install(){
 function canUse(h,n){if(!ACT[h]?.[n])return false;if(usedQ(h,n))return false;let text=abilityText(h,n);let cost=/spend 1 Action/i.test(text)?1:0;return !heroDefeated(h)&&G()?.phase==='Hero Phase'&&heroActionCount(h)>=cost}
 function use(h,n){if(!ACT[h]?.[n]){logA(h,n,'this ability is trigger/passive and resolves at its printed timing.');return false}if(!canUse(h,n)){logA(h,n,'is not currently available.');return false}let out=ACT[h][n]();if(out!==false)maestroAfter(h);sync();return out}
 function abilityText(h,n){try{let L=Math.min(12,lvl(h)),rows=globalThis.ascHeroAbilityPanel3360?.legacy?.(h)||[];return rows.find(a=>a.name===n)?.text||''}catch(_){return''}}
-function status(h,n){if(usedQ(h,n))return{status:'USED THIS QUEST',used:true,ready:false};if(usedR(h,n))return{status:'USED THIS ROUND',used:true,ready:false};if(ACT[h]?.[n])return{status:canUse(h,n)?'READY':'NOT READY',used:false,ready:canUse(h,n)};return null}
+function status(h,n){
+ const quarryState=h==='Rowan'&&globalThis.ascHealingSummonsRules33627?.rowanQuarry(G());
+ if(quarryState&&(['Perfect Quarry','Legendary Quarry'].includes(n)||n==='The Last Arrow'&&quarryState.lastArrow))return{status:'USED THIS QUEST',used:true,ready:false};
+ if(usedQ(h,n))return{status:'USED THIS QUEST',used:true,ready:false};if(usedR(h,n))return{status:'USED THIS ROUND',used:true,ready:false};if(ACT[h]?.[n])return{status:canUse(h,n)?'READY':'NOT READY',used:false,ready:canUse(h,n)};return null}
 function coverage(){let out={};for(const h of Object.keys(ACT))out[h]=Object.keys(ACT[h]);return out}
 
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',()=>setTimeout(install,180));else setTimeout(install,180);setTimeout(install,1400);setTimeout(install,3000);
