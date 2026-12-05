@@ -108,7 +108,12 @@ const inspect = (page, recipe, hero = 'Aldric') => page.evaluate(snapshotWeb, { 
 function afterCraft(before, recipe) {
   const materials = { ...before.materials };
   for (const [id,, quantity] of recipe.materials) materials[id] -= quantity;
-  return { ...before, gold: before.gold - recipe.gold, materials,
+  const deck = [...before.deck];
+  if (recipe.kind === 'loot') {
+    expect(deck).toContain(recipe.result);
+    deck.splice(deck.indexOf(recipe.result), 1);
+  }
+  return { ...before, gold: before.gold - recipe.gold, materials, deck,
     result: [{ id: recipe.result, qty: 1, kind: recipe.kind }],
     discard: [...before.discard, ...recipe.materials.flatMap(([id,, quantity]) => Array(quantity).fill(id))],
   };

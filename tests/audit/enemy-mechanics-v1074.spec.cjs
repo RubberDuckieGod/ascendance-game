@@ -1477,3 +1477,81 @@ test('Wand of Shadows follows Static Reprisal and credits Dark Hex to the defend
   ]);
  }finally{await room.close();}
 });
+
+async function trackIncomingArmor(room,hero){
+ for(const page of room.pages)await page.evaluate(hero=>{
+  Math.random=()=>0;
+  enemyAudit1074.armorHits=[];
+  if(enemyAudit1074.tracksArmorDamage)return;
+  enemyAudit1074.tracksArmorDamage=true;
+  const reaction=document.querySelector('#reactionOverlay');
+  new MutationObserver(()=>{
+   if(!reaction.classList.contains('hidden'))reaction.querySelector('#declineReaction').click();
+  }).observe(reaction,{attributes:true,attributeFilter:['class']});
+  const status=ascStatusRules33627,damage=status.heroDamage;
+  status.heroDamage=function(game,target,amount){
+   const before=heroCurrentHp(target),result=damage.apply(this,arguments);
+   if(target===hero)enemyAudit1074.armorHits.push({incoming:amount,dealt:before-heroCurrentHp(hero)});
+   return result;
+  };
+ },hero);
+}
+
+for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ087 Overlapping Plates saves the first ranged reduction after Reach and melee`,async({browser})=>{
+ test.setTimeout(90000);
+ const room=await setup(browser,{
+  party:['Lyra','Aldric'],actor:'Aldric',turnActions:{Lyra:3,Aldric:3},
+  heroes:{Lyra:{key:'3,0',stealth:true,vanishUntargetable:true},Aldric:{key:'0,0'}},equipped:{Aldric:{Armor:'EQ087'}},
+  enemies:[{id:'E003',key:'-1,0',patch:{attack:0,move:0}},{id:'E001',patch:{attack:0,move:0}},
+   {id:'E093',key:'1,0',patch:{attack:0,move:0}},{id:'E093',key:'1,0',patch:{attack:0,move:0}}],
+ },multi);
+ const [host,peer]=room.pages,owner=peer||host;
+ try{
+  await trackIncomingArmor(room,'Aldric');
+  const before=await owner.evaluate(()=>heroCurrentHp('Aldric'));
+  const expected=[{incoming:1,dealt:1},{incoming:1,dealt:1},{incoming:1,dealt:0},{incoming:1,dealt:1}];
+  await finishRound(room);
+  expect(await host.evaluate(()=>enemyAudit1074.armorHits)).toEqual(expected);
+  expect(await owner.evaluate(()=>({hp:g.hp,receipt:g.armorDefense1061?.rounds.EQ087}))).toEqual({hp:before-3,receipt:3});
+  if(multi){
+   const saved=await canonical(host);
+   expect(saved.hp).toBe(before-3);
+   expect(saved.armorDefense1061.rounds).toEqual({EQ087:3});
+   await reload(room,1);
+  }
+  await trackIncomingArmor(room,'Aldric');
+  await finishRound(room);
+  expect(await host.evaluate(()=>enemyAudit1074.armorHits)).toEqual(expected);
+  expect(await owner.evaluate(()=>({hp:g.hp,receipt:g.armorDefense1061?.rounds.EQ087}))).toEqual({hp:before-6,receipt:4});
+ }finally{await room.close()}
+});
+
+test('EQ087 saves Overlapping Plates for real damage when Blink cancels a ranged Attack',async({browser})=>{
+ const room=await setup(browser,{
+  party:['Vaelis','Lyra'],actor:'Vaelis',turnActions:{Vaelis:3,Lyra:3},
+  heroes:{Vaelis:{key:'1,0'},Lyra:{key:'0,0',stealth:true,vanishUntargetable:true}},
+  equipped:{Vaelis:{Armor:'EQ087'}},cards:{Vaelis:['H004-008']},
+  enemies:[{id:'E093',key:'-1,0',patch:{attack:0,move:0}},{id:'E093',key:'3,0',patch:{attack:0,move:0}}],
+ });
+ const [page]=room.pages;
+ try{
+  page.removeAllListeners('dialog');
+  page.on('dialog',dialog=>{
+   const message=dialog.message();
+   if(message.includes('Play Blink for'))return dialog.accept();
+   if(message.includes('Blink: choose connected')){
+    const choice=message.split('\n').find(line=>line.endsWith('Enemy rules road 2'));
+    return choice?dialog.accept(choice.split('.')[0]):dialog.dismiss();
+   }
+   return dialog.dismiss();
+  });
+  await trackIncomingArmor(room,'Vaelis');
+  const before=await page.evaluate(()=>heroCurrentHp('Vaelis'));
+  await finishRound(room);
+  expect(await page.evaluate(()=>({
+   hp:heroCurrentHp('Vaelis'),x:heroPos('Vaelis').x,armor:ascStatusRules33627.body(g,'Vaelis').armorDefense1061?.rounds.EQ087,
+   hits:enemyAudit1074.armorHits,log:g.adventureLog,
+  }))).toMatchObject({hp:before,x:2,armor:3,hits:[{incoming:1,dealt:0}],
+   log:expect.arrayContaining([expect.stringMatching(/Tidebound Gunner.*Attack against.*Vaelis.*ends before damage/)])});
+ }finally{await room.close()}
+});

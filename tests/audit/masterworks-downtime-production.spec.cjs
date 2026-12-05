@@ -243,6 +243,137 @@ test('Friendly room Q034 visit supplies the second Dust for a stocked Stormwoven
 });
 
 const activityCard=(page,hero)=>page.locator(`[data-downtime-hero33622="${hero}"]`);
+
+function gatheringForAlchemy({quest,party,hero,materials,output,onlyOne}){
+ init('Q003',party);
+ const stonebrook=structuredClone(g.tiles['0,0']);
+ if(stonebrook?.id!=='L000')throw Error('Expected the printed Stonebrook hub.');
+ init(quest,party);
+ g.campaign.instanceId32537=`gather-for-alchemy-${quest}-${output}`;
+ if(!ascMasterworksDowntimeCapability1061.activateFresh(g))throw Error('Masterworks Gathering must be available.');
+ const ready=tile=>({...tile,revealed:true,revealResolved:true,visited:true,enemies:[],edges:tile.edges||{}});
+ const hub=ready(stonebrook);
+ const sites=['L001','L056','L127'].map(id=>{
+  const tile=LOCS.find(row=>row.id===id);
+  if(!tile)throw Error(`Missing authored Gathering site ${id}.`);
+  return ready(structuredClone(tile));
+ });
+ g.tiles={'0,0':hub,'1,0':sites[0],'2,0':sites[1],'3,0':sites[2]};
+ g.hero={x:0,y:0};
+ if(party.includes('Lyra'))Object.assign(g.lyra,{x:0,y:0});
+ const outcome={quest,day:1,outcome:'Completed'};
+ Object.assign(g.campaign,{day:2,downtime:true,lastQuestOutcome:outcome,history:[outcome],afterQuestExplore32920:{active:false},
+  afterQuestExploreDismissed32920:{[quest]:true},serviceAccess:{L000:true,L001:true,L056:true,L127:true},
+  professionMastery3280:{Alchemy:2}});
+ g.campaign.questStatus[quest]='Completed';
+ if(quest==='Q003')q003State().resolved=true;
+ g.gold=100;
+ g.lootDiscard=[];
+ for(const [id,quantity] of materials){
+  for(let copy=0;copy<quantity;copy++){
+   const index=g.lootDeck.indexOf(id);
+   if(index<0)throw Error(`Missing printed ${id} from ordinary Loot stock.`);
+   g.lootDeck.splice(index,1);
+  }
+  addInventoryItem(hero,id,'loot',quantity);
+ }
+ if(!g.lootDeck.includes(output))throw Error(`Expected ${output} in the ordinary Loot Deck.`);
+ if(onlyOne){
+  while(g.lootDeck.filter(id=>id===output).length>1)g.lootDiscard.push(g.lootDeck.splice(g.lootDeck.indexOf(output),1)[0]);
+ }
+ g.activeHero='Aldric';
+ lobbyClose();render();
+ const save=serializableGameState();
+ save.adventureStarted32723=save.game.adventureStarted32723=true;
+ return save;
+}
+
+function alchemyStock({hero,id,output},game=g){
+ const held=card=>game.inventory[hero].filter(row=>row.id===card).reduce((total,row)=>total+Number(row.qty),0);
+ return {herbs:held(id),herbDeck:game.lootDeck.filter(card=>card===id).length,
+  output:held(output),outputDeck:game.lootDeck.filter(card=>card===output).length,
+  discarded:[...game.lootDiscard],gold:game.gold,actions:hero==='Aldric'?game.actions:game.lyra.actions};
+}
+
+async function gatherAlchemyMaterial(page,hero,{site,id,name}){
+ await openActivities(page);
+ const activity=activityCard(page,hero);
+ const choice=activity.getByLabel('Material and source');
+ await expect(choice.locator(`option[value="${site}:${id}"]`)).toContainText(name);
+ await choice.selectOption(`${site}:${id}`);
+ await activity.getByLabel('Quantity',{exact:true}).selectOption('1');
+ await activity.getByRole('button',{name:`Gather 1 × ${name}`,exact:true}).evaluate(button=>button.click());
+ await expect(activity).toContainText('Preparation completed: Gathering.');
+}
+
+async function showAlchemyRecipe(page,hero,id){
+ const activity=activityCard(page,hero);
+ await activity.getByRole('button',{name:'Craft',exact:true}).evaluate(button=>button.click());
+ await expect(activity).toContainText('Chosen: Craft');
+ await page.locator('#invTabCrafting').click();
+ await page.locator('#craftSearch').fill(id);
+ const card=page.locator('#craftingList .craftRecipe').filter({hasText:id});
+ await expect(card).toContainText('Tool: Alchemy Kit');
+ return {card,craft:card.getByRole('button',{name:'Craft',exact:true})};
+}
+
+test('Mapped herbs use physical stock and a solo potion stops at its last available copy',async({page})=>{
+ const server=await isolatedServer();
+ try{
+  await load(page,server);
+  const proof={hero:'Aldric',id:'LT055',name:'Moonleaf',site:'GS01',output:'LT001'};
+  await page.evaluate(gatheringForAlchemy,{...proof,quest:'Q003',party:['Aldric'],
+   materials:[['LT055',1],['LT056',2]],onlyOne:true});
+  const before=await page.evaluate(alchemyStock,proof);
+  expect(before).toMatchObject({herbs:1,herbDeck:1,output:0,outputDeck:1,gold:100});
+  await gatherAlchemyMaterial(page,'Aldric',proof);
+  const gathered={...before,herbs:2,herbDeck:0};
+  await expect.poll(()=>page.evaluate(alchemyStock,proof)).toEqual(gathered);
+  const {card,craft}=await showAlchemyRecipe(page,'Aldric','CR062');
+  await expect(card).toContainText('Moonleaf x1');
+  await expect(card).toContainText('Kingsroot x1');
+  await craft.click();
+  const finished={...gathered,herbs:1,output:1,outputDeck:0,gold:95,discarded:[...before.discarded,'LT055','LT056']};
+  await expect.poll(()=>page.evaluate(alchemyStock,proof)).toEqual(finished);
+  await expect(craft).toBeDisabled();
+  await expect(card).toContainText('requires one available card in the Loot Deck');
+  const saved=await page.evaluate(()=>buildSaveFile('Last stocked Minor Healing Potion'));
+  expect(alchemyStock(proof,saved.state.game)).toEqual(finished);
+  await page.reload({waitUntil:'domcontentloaded'});
+  await page.waitForFunction(()=>window.ascMasterworksDowntimeCapability1061);
+  await page.evaluate(file=>{applyLoadedSave(file);lobbyClose()},saved);
+  expect(await page.evaluate(alchemyStock,proof)).toEqual(finished);
+ }finally{await server.close()}
+});
+
+test('Two clients gather Bloodflower and spend it on one stocked Smelling Salts',async({browser})=>{
+ const server=await isolatedServer(),contexts=await Promise.all([browser.newContext(),browser.newContext()]);
+ try{
+  const [owner,actor]=await Promise.all(contexts.map(context=>context.newPage()));
+  await Promise.all([load(owner,server),load(actor,server)]);
+  const proof={hero:'Lyra',id:'LT058',name:'Bloodflower',site:'GS05',output:'LT008'};
+  const saved=await owner.evaluate(gatheringForAlchemy,{...proof,quest:'Q013',party:['Aldric','Lyra'],materials:[['LT057',1]]});
+  const room=`BREWSTOCK${Date.now()}`,file=path.join(server.dir,room+'.json');
+  fs.writeFileSync(file,JSON.stringify({room,state:saved}));
+  await join(owner,room,'Aldric');
+  await join(actor,room,'Lyra');
+  const before=await actor.evaluate(alchemyStock,proof);
+  expect(before).toMatchObject({herbs:0,herbDeck:2,output:0,gold:100});
+  await gatherAlchemyMaterial(actor,'Lyra',proof);
+  const gathered={...before,herbs:1,herbDeck:1};
+  await expect.poll(()=>owner.evaluate(alchemyStock,proof)).toEqual(gathered);
+  const {card,craft}=await showAlchemyRecipe(actor,'Lyra','CR068');
+  await expect(card).toContainText('Bloodflower x1');
+  await expect(card).toContainText('Glow Moss x1');
+  await craft.click();
+  const finished={...gathered,herbs:0,output:1,outputDeck:before.outputDeck-1,gold:90,discarded:['LT057','LT058']};
+  for(const client of [actor,owner])await expect.poll(()=>client.evaluate(alchemyStock,proof)).toEqual(finished);
+  expect(alchemyStock(proof,JSON.parse(fs.readFileSync(file,'utf8')).state.game)).toEqual(finished);
+  await actor.close();
+  const rejoined=await contexts[1].newPage();await load(rejoined,server);await join(rejoined,room,'Lyra');
+  expect(await rejoined.evaluate(alchemyStock,proof)).toEqual(finished);
+ }finally{await Promise.allSettled(contexts.map(context=>context.close()));await server.close()}
+});
 const spentState=page=>page.evaluate(()=>({
  copies:g.lootDeck.filter(id=>id==='LT031').length,
  owned:g.inventory.Aldric.filter(row=>row.kind==='loot'&&row.id==='LT031').reduce((total,row)=>total+row.qty,0),
@@ -256,6 +387,22 @@ const professionState=page=>page.evaluate(()=>{
  const {activities,research}=ascDowntimeRules33622.state(g);
  return {choices:Object.fromEntries(Object.entries(activities).map(([hero,{type,profession}])=>[hero,{type,profession}])),research,
   materials:g.inventory.Aldric.filter(row=>row.kind==='loot').reduce((total,row)=>total+row.qty,0),gold:g.gold,xp:g.xp,day:g.campaign.day};
+});
+
+test('Solo Bloodflower Gathering supplies one stocked Smelling Salts craft',async({page})=>{
+ const server=await isolatedServer();
+ try{
+  await load(page,server);
+  const proof={hero:'Aldric',id:'LT058',name:'Bloodflower',site:'GS05',output:'LT008'};
+  await page.evaluate(gatheringForAlchemy,{...proof,quest:'Q013',party:['Aldric'],materials:[['LT057',1]]});
+  const before=await page.evaluate(alchemyStock,proof);
+  await gatherAlchemyMaterial(page,'Aldric',proof);
+  await expect.poll(()=>page.evaluate(alchemyStock,proof)).toEqual({...before,herbs:1,herbDeck:before.herbDeck-1});
+  const {craft}=await showAlchemyRecipe(page,'Aldric','CR068');
+  await craft.click();
+  await expect.poll(()=>page.evaluate(alchemyStock,proof)).toEqual({...before,herbDeck:before.herbDeck-1,
+   output:1,outputDeck:before.outputDeck-1,gold:90,discarded:['LT057','LT058']});
+ }finally{await server.close()}
 });
 
 async function chooseProfession(page,hero,type,profession){
