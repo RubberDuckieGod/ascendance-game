@@ -40,6 +40,24 @@ test('Tower Shield grants only living co-located allies the Cover source for a r
  g.hero.x=0;g.hp=0;assert.equal(T.cover(g,'Lyra',true),null);
 });
 
+test('Tower Shield applies one Cover Armor before numeric and total Armor Ignore without stacking or bypassing Dirty Tricks',()=>{
+ const g=state();g.partyHeroes.push('Seraphine');g.seraphine={x:0,y:0,hp:10};g.equipped.Seraphine={Shield:'EQ079'};
+ const armor=(opts={})=>T.incomingArmor(g,'Lyra',{baseArmor:2,ranged:true,...opts});
+ assert.deepEqual(armor(),{armor:3,coverSource:'Aldric'});
+ assert.deepEqual(armor({ignoreArmor:1}),{armor:2,coverSource:'Aldric'});
+ assert.deepEqual(armor({ignoreArmor:99}),{armor:0,coverSource:'Aldric'});
+ assert.deepEqual(armor({defenseSuppressed:true}),{armor:2,coverSource:null});
+ assert.deepEqual(armor({ranged:false}),{armor:2,coverSource:null});
+ g.equipped.Seraphine.Shield=null;g.equipped.Lyra={Shield:'EQ079'};
+ assert.deepEqual(T.incomingArmor(g,'Aldric',{baseArmor:3,ranged:true}),{armor:4,coverSource:'Lyra'});
+ g.equipped.Lyra.Shield=null;
+ assert.deepEqual(T.incomingArmor(g,'Aldric',{baseArmor:3,ranged:true}),{armor:3,coverSource:null});
+ g.campaign.heroFates={Aldric:{status:'Lost'}};
+ assert.deepEqual(armor(),{armor:2,coverSource:null});
+ g.campaign.heroFates={};delete g.hero.x;
+ assert.deepEqual(armor(),{armor:2,coverSource:null});
+});
+
 const F=require('../public/first-visit-rules-v1061.js');
 const visitEnv={turnHero:'Aldric',requireActive:true,random:()=>0.5};
 function visitFixture(id,{actions=3,allyActions=3,difficult=false,roadSpent=false}={}){

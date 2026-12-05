@@ -28,16 +28,25 @@
   });
   if(retained.length)after[field]=Object.fromEntries(retained);else delete after[field];
  }
+ function livingAt(g,hero){
+  if(!alive(g,hero))return null;
+  const S=status(),body=S.body(g,hero),p=S.position(g,hero),fate=g.campaign?.heroFates?.[hero]?.status;
+  if(body.lost||body.removed||S.has(body,'Downed')||['Dead','Lost','Removed'].includes(fate)||!p||p.x==null||p.y==null)return null;
+  const key=`${Number(p.x)},${Number(p.y)}`,tile=g.tiles?.[key];
+  return tile&&tile.revealed!==false&&!tile.unrevealed&&!tile.faceDown?key:null;
+ }
  function cover(g,target,ranged){
-  if(!ranged||!alive(g,target))return null;
-  const p=status().position(g,target);
-  if(!p)return null;
-  return g.partyHeroes.find(hero=>{
-   const ally=status().position(g,hero);
-   return hero!==target&&alive(g,hero)&&equipped(g,hero)&&ally?.x===p.x&&ally?.y===p.y;
-  })??null;
+  if(ranged!==true)return null;
+  const key=livingAt(g,target);
+  if(!key)return null;
+  return g.partyHeroes.find(hero=>hero!==target&&equipped(g,hero)&&livingAt(g,hero)===key)??null;
+ }
+ function incomingArmor(g,target,{baseArmor,ignoreArmor=0,ranged=false,defenseSuppressed=false}={}){
+  const coverSource=defenseSuppressed?null:cover(g,target,ranged);
+  const armor=Math.max(0,(Number(baseArmor)||0)+Number(!!coverSource)-(Number(ignoreArmor)||0));
+  return {armor,coverSource};
  }
  const protectsPush=(g,hero,label)=>equipped(g,hero)&&/\bpush(?:ed)?\b|knock\s*back|knocked\s+back|^BoarCharge$/i.test(String(label||''));
  const difficult=tile=>!!tile&&(tile.id==='L038'||tile.traits?.includes('Difficult Terrain'));
- return {field,equipped,cost,record,preserve,cover,protectsPush,difficult};
+ return {field,equipped,cost,record,preserve,cover,incomingArmor,protectsPush,difficult};
 });
