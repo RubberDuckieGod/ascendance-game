@@ -68,7 +68,7 @@ function prayerOfShelter(g,h,tileKey,context={}){
  const scope=prayerOfShelterScope(g),prior=unit.prayerOfShelter1061;
  if(prior?.scope===scope&&prior.round===round||!prior&&unit.equipmentLoot33612?.['eq105:round']===round)return 0;
  unit.prayerOfShelter1061={scope,round};
- const actual=heal(g,h,1,{...context,prayerOfShelter:true},h);
+ const actual=heal(g,h,1,{...context,explicitConsecratedRecovery:true},h);
  if(actual)log(g,`Consecrated Rosary — Prayer of Shelter: ${h} recovers ${actual} Health.`,context);
  return actual;
 }
@@ -91,7 +91,7 @@ function preservePrayerOfShelter(before,after,{phaseResult=false}={}){
 function createConsecratedGround(g,h,tileKey,cardId,context={}){
  const tile=g.tiles?.[tileKey],unit=body(g,h);
  if(!tile||tile.revealed===false||tile.unrevealed||tile.faceDown||!alive(g,h)||h!=='Elara'||key(position(g,h))!==tileKey||
-    !['H003-009','H003-017'].includes(cardId)&&!isConsecratingAttack(cardId))return false;
+    !['H003-009','H003-011','H003-017'].includes(cardId)&&!isConsecratingAttack(cardId))return false;
  const already=consecrated(g,tileKey);
  tile.consecratedUntilRound=g.round+1;tile.consecratedBy=h;
  g.healingConsecrationSequence33627=Number(g.healingConsecrationSequence33627||0)+1;
@@ -100,35 +100,57 @@ function createConsecratedGround(g,h,tileKey,cardId,context={}){
  if(!already)prayerOfShelter(g,h,tileKey,context);
  return true;
 }
-const sanctuaryCardId='H003-009';
-function sanctuaryCard(g){
+const elaraDefenses={
+ 'H003-009':{name:'Sanctuary',option:'shelter',cost:1,targets:2},
+ 'H003-011':{name:'Aegis of the Dawn',option:'aegis',cost:2,targets:1},
+};
+function elaraDefenseCard(g,id){
  const h='Elara',unit=body(g,h),S=enemyRules1074().S;
- if(!alive(g,h)||S.actionError(unit,{duringTurn:false})||Number(unit.actions||0)-Number(unit.attackOnlyActions||0)<1)return null;
- return unit.hand?.find(card=>card.id===sanctuaryCardId&&typeof card.uid==='string'&&card.uid);
+ const rule=elaraDefenses[id];
+ if(!rule||!alive(g,h)||S.actionError(unit,{duringTurn:false})||
+    Number(unit.actions||0)-Number(unit.attackOnlyActions||0)<rule.cost)return null;
+ return unit.hand?.find(card=>card.id===id&&typeof card.uid==='string'&&card.uid);
 }
-function sanctuaryGroups(g,plan){
+function elaraDefenseGroups(g,plan,id){
+ const rule=elaraDefenses[id];
  const tileKey=key(position(g,'Elara'));
- if(!tileKey||!g.tiles?.[tileKey]||!alive(g,'Elara'))return [];
+ if(!rule||!tileKey||!g.tiles?.[tileKey]||!alive(g,'Elara'))return [];
  const allies=here(g,tileKey).filter(h=>h!=='Elara'),groups=new Map();
  for(const effect of [...(plan.effects||[]),...(plan.attacks||[])]){
   if(!effect.ability||!allies.includes(effect.targetId))continue;
   const targets=groups.get(effect.ability)||new Set();
   targets.add(effect.targetId);groups.set(effect.ability,targets);
  }
- return [...groups].filter(([,targets])=>targets.size>=2).map(([ability,targets])=>({ability,tileKey,targets:[...targets].sort()}));
+ return [...groups].filter(([,targets])=>targets.size>=rule.targets).map(([ability,targets])=>({ability,tileKey,
+  targets:[...targets].sort(),...(id==='H003-011'?{allies:[...allies].sort()}:{})}));
 }
-function sanctuaryPlay(g,{tileKey,cardUid},context={}){
- const actor=body(g,'Elara'),card=sanctuaryCard(g);
+function elaraDefensePlay(g,id,{tileKey,cardUid},context={}){
+ const actor=body(g,'Elara'),card=elaraDefenseCard(g,id),rule=elaraDefenses[id];
  const existing=g.tiles?.[tileKey]?.consecratedAuthority33627;
  const preserveBlow=existing?.active===true&&existing.cardId==='H003-004'&&key(position(g,'Elara'))===tileKey;
- if(!card||card.uid!==cardUid||!preserveBlow&&!createConsecratedGround(g,'Elara',tileKey,sanctuaryCardId,context))return false;
- actor.actions--;
+ if(!card||card.uid!==cardUid||!preserveBlow&&!createConsecratedGround(g,'Elara',tileKey,id,context))return false;
+ actor.actions-=rule.cost;
  (actor.discard??=[]).push(actor.hand.splice(actor.hand.indexOf(card),1)[0]);
- log(g,'Sanctuary: allied Heroes here gain +1 Armor until the Enemy effect ends.',context);
+ const protection=id==='H003-011'?'cannot fall below 1 Health':'gain +1 Armor';
+ log(g,`${rule.name}: allied Heroes here ${protection} until the Enemy effect ends.`,context);
  return true;
 }
+const sanctuaryCard=g=>elaraDefenseCard(g,'H003-009');
+const sanctuaryGroups=(g,plan)=>elaraDefenseGroups(g,plan,'H003-009');
+const sanctuaryPlay=(g,proof,context)=>elaraDefensePlay(g,'H003-009',proof,context);
 function sanctuaryArmor(g,h,protection){
  return Number(!!protection&&h!=='Elara'&&alive(g,h)&&key(position(g,h))===protection.tileKey);
+}
+function aegisFloor(g,h,protection){return protection?.allies.includes(h)?sanctuaryArmor(g,h,protection):0}
+function finishAegis(g,protection,context={}){
+ const recovered={};
+ for(const h of protection.allies||[]){
+  if(!alive(g,h))continue;
+  const amount=heal(g,h,1,{...context,explicitConsecratedRecovery:true},'Elara');
+  recovered[h]=amount;
+  if(amount)log(g,`Aegis of the Dawn: ${h} recovers ${amount} Health.`,context);
+ }
+ return recovered;
 }
 function constructs(g){return [...(g.heroCreatedPieces3294||[]).filter(p=>['turret','construct'].includes(p.type)),...(g.campaign?.levelRuntime3360?.constructs||[])]}
 function choices(g,h,cardId){const p=position(g,h),t=g.tiles?.[key(p)];return {heroes:here(g,key(p)),allies:(g.partyHeroes||[]).filter(w=>w!==h&&alive(g,w)&&key(position(g,w))===key(p)),locations:neighbors(g,h),enemies:(t?.enemies||[]).map((en,index)=>({en,index})).filter(q=>Number(q.en?.hp)>0),cardId}}
@@ -588,7 +610,7 @@ function healCore(g,h,n,context,actor){
    const root=(g.campaign.repPerks3360??={quest:{},event:{},downtime:{}});root.quest??={};const q=root.quest[qid]??={};
    if(!q.dawnFirstHeal){q.dawnFirstHeal=true;amount++}
   }
-  const consecratedRecovery=!context.prayerOfShelter||t?.consecratedAuthority33627?.active===true&&t.consecratedAuthority33627.cardId==='H003-004';
+  const consecratedRecovery=!context.explicitConsecratedRecovery||t?.consecratedAuthority33627?.active===true&&t.consecratedAuthority33627.cardId==='H003-004';
   if(amount>0&&Number(b.hp)<max&&consecratedRecovery&&consecrated(g,key(position(g,h)))){t.consecratedHealing33627??={};if(t.consecratedHealing33627[h]!==g.round){t.consecratedHealing33627[h]=g.round;amount++}}
   if(amount>0&&Number(b.hp)<max&&alive(g,'Elara')&&level(g,'Elara')>=5&&key(position(g,'Elara'))===key(position(g,h))&&consecrated(g,key(position(g,h))))amount++;
   if((['Q067','Q068','Q069'].includes(qid)&&Number(g.campaign?.c6Sunfall??2)>=6&&/Desert|Solar/i.test(tags))||g.activeEncounter320?.healPenalty){
@@ -1054,6 +1076,7 @@ function defeat(g,h,args={}){
 function preserveCanonical(current,incoming,{phaseResult=false}={}){
  if(!current||!incoming)return incoming;
  delete incoming.sanctuaryProof1061;
+ delete incoming.aegisOfDawnProof1061;
  preservePrayerOfShelter(current,incoming,{phaseResult});
  const scope=g=>[g.campaign?.instanceId32537,g.campaign?.currentQuest,g.campaign?.day,g.campaign?.questAttempt].join(':');
  if(scope(current)!==scope(incoming))return incoming;
@@ -1113,5 +1136,5 @@ function preserveConsumed(current,incoming,{phaseResult=false}={}){
  }
  if(oldCampaign.levelRuntime3360?.natureHealed){if(!record(incoming.campaign.levelRuntime3360))incoming.campaign.levelRuntime3360={quest:incoming.campaign.currentQuest,hero:{},groupDamage:{},round:0,roundStart:{}};const level=incoming.campaign.levelRuntime3360;if(!record(level.natureHealed))level.natureHealed={};trueFlags(oldCampaign.levelRuntime3360.natureHealed,level.natureHealed)}
 }
-return {rowanQuarryField,rowanQuarry,rowanMarkTargets,preserveRowanQuarry,rowanAttackQuote,settleRowanAttack,CARDS,HARMFUL,body,position,alive,chaliceRestBonus,neighbors,constructs,choices,harmful,removable,cleansingSmokeConditions,cleansingSmokeTargets,consecrated,isConsecratingAttack,prayerOfShelter,preservePrayerOfShelter,createConsecratedGround,sanctuaryCard,sanctuaryGroups,sanctuaryPlay,sanctuaryArmor,preview,playCard,moveError,continueRocketBoots,takeRocketBootsBonus,perfectFinaleUsed,perfectFinaleMoves,stormBladesMoves,stormBladesAdvance,abilityMoves,advanceAbilityMove,perfectFinaleTargets,perfectFinaleFootworkMoves,perfectFinaleReceipt,perfectFinaleAttack,recordPerfectFinaleAttack,continuePerfectFinale,perfectFinaleSweepAvailable,permitPerfectFinaleSweep,markPerfectFinaleSweep,preservePerfectFinale,grandReceipt,completeGrand,MIRA_ATTACKS,miraTargets,miraTarget,miraAttackPlan,stormgateTempestEntry,q060TempestEntry,entryPassives,makeEntryReceipt,completeEntry,expireOnHeroStart,passiveChoices,livingArrowAllies,livingArrowBloom,hasPending,resolveChoice,heal,draw,perfectFormAttackPlan,settlePerfectFormAttack,grant,removeCondition,reconcile,fireTurret,defeat,preserveCanonical,preserveConsumed,rallyingPresenceUses,rallyingEncounter,rallyingPresenceState,rallyingPresence,preserveRallyingPresence,morningstarTarget,divineResolve,divineResolveEncounter,preserveDivineResolve};
+return {rowanQuarryField,rowanQuarry,rowanMarkTargets,preserveRowanQuarry,rowanAttackQuote,settleRowanAttack,CARDS,HARMFUL,body,position,alive,chaliceRestBonus,neighbors,constructs,choices,harmful,removable,cleansingSmokeConditions,cleansingSmokeTargets,consecrated,isConsecratingAttack,prayerOfShelter,preservePrayerOfShelter,createConsecratedGround,sanctuaryCard,sanctuaryGroups,sanctuaryPlay,sanctuaryArmor,elaraDefenses,elaraDefenseCard,elaraDefenseGroups,elaraDefensePlay,aegisFloor,finishAegis,preview,playCard,moveError,continueRocketBoots,takeRocketBootsBonus,perfectFinaleUsed,perfectFinaleMoves,stormBladesMoves,stormBladesAdvance,abilityMoves,advanceAbilityMove,perfectFinaleTargets,perfectFinaleFootworkMoves,perfectFinaleReceipt,perfectFinaleAttack,recordPerfectFinaleAttack,continuePerfectFinale,perfectFinaleSweepAvailable,permitPerfectFinaleSweep,markPerfectFinaleSweep,preservePerfectFinale,grandReceipt,completeGrand,MIRA_ATTACKS,miraTargets,miraTarget,miraAttackPlan,stormgateTempestEntry,q060TempestEntry,entryPassives,makeEntryReceipt,completeEntry,expireOnHeroStart,passiveChoices,livingArrowAllies,livingArrowBloom,hasPending,resolveChoice,heal,draw,perfectFormAttackPlan,settlePerfectFormAttack,grant,removeCondition,reconcile,fireTurret,defeat,preserveCanonical,preserveConsumed,rallyingPresenceUses,rallyingEncounter,rallyingPresenceState,rallyingPresence,preserveRallyingPresence,morningstarTarget,divineResolve,divineResolveEncounter,preserveDivineResolve};
 });

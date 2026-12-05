@@ -1706,6 +1706,35 @@ test('Tracked defeat and revealed-location unlocks create special and party Ques
  assert.equal(rules.craft(quest,'Rowan','CR168').error,undefined);assert.deepEqual(quest.partyQuestItems,['CRAFT:CR168:Sabotage Charges']);
 });
 
+test('CR174 at Stonebrook consumes the exact party documents and records the Dossier',()=>{
+ const g=crafter('CR174');
+ g.campaign.professionMastery3280={Artificing:4};
+ g.tiles={'0,0':{id:'L000',name:'Stonebrook',revealed:true,enemies:[]}};
+ g.heroRuntimeStates={Rowan:{x:0,y:0,hp:10,actions:3}};
+ g.partyQuestItems=['LT121','LT122','LT118'];
+ const crystal={key:'loot:LT159',kind:'loot',id:'LT159',qty:1};
+ const ledger=g.inventory.Rowan.find(item=>item.id==='LT114');
+ g.inventory.Rowan=[crystal];
+ assert.match(rules.craftState(g,'Rowan','CR174').error,/Missing Merchant Ledger/);
+ unchangedAfterError(g,()=>rules.craft(g,'Rowan','CR174'));
+ g.inventory.Rowan.push(ledger);
+ g.tiles['0,0'].id='L001';
+ assert.equal(rules.craftState(g,'Rowan','CR174').error,'Travel to Stonebrook.');
+ g.tiles['0,0'].id='L000';
+ g.gold=20;g.actions=3;
+ const result=rules.craft(g,'Rowan','CR174',{now:'2026-12-05T00:00:00.000Z'});
+ assert.equal(result.resultName,'Goblin Intelligence Dossier');
+ assert.equal(result.goldSpent,20);
+ assert.equal(result.materialSubstitution,null);
+ assert.equal(g.gold,0);
+ assert.equal(g.actions,3);
+ assert.deepEqual(g.partyQuestItems,['LT118']);
+ assert.deepEqual(g.inventory.Rowan,[crystal]);
+ assert.deepEqual(g.lootDiscard,['LT114']);
+ assert.deepEqual(g.craftedSpecials,[{recipeId:'CR174',resultId:'Campaign',name:result.resultName,owner:'Rowan',at:'2026-12-05T00:00:00.000Z'}]);
+ unchangedAfterError(g,()=>rules.craft(g,'Rowan','CR174'));
+});
+
 test('CR199 consumes the party Ancient Banner while supporting older carried copies',()=>{
  const g=crafter('CR199');
  g.campaign.professionMastery3280={Artificing:10};g.campaign.questStatus={Q012:'Completed'};

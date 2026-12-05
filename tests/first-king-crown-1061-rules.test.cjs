@@ -69,10 +69,10 @@ test('LT151 leaves invalid, exhausted, multiply stocked, reserved and already he
   assert.equal(game.reputation, 6);
 });
 
-function forge() {
+function forge(ingredients = [item('LT097'), item('LT105')]) {
   const game = crypt();
   encounters.takeFirstKingCrown(game, hero, game.tiles['0,0']);
-  game.inventory[hero].push(item('LT097'), item('LT105'));
+  game.inventory[hero].push(...ingredients);
   game.partyHeroes.push('Rowan');
   game.inventory.Rowan = [item('LT155')];
   Object.assign(game.campaign, {
@@ -119,4 +119,65 @@ test('CR117 cannot pay without the physical Crown, available EQ043, a functionin
     assert.match(downtime.craft(game, hero, 'CR117', { craftSite: 'L089' }).error, error);
     assert.deepEqual(game, before);
   }
+});
+
+test('CR113 crafts the one named Spear at the authorized High Forge and leaves Ember in the party', () => {
+  const recipe = downtime.recipe('CR113');
+  assert.deepEqual([recipe.resultId, recipe.tier, recipe.tool, recipe.actions, recipe.gold, recipe.unlock],
+    ['EQ036', 'V', 'Legendary Forge', 10, 0, 'Own LT151 and LT155']);
+  assert.deepEqual(recipe.materials.map(({id, qty}) => [id, qty]), [['LT151', 1], ['LT100', 2], ['LT070', 2]]);
+  const state = () => forge([{...item('LT100'), qty: 2}, {...item('LT070'), qty: 2}]);
+  const cases = [
+    [game => { game.tiles['0,0'].facilities = ['Legendary Forge']; game.campaign.questStatus.Q036 = 'Available'; }, {}, /functioning High Forge/],
+    [game => { game.equipmentDecks['Legendary Artifact'] = []; }, {craftSite: 'L089'}, /available card in the Legendary Artifact Equipment Deck/],
+    [game => { game.equipmentDecks.Legendary.push('EQ036'); }, {craftSite: 'L089'}, /stock is inconsistent/],
+    [game => { game.equipped = {Rowan: {Weapon: 'EQ036'}}; }, {craftSite: 'L089'}, /already has the only printed/],
+    [game => { game.craftedSpecials = [{recipeId: 'CR113', resultId: 'EQ036'}]; }, {craftSite: 'L089'}, /already been crafted/],
+  ];
+  for (const [mutate, options, expected] of cases) {
+    const game = state();
+    mutate(game);
+    const before = structuredClone(game);
+    assert.match(downtime.craft(game, hero, recipe.id, options).error, expected);
+    assert.deepEqual(game, before);
+  }
+  for (const stocked of [false, true]) {
+    const game = state();
+    if (stocked) game.equipmentDecks['Legendary Artifact'] = ['EQ036', 'EQ052'];
+    assert.equal(downtime.craft(game, hero, recipe.id, {craftSite: 'L089', now: 'crafted-test'}).error, undefined);
+    assert.deepEqual(game.inventory[hero], [{key: 'equipment:EQ036', kind: 'equipment', id: 'EQ036', qty: 1}]);
+    assert.deepEqual(game.inventory.Rowan, [item('LT155')]);
+    assert.deepEqual(game.lootDiscard, ['LT151', 'LT100', 'LT100', 'LT070', 'LT070']);
+    assert.deepEqual(game.equipmentDecks, {Legendary: ['EQ043'], ...(stocked ? {'Legendary Artifact': ['EQ052']} : {})});
+    assert.deepEqual(game.craftedSpecials, [{recipeId: 'CR113', resultId: 'EQ036', name: recipe.result, owner: hero, at: 'crafted-test'}]);
+    assert.deepEqual([game.actions, game.gold, game.reputation], [2, 9, 3]);
+  }
+});
+
+test('CR195 pays its three physical inputs and preserves the literal restored Crown as a saved result', () => {
+  const recipe = downtime.recipe('CR195');
+  assert.deepEqual([recipe.resultId, recipe.tier, recipe.tool, recipe.actions, recipe.gold, recipe.unlock],
+    ['Legendary Treasure', 'V', 'Legendary Forge', 8, 0, 'Own LT151']);
+  assert.deepEqual(recipe.materials.map(({id, qty}) => [id, qty]), [['LT151', 1], ['LT098', 1], ['LT105', 1]]);
+  const game = forge([item('LT098'), item('LT105'), item('LT159')]);
+  game.inventory.Rowan = [];
+  const missing = structuredClone(game);
+  missing.inventory[hero] = missing.inventory[hero].filter(row => row.id !== 'LT098');
+  const before = structuredClone(missing);
+  assert.match(downtime.craft(missing, hero, recipe.id, {craftSite: 'L089'}).error, /Gold Ingot: 0\/1/);
+  assert.deepEqual(missing, before);
+  const result = downtime.craft(game, hero, recipe.id, {craftSite: 'L089', now: 'restore-test'});
+  assert.equal(result.error, undefined);
+  assert.equal(result.goldSpent, 0);
+  assert.deepEqual(game.lootDiscard, ['LT151', 'LT098', 'LT105']);
+  assert.deepEqual(game.inventory[hero], [item('LT159')]);
+  assert.deepEqual(game.partyQuestItems, []);
+  assert.deepEqual(game.equipmentDecks, {Legendary: ['EQ043']});
+  assert.deepEqual([game.actions, game.gold, game.reputation], [2, 9, 3]);
+  const record = {recipeId: 'CR195', resultId: 'Legendary Treasure', name: 'Restored Crown of the First King', owner: hero, at: 'restore-test'};
+  assert.deepEqual(game.craftedSpecials, [record]);
+  assert.deepEqual(transition.canonicalResources(game, 'Q037').values.craftedSpecials, [record]);
+  const saved = structuredClone(game);
+  assert.match(downtime.craft(game, hero, recipe.id, {craftSite: 'L089'}).error, /Own LT151/);
+  assert.deepEqual(game, saved);
 });

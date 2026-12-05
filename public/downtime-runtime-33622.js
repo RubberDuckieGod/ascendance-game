@@ -8,7 +8,7 @@ const G=()=>typeof g==='undefined'?null:g;
 const R=()=>window.ascDowntimeRules33622;
 const downtimeRecipe=recipe=>R()?.ordinaryEquipmentRarity?.(recipe?.resultId)||
  R()?.isRunicEquipmentUpgrade?.(recipe?.id)||R()?.ironwoodOption?.(recipe?.id)||R()?.isStockRefinement?.(recipe?.id)||
- ['CR015','CR052','CR101','CR168','CR169','CR175','CR176','CR179','CR199','CR201'].includes(recipe?.id)||
+ ['CR015','CR052','CR101','CR168','CR169','CR174','CR175','CR176','CR179','CR199','CR201'].includes(recipe?.id)||
  ['Arcane Forge','Legendary Forge','Sacred Forge','Master Workbench',"Enchanter's Loom"].includes(recipe?.tool);
 const preparation=()=>window.ascMasterworksDowntime1061;
 const research=()=>window.ascMasterworksResearch1061;

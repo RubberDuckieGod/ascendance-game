@@ -1903,7 +1903,8 @@ function lootEligible(card,source){
 function drawLootForHero(hero,source={}){
  ensureLootState();
  let pos=heroPos(hero),t=source.tile||g.tiles[key(pos.x,pos.y)];
- let tags=[...(source.tags||[]),'Exploration',t?.terrain,t?.type,t?.name,...(t?.traits||[])].filter(Boolean);
+ const tags=window.ascEncounterEffects1070?.lootLocationTags(t,source.tags||[])||
+  [...(source.tags||[]),'Exploration',t?.terrain,t?.type,t?.name,...(t?.traits||[])].filter(Boolean);
  const allowed=card=>globalThis.ascStatusRules33627?.canGainArmorRelic(g,hero,card.id)!==false&&(!source.canGain||source.canGain(card));
  const crowns=window.ascEncounterEffects1070;
  const localCrown=!(mpMode==='remote'&&mpRoom)&&crowns?.availableFirstKingCrown(g,hero,t);
@@ -2284,7 +2285,7 @@ function renderCrafting(professions,professionOf=recipe=>recipe.profession){
   const resultKey=window.ascCraftingTreeRules1061?.resultKey(r)||r.resultId;
   const discipline=professions?`<b>${profession}</b> · ${r.profession} discipline`:r.profession;
   const availability=eligibility.ok?'<span class="craftOk">Ready to craft</span>':`<span class="craftNo">${eligibility.reasons.join(' · ')}</span>`;
-  const timing=ironwood||window.ascDowntimeRules33622?.isRunicEquipmentUpgrade(r.id)||window.ascDowntimeRules33622?.isStockRefinement(r.id)||['CR015','CR052','CR101','CR168','CR169','CR173','CR175','CR176','CR179','CR199','CR201'].includes(r.id)||['Arcane Forge','Legendary Forge','Sacred Forge','Master Workbench',spiritLoom].includes(r.tool)?'Downtime':`${r.actions} Action${r.actions===1?'':'s'}`;
+  const timing=ironwood||window.ascDowntimeRules33622?.isRunicEquipmentUpgrade(r.id)||window.ascDowntimeRules33622?.isStockRefinement(r.id)||['CR015','CR052','CR101','CR168','CR169','CR173','CR174','CR175','CR176','CR179','CR199','CR201'].includes(r.id)||['Arcane Forge','Legendary Forge','Sacred Forge','Master Workbench',spiritLoom].includes(r.tool)?'Downtime':`${r.actions} Action${r.actions===1?'':'s'}`;
   const unlockQuest=forgeUnlockQuest[r.tool];
   const tool=unlockQuest?`${r.tool} (complete ${unlockQuest} to unlock at High Forge)`:r.tool;
   card.innerHTML=`<b class="craftingRecipeName1061"></b><div class="craftMeta">${discipline} · ${type} · Tier ${r.tier} · ${timing} · ${r.gold} Gold · Tool: ${tool}</div><div class="craftReq craftingIngredients1061">Materials: </div><div class="craftReq craftingResult1061">Result: <b></b></div><div class="craftReq">${availability}</div>`;
@@ -2306,7 +2307,8 @@ function renderCrafting(professions,professionOf=recipe=>recipe.profession){
     const owned=rules?.ingredientQuantity?.(g,hero,m.id);
     materials.append(` (unequipped, without enhancements${Number.isInteger(owned)?` · ${owned} eligible in Inventory`:''})`);
    }
-   if(r.id==='CR199'&&m.id==='LT134'||r.id==='CR200'&&m.id==='LT135')materials.append(' (Party Quest Item)');
+   if(r.id==='CR199'&&m.id==='LT134'||r.id==='CR200'&&m.id==='LT135'||
+      r.id==='CR174'&&['LT121','LT122'].includes(m.id))materials.append(' (Party Quest Item)');
   });
   const result=card.querySelector('.craftingResult1061 b');
   result.append(craftingTreeItemName1061(resultKey,r.result,r.id));
@@ -2475,7 +2477,7 @@ function renderCampaignTrophies1061(){
  const panel=$('#campaignTrophies1061'),list=$('#campaignTrophyList1061');
  const records=Array.isArray(g.craftedSpecials)?g.craftedSpecials:[];
  list.replaceChildren();
- for(const id of ['CR175','CR186','CR187','CR190','CR200']){
+ for(const id of ['CR174','CR175','CR186','CR187','CR190','CR195','CR200']){
   const record=records.find(row=>row?.recipeId===id);
   const recipe=window.ascDowntimeRules33622?.recipe(id);
   if(!record||!recipe)continue;
@@ -4863,7 +4865,6 @@ async function runtimeHeroReactionWindow(en,target,die,atk,raw,enemyRange){let h
  if(h==='Elara'){
   c=extraReactionOffer(h,'H003-007',`${en.name} targets Elara.`);if(c&&spendExtraReaction(h,c)){out.armor+=2;out.healIfZero=true;out.name=c.name}
   c=extraReactionOffer(h,'H003-008',`${en.name}'s Attack would deal damage.`);if(c&&spendExtraReaction(h,c)){out.reduce+=2;out.name=c.name}
-  c=extraReactionOffer(h,'H003-011',`${en.name}'s Attack would affect Elara.`);if(c&&spendExtraReaction(h,c)){out.floorOne=true;out.name=c.name;runtimeHeroState(h).consecratedUntilRound=g.round+1}
  }
  if(h==='Vaelis'){
   c=extraReactionOffer(h,'H004-008',`${en.name} targets Vaelis. Blink may move him before the Attack resolves.`);if(c&&spendExtraReaction(h,c)){let st=runtimeHeroState(h),ns=neighbors(st.x,st.y);if(ns.length){let raw=prompt('Blink: choose connected Location\n'+ns.map((n,i)=>`${i+1}. ${g.tiles[key(n.x,n.y)].name}`).join('\n'));let n=ns[parseInt(raw,10)-1];if(n){enterHeroLocation(h,n.x,n.y,'Blink');let p=heroPos(h),ep=findE(en);if(ep&&distance(ep.x,ep.y,p.x,p.y)>enemyRange)out.cancel=true}}out.name=c.name}

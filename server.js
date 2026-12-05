@@ -1546,6 +1546,7 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale}={}){
  }
  for(const c of changes){const q=map.get(String(c?.enemyId||''));if(q&&c.toTileKey&&c.toTileKey!==q.tileKey&&!covered.has(String(c.enemyId)))return {error:'Enemy movement needs its current forced-movement receipt.'}}
  const igniteZeal=new Set();
+ const concussiveZeal=new Set();
  for(const c of changes){
   const id=String(c?.enemyId||''),q=map.get(id);
   if(!q||enemyWorld1074.enemyId(q.enemy)!=='E109')continue;
@@ -1557,6 +1558,9 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale}={}){
    if(!enemyWorld1074.A.statusApplication(ctx,ctx.enemy,name).needsRoll)continue;
    if(name==='Burning'&&events.some(event=>event.enemyId===id&&event.attack?.flamingLongswordRolls1061?.zeal)){
     igniteZeal.add(id);continue;
+   }
+   if(name==='Staggered'&&events.some(event=>event.enemyId===id&&event.attack?.concussiveRolls1061?.zeal)){
+    concussiveZeal.add(id);continue;
    }
    return {error:'Zeal needs its current harmful-Condition application receipt.'};
   }
@@ -1834,6 +1838,11 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale}={}){
      Array.isArray(flamingLongswordRolls)||Object.entries(flamingLongswordRolls).some(([kind,value])=>
       !['zeal','sanctified'].includes(kind)||!Number.isInteger(value)||value<1||value>6)))
    return {error:'Ignite needs its current harmful-Condition roll.'};
+  const concussiveRolls=attack.concussiveRolls1061;
+  if(concussiveRolls!==undefined&&(!concussiveRolls||typeof concussiveRolls!=='object'||Array.isArray(concussiveRolls)||
+     Object.entries(concussiveRolls).some(([kind,value])=>!['zeal','sanctified'].includes(kind)||!Number.isInteger(value)||value<1||value>6)))
+   return {error:'Concussive Strike needs its current harmful-Condition roll.'};
+  const usedConcussiveRolls={};
   let missingIgniteRoll=false;
   let consecratingCard;
   if(attack.consecrationClaim33627!==undefined){
@@ -1844,8 +1853,18 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale}={}){
    {attackerId:attack.attackerId||null,attackerKind:attack.attackerKind,isAttack:!!attack.isAttack,weaponAttack,ranged:!!attack.ranged,melee:!!attack.melee,
     damageType:String(attack.damageType||''),equipmentRider1061:equipmentRider,etchedWeapon1061:etching,eventId},
    {afterHeroDamage,equipmentAttackId,dragonfireAttack:dragonfire,maulAttack:maulClaim!==undefined,chooseWandCurseHex,flamingLongswordRolls,log,consecrationCard33627:consecratingCard?.card.id,
+    concussiveStrike:attack.attackerId===hero||!!attack.grant,concussiveRolls1061:concussiveRolls,
+    recordConcussiveRoll1061:(kind,value)=>{usedConcussiveRolls[kind]=value},
     recordFlamingLongswordRolls:kind=>{if(flamingLongswordRolls?.[kind]===undefined)missingIgniteRoll=true}}));
   if(missingIgniteRoll)return {error:'Ignite needs its current harmful-Condition roll.'};
+  if(!isDeepStrictEqual(concussiveRolls??{},usedConcussiveRolls))return {error:'Concussive Strike needs its current harmful-Condition roll.'};
+  if(result.concussiveStrike){
+   if(result.concussiveStrike.applied)concussiveZeal.delete(id);
+   if(!handledStatuses.has(id))handledStatuses.set(id,new Set());
+   handledStatuses.get(id).add('Staggered');
+   if(!result.concussiveStrike.applied&&changes.some(c=>String(c.enemyId)===id&&(c.addConditions||[]).some(n=>statusRules33627.name(n)==='Staggered')))
+    return {error:'Concussive Strike did not apply Staggered.'};
+  }
   if(result.consecrated)consecratedChanged33627=true;
   if(Object.hasOwn(result.flamingLongsword||{},'ignite')){
    if(result.flamingLongsword.ignite)igniteZeal.delete(id);
@@ -1944,6 +1963,7 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale}={}){
   applied.push({enemyId:id,hpBefore:hp,hpAfter:Number(q.enemy.hp),tileBefore:q.tileKey,tileAfter:enemyMap3301(trial).get(id)?.tileKey||q.tileKey,removed:Number(q.enemy.hp)<=0});
  }
  if(igniteZeal.size)return {error:'Zeal needs an Ignite that actually applied Burning.'};
+ if(concussiveZeal.size)return {error:'Zeal needs a Concussive Strike that actually applied Staggered.'};
  const predicted=enemyMap3301(trial);
  for(const id of damaged){const expected=Number(predicted.get(id)?.enemy.hp||0)-Number(beforeHp.get(id)||0),rows=changes.filter(c=>String(c?.enemyId||'')===id),delta=rows.reduce((n,c)=>n+Number(c.hpDelta||0),0);
   const verifiedRemoval=Number(predicted.get(id)?.enemy.hp||0)===0&&rows.some(c=>c.remove===true)&&rows.every(c=>!Object.prototype.hasOwnProperty.call(c,'hpDelta'));
@@ -2007,7 +2027,8 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale}={}){
  });
  for(const id of covered)if(!clean.some(c=>String(c?.enemyId||'')===id))clean.push({enemyId:id,hpDelta:0,remove:Number(after.get(id)?.enemy.hp)<=0});
  return {changed:true,trial,changes:clean,applied,covered,verifiedAttackers,verifiedAttackDamage,lavaAttacks,entryLootChanged1061,whetstoneChanged1061,fletchingSpent1061,
-  livingArrowUsed1061,goblinbaneOilSpent1061,divineResolve,rowanArrow1061,mastersHuntResult,titanOffer,furyResult,timeStopSpent:!!timeStopCard,vaelisCardsPlayed,reprisalDefeats,resolvedVolatileAttack1061,overloadAttackCardId1061,consecratedChanged33627,consecratingCardPlayed33627,stormwovenChanged1061:stormwovenReprisals.length>0};
+  livingArrowUsed1061,goblinbaneOilSpent1061,divineResolve,rowanArrow1061,mastersHuntResult,titanOffer,furyResult,
+  concussiveChanged:!isDeepStrictEqual(g[enemyWorld1074.steelWarhammerField],trial[enemyWorld1074.steelWarhammerField]),timeStopSpent:!!timeStopCard,vaelisCardsPlayed,reprisalDefeats,resolvedVolatileAttack1061,overloadAttackCardId1061,consecratedChanged33627,consecratingCardPlayed33627,stormwovenChanged1061:stormwovenReprisals.length>0};
 }
 function prepareEnemyHero1074(g,cmd,actor){
  const events=cmd.enemyDamageEvents1074||[];if(!Array.isArray(events)||events.length>80)return {error:'Invalid Enemy retaliation receipts.'};
@@ -2156,7 +2177,7 @@ function rememberEnemyChoice1074(r,choice){
 function offerEnemyChoice1074(r,rn,c){
  const live=[...r.clients].filter(p=>p.readyState===1&&p.joinReady),owner=live.find(p=>p.role===c.hero),resolver=live.find(p=>p.role===c.resolverRole),peer=owner||resolver||live.find(p=>p===r.host)||live[0];
  if((c.phaseWandCurse1061||c.phaseMaulCounter1061)&&!owner)return true;
- if((c.braceStage||c.shieldBash1061||c.lyraStage||c.maleficEcho1061||c.wandReaction1061||c.tooAngryToFall1061||c.dragonfireOverwatch1061||c.postDamageCounter1061||c.sanctuary1061)&&!owner){
+ if((c.braceStage||c.shieldBash1061||c.lyraStage||c.maleficEcho1061||c.wandReaction1061||c.tooAngryToFall1061||c.dragonfireOverwatch1061||c.postDamageCounter1061||c.elaraDefense1061)&&!owner){
   c.result={id:c.id,hero:c.hero,optionId:'decline',...(c.shieldBash1061?{reward:c.shieldBash1061.reward}:{})};
   if(resolver)send(resolver,{type:'ENEMY_CHOICE_RESULT1074',room:rn,from:'SERVER',data:c.result});
   return true;
@@ -2413,7 +2434,7 @@ function postDamageCounterChoice1061(r,rn,ws,id,cmd,g,reject){
 }
 function commitPhaseReactions1061(game,job){
  if(job.tooAngryToFall1061)game[tooAngryToFall1061.field]={...job.tooAngryToFall1061};
- for(const proof of job.sanctuaryPlays1061?.values()||[]){
+ for(const proof of job.elaraDefensePlays1061?.values()||[]){
   const tile=game.tiles?.[proof.tileKey],actor=statusRules33627.body(game,'Elara');
   if(!tile||tile.id!==proof.locationId||!actor)continue;
   Object.assign(tile,proof.terrain);
@@ -2712,14 +2733,15 @@ function validateTooAngryToFall1061(job,before,next,{immediate=false}={}){
   return 'Too Angry to Fall must discard the approved physical card and pay its general Action.';
  return null;
 }
-function sanctuaryChoice1061(r,rn,ws,id,cmd,g,reject){
- const job=equipmentReactionJob1061(r,ws,cmd,g),witness=cmd.sanctuary1061;
+function elaraDefenseChoice1061(r,rn,ws,id,cmd,g,reject,cardId){
+ const H=healingSummons33627,rule=H.elaraDefenses[cardId],aegis=cardId==='H003-011';
+ const job=equipmentReactionJob1061(r,ws,cmd,g),witness=aegis?cmd.aegisOfDawn1061:cmd.sanctuary1061;
  if(!job||cmd.targetId!=='Elara'||!witness||!['actionPlan','activationStart'].includes(witness.hook)||
     typeof witness.activationToken!=='string'||witness.activationToken.length>300){
-  reject('Sanctuary requires Elara’s choice during the current Enemy job.');return;
+  reject(`${rule.name} requires Elara’s choice during the current Enemy job.`);return;
  }
  const decline=()=>send(ws,{type:'ENEMY_CHOICE_RESULT1074',room:rn,from:'SERVER',data:{id,hero:'Elara',optionId:'decline'}});
- const trial=clone3301(g),source=enemyWorld1074.find(trial,cmd.sourceUid,false),H=healingSummons33627;
+ const trial=clone3301(g),source=enemyWorld1074.find(trial,cmd.sourceUid,false);
  if(!source||statusRules33627.has(source.en,'Stunned')||statusRules33627.has(source.en,'Knocked Down')||
     r.enemyActivation1074===job&&job.enemyId!==cmd.sourceUid||
     witness.activationToken!==`${enemyWorld1074.phaseToken(trial)}:${source.uid}:${Number(source.en.enemyState1074?.activationSerial||0)+1}`){decline();return;}
@@ -2730,43 +2752,49 @@ function sanctuaryChoice1061(r,rn,ws,id,cmd,g,reject){
   (trial.tiles[witness.enemyKey].enemies??=[]).push(source.en);
  }
  (source.en.enemyState1074??={}).activationToken=witness.activationToken;
- const plays=job.sanctuaryPlays1061??=new Map();
- const fingerprint=JSON.stringify([cmd.sourceUid,witness.activationToken,witness.ability]);
+ const plays=job.elaraDefensePlays1061??=new Map();
+ const fingerprint=JSON.stringify([cardId,cmd.sourceUid,witness.activationToken,witness.ability]);
  if([...plays.values()].some(proof=>proof.fingerprint===fingerprint)||
-    [...r.enemyChoices1074.values()].some(choice=>choice.jobToken===job.token&&choice.sanctuary1061?.fingerprint===fingerprint&&!choice.result)){
+    [...r.enemyChoices1074.values()].some(choice=>choice.jobToken===job.token&&choice.elaraDefense1061?.fingerprint===fingerprint&&!choice.result)){
   decline();return;
  }
- for(const accepted of plays.values())H.sanctuaryPlay(trial,{tileKey:accepted.tileKey,cardUid:accepted.result.cardUid},{commandId:accepted.id});
+ for(const accepted of plays.values())H.elaraDefensePlay(trial,accepted.cardId,{tileKey:accepted.tileKey,cardUid:accepted.result.cardUid},{commandId:accepted.id});
  const context=enemyWorld1074.context(trial,source.en);
  const plan=witness.hook==='actionPlan'?
   enemyWorld1074.A.actionPlan(context,enemyWorld1074.B.chooseTarget(context)):
   enemyWorld1074.A.activationStart(context);
- const group=H.sanctuaryGroups(trial,plan).find(group=>group.ability===witness.ability);
+ const group=H.elaraDefenseGroups(trial,plan,cardId).find(group=>group.ability===witness.ability);
  if(!group||group.tileKey!==witness.tileKey||!isDeepStrictEqual(group.targets,witness.targets)||
-    !H.sanctuaryPlay(trial,{tileKey:group.tileKey,cardUid:witness.cardUid},{commandId:id})){decline();return;}
+    (aegis&&!isDeepStrictEqual(group.allies,witness.allies))||
+    !H.elaraDefensePlay(trial,cardId,{tileKey:group.tileKey,cardUid:witness.cardUid},{commandId:id})){decline();return;}
  const tile=trial.tiles[group.tileKey],actor=statusRules33627.body(trial,'Elara');
  const terrain={consecratedAuthority33627:tile.consecratedAuthority33627,consecratedUntilRound:tile.consecratedUntilRound,consecratedBy:tile.consecratedBy};
- const proof={id,fingerprint,tileKey:group.tileKey,locationId:tile.id,terrain,sequence:trial.healingConsecrationSequence33627,
+ const proof={id,cardId,cost:rule.cost,option:rule.option,fingerprint,tileKey:group.tileKey,locationId:tile.id,terrain,sequence:trial.healingConsecrationSequence33627,
   result:{cardUid:witness.cardUid,ground:tile.consecratedAuthority33627,rosary:actor.prayerOfShelter1061||null}};
- const choice={id,hero:'Elara',ability:'H003-009.Sanctuary',prompt:`${source.en.name} would affect at least two allies at Elara’s Location. Play Sanctuary?`,
-  options:[{id:'shelter',label:'Play Sanctuary (1 Action)'},{id:'decline',label:'Decline Reaction'}],hand:[],
-  jobToken:job.token,resolverRole:job.resolverRole,sanctuary1061:proof};
+ const targets=aegis?'an ally':'at least two allies',actions=rule.cost===1?'Action':'Actions';
+ const choice={id,hero:'Elara',ability:aegis?'H003-011.Aegis':'H003-009.Sanctuary',
+  prompt:`${source.en.name} would affect ${targets} at Elara’s Location. Play ${rule.name}?`,
+  options:[{id:rule.option,label:`Play ${rule.name} (${rule.cost} ${actions})`},{id:'decline',label:'Decline Reaction'}],hand:[],
+  jobToken:job.token,resolverRole:job.resolverRole,elaraDefense1061:proof};
  rememberEnemyChoice1074(r,choice);offerEnemyChoice1074(r,rn,choice);
 }
-function validateSanctuary1061(job,before,next,{immediate=false}={}){
- const plays=job?.sanctuaryPlays1061||new Map();
- const expected=Object.fromEntries([...plays].map(([id,proof])=>[id,proof.result]));
- if(!isDeepStrictEqual(next.sanctuaryProof1061||{},expected))return 'The Enemy job must settle exactly the approved Sanctuary reactions.';
+function validateElaraDefense1061(job,before,next,{immediate=false}={}){
+ const plays=job?.elaraDefensePlays1061||new Map();
+ for(const [cardId,field] of [['H003-009','sanctuaryProof1061'],['H003-011','aegisOfDawnProof1061']]){
+  const expected=Object.fromEntries([...plays].filter(([,proof])=>proof.cardId===cardId).map(([id,proof])=>[id,proof.result]));
+  if(!isDeepStrictEqual(next[field]||{},expected))return `The Enemy job must settle exactly the approved ${healingSummons33627.elaraDefenses[cardId].name} reactions.`;
+ }
  if(!plays.size)return null;
  const prior=heroCardZones3310(before,'Elara'),zones=heroCardZones3310(next,'Elara');
  for(const proof of plays.values()){
   const {cardUid}=proof.result,card=prior.hand.find(card=>card.uid===cardUid),used=zones.discard.filter(card=>card.uid===cardUid);
   if(!card||used.length!==1||!isDeepStrictEqual(card,used[0])||[...zones.hand,...zones.deck].some(card=>card.uid===cardUid))
-   return 'Sanctuary must discard its exact approved Hero card.';
+   return 'Elara must discard the exact approved protection card.';
  }
  const actor=statusRules33627.body(next,'Elara');
- if(immediate&&Number(actor?.actions||0)>getHeroActions3300(before,'Elara')-plays.size)
-  return 'Sanctuary must spend one general Action per approved Reaction.';
+ const cost=[...plays.values()].reduce((total,proof)=>total+proof.cost,0);
+ if(immediate&&Number(actor?.actions||0)>getHeroActions3300(before,'Elara')-cost)
+  return 'Elara must pay the printed general Actions for the approved protection cards.';
  return null;
 }
 function enemyChoiceKey1074(e){return JSON.stringify([e.sourceUid,e.ability,e.targetId,e.round,e.phaseToken,e.activationToken])}
@@ -2807,7 +2835,8 @@ function enemyChoiceCommand1074(r,rn,ws,type,cmd){
   if(Object.hasOwn(cmd,'maleficEcho1061')){maleficEchoChoice1061(r,rn,ws,id,cmd,g,reject);return}
   if(Object.hasOwn(cmd,'wandReaction1061')){wandReactionChoice1061(r,rn,ws,id,cmd,g,reject);return}
   if(Object.hasOwn(cmd,'tooAngryToFall1061')){tooAngryToFallChoice1061(r,rn,ws,id,cmd,g,reject);return}
-  if(Object.hasOwn(cmd,'sanctuary1061')){sanctuaryChoice1061(r,rn,ws,id,cmd,g,reject);return}
+  if(Object.hasOwn(cmd,'sanctuary1061')){elaraDefenseChoice1061(r,rn,ws,id,cmd,g,reject,'H003-009');return}
+  if(Object.hasOwn(cmd,'aegisOfDawn1061')){elaraDefenseChoice1061(r,rn,ws,id,cmd,g,reject,'H003-011');return}
   let hero=String(cmd.targetId||cmd.hero||''),options=cmd.options,hand=cmd.hand||[],canonical=false,sourceKey=null,ability=cmd.ability,prompt=cmd.prompt,questSource=null;
   if(job){if(ws.role!==job.resolverRole){reject('Only the current rules worker may request this Enemy choice.');return}}
   else {
@@ -2858,13 +2887,13 @@ function enemyChoiceCommand1074(r,rn,ws,type,cmd){
   if(stageJob?.token!==c.jobToken||stageJob.tooAngryToFall1061){reject('Too Angry to Fall was already settled.');return}
   stageJob.tooAngryToFall1061=c.tooAngryToFall1061;
  }
- if(c.sanctuary1061&&option.id==='shelter'){
-  const stageJob=r.enemyActivation1074||r.phaseTxn3320,proof=c.sanctuary1061;
-  if(stageJob?.token!==c.jobToken||!stageJob.sanctuaryPlays1061||
-     [...stageJob.sanctuaryPlays1061.values()].some(play=>play.result.cardUid===proof.result.cardUid)){
-   reject('This Sanctuary card was already settled.');return;
+ if(c.elaraDefense1061&&option.id===c.elaraDefense1061.option){
+  const stageJob=r.enemyActivation1074||r.phaseTxn3320,proof=c.elaraDefense1061;
+  if(stageJob?.token!==c.jobToken||!stageJob.elaraDefensePlays1061||
+     [...stageJob.elaraDefensePlays1061.values()].some(play=>play.result.cardUid===proof.result.cardUid)){
+   reject('This Elara Reaction card was already settled.');return;
   }
-  stageJob.sanctuaryPlays1061.set(id,proof);
+  stageJob.elaraDefensePlays1061.set(id,proof);
  }
  if(c.phaseWandCurse1061){
   const {entry,result:counter}=c.phaseWandCurse1061;
@@ -3405,7 +3434,7 @@ function typedDowntime1061(op,type,cmd,token){
  }
 }
 function preserveNamedCraftRecords1061(current,next){
- const isNamedCraft=row=>['CR122','CR175','CR187','CR190','CR200'].includes(row?.recipeId);
+ const isNamedCraft=row=>['CR113','CR122','CR174','CR175','CR187','CR190','CR195','CR200'].includes(row?.recipeId);
  const old=Array.isArray(current.craftedSpecials)?current.craftedSpecials:[];
  const proposed=Array.isArray(next.craftedSpecials)?next.craftedSpecials:[];
  const canonical=old.filter(isNamedCraft);
@@ -3515,6 +3544,7 @@ function mergeCanonicalDowntime33622(r,incoming,{phaseResult=false,freshAttempt=
  enemyWorld1074.preserveStormwoven(current,next,{freshAttempt});
  enemyWorld1074.preserveTrailwise(current,next,{phaseResult,freshAttempt});
  enemyWorld1074.preserveDragonfire(current,next,{freshAttempt});
+ enemyWorld1074.preserveSteelWarhammer(current,next,{freshAttempt});
  statusRules33627.preserveArmorDefense1061(current,next,{phaseResult,freshAttempt});
  if(!freshAttempt&&current.reinforcedVolatile1061?.activation===enemyGrantActivation1074(next,'Malachar'))
   next.reinforcedVolatile1061=clone3301(current.reinforcedVolatile1061);
@@ -3904,6 +3934,7 @@ function commitQuestTransition33626(r,rn,ws,cmd){
  heroAttackValue1074.preserveDeepQuiver(null,next,{freshAttempt:true});
  heroAttackValue1074.preserveExplosiveCrossbow(g,next);
  enemyWorld1074.preserveDragonfire(null,next,{freshAttempt:true});
+ enemyWorld1074.preserveSteelWarhammer(null,next,{freshAttempt:true});
  nightSovereign1061.preserve(null,next,{freshAttempt:true});
  maulOfTheMountain1061.preserve(g,next);
  healingSummons33627.preserveRowanQuarry(null,next,{freshAttempt:true});
@@ -4294,7 +4325,7 @@ function settleOldSupplyCrate3305(g,hero,tile,choice){
 }
 function drawSearchLoot3305(g,hero,tile,{cache=false,physical=false,itemOnly=false,sourceTag}={}){
  const definitions=encounterEffects1070.LOOT;
- const tags=new Set(['any','exploration',sourceTag,tile?.terrain,tile?.type,tile?.name,...(tile?.traits||[])].filter(Boolean).map(tag=>String(tag).toLowerCase()));
+ const tags=new Set(encounterEffects1070.lootLocationTags(tile,[sourceTag]).map(tag=>String(tag).toLowerCase()));
  const matches=id=>Object.hasOwn(definitions,id)&&!definitions[id].quest&&!definitions[id].rewardOnly&&statusRules33627.canGainArmorRelic(g,hero,id)&&
   (itemOnly?definitions[id].category==='Consumable':
    id==='LT151'?encounterEffects1070.availableFirstKingCrown(g,hero,tile):
@@ -4883,6 +4914,7 @@ wss.on('connection',ws=>{
      heroAttackValue1074.preserveDeepQuiver(null,m.data.game,{freshAttempt:true});
      heroAttackValue1074.preserveExplosiveCrossbow(null,m.data.game);
      enemyWorld1074.preserveDragonfire(null,m.data.game,{freshAttempt:true});
+     enemyWorld1074.preserveSteelWarhammer(null,m.data.game,{freshAttempt:true});
      nightSovereign1061.preserve(null,m.data.game,{freshAttempt:true});
      maulOfTheMountain1061.preserve(null,m.data.game);
      healingSummons33627.preserveRowanQuarry(null,m.data.game,{freshAttempt:true});
@@ -5006,11 +5038,11 @@ wss.on('connection',ws=>{
    const reactionDefeats=phaseEquipmentReactions1061(job).filter(play=>play.credited);
    const reactionError=equipmentReactionResultError1061(prior,next,reactionDefeats);
    if(reactionError){reject(reactionError);return}
-   const reactionChoiceError=validateLyraTiming1061(job,next,{immediate:true})||validateMaleficEcho1061(job,next)||validateWandReaction1061(job,next)||validateTooAngryToFall1061(job,prior,next,{immediate:true})||validatePhaseDragonfire1061(job,prior,next)||validatePhaseWandCurse1061(job,prior,next)||validateSanctuary1061(job,prior,next,{immediate:true});
+   const reactionChoiceError=validateLyraTiming1061(job,next,{immediate:true})||validateMaleficEcho1061(job,next)||validateWandReaction1061(job,next)||validateTooAngryToFall1061(job,prior,next,{immediate:true})||validatePhaseDragonfire1061(job,prior,next)||validatePhaseWandCurse1061(job,prior,next)||validateElaraDefense1061(job,prior,next,{immediate:true});
    if(reactionChoiceError){reject(reactionChoiceError);return}
    const reactionSource=job.stormwovenReprisals1061?.size?'Static Reprisal':
     phaseDragonfireReceipts1061(job).length?'Dragonfire Ember':reactionDefeats[0]?.reaction||
-    (job.lyraPlays1061?.size?'Lyra’s Reaction':null)||(job.maleficEchoPlays1061?.size?'Malefic Echo':null)||(job.tooAngryToFall1061?'Too Angry to Fall':null)||(job.sanctuaryPlays1061?.size?'Sanctuary':null);
+    (job.lyraPlays1061?.size?'Lyra’s Reaction':null)||(job.maleficEchoPlays1061?.size?'Malefic Echo':null)||(job.tooAngryToFall1061?'Too Angry to Fall':null)||(job.elaraDefensePlays1061?.size?'Elara’s Reaction':null);
    const reactionBaseline=reactionSource?{...scoutRoomBaseline1061(r),enemyActivation1074:job}:null;
    const t=ensureTurnAuthority3300(r);for(const h of party3300(prior)){t.actions[h]=heroHpRead3303(next,h)<=0?0:Math.min(Number(t.actions[h]||0),getHeroActions3300(next,h));if(heroHpRead3303(next,h)<=0)statusRules33627.markHeroDefeated(next,h)}
    next.enemyRules1074.activationJobs={...(prior.enemyRules1074?.activationJobs||{}),[job.token]:{enemyId:job.enemyId,round:job.round,beforeDigest:job.beforeDigest}};const keys=Object.keys(next.enemyRules1074.activationJobs);for(const key of keys.slice(0,-100))delete next.enemyRules1074.activationJobs[key];
@@ -5847,6 +5879,7 @@ wss.on('connection',ws=>{
       heroAttackValue1074.preserveDeepQuiver(r.adventureStarted?openingGame:null,snap.game,{freshAttempt:!r.adventureStarted});
       heroAttackValue1074.preserveExplosiveCrossbow(r.adventureStarted?openingGame:null,snap.game);
       enemyWorld1074.preserveDragonfire(r.adventureStarted?openingGame:null,snap.game,{freshAttempt:!r.adventureStarted});
+      enemyWorld1074.preserveSteelWarhammer(r.adventureStarted?openingGame:null,snap.game,{freshAttempt:!r.adventureStarted});
       nightSovereign1061.preserve(r.adventureStarted?openingGame:null,snap.game,{freshAttempt:!r.adventureStarted});
       maulOfTheMountain1061.preserve(r.adventureStarted?openingGame:null,snap.game);
       healingSummons33627.preserveRowanQuarry(r.adventureStarted?openingGame:null,snap.game,{freshAttempt:!r.adventureStarted});
@@ -6346,7 +6379,8 @@ wss.on('connection',ws=>{
    const etchingClaim=Array.isArray(cmd.enemyEvents1074)&&cmd.enemyEvents1074.some(event=>event?.attack?.etchedWeapon1061);
    const titanClaim=Array.isArray(cmd.enemyEvents1074)&&cmd.enemyEvents1074.some(event=>event?.attack?.titanBasic1061);
    const furyCombat=garrukFury1061.qualifies(g,hero);
-   const perfectFormBaseline=furyCombat||maulCombat||titanClaim||explosiveBoltClaim||dragonfireClaim||consecratingAttack||volatileReinforcedActive1061(g,hero)||cmd.weaponAttack33621?.runicRealityEcho1061!==undefined||cmd.weaponAttack33621?.runicTimeStop1061!==undefined||etchingClaim||mastersHuntClaim||rowanAttackClaim||lavaCombat||mayPauseNightstalker||livingArrowClaim||deepQuiverClaim||perfectFormPlan||activeHunt||activeBeastEncounter||encounterEffects1070.hazardCombatActive(g)||cmd.weaponAttack33621?.owlbearFletching1061||cmd.weaponAttack33621?.goblinbaneOil1061?{...scoutRoomBaseline1061(r),processedCombat3301:new Map(r.processedCombat3301),
+   const warhammerCombat=party3300(g).some(h=>enemyWorld1074.steelWarhammer(g,h))&&!!cmd.enemyEvents1074?.length;
+   const perfectFormBaseline=warhammerCombat||furyCombat||maulCombat||titanClaim||explosiveBoltClaim||dragonfireClaim||consecratingAttack||volatileReinforcedActive1061(g,hero)||cmd.weaponAttack33621?.runicRealityEcho1061!==undefined||cmd.weaponAttack33621?.runicTimeStop1061!==undefined||etchingClaim||mastersHuntClaim||rowanAttackClaim||lavaCombat||mayPauseNightstalker||livingArrowClaim||deepQuiverClaim||perfectFormPlan||activeHunt||activeBeastEncounter||encounterEffects1070.hazardCombatActive(g)||cmd.weaponAttack33621?.owlbearFletching1061||cmd.weaponAttack33621?.goblinbaneOil1061?{...scoutRoomBaseline1061(r),processedCombat3301:new Map(r.processedCombat3301),
     enemyTombstones3301:new Set(r.enemyTombstones3301),combatResourceRebase1075:r.combatResourceRebase1075}:null;
    ensureResourceStore3310(r);const combatResourceBefore1075={baseSeq:Number(r.resourceSeq3310||0),hero,scope:enemyWorld1074.scope(g),round:Number(g.round||1),resources:resourceSnapshot3310(g)};r.combatResourceRebase1075=null;
    const battleBefore1058=C1058.battleBefore(g),beforeEvidence1058=partyResources1058.balances(g).evidence;
@@ -6529,7 +6563,7 @@ wss.on('connection',ws=>{
     for(const peer of r.clients)send(peer,{type:'STATE',room:rn,from:'SERVER',revision:r.revision,data:r.latestState});
     broadcastExploration3305(r,rn,{reason:heart?.changed?'leviathan-heart-released':'beacon-vault-released',by:hero});
    }else if(enemyProof1074.entryLootChanged1061)broadcastExploration3305(r,rn,{reason:'placed-loot-entry',by:hero});
-   if(enemyProof1074.titanOffer||enemyProof1074.furyResult||enemyProof1074.vaelisCardsPlayed&&runicReality1061(g)||enemyProof1074.timeStopSpent||q060Changed||kingDefeated||matronDefeated||divineResolve.length||rowanArrow||bloomChoice||enemyProof1074.stormwovenChanged1061||enemyProof1074.fletchingSpent1061||enemyProof1074.goblinbaneOilSpent1061||finaleTarget)for(const peer of r.clients)send(peer,{type:'STATE',room:rn,from:'SERVER',revision:r.revision,data:r.latestState});
+   if(enemyProof1074.concussiveChanged||enemyProof1074.titanOffer||enemyProof1074.furyResult||enemyProof1074.vaelisCardsPlayed&&runicReality1061(g)||enemyProof1074.timeStopSpent||q060Changed||kingDefeated||matronDefeated||divineResolve.length||rowanArrow||bloomChoice||enemyProof1074.stormwovenChanged1061||enemyProof1074.fletchingSpent1061||enemyProof1074.goblinbaneOilSpent1061||finaleTarget)for(const peer of r.clients)send(peer,{type:'STATE',room:rn,from:'SERVER',revision:r.revision,data:r.latestState});
    else if(enemyProof1074.consecratedChanged33627)for(const peer of r.clients)send(peer,{type:'STATE',room:rn,from:'SERVER',revision:r.revision,statusOnly33627:true,data:r.latestState});
    if(enemyHeroChanged1074)broadcastHero3303(r,rn,{reason:divineResolve.length?'divine-resolve':'enemy-retaliation',by:hero});
    else if(enemyProof1074.whetstoneChanged1061)broadcastHero3303(r,rn,{reason:'whetstone-used',by:hero});
@@ -7034,7 +7068,7 @@ wss.on('connection',ws=>{
    }
    const phaseJob=r.phaseTxn3320,phaseReactions=failedQuestReset3302?null:phaseJob;
    const lyraError=validateLyraTiming1061(phaseReactions,resolvedGame)||validateMaleficEcho1061(phaseReactions,resolvedGame)||validateWandReaction1061(phaseReactions,resolvedGame)||
-    (!failedQuestReset3302&&(validateTooAngryToFall1061(phaseReactions,priorGame,resolvedGame)||validatePhaseDragonfire1061(phaseReactions,priorGame,resolvedGame)||validatePhaseWandCurse1061(phaseReactions,priorGame,resolvedGame)||validateSanctuary1061(phaseReactions,priorGame,resolvedGame)));
+    (!failedQuestReset3302&&(validateTooAngryToFall1061(phaseReactions,priorGame,resolvedGame)||validatePhaseDragonfire1061(phaseReactions,priorGame,resolvedGame)||validatePhaseWandCurse1061(phaseReactions,priorGame,resolvedGame)||validateElaraDefense1061(phaseReactions,priorGame,resolvedGame)));
    if(lyraError){send(ws,{type:'ROUND_RESOLVE_REJECTED',room:rn,from:'SERVER',data:{reason:lyraError,turn:turnPublic3300(r)}});return}
    const reactionDefeats=phaseEquipmentReactions1061(phaseReactions).filter(play=>play.credited);
    const reactionError=equipmentReactionResultError1061(priorGame,resolvedGame,reactionDefeats,braceRewards);
@@ -7075,7 +7109,7 @@ wss.on('connection',ws=>{
    const riteDue=Object.values(priorGame.blightRites33624||{}).some(rite=>rite.deadline<=priorGame.round);
    const lavaPhase=!failedQuestReset3302&&enemyWorld1074.lavaVentRoundApplied(priorGame,resolvedGame);
    const phaseSaveSource=lavaPhase?'Scorching Heat':goblinVictory?'Q012 victory':huntPhase?'The Owlbear Hunt':riteDue?'The Ash Druid Rite':phaseDragonfireReceipts1061(phaseReactions).length?'Dragonfire Ember':encounterEffects1070.hazardCombatActive(priorGame)?'The Hazard Encounter':encounterEffects1070.beastCombatActive(priorGame)?'The Beast Encounter':phaseReactions?.stormwovenReprisals1061?.size?'Static Reprisal':
-    reactionDefeats[0]?.reaction||(braceRewards.length?'The Brace counterattack':null)||(phaseReactions?.lyraPlays1061?.size?'Lyra’s Reaction':null)||(phaseReactions?.maleficEchoPlays1061?.size?'Malefic Echo':null)||(phaseReactions?.tooAngryToFall1061?'Too Angry to Fall':null)||(phaseReactions?.sanctuaryPlays1061?.size?'Sanctuary':null);
+    reactionDefeats[0]?.reaction||(braceRewards.length?'The Brace counterattack':null)||(phaseReactions?.lyraPlays1061?.size?'Lyra’s Reaction':null)||(phaseReactions?.maleficEchoPlays1061?.size?'Malefic Echo':null)||(phaseReactions?.tooAngryToFall1061?'Too Angry to Fall':null)||(phaseReactions?.elaraDefensePlays1061?.size?'Elara’s Reaction':null);
    const phaseSaveBaseline=phaseSaveSource?{...scoutRoomBaseline1061(r),phaseSeq3311:r.phaseSeq3311,phaseTxn3320:phaseJob}:null;
    const phaseReward=questRewards33622.adoptPhaseResult(priorGame,resolvedGame,{actor:ws.role,goblinBannerEvidence:goblinVictory});
    if(phaseReward.error){send(ws,{type:'ROUND_RESOLVE_REJECTED',room:rn,from:'SERVER',data:{reason:phaseReward.error,turn:turnPublic3300(r)}});return}

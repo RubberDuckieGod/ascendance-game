@@ -405,3 +405,124 @@ test('H003-009 room Sanctuary is an owner-only Reaction against real Sweeping He
     await Promise.all(clients.map(([page]) => page.close()));
   }
 });
+
+function prepareAegis({ room, enemyId }) {
+  const party = room ? ['Aldric', 'Elara', 'Lyra'] : ['Aldric', 'Elara', 'Lyra', 'Rowan'];
+  init('Q003', party);
+  const tile = (id, edges, enemies = []) => ({ ...LOCS.find(row => row.id === id), edges,
+    revealed: true, visited: true, revealResolved: true, enemies });
+  g.tiles = {
+    '0,0': tile('L003', { E: true }, [encounterEnemy320(enemyId)]),
+    '1,0': tile('L001', { W: true }),
+  };
+  g.pool = g.pool.filter(row => !['L001', 'L003'].includes(row.id));
+  Object.assign(g, { activeHero: 'Aldric', hero: { x: 0, y: 0 }, hp: 1, actions: 3, conditions: [] });
+  Object.assign(g.lyra, { x: 0, y: 0, hp: 2, actions: 3, conditions: [] });
+  g.equipped.Aldric = { ...g.equipped.Aldric, Armor: null, Shield: null, Accessory: [] };
+  g.equipped.Elara.Accessory = g.equipped.Elara.Accessory.filter(id => id !== 'EQ105');
+  addInventoryItem('Elara', 'EQ105', 'equipment', 1);
+  if (!room) Object.assign(g.heroRuntimeStates.Rowan, { x: 1, y: 0, hp: 5, actions: 3, conditions: [] });
+  const elara = g.heroRuntimeStates.Elara, cards = [...elara.hand, ...elara.deck];
+  const card = cards.find(row => row.id === 'H003-011');
+  if (!card?.uid) throw Error('Expected the physical Aegis of the Dawn from Elara’s deck.');
+  Object.assign(elara, { x: 0, y: 0, hp: 8, actions: 2, conditions: [], hand: [card],
+    deck: cards.filter(row => !['H003-009', 'H003-011'].includes(row.id)), discard: [] });
+  lobbySetMultiplayerControls('local', 'AEGIS-PROOF', 'Aldric');
+  lobbyClose();
+  render();
+  const state = serializableGameState();
+  if (room) state.adventureStarted32723 = state.game.adventureStarted32723 = true;
+  return state;
+}
+
+function aegisState(game = g) {
+  const elara = game.heroRuntimeStates.Elara;
+  const uids = rows => rows.filter(card => card.id === 'H003-011').map(card => card.uid);
+  return { round: game.round, actions: elara.actions,
+    hp: { Aldric: game.hp, Elara: elara.hp, Lyra: game.lyra.hp,
+      Rowan: game.partyHeroes.includes('Rowan') ? game.heroRuntimeStates.Rowan.hp : null },
+    held: uids(elara.hand), discarded: uids(elara.discard), prayer: elara.prayerOfShelter1061?.round ?? null,
+    consecration: game.tiles['0,0'].consecratedAuthority33627 || null,
+    adjacentConsecration: game.tiles['1,0'].consecratedAuthority33627 || null,
+    proof: game.aegisOfDawnProof1061 || null };
+}
+
+const aegisOffer = page => page.locator('#reactionOverlay').getByRole('button', { name: 'Play Aegis of the Dawn (2 Actions)', exact: true });
+
+test('H003-011 solo Aegis floors real direct Nature damage, then recovers local allies only', async ({ page }) => {
+  await open(page);
+  await page.evaluate(prepareAegis, { room: false, enemyId: 'E031' });
+  page.on('dialog', dialog => dialog.dismiss());
+  const before = await page.evaluate(aegisState);
+  expect(before).toMatchObject({ actions: 2, hp: { Aldric: 1, Elara: 8, Lyra: 2, Rowan: 5 }, consecration: null });
+  for (const hero of ['Aldric', 'Lyra', 'Rowan', 'Elara']) {
+    await page.evaluate(hero => {
+      if (controlledHero() !== hero) switchHero(hero);
+      passHero32521();
+    }, hero);
+  }
+  await aegisOffer(page).click();
+  await expect.poll(() => page.evaluate(aegisState)).toMatchObject({
+    round: before.round + 1, hp: { Aldric: 2, Elara: 5, Lyra: 2, Rowan: 5 }, held: [], discarded: before.held,
+    prayer: null, consecration: { cardId: 'H003-011', active: true }, adjacentConsecration: null,
+  });
+});
+
+test('H003-011 room Aegis saves the sole Attack target, also recovers the colocated bystander, and survives rejoin', async ({ browser }) => {
+  test.setTimeout(90000);
+  const [host, owner, bystander] = await Promise.all([browser.newPage(), browser.newPage(), browser.newPage()]);
+  const clients = [[host, 'Aldric'], [owner, 'Elara'], [bystander, 'Lyra']];
+  const room = `AEGIS${randomUUID()}`.toUpperCase(), file = join(server.directory, `${room}.json`);
+  const offers = [], outcomes = [];
+  try {
+    for (const [page, role] of clients) {
+      page.on('dialog', dialog => dialog.dismiss());
+      page.on('websocket', socket => socket.on('framereceived', ({ payload }) => {
+        const message = JSON.parse(String(payload));
+        if (message.type === 'ENEMY_CHOICE_OFFER1074' && message.data.ability === 'H003-011.Aegis') offers.push({ role, ...message.data });
+        if (/^ROUND_RESOLVE_(ACK|REJECTED)$/.test(message.type)) outcomes.push({ type: message.type, reason: message.data?.reason });
+      }));
+      await open(page);
+    }
+    const state = await host.evaluate(prepareAegis, { room: true, enemyId: 'E001' });
+    writeFileSync(file, JSON.stringify({ room, state }));
+    for (const [page, role] of clients) await connect(page, room, role);
+    const before = aegisState(JSON.parse(readFileSync(file, 'utf8')).state.game);
+    expect(before).toMatchObject({ actions: 0, hp: { Aldric: 1, Elara: 8, Lyra: 2, Rowan: null } });
+    let heldActions;
+    for (const [page, role] of clients) {
+      await page.evaluate(() => ascRoomTurn33618.claim());
+      await page.waitForFunction(role => ascRoomTurn33618.state()?.turnHero === role, role);
+      if (role === 'Elara') heldActions = await page.evaluate(() => g.heroRuntimeStates.Elara.actions);
+      await page.evaluate(() => ascRoomTurn33618.end());
+    }
+
+    const accept = aegisOffer(owner);
+    await expect(accept).toBeVisible();
+    expect(offers).toHaveLength(1);
+    expect(offers[0]).toMatchObject({ role: 'Elara', hero: 'Elara', responderRole: 'Elara' });
+    await expect(aegisOffer(bystander)).toHaveCount(0);
+    await accept.click();
+    const [resolver] = clients.find(([, role]) => role === offers[0].resolverRole);
+    await expect(resolver.locator('#reactionText')).toContainText('is attacking Aldric');
+    expect(await resolver.evaluate(() => g.heroRuntimeStates.Elara.actions)).toBe(heldActions - 2);
+    await resolver.locator('#declineReaction').click();
+    await expect.poll(() => outcomes.at(-1)).toMatchObject({ type: 'ROUND_RESOLVE_ACK' });
+
+    const expected = { round: before.round + 1, hp: { Aldric: 2, Elara: 8, Lyra: 3, Rowan: null },
+      held: [], discarded: before.held, prayer: null, consecration: { cardId: 'H003-011', active: true }, proof: null };
+    for (const [page] of clients) await expect.poll(() => page.evaluate(aegisState)).toMatchObject(expected);
+    const saved = JSON.parse(readFileSync(file, 'utf8')).state.game;
+    expect(aegisState(saved)).toMatchObject(expected);
+    expect(saved.adventureLog.filter(line => line.includes('ENEMY ATTACK — Goblin Raider'))).toHaveLength(1);
+    expect(saved.adventureLog.some(line => line.includes('ENEMY ATTACK — Goblin Raider') && line.includes('Aldric'))).toBe(true);
+    await owner.reload({ waitUntil: 'domcontentloaded' });
+    await connect(owner, room, 'Elara');
+    expect(await owner.evaluate(aegisState)).toEqual(aegisState(saved));
+    await owner.evaluate(() => ascRoomTurn33618.claim());
+    await owner.waitForFunction(() => ascRoomTurn33618.state()?.turnHero === 'Elara');
+    for (const [page] of clients) await expect.poll(() => page.evaluate(() => !ascHealingSummonsRules33627.consecrated(g, '0,0'))).toBe(true);
+  } finally {
+    await Promise.all(clients.map(([page]) => page.close()));
+  }
+});

@@ -63,3 +63,53 @@ test('Sanctuary preserves Consecrated Blow’s existing recovery during the same
  assert.deepEqual(g.tiles['0,0'].consecratedAuthority33627,original);
  assert.equal(H.body(g,'Elara').hp,6);
 });
+
+const aegis='H003-011';
+function holdAegis(g){
+ const actor=H.body(g,'Elara');
+ actor.hand=[{id:aegis,uid:'aegis-copy'}];actor.actions=2;
+ return actor;
+}
+
+test('Aegis responds to one real Enemy Attack, protects unwounded and unstruck local allies, and heals after the effect',()=>{
+ const g=game('E001'),actor=holdAegis(g);g.hp=1;g.conditions=['Resolute'];g.lyra.hp=4;
+ const [group]=H.elaraDefenseGroups(g,planned(g),aegis);
+ assert.deepEqual(group.targets,['Aldric']);
+ assert.deepEqual(group.allies,['Aldric','Lyra']);
+ assert.equal(H.elaraDefensePlay(g,aegis,{...group,cardUid:'aegis-copy'}),true);
+ assert.equal(actor.actions,0);assert.deepEqual(actor.discard.map(card=>card.uid),['aegis-copy']);
+ assert.deepEqual([g.hp,g.lyra.hp,actor.hp],[1,4,5]);
+ assert.equal(g.tiles['0,0'].consecratedAuthority33627.cardId,aegis);
+ W.S.heroDamage(g,'Aldric',8,{minimumHealth:H.aegisFloor(g,'Aldric',group)});
+ assert.equal(g.hp,1);assert.deepEqual(g.conditions,['Resolute']);
+ assert.equal(H.aegisFloor(g,'Elara',group),0);
+ assert.deepEqual(H.finishAegis(g,group),{Aldric:1,Lyra:1});
+ assert.deepEqual([g.hp,g.lyra.hp,actor.hp],[2,5,5]);
+ assert.equal(H.aegisFloor(g,'Aldric',null),0);
+});
+
+test('Aegis floors direct damage at 1 and normal recovery still respects Health caps, recovery locks and defeated allies',()=>{
+ const g=game('E031'),actor=holdAegis(g),enemy=g.tiles['0,0'].enemies[0];
+ g.hp=2;g.lyra.hp=2;g.lyra.noHealUntilTurnEnd=true;
+ const plan=planned(g),[group]=H.elaraDefenseGroups(g,plan,aegis);
+ assert.equal(H.elaraDefensePlay(g,aegis,{...group,cardUid:'aegis-copy'}),true);
+ W.applyPlan(g,enemy,plan,{healthFloor:effect=>H.aegisFloor(g,effect.targetId,group)});
+ assert.deepEqual([g.hp,g.lyra.hp,actor.hp],[1,1,2]);
+ assert.deepEqual(H.finishAegis(g,group),{Aldric:1,Lyra:0});
+ assert.deepEqual([g.hp,g.lyra.hp,actor.hp],[2,1,2]);
+ g.hp=W.S.maxHp(g,'Aldric');g.lyra.hp=0;
+ assert.deepEqual(H.finishAegis(g,group),{Aldric:0});
+});
+
+test('Aegis excludes Elara and other Locations from declaration and requires two general Actions',()=>{
+ const g=game('E001'),actor=holdAegis(g);g.lyra.x=1;
+ const attack=(targetId)=>({attacks:[{ability:'E001.BasicAttack',targetId}]});
+ assert.deepEqual(H.elaraDefenseGroups(g,attack('Elara'),aegis),[]);
+ assert.deepEqual(H.elaraDefenseGroups(g,attack('Lyra'),aegis),[]);
+ const [group]=H.elaraDefenseGroups(g,attack('Aldric'),aegis);
+ assert.deepEqual(group.allies,['Aldric']);
+ actor.attackOnlyActions=1;
+ assert.equal(H.elaraDefensePlay(g,aegis,{...group,cardUid:'aegis-copy'}),false);
+ assert.equal(actor.actions,2);assert.equal(actor.hand.length,1);
+ assert.equal(H.consecrated(g,'0,0'),false);
+});

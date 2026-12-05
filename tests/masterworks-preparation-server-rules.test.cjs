@@ -1260,6 +1260,73 @@ for(const [recipeId,trophy,otherTrophy,cost,resultName] of [
  }
 });
 
+for(const [recipeId,resultId,materials] of [
+ ['CR113','EQ036',[['LT151',1],['LT100',2],['LT070',2]]],
+ ['CR195','Legendary Treasure',[['LT151',1],['LT098',1],['LT105',1]]],
+]) test(`${recipeId} room settles the named Crown craft once at the High Forge across save failure, replay and restart`,{timeout:20000},async()=>{
+ const dir=await fs.mkdtemp(path.join(os.tmpdir(),`asc-first-king-${recipeId}-`)),players=[];
+ let host;
+ try{
+  const port=await reservePort(),game=fixture(),instance=`first-king-${recipeId}`,file=path.join(dir,`${room}.json`);
+  const completed={quest:'Q036',event:'WE012',day:4,outcome:'Completed'};
+  Object.assign(game.campaign,{instanceId32537:instance,masterworksDowntimeAuthority1061:instance,
+   currentQuest:'Q036',activeEvent:'WE012',day:5,questStatus:{Q036:'Completed'},history:[completed],lastQuestOutcome:completed,
+   c3MountainHeartChoice:'Harmonize',c3CampaignVictory:true,campaignEnded:true,professionMastery3280:{Enchanting:10},
+   questRewardReceipts33622:{forge:{...completed,instance,source:'mountain-heart-choice',mountainHeartChoice:'Harmonize'}}});
+  game.tiles={'0,0':{id:'L124',name:'Mountain Heart Chamber',revealed:true,visited:true,enemies:[]}};
+  game.lyra.x=0;game.reputation=2;
+  game.lootAcquired321={LT151:true};
+  game.firstKingCrown1061={hero:'Aldric',locationId:'L083',quest:'Q020',reputation:2};
+  game.inventory.Aldric=materials.map(([id,qty])=>item(id,qty));
+  if(recipeId==='CR113')game.inventory.Lyra.push(item('LT155',1));
+  game.equipmentDecks={Legendary:['EQ043']};
+  assert.equal(legacy.act(game,'Aldric','Craft').error,undefined);
+  await fs.writeFile(file,JSON.stringify({state:{game,adventureStarted32723:true}}));
+  host=await startHost(dir,port);
+  const actor=await connect(port,'Aldric'),peer=await connect(port,'Lyra');players.push(actor,peer);
+  const before=(await actor.state()).data.game;
+  const command={id:`first-king-${recipeId}`,op:'CRAFT_RECIPE',type:'CraftRecipe',token:legacy.token(before),recipeId,craftSite:'L089'};
+  const noVisit=await actor.command({...command,id:command.id+'-no-visit',craftSite:undefined});
+  assert.equal(noVisit.type,'DOWNTIME_COMMAND_REJECTED');
+  assert.match(noVisit.data.reason,/functioning High Forge/);
+  await fs.mkdir(file+'.tmp');
+  const failed=await actor.command(command);
+  assert.equal(failed.type,'DOWNTIME_COMMAND_REJECTED');
+  assert.match(failed.data.reason,/could not be saved/);
+  assert.deepEqual((await peer.state()).data.game,before);
+  await fs.rmdir(file+'.tmp');
+  const accepted=await actor.command(command);
+  assert.equal(accepted.type,'DOWNTIME_COMMAND_ACK',accepted.data.reason);
+  assert.deepEqual(accepted.data.result.materials.map(({id,qty})=>[id,qty]),materials);
+  assert.equal(accepted.data.result.goldSpent,0);
+  const expectedName=recipeId==='CR113'?'Spear of the First King':'Restored Crown of the First King';
+  const verify=state=>{
+   assert.deepEqual([state.gold,state.actions,state.reputation],[before.gold,before.actions,before.reputation]);
+   assert.deepEqual(state.inventory.Aldric,recipeId==='CR113'?[{key:'equipment:EQ036',kind:'equipment',id:'EQ036',qty:1}]:[]);
+   assert.deepEqual(state.inventory.Lyra,before.inventory.Lyra);
+   assert.deepEqual(state.lootDeck,before.lootDeck);
+   assert.deepEqual(state.lootDiscard,materials.flatMap(([id,qty])=>Array(qty).fill(id)));
+   assert.deepEqual(state.equipmentDecks,{Legendary:['EQ043']});
+   assert.deepEqual(state.partyQuestItems,[]);
+   assert.deepEqual(state.firstKingCrown1061,before.firstKingCrown1061);
+   assert.deepEqual(state.craftedSpecials.map(({recipeId,resultId,name,owner})=>({recipeId,resultId,name,owner})),
+    [{recipeId,resultId,name:expectedName,owner:'Aldric'}]);
+  };
+  verify((await peer.state()).data.game);
+  for(const {socket} of players)socket.terminate();
+  await stopHost(host);host=await startHost(dir,port);
+  const resumed=await connect(port,'Aldric',actor.token);players.push(resumed);
+  const replay=await resumed.command(command);
+  assert.equal(replay.data.duplicate,true);
+  verify((await resumed.state()).data.game);
+  verify(JSON.parse(await fs.readFile(file,'utf8')).state.game);
+ }finally{
+  for(const {socket} of players)socket.terminate();
+  await stopHost(host);
+  await fs.rm(dir,{recursive:true,force:true});
+ }
+});
+
 test('CR200 room crafts one saved Campaign record from a prepared Goblin Uprising victory save', {timeout: 20000}, async () => {
  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'asc-cr200-prepared-room-'));
  const players = [];
