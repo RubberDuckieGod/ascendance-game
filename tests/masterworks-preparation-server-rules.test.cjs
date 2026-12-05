@@ -1366,9 +1366,10 @@ for(const [recipeId,trophy,otherTrophy,cost,resultName] of [
 
 for(const [recipeId,resultId,materials,expectedName,goldCost] of [
  ['CR113','EQ036',[['LT151',1],['LT100',2],['LT070',2]],'Spear of the First King',0],
+ ['CR194','Legendary Treasure',[['LT152',1],['LT045',2],['LT070',1]],'World Tree Reliquary',0],
  ['CR195','Legendary Treasure',[['LT151',1],['LT098',1],['LT105',1]],'Restored Crown of the First King',0],
  ['CR118','EQ044',[['LT066',1],['LT104',1],['LT155',1]],"Night's Whisper",270],
-]) test(`${recipeId} room settles the named ${recipeId==='CR118'?'Artifact':'Crown'} craft once at the High Forge across save failure, replay and restart`,{timeout:20000},async()=>{
+]) test(`${recipeId} room settles ${expectedName} once at the High Forge across save failure, replay and restart`,{timeout:20000},async()=>{
  const dir=await fs.mkdtemp(path.join(os.tmpdir(),`asc-first-king-${recipeId}-`)),players=[];
  let host;
  try{
@@ -1382,7 +1383,7 @@ for(const [recipeId,resultId,materials,expectedName,goldCost] of [
   game.lyra.x=0;game.reputation=2;
   if(recipeId==='CR118'){
    game.gold=400;game.campaign.factionReputation3342={};
-  }else{
+  }else if(recipeId==='CR113'||recipeId==='CR195'){
    game.lootAcquired321={LT151:true};
    game.firstKingCrown1061={hero:'Aldric',locationId:'L083',quest:'Q020',reputation:2};
   }

@@ -79,7 +79,7 @@ async function earnHeart(owner,reader=owner){
  await click(owner.locator('#resolveSearch'));
  await expect.poll(()=>reader.evaluate(inventoryEvidence),{timeout:8000}).toMatchObject({heart:1,heartStock:0,searches:1,actions:2});
 }
-function stageEarnedStateAtForge(game=g){
+function stageEarnedStateAtForge(game=g,reliquary=false){
  const c=game.campaign;
  // Keep the actual Heart acquisition. These saved Campaign III and material
  // prerequisites stage the craft test independently of campaign continuation.
@@ -91,7 +91,8 @@ function stageEarnedStateAtForge(game=g){
   professionMastery3280:{Enchanting:10},factionReputation3342:{}});
  c.questStatus.Q036=c.questStatus.Q043='Completed';
  c.questRewardReceipts33622={legendary:{...q036,instance:c.instanceId32537,source:'mountain-heart-choice'}};
- for(const id of ['LT045','LT054','LT054','LT155','LT159']){
+ const support=reliquary?['LT045','LT045','LT070','LT159']:['LT045','LT054','LT054','LT155','LT159'];
+ for(const id of support){
   const index=game.lootDiscard.indexOf(id);
   if(index<0)throw Error('Expected the actual stocked input to prepare '+id);
   game.lootDiscard.splice(index,1);
@@ -99,6 +100,15 @@ function stageEarnedStateAtForge(game=g){
   if(row)row.qty++;
   else game.inventory.Aldric.push({key:`loot:${id}`,id,kind:'loot',qty:1});
  }
+}
+function reliquaryEvidence(game=g){
+ const watched=['LT152','LT045','LT070','LT159'];
+ return {
+  held:Object.fromEntries(watched.map(id=>[id,game.inventory.Aldric.filter(row=>row.id===id).reduce((total,row)=>total+row.qty,0)])),
+  discarded:Object.fromEntries(watched.map(id=>[id,game.lootDiscard.filter(card=>card===id).length])),
+  actions:game.actions,gold:game.gold,equipment:game.equipmentDecks,location:game.tiles['0,0']?.id,questItems:game.partyQuestItems,
+  result:game.craftedSpecials?.filter(row=>row.recipeId==='CR194')||[],
+ };
 }
 async function craftWorldTreeBow(page){
  const before=await page.evaluate(inventoryEvidence);
@@ -139,6 +149,61 @@ isolated('Solo Q043 paid Search draws the physical Heart at Hollow Grove Edge, t
  const saved=await page.evaluate(()=>buildSaveFile('World Tree artifact'));
  await page.evaluate(save=>{closeInventory();lobbyClose();applyLoadedSave(save)},saved);
  await expect.poll(()=>page.evaluate(inventoryEvidence)).toEqual(crafted);
+});
+isolated('Solo Q043 earned World Tree Heart pays for CR194 and displays the saved Reliquary in Campaign Trophies',async({page,server})=>{
+ test.setTimeout(55000);
+ await open(page,server);
+ await page.evaluate(stageHollowGrove,false);
+ await earnHeart(page);
+ await page.evaluate(forge=>{
+  const save=buildSaveFile('Earned Heart for the Reliquary');
+  (0,eval)('('+forge+')')(save.state.game,true);
+  closeInventory();lobbyClose();applyLoadedSave(save);
+ },stageEarnedStateAtForge.toString());
+ const before=await page.evaluate(reliquaryEvidence);
+ expect(before).toMatchObject({location:'L147',held:{LT152:1,LT045:2,LT070:1,LT159:1},result:[]});
+ await click(page.getByRole('button',{name:'Downtime: Shop / Sell / Trade / Craft / Equipment',exact:true}));
+ await click(page.locator('#invTabDowntime'));
+ await click(page.locator('[data-downtime-hero33622="Aldric"]').getByRole('button',{name:'Craft',exact:true}));
+ await click(page.locator('#invTabCrafting'));
+ await page.locator('#craftSearch').fill('CR194');
+ const recipe=page.locator('#craftingList .craftRecipe').filter({hasText:'CR194 — World Tree Reliquary'});
+ const craft=recipe.getByRole('button',{name:'Craft',exact:true});
+ for(const input of ['Heart of the World Tree x1','Ancient Bark x2','Blessed Silver x1','0 Gold','Legendary Forge']){
+  await expect(recipe).toContainText(input);
+ }
+ await expect(craft).toBeDisabled();
+ await click(page.getByRole('button',{name:'Visit Legendary Forge',exact:true}));
+ await expect(page.locator('#craftLocation')).toHaveText('Aldric · High Forge · Legendary Forge');
+ const cost=await page.evaluate(()=>recipeState(ascDowntimeRules33622.recipe('CR194'),'Aldric').downtimeCraft33622);
+ expect(cost).toMatchObject({goldSpent:0,materialSubstitution:null,consumeCrystal:false});
+ expect(cost.materials.map(({id,qty})=>[id,qty])).toEqual([['LT152',1],['LT045',2],['LT070',1]]);
+ await click(craft);
+ await expect(craft).toBeDisabled();
+ const crafted=await page.evaluate(reliquaryEvidence);
+ expect(crafted).toEqual({...before,held:{LT152:0,LT045:0,LT070:0,LT159:1},
+  discarded:{LT152:before.discarded.LT152+1,LT045:before.discarded.LT045+2,LT070:before.discarded.LT070+1,LT159:before.discarded.LT159},
+  result:[{recipeId:'CR194',resultId:'Legendary Treasure',name:'World Tree Reliquary',owner:'Aldric',at:expect.any(String)}]});
+ const trophy=page.locator('#campaignTrophyList1061 .invCard').filter({hasText:'World Tree Reliquary'});
+ const assertTrophy=async()=>{
+  await click(page.locator('#invTabInventory'));
+  await expect(trophy).toBeVisible();
+  await expect(trophy).toContainText('Crafted by');
+  await expect(trophy.getByRole('button')).toHaveCount(1);
+  await click(trophy.getByRole('button',{name:'World Tree Reliquary',exact:true}));
+  const tree=page.locator('#craftingTreeDialog1061');
+  await expect(tree).toBeVisible();
+  await expect(tree).toContainText('Records the World Tree Reliquary in Campaign Trophies.');
+  await page.keyboard.press('Escape');
+ };
+ await assertTrophy();
+ const saved=await page.evaluate(()=>buildSaveFile('Crafted World Tree Reliquary'));
+ await page.reload({waitUntil:'domcontentloaded'});
+ await page.waitForFunction(()=>window.ascQuestTransition33626?.ready?.());
+ await page.evaluate(save=>{closeInventory();lobbyClose();applyLoadedSave(save)},saved);
+ expect(await page.evaluate(reliquaryEvidence)).toEqual(crafted);
+ await click(page.getByRole('button',{name:'Downtime: Shop / Sell / Trade / Craft / Equipment',exact:true}));
+ await assertTrophy();
 });
 isolated('Room Q043 pays for the Heart draw and the conditional CR122 transaction survives rejoin',async({browser,server})=>{
  test.setTimeout(85000);
