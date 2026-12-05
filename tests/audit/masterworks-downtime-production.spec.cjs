@@ -79,8 +79,8 @@ function runeChapelCheckpoint({party,online,materials=[]}){
  g.campaign.factionReputation3342={stoneSinger:1};
  if(!ascMasterworksDowntimeCapability1061.activateFresh(g))throw Error('Expected fresh Masterworks support.');
  for(const id of ['LT063','LT064'])if(!g.lootDeck.includes(id))throw Error('Standard Loot stock is missing '+id);
- g.gold=60;
- g.campaign.professionMastery3280={Blacksmithing:2,Enchanting:2};
+ g.gold=120;
+ g.campaign.professionMastery3280={Blacksmithing:2,Enchanting:4,Alchemy:4};
  for(const id of materials){
   const index=g.lootDeck.indexOf(id);
   if(index<0)throw Error('The physical Loot supply is missing '+id);
@@ -109,7 +109,7 @@ function runeChapelDowntime(state){
 
 const runeChapelAccess=page=>page.evaluate(()=>g.campaign.runeChapelGathering1061??null);
 
-async function gatherRune(page,id,name){
+async function gatherRune(page,id,name,previousQuantity=0){
  await openActivities(page);
  const card=activityCard(page,'Aldric');
  const source=card.getByLabel('Material and source');
@@ -118,7 +118,7 @@ async function gatherRune(page,id,name){
  await expect(card.getByLabel('Quantity').locator('option')).toHaveCount(1);
  await card.getByRole('button',{name:`Gather 1 × ${name}`,exact:true}).click();
  await expect(card).toContainText('Preparation completed: Gathering.');
- await expect.poll(()=>page.evaluate(id=>g.inventory.Aldric.find(row=>row.id===id)?.qty,id)).toBe(1);
+ await expect.poll(()=>page.evaluate(id=>g.inventory.Aldric.find(row=>row.id===id)?.qty,id)).toBe(previousQuantity+1);
 }
 
 async function craftWithRuneChapelGathering(page,{recipeId,materials,resultId,gold,firstCraft=true}){
@@ -133,9 +133,9 @@ async function craftWithRuneChapelGathering(page,{recipeId,materials,resultId,go
   await page.locator('#invTabCrafting').click({timeout:5000});
  }
  await page.locator('#craftSearch').fill(recipeId);
- const ids=[...materials,resultId];
+ const ids=[...new Set([...materials,resultId])];
  const before=await state(ids);
- expect(before.counts).toEqual(Object.fromEntries(ids.map(id=>[id,Number(id!==resultId)])));
+ expect(before.counts).toEqual(Object.fromEntries(ids.map(id=>[id,materials.filter(material=>material===id).length])));
  const resultStock=id=>page.evaluate(id=>(id.startsWith('EQ')?Object.values(g.equipmentDecks).flat():g.lootDeck)
   .filter(entry=>(entry.id||entry)===id).length,id);
  const stockBefore=await resultStock(resultId);expect(stockBefore).toBeGreaterThan(0);
@@ -148,20 +148,31 @@ async function craftWithRuneChapelGathering(page,{recipeId,materials,resultId,go
  await expect.poll(()=>resultStock(resultId)).toBe(stockBefore-1);
 }
 
-test('Friendly solo Q034 visit gathers a physical Runestone Fragment for Traveler’s Charm in Downtime',async({page})=>{
+async function runeChapelSoloCraft(page,{materialId,materialName,startingMaterials,recipeId,materials,resultId,gold}){
  const server=await isolatedServer();
  try{
   page.on('dialog',dialog=>dialog.dismiss());await load(page,server);
-  await page.evaluate(runeChapelCheckpoint,{party:['Aldric'],online:false,materials:['LT051','LT047']});
+  await page.evaluate(runeChapelCheckpoint,{party:['Aldric'],online:false,materials:startingMaterials});
   expect(await runeChapelAccess(page)).toBeNull();
   await page.locator('.tile[data-key="1,0"] .tname').click();
   await expect.poll(()=>runeChapelAccess(page)).toMatchObject({quest:'Q034',hero:'Aldric'});
   const save=await page.evaluate(()=>buildSaveFile('Rune Chapel unlocked'));
   runeChapelDowntime(save.state);
   await page.evaluate(file=>{lobbyClose();applyLoadedSave(file)},save);
-  await gatherRune(page,'LT063','Runestone Fragment');
-  await craftWithRuneChapelGathering(page,{recipeId:'CR049',materials:['LT051','LT063','LT047'],resultId:'EQ098',gold:30});
+  await gatherRune(page,materialId,materialName,startingMaterials.filter(id=>id===materialId).length);
+  await craftWithRuneChapelGathering(page,{recipeId,materials,resultId,gold});
  }finally{await server.close()}
+}
+
+for(const row of [
+ {recipeId:'CR049',name:'Traveler’s Charm',materialId:'LT063',materialName:'Runestone Fragment',startingMaterials:['LT051','LT047'],materials:['LT051','LT063','LT047'],resultId:'EQ098',gold:30},
+ {recipeId:'CR059',name:'Ring of Guarding',materialId:'LT064',materialName:'Enchanted Dust',startingMaterials:['LT097','LT102'],materials:['LT097','LT102','LT064'],resultId:'EQ102',gold:75},
+ {recipeId:'CR082',name:'Lantern of True Paths',materialId:'LT063',materialName:'Runestone Fragment',startingMaterials:['LT057','LT057','LT097'],materials:['LT057','LT057','LT063','LT097'],resultId:'EQ103',gold:80},
+ {recipeId:'CR084',name:'Staff of Embers',materialId:'LT064',materialName:'Enchanted Dust',startingMaterials:['LT043','LT043','LT103'],materials:['LT043','LT043','LT103','LT064'],resultId:'EQ062',gold:65},
+ {recipeId:'CR089',name:'Wand of Shadows',materialId:'LT064',materialName:'Enchanted Dust',startingMaterials:['LT104','LT060','LT064'],materials:['LT104','LT060','LT064','LT064'],resultId:'EQ072',gold:90},
+ {recipeId:'CR154',name:'Arcane Resin',materialId:'LT064',materialName:'Enchanted Dust',startingMaterials:['LT048','LT048','LT057'],materials:['LT048','LT048','LT064','LT057'],resultId:'LT065',gold:25},
+])test(`Friendly solo Q034 visit takes one stocked ${row.name} for the paid ${row.recipeId} craft`,async({page})=>{
+ await runeChapelSoloCraft(page,row);
 });
 
 test('Friendly room Q034 visit gathers Enchanted Dust after rejoin and saves the paid Runic Ink craft',async({browser})=>{
