@@ -179,8 +179,9 @@
  }
  function gatherPool(g,profession){
   const rank=Object.keys(TIER_AT),max=rank.indexOf(tier(g,profession));
-  // Leave source-bound Loot to its physical stock rules.
-  return (GATHER_MATERIALS[profession]||[]).filter(([tierRank,id])=>tierRank<=max&&!sourcedLoot.has(id)).map(([,id])=>id);
+  // Quest Items need an explicit grant. Source-bound Loot follows its physical stock rules.
+  return (GATHER_MATERIALS[profession]||[]).filter(([tierRank,id])=>
+   tierRank<=max&&!LOOT_META[id]?.quest&&!sourcedLoot.has(id)).map(([,id])=>id);
  }
  function validate(g,hero,type,profession=''){
   if(!g?.campaign||g.campaign.downtime!==true)return 'Downtime Activities are only available between Quest attempts.';
