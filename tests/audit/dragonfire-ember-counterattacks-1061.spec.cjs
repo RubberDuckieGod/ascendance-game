@@ -14,7 +14,7 @@ const phaseTest=test.extend({server:async({},use)=>{
  await once(socket,'listening');
  const port=socket.address().port,url=`http://127.0.0.1:${port}/`;
  await new Promise(resolve=>socket.close(resolve));
- const child=spawn(process.execPath,['server.js'],{cwd:path.join(__dirname,'../..'),
+ const child=spawn(process.execPath,['--preserve-symlinks','server.js'],{cwd:path.join(__dirname,'../..'),
   env:{...process.env,PORT:String(port),ASCENDANCE_DATA_DIR:dir},stdio:['ignore','pipe','pipe']});
  let output='';
  for(const stream of [child.stdout,child.stderr])stream.on('data',data=>{output=(output+data).slice(-6000)});
@@ -68,7 +68,7 @@ const reactions={
  Lucien:{id:'H015-005',name:'Riposte',cost:1},
 };
 
-function seed({hero,online,wrong,emptyDeck=false,immediate=false}){
+function seed({hero,online,wrong,emptyDeck=false,immediate=false,etched=false,commonWeapon=false}){
  const garruk=hero==='Garruk',kael=hero==='Kael',cardId=garruk?'H012-018':kael?'H009-018':'H015-005';
  const actions=kael&&(!online||immediate)?0:3;
  init('Q003',immediate?['Aldric',hero]:online?[hero,'Lyra']:[hero]);
@@ -101,6 +101,24 @@ function seed({hero,online,wrong,emptyDeck=false,immediate=false}){
  if(g.equipped[hero].Armor)addInventoryItem(hero,g.equipped[hero].Armor,'equipment',1);
  g.equipped[hero].Armor='EQ093';
  addInventoryItem(hero,'LT147','loot',1);
+ if(commonWeapon){
+  const stock=g.equipmentDecks.Uncommon,index=stock.indexOf('EQ004');
+  if(index<0)throw Error('Expected the stocked Steel Longsword.');
+  stock.splice(index,1);
+  if(g.equipped[hero].Weapon)addInventoryItem(hero,g.equipped[hero].Weapon,'equipment',1);
+  Object.assign(g.equipped[hero],{Weapon:'EQ004',Offhand:null,Shield:null});
+ }
+ if(etched){
+  g.gold=50;const enemies=tile.enemies;tile.enemies=[];tile.facilities=['Enchanting Table'];
+  Object.assign(g.campaign,{downtime:true,day:2,lastQuestOutcome:{quest:'Q003',day:1,outcome:'Completed'},
+   professionMastery3280:{Enchanting:4},afterQuestExplore32920:{active:false}});
+  addInventoryItem(hero,'LT069','loot',2);addInventoryItem(hero,'LT064','loot',1);
+  if(ascDowntimeRules33622.act(g,hero,'Craft').error)throw Error('Expected an actual Craft activity.');
+  const target=ascDowntimeRules33622.craftState(g,hero,'CR183').targets?.find(row=>row.slot==='Weapon');
+  const item=ascDowntimeRules33622.craft(g,hero,'CR183',{targetReference:target?.reference});
+  if(item.error||ascEquipmentInstances1061.weaponEtchingDamage(g,hero,'EQ004')!==1)throw Error(item.error||'The sword was not etched.');
+  tile.enemies=enemies;g.campaign.downtime=false;delete g.campaign.lastQuestOutcome;
+ }
  if(!online){
   lobbySetMultiplayerControls('local','LOCAL-EMBER-COUNTER',hero);
   render();
@@ -146,7 +164,7 @@ function view(game,hero,cardUid){
 const localView=(page,hero,cardUid)=>page.evaluate(({fn,hero,cardUid})=>(0,eval)('('+fn+')')(g,hero,cardUid),
  {fn:view.toString(),hero,cardUid});
 
-async function playSolo(browser,server,hero,{wrong=false}={}){
+async function playSolo(browser,server,hero,{wrong=false,commonWeapon=false}={}){
  const context=await browser.newContext();
  try{
   const page=await context.newPage(),reaction=reactions[hero],prompts=[];
@@ -157,7 +175,7 @@ async function playSolo(browser,server,hero,{wrong=false}={}){
    return dialog.dismiss();
   });
   await open(page,server.url);
-  const {cardUid}=await page.evaluate(seed,{hero,online:false,wrong});
+  const {cardUid}=await page.evaluate(seed,{hero,online:false,wrong,commonWeapon});
   const before=await localView(page,hero,cardUid);
   expect(before).toMatchObject({round:1,held:true,discard:0,receipt:null,ember:1,spends:0});
   await pass(page);
@@ -180,7 +198,7 @@ async function playSolo(browser,server,hero,{wrong=false}={}){
  }finally{await context.close()}
 }
 
-async function playRoom(browser,server,hero,info,{decline=false,emptyDeck=false}={}){
+async function playRoom(browser,server,hero,info,{decline=false,emptyDeck=false,etched=false,commonWeapon=false}={}){
  const code=`EMBERCOUNTER${hero}${Date.now()}`.toUpperCase(),file=path.join(server.dir,code+'.json');
  const contexts=await Promise.all([browser.newContext(),browser.newContext()]);
  const [owner,peer]=await Promise.all(contexts.map(context=>context.newPage()));
@@ -198,7 +216,7 @@ async function playRoom(browser,server,hero,info,{decline=false,emptyDeck=false}
    });
   }
   await Promise.all([open(owner,server.url),open(peer,server.url)]);
-  const {state,cardUid,uids}=await owner.evaluate(seed,{hero,online:true,wrong:false,emptyDeck});
+  const {state,cardUid,uids}=await owner.evaluate(seed,{hero,online:true,wrong:false,emptyDeck,etched,commonWeapon});
   fs.writeFileSync(file,JSON.stringify({room:code,state}));
   await join(owner,code,hero);await join(peer,code,'Lyra');
   await owner.waitForFunction(who=>ascRoomTurn33618.state()?.turnHero===who,hero);
@@ -226,6 +244,7 @@ async function playRoom(browser,server,hero,info,{decline=false,emptyDeck=false}
   else{
    expect(hit?.cardUid).toBe(cardUid);
    expect(hit?.strike?.afterDamage).toBeGreaterThan(0);
+   if(etched)expect(hit.strike.attack.etchedWeapon1061).toMatchObject({weaponId:'EQ004',instanceId:state.game.equippedInstances1061[hero].Weapon.instanceId,slot:'Weapon'});
    expect(result.enemyHp).toBe(before.enemyHp-hit.strike.afterDamage-1);
    expect(result.receipt).toMatchObject({round:1,eventId:hit.strike.attack.eventId});
   }
@@ -283,8 +302,8 @@ phaseTest('LT147 authenticated Riposte keeps the empty deck until the next Hero 
 });
 
 
-for(const hero of ['Kael','Lucien'])phaseTest(
- `LT147 ${reactions[hero].name} settles during the Goblin King’s immediate Last Stand`,async({browser,server},info)=>{
+for(const [hero,etched] of [['Kael',false],['Lucien',false],['Kael',true]])phaseTest(
+ `${etched?'CR183 and LT147':'LT147'} ${reactions[hero].name} settles during the Goblin King’s immediate Last Stand`,async({browser,server},info)=>{
   const code=`EMBERIMMEDIATE${hero}${Date.now()}`.toUpperCase(),file=path.join(server.dir,code+'.json');
   const contexts=await Promise.all([browser.newContext(),browser.newContext()]);
   const [worker,owner]=await Promise.all(contexts.map(context=>context.newPage())),wire=[];
@@ -300,7 +319,7 @@ for(const hero of ['Kael','Lucien'])phaseTest(
     });
    }
    await Promise.all([open(worker,server.url),open(owner,server.url)]);
-   const {state,cardUid}=await worker.evaluate(seed,{hero,online:true,immediate:true});
+   const {state,cardUid}=await worker.evaluate(seed,{hero,online:true,immediate:true,etched,commonWeapon:etched});
    fs.writeFileSync(file,JSON.stringify({room:code,state}));
    await join(worker,code,'Aldric');
    await join(owner,code,hero);
@@ -321,6 +340,10 @@ for(const hero of ['Kael','Lucien'])phaseTest(
    expect(after).toMatchObject({round:1,heroHp:before.heroHp,enemyHp:strike.enemyHpAfter-1,held:false,discard:1,
     ember:1,spends:1,receipt:{round:1,eventId:strike.attack.eventId}});
    expect(committed.roomAuthority3300.actions[hero]).toBe(initial.roomAuthority3300.actions[hero]-reaction.cost);
+   if(etched){
+    expect(initial.roomAuthority3300.actions.Kael).toBe(0);
+    expect(strike.attack.etchedWeapon1061).toMatchObject({weaponId:'EQ004',instanceId:expect.any(String)});
+   }
    expect(view(await canonical(owner),hero,cardUid)).toEqual(after);
    const prePhase=wire.find(({role,message})=>role==='Aldric'&&message.type==='ENEMY_ACTIVATION_RESOLVE1074')?.message;
    expect(prePhase.data.state.game.tiles['0,0'].enemies[0].hp).toBe(strike.enemyHpBefore);
@@ -337,3 +360,12 @@ for(const hero of ['Kael','Lucien'])phaseTest(
    throw error;
   }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
  });
+
+for(const hero of Object.keys(reactions)){
+ phaseTest(`CR183 and LT147 both resolve on the exact ${reactions[hero].name} Basic Attack in the room`,async({browser,server},info)=>{
+  test.setTimeout(105000);
+  const ordinary=await playSolo(browser,server,hero,{commonWeapon:true});
+  const etched=await playRoom(browser,server,hero,info,{commonWeapon:true,etched:true});
+  expect(etched.enemyHp).toBe(ordinary.enemyHp-1);
+ });
+}

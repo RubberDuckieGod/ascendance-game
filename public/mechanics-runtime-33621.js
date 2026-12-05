@@ -210,7 +210,7 @@ function localExtra(h,source){
  const root=window.ascHeroRuntime3362?.root()||(g.heroAbilityRuntime3362??={round:{},quest:{},turn:{},buffs:{},counters:{},flags:{}});if(root){root.counters['turn:'+h]=Math.max(1,Number(root.counters['turn:'+h]||0))+1;for(const key of Object.keys(root.turn))if(key.startsWith(h+'::'))delete root.turn[key]}
  window.ascStatus33627?.heroStart(h,{extra:true});if(!heroDefeated(h))drawCardsForHero(h,2);if(!heroDefeated(h)&&!heroHasCondition(h,'Stunned'))delete g.passedHeroes32521?.[h];log(`${heroDisplayName(h)} starts a full extra turn from ${source}: 3 Actions and 2 cards.`);render();return {extraTurn:source};
 }
-function localPendingExtra(h){if(S(h).pendingNight){delete S(h).pendingNight;localExtra(h,'EQ044')}}
+function localPendingExtra(h){if(window.ascGarrukTitan1061?.pending(g,h))return;if(S(h).pendingNight){delete S(h).pendingNight;localExtra(h,'EQ044')}}
 function attackMods(h,c,q){
  const s=S(h),enc=R.encounter(g),mods={bonus:0,post:0},enemyId=q.en?.roomEnemyId3301,traits=String(c?.traits||'');
  const priorWhetstone=g.pendingWeaponAttack33621?.whetstone1061,priorFletching=g.pendingWeaponAttack33621?.owlbearFletching1061,priorOil=g.pendingWeaponAttack33621?.goblinbaneOil1061;

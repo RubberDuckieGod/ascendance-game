@@ -8,7 +8,7 @@ test.beforeAll(async()=>{
  const listener=net.createServer().listen(0,'127.0.0.1');await once(listener,'listening');
  const port=listener.address().port,url=`http://127.0.0.1:${port}/`;
  await new Promise(resolve=>listener.close(resolve));
- const child=spawn(process.execPath,['server.js'],{cwd:path.join(__dirname,'../..'),env:{...process.env,PORT:String(port),ASCENDANCE_DATA_DIR:dir},stdio:['ignore','pipe','pipe']});
+ const child=spawn(process.execPath,['--preserve-symlinks','server.js'],{cwd:path.join(__dirname,'../..'),env:{...process.env,PORT:String(port),ASCENDANCE_DATA_DIR:dir},stdio:['ignore','pipe','pipe']});
  let log='';for(const stream of [child.stdout,child.stderr])stream.on('data',data=>{log=(log+data).slice(-10000)});
  server={dir,url,child,log:()=>log};
  await expect.poll(async()=>{if(child.exitCode!==null)throw Error(log);try{return(await fetch(url+'health')).ok}catch{return false}},{timeout:15000}).toBe(true);
@@ -28,7 +28,7 @@ async function open(page){
  await page.goto(server.url,{waitUntil:'domcontentloaded'});
  await page.waitForFunction(()=>window.ascEnemyRuntime1074?.ready()&&window.ascEnemyHeroAttack1074?.crossbowCopy&&window.ascQuestTransition33626?.ready());
 }
-function arena({online=false,hero='Aldric',weapon='EQ057',unloaded=false,ember=false,actions=3}={}){
+function arena({online=false,hero='Aldric',weapon='EQ057',unloaded=false,etched=false,ember=false,actions=3}={}){
  init('Q003',online?[hero,'Lyra']:[hero]);lobbyClose();
  g.campaign.instanceId32537='explosive-crossbow-native';
  g.activeHero=g.turnHero=hero;g.round=1;g.phase='Hero Phase';
@@ -39,6 +39,18 @@ function arena({online=false,hero='Aldric',weapon='EQ057',unloaded=false,ember=f
  g.tiles['1,0']=tile('Target Location',{W:1,E:1},[foe('Selected Enemy'),foe('Nearby Enemy'),foe('Frail Enemy',2)]);
  g.tiles['2,0']=tile('Other Location',{W:1},[foe('Other Location Enemy')]);
  g.equipped[hero]={Weapon:weapon,Armor:null,Shield:null,Offhand:null,Accessory:[]};
+ if(etched){
+  Object.assign(g.campaign,{downtime:true,day:2,professionMastery3280:{Enchanting:4},lastQuestOutcome:{quest:'Q003',day:1,outcome:'Completed'}});
+  origin.facilities=['Enchanting Table'];g.gold=50;
+  g.inventory[hero]=[{key:'loot:LT069',kind:'loot',id:'LT069',qty:2},{key:'loot:LT064',kind:'loot',id:'LT064',qty:1}];
+  const activity=ascDowntimeRules33622.act(g,hero,'Craft');if(activity.error)throw Error(activity.error);
+  const plan=ascDowntimeRules33622.craftState(g,hero,'CR183');
+  const target=plan.targets?.find(row=>row.slot==='Weapon');
+  if(!target)throw Error(JSON.stringify(plan));
+  const crafted=ascDowntimeRules33622.craft(g,hero,'CR183',{targetReference:target.reference});
+  if(crafted.error)throw Error(crafted.error);
+  g.campaign.downtime=false;delete g.campaign.lastQuestOutcome;
+ }
  for(const rarity of Object.keys(g.equipmentDecks))g.equipmentDecks[rarity]=g.equipmentDecks[rarity].filter(id=>id!==weapon);
  const body=ascStatusRules33627.body(g,hero);body.actions=actions;
  if(ember){
@@ -65,9 +77,11 @@ async function join(page,code,hero){
 }
 function observe(game,hero='Aldric'){
  const foes=name=>game.tiles['1,0'].enemies.find(enemy=>enemy.name===name);
+ const physical=game.equippedInstances1061?.[hero]?.Weapon;
+ const loadKey=physical?.id==='EQ057'?'copy:'+physical.instanceId:'EQ057';
  return {hp:foes('Selected Enemy')?.hp,neighbor:foes('Nearby Enemy')?.hp,fire:foes('Nearby Enemy')?.enemyState1074?.fireSinceActivation===true,
   frail:foes('Frail Enemy')?.hp??0,other:game.tiles['2,0'].enemies[0].hp,
-  actions:hero==='Aldric'?game.actions:game.heroRuntimeStates[hero].actions,unloaded:game.explosiveCrossbow1061?.EQ057===true};
+  actions:hero==='Aldric'?game.actions:game.heroRuntimeStates[hero].actions,unloaded:game.explosiveCrossbow1061?.[loadKey]===true};
 }
 const read=(page,hero='Aldric')=>page.evaluate(({hero,code})=>(0,eval)('('+code+')')(g,hero),{hero,code:observe.toString()});
 const bolt=page=>page.getByRole('button',{name:'Explosive Bolt · 1 Action',exact:true});
@@ -106,7 +120,8 @@ test('EQ057 native Bolt splashes when protection absorbs the whole primary hit',
  await bolt(page).click();
  await expect.poll(()=>read(page)).toMatchObject({hp:30,actions:2,neighbor:28,frail:0,other:30,unloaded:true});
 });
-test('EQ057 authenticated Bolt and Reload commit exact target damage and load state through rejoin',async({browser})=>{
+for(const [etched,ember] of [[false,false],[true,false],[true,true]])test(ember?'CR183 and LT147 stack on the same paid Explosive Bolt and leave its splash at two':etched?'EQ057 etched Explosive Bolt adds one primary damage, keeps two-point splash, and waits for Reload':
+ 'EQ057 authenticated Bolt and Reload commit exact target damage and load state through rejoin',async({browser})=>{
  test.setTimeout(65000);
  const contexts=await Promise.all([browser.newContext(),browser.newContext()]);
  try{
@@ -116,7 +131,8 @@ test('EQ057 authenticated Bolt and Reload commit exact target damage and load st
    socket.on('framereceived',({payload})=>{const m=JSON.parse(String(payload));if(/^COMBAT_COMMAND_(?:ACK|REJECTED)$/.test(m.type))responses.push(m);});
   });
   await Promise.all([open(owner),open(peer)]);
-  const state=await owner.evaluate(arena,{online:true}),code='EXPLOSIVECROSSBOW'+Date.now(),file=path.join(server.dir,code+'.json');
+  const state=await owner.evaluate(arena,{online:true,etched,ember}),code='EXPLOSIVECROSSBOW'+Date.now(),file=path.join(server.dir,code+'.json');
+  const physicalId=state.game.equippedInstances1061?.Aldric?.Weapon?.instanceId;
   fs.writeFileSync(file,JSON.stringify({room:code,state}));
   await join(owner,code,'Aldric');await join(peer,code,'Lyra');
   await bolt(owner).click();
@@ -132,6 +148,16 @@ test('EQ057 authenticated Bolt and Reload commit exact target damage and load st
   await attack(owner);
   expect(await read(owner)).toEqual(fired);
   const shot=commands.find(command=>command.enemyEvents1074.some(event=>event.attack?.explosiveBolt1061));
+  const primary=shot.enemyEvents1074.find(event=>event.attack?.explosiveBolt1061);
+  expect(primary.attack.etchedWeapon1061).toEqual(etched?{weaponId:'EQ057',instanceId:physicalId,slot:'Weapon'}:undefined);
+  expect(primary.afterDamage).toBe(primary.incoming+Number(etched)+Number(ember));
+  expect(primary.attack.dragonfireEmber1061).toBe(ember||undefined);
+  if(ember){
+   const saved=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+   expect(saved.dragonfireEmber1061.Aldric).toMatchObject({round:1,eventId:primary.attack.eventId});
+  }
+  expect(fired.hp).toBe(30-primary.afterDamage);
+  expect(shot.enemyEvents1074.filter(event=>event.attack?.etchedWeapon1061)).toHaveLength(Number(etched));
   await owner.evaluate(command=>mpSend('COMBAT_COMMAND',{
    ...command,id:command.id+'-repeat',changes:[],
    enemyEvents1074:command.enemyEvents1074.map(event=>({...event,attack:{...event.attack,eventId:event.attack.eventId+'-repeat'}})),

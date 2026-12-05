@@ -2517,3 +2517,242 @@ test('CR184 room owns the exact Armor across rollback, replay, strip and restart
   await stopHost(host);await fs.rm(dir,{recursive:true,force:true});
  }
 });
+
+test('Runic Apprentice’s Staff consumes the exact Encounter discount only once in the authenticated room', {timeout:20000}, async()=>{
+ const W=require('../public/enemy-world-v1074.js');
+ const dir=await fs.mkdtemp(path.join(os.tmpdir(),'asc-runic-apprentice-room-')),players=[];
+ let host;
+ try{
+  const game=fixture(),port=await reservePort(),file=path.join(dir,`${room}.json`),hero='Vaelis';
+  for(const field of ['masterworksDowntime1061','masterworksDowntimeAuthority1061'])delete game.campaign[field];
+  game.campaign.professionMastery3280={Enchanting:4};
+  game.gold=50;game.partyHeroes=['Vaelis','Aldric'];game.activeHero=hero;
+  const spell=(id,name,rules)=>({id,uid:'arcane-'+id,name,rules,category:'Attack',speed:'Action',cost:2,range:'Your Location',traits:'Arcane; Spell'});
+  const first=spell('H004-004','Arcane Surge','Make a basic Attack.'),second=spell('H004-003','Frost Nova','Each chosen enemy suffers a basic Attack.');
+  game.heroRuntimeStates={Vaelis:{hp:12,maxHp:12,x:0,y:0,actions:3,conditions:[],hand:[first,second],deck:[],discard:[]}};
+  game.inventory={Vaelis:[item('LT069',2),item('LT064',1)],Aldric:[]};
+  game.equipped={Vaelis:{Weapon:'EQ061',Accessory:[]},Aldric:{Accessory:[]}};
+  game.tiles['0,0'].facilities=['Enchanting Table'];game.tiles['0,0'].revealed=true;
+  assert.equal(legacy.act(game,hero,'Craft').error,undefined);
+  const target=legacy.craftState(game,hero,'CR183').targets.find(row=>row.slot==='Weapon');
+  const craft=legacy.craft(game,hero,'CR183',{targetReference:target.reference,commandId:'socket-apprentice-craft'});
+  assert.equal(craft.error,undefined);
+  game.campaign.downtime=false;delete game.campaign.lastQuestOutcome;game.campaign.questStatus={Q025:'Available'};
+  const encounter='ENC1070-apprentice-proof';
+  game.activeEncounter320={id:'EN001',token:encounter,name:'Goblin Ambush'};
+  game.tiles['0,0'].enemies=[{id:'E029',hp:30,max:30,armor:0,conditions:[],encounterToken:encounter}];
+  await fs.writeFile(file,JSON.stringify({state:{game,adventureStarted32723:true}}));
+  host=await startHost(dir,port);
+  const owner=await connect(port,hero),peer=await connect(port,'Aldric');players.push(owner,peer);
+  const exchange=(type,data)=>owner.wait(owner.send(type,{hero,round:game.round,questEpoch33626:epoch,...data}),packet=>
+   [type+'_ACK',type+'_REJECTED'].includes(packet.type)&&packet.data.id===data.id);
+  assert.equal((await exchange('TURN_COMMAND',{id:'start-apprentice-turn',op:'CLAIM_TURN'})).type,'TURN_COMMAND_ACK');
+  const current=async()=> (await owner.state()).data.game;
+  const strike=async(id,card,proof)=>{
+   const g=await current(),enemy=g.tiles['0,0'].enemies[0];
+   const attack={attackerId:hero,isAttack:true,melee:true,eventId:id+'-hit',equipmentCard1061:card.id,
+    etchedWeapon1061:{weaponId:'EQ061',instanceId:craft.attachment.targetId,slot:'Weapon',cardId:card.id,cardUid:card.uid,...proof}};
+   const change={enemyId:enemy.roomEnemyId3301,hpDelta:-4};
+   return exchange('COMBAT_COMMAND',{id,changes:[change],sourceHash1074:W.C.source.sha256,enemyEvents1074:[
+    {enemyId:change.enemyId,incoming:3,afterDamage:4,beforeState:enemy.enemyState1074||{},attack,sourceHash1074:W.C.source.sha256}
+   ]});
+  };
+  const staffCast={cardId:first.id,cardUid:first.uid,encounter};
+  const spellweaverCast={cardId:first.id,cardUid:first.uid,round:game.round};
+  const zero=await strike('first-apprentice-spell',first,{staffCast,spellweaverCast});
+  assert.equal(zero.type,'COMBAT_COMMAND_ACK',zero.data.reason);
+  const state=await current();
+  assert.equal(state.heroRuntimeStates.Vaelis.actions,3);
+  assert.equal(state.tiles['0,0'].enemies[0].hp,26);
+  assert.deepEqual(state.enemyRules1074.runicApprenticeCasts1061.Vaelis,{...staffCast,attack:true});
+  const replay=await strike('fresh-id-old-apprentice-proof',first,{staffCast,spellweaverCast});
+  assert.equal(replay.type,'COMBAT_COMMAND_REJECTED');
+  assert.match(replay.data.reason,/actual Attack with this etched Weapon/);
+  assert.equal((await current()).tiles['0,0'].enemies[0].hp,26);
+  const paid=await exchange('TURN_COMMAND',{id:'full-second-arcane-cost',op:'ADJUST_ACTIONS',delta:-2,reason:'runic-weapon-attack-payment',combatPending33621:true});
+  assert.equal(paid.type,'TURN_COMMAND_ACK',paid.data.reason);
+  const ordinary=await strike('second-apprentice-spell',second,{});
+  assert.equal(ordinary.type,'COMBAT_COMMAND_ACK',ordinary.data.reason);
+  assert.equal((await peer.state()).data.game.tiles['0,0'].enemies[0].hp,22);
+  assert.equal((await current()).heroRuntimeStates.Vaelis.actions,1);
+ }finally{
+  for(const player of players)player.socket.terminate();
+  await stopHost(host);await fs.rm(dir,{recursive:true,force:true});
+ }
+});
+
+test('Time Stop rejects unearned uses and holds a zero-Action room turn until its durable choice', {timeout:20000}, async()=>{
+ const W=require('../public/enemy-world-v1074.js');
+ const dir=await fs.mkdtemp(path.join(os.tmpdir(),'asc-time-stop-room-')),players=[];
+ let host;
+ try{
+  const game=fixture(),port=await reservePort(),file=path.join(dir,`${room}.json`),hero='Vaelis';
+  delete game.campaign.lastQuestOutcome;
+  game.campaign.downtime=false;game.campaign.questStatus={Q025:'Available'};game.partyHeroes=[hero,'Aldric'];game.activeHero=hero;
+  const timeStop={id:'H004-020',uid:'owned-time-stop',name:'Time Stop',category:'Signature',speed:'Action',cost:3,traits:'Arcane; Spell'};
+  const spell={id:'H004-001',uid:'owned-bolt',name:'Arcane Bolt',category:'Attack',speed:'Action',cost:1,range:'Your Location',traits:'Arcane; Spell',rules:'Make a basic Attack.'};
+  game.heroRuntimeStates={Vaelis:{hp:12,maxHp:12,x:0,y:0,actions:3,conditions:[],hand:[timeStop,spell],deck:[],discard:[],playedSpellRound:game.round}};
+  game.inventory={Vaelis:[],Aldric:[]};game.equipped={Vaelis:{Weapon:'EQ063',Accessory:[]},Aldric:{Accessory:[]}};
+  game.tiles['0,0'].revealed=true;
+  game.tiles['0,0'].enemies=[{id:'E029',hp:30,max:30,armor:0,conditions:[]}];
+  await fs.writeFile(file,JSON.stringify({state:{game,adventureStarted32723:true}}));
+  host=await startHost(dir,port);
+  let owner=await connect(port,hero),peer=await connect(port,'Aldric');players.push(owner,peer);
+  const exchange=(type,data,player=owner)=>player.wait(player.send(type,{hero,round:game.round,questEpoch33626:epoch,...data}),packet=>
+   [type+'_ACK',type+'_REJECTED'].includes(packet.type)&&packet.data.id===data.id);
+  const current=async()=> (await owner.state()).data.game;
+  const strike=async(id,claim,player=owner)=>{
+   const g=await current(),enemy=g.tiles['0,0'].enemies[0],enemyId=enemy.roomEnemyId3301;
+   const attack={attackerId:hero,isAttack:true,melee:true,eventId:id+'-hit',equipmentCard1061:spell.id,timeStopCardUid1061:spell.uid};
+   return exchange('COMBAT_COMMAND',{id,weaponAttack33621:{runicTimeStop1061:claim},changes:[{enemyId,hpDelta:-3}],
+    sourceHash1074:W.C.source.sha256,enemyEvents1074:[{enemyId,incoming:3,afterDamage:3,beforeState:enemy.enemyState1074||{},attack,sourceHash1074:W.C.source.sha256}]},player);
+  };
+  const command={id:'use-time-stop',op:'RUNIC_TIME_STOP_START_1061',cardUid:timeStop.uid};
+  assert.equal((await exchange('TURN_COMMAND',{id:'start-vaelis-turn',op:'CLAIM_TURN'})).type,'TURN_COMMAND_ACK');
+  assert.equal((await strike('no-printed-offer',{offerId:'fake',cardId:spell.id,cardUid:spell.uid})).type,'COMBAT_COMMAND_REJECTED');
+  assert.equal((await exchange('MECHANICS_COMMAND',command,peer)).type,'MECHANICS_COMMAND_REJECTED');
+  await fs.mkdir(file+'.tmp');
+  assert.match((await exchange('MECHANICS_COMMAND',command)).data.reason,/could not be saved/);
+  assert.equal((await current()).heroRuntimeStates.Vaelis.actions,3);
+  assert.equal((await current()).campaign.runicTimeStopUse1061,undefined);
+  await fs.rmdir(file+'.tmp');
+  const accepted=await exchange('MECHANICS_COMMAND',command);
+  assert.equal(accepted.type,'MECHANICS_COMMAND_ACK',accepted.data.reason);
+  assert.equal(accepted.data.result.cost,3);
+  assert.equal(accepted.data.turn.actions.Vaelis,0);
+  assert.equal(accepted.data.turn.pendingByHero.Vaelis,true);
+  const offer=(await current()).runicTimeStopOffer1061;
+  assert.ok(offer.id);
+  assert.match((await exchange('TURN_COMMAND',{id:'pass-unresolved-time-stop',op:'PASS'})).data.reason,/additional Time Stop card/);
+  const noPending=await exchange('TURN_COMMAND',{id:'false-pending-time-stop',op:'STATUS',pending:false});
+  assert.equal(noPending.data.turn.pendingByHero.Vaelis,true);
+  await stopHost(host);
+  host=await startHost(dir,port);
+  owner=await connect(port,hero);players.push(owner);
+  const joined=await current();
+  assert.equal(joined.runicTimeStopOffer1061.id,offer.id);
+  assert.equal(joined.roomAuthority3300.turnHero,'Vaelis');
+  assert.equal((await exchange('MECHANICS_COMMAND',command)).data.duplicate,true);
+  const claim={offerId:offer.id,cardId:spell.id,cardUid:spell.uid};
+  await fs.mkdir(file+'.tmp');
+  assert.equal((await strike('retry-time-stop-bolt',claim)).type,'COMBAT_COMMAND_REJECTED');
+  assert.equal((await current()).runicTimeStopOffer1061.id,offer.id);
+  assert.equal((await current()).tiles['0,0'].enemies[0].hp,30);
+  await fs.rmdir(file+'.tmp');
+  const hit=await strike('retry-time-stop-bolt',claim);
+  assert.equal(hit.type,'COMBAT_COMMAND_ACK',hit.data.reason);
+  const done=await current();
+  assert.equal(done.runicTimeStopOffer1061,undefined);
+  assert.deepEqual(done.heroRuntimeStates.Vaelis.discard.map(card=>card.id),[timeStop.id,spell.id]);
+  assert.equal(done.heroRuntimeStates.Vaelis.actions,0);
+  assert.equal(done.tiles['0,0'].enemies[0].hp,27);
+  assert.equal((await strike('repeat-time-stop-bolt',claim)).type,'COMBAT_COMMAND_REJECTED');
+ }finally{
+  for(const player of players)player.socket.terminate();
+  await stopHost(host);await fs.rm(dir,{recursive:true,force:true});
+ }
+});
+
+for(const mode of ['progression','parallel','echo'])test(mode==='echo'?'Runic Vaelis Master of Reality echoes exactly three actual Spells':
+ mode==='parallel'?'Runic Vaelis Parallel Casting authorizes one zero-Action different Spell':
+ 'Runic Vaelis progression accepts the two earned same-round Spell discounts, once each', {timeout:20000}, async()=>{
+ const parallel=mode!=='progression',echo=mode==='echo';
+ const W=require('../public/enemy-world-v1074.js');
+ const dir=await fs.mkdtemp(path.join(os.tmpdir(),'asc-runic-progression-room-')),players=[];
+ let host;
+ try{
+  const game=fixture(),port=await reservePort(),file=path.join(dir,`${room}.json`),hero='Vaelis';
+  for(const field of ['masterworksDowntime1061','masterworksDowntimeAuthority1061'])delete game.campaign[field];
+  game.campaign.professionMastery3280={Enchanting:4};
+  game.gold=50;game.partyHeroes=[hero,'Aldric'];game.activeHero=hero;
+  game.levels={Vaelis:echo?16:parallel?14:9,Aldric:1};game.xp={Vaelis:echo?13500:parallel?10400:4400,Aldric:0};
+  const spell=(id,name,cost=2)=>({id,uid:'progression-'+id,name,rules:'Make a basic Attack.',category:'Attack',speed:'Action',cost,range:'Your Location',traits:'Arcane; Spell'});
+  const cards=[spell('H004-004','Arcane Surge'),parallel?spell('H004-001','Arcane Bolt',1):spell('H004-003','Frost Nova'),spell('H004-006','Meteor Shard')];
+  game.heroRuntimeStates={Vaelis:{hp:12,maxHp:12,x:0,y:0,actions:3,conditions:[],hand:cards,deck:[],discard:[]}};
+  game.inventory={Vaelis:[item('LT069',2),item('LT064',1)],Aldric:[]};game.equipped={Vaelis:{Weapon:'EQ063',Accessory:[]},Aldric:{Accessory:[]}};
+  game.tiles['0,0'].facilities=['Enchanting Table'];game.tiles['0,0'].revealed=true;
+  assert.equal(legacy.act(game,hero,'Craft').error,undefined);
+  const target=legacy.craftState(game,hero,'CR183').targets.find(row=>row.slot==='Weapon');
+  const craft=legacy.craft(game,hero,'CR183',{targetReference:target.reference,commandId:'room-progression-etching'});
+  assert.equal(craft.error,undefined);
+  game.campaign.downtime=false;delete game.campaign.lastQuestOutcome;game.campaign.questStatus={Q025:'Available'};
+  game.tiles['0,0'].enemies=[{id:'E029',hp:30,max:30,armor:0,conditions:[]}];
+  await fs.writeFile(file,JSON.stringify({state:{game,adventureStarted32723:true}}));
+  host=await startHost(dir,port);
+  const owner=await connect(port,hero),peer=await connect(port,'Aldric');players.push(owner,peer);
+  const exchange=(type,data)=>owner.wait(owner.send(type,{hero,round:game.round,questEpoch33626:epoch,...data}),packet=>
+   [type+'_ACK',type+'_REJECTED'].includes(packet.type)&&packet.data.id===data.id);
+  assert.equal((await exchange('TURN_COMMAND',{id:'start-progression-turn',op:'CLAIM_TURN'})).type,'TURN_COMMAND_ACK');
+  const current=async()=> (await owner.state()).data.game;
+  const strike=async(id,card,proof,echoClaim)=>{
+   const g=await current(),enemy=g.tiles['0,0'].enemies[0],enemyId=enemy.roomEnemyId3301;
+   const attack={attackerId:hero,isAttack:true,melee:true,eventId:id+'-hit',equipmentCard1061:card.id,
+    etchedWeapon1061:{weaponId:'EQ063',instanceId:craft.attachment.targetId,slot:'Weapon',cardId:card.id,cardUid:card.uid,...proof},
+    ...(echoClaim?{runicEchoUid1061:card.uid}:{})};
+   return exchange('COMBAT_COMMAND',{id,...(echoClaim?{weaponAttack33621:{runicRealityEcho1061:echoClaim}}:{}),changes:[{enemyId,hpDelta:-4}],sourceHash1074:W.C.source.sha256,enemyEvents1074:[
+    {enemyId,incoming:3,afterDamage:4,beforeState:enemy.enemyState1074||{},attack,sourceHash1074:W.C.source.sha256}
+   ]});
+  };
+  const claim=(card,previous)=>({cardId:card.id,cardUid:card.uid,round:game.round,...(previous?{previous}:{})});
+  const parallelClaim={...claim(cards[1]),firstCardId:cards[0].id,firstCardUid:cards[0].uid};
+  assert.equal((await strike('unearned-progression',cards[1],{progressionCast:claim(cards[1],1)})).type,'COMBAT_COMMAND_REJECTED');
+  if(parallel)assert.equal((await strike('unearned-parallel',cards[1],{parallelCast:parallelClaim})).type,'COMBAT_COMMAND_REJECTED');
+  let remaining=3;
+  if(echo){
+   assert.equal((await strike('unearned-echo',cards[0],{},{cardId:cards[0].id,cardUid:cards[0].uid,sourceUid:cards[0].uid})).type,'COMBAT_COMMAND_REJECTED');
+   const command={id:'use-master-reality',op:'RUNIC_MASTER_REALITY_1061'};
+   await fs.mkdir(file+'.tmp');
+   assert.match((await exchange('MECHANICS_COMMAND',command)).data.reason,/could not be saved/);
+   assert.equal((await current()).heroRuntimeStates.Vaelis.actions,3);
+   await fs.rmdir(file+'.tmp');
+   const started=await exchange('MECHANICS_COMMAND',command);
+   assert.equal(started.type,'MECHANICS_COMMAND_ACK',started.data.reason);
+   assert.equal(started.data.result.cost,1);
+   assert.equal((await exchange('MECHANICS_COMMAND',{...command,id:'repeat-master-reality'})).type,'MECHANICS_COMMAND_REJECTED');
+   remaining--;
+  }
+  for(let index=0;index<cards.length;index++){
+   const card=cards[index],cast=claim(card,index);
+   if(!parallel||index!==1){
+    const paid=await exchange('TURN_COMMAND',{id:'pay-progression-'+index,op:'ADJUST_ACTIONS',delta:-1,reason:'runic-weapon-attack-payment',combatPending33621:true});
+    assert.equal(paid.type,'TURN_COMMAND_ACK',paid.data.reason);
+    remaining--;
+   }
+   if(index===1)assert.equal((await strike('wrong-progression-step',card,{progressionCast:claim(card,2)})).type,'COMBAT_COMMAND_REJECTED');
+   const proof=index?{progressionCast:cast}:{spellweaverCast:cast};
+   if(parallel&&index===1)proof.parallelCast=parallelClaim;
+   const hit=await strike('progression-cast-'+index,card,proof);
+   assert.equal(hit.type,'COMBAT_COMMAND_ACK',hit.data.reason);
+   const g=await current();
+   assert.equal(g.heroRuntimeStates.Vaelis.actions,remaining);
+   assert.equal(g.tiles['0,0'].enemies[0].hp,30-(echo?8*index+4:4*(index+1)));
+   if(echo){
+    const grant=Object.values(g.runicMasterReality1061.echoes).find(row=>row.sourceUid===card.uid);
+    const copy=g.heroRuntimeStates.Vaelis.hand.find(row=>row.uid===grant.uid);
+    const echoClaim={cardId:copy.id,cardUid:copy.uid,sourceUid:card.uid};
+    assert.equal(copy.cost,0);
+    if(index===2)assert.equal(g.roomAuthority3300.turnHero,'Vaelis');
+    assert.equal((await strike('forged-echo-'+index,copy,{},{...echoClaim,sourceUid:'fake-copy'})).type,'COMBAT_COMMAND_REJECTED');
+    const spent=await strike('echo-'+index,copy,{},echoClaim);
+    assert.equal(spent.type,'COMBAT_COMMAND_ACK',spent.data.reason);
+    const next=await current();
+    assert.equal(next.heroRuntimeStates.Vaelis.actions,remaining);
+    assert.equal(next.tiles['0,0'].enemies[0].hp,30-8*(index+1));
+    assert.equal(next.runicMasterReality1061.echoes[copy.uid].used,true);
+    assert.equal(Object.values(next.runicMasterReality1061.echoes).length,index+1);
+    for(const zone of ['hand','deck','discard'])assert.equal(next.heroRuntimeStates.Vaelis[zone].some(row=>row.uid===copy.uid),false);
+    assert.equal((await strike('repeat-echo-'+index,copy,{},echoClaim)).type,'COMBAT_COMMAND_REJECTED');
+   }
+   assert.deepEqual(g.enemyRules1074.runicVaelisSpells1061.resolved.map(row=>row.cardUid),cards.slice(0,index+1).map(row=>row.uid));
+  }
+  if(parallel){
+   assert.deepEqual((await current()).enemyRules1074.runicVaelisSpells1061.parallel,parallelClaim);
+   assert.equal((await strike('no-repeat-parallel',cards[1],{parallelCast:parallelClaim})).type,'COMBAT_COMMAND_REJECTED');
+  }
+  assert.equal((await strike('duplicate-progression',cards[2],{progressionCast:claim(cards[2],2)})).type,'COMBAT_COMMAND_REJECTED');
+  assert.equal((await peer.state()).data.game.tiles['0,0'].enemies[0].hp,echo?6:18);
+ }finally{
+  for(const player of players)player.socket.terminate();
+  await stopHost(host);await fs.rm(dir,{recursive:true,force:true});
+ }
+});

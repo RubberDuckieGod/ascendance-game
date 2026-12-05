@@ -85,7 +85,11 @@ function playHuntRicochet(g,h,card,rule){
  if(hit.damage>0&&firstKey){
   const targets=rule.ricochetTargets(g,{key:firstKey,en:first.en}).map(target=>({...target,name:`${target.en.name} — ${target.t.name}`}));
   const second=choose(targets,`${card.name}: choose a second Enemy within 1 connection of the first`,true);
-  if(second)globalThis.extraBasicAttackAgainst(h,second,`${card.name} — basic Attack`);
+  if(second){
+   const strike=()=>globalThis.extraBasicAttackAgainst(h,second,`${card.name} — basic Attack`);
+   if(window.ascEnemyRuntime1074?.withEtchedCardContinuation)ascEnemyRuntime1074.withEtchedCardContinuation(h,card,second.en,first.en,strike);
+   else strike();
+  }
  }
  globalThis.discardExtraCard(h,card);
  return true;

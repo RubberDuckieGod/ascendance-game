@@ -250,3 +250,72 @@ test('H015-020 resolves an equipped Halberd follow-up and earned Fancy Footwork 
   expect(saved.heroRuntimeStates.Lucien.equipmentLoot33612['eq032:round']).toBe(saved.round);
  }finally{await other.close()}
 });
+
+test('H015-020 adds Runic Weapon Etching to each actual paid Finale strike after reconnect',async({page,browser})=>{
+ test.setTimeout(120000);
+ const context=await browser.newContext(),peer=await context.newPage();
+ const code=('FINALE-ETCH-'+randomUUID().slice(0,12)).toUpperCase(),sent=new Map();
+ page.on('websocket',socket=>socket.on('framesent',frame=>{
+  try{const message=JSON.parse(frame.payload);if(message.type==='COMBAT_COMMAND')sent.set(message.data.id,message.data)}catch(_){}
+ }));
+ page.on('dialog',dialog=>{
+  if(dialog.type()!=='prompt'||!dialog.message().startsWith('Perfect Finale: choose the first'))return dialog.dismiss();
+  const east=dialog.message().split('\n').find(line=>line.includes('Finale east'));
+  return dialog.accept(east.match(/^\d+/)[0]);
+ });
+ peer.on('dialog',dialog=>dialog.dismiss());
+ const listen=page=>page.evaluate(()=>{
+  window.finaleEtchPackets=[];
+  const handle=mpHandleMessage;
+  mpHandleMessage=function(message){finaleEtchPackets.push(message);return handle.apply(this,arguments)};
+ });
+ try{
+  await Promise.all([open(page),open(peer)]);
+  const seed=await page.evaluate(fn=>{
+   init('Q003',['Lucien','Aldric']);(0,eval)('('+fn+')')();lobbyClose();
+   g.campaign.instanceId32537='etched-finale-instance';
+   g.campaign.downtime=true;g.campaign.day=2;
+   g.campaign.lastQuestOutcome={quest:'Q003',day:1,outcome:'Completed'};
+   g.campaign.professionMastery3280={Enchanting:4};g.gold=50;
+   g.tiles['0,0'].facilities=['Enchanting Table'];
+   g.equipped.Lucien.Weapon='EQ003';
+   g.inventory.Lucien=[{kind:'loot',key:'loot:LT069',id:'LT069',qty:2},{kind:'loot',key:'loot:LT064',id:'LT064',qty:1}];
+   ascDowntimeRules33622.act(g,'Lucien','Craft');
+   const plan=ascDowntimeRules33622.craftState(g,'Lucien','CR183');
+   if(!plan.targets)throw Error(JSON.stringify(plan));
+   const result=ascDowntimeRules33622.craft(g,'Lucien','CR183',{targetReference:plan.targets[0].reference});
+   if(result.error)throw Error(result.error);
+   g.campaign.downtime=false;delete g.campaign.lastQuestOutcome;
+   for(const enemy of g.tiles['1,0'].enemies)enemy.hp=enemy.max=enemy.maxHp=40;
+   g.adventureStarted32723=true;
+   const state=serializableGameState();state.adventureStarted32723=true;
+   return state;
+  },arrange.toString());
+  fs.writeFileSync(path.join(server.directory,code+'.json'),JSON.stringify({room:code,state:seed}));
+  await listen(page);await connect(page,code,'Lucien');await connect(peer,code,'Aldric');
+  await page.waitForFunction(()=>document.body.dataset.ascAdventureActive==='1');
+  await page.evaluate(()=>ascRoomTurn33618.claim());
+  await page.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Lucien');
+  await page.locator('#runtimeHeroHand button').filter({hasText:'Perfect Finale'}).click();
+  await expect.poll(()=>page.evaluate(state)).toMatchObject({actions:0,sequence:{steps:1,attacked:0}});
+  for(const target of ['East enemy','Second East enemy']){
+   const before=await page.evaluate(()=>finaleEtchPackets.length);
+   await page.getByRole('button',{name:'Attack '+target,exact:true}).click();
+   const ack=await page.waitForFunction(start=>finaleEtchPackets.slice(start).find(message=>
+    ['COMBAT_COMMAND_ACK','COMBAT_COMMAND_REJECTED'].includes(message.type)),before,{timeout:15000});
+   const packet=await ack.jsonValue();
+   expect(packet.type,packet.data.reason).toBe('COMBAT_COMMAND_ACK');
+   const proof=sent.get(packet.data.id),hit=packet.data.applied[0],event=proof.enemyEvents1074[0];
+   expect(event.attack.etchedWeapon1061).toMatchObject({weaponId:'EQ003',instanceId:expect.any(String),
+    finaleId:proof.weaponAttack33621.perfectFinale1061.finaleId});
+   expect(hit.hpBefore-hit.hpAfter).toBe(event.incoming+1);
+   await expect.poll(()=>peer.evaluate(state)).toMatchObject({actions:0,hp:{[target]:hit.hpAfter}});
+   if(target==='East enemy'){
+    await page.reload({waitUntil:'domcontentloaded'});
+    await page.waitForFunction(()=>window.ascHealingSummons33627&&window.ascEnemyRuntime1074?.ready());
+    await listen(page);await connect(page,code,'Lucien');
+    await expect.poll(()=>page.evaluate(state)).toMatchObject({actions:0,sequence:{steps:1,attacked:1}});
+   }
+  }
+ }finally{await context.close()}
+});

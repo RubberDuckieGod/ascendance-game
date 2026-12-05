@@ -4,6 +4,7 @@ const World=require('../public/enemy-world-v1074.js');
 const Status=require('../public/status-rules-33627.js');
 const Healing=require('../public/healing-summons-rules-33627.js');
 const Fletching=require('../public/owlbear-fletching-1061.js');
+const HeroAttack=require('../public/enemy-hero-attack-v1074.js');
 
 const hero='Rowan';
 const cardId='H005-017';
@@ -110,8 +111,12 @@ function settle(game,approved,strike,{withRules=(_,apply)=>apply()}={}){
   (destination.enemies??=[]).push(enemy);
  }
 
+ const held=unit.hand.find(card=>card.id===cardId&&card.uid===current.cardUid);
+ unit.hand=unit.hand.filter(card=>card!==held);
+ (unit.discard??=[]).push(held);
+ const etchedWeapon1061=HeroAttack.etchedWeaponAttack?.(trial,hero,{tileKey:current.tileKey,overwatchUid:current.cardUid});
  const frame={attackerId:hero,attackerKind:'hero',isAttack:true,weaponAttack:attack.weaponAttack===true,
-  ranged,melee:!ranged,damageType:'Physical',eventId:attack.eventId};
+  ranged,melee:!ranged,damageType:'Physical',eventId:attack.eventId,etchedWeapon1061};
  const result=withRules(trial,()=>World.damageEnemy(trial,enemy,incoming,frame,{dragonfireAttack:false}));
  if(result.damage!==afterDamage||enemy.hp!==enemyHpAfter){
   return {error:'The Overwatch damage no longer matches the Enemy’s defenses.'};

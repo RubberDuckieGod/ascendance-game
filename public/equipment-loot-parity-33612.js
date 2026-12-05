@@ -5,6 +5,8 @@ let installed=false;
 // Card-scoped first-damaging-card effects persist for every target of this cast,
 // but the normal per-Round receipt is still consumed exactly once.
 let equipmentCardCast1085=null;
+// Combat snapshots can replace the Hero body while a follow-up is resolving.
+const equipmentFollowupsInFlight=new Set();
 const HARMFUL=(globalThis.ascStatusDefinitions33628?.rows||[]).filter(row=>row.Type==='Harmful').map(row=>row.Name);
 function G(){try{return globalThis.__ascGetGame?.()||globalThis.g}catch(_){return globalThis.g||null}}
 function st(h){try{return globalThis.searchHeroState?.(h)||(h==='Aldric'?G():h==='Lyra'?G()?.lyra:h==='Seraphine'?G()?.seraphine:globalThis.runtimeHeroState?.(h))||null}catch(_){return null}}
@@ -77,13 +79,17 @@ function equipmentAttackRiders(h,q,mods){
  if(mods?.post)directEnemy(h,q,mods.post,'Equipment bonus damage');
  if(mods?.firebolt)directEnemy(h,q,1,'Equipment bonus damage','Fire');
 }
-function freeBasic33612(h,q,label='Equipment free Attack',finalDamageMod=0){
+function freeBasic33612(h,q,label='Equipment free Attack',finalDamageMod=0,previous){
  if(!q?.en||q.en.hp<=0)return false;
+ const resolve=etched=>resolveFreeBasic(h,q,label,finalDamageMod,etched);
+ return globalThis.ascEnemyRuntime1074?.withEtchedEquipmentAttack?.(h,label,q.en,previous,resolve)??resolve(false);
+}
+function resolveFreeBasic(h,q,label,finalDamageMod,etched){
  let fake={id:'BASIC-EQ',name:label,category:'Attack',rules:'Make a basic Attack.',keywords:'',traits:'',range:'Your Location'};
  try{if(globalThis.isRuntimeHero?.(h))return !!globalThis.runtimeHeroAttackEnemy?.(h,fake,q,Number(finalDamageMod||0),0)}catch(_){}
  let before=Number(q.en.hp||0),base=Number(globalThis.heroAttackValueFor?.(h)||0),ctx=baseExtraAttackMods(h,fake,q,true),av=base+Number(ctx.bonus||0),arm=Math.max(0,Number(globalThis.effArmor?.(q.en)||q.en.armor||0)-Number(ctx.ignore||0)),dmg=Math.max(0,av-arm+Number(finalDamageMod||0));
  const weaponAttack=['EQ006','EQ024'].includes(wdef(h)?.id)||globalThis.ascEnemyWorld1074?.steelDaggerEquipped(G(),h)===true;
- if((ctx.whetstoneWeaponId||weaponAttack)&&globalThis.ascStatusRules33627)globalThis.ascStatusRules33627.damage(q.en,dmg,{isAttack:true,attackerId:h,weaponAttack,whetstoneWeaponId:ctx.whetstoneWeaponId});
+ if((ctx.whetstoneWeaponId||weaponAttack||etched)&&globalThis.ascStatusRules33627)globalThis.ascStatusRules33627.damage(q.en,dmg,{isAttack:true,attackerId:h,weaponAttack,whetstoneWeaponId:ctx.whetstoneWeaponId});
  else q.en.hp=Math.max(0,q.en.hp-dmg);
  logx(`${label}: ${globalThis.heroDisplayName?.(h)||h} Attack ${av} − ${q.en.name} Armor ${arm}${finalDamageMod?` ${finalDamageMod>0?'+':''}${finalDamageMod} Damage modifier`:''} = ${dmg} damage.`);
  equipmentAttackRiders(h,q,ctx);let dead=q.en.hp<=0;if(dead){try{globalThis.recordKill32521?.(h,q.en,label)}catch(_){};try{q.t.enemies=q.t.enemies.filter(x=>x!==q.en)}catch(_){};logx(`${q.en.name} is Defeated by ${globalThis.heroDisplayName?.(h)||h}.`);try{globalThis.q001AfterEnemyDefeat?.()}catch(_){}}
@@ -291,11 +297,11 @@ function afterExtraAttack(h,c,q,damage,dead,ctx,forBasic=false){let en=q?.en,s=e
  if(damage>0&&eq(h,'EQ125')&&markOnce(h,'eq125','round')&&en.hp>0)en.eq125Guide33612={owner:h,round:G().round}
  if(damage>0&&eq(h,'EQ132')&&en.hp>0&&en.enteredLocRound33612===G().round&&en.enteredLocKey33612===kxy(pos(h).x,pos(h).y)&&markOnce(h,'eq132','round')&&confirm(`Fighting Spear — Keep Back: Push ${en.name}?`)){let ref=enemyRef(en);if(ref)moveEnemy(h,ref,'Keep Back')}
  if(damage>0&&eq(h,'EQ115')&&markOnce(h,'eq115','round')&&globalThis.hasCond?.(en,'Guarded')){try{let a=en.conditions||[],i=a.findIndex(x=>cname(x)==='Guarded');if(i>=0)a.splice(i,1)}catch(_){};logx('Sunhammer — Radiant Impact removes Guarded.')}
- if(dead&&eq(h,'EQ011')){let other=(globalThis.livingEnemies?.(q.t)||[])[0];if(other&&confirm(`Greatsword of the Vanguard — Cleave: make a free Attack against ${other.name}?`))freeBasic33612(h,{en:other,t:q.t,dist:0},'Cleave');}
+ if(dead&&eq(h,'EQ011')){let other=(globalThis.livingEnemies?.(q.t)||[])[0];if(other&&confirm(`Greatsword of the Vanguard — Cleave: make a free Attack against ${other.name}?`))freeBasic33612(h,{en:other,t:q.t,dist:0},'Cleave',0,en);}
  if(eq(h,'EQ047')&&sameLocEnemyCount(h)===0&&confirm('Elven Longbow — Graceful Shot: move to a connected revealed Location?'))freeMove(h,'Graceful Shot',1);
  if(dead&&eq(h,'EQ084')){globalThis.addHeroCondition?.(h,'Hidden');logx(`Shadowleather Coat — Fade Away: ${globalThis.heroDisplayName?.(h)||h} gains Hidden.`)}
- if(damage>0&&en.hp>0&&eq(h,'EQ041')&&!s.eq041Resolving&&!used(h,'eq041','round')&&confirm(`Twinfang Blades — Twin Strike: make a second Attack against ${en.name} for -1 Damage?`)){markOnce(h,'eq041','round');s.eq041Resolving=true;try{freeBasic33612(h,q,'Twin Strike',-1)}finally{s.eq041Resolving=false}if(confirm('Twinfang Blades — Flurry: Move 1 connected Location for free?'))freeMove(h,'Flurry',1)}
- if(damage>0&&eq(h,'EQ048')&&ctx?.ranged&&!s.eq048Resolving&&!used(h,'eq048','round')){let opts=enemiesInRange(h,Number(globalThis.equipmentRange?.(h)||0)).filter(z=>z.en!==en);if(opts.length&&confirm('Recurve Bow — Rapid Shot: make a second ranged Attack against a different target for -1 Damage?')){let q2=opts.length===1?opts[0]:choose(opts,'Rapid Shot — choose a different target',z=>`${z.en.name} — ${z.t.name}`);if(q2){markOnce(h,'eq048','round');s.eq048Resolving=true;try{freeBasic33612(h,q2,'Rapid Shot',-1)}finally{s.eq048Resolving=false}}}}
+ if(damage>0&&en.hp>0&&eq(h,'EQ041')&&!equipmentFollowupsInFlight.has(h+':EQ041')&&!used(h,'eq041','round')&&confirm(`Twinfang Blades — Twin Strike: make a second Attack against ${en.name} for -1 Damage?`)){markOnce(h,'eq041','round');equipmentFollowupsInFlight.add(h+':EQ041');try{freeBasic33612(h,q,'Twin Strike',-1,en)}finally{equipmentFollowupsInFlight.delete(h+':EQ041');markOnce(h,'eq041','round')}if(confirm('Twinfang Blades — Flurry: Move 1 connected Location for free?'))freeMove(h,'Flurry',1)}
+ if(damage>0&&eq(h,'EQ048')&&ctx?.ranged&&!equipmentFollowupsInFlight.has(h+':EQ048')&&!used(h,'eq048','round')){let opts=enemiesInRange(h,Number(globalThis.equipmentRange?.(h)||0)).filter(z=>z.en!==en);if(opts.length&&confirm('Recurve Bow — Rapid Shot: make a second ranged Attack against a different target for -1 Damage?')){let q2=opts.length===1?opts[0]:choose(opts,'Rapid Shot — choose a different target',z=>`${z.en.name} — ${z.t.name}`);if(q2){markOnce(h,'eq048','round');equipmentFollowupsInFlight.add(h+':EQ048');try{freeBasic33612(h,q2,'Rapid Shot',-1,en)}finally{equipmentFollowupsInFlight.delete(h+':EQ048');markOnce(h,'eq048','round')}}}}
 }
 
 function installAttackPipeline(){
