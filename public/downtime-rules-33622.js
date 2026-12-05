@@ -47,7 +47,7 @@
  const firstVisitRules=()=>typeof module==='object'&&module.exports?require('./first-visit-rules-v1061.js'):root.ascFirstVisit1061;
  const locationQuestRules=()=>typeof module==='object'&&module.exports?require('./location-quest-rules-33627.js'):root.ascLocationQuestRules33627;
  const questRewards=()=>typeof module==='object'&&module.exports?require('./quest-rewards-rules-33622.js'):root.ascQuestRewardRules33622;
- const sourcedLoot=new Set(['LT037','LT038','LT039','LT070','LT093','LT094','LT098','LT100','LT135','LT160']);
+ const sourcedLoot=new Set(['LT037','LT038','LT039','LT040','LT070','LT093','LT094','LT098','LT100','LT135','LT160']);
  function materialSupplyCount(g,id){
   const campaign=g.campaign||{};
   const inventories=Object.values(g.inventory||{});
@@ -79,6 +79,7 @@
  }
  const migrateRefinedIronStock=g=>migrateMaterialStock(g,'LT038','refinedIronStock1061',2,4);
  const migrateSteelIngotStock=g=>migrateMaterialStock(g,'LT039','steelIngotStock1061',2,6);
+ const migrateObsidianStock=g=>migrateMaterialStock(g,'LT040','obsidianStock1061',2,3);
  const migrateDwarvenSteelStock=g=>migrateMaterialStock(g,'LT100','dwarvenSteelStock1061',1,2);
  const clone=value=>value==null?value:JSON.parse(JSON.stringify(value));
  function token(g){
@@ -412,5 +413,5 @@
   if(strongbox)g.campaign.q002=trial.campaign.q002;
   return {...plan,type:'CraftRecipe',choice:clone(state(g).activities[hero]),...(strongbox?{strongboxLootId:strongbox.itemId}:{})};
  }
- return {version:VERSION,token,state,tier,gatherPool,migrateRefinedIronStock,migrateSteelIngotStock,migrateDwarvenSteelStock,validate,act,recipe,listRecipes:()=>CRAFT_RECIPES.map(clone),craftState,craft,isStockRefinement,firstVisitRecipes,firstVisitCraft,availableTool:craftingToolAt,arcaneForgeUnlocked,legendaryForgeUnlocked,ingredientQuantity,professions:[...PROFESSIONS],types:[...TYPES]};
+ return {version:VERSION,token,state,tier,gatherPool,migrateRefinedIronStock,migrateSteelIngotStock,migrateObsidianStock,migrateDwarvenSteelStock,validate,act,recipe,listRecipes:()=>CRAFT_RECIPES.map(clone),craftState,craft,isStockRefinement,firstVisitRecipes,firstVisitCraft,availableTool:craftingToolAt,arcaneForgeUnlocked,legendaryForgeUnlocked,ingredientQuantity,professions:[...PROFESSIONS],types:[...TYPES]};
 });

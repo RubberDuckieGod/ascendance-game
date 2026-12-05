@@ -70,10 +70,11 @@ function goldIngotFixture() {
  return game;
 }
 
-const materialStockVersions = {refinedIronStock1061: 4, steelIngotStock1061: 6, dwarvenSteelStock1061: 2};
+const materialStockVersions = {refinedIronStock1061: 4, steelIngotStock1061: 6, obsidianStock1061: 3, dwarvenSteelStock1061: 2};
 for (const [material, itemId, stockField, extraCopies, otherId, otherField] of [
  ['Refined Iron', 'LT038', 'refinedIronStock1061', 2, 'LT039', 'steelIngotStock1061'],
  ['Steel Ingot', 'LT039', 'steelIngotStock1061', 4, 'LT038', 'refinedIronStock1061'],
+ ['Obsidian Chunk', 'LT040', 'obsidianStock1061', 1, 'LT039', 'steelIngotStock1061'],
  ['Dwarven Steel Bar', 'LT100', 'dwarvenSteelStock1061', 1, 'LT038', 'refinedIronStock1061'],
 ]) test(`${material} stock migrates a serialized legacy room once and survives compatibility sync and restart`, {timeout: 20000}, async () => {
  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'asc-refining-stock-room-'));

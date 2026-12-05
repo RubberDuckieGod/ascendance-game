@@ -4,7 +4,7 @@ const fs=require('node:fs');
 const path=require('node:path');
 const rules=require('../public/downtime-rules-33622.js');
 const rewards=require('../public/quest-rewards-rules-33622.js');
-const directlySourcedLoot=['LT037','LT038','LT039','LT070','LT093','LT094','LT098','LT100','LT135','LT160'];
+const directlySourcedLoot=['LT037','LT038','LT039','LT040','LT070','LT093','LT094','LT098','LT100','LT135','LT160'];
 
 function game(){
  return {gold:10,phase:'End Phase',partyHeroes:['Rowan','Lyra'],inventory:{Rowan:[]},campaign:{downtime:true,currentQuest:'Q003',day:4,lastQuestOutcome:{quest:'Q003',day:4,outcome:'Failed'}}};
@@ -122,6 +122,21 @@ test('Steel Ingot expands standard stock once and keeps legacy copies intact',()
  assert.equal(rules.migrateSteelIngotStock(scripted),false);
  assert.deepEqual(scripted.lootDeck,['LT039']);
  assert.equal(scripted.campaign.steelIngotStock1061,undefined);
+});
+
+test('Obsidian stock expands once and preserves spent and held Obsidian in an older save',()=>{
+ const g=game(),obsidian={key:'loot:LT040',kind:'loot',id:'LT040',qty:1};
+ g.lootDeck=['LT041'];
+ g.lootDiscard=['LT040'];
+ g.inventory.Rowan=[obsidian];
+ assert.equal(rules.migrateObsidianStock(g),true);
+ assert.deepEqual(g.lootDeck,['LT041','LT040']);
+ assert.deepEqual(g.lootDiscard,['LT040']);
+ assert.deepEqual(g.inventory.Rowan,[obsidian]);
+ assert.equal(g.campaign.obsidianStock1061,3);
+ const reloaded=structuredClone(g);
+ assert.equal(rules.migrateObsidianStock(reloaded),false);
+ assert.deepEqual(reloaded,g);
 });
 
 function highForgeCrafter(recipeId){
@@ -399,6 +414,37 @@ test('Q036 victory unlocks a High Forge visit for all four Gold Ingot recipes at
   }
   else assert.deepEqual(g.craftedSpecials,[{recipeId:id,resultId:recipe.resultId,name:recipe.result,owner:'Rowan',at}]);
  }
+});
+
+test('Worldsplitter at the earned Legendary Forge spends three Obsidian and the other printed ingredients',()=>{
+ const g=mountainHeartCrafter('CR107');
+ g.roomAuthority3300={};
+ g.heroRuntimeStates.Rowan.actions=2;
+ const forge={craftSite:'L089'};
+
+ const noVictoryReceipt=structuredClone(g);
+ delete noVictoryReceipt.campaign.questRewardReceipts33622;
+ assert.match(rules.craftState(noVictoryReceipt,'Rowan','CR107',null,forge.craftSite).error,/after completing Q036/);
+ unchangedAfterError(noVictoryReceipt,()=>rules.craft(noVictoryReceipt,'Rowan','CR107',forge));
+
+ const twoObsidian=structuredClone(g);
+ twoObsidian.inventory.Rowan.find(item=>item.id==='LT040').qty=2;
+ assert.match(rules.craftState(twoObsidian,'Rowan','CR107',null,forge.craftSite).error,/Missing Obsidian Chunk: 2\/3/);
+ unchangedAfterError(twoObsidian,()=>rules.craft(twoObsidian,'Rowan','CR107',forge));
+
+ const before=structuredClone(g);
+ const result=rules.craft(g,'Rowan','CR107',forge);
+ assert.equal(result.error,undefined);
+ assert.equal(result.resultName,'Worldsplitter');
+ assert.equal(result.forgeDiscount,5);
+ assert.equal(result.goldSpent,295);
+ assert.equal(result.materialSubstitution,null);
+ assert.equal(g.gold,before.gold-295);
+ assert.deepEqual(g.lootDiscard,['LT100','LT100','LT040','LT040','LT040','LT155']);
+ assert.deepEqual(g.inventory.Rowan,[{key:'equipment:EQ020',kind:'equipment',id:'EQ020',qty:1}]);
+ assert.deepEqual(g.heroRuntimeStates,before.heroRuntimeStates);
+ assert.deepEqual(g.tiles,before.tiles);
+ unchangedAfterError(g,()=>rules.craft(g,'Rowan','CR107',forge));
 });
 
 test('CR104 refuses unavailable, duplicate or already-owned crowns without changing older saves',()=>{

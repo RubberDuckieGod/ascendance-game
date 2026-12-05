@@ -215,6 +215,7 @@ function migrateRoomLootStock1061(state){
  if(state?.version==='3.14.3'||state?.game?.startingEquipmentInitialized===true){
   downtime33622.migrateRefinedIronStock(state.game);
   downtime33622.migrateSteelIngotStock(state.game);
+  downtime33622.migrateObsidianStock(state.game);
   downtime33622.migrateDwarvenSteelStock(state.game);
  }
 }
@@ -1725,7 +1726,7 @@ function preserveGoblinArtifactRecords1061(current,next){
 function preserveLootStockVersions1061(current,next){
  const campaign=next?.campaign,previous=current?.campaign;
  if(!campaign)return;
- for(const field of ['refinedIronStock1061','steelIngotStock1061','dwarvenSteelStock1061']){
+ for(const field of ['refinedIronStock1061','steelIngotStock1061','obsidianStock1061','dwarvenSteelStock1061']){
   if(Object.hasOwn(previous||{},field))campaign[field]=clone3301(previous[field]);
   else delete campaign[field];
  }
