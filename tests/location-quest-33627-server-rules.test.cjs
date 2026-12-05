@@ -496,3 +496,67 @@ test('LT123 actual room Hidden Cache awards only the Manifest and both paid deli
   }
  }finally{for(const c of clients)c.close();await stop(proc);fs.rmSync(dir,{recursive:true,force:true})}
 });
+
+test('LT139 actual Q021 room Search transfers one Crown and the completion receipt adds one Reputation across rejoin',{timeout:20000},async()=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-forgotten-king-crown-')),p=await port(),room='LT139-CROWN',clients=[];
+ let proc;
+ const file=path.join(dir,room+'.json'),crown={id:'LT139',kind:'loot',key:'loot:LT139',qty:1};
+ try{
+  const initial=game(false);
+  initial.activeHero='Aldric';initial.hero={x:0,y:0};
+  initial.campaign={currentQuest:'Q021',activeEvent:'WE007',day:1,instanceId32537:'crown-quest',questStatus:{Q021:'Available'},history:[],downtime:false};
+  initial.tiles['0,0']={id:'L082',name:'Buried Plaza',terrain:'Ruins',type:'Plaza',traits:['Underground','Buried City'],
+   edges:{E:1},visited:true,revealed:true,searchLimit:1,searchCount:0,enemies:[]};
+  initial.tiles['1,0']={id:'L086',name:'Black Cathedral',terrain:'Ancient',edges:{W:1},visited:true,revealed:true,enemies:[]};
+  initial.campaign.c2Quest={id:'Q021',resolved:false,flags:{revealed:{L086:true}},counters:{focus:0},objectives:{}};
+  initial.lootDeck=['LT033','LT139'];
+  initial.searchDeck=[{id:'SD001',name:'Hidden Cache',category:'Discovery',elig:['Any'],text:'Draw 1 Loot card.'}];
+  initial.equipmentDecks={Epic:['EQ019']};
+  fs.writeFileSync(file,JSON.stringify({state:{game:initial,adventureStarted32723:true}}));
+  proc=await start(dir,p);
+  const join=async(hero,token)=>{
+   const socket=await client(p,room,hero);clients.push(socket);
+   const at=socket.send('JOIN',token?{rejoinToken3321:token}:{});
+   await socket.wait(at,m=>m.type==='ROOM_STATE');
+   const credential=await socket.wait(at,m=>m.type==='REJOIN_CREDENTIAL');
+   return {socket,token:credential.data.token};
+  };
+  const {socket:actor,token}=await join('Aldric'),{socket:peer}=await join('Rowan');
+  assert.equal((await actor.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+  const draw=await actor.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:'0,0',eligibleCardIds:['SD001'],free:false,source:'Search'});
+  assert.equal(draw.type,'EXPLORATION_COMMAND_ACK',draw.data.reason);
+  const claim={id:'crown-hidden-cache',canonicalHiddenCache1061:true};
+  const award=await actor.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',claim);
+  assert.equal(award.type,'EXPLORATION_COMMAND_ACK',award.data.reason);
+  assert.deepEqual(award.data.result.hiddenCacheReward,{kind:'loot',itemId:'LT139'});
+  assert.equal((await actor.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',claim)).data.duplicate,true);
+  const acquired=(await peer.canonical()).data.game;
+  assert.deepEqual(acquired.inventory.Aldric,[crown]);assert.deepEqual(acquired.lootDeck,['LT033']);
+  assert.equal(acquired.reputation,0);assert.equal(acquired.actions,2);
+
+  // Exercise the shared completion receipt from a prepared valid Q021 outcome.
+  // The Q021 combat and Focus actions are separate from this reward-boundary oracle.
+  const base=await actor.canonical(),outcome=structuredClone(base.data),campaign=outcome.game.campaign;
+  campaign.c2Quest.resolved=true;campaign.questStatus.Q021='Completed';
+  campaign.lastQuestOutcome={quest:'Q021',outcome:'Completed',day:1};
+  campaign.history.push({event:'WE007',...campaign.lastQuestOutcome});campaign.day=2;
+  const commit=state=>actor.send('GAME_PATCH_3322',{baseRevision:state.revision,state:outcome});
+  const notice=await actor.wait(commit(base),m=>['STATE','STATE_REJECTED','GAME_PATCH_REJECTED_3322'].includes(m.type));
+  assert.equal(notice.type,'STATE',notice.data?.reason);
+  const recorded=await peer.canonical(),g=recorded.data.game;
+  assert.equal(g.reputation,2);assert.deepEqual(g.lootDeck,['LT033']);
+  assert.equal(g.inventory.Aldric.filter(row=>row.id==='LT139').length,1);
+  const receipt=Object.values(g.campaign.questRewardReceipts33622).find(row=>row.quest==='Q021');
+  assert.equal(receipt.reputation,2);
+  await actor.wait(commit(recorded),m=>['STATE','STATE_REJECTED','GAME_PATCH_REJECTED_3322'].includes(m.type));
+
+  const saved=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+  assert.equal(saved.reputation,2);
+  assert.equal(Object.values(saved.campaign.questRewardReceipts33622).filter(row=>row.quest==='Q021').length,1);
+  const closed=once(actor.ws,'close');actor.ws.terminate();await closed;
+  const {socket:resumed}=await join('Aldric',token);
+  const rejoined=(await resumed.canonical()).data.game;
+  assert.equal(rejoined.reputation,2);assert.equal(rejoined.inventory.Aldric.filter(row=>row.id==='LT139').length,1);
+  assert.deepEqual(Object.values(rejoined.campaign.questRewardReceipts33622).find(row=>row.quest==='Q021'),receipt);
+ }finally{for(const client of clients)client.close();await stop(proc);fs.rmSync(dir,{recursive:true,force:true})}
+});

@@ -1876,14 +1876,14 @@ function addInventoryItem(hero,id,kind='loot',qty=1){
 function lootEligible(card,source){
  if(!card||card.quest||card.rewardOnly)return false;
  let tags=(source.tags||[]).map(x=>String(x).toLowerCase()),ct=(card.tags||[]).map(x=>x.toLowerCase());
- return ct.includes('any')||ct.some(t=>tags.includes(t));
+ return ct.includes('any')||ct.some(t=>tags.includes(t))||card.id==='LT139'&&window.ascEncounterEffects1070?.forgottenKingCrownSource(source.tile);
 }
 function drawLootForHero(hero,source={}){
  ensureLootState();
  let pos=heroPos(hero),t=source.tile||g.tiles[key(pos.x,pos.y)];
  let tags=[...(source.tags||[]),'Exploration',t?.terrain,t?.type,t?.name,...(t?.traits||[])].filter(Boolean);
  const allowed=card=>!source.canGain||source.canGain(card);
- let eligible=g.lootDeck.filter(id=>{const card=lootById(id);return lootEligible(card,{tags})&&allowed(card)});
+ let eligible=g.lootDeck.filter(id=>{const card=lootById(id);return lootEligible(card,{tags,tile:t})&&allowed(card)});
  if(!eligible.length)eligible=g.lootDeck.filter(id=>{let c=lootById(id);return c&&!c.quest&&(c.tags||[]).includes('Any')&&allowed(c)});
  if(!eligible.length){log('LOOT: no eligible normal Loot card remains.');return null}
  let id=eligible[Math.floor(Math.random()*eligible.length)],idx=g.lootDeck.indexOf(id);if(idx>=0)g.lootDeck.splice(idx,1);
@@ -10090,7 +10090,15 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
  const useRelic0=window.useRelic321;window.useRelic321=function(hero,id){if(id!=='LT144')return useRelic0.apply(this,arguments);let sk=scenarioKey();if(st().saintUsed[sk]){log(`RELIC: Saint's Icon has already been used this Scenario.`);return}let neg=negativeHeroConditions(),here=partyHeroes().filter(h=>!heroDefeated(h)&&sameLoc(hero,h)&&neg.some(c=>heroHasCondition(h,c)));if(!here.length){log(`SAINT'S ICON: no Hero at ${currentHeroTile(hero)?.name||'this Location'} has a negative Condition.`);return}let target=chooseHeroFromList(here,"Saint's Icon — choose Hero");if(!target)return;neg.forEach(c=>removeHeroCondition(target,c));st().saintUsed[sk]=true;log(`SAINT'S ICON: removed all negative Conditions from ${heroDisplayName(target)}.`);renderInventory();render();mpScheduleState()};
 
  // LT139 — Main Quest Reputation bonus.
- const resolve0=window.resolveQuestAttempt;window.resolveQuestAttempt=function(outcome){let qid=g?.campaign?.currentQuest,rep0=Number(g?.reputation||0),sk=scenarioKey(),row=(WORKBOOK_DATABASE?.Quests||[]).find(x=>x['Card ID']===qid),isMain=/^Main$/i.test(String(row?.['Quest Type']||'')),awardsRep=/Reputation/i.test(String(row?.Rewards||'')),hadCrown=partyHeroes().some(h=>hasRelic(h,'LT139')),r=resolve0.apply(this,arguments);if(outcome==='Completed'&&hadCrown&&isMain&&awardsRep&&Number(g?.reputation||0)>rep0&&!st().crownAwarded[sk]){st().crownAwarded[sk]=true;g.reputation=(g.reputation||0)+1;log(`CROWN OF THE FORGOTTEN KING: completed Main Quest ${qid} awarded Reputation — gain +1 additional Reputation.`)}if(qid==='Q004')removeQItem('LT121',`Q004 QUEST ITEM: LT121 Scout's Journal returned to the Loot Deck when the Quest ended.`);try{render();mpScheduleState()}catch(_){}return r};
+ const resolve0=window.resolveQuestAttempt;window.resolveQuestAttempt=function(outcome){
+  const qid=g?.campaign?.currentQuest,sk=scenarioKey(),historyLength=g?.campaign?.history?.length||0;
+  const bonus=outcome==='Completed'&&window.ascQuestRewardRules33622?.forgottenKingCrownBonus(g,g,qid);
+  const r=resolve0.apply(this,arguments),entry=g?.campaign?.history?.[historyLength];
+  if(bonus&&entry?.quest===qid&&entry.outcome==='Completed'&&Number(g.reputation||0)<6&&!st().crownAwarded[sk]){
+   st().crownAwarded[sk]=true;g.reputation=Number(g.reputation||0)+1;
+   log("CROWN OF THE FORGOTTEN KING: completed Main Quest "+qid+" awarded Reputation — gain +1 General Reputation.");
+  }
+  if(qid==='Q004')removeQItem('LT121',`Q004 QUEST ITEM: LT121 Scout's Journal returned to the Loot Deck when the Quest ended.`);try{render();mpScheduleState()}catch(_){}return r};
 
  // Q003 — source-accurate Watchtower reinforcements + LT118 Vault Key/armory.
  window.q003EndWorldPhase=function(){if(!g?.campaign||g.campaign.currentQuest!=='Q003'||questStatus('Q003')!=='Available'||campaignDowntimeActive())return;let q=q003State();if(q.resolved||!q.watchtowerRevealed)return;let w=q003WatchtowerEntry();if(q003HeroOccupiesWatchtower())q.emptyRounds=0;else q.emptyRounds=(q.emptyRounds||0)+1;if(q.emptyRounds>=3){q.resolved=true;log('Q003 FAILED: 3 consecutive rounds passed after the Watchtower was revealed with no Hero occupying it.');resolveQuestAttempt('Failed');return}if(!q.beaconLit&&w){q.reinforcementCount=(q.reinforcementCount||0)+1;w.t.enemies=w.t.enemies||[];w.t.enemies.push(enemy('Scout'));let extra='';if(q.reinforcementCount===1){w.t.enemies.push(enemy('Raider'));extra=' + 1 Goblin Raider'}else if(q.reinforcementCount===2){w.t.enemies.push(enemy('Archer'));extra=' + 1 Goblin Archer'}else if(q.reinforcementCount===3){w.t.enemies.push(enemy('Raider'));extra=' + 1 Goblin Raider'}log(`Q003 WATCHTOWER REINFORCEMENTS ${q.reinforcementCount}: spawn 1 Goblin Scout${extra} at Fallen Watchtower.`)}checkQ003Objective()};

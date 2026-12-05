@@ -566,6 +566,12 @@
   if(qid==='Q062'&&key==='glasswrights')return !!c.c56Quest?.flags?.optional?.survivor;
   return true;
  }
+ function forgottenKingCrownBonus(before,after,quest,awards){
+  const row=SPECS[quest];
+  if(row?.type!=='Main'||!party(before).some(hero=>(before.inventory?.[hero]||[]).some(item=>item.kind==='loot'&&item.id==='LT139'&&Number(item.qty)>0)))return 0;
+  return Number(Object.entries(awards??reputationAwards(row)).some(([score,amount])=>
+   amount>0&&(score==='general'||conditionalFaction(after,quest,score))));
+ }
  function draw(g,hero,rarity,random,exactRarity=false){
   let deck=g.equipmentDecks?.[rarity],id;
   if(rarity==='AnyParty'){
@@ -608,7 +614,7 @@
   trial.gold=Number(trial.gold||0)+gold;trial.xp??={};trial.levels??={};
   for(const h of alive){trial.xp[h]=Number(trial.xp[h]||0)+row.xp;xpByHero[h]=row.xp;trial.levels[h]=XP_AT.filter(x=>x<=trial.xp[h]).length}
   let general=Number(rep.general||0);
-  if(general>0&&row.type==='Main'&&party(before).some(h=>(before.inventory?.[h]||[]).some(item=>item.kind==='loot'&&item.id==='LT139'&&Number(item.qty)>0)))general++;
+  if(Number(trial.reputation||0)+general<6)general+=forgottenKingCrownBonus(before,after,found.quest,rep);
   trial.reputation=Number(trial.reputation||0)+general;c.factionReputation3342??={};
   for(const [key,value]of Object.entries(rep))if(key!=='general'&&conditionalFaction(after,found.quest,key)){c.factionReputation3342[key]=Math.max(-5,Math.min(6,Number(c.factionReputation3342[key]||0)+value));faction[key]=value}
   const random=options.random||Math.random,first=alive[0]||party(before)[0];
@@ -679,7 +685,7 @@
   return after;
  }
  function adoptPhaseResult(before,after,options={}){return awardTransition(before,after,{...options,phaseResult:true,resourcesAlreadyApplied:true})}
- return {version:'3.36.22',spec,questIds:Object.keys(SPECS),completion,awardTransition,adoptPhaseResult,preserve,receipts,receiptKey,
+ return {version:'3.36.22',spec,questIds:Object.keys(SPECS),completion,awardTransition,forgottenKingCrownBonus,adoptPhaseResult,preserve,receipts,receiptKey,
   settleWarChiefSignet,
   goblinBannerVictoryReady,gainAncientBanner,historicalGoblinBanner,goblinTrophyIds,goblinTrophyVictory,settleGoblinTrophies,historicalGoblinTrophies,
   heroWrit,settleHeroWrit,historicalHeroWrit,

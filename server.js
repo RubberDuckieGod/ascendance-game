@@ -2582,7 +2582,8 @@ function settleOldSupplyCrate3305(g,hero,tile,choice){
 function drawSearchLoot3305(g,hero,tile,{cache=false,sourceTag}={}){
  const definitions=encounterEffects1070.LOOT;
  const tags=new Set(['any','exploration',sourceTag,tile?.terrain,tile?.type,tile?.name,...(tile?.traits||[])].filter(Boolean).map(tag=>String(tag).toLowerCase()));
- const matches=id=>Object.hasOwn(definitions,id)&&!definitions[id].quest&&!definitions[id].rewardOnly&&definitions[id].tags.some(tag=>tags.has(tag.toLowerCase()));
+ const matches=id=>Object.hasOwn(definitions,id)&&!definitions[id].quest&&!definitions[id].rewardOnly&&
+  (definitions[id].tags.some(tag=>tags.has(tag.toLowerCase()))||id==='LT139'&&encounterEffects1070.forgottenKingCrownSource(tile));
  const deck=g.lootDeck||[];
  const lootResult=itemId=>{
   const hoard=itemId==='LT153'&&encounterEffects1070.settleDragonHoard(g,hero);
