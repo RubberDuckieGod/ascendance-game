@@ -4494,3 +4494,67 @@ for(const granted of [false,true])test(`EQ045 Hunter’s Eye commits one additio
  await resumed.wait(resumed.send('JOIN',{rejoinToken3321:credential}),m=>m.type==='ROOM_STATE');
  assert.equal(one((await resumed.canonical()).data.game).hp,9);
 });
+
+test('EQ016 phase Brace binds Aldric’s owner-only choice, two saved Actions, Health and damage through rollback and rejoin',async()=>{
+ const card={id:'H001-010',uid:'reckless-brace-card',name:'Brace',cost:2,speed:'Reaction'};
+ const {a,b,name}=await room('E001',{owner:'Aldric',peer:'Lyra',enemy:{hp:20},setup(g){
+  g.activeHero='Aldric';g.heroHand=[card];g.equipped.Aldric={Weapon:'EQ016',Shield:null,Accessory:[]};
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+ }});
+ assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const start=a.messages.length;
+ assert.equal((await b.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await a.wait(start,m=>m.type==='ROUND_RESOLVE')).data;
+ const prior=(await a.canonical()).data,game=prior.game,enemy=one(game),enemyId=enemy.roomEnemyId3301;
+ const activationToken=`${W.phaseToken(game)}:${enemy.enemyUid1074}:1`,recklessHitId=activationToken+'/1';
+ const request=(id,details)=>a.send('ENEMY_CHOICE_REQUEST1074',{id,phaseTxnId:job.phaseTxnId,sourceUid:enemyId,
+  sourceHash1074:C.source.sha256,cardUid:card.uid,...details});
+ const offer=async(id,details)=>a.wait(request(id,details),m=>m.type==='ENEMY_CHOICE_OFFER1074'&&m.data?.id===id);
+ const choose=(client,id,optionId)=>client.send('ENEMY_CHOICE_RESPONSE1074',{id,optionId});
+ const brace=await offer('reckless-brace-owner',{braceStage:'play',generalActions:3,damage:7});
+ assert.ok(brace.data.options.some(option=>option.id==='brace'&&option.label==='Use Brace — 2 Actions'));
+ assert.equal(brace.data.responderRole,'Aldric');
+ choose(a,brace.data.id,'brace');
+ await a.wait(0,m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data?.id===brace.data.id);
+ const counter=await offer('reckless-brace-counter',{braceStage:'counter',hit:{heroHpBefore:12,heroHpAfter:8,
+  heroKey:'0,0',enemyKey:'0,0',recklessHitId}});
+ assert.equal(counter.data.responderRole,'Aldric');
+ assert.deepEqual(counter.data.options.map(option=>option.id),['counter','reckless-counter','decline']);
+ const unauthorized=await b.wait(choose(b,counter.data.id,'reckless-counter'),m=>m.type==='ENEMY_CHOICE_REJECTED1074');
+ assert.match(unauthorized.data.reason,/assigned Hero owner/);
+ choose(a,counter.data.id,'reckless-counter');
+ await a.wait(0,m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data?.id===counter.data.id);
+ const state=copy(prior);
+ Object.assign(state.game,{phase:'Hero Phase',round:2,actions:1,hp:7,heroHand:[],heroDiscard:[card]});
+ one(state.game).hp=15;
+ const commit=()=>a.wait(a.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,
+  fromRound:job.round,state}),m=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(m.type));
+ assert.match((await commit()).data.reason,/must settle Aldric’s approved Reckless/);
+ const calc={enemyId,enemyHpBefore:20,enemyHpAfter:15,incoming:3,afterDamage:5,beforeState:{activationToken},
+  heroConditions:[],enemyConditions:[],attack:{attackerId:'Aldric',isAttack:true,ranged:false,damageType:'Physical',eventId:'reckless-brace-hit'}};
+ const settle=(id,health)=>a.wait(request(id,{braceStage:'settle',strike:{...calc,recklessAssault1061:health}}),m=>m.data?.id===id);
+ assert.match((await settle('reckless-brace-did-not-pay',{heroHpBefore:8,heroHpAfter:8})).data.reason,/exact Health payment/);
+ const proof=(await settle('reckless-brace-paid',{heroHpBefore:8,heroHpAfter:7})).data.recklessBrace1061;
+ assert.deepEqual(proof,{eventId:'reckless-brace-hit',enemyId,heroHpBefore:8,heroHpAfter:7,enemyHpAfter:15});
+ assert.match((await commit()).data.reason,/must retain Aldric’s approved Reckless/);
+ state.game.recklessBrace1061={[proof.eventId]:proof};
+ const blocked=path.join(dir,name+'.json.tmp');fs.mkdirSync(blocked);
+ try{assert.match((await commit()).data.reason,/could not be saved/)}finally{fs.rmdirSync(blocked)}
+ const rollback=(await b.canonical()).data.game;
+ assert.equal(rollback.hp,game.hp);
+ assert.equal(one(rollback).hp,enemy.hp);
+ assert.equal(rollback.heroHand[0].uid,card.uid);
+ const accept=await commit();
+ assert.equal(accept.type,'ROUND_RESOLVE_ACK',accept.data.reason);
+ const saved=JSON.parse(fs.readFileSync(path.join(dir,name+'.json'),'utf8')).state.game;
+ assert.equal(saved.hp,7);
+ assert.equal(one(saved).hp,15);
+ assert.equal(saved.heroDiscard[0].uid,card.uid);
+ assert.equal(saved.recklessBrace1061,undefined);
+ const closed=once(b.ws,'close');b.ws.terminate();await closed;
+ const rejoined=await connect(name,'Lyra');await rejoined.wait(rejoined.send('JOIN',{}),m=>m.type==='ROOM_STATE');
+ const resumed=(await rejoined.canonical()).data.game;
+ assert.equal(resumed.hp,7);
+ assert.equal(one(resumed).hp,15);
+});

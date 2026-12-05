@@ -3452,12 +3452,17 @@ function braceChoice1074(r,rn,ws,id,cmd,g,reject){
   play.counterRequested=true;
   const counter=roomBrace1061.counter(g,play,cmd.hit);
   if(counter.error){answer({optionId:'decline'});return}
-  offer(counter,[{id:'counter',label:'Make basic Attack'}],`Brace: ${play.enemyName} dealt ${counter.heroHpBefore-counter.heroHpAfter} damage. Make an immediate basic Attack against the attacker?`, 'H001-010.Counter');
+  const options=[{id:'counter',label:'Make basic Attack'}];
+  if(!immediate&&roomBrace1061.canReckless(g,{...counter,recklessHitId:cmd.hit?.recklessHitId})){
+   counter.recklessHitId=cmd.hit.recklessHitId;
+   options.push({id:'reckless-counter',label:'Reckless Assault — suffer 1 Health for +2 Damage on this basic Attack'});
+  }
+  offer(counter,options,`Brace: ${play.enemyName} dealt ${counter.heroHpBefore-counter.heroHpAfter} damage. Make an immediate basic Attack against the attacker?`, 'H001-010.Counter');
   return;
  }
  if(stage!=='settle'||!play.counter){reject('The affected Hero must accept the Brace counterattack first.');return}
  if(play.settled){
-  if((play.counter.maulWeapon||play.counter.vampiricWeapon||play.settled.wandCurseProof1061)&&!isDeepStrictEqual(play.strike,cmd.strike)){reject('This Brace counterattack was already settled.');return}
+  if((play.counter.maulWeapon||play.counter.vampiricWeapon||play.counter.recklessAssault1061||play.settled.wandCurseProof1061)&&!isDeepStrictEqual(play.strike,cmd.strike)){reject('This Brace counterattack was already settled.');return}
   if(!offerPhaseMaulCounter1061(r,rn,job,id,g,play,reject))offerPhaseWandCurse1061(r,rn,job,id,g,play.settled,answer,reject);
   return;
  }
@@ -3472,7 +3477,8 @@ function braceChoice1074(r,rn,ws,id,cmd,g,reject){
   else if(enemyWorld1074.bloodletterAxe(g,'Aldric')){
    play.bloodletterCounterRejected1061=true;reject(result.error);
   }
-  else if(play.counter.vampiricWeapon||cmd.strike?.vampiricWeapon1061!==undefined)reject(result.error);
+  else if(play.counter.vampiricWeapon||cmd.strike?.vampiricWeapon1061!==undefined||play.counter.recklessAssault1061||
+          cmd.strike?.recklessAssault1061!==undefined)reject(result.error);
   else if(statusRules33627.wearWeapon(g,'Aldric','EQ073')||enemyWorld1074.flamingLongswordCopy(g,'Aldric'))reject(result.error);
   else answer({used:false});
   return;
@@ -3506,6 +3512,22 @@ function validatePhaseVampiricCounter1061(job,before,next){
    return 'The Enemy job must include the attacker defeated by the Vampiric Longsword.';
  }
  delete next[field];
+ return null;
+}
+function validatePhaseRecklessBrace1061(job,before,next){
+ const selected=[...(job?.bracePlays?.values()||[])].filter(play=>play.counter?.recklessAssault1061);
+ if(selected.some(play=>!play.settled?.recklessBrace1061))
+  return 'The Enemy job must settle Aldric’s approved Reckless Assault.';
+ const proofs=selected.map(play=>play.settled.recklessBrace1061);
+ const expected=Object.fromEntries(proofs.map(proof=>[proof.eventId,proof]));
+ if(!isDeepStrictEqual(next.recklessBrace1061||{},expected))
+  return 'The Enemy job must retain Aldric’s approved Reckless Assault damage and Health payment.';
+ if(enemyWorld1074.scope(before)===enemyWorld1074.scope(next)){
+  const enemies=enemyMap3301(next);
+  if(proofs.some(proof=>proof.enemyHpAfter===0&&Number(enemies.get(proof.enemyId)?.enemy?.hp||0)>0))
+   return 'The Enemy job must include the attacker defeated by Reckless Assault.';
+ }
+ delete next.recklessBrace1061;
  return null;
 }
 function validateImmediateBrace1061(job,before,next){
@@ -4134,7 +4156,10 @@ function enemyChoiceCommand1074(r,rn,ws,type,cmd){
   const phase=braceJob,plays=phase.bracePlays;
   if(option.id==='brace')plays.set(c.braceProof.cardUid,c.braceProof);
   if(option.id==='raise-shield')(phase.braceShieldCards??=new Set()).add(c.braceProof.shieldUid);
-  if(option.id==='counter')plays.get(c.braceProof.cardUid).counter=c.braceProof;
+  if(option.id==='counter'||option.id==='reckless-counter'){
+   if(ws.role!=='Aldric'){reject('Only Aldric may choose his Brace counterattack.');return}
+   plays.get(c.braceProof.cardUid).counter={...c.braceProof,...(option.id==='reckless-counter'?{recklessAssault1061:true}:{})};
+  }
   if(option.id==='brace'||option.id==='raise-shield'){
    phase.braceActionsSpent=Number(phase.braceActionsSpent||0)+(option.id==='brace'?2:1);
   }
@@ -8993,7 +9018,8 @@ wss.on('connection',ws=>{
     (!failedQuestReset3302&&validateArcaneBarrierPhase1061(phaseReactions,priorGame,resolvedGame))||
     (!failedQuestReset3302&&validateSpellReflectionPhase1061(phaseReactions,priorGame,resolvedGame))||
     (!failedQuestReset3302&&validateAutomaticCountermeasurePhase1061(phaseReactions,priorGame,resolvedGame))||
-    (!failedQuestReset3302&&(validatePhaseVampiricCounter1061(phaseReactions,priorGame,resolvedGame)||validatePhaseBloodletter1061(phaseReactions,priorGame,resolvedGame)))||
+    (!failedQuestReset3302&&(validatePhaseVampiricCounter1061(phaseReactions,priorGame,resolvedGame)||validatePhaseBloodletter1061(phaseReactions,priorGame,resolvedGame)||
+     validatePhaseRecklessBrace1061(phaseReactions,priorGame,resolvedGame)))||
     equipmentReactionResultError1061(priorGame,resolvedGame,reactionDefeats,braceRewards)||
     (!failedQuestReset3302&&validatePhaseSteelLongswordRiposte1061(phaseReactions,priorGame,resolvedGame,braceRewards))||
     (!failedQuestReset3302&&validatePhaseDuelistRapierRiposte1061(phaseReactions,priorGame,resolvedGame,braceRewards));
@@ -9057,7 +9083,7 @@ wss.on('connection',ws=>{
    const phaseSaveSource=(merchantTerrain33627.guardedMerchant(priorGame)?'Merchant Under Guard':null)||(ritualPhase?'Dark Ritual':null)||(!failedQuestReset3302&&statusRules33627.newEquipmentDefenseUse1061(priorGame,resolvedGame,'EQ077')?'Wooden Buckler':null)||
     (!failedQuestReset3302&&statusRules33627.newEquipmentDefenseUse1061(priorGame,resolvedGame,'EQ081')?'Padded Gambeson':null)||
     (phaseCounterWounds1061(phaseReactions).length?'Bloodletter Axe':null)||(spiritWolf?'Spirit Wolf damage':null)||(resolvedGame.campaign?.lastQuestOutcome?.q072Defeat||enemyWorld1074.q072VictoryEvidence(resolvedGame)?'The Fallen Sun outcome':null)||(enemyWorld1074.q024SovereignVictory(resolvedGame)?'The Veiled Sovereign defeat':null)||(priorGame.campaign?.currentQuest==='Q051'&&resolvedGame.campaign?.lastQuestOutcome?.quest==='Q051'&&resolvedGame.campaign.lastQuestOutcome.outcome==='Completed'?'Bellbreaker Key':null)||(priorGame.campaign?.currentQuest==='Q047'?'Briar Pursuit':null)||(crisisWard||phaseReactions?.arcaneWardEntry1061?'Arcane Ward':phaseReactions?.arcaneBarrierPlays1061?.size?'Arcane Barrier':phaseReactions?.spellReflectionPlays1061?.size?'Spell Reflection':phaseReactions?.automaticCountermeasurePlays1061?.size?'Automatic Countermeasure':null)||(!failedQuestReset3302&&enemyWorld1074.M.routeAidUsed(priorGame,resolvedGame))||(!isDeepStrictEqual(priorGame[bearHidePadding1061.field],resolvedGame[bearHidePadding1061.field])?'Bear-Hide Padding':priorGame[wargHunterSalve1061.field]?'Warg-Hunter Salve':lavaPhase?'Scorching Heat':goblinVictory?'Q012 victory':chiefVictory?'Q004 victory':chiefProof&&q004ChiefDefeat?'The War Chief defeat':huntPhase?'The Owlbear Hunt':riteDue?'The Ash Druid Rite':phaseVampiricCounterUses1061(phaseReactions).length?'Vampiric Longsword':phaseDragonfireReceipts1061(phaseReactions).length?'Dragonfire Ember':encounterEffects1070.hazardCombatActive(priorGame)?'The Hazard Encounter':encounterEffects1070.beastCombatActive(priorGame)?'The Beast Encounter':phaseReactions?.stormwovenReprisals1061?.size?'Static Reprisal':
-    reactionDefeats[0]?.reaction||(duelistRapierRipostes1061(phaseReactions).length?'Riposte Master':null)||(phaseReactions?.steelLongswordRiposte1061?'Steel Longsword Riposte':null)||(braceRewards.length?'The Brace counterattack':null)||(phaseReactions?.lyraPlays1061?.size?'Lyra’s Reaction':null)||(phaseReactions?.maleficEchoPlays1061?.size?'Malefic Echo':null)||(phaseReactions?.tooAngryToFall1061?'Too Angry to Fall':null)||(phaseReactions?.elaraDefensePlays1061?.size?'Elara’s Reaction':null));
+    reactionDefeats[0]?.reaction||(duelistRapierRipostes1061(phaseReactions).length?'Riposte Master':null)||(phaseReactions?.steelLongswordRiposte1061?'Steel Longsword Riposte':null)||(bracePlays.some(play=>play.settled?.recklessBrace1061)?'Reckless Assault':null)||(braceRewards.length?'The Brace counterattack':null)||(phaseReactions?.lyraPlays1061?.size?'Lyra’s Reaction':null)||(phaseReactions?.maleficEchoPlays1061?.size?'Malefic Echo':null)||(phaseReactions?.tooAngryToFall1061?'Too Angry to Fall':null)||(phaseReactions?.elaraDefensePlays1061?.size?'Elara’s Reaction':null));
    const phaseSaveBaseline=phaseSaveSource||captainsOrders1061.phaseProof(priorGame,resolvedGame)?{...scoutRoomBaseline1061(r),phaseSeq3311:r.phaseSeq3311,phaseTxn3320:phaseJob}:null;
    const phaseReward=questRewards33622.adoptPhaseResult(priorGame,resolvedGame,{actor:ws.role,goblinBannerEvidence:goblinVictory,q004ChiefDefeat});
    if(phaseReward.error){send(ws,{type:'ROUND_RESOLVE_REJECTED',room:rn,from:'SERVER',data:{reason:phaseReward.error,turn:turnPublic3300(r)}});return}

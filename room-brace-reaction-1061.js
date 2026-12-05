@@ -109,6 +109,13 @@ function counter(g,played,hit){
   ...(played.immediate?{hitId:hit.hitId,attackResolved:true}:{})};
 }
 
+function canReckless(g,approved){
+ const source=indexedEnemy(g,approved?.enemyId);
+ return !!source&&!approved?.immediate&&approved?.heroKey===approved?.enemyKey&&approved?.heroHpAfter>1&&
+  identifier(approved.recklessHitId)&&hitFromActivation(g,source,approved.recklessHitId,false)&&
+  World.recklessAssaultReady({...g,hp:approved.heroHpAfter,conditions:[]},hero);
+}
+
 function settle(g,approved,strike,uses=[],options={}){
  const current=counter(g,approved,approved);
  if(current.error)return current;
@@ -116,6 +123,10 @@ function settle(g,approved,strike,uses=[],options={}){
  const wand=Status.wearWeapon(g,hero,'EQ073');
  const flamingSword=current.heroKey===current.enemyKey&&!!World.flamingLongswordCopy(g,hero);
  const bloodletter=current.heroKey===current.enemyKey&&World.bloodletterAxe(g,hero);
+ const reckless=approved.recklessAssault1061===true,health=strike?.recklessAssault1061;
+ if(reckless?(!canReckless(g,{...current,recklessHitId:approved.recklessHitId})||!record(health)||health.heroHpBefore!==current.heroHpAfter||
+    !points(health.heroHpAfter)):health!==undefined)
+  return {error:'Reckless Assault requires the owner’s approved Brace Attack and exact Health payment.'};
  if(current.maulWeapon&&!Array.isArray(strike?.heroConditions))return {error:'The Maul counterattack needs Aldric’s current Conditions.'};
  const maulWeapon=current.maulWeapon&&Maul.weapon({...g,conditions:strike.heroConditions},hero);
  if(maulWeapon?strike?.maulWeapon1061!==maulWeapon:strike?.maulWeapon1061!==undefined)
@@ -131,11 +142,11 @@ function settle(g,approved,strike,uses=[],options={}){
  const target=indexedEnemy(g,current.enemyId),warChief=Q004.boundChief(g,target?.enemy);
  const sovereign=World.q024SovereignTarget(g,target?.enemy);
  const fallenSun=World.q072Boss(g,target?.enemy)?.stage==='E125';
- if(!current.qualifies&&!wand&&!allowsEmber&&!flamingSword&&!bloodletter&&!maulWeapon&&!vampiricWeapon&&!warChief&&!sovereign&&!fallenSun)return unchanged();
+ if(!current.qualifies&&!wand&&!allowsEmber&&!flamingSword&&!bloodletter&&!maulWeapon&&!vampiricWeapon&&!warChief&&!sovereign&&!fallenSun&&!reckless)return unchanged();
  const {enemyHpBefore,enemyHpAfter,incoming,afterDamage,beforeState,heroConditions}=strike||{};
  const frame=strike?.attack||strike;
  const ranged=current.heroKey!==current.enemyKey;
- const invalidWeapon=wand?frame?.weaponAttack===true:!bloodletter&&frame?.weaponAttack!==true&&(!allowsEmber||current.qualifies||flamingSword||maulWeapon||vampiricWeapon);
+ const invalidWeapon=wand?frame?.weaponAttack===true:!bloodletter&&!reckless&&frame?.weaponAttack!==true&&(!allowsEmber||current.qualifies||flamingSword||maulWeapon||vampiricWeapon);
  if(strike?.enemyId!==current.enemyId||frame?.attackerId!==hero||frame.isAttack!==true||
     invalidWeapon||(frame.ranged===true)!==ranged||ranged&&!wand||
     typeof frame.damageType!=='undefined'&&String(frame.damageType).toLowerCase()!=='physical'){
@@ -146,6 +157,8 @@ function settle(g,approved,strike,uses=[],options={}){
     !points(incoming)||incoming>9999||!points(afterDamage)||afterDamage!==enemyHpBefore-enemyHpAfter||
     !record(beforeState)||!Array.isArray(heroConditions))return {error:'The counterattack receipt does not match the Enemy’s current Health and damage.'};
 
+ if(reckless&&beforeState.activationToken!==approved.recklessHitId.slice(0,approved.recklessHitId.lastIndexOf('/')))
+  return {error:'Reckless Assault requires the attacker’s current Enemy activation.'};
  if(current.immediate&&beforeState.activationToken!==current.hitId.slice(0,current.hitId.lastIndexOf('/')))
   return {error:'Brace must use the immediate attacker’s current activation.'};
  const vampiricTurn=beforeState.activationToken;
@@ -168,10 +181,12 @@ function settle(g,approved,strike,uses=[],options={}){
  trial.hero={...trial.hero,x,y};
  trial.hp=current.heroHpAfter;
  trial.conditions=structuredClone(heroConditions);
- if(Status.has(trial,'Disarmed')||Status.actionError(trial,{duringTurn:false}))
+ if(Status.has(trial,'Disarmed')||Status.actionError(trial,{duringTurn:false})){
+  if(reckless)return {error:'Aldric must still be able to attack with the Berserker’s Greataxe.'};
   return maulWeapon?{error:'Aldric must still be able to make this Maul Attack.'}:unchanged();
- if(maulWeapon||vampiricWeapon){
-  if(!Array.isArray(strike.enemyConditions)||!identifier(frame.eventId))return {error:'The Maul counterattack needs its original Attack and Enemy Conditions.'};
+ }
+ if(maulWeapon||vampiricWeapon||reckless){
+  if(!Array.isArray(strike.enemyConditions)||!identifier(frame.eventId))return {error:'The Brace counterattack needs its original Attack and Enemy Conditions.'};
   enemy.conditions=structuredClone(strike.enemyConditions);
   if(Status.isConcealed(enemy))return {error:'The original attacker must remain a legal target.'};
  }
@@ -195,7 +210,8 @@ function settle(g,approved,strike,uses=[],options={}){
  const withRules=options.withRules||((_,apply)=>apply());
  const etchedWeapon1061=HeroAttack.etchedWeaponAttack(trial,hero,{tileKey:current.enemyKey,basic:true});
  const attack={attackerId:hero,attackerKind:'hero',isAttack:true,weaponAttack:frame.weaponAttack===true,ranged,melee:!ranged,
-  damageType:'Physical',etchedWeapon1061,...(maulWeapon||vampiricWeapon?{eventId:frame.eventId}:{})};
+  damageType:'Physical',etchedWeapon1061,...(maulWeapon||vampiricWeapon||reckless?{eventId:frame.eventId}:{}),
+  ...(reckless?{recklessAssault1061:true}:{})};
  let missingRoll=false;
  const hadWard=Status.has(enemy,'Ward');
  const flamingLongswordRolls=flamingSword?strike.flamingLongswordRolls1061:null;
@@ -206,6 +222,9 @@ function settle(g,approved,strike,uses=[],options={}){
  if(wound.error)return wound;
  const damage=wound.result;
  if(missingRoll||damage.damage!==afterDamage||enemy.hp!==enemyHpAfter)return {error:'The counterattack damage no longer matches the Enemy’s defenses.'};
+ if(reckless&&trial.hp!==health.heroHpAfter)return {error:'Reckless Assault requires the exact Health payment.'};
+ const recklessBrace1061=reckless?{eventId:frame.eventId,enemyId:current.enemyId,heroHpBefore:health.heroHpBefore,
+  heroHpAfter:health.heroHpAfter,enemyHpAfter}:null;
  const wandCurseProof1061=wand?World.wandCurseCounterProof(g,trial,enemy,hero,{eventId:frame.eventId,
   damage:damage.damage,enemyStatusSerial:strike.enemyStatusSerial}):null;
  if(wandCurseProof1061?.error)return wandCurseProof1061;
@@ -222,6 +241,7 @@ function settle(g,approved,strike,uses=[],options={}){
   ...(sovereign&&World.q024SovereignVictory(trial)?{q024SovereignDefeat:{enemyId:current.enemyId,hpBefore:enemyHpBefore}}:{}),
   ...(fallenSun&&World.q072VictoryEvidence(trial)?{q072FallenSunDefeat:{enemyId:current.enemyId,hpBefore:enemyHpBefore}}:{}),
   ...(vampiricBrace?{vampiricBrace}:{}),
+  ...(recklessBrace1061?{recklessBrace1061}:{}),
   ...(wound.proof?{deepWounds:wound.proof}:{}),
   ...(wandCurseProof1061?{wandCurseProof1061}:{}),...(damage.flamingLongsword?{flamingLongsword:damage.flamingLongsword}:{}),
   ...(maulWeapon&&current.immediate?{maulAfterHp:Number(enemy.hp)}:{}),
@@ -242,4 +262,4 @@ function settle(g,approved,strike,uses=[],options={}){
  return trial.divineResolve1061.includes(encounter)?{...result,used:true,heal,encounter}:result;
 }
 
-module.exports={play,immediatePlay,raiseShield,shieldDiscardError,counter,settle};
+module.exports={play,immediatePlay,raiseShield,shieldDiscardError,counter,canReckless,settle};

@@ -123,9 +123,15 @@ function chooseRecklessAssault(game,en,event){
  const frame=heroAttack,hero=event.attackerId;
  if(!frame?.isAttack||frame.attackerId!==hero||event.attackerKind!=='hero'||!event.isAttack||
     event.equipmentRider1061||recklessAssaultOffered.has(frame)||!W.recklessAssaultReady(game,hero))return false;
- if(boundObjectiveRoom()&&(!online()||!mpJoinReady||!en.roomEnemyId3301||
-    (event.grant&&!W.recklessAssaultOwnGrant(hero,event.grant))||
-    immediateWorker||game.phase!=='Hero Phase'||game.roomAuthority3300?.turnHero!==hero))return false;
+ if(boundObjectiveRoom()){
+  if(!online()||!mpJoinReady||!en.roomEnemyId3301)return false;
+  if(braceStrike?.enemy===en&&braceStrike.recklessAssault1061===true){
+   recklessAssaultOffered.add(frame);
+   return true;
+  }
+  if((event.grant&&!W.recklessAssaultOwnGrant(hero,event.grant))||
+     immediateWorker||game.phase!=='Hero Phase'||game.roomAuthority3300?.turnHero!==hero)return false;
+ }
  recklessAssaultOffered.add(frame);
  return confirm("Berserker's Greataxe — Reckless Assault: suffer 1 damage for +2 Damage?");
 }
@@ -383,6 +389,7 @@ function incoming(en,amount,opts={},phaseBloodletterRolls){
  if(phaseStrike)phaseStrike.receipt={enemyId:en.roomEnemyId3301,enemyHpBefore,enemyHpAfter:num(en.hp),incoming:num(amount),afterDamage:result.damage,beforeState:before,heroConditions,enemyConditions:phaseEnemyConditions,
   flamingLongswordRolls1061:event.flamingLongswordRolls1061,deepWoundsRolls1061:event.deepWoundsRolls1061,...(maulCounter?{maulWeapon1061:maulWeapon}:{}),...(braceHit&&braceStrike.wandCurse?{enemyStatusSerial}:{}),
   ...(phaseStrike.vampiric?{vampiricWeapon1061:phaseStrike.vampiric}:{}),
+  ...(braceHit&&event.recklessAssault1061?{recklessAssault1061:{heroHpBefore:heroHpBefore.Aldric,heroHpAfter:gg.hp}}:{}),
   attack:{attackerId:event.attackerId,isAttack:event.isAttack,weaponAttack:event.weaponAttack,ranged:event.ranged,damageType:event.damageType,eventId:event.eventId,
    ...(event.etchedWeapon1061?{etchedWeapon1061:event.etchedWeapon1061}:{})}};
  if(counter)counter.target=en;
@@ -1314,7 +1321,8 @@ function showEnemyReactionChoice(data){
  promptState.answer=new Promise(resolve=>{
   const overlay=document.getElementById('reactionOverlay'),use=document.getElementById('useReaction'),decline=document.getElementById('declineReaction');
   const choices=data.options.filter(option=>option.id!=='decline');
-  const tidal=data.ability==='EQ034.TidalPull',previousUseHidden=use.hidden;
+  const tidal=data.ability==='EQ034.TidalPull',braceReckless=choices.some(choice=>choice.id==='reckless-counter');
+  const previousUseHidden=use.hidden;
   const pathfinder=data.ability===window.ascScoutCompass1061?.phaseAbility,previousDecline=decline.textContent;
   let destinations;
   const text=document.getElementById('reactionText'),priorWhitespace=text.style.whiteSpace;
@@ -1326,8 +1334,9 @@ function showEnemyReactionChoice(data){
   use.disabled=false;overlay.classList.remove('hidden');
   const finish=optionId=>{overlay.classList.add('hidden');use.onclick=null;use.hidden=previousUseHidden;decline.onclick=null;decline.hidden=false;decline.textContent=previousDecline;heading.textContent=previousHeading;text.style.whiteSpace=priorWhitespace;destinations?.remove();enemyReactionPrompt=null;resolve(optionId?{optionId}:null)};
   promptState.finish=finish;
-  if(tidal){
-   destinations=document.createElement('div');destinations.setAttribute('role','group');destinations.setAttribute('aria-label','Tidal Pull destinations');
+  if(tidal||braceReckless){
+   destinations=document.createElement('div');destinations.setAttribute('role','group');
+   destinations.setAttribute('aria-label',tidal?'Tidal Pull destinations':'Brace counterattack choices');
    destinations.style.cssText='display:flex;gap:8px;flex-wrap:wrap';
    for(const choice of choices){
     const button=document.createElement('button');button.type='button';button.textContent=choice.label;
@@ -1580,7 +1589,8 @@ async function braceCounter(en,reaction,heroHpBefore,heroHpAfter){
  if(!reaction.room){
   const localMaul=maul?.weapon(game,'Aldric')&&!boundObjectiveRoom();
   const localVampiric=!boundObjectiveRoom()&&W.vampiricSwordCopy(game,'Aldric');
-  if((localMaul||localVampiric)&&(heroHpAfter<=0||S.actionError(game,{duringTurn:false})||
+  const localGreataxe=!boundObjectiveRoom()&&S.wearWeapon(game,'Aldric','EQ016');
+  if((localMaul||localVampiric||localGreataxe)&&(heroHpAfter<=0||S.actionError(game,{duringTurn:false})||
      !enemiesInWeaponRange('Aldric').some(target=>target.en===en&&!S.isConcealed(en))))return;
   if(confirm(`Brace: the Attack dealt ${heroHpBefore-heroHpAfter} damage. Make an immediate basic Attack against ${en.name}?`)){
    if(localMaul||localVampiric)braceStrike={enemy:en,receipt:null,vampiric:localVampiric};
@@ -1593,17 +1603,26 @@ async function braceCounter(en,reaction,heroHpBefore,heroHpAfter){
  const enemyKey=W.find(game,en)?.key,heroKey=W.key(S.position(game,'Aldric'));
  if(heroHpAfter<=0||S.actionError(game,{duringTurn:false})||!enemiesInWeaponRange('Aldric').some(target=>target.en===en))return;
  const cardUid=reaction.card.uid;
+ const recklessHitId=!immediateWorker&&W.recklessAssaultReady(game,'Aldric')?enemyHitId1061(en):null;
  const answer=await roomBraceChoice(en,'counter',{cardUid,hit:{heroHpBefore,heroHpAfter,heroKey,enemyKey,
-  ...(reaction.hitId?{hitId:reaction.hitId,attackResolved:true}:{})}});
- if(answer.optionId!=='counter'||G()!==game||en.hp<=0)return;
- const exchange={enemy:en,receipt:null,wandCurse:S.wearWeapon(game,'Aldric','EQ073'),vampiric:W.vampiricSwordCopy(game,'Aldric')};
+  ...(recklessHitId?{recklessHitId}:{}),...(reaction.hitId?{hitId:reaction.hitId,attackResolved:true}:{})}});
+ if(!['counter','reckless-counter'].includes(answer.optionId)||G()!==game||en.hp<=0)return;
+ const exchange={enemy:en,receipt:null,wandCurse:S.wearWeapon(game,'Aldric','EQ073'),vampiric:W.vampiricSwordCopy(game,'Aldric'),
+  recklessAssault1061:answer.optionId==='reckless-counter'};
  braceStrike=exchange;
  try{aldricCardAttack(en,'Brace counterattack')}finally{braceStrike=null}
  log('Brace: Aldric immediately makes a basic Attack against the attacker.');
  const equippedMaul=maul&&game.equipped?.Aldric?.Weapon===maul.id;
  if(!exchange.receipt||G()!==game||en.hp>0&&!equippedMaul&&game.equipped?.Aldric?.Weapon!=='EQ007'&&
-    !exchange.wandCurse&&!W.bloodletterAxe(game,'Aldric')&&!W.dragonfireAvailable(game,'Aldric')&&!W.flamingLongswordCopy(game,'Aldric'))return;
+    !exchange.wandCurse&&!exchange.recklessAssault1061&&!W.bloodletterAxe(game,'Aldric')&&
+    !W.dragonfireAvailable(game,'Aldric')&&!W.flamingLongswordCopy(game,'Aldric'))return;
  const result=await roomBraceChoice(en,'settle',{cardUid,strike:exchange.receipt});
+ if(exchange.recklessAssault1061){
+  const proof=result.recklessBrace1061;
+  if(proof?.eventId!==exchange.receipt.attack.eventId||proof.heroHpAfter!==game.hp||proof.enemyHpAfter!==en.hp)
+   throw Error('Reckless Assault requires the approved Brace counterattack and Health payment.');
+  (game.recklessBrace1061??={})[proof.eventId]=proof;
+ }
  if(result.wandCurseHex1061&&G()===game)W.settleWandCurseHex(game,result.wandCurseHex1061,options());
  applyPhaseDragonfire(game,en,result.dragonfire,exchange.receipt,{vampiricLongsword:!exchange.vampiric});
  if(exchange.vampiric)applyPhaseVampiricCounter(game,'Aldric',en,exchange.receipt,result.vampiricBrace);

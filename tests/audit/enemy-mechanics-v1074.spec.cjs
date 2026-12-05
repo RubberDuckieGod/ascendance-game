@@ -2388,3 +2388,93 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ045 Hunter’s E
    'Goblin Beastmaster receives no bonus, even when its name contains Beast','the shared result survives save or rejoin']}]);
  }finally{await room.close();}
 });
+
+for(const multi of [false,true])test(`${multi?'Two clients':'Solo'}: EQ016 Reckless Assault works on Aldric’s Enemy-phase Brace counterattack`,async({browser},info)=>{
+ test.setTimeout(65000);
+ const room=await setup(browser,{party:multi?['Lyra','Aldric']:['Aldric'],actor:'Aldric',
+  cards:{Aldric:['H001-010']},deckCards:{Aldric:['H001-001','H001-002','H001-003','H001-004','H001-005']},
+  equipped:{Aldric:{Weapon:'EQ016',Shield:null}},heroes:{Lyra:{key:'2,0',hp:8,maxHp:8},Aldric:{hp:12,maxHp:14}},
+  enemies:[{id:'E001',patch:{attack:8,hp:25,max:25,maxHp:25}}]},multi);
+ const dialogs=[];
+ let roundCompletion;
+ try{
+  const host=room.pages[0],owner=room.pages[multi?1:0];
+  for(const page of room.pages){
+   page.removeAllListeners('dialog');
+   page.on('dialog',dialog=>{
+    const message=dialog.message();
+    if(page===owner)dialogs.push(message);
+    if(!multi&&dialog.type()==='confirm'&&/Make an immediate basic Attack|Reckless Assault/.test(message))return dialog.accept();
+    return dialog.type()==='prompt'?dialog.accept('1'):dialog.dismiss();
+   });
+  }
+  const read=page=>page.evaluate(()=>({
+   health:g.hp,actions:g.actions,round:g.round,weapon:g.equipped.Aldric.Weapon,shield:g.equipped.Aldric.Shield,
+   enemy:g.tiles['0,0'].enemies.find(e=>enemyId322(e)==='E001')?.hp,
+   used:g.heroDiscard.filter(card=>card.id==='H001-010').map(card=>card.uid),
+   log:g.adventureLog.slice(0,24),
+  }));
+  const before=await read(owner);
+  const card=await owner.evaluate(()=>g.heroHand.find(card=>card.id==='H001-010'));
+  expect(before).toMatchObject({health:12,actions:3,weapon:'EQ016',shield:null,enemy:25,used:[]});
+  expect(card).toMatchObject({cost:2,speed:'Reaction'});
+  const baseHit=await owner.evaluate(()=>Math.max(1,heroAttackValueFor('Aldric')-effArmor(g.tiles['0,0'].enemies[0])));
+  const reaction=owner.locator('#reactionOverlay');
+  roundCompletion=finishRound(room);
+  roundCompletion.catch(()=>{});
+  await expect(reaction.getByRole('button',{name:/Use Brace/})).toBeVisible();
+  await reaction.getByRole('button',{name:/Use Brace/}).click();
+  let ownerOffer,enemyDamage,afterCost;
+  if(multi){
+   await owner.waitForFunction(()=>enemyAudit1074.packets.some(packet=>
+    packet.type==='ENEMY_CHOICE_OFFER1074'&&packet.data.ability==='H001-010.Counter'));
+   ownerOffer=await owner.evaluate(()=>enemyAudit1074.packets.find(packet=>
+    packet.type==='ENEMY_CHOICE_OFFER1074'&&packet.data.ability==='H001-010.Counter').data);
+   expect(ownerOffer).toMatchObject({hero:'Aldric',resolverRole:'Lyra',responderRole:'Aldric',fallback:false,braceStage:'counter'});
+   expect(ownerOffer.options.map(option=>option.id)).toEqual(['counter','reckless-counter','decline']);
+   const during=await read(host);
+   enemyDamage=Number(ownerOffer.prompt.match(/dealt (\d+) damage/)[1]);
+   expect(enemyDamage).toBeGreaterThan(2);
+   expect(during).toMatchObject({health:before.health-enemyDamage,actions:before.actions-card.cost,used:[card.uid]});
+   await expect(host.locator('#reactionOverlay')).toBeHidden();
+   await expect(reaction.getByRole('button',{name:'Make basic Attack',exact:true})).toBeVisible();
+   await reaction.getByRole('button',{name:/Reckless Assault/}).click();
+  }
+  await roundCompletion;
+  if(!multi){
+   const prompt=dialogs.find(message=>message.includes('Brace: the Attack dealt'));
+   enemyDamage=Number(prompt?.match(/dealt (\d+) damage/)?.[1]);
+   expect(enemyDamage).toBeGreaterThan(2);
+   expect(dialogs.filter(message=>message.includes('Reckless Assault'))).toHaveLength(1);
+  }
+  afterCost={round:before.round+1,health:before.health-enemyDamage-1,enemy:before.enemy-baseHit-2,used:[card.uid]};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject(afterCost);
+  const played=await read(owner);
+  expect(played.log.some(line=>line.includes('spends 2 saved Action'))).toBe(true);
+  let settled;
+  if(multi){
+   settled=await host.evaluate(()=>enemyAudit1074.packets.find(packet=>packet.type==='ENEMY_CHOICE_RESULT1074'&&packet.data.recklessBrace1061).data.recklessBrace1061);
+   expect(settled).toMatchObject({heroHpBefore:before.health-enemyDamage,heroHpAfter:afterCost.health,enemyHpAfter:afterCost.enemy});
+   await reload(room,1);
+   expect(await read(owner)).toMatchObject(afterCost);
+  }else{
+   const saved=await owner.evaluate(()=>buildSaveFile('Reckless Brace after Enemy phase'));
+   await open(owner);
+   await owner.evaluate(raw=>applyLoadedSave(raw),saved);
+   expect(await read(owner)).toMatchObject(afterCost);
+  }
+  await info.attach('greataxe-brace-proof',{contentType:'application/json',
+   body:JSON.stringify({multi,card,before,baseHit,enemyDamage,afterCost,ownerOffer,settled,dialogs})});
+ }catch(error){
+  const diagnostics=await Promise.all(room.pages.map(page=>page.evaluate(()=>({
+   phase:g.phase,activeHero:g.activeHero,role:mpRole,overlay:document.querySelector('#reactionOverlay').outerHTML,
+   choices:enemyAudit1074.packets.filter(packet=>packet.type.startsWith('ENEMY_CHOICE')),
+   log:g.adventureLog.slice(0,24),
+  })).catch(()=>null)));
+  await info.attach('greataxe-brace-diagnostics',{contentType:'application/json',body:JSON.stringify({diagnostics,dialogs})});
+  throw error;
+ }finally{
+  await roundCompletion?.catch(()=>{});
+  await room.close();
+ }
+});
