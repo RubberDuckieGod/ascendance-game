@@ -30,6 +30,7 @@ function fixture({online}){
  g.campaign.instanceId32537='native-q004-owlbear';
  const tile=g.pool.find(tile=>tile.id==='L022');
  if(!tile||g.lootDeck.filter(id=>id==='LT089').length!==3)throw Error('Expected fresh Q004 Hidden Grove and three printed physical feathers.');
+ if(g.lootDeck.filter(id=>id==='LT090').length!==1)throw Error('Expected one printed physical Owlbear Talon.');
  // Resume at the cleared Grove after its ordinary First Visit, using a prepared strong weapon.
  g.tiles['1,0']={...tile,revealed:true,revealResolved:true,visited:true,enemies:[]};
  for(const [key,id] of [['0,-1','L003'],['0,1','L006']]){
@@ -55,7 +56,8 @@ function inspect(game=g){
  const entry=game.owlbearHunt1061,enemy=Object.values(game.tiles).flatMap(tile=>tile.enemies||[])
   .find(enemy=>entry&&enemy.enemyUid1074===entry.uid&&enemy.hp>0);
  const qty=id=>game.inventory.Aldric.filter(item=>item.id===id).reduce((sum,row)=>sum+Number(row.qty),0);
- return {feathers:qty('LT089'),stock:game.lootDeck.filter(id=>id==='LT089').length,stage:entry?.stage??null,
+ return {feathers:qty('LT089'),stock:game.lootDeck.filter(id=>id==='LT089').length,
+  talon:qty('LT090'),talonStock:game.lootDeck.filter(id=>id==='LT090').length,stage:entry?.stage??null,
   hp:enemy?.hp??0,armor:enemy?.armor??0,actions:game.roomAuthority3300?.actions?.Aldric??game.actions,
   q004:game.campaign.questStatus?.Q004??'Available',trail:game.campaign.genericQuest?.counters?.trails,
   receipt:game.campaign.owlbearHuntVictory1061??null,discard:game.lootDiscard.filter(id=>id==='LT089'),gold:game.gold,
@@ -69,17 +71,18 @@ async function join(page,code,hero){
 }
 async function win(owner,observer=owner){
  await act(huntButton(owner));
- await expect.poll(()=>observer.evaluate(inspect)).toMatchObject({hp:18,armor:2,actions:3,stock:3,stage:'hunting',q004:'Available',trail:3});
+ await expect.poll(()=>observer.evaluate(inspect)).toMatchObject({hp:18,armor:2,actions:3,stock:3,talon:0,talonStock:1,stage:'hunting',q004:'Available',trail:3});
  await expect(huntButton(owner)).toHaveCount(0);
  for(let attempt=0;attempt<3;attempt++){
   const before=await observer.evaluate(inspect);if(before.hp===0)break;
   await act(owner.locator('#attack'));
   await expect.poll(async()=>(await observer.evaluate(inspect)).hp).toBeLessThan(before.hp);
  }
- await expect.poll(()=>observer.evaluate(inspect)).toMatchObject({feathers:3,stock:0,hp:0,stage:'won',q004:'Available',trail:3,
-  receipt:{hero:'Aldric',tileKey:'1,0',itemId:'LT089',quantity:3}});
+ await expect.poll(()=>observer.evaluate(inspect)).toMatchObject({feathers:3,stock:0,talon:1,talonStock:0,hp:0,stage:'won',q004:'Available',trail:3,
+  receipt:{hero:'Aldric',tileKey:'1,0',itemId:'LT089',quantity:3,talon:{hero:'Aldric',itemId:'LT090',quantity:1}}});
  const result=await observer.evaluate(inspect);
  await expect(owner.locator('#owlbearHunt1061')).toContainText('3 Owlbear Feathers recovered');
+ await expect(owner.locator('#owlbearHunt1061')).toContainText('1 Owlbear Talon recovered');
  return result;
 }
 function prepareStonebrook(){
@@ -118,7 +121,7 @@ test('Solo Hidden Grove hunt gives three stocked feathers and native Recurve Bow
   receipt:won.receipt,bow:1,bowStock:0,discard:['LT089','LT089']});
  const saved=await page.evaluate(()=>buildSaveFile('Recurve Bow'));
  await page.evaluate(save=>{closeInventory();lobbyClose();applyLoadedSave(save)},saved);
- await expect.poll(()=>page.evaluate(inspect)).toMatchObject({feathers:1,stock:0,receipt:won.receipt,bow:1,bowStock:0});
+ await expect.poll(()=>page.evaluate(inspect)).toMatchObject({feathers:1,stock:0,talon:1,talonStock:0,receipt:won.receipt,bow:1,bowStock:0});
 });
 
 test('Room Hidden Grove hunt only starts on the owner’s turn and the actual Owlbear reward survives rejoin',async({browser})=>{
@@ -132,21 +135,23 @@ test('Room Hidden Grove hunt only starts on the owner’s turn and the actual Ow
   fs.mkdirSync(file+'.tmp');
   await act(huntButton(owner));
   await expect.poll(()=>owner.evaluate(()=>g.adventureLog.some(line=>String(line).includes('The Owlbear Hunt could not be saved')))).toBe(true);
-  await expect.poll(()=>peer.evaluate(inspect)).toMatchObject({stage:null,feathers:0,stock:3,actions:3});
+  await expect.poll(()=>peer.evaluate(inspect)).toMatchObject({stage:null,feathers:0,stock:3,talon:0,talonStock:1,actions:3});
   fs.rmdirSync(file+'.tmp');
   const won=await win(owner,peer);
   const persisted=await owner.evaluate(inspect);
   expect(persisted.receipt).toEqual(won.receipt);
   expect(JSON.parse(fs.readFileSync(file,'utf8')).state.game.campaign.owlbearHuntVictory1061).toEqual(won.receipt);
   await open(peer);await join(peer,code,'Lyra');
-  await expect.poll(()=>peer.evaluate(inspect)).toMatchObject({feathers:3,stock:0,hp:0,stage:'won',receipt:won.receipt});
+  await expect.poll(()=>peer.evaluate(inspect)).toMatchObject({feathers:3,stock:0,talon:1,talonStock:0,hp:0,stage:'won',receipt:won.receipt});
  }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
 });
 
 function prepareIronhavenWorkbench(){
  const previous=structuredClone(serializableGameState().game),earned=previous.campaign.owlbearHuntVictory1061;
  const feathers=previous.inventory.Aldric.find(row=>row.id==='LT089');
+ const talon=previous.inventory.Aldric.find(row=>row.id==='LT090');
  if(earned?.quantity!==3||feathers?.qty!==3)throw Error('The party must actually win three Owlbear Feathers.');
+ if(earned.talon?.quantity!==1||talon?.qty!==1)throw Error('The party must actually win the Owlbear Talon.');
  init('Q025',['Aldric','Lyra']);
  g.campaign.instanceId32537=previous.campaign.instanceId32537;
  if(!ascMasterworksDowntimeCapability1061.activateFresh(g))throw Error('Enable the normal Campaign Downtime activities.');
@@ -160,7 +165,7 @@ function prepareIronhavenWorkbench(){
  g.tiles['1,0']={...shaft,enemies:[],revealed:true,revealResolved:true,visited:true};
  g.campaign.c34Quest.objectives['L095#0'].hp=0;
  g.campaign.c34Quest.flags.revealed={L088:true,L095:true,L096:true};
- const materials=[feathers,...[['LT051',2],['LT054',1]].map(([id,qty])=>({id,qty,kind:'loot',key:`loot:${id}`}))];
+ const materials=[feathers,talon,...[['LT051',2],['LT054',1]].map(([id,qty])=>({id,qty,kind:'loot',key:`loot:${id}`}))];
  for(const row of materials){
   for(let copy=0;copy<row.qty;copy++){
    const stock=g.lootDeck.indexOf(row.id);
