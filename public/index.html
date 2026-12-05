@@ -1287,7 +1287,7 @@ function triggerFirstVisitIfEligible(t,x,y,who){
  }
  t.visited=true;
  log(`FIRST VISIT: ${t.name} (${who}).`);
- if(t.enc&&!window.ascLocationQuestRules33627?.q060SuppressesEncounter(g,t)){startEncounter('First Visit',{x,y,hero:who});return true}
+ if(t.enc&&!window.ascLocationQuestRules33627?.suppressesFinaleEncounter(g,t)){startEncounter('First Visit',{x,y,hero:who});return true}
  return false;
 }
 function locationHeavyAttackCheck(t,label,isHeavy=false){if(!isHeavy||t?.id!=='L017'||t.unstableStructureUsedRound===g.round)return false;t.unstableStructureUsedRound=g.round;let roll=1+Math.floor(Math.random()*6);log(`FALLEN WATCHTOWER — Unstable Structure: first Heavy attack this round rolls ${roll}.`);if(roll===6){if(g.hero.x===heroPos('Aldric').x){};livingEnemies(t).forEach(e=>{e.hp=Math.max(0,e.hp-1)});for(let who of partyHeroes()){let p=heroPos(who);let found=Object.entries(g.tiles).find(([k,v])=>v===t);if(found){let [x,y]=found[0].split(',').map(Number);if(p.x===x&&p.y===y)damageHeroBy(who,1,'Unstable Structure')}}log('Unstable Structure: all figures here suffer 1 damage.')}return roll===6}
@@ -1848,7 +1848,7 @@ function ensureLootState(){
  if(!g.lootDiscard)g.lootDiscard=[];
  if(!g.lootDeck){
    g.lootDeck=[];
-   LOOT_CARDS.filter(c=>!c.quest&&c.id!=='LT166').forEach(c=>{for(let i=0;i<c.copies;i++)g.lootDeck.push(c.id)});
+   LOOT_CARDS.filter(c=>!c.quest&&!['LT166','LT190'].includes(c.id)).forEach(c=>{for(let i=0;i<c.copies;i++)g.lootDeck.push(c.id)});
    shuffle(g.lootDeck);
    if(g.campaign){
     g.campaign.ironOreStock1061=lootById('LT031').copies;
@@ -2976,7 +2976,9 @@ function normalizeLoadedSave(raw){
 function restoreCampaignIIWardens1061(){
  if(mpMode==='remote'&&mpRoom)return;
  window.ascQuestRewardRules33622?.restoreWardens(g);
+ window.ascQuestRewardRules33622?.restoreDawnbearers(g);
  window.ascEnemyWorld1074?.q024LegacySovereign(g);
+ window.ascEnemyWorld1074?.q072RecoverOpening(g);
  render();
 }
 function applyLoadedSave(raw){
@@ -4144,7 +4146,7 @@ function place(o){
   o=verified;
  }
  delete pLoc.scoutKitLocal1061;delete pLoc.scoutKitRoom1061;delete pLoc.scoutTrackingMapDirection1061;
- pLoc.edges=o.edges;pLoc.enemies=pLoc.enemies||[];if(window.ascLocationQuestRules33627?.q060SuppressesEncounter(g,pLoc))pLoc.enc=false;g.tiles[key(o.x,o.y)]=pLoc;
+ pLoc.edges=o.edges;pLoc.enemies=pLoc.enemies||[];if(window.ascLocationQuestRules33627?.suppressesFinaleEncounter(g,pLoc))pLoc.enc=false;g.tiles[key(o.x,o.y)]=pLoc;
  log(`${specialReveal?.label||(wasCase?'CASE THE AREA':'EXPLORE')}: ${placedName} revealed. Heroes stay put.`);
  resolveLocationReveal(revealedTile,o.x,o.y,revealingHero);
  if(revealedTile.id==='L017')setupQ003Watchtower(revealedTile,o.x,o.y);

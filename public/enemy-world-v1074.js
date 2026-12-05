@@ -1101,6 +1101,9 @@ function damageEnemy(g,en,amount,attack={},options={}){
  if(finale?.opening===enemyId(en)&&!transformedLegacyDuplicate)r.minimumHp=Math.max(num(r.minimumHp),Math.min(num(en.hp),finale.openingThreshold));
  const q060Stage=q060BossStage(g,en);
  if(q060Stage)r.minimumHp=Math.max(num(r.minimumHp),q060BossHealthFloor(g,en));
+ const q072Stage=q072Boss(g,en);
+ if(q072Stage?.stage==='E124')r.minimumHp=Math.max(num(r.minimumHp),Math.min(num(en.hp),18));
+ if(q072Stage?.stage==='E125'&&q072WardHealth(g).some(hp=>hp>0))r.minimumHp=Math.max(num(r.minimumHp),Math.min(num(en.hp),24));
  const goblinKing=q012GoblinKing(g,en);
  if(goblinKing?.remaining>=2)r.minimumHp=num(en.hp);
  const reduction=options.ignoreDamageReduction===true?0:num(r.damageReduction);
@@ -1123,6 +1126,7 @@ function damageEnemy(g,en,amount,attack={},options={}){
  if(damage>0&&/fire/i.test(String(attack.damageType||'')))(en.enemyState1074??={}).fireSinceActivation=true;
  if(finale)finaleAfterDamage(g,en,q,finale,options);
  if(q060Stage)q060BossAfterDamage(g,q,q060Stage,before,options);
+ if(q072Stage)q072BossAfterDamage(g,q,q072Stage,before,options);
  if(goblinKing&&before>0&&en.hp===0&&!g.q012GoblinKingDefeat1061){
   g.q012GoblinKingDefeat1061={uid:String(en.roomEnemyId3301||q.uid),tileKey:goblinKing.tileKey,round:Number(g.round||1)};
  }
@@ -2863,6 +2867,179 @@ const q060ChainIds=['L198#0','L198#1','L198#2'];
 const q060OpeningFloor=16,q060HeartFloor=22;
 const q060Flags=['q060ChainCount','q060PartySize','q060Boss','q060Transformation','q060Surge','q060LegacySurgeUsed',
  'q060BossDefeated','q060LastChain','transformed','phase2Immediate','effectiveFinalTrack','q060Aids','finalSetupApplied'];
+function q072Quest(g){
+ const c=g?.campaign;
+ return c?.currentQuest==='Q072'&&c.activeEvent==='WE024'&&c.c56Quest?.id==='Q072'?c.c56Quest:null;
+}
+function q072Active(g){
+ const q=q072Quest(g),c=g?.campaign;
+ return !!q&&!q.resolved&&!c.downtime&&!c.campaignEnded&&(c.questStatus?.Q072??'Available')==='Available';
+}
+function q072WardHealth(g){
+ const q=q072Quest(g),size=q?.flags?.q072PartySize,count=size===1?2:3;
+ const actual=Object.keys(q?.objectives||{}).length;
+ // A pre-receipt save may already have spent Actions on its original layout.
+ if(!q||(size?actual!==count:![2,3].includes(actual)))return null;
+ const rows=Array.from({length:actual},(_,i)=>q.objectives['L235#'+i]);
+ return rows.every(o=>o?.loc==='L235'&&o.max===2&&[0,1,2].includes(o.hp))?rows.map(o=>o.hp):null;
+}
+function q072Stages(g){
+ return all(g,true).filter(({en})=>['E124','E125'].includes(enemyId(en))&&!en.summoned1074&&!en.encounterToken);
+}
+function q072RecoverOpening(g){
+ const q=q072Quest(g),site=revealedLocationKey(g,'L235'),wards=q072WardHealth(g);
+ if(!q072Active(g)||!site||!wards||!q.flags?.revealed?.L235||q.flags.q072Boss)return false;
+ const stages=q072Stages(g).filter(({en})=>num(en.hp)>0);
+ if(stages.length!==1)return false;
+ const [active]=stages;
+ if(q.flags.transformed===true&&enemyId(active.en)==='E125'){
+  q.flags.q072Boss={site,openingId:null,activeId:active.uid,stage:'E125',legacy:true};
+  return true;
+ }
+ if(!q.flags.transformed&&enemyId(active.en)==='E124'){
+  q.flags.q072Boss={site,openingId:active.uid,activeId:active.uid,stage:'E124'};
+  return true;
+ }
+ return false;
+}
+function q072Boss(g,en){
+ const q=q072Quest(g),stamp=q?.flags?.q072Boss;
+ if(!q072Active(g)||!q072WardHealth(g)||stamp?.site!==revealedLocationKey(g,'L235')||
+    !stamp?.activeId||en?.summoned1074||en?.encounterToken||stamp.stage!==enemyId(en))return null;
+ return uid(g,en)===stamp.activeId?stamp:null;
+}
+function q072BossAfterDamage(g,entry,stamp,before,options){
+ const {en,t,key:tileKey}=entry,flags=q072Quest(g).flags,health=num(en.hp);
+ if(stamp.stage==='E124'&&health>0&&health<=18&&!flags.transformed&&t.enemies.includes(en)){
+  t.enemies=t.enemies.filter(other=>other!==en);
+  const index=t.enemies.length,source={type:'spawn',sourceId:'Q072',sourceUid:stamp.openingId,
+   key:tileKey,count:1,ability:'Q072.FallenSunStage'};
+  apply(g,{...source,enemyId:'E125'},options);
+  const replacement=t.enemies[index];
+  if(!replacement)return;
+  replacement.enemyUid1074='Q072:FallenSun:'+stamp.openingId;
+  replacement.hp=Number(C.byId.E125.hp);replacement.max=replacement.hp;
+  if((flags.q072PartySize??party(g).length)===4){
+   apply(g,{...source,enemyId:'E121'},options);
+   t.enemies[index+1].enemyUid1074='Q072:FallenSunReinforcement:'+stamp.openingId;
+  }
+  flags.q072Boss={...stamp,stage:'E125',activeId:replacement.enemyUid1074};
+  flags.transformed=true;
+  reconcileTethers(g);
+  log(options,'Q072: Aurelian gives way to the Fallen Sun at full Health.');
+  return;
+ }
+ if(stamp.stage!=='E125')return;
+ if(health===0&&q072WardHealth(g)?.every(hp=>hp===0)){
+  flags.q072Defeat??={uid:stamp.activeId,tileKey,locationId:t.id,round:g.round,hp:0};
+  state(g).pending=state(g).pending.filter(e=>!(e.sourceId==='Q072'&&e.targetUid===stamp.activeId&&e.type==='immediateActivation'));
+ }else if(before>24&&health>0&&health<=24&&!flags.phase2Immediate){
+  flags.phase2Immediate=true;
+  const activation={id:'Q072:FallenSunSurge:'+stamp.activeId,type:'immediateActivation',sourceId:'Q072',
+   sourceUid:stamp.activeId,targetUid:stamp.activeId,ability:'Q072.FallenSunSurge',key:tileKey,round:g.round};
+  state(g).pending.push(activation);options.defer?.(clone(activation));
+  log(options,'Q072: The Fallen Sun immediately activates.');
+ }
+}
+function q072Pending(g){
+ return !!g.enemyRules1074?.pending?.some(e=>e.sourceId==='Q072'&&e.type==='immediateActivation');
+}
+function q072WardEligibility(g,hero,{tileKey,wardId}={},{turnHero=g.activeHero}={}){
+ const unit=body(g,hero);
+ if(!q072Active(g)||g.phase!=='Hero Phase'||hero!==turnHero||!party(g).includes(hero)||
+    num(unit?.hp)<=0||g.passedHeroes32521?.[hero])return {ok:false,reason:'Use the active living Hero’s turn.'};
+ const blocked=S.actionError(unit);
+ if(blocked)return {ok:false,reason:blocked};
+ if(q072Pending(g))return {ok:false,reason:'Resolve the Fallen Sun’s immediate activation first.'};
+ if(!tileKey||tileKey!==revealedLocationKey(g,'L235')||tileKey!==key(pos(g,hero))||!q072WardHealth(g)||
+    !(q072Quest(g).objectives[wardId]?.hp>0))return {ok:false,reason:'Choose a standing Solar Crown Ward at the revealed Zenith Throne.'};
+ if(num(unit.actions)-num(unit.attackOnlyActions)<1)return {ok:false,reason:'Damaging a Solar Crown Ward needs 1 general Action.'};
+ return {ok:true};
+}
+function q072DamageWard(g,hero,args={},options={}){
+ const vote=q072WardEligibility(g,hero,args,options);
+ if(!vote.ok)return {error:vote.reason};
+ const q=q072Quest(g),row=q.objectives[args.wardId],unit=body(g,hero),beforeHp=row.hp;
+ const heroes=party(g).filter(h=>num(body(g,h)?.hp)>0),beforeHeroes=Object.fromEntries(heroes.map(h=>[h,body(g,h).hp]));
+ const objective={...row,id:args.wardId,key:args.tileKey,kind:'Solar Crown Ward'};
+ unit.actions--;
+ row.hp=Math.max(0,beforeHp-Math.min(objectiveDamage(g,objective,1,hero,options),1));
+ const damage=beforeHp-row.hp,lastWard=row.hp===0&&q072WardHealth(g).every(hp=>hp===0),enemyDamage=[];
+ objectiveAfterDamage(g,objective,damage,hero,options);
+ if(lastWard){
+  for(const {en,key:tileKey,t,uid:sourceUid} of all(g)){
+   const card=C.byId[enemyId(en)];
+   const tags=[card?.role,card?.difficulty,card?.type,card?.traits].flat().join(' ');
+   if(/\bboss\b/i.test(tags)||['E124','E125'].includes(enemyId(en))||!/\b(?:solar|construct)\b/i.test(tags))continue;
+   const hpBefore=en.hp,hit=damageEnemy(g,en,3,{isAttack:false,attackerKind:'quest',source:'Q072.SolarCrownWard'},options);
+   if(hit.defeated)t.enemies=t.enemies.filter(other=>other!==en);
+   if(hit.damage)enemyDamage.push({enemyId:en.roomEnemyId3301||sourceUid,enemyCardId:enemyId(en),tileKey,
+    hpBefore,hpAfter:en.hp,tileBefore:tileKey,tileAfter:tileKey,damage:hit.damage,removed:hit.defeated});
+  }
+  log(options,'Q072: The last Solar Crown Ward breaks. Every non-Boss Solar or Construct Enemy suffers 3 damage.');
+ }
+ const affectedHeroes=heroes.filter(h=>num(body(g,h)?.hp)<beforeHeroes[h]);
+ for(const h of affectedHeroes)if(num(body(g,h)?.hp)<=0)S.markHeroDefeated(g,h);
+ log(options,hero+' spends 1 Action: Solar Crown Ward has '+row.hp+'/2 Health.');
+ return {cost:1,wardId:args.wardId,tileKey:args.tileKey,beforeHp,afterHp:row.hp,damage,lastWard,enemyDamage,
+  affectedHeroes,enemyChanged1074:true,patchChanged:true};
+}
+function q072VictoryEvidence(g){
+ const q=q072Quest(g),stamp=q?.flags?.q072Boss,defeat=q?.flags?.q072Defeat,health=q072WardHealth(g);
+ if(!q072Active(g)||!health?.every(hp=>hp===0)||q072Pending(g)||q.flags.transformed!==true||
+    stamp?.stage!=='E125'||stamp.site!==revealedLocationKey(g,'L235')||!defeat||defeat.uid!==stamp.activeId||
+    defeat.hp!==0||!Number.isSafeInteger(defeat.round)||defeat.round<1||defeat.round>g.round||g.tiles?.[defeat.tileKey]?.id!==defeat.locationId||
+    q072Stages(g).some(({en})=>num(en.hp)>0)||!party(g).some(h=>num(body(g,h)?.hp)>0))return null;
+ return {wards:health,fallenSun:clone(defeat)};
+}
+function q072Preserve(before,after,{phaseResult=false,freshAttempt=false}={}){
+ const prior=q072Quest(before),campaign=after?.campaign;
+ if(freshAttempt||!prior||campaign?.currentQuest!=='Q072'||campaign.activeEvent!=='WE024'||scope(before)!==scope(after))return;
+ if(!q072Quest(after))campaign.c56Quest=clone(prior);
+ const next=campaign.c56Quest;
+ next.objectives=clone(prior.objectives);
+ for(const field of ['q072PartySize','effectiveFinalTrack','finalSetupApplied']){
+  if(Object.hasOwn(prior.flags||{},field))(next.flags??={})[field]=clone(prior.flags[field]);
+  else delete next.flags?.[field];
+ }
+ if(phaseResult){
+  if(prior.flags?.phase2Immediate===true)(next.flags??={}).phase2Immediate=true;
+  return;
+ }
+ for(const field of ['q072Boss','q072Defeat','transformed','phase2Immediate']){
+  if(Object.hasOwn(prior.flags||{},field))(next.flags??={})[field]=clone(prior.flags[field]);
+  else delete next.flags?.[field];
+ }
+}
+function q072ValidatePhase(before,after,confirmedDefeat){
+ if(!q072Active(before))return null;
+ const terminal=after?.campaign?.lastQuestOutcome;
+ if(terminal?.quest==='Q072'&&terminal.day===before.campaign.day&&['Completed','Failed'].includes(terminal.outcome)){
+  if(terminal.outcome==='Failed'&&terminal.q072Defeat===true&&party(before).every(h=>body(after,h)?.hp===0))return null;
+  return 'Q072 requires its exact finale choice or a genuine defeat of every Hero.';
+ }
+ const prior=q072Quest(before),next=q072Quest(after),boss=prior.flags?.q072Boss,stage=next?.flags?.q072Boss;
+ if(!next||scope(before)!==scope(after)||JSON.stringify(prior.objectives)!==JSON.stringify(next.objectives)||
+    ['q072PartySize','effectiveFinalTrack','finalSetupApplied'].some(field=>prior.flags?.[field]!==next.flags?.[field]))
+  return 'The phase must retain the paid Solar Crown Ward state.';
+ const defeat=next.flags?.q072Defeat,existing=prior.flags?.q072Defeat;
+ if(existing)return JSON.stringify(existing)===JSON.stringify(defeat)?null:'Keep the confirmed Fallen Sun defeat.';
+ if(defeat){
+  return boss?.stage==='E125'&&q072VictoryEvidence(after)&&confirmedDefeat?.uid===boss.activeId&&
+   defeat.uid===boss.activeId&&defeat.round===before.round?null:'The phase did not verify the actual Fallen Sun defeat.';
+ }
+ if(boss?.stage==='E125'&&(JSON.stringify(stage)!==JSON.stringify(boss)||
+    !q072Stages(after).some(({en,uid})=>uid===boss.activeId&&enemyId(en)==='E125'&&num(en.hp)>0)))return 'Keep the living Fallen Sun in play.';
+ if(boss?.stage==='E124'){
+  const same=JSON.stringify(stage)===JSON.stringify(boss)&&!next.flags.transformed;
+  const replaced=stage?.stage==='E125'&&stage.site===boss.site&&next.flags.transformed===true&&stage.openingId===boss.openingId&&
+   stage.activeId==='Q072:FallenSun:'+boss.openingId&&!q072Stages(after).some(({en,uid})=>uid===boss.activeId&&num(en.hp)>0);
+  if((!same&&!replaced)||!q072Stages(after).some(({en,uid})=>uid===stage.activeId&&enemyId(en)===stage.stage&&num(en.hp)>0))
+   return 'Keep Aurelian or his confirmed Fallen Sun replacement in play.';
+ }
+ return null;
+}
+
 function q060Quest(g){
  const c=g?.campaign;
  return c?.currentQuest==='Q060'&&c.activeEvent==='WE020'&&c.c56Quest?.id==='Q060'?c.c56Quest:null;
@@ -3556,5 +3733,5 @@ function preserve(before,next){
   }
  }
 }
-return {version:'10.74',C,A,B,S,M,scope,phaseToken,stormwovenUsed,markStormwoven,preserveStormwoven,preserveTrailwise,dragonfireField,carriesDragonfire,dragonfireAvailable,resolveDragonfire,preserveDragonfire,encounter,enemyId,recordCraftingDefeat,state,uid,caveEnemyRevealed,all,find,body,pos,key,party,edges,openRevealedConnection,pommelStrike1061,steelDaggerEquipped,equipmentMeleeReachWeapon,equipmentMeleeReachTarget,oakQuarterstaffTarget,objectives,context,normalHero,normalEnemy,heroEffects,buffs,apply,applyPlan,run,pieceEvent,phaseStart,phaseEnd,lavaVentReveal,lavaVentHeroReactionBurst,lavaVentEnemyBurst,lavaVentRoundEnd,lavaVentRoundError,lavaVentRoundApplied,activationStart,activationEnd,heroStart,heroEnd,heroMoved,removeHeroStatus,moveCost,moveUnit,enemyArmor,enemyAttackPenalty,attackMods,damageEnemy,steelWarhammerField,steelWarhammer,preserveSteelWarhammer,steelBattleAxeField,steelBattleAxe,preserveSteelBattleAxe,steelLongswordRiposteField,steelLongswordRiposteReady,steelLongswordRiposte,preserveSteelLongswordRiposte,bannerAttackBonus,recordBannerAttack,preserveBannerAttacks,flamingLongswordCopy,flamingLongswordTurn,rememberFlamingLongsword,bloodletterAxe,bloodFrenzy,vampiricLongsword,defenderSwordGrip,duelistRapierRiposteField,duelistRapierRiposteReady,duelistRapierRiposte,preserveDuelistRapierRiposte,preciseStrikeField,preciseStrikeTurn,preciseStrikeDamage,recordPreciseStrike,preciseStrikeMessage,preservePreciseStrike,arcaneMissileOrigin,arcaneMissileTarget,dragonsteelField,dragonsteelLongsword,dragonsteelEncounter,recordDragonStrike,preserveDragonsteel,vampiricSwordCopy,vampiricLongswordFollowThrough,vampiricLongswordDefeatCredit,vampiricBraceField,rememberVampiricBrace,wandCurseStats,enemyActivationSerial,expireWandCurseHex,settleWandCurseHex,wandCurseCounterProof,lingeringWandCurse,nightglassFade,caltropsEntry,entryLoot1061,applyRooted1061,recover,objectiveArmor,objectiveDamage,objectiveAfterDamage,q052RevealSection,q052RepairEligibility,resolveQ052Repair,q052SectionTarget,q052AttackSection,q052PhaseOutcome,q052EndEnemyPhase,q053AnchorEligibility,resolveQ053Anchor,q053Victory,q053ValidatePhase,q065Victory,covenantObjectiveEligibility,resolveCovenantObjective,covenantValidatePhase,q066WardAid,q066WardRemoved,q054BellHealth,q054BellEligibility,resolveQ054Bell,q054Pending,q054ResolveChoice,q054EndEnemyPhase,q054VictoryEvidence,q054VerifyPhaseVictory,q054ValidatePhase,q055EndEnemyPhase,q055StormReceipt,q055ValidateStormPhase,q055RevealChainworks,q055IsGuard,q055RecordGuardDefeat,q055RecoverChainworksGuards,q055ValidateGuardPhase,q057AnchorHealth,q057RecoverTrench,q057RevealTrench,q057AnchorEligibility,resolveQ057Anchor,q057IsBoss,q057EndEnemyPhase,q057VictoryEvidence,q057VerifyPhaseVictory,q057ValidatePhase,q059IsGuard,q059RevealDeepheart,q059RecoverDeepheart,q059RecoverCrushed,q059DeepheartClear,q059VictoryEvidence,q059VerifyPhaseVictory,q059EndEnemyPhase,q059DescentReceipt,q059ValidatePhase,q060ChainHealth,q060BindOpening,q060RecoverOpening,q060IsBoss,q060DeepChainEligibility,resolveQ060DeepChain,q060VictoryEvidence,q060VerifyPhaseVictory,q060ValidatePhase,q056SegmentIds,q056NormalizeSegments,q056RestoreEligibility,resolveQ056Segment,q056RevealBeaconVault,q056VictoryEvidence,q056ValidatePhase,q058SiteStatus,q058NeedsChoice,q058NormalizeSites,q058ChooseSites,q058SaveSiteEligibility,resolveQ058Site,q058VictoryEvidence,q058CrisisReceipt,q058EndEnemyPhase,q058ValidatePhase,resolveQ048Root,q048RecoveryEligibility,recoverQ048Trinket,q045Victory,q051Victory,q063Victory,q069Victory,q047PursuitReceipt,q047ValidatePhase,resolveQ033Node,q035LiftOptions,moveQ035Lift,q038Ready,q038Choices,resolveQ038Action,q024DamageWard,q024SovereignTarget,q024BindSovereign,q024LegacySovereign,q024SovereignVictory,q024ClearSeed,q024Preserve,q024ValidatePhase,q039RevealDen,q039RecoverDen,q039IsMatron,q039Victory,q039ValidatePhase,q039RootChoices,q039DamageVein,q039ResolveChoice,q030Setup,q030RevealEnemies,q030DamageLock,q030ResolveChoice,q030Pending,interactionOptions,interact,encounterEnd,reconcileTethers,preserve,expire,effectKey};
+return {version:'10.74',C,A,B,S,M,scope,phaseToken,stormwovenUsed,markStormwoven,preserveStormwoven,preserveTrailwise,dragonfireField,carriesDragonfire,dragonfireAvailable,resolveDragonfire,preserveDragonfire,encounter,enemyId,recordCraftingDefeat,state,uid,caveEnemyRevealed,all,find,body,pos,key,party,edges,openRevealedConnection,pommelStrike1061,steelDaggerEquipped,equipmentMeleeReachWeapon,equipmentMeleeReachTarget,oakQuarterstaffTarget,objectives,context,normalHero,normalEnemy,heroEffects,buffs,apply,applyPlan,run,pieceEvent,phaseStart,phaseEnd,lavaVentReveal,lavaVentHeroReactionBurst,lavaVentEnemyBurst,lavaVentRoundEnd,lavaVentRoundError,lavaVentRoundApplied,activationStart,activationEnd,heroStart,heroEnd,heroMoved,removeHeroStatus,moveCost,moveUnit,enemyArmor,enemyAttackPenalty,attackMods,damageEnemy,steelWarhammerField,steelWarhammer,preserveSteelWarhammer,steelBattleAxeField,steelBattleAxe,preserveSteelBattleAxe,steelLongswordRiposteField,steelLongswordRiposteReady,steelLongswordRiposte,preserveSteelLongswordRiposte,bannerAttackBonus,recordBannerAttack,preserveBannerAttacks,flamingLongswordCopy,flamingLongswordTurn,rememberFlamingLongsword,bloodletterAxe,bloodFrenzy,vampiricLongsword,defenderSwordGrip,duelistRapierRiposteField,duelistRapierRiposteReady,duelistRapierRiposte,preserveDuelistRapierRiposte,preciseStrikeField,preciseStrikeTurn,preciseStrikeDamage,recordPreciseStrike,preciseStrikeMessage,preservePreciseStrike,arcaneMissileOrigin,arcaneMissileTarget,dragonsteelField,dragonsteelLongsword,dragonsteelEncounter,recordDragonStrike,preserveDragonsteel,vampiricSwordCopy,vampiricLongswordFollowThrough,vampiricLongswordDefeatCredit,vampiricBraceField,rememberVampiricBrace,wandCurseStats,enemyActivationSerial,expireWandCurseHex,settleWandCurseHex,wandCurseCounterProof,lingeringWandCurse,nightglassFade,caltropsEntry,entryLoot1061,applyRooted1061,recover,objectiveArmor,objectiveDamage,objectiveAfterDamage,q052RevealSection,q052RepairEligibility,resolveQ052Repair,q052SectionTarget,q052AttackSection,q052PhaseOutcome,q052EndEnemyPhase,q053AnchorEligibility,resolveQ053Anchor,q053Victory,q053ValidatePhase,q065Victory,covenantObjectiveEligibility,resolveCovenantObjective,covenantValidatePhase,q066WardAid,q066WardRemoved,q054BellHealth,q054BellEligibility,resolveQ054Bell,q054Pending,q054ResolveChoice,q054EndEnemyPhase,q054VictoryEvidence,q054VerifyPhaseVictory,q054ValidatePhase,q055EndEnemyPhase,q055StormReceipt,q055ValidateStormPhase,q055RevealChainworks,q055IsGuard,q055RecordGuardDefeat,q055RecoverChainworksGuards,q055ValidateGuardPhase,q057AnchorHealth,q057RecoverTrench,q057RevealTrench,q057AnchorEligibility,resolveQ057Anchor,q057IsBoss,q057EndEnemyPhase,q057VictoryEvidence,q057VerifyPhaseVictory,q057ValidatePhase,q059IsGuard,q059RevealDeepheart,q059RecoverDeepheart,q059RecoverCrushed,q059DeepheartClear,q059VictoryEvidence,q059VerifyPhaseVictory,q059EndEnemyPhase,q059DescentReceipt,q059ValidatePhase,q060ChainHealth,q060BindOpening,q060RecoverOpening,q060IsBoss,q060DeepChainEligibility,resolveQ060DeepChain,q060VictoryEvidence,q060VerifyPhaseVictory,q060ValidatePhase,q056SegmentIds,q056NormalizeSegments,q056RestoreEligibility,resolveQ056Segment,q056RevealBeaconVault,q056VictoryEvidence,q056ValidatePhase,q058SiteStatus,q058NeedsChoice,q058NormalizeSites,q058ChooseSites,q058SaveSiteEligibility,resolveQ058Site,q058VictoryEvidence,q058CrisisReceipt,q058EndEnemyPhase,q058ValidatePhase,resolveQ048Root,q048RecoveryEligibility,recoverQ048Trinket,q045Victory,q051Victory,q063Victory,q072Boss,q072RecoverOpening,q072WardHealth,q072WardEligibility,q072DamageWard,q072VictoryEvidence,q072Preserve,q072ValidatePhase,q069Victory,q047PursuitReceipt,q047ValidatePhase,resolveQ033Node,q035LiftOptions,moveQ035Lift,q038Ready,q038Choices,resolveQ038Action,q024DamageWard,q024SovereignTarget,q024BindSovereign,q024LegacySovereign,q024SovereignVictory,q024ClearSeed,q024Preserve,q024ValidatePhase,q039RevealDen,q039RecoverDen,q039IsMatron,q039Victory,q039ValidatePhase,q039RootChoices,q039DamageVein,q039ResolveChoice,q030Setup,q030RevealEnemies,q030DamageLock,q030ResolveChoice,q030Pending,interactionOptions,interact,encounterEnd,reconcileTethers,preserve,expire,effectKey};
 });

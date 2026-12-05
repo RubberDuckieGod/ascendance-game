@@ -2513,3 +2513,84 @@ test('Q024 room spends the last Crown Ward Action and actual E050 defeat earns o
  assert.equal(recovered.xp.Lyra,300);
  assert.equal(recovered.campaign.history.filter(row=>row.quest==='Q024'&&row.outcome==='Completed').length,1);
 });
+
+test('Q072 room pays the last Solar Crown Ward, defeats the bound Fallen Sun and saves one hosted ending across restart',async()=>{
+ const R=require('../public/quest-rewards-rules-33622.js'),T=require('../public/quest-transition-rules-33626.js');
+ const name='DAWNBEARER-FALLEN-SUN-EXACT';
+ const seeded=fixture('E125',{enemy:{hp:24,armor:0},setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q072',activeEvent:'WE024',day:4,c6Sunfall:6,c6SavedSites:['L202','L203'],
+   factionReputation3342:{concord:2},questStatus:{Q071:'Completed',Q072:'Available'},
+   history:[{quest:'Q071',event:'WE024',outcome:'Completed',day:3}]});
+  g.campaign.c56Quest=T.fallenSunSetup(g).quest;
+  Object.assign(g.campaign.c56Quest.flags,{transformed:true,phase2Immediate:true});
+  for(const [id,ward] of Object.entries(g.campaign.c56Quest.objectives))ward.hp=id==='L235#2'?1:0;
+  Object.assign(g.tiles['0,0'],{id:'L235',name:'Zenith Throne',terrain:'Solar',revealed:true});
+  g.lyra.x=2;g.activeHero='Aldric';g.partyHeroes=['Aldric','Lyra'];
+  g.lootDeck=['LT190','LT031'];g.partyQuestItems=['LT189'];g.equipmentDecks={Mythic:['EQ076'],Legendary:['EQ027']};
+  W.apply(g,{type:'spawn',enemyId:'E121',key:'1,0',sourceId:'Q072',sourceUid:'proof-defender',count:1});
+  g.tiles['1,0'].enemies[0].hp=3;
+ }});
+ fs.writeFileSync(path.join(dir,name+'.json'),JSON.stringify({state:{game:seeded,adventureStarted32723:true}}));
+ const host=await connect(name,'Aldric'),peer=await connect(name,'Lyra');
+ for(const player of [host,peer])await player.wait(player.send('JOIN',{}),message=>message.type==='ROOM_STATE');
+ assert.equal((await host.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const opening=await host.canonical();
+ assert.deepEqual(opening.data.game.lootDeck,['LT031']);
+ assert.deepEqual(W.q072WardHealth(opening.data.game),[0,0,1]);
+ const choose=(player,cmd)=>player.wait(player.send('Q072_FALLEN_CROWN_CHOICE',cmd),m=>m.data?.id===cmd.id&&/_(ACK|REJECTED)$/.test(m.type));
+ const command=(snapshot,id,choice='Bear')=>({id,choice,baseRevision:snapshot.revision,
+  campaignId:snapshot.data.game.campaign.instanceId32537,questEpoch33626:snapshot.data.game.questTransitionAuthority33626?.epoch??0});
+ assert.match((await choose(host,command(opening,'too-early'))).data.reason,/Solar Crown Wards/);
+ const ward={id:'paid-last-solar-crown-ward',tileKey:'0,0',wardId:'L235#2'};
+ const damageWard=(p,args)=>p.rpc('MECHANICS_COMMAND','Q072_DAMAGE_WARD_1074',args);
+ assert.equal((await damageWard(peer,ward)).type,'MECHANICS_COMMAND_REJECTED');
+ const blocker=path.join(dir,name+'.json.tmp');fs.mkdirSync(blocker);
+ try{assert.match((await damageWard(host,ward)).data.reason,/could not be saved/)}finally{fs.rmdirSync(blocker)}
+ assert.deepEqual(W.q072WardHealth((await peer.canonical()).data.game),[0,0,1]);
+ const paid=await damageWard(host,ward);
+ assert.equal(paid.type,'MECHANICS_COMMAND_ACK',paid.data.reason);
+ assert.equal(paid.data.result.cost,1);assert.equal(paid.data.result.lastWard,true);
+ assert.equal(paid.data.result.enemyDamage[0].enemyCardId,'E121');
+ assert.equal((await damageWard(host,ward)).data.duplicate,true);
+ const cleared=(await peer.canonical()).data.game;
+ assert.deepEqual(W.q072WardHealth(cleared),[0,0,0]);
+ assert.equal(cleared.actions,opening.data.game.actions-1);
+ assert.equal(cleared.hp,opening.data.game.hp-1);assert.equal(cleared.tiles['1,0'].enemies.length,0);
+ assert.equal(R.fallenSunReady(cleared),false);
+
+ const strike=damagePacket(cleared,70,{attackerId:'Aldric'});
+ assert.equal(strike.event.afterDamage,24);
+ const defeat=await host.rpc('COMBAT_COMMAND','',{changes:strike.changes,enemyEvents1074:[strike.event]});
+ assert.equal(defeat.type,'COMBAT_COMMAND_ACK',defeat.data.reason);
+ const ready=await host.canonical();
+ assert.equal(R.fallenSunReady(ready.data.game),true);
+ assert.equal(R.recognizedDawnbearers(ready.data.game),false);
+ assert.deepEqual(ready.data.game.partyQuestItems,['LT189']);
+ const ending=command(ready,'earned-fallen-crown');
+ assert.match((await choose(peer,ending)).data.reason,/room host/);
+ assert.match((await choose(host,{...ending,baseRevision:ending.baseRevision-1})).data.reason,/room changed/);
+ fs.mkdirSync(blocker);
+ try{assert.match((await choose(host,ending)).data.reason,/could not be saved/)}finally{fs.rmdirSync(blocker)}
+ assert.equal(R.fallenSunReady((await host.canonical()).data.game),true);
+ const accepted=await choose(host,ending);
+ assert.equal(accepted.type,'Q072_FALLEN_CROWN_CHOICE_ACK',accepted.data.reason);
+ const completed=(await peer.canonical()).data.game;
+ assert.equal(R.recognizedDawnbearers(completed),true);
+ assert.deepEqual(completed.partyQuestItems,['LT189','LT190']);
+ assert.equal(completed.campaign.c6CrownOutcome,'Bear');assert.equal(completed.reputation,3);
+ assert.deepEqual(completed.xp,{Aldric:550,Lyra:550});
+ assert.deepEqual(completed.equipmentDecks,{Mythic:[],Legendary:['EQ027']});
+ assert.deepEqual(accepted.data.receipt.equipment,[{hero:'Aldric',id:'EQ076',rarity:'Mythic'}]);
+ assert.equal(accepted.data.receipt.pendingEquipment[0].hero,'Lyra');
+ assert.equal((await choose(host,ending)).data.duplicate,true);
+ assert.match((await choose(host,{...ending,id:'another-ending',choice:'Restore'})).data.reason,/already recorded/);
+
+ for(const player of [host,peer])player.ws.terminate();
+ const stopped=once(processHandle,'exit');processHandle.kill('SIGTERM');await stopped;await startServer();
+ const rejoined=await connect(name,'Aldric');await rejoined.wait(rejoined.send('JOIN',{}),m=>m.type==='ROOM_STATE');
+ const saved=(await rejoined.canonical()).data.game;
+ assert.deepEqual(saved.partyQuestItems,completed.partyQuestItems);
+ assert.deepEqual(saved.campaign.c6FinaleState,completed.campaign.c6FinaleState);
+ assert.equal(R.recognizedDawnbearers(saved),true);
+ assert.equal((await choose(rejoined,ending)).data.duplicate,true);
+});
