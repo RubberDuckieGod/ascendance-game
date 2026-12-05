@@ -93,7 +93,7 @@ function fixture(options={}){
    stock.splice(index,1);
   }
   const weapon=g.equipped[hero].Weapon;
-  if(['EQ045','EQ053','EQ054'].includes(weapon)){
+  if(['EQ005','EQ045','EQ053','EQ054'].includes(weapon)){
    const stock=g.equipmentDecks[equipmentById(weapon).rarity],index=stock.indexOf(weapon);
    if(index<0)throw Error('Missing the physical Weapon '+weapon);
    stock.splice(index,1);
@@ -2841,5 +2841,48 @@ test('Room: only Garruk’s owner chooses the two-connection Rage Beyond Death s
   expect(committed.garrukRageBeyondDeath1061.attack).toMatchObject({enemyId:target.roomEnemyId3301,armor:1,damage:12});
   expect(committed.explosiveCrossbow1061[committed.garrukRageBeyondDeath1061.attack.copy]).toBe(true);
   expect(committed.heroRuntimeStates.Garruk.hp).toBe(1);
+ }finally{await room.close()}
+});
+
+for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ005 Hold the Line redirects one actual Enemy Attack and spends one saved Action`,async({browser},info)=>{
+ const room=await setup(browser,{party:['Lyra','Aldric'],turnActions:{Lyra:2,Aldric:1},
+  heroes:{Lyra:{hp:8,maxHp:8},Aldric:{hp:40,maxHp:40}},
+  equipped:{Aldric:{Weapon:'EQ005'}},
+  enemies:[{id:'E001',patch:{attack:2,move:0,range:0}}]},multi);
+ const [worker,owner=worker]=room.pages;
+ const photos=[];
+ try{
+  if(!multi){
+   worker.removeAllListeners('dialog');
+   worker.on('dialog',dialog=>{
+    if(!dialog.message().includes('Hold the Line'))return dialog.dismiss();
+    photos.push(dialog.message());return dialog.accept();
+   });
+  }
+  for(const page of room.pages)await page.evaluate(()=>{Math.random=()=>0});
+  const before=await owner.evaluate(()=>({Aldric:g.hp,Lyra:g.lyra.hp,actions:g.actions,armor:aldricArmor(),
+   target:ascEnemyBehavior1074.chooseTarget(ascEnemyRuntime1074.context(g.tiles['0,0'].enemies[0])).id}));
+  expect(before.target).toBe('Lyra');
+  const end=multi?finishRound(room):worker.evaluate(async()=>{
+   g.phase='Enemy Phase';await ascEnemyRuntime1074.activate(g.tiles['0,0'].enemies[0]);
+  });
+  if(multi){
+   const buy=owner.getByRole('button',{name:'Redirect Attack · 1 Action',exact:true});
+   await expect(buy).toBeVisible();
+   await expect(worker.getByRole('button',{name:'Redirect Attack · 1 Action',exact:true})).toHaveCount(0);
+   await buy.click();
+  }
+  await end;
+  const read=page=>page.evaluate(()=>({Aldric:g.hp,Lyra:g.lyra.hp,actions:g.actions,receipt:ascKnightsLongsword1061.uses(g),
+   lines:g.adventureLog.filter(message=>message.includes('Hold the Line')||message.startsWith('ENEMY ATTACK —'))}));
+  const after=await read(owner);
+  expect(after.Lyra).toBe(before.Lyra);
+  expect(after.Aldric).toBeLessThan(before.Aldric);
+  expect(after.receipt).toEqual([expect.objectContaining({hero:'Aldric',victim:'Lyra',cost:1,beforeActions:before.actions})]);
+  if(!multi){expect(photos).toHaveLength(1);expect(after.actions).toBe(before.actions-1)}
+  expect(after.lines.join('\n')).toContain(`Effective Armor ${before.armor}`);
+  await reload(room,multi?1:0);
+  expect((await read(owner)).receipt).toEqual(after.receipt);
+  await info.attach('eq005-hold-the-line',{contentType:'application/json',body:JSON.stringify({before,after},null,2)});
  }finally{await room.close()}
 });

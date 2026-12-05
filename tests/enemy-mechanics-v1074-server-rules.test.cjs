@@ -5015,3 +5015,71 @@ test('Level 15 Rage Beyond Death commits its authenticated Heavy Crossbow shot w
  assert.deepEqual(joined[R.field],receipt);
  assert.equal(joined.explosiveCrossbow1061[receipt.attack.copy],true);
 });
+
+test('EQ005 Hold the Line routes its optional paid redirect to the equipped Hero owner and persists the encounter use',async()=>{
+ const Sword=require('../public/knights-longsword-1061.js');
+ const {a,b,name}=await room('E001',{owner:'Lyra',peer:'Aldric',setup(g,enemy){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.equipped.Aldric.Weapon='EQ005';
+  g.tiles['0,0'].enemies.push({...copy(enemy),enemyUid1074:'second-sword-test-foe'});
+ }});
+ assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const started=a.messages.length;
+ assert.equal((await b.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await a.wait(started,m=>m.type==='ROUND_RESOLVE')).data;
+ const state=(await a.canonical()).data,game=state.game,[first,second]=game.tiles['0,0'].enemies;
+ const hit=enemy=>({sourceId:enemy.roomEnemyId3301,sourceKey:'0,0',victim:'Lyra',damage:3,actions:game.actions,
+  hitId:`${W.phaseToken(game)}:${enemy.enemyUid1074}:1/1`});
+ const request=(client,id,proof)=>client.send('ENEMY_CHOICE_REQUEST1074',{id,phaseTxnId:job.phaseTxnId,targetId:'Aldric',
+  sourceUid:proof.sourceId,sourceHash1074:C.source.sha256,holdTheLine1061:proof});
+ const at=request(b,'EQ005-WRONG-WORKER',hit(first));
+ assert.equal((await b.wait(at,m=>m.data?.id==='EQ005-WRONG-WORKER')).type,'ENEMY_CHOICE_REJECTED1074');
+ const submit=async(id,proof,option)=>{
+  const guestAt=b.messages.length,hostAt=request(a,id,proof);
+  const offer=await b.wait(guestAt,m=>m.type==='ENEMY_CHOICE_OFFER1074'&&m.data?.id===id);
+  assert.equal(offer.data.hero,'Aldric');
+  assert.equal(offer.data.ability,Sword.ability);
+  assert.match(offer.data.prompt,/1 saved Action/);
+  assert.equal((await a.wait(a.send('ENEMY_CHOICE_RESPONSE1074',{id,optionId:'redirect'}),m=>m.data?.id===id&&
+   m.type==='ENEMY_CHOICE_REJECTED1074')).type,'ENEMY_CHOICE_REJECTED1074');
+  b.send('ENEMY_CHOICE_RESPONSE1074',{id,optionId:option});
+  return (await a.wait(hostAt,m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data?.id===id)).data;
+ };
+ assert.equal((await submit('EQ005-DECLINE',hit(first),'decline')).optionId,'decline');
+ const late=request(a,'EQ005-TOO-LATE',hit(first));
+ assert.equal((await a.wait(late,m=>m.data?.id==='EQ005-TOO-LATE'&&m.type==='ENEMY_CHOICE_RESULT1074')).data.optionId,'decline');
+ const use=await submit('EQ005-ACCEPT',hit(second),'redirect'),receipt=use.holdTheLine;
+ assert.equal(receipt.cost,1);
+ assert.equal(receipt.victim,'Lyra');
+ const other={...hit(second),hitId:hit(second).hitId.replace(/1$/,'2'),actions:game.actions-1};
+ const spent=request(a,'EQ005-SECOND-USE',other);
+ assert.equal((await a.wait(spent,m=>m.data?.id==='EQ005-SECOND-USE'&&m.type==='ENEMY_CHOICE_RESULT1074')).data.optionId,'decline');
+ assert.deepEqual(Sword.accept(game,'Aldric',hit(second)),receipt);
+ assert.equal(game.actions,receipt.beforeActions-1);
+ game.lyra.hp-=3;
+ game.hp-=2;
+ Object.assign(game,{round:2,phase:'Hero Phase'});
+ const commit=()=>a.wait(a.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,
+  fromRound:job.round,state}),m=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(m.type));
+ const used=game[Sword.field];delete game[Sword.field];
+ assert.match((await commit()).data.reason,/approved Hold the Line/);
+ game[Sword.field]=used;
+ const file=path.join(dir,name+'.json');fs.mkdirSync(file+'.tmp');
+ try{assert.match((await commit()).data.reason,/Hold the Line could not be saved/);}
+ finally{fs.rmdirSync(file+'.tmp');}
+ const rolledBack=(await b.canonical()).data.game;
+ assert.equal(rolledBack.hp,12);
+ assert.equal(rolledBack.lyra.hp,8);
+ assert.equal(rolledBack[Sword.field],undefined);
+ assert.equal((await commit()).type,'ROUND_RESOLVE_ACK');
+ const saved=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+ assert.deepEqual(Sword.uses(saved),[receipt]);
+ assert.equal(saved.hp,10);
+ assert.equal(saved.lyra.hp,5);
+ const credential=(await b.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+ const ended=once(b.ws,'close');b.ws.terminate();await ended;
+ const resumed=await connect(name,'Aldric');
+ await resumed.wait(resumed.send('JOIN',{rejoinToken3321:credential}),m=>m.type==='ROOM_STATE');
+ assert.deepEqual(Sword.uses((await resumed.canonical()).data.game),[receipt]);
+});
