@@ -12,7 +12,7 @@ let installed=false,damageDepth=0,heroAttack=null,enemyAttack=null,moving=null,d
 let q048Pending=false,q052Pending=false,q054BellPending=false,q056LensPending=false;
 let braceStrike=null,overwatchStrike=null,postDamageStrike=null,enemyReactionPrompt=null,immediateJobId=null,immediateJobEnemy=null,explosiveBoltAttempt=null;
 const enemyEntryRoutes1074=new WeakMap(),commandedAttacks1061=new WeakMap();
-const pendingRaiseShields1061=new WeakSet();
+const pendingAldricDefenses1061=new WeakSet();
 const dragonfirePhaseHits1061=new WeakMap();
 let uncannyStrike=null;
 const questEnemyChoice=source=>['Q030','Q039','Q054'].includes(source);
@@ -755,11 +755,11 @@ async function resolveAttack(en,target,meta={}){
     if(reaction)dmg=Math.max(1,die+atk-effectiveArmor);
     dmg=seraphineIntercession('Aldric',sanctuaryReduce('Aldric',dmg));
     const blocked=await resolvedHeroDamage(en,p,target,dmg);
-    finishRaiseShield1061(reaction);
     resolvedAttack=true;
     dmg=blocked.dealt;
     log(`${en.name}: ${die} + Attack ${atk} − Aldric Armor ${effectiveArmor}${reaction?` (${reaction.name} included)`:''} = ${dmg} damage.`);
     if(reaction?.name==='Brace'&&dmg>2&&en.hp>0)await braceCounter(en,reaction,blocked.before,blocked.after);
+    finishAldricDefense1061(reaction);
    }
    else if(target.id==='Seraphine'){
     const sArmor=armorFor('Seraphine',seraphineArmor()).armor;
@@ -786,7 +786,7 @@ async function resolveAttack(en,target,meta={}){
         reportArmorSupport('Aldric',redirected);
         let d2=Math.max(1,die+currentAtk-redirected.armor);
         d2=(await resolvedHeroDamage(en,p,heroTarget('Aldric'),d2,{mark:false})).dealt;
-        finishRaiseShield1061(raise);
+        finishAldricDefense1061(raise);
         log(`${en.name}: redirected to Aldric by ${protect.kind}. ${die} + Attack ${currentAtk} − Aldric Armor ${redirected.armor} = ${d2} damage.`);
         if(protect.kind==='Last Bastion'){drawHeroCards(1);log('Last Bastion: Aldric prevented damage to Lyra and draws 1 card.')}
       }else{
@@ -1457,15 +1457,17 @@ async function uncannyReflexesStrike(enemy,reaction){
 async function aldricDefense(en,die,damage,calculation){
  const game=G(),generalActions=num(game.actions)-num(game.attackOnlyActions);
  if(S.actionError(game,{duringTurn:false})||suppressed('Aldric'))return null;
- const brace=!calculation.shieldOnly&&generalActions>=2?findHandCard('Brace'):null;
- const shield=generalActions>=1?game.heroHand.find(card=>card.id==='H001-007'&&!pendingRaiseShields1061.has(card)):null;
+ const held=id=>game.heroHand.find(card=>card.id===id&&!pendingAldricDefenses1061.has(card));
+ const brace=!calculation.shieldOnly&&generalActions>=2?held('H001-010'):null;
+ const shield=generalActions>=1?held('H001-007'):null;
+ const defense={...calculation,shieldCard:shield??null,braceCard:brace??null,deferRaiseShield:true,deferBrace:true};
  if(!brace&&!shield){
   if(calculation.shieldOnly)return null;
-  return reactionWindow(en,die,damage,{...calculation,shieldCard:null,deferRaiseShield:true});
+  return reactionWindow(en,die,damage,defense);
  }
  if(!boundObjectiveRoom()){
-  const pick=await reactionWindow(en,die,damage,{...calculation,shieldCard:shield??null,deferRaiseShield:true});
-  if(pick?.discardAfterAttack)pendingRaiseShields1061.add(pick.card);
+  const pick=await reactionWindow(en,die,damage,defense);
+  if(pick?.discardAfterAttack)pendingAldricDefenses1061.add(pick.card);
   return pick;
  }
  if(!online()||!equipmentPhaseId()||!en.roomEnemyId3301||!brace?.uid&&!shield?.uid)return null;
@@ -1486,20 +1488,16 @@ async function aldricDefense(en,die,damage,calculation){
  if(hit)pick.hitId=hit.hitId;
  game.actions-=pick.cost;
  game.reactionsUsed=num(game.reactionsUsed)+1;
- if(pick.name==='Raise Shield'){
-  pick.discardAfterAttack=true;pendingRaiseShields1061.add(pick.card);
-  log('REACTION: Aldric plays Raise Shield and spends 1 saved Action for +2 Armor against this Attack.');
- }else{
-  discardHeroCard(pick.card);
-  log('REACTION: Aldric plays Brace, spends 2 saved Actions, then discards it.');
- }
+ pick.discardAfterAttack=true;
+ pendingAldricDefenses1061.add(pick.card);
+ log(`REACTION: Aldric plays ${pick.name} and spends ${pick.cost} saved Action${pick.cost===1?'':'s'} for +${pick.bonus} Armor against this Attack.`);
  render();return pick;
 }
-function finishRaiseShield1061(pick){
+function finishAldricDefense1061(pick){
  if(!pick?.discardAfterAttack)return;
- pendingRaiseShields1061.delete(pick.card);
+ pendingAldricDefenses1061.delete(pick.card);
  discardHeroCard(pick.card);
- log('REACTION: Aldric discards Raise Shield after the Attack.');
+ log(`REACTION: Aldric discards ${pick.name} after it resolves.`);
 }
 function queueDragonfireRecovery1061({effect,source,target,tileKey,beforeHp,afterHp}){
  const game=G(),phaseTxnId=equipmentPhaseId(),proof=dragonfirePhaseHits1061.get(target);

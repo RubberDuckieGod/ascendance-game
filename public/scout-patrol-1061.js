@@ -9,6 +9,7 @@
 const field='scoutPatrol1061';
 const encounterRules={
  EN003:{name:'Scout Patrol',gold:10,bands:[['E004'],['E004','E004'],['E004','E004','E001'],['E011','E004','E004']]},
+ EN022:{name:'Watchtower Patrol',gold:25,bands:[['E004'],['E002','E004'],['E006','E002'],['E006','E002','E002','E004']]},
  EN026:{name:"Chieftain's Scouts",gold:20,bands:[['E004'],['E004','E004'],['E011','E004'],['E018','E004','E004']]},
 };
 const handles=id=>Object.hasOwn(encounterRules,id);
@@ -23,6 +24,13 @@ const matchesEnemy=(enemy,id)=>enemy.roomEnemyId3301===id||enemy.enemyUid1074===
 
 function roster(band,partySize,id='EN003'){
  const enemies=encounterRules[id].bands[band].slice();
+ if(id==='EN022'){
+  const ordinary=[...new Set(enemies.filter(enemy=>enemy==='E002'||enemy==='E004'))];
+  if(ordinary.length!==1)return enemies;
+  if(partySize===1&&enemies.length>1)enemies.splice(enemies.lastIndexOf(ordinary[0]),1);
+  if(partySize>2)enemies.push(...Array(Math.min(2,partySize-2)).fill(ordinary[0]));
+  return enemies;
+ }
  if(partySize===1&&enemies.length>1)enemies.splice(enemies.lastIndexOf('E004'),1);
  else if(partySize>2)enemies.push(...Array(Math.min(2,partySize-2)).fill('E004'));
  return enemies;
@@ -34,7 +42,7 @@ function start(g,p,receipt,spawned){
  const map=world().all(g,true);
  const ids=spawned.map(row=>row.roomEnemyId);
  active.entries[id]={id,cardId:p.card.id,token:'ENC1070-'+receipt,hero:p.hero||p.origin?.hero,enemyIds:ids,
-  scoutIds:ids.filter(id=>map.some(({en})=>matchesEnemy(en,id)&&world().enemyId(en)==='E004')),
+  scoutIds:p.card.id==='EN022'?[]:ids.filter(id=>map.some(({en})=>matchesEnemy(en,id)&&world().enemyId(en)==='E004')),
   defeatedIds:[],escapedIds:[],card:structuredClone(p.card),stage:'combat'};
 }
 
@@ -78,7 +86,7 @@ function settle(g){
   if(row.enemyIds.some(id=>Number(found(id)?.hp)>0))continue;
   if(g.activeEncounter320?.token===row.token)g.activeEncounter320=null;
   if(row.enemyIds.every(id=>row.defeatedIds.includes(id))){
-   row.stage=id==='EN003'&&g.encDeck?.length?'choice':'resolved';
+   row.stage=['EN003','EN022'].includes(id)&&g.encDeck?.length?'choice':'resolved';
    g.gold=Number(g.gold||0)+rule.gold;
    note(g,rule.name,'The party gains '+rule.gold+' Gold.');
    if(id==='EN026'&&cancelPendingIncreases(g))note(g,rule.name,'The pending +1 Travel Encounter modifiers are cancelled.');
@@ -92,18 +100,29 @@ const fingerprint=card=>JSON.stringify(card);
 function offer(g,hero){
  if(closed(g)||!g.encDeck?.length)return null;
  const row=rows(g).find(entry=>entry.stage==='choice'&&entry.hero===hero),top=g.encDeck[0];
- return row?{id:row.id,top:top.name,expected:fingerprint(top)}:null;
+ if(!row)return null;
+ if(cardId(row)==='EN022'){
+  const cards=g.encDeck.slice(0,2);
+  return {id:row.id,cardId:'EN022',cards:cards.map(card=>card.name),expected:fingerprint(cards)};
+ }
+ return {id:row.id,top:top.name,expected:fingerprint(top)};
 }
 function choose(g,hero,{receipt,expected,choice}){
  const actual=offer(g,hero);
- if(!actual||actual.id!==receipt||actual.expected!==expected||!['keep','bottom'].includes(choice))return {error:'Use your current Scout Patrol top-card choice.'};
+ const watchtower=actual?.cardId==='EN022';
+ const options=watchtower?actual.cards.length===2?['keep','swap']:['keep']:['keep','bottom'];
+ if(!actual||actual.id!==receipt||actual.expected!==expected||!options.includes(choice))
+  return {error:watchtower?'Use your current Watchtower Patrol deck order.':'Use your current Scout Patrol top-card choice.'};
  if(choice==='bottom')g.encDeck.push(g.encDeck.shift());
+ if(choice==='swap')[g.encDeck[0],g.encDeck[1]]=[g.encDeck[1],g.encDeck[0]];
  const row=stored(g).entries[receipt];
  row.stage='resolved';
  discard(g,row);
- note(g,encounterRules.EN003.name,choice==='bottom'?'The top Encounter goes to the bottom of the deck.':'The top Encounter stays in place.');
- return {changed:true,fullStateChanged:true};
+ if(watchtower)note(g,encounterRules.EN022.name,choice==='swap'?'The top two Encounter cards trade places.':'The inspected Encounter cards stay in order.');
+ else note(g,encounterRules.EN003.name,choice==='bottom'?'The top Encounter goes to the bottom of the deck.':'The top Encounter stays in place.');
+ return {changed:true,fullStateChanged:true,...(watchtower?{watchtowerOrder:true}:{})};
 }
+function watchtowerPending(g){return !!g&&!closed(g)&&rows(g).some(row=>cardId(row)==='EN022'&&row.stage==='choice');}
 function rollBonus(g){return Number(stored(g)?.rollBonus||0)}
 function takeRollBonus(g){
  const value=rollBonus(g);
@@ -136,5 +155,5 @@ function preserve(before,next,fresh=false){
  if(!fresh&&prior&&scope(before)===scope(next))next[field]=structuredClone(prior);
  else delete next[field];
 }
-return {field,handles,roster,start,recordDefeats,settle,owns,active,blocksSearchReward,offer,choose,rollBonus,takeRollBonus,addQuietRoadIncrease,forgetQuietRoadIncreases,cancelPendingIncreases,preserve};
+return {field,handles,roster,start,recordDefeats,settle,owns,active,blocksSearchReward,offer,choose,watchtowerPending,rollBonus,takeRollBonus,addQuietRoadIncrease,forgetQuietRoadIncreases,cancelPendingIncreases,preserve};
 });

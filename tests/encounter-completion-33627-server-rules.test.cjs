@@ -392,10 +392,11 @@ for(const severity of [2,5])test(`Shamanic Totem Severity ${severity} resolves o
 for(const scenario of [
  {severity:2,hidden:false,enemies:['E013']},
  {severity:5,hidden:false,enemies:['E013','E004']},
+ {severity:5,hidden:false,enemies:['E013','E004'],raiseShield:true},
  {severity:7,hidden:true,enemies:['E013','E013','E004']},
  {severity:7,hidden:true,extraHeroes:['Rowan'],enemies:['E013','E013','E004','E004']},
  {severity:7,hidden:true,extraHeroes:['Rowan','Elara'],enemies:['E013','E013','E004','E004','E004']},
-])test(`Wolf Rider Sweep room commits Severity ${scenario.severity} with ${2+(scenario.extraHeroes?.length||0)} Heroes and awards its stocked 30 Gold once`,{timeout:25000},async()=>{
+])test(`Wolf Rider Sweep room commits Severity ${scenario.severity} with ${2+(scenario.extraHeroes?.length||0)} Heroes and awards its stocked 30 Gold once${scenario.raiseShield?' after authenticated Raise Shield payment':''}`,{timeout:25000},async()=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-room-wolf-rider-sweep-')),port=await freePort(),room='WOLF-RIDER-SWEEP',clients=[];
  const W=require('../public/enemy-world-v1074.js'),E=require('../public/encounter-effects-v1070.js'),S=require('../public/status-rules-33627.js');
  const card=require('../public/encounter-deck-rules-33624.js').catalog({}).find(card=>card.id==='EN023');
@@ -463,7 +464,16 @@ for(const scenario of [
       shieldUid:'sweep-raise-shield',generalActions:3,damage:1,attack:{hitId,heroKey:'0,0',enemyKey:'0,0'}}),
      match('ENEMY_CHOICE_OFFER1074'))).data;
      assert.ok(defense.options.some(option=>option.id==='raise-shield'));
-     await owner.wait(owner.send('ENEMY_CHOICE_RESPONSE1074',{id:choiceId,optionId:'decline'}),match('ENEMY_CHOICE_RESULT1074'));
+     const optionId=scenario.raiseShield?'raise-shield':'decline';
+     const result=await owner.wait(owner.send('ENEMY_CHOICE_RESPONSE1074',{id:choiceId,optionId}),match('ENEMY_CHOICE_RESULT1074'));
+     assert.equal(result.data.optionId,optionId);
+     if(scenario.raiseShield){
+      const physical=game.heroHand.find(card=>card.uid==='sweep-raise-shield');
+      assert.equal(physical.cost,1);
+      game.actions-=physical.cost;
+      game.heroHand=game.heroHand.filter(card=>card!==physical);
+      game.heroDiscard.push(physical);
+     }
     }
     const serial=enemy.statusEnemySerial33627=Number(enemy.statusEnemySerial33627||0)+1;
     const turnToken=`wolf-rider-test:${job.enemyId}:${serial}`;
@@ -479,6 +489,14 @@ for(const scenario of [
      const missing=structuredClone(packet);
      missing.state.game.enemyRules1074.pending=[];
      assert.match((await sendResult(missing)).data.reason,/exactly the current Wolf Rider/);
+     if(scenario.raiseShield){
+      const unpaid=structuredClone(packet);
+      unpaid.state.game.actions=3;
+      assert.match((await sendResult(unpaid)).data.reason,/pay and discard the approved defensive Reaction/);
+      const held=structuredClone(packet),[shield]=held.state.game.heroDiscard.splice(0,1);
+      held.state.game.heroHand.push(shield);
+      assert.match((await sendResult(held)).data.reason,/pay and discard the approved defensive Reaction/);
+     }
      const blocker=file+'.tmp';fs.mkdirSync(blocker);
      try{
       assert.match((await sendResult(packet)).data.reason,/Wolf Rider Sweep could not be saved/);
@@ -491,7 +509,8 @@ for(const scenario of [
     const gameAfter=(await peer.canonical()).data.game;
     assert.equal(gameAfter.round,1);
     assert.equal(gameAfter.phase,'Hero Phase');
-    assert.equal(gameAfter.actions,3);
+    assert.equal(gameAfter.actions,scenario.raiseShield?2:3);
+    if(scenario.raiseShield)assert.equal(gameAfter.heroDiscard.filter(card=>card.uid==='sweep-raise-shield').length,1);
     assert.equal(E.wolfRiderActivated(gameAfter,W.find(gameAfter,job.enemyId).en),true);
     assert.equal(gameAfter.gold,37);
    }
@@ -518,6 +537,7 @@ for(const scenario of [
   assert.equal(restored.gold,67);
   assert.deepEqual(restored.encDiscard.map(card=>card.id),['EN023']);
   assert.equal(E.pendingWolfRiderSweep(restored),undefined);
+  if(scenario.raiseShield)assert.equal(restored.heroDiscard.filter(card=>card.uid==='sweep-raise-shield').length,1);
  }finally{for(const socket of clients)socket.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
 });
 
@@ -567,4 +587,71 @@ for(const site of [
   assert.deepEqual(game.encDeck.map(card=>card.id),expected);
   assert.deepEqual(game.encDiscard,[]);
  }finally{actor?.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true});}
+});
+
+test('Watchtower Patrol earns 25 Gold and the owner reorders only the next two physical Encounter cards across restart',{timeout:30000},async()=>{
+ const deck=require('../public/encounter-deck-rules-33624.js'),scout=require('../public/scout-patrol-1061.js');
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-room-watchtower-patrol-'));
+ const port=await freePort(),room='WATCHTOWER-PATROL',save=fixture(),clients=[];
+ const rows=deck.catalog(save),card=id=>rows.find(row=>row.id===id);
+ save.tiles['0,0']={id:'L009',name:'Rocky Pass',terrain:'Hills',traits:['Outdoor','Rocky','Difficult Terrain'],
+  edges:{E:true},revealed:true,enemies:[]};
+ save.tiles['1,0']={id:'L003',name:'Woodland Clearing',terrain:'Forest',traits:['Outdoor','Forest'],edges:{W:true},revealed:true,
+  enemies:[{workbookId:'E002',name:'Unrelated Goblin Archer',hp:4,max:4,conditions:[]}]};
+ const physical=['EN022','EN030','EN020','EN017'];
+ save.encDeck=physical.map(id=>id==='EN022'?{...card(id),fixedSeverity:7}:card(id));
+ save.encDiscard=[];save.activeEncounter320=null;save.actions=3;save.lyra.actions=3;
+ const file=path.join(dir,room+'.json');
+ fs.writeFileSync(file,JSON.stringify({state:{game:save,adventureStarted32723:true}}));
+ let child;
+ const join=async hero=>{
+  const actor=await connect(port,room,hero);clients.push(actor);
+  await actor.wait(actor.send('JOIN',{}),message=>message.type==='ROOM_STATE');
+  return actor;
+ };
+ try{
+  child=await start(dir,port);
+  let owner=await join('Aldric'),peer=await join('Lyra');
+  assert.equal((await owner.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+  const draw=await owner.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{source:'Travel',origin:{x:0,y:0,hero:'Aldric'}});
+  assert.equal(draw.type,'EXPLORATION_COMMAND_ACK',draw.data.reason);
+  assert.equal(draw.data.result.pending.card.id,'EN022');
+  const resolve=await owner.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{encounterSerial33621:draw.data.result.pending.encounterSerial33621});
+  assert.equal(resolve.type,'EXPLORATION_COMMAND_ACK',resolve.data.reason);
+  const opened=(await peer.canonical()).data.game,group=opened.tiles['0,0'].enemies;
+  assert.deepEqual(group.map(enemy=>enemy.workbookId),['E006','E002','E002','E004']);
+  assert.deepEqual(opened.encDiscard,[]);
+  for(const [index,enemy] of group.entries()){
+   const attack=await owner.rpc('COMBAT_COMMAND',null,{changes:[{enemyId:enemy.roomEnemyId3301,hpDelta:-enemy.hp,remove:true}]});
+   assert.equal(attack.type,'COMBAT_COMMAND_ACK',attack.data.reason);
+   const game=(await peer.canonical()).data.game;
+   assert.equal(game.gold,index<group.length-1?37:62);
+   assert.equal(Boolean(scout.offer(game,'Aldric')),index===group.length-1);
+   assert.equal(game.tiles['1,0'].enemies[0].hp,4);
+  }
+  for(const client of clients)client.close();
+  await stop(child);child=await start(dir,port);
+  owner=await join('Aldric');peer=await join('Lyra');
+  const before=(await peer.canonical()).data.game,order=scout.offer(before,'Aldric');
+  assert.equal(before.gold,62);assert.deepEqual(before.encDiscard,[]);
+  assert.deepEqual(before.encDeck.map(row=>row.id),physical.slice(1));
+  assert.deepEqual(order.cards,['Quiet Road','Forest Shrine']);
+  assert.equal(scout.offer(before,'Lyra'),null);
+  const cmd={receipt:order.id,expected:order.expected,choice:'swap'};
+  assert.equal((await peer.rpc('EXPLORATION_COMMAND','SCOUT_PATROL_TOP_CARD_1061',cmd)).type,'EXPLORATION_COMMAND_REJECTED');
+  assert.equal((await owner.rpc('EXPLORATION_COMMAND','SCOUT_PATROL_TOP_CARD_1061',{...cmd,choice:'bottom'})).type,'EXPLORATION_COMMAND_REJECTED');
+  const blocker=file+'.tmp';fs.mkdirSync(blocker);
+  try{
+   assert.match((await owner.rpc('EXPLORATION_COMMAND','SCOUT_PATROL_TOP_CARD_1061',cmd)).data.reason,/could not be saved/);
+   const intact=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+   assert.deepEqual(intact.encDeck.map(row=>row.id),physical.slice(1));
+   assert.equal(intact.gold,62);assert.deepEqual(intact.encDiscard,[]);
+  }finally{fs.rmdirSync(blocker);}
+  assert.equal((await owner.rpc('EXPLORATION_COMMAND','SCOUT_PATROL_TOP_CARD_1061',cmd)).type,'EXPLORATION_COMMAND_ACK');
+  const done=(await peer.canonical()).data.game;
+  assert.deepEqual(done.encDeck.map(row=>row.id),['EN020','EN030','EN017']);
+  assert.deepEqual(done.encDiscard.map(row=>row.id),['EN022']);
+  assert.equal(done.gold,62);assert.equal(scout.watchtowerPending(done),false);
+  assert.equal((await owner.rpc('EXPLORATION_COMMAND','SCOUT_PATROL_TOP_CARD_1061',cmd)).type,'EXPLORATION_COMMAND_REJECTED');
+ }finally{for(const client of clients)client.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true});}
 });

@@ -48,6 +48,31 @@ test('weapon, offhand and Disarmed use the same equipment-stat inclusion rules',
  assert.equal(A.attackValue(g,'Lyra',piece),6);
  g.lyra.conditions=['Disarmed'];assert.equal(A.attackValue(g,'Lyra',piece),4);
 });
+test('Iron Dagger gives +2 on the first Attack of Quest Round 1 across Encounter changes and a JSON save',()=>{
+ const g=fixture('Lyra');g.round=1;
+ Object.assign(g.equipped.Lyra,{Weapon:'EQ037',Offhand:'EQ037'});
+ const before=structuredClone(g);
+ assert.equal(A.preview(g,'Lyra',piece).breakdown.weapon,2);
+ assert.deepEqual(g,before);
+ assert.equal(A.resolve(g,'Lyra',piece).breakdown.weapon,2);
+ const saved=JSON.parse(JSON.stringify(g));
+ saved.activeEncounter320={token:'same-round-new-fight'};
+ assert.equal(A.resolve(saved,'Lyra',piece).breakdown.weapon,0);
+ saved.campaign.questAttempt=2;
+ assert.equal(A.resolve(saved,'Lyra',piece).breakdown.weapon,2);
+ saved.round=2;
+ assert.equal(A.resolve(saved,'Lyra',piece).breakdown.weapon,0);
+});
+test('Iron Dagger remembers a first Attack while Disarmed and works with a prior Round 1 save',()=>{
+ const g=fixture('Lyra');g.round=1;g.equipped.Lyra.Weapon='EQ037';g.lyra.conditions=['Disarmed'];
+ assert.equal(A.resolve(g,'Lyra',piece).breakdown.weapon,0);
+ g.lyra.conditions=[];
+ assert.equal(A.resolve(g,'Lyra',piece).breakdown.weapon,0);
+ const older=fixture('Lyra');older.round=1;older.equipped.Lyra.Weapon='EQ037';older.lyra.quickDrawUsed=true;
+ assert.equal(A.resolve(older,'Lyra',piece).breakdown.weapon,0);
+ older.campaign.questAttempt=2;
+ assert.equal(A.resolve(older,'Lyra',piece).breakdown.weapon,2);
+});
 test('Inspired legacy flags do not double-count the named Condition; shared harmful modifiers apply',()=>{
  const g=fixture('Aldric');g.equipped.Aldric.Weapon='EQ003';g.inspired=true;g.conditions=['Inspired','Weakened','Restrained','Berserk','Enraged'];
  assert.equal(A.attackValue(g,'Aldric',piece),5); // 1+2 equipment +1−1−1+2+1.

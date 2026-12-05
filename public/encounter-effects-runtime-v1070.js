@@ -248,9 +248,13 @@ function install(){
   const hero=boundRoom()?mpRole:controlledHero(),offer=scout.offer(g,hero);
   panel.replaceChildren();panel.hidden=!offer;
   if(!offer)return;
-  const title=document.createElement('span');title.textContent='Scout Patrol · top Encounter: '+offer.top;
+  const watchtower=offer.cardId==='EN022';
+  const title=document.createElement('span');title.textContent=watchtower?
+   'Watchtower Patrol · '+offer.cards.join(' → '):'Scout Patrol · top Encounter: '+offer.top;
   panel.appendChild(title);
-  for(const [choice,label] of [['keep','Keep on top'],['bottom','Put on bottom']]){
+  const orders=watchtower?(offer.cards.length===2?[['keep','Keep order'],['swap','Swap cards']]:[['keep','Continue']]):
+   [['keep','Keep on top'],['bottom','Put on bottom']];
+  for(const [choice,label] of orders){
    const button=document.createElement('button');
    button.type='button';button.textContent=label;
    button.disabled=busy||g.phase!=='Hero Phase'||boundRoom()&&!online();
@@ -285,6 +289,8 @@ function install(){
   }
   const result=originalRender.apply(this,arguments);hazardUI();beastRewardUI();scoutPatrolUI();undertowControl();ownerHazardUI();followCrossing();return result;
  };
+ const originalBusy=window.busy;
+ if(typeof originalBusy==='function')window.busy=function(){return scout?.watchtowerPending(g)||originalBusy.apply(this,arguments)};
  const button=document.getElementById('resolveEnc');if(button)button.onclick=()=>window.resolveEnc();
  window.ascEncounterEffectsRuntime1070={ready:()=>installed,pending:()=>busy,settleSolo};
 }

@@ -17,7 +17,7 @@ function closeOlder(){
 function ensure(){
  if(!by('ascMobileSearchOverlay3369')){
   const s=document.createElement('section');s.id='ascMobileSearchOverlay3369';s.className='ascMobileResolveOverlay3369';s.setAttribute('aria-label','Search card resolution');
-  s.innerHTML=`<header class="ascMobileResolveHead3369"><div><div class="ascMobileResolveEyebrow3369">SEARCH</div><h2 id="ascMobileSearchTitle3369">Search Card</h2><div id="ascMobileSearchSub3369" class="ascMobileResolveSub3369">Resolve this card before taking another Action.</div></div><button id="ascMobileSearchMap3369">View Map</button></header><main class="ascMobileResolveMain3369"><section class="ascMobileResolveCard3369"><div id="ascMobileSearchName3369" class="ascMobileResolveName3369"></div><div class="ascMobileResolveMeta3369"><span>ELIGIBILITY</span><b id="ascMobileSearchElig3369"></b></div><div class="ascMobileResolveLabel3369">EFFECT</div><div id="ascMobileSearchEffect3369" class="ascMobileResolveText3369"></div><div id="ascMobileSearchSkipped3369" class="ascMobileResolveSkipped3369"></div><div id="ascMobilePackChoice1061" class="hidden" style="margin-top:12px"><div id="ascMobilePackLoot1061" class="ascMobileResolveSkipped3369"></div><label for="ascMobilePackPayment1061">Choose one hand card to discard or lose 5 Gold</label><select id="ascMobilePackPayment1061" style="display:block;width:100%;margin:8px 0"></select><button id="ascMobilePackConfirm1061" class="primary" style="width:100%" disabled>Confirm Choice</button></div></section></main><footer class="ascMobileResolveFoot3369"><button id="ascMobileSearchCancel3369">Cancel Search</button><button class="primary" id="ascMobileSearchResolve3369">Resolve Search Card</button></footer>`;
+  s.innerHTML=`<header class="ascMobileResolveHead3369"><div><div class="ascMobileResolveEyebrow3369">SEARCH</div><h2 id="ascMobileSearchTitle3369">Search Card</h2><div id="ascMobileSearchSub3369" class="ascMobileResolveSub3369">Resolve this card before taking another Action.</div></div><button id="ascMobileSearchMap3369">View Map</button></header><main class="ascMobileResolveMain3369"><section class="ascMobileResolveCard3369"><div id="ascMobileSearchName3369" class="ascMobileResolveName3369"></div><div class="ascMobileResolveMeta3369"><span>ELIGIBILITY</span><b id="ascMobileSearchElig3369"></b></div><div class="ascMobileResolveLabel3369">EFFECT</div><div id="ascMobileSearchEffect3369" class="ascMobileResolveText3369"></div><div id="ascMobileSearchSkipped3369" class="ascMobileResolveSkipped3369"></div><div id="ascMobileScatteredDebris1061" class="hidden" style="margin-top:9px"></div><div id="ascMobilePackChoice1061" class="hidden" style="margin-top:12px"><div id="ascMobilePackLoot1061" class="ascMobileResolveSkipped3369"></div><label for="ascMobilePackPayment1061">Choose one hand card to discard or lose 5 Gold</label><select id="ascMobilePackPayment1061" style="display:block;width:100%;margin:8px 0"></select><button id="ascMobilePackConfirm1061" class="primary" style="width:100%" disabled>Confirm Choice</button></div></section></main><footer class="ascMobileResolveFoot3369"><button id="ascMobileSearchCancel3369">Cancel Search</button><button class="primary" id="ascMobileSearchResolve3369">Resolve Search Card</button></footer>`;
   document.body.appendChild(s);
   by('ascMobileSearchMap3369').onclick=()=>closeSearch(true);
   by('ascMobileSearchResolve3369').onclick=()=>{const b=by('resolveSearch');if(b&&!b.disabled)b.click();setTimeout(syncAll,50);setTimeout(syncAll,180)};
@@ -56,10 +56,21 @@ function syncSearch(){
   by('ascMobileSearchCancel3369').textContent=origCancel?.textContent?.trim()||'Cancel Search';
   by('ascMobileSearchCancel3369').disabled=!!origCancel?.disabled;
   by('ascMobileSearchResolve3369').disabled=!!by('resolveSearch')?.disabled;
+  const sourceDebris=by('scatteredDebrisOptions1061'),mobileDebris=by('ascMobileScatteredDebris1061');
+  const debris=visiblePanel('scatteredDebrisOptions1061');
+  mobileDebris.classList.toggle('hidden',!debris);
+  if(debris&&mobileDebris.dataset.token!==sourceDebris.dataset.token){
+   mobileDebris.dataset.token=sourceDebris.dataset.token;
+   mobileDebris.replaceChildren(...[...sourceDebris.children].map(original=>{
+    const copy=original.cloneNode(true);
+    copy.onclick=()=>original.click();
+    return copy;
+   }));
+  }
   const active=visiblePanel('packSearchChoice1061');
   by('ascMobilePackChoice1061').classList.toggle('hidden',!active);
   by('ascMobileSearchCancel3369').classList.toggle('hidden',active);
-  by('ascMobileSearchResolve3369').classList.toggle('hidden',active);
+  by('ascMobileSearchResolve3369').classList.toggle('hidden',active||debris);
   if(active){
    by('ascMobilePackLoot1061').textContent=by('packSearchLoot1061').textContent;
    const source=by('packSearchPayment1061'),select=by('ascMobilePackPayment1061');

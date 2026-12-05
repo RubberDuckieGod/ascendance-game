@@ -118,10 +118,11 @@ function eligibleEncounterIndex(deck,location){
  const terrain=[location?.terrain,location?.type,location?.traits,location?.keywords].flat()
   .filter(Boolean).flatMap(value=>String(value).toLowerCase().split(';').map(tag=>tag.trim()));
  const permitsMerchant=terrain.includes('road')||terrain.includes('settlement');
- const permitsSweep=['road','plains','forest'].includes(String(location?.terrain||'').trim().toLowerCase());
+ const printedTerrain=String(location?.terrain||'').trim().toLowerCase();
  return (deck||[]).findIndex(card=>{
   if(card.id==='EN011')return permitsMerchant;
-  if(card.id==='EN023')return permitsSweep;
+  if(card.id==='EN022')return ['road','ruins','hills'].includes(printedTerrain);
+  if(card.id==='EN023')return ['road','plains','forest'].includes(printedTerrain);
   return true;
  });
 }

@@ -42,7 +42,10 @@ function play(g,enemyId,cardUid){
  const actions=Number(unit.actions||0),attackOnly=Number(unit.attackOnlyActions||0);
  if(!points(actions)||!points(attackOnly)||actions-attackOnly<2)return {error:'Brace requires two saved general Actions.'};
  const held=(Array.isArray(g.heroHand)?g.heroHand:[]).filter(card=>card?.uid===cardUid);
- if(!identifier(cardUid)||held.length!==1||held[0].id!==cardId)return {error:'Aldric must hold the exact Brace card for this reaction.'};
+ const card=held[0];
+ // Older saves preserve the physical card ID and UID without its printed metadata.
+ if(!identifier(cardUid)||held.length!==1||card.id!==cardId||(card.cost??2)!==2||(card.speed??'Reaction')!=='Reaction')
+  return {error:'Aldric must hold the exact Brace card for this reaction.'};
  return {enemyId,cardUid,enemyName:target.printed.name};
 }
 

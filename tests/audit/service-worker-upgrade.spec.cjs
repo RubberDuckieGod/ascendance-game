@@ -90,7 +90,7 @@ test('PWA upgrade: an existing persistent profile bypasses old mechanics, update
   const newModules=['status','merchant-terrain','location-quest','world-event-chain','healing-summons'].flatMap(name=>['rules','runtime'].map(kind=>`./${name}-${kind}-33627.js`)).concat(["./hero-reference-33628.js","./status-reference-33628.js","./workbook-parity-runtime-33628.js","./battlefield-support-v1071.js?v=1071","./battlefield-support-runtime-v1071.js?v=1071","./encounter-effects-v1070.js?v=1070","./encounter-effects-runtime-v1070.js?v=1070"]);
   newModules.push(...['catalog','behavior','abilities','hero-attack','markers','world','runtime'].map(name=>`./enemy-${name}-v1074.js?v=1074`),'./mobile-v1074.css?v=1074','./mobile-v1074.js?v=1074');
   newModules.push('./masterworks-downtime-capability-1061.js','./equipment-instances-1061.js','./party-stash-rules-1061.js');
-  newModules.push('./search-pack-cache-1061.js');
+  newModules.push('./search-pack-cache-1061.js','./scattered-debris-1061.js');
   await expect.poll(()=>page.evaluate(async({cacheName,urls})=>{const cache=await caches.open(cacheName);return Promise.all(urls.map(async url=>!!await cache.match(url)))},{cacheName:CACHE,urls:newModules})).toEqual(newModules.map(()=>true));
   measurements.cachedEffectModules=newModules;
   measurements.unsaved=await page.evaluate(()=>({gold:g.gold,guard:globalThis.pwaUnsavedGuard33624,hero:controlledHero()}));
