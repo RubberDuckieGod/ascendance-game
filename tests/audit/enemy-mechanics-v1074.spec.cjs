@@ -1328,15 +1328,14 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ126 native stock
  const room=await setup(browser,{quest:'Q003',party:multi?[hero,'Aldric']:[hero],actor:hero,orbOwner:hero,
   turnActions:{Lyra:5},gold:100,heroes:{Aldric:{key:'3,0'}},searchCard:'SD080',
   tiles:{'0,0':{id:'L001',name:'Forest Path',terrain:'Forest',traits:['Forest'],searchCount:0,searchLimit:1,revealed:true},
-   '1,0':{id:'L007',name:'Abandoned Campsite',terrain:'Forest',traits:['Forest'],revealed:true},
-   '2,0':{id:'L001',name:'Forest Path',terrain:'Forest',traits:['Forest'],revealed:true}},
-  enemies:[{id:'E025',key:'2,0',patch:{hp:35,max:35,move:0}}]},multi);
+   '1,0':{id:'L007',name:'Abandoned Campsite',terrain:'Forest',traits:['Forest'],revealed:true}},
+  enemies:[{id:'E025',key:'1,0',patch:{hp:35,max:35,move:0}}]},multi);
  const [owner,peer]=room.pages;
  const read=async()=>{
   const game=multi?await canonical(peer):await owner.evaluate(()=>serializableGameState().game);
   return {round:game.round,actions:game.lyra.actions,x:game.lyra.x,
    gold:game.gold,stock:game.equipmentDecks.Common.filter(id=>id===weapon).length,equipped:game.equipped.Lyra.Weapon,
-   held:game.inventory.Lyra.filter(row=>row.id===weapon).length,hp:game.tiles['2,0'].enemies[0].hp,
+   held:game.inventory.Lyra.filter(row=>row.id===weapon).length,hp:game.tiles['1,0'].enemies[0].hp,
    receipt:game.enemyRules1074?.receipts?.skirmishShot1061?.Lyra??null};
  };
  try{
@@ -1352,6 +1351,7 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ126 native stock
   await expect.poll(read).toMatchObject({equipped:weapon});
   await inventory.getByRole('button',{name:'Close',exact:true}).click();
   const ready=await read(),attack=owner.locator('#attack'),expectedDamage=4;
+  await expect(attack).toBeEnabled();
   await attack.click();
   await expect.poll(read).toMatchObject({hp:ready.hp-expectedDamage,actions:ready.actions-1,receipt:null});
   const beforeMove=await read();
