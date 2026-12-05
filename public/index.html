@@ -4524,11 +4524,26 @@ async function lyraFeintAfterAttack1061(enemy,{before,after,damage}){
  log(`Feint: Lyra draws ${draw.drawn.length} card${draw.drawn.length===1?'':'s'} and discards ${discard.name}.`);
  lyraTimingReceipt1061(selection,card);
 }
-async function lyraDeclaredReactionWindow(enemy){
+async function lyraArrowsEvasive1061(enemy,card,effectiveRange){
+ const answer=await chooseLyraTiming1061({lyraStage:'evasive',enemy,cardUid:card.uid});
+ if(!answer.evasiveOption)return null;
+ const rules=window.ascEncounterEffects1070,result=rules.applyArrowsEvasive(g,card.uid,answer.evasiveOption,{log});
+ if(!result)throw Error('Lyra’s approved Evasive Maneuver no longer matches the active Enemy Attack.');
+ const settled=await chooseLyraTiming1061({lyraStage:'settle-evasive',enemy,cardUid:card.uid,priorId:answer.id,evasiveResult:result});
+ if(!settled.evasiveSettled)throw Error('The room did not confirm Lyra’s Evasive Maneuver.');
+ lyraTimingReceipt1061(answer,card);
+ if(!result.to)return {ended:false,armorBonus:2,attackPenalty:0,smoke:false};
+ const source=findE(enemy),outOfRange=!source||distance(source.x,source.y,g.lyra.x,g.lyra.y)>Number(effectiveRange??enemy.range);
+ return {ended:outOfRange||!heroCanBeEnemyTarget('Lyra'),armorBonus:0,attackPenalty:0,smoke:false};
+}
+async function lyraDeclaredReactionWindow(enemy,effectiveRange){
  const uncanny=await lyraUncannyDeclared1061(enemy);
  if(uncanny)return {ended:false,armorBonus:0,attackPenalty:0,smoke:false,...uncanny};
+ const ambushRoom=mpMode==='remote'&&mpRoom&&['Enemy Phase','World Phase'].includes(g.phase)&&window.ascEncounterEffects1070?.armedArrows(g).length;
+ const ambushCard=ambushRoom&&lyraTimingCard1061('H002-007');
+ if(ambushCard){const result=await lyraArrowsEvasive1061(enemy,ambushCard,effectiveRange);if(result)return result}
  let opts=[];
- let ev=findLyraCard('Evasive Maneuver');if(ev&&g.lyra.actions>=ev.cost)opts.push(ev);
+ let ev=findLyraCard('Evasive Maneuver');if(!ambushRoom&&ev&&g.lyra.actions>=ev.cost)opts.push(ev);
  let sm=findLyraCard('Smoke Bomb');if(sm&&g.lyra.actions>=sm.cost)opts.push(sm);
  let va=findLyraCard('Vanish Without a Trace');if(va&&g.lyra.actions>=va.cost)opts.push(va);
  if(!opts.length)return {ended:false,armorBonus:0,attackPenalty:0,smoke:false};

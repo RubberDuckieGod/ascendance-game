@@ -966,3 +966,35 @@ test('An Ambush charges only the first Hero in Elara’s native two-Hero Move',(
  assert.equal(g.heroRuntimeStates.Elara.actions,0);assert.equal(g.actions,0);
  assert.deepEqual(Object.values(E.arrowsMoveState(g)),[{hero:'Elara',round:1}]);
 });
+
+test('Evasive Maneuver pays the first Ambush Move and leaves the Armor choice independent',()=>{
+ const E041=card('EN040'),before=fixture(E041);
+ before.partyHeroes.push('Lyra');
+ before.lyra={x:0,y:0,hp:6,maxHp:8,actions:2,conditions:[]};
+ const physical={id:'H002-007',uid:'held-evasive',cost:1,speed:'Reaction',name:'Evasive Maneuver'};
+ before.lyraHand=[physical];before.lyraDiscard=[];
+ Object.assign(before.tiles['0,0'],{id:'L082',revealed:true,visited:true});
+ Object.assign(before.tiles['1,0'],{id:'L084',revealed:true,visited:true});
+ const fight=play(before,pending(E041,5)).game;
+ fight.tiles['0,1']={id:'L079',name:'Forgotten Crypt',revealed:true,visited:true,edges:{N:1},enemies:fight.tiles['0,0'].enemies.splice(0)};
+ fight.tiles['0,0'].edges.S=1;
+ const blocked=structuredClone(fight);blocked.lyra.conditions=['Rooted'];
+ assert.deepEqual(E.arrowsEvasiveChoices(blocked,physical.uid).map(row=>row.id),['armor']);
+ blocked.lyra.conditions=[];blocked.lyra.actions=1;
+ assert.deepEqual(E.arrowsEvasiveChoices(blocked,physical.uid).map(row=>row.id),['armor']);
+ assert.deepEqual(E.arrowsEvasiveChoices(fight,'a-different-card'),[]);
+ const options=E.arrowsEvasiveChoices(fight,physical.uid),move=options.find(row=>row.id==='move:1,0');
+ assert.equal(move?.cost,2);
+ const ready=E.arrowsMoveState(fight);
+ assert.deepEqual(Object.values(ready),[null]);
+ assert.equal(E.applyArrowsEvasive(fight,physical.uid,{...move,cost:1}),null);
+ assert.deepEqual(E.arrowsMoveState(fight),ready);
+ const armor=structuredClone(fight);
+ assert.deepEqual(E.applyArrowsEvasive(armor,physical.uid,options[0]),{beforeActions:2,afterActions:1,to:null});
+ assert.deepEqual(E.arrowsMoveState(armor),ready);
+ assert.deepEqual(E.applyArrowsEvasive(fight,physical.uid,move),{beforeActions:2,afterActions:0,to:'1,0'});
+ assert.equal(fight.lyra.x,1);
+ assert.deepEqual(fight.lyraHand,[]);assert.deepEqual(fight.lyraDiscard,[physical]);
+ assert.deepEqual(Object.values(E.arrowsMoveState(fight)),[{hero:'Lyra',round:1}]);
+ assert.equal(E.applyArrowsEvasive(fight,physical.uid,move),null);
+});
