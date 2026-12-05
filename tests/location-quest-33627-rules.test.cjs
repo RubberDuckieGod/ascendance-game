@@ -42,6 +42,26 @@ test('Tome of Forgotten Lore holds the actual top card for the holder’s own Ex
  }
 });
 
+test('Q003 restores one optional Ancient Portal and only connects it through an actual Ancient Ruins origin',()=>{
+ const g=game();g.startingEquipmentInitialized=true;
+ const ruins={id:'L005',name:'Ancient Ruins',terrain:'Ruins',edges:{E:1},revealed:true};
+ g.tiles['1,0']=ruins;g.pool=[{id:'L017'}];
+ assert.deepEqual(R.repairLocationPool(g),{changed:true,removed:[]});
+ const portal=g.pool.at(-1),edges={N:1,E:1,S:1,W:1};
+ assert.equal(portal.id,'L049');assert.equal(portal.encounterLevel,3);assert.deepEqual(portal.edges,edges);
+ assert.equal(R.repairLocationPool(g).changed,false);
+ assert.equal(R.q003PortalRequiredConnection(g,portal,2,0,edges,{x:1,y:0}),true);
+ assert.equal(R.q003PortalRequiredConnection(g,portal,2,0,{...edges,W:0},{x:1,y:0}),false);
+ assert.equal(R.q003PortalRequiredConnection(g,portal,2,0,edges,{x:0,y:0}),false);
+ ruins.edges.E={open:true,blocked:true};
+ assert.equal(R.q003PortalRequiredConnection(g,portal,2,0,edges,{x:1,y:0}),false);
+ g.pool.pop();
+ assert.equal(R.repairLocationPool(g,{legacyPending:{explorationPlacement1061:{tile:portal}}}).changed,false);
+ assert.equal(R.repairLocationPool(g,{pendingByHero:{Aldric:{kind:'explore',tile:portal}}}).changed,false);
+ g.explorationDiscard3304=[portal];assert.equal(R.repairLocationPool(g).changed,false);
+ g.explorationDiscard3304=[];g.fixedExplorationDeck=true;assert.equal(R.repairLocationPool(g).changed,false);
+});
+
 test('Cave Entrance requires a reciprocal open underground edge when no future exit is vacant',()=>{
  const entrance={id:'L012',required:'One open connection must lead to a Cave, Mine, or Underground Location.'};
  const edges={N:1,E:0,S:0,W:1},origin={x:0,y:0};

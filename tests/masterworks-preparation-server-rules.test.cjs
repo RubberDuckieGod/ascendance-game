@@ -1528,7 +1528,7 @@ test('Ironhaven Master Workbench keeps the trusted Q025 gate and paid Quiver dur
   host=await startHost(dir,port);
   const restored=await connect(port,'Aldric');players.push(restored);
   assert.equal((await restored.state()).data.game.campaign.legacyArcaneForge1061,true);
-  assert.equal((await restored.command({...command,craftSite:'L088'})).type,'DOWNTIME_COMMAND_REJECTED');
+  assert.equal((await restored.command({...command,craftSite:'L089'})).type,'DOWNTIME_COMMAND_REJECTED');
   await fs.mkdir(file+'.tmp');
   const rejected=await restored.command(command);
   assert.match(rejected.data.reason,/could not be saved/);

@@ -539,7 +539,7 @@ test('Quest transition: Q036 room persists the Mountain Heart opening and earned
  }finally{await connected.close()}
 });
 
-function prepareMountainHeartDecision({wardHp=0,kingHp=0,emberCraft=false,crystalCraft=false}={}){
+function prepareMountainHeartDecision({wardHp=0,kingHp=0,emberCraft=false,crystalCraft=false,wardenCraft=false}={}){
  const party=[...g.partyHeroes];
  init('Q036',party);
  const descent={event:'WE012',quest:'Q035',day:2,outcome:'Completed'};
@@ -580,6 +580,16 @@ function prepareMountainHeartDecision({wardHp=0,kingHp=0,emberCraft=false,crysta
    addInventoryItem('Rowan',id,'loot',quantity);
   }
   for(const id of ['LT155','LT159'])if(g.lootDeck.filter(card=>card===id).length!==1)throw Error(`Fresh Q036 needs the one physical ${id}.`);
+ }
+ if(wardenCraft){
+  g.campaign.history.unshift({quest:'Q025',event:'WE009',outcome:'Completed',day:1});
+  g.campaign.questStatus.Q025='Completed';
+  if(g.equipmentDecks.Epic.filter(id=>id==='EQ085').length!==1)throw Error('Expected the one Epic Warden’s Hide.');
+  for(const [id,quantity] of [['LT082',2],['LT086',1]]){
+   if(g.lootDeck.filter(card=>card===id).length!==quantity)throw Error('Incorrect printed stock for '+id);
+   for(let copy=0;copy<quantity;copy++)g.lootDeck.splice(g.lootDeck.indexOf(id),1);
+   addInventoryItem('Rowan',id,'loot',quantity);
+  }
  }
 }
 
@@ -842,6 +852,92 @@ test('Quest transition: Q036 solo awards the physical Crystal with the Ember and
  await page.evaluate(payload=>{lobbyClose();applyLoadedSave(payload)},saved);
  expect(await page.evaluate(inspectEmberForge)).toEqual(crafted);
  await expect(mountainChoice(page,'Harmonize')).toHaveCount(0);
+});
+
+function inspectIronhavenVisit(game=g){
+ const available=(rows,id)=>(rows||[]).reduce((sum,row)=>sum+(typeof row==='string'?Number(row===id):row?.id===id?Number(row.qty??1):0),0);
+ const items=game.inventory.Rowan;
+ return {held:Object.fromEntries(['LT068','LT082','LT086','LT159','EQ085'].map(id=>[id,available(items,id)])),
+  crystalStock:available(game.lootDeck,'LT159'),armorStock:available(game.equipmentDecks.Epic,'EQ085'),
+  gold:game.gold,discard:game.lootDiscard,actions:game.heroRuntimeStates.Rowan.actions,
+  tiles:Object.fromEntries(Object.entries(game.tiles).map(([key,tile])=>[key,tile.id])),
+  positions:Object.fromEntries(game.partyHeroes.map(hero=>{
+   const position=hero==='Rowan'?game.heroRuntimeStates.Rowan:game.lyra;
+   return [hero,{x:position.x,y:position.y}];
+  }))};
+}
+
+async function craftWardenAtVisitedIronhaven(page){
+ const before=await page.evaluate(inspectIronhavenVisit);
+ expect(before).toMatchObject({held:{LT068:1,LT082:2,LT086:1,LT159:1,EQ085:0},crystalStock:0,armorStock:1,tiles:{'0,0':'L124'}});
+ expect(Object.values(before.tiles)).not.toContain('L088');
+ await page.getByRole('button',{name:'Downtime: Shop / Sell / Trade / Craft / Equipment',exact:true}).click();
+ await page.locator('#invTabDowntime').click();
+ const activity=page.locator('[data-downtime-hero33622="Rowan"]');
+ await activity.getByRole('button',{name:'Craft',exact:true}).click();
+ await expect(activity).toContainText('Chosen: Craft');
+ await page.locator('#invTabCrafting').click();
+ await page.locator('#craftSearch').fill('CR102');
+ const warden=page.locator('#craftingList .craftRecipe').filter({hasText:'CR102 — Warden\'s Hide'});
+ const craft=warden.getByRole('button',{name:'Craft',exact:true});
+ await expect(craft).toBeDisabled();
+ await page.getByRole('button',{name:'Visit Ironhaven Master Workbench',exact:true}).click();
+ await expect(page.locator('#craftLocation')).toHaveText('Rowan · Ironhaven · Master Workbench');
+ await expect(warden).toContainText('Crystal of Creation covers one Warg Hide.');
+ await expect(craft).toBeEnabled();
+ const quote=await page.evaluate(()=>recipeState(ascDowntimeRules33622.recipe('CR102'),'Rowan').downtimeCraft33622);
+ expect(quote).toMatchObject({goldSpent:135,materialSubstitution:{id:'LT086',qty:1},consumeCrystal:false});
+ expect(quote.materials.map(({id,qty})=>[id,qty])).toEqual([['LT086',1],['LT082',2],['LT068',1]]);
+ expect(await page.evaluate(inspectIronhavenVisit)).toEqual(before);
+ await craft.click();
+ const built={...before,gold:before.gold-135,armorStock:0,discard:['LT086','LT082','LT082','LT068'],held:{LT068:0,LT082:0,LT086:0,LT159:1,EQ085:1}};
+ await expect.poll(()=>page.evaluate(inspectIronhavenVisit)).toEqual(built);
+ await expect(craft).toBeDisabled();
+ return built;
+}
+
+test('Ironhaven visit: earned Q036 Crystal crafts stocked Warden’s Hide and preserves the solo finale board',async({page})=>{
+ await open(page);
+ await seedSoloMountainDecision(page,{kingHp:1,crystalCraft:true,wardenCraft:true});
+ await earnMountainEmber(page,true);
+ const built=await craftWardenAtVisitedIronhaven(page);
+ const save=await page.evaluate(()=>buildSaveFile('Warden’s Hide from Ironhaven'));
+ await page.reload({waitUntil:'domcontentloaded'});
+ await page.waitForFunction(()=>window.ascQuestTransition33626?.ready());
+ await page.evaluate(payload=>{lobbyClose();applyLoadedSave(payload)},save);
+ expect(await page.evaluate(inspectIronhavenVisit)).toEqual(built);
+});
+
+test('Ironhaven visit: native Q036 room crafting saves the exact Warden’s Hide without moving the party',async({browser})=>{
+ const connected=await room(browser,2,{fromDisk:true,orderedJoin:true,prepare:prepareMountainHeartDecision,prepareArgs:{kingHp:1,crystalCraft:true,wardenCraft:true}});
+ const [host,peer]=connected.pages;
+ try{
+  await host.evaluate(()=>ascRoomTurn33618.claim());
+  await host.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Rowan');
+  await host.evaluate(()=>{
+   const send=mpSend;
+   mpSend=function(type,data){
+    if(type==='DOWNTIME_COMMAND'&&data.op==='CRAFT_RECIPE')window.ironhavenCraftCommand=structuredClone(data);
+    return send.apply(this,arguments);
+   };
+  });
+  await earnMountainEmber(host,true);
+  const built=await craftWardenAtVisitedIronhaven(host);
+  await expect.poll(()=>peer.evaluate(inspectIronhavenVisit)).toEqual(built);
+  const command=await host.evaluate(()=>ironhavenCraftCommand);
+  expect(command).toMatchObject({hero:'Rowan',op:'CRAFT_RECIPE',recipeId:'CR102',craftSite:'L088'});
+  const ack=await host.evaluate(id=>questPackets.find(packet=>packet.type==='DOWNTIME_COMMAND_ACK'&&packet.data?.id===id)?.data?.result,command.id);
+  expect(ack).toMatchObject({materialSubstitution:{id:'LT086',qty:1},consumeCrystal:false,goldSpent:135});
+  const replayAt=await host.evaluate(()=>{const at=questPackets.length;mpSend('DOWNTIME_COMMAND',ironhavenCraftCommand);return at});
+  await host.waitForFunction(at=>questPackets.slice(at).some(packet=>packet.type==='DOWNTIME_COMMAND_ACK'&&packet.data?.duplicate),replayAt);
+  const persisted=JSON.parse(fs.readFileSync(path.join(server.dir,`${connected.code}.json`),'utf8')).state.game;
+  expect(inspectIronhavenVisit(persisted)).toEqual(built);
+  await peer.reload({waitUntil:'domcontentloaded'});
+  await peer.waitForFunction(()=>window.ascQuestTransition33626?.ready());
+  await peer.evaluate(code=>{lobbySetMultiplayerControls('remote',code,'Lyra');mpConnect()},connected.code);
+  await peer.waitForFunction(()=>mpJoinReady&&document.body.dataset.ascAdventureActive==='1'&&g.campaign.currentQuest==='Q036');
+  await expect.poll(()=>peer.evaluate(inspectIronhavenVisit)).toEqual(built);
+ }finally{await connected.close()}
 });
 
 test('Quest transition: Q036 room Crystal substitutes once per craft, survives replay, and persists through rejoin',async({browser})=>{

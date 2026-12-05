@@ -28,6 +28,7 @@ const siteHere=(g,rec)=>(g.partyHeroes||[]).filter(h=>live(g,h)&&siteKey(g,h,rec
 const facilityOK=(g,rec)=>{const t=g.tiles?.[rec.key],c=g.campaign||{};return !!t&&!t.damaged&&!t.destroyed&&!t.locked&&!t.sealed&&t.functional!==false&&!t.servicesSuspended&&c.facilityChanges?.[rec.id]?.disabledAll!==true&&c.c3SavedFacilities?.[rec.id]!==false&&!c.damagedSites?.includes?.(rec.id)&&!c.disabledServices?.includes?.(rec.id)};
 function gateNeeded(t){return t?.id==='L029'&&!t.passageCleared1063&&!t.passageCleared||t?.id==='L049'&&!t.gatewayActivated1063&&!t.gatewayActivated}
 function gateOptions(g,h,env={}){const k=keyOf(g,h),t=g.tiles?.[k],b=status().body(g,h);if(!t||!gateNeeded(t)||terminal(g)||!live(g,h)||!clear(t)||status().actionError(b)||Number(b.actions||0)-Number(b.attackOnlyActions||0)<1||env.requireActive&&env.turnHero!==h)return [];
+ if(t.id==='L049'&&g.campaign?.currentQuest==='Q003')return [];
  return [{id:t.id,label:t.id==='L029'?'Clear Blocked Passage — 1 Action':'Activate Dormant Gateway — 1 Action'}]}
 function gateInteract(g,h,id,env){if(!gateOptions(g,h,env).some(x=>x.id===id))return {error:'The gate interaction is not currently legal.'};const t=g.tiles[keyOf(g,h)],b=status().body(g,h);b.actions--;if(id==='L029'){t.passageCleared1063=true;t.passageCleared=true}else{t.gatewayActivated1063=true;t.gatewayActivated=true}log(g,'FIRST VISIT: '+(id==='L029'?'Blocked Passage cleared.':'Dormant Gateway activated.'));return {resolved:true,gate:true}}
 function availableMove(g,h,key,mode,env={}){
@@ -449,6 +450,46 @@ function rootsRewardLog(reward){
  return reward.recovery?`${loot} ${reward.recovery.hero} recovered ${reward.recovery.healed} Health.`:loot;
 }
 
+const portalRunes='Forgotten Runes';
+function canActivatePortal(g,tile,hero){
+ const b=status().body(g,hero);
+ return tile?.id==='L049'&&siteRewardAt(g,tile,hero)&&gateNeeded(tile)&&!status().actionError(b)&&
+  Number(b.actions||0)-Number(b.attackOnlyActions||0)>=1;
+}
+function portalRecipients(g,tile,hero){
+ return canActivatePortal(g,tile,hero)?here(g,keyOf(g,hero)):[];
+}
+function portalOptions(g,tile,hero){
+ if(tile?.id!=='L049'||!siteRewardAt(g,tile,hero)||!gateNeeded(tile))return [];
+ const ready=canActivatePortal(g,tile,hero),equipment=equipmentOption(g),loot=siteRewardLoot(g,tile,hero).length>0;
+ const actionRequired='Activating the Gateway requires 1 general Action.';
+ return optionRows([
+  [equipment[0],equipment[1],ready&&equipment[2],ready?equipment[3]:actionRequired],
+  ['loot','Draw 1 source-matched Loot card and recover 2 Health',ready&&loot,ready?'No source-matched Loot card remains.':actionRequired],
+  ['gold','Gain 75 Gold',ready,actionRequired],
+ ]);
+}
+function portalReward(g,tile,hero,choice,{random=Math.random,recipient}={}){
+ if(!canActivatePortal(g,tile,hero))return {error:'Activate the cleared Ancient Portal here during your turn for 1 general Action.'};
+ let result;
+ if(choice==='loot'){
+  if(!portalRecipients(g,tile,hero).includes(recipient))return {error:'Choose a living Hero at the Ancient Portal to recover Health.'};
+  result=drawRewardLoot(g,tile,hero,1,null,random,'No source-matched Loot card remains.');
+  if(result.error)return result;
+  result.recovery={hero:recipient,healed:healRules().heal(g,recipient,2,{random,actor:hero},hero)};
+ }else if(choice==='equipment')result=drawRewardEquipment(g,hero,random);
+ else if(choice==='gold'){
+  g.gold=Number(g.gold||0)+75;
+  result={itemIds:[],gold:75};
+ }else return {error:'Choose a printed Forgotten Runes reward.'};
+ if(result.error)return result;
+ status().body(g,hero).actions--;
+ tile.gatewayActivated1063=true;
+ tile.gatewayActivated=true;
+ return {name:portalRunes,choice,...result,cost:1};
+}
+const portalRewardLog=reward=>reward.gold?depositRewardLog(reward):rootsRewardLog(reward);
+
 const dragonHoardName='Ancient Dragon Hoard';
 const dragonScaleId='LT191';
 const dragonScaleUnavailable='Two available Dragon Scale Fragments are required for this reward.';
@@ -486,6 +527,8 @@ const afterEncounterRewards={
   options:workshopOptions,award:workshopReward,log:workshopRewardLog},
  L045:{action:'roots',name:'Roots of Ages',label:'Roots of Ages',panel:'ancientOakRootsOfAges1061',button:'ancientOakReward',
   options:rootsOptions,award:rootsReward,log:rootsRewardLog,recipients:rootsRecipients},
+ L049:{action:'forgotten-runes',name:portalRunes,label:portalRunes,panel:'ancientPortalForgottenRunes1061',button:'ancientPortalReward',cost:1,
+  options:portalOptions,award:portalReward,log:portalRewardLog,recipients:portalRecipients},
  L050:{action:'dragon-hoard',name:dragonHoardName,label:'Hoard',panel:'ancientDragonHoard1061',button:'ancientDragonHoardReward',
   options:dragonHoardOptions,award:dragonHoardReward,log:depositRewardLog},
 };

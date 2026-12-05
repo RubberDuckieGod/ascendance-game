@@ -116,6 +116,7 @@ function installConsumables(){
   if(id==='LT026'){logx('ITEM: Lockpick Set requires a Locked/simple-Trap Interact or Search hook. No current Quest/Location exposes that interaction, so the card and Action are preserved.');return}
   if(['LT023','LT024'].includes(id))return globalThis.ascMechanics33621?.useLightingLoot(h,key);
   if(['LT021','LT022'].includes(id))return globalThis.ascMechanics33621?.placeEntryLoot(h,key,id);
+  if(id==='LT192')return globalThis.ascMechanics33621?.useOwlbearFletching(h,key);
   if(id==='LT028')return globalThis.ascMechanics33621?.useWhetstone(h,key);
   if(id==='LT027')return globalThis.useScoutKit1061?.(h,key);
   const spend=()=>globalThis.itemSpendAction?.(h);
