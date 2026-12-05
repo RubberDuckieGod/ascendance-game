@@ -19,6 +19,7 @@ async function cacheRoom(t,id,encounters,stock,carried=[],equipmentDecks,configu
  g.hero={x:0,y:0};Object.assign(g.heroRuntimeStates.Rowan,{x:0,y:0});
  const tiles={L005:{name:'Ancient Ruins',terrain:'Ruins',encounterLevel:1},
   L010:{name:'Goblin Encampment',terrain:'Forest',type:'Camp',traits:['Outdoor','Goblin Camp'],encounterLevel:3},
+  L014:{name:'Overgrown Cemetery',terrain:'Graveyard',type:'Cemetery',traits:['Outdoor','Cemetery'],encounterLevel:2,searchCount:1,searchLimit:1},
   L018:{name:'Abandoned Mine',terrain:'Mine',encounterLevel:3},
   L033:{name:'Lava Vent',terrain:'Cave',type:'Volcanic Cavern',traits:['Underground','Volcanic'],encounterLevel:4},
   L035:{name:'Forgotten Forge',terrain:'Forge',type:'Ancient Forge',traits:['Underground','Ancient Forge'],encounterLevel:3},
@@ -83,6 +84,74 @@ test('Loot the Camp grants two matched physical Loot cards and 50 Gold once afte
  await room.restart();
  const peer=await room.join('Aldric'),reloaded=(await peer.canonical()).data.game;
  for(const field of ['inventory','lootDeck','gold','goldLedger1067','firstVisitCaches1061'])assert.deepEqual(reloaded[field],after[field],field);
+});
+
+for(const option of ['coin','search'])test(`Weathered Headstone ${option} waits for Disturbed Graves and the actual returned First Visit`,{timeout:20000},async t=>{
+ const road=require('../public/encounter-deck-rules-33624.js').catalog({}).find(card=>card.id==='EN030');
+ const search={id:'SD002',name:'Forgotten Coin Purse',elig:['Any'],text:'Gain 15 Gold.'};
+ const r=await cacheRoom(t,'L014',[{...road,fixedSeverity:1}],['LT099','LT114'],[],null,g=>{g.searchDeck=[search];});
+ const tile=()=>r.read().game.tiles['1,0'];
+ const enter=async(client,dest)=>{
+  assert.equal((await client.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1})).type,'TURN_COMMAND_ACK');
+  const move=await client.rpc('HERO_COMMAND',null,{changes:[{hero:client===r.rowan?'Rowan':'Aldric',to:{x:dest,y:0}}]});
+  assert.equal(move.type,'HERO_COMMAND_ACK',move.data.reason);
+ };
+ await enter(r.rowan,1);
+ assert.equal(tile().visited,false);
+ assert.equal(tile().enemies.length,1);
+ const bat=tile().enemies[0];
+ assert.match(bat.name,/Giant Bat/);
+ const blocked=await r.rowan.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',cacheDraw);
+ assert.equal(blocked.type,'EXPLORATION_COMMAND_REJECTED');
+ assert.equal(r.read().game.encDeck.length,1);
+ assert.equal((await r.rowan.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,combatPending33621:true})).type,'TURN_COMMAND_ACK');
+ const lethal=await r.rowan.rpc('COMBAT_COMMAND',null,{changes:[{enemyId:bat.roomEnemyId3301,hpDelta:-Number(bat.hp),remove:true}]});
+ assert.equal(lethal.type,'COMBAT_COMMAND_ACK',lethal.data.reason);
+ const noEntry=await r.rowan.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',cacheDraw);
+ assert.equal(noEntry.type,'EXPLORATION_COMMAND_REJECTED');
+ assert.match(noEntry.data.reason,/enter the cleared Cemetery again/);
+ await r.rowan.rpc('TURN_COMMAND','PASS');
+ assert.equal((await r.aldric.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ await enter(r.aldric,1);
+ const draw=await r.aldric.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',cacheDraw);
+ assert.equal(draw.type,'EXPLORATION_COMMAND_ACK',draw.data.reason);
+ const p=draw.data.result.pending;
+ assert.equal(p.card.id,'EN030');
+ assert.equal(tile().enemies.length,0);
+ const args={feature:'L014',action:'headstone',option,encounterSerial33621:p.encounterSerial33621};
+ assert.equal((await r.aldric.rpc('MECHANICS_COMMAND','FIRST_VISIT_FEATURE_1061',args)).type,'MECHANICS_COMMAND_REJECTED');
+ const completed=await r.aldric.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{encounterSerial33621:p.encounterSerial33621});
+ assert.equal(completed.type,'EXPLORATION_COMMAND_ACK',completed.data.reason);
+ assert.equal(r.read().game.firstVisitCaches1061.entries.L014.stage,'ready');
+ assert.equal((await r.rowan.rpc('MECHANICS_COMMAND','FIRST_VISIT_FEATURE_1061',args)).type,'MECHANICS_COMMAND_REJECTED');
+ const before=r.read().game,chosen=await r.aldric.rpc('MECHANICS_COMMAND','FIRST_VISIT_FEATURE_1061',args);
+ assert.equal(chosen.type,'MECHANICS_COMMAND_ACK',chosen.data.reason);
+ assert.equal(r.read().game.actions,before.actions);
+ assert.equal(tile().searchCount,1);
+ if(option==='coin'){
+  assert.deepEqual(r.read().game.lootDeck,['LT114']);
+  assert.deepEqual(r.read().game.inventory.Aldric,[loot('LT099',1)]);
+  assert.equal(r.read().game.gold,before.gold);
+ }else{
+  const prompt=chosen.data.result.pending;
+  assert.equal(prompt.card.id,'SD002');
+  assert.equal(prompt.free,true);
+  assert.equal(prompt.consumeSearch,false);
+  assert.deepEqual(r.read().explorationAuthority3305.pendingByHero.Aldric,prompt);
+  await r.restart();
+  const rejoined=await r.join('Aldric');
+  assert.equal((await rejoined.rpc('EXPLORATION_COMMAND','SEARCH_CANCEL')).type,'EXPLORATION_COMMAND_REJECTED');
+  const done=await rejoined.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE');
+  assert.equal(done.type,'EXPLORATION_COMMAND_ACK',done.data.reason);
+  assert.equal(r.read().game.gold,before.gold+15);
+  assert.deepEqual(r.read().game.lootDeck,['LT099','LT114']);
+ }
+ assert.equal(tile().searchCount,1);
+ assert.equal(r.read().game.firstVisitCaches1061.entries.L014.stage,'resolved');
+ await r.restart();
+ const after=await r.join('Aldric');
+ assert.equal((await after.rpc('MECHANICS_COMMAND','FIRST_VISIT_FEATURE_1061',args)).type,'MECHANICS_COMMAND_REJECTED');
+ assert.equal(r.read().game.firstVisitCaches1061.entries.L014.stage,'resolved');
 });
 
 test('Forgotten Smith’s Workshop rewards its initiating Hero only after the connected fight and settles once across reconnect', {timeout:20000},async t=>{
