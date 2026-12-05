@@ -407,3 +407,116 @@ test('Precise Strike uses the true turn and counts every living Enemy in the exa
  W.preservePreciseStrike(g,save,{freshAttempt:true});
  assert.equal(save[W.preciseStrikeField],undefined);
 });
+
+function spiritWolfFixture(id='E002'){
+ const {g,enemy}=fixture(id,'Q003');
+ const wolf={id:'wolf-thorne',type:'wolf',owner:'Thorne',locationKey:'1,0',hp:3,maxHp:3,armor:0,data:{}};
+ g.phase='Enemy Phase';
+ g.partyHeroes=['Aldric','Thorne'];
+ g.heroRuntimeStates={Thorne:{x:1,y:0,hp:0,maxHp:10,conditions:[],spiritWolf32526:{x:1,y:0,hp:3}}};
+ g.conditions=['Hidden'];
+ g.heroCreatedPieces3294=[wolf];
+ return {g,enemy,wolf};
+}
+test('Spirit Wolf adds a legal ordinary target without changing printed Hero or replacement choices',()=>{
+ const {g,enemy,wolf}=spiritWolfFixture();
+ const attacks=()=>{const ctx=W.context(g,enemy);return W.A.actionPlan(ctx,W.B.chooseTarget(ctx)).attacks};
+ assert.deepEqual(attacks().map(attack=>[attack.targetId,attack.targetKind]),[[wolf.id,'spiritWolf']]);
+ assert.equal(W.context(g,enemy).heroes.some(hero=>hero.id===wolf.id),false);
+ assert.deepEqual(W.context(g,enemy).blockers,[]);
+ g.conditions=[];
+ assert.deepEqual(attacks().map(attack=>attack.targetId),['Aldric']);
+ g.conditions=['Invisible'];
+ assert.deepEqual(attacks().map(attack=>attack.targetId),[wolf.id]);
+ g.tiles['1,0'].edges={};
+ assert.deepEqual(attacks().map(attack=>attack.targetId),['Aldric']);
+ g.conditions=['Hidden'];
+ assert.deepEqual(attacks(),[]);
+ g.tiles['1,0'].edges={W:true};
+ g.tiles['1,0'].faceDown=true;
+ assert.deepEqual(attacks(),[]);
+ delete g.tiles['1,0'].faceDown;
+ wolf.data.encounterToken='expired-encounter';
+ assert.deepEqual(attacks(),[]);
+
+ const alternate=spiritWolfFixture('E016');
+ alternate.wolf.locationKey='0,0';
+ const ctx=W.context(alternate.g,alternate.enemy);
+ const plan=W.A.actionPlan(ctx,W.B.chooseTarget(ctx));
+ assert.equal(plan.replaceBasic,true);
+ assert.deepEqual(plan.attacks,[]);
+ assert.ok(plan.effects.some(effect=>effect.kind==='Barricade'));
+
+ const ambush=spiritWolfFixture('E033');
+ ambush.wolf.locationKey='0,0';
+ const ambushContext=W.context(ambush.g,ambush.enemy);
+ const mods=W.A.attackMods(ambushContext,ambushContext.spiritWolf);
+ assert.ok(!(mods.abilities||[]).includes('E033.CheapShot'));
+
+ const archer=spiritWolfFixture('E041');
+ archer.g.tiles['1,0'].terrain='Open Ground';
+ const archerContext=W.context(archer.g,archer.enemy);
+ assert.ok(!(W.A.attackMods(archerContext,archerContext.spiritWolf).abilities||[]).includes('E041.Deadeye'));
+
+ const alongsideBone=spiritWolfFixture('E003');
+ alongsideBone.g.partyHeroes.push('Mordren');
+ alongsideBone.g.heroRuntimeStates.Mordren={x:0,y:0,hp:8,conditions:['Hidden']};
+ alongsideBone.g.asc329={bone:{'0,0':1}};
+ W.activationStart(alongsideBone.g,alongsideBone.enemy);
+ assert.equal(W.resolveSpiritWolfAttack(alongsideBone.g,alongsideBone.enemy,alongsideBone.wolf.id,1),null);
+ assert.equal(alongsideBone.wolf.hp,3);
+});
+test('Spirit Wolf attack applies exact Health and removes its token without changing either Hero',()=>{
+ const {g,enemy,wolf}=spiritWolfFixture();
+ enemy.conditions=['Weakened'];
+ const initial=structuredClone(g);
+ W.activationStart(g,enemy);
+ const first=W.resolveSpiritWolfAttack(g,enemy,wolf.id,1);
+ assert.equal(first.attack,1);
+ assert.deepEqual([first.enemyId,first.enemyKey,first.wolfKey,first.before,first.after],['source','0,0','1,0',3,1]);
+ assert.equal(wolf.hp,1);
+ assert.deepEqual(g.heroRuntimeStates.Thorne.spiritWolf32526,{x:1,y:0,hp:1,pieceId33627:wolf.id});
+ W.activationEnd(g,enemy);
+ assert.deepEqual(W.spiritWolfPhase(initial,g),{id:wolf.id,before:3,after:1});
+ const visible=structuredClone(initial);
+ visible.conditions=[];
+ const visibleResult=structuredClone(g);
+ visibleResult.conditions=[];
+ assert.ok(W.spiritWolfPhase(visible,visibleResult).error);
+ const unearned=structuredClone(g);
+ unearned.spiritWolfHits1061.hits[0].after=0;
+ assert.ok(W.spiritWolfPhase(initial,unearned).error);
+
+ g.round++;
+ const nextRound=structuredClone(g);
+ W.activationStart(g,enemy);
+ const final=W.resolveSpiritWolfAttack(g,enemy,wolf.id,1);
+ W.activationEnd(g,enemy);
+ assert.deepEqual([final.before,final.after],[1,0]);
+ assert.deepEqual(W.spiritWolfPhase(nextRound,g),{id:wolf.id,before:1,after:0});
+ assert.deepEqual(g.heroCreatedPieces3294,[]);
+ assert.equal(g.heroRuntimeStates.Thorne.spiritWolf32526,undefined);
+ assert.equal(g.heroRuntimeStates.Thorne.hp,0);
+ assert.equal(g.hp,initial.hp);
+ assert.equal(W.resolveSpiritWolfAttack(g,enemy,wolf.id,6),null);
+});
+
+test('Spirit Wolf takes Scorching Heat from its remaining Health after the Enemy Attack',()=>{
+ const {g,enemy,wolf}=spiritWolfFixture();
+ g.tiles['1,0'].id='L033';
+ enemy.conditions=['Weakened'];
+ const starting=structuredClone(g);
+ W.activationStart(g,enemy);
+ assert.equal(W.resolveSpiritWolfAttack(g,enemy,wolf.id,1).after,1);
+ W.activationEnd(g,enemy);
+ assert.equal(W.phaseEnd(g),true);
+ const heat=W.lavaVentRoundEnd(g);
+ assert.deepEqual(heat.wolf,{id:wolf.id,locationKey:'1,0',before:1,after:0});
+ const attack=W.spiritWolfPhase(starting,g);
+ assert.deepEqual(attack,{id:wolf.id,before:3,after:1});
+ assert.equal(W.lavaVentRoundError(starting,g,{spiritWolf:attack}),null);
+ const H=require('../public/healing-summons-rules-33627.js');
+ H.preserveCanonical(starting,g,{phaseResult:true,spiritWolf:attack});
+ assert.deepEqual(g.heroCreatedPieces3294,[]);
+ assert.equal(g.heroRuntimeStates.Thorne.spiritWolf32526,undefined);
+});

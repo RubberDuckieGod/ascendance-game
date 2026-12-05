@@ -60,6 +60,28 @@ function drop(g,p){const m=bucket(g);decrement(m,p.locationKey);g.heroCreatedPie
 function remove(g,k,id){if(!Number(g?.asc329?.bone?.[k]))return null;reconcile(g);const p=at(g,k).find(q=>!id||q.id===id);return p?drop(g,p):null}
 function target(g,x,y){if(!active(g)||!(g.partyHeroes||[]).includes('Mordren')||!Number(g.asc329?.bone?.[x+','+y]))return null;reconcile(g);const p=at(g,x+','+y)[0];return p?{id:p.id,name:p.name,x,y,hp:p.hp,armor:ARMOR,boneServant1071:true}:null}
 function engaged(g,x,y){return !!target(g,x,y)}
+function spiritWolfTarget(g){
+ if(!active(g)||!Array.isArray(g.heroCreatedPieces3294))return null;
+ const wolf=g.heroCreatedPieces3294.find(p=>p.type==='wolf'&&p.owner==='Thorne'&&Number(p.hp)>0);
+ const tile=g.tiles?.[wolf?.locationKey];
+ if(!tile||tile.revealed===false||tile.faceDown||tile.unrevealed||
+    wolf.data?.encounterToken&&g.activeEncounter320?.token!==wolf.data.encounterToken)return null;
+ return {id:wolf.id,key:wolf.locationKey,hp:Number(wolf.hp),armor:0,kind:'spiritWolf'};
+}
+function damageSpiritWolf(g,id,amount){
+ const target=spiritWolfTarget(g);
+ if(!target||target.id!==id||!Number.isSafeInteger(amount)||amount<1)return null;
+ const hp=Math.max(0,target.hp-amount),owner=body(g,'Thorne');
+ const wolf=g.heroCreatedPieces3294.find(p=>p.id===id&&p.type==='wolf'&&p.owner==='Thorne');
+ if(hp){
+  wolf.hp=hp;
+  if(owner?.spiritWolf32526)Object.assign(owner.spiritWolf32526,{pieceId33627:id,hp});
+ }else{
+  g.heroCreatedPieces3294=g.heroCreatedPieces3294.filter(piece=>piece!==wolf);
+  if(owner)delete owner.spiritWolf32526;
+ }
+ return {id,key:target.key,before:target.hp,after:hp,damage:target.hp-hp};
+}
 function damage(g,id,n){if(!Number.isSafeInteger(n)||n<=0)return {error:'Invalid Servant damage.'};reconcile(g);const p=pieces(g).find(q=>q.id===id);if(!p)return {error:'Bone Servant is no longer in play.'};const before=p.hp,dealt=Math.min(before,n);p.hp=before-dealt;const defeated=p.hp===0,locationKey=p.locationKey;if(defeated)drop(g,p);return {id,damage:dealt,hp:before-dealt,defeated,locationKey}}
 function preserveBones(before,next){
  if(!before||!next||scope(before)!==scope(next))return;
@@ -174,5 +196,5 @@ function playTotem(g,h,args={},context={}){
 }
 function adoptPhaseBones(before,next){if(!before||!next||scope(before)!==scope(next))return;const gone=new Set([...retired(before),...retired(next)]);for(const p of pieces(before))if(!pieces(next).some(q=>q.id===p.id))gone.add(p.id);if(gone.size)next.boneRetired1071=[...gone].slice(-500);if(Number.isSafeInteger(before.boneServantSequence1071))next.boneServantSequence1071=Math.max(before.boneServantSequence1071,Number(next.boneServantSequence1071||0))}
 
-return {totems,totemMax,totemCount,reconcileTotems,recallOptions,preserveTotems,playTotem,adoptPhaseBones,HP,ARMOR,maxBones,isBone,pieces,total,reconcile,place,move,remove,target,engaged,damage,preserveBones,validatePhaseBones,standActive,standBonus,canRedirect,expireStand,copyStand,preserveStand,playStand};
+return {totems,totemMax,totemCount,reconcileTotems,recallOptions,preserveTotems,playTotem,adoptPhaseBones,HP,ARMOR,maxBones,isBone,pieces,total,reconcile,place,move,remove,target,engaged,damage,spiritWolfTarget,damageSpiritWolf,preserveBones,validatePhaseBones,standActive,standBonus,canRedirect,expireStand,copyStand,preserveStand,playStand};
 });

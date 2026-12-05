@@ -2594,3 +2594,83 @@ test('Q072 room pays the last Solar Crown Ward, defeats the bound Fallen Sun and
  assert.equal(R.recognizedDawnbearers(saved),true);
  assert.equal((await choose(rejoined,ending)).data.duplicate,true);
 });
+
+test('Spirit Wolf can be defeated by a legal Enemy Reach Attack and stays removed after rejoin',{timeout:20000},async()=>{
+ const card={id:'H007-006',uid:'THORNE-SPIRIT-WOLF-CARD',name:'Spirit Wolf',cost:2,category:'Attack',speed:'Action'};
+ const {a:thorne,b:aldric,name}=await room('E001',{owner:'Thorne',enemy:{hp:2},setup(g){
+  g.partyHeroes=['Thorne','Aldric'];g.activeHero='Thorne';
+  g.heroRuntimeStates={Thorne:{hp:8,maxHp:10,actions:0,x:0,y:0,conditions:['Hidden'],deck:[],hand:[card],discard:[]}};
+  g.conditions=['Hidden'];g.equipped.Thorne={Accessory:[]};g.inventory.Thorne=[];g.levels.Thorne=1;g.xp.Thorne=0;
+  const spearman=C.get('E003');
+  g.tiles['1,0'].enemies.push({...copy(spearman),enemyId:spearman.id,enemyUid1074:'wolf-spearman',conditions:[]});
+ }});
+ const pieces=g=>(g.heroCreatedPieces3294||[]).filter(piece=>piece.type==='wolf');
+ const opening=(await thorne.canonical()).data.game,raider=one(opening);
+ const summon=await thorne.rpc('MECHANICS_COMMAND','PLAY_HEAL_SUMMON',{cardId:card.id,cardUid:card.uid,enemyIndex:0,enemyId:raider.roomEnemyId3301});
+ assert.equal(summon.type,'MECHANICS_COMMAND_ACK',summon.data.reason);
+ assert.equal(summon.data.result.cost,2);
+ assert.equal(summon.data.result.damage,2);
+ assert.equal(summon.data.result.killed,true);
+ const afterSummon=(await aldric.canonical()).data.game,[wolf]=pieces(afterSummon);
+ assert.equal(pieces(afterSummon).length,1);
+ assert.equal(wolf.id,summon.data.result.pieceId);
+ assert.equal(wolf.locationKey,'0,0');
+ assert.equal(wolf.hp,3);
+ assert.equal(wolf.armor,0);
+ assert.equal(afterSummon.heroRuntimeStates.Thorne.discard[0].uid,card.uid);
+ assert.ok(afterSummon.partyHeroes.every(hero=>!S.canEnemyTarget(afterSummon,hero)));
+
+ assert.equal((await thorne.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await aldric.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const jobAt=thorne.messages.length;
+ assert.equal((await aldric.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await thorne.wait(jobAt,message=>message.type==='ROUND_RESOLVE')).data;
+ const prior=(await thorne.canonical()).data,state=copy(prior),g=state.game,spearman=one(g);
+ assert.equal(spearman.enemyId,'E003');
+ assert.equal(W.find(g,spearman).key,'1,0');
+ g.phase='Enemy Phase';
+ W.activationStart(g,spearman);
+ const hit=W.resolveSpiritWolfAttack(g,spearman,wolf.id,1);
+ assert.equal(hit?.after,0,hit?.error);
+ assert.equal(hit.wolfId,wolf.id);
+ assert.equal(hit.enemyKey,'1,0');
+ assert.deepEqual(g.spiritWolfHits1061,{round:job.round,hits:[hit]});
+ assert.deepEqual(pieces(g),[]);
+ assert.equal(g.heroRuntimeStates.Thorne.spiritWolf32526,undefined);
+ W.activationEnd(g,spearman);
+ Object.assign(g,{phase:'Hero Phase',round:job.round+1});
+ const submit=(player,result)=>player.wait(player.send('ROUND_RESOLVE_RESULT',{
+  token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,fromRound:job.round,state:result,
+ }),message=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(message.type));
+ const foreign=await submit(aldric,state);
+ assert.equal(foreign.type,'ROUND_RESOLVE_REJECTED');
+ assert.match(foreign.data.reason,/resolution token/i);
+ const invalid=copy(state);
+ invalid.game.spiritWolfHits1061.hits[0].wolfId='not-the-summoned-wolf';
+ const denied=await submit(thorne,invalid);
+ assert.equal(denied.type,'ROUND_RESOLVE_REJECTED');
+ assert.match(denied.data.reason,/Spirit Wolf/i);
+ assert.deepEqual(pieces((await aldric.canonical()).data.game),[wolf]);
+
+ const committed=await submit(thorne,state);
+ assert.equal(committed.type,'ROUND_RESOLVE_ACK',committed.data.reason);
+ const replay=await submit(thorne,state);
+ assert.equal(replay.type,'ROUND_RESOLVE_REJECTED');
+ assert.match(replay.data.reason,/resolution token/i);
+ const stable=(await aldric.canonical()).data.game;
+ assert.equal(stable.round,job.round+1);
+ assert.equal(W.find(stable,one(stable)).key,'1,0');
+ assert.equal(stable.hp,prior.game.hp);
+ assert.equal(stable.heroRuntimeStates.Thorne.hp,prior.game.heroRuntimeStates.Thorne.hp);
+ for(const game of [stable,JSON.parse(fs.readFileSync(path.join(dir,name+'.json'),'utf8')).state.game]){
+  assert.deepEqual(pieces(game),[]);
+  assert.equal(game.heroRuntimeStates.Thorne.spiritWolf32526,undefined);
+  assert.equal(game.spiritWolfHits1061,undefined);
+ }
+ const closed=once(aldric.ws,'close');aldric.ws.terminate();await closed;
+ const rejoined=await connect(name,'Aldric');
+ await rejoined.wait(rejoined.send('JOIN',{}),message=>message.type==='ROOM_STATE');
+ const recovered=(await rejoined.canonical()).data.game;
+ assert.deepEqual(pieces(recovered),[]);
+ assert.equal(recovered.heroRuntimeStates.Thorne.spiritWolf32526,undefined);
+});

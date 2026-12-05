@@ -580,7 +580,15 @@ async function activate(en,{started=false,extra=false,statusAlreadyStarted=false
    for(const [index,attack] of attacks.entries()){
     if(G()!==gg||en.hp<=0)break;
     const attacker=W.find(gg,attack.attackerUid)?.en||en;
-    await resolveAttack(attacker,heroTarget(attack.targetId),{...attack,...groups.get(attack.ability)});await drain(groups);
+    if(attack.targetKind==='spiritWolf'){
+     const hit=W.resolveSpiritWolfAttack(gg,attacker,attack.targetId,1+Math.floor(Math.random()*6),
+      options({recordSpiritWolfHit:online()&&!!equipmentPhaseId()}));
+     await drain(groups);
+     if(hit)lavaVentAfterEnemyAttack(gg,attacker);
+    }else{
+     await resolveAttack(attacker,heroTarget(attack.targetId),{...attack,...groups.get(attack.ability)});
+     await drain(groups);
+    }
     if(!attacks.slice(index+1).some(next=>next.ability===attack.ability))finishAegisGroups(gg,groups,attack.ability);
    }
    finishAegisGroups(gg,groups);

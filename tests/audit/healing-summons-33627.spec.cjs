@@ -621,3 +621,70 @@ test('H003-014 Divine Communion survives rejoin with one answer and pays once af
   await expect.poll(()=>aldric.evaluate(restorationView)).toEqual(final);
  }finally{await room.close()}
 });
+
+function configureWolfEnemyPhase(){
+ const origin=g.tiles['0,0'],other=g.tiles['1,0'];
+ origin.enemies[0].hp=2;
+ other.revealed=true;
+ other.edges={W:true};
+ other.enemies=[encounterEnemy320('E003')];
+ runtimeHeroState('Thorne').conditions=['Hidden'];
+ if(g.partyHeroes.includes('Aldric'))g.conditions=['Hidden'];
+ render();
+}
+for(const hosted of [false,true])test(`H007-006 Spirit Wolf takes the legal Enemy Reach Attack in ${hosted?'multiplayer':'solo play'}`,async({browser,page},info)=>{
+ test.setTimeout(60000);
+ let room,pages=[page],actor=page;
+ if(hosted){
+  room=await nativeRoom(browser,'Thorne','H007-006',configureWolfEnemyPhase);
+  pages=room.pages;
+  [actor]=pages;
+ }else{
+  await solo(page,'Thorne','H007-006',['Thorne']);
+  await page.evaluate(configureWolfEnemyPhase);
+ }
+ const state=()=>({
+  round:g.round,phase:g.phase,
+  wolf:g.heroCreatedPieces3294.filter(piece=>piece.type==='wolf'),
+  legacy:!!runtimeHeroState('Thorne').spiritWolf32526,
+  heroes:partyHeroes().map(hero=>[hero,ascStatusRules33627.body(g,hero).hp]),
+  spearmen:g.tiles['1,0'].enemies.filter(enemy=>enemyId322(enemy)==='E003').length,
+  hit:document.querySelector('#log')?.textContent.includes('attacks Spirit Wolf: 3 damage'),
+ });
+ try{
+  const result=await play(actor);
+  expect(result?.error).toBeFalsy();
+  await expect(actor.locator('.ascSpiritWolfMarker33627')).toHaveCount(1);
+  const before=await actor.evaluate(state);
+  expect(before.wolf).toMatchObject([{owner:'Thorne',locationKey:'0,0',hp:3,armor:0}]);
+  expect(before.spearmen).toBe(1);
+  if(hosted){
+   const peer=pages[1];
+   await expect.poll(()=>peer.evaluate(state)).toMatchObject({wolf:before.wolf});
+   await actor.evaluate(()=>ascRoomTurn33618.end());
+   await peer.evaluate(()=>ascRoomTurn33618.claim());
+   await peer.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Aldric');
+   await peer.evaluate(()=>ascRoomTurn33618.end());
+  }else await actor.evaluate(()=>endTurn());
+
+  const after={round:before.round+1,phase:'Hero Phase',wolf:[],legacy:false,spearmen:1,heroes:before.heroes};
+  for(const client of pages){
+   await expect.poll(()=>client.evaluate(state),{timeout:20000}).toMatchObject(after);
+   await expect(client.locator('.ascSpiritWolfMarker33627')).toHaveCount(0);
+   expect(client.healSummonErrors).toEqual([]);
+  }
+  expect((await actor.evaluate(state)).hit).toBe(true);
+  if(hosted){
+   const peer=pages[1];
+   await peer.evaluate(()=>mpSocket.close());
+   await peer.waitForFunction(()=>!mpConnected());
+   await peer.evaluate(()=>mpConnect());
+   await peer.waitForFunction(()=>mpJoinReady&&mpConnected());
+   await expect.poll(()=>peer.evaluate(state)).toMatchObject(after);
+  }else{
+   await actor.evaluate(()=>{applySerializedGameState(serializableGameState());render()});
+   expect(await actor.evaluate(state)).toMatchObject(after);
+  }
+  await info.attach('spirit-wolf-printed-targeting',{body:JSON.stringify({hosted,before,after:await actor.evaluate(state)}),contentType:'application/json'});
+ }finally{if(room)await room.close()}
+});
