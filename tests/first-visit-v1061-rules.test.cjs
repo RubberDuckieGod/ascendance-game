@@ -245,3 +245,30 @@ test('Ancient Dragon Hoard preserves its three original choices and keeps both f
  sealed.tiles['1,0'].enemies.push({hp:1});
  assert.equal(hoard.options(sealed,sealed.tiles['1,0'],'Rowan').length,0);
 });
+
+
+test('Forgotten Relics keeps all six outcomes in their printed bands and draws only finite eligible stock',()=>{
+ const battlefield=require('../public/first-visit-rules-v1061.js');
+ const tile={id:'L039',name:'Old Battlefield',terrain:'Plains',type:'Battlefield',traits:['Outdoor','Battlefield'],enemies:[]};
+ for(let roll=1;roll<=6;roll++){
+  const sealed={id:'LT142',qty:1,sealed:true};
+  const game={phase:'Hero Phase',partyHeroes:['Aldric'],hp:8,gold:10,inventory:{Aldric:[]},
+   lootDeck:['LT041','LT142',sealed],equipmentDecks:{Rare:['EQ024'],'Legendary Artifact':['EQ001']}};
+  const reward=battlefield.cacheReward(game,tile,'Aldric',{random:()=>(roll-1)/6,lootRandom:()=>0});
+  const expected=roll<=2?{kind:'gold',gold:25,itemIds:[]}:
+   roll<=4?{kind:'loot',itemIds:['LT142'],recipient:'Aldric'}:{kind:'equipment',itemIds:['EQ024'],recipient:'Aldric'};
+  assert.deepEqual(reward,{name:'Forgotten Relics',roll,...expected});
+  assert.match(battlefield.cacheRewardLog(reward),new RegExp('rolled '+roll));
+  assert.equal(game.gold,roll<=2?35:10);
+  assert.deepEqual(game.lootDeck,roll===3||roll===4?['LT041',sealed]:['LT041','LT142',sealed]);
+  assert.deepEqual(game.equipmentDecks,{Rare:roll>=5?[]:['EQ024'],'Legendary Artifact':['EQ001']});
+ }
+ const empty={phase:'Hero Phase',partyHeroes:['Aldric'],hp:8,gold:10,inventory:{Aldric:[]},
+  lootDeck:['LT041',{id:'LT142',qty:1,sealed:true}],equipmentDecks:{'Legendary Artifact':['EQ001']}};
+ for(const [roll,kind] of [[3,'loot'],[5,'equipment']]){
+  assert.deepEqual(battlefield.cacheReward(empty,tile,'Aldric',{random:()=>(roll-1)/6}),{name:'Forgotten Relics',roll,kind,itemIds:[]});
+ }
+ assert.equal(empty.gold,10);
+ assert.deepEqual(empty.inventory.Aldric,[]);
+ assert.equal(battlefield.cacheReward({...empty,phase:'Defeat'},tile,'Aldric',{random:()=>0}),null);
+});

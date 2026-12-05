@@ -223,3 +223,42 @@ bannerTest('LT142 authenticated Spell while apart consumes the opportunity, co-l
   await info.attach('banner-apart-rejoin-shared',{contentType:'application/json',body:JSON.stringify({before,apart,shared,next,attacks})});
  }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
 });
+
+bannerTest('Solo enters Old Battlefield and earns the stocked Banner only after the ordinary Travel Encounter',async({page,server},info)=>{
+ await open(page,server);
+ await page.evaluate(()=>{
+  init('Q003',['Aldric']);
+  const battlefield=structuredClone(LOCS.find(row=>row.id==='L039'));
+  const road=structuredClone(LOCS.find(row=>row.id==='L047'));
+  const encounter=g.encDeck.find(card=>card.id==='EN017');
+  if(!battlefield?.enc||!road||!encounter||g.lootDeck.filter(row=>row==='LT142').length!==1)
+   throw Error('Missing the authored battlefield, road, Travel Encounter, or stocked Banner.');
+  g.tiles={'0,0':{...road,edges:{E:true},enemies:[],visited:true,revealResolved:true,enc:false},
+   '1,0':{...battlefield,edges:{W:true},enemies:[],visited:false,revealed:true,revealResolved:true,searchCount:0}};
+  g.hero={x:0,y:0};g.activeHero='Aldric';g.actions=3;g.gold=100;g.conditions=[];
+  g.lootDeck=g.lootDeck.filter(row=>['LT142','LT041'].includes(row));
+  g.encDeck=[{...encounter,fixedSeverity:3}];g.encDiscard=[];g.forceNextEncounterSeverity320=3;
+  lobbyClose();render();
+ });
+ const snapshot=()=>page.evaluate(()=>({
+  actions:g.actions,gold:g.gold,deck:g.lootDeck,inventory:g.inventory.Aldric.filter(row=>row.id==='LT142'),
+  searchCount:g.tiles['1,0'].searchCount,relics:g.firstVisitCacheSolo1061?.entries?.L039||null,
+  standard:g.firstVisit1061?.entries?.L039?.stage||null,
+ }));
+ const before=await snapshot(),remaining=before.deck.filter(row=>row!=='LT142');
+ expect(before).toMatchObject({actions:3,gold:100,inventory:[],searchCount:0,relics:null,standard:null});
+ await page.locator('.tile[data-key="1,0"] .tname').click();
+ await page.waitForFunction(()=>pEnc?.card?.id==='EN017');
+ expect(await snapshot()).toMatchObject({actions:2,gold:100,inventory:[],searchCount:0,relics:{stage:'draw'},standard:'waiting'});
+ await page.evaluate(()=>{window.savedBattlefieldRandom=Math.random;Math.random=()=>new Error().stack.includes('at battlefieldReward (')?1/3:window.savedBattlefieldRandom()});
+ try{
+  await page.locator('#resolveEnc').click();
+  await expect.poll(snapshot).toMatchObject({actions:2,gold:120,deck:remaining,inventory:[{id:'LT142',qty:1}],searchCount:0,
+   relics:{stage:'resolved',reward:{name:'Forgotten Relics',roll:3,kind:'loot',itemIds:['LT142'],recipient:'Aldric'}}});
+ }finally{await page.evaluate(()=>{Math.random=window.savedBattlefieldRandom})}
+ const named=page.locator('#firstVisitDialog1061');
+ await expect(named.getByRole('heading',{name:'Raise the Fallen Standard'})).toBeVisible();
+ await named.getByRole('button',{name:/Aldric.*Inspired/}).click();
+ await expect.poll(snapshot).toMatchObject({actions:2,deck:remaining,inventory:[{id:'LT142',qty:1}],standard:'used'});
+ await info.attach('old-battlefield-physical-banner',{contentType:'application/json',body:JSON.stringify({before,after:await snapshot()})});
+});

@@ -2,7 +2,7 @@
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path'),net=require('node:net'),{spawn}=require('node:child_process'),{once}=require('node:events'),WebSocket=require('ws');
 function game(victory){return {partyHeroes:['Rowan','Aldric'],activeHero:'Rowan',phase:'Hero Phase',round:1,hp:14,actions:3,hero:{x:1,y:0},heroDeck:[],heroHand:[],heroDiscard:[],heroRuntimeStates:{Rowan:{hp:9,maxHp:9,actions:3,x:1,y:0,conditions:[],deck:[],hand:[],discard:[]}},heroKills3259:{Rowan:0,Aldric:0},inventory:{Rowan:[],Aldric:[]},equipped:{Rowan:{Weapon:'EQ045',Armor:'EQ082',Accessory:[]},Aldric:{Weapon:'EQ003',Armor:'EQ086',Shield:'EQ078',Accessory:[]}},partyQuestItems:[],lootDeck:[],lootDiscard:[],equipmentDecks:{Common:['EQ001']},gold:0,reputation:0,xp:{},levels:{},tiles:{'0,0':{id:'L000',name:'Stonebrook',edges:{E:true},enemies:[]},'1,0':{id:'L017',name:'Fallen Watchtower',edges:{W:true,E:true},visited:true,revealResolved:true,enemies:[{id:'E001',type:'Raider',name:'Goblin Raider',hp:1,maxHp:4,armor:0,conditions:[]}]}},pool:[{id:'L006',name:'Goblin Lookout',edges:{W:true},enemies:[],visited:false,searchCount:0,searchLimit:1,reveal:'Abandoned Supplies — Gain 10 Gold.'}],searchDeck:[],encDeck:[],encDiscard:[],campaign:{currentQuest:'Q003',activeEvent:'WE001',instanceId32537:'ISOLATED-LOCATION-33627',day:1,questStatus:{Q003:victory?'Completed':'Available'},q003:{watchtowerRevealed:true,spawned:true,beaconLit:!!victory,resolved:!!victory},afterQuestExplore32920:victory?{active:true,quest:'Q003'}:null,history:[],downtime:false}}}
 async function port(){return new Promise((resolve,reject)=>{const s=net.createServer();s.on('error',reject);s.listen(0,'127.0.0.1',()=>{const p=s.address().port;s.close(()=>resolve(p))})})}
-async function start(dir,p){const proc=spawn(process.execPath,['server.js'],{cwd:path.resolve(__dirname,'..'),env:{...process.env,PORT:String(p),ASCENDANCE_DATA_DIR:dir},stdio:['ignore','pipe','pipe']});let out='';for(const s of [proc.stdout,proc.stderr])s.on('data',d=>{out=(out+d).slice(-6000)});for(let n=0;n<150;n++){if(proc.exitCode!==null)throw Error(out);try{if((await fetch(`http://127.0.0.1:${p}/health`)).ok)return proc}catch(_){}await new Promise(r=>setTimeout(r,40))}proc.kill();throw Error(out||'Isolated server did not start')}
+async function start(dir,p,preload){const proc=spawn(process.execPath,[...(preload?['--require',preload]:[]),'server.js'],{cwd:path.resolve(__dirname,'..'),env:{...process.env,PORT:String(p),ASCENDANCE_DATA_DIR:dir},stdio:['ignore','pipe','pipe']});let out='';for(const s of [proc.stdout,proc.stderr])s.on('data',d=>{out=(out+d).slice(-6000)});for(let n=0;n<150;n++){if(proc.exitCode!==null)throw Error(out);try{if((await fetch(`http://127.0.0.1:${p}/health`)).ok)return proc}catch(_){}await new Promise(r=>setTimeout(r,40))}proc.kill();throw Error(out||'Isolated server did not start')}
 async function stop(proc){if(proc&&proc.exitCode===null){const done=once(proc,'exit');proc.kill('SIGTERM');await done}}
 async function client(p,room,hero){const ws=new WebSocket(`ws://127.0.0.1:${p}/ws`),messages=[];ws.on('message',raw=>messages.push(JSON.parse(String(raw))));await once(ws,'open');return {ws,messages,send(type,data){const at=messages.length;ws.send(JSON.stringify({type,room,from:hero,data}));return at},async wait(at,predicate){for(let n=0;n<250;n++){const found=messages.slice(at).find(predicate);if(found)return found;await new Promise(r=>setTimeout(r,10))}throw Error('Missing reply; got '+messages.slice(at).map(m=>m.type).join(','))},async rpc(type,op,extra={}){const id=extra.id||`${type}-${op}-${Date.now()}-${Math.random()}`,at=this.send(type,{id,op,hero,round:1,...extra});return this.wait(at,m=>m.data?.id===id&&/_(ACK|REJECTED)$/.test(m.type))},async canonical(){const at=this.send('REQUEST_STATE',{});return this.wait(at,m=>m.type==='ROOM_STATE')},close(){ws.close()}}}
 
@@ -11,7 +11,7 @@ const cacheDraw={source:'First Visit',origin:{x:1,y:0,firstVisitTileKey:'1,0'}};
 const cacheSpawn=(id,hp=2)=>({tileKey:'1,0',clientSpawnId:id,enemy:{workbookId:'E001',type:'E001',name:'Goblin Raider',hp,max:6,conditions:[]}});
 const loot=(id,qty)=>({key:`loot:${id}`,kind:'loot',id,qty});
 
-async function cacheRoom(t,id,encounters,stock,carried=[],equipmentDecks,configure){
+async function cacheRoom(t,id,encounters,stock,carried=[],equipmentDecks,configure,{battlefieldRoll}={}){
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-first-visit-cache-room-')),p=await port(),room='FIRST-VISIT-CACHE',file=path.join(dir,room+'.json'),clients=[];
  let proc;
  t.after(async()=>{for(const socket of clients)socket.close();await stop(proc);fs.rmSync(dir,{recursive:true,force:true})});
@@ -23,13 +23,20 @@ async function cacheRoom(t,id,encounters,stock,carried=[],equipmentDecks,configu
   L018:{name:'Abandoned Mine',terrain:'Mine',encounterLevel:3},
   L033:{name:'Lava Vent',terrain:'Cave',type:'Volcanic Cavern',traits:['Underground','Volcanic'],encounterLevel:4},
   L035:{name:'Forgotten Forge',terrain:'Forge',type:'Ancient Forge',traits:['Underground','Ancient Forge'],encounterLevel:3},
+  L039:{name:'Old Battlefield',terrain:'Plains',type:'Battlefield',traits:['Outdoor','Battlefield'],encounterLevel:2,searchCount:0,searchLimit:1},
   L045:{name:'Ancient Oak',terrain:'Forest',type:'Natural Landmark',traits:['Outdoor','Ancient Tree'],encounterLevel:1}};
  g.tiles['1,0']={id,...tiles[id],edges:{W:true},enc:true,visited:false,revealResolved:true,enemies:[]};
  if(equipmentDecks)g.equipmentDecks=equipmentDecks;
  g.encDeck=encounters;g.lootDeck=stock;g.inventory.Rowan=carried;
  configure?.(g);
  fs.writeFileSync(file,JSON.stringify({state:{game:g,adventureStarted32723:true}}));
- const launch=async()=>{proc=await start(dir,p)};
+ const preload=battlefieldRoll&&path.join(dir,'battlefield-roll.cjs');
+ if(preload)fs.writeFileSync(preload,`
+const crypto=require('node:crypto'), original=crypto.randomInt;
+crypto.randomInt=(...args)=>args[0]===0&&args[1]===6&&new Error().stack.includes('at battlefieldReward (')
+ ? ${battlefieldRoll-1} : original(...args);
+ `);
+ const launch=async()=>{proc=await start(dir,p,preload)};
  const join=async hero=>{const socket=await client(p,room,hero);clients.push(socket);await socket.wait(socket.send('JOIN',{}),m=>m.type==='ROOM_STATE');await socket.wait(0,m=>m.type==='REJOIN_CREDENTIAL');return socket};
  await launch();
  const rowan=await join('Rowan'),aldric=await join('Aldric');
@@ -828,4 +835,43 @@ test('Saint’s Icon room use is owner-bound, rolls back failed saves, and repla
  const different=await owner.rpc('MECHANICS_COMMAND','USE_SAINT_ICON_1061',{...choose,targetHero:'Rowan'});
  assert.equal(different.type,'MECHANICS_COMMAND_REJECTED');
  assert.deepEqual(room.read().game.saintIconUse1061,after.saintIconUse1061);
+});
+
+
+test('Old Battlefield rolls Forgotten Relics only after its entered combat and transfers the stocked Banner once', {timeout:20000},async t=>{
+ const sealed={id:'LT142',qty:1,sealed:true},stock=['LT142','LT041',sealed];
+ const room=await cacheRoom(t,'L039',[cacheCombat],stock,[],null,null,{battlefieldRoll:3});
+ const entered=await room.enter();
+ assert.equal(entered.card.id,'EN001');
+ assert.equal(entered.severity,1,'The Location Level does not change the Encounter Severity');
+ const resolved=await room.rowan.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{
+  encounterSerial33621:entered.encounterSerial33621,spawnedEnemies:[cacheSpawn('battlefield-raider')]
+ });
+ assert.equal(resolved.type,'EXPLORATION_COMMAND_ACK',resolved.data.reason);
+ const bound=resolved.data.result.firstVisitCache1061;
+ assert.equal(bound.stage,'waiting');
+ assert.deepEqual(room.read().game.lootDeck,stock);
+ assert.deepEqual(room.read().game.inventory.Rowan,[]);
+ const payment=await room.rowan.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,combatPending33621:true});
+ assert.equal(payment.type,'TURN_COMMAND_ACK',payment.data.reason);
+ const death={id:'DEFEAT-BATTLEFIELD-RAIDER',changes:[{enemyId:bound.enemyIds[0],hpDelta:-2,remove:true}]};
+ const receivedAt=room.aldric.messages.length;
+ const combat=await room.rowan.rpc('COMBAT_COMMAND',null,death);
+ assert.equal(combat.type,'COMBAT_COMMAND_ACK',combat.data.reason);
+ const awarded=room.read().game;
+ const receipt=awarded.firstVisitCaches1061.entries.L039;
+ assert.equal(receipt.stage,'resolved');
+ assert.deepEqual(receipt.reward,{name:'Forgotten Relics',roll:3,kind:'loot',itemIds:['LT142'],recipient:'Rowan'});
+ assert.deepEqual(awarded.lootDeck,['LT041',sealed]);
+ assert.deepEqual(awarded.inventory.Rowan,[loot('LT142',1)]);
+ assert.deepEqual(awarded.inventory.Aldric,[]);
+ assert.equal(awarded.tiles['1,0'].searchCount,0);
+ assert.equal(awarded.firstVisit1061.entries.L039.stage,'ready');
+ await room.aldric.wait(receivedAt,packet=>packet.type==='RESOURCE_STATE'&&packet.data.resources.inventory.Rowan.some(row=>row.id==='LT142'));
+ const revisit=await room.rowan.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',cacheDraw);
+ assert.equal(revisit.type,'EXPLORATION_COMMAND_REJECTED');
+ await room.rowan.rpc('COMBAT_COMMAND',null,death);
+ await room.restart();
+ const rejoined=await room.join('Rowan'),saved=(await rejoined.canonical()).data.game;
+ for(const field of ['lootDeck','inventory','firstVisitCaches1061','firstVisit1061'])assert.deepEqual(saved[field],awarded[field],field);
 });

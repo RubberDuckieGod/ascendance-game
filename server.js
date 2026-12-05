@@ -4268,7 +4268,7 @@ function bindFirstVisitCache1061(r,pending,result){
  if(entry){
   result.firstVisitCache1061=entry;
   result.fullStateChanged=true;
-  if(entry.reward?.gold||entry.reward?.lootId)result.resourceChanged=true;
+  if(entry.reward?.gold||entry.reward?.lootId||entry.reward?.itemIds?.length)result.resourceChanged=true;
   cacheRewardContext1061(r,[entry]);
  }
  return result;
