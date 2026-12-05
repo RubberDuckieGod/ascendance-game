@@ -232,3 +232,59 @@ isolated('Room Q043 pays for the Heart draw and the conditional CR122 transactio
   await expect.poll(()=>owner.evaluate(inventoryEvidence)).toEqual(crafted);
  }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
 });
+
+isolated('Solo CR197 pays its full Legendary Forge recipe and reloads the named Focused Crystal trophy',async({page,server})=>{
+ test.setTimeout(55000);
+ await open(page,server);
+ await page.evaluate(stageHollowGrove,false);
+ await page.evaluate(forge=>{
+  const save=buildSaveFile('Prepared materials for the Focused Crystal');
+  const game=save.state.game;
+  (0,eval)('('+forge+')')(game,true);
+  for(const [id,qty] of [['LT062',2],['LT069',2],['LT155',1]]){
+   for(let count=0;count<qty;count++){
+    const at=game.lootDiscard.indexOf(id);
+    if(at<0)throw Error(`Expected ${qty} physical copies of ${id} in the prepared save.`);
+    game.lootDiscard.splice(at,1);
+   }
+   game.inventory.Aldric.push({key:`loot:${id}`,id,kind:'loot',qty});
+  }
+  closeInventory();lobbyClose();applyLoadedSave(save);
+ },stageEarnedStateAtForge.toString());
+ const read=()=>page.evaluate(()=>{
+  const watched=['LT159','LT062','LT069','LT155'];
+  return {held:Object.fromEntries(watched.map(id=>[id,g.inventory.Aldric.find(row=>row.id===id)?.qty||0])),
+   spent:Object.fromEntries(watched.map(id=>[id,g.lootDiscard.filter(card=>card===id).length])),
+   gold:g.gold,actions:g.actions,trophy:g.craftedSpecials?.filter(record=>record.recipeId==='CR197')||[]};
+ });
+ const before=await read();
+ expect(before.held).toEqual({LT159:1,LT062:2,LT069:2,LT155:1});
+ await click(page.getByRole('button',{name:'Downtime: Shop / Sell / Trade / Craft / Equipment',exact:true}));
+ await click(page.locator('#invTabDowntime'));
+ await click(page.locator('[data-downtime-hero33622="Aldric"]').getByRole('button',{name:'Craft',exact:true}));
+ await click(page.locator('#invTabCrafting'));
+ await page.locator('#craftSearch').fill('CR197');
+ const recipe=page.locator('#craftingList .craftRecipe').filter({hasText:'CR197 — Crystal of Creation Focus'});
+ for(const material of ['Crystal of Creation x1','Mana Crystal x2','Runic Ink x2','0 Gold','Legendary Forge'])
+  await expect(recipe).toContainText(material);
+ const craft=recipe.getByRole('button',{name:'Craft',exact:true});
+ await expect(craft).toBeDisabled();
+ await click(page.getByRole('button',{name:'Visit Legendary Forge',exact:true}));
+ await click(craft);
+ await expect(craft).toBeDisabled();
+ const after=await read();
+ expect(after).toEqual({...before,held:{LT159:0,LT062:0,LT069:0,LT155:1},
+  spent:{LT159:before.spent.LT159+1,LT062:before.spent.LT062+2,LT069:before.spent.LT069+2,LT155:before.spent.LT155},
+  trophy:[{recipeId:'CR197',resultId:'Legendary Treasure',name:'Focused Crystal of Creation',owner:'Aldric',at:expect.any(String)}]});
+ const save=await page.evaluate(()=>buildSaveFile('Crafted Focused Crystal of Creation'));
+ await page.reload({waitUntil:'domcontentloaded'});
+ await page.waitForFunction(()=>window.ascQuestTransition33626?.ready?.());
+ await page.evaluate(saved=>{closeInventory();lobbyClose();applyLoadedSave(saved)},save);
+ expect(await read()).toEqual(after);
+ await click(page.getByRole('button',{name:'Downtime: Shop / Sell / Trade / Craft / Equipment',exact:true}));
+ await click(page.locator('#invTabInventory'));
+ const trophy=page.locator('#campaignTrophyList1061').getByRole('button',{name:'Focused Crystal of Creation',exact:true});
+ await expect(trophy).toBeVisible();
+ await click(trophy);
+ await expect(page.locator('#craftingTreeDialog1061')).toContainText('Records the Focused Crystal of Creation in Campaign Trophies.');
+});
