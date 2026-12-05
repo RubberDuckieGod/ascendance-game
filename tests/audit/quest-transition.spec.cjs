@@ -529,8 +529,13 @@ test('Blightheart Sample: solo legally reveals the Den, pays for both Veins, and
  });
  const legalBefore=await page.evaluate(()=>{
   init('Q039',['Aldric']);lobbySetMultiplayerControls('local','BLIGHTHEART-NATIVE','Aldric');lobbyClose();
-  g.campaign.questStatus.Q038='Completed';g.partyQuestItems=['LT173'];
-  g.campaign.c4FirstCureDistilled=true;
+  const previous=[
+   {quest:'Q037',event:'WE013',day:1,outcome:'Completed'},
+   {quest:'Q038',event:'WE013',day:2,outcome:'Completed'}
+  ];
+  Object.assign(g.campaign,{instanceId32537:'blightheart-sample-journey',day:3,history:previous,c4Blight:5,
+   questStatus:{Q037:'Completed',Q038:'Completed',Q039:'Available'},c4FirstCureDistilled:true});
+  g.partyQuestItems=['LT173'];
   g.round=3;g.actions=4;g.hp=14;g.activeHero='Aldric';
   const fungal=g.pool.find(tile=>tile.id==='L137'),den=g.pool.find(tile=>tile.id==='L139');
   g.pool=[fungal,den];g.encDeck=[];
@@ -595,6 +600,97 @@ test('Blightheart Sample: solo legally reveals the Den, pays for both Veins, and
  await page.waitForFunction(()=>window.ascQuestTransition33626?.ready());
  await page.evaluate(payload=>{lobbySetMultiplayerControls('local','BLIGHTHEART-NATIVE','Aldric');lobbyClose();applyLoadedSave(payload)},save);
  expect(await page.evaluate(k=>[g.tiles[k].id,g.partyQuestItems.filter(id=>id==='LT174').length],denKey)).toEqual(['L139',1]);
+
+ // The same earned copy goes through the normal event and Quest transitions.
+ const proceed=page.getByRole('button',{name:/^Proceed to Downtime/});
+ if(await proceed.isVisible()){
+  await page.evaluate(()=>{
+   // Resume the recorded Q039 victory after the remaining ordinary guards were cleared.
+   for(const tile of Object.values(g.tiles))tile.enemies=[];
+   render();
+  });
+  await proceed.click({timeout:8000});
+ }
+ const worldState=()=>page.evaluate(()=>({
+  event:g.campaign.activeEvent,quest:g.campaign.currentQuest,day:g.campaign.day,
+  blight:g.campaign.c4Blight,xp:g.xp.Aldric,items:g.partyQuestItems.filter(id=>id==='LT174')
+ }));
+ const beforeAdvance=await worldState();
+ await page.locator('#questTransition').getByRole('button',{name:'Advance to WE014',exact:true}).click();
+ await expect.poll(worldState).toEqual({event:'WE014',quest:'Q040',day:1,
+  blight:Math.max(0,beforeAdvance.blight-1),xp:beforeAdvance.xp+100,items:['LT174']});
+ const beginCircle=page.locator('#questTransition').getByRole('button',{name:/^Begin Q041/});
+ await expect(beginCircle).toBeVisible({timeout:6000});
+ await beginCircle.click();
+ const briefing=page.locator('#questNarrativeBegin3341');
+ if(await briefing.isVisible())await briefing.click();
+ await expect.poll(()=>page.evaluate(()=>({quest:g.campaign.currentQuest,location:g.tiles['0,0'].id}))).toEqual({quest:'Q041',location:'L142'});
+ const control=await page.evaluate(()=>{
+  const [location,home]=Object.entries(g.tiles).find(([,tile])=>tile.id==='L142');
+  const encounter=ENCS.find(card=>card.id==='EN068');
+  const destination=g.pool.find(tile=>tile.id==='L144'&&legal(tile,heroPos('Aldric')).length);
+  if(!home||!encounter||!destination)throw Error('Expected a legal Broken Spirit Circle route to Ashen Grove.');
+  // Use a pre-existing unmarked Patch as the legacy provenance control.
+  home.blightPatches33624=1;
+  g.pool=[destination];
+  g.encDeck=[{...structuredClone(encounter),fixedSeverity:1}];
+  g.encDiscard=[];
+  render();
+  return {location,actions:g.actions,items:g.partyQuestItems.filter(id=>id==='LT174')};
+ });
+ expect(control.items).toEqual(['LT174']);
+ const inspection=page.getByRole('button',{name:'Inspect Blight Patch with the Sample'});
+ await expect(async()=>{
+  if(await chooseVisit.isVisible())await chooseVisit.click({timeout:1000});
+  await inspection.click({timeout:1500});
+ }).toPass({timeout:10000});
+ await expect(page.locator('#lootNotice')).toContainText('origin of this Blight Patch is undetermined');
+ await expect.poll(()=>page.evaluate(()=>({
+  actions:g.actions,used:g.campaign.c34Quest.flags.sampleInspection33624??null
+ }))).toEqual({actions:control.actions,used:null});
+
+ await page.locator('#explore').click();
+ await page.waitForFunction(()=>pLoc?.id==='L144');
+ await page.locator('#placements button').first().click();
+ const ritualSite=await page.evaluate(()=>Object.entries(g.tiles).find(([,tile])=>tile.id==='L144')[0]);
+ if(await chooseVisit.isVisible())await chooseVisit.click();
+ await page.locator(`#board .tile[data-key="${ritualSite}"] .tname`).click({timeout:8000});
+ await expect(page.locator('#encName')).toHaveText('Ash Druid Rite');
+ await page.locator('#resolveEnc').click();
+ await expect.poll(()=>page.evaluate(site=>({
+  rite:Object.values(g.blightRites33624??{}).find(row=>row.key===site),
+  ashDruids:g.tiles[site].enemies.filter(enemy=>ascEnemyWorld1074.enemyId(enemy)==='E076').length,
+  discard:g.encDiscard.map(card=>card.id),
+  origins:g.tiles[site].blightPatchSources33624??[]
+ }),ritualSite)).toMatchObject({rite:{deadline:2},ashDruids:1,discard:['EN068'],origins:[]});
+ for(const round of [1,2]){
+  if(await chooseVisit.isVisible())await chooseVisit.click();
+  await page.locator('#pass32521').click();
+  await expect.poll(async()=>{
+   await declineEnemyReaction(page);
+   return page.evaluate(()=>({round:g.round,phase:g.phase}));
+  },{timeout:15000}).toEqual({round:round+1,phase:'Hero Phase'});
+  if(round===1)expect(await page.evaluate(site=>g.tiles[site].blightPatchSources33624??[],ritualSite)).toEqual([]);
+ }
+ const beforeInspection=await page.evaluate(site=>({
+  actions:g.actions,patches:g.tiles[site].blightPatches33624,origins:g.tiles[site].blightPatchSources33624
+ }),ritualSite);
+ expect(beforeInspection.origins).toContainEqual({origin:'thorned-circle',cardId:'EN068'});
+ await inspection.click();
+ await expect(page.locator('#lootNotice')).toContainText('Thorned Circle’s Ash Druid Rite');
+ const used=await page.evaluate(site=>({
+  actions:g.actions,patches:g.tiles[site].blightPatches33624,origins:g.tiles[site].blightPatchSources33624,
+  receipt:g.campaign.c34Quest.flags.sampleInspection33624,items:g.partyQuestItems.filter(id=>id==='LT174')
+ }),ritualSite);
+ expect(used).toEqual({...beforeInspection,receipt:expect.stringMatching(/^Q041:/),items:['LT174']});
+ const afterInspection=await page.evaluate(()=>buildSaveFile('Earned Blightheart Sample identified EN068'));
+ await page.reload({waitUntil:'domcontentloaded'});
+ await page.waitForFunction(()=>window.ascQuestTransition33626?.ready());
+ await page.evaluate(payload=>{lobbySetMultiplayerControls('local','BLIGHTHEART-NATIVE','Aldric');lobbyClose();applyLoadedSave(payload)},afterInspection);
+ expect(await page.evaluate(site=>({
+  actions:g.actions,patches:g.tiles[site].blightPatches33624,origins:g.tiles[site].blightPatchSources33624,
+  receipt:g.campaign.c34Quest.flags.sampleInspection33624,items:g.partyQuestItems.filter(id=>id==='LT174')
+ }),ritualSite)).toEqual(used);
 });
 
 test('Blightheart Sample: a WE014 Hero can identify a documented Ash Druid Rite Patch and save the use',async({page})=>{

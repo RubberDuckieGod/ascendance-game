@@ -32,7 +32,13 @@ function gainItem(id){if(!id||!C34_LOOT.some(x=>x.id===id))return;g.partyQuestIt
 function spend(h,n=1){if(heroActionCount(h)<n){log34(h+' needs '+n+' Action.');return false}const before=heroActionCount(h);spendHeroActions(h,n);return heroActionCount(h)===before-n;}
 function progTrack(){return qid()<'Q037'?'c3Instability':'c4Blight'}
 function progName(){return qid()<'Q037'?'Instability':'Blight'}
-function adjustTrack(delta){let k=progTrack(),cn=campaignNo();if(delta>0&&window.ascRep3360?.modifyTrackDelta)delta=window.ascRep3360.modifyTrackDelta(cn,delta);g.campaign[k]=Math.max(0,Math.min(8,Number(g.campaign[k]??2)+delta));log34(progName()+' '+g.campaign[k]+'/8.')}
+function adjustTrack(delta){
+ const track=progTrack();
+ const campaign=track==='c3Instability'?3:4;
+ if(delta>0&&window.ascRep3360?.modifyTrackDelta)delta=window.ascRep3360.modifyTrackDelta(campaign,delta);
+ g.campaign[track]=Math.max(0,Math.min(8,Number(g.campaign[track]??2)+delta));
+ log34(progName()+' '+g.campaign[track]+'/8.');
+}
 function protect(e){
  if(!e)return;
  const id=enemyId(e),finalBoss=['E067','E068','E086','E087'].includes(id);
