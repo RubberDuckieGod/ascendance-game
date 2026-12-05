@@ -1949,7 +1949,7 @@ function localLucienStorm1061(request){
  damageDepth++;
  try{
   const result=window.ascLucienStorm1061.resolve(gg,'Lucien',request,{turnHero:'Lucien',prompts:busy(),
-   log,credit:enemy=>recordKill32521('Lucien',enemy,'Storm of Blades')});
+   log,credit:enemy=>window.creditKill3259('Lucien',enemy,'Storm of Blades')});
   if(!result.error){if(result.enemyDamage?.some(hit=>hit.removed)){
    window.checkQ001Objective?.();window.checkGenericQuestObjective?.();
   }render();mpScheduleState()}
