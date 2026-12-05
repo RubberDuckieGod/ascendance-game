@@ -6075,7 +6075,7 @@ function applyResources3310(g,res,actor){
  if(actor)locationQuest33627.constrainQ002ManifestResources(g,res);
  if(actor)q012Banner1061.constrain(g,res);
  if(actor)q012Banner1061.constrainTrophyResources(g,res,{allowCarriedChanges:true});
- if(actor)questRewards33622.constrainCrownFragment(g,res);
+ if(actor)questRewards33622.constrainCrownFragment(g,res,{allowCarriedChanges:true});
  if(actor)preserveSabotageCharges1061(g,res);
  if(actor){owlbearFletching1061.preserveStock(g,res,actor);goblinbaneOil1061.preserveStock(g,res,actor);wargHunterSalve1061.preserveStock(g,res,actor)}
  if(actor&&res.abilityCooldowns33621)mechanics33621.applyCooldowns(g,res.abilityCooldowns33621,actor);

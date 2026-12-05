@@ -239,6 +239,15 @@ test('LT166 requires actual Q024 Sovereign defeat after the Crown Wards, and rec
  assert.equal(staleFragment.campaign.c2CrownOutcome,'Destroy');
  assert.deepEqual(staleFragment.lootDeck,destroyed.game.lootDeck);
  assert.deepEqual(staleFragment.inventory,destroyed.game.inventory);
+ const transferred=structuredClone(destroyed.game);
+ transferred.inventory.Lyra=transferred.inventory.Aldric.splice(0,1);
+ rewards.constrainCrownFragment(destroyed.game,transferred,{allowCarriedChanges:true});
+ assert.equal(transferred.inventory.Aldric.length,0);
+ assert.deepEqual(transferred.inventory.Lyra,destroyed.game.inventory.Aldric);
+ transferred.inventory.Lyra[0].qty=2;
+ rewards.constrainCrownFragment(destroyed.game,transferred,{allowCarriedChanges:true});
+ assert.deepEqual(transferred.inventory.Aldric,destroyed.game.inventory.Aldric);
+ assert.equal(transferred.inventory.Lyra.length,0);
  const blocked=structuredClone(stocked);blocked.lootDeck.at(-1).sealed=true;
  const unavailable=rewards.finishVeiledCrown(blocked,'Destroy',{id:'unavailable-crown',actor:'Aldric'});
  assert.equal(unavailable.receipt.q024CrownFragment1061.status,'unavailable');

@@ -217,7 +217,10 @@
  function finishFinale(before,choice,finale,{id,actor,now=new Date().toISOString()}={}){
   const {quest,event,name,choices,choiceKey,choiceField,fateField,victoryField,unlockField,rewardSource,campaignNumber,title,
    runtimeKey='c34Quest',rewardKey=`c34Reward_${quest}`,proofField,readEvidence,advanceDay=true}=finale;
-  if(!choices.includes(choice)||typeof id!=='string'||!id||id.length>200||!party(before).includes(actor))return {error:`Choose ${choices.join(' or ')} with a participating Hero.`};
+  if(!choices.includes(choice)||typeof id!=='string'||!id||id.length>200||!party(before).includes(actor)){
+   const available=choices.length===2?choices.join(' or '):`${choices[0]}, ${choices[1]}, or ${choices[2]}`;
+   return {error:`Choose ${available} with a participating Hero.`};
+  }
   const prior=finaleChoiceReceipt(before,finale);
   if(prior){
    if(prior.choiceCommandId===id&&prior.choiceActor===actor&&prior[choiceKey]===choice)return {duplicate:true,receipt:prior};
@@ -249,7 +252,7 @@
  }
  const crownFragment='LT165';
  const isCrownFragment=row=>(typeof row==='string'?row:row?.id)===crownFragment;
- function constrainCrownFragment(before,after){
+ function constrainCrownFragment(before,after,{allowCarriedChanges=false}={}){
   function retain(old,rows){
    const prior=Array.isArray(old)?old:[],incoming=Array.isArray(rows)?rows:[];
    if(!prior.some(isCrownFragment)&&!incoming.some(isCrownFragment))return rows;
@@ -259,6 +262,12 @@
   }
   for(const field of ['lootDeck','lootDiscard','partyQuestItems']){
    const rows=retain(before[field],after[field]);if(rows!==undefined)after[field]=rows;
+  }
+  if(allowCarriedChanges){
+   const held=inventory=>Object.values(inventory||{}).flat().filter(isCrownFragment);
+   const total=rows=>rows.reduce((n,row)=>n+Number(row.qty??1),0);
+   const proposed=held(after.inventory);
+   if(proposed.every(row=>row.kind==='loot')&&total(proposed)===total(held(before.inventory)))return;
   }
   for(const hero of new Set([...Object.keys(before.inventory||{}),...Object.keys(after.inventory||{})])){
    const rows=retain(before.inventory?.[hero],after.inventory?.[hero]);if(rows!==undefined)(after.inventory??={})[hero]=rows;
