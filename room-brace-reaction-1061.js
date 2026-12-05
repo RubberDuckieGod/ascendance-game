@@ -1,6 +1,7 @@
 'use strict';
 
 const Bloodletter=require('./server/bloodletter-axe-1061.js');
+const Channel=require('./server/arcane-channeling-1061.js');
 const World=require('./public/enemy-world-v1074.js');
 const Status=require('./public/status-rules-33627.js');
 const Healing=require('./public/healing-summons-rules-33627.js');
@@ -114,6 +115,7 @@ function counter(g,played,hit){
  if((maulWeapon||vampiricWeapon)&&heroKey!==enemyKey)return {error:'Brace with this Weapon requires the original attacker in Aldric’s Location.'};
  return {...played,heroHpBefore,heroHpAfter,heroKey,enemyKey,qualifies,...(maulWeapon?{maulWeapon}:{}),
   ...(vampiricWeapon?{vampiricWeapon}:{}),
+  ...(g.equipped?.[hero]?.Weapon==='EQ116'?{channelBrace1061:true}:{}),
   ...(heavyConditions?{heroConditions:heavyConditions}:{}),
   ...(played.immediate?{hitId:hit.hitId,attackResolved:true}:{})};
 }
@@ -130,6 +132,7 @@ function settle(g,approved,strike,uses=[],options={}){
  if(current.error)return current;
  const allowsEmber=current.heroKey===current.enemyKey&&options.allowDragonfire!==false&&World.dragonfireAvailable(g,hero);
  const wand=Status.wearWeapon(g,hero,'EQ073');
+ const staff=g.equipped?.[hero]?.Weapon==='EQ116';
  const flamingSword=current.heroKey===current.enemyKey&&!!World.flamingLongswordCopy(g,hero);
  const bloodletter=current.heroKey===current.enemyKey&&World.bloodletterAxe(g,hero);
  const reckless=approved.recklessAssault1061===true,health=strike?.recklessAssault1061;
@@ -160,11 +163,11 @@ function settle(g,approved,strike,uses=[],options={}){
  const target=indexedEnemy(g,current.enemyId),warChief=Q004.boundChief(g,target?.enemy);
  const sovereign=World.q024SovereignTarget(g,target?.enemy);
  const fallenSun=World.q072Boss(g,target?.enemy)?.stage==='E125';
- if(!current.qualifies&&!wand&&!allowsEmber&&!flamingSword&&!bloodletter&&!maulWeapon&&!vampiricWeapon&&!heavyCrossbow&&!warChief&&!sovereign&&!fallenSun&&!reckless)return unchanged();
+ if(!current.qualifies&&!wand&&!staff&&!allowsEmber&&!flamingSword&&!bloodletter&&!maulWeapon&&!vampiricWeapon&&!heavyCrossbow&&!warChief&&!sovereign&&!fallenSun&&!reckless)return unchanged();
  const ranged=current.heroKey!==current.enemyKey;
- const invalidWeapon=wand?frame?.weaponAttack===true:!heavyCrossbow&&!bloodletter&&!reckless&&frame?.weaponAttack!==true&&(!allowsEmber||current.qualifies||flamingSword||maulWeapon||vampiricWeapon);
+ const invalidWeapon=wand?frame?.weaponAttack===true:!staff&&!heavyCrossbow&&!bloodletter&&!reckless&&frame?.weaponAttack!==true&&(!allowsEmber||current.qualifies||flamingSword||maulWeapon||vampiricWeapon);
  if(strike?.enemyId!==current.enemyId||frame?.attackerId!==hero||frame.isAttack!==true||
-    invalidWeapon||(frame.ranged===true)!==ranged||ranged&&!wand&&!heavyCrossbow||
+    invalidWeapon||(frame.ranged===true)!==ranged||ranged&&!wand&&!staff&&!heavyCrossbow||
     typeof frame.damageType!=='undefined'&&String(frame.damageType).toLowerCase()!=='physical'){
   return {error:'The receipt must identify Aldric’s Basic counterattack on the original attacker.'};
  }
@@ -198,18 +201,19 @@ function settle(g,approved,strike,uses=[],options={}){
  trial.hp=current.heroHpAfter;
  trial.conditions=structuredClone(heroConditions);
  if(Status.has(trial,'Disarmed')||Status.actionError(trial,{duringTurn:false})){
+  if(frame.channelAttack1061!==undefined)return {error:'Aldric must still be able to use the Arcane Channeling Staff.'};
   if(reckless)return {error:'Aldric must still be able to attack with the Berserker’s Greataxe.'};
   if(heavyCrossbow)return {error:'Aldric must still be able to make this Heavy Crossbow Attack.'};
   return maulWeapon?{error:'Aldric must still be able to make this Maul Attack.'}:unchanged();
  }
- if(maulWeapon||vampiricWeapon||reckless||heavyCrossbow){
+ if(maulWeapon||vampiricWeapon||reckless||heavyCrossbow||staff){
   if(!Array.isArray(strike.enemyConditions)||!identifier(frame.eventId))return {error:'The Brace counterattack needs its original Attack and Enemy Conditions.'};
   enemy.conditions=structuredClone(strike.enemyConditions);
   if(Status.isConcealed(enemy))return {error:'The original attacker must remain a legal target.'};
  }
  if(heavyCrossbow&&!Fletching.rangedAttack(trial,hero,{tileKey:current.enemyKey,basic:true}))
   return {error:'Brace still requires the original attacker in Aldric’s Heavy Crossbow range.'};
- if(wand){
+ if(wand||staff){
   const origin=trial.tiles[current.heroKey],destination=trial.tiles[current.enemyKey];
   const distance=World.B.distance(World.context(trial,enemy),current.heroKey,current.enemyKey);
   const range=Lighting.attackRange(trial,hero,1+Number(origin.id==='L017'),origin,destination);
@@ -229,13 +233,16 @@ function settle(g,approved,strike,uses=[],options={}){
  const withRules=options.withRules||((_,apply)=>apply());
  const etchedWeapon1061=HeroAttack.etchedWeaponAttack(trial,hero,{tileKey:current.enemyKey,basic:true});
  const attack={attackerId:hero,attackerKind:'hero',isAttack:true,weaponAttack:frame.weaponAttack===true,ranged,melee:!ranged,
-  damageType:'Physical',etchedWeapon1061,...(maulWeapon||vampiricWeapon||reckless||heavyCrossbow?{eventId:frame.eventId}:{}),
+  damageType:'Physical',etchedWeapon1061,...(maulWeapon||vampiricWeapon||reckless||heavyCrossbow||staff?{eventId:frame.eventId}:{}),
   ...(heavyCrossbow?{weaponId:heavyCrossbow.id}:{}),
   ...(reckless?{recklessAssault1061:true}:{})};
+ const channelCard=trial.heroHand?.find(card=>card.id===cardId&&card.uid===current.cardUid);
+ const channel=Channel.settle(trial,hero,channelCard,attack,frame.channelAttack1061,incoming);
+ if(channel.error)return channel;
  let missingRoll=false;
  const hadWard=Status.has(enemy,'Ward');
  const flamingLongswordRolls=flamingSword?strike.flamingLongswordRolls1061:null;
- const wound=Bloodletter.damage(trial,enemy,hero,strike.deepWoundsRolls1061,rules=>withRules(trial,()=>World.damageEnemy(trial,enemy,incoming,attack,{...rules,
+ const wound=Bloodletter.damage(trial,enemy,hero,strike.deepWoundsRolls1061,rules=>withRules(trial,()=>World.damageEnemy(trial,enemy,channel.incoming,attack,{...rules,
   dragonfireAttack:false,maulAttack:!!maulWeapon,flamingLongswordRolls,recordFlamingLongswordRolls:(kind,roll)=>{if(flamingLongswordRolls?.[kind]!==roll)missingRoll=true},
   flamingLongswordTurn:current.immediate?World.flamingLongswordTurn(g):null,vampiricLongsword:false,
  })));
@@ -261,6 +268,7 @@ function settle(g,approved,strike,uses=[],options={}){
  }
  const maulOffer=maulWeapon&&enemy.hp>0?Maul.pending(trial,hero)[0]:null;
  const result={...unchanged(),...(warChief&&enemy.hp===0?{q004ChiefDefeat:{enemyId:current.enemyId,hpBefore:enemyHpBefore}}:{}),
+  ...(staff?{channelBraceAfterHp:Number(enemy.hp)}:{}),...(channel.proof?{channelAttack1061:channel.proof}:{}),
   ...(sovereign&&World.q024SovereignVictory(trial)?{q024SovereignDefeat:{enemyId:current.enemyId,hpBefore:enemyHpBefore}}:{}),
   ...(fallenSun&&World.q072VictoryEvidence(trial)?{q072FallenSunDefeat:{enemyId:current.enemyId,hpBefore:enemyHpBefore}}:{}),
   ...(vampiricBrace?{vampiricBrace}:{}),

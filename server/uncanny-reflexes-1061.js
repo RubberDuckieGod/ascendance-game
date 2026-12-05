@@ -1,6 +1,7 @@
 'use strict';
 
 const Bloodletter=require('./bloodletter-axe-1061.js');
+const Channel=require('./arcane-channeling-1061.js');
 const World=require('../public/enemy-world-v1074.js');
 const Status=require('../public/status-rules-33627.js');
 const HeroAttack=require('../public/enemy-hero-attack-v1074.js');
@@ -109,9 +110,11 @@ function settle(game,play,strike,{withRules=(_,apply)=>apply(),immediate=false,a
   return invalid('Uncanny Reflexes must strike the original attacker or its legal defender.');
  }
  if(flamingSword)for(const use of flamingLongswordUses)World.rememberFlamingLongsword(trial,use);
+ const channel=Channel.settle(trial,hero,held[0],frame,attack.channelAttack1061,incoming);
+ if(channel.error)return channel;
  let missingRoll=false;
  const flamingLongswordRolls=flamingSword?strike.flamingLongswordRolls1061:null;
- const wound=Bloodletter.damage(trial,actual,hero,strike.deepWoundsRolls1061,rules=>withRules(trial,()=>World.damageEnemy(trial,actual,incoming,frame,{...rules,
+ const wound=Bloodletter.damage(trial,actual,hero,strike.deepWoundsRolls1061,rules=>withRules(trial,()=>World.damageEnemy(trial,actual,channel.incoming,frame,{...rules,
   dragonfireAttack:false,maulAttack:!!maulWeapon,vampiricLongsword:!vampiricWeapon,
   flamingLongswordRolls,recordFlamingLongswordRolls:(kind,roll)=>{if(flamingLongswordRolls?.[kind]!==roll)missingRoll=true},
  })));
@@ -139,6 +142,7 @@ function settle(game,play,strike,{withRules=(_,apply)=>apply(),immediate=false,a
  const maulOffer=maulWeapon&&actual.hp>0?Maul.pending(trial,hero)[0]:null;
  const resolve=actual.hp===0?divineResolve?.(trial,hero,actual):null;
  return {strike:verified,...(wound.proof?{deepWounds:wound.proof}:{}),...(resolve?{divineResolve:resolve}:{}),...(wandCurseProof1061?{wandCurseProof1061}:{}),
+  ...(channel.proof?{channelAttack1061:channel.proof}:{}),
   ...(heavyCrossbow?{heavyCrossbowCopy:heavyCrossbow.copy}:{}),
   ...(vampiricUncanny?{vampiricUncanny}:{}),
   ...(maulOffer?{maulOffer,maulBefore:{enemyId,activation:Number(actual.enemyState1074?.activationSerial||0),

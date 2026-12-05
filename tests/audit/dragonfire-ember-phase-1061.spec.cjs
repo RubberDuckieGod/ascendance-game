@@ -30,7 +30,7 @@ const phaseTest=test.extend({server:async({},use)=>{
  }
 }});
 
-function seed({hero,ember,etched=false}){
+function seed({hero,ember,etched=false,channel=false}){
  const watch=hero==='Rowan',quest=watch?'Q003':'Q013',cardId=watch?'H005-017':'H001-010';
  init(quest,[hero,'Lyra']);
  lobbyClose();
@@ -80,6 +80,11 @@ function seed({hero,ember,etched=false}){
   if(index<0)throw Error('Missing the single physical Dragonfire Ember.');
   g.lootDeck.splice(index,1);
   addInventoryItem(hero,'LT147','loot',1);
+ }
+ if(channel){
+  const stock=g.equipmentDecks.Rare,index=stock.indexOf('EQ116');
+  if(index<0)throw Error('Missing the physical Arcane Channeling Staff.');
+  stock.splice(index,1);g.equipped[hero].Weapon='EQ116';
  }
  if(etched){
   const tile=g.tiles['0,0'],enemies=tile.enemies;
@@ -140,13 +145,14 @@ function observe(game,hero,enemyId,cardUid){
   .find(({enemy})=>enemy.roomEnemyId3301===enemyId);
  const zones=hero==='Rowan'?game.heroRuntimeStates.Rowan:{hand:game.heroHand,deck:game.heroDeck,discard:game.heroDiscard};
  return {round:game.round,tile:target?.key||null,hp:target?.enemy.hp??0,receipt:game.dragonfireEmber1061?.[hero]||null,
+  ...(game.enemyRules1074?.receipts?.channelAttack1061?.[hero]?{channel:game.enemyRules1074.receipts.channelAttack1061[hero]}:{}),
   discard:(zones.discard||[]).filter(card=>card.uid===cardUid).length,
   held:[...(zones.hand||[]),...(zones.deck||[])].some(card=>card.uid===cardUid),
   ember:(game.inventory[hero]||[]).filter(item=>item.id==='LT147').reduce((qty,item)=>qty+Number(item.qty),0),
   burned:game.lootDiscard.filter(item=>(item?.id||item)==='LT147').length};
 }
 
-async function playPhase(browser,server,{hero,ember,decline=false,etched=false},info){
+async function playPhase(browser,server,{hero,ember,decline=false,etched=false,channel=false},info){
  const watch=hero==='Rowan',code=`DRAGONFIRE${hero}${ember?'ON':'OFF'}${Date.now()}`.toUpperCase();
  const file=path.join(server.dir,code+'.json');
  const contexts=await Promise.all([browser.newContext(),browser.newContext()]);
@@ -158,20 +164,21 @@ async function playPhase(browser,server,{hero,ember,decline=false,etched=false},
     let message;
     try{message=JSON.parse(String(payload))}catch(_){return}
     if(!/^(ROUND_RESOLVE|ENEMY_CHOICE|TURN_COMMAND)/.test(message.type))return;
-    const {ability,braceStage,dragonfireOverwatchStage,op,optionId,reason,route,unavailable}=message.data||{};
-    phasePackets.push({role,direction,type:message.type,ability,braceStage,dragonfireOverwatchStage,op,optionId,reason,route,unavailable});
+    const {ability,braceStage,dragonfireOverwatchStage,op,optionId,reason,route,unavailable,strike}=message.data||{};
+    phasePackets.push({role,direction,type:message.type,ability,braceStage,dragonfireOverwatchStage,op,optionId,reason,route,unavailable,
+     ...(channel&&strike?{strike}:{})});
    });
   });
   owner.on('dialog',dialog=>{
    if(watch&&dialog.type()==='confirm'&&dialog.message().includes('Play Overwatch')){
     ordinaryOverwatch.push(dialog.message());
-    return ember?dialog.dismiss():dialog.accept();
+    return ember||channel?dialog.dismiss():dialog.accept();
    }
    return dialog.type()==='prompt'?dialog.accept('1'):dialog.dismiss();
   });
   peer.on('dialog',dialog=>dialog.dismiss());
   await Promise.all([open(owner,server.url),open(peer,server.url)]);
-  const {state,source,cardUid}=await owner.evaluate(seed,{hero,ember,etched});
+  const {state,source,cardUid}=await owner.evaluate(seed,{hero,ember,etched,channel});
   fs.writeFileSync(file,JSON.stringify({room:code,state}));
   await join(owner,code,hero);await join(peer,code,'Lyra');
   await owner.waitForFunction(who=>ascRoomTurn33618.state()?.turnHero===who,hero);
@@ -185,7 +192,7 @@ async function playPhase(browser,server,{hero,ember,decline=false,etched=false},
   await peer.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Lyra');
   await pass(peer);
   const reaction=owner.locator('#reactionOverlay');
-  if(watch&&ember){
+  if(watch&&(ember||channel)){
    const pending=await offer(owner,'H005-017.Overwatch');
    expect(pending).toMatchObject({hero:'Rowan',responderRole:'Rowan',options:expect.arrayContaining([{id:'overwatch',label:'Play Overwatch (1 Action)'}])});
    await reaction.getByRole('button',{name:decline?'Decline':'Play Overwatch (1 Action)',exact:true}).click({timeout:15000});
@@ -212,9 +219,17 @@ async function playPhase(browser,server,{hero,ember,decline=false,etched=false},
   }
   expect(observe(await canonical(owner),hero,enemyId,cardUid)).toEqual(result);
   expect(observe(JSON.parse(fs.readFileSync(file,'utf8')).state.game,hero,enemyId,cardUid)).toEqual(result);
-  if(ember){
-   if(decline)expect(result.receipt).toBeNull();
+  if(ember||channel){
+   if(decline||channel)expect(result.receipt).toBeNull();
    else expect(result.receipt).toMatchObject({round:1,eventId:expect.any(String)});
+   if(channel){
+    const hit=phasePackets.find(packet=>packet.direction==='framesent'&&packet.strike?.attack?.channelAttack1061)?.strike;
+    expect(hit?.attack.channelAttack1061).toMatchObject({round:1,cardUid});
+    expect(hit.afterDamage).toBe(hit.incoming+1);
+    expect(result.channel).toMatchObject({round:1,cardUid,eventId:hit.attack.eventId});
+    expect(result.hp).toBe(before.hp-hit.afterDamage);
+    await info.attach('channel-phase-attack',{body:JSON.stringify({before,result,hit}),contentType:'application/json'});
+   }
    expect(ordinaryOverwatch).toHaveLength(0);
    await open(owner,server.url);
    await join(owner,code,hero);
@@ -234,6 +249,10 @@ async function playPhase(browser,server,{hero,ember,decline=false,etched=false},
 }
 
 for(const [hero,description] of [['Aldric','Brace against the original attacker'],['Rowan','Overwatch on the third connection']]){
+ phaseTest(`EQ116 Channel adds one Attack to native ${description}`,async({browser,server},info)=>{
+  test.setTimeout(85000);
+  await playPhase(browser,server,{hero,ember:false,channel:true},info);
+ });
  phaseTest(`LT147 authenticated ${description} deals exactly one more damage and keeps the receipt across rejoin`,async({browser,server},info)=>{
   test.setTimeout(140000);
   const control=await playPhase(browser,server,{hero,ember:false},info);

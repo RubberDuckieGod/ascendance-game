@@ -29,6 +29,23 @@ test('H002-010 validates the paid Basic Attack without mutating the phase baseli
  assert.deepEqual(game,prior);
 });
 
+test('EQ116 Channel verifies Lyra’s physical Uncanny Reflexes with the current Round limit',()=>{
+ const {game,play,strike}=fixture(),hero='Lyra';
+ game.equipped[hero].Weapon='EQ116';
+ Object.assign(game.tiles['0,0'],{id:'L068',traits:['Urban','Academic','Arcane']});
+ const receipt={round:game.round,cardUid:play.receipt.cardUid,eventId:strike.attack.eventId};
+ const boosted=structuredClone(strike);
+ Object.assign(boosted,{enemyHpAfter:4,afterDamage:4});
+ boosted.attack.channelAttack1061={round:game.round,cardUid:receipt.cardUid,minimum:1,withoutBonus:2};
+ const result=Rules.settle(game,play,boosted);
+ assert.deepEqual(result.channelAttack1061,{hero,scope:World.scope(game),receipt});
+ assert.equal(result.strike.damage,4);
+ assert.match(Rules.settle(game,play,strike).error,/Channel requires/);
+ World.takeChannelAttack(game,hero,receipt,receipt.eventId);
+ assert.match(Rules.settle(game,play,boosted).error,/Channel requires/);
+ assert.equal(Rules.settle(game,play,strike).strike.damage,2);
+});
+
 for(const [label,alter,reason] of [
  ['declined choice',({play})=>play.receipt.optionId='decline',/accepted counterattack/],
  ['unchosen response',({play})=>play.receipt.optionId='stealth',/accepted counterattack/],

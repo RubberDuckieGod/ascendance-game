@@ -222,6 +222,32 @@ test('EQ070 applies the one Lightning rider to a chosen eligible Enemy and canno
  assert.deepEqual(W.arcLightningTargets(g,'0,0',primary,attack,1),[]);
 });
 
+test('EQ116 Channel quotes the current Arcane Location and preserves a spent Round across reload',()=>{
+ const hero='Vaelis',g=fixture(hero),tile=g.tiles['0,0'];
+ g.equipped[hero].Weapon='EQ116';
+ const card={id:'H004-001',uid:'channel-bolt-1',speed:'Action',category:'Attack'};
+ const attack={attackerId:hero,isAttack:true,equipmentCard1061:card.id,eventId:'channel-bolt-hit'};
+ assert.deepEqual(W.channelAttack(g,hero,card,attack),{round:2,cardUid:card.uid,bonus:1});
+ assert.equal(W.channelAttack(g,hero,card,{...attack,equipmentCard1061:'BASIC'}),null);
+ assert.equal(W.channelAttack(g,hero,{...card,speed:'Reaction'},attack),null);
+ Object.assign(tile,{id:'L068',name:'Scholar’s Row',terrain:'Urban',traits:['Urban','Academic','Arcane']});
+ const arcane=W.channelAttack(g,hero,card,attack);
+ assert.equal(arcane.bonus,2);
+ assert.equal(W.roundAttackBonusDamage(0,{minimum:0,withoutBonus:-1},0,arcane.bonus),1);
+ assert.equal(W.roundAttackBonusDamage(1,{minimum:1,withoutBonus:-1},0,arcane.bonus),0);
+ W.takeChannelAttack(g,hero,arcane,attack.eventId);
+ const saved=JSON.parse(JSON.stringify(g));
+ assert.equal(W.channelAttack(saved,hero,card,attack),null);
+ saved.round++;
+ saved.tiles['0,0'].traits=['Urban','Academic'];
+ saved.tiles['0,0'].arcaneUntilRound=saved.round-1;
+ assert.equal(W.channelAttack(saved,hero,card,attack).bonus,1);
+ saved.tiles['0,0'].arcaneUntilRound=saved.round;
+ assert.equal(W.channelAttack(saved,hero,card,attack).bonus,2);
+ saved.equipmentAutoHit33613={roundUsed:{'Vaelis:EQ116:Channel':saved.round}};
+ assert.equal(W.channelAttack(saved,hero,card,attack),null);
+});
+
 test('EQ121 Kindled Focus waits for positive Fire-card damage and stays with that cast’s eligible attacks',()=>{
  const g=fixture('Malachar');
  g.equipped.Malachar.Weapon='EQ121';

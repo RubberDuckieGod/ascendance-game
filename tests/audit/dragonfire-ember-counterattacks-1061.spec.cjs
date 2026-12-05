@@ -68,7 +68,7 @@ const reactions={
  Lucien:{id:'H015-005',name:'Riposte',cost:1},
 };
 
-function seed({hero,online,wrong,emptyDeck=false,immediate=false,etched=false,commonWeapon=false,maul=null,emberWithMaul=false,vampiric=false,preventEnemyHit=false}){
+function seed({hero,online,wrong,emptyDeck=false,immediate=false,etched=false,commonWeapon=false,maul=null,emberWithMaul=false,vampiric=false,preventEnemyHit=false,channel=false}){
  const garruk=hero==='Garruk',kael=hero==='Kael',cardId=garruk?'H012-018':kael?'H009-018':'H015-005';
  const actions=kael&&(!online||immediate)?0:3;
  init('Q003',immediate?['Aldric',hero]:online?[hero,'Lyra']:[hero]);
@@ -107,7 +107,14 @@ function seed({hero,online,wrong,emptyDeck=false,immediate=false,etched=false,co
  g.lootDeck.splice(emberIndex,1);
  if(g.equipped[hero].Armor)addInventoryItem(hero,g.equipped[hero].Armor,'equipment',1);
  g.equipped[hero].Armor='EQ093';
- if(vampiric){
+ if(channel){
+  const rare=g.equipmentDecks.Rare,index=rare.indexOf('EQ116');
+  if(index<0)throw Error('Missing the physical Arcane Channeling Staff.');
+  rare.splice(index,1);g.lootDeck.push('LT147');
+  addInventoryItem(hero,'EQ116','equipment',1);
+  equipInventoryItem(hero,'equipment:EQ116');
+  if(g.equipped[hero].Weapon!=='EQ116')throw Error(`${hero} could not equip the physical Staff.`);
+ }else if(vampiric){
   const epic=g.equipmentDecks.Epic,index=epic.indexOf('EQ007');
   if(index<0)throw Error('Missing the one physical Vampiric Longsword.');
   epic.splice(index,1);addInventoryItem(hero,'EQ007','equipment',1);
@@ -188,6 +195,7 @@ function view(game,hero,cardUid){
  return {
   round:game.round,heroHp:unit.hp,enemyHp:enemy?.hp??0,
   receipt:game.dragonfireEmber1061?.[hero]||null,
+  ...(game.enemyRules1074?.receipts?.channelAttack1061?.[hero]?{channel:game.enemyRules1074.receipts.channelAttack1061[hero]}:{}),
   held:unit.hand.some(card=>card.uid===cardUid),discard:unit.discard.filter(card=>card.uid===cardUid).length,
   ember:game.inventory[hero].find(row=>row.id==='LT147')?.qty||0,
   spends:game.adventureLog.filter(line=>String(line).includes(hero+' spends '+(hero==='Kael'?'0 Actions':'1 Action')+' to React.')).length,
@@ -241,7 +249,7 @@ async function playSolo(browser,server,hero,{wrong=false,commonWeapon=false,maul
  }finally{await context.close()}
 }
 
-async function playRoom(browser,server,hero,info,{decline=false,emptyDeck=false,etched=false,commonWeapon=false}={}){
+async function playRoom(browser,server,hero,info,{decline=false,emptyDeck=false,etched=false,commonWeapon=false,channel=false}={}){
  const code=`EMBERCOUNTER${hero}${Date.now()}`.toUpperCase(),file=path.join(server.dir,code+'.json');
  const contexts=await Promise.all([browser.newContext(),browser.newContext()]);
  const [owner,peer]=await Promise.all(contexts.map(context=>context.newPage()));
@@ -259,14 +267,14 @@ async function playRoom(browser,server,hero,info,{decline=false,emptyDeck=false,
    });
   }
   await Promise.all([open(owner,server.url),open(peer,server.url)]);
-  const {state,cardUid,uids}=await owner.evaluate(seed,{hero,online:true,wrong:false,emptyDeck,etched,commonWeapon});
+  const {state,cardUid,uids}=await owner.evaluate(seed,{hero,online:true,wrong:false,emptyDeck,etched,commonWeapon,channel});
   fs.writeFileSync(file,JSON.stringify({room:code,state}));
   await join(owner,code,hero);await join(peer,code,'Lyra');
   await owner.waitForFunction(who=>ascRoomTurn33618.state()?.turnHero===who,hero);
   const initial=await canonical(owner);
   const before=view(initial,hero,cardUid);
   if(hero==='Kael')expect(initial.roomAuthority3300.actions.Kael).toBe(3);
-  expect(before).toMatchObject({round:1,held:true,discard:0,receipt:null,ember:1,spends:0});
+  expect(before).toMatchObject({round:1,held:true,discard:0,receipt:null,ember:Number(!channel),spends:0});
   await pass(owner);
   await peer.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero===null);
   await peer.evaluate(()=>ascRoomTurn33618.claim());
@@ -281,15 +289,21 @@ async function playRoom(browser,server,hero,info,{decline=false,emptyDeck=false,
    .click({timeout:15000});
   await expect.poll(async()=>view(await canonical(peer),hero,cardUid),{timeout:20000}).toMatchObject({round:2});
   const result=view(await canonical(peer),hero,cardUid);
-  expect(result).toMatchObject({heroHp:before.heroHp-incoming,held:decline,discard:decline?0:1,ember:1,spends:decline?0:1});
+  expect(result).toMatchObject({heroHp:before.heroHp-incoming,held:decline,discard:decline?0:1,ember:Number(!channel),spends:decline?0:1});
   const hit=wire.find(message=>message.postDamageCounter1061?.stage==='settle')?.postDamageCounter1061;
   if(decline){expect(hit).toBeUndefined();expect(result.receipt).toBeNull();expect(result.enemyHp).toBe(before.enemyHp)}
   else{
    expect(hit?.cardUid).toBe(cardUid);
    expect(hit?.strike?.afterDamage).toBeGreaterThan(0);
    if(etched)expect(hit.strike.attack.etchedWeapon1061).toMatchObject({weaponId:'EQ004',instanceId:state.game.equippedInstances1061[hero].Weapon.instanceId,slot:'Weapon'});
-   expect(result.enemyHp).toBe(before.enemyHp-hit.strike.afterDamage-1);
-   expect(result.receipt).toMatchObject({round:1,eventId:hit.strike.attack.eventId});
+   expect(result.enemyHp).toBe(before.enemyHp-hit.strike.afterDamage-Number(!channel));
+   if(channel){
+    expect(result.receipt).toBeNull();
+    expect(result.channel).toMatchObject({round:1,cardUid,eventId:hit.strike.attack.eventId});
+    expect(hit.strike.attack.channelAttack1061).toMatchObject({round:1,cardUid});
+    expect(hit.strike.afterDamage).toBe(hit.strike.incoming+1);
+    await info.attach('channel-counterattack',{body:JSON.stringify({before,result,hit}),contentType:'application/json'});
+   }else expect(result.receipt).toMatchObject({round:1,eventId:hit.strike.attack.eventId});
   }
   expect(view(JSON.parse(fs.readFileSync(file,'utf8')).state.game,hero,cardUid)).toEqual(result);
   await open(owner,server.url);
@@ -319,6 +333,10 @@ async function playRoom(browser,server,hero,info,{decline=false,emptyDeck=false,
 }
 
 for(const hero of Object.keys(reactions)){
+ phaseTest(`EQ116 Channel adds one Attack to native ${reactions[hero].name}`,async({browser,server},info)=>{
+  test.setTimeout(85000);
+  await playRoom(browser,server,hero,info,{channel:true});
+ });
  phaseTest(`LT147 native ${reactions[hero].name} adds one damage after its printed Enemy Attack trigger in solo and room`,async({browser,server},info)=>{
   test.setTimeout(125000);
   const solo=await playSolo(browser,server,hero);
