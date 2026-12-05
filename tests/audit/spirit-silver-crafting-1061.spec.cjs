@@ -1,0 +1,143 @@
+'use strict';
+
+const {test,expect}=require('@playwright/test');
+const fs=require('node:fs'),net=require('node:net'),os=require('node:os'),path=require('node:path');
+const {spawn}=require('node:child_process'),{once}=require('node:events');
+
+const isolated=test.extend({serverURL:async({},use)=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-native-ashen-wardblade-'));
+ const listener=net.createServer().listen(0,'127.0.0.1');await once(listener,'listening');
+ const port=listener.address().port,url=`http://127.0.0.1:${port}/`;
+ await new Promise(resolve=>listener.close(resolve));
+ const child=spawn(process.execPath,['server.js'],{cwd:path.resolve(__dirname,'../..'),env:{...process.env,PORT:String(port),ASCENDANCE_DATA_DIR:dir},stdio:['ignore','pipe','pipe']});
+ let logs='';
+ for(const stream of [child.stdout,child.stderr])stream.on('data',data=>{logs=(logs+data).slice(-10000)});
+ try{
+  await expect.poll(async()=>{if(child.exitCode!==null)throw Error(logs);try{return(await fetch(url+'health')).ok}catch{return false}},{timeout:15000}).toBe(true);
+  await use(url);
+ }finally{
+  if(child.exitCode===null&&child.signalCode===null){const ended=once(child,'exit');child.kill('SIGTERM');await ended}
+  fs.rmSync(dir,{recursive:true,force:true});
+ }
+}});
+
+function inspect(game=g){
+ const count=(rows,id)=>(rows||[]).reduce((sum,row)=>sum+(typeof row==='string'?Number(row===id):row?.id===id?Number(row.qty??1):0),0);
+ const inputs=['LT068','LT070','LT095','LT100','LT155','LT159','EQ119'];
+ const c=game.campaign,at=game.hero,tile=game.tiles[`${at.x},${at.y}`];
+ return {quest:c.currentQuest,location:tile?.id,position:at,actions:game.actions,searches:tile?.searchCount||0,gold:game.gold,
+  inventory:Object.fromEntries(inputs.map(id=>[id,count(game.inventory.Aldric,id)])),
+  spiritStock:count(game.lootDeck,'LT068'),silverStock:count(game.lootDeck,'LT070'),wardbladeStock:count(game.equipmentDecks.Legendary,'EQ119'),
+  discard:game.lootDiscard,mountain:c.questStatus.Q036,ended:c.campaignEnded,
+  awards:Object.values(c.questRewardReceipts33622||{}).filter(row=>row.quest==='Q036')};
+}
+
+function prepare({prior,quest,material}){
+ closeInventory();init(quest,['Aldric']);
+ if(prior){
+  for(const field of ['gold','reputation','inventory','lootDeck','lootDiscard','equipmentDecks','partyQuestItems'])g[field]=structuredClone(prior[field]);
+ }else{
+  g.gold=300;g.lootDiscard=[];
+  if(g.lootDeck.filter(id=>id==='LT068').length!==2||g.lootDeck.filter(id=>id==='LT070').length!==2){
+   throw Error('A new campaign must stock two Spirit Essence and two Blessed Silver.');
+  }
+ }
+ const c=g.campaign,previous=prior?.campaign,instance='spirit-silver-native';
+ const day=quest==='Q028'?1:quest==='Q029'?2:3,event=quest==='Q036'?'WE012':quest==='Q032'?'WE011':'WE010';
+ Object.assign(c,{instanceId32537:instance,masterworksDowntime1061:true,masterworksDowntimeAuthority1061:instance,
+  currentQuest:quest,activeEvent:event,day,downtime:false,campaignEnded:false,
+  questStatus:{...previous?.questStatus,[quest]:'Available',...(quest==='Q036'?{Q035:'Completed'}:{})},
+  history:quest==='Q036'?[{quest:'Q035',event,day:2,outcome:'Completed'}]:[],
+  afterQuestExplore32920:{active:false,quest:'Q035'},afterQuestExploreDismissed32920:{Q035:true},professionMastery3280:{Enchanting:10},
+  factionReputation3342:{}});
+ g.round=6;g.phase='Hero Phase';g.hp=12;g.activeHero='Aldric';g.actions=3;g.hero={x:0,y:0};
+ if(quest!=='Q036'){
+  const shrine=quest==='Q032'?g.tiles['0,0']:g.pool.find(tile=>tile.id==='L107');
+  const card=g.searchDeck.find(card=>card.id==='SD001');
+  if(shrine?.id!=='L107'||!shrine.traits.includes('Shrine')||!card||!valid(card,shrine)){
+   throw Error(`Expected ${quest} to allow Hidden Cache at the actual Shrine.`);
+  }
+  g.tiles={'0,0':{...shrine,revealed:true,revealResolved:true,visited:true,enemies:[],searchCount:0}};
+  g.pool=g.pool.filter(tile=>tile.id!=='L107');
+  g.searchDeck=[card];
+  g.lootDeck=[...g.lootDeck.filter(id=>id===material),...g.lootDeck.filter(id=>id!==material)];
+ }else{
+  for(const id of ['LT095','LT100']){
+   const index=g.lootDeck.indexOf(id);if(index<0)throw Error(`Missing physical supporting material ${id}.`);
+   g.lootDeck.splice(index,1);addInventoryItem('Aldric',id,'loot',1);
+  }
+  if(g.equipmentDecks.Legendary.filter(id=>id==='EQ119').length!==1)throw Error('The ordinary Legendary deck must hold the sole Wardblade.');
+  g.equipmentDecks.Legendary.sort((first,second)=>Number(first==='EQ119')-Number(second==='EQ119'));
+  c.c3SavedFacilities={L089:true};
+  c.c34Quest={id:quest,resolved:false,counters:{},flags:{transformed:true,heartforgedSurge:true,optional:{},revealed:{L124:true}},
+   objectives:{'L124#0':{loc:'L124',hp:0,max:2},'L124#1':{loc:'L124',hp:0,max:2}}};
+  const king=encounterEnemy320('E068');Object.assign(king,{enemyId:'E068',hp:1,armor:0});g.tiles['0,0'].enemies=[king];
+ }
+ lobbyClose();render();
+}
+
+async function open(page,url){
+ await page.goto(url,{waitUntil:'domcontentloaded'});
+ await page.waitForFunction(()=>window.ascQuestTransition33626?.ready()&&window.ascEnemyRuntime1074?.ready());
+}
+
+async function activate(button){
+ await expect(button).toBeEnabled();await button.evaluate(element=>element.click());
+}
+
+async function paidCache(page){
+ await page.evaluate(()=>{window.shrineCacheRandom=Math.random;Math.random=()=>0});
+ try{
+  await activate(page.locator('#search'));
+  await page.waitForFunction(()=>pSearch?.card?.id==='SD001');
+  await activate(page.locator('#resolveSearch'));
+  await page.waitForFunction(()=>!pSearch);
+ }finally{
+  await page.evaluate(()=>{Math.random=window.shrineCacheRandom;delete window.shrineCacheRandom});
+ }
+}
+
+isolated('Four stocked Shrine Search awards pay for the Ashen Wardblade after the actual Q036 loot',async({page,serverURL})=>{
+ test.setTimeout(95000);
+ await open(page,serverURL);
+ const visits=[['Q028','LT068',1,0],['Q029','LT070',1,1],['Q030','LT068',2,1],['Q032','LT070',2,2]];
+ for(const [index,[quest,material,spirits,silver]] of visits.entries()){
+  if(index===0)await page.evaluate(prepare,{quest,material});
+  else await page.evaluate(({source,quest,material})=>(0,eval)('('+source+')')({quest,material,prior:structuredClone(g)}),
+   {source:prepare.toString(),quest,material});
+  await paidCache(page);
+  await expect.poll(()=>page.evaluate(inspect)).toMatchObject({quest,location:'L107',actions:2,searches:1,
+   inventory:{LT068:spirits,LT070:silver},spiritStock:2-spirits,silverStock:2-silver});
+ }
+ await page.evaluate(source=>(0,eval)('('+source+')')({quest:'Q036',prior:structuredClone(g)}),prepare.toString());
+ const choice=page.getByRole('group',{name:'Mountain Heart choice'}).getByRole('button',{name:'Harmonize the Mountain Heart',exact:true});
+ await expect(choice).toHaveCount(0);
+ await activate(page.locator('#attack'));await activate(choice);
+ await expect.poll(()=>page.evaluate(inspect)).toMatchObject({mountain:'Completed',ended:true,location:'L124',spiritStock:0,silverStock:0,wardbladeStock:1,
+  inventory:{LT068:2,LT070:2,LT095:1,LT100:1,LT155:1,LT159:1,EQ119:0},awards:[{quest:'Q036',event:'WE012',
+   mountainHeartEmber1061:{itemId:'LT155',status:'awarded',hero:'Aldric'},mountainHeartCrystal1061:{itemId:'LT159',status:'awarded',hero:'Aldric'}}]});
+ const before=await page.evaluate(inspect);
+ await activate(page.getByRole('button',{name:'Downtime: Shop / Sell / Trade / Craft / Equipment',exact:true}));
+ await activate(page.locator('#invTabDowntime'));
+ const activity=page.locator('[data-downtime-hero33622="Aldric"]');
+ await activate(activity.getByRole('button',{name:'Craft',exact:true}));await expect(activity).toContainText('Chosen: Craft');
+ await activate(page.locator('#invTabCrafting'));
+ await activate(page.getByRole('button',{name:'Visit Legendary Forge',exact:true}));
+ await expect(page.locator('#craftLocation')).toHaveText('Aldric · High Forge · Legendary Forge');
+ await page.locator('#craftSearch').fill('CR098');
+ const row=page.locator('#craftingList .craftRecipe').filter({hasText:'CR098 — Ashen Wardblade'});
+ for(const requirement of ['Blessed Silver x2','Corrupted Totem Core x1','Spirit Essence x2','Dwarven Steel Bar x1']){
+  await expect(row).toContainText(requirement);
+ }
+ const quote=await page.evaluate(()=>recipeState(ascDowntimeRules33622.recipe('CR098'),'Aldric').downtimeCraft33622);
+ expect(quote).toMatchObject({goldSpent:250,materialSubstitution:null,consumeCrystal:false});
+ const craft=row.getByRole('button',{name:'Craft',exact:true});
+ await activate(craft);
+ const expected={...before,gold:before.gold-250,wardbladeStock:0,inventory:{LT068:0,LT070:0,LT095:0,LT100:0,LT155:1,LT159:1,EQ119:1},
+  discard:[...before.discard,'LT070','LT070','LT095','LT068','LT068','LT100']};
+ await expect.poll(()=>page.evaluate(inspect)).toEqual(expected);await expect(craft).toBeDisabled();
+ const saved=await page.evaluate(()=>buildSaveFile('Earned Ashen Wardblade'));
+ await page.reload({waitUntil:'domcontentloaded'});await page.waitForFunction(()=>window.ascQuestTransition33626?.ready());
+ await page.evaluate(payload=>{lobbyClose();applyLoadedSave(payload)},saved);
+ expect(await page.evaluate(inspect)).toEqual(expected);
+});

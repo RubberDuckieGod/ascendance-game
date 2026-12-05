@@ -586,7 +586,7 @@ function applyCooldowns(g,data,actor){
 }
 function craftPlan(recipe,inventory,lookup,crystal){
  const materials=(recipe.materials||[]).map(m=>({...m}));let substitution=null;
- if(crystal)for(const material of materials){
+ if(crystal&&!materials.some(({id})=>id==='LT159'))for(const material of materials){
   const loot=lookup(material.id);
   if(loot?.crafting===false||loot?.quest||loot?.category==='Trade Good'||
      ['LT098','LT100','LT105'].includes(material.id)||!/^(Rare|Epic)$/i.test(loot?.rarity||''))continue;

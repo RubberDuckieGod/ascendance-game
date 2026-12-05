@@ -73,6 +73,7 @@ function goldIngotFixture() {
 const materialStockVersions = {
  ironOreStock1061:3, refinedIronStock1061:4, steelIngotStock1061:6, obsidianStock1061:3, hardwoodStock1061:3,
  leatherHideStock1061:3, fineLeatherStock1061:3, linenClothStock1061:3, dwarvenSteelStock1061:3,fineSilkStock1061:3,goblinToothStock1061:3,goblinBannerScrapStock1061:3,
+ manaCrystalStock1061:2,spiritEssenceStock1061:2,blessedSilverStock1061:2,
 };
 for (const [material, itemId, stockField, extraCopies, otherId, otherField, priorVersion] of [
  ['Iron Ore', 'LT031', 'ironOreStock1061', 1, 'LT038', 'refinedIronStock1061'],
@@ -83,6 +84,9 @@ for (const [material, itemId, stockField, extraCopies, otherId, otherField, prio
  ['Dwarven Steel Bar from a one-copy save', 'LT100', 'dwarvenSteelStock1061', 2, 'LT038', 'refinedIronStock1061'],
  ['Dwarven Steel Bar from a two-copy save', 'LT100', 'dwarvenSteelStock1061', 1, 'LT038', 'refinedIronStock1061', 2],
  ['Fine Silk', 'LT106', 'fineSilkStock1061', 2, 'LT038', 'refinedIronStock1061'],
+ ['Mana Crystal', 'LT062', 'manaCrystalStock1061', 1, 'LT068', 'spiritEssenceStock1061'],
+ ['Spirit Essence', 'LT068', 'spiritEssenceStock1061', 1, 'LT070', 'blessedSilverStock1061'],
+ ['Blessed Silver', 'LT070', 'blessedSilverStock1061', 1, 'LT068', 'spiritEssenceStock1061'],
  ['Goblin Tooth', 'LT072', 'goblinToothStock1061', 2, 'LT038', 'refinedIronStock1061'],
  ['Goblin Banner Scrap', 'LT073', 'goblinBannerScrapStock1061', 2, 'LT038', 'refinedIronStock1061'],
 ]) test(`${material} stock migrates a serialized legacy room once and survives compatibility sync and restart`, {timeout: 20000}, async () => {
@@ -156,7 +160,8 @@ test('CR151 room discovers Forge-Shrine through paid Explore, then refines stock
    edges:{N:1,E:1,S:0,W:1},revealed:true,visited:true,enemies:[]}};
   game.pool=[shrine];game.round=1;game.lyra.x=0;
   game.inventory.Aldric=[item('LT097',1),item('LT059',1),item('LT068',1)];
-  game.lootDeck=['LT039','LT070','LT015'];game.lootDiscard=[];
+  game.lootDeck=['LT039','LT070','LT015','LT068','LT070'];game.lootDiscard=[];
+  Object.assign(game.campaign,{spiritEssenceStock1061:2,blessedSilverStock1061:2});
   await fs.writeFile(file,JSON.stringify({state:{game,adventureStarted32723:true}}));
   host = await startHost(dir,port);
   const aldric=await connect(port,'Aldric'),lyra=await connect(port,'Lyra');
@@ -224,7 +229,9 @@ test('CR151 room discovers Forge-Shrine through paid Explore, then refines stock
   const after=(await rejoined.state()).data.game;
   assert.equal(after.gold,beforeCraft.data.game.gold-30);
   assert.equal(after.actions,beforeCraft.data.game.actions);
-  assert.deepEqual(after.lootDeck,['LT039','LT015']);
+  assert.deepEqual(after.lootDeck,['LT039','LT015','LT068','LT070']);
+  assert.equal(after.campaign.spiritEssenceStock1061,2);
+  assert.equal(after.campaign.blessedSilverStock1061,2);
   assert.deepEqual(after.lootDiscard,['LT097','LT059','LT068']);
   assert.deepEqual(after.inventory.Aldric,[item('LT070',1)]);
   assert.equal(firstVisit.sacredForgeDiscovered(after),true);
@@ -771,6 +778,58 @@ function mountainHeartRoomFixture(instance){
  game.lyra.x=0;
  return game;
 }
+
+test('CR098 at the earned Legendary Forge settles the finite Wardblade once and retains Q036 loot', {timeout: 20000}, async () => {
+ const dir=await fs.mkdtemp(path.join(os.tmpdir(),'asc-ashen-wardblade-room-'));
+ const players=[];
+ let host;
+ try{
+  const instance='ashen-wardblade-room',port=await reservePort(),game=mountainHeartRoomFixture(instance),file=path.join(dir,room+'.json');
+  game.gold=300;
+  game.inventory.Aldric=[item('LT070',2),item('LT095',1),item('LT068',2),item('LT100',1)];
+  game.lootDeck=['LT159','LT155'];game.equipmentDecks={Legendary:['EQ008','EQ027','EQ119']};
+  Object.assign(game.campaign,{spiritEssenceStock1061:2,blessedSilverStock1061:2});
+  await fs.writeFile(file,JSON.stringify({state:{game,adventureStarted32723:true}}));
+  host=await startHost(dir,port);
+  const aldric=await connect(port,'Aldric'),lyra=await connect(port,'Lyra');players.push(aldric,lyra);
+  const initial=await aldric.state(),choice={id:'ashen-wardblade-victory',choice:'Harmonize',baseRevision:initial.revision,campaignId:instance,questEpoch33626:epoch};
+  const earned=await aldric.wait(aldric.send('Q036_MOUNTAIN_HEART_CHOICE',choice),packet=>packet.data?.id===choice.id);
+  assert.equal(earned.type,'Q036_MOUNTAIN_HEART_CHOICE_ACK',earned.data.reason);
+  assert.deepEqual(earned.data.receipt.mountainHeartEmber1061,{itemId:'LT155',status:'awarded',hero:'Aldric'});
+  assert.deepEqual(earned.data.receipt.mountainHeartCrystal1061,{itemId:'LT159',status:'awarded',hero:'Aldric'});
+  const token=legacy.token((await aldric.state()).data.game);
+  assert.equal((await aldric.command({id:'ashen-wardblade-activity',op:'ACTIVITY',type:'Craft',token})).type,'DOWNTIME_COMMAND_ACK');
+  const before=(await aldric.state()).data.game;
+  const craft={id:'ashen-wardblade-craft',op:'CRAFT_RECIPE',type:'CraftRecipe',recipeId:'CR098',craftSite:'L089',token};
+  await fs.mkdir(file+'.tmp');
+  const failed=await aldric.command(craft);
+  assert.match(failed.data.reason,/could not be saved/);
+  assert.deepEqual((await aldric.state()).data.game,before);
+  await fs.rmdir(file+'.tmp');
+  const success=await aldric.command(craft);
+  assert.equal(success.type,'DOWNTIME_COMMAND_ACK',success.data.reason);
+  assert.equal(success.data.result.goldSpent,250);
+  assert.equal(success.data.result.materialSubstitution,null);
+  const peer=(await lyra.state()).data.game;
+  for(const player of players)player.socket.terminate();
+  await stopHost(host);host=await startHost(dir,port);
+  const rejoined=await connect(port,'Aldric',aldric.token);players.push(rejoined);
+  const replay=await rejoined.command(craft);assert.equal(replay.data.duplicate,true);
+  assert.deepEqual(replay.data.result,success.data.result);
+  for(const saved of [peer,(await rejoined.state()).data.game]){
+   assert.equal(saved.gold,before.gold-250);
+   assert.equal(saved.actions,before.actions);assert.deepEqual(saved.tiles,before.tiles);
+   assert.deepEqual(saved.lootDiscard,['LT070','LT070','LT095','LT068','LT068','LT100']);
+   assert.deepEqual(saved.equipmentDecks.Legendary,[]);
+   assert.deepEqual(saved.inventory.Aldric.filter(row=>['LT155','LT159','EQ119'].includes(row.id)),
+    [item('LT155',1),item('LT159',1),{key:'equipment:EQ119',kind:'equipment',id:'EQ119',qty:1}]);
+   assert.deepEqual(questRewards.mountainHeartChoiceReceipt(saved),earned.data.receipt);
+  }
+ }finally{
+  for(const player of players)player.socket.terminate();
+  await stopHost(host);await fs.rm(dir,{recursive:true,force:true});
+ }
+});
 
 test('Q036 room victory transfers one Eternal Forge Ember and unlocks a durable visit to the Legendary Forge', {timeout: 20000}, async () => {
  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'asc-legendary-forge-room-'));
