@@ -2928,7 +2928,12 @@ function settleFirstVisitCaches1061(r,game=gameFromRoom3300(r)){
  return entries;
 }
 const beastRewardRandom1061=()=>crypto.randomInt(0,0x100000000)/0x100000000;
-function settleBeastRewards1061(game){return encounterEffects1070.settleBeastRewards(game,{random:beastRewardRandom1061});}
+function settleBeastRewards1061(r,game){
+ const awards=encounterEffects1070.settleBeastRewards(game,{random:beastRewardRandom1061});
+ const paid=awards.find(award=>award.gold>0);
+ if(paid)r.goldContext1067={source:'Encounter reward',hero:paid.hero,cardId:paid.cardId,detail:'Beastmaster Hunt'};
+ return awards;
+}
 function bindFirstVisitCache1061(r,pending,result){
  const game=gameFromRoom3300(r),tile=firstVisitCache1061.identify(game,pending);
  if(!tile)return result;
@@ -3483,7 +3488,7 @@ wss.on('connection',ws=>{
    commitPhaseReactions1061(r.latestState.game,job);
    goblinSignal1061.settle(r.latestState.game,drawSearchLoot3305);
    settleFirstVisitCaches1061(r);
-   settleBeastRewards1061(r.latestState.game);
+   settleBeastRewards1061(r,r.latestState.game);
    q002Strongbox1061.award(r.latestState.game,strongboxBefore1061,ws.role);
    if(entryLootChanged1061)bumpExplore3305(r);
    if(!saveRoomState(rn,r.latestState)&&reactionBaseline){
@@ -4017,7 +4022,7 @@ wss.on('connection',ws=>{
      const signalAwards=goblinSignal1061.settle(trial,drawSearchLoot3305);if(signalAwards.length)result.goblinSignalLoot1061=signalAwards;
      const huntAward=owlbearHunt1061.settle(trial);if(huntAward)result.owlbearHuntVictory1061=huntAward;
      const cacheAwards=settleFirstVisitCaches1061(r,trial);if(cacheAwards.length)result.firstVisitCaches1061=cacheAwards;
-     settleBeastRewards1061(trial);
+     settleBeastRewards1061(r,trial);
      if(result.beastReward?.gold)r.goldContext1067={source:'Encounter reward',hero,cardId:'EN005',detail:'Warg Hunt'};
      if(firstVisitReward1061?.action==='deposit'&&result.reward.gold)cacheRewardContext1061(r,[{hero,locationId:'L033',reward:result.reward}]);
      if(firstVisitReward1061?.action==='forgotten-runes'&&result.reward.gold)cacheRewardContext1061(r,[{hero,locationId:'L049',reward:result.reward}]);
@@ -4407,7 +4412,7 @@ wss.on('connection',ws=>{
    let witnessStarted1058=false;
    for(const change of result.applied||[]){if(!change.from||!change.to||change.from.x===change.to.x&&change.from.y===change.to.y)continue;const h=change.hero;if(h===hero&&partyResourceSources1058.witnessStart(g,h,change.from,change.to,resourceDie1058))witnessStarted1058=true;if(C1058.entry(g,h,change.from,change.to,resourceDie1058,{forced:h!==hero,commandId:id+':'+h}).length)witnessStarted1058=true;const destKey=change.to.x+','+change.to.y,dest=g.tiles?.[destKey];if(dest?.visited&&firstVisit1061.catalog[dest.id]?.campaign&&firstVisit1061.entry(g,destKey,h)){result.explorationChanged=true;result.changed=true;}const escort=C1058.escortArrival(g,h);if(escort.granted)witnessStarted1058=true;}
    const cacheAwards=enemyProof1074.changed?settleFirstVisitCaches1061(r,g):[];
-   const beastAwards=enemyProof1074.changed?settleBeastRewards1061(g):[];
+   const beastAwards=enemyProof1074.changed?settleBeastRewards1061(r,g):[];
    if(witnessStarted1058||cacheAwards.length||beastAwards.length){ensureResourceStore3310(r);r.resourceSeq3310++;r.latestState.resourceAuthority3310={version:ROOM_RESOURCE_VERSION_3310,seq:r.resourceSeq3310};g.resourceAuthority3310={...r.latestState.resourceAuthority3310};}
    const statusTurnEnded33627=endActiveStunnedHero33627(r);if(statusTurnEnded33627)result.changed=true;rememberHeroCommand3303(r,id);
    if(result.changed){r.heroSeq3303=Number(r.heroSeq3303||0)+1;if(result.explorationChanged)bumpExplore3305(r);saveRoomState(rn,r.latestState)}
@@ -4599,7 +4604,7 @@ wss.on('connection',ws=>{
    const strongboxKeyAward1061=q002Strongbox1061.award(g,strongboxBefore1061,hero,result.applied);
    if(gold1065.granted){r.goldContext1067={source:'Encounter reward',hero,detail:'Combat completion'};debugEvent('ROOM_ENCOUNTER_GOLD_1065',{room:rn,hero,amount:gold1065.granted,gold:g.gold});}
    const cacheAwards=settleFirstVisitCaches1061(r,g),huntAward=owlbearHunt1061.settle(g);
-   const beastAwards=settleBeastRewards1061(g);
+   const beastAwards=settleBeastRewards1061(r,g);
    if(gold1065.granted||signalAwards.length||cacheAwards.length||beastAwards.length||strongboxKeyAward1061||huntAward){result.changed=true;ensureResourceStore3310(r);r.resourceSeq3310++;r.latestState.resourceAuthority3310={version:ROOM_RESOURCE_VERSION_3310,seq:r.resourceSeq3310};g.resourceAuthority3310={...r.latestState.resourceAuthority3310};r.revision=Number(r.revision||0)+1;}
    if(encounterClosed33627.closed){result.changed=true;r.revision=Number(r.revision||0)+1;debugEvent('ROOM_ENCOUNTER_CLOSED_33627',{room:rn,hero,token:encounterClosed33627.token,id:encounterClosed33627.id})}
    if(Number(r.resourceSeq3310||0)>combatResourceBefore1075.baseSeq&&enemyWorld1074.scope(g)===combatResourceBefore1075.scope)r.combatResourceRebase1075={...combatResourceBefore1075,afterSeq:Number(r.resourceSeq3310)};
@@ -4669,7 +4674,7 @@ wss.on('connection',ws=>{
    if(result.error){reject(result.error);return}
    if(result.changed){
     const g=r.latestState.game;r.resourceSeq3310++;
-    if(result.combatChanged){const signalAwards=goblinSignal1061.settle(g,drawSearchLoot3305);if(signalAwards.length)result.goblinSignalLoot1061=signalAwards;const cacheAwards=settleFirstVisitCaches1061(r,g);if(cacheAwards.length)result.firstVisitCaches1061=cacheAwards;settleBeastRewards1061(g);}
+    if(result.combatChanged){const signalAwards=goblinSignal1061.settle(g,drawSearchLoot3305);if(signalAwards.length)result.goblinSignalLoot1061=signalAwards;const cacheAwards=settleFirstVisitCaches1061(r,g);if(cacheAwards.length)result.firstVisitCaches1061=cacheAwards;settleBeastRewards1061(r,g);}
     r.latestState.resourceAuthority3310={version:ROOM_RESOURCE_VERSION_3310,seq:r.resourceSeq3310};g.resourceAuthority3310={...r.latestState.resourceAuthority3310};
     if(result.actionsSpent){t.actions[hero]=Math.max(0,Number(t.actions[hero]||0)-result.actionsSpent);setHeroActions3300(g,hero,t.actions[hero]);t.seq++;applyTurnAuthorityToGame3300(r);}
     if(result.combatChanged){ensureEnemyIds3301(g,r);r.combatSeq3301++;}
@@ -5013,7 +5018,7 @@ wss.on('connection',ws=>{
      if(writ.status==='awarded')(receipt.questItems??=[]).push(questRewards33622.heroWrit);
     }
    }
-   if(!failedQuestReset3302){goblinSignal1061.settle(merged.game,drawSearchLoot3305);settleFirstVisitCaches1061(r,merged.game);settleBeastRewards1061(merged.game);}
+   if(!failedQuestReset3302){goblinSignal1061.settle(merged.game,drawSearchLoot3305);settleFirstVisitCaches1061(r,merged.game);settleBeastRewards1061(r,merged.game);}
    if(!failedQuestReset3302)q002Strongbox1061.award(merged.game,strongboxBefore1061,ws.role);
    if(!failedQuestReset3302&&owlbearHunt1061.settle(merged.game)){
     const campaign=merged.game.campaign;

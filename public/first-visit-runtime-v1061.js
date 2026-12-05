@@ -389,7 +389,11 @@ function loadRules(){
 function localLedger(){
  if(!g||online())return;
  const R=globalThis.ascHotfix1067;
- if(ledgerGame!==g){ledgerGame=g;opening=g.goldLedger1067||null;}
+ const recorded=g.goldLedger1067;
+ // A named transaction may have committed its receipt directly before the next render.
+ if(ledgerGame!==g||recorded?.scope===R.scope(g)&&Number(recorded.sequence)>Number(opening?.sequence||0)){
+  ledgerGame=g;opening=recorded||null;
+ }
  const last=Array.isArray(g.adventureLog)?g.adventureLog[0]:'';
  opening=R.ledger(g,opening,{hero:typeof controlledHero==='function'?controlledHero():'',source:'Local gold adjustment',detail:last||'',...(ledgerContext1069||{})});
 }

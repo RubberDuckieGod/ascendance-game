@@ -91,7 +91,11 @@ function install(){
   }
  }
  const originalRender=window.render;if(typeof originalRender==='function')window.render=function(){
-  if(typeof g!=='undefined'&&g&&!boundRoom())R.settleBeastRewards(g);
+  if(typeof g!=='undefined'&&g&&!boundRoom()){
+   const prior=g.goldLedger1067;
+   const award=R.settleBeastRewards(g).find(result=>result.gold>0);
+   if(award)window.ascHotfix1067.ledger(g,prior,{source:'Encounter reward',hero:award.hero,cardId:award.cardId,detail:'Beastmaster Hunt'});
+  }
   const result=originalRender.apply(this,arguments);hazardUI();beastRewardUI();return result;
  };
  const button=document.getElementById('resolveEnc');if(button)button.onclick=()=>window.resolveEnc();

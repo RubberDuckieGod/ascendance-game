@@ -36,6 +36,8 @@ async function openEncounter(page,id,severity,loot,carried){
      g.lootDeck.filter(id=>id==='LT087').length!==2||g.lootDeck.filter(id=>id==='LT086').length!==1)throw Error('Wrong fresh beast material stock.');
   if(id==='EN004'&&['LT079','LT080'].some(item=>g.lootDeck.filter(card=>card===item).length!==1))
    throw Error('Expected one printed Wolf Pelt and Wolf Fang.');
+  if(id==='EN025'&&['LT075','LT056','LT065'].some(item=>!g.lootDeck.includes(item)))
+   throw Error('Expected physical Raider War Paint, Kingsroot, and Arcane Resin.');
   const placement=legal(forest,heroPos('Aldric')).find(option=>option.dir==='E');
   if(!placement)throw Error('Forest Path must have a printed route from Stonebrook.');
   g.tiles['1,0']={...forest,edges:placement.edges,enc:true,revealed:true,revealResolved:true,visited:false,enemies:[]};
@@ -196,4 +198,47 @@ test('Wolf Pack naturally awards one stocked Wolf Fang after the second actual W
  await page.evaluate(state=>{lobbyClose();applyLoadedSave(state)},saved);
  expect(await held(page,'LT080')).toBe(1);
  expect(await page.evaluate(()=>g.lootDeck)).toEqual(['LT084']);
+});
+
+test('Beastmaster Hunt pays 35 Gold and earns Raider War Paint for a native Goblinbane Oil craft',async({page})=>{
+ await openEncounter(page,'EN025',1,['LT075','LT074'],[['LT056',1],['LT065',1]]);
+ expect(await page.evaluate(()=>g.tiles['1,0'].enemies.map(enemy=>enemy.workbookId))).toEqual(['E020','E001']);
+ expect(await page.evaluate(()=>g.gold)).toBe(400);
+ await defeats(page,2,async left=>{
+  if(left===1){expect(await held(page,'LT075')).toBe(0);expect(await page.evaluate(()=>g.gold)).toBe(400);}
+ });
+ await expect.poll(()=>held(page,'LT075')).toBe(1);
+ const earned=await page.evaluate(()=>({gold:g.gold,stock:g.lootDeck,
+  receipt:g.goldLedger1067.entries.at(-1),
+  reward:Object.values(g.beastEncounterRewards1061).find(row=>row.cardId==='EN025').reward}));
+ expect(earned).toMatchObject({gold:435,stock:['LT074'],receipt:{delta:35,source:'Encounter reward',cardId:'EN025'},
+  reward:{choice:'loot',gold:35,lootIds:['LT075']}});
+ await page.evaluate(()=>{
+  const save=buildSaveFile('Earned Raider War Paint'),game=save.state.game,c=game.campaign;
+  const town=game.tiles['0,0'];
+  if(town?.id!=='L000'||!town.edges)throw Error('The original Stonebrook Location must still be present.');
+  game.tiles={'0,0':{...town,revealed:true,visited:true,revealResolved:true,enemies:[]}};
+  game.hero={x:0,y:0};game.actions=3;
+  const prior={event:'WE001',quest:'Q001',day:1,outcome:'Completed'},end={event:'WE001',quest:'Q003',day:2,outcome:'Completed'};
+  Object.assign(c,{currentQuest:'Q003',activeEvent:'WE001',day:3,downtime:true,lastQuestOutcome:end,history:[prior,end],
+   afterQuestExplore32920:{active:false},afterQuestExploreDismissed32920:{Q003:true},
+   professionMastery3280:{Alchemy:7},factionReputation3342:{},defeatedEnemyNames:['Goblin Captain']});
+  Object.assign(c.questStatus,{Q001:'Completed',Q003:'Completed'});
+  closeInventory();lobbyClose();applyLoadedSave(save);
+ });
+ await page.getByRole('button',{name:'Downtime: Shop / Sell / Trade / Craft / Equipment',exact:true}).evaluate(button=>button.click());
+ await page.locator('#invTabDowntime').evaluate(button=>button.click());
+ await page.locator('[data-downtime-hero33622="Aldric"]').getByRole('button',{name:'Craft',exact:true}).evaluate(button=>button.click());
+ await page.waitForFunction(()=>ascDowntimeRules33622.state(g).activities.Aldric?.type==='Craft');
+ await page.locator('#invTabCrafting').evaluate(button=>button.click());await page.locator('#craftSearch').fill('CR176');
+ const recipe=page.locator('#craftingList .craftRecipe').filter({hasText:'CR176 —'});
+ await expect(recipe).toContainText('Tool: Alchemy Kit');
+ expect(await page.evaluate(()=>ascDowntimeRules33622.craftState(g,'Aldric','CR176'))).toMatchObject({goldSpent:30});
+ await recipe.getByRole('button',{name:'Craft',exact:true}).evaluate(button=>button.click());
+ await expect.poll(()=>page.evaluate(()=>({
+  gold:g.gold,actions:g.actions,stock:g.lootDeck,spent:g.lootDiscard,
+  oil:g.craftedSpecials?.find(record=>record.recipeId==='CR176')
+ }))).toMatchObject({gold:405,actions:3,stock:['LT074'],spent:['LT075','LT056','LT065'],
+  oil:{owner:'Aldric',name:'Goblinbane Oil',resultId:'Consumable'}});
+ for(const id of ['LT075','LT056','LT065'])expect(await held(page,id)).toBe(0);
 });

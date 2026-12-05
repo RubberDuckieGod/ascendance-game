@@ -161,3 +161,66 @@ test('Wolf Pack room awards the one physical Wolf Fang after both spawned Wolves
   assert.equal(rejoined.beastEncounterRewards1061[receipt.id].stage,'resolved');
  }finally{for(const socket of sockets)socket.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
 });
+
+test('Beastmaster Hunt room settles the same 35 Gold and Raider War Paint once after both native spawned enemies',{timeout:20000},async()=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-room-beastmaster-')),port=await freePort(),room='BEASTMASTER-LOOT',sockets=[];
+ const file=path.join(dir,room+'.json'),save=fixture();
+ const printed=require('../public/encounter-deck-rules-33624.js').catalog({}).find(card=>card.id==='EN025');
+ assert.ok(printed);
+ save.tiles['0,0']={id:'L001',name:'Forest Path',terrain:'Forest',traits:['Outdoor'],edges:{N:1,E:1,S:1,W:1},enemies:[]};
+ save.encDeck=[{...printed,fixedSeverity:1}];save.encDiscard=[];save.activeEncounter320=null;
+ save.lootDeck=['LT075','LT074'];save.lootDiscard=[];save.inventory.Aldric=[];save.inventory.Lyra=[];
+ fs.writeFileSync(file,JSON.stringify({state:{game:save,adventureStarted32723:true}}));
+ let child;
+ const join=async(hero,token)=>{
+  const socket=await connect(port,room,hero);sockets.push(socket);
+  const at=socket.send('JOIN',token?{rejoinToken3321:token}:{});
+  await socket.wait(at,m=>m.type==='ROOM_STATE');
+  return {socket,token:(await socket.wait(at,m=>m.type==='REJOIN_CREDENTIAL')).data.token};
+ };
+ const game=async socket=>(await socket.canonical()).data.game;
+ try{
+  child=await start(dir,port);
+  const {socket:actor,token}=await join('Aldric'),{socket:peer}=await join('Lyra');
+  assert.equal((await actor.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+  const draw=await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{source:'Travel',origin:{x:0,y:0,hero:'Aldric'}});
+  assert.equal(draw.type,'EXPLORATION_COMMAND_ACK',draw.data.reason);
+  assert.equal(draw.data.result.pending.card.id,'EN025');
+  const encounterSerial33621=draw.data.result.pending.encounterSerial33621;
+  const resolved=await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{encounterSerial33621});
+  assert.equal(resolved.type,'EXPLORATION_COMMAND_ACK',resolved.data.reason);
+  const before=await game(peer),enemies=before.tiles['0,0'].enemies;
+  assert.deepEqual(enemies.map(enemy=>enemy.workbookId),['E020','E001']);
+  const [receipt]=Object.values(before.beastEncounterRewards1061),paint={id:'LT075',kind:'loot',key:'loot:LT075',qty:1};
+  assert.equal(receipt.stage,'combat');assert.equal(before.gold,save.gold);assert.deepEqual(before.lootDeck,save.lootDeck);
+  const kill=(enemy,id)=>({id,changes:[{enemyId:enemy.roomEnemyId3301,hpDelta:-enemy.hp,remove:true}]});
+  assert.equal((await actor.rpc('COMBAT_COMMAND',null,kill(enemies[0],'HUNT-WOLF'))).type,'COMBAT_COMMAND_ACK');
+  assert.equal((await game(peer)).gold,before.gold);
+  assert.deepEqual((await game(peer)).lootDeck,before.lootDeck);
+  const action=kill(enemies[1],'HUNT-RAIDER');
+  assert.equal((await peer.rpc('COMBAT_COMMAND',null,action)).type,'COMBAT_COMMAND_REJECTED');
+  fs.mkdirSync(file+'.tmp');
+  assert.match((await actor.rpc('COMBAT_COMMAND',null,action)).data.reason,/Encounter combat could not be saved/);
+  fs.rmdirSync(file+'.tmp');
+  const rolledBack=await game(actor);
+  assert.equal(rolledBack.gold,before.gold);
+  assert.deepEqual(rolledBack.lootDeck,before.lootDeck);
+  const last=await actor.rpc('COMBAT_COMMAND',null,action);
+  assert.equal(last.type,'COMBAT_COMMAND_ACK',last.data.reason);
+  const after=await game(peer);
+  assert.equal(after.gold,before.gold+35);assert.deepEqual(after.lootDeck,['LT074']);
+  assert.deepEqual(after.inventory.Aldric,[paint]);assert.deepEqual(after.inventory.Lyra,[]);
+  assert.equal(after.activeEncounter320,null);
+  assert.deepEqual(after.beastEncounterRewards1061[receipt.id].reward,{choice:'loot',gold:35,lootIds:['LT075']});
+  const gold=after.goldLedger1067.entries.at(-1);
+  assert.equal(gold.delta,35);assert.equal(gold.source,'Encounter reward');assert.equal(gold.cardId,'EN025');
+  assert.equal((await actor.rpc('COMBAT_COMMAND',null,action)).data.duplicate,true);
+  for(const socket of sockets)socket.close();
+  await stop(child);child=await start(dir,port);
+  const {socket:restored}=await join('Aldric',token);
+  assert.equal((await restored.rpc('COMBAT_COMMAND',null,action)).data.duplicate,true);
+  const fresh=await game(restored);
+  assert.equal(fresh.gold,after.gold);assert.deepEqual(fresh.lootDeck,after.lootDeck);
+  assert.deepEqual(fresh.inventory.Aldric,[paint]);assert.deepEqual(fresh.goldLedger1067,after.goldLedger1067);
+ }finally{for(const socket of sockets)socket.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
+});
