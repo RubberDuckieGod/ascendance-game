@@ -668,10 +668,37 @@ async function resolvedHeroDamage(en,p,target,damage,{mark=true}={}){
  if(dealt>0)queueStormwoven(game,en,target.id,before,after);
  if(mark)markEnemyHeroDamage(en,target.id,dealt);
  enemyAfterDamage322(en,p,target,dealt);
+ if(dealt===0)await steelLongswordRiposte1061(game,en,target.id,before,after);
  if(dealt===0&&G().equipped?.[target.id]?.Shield==='EQ080')await spikedShield(en,target.id,before,after);
  return {before,after,dealt};
 }
 function equipmentPhaseId(){return immediateJobId||window.ascRoomPhaseWorker33625?.id?.()}
+async function steelLongswordRiposte1061(game,en,hero,before,after){
+ if(G()!==game||before!==after||enemyAttack?.meta.melee!==true||immediateWorker||
+    !enemyTurns.some(turn=>turn.game===game&&turn.enemy===en)||!W.steelLongswordRiposteReady(game,hero,en))return;
+ const phaseTxnId=equipmentPhaseId(),bound=boundObjectiveRoom(),target=W.find(game,en,false),hitId=enemyHitId1061(en);
+ const hit={hitId,melee:true,heroHpBefore:before,heroHpAfter:after};
+ let expectation;
+ if(bound){
+  if(!online()||!phaseTxnId||!en.roomEnemyId3301||!hitId)return;
+  const route=enemyEntryRoutes1074.get(en);
+  const evidence={...hit,enemyId:en.roomEnemyId3301,enemyKey:target.key,enemyHpBefore:num(en.hp),
+   beforeState:copy(en.enemyState1074||{}),heroConditions:copy(S.body(game,hero).conditions||[]),enemyConditions:copy(en.conditions||[]),
+   ...(route?.token===phaseTxnId?{route:route.keys}:{})};
+  const reply=await roomEquipmentDamage(hero,phaseTxnId,'steelLongswordRiposte1061',evidence);
+  expectation=reply.riposte;
+  if(!expectation||G()!==game)return;
+ }
+ let result;
+ damageDepth++;
+ try{result=W.steelLongswordRiposte(game,hero,en,hit,options())}finally{damageDepth--}
+ if(expectation&&(!result||JSON.stringify(expectation)!==JSON.stringify(result.receipt)))throw Error('Steel Longsword Riposte no longer matches the authenticated Enemy turn.');
+ if(!result?.defeated)return;
+ if(typeof window.recordKill32521==='function')window.recordKill32521(hero,en,'Steel Longsword — Riposte');
+ else window.creditKill3259?.(hero,en,'Steel Longsword — Riposte');
+ target.t.enemies=target.t.enemies.filter(enemy=>enemy!==en);
+ window.q001AfterEnemyDefeat();
+}
 async function offerMaleficEcho(enemy,status){
  const gg=G(),hero='Veyra',actor=S.body(gg,hero),token=enemy?.statusEnemyToken33627,found=W.find(gg,enemy,false);
  if(!found||!token||enemy.statusActivation33627?.start!==token||enemy.statusActivation33627?.end===token||
@@ -994,10 +1021,14 @@ const postDamageCounters1061={
  Lucien:{id:'H015-005',label:'Riposte',cost:1,requiresDamage:false},
 };
 function enemyHitId1061(en){
+ const active=enemyAttack?.en===en?enemyAttack:null;
+ if(active?.hitId)return active.hitId;
  const turn=enemyTurns.findLast(entry=>entry.enemy===en);
  if(!turn)return boundObjectiveRoom()?null:crypto.randomUUID();
  turn.attackOrdinal=(turn.attackOrdinal||0)+1;
- return turn.id+'/'+turn.attackOrdinal;
+ const hitId=turn.id+'/'+turn.attackOrdinal;
+ if(active)active.hitId=hitId;
+ return hitId;
 }
 async function postDamageCounter1061(en,hero,hit){
  const game=G(),rule=postDamageCounters1061[hero],unit=S.body(game,hero);
