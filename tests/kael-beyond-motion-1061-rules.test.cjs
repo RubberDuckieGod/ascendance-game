@@ -6,6 +6,7 @@ const Rules=require('../public/kael-beyond-motion-1061.js');
 const Attack=require('../public/enemy-hero-attack-v1074.js');
 const World=require('../public/enemy-world-v1074.js');
 const Downtime=require('../public/downtime-rules-33622.js');
+const Maul=require('../public/maul-of-the-mountain-1061.js');
 
 const hero='Kael',context={turnHero:hero};
 const enemy=(id,hp=1,armor=0)=>({id:'E001',roomEnemyId3301:id,name:id,hp,max:hp,armor,conditions:[]});
@@ -93,4 +94,62 @@ test('An etched Beyond Motion shot adds only to the loaded primary and keeps the
  assert.equal(shot.enemyDamage[1].hpAfter,18);
  assert.equal(Rules.receipt(game).attacks[0].etched,true);
  assert.equal(Attack.crossbowUnloaded(game,hero),true);
+});
+
+test('Each Beyond Motion Maul strike settles its own Earthbreaker choice before the next step',()=>{
+ const {game,mount}=state('EQ023');
+ game.tiles['1,0'].enemies=[enemy('first',40)];
+ game.tiles['2,0'].enemies=[enemy('second',40)];
+ assert.equal(move(game,'1,0').cost,0);
+ assert.ok(hit(game,'first').enemyDamage[0].hpAfter<40);
+ const first=Maul.pending(game,hero)[0];
+ assert.equal(first.weapon,mount.attachment.targetId);
+ assert.equal(first.target,'first');
+ assert.equal(Rules.receipt(game).attacks[0].etched,true);
+ assert.equal(game.heroRuntimeStates.Kael.actions,3);
+ const waiting=structuredClone(game);
+ assert.match(move(game,'2,0').error,/Resolve the Earthbreaker choice/);
+ assert.match(choose(game,'finish').error,/Resolve the Earthbreaker choice/);
+ assert.match(Maul.decide(game,'Aldric',first.id,'2,0').error,/expired/);
+ assert.deepEqual(game,waiting);
+ assert.equal(Maul.decide(game,hero,first.id,'2,0').moved,true);
+ assert.equal(World.find(game,'first').key,'2,0');
+ assert.equal(move(game,'2,0').cost,0);
+ assert.deepEqual(quote(game).targets.map(row=>row.id),['second']);
+ assert.match(hit(game,'first').error,/has not already attacked/);
+ assert.ok(hit(game,'second').enemyDamage[0].hpAfter<40);
+ const second=Maul.pending(game,hero)[0],hp=World.find(game,'second').en.hp;
+ assert.notEqual(second.id,first.id);
+ assert.equal(Maul.decide(game,hero,second.id,Maul.decline).declined,true);
+ assert.equal(World.find(game,'second').en.hp,hp);
+ assert.match(Maul.decide(game,hero,first.id,'2,0').error,/expired/);
+ assert.equal(choose(game,'finish').beyondPending,false);
+ assert.equal(game.heroRuntimeStates.Kael.actions,3);
+});
+
+test('The final free Maul strike can still Push or apply exactly one Heavy Impact when immovable',()=>{
+ function fifth(immovable){
+  const {game,mount}=state('EQ023');
+  game.tiles['5,0'].enemies=[enemy('fifth',40)];
+  if(immovable)game.tiles['5,0'].enemies[0].conditions=['Immovable'];
+  for(const [index,id] of ['first','second','third','fourth','fifth'].entries()){
+   assert.equal(move(game,`${index+1},0`).cost,0);
+   assert.equal(hit(game,id).beyondPending,index<4);
+  }
+  assert.equal(Rules.receipt(game).finished,true);
+  const last=Rules.receipt(game).attacks[4];
+  assert.equal(last.weaponInstanceId,mount.attachment.targetId);
+  assert.equal(last.etched,true);
+  assert.equal(game.heroRuntimeStates.Kael.actions,3);
+  return {game,last};
+ }
+ const legal=fifth(false),blocked=fifth(true);
+ const offers=Maul.pending(legal.game,hero);
+ assert.equal(offers.length,1);
+ assert.equal(offers[0].target,'fifth');
+ assert.match(choose(legal.game,'finish').error,/Resolve the Earthbreaker choice/);
+ assert.equal(Maul.decide(legal.game,hero,offers[0].id,Maul.decline).declined,true);
+ assert.deepEqual(Maul.pending(blocked.game,hero),[]);
+ assert.equal(blocked.last.damage,legal.last.damage+1);
+ assert.equal(blocked.last.hpAfter,legal.last.hpAfter-1);
 });
