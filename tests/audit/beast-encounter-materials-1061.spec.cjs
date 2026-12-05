@@ -384,7 +384,7 @@ test('LT082 Warg Hunt transfers one physical Thick Beast Hide and Fortress Plate
 
 test('LT082 solo Beastmaster Hunt pays 35 Gold and one physical Hide only after all four enemies',async({page},info)=>{
  const stock=['LT084','LT082','LT082'];
- await openEncounter(page,'EN025',7,stock,[],null,{actions:5});
+ await openEncounter(page,'EN025',7,stock,[],null,{actions:6});
  let target='Warg';
  page.removeAllListeners('dialog');
  page.on('dialog',dialog=>{
@@ -400,12 +400,12 @@ test('LT082 solo Beastmaster Hunt pays 35 Gold and one physical Hide only after 
    actions:g.actions,stage:hunt.stage,reward:hunt.reward,active:g.activeEncounter320?.id??null};
  });
  const before=await read();
- expect(before).toMatchObject({stock,gold:400,held:[],enemies:['E007','E029','E001','E001'],actions:4,stage:'combat',active:'EN025'});
+ expect(before).toMatchObject({stock,gold:400,held:[],enemies:['E007','E029','E001','E001'],actions:5,stage:'combat',active:'EN025'});
  let partial;
  await defeats(page,4,async left=>{
   if(left===3){
    partial=await read();
-   expect(partial).toEqual({...before,enemies:['E007','E001','E001'],actions:3});
+   expect(partial).toEqual({...before,enemies:['E007','E001','E001'],actions:4});
    const saved=await page.evaluate(()=>buildSaveFile('Warg defeated, Hunt still active'));
    await page.evaluate(state=>{lobbyClose();applyLoadedSave(state)},saved);
    expect(await read()).toEqual(partial);
@@ -414,7 +414,7 @@ test('LT082 solo Beastmaster Hunt pays 35 Gold and one physical Hide only after 
   if(left>0)expect(await read()).toMatchObject({stock,gold:400,held:[],stage:'combat'});
  });
  const expected={stock:['LT084','LT082'],gold:435,held:[{id:'LT082',kind:'loot',key:'loot:LT082',qty:1}],
-  enemies:[],stage:'resolved',active:null,actions:0,reward:{choice:'loot',gold:35,lootIds:['LT082']}};
+  enemies:[],stage:'resolved',active:null,actions:1,reward:{choice:'loot',gold:35,lootIds:['LT082']}};
  await expect.poll(read).toEqual(expected);
  const saved=await page.evaluate(()=>buildSaveFile('One stocked Thick Beast Hide'));
  await page.evaluate(state=>{lobbyClose();applyLoadedSave(state)},saved);
