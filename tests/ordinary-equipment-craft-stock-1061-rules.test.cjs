@@ -14,7 +14,7 @@ const loot=(id,qty=1)=>({id,kind:'loot',key:`loot:${id}`,qty});
 const sites={
  'Master Forge':['L089','High Forge'],'Arcane Forge':['L089','High Forge'],'Legendary Forge':['L089','High Forge'],
  'Sacred Forge':['L107','Forge-Shrine'],'Master Workbench':['L088','Ironhaven'],
- "Enchanter's Loom":['L129','Spirit Court'],'Enchanting Table':['L129','Spirit Court'],
+ "Enchanter's Loom":['L129','Spirit Court'],'Enchanting Table':['L129','Spirit Court'],'Sacred Bench':['L129','Spirit Court'],
 };
 function fixture(row){
  const [location,name]=sites[row.tool]||['L000','Stonebrook'];
@@ -46,33 +46,71 @@ for(const [group,rows] of [['remaining rows',physical.filter(row=>!bearRecipes.h
   assert.equal(rows.length,group==='Bear rows'?4:104);
   for(const row of rows){
    const {id,resultId}=row,rarity=stockRarity(row),g=fixture(row);
+   const service=id==='CR061'?{firstVisit:{site:'L129',discount:10}}:undefined;
    const existing=structuredClone(g);
    assert.match(rules.equipmentResultStock(g,row).error,new RegExp(`${rarity} Equipment Deck`),id);
    assert.deepEqual(g,existing,id);
-   const empty=rules.craft(g,'Aldric',id);
-   // This separate printed unlock has no current Sacred Bench proof. Its deck fence still applies.
-   if(id==='CR061')assert.match(empty.error,/Unlock: Access to Sacred crafting/,id);
-   else assert.match(empty.error,new RegExp(`${rarity} Equipment Deck`),id);
+   const empty=rules.craft(g,'Aldric',id,service);
+   assert.match(empty.error,new RegExp(`${rarity} Equipment Deck`),id);
    assert.deepEqual(g,existing,id);
    g.equipmentDecks[rarity].push(resultId);
    const stocked=structuredClone(g),stock=rules.equipmentResultStock(g,row);
    assert.equal(stock.deck[stock.index],resultId,id);
    assert.deepEqual(g,stocked,id);
-   if(id==='CR061')continue;
-   const quote=rules.craftState(g,'Aldric',id);
+   const quote=rules.craftState(g,'Aldric',id,service?.firstVisit);
    assert.equal(quote.error,undefined,`${id}: ${quote.error}`);
    assert.deepEqual(g,stocked,id);
-   assert.equal(rules.craft(g,'Aldric',id).error,undefined,id);
+   assert.equal(rules.craft(g,'Aldric',id,service).error,undefined,id);
    assert.deepEqual(g.equipmentDecks,existing.equipmentDecks,id);
    assert.deepEqual(g.inventory.Aldric.filter(item=>item.id===resultId),[equipment(resultId)],id);
    assert.equal(g.gold,stocked.gold-quote.goldSpent,id);
    assert.equal(g.actions,stocked.actions,id);
    const retry=structuredClone(g);
-   assert.ok(rules.craft(g,'Aldric',id).error,id);
+   assert.ok(rules.craft(g,'Aldric',id,service).error,id);
    assert.deepEqual(g,retry,id);
   }
  });
 }
+
+test('CR061 requires the friendly clear Spirit Court Reflection Offering for a stocked Consecrated Rosary',()=>{
+ const g=fixture(rules.recipe('CR061')),tile=g.tiles['0,0'];
+ delete tile.facilities;
+ g.equipmentDecks.Rare=['EQ105'];
+ assert.match(rules.craftState(g,'Aldric','CR061').error,/Reflection Offering/);
+ g.hero.x=1;
+ assert.equal(rules.firstVisitRecipes(g,'Aldric','L129').some(q=>q.recipeId==='CR061'),true);
+ g.tiles={'1,0':tile};
+ assert.equal(firstVisit.entry(g,'1,0','Aldric'),true);
+ const rec=firstVisit.rows(g).L129;
+ const service=()=>firstVisit.serviceChoices(g,rec,'Aldric').find(choice=>choice.key==='craft:CR061');
+ assert.equal(service()?.label,'Craft Consecrated Rosary — 70 Gold');
+ g.campaign.factionReputation3342.spiritCourt=0;
+ assert.equal(service(),undefined);
+ g.campaign.factionReputation3342.spiritCourt=1;
+ tile.enemies=[{id:'E040',hp:4}];
+ assert.equal(service(),undefined);
+ tile.enemies=[];
+ g.campaign.facilityChanges={L129:{disabled:['Sacred Bench']}};
+ assert.equal(service(),undefined);
+ delete g.campaign.facilityChanges;
+ g.hero.x=0;
+ assert.equal(service(),undefined);
+ g.hero.x=1;
+ g.equipmentDecks.Rare=[];
+ assert.equal(service(),undefined);
+ g.equipmentDecks.Rare=['EQ105'];
+ const offered=firstVisit.execute(g,'Aldric',{feature:'L129',action:'choose',option:0,target:'Aldric'});
+ assert.deepEqual(offered.pending?.choices,['craft:CR061']);
+ const result=firstVisit.execute(g,'Aldric',{feature:'L129',action:'pick',indices:[0]});
+ assert.equal(result.resolved,true,result.error);
+ assert.equal(firstVisit.campaignUsed(g,'L129'),true);
+ assert.deepEqual(g.inventory.Aldric,[equipment('EQ105')]);
+ assert.deepEqual(g.equipmentDecks.Rare,[]);
+ assert.deepEqual(g.lootDiscard,['LT070','LT068','LT059']);
+ assert.equal(g.gold,9930);
+ assert.equal(g.actions,3);
+ assert.equal(service(),undefined);
+});
 
 test('physical stock protects legacy crafting without reclassifying established starter copies, sites, or named artifacts',()=>{
  const starter=rules.recipe('CR002'),g=fixture(starter);
