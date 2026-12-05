@@ -1708,7 +1708,7 @@ function planArcaneMissile1061(g,cmd,hero,events){
  if(claim===undefined&&!tagged.length)return null;
  const fail={error:'Arcane Missile needs Vaelis’s exact paid card, its resolved Attack, and one different Enemy.'};
  if(hero!=='Vaelis'||g.phase!=='Hero Phase'||g.roomAuthority3300?.turnHero!==hero||
-    !enemyWorld1074.vampiricLongsword(g,hero)||!claim||tagged.length!==2||
+    (!enemyWorld1074.vampiricLongsword(g,hero)&&!enemyWorld1074.bloodletterAxe(g,hero))||!claim||tagged.length!==2||
     !isDeepStrictEqual(claim,{cardUid:claim.cardUid,primaryEventId:claim.primaryEventId,secondaryEventId:claim.secondaryEventId}))return fail;
  const [primary,secondary]=tagged,first=primary.attack,second=secondary.attack;
  if(first.eventId!==claim.primaryEventId||second.eventId!==claim.secondaryEventId||

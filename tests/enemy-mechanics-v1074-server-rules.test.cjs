@@ -2704,15 +2704,16 @@ test('EN040 Evasive Maneuver authenticates Lyra’s voluntary Reaction and commi
  assert.deepEqual(Object.values(E.arrowsMoveState(disk)),[{hero:'Lyra',round:1}]);
 });
 
-test('Paid Arcane Missile source and ordered second target exact socket proof',async()=>{
- const name='ARCMISSILEPROOF',uid='actual-arcane-missile';
+for(const weapon of ['EQ007','EQ019'])test(`Paid Arcane Missile with ${weapon} verifies the ordered, distinct second target`,async()=>{
+ const bloodletter=weapon==='EQ019',secondHp=bloodletter?3:1;
+ const name='ARCMISSILEPROOF'+weapon,uid='actual-arcane-missile';
  const game=fixture('E031',{enemy:{hp:18},setup(g,enemy){
   g.partyHeroes=['Vaelis','Lyra'];g.activeHero='Vaelis';
   g.heroRuntimeStates={Vaelis:{x:0,y:0,hp:5,maxHp:10,actions:3,conditions:[],hand:[{id:'H004-002',name:'Arcane Missile',uid,cost:1,speed:'Action',traits:'Arcane; Spell',category:'Attack'}],discard:[],deck:[]}};
-  g.equipped.Vaelis={Weapon:'EQ007',Accessory:[]};g.levels.Vaelis=1;g.xp.Vaelis=0;g.inventory.Vaelis=[];
+  g.equipped.Vaelis={Weapon:weapon,Accessory:[]};g.levels.Vaelis=1;g.xp.Vaelis=0;g.inventory.Vaelis=[];
   Object.assign(g.tiles['0,0'],{id:'L068',traits:['City','Academic','Arcane'],enemies:[]});
   const second=C.get('E002');
-  g.tiles['1,0'].enemies=[enemy,{...copy(second),enemyId:'E002',enemyUid1074:'missile-secondary',hp:1,conditions:[],enemyState1074:{}}];
+  g.tiles['1,0'].enemies=[enemy,{...copy(second),enemyId:'E002',enemyUid1074:'missile-secondary',hp:secondHp,conditions:[],enemyState1074:{}}];
   g.tiles['2,0'].enemies=[{...copy(second),enemyId:'E002',enemyUid1074:'missile-distant',hp:1,conditions:[],enemyState1074:{}}];
   g.campaign.currentQuest='Q013';g.campaign.activeEvent='WE005';
   g.adventureStarted32723=true;
@@ -2729,7 +2730,7 @@ test('Paid Arcane Missile source and ordered second target exact socket proof',a
   {enemyId:second.roomEnemyId3301,incoming:1,afterDamage:1,beforeState:{...second.enemyState1074},attack:{attackerId:'Vaelis',attackerKind:'hero',eventId:'missile-follow',
    isAttack:false,weaponAttack:false,ranged:true,damageType:'Physical',arcaneMissileSecond1061:true}}];
  const claim={cardUid:uid,primaryEventId:'missile-primary',secondaryEventId:'missile-follow'};
- const payload={weaponAttack33621:{arcaneMissile1061:claim},enemyEvents1074:events,changes:[{enemyId:second.roomEnemyId3301,hpDelta:-1,remove:true}]};
+ const payload={weaponAttack33621:{arcaneMissile1061:claim},enemyEvents1074:events,changes:[{enemyId:second.roomEnemyId3301,hpDelta:-1,...(bloodletter?{}:{remove:true})}]};
  const rpc=(player,id,changes={})=>player.rpc('COMBAT_COMMAND','',{id,...payload,...changes});
  assert.equal((await rpc(peer,'wrong-missile-owner')).type,'COMBAT_COMMAND_REJECTED');
  assert.equal((await rpc(owner,'reverse-missile',{enemyEvents1074:[...events].reverse()})).type,'COMBAT_COMMAND_REJECTED');
@@ -2741,21 +2742,31 @@ test('Paid Arcane Missile source and ordered second target exact socket proof',a
  const rolledBack=(await peer.canonical()).data.game,retained=rolledBack.heroRuntimeStates.Vaelis;
  assert.equal(retained.hp,5);assert.equal(retained.actions,3);assert.equal(retained.discard.length,0);
  assert.equal(retained.hand.some(row=>row.uid===uid),true);
- assert.equal(rolledBack.tiles['1,0'].enemies[1].hp,1);assert.equal(W.buffs(rolledBack,'Vaelis','attack'),0);
+ assert.equal(rolledBack.tiles['1,0'].enemies[1].hp,secondHp);assert.equal(W.buffs(rolledBack,'Vaelis','attack'),0);
  const accepted=await rpc(owner,'actual-missile');
  assert.equal(accepted.type,'COMBAT_COMMAND_ACK',accepted.data.reason);
- assert.deepEqual(accepted.data.arcaneMissile1061,{...claim,secondaryEnemyId:second.roomEnemyId3301,damage:1,killed:true});
+ assert.deepEqual(accepted.data.arcaneMissile1061,{...claim,secondaryEnemyId:second.roomEnemyId3301,damage:1,killed:!bloodletter});
  const after=(await peer.canonical()).data.game,body=after.heroRuntimeStates.Vaelis;
- assert.equal(body.hp,6);assert.equal(body.actions,2);assert.equal(body.hand.filter(row=>row.uid===uid).length,0);
- assert.equal(body.discard.filter(row=>row.uid===uid).length,1);assert.equal(after.heroKills3259.Vaelis,1);
+ assert.equal(body.hp,bloodletter?5:6);assert.equal(body.actions,2);assert.equal(body.hand.filter(row=>row.uid===uid).length,0);
+ assert.equal(body.discard.filter(row=>row.uid===uid).length,1);assert.equal(after.heroKills3259?.Vaelis||0,bloodletter?0:1);
  assert.equal(body.playedSpellRound,1);assert.equal(after.enemyRules1074.runicSpellweaver1061.cardUid,uid);
- assert.equal(W.buffs(after,'Vaelis','attack'),1);assert.equal(typeof after.enemyRules1074.receipts.lifeDrain1061.Vaelis,'string');
- assert.equal(after.tiles['1,0'].enemies.length,1);assert.equal(after.tiles['1,0'].enemies[0].hp,18);
+ assert.equal(W.buffs(after,'Vaelis','attack'),bloodletter?0:1);
+ assert.equal(typeof after.enemyRules1074.receipts.lifeDrain1061?.Vaelis,bloodletter?'undefined':'string');
+ assert.equal(after.tiles['1,0'].enemies.length,bloodletter?2:1);
+ assert.equal(after.tiles['1,0'].enemies[0].hp,18);
+ assert.deepEqual(after.tiles['1,0'].enemies[0].conditions,[]);
+ if(bloodletter){
+  const wounded=after.tiles['1,0'].enemies[1];
+  assert.equal(wounded.hp,secondHp-1);
+  assert.deepEqual(wounded.conditions,['Bleeding']);
+  assert.equal(wounded.statusDurations33628.Bleeding.duration,'Until removed.');
+ }
  assert.equal(after.tiles['2,0'].enemies[0].hp,1);
  assert.equal((await rpc(owner,'actual-missile')).data.duplicate,true);
  const saved=JSON.parse(fs.readFileSync(path.join(dir,name+'.json'),'utf8')).state.game;
- assert.equal(saved.heroRuntimeStates.Vaelis.hp,6);
- assert.equal(saved.heroKills3259.Vaelis,1);
+ assert.equal(saved.heroRuntimeStates.Vaelis.hp,bloodletter?5:6);
+ assert.equal(saved.heroKills3259?.Vaelis||0,bloodletter?0:1);
+ if(bloodletter)assert.deepEqual(saved.tiles['1,0'].enemies[1].conditions,['Bleeding']);
 });
 
 test('EN040 Sidestep commits Lucien’s authenticated voluntary Move with the two-Action charge',async()=>{

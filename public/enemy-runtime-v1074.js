@@ -2497,7 +2497,7 @@ function install(){
   const claims=unknown?null:{wand,staff,spellweaver:firstSpell,progression,parallel,vaelis};
   const wearsRune=online()&&globalThis.ascEquipmentInstances1061?.weaponEtchingDamage(game,hero,game?.equipped?.[hero]?.Weapon);
   const arcaneMissile=hero==='Vaelis'&&card.id==='H004-002'&&online()&&game.phase==='Hero Phase'&&
-   S.wearWeapon(game,hero,'EQ007')&&!free&&!realityClaim&&
+   (S.wearWeapon(game,hero,'EQ007')||W.bloodletterAxe(game,hero))&&!free&&!realityClaim&&
    window.extraCardActionCost32611?.(hero,card,S.body(game,hero))===1;
   if(arcaneMissile)arcaneMissilePlay1061={game,cardUid:card.uid,firstEvent:game.pendingEnemyEvents1074?.length||0};
   if(claims&&(wand||staff||firstSpell||vaelis))activeRunicCasts.set(key,{game,hero,claims});
