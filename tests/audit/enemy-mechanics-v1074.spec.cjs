@@ -69,10 +69,10 @@ function fixture(options={}){
   Object.assign(body,{actions:options.turnActions?.[hero]??3,hp:80,maxHp:80,conditions:[],stealth:false,...placement});delete body.key;
   if(hero==='Aldric')g.hero={x:point[0],y:point[1]};else Object.assign(body,{x:point[0],y:point[1]});
   g.levels[hero]=1;g.xp[hero]=0;g.equipped[hero]={Weapon:null,Offhand:null,Armor:null,Accessory:[],...options.equipped?.[hero]};g.inventory[hero]=[];
-  const weapon=g.equipped[hero].Weapon;
-  if(['EQ073','EQ019'].includes(weapon)){
-   const stock=g.equipmentDecks.Epic,index=stock.indexOf(weapon);
-   if(index<0)throw Error('Expected the stocked Epic Weapon.');
+  for(const item of [g.equipped[hero].Weapon,g.equipped[hero].Armor]){
+   if(!['EQ073','EQ019','EQ034','EQ090'].includes(item))continue;
+   const stock=g.equipmentDecks.Epic,index=stock.indexOf(item);
+   if(index<0)throw Error('Expected the stocked Epic Equipment.');
    stock.splice(index,1);
   }
   if(g.equipped[hero].Armor==='EQ092'){
@@ -2053,12 +2053,14 @@ for(const multi of [false,true])test(`${multi?'Two clients':'Solo'}: Spell Refle
  }finally{await room.close();}
 });
 
-for(const multi of [false,true])test(`${multi?'Two clients':'Solo'}: Spell Reflection cancels Rending Claws but keeps the Owlbear Attack damage`,async({browser},info)=>{
+for(const {multi,tidal} of [{multi:false},{multi:true},{multi:true,tidal:true}])
+test(`${multi?'Two clients':'Solo'}: Spell Reflection cancels Rending Claws but keeps the Owlbear Attack damage${tidal?' before Stormwoven Tidal Pull':''}`,async({browser},info)=>{
  const encounter='reflection-rending-claws';
  const room=await setup(browser,{party:['Aldric','Vaelis'],turnActions:{Aldric:2,Vaelis:2},
   heroes:{Vaelis:{key:'-1,0'}},tiles:{'-1,0':{id:'L068',name:"Scholar's Row",terrain:'Urban',
    traits:['Urban','Academic','Arcane'],edges:{W:false,E:true},visited:true,revealResolved:true}},
-  cards:{Vaelis:['H004-009']},equipped:{Vaelis:{Weapon:'EQ019'}},activeEncounterToken:encounter,
+  cards:{Vaelis:['H004-009']},equipped:{Vaelis:{Weapon:'EQ019'},...(tidal?{Aldric:{Weapon:'EQ034',Armor:'EQ090'}}:{})},
+  activeEncounterToken:encounter,
   enemies:[{id:'E028',patch:{enemyState1074:{receipts:{TerrifyingRoar:encounter}}}}]},multi);
  try{
   const offers=[];
@@ -2083,14 +2085,20 @@ for(const multi of [false,true])test(`${multi?'Two clients':'Solo'}: Spell Refle
    await expect(room.pages[0].locator('#reactionOverlay')).toBeHidden();
    await choice.getByRole('button',{name:'Play Spell Reflection (1 Action)'}).click();
   }
+  if(tidal){
+   const movement=room.pages[0].locator('#reactionOverlay');
+   await expect(movement).toContainText('Tidal Pull');
+   await expect(room.pages[1].locator('#reactionOverlay')).toBeHidden();
+   await movement.getByRole('button',{name:'Push to Enemy rules road 1'}).click();
+  }
   await round;
-  const view=page=>page.evaluate(()=>{
-   const enemy=g.tiles['0,0'].enemies.find(enemy=>enemyId322(enemy)==='E028');
+  const view=page=>page.evaluate(tile=>{
+   const enemy=g.tiles[tile].enemies.find(enemy=>enemyId322(enemy)==='E028');
    return {hp:enemy?.hp,bleeding:ascStatusRules33627.has(enemy,'Bleeding'),aldric:heroCurrentHp('Aldric'),
     duration:enemy?.statusDurations33628?.Bleeding?.duration,aldricBleeding:heroHasCondition('Aldric','Bleeding')};
-  });
+  },tidal?'1,0':'0,0');
   const outcome=await view(room.pages[0]);
-  expect(outcome).toMatchObject({hp:16,bleeding:true,duration:'Until removed.',aldricBleeding:false});
+  expect(outcome).toMatchObject({hp:tidal?15:16,bleeding:true,duration:'Until removed.',aldricBleeding:false});
   expect(outcome.aldric).toBeLessThan(before);
   expect(outcome.aldric).toBeGreaterThan(0);
   for(const page of room.pages)expect(await view(page)).toEqual(outcome);
@@ -2099,6 +2107,11 @@ for(const multi of [false,true])test(`${multi?'Two clients':'Solo'}: Spell Refle
     packet=>packet.type==='ENEMY_CHOICE_RESULT1074'&&packet.data.spellReflection1061)?.data.spellReflection1061);
    expect(result).toMatchObject({targets:['Aldric'],arcane:true,ability:'E028.RendingClaws',hitId:expect.stringMatching(/\/1$/),
     retaliation:{hpBefore:18,hpAfter:16,damage:2,deepWounds:{applied:true}}});
+   if(tidal){
+    const push=await room.pages[0].evaluate(()=>enemyAudit1074.packets.find(
+     packet=>packet.type==='ENEMY_CHOICE_RESULT1074'&&packet.data.phaseTidalPull1061)?.data);
+    expect(push).toMatchObject({answeredBy:'Aldric',phaseTidalPull1061:{enemyId:result.enemyId,destination:'1,0'}});
+   }
    expect(offers).toHaveLength(0);
   }else{
    expect(offers).toHaveLength(1);expect(offers[0]).toContain('Rending Claws');
