@@ -2623,7 +2623,7 @@ function q024DamageWard(g,hero,{tileKey,turnHero=g?.activeHero,pending=false,com
   for(const row of all(g).filter(row=>enemyId(row.en)==='E045')){
    const enemy=row.en,before=enemy.hp;
    const hit=damageEnemy(g,enemy,3,{attackerId:hero,attackerKind:'hero',eventId:commandId?commandId+':'+row.uid:null,
-    isAttack:false,damageType:'True',equipmentRider1061:true},options);
+    isAttack:false,damageType:'True',equipmentRider1061:true},{...options,deepWounds:false});
    applied.push({enemyId:enemy.roomEnemyId3301||row.uid,hpBefore:before,hpAfter:enemy.hp,damage:hit.damage,removed:hit.defeated});
    if(hit.defeated&&g.roomAuthority3300)row.t.enemies=row.t.enemies.filter(figure=>figure!==enemy);
   }

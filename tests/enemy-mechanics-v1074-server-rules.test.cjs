@@ -3039,6 +3039,7 @@ test('Q024 room spends the last Crown Ward Action and actual E050 defeat earns o
   Object.assign(g.campaign,{currentQuest:'Q024',activeEvent:'WE008',day:4,
    questStatus:{Q023:'Completed',Q024:'Available'},history:[{quest:'Q023',event:'WE008',outcome:'Completed',day:3}]});
   g.partyHeroes=['Aldric','Lyra'];g.activeHero='Aldric';g.actions=3;g.gold=20;
+  g.equipped.Aldric.Weapon='EQ019';
   g.equipmentDecks={Rare:[],Legendary:['EQ125','EQ126']};g.lootDeck=['LT031','LT166'];
   g.campaign.genericQuest={id:'Q024',resolved:false,counters:{wards:1,wardHp:1,wardHealth:[0,0,1],haleStrain:3},
    flags:{setup:true,sovereignSurge:true}};
@@ -3074,6 +3075,7 @@ test('Q024 room spends the last Crown Ward Action and actual E050 defeat earns o
  const cleared=(await b.canonical()).data.game;
  assert.equal(cleared.actions,2);assert.equal(cleared.campaign.genericQuest.counters.wardHp,0);
  assert.equal(cleared.tiles['1,0'].enemies[0].hp,2);
+ assert.equal(S.has(cleared.tiles['1,0'].enemies[0],'Bleeding'),false);
  assert.equal(Rewards.recognizedWardens(cleared),false);
 
  const hit=damagePacket(cleared,90,{attackerId:'Aldric'});
