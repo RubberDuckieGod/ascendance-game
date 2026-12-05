@@ -152,3 +152,22 @@ test('LT082 Warg Hunt transfers one physical Thick Beast Hide and Fortress Plate
   gold:g.gold,actions:g.actions,stock:g.equipmentDecks.Epic.filter(id=>id==='EQ093').length,discard:g.lootDiscard
  }))).toEqual({gold:225,actions:3,stock:0,discard:[...Array(6).fill('LT039'),'LT100','LT100','LT050','LT082']});
 });
+
+test('LT050 Warg Hunt gives a stocked Thick Hide and Fortress Plate uses both ordinary Hides',async({page})=>{
+ await openEncounter(page,'EN005',3,['LT084','LT050'],[['LT039',6],['LT100',2],['LT050',1]]);
+ expect(await page.evaluate(()=>g.tiles['1,0'].enemies.map(enemy=>enemy.workbookId))).toEqual(['E029']);
+ expect(await held(page,'LT050')).toBe(1);
+ await expect(page.locator('#beastEncounterReward1061')).toBeHidden();
+ await defeats(page,1);
+ const dialog=page.locator('#firstVisitDialog1061');
+ if(await dialog.isVisible())await dialog.getByRole('button',{name:'Decline this feature'}).click();
+ await page.locator('#beastEncounterReward1061').getByRole('button',{name:'Draw one source-matched Loot card'}).click();
+ await expect.poll(()=>held(page,'LT050')).toBe(2);
+ expect(await page.evaluate(()=>g.lootDeck)).toEqual(['LT084']);
+
+ await forge(page,'Blacksmithing','CR093','Master Forge',175);
+ await expect.poll(()=>held(page,'EQ093')).toBe(1);
+ expect(await held(page,'LT050')).toBe(0);
+ expect(await held(page,'LT082')).toBe(0);
+ expect(await page.evaluate(()=>g.lootDiscard.filter(id=>id==='LT050'))).toEqual(['LT050','LT050']);
+});
