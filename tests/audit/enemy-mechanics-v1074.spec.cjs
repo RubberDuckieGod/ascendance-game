@@ -75,6 +75,11 @@ function fixture(options={}){
    if(index<0)throw Error('Expected the stocked Epic Equipment.');
    stock.splice(index,1);
   }
+  if(g.equipped[hero].Weapon==='EQ016'){
+   const stock=g.equipmentDecks.Rare,index=stock.indexOf('EQ016');
+   if(index<0)throw Error('Expected the one stocked Berserker’s Greataxe.');
+   stock.splice(index,1);
+  }
   if(g.equipped[hero].Armor==='EQ092'){
    const stock=g.equipmentDecks[equipmentById('EQ092').rarity],index=stock.indexOf('EQ092');
    if(index<0)throw Error('Missing the physical Knight’s Plate.');
@@ -2257,4 +2262,66 @@ test('Room: EQ081 reduces the authored direct Physical Bleeding tick at activati
   await evidence(info,room,[{equipment:'EQ081',clauses:['the real Hero activation prevents its 1 Physical Bleeding damage',
    'Poisoned still deals its full 1 and both Conditions persist','rejoining preserves the spent Layered Padding and does not tick again']}]);
  }finally{await room.close();}
+});
+
+for(const multi of [false,true])test(`${multi?'Two clients':'Solo'}: EQ016 Reckless Assault adds only Health cost to the printed Heroic Charge Attack`,async({browser},info)=>{
+ const room=await setup(browser,{party:['Aldric','Lyra'],cards:{Aldric:['H001-020']},equipped:{Aldric:{Weapon:'EQ016'}},
+  heroes:{Aldric:{hp:12,maxHp:14},Lyra:{hp:8,maxHp:8}},
+  enemies:[{id:'E001',key:'1,0',patch:{hp:30,max:30,maxHp:30}}]},multi);
+ const dialogs=[];
+ try{
+  const actor=room.pages[0];
+  actor.removeAllListeners('dialog');
+  actor.on('dialog',dialog=>{
+   const message=dialog.message();
+   dialogs.push(message);
+   if(dialog.type()==='prompt'){
+    const line=message.split('\n').find(row=>row.includes('Enemy rules road 1'));
+    return dialog.accept(line?.match(/^\s*(\d+)[.)]/)?.[1]||'1');
+   }
+   if(dialog.type()==='confirm'&&/Reckless Assault|Aldric may immediately make a basic Attack/.test(message))return dialog.accept();
+   return dialog.dismiss();
+  });
+  const read=page=>page.evaluate(()=>({
+   health:g.hp,allyHealth:g.lyra.hp,aldric:heroPos('Aldric'),lyra:heroPos('Lyra'),actions:heroActionCount('Aldric'),
+   allyActions:heroActionCount('Lyra'),enemyHp:g.tiles['1,0'].enemies[0]?.hp,armor:effArmor(g.tiles['1,0'].enemies[0]),attack:heroAttackValueFor('Aldric'),
+   used:g.heroDiscard.filter(card=>card.id==='H001-020').map(card=>card.uid),
+  }));
+  const before=await read(actor);
+  const card=await actor.evaluate(()=>g.heroHand.find(c=>c.id==='H001-020'));
+  expect(card).toMatchObject({cost:2,speed:'Action'});
+  expect(before).toMatchObject({health:12,enemyHp:30,actions:3,used:[],aldric:{x:0,y:0},lyra:{x:0,y:0}});
+  const unmodified=Math.max(1,before.attack+1-before.armor);
+  const expected={health:11,allyHealth:before.allyHealth,aldric:{x:1,y:0},lyra:before.lyra,actions:before.actions-card.cost,
+   allyActions:before.allyActions,enemyHp:before.enemyHp-unmodified-2,used:[card.uid]};
+  await actor.locator('#hand').getByRole('button',{name:/^Heroic Charge/}).click();
+  for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject(expected);
+  expect(dialogs.filter(message=>message.includes('Reckless Assault'))).toHaveLength(1);
+  let grantProof;
+  if(multi){
+   grantProof=await actor.evaluate(()=>({
+    hits:enemyAudit1074.commands.flatMap(command=>command.message.data.enemyEvents1074||[])
+     .filter(event=>event.attack?.grant?.cardId==='H001-020'),
+    replies:enemyAudit1074.packets.filter(packet=>/^(COMBAT|TURN|HERO|RESOURCE)_COMMAND_REJECTED$/.test(packet.type)),
+   }));
+   expect(grantProof.replies).toEqual([]);
+   expect(grantProof.hits).toHaveLength(1);
+   expect(grantProof.hits[0]).toMatchObject({
+    incoming:unmodified,afterDamage:unmodified+2,attack:{attackerId:'Aldric',recklessAssault1061:true,
+     grant:{byHero:'Aldric',cardId:'H001-020',cardUid:card.uid}},
+   });
+   const saved=await canonical(actor),[spent]=Object.values(saved.enemyRules1074.grantAttackUses);
+   expect(spent).toMatchObject({cost:2});
+   expect(Object.keys(spent.attackers)).toEqual(['Aldric']);
+   await reload(room,1);
+   expect(await read(room.pages[1])).toMatchObject(expected);
+  }else{
+   const saved=await actor.evaluate(()=>buildSaveFile('Reckless Heroic Charge resolved'));
+   await open(actor);
+   await actor.evaluate(raw=>applyLoadedSave(raw),saved);
+   expect(await read(actor)).toMatchObject(expected);
+  }
+  await info.attach('greataxe-heroic-charge-proof',{contentType:'application/json',
+   body:JSON.stringify({multi,card,before,unmodified,expected,dialogs,grantProof})});
+ }finally{await room.close()}
 });

@@ -10012,7 +10012,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
      }else{
        const defeatResolution=h==='Aldric'&&delta<0&&window.ascEnemyRuntime1074?.takeAldricDefeatPayment1061();
        const paymentReason=defeatResolution?'aldric-defeat-payment:'+defeatResolution:reason;
-       const recklessAssault1061=g.pendingEnemyEvents1074?.some(event=>event.attack?.recklessAssault1061===true&&event.attack.attackerId===h);
+       const recklessAssault1061=g.pendingEnemyEvents1074?.some(event=>event.attack?.recklessAssault1061===true&&!event.attack.grant&&event.attack.attackerId===h);
        let left=delta;while(left){const step=Math.max(-6,Math.min(6,left));sendCmd3300('ADJUST_ACTIONS',{delta:step,reason:paymentReason,localActions:local,reaction:reactionAllowed&&step<0,...(arrowsMovePayment1061?{arrowsMovePayment1061}:{}),combatPending33621:!!g.pendingWeaponAttack33621||recklessAssault1061===true,...(recklessAssault1061?{recklessAssault1061:true}:{}),goblinbaneOil1061:g.pendingWeaponAttack33621?.goblinbaneOil1061?.id,transaction:'33621'});roomTurn3300.actions[h]=Number(roomTurn3300.actions[h]||0)+step;left-=step}
      }
    }
@@ -10223,7 +10223,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
        window.ascRoomTurn33618?.commitSpent(mpRole,'runic-weapon-attack-payment');
      else if(enemyEvents1074.some(event=>event.attack?.relentlessFuryAttack1061&&event.attack.attackerId===mpRole))
        window.ascRoomTurn33618?.commitSpent(mpRole,'relentless-fury-attack-payment');
-     else if(enemyEvents1074.some(event=>event.attack?.recklessAssault1061===true&&event.attack.attackerId===mpRole))
+     else if(enemyEvents1074.some(event=>event.attack?.recklessAssault1061===true&&!event.attack.grant&&event.attack.attackerId===mpRole))
        window.ascRoomTurn33618?.commitSpent(mpRole,'reckless-assault-attack-payment');
      else if(enemyEvents1074.some(event=>event.attack?.preciseStrike1061&&event.attack.attackerId===mpRole))
        window.ascRoomTurn33618?.commitSpent(mpRole,'precise-strike-attack-payment');
