@@ -25,7 +25,7 @@ function prepare(online){
  g.activeHero='Aldric';g.phase='Hero Phase';g.round=3;g.actions=3;
  g.campaign.instanceId32537='explorers-compass-native';
  // Keep the authored location cards in a deterministic Exploration order.
- const ids=['L001','L017','L003','L002','L043'];
+ const ids=['L001','L017','L003','L002','L043','L049'];
  g.pool=ids.map(id=>{
   const card=g.pool.find(tile=>tile.id===id);if(!card)throw Error('Missing Q003 location '+id);return card;
  });
@@ -64,7 +64,7 @@ async function anotherExplore(page){
 async function use(page){
  await compass(page).click();await page.waitForFunction(()=>pLoc?.id==='L003');
  await expect(compass(page)).toBeHidden();
- await expect.poll(()=>page.evaluate(progress)).toMatchObject({actions:1,held:1,stocked:0,pool:['L002','L043'],discard:['L001'],used:3});
+ await expect.poll(()=>page.evaluate(progress)).toMatchObject({actions:1,held:1,stocked:0,pool:['L002','L043','L049'],discard:['L001'],used:3});
 }
 async function place(page){
  await page.locator('#placements').getByRole('button',{name:'Place N · rotate 0°'}).click();

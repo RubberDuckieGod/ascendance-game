@@ -51,7 +51,7 @@
  const runicRefinements=new Map([['CR152',2],['CR153',2],['CR154',1]]);
  const isStockRefinement=id=>forgeRefinements.has(id);
  const runicEquipmentStock={CR059:'Rare',CR082:'Rare',CR084:'Uncommon',CR089:'Rare'};
- const reservedEquipmentRarity={CR007:'Common',CR009:'Common',CR011:'Uncommon',CR013:'Uncommon',CR015:'Uncommon',CR016:'Uncommon',CR025:'Rare',CR030:'Rare',CR033:'Rare',CR043:'Common',CR046:'Uncommon',CR049:'Common',CR052:'Uncommon',CR053:'Rare',CR057:'Rare',CR060:'Rare',CR091:'Epic',CR093:'Epic',CR094:'Epic',CR095:'Epic',CR098:'Legendary',CR099:'Legendary',CR101:'Rare',CR102:'Epic',CR103:'Legendary',CR104:'Legendary',CR106:'Legendary',CR110:'Epic',CR114:'Epic',CR115:'Epic',CR125:'Legendary',CR129:'Epic',...runicEquipmentStock};
+ const reservedEquipmentRarity={CR007:'Common',CR009:'Common',CR011:'Uncommon',CR013:'Uncommon',CR015:'Uncommon',CR016:'Uncommon',CR025:'Rare',CR030:'Rare',CR033:'Rare',CR043:'Common',CR046:'Uncommon',CR049:'Common',CR052:'Uncommon',CR053:'Rare',CR057:'Rare',CR060:'Rare',CR091:'Epic',CR092:'Epic',CR093:'Epic',CR094:'Epic',CR095:'Epic',CR098:'Legendary',CR099:'Legendary',CR101:'Rare',CR102:'Epic',CR103:'Legendary',CR104:'Legendary',CR106:'Legendary',CR110:'Epic',CR114:'Epic',CR115:'Epic',CR125:'Legendary',CR129:'Epic',...runicEquipmentStock};
  const stockedWorkbenchRecipes=new Set(['CR043','CR046','CR049']);
  // This named Legendary Artifact is supplied by its printed recipe, outside random Equipment decks.
  const worldTreeBowRecipe='CR122',worldTreeBowId='EQ052',worldTreeBowRarity='Legendary Artifact';

@@ -30,7 +30,7 @@ const craftTest = test.extend({
         if (child.exitCode !== null) throw Error(output);
         try { return (await fetch(`${url}health`)).ok; } catch { return false; }
       }, { timeout: 15000 }).toBe(true);
-      await use({ url });
+      await use({ dir, url });
     } finally {
       if (child.exitCode === null && child.signalCode === null) {
         const ended = once(child, 'exit');
@@ -42,11 +42,12 @@ const craftTest = test.extend({
   },
 });
 
-async function seed(page, server, { completed = true, equipped = false, smelt = false, disabled = false } = {}) {
+async function seed(page, server, { completed = true, equipped = false, smelt = false, disabled = false,
+  stormwoven = false, stock = true, online = false } = {}) {
   await page.goto(server.url, { waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => window.ascDowntime33622 && window.ascFirstVisitRuntime1061?.ready?.());
-  await page.evaluate(({ completed, equipped, smelt, disabled }) => {
-    init('Q025', ['Aldric']);
+  return page.evaluate(({ completed, equipped, smelt, disabled, stormwoven, stock, online }) => {
+    init('Q025', online ? ['Aldric', 'Lyra'] : ['Aldric']);
     g.campaign.instanceId32537 = 'coal-arcane-forge-audit';
     if (!ascMasterworksDowntimeCapability1061.activateFresh(g)) throw Error('The fixture did not activate Masterworks.');
     if (g.tiles['0,0'].id !== 'L088') throw Error('Q025 should start at Ironhaven.');
@@ -59,17 +60,18 @@ async function seed(page, server, { completed = true, equipped = false, smelt = 
     Object.assign(g.campaign, {
       day: 2, downtime: true, lastQuestOutcome: outcome, history: [outcome],
       afterQuestExplore32920: { active: false }, afterQuestExploreDismissed32920: { Q025: true },
-      professionMastery3280: { Blacksmithing: 7 }, factionReputation3342: {},
+      professionMastery3280: stormwoven ? { Enchanting: 7 } : { Blacksmithing: 7 }, factionReputation3342: {},
     });
     g.campaign.questStatus.Q025 = completed ? 'Completed' : 'Available';
-    if (disabled) g.campaign.facilityChanges = { L089: { disabled: ['Forge', 'Master Forge'] } };
+    if (disabled) g.campaign.facilityChanges = { L089: { disabled: stormwoven ? ['Arcane Forge'] : ['Forge', 'Master Forge'] } };
     const visits = ascFirstVisit1061.campaignState(g).used;
     visits.L088 = { hero: 'Aldric', quest: 'Q025', day: 1, declined: true };
     if (!smelt) visits.L089 = { hero: 'Aldric', quest: 'Q025', day: 1, declined: true };
     g.gold = 300;
     g.lootDiscard = [];
     // The fixture starts with materials already carried into Downtime.
-    const materials = smelt ? [['LT031', 2], ['LT034', 2]] : [['LT039', 1], ['LT065', 2], ['LT034', 2], ['LT049', 1]];
+    const materials = stormwoven ? [['LT062', 1], ['LT064', 2], ['LT102', 1]]
+      : smelt ? [['LT031', 2], ['LT034', 2]] : [['LT039', 1], ['LT065', 2], ['LT034', 2], ['LT049', 1]];
     for (const [id, count] of materials) {
       for (let copy = 0; copy < count; copy++) {
         const index = g.lootDeck.indexOf(id);
@@ -79,28 +81,38 @@ async function seed(page, server, { completed = true, equipped = false, smelt = 
     }
     if (!smelt) {
       const copies = g.equipmentDecks.Uncommon;
-      const index = copies.indexOf('EQ054');
-      if (index < 0) throw Error('Expected the Heavy Crossbow in the authored Equipment supply.');
+      const base = stormwoven ? 'EQ087' : 'EQ054';
+      const index = copies.indexOf(base);
+      if (index < 0) throw Error('Expected the base card in the authored Equipment supply: '+base);
       copies.splice(index, 1);
-      if (equipped) g.equipped.Aldric.Weapon = 'EQ054';
-      else addInventoryItem('Aldric', 'EQ054', 'equipment', 1);
+      if (equipped) g.equipped.Aldric[stormwoven ? 'Armor' : 'Weapon'] = base;
+      else addInventoryItem('Aldric', base, 'equipment', 1);
     }
+    if (stormwoven && !stock) g.equipmentDecks.Epic = g.equipmentDecks.Epic.filter(id => id !== 'EQ090');
     lobbySetMultiplayerControls('local', 'LOCAL-COAL-ARCANE-FORGE', 'Aldric');
     lobbyClose();
     if (smelt && !ascFirstVisit1061.entry(g, '0,1', 'Aldric')) throw Error('Could not enter the First Smelt fixture.');
-    render();
-  }, { completed, equipped, smelt, disabled });
+    if (!online) { render(); return; }
+    g.adventureStarted32723 = true;
+    const state = serializableGameState();
+    state.adventureStarted32723 = true;
+    return state;
+  }, { completed, equipped, smelt, disabled, stormwoven, stock, online });
 }
 
-async function openCrossbowRecipe(page) {
+async function openRecipe(page, id, name) {
   await page.getByRole('button', { name: 'Downtime: Shop / Sell / Trade / Craft / Equipment', exact: true }).click();
   await page.locator('#invTabDowntime').click();
   const activity = page.locator('[data-downtime-hero33622="Aldric"]');
   await activity.getByRole('button', { name: 'Craft', exact: true }).click();
   await expect(activity).toContainText('Chosen: Craft');
   await page.locator('#invTabCrafting').click();
-  await page.locator('#craftSearch').fill('CR123');
-  const card = page.locator('#craftingList .craftRecipe').filter({ hasText: 'CR123 — Explosive Crossbow' });
+  await page.locator('#craftSearch').fill(id);
+  return page.locator('#craftingList .craftRecipe').filter({ hasText: `${id} — ${name}` });
+}
+
+async function openCrossbowRecipe(page) {
+  const card = await openRecipe(page, 'CR123', 'Explosive Crossbow');
   await expect(card.locator('.craftMeta')).toContainText('Tier IV · Downtime · 210 Gold · Tool: Arcane Forge');
   await expect(card).toContainText('EQ054 Heavy Crossbow x1');
   for (const label of ['Steel Ingot x1', 'Arcane Resin x2', 'Coal x2']) await expect(card).toContainText(label);
@@ -191,4 +203,89 @@ craftTest('LT034 High Forge First Smelt requires a functioning Forge service', a
     stock: g.lootDeck.filter(id => id === 'LT038').length,
   }))).toEqual({ used: true, gold: 300, actions: 3, iron: 1, coal: 1, refined: 1, stock: 3 });
   expect(errors).toEqual([]);
+});
+
+async function openStormwovenRecipe(page) {
+  const card = await openRecipe(page, 'CR092', 'Stormwoven Mail');
+  await expect(card.locator('.craftMeta')).toContainText('Tier IV · Downtime · 150 Gold · Tool: Arcane Forge');
+  for (const text of ['EQ087 Scale Mail x1', 'Mana Crystal x1', 'Enchanted Dust x2', 'Polished Sapphire x1']) {
+    await expect(card).toContainText(text);
+  }
+  return { card, craft: card.getByRole('button', { name: 'Craft', exact: true }) };
+}
+
+function inspectStormwoven() {
+  const count = id => g.inventory.Aldric.filter(row => row.id === id).reduce((sum, row) => sum + row.qty, 0);
+  return {
+    gold: g.gold, actions: g.actions, armor: g.equipped.Aldric.Armor,
+    scaleMail: count('EQ087'), crystal: count('LT062'), dust: count('LT064'), sapphire: count('LT102'),
+    epicStock: g.equipmentDecks.Epic.filter(id => id === 'EQ090').length,
+    result: g.inventory.Aldric.filter(row => row.id === 'EQ090').map(({ id, kind, qty }) => ({ id, kind, qty })),
+    discard: g.lootDiscard,
+  };
+}
+
+craftTest('CR092 trades exact carried Scale Mail and runic materials for one stocked Stormwoven Mail at the Arcane Forge', async ({ page, server }) => {
+  for (const denied of [{ equipped: true }, { stock: false }, { disabled: true }]) {
+    await seed(page, server, { ...denied, stormwoven: true });
+    const before = await page.evaluate(inspectStormwoven);
+    const recipe = await openStormwovenRecipe(page);
+    await expect(recipe.craft).toBeDisabled();
+    expect(await page.evaluate(inspectStormwoven)).toEqual(before);
+  }
+  await seed(page, server, { stormwoven: true });
+  const recipe = await openStormwovenRecipe(page);
+  const before = await page.evaluate(inspectStormwoven);
+  expect(before).toMatchObject({
+    gold: 300, actions: 3, scaleMail: 1, crystal: 1, dust: 2, sapphire: 1, epicStock: 1, result: [], discard: [],
+  });
+  await expect(recipe.craft).toBeEnabled();
+  await recipe.craft.click();
+  const after = { ...before, gold: 150, scaleMail: 0, crystal: 0, dust: 0, sapphire: 0, epicStock: 0,
+    result: [{ id: 'EQ090', kind: 'equipment', qty: 1 }], discard: ['LT062', 'LT064', 'LT064', 'LT102'] };
+  await expect.poll(() => page.evaluate(inspectStormwoven)).toEqual(after);
+  await expect(recipe.craft).toBeDisabled();
+  await page.evaluate(() => applyLoadedSave(buildSaveFile('Crafted Stormwoven Mail')));
+  await expect.poll(() => page.evaluate(inspectStormwoven)).toEqual(after);
+});
+
+craftTest('Room CR092 settles one physical Stormwoven Mail upgrade and preserves it on rejoin', async ({ browser, server }) => {
+  test.setTimeout(65000);
+  const [hostContext, peerContext] = await Promise.all([browser.newContext(), browser.newContext()]);
+  try {
+    const [host, peer] = await Promise.all([hostContext.newPage(), peerContext.newPage()]);
+    const room = 'STORMWOVENCRAFT' + Date.now();
+    const file = path.join(server.dir, room + '.json');
+    const state = await seed(host, server, { stormwoven: true, online: true });
+    fs.writeFileSync(file, JSON.stringify({ room, state }));
+    await peer.goto(server.url, { waitUntil: 'domcontentloaded' });
+    const join = async (page, hero) => {
+      await page.evaluate(({ room, hero }) => {
+        lobbySetMultiplayerControls('remote', room, hero);
+        mpFreshNewGame32529 = false;
+        mpConnect();
+      }, { room, hero });
+      await page.waitForFunction(() => mpJoinReady && mpConnected() && document.body.dataset.ascAdventureActive === '1');
+    };
+    await join(host, 'Aldric');
+    await join(peer, 'Lyra');
+    const recipe = await openStormwovenRecipe(host);
+    const before = await peer.evaluate(inspectStormwoven);
+    await expect(recipe.craft).toBeEnabled();
+    await recipe.craft.click();
+    const after = { ...before, gold: before.gold - 150, scaleMail: 0, crystal: 0, dust: 0, sapphire: 0, epicStock: 0,
+      result: [{ id: 'EQ090', kind: 'equipment', qty: 1 }], discard: ['LT062', 'LT064', 'LT064', 'LT102'] };
+    await expect.poll(() => peer.evaluate(inspectStormwoven)).toEqual(after);
+    await expect(recipe.craft).toBeDisabled();
+    const saved = JSON.parse(fs.readFileSync(file, 'utf8')).state.game;
+    expect(saved.equipmentDecks.Epic).not.toContain('EQ090');
+    expect(saved.inventory.Aldric.filter(row => row.id === 'EQ090')).toEqual([
+      { id: 'EQ090', kind: 'equipment', key: 'equipment:EQ090', qty: 1 },
+    ]);
+    await host.reload({ waitUntil: 'domcontentloaded' });
+    await join(host, 'Aldric');
+    await expect.poll(() => host.evaluate(inspectStormwoven)).toEqual(after);
+  } finally {
+    await Promise.allSettled([hostContext.close(), peerContext.close()]);
+  }
 });

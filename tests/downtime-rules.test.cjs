@@ -299,6 +299,27 @@ test('Dwarven Steel transfers exactly one card from bounded physical High Forge 
  }
 });
 
+test('Stormwoven Mail needs the actual Arcane Forge, carried Scale Mail and one available Epic copy',()=>{
+ const g=highForgeCrafter('CR092');
+ g.campaign.questStatus={Q025:'Completed'};
+ g.campaign.professionMastery3280={Enchanting:7};
+ g.equipmentDecks={Epic:['EQ090']};
+ const closed=structuredClone(g);closed.campaign.facilityChanges={L089:{disabled:['Arcane Forge']}};
+ unchangedAfterError(closed,()=>rules.craft(closed,'Rowan','CR092'));
+ const noStock=structuredClone(g);noStock.equipmentDecks.Epic=[];
+ unchangedAfterError(noStock,()=>rules.craft(noStock,'Rowan','CR092'));
+ const worn=structuredClone(g);worn.inventory.Rowan.shift();worn.equipped={Rowan:{Armor:'EQ087'}};
+ unchangedAfterError(worn,()=>rules.craft(worn,'Rowan','CR092'));
+ const previouslyCrafted=structuredClone(g);
+ previouslyCrafted.inventory.Rowan.push({key:'equipment:EQ090',kind:'equipment',id:'EQ090',qty:1});
+ unchangedAfterError(previouslyCrafted,()=>rules.craft(previouslyCrafted,'Rowan','CR092'));
+ const result=rules.craft(g,'Rowan','CR092');
+ assert.equal(result.error,undefined);assert.equal(g.gold,850);
+ assert.deepEqual(g.inventory.Rowan,[{key:'equipment:EQ090',kind:'equipment',id:'EQ090',qty:1}]);
+ assert.deepEqual(g.equipmentDecks.Epic,[]);
+ assert.deepEqual(g.lootDiscard,['LT062','LT064','LT064','LT102']);
+});
+
 test('Wood and textile expansions add one new card each without returning held or spent stock',()=>{
  const g=game(),materials=['LT043','LT049','LT051','LT052'];
  Object.assign(g.campaign,{ironOreStock1061:3,refinedIronStock1061:4,steelIngotStock1061:6,obsidianStock1061:3,dwarvenSteelStock1061:3,fineSilkStock1061:3,goblinToothStock1061:3,goblinBannerScrapStock1061:3,
