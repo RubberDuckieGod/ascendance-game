@@ -637,7 +637,6 @@
   try{for(const recipient of recipients){const result=draw(trial,recipient.hero,recipient.rarity,random,['Q048','Q060'].includes(found.quest));if(result.error)return result;if(result.owed)owed.push({...result,quest:found.quest,receipt:found.key,count:1});else awards.push(result)}}catch(_){return {error:'Equipment reward selection failed.'}}
   trial.partyQuestItems??=[];
   if(found.quest==='Q002')locationRules().finishQ002StrongboxVictory(trial,before);
-  if(found.quest==='Q004')trial.partyQuestItems=trial.partyQuestItems.filter(id=>id!=='LT121');
   if(row.item&&!hasQuestItem(trial,row.item))trial.partyQuestItems.push(row.item);
   const signet=found.quest==='Q005'&&q005Rules()?.signetVictory(before)&&settleWarChiefSignet(trial,receipt.day,{actor:options.actor});
   const provenGoblinVictory=found.quest==='Q012'&&goblinBannerVictoryReady(before);

@@ -114,6 +114,52 @@ async function forge(page,profession,recipe,tool,gold){
 }
 
 const held=(page,id)=>page.evaluate(id=>(g.inventory.Aldric||[]).filter(item=>item.id===id).reduce((n,item)=>n+Number(item.qty||0),0),id);
+
+function stageSalveFight({earned,room=false}){
+ init('Q004',room?['Aldric','Lyra']:['Aldric']);
+ const forest=g.pool.find(tile=>tile.id==='L001');
+ g.tiles={'0,0':{...forest,edges:{E:true},revealed:true,revealResolved:true,visited:true,enemies:[encounterEnemy320('E029')]}};
+ if(room){
+  const offsite=g.pool.find(tile=>tile.id==='L002');
+  g.tiles['1,0']={...offsite,edges:{W:true},revealed:true,revealResolved:true,visited:true,enemies:[]};
+  Object.assign(g.lyra,{x:1,y:0,hp:8,actions:0});
+ }
+ g.pool=g.pool.filter(tile=>!Object.values(g.tiles).some(site=>site.id===tile.id));
+ g.equipped.Aldric={Weapon:null,Armor:null,Shield:null,Offhand:null,Accessory:[]};
+ Object.assign(g,{hp:14,actions:3,heroHand:[],activeHero:'Aldric',adventureStarted32723:true});
+ g.campaign.instanceId32537=room?'salve-room-fixture':'salve-solo-fixture';
+ g.inventory.Aldric=earned?.inventory.Aldric||[{id:'LT194',kind:'loot',key:'loot:LT194',qty:1}];
+ g.lootDiscard=earned?.lootDiscard||[];
+ g.craftedSpecials=earned?.craftedSpecials||[{recipeId:'CR177',resultId:'LT194',name:'Warg-Hunter Salve',owner:'Aldric',at:'2026-01-01T00:00:00.000Z'}];
+ if(!room)lobbySetMultiplayerControls('local','SALVE-SOLO','Aldric');
+ lobbyClose();render();
+ const state=serializableGameState();state.adventureStarted32723=true;
+ return state;
+}
+
+function salveFightState(game=g){
+ const log=game.adventureLog||[],hits=log.filter(row=>row.includes('ENEMY ATTACK — Warg')&&row.includes('Aldric'));
+ return {round:game.round,phase:game.phase,hp:game.hp,actions:game.actions,
+  owned:game.inventory.Aldric.filter(row=>row.id==='LT194').reduce((sum,row)=>sum+row.qty,0),
+  discards:game.lootDiscard.filter(row=>row==='LT194').length,ready:!!game.wargHunterSalve1061?.Aldric,
+  raw:Number(hits[0]?.match(/Pre-Reaction Damage (\d+)/)?.[1]||0),
+  reductions:log.filter(row=>row.includes('Warg-Hunter Salve: Aldric prevents')).length};
+}
+
+async function useSalve(page){
+ await page.evaluate(()=>openInventory());
+ const salve=page.locator('#inventoryList .invCard').filter({hasText:'Warg-Hunter Salve'}).getByRole('button',{name:'Use',exact:true});
+ await salve.click();
+ await expect.poll(()=>page.evaluate(salveFightState)).toMatchObject({actions:3,owned:0,discards:1,ready:true});
+ await expect(page.locator('#inventoryList')).toContainText('ready against the next damaging Warg Attack');
+ await page.evaluate(()=>closeInventory());
+}
+
+function verifySalveHit(result){
+ expect(result.raw).toBeGreaterThan(0);
+ expect(result).toMatchObject({round:2,ready:false,owned:0,discards:1,reductions:1,
+  hp:14-Math.max(0,result.raw-2)});
+}
 test('Warg Hunt choice earns its physical Fang and opens Warg-Hunter Crossbow at High Forge',async({page})=>{
  await openEncounter(page,'EN005',3,['LT087','LT084'],[['LT087',1],['LT086',1],['LT039',2]]);
  expect(await page.evaluate(()=>g.tiles['1,0'].enemies.map(enemy=>enemy.workbookId))).toEqual(['E029']);
@@ -154,9 +200,22 @@ test('Warg Hunt earns the single physical Beast Heart and pays the Greataxe or W
  await forge(page,'Alchemy','CR177','Alchemy Kit',30);
  await expect.poll(()=>page.evaluate(()=>g.craftedSpecials?.some(row=>row.recipeId==='CR177'&&row.name==='Warg-Hunter Salve'))).toBe(true);
  const salve=await page.evaluate(()=>({gold:g.gold,actions:g.actions,discard:g.lootDiscard,record:g.craftedSpecials.find(row=>row.recipeId==='CR177')}));
- expect(salve).toMatchObject({gold:370,actions:3,discard:['LT087','LT055','LT085'],record:{owner:'Aldric',resultId:'Consumable'}});
+ expect(salve).toMatchObject({gold:370,actions:3,discard:['LT087','LT055','LT085'],record:{owner:'Aldric',resultId:'LT194'}});
+ expect(await held(page,'LT194')).toBe(1);
  expect(await held(page,'LT085')).toBe(0);
  await info.attach('beast-heart-source-and-recipe-payments',{contentType:'application/json',body:JSON.stringify({source:earned.state.game.beastEncounterRewards1061,axe,salve})});
+ const crafted=await page.evaluate(()=>serializableGameState());
+ await page.evaluate(()=>closeInventory());
+ await page.evaluate(stageSalveFight,{earned:crafted.game});
+ await useSalve(page);
+ const prepared=await page.evaluate(()=>buildSaveFile('Salve prepared'));
+ await openBear(page);
+ await page.evaluate(save=>{lobbySetMultiplayerControls('local','SALVE-SOLO','Aldric');applyLoadedSave(save);lobbyClose()},prepared);
+ expect(await page.evaluate(salveFightState)).toMatchObject({ready:true,owned:0,discards:1});
+ await page.locator('#pass32521').click();
+ await page.locator('#declineReaction').click();
+ await expect.poll(()=>page.evaluate(()=>g.round)).toBe(2);
+ verifySalveHit(await page.evaluate(salveFightState));
 });
 
 test('Spider Webs draws both stocked Venom Sacs after its high-Severity battle and crafts Venomfang',async({page})=>{
@@ -555,3 +614,40 @@ for(const {id,name,price} of [{id:'LT079',name:'Wolf Pelt',price:5},{id:'LT080',
   await info.attach('wolf-material-source-and-sale',{contentType:'application/json',body:JSON.stringify({id,price,earned:earned.state.game.beastEncounterRewards1061,goldBeforeSale:gold,goldAfterSale:gold+price})});
  });
 }
+
+test('LT194 room Salve discards before rejoin and reduces one actual Warg Attack for its owner',async({browser})=>{
+ test.setTimeout(70000);
+ const contexts=await Promise.all([browser.newContext(),browser.newContext()]);
+ const [owner,peer]=await Promise.all(contexts.map(context=>context.newPage()));
+ const room=`SALVE${Date.now()}`,file=path.join(server.dir,`${room}.json`),outcomes=[];
+ try{
+  for(const page of [owner,peer])page.on('websocket',socket=>socket.on('framereceived',({payload})=>{
+   const message=JSON.parse(String(payload));
+   if(/^ROUND_RESOLVE_(ACK|REJECTED)$/.test(message.type))outcomes.push({type:message.type,reason:message.data?.reason});
+  }));
+  await Promise.all([openBear(owner),openBear(peer)]);
+  const state=await owner.evaluate(stageSalveFight,{room:true});
+  fs.writeFileSync(file,JSON.stringify({room,state}));
+  await bearJoin(owner,room,'Aldric');await bearJoin(peer,room,'Lyra');
+  await owner.evaluate(()=>ascRoomTurn33618.claim());
+  await owner.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Aldric');
+  await useSalve(owner);
+  await expect.poll(()=>peer.evaluate(salveFightState)).toMatchObject({owned:0,discards:1,ready:true});
+  await openBear(owner);await bearJoin(owner,room,'Aldric');
+  expect(await owner.evaluate(salveFightState)).toMatchObject({owned:0,discards:1,ready:true});
+  await owner.evaluate(()=>ascRoomTurn33618.end());
+  await peer.evaluate(()=>ascRoomTurn33618.claim());
+  await peer.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Lyra');
+  await peer.evaluate(()=>ascRoomTurn33618.end());
+  const resolver=await Promise.any([owner,peer].map(async page=>{
+   await page.locator('#declineReaction').waitFor({state:'visible',timeout:15000});return page;
+  }));
+  await resolver.locator('#declineReaction').click();
+  await expect.poll(()=>outcomes.at(-1)).toMatchObject({type:'ROUND_RESOLVE_ACK'});
+  const saved=salveFightState(JSON.parse(fs.readFileSync(file,'utf8')).state.game);
+  verifySalveHit(saved);
+  for(const page of [owner,peer])await expect.poll(()=>page.evaluate(salveFightState)).toEqual(saved);
+  await openBear(owner);await bearJoin(owner,room,'Aldric');
+  expect(await owner.evaluate(salveFightState)).toEqual(saved);
+ }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
+});

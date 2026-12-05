@@ -2127,7 +2127,7 @@ test('CR122 visits a functioning Legendary Forge and grants its one named Artifa
 test('Beast Heart remains a one-copy sourced material and CR177 requires a Warg defeat before paid crafting',()=>{
  const row=rules.recipe('CR177');
  assert.deepEqual([row.profession,row.tier,row.tool,row.actions,row.gold,row.unlock,row.resultId],
-  ['Alchemy','III','Alchemy Kit',3,30,'Defeat a Warg','Consumable']);
+  ['Alchemy','III','Alchemy Kit',3,30,'Defeat a Warg','LT194']);
  assert.deepEqual(row.materials.map(({id,qty})=>[id,qty]),[['LT087',1],['LT055',1],['LT085',1]]);
  const g=game();
  g.campaign.professionMastery3280={Alchemy:10,Blacksmithing:10};
@@ -2141,14 +2141,20 @@ test('Beast Heart remains a one-copy sourced material and CR177 requires a Warg 
  assert.match(rules.craft(g,hero,row.id).error,/Defeat a Warg/);
  assert.deepEqual(g,before);
  g.campaign.defeatedEnemyNames.push('Warg');
+ const missing=structuredClone(g);
+ missing.inventory[hero]=missing.inventory[hero].filter(row=>row.id!=='LT085');
+ missing.inventory[hero].push({id:'LT159',kind:'loot',key:'loot:LT159',qty:1});
+ const unspent=structuredClone(missing);
+ assert.match(rules.craft(missing,hero,row.id).error,/Beast Heart/);
+ assert.deepEqual(missing,unspent);
  const result=rules.craft(g,hero,row.id);
  assert.equal(result.error,undefined,result.error);
  assert.equal(result.goldSpent,30);
  assert.equal(g.gold,30);
  assert.deepEqual(g.lootDiscard,['LT087','LT055','LT085']);
- assert.deepEqual(g.inventory[hero],[]);
+ assert.deepEqual(g.inventory[hero],[{id:'LT194',kind:'loot',key:'loot:LT194',qty:1}]);
  assert.deepEqual(g.craftedSpecials.map(({recipeId,resultId,name,owner})=>({recipeId,resultId,name,owner})),
-  [{recipeId:'CR177',resultId:'Consumable',name:'Warg-Hunter Salve',owner:hero}]);
+  [{recipeId:'CR177',resultId:'LT194',name:'Warg-Hunter Salve',owner:hero}]);
  const spent=structuredClone(g);
  assert.match(rules.craft(g,hero,row.id).error,/Missing Warg Fang/);
  assert.deepEqual(g,spent);

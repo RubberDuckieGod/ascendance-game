@@ -147,4 +147,4 @@ function settle(game,approved,strike,{withRules=(_,apply)=>apply(),allowDragonfi
   ...(flamingSword&&base.flamingLongsword?{flamingLongsword:base.flamingLongsword}:{})};
 }
 
-module.exports={rule,offer,settle};
+module.exports={rule,offer,settle,hitFromActivation};

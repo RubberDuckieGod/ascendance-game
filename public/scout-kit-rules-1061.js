@@ -45,8 +45,8 @@ function protectedLocation(game,tile){
   return lastNeededCard(game,tile,candidate=>Object.hasOwn(flags.districts||{},cardId(candidate)),Number(counters.need||3)-Number(counters.saved||0));
  }
  if(quest==='Q004'){
-  const need=game.partyQuestItems?.includes('LT121')?2:3;
-  return lastNeededCard(game,tile,candidate=>candidate?.id!=='L019'&&candidate?.traits?.includes('Forest'),need-Number(generic?.counters?.trails||0));
+  const forest=candidate=>candidate?.id!=='L019'&&(candidate?.terrain==='Forest'||candidate?.traits?.includes('Forest'));
+  return lastNeededCard(game,tile,forest,3-Number(generic?.counters?.trails||0));
  }
  if(quest==='Q008')return lastNeededCard(game,tile,candidate=>['L019','L020'].includes(cardId(candidate))||candidate?.traits?.some(trait=>/Goblin Structure/i.test(trait)),2-Number(generic?.counters?.engines||0));
  if(quest==='Q017')return lastNeededCard(game,tile,candidate=>guildhallCacheSites.includes(cardId(candidate)),Number(generic?.counters?.cacheTarget||3)-Number(generic?.flags?.cacheLocs?.length||0));

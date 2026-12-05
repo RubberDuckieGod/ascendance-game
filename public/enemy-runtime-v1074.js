@@ -236,6 +236,7 @@ function incoming(en,amount,opts={}){
     bannerAttackValues.get(heroAttack)&&W.bannerAttackBonus(gg,event.attackerId))
   log(`BANNER OF UNITY: ${heroDisplayName(event.attackerId)}'s first Attack this round gains +1 Attack.`);
  damageDepth++;try{result=W.damageEnemy(gg,en,amount,event,options({deferNightglassEclipse,equipmentAttackId:event.equipmentAttackId,recordQuickStrike:!online(),maulAttack,recordMaul:!online(),dragonfireAttack,chooseWandCurseHex,consecrationCard33627,
+  suppressQ004Journal:online()&&!equipmentPhaseId(),
   concussiveStrike:committedHeroDamage,sunderingBlow:committedHeroDamage,
   recordConcussiveRoll1061:(kind,roll)=>{concussiveRolls[kind]=roll},
   recordFlamingLongswordRolls:(kind,roll)=>{flamingLongswordRolls[kind]=roll}}))}finally{damageDepth--}
@@ -631,6 +632,11 @@ async function resolveAttack(en,target,meta={}){
 function afterDamage(en,p,target,damage){if(!handles(en))return;const ctx=context(en),h=ctx.heroes.find(x=>x.id===target.id);sourceEffects(en,'afterDamage',[h,damage],{attack:{...(enemyAttack?.meta||{}),preArmorDamage:num(enemyAttack?.lastDie)+num(enemyAttack?.attack),damage}});if(h?.hp<=0)for(const q of W.all(G()))sourceEffects(q.en,'heroDefeat',[h]);}
 async function resolvedHeroDamage(en,p,target,damage,{mark=true}={}){
  const game=G(),before=heroCurrentHp(target.id),damageType=enemyAttack?.meta.damageType;
+ const salve=window.ascWargHunterSalve1061;
+ const wargSalve=salve&&enemyAttack?.en===en&&enemyAttack.targetId===target.id&&W.enemyId(en)==='E029'
+  ?amount=>salve.reduce(game,target.id,en,amount,{log,record:online()&&equipmentPhaseId()?receipt=>{
+   (game[salve.usedField]??={})[target.id]=receipt;
+  }:undefined}):undefined;
  const reaction=window.ascTooAngryToFall1061;
  const phaseTxnId=target.id==='Garruk'&&online()&&equipmentPhaseId();
  let pendingDefeat;
@@ -642,7 +648,7 @@ async function resolvedHeroDamage(en,p,target,damage,{mark=true}={}){
  }:undefined;
  S.heroDamage(game,target.id,damage,{
   damageType,rangedAttack:enemyAttack?.meta.ranged===true,meleeAttack:enemyAttack?.meta.melee===true,
-  armorSuppressed:suppressed(target.id),log,deferDefeat,
+  armorSuppressed:suppressed(target.id),log,deferDefeat,wargSalve,
   minimumHealth:window.ascHealingSummonsRules33627.aegisFloor(game,target.id,enemyAttack?.meta.aegis),
  },amount=>damageHero(target,amount));
  if(pendingDefeat){
@@ -662,10 +668,37 @@ async function resolvedHeroDamage(en,p,target,damage,{mark=true}={}){
  if(dealt>0)queueStormwoven(game,en,target.id,before,after);
  if(mark)markEnemyHeroDamage(en,target.id,dealt);
  enemyAfterDamage322(en,p,target,dealt);
+ if(dealt===0)await steelLongswordRiposte1061(game,en,target.id,before,after);
  if(dealt===0&&G().equipped?.[target.id]?.Shield==='EQ080')await spikedShield(en,target.id,before,after);
  return {before,after,dealt};
 }
 function equipmentPhaseId(){return immediateJobId||window.ascRoomPhaseWorker33625?.id?.()}
+async function steelLongswordRiposte1061(game,en,hero,before,after){
+ if(G()!==game||before!==after||enemyAttack?.meta.melee!==true||immediateWorker||
+    !enemyTurns.some(turn=>turn.game===game&&turn.enemy===en)||!W.steelLongswordRiposteReady(game,hero,en))return;
+ const phaseTxnId=equipmentPhaseId(),bound=boundObjectiveRoom(),target=W.find(game,en,false),hitId=enemyHitId1061(en);
+ const hit={hitId,melee:true,heroHpBefore:before,heroHpAfter:after};
+ let expectation;
+ if(bound){
+  if(!online()||!phaseTxnId||!en.roomEnemyId3301||!hitId)return;
+  const route=enemyEntryRoutes1074.get(en);
+  const evidence={...hit,enemyId:en.roomEnemyId3301,enemyKey:target.key,enemyHpBefore:num(en.hp),
+   beforeState:copy(en.enemyState1074||{}),heroConditions:copy(S.body(game,hero).conditions||[]),enemyConditions:copy(en.conditions||[]),
+   ...(route?.token===phaseTxnId?{route:route.keys}:{})};
+  const reply=await roomEquipmentDamage(hero,phaseTxnId,'steelLongswordRiposte1061',evidence);
+  expectation=reply.riposte;
+  if(!expectation||G()!==game)return;
+ }
+ let result;
+ damageDepth++;
+ try{result=W.steelLongswordRiposte(game,hero,en,hit,options())}finally{damageDepth--}
+ if(expectation&&(!result||JSON.stringify(expectation)!==JSON.stringify(result.receipt)))throw Error('Steel Longsword Riposte no longer matches the authenticated Enemy turn.');
+ if(!result?.defeated)return;
+ if(typeof window.recordKill32521==='function')window.recordKill32521(hero,en,'Steel Longsword — Riposte');
+ else window.creditKill3259?.(hero,en,'Steel Longsword — Riposte');
+ target.t.enemies=target.t.enemies.filter(enemy=>enemy!==en);
+ window.q001AfterEnemyDefeat();
+}
 async function offerMaleficEcho(enemy,status){
  const gg=G(),hero='Veyra',actor=S.body(gg,hero),token=enemy?.statusEnemyToken33627,found=W.find(gg,enemy,false);
  if(!found||!token||enemy.statusActivation33627?.start!==token||enemy.statusActivation33627?.end===token||
@@ -988,10 +1021,14 @@ const postDamageCounters1061={
  Lucien:{id:'H015-005',label:'Riposte',cost:1,requiresDamage:false},
 };
 function enemyHitId1061(en){
+ const active=enemyAttack?.en===en?enemyAttack:null;
+ if(active?.hitId)return active.hitId;
  const turn=enemyTurns.findLast(entry=>entry.enemy===en);
  if(!turn)return boundObjectiveRoom()?null:crypto.randomUUID();
  turn.attackOrdinal=(turn.attackOrdinal||0)+1;
- return turn.id+'/'+turn.attackOrdinal;
+ const hitId=turn.id+'/'+turn.attackOrdinal;
+ if(active)active.hitId=hitId;
+ return hitId;
 }
 async function postDamageCounter1061(en,hero,hit){
  const game=G(),rule=postDamageCounters1061[hero],unit=S.body(game,hero);

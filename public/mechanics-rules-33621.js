@@ -582,6 +582,10 @@ function action(g,h,op,args={}){
   const oil=typeof module==='object'&&module.exports?require('./goblinbane-oil-1061.js'):globalThis.ascGoblinbaneOil1061;
   return oil.prepare(g,h,args,{turnHero:args.turnHero,commandId:args.id});
  }
+ if(op==='USE_WARG_HUNTER_SALVE_1061'){
+  const salve=typeof module==='object'&&module.exports?require('./warg-hunter-salve-1061.js'):globalThis.ascWargHunterSalve1061;
+  return salve.use(g,h,args,{turnHero:args.turnHero,commandId:args.id});
+ }
  if(op==='USE_OWLBEAR_FLETCHING_1061'){
   const fletching=typeof module==='object'&&module.exports?require('./owlbear-fletching-1061.js'):globalThis.ascOwlbearFletching1061;
   return fletching.prepare(g,h,args,{turnHero:args.turnHero,commandId:args.id});

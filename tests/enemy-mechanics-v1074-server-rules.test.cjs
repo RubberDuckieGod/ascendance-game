@@ -1175,3 +1175,56 @@ test('Steel Battle Axe commits one target-specific Sundering use across replay, 
  assert.deepEqual(state[W.steelBattleAxeField],used);
  assert.equal(W.enemyArmor(state,state.tiles['0,0'].enemies[1]),0);
 });
+
+test('Steel Longsword Riposte replays an authenticated Enemy-phase block once and keeps its exact attacker and kill credit',{timeout:20000},async()=>{
+ const {a,b,name}=await room('E001',{enemy:{hp:1},setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q013',activeEvent:'WE005',questStatus:{Q013:'Available'}});
+  g.equipped.Lyra.Weapon='EQ004';
+  g.lyra.conditions=[{name:'Barrier',remaining:1}];
+  g.lyraHand=[{id:'H002-001',name:'Quick Slash',uid:'unused-lyra-card',cost:1,speed:'Action'}];
+ }});
+ const field=W.steelLongswordRiposteField;
+ assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const jobAt=a.messages.length;
+ assert.equal((await b.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await a.wait(jobAt,m=>m.type==='ROUND_RESOLVE')).data;
+ const before=(await a.canonical()).data,game=copy(before.game),enemy=one(game);
+ await W.activationStart(game,enemy);
+ const hit={hitId:enemy.enemyState1074.activationToken+'/1',melee:true,enemyId:enemy.roomEnemyId3301,enemyKey:'0,0',
+  enemyHpBefore:enemy.hp,beforeState:copy(enemy.enemyState1074),heroHpBefore:game.lyra.hp,heroHpAfter:game.lyra.hp,
+  heroConditions:[],enemyConditions:[]};
+ const request={phaseTxnId:job.phaseTxnId,sourceHash1074:C.source.sha256,targetId:'Lyra',[field]:hit};
+ const sendRiposte=(client,id,extra={})=>client.wait(client.send('ENEMY_CHOICE_REQUEST1074',{...request,id,...extra}),
+  m=>m.data?.id===id&&['ENEMY_CHOICE_RESULT1074','ENEMY_CHOICE_REJECTED1074'].includes(m.type));
+ assert.equal((await sendRiposte(b,'RIPOSTE-WRONG-WORKER')).type,'ENEMY_CHOICE_REJECTED1074');
+ assert.match((await sendRiposte(a,'RIPOSTE-NOT-BLOCKED',{[field]:{...hit,heroHpAfter:game.lyra.hp-1}})).data.reason,/dealt no damage/);
+ const approved=await sendRiposte(a,'RIPOSTE-ACTUAL-BLOCK');
+ assert.equal(approved.type,'ENEMY_CHOICE_RESULT1074',approved.data.reason);
+ const pick=approved.data.riposte;
+ assert.equal(pick.enemyId,enemy.roomEnemyId3301);assert.equal(pick.hpAfter,0);
+ assert.deepEqual((await sendRiposte(a,'RIPOSTE-RETRY')).data.riposte,pick);
+ assert.equal((await sendRiposte(a,'RIPOSTE-DIFFERENT-HIT',{[field]:{...hit,hitId:hit.hitId.replace('/1','/2')}})).type,
+  'ENEMY_CHOICE_REJECTED1074');
+
+ const result=copy(before);
+ Object.assign(result.game,{round:before.game.round+1,phase:'Hero Phase'});
+ result.game.lyra.conditions=[];
+ result.game.tiles['0,0'].enemies=[];
+ result.game.heroKills3259={Lyra:1,Aldric:0};
+ result.game[field]={...pick,enemyId:'false-attacker'};
+ const finish={token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,fromRound:job.round,state:result};
+ const malformed=a.send('ROUND_RESOLVE_RESULT',finish);
+ assert.match((await a.wait(malformed,m=>m.type==='ROUND_RESOLVE_REJECTED')).data.reason,/exactly the approved Steel Longsword/);
+ result.game[field]=pick;
+ const good=a.send('ROUND_RESOLVE_RESULT',finish);
+ const reply=await a.wait(good,m=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(m.type));
+ assert.equal(reply.type,'ROUND_RESOLVE_ACK',reply.data.reason);
+ const persisted=JSON.parse(fs.readFileSync(path.join(dir,name+'.json'),'utf8')).state.game;
+ assert.deepEqual(persisted[field],pick);assert.equal(persisted.heroKills3259.Lyra,1);
+ assert.equal(persisted.lyraHand[0].uid,'unused-lyra-card');
+ assert.equal(persisted.lyra.hp,game.lyra.hp);
+ const closed=once(a.ws,'close');a.ws.terminate();await closed;
+ const rejoin=await connect(name,'Lyra');await rejoin.wait(rejoin.send('JOIN',{}),m=>m.type==='ROOM_STATE');
+ assert.deepEqual((await rejoin.canonical()).data.game[field],pick);
+});
