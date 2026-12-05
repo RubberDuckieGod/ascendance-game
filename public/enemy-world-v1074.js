@@ -15,6 +15,7 @@ const owlbearHunt=()=>typeof module==='object'&&module.exports?require('./q004-o
 const titanUnbound=()=>typeof module==='object'&&module.exports?require('./garruk-titan-unbound-1061.js'):globalThis.ascGarrukTitan1061;
 const towerShield=()=>typeof module==='object'&&module.exports?require('./tower-shield-1061.js'):globalThis.ascTowerShield1061;
 const q005Rules=()=>typeof module==='object'&&module.exports?require('./q005-supply-rules-1061.js'):globalThis.ascQ005Supply1061;
+const q004Journal=()=>typeof module==='object'&&module.exports?require('./q004-scout-journal-1061.js'):globalThis.ascQ004ScoutJournal1061;
 const healingRules=()=>typeof module==='object'&&module.exports?require('./healing-summons-rules-33627.js'):globalThis.ascHealingSummonsRules33627;
 const firstVisitRules=()=>typeof module==='object'&&module.exports?require('./first-visit-rules-v1061.js'):globalThis.ascFirstVisit1061;
 const movementRules=()=>typeof module==='object'&&module.exports?require('./search-shortcut-rules-1061.js'):globalThis.ascSearchShortcut1061;
@@ -847,6 +848,8 @@ function damageEnemy(g,en,amount,attack={},options={}){
   g.q012GoblinKingDefeat1061={uid:String(en.roomEnemyId3301||q.uid),tileKey:goblinKing.tileKey,round:Number(g.round||1)};
  }
  if(before>0&&en.hp===0&&enemyId(en)==='E010')q005Rules()?.recordWarChiefDefeat(g,en,en.roomEnemyId3301||q.uid);
+ if(before>0&&en.hp===0&&options.suppressQ004Journal!==true)q004Journal()?.award(g,en,en.roomEnemyId3301||q.uid,hero,
+  {beforeHp:before,log:message=>log(options,message)});
  if(before>0&&en.hp===0&&enemyId(en)==='E100'&&!en.summoned1074)q054RecordBossDefeat(g,q);
  if(before>0&&en.hp===0&&q039IsMatron(g,en))q039Quest(g).flags.q039MatronDefeat={uid:q.uid,round:g.round};
  if(before>0&&en.hp===0){recordCraftingDefeat(g,en);q055RecordGuardDefeat(g,en);q059RecordDefeat(g,en);owlbearHunt()?.recordDefeat(g,en,hero)}

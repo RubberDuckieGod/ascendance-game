@@ -2593,7 +2593,7 @@ function touchingLegal(t,x,y,e,exploreDir){
  }
  return true
 }
-function legal(t,origin=activePos()){if(window.ascLocationQuestRules33627?.q035LocationAvailable(g,t)===false||window.ascLocationQuestRules33627?.q038LocationAvailable(g,t)===false)return [];if(t?.id&&Object.values(g.tiles||{}).some(placed=>placed?.id===t.id))return [];let a=[],originTile=g.tiles[key(origin.x,origin.y)];if(!originTile)return a;DIR.forEach(d=>{
+function legal(t,origin=activePos()){if(window.ascQ004ScoutJournal1061?.available(g,t,{legacyAccepted:!!pLoc&&t===pLoc})===false)return [];if(window.ascLocationQuestRules33627?.q035LocationAvailable(g,t)===false||window.ascLocationQuestRules33627?.q038LocationAvailable(g,t)===false)return [];if(t?.id&&Object.values(g.tiles||{}).some(placed=>placed?.id===t.id))return [];let a=[],originTile=g.tiles[key(origin.x,origin.y)];if(!originTile)return a;DIR.forEach(d=>{
  if(!originTile.edges[d])return;
  let [dx,dy]=V[d],x=origin.x+dx,y=origin.y+dy;
  if(g.tiles[key(x,y)])return;
@@ -3288,8 +3288,15 @@ function q003EndWorldPhase(){
 function genericQuestState(){ensureCampaign();let qid=g.campaign.currentQuest;if(!g.campaign.genericQuest||g.campaign.genericQuest.id!==qid)g.campaign.genericQuest={id:qid,resolved:false,revealed:{},counters:{},flags:{}};return g.campaign.genericQuest}
 function questTileEntry(id){for(let [k,t] of Object.entries(g.tiles||{}))if(t.id===id){let [x,y]=k.split(',').map(Number);return {x,y,t}}return null}
 function spawnQuestEnemies(t,list){if(!t)return;list.forEach(([id,n])=>{for(let i=0;i<n;i++)t.enemies.push(encounterEnemy320(id))})}
-function genericQuestReveal(t,x,y){let qid=g?.campaign?.currentQuest,d=QUEST_RUNTIME_DATA[qid];if(!d||campaignDowntimeActive())return;let q=genericQuestState();q.revealed[t.id]=true;
- if(qid==='Q004'){if(((t.traits||[]).includes('Forest')||t.id==='L045'&&t.terrain==='Forest')&&t.id!=='L019'){q.counters.trails=(q.counters.trails||0)+1;let need=g.partyQuestItems?.includes('LT121')?2:3;log(`Q004 FOLLOW THE TRAIL: Trail Marker ${q.counters.trails}/${need}.`);if(q.counters.trails===1)spawnQuestEnemies(t,[['E001',1]]);if(q.counters.trails===2)spawnQuestEnemies(t,[['E002',1],['E001',1]]);if(q.counters.trails===3)spawnQuestEnemies(t,[['E013',1],['E004',1]]);if(q.counters.trails>=need){let i=g.pool.findIndex(z=>z.id==='L019');if(i>=0){let camp=g.pool.splice(i,1)[0],at=Math.min(2,g.pool.length);g.pool.splice(Math.floor(Math.random()*(at+1)),0,camp);log('Q004: Goblin War Camp is shuffled into the top 3 Location cards.')}}}if(t.id==='L019'&&!q.flags.campSpawned){q.flags.campSpawned=true;spawnQuestEnemies(t,[['E010',1],['E013',1],['E001',2],['E002',1]]);log('Q004 WAR CAMP REVEALED: War Chief, Wolf Rider, 2 Raiders, and Archer spawn.')}}
+function genericQuestReveal(t,x,y){let qid=g?.campaign?.currentQuest,d=QUEST_RUNTIME_DATA[qid];if(!d||campaignDowntimeActive())return;let q=genericQuestState();
+ if(qid==='Q004'){
+  if(!(mpMode==='remote'&&mpRoom)){
+   window.ascQ004ScoutJournal1061?.reveal(g,key(x,y),{makeEnemy:encounterEnemy320,deferRelease:true,log});
+   checkGenericQuestObjective();
+  }
+  return;
+ }
+ q.revealed[t.id]=true;
  if(qid==='Q005'&&t.id==='L019'&&!(mpMode==='remote'&&mpRoom)){
    const result=window.ascQ005Supply1061?.revealQ005Camp(g,key(x,y),{makeEnemy:encounterEnemy320});
    if(result?.changed)log('Q005: 4 Supply Crates and their defenders are placed in Goblin War Camp.');
@@ -3397,7 +3404,7 @@ function renderQuestObjective(){
   box.innerHTML=`<b>Objectives</b><br>Merchant Caravan: ${q.caravanRevealed?'Revealed':'Not Revealed'}<br>Wagons: ${rescued}/2 Rescued · ${destroyed} Destroyed<br>Supply delivered: ${supply}/4<br>Reinforcement wave: ${Math.max(0,Math.min(3,Number(q.reinforcementCount)||0))}/3${q.captainSpawned?' · Complete':''}<br>Goblin Captain: ${q.captainDefeated?'Defeated':q.captainSpawned?'In Play':'Not Yet In Play'}<br>Manifest: ${q.manifestClaimed?'Claimed':'Not Claimed'} · Strongbox: ${q.strongboxOpened?'Opened':q.strongboxKeyClaimed?'Key Acquired':'Locked'}<br><span class="muted">Win: rescue both Wagons and deliver at least 4 total Supply. Lose: both Wagons are destroyed or all Heroes are defeated.</span>`;
   beacon.style.display='none';fire.style.display='none';vill.style.display='none';wagon.style.display='';strongbox.style.display='';wagon.disabled=!active;strongbox.disabled=!active||!q.strongboxKeyClaimed||q.strongboxOpened;ret.disabled=!active;return
  }
- if(QUEST_RUNTIME_DATA[qid]){let d=QUEST_RUNTIME_DATA[qid],q=genericQuestState();$('#questTitle').textContent=`${qid} — ${d.name}`;$('#questStory').textContent=d.story;let details='';if(qid==='Q004')details=`Trail Markers: ${q.counters.trails||0}`;if(qid==='Q005')details=`Supply Crates remaining: ${q.counters.crates??'Not revealed'}`;if(qid==='Q006')details=`Prisoners: ${q.counters.rescued||0} rescued · ${q.counters.executed||0} executed`;if(qid==='Q007')details=`Supply Wagons destroyed: ${q.counters.destroyed||0}/3`;if(qid==='Q008')details=`Stonebrook Wall: ${q.counters.wall??6}/6 · Siege Engines placed: ${q.counters.engines||0}/2`;if(qid==='Q009')details=q.flags.rolandFreed?'Roland: Freed':`Execution Track: ${q.counters.execution??5}/5 · Roland: Captive`;if(qid==='Q011')details=`Reinforcement Tokens resolved: ${q.counters.reinforce||0}/3`;box.innerHTML=`<b>Objectives</b><br>${details?details+'<br>':''}<span class="muted">Win: ${d.win}<br>Lose: ${d.lose}</span>${d.blocker?`<br><span class="bad"><b>Source blocker:</b> ${d.blocker}</span>`:''}<div style="margin-top:8px"><button class="primary" onclick="genericQuestAction('primary')">Quest Interaction · 1 Action</button></div>`;if(qid==='Q005')renderQ005CrateActions1061(box);beacon.style.display='none';fire.style.display='none';vill.style.display='none';wagon.style.display='none';strongbox.style.display='none';ret.disabled=!!d.blocker||q.resolved;return}
+ if(QUEST_RUNTIME_DATA[qid]){let d=QUEST_RUNTIME_DATA[qid],q=genericQuestState();$('#questTitle').textContent=`${qid} — ${d.name}`;$('#questStory').textContent=d.story;let details='';if(qid==='Q004')details=`Trail Markers: ${q.counters.trails||0}/3`;if(qid==='Q005')details=`Supply Crates remaining: ${q.counters.crates??'Not revealed'}`;if(qid==='Q006')details=`Prisoners: ${q.counters.rescued||0} rescued · ${q.counters.executed||0} executed`;if(qid==='Q007')details=`Supply Wagons destroyed: ${q.counters.destroyed||0}/3`;if(qid==='Q008')details=`Stonebrook Wall: ${q.counters.wall??6}/6 · Siege Engines placed: ${q.counters.engines||0}/2`;if(qid==='Q009')details=q.flags.rolandFreed?'Roland: Freed':`Execution Track: ${q.counters.execution??5}/5 · Roland: Captive`;if(qid==='Q011')details=`Reinforcement Tokens resolved: ${q.counters.reinforce||0}/3`;box.innerHTML=`<b>Objectives</b><br>${details?details+'<br>':''}<span class="muted">Win: ${d.win}<br>Lose: ${d.lose}</span>${d.blocker?`<br><span class="bad"><b>Source blocker:</b> ${d.blocker}</span>`:''}<div style="margin-top:8px"><button class="primary" onclick="genericQuestAction('primary')">Quest Interaction · 1 Action</button></div>`;if(qid==='Q005')renderQ005CrateActions1061(box);beacon.style.display='none';fire.style.display='none';vill.style.display='none';wagon.style.display='none';strongbox.style.display='none';ret.disabled=!!d.blocker||q.resolved;return}
  let q=q003State(),active=g.campaign.currentQuest==='Q003'&&questStatus('Q003')==='Available'&&!q.resolved,w=q003WatchtowerEntry(),clear=q003WatchtowerClear();$('#questTitle').textContent='Q003 — Clear the Abandoned Watchtower';$('#questStory').textContent='Goblin scouts have occupied an old watchtower overlooking the frontier. Reclaim it and relight its warning beacon.';
  box.innerHTML=`<b>Objectives</b><br>Watchtower: ${q.watchtowerRevealed?'Revealed':'Not Revealed'}<br>Beacon: ${q.beaconLit?'Lit':'Unlit'}<br>Enemies at Watchtower: ${w?livingEnemies(w.t).length:'—'}<br>Empty-round failure track: ${q.emptyRounds||0}/3`;
  beacon.style.display='';fire.style.display='none';vill.style.display='none';wagon.style.display='none';strongbox.style.display='none';beacon.disabled=!active||!q.watchtowerRevealed||q.beaconLit||clear===false&&false;ret.disabled=!active
@@ -3735,7 +3742,7 @@ document.addEventListener('DOMContentLoaded',()=>{
 });
 
 function init(scenario='Q003',initialParty=['Aldric','Lyra','Seraphine']){closeEnemyInspection1072(false);let scenarioPools={Q001:['L001','L003','L006','L007','L017','L036','L043','L047'],Q002:['L001','L003','L004','L007','L010','L013','L043','L047'],Q003:['L001','L002','L003','L005','L009','L017','L036','L043','L049']};Object.entries(QUEST_RUNTIME_DATA).forEach(([id,d])=>scenarioPools[id]=d.pool);let scenarioPool=scenarioPools[scenario]||scenarioPools.Q003;g={partyHeroes:[...initialParty],adventureLog:[],round:1,phase:'Hero Phase',actions:3,hp:12,maxHp:12,armor:3,gold:0,kills:0,hero:{x:0,y:0},difficultPrepared:false,reactionsUsed:0,tiles:{},pool:shuffle(LOCS.filter(x=>scenarioPool.includes(x.id)).map(x=>({...x,edges:{...x.edges},searchCount:0,visited:false,enemies:[]}))),searchDeck:shuffle(SEARCH.map(x=>({...x}))),encDeck:shuffle(ENCS.map(x=>({...x}))),encDiscard:[],heroDeck:buildAldricDeck(),heroHand:[],heroDiscard:[],lyraDeck:buildLyraDeck(),lyraHand:[],lyraDiscard:[],seraphineDeck:buildSeraphineDeck(),seraphineHand:[],seraphineDiscard:[],armorBuff:0,holdLine:false,unyielding:false,lastBastion:false,inspired:false,activeHero:'Aldric',holdFast:false,shieldEscort:false,lyra:{name:'Lyra Nightshade',hp:8,maxHp:8,armor:1,attack:4,actions:3,x:0,y:0,threat:0,stealth:false,conditions:[],vanishUntargetable:false},seraphine:{name:'Seraphine Oathkeeper',hp:11,maxHp:11,actions:3,x:0,y:0,conditions:[],oathboundRound:0,attackedSinceTurn:false,allyDamagedRound:0},shadowSignal:false,shadowSignalDefeatDrawUsed:false,quickDrawUsed:false,caseAreaRevealPending:false,caseAreaRevealsRemaining:0,campaign:{activeEvent:'WE001',day:1,downtime:false,questStatus:{Q001:'Available',Q002:'Available',Q003:'Available'},currentQuest:scenario,history:[],effects:[],campaignEnded:false,heroFates:{},q001:{villagers:4,rescued:0,lost:0,fires:0,lookoutRevealed:false,captainSpawned:false,captainDefeated:false,resolved:false},q002:{caravanRevealed:false,wagons:[],reinforcementCount:0,captainSpawned:false,captainDefeated:false,manifestClaimed:false,strongboxKeyClaimed:false,strongboxOpened:false,resolved:false},q003:{watchtowerRevealed:false,spawned:false,beaconLit:false,emptyRounds:0,resolved:false}},inventory:{Aldric:[],Lyra:[],Seraphine:[]},equipped:{Aldric:{Weapon:null,Armor:null,Accessory:[]},Lyra:{Weapon:null,Armor:null,Accessory:[]},Seraphine:{Weapon:null,Shield:null,Armor:null,Accessory:[]}},partyQuestItems:[],lootDeck:null,lootDiscard:[],equipmentDecks:null,reputation:0,xp:{Aldric:0,Lyra:0,Seraphine:0},levels:{Aldric:1,Lyra:1,Seraphine:1}};g.tiles['0,0']={id:'L000',name:'Stonebrook',terrain:'Village',can:['Forest','Road','River','Meadow'],traits:['Settlement','Safe Haven','Civilized'],type:'Village',edges:{N:1,E:1,S:1,W:1},required:null,searchLimit:1,searchCount:0,visited:true,enc:false,enemies:[]};pLoc=pSearch=pEnc=selected=null;skipLoc=[];skipSearch=[];$('#log').innerHTML='';['#locDraw','#searchDraw','#encPanel','#enemyPanel'].forEach(x=>$(x).classList.add('hidden'));log('Quest begins. Aldric Hero Deck shuffled: 30 cards, including 2 Shield Escort.');if(scenario==='Q001'){q001Setup();log('Q001: Objective — defeat the Goblin Captain, rescue at least 2 Villagers, and keep Stonebrook below 5 Fire Tokens.')}else if(scenario==='Q002'){log('Q002: Objective — reveal Merchant Caravan, rescue both Wagons, and deliver at least 4 total Supply to Stonebrook.')}else if(scenario==='Q003')log('Q003: Objective — defeat all enemies occupying Fallen Watchtower and light the Beacon.');else {let d=QUEST_RUNTIME_DATA[scenario];if(d){log(`${scenario}: Objective — ${d.win}`);if(d.blocker)log(`${scenario} SOURCE BLOCKER: ${d.blocker}`);}}if(isPartyHero('Aldric')){drawHeroCards(5);log('Aldric draws an opening hand of 5 cards.')}if(isPartyHero('Lyra')){drawLyraCards(5);log('Lyra draws an opening hand of 5 cards.')}if(isPartyHero('Seraphine')){drawSeraphineCards(5);log('Seraphine draws an opening hand of 5 cards.')}ensureLootState();render()}
-function render(){window.ascRenderExplorerCompass1061?.();window.ascRenderTome1061?.();settleGoblinSignalSearch1061();refreshHeroLevels(false);renderAdventureLog();placeHeroDeckPanels();placeExploreDrawPanel();placeEventDrawPanels();
+function render(){if(!pLoc&&!(mpMode==='remote'&&mpRoom))window.ascQ004ScoutJournal1061?.prepare(g);window.ascRenderExplorerCompass1061?.();window.ascRenderTome1061?.();settleGoblinSignalSearch1061();refreshHeroLevels(false);renderAdventureLog();placeHeroDeckPanels();placeExploreDrawPanel();placeEventDrawPanels();
  ['Aldric','Lyra','Seraphine'].forEach(h=>{let p=$('#'+h.toLowerCase()+'DeckPanel'),b=$('#active'+h);if(p)p.style.display=isPartyHero(h)?'':'none';if(b)b.style.display=isPartyHero(h)?'':'none'});
  renderCampaign();ensureLootState();if(!$('#inventoryOverlay').classList.contains('hidden'))renderInventory();applyRemoteOwnership();let t=activeTile();renderHand();renderLyraHand();renderSeraphineHand();renderParty();$('#phase').textContent=`Round ${g.round} · ${g.phase}`;
 let ch=controlledHero(),isLyra=ch==='Lyra',isSeraphine=ch==='Seraphine';
@@ -4116,6 +4123,7 @@ function place(o){
  if(revealedTile.id==='L047')q002SetupCaravan(revealedTile,o.x,o.y);genericQuestReveal(revealedTile,o.x,o.y);
  if(skipLoc.length){g.pool.push(...skipLoc);shuffle(g.pool);log('Skipped tiles returned and reshuffled.')}
  if(!(mpMode==='remote'&&mpRoom)){
+  window.ascQ004ScoutJournal1061?.prepare(g);
   const oldGold=g.goldLedger1067||window.ascHotfix1067?.ledger(g);
   const relics=window.ascLocationQuestRules33627?.explorationRelics1061.record(g,revealingHero,key(o.x,o.y),{ordinaryExplore:!wasCase&&!specialReveal});
   if(relics?.gold)window.ascHotfix1067?.ledger(g,oldGold,{source:'Location reveal',hero:revealingHero,cardId:'LT138',detail:'Cartographer’s Journal'});
@@ -8077,7 +8085,7 @@ if(typeof addHeroCondition==='function'){
  // Later reinforcements/objective waves remain printed and are never scaled.
  const oldGeneric61=genericQuestReveal;
  genericQuestReveal=function(t,x,y){
-   const qid=g?.campaign?.currentQuest,c=current(qid),before=(t?.enemies||[]).length,wasApplied=!!c?.setupApplied;
+   const qid=g?.campaign?.currentQuest,c=qid==='Q004'?null:current(qid),before=(t?.enemies||[]).length,wasApplied=!!c?.setupApplied;
    const r=oldGeneric61.apply(this,arguments);const after=(t?.enemies||[]).length;
    if(c&&!wasApplied&&!c.setupApplied&&after>before){let n=c.extra;addRaiders(t,n);markSetup(qid,t?.name||t?.id||'opening setup',after-before,n);if(n)log(`${qid} PLAYER SCALING: ${n>0?'+':''}${n} ordinary opening enemy adjustment for ${c.heroes.length} Hero${c.heroes.length===1?'':'es'}.`)}
    return r;
@@ -10369,7 +10377,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
  const QI_HINT={
    LT118:'Q003 — defeat a Goblin Raider; spend 1 Action at Fallen Watchtower to open the sealed armory.',
    LT119:'Defeat Q002’s Goblin Captain to earn the key. Open the Strongbox for 1 Action at Merchant Caravan during Q002, or use Merchant Strongbox Repair at a Workbench during Downtime after Q002 succeeds.',
-   LT121:"Q004 — first Goblin Scout defeated; while carried, only 2 Trail Markers are required. Returned when War Camp is revealed or Quest ends.",
+   LT121:"Earned by defeating one of Q004’s opening Goblin Scouts. The Party can carry it between Quests and use it for the Goblin Intelligence Dossier at Stonebrook.",
    LT123:'Q002 — first Search of Merchant Caravan; replaces that normal Search reward. Returned when Quest ends.'
  };
  function diag(type,detail={}){try{window.ascDebug3271?.events?.push({t:new Date().toISOString().slice(11,23),dir:'LOOT',type,detail,s:window.ascDebug3271.snap()})}catch(_){}}
@@ -10487,7 +10495,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
    st().crownAwarded[sk]=true;g.reputation=Number(g.reputation||0)+1;
    log("CROWN OF THE FORGOTTEN KING: completed Main Quest "+qid+" awarded Reputation — gain +1 General Reputation.");
   }
-  if(qid==='Q004')removeQItem('LT121',`Q004 QUEST ITEM: LT121 Scout's Journal returned to the Loot Deck when the Quest ended.`);try{render();mpScheduleState()}catch(_){}return r};
+  try{render();mpScheduleState()}catch(_){}return r};
 
  // Q003 — source-accurate Watchtower reinforcements + LT118 Vault Key/armory.
  window.q003EndWorldPhase=function(){if(!g?.campaign||g.campaign.currentQuest!=='Q003'||questStatus('Q003')!=='Available'||campaignDowntimeActive())return;let q=q003State();if(q.resolved||!q.watchtowerRevealed)return;let w=q003WatchtowerEntry();if(q003HeroOccupiesWatchtower())q.emptyRounds=0;else q.emptyRounds=(q.emptyRounds||0)+1;if(q.emptyRounds>=3){q.resolved=true;log('Q003 FAILED: 3 consecutive rounds passed after the Watchtower was revealed with no Hero occupying it.');resolveQuestAttempt('Failed');return}if(!q.beaconLit&&w){q.reinforcementCount=(q.reinforcementCount||0)+1;w.t.enemies=w.t.enemies||[];w.t.enemies.push(enemy('Scout'));let extra='';if(q.reinforcementCount===1){w.t.enemies.push(enemy('Raider'));extra=' + 1 Goblin Raider'}else if(q.reinforcementCount===2){w.t.enemies.push(enemy('Archer'));extra=' + 1 Goblin Archer'}else if(q.reinforcementCount===3){w.t.enemies.push(enemy('Raider'));extra=' + 1 Goblin Raider'}log(`Q003 WATCHTOWER REINFORCEMENTS ${q.reinforcementCount}: spawn 1 Goblin Scout${extra} at Fallen Watchtower.`)}checkQ003Objective()};
@@ -10496,10 +10504,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
 
  // Kill-triggered Quest Items. The consolidated credit function is the shared defeat hook for
  // normal/basic/card attacks and keeps these rewards idempotent.
- const credit0=window.creditKill3259;window.creditKill3259=function(hero,en,label){let qid=g?.campaign?.currentQuest,isRaider=en&&(en.type==='Raider'||en.enemyId==='E001'||/Goblin Raider/i.test(en.name||'')),isScout=en&&(en.type==='Scout'||en.enemyId==='E004'||/Goblin Scout/i.test(en.name||'')),r=credit0.apply(this,arguments);if(qid==='Q003'&&isRaider&&!window.ascLocationQuest33627){let q=q003State();if(!q.vaultKeyClaimed3304){q.vaultKeyClaimed3304=true;addQItem('LT118','Q003 QUEST ITEM: Goblin Raider defeated — gain LT118 Watchtower Vault Key.')}}if(qid==='Q004'&&isScout){let q=genericQuestState();q.flags=q.flags||{};if(!q.flags.scoutJournalClaimed3304){q.flags.scoutJournalClaimed3304=true;addQItem('LT121',"Q004 QUEST ITEM: first Goblin Scout defeated — gain LT121 Scout's Journal. Only 2 Trail Markers are now required.")}}return r};
-
- // Q004 printed setup + Journal return at the War Camp.
- const genericReveal0=window.genericQuestReveal;window.genericQuestReveal=function(t,x,y){let qid=g?.campaign?.currentQuest,r=genericReveal0.apply(this,arguments);if(qid==='Q004'&&t?.id!=='L000'){let q=genericQuestState();q.flags=q.flags||{};if(!q.flags.startingScouts3304){q.flags.startingScouts3304=true;spawnQuestEnemies(t,[['E004',2]]);let ex=Number(g?.campaign?.playerScaling32761?.current?.id==='Q004'?g.campaign.playerScaling32761.current.extra:0);if(ex<0){let i=t.enemies.findIndex(e=>e.type==='Scout'||e.enemyId==='E004'||/Goblin Scout/i.test(e.name||''));if(i>=0)t.enemies.splice(i,1)}log(`Q004 SETUP: first revealed non-Stonebrook Location — spawn 2 Goblin Scouts${ex<0?' (solo opening setup reduced by 1 ordinary Enemy)':''} at ${t.name}.`)}}if(qid==='Q004'&&t?.id==='L019')removeQItem('LT121',"Q004 QUEST ITEM: Goblin War Camp revealed — LT121 Scout's Journal returned to the Loot Deck.");return r};
+ const credit0=window.creditKill3259;window.creditKill3259=function(hero,en,label){let qid=g?.campaign?.currentQuest,isRaider=en&&(en.type==='Raider'||en.enemyId==='E001'||/Goblin Raider/i.test(en.name||'')),r=credit0.apply(this,arguments);if(qid==='Q003'&&isRaider&&!window.ascLocationQuest33627){let q=q003State();if(!q.vaultKeyClaimed3304){q.vaultKeyClaimed3304=true;addQItem('LT118','Q003 QUEST ITEM: Goblin Raider defeated — gain LT118 Watchtower Vault Key.')}}return r};
 
  // Inventory clarity: Relics are carried and always-on unless they say Activate; Quest Items
  // show exactly where the currently implemented rules award them.
@@ -10695,6 +10700,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
  };
  const exploreBefore=window.explore;
  window.explore=async function(options){
+   if(!(mpMode==='remote'&&mpRoom))window.ascQ004ScoutJournal1061?.prepare(g,{localPending:pLoc});
    window.ascLocationQuestRules33627?.repairLocationPool(g,{localPending:pLoc,skipped:skipLoc,roomClient:mpMode==='remote'&&!!mpRoom});
    if(!remote())return exploreBefore.apply(this,arguments);if(waitingExplore||waitingTrackingMap1061||window.ascRoomTrackingMapPending1061?.()||
     window.ascScoutTrackingMapRuntime1061?.pending()||window.ascRoomScoutKitPending1061?.()||scoutKitLocalOffer1061())return;
@@ -10722,7 +10728,10 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
    const committedHeat=placed?.id==='L033'&&placed.firstReveal33627;
    if(committedHeat&&ack.heroState)mpHandleMessage({type:'HERO_STATE',room:mpRoom,from:'SERVER',data:ack.heroState});
    if(ack.exploration)apply(ack.exploration,'explore-place-ack');
-   pLoc=committedHeat?clone(placed):savedTile;skipLoc=[];
+   const q004Location=g.campaign?.currentQuest==='Q004'&&ack.state?.game?.tiles?.[ack.result?.placed?.tileKey];
+   pLoc=committedHeat?clone(placed):savedTile;
+   if(q004Location?.id===pLoc.id)pLoc.enemies=clone(q004Location.enemies||[]);
+   skipLoc=[];
    const beforeOrder=(g.pool||[]).map(cardKey),out=placeBefore.call(this,o),afterOrder=(g.pool||[]).map(cardKey);
    if(JSON.stringify(beforeOrder)!==JSON.stringify(afterOrder))sendCommand('EXPLORE_REORDER_POOL',{order:afterOrder},false);return out;
  };
@@ -11255,6 +11264,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
 <script src="location-quest-rules-33627.js"></script>
 <script src="q005-supply-rules-1061.js"></script>
 <script src="q004-owlbear-hunt-1061.js"></script>
+<script src="q004-scout-journal-1061.js"></script>
 <script src="q010-mine-charge-rules-1061.js"></script>
 <script src="search-shortcut-rules-1061.js"></script>
 <script src="search-gold-rewards-1061.js"></script>
