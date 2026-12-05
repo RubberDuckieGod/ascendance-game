@@ -1351,3 +1351,129 @@ for(const status of ['Burning','Bleeding'])test(`H012-014 Nightstalker saves the
   expect(disk().tooAngryToFall1061).toEqual(after.tooAngryToFall1061);
  }finally{await room.close()}
 });
+
+test('Wand of Shadows follows room-owned Malefic Echo and settles one owner-selected Shadow Step',async({browser})=>{
+ test.setTimeout(90000);
+ const room=await setup(browser,{
+  party:['Lyra','Veyra'],actor:'Veyra',turnActions:{Lyra:3,Veyra:1},
+  heroes:{Veyra:{key:'2,0'}},equipped:{Veyra:{Weapon:'EQ072'}},cards:{Veyra:['H013-017']},
+  enemies:[{id:'E001',patch:{conditions:['Staggered'],hp:20,attack:0,move:0}}],
+ },true);
+ const [worker,owner]=room.pages;
+ try{
+  const offered=[[],[]];
+  for(const [index,page] of room.pages.entries()){
+   page.removeAllListeners('dialog');
+   page.on('dialog',dialog=>{
+    const message=dialog.message();
+    if(/Reapply it|Malefic Echo/.test(message)){
+     offered[index].push('Echo');
+     return page===owner?dialog.accept():dialog.dismiss();
+    }
+    if(/Wand of Shadows.*Shadow Step/.test(message)){
+     offered[index].push('Shadow Step');
+     const choice=message.split('\n').find(line=>line.endsWith('Enemy rules road 3'));
+     return page===owner&&choice?dialog.accept(choice.split('.')[0]):dialog.dismiss();
+    }
+    return dialog.type()==='prompt'?dialog.accept('1'):dialog.dismiss();
+   });
+  }
+  const original=await owner.evaluate(()=>runtimeHeroState('Veyra').hand.find(c=>c.id==='H013-017').uid);
+  await finishRound(room);
+  expect(offered).toEqual([[],['Echo','Shadow Step']]);
+  const result=await canonical(worker),veyra=result.heroRuntimeStates.Veyra;
+  expect([veyra.x,veyra.y]).toEqual([3,0]);
+  expect(veyra.discard.filter(card=>card.uid===original)).toHaveLength(1);
+  const submitted=await worker.evaluate(()=>enemyAudit1074.sent.find(message=>message.type==='ROUND_RESOLVE_RESULT'));
+  expect(Object.values(submitted.data.state.game.wandReactionReceipts1061)).toEqual([
+   expect.objectContaining({hero:'Veyra',cardId:'H013-017',cardUid:original,from:'2,0',tileKey:'3,0'}),
+  ]);
+  await worker.evaluate(message=>mpSend(message.type,message.data),submitted);
+  await worker.waitForFunction(()=>enemyAudit1074.packets.some(message=>message.type==='ROUND_RESOLVE_REJECTED'));
+  await reload(room,1);
+  expect(await owner.evaluate(uid=>({x:heroPos('Veyra').x,quantity:runtimeHeroState('Veyra').discard.filter(card=>card.uid===uid).length}),original))
+   .toEqual({x:3,quantity:1});
+ }finally{await room.close();}
+});
+
+test('Wand of Shadows follows a paid Blink and checks the incoming Attack from the final Location',async({browser})=>{
+ test.setTimeout(90000);
+ const room=await setup(browser,{
+  party:['Lyra','Vaelis'],actor:'Vaelis',turnActions:{Lyra:3,Vaelis:1},
+  heroes:{Lyra:{key:'3,0'},Vaelis:{key:'0,0'}},equipped:{Vaelis:{Weapon:'EQ072'}},cards:{Vaelis:['H004-008']},
+  enemies:[{id:'E034',key:'-1,0',patch:{hp:20,move:0}}],
+ },true);
+ const [worker,owner]=room.pages;
+ try{
+  const shadowPrompts=[0,0];
+  for(const [index,page] of room.pages.entries()){
+   page.removeAllListeners('dialog');
+   page.on('dialog',dialog=>{
+    const message=dialog.message();
+    const choose=tile=>{const line=message.split('\n').find(entry=>entry.endsWith('Enemy rules road '+tile));return line?dialog.accept(line.split('.')[0]):dialog.dismiss();};
+    if(message.includes('Play Blink for'))return dialog.accept();
+    if(message.includes('Blink: choose connected'))return choose(1);
+    if(/Wand of Shadows.*Shadow Step/.test(message)){shadowPrompts[index]++;return page===owner?choose(2):dialog.dismiss();}
+    return dialog.type()==='prompt'?dialog.accept('1'):dialog.dismiss();
+   });
+  }
+  const before=await owner.evaluate(()=>({hp:heroCurrentHp('Vaelis'),uid:runtimeHeroState('Vaelis').hand.find(c=>c.id==='H004-008').uid}));
+  await finishRound(room);
+  expect(shadowPrompts).toEqual([0,1]);
+  const game=await canonical(worker),vaelis=game.heroRuntimeStates.Vaelis;
+  expect([vaelis.x,vaelis.y,vaelis.hp]).toEqual([2,0,before.hp]);
+  expect(vaelis.discard.filter(card=>card.uid===before.uid)).toHaveLength(1);
+  const submitted=await worker.evaluate(()=>enemyAudit1074.sent.find(message=>message.type==='ROUND_RESOLVE_RESULT'));
+  expect(Object.values(submitted.data.state.game.wandReactionReceipts1061)).toEqual([
+   expect.objectContaining({hero:'Vaelis',cardId:'H004-008',cardUid:before.uid,from:'1,0',tileKey:'2,0'}),
+  ]);
+  expect(game.adventureLog).toEqual(expect.arrayContaining([expect.stringMatching(/Crossbow Thug.*Attack against.*Vaelis.*ends before damage/)]));
+ }finally{await room.close();}
+});
+
+test('Wand of Shadows follows Static Reprisal and credits Dark Hex to the defending spellcaster',async({browser})=>{
+ test.setTimeout(90000);
+ const room=await setup(browser,{
+  party:['Lyra','Malachar'],actor:'Malachar',turnActions:{Lyra:3,Malachar:1},
+  heroes:{Lyra:{key:'3,0'},Malachar:{key:'0,0'}},equipped:{Malachar:{Weapon:'EQ072'}},cards:{Malachar:['H011-018']},
+  enemies:[{id:'E093',key:'-1,0',patch:{hp:20,move:0,attack:8}}],
+ },true);
+ const [worker,owner]=room.pages;
+ try{
+  const reactions=[0,0],shadowPrompts=[0,0];
+  for(const [index,page] of room.pages.entries()){
+   page.removeAllListeners('dialog');
+   page.on('dialog',dialog=>{
+    const message=dialog.message();
+    if(message.includes('Play Static Reprisal for')){reactions[index]++;return dialog.accept();}
+    if(/Wand of Shadows.*Shadow Step/.test(message)){
+     shadowPrompts[index]++;
+     const option=message.split('\n').find(line=>line.endsWith('Enemy rules road 1'));
+     return page===owner&&option?dialog.accept(option.split('.')[0]):dialog.dismiss();
+    }
+    return dialog.type()==='prompt'?dialog.accept('1'):dialog.dismiss();
+   });
+  }
+  const before=await owner.evaluate(()=>({
+   hp:heroCurrentHp('Malachar'),uid:runtimeHeroState('Malachar').hand.find(c=>c.id==='H011-018').uid,
+   armor:ascEnemyWorld1074.enemyArmor(g,g.tiles['-1,0'].enemies.find(enemy=>enemyId322(enemy)==='E093')),
+  }));
+  await finishRound(room);
+  expect(reactions.reduce((sum,count)=>sum+count,0)).toBe(1);
+  expect(shadowPrompts).toEqual([0,1]);
+  const game=await canonical(worker),malachar=game.heroRuntimeStates.Malachar;
+  const enemy=game.tiles['-1,0'].enemies.find(enemy=>(enemy.workbookId||enemy.id)==='E093');
+  expect([malachar.x,malachar.y]).toEqual([1,0]);
+  expect(malachar.hp).toBeLessThan(before.hp);
+  expect(malachar.discard.filter(card=>card.uid===before.uid)).toHaveLength(1);
+  expect(enemy.hp).toBe(18);
+  expect(await owner.evaluate(()=>{
+   const enemy=g.tiles['-1,0'].enemies.find(candidate=>enemyId322(candidate)==='E093');
+   return ascEnemyWorld1074.enemyArmor(g,enemy);
+  })).toBe(before.armor-1);
+  const submitted=await worker.evaluate(()=>enemyAudit1074.sent.find(message=>message.type==='ROUND_RESOLVE_RESULT'));
+  expect(Object.values(submitted.data.state.game.wandReactionReceipts1061)).toEqual([
+   expect.objectContaining({hero:'Malachar',cardId:'H011-018',cardUid:before.uid,from:'0,0',tileKey:'1,0'}),
+  ]);
+ }finally{await room.close();}
+});

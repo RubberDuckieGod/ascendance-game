@@ -189,15 +189,15 @@ async function command(op,args={},h=controlledHero()){
  if(op==='COMMAND_BONE_SERVANT'&&(bonePending1059(h)||boundRoom()&&(!roomReady()||typeof mpSocket==='undefined'||mpSocket?.readyState!==1)))return fail('Resolve the pending effect or reconnect before commanding a Servant.');
  if(remote()){if(op==='LOCKPICK')args={...args,eligibleCardIds:g.searchDeck.filter(c=>valid(c,R.tile(g,h))).map(c=>String(c.id||c.uid||c.name))};const ack=await rpc('MECHANICS_COMMAND',op,args);if(ack.error)return ack.code==='STALE_MERCHANT_RESOURCE'?ack:fail(ack.error);render();return ack.result||ack}
  if(op==='LOCKPICK'&&R.restriction(R.tile(g,h))?.action!=='interact'){const t=R.tile(g,h);if(pSearch||pEnc||pLoc||t.searchCount>=t.searchLimit||!g.searchDeck.some(c=>valid(c,t)))return fail('No legal Search is available.');}
- const result=R.action(g,h,op,{...args,...(['USE_OWLBEAR_FLETCHING_1061','USE_GOBLINBANE_OIL_1061'].includes(op)?{id:crypto.randomUUID(),turnHero:h}:{}),maxHp:heroMaxHp(h),...(op==='COMMAND_BONE_SERVANT'?{turnHero:h}: {})});if(result.error)return fail(result.error);if(result.draw)drawCardsForHero(h,result.draw);
+ const result=op==='SHADOW_STEP_1061'?window.ascWandShadows1061.decide(g,h,args,{log}):R.action(g,h,op,{...args,...(['USE_OWLBEAR_FLETCHING_1061','USE_GOBLINBANE_OIL_1061'].includes(op)?{id:crypto.randomUUID(),turnHero:h}:{}),maxHp:heroMaxHp(h),...(op==='COMMAND_BONE_SERVANT'?{turnHero:h}: {})});if(result.error)return fail(result.error);if(result.draw)drawCardsForHero(h,result.draw);
  if(op==='USE_LIGHTING_LOOT_1061'&&result.stonebrookFire)window.checkQ001Objective?.();
- if((op==='ROPE_GRAPNEL_1061'||op==='QUICK_STRIKE_1061')&&result.enemyEntries1074?.length){
+ if(['ROPE_GRAPNEL_1061','QUICK_STRIKE_1061','SHADOW_STEP_1061'].includes(op)&&result.enemyEntries1074?.length){
   const [entry]=result.enemyEntries1074;
   const [x,y]=entry.fromKey.split(',').map(Number),[tx,ty]=entry.toKey.split(',').map(Number);
   window.ascPartyResourceEntry1058?.(h,{x,y},{x:tx,y:ty});
  }
  if(result.search){const p=heroPos(h),ok=await startFreeLocationSearch(h,p.x,p.y,{source:'Lockpick Set',consumeSearch:true});if(ok===false)return fail('The Search could not start.');}
- if(!['QUICK_STRIKE_1061','SMOKE_BOMB_1061','RECOVERY_CONSUMABLE','USE_LIGHTING_LOOT_1061','PLACE_CALTROPS_1061','PLACE_HUNTING_TRAP_1061','USE_WHETSTONE_1061','USE_OWLBEAR_FLETCHING_1061','CHOOSE_LIVING_ARROW_1061','USE_GOBLINBANE_OIL_1061','RALLYING_PRESENCE','USE_WORLDROOT_SEED_1061','USE_SAINT_ICON_1061','USE_WORLD_TREE_HEART_1061'].includes(op))log(`${heroDisplayName(h)}: ${op==='HEALING_POTION_1082'?result.message:op==='REST'?`Rest — recovered ${result.heal} Health${result.rations?' using Traveler’s Rations':''}`:op.toLowerCase().replaceAll('_',' ')}.`);render();mpScheduleState();return result;
+ if(!['QUICK_STRIKE_1061','SHADOW_STEP_1061','SMOKE_BOMB_1061','RECOVERY_CONSUMABLE','USE_LIGHTING_LOOT_1061','PLACE_CALTROPS_1061','PLACE_HUNTING_TRAP_1061','USE_WHETSTONE_1061','USE_OWLBEAR_FLETCHING_1061','CHOOSE_LIVING_ARROW_1061','USE_GOBLINBANE_OIL_1061','RALLYING_PRESENCE','USE_WORLDROOT_SEED_1061','USE_SAINT_ICON_1061','USE_WORLD_TREE_HEART_1061'].includes(op))log(`${heroDisplayName(h)}: ${op==='HEALING_POTION_1082'?result.message:op==='REST'?`Rest — recovered ${result.heal} Health${result.rations?' using Traveler’s Rations':''}`:op.toLowerCase().replaceAll('_',' ')}.`);render();mpScheduleState();return result;
 }
 function localExtra(h,source){
  if(window.ascWorldTreeBow1061?.pending(G(),h)||window.ascHealingSummonsRules33627?.passiveChoices(G(),h)[0]?.type==='livingArrowBloom')
@@ -298,6 +298,44 @@ async function commandBone1059(){
  render();mpScheduleState();return result;
 }
 
+let shadowCastFrame=null,waitingShadowCast=null;
+function findShadowCast(h,cards){
+ const cast=shadowCastFrame||waitingShadowCast;
+ if(!cast||cast.game!==G()||cast.hero!==h||cast.sent||!Array.isArray(cards?.discard)||
+    cards.hand?.some(c=>c.uid===cast.claim.cardUid)||
+    !cards.discard.some(c=>c.uid===cast.claim.cardUid&&c.id===cast.claim.cardId))return null;
+ return cast;
+}
+function beginShadowSpellCast(old,receiver,args){
+ const g=G(),h=controlledHero(),card=args[0],wand=window.ascWandShadows1061,unit=window.ascStatusRules33627.body(g,h);
+ if(shadowCastFrame||window.isTimeStopFreeCard32525?.(card)||!wand?.available(g,h)||!wand.ownsCard(h,card)||
+    !unit?.hand?.some(row=>row.uid===card.uid&&row.id===card.id))return old.apply(receiver,args);
+ const cost=extraCardActionCost32611(h,card,unit);
+ if(!Number.isSafeInteger(cost)||cost<1)return old.apply(receiver,args);
+ const claim={cardId:card.id,cardUid:card.uid,cost};
+ const cast=shadowCastFrame={game:g,hero:h,claim};
+ const finish=out=>{
+  if(findShadowCast(h,unit)===cast){
+   if(remote()){waitingShadowCast=cast;mpScheduleState();}
+   else if(wand.arm(g,h,claim,crypto.randomUUID()))render();
+  }
+  if(shadowCastFrame===cast)shadowCastFrame=null;
+  return out;
+ };
+ try{
+  const out=old.apply(receiver,args);
+  if(out?.then)return out.then(finish,error=>{shadowCastFrame=null;throw error;});
+  return finish(out);
+ }catch(error){shadowCastFrame=null;throw error;}
+}
+window.ascWandSpellClaim1061=(h,cards)=>{
+ const cast=findShadowCast(h,cards);
+ if(!cast)return null;
+ if(!ascRoomTurn33618.commitSpent(h,'shadow-step-spell:'+cast.claim.cardUid))return null;
+ cast.sent=true;
+ if(waitingShadowCast===cast)waitingShadowCast=null;
+ return cast.claim;
+};
 function renderControls(){
  const attack=document.querySelector('#attack');if(!attack||!G())return;let panel=document.querySelector('#mechanicsActions33621');if(!panel){panel=document.createElement('div');panel.id='mechanicsActions33621';panel.className='mechanicsActions';attack.parentElement.appendChild(panel)}panel.replaceChildren();
  const h=controlledHero(),add=(label,fn,allowPending=false)=>{const b=document.createElement('button');b.textContent=label;b.disabled=!canAct(h)||(!allowPending&&!!(pLoc||pSearch||pEnc))||!!(S(h).rapidPendingId&&label!=='Finish Rapid Fire');b.onclick=()=>Promise.resolve(fn()).catch(e=>fail(e.message));panel.appendChild(b)};
@@ -320,6 +358,25 @@ function renderControls(){
   }
   add('Decline Quick Strike',()=>chooseQuickStrike(null));
   panel.lastElementChild.dataset.quickStrike='decline';
+ }
+ const wand=window.ascWandShadows1061,shadow=wand?.offer(g,h);
+ if(shadow){
+  const chooseShadow=async tileKey=>{
+   const choices={};
+   if(tileKey!==null){
+    const entry=quick.entryOptions(g,h,tileKey);
+    if(entry.fog)choices.fog=confirm('Foggy Meadow — Hidden Movement: OK to gain Hidden, or Cancel to gain +1 Armor.')?'Hidden':'Armor';
+    if(entry.wildGrowth)choices.wildGrowth=confirm(`Wild Growth: give ${heroDisplayName(h)} Regenerating?`);
+   }
+   const result=await command('SHADOW_STEP_1061',{offerId:shadow.id,tileKey,choices},h);
+   if(result?.enemyEntries1074?.length){await window.ascHealingSummons33627?.resolvePassives(h);await window.ascHealingSummons33627?.processEntry(g.healingEntries33627?.[h]);}
+  };
+  for(const move of wand.moves(g,h)){
+   add(`Shadow Step → ${move.name}`,()=>chooseShadow(move.tileKey));
+   panel.lastElementChild.dataset.shadowStep=move.tileKey;
+  }
+  add('Decline Shadow Step',()=>chooseShadow(null));
+  panel.lastElementChild.dataset.shadowStep='decline';
  }
  if(heroHasCondition(h,'Knocked Down'))add('Stand · 1 Action',()=>command('STAND',{},h));
  if(!G().campaign?.downtime||!window.ascMasterworksDowntimeCapability1061?.enabled(G()))add('Rest · 2 Actions',()=>window.restHero33621(h));
@@ -385,6 +442,8 @@ function install(){
   if(m?.room===mpRoom&&/^(MECHANICS|EXPLORATION)_COMMAND_(ACK|REJECTED)$/.test(m.type)){const out=before.apply(this,arguments);const resolve=requests.get(m.data?.id);if(resolve){requests.delete(m.data.id);if(m.type==='MECHANICS_COMMAND_ACK')window.ascActionGuard33621?.reconcileServer(controlledHero());resolve(m.type.endsWith('REJECTED')?{error:m.data.reason,code:m.data.code,resourceSeq:m.data.resourceSeq}:m.data)}return out}
   let out;const snapshot=m?.room===mpRoom&&['ROOM_STATE','STATE','STATE_REJECTED','ADVENTURE_START','ADVENTURE_RESUME','ROUND_RESOLVE_ACK'].includes(m.type);if(snapshot){window.ascApplyingRoom33621=true;try{out=before.apply(this,arguments)}finally{window.ascCombat33621?.rebase('authoritative-snapshot');window.ascHeroLedger33621?.rebase('authoritative-snapshot');window.ascResourceLedger33621?.rebase();window.ascApplyingRoom33621=false}}else out=before.apply(this,arguments);if(m?.room===mpRoom&&m.type==='RESOURCE_STATE'&&g){if(m.data?.resources?.mechanics33621)g.mechanics33621=structuredClone(m.data.resources.mechanics33621);if(m.data?.resources?.extraTurns33621)g.extraTurns33621=structuredClone(m.data.resources.extraTurns33621);renderControls()}return out;
  };
+ const spellCard=window.playExtraCard;
+ if(typeof spellCard==='function')window.playExtraCard=function(...args){return beginShadowSpellCast(spellCard,this,args)};
  const render0=window.render;window.render=function(){const r=render0.apply(this,arguments);renderControls();return r};
  renderControls();
  // Load the small v10.58 party-resource HUD after the existing controls are installed.
