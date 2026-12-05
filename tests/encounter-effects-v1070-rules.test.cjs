@@ -436,6 +436,8 @@ test('LT082 Beastmaster Hunt uses the two-copy stock only in the actual Warg lin
  const encounter=card('EN025'),W=require('../public/enemy-world-v1074.js');
  for(const severity of [1,3,5,7]){
   const source=fixture(encounter);source.lootDeck=['LT082','LT082'];
+  source.tiles['0,0'].traits=['Warg','Cave Bear','Large Beast'];
+  assert.equal(E.locationLootFilter(source.tiles['0,0'])(E.LOOT.LT082,'LT082'),false);
   const {game}=play(source,pending(encounter,severity));
   const [receipt]=Object.values(game[E.beastRewardKey]),enemies=game.tiles['0,0'].enemies;
   const hasWarg=severity===7;
