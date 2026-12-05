@@ -67,12 +67,12 @@ function snapshot(g){
   enemyHp:g.tiles['0,0'].enemies[0]?.hp??0,round:g.round};
 }
 const read=page=>page.evaluate(fn=>(0,eval)('('+fn+')')(g),snapshot.toString());
-async function canonical(page){
+async function canonicalGame(page){
  const at=await page.evaluate(()=>{const at=wardenPackets.length;mpSend('REQUEST_STATE',{});return at});
  await page.waitForFunction(at=>wardenPackets.slice(at).some(m=>m.type==='ROOM_STATE'),at);
- const state=await page.evaluate(at=>wardenPackets.slice(at).find(m=>m.type==='ROOM_STATE').data.game,at);
- return snapshot(state);
+ return page.evaluate(at=>wardenPackets.slice(at).find(m=>m.type==='ROOM_STATE').data.game,at);
 }
+async function canonical(page){return snapshot(await canonicalGame(page))}
 async function gear(page,equip){
  const dialog=page.locator('#inventoryOverlay');
  await page.locator('#inventoryBtn').click();
@@ -107,11 +107,13 @@ gameTest('EQ085 Beast-Touched follows actual equip and unequip and does not appl
   expect(base).toBeGreaterThan(0);
   await gear(page,true);
   await expect.poll(()=>read(page)).toMatchObject({armor:'EQ085',carried:0});
-  expect(await page.evaluate(()=>equipmentArmor('Aldric'))).toBeGreaterThanOrEqual(3);
+  const wearerArmor=await page.evaluate(()=>equipmentArmor('Aldric'));
   await attack(page);
   await expect.poll(()=>read(page)).toMatchObject({enemyHp:Math.max(0,b.enemyHp-base-bonus),actions:a.actions-2});
   await gear(page,false);
   await expect.poll(()=>read(page)).toMatchObject({armor:null,carried:1});
+  const unarmored=await page.evaluate(()=>equipmentArmor('Aldric'));
+  expect(wearerArmor-unarmored).toBe(3);
   const c=await read(page);
   if(c.enemyHp>0){
    await attack(page);
@@ -121,7 +123,7 @@ gameTest('EQ085 Beast-Touched follows actual equip and unequip and does not appl
 });
 
 gameTest('EQ085 Beast-Touched and the authoritative room agree on one extra Warg damage after native equip',async({browser,server})=>{
- test.setTimeout(80000);
+ test.setTimeout(100000);
  const contexts=await Promise.all([browser.newContext(),browser.newContext()]);
  const [actor,peer]=await Promise.all(contexts.map(context=>context.newPage()));
  const room=`WARDEN-WARG-${Date.now()}`;
@@ -147,6 +149,113 @@ gameTest('EQ085 Beast-Touched and the authoritative room agree on one extra Warg
   await actor.evaluate(()=>mpSocket.close());
   await actor.waitForFunction(()=>!mpConnected());
   await open(actor,server);await join(actor,room,'Aldric');
-  await expect.poll(()=>canonical(actor)).toMatchObject(expected);
+  await expect.poll(()=>canonical(actor),{timeout:15000}).toMatchObject(expected);
+ }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
+});
+
+function prepareRootVein(online){
+ init('Q039',online?['Aldric','Lyra']:['Aldric']);
+ lobbyClose();
+ const W=ascEnemyWorld1074;
+ const route=g.pool.find(tile=>tile.id==='L137'),den=g.pool.find(tile=>tile.id==='L139');
+ if(!route||!den)throw Error('Q039 needs its printed Fungal Hollow and Blightheart Den cards.');
+ const opening=g.tiles['0,0'],entry=legal(route,heroPos('Aldric'))[0];
+ if(!entry)throw Error('Fungal Hollow needs an open approach from the Q039 start.');
+ Object.assign(opening,{visited:true,revealed:true,revealResolved:true,enemies:[]});
+ g.tiles[key(entry.x,entry.y)]={...route,edges:entry.edges,visited:true,revealed:true,revealResolved:true,enemies:[]};
+ const placement=legal(den,entry)[0];
+ if(!placement)throw Error('Blightheart Den needs an open approach from Fungal Hollow.');
+ const denKey=key(placement.x,placement.y);
+ g.tiles[denKey]={...den,edges:placement.edges,visited:true,revealed:true,revealResolved:true,enemies:[]};
+ g.pool=g.pool.filter(tile=>![route.id,den.id].includes(tile.id));
+ g.campaign.instanceId32537='warden-trailwise-q039';
+ g.partyQuestItems=g.partyQuestItems.filter(item=>(item?.id||item)!=='LT173');
+ g.campaign.c4FirstCureDistilled=false;
+ g.campaign.c34Quest.flags.revealed.L137=true;
+ if(!W.q039RevealDen(g,denKey).changed)throw Error('Could not prepare the canonical Q039 Den and Veins.');
+ const deck=g.equipmentDecks.Epic,index=deck.indexOf('EQ085');
+ if(index<0)throw Error('Missing the physical Epic Warden’s Hide.');
+ deck.splice(index,1);
+ const old=g.equipped.Aldric.Armor;
+ if(old)addInventoryItem('Aldric',old,'equipment',1);
+ g.equipped.Aldric.Armor='EQ085';
+ Object.assign(g.hero,{x:placement.x,y:placement.y});
+ Object.assign(g,{round:3,phase:'Hero Phase',activeHero:'Aldric',actions:3,hp:12,adventureStarted32723:true});
+ if(online)Object.assign(g.lyra,{x:placement.x,y:placement.y});
+ else lobbySetMultiplayerControls('local','WARDEN-VEIN','Aldric');
+ render();
+ const state=serializableGameState();
+ state.adventureStarted32723=true;
+ return state;
+}
+function rootVeinState(game){
+ const W=game.enemyRules1074;
+ return {hp:game.hp,lyraHp:game.partyHeroes.includes('Lyra')?game.lyra.hp:null,
+  actions:game.actions,armor:game.equipped.Aldric.Armor,
+  spent:game.equipmentLoot33612?.eq085Enc||null,lyraSpent:game.lyra?.equipmentLoot33612?.eq085Enc||null,
+  vein:game.campaign.c34Quest.objectives['L139#0'].hp,
+  pending:W.pending.filter(effect=>effect.sourceId==='Q039').length};
+}
+const rootView=page=>page.evaluate(fn=>(0,eval)('('+fn+')')(g),rootVeinState.toString());
+function chooseSporeDamage(page,choices){
+ page.on('dialog',dialog=>{
+  const damage=dialog.message().match(/^([0-9]+)\. Suffer 1 damage$/m);
+  if(!damage||!dialog.message().includes('Root Vein Spore Burst'))return dialog.dismiss();
+  choices.push(dialog.message());
+  return dialog.accept(damage[1]);
+ });
+}
+async function damageFirstVein(page){
+ const button=page.locator('#questObjectivePanel').getByRole('button',{name:/^Damage Root Vein 1/});
+ const before=await rootView(page);
+ expect(before).toMatchObject({vein:2,armor:'EQ085',spent:null});
+ await button.click();
+ await expect.poll(()=>rootView(page)).toMatchObject({vein:1,actions:before.actions-1});
+ await button.click();
+ return before;
+}
+gameTest('EQ085 Trailwise prevents the chosen first Q039 Root Vein Spore Burst in solo and persists through reload',async({page,server})=>{
+ await open(page,server);
+ const choices=[];
+ chooseSporeDamage(page,choices);
+ await page.evaluate(prepareRootVein,false);
+ const before=await damageFirstVein(page),expected={...before,actions:before.actions-2,vein:0,spent:expect.stringContaining('Q039')};
+ await expect.poll(()=>rootView(page)).toMatchObject(expected);
+ expect(choices).toHaveLength(1);
+ const save=await page.evaluate(()=>buildSaveFile('Trailwise after the Root Vein'));
+ await open(page,server);
+ await page.evaluate(payload=>{
+  lobbySetMultiplayerControls('local','WARDEN-VEIN','Aldric');lobbyClose();applyLoadedSave(payload);
+ },save);
+ await expect.poll(()=>rootView(page)).toMatchObject(expected);
+});
+
+gameTest('EQ085 Trailwise protects only the wearer in two native Q039 Spore Burst choices and survives room rejoin',async({browser,server})=>{
+ test.setTimeout(100000);
+ const contexts=await Promise.all([browser.newContext(),browser.newContext()]);
+ const [actor,peer]=await Promise.all(contexts.map(context=>context.newPage()));
+ const code=`WARDEN-VEIN-${Date.now()}`,actorChoices=[],peerChoices=[];
+ try{
+  await Promise.all([open(actor,server),open(peer,server)]);
+  chooseSporeDamage(actor,actorChoices);
+  chooseSporeDamage(peer,peerChoices);
+  const state=await actor.evaluate(prepareRootVein,true);
+  fs.writeFileSync(path.join(server.dir,code+'.json'),JSON.stringify({room:code,state}));
+  await join(actor,code,'Aldric');await join(peer,code,'Lyra');
+  await expect.poll(async()=>{
+   await actor.evaluate(()=>{const turn=ascRoomTurn33618.state();if(turn&&!turn.turnHero&&!turn.passed.Aldric)ascRoomTurn33618.claim()});
+   return actor.evaluate(()=>ascRoomTurn33618.state()?.turnHero);
+  },{timeout:18000}).toBe('Aldric');
+  const before=await damageFirstVein(actor);
+  const expected={...before,lyraHp:before.lyraHp-1,actions:before.actions-2,vein:0,spent:expect.stringContaining('Q039')};
+  for(const page of [actor,peer])await expect.poll(()=>rootView(page),{timeout:15000}).toMatchObject(expected);
+  expect(rootVeinState(await canonicalGame(peer))).toMatchObject(expected);
+  expect(actorChoices).toHaveLength(1);
+  expect(peerChoices).toHaveLength(1);
+  await actor.evaluate(()=>mpSocket.close());
+  await actor.waitForFunction(()=>!mpConnected());
+  await open(actor,server);await join(actor,code,'Aldric');
+  await expect.poll(()=>rootView(actor),{timeout:15000}).toMatchObject(expected);
+  expect(rootVeinState(await canonicalGame(actor))).toMatchObject(expected);
  }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
 });

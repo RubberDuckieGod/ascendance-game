@@ -274,3 +274,71 @@ test('Beastmaster Hunt grants 35 Gold and one matched physical trophy after its 
  assert.equal(game.gold,empty.gold+35);
  assert.deepEqual(game.lootDeck,empty.lootDeck);
 });
+
+test('EN091 resolves only its printed choice, Health and Mirage for each Severity band',()=>{
+ const c=card('EN091');
+ assert.equal(c.type,'Hazard');
+ for(const severity of [2,4,6,7]){
+  const g=fixture(c),p=pending(c,severity);
+  g.tiles['0,0'].id='L206';
+  const low=severity===2,marker=severity>=5,group=severity>=7;
+  const original=structuredClone(g);
+  const choices=low?{'heat-mirage-discard':'1:a2'}:{};
+  const result=E.resolve(g,p,choices,env);
+  assert.deepEqual(g,original);
+  assert.equal(result.error,undefined);
+  assert.equal(result.game.hp,g.hp-Number(!low));
+  assert.equal(result.game.heroRuntimeStates.Rowan.hp,g.heroRuntimeStates.Rowan.hp-Number(group));
+  assert.equal(Boolean(result.game.tiles['0,0'].c56Mirage),marker);
+  assert.equal(Boolean(result.game.tiles['1,0'].c56Mirage),false);
+  assert.equal(result.game.actions,g.actions);
+  assert.deepEqual(result.game.heroDiscard.map(card=>card.uid),low?['a2']:[]);
+  assert.equal(result.game.encDiscard.at(-1).id,c.id);
+  assert.match(E.resolve(result.game,p,choices,env).error,/already resolved/);
+ }
+ const g=fixture(c),p=pending(c,7),empty=fixture(c);
+ g.heroRuntimeStates.Rowan.x=1;
+ g.equipped.Aldric={Armor:'EQ085'};
+ const result=E.resolve(g,p,{},env);
+ assert.equal(result.game.hp,g.hp);
+ assert.equal(result.game.heroRuntimeStates.Rowan.hp,g.heroRuntimeStates.Rowan.hp);
+ assert.match(result.game.equipmentLoot33612.eq085Enc,/^ENC1070-/);
+ const saved=structuredClone(result.game),stale=structuredClone(g);
+ E.preserve(saved,stale);
+ assert.equal(stale.tiles['0,0'].c56Mirage,true);
+ delete saved.tiles['0,0'].c56Mirage;
+ E.preserve(saved,stale);
+ assert.equal(stale.tiles['0,0'].c56Mirage,undefined);
+ empty.heroHand=[];
+ assert.deepEqual(E.resolve(empty,pending(c,1),{},env).game.heroDiscard,[]);
+ assert.match(E.resolve(g,pending(c,1),{'heat-mirage-discard':'1:made-up'},env).error,/stale choice/);
+ assert.deepEqual(E.resolve(g,pending(c,1),{'heat-mirage-discard':'alternative'},env).game.heroHand,g.heroHand);
+});
+
+test('EN091 uses one normal Sunfall increase per Quest, or Round under Eclipse Pressure',()=>{
+ const c=card('EN091'),g=fixture(c);
+ g.campaign.c6Sunfall=6;
+ assert.equal(E.heatMiragePressure(g,c,'fixed'),0);
+ assert.equal(E.heatMiragePressure(g,c,'rolled'),1);
+ assert.equal(E.heatMiragePressure(g,c,'rolled'),0);
+ const stale=fixture(c);
+ E.preserve(g,stale);
+ assert.equal(E.heatMiragePressure(stale,c,'rolled'),0);
+ g.round++;
+ assert.equal(E.heatMiragePressure(g,c,'rolled'),0);
+ g.campaign.currentQuest='Q067';
+ g.campaign.c6Sunfall=4;
+ assert.equal(E.heatMiragePressure(g,c,'rolled'),1);
+ assert.equal(E.heatMiragePressure(g,c,'rolled'),0);
+ g.round++;
+ assert.equal(E.heatMiragePressure(g,c,'rolled'),1);
+ const trusted=fixture(c);
+ trusted.campaign.c6Sunfall=3;
+ trusted.campaign.factionReputation3342={glasswrights:3};
+ assert.equal(E.heatMiragePressure(trusted,c,'rolled'),0);
+ assert.equal(trusted.campaign.repPerks3360.quest.Q061.glassTrustedHazard,true);
+ const legacy=fixture(c);
+ legacy.campaign.c6Sunfall=3;
+ legacy.campaign.parity3360={quest:{Q061:{hazardQuest:true}}};
+ assert.equal(E.heatMiragePressure(legacy,c,'rolled'),0);
+});

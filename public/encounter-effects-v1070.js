@@ -9,7 +9,7 @@ const supported={
  EN058:[0,1,2,3],EN059:[0,1,2,3],EN060:[0,1,2,3],EN064:[0,1,2,3],EN065:[0],
  EN067:[0,2,3],EN068:[0,1,2,3],EN070:[0,1,2,3],EN072:[0,1,2,3],EN074:[0,1,2,3],EN075:[0,1,2,3],
  EN079:[0,1,2,3],EN080:[0],EN083:[0,1,2,3],EN086:[0,1,2,3],EN089:[0,1,2,3],EN090:[0,1,2,3],
- EN094:[0,1,2,3],EN096:[0,1,2,3],EN098:[0,1,2,3],EN101:[0,1,2,3],EN102:[0,1,2,3],EN105:[0,1,2,3]
+ EN091:[0,1,2,3],EN094:[0,1,2,3],EN096:[0,1,2,3],EN098:[0,1,2,3],EN101:[0,1,2,3],EN102:[0,1,2,3],EN105:[0,1,2,3]
 };
 
 const dragonHoardField='dragonlordsHoard1061';
@@ -156,9 +156,44 @@ function preserveDragonHoard(before,next){
  if(same&&before.lootAcquired321?.LT153)(next.lootAcquired321??={}).LT153=true;
  else if(next.lootAcquired321)delete next.lootAcquired321.LT153;
 }
+const heatMiragePressureField='heatMiragePressure1070';
+function heatMiragePressure(g,card,mode){
+ const c=g.campaign,quest=c?.currentQuest,track=Number(c?.c6Sunfall??2);
+ if(card?.id!=='EN091'||mode!=='rolled'||!/^Q0(?:6[1-9]|7[0-2])$/.test(String(quest))||track<3||track>7)return 0;
+ const scope=R.scope(g),round=Number(g.round),perRound=['Q067','Q068','Q069'].includes(quest);
+ const key=perRound?'hazardRound:'+round:'hazardQuest',old=c.parity3360?.quest?.[quest];
+ const current=g[heatMiragePressureField];
+ if(current?.scope===scope&&current.key===key||old?.[key])return 0;
+ const ledger=c.parity3360??={quest:{},round:{},miragePaid:{},tempest:{},encounter:{}};
+ ((ledger.quest??={})[quest]??={})[key]=true;
+ const trusted=Number(c.factionReputation3342?.glasswrights||0)>=3&&!c.repPerks3360?.quest?.[quest]?.glassTrustedHazard;
+ if(trusted){
+  const perks=c.repPerks3360??={quest:{},event:{},downtime:{}};
+  ((perks.quest??={})[quest]??={}).glassTrustedHazard=true;
+ }
+ g[heatMiragePressureField]={scope,quest,key,trusted:trusted||current?.scope===scope&&!!current.trusted};
+ return trusted?0:1;
+}
 function preserve(before,next,{freshAttempt=false}={}){
+ const current=before?.[heatMiragePressureField],active=!freshAttempt&&current?.scope===R.scope(next);
+ if(active){
+  next[heatMiragePressureField]=copy(current);
+  const parity=next.campaign.parity3360??={quest:{},round:{},miragePaid:{},tempest:{},encounter:{}};
+  ((parity.quest??={})[current.quest]??={})[current.key]=true;
+  if(current.trusted){
+   const perks=next.campaign.repPerks3360??={quest:{},event:{},downtime:{}};
+   ((perks.quest??={})[current.quest]??={}).glassTrustedHazard=true;
+  }
+ }else delete next[heatMiragePressureField];
  if(freshAttempt||!sameAttempt(before,next)){delete next.encounterEffectReceipts1070;delete next.encounterHazards1070;delete next[beastRewardKey];return}
  for(const field of ['encounterEffectReceipts1070','encounterHazards1070',beastRewardKey]){if(before[field])next[field]=copy(before[field]);else delete next[field]}
+ for(const source of Object.values(before.encounterEffectReceipts1070||{})){
+  if(source?.id!=='EN091')continue;
+  const tile=before.tiles?.[source.tileKey],incoming=next.tiles?.[source.tileKey];
+  if(!tile||!incoming||tile.id!==source.locationId||incoming.id!==tile.id)continue;
+  if(tile.c56Mirage)incoming.c56Mirage=true;
+  else delete incoming.c56Mirage;
+ }
  for(const h of next.partyHeroes||[]){const a=body(before,h),b=body(next,h);if(!b)continue;if(a?.encounterNextActionPenalty1070!==undefined)b.encounterNextActionPenalty1070=a.encounterNextActionPenalty1070;else delete b.encounterNextActionPenalty1070}
 }
 function hazardRows(g){return Object.values(g.encounterHazards1070||{}).filter(row=>row.scope===R.scope(g))}
@@ -218,6 +253,7 @@ function resolve(current,p,choices={},env={}){
  const receipt=R.sourceReceipt(g,'encounter-effect-1070',String(serial));g.encounterEffectReceipts1070??={};
  if(own(g.encounterEffectReceipts1070,receipt))return {error:'This Encounter already resolved.'};
  const messages=[],spawned=[],log=m=>messages.push(String(m)),ctx={actor,log,random:seeded(p.effectSeed1070||receipt)};
+ if(id==='EN091'&&(t.revealed===false||t.unrevealed||t.faceDown))return {error:'Heat Mirage requires a revealed Encounter Location.'};
  let dragonHoard;
  const choose=(key,label,options)=>{
   if(!options.length)return null;
@@ -313,6 +349,13 @@ function resolve(current,p,choices={},env={}){
    case 'EN079':if(n===0)gold(15);else if(n===1){if(choose('freewake','Choose Gold or inspect Encounters',[opt('gold','Gain 25 Gold'),opt('inspect','Inspect top 2 Encounter cards')])==='gold')gold(25);else inspect(g.encDeck,2,'Top Encounters')}else if(n===2){const have=Object.values(g.tiles).some(t=>t.c56Flood);if(choose('freewake-flood','Remove Flood or gain 30 Gold',[...(have?[opt('marker','Remove Flood')]:[]),opt('gold','Gain 30 Gold')])==='marker')marker('Flood',['c56Flood']);else gold(30)}else{marker('Flood',['c56Flood']);cycle(actor,2,'freewake-discard')}break;
    case 'EN086':case 'EN098':if(perkTrack(id==='EN086'?'c5Doomtide':'c6Sunfall')>=6&&!S.has(body(g,actor),'Guarded'))damage(actor,1);if(n===0)gold(15);else if(n===1){gold(25);material(actor,'Common')}else materialOrGold(n===2?40:60,n===2?'Uncommon':'Rare',id==='EN098'&&n===2?rune:null,'wreck-cache');break;
    case 'EN089':if(n===0)inspect(g.encDeck,1,'Top Encounter');else if(n===1)draw(actor,1);else {marker('Gale or Flood',['c56Gale','c56Flood']);if(n===3)heal(hero('horizon-heal','Choose one Hero to recover 2 Health'),2)}break;
+   case 'EN091':
+    if(n===0)discard(actor,'heat-mirage-discard','No effect');
+    else{
+     if(n>=2&&!t.c56Mirage){t.c56Mirage=true;log('Place a Mirage Marker at '+t.name+'.');}
+     for(const h of n===3?here:[actor])damage(h,1);
+    }
+    break;
    case 'EN094':if(Number(g.campaign?.factionReputation3342?.duneWardens||0)<=-3){log('Dune Wardens are Hostile: no effect.');break}if(n===0)inspect(g.pool,2,'Top Locations');else if(n===1){if(choose('warden','Choose Gold or inspect Locations',[opt('gold','Gain 20 Gold'),opt('inspect','Inspect top 3 Locations')])==='gold')gold(20);else inspect(g.pool,3,'Top Locations')}else if(n===2){const have=Object.values(g.tiles).some(t=>t.c56Mirage);if(choose('warden-mirage','Remove Mirage or gain 35 Gold',[...(have?[opt('marker','Remove Mirage')]:[]),opt('gold','Gain 35 Gold')])==='marker')marker('Mirage',['c56Mirage']);else gold(35)}else{marker('Mirage',['c56Mirage']);cycle(hero('warden-hero','Choose one Hero to draw 2 then discard 1'),2,'warden-discard')}break;
    case 'EN096':{const amount=perkTrack('c6Sunfall')>=6&&!g.campaign?.c6OasisCovenantRestored?1:2;if(n===0)heal(hero('oasis','Choose one Hero'),amount);else if(n===1)selected('oasis-',2).forEach(h=>heal(h,amount));else for(const h of here){if(n===3)heal(h,amount);cleanse(h,'oasis-cleanse-'+h,true)}}break;
    default:throw {error:'Unsupported Encounter.'};
@@ -331,11 +374,12 @@ function resolve(current,p,choices={},env={}){
    settleBeastRewards(g,{random:env.random||ctx.random});
   }
   if(spawned.length){g.activeEncounter320={token:'ENC1070-'+receipt,id,name:p.card.name,severity:Number(p.severity??p.roll),origin:copy(origin),reward:p.card.reward,failure:p.card.failure}}
-  g.encounterEffectReceipts1070[receipt]=true;g.mechanics33621??={heroes:{}};g.mechanics33621.encounterSerial=Math.max(Number(g.mechanics33621.encounterSerial||0),serial);
+  g.encounterEffectReceipts1070[receipt]=id==='EN091'&&n>=2?{id,tileKey:k,locationId:t.id}:true;
+  g.mechanics33621??={heroes:{}};g.mechanics33621.encounterSerial=Math.max(Number(g.mechanics33621.encounterSerial||0),serial);
   (g.encDiscard??=[]).push(copy(p.card));if(p.firstVisitTileKey&&g.tiles[p.firstVisitTileKey])g.tiles[p.firstVisitTileKey].visited=true;
   const logRows=g.adventureLog??=[];for(const m of messages)logRows.unshift(id+' '+p.card.name+': '+m);if(logRows.length>1000)logRows.length=1000;
   return {game:g,result:{changed:true,resourceChanged:true,heroChanged:true,fullStateChanged:true,combatChanged:spawned.length>0,spawned,messages,firstVisitTileKey:p.firstVisitTileKey||null,...(dragonHoard?{[dragonHoardField]:dragonHoard}:{})}};
  }catch(err){if(err?.choice)return {choice:err.choice};return {error:err?.error||String(err?.message||err)}}
 }
-return {supports,supported,resolve,LOOT,forgottenKingCrownSource,preserve,hazardsAt,tax,settleMoveTax,clearHazard,moveHazard,dragonHoardField,settleDragonHoard,preserveDragonHoard,dragonHoardEncounterReady,beastEncounter,beastRewardKey,beastCombatActive,settleBeastRewards,claimBeastReward,beastRewardOffers,spiderWebs,clearSpiderWebs};
+return {supports,supported,resolve,heatMiragePressure,LOOT,forgottenKingCrownSource,preserve,hazardsAt,tax,settleMoveTax,clearHazard,moveHazard,dragonHoardField,settleDragonHoard,preserveDragonHoard,dragonHoardEncounterReady,beastEncounter,beastRewardKey,beastCombatActive,settleBeastRewards,claimBeastReward,beastRewardOffers,spiderWebs,clearSpiderWebs};
 });
