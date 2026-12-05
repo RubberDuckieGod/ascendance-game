@@ -2875,6 +2875,51 @@ for(const [start,blinkTo,shadowTo] of [[0,1,2],[1,2,1]])test(`Wand of Shadows fo
  }finally{await room.close();}
 });
 
+for(const {weapon,origin,destination,cost,endsAttack} of [
+ {weapon:'EQ061',origin:1,destination:2,cost:0,endsAttack:true},
+ {weapon:'EQ069',origin:0,destination:1,cost:1,endsAttack:false},
+])test(`${weapon} Phase Shift uses Vaelis’s native owner choice and persists the connected Arcane Move`,async({browser},info)=>{
+ test.setTimeout(65000);
+ const encounter=`native-phase-shift-${weapon}`;
+ const room=await setup(browser,{
+  party:['Aldric','Vaelis'],actor:'Aldric',turnActions:{Aldric:2,Vaelis:cost},
+  heroes:{Aldric:{key:'3,0'},Vaelis:{key:`${origin},0`,hp:5,maxHp:7}},
+  equipped:{Vaelis:{Weapon:weapon}},cards:{Vaelis:['H004-010']},activeEncounterToken:encounter,
+  tiles:{[`${destination},0`]:{id:'L068',name:'Scholar’s Row',traits:['Arcane']}},
+  enemies:[{id:'E034',key:'-1,0',patch:{hp:20,move:0}}],
+ },true);
+ const [worker,owner]=room.pages;
+ try{
+  await Promise.all(room.pages.map(page=>page.evaluate(()=>{Math.random=()=>0.1;})));
+  const uid=await owner.evaluate(()=>runtimeHeroState('Vaelis').hand.find(card=>card.id==='H004-010').uid);
+  const phase=finishRound(room),picker=owner.locator('#reactionOverlay');
+  await expect(picker).toContainText('Crossbow Thug would damage Vaelis');
+  await expect(worker.locator('#reactionOverlay')).toBeHidden();
+  const actionLabel=`${cost} Action${cost===1?'':'s'}`;
+  await expect(picker.getByRole('button',{name:`Play and stay (${actionLabel})`})).toBeVisible();
+  await picker.getByRole('button',{name:`Move to Scholar’s Row (${actionLabel})`}).click();
+  await phase;
+  const transmitted=await worker.evaluate(()=>enemyAudit1074.sent.find(message=>
+   message.type==='ROUND_RESOLVE_RESULT'&&message.data.state.game.phaseShiftProof1061));
+  const [proof]=Object.values(transmitted.data.state.game.phaseShiftProof1061);
+  expect(proof).toMatchObject({cardUid:uid,from:`${origin},0`,tileKey:`${destination},0`,cost,moveCost:0,
+   arcane:true,recovered:1,endsAttack});
+  expect(proof.damage-proof.reduced).toBe(2);
+  const verify=game=>{
+   const unit=game.heroRuntimeStates.Vaelis;
+   expect([unit.x,unit.y,unit.hp]).toEqual([destination,0,6-(endsAttack?0:proof.reduced)]);
+   expect(unit.discard.filter(card=>card.uid===uid)).toHaveLength(1);
+   expect(unit.apprenticeStaffUsedEncounter32611).toBe(weapon==='EQ061'?encounter:undefined);
+   expect(game.enemyRules1074.apprenticeWandCasts1061?.Vaelis).toEqual(weapon==='EQ069'?{cardId:'H004-010',cardUid:uid,round:3}:undefined);
+   expect(game.phaseShiftProof1061).toBeUndefined();
+  };
+  verify(await canonical(worker));
+  await reload(room,1);
+  verify(await canonical(owner));
+  await info.attach('phase-shift-approved-attack',{body:JSON.stringify(proof,null,2),contentType:'application/json'});
+ }finally{await room.close();}
+});
+
 test('Wand of Shadows follows Static Reprisal and credits Dark Hex to the defending spellcaster',async({browser})=>{
  test.setTimeout(90000);
  const room=await setup(browser,{
