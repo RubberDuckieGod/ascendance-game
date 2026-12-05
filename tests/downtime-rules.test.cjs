@@ -4,7 +4,7 @@ const fs=require('node:fs');
 const path=require('node:path');
 const rules=require('../public/downtime-rules-33622.js');
 const rewards=require('../public/quest-rewards-rules-33622.js');
-const directlySourcedLoot=['LT070','LT093','LT094','LT098','LT135','LT160'];
+const directlySourcedLoot=['LT037','LT038','LT039','LT070','LT093','LT094','LT098','LT100','LT135','LT160'];
 
 function game(){
  return {gold:10,phase:'End Phase',partyHeroes:['Rowan','Lyra'],inventory:{Rowan:[]},campaign:{downtime:true,currentQuest:'Q003',day:4,lastQuestOutcome:{quest:'Q003',day:4,outcome:'Failed'}}};
@@ -66,6 +66,140 @@ test('legacy Gather cannot create the named campaign rewards or finite refinemen
   assert.equal(result.materialIds.length,2);assert.equal(result.materialIds.some(id=>directlySourcedLoot.includes(id)),false);
   assert.deepEqual(g.lootDeck,directlySourcedLoot);assert.equal(g.inventory.Rowan.some(row=>directlySourcedLoot.includes(row.id)),false);
  }
+});
+
+test('Refined Iron expansion adds only the missing new cards and preserves prior stock, sales and spending',()=>{
+ const g=game();
+ g.lootDeck=['LT049'];
+ g.lootDiscard=['LT038'];
+ const held={key:'loot:LT038',kind:'loot',id:'LT038',qty:1};
+ g.inventory.Rowan=[held];
+ assert.equal(rules.migrateRefinedIronStock(g),true);
+ assert.deepEqual(g.lootDeck,['LT049','LT038','LT038']);
+ assert.deepEqual(g.lootDiscard,['LT038']);
+ assert.deepEqual(g.inventory.Rowan,[held]);
+ g.lootDeck.pop();
+ const reloaded=structuredClone(g);
+ assert.equal(rules.migrateRefinedIronStock(reloaded),false);
+ assert.deepEqual(reloaded.lootDeck,['LT049','LT038']);
+
+ const legacy=game();
+ legacy.lootDeck=['LT049'];
+ legacy.inventory.Rowan=[{...held,qty:2}];
+ legacy.firstVisitCampaign1063={returns:{L075:{loot:['LT038']}}};
+ assert.equal(rules.migrateRefinedIronStock(legacy),true);
+ assert.deepEqual(legacy.lootDeck,['LT049','LT038']);
+ assert.equal(legacy.inventory.Rowan[0].qty,2);
+ assert.equal(legacy.campaign.refinedIronStock1061,4);
+ const sealed={...game(),lootDeck:['LT038'],sealedLootDeck:true};
+ assert.equal(rules.migrateRefinedIronStock(sealed),false);
+ assert.deepEqual(sealed.lootDeck,['LT038']);
+});
+
+test('Steel Ingot expands standard stock once and keeps legacy copies intact',()=>{
+ const g=game(),held={key:'loot:LT039',kind:'loot',id:'LT039',qty:1};
+ g.campaign.refinedIronStock1061=4;
+ g.lootDeck=['LT049'];
+ g.lootDiscard=['LT039'];
+ g.inventory.Rowan=[held];
+ assert.equal(rules.migrateSteelIngotStock(g),true);
+ assert.deepEqual(g.lootDeck,['LT049',...Array(4).fill('LT039')]);
+ assert.deepEqual(g.lootDiscard,['LT039']);
+ assert.deepEqual(g.inventory.Rowan,[held]);
+ assert.equal(g.campaign.steelIngotStock1061,6);
+ assert.equal(g.campaign.refinedIronStock1061,4);
+ const reloaded=structuredClone(g);
+ assert.equal(rules.migrateSteelIngotStock(reloaded),false);
+ assert.deepEqual(reloaded,g);
+
+ const legacy=game();
+ legacy.lootDeck=[];
+ legacy.inventory.Rowan=[{...held,qty:7}];
+ assert.equal(rules.migrateSteelIngotStock(legacy),true);
+ assert.deepEqual(legacy.lootDeck,[]);
+ assert.equal(legacy.inventory.Rowan[0].qty,7);
+ const scripted={...game(),lootDeck:['LT039'],scriptedLootDeck:true};
+ assert.equal(rules.migrateSteelIngotStock(scripted),false);
+ assert.deepEqual(scripted.lootDeck,['LT039']);
+ assert.equal(scripted.campaign.steelIngotStock1061,undefined);
+});
+
+function highForgeCrafter(recipeId){
+ const g=crafter(recipeId);
+ g.actions=2;
+ g.heroRuntimeStates={Rowan:{x:0,y:0,hp:10,actions:2}};
+ g.tiles={'0,0':{id:'L089',name:'High Forge',revealed:true}};
+ g.lootDeck=[];
+ g.lootDiscard=[];
+ Object.assign(g.campaign,{currentQuest:'Q027',serviceAccess:{L089:true},professionMastery3280:{Blacksmithing:7}});
+ return g;
+}
+
+test('Dwarven Steel transfers exactly one card from bounded physical High Forge stock',()=>{
+ const bar={key:'loot:LT100',kind:'loot',id:'LT100',qty:1};
+ for(const existing of ['deck','inventory','discard']){
+  const g=highForgeCrafter('CR150');
+  g.lootDeck=['LT100'];
+  if(existing==='deck')g.lootDeck.push('LT100');
+  if(existing==='inventory')g.inventory.Rowan.push(bar);
+  if(existing==='discard')g.lootDiscard.push('LT100');
+  const before=structuredClone(g);
+  assert.equal(rules.craftState(g,'Rowan','CR150').goldSpent,85);
+  assert.deepEqual(g,before);
+  const result=rules.craft(g,'Rowan','CR150');
+  assert.equal(result.error,undefined);
+  assert.equal(g.gold,before.gold-85);
+  assert.equal(g.heroRuntimeStates.Rowan.actions,2);
+  assert.deepEqual(g.lootDeck,existing==='deck'?['LT100']:[]);
+  assert.deepEqual(g.inventory.Rowan,[{...bar,qty:existing==='inventory'?2:1}]);
+  assert.deepEqual(g.lootDiscard,[...before.lootDiscard,'LT039','LT039','LT037','LT064']);
+ }
+});
+
+test('Dwarven Steel refuses unavailable or excess physical output stock before spending Mythril',()=>{
+ for(const [configure,error] of [
+  [()=>{},/one available Dwarven Steel Bar in the Loot Deck/],
+  [g=>{g.lootDeck=[{id:'LT100',qty:2,sealed:true}];},/one available Dwarven Steel Bar in the Loot Deck/],
+  [g=>{g.lootDeck=['LT100','LT100','LT100'];},/stock is inconsistent/],
+  [g=>{g.lootDeck=['LT100','LT100'];g.firstVisitCampaign1063={returns:{L035:{loot:['LT100']}}};},/stock is inconsistent/],
+ ]){
+  const g=highForgeCrafter('CR150');
+  configure(g);
+  unchangedAfterError(g,()=>{
+   const result=rules.craft(g,'Rowan','CR150');
+   assert.match(result.error,error);
+   return result;
+  });
+ }
+});
+
+test('Fortress Plate requires both physical Dwarven Steel Bars and reserves one Epic Equipment copy',()=>{
+ const g=highForgeCrafter('CR093');
+ const bars=g.inventory.Rowan.find(item=>item.id==='LT100');
+ const crystal={kind:'loot',key:'loot:LT159',id:'LT159',qty:1};
+ g.inventory.Rowan.push(crystal);
+ g.equipmentDecks={Epic:['EQ093','EQ094']};
+ bars.qty=1;
+ assert.match(rules.craftState(g,'Rowan','CR093').error,/Missing Dwarven Steel Bar: 1\/2/);
+ unchangedAfterError(g,()=>rules.craft(g,'Rowan','CR093'));
+ bars.qty=2;
+ g.tiles['0,0'].damaged=true;
+ assert.match(rules.craftState(g,'Rowan','CR093').error,/Requires Master Forge/);
+ unchangedAfterError(g,()=>rules.craft(g,'Rowan','CR093'));
+ delete g.tiles['0,0'].damaged;
+ g.equipmentDecks.Epic=['EQ094'];
+ assert.match(rules.craftState(g,'Rowan','CR093').error,/one available card in the Epic Equipment Deck/);
+ unchangedAfterError(g,()=>rules.craft(g,'Rowan','CR093'));
+ g.equipmentDecks.Epic.unshift('EQ093');
+
+ const result=rules.craft(g,'Rowan','CR093');
+ assert.equal(result.goldSpent,175);
+ assert.equal(result.materialSubstitution,null);
+ assert.equal(g.gold,825);
+ assert.equal(g.heroRuntimeStates.Rowan.actions,2);
+ assert.deepEqual(g.inventory.Rowan,[crystal,{key:'equipment:EQ093',kind:'equipment',id:'EQ093',qty:1}]);
+ assert.deepEqual(g.lootDiscard,[...Array(6).fill('LT039'),'LT100','LT100','LT050','LT050']);
+ assert.deepEqual(g.equipmentDecks.Epic,['EQ094']);
 });
 
 test('Research grants one profession credit and preserves it across downtime changes',()=>{

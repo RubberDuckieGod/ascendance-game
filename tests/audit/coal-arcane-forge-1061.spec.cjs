@@ -173,7 +173,7 @@ craftTest('LT034 High Forge First Smelt requires a functioning Forge service', a
   expect(await page.evaluate(() => ({
     stock: g.lootDeck.filter(id => id === 'LT038').length,
     active: ascFirstVisitRuntime1061.offers().some(offer => offer.id === 'L089'),
-  }))).toEqual({ stock: 2, active: false });
+  }))).toEqual({ stock: 4, active: false });
   await expect(page.locator('#firstVisitPanel1061')).toContainText('The First Smelt');
   await expect(page.locator('#firstVisitPanel1061').getByRole('button', { name: 'Resolve First Visit' })).toHaveCount(0);
   await expect(dialog).toHaveCount(0);
@@ -188,6 +188,7 @@ craftTest('LT034 High Forge First Smelt requires a functioning Forge service', a
     iron: g.inventory.Aldric.find(row => row.id === 'LT031')?.qty,
     coal: g.inventory.Aldric.find(row => row.id === 'LT034')?.qty,
     refined: g.inventory.Aldric.find(row => row.id === 'LT038')?.qty,
-  }))).toEqual({ used: true, gold: 300, actions: 3, iron: 1, coal: 1, refined: 1 });
+    stock: g.lootDeck.filter(id => id === 'LT038').length,
+  }))).toEqual({ used: true, gold: 300, actions: 3, iron: 1, coal: 1, refined: 1, stock: 3 });
   expect(errors).toEqual([]);
 });

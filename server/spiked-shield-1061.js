@@ -21,9 +21,55 @@ function indexedEnemy(g,id){
  return Object.hasOwn(World.C.byId,printedId)?{...found,printed:World.C.byId[printedId]}:null;
 }
 
+function replay(g,hero,data,attacker,kind,damageType,options){
+ const {enemyId,heroHpAfter,heroKey,enemyKey,enemyHpBefore,enemyHpAfter,beforeState,heroConditions,enemyConditions}=data;
+ if(!locationKey(heroKey)||!locationKey(enemyKey)||!Object.hasOwn(g.tiles,heroKey)||!Object.hasOwn(g.tiles,enemyKey)||
+    !revealed(g.tiles[heroKey])||!revealed(g.tiles[enemyKey]))return {error:`${kind} requires the current revealed locations of its defender and attacker.`};
+
+ const target=attacker.enemy;
+ const enemyMax=Math.max(target.hp,Number(target.max||0),Number(target.maxHp||0),Number(attacker.printed.maxHp??attacker.printed.hp??0));
+ if(!points(enemyHpBefore)||enemyHpBefore===0||enemyHpBefore>enemyMax||!points(enemyHpAfter)||enemyHpAfter>enemyHpBefore||
+    !beforeState||typeof beforeState!=='object'||Array.isArray(beforeState)||!Array.isArray(heroConditions)||!Array.isArray(enemyConditions)){
+  return {error:`${kind} needs the current Enemy Health and defense checkpoint.`};
+ }
+
+ const trial=structuredClone(g);
+ if(!options.immediate&&!options.direct)trial.phase='World Phase';
+ const {enemy,key}=indexedEnemy(trial,enemyId);
+ enemy.hp=enemyHpBefore;
+ enemy.enemyState1074=structuredClone(beforeState);
+ enemy.conditions=structuredClone(enemyConditions);
+ if(key!==enemyKey){
+  trial.tiles[key].enemies=trial.tiles[key].enemies.filter(unit=>unit!==enemy);
+  (trial.tiles[enemyKey].enemies??=[]).push(enemy);
+ }
+ const body=Status.body(trial,hero),position=Status.position(trial,hero),[x,y]=heroKey.split(',').map(Number);
+ if(!position)return {error:`${kind} requires the defender’s current position.`};
+ body.hp=heroHpAfter;
+ body.conditions=structuredClone(heroConditions);
+ Object.assign(position,{x,y});
+ if(kind==='Shield Bash'&&Status.actionError(body,{duringTurn:false}))return {error:'This Hero cannot use Shield Bash while Stunned.'};
+
+ const withRules=options.withRules||((_,apply)=>apply());
+ const hit={isAttack:false,weaponAttack:false,attackerId:hero,attackerKind:'hero',damageType};
+ const damage=withRules(trial,()=>World.damageEnemy(trial,enemy,1,hit));
+ if(enemy.hp!==enemyHpAfter||damage.damage!==enemyHpBefore-enemyHpAfter)return {error:`${kind} must resolve exactly one ${damageType} damage through the attacker’s defenses.`};
+
+ const credited=damage.defeated&&!target.noXp1074&&!target.noLoot1074;
+ const verdict={hero,enemyId,defeated:damage.defeated,credited,reward:{used:false,heal:0,encounter:null}};
+ if(!credited)return {trial,enemy,verdict};
+ const encounter=options.encounter?options.encounter(g,target):Healing.divineResolveEncounter(g,target);
+ const uses=new Set([...(Array.isArray(g.divineResolve1061)?g.divineResolve1061:[]),...(Array.isArray(options.priorUses)?options.priorUses:[])]);
+ if(!encounter||uses.has(encounter))return {trial,enemy,verdict};
+ trial.divineResolve1061=[...uses];
+ const heal=withRules(trial,()=>Healing.divineResolve(trial,hero,enemy,{encounter,actor:hero}));
+ if(trial.divineResolve1061.includes(encounter))verdict.reward={used:true,heal,encounter};
+ return {trial,enemy,verdict};
+}
+
 function verify(g,hero,data={},options={}){
  if(!g?.tiles||!data||typeof data!=='object')return {error:'Shield Bash requires the current room and Attack checkpoint.'};
- const {enemyId,turnId,activeEnemyId,heroHpBefore,heroHpAfter,heroKey,enemyKey,enemyHpBefore,enemyHpAfter,beforeState,heroConditions,enemyConditions}=data;
+ const {enemyId,turnId,activeEnemyId,heroHpBefore,heroHpAfter,heroKey,enemyKey}=data;
  if(!Healing.alive(g,hero)||g.equipped?.[hero]?.Shield!=='EQ080')return {error:'Shield Bash requires a living Hero wearing Spiked Shield.'};
  const attacker=indexedEnemy(g,enemyId);
  const active=activeEnemyId===enemyId?attacker:indexedEnemy(g,activeEnemyId);
@@ -42,55 +88,31 @@ function verify(g,hero,data={},options={}){
  if(!points(heroHpBefore)||heroHpBefore===0||heroHpBefore>heroMax||heroHpBefore!==heroHpAfter){
   return {error:'Shield Bash only follows a blocked Attack that leaves the Hero’s Health unchanged.'};
  }
- if(!locationKey(heroKey)||!locationKey(enemyKey)||!Object.hasOwn(g.tiles,heroKey)||!Object.hasOwn(g.tiles,enemyKey)||
-    !revealed(g.tiles[heroKey])||!revealed(g.tiles[enemyKey]))return {error:'Shield Bash requires the current revealed locations of its defender and attacker.'};
 
- const target=attacker.enemy;
- const enemyMax=Math.max(target.hp,Number(target.max||0),Number(target.maxHp||0),Number(attacker.printed.maxHp??attacker.printed.hp??0));
- if(!points(enemyHpBefore)||enemyHpBefore===0||enemyHpBefore>enemyMax||!points(enemyHpAfter)||enemyHpAfter>enemyHpBefore||
-    !beforeState||typeof beforeState!=='object'||Array.isArray(beforeState)||!Array.isArray(heroConditions)||!Array.isArray(enemyConditions)){
-  return {error:'Shield Bash needs the current Enemy Health and defense checkpoint.'};
- }
-
- const trial=structuredClone(g);
- if(!options.immediate)trial.phase='World Phase';
- const {enemy,key}=indexedEnemy(trial,enemyId);
- enemy.hp=enemyHpBefore;
- enemy.enemyState1074=structuredClone(beforeState);
- enemy.conditions=structuredClone(enemyConditions);
- if(key!==enemyKey){
-  trial.tiles[key].enemies=trial.tiles[key].enemies.filter(unit=>unit!==enemy);
-  (trial.tiles[enemyKey].enemies??=[]).push(enemy);
- }
- const body=Status.body(trial,hero),position=Status.position(trial,hero),[x,y]=heroKey.split(',').map(Number);
- if(!position)return {error:'Shield Bash requires the defender’s current position.'};
- body.hp=heroHpAfter;
- body.conditions=structuredClone(heroConditions);
- Object.assign(position,{x,y});
- if(Status.actionError(body,{duringTurn:false}))return {error:'This Hero cannot use Shield Bash while Stunned.'};
-
- const withRules=options.withRules||((_,apply)=>apply());
- const hit={isAttack:false,weaponAttack:false,attackerId:hero,attackerKind:'hero',damageType:'Physical'};
- const damage=withRules(trial,()=>World.damageEnemy(trial,enemy,1,hit));
- if(enemy.hp!==enemyHpAfter||damage.damage!==enemyHpBefore-enemyHpAfter)return {error:'Shield Bash must resolve exactly one Physical damage through the attacker’s defenses.'};
-
- const credited=damage.defeated&&!target.noXp1074&&!target.noLoot1074;
- const verdict={turnId,hero,enemyId,defeated:damage.defeated,credited,options:[],reward:{used:false,heal:0,encounter:null}};
- if(!damage.defeated){
-  if(heroKey===enemyKey&&body.hp>0&&!Status.has(enemy,'Immovable')&&World.A.forcedMoveAllowed(World.context(trial,enemy,{forcedMove:{byHero:true}})).allowed){
-   verdict.options=World.edges(trial,enemyKey).filter(edge=>!edge.blocked&&!edge.fractured&&revealed(trial.tiles[edge.key]))
-    .map(edge=>({id:edge.key,label:trial.tiles[edge.key].name||edge.key}));
+ const result=replay(g,hero,data,attacker,'Shield Bash','Physical',options);
+ if(result.error)return result;
+ const {trial,enemy,verdict}=result,choices=[];
+ if(!verdict.defeated&&heroKey===enemyKey&&Status.body(trial,hero).hp>0&&!Status.has(enemy,'Immovable')&&
+    World.A.forcedMoveAllowed(World.context(trial,enemy,{forcedMove:{byHero:true}})).allowed){
+  for(const edge of World.edges(trial,enemyKey))if(!edge.blocked&&!edge.fractured&&revealed(trial.tiles[edge.key])){
+   choices.push({id:edge.key,label:trial.tiles[edge.key].name||edge.key});
   }
-  return verdict;
  }
- if(!credited)return verdict;
- const encounter=options.encounter?options.encounter(g,target):Healing.divineResolveEncounter(g,target);
- const uses=new Set([...(Array.isArray(g.divineResolve1061)?g.divineResolve1061:[]),...(Array.isArray(options.priorUses)?options.priorUses:[])]);
- if(!encounter||uses.has(encounter))return verdict;
- trial.divineResolve1061=[...uses];
- const heal=withRules(trial,()=>Healing.divineResolve(trial,hero,enemy,{encounter,actor:hero}));
- if(trial.divineResolve1061.includes(encounter))verdict.reward={used:true,heal,encounter};
- return verdict;
+ return {turnId,...verdict,options:choices};
 }
 
-module.exports={verify};
+function verifyReprisal(g,hero,data={},options={}){
+ if(!g?.tiles||!data||typeof data!=='object')return {error:'Static Reprisal requires the current room and damage checkpoint.'};
+ const {enemyId,round,heroHpBefore,heroHpAfter}=data,body=Status.body(g,hero);
+ if(!body||!World.party(g).includes(hero)||g.equipped?.[hero]?.Armor!=='EQ090')return {error:'Static Reprisal requires a Hero wearing Stormwoven Mail.'};
+ const attacker=indexedEnemy(g,enemyId);
+ if(!attacker||!points(round)||round<1||round!==Number(g.round))return {error:'Static Reprisal requires the original Enemy in the current room Round.'};
+ const heroMax=Math.max(Status.maxHp(g,hero),Number(body.hp));
+ if(!points(heroHpBefore)||!points(heroHpAfter)||heroHpBefore>heroMax||heroHpAfter>=heroHpBefore){
+  return {error:'Static Reprisal requires an Enemy to actually damage the Hero.'};
+ }
+ const result=replay(g,hero,data,attacker,'Static Reprisal','Lightning',options);
+ return result.error?result:{round,...result.verdict};
+}
+
+module.exports={verify,verifyReprisal};

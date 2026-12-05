@@ -169,9 +169,27 @@ function killEffects(unit,options={}){
  const blood=conditions(unit).find(c=>name(c)==='Bloodthirsty'),token=String(options.token||'round:'+Number(options.round||0));
  if(blood&&(typeof blood!=='object'||blood.usedToken!==token)){stampCondition(unit,'Bloodthirsty',{usedToken:token});return {heal:1}}return {heal:0};
 }
-let damageInterceptor1074=null;
+let damageInterceptor1074=null,heroDamageContext=null;
 function setDamageInterceptor1074(fn){damageInterceptor1074=typeof fn==='function'?fn:null}
+function heroDamage(g,hero,amount,options={},apply){
+ const unit=body(g,hero);
+ if(!unit||Number(unit.hp)<=0)return 0;
+ let pending=Math.max(0,Number(amount)||0);
+ if(pending&&g.equipped?.[hero]?.Armor==='EQ090'&&String(options.damageType||'').toLowerCase()==='lightning'){
+  const blocked=Math.min(pending,2);
+  pending-=blocked;
+  options.log?.(`Stormwoven Mail — Grounded: prevented ${blocked} Lightning damage.`);
+ }
+ if(!apply)return damage(unit,pending,options);
+ const previous=heroDamageContext;
+ heroDamageContext={unit,options,used:false};
+ try{return apply(pending)}finally{heroDamageContext=previous}
+}
 function damage(unit,amount,options={}){
+ if(heroDamageContext?.unit===unit&&!heroDamageContext.used){
+  heroDamageContext.used=true;
+  options={...heroDamageContext.options,...options,damageType:options.damageType??heroDamageContext.options.damageType};
+ }
  if(!options.enemyRules1074&&damageInterceptor1074){const handled=damageInterceptor1074(unit,amount,options);if(handled!=null)return handled}
  if(!unit||Number(unit.hp)<=0)return 0;let value=Math.max(0,Number(amount)||0);if(!value)return 0;
  const type=String(options.damageType||'').toLowerCase();
@@ -269,5 +287,5 @@ function attackModifier(unit){return (has(unit,'Berserk')?2:0)+Number(has(unit,'
 function armorValue(unit,base,options={}){let value=Number(base||0)-Number(has(unit,'Vulnerable'))-Number(has(unit,'Cracked Armor'))-Number(has(unit,'Berserk'));if(has(unit,'Corroded'))value=Math.min(value-1,Number(options.printedArmor??unit?.armor??base));return Math.max(0,value)}
 function movementError(unit){if(has(unit,'Frozen')||has(unit,'Restrained'))return 'Frozen or Restrained figures cannot Move.';if(has(unit,'Stunned'))return 'Stunned figures cannot Move.';if(has(unit,'Rooted')||has(unit,'Knocked Down'))return 'Rooted or Knocked Down figures cannot voluntarily Move.';return null}
 function actionError(unit,options={}){if(has(unit,'Stunned'))return 'Stunned figures cannot perform Actions or Reactions.';if(options.duringTurn!==false&&has(unit,'Knocked Down'))return 'Your first Action must be Stand while Knocked Down.';return null}
-return {TEXT,definitions,woundActive,woundPending,woundSetup,woundReconcile,woundPreserve,eclipseCheck,name,conditions,has,remove,body,position,isConcealed,ignoresEngagement,canEnemyTarget,breakConcealment,maxHp,activationToken,smokeTurn,smokeAllowsMove,placeSmoke,expireSmoke,preserveSmoke,isHarmful,equipmentImmunity,application,recordApplication,recordTemporaryApplication,expire,expireRound,withRecovery,recoveryAmount,setRecoveryInterceptor1074,additionalActions,attackModifier,armorValue,attackEffects,killEffects,damage,setDamageInterceptor1074,start,end,heroStart,heroEnd,markHeroDefeated,movementError,actionError};
+return {TEXT,definitions,woundActive,woundPending,woundSetup,woundReconcile,woundPreserve,eclipseCheck,name,conditions,has,remove,body,position,isConcealed,ignoresEngagement,canEnemyTarget,breakConcealment,maxHp,activationToken,smokeTurn,smokeAllowsMove,placeSmoke,expireSmoke,preserveSmoke,isHarmful,equipmentImmunity,application,recordApplication,recordTemporaryApplication,expire,expireRound,withRecovery,recoveryAmount,setRecoveryInterceptor1074,additionalActions,attackModifier,armorValue,attackEffects,killEffects,damage,heroDamage,setDamageInterceptor1074,start,end,heroStart,heroEnd,markHeroDefeated,movementError,actionError};
 });

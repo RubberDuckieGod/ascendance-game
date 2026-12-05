@@ -11,13 +11,15 @@ const cacheDraw={source:'First Visit',origin:{x:1,y:0,firstVisitTileKey:'1,0'}};
 const cacheSpawn=(id,hp=2)=>({tileKey:'1,0',clientSpawnId:id,enemy:{workbookId:'E001',type:'E001',name:'Goblin Raider',hp,max:6,conditions:[]}});
 const loot=(id,qty)=>({key:`loot:${id}`,kind:'loot',id,qty});
 
-async function cacheRoom(t,id,encounters,stock,carried=[]){
+async function cacheRoom(t,id,encounters,stock,carried=[],equipmentDecks){
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-first-visit-cache-room-')),p=await port(),room='FIRST-VISIT-CACHE',file=path.join(dir,room+'.json'),clients=[];
  let proc;
  t.after(async()=>{for(const socket of clients)socket.close();await stop(proc);fs.rmSync(dir,{recursive:true,force:true})});
- const g=game(false),mine=id==='L018';
+ const g=game(false),mine=id==='L018',workshop=id==='L035';
  g.hero={x:0,y:0};Object.assign(g.heroRuntimeStates.Rowan,{x:0,y:0});
- g.tiles['1,0']={id,name:mine?'Abandoned Mine':'Ancient Ruins',terrain:mine?'Mine':'Ruins',edges:{W:true},enc:true,encounterLevel:mine?3:1,visited:false,revealResolved:true,enemies:[]};
+ g.tiles['1,0']={id,name:workshop?'Forgotten Forge':mine?'Abandoned Mine':'Ancient Ruins',terrain:workshop?'Forge':mine?'Mine':'Ruins',edges:{W:true},enc:true,encounterLevel:mine||workshop?3:1,visited:false,revealResolved:true,enemies:[]};
+ if(workshop)Object.assign(g.tiles['1,0'],{type:'Ancient Forge',traits:['Underground','Ancient Forge']});
+ if(equipmentDecks)g.equipmentDecks=equipmentDecks;
  g.encDeck=encounters;g.lootDeck=stock;g.inventory.Rowan=carried;
  fs.writeFileSync(file,JSON.stringify({state:{game:g,adventureStarted32723:true}}));
  const launch=async()=>{proc=await start(dir,p)};
@@ -35,6 +37,90 @@ async function cacheRoom(t,id,encounters,stock,carried=[]){
  return {rowan,aldric,file,enter,join,read:()=>JSON.parse(fs.readFileSync(file,'utf8')).state,
   async restart(){for(const socket of clients)socket.close();await stop(proc);await launch()}};
 }
+
+test('Forgotten Smith’s Workshop rewards its initiating Hero only after the connected fight and settles once across reconnect', {timeout:20000},async t=>{
+ const stock=['LT044',{id:'LT100',qty:2}],r=await cacheRoom(t,'L035',[cacheCombat],stock);
+ const pending=await r.enter(),serial=pending.encounterSerial33621;
+ const choose={id:'FORGOTTEN-SMITH-STEEL',feature:'L035',action:'workshop',option:'steel',encounterSerial33621:serial};
+ const current=()=>r.read().game.firstVisitCaches1061.entries.L035;
+ const started=await r.rowan.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{encounterSerial33621:serial,spawnedEnemies:[cacheSpawn('forge-raider')]});
+ assert.equal(started.type,'EXPLORATION_COMMAND_ACK',started.data.reason);
+ assert.equal(started.data.result.firstVisitCache1061.stage,'waiting');
+ assert.equal((await r.rowan.rpc('MECHANICS_COMMAND','FIRST_VISIT_FEATURE_1061',choose)).type,'MECHANICS_COMMAND_REJECTED');
+ assert.deepEqual(r.read().game.lootDeck,stock);
+ assert.equal((await r.rowan.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,combatPending33621:true})).type,'TURN_COMMAND_ACK');
+ const enemyId=current().enemyIds[0];
+ const lethal=await r.rowan.rpc('COMBAT_COMMAND',null,{changes:[{enemyId,hpDelta:-2,remove:true}]});
+ assert.equal(lethal.type,'COMBAT_COMMAND_ACK',lethal.data.reason);
+ assert.equal(lethal.data.firstVisitCaches1061[0].stage,'ready');
+ assert.deepEqual(r.read().game.encDiscard.map(card=>card.id),['EN001']);
+ assert.deepEqual(r.read().game.lootDeck,stock);
+ await r.restart();
+ const rowan=await r.join('Rowan'),aldric=await r.join('Aldric');
+ assert.equal(current().stage,'ready');
+ assert.equal((await aldric.rpc('MECHANICS_COMMAND','FIRST_VISIT_FEATURE_1061',choose)).type,'MECHANICS_COMMAND_REJECTED');
+ assert.equal((await rowan.rpc('MECHANICS_COMMAND','FIRST_VISIT_FEATURE_1061',{...choose,encounterSerial33621:0})).type,'MECHANICS_COMMAND_REJECTED');
+ fs.mkdirSync(r.file+'.tmp');
+ const failed=await rowan.rpc('MECHANICS_COMMAND','FIRST_VISIT_FEATURE_1061',choose);
+ assert.match(failed.data.reason,/Workshop reward could not be saved/);
+ assert.equal(current().stage,'ready');
+ assert.deepEqual(r.read().game.lootDeck,stock);
+ fs.rmdirSync(r.file+'.tmp');
+ const before=r.read().game.heroRuntimeStates.Rowan.actions,at=aldric.messages.length;
+ const accepted=await rowan.rpc('MECHANICS_COMMAND','FIRST_VISIT_FEATURE_1061',choose);
+ assert.equal(accepted.type,'MECHANICS_COMMAND_ACK',accepted.data.reason);
+ assert.deepEqual(accepted.data.result.reward,{name:'Forgotten Smith’s Workshop',choice:'steel',itemIds:['LT100']});
+ await aldric.wait(at,m=>m.type==='RESOURCE_STATE'&&m.data.resources.inventory.Rowan.some(item=>item.id==='LT100'));
+ assert.equal(r.read().game.heroRuntimeStates.Rowan.actions,before);
+ assert.deepEqual(r.read().game.inventory.Rowan,[loot('LT100',1)]);
+ assert.deepEqual(r.read().game.lootDeck,['LT044',{id:'LT100',qty:1}]);
+ assert.equal(current().stage,'resolved');
+ await r.restart();
+ const rejoined=await r.join('Rowan');
+ assert.equal((await rejoined.rpc('MECHANICS_COMMAND','FIRST_VISIT_FEATURE_1061',choose)).data.duplicate,true);
+ const other=await rejoined.rpc('MECHANICS_COMMAND','FIRST_VISIT_FEATURE_1061',{...choose,id:'SECOND-FORGE-CHOICE',option:'equipment'});
+ assert.equal(other.type,'MECHANICS_COMMAND_REJECTED');
+ assert.deepEqual(r.read().game.inventory.Rowan,[loot('LT100',1)]);
+});
+
+test('Forgotten Smith’s Workshop leaves an unavailable two-Loot draw unclaimed and can draw ordinary Rare Equipment', {timeout:15000},async t=>{
+ const encounter={id:'EN020',name:'Travelers’ Rest',type:'Story',a:'Heal 1 Health',fixedSeverity:1};
+ const stock=['LT006','LT044',{id:'LT100',qty:1,sealed:true}];
+ const decks={Common:[],Rare:['EQ024'],'Legendary Artifact':['EQ001']};
+ const r=await cacheRoom(t,'L035',[encounter],stock,[],decks);
+ const pending=await r.enter(),encounterSerial33621=pending.encounterSerial33621;
+ const settled=await r.rowan.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{encounterSerial33621});
+ assert.equal(settled.type,'EXPLORATION_COMMAND_ACK',settled.data.reason);
+ assert.equal(settled.data.result.firstVisitCache1061.stage,'ready');
+ const choice={feature:'L035',action:'workshop',encounterSerial33621};
+ for(const option of ['loot','steel']){
+  const refused=await r.rowan.rpc('MECHANICS_COMMAND','FIRST_VISIT_FEATURE_1061',{...choice,option});
+  assert.equal(refused.type,'MECHANICS_COMMAND_REJECTED');
+ }
+ assert.deepEqual(r.read().game.inventory.Rowan,[]);
+ assert.deepEqual(r.read().game.lootDeck,stock);
+ assert.equal(r.read().game.firstVisitCaches1061.entries.L035.stage,'ready');
+ const accepted=await r.rowan.rpc('MECHANICS_COMMAND','FIRST_VISIT_FEATURE_1061',{...choice,option:'equipment'});
+ assert.equal(accepted.type,'MECHANICS_COMMAND_ACK',accepted.data.reason);
+ assert.deepEqual(accepted.data.result.reward.itemIds,['EQ024']);
+ assert.deepEqual(r.read().game.equipmentDecks,{...decks,Rare:[]});
+ assert.deepEqual(r.read().game.inventory.Rowan,[{key:'equipment:EQ024',kind:'equipment',id:'EQ024',qty:1}]);
+});
+
+test('Forgotten Smith’s Workshop draws two exact matching physical Loot cards and keeps Quest and unrelated supply',async()=>{
+ const rules=require('../public/first-visit-rules-v1061.js'),g=game(false),hero='Rowan';
+ const tile=g.tiles['1,0']={id:'L035',name:'Forgotten Forge',terrain:'Forge',type:'Ancient Forge',traits:['Ancient Forge'],enemies:[]};
+ const stock=[{id:'LT006',qty:2},'LT044','LT135',{id:'LT100',qty:1,sealed:true}];
+ g.inventory[hero]=[loot('LT006',1)];g.lootDeck=structuredClone(stock);
+ assert.equal(rules.workshopOptions(g,tile,hero).find(option=>option.id==='loot').available,true);
+ const rolls=[0,NaN];
+ assert.match(rules.workshopReward(g,tile,hero,'loot',{random:()=>rolls.shift()}).error,/could not be completed/);
+ assert.deepEqual(g.lootDeck,stock);
+ assert.deepEqual(g.inventory[hero],[loot('LT006',1)]);
+ assert.deepEqual(rules.workshopReward(g,tile,hero,'loot',{random:()=>0}).itemIds,['LT006','LT006']);
+ assert.deepEqual(g.lootDeck,stock.slice(1));
+ assert.deepEqual(g.inventory[hero],[loot('LT006',3)]);
+});
 
 test('Ancient Ruins room cache waits for its actual combat and grants only one matching physical Loot copy',{timeout:20000},async t=>{
  const stock=['LT044','LT120',{id:'LT036',qty:'1'}];

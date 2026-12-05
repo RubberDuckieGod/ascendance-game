@@ -1472,6 +1472,40 @@
           ]
         }
       ]
+    },
+    {
+      "id": "LT035",
+      "sheet": "Loot Deck",
+      "rules": "Refine for silvered weapon and sacred crafting recipes.",
+      "clauses": [
+        {
+          "text": "Refine Silver Ore through the printed CR148 Forge recipe: two physical Silver Ore and one Coal plus 12 Gold in eligible Downtime, discarding the inputs and moving the sole available LT097 Silver Ingot from Loot stock. No combat Actions are spent. LT097 downstream recipe effects require independent certification and are not inferred from refining.",
+          "browser": [
+            "silver-refining-1061.spec.cjs :: LT035 Refined Silver transfers the only Silver Ingot from the Loot Deck at Stonebrook",
+            "silver-refining-1061.spec.cjs :: LT035 room Refined Silver transfers finite stock once and persists across rejoin"
+          ],
+          "native": [
+            "All eleven Coal recipes use the workbook ingredients, tools, prices, and results",
+            "All eleven Coal recipes consume the exact inventory, leave Hero Actions alone, and grant the printed result"
+          ]
+        },
+        {
+          "text": "Refuse inaccessible, conflicting or exhausted ingot stock and attempts outside Downtime without spending. Room refining is owner-authorized, idempotent, preserves the other Hero's inventory, rolls back a failed save and survives reconnect.",
+          "browser": [
+            "silver-refining-1061.spec.cjs :: LT035 Refined Silver cannot be crafted with missing stock, a previously held ingot, or outside Downtime",
+            "silver-refining-1061.spec.cjs :: LT035 room Refined Silver transfers finite stock once and persists across rejoin"
+          ],
+          "native": [
+            "Refined Silver refuses inaccessible or conflicting ingot stock without spending",
+            "Refined Silver accepts one ordinary stock copy from a previously saved row",
+            "CR148 room Forge transfers exactly one Silver Ingot and rolls back a failed save",
+            "CR148 room Forge rejects a conflicting Silver Ingot in another Hero",
+            "CR148 room Forge rejects a conflicting Silver Ingot in Party Stash",
+            "CR148 room Forge rejects a conflicting Silver Ingot in duplicate stock",
+            "CR148 room Forge rejects a conflicting Silver Ingot in Loot discard"
+          ]
+        }
+      ]
     }
   ]
 }

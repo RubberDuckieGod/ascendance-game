@@ -15,7 +15,10 @@ const choiceWaiters=new Map(),choiceAnswers=new Map(),questChoicesQueued=new Set
 const pending=[],openActivations=new WeakSet(),hpGuards=new WeakMap(),objectiveGuards=new WeakMap(),baseArmor={},baseAttack={};
 const enemyTurns=[];
 function heroStats(h){const gg=G(),b=S.body(gg,h),row=globalThis.ascHeroStats33628?.get(h,num(gg.levels?.[h],1))||{};return {attack:baseAttack[h]?num(baseAttack[h](),row.attack):num(row.attack)+num(window.equipmentAttack?.(h)),armor:baseArmor[h]?num(baseArmor[h](),row.armor):num(row.armor)+num(window.equipmentArmor?.(h)),maxHp:window.heroMaxHp?.(h)||S.maxHp(gg,h),range:num(window.heroWeaponRange?.(h),h==='Rowan'?2:0),role:typeof HERO_RUNTIME_DATA!=='undefined'?HERO_RUNTIME_DATA[h]?.class||h:h}}
-function options(extra={}){return {heroStats,filterEffects,move:true,defer:e=>pending.push(e),log:message=>window.log?.(message),damageHero:(h,n,label,opts)=>window.damageHeroBy(h,n,label,opts),spawn:(id,k,e)=>{const en=C.byId[id]?window.encounterEnemy320?.(id):null;if(en)return en;return null},questText:typeof QUEST_RUNTIME_DATA!=='undefined'?JSON.stringify(QUEST_RUNTIME_DATA[G()?.campaign?.currentQuest]||{}):'',questEffect,...extra}}
+function options(extra={}){return {heroStats,filterEffects,move:true,defer:e=>pending.push(e),log:message=>window.log?.(message),
+ damageHero:(h,n,label,opts)=>S.heroDamage(G(),h,n,{...opts,log},amount=>window.damageHeroBy(h,amount,label,opts)),
+ afterHeroDamage:queueStormwoven,
+ spawn:(id,k,e)=>{const en=C.byId[id]?window.encounterEnemy320?.(id):null;if(en)return en;return null},questText:typeof QUEST_RUNTIME_DATA!=='undefined'?JSON.stringify(QUEST_RUNTIME_DATA[G()?.campaign?.currentQuest]||{}):'',questEffect,...extra}}
 function context(en,extra={}){return W.context(G(),en,options(extra))}
 function handles(en){return !!C.byId[W.enemyId(en)]}
 function patchCatalog(){if(typeof ENEMY_WORKBOOK_320==='undefined')return;for(const r of C.rows){const row=ENEMY_WORKBOOK_320[r.id]??={};Object.assign(row,{...copy(r),attackText:String(r.attack),attack:num(String(r.attack).split('/')[0]),enemyType:r.type,behavior:r.profile,hp:r.hp});}if(typeof WORKBOOK_DATABASE!=='undefined')WORKBOOK_DATABASE.Enemies=C.rows.map(r=>({'Card ID':r.id,'Enemy Name':r.name,'Enemy Type':r.type,'Role':r.role,'Behavior Profile':r.profile,'Difficulty':r.difficulty,'Traits':r.traits,'Keywords':r.keywords,'Health':r.hp,'Attack':r.attack,'Armor':r.armor,'Range':r.rangeText,'Movement':r.move,'Abilities':r.abilities,'Behavior':r.behaviorText}));}
@@ -146,8 +149,11 @@ async function resolveAttack(en,target,meta={}){
  if(!inRange(target,d))return;
  if(ascBattlefieldSupport1071.canRedirect(gg,target.id)&&heroCanBeEnemyTarget('Aldric')&&confirm('Unyielding Stand: redirect '+en.name+'’s Attack to Aldric?'))target=heroTarget('Aldric');
  d=distance(p.x,p.y,target.x,target.y);const effectiveEnemyRange=B.attackRange(ctx,ctx.enemy,from,key(target.x,target.y),d,range);
- const h=ctx.heroes.find(h=>h.id===target.id),ranged=B.attackKind?B.attackKind(ctx.enemy,d)==='ranged':range>0,mods=W.attackMods(gg,en,h,{...meta,isAttack:true,ranged,melee:!ranged},options());
- const previous=enemyAttack;enemyAttack={en,targetId:target.id,meta:{...meta,isAttack:true,ranged,melee:!ranged},mods,attack:Math.max(0,effAttack(en)+num(mods.attackBonus)+num(meta.attackBonus)),ignore:num(mods.ignoreArmor)+num(meta.ignoreArmor),before:heroCurrentHp(target.id)};S.breakConcealment(en);
+ const h=ctx.heroes.find(h=>h.id===target.id),ranged=B.attackKind?B.attackKind(ctx.enemy,d)==='ranged':range>0;
+ const keywords=String(C.byId[W.enemyId(en)]?.keywords||'').split(/[;,]/).map(value=>value.trim());
+ const attack={...meta,isAttack:true,ranged,melee:!ranged,damageType:meta.damageType??(keywords.includes('Lightning')?'Lightning':undefined)};
+ const mods=W.attackMods(gg,en,h,attack,options());
+ const previous=enemyAttack;enemyAttack={en,targetId:target.id,meta:attack,mods,attack:Math.max(0,effAttack(en)+num(mods.attackBonus)+num(meta.attackBonus)),ignore:num(mods.ignoreArmor)+num(meta.ignoreArmor),before:heroCurrentHp(target.id)};S.breakConcealment(en);
  try{
    if(d<=effectiveEnemyRange){let targetTile=g.tiles[key(target.x,target.y)],hasCover=effectiveEnemyRange>0&&locationGrantsCover(targetTile);if(hasCover)log(`COVER: ${target.name} has Cover at ${targetTile.name}. The current source defines Cover as standardized but does not assign a numeric modifier here, so no invented modifier is applied.`);let die=(enemyAttack.lastDie=1+Math.floor(Math.random()*6)),atk=enemyAttackValue322(en,p,target),shieldWall=suppressed(target.id)?0:shieldWallRangedBonus(target.id,en),armor=Math.max(0,heroArmorValue(target.id)+shieldWall-enemyArmorIgnore322(en,p)),dmg=Math.max(1,die+atk-armor);
    if(hasCond(en,'Staggered'))removeCond(en,'Staggered');
@@ -213,13 +219,47 @@ async function resolveAttack(en,target,meta={}){
 }
 function afterDamage(en,p,target,damage){if(!handles(en))return;const ctx=context(en),h=ctx.heroes.find(x=>x.id===target.id);sourceEffects(en,'afterDamage',[h,damage],{attack:{...(enemyAttack?.meta||{}),preArmorDamage:num(enemyAttack?.lastDie)+num(enemyAttack?.attack),damage}});if(h?.hp<=0)for(const q of W.all(G()))sourceEffects(q.en,'heroDefeat',[h]);}
 async function resolvedHeroDamage(en,p,target,damage,{mark=true}={}){
- const before=heroCurrentHp(target.id);
- damageHero(target,damage);
+ const game=G(),before=heroCurrentHp(target.id),damageType=enemyAttack?.meta.damageType;
+ S.heroDamage(game,target.id,damage,{damageType,log},amount=>damageHero(target,amount));
  const after=heroCurrentHp(target.id),dealt=Math.max(0,before-after);
+ if(dealt>0)queueStormwoven(game,en,target.id,before,after);
  if(mark)markEnemyHeroDamage(en,target.id,dealt);
  enemyAfterDamage322(en,p,target,dealt);
  if(dealt===0&&G().equipped?.[target.id]?.Shield==='EQ080')await spikedShield(en,target.id,before,after);
  return {before,after,dealt};
+}
+function equipmentPhaseId(){return immediateJobId||window.ascRoomPhaseWorker33625?.id?.()}
+function roomEquipmentDamage(hero,phaseTxnId,field,evidence){
+ const id=crypto.randomUUID(),wait=new Promise((resolve,reject)=>choiceWaiters.set(id,{resolve,reject}));
+ mpSend('ENEMY_CHOICE_REQUEST1074',{id,targetId:hero,phaseTxnId,sourceHash1074:C.source.sha256,[field]:evidence});
+ return wait;
+}
+function queueStormwoven(game,en,hero,heroHpBefore,heroHpAfter){
+ if(G()!==game||game.equipped?.[hero]?.Armor!=='EQ090'||heroHpBefore<=heroHpAfter||en.hp<=0||
+    !W.find(game,en)||W.stormwovenUsed(game,hero)||online()&&!equipmentPhaseId())return;
+ W.markStormwoven(game,hero);
+ pending.push({type:'stormwovenReprisal1061',game,en,hero,heroHpBefore,heroHpAfter});
+ scheduleDrain();
+}
+async function stormwovenReprisal({game,en,hero,heroHpBefore,heroHpAfter}){
+ const target=G()===game&&W.find(game,en,false);
+ if(!target)return;
+ const evidence={enemyId:en.roomEnemyId3301,round:game.round,heroHpBefore,heroHpAfter,
+  heroKey:W.key(S.position(game,hero)),enemyKey:target.key,enemyHpBefore:Number(en.hp),
+  beforeState:copy(en.enemyState1074||{}),heroConditions:copy(S.body(game,hero)?.conditions||[]),enemyConditions:copy(en.conditions||[])};
+ const damage=incoming(en,1,{attackerId:hero,isAttack:false,weaponAttack:false,damageType:'Lightning'});
+ evidence.enemyHpAfter=Number(en.hp);
+ log(`Stormwoven Mail — Static Reprisal: ${heroDisplayName(hero)} deals ${damage} Lightning damage to ${en.name}.`);
+ if(en.hp<=0){
+  creditKill3259(hero,en,'Stormwoven Mail — Static Reprisal');
+  target.t.enemies=target.t.enemies.filter(enemy=>enemy!==en);
+ }
+ const phaseTxnId=equipmentPhaseId();
+ if(online()&&phaseTxnId&&evidence.enemyId){
+  const answer=await roomEquipmentDamage(hero,phaseTxnId,'stormwovenReprisal',evidence);
+  if(answer?.reward?.used&&G()===game)window.ascHealingSummonsRules33627.divineResolve(game,hero,en,{encounter:answer.reward.encounter,log});
+ }
+ if(en.hp<=0&&G()===game)q001AfterEnemyDefeat();
 }
 async function spikedShield(en,hero,heroHpBefore,heroHpAfter){
  const game=G(),turn=enemyTurns.at(-1);
@@ -239,12 +279,10 @@ async function spikedShield(en,hero,heroHpBefore,heroHpAfter){
   creditKill3259(hero,en,'Spiked Shield — Shield Bash');
   target.t.enemies=target.t.enemies.filter(enemy=>enemy!==en);
  }
- const room=online(),phaseTxnId=immediateJobId||window.ascRoomPhaseWorker33625?.id?.();
+ const room=online(),phaseTxnId=equipmentPhaseId();
  let answer;
  if(room&&phaseTxnId&&evidence.enemyId&&evidence.activeEnemyId){
-  const id=crypto.randomUUID(),wait=new Promise((resolve,reject)=>choiceWaiters.set(id,{resolve,reject}));
-  mpSend('ENEMY_CHOICE_REQUEST1074',{id,targetId:hero,phaseTxnId,sourceHash1074:C.source.sha256,shieldBash:evidence});
-  answer=await wait;
+  answer=await roomEquipmentDamage(hero,phaseTxnId,'shieldBash',evidence);
  }else if(!room&&en.hp>0&&heroKey===enemyKey){
   const choices=W.edges(game,enemyKey).filter(edge=>!edge.blocked&&!edge.fractured&&game.tiles[edge.key]?.revealed!==false&&
    !game.tiles[edge.key]?.unrevealed&&!game.tiles[edge.key]?.faceDown).map(edge=>({id:edge.key,label:`Push to ${game.tiles[edge.key].name}`}));
@@ -261,7 +299,8 @@ function questEffect(e){const gg=G();if(e.kind&&e.key&&gg.tiles[e.key])gg.tiles[
 function cardHand(h){return (h==='Aldric'?G().heroHand:h==='Lyra'?G().lyraHand:h==='Seraphine'?G().seraphineHand:S.body(G(),h)?.hand)||[]}
 async function drain(){
  if(draining)return;draining=true;try{let count=0;while(pending.length){if(++count>300)throw Error('Enemy effect chain exceeded its finite action limit.');const e=pending.shift(),gg=G();if(!gg)continue;
-  if(e.type==='immediateAttack'){const en=W.find(gg,e.attackerUid)?.en;if(en)await resolveAttack(en,heroTarget(e.targetId),e)}
+  if(e.type==='stormwovenReprisal1061')await stormwovenReprisal(e);
+  else if(e.type==='immediateAttack'){const en=W.find(gg,e.attackerUid)?.en;if(en)await resolveAttack(en,heroTarget(e.targetId),e)}
   else if(e.type==='immediateActivation'){
    if(online()&&gg.phase==='Hero Phase'&&!gg.enemyImmediateWorker1074)continue;
    if(e.sourceId==='Q030')W.state(gg).pending=W.state(gg).pending.filter(x=>x.id!==e.id);

@@ -17,6 +17,27 @@ const directions={N:[0,-1,'S'],E:[1,0,'W'],S:[0,1,'N'],W:[-1,0,'E']};
 const key=p=>p&&Number.isFinite(Number(p.x))&&Number.isFinite(Number(p.y))?Number(p.x)+','+Number(p.y):null;
 const scope=g=>JSON.stringify([g?.campaign?.instanceId32537||'',g?.campaign?.currentQuest||'',g?.campaign?.day||0,g?.campaign?.questAttempt||'',g?.questTransitionAuthority33626?.epoch??g?.partyResourceEpoch1058??0]);
 const phaseToken=g=>scope(g)+':round:'+num(g.round,1)+':Enemy';
+const stormwovenScope=g=>JSON.stringify([g.campaign?.instanceId32537||'',g.campaign?.currentQuest||'',g.campaign?.questAttempt||'',g.questTransitionAuthority33626?.epoch??g.partyResourceEpoch1058??0]);
+function stormwovenUsed(g,hero){
+ const mark=g.stormwovenReprisal1061,round=Number(g.round);
+ return mark?.scope===stormwovenScope(g)&&mark.round===round&&Array.isArray(mark.heroes)&&mark.heroes.includes(hero)||
+  body(g,hero)?.equipmentLoot33612?.['eq090reprisal:round']===round;
+}
+function markStormwoven(g,hero,round=Number(g.round)){
+ const current=g.stormwovenReprisal1061,scope=stormwovenScope(g);
+ const heroes=current?.scope===scope&&current.round===round&&Array.isArray(current.heroes)?current.heroes:[];
+ g.stormwovenReprisal1061={scope,round,heroes:[...new Set([...heroes,hero])]};
+}
+function preserveStormwoven(before,next,{freshAttempt=false}={}){
+ const previous=before?.stormwovenReprisal1061;
+ const scope=stormwovenScope(next);
+ if(!freshAttempt&&previous?.scope===scope)next.stormwovenReprisal1061=clone(previous);
+ else delete next.stormwovenReprisal1061;
+ if(freshAttempt||before&&scope!==stormwovenScope(before))for(const hero of party(next)){
+  const effects=body(next,hero)?.equipmentLoot33612;
+  if(effects)delete effects['eq090reprisal:round'];
+ }
+}
 const encounter=g=>String(g?.activeEncounter320?.token||scope(g));
 const aliases={Raider:'E001',Archer:'E002',Scout:'E004',Spearman:'E003',Assassin:'E004',Shaman:'E005',Captain:'E006',Wolf:'E020',DireWolf:'E021',Spider:'E022'};
 function enemyId(en){for(const v of [en?.enemyId,en?.workbookId,en?.id,en?.cardId,en?.type])if(C.byId[v])return v;const name=String(en?.name||'').toLowerCase();return C.rows.find(r=>r.name.toLowerCase()===name)?.id||aliases[en?.type]||''}
@@ -91,8 +112,16 @@ function apply(g,e,options={}){
  case 'removeEnemy':if(q){q.t.enemies=q.t.enemies.filter(x=>x!==q.en);return true}return false;
  case 'heal':if(q&&num(q.en.hp)>0){q.en.hp=Math.min(num(q.en.max||q.en.maxHp,q.en.hp),num(q.en.hp)+num(e.amount));log(options,q.en.name+' recovers '+e.amount+' Health ('+e.ability+').');return true}return false;
  case 'damage':{
-  if(!unit||num(unit.hp)<=0)return false;const before=num(unit.hp);if(e.targetId&&options.damageHero)options.damageHero(e.targetId,num(e.amount),e.ability,{damageType:e.damageType,unavoidable:!!e.unavoidable});else originalDamage(unit,num(e.amount),{damageType:e.damageType,unavoidable:!!e.unavoidable});
-  if(before>0&&num(unit.hp)<=0&&e.targetId)for(const en of all(g))run(g,en.en,'heroDefeat',[normalHero(g,e.targetId,options)],options);return before>num(unit.hp);
+  if(!unit||num(unit.hp)<=0)return false;
+  const before=num(unit.hp),amount=num(e.amount),damageOptions={damageType:e.damageType,unavoidable:!!e.unavoidable};
+  if(e.targetId){
+   if(options.damageHero)options.damageHero(e.targetId,amount,e.ability,damageOptions);
+   else S.heroDamage(g,e.targetId,amount,{...damageOptions,log:options.log});
+   const after=num(unit.hp);
+   if(source&&after<before)options.afterHeroDamage?.(g,source,e.targetId,before,after);
+   if(after<=0)for(const en of all(g))run(g,en.en,'heroDefeat',[normalHero(g,e.targetId,options)],options);
+  }else originalDamage(unit,amount,damageOptions);
+  return before>num(unit.hp);
  }
  case 'discard':{const hand=e.targetId==='Aldric'?g.heroHand:e.targetId==='Lyra'?g.lyraHand:e.targetId==='Seraphine'?g.seraphineHand:body(g,e.targetId)?.hand,discard=e.targetId==='Aldric'?g.heroDiscard:e.targetId==='Lyra'?g.lyraDiscard:e.targetId==='Seraphine'?g.seraphineDiscard:body(g,e.targetId)?.discard;if(!hand?.length)return false;const index=Number.isInteger(options.discardIndex)?options.discardIndex:0;for(let n=0;n<num(e.count,1)&&hand.length;n++){const removed=hand.splice(Math.min(index,hand.length-1),1)[0];if(discard)discard.push(removed)}body(g,e.targetId).enemyDiscardedRound1074=g.round;return true}
  case 'choice':case 'immediateAttack':case 'immediateActivation':case 'pendingStatusRoll':queue(g,e,options);return true;
@@ -1859,5 +1888,5 @@ function preserve(before,next){
   }
  }
 }
-return {version:'10.74',C,A,B,S,M,scope,phaseToken,encounter,enemyId,state,uid,caveEnemyRevealed,all,find,body,pos,key,party,edges,objectives,context,normalHero,normalEnemy,heroEffects,buffs,apply,applyPlan,run,pieceEvent,phaseStart,phaseEnd,activationStart,activationEnd,heroStart,heroEnd,heroMoved,removeHeroStatus,moveCost,moveUnit,enemyArmor,enemyAttackPenalty,attackMods,damageEnemy,caltropsEntry,entryLoot1061,recover,objectiveArmor,objectiveDamage,objectiveAfterDamage,q052RevealSection,q052RepairEligibility,resolveQ052Repair,q052SectionTarget,q052AttackSection,q052PhaseOutcome,q052EndEnemyPhase,q054BellHealth,q054BellEligibility,resolveQ054Bell,q054Pending,q054ResolveChoice,q054EndEnemyPhase,q054VictoryEvidence,q054VerifyPhaseVictory,q054ValidatePhase,q055EndEnemyPhase,q055StormReceipt,q055ValidateStormPhase,q055RevealChainworks,q055IsGuard,q055RecordGuardDefeat,q055RecoverChainworksGuards,q055ValidateGuardPhase,q057AnchorHealth,q057RecoverTrench,q057RevealTrench,q057AnchorEligibility,resolveQ057Anchor,q057IsBoss,q057EndEnemyPhase,q057VictoryEvidence,q057VerifyPhaseVictory,q057ValidatePhase,q059IsGuard,q059RevealDeepheart,q059RecoverDeepheart,q059RecoverCrushed,q059DeepheartClear,q059VictoryEvidence,q059VerifyPhaseVictory,q059EndEnemyPhase,q059DescentReceipt,q059ValidatePhase,q060ChainHealth,q060BindOpening,q060RecoverOpening,q060IsBoss,q060DeepChainEligibility,resolveQ060DeepChain,q060VictoryEvidence,q060VerifyPhaseVictory,q060ValidatePhase,q056SegmentIds,q056NormalizeSegments,q056RestoreEligibility,resolveQ056Segment,q056RevealBeaconVault,q056VictoryEvidence,q056ValidatePhase,q058SiteStatus,q058NeedsChoice,q058NormalizeSites,q058ChooseSites,q058SaveSiteEligibility,resolveQ058Site,q058VictoryEvidence,q058CrisisReceipt,q058EndEnemyPhase,q058ValidatePhase,resolveQ048Root,q048RecoveryEligibility,recoverQ048Trinket,q030Setup,q030RevealEnemies,q030DamageLock,q030ResolveChoice,q030Pending,interactionOptions,interact,encounterEnd,reconcileTethers,preserve,expire,effectKey};
+return {version:'10.74',C,A,B,S,M,scope,phaseToken,stormwovenUsed,markStormwoven,preserveStormwoven,encounter,enemyId,state,uid,caveEnemyRevealed,all,find,body,pos,key,party,edges,objectives,context,normalHero,normalEnemy,heroEffects,buffs,apply,applyPlan,run,pieceEvent,phaseStart,phaseEnd,activationStart,activationEnd,heroStart,heroEnd,heroMoved,removeHeroStatus,moveCost,moveUnit,enemyArmor,enemyAttackPenalty,attackMods,damageEnemy,caltropsEntry,entryLoot1061,recover,objectiveArmor,objectiveDamage,objectiveAfterDamage,q052RevealSection,q052RepairEligibility,resolveQ052Repair,q052SectionTarget,q052AttackSection,q052PhaseOutcome,q052EndEnemyPhase,q054BellHealth,q054BellEligibility,resolveQ054Bell,q054Pending,q054ResolveChoice,q054EndEnemyPhase,q054VictoryEvidence,q054VerifyPhaseVictory,q054ValidatePhase,q055EndEnemyPhase,q055StormReceipt,q055ValidateStormPhase,q055RevealChainworks,q055IsGuard,q055RecordGuardDefeat,q055RecoverChainworksGuards,q055ValidateGuardPhase,q057AnchorHealth,q057RecoverTrench,q057RevealTrench,q057AnchorEligibility,resolveQ057Anchor,q057IsBoss,q057EndEnemyPhase,q057VictoryEvidence,q057VerifyPhaseVictory,q057ValidatePhase,q059IsGuard,q059RevealDeepheart,q059RecoverDeepheart,q059RecoverCrushed,q059DeepheartClear,q059VictoryEvidence,q059VerifyPhaseVictory,q059EndEnemyPhase,q059DescentReceipt,q059ValidatePhase,q060ChainHealth,q060BindOpening,q060RecoverOpening,q060IsBoss,q060DeepChainEligibility,resolveQ060DeepChain,q060VictoryEvidence,q060VerifyPhaseVictory,q060ValidatePhase,q056SegmentIds,q056NormalizeSegments,q056RestoreEligibility,resolveQ056Segment,q056RevealBeaconVault,q056VictoryEvidence,q056ValidatePhase,q058SiteStatus,q058NeedsChoice,q058NormalizeSites,q058ChooseSites,q058SaveSiteEligibility,resolveQ058Site,q058VictoryEvidence,q058CrisisReceipt,q058EndEnemyPhase,q058ValidatePhase,resolveQ048Root,q048RecoveryEligibility,recoverQ048Trinket,q030Setup,q030RevealEnemies,q030DamageLock,q030ResolveChoice,q030Pending,interactionOptions,interact,encounterEnd,reconcileTethers,preserve,expire,effectKey};
 });

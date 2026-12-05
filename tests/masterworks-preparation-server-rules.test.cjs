@@ -70,6 +70,61 @@ function goldIngotFixture() {
  return game;
 }
 
+const materialStockVersions = {refinedIronStock1061: 4, steelIngotStock1061: 6, dwarvenSteelStock1061: 2};
+for (const [material, itemId, stockField, extraCopies, otherId, otherField] of [
+ ['Refined Iron', 'LT038', 'refinedIronStock1061', 2, 'LT039', 'steelIngotStock1061'],
+ ['Steel Ingot', 'LT039', 'steelIngotStock1061', 4, 'LT038', 'refinedIronStock1061'],
+ ['Dwarven Steel Bar', 'LT100', 'dwarvenSteelStock1061', 1, 'LT038', 'refinedIronStock1061'],
+]) test(`${material} stock migrates a serialized legacy room once and survives compatibility sync and restart`, {timeout: 20000}, async () => {
+ const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'asc-refining-stock-room-'));
+ const players = [];
+ let host;
+ try {
+  const port = await reservePort(), game = fixture(), file = path.join(dir, `${room}.json`);
+  // If the old singleton Bar was spent, restoring from this save adds the new
+  // card but does not replace the spent Bar. The other cases keep a held copy.
+  game.inventory.Aldric = [item(otherId, 1)];
+  if (itemId === 'LT100') game.lootDiscard = [itemId];
+  else game.inventory.Aldric.push(item(itemId, 1));
+  Object.assign(game.campaign, materialStockVersions);
+  delete game.campaign[stockField];
+  const oldDeck = [...game.lootDeck], migratedDeck = [...oldDeck, ...Array(extraCopies).fill(itemId)];
+  const assertStock = snapshot => {
+   for (const [field, version] of Object.entries(materialStockVersions)) assert.equal(snapshot.campaign[field], version);
+   assert.deepEqual(snapshot.lootDeck, migratedDeck);
+   assert.deepEqual(snapshot.inventory, game.inventory);
+   assert.deepEqual(snapshot.lootDiscard, game.lootDiscard);
+  };
+  await fs.writeFile(file, JSON.stringify({state: {version: '3.14.3', game, adventureStarted32723: true}}));
+  host = await startHost(dir, port);
+  const aldric = await connect(port, 'Aldric'), lyra = await connect(port, 'Lyra');
+  players.push(aldric, lyra);
+  const initial = await aldric.state();
+  assertStock(initial.data.game);
+
+  const stale = structuredClone(initial.data);
+  stale.game.lootDeck = oldDeck;
+  delete stale.game.campaign[stockField];
+  stale.game.campaign[otherField] = 1;
+  const sync = await aldric.wait(aldric.send('GAME_PATCH_3322', {baseRevision: initial.revision, questEpoch33626: epoch, state: stale}),
+   packet => ['STATE', 'GAME_PATCH_REJECTED_3322'].includes(packet.type));
+  assert.equal(sync.type, 'STATE', sync.data.reason);
+  assertStock((await lyra.state()).data.game);
+
+  for (const player of players) player.socket.terminate();
+  await stopHost(host);
+  host = await startHost(dir, port);
+  const restored = await connect(port, 'Aldric', aldric.token);
+  players.push(restored);
+  const persisted = JSON.parse(await fs.readFile(file, 'utf8')).state.game;
+  for (const snapshot of [persisted, (await restored.state()).data.game]) assertStock(snapshot);
+ } finally {
+  for (const player of players) player.socket.terminate();
+  await stopHost(host);
+  await fs.rm(dir, {recursive: true, force: true});
+ }
+});
+
 test('CR151 room discovers Forge-Shrine through paid Explore, then refines stocked Blessed Silver in Downtime', {timeout: 20000}, async () => {
  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'asc-cr151-sacred-forge-room-'));
  const players = [];
