@@ -180,3 +180,40 @@ test('marked victory aftermath closes only through the authorized terminal phase
   assert.deepEqual(receipt.recovered.map(entry=>entry.item.id),['EQ130','EQ137','EQ140']);
  }finally{actor?.close();await stop(proc);fs.rmSync(dir,{recursive:true,force:true})}
 });
+
+test('LT149 room commits the physical top Hero card without Tokens and persists replay', {timeout:20000}, async()=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-shard-room-')),p=await port(),room='SHARD-PHYSICAL',clients=[];
+ const starting=game();
+ starting.campaign.usesAscendanceTokens=false;starting.campaign.ascendanceTokens=7;
+ starting.inventory.Garruk=[{id:'LT149',key:'loot:LT149',kind:'loot',qty:1}];
+ starting.lootDeck=starting.lootDeck.filter(id=>id!=='LT149');
+ fs.writeFileSync(path.join(dir,room+'.json'),JSON.stringify({state:{game:starting,adventureStarted32723:true}}));
+ let proc;
+ try{
+  proc=await start(dir,p);
+  for(const role of ['Rowan','Garruk']){
+   const socket=await client(p,room,role);clients.push(socket);
+   await socket.wait(socket.send('JOIN',{}),m=>m.type==='REJOIN_CREDENTIAL');
+  }
+  const [owner,peer]=clients;
+  const initial=await owner.wait(owner.send('REQUEST_STATE',{}),m=>m.type==='ROOM_STATE');
+  const prepared=candidate(initial.data);
+  const body=prepared.game.heroRuntimeStates.Garruk;
+  const opening=Array.from({length:5},(_,i)=>({id:'H012-001',uid:`card-${i}`})),top={id:'H012-002',uid:'physical-top'},next={id:'H012-003',uid:'next'};
+  body.hand=opening;body.deck=[top,next];body.discard=[];
+  const cmd={id:'SHARD-NEXT-Q002',quest:'Q002',fromQuest:'Q001',baseRevision:initial.revision,state:prepared};
+  const reply=await owner.wait(owner.send('QUEST_TRANSITION_33626',cmd),m=>/^QUEST_TRANSITION_(?:ACK|REJECTED)_33626$/.test(m.type));
+  assert.equal(reply.type,'QUEST_TRANSITION_ACK_33626',reply.data.reason);
+  const peerState=await peer.wait(0,m=>m.type==='QUEST_TRANSITION_STATE_33626'&&m.data.id===cmd.id);
+  const replay=await owner.wait(owner.send('QUEST_TRANSITION_33626',cmd),m=>m.type==='QUEST_TRANSITION_ACK_33626');
+  assert.equal(replay.data.duplicate,true);
+  const saved=JSON.parse(fs.readFileSync(path.join(dir,room+'.json'),'utf8')).state.game;
+  for(const actual of [reply.data.state.game,peerState.data.state.game,replay.data.state.game,saved]){
+   assert.deepEqual(actual.heroRuntimeStates.Garruk.hand,[...opening,top]);
+   assert.deepEqual(actual.heroRuntimeStates.Garruk.deck,[next]);
+   assert.equal(actual.campaign.ascendanceTokens,7);
+   assert.equal(actual.relicShardQuest33612['Q002:2:0'],true);
+   assert.deepEqual(actual.inventory.Garruk,starting.inventory.Garruk);
+  }
+ }finally{for(const c of clients)c.close();await stop(proc);fs.rmSync(dir,{recursive:true,force:true})}
+});

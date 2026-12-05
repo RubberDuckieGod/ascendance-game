@@ -640,6 +640,44 @@ function applySetupFates(before,game,quest,carry=canonicalResources(before,quest
  }
  return carry;
 }
+function applyShardSetup(before,g,quest,carry=canonicalResources(before,quest)){
+ if(carry.error)return carry;
+ const c=before.campaign||{},nc=g.campaign;
+ const rewards=typeof module==='object'&&module.exports?require('./quest-rewards-rules-33622.js'):globalThis.ascQuestRewardRules33622;
+ const owner=party(before).find(h=>(carry.values.inventory?.[h]||[]).some(row=>{
+  const qty=Number(row.qty);
+  return row.kind==='loot'&&row.id==='LT149'&&Number.isSafeInteger(qty)&&qty>0;
+ }));
+ const marks=isObject(before.relicShardQuest33612)?copy(before.relicShardQuest33612):{};
+ const key=`${quest}:${c.day??0}:${c.questAttempt??c.attempt??0}`;
+ const trigger=!!owner&&rewards?.spec(quest)?.type==='Main'&&!marks[key];
+ const token=trigger&&!!c.usesAscendanceTokens;
+ const count=Number(c.ascendanceTokens??0);
+ if(token&&(!Number.isSafeInteger(count)||count<0||count===Number.MAX_SAFE_INTEGER))return {error:'The campaign Ascendance Token count is invalid.'};
+ let shardDraw=0;
+ if(owner){
+  const prefix={Aldric:'hero',Lyra:'lyra',Seraphine:'seraphine'}[owner];
+  const zones=prefix?g:body(g,owner);
+  const hand=zones?.[prefix?prefix+'Hand':'hand'],deck=zones?.[prefix?prefix+'Deck':'deck'];
+  const draw=trigger&&!token;
+  if(draw&&(!Array.isArray(hand)||!Array.isArray(deck)))return {error:'The Shard’s owner needs an opening Hero hand and deck.'};
+  if(Array.isArray(hand)&&Array.isArray(deck)){
+   const openingSize=5;
+   // Older clients may already place the sixth card in the proposed opening hand.
+   // Keep its original place in the draw order and settle the same draw once.
+   const card=draw&&(hand.length>openingSize?hand[openingSize]:deck[0]);
+   if(card&&(!isObject(card)||typeof card.uid!=='string'||!card.uid||[...hand,...deck].filter(row=>row?.uid===card.uid).length!==1)){
+    return {error:'The Shard’s extra draw needs one exact Hero card in its owner’s deck.'};
+   }
+   if(hand.length>openingSize)deck.unshift(...hand.splice(openingSize));
+   if(card){hand.push(deck.shift());shardDraw=1;}
+  }
+ }
+ for(const name of ['usesAscendanceTokens','ascendanceTokens']){if(own(c,name))nc[name]=copy(c[name]);else delete nc[name]}
+ if(trigger){marks[key]=true;if(token)nc.ascendanceTokens=count+1;}
+ if(Object.keys(marks).length)g.relicShardQuest33612=marks;else delete g.relicShardQuest33612;
+ return {shardOwner:owner||null,shardToken:token,shardDraw};
+}
 // Rebuild only benefits already implemented by the equipment and Reputation
 // runtimes. Derive them from the pre-transaction campaign, so client preparation
 // and server validation can both call this without awarding a second Token.
@@ -660,19 +698,7 @@ function applySetupBenefits(before,g,quest,choices={}){
   if(swift)nc.c4SwiftBriarPursuit=true;
   if(sites.size)nc.c4SavedSites=[...sites];
  }
- const owner=party(before).find(h=>(carry.values.inventory?.[h]||[]).some(x=>x.kind==='loot'&&x.id==='LT149'&&Number(x.qty||0)>0));
- const shardKey=`${quest}:${c.day??0}:${c.questAttempt??c.attempt??0}`,shardMarks=isObject(before.relicShardQuest33612)?copy(before.relicShardQuest33612):{};
- const shardNew=!!owner&&/^Q\d+/i.test(String(quest))&&!shardMarks[shardKey];
- const count=Number(c.ascendanceTokens||0);
- if(shardNew&&c.usesAscendanceTokens&&(!Number.isSafeInteger(count)||count<0))return {error:'The campaign Ascendance Token count is invalid.'};
- for(const key of ['usesAscendanceTokens','ascendanceTokens']){if(own(c,key))nc[key]=copy(c[key]);else delete nc[key]}
- if(shardNew){
-  shardMarks[shardKey]=true;
-  if(c.usesAscendanceTokens)nc.ascendanceTokens=count+1;
- }
- if(Object.keys(shardMarks).length)g.relicShardQuest33612=shardMarks;else delete g.relicShardQuest33612;
- // The no-Token-system alternative draws one card in the existing LT149 setup
- // hook. Keep that prepared card layout; this helper never draws another card.
+ const shard=applyShardSetup(before,g,quest,carry);if(shard.error)return shard;
  const perks=isObject(c.repPerks3360)?copy(c.repPerks3360):{};
  for(const key of ['quest','event','downtime'])if(!isObject(perks[key]))perks[key]={};
  const q=isObject(perks.quest[quest])?perks.quest[quest]:(perks.quest[quest]={});let blessing=null,spiritChoice=null;
@@ -686,7 +712,7 @@ function applySetupBenefits(before,g,quest,choices={}){
  g.questSetupChoices33626=spiritChoice?{spiritCourt:spiritChoice}:{};
  const first=party(before)[0];
  if(blessing&&first){const target=body(g,first);target.conditions??=[];if(!target.conditions.includes(blessing))target.conditions.push(blessing)}
- return {shardOwner:owner||null,shardToken:shardNew&&!!c.usesAscendanceTokens,factionBlessing:blessing};
+ return {...shard,factionBlessing:blessing};
 }
 function applySetupPropagation(before,g,quest,choices={}){
  const c=before.campaign||{},carry=canonicalResources(before,quest);if(carry.error)return carry;
@@ -828,5 +854,5 @@ function validate(before,proposed,command={}){
  delete state.pending;state.pending={pLoc:null,pSearch:null,pEnc:null,selected:null};
  return {state,replacements:expected.replacements,quest,fromQuest:from};
 }
-return {version:'3.36.26',available,deadlineSpent,worldEventAdvance,starting,startingLocation,veiledSanctumSetup,mountainHeartSetup,hollowBloomSetup,breakwaterSetup,cathedralSetup,maelstromSetup,beaconSetup,chainsSetup,highTideSetup,shatteredDeepSetup,drownedTideSetup,finishDrownedTideDefeat,validateDrownedTideOutcome,applyOpeningStatuses,maxHealth,setupMaxHealth:specMaxForSetup,canonicalResources,settlePermanentDeaths,stageFailedAttemptReset,applySetupFates,sealStartingItems,startingItemsSettled,applySetupBenefits,applySetupPropagation,validate,persistent:[...persistent]};
+return {version:'3.36.26',available,deadlineSpent,worldEventAdvance,starting,startingLocation,veiledSanctumSetup,mountainHeartSetup,hollowBloomSetup,breakwaterSetup,cathedralSetup,maelstromSetup,beaconSetup,chainsSetup,highTideSetup,shatteredDeepSetup,drownedTideSetup,finishDrownedTideDefeat,validateDrownedTideOutcome,applyOpeningStatuses,maxHealth,setupMaxHealth:specMaxForSetup,canonicalResources,settlePermanentDeaths,stageFailedAttemptReset,applySetupFates,applyShardSetup,sealStartingItems,startingItemsSettled,applySetupBenefits,applySetupPropagation,validate,persistent:[...persistent]};
 });
