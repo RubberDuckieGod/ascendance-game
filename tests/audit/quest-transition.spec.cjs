@@ -1294,6 +1294,168 @@ async function craftWorldsplitter(page,before){
  return crafted;
 }
 
+function prepareMorningstarForge({restoredRoom=false}={}){
+ const party=restoredRoom?['Aldric','Lyra']:['Aldric'];
+ const quest=restoredRoom?'Q030':'Q031',event=restoredRoom?'WE010':'WE011';
+ init(quest,party);
+ lobbySetMultiplayerControls('local','SACRED-MORNINGSTAR','Aldric');
+ lobbyClose();
+ g.campaign.instanceId32537='morningstar-sacred-forge-'+(restoredRoom?'room':'solo');
+ if(!ascMasterworksDowntimeCapability1061.activateFresh(g))throw Error('Expected a fresh Masterworks campaign.');
+ const outcome={quest,event,day:1,outcome:'Completed'};
+ Object.assign(g.campaign,{currentQuest:quest,activeEvent:event,day:2,downtime:true,campaignEnded:false,
+  questStatus:{[quest]:'Completed',Q032:'Available',Q033:'Available'},history:[outcome],lastQuestOutcome:outcome,
+  professionMastery3280:{Blacksmithing:4},factionReputation3342:{},afterQuestExplore32920:{active:false},
+  afterQuestExploreDismissed32920:{[quest]:true}});
+ g.campaign.c34Quest.resolved=true;
+ g.tiles['0,0'].enemies=[];
+ if(restoredRoom){
+  const revealed=id=>({...structuredClone(LOCS.find(tile=>tile.id===id)),revealed:true,visited:true,revealResolved:true,enemies:[]});
+  g.tiles={'0,0':revealed('L105'),'1,0':revealed('L107')};
+  g.pool=g.pool.filter(tile=>tile.id!=='L107');
+  g.round=10;
+ }
+ g.hero={x:0,y:0};
+ g.actions=3;
+ g.gold=180;
+ g.lootDiscard=[];
+ for(const [id,quantity] of [['LT039',3],['LT070',1],['LT068',1]]){
+  for(let copy=0;copy<quantity;copy++){
+   const index=g.lootDeck.indexOf(id);
+   if(index<0)throw Error('Missing the printed physical '+id);
+   g.lootDeck.splice(index,1);
+  }
+  addInventoryItem('Aldric',id,'loot',quantity);
+ }
+ if(g.equipmentDecks.Rare.filter(id=>id==='EQ024').length!==1||
+    party.some(hero=>g.inventory[hero].some(row=>row.id==='EQ024')))throw Error('Expected one stocked, unowned Morningstar.');
+ render();
+}
+
+function morningstarCraftView(game=g){
+ const campaign=game.campaign;
+ const held=id=>(game.inventory.Aldric||[]).filter(row=>row.id===id).reduce((count,row)=>count+Number(row.qty),0);
+ return {quest:campaign.currentQuest,status:campaign.questStatus[campaign.currentQuest],instance:campaign.instanceId32537,
+  position:game.hero,downtime:campaign.downtime,discovery:game.firstVisitCampaign1063?.sacredForge===true,
+  gold:game.gold,actions:game.actions,discard:game.lootDiscard,lootDeck:game.lootDeck,Rare:game.equipmentDecks.Rare,
+  materials:{LT039:held('LT039'),LT070:held('LT070'),LT068:held('LT068')},
+  crafted:(game.inventory.Aldric||[]).filter(row=>row.id==='EQ024')};
+}
+
+async function openMorningstarCrafting(page){
+ await page.getByRole('button',{name:'Downtime: Shop / Sell / Trade / Craft / Equipment',exact:true}).click();
+ await page.locator('#invTabDowntime').click();
+ const activity=page.locator('[data-downtime-hero33622="Aldric"]');
+ if(!((await activity.textContent())||'').includes('Chosen: Craft'))await activity.getByRole('button',{name:'Craft',exact:true}).click();
+ await expect(activity).toContainText('Chosen: Craft');
+ await page.locator('#invTabCrafting').click();
+ await page.locator('#craftSearch').fill('CR025');
+ const row=page.locator('#craftingList .craftRecipe').filter({hasText:'CR025 — Blessed Morningstar'});
+ return {row,button:row.getByRole('button',{name:'Craft',exact:true})};
+}
+
+async function earnMorningstar(page,before){
+ const {row,button}=await openMorningstarCrafting(page);
+ await expect(row.locator('.craftMeta')).toContainText('Tier III · Downtime · 95 Gold · Tool: Sacred Forge');
+ for(const material of ['Steel Ingot x2','Blessed Silver x1','Spirit Essence x1'])await expect(row).toContainText(material);
+ await expect(button).toBeDisabled();
+ const visit=page.getByRole('button',{name:'Visit Sacred Forge',exact:true});
+ await visit.click();
+ await expect(page.locator('#craftLocation')).toHaveText('Aldric · Forge-Shrine · Sacred Forge');
+ await expect(button).toBeEnabled();
+ await button.click();
+ const paid={...before,gold:before.gold-95,discard:[...before.discard,'LT039','LT039','LT070','LT068'],
+  Rare:before.Rare.filter(id=>id!=='EQ024'),materials:{LT039:1,LT070:0,LT068:0},
+  crafted:[{key:'equipment:EQ024',kind:'equipment',id:'EQ024',qty:1}]};
+ await expect.poll(()=>page.evaluate(morningstarCraftView)).toEqual(paid);
+ await expect(button).toBeDisabled();
+ return paid;
+}
+
+test('CR025 solo discovers Forge-Shrine, pays the Sacred Forge and reopens the stocked Blessed Morningstar',async({page})=>{
+ test.setTimeout(65000);
+ await open(page);
+ await page.waitForFunction(()=>window.ascDowntime33622&&window.ascFirstVisitRuntime1061?.ready());
+ await page.evaluate(prepareMorningstarForge,{});
+ const earliest=await page.evaluate(morningstarCraftView);
+ expect(earliest).toMatchObject({quest:'Q031',status:'Completed',downtime:true,discovery:false,gold:180,
+  materials:{LT039:3,LT070:1,LT068:1},crafted:[]});
+ const locked=await openMorningstarCrafting(page);
+ await expect(locked.button).toBeDisabled();
+ await expect(page.locator('#sacredForgeVisit1061')).toBeHidden();
+ await page.locator('#inventoryOverlay').getByRole('button',{name:'Close',exact:true}).click();
+
+ await page.locator('#worldMapTopBtn3342').click();
+ const map=page.locator('#worldMapOverlay3342');
+ await map.locator('.wmRegion3342[data-region="ironspine"]').click();
+ await map.getByRole('button',{name:'Available Quests',exact:true}).click();
+ await map.locator('[data-q="Q032"]').click();
+ await page.locator('#questNarrativeBegin3341').click();
+ const cinematic=page.locator('#questCinematics1059');
+ if(await cinematic.isVisible()){
+  const skip=cinematic.getByRole('button',{name:/Continue to objectives|Skip cinematic/});
+  if(await skip.isVisible())await skip.click();
+  await cinematic.getByRole('button',{name:'Begin Quest',exact:true}).click();
+ }
+ await expect.poll(()=>page.evaluate(morningstarCraftView)).toMatchObject({quest:'Q032',downtime:false,discovery:true});
+ expect(await page.evaluate(()=>g.tiles['0,0'].id)).toBe('L107');
+
+ // Resume the already discovered Q032 at one remaining authored Tone.
+ await page.evaluate(()=>{
+  const room=structuredClone(g.pool.find(tile=>tile.id==='L113'));
+  const tones=Object.values(g.campaign.c34Quest.objectives);
+  if(!room||!tones.every(row=>row.loc==='L113'&&row.hp>0))throw Error('Missing the printed Resonance Chamber objectives.');
+  g.tiles['1,0']={...room,revealed:true,visited:true,revealResolved:true,enemies:[]};
+  g.pool=g.pool.filter(tile=>tile.id!=='L113');g.hero={x:1,y:0};g.actions=3;
+  tones.slice(0,-1).forEach(row=>{row.hp=0;});
+  render();
+ });
+ await page.locator('#questObjectiveStatus').getByRole('button',{name:'Quest Interaction · 1 Action',exact:true}).click();
+ await page.locator('#partyResourcesPanel1058').getByRole('button',{name:/^Keep Q032 TONE roll: [1-6]$/}).click();
+ await expect.poll(()=>page.evaluate(morningstarCraftView)).toMatchObject({quest:'Q032',status:'Completed',discovery:true});
+ if(!(await page.evaluate(morningstarCraftView)).downtime)await page.getByRole('button',{name:/^Proceed to Downtime/}).click();
+ const before=await page.evaluate(morningstarCraftView);
+ const paid=await earnMorningstar(page,before);
+ const save=await page.evaluate(()=>buildSaveFile('Blessed Morningstar from the discovered Sacred Forge'));
+ await page.reload({waitUntil:'domcontentloaded'});
+ await page.waitForFunction(()=>window.ascDowntime33622&&window.ascFirstVisitRuntime1061?.ready());
+ await page.evaluate(payload=>{applyLoadedSave(payload);lobbyClose();},save);
+ await expect.poll(()=>page.evaluate(morningstarCraftView)).toEqual(paid);
+});
+
+test('CR025 room uses the restored Shrine visit and keeps one paid Blessed Morningstar after replay and rejoin',async({browser})=>{
+ test.setTimeout(70000);
+ const connected=await room(browser,2,{hostHero:'Aldric',fromDisk:true,orderedJoin:true,
+  prepare:prepareMorningstarForge,prepareArgs:{restoredRoom:true}});
+ const [host,peer]=connected.pages;
+ try{
+  const original=morningstarCraftView(await canonical(host));
+  expect(original).toMatchObject({quest:'Q030',downtime:true,discovery:true,gold:180,actions:0,
+   materials:{LT039:3,LT070:1,LT068:1},crafted:[]});
+  await host.evaluate(()=>{
+   const send=mpSend;
+   mpSend=function(type,data){
+    if(type==='DOWNTIME_COMMAND'&&data.recipeId==='CR025')window.morningstarCommand=structuredClone(data);
+    return send.apply(this,arguments);
+   };
+  });
+  const paid=await earnMorningstar(host,original);
+  expect(await host.evaluate(()=>morningstarCommand)).toMatchObject({hero:'Aldric',op:'CRAFT_RECIPE',recipeId:'CR025',craftSite:'L107'});
+  await expect.poll(()=>peer.evaluate(morningstarCraftView)).toEqual(paid);
+  const replayAt=await host.evaluate(()=>{const at=questPackets.length;mpSend('DOWNTIME_COMMAND',morningstarCommand);return at;});
+  await host.waitForFunction(at=>questPackets.slice(at).some(packet=>packet.type==='DOWNTIME_COMMAND_ACK'&&packet.data?.duplicate),replayAt);
+  expect(morningstarCraftView(await canonical(host))).toEqual(paid);
+  await peer.reload({waitUntil:'domcontentloaded'});
+  await peer.waitForFunction(()=>window.ascQuestTransition33626?.ready());
+  await peer.evaluate(code=>{lobbySetMultiplayerControls('remote',code,'Lyra');mpConnect()},connected.code);
+  await peer.waitForFunction(()=>mpJoinReady&&document.body.dataset.ascAdventureActive==='1'&&g.campaign.currentQuest==='Q030');
+  await peer.evaluate(recordQuestPackets);
+  expect(morningstarCraftView(await canonical(peer))).toEqual(paid);
+  const saved=JSON.parse(fs.readFileSync(path.join(server.dir,connected.code+'.json'),'utf8')).state.game;
+  expect(morningstarCraftView(saved)).toEqual(paid);
+ }finally{await connected.close()}
+});
+
 test('Quest transition: Q036 solo awards a stocked Eternal Forge Ember and spends it at the Legendary Forge',async({page})=>{
  await open(page);
  await seedSoloMountainDecision(page,{kingHp:1,emberCraft:true});
@@ -2038,6 +2200,111 @@ test('Quest transition: Q054 solo opens the Cathedral with an earned Bellbreaker
  await page.waitForFunction(()=>window.ascQuestTransition33626?.ready());
  await page.evaluate(payload=>{lobbyClose();applyLoadedSave(payload)},saved);
  await expect.poll(()=>page.evaluate(inspectCathedral)).toMatchObject(expected);
+});
+
+function prepareBellbreakerVictory(){
+ const party=[...g.partyHeroes];init('Q051',party);
+ const harbor={event:'WE017',quest:'Q049',day:1,outcome:'Completed'};
+ Object.assign(g.campaign,{instanceId32537:'bellbreaker-victory',masterworksDowntime1061:true,
+  masterworksDowntimeAuthority1061:'bellbreaker-victory',activeEvent:'WE017',day:2,downtime:false,
+  questStatus:{Q049:'Completed',Q050:'Available',Q051:'Available'},lastQuestOutcome:harbor,history:[harbor],c5Doomtide:3});
+ g.partyQuestItems=[];g.xp.Aldric=7700;g.levels.Aldric=12;
+ g.equipped.Aldric.Weapon='EQ008';addInventoryItem('Aldric','EQ008','equipment',1);
+ g.equipped.Aldric.Armor='EQ093';addInventoryItem('Aldric','EQ093','equipment',1);
+ g.hp=heroMaxHp('Aldric');
+ for(const [id,k,y] of [['L175','0,-1',-1],['L176','0,-2',-2]]){
+  const tile=g.pool.find(row=>row.id===id);
+  if(!tile)throw Error('Missing authored Q051 tile '+id);
+  g.tiles[k]={...structuredClone(tile),enemies:[],revealed:true,visited:true,revealResolved:true};
+  genericQuestReveal(g.tiles[k],0,y);
+ }
+ g.pool=g.pool.filter(tile=>!['L175','L176'].includes(tile.id));
+ const tower=g.tiles['0,-2'],keeper=tower.enemies.find(e=>ascEnemyWorld1074.enemyId(e)==='E097');
+ if(!keeper)throw Error('Expected actual Morcant Bell-Keeper at the Sunken Bell Tower.');
+ tower.enemies=[keeper];keeper.hp=13;
+ const locks=Object.values(g.campaign.c56Quest.objectives);
+ for(const lock of locks.slice(0,-1))lock.hp=0;
+ locks.at(-1).hp=1;
+ g.hero={x:0,y:-2};g.activeHero=g.turnHero='Aldric';g.round=4;g.phase='Hero Phase';g.actions=3;
+}
+
+function inspectBellbreaker(game=g){
+ const c=game.campaign,q=c.c56Quest;
+ return {quest:c.currentQuest,status:c.questStatus[c.currentQuest],actions:game.actions,doomtide:c.c5Doomtide,
+  silenced:c.c5HarborBellsSilenced===true,items:game.partyQuestItems.filter(item=>item==='LT180'),
+  stock:game.lootDeck.filter(item=>item==='LT180'),locks:Object.values(q.objectives).map(row=>row.hp),
+  keeper:Object.values(game.tiles).flatMap(tile=>tile.enemies||[]).find(enemy=>ascEnemyWorld1074.enemyId(enemy)==='E097')?.hp??0,
+  receipts:Object.values(c.questRewardReceipts33622||{}).filter(receipt=>receipt.quest==='Q051').map(receipt=>receipt.questItems)};
+}
+
+async function fightForBellbreaker(page,connected){
+ await page.evaluate(()=>{Math.random=()=>0.999});
+ for(let strike=0;strike<4;strike++){
+  const before=await page.evaluate(inspectBellbreaker);
+  if(!before.keeper||before.status==='Completed')return;
+  if(connected&&before.actions===0)await finishDeepheartRound(connected);
+  await expect.poll(async()=>{
+   await declineEnemyReaction(page);
+   if(await page.locator('#attack').isEnabled())return 'ready';
+   return page.evaluate(()=>JSON.stringify({phase:g.phase,actions:g.actions,hp:g.hp,busy:busy(),turn:ascRoomTurn33618.state()?.turnHero}));
+  }).toBe('ready');
+  await page.locator('#attack').click();
+  await expect.poll(async()=>{
+   await declineEnemyReaction(page);
+   return (await page.evaluate(inspectBellbreaker)).keeper;
+  },{timeout:10000}).toBeLessThan(before.keeper);
+ }
+}
+
+async function advanceBellbreakerToCathedral(page){
+ await declineDeepheartVisit(page);
+ const proceed=page.getByRole('button',{name:/^Proceed to Downtime/});
+ if(await proceed.isVisible())await proceed.click();
+ const advance=page.locator('#questTransition').getByRole('button',{name:'Advance to WE018',exact:true});
+ await expect(async()=>{await declineDeepheartVisit(page);await advance.click({timeout:2000})}).toPass({timeout:10000});
+ await page.waitForFunction(()=>g.campaign.activeEvent==='WE018'&&g.campaign.downtime,null,{timeout:10000});
+ await beginCathedral(page);
+}
+
+test('Bellbreaker Key: solo earns one from the paid final Lock and Bell-Keeper defeat, then removes one opening Choir Bell',async({page})=>{
+ await open(page);
+ await page.evaluate(source=>{init('Q001',['Aldric']);(0,eval)('('+source+')')();lobbyClose();render()},prepareBellbreakerVictory.toString());
+ const read=()=>page.evaluate(inspectBellbreaker);
+ expect(await read()).toMatchObject({quest:'Q051',status:'Available',actions:3,items:[],stock:[],keeper:13,locks:[0,1]});
+ await page.locator('#questObjectiveStatus').getByRole('button',{name:/Quest Interaction/}).click();
+ await expect.poll(read).toMatchObject({quest:'Q051',status:'Available',actions:2,items:[],keeper:13,locks:[0,0]});
+ await fightForBellbreaker(page);
+ await expect.poll(read).toMatchObject({quest:'Q051',status:'Completed',items:['LT180'],stock:[],keeper:0,doomtide:2,silenced:true});
+ await advanceBellbreakerToCathedral(page);
+ const opened={...CATHEDRAL_OPENING,items:['LT180'],bells:[cathedralBell('L183#0',0,true),cathedralBell('L183#1')],enemies:CATHEDRAL_ENEMIES};
+ await expect.poll(()=>page.evaluate(inspectCathedral)).toMatchObject(opened);
+ await expect(cathedralBellButton(page,'L183#0')).toHaveCount(0);
+ const save=await page.evaluate(()=>buildSaveFile('Q054 — earned Bellbreaker Key'));
+ await page.reload({waitUntil:'domcontentloaded'});
+ await page.waitForFunction(()=>window.ascQuestTransition33626?.ready());
+ await page.evaluate(payload=>{lobbyClose();applyLoadedSave(payload)},save);
+ await expect.poll(()=>page.evaluate(inspectCathedral)).toMatchObject(opened);
+});
+
+test('Bellbreaker Key: hosted Q051 award carries one actual opening Choir Bell removal into Q054 and survives peer rejoin',async({browser})=>{
+ const connected=await room(browser,2,{hostHero:'Aldric',fromDisk:true,orderedJoin:true,restoreRound:4,prepare:prepareBellbreakerVictory});
+ const [host,peer]=connected.pages;
+ const read=async()=>host.evaluate(inspectBellbreaker,await canonical(host));
+ try{
+  await claimDeepheartTurn(host,'Aldric');
+  await expect.poll(read).toMatchObject({quest:'Q051',status:'Available',actions:3,items:[],stock:[],keeper:13,locks:[0,0,1]});
+  await host.locator('#questObjectiveStatus').getByRole('button',{name:/Quest Interaction/}).click();
+  await expect.poll(read).toMatchObject({quest:'Q051',actions:2,items:[],keeper:13,locks:[0,0,0]});
+  await fightForBellbreaker(host,connected);
+  await expect.poll(read).toMatchObject({quest:'Q051',status:'Completed',items:['LT180'],stock:[],keeper:0,doomtide:2,silenced:true,receipts:[['LT180']]});
+  await advanceBellbreakerToCathedral(host);
+  const opened={...CATHEDRAL_OPENING,items:['LT180'],pool:['L180','L181','L182','L185'],
+   bells:[cathedralBell('L183#0',0,true),cathedralBell('L183#1'),cathedralBell('L184#0')],enemies:CATHEDRAL_ENEMIES};
+  await expect.poll(()=>peer.evaluate(inspectCathedral)).toMatchObject(opened);
+  await rejoinCathedral(peer,connected.code);
+  await expect.poll(()=>peer.evaluate(inspectCathedral)).toMatchObject(opened);
+  expect(await peer.evaluate(()=>g.tiles['0,-1']?.id)).toBe('L184');
+ }finally{await connected.close()}
 });
 
 test('Quest transition: Q054 opens scaled enemies and keeps the connected Salt Crypt Bell after a room rejoin',async({browser})=>{

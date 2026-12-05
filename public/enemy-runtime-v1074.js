@@ -80,6 +80,11 @@ function noteWhetstone(h,en,weaponId){
 const etchedWeaponFrames=new WeakMap(),etchedWeaponHits=new WeakMap(),legacyEtchedCards=new Map();
 const etchedCardOrigins=new WeakMap(),etchedCardHits=new WeakMap(),unverifiedEtchingCardCosts=new Set();
 const activeRunicCasts=new Map(),savedRunicCasts=new WeakMap(),activeRunicCardPlays=new Set();
+let arcaneMissilePlay1061=null;
+let arcaneMissileSettlement1061=null;
+function reserveArcaneMissile1061(id){
+ arcaneMissileSettlement1061={game:G(),id};
+}
 function withEtchedEquipmentAttack(h,label,en,previous,resolve){
  const gg=G(),rules=globalThis.ascEnemyHeroAttack1074,spec=rules?.etchedEquipmentAttack(label);
  const q=gg&&W.find(gg,en);
@@ -390,8 +395,8 @@ function incoming(en,amount,opts={}){
  if(result.defeated&&W.enemyId(en)==='E084'&&!boundObjectiveRoom())queueMicrotask(()=>{
   if(G()===gg&&W.q045Victory(gg))window.checkGenericQuestObjective?.();
  });
- if(result.defeated&&W.enemyId(en)==='E115'&&!boundObjectiveRoom())queueMicrotask(()=>{
-  if(G()===gg&&W.q063Victory(gg))window.checkGenericQuestObjective?.();
+ if(result.defeated&&['E097','E115'].includes(W.enemyId(en))&&!boundObjectiveRoom())queueMicrotask(()=>{
+  if(G()===gg&&(W.q051Victory(gg)||W.q063Victory(gg)))window.checkGenericQuestObjective?.();
  });
  scheduleDrain();return result.damage;
 }
@@ -1356,7 +1361,28 @@ function timeStopUtilityClaim1061(hero,zones){
 }
 function runicCardCombatPending(){
  return realityPlay1061?.game===G()||timeStopPlay1061?.game===G()||
+  arcaneMissilePlay1061?.game===G()||
   activeRunicCardPlays.size>0&&G()?.pendingEnemyEvents1074?.some(event=>event.attack?.etchedWeapon1061)===true;
+}
+function arcaneMissileDamage1061(hero,card,original,target){
+ const game=G(),origin=W.arcaneMissileOrigin(game,hero);
+ if(!origin||card?.id!=='H004-002'||original===target||!W.arcaneMissileTarget(game,origin,target))return null;
+ const frame={attackerId:hero,attackerKind:'hero',isAttack:false,weaponAttack:false};
+ if(!boundObjectiveRoom())return incoming(target,1,frame);
+ const play=arcaneMissilePlay1061;
+ if(play?.game!==game||play.cardUid!==card.uid||!target.roomEnemyId3301||!original.roomEnemyId3301)return null;
+ const events=game.pendingEnemyEvents1074||[];
+ const primary=events.slice(play.firstEvent).find(event=>event.enemyId===original.roomEnemyId3301&&
+  event.attack?.isAttack===true&&event.attack.attackerId===hero&&event.attack.equipmentCard1061===card.id);
+ if(!primary)return null;
+ const result=incoming(target,1,{...frame,arcaneMissileSecond1061:true});
+ const secondary=events.at(-1);
+ if(result===null||!secondary?.attack?.arcaneMissileSecond1061)return null;
+ primary.attack.arcaneMissileCardUid1061=card.uid;
+ (game.pendingWeaponAttack33621??={}).arcaneMissile1061={
+  cardUid:card.uid,primaryEventId:primary.attack.eventId,secondaryEventId:secondary.attack.eventId,
+ };
+ return result;
 }
 function renderTimeStop1061(){
  const parent=document.querySelector('#extraDeckPanel');
@@ -2060,17 +2086,22 @@ function installRoom(){
    aldricLocalStrikePending1061=null;
    if(message.type==='COMBAT_COMMAND_REJECTED'&&data.reason)log(data.reason);
   }
+  if(message.type==='ADVENTURE_RESUME'||arcaneMissileSettlement1061&&data.id===arcaneMissileSettlement1061.id&&
+     ['COMBAT_COMMAND_ACK','COMBAT_COMMAND_REJECTED'].includes(message.type)){
+   arcaneMissileSettlement1061=null;
+   if(message.type==='COMBAT_COMMAND_REJECTED'&&data.reason)log(data.reason);
+  }
  const out=receive.apply(this,arguments);
  if(['COMBAT_STATE','HERO_STATE','COMBAT_COMMAND_ACK','HERO_COMMAND_ACK','ROOM_STATE','STATE','TURN_STATE','ADVENTURE_RESUME'].includes(message.type)){
   ensure();syncQuestChoices(['ROOM_STATE','STATE','ADVENTURE_RESUME'].includes(message.type));
   if(['ROOM_STATE','STATE','ADVENTURE_RESUME'].includes(message.type)&&W.q039Victory(G())&&
      window.ascRoomTurn33618?.state()?.turnHero===controlledHero())window.checkGenericQuestObjective?.();
-  if(['COMBAT_STATE','COMBAT_COMMAND_ACK','ROOM_STATE','STATE','ADVENTURE_RESUME'].includes(message.type)&&(W.q045Victory(G())||W.q063Victory(G()))&&
+  if(['COMBAT_STATE','COMBAT_COMMAND_ACK','ROOM_STATE','STATE','ADVENTURE_RESUME'].includes(message.type)&&(W.q045Victory(G())||W.q051Victory(G())||W.q063Victory(G()))&&
      window.ascRoomTurn33618?.state()?.turnHero===controlledHero())window.checkGenericQuestObjective?.();
  }
  return out;
  };
- const busy0=window.busy;if(busy0)window.busy=function(){return !!globalThis.ascAldricDrivingAssault1061?.current(G(),controlledHero())||aldricLocalStrikePending1061?.game===G()&&!!aldricLocalStrikePending1061||!!window.ascGarrukRelentlessFury1061?.pending(G(),controlledHero())||!!maulChoice()||choiceWaiters.size>0||immediatePending&&!immediateWorker||G()?.enemyRules1074?.pending?.some(e=>questEnemyChoice(e.sourceId))||busy0.apply(this,arguments)};
+ const busy0=window.busy;if(busy0)window.busy=function(){return arcaneMissileSettlement1061?.game===G()||!!globalThis.ascAldricDrivingAssault1061?.current(G(),controlledHero())||aldricLocalStrikePending1061?.game===G()&&!!aldricLocalStrikePending1061||!!window.ascGarrukRelentlessFury1061?.pending(G(),controlledHero())||!!maulChoice()||choiceWaiters.size>0||immediatePending&&!immediateWorker||G()?.enemyRules1074?.pending?.some(e=>questEnemyChoice(e.sourceId))||busy0.apply(this,arguments)};
 }
 
 function install(){
@@ -2134,15 +2165,25 @@ function install(){
   const unknown=!free&&!realityClaim&&!wand&&unverifiedEtchingCardCost(hero,card,{spellweaver:!!firstSpell,staff:!!staff,progression:!!progression,parallel:!!parallel});
   const claims=unknown?null:{wand,staff,spellweaver:firstSpell,progression,parallel,vaelis};
   const wearsRune=online()&&globalThis.ascEquipmentInstances1061?.weaponEtchingDamage(game,hero,game?.equipped?.[hero]?.Weapon);
+  const arcaneMissile=hero==='Vaelis'&&card.id==='H004-002'&&online()&&game.phase==='Hero Phase'&&
+   S.wearWeapon(game,hero,'EQ007')&&!free&&!realityClaim&&
+   window.extraCardActionCost32611?.(hero,card,S.body(game,hero))===1;
+  if(arcaneMissile)arcaneMissilePlay1061={game,cardUid:card.uid,firstEvent:game.pendingEnemyEvents1074?.length||0};
   if(claims&&(wand||staff||firstSpell||vaelis))activeRunicCasts.set(key,{game,hero,claims});
   if(unknown)unverifiedEtchingCardCosts.add(key);
   if(wearsRune)activeRunicCardPlays.add(key);
   const finish=()=>{
+   const roomMissile=arcaneMissile&&game.pendingWeaponAttack33621?.arcaneMissile1061?.cardUid===card.uid;
    unverifiedEtchingCardCosts.delete(key);
    activeRunicCasts.delete(key);
    activeRunicCardPlays.delete(key);
    if(timeStopClaim)timeStopPlay1061=null;
    if(realityClaim)realityPlay1061=null;
+   if(arcaneMissile)arcaneMissilePlay1061=null;
+   if(G()===game&&roomMissile){
+    if(!window.ascCombat33621?.flush('arcane-missile-card'))mpScheduleState();
+    return;
+   }
    if(G()!==game||cardHand(hero).some(held=>held.uid===card.uid))return;
    if(timeStopClaim){
     const attack=game.pendingEnemyEvents1074?.some(event=>event.attack?.attackerId===hero&&
@@ -2172,8 +2213,8 @@ function install(){
     }else realityUtilities1061.set(game,realityClaim);
     mpScheduleState();
    }
-   if(wearsRune&&game.pendingEnemyEvents1074?.some(event=>event.attack?.etchedWeapon1061)){
-    window.ascCombat33621?.flush('resolved-runic-card');
+   if(arcaneMissile||wearsRune&&game.pendingEnemyEvents1074?.some(event=>event.attack?.etchedWeapon1061)){
+    window.ascCombat33621?.flush(arcaneMissile?'arcane-missile-card':'resolved-runic-card');
     mpScheduleState();
    }
   };
@@ -2563,6 +2604,6 @@ async function kaelBeyondMotion1061(request){
 window.ascEnemyRuntime1074={kaelBeyondMotion1061,localRowanOneShot1061,localLucienStorm1061,dragonsteelWindow,selectDragonStrike,equipmentAttackId:()=>heroAttack?.eventId,equipmentAttackSource:()=>heroAttack,ready:()=>installed,mastersHuntAttack:(...args)=>window.mastersHuntAttack1061?.(...args),handles,context,begin,finish,activate,resolveAttack,chooseLyraTiming,uncannyReflexesStrike,fireExplosiveBolt,explosiveBoltTargetAllowed,dragonfireOverwatch,offerMaleficEcho,phaseStart:async()=>{ensure();W.phaseStart(G(),options());await drain()},phaseEnd:async()=>{W.phaseEnd(G(),options());await drain()},
  lavaVentReveal:(tileKey,hero)=>W.lavaVentReveal(G(),tileKey,hero,options()),
  lavaVentRoundEnd:async()=>{const result=W.lavaVentRoundEnd(G(),options({heroDefeat:window.handleHeroZero}));await drain();return result},
- interact,chainLock,q033Node,q035Lift,q038Action,q039Vein,q048Root,q048CanRecoverTrinket,q048RecoverTrinket,q052Repair,q052RepairEligibility,q054Bell,q054BellEligibility,q056RestoreLens,q056LensEligibility,q057DamageAnchor,q057AnchorEligibility,q058ChooseSites,q058SaveSite,q058SiteEligibility,q060DamageChain,q060ChainEligibility,forceEnemy,entryLoot,drain,takeAldricDefeatPayment1061,reserveAldricLocalStrike1061,beginDrivingAssault1061,drivingAttackReady1061,owesAldricDefeatCredit1061:enemy=>aldricDefeatPayment1061?.enemy===enemy&&aldricDefeatPayment1061.game===G()||aldricLocalStrikePending1061?.enemy===enemy&&aldricLocalStrikePending1061.game===G(),pending:()=>pending.length||draining||immediatePending||choiceWaiters.size>0,ensure,damage:incoming,withEtchedEquipmentAttack,withEtchedCardContinuation,etchedWandCastClaim,etchedWandCastUsed,apprenticeCastClaim,apprenticeCastUsed,spellweaverCastClaim,spellweaverCastUsed,runicVaelisProgression1061,runicVaelisParallel1061,runicVaelisSpellClaim1061,runicCardCombatPending,timeStopFreeCard1061,timeStopUtilityClaim1061,realityEchoCard1061,realityUtilityClaim1061,noteWhetstone,noteOwlbearFletching,objectiveDamage:(obj,n,h)=>W.objectiveDamage(G(),obj,n,h,options()),objectiveAfterDamage:(obj,n,h)=>W.objectiveAfterDamage(G(),obj,n,h,options())};
+ interact,chainLock,q033Node,q035Lift,q038Action,q039Vein,q048Root,q048CanRecoverTrinket,q048RecoverTrinket,q052Repair,q052RepairEligibility,q054Bell,q054BellEligibility,q056RestoreLens,q056LensEligibility,q057DamageAnchor,q057AnchorEligibility,q058ChooseSites,q058SaveSite,q058SiteEligibility,q060DamageChain,q060ChainEligibility,forceEnemy,entryLoot,drain,takeAldricDefeatPayment1061,reserveAldricLocalStrike1061,beginDrivingAssault1061,drivingAttackReady1061,owesAldricDefeatCredit1061:enemy=>aldricDefeatPayment1061?.enemy===enemy&&aldricDefeatPayment1061.game===G()||aldricLocalStrikePending1061?.enemy===enemy&&aldricLocalStrikePending1061.game===G(),pending:()=>pending.length||draining||immediatePending||choiceWaiters.size>0,ensure,damage:incoming,arcaneMissileDamage1061,reserveArcaneMissile1061,withEtchedEquipmentAttack,withEtchedCardContinuation,etchedWandCastClaim,etchedWandCastUsed,apprenticeCastClaim,apprenticeCastUsed,spellweaverCastClaim,spellweaverCastUsed,runicVaelisProgression1061,runicVaelisParallel1061,runicVaelisSpellClaim1061,runicCardCombatPending,timeStopFreeCard1061,timeStopUtilityClaim1061,realityEchoCard1061,realityUtilityClaim1061,noteWhetstone,noteOwlbearFletching,objectiveDamage:(obj,n,h)=>W.objectiveDamage(G(),obj,n,h,options()),objectiveAfterDamage:(obj,n,h)=>W.objectiveAfterDamage(G(),obj,n,h,options())};
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',install,{once:true});else install();
 })();

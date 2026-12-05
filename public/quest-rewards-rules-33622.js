@@ -536,6 +536,8 @@
   if(qid==='Q039'&&before.roomAuthority3300&&!worldRules()?.q039Victory(options.phaseResult?after:before))return {error:'Destroy all Root Veins and defeat the Blightheart Matron before claiming the Sample.'};
   if(qid==='Q045'&&before.roomAuthority3300&&!worldRules()?.q045Victory(before)&&
      !(options.phaseResult&&worldRules()?.q045Victory(after,{settled:true})))return {error:'Destroy all Feeding Roots and defeat the Cathedral Treant before claiming the Heartseed Core.'};
+  if(qid==='Q051'&&before.roomAuthority3300&&!worldRules()?.q051Victory(before)&&
+     !(options.phaseResult&&worldRules()?.q051Victory(after,{settled:true})))return {error:'Destroy all Bell Locks and defeat the Bell-Keeper before claiming the Bellbreaker Key.'};
   if(qid==='Q063'&&before.roomAuthority3300&&!worldRules()?.q063Victory(before)&&
      !(options.phaseResult&&worldRules()?.q063Victory(after,{settled:true})))return {error:'Destroy all Solar Seals and defeat the Cinder Seer before claiming the Crownshard of Dawn.'};
   if(qid==='Q048'&&(!hollowBloomChoices.includes(options.hollowBloomChoice)||!hollowBloomReady(before)))return {error:'Resolve the Hollow Bloom choice before completing Q048.'};
@@ -637,10 +639,11 @@
    if(found.quest==='Q052')receipt.q052Breakwater=clone(found.last.q052Breakwater);
    if(found.quest==='Q002')locationRules().finishQ002StrongboxVictory(after,before);
    if(found.quest==='Q012'&&options.goblinBannerEvidence&&gainAncientBanner(after,'Q012-victory',receipt.day))receipt.questItems=[ancientBanner];
-   if(found.quest==='Q063'){
-    after.partyQuestItems=(after.partyQuestItems||[]).filter(item=>(typeof item==='string'?item:item?.id)!=='LT186');
-    after.partyQuestItems.push('LT186');receipt.questItems=['LT186'];
+   if(['Q051','Q063'].includes(found.quest)){
+    after.partyQuestItems=(after.partyQuestItems||[]).filter(item=>(typeof item==='string'?item:item?.id)!==row.item);
+    after.partyQuestItems.push(row.item);receipt.questItems=[row.item];
    }
+   if(found.quest==='Q051')after.campaign.c5HarborBellsSilenced=true;
    after.campaign.questRewardReceipts33622={...receipts(before),[found.key]:{...receipt,adopted:true}};
    after.campaign.questRewardEquipmentOwed33622=clone(before.campaign.questRewardEquipmentOwed33622||[]);
    preserveDrownedTideCarryover(before,after,receipt);
@@ -701,6 +704,7 @@
    final.q012Trophies1061=trophies;
   }
   for(const key of ['factionReputation3342','questRewardReceipts33622','questRewardEquipmentOwed33622'])before.campaign[key]=c[key];
+  if(found.quest==='Q051')after.campaign.c5HarborBellsSilenced=true;
   preserveCrownshardFacts(before,after,final);
   return {changed:true,receipt:clone(final),unavailableEquipment:clone(owed)};
  }
@@ -717,6 +721,8 @@
    else delete after.campaign.q005WarChiefSignet1061;
    if(before.campaign.c5BreakwaterHolds===true)after.campaign.c5BreakwaterHolds=true;
    else delete after.campaign.c5BreakwaterHolds;
+   if(before.campaign.questStatus?.Q051==='Completed'||matchingReceipt(before,'Q051'))after.campaign.c5HarborBellsSilenced=true;
+   else delete after.campaign.c5HarborBellsSilenced;
    if(before.campaign.c5DrownedChoirSilenced===true||matchingReceipt(before,'Q054')?.q054Cathedral)after.campaign.c5DrownedChoirSilenced=true;
    else delete after.campaign.c5DrownedChoirSilenced;
    if(before.campaign.c5MaelstromRouteCharted===true||matchingReceipt(before,'Q055')?.q055Maelstrom)after.campaign.c5MaelstromRouteCharted=true;

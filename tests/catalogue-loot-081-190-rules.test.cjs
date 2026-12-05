@@ -27,7 +27,7 @@ for (const [quest, event, id] of [
  ['Q024', 'WE008', 'LT166'], ['Q026', 'WE009', 'LT167'], ['Q027', 'WE009', 'LT168'],
  ['Q029', 'WE010', 'LT169'], ['Q032', 'WE011', 'LT170'], ['Q033', 'WE011', 'LT171'],
  ['Q038', 'WE013', 'LT173'], ['Q039', 'WE013', 'LT174'], ['Q041', 'WE014', 'LT175'],
- ['Q044', 'WE015', 'LT176'], ['Q045', 'WE015', 'LT177'], ['Q050', 'WE017', 'LT179'],
+ ['Q044', 'WE015', 'LT176'], ['Q045', 'WE015', 'LT177'], ['Q050', 'WE017', 'LT179'], ['Q051', 'WE017', 'LT180'],
  ['Q062', 'WE021', 'LT185'], ['Q063', 'WE021', 'LT186'], ['Q065', 'WE022', 'LT187'],
  ['Q068', 'WE023', 'LT188'], ['Q069', 'WE023', 'LT189'], ['Q072', 'WE024', 'LT190'],
 ]) test(`${id} ${quest} reward settlement records one party item without changing ordinary Loot stock`, () => {
@@ -43,6 +43,35 @@ for (const [quest, event, id] of [
  const settled = structuredClone(g);
  assert.equal(rewards.awardTransition(g, proposed, {actor: 'Aldric'}).duplicate, true);
  assert.deepEqual(g, settled);
+});
+
+test('Q051 authenticates the single Bellbreaker Key after the paid Locks and Morcant, and Q054 uses only held stock',()=>{
+ const W=require('../public/enemy-world-v1074.js');
+ const transition=require('../public/quest-transition-rules-33626.js');
+ const {g,proposed}=attempt('Q051','WE017');
+ g.lootDeck=[];g.roomAuthority3300={turnHero:'Aldric'};
+ g.campaign.c56Quest={id:'Q051',resolved:false,counters:{},flags:{revealed:{L176:true}},
+  objectives:{'L176#0':{loc:'L176',hp:0,max:2},'L176#1':{loc:'L176',hp:1,max:2}}};
+ const keeper={name:'Morcant Bell-Keeper',enemyId:'E097',hp:13,max:26,armor:3,conditions:[]};
+ g.tiles={'0,0':{id:'L176',name:'Sunken Bell Tower',revealed:true,edges:{},enemies:[keeper]}};
+ assert.match(rewards.awardTransition(g,proposed,{actor:'Aldric'}).error,/Bell Locks and defeat/);
+ assert.equal(W.damageEnemy(g,keeper,40,{attackerId:'Aldric',isAttack:true}).defeated,false);
+ assert.equal(keeper.hp,13);
+ g.campaign.c56Quest.objectives['L176#1'].hp=0;
+ assert.match(rewards.awardTransition(g,proposed,{actor:'Aldric'}).error,/Bell Locks and defeat/);
+ assert.deepEqual(g.partyQuestItems,[]);
+ assert.equal(W.damageEnemy(g,keeper,40,{attackerId:'Aldric',isAttack:true}).defeated,true);
+ g.tiles['0,0'].enemies=[];
+ const award=rewards.awardTransition(g,proposed,{actor:'Aldric'});
+ assert.deepEqual(award.receipt.questItems,['LT180']);
+ assert.equal(proposed.campaign.c5HarborBellsSilenced,true);
+ assert.equal(rewards.awardTransition(g,proposed,{actor:'Aldric'}).duplicate,true);
+ const arranged=(game)=>Object.values(transition.cathedralSetup(game).quest.objectives).map(bell=>[bell.hp,bell.removedByLT180===true]);
+ assert.deepEqual(arranged(g),[[0,true],[2,false]]);
+ assert.deepEqual(arranged({...g,partyHeroes:['Aldric','Lyra']}),[[0,true],[2,false],[2,false]]);
+ assert.deepEqual(arranged({...g,partyQuestItems:[{id:'LT180',qty:0}]}),[[2,false],[2,false]]);
+ assert.deepEqual(arranged({...g,partyQuestItems:[],campaign:proposed.campaign}),[[2,false],[2,false]]);
+ assert.deepEqual(g.partyQuestItems,['LT180']);
 });
 
 test('Q063 authenticates one Crownshard after both the Seals and Cinder Seer, and later shard records remain separate',()=>{
