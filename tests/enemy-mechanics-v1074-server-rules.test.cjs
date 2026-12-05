@@ -2583,10 +2583,10 @@ test('Tidal Pull can trigger on Aldric’s actual turn after Lyra already used i
  assert.equal(firstPush.type,'MECHANICS_COMMAND_ACK',firstPush.data.reason);
  assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
  assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
- assert.equal((await b.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-2,combatPending33621:true})).type,'TURN_COMMAND_ACK');
- const grant={cardId:card.id,cardUid:card.uid,byHero:'Aldric',resolutionId:'tidal-grant'};
+ const grant=await authorizeCoordinated(b,a,card.uid,'tidal-grant');
  const granted=await hit(b,1,{weaponAttack:true,attackerKind:'hero',grant});
  assert.equal(granted.ack.type,'COMBAT_COMMAND_ACK',granted.ack.data.reason);
+ await declineCoordinatedMove(b);
  const next=(await b.canonical()).data.game,[second]=rule.pending(next);
  assert.equal(next.round,1);assert.equal(second.turnHero,'Aldric');assert.equal(second.hero,'Lyra');
  assert.notEqual(second.turn,first.turn);
@@ -4299,6 +4299,40 @@ test('allowed Zeal roll delegates Ward once and neutral Exhausted does not spend
 async function resources(c,edit){const at=c.send('REQUEST_RESOURCE_STATE',{}),data=(await c.wait(at,m=>m.type==='RESOURCE_STATE')).data,after=copy(data.resources);edit(after);const ack=await c.rpc('RESOURCE_COMMAND','',{baseSeq:data.seq,resources:after});assert.equal(ack.type,'RESOURCE_COMMAND_ACK',ack.data.reason)}
 async function aldricTurn(r){assert.equal((await r.a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');assert.equal((await r.b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');return r.b}
 const grantCard=(id,uid)=>({id,uid,name:id==='H001-013'?'Coordinated Strike':'Heroic Charge',cost:2,speed:'Action'});
+const Coordinated=require('../public/coordinated-strike-1061.js');
+async function readCoordinated(client){return (await client.canonical()).data.game}
+function coordinatedChoice(game,ability){
+ return game.enemyRules1074.pending.find(e=>Coordinated.isChoice(e)&&e.ability===ability);
+}
+function requestCoordinated(client,choice,id=choice.id+'-request'){
+ return client.wait(client.send('ENEMY_CHOICE_REQUEST1074',{id,sourceUid:choice.sourceUid,
+  ability:choice.ability,targetId:choice.targetId,sourceHash1074:C.source.sha256}),m=>
+   m.data?.id===id&&['ENEMY_CHOICE_OFFER1074','ENEMY_CHOICE_REJECTED1074'].includes(m.type));
+}
+function answerCoordinated(client,id,optionId){
+ return client.wait(client.send('ENEMY_CHOICE_RESPONSE1074',{id,optionId}),m=>
+  m.data?.id===id&&['ENEMY_CHOICE_RESULT1074','ENEMY_CHOICE_REJECTED1074'].includes(m.type));
+}
+async function authorizeCoordinated(sponsor,ally,cardUid,resolutionId,targetUid){
+ const ack=await sponsor.rpc('MECHANICS_COMMAND',Coordinated.op,{id:resolutionId,cardUid,ally:ally.hero});
+ assert.equal(ack.type,'MECHANICS_COMMAND_ACK',ack.data.reason);
+ const choice=coordinatedChoice(await readCoordinated(ally),Coordinated.attackAbility);
+ assert.ok(choice);
+ const offer=await requestCoordinated(ally,choice);
+ assert.equal(offer.type,'ENEMY_CHOICE_OFFER1074',offer.data.reason);
+ const answer=await answerCoordinated(ally,offer.data.id,targetUid||offer.data.options[0].id);
+ assert.equal(answer.type,'ENEMY_CHOICE_RESULT1074',answer.data.reason);
+ return {cardId:Coordinated.cardId,cardUid,byHero:'Aldric',resolutionId};
+}
+async function declineCoordinatedMove(sponsor){
+ const choice=coordinatedChoice(await readCoordinated(sponsor),Coordinated.moveAbility);
+ if(!choice)return;
+ const offer=await requestCoordinated(sponsor,choice);
+ assert.equal(offer.type,'ENEMY_CHOICE_OFFER1074',offer.data.reason);
+ const answer=await answerCoordinated(sponsor,offer.data.id,'decline');
+ assert.equal(answer.type,'ENEMY_CHOICE_RESULT1074',answer.data.reason);
+}
+
 test('EQ114 caps three authenticated allied grants inside Aldric’s one actual Hero turn',async()=>{
  const name='ENEMY1074-'+(++roomSerial),file=path.join(dir,name+'.json');
  const cards=[grantCard('H001-013','eq114-first-order'),grantCard('H001-013','eq114-second-order'),
@@ -4314,10 +4348,15 @@ test('EQ114 caps three authenticated allied grants inside Aldric’s one actual 
  for(const client of [sponsor,wearer])await client.wait(client.send('JOIN',{}),m=>m.type==='ROOM_STATE');
  const read=async ()=>(await wearer.canonical()).data.game;
  for(const [index,card] of cards.entries()){
-  const paid=await sponsor.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-2,combatPending33621:true});
-  assert.equal(paid.type,'TURN_COMMAND_ACK',paid.data.reason);
-  const before=await read(),packet=damagePacket(before,3,{weaponAttack:true,weaponId:'EQ114',
-   grant:{cardId:card.id,cardUid:card.uid,byHero:'Aldric',resolutionId:'eq114-same-hero-turn-'+index}});
+  let grant;
+  const resolutionId='eq114-same-hero-turn-'+index;
+  if(index<2)grant=await authorizeCoordinated(sponsor,wearer,card.uid,resolutionId);
+  else {
+   const paid=await sponsor.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-2,combatPending33621:true});
+   assert.equal(paid.type,'TURN_COMMAND_ACK',paid.data.reason);
+   grant={cardId:card.id,cardUid:card.uid,byHero:'Aldric',resolutionId};
+  }
+  const before=await read(),packet=damagePacket(before,3,{weaponAttack:true,weaponId:'EQ114',grant});
   assert.equal(before.roomAuthority3300.turnHero,'Aldric');
   assert.equal(before.lyra.actions,0);
   const hit=await sponsor.rpc('COMBAT_COMMAND','',{changes:packet.changes,enemyEvents1074:[packet.event]});
@@ -4326,6 +4365,7 @@ test('EQ114 caps three authenticated allied grants inside Aldric’s one actual 
    const after=await read();
    assert.equal(one(after).hp,27-3*index);
    assert.equal(after.enemyRules1074.receipts.wargHunter1061.Lyra.attacks.length,index+1);
+   await declineCoordinatedMove(sponsor);
   }else{
    assert.equal(hit.type,'COMBAT_COMMAND_REJECTED');
    assert.match(hit.data.reason,/Slow Reload prevents a third Attack/);
@@ -4340,14 +4380,14 @@ test('A paid Coordinated Strike grants the allied Maul wearer the Earthbreaker c
  const r=await room('E025',{enemy:{hp:8},setup(g){
   g.equipped.Lyra.Weapon='EQ023';g.heroHand=[grantCard('H001-013','maul-ally-card')];
  }}),aldric=await aldricTurn(r);
- const pay=await aldric.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-2});assert.equal(pay.type,'TURN_COMMAND_ACK');
- const g=(await aldric.canonical()).data.game,lyraActions=g.lyra.actions;
- const attack=damagePacket(g,2,{weaponAttack:true,maulAttack1061:{weapon:'EQ023'},
-  grant:{cardId:'H001-013',cardUid:'maul-ally-card',byHero:'Aldric',resolutionId:'maul-ally-grant'}});
+ const grant=await authorizeCoordinated(aldric,r.a,'maul-ally-card','maul-ally-grant');
+ const g=await readCoordinated(aldric),lyraActions=g.lyra.actions;
+ const attack=damagePacket(g,2,{weaponAttack:true,maulAttack1061:{weapon:'EQ023'},grant});
  const hit=await aldric.rpc('COMBAT_COMMAND','',{changes:attack.changes,enemyEvents1074:[attack.event]});
  assert.equal(hit.type,'COMBAT_COMMAND_ACK',hit.data.reason);
  const after=(await r.a.canonical()).data.game,[offer]=maul.pending(after,'Lyra');
  assert.ok(offer);assert.equal(after.actions,g.actions);assert.equal(after.lyra.actions,lyraActions);
+ await declineCoordinatedMove(aldric);
  const choice={offerId:offer.id,destination:maul.decline};
  assert.equal((await aldric.rpc('MECHANICS_COMMAND','MAUL_PUSH_1061',choice)).type,'MECHANICS_COMMAND_REJECTED');
  const decline=await r.a.rpc('MECHANICS_COMMAND','MAUL_PUSH_1061',choice);
@@ -4357,26 +4397,166 @@ test('A paid Coordinated Strike grants the allied Maul wearer the Earthbreaker c
  assert.equal(finished.lyra.actions,lyraActions);
  assert.deepEqual(maul.pending(finished),[]);
 });
-test('Coordinated Strike validates source, paid Actions, actual ally and distance, and new UUIDs cannot replay the same card play',{timeout:20000},async()=>{
- const r=await room('E015',{setup(g){g.heroHand=[grantCard('H001-013','coord-card')]}}),c=await aldricTurn(r),grant={cardId:'H001-013',cardUid:'coord-card',byHero:'Aldric',resolutionId:'GRANT-1'};
- let g=(await c.canonical()).data.game,packet=damagePacket(g,2,{grant});
- for(const change of [{grant:undefined},{grant:{...grant,byHero:'Lyra'}},{grant:{...grant,cardUid:'missing'}},{grant}]){const event={...packet.event,attack:{...packet.event.attack,...change}},ack=await c.rpc('COMBAT_COMMAND','',{changes:packet.changes,enemyEvents1074:[event]});assert.equal(ack.type,'COMBAT_COMMAND_REJECTED')}
- assert.equal((await c.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-2})).type,'TURN_COMMAND_ACK');g=(await c.canonical()).data.game;packet=damagePacket(g,2,{grant});let ack=await c.rpc('COMBAT_COMMAND','',{changes:packet.changes,enemyEvents1074:[packet.event]});assert.equal(ack.type,'COMBAT_COMMAND_ACK',ack.data.reason);g=(await r.a.canonical()).data.game;assert.ok(one(g).enemyState1074.receipts.VeteranWarrior);assert.equal(one(g).enemyState1074.lastAttackerId,'Lyra');assert.equal(g.actions,1);assert.equal(g.lyra.actions,3,'the ally spends no Action for the granted Attack');
- await resources(c,res=>{const card=res.cards.Aldric.hand.find(x=>x.uid==='coord-card');res.cards.Aldric.hand=res.cards.Aldric.hand.filter(x=>x.uid!=='coord-card');res.cards.Aldric.discard.push(card)});
- for(const resolutionId of ['GRANT-1','FORGED-NEW-UUID']){packet=damagePacket((await c.canonical()).data.game,2,{grant:{...grant,resolutionId}});assert.equal((await c.rpc('COMBAT_COMMAND','',{changes:packet.changes,enemyEvents1074:[packet.event]})).type,'COMBAT_COMMAND_REJECTED')}
- // A canonical discard-to-hand recovery is a new card play, but still needs
- // a fresh Action payment rather than reusing the first play's paid Actions.
- await resources(c,res=>{const card=res.cards.Aldric.discard.find(x=>x.uid==='coord-card');res.cards.Aldric.discard=res.cards.Aldric.discard.filter(x=>x.uid!=='coord-card');res.cards.Aldric.hand.push(card)});
- const next={...grant,resolutionId:'RECOVERED-PLAY'};packet=damagePacket((await c.canonical()).data.game,2,{grant:next});assert.equal((await c.rpc('COMBAT_COMMAND','',{changes:packet.changes,enemyEvents1074:[packet.event]})).type,'COMBAT_COMMAND_REJECTED');
- assert.equal((await c.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:2})).type,'TURN_COMMAND_ACK');assert.equal((await c.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-2})).type,'TURN_COMMAND_ACK');packet=damagePacket((await c.canonical()).data.game,2,{grant:next});ack=await c.rpc('COMBAT_COMMAND','',{changes:packet.changes,enemyEvents1074:[packet.event]});assert.equal(ack.type,'COMBAT_COMMAND_ACK',ack.data.reason);assert.equal(one((await c.canonical()).data.game).hp,C.get('E015').hp-2);
+test('Coordinated Strike requires exact payment, allied approval and a fresh play after physical card recovery',async()=>{
+ const card=grantCard('H001-013','coord-card');
+ const r=await room('E015',{setup(g){g.heroHand=[card]}}),sponsor=await aldricTurn(r);
+ const grant={cardId:card.id,cardUid:card.uid,byHero:'Aldric',resolutionId:'GRANT-1'};
+ const attack=(game,changedGrant=grant)=>damagePacket(game,2,{grant:changedGrant});
+ const send=(packet,id)=>sponsor.rpc('COMBAT_COMMAND','',{id,changes:packet.changes,enemyEvents1074:[packet.event]});
+ const before=await readCoordinated(sponsor);
+ assert.equal((await send(attack(before))).type,'COMBAT_COMMAND_REJECTED');
+ assert.equal((await sponsor.rpc('MECHANICS_COMMAND',Coordinated.op,{cardUid:'other-copy',ally:'Lyra'})).type,'MECHANICS_COMMAND_REJECTED');
+ const pay=await sponsor.rpc('MECHANICS_COMMAND',Coordinated.op,{id:grant.resolutionId,cardUid:card.uid,ally:'Lyra'});
+ assert.equal(pay.type,'MECHANICS_COMMAND_ACK',pay.data.reason);
+ const paid=await readCoordinated(sponsor),choice=coordinatedChoice(paid,Coordinated.attackAbility);
+ assert.equal(paid.actions,1);assert.equal(paid.lyra.actions,before.lyra.actions);
+ assert.deepEqual(paid.heroHand,[]);assert.deepEqual(paid.heroDiscard,[card]);
+ assert.equal((await send(attack(paid))).type,'COMBAT_COMMAND_REJECTED');
+ assert.equal((await requestCoordinated(sponsor,choice,'WRONG-SPONSOR-REQUEST')).type,'ENEMY_CHOICE_REJECTED1074');
+ const offer=await requestCoordinated(r.a,choice);
+ assert.deepEqual(offer.data.options.map(o=>o.id),[W.uid(paid,one(paid)),'decline']);
+ assert.equal((await answerCoordinated(sponsor,offer.data.id,'decline')).type,'ENEMY_CHOICE_REJECTED1074');
+ assert.equal((await answerCoordinated(r.a,offer.data.id,'different-enemy')).type,'ENEMY_CHOICE_REJECTED1074');
+ const answer=await answerCoordinated(r.a,offer.data.id,offer.data.options[0].id);
+ assert.equal(answer.type,'ENEMY_CHOICE_RESULT1074',answer.data.reason);
+ let game=await readCoordinated(sponsor);
+ for(const changed of [{...grant,byHero:'Lyra'},{...grant,cardUid:'other-copy'},{...grant,resolutionId:'OTHER-GRANT'}])
+  assert.equal((await send(attack(game,changed))).type,'COMBAT_COMMAND_REJECTED');
+ const forgedCardAttack=attack(game);
+ forgedCardAttack.event.attack.equipmentCard1061='H002-002';
+ assert.equal((await send(forgedCardAttack)).type,'COMBAT_COMMAND_REJECTED');
+ assert.equal((await sponsor.rpc('TURN_COMMAND','STATUS')).type,'TURN_COMMAND_ACK');
+ const hit=await send(attack(game),'ONE-APPROVED-ATTACK');
+ assert.equal(hit.type,'COMBAT_COMMAND_ACK',hit.data.reason);
+ game=await readCoordinated(r.a);
+ assert.ok(one(game).enemyState1074.receipts.VeteranWarrior);
+ assert.equal(one(game).hp,before.tiles['0,0'].enemies[0].hp);
+ assert.equal(Coordinated.current(game),null,'zero damage never opens forced movement');
+ assert.equal(game.lyra.actions,before.lyra.actions);
+ for(const resolutionId of ['GRANT-1','FORGED-NEW-UUID'])
+  assert.equal((await send(attack(game,{...grant,resolutionId}))).type,'COMBAT_COMMAND_REJECTED');
+ await resources(sponsor,res=>{
+  const card=res.cards.Aldric.discard.find(x=>x.uid==='coord-card');
+  res.cards.Aldric.discard=res.cards.Aldric.discard.filter(x=>x.uid!==card.uid);
+  res.cards.Aldric.hand.push(card);
+ });
+ assert.equal((await sponsor.rpc('MECHANICS_COMMAND',Coordinated.op,{cardUid:card.uid,ally:'Lyra'})).type,'MECHANICS_COMMAND_REJECTED');
+ assert.equal((await sponsor.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:2})).type,'TURN_COMMAND_ACK');
+ const fresh=await authorizeCoordinated(sponsor,r.a,card.uid,'RECOVERED-PLAY');
+ const repeated=await send(attack(await readCoordinated(sponsor),fresh));
+ assert.equal(repeated.type,'COMBAT_COMMAND_ACK',repeated.data.reason);
+ await declineCoordinatedMove(sponsor);
+ game=await readCoordinated(sponsor);
+ assert.equal(one(game).hp,C.get('E015').hp-2);
+ assert.deepEqual(Object.values(game.enemyRules1074.grantAttackUses).map(use=>use.resolutionId),['GRANT-1','RECOVERED-PLAY']);
 });
-test('granted basic Attack requires the canonical ally Location and cannot cross a closed connection',{timeout:20000},async()=>{
- const r=await room('E001',{setup(g){g.heroHand=[grantCard('H001-013','far-card')];g.lyra.x=2;g.tiles['2,0'].enemies=g.tiles['0,0'].enemies;g.tiles['0,0'].enemies=[];g.tiles['1,0'].edges.W=0}}),c=await aldricTurn(r);assert.equal((await c.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-2})).type,'TURN_COMMAND_ACK');
- const packet=damagePacket((await c.canonical()).data.game,1,{grant:{cardId:'H001-013',cardUid:'far-card',byHero:'Aldric',resolutionId:'BLOCKED-GRANT'}}),ack=await c.rpc('COMBAT_COMMAND','',{changes:packet.changes,enemyEvents1074:[packet.event]});assert.equal(ack.type,'COMBAT_COMMAND_REJECTED');assert.match(ack.data.reason,/printed ally distance/);
+test('Coordinated Strike preserves its paid ally and sponsor choices across rejoin, with one authorized surviving target',async()=>{
+ const card=grantCard('H001-013','saved-coordination');
+ const r=await room('E001',{enemy:{hp:12},setup(g,en){
+  g.heroHand=[card];
+  g.tiles['0,0'].enemies.push({...copy(en),name:'Second Goblin',enemyUid1074:'second-visible-enemy'});
+  g.tiles['2,0'].enemies.push({...copy(en),name:'Far Goblin',enemyUid1074:'far-enemy'});
+ }}),sponsor=await aldricTurn(r);
+ const resolutionId='PAIR-REJOIN';
+ const pay=await sponsor.rpc('MECHANICS_COMMAND',Coordinated.op,{id:resolutionId,cardUid:card.uid,ally:'Lyra'});
+ assert.equal(pay.type,'MECHANICS_COMMAND_ACK',pay.data.reason);
+ const game=await readCoordinated(sponsor),[first,second]=game.tiles['0,0'].enemies;
+ const attack=coordinatedChoice(game,Coordinated.attackAbility);
+ const initialOffer=await requestCoordinated(r.a,attack);
+ assert.deepEqual(initialOffer.data.options.map(o=>o.id),[W.uid(game,first),W.uid(game,second),'decline']);
+ const rejoin=async original=>{
+  const credential=(await original.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+  const close=once(original.ws,'close');original.ws.terminate();await close;
+  const next=await connect(r.name,original.hero);
+  await next.wait(next.send('JOIN',{rejoinToken3321:credential}),m=>m.type==='ROOM_STATE');
+  return next;
+ };
+ const ally=await rejoin(r.a);
+ const refreshed=await requestCoordinated(ally,attack,'REJOINED-ALLY-CHOICE');
+ assert.deepEqual(refreshed.data.options,initialOffer.data.options);
+ const accept=await answerCoordinated(ally,refreshed.data.id,W.uid(game,first));
+ assert.equal(accept.type,'ENEMY_CHOICE_RESULT1074',accept.data.reason);
+ const grant={cardId:card.id,cardUid:card.uid,byHero:'Aldric',resolutionId};
+ const hitResult=await hit(sponsor,3,{grant});
+ assert.equal(hitResult.ack.type,'COMBAT_COMMAND_ACK',hitResult.ack.data.reason);
+ const moved=coordinatedChoice(await readCoordinated(ally),Coordinated.moveAbility);
+ assert.ok(moved);
+ assert.equal((await requestCoordinated(ally,moved,'WRONG-PUSH-OWNER')).type,'ENEMY_CHOICE_REJECTED1074');
+ const nextSponsor=await rejoin(sponsor);
+ const offer=await requestCoordinated(nextSponsor,moved,'REJOINED-SPONSOR-CHOICE');
+ assert.deepEqual(offer.data.options.map(o=>o.id),['1,0','decline']);
+ const move=await answerCoordinated(nextSponsor,offer.data.id,'1,0');
+ assert.equal(move.type,'ENEMY_CHOICE_RESULT1074',move.data.reason);
+ const now=await readCoordinated(nextSponsor),target=now.tiles['0,0'].enemies[0];
+ const event={kind:'forcedMove',eventId:'ONE-SIGNED-PUSH',enemyId:target.roomEnemyId3301,
+  attackerId:'Aldric',fromKey:'0,0',toKey:'1,0',allowed:true,beforeState:copy(target.enemyState1074),coordinatedStrike1061:resolutionId};
+ const send=enemy=>nextSponsor.rpc('COMBAT_COMMAND','',{changes:[{enemyId:enemy.roomEnemyId3301,toTileKey:'1,0'}],
+  enemyEvents1074:[{...event,enemyId:enemy.roomEnemyId3301,beforeState:copy(enemy.enemyState1074)}]});
+ assert.equal((await send(now.tiles['0,0'].enemies[1])).type,'COMBAT_COMMAND_REJECTED');
+ const push=await send(target);
+ assert.equal(push.type,'COMBAT_COMMAND_ACK',push.data.reason);
+ const finished=await readCoordinated(ally);
+ assert.equal(finished.tiles['0,0'].enemies[0].roomEnemyId3301,second.roomEnemyId3301);
+ assert.equal(finished.tiles['1,0'].enemies[0].roomEnemyId3301,first.roomEnemyId3301);
+ assert.equal(finished.tiles['1,0'].enemies[0].hp,9);
+ assert.equal(finished.actions,1);assert.deepEqual(finished.heroDiscard,[card]);
+ assert.equal(Coordinated.current(finished),null);
 });
-test('Coordinated Strike accepts its existing canonical Leyline discount and consumes that discount once',{timeout:20000},async()=>{
- const r=await room('E015',{setup(g){g.heroHand=[grantCard('H001-013','discounted-coord')];g.leylineDiscount32517=true;g.nextCardDiscount=1}}),c=await aldricTurn(r);assert.equal((await c.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1})).type,'TURN_COMMAND_ACK');
- const grant={cardId:'H001-013',cardUid:'discounted-coord',byHero:'Aldric',resolutionId:'DISCOUNT-GRANT'},p=damagePacket((await c.canonical()).data.game,2,{grant}),ack=await c.rpc('COMBAT_COMMAND','',{changes:p.changes,enemyEvents1074:[p.event]});assert.equal(ack.type,'COMBAT_COMMAND_ACK',ack.data.reason);const g=(await c.canonical()).data.game;assert.equal(g.actions,2);assert.equal(g.nextCardDiscount,0);assert.equal(g.leylineDiscount32517,false);assert.equal(Object.values(g.enemyRules1074.grantAttackUses)[0].cost,1);
+for(const decision of ['decline','defeat'])test(`Coordinated Strike closes without a move after allied ${decision}`,async()=>{
+ const card=grantCard('H001-013','coord-decline-or-defeat');
+ const r=await room('E001',{enemy:{hp:1},setup(g){g.heroHand=[card]}}),sponsor=await aldricTurn(r);
+ if(decision==='decline'){
+  const paid=await sponsor.rpc('MECHANICS_COMMAND',Coordinated.op,{cardUid:card.uid,ally:'Lyra'});
+  assert.equal(paid.type,'MECHANICS_COMMAND_ACK',paid.data.reason);
+  const choice=coordinatedChoice(await readCoordinated(r.a),Coordinated.attackAbility);
+  const offer=await requestCoordinated(r.a,choice);
+  assert.equal((await answerCoordinated(r.a,offer.data.id,'decline')).type,'ENEMY_CHOICE_RESULT1074');
+ }else{
+  const grant=await authorizeCoordinated(sponsor,r.a,card.uid,'DEFEAT-NO-PUSH');
+  const attack=await hit(sponsor,2,{grant});
+  assert.equal(attack.ack.type,'COMBAT_COMMAND_ACK',attack.ack.data.reason);
+ }
+ const game=await readCoordinated(sponsor);
+ assert.equal(Coordinated.current(game),null);
+ assert.equal(coordinatedChoice(game,Coordinated.moveAbility),undefined);
+ assert.deepEqual(game.heroDiscard,[card]);assert.equal(game.actions,1);
+ assert.equal(game.tiles['0,0'].enemies.length,Number(decision==='decline'));
+});
+test('Coordinated Strike cannot grant a Basic Attack across a closed connection',async()=>{
+ const r=await room('E001',{setup(g){
+  g.heroHand=[grantCard('H001-013','far-card')];g.lyra.x=2;
+  g.tiles['2,0'].enemies=g.tiles['0,0'].enemies.splice(0);g.tiles['1,0'].edges.W=0;
+ }}),sponsor=await aldricTurn(r);
+ const ack=await sponsor.rpc('MECHANICS_COMMAND',Coordinated.op,{cardUid:'far-card',ally:'Lyra'});
+ assert.equal(ack.type,'MECHANICS_COMMAND_REJECTED');
+ assert.match(ack.data.reason,/within two connections/);
+ assert.equal((await readCoordinated(sponsor)).actions,3);
+});
+test('Coordinated Strike cannot offer a Basic Attack to an ally in saved Temporal Stasis',async()=>{
+ const card=grantCard('H001-013','stasis-ally-coordination');
+ const {a:sponsor}=await room('E001',{owner:'Aldric',peer:'Lyra',setup(g){
+  g.activeHero='Aldric';g.partyHeroes=['Aldric','Lyra'];g.heroHand=[card];g.lyra.hp=1;
+  g.lyra.temporalStasis33611={x:0,y:0,returnRound:2,draw:false};
+ }});
+ const before=await readCoordinated(sponsor);
+ assert.equal(S.offBoard(before.lyra),true);
+ const ack=await sponsor.rpc('MECHANICS_COMMAND',Coordinated.op,{cardUid:card.uid,ally:'Lyra'});
+ assert.equal(ack.type,'MECHANICS_COMMAND_REJECTED');
+ assert.match(ack.data.reason,/eligible allied Hero/);
+ const game=await readCoordinated(sponsor);
+ assert.equal(game.actions,before.actions);assert.deepEqual(game.heroHand,[card]);assert.deepEqual(game.heroDiscard,[]);
+ assert.equal(Coordinated.current(game),null);
+});
+test('Coordinated Strike charges a canonical Leyline discount once',async()=>{
+ const r=await room('E015',{setup(g){
+  g.heroHand=[grantCard('H001-013','discounted-coord')];g.leylineDiscount32517=true;g.nextCardDiscount=1;
+ }}),sponsor=await aldricTurn(r);
+ const grant=await authorizeCoordinated(sponsor,r.a,'discounted-coord','DISCOUNT-GRANT');
+ const attempt=await hit(sponsor,2,{grant});
+ assert.equal(attempt.ack.type,'COMBAT_COMMAND_ACK',attempt.ack.data.reason);
+ const game=await readCoordinated(sponsor);
+ assert.equal(game.actions,2);assert.equal(game.nextCardDiscount,0);assert.equal(game.leylineDiscount32517,false);
+ assert.equal(Object.values(game.enemyRules1074.grantAttackUses)[0].cost,1);
 });
 test('Heroic Charge authorizes Aldric and one ally for the real card’s two Actions',{timeout:20000},async()=>{
  const r=await room('E015',{setup(g){g.heroHand=[grantCard('H001-020','charge-card')]}}),c=await aldricTurn(r),grant={cardId:'H001-020',cardUid:'charge-card',byHero:'Aldric',resolutionId:'CHARGE-1'};assert.equal((await c.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-2})).type,'TURN_COMMAND_ACK');
@@ -7695,12 +7875,13 @@ for(const granted of [false,true])test(`EQ045 Hunter’s Eye commits one additio
   g.equipped.Rowan={Weapon:'EQ045',Accessory:[]};g.inventory.Rowan=[];
   g.heroRuntimeStates={Rowan:{hp:9,maxHp:9,x:granted?0:1,y:0,actions:3,conditions:[],deck:[],hand:[],discard:[]}};
  }});
- const payment=await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{
-  delta:granted?-card.cost:-1,reason:granted?'granted-attack-card-payment':'basic-attack-payment',
- });
- assert.equal(payment.type,'TURN_COMMAND_ACK',payment.data.reason);
- const before=(await a.canonical()).data.game;
- const grant=granted?{cardId:card.id,cardUid:card.uid,byHero:'Aldric',resolutionId:'hunt-bow-granted-wolf'}:undefined;
+ let grant;
+ if(granted)grant=await authorizeCoordinated(a,b,card.uid,'hunt-bow-granted-wolf');
+ else {
+  const payment=await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:'basic-attack-payment'});
+  assert.equal(payment.type,'TURN_COMMAND_ACK',payment.data.reason);
+ }
+ const before=await readCoordinated(a);
  const packet=damagePacket(before,2,{attackerId:'Rowan',attackerKind:'hero',weaponAttack:true,ranged:!granted,
   melee:granted,...(grant?{grant}:{})});
  assert.equal(packet.event.afterDamage,3);
@@ -7710,6 +7891,7 @@ for(const granted of [false,true])test(`EQ045 Hunter’s Eye commits one additio
  assert.equal(wrong.type,'COMBAT_COMMAND_REJECTED');
  const result=await a.rpc('COMBAT_COMMAND','',command);
  assert.equal(result.type,'COMBAT_COMMAND_ACK',result.data.reason);
+ if(granted)await declineCoordinatedMove(a);
  assert.equal((await a.rpc('COMBAT_COMMAND','',command)).data.duplicate,true);
  const saved=JSON.parse(fs.readFileSync(path.join(dir,name+'.json'),'utf8')).state.game;
  assert.equal(one(saved).hp,9);
