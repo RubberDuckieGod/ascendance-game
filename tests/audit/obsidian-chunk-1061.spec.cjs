@@ -60,7 +60,8 @@ function seed({hero,earned=null}){
  return state;
 }
 
-function stageLavaVent(online){
+function stageLavaVent(mode){
+ const online=typeof mode==='object'?mode.online:mode,silk=mode?.silk===true;
  init('Q009',online?['Aldric','Lyra']:['Aldric']);
  g.campaign.instanceId32537=`obsidian-deposit-${online?'room':'solo'}`;
  if(!ascMasterworksDowntimeCapability1061.activateFresh(g))throw Error('The prepared campaign did not enable Masterworks.');
@@ -81,7 +82,21 @@ function stageLavaVent(online){
  if(!encounter)throw Error('Expected the authored Saboteur’s Cache Encounter.');
  // Fix only the fixture EN017 result to the 20 Gold outcome. L033 does not fix Severity.
  g.encDeck=[{...encounter,fixedSeverity:3}];g.encDiscard=[];g.forceNextEncounterSeverity320=3;
- g.gold=100;g.actions=3;g.activeHero='Aldric';lobbyClose();render();
+ if(silk){
+  const cache=g.searchDeck.find(card=>card.id==='SD001');
+  if(!cache)throw Error('Expected the existing Hidden Cache Search card.');
+  g.searchDeck=[cache];
+  if(g.lootDeck.filter(id=>id==='LT054').length!==2)throw Error('Expected the two printed Spider Silk cards.');
+  if(g.equipmentDecks.Uncommon.filter(id=>id==='EQ054').length!==1)throw Error('Expected the actual Uncommon Heavy Crossbow.');
+  for(const id of ['LT039','LT039','LT043','LT043']){
+   const index=g.lootDeck.indexOf(id);
+   if(index<0)throw Error('Missing the printed supporting materials.');
+   g.lootDeck.splice(index,1);
+   addInventoryItem('Aldric',id,'loot',1);
+  }
+  g.lootDeck=g.lootDeck.filter(id=>['LT054','LT100'].includes(id));g.lootDiscard=[];
+ }
+ g.gold=100;g.actions=silk?4:3;g.activeHero='Aldric';lobbyClose();render();
  const state=serializableGameState();state.adventureStarted32723=state.game.adventureStarted32723=true;
  return state;
 }
@@ -158,17 +173,26 @@ async function craftWhetstone(page,hero,activity,before){
 
 async function earnObsidianAtVent(page){
  const hero='Aldric',option=page.locator(obsidianChoice),before=await page.evaluate(inspect,hero);
+ const hp=await page.evaluate(()=>({actor:heroCurrentHp('Aldric'),peer:heroCurrentHp('Lyra')}));
  expect(before).toMatchObject({gold:100,actions:3,obsidian:0,stock:printedObsidianCopies,stockVersion:printedObsidianCopies});
  await page.locator('#explore').click();
  await page.waitForFunction(()=>pLoc?.id==='L033');
  await expect(page.locator('#locName')).toHaveText('L033 — Lava Vent');
  await page.locator('#placements button').first().click();
  await page.waitForFunction(()=>!pLoc&&Object.values(g.tiles).some(tile=>tile.id==='L033'&&tile.revealResolved));
+ await expect.poll(()=>page.evaluate(()=>({
+  hp:heroCurrentHp('Aldric'),
+  damage:Object.values(g.tiles).find(tile=>tile.id==='L033')?.firstReveal33627?.damage,
+  conditions:heroStatuses('Aldric'),
+ })),{timeout:10000}).toMatchObject({hp:hp.actor-1,damage:1});
  const revealed=await page.evaluate(()=>({
   destination:Object.keys(g.tiles).find(k=>g.tiles[k].id==='L033'),
   inPool:g.pool.filter(tile=>tile.id==='L033').length,actions:g.actions,
+  actorHp:heroCurrentHp('Aldric'),peerHp:heroCurrentHp('Lyra'),
+  reveal:Object.values(g.tiles).find(t=>t.id==='L033').firstReveal33627,
  }));
- expect(revealed).toMatchObject({inPool:0,actions:before.actions-1});
+ expect(revealed).toMatchObject({inPool:0,actions:before.actions-1,actorHp:hp.actor-1,peerHp:hp.peer,
+  reveal:{location:'L033',hero:'Aldric'}});
  const {destination}=revealed;
  await page.locator(`.tile[data-key="${destination}"] .tname`).click();
  await page.waitForFunction(()=>pEnc?.card?.id==='EN017');
@@ -225,6 +249,7 @@ isolated('Solo Lava Vent Encounter unlocks the Obsidian Deposit and funds a Ston
 });
 
 isolated('Two-client Lava Vent Deposit pays one stocked Obsidian and carries it into Whetstone crafting',async({browser,server})=>{
+ isolated.setTimeout(60000);
  const contexts=await Promise.all([browser.newContext(),browser.newContext()]);
  try{
   const [actor,peer]=await Promise.all(contexts.map(context=>context.newPage())),hero='Aldric';
@@ -233,11 +258,16 @@ isolated('Two-client Lava Vent Deposit pays one stocked Obsidian and carries it 
   await join(actor,vent.code,hero,{downtime:false});await join(peer,vent.code,'Lyra',{downtime:false});
   await actor.evaluate(()=>ascRoomTurn33618.claim());
   await actor.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Aldric');
+  const initialHp=await actor.evaluate(()=>heroCurrentHp('Aldric'));
   const award=await earnObsidianAtVent(actor);
+  await expect.poll(()=>peer.evaluate(()=>heroCurrentHp('Aldric'))).toBe(initialHp-1);
   await expect.poll(()=>peer.evaluate(inspect,hero)).toEqual(award);
   const earned=vent.read();
   expect(inspect(hero,earned.game)).toEqual(award);
   expect(earned.game.firstVisitCaches1061.entries.L033).toMatchObject({hero,stage:'resolved',reward:{choice:'obsidian',itemIds:['LT040']}});
+  expect(Object.values(earned.game.tiles).find(tile=>tile.id==='L033').firstReveal33627).toMatchObject({hero,damage:1});
+  await open(peer,server);await join(peer,vent.code,'Lyra',{downtime:false});
+  expect(await peer.evaluate(()=>heroCurrentHp('Aldric'))).toBe(initialHp-1);
 
   await Promise.all([open(actor,server),open(peer,server)]);
   const prepared=await actor.evaluate(seed,{hero,earned}),forge=makeRoom(server,prepared,'OBSIDIANFORGE');
@@ -269,4 +299,89 @@ isolated('Solo old Obsidian save adds one stocked chunk and preserves carried an
  await open(page,server);await page.evaluate(()=>lobbyClose());
  await chooseSave(page,saved);
  await expect.poll(()=>page.evaluate(obsidianStock)).toEqual(migrated);
+});
+
+function silkState(game=g){
+ const quantity=id=>game.inventory.Aldric.filter(row=>row.id===id).reduce((sum,row)=>sum+Number(row.qty),0);
+ return {gold:game.gold,actions:game.actions,stock:game.lootDeck.filter(id=>id==='LT054').length,discard:game.lootDiscard,
+  crossbowStock:game.equipmentDecks.Uncommon.filter(id=>id==='EQ054').length,
+  inventory:Object.fromEntries(['LT039','LT043','LT054','EQ054'].map(id=>[id,quantity(id)]))};
+}
+
+async function earnCaveSilk(page){
+ await page.locator('#explore').click();
+ await page.waitForFunction(()=>pLoc?.id==='L033');
+ await page.locator('#placements button').first().click();
+ await page.waitForFunction(()=>!pLoc&&Object.values(g.tiles).some(tile=>tile.id==='L033'&&tile.revealResolved));
+ const destination=await page.evaluate(()=>Object.keys(g.tiles).find(k=>g.tiles[k].id==='L033'));
+ await page.locator(`.tile[data-key="${destination}"] .tname`).click();
+ await page.waitForFunction(()=>pEnc?.card?.id==='EN017');
+ await page.locator('#resolveEnc').click();
+ const arrival=page.locator('#firstVisitDialog1061');
+ await expect(arrival.getByRole('heading',{name:'A Screen of Cool Stone'})).toBeVisible({timeout:15000});
+ await arrival.getByRole('button',{name:/^Aldric.*Fireproof/}).click();
+ await expect(arrival).toHaveCount(0);
+ const before=await page.evaluate(silkState);
+ expect(before).toMatchObject({stock:2,crossbowStock:1,inventory:{LT054:0,LT043:2,LT039:2,EQ054:0}});
+ await page.locator('#search').click();
+ await page.waitForFunction(()=>pSearch?.card?.id==='SD001');
+ await page.locator('#resolveSearch').click();
+ const after={...before,stock:1,actions:before.actions-1,inventory:{...before.inventory,LT054:1}};
+ await expect.poll(()=>page.evaluate(silkState),{timeout:15000}).toEqual(after);
+ return after;
+}
+
+async function silkCrossbow(page){
+ const before=await page.evaluate(silkState),activity=await openActivities(page,'Aldric');
+ await activity.getByRole('button',{name:'Craft',exact:true}).click();
+ await expect(activity).toContainText('Chosen: Craft');
+ await page.locator('#invTabCrafting').click();
+ await page.locator('#craftSearch').fill('CR015');
+ const card=page.locator('#craftingList .craftRecipe').filter({hasText:'CR015 — Heavy Crossbow'});
+ await expect(card).toContainText('Tier II · Downtime · 40 Gold · Tool: Forge');
+ await expect(card).toContainText('Spider Silk x1');
+ await card.getByRole('button',{name:'Craft',exact:true}).click();
+ const after={...before,gold:before.gold-40,crossbowStock:0,
+  inventory:{LT039:0,LT043:0,LT054:0,EQ054:1},discard:['LT039','LT039','LT043','LT043','LT054']};
+ await expect.poll(()=>page.evaluate(silkState),{timeout:15000}).toEqual(after);
+ return after;
+}
+
+isolated('Q009 Lava Vent Hidden Cache supplies Spider Silk for the real Heavy Crossbow Forge craft',async({page,server})=>{
+ test.setTimeout(95000);
+ await open(page,server);
+ await page.evaluate(stageLavaVent,{online:false,silk:true});
+ const acquired=await earnCaveSilk(page);
+ const earned=await page.evaluate(()=>serializableGameState());
+ expect(silkState(earned.game)).toEqual(acquired);
+ await page.evaluate(seed,{hero:'Aldric',earned});
+ const completed=await silkCrossbow(page);
+ const save=await page.evaluate(()=>buildSaveFile('Cave Silk Heavy Crossbow'));
+ await page.evaluate(save=>{closeInventory();lobbyClose();applyLoadedSave(save)},save);
+ await expect.poll(()=>page.evaluate(silkState)).toEqual(completed);
+});
+
+isolated('Two-client Q009 Cave Search transfers one Spider Silk into a saved Heavy Crossbow craft',async({browser,server})=>{
+ test.setTimeout(120000);
+ const contexts=await Promise.all([browser.newContext(),browser.newContext()]);
+ try{
+  const [actor,peer]=await Promise.all(contexts.map(context=>context.newPage()));
+  await Promise.all([open(actor,server),open(peer,server)]);
+  const cave=makeRoom(server,await actor.evaluate(stageLavaVent,{online:true,silk:true}),'SPIDERSILKCAVE');
+  await join(actor,cave.code,'Aldric',{downtime:false});await join(peer,cave.code,'Lyra',{downtime:false});
+  await actor.evaluate(()=>ascRoomTurn33618.claim());
+  await actor.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Aldric');
+  const acquired=await earnCaveSilk(actor);
+  await expect.poll(()=>peer.evaluate(silkState),{timeout:15000}).toEqual(acquired);
+  const earned=cave.read();
+  expect(silkState(earned.game)).toEqual(acquired);
+  await Promise.all([open(actor,server),open(peer,server)]);
+  const forge=makeRoom(server,await actor.evaluate(seed,{hero:'Aldric',earned}),'SPIDERSILKFORGE');
+  await join(actor,forge.code,'Aldric');await join(peer,forge.code,'Lyra');
+  const completed=await silkCrossbow(actor);
+  await expect.poll(()=>peer.evaluate(silkState),{timeout:15000}).toEqual(completed);
+  expect(silkState(forge.read().game)).toEqual(completed);
+  await open(peer,server);await join(peer,forge.code,'Lyra');
+  await expect.poll(()=>peer.evaluate(silkState),{timeout:15000}).toEqual(completed);
+ }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
 });

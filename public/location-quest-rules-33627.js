@@ -149,6 +149,7 @@ function constrainKeyResources(g,res){
  return res;
 }
 function preserve(before,next,context={}){
+ if(next)preserveExplorationRelics(before,next,context);
  if(!before||!next||before.campaign?.currentQuest!==next.campaign?.currentQuest||String(before.campaign?.instanceId32537||'')!==String(next.campaign?.instanceId32537||''))return next;
  // Only the server's validated failed-Quest reset may start a fresh attempt
  // with the same campaign and Quest IDs. Completion also advances the Day,
@@ -174,6 +175,62 @@ function preserve(before,next,context={}){
  // A Location Card is a single physical card per Quest. On-board, drawn,
  // temporarily skipped and explicitly discarded cards cannot re-enter the pool.
  const cardId=t=>String(typeof t==='string'?t:t?.id||'').trim().toUpperCase();
+ const explorationRelicField='explorationRelics1061';
+ function explorationRelicScope(g){
+  const c=g?.campaign||{},quest=c.currentQuest||g?.scenario||'',scale=c.playerScaling32761?.current;
+  return JSON.stringify([c.instanceId32537||'',quest,c.questAttempt??c.attempt??0,g?.questTransitionAuthority33626?.epoch??0,scale?.id===quest?scale.instance:null]);
+ }
+ const hasExplorationRelic=(g,h,id)=>party(g).includes(h)&&(g.inventory?.[h]||[]).some(row=>row.kind==='loot'&&row.id===id&&Number(row.qty)>0);
+ const explorationRelicState=g=>g?.[explorationRelicField]?.scope===explorationRelicScope(g)?g[explorationRelicField]:null;
+ const explorationOrder=g=>(g.pool||[]).map(cardId);
+ function journalAlreadyRevealed(g,tileKey){
+  const c=g.campaign||{},scale=c.playerScaling32761?.current,quest=c.currentQuest||g.scenario||'';
+  const legacyKey=[c.activeEvent||'',quest,c.day||'',scale?.id===quest?scale.instance??'':''].join('|');
+  return g.relicQuest3304?.cartographerAwarded?.[legacyKey]===true||Object.entries(g.tiles||{}).some(([key,tile])=>
+   key!==tileKey&&key!=='0,0'&&(tile?.firstReveal33627||tile?.revealingHero33627));
+ }
+ function recordExplorationRelics(g,hero,tileKey,{ordinaryExplore=false}={}){
+  const tile=g?.tiles?.[tileKey];if(!tile||!party(g).includes(hero))return {gold:0,tome:false};
+  const state=explorationRelicState(g)||{scope:explorationRelicScope(g)};
+  let gold=0,tome=false;
+  if(!state.firstReveal){
+   if(journalAlreadyRevealed(g,tileKey))state.firstReveal={legacy:true,gold:0};
+   else{
+    gold=party(g).some(h=>hasExplorationRelic(g,h,'LT138'))?10:0;
+    state.firstReveal={tile:cardId(tile),hero,gold};
+    if(gold){g.gold=Number(g.gold||0)+gold;append(g,"Cartographer’s Journal — first Location revealed this Scenario: the party gains 10 Gold.");}
+   }
+  }
+  delete state.tome;
+  const order=explorationOrder(g);
+  if(ordinaryExplore&&order[0]&&hasExplorationRelic(g,hero,'LT145')){
+   state.tome={hero,round:Number(g.round||1),id:JSON.stringify([state.scope,tileKey,cardId(tile),order[0]]),order};
+   tome=true;
+  }
+  g[explorationRelicField]=state;
+  return {gold,tome};
+ }
+ function explorationTomeOffer(g,hero){
+  const pending=explorationRelicState(g)?.tome;
+  if(pending?.hero!==hero||!hasExplorationRelic(g,hero,'LT145')||Number(g.round||1)!==pending.round||
+     JSON.stringify(pending.order)!==JSON.stringify(explorationOrder(g)))return null;
+  const top=g.pool[0];
+  return {id:pending.id,top:{id:cardId(top),name:top.name||cardId(top)}};
+ }
+ function chooseExplorationTome(g,hero,{id,choice}={}){
+  const offer=explorationTomeOffer(g,hero);
+  if(!offer||offer.id!==id||!['skip','top','bottom'].includes(choice))return {error:'The Tome of Forgotten Lore offer is no longer available.'};
+  if(choice==='bottom')g.pool.push(g.pool.shift());
+  delete explorationRelicState(g).tome;
+  if(choice!=='skip')append(g,`Tome of Forgotten Lore — ${offer.top.name} ${choice==='bottom'?'placed on the bottom':'left on top'} of the Exploration Deck.`);
+  return {changed:true,choice};
+ }
+ function preserveExplorationRelics(before,next,{freshAttempt=false}={}){
+  const state=explorationRelicState(before);
+  if(state&&!freshAttempt&&state.scope===explorationRelicScope(next))next[explorationRelicField]=copy(state);
+  else delete next[explorationRelicField];
+ }
+ const explorationRelics1061={field:explorationRelicField,owns:hasExplorationRelic,record:recordExplorationRelics,offer:explorationTomeOffer,choose:chooseExplorationTome,preserve:preserveExplorationRelics};
  function locationInPlay(g,t){const id=cardId(t);return !!id&&Object.values(g?.tiles||{}).some(x=>cardId(x)===id)}
  function reservedLocationIds(g,{localPending=null,skipped=[],pendingByHero={}}={}){
   const ids=new Set(Object.values(g?.tiles||{}).map(cardId).filter(Boolean));
@@ -192,11 +249,53 @@ function preserve(before,next,context={}){
  }
  function explorationRevealed(tile){return !!tile&&tile.revealed!==false&&!tile.unrevealed&&!tile.faceDown;}
  function explorationOpen(edge){return edge===true||edge===1||(edge?.open===true&&!edge.blocked&&!edge.fractured);}
- function requiredExploreConnection(g,required,x,y,edges){
+ function connectedExploreNeighbor(g,x,y,edges,matches){
   return Object.entries(explorationDirections).some(([dir,[dx,dy,opposite]])=>{
-   const neighbor=g.tiles?.[`${x+dx},${y+dy}`];
-   return required.includes(cardId(neighbor))&&explorationRevealed(neighbor)&&explorationOpen(edges?.[dir])&&explorationOpen(neighbor.edges?.[opposite]);
+   const nx=x+dx,ny=y+dy,neighbor=g.tiles?.[`${nx},${ny}`];
+   return explorationRevealed(neighbor)&&explorationOpen(edges?.[dir])&&explorationOpen(neighbor.edges?.[opposite])&&matches(neighbor,nx,ny);
   });
+ }
+ function requiredExploreConnection(g,required,x,y,edges){
+  return connectedExploreNeighbor(g,x,y,edges,neighbor=>required.includes(cardId(neighbor)));
+ }
+ function connectedExploreOrigin(g,x,y,edges,origin){
+  return connectedExploreNeighbor(g,x,y,edges,(_,nx,ny)=>nx===Number(origin.x)&&ny===Number(origin.y));
+ }
+ function q009RouteLink(g,origin,t){
+  if(g?.campaign?.currentQuest!=='Q009')return false;
+  const from=cardId(origin),to=cardId(t);
+  return from==='L000'&&to==='L009'||from==='L031'&&to==='L023';
+ }
+ function q009RouteRequiredConnection(g,t,x,y,edges,origin){
+  const from=origin&&g.tiles?.[`${origin.x},${origin.y}`];
+  return q009RouteLink(g,from,t)?connectedExploreOrigin(g,x,y,edges,origin):null;
+ }
+ function caveEntranceNeighbor(tile){
+  const categories=['Cave','Mine','Underground'];
+  return [tile.terrain,tile.type,...(tile.traits||[])].some(term=>categories.includes(term));
+ }
+ function caveEntranceRequiredConnection(g,t,x,y,edges,origin){
+  if(cardId(t)!=='L012')return null;
+  if(origin&&!connectedExploreOrigin(g,x,y,edges,origin))return false;
+  return connectedExploreNeighbor(g,x,y,edges,caveEntranceNeighbor)||Object.entries(explorationDirections).some(([dir,[dx,dy]])=>
+   explorationOpen(edges?.[dir])&&!g.tiles?.[`${x+dx},${y+dy}`]);
+ }
+ function caveEntranceReservedExit(g,x,y){
+  if(g.tiles?.[`${x},${y}`])return null;
+  return Object.entries(explorationDirections).find(([, [dx,dy,opposite]])=>{
+   const cx=x+dx,cy=y+dy,cave=g.tiles?.[`${cx},${cy}`];
+   return cardId(cave)==='L012'&&explorationRevealed(cave)&&explorationOpen(cave.edges?.[opposite])&&
+    !connectedExploreNeighbor(g,cx,cy,cave.edges,caveEntranceNeighbor);
+  })?.[0]||null;
+ }
+ function caveEntranceReservationNear(g,origin){
+  return !!origin&&Object.values(explorationDirections).some(([dx,dy])=>
+   caveEntranceReservedExit(g,Number(origin.x)+dx,Number(origin.y)+dy));
+ }
+ function caveEntranceReservedIssue(g,t,x,y,edges){
+  const direction=caveEntranceReservedExit(g,x,y);
+  if(!direction||caveEntranceNeighbor(t)&&explorationOpen(edges?.[direction]))return '';
+  return 'The Cave Entrance exit is reserved for an open connection to a Cave, Mine, or Underground Location.';
  }
  function q055RequiredConnection(g,t,x,y,edges){
   const id=cardId(t),required=q055Quest(g)&&q055Requirements[id];
@@ -419,6 +518,69 @@ function preserve(before,next,context={}){
   return status==='Available'&&!c.c56Quest?.resolved||
    status==='Completed'&&c.afterQuestExplore32920?.active===true&&c.afterQuestExplore32920.quest==='Q063';
  }
+ function q034PerchAvailable(g,tile){
+  return g?.campaign?.currentQuest!=='Q034'||cardId(tile)!=='L050'||
+    Object.values(g.tiles||{}).some(t=>cardId(t)==='L094'&&explorationRevealed(t));
+ }
+ function q034PerchPlacementIssue(g,tile,x,y,edges){
+  if(g?.campaign?.currentQuest==='Q034'&&cardId(tile)==='L050'&&
+     !requiredExploreConnection(g,['L094'],x,y,edges))return 'Dragon’s Perch requires an open connection to Stonegate Pass.';
+  return '';
+ }
+ const q003AncientPortal={
+  id:'L049',name:'Ancient Portal',terrain:'Ruins',can:['Ruins','Forest','Plains','Sacred','Arcane'],
+  traits:['Outdoor','Ancient Structure'],type:'Ancient Structure',edges:{N:1,E:1,S:1,W:1},required:'Ancient Ruins',
+  special:'Dormant Gateway — inactive until a Hero spends 1 Action to activate it. Arcane Conduit — once active, a Hero here may spend 1 Action to Teleport to any revealed Ancient Portal. This is Special Movement and does not require adjacency.',
+  reveal:'Arcane Resonance — The revealing Hero may remove 1 negative Condition or recover 1 Health.',
+  ongoing:'None.',encounterLevel:3,searchLimit:1,enc:true,region:'Stonebrook Valley',keywords:['Portal','Arcane'],
+  searchCount:0,visited:false,enemies:[],
+ };
+ function q003PortalRequiredConnection(g,tile,x,y,edges,origin){
+  if(g.campaign?.currentQuest!=='Q003'||cardId(tile)!=='L049')return null;
+  const from=origin&&g.tiles?.[`${origin.x},${origin.y}`];
+  return active(g)&&cardId(from)==='L005'&&connectedExploreOrigin(g,x,y,edges,origin);
+ }
+ const q035Route=['L116','L117','L118','L119','L120','L121'];
+ const q035Qualifying=['L116','L117','L118','L120'];
+ function q035HasMasterKey(g){
+  return (g?.partyQuestItems||[]).some(item=>cardId(item)==='LT171'&&(typeof item==='string'||item.qty==null||Number(item.qty)>0));
+ }
+ function q035RevealNeed(g){return q035HasMasterKey(g)?3:4;}
+ function q035RevealedRoute(g){
+  const revealed=new Set(Object.values(g.tiles||{}).filter(explorationRevealed).map(cardId));
+  return q035Qualifying.filter(location=>revealed.has(location));
+ }
+ function q035LocationAvailable(g,tile){
+  if(g?.campaign?.currentQuest!=='Q035')return true;
+  const id=cardId(tile);
+  if(id==='L122')return q035RevealedRoute(g).length>=q035RevealNeed(g);
+  if(id==='L123'){
+   const record=g.campaign.c34Quest?.flags?.q035CoreReached;
+   return Object.entries(g.tiles||{}).some(([key,location])=>location.id==='L122'&&explorationRevealed(location)&&
+    (record===key||location.visited===true||party(g).some(hero=>Number(body(g,hero)?.hp)>0&&`${pos(g,hero)?.x},${pos(g,hero)?.y}`===key)));
+  }
+  return true;
+ }
+ function q035RequiredConnection(g,tile,x,y,edges){
+  const id=cardId(tile);
+  if(g?.campaign?.currentQuest!=='Q035'||!['L122','L123'].includes(id))return null;
+  return q035LocationAvailable(g,tile)&&requiredExploreConnection(g,id==='L122'?q035Route:['L122'],x,y,edges);
+ }
+ const q038Wilderness=['L132','L133','L135','L136','L137'];
+ function q038RouteLink(g,origin,tile){
+  return g?.campaign?.currentQuest==='Q038'&&cardId(origin)==='L127'&&cardId(tile)==='L132';
+ }
+ function q038RevealedWilderness(g){
+  const ids=new Set(Object.values(g.tiles||{}).filter(explorationRevealed).map(cardId));
+  return q038Wilderness.filter(id=>ids.has(id));
+ }
+ function q038LocationAvailable(g,tile){
+  return g?.campaign?.currentQuest!=='Q038'||cardId(tile)!=='L138'||q038RevealedWilderness(g).length>=3;
+ }
+ function q039RequiredConnection(g,tile,x,y,edges){
+  if(g?.campaign?.currentQuest!=='Q039'||cardId(tile)!=='L139')return null;
+  return requiredExploreConnection(g,['L137','L138'],x,y,edges);
+ }
  function q063LocationAvailable(g,tile){
   return g?.campaign?.currentQuest!=='Q063'||cardId(tile)!=='L211'||
    Object.values(g.tiles||{}).some(t=>cardId(t)===q063Road.id&&explorationRevealed(t));
@@ -434,10 +596,10 @@ function preserve(before,next,context={}){
   if(!g||!Array.isArray(g.pool))return {changed:false,removed:[]};
   const recovered=recoverQ054SaltCrypt(g,context);
   const used=reservedLocationIds(g,context),removed=[],keep=[];
-  if(g.campaign?.currentQuest==='Q063'){
+  if(['Q003','Q063'].includes(g.campaign?.currentQuest)){
    const legacy=context.legacyPending;
    const legacySkipped=Array.isArray(legacy?.skipLoc)?legacy.skipLoc:[];
-   for(const t of [legacy?.pLoc,...legacySkipped]){const id=cardId(t);if(id)used.add(id)}
+   for(const t of [legacy?.pLoc,legacy?.explorationPlacement1061?.tile,legacy?.scoutKitPlacement1061?.tile,...legacySkipped]){const id=cardId(t);if(id)used.add(id)}
   }
   for(const t of g.pool){const id=cardId(t);if(id&&used.has(id)){removed.push(id);continue}if(id)used.add(id);keep.push(t)}
   if(removed.length)g.pool=keep;
@@ -445,7 +607,10 @@ function preserve(before,next,context={}){
   const restored=!context.roomClient&&q063Exploring(g)&&!used.has(q063Road.id)&&
    !g.campaign.c56Quest?.flags?.revealed?.[q063Road.id];
   if(restored)g.pool.push(copy(q063Road));
-  return {changed:recovered||restored||removed.length>0,removed}
+  const portalRestored=!context.roomClient&&active(g)&&!g.fixedExplorationDeck&&!g.sealedExplorationDeck&&!g.scriptedExplorationDeck&&
+   (g.startingEquipmentInitialized===true||context.saveVersion==='3.14.3')&&!used.has(q003AncientPortal.id)&&!g.firstVisitCaches1061?.entries?.L049;
+  if(portalRestored)g.pool.push(copy(q003AncientPortal));
+  return {changed:recovered||restored||portalRestored||removed.length>0,removed}
  }
  function placementIssue(g,t,key){
   if(!cardId(t))return 'A valid Location Card is required.';
@@ -505,8 +670,42 @@ function preserve(before,next,context={}){
  // Q002: exactly one general Action and one connected Wagon movement are a
  // single transaction. No Hero movement or client-authored Wagon relocation.
  function q002Active(g){const c=g?.campaign;return c?.currentQuest==='Q002'&&!c.downtime&&!c.campaignEnded&&(c.questStatus?.Q002||'Available')==='Available'&&!!c.q002&&!c.q002.resolved}
- const strongboxKey='LT119';
+ const strongboxKey='LT119',manifestId='LT123';
  const lootStockId=item=>typeof item==='string'?item:item?.id;
+ function q002ManifestAvailable(g,tile){
+  return q002Active(g)&&tile?.id==='L047'&&tile.revealed!==false&&!tile.unrevealed&&!tile.faceDown&&
+   !g.campaign.q002.manifestClaimed&&!(g.partyQuestItems||[]).some(item=>lootStockId(item)===manifestId);
+ }
+ function claimQ002Manifest(g,tile){
+  if(!q002ManifestAvailable(g,tile))return false;
+  g.campaign.q002.manifestClaimed=true;
+  (g.partyQuestItems??=[]).push(manifestId);
+  for(const field of ['lootDeck','lootDiscard'])if(Array.isArray(g[field]))g[field]=g[field].filter(item=>lootStockId(item)!==manifestId);
+  return true;
+ }
+ function returnQ002Manifest(g,evidenceGame=g){
+  const held=(evidenceGame.partyQuestItems||[]).some(item=>lootStockId(item)===manifestId);
+  if(!held)return false;
+  g.partyQuestItems=(g.partyQuestItems||[]).filter(item=>lootStockId(item)!==manifestId);
+  if(Array.isArray(g.lootDiscard))g.lootDiscard=g.lootDiscard.filter(item=>lootStockId(item)!==manifestId);
+  const deck=g.lootDeck??=[];
+  if(!deck.some(item=>lootStockId(item)===manifestId))deck.push(manifestId);
+  return true;
+ }
+ function constrainQ002ManifestResources(before,next){
+  for(const field of ['partyQuestItems','lootDeck','lootDiscard']){
+   const old=(before[field]||[]).filter(item=>lootStockId(item)===manifestId);
+   if(!Array.isArray(next[field])&&!old.length)continue;
+   next[field]=[...(next[field]||[]).filter(item=>lootStockId(item)!==manifestId),...copy(old)];
+  }
+ }
+ function preserveQ002Manifest(before,next,{freshAttempt=false}={}){
+  constrainQ002ManifestResources(before,next);
+  if(before.campaign?.currentQuest!=='Q002'||next.campaign?.currentQuest!=='Q002')return;
+  const q=next.campaign.q002??={};
+  q.manifestClaimed=!freshAttempt&&!!before.campaign.q002?.manifestClaimed;
+  if(freshAttempt)returnQ002Manifest(next,before);
+ }
  function earnedUnopenedStrongbox(g){
   const q=g?.campaign?.q002;
   return q?.strongboxKeyClaimed===true&&q.strongboxOpened===false&&q.strongboxRepaired1061!==true;
@@ -520,7 +719,8 @@ function preserve(before,next,context={}){
   return true;
  }
  function finishQ002StrongboxVictory(g,evidenceGame=g){
-  const items=(g.partyQuestItems||[]).filter(id=>id!=='LT123'&&id!==strongboxKey);
+  returnQ002Manifest(g,evidenceGame);
+  const items=(g.partyQuestItems||[]).filter(id=>id!==strongboxKey);
   if(earnedUnopenedStrongbox(evidenceGame)){
    items.push(strongboxKey);
    if(Array.isArray(g.lootDeck))g.lootDeck=g.lootDeck.filter(item=>lootStockId(item)!==strongboxKey);
@@ -679,5 +879,5 @@ function preserve(before,next,context={}){
   }
   return null;
  }
-return {q054SaltCryptPassage,q002Active,restoreQ002StrongboxKey,finishQ002StrongboxVictory,q002StrongboxOpenError,openQ002Strongbox,repairQ002StrongboxError,settleQ002StrongboxRepair,raidQ002WagonAtStart,q002WagonEligibility,q002Victory,moveQ002Wagon,preserveQ002Wagons,validateQ002Round,q001ObjectiveEligibility,spendQ001Objective,preserveQ001Objectives,enemyPortraitId,claimQ001WorldPhase,validateQ001Round,preserveQ001WorldPhase,cardId,locationInPlay,q055RouteIds,q055RequiredConnection,q055RouteLink,q055RoutePlacementIssue,releaseQ055Chainworks,preserveQ055Route,q056BeaconVaultAvailable,releaseQ056BeaconVault,preserveQ056BeaconVault,q059RouteIds,q059RouteNeed,q059LocationAvailable,q059RequiredConnection,q059RoutePlacementIssue,releaseQ059Deepheart,releaseQ059LeviathanHeart,reconcileQ059Gates,preserveQ059Gates,q060RouteLink,q060RequiredConnection,q060RoutePlacementIssue,q060SuppressesEncounter,reservedLocationIds,repairLocationPool,q063LocationAvailable,q063RoutePlacementIssue,placementIssue,keyId,questId,locationId,body,pos,active,raider,awardRaiderKey,captureRaiders,reconcileDefeats,armoryEligibility,openArmory,markReveal,grantRevealArmor,grantRevealInspired,metadata,constrainKeyResources,preserve};
+return {q054SaltCryptPassage,q002Active,q002ManifestAvailable,claimQ002Manifest,returnQ002Manifest,constrainQ002ManifestResources,preserveQ002Manifest,restoreQ002StrongboxKey,finishQ002StrongboxVictory,q002StrongboxOpenError,openQ002Strongbox,repairQ002StrongboxError,settleQ002StrongboxRepair,raidQ002WagonAtStart,q002WagonEligibility,q002Victory,moveQ002Wagon,preserveQ002Wagons,validateQ002Round,q001ObjectiveEligibility,spendQ001Objective,preserveQ001Objectives,enemyPortraitId,claimQ001WorldPhase,validateQ001Round,preserveQ001WorldPhase,cardId,locationInPlay,explorationRelics1061,q003PortalRequiredConnection,caveEntranceRequiredConnection,caveEntranceReservedExit,caveEntranceReservationNear,caveEntranceReservedIssue,q009RouteLink,q009RouteRequiredConnection,q055RouteIds,q055RequiredConnection,q055RouteLink,q055RoutePlacementIssue,releaseQ055Chainworks,preserveQ055Route,q056BeaconVaultAvailable,releaseQ056BeaconVault,preserveQ056BeaconVault,q059RouteIds,q059RouteNeed,q059LocationAvailable,q059RequiredConnection,q059RoutePlacementIssue,releaseQ059Deepheart,releaseQ059LeviathanHeart,reconcileQ059Gates,preserveQ059Gates,q060RouteLink,q060RequiredConnection,q060RoutePlacementIssue,q060SuppressesEncounter,reservedLocationIds,repairLocationPool,q034PerchAvailable,q034PerchPlacementIssue,q035HasMasterKey,q035Qualifying,q035RevealNeed,q035RevealedRoute,q035LocationAvailable,q035RequiredConnection,q038RouteLink,q038Wilderness,q038RevealedWilderness,q038LocationAvailable,q039RequiredConnection,q063LocationAvailable,q063RoutePlacementIssue,placementIssue,keyId,questId,locationId,body,pos,active,raider,awardRaiderKey,captureRaiders,reconcileDefeats,armoryEligibility,openArmory,markReveal,grantRevealArmor,grantRevealInspired,metadata,constrainKeyResources,preserve};
 });

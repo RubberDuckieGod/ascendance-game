@@ -116,8 +116,8 @@ async function resolvePassives(h){
    const hand=q.hero==='Aldric'?g.heroHand:q.hero==='Lyra'?g.lyraHand:q.hero==='Seraphine'?g.seraphineHand:R.body(g,q.hero).hand;
    const card=choose(hand||[],`${q.label}: choose a card in ${heroDisplayName(q.hero)}’s hand to discard`,c=>c.name||c.id,true);if(!card)return false;args.discardUid=String(card.uid||card.id||'');
   }else{
-   const targets=g.partyHeroes.filter(w=>R.alive(g,w)&&`${R.position(g,w).x},${R.position(g,w).y}`===q.tileKey&&(q.type!=='guardedHero'||w!==q.owner));
-   args.targetHero=choose(targets,`${q.label}: choose the Hero to benefit`,heroDisplayName,true);if(!args.targetHero){args.accept=false}else if(q.type==='totemAid'){args.mode=choose(['heal','draw'],`${q.label}: choose the benefit`,x=>x==='heal'?'Recover 1 Health':'Draw 1 card',true);if(!args.mode)args.accept=false}
+   const targets=g.partyHeroes.filter(w=>R.alive(g,w)&&`${R.position(g,w).x},${R.position(g,w).y}`===q.tileKey&&(!['guardedHero','livingArrowBloom'].includes(q.type)||w!==q.owner));
+   args.targetHero=choose(targets,`${q.label}: choose the Hero to benefit`,heroDisplayName,true);if(!args.targetHero){if(q.type==='livingArrowBloom')return false;args.accept=false}else if(q.type==='totemAid'){args.mode=choose(['heal','draw'],`${q.label}: choose the benefit`,x=>x==='heal'?'Recover 1 Health':'Draw 1 card',true);if(!args.mode)args.accept=false}
   }
   const out=await globalThis.ascMechanics33621.command('RESOLVE_HEAL_PASSIVE',args,h);if(out?.error)return false;
  }
@@ -223,6 +223,11 @@ function attackPerfectFinale(enemyId){
 async function play(card){
  const h=controlledHero();if(pending||!permitted(h)){const error='Start your own living Hero’s turn without a pending prompt before playing this card.';log(error);return {error}}
  const args={cardId:card.id,cardUid:card.uid||null};
+ if(card.id==='H009-020'){
+  pending=true;
+  try{return await globalThis.ascMechanics33621.command('PLAY_HEAL_SUMMON',args,h)}
+  finally{pending=false;render()}
+ }
  if(card.id==='H015-020'){
   if(R.perfectFinaleUsed(g)){log('Perfect Finale has already been used this Quest.');return {error:'Perfect Finale has already been used this Quest.'}}
   const cost=Math.max(0,3-Math.max(0,Number(R.body(g,h)?.nextCardDiscount)||0));

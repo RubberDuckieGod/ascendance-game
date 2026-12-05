@@ -64,8 +64,34 @@ test('LT149 requires retained party loot ownership and never grants both the car
   if(source==='not-loot')before.inventory.Garruk=[{kind:'equipment',id:'LT149',qty:1}];
   state.game.inventory=clone(rules.canonicalResources(before,cmd.quest).values.inventory);const out=rules.validate(before,state,cmd);assert.equal(out.error,undefined);assert.equal(out.state.game.campaign.ascendanceTokens,7,source);assert.equal(out.state.game.relicShardQuest33612,undefined,source);
  }
- const {before,state,cmd}=fixture();before.inventory.Garruk=[{kind:'loot',id:'LT149',qty:1}];state.game.inventory.Garruk=clone(before.inventory.Garruk);before.campaign.usesAscendanceTokens=false;before.campaign.ascendanceTokens=7;state.game.heroRuntimeStates.Garruk.hand=['a','b','c','d','e','existing-shard-card'];
- const out=rules.validate(before,state,cmd).state.game;assert.equal(out.campaign.ascendanceTokens,7);assert.deepEqual(out.heroRuntimeStates.Garruk.hand,state.game.heroRuntimeStates.Garruk.hand);assert.equal(out.relicShardQuest33612['Q002:2:0'],true);
+ const {before,state,cmd}=fixture();before.inventory.Garruk=[{kind:'loot',id:'LT149',qty:1}];state.game.inventory.Garruk=clone(before.inventory.Garruk);before.campaign.usesAscendanceTokens=false;before.campaign.ascendanceTokens=7;
+ const actor=state.game.heroRuntimeStates.Garruk;
+ actor.hand=Array.from({length:5},(_,i)=>({id:'H012-001',uid:`opening-${i}`}));
+ const extra={id:'H012-002',uid:'actual-top'},next={id:'H012-003',uid:'actual-next'};
+ actor.deck=[extra,next];actor.discard=[];
+ const original=clone(state),result=rules.validate(before,state,cmd);assert.equal(result.error,undefined);
+ const out=result.state.game;assert.equal(out.campaign.ascendanceTokens,7);
+ assert.deepEqual(out.heroRuntimeStates.Garruk.hand,[...actor.hand,extra]);
+ assert.deepEqual(out.heroRuntimeStates.Garruk.deck,[next]);
+ assert.deepEqual(out.inventory.Garruk,before.inventory.Garruk);
+ assert.equal(out.relicShardQuest33612['Q002:2:0'],true);
+ assert.deepEqual(state,original);
+ const oldBrowser=rules.validate(before,result.state,cmd);assert.equal(oldBrowser.error,undefined);
+ assert.deepEqual(oldBrowser.state.game.heroRuntimeStates.Garruk,out.heroRuntimeStates.Garruk);
+ actor.deck=[extra,extra];assert.match(rules.validate(before,state,cmd).error,/one exact Hero card/);
+});
+
+
+test('LT149 never grants its opening Token or draw for Optional and Final Quests',()=>{
+ for(const quest of ['Q003','Q012','Q024','Q072'])for(const tokens of [false,true]){
+  const {before,state}=fixture(),actor=state.game.heroRuntimeStates.Garruk;
+  before.inventory.Garruk=[{id:'LT149',kind:'loot',qty:1}];before.campaign.usesAscendanceTokens=tokens;before.campaign.ascendanceTokens=7;
+  actor.hand=Array.from({length:6},(_,i)=>({id:'H012-001',uid:`opening-${i}`}));actor.deck=[{id:'H012-002',uid:'top'}];
+  const staleExtra=actor.hand[5],result=rules.applyShardSetup(before,state.game,quest);
+  assert.deepEqual(result,{shardOwner:'Garruk',shardToken:false,shardDraw:0});
+  assert.equal(state.game.campaign.ascendanceTokens,7);assert.equal(state.game.relicShardQuest33612,undefined);
+  assert.equal(actor.hand.length,5);assert.equal(actor.deck[0],staleExtra);
+ }
 });
 
 function regionalFixture(quest){
@@ -802,4 +828,52 @@ test('sealing progressed legacy saves preserves consumed potions and does not in
  const fresh={round:1,campaign:{day:1,history:[],questStatus:{Q001:'Available'}},inventory:{Garruk:[]}};assert.equal(rules.sealStartingItems(fresh),false);assert.equal(fresh.startingHealingPotionsInitialized,undefined);
  for(const patch of [{round:2},{questTransitionAuthority33626:{epoch:1}},{campaign:{day:2}},{campaign:{day:1,downtime:true}},{campaign:{history:[{quest:'Q001'}]}},{campaign:{questStatus:{Q001:'Completed'}}}]){const g={...clone(fresh),...patch};const inv=clone(g.inventory);assert.equal(rules.sealStartingItems(g),true);assert.equal(g.startingHealingPotionsInitialized,true);assert.equal(g.startingPotionRosterFix3233,true);assert.deepEqual(g.inventory,inv);}
  const stale=clone(fresh);assert.equal(rules.sealStartingItems(stale,{...fresh,startingHealingPotionsInitialized:true,startingPotionRosterFix3233:true}),true);assert.deepEqual(stale.inventory,fresh.inventory);
+});
+
+test('only a same-instance settled Mountain Heart victory can continue to the authored Q037 opening',()=>{
+ const {before}=fixture();
+ const c=before.campaign,rewards=require('../public/quest-rewards-rules-33622.js');
+ before.heroRuntimeStates.Rowan.hp=9;
+ before.equipmentDecks.Legendary=['EQ008','EQ027'];
+ before.lootDeck=['LT001','LT155','LT159'];
+ Object.assign(c,{currentQuest:'Q036',activeEvent:'WE012',day:3,downtime:false,questStatus:{Q035:'Completed',Q036:'Available'},
+  heroFates:{},c3Instability:4,c3SavedFacilities:{L089:true},professionMastery3280:{Blacksmithing:7},
+  c34Quest:{id:'Q036',flags:{transformed:true,heartforgedDefeated:true},objectives:Object.fromEntries([0,1,2].map(i=>['L124#'+i,{loc:'L124',hp:0,max:2}]))}});
+ before.tiles={'0,0':{id:'L124',enemies:[]}};
+ const finished=rewards.finishMountainHeart(before,'Harmonize',{id:'EARNED-FINALE',actor:'Rowan'});
+ assert.equal(finished.error,undefined);
+ const old=finished.game,original=clone(old);
+ assert.equal(rules.available(old,'Q037'),true);
+ for(const quest of ['Q038','Q039','Q025','Q001'])assert.equal(rules.available(old,quest),false);
+ for(const loseProof of [
+  g=>delete g.campaign.questRewardReceipts33622,
+  g=>g.campaign.instanceId32537='UNRELATED',
+  g=>g.campaign.history=[],
+  g=>g.campaign.questStatus.Q036='Failed',
+  g=>g.campaign.downtime=false,
+  g=>g.campaign.questStatus.Q037='Completed',
+ ]){const bad=clone(old);loseProof(bad);assert.equal(rules.available(bad,'Q037'),false)}
+ assert.equal(rules.available(before,'Q037'),false);
+ const legacy=clone(old);delete legacy.campaign.campaignEnded;assert.equal(rules.available(legacy,'Q037'),true);
+ const next=clone(old);Object.assign(next,rules.canonicalResources(old,'Q037').values);
+ next.round=1;next.tiles={'0,0':{id:'L125',name:'Eldergrove',enemies:[]}};next.pool=['L126','L127','L129','L132','L133','L134','L135','L136'].map(id=>({id}));
+ Object.assign(next.campaign,{currentQuest:'Q037',downtime:false,c34Quest:{id:'Q037',resolved:false,
+  objectives:Object.fromEntries([0,1,2].map(i=>['L134#'+i,{loc:'L134',hp:2,max:2}]))}});
+ rules.applyChapterContinuation(old,next,'Q037');
+ for(const st of Object.values(next.heroRuntimeStates))Object.assign(st,{x:0,y:0,hp:5});
+ const cmd={quest:'Q037',fromQuest:'Q036'},prepared=rules.validate(old,{game:next},cmd);
+ assert.equal(prepared.error,undefined);
+ const newGame=prepared.state.game,nextCampaign=newGame.campaign;
+ assert.equal(newGame.round,1);assert.equal(newGame.phase,'Hero Phase');assert.equal(nextCampaign.downtime,false);
+ assert.equal(nextCampaign.activeEvent,'WE013');assert.equal(nextCampaign.day,1);
+ assert.equal(nextCampaign.c4Blight,2);assert.equal(nextCampaign.campaignEnded,false);
+ for(const key of ['partyHeroes','gold','xp','levels','equipped','inventory','lootDeck','lootDiscard','equipmentDecks','partyQuestItems'])
+  assert.deepEqual(newGame[key],old[key],key);
+ for(const key of ['history','lastQuestOutcome','questRewardReceipts33622','c3MountainHeartChoice','c3CampaignVictory','c3HeartwardensUnlocked',
+  'c3Instability','c3SavedFacilities','professionMastery3280','instanceId32537'])
+  assert.deepEqual(nextCampaign[key],old.campaign[key],key);
+ assert.deepEqual(old,original);
+ for(const change of [g=>g.campaign.day++,g=>g.campaign.c4Blight=0,g=>g.campaign.campaignEnded=true,g=>g.gold++,g=>g.inventory.Rowan=[],g=>g.pool.pop(),g=>g.campaign.c34Quest.objectives['L134#1'].hp=0]){
+  const invalid=clone(next);change(invalid);assert.ok(rules.validate(old,{game:invalid},cmd).error);
+ }
 });

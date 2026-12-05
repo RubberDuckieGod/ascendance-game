@@ -62,7 +62,8 @@ async function seed(page, { search = 'SD069', encounter = 'EN030', online = fals
     init('Q003', online ? ['Garruk', 'Rowan'] : ['Garruk']);
     g.campaign.instanceId32537 = 'goblin-signal-audit';
     if (!ascMasterworksDowntimeCapability1061.activateFresh(g)) throw Error('Masterworks did not activate.');
-    const tile = structuredClone(LOCS.find(location => location.id === 'L006'));
+    const tileId = search === 'SD072' ? 'L010' : 'L006';
+    const tile = structuredClone(LOCS.find(location => location.id === tileId));
     Object.assign(tile, { revealed: true, visited: true, revealResolved: true, enemies: [], searchCount: 0, searchLimit: 2 });
     g.tiles['0,0'] = tile;
     g.round = 10;
@@ -74,6 +75,7 @@ async function seed(page, { search = 'SD069', encounter = 'EN030', online = fals
     g.encDeck = [structuredClone(ENCS.find(card => card.id === encounter))];
     g.encDiscard = [];
     g.searchDeck = [structuredClone(SEARCH.find(card => card.id === search))];
+    if (search === 'SD072' && !valid(g.searchDeck[0], tile)) throw Error('L010 must match the Goblin Camp Search tag.');
     g.lootDeck = [reward, reward];
     g.lootDiscard = [];
     if (!online) {
@@ -356,3 +358,49 @@ signalTest('SD069 room Encounter survives actor rejoin and shares one earned rew
     await Promise.all([actorContext.close(), peerContext.close()]);
   }
 });
+
+for (const online of [false, true]) {
+  signalTest(`SD072 Goblin War Party adds its printed +2 exactly once in ${online ? 'a room' : 'solo'}`, async ({ page, browser, server }) => {
+    const errors = [];
+    await open(page, server.url, errors);
+    const initial = await seed(page, { search: 'SD072', online });
+    const peer = online ? await browser.newPage() : null;
+    try {
+      if (peer) {
+        fs.writeFileSync(path.join(server.dir, `${room}.json`), JSON.stringify({ room, state: initial }));
+        await open(peer, server.url, errors);
+        await join(page, 'Garruk');
+        await join(peer, 'Rowan');
+        await page.waitForFunction(() => ascRoomTurn33618.state()?.turnHero === 'Garruk');
+      }
+
+      await drawSearch(page, 'SD072', 'Goblin War Party');
+      await page.locator('#resolveSearch').click();
+      await encounterPending(page);
+      const rolled = await page.evaluate(() => ({
+        actual: pEnc.severity,
+        expected: Math.max(1, pEnc.baseRoll + worldEncounterSeverityModifier() + 2),
+        modifier: pEnc.origin.searchSeverityMod,
+        searches: g.tiles['0,0'].searchCount,
+      }));
+      expect(rolled.modifier).toBe(2);
+      expect(rolled.actual).toBe(rolled.expected);
+      expect(rolled.searches).toBe(1);
+
+      if (peer) {
+        const persisted = await canonical(peer);
+        const pending = persisted.explorationAuthority3305.pendingByHero.Garruk;
+        expect(pending).toMatchObject({ kind: 'encounter', severity: rolled.expected, card: { id: 'EN030' } });
+        expect(persisted.game.tiles['0,0'].searchCount).toBe(1);
+      }
+
+      await page.locator('#resolveEnc').click();
+      await page.waitForFunction(() => !pEnc);
+      expect(await current(page)).toMatchObject({ learned: false, encounterDiscard: ['EN030'], searches: 1 });
+      if (peer) await expect.poll(() => current(peer)).toMatchObject({ learned: false, encounterDiscard: ['EN030'], searches: 1 });
+      expect(errors).toEqual([]);
+    } finally {
+      if (peer) await peer.close();
+    }
+  });
+}

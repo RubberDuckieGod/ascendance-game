@@ -66,7 +66,7 @@ function entry(g,h,from,to,pieces=[],options={}){const f=key(from,g),t=key(to,g)
  if(!options.forced&&at(pieces,t,'Mirage').length){const mk=mirageKey(g,h,t),r=receipts(g,true);(r.miragePaid??={})[mk]=true;if(g?.campaign?.parity3360)(g.campaign.parity3360.miragePaid??={})[mk]=true}
  const caves=at(pieces,t,'CaveIn');
  if(g?.campaign?.currentQuest==='Q026'&&caves.length&&/mine|cavern/i.test(tileText(g.tiles[t]))&&receipts(g).q026EntryRound!==round(g)){
-  receipts(g,true).q026EntryRound=round(g);effects.push({type:'damage',targetId:heroId(h),amount:1,sourceId:'Q026',sourceUid:'marker:'+String(caves[0].id||t),ability:'Q026.UnstableRoute',sourceCell:'Quests!J27'});
+  receipts(g,true).q026EntryRound=round(g);effects.push({type:'damage',targetId:heroId(h),amount:1,hazard:true,sourceId:'Q026',sourceUid:'marker:'+String(caves[0].id||t),ability:'Q026.UnstableRoute',sourceCell:'Quests!J27'});
  }return effects;
 }
 function removalOptions(g,h,pieces=[]){const here=heroKey(g,h),tile=g?.tiles?.[here],out=[];if(!tile)return out;const enemies=(tile.enemies||[]).some(e=>num(e.hp)>0);for(const p of (pieces||[]).filter(p=>active(p)&&String(p.key)===String(here))){const type=kind(p);let cost=null,allowed=true,source;

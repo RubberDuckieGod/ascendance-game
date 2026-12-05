@@ -27,7 +27,7 @@ test('Patch placement has no invented global or per-Location cap',()=>{const g=f
 test('First Spore Hazard at Blight 3–7 advances one band, not a numerical point within a band',()=>{for(const blight of [3,4,5,6,7]){const g=fixture();g.campaign.c4Blight=blight;const pre=rules.preview(g,pending(3));assert.equal(pre.plan.band,2);assert.equal(pre.plan.severity,5);assert.equal(pre.plan.scaled,true);rules.apply(g,pending(3),{},{damage:damageFor(g)});const next=rules.preview(g,pending(3,'SECOND'));assert.equal(next.plan.band,1);assert.equal(next.plan.scaled,false);}});
 test('Low Blight and Rot Crisis do not silently invent an EN061 hazard modifier',()=>{for(const blight of [0,1,2,8]){const g=fixture();g.campaign.c4Blight=blight;const pre=rules.preview(g,pending(2),{noEffect:true});assert.equal(pre.plan.severity,2);assert.equal(pre.plan.scaled,false);}});
 test('Fixed Severity is retained before the separately authored campaign band modifier',()=>{const g=fixture(),p=pending(2);p.origin.fixedSeverity=2;p.roll=6;const pre=rules.preview(g,p,{noEffect:true});assert.equal(pre.plan.rawSeverity,2);assert.equal(pre.plan.severity,2);});
-test('First Cure Distilled uses the canonical campaign flag and ignores exactly the first Q039 Hazard',()=>{const g=fixture();g.campaign.currentQuest='Q039';g.campaign.c34Quest={id:'Q039',flags:{}};g.campaign.c4FirstCureDistilled=true;const first=rules.apply(g,pending(7));assert.equal(first.ok,true);assert.equal(first.plan.cureIgnored,true);assert.equal(g.hp,10);assert.equal(g.heroRuntimeStates.Rowan.hp,9);assert.equal(herbs(g),1);assert.equal(g.tiles['0,0'].blightPatches33624,undefined);const next=rules.preview(g,pending(7,'SECOND'));assert.equal(next.plan.cureIgnored,false);assert.equal(next.plan.damage,1);});
+test('The Bloomward Tonic Formula uses the held item and ignores exactly the first Q039 Hazard',()=>{const g=fixture();g.campaign.currentQuest='Q039';g.campaign.c34Quest={id:'Q039',flags:{}};g.partyQuestItems=['LT173'];const first=rules.apply(g,pending(7));assert.equal(first.ok,true);assert.equal(first.plan.cureIgnored,true);assert.equal(g.hp,10);assert.equal(g.heroRuntimeStates.Rowan.hp,9);assert.equal(herbs(g),1);assert.equal(g.tiles['0,0'].blightPatches33624,undefined);const next=rules.preview(g,pending(7,'SECOND'));assert.equal(next.plan.cureIgnored,false);assert.equal(next.plan.damage,1);});
 test('A descriptive campaign effect string alone does not fabricate the saved First Cure flag',()=>{const g=fixture();g.campaign.currentQuest='Q039';g.campaign.effects=['First Cure Distilled'];assert.equal(rules.preview(g,pending(5)).plan.cureIgnored,false);});
 test('A duplicate receipt refuses before effects while a later Quest may reuse an encounter serial',()=>{const g=fixture(),p=pending(2);assert.equal(rules.apply(g,p,{noEffect:true}).ok,true);unchanged(g,()=>rules.apply(g,p,{noEffect:true}));g.campaign.currentQuest='Q038';g.campaign.c34Quest={id:'Q038',flags:{}};assert.equal(rules.apply(g,p,{noEffect:true}).ok,true);assert.equal(herbs(g),2);});
 test('A new attempt of the same Quest resets the first-Hazard scope and may reuse a serial',()=>{const g=fixture();g.campaign.c4Blight=3;assert.equal(rules.apply(g,pending(3),{},{damage:damageFor(g)}).plan.scaled,true);g.campaign.questAttempt=2;assert.equal(rules.apply(g,pending(3),{},{damage:damageFor(g)}).plan.scaled,true);assert.equal(herbs(g),2);});
@@ -39,3 +39,33 @@ test('Missing Patches, zero recovery, and other World Events preserve normal hea
 test('Cleanse spends one general Action to remove one Patch and leaves other tokens in play',()=>{const g=fixture();g.tiles['0,0'].blightPatches33624=2;assert.equal(rules.cleanse(g,'Rowan').ok,true);assert.equal(g.heroRuntimeStates.Rowan.actions,2);assert.equal(g.tiles['0,0'].blightPatches33624,1);});
 test('Cleanse refuses nonexistent Patches, living Enemies, insufficient Actions, and Downed Heroes without mutation',()=>{for(const configure of [g=>{},g=>{g.tiles['0,0'].blightPatches33624=1;g.tiles['0,0'].enemies=[{hp:1}]},g=>{g.tiles['0,0'].blightPatches33624=1;g.heroRuntimeStates.Rowan.actions=0},g=>{g.tiles['0,0'].blightPatches33624=1;g.heroRuntimeStates.Rowan.hp=0}]){const g=fixture();configure(g);unchanged(g,()=>rules.cleanse(g,'Rowan'));}});
 test('Attack-only Actions and a Hero outside the participating party cannot cleanse',()=>{const g=fixture();g.tiles['0,0'].blightPatches33624=1;g.heroRuntimeStates.Rowan.attackOnlyActions=3;unchanged(g,()=>rules.cleanse(g,'Rowan'));g.heroRuntimeStates.Rowan.attackOnlyActions=0;g.partyHeroes=['Aldric'];unchanged(g,()=>rules.cleanse(g,'Rowan'));});
+
+test('A pending bystander damage holds later targets, Patch, reward and Encounter receipt until the matching continuation',()=>{
+ const g=fixture(),p=pending(6),events=[];
+ const delayed=rules.apply(g,p,{},{damage:(h,n)=>{
+  if(h==='Rowan')return {resume:approved=>{events.push(['owner',approved]);return approved?0:damageFor(g)(h,n)}};
+  events.push(['next',h]);return damageFor(g)(h,n);
+ }});
+ assert.equal(delayed.pending,true);assert.deepEqual(events,[]);
+ assert.equal(g.hp,10);assert.equal(herbs(g),0);assert.equal(g.tiles['0,0'].blightPatches33624,undefined);
+ const settled=delayed.resume(true);
+ assert.equal(settled.ok,true);assert.deepEqual(events,[['owner',true],['next','Aldric']]);
+ assert.equal(herbs(g),1);assert.equal(g.hp,9);assert.equal(g.tiles['0,0'].blightPatches33624,1);
+ assert.equal(delayed.resume(true).ok,false);assert.equal(herbs(g),1);assert.equal(g.hp,9);
+});
+
+test('Poisonous Spores shares the Bloomward use with EN061 through save and re-entry',()=>{
+ const g=fixture();g.campaign.currentQuest='Q039';g.campaign.c34Quest={id:'Q039',flags:{}};
+ g.campaign.c4FirstCureDistilled=true;
+ assert.equal(rules.bloomwardAvailable(g),false);
+ g.partyQuestItems=[{id:'LT173',qty:1}];
+ assert.equal(rules.spendBloomward(g,'EN072'),false);
+ assert.equal(rules.spendBloomward(g,'SD048'),true);
+ const save=JSON.parse(JSON.stringify(g));
+ assert.equal(rules.preview(save,pending(7)).plan.cureIgnored,false);
+ assert.equal(rules.apply(save,pending(7),{},{damage:damageFor(save)}).patchPlaced,true);
+ assert.deepEqual(save.partyQuestItems,[{id:'LT173',qty:1}]);
+ save.campaign.questAttempt=1;
+ assert.equal(rules.apply(save,pending(7)).plan.cureIgnored,true);
+ assert.equal(rules.spendBloomward(save,'SD048'),false);
+});

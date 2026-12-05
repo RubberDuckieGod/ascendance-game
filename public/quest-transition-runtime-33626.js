@@ -43,9 +43,19 @@
   if(mpMode==='remote'&&mpSocket?.readyState===WebSocket.OPEN&&mpJoinReady&&pending.attempts<retryLimit&&now-pending.lastSent>=retryDelay)sendPending();
   retryTimer=setTimeout(retryPending,250);
  }
+ function logShardStart(result){
+  if(result.shardToken)log('Shard of the Ascendant: +1 Ascendance Token.');
+  if(result.shardDraw)log(`Shard of the Ascendant: ${heroDisplayName(result.shardOwner)} draws 1 Hero card.`);
+ }
+ function retryShardStart(before,quest){
+  if(g?.campaign?.currentQuest!==quest||g.campaign.downtime)return;
+  const result=window.ascQuestTransitionRules33626.applyShardSetup(before,g,quest);
+  if(result.error)log(result.error);else logShardStart(result);
+ }
  function normalizeSetup(before,quest,choices={}){
   const rules=window.ascQuestTransitionRules33626,carry=rules.canonicalResources(before,quest);
   if(carry.error)throw new Error(carry.error);
+  rules.applyChapterContinuation(before,g,quest);
   window.ascLocationQuestRules33627?.repairLocationPool(g);
   for(const name of rules.persistent){if(Object.prototype.hasOwnProperty.call(carry.values,name))g[name]=clone(carry.values[name]);else delete g[name]}
   g.partyEvidence1058=0;g.partyResourceSpent1058={};g.partySupplySetupSpent1058=0;g.partyResourceSetupOpen1058=false;
@@ -79,6 +89,7 @@
     benefits=rules.applySetupBenefits(before,g,quest,choices);
    }
    if(benefits.error)throw new Error(benefits.error);
+   logShardStart(benefits);
    if(benefits.factionBlessing==='Guarded'&&first&&!guardedBefore){
     const body=searchHeroState(first);body.conditions=body.conditions.filter(n=>n!=='Guarded');
     addHeroCondition(first,'Guarded');
@@ -227,6 +238,21 @@
   window.applySerializedGameState(prepared);mpLastSent='';
   return true;
  }
+ function renderChapterContinuation(){
+  const section=document.getElementById('questTransition');
+  if(!section)return;
+  section.querySelector('[data-continue-to-eldergrove1061]')?.remove();
+  const opening=window.ascQuestTransitionRules33626?.chapterContinuation(g);
+  const box=section.querySelector('.downtimeBox');
+  if(!opening||!box)return;
+  const button=document.createElement('button');
+  button.dataset.continueToEldergrove1061='';button.type='button';button.className='primary';
+  button.textContent='Continue to Eldergrove · Q037';
+  const player=roomMode()&&window.ascendancePartyLobby32759?.().players?.find(row=>row.hero===mpRole);
+  button.disabled=!!(pending||recoveryError||pLoc||pSearch||pEnc||roomMode()&&(!remote()||!mpJoinReady||player?.isHost!==true));
+  button.onclick=()=>window.startCampaignQuest(opening.quest);
+  box.appendChild(button);
+ }
  function pendingUi(){
   const box=document.getElementById('questTransition');if(!box)return;
   const notice=box.querySelector('[data-quest-transition-33626]');if(notice)notice.remove();
@@ -308,23 +334,36 @@
    if(preparing)return delegate.apply(this,arguments);
    if(window.ascQuestTransitionRules33626?.deadlineSpent(g)){log('Final Campaign Day spent. Advance the World Event before starting another Quest.');window.render?.();return false}
    if(window.ascWorldEventChain33627?.pending?.()){log('Wait for the room to confirm World Event advancement before beginning a Quest.');window.render?.();return false}
-   const campaign=g?.campaign;
+   const campaign=g?.campaign,rules=window.ascQuestTransitionRules33626;
+   const chapterExit=rules.ironhavenChapterExit(g),opening=chapterExit&&rules.chapterContinuation(g,qid);
+   if(chapterExit&&!opening){log('Only a completed Mountain Heart victory can continue to Q037.');window.render?.();return false}
+   if(opening&&(pLoc||pSearch||pEnc)){log('Resolve the current prompt before continuing to Eldergrove.');window.render?.();return false}
    if(optedIn(g)&&failedResolutionDepth>0&&campaign.downtime&&campaign.lastQuestOutcome?.outcome==='Failed'&&campaign.lastQuestOutcome.quest===qid){
     const before=clone(g),out=runSetup(delegate,this,arguments,{});
     if(window.ascQuestTransitionRules33626.stageFailedAttemptReset(before,g)&&before.questTransitionAuthority33626)g.questTransitionAuthority33626=before.questTransitionAuthority33626;
+    retryShardStart(before,qid);
     return out;
    }
    // Failed-Quest cleanup already belongs to the authenticated round worker's
    // atomic result. Keep that established path, including its room epoch.
    if(remote()&&window.ascRoomPhaseWorker33625?.executing?.()&&g?.campaign?.downtime&&g.campaign.lastQuestOutcome?.outcome==='Failed'&&g.campaign.lastQuestOutcome.quest===qid){
-    const authority=clone(g.questTransitionAuthority33626),out=delegate.apply(this,arguments);
-    if(authority)g.questTransitionAuthority33626=authority;
+    const before=clone(g),out=delegate.apply(this,arguments);
+    if(before.questTransitionAuthority33626)g.questTransitionAuthority33626=before.questTransitionAuthority33626;
+    retryShardStart(before,qid);
     return out;
    }
    if(pending||recoveryError){pendingUi();return false}
    if(!remote()){
-    if(optedIn(g)&&roomMode()){log('Reconnect to the room before beginning another Quest.');window.render?.();return false}
+    if((opening||optedIn(g))&&roomMode()){log('Reconnect to the room before beginning another Quest.');window.render?.();return false}
     const before=clone(g),choices={};
+    if(opening){
+     try{
+      const prepared=prepare(delegate,qid,arguments);
+      const checked=rules.validate(before,prepared,{quest:qid,fromQuest:before.campaign.currentQuest});
+      if(checked.error)throw new Error(checked.error);
+      window.applySerializedGameState(prepared);mpLastSent='';window.mpScheduleState?.();return true;
+     }catch(error){log(`Quest not started: ${error.message}`);window.render?.();return false}
+    }
     if(optedIn(before)&&window.ascQuestTransitionRules33626.available(before,qid)){
      const carry=window.ascQuestTransitionRules33626.canonicalResources(before,qid);
      if(carry.error){log(carry.error);window.render?.();return false}
@@ -340,6 +379,7 @@
     }
     return out;
    }
+   if(opening&&!mpJoinReady){log('Reconnect to the room before beginning another Quest.');window.render?.();return false}
    const host=window.ascendancePartyLobby32759?.().players?.find(player=>player.hero===mpRole);
    if(host&&host.isHost===false){log('Only the party host may begin the next Quest.');window.render?.();return false}
    const turn=window.ascRoomTurn33618?.state?.();
@@ -403,7 +443,7 @@
   const repairBefore=window.repairStartingPotions3233;
   if(typeof repairBefore==='function')window.repairStartingPotions3233=function(){if(window.ascQuestTransitionRules33626.sealStartingItems(g))return;return repairBefore.apply(this,arguments)};
   const renderBefore=window.render,scheduleBefore=window.mpScheduleState,sendBefore=window.mpSend,receiveBefore=window.mpHandleMessage;
-  window.render=function(){installStart();const out=renderBefore.apply(this,arguments);pendingUi();reconUi();return out};
+  window.render=function(){installStart();const out=renderBefore.apply(this,arguments);pendingUi();reconUi();renderChapterContinuation();return out};
   window.mpScheduleState=function(){if(preparing||applying||pending||recoveryError)return false;return scheduleBefore.apply(this,arguments)};
   window.mpSend=function(type,data={}){
    if(window.ascQuestTransition33626.suppressesWire(type))return false;

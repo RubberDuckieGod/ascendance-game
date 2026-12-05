@@ -103,3 +103,21 @@ test('Ironwood is an optional single Hardwood replacement in two ordered Forge r
   assert.deepEqual(recipe.ironwood,{id:'LT046',name:'Ironwood Log',qty:1,replaces:'LT043',replacesName:'Hardwood Plank'});
  }
 });
+
+test('LT082 crafting tree links the four Thick Hide alternatives and both exact Beast Hide requirements',()=>{
+ const item=view.item('LT082');
+ assert.equal(item.name,'Thick Beast Hide');
+ assert.deepEqual(item.sources,['Bear','Warg','Large Beast']);
+ assert.deepEqual(item.recipes,[]);
+ assert.deepEqual(item.uses.map(({recipe,qty,replaces,asNeeded})=>[recipe.id,qty,replaces,asNeeded]),[
+  ['CR020',1,'LT050',true],['CR022',1,'LT050',true],['CR048',2,'LT050',true],['CR093',2,'LT050',true],
+  ['CR102',2,undefined,undefined],['CR181',1,undefined,undefined],
+ ]);
+ for(const {recipe,qty,asNeeded} of item.uses){
+  if(!asNeeded){assert.deepEqual(recipe.alternatives,[]);continue}
+  assert.deepEqual(recipe.alternatives,[{id:'LT082',name:'Thick Beast Hide',qty,replaces:'LT050',replacesName:'Thick Hide',asNeeded:true}]);
+  assert.equal(recipe.materials.find(row=>row.id==='LT050').qty,qty);
+  assert.equal(recipe.materials.some(row=>row.id==='LT082'),false);
+  assert.ok(view.item('LT050').uses.some(use=>use.recipe.id===recipe.id&&use.qty===qty&&use.replaces===undefined));
+ }
+});

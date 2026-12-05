@@ -567,3 +567,196 @@ test('actual multiplayer: named Arrival waits, resolves once, persists and recon
   for(const c of clients)c.close();await new Promise(r=>setTimeout(r,30));await stop(proc);proc=await start(dir,p);const restored=await client(p,room,'Rowan');clients.push(restored);at=restored.send('JOIN',{});await restored.wait(at,m=>m.type==='ROOM_STATE');assert.equal((await restored.canonical()).data.game.firstVisit1061.entries.L001.stage,'used');
  }finally{for(const c of clients)c.close();await stop(proc);fs.rmSync(dir,{recursive:true,force:true})}
 });
+
+test('Goblin Encampment actual room clearance awards two scoped teeth and does not repeat it',{timeout:20000},async t=>{
+ const unrelated=['LT071','LT100','LT094',{id:'LT072',qty:1,sealed:true}];
+ const r=await cacheRoom(t,'L010',[cacheCombat],['LT072','LT072',...unrelated],[],null,game=>{
+  Object.assign(game.campaign,{currentQuest:'Q004',activeEvent:'WE002',questStatus:{Q004:'Available'}});
+ });
+ const pending=await r.enter();
+ const fight=await r.rowan.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{
+  encounterSerial33621:pending.encounterSerial33621,spawnedEnemies:[cacheSpawn('camp-tooth-raider')],
+ });
+ assert.equal(fight.type,'EXPLORATION_COMMAND_ACK',fight.data.reason);
+ assert.equal(fight.data.result.firstVisitCache1061.stage,'waiting');
+ assert.deepEqual(r.read().game.inventory.Rowan,[]);
+ assert.equal((await r.rowan.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,combatPending33621:true})).type,'TURN_COMMAND_ACK');
+ const enemyId=fight.data.result.firstVisitCache1061.enemyIds[0],at=r.aldric.messages.length;
+ const world=require('../public/enemy-world-v1074.js');
+ const trial=structuredClone(r.read().game),enemy=trial.tiles['1,0'].enemies.find(row=>row.roomEnemyId3301===enemyId);
+ const attack={eventId:'camp-tooth-attack',attackerId:'Rowan',isAttack:true,melee:true,weaponAttack:true,damageType:'Physical'};
+ const beforeState=structuredClone(enemy.enemyState1074||{}),incoming=enemy.hp;
+ const {damage:afterDamage}=world.damageEnemy(trial,enemy,incoming,attack);
+ const damage={id:'camp-tooth-defeat',sourceHash1074:world.C.source.sha256,
+  enemyEvents1074:[{enemyId,attack,beforeState,incoming,afterDamage}],changes:[{enemyId,hpDelta:-incoming,remove:true}]};
+ const lethal=await r.rowan.rpc('COMBAT_COMMAND',null,damage);
+ assert.equal(lethal.type,'COMBAT_COMMAND_ACK',lethal.data.reason);
+ assert.deepEqual(lethal.data.firstVisitCaches1061[0].reward,{name:'Loot the Camp',itemIds:['LT072','LT072'],gold:50});
+ await r.aldric.wait(at,m=>m.type==='RESOURCE_STATE'&&m.data.resources.inventory.Rowan.some(row=>row.id==='LT072'&&row.qty===2));
+ await r.rowan.rpc('COMBAT_COMMAND',null,damage);
+ await r.restart();
+ const aldric=await r.join('Aldric'),game=(await aldric.canonical()).data.game;
+ assert.equal(game.campaign.goblinDefeatCount,1);
+ assert.deepEqual(game.inventory.Rowan,[loot('LT072',2)]);
+ assert.deepEqual(game.lootDeck,unrelated);
+ assert.equal(game.firstVisitCaches1061.entries.L010.stage,'resolved');
+});
+
+test('Q034 room places the Perch through Stonegate Pass and grants two fragments only after its actual Encounter', {timeout:20000},async t=>{
+ const encounterDeck=require('../public/encounter-deck-rules-33624.js');
+ const richOre=encounterDeck.catalog({campaign:{currentQuest:'Q034'}}).find(row=>row.id==='EN049');
+ const encounter={...richOre,fixedSeverity:3};
+ const perch={id:'L050',name:"Dragon's Perch",terrain:'Mountain',type:'Mountain Peak',can:['Mountain','Hills','Cliffside'],
+  traits:['Outdoor','Mountain Peak'],edges:{N:1,E:0,S:1,W:1},enc:true,searchLimit:1,enemies:[]};
+ const r=await cacheRoom(t,'L035',[encounter],['LT191','LT191','LT153'],[],null,game=>{
+  Object.assign(game.campaign,{currentQuest:'Q034',activeEvent:'WE012',questStatus:{Q034:'Available'}});
+  game.tiles={
+   '0,0':{id:'L088',name:'Ironhaven',terrain:'Town',edges:{E:1},enemies:[],revealed:true},
+   '1,0':{id:'L094',name:'Stonegate Pass',terrain:'Mountain',can:['Mountain','Road','Mine'],edges:{E:1,W:1},enemies:[],revealed:true,visited:true},
+  };
+  Object.assign(game.heroRuntimeStates.Rowan,{x:1,y:0,actions:3});
+  game.pool=[perch];
+ });
+ const draw=await r.rowan.rpc('EXPLORATION_COMMAND','EXPLORE_DRAW',{validTileIds:['L050']});
+ assert.equal(draw.type,'EXPLORATION_COMMAND_ACK',draw.data.reason);
+ const invalid=await r.rowan.rpc('EXPLORATION_COMMAND','EXPLORE_PLACE',{tileId:'L050',x:2,y:1,edges:perch.edges});
+ assert.match(invalid.data.reason,/requires an open connection to Stonegate Pass/);
+ const placed=await r.rowan.rpc('EXPLORATION_COMMAND','EXPLORE_PLACE',{tileId:'L050',x:2,y:0,edges:perch.edges});
+ assert.equal(placed.type,'EXPLORATION_COMMAND_ACK',placed.data.reason);
+ assert.equal(placed.data.result.placed.tileKey,'2,0');
+ assert.equal((await r.rowan.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1})).type,'TURN_COMMAND_ACK');
+ assert.equal((await r.rowan.rpc('HERO_COMMAND',null,{changes:[{hero:'Rowan',to:{x:2,y:0}}]})).type,'HERO_COMMAND_ACK');
+ const visit=await r.rowan.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{source:'First Visit',origin:{x:2,y:0,firstVisitTileKey:'2,0'}});
+ assert.equal(visit.type,'EXPLORATION_COMMAND_ACK',visit.data.reason);
+ const encounterSerial33621=visit.data.result.pending.encounterSerial33621;
+ const request={id:'dragon-scale-choice',feature:'L050',action:'dragon-hoard',option:'dragon-scale',encounterSerial33621};
+ assert.equal((await r.rowan.rpc('MECHANICS_COMMAND','FIRST_VISIT_FEATURE_1061',request)).type,'MECHANICS_COMMAND_REJECTED');
+ const resolved=await r.rowan.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{encounterSerial33621});
+ assert.equal(resolved.type,'EXPLORATION_COMMAND_ACK',resolved.data.reason);
+ assert.equal(resolved.data.result.firstVisitCache1061.stage,'ready');
+ const goldAfterEncounter=r.read().game.gold;
+ assert.equal((await r.aldric.rpc('MECHANICS_COMMAND','FIRST_VISIT_FEATURE_1061',request)).type,'MECHANICS_COMMAND_REJECTED');
+ assert.equal((await r.rowan.rpc('MECHANICS_COMMAND','FIRST_VISIT_FEATURE_1061',{...request,encounterSerial33621:0})).type,'MECHANICS_COMMAND_REJECTED');
+ fs.mkdirSync(r.file+'.tmp');
+ assert.match((await r.rowan.rpc('MECHANICS_COMMAND','FIRST_VISIT_FEATURE_1061',request)).data.reason,/could not be saved/);
+ assert.deepEqual(r.read().game.lootDeck,['LT191','LT191','LT153']);
+ fs.rmdirSync(r.file+'.tmp');
+ const result=await r.rowan.rpc('MECHANICS_COMMAND','FIRST_VISIT_FEATURE_1061',request);
+ assert.equal(result.type,'MECHANICS_COMMAND_ACK',result.data.reason);
+ assert.deepEqual(result.data.result.reward,{name:'Ancient Dragon Hoard',choice:'dragon-scale',itemIds:['LT191','LT191']});
+ assert.equal((await r.rowan.rpc('MECHANICS_COMMAND','FIRST_VISIT_FEATURE_1061',request)).data.duplicate,true);
+ const snapshot=(await r.aldric.canonical()).data.game;
+ assert.deepEqual(snapshot.inventory.Rowan,[loot('LT191',2)]);
+ assert.deepEqual(snapshot.lootDeck,['LT153']);
+ assert.equal(snapshot.heroRuntimeStates.Rowan.actions,1);
+ assert.equal(snapshot.gold,goldAfterEncounter);
+
+ await r.restart();
+ const rowan=await r.join('Rowan');
+ const restored=(await rowan.canonical()).data.game;
+ assert.deepEqual(restored.firstVisitCaches1061,snapshot.firstVisitCaches1061);
+ assert.deepEqual(restored.inventory,snapshot.inventory);
+ assert.deepEqual(restored.lootDeck,snapshot.lootDeck);
+ assert.equal((await rowan.rpc('MECHANICS_COMMAND','FIRST_VISIT_FEATURE_1061',{...request,id:'repeat-new-id'})).type,'MECHANICS_COMMAND_REJECTED');
+});
+
+for(const [feature,option,mover] of [['L052',0,'Rowan'],['L207',0,'Rowan'],['L219',1,'Aldric']]){
+ test(`Room ${feature} settles the exact Bulky Move Action once with its proper payer`,{timeout:15000},async t=>{
+  const F=require('../public/first-visit-rules-v1061.js'),S=require('../public/status-rules-33627.js');
+  const Tower=require('../public/tower-shield-1061.js'),movedByAlly=mover==='Aldric';
+  const r=await cacheRoom(t,feature,[],[],[],null,g=>{
+   const lane={terrain:'Road',type:'Road',can:['Road'],revealed:true,revealResolved:true,enemies:[]};
+   g.tiles={'0,0':{id:feature,name:'Named First Visit',...lane,edges:{E:1},traits:feature==='L207'?['Difficult Terrain']:[],
+    ...(feature==='L052'?{royalHighwayRound1063:1}:{})},
+    '1,0':{id:'L003',name:'Adjacent Road',...lane,edges:{W:1},visited:true}};
+   Object.assign(g.heroRuntimeStates.Rowan,{x:0,y:0,actions:3});g.actions=3;g.hero={x:1,y:0};
+   (g.equipped[mover]??={}).Shield='EQ079';
+   if(feature==='L207')g.equipped[mover].Armor='EQ091';
+   g.roomAuthority3300={version:'3.36.21',round:1,phase:'Hero Phase',turnHero:'Rowan',
+    actions:{Rowan:3,Aldric:3},started:{Rowan:true,Aldric:true},startSeqByHero:{Rowan:1,Aldric:1},passed:{Rowan:false,Aldric:true},seq:4};
+   S.heroStart(g,'Rowan');assert.equal(F.entry(g,'0,0','Rowan'),true);
+  });
+  const choose={id:`choose-${feature}`,feature,action:'choose',option,target:'Rowan'};
+  assert.equal((await r.aldric.rpc('MECHANICS_COMMAND','FIRST_VISIT_FEATURE_1061',choose)).type,'MECHANICS_COMMAND_REJECTED');
+  const offered=await r.rowan.rpc('MECHANICS_COMMAND','FIRST_VISIT_FEATURE_1061',choose);
+  assert.equal(offered.type,'MECHANICS_COMMAND_ACK',offered.data.reason);
+  assert.match(offered.data.result.pending.options[0],feature==='L207'?/2 additional Actions/:/1 (?:extra|additional) Action/);
+  const finish={id:`finish-${feature}`,feature,action:'pick',indices:[0]};
+  fs.mkdirSync(r.file+'.tmp');
+  assert.match((await r.rowan.rpc('MECHANICS_COMMAND','FIRST_VISIT_FEATURE_1061',finish)).data.reason,/First Visit Move could not be saved/);
+  const unchanged=r.read().game;
+  assert.equal(unchanged.heroRuntimeStates.Rowan.actions,3);assert.equal(unchanged.actions,3);
+  assert.equal(unchanged.heroRuntimeStates.Rowan.x,0);assert.equal(unchanged.hero.x,1);
+  fs.rmdirSync(r.file+'.tmp');
+  const paid=await r.rowan.rpc('MECHANICS_COMMAND','FIRST_VISIT_FEATURE_1061',finish);
+  assert.equal(paid.type,'MECHANICS_COMMAND_ACK',paid.data.reason);
+  assert.deepEqual(paid.data.result.fvMove,{hero:mover,from:movedByAlly?'1,0':'0,0',to:movedByAlly?'0,0':'1,0'});
+  const saved=(await r.aldric.canonical()).data.game;
+  assert.equal(saved.heroRuntimeStates.Rowan.actions,feature==='L207'?1:2);
+  assert.equal(saved.actions,movedByAlly?2:3);
+  assert.equal(S.moveActionsUsed(saved,mover,'Rowan'),feature==='L207'?2:1);
+  assert.equal(Tower.cost(saved,mover,'Rowan'),0);
+  assert.equal((await r.rowan.rpc('MECHANICS_COMMAND','FIRST_VISIT_FEATURE_1061',finish)).data.duplicate,true);
+  if(movedByAlly){
+   await r.restart();const peer=await r.join('Aldric'),restored=(await peer.canonical()).data.game;
+   assert.deepEqual(restored.towerShieldMoves1061,saved.towerShieldMoves1061);
+   assert.equal(restored.actions,2);assert.equal(restored.hero.x,0);
+  }
+ });
+}
+
+
+test('Saint’s Icon room use is owner-bound, rolls back failed saves, and replays the same receipt after restart',{timeout:20000},async t=>{
+ const room=await cacheRoom(t,'L059',[],['LT153'],[loot('LT144',1)],null,g=>{
+  Object.assign(g.campaign,{currentQuest:'Q013',activeEvent:'WE005',questStatus:{Q013:'Available'}});
+  g.tiles['1,0']={id:'L059',name:'Roadside Shrine',terrain:'Meadow',traits:['Sacred'],revealed:true,visited:true,edges:{W:true},enemies:[]};
+  g.hero={x:1,y:0};
+  g.conditions=['Poisoned','Weakened','Blessed'];
+  g.heroRuntimeStates.Rowan.conditions=['Inspired'];
+ });
+ const choose={id:'USE-SAINT-ICON',itemKey:'loot:LT144',targetHero:'Aldric'};
+ const peerDenied=await room.aldric.rpc('MECHANICS_COMMAND','USE_SAINT_ICON_1061',choose);
+ assert.equal(peerDenied.type,'MECHANICS_COMMAND_REJECTED');
+ const offsite=await room.rowan.rpc('MECHANICS_COMMAND','USE_SAINT_ICON_1061',choose);
+ assert.equal(offsite.type,'MECHANICS_COMMAND_REJECTED');
+ assert.equal(room.read().game.saintIconUse1061,undefined);
+ assert.equal((await room.rowan.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1})).type,'TURN_COMMAND_ACK');
+ const relocated=await room.rowan.rpc('HERO_COMMAND',null,{changes:[{hero:'Rowan',to:{x:1,y:0}}]});
+ assert.equal(relocated.type,'HERO_COMMAND_ACK',relocated.data.reason);
+ await room.rowan.canonical();
+ const before=room.read().game;
+ assert.deepEqual(before.conditions,['Poisoned','Weakened','Blessed']);
+ const tempSave=room.file+'.tmp';fs.mkdirSync(tempSave);
+ try{
+  const unsaved=await room.rowan.rpc('MECHANICS_COMMAND','USE_SAINT_ICON_1061',choose);
+  assert.equal(unsaved.type,'MECHANICS_COMMAND_REJECTED');
+  assert.match(unsaved.data.reason,/could not be saved/);
+  const canonical=(await room.aldric.canonical()).data.game;
+  assert.deepEqual(canonical.conditions,before.conditions);
+  assert.equal(canonical.saintIconUse1061,undefined);
+ }finally{fs.rmdirSync(tempSave)}
+ const used=await room.rowan.rpc('MECHANICS_COMMAND','USE_SAINT_ICON_1061',choose);
+ assert.equal(used.type,'MECHANICS_COMMAND_ACK',used.data.reason);
+ assert.deepEqual(used.data.result.removed,['Poisoned','Weakened']);
+ assert.equal(used.data.result.cost,0);
+ const after=room.read().game;
+ assert.deepEqual(after.conditions,['Blessed']);
+ assert.deepEqual(after.inventory.Rowan,before.inventory.Rowan);
+ assert.deepEqual(after.lootDeck,before.lootDeck);
+ assert.equal(after.heroRuntimeStates.Rowan.actions,before.heroRuntimeStates.Rowan.actions);
+ const exact=await room.aldric.canonical(),stale=structuredClone(exact.data);
+ delete stale.game.saintIconUse1061;
+ stale.game.conditions=before.conditions;
+ await room.aldric.wait(room.aldric.send('GAME_PATCH_3322',{baseRevision:exact.revision,state:stale}),m=>m.type==='STATE');
+ assert.deepEqual(room.read().game.saintIconUse1061,after.saintIconUse1061);
+ assert.deepEqual(room.read().game.conditions,['Blessed']);
+ await room.restart();
+ const owner=await room.join('Rowan');
+ const replay=await owner.rpc('MECHANICS_COMMAND','USE_SAINT_ICON_1061',choose);
+ assert.equal(replay.type,'MECHANICS_COMMAND_ACK',replay.data.reason);
+ assert.equal(replay.data.duplicate,true);
+ assert.deepEqual(replay.data.result,used.data.result);
+ const different=await owner.rpc('MECHANICS_COMMAND','USE_SAINT_ICON_1061',{...choose,targetHero:'Rowan'});
+ assert.equal(different.type,'MECHANICS_COMMAND_REJECTED');
+ assert.deepEqual(room.read().game.saintIconUse1061,after.saintIconUse1061);
+});

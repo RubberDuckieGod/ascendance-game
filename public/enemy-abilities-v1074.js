@@ -351,7 +351,10 @@
   const en=c.enemy,id=eid(en),local=others(c).filter(e=>same(e,en));let bonus=0;
   if(id==='E018'&&local.some(e=>tagged(e,/leader|boss/)))bonus++;
   if(id==='E040'&&attack.isAttack&&!used(c,'BoneDiscipline',round(c))&&local.some(e=>tagged(e,/undead/)))bonus++;
-  if(id==='E066'&&gate(c,'Q033',/forge.?node/)>0)bonus++;
+  if(id==='E066'&&c.quest?.id==='Q033'){
+   if(gate(c,'Q033',/forge.?node/)>0)bonus++;
+   else if((c.quest.objectives||[]).some(o=>objectiveMatches(o,/forge.?node/)))bonus-=2;
+  }
   if(id==='E084')bonus+=gate(c,'Q045',/feeding.?root/);
   if(id==='E123')bonus+=Math.floor(gate(c,'Q069',/eclipse.?anchor/)/2);
   const names=new Set();
@@ -541,7 +544,7 @@
   const p=plan(c),id=eid(c.enemy);if(!same(h,c.enemy))return p;
   if(id==='E003'&&/hero/i.test(c.phase||''))enemyBuff(p,c,'BraceForCharge',c.enemy,'armor',1,'startNextSourceActivation');
   if(id==='E004')emit(p,c,'ScoutAhead','removeStatus',{targetUid:uid(c.enemy),statuses:['Hidden']});
-  if(id==='E011'&&!used(c,'SmokeBomb',encounter(c))){
+  if(id==='E011'&&!c.noMovementReactions&&!used(c,'SmokeBomb',encounter(c))){
    const to=destination(c,c.enemy.key,h,true,{unoccupied:true});
    if(to){receipt(p,'SmokeBomb',encounter(c));moveEnemy(p,c,'SmokeBomb',c.enemy,to,{ignoreEngagement:true,free:true})}
   }
@@ -659,7 +662,7 @@
    if(event==='encounterEnd'&&piece.duration==='encounter'){del();continue}
    if(event==='phaseStart'&&piece.kind==='TribalTotem'&&num(piece.hp)>0)for(const e of allEnemies(c).filter(e=>tagged(e,/goblin/)&&String(e.key)===String(piece.key)))heal(p,source,'TotemOfTheTribe',e,1);
    if(event==='phaseEnd'){
-    if(piece.kind==='Charge'&&num(c.round)>=num(piece.dueRound,Infinity)){for(const hero of here(c,allHeroes(c),piece.key))damage(p,source,'SetCharge',hero,2);del()}
+    if(piece.kind==='Charge'&&num(c.round)>=num(piece.dueRound,Infinity)){for(const hero of here(c,allHeroes(c),piece.key))damage(p,source,'SetCharge',hero,2,{hazard:piece.structuralHazard===true});del()}
     continue;
    }
    if(event==='roundEnd'&&piece.duration==='round'){del();continue}

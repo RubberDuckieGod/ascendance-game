@@ -299,6 +299,392 @@ const MOUNTAIN_HEART_OPENING={quest:'Q036',round:1,phase:'Hero Phase',location:'
 const mountainWard=(index,hp)=>({id:`L124#${index}`,location:'L124',hp,max:2});
 const forgeLord={id:'E067',hp:28,max:28};
 
+function prepareHerbalistCheckpoint(){
+ const party=[...g.partyHeroes];init('Q038',party);
+ const start=g.tiles['0,0'],briar=g.pool.find(tile=>tile.id==='L132'),glade=g.pool.find(tile=>tile.id==='L138');
+ if(start.id!=='L127'||!legal(briar,heroPos(party[0])).length||legal(glade,heroPos(party[0])).length){
+  throw Error('The printed Q038 opening must allow Briar Gate and gate Moonherb Glade.');
+ }
+ const prior={quest:'Q037',event:'WE013',day:1,outcome:'Completed'};
+ Object.assign(g.campaign,{instanceId32537:'bloomward-q038',currentQuest:'Q038',activeEvent:'WE013',day:2,history:[prior],
+  questStatus:{Q037:'Completed',Q038:'Available',Q039:'Available'},lastQuestOutcome:prior,c4Blight:3,downtime:false});
+ const route=['L132','L133','L137','L138'];
+ for(const [index,id] of route.entries()){
+  const position=g.pool.findIndex(tile=>tile.id===id),[tile]=g.pool.splice(position,1);
+  g.tiles[`${index+1},0`]={...tile,visited:true,revealed:true,revealResolved:true,enemies:[]};
+ }
+ const quest=g.campaign.c34Quest;
+ quest.flags.revealed=Object.fromEntries(route.map(id=>[id,true]));
+ if(party.length===1&&Object.keys(quest.objectives).join(',')!=='L138#0')throw Error('Q038 Solo needs one printed ingredient at L138.');
+ if(party.length>1)quest.objectives['L137#0'].hp=0;
+ const actor=runtimeHeroState('Rowan');Object.assign(actor,{x:4,y:0,actions:3,hp:9});
+ g.round=3;g.phase='Hero Phase';g.activeHero='Rowan';render();
+}
+
+function inspectBloomward(game=g){
+ const quest=game.campaign;
+ return {formula:game.partyQuestItems.filter(id=>id==='LT173'),stock:game.lootDeck.filter(id=>id==='LT173'),
+  status:quest.questStatus.Q038,cure:quest.c4FirstCureDistilled===true,saved:quest.c4MasterHerbalistSaved===true,blight:quest.c4Blight,
+  reputation:quest.factionReputation3342?.lanternApothecary||0,
+  receipt:Object.values(quest.questRewardReceipts33622||{}).find(row=>row.quest==='Q038')||null};
+}
+
+test('Bloomward Formula: Q038 pays for the solo Ingredient and the Formula ignores exactly one Q039 hazard',async({page})=>{
+ await open(page);
+ await page.evaluate(source=>{init('Q001',['Rowan']);(0,eval)('('+source+')')();lobbySetMultiplayerControls('local','LOCAL-BLOOMWARD','Rowan');lobbyClose();render()},prepareHerbalistCheckpoint.toString());
+ const actions=page.locator('#questObjectivePanel');
+ await expect(actions.getByRole('button',{name:'Rescue Nemi · 1 Action'})).toBeVisible();
+ await actions.getByRole('button',{name:'Recover Cure Ingredient · 1 Action'}).click({timeout:8000});
+ await expect.poll(()=>page.evaluate(inspectBloomward)).toMatchObject({formula:['LT173'],stock:[],status:'Completed',cure:false,saved:false,blight:3,reputation:0});
+ const proceed=page.locator('#questTransition').getByRole('button',{name:/Proceed to Downtime/i});
+ if(await proceed.isVisible())await proceed.click({timeout:8000});
+ const firstVisit=page.locator('#firstVisitDialog1061[open]');
+ const decline=firstVisit.getByRole('button',{name:/^(Decline this feature|No eligible option — continue)$/});
+ const begin=page.locator('#questTransition').getByRole('button',{name:/^Begin Q039/});
+ await expect(async()=>{
+  if(await decline.isVisible())await decline.click({timeout:1500});
+  await begin.click({timeout:1200});
+ }).toPass({timeout:15000});
+ await page.locator('#questNarrativeBegin3341').click({timeout:8000});
+ await expect.poll(()=>page.evaluate(()=>({quest:g.campaign.currentQuest,phase:g.phase,ended:g.campaign.campaignEnded})),{timeout:9000})
+  .toMatchObject({quest:'Q039',phase:'Hero Phase'});
+ await page.evaluate(()=>{
+  const sd=SEARCH.find(card=>card.id==='SD048'),en=ENCS.find(card=>card.id==='EN061');
+  if(!sd||!en)throw Error('Missing printed Q039 hazards.');
+  g.searchDeck=[structuredClone(sd)];g.encDeck=[{...structuredClone(en),fixedSeverity:7}];g.forceNextEncounterSeverity320=7;
+  const index=g.pool.findIndex(tile=>tile.id==='L137'),[fungal]=g.pool.splice(index,1);
+  const placement=legal(fungal,heroPos('Rowan')).find(option=>option.x===1&&option.y===0);
+  if(!placement)throw Error('Fungal Hollow needs its printed open route.');
+  g.tiles['1,0']={...fungal,edges:placement.edges,enemies:[],enc:true,visited:false,revealed:true,revealResolved:true};
+  g.heroRuntimeStates.Rowan.actions=3;render();
+ });
+ if(await decline.isVisible())await decline.click({timeout:8000});
+ await page.locator('#search').click({timeout:8000});
+ await expect(page.locator('#searchName')).toContainText('Poisonous Spores');
+ await page.locator('#resolveSearch').click({timeout:8000});
+ expect(await page.evaluate(()=>({poison:ascStatusRules33627.has(runtimeHeroState('Rowan'),'Poisoned'),used:g.campaign.c34Quest.flags.firstCureHazard33624,count:g.tiles['0,0'].searchCount})))
+  .toMatchObject({poison:false,used:expect.any(String),count:1});
+ const save=await page.evaluate(()=>buildSaveFile('Bloomward Formula used'));
+ await page.reload({waitUntil:'domcontentloaded'});
+ await page.waitForFunction(()=>window.ascQuestTransition33626?.ready(),null,{timeout:8000});
+ await page.evaluate(payload=>{lobbySetMultiplayerControls('local','LOCAL-BLOOMWARD','Rowan');lobbyClose();applyLoadedSave(payload)},save);
+ const hp=await page.evaluate(()=>runtimeHeroState('Rowan').hp);
+ await page.locator('.tile[data-key="1,0"] .tname').click({timeout:8000});
+ await expect(page.locator('#encName')).toContainText('Blight Spores');
+ await page.locator('#resolveEnc').click({timeout:8000});
+ await expect.poll(()=>page.evaluate(()=>[runtimeHeroState('Rowan').hp,g.tiles['1,0'].blightPatches33624,g.partyQuestItems.filter(id=>id==='LT173').length])).toEqual([hp-1,1,1]);
+});
+
+test('Bloomward Formula: Q038 room records a paid Nemi rescue separately from the Ingredient reward',async({browser})=>{
+ const connected=await room(browser,2,{fromDisk:true,orderedJoin:true,prepare:prepareHerbalistCheckpoint,restoreRound:3});
+ const [host,peer]=connected.pages;
+ try{
+  await host.evaluate(()=>ascRoomTurn33618.claim());
+  await host.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Rowan');
+  const actions=host.locator('#questObjectivePanel');
+  await actions.getByRole('button',{name:'Rescue Nemi · 1 Action'}).click();
+  await expect.poll(async()=>{
+   const state=await canonical(host);return [state.campaign.c34Quest.flags.optional?.nemi,state.campaign.c4Blight,state.heroRuntimeStates.Rowan.actions];
+  }).toEqual([true,2,2]);
+  expect(await host.evaluate(inspectBloomward)).toMatchObject({formula:[],status:'Available',cure:false});
+  await actions.getByRole('button',{name:'Recover Cure Ingredient · 1 Action'}).click();
+  const expected={formula:['LT173'],stock:[],status:'Completed',cure:true,saved:true,blight:2,reputation:1,receipt:expect.objectContaining({quest:'Q038',nemiRescued:true,questItems:['LT173']})};
+  await expect.poll(()=>peer.evaluate(inspectBloomward)).toMatchObject(expected);
+  const saved=JSON.parse(fs.readFileSync(path.join(server.dir,`${connected.code}.json`),'utf8')).state.game;
+  expect(inspectBloomward(saved)).toMatchObject(expected);
+ }finally{await connected.close()}
+});
+
+test('Blightheart Sample: solo legally reveals the Den, pays for both Veins, and defeats the bound Matron',async({page})=>{
+ test.setTimeout(90000);
+ await open(page);
+ page.removeAllListeners('dialog');
+ page.on('dialog',dialog=>{
+  const matron=dialog.message().match(/^([0-9]+)[.] Blightheart Matron —/m);
+  return matron?dialog.accept(matron[1]):dialog.dismiss();
+ });
+ const legalBefore=await page.evaluate(()=>{
+  init('Q039',['Aldric']);lobbySetMultiplayerControls('local','BLIGHTHEART-NATIVE','Aldric');lobbyClose();
+  g.campaign.questStatus.Q038='Completed';g.partyQuestItems=['LT173'];
+  g.campaign.c4FirstCureDistilled=true;
+  g.round=3;g.actions=4;g.hp=14;g.activeHero='Aldric';
+  const fungal=g.pool.find(tile=>tile.id==='L137'),den=g.pool.find(tile=>tile.id==='L139');
+  g.pool=[fungal,den];g.encDeck=[];
+  render();return legal(den,heroPos('Aldric')).length;
+ });
+ expect(legalBefore).toBe(0);
+ const chooseVisit=page.locator('#firstVisitDialog1061[open]').getByRole('button',{name:/^(Decline this feature|No eligible option — continue)$/});
+ await expect(async()=>{
+  if(await chooseVisit.isVisible())await chooseVisit.click({timeout:1500});
+  await page.locator('#explore').click({timeout:1500});
+ }).toPass({timeout:12000});
+ await page.waitForFunction(()=>pLoc?.id==='L137');
+ await page.locator('#placements button').first().click();
+ const go=async id=>{
+  const tileKey=await page.evaluate(id=>{
+   const [k,tile]=Object.entries(g.tiles).find(([,t])=>t.id===id);
+   tile.visited=true;render();return k;
+  },id);
+  if(await chooseVisit.isVisible())await chooseVisit.click();
+  await page.locator(`#board .tile[data-key="${tileKey}"] .tname`).click();
+  await page.waitForFunction(id=>g.tiles[key(g.hero.x,g.hero.y)].id===id,id);
+  return tileKey;
+ };
+ await go('L137');
+ await page.locator('#explore').click();
+ await page.waitForFunction(()=>pLoc?.id==='L139');
+ await page.locator('#placements button').first().click();
+ const roster=await page.evaluate(()=>{
+  const den=Object.values(g.tiles).find(tile=>tile.id==='L139');
+  return {enemies:den.enemies.map(e=>e.enemyId),roots:Object.values(g.campaign.c34Quest.objectives).map(root=>root.hp),enc:den.enc};
+ });
+ expect(roster).toEqual({enemies:['E074','E072'],roots:[1,2],enc:false});
+ const matrix=await page.evaluate(()=>{
+  // Begin the paid fight from a late combat checkpoint. No Quest objective or reward is injected.
+  g.actions=5;g.equipped.Aldric.Weapon='EQ021';
+  const den=Object.values(g.tiles).find(tile=>tile.id==='L139');
+  den.enemies.find(e=>e.enemyId==='E074').hp=12;
+  render();return heroAttackValueFor('Aldric');
+ });
+ expect(matrix).toBeGreaterThan(0);
+ const denKey=await go('L139');
+ const guardAttack=page.locator('#attack');
+ const controls=page.locator('#questObjectivePanel');
+ for(const name of [/Damage Root Vein 1/,/Damage Root Vein 2/,/Damage Root Vein 2/]){
+  await controls.getByRole('button',{name}).click();
+ }
+ await expect.poll(()=>page.evaluate(()=>g.tiles[key(g.hero.x,g.hero.y)].enemies.map(e=>e.enemyId))).toContain('E070');
+ expect(await page.evaluate(()=>g.partyQuestItems.includes('LT174'))).toBe(false);
+ await page.evaluate(()=>{
+  g.actions=3;
+  const den=g.tiles[key(g.hero.x,g.hero.y)];
+  den.enemies.find(e=>e.enemyId==='E074').hp=1;
+  render();
+ });
+ await guardAttack.click();
+ await expect.poll(()=>page.evaluate(()=>({status:g.campaign.questStatus.Q039,
+  sample:g.partyQuestItems.filter(id=>id==='LT174'),proof:g.campaign.c34Quest.flags.q039MatronDefeat}))).toMatchObject({
+   status:'Completed',sample:['LT174'],proof:{uid:expect.any(String),round:3}
+  });
+ const save=await page.evaluate(()=>buildSaveFile('Earned Blightheart Sample'));
+ await page.reload({waitUntil:'domcontentloaded'});
+ await page.waitForFunction(()=>window.ascQuestTransition33626?.ready());
+ await page.evaluate(payload=>{lobbySetMultiplayerControls('local','BLIGHTHEART-NATIVE','Aldric');lobbyClose();applyLoadedSave(payload)},save);
+ expect(await page.evaluate(k=>[g.tiles[k].id,g.partyQuestItems.filter(id=>id==='LT174').length],denKey)).toEqual(['L139',1]);
+});
+
+test('Blightheart Sample: a WE014 Hero can identify a documented Ash Druid Rite Patch and save the use',async({page})=>{
+ await open(page);
+ await page.evaluate(()=>{
+  init('Q041',['Aldric']);lobbySetMultiplayerControls('local','RITE-PROVENANCE','Aldric');lobbyClose();
+  g.partyQuestItems=['LT174'];g.round=1;g.actions=3;g.activeHero='Aldric';
+  const {x,y}=heroPos('Aldric'),tile=g.tiles[key(x,y)];
+  const rite=encounterEnemy320('E076');rite.encounterToken='audit-en068';
+  tile.enemies=[rite];
+  ascBlightEncounterRules33624.registerRite(g,key(x,y),'audit-en068');
+  g.round=2;
+  ascEnemyWorld1074.phaseEnd(g);render();
+ });
+ const action=page.getByRole('button',{name:'Inspect Blight Patch with the Sample'});
+ await expect(async()=>{
+  const visit=page.locator('#firstVisitDialog1061[open]').getByRole('button',{name:/^(Decline this feature|No eligible option — continue)$/});
+  if(await visit.isVisible())await visit.click({timeout:1000});
+  await action.click({timeout:1500});
+ }).toPass({timeout:10000});
+ await expect(page.locator('#lootNotice')).toContainText('Thorned Circle’s Ash Druid Rite');
+ const marked=await page.evaluate(()=>({actions:g.actions,has:g.partyQuestItems.includes('LT174'),used:g.campaign.c34Quest.flags.sampleInspection33624}));
+ expect(marked).toEqual({actions:3,has:true,used:expect.stringMatching(/^Q041:/)});
+ const save=await page.evaluate(()=>buildSaveFile('Sample inspected one Patch'));
+ await page.reload({waitUntil:'domcontentloaded'});
+ await page.waitForFunction(()=>window.ascQuestTransition33626?.ready());
+ await page.evaluate(payload=>{lobbySetMultiplayerControls('local','RITE-PROVENANCE','Aldric');lobbyClose();applyLoadedSave(payload)},save);
+ expect(await page.evaluate(()=>g.campaign.c34Quest.flags.sampleInspection33624)).toBe(marked.used);
+});
+
+function prepareIronspineQuest({quest,event,site,enemy=null,items=[]}){
+ init(quest,['Aldric','Lyra']);
+ const instance='ironspine-loot-'+quest;
+ Object.assign(g.campaign,{instanceId32537:instance,masterworksDowntime1061:true,masterworksDowntimeAuthority1061:instance,
+  currentQuest:quest,activeEvent:event,downtime:false,campaignEnded:false,c3Instability:5});
+ const index=g.pool.findIndex(location=>location.id===site);
+ if(index<0)throw Error('No authored '+site+' in '+quest);
+ const [tile]=g.pool.splice(index,1);
+ Object.assign(tile,{enemies:[],visited:true,revealed:true,revealResolved:true});
+ g.tiles['0,0']=tile;
+ g.campaign.c34Quest.flags.revealed={[site]:true};
+ if(enemy)tile.enemies.push({...encounterEnemy320(enemy),enemyId:enemy,hp:1,armor:0});
+ const objectives=Object.values(g.campaign.c34Quest.objectives);
+ for(const objective of objectives.slice(0,-1))objective.hp=0;
+ objectives.at(-1).hp=1;
+ g.partyQuestItems=items;
+ g.round=4;g.phase='Hero Phase';g.activeHero='Aldric';g.actions=3;
+ lobbyClose();render();
+}
+
+function inspectIronspineAward({quest,id}){
+ const c=g.campaign;
+ return {item:g.partyQuestItems.filter(value=>value===id),stored:g.lootDeck.filter(value=>value===id),status:c.questStatus[quest],
+  receipt:Object.values(c.questRewardReceipts33622||{}).filter(receipt=>receipt.quest===quest).map(receipt=>receipt.questItems),
+  instability:c.c3Instability};
+}
+
+test('Ironspine Loot: Q027 paid final Anchor and Emberhand defeat award one Ember Relay Core through save and reload',async({page})=>{
+ await open(page);
+ await page.evaluate(prepareIronspineQuest,{quest:'Q027',event:'WE009',site:'L100',enemy:'E056'});
+ const item={quest:'Q027',id:'LT168'};
+ expect(await page.evaluate(inspectIronspineAward,item)).toMatchObject({item:[],stored:[],status:'Available',receipt:[]});
+ await page.locator('#questObjectivePanel').getByRole('button',{name:/Quest Interaction/}).click();
+ expect(await page.evaluate(()=>[g.actions,g.campaign.c34Quest.objectives['L100#2'].hp])).toEqual([2,0]);
+ expect(await page.evaluate(inspectIronspineAward,item)).toMatchObject({item:[],status:'Available'});
+ await page.locator('#attack').click();
+ expect(await page.evaluate(()=>({enemies:g.tiles['0,0'].enemies.map(enemy=>[enemy.enemyId,enemy.hp]),log:g.adventureLog?.slice(0,8)}))).toMatchObject({enemies:[]});
+ await expect.poll(()=>page.evaluate(inspectIronspineAward,item)).toMatchObject({item:['LT168'],stored:[],status:'Completed'});
+ const saved=await page.evaluate(()=>buildSaveFile('Paid Q027 Core'));
+ await page.reload({waitUntil:'domcontentloaded'});
+ await page.waitForFunction(()=>window.ascQuestTransition33626?.ready());
+ await page.evaluate(payload=>{lobbyClose();applyLoadedSave(payload)},saved);
+ expect(await page.evaluate(inspectIronspineAward,item)).toMatchObject({item:['LT168'],stored:[],status:'Completed'});
+});
+
+test('Ironspine Loot: Q029 awards one Clan Key and Q035 ignores the first actual Pursuit spawn through save and reload',async({page})=>{
+ await open(page);
+ await page.evaluate(prepareIronspineQuest,{quest:'Q029',event:'WE010',site:'L108'});
+ const item={quest:'Q029',id:'LT169'};
+ expect(await page.evaluate(inspectIronspineAward,item)).toMatchObject({item:[],stored:[],status:'Available',receipt:[]});
+ await page.locator('#questObjectivePanel').getByRole('button',{name:/Quest Interaction/}).click();
+ await expect.poll(()=>page.evaluate(inspectIronspineAward,item)).toMatchObject({item:['LT169'],stored:[],status:'Completed'});
+ const saved=await page.evaluate(()=>buildSaveFile('Paid Q029 Clan Key'));
+ await page.reload({waitUntil:'domcontentloaded'});
+ await page.waitForFunction(()=>window.ascQuestTransition33626?.ready());
+ await page.evaluate(payload=>{lobbyClose();applyLoadedSave(payload)},saved);
+ expect(await page.evaluate(inspectIronspineAward,item)).toMatchObject({item:['LT169'],stored:[],status:'Completed'});
+ await page.evaluate(()=>{
+  // Carry the earned Key into a later Q035 checkpoint with a revealed Heartshaft route.
+  const earned=structuredClone(g.partyQuestItems);
+  init('Q035',['Aldric','Lyra']);g.partyQuestItems=earned;
+  for(const [index,id] of ['L117','L119','L121'].entries()){
+   const location=g.pool.findIndex(tile=>tile.id===id);
+   if(location<0)throw Error('Missing Q035 Location '+id);
+   const [tile]=g.pool.splice(location,1);
+   g.tiles['0,'+(index+1)]={...tile,visited:true,revealed:true,revealResolved:true,enemies:[]};
+  }
+  g.tiles['0,0'].enemies=[];g.actions=3;g.activeHero='Aldric';g.round=4;g.phase='Hero Phase';lobbyClose();render();
+ });
+ const pursue=async(position,result)=>{
+  const firstVisit=page.locator('#firstVisitDialog1061[open]');
+  const continueVisit=firstVisit.getByRole('button',{name:/^(Decline this feature|No eligible option — continue)$/});
+  if(await continueVisit.isVisible())await continueVisit.click();
+  await page.evaluate(value=>{window.priorIronspineRandom=Math.random;Math.random=()=>value;},(result-.5)/6);
+  await page.locator(`.tile[data-key="0,${position}"] .tname`).click({timeout:7000});
+  await page.evaluate(()=>{Math.random=window.priorIronspineRandom;});
+  await expect.poll(()=>page.evaluate(()=>g.hero.y)).toBe(position);
+  await page.getByRole('button',{name:new RegExp('Keep Q035 PURSUIT roll: '+result)}).click();
+  return page.evaluate(position=>g.tiles['0,'+position].enemies.map(enemy=>enemy.enemyId),position);
+ };
+ expect(await pursue(1,3)).toEqual([]);
+ expect(await pursue(2,1)).toEqual([]);
+ const routeSave=await page.evaluate(()=>buildSaveFile('Clan Key pursuit spent'));
+ await page.reload({waitUntil:'domcontentloaded'});
+ await page.waitForFunction(()=>window.ascQuestTransition33626?.ready());
+ await page.evaluate(payload=>{lobbyClose();applyLoadedSave(payload)},routeSave);
+ expect(await pursue(3,5)).toEqual(['E061']);
+ expect(await page.evaluate(()=>g.partyQuestItems)).toEqual(['LT169']);
+});
+
+test('Ironspine Loot: Q032 paid final Tone awards one Regulator and lowers Instability through save and reload',async({page})=>{
+ await open(page);
+ await page.evaluate(prepareIronspineQuest,{quest:'Q032',event:'WE011',site:'L113'});
+ const item={quest:'Q032',id:'LT170'};
+ expect(await page.evaluate(inspectIronspineAward,item)).toMatchObject({item:[],stored:[],status:'Available',receipt:[],instability:5});
+ await page.evaluate(()=>{window.priorIronspineRandom=Math.random;Math.random=()=>0.52;});
+ await page.locator('#questObjectivePanel').getByRole('button',{name:/Quest Interaction/}).click();
+ await page.evaluate(()=>{Math.random=window.priorIronspineRandom;});
+ await page.getByRole('button',{name:/Keep Q032 TONE roll: 4/}).click();
+ await expect.poll(()=>page.evaluate(inspectIronspineAward,item)).toMatchObject({item:['LT170'],stored:[],status:'Completed',instability:4});
+ const saved=await page.evaluate(()=>buildSaveFile('Paid Q032 Regulator'));
+ await page.reload({waitUntil:'domcontentloaded'});
+ await page.waitForFunction(()=>window.ascQuestTransition33626?.ready());
+ await page.evaluate(payload=>{lobbyClose();applyLoadedSave(payload)},saved);
+ expect(await page.evaluate(inspectIronspineAward,item)).toMatchObject({item:['LT170'],stored:[],status:'Completed',instability:4});
+ await page.evaluate(()=>{
+  // Continue with the earned Regulator at the actual Forge Node site in a Q033 checkpoint.
+  const earned=structuredClone(g.partyQuestItems);
+  init('Q033',['Aldric','Lyra']);g.partyQuestItems=earned;
+  g.tiles['-1,0']=g.tiles['0,0'];
+  const [forge]=g.pool.splice(g.pool.findIndex(tile=>tile.id==='L115'),1);
+  g.tiles['0,0']={...forge,visited:true,revealed:true,revealResolved:true,enemies:[]};
+  const boss=encounterEnemy320('E066');boss.enemyId='E066';g.tiles['0,0'].enemies.push(boss);
+  g.actions=3;g.activeHero='Aldric';g.round=4;g.phase='Hero Phase';lobbyClose();render();
+ });
+ const interact=page.locator('#questObjectivePanel').getByRole('button',{name:/Quest Interaction/});
+ const before=await page.evaluate(()=>[g.hp,g.lyra.hp]);
+ await interact.click();
+ expect(await page.evaluate(()=>[g.hp,g.lyra.hp,g.actions])).toEqual([...before,2]);
+ await interact.click();
+ expect(await page.evaluate(()=>g.tiles['-1,0'].enemies.map(enemy=>enemy.enemyId))).toEqual(['E061']);
+ await interact.click();
+ expect(await page.evaluate(()=>[g.hp,g.lyra.hp,g.actions])).toEqual([...before.map(hp=>hp-1),0]);
+ expect(await page.evaluate(()=>g.partyQuestItems)).toEqual(['LT170']);
+});
+
+test('Worldforge Master Key: earn LT171 in Q033, reveal Q035 Core at three sites, and take the paired Lift',async({page})=>{
+ await open(page);
+ await page.evaluate(prepareIronspineQuest,{quest:'Q033',event:'WE011',site:'L115',enemy:'E066'});
+ const item={quest:'Q033',id:'LT171'};
+ expect(await page.evaluate(inspectIronspineAward,item)).toMatchObject({item:[],stored:[],status:'Available'});
+ await page.locator('#questObjectivePanel').getByRole('button',{name:/Quest Interaction/}).click();
+ expect(await page.evaluate(()=>[g.actions,g.campaign.c34Quest.objectives['L115#3'].hp])).toEqual([2,0]);
+ expect(await page.evaluate(inspectIronspineAward,item)).toMatchObject({item:[],status:'Available'});
+ await page.locator('#attack').click();
+ await expect.poll(()=>page.evaluate(inspectIronspineAward,item)).toMatchObject({item:['LT171'],stored:[],status:'Completed'});
+ const reward=await page.evaluate(()=>buildSaveFile('Earned Worldforge Master Key'));
+ await page.reload({waitUntil:'domcontentloaded'});
+ await page.waitForFunction(()=>window.ascQuestTransition33626?.ready());
+ await page.evaluate(payload=>{lobbyClose();applyLoadedSave(payload)},reward);
+ expect(await page.evaluate(inspectIronspineAward,item)).toMatchObject({item:['LT171'],stored:[],status:'Completed'});
+ const gate=await page.evaluate(()=>{
+  // Carry the earned item into a Q035 checkpoint at a revealed Ancient Lift.
+  const earned=structuredClone(g.partyQuestItems);
+  init('Q035',['Aldric','Lyra']);
+  for(const [index,id] of ['L117','L118'].entries()){
+   const [location]=g.pool.splice(g.pool.findIndex(tile=>tile.id===id),1);
+   g.tiles['0,'+(index+1)]={...location,enemies:[],visited:true,revealed:true,revealResolved:true};
+  }
+  g.tiles['0,0'].enemies=[];
+  g.hero.y=g.lyra.y=2;g.actions=3;g.activeHero='Aldric';g.round=4;g.phase='Hero Phase';
+  g.pool=g.pool.filter(tile=>['L122','L123'].includes(tile.id));
+  const core=g.pool.find(tile=>tile.id==='L122');
+  const without=legal(core,heroPos('Aldric')).length;
+  g.partyQuestItems=earned;
+  const withKey=legal(core,heroPos('Aldric')).length;
+  lobbyClose();render();
+  return {without,withKey,count:ascLocationQuestRules33627.q035RevealedRoute(g).length};
+ });
+ expect(gate).toMatchObject({without:0,count:3});
+ expect(gate.withKey).toBeGreaterThan(0);
+ await page.locator('#explore').click();
+ await expect(page.locator('#locName')).toContainText('L122');
+ await page.locator('#placements').getByRole('button',{name:/Place S · rotate/}).first().click();
+ expect(await page.evaluate(()=>ascLocationQuestRules33627.q035LocationAvailable(g,'L123'))).toBe(false);
+ const coreLift=page.locator('#questObjectivePanel');
+ await coreLift.getByLabel('Core Lift ally').selectOption('Lyra');
+ await coreLift.getByLabel('Core Lift destination').selectOption('0,3');
+ const before=await page.evaluate(()=>[g.actions,g.lyra.actions]);
+ await page.evaluate(()=>{window.priorIronspineRandom=Math.random;Math.random=()=>0.45;});
+ await coreLift.getByRole('button',{name:'Use Core Lift · 1 Action',exact:true}).click();
+ await page.evaluate(()=>{Math.random=window.priorIronspineRandom;});
+ await page.getByRole('button',{name:'Keep Q035 PURSUIT roll: 3',exact:true}).click();
+ const completed=await page.evaluate(()=>({positions:[g.hero.y,g.lyra.y],actions:[g.actions,g.lyra.actions],items:g.partyQuestItems,
+  reached:ascLocationQuestRules33627.q035LocationAvailable(g,'L123'),used:g.enemyRules1074.q035CoreLift}));
+ expect(completed).toMatchObject({positions:[3,3],actions:[before[0]-1,before[1]],items:['LT171'],reached:true,used:{hero:'Aldric',ally:'Lyra',toKey:'0,3'}});
+ const save=await page.evaluate(()=>buildSaveFile('Used Worldforge Core Lift'));
+ await page.reload({waitUntil:'domcontentloaded'});
+ await page.waitForFunction(()=>window.ascQuestTransition33626?.ready());
+ await page.evaluate(payload=>{lobbyClose();applyLoadedSave(payload)},save);
+ expect(await page.evaluate(()=>[g.hero.y,g.lyra.y,g.partyQuestItems,g.enemyRules1074.q035CoreLift,ascLocationQuestRules33627.q035LocationAvailable(g,'L123')]))
+  .toEqual([3,3,['LT171'],completed.used,true]);
+});
+
 test('Quest transition: Q036 solo opens with its Regulator-damaged Ward and preserves it through save and reload',async({page})=>{
  await open(page);
  await page.evaluate(source=>{init('Q001',['Rowan']);(0,eval)('('+source+')')();lobbyClose();render()},prepareMountainHeart.toString());
@@ -355,7 +741,7 @@ test('Quest transition: Q036 room persists the Mountain Heart opening and earned
  }finally{await connected.close()}
 });
 
-function prepareMountainHeartDecision({wardHp=0,kingHp=0,emberCraft=false,crystalCraft=false}={}){
+function prepareMountainHeartDecision({wardHp=0,kingHp=0,emberCraft=false,crystalCraft=false,wardenCraft=false}={}){
  const party=[...g.partyHeroes];
  init('Q036',party);
  const descent={event:'WE012',quest:'Q035',day:2,outcome:'Completed'};
@@ -396,6 +782,16 @@ function prepareMountainHeartDecision({wardHp=0,kingHp=0,emberCraft=false,crysta
    addInventoryItem('Rowan',id,'loot',quantity);
   }
   for(const id of ['LT155','LT159'])if(g.lootDeck.filter(card=>card===id).length!==1)throw Error(`Fresh Q036 needs the one physical ${id}.`);
+ }
+ if(wardenCraft){
+  g.campaign.history.unshift({quest:'Q025',event:'WE009',outcome:'Completed',day:1});
+  g.campaign.questStatus.Q025='Completed';
+  if(g.equipmentDecks.Epic.filter(id=>id==='EQ085').length!==1)throw Error('Expected the one Epic Warden’s Hide.');
+  for(const [id,quantity] of [['LT082',2],['LT086',1]]){
+   if(g.lootDeck.filter(card=>card===id).length!==quantity)throw Error('Incorrect printed stock for '+id);
+   for(let copy=0;copy<quantity;copy++)g.lootDeck.splice(g.lootDeck.indexOf(id),1);
+   addInventoryItem('Rowan',id,'loot',quantity);
+  }
  }
 }
 
@@ -658,6 +1054,92 @@ test('Quest transition: Q036 solo awards the physical Crystal with the Ember and
  await page.evaluate(payload=>{lobbyClose();applyLoadedSave(payload)},saved);
  expect(await page.evaluate(inspectEmberForge)).toEqual(crafted);
  await expect(mountainChoice(page,'Harmonize')).toHaveCount(0);
+});
+
+function inspectIronhavenVisit(game=g){
+ const available=(rows,id)=>(rows||[]).reduce((sum,row)=>sum+(typeof row==='string'?Number(row===id):row?.id===id?Number(row.qty??1):0),0);
+ const items=game.inventory.Rowan;
+ return {held:Object.fromEntries(['LT068','LT082','LT086','LT159','EQ085'].map(id=>[id,available(items,id)])),
+  crystalStock:available(game.lootDeck,'LT159'),armorStock:available(game.equipmentDecks.Epic,'EQ085'),
+  gold:game.gold,discard:game.lootDiscard,actions:game.heroRuntimeStates.Rowan.actions,
+  tiles:Object.fromEntries(Object.entries(game.tiles).map(([key,tile])=>[key,tile.id])),
+  positions:Object.fromEntries(game.partyHeroes.map(hero=>{
+   const position=hero==='Rowan'?game.heroRuntimeStates.Rowan:game.lyra;
+   return [hero,{x:position.x,y:position.y}];
+  }))};
+}
+
+async function craftWardenAtVisitedIronhaven(page){
+ const before=await page.evaluate(inspectIronhavenVisit);
+ expect(before).toMatchObject({held:{LT068:1,LT082:2,LT086:1,LT159:1,EQ085:0},crystalStock:0,armorStock:1,tiles:{'0,0':'L124'}});
+ expect(Object.values(before.tiles)).not.toContain('L088');
+ await page.getByRole('button',{name:'Downtime: Shop / Sell / Trade / Craft / Equipment',exact:true}).click();
+ await page.locator('#invTabDowntime').click();
+ const activity=page.locator('[data-downtime-hero33622="Rowan"]');
+ await activity.getByRole('button',{name:'Craft',exact:true}).click();
+ await expect(activity).toContainText('Chosen: Craft');
+ await page.locator('#invTabCrafting').click();
+ await page.locator('#craftSearch').fill('CR102');
+ const warden=page.locator('#craftingList .craftRecipe').filter({hasText:'CR102 — Warden\'s Hide'});
+ const craft=warden.getByRole('button',{name:'Craft',exact:true});
+ await expect(craft).toBeDisabled();
+ await page.getByRole('button',{name:'Visit Ironhaven Master Workbench',exact:true}).click();
+ await expect(page.locator('#craftLocation')).toHaveText('Rowan · Ironhaven · Master Workbench');
+ await expect(warden).toContainText('Crystal of Creation covers one Warg Hide.');
+ await expect(craft).toBeEnabled();
+ const quote=await page.evaluate(()=>recipeState(ascDowntimeRules33622.recipe('CR102'),'Rowan').downtimeCraft33622);
+ expect(quote).toMatchObject({goldSpent:135,materialSubstitution:{id:'LT086',qty:1},consumeCrystal:false});
+ expect(quote.materials.map(({id,qty})=>[id,qty])).toEqual([['LT086',1],['LT082',2],['LT068',1]]);
+ expect(await page.evaluate(inspectIronhavenVisit)).toEqual(before);
+ await craft.click();
+ const built={...before,gold:before.gold-135,armorStock:0,discard:['LT086','LT082','LT082','LT068'],held:{LT068:0,LT082:0,LT086:0,LT159:1,EQ085:1}};
+ await expect.poll(()=>page.evaluate(inspectIronhavenVisit)).toEqual(built);
+ await expect(craft).toBeDisabled();
+ return built;
+}
+
+test('Ironhaven visit: earned Q036 Crystal crafts stocked Warden’s Hide and preserves the solo finale board',async({page})=>{
+ await open(page);
+ await seedSoloMountainDecision(page,{kingHp:1,crystalCraft:true,wardenCraft:true});
+ await earnMountainEmber(page,true);
+ const built=await craftWardenAtVisitedIronhaven(page);
+ const save=await page.evaluate(()=>buildSaveFile('Warden’s Hide from Ironhaven'));
+ await page.reload({waitUntil:'domcontentloaded'});
+ await page.waitForFunction(()=>window.ascQuestTransition33626?.ready());
+ await page.evaluate(payload=>{lobbyClose();applyLoadedSave(payload)},save);
+ expect(await page.evaluate(inspectIronhavenVisit)).toEqual(built);
+});
+
+test('Ironhaven visit: native Q036 room crafting saves the exact Warden’s Hide without moving the party',async({browser})=>{
+ const connected=await room(browser,2,{fromDisk:true,orderedJoin:true,prepare:prepareMountainHeartDecision,prepareArgs:{kingHp:1,crystalCraft:true,wardenCraft:true}});
+ const [host,peer]=connected.pages;
+ try{
+  await host.evaluate(()=>ascRoomTurn33618.claim());
+  await host.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Rowan');
+  await host.evaluate(()=>{
+   const send=mpSend;
+   mpSend=function(type,data){
+    if(type==='DOWNTIME_COMMAND'&&data.op==='CRAFT_RECIPE')window.ironhavenCraftCommand=structuredClone(data);
+    return send.apply(this,arguments);
+   };
+  });
+  await earnMountainEmber(host,true);
+  const built=await craftWardenAtVisitedIronhaven(host);
+  await expect.poll(()=>peer.evaluate(inspectIronhavenVisit)).toEqual(built);
+  const command=await host.evaluate(()=>ironhavenCraftCommand);
+  expect(command).toMatchObject({hero:'Rowan',op:'CRAFT_RECIPE',recipeId:'CR102',craftSite:'L088'});
+  const ack=await host.evaluate(id=>questPackets.find(packet=>packet.type==='DOWNTIME_COMMAND_ACK'&&packet.data?.id===id)?.data?.result,command.id);
+  expect(ack).toMatchObject({materialSubstitution:{id:'LT086',qty:1},consumeCrystal:false,goldSpent:135});
+  const replayAt=await host.evaluate(()=>{const at=questPackets.length;mpSend('DOWNTIME_COMMAND',ironhavenCraftCommand);return at});
+  await host.waitForFunction(at=>questPackets.slice(at).some(packet=>packet.type==='DOWNTIME_COMMAND_ACK'&&packet.data?.duplicate),replayAt);
+  const persisted=JSON.parse(fs.readFileSync(path.join(server.dir,`${connected.code}.json`),'utf8')).state.game;
+  expect(inspectIronhavenVisit(persisted)).toEqual(built);
+  await peer.reload({waitUntil:'domcontentloaded'});
+  await peer.waitForFunction(()=>window.ascQuestTransition33626?.ready());
+  await peer.evaluate(code=>{lobbySetMultiplayerControls('remote',code,'Lyra');mpConnect()},connected.code);
+  await peer.waitForFunction(()=>mpJoinReady&&document.body.dataset.ascAdventureActive==='1'&&g.campaign.currentQuest==='Q036');
+  await expect.poll(()=>peer.evaluate(inspectIronhavenVisit)).toEqual(built);
+ }finally{await connected.close()}
 });
 
 test('Quest transition: Q036 room Crystal substitutes once per craft, survives replay, and persists through rejoin',async({browser})=>{
@@ -3017,5 +3499,143 @@ test('Quest transition: Q060 rejects Retreat and a real two-Hero defeat ends Cam
   const rejoined=await canonical(peer);
   expect(rejoined.campaign.history).toEqual(saved.campaign.history);
   expect(rejoined.campaign.c5FinaleState).toEqual(saved.campaign.c5FinaleState);
+ }finally{await connected.close()}
+});
+
+test('LT149 room adds the exact sixth opening Hero card without Ascendance Tokens and replays only once',async({browser})=>{
+ test.setTimeout(90000);
+ const connected=await room(browser,2,{prepare:()=>{
+  g.round=10;g.phase='Hero Phase';
+  Object.assign(g.campaign,{currentQuest:'Q001',activeEvent:'WE001',day:2,downtime:true,
+   usesAscendanceTokens:false,ascendanceTokens:4,lastQuestOutcome:{quest:'Q001',outcome:'Completed',event:'WE001',day:1},
+   history:[{quest:'Q001',outcome:'Completed',event:'WE001',day:1}],afterQuestExploreDismissed32920:{Q001:true},
+   afterQuestExplore32920:{active:false,quest:'Q001'}});
+  g.campaign.questStatus.Q001='Completed';g.campaign.questStatus.Q002='Available';g.tiles['0,0'].enemies=[];
+  g.inventory.Lyra=[{key:'loot:LT149',kind:'loot',id:'LT149',qty:1}];
+  g.lootDeck=g.lootDeck.filter(id=>id!=='LT149');render();
+ }});
+ const [owner,peer]=connected.pages;
+ try{
+  await settleFixtureWrites(connected);
+  await owner.evaluate(()=>{
+   const send=mpSend;window.shardOpeningProbe=null;window.shardOpeningCommand=null;
+   mpSend=function(type,data){
+    if(type==='QUEST_TRANSITION_33626'&&data.state.game.lyraHand.length===6){
+     const proposed=structuredClone(data),g=proposed.state.game;
+     const sixth=g.lyraHand.pop();g.lyraDeck.unshift(sixth);delete g.relicShardQuest33612;
+     window.shardOpeningProbe={originalHand:g.lyraHand.map(card=>card.uid),top:sixth.uid,drawCount:g.lyraDeck.length};
+     window.shardOpeningCommand=proposed;
+     return send.call(this,type,proposed);
+    }
+    return send.apply(this,arguments);
+   };
+  });
+  await owner.getByRole('button',{name:/^Begin Q002/}).click();
+  await expect(owner.getByRole('dialog')).toContainText('Q002');
+  await owner.locator('#questNarrativeBegin3341').click();
+  await owner.waitForFunction(()=>!!ascQuestTransition33626.result()&&!ascQuestTransition33626.pending(),null,{timeout:9000}).catch(async error=>{
+   throw new Error(error.message+' '+JSON.stringify(await owner.evaluate(()=>({pending:ascQuestTransition33626.pending(),probe:shardOpeningProbe,packets:questPackets.slice(-12).map(packet=>[packet.type,packet.data?.reason]),recent:g.adventureLog?.slice(0,9),room:ascendancePartyLobby32759().players.map(p=>[p.hero,p.isHost])}))));
+  });
+  const result=await owner.evaluate(()=>ascQuestTransition33626.result());expect(result.accepted,result.reason).toBe(true);
+  const probe=await owner.evaluate(()=>shardOpeningProbe);
+  expect(probe.originalHand).toHaveLength(5);expect(probe.top).toBeTruthy();
+  const expected={quest:'Q002',tokenCount:4,hand:[...probe.originalHand,probe.top],deck:probe.drawCount-1,stock:0,held:1,marked:true};
+  const read=page=>page.evaluate(()=>({quest:g.campaign.currentQuest,tokenCount:g.campaign.ascendanceTokens,
+   hand:g.lyraHand.map(card=>card.uid),deck:g.lyraDeck.length,stock:g.lootDeck.filter(id=>id==='LT149').length,
+   held:countInventoryItem('Lyra','LT149'),marked:g.relicShardQuest33612?.['Q002:2:0']}));
+  await expect.poll(()=>read(owner)).toEqual(expected);await expect.poll(()=>read(peer)).toEqual(expected);
+  await owner.evaluate(()=>mpSend('QUEST_TRANSITION_33626',shardOpeningCommand));
+  await owner.waitForFunction(()=>questPackets.some(packet=>packet.type==='QUEST_TRANSITION_ACK_33626'&&packet.data.duplicate===true));
+  const saved=JSON.parse(fs.readFileSync(path.join(server.dir,connected.code+'.json'),'utf8')).state.game;
+  expect(saved.lyraHand.map(card=>card.uid)).toEqual(expected.hand);
+  expect(saved.lyraDeck).toHaveLength(expected.deck);
+  await peer.reload({waitUntil:'domcontentloaded'});
+  await peer.waitForFunction(()=>window.ascQuestTransition33626?.ready());
+  await peer.evaluate(code=>{lobbySetMultiplayerControls('remote',code,'Lyra');mpConnect()},connected.code);
+  await peer.waitForFunction(()=>mpJoinReady&&document.body.dataset.ascAdventureActive==='1'&&g.campaign.currentQuest==='Q002');
+  await expect.poll(()=>read(peer)).toEqual(expected);
+ }finally{await connected.close()}
+});
+
+function inspectEldergroveContinuation(game=g){
+ const c=game.campaign;
+ const carry={
+  instance:c.instanceId32537,heroes:game.partyHeroes,inventory:game.inventory,equipped:game.equipped,
+  equipmentInstances:game.equippedInstances1061,gold:game.gold,xp:game.xp,levels:game.levels,reputation:game.reputation,
+  factionReputation:c.factionReputation3342,professions:c.professionMastery3280,stash:c.partyStash1061,
+  items:game.partyQuestItems,loot:game.lootDeck,spentLoot:game.lootDiscard,equipmentDecks:game.equipmentDecks,
+  choices:c.c3MountainHeartChoice,victory:c.c3CampaignVictory,title:c.c3HeartwardensUnlocked,
+  instability:c.c3Instability,facilities:c.c3SavedFacilities,history:c.history,finale:c.questRewardReceipts33622,
+  last:c.lastQuestOutcome,standalone:c.c4StandaloneApplied===true,
+ };
+ return {carry,quest:c.currentQuest,event:c.activeEvent,day:c.day,blight:c.c4Blight,ended:c.campaignEnded,
+  downtime:c.downtime,round:game.round,phase:game.phase,tile:game.tiles['0,0']?.id,locations:game.pool.map(tile=>tile.id).sort()};
+}
+function expectEldergrove(after,before){
+ expect(after.carry).toEqual(before.carry);
+ expect(after.carry.standalone).toBe(false);
+ expect(after).toMatchObject({quest:'Q037',event:'WE013',day:1,blight:2,ended:false,downtime:false,round:1,
+  phase:'Hero Phase',tile:'L125',locations:['L126','L127','L129','L132','L133','L134','L135','L136']});
+}
+
+test('Q036 continuation: an earned Mountain Heart save can continue in solo through the World Map without any entry package',async({page})=>{
+ await open(page);await seedSoloMountainDecision(page,{kingHp:1,emberCraft:true});
+ const awarded=await earnMountainEmber(page);
+ expect(awarded.inventory.Rowan).toMatchObject({LT155:1,LT159:1});
+ await expect(page.locator('#questTransition [data-continue-to-eldergrove1061]')).toBeEnabled();
+ await expect(page.locator('#questTransition').getByRole('button',{name:'Advance to WE013'})).toHaveCount(0);
+ const before=await page.evaluate(inspectEldergroveContinuation);
+ expect(before).toMatchObject({quest:'Q036',event:'WE012',day:4,ended:true,downtime:true,tile:'L124',carry:{standalone:false}});
+ const save=await page.evaluate(()=>buildSaveFile('Finished Ironhaven before continuation'));
+ await page.reload({waitUntil:'domcontentloaded'});
+ await page.waitForFunction(()=>window.ascQuestTransition33626?.ready());
+ await page.evaluate(state=>{lobbyClose();applyLoadedSave(state)},save);
+ await expect(page.locator('#questTransition [data-continue-to-eldergrove1061]')).toBeEnabled();
+ await page.evaluate(()=>openWorldMap3342('verdant'));
+ await page.locator('#wmQuests3342').click();
+ await expect(page.locator('#wmQuestGrid3342 [data-q="Q038"]')).toContainText('Unavailable');
+ await page.locator('#wmQuestGrid3342 [data-q="Q037"]').click();
+ const begin=page.locator('#questNarrativeBegin3341');
+ await expect(begin).toBeVisible();
+ await begin.click();
+ await page.waitForFunction(()=>g.campaign.currentQuest==='Q037');
+ const after=await page.evaluate(inspectEldergroveContinuation);
+ expectEldergrove(after,before);
+ await expect(page.locator('#questTransition [data-continue-to-eldergrove1061]')).toHaveCount(0);
+});
+
+test('Q036 continuation: the host starts Q037 once for both room clients and the same earned party rejoins',async({browser})=>{
+ const connected=await room(browser,2,{fromDisk:true,orderedJoin:true,prepare:prepareMountainHeartDecision,prepareArgs:{kingHp:1,emberCraft:true}});
+ const [host,peer]=connected.pages;
+ try{
+  await host.evaluate(()=>ascRoomTurn33618.claim());
+  await host.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Rowan');
+  const awarded=await earnMountainEmber(host);
+  expect(awarded.inventory.Rowan).toMatchObject({LT155:1,LT159:1});
+  const before=await host.evaluate(inspectEldergroveContinuation,await canonical(host));
+  await expect(host.locator('#questTransition [data-continue-to-eldergrove1061]')).toBeEnabled();
+  await expect(peer.locator('#questTransition [data-continue-to-eldergrove1061]')).toBeDisabled();
+  await host.evaluate(()=>{
+   const send=mpSend;
+   mpSend=function(type,data){
+    if(type==='QUEST_TRANSITION_33626')window.continuationCommand=structuredClone(data);
+    return send.apply(this,arguments);
+   };
+  });
+  await host.locator('#questTransition [data-continue-to-eldergrove1061]').click();
+  await host.waitForFunction(()=>questPackets.some(packet=>packet.type==='QUEST_TRANSITION_ACK_33626'&&packet.data?.receipt?.quest==='Q037'));
+  const after=await host.evaluate(inspectEldergroveContinuation,await canonical(host));
+  expectEldergrove(after,before);
+  await expect.poll(()=>peer.evaluate(inspectEldergroveContinuation)).toEqual(after);
+  const replayAt=await host.evaluate(()=>{const at=questPackets.length;mpSend('QUEST_TRANSITION_33626',continuationCommand);return at});
+  await host.waitForFunction(at=>questPackets.slice(at).some(packet=>packet.type==='QUEST_TRANSITION_ACK_33626'&&packet.data?.duplicate),replayAt);
+  await peer.reload({waitUntil:'domcontentloaded'});
+  await peer.waitForFunction(()=>window.ascQuestTransition33626?.ready());
+  await peer.evaluate(code=>{lobbySetMultiplayerControls('remote',code,'Lyra');mpConnect()},connected.code);
+  await peer.waitForFunction(()=>mpJoinReady&&document.body.dataset.ascAdventureActive==='1'&&g.campaign.currentQuest==='Q037');
+  await expect.poll(()=>peer.evaluate(inspectEldergroveContinuation)).toEqual(after);
+  await host.evaluate(()=>ascRoomTurn33618.claim());
+  await host.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Rowan');
+  expectEldergrove(await host.evaluate(inspectEldergroveContinuation,await canonical(host)),before);
  }finally{await connected.close()}
 });

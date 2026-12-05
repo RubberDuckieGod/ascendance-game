@@ -367,6 +367,7 @@
   if(receipt.key!==key||receipts(g)[key]!==receipt)return null;
   return receipt;
  }
+ const verifiedMountainHeartVictory=g=>!!mountainHeartLootReceipt(g);
  function restoreMountainHeartItem(g,receipt,{id,field,name,spentRecipes}){
   if(!receipt||receipt[field])return null;
   const stock=stockRules();if(!stock)return null;
@@ -516,6 +517,8 @@
   if(!SPECS[qid])return {error:'Quest rewards are not authored for this Quest.'};
   if(qid!==String(c.currentQuest||''))return {error:'Quest completion does not match the current Quest.'};
   if(qid==='Q036'&&(!mountainHeartChoices.includes(options.mountainHeartChoice)||!mountainHeartReady(before)))return {error:'Resolve the Mountain Heart choice before completing Q036.'};
+  if(qid==='Q038'&&before.roomAuthority3300&&!worldRules()?.q038Ready(before))return {error:'Recover the Cure Ingredients before completing Q038.'};
+  if(qid==='Q039'&&before.roomAuthority3300&&!worldRules()?.q039Victory(options.phaseResult?after:before))return {error:'Destroy all Root Veins and defeat the Blightheart Matron before claiming the Sample.'};
   if(qid==='Q048'&&(!hollowBloomChoices.includes(options.hollowBloomChoice)||!hollowBloomReady(before)))return {error:'Resolve the Hollow Bloom choice before completing Q048.'};
   if(qid==='Q060'){
    const proof=drownedTideReady(before)&&drownedTide.readEvidence(before);
@@ -566,6 +569,12 @@
   if(qid==='Q062'&&key==='glasswrights')return !!c.c56Quest?.flags?.optional?.survivor;
   return true;
  }
+ function forgottenKingCrownBonus(before,after,quest,awards){
+  const row=SPECS[quest];
+  if(row?.type!=='Main'||!party(before).some(hero=>(before.inventory?.[hero]||[]).some(item=>item.kind==='loot'&&item.id==='LT139'&&Number(item.qty)>0)))return 0;
+  return Number(Object.entries(awards??reputationAwards(row)).some(([score,amount])=>
+   amount>0&&(score==='general'||conditionalFaction(after,quest,score))));
+ }
  function draw(g,hero,rarity,random,exactRarity=false){
   let deck=g.equipmentDecks?.[rarity],id;
   if(rarity==='AnyParty'){
@@ -589,6 +598,15 @@
   const row=SPECS[found.quest],trial=clone(before),c=trial.campaign,alive=surviving(survivorState).filter(h=>party(before).includes(h)),n=Math.max(1,Math.min(4,party(before).length)),mult={1:.75,2:1,3:1.25,4:1.5}[n];
   const gold=5*Math.round(row.gold*mult/5)+(found.quest==='Q001'&&Number(after.campaign.q001.rescued)===4?15:0),xpByHero={},awards=[],owed=[],rep=reputationAwards(row),faction={};
   const receipt={quest:found.quest,instance:instance(before),event:c.activeEvent||'NONE',day:Number(found.last.day),key:found.key,source:options.phaseResult?'phase-result':'compatibility-transition',at:typeof options.now==='function'?options.now():options.now||new Date().toISOString()};
+  if(found.quest==='Q039'){
+   const evidence=(options.phaseResult?after:before).campaign.c34Quest?.flags?.q039MatronDefeat;
+   if(evidence){
+    receipt.q039Matron=clone(evidence);
+    if(after.campaign.activeEvent===before.campaign.activeEvent){
+     after.campaign.c4Blight=Math.max(0,Number(before.campaign.c4Blight??2)-Number(evidence.round<=7));
+    }
+   }
+  }
   if(found.quest==='Q054')receipt.q054Cathedral=clone(found.last.q054Cathedral);
   if(found.quest==='Q055')receipt.q055Maelstrom=clone(found.last.q055Maelstrom);
   if(found.quest==='Q060')receipt.q060Leviathan=clone(found.last.q060Leviathan);
@@ -608,9 +626,10 @@
   trial.gold=Number(trial.gold||0)+gold;trial.xp??={};trial.levels??={};
   for(const h of alive){trial.xp[h]=Number(trial.xp[h]||0)+row.xp;xpByHero[h]=row.xp;trial.levels[h]=XP_AT.filter(x=>x<=trial.xp[h]).length}
   let general=Number(rep.general||0);
-  if(general>0&&row.type==='Main'&&party(before).some(h=>(before.inventory?.[h]||[]).some(item=>item.kind==='loot'&&item.id==='LT139'&&Number(item.qty)>0)))general++;
+  if(Number(trial.reputation||0)+general<6)general+=forgottenKingCrownBonus(before,after,found.quest,rep);
   trial.reputation=Number(trial.reputation||0)+general;c.factionReputation3342??={};
-  for(const [key,value]of Object.entries(rep))if(key!=='general'&&conditionalFaction(after,found.quest,key)){c.factionReputation3342[key]=Math.max(-5,Math.min(6,Number(c.factionReputation3342[key]||0)+value));faction[key]=value}
+  const rewardEvidence=found.quest==='Q038'&&before.roomAuthority3300?before:after;
+  for(const [key,value]of Object.entries(rep))if(key!=='general'&&conditionalFaction(rewardEvidence,found.quest,key)){c.factionReputation3342[key]=Math.max(-5,Math.min(6,Number(c.factionReputation3342[key]||0)+value));faction[key]=value}
   const random=options.random||Math.random,first=alive[0]||party(before)[0];
   let recipients=[];
   if(row.equip?.endsWith('Each'))recipients=(found.quest==='Q060'?alive:party(before)).map(h=>({hero:h,rarity:row.equip.slice(0,-4)}));
@@ -627,6 +646,11 @@
   const trophies=provenGoblinVictory&&settleGoblinTrophies(trial,'Q012-victory',receipt.day,{actor:options.actor});
   c.questRewardEquipmentOwed33622=[...(c.questRewardEquipmentOwed33622||[]),...owed];
   const final={...receipt,gold,xpByHero,reputation:general,factionReputation:faction,equipment:awards,pendingEquipment:owed,questItems:banner?[ancientBanner]:row.item?[row.item]:[]};
+  if(found.quest==='Q038'&&rewardEvidence.campaign.c34Quest?.flags?.optional?.nemi===true){
+   before.campaign.c4FirstCureDistilled=true;
+   before.campaign.c4MasterHerbalistSaved=true;
+   final.nemiRescued=true;
+  }
   if(writ){
    final.q012HeroWrit1061=writ;
    if(writ.status==='awarded')final.questItems.push(heroWrit);
@@ -660,6 +684,10 @@
   if(!before?.campaign||!after?.campaign)return after;
   after.campaign.questRewardReceipts33622=clone(before.campaign.questRewardReceipts33622||{});
   after.campaign.questRewardEquipmentOwed33622=clone(before.campaign.questRewardEquipmentOwed33622||[]);
+  for(const field of ['c4FirstCureDistilled','c4MasterHerbalistSaved']){
+   if(instance(before)===instance(after)&&before.campaign[field]===true)after.campaign[field]=true;
+   else delete after.campaign[field];
+  }
   if(instance(before)===instance(after)){
    if(before.campaign.q005WarChiefSignet1061)after.campaign.q005WarChiefSignet1061=clone(before.campaign.q005WarChiefSignet1061);
    else delete after.campaign.q005WarChiefSignet1061;
@@ -679,11 +707,11 @@
   return after;
  }
  function adoptPhaseResult(before,after,options={}){return awardTransition(before,after,{...options,phaseResult:true,resourcesAlreadyApplied:true})}
- return {version:'3.36.22',spec,questIds:Object.keys(SPECS),completion,awardTransition,adoptPhaseResult,preserve,receipts,receiptKey,
+ return {version:'3.36.22',spec,questIds:Object.keys(SPECS),completion,awardTransition,forgottenKingCrownBonus,adoptPhaseResult,preserve,receipts,receiptKey,
   settleWarChiefSignet,
   goblinBannerVictoryReady,gainAncientBanner,historicalGoblinBanner,goblinTrophyIds,goblinTrophyVictory,settleGoblinTrophies,historicalGoblinTrophies,
   heroWrit,settleHeroWrit,historicalHeroWrit,
-  mountainHeartChoices,mountainHeartReady,mountainHeartChoiceReceipt,preserveMountainHeart,finishMountainHeart,restoreMountainHeartEmber,restoreMountainHeartLoot,
+  mountainHeartChoices,mountainHeartReady,mountainHeartChoiceReceipt,preserveMountainHeart,finishMountainHeart,verifiedMountainHeartVictory,restoreMountainHeartEmber,restoreMountainHeartLoot,
   hollowBloomChoices,hollowBloomReady,hollowBloomChoiceReceipt,preserveHollowBloom,finishHollowBloom,
   drownedTideChoices,drownedTideReady,drownedTideChoiceReceipt,preserveDrownedTide,finishDrownedTide,q055VictoryEvidence,equipmentCatalog:clone(EQUIPMENT)};
 });

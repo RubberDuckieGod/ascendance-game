@@ -80,11 +80,12 @@
     inputs.append(saved);
    }
    if(inputs.childElementCount)branch.append(inputs);
-   const alternate=recipe.ironwood;
-   if(alternate){
+   for(const alternate of recipe.alternatives){
     const qty=alternate.qty*quantity,option=element('div',null,'craftingTreeNote1061');
     option.dataset.craftingTreeSubstitute=alternate.id;
-    option.append(`Replace ${qty} × `,link(alternate.replaces,alternate.replacesName),` with ${qty} × `,link(alternate.id,alternate.name),'.');
+    if(alternate.asNeeded)option.append(`If needed, use up to ${qty} × `,link(alternate.id,alternate.name),
+     ' in place of the same number of ',link(alternate.replaces,alternate.replacesName),'.');
+    else option.append(`Replace ${qty} × `,link(alternate.replaces,alternate.replacesName),` with ${qty} × `,link(alternate.id,alternate.name),'.');
     branch.append(option);
    }
    list.append(branch);
@@ -94,10 +95,12 @@
 
  function renderUses(item){
   const list=element('ul',null,'craftingTreeList1061');
-  for(const {recipe,qty,retained,replacesName} of item.uses){
+  for(const {recipe,qty,retained,replacesName,asNeeded} of item.uses){
    const row=element('li',null,'craftingTreeBranch1061');
    row.dataset.craftingTreeUse=recipe.id;row.dataset.quantity=qty;
-   const fields=[recipe.id,recipe.name!==recipe.result?recipe.name:'',retained?'Retained':replacesName?`Optional: replace ${qty} × ${replacesName} with ${qty} × ${item.name}`:`Uses ${qty} × ${item.name}`].filter(Boolean);
+   const use=asNeeded?`Can replace up to ${qty} × ${replacesName} if needed`:
+    replacesName?`Optional: replace ${qty} × ${replacesName} with ${qty} × ${item.name}`:`Uses ${qty} × ${item.name}`;
+   const fields=[recipe.id,recipe.name!==recipe.result?recipe.name:'',retained?'Retained':use].filter(Boolean);
    row.append(link(recipe.outputKey,recipe.result,recipe.id),element('div',fields.join(' · '),'craftingTreeMeta1061'));
    list.append(row);
   }

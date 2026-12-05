@@ -6,6 +6,7 @@ const quest=g=>g?.campaign?.currentQuest, active=g=>!!quest(g)&&!R.terminal(g);
 const ext=g=>{const s=S.store(g);return s.extra1058??={};};
 const body=(g,h)=>h==='Aldric'?g:h==='Lyra'?g.lyra:h==='Seraphine'?g.seraphine:g.heroRuntimeStates?.[h]||g.extraHeroes?.[h];
 const living=g=>(g.partyHeroes||[]).filter(h=>Number(body(g,h)?.hp)>0);
+const holdsPartyQuestItem=(g,id)=>(g.partyQuestItems||[]).some(item=>(typeof item==='string'?item:item?.id)===id&&(typeof item==='string'||item.qty==null||Number(item.qty)>0));
 const pos=(g,h)=>h==='Aldric'?g.hero:body(g,h);
 const at=p=>p?Number(p.x)+','+Number(p.y):'';
 const eid=e=>String(e?.workbookId||e?.enemyId||e?.type||'');
@@ -74,11 +75,37 @@ function abandonEscorts(g){if(!R.terminal(g))return false;let changed=false;for(
 // a legal authored action/entry; no generic client-supplied roll producer.
 function pending(g){return (g?.partyResourceSources1058?.scope===R.scope(g)?g.partyResourceSources1058.extra1058?.rolls:[])?.find(p=>!p.resolved)||null;}
 function enqueue(g,actor,source,tileKey,stamp,roll,extra={}){if(!active(g)||!g.partyHeroes?.includes(actor)||!g.tiles?.[tileKey])return null;const s=ext(g);s.rollStamps??={};s.rolls??=[];const k=source+':'+stamp;if(own(s.rollStamps,k))return null;const result=roll(6);if(!Number.isInteger(result)||result<1||result>6)return null;s.rollStamps[k]=true;const p={kind:source.startsWith('Q')?'quest-roll':'hazard',source,tileKey,actor,sides:6,result,scope:R.scope(g),round:Number(g.round),resolved:false,...extra};s.rolls.push(p);return p;}
-function entry(g,actor,from,to,roll,opts={}){const k=at(to),t=g.tiles?.[k];if(!active(g)||at(from)===k||!t||!S.connected(g,at(from)).includes(t))return [];const out=[];const add=(source,stamp,extra)=>{const p=enqueue(g,actor,source,k,stamp,roll,extra);if(p)out.push(p);};if(t.id==='L025')add('L025_TRAP',t.id);if(t.id==='L028')add('L028_SPORES',t.id);if(t.id==='L029'&&opts.forced===true)add('L029_DEBRIS',opts.commandId||g.round,{victim:actor});if(['Q023','Q035','Q047'].includes(quest(g))&&k!=='0,0'&&(quest(g)!=='Q023'||/Underground|Buried/i.test([t.terrain,t.type,...(t.traits||[])].join(' ')))){const s=ext(g);s.entered??={};if(!own(s.entered,k)){s.entered[k]=true;if(!ecount(g,t))add(quest(g)+'_PURSUIT',k);}}return out;}
+function pursuitEntry(g,actor,k,roll){
+ const id=quest(g),tile=g.tiles?.[k];
+ if(!active(g)||!tile||!['Q023','Q035','Q047'].includes(id)||k==='0,0'||
+    id==='Q023'&&!/Underground|Buried/i.test([tile.terrain,tile.type,...(tile.traits||[])].join(' ')))return null;
+ const state=ext(g);state.entered??={};
+ if(own(state.entered,k))return null;
+ state.entered[k]=true;
+ return ecount(g,tile)?null:enqueue(g,actor,id+'_PURSUIT',k,k,roll);
+}
+function entry(g,actor,from,to,roll,opts={}){const k=at(to),t=g.tiles?.[k];if(!active(g)||at(from)===k||!t||!S.connected(g,at(from)).includes(t))return [];const out=[];const add=(source,stamp,extra)=>{const p=enqueue(g,actor,source,k,stamp,roll,extra);if(p)out.push(p);};if(t.id==='L025')add('L025_TRAP',t.id);if(t.id==='L028')add('L028_SPORES',t.id);if(t.id==='L029'&&opts.forced===true)add('L029_DEBRIS',opts.commandId||g.round,{victim:actor});const pursuit=pursuitEntry(g,actor,k,roll);if(pursuit)out.push(pursuit);return out;}
 function attack(g,actor,commandId,roll,heavy){const k=at(pos(g,actor)),t=g.tiles?.[k];if(!active(g)||!t)return null;let source,stamp;if(t.id==='L017'&&heavy){source='L017_STRUCTURE';stamp=g.round;}if(t.id==='L018'&&heavy){source='L018_RUBBLE';stamp=g.round;}if(t.id==='L031'&&heavy){source='L031_CHARGES';stamp=g.activeEncounter320?.token||g.mechanics33621?.encounterSerial||'scripted';}if(t.id==='L033'){source='L033_BURST';stamp=commandId;}return source?enqueue(g,actor,source,k,t.id+':'+stamp,roll):null;}
 function attune(g,actor,roll){const t=S.tileAt(g,actor),s=g.campaign?.c34Quest;const targets=Object.entries(s?.objectives||{}).filter(([,o])=>o.loc==='L113'&&Number(o.hp)>0);if(quest(g)!=='Q032'||t?.id!=='L113'||ecount(g,t)||!targets.length||pending(g))return fail('Attune requires an unresolved Tone and a clear Resonance Chamber.');return enqueue(g,actor,'Q032_TONE',at(pos(g,actor)),targets[0][0],roll,{tone:targets[0][0]})||fail('This Tone has already been rolled.');}
 function finishRoll(g,actor,env={}){const p=pending(g);if(!p||p.actor!==actor||p.round!==Number(g.round)||p.scope!==R.scope(g))return fail('No pending authored roll for this Hero.');const t=g.tiles?.[p.tileKey];if(!t)return fail('The hazard Location changed.');const n=p.result,st=body(g,p.victim||actor);let spawned=0,heroChanged=false,combatChanged=false,exploration=false;
- const damage=(h,n,source)=>{if(env.damage)env.damage(g,h,n,source);else{const b=body(g,h);if(b)b.hp=Math.max(0,Number(b.hp||0)-n);}heroChanged=true;};
+ const damage=(h,n,source)=>{
+  const node=typeof module==='object'&&module.exports;
+  const statuses=node?require('./status-rules-33627.js'):globalThis.ascStatusRules33627;
+  const world=node?require('./enemy-world-v1074.js'):globalThis.ascEnemyWorld1074;
+  if(source==='L033_BURST'){
+   const target=body(g,h);
+   const amount=statuses.has(target,'Fireproof')?0:statuses.trailwiseDamage(g,h,n,{encounter:world.encounter(g),log:env.log});
+   if(amount&&env.damage)env.damage(g,h,amount,source,{damageType:'Fire'});
+   else if(amount)statuses.heroDamage(g,h,amount,{damageType:'Fire',log:env.log});
+   if(amount&&Number(target?.hp)<=0)statuses.markHeroDefeated(g,h);
+   heroChanged=true;
+   return;
+  }
+  const amount=p.kind==='hazard'?statuses?.trailwiseDamage(g,h,n,{encounter:world?.encounter(g),log:env.log})??n:n;
+  if(amount&&env.damage)env.damage(g,h,amount,source);
+  else if(amount){const b=body(g,h);if(b)b.hp=Math.max(0,Number(b.hp||0)-amount)}
+  heroChanged=true;
+ };
  const heal=(h,n)=>{if(env.heal)env.heal(g,h,n);else{const b=body(g,h);if(b&&b.hp>0)b.hp=Math.min(Number(b.maxHp||b.hp),b.hp+n);}heroChanged=true;};
  const spawn=(tile,id,count=1)=>{if(typeof env.spawn!=='function')throw Error('Missing authorized Enemy factory');const x=env.spawn(tile,id,count);spawned+=x;combatChanged||=x>0;};
  const allDamage=()=>{for(const h of living(g))if(at(pos(g,h))===p.tileKey)damage(h,1,p.source);for(const e of t.enemies||[])if(Number(e.hp)>0){e.hp=Math.max(0,e.hp-1);combatChanged=true;}};
@@ -88,9 +115,9 @@ function finishRoll(g,actor,env={}){const p=pending(g);if(!p||p.actor!==actor||p
  if(p.source==='L017_STRUCTURE'&&n===6||p.source==='L031_CHARGES'&&n>=4)allDamage();
  if(p.source==='L018_RUBBLE'&&n>=5){t.rubble1058=true;t.traits=[...new Set([...(t.traits||[]),'Difficult Terrain'])];exploration=true;}
  if(p.source==='L033_BURST'&&n===1||p.source==='L035_FORGE'&&n===1)damage(actor,1,p.source);
- if(p.source==='Q032_TONE'){const s=g.campaign.c34Quest,o=s.objectives[p.tone];if(!o||o.hp<=0)return fail('Tone already resolved.');let die=n;if(die<=2&&(g.campaign.c3EddaSupport||g.campaign.c3EddaRescued)&&!s.flags?.eddaTone1058){(s.flags??={}).eddaTone1058=true;die=3;}if(die<=2)damage(actor,1,p.source);else if(die>=5)heal(actor,1);o.hp=0;const done=Object.values(s.objectives).filter(x=>x.loc==='L113'&&x.hp<=0).length,total=Object.values(s.objectives).filter(x=>x.loc==='L113').length;if(done>=total){g.partyQuestItems??=[];if(!g.partyQuestItems.includes('LT170'))g.partyQuestItems.push('LT170');g.campaign.c3Instability=Math.max(0,Number(g.campaign.c3Instability??2)-1);}if((g.partyHeroes||[]).length>=3&&done<=((g.partyHeroes||[]).length>=4?2:1))spawn(t,'E061');}
- if(/_PURSUIT$/.test(p.source)){const defs={Q023:['E040','E041','E045'],Q035:['E058','E061','E064'],Q047:['E078','E079','E085']},ids=defs[quest(g)],id=n<=2?ids[0]:n===5?ids[1]:n===6?ids[2]:null;if(id){const s=ext(g),count=Number(s.pursuitSpawns||0);s.pursuitSpawns=count+1;const ignore=quest(g)==='Q035'&&(g.partyQuestItems||[]).includes('LT169')||quest(g)==='Q047'&&(g.campaign.c4HollowPathMapped||g.campaign.hollowPathMapped);if(!(ignore&&count===0)){const size=(g.partyHeroes||[]).length,bonus=defs[quest(g)][0];if(quest(g)==='Q023'&&size===3&&count===0)spawn(t,bonus,1);else{spawn(t,id,1);if(size>=3&&count<(size>=4?2:1))spawn(t,bonus,1);}}}}
+ if(p.source==='Q032_TONE'){const s=g.campaign.c34Quest,o=s.objectives[p.tone];if(!o||o.hp<=0)return fail('Tone already resolved.');let die=n;if(die<=2&&(g.campaign.c3EddaSupport||g.campaign.c3EddaRescued)&&!s.flags?.eddaTone1058){(s.flags??={}).eddaTone1058=true;die=3;}if(die<=2)damage(actor,1,p.source);else if(die>=5)heal(actor,1);o.hp=0;const done=Object.values(s.objectives).filter(x=>x.loc==='L113'&&x.hp<=0).length,total=Object.values(s.objectives).filter(x=>x.loc==='L113').length;if(done>=total){g.partyQuestItems??=[];if(!holdsPartyQuestItem(g,'LT170'))g.partyQuestItems.push('LT170');g.campaign.c3Instability=Math.max(0,Number(g.campaign.c3Instability??2)-1);}if((g.partyHeroes||[]).length>=3&&done<=((g.partyHeroes||[]).length>=4?2:1))spawn(t,'E061');}
+ if(/_PURSUIT$/.test(p.source)){const defs={Q023:['E040','E041','E045'],Q035:['E058','E061','E064'],Q047:['E078','E079','E085']},ids=defs[quest(g)],id=n<=2?ids[0]:n===5?ids[1]:n===6?ids[2]:null;if(id){const s=ext(g),count=Number(s.pursuitSpawns||0);s.pursuitSpawns=count+1;const ignore=quest(g)==='Q035'&&holdsPartyQuestItem(g,'LT169')||quest(g)==='Q047'&&(g.campaign.c4HollowPathMapped||g.campaign.hollowPathMapped);if(!(ignore&&count===0)){const size=(g.partyHeroes||[]).length,bonus=defs[quest(g)][0];if(quest(g)==='Q023'&&size===3&&count===0)spawn(t,bonus,1);else{spawn(t,id,1);if(size>=3&&count<(size>=4?2:1))spawn(t,bonus,1);}}}}
  p.resolved=true;return {changed:true,roll:n,source:p.source,spawned,combatChanged,heroChanged,exploration};}
 function moveBlocked(g,h){const b=body(g,h)?.partyMoveBlocked1058;return b?.round===Number(g.round)&&(b.activation==null||b.activation===g.roomAuthority3300?.activationSeq);}
-return {ext,setup,special,resolveSpecial,preserveLostChild,setupLostChild,lostChildOffers,lostChildSearch,pacify,queueSearch,directSearch,settleDirect,usesEvidence,evidenceObjective,revealExtra,eligible,drawTwo,chooseSearch,settleSearch,suspicion,evidenceGain,ledgerGain,reinforcement,ensureBattle,battleBefore,afterCombat,choiceNeeded,validateChoice,applyChoice,attachEscortEnemies,escortArrival,abandonEscorts,pending,enqueue,entry,attack,attune,finishRoll,moveBlocked};
+return {ext,setup,special,resolveSpecial,preserveLostChild,setupLostChild,lostChildOffers,lostChildSearch,pacify,queueSearch,directSearch,settleDirect,usesEvidence,evidenceObjective,revealExtra,eligible,drawTwo,chooseSearch,settleSearch,suspicion,evidenceGain,ledgerGain,reinforcement,ensureBattle,battleBefore,afterCombat,choiceNeeded,validateChoice,applyChoice,attachEscortEnemies,escortArrival,abandonEscorts,pending,enqueue,entry,pursuitEntry,attack,attune,finishRoll,moveBlocked};
 });

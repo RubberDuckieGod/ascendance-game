@@ -70,13 +70,17 @@
      sameItem: materialId === outputKey});
    }
    const materials = [...materialsById.values()];
-   const alternate = row.ironwoodAlternative;
-   const replaced = alternate && materialsById.get(itemKey(alternate.replaces));
-   const ironwood = replaced ? {
-    id: itemKey(alternate.id), name: itemName(alternate.id, alternate.name), qty: alternate.qty,
-    replaces: replaced.id, replacesName: replaced.name,
-   } : null;
-   if (ironwood) remember(ironwood.id, ironwood.name);
+   function substitution(alternate) {
+    const replaced = materialsById.get(itemKey(alternate?.replaces));
+    const alternateId = itemKey(alternate?.id), qty = Number(alternate?.qty);
+    if (!replaced || !alternateId || !Number.isSafeInteger(qty) || qty < 1 || qty > replaced.qty) return null;
+    const name = itemName(alternateId, alternate.name);
+    remember(alternateId, name);
+    return {id: alternateId, name, qty, replaces: replaced.id, replacesName: replaced.name,
+     ...(alternate.asNeeded && {asNeeded: true})};
+   }
+   const ironwood = substitution(row.ironwoodAlternative);
+   const alternatives = [ironwood, ...(row.materialAlternatives || []).map(substitution)].filter(Boolean);
    const retained = [...new Set((row.retained || []).map(itemKey).filter(Boolean))]
     .map(key => ({id: key, name: itemName(key)}));
    const blueprint = row.blueprint;
@@ -91,12 +95,13 @@
     id, name: row.name || id, resultId: row.resultId || outputKey, result, outputKey,
     profession: row.profession || '', tier: row.tier || '', tool: row.tool || '',
     gold: Number(row.gold) || 0, actions: Number(row.actions ?? row.craftActions) || 0,
-    unlock, materials, retained, masterwork, notes, ...(ironwood && {ironwood}),
+    unlock, materials, retained, masterwork, notes, alternatives, ...(ironwood && {ironwood}),
    };
    recipesById.set(id, recipe);
    addTo(producers, outputKey, recipe);
    for (const material of materials) addTo(consumers, material.id, {recipe, qty: material.qty, retained: false});
-   if (ironwood) addTo(consumers, ironwood.id, {recipe, qty: ironwood.qty, replaces: ironwood.replaces, replacesName: ironwood.replacesName});
+   for (const {id, qty, replaces, replacesName, asNeeded} of alternatives)
+    addTo(consumers, id, {recipe, qty, replaces, replacesName, ...(asNeeded && {asNeeded})});
    for (const material of retained) addTo(consumers, material.id, {recipe, qty: 1, retained: true});
   }
 

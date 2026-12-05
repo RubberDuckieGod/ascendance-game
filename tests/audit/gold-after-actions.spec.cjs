@@ -108,13 +108,13 @@ for(const {mode,finalAction,savedTracking,reward='gold'} of [...goldCases,...loo
  }
 });
 
-test('SD004 Search at the revealed Q002 Caravan claims only the authored Manifest',async({browser})=>{
- const server=await isolatedServer(),context=await browser.newContext(),page=await context.newPage(),code='CRATEMANIFEST',errors=[];
+for(const searchId of ['SD004','SD001'])test(`${searchId} Search at the revealed Q002 Caravan claims only the authored Manifest`,async({browser})=>{
+ const server=await isolatedServer(),context=await browser.newContext(),page=await context.newPage(),code='CARAVAN'+searchId,errors=[];
  let crateDialogs=0;
- page.on('dialog',dialog=>{if(dialog.message().includes('Old Supply Crate'))crateDialogs++});
+ page.on('dialog',async dialog=>{if(dialog.message().includes('Old Supply Crate'))crateDialogs++;await dialog.dismiss()});
  try{
   await open(page,server.url,errors);
-  const state=await page.evaluate(()=>{
+  const state=await page.evaluate(searchId=>{
    init('Q002',['Rowan']);lobbyClose();
    const caravan=g.pool.find(tile=>tile.id==='L047');
    if(!caravan)throw Error('Missing authored Caravan');
@@ -122,19 +122,22 @@ test('SD004 Search at the revealed Q002 Caravan claims only the authored Manifes
    g.tiles['1,0']={...caravan,enemies:[],visited:true,revealResolved:true,searchCount:0,searchLimit:2};
    g.campaign.q002.caravanRevealed=true;
    Object.assign(runtimeHeroState('Rowan'),{x:1,y:0});
-   g.gold=25;g.lootDeck=['LT002'];g.searchDeck=[structuredClone(SEARCH.find(card=>card.id==='SD004'))];
+   g.gold=25;g.lootDeck=['LT002'];g.searchDeck=[structuredClone(SEARCH.find(card=>card.id===searchId))];
    const save=serializableGameState();save.adventureStarted32723=true;save.game.adventureStarted32723=true;
    return save;
-  });
+  },searchId);
   fs.writeFileSync(path.join(server.dir,code+'.json'),JSON.stringify({room:code,state}));
   await page.evaluate(code=>{lobbySetMultiplayerControls('remote',code,'Rowan');mpFreshNewGame32529=false;mpConnect()},code);
   await page.waitForFunction(()=>mpJoinReady&&mpConnected()&&document.body.dataset.ascAdventureActive==='1');
   await page.evaluate(()=>ascRoomTurn33618.claim());
   await page.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Rowan');
-  await expect(page.locator('#search')).toBeEnabled();await page.locator('#search').click();await page.waitForFunction(()=>pSearch?.card?.id==='SD004');
-  await page.evaluate(()=>mpSend('EXPLORATION_COMMAND',{id:'stale-crate',op:'SEARCH_RESOLVE',hero:'Rowan',round:g.round,oldSupplyCrateToken:'stale',oldSupplyCrateChoice:'gold'}));
-  await page.waitForFunction(()=>goldPackets.some(m=>m.type==='EXPLORATION_COMMAND_REJECTED'&&m.data.id==='stale-crate'&&m.data.reason.includes('current Old Supply Crate')));
-  expect(await page.evaluate(()=>pSearch?.card?.id)).toBe('SD004');
+  await expect(page.locator('#search')).toBeEnabled();await page.locator('#search').click();
+  await page.waitForFunction(id=>pSearch?.card?.id===id,searchId);
+  if(searchId==='SD004'){
+   await page.evaluate(()=>mpSend('EXPLORATION_COMMAND',{id:'stale-crate',op:'SEARCH_RESOLVE',hero:'Rowan',round:g.round,oldSupplyCrateToken:'stale',oldSupplyCrateChoice:'gold'}));
+   await page.waitForFunction(()=>goldPackets.some(m=>m.type==='EXPLORATION_COMMAND_REJECTED'&&m.data.id==='stale-crate'&&m.data.reason.includes('current Old Supply Crate')));
+   expect(await page.evaluate(()=>pSearch?.card?.id)).toBe(searchId);
+  }
   await page.locator('#resolveSearch').click();await page.waitForFunction(()=>!pSearch);
   const resolved=await canonical(page);
   expect(resolved.campaign.q002.manifestClaimed).toBe(true);expect(resolved.partyQuestItems.filter(id=>id==='LT123')).toHaveLength(1);

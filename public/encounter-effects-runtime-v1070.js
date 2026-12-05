@@ -2,7 +2,8 @@
 (()=>{
 'use strict';
 let installed=false,busy=false;
-const online=()=>typeof mpMode!=='undefined'&&mpMode==='remote'&&mpConnected()&&!!mpRoom;
+const boundRoom=()=>typeof mpMode!=='undefined'&&mpMode==='remote'&&!!mpRoom;
+const online=()=>boundRoom()&&mpConnected();
 function install(){
  const R=window.ascEncounterEffects1070;if(installed)return;
  if(!R||!window.ascPartyLoreLive1058||!window.ascBlightEncounter33624||!window.ascHealingSummons33627||!window.ascHotfix1067){setTimeout(install,50);return}installed=true;
@@ -37,7 +38,7 @@ function install(){
   }finally{busy=false;render()}
  };
  const baseAction=window.ascMechanicsRules33621?.action;
- if(typeof baseAction==='function')window.ascMechanicsRules33621.action=function(game,h,op,cmd,ctx){if(op==='CLEAR_ENCOUNTER_HAZARD')return R.clearHazard(game,h,cmd||{});if(op==='MOVE_ENCOUNTER_HAZARD')return R.moveHazard(game,h,cmd||{},{actor:h,commandId:'hazard-'+Date.now(),random:Math.random,...ctx});return baseAction.apply(this,arguments)};
+ if(typeof baseAction==='function')window.ascMechanicsRules33621.action=function(game,h,op,cmd,ctx){if(op==='CLEAR_BEAST_WEBS_1061')return R.clearSpiderWebs(game,h,cmd?.receipt);if(op==='CLEAR_ENCOUNTER_HAZARD')return R.clearHazard(game,h,cmd||{});if(op==='MOVE_ENCOUNTER_HAZARD')return R.moveHazard(game,h,cmd||{},{actor:h,commandId:'hazard-'+Date.now(),random:Math.random,...ctx});return baseAction.apply(this,arguments)};
  async function hazardAction(op,cmd,h){
   if(busy)return {error:'Finish the current Encounter first.'};busy=true;
   try{
@@ -52,7 +53,51 @@ function install(){
  function destination(args){const x=args[0],y=args[1];if(typeof x==='string'&&x.includes(','))return x;if(x&&typeof x==='object'&&Number.isFinite(Number(x.x))&&Number.isFinite(Number(x.y)))return x.x+','+x.y;if(Number.isFinite(Number(x))&&Number.isFinite(Number(y)))return x+','+y;return null}
  for(const name of ['move','moveLyra','moveSeraphine','runtimeHeroMove']){const orig=window[name];if(typeof orig!=='function')continue;window[name]=function(){const h=name==='moveLyra'?'Lyra':name==='moveSeraphine'?'Seraphine':controlledHero(),to=destination(arguments),from=tileKeyFor(h);if(!to||!from||!R.tax(g,from,to).cost)return orig.apply(this,arguments);const entry={};if(g.tiles[to]?.id==='L043'){const raw=prompt('Foggy Meadow: 1. Gain Hidden\n2. Gain +1 Armor','1');if(raw===null||!['1','2'].includes(raw))return;entry.fog=raw==='1'?'Hidden':'Armor'}const thorne=heroPos('Thorne');if(partyHeroes().includes('Thorne')&&!heroDefeated('Thorne')&&thorne&&thorne.x+','+thorne.y===to&&g.heroAbilityRuntime3362?.round?.['Thorne::Wild Growth']!==g.round)entry.wildGrowth=confirm('Wild Growth: gain Regenerating?');return hazardAction('MOVE_ENCOUNTER_HAZARD',{tileKey:to,entryChoices:{[h]:entry}},h).then(async result=>{if(result?.moved){await window.ascHealingSummons33627?.resolvePassives?.(h);if(result.entryReceipt)await window.ascHealingSummons33627?.processEntry?.(result.entryReceipt)}return result})}}
  function hazardUI(){try{const host=document.querySelector('#attack')?.parentElement;if(!host||!g)return;let panel=document.getElementById('encounterHazards1070');if(!panel){panel=document.createElement('div');panel.id='encounterHazards1070';host.appendChild(panel)}const h=controlledHero(),k=tileKeyFor(h),tokens=R.hazardsAt(g,k);panel.replaceChildren();for(const t of tokens){const line=document.createElement('div');line.textContent=(t.kind==='cave-in'?'Cave-In':t.kind==='fracture'?'Fracture':'Flooded Passage')+' — movement +1 Action ';if(t.kind!=='flood-exit'){const clear=document.createElement('button');clear.textContent='Clear (1 Action)';clear.disabled=busy||g.phase!=='Hero Phase'||(online()&&h!==mpRole);clear.onclick=()=>{let reward;const row=g.encounterHazards1070?.[t.receipt];if(row?.source==='EN052'&&row.tokens.length===1){const raw=prompt('All Fractures cleared: 1. Gain 20 Gold\n2. Gain a Stone material','1');if(raw===null)return;if(raw!=='1'&&raw!=='2')return;reward=raw==='2'?'stone':'gold'}hazardAction('CLEAR_ENCOUNTER_HAZARD',{tokenId:t.id,reward},h)};line.appendChild(clear)}panel.appendChild(line)}panel.hidden=!tokens.length}catch(e){console.warn('Encounter hazard UI',e)}}
- const originalRender=window.render;if(typeof originalRender==='function')window.render=function(){const result=originalRender.apply(this,arguments);hazardUI();return result};
+ async function claimBeast(h,receipt,choice){
+  if(busy)return;
+  busy=true;
+  try{
+   if(boundRoom()&&!online())return log('Reconnect to claim the Warg Hunt reward.');
+   const cmd={receipt,choice};
+   let result;
+   if(online())result=await window.ascMechanics33621.command('CLAIM_BEAST_ENCOUNTER_1061',cmd,h);
+   else{
+    const before=g.goldLedger1067||window.ascHotfix1067.ledger(g);
+    result=R.claimBeastReward(g,h,cmd);
+    if(!result.error){window.ascHotfix1067.ledger(g,before,{source:'Encounter reward',hero:h,cardId:'EN005',detail:'Warg Hunt'});mpScheduleState()}
+   }
+   if(result?.error)log(result.error);
+  }finally{busy=false;render()}
+ }
+ function beastRewardUI(){
+  const host=document.querySelector('#attack')?.parentElement;if(!host||!g)return;
+  let panel=document.getElementById('beastEncounterReward1061');
+  if(!panel){panel=document.createElement('div');panel.id='beastEncounterReward1061';host.appendChild(panel)}
+  const h=boundRoom()?mpRole:controlledHero(),offers=R.beastRewardOffers(g,h),webs=R.spiderWebs(g,h);
+  panel.replaceChildren();panel.hidden=!offers.length&&!webs.length;
+  for(const offer of offers){
+   const line=document.createElement('div');line.textContent=`${offer.name} reward `;
+   for(const [choice,label] of [['gold','Gain 25 Gold'],['loot','Draw one source-matched Loot card']]){
+    const button=document.createElement('button');button.textContent=label;
+    button.disabled=busy||g.phase!=='Hero Phase'||boundRoom()&&!online()||choice==='loot'&&!offer.loot;
+    button.onclick=()=>claimBeast(h,offer.id,choice);line.appendChild(button);
+   }
+   panel.appendChild(line);
+  }
+  for(const row of webs){
+   const button=document.createElement('button');button.textContent='Clear Spider Webs (1 Action)';
+   button.disabled=busy||g.phase!=='Hero Phase'||boundRoom()&&(!online()||window.ascRoomTurn33618?.state()?.turnHero!==h)||heroActionCount(h)<1;
+   button.onclick=()=>hazardAction('CLEAR_BEAST_WEBS_1061',{receipt:row.id},h);panel.appendChild(button);
+  }
+ }
+ const originalRender=window.render;if(typeof originalRender==='function')window.render=function(){
+  if(typeof g!=='undefined'&&g&&!boundRoom()){
+   const prior=g.goldLedger1067;
+   const award=R.settleBeastRewards(g).find(result=>result.gold>0);
+   if(award)window.ascHotfix1067.ledger(g,prior,{source:'Encounter reward',hero:award.hero,cardId:award.cardId,detail:'Beastmaster Hunt'});
+  }
+  const result=originalRender.apply(this,arguments);hazardUI();beastRewardUI();return result;
+ };
  const button=document.getElementById('resolveEnc');if(button)button.onclick=()=>window.resolveEnc();
  window.ascEncounterEffectsRuntime1070={ready:()=>installed,pending:()=>busy};
 }

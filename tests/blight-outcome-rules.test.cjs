@@ -10,8 +10,13 @@ for(const severity of [2,4,6,7])test(`Blight outcome accepts the exact authored 
  const f=fixture(severity),before=structuredClone(f.g),out=stage(f),result=O.validate(f.g,f.p,f.choice,out);assert.equal(result.error,undefined);assert.deepEqual(result.trial,out.game);assert.deepEqual(f.g,before);assert.notEqual(result.trial,out.game);
 });
 test('Blight outcome accepts a consumed equipment Hazard protection with conserved resources',()=>{
- const f=fixture(),out=stage(f,(g,h)=>{g.heroRuntimeStates[h].equipmentLoot33612={eq085Enc:'test-encounter'};return 0});
- assert.equal(O.validate(f.g,f.p,f.choice,out).error,undefined);
+ const f=fixture();f.g.equipped.Rowan={Armor:'EQ085'};
+ const out=stage(f),accepted=O.validate(f.g,f.p,f.choice,out);
+ assert.equal(accepted.error,undefined);
+ assert.equal(accepted.trial.heroRuntimeStates.Rowan.hp,7);
+ assert.equal(accepted.trial.heroRuntimeStates.Rowan.equipmentLoot33612.eq085Enc,R.token(f.g,f.p));
+ delete out.game.heroRuntimeStates.Rowan.equipmentLoot33612.eq085Enc;
+ assert.match(O.validate(f.g,f.p,f.choice,out).error,/Trailwise/);
 });
 test('Blight outcome accepts a damage Reaction with its exact card and Action cost',()=>{
  const f=fixture();f.g.heroRuntimeStates.Rowan.hand=[{id:'H003-008',uid:'reaction-1',name:'Protective Light',cost:1}];
@@ -149,4 +154,161 @@ test('Blight cannot add, remove, replace or reorder Location discards',()=>{
   const out=stage(f);if(value===undefined)delete out.game.explorationDiscard3304;else out.game.explorationDiscard3304=value;
   assert.match(O.validate(f.g,f.p,f.choice,out).error,/explorationDiscard3304/);
  }
+});
+
+const TooAngry=require('../public/too-angry-to-fall-1061.js');
+const Status=require('../public/status-rules-33627.js');
+const physical='garruk-too-angry';
+function garrukBlight(severity=4){
+ const f=fixture(severity),{g,p}=f;
+ g.partyHeroes[0]='Garruk';g.activeHero='Garruk';p.hero='Garruk';g.levels.Garruk=1;
+ const actor=g.heroRuntimeStates.Garruk=g.heroRuntimeStates.Rowan;delete g.heroRuntimeStates.Rowan;
+ actor.hp=1;actor.hand=[{id:'H012-014',uid:physical,name:'Too Angry to Fall',cost:1,speed:'Reaction'}];actor.deck=[];
+ g.inventory.Garruk=g.inventory.Rowan;delete g.inventory.Rowan;
+ return f;
+}
+function chooseTooAngry(f){
+ const lossId=R.preview(f.g,f.p,f.choice).plan.token;
+ return stage(f,(g,h,n,unavoidable)=>Status.heroDamage(g,h,n,{unavoidable,beforeDefeat:TooAngry.decideAtLethalDamage(g,{sourceId:'EN061',lossId,choose:()=>physical})}));
+}
+test('The Q039 Formula skips damage and leaves lethal Reactions and Hazard Equipment unspent',()=>{
+ const f=garrukBlight(6),{g,p,choice}=f;
+ p.hero='Aldric';g.activeHero='Aldric';g.hero={x:0,y:0};
+ g.campaign.currentQuest='Q039';g.campaign.c34Quest={id:'Q039',flags:{}};
+ g.partyQuestItems=['LT173'];g.equipped.Garruk={Armor:'EQ085'};
+ const {plan}=R.preview(g,p,choice);
+ assert.equal(plan.cureIgnored,true);
+ assert.equal(O.canonicalTooAngry(g,plan).receipt,undefined);
+ const out=stage(f,()=>assert.fail('the ignored Hazard reached the damage pipeline'));
+ const settled=O.validate(g,p,choice,out);
+ assert.equal(settled.error,undefined);
+ assert.deepEqual(settled.trial.heroRuntimeStates.Garruk,g.heroRuntimeStates.Garruk);
+ assert.equal(settled.trial[TooAngry.field],undefined);
+ assert.equal(settled.trial.tiles['0,0'].blightPatches33624,undefined);
+ assert.equal(R.bloomwardAvailable(settled.trial),false);
+ assert.deepEqual(settled.trial.partyQuestItems,['LT173']);
+ out.game.heroRuntimeStates.Garruk.equipmentLoot33612={eq085Enc:'Q039:1:0'};
+ assert.ok(O.validate(g,p,choice,out).error);
+});
+test('Blight commits Garruk’s exact post-mitigation Too Angry to Fall receipt',()=>{
+ for(const severity of [4,6]){
+  const f=garrukBlight(severity),before=structuredClone(f.g),out=chooseTooAngry(f),result=O.validate(f.g,f.p,f.choice,out);
+  assert.equal(result.error,undefined);assert.equal(result.trial.heroRuntimeStates.Garruk.hp,1);
+  assert.equal(result.trial.heroRuntimeStates.Garruk.actions,2);
+  assert.deepEqual(result.trial.heroRuntimeStates.Garruk.discard.map(card=>card.uid),[physical]);
+  assert.equal(result.trial[TooAngry.field].sourceId,'EN061');assert.deepEqual(f.g,before);
+ }
+});
+test('Blight cannot replay or forge a Too Angry to Fall payment',()=>{
+ for(const mode of ['missing','wrong encounter','spent','prevented','unavoidable','bystander']){
+  const valid=garrukBlight(),out=chooseTooAngry(valid);
+  if(mode==='missing')delete out.game[TooAngry.field];
+  if(mode==='wrong encounter')out.game[TooAngry.field].lossId='another encounter';
+  if(mode==='spent')valid.g.asc329={used:{'Q037:H012-014':true}};
+  if(mode==='prevented')valid.g.equipped={Garruk:{Armor:'EQ083'}};
+  if(mode==='unavoidable')valid.p.severity=7;
+  if(mode==='bystander'){
+   valid.p.hero='Aldric';valid.p.severity=6;valid.g.hero={x:0,y:0};
+  }
+  assert.match(O.validate(valid.g,valid.p,valid.choice,out).error,/Too Angry to Fall/,mode);
+ }
+ const valid=garrukBlight(),declined=stage(valid);
+ declined.game[TooAngry.field]=chooseTooAngry(valid).game[TooAngry.field];
+ assert.match(O.validate(valid.g,valid.p,valid.choice,declined).error,/without its exact Reaction/);
+ const unoffered=garrukBlight(7),direct=stage(unoffered);
+ assert.equal(O.validate(unoffered.g,unoffered.p,unoffered.choice,direct).trial.heroRuntimeStates.Garruk.hp,0);
+});
+
+test('Blight only spends Too Angry to Fall after any applicable Rage Beyond Death has been used',()=>{
+ const f=garrukBlight();
+ (f.g.xp??={}).Garruk=11900;
+ f.g.levels.Garruk=15;
+ f.g.heroAbilityRuntime3362={round:{'Garruk::Fury Sustained':f.g.round}};
+ const progress={quest:'Q012',hero:{Garruk:{used:{rageBeyondDeath:true}}}};
+ for(const runtime of [undefined,progress,{quest:f.g.campaign.currentQuest,hero:{Garruk:{used:{}}}}]){
+  f.g.campaign.levelRuntime3360=runtime;
+  const output=chooseTooAngry(f);
+  assert.match(O.validate(f.g,f.p,f.choice,output).error,/automatically prevented Blight hit/);
+  assert.equal(f.g.heroRuntimeStates.Garruk.hand[0].uid,physical);
+  assert.equal(f.g.heroRuntimeStates.Garruk.actions,3);
+ }
+ progress.quest=f.g.campaign.currentQuest;
+ f.g.campaign.levelRuntime3360=progress;
+ const allowed=O.validate(f.g,f.p,f.choice,chooseTooAngry(f));
+ assert.equal(allowed.error,undefined);
+ assert.equal(allowed.trial.heroRuntimeStates.Garruk.discard[0].uid,physical);
+});
+
+test('Blight accepts only equivalent empty Explorer’s Compass projection',()=>{
+ const f=fixture(),out=stage(f);out.game.relicQuest3304={compassUsed:{}};
+ assert.equal(O.validate(f.g,f.p,f.choice,out).error,undefined);
+ out.game.relicQuest3304.compassUsed.Rowan=f.g.round;
+ assert.match(O.validate(f.g,f.p,f.choice,out).error,/relicQuest3304/);
+ f.g.relicQuest3304={compassUsed:{Rowan:f.g.round}};
+ const loss=stage(f);delete loss.game.relicQuest3304;
+ assert.match(O.validate(f.g,f.p,f.choice,loss).error,/relicQuest3304/);
+});
+
+test('Bystander Too Angry to Fall requires the separately authenticated matching Blight receipt',()=>{
+ const f=garrukBlight(6);
+ f.p.hero='Aldric';f.g.hero={x:0,y:0};
+ const out=chooseTooAngry(f),candidate=O.canonicalTooAngry(f.g,R.preview(f.g,f.p,f.choice).plan).receipt;
+ assert.equal(candidate.cardUid,physical);
+ assert.match(O.validate(f.g,f.p,f.choice,out).error,/Garruk’s owner/);
+ assert.match(O.validate(f.g,f.p,f.choice,out,{authorizedBystander:{...candidate,lossId:'different encounter'}}).error,/Garruk’s owner/);
+ const accepted=O.validate(f.g,f.p,f.choice,out,{authorizedBystander:candidate});
+ assert.equal(accepted.error,undefined);
+ assert.equal(accepted.trial.heroRuntimeStates.Garruk.hp,1);
+ assert.equal(accepted.trial.heroRuntimeStates.Garruk.actions,2);
+ assert.deepEqual(accepted.trial[TooAngry.field],candidate);
+ assert.deepEqual(accepted.trial.heroRuntimeStates.Garruk.discard.map(card=>card.uid),[physical]);
+});
+
+test('Blight uses the canonical mitigation order for consumed Protected and partially spent Barrier metadata',()=>{
+ for(const status of ['Protected','Barrier']){
+  const f=garrukBlight(6);
+  f.p.hero='Aldric';f.g.hero={x:0,y:0};
+  const actor=f.g.heroRuntimeStates.Garruk;
+  actor.conditions=[status==='Barrier'?{name:'Barrier',remaining:2}:status];
+  actor.statusDurations33628={[status]:{source:'fixture-protection',round:f.g.round},Other:{source:'untouched'}};
+  const out=stage(f,(g,h,n)=>Status.heroDamage(g,h,n,{}));
+  const accepted=O.validate(f.g,f.p,f.choice,out);
+  assert.equal(accepted.error,undefined);
+  const saved=accepted.trial.heroRuntimeStates.Garruk;
+  assert.equal(saved.hp,1);
+  assert.deepEqual(saved.conditions,status==='Barrier'?[{name:'Barrier',remaining:1}]:[]);
+  assert.equal(Object.hasOwn(saved.statusDurations33628,status),status==='Barrier');
+  delete out.game.heroRuntimeStates.Garruk.statusDurations33628.Other;
+  assert.match(O.validate(f.g,f.p,f.choice,out).error,/unrelated Status duration/);
+ }
+});
+
+test('A detached Blight result after reconnect keeps the server’s roster projections',()=>{
+ const f=fixture(4);
+ f.g.campaign.roster=['Rowan','Aldric'];f.g.campaignRoster32534=['Rowan','Aldric'];
+ const out=stage(f);
+ out.game.campaign.roster.push('Seraphine');out.game.campaignRoster32534.push('Seraphine');
+ const accepted=O.validate(f.g,f.p,f.choice,out);
+ assert.equal(accepted.error,undefined);
+ assert.deepEqual(accepted.trial.campaign.roster,['Rowan','Aldric']);
+ assert.deepEqual(accepted.trial.campaignRoster32534,['Rowan','Aldric']);
+ assert.deepEqual(accepted.trial.partyHeroes,f.g.partyHeroes);
+});
+
+test('Trailwise stops a lethal EN061 callback before Too Angry to Fall can spend its physical Reaction',()=>{
+ const f=garrukBlight(4),{g,p,choice}=f;
+ g.equipped.Garruk={Armor:'EQ085'};
+ const plan=R.preview(g,p,choice).plan;
+ assert.match(O.canonicalTooAngry(g,plan).error,/automatically prevented/);
+ let callbacks=0;
+ const out=stage(f,()=>{callbacks++;throw Error('No damage callback is legal after Trailwise')});
+ assert.equal(callbacks,0);
+ assert.equal(out.game.heroRuntimeStates.Garruk.hp,1);
+ assert.equal(out.game.heroRuntimeStates.Garruk.equipmentLoot33612.eq085Enc,plan.token);
+ assert.deepEqual(out.game.heroRuntimeStates.Garruk.hand,g.heroRuntimeStates.Garruk.hand);
+ assert.equal(O.validate(g,p,choice,out).error,undefined);
+ g.heroRuntimeStates.Garruk.equipmentLoot33612={eq085Enc:plan.token};
+ const eligible=O.canonicalTooAngry(g,plan);
+ assert.equal(eligible.error,undefined);
+ assert.equal(eligible.receipt.cardUid,physical);
 });

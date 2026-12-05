@@ -1,7 +1,7 @@
 const {test,expect}=require('@playwright/test');
 
 async function open(page){
- await page.goto('/');
+ await page.goto('/',{waitUntil:'domcontentloaded'});
  await page.waitForFunction(()=>window.ascMechanics33621&&window.ascActionGuard33621);
 }
 async function join(page,code,hero){
@@ -17,12 +17,12 @@ async function roomState(page,hero='Aldric'){
    used:Object.keys(g.extraTurns33621?.used||{}).filter(key=>key.startsWith(hero+':')||key.startsWith('LT150:')).sort()};
  },hero);
 }
-async function expectBoth(pages,state,hero='Aldric'){
- for(const page of pages)await expect.poll(()=>roomState(page,hero)).toMatchObject(state);
+async function expectBoth(pages,state,hero='Aldric',timeout=5000){
+ for(const page of pages)await expect.poll(()=>roomState(page,hero),{timeout}).toMatchObject(state);
 }
-async function setup(browser,{weapon='EQ044',targets,armor=0,beganHidden=false,orb=false,priorEncounter=false,supplies=0,startHp=null,archerApproach=false,twinBlades=false}){
+async function setup(browser,{weapon='EQ044',targets,armor=0,beganHidden=false,orb=false,priorEncounter=false,supplies=0,startHp=null,archerApproach=false,twinBlades=false,lyraCard=null}){
  const contexts=[await browser.newContext(),await browser.newContext()],pages=await Promise.all(contexts.map(c=>c.newPage()));
- const hero=twinBlades?'Lyra':'Aldric';
+ const hero=twinBlades||lyraCard?'Lyra':'Aldric';
  const [owner,peer]=pages,code=`NATIVE-NIGHT${Date.now()}-${Math.random().toString(36).slice(2,7)}`,errors=[],frames=[];
  const close=()=>Promise.race([Promise.allSettled(contexts.map(c=>c.close())),new Promise(resolve=>setTimeout(resolve,1000))]);
  try{
@@ -30,25 +30,26 @@ async function setup(browser,{weapon='EQ044',targets,armor=0,beganHidden=false,o
    page.on('websocket',ws=>{
     for(const [event,dir] of [['framesent','sent'],['framereceived','received']])ws.on(event,frame=>{
      const message=JSON.parse(String(frame.payload));
-     if(/^(MECHANICS|COMBAT|TURN)_/.test(message.type))frames.push({client,dir,...message});
+     if(/^(MECHANICS|COMBAT|TURN|HERO)_/.test(message.type))frames.push({client,dir,...message});
      if(message.type==='ROOM_STATE'&&message.data?.game)frames.push({client,dir,type:message.type,hasExtraLedger:Object.hasOwn(message.data.game,'extraTurns33621'),statusActivation:message.data.game.statusActivation33627});
     });
    });
    page.on('dialog',dialog=>{
     if(twinBlades&&dialog.message().startsWith('Twin Blades — choose:'))return dialog.accept('2');
+    if(lyraCard==='H002-006'&&dialog.message().startsWith('Throwing Knife: choose Enemy'))return dialog.accept('1');
     return dialog.message().startsWith('Choose target:')?dialog.accept('1'):dialog.dismiss();
    });
    page.on('pageerror',error=>errors.push(error.message));
    await open(page);
   }
-  await owner.evaluate(({code,weapon,targets,armor,beganHidden,orb,priorEncounter,supplies,startHp,archerApproach,twinBlades,hero})=>{
+  await owner.evaluate(({code,weapon,targets,armor,beganHidden,orb,priorEncounter,supplies,startHp,archerApproach,twinBlades,lyraCard,hero})=>{
    const initGame=init;
    init=function(){
     const out=initGame.apply(this,arguments);
     g.equipped[hero]={Weapon:weapon,Armor:null,Shield:null,Offhand:null,Accessory:[]};
-    if(twinBlades){
-     const card=LYRA_CARDS.find(item=>item.id==='H002-004');
-     g.lyraHand=[{...structuredClone(card),uid:'equipment-proof-twin-blades'},...g.lyraHand.filter(item=>item.id!=='H002-004').slice(0,4)];
+    if(twinBlades||lyraCard){
+     const id=lyraCard||'H002-004',card=LYRA_CARDS.find(item=>item.id===id);
+     g.lyraHand=[{...structuredClone(card),uid:twinBlades?'equipment-proof-twin-blades':'equipment-proof-lyra-card'},...g.lyraHand.filter(item=>item.id!==id).slice(0,4)];
     }
     if(startHp!==null)g.hp=startHp==='half'?Math.floor(heroMaxHp('Aldric')/2):startHp;
     if(archerApproach){
@@ -56,7 +57,7 @@ async function setup(browser,{weapon='EQ044',targets,armor=0,beganHidden=false,o
       visited:true,revealed:true,enc:false,firstVisitUsed:true,firstVisitTriggered:true,reveal:'None.',ongoing:'None.',
       special:'None.',searchCount:0,searchLimit:2,enemies:[]});
      g.tiles={'0,0':tile('L001','Deadly Aim Clearing',{E:true}),'1,0':tile('L003','Deadly Aim Approach',{W:true})};
-     g.hero.x=1;g.hero.y=0;
+     const actor=hero==='Lyra'?g.lyra:g.hero;actor.x=1;actor.y=0;
     }
     if(beganHidden)(g.conditions??=[]).push('Hidden');
     if(orb)addInventoryItem('Aldric','LT150');
@@ -71,22 +72,32 @@ async function setup(browser,{weapon='EQ044',targets,armor=0,beganHidden=false,o
     return out;
    };
    init('Q003',[hero]);lobbySetMultiplayerControls('remote',code,hero);mpFreshNewGame32529=true;mpConnect();
-  },{code,weapon,targets,armor,beganHidden,orb,priorEncounter,supplies,startHp,archerApproach,twinBlades,hero});
+  },{code,weapon,targets,armor,beganHidden,orb,priorEncounter,supplies,startHp,archerApproach,twinBlades,lyraCard,hero});
   await owner.waitForFunction(()=>mpJoinReady&&mpSocket?.readyState===WebSocket.OPEN&&ascendancePartyLobby32759().players.some(p=>p.hero===mpRole));
-  await join(peer,code,twinBlades?'Aldric':'Lyra');
+  await join(peer,code,hero==='Lyra'?'Aldric':'Lyra');
   for(const page of pages)await page.evaluate(()=>mpSend('LOBBY_READY',{ready:true}));
   await expect.poll(()=>owner.evaluate(()=>ascendancePartyLobby32759().players.filter(p=>p.ready).length)).toBe(2);
   await owner.evaluate(()=>partyStart32716());
   for(const page of pages)await page.waitForFunction(()=>document.body.dataset.ascAdventureActive==='1'&&ascRoomTurn33618.state()?.phase==='Hero Phase');
-  await expect.poll(()=>owner.evaluate(hero=>{
-   const turn=ascRoomTurn33618.state();
-   if(turn?.phase==='Hero Phase'&&!turn.turnHero&&!turn.started[hero])ascRoomTurn33618.claim();
-   return turn?.turnHero;
-  },hero),{timeout:15000}).toBe(hero);
+  let lastClaim=0;
+  await expect.poll(async()=>{
+   const claim=Date.now()-lastClaim>=1500;
+   if(claim)lastClaim=Date.now();
+   return owner.evaluate(({hero,claim})=>{
+    const turn=ascRoomTurn33618.state();
+    if(claim&&turn?.phase==='Hero Phase'&&!turn.turnHero&&!turn.passed[hero])ascRoomTurn33618.claim();
+    return turn?.turnHero;
+   },{hero,claim});
+  },{timeout:60000}).toBe(hero);
   await expectBoth(pages,{owner:hero,start:1,actions:3,localActions:3,enemyHp:targets},hero);
   for(const page of pages)await expect(page.locator('#reactionOverlay')).toBeHidden();
   return {owner,peer,pages,code,frames,errors,close,hero};
- }catch(error){await close();throw error}
+ }catch(error){
+  const state=await Promise.all(pages.map(page=>roomState(page,hero).catch(failure=>String(failure))));
+  const turns=frames.filter(frame=>['TURN_COMMAND_ACK','TURN_COMMAND_REJECTED'].includes(frame.type)).slice(-5).map(frame=>frame.data);
+  console.log('Room setup evidence',JSON.stringify({errors,state,turns}));
+  await close();throw error;
+ }
 }
 async function attach(room,info){
  await info.attach('room-combat-trace',{body:JSON.stringify({errors:room.errors,frames:room.frames,states:await Promise.all(room.pages.map(page=>roomState(page,room.hero).catch(error=>String(error))))},null,2),contentType:'application/json'});
@@ -451,5 +462,74 @@ test('EQ014 room Twin Blades spends Cleaving Edge on the second distinct Attack 
   await basicAttack(owner);
   await expectBoth(pages,{start:1,actions:0,enemyHp:[21]},hero);
   expect(room.errors).toEqual([]);
+ }finally{await attach(room,info)}
+});
+
+const equipmentAttacks=(room,since,weapon)=>room.frames.slice(since).filter(frame=>frame.client===0&&frame.dir==='sent'&&frame.type==='COMBAT_COMMAND')
+ .flatMap(frame=>(frame.data.enemyEvents1074||[]).filter(event=>event.attack.equipmentBasic1061===weapon));
+
+async function expectPaidEquipmentAttacks(room,since,weapon,count){
+ await expect.poll(()=>equipmentAttacks(room,since,weapon).length).toBe(count);
+ const pay=room.frames.slice(since).filter(frame=>frame.client===0&&frame.dir==='sent'&&frame.type==='TURN_COMMAND'&&frame.data.reason==='equipment-basic-attack-payment');
+ expect(pay.map(frame=>frame.data.delta)).toEqual(Array(count).fill(-1));
+ for(const payment of pay)await expect.poll(()=>room.frames.find(frame=>frame.type==='TURN_COMMAND_ACK'&&frame.data.id===payment.data.id)?.type).toBe('TURN_COMMAND_ACK');
+}
+
+test('EQ056 room Deadeye applies +2 only in a stationary Hero activation',async({browser},info)=>{
+ test.setTimeout(120000);
+ const room=await setup(browser,{weapon:'EQ056',targets:[30],armor:0,orb:true,archerApproach:true});
+ try{
+  const {owner,pages}=room,round=await owner.evaluate(()=>g.round);
+  await owner.locator('#board .tile[data-key="0,0"] .tname').click();
+  await expectBoth(pages,{start:1,actions:2,enemyHp:[30]},'Aldric',15000);
+  await expect.poll(()=>owner.evaluate(()=>({x:heroPos('Aldric').x,moved:g.statusActivation33627?.voluntaryMove1061})),{timeout:15000}).toEqual({x:0,moved:true});
+  await basicAttack(owner);
+  await expectBoth(pages,{start:1,actions:1,enemyHp:[24]},'Aldric',15000);
+  await owner.getByRole('button',{name:'End turn / Orb of Ages',exact:true}).click();
+  await expectBoth(pages,{start:2,actions:3,enemyHp:[24]},'Aldric',15000);
+  expect(await owner.evaluate(()=>g.round)).toBe(round);
+  await basicAttack(owner);
+  await expectBoth(pages,{start:2,actions:2,enemyHp:[16]},'Aldric',15000);
+  await basicAttack(owner);
+  await expectBoth(pages,{start:2,actions:1,enemyHp:[8]},'Aldric',15000);
+ }finally{await attach(room,info)}
+});
+
+test('EQ124 room Oak Quarterstaff pays for Reach as melee and Rooted Stance uses the first Attack',async({browser},info)=>{
+ test.setTimeout(120000);
+ const room=await setup(browser,{weapon:'EQ124',targets:[30],armor:2,orb:true,archerApproach:true});
+ try{
+  const {owner,pages,frames}=room,round=await owner.evaluate(()=>g.round);
+  await expect.poll(()=>owner.evaluate(()=>heroPos('Aldric').x)).toBe(1);
+  const since=frames.length;
+  await basicAttack(owner);
+  await expectBoth(pages,{start:1,actions:2,enemyHp:[28]},'Aldric',15000);
+  await basicAttack(owner);
+  await expectBoth(pages,{start:1,actions:1,enemyHp:[27]},'Aldric',15000);
+  await owner.getByRole('button',{name:'End turn / Orb of Ages',exact:true}).click();
+  await expectBoth(pages,{start:2,actions:3,enemyHp:[27]},'Aldric',15000);
+  expect(await owner.evaluate(()=>g.round)).toBe(round);
+  await basicAttack(owner);
+  await expectBoth(pages,{start:2,actions:2,enemyHp:[25]},'Aldric',15000);
+  await expectPaidEquipmentAttacks(room,since,'EQ124',3);
+  for(const event of equipmentAttacks(room,since,'EQ124'))expect(event.attack).toMatchObject({melee:true,ranged:false});
+  for(const page of pages)expect(await page.evaluate(()=>heroPos('Aldric').x)).toBe(1);
+ }finally{await attach(room,info)}
+});
+
+test('EQ124 room a ranged Throwing Knife does not spend the first melee Attack',async({browser},info)=>{
+ test.setTimeout(120000);
+ const room=await setup(browser,{weapon:'EQ124',targets:[30],armor:2,archerApproach:true,lyraCard:'H002-006'});
+ try{
+  const {owner,pages,frames}=room,hero='Lyra';
+  const since=frames.length;
+  await owner.locator('#lyraHand').getByRole('button',{name:/^Throwing Knife/}).first().click();
+  await expectBoth(pages,{actions:2,enemyHp:[26]},hero,15000);
+  await expect.poll(()=>frames.slice(since).filter(frame=>frame.client===0&&frame.type==='COMBAT_COMMAND'&&frame.dir==='sent')
+   .some(frame=>frame.data.enemyEvents1074?.some(event=>event.attack.equipmentCard1061==='H002-006'&&event.attack.equipmentMelee1061===false))).toBe(true);
+  await basicAttack(owner);
+  await expectBoth(pages,{actions:1,enemyHp:[21]},hero,15000);
+  await basicAttack(owner);
+  await expectBoth(pages,{actions:0,enemyHp:[17]},hero,15000);
  }finally{await attach(room,info)}
 });

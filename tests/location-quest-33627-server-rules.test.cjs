@@ -6,6 +6,304 @@ async function start(dir,p){const proc=spawn(process.execPath,['server.js'],{cwd
 async function stop(proc){if(proc&&proc.exitCode===null){const done=once(proc,'exit');proc.kill('SIGTERM');await done}}
 async function client(p,room,hero){const ws=new WebSocket(`ws://127.0.0.1:${p}/ws`),messages=[];ws.on('message',raw=>messages.push(JSON.parse(String(raw))));await once(ws,'open');return {ws,messages,send(type,data){const at=messages.length;ws.send(JSON.stringify({type,room,from:hero,data}));return at},async wait(at,predicate){for(let n=0;n<250;n++){const found=messages.slice(at).find(predicate);if(found)return found;await new Promise(r=>setTimeout(r,10))}throw Error('Missing reply; got '+messages.slice(at).map(m=>m.type).join(','))},async rpc(type,op,extra={}){const id=extra.id||`${type}-${op}-${Date.now()}-${Math.random()}`,at=this.send(type,{id,op,hero,round:1,...extra});return this.wait(at,m=>m.data?.id===id&&/_(ACK|REJECTED)$/.test(m.type))},async canonical(){const at=this.send('REQUEST_STATE',{});return this.wait(at,m=>m.type==='ROOM_STATE')},close(){ws.close()}}}
 
+test('actual room: Hidden Cache at Q003 Ancient Ruins transfers either printed Exploration relic from physical stock',{timeout:16000},async()=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-relic-source-room-')),p=await port(),sockets=[];
+ let child;
+ try{
+  for(const item of ['LT138','LT145']){
+   const g=game(false);
+   g.hero={x:1,y:0};g.activeHero='Aldric';g.lootDeck=[item];
+   g.tiles['1,0']={id:'L005',name:'Ancient Ruins',type:'Ruins',terrain:'Ruins',edges:{W:1},enemies:[],visited:true,revealResolved:true,searchCount:0,searchLimit:1};
+   g.searchDeck=[{id:'SD001',name:'Hidden Cache',elig:['Any'],text:'Draw 1 Loot card.',followUp:'Loot'}];
+   fs.writeFileSync(path.join(dir,item+'.json'),JSON.stringify({state:{game:g,adventureStarted32723:true}}));
+  }
+  child=await start(dir,p);
+  for(const item of ['LT138','LT145']){
+   const actor=await client(p,item,'Aldric');sockets.push(actor);
+   await actor.wait(actor.send('JOIN',{}),m=>m.type==='ROOM_STATE');
+   assert.equal((await actor.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+   const draw=await actor.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:'1,0',eligibleCardIds:['SD001']});
+   assert.equal(draw.type,'EXPLORATION_COMMAND_ACK',draw.data.reason);
+   assert.equal(draw.data.result.pending.card.id,'SD001');
+   const reward=await actor.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',{canonicalHiddenCache1061:true});
+   assert.equal(reward.type,'EXPLORATION_COMMAND_ACK',reward.data.reason);
+   assert.equal(reward.data.result.hiddenCacheReward.itemId,item);
+   const settled=(await actor.canonical()).data.game;
+   assert.deepEqual(settled.lootDeck,[]);
+   assert.deepEqual(settled.inventory.Aldric,[{key:'loot:'+item,id:item,kind:'loot',qty:1}]);
+   assert.equal(settled.tiles['1,0'].searchCount,1);
+  }
+ }finally{for(const socket of sockets)socket.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
+});
+
+test('actual room: committed Explore pays Journal once and gives Tome’s holder the same last-Action choice after restart',{timeout:22000},async()=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-relic-effect-room-')),p=await port(),room='EXPLORATION-RELICS',sockets=[];
+ const g=game(false);
+ g.hero={x:0,y:0};g.activeHero='Aldric';g.heroRuntimeStates.Rowan.x=0;
+ g.tiles={'0,0':{id:'L000',name:'Stonebrook',terrain:'Village',can:['Forest','Road','River','Meadow'],edges:{N:1,E:1,S:1,W:1},enemies:[],visited:true}};
+ g.pool=[['L001','Forest Path'],['L002','Dense Woods'],['L003','Woodland Clearing'],['L043','Foggy Meadow']]
+  .map(([id,name])=>({id,name,terrain:'Forest',edges:{N:1,E:1,S:1,W:1},enemies:[]}));
+ g.inventory={Rowan:[{id:'LT138',kind:'loot',key:'loot:LT138',qty:1}],Aldric:[{id:'LT145',kind:'loot',key:'loot:LT145',qty:1}]};
+ fs.writeFileSync(path.join(dir,room+'.json'),JSON.stringify({state:{game:g,adventureStarted32723:true}}));
+ const join=async(hero,token)=>{
+  const socket=await client(p,room,hero);sockets.push(socket);
+  const at=socket.send('JOIN',token?{rejoinToken3321:token}:{});
+  await socket.wait(at,m=>m.type==='ROOM_STATE');
+  const credential=await socket.wait(at,m=>m.type==='REJOIN_CREDENTIAL');
+  return {socket,token:credential.data.token};
+ };
+ let child;
+ try{
+  child=await start(dir,p);
+  const {socket:actor,token}=await join('Aldric');
+  const {socket:peer}=await join('Rowan');
+  assert.equal((await actor.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+  assert.equal((await actor.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-2})).type,'TURN_COMMAND_ACK');
+  const draw=await actor.rpc('EXPLORATION_COMMAND','EXPLORE_DRAW',{origin:{x:0,y:0},validTileIds:['L001']});
+  assert.equal(draw.type,'EXPLORATION_COMMAND_ACK',draw.data.reason);
+  const explore=(socket,op,args)=>socket.rpc('EXPLORATION_COMMAND',op,args);
+  const place={tileId:'L001',x:1,y:0,edges:{N:1,E:1,S:1,W:1}};
+  assert.equal((await explore(actor,'EXPLORE_PLACE',{...place,x:0})).type,'EXPLORATION_COMMAND_REJECTED');
+  assert.equal((await peer.canonical()).data.game.gold,0);
+  const placed=await explore(actor,'EXPLORE_PLACE',place);
+  assert.equal(placed.type,'EXPLORATION_COMMAND_ACK',placed.data.reason);
+  assert.deepEqual(placed.data.result.explorationRelics1061,{gold:10,tome:true});
+  const before=(await peer.canonical()).data.game;
+  assert.equal(before.gold,10);assert.equal(before.actions,0);
+  const offer=before.explorationRelics1061.tome;
+  assert.equal(offer.hero,'Aldric');
+  assert.deepEqual(offer.order,before.pool.map(tile=>tile.id));
+  assert.equal((await explore(peer,'TOME_CHOOSE_1061',{offerId:offer.id,choice:'bottom'})).type,'EXPLORATION_COMMAND_REJECTED');
+  for(const socket of sockets)socket.close();
+  await stop(child);child=await start(dir,p);
+  const {socket:restored}=await join('Aldric',token);
+  assert.deepEqual((await restored.canonical()).data.game.explorationRelics1061.tome,offer);
+  const answer=await explore(restored,'TOME_CHOOSE_1061',{offerId:offer.id,choice:'bottom'});
+  assert.equal(answer.type,'EXPLORATION_COMMAND_ACK',answer.data.reason);
+  const after=(await restored.canonical()).data.game;
+  assert.deepEqual(after.pool.map(tile=>tile.id),[...offer.order.slice(1),offer.order[0]]);
+  assert.equal(after.explorationRelics1061.tome,undefined);assert.equal(after.gold,10);assert.equal(after.actions,0);
+  assert.equal((await explore(restored,'TOME_CHOOSE_1061',{offerId:offer.id,choice:'bottom'})).type,'EXPLORATION_COMMAND_REJECTED');
+ }finally{for(const socket of sockets)socket.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
+});
+
+test('actual Q009 room: Cave Entrance requires a revealed reciprocal route and resumes its pending draw after restart',{timeout:20000},async()=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-q009-cave-room-')),p=await port(),clients=[];
+ const entrance={id:'L012',name:'Cave Entrance',terrain:'Cave',edges:{N:1,E:0,S:0,W:1},
+  required:'One open connection must lead to a Cave, Mine, or Underground Location.',enemies:[]};
+ const caveSave=revealed=>{
+  const g=game(false);
+  g.activeHero='Aldric';
+  g.tiles['1,0']={id:'L026',name:'Crystal Cavern',terrain:'Cave',type:'Cavern',traits:['Underground'],
+   can:['Cave','Mine','Underground'],edges:{N:1,E:1,S:1,W:1},enemies:[],revealed,visited:true,revealResolved:true};
+  g.pool=[structuredClone(entrance)];
+  g.campaign={currentQuest:'Q009',activeEvent:'WE003',instanceId32537:'ISOLATED-Q009-CAVE',
+   questStatus:{Q009:'Available'},day:1,history:[],downtime:false};
+  return {game:g,adventureStarted32723:true};
+ };
+ const join=async(room,hero='Aldric',token)=>{
+  const socket=await client(p,room,hero);clients.push(socket);
+  const at=socket.send('JOIN',token?{rejoinToken3321:token}:{});
+  await socket.wait(at,m=>m.type==='ROOM_STATE');
+  const credential=await socket.wait(at,m=>m.type==='REJOIN_CREDENTIAL');
+  return {socket,token:credential.data.token};
+ };
+ let proc;
+ try{
+  const blockedRoom='Q009-CAVE-BLOCKED',room='Q009-CAVE-ROOM',roomSave=path.join(dir,room+'.json');
+  fs.writeFileSync(path.join(dir,blockedRoom+'.json'),JSON.stringify({state:caveSave(false)}));
+  fs.writeFileSync(roomSave,JSON.stringify({state:caveSave(true)}));
+  proc=await start(dir,p);
+  const {socket:blocked}=await join(blockedRoom);
+  assert.equal((await blocked.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+  const draw={origin:{x:1,y:0},validTileIds:['L012']};
+  const place={tileId:'L012',x:2,y:0,edges:entrance.edges};
+  const explore=(socket,op,data)=>socket.rpc('EXPLORATION_COMMAND',op,data);
+  assert.equal((await explore(blocked,'EXPLORE_DRAW',draw)).type,'EXPLORATION_COMMAND_REJECTED');
+  assert.equal((await explore(blocked,'EXPLORE_DIRECT_PLACE',place)).type,'EXPLORATION_COMMAND_REJECTED');
+  const unchanged=(await blocked.canonical()).data.game;
+  assert.equal(unchanged.actions,3);
+  assert.deepEqual(unchanged.pool.map(tile=>tile.id),['L012']);
+  assert.equal(unchanged.tiles['2,0'],undefined);
+  const {socket:host,token}=await join(room);
+  assert.equal((await host.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+  const drew=await explore(host,'EXPLORE_DRAW',draw);
+  assert.equal(drew.type,'EXPLORATION_COMMAND_ACK',drew.data.reason);
+  assert.equal(drew.data.result.pending.tile.required,entrance.required);
+  assert.equal(drew.data.turn.actions.Aldric,2);
+  assert.equal((await explore(host,'EXPLORE_PLACE',{...place,edges:{N:0,E:1,S:0,W:1}})).type,'EXPLORATION_COMMAND_REJECTED');
+  const pending=JSON.parse(fs.readFileSync(roomSave,'utf8')).state;
+  assert.equal(pending.explorationAuthority3305.pendingByHero.Aldric.tile.required,entrance.required);
+  assert.deepEqual(pending.game.pool,[]);
+  assert.equal(pending.game.tiles['2,0'],undefined);
+  for(const socket of clients)socket.close();
+  await stop(proc);
+  proc=await start(dir,p);
+  const {socket:restored}=await join(room,'Aldric',token);
+  const {socket:peer}=await join(room,'Rowan');
+  const settled=await explore(restored,'EXPLORE_PLACE',place);
+  assert.equal(settled.type,'EXPLORATION_COMMAND_ACK',settled.data.reason);
+  assert.equal((await explore(restored,'EXPLORE_PLACE',place)).type,'EXPLORATION_COMMAND_REJECTED');
+  for(const socket of [restored,peer]){
+   const {game:g,explorationAuthority3305:authority}=(await socket.canonical()).data;
+   assert.equal(authority.pendingByHero.Aldric,undefined);
+   assert.equal(g.tiles['2,0'].id,'L012');
+   assert.deepEqual(g.tiles['2,0'].edges,entrance.edges);
+   assert.deepEqual(g.hero,{x:1,y:0});
+   assert.equal(g.actions,2);
+   assert.deepEqual(g.pool,[]);
+  }
+ }finally{for(const socket of clients)socket.close();await stop(proc);fs.rmSync(dir,{recursive:true,force:true})}
+});
+
+test('actual Q009 room: Stonebrook can draw the single Rocky Pass and rejects a closed rotation',{timeout:12000},async()=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-q009-rocky-room-')),p=await port(),room='Q009-ROCKY-ROOM',clients=[];
+ const g=game(false);
+ g.activeHero='Aldric';g.hero={x:0,y:0};
+ g.tiles={'0,0':{id:'L000',name:'Stonebrook',terrain:'Village',can:['Forest','Road','River','Meadow'],
+  edges:{N:1,E:1,S:1,W:1},enemies:[],visited:true,revealResolved:true}};
+ g.pool=[
+  {id:'L012',name:'Cave Entrance',terrain:'Cave',edges:{N:1,E:0,S:0,W:1},enemies:[]},
+  {id:'L009',name:'Rocky Pass',terrain:'Hills',type:'Pass',traits:['Outdoor','Rocky'],can:['Hills','Mountain','Forest','Road','Cave'],
+   edges:{N:1,E:0,S:1,W:0},enemies:[]},
+  {id:'L026',name:'Crystal Cavern',terrain:'Cave',edges:{N:1,E:1,S:1,W:1},enemies:[]},
+ ];
+ g.campaign={currentQuest:'Q009',activeEvent:'WE003',instanceId32537:'ISOLATED-Q009-ROCKY',
+  questStatus:{Q009:'Available'},day:1,history:[],downtime:false};
+ const join=async hero=>{
+  const socket=await client(p,room,hero);clients.push(socket);
+  await socket.wait(socket.send('JOIN',{}),m=>m.type==='ROOM_STATE');
+  return socket;
+ };
+ let proc;
+ try{
+  fs.writeFileSync(path.join(dir,room+'.json'),JSON.stringify({state:{game:g,adventureStarted32723:true}}));
+  proc=await start(dir,p);
+  const host=await join('Aldric'),peer=await join('Rowan');
+  assert.equal((await host.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+  const draw=ids=>host.rpc('EXPLORATION_COMMAND','EXPLORE_DRAW',{origin:{x:0,y:0},validTileIds:ids});
+  assert.equal((await draw(['L012'])).type,'EXPLORATION_COMMAND_REJECTED');
+  const pending=await draw(['L012','L009']);
+  assert.equal(pending.type,'EXPLORATION_COMMAND_ACK',pending.data.reason);
+  assert.equal(pending.data.result.pending.tile.id,'L009');
+  assert.equal(pending.data.turn.actions.Aldric,2);
+  const place=edges=>host.rpc('EXPLORATION_COMMAND','EXPLORE_PLACE',{tileId:'L009',x:1,y:0,edges});
+  assert.equal((await place({N:1,E:0,S:1,W:0})).type,'EXPLORATION_COMMAND_REJECTED');
+  const edges={N:0,E:1,S:0,W:1},placed=await place(edges);
+  assert.equal(placed.type,'EXPLORATION_COMMAND_ACK',placed.data.reason);
+  const board=(await peer.canonical()).data.game;
+  assert.equal(board.tiles['1,0'].id,'L009');
+  assert.deepEqual(board.tiles['1,0'].edges,edges);
+  assert.deepEqual(board.tiles['0,0'].can,['Forest','Road','River','Meadow']);
+  assert.deepEqual(board.pool.map(tile=>tile.id).sort(),['L012','L026']);
+  assert.equal(board.actions,2);
+ }finally{for(const socket of clients)socket.close();await stop(proc);fs.rmSync(dir,{recursive:true,force:true})}
+});
+
+test('actual Q009 room: Prison Pens joins Goblin Mines only through reciprocal open edges',{timeout:12000},async()=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-q009-prison-room-')),p=await port(),clients=[];
+ const prison={id:'L023',name:'Prison Pens',terrain:'Fortress',type:'Prison',traits:['Indoor','Prison'],
+  edges:{N:1,E:1,S:0,W:1},enemies:[]};
+ const setup=(id,quest='Q009')=>{
+  const g=game(false);
+  g.activeHero='Aldric';
+  g.tiles['1,0']={id,name:id==='L031'?'Goblin Mines':'Abandoned Mine',terrain:'Mine',
+   can:id==='L031'?['Mine','Cave','Underground','Goblin Stronghold']:['Cave','Mine','Hills','Goblin Mine'],
+   edges:{N:0,E:1,S:1,W:1},enemies:[],revealed:true,visited:true,revealResolved:true};
+  g.pool=[structuredClone(prison)];
+  g.campaign={currentQuest:quest,activeEvent:'WE003',instanceId32537:'ISOLATED-Q009-PRISON',
+   questStatus:{[quest]:'Available'},day:1,history:[],downtime:false};
+  return {game:g,adventureStarted32723:true};
+ };
+ const join=async(room,hero='Aldric')=>{
+  const socket=await client(p,room,hero);clients.push(socket);
+  await socket.wait(socket.send('JOIN',{}),m=>m.type==='ROOM_STATE');
+  return socket;
+ };
+ let proc;
+ try{
+  const room='Q009-PRISON',blockedRoom='Q009-PRISON-BLOCKED';
+  fs.writeFileSync(path.join(dir,room+'.json'),JSON.stringify({state:setup('L031')}));
+  fs.writeFileSync(path.join(dir,blockedRoom+'.json'),JSON.stringify({state:setup('L018')}));
+  proc=await start(dir,p);
+  const draw=socket=>socket.rpc('EXPLORATION_COMMAND','EXPLORE_DRAW',{origin:{x:1,y:0},validTileIds:['L023']});
+  const place=(socket,op,edges)=>socket.rpc('EXPLORATION_COMMAND',op,{tileId:'L023',x:2,y:0,edges});
+  const blocked=await join(blockedRoom);
+  assert.equal((await blocked.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+  assert.equal((await draw(blocked)).type,'EXPLORATION_COMMAND_REJECTED');
+  assert.equal((await place(blocked,'EXPLORE_DIRECT_PLACE',prison.edges)).type,'EXPLORATION_COMMAND_REJECTED');
+  const untouched=(await blocked.canonical()).data.game;
+  assert.equal(untouched.actions,3);
+  assert.deepEqual(untouched.pool.map(tile=>tile.id),['L023']);
+  const host=await join(room),peer=await join(room,'Rowan');
+  assert.equal((await host.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+  const drew=await draw(host);
+  assert.equal(drew.type,'EXPLORATION_COMMAND_ACK',drew.data.reason);
+  assert.equal(drew.data.result.pending.tile.id,'L023');
+  assert.equal(drew.data.turn.actions.Aldric,2);
+  assert.equal((await place(host,'EXPLORE_PLACE',{N:1,E:1,S:1,W:0})).type,'EXPLORATION_COMMAND_REJECTED');
+  const placed=await place(host,'EXPLORE_PLACE',prison.edges);
+  assert.equal(placed.type,'EXPLORATION_COMMAND_ACK',placed.data.reason);
+  const board=(await peer.canonical()).data.game;
+  assert.deepEqual(board.tiles['2,0'].edges,prison.edges);
+  assert.deepEqual(board.tiles['2,0'].traits,['Indoor','Prison']);
+  assert.equal(board.tiles['2,0'].terrain,'Fortress');
+  assert.equal(board.actions,2);
+  assert.deepEqual(board.pool,[]);
+ }finally{for(const c of clients)c.close();await stop(proc);fs.rmSync(dir,{recursive:true,force:true})}
+});
+
+test('actual Q009 room: a legacy Cave Entrance reserves its open exit against Prison Pens and accepts Crystal Cavern',{timeout:12000},async()=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-q009-cave-exit-')),p=await port(),room='Q009-CAVE-EXIT';
+ const g=game(false);
+ g.activeHero='Aldric';g.hero={x:2,y:-1};
+ g.tiles={
+  '0,0':{id:'L009',terrain:'Hills',edges:{N:0,E:1,S:0,W:1},enemies:[]},
+  '1,0':{id:'L012',name:'Cave Entrance',terrain:'Cave',edges:{N:1,E:0,S:0,W:1},enemies:[],
+   required:'One open connection must lead to a Cave, Mine, or Underground Location.'},
+  '2,-1':{id:'L031',name:'Goblin Mines',terrain:'Mine',can:['Mine','Cave','Underground','Goblin Stronghold'],
+   edges:{N:0,E:1,S:1,W:1},enemies:[]},
+  '2,0':{id:'L028',terrain:'Cave',edges:{N:1,E:1,S:0,W:1},enemies:[]},
+  '3,-1':{id:'L034',terrain:'Cave',edges:{N:1,E:1,S:1,W:1},enemies:[]},
+ };
+ g.pool=[{id:'L023',name:'Prison Pens',terrain:'Fortress',type:'Prison',traits:['Indoor','Prison'],
+  edges:{N:1,E:1,S:0,W:1},enemies:[]},
+ {id:'L029',name:'Collapsed Tunnel',terrain:'Cave',edges:{N:1,E:0,S:1,W:0},enemies:[]},
+ {id:'L026',name:'Crystal Cavern',terrain:'Cave',edges:{N:1,E:1,S:1,W:1},enemies:[]}];
+ g.campaign={currentQuest:'Q009',activeEvent:'WE003',instanceId32537:'ISOLATED-Q009-CAVE-EXIT',
+  questStatus:{Q009:'Available'},day:1,history:[],downtime:false};
+ let proc,host;
+ try{
+  fs.writeFileSync(path.join(dir,room+'.json'),JSON.stringify({state:{game:g,adventureStarted32723:true}}));
+  proc=await start(dir,p);
+  host=await client(p,room,'Aldric');
+  await host.wait(host.send('JOIN',{}),m=>m.type==='ROOM_STATE');
+  assert.equal((await host.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+  const draw=ids=>host.rpc('EXPLORATION_COMMAND','EXPLORE_DRAW',{origin:{x:2,y:-1},validTileIds:ids});
+  assert.equal((await draw(['L023'])).type,'EXPLORATION_COMMAND_REJECTED');
+  const denied=await host.rpc('EXPLORATION_COMMAND','EXPLORE_DIRECT_PLACE',{
+   tileId:'L023',x:1,y:-1,edges:{N:0,E:1,S:1,W:1},
+  });
+  assert.equal(denied.type,'EXPLORATION_COMMAND_REJECTED');
+  const wrongRotation=await host.rpc('EXPLORATION_COMMAND','EXPLORE_DIRECT_PLACE',{
+   tileId:'L029',x:1,y:-1,edges:{N:0,E:1,S:1,W:1},
+  });
+  assert.equal(wrongRotation.type,'EXPLORATION_COMMAND_REJECTED');
+  assert.equal((await host.canonical()).data.game.actions,3);
+  const drew=await draw(['L023','L026']);
+  assert.equal(drew.type,'EXPLORATION_COMMAND_ACK',drew.data.reason);
+  assert.equal(drew.data.result.pending.tile.id,'L026');
+  const placed=await host.rpc('EXPLORATION_COMMAND','EXPLORE_PLACE',{
+   tileId:'L026',x:1,y:-1,edges:{N:1,E:1,S:1,W:1},
+  });
+  assert.equal(placed.type,'EXPLORATION_COMMAND_ACK',placed.data.reason);
+  const board=(await host.canonical()).data.game;
+  assert.equal(board.tiles['1,-1'].id,'L026');
+  assert.deepEqual(board.pool.map(tile=>tile.id).sort(),['L023','L029']);
+  assert.equal(board.actions,2);
+ }finally{host?.close();await stop(proc);fs.rmSync(dir,{recursive:true,force:true})}
+});
+
 function q063Save(){
  const initial=game(false);
  const location=(id,name,terrain,edges,fields={})=>({id,name,terrain,edges,enemies:[],...fields});
@@ -439,4 +737,217 @@ test('actual room: Goblin Signal Flags teach CR166 and give one Loot after the s
   const reloaded=(await restored.canonical()).data.game;
   assert.equal(reloaded.campaign.goblinSignalMethods1061,true);assert.deepEqual(reloaded.inventory.Rowan,completed.inventory.Rowan);
  }finally{for(const c of clients)c.close();await stop(proc);fs.rmSync(dir,{recursive:true,force:true})}
+});
+
+test('LT123 actual room Hidden Cache awards only the Manifest and both paid deliveries return its sole copy',{timeout:20000},async()=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-caravan-manifest-')),p=await port(),room='LT123-MANIFEST',clients=[];
+ let proc;
+ const file=path.join(dir,room+'.json');
+ try{
+  const initial=game(false);
+  initial.campaign.currentQuest='Q002';initial.campaign.questStatus={Q002:'Available'};
+  initial.campaign.q002={caravanRevealed:true,manifestClaimed:false,captainSpawned:true,captainDefeated:false,resolved:false,
+   wagons:[1,2].map(id=>({id,x:1,y:0,supply:2,rescued:false,destroyed:false}))};
+  initial.tiles['0,0']={id:'L000',name:'Stonebrook',terrain:'Village',edges:{E:1},visited:true,enemies:[]};
+  initial.tiles['1,0']={id:'L047',name:'Merchant Caravan',terrain:'Road',type:'Caravan',edges:{W:1},visited:true,enemies:[],searchLimit:2,searchCount:0};
+  initial.searchDeck=[{id:'SD001',name:'Hidden Cache',category:'Discovery',elig:['Any'],text:'Draw 1 Loot card.'}];
+  initial.lootDeck=['LT002'];
+  fs.writeFileSync(file,JSON.stringify({state:{game:initial,adventureStarted32723:true}}));
+  proc=await start(dir,p);
+  const actor=await client(p,room,'Aldric'),peer=await client(p,room,'Rowan');clients.push(actor,peer);
+  for(const player of clients){const at=player.send('JOIN',{});await player.wait(at,m=>m.type==='ROOM_STATE')}
+  assert.equal((await actor.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+  const current=async()=>(await peer.canonical()).data.game;
+  const draw=async()=>actor.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:'1,0',eligibleCardIds:['SD001'],free:false,source:'Search'});
+  assert.equal((await draw()).data.result.pending.card.id,'SD001');
+  assert.equal((await actor.rpc('EXPLORATION_COMMAND','SEARCH_CANCEL')).type,'EXPLORATION_COMMAND_ACK');
+  assert.deepEqual((await current()).partyQuestItems,[]);assert.equal((await current()).actions,3);
+  assert.equal((await draw()).data.result.pending.card.id,'SD001');
+  const resolve={id:'ltf-manifest-search',canonicalHiddenCache1061:true};
+  fs.mkdirSync(file+'.tmp');
+  const rollback=await actor.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',resolve);
+  assert.equal(rollback.type,'EXPLORATION_COMMAND_REJECTED');
+  assert.match(rollback.data.reason,/could not be saved/);
+  assert.deepEqual((await current()).partyQuestItems,[]);assert.deepEqual((await current()).lootDeck,['LT002']);
+  fs.rmdirSync(file+'.tmp');
+  const award=await actor.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',resolve);
+  assert.equal(award.type,'EXPLORATION_COMMAND_ACK',award.data.reason);
+  assert.equal(award.data.result.q002ManifestAward1061,true);
+  assert.equal(award.data.result.hiddenCacheReward,undefined);
+  assert.equal((await actor.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',resolve)).data.duplicate,true);
+  const acquired=await current();
+  assert.deepEqual(acquired.partyQuestItems,['LT123']);assert.deepEqual(acquired.lootDeck,['LT002']);
+  assert.deepEqual(acquired.inventory.Aldric,[]);assert.equal(acquired.tiles['1,0'].searchCount,1);assert.equal(acquired.actions,2);
+
+  const escort=id=>actor.rpc('MECHANICS_COMMAND','Q002_MOVE_WAGON_1080',{id:'escort-'+id,wagonId:String(id),from:'1,0',to:'0,0'});
+  assert.equal((await escort(1)).type,'MECHANICS_COMMAND_ACK');
+  assert.deepEqual((await current()).partyQuestItems,['LT123']);
+  const victory=await escort(2);
+  assert.equal(victory.type,'MECHANICS_COMMAND_ACK',victory.data.reason);
+  const replay=await escort(2);
+  assert.ok(replay.data.duplicate===true||replay.type==='MECHANICS_COMMAND_REJECTED',replay.data.reason);
+  for(const state of [await current(),JSON.parse(fs.readFileSync(file,'utf8')).state.game]){
+   assert.equal(state.campaign.questStatus.Q002,'Completed');
+   assert.equal(state.campaign.q002.wagons.every(wagon=>wagon.rescued),true);
+   assert.deepEqual(state.partyQuestItems,[]);assert.deepEqual(state.lootDeck,['LT002','LT123']);
+   assert.equal(state.actions,0);
+  }
+ }finally{for(const c of clients)c.close();await stop(proc);fs.rmSync(dir,{recursive:true,force:true})}
+});
+
+test('LT139 actual Q021 room Search transfers one Crown and the completion receipt adds one Reputation across rejoin',{timeout:20000},async()=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-forgotten-king-crown-')),p=await port(),room='LT139-CROWN',clients=[];
+ let proc;
+ const file=path.join(dir,room+'.json'),crown={id:'LT139',kind:'loot',key:'loot:LT139',qty:1};
+ try{
+  const initial=game(false);
+  initial.activeHero='Aldric';initial.hero={x:0,y:0};
+  initial.campaign={currentQuest:'Q021',activeEvent:'WE007',day:1,instanceId32537:'crown-quest',questStatus:{Q021:'Available'},history:[],downtime:false};
+  initial.tiles['0,0']={id:'L082',name:'Buried Plaza',terrain:'Ruins',type:'Plaza',traits:['Underground','Buried City'],
+   edges:{E:1},visited:true,revealed:true,searchLimit:1,searchCount:0,enemies:[]};
+  initial.tiles['1,0']={id:'L086',name:'Black Cathedral',terrain:'Ancient',edges:{W:1},visited:true,revealed:true,enemies:[]};
+  initial.campaign.c2Quest={id:'Q021',resolved:false,flags:{revealed:{L086:true}},counters:{focus:0},objectives:{}};
+  initial.lootDeck=['LT033','LT139'];
+  initial.searchDeck=[{id:'SD001',name:'Hidden Cache',category:'Discovery',elig:['Any'],text:'Draw 1 Loot card.'}];
+  initial.equipmentDecks={Epic:['EQ019']};
+  fs.writeFileSync(file,JSON.stringify({state:{game:initial,adventureStarted32723:true}}));
+  proc=await start(dir,p);
+  const join=async(hero,token)=>{
+   const socket=await client(p,room,hero);clients.push(socket);
+   const at=socket.send('JOIN',token?{rejoinToken3321:token}:{});
+   await socket.wait(at,m=>m.type==='ROOM_STATE');
+   const credential=await socket.wait(at,m=>m.type==='REJOIN_CREDENTIAL');
+   return {socket,token:credential.data.token};
+  };
+  const {socket:actor,token}=await join('Aldric'),{socket:peer}=await join('Rowan');
+  assert.equal((await actor.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+  const draw=await actor.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:'0,0',eligibleCardIds:['SD001'],free:false,source:'Search'});
+  assert.equal(draw.type,'EXPLORATION_COMMAND_ACK',draw.data.reason);
+  const claim={id:'crown-hidden-cache',canonicalHiddenCache1061:true};
+  const award=await actor.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',claim);
+  assert.equal(award.type,'EXPLORATION_COMMAND_ACK',award.data.reason);
+  assert.deepEqual(award.data.result.hiddenCacheReward,{kind:'loot',itemId:'LT139'});
+  assert.equal((await actor.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',claim)).data.duplicate,true);
+  const acquired=(await peer.canonical()).data.game;
+  assert.deepEqual(acquired.inventory.Aldric,[crown]);assert.deepEqual(acquired.lootDeck,['LT033']);
+  assert.equal(acquired.reputation,0);assert.equal(acquired.actions,2);
+
+  // Exercise the shared completion receipt from a prepared valid Q021 outcome.
+  // The Q021 combat and Focus actions are separate from this reward-boundary oracle.
+  const base=await actor.canonical(),outcome=structuredClone(base.data),campaign=outcome.game.campaign;
+  campaign.c2Quest.resolved=true;campaign.questStatus.Q021='Completed';
+  campaign.lastQuestOutcome={quest:'Q021',outcome:'Completed',day:1};
+  campaign.history.push({event:'WE007',...campaign.lastQuestOutcome});campaign.day=2;
+  const commit=state=>actor.send('GAME_PATCH_3322',{baseRevision:state.revision,state:outcome});
+  const notice=await actor.wait(commit(base),m=>['STATE','STATE_REJECTED','GAME_PATCH_REJECTED_3322'].includes(m.type));
+  assert.equal(notice.type,'STATE',notice.data?.reason);
+  const recorded=await peer.canonical(),g=recorded.data.game;
+  assert.equal(g.reputation,2);assert.deepEqual(g.lootDeck,['LT033']);
+  assert.equal(g.inventory.Aldric.filter(row=>row.id==='LT139').length,1);
+  const receipt=Object.values(g.campaign.questRewardReceipts33622).find(row=>row.quest==='Q021');
+  assert.equal(receipt.reputation,2);
+  await actor.wait(commit(recorded),m=>['STATE','STATE_REJECTED','GAME_PATCH_REJECTED_3322'].includes(m.type));
+
+  const saved=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+  assert.equal(saved.reputation,2);
+  assert.equal(Object.values(saved.campaign.questRewardReceipts33622).filter(row=>row.quest==='Q021').length,1);
+  const closed=once(actor.ws,'close');actor.ws.terminate();await closed;
+  const {socket:resumed}=await join('Aldric',token);
+  const rejoined=(await resumed.canonical()).data.game;
+  assert.equal(rejoined.reputation,2);assert.equal(rejoined.inventory.Aldric.filter(row=>row.id==='LT139').length,1);
+  assert.deepEqual(Object.values(rejoined.campaign.questRewardReceipts33622).find(row=>row.quest==='Q021'),receipt);
+ }finally{for(const client of clients)client.close();await stop(proc);fs.rmSync(dir,{recursive:true,force:true})}
+});
+
+test('Q003 room places the restored Ancient Portal and pays one Action for the physical Orb after its Encounter',{timeout:15000},async()=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-q003-portal-room-')),p=await port(),room='Q003-PORTAL',sockets=[];
+ const file=path.join(dir,room+'.json'),g=game(false);
+ g.hero={x:0,y:0};g.hp=4;g.actions=4;g.startingEquipmentInitialized=true;
+ Object.assign(g.heroRuntimeStates.Rowan,{x:0,y:0,hp:4,actions:4});
+ g.roomAuthority3300={version:'3.36.21',round:1,started:{Rowan:true},actions:{Rowan:4},startSeqByHero:{Rowan:1}};
+ g.tiles['1,0']={id:'L005',name:'Ancient Ruins',terrain:'Ruins',can:['Ruins','Forest','Plains'],edges:{N:1,E:1,S:0,W:1},
+  revealed:true,visited:true,revealResolved:true,enemies:[]};
+ g.campaign.q003={};
+ const card=require('../public/encounter-deck-rules-33624.js').catalog({}).find(row=>row.id==='EN020');
+ assert.ok(card);
+ g.encDeck=[{...card,fixedSeverity:1}];
+ // This old board is already on current material print counts. Only one matching card remains.
+ const printStock={campaign:{},lootDeck:[]};
+ require('../public/downtime-rules-33622.js').migrateExpandedMaterialStock(printStock);
+ Object.assign(g.campaign,printStock.campaign);
+ g.lootDeck=['LT156','LT044'];
+ fs.writeFileSync(file,JSON.stringify({state:{version:'3.14.3',game:g,adventureStarted32723:true}}));
+ const join=async(hero,token)=>{
+  const socket=await client(p,room,hero);sockets.push(socket);
+  const at=socket.send('JOIN',token?{rejoinToken3321:token}:{});
+  await socket.wait(at,m=>m.type==='ROOM_STATE');
+  return {socket,token:(await socket.wait(at,m=>m.type==='REJOIN_CREDENTIAL')).data.token};
+ };
+ const read=()=>JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+ let proc;
+ try{
+  proc=await start(dir,p);
+  const {socket:owner,token}=await join('Rowan'),{socket:peer}=await join('Aldric');
+  const initial=(await owner.canonical()).data.game;
+  assert.deepEqual(initial.pool.map(tile=>tile.id),['L006','L049']);
+  assert.equal((await owner.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+  const explore=(op,params)=>owner.rpc('EXPLORATION_COMMAND',op,params);
+  assert.equal((await explore('EXPLORE_DRAW',{origin:{x:1,y:0},validTileIds:['L049']})).type,'EXPLORATION_COMMAND_REJECTED');
+  assert.equal((await owner.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1})).type,'TURN_COMMAND_ACK');
+  const approach=await owner.rpc('HERO_COMMAND',null,{changes:[{hero:'Rowan',to:{x:1,y:0}}]});
+  assert.equal(approach.type,'HERO_COMMAND_ACK',approach.data.reason);
+  const draw=await explore('EXPLORE_DRAW',{origin:{x:1,y:0},validTileIds:['L049']});
+  assert.equal(draw.type,'EXPLORATION_COMMAND_ACK',draw.data.reason);
+  assert.equal(draw.data.result.pending.tile.id,'L049');
+  const edges={N:1,E:1,S:1,W:1},place={tileId:'L049',x:2,y:0,edges};
+  assert.equal((await explore('EXPLORE_PLACE',{...place,edges:{...edges,W:0}})).type,'EXPLORATION_COMMAND_REJECTED');
+  const placed=await explore('EXPLORE_PLACE',place);
+  assert.equal(placed.type,'EXPLORATION_COMMAND_ACK',placed.data.reason);
+  const board=(await peer.canonical()).data.game;
+  assert.equal(board.tiles['2,0'].id,'L049');
+  assert.deepEqual(board.pool.map(tile=>tile.id),['L006']);
+  assert.equal((await owner.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1})).type,'TURN_COMMAND_ACK');
+  const move=await owner.rpc('HERO_COMMAND',null,{changes:[{hero:'Rowan',to:{x:2,y:0}}]});
+  assert.equal(move.type,'HERO_COMMAND_ACK',move.data.reason);
+  const firstVisit=await explore('ENCOUNTER_DRAW',{source:'First Visit',origin:{x:2,y:0,firstVisitTileKey:'2,0'}});
+  assert.equal(firstVisit.type,'EXPLORATION_COMMAND_ACK',firstVisit.data.reason);
+  const encounterSerial33621=firstVisit.data.result.pending.encounterSerial33621;
+  const choice={id:'PORTAL-ORB',feature:'L049',action:'forgotten-runes',option:'loot',target:'Rowan',encounterSerial33621};
+  const claim=(socket,params=choice)=>socket.rpc('MECHANICS_COMMAND','FIRST_VISIT_FEATURE_1061',params);
+  assert.equal((await claim(owner)).type,'MECHANICS_COMMAND_REJECTED');
+  const resolved=await explore('ENCOUNTER_RESOLVE',{encounterSerial33621});
+  assert.equal(resolved.type,'EXPLORATION_COMMAND_ACK',resolved.data.reason);
+  assert.equal(resolved.data.result.firstVisitCache1061.stage,'ready');
+  const before=read();
+  assert.equal(before.heroRuntimeStates.Rowan.actions,1);
+  assert.equal((await claim(peer)).type,'MECHANICS_COMMAND_REJECTED');
+  assert.equal((await claim(owner,{...choice,target:'Aldric'})).type,'MECHANICS_COMMAND_REJECTED');
+  assert.deepEqual(read().lootDeck,before.lootDeck);
+  fs.mkdirSync(file+'.tmp');
+  assert.match((await claim(owner)).data.reason,/Forgotten Runes reward could not be saved/);
+  fs.rmdirSync(file+'.tmp');
+  assert.equal(read().heroRuntimeStates.Rowan.actions,1);
+  assert.deepEqual(read().lootDeck,before.lootDeck);
+  assert.equal(read().firstVisitCaches1061.entries.L049.stage,'ready');
+  const earned=await claim(owner);
+  assert.equal(earned.type,'MECHANICS_COMMAND_ACK',earned.data.reason);
+  assert.deepEqual(earned.data.result.reward,{name:'Forgotten Runes',choice:'loot',itemIds:['LT156'],cost:1,recovery:{hero:'Rowan',healed:2}});
+  const canonical=(await peer.canonical()).data.game;
+  assert.deepEqual(canonical.lootDeck,before.lootDeck.filter(id=>id!=='LT156'));
+  assert.equal(canonical.inventory.Rowan.find(item=>item.id==='LT156').qty,1);
+  assert.equal(canonical.heroRuntimeStates.Rowan.actions,0);
+  assert.equal(canonical.heroRuntimeStates.Rowan.hp,before.heroRuntimeStates.Rowan.hp+2);
+  assert.equal(canonical.tiles['2,0'].gatewayActivated1063,true);
+  assert.equal(canonical.campaign.questStatus.Q003,'Available');
+  assert.ok(!canonical.campaign.q003.beaconLit);
+  for(const socket of sockets)socket.close();
+  await stop(proc);
+  proc=await start(dir,p);
+  const {socket:restored}=await join('Rowan',token);
+  assert.equal((await claim(restored)).data.duplicate,true);
+  assert.equal((await claim(restored,{...choice,id:'PORTAL-ORB-REPEAT',option:'gold'})).type,'MECHANICS_COMMAND_REJECTED');
+  assert.deepEqual(read().lootDeck,canonical.lootDeck);
+  assert.equal(read().inventory.Rowan.find(item=>item.id==='LT156').qty,1);
+  assert.equal(read().firstVisitCaches1061.entries.L049.stage,'resolved');
+ }finally{for(const socket of sockets)socket.close();await stop(proc);fs.rmSync(dir,{recursive:true,force:true})}
 });

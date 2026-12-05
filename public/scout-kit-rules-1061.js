@@ -12,7 +12,7 @@ const fixedObjectiveSites={
  Q006:['L023'],Q007:['L047'],Q009:['L023'],Q010:['L020'],Q011:['L021'],
  Q013:['L055'],Q015:['L073'],Q016:['L064'],Q017:['L075'],Q018:['L085'],
  Q019:['L081','L082','L084'],Q021:['L086'],Q023:['L085','L086'],
- Q031:['L115'],Q035:['L123'],Q043:['L153'],Q047:['L160'],
+ Q031:['L115'],Q035:['L122','L123'],Q038:['L132','L138'],Q039:['L139'],Q043:['L153'],Q047:['L160'],
  Q055:['L186','L189'],Q056:['L188'],Q057:['L190','L191'],Q059:['L197','L198'],Q063:['L208','L211'],
  Q060:['L196','L197'],Q061:['L211'],Q067:['L226'],Q071:['L233']
 };
@@ -51,6 +51,9 @@ function protectedLocation(game,tile){
  if(quest==='Q008')return lastNeededCard(game,tile,candidate=>['L019','L020'].includes(cardId(candidate))||candidate?.traits?.some(trait=>/Goblin Structure/i.test(trait)),2-Number(generic?.counters?.engines||0));
  if(quest==='Q017')return lastNeededCard(game,tile,candidate=>guildhallCacheSites.includes(cardId(candidate)),Number(generic?.counters?.cacheTarget||3)-Number(generic?.flags?.cacheLocs?.length||0));
  if(quest==='Q023')return lastNeededCard(game,tile,candidate=>buriedCitySites.includes(cardId(candidate)),3-Number(generic?.flags?.buriedReveals||0));
+ if(quest==='Q035')return lastNeededCard(game,tile,candidate=>locations.q035Qualifying.includes(cardId(candidate)),locations.q035RevealNeed(game)-locations.q035RevealedRoute(game).length);
+ if(quest==='Q039')return lastNeededCard(game,tile,candidate=>['L137','L138'].includes(cardId(candidate)),1-Object.values(game.tiles||{}).filter(location=>['L137','L138'].includes(cardId(location))&&location.revealed!==false&&!location.unrevealed&&!location.faceDown).length);
+ if(quest==='Q038')return lastNeededCard(game,tile,candidate=>locations.q038Wilderness.includes(cardId(candidate)),3-locations.q038RevealedWilderness(game).length);
  if(quest==='Q055')return lastNeededCard(game,tile,candidate=>maelstromRoute.includes(cardId(candidate)),3-locations.q055RouteIds(game).length);
  if(quest==='Q059')return lastNeededCard(game,tile,candidate=>deepheartRoute.includes(cardId(candidate)),locations.q059RouteNeed(game)-locations.q059RouteIds(game).length);
  if(quest==='Q071'){

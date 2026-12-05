@@ -34,12 +34,27 @@ async function cleanse(h=controlledHero()){
  if(remote())return globalThis.ascMechanics33621.command('CLEANSE_BLIGHT',{},h);
  const result=R.cleanse(g,h,{log});if(result.error)log(result.error);render();mpScheduleState();return result;
 }
+async function inspect(h=controlledHero()){
+ if(!permitted(h))return {error:'Start your own Hero turn before inspecting a Blight Patch.'};
+ const result=remote()?await globalThis.ascMechanics33621.command('INSPECT_BLIGHT_SAMPLE_33624',{},h):
+  R.sampleInspect(g,h,{turnHero:h});
+ const message=result?.error||result?.message;
+ if(message){log(message);showLootNotice('Blightheart Sample',message)}
+ render();
+ if(!remote())mpScheduleState();
+ return result;
+}
 function controls(){
  const panel=document.getElementById('mechanicsActions33621');if(!panel||!g)return;
  document.getElementById('cleanseBlight33624')?.remove();
+ document.getElementById('inspectBlightSample33624')?.remove();
  const h=controlledHero(),p=R.position(g,h),t=p&&g.tiles?.[p.x+','+p.y];if(!(Number(t?.blightPatches33624)>0))return;
  const button=document.createElement('button');button.id='cleanseBlight33624';button.textContent='Cleanse Blight Patch · 1 Action';
  button.disabled=!permitted(h)||heroActionCount(h)<1||(t.enemies||[]).some(e=>Number(e.hp)>0);button.onclick=()=>cleanse(h);panel.appendChild(button);
+ if(g.campaign?.activeEvent==='WE014'&&(g.partyQuestItems||[]).some(item=>(item?.id||item)==='LT174')){
+  const sample=document.createElement('button');sample.id='inspectBlightSample33624';sample.textContent='Inspect Blight Patch with the Sample';
+  sample.disabled=!permitted(h);sample.onclick=()=>inspect(h);panel.appendChild(sample);
+ }
 }
 function markers(){
  for(const old of document.querySelectorAll('.ascBlightMarker33624'))old.remove();
@@ -59,6 +74,6 @@ function install(){
  const mechanics=globalThis.ascMechanicsRules33621;if(mechanics){const before=mechanics.action;mechanics.action=function(game,h,op){const args=arguments;return game===g&&op==='REST'?healingWindow(h,()=>{const hp=Number(R.body(g,h)?.hp||0),result=before.apply(this,args);if(!result.error)result.heal=Math.max(0,Number(R.body(g,h)?.hp||0)-hp);return result}):before.apply(this,args)}}
  const beforeRender=window.render;window.render=function(){const out=beforeRender.apply(this,arguments);controls();markers();return out};controls();markers();globalThis.ascBlightPatch33624.ready=true;
 }
-globalThis.ascBlightPatch33624={cleanse,render:controls,phaseWorker};
+globalThis.ascBlightPatch33624={cleanse,inspect,render:controls,phaseWorker};
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',()=>queueMicrotask(install),{once:true});else install();
 })();

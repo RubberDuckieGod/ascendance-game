@@ -66,7 +66,6 @@
       c.bonus+=1;c.notes.push('Precise Strike +1');useRound(h+':EQ010:Precise');
     }
     if(has(h,'EQ056')&&!movedThisTurn(h)){
-      c.bonus+=2;c.notes.push('Deadeye +2');
       if(!roundUsed(h+':EQ056:Heartseeker')){c.ignore+=2;c.notes.push('Heartseeker: ignore 2 Armor');useRound(h+':EQ056:Heartseeker')}
     }
     if(has(h,'EQ116')&&opt.isHeroCard&&cardUsesWeapon(opt.card)&&!roundUsed(h+':EQ116:Channel')){
@@ -136,12 +135,12 @@
 
   // Ashen Wardblade — arm Last Ember when real damage leaves the wielder at half Health or less.
   if(typeof window.damageHeroBy==='function'){
-    const old=window.damageHeroBy;window.damageHeroBy=function(h,n,label){const before=typeof heroCurrentHp==='function'?heroCurrentHp(h):null;const r=old.apply(this,arguments);try{const after=heroCurrentHp(h),max=heroMaxHp(h),s=S();if(has(h,'EQ119')&&Number(n)>0&&before>after&&after>0&&after<=max/2&&!encounterUsed(h+':EQ119:LastEmber')){useEncounter(h+':EQ119:LastEmber');s.lastEmber[h]={expiresRound:Number(g.round||0)+1};log(`Ashen Wardblade — Last Ember: ${heroDisplayName(h)}'s next Attack before the end of the next turn gains +3 Attack.`)}}catch(e){console.warn('Last Ember trigger',e)}return r};
+    const old=window.damageHeroBy;window.damageHeroBy=function(h,n,label){const before=typeof heroCurrentHp==='function'?heroCurrentHp(h):null;const r=old.apply(this,arguments);const finish=()=>{try{const after=heroCurrentHp(h),max=heroMaxHp(h),s=S();if(has(h,'EQ119')&&Number(n)>0&&before>after&&after>0&&after<=max/2&&!encounterUsed(h+':EQ119:LastEmber')){useEncounter(h+':EQ119:LastEmber');s.lastEmber[h]={expiresRound:Number(g.round||0)+1};log(`Ashen Wardblade — Last Ember: ${heroDisplayName(h)}'s next Attack before the end of the next turn gains +3 Attack.`)}}catch(e){console.warn('Last Ember trigger',e)}};const status=window.ascStatusRules33627;if(status)status.afterHeroDamage(status.body(g,h),finish);else finish();return r};
   }
 
   // Legacy enemy damage enters through damageHero(q,d); arm Last Ember there too because some paths do not call damageHeroBy.
   if(typeof window.damageHero==='function'){
-    const old=window.damageHero;window.damageHero=function(q,d){const h=q?.id,before=h&&typeof heroCurrentHp==='function'?heroCurrentHp(h):null;const r=old.apply(this,arguments);try{if(h&&has(h,'EQ119')){const after=heroCurrentHp(h),max=heroMaxHp(h),s=S();if(Number(d)>0&&before>after&&after>0&&after<=max/2&&!encounterUsed(h+':EQ119:LastEmber')){useEncounter(h+':EQ119:LastEmber');s.lastEmber[h]={expiresRound:Number(g.round||0)+1};log(`Ashen Wardblade — Last Ember: ${heroDisplayName(h)}'s next Attack before the end of the next turn gains +3 Attack.`)}}}catch(e){console.warn('Last Ember legacy trigger',e)}return r};
+    const old=window.damageHero;window.damageHero=function(q,d){const h=q?.id,before=h&&typeof heroCurrentHp==='function'?heroCurrentHp(h):null;const r=old.apply(this,arguments);const finish=()=>{try{if(h&&has(h,'EQ119')){const after=heroCurrentHp(h),max=heroMaxHp(h),s=S();if(Number(d)>0&&before>after&&after>0&&after<=max/2&&!encounterUsed(h+':EQ119:LastEmber')){useEncounter(h+':EQ119:LastEmber');s.lastEmber[h]={expiresRound:Number(g.round||0)+1};log(`Ashen Wardblade — Last Ember: ${heroDisplayName(h)}'s next Attack before the end of the next turn gains +3 Attack.`)}}}catch(e){console.warn('Last Ember legacy trigger',e)}};const status=window.ascStatusRules33627;if(status&&h)status.afterHeroDamage(status.body(g,h),finish);else finish();return r};
   }
 
   window.ascendanceEquipmentAutoHitAudit33613=function(){const s=S();return {version:V,corrected:Object.keys(corrected),round:g?.round,state:s,printed:Object.fromEntries(Object.keys(corrected).map(id=>{const e=typeof EQUIPMENT_CARDS!=='undefined'?EQUIPMENT_CARDS.find(x=>x.id===id):null;return [id,e?{ability1:e.ability1,ability2:e.ability2}:null]}))}};

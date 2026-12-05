@@ -10,6 +10,35 @@ test('Every enemy ID E001–E125 has a canonical server definition',()=>{for(let
 function play(g,p,preferences={}){const choices={...preferences};for(let i=0;i<80;i++){const r=E.resolve(g,p,choices,env);if(!r.choice)return r;choices[r.choice.key]=r.choice.options[0].value}throw Error('too many choices')}
 for(const card of catalog)for(const severity of [1,3,5,7]){const p=pending(card,severity);if(!E.supports(p))continue;test(card.id+' S'+severity+': shared resolver conserves pending draw and rejects duplicate serial',()=>{const g=fixture(card),old=JSON.stringify(g),out=play(g,p);assert.ok(!out.error,out.error);assert.ok(out.game);assert.equal(JSON.stringify(g),old,'planning must not mutate current game');assert.equal(out.game.encDiscard.filter(c=>c.id===card.id).length,1);assert.equal(new Set(out.result.spawned.map(e=>e.roomEnemyId)).size,out.result.spawned.length);assert.ok(E.resolve(out.game,p,{},env).error,'duplicate serial rejected');})}
 const card=id=>catalog.find(c=>c.id===id);
+test('The printed Ash Druid Rite marks its own surviving fight after two phases and the Sample identifies the source once',()=>{
+ const Blight=require('../public/blight-encounter-rules-33624.js');
+ const W=require('../public/enemy-world-v1074.js');
+ const rite=card('EN068'),g=fixture(rite);
+ Object.assign(g.campaign,{currentQuest:'Q041',activeEvent:'WE014',c34Quest:{id:'Q041',flags:{}}});
+ g.phase='Hero Phase';g.activeHero='Aldric';g.partyQuestItems=['LT174'];
+ g.tiles['0,0'].blightPatches33624=1;
+ const prepared=play(g,pending(rite,5)).game;
+ assert.deepEqual(prepared.tiles['0,0'].enemies.map(enemy=>W.enemyId(enemy)),['E076','E075']);
+ assert.deepEqual(Blight.sampleInspect(prepared,'Aldric'),{identified:false,message:'The origin of this Blight Patch is undetermined.'});
+ const cleared=structuredClone(prepared);cleared.tiles['0,0'].enemies=[];
+ const anchored=structuredClone(prepared);anchored.campaign.c4SpiritAnchorsRestored=true;
+ for(const state of [prepared,cleared,anchored]){
+  W.phaseEnd(state);
+  assert.equal(state.tiles['0,0'].blightPatches33624,1);
+  state.round++;
+  W.phaseEnd(state);
+ }
+ assert.equal(cleared.tiles['0,0'].blightPatches33624,1);
+ assert.equal(anchored.tiles['0,0'].blightPatches33624,1);
+ assert.equal(prepared.tiles['0,0'].blightPatches33624,2);
+ Blight.removePatch(prepared.tiles['0,0']);
+ const saved=JSON.parse(JSON.stringify(prepared)),actions=saved.actions;
+ assert.equal(Blight.sampleInspect(saved,'Aldric').origin,'thorned-circle');
+ assert.equal(saved.actions,actions);
+ assert.deepEqual(saved.partyQuestItems,['LT174']);
+ assert.match(Blight.sampleInspect(saved,'Aldric').error,/already used/);
+ assert.equal(saved.tiles['0,0'].blightPatches33624,1);
+});
 test('Ironspine Ore rewards draw the available Mythril card once and respect the Common restriction',()=>{
  for(const id of ['EN046','EN049']){
   const encounter=card(id),g=fixture(encounter),draw=pending(encounter,3);
@@ -65,4 +94,183 @@ test('LT141 increases Quiet Road’s explicit free Rest but leaves its ordinary 
  assert.equal(recovery.game.heroRuntimeStates.Rowan.hp,4);
  assert.deepEqual(recovery.game.heroRuntimeStates.Rowan.conditions,['Bleeding','Poisoned']);
  assert.deepEqual(g,before);
+});
+
+test('LT139 Quest stock draws its Crown at the Royal Crypt and exact Rare Ruins, not an Uncommon Ruin',()=>{
+ const discovery=card('EN009'),search=pending(discovery,3);
+ for(const [id,terrain,eligible] of [
+  ['L083','Crypt',true],['L011','Ruins',true],['L024','Ruins',true],['L082','Ruins',true],
+  ['L152','Ruins',true],['L184','Ruins',true],['L210','Ruins',true],['L218','Ruins',true],
+  ['L005','Ruins',false],['L079','Crypt',false],['L082','Forest',false],
+ ]){
+  const g=fixture(discovery);
+  Object.assign(g.tiles['0,0'],{id,terrain});g.lootDeck=['LT139'];
+  const result=play(g,search);
+  assert.equal(E.forgottenKingCrownSource(g.tiles['0,0']),eligible,id);
+  assert.equal(result.error,undefined,id);
+  assert.deepEqual(result.game.lootDeck,eligible?[]:['LT139'],id);
+  assert.equal(result.game.inventory.Aldric.filter(item=>item.id==='LT139').length,Number(eligible),id);
+  assert.ok(E.resolve(result.game,search,{},env).error,id);
+ }
+});
+
+test('Warg Hunt gates the real Gold or Loot choice on the roster and matches Warg physical stock',()=>{
+ const c=card('EN005'),g=fixture(c);
+ g.lootDeck=['LT084','LT087','LT082','LT086','LT094'];
+ const state=play(g,pending(c,5)).game;
+ assert.deepEqual(state.tiles['0,0'].enemies.map(enemy=>enemy.workbookId).sort(),['E020','E029']);
+ assert.deepEqual(E.beastRewardOffers(state,'Aldric'),[]);
+ state.tiles['0,0'].enemies[0].hp=0;
+ assert.deepEqual(E.settleBeastRewards(state),[]);
+ state.tiles['0,0'].enemies[1].hp=0;
+ assert.equal(E.settleBeastRewards(state).length,1);
+ const [offer]=E.beastRewardOffers(state,'Aldric');
+ assert.equal(offer.loot,true);
+ assert.ok(E.claimBeastReward(state,'Rowan',{receipt:offer.id,choice:'loot'}).error);
+ const gold=structuredClone(state);
+ assert.equal(E.claimBeastReward(gold,'Aldric',{receipt:offer.id,choice:'gold'}).beastReward.gold,25);
+ assert.equal(gold.gold,125);
+ assert.deepEqual(gold.lootDeck,g.lootDeck);
+ for(const [roll,item] of [[0,'LT087'],[0.4,'LT082'],[0.8,'LT086']]){
+  const material=structuredClone(state);
+  const award=E.claimBeastReward(material,'Aldric',{receipt:offer.id,choice:'loot'},{random:()=>roll});
+  assert.deepEqual(award.beastReward.lootIds,[item]);
+  assert.equal(material.gold,100);
+  assert.equal(material.lootDeck.includes(item),false);
+  assert.equal(material.inventory.Aldric.find(row=>row.id===item).qty,1);
+  assert.ok(E.claimBeastReward(material,'Aldric',{receipt:offer.id,choice:'gold'}).error);
+ }
+ const wolfOnly=play(g,pending(c,2)).game;
+ wolfOnly.tiles['0,0'].enemies[0].hp=0;
+ E.settleBeastRewards(wolfOnly);
+ assert.deepEqual(E.beastRewardOffers(wolfOnly,'Aldric').map(offer=>offer.loot),[false]);
+});
+
+test('Spider Webs earns one source-matched draw with cleared webs, or two physical copies only after its Severity-five fight',()=>{
+ const c=card('EN012'),g=fixture(c);
+ g.lootDeck=['LT087',{id:'LT084',qty:2},'LT094'];
+ const low=play(g,pending(c,2)).game;
+ assert.equal(low.tiles['0,0'].enemies.length,0);
+ assert.equal(low.inventory.Aldric.find(row=>row.id==='LT084').qty,1);
+ assert.deepEqual(low.lootDeck,['LT087',{id:'LT084',qty:1},'LT094']);
+ const high=play(g,pending(c,5)).game;
+ assert.equal(high.tiles['0,0'].enemies.length,2);
+ assert.equal(S.has(high,'Rooted'),true);
+ const [web]=E.spiderWebs(high,'Aldric');
+ assert.ok(E.clearSpiderWebs(high,'Rowan',web.id).error);
+ const unbound=structuredClone(high);
+ assert.equal(E.clearSpiderWebs(unbound,'Aldric',web.id).cost,1);
+ assert.equal(unbound.actions,2);
+ assert.equal(S.has(unbound,'Rooted'),false);
+ assert.ok(E.clearSpiderWebs(unbound,'Aldric',web.id).error);
+ g.conditions.push('Rooted');
+ const layered=play(g,pending(c,3)).game;
+ assert.equal(E.clearSpiderWebs(layered,'Aldric',E.spiderWebs(layered,'Aldric')[0].id).cost,1);
+ assert.equal(S.has(layered,'Rooted'),true,'an independent source remains Rooted');
+ assert.deepEqual(high.lootDeck,g.lootDeck);
+ high.tiles['0,0'].enemies[0].hp=0;
+ assert.deepEqual(E.settleBeastRewards(high),[]);
+ high.tiles['0,0'].enemies[1].hp=0;
+ const [award]=E.settleBeastRewards(high,{random:()=>0});
+ assert.deepEqual(award.lootIds,['LT084','LT084']);
+ assert.deepEqual(high.lootDeck,['LT087','LT094']);
+ assert.equal(high.inventory.Aldric.find(row=>row.id==='LT084').qty,2);
+ assert.deepEqual(E.settleBeastRewards(high),[]);
+});
+
+test('legacy beast stock migration adds only one new copy of each approved material and preserves physical zones',()=>{
+ const stock=require('../public/downtime-rules-33622.js');
+ const g=fixture(card('EN005'));
+ g.lootDeck=['LT087','LT086'];
+ g.lootDiscard=['LT084'];
+ g.inventory.Aldric=[{id:'LT082',kind:'loot',key:'loot:LT082',qty:1}];
+ const fixed=structuredClone(g);fixed.fixedLootDeck=true;
+ stock.migrateExpandedMaterialStock(fixed);
+ assert.deepEqual(fixed.lootDeck,g.lootDeck);
+ for(let attempt=0;attempt<2;attempt++)stock.migrateExpandedMaterialStock(g);
+ assert.deepEqual(g.lootDeck.filter(id=>['LT082','LT084','LT086','LT087'].includes(id)).sort(),['LT082','LT084','LT086','LT087','LT087']);
+ assert.deepEqual(g.lootDiscard,['LT084']);
+ assert.equal(g.inventory.Aldric[0].qty,1);
+ assert.equal(g.campaign.thickBeastHideStock1061,2);
+ assert.equal(g.campaign.venomSacStock1061,2);
+ assert.equal(g.campaign.wargFangStock1061,2);
+});
+
+test('Wolf Pack awards one available source-matched Wolf Pelt or Fang only after the actual pack is defeated',()=>{
+ const encounter=card('EN004');
+ const lineups=[[1,['E020']],[3,['E020','E020']],[5,['E021','E020','E020']],[7,['E021','E021','E020','E020']]];
+ for(const [severity,printed] of lineups){
+  const source=fixture(encounter);
+  Object.assign(source.tiles['0,0'],{name:'Open Meadow',terrain:'Meadow',traits:['Outdoor']});
+  source.lootDeck=['LT084','LT079','LT080','LT086'];
+  const played=play(source,pending(encounter,severity));
+  assert.equal(played.error,undefined);
+  const g=played.game,tile=g.tiles['0,0'];
+  assert.deepEqual(tile.enemies.map(enemy=>enemy.workbookId),printed);
+  assert.equal(g.activeEncounter320.failure,encounter.failure);
+  const [receipt]=Object.values(g[E.beastRewardKey]);
+  assert.deepEqual(receipt.tags,['Wolf','Beast',...(severity>=5?['Dire Wolf']:[])]);
+  assert.equal(receipt.draws,1);
+  assert.deepEqual(E.beastRewardOffers(g,'Aldric'),[]);
+  assert.ok(E.claimBeastReward(g,'Aldric',{receipt:receipt.id,choice:'loot'}).error);
+  for(const enemy of tile.enemies.slice(1))enemy.hp=0;
+  assert.deepEqual(E.settleBeastRewards(g),[]);
+  assert.deepEqual(g.lootDeck,source.lootDeck);
+  const unrelated=env.makeEnemy('E020');unrelated.roomEnemyId3301='unrelated-wolf';
+  tile.enemies.push(unrelated);
+  tile.enemies[0].hp=0;
+  for(const [roll,id] of [[0,'LT079'],[0.9,'LT080']]){
+   const state=structuredClone(g),reward=E.settleBeastRewards(state,{random:()=>roll});
+   assert.deepEqual(reward[0].lootIds,[id]);
+   assert.deepEqual(state.lootDeck,source.lootDeck.filter(card=>card!==id));
+   assert.deepEqual(state.inventory.Aldric.filter(row=>row.id===id),[{id,key:'loot:'+id,kind:'loot',qty:1}]);
+   assert.deepEqual(E.settleBeastRewards(state),[]);
+   assert.equal(state.tiles['0,0'].enemies.at(-1).hp,unrelated.hp);
+  }
+ }
+});
+
+test('Beastmaster Hunt grants 35 Gold and one matched physical trophy after its printed roster, with scoped Beast Movement',()=>{
+ const encounter=card('EN025'),W=require('../public/enemy-world-v1074.js');
+ const lineups=[
+  [1,['E020','E001'],'LT075','LT074'],
+  [3,['E007','E020'],'LT074','LT075'],
+  [5,['E007','E021','E001'],'LT075','LT086'],
+  [7,['E007','E029','E001','E001'],'LT071','LT080'],
+ ];
+ for(const [severity,printed,item,excluded] of lineups){
+  const source=fixture(encounter);source.round=4;
+  source.lootDeck=[excluded,item,'LT084'];
+  const played=play(source,pending(encounter,severity));
+  assert.equal(played.error,undefined);
+  const g=played.game,tile=g.tiles['0,0'];
+  assert.deepEqual(tile.enemies.map(enemy=>enemy.workbookId),printed);
+  const [receipt]=Object.values(g[E.beastRewardKey]);
+  for(const en of tile.enemies){
+   const printedEnemy=W.C.get(en.workbookId),bonus=Number(printedEnemy.type==='Beast');
+   assert.equal(W.context(g,en).enemy.move,Number(en.move)+bonus);
+   g.round++;
+   assert.equal(W.context(g,en).enemy.move,Number(en.move));
+   g.round--;
+  }
+  const unrelated=env.makeEnemy('E020');unrelated.roomEnemyId3301='unrelated-hunt-wolf';
+  tile.enemies.push(unrelated);
+  assert.equal(W.context(g,unrelated).enemy.move,Number(unrelated.move));
+  for(const enemy of tile.enemies.slice(1,-1))enemy.hp=0;
+  assert.deepEqual(E.settleBeastRewards(g),[]);
+  assert.equal(g.gold,source.gold);assert.deepEqual(g.lootDeck,source.lootDeck);
+  tile.enemies[0].hp=0;
+  const reward=E.settleBeastRewards(g,{random:()=>0});
+  assert.deepEqual(reward,[{id:receipt.id,hero:'Aldric',cardId:'EN025',choice:'loot',gold:35,lootIds:[item]}]);
+  assert.equal(g.gold,source.gold+35);
+  assert.deepEqual(g.lootDeck,[excluded,'LT084']);
+  assert.equal(g.inventory.Aldric.find(row=>row.id===item)?.qty,1);
+  assert.deepEqual(E.settleBeastRewards(g),[]);
+ }
+ const empty=fixture(encounter);empty.lootDeck=['LT084'];
+ const {game}=play(empty,pending(encounter,1));
+ game.tiles['0,0'].enemies.forEach(enemy=>{enemy.hp=0});
+ assert.deepEqual(E.settleBeastRewards(game)[0].lootIds,[]);
+ assert.equal(game.gold,empty.gold+35);
+ assert.deepEqual(game.lootDeck,empty.lootDeck);
 });

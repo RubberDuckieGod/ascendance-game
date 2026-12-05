@@ -62,3 +62,27 @@ test('LT139 adds one general Reputation on a qualifying Main Quest settlement an
  assert.equal(result.receipt?.reputation, 0, result.error);
  assert.equal(g.reputation, 0);
 });
+
+test('LT139 grants at most one General Reputation for eligible Main Quest awards, including named factions',()=>{
+ const crown={key:'loot:LT139',kind:'loot',id:'LT139',qty:1};
+ for(const [quest,event,initial,expected,faction] of [
+  ['Q018','WE006',0,1,{archiveSeven:1}],
+  ['Q019','WE007',0,0,{}],
+  ['Q020','WE007',0,0,{archiveSeven:1}],
+  ['Q021','WE007',0,2,{}],
+  ['Q021','WE007',5,6,{}],
+ ]){
+  const {g,proposed}=attempt(quest,event);g.reputation=initial;g.inventory.Aldric=[{...crown}];
+  const result=rewards.awardTransition(g,proposed,{actor:'Aldric'});
+  assert.equal(result.changed,true,result.error);
+  assert.equal(g.reputation,expected,quest);
+  assert.deepEqual(result.receipt.factionReputation,faction,quest);
+  assert.equal(g.inventory.Aldric.filter(item=>item.id==='LT139').length,1);
+  const settled=structuredClone(g);
+  assert.equal(rewards.awardTransition(g,proposed,{actor:'Aldric'}).duplicate,true,quest);
+  assert.deepEqual(g,settled,quest);
+ }
+ const unheld=attempt('Q021','WE007');unheld.g.lootDeck.push('LT139');
+ assert.equal(rewards.awardTransition(unheld.g,unheld.proposed).receipt.reputation,1);
+ assert.equal(rewards.forgottenKingCrownBonus(unheld.g,unheld.proposed,'Q021'),0);
+});

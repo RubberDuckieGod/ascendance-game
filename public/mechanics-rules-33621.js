@@ -89,9 +89,159 @@ function stunningBlow(g,h,target,damage,{random=Math.random,apply}={}){
  if(roll<4)apply?.(target);
  return {roll,passed:roll>=4};
 }
-function orbScenarioKey(g){
+function scenarioUseKey(g,itemId){
  const campaign=g.campaign||{},epoch=g.partyResourceEpoch1058??g.questTransitionAuthority33626?.epoch??0;
- return 'LT150:'+JSON.stringify([campaign.instanceId32537||'',campaign.currentQuest||'',epoch,campaign.questAttempt??'']);
+ return itemId+':'+JSON.stringify([campaign.instanceId32537||'',campaign.currentQuest||'',epoch,campaign.questAttempt??'']);
+}
+const saintIconId='LT144',saintIconField='saintIconUse1061';
+const saintIconScope=g=>scenarioUseKey(g,saintIconId);
+function saintIconReceipt(g){return g&&g[saintIconField]?.scope===saintIconScope(g)?g[saintIconField]:null}
+function saintIconUsed(g){
+ if(!g?.campaign)return false;
+ if(saintIconReceipt(g))return true;
+ const c=g.campaign,quest=c.currentQuest,scale=c.playerScaling32761?.current;
+ const instance=scale?.id===quest?(scale.instance??''):'';
+ const days=c.afterQuestExplore32920?.active&&c.afterQuestExplore32920.quest===quest?[c.day,Number(c.day)-1]:[c.day];
+ return days.some(day=>g.relicQuest3304?.saintUsed?.[`${c.activeEvent||''}|${quest||g.scenario||''}|${day||''}|${instance}`]===true)||
+  g.relicUses321?.[`${quest||'Q'}:${saintIconId}`]===true;
+}
+function preserveSaintIcon(before,after,{freshAttempt=false}={}){
+ if(!after)return;
+ const quest=before?.campaign?.currentQuest;
+ if(!freshAttempt&&quest&&quest===after.campaign?.currentQuest&&saintIconUsed(before)){
+  after[saintIconField]={...JSON.parse(JSON.stringify(saintIconReceipt(before)||{})),scope:saintIconScope(after)};
+ }else delete after[saintIconField];
+ if(after.relicQuest3304)delete after.relicQuest3304.saintUsed;
+ for(const key of Object.keys(after.relicUses321||{}))if(key.endsWith(':LT144'))delete after.relicUses321[key];
+}
+const relicStatus=()=>typeof module==='object'&&module.exports?require('./status-rules-33627.js'):globalThis.ascStatusRules33627;
+function saintIconOptions(g,h,itemKey,{turnHero}={}){
+ const H=healingRules33627(),S=relicStatus(),owner=turnHero??(g?.roomAuthority3300?g.roomAuthority3300.turnHero:g?.activeHero);
+ const site=g&&tile(g,h),origin=g&&pos(g,h);
+ if(!g||!H.alive(g,h)||owner!==h||g.phase!=='Hero Phase'||!g.campaign?.currentQuest||g.campaign.downtime||g.campaign.campaignEnded||
+    g.passedHeroes32521?.[h]||!site||site.revealed===false||site.unrevealed||site.faceDown)return {error:'Use Saint’s Icon during your own living Hero turn.'};
+ const blocked=S.actionError(body(g,h));if(blocked)return {error:blocked};
+ if(H.hasPending(g,h))return {error:'Resolve the current effect before using Saint’s Icon.'};
+ if(itemKey!==`loot:${saintIconId}`||!(g.inventory?.[h]||[]).some(row=>row.key===itemKey&&row.kind==='loot'&&row.id===saintIconId&&
+    Number.isSafeInteger(Number(row.qty))&&Number(row.qty)>0))return {error:'Saint’s Icon must be in your Inventory.'};
+ if(saintIconUsed(g))return {error:'Saint’s Icon has already been used this Scenario.',used:true};
+ const targets=g.partyHeroes.flatMap(hero=>{
+  if(!H.alive(g,hero))return [];
+  const position=pos(g,hero);
+  if(position?.x!==origin.x||position?.y!==origin.y)return [];
+  const conditions=[...new Set(S.conditions(body(g,hero)).map(S.name).filter(S.isHarmful))];
+  return conditions.length?[{hero,conditions}]:[];
+ });
+ return targets.length?{targets}:{error:'No living Hero here has a negative Condition.'};
+}
+function useSaintIcon(g,h,{itemKey,targetHero,turnHero,commandId}={}){
+ const quote=saintIconOptions(g,h,itemKey,{turnHero});if(quote.error)return quote;
+ const target=quote.targets.find(row=>row.hero===targetHero);
+ if(!target)return {error:'Choose one living Hero here with a negative Condition.'};
+ for(const condition of target.conditions)relicStatus().remove(body(g,target.hero),condition);
+ const result={itemId:saintIconId,hero:target.hero,removed:target.conditions,cost:0,patchChanged:true,
+  message:`Saint’s Icon removes ${target.conditions.join(', ')} from ${target.hero}.`};
+ g[saintIconField]={scope:saintIconScope(g),actor:h,target:target.hero,commandId:commandId??null,result};
+ const log=g.adventureLog??=[];log.unshift(result.message);log.length=Math.min(log.length,250);
+ return result;
+}
+const worldTreeHeartId='LT152',worldTreeHeartField='worldTreeHeartUse1061';
+const worldTreeHeartScope=g=>scenarioUseKey(g,worldTreeHeartId);
+function worldTreeHeartReceipt(g){
+ return g&&g[worldTreeHeartField]?.scope===worldTreeHeartScope(g)?g[worldTreeHeartField]:null;
+}
+function worldTreeHeartUsed(g){
+ const quest=g?.campaign?.currentQuest;
+ return !!quest&&(!!worldTreeHeartReceipt(g)||g.relicUses321?.[`${quest}:LT152`]===true);
+}
+function preserveWorldTreeHeart(before,after,{freshAttempt=false}={}){
+ if(!after)return;
+ const quest=before?.campaign?.currentQuest;
+ if(!freshAttempt&&quest&&quest===after.campaign?.currentQuest&&worldTreeHeartUsed(before)){
+  after[worldTreeHeartField]={...JSON.parse(JSON.stringify(worldTreeHeartReceipt(before)||{})),scope:worldTreeHeartScope(after)};
+ }else delete after[worldTreeHeartField];
+ for(const key of Object.keys(after.relicUses321||{}))if(key.endsWith(':LT152'))delete after.relicUses321[key];
+}
+function worldTreeHeartOptions(g,h,itemKey,{turnHero}={}){
+ const H=healingRules33627(),S=relicStatus(),owner=turnHero??(g?.roomAuthority3300?g.roomAuthority3300.turnHero:g?.activeHero);
+ if(!g||!H.alive(g,h)||owner!==h||g.phase!=='Hero Phase'||!g.campaign?.currentQuest||g.campaign.downtime||
+    g.campaign.campaignEnded||g.passedHeroes32521?.[h]||!tile(g,h))
+  return {error:'Use the Heart of the World Tree during your own living Hero turn.'};
+ const blocked=S.actionError(body(g,h));if(blocked)return {error:blocked};
+ if(H.hasPending(g,h))return {error:'Resolve the current effect before using the Heart of the World Tree.'};
+ if(itemKey!==`loot:${worldTreeHeartId}`||!(g.inventory?.[h]||[]).some(row=>row.id===worldTreeHeartId&&row.kind==='loot'&&
+    row.key===itemKey&&Number.isSafeInteger(Number(row.qty))&&Number(row.qty)>0))
+  return {error:'The Heart of the World Tree must be in your Inventory.'};
+ if(worldTreeHeartUsed(g))return {error:'The Heart of the World Tree has already been used this Scenario.',used:true};
+ const targets=g.partyHeroes.flatMap(hero=>{
+  const target=body(g,hero),location=tile(g,hero),fate=g.campaign.heroFates?.[hero]?.status;
+  if(!target||!location||location.revealed===false||location.unrevealed||location.faceDown||target.lost||target.removed||
+     !H.alive(g,hero)&&!(fate==='Downed'&&Number(target.hp)===0))return [];
+  return [{hero,conditions:H.cleansingSmokeConditions(g,hero)}];
+ });
+ return targets.some(target=>target.hero===h)?{targets}:{error:'Use the Heart from a revealed Location.'};
+}
+function useWorldTreeHeart(g,h,{itemKey,cleanses,turnHero,commandId}={}){
+ const quote=worldTreeHeartOptions(g,h,itemKey,{turnHero});if(quote.error)return quote;
+ const required=quote.targets.filter(row=>row.conditions.length>0);
+ if(!cleanses||typeof cleanses!=='object'||Array.isArray(cleanses)||Object.keys(cleanses).length!==required.length||
+    required.some(row=>!Object.hasOwn(cleanses,row.hero)||!row.conditions.includes(cleanses[row.hero])))
+  return {error:'Choose one currently removable harmful Condition for each eligible Hero.'};
+ const H=healingRules33627(),S=relicStatus(),removed={};
+ const healed=Object.fromEntries(quote.targets.map(({hero})=>[hero,H.heal(g,hero,3,{actor:h},h)]));
+ for(const {hero} of required){
+  const condition=cleanses[hero],recipient=body(g,hero);
+  if(!S.has(recipient,condition)||S.remove(recipient,condition))removed[hero]=condition;
+ }
+ const details=quote.targets.flatMap(({hero})=>{
+  const outcomes=[healed[hero]>0?`recovers ${healed[hero]} Health`:'',removed[hero]?`removes ${removed[hero]}`:''].filter(Boolean);
+  return outcomes.length?[`${hero} ${outcomes.join(' and ')}`]:[];
+ });
+ const result={itemId:worldTreeHeartId,healed,removed,cost:0,patchChanged:true,
+  message:`Heart of the World Tree — ${details.length?details.join('. '):'no Health or Conditions changed'}.`};
+ g[worldTreeHeartField]={scope:worldTreeHeartScope(g),actor:h,commandId:commandId??null,cleanses:{...cleanses},result};
+ const log=g.adventureLog??=[];
+ log.unshift(result.message);
+ log.length=Math.min(log.length,250);
+ return result;
+}
+function orbScenarioKey(g){return scenarioUseKey(g,'LT150')}
+const worldrootId='LT148';
+const worldrootField='worldrootSeedUse1061';
+const legacyWorldrootKey=g=>`${g.campaign?.currentQuest||'Q'}:${worldrootId}`;
+function worldrootUsed(g){
+ return g[worldrootField]===scenarioUseKey(g,worldrootId)||g.relicUses321?.[legacyWorldrootKey(g)]===true;
+}
+function preserveWorldrootSeed(before,after,{freshAttempt=false}={}){
+ const same=!freshAttempt&&scenarioUseKey(before,worldrootId)===scenarioUseKey(after,worldrootId);
+ if(same&&worldrootUsed(before))after[worldrootField]=scenarioUseKey(after,worldrootId);
+ else delete after[worldrootField];
+ if(after.relicUses321&&Object.hasOwn(after.relicUses321,legacyWorldrootKey(after)))delete after.relicUses321[legacyWorldrootKey(after)];
+}
+function useWorldrootSeed(g,h,{itemKey,turnHero}={}){
+ const H=healingRules33627(),S=typeof module==='object'&&module.exports?require('./status-rules-33627.js'):globalThis.ascStatusRules33627;
+ const owner=turnHero??(g.roomAuthority3300?g.roomAuthority3300.turnHero:g.activeHero);
+ const site=tile(g,h),origin=pos(g,h);
+ if(!H.alive(g,h)||owner!==h||g.phase!=='Hero Phase'||!g.campaign?.currentQuest||g.campaign.downtime||g.campaign.campaignEnded||
+    g.passedHeroes32521?.[h]||!site||site.revealed===false||site.unrevealed||site.faceDown){
+  return {error:'Use Worldroot Seed during your own living Hero turn.'};
+ }
+ const blocked=S.actionError(body(g,h));if(blocked)return {error:blocked};
+ if(H.hasPending(g,h))return {error:'Resolve the current effect before using Worldroot Seed.'};
+ if(!(g.inventory?.[h]||[]).some(row=>row.kind==='loot'&&row.id===worldrootId&&row.key===itemKey&&Number.isSafeInteger(Number(row.qty))&&Number(row.qty)>0))
+  return {error:'Worldroot Seed must be in your Inventory.'};
+ if(worldrootUsed(g))return {error:'Worldroot Seed has already been used this Scenario.'};
+ const targets=(g.partyHeroes||[]).filter(ally=>{
+  const target=body(g,ally),position=pos(g,ally),fate=g.campaign?.heroFates?.[ally]?.status;
+  return target&&position?.x===origin.x&&position.y===origin.y&&!target.lost&&!target.removed&&
+   !['Dead','Lost','Removed'].includes(fate)&&(H.alive(g,ally)||Number(target.hp)===0&&fate==='Downed');
+ });
+ const healed=Object.fromEntries(targets.map(target=>[target,H.heal(g,target,2,{actor:h},h)]));
+ g[worldrootField]=scenarioUseKey(g,worldrootId);
+ const detail=Object.entries(healed).filter(([,amount])=>amount>0).map(([target,amount])=>`${target} +${amount} Health`);
+ const message=`Worldroot Seed: ${detail.length?detail.join(', '):'no Health recovered'}.`;
+ (g.adventureLog??=[]).unshift(message);
+ return {itemId:worldrootId,healed,cost:0,patchChanged:true,message};
 }
 function orbAvailable(g,h){
  const campaign=g.campaign||{},turns=g.extraTurns33621,used=turns?.used||{};
@@ -407,7 +557,14 @@ function placeBoardLoot1061(g,h,itemId,itemKey,{turnHero,firstVisit=false}={}){
  return {cost,free,itemId,patchChanged:true,message};
 }
 function action(g,h,op,args={}){
+ if(op==='CHOOSE_LIVING_ARROW_1061'){
+  const bow=typeof module==='object'&&module.exports?require('./world-tree-bow-1061.js'):globalThis.ascWorldTreeBow1061;
+  return bow.choose(g,h,args);
+ }
  if(op==='HEALING_POTION_1082')return useHealingPotion1082(g,h,args);
+ if(op==='USE_WORLDROOT_SEED_1061')return useWorldrootSeed(g,h,args);
+ if(op==='USE_SAINT_ICON_1061')return useSaintIcon(g,h,args);
+ if(op==='USE_WORLD_TREE_HEART_1061')return useWorldTreeHeart(g,h,args);
  if(op==='RALLYING_PRESENCE')return healingRules33627().rallyingPresence(g,h,{...args,actor:h});
  if(op==='RECOVERY_CONSUMABLE')return useRecoveryLoot(g,h,args);
  if(op==='REST'&&g?.campaign?.downtime){
@@ -421,11 +578,19 @@ function action(g,h,op,args={}){
   const lighting=typeof module==='object'&&module.exports?require('./lighting-loot-rules-1061.js'):globalThis.ascLightingLoot1061;
   return lighting.use(g,h,args,{turnHero:args.turnHero});
  }
+ if(op==='USE_OWLBEAR_FLETCHING_1061'){
+  const fletching=typeof module==='object'&&module.exports?require('./owlbear-fletching-1061.js'):globalThis.ascOwlbearFletching1061;
+  return fletching.prepare(g,h,args,{turnHero:args.turnHero,commandId:args.id});
+ }
  if(op==='USE_WHETSTONE_1061'){
   const whetstone=typeof module==='object'&&module.exports?require('./whetstone-rules-1061.js'):globalThis.ascWhetstone1061;
   return whetstone.use(g,h,args,{turnHero:args.turnHero});
  }
  if(op==='ROPE_GRAPNEL_1061')return useRope1061(g,h,args);
+ if(op==='QUICK_STRIKE_1061'){
+  const quickStrike=typeof module==='object'&&module.exports?require('./quick-strike-rules-1061.js'):globalThis.ascQuickStrike1061;
+  return quickStrike.decide(g,h,args);
+ }
  if(op==='DAMAGE_CONSUMABLE_1089')return useDamageConsumable1089(g,h,args);
  if(op==='PLAY_UNYIELDING_STAND_1071')return battlefield1071().playStand(g,h,{...args,turnHero:h});
  if(op==='PLAY_TOTEM_1071')return battlefield1071().playTotem(g,h,{...args,turnHero:h},{actor:h});
@@ -586,7 +751,7 @@ function applyCooldowns(g,data,actor){
 }
 function craftPlan(recipe,inventory,lookup,crystal){
  const materials=(recipe.materials||[]).map(m=>({...m}));let substitution=null;
- if(crystal)for(const material of materials){
+ if(crystal&&!materials.some(({id})=>id==='LT159'))for(const material of materials){
   const loot=lookup(material.id);
   if(loot?.crafting===false||loot?.quest||loot?.category==='Trade Good'||
      ['LT098','LT100','LT105'].includes(material.id)||!/^(Rare|Epic)$/i.test(loot?.rarity||''))continue;
@@ -599,5 +764,5 @@ function craftPlan(recipe,inventory,lookup,crystal){
  }
  return {materials:materials.filter(m=>m.qty>0),substitution,consumeCrystal:!!substitution&&(recipe.consumeCrystal33621===true||(recipe.consumeCrystal33621!==false&&!/\b(?:not|never)\s+(?:consume|discard)\b/i.test(recipe.rules||recipe.special||'')&&/\b(?:consume|discard)\s+(?:the\s+)?Crystal of Creation\b/i.test(recipe.rules||recipe.special||'')))};
 }
-return {state,hero,body,pos,tile,equipped,owns,consume,encounter,turn,markAttack,freeMoveAllowed,stunningBlow,orbScenarioKey,orbAvailable,carryExtraTurnUses,neighbors,nearFeature,restriction,cooldowns,cooldownSnapshot,validateCooldownSnapshot,applyCooldowns,action,ropeMoves1061,recoveryLootOptions,healingPotionOptions1082,useHealingPotion1082,placeBoardLoot1061,craftPlan,boneCommandScope,boneCommandOptions,commandBoneServant,preserveBoneCommand};
+return {state,hero,body,pos,tile,equipped,owns,consume,encounter,turn,markAttack,freeMoveAllowed,stunningBlow,orbScenarioKey,orbAvailable,carryExtraTurnUses,worldrootUsed,preserveWorldrootSeed,saintIconUsed,saintIconReceipt,saintIconOptions,preserveSaintIcon,worldTreeHeartUsed,worldTreeHeartReceipt,worldTreeHeartOptions,preserveWorldTreeHeart,neighbors,nearFeature,restriction,cooldowns,cooldownSnapshot,validateCooldownSnapshot,applyCooldowns,action,ropeMoves1061,recoveryLootOptions,healingPotionOptions1082,useHealingPotion1082,placeBoardLoot1061,craftPlan,boneCommandScope,boneCommandOptions,commandBoneServant,preserveBoneCommand};
 });

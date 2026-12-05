@@ -30,7 +30,7 @@ async function connect(room,hero){
  clients.push(c);return c;
 }
 async function room(id,extra={}){
- const name='ENEMY1074-'+(++roomSerial),a=await connect(name,extra.owner||'Lyra');let at=a.send('NEW_GAME_JOIN',{game:fixture(id,extra)});await a.wait(at,m=>m.type==='PARTY_LOBBY');const b=await connect(name,extra.peer||'Aldric');at=b.send('JOIN',{});await b.wait(at,m=>m.type==='PARTY_LOBBY');a.send('LOBBY_READY',{ready:true});b.send('LOBBY_READY',{ready:true});await a.wait(0,m=>m.type==='PARTY_LOBBY'&&m.data.players.length===2&&m.data.players.every(p=>p.ready));at=a.send('START_ADVENTURE',{});await a.wait(at,m=>m.type==='ADVENTURE_START');assert.equal((await a.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');return {a,b,name};
+ const name='ENEMY1074-'+(++roomSerial),a=await connect(name,extra.owner||'Lyra');let at=a.send('NEW_GAME_JOIN',{game:fixture(id,extra)});await a.wait(at,m=>m.type==='PARTY_LOBBY');const b=await connect(name,extra.peer||'Aldric');at=b.send('JOIN',{});await b.wait(at,m=>m.type==='PARTY_LOBBY');a.send('LOBBY_READY',{ready:true});b.send('LOBBY_READY',{ready:true});await a.wait(0,m=>m.type==='PARTY_LOBBY'&&m.data.players.length===2&&m.data.players.every(p=>p.ready));at=a.send('START_ADVENTURE',{});await a.wait(at,m=>m.type==='ADVENTURE_START');assert.equal((await a.rpc('TURN_COMMAND','CLAIM_TURN',{round:extra.round??1})).type,'TURN_COMMAND_ACK');return {a,b,name};
 }
 function one(g){return Object.values(g.tiles).flatMap(t=>t.enemies||[])[0]}
 function damagePacket(g,amount,options={}){
@@ -237,6 +237,247 @@ test('canonical Q029 to Q030 transition installs fresh Key-scaled Locks with a d
  Object.assign(g,rules.canonicalResources(g,'Q030').values);g.round=1;g.phase='Hero Phase';g.campaign.currentQuest='Q030';g.campaign.downtime=false;g.campaign.c34Quest={id:'Q030',resolved:false,counters:{},flags:{},objectives:Object.fromEntries([0,1,2].map(i=>['L109#'+i,{loc:'L109',hp:2,max:2}]))};g.tiles={'0,0':{id:'L105',name:'Chasm Bridge',edges:{E:1},enemies:[]}};g.pool=[{id:'L109'}];g.hero={x:0,y:0};g.lyra.x=0;g.lyra.y=0;
  const id='Q030-TRANSITION-'+(++commandSerial),at=a.send('QUEST_TRANSITION_33626',{id,baseRevision:current.revision,fromQuest:'Q029',quest:'Q030',state:candidate}),ack=await a.wait(at,m=>m.data?.id===id&&/^QUEST_TRANSITION_(ACK|REJECTED)/.test(m.type));assert.equal(ack.type,'QUEST_TRANSITION_ACK_33626',ack.data.reason);
  for(const c of [a,b]){const next=(await c.canonical()).data.game;assert.equal(Object.keys(next.campaign.c34Quest.objectives).length,2);assert.equal(next.enemyRules1074.q030.setup.clanKey,true);assert.equal(next.enemyRules1074.q030.setup.finalized,true);assert.deepEqual(next.enemyRules1074.q030.destroyed,[]);assert.deepEqual(next.partyQuestItems,['LT169'])}
+});
+test('Q033 Regulator prevents one Forge Surge, keeps the Quest item and persists paid Nodes and spawning through a room rejoin',{timeout:20000},async()=>{
+ const {a,b,name}=await room('E066',{setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q033',activeEvent:'WE012',questStatus:{Q033:'Available'},c34Quest:{id:'Q033',resolved:false,counters:{},flags:{},objectives:Object.fromEntries(Array.from({length:4},(_,index)=>[`L115#${index}`,{loc:'L115',hp:1,max:1}]))}});
+  Object.assign(g.tiles['0,0'],{id:'L115',name:'Worldforge Antechamber',terrain:'Forge'});
+  Object.assign(g.tiles['1,0'],{id:'L110',name:'Molten Works',terrain:'Forge'});
+  g.partyQuestItems=['LT170'];
+ }});
+ const previous=(await a.canonical()).data;
+ const wrong=await b.rpc('MECHANICS_COMMAND','Q033_FORGE_NODE_1074');
+ assert.equal(wrong.type,'MECHANICS_COMMAND_REJECTED');
+ const act=()=>a.rpc('MECHANICS_COMMAND','Q033_FORGE_NODE_1074');
+ const file=path.join(dir,name+'.json'),firstId='Q033-FORGE-NODE-FAILURE-RETRY';
+ fs.mkdirSync(file+'.tmp');
+ const refused=await a.rpc('MECHANICS_COMMAND','Q033_FORGE_NODE_1074',{id:firstId});
+ assert.equal(refused.type,'MECHANICS_COMMAND_REJECTED');
+ assert.match(refused.data.reason,/could not be saved/);
+ fs.rmdirSync(file+'.tmp');
+ const untouched=(await a.canonical()).data.game;
+ assert.equal(untouched.lyra.actions,3);
+ assert.equal(untouched.campaign.c34Quest.objectives['L115#0'].hp,1);
+ assert.equal(untouched.campaign.c34Quest.flags.regulatorSurgeRound,undefined);
+ const first=await a.rpc('MECHANICS_COMMAND','Q033_FORGE_NODE_1074',{id:firstId});
+ assert.equal(first.type,'MECHANICS_COMMAND_ACK',first.data.reason);
+ assert.deepEqual([first.data.result.ordinal,first.data.result.prevented],[1,true]);
+ const second=await act();
+ assert.equal(second.type,'MECHANICS_COMMAND_ACK',second.data.reason);
+ assert.deepEqual([second.data.result.ordinal,second.data.result.spawned],[2,'1,0']);
+ assert.equal((await a.rpc('MECHANICS_COMMAND','Q033_FORGE_NODE_1074',{id:second.data.id})).data.duplicate,true);
+ assert.equal((await patch(a,previous)).type,'STATE');
+ const third=await act();
+ assert.equal(third.type,'MECHANICS_COMMAND_ACK',third.data.reason);
+ assert.deepEqual([third.data.result.ordinal,third.data.result.prevented],[3,false]);
+ const ended=once(b.ws,'close');b.ws.terminate();await ended;
+ const again=await connect(a.room,'Aldric'),joined=again.send('JOIN',{});await again.wait(joined,m=>m.type==='ROOM_STATE');
+ const state=(await again.canonical()).data.game;
+ assert.deepEqual([state.lyra.hp,state.hp,state.lyra.actions],[7,11,0]);
+ assert.deepEqual(Object.values(state.campaign.c34Quest.objectives).map(node=>node.hp),[0,0,0,1]);
+ assert.equal(state.campaign.c34Quest.flags.regulatorSurgeRound,1);
+ assert.deepEqual(state.partyQuestItems,['LT170']);
+ assert.deepEqual(state.tiles['1,0'].enemies.map(W.enemyId),['E061']);
+ const persisted=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+ assert.deepEqual(persisted.campaign.c34Quest,state.campaign.c34Quest);
+ assert.deepEqual(persisted.partyQuestItems,state.partyQuestItems);
+});
+test('Q035 authenticates the Worldforge Master Key gate and paid paired Core Lift across save, stale sync and rejoin',{timeout:20000},async()=>{
+ const locations=require('../public/location-quest-rules-33627.js');
+ const quest=key=>({setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q035',activeEvent:'WE012',questStatus:{Q035:'Available'},c34Quest:{id:'Q035',resolved:false,flags:{},objectives:{}}});
+  g.partyQuestItems=key?['LT171']:[];
+  Object.assign(g.hero,{x:0,y:2});Object.assign(g.lyra,{x:0,y:2});
+  const card=(id,name,terrain,edges,required=null)=>({id,name,terrain,edges,required,can:['Ancient','Forge','Cavern'],enemies:[],enc:false,visited:true,searchLimit:1});
+  g.tiles={
+   '0,0':card('L116','Heartshaft','Ancient',{N:1,E:0,S:1,W:1}),
+   '0,1':card('L117','Broken Foundry','Forge',{N:1,E:1,S:1,W:0}),
+   '0,2':card('L118','Ancient Lift','Ancient',{N:1,E:0,S:1,W:1})
+  };
+  g.pool=[{...card('L122','Worldforge Core','Forge',{N:1,E:1,S:1,W:0},'Heartshaft route'),visited:false}];
+ }});
+ const draw=hero=>hero.rpc('EXPLORATION_COMMAND','EXPLORE_DRAW',{origin:{x:0,y:2},validTileIds:['L122']});
+ const unkeyed=await room('E001',quest(false));
+ assert.equal((await draw(unkeyed.a)).type,'EXPLORATION_COMMAND_REJECTED');
+ assert.equal((await unkeyed.a.canonical()).data.game.lyra.actions,3);
+
+ const {a,b,name}=await room('E001',quest(true));
+ const offered=await draw(a);
+ assert.equal(offered.type,'EXPLORATION_COMMAND_ACK',offered.data.reason);
+ assert.equal(offered.data.result.pending.tile.id,'L122');
+ const placement=await a.rpc('EXPLORATION_COMMAND','EXPLORE_PLACE',{tileId:'L122',x:0,y:3,edges:{N:1,E:1,S:1,W:0}});
+ assert.equal(placement.type,'EXPLORATION_COMMAND_ACK',placement.data.reason);
+ assert.equal((await a.rpc('EXPLORATION_COMMAND','FIRST_VISIT',{tileKey:'0,3'})).type,'EXPLORATION_COMMAND_REJECTED');
+ const before=(await a.canonical()).data;
+ assert.equal(locations.q035LocationAvailable(before.game,'L123'),false);
+ const args={ally:'Aldric',toKey:'0,3',id:'paid-core-lift'};
+ const lift=(socket,values=args)=>socket.rpc('MECHANICS_COMMAND','Q035_CORE_LIFT_1074',values);
+ assert.equal((await lift(b,{...args,ally:'Lyra'})).type,'MECHANICS_COMMAND_REJECTED');
+ assert.equal((await lift(a,{...args,toKey:'9,9'})).type,'MECHANICS_COMMAND_REJECTED');
+ const file=path.join(dir,name+'.json');
+ fs.mkdirSync(file+'.tmp');
+ const refused=await lift(a);
+ assert.equal(refused.type,'MECHANICS_COMMAND_REJECTED');
+ assert.match(refused.data.reason,/could not be saved/);
+ fs.rmdirSync(file+'.tmp');
+ const untouched=(await a.canonical()).data.game;
+ assert.deepEqual([untouched.lyra.actions,untouched.hero.y,untouched.lyra.y],[2,2,2]);
+ const paid=await lift(a);
+ assert.equal(paid.type,'MECHANICS_COMMAND_ACK',paid.data.reason);
+ assert.equal(paid.data.result.cost,1);
+ assert.equal((await lift(a)).data.duplicate,true);
+ assert.equal((await patch(a,before)).type,'STATE');
+ const ended=once(b.ws,'close');b.ws.terminate();await ended;
+ const again=await connect(a.room,'Aldric'),joined=again.send('JOIN',{});await again.wait(joined,m=>m.type==='ROOM_STATE');
+ const g=(await again.canonical()).data.game;
+ assert.deepEqual([g.lyra.actions,g.hero.y,g.lyra.y,g.actions],[1,3,3,0]);
+ assert.deepEqual(g.partyQuestItems,['LT171']);
+ assert.match(g.enemyRules1074.q035CoreLift.toKey,/^0,3$/);
+ assert.equal(locations.q035LocationAvailable(g,'L123'),true);
+ const persisted=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+ assert.deepEqual(persisted.enemyRules1074.q035CoreLift,g.enemyRules1074.q035CoreLift);
+ assert.deepEqual(persisted.partyQuestItems,g.partyQuestItems);
+});
+test('Q038 allows the authored Briar Gate exit and reserves Moonherb Glade until three wilderness reveals',{timeout:20000},async()=>{
+ const {a}=await room('E001',{setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q038',activeEvent:'WE013',questStatus:{Q038:'Available'},c34Quest:{id:'Q038',flags:{},objectives:{}}});
+  g.tiles={'0,0':{id:'L127',name:'Lantern Apothecary',terrain:'Urban',can:['Urban','Grove'],traits:['Eldergrove'],edges:{N:1,E:1,S:0,W:1},enemies:[],visited:true}};
+  g.pool=[{id:'L138',name:'Moonherb Glade',terrain:'Grove',edges:{N:1,E:1,S:1,W:0}},
+   {id:'L132',name:'Briar Gate',terrain:'Forest',required:'Eldergrove',edges:{N:1,E:1,S:1,W:0}}];
+ }});
+ const draw=id=>a.rpc('EXPLORATION_COMMAND','EXPLORE_DRAW',{origin:{x:0,y:0},validTileIds:[id]});
+ assert.equal((await draw('L138')).type,'EXPLORATION_COMMAND_REJECTED');
+ const gate=await draw('L132');assert.equal(gate.type,'EXPLORATION_COMMAND_ACK',gate.data.reason);
+ const placed=await a.rpc('EXPLORATION_COMMAND','EXPLORE_PLACE',{tileId:'L132',x:1,y:0,edges:{N:0,E:1,S:1,W:1}});
+ assert.equal(placed.type,'EXPLORATION_COMMAND_ACK',placed.data.reason);
+ const g=(await a.canonical()).data.game;
+ assert.equal(g.tiles['1,0'].id,'L132');assert.equal(g.lyra.actions,2);
+ assert.deepEqual(g.pool.map(tile=>tile.id),['L138']);
+});
+test('Q039 resolved Poisonous Spores uses the party Formula once with rollback and retry across room saves',{timeout:20000},async()=>{
+ const {a,b,name}=await room('E001',{setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q039',activeEvent:'WE013',questStatus:{Q039:'Available'},c34Quest:{id:'Q039',flags:{},objectives:{}}});
+  g.partyQuestItems=['LT173'];g.tiles['0,0'].enemies=[];
+  Object.assign(g.tiles['0,0'],{id:'L133',name:'Moss Road',terrain:'Forest',searchLimit:2,searchCount:0,visited:true,enc:false});
+  g.searchDeck=[{id:'SD048',name:'Poisonous Spores',category:'Hazard',elig:['Forest'],text:'The exploring Hero gains Poisoned.'}];
+ }});
+ const blight=require('../public/blight-encounter-rules-33624.js');
+ const draw=()=>a.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:'0,0',eligibleCardIds:['SD048']});
+ const request=(id)=>a.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',{id});
+ assert.equal((await draw()).type,'EXPLORATION_COMMAND_ACK');
+ const cancelled=await a.rpc('EXPLORATION_COMMAND','SEARCH_CANCEL');
+ assert.equal(cancelled.type,'EXPLORATION_COMMAND_ACK',cancelled.data.reason);
+ assert.equal(blight.bloomwardAvailable((await a.canonical()).data.game),true);
+ assert.equal((await draw()).type,'EXPLORATION_COMMAND_ACK');
+ const file=path.join(dir,name+'.json');fs.mkdirSync(file+'.tmp');
+ assert.match((await request('bloomward-sd048')).data.reason,/could not be saved/);
+ fs.rmdirSync(file+'.tmp');
+ const before=(await a.canonical()).data.game;
+ assert.equal(blight.bloomwardAvailable(before),true);
+ assert.equal(before.tiles['0,0'].searchCount,0);
+ const first=await request('bloomward-sd048');
+ assert.deepEqual(first.data.result.poisonousSpores,{ignored:true,poisoned:false});
+ assert.equal((await request('bloomward-sd048')).data.duplicate,true);
+ const used=(await b.canonical()).data.game;
+ assert.equal(blight.bloomwardAvailable(used),false);
+ assert.equal(S.has(used.lyra,'Poisoned'),false);
+ assert.deepEqual(used.partyQuestItems,['LT173']);
+ assert.equal(used.tiles['0,0'].searchCount,1);
+ assert.equal((await draw()).type,'EXPLORATION_COMMAND_ACK');
+ const next=await request('next-sd048');
+ assert.deepEqual(next.data.result.poisonousSpores,{ignored:false,poisoned:true});
+ const disk=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+ assert.equal(S.has(disk.lyra,'Poisoned'),true);
+ assert.equal(disk.tiles['0,0'].searchCount,2);
+ assert.equal(blight.bloomwardAvailable(disk),false);
+});
+test('Q039 room awards one Blightheart Sample after the paid final Vein, immediate Matron activation and confirmed defeat',{timeout:20000},async()=>{
+ const {a,b,name}=await room('E074',{setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q039',activeEvent:'WE013',c4Blight:4,questStatus:{Q039:'Available'},
+   c34Quest:{id:'Q039',flags:{},objectives:{}}});
+  Object.assign(g.tiles['0,0'],{id:'L139',name:'Blightheart Den',terrain:'Fungal',enemies:[]});
+  W.q039RevealDen(g,'0,0');
+  const roots=g.campaign.c34Quest.objectives;
+  roots['L139#0'].hp=0;roots['L139#1'].hp=0;roots['L139#2'].hp=1;
+  g.tiles['0,0'].enemies.find(enemy=>enemy.enemyId==='E074').hp=12;
+  g.partyQuestItems=[];g.equipmentDecks={Rare:['EQ024']};
+ }});
+ const complete=snapshot=>{
+  const state=copy(snapshot),c=state.game.campaign;
+  c.c34Quest.resolved=true;c.questStatus.Q039='Completed';
+  c.lastQuestOutcome={quest:'Q039',outcome:'Completed',day:c.day};
+  c.history.push({event:'WE013',...c.lastQuestOutcome});c.day++;c.downtime=true;
+  return state;
+ };
+ const before=(await a.canonical()).data;
+ assert.match((await patch(a,complete(before))).data.reason,/Root Veins/);
+ const damage=(player,extra={})=>player.rpc('MECHANICS_COMMAND','Q039_ROOT_VEIN_1074',{id:'last-root-vein',rootId:'L139#2',...extra});
+ assert.equal((await damage(b)).type,'MECHANICS_COMMAND_REJECTED');
+ const paid=await damage(a);
+ assert.equal(paid.type,'MECHANICS_COMMAND_ACK',paid.data.reason);
+ assert.deepEqual([paid.data.result.cost,paid.data.result.afterHp],[1,0]);
+ let current=(await a.canonical()).data.game;
+ assert.equal(current.lyra.actions,2);
+ assert.deepEqual(current.partyQuestItems,[]);
+ const started=a.send('ENEMY_ACTIVATION_REQUEST1074',{sourceHash1074:C.source.sha256});
+ const job=(await a.wait(started,m=>m.type==='ENEMY_ACTIVATION_RESOLVE1074')).data;
+ assert.equal(job.effect.sourceId,'Q039');
+ const state=copy(job.state),board=state.game,matron=W.find(board,job.enemyId).en;
+ W.activationStart(board,matron);W.activationEnd(board,matron);
+ W.state(board).pending=W.state(board).pending.filter(effect=>effect.id!==job.effect.id);
+ const resolved=a.send('ENEMY_ACTIVATION_RESULT1074',{token:job.token,beforeDigest:job.beforeDigest,sourceHash1074:C.source.sha256,state});
+ const resolvedReply=await a.wait(resolved,m=>['ENEMY_ACTIVATION_ACK1074','ENEMY_ACTIVATION_REJECTED1074'].includes(m.type));
+ assert.equal(resolvedReply.type,'ENEMY_ACTIVATION_ACK1074',resolvedReply.data.reason);
+ assert.equal((await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,combatPending33621:true})).type,'TURN_COMMAND_ACK');
+ const strike=await hit(a,24);
+ assert.equal(strike.ack.type,'COMBAT_COMMAND_ACK',strike.ack.data.reason);
+ const ready=(await a.canonical()).data;
+ assert.equal(W.q039Victory(ready.game),true);
+ const claim=complete(ready),file=path.join(dir,name+'.json');fs.mkdirSync(file+'.tmp');
+ assert.match((await patch(a,claim)).data.reason,/victory could not be saved/);
+ fs.rmdirSync(file+'.tmp');
+ assert.deepEqual((await b.canonical()).data.game.partyQuestItems,[]);
+ assert.equal((await patch(a,claim)).type,'STATE');
+ current=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+ assert.deepEqual(current.partyQuestItems,['LT174']);
+ assert.equal(current.campaign.c4Blight,3);
+ const receipts=Object.values(current.campaign.questRewardReceipts33622);
+ assert.equal(receipts.filter(r=>r.quest==='Q039').length,1);
+ assert.deepEqual(receipts.find(r=>r.quest==='Q039').q039Matron,{uid:matron.enemyUid1074,round:1});
+});
+test('WE014 room Sample inspection records known Rite provenance once and survives room rejoin',{timeout:20000},async()=>{
+ const {a,b,name}=await room('E076',{round:2,setup(g,enemy){
+  const Blight=require('../public/blight-encounter-rules-33624.js');
+  Object.assign(g.campaign,{currentQuest:'Q041',activeEvent:'WE014',questStatus:{Q041:'Available'},c34Quest:{id:'Q041',flags:{}}});
+  Object.assign(g.tiles['0,0'],{id:'L144',name:'Ashen Grove',terrain:'Grove'});
+  g.partyQuestItems=['LT174'];enemy.encounterToken='EN068-recorded';
+  Blight.registerRite(g,'0,0',enemy.encounterToken);
+  g.round=2;
+  W.phaseEnd(g);
+ }});
+ const before=(await a.canonical()).data;
+ assert.deepEqual(before.game.tiles['0,0'].blightPatchSources33624,[{origin:'thorned-circle',cardId:'EN068'}]);
+ const inspect=(player,id='sample-inspection')=>player.rpc('MECHANICS_COMMAND','INSPECT_BLIGHT_SAMPLE_33624',{id,round:2});
+ assert.equal((await inspect(b)).type,'MECHANICS_COMMAND_REJECTED');
+ const file=path.join(dir,name+'.json');fs.mkdirSync(file+'.tmp');
+ assert.match((await inspect(a)).data.reason,/could not be saved/);
+ fs.rmdirSync(file+'.tmp');
+ assert.equal((await a.canonical()).data.game.campaign.c34Quest.flags.sampleInspection33624,undefined);
+ const receipt=await inspect(a);
+ assert.equal(receipt.type,'MECHANICS_COMMAND_ACK',receipt.data.reason);
+ assert.deepEqual([receipt.data.result.identified,receipt.data.result.origin,receipt.data.result.cardId],[true,'thorned-circle','EN068']);
+ assert.equal((await inspect(a)).data.duplicate,true);
+ assert.match((await inspect(a,'second-sample-inspection')).data.reason,/already used/);
+ const state=(await b.canonical()).data.game;
+ assert.equal(state.lyra.actions,before.game.lyra.actions);
+ assert.equal(state.tiles['0,0'].blightPatches33624,1);
+ assert.deepEqual(state.partyQuestItems,['LT174']);
+ assert.equal((await patch(b,before)).type,'STATE');
+ const closed=once(b.ws,'close');b.ws.terminate();await closed;
+ const observer=await connect(name,'Aldric');await observer.wait(observer.send('JOIN',{}),m=>m.type==='ROOM_STATE');
+ const persisted=(await observer.canonical()).data.game;
+ assert.match(persisted.campaign.c34Quest.flags.sampleInspection33624,/^Q041:/);
+ assert.deepEqual(persisted.tiles['0,0'].blightPatchSources33624,state.tiles['0,0'].blightPatchSources33624);
 });
 test('Q030 remaining owner choices finish after the relay actor dies without restoring that Hero’s Action authority',{timeout:20000},async()=>{
  const setup=q030Setup(),{a,b}=await room('E060',{setup(g,en){setup(g,en);g.lyra.hp=1;W.apply(g,{type:'piece',kind:'BurningTrail',key:'1,0',entryDamage:1,consumeOnEntry:true,sourceId:'E061',sourceUid:'trail',ability:'E061.BurningTrail'})}});await a.rpc('MECHANICS_COMMAND','Q030_CHAIN_LOCK_1074');let g=(await a.canonical()).data.game;await answerQ030(a,b,W.q030Pending(g).find(e=>e.targetId==='Lyra'),'1,0');g=(await a.canonical()).data.game;assert.equal(g.lyra.hp,0);assert.notEqual(g.roomAuthority3300.turnHero,'Lyra');assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_REJECTED');
@@ -641,4 +882,49 @@ test('LT141 room draws the one stocked Chalice at Roadside Shrine before the wea
  assert.equal(rest.data.result.heal,4);
  const after=(await aldric.canonical()).data.game;
  assert.equal(after.lyra.hp,6);assert.equal(after.lyra.actions,0);assert.deepEqual(after.inventory.Lyra,[chalice]);
+});
+
+test('Priest’s Reliquary uses the acting carrier and printed Undead or Corrupted identity after Armor',()=>{
+ const carry={id:'LT143',kind:'loot',key:'loot:LT143',qty:1};
+ function hitPrinted(id,{wearer='Lyra',attack={},damage=2,morningstar=false}={}){
+  const g=fixture(id,{enemy:{hp:8},setup(game){game.inventory[wearer]=[carry];if(morningstar)game.equipped.Lyra.Weapon='EQ024'}});
+  const target=one(g),before=target.hp;
+  const result=W.damageEnemy(g,target,damage,{attackerId:'Lyra',isAttack:true,...attack});
+  assert.equal(target.hp,before-result.damage);
+  return result;
+ }
+ for(const id of ['E041','E038','E080'])assert.equal(hitPrinted(id).incoming,3,id);
+ assert.equal(hitPrinted('E041',{damage:0}).damage,1);
+ assert.equal(hitPrinted('E004').incoming,2);
+ assert.equal(hitPrinted('E041',{wearer:'Aldric'}).incoming,2);
+ assert.equal(hitPrinted('E041',{attack:{isAttack:false}}).incoming,2);
+ assert.equal(hitPrinted('E041',{attack:{attackerKind:'enemy'}}).incoming,2);
+ assert.equal(hitPrinted('E041',{attack:{weaponAttack:true},morningstar:true}).incoming,5);
+});
+
+test('Priest’s Reliquary resolves one lethal canonical Attack and persists across authenticated replay',{timeout:15000},async()=>{
+ const carry={id:'LT143',kind:'loot',key:'loot:LT143',qty:1};
+ const {a:lyra,b:aldric,name}=await room('E041',{enemy:{hp:3},setup(g){g.inventory.Lyra=[carry]}});
+ const credential=(await lyra.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+ const current=(await lyra.canonical()).data.game;
+ const packet=damagePacket(current,2),payload={id:'RELIQUARY-ATTACK',changes:packet.changes,enemyEvents1074:[packet.event]};
+ assert.equal(packet.event.afterDamage,3);
+ assert.equal((await aldric.rpc('COMBAT_COMMAND','',payload)).type,'COMBAT_COMMAND_REJECTED');
+ const paid=await lyra.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,combatPending33621:true});
+ assert.equal(paid.type,'TURN_COMMAND_ACK',paid.data.reason);
+ const ack=await lyra.rpc('COMBAT_COMMAND','',payload);
+ assert.equal(ack.type,'COMBAT_COMMAND_ACK',ack.data.reason);
+ const won=(await aldric.canonical()).data.game;
+ assert.equal(one(won),undefined);
+ assert.deepEqual(won.inventory.Lyra,[carry]);
+ assert.equal(won.lootDiscard.includes('LT143'),false);
+ assert.equal((await lyra.rpc('COMBAT_COMMAND','',payload)).data.duplicate,true);
+ lyra.ws.terminate();aldric.ws.terminate();
+ const ended=once(processHandle,'exit');processHandle.kill('SIGTERM');await ended;await startServer();
+ const resumed=await connect(name,'Lyra');
+ await resumed.wait(resumed.send('JOIN',{rejoinToken3321:credential}),m=>m.type==='ROOM_STATE');
+ assert.equal((await resumed.rpc('COMBAT_COMMAND','',payload)).data.duplicate,true);
+ const fresh=(await resumed.canonical()).data.game;
+ assert.equal(one(fresh),undefined);
+ assert.deepEqual(fresh.inventory.Lyra,[carry]);
 });

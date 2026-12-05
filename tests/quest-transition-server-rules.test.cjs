@@ -180,3 +180,109 @@ test('marked victory aftermath closes only through the authorized terminal phase
   assert.deepEqual(receipt.recovered.map(entry=>entry.item.id),['EQ130','EQ137','EQ140']);
  }finally{actor?.close();await stop(proc);fs.rmSync(dir,{recursive:true,force:true})}
 });
+
+test('LT149 room commits the physical top Hero card without Tokens and persists replay', {timeout:20000}, async()=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-shard-room-')),p=await port(),room='SHARD-PHYSICAL',clients=[];
+ const starting=game();
+ starting.campaign.usesAscendanceTokens=false;starting.campaign.ascendanceTokens=7;
+ starting.inventory.Garruk=[{id:'LT149',key:'loot:LT149',kind:'loot',qty:1}];
+ starting.lootDeck=starting.lootDeck.filter(id=>id!=='LT149');
+ fs.writeFileSync(path.join(dir,room+'.json'),JSON.stringify({state:{game:starting,adventureStarted32723:true}}));
+ let proc;
+ try{
+  proc=await start(dir,p);
+  for(const role of ['Rowan','Garruk']){
+   const socket=await client(p,room,role);clients.push(socket);
+   await socket.wait(socket.send('JOIN',{}),m=>m.type==='REJOIN_CREDENTIAL');
+  }
+  const [owner,peer]=clients;
+  const initial=await owner.wait(owner.send('REQUEST_STATE',{}),m=>m.type==='ROOM_STATE');
+  const prepared=candidate(initial.data);
+  const body=prepared.game.heroRuntimeStates.Garruk;
+  const opening=Array.from({length:5},(_,i)=>({id:'H012-001',uid:`card-${i}`})),top={id:'H012-002',uid:'physical-top'},next={id:'H012-003',uid:'next'};
+  body.hand=opening;body.deck=[top,next];body.discard=[];
+  const cmd={id:'SHARD-NEXT-Q002',quest:'Q002',fromQuest:'Q001',baseRevision:initial.revision,state:prepared};
+  const reply=await owner.wait(owner.send('QUEST_TRANSITION_33626',cmd),m=>/^QUEST_TRANSITION_(?:ACK|REJECTED)_33626$/.test(m.type));
+  assert.equal(reply.type,'QUEST_TRANSITION_ACK_33626',reply.data.reason);
+  const peerState=await peer.wait(0,m=>m.type==='QUEST_TRANSITION_STATE_33626'&&m.data.id===cmd.id);
+  const replay=await owner.wait(owner.send('QUEST_TRANSITION_33626',cmd),m=>m.type==='QUEST_TRANSITION_ACK_33626');
+  assert.equal(replay.data.duplicate,true);
+  const saved=JSON.parse(fs.readFileSync(path.join(dir,room+'.json'),'utf8')).state.game;
+  for(const actual of [reply.data.state.game,peerState.data.state.game,replay.data.state.game,saved]){
+   assert.deepEqual(actual.heroRuntimeStates.Garruk.hand,[...opening,top]);
+   assert.deepEqual(actual.heroRuntimeStates.Garruk.deck,[next]);
+   assert.equal(actual.campaign.ascendanceTokens,7);
+   assert.equal(actual.relicShardQuest33612['Q002:2:0'],true);
+   assert.deepEqual(actual.inventory.Garruk,starting.inventory.Garruk);
+  }
+ }finally{for(const c of clients)c.close();await stop(proc);fs.rmSync(dir,{recursive:true,force:true})}
+});
+
+test('Q036 continuation is host-owned, rolls back on save failure, and replays after restarting the room',{timeout:18000},async()=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-q036-continue-room-')),p=await port(),room='ELDERGROVE-CONTINUE',clients=[];
+ const file=path.join(dir,room+'.json');
+ const prior=game();const c=prior.campaign;
+ prior.heroRuntimeStates.Rowan.hp=9;prior.heroRuntimeStates.Garruk.hp=12;
+ prior.equipmentDecks.Legendary=['EQ008','EQ027'];
+ prior.lootDeck=['LT155','LT159','LT020'];prior.lootDiscard=['LT002'];
+ prior.tiles={'0,0':{id:'L124',name:'Mountain Heart Chamber',revealed:true,visited:true,revealResolved:true,enemies:[]}};
+ Object.assign(c,{currentQuest:'Q036',activeEvent:'WE012',day:3,downtime:false,questStatus:{Q035:'Completed',Q036:'Available'},
+  heroFates:{},c3Instability:4,c3SavedFacilities:{L089:true},professionMastery3280:{Enchanting:7},
+  c34Quest:{id:'Q036',flags:{transformed:true,heartforgedDefeated:true},objectives:Object.fromEntries([0,1,2].map(i=>['L124#'+i,{loc:'L124',hp:0,max:2}]))}});
+ const settled=require('../public/quest-rewards-rules-33622.js').finishMountainHeart(prior,'Seal',{id:'EARNED-FINALE',actor:'Rowan'});
+ assert.equal(settled.error,undefined);
+ fs.writeFileSync(file,JSON.stringify({state:{game:settled.game,adventureStarted32723:true}}));
+ const join=async(hero,token)=>{
+  const socket=await client(p,room,hero);clients.push(socket);
+  const at=socket.send('JOIN',token?{rejoinToken3321:token}:{});
+  await socket.wait(at,m=>m.type==='ROOM_STATE');
+  return {socket,token:(await socket.wait(at,m=>m.type==='REJOIN_CREDENTIAL')).data.token};
+ };
+ const read=socket=>socket.wait(socket.send('REQUEST_STATE',{}),m=>m.type==='ROOM_STATE');
+ const transition=(socket,cmd)=>socket.wait(socket.send('QUEST_TRANSITION_33626',cmd),m=>/^QUEST_TRANSITION_(?:ACK|REJECTED)_33626$/.test(m.type));
+ let proc;
+ try{
+  proc=await start(dir,p);
+  const {socket:host,token}=await join('Rowan'),{socket:peer}=await join('Garruk');
+  const original=await read(host),old=original.data.game,state=clone(original.data),next=state.game;
+  assert.equal(rules.available(old,'Q037'),true);
+  Object.assign(next,rules.canonicalResources(old,'Q037').values);
+  next.round=1;next.phase='Hero Phase';next.tiles={'0,0':{id:'L125',name:'Eldergrove',enemies:[]}};
+  next.pool=['L126','L127','L129','L132','L133','L134','L135','L136'].map(id=>({id}));
+  Object.assign(next.campaign,{currentQuest:'Q037',downtime:false});
+  next.campaign.c34Quest={id:'Q037',resolved:false,counters:{},flags:{},
+   objectives:Object.fromEntries([0,1,2].map(i=>['L134#'+i,{loc:'L134',hp:2,max:2}]))};
+  rules.applyChapterContinuation(old,next,'Q037');
+  for(const st of Object.values(next.heroRuntimeStates))Object.assign(st,{x:0,y:0,hp:6});
+  const cmd={id:'CONTINUE-TO-ELDERGROVE',baseRevision:original.revision,fromQuest:'Q036',quest:'Q037',state};
+  assert.match((await transition(peer,cmd)).data.reason,/host/);
+  assert.match((await transition(host,{...cmd,baseRevision:original.revision-1})).data.reason,/changed/);
+  assert.match((await transition(host,{...cmd,quest:'Q038'})).data.reason,/not available/);
+  const minted=clone(cmd);minted.state.game.lootDeck.push('LT155');
+  assert.match((await transition(host,minted)).data.reason,/lootDeck/);
+  fs.mkdirSync(file+'.tmp');
+  assert.match((await transition(host,cmd)).data.reason,/could not be saved/);
+  fs.rmdirSync(file+'.tmp');
+  assert.equal((await read(host)).data.game.campaign.currentQuest,'Q036');
+  const reply=await transition(host,cmd);
+  assert.equal(reply.type,'QUEST_TRANSITION_ACK_33626',reply.data.reason);
+  assert.equal(reply.data.duplicate,false);
+  await peer.wait(0,m=>m.type==='QUEST_TRANSITION_STATE_33626'&&m.data.id===cmd.id);
+  const now=(await read(peer)).data.game;
+  assert.equal(now.campaign.currentQuest,'Q037');assert.equal(now.campaign.activeEvent,'WE013');
+  assert.equal(now.campaign.day,1);assert.equal(now.campaign.c4Blight,2);assert.equal(now.campaign.campaignEnded,false);
+  assert.equal(now.tiles['0,0'].id,'L125');
+  for(const key of ['partyHeroes','gold','xp','levels','equipped','inventory','lootDeck','lootDiscard','equipmentDecks','partyQuestItems'])
+   assert.deepEqual(now[key],old[key],key);
+  for(const key of ['history','lastQuestOutcome','questRewardReceipts33622','c3MountainHeartChoice','c3Instability','c3SavedFacilities','professionMastery3280'])
+   assert.deepEqual(now.campaign[key],old.campaign[key],key);
+  assert.match((await transition(peer,cmd)).data.reason,/belongs to another request/);
+  assert.equal((await transition(host,cmd)).data.duplicate,true);
+  for(const socket of clients)socket.close();
+  await stop(proc);proc=await start(dir,p);
+  const {socket:rejoined}=await join('Rowan',token);
+  assert.equal((await transition(rejoined,cmd)).data.duplicate,true);
+  assert.equal((await read(rejoined)).data.game.campaign.currentQuest,'Q037');
+  assert.deepEqual((await read(rejoined)).data.game.inventory,old.inventory);
+ }finally{for(const socket of clients)socket.close();await stop(proc);fs.rmSync(dir,{recursive:true,force:true})}
+});

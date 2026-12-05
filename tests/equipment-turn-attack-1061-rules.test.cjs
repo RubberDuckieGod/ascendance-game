@@ -140,3 +140,39 @@ test('EQ014 Cleaving Edge is armed by a real defeat and spent on the next distin
  assert.equal(W.damageEnemy(game,later,3,{attackerId:'Aldric',isAttack:true}).defeated,false);
  assert.equal(bonus(game),0);
 });
+
+test('EQ056 Deadeye uses only motion during the current Hero activation',()=>{
+ const game=fixture('EQ056');
+ S.heroStart(game,'Aldric',{token:'sniper-1'});
+ assert.equal(A.preview(game,'Aldric',target).breakdown.weapon,2);
+ assert.equal(bonus(game),2);
+ assert.equal(bonus(JSON.parse(JSON.stringify(game))),2);
+ game.hero.x=1;assert.equal(W.heroMoved(game,'Aldric','0,0',{forced:true}),true);
+ assert.equal(bonus(game),2);
+ game.hero.x=0;assert.equal(W.heroMoved(game,'Aldric','1,0'),true);
+ assert.equal(bonus(game),0);
+ S.heroEnd(game,'Aldric',{token:'sniper-1'});S.heroStart(game,'Aldric',{token:'sniper-2'});
+ assert.equal(game.round,2);assert.equal(bonus(game),2);
+});
+
+test('EQ124 Rooted Stance counts the first melee Attack, including Reach, during each stationary activation',()=>{
+ const game=fixture('EQ124');
+ game.tiles['0,0'].edges={E:true};game.tiles['1,0'].edges={W:true};
+ assert.equal(W.oakQuarterstaffTarget(game,'Aldric','1,0'),true);
+ game.tiles['0,0'].edges.E={open:false};assert.equal(W.oakQuarterstaffTarget(game,'Aldric','1,0'),false);
+ game.tiles['0,0'].edges.E={fractured:true};assert.equal(W.oakQuarterstaffTarget(game,'Aldric','1,0'),false);
+ game.tiles['0,0'].edges.E=true;game.tiles['1,0'].revealed=false;assert.equal(W.oakQuarterstaffTarget(game,'Aldric','1,0'),false);
+ game.tiles['1,0'].revealed=true;game.tiles['1,0'].sealed=true;assert.equal(W.oakQuarterstaffTarget(game,'Aldric','1,0'),false);
+ game.tiles['1,0'].sealed=false;assert.equal(W.oakQuarterstaffTarget(game,'Aldric','1,0'),true);
+ S.heroStart(game,'Aldric',{token:'oak-1'});
+ const rangedHere=S.meleeAttackSource({traits:'Martial; Bow',range:'Your Location'});
+ const meleeReach=S.meleeAttackSource({traits:'Martial; Reach',range:'Connected Location'},true);
+ assert.equal(S.takeRootedStance(game,'Aldric',rangedHere),0);
+ assert.equal(S.takeRootedStance(game,'Aldric',meleeReach),1);
+ assert.equal(S.takeRootedStance(game,'Aldric',true),0);
+ S.heroEnd(game,'Aldric',{token:'oak-1'});S.heroStart(game,'Aldric',{token:'oak-2'});
+ game.hero.x=1;assert.equal(W.heroMoved(game,'Aldric','0,0'),true);
+ assert.equal(S.takeRootedStance(game,'Aldric',true),0);
+ S.heroEnd(game,'Aldric',{token:'oak-2'});S.heroStart(game,'Aldric',{token:'oak-3'});
+ assert.equal(S.takeRootedStance(game,'Aldric',true),1);
+});
