@@ -217,6 +217,7 @@ test('H015-020 resolves an equipped Halberd follow-up and earned Fancy Footwork 
    return ascendancePassAudit32748();
   });
   expect(paused).toMatchObject({phase:'Hero Phase',authoritative:false,resolvingRound:null});
+  expect(await page.evaluate(()=>endTurn())).toBe(false);
   await expect(page.locator('#reactionOverlay')).toBeHidden();
   await connect(page,roomCode,'Lucien');
   await check(page,{actions:0,x:1,discard:1,sequence:{steps:1,attacked:2}});

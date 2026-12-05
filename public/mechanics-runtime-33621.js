@@ -292,7 +292,7 @@ function install(){
    afterAttack(h,card,q,Math.max(0,before-en.hp),en.hp<=0);return out;
   };
  }
- const end=window.endTurn;window.endTurn=function(){if(!remote()&&g?.extraTurns33621)g.extraTurns33621.active={};return end.apply(this,arguments)};
+ const end=window.endTurn;window.endTurn=function(){if(!boundRoom()&&g?.extraTurns33621)g.extraTurns33621.active={};return end.apply(this,arguments)};
  const schedule0=window.mpScheduleState;window.mpScheduleState=function(){if(window.ascApplyingRoom33621)return;return schedule0.apply(this,arguments)};
  const before=window.mpHandleMessage;window.mpHandleMessage=function(m){
   if(window.ascPhaseSync33625?.suppress?.(m))return;

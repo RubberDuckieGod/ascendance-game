@@ -5549,7 +5549,7 @@ rebindResolutionButtons3255();repairEmptyPartyDecks3255();scrollAdventureLogToLa
   // Automatic Hero Phase completion. Only the first party Hero's connected client resolves the shared Enemy/World phase,
   // preventing every multiplayer client from independently running endTurn(). Single-player/local games resolve normally.
   function canAutoResolve3259(){
-    if(mpMode==='remote'&&mpConnected())return false; // The room alone schedules shared phases.
+    if(mpMode==='remote'&&mpRoom)return false; // A disconnected room still owns shared phases.
     if(!g||g.phase!=='Hero Phase'||g.autoRoundResolving3259||busy())return false;
     // Never run round automation while the Main Menu / game lobby is visible.
     const lobby=document.getElementById('gameLobby');
@@ -9671,8 +9671,8 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
  }
  const endBefore3300=endTurn;
  endTurn=async function(marker){
-   if(mpMode==='remote'&&mpConnected()){
-     const legal=!!(marker&&marker.__roomAuthority3300===true&&resolve3300&&marker.token===resolve3300.token);
+   if(mpMode==='remote'&&mpRoom){
+     const legal=!!(mpConnected()&&marker&&marker.__roomAuthority3300===true&&resolve3300&&marker.token===resolve3300.token);
      if(!legal){diag3300('CLIENT_END_TURN_BLOCKED_3300',{round:g?.round,phase:g?.phase,roomPhase:roomTurn3300?.phase,resolver:roomTurn3300?.resolverRole});return false}
    }
    return endBefore3300.apply(this,arguments);
