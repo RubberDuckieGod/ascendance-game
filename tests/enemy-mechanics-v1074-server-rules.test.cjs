@@ -293,6 +293,61 @@ test('Divine Resolve grants and persists one authenticated free Counter Strike r
  assert.equal(disk.heroRuntimeStates.Kael.discard[0].uid,card.uid);
 });
 
+test('An owned Bloodletter Axe Counter Strike commits only the verified lasting Bleeding and survives room rejoin',async()=>{
+ const hero='Kael',card={id:'H009-018',uid:'bloodletter-counter-card',name:'Counter Strike',cost:0,speed:'Reaction'};
+ const {a,b,name}=await room('E001',{owner:'Aldric',peer:hero,enemy:{hp:6},setup(g){
+  g.partyHeroes=['Aldric',hero];g.activeHero='Aldric';
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.heroRuntimeStates={[hero]:{hp:9,maxHp:9,x:0,y:0,actions:0,conditions:[],deck:[],hand:[card],discard:[]}};
+  g.equipped[hero]={Weapon:'EQ019',Accessory:[]};g.inventory[hero]=[];
+ }});
+ assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const jobAt=a.messages.length;
+ assert.equal((await b.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await a.wait(jobAt,m=>m.type==='ROUND_RESOLVE')).data;
+ const state=(await a.canonical()).data,game=state.game,enemy=one(game),enemyId=enemy.roomEnemyId3301;
+ const command={phaseTxnId:job.phaseTxnId,sourceHash1074:C.source.sha256,sourceUid:enemyId,targetId:hero};
+ const hitId=`${W.phaseToken(game)}:${enemy.enemyUid1074}:1/1`,choiceId='BLOODLETTER-PHASE-COUNTER';
+ const ownerAt=b.messages.length;
+ a.send('ENEMY_CHOICE_REQUEST1074',{...command,id:choiceId,postDamageCounter1061:{stage:'offer',cardUid:card.uid,hitId,
+  hit:{heroHpBefore:9,heroHpAfter:9,heroKey:'0,0',enemyKey:'0,0',attackResolved:true}}});
+ assert.equal((await b.wait(ownerAt,m=>m.type==='ENEMY_CHOICE_OFFER1074'&&m.data.id===choiceId)).data.hero,hero);
+ const answer={id:choiceId,optionId:'counter'};
+ assert.equal((await a.wait(a.send('ENEMY_CHOICE_RESPONSE1074',answer),m=>m.type==='ENEMY_CHOICE_REJECTED1074')).data.id,choiceId);
+ const accepted=a.messages.length;b.send('ENEMY_CHOICE_RESPONSE1074',answer);
+ await a.wait(accepted,m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data.id===choiceId);
+ const strike={enemyId,enemyHpBefore:6,enemyHpAfter:3,incoming:3,afterDamage:3,beforeState:{},heroConditions:[],enemyConditions:[],
+  attack:{attackerId:hero,isAttack:true,weaponAttack:false,ranged:false,damageType:'Physical',eventId:'bloodletter-owner-counter'}};
+ const settle=(id,receipt)=>a.wait(a.send('ENEMY_CHOICE_REQUEST1074',{...command,id,
+  postDamageCounter1061:{stage:'settle',cardUid:card.uid,hitId,strike:receipt}}),m=>m.data?.id===id);
+ assert.equal((await settle('NO-COUNTER-WITNESS',null)).type,'ENEMY_CHOICE_REJECTED1074');
+ assert.equal((await settle('EXTRA-COUNTER-ROLL',{...strike,deepWoundsRolls1061:{sanctified:2}})).type,'ENEMY_CHOICE_REJECTED1074');
+ const proof=(await settle('TRUE-COUNTER',strike)).data.deepWounds;
+ assert.deepEqual(proof,{enemyId,applied:true,wardSpent:false});
+ assert.deepEqual((await settle('SAME-COUNTER',strike)).data.deepWounds,proof);
+ const unit=game.heroRuntimeStates[hero];
+ unit.discard.push(unit.hand.shift());enemy.hp=3;
+ Object.assign(game,{round:2,phase:'Hero Phase'});
+ const commit=()=>a.wait(a.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,
+  fromRound:job.round,state}),m=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(m.type));
+ assert.match((await commit()).data.reason,/approved Bloodletter Axe effects/);
+ enemy.conditions.push('Bleeding');S.recordApplication(enemy,'Bleeding',{round:1});
+ const file=path.join(dir,name+'.json');fs.mkdirSync(file+'.tmp');
+ try{assert.match((await commit()).data.reason,/Bloodletter Axe could not be saved/);}
+ finally{fs.rmdirSync(file+'.tmp');}
+ assert.equal(one((await b.canonical()).data.game).hp,6);
+ const saved=await commit();assert.equal(saved.type,'ROUND_RESOLVE_ACK',saved.data.reason);
+ assert.equal(one(JSON.parse(fs.readFileSync(file,'utf8')).state.game).statusDurations33628.Bleeding.duration,'Until removed.');
+ const credential=(await b.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+ const ended=once(b.ws,'close');b.ws.terminate();await ended;
+ const resumed=await connect(name,hero);
+ await resumed.wait(resumed.send('JOIN',{rejoinToken3321:credential}),m=>m.type==='ROOM_STATE');
+ const joined=(await resumed.canonical()).data.game;
+ assert.deepEqual(one(joined).conditions,['Bleeding']);assert.equal(one(joined).hp,3);
+ assert.equal(joined.heroRuntimeStates[hero].discard[0].uid,card.uid);
+});
+
 test('Blessed Morningstar recovers on credited room defeats once per Encounter across stale sync and restart',{timeout:20000},async()=>{
  const {a:lyra,b:aldric,name}=await room('E041',{enemy:{hp:3,encounterToken:'first-crypt-ambush'},setup(g,enemy){
   Object.assign(g.campaign,{currentQuest:'Q013',activeEvent:'WE005',questStatus:{Q013:'Available'}});

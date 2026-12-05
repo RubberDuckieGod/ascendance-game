@@ -10,6 +10,7 @@ const worldTreeBow1061=require('./public/world-tree-bow-1061.js');
 const arcaneWard1061=require('./public/arcane-ward-1061.js');
 const arcaneBarrier1061=require('./public/arcane-barrier-1061.js');
 const arcaneBarrierRoom1061=require('./server/arcane-barrier-1061.js');
+const bloodletter1061=require('./server/bloodletter-axe-1061.js');
 const automaticCountermeasure1061=require('./public/automatic-countermeasure-1061.js');
 const snares33622=require('./public/snare-rules-33622.js');
 const downtime33622=require('./public/downtime-rules-33622.js');
@@ -3009,6 +3010,19 @@ function equipmentReactionResultError1061(before,next,defeats,braceRewards=[]){
  }
  return null;
 }
+function phaseBloodletterCounters1061(job){
+ return [job?.bracePlays,job?.lyraPlays1061,job?.postDamageCounterPlays1061].flatMap(plays=>[...(plays?.values()||[])]);
+}
+function phaseCounterWounds1061(job){
+ return phaseBloodletterCounters1061(job).map(play=>play.settled?.deepWounds).filter(Boolean);
+}
+function validatePhaseBloodletter1061(job,before,next){
+ if(phaseBloodletterCounters1061(job).some(play=>play.bloodletterCounterRejected1061||
+    play.counter&&enemyWorld1074.bloodletterAxe(before,'Aldric')&&!play.settled||
+    play.bloodletterCounterRequired1061&&!play.settled))
+  return 'The Enemy job must settle the approved Bloodletter Axe counterattack.';
+ return bloodletter1061.phaseError(before,next,phaseCounterWounds1061(job));
+}
 function phaseDragonfireReceipts1061(job){
  return [job?.bracePlays,job?.dragonfireOverwatchPlays,job?.postDamageCounterPlays1061,job?.lyraPlays1061].flatMap(plays=>[...(plays?.values()||[])])
   .map(play=>play.settled?.dragonfire).filter(Boolean);
@@ -3143,6 +3157,9 @@ function postDamageCounterChoice1061(r,rn,ws,id,cmd,g,reject){
    if(!offerPhaseMaulCounter1061(r,rn,job,id,g,play,reject))answer(play.settled);
    return;
   }
+  if(play.bloodletterCounterRequired1061&&!request.strike){
+   reject('The approved Bloodletter Axe counterattack needs its Basic Attack receipt.');return;
+  }
   if(play.vampiricCounterRequired&&!request.strike){reject('The approved Vampiric Longsword counterattack needs its Basic Attack receipt.');return}
   const result=request.strike==null?{}:dragonfireCounter1061.settle(g,play,request.strike,{
    withRules:withEnemyRules1074,allowDragonfire:phaseDragonfireReceipts1061(job).length===0,
@@ -3154,6 +3171,9 @@ function postDamageCounterChoice1061(r,rn,ws,id,cmd,g,reject){
       maulOfTheMountain1061.weapon(g,hero)&&request.strike?.attack?.weaponAttack===true){
     play.maulProofRejected=true;reject(result.error);return;
    }
+   if(play.bloodletterCounterRequired1061){
+    play.bloodletterCounterRejected1061=true;reject(result.error);return;
+   }
    if(play.vampiricCounterRequired||request.strike?.vampiricWeapon1061!==undefined){reject(result.error);return}
    answer({reason:result.error});return;
   }
@@ -3161,6 +3181,7 @@ function postDamageCounterChoice1061(r,rn,ws,id,cmd,g,reject){
    if(!result?.enemyId){reject('Replay the verified Maul counterattack before closing its Reaction.');return}
    delete play.maulProofRejected;
   }
+  delete play.bloodletterCounterRejected1061;
   if(result?.flamingLongsword)job.flamingLongswordScope1061=enemyWorld1074.scope(g);
   play.strike=clone3301(request.strike??null);play.settled=result||{};
   if(!offerPhaseMaulCounter1061(r,rn,job,id,g,play,reject))answer(play.settled);
@@ -3178,6 +3199,7 @@ function postDamageCounterChoice1061(r,rn,ws,id,cmd,g,reject){
  }
  const proof=dragonfireCounter1061.offer(g,{hero,enemyId:cmd.sourceUid,cardUid,hitId,hit:request.hit,immediate});
  if(proof.error){answer({optionId:'decline',reason:proof.error});return}
+ if(enemyWorld1074.bloodletterAxe(g,hero))proof.bloodletterCounterRequired1061=true;
  const damage=proof.hit.heroHpBefore-proof.hit.heroHpAfter;
  const choice={id,hero,ability:proof.cardId+'.Counter',prompt:`${proof.enemyName} dealt ${damage} damage. Make a Basic Attack against it?`,
   options:[{id:'counter',label:`Use ${rule.name} (${rule.cost} Action${rule.cost===1?'':'s'})`},{id:'decline',label:'Decline Reaction'}],hand:[],
@@ -3314,12 +3336,16 @@ function braceChoice1074(r,rn,ws,id,cmd,g,reject){
   flamingLongswordUses:phaseFlamingLongswordUses1061(job),vampiricUses:phaseVampiricCounterUses1061(job)});
  if(result.error){
   if(play.counter.maulWeapon||cmd.strike?.maulWeapon1061!==undefined){play.maulProofRejected=true;reject(result.error);}
+  else if(enemyWorld1074.bloodletterAxe(g,'Aldric')){
+   play.bloodletterCounterRejected1061=true;reject(result.error);
+  }
   else if(play.counter.vampiricWeapon||cmd.strike?.vampiricWeapon1061!==undefined)reject(result.error);
   else if(statusRules33627.wearWeapon(g,'Aldric','EQ073')||enemyWorld1074.flamingLongswordCopy(g,'Aldric'))reject(result.error);
   else answer({used:false});
   return;
  }
  delete play.maulProofRejected;
+ delete play.bloodletterCounterRejected1061;
  if(result.flamingLongsword)job.flamingLongswordScope1061=enemyWorld1074.scope(g);
  if(igniteProtection)play.igniteProtection1061=igniteProtection;
  play.strike=clone3301(cmd.strike);play.settled=result;
@@ -3449,10 +3475,12 @@ function lyraTimingChoice1061(r,rn,ws,id,cmd,g,reject){
   if(result.error){
    if(cmd.strike?.maulWeapon1061!==undefined||maulOfTheMountain1061.weapon(g,hero))play.maulProofRejected=true;
    if(play.vampiricTurn||cmd.strike?.vampiricWeapon1061!==undefined)play.vampiricProofRejected=true;
+   if(enemyWorld1074.bloodletterAxe(g,hero))play.bloodletterCounterRejected1061=true;
    reject(result.error);return;
   }
   delete play.maulProofRejected;
   delete play.vampiricProofRejected;
+  delete play.bloodletterCounterRejected1061;
   if(result.flamingLongsword)job.flamingLongswordScope1061=enemyWorld1074.scope(g);
   play.strike=clone3301(cmd.strike);play.settled=result;
   if(!offerPhaseMaulCounter1061(r,rn,job,id,g,play,reject))offerPhaseWandCurse1061(r,rn,job,id,g,result,answer,reject);
@@ -6162,11 +6190,11 @@ wss.on('connection',ws=>{
     validateAutomaticCountermeasurePhase1061(job,prior,next)||
     equipmentReactionResultError1061(prior,next,reactionDefeats)||validatePhaseSteelLongswordRiposte1061(job,prior,next)||
     validatePhaseDuelistRapierRiposte1061(job,prior,next,null,{immediate:true})||
-    validateImmediateBrace1061(job,prior,next)||validatePhaseVampiricCounter1061(job,prior,next);
+    validateImmediateBrace1061(job,prior,next)||validatePhaseVampiricCounter1061(job,prior,next)||validatePhaseBloodletter1061(job,prior,next);
    if(reactionError){reject(reactionError);return}
    const reactionChoiceError=validateLyraTiming1061(job,next,{immediate:true})||validateMaleficEcho1061(job,next)||validateWandReaction1061(job,next)||validateTooAngryToFall1061(job,prior,next,{immediate:true})||validatePhaseDragonfire1061(job,prior,next)||validatePhaseWandCurse1061(job,prior,next)||validateElaraDefense1061(job,prior,next,{immediate:true});
    if(reactionChoiceError){reject(reactionChoiceError);return}
-   const reactionSource=(spiritWolf?'Spirit Wolf damage':null)||(next.campaign?.lastQuestOutcome?.q072Defeat||enemyWorld1074.q072VictoryEvidence(next)?'The Fallen Sun outcome':null)||(enemyWorld1074.q024SovereignVictory(next)?'The Veiled Sovereign defeat':null)||(job.arcaneWardEntry1061?'Arcane Ward':job.arcaneBarrierPlays1061?.size?'Arcane Barrier':job.automaticCountermeasurePlays1061?.size?'Automatic Countermeasure':null)||enemyWorld1074.M.routeAidUsed(prior,next)||(!isDeepStrictEqual(prior[bearHidePadding1061.field],next[bearHidePadding1061.field])?'Bear-Hide Padding':prior[wargHunterSalve1061.field]?'Warg-Hunter Salve':job.stormwovenReprisals1061?.size?'Static Reprisal':
+   const reactionSource=(phaseCounterWounds1061(job).length?'Bloodletter Axe':null)||(spiritWolf?'Spirit Wolf damage':null)||(next.campaign?.lastQuestOutcome?.q072Defeat||enemyWorld1074.q072VictoryEvidence(next)?'The Fallen Sun outcome':null)||(enemyWorld1074.q024SovereignVictory(next)?'The Veiled Sovereign defeat':null)||(job.arcaneWardEntry1061?'Arcane Ward':job.arcaneBarrierPlays1061?.size?'Arcane Barrier':job.automaticCountermeasurePlays1061?.size?'Automatic Countermeasure':null)||enemyWorld1074.M.routeAidUsed(prior,next)||(!isDeepStrictEqual(prior[bearHidePadding1061.field],next[bearHidePadding1061.field])?'Bear-Hide Padding':prior[wargHunterSalve1061.field]?'Warg-Hunter Salve':job.stormwovenReprisals1061?.size?'Static Reprisal':
     phaseVampiricCounterUses1061(job).length?'Vampiric Longsword':phaseDragonfireReceipts1061(job).length?'Dragonfire Ember':reactionDefeats[0]?.reaction||
     (duelistRapierRipostes1061(job).length?'Riposte Master':null)||
     (job.steelLongswordRiposte1061?'Steel Longsword Riposte':null)||
@@ -8507,7 +8535,7 @@ wss.on('connection',ws=>{
    const reactionError=(!failedQuestReset3302&&validateArcaneWardPhase1061(phaseReactions,priorGame,resolvedGame))||
     (!failedQuestReset3302&&validateArcaneBarrierPhase1061(phaseReactions,priorGame,resolvedGame))||
     (!failedQuestReset3302&&validateAutomaticCountermeasurePhase1061(phaseReactions,priorGame,resolvedGame))||
-    (!failedQuestReset3302&&validatePhaseVampiricCounter1061(phaseReactions,priorGame,resolvedGame))||
+    (!failedQuestReset3302&&(validatePhaseVampiricCounter1061(phaseReactions,priorGame,resolvedGame)||validatePhaseBloodletter1061(phaseReactions,priorGame,resolvedGame)))||
     equipmentReactionResultError1061(priorGame,resolvedGame,reactionDefeats,braceRewards)||
     (!failedQuestReset3302&&validatePhaseSteelLongswordRiposte1061(phaseReactions,priorGame,resolvedGame,braceRewards))||
     (!failedQuestReset3302&&validatePhaseDuelistRapierRiposte1061(phaseReactions,priorGame,resolvedGame,braceRewards));
@@ -8566,7 +8594,7 @@ wss.on('connection',ws=>{
    const huntPhase=owlbearHunt1061.record(priorGame)?.stage==='hunting'&&resolvedGame[owlbearHunt1061.field]?.stage==='defeated';
    const riteDue=Object.values(priorGame.blightRites33624||{}).some(rite=>rite.deadline<=priorGame.round);
    const lavaPhase=!failedQuestReset3302&&enemyWorld1074.lavaVentRoundApplied(priorGame,resolvedGame);
-   const phaseSaveSource=(spiritWolf?'Spirit Wolf damage':null)||(resolvedGame.campaign?.lastQuestOutcome?.q072Defeat||enemyWorld1074.q072VictoryEvidence(resolvedGame)?'The Fallen Sun outcome':null)||(enemyWorld1074.q024SovereignVictory(resolvedGame)?'The Veiled Sovereign defeat':null)||(priorGame.campaign?.currentQuest==='Q051'&&resolvedGame.campaign?.lastQuestOutcome?.quest==='Q051'&&resolvedGame.campaign.lastQuestOutcome.outcome==='Completed'?'Bellbreaker Key':null)||(priorGame.campaign?.currentQuest==='Q047'?'Briar Pursuit':null)||(crisisWard||phaseReactions?.arcaneWardEntry1061?'Arcane Ward':phaseReactions?.arcaneBarrierPlays1061?.size?'Arcane Barrier':phaseReactions?.automaticCountermeasurePlays1061?.size?'Automatic Countermeasure':null)||(!failedQuestReset3302&&enemyWorld1074.M.routeAidUsed(priorGame,resolvedGame))||(!isDeepStrictEqual(priorGame[bearHidePadding1061.field],resolvedGame[bearHidePadding1061.field])?'Bear-Hide Padding':priorGame[wargHunterSalve1061.field]?'Warg-Hunter Salve':lavaPhase?'Scorching Heat':goblinVictory?'Q012 victory':chiefVictory?'Q004 victory':chiefProof&&q004ChiefDefeat?'The War Chief defeat':huntPhase?'The Owlbear Hunt':riteDue?'The Ash Druid Rite':phaseVampiricCounterUses1061(phaseReactions).length?'Vampiric Longsword':phaseDragonfireReceipts1061(phaseReactions).length?'Dragonfire Ember':encounterEffects1070.hazardCombatActive(priorGame)?'The Hazard Encounter':encounterEffects1070.beastCombatActive(priorGame)?'The Beast Encounter':phaseReactions?.stormwovenReprisals1061?.size?'Static Reprisal':
+   const phaseSaveSource=(phaseCounterWounds1061(phaseReactions).length?'Bloodletter Axe':null)||(spiritWolf?'Spirit Wolf damage':null)||(resolvedGame.campaign?.lastQuestOutcome?.q072Defeat||enemyWorld1074.q072VictoryEvidence(resolvedGame)?'The Fallen Sun outcome':null)||(enemyWorld1074.q024SovereignVictory(resolvedGame)?'The Veiled Sovereign defeat':null)||(priorGame.campaign?.currentQuest==='Q051'&&resolvedGame.campaign?.lastQuestOutcome?.quest==='Q051'&&resolvedGame.campaign.lastQuestOutcome.outcome==='Completed'?'Bellbreaker Key':null)||(priorGame.campaign?.currentQuest==='Q047'?'Briar Pursuit':null)||(crisisWard||phaseReactions?.arcaneWardEntry1061?'Arcane Ward':phaseReactions?.arcaneBarrierPlays1061?.size?'Arcane Barrier':phaseReactions?.automaticCountermeasurePlays1061?.size?'Automatic Countermeasure':null)||(!failedQuestReset3302&&enemyWorld1074.M.routeAidUsed(priorGame,resolvedGame))||(!isDeepStrictEqual(priorGame[bearHidePadding1061.field],resolvedGame[bearHidePadding1061.field])?'Bear-Hide Padding':priorGame[wargHunterSalve1061.field]?'Warg-Hunter Salve':lavaPhase?'Scorching Heat':goblinVictory?'Q012 victory':chiefVictory?'Q004 victory':chiefProof&&q004ChiefDefeat?'The War Chief defeat':huntPhase?'The Owlbear Hunt':riteDue?'The Ash Druid Rite':phaseVampiricCounterUses1061(phaseReactions).length?'Vampiric Longsword':phaseDragonfireReceipts1061(phaseReactions).length?'Dragonfire Ember':encounterEffects1070.hazardCombatActive(priorGame)?'The Hazard Encounter':encounterEffects1070.beastCombatActive(priorGame)?'The Beast Encounter':phaseReactions?.stormwovenReprisals1061?.size?'Static Reprisal':
     reactionDefeats[0]?.reaction||(duelistRapierRipostes1061(phaseReactions).length?'Riposte Master':null)||(phaseReactions?.steelLongswordRiposte1061?'Steel Longsword Riposte':null)||(braceRewards.length?'The Brace counterattack':null)||(phaseReactions?.lyraPlays1061?.size?'Lyra’s Reaction':null)||(phaseReactions?.maleficEchoPlays1061?.size?'Malefic Echo':null)||(phaseReactions?.tooAngryToFall1061?'Too Angry to Fall':null)||(phaseReactions?.elaraDefensePlays1061?.size?'Elara’s Reaction':null));
    const phaseSaveBaseline=phaseSaveSource||captainsOrders1061.phaseProof(priorGame,resolvedGame)?{...scoutRoomBaseline1061(r),phaseSeq3311:r.phaseSeq3311,phaseTxn3320:phaseJob}:null;
    const phaseReward=questRewards33622.adoptPhaseResult(priorGame,resolvedGame,{actor:ws.role,goblinBannerEvidence:goblinVictory,q004ChiefDefeat});

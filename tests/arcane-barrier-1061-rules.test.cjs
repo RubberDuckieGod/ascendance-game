@@ -140,3 +140,20 @@ test('Brace Ignite’s preceding Ward and Zeal consumption is projected into the
  assert.deepEqual(Barrier.retaliate(g,enemy,castPlay,{deepWounds:true}),approved);
  assert.deepEqual(enemy.conditions,['Bleeding']);
 });
+
+test('Aldric’s paid Brace counter settles actual Deep Wounds and Ward on the original attacker',()=>{
+ const Brace=require('../room-brace-reaction-1061.js');
+ const {g,cast,enemy}=setup({hp:8});
+ g.equipped.Aldric.Weapon='EQ019';g.roomAuthority3300={};g.actions=2;
+ g.heroHand=[{id:'H001-010',uid:'physical-brace'}];
+ const brace=Brace.play(g,cast.enemyId,'physical-brace');
+ const counter=Brace.counter(g,brace,{heroHpBefore:9,heroHpAfter:6,heroKey:'0,0',enemyKey:'0,0'});
+ const attack={attackerId:'Aldric',attackerKind:'hero',isAttack:true,weaponAttack:false,damageType:'Physical'};
+ const strike={enemyId:cast.enemyId,enemyHpBefore:8,enemyHpAfter:4,incoming:4,afterDamage:4,beforeState:{},
+  heroConditions:[],enemyConditions:[],attack};
+ assert.deepEqual(Brace.settle(g,counter,strike).deepWounds,{enemyId:cast.enemyId,applied:true,wardSpent:false});
+ enemy.conditions=['Ward'];
+ const protectedStrike={...strike,enemyConditions:['Ward']};
+ assert.deepEqual(Brace.settle(g,counter,protectedStrike).deepWounds,{enemyId:cast.enemyId,applied:false,wardSpent:true});
+ assert.equal(enemy.hp,8);
+});

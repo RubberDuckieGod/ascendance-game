@@ -44,7 +44,7 @@ function spendDragonfire(g,hero,enemyUid,eventId){
 function resolveDragonfire(g,en,hero,attackDamage,eventId,options={}){
  const target=attackDamage>0&&num(en.hp)>0&&find(g,en,false);
  if(!target||!spendDragonfire(g,hero,target.uid,eventId))return null;
- const result=damageEnemy(g,en,1,{attackerId:hero,attackerKind:'hero',isAttack:false,equipmentRider1061:true},options);
+ const result=damageEnemy(g,en,1,{attackerId:hero,attackerKind:'hero',isAttack:false,equipmentRider1061:true},{...options,deepWounds:false});
  log(options,`Dragonfire Ember: ${hero} deals ${result.damage} additional damage to ${en.name}.`);
  return result;
 }

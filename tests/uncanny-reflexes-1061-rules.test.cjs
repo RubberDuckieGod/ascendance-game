@@ -207,3 +207,13 @@ test('A legal Bodyguard redirect retains the declaring Enemy turn for Vampiric L
  assert.equal(vampiricUncanny.turn,turn);
  assert.equal(vampiricUncanny.heroHpAfter,7);
 });
+
+test('Lyra’s paid Uncanny Reflexes applies Deep Wounds only from her Axe on the verified counterattack target',()=>{
+ const {game,play,strike}=fixture();
+ game.equipped.Lyra.Weapon='EQ019';game.roomAuthority3300={};
+ const first=Rules.settle(game,play,strike);
+ assert.deepEqual(first.deepWounds,{enemyId:'attacker',applied:true,wardSpent:false});
+ assert.equal(first.strike.damage,2);
+ assert.equal(Rules.settle(game,play,{...strike,enemyConditions:['Bleeding']}).deepWounds,undefined);
+ assert.equal(Rules.settle(game,play,{...strike,heroConditions:['Disarmed']}).deepWounds,undefined);
+});
