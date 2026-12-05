@@ -325,6 +325,7 @@ for(const [weapon,price,printedDamage,moveFirst] of [['EQ128',40,5,false],['EQ13
    const chooser=page.waitForEvent('filechooser');
    await page.evaluate(hero=>{lobbySetMultiplayerControls('local','LOCALENEMIES1074',hero);lobbyClose();loadGameFile()},hero);
    await (await chooser).setFiles(filePath);
+   await page.waitForFunction(token=>g.activeEncounter320?.token===token,encounter);
    await expect.poll(read).toEqual(spent);
 
    await watchHits();await page.locator('#attack').click();
