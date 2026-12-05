@@ -6,6 +6,96 @@ async function start(dir,p){const proc=spawn(process.execPath,['server.js'],{cwd
 async function stop(proc){if(proc&&proc.exitCode===null){const done=once(proc,'exit');proc.kill('SIGTERM');await done}}
 async function client(p,room,hero){const ws=new WebSocket(`ws://127.0.0.1:${p}/ws`),messages=[];ws.on('message',raw=>messages.push(JSON.parse(String(raw))));await once(ws,'open');return {ws,messages,send(type,data){const at=messages.length;ws.send(JSON.stringify({type,room,from:hero,data}));return at},async wait(at,predicate){for(let n=0;n<250;n++){const found=messages.slice(at).find(predicate);if(found)return found;await new Promise(r=>setTimeout(r,10))}throw Error('Missing reply; got '+messages.slice(at).map(m=>m.type).join(','))},async rpc(type,op,extra={}){const id=extra.id||`${type}-${op}-${Date.now()}-${Math.random()}`,at=this.send(type,{id,op,hero,round:1,...extra});return this.wait(at,m=>m.data?.id===id&&/_(ACK|REJECTED)$/.test(m.type))},async canonical(){const at=this.send('REQUEST_STATE',{});return this.wait(at,m=>m.type==='ROOM_STATE')},close(){ws.close()}}}
 
+test('actual room: Q001 Lookout spawns its own Captain and awards only one Captain’s Orders on a real defeat',{timeout:20000},async()=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-q001-lookout-room-')),p=await port(),room='Q001-LOOKOUT-ORDERS',players=[];
+ const file=path.join(dir,room+'.json'),g=game(false);
+ g.campaign.currentQuest='Q001';g.campaign.questStatus={Q001:'Available'};
+ g.campaign.q001={villagers:4,rescued:0,lost:0,fires:1,setupDone:true,captainSpawned:false,resolved:false};
+ g.hero={x:0,y:0};g.heroRuntimeStates.Rowan.x=0;
+ g.tiles={'0,0':{id:'L000',name:'Stonebrook',terrain:'Village',can:['Forest','Road'],edges:{N:true,E:true,S:true,W:true},enemies:[],revealed:true}};
+ g.pool=[{id:'L006',name:'Goblin Lookout',terrain:'Forest',can:['Forest','Road','Goblin Camp','Ruins'],
+  edges:{N:true,E:true,S:true,W:false},traits:['Goblin Structure'],enemies:[]}];
+ g.lootDeck=['LT041','LT031'];
+ let child;
+ try{
+  fs.writeFileSync(file,JSON.stringify({state:{game:g,adventureStarted32723:true}}));
+  child=await start(dir,p);
+  const actor=await client(p,room,'Rowan'),peer=await client(p,room,'Aldric');players.push(actor,peer);
+  for(const player of players)await player.wait(player.send('JOIN',{}),m=>m.type==='ADVENTURE_RESUME');
+  const credential=(await actor.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+  assert.equal((await actor.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+  const draw=await actor.rpc('EXPLORATION_COMMAND','EXPLORE_DRAW',{origin:{x:0,y:0},validTileIds:['L006']});
+  assert.equal(draw.type,'EXPLORATION_COMMAND_ACK',draw.data.reason);
+  assert.equal(draw.data.turn.actions.Rowan,2);
+  const placement={id:'place-actual-lookout',tileId:'L006',x:0,y:1,edges:{N:true,E:true,S:true,W:false}};
+  fs.mkdirSync(file+'.tmp');
+  const failedPlacement=await actor.rpc('EXPLORATION_COMMAND','EXPLORE_PLACE',placement);
+  assert.match(failedPlacement.data.reason,/Goblin Lookout could not be saved/);
+  assert.equal((await peer.canonical()).data.game.tiles['0,1'],undefined);
+  fs.rmdirSync(file+'.tmp');
+  const placed=await actor.rpc('EXPLORATION_COMMAND','EXPLORE_PLACE',placement);
+  assert.equal(placed.type,'EXPLORATION_COMMAND_ACK',placed.data.reason);
+  assert.equal(placed.data.result.lookoutCaptainSpawn1061,true);
+  assert.deepEqual(placed.data.state.game.tiles['0,1'].enemies.map(en=>en.workbookId),['E006','E004']);
+  assert.equal((await actor.rpc('EXPLORATION_COMMAND','EXPLORE_PLACE',placement)).data.duplicate,true);
+  const state=await peer.canonical(),seen=state.data.game;
+  const [captain,scout]=seen.tiles['0,1'].enemies;
+  const enemyId=captain.roomEnemyId3301;
+  assert.equal(captain.workbookId,'E006');assert.equal(scout.workbookId,'E004');
+  assert.equal(seen.captainsOrdersSource1061.uid,enemyId);
+  assert.equal(seen.captainsOrdersSource1061.stock,'reserved');
+  assert.deepEqual(seen.partyQuestItems,[]);assert.deepEqual(seen.lootDeck,['LT041','LT031']);
+
+  const stale=structuredClone(state.data);
+  stale.game.captainsOrdersSource1061.stage='defeated';
+  stale.game.captainsOrdersSource1061.defeat={round:1,hpBefore:10,hpAfter:0,actor:'Rowan'};
+  stale.game.partyQuestItems.push('LT122');
+  const sent=actor.send('GAME_PATCH_3322',{baseRevision:state.revision,state:stale});
+  await actor.wait(sent,m=>['STATE','GAME_PATCH_REJECTED_3322'].includes(m.type));
+  const afterFake=(await peer.canonical()).data.game;
+  assert.deepEqual(afterFake.partyQuestItems,[]);assert.equal(afterFake.captainsOrdersSource1061.stage,'alive');
+
+  const pay=()=>actor.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,combatPending33621:true});
+  const world=require('../public/enemy-world-v1074.js');
+  const attack=(id,damage,enemy)=>({id,sourceHash1074:world.C.source.sha256,
+   changes:[{enemyId,hpDelta:-damage,...(enemy.hp===damage?{remove:true}:{})}],
+   enemyEvents1074:[{enemyId,beforeState:enemy.enemyState1074||{},incoming:damage,afterDamage:damage,
+    attack:{eventId:id+'-damage',attackerId:'Rowan',isAttack:true,ranged:true,damageType:'Piercing'}}]});
+  assert.equal((await pay()).type,'TURN_COMMAND_ACK');
+  const first=attack('captain-first-hit',5,afterFake.tiles['0,1'].enemies[0]);
+  const woundedAck=await actor.rpc('COMBAT_COMMAND',null,first);
+  assert.equal(woundedAck.type,'COMBAT_COMMAND_ACK',woundedAck.data.reason);
+  const wounded=(await peer.canonical()).data.game;
+  assert.equal(wounded.tiles['0,1'].enemies[0].hp,5);assert.deepEqual(wounded.partyQuestItems,[]);
+
+  assert.equal((await pay()).type,'TURN_COMMAND_ACK');
+  const final=attack('captain-final-hit',5,wounded.tiles['0,1'].enemies[0]);
+  fs.mkdirSync(file+'.tmp');
+  const failed=await actor.rpc('COMBAT_COMMAND',null,final);
+  assert.match(failed.data.reason,/Lookout Captain defeat could not be saved/);
+  assert.equal((await peer.canonical()).data.game.tiles['0,1'].enemies[0].hp,5);
+  fs.rmdirSync(file+'.tmp');
+  const defeated=await actor.rpc('COMBAT_COMMAND',null,final);
+  assert.equal(defeated.type,'COMBAT_COMMAND_ACK',defeated.data.reason);
+  const completed=(await peer.canonical()).data.game;
+  assert.deepEqual(completed.partyQuestItems,['LT122']);
+  assert.deepEqual(completed.lootDeck,['LT041','LT031']);
+  assert.deepEqual(completed.tiles['0,1'].enemies.map(e=>e.workbookId),['E004']);
+  assert.equal(completed.campaign.q001.rescued,0);assert.equal(completed.campaign.q001.fires,1);
+  assert.equal(completed.campaign.questStatus.Q001,'Available');
+  assert.equal(completed.campaign.captainsOrders1061.uid,enemyId);
+  assert.equal(completed.campaign.captainsOrders1061.eventId,final.id+'-damage');
+  for(const player of players)player.close();
+  await stop(child);child=await start(dir,p);
+  const rejoined=await client(p,room,'Rowan');players.push(rejoined);
+  await rejoined.wait(rejoined.send('JOIN',{rejoinToken3321:credential}),m=>m.type==='ADVENTURE_RESUME');
+  const replay=await rejoined.rpc('COMBAT_COMMAND',null,final);
+  assert.ok(replay.data.duplicate||replay.type==='COMBAT_COMMAND_REJECTED');
+  assert.deepEqual((await rejoined.canonical()).data.game.campaign.captainsOrders1061,completed.campaign.captainsOrders1061);
+  assert.deepEqual((await rejoined.canonical()).data.game.partyQuestItems,['LT122']);
+ }finally{for(const player of players)player.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
+});
+
 test('actual room: Scout Tracking Map rejects unpaid or foreign ordering and rolls back an unsaved payment', {timeout:18000}, async()=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-tracking-map-room-')),p=await port(),room='MAP-AUTHORITY',players=[];
  const file=path.join(dir,room+'.json'),edges={N:1,E:1,S:1,W:1};

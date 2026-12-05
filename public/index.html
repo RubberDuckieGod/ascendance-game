@@ -3116,8 +3116,12 @@ function q001Setup(){
  q.setupScaleExtras32760=signed;
  log(`Q001 SETUP: printed 2-Hero baseline adjusted by ${signed>0?'+':''}${signed} ordinary enemy for ${setupRoster.length} Hero${setupRoster.length===1?'':'es'}. ${st.enemies.length} opening enem${st.enemies.length===1?'y':'ies'} in Stonebrook. Place 4 Villager Tokens; Fire starts at 0.`);
 }
-function setupQ001Lookout(t,x,y){
- if(!q001Active()||t.id!=='L006')return;let q=q001State();q.lookoutRevealed=true;
+function setupQ001Lookout(t,x,y,freshReveal=false){
+ if(!q001Active()||t.id!=='L006'||freshReveal&&mpMode==='remote'&&mpRoom)return;
+ let q=q001State();q.lookoutRevealed=true;
+ if(freshReveal&&window.ascCaptainsOrders1061?.reveal(g,key(x,y),{
+  makeEnemy:id=>enemy(id==='E006'?'Captain':'Scout'),enemyUid:globalThis.crypto?.randomUUID?.()||`lookout-${Date.now()}`
+ }))log('Q001: Goblin Lookout revealed — Goblin Captain + 1 Goblin Scout spawn there. Stonebrook pre-Captain reinforcements stop.');
  if(!q.captainSpawned){q.captainSpawned=true;t.enemies=t.enemies||[];t.enemies.push(enemy('Captain'),enemy('Scout'));log('Q001: Goblin Lookout revealed — Goblin Captain + 1 Goblin Scout spawn there. Stonebrook pre-Captain reinforcements stop.')}
  checkQ001Objective()
 }
@@ -3156,7 +3160,9 @@ function q001EndWorldPhase(){
  checkQ001Objective()
 }
 function checkQ001Objective(){
- if(!q001Active())return;let q=q001State();q001RefreshCaptain();
+ if(!q001Active())return;
+ if(!(mpMode==='remote'&&mpRoom))window.ascCaptainsOrders1061?.settle(g);
+ let q=q001State();q001RefreshCaptain();
  if(partyAllDefeated()){q.resolved=true;log('Q001 FAILED: all Heroes are defeated.');resolveQuestAttempt('Failed');return}
  if(q.lost>=3){q.resolved=true;log(`Q001 FAILED: ${q.lost} Villagers have been lost.`);resolveQuestAttempt('Failed');return}
  if(q.villagers<=0&&q.rescued<2){q.resolved=true;log('Q001 FAILED: all Villagers are lost.');resolveQuestAttempt('Failed');return}
@@ -4119,7 +4125,7 @@ function place(o){
  log(`${specialReveal?.label||(wasCase?'CASE THE AREA':'EXPLORE')}: ${placedName} revealed. Heroes stay put.`);
  resolveLocationReveal(revealedTile,o.x,o.y,revealingHero);
  if(revealedTile.id==='L017')setupQ003Watchtower(revealedTile,o.x,o.y);
- if(revealedTile.id==='L006')setupQ001Lookout(revealedTile,o.x,o.y);
+ if(revealedTile.id==='L006')setupQ001Lookout(revealedTile,o.x,o.y,true);
  if(revealedTile.id==='L047')q002SetupCaravan(revealedTile,o.x,o.y);genericQuestReveal(revealedTile,o.x,o.y);
  if(skipLoc.length){g.pool.push(...skipLoc);shuffle(g.pool);log('Skipped tiles returned and reshuffled.')}
  if(!(mpMode==='remote'&&mpRoom)){
@@ -10726,10 +10732,11 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
    const ack=await sendCommand(op,{tileId:cardKey(savedTile),x:o.x,y:o.y,edges:clone(o.edges||{}),skippedIds:savedSkip.map(cardKey)});if(!ack||ack.rejected){log(`ROOM EXPLORE: placement rejected${ack?.reason?` — ${ack.reason}`:''}.`);return}
    const placed=ack.result?.placed?.tile;
    const committedHeat=placed?.id==='L033'&&placed.firstReveal33627;
+   const committedLookout=ack.result?.lookoutCaptainSpawn1061&&ack.state?.game?.tiles?.[ack.result.placed.tileKey];
    if(committedHeat&&ack.heroState)mpHandleMessage({type:'HERO_STATE',room:mpRoom,from:'SERVER',data:ack.heroState});
    if(ack.exploration)apply(ack.exploration,'explore-place-ack');
    const q004Location=g.campaign?.currentQuest==='Q004'&&ack.state?.game?.tiles?.[ack.result?.placed?.tileKey];
-   pLoc=committedHeat?clone(placed):savedTile;
+   pLoc=committedLookout?clone(committedLookout):committedHeat?clone(placed):savedTile;
    if(q004Location?.id===pLoc.id)pLoc.enemies=clone(q004Location.enemies||[]);
    skipLoc=[];
    const beforeOrder=(g.pool||[]).map(cardKey),out=placeBefore.call(this,o),afterOrder=(g.pool||[]).map(cardKey);
@@ -11264,6 +11271,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
 <script src="merchant-terrain-runtime-33627.js"></script>
 <script src="location-quest-rules-33627.js"></script>
 <script src="q005-supply-rules-1061.js"></script>
+<script src="captains-orders-1061.js"></script>
 <script src="q004-owlbear-hunt-1061.js"></script>
 <script src="q004-scout-journal-1061.js"></script>
 <script src="q010-mine-charge-rules-1061.js"></script>
