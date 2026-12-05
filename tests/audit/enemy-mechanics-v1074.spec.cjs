@@ -4171,3 +4171,23 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ005 redirects Un
   await info.attach('eq005-undertow',{contentType:'application/json',body:JSON.stringify({before,after},null,2)});
  }finally{await room.close()}
 });
+
+for(const multi of [false,true])test(`${multi?'Room':'Solo'}: LT187 waives one persisted Q071 Mirage tax through an ordinary Move`,async({browser},info)=>{
+ const room=await setup(browser,{quest:'Q071',party:['Lyra','Rowan'],turnActions:{Lyra:3,Rowan:3},partyQuestItems:['LT187'],
+  questState:{c6Sunfall:6},tiles:{'0,0':{id:'L228',name:'Fallen Sun Road',terrain:'Ruins',revealed:true,edges:{E:1}},
+   '1,0':{id:'L229',name:'Crownless Throne',terrain:'Ruins',revealed:true,edges:{W:1},c56Mirage:true}}},multi);
+ const [actor,peer=actor]=room.pages;
+ const view=page=>page.evaluate(()=>({position:g.lyra.x,actions:g.lyra.actions,marker:g.tiles['1,0'].c56Mirage,
+  items:g.partyQuestItems,receipt:g.enemyRules1074?.markerReceipts?.oasisCovenantRoute||null}));
+ try{
+  const before=await view(actor);expect(before).toMatchObject({position:0,actions:3,marker:true,items:['LT187'],receipt:null});
+  expect(await actor.evaluate(()=>ascEnemyWorld1074.moveCost(g,'Lyra','1,0',{moveAction:true}).markers.oasisWaiver)).toMatchObject({
+   item:'LT187',hero:'Lyra',from:'0,0',to:'1,0',tax:{kind:'Mirage',direction:'enter',amount:1}});
+  await actor.locator('.tile[data-key="1,0"] .tname').click({timeout:5000});
+  await expect.poll(()=>view(peer)).toMatchObject({position:1,actions:2,marker:true,items:['LT187'],receipt:{item:'LT187',hero:'Lyra',tax:{kind:'Mirage'}}});
+  const after=await view(peer);await reload(room,multi?1:0);
+  expect(await view(peer)).toEqual(after);
+  expect(await peer.evaluate(()=>ascEnemyWorld1074.moveCost(g,'Rowan','1,0',{moveAction:true}).cost)).toBe(1);
+  await info.attach('lt187-q071-waiver',{contentType:'application/json',body:JSON.stringify({before,after},null,2)});
+ }finally{await room.close()}
+});
