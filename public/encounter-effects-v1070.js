@@ -3,13 +3,13 @@
 'use strict';
 const LOOT={"LT001":{"name":"Minor Healing Potion","rarity":"Common","category":"Consumable","stack":3,"quest":false,"crafting":false,"consumable":true,"tags":["Any","Settlement","Exploration"]},"LT002":{"name":"Healing Potion","rarity":"Common","category":"Consumable","stack":3,"quest":false,"crafting":false,"consumable":true,"tags":["Any","Settlement","Exploration"]},"LT003":{"name":"Greater Healing Potion","rarity":"Uncommon","category":"Consumable","stack":2,"quest":false,"crafting":false,"consumable":true,"tags":["Quest","Rare Discovery","Merchant"]},"LT004":{"name":"Bandage Roll","rarity":"Common","category":"Consumable","stack":4,"quest":false,"crafting":false,"consumable":true,"tags":["Any","Settlement","Camp"]},"LT005":{"name":"Antidote","rarity":"Common","category":"Consumable","stack":3,"quest":false,"crafting":false,"consumable":true,"tags":["Forest","Marsh","Cave","Merchant"]},"LT006":{"name":"Burn Salve","rarity":"Common","category":"Consumable","stack":3,"quest":false,"crafting":false,"consumable":true,"tags":["Goblin Camp","Forge","Merchant"]},"LT007":{"name":"Restorative Tonic","rarity":"Uncommon","category":"Consumable","stack":2,"quest":false,"crafting":false,"consumable":true,"tags":["Settlement","Merchant","Exploration"]},"LT008":{"name":"Smelling Salts","rarity":"Uncommon","category":"Consumable","stack":2,"quest":false,"crafting":false,"consumable":true,"tags":["Settlement","Merchant","Exploration"]},"LT009":{"name":"Focus Tonic","rarity":"Uncommon","category":"Consumable","stack":2,"quest":false,"crafting":false,"consumable":true,"tags":["Merchant","Ruins","Exploration"]},"LT010":{"name":"Guarding Draught","rarity":"Uncommon","category":"Consumable","stack":2,"quest":false,"crafting":false,"consumable":true,"tags":["Merchant","Fortress","Exploration"]},"LT011":{"name":"Stamina Draught","rarity":"Rare","category":"Consumable","stack":1,"quest":false,"crafting":false,"consumable":true,"tags":["Quest","Merchant","Rare Discovery"]},"LT012":{"name":"Traveler's Rations","rarity":"Common","category":"Consumable","stack":4,"quest":false,"crafting":false,"consumable":true,"tags":["Road","Camp","Settlement"]},"LT013":{"name":"Herbal Poultice","rarity":"Common","category":"Consumable","stack":3,"quest":false,"crafting":false,"consumable":true,"tags":["Forest","Meadow","Hunter"]},"LT014":{"name":"Purifying Herbs","rarity":"Uncommon","category":"Consumable","stack":3,"quest":false,"crafting":true,"consumable":true,"tags":["Forest","Shrine","Herbalist"]},"LT015":{"name":"Smoke Bomb","rarity":"Common","category":"Consumable","stack":2,"quest":false,"crafting":true,"consumable":true,"tags":["Goblin","Merchant","Exploration"]},"LT016":{"name":"Fire Flask","rarity":"Uncommon","category":"Consumable","stack":2,"quest":false,"crafting":true,"consumable":true,"tags":["Goblin","Merchant","Forge"]},"LT017":{"name":"Frost Flask","rarity":"Uncommon","category":"Consumable","stack":2,"quest":false,"crafting":true,"consumable":true,"tags":["Cave","Merchant","Arcane"]},"LT018":{"name":"Thunderstone","rarity":"Rare","category":"Consumable","stack":1,"quest":false,"crafting":true,"consumable":true,"tags":["Ruins","Merchant","Arcane"]},"LT019":{"name":"Throwing Knife","rarity":"Common","category":"Consumable","stack":3,"quest":false,"crafting":false,"consumable":true,"tags":["Any","Goblin","Merchant"]},"LT020":{"name":"Heavy Throwing Axe","rarity":"Uncommon","category":"Consumable","stack":2,"quest":false,"crafting":false,"consumable":true,"tags":["Goblin","Battlefield","Merchant"]},"LT021":{"name":"Caltrops","rarity":"Common","category":"Consumable","stack":2,"quest":false,"crafting":true,"consumable":true,"tags":["Road","Goblin","Merchant"]},"LT022":{"name":"Hunting Trap","rarity":"Uncommon","category":"Consumable","stack":2,"quest":false,"crafting":true,"consumable":true,"tags":["Forest","Hunter","Merchant"]},"LT023":{"name":"Torch","rarity":"Common","category":"Consumable","stack":4,"quest":false,"crafting":true,"consumable":true,"tags":["Any","Settlement","Cave"]},"LT024":{"name":"Lantern Oil","rarity":"Common","category":"Consumable","stack":3,"quest":false,"crafting":true,"consumable":true,"tags":["Settlement","Road","Merchant"]},"LT025":{"name":"Rope & Grapnel","rarity":"Common","category":"Consumable","stack":2,"quest":false,"crafting":true,"consumable":true,"tags":["Road","Cave","Settlement"]},"LT026":{"name":"Lockpick Set","rarity":"Uncommon","category":"Consumable","stack":2,"quest":false,"crafting":true,"consumable":true,"tags":["Ruins","Fortress","Merchant"]},"LT027":{"name":"Scout's Kit","rarity":"Uncommon","category":"Consumable","stack":2,"quest":false,"crafting":true,"consumable":true,"tags":["Forest","Outpost","Merchant"]},"LT028":{"name":"Whetstone","rarity":"Common","category":"Consumable","stack":2,"quest":false,"crafting":true,"consumable":true,"tags":["Any","Blacksmith","Merchant"]},"LT029":{"name":"Emergency Supplies","rarity":"Rare","category":"Consumable","stack":1,"quest":false,"crafting":false,"consumable":true,"tags":["Quest","Caravan","Merchant"]},"LT030":{"name":"Phoenix Ash","rarity":"Epic","category":"Consumable","stack":1,"quest":false,"crafting":true,"consumable":true,"tags":["Epic Discovery","Boss","Quest"]},"LT031":{"name":"Iron Ore","rarity":"Common","category":"Crafting Material","stack":10,"quest":false,"crafting":true,"consumable":false,"tags":["Mine","Cave","Goblin Mine"]},"LT032":{"name":"Copper Ore","rarity":"Common","category":"Crafting Material","stack":10,"quest":false,"crafting":true,"consumable":false,"tags":["Mine","Cave"]},"LT033":{"name":"Tin Ore","rarity":"Common","category":"Crafting Material","stack":10,"quest":false,"crafting":true,"consumable":false,"tags":["Mine","Cave"]},"LT034":{"name":"Coal","rarity":"Common","category":"Crafting Material","stack":10,"quest":false,"crafting":true,"consumable":false,"tags":["Mine","Forge","Goblin Mine"]},"LT035":{"name":"Silver Ore","rarity":"Uncommon","category":"Crafting Material","stack":8,"quest":false,"crafting":true,"consumable":false,"tags":["Mine","Cave","Ruins"]},"LT036":{"name":"Gold Ore","rarity":"Uncommon","category":"Crafting Material","stack":8,"quest":false,"crafting":true,"consumable":false,"tags":["Mine","Ruins"]},"LT037":{"name":"Mythril Ore","rarity":"Epic","category":"Crafting Material","stack":4,"quest":false,"crafting":true,"consumable":false,"tags":["Deep Mine","Rare Cave","Boss"]},"LT038":{"name":"Refined Iron","rarity":"Common","category":"Crafting Material","stack":8,"quest":false,"crafting":true,"consumable":false,"tags":["Forge","Blacksmith","Quest Reward"]},"LT039":{"name":"Steel Ingot","rarity":"Uncommon","category":"Crafting Material","stack":8,"quest":false,"crafting":true,"consumable":false,"tags":["Forge","Blacksmith","Fortress"]},"LT040":{"name":"Obsidian Chunk","rarity":"Uncommon","category":"Crafting Material","stack":8,"quest":false,"crafting":true,"consumable":false,"tags":["Lava Vent","Cave","Ruins"]},"LT041":{"name":"Oak Timber","rarity":"Common","category":"Crafting Material","stack":10,"quest":false,"crafting":true,"consumable":false,"tags":["Forest","Logging Site"]},"LT042":{"name":"Pine Lumber","rarity":"Common","category":"Crafting Material","stack":10,"quest":false,"crafting":true,"consumable":false,"tags":["Forest","Settlement","Logging Site"]},"LT043":{"name":"Hardwood Plank","rarity":"Uncommon","category":"Crafting Material","stack":8,"quest":false,"crafting":true,"consumable":false,"tags":["Ancient Oak","Forest","Merchant"]},"LT044":{"name":"Yew Branch","rarity":"Uncommon","category":"Crafting Material","stack":6,"quest":false,"crafting":true,"consumable":false,"tags":["Forest","Ancient Oak","Hunter"]},"LT045":{"name":"Ancient Bark","rarity":"Rare","category":"Crafting Material","stack":5,"quest":false,"crafting":true,"consumable":false,"tags":["Ancient Oak","Sacred Grove"]},"LT046":{"name":"Ironwood Log","rarity":"Rare","category":"Crafting Material","stack":5,"quest":false,"crafting":true,"consumable":false,"tags":["Deep Forest","Ancient Oak"]},"LT047":{"name":"Flexible Reed","rarity":"Common","category":"Crafting Material","stack":10,"quest":false,"crafting":true,"consumable":false,"tags":["River","Marsh","Meadow"]},"LT048":{"name":"Resin Clump","rarity":"Common","category":"Crafting Material","stack":10,"quest":false,"crafting":true,"consumable":false,"tags":["Forest","Pine","Merchant"]},"LT049":{"name":"Leather Hide","rarity":"Common","category":"Crafting Material","stack":10,"quest":false,"crafting":true,"consumable":false,"tags":["Beast","Hunter","Forest"]},"LT050":{"name":"Thick Hide","rarity":"Uncommon","category":"Crafting Material","stack":8,"quest":false,"crafting":true,"consumable":false,"tags":["Bear","Warg","Large Beast"]},"LT051":{"name":"Fine Leather","rarity":"Uncommon","category":"Crafting Material","stack":8,"quest":false,"crafting":true,"consumable":false,"tags":["Hunter","Merchant","Quest Reward"]},"LT052":{"name":"Linen Cloth","rarity":"Common","category":"Crafting Material","stack":10,"quest":false,"crafting":true,"consumable":false,"tags":["Settlement","Caravan","Merchant"]},"LT053":{"name":"Wool Cloth","rarity":"Common","category":"Crafting Material","stack":10,"quest":false,"crafting":true,"consumable":false,"tags":["Settlement","Caravan"]},"LT054":{"name":"Spider Silk","rarity":"Uncommon","category":"Crafting Material","stack":8,"quest":false,"crafting":true,"consumable":false,"tags":["Spider","Spider Nest","Cave"]},"LT055":{"name":"Moonleaf","rarity":"Common","category":"Crafting Material","stack":10,"quest":false,"crafting":true,"consumable":false,"tags":["Forest","Meadow","Herbalist"]},"LT056":{"name":"Kingsroot","rarity":"Common","category":"Crafting Material","stack":10,"quest":false,"crafting":true,"consumable":false,"tags":["Forest","Meadow","Shrine"]},"LT057":{"name":"Glow Moss","rarity":"Common","category":"Crafting Material","stack":10,"quest":false,"crafting":true,"consumable":false,"tags":["Cave","Ruins","Underground River"]},"LT058":{"name":"Bloodflower","rarity":"Uncommon","category":"Crafting Material","stack":8,"quest":false,"crafting":true,"consumable":false,"tags":["Forest","Battlefield","Ritual Site"]},"LT059":{"name":"Sun Blossom","rarity":"Uncommon","category":"Crafting Material","stack":8,"quest":false,"crafting":true,"consumable":false,"tags":["Meadow","Sacred","Settlement"]},"LT060":{"name":"Nightshade","rarity":"Uncommon","category":"Crafting Material","stack":8,"quest":false,"crafting":true,"consumable":false,"tags":["Forest","Cemetery","Ruins"]},"LT061":{"name":"Crystal Shard","rarity":"Uncommon","category":"Crafting Material","stack":8,"quest":false,"crafting":true,"consumable":false,"tags":["Crystal Cavern","Cave","Ruins"]},"LT062":{"name":"Mana Crystal","rarity":"Rare","category":"Crafting Material","stack":5,"quest":false,"crafting":true,"consumable":false,"tags":["Crystal Cavern","Arcane","Boss"]},"LT063":{"name":"Runestone Fragment","rarity":"Uncommon","category":"Crafting Material","stack":6,"quest":false,"crafting":true,"consumable":false,"tags":["Ruins","Stone Circle","Ancient Portal"]},"LT064":{"name":"Enchanted Dust","rarity":"Uncommon","category":"Crafting Material","stack":8,"quest":false,"crafting":true,"consumable":false,"tags":["Ruins","Arcane","Exploration"]},"LT065":{"name":"Arcane Resin","rarity":"Rare","category":"Crafting Material","stack":6,"quest":false,"crafting":true,"consumable":false,"tags":["Ancient Oak","Fey","Arcane"]},"LT066":{"name":"Void Crystal","rarity":"Epic","category":"Crafting Material","stack":3,"quest":false,"crafting":true,"consumable":false,"tags":["Ritual Site","Boss","Rare Ruins"]},"LT067":{"name":"Aether Bloom","rarity":"Rare","category":"Crafting Material","stack":5,"quest":false,"crafting":true,"consumable":false,"tags":["Fey Crossing","Sacred Grove","Arcane"]},"LT068":{"name":"Spirit Essence","rarity":"Rare","category":"Crafting Material","stack":5,"quest":false,"crafting":true,"consumable":false,"tags":["Shrine","Crypt","Ritual Site"]},"LT069":{"name":"Runic Ink","rarity":"Uncommon","category":"Crafting Material","stack":8,"quest":false,"crafting":true,"consumable":false,"tags":["Ruins","Scholar","Merchant"]},"LT070":{"name":"Blessed Silver","rarity":"Rare","category":"Crafting Material","stack":5,"quest":false,"crafting":true,"consumable":false,"tags":["Shrine","Priest","Quest Reward"]},"LT071":{"name":"Goblin Ear","rarity":"Common","category":"Monster Part","stack":10,"quest":false,"crafting":true,"consumable":false,"tags":["Goblin"]},"LT072":{"name":"Goblin Tooth","rarity":"Common","category":"Monster Part","stack":10,"quest":false,"crafting":true,"consumable":false,"tags":["Goblin","Goblin Encampment"]},"LT073":{"name":"Goblin Banner Scrap","rarity":"Common","category":"Monster Part","stack":8,"quest":false,"crafting":true,"consumable":false,"tags":["Goblin Captain","Goblin Camp"]},"LT074":{"name":"Goblin Iron Token","rarity":"Uncommon","category":"Monster Part","stack":6,"quest":false,"crafting":true,"consumable":false,"tags":["Elite Goblin","Fortress"]},"LT075":{"name":"Raider War Paint","rarity":"Common","category":"Monster Part","stack":8,"quest":false,"crafting":true,"consumable":false,"tags":["Goblin Raider"]},"LT076":{"name":"Scout Tracking Map","rarity":"Uncommon","category":"Monster Part","stack":4,"quest":false,"crafting":true,"consumable":false,"tags":["Goblin Scout"]},"LT077":{"name":"Archer Bowstring","rarity":"Common","category":"Monster Part","stack":8,"quest":false,"crafting":true,"consumable":false,"tags":["Goblin Archer"]},"LT078":{"name":"Captain Crest","rarity":"Rare","category":"Monster Part","stack":3,"quest":false,"crafting":true,"consumable":false,"tags":["Goblin Captain","Elite Goblin"]},"LT079":{"name":"Wolf Pelt","rarity":"Common","category":"Monster Part","stack":8,"quest":false,"crafting":true,"consumable":false,"tags":["Wolf","Dire Wolf","Forest"]},"LT080":{"name":"Wolf Fang","rarity":"Common","category":"Monster Part","stack":10,"quest":false,"crafting":true,"consumable":false,"tags":["Wolf","Dire Wolf"]},"LT081":{"name":"Bear Claw","rarity":"Uncommon","category":"Monster Part","stack":6,"quest":false,"crafting":true,"consumable":false,"tags":["Bear","Cave Bear"]},"LT082":{"name":"Thick Beast Hide","rarity":"Uncommon","category":"Monster Part","stack":6,"quest":false,"crafting":true,"consumable":false,"tags":["Bear","Warg","Large Beast"]},"LT083":{"name":"Spider Silk Gland","rarity":"Uncommon","category":"Monster Part","stack":6,"quest":false,"crafting":true,"consumable":false,"tags":["Spider","Spider Nest"]},"LT084":{"name":"Venom Sac","rarity":"Uncommon","category":"Monster Part","stack":5,"quest":false,"crafting":true,"consumable":false,"tags":["Spider","Venomous Beast"]},"LT085":{"name":"Beast Heart","rarity":"Rare","category":"Monster Part","stack":4,"quest":false,"crafting":true,"consumable":false,"tags":["Elite Beast","Bear","Warg"]},"LT086":{"name":"Warg Hide","rarity":"Rare","category":"Monster Part","stack":5,"quest":false,"crafting":true,"consumable":false,"tags":["Warg"]},"LT087":{"name":"Warg Fang","rarity":"Uncommon","category":"Monster Part","stack":6,"quest":false,"crafting":true,"consumable":false,"tags":["Warg"]},"LT088":{"name":"Cave Bear Paw","rarity":"Rare","category":"Monster Part","stack":3,"quest":false,"crafting":true,"consumable":false,"tags":["Cave Bear"]},"LT089":{"name":"Owlbear Feather","rarity":"Uncommon","category":"Monster Part","stack":8,"quest":false,"crafting":true,"consumable":false,"tags":["Owlbear"],"rewardOnly":true},"LT090":{"name":"Owlbear Talon","rarity":"Rare","category":"Monster Part","stack":4,"quest":false,"crafting":true,"consumable":false,"tags":["Owlbear"]},"LT091":{"name":"Spider Matriarch Fang","rarity":"Rare","category":"Monster Part","stack":3,"quest":false,"crafting":true,"consumable":false,"tags":["Elite Spider","Boss"]},"LT092":{"name":"Goblin Shaman Fetish","rarity":"Rare","category":"Monster Part","stack":3,"quest":false,"crafting":true,"consumable":false,"tags":["Goblin Shaman"]},"LT093":{"name":"War Chief's Signet","rarity":"Epic","category":"Monster Part","stack":1,"quest":false,"crafting":true,"consumable":false,"tags":["Q005 Goblin War Chief Victory"],"rewardOnly":true},"LT094":{"name":"Chieftain's Crown Fragment","rarity":"Epic","category":"Monster Part","stack":1,"quest":false,"crafting":true,"consumable":false,"tags":["Q012 Goblin King Victory"],"rewardOnly":true},"LT095":{"name":"Corrupted Totem Core","rarity":"Epic","category":"Monster Part","stack":2,"quest":false,"crafting":true,"consumable":false,"tags":["Goblin Ritual","Shaman Boss"]},"LT096":{"name":"Copper Ingot","rarity":"Common","category":"Trade Good","stack":8,"quest":false,"crafting":false,"consumable":false,"tags":["Mine","Merchant","Caravan"]},"LT097":{"name":"Silver Ingot","rarity":"Uncommon","category":"Trade Good","stack":6,"quest":false,"crafting":false,"consumable":false,"tags":["Mine","Ruins","Merchant"]},"LT098":{"name":"Gold Ingot","rarity":"Rare","category":"Trade Good","stack":4,"quest":false,"crafting":false,"consumable":false,"tags":["Ruins","Vault","Merchant"]},"LT099":{"name":"Ancient Coin","rarity":"Uncommon","category":"Trade Good","stack":8,"quest":false,"crafting":false,"consumable":false,"tags":["Ruins","Crypt","Shrine"]},"LT100":{"name":"Dwarven Steel Bar","rarity":"Rare","category":"Trade Good","stack":4,"quest":false,"crafting":false,"consumable":false,"tags":["Rare Mine","Ancient Forge"]},"LT101":{"name":"Rough Emerald","rarity":"Uncommon","category":"Trade Good","stack":6,"quest":false,"crafting":false,"consumable":false,"tags":["Cave","Mine","Ruins"]},"LT102":{"name":"Polished Sapphire","rarity":"Rare","category":"Trade Good","stack":4,"quest":false,"crafting":false,"consumable":false,"tags":["Merchant","Ruins","Quest Reward"]},"LT103":{"name":"Ruby Gemstone","rarity":"Rare","category":"Trade Good","stack":4,"quest":false,"crafting":false,"consumable":false,"tags":["Boss","Vault","Ruins"]},"LT104":{"name":"Black Pearl","rarity":"Epic","category":"Trade Good","stack":2,"quest":false,"crafting":false,"consumable":false,"tags":["Rare Merchant","Hidden Cache"]},"LT105":{"name":"Moonstone","rarity":"Rare","category":"Trade Good","stack":4,"quest":false,"crafting":false,"consumable":false,"tags":["Shrine","Ruins","Night Exploration"]},"LT106":{"name":"Fine Silk","rarity":"Uncommon","category":"Trade Good","stack":8,"quest":false,"crafting":false,"consumable":false,"tags":["Caravan","Merchant","Loot"]},"LT107":{"name":"Exotic Spices","rarity":"Uncommon","category":"Trade Good","stack":8,"quest":false,"crafting":false,"consumable":false,"tags":["Caravan","Merchant"]},"LT108":{"name":"Rare Wine","rarity":"Rare","category":"Trade Good","stack":4,"quest":false,"crafting":false,"consumable":false,"tags":["Merchant","Settlement","Quest Reward"]},"LT109":{"name":"Ivory Carving","rarity":"Rare","category":"Trade Good","stack":3,"quest":false,"crafting":false,"consumable":false,"tags":["Ruins","Merchant","Vault"]},"LT110":{"name":"Artisan Tools","rarity":"Uncommon","category":"Trade Good","stack":3,"quest":false,"crafting":false,"consumable":false,"tags":["Workshop","Caravan","Merchant"]},"LT111":{"name":"Dragon Incense","rarity":"Rare","category":"Trade Good","stack":3,"quest":false,"crafting":false,"consumable":false,"tags":["Shrine","Rare Merchant"]},"LT112":{"name":"Ancient Map Fragment","rarity":"Rare","category":"Trade Good","stack":5,"quest":false,"crafting":false,"consumable":false,"tags":["Exploration","Ruins","Hidden Cache"]},"LT113":{"name":"Royal Seal","rarity":"Epic","category":"Trade Good","stack":1,"quest":false,"crafting":false,"consumable":false,"tags":["Fortress","Story Reward"]},"LT114":{"name":"Merchant Ledger","rarity":"Uncommon","category":"Trade Good","stack":1,"quest":false,"crafting":false,"consumable":false,"tags":["Caravan","Bandit Camp","Merchant"]},"LT115":{"name":"Sealed Trade Contract","rarity":"Rare","category":"Trade Good","stack":1,"quest":false,"crafting":false,"consumable":false,"tags":["Merchant","Guild","Caravan"]},"LT116":{"name":"Stonebrook Gate Key","rarity":"Common","category":"Quest Item","stack":1,"quest":true,"crafting":false,"consumable":false,"tags":["Q001","Stonebrook"]},"LT117":{"name":"Goblin Lookout Key","rarity":"Uncommon","category":"Quest Item","stack":1,"quest":true,"crafting":false,"consumable":false,"tags":["Goblin Lookout","Goblin Captain"]},"LT118":{"name":"Watchtower Vault Key","rarity":"Rare","category":"Quest Item","stack":1,"quest":true,"crafting":false,"consumable":false,"tags":["Fallen Watchtower","Q003"]},"LT119":{"name":"Merchant Strongbox Key","rarity":"Uncommon","category":"Quest Item","stack":1,"quest":true,"crafting":false,"consumable":false,"tags":["Q002","Merchant Caravan"]},"LT120":{"name":"Ancient Rune Seal","rarity":"Rare","category":"Quest Item","stack":1,"quest":true,"crafting":false,"consumable":false,"tags":["Ruins","Ancient Portal"]},"LT121":{"name":"Scout's Journal","rarity":"Uncommon","category":"Quest Item","stack":1,"quest":true,"crafting":false,"consumable":false,"tags":["Goblin Scout","Outpost"]},"LT122":{"name":"Captain's Orders","rarity":"Rare","category":"Quest Item","stack":1,"quest":true,"crafting":false,"consumable":false,"tags":["Goblin Captain","War Camp"]},"LT123":{"name":"Caravan Manifest","rarity":"Common","category":"Quest Item","stack":1,"quest":true,"crafting":false,"consumable":false,"tags":["Merchant Caravan","Q002"]},"LT124":{"name":"Royal Proclamation","rarity":"Epic","category":"Quest Item","stack":1,"quest":true,"crafting":false,"consumable":false,"tags":["Campaign Reward"]},"LT125":{"name":"Explorer's Field Notes","rarity":"Uncommon","category":"Quest Item","stack":1,"quest":true,"crafting":false,"consumable":false,"tags":["Exploration","Ranger Outpost"]},"LT126":{"name":"Beacon Crystal","rarity":"Rare","category":"Quest Item","stack":1,"quest":true,"crafting":false,"consumable":false,"tags":["Q003","Fallen Watchtower"]},"LT127":{"name":"Ancient Totem","rarity":"Rare","category":"Quest Item","stack":1,"quest":true,"crafting":false,"consumable":false,"tags":["Shrine","Hidden Grove"]},"LT128":{"name":"Corrupted Idol","rarity":"Epic","category":"Quest Item","stack":1,"quest":true,"crafting":false,"consumable":false,"tags":["Ritual Circle","Shaman"]},"LT129":{"name":"Moon Shrine Relic","rarity":"Epic","category":"Quest Item","stack":1,"quest":true,"crafting":false,"consumable":false,"tags":["Forgotten Shrine","Night Event"]},"LT130":{"name":"World Fragment","rarity":"Epic","category":"Quest Item","stack":1,"quest":true,"crafting":false,"consumable":false,"tags":["Boss","Campaign Story"]},"LT131":{"name":"Bandit Ledger","rarity":"Uncommon","category":"Quest Item","stack":1,"quest":true,"crafting":false,"consumable":false,"tags":["Bandit","Road Encounter"]},"LT132":{"name":"Noble Signet Ring","rarity":"Rare","category":"Quest Item","stack":1,"quest":true,"crafting":false,"consumable":false,"tags":["Ruins","Story Encounter"]},"LT133":{"name":"Lost Family Heirloom","rarity":"Uncommon","category":"Quest Item","stack":1,"quest":true,"crafting":false,"consumable":false,"tags":["Exploration","Ruins"]},"LT134":{"name":"Ancient Banner","rarity":"Epic","category":"Quest Item","stack":1,"quest":true,"crafting":false,"consumable":false,"tags":["Old Battlefield","Ruins"]},"LT135":{"name":"Hero's Writ","rarity":"Epic","category":"Quest Item","stack":1,"quest":true,"crafting":false,"consumable":false,"tags":["Main Quest Reward"]},"LT136":{"name":"Explorer's Compass","rarity":"Epic","category":"Relic","stack":1,"quest":false,"crafting":false,"consumable":false,"tags":["Hidden Cache","Ruins"]},"LT137":{"name":"Lantern of the First Watch","rarity":"Epic","category":"Relic","stack":1,"quest":false,"crafting":false,"consumable":false,"tags":["Watchtower","Crypt","Quest"]},"LT138":{"name":"Cartographer's Journal","rarity":"Rare","category":"Relic","stack":1,"quest":false,"crafting":false,"consumable":false,"tags":["Ranger Outpost","Exploration"]},"LT139":{"name":"Crown of the Forgotten King","rarity":"Legendary","category":"Relic","stack":1,"quest":false,"crafting":false,"consumable":false,"tags":["Royal Crypt","Rare Ruins"]},"LT140":{"name":"Ring of the Pathfinder","rarity":"Epic","category":"Relic","stack":1,"quest":false,"crafting":false,"consumable":false,"tags":["Ancient Tomb","Exploration"]},"LT141":{"name":"Chalice of Renewal","rarity":"Legendary","category":"Relic","stack":1,"quest":false,"crafting":false,"consumable":false,"tags":["Sacred Temple","Shrine"]},"LT142":{"name":"Banner of Unity","rarity":"Legendary","category":"Relic","stack":1,"quest":false,"crafting":false,"consumable":false,"tags":["Battlefield","Campaign Reward"]},"LT143":{"name":"Priest's Reliquary","rarity":"Epic","category":"Relic","stack":1,"quest":false,"crafting":false,"consumable":false,"tags":["Shrine","Cathedral","Quest"]},"LT144":{"name":"Saint's Icon","rarity":"Legendary","category":"Relic","stack":1,"quest":false,"crafting":false,"consumable":false,"tags":["Sacred","Pilgrim Shrine"]},"LT145":{"name":"Tome of Forgotten Lore","rarity":"Epic","category":"Relic","stack":1,"quest":false,"crafting":false,"consumable":false,"tags":["Ancient Library","Ruins"]},"LT146":{"name":"Heart of the Mountain","rarity":"Legendary","category":"Relic","stack":1,"quest":false,"crafting":false,"consumable":false,"tags":["Forgotten Forge","Dwarven Vault"]},"LT147":{"name":"Dragonfire Ember","rarity":"Legendary","category":"Relic","stack":1,"quest":false,"crafting":false,"consumable":false,"tags":["Dragon Hoard","Legendary Discovery"]},"LT148":{"name":"Worldroot Seed","rarity":"Mythic","category":"Relic","stack":1,"quest":false,"crafting":false,"consumable":false,"tags":["Sacred Grove","Epic Quest"]},"LT149":{"name":"Shard of the Ascendant","rarity":"Mythic","category":"Relic","stack":1,"quest":false,"crafting":false,"consumable":false,"tags":["Finale","Celestial Ruins"]},"LT150":{"name":"Orb of Ages","rarity":"Mythic","category":"Relic","stack":1,"quest":false,"crafting":false,"consumable":false,"tags":["Hidden Vault","Campaign Secret"]},"LT151":{"name":"Crown of the First King","rarity":"Mythic","category":"Legendary Treasure","stack":1,"quest":false,"crafting":false,"consumable":false,"tags":["Campaign Secret","Royal Crypt"]},"LT152":{"name":"Heart of the World Tree","rarity":"Mythic","category":"Legendary Treasure","stack":1,"quest":false,"crafting":false,"consumable":false,"tags":["Ancient Forest","Legendary Quest"]},"LT153":{"name":"Dragonlord's Hoard","rarity":"Mythic","category":"Legendary Treasure","stack":1,"quest":false,"crafting":false,"consumable":false,"tags":["Dragon Boss","Legendary Reward"]},"LT154":{"name":"Blade of the Ascendant","rarity":"Mythic","category":"Legendary Treasure","stack":1,"quest":false,"crafting":false,"consumable":false,"tags":["Campaign Boss"]},"LT155":{"name":"Eternal Forge Ember","rarity":"Mythic","category":"Legendary Treasure","stack":1,"quest":false,"crafting":false,"consumable":false,"tags":["Forgotten Forge","Legendary Quest"]},"LT156":{"name":"Orb of the Celestial Gate","rarity":"Mythic","category":"Legendary Treasure","stack":1,"quest":false,"crafting":false,"consumable":false,"tags":["Ancient Portal","Celestial Quest"]},"LT157":{"name":"Phoenix Heart","rarity":"Mythic","category":"Legendary Treasure","stack":1,"quest":false,"crafting":false,"consumable":false,"tags":["Legendary Beast","Campaign Secret"]},"LT158":{"name":"Codex of Eternity","rarity":"Mythic","category":"Legendary Treasure","stack":1,"quest":false,"crafting":false,"consumable":false,"tags":["Ancient Library","Final Quest"]},"LT159":{"name":"Crystal of Creation","rarity":"Mythic","category":"Legendary Treasure","stack":1,"quest":false,"crafting":false,"consumable":false,"tags":["Q036 Heart of the Mountain Victory"],"rewardOnly":true},"LT160":{"name":"Ascendant Keystone","rarity":"Mythic","category":"Legendary Treasure","stack":1,"quest":false,"crafting":false,"consumable":false,"tags":["Q012 Goblin King Victory"],"rewardOnly":true},"LT161":{"name":"Black Wax Seal","rarity":"Quest","category":"Quest Item","stack":1,"quest":true,"crafting":false,"consumable":false,"tags":["Q013","Q014"]},"LT162":{"name":"Witness Testimony","rarity":"Quest","category":"Quest Item","stack":1,"quest":true,"crafting":false,"consumable":false,"tags":["Q015"]},"LT163":{"name":"Quiet Crown Ledger","rarity":"Quest","category":"Quest Item","stack":1,"quest":true,"crafting":false,"consumable":false,"tags":["Q017"]},"LT164":{"name":"Royal Seal of the First King","rarity":"Legendary","category":"Quest Item","stack":1,"quest":true,"crafting":false,"consumable":false,"tags":["Q020","Royal Catacombs"]},"LT165":{"name":"Veiled Crown Fragment","rarity":"Mythic","category":"Relic","stack":1,"quest":false,"crafting":false,"consumable":false,"tags":["Q024","Campaign II Secret"]},"LT166":{"name":"Warden's Signet","rarity":"Legendary","category":"Relic","stack":1,"quest":false,"crafting":false,"consumable":false,"tags":["Campaign II Victory"]},"LT167":{"name":"Deepdelver Survey Map","rarity":"Quest","category":"Quest Item","stack":1,"quest":true,"crafting":false,"consumable":false,"tags":["Q026","Ironspine"]},"LT168":{"name":"Ember Relay Core","rarity":"Rare","category":"Quest Item","stack":1,"quest":true,"crafting":false,"consumable":false,"tags":["Q027","Worldforge Relay"]},"LT169":{"name":"Clan Key of Emberdeep","rarity":"Legendary","category":"Quest Item","stack":1,"quest":true,"crafting":false,"consumable":false,"tags":["Q029","Emberdeep"]},"LT170":{"name":"Heartstone Regulator","rarity":"Legendary","category":"Quest Item","stack":1,"quest":true,"crafting":false,"consumable":false,"tags":["Q032","Heartstone"]},"LT171":{"name":"Worldforge Master Key","rarity":"Mythic","category":"Quest Item","stack":1,"quest":true,"crafting":false,"consumable":false,"tags":["Q033","Worldforge"]},"LT172":{"name":"Heartwarden Sigil","rarity":"Legendary","category":"Relic","stack":1,"quest":false,"crafting":false,"consumable":false,"tags":["Campaign III Victory"]},"LT173":{"name":"Bloomward Tonic Formula","rarity":"Rare","category":"Quest Item","stack":1,"quest":true,"crafting":false,"consumable":false,"tags":["Q038","Eldergrove"]},"LT174":{"name":"Blightheart Sample","rarity":"Rare","category":"Quest Item","stack":1,"quest":true,"crafting":false,"consumable":false,"tags":["Q039","Blightheart"]},"LT175":{"name":"Thornsigil","rarity":"Legendary","category":"Quest Item","stack":1,"quest":true,"crafting":false,"consumable":false,"tags":["Q041","Thorned Circle"]},"LT176":{"name":"Heartseed Ward","rarity":"Legendary","category":"Quest Item","stack":1,"quest":true,"crafting":false,"consumable":false,"tags":["Q044","Spirits"]},"LT177":{"name":"Heartseed Core","rarity":"Mythic","category":"Quest Item","stack":1,"quest":true,"crafting":false,"consumable":false,"tags":["Q045","Green Cathedral"]},"LT178":{"name":"Verdant Warden Sigil","rarity":"Legendary","category":"Relic","stack":1,"quest":false,"crafting":false,"consumable":false,"tags":["Campaign IV Victory"]},"LT179":{"name":"Tideglass Chart","rarity":"Rare","category":"Quest Item","stack":1,"quest":true,"crafting":false,"consumable":false,"tags":["Q050","Storm Coast"]},"LT180":{"name":"Bellbreaker Key","rarity":"Legendary","category":"Quest Item","stack":1,"quest":true,"crafting":false,"consumable":false,"tags":["Q051","Drowned Bells"]},"LT181":{"name":"Ghost Fleet Pennant","rarity":"Legendary","category":"Quest Item","stack":1,"quest":true,"crafting":false,"consumable":false,"tags":["Q053","Ghost Fleet"]},"LT182":{"name":"Beacon Lens","rarity":"Mythic","category":"Quest Item","stack":1,"quest":true,"crafting":false,"consumable":false,"tags":["Q056","Beacon Order"]},"LT183":{"name":"Leviathan Chain Sigil","rarity":"Mythic","category":"Quest Item","stack":1,"quest":true,"crafting":false,"consumable":false,"tags":["Q057","Chainworks"]},"LT184":{"name":"Stormwarden Sigil","rarity":"Legendary","category":"Relic","stack":1,"quest":false,"crafting":false,"consumable":false,"tags":["Campaign V Victory"]},"LT185":{"name":"Sunscar Wayglass","rarity":"Rare","category":"Quest Item","stack":1,"quest":true,"crafting":false,"consumable":false,"tags":["Q062","Sunscar"]},"LT186":{"name":"Crownshard of Dawn","rarity":"Mythic","category":"Quest Item","stack":1,"quest":true,"crafting":false,"consumable":false,"tags":["Q063/Q064","Solar Dynasty"]},"LT187":{"name":"Oasis Covenant Seal","rarity":"Legendary","category":"Quest Item","stack":1,"quest":true,"crafting":false,"consumable":false,"tags":["Q065","Oasis Spirits"]},"LT188":{"name":"First Dawn Prism","rarity":"Mythic","category":"Quest Item","stack":1,"quest":true,"crafting":false,"consumable":false,"tags":["Q068","First Dawn"]},"LT189":{"name":"Black Sun Key","rarity":"Mythic","category":"Quest Item","stack":1,"quest":true,"crafting":false,"consumable":false,"tags":["Q069","Black Sun Gate"]},"LT190":{"name":"Dawnbearer Sigil","rarity":"Legendary","category":"Relic","stack":1,"quest":false,"crafting":false,"consumable":false,"tags":["Campaign VI Victory"]},"LT191":{"id":"LT191","name":"Dragon Scale Fragment","rarity":"Rare","category":"Crafting Material","stack":2,"quest":false,"crafting":true,"consumable":false,"rewardOnly":true,"tags":["Dragon's Perch"]}};
 const supported={
- EN004:[0,1,2,3],EN005:[0,1,2,3],EN009:[1,2,3],EN012:[0,1,2,3],EN017:[0,1],EN020:[0,1,2],EN025:[0,1,2,3],EN027:[0,1,2],EN030:[0,1,2,3],
+ EN004:[0,1,2,3],EN005:[0,1,2,3],EN007:[0,1,2,3],EN009:[1,2,3],EN010:[0,1,2,3],EN012:[0,1,2,3],EN017:[0,1],EN020:[0,1,2],EN021:[0,1,2,3],EN025:[0,1,2,3],EN027:[0,1,2],EN030:[0,1,2,3],
  EN033:[0,1,2,3],EN034:[0,1],EN037:[0,1,2,3],EN038:[0,1,2,3],EN044:[0,1,2,3],
  EN046:[0,1,2,3],EN049:[0,1,2,3],EN050:[0,1,2,3],EN052:[0,1,2,3],EN053:[0,1],EN056:[0,1,2,3],
  EN058:[0,1,2,3],EN059:[0,1,2,3],EN060:[0,1,2,3],EN064:[0,1,2,3],EN065:[0],
  EN067:[0,2,3],EN068:[0,1,2,3],EN070:[0,1,2,3],EN072:[0,1,2,3],EN074:[0,1,2,3],EN075:[0,1,2,3],
- EN079:[0,1,2,3],EN080:[0],EN083:[0,1,2,3],EN086:[0,1,2,3],EN089:[0,1,2,3],EN090:[0,1,2,3],
- EN091:[0,1,2,3],EN094:[0,1,2,3],EN096:[0,1,2,3],EN098:[0,1,2,3],EN101:[0,1,2,3],EN102:[0,1,2,3],EN105:[0,1,2,3]
+ EN076:[0,1,2,3],EN079:[0,1,2,3],EN080:[0],EN083:[0,1,2,3],EN084:[0,1,2,3],EN086:[0,1,2,3],EN089:[0,1,2,3],EN090:[0,1,2,3],
+ EN091:[0,1,2,3],EN094:[0,1,2,3],EN096:[0,1,2,3],EN098:[0,1,2,3],EN101:[0,1,2,3],EN102:[0,1,2,3],EN104:[0,1,2,3],EN105:[0,1,2,3]
 };
 
 const dragonHoardField='dragonlordsHoard1061';
@@ -157,16 +157,22 @@ function preserveDragonHoard(before,next){
  else if(next.lootAcquired321)delete next.lootAcquired321.LT153;
 }
 const heatMiragePressureField='heatMiragePressure1070';
-function heatMiragePressure(g,card,mode){
- const c=g.campaign,quest=c?.currentQuest,track=Number(c?.c6Sunfall??2);
- if(card?.id!=='EN091'||mode!=='rolled'||!/^Q0(?:6[1-9]|7[0-2])$/.test(String(quest))||track<3||track>7)return 0;
- const scope=R.scope(g),round=Number(g.round),perRound=['Q067','Q068','Q069'].includes(quest);
+const coastHazards=new Set(['EN076','EN084','EN087']),sunscarHazards=new Set(['EN091','EN104']);
+const regionalHazardCard=id=>coastHazards.has(id)||sunscarHazards.has(id);
+const canonicalRegionalHazard=id=>['EN076','EN084','EN091','EN104'].includes(id);
+const protectedHazard=id=>canonicalRegionalHazard(id)||['EN007','EN010','EN021'].includes(id);
+function regionalPressure(g,card,mode){
+ const c=g.campaign,quest=c?.currentQuest,coast=coastHazards.has(card?.id),solar=sunscarHazards.has(card?.id);
+ if(mode!=='rolled'||!coast&&!solar||!(coast?/^Q0(?:49|5[0-9]|60)$/:/^Q0(?:6[1-9]|7[0-2])$/).test(String(quest)))return 0;
+ const track=Number((coast?c?.c5Doomtide:c?.c6Sunfall)??2);
+ if(!Number.isInteger(track)||track<3||track>7)return 0;
+ const scope=R.scope(g),round=Number(g.round),perRound=(coast?['Q055','Q056','Q057']:['Q067','Q068','Q069']).includes(quest);
  const key=perRound?'hazardRound:'+round:'hazardQuest',old=c.parity3360?.quest?.[quest];
  const current=g[heatMiragePressureField];
  if(current?.scope===scope&&current.key===key||old?.[key])return 0;
  const ledger=c.parity3360??={quest:{},round:{},miragePaid:{},tempest:{},encounter:{}};
  ((ledger.quest??={})[quest]??={})[key]=true;
- const trusted=Number(c.factionReputation3342?.glasswrights||0)>=3&&!c.repPerks3360?.quest?.[quest]?.glassTrustedHazard;
+ const trusted=solar&&Number(c.factionReputation3342?.glasswrights||0)>=3&&!c.repPerks3360?.quest?.[quest]?.glassTrustedHazard;
  if(trusted){
   const perks=c.repPerks3360??={quest:{},event:{},downtime:{}};
   ((perks.quest??={})[quest]??={}).glassTrustedHazard=true;
@@ -174,6 +180,9 @@ function heatMiragePressure(g,card,mode){
  g[heatMiragePressureField]={scope,quest,key,trusted:trusted||current?.scope===scope&&!!current.trusted};
  return trusted?0:1;
 }
+function heatMiragePressure(g,card,mode){return card?.id==='EN091'?regionalPressure(g,card,mode):0}
+function pressureModifier(pending){return Number(pending?.regionalPressure1070??pending?.heatMirageSunfall1070??0)}
+function pressureLabel(pending){return pressureModifier(pending)?(coastHazards.has(pending?.card?.id)?' +1 Doomtide':' +1 Sunfall'):''}
 function preserve(before,next,{freshAttempt=false}={}){
  const current=before?.[heatMiragePressureField],active=!freshAttempt&&current?.scope===R.scope(next);
  if(active){
@@ -185,14 +194,28 @@ function preserve(before,next,{freshAttempt=false}={}){
    ((perks.quest??={})[current.quest]??={}).glassTrustedHazard=true;
   }
  }else delete next[heatMiragePressureField];
- if(freshAttempt||!sameAttempt(before,next)){delete next.encounterEffectReceipts1070;delete next.encounterHazards1070;delete next[beastRewardKey];return}
- for(const field of ['encounterEffectReceipts1070','encounterHazards1070',beastRewardKey]){if(before[field])next[field]=copy(before[field]);else delete next[field]}
+ const fields=['encounterEffectReceipts1070','encounterHazards1070',undertowKey,beastRewardKey,hazardCombatKey];
+ for(const field of fields){if(!freshAttempt&&sameAttempt(before,next)&&before[field])next[field]=copy(before[field]);else delete next[field]}
+ if(freshAttempt||!sameAttempt(before,next))return;
+ for(const [tileKey,incoming] of Object.entries(next.tiles||{})){
+  if(!incoming)continue;
+  const tile=before.tiles?.[tileKey];
+  if(tile?.id===incoming?.id&&tile?.c56Heat)incoming.c56Heat=true;
+  else delete incoming.c56Heat;
+ }
  for(const source of Object.values(before.encounterEffectReceipts1070||{})){
-  if(source?.id!=='EN091')continue;
+  const kind={EN076:'Gale',EN091:'Mirage',EN104:'Heat'}[source?.id];
+  if(!kind)continue;
   const tile=before.tiles?.[source.tileKey],incoming=next.tiles?.[source.tileKey];
   if(!tile||!incoming||tile.id!==source.locationId||incoming.id!==tile.id)continue;
-  if(tile.c56Mirage)incoming.c56Mirage=true;
-  else delete incoming.c56Mirage;
+  for(const field of ['c56'+kind,...(kind==='Mirage'?[]:['enemy'+kind+'1074'])]){
+   if(tile[field])incoming[field]=true;
+   else delete incoming[field];
+  }
+  if(kind!=='Mirage'){
+   if(own(tile.enemyMarkerNative1074||{},kind))(incoming.enemyMarkerNative1074??={})[kind]=tile.enemyMarkerNative1074[kind];
+   else if(incoming.enemyMarkerNative1074)delete incoming.enemyMarkerNative1074[kind];
+  }
  }
  for(const h of next.partyHeroes||[]){const a=body(before,h),b=body(next,h);if(!b)continue;if(a?.encounterNextActionPenalty1070!==undefined)b.encounterNextActionPenalty1070=a.encounterNextActionPenalty1070;else delete b.encounterNextActionPenalty1070}
 }
@@ -205,13 +228,70 @@ function clearHazard(g,h,args={}){
  const b=body(g,h),k=at(pos(g,h));if(!living(g).includes(h)||g.phase!=='Hero Phase'||g.campaign?.downtime)return {error:'Use this during your living Hero turn.'};
  if(S.actionError(b))return {error:S.actionError(b)};
  if(Number(b.actions||0)-Number(b.attackOnlyActions||0)<1)return {error:'Clearing a hazard requires 1 general Action.'};
- const token=hazardsAt(g,k).find(t=>t.id===args.tokenId&&['cave-in','fracture'].includes(t.kind));if(!token)return {error:'Choose a current clearable hazard at your Location.'};
+ const token=hazardsAt(g,k).find(t=>t.id===args.tokenId&&['cave-in','fracture','cart-fire'].includes(t.kind));if(!token)return {error:'Choose a current clearable hazard at your Location.'};
  const row=g.encounterHazards1070[token.receipt],final=row.tokens.length===1&&row.source==='EN052',stoneId=(g.lootDeck||[]).find(id=>stone(LOOT[id]));
  if(final&&!['gold','stone'].includes(args.reward))return {error:'Choose the printed final Fracture reward.'};
  if(final&&args.reward==='stone'&&!stoneId)return {error:'No Stone material remains; choose Gold.'};
  b.actions--;row.tokens=row.tokens.filter(t=>t.id!==token.id);if(!row.tokens.length)row.cleared=true;
  let reward=null;if(final){if(args.reward==='stone'){g.lootDeck.splice(g.lootDeck.indexOf(stoneId),1);g.inventory??={};const rows=g.inventory[h]??=[],def=LOOT[stoneId],r=rows.find(x=>x.id===stoneId&&x.kind==='loot'&&x.qty<def.stack);if(r)r.qty++;else rows.push({key:'loot:'+stoneId,id:stoneId,kind:'loot',qty:1});reward={item:stoneId}}else{g.gold=Number(g.gold||0)+20;reward={gold:20}}}
  return {cost:1,cleared:token.kind,reward,patchChanged:true};
+}
+const hazardCombatKey='printedHazardCombat1070';
+const hazardCombatRows=g=>Object.values(g?.[hazardCombatKey]||{}).filter(row=>row.scope===R.scope(g));
+const hazardCombatActive=g=>hazardCombatRows(g).some(row=>row.stage==='combat');
+const hazardCombatOwns=(g,token)=>hazardCombatRows(g).some(row=>row.token===token);
+const hazardFollowUp=g=>hazardCombatRows(g).find(row=>row.stage==='followup');
+const hazardBlocksFirstVisit=(g,record)=>hazardCombatRows(g).some(row=>row.serial===record.encounterSerial&&
+ row.firstVisitTileKey===record.tileKey&&['combat','followup'].includes(row.stage));
+function hazardFollowUpHero(g,row){const available=living(g);return available.includes(row?.hero)?row.hero:available[0]}
+function completeHazardFollowUp(g,id){
+ const row=hazardFollowUp(g);if(!row||row.id!==id)return false;
+ row.stage='resolved';
+ (g.encDiscard??=[]).push(row.card);
+ delete row.card;
+ return true;
+}
+function settleHazardCombat(g,{completedRound,random=Math.random}={}){
+ const live=new Set(Object.values(g.tiles||{}).flatMap(tile=>(tile.enemies||[]).filter(en=>Number(en.hp)>0).map(en=>en.roomEnemyId3301)));
+ const results=[];
+ for(const row of hazardCombatRows(g)){
+  if(row.stage!=='combat')continue;
+  if(row.enemyIds.some(id=>live.has(id))){
+   if(row.cardId==='EN021'&&completedRound===row.round)row.late=true;
+   continue;
+  }
+  const award={id:row.id,hero:row.hero,cardId:row.cardId,gold:0,name:row.name};
+  if(row.cardId==='EN007'){
+   const hazard=g.encounterHazards1070?.[row.id],remaining=hazard?.tokens.length||0;
+   const all=living(g),log=line=>(g.adventureLog??=[]).unshift('Burning Cart: '+line);
+   if(remaining){
+    const targets=all.map(h=>[h,all.some(other=>other!==h&&at(pos(g,other))===at(pos(g,h)))]);
+    for(const [h,hasLivingAlly] of targets)dealEncounterDamage(g,h,remaining,{encounter:row.token,log,hasLivingAlly});
+   }else if(hazard?.cleared){
+    const stock=typeof module==='object'&&module.exports?require('./masterworks-downtime-rules-1061.js'):globalThis.ascMasterworksDowntime1061;
+    const eligible=beastEligibleLoot(g,row);
+    const picked=eligible[Math.floor(random()*eligible.length)];
+    if(picked){
+     g.lootDeck=stock.takeLootCopies(stock.lootStock(g),picked,1);
+     const inventory=((g.inventory??={})[row.hero]??=[]),item=inventory.find(item=>item.kind==='loot'&&item.id===picked&&!item.instanceId&&item.qty<LOOT[picked].stack);
+     if(item)item.qty++;else inventory.push({kind:'loot',id:picked,key:'loot:'+picked,qty:1});
+     award.itemId=picked;
+     log(row.hero+' draws '+LOOT[picked].name+'.');
+    }
+   }
+   award.gold=25;g.gold=Number(g.gold||0)+25;
+   log('The party gains 25 Gold.');
+   if(hazard){hazard.tokens=[];hazard.closed=true;}
+  }
+  row.stage=row.cardId==='EN021'&&row.late?'followup':'resolved';
+  if(row.card&&row.stage==='resolved'){
+   (g.encDiscard??=[]).push(row.card);
+   delete row.card;
+  }
+  if(g.activeEncounter320?.token===row.token)g.activeEncounter320=null;
+  results.push(award);
+ }
+ return results;
 }
 function settleMoveTax(g,tokens){
  for(const token of tokens.filter(t=>t.kind==='flood-exit')){const row=g.encounterHazards1070[token.receipt];row.tokens=row.tokens.filter(t=>t.id!==token.id);if(!row.tokens.length)row.cleared=true}
@@ -225,7 +305,7 @@ function moveHazard(g,h,args={},context={}){
  const M=typeof module==='object'&&module.exports?require('./merchant-terrain-rules-33627.js'):globalThis.ascMerchantTerrainRules33627;
  const difficult=(origin.traits||[]).includes('Difficult Terrain')||origin.id==='L038',general=Number(b.actions||0)-Number(b.attackOnlyActions||0);
  let extra=0;
- if(origin.c56Flood)extra++;if(destination.c56Flood)extra++;if(origin.c56Gale)extra++;if(origin.c56Crushed)extra++;if(destination.c56Crushed)extra++;
+ if(origin.c56Flood)extra++;if(destination.c56Flood)extra++;if(origin.c56Gale&&!origin.enemyGale1074)extra++;if(origin.c56Crushed)extra++;if(destination.c56Crushed)extra++;
  if(destination.c56Mirage){const stamp=g.round+':'+h+':'+to;if(!g.campaign?.parity3360?.miragePaid?.[stamp])extra++}
  const cost=1+costInfo.cost+extra;
  const needsPreparation=difficult&&!b.difficultPrepared&&!M.terrainFree(g,h,origin,false);
@@ -242,6 +322,121 @@ function moveHazard(g,h,args={},context={}){
  H.entryPassives(g,[h],to,args,context,h);const entryReceipt=H.makeEntryReceipt(g,h,to,context);
  return {cost,from,to,moved:[h],entryReceipt,patchChanged:true};
 }
+const enemyRules=()=>typeof module==='object'&&module.exports?require('./enemy-world-v1074.js'):globalThis.ascEnemyWorld1074;
+const galeSite=t=>[t.terrain,t.keywords].flat().flatMap(value=>String(value||'').split(/[;,]/))
+ .some(value=>/^(Coast|Sea|Storm)$/i.test(value.trim()));
+const undertowKey='undertow1070';
+function undertow(g){const row=g?.[undertowKey];return row?.scope===R.scope(g)&&row.round===g.round?row:null}
+function undertowWaiting(g,row){
+ const entry=row.entry,tile=g.tiles?.[entry?.tileKey];
+ return !!entry&&(
+  g.healingEntries33627?.[entry.hero]?.tileKey===entry.tileKey||
+  g.explorationAuthority3305?.pendingByHero?.[entry.hero]?.kind==='encounter'||
+  H.alive(g,entry.hero)&&!!tile&&!tile.visited&&!tile.enemies?.some(enemy=>enemy.hp>0)
+ );
+}
+function chooseOption(choices,key,label,options){
+ if(!options.length)return null;
+ if(options.length===1)return options[0].value;
+ if(!own(choices,key))throw {choice:{key,label,options}};
+ const value=choices[key];
+ if(typeof value!=='string'||!options.some(x=>x.value===value))throw {error:'Invalid or stale choice: '+label};
+ return value;
+}
+const ropeCopy=(g,h)=>(g.inventory?.[h]||[]).find(item=>item.kind==='loot'&&item.id==='LT025'&&Number(item.qty)>0);
+function hazardOwnerOptions(g,p,h){
+ if(p?.kind!=='encounter'||p.hero===h||!living(g).includes(h))return [];
+ if(p.card?.id==='EN010'&&band(p)===1)return [opt('action','Spend 1 extra Action next turn'),opt('damage','Suffer 1 damage')];
+ if(p.card?.id==='EN021'&&band(p)===2&&ropeCopy(g,h))return [opt('offer','Offer Rope & Grapnel'),opt('withdraw','Withdraw Rope & Grapnel')];
+ return [];
+}
+function recordHazardOwnerChoice(g,p,h,choice){
+ if(!hazardOwnerOptions(g,p,h).some(option=>option.value===choice))return false;
+ (p.hazardChoices1070??={})[h]=choice;
+ return true;
+}
+function discardRope(g,h){
+ const item=ropeCopy(g,h);if(!item)return false;
+ item.qty=Number(item.qty)-1;
+ if(!item.qty)g.inventory[h].splice(g.inventory[h].indexOf(item),1);
+ (g.lootDiscard??=[]).push('LT025');
+ return true;
+}
+function undertowMoves(g,row,choices,log){
+ const W=enemyRules(),choice=(key,label,options)=>chooseOption(choices,key,label,options);
+ for(const h of row.targets){
+  if(!H.alive(g,h)||S.has(body(g,h),'Immovable'))continue;
+  const targets=()=>{
+   const from=at(pos(g,h));
+   return W.edges(g,from).filter(edge=>!edge.blocked&&!edge.fractured&&g.tiles[edge.key]?.revealed!==false&&
+      !g.tiles[edge.key]?.unrevealed&&!g.tiles[edge.key]?.faceDown);
+  };
+  if(!own(row.remaining,h)){
+   const tile=g.tiles[at(pos(g,h))],receipts=W.state(g).receipts;
+   const channel=tile?.id==='L185'&&receipts.undertowChannelRound1070!==g.round&&targets().length>0;
+   row.remaining[h]=1+Number(row.doomtide)+Number(channel);
+   if(channel)receipts.undertowChannelRound1070=g.round;
+  }
+  while(row.remaining[h]>0){
+   const move=choice('undertow-move-'+h+'-'+row.remaining[h],
+    'Choose a legal forced connection for '+h,targets().map(edge=>opt(edge.key,g.tiles[edge.key].name||edge.key)));
+   if(!move){row.remaining[h]=0;break}
+   const moved=W.moveUnit(g,{type:'moveHero',targetId:h,toKey:move,forced:true,ability:'Undertow'},{log});
+   if(!moved)throw {error:'This forced connection is no longer legal.'};
+   if(H.alive(g,h)){
+    const context={log,random:seeded(`${row.receipt}:tempest:${h}:${row.remaining[h]}`)};
+    H.stormgateTempestEntry(g,h,move,context);
+    H.q060TempestEntry(g,h,move,context);
+   }
+   row.remaining[h]--;
+   log(h+' is swept into '+(g.tiles[move].name||move)+'.');
+   const entry=H.makeEntryReceipt(g,h,move);
+   if(entry){
+    g.healingEntries33627[h].firstVisit1063=true;
+    row.entry={hero:h,tileKey:move};
+    return {continuing:true,entry:row.entry};
+   }
+   if(!H.alive(g,h))break;
+  }
+ }
+ if(row.band===1){
+  const z=R.zones(g,row.actor),hand=z?.hand||[];
+  const selected=choice('undertow-discard',row.actor+': choose a card to discard',
+   hand.map((card,index)=>opt(String(index)+':'+String(card.uid||card.id),card.name||card.id)));
+  if(selected!==null){
+   const [card]=hand.splice(Number(selected.split(':')[0]),1);
+   z.discard.push(card);
+   log(row.actor+' discards '+(card.name||card.id)+'.');
+  }
+ }
+ if(row.band===3){
+  const target=choice('undertow-damage','Choose one affected Hero to suffer 1 damage',
+   row.targets.filter(h=>H.alive(g,h)).map(id=>opt(id)));
+  if(target)dealEncounterDamage(g,target,1,{encounter:'ENC1070-'+row.receipt,log});
+ }
+ g[undertowKey]=null;
+ return {continuing:false};
+}
+function continueUndertow(current,actor,{serial,choices={}}={},env={}){
+ if(!choices||typeof choices!=='object'||Array.isArray(choices))return {error:'Invalid Undertow choices.'};
+ const row=undertow(current);
+ if(!row||row.actor!==actor||row.serial!==serial||current.phase!=='Hero Phase')return {error:'This Undertow continuation is no longer available.'};
+ if(undertowWaiting(current,row)||env.waiting)return {error:'Finish the current First Visit before continuing Undertow.'};
+ const g=copy(current),messages=[],trial=undertow(g),log=message=>messages.push(message);
+ delete trial.entry;
+ try{
+  const progress=undertowMoves(g,trial,choices,log);
+  if(!progress.continuing)(g.encDiscard??=[]).push(trial.card);
+  for(const message of messages)(g.adventureLog??=[]).unshift('EN084 Undertow: '+message);
+  return {game:g,result:{changed:true,heroChanged:true,resourceChanged:true,fullStateChanged:true,messages,undertow:progress}};
+ }catch(err){return err?.choice?{choice:err.choice}:{error:err?.error||String(err?.message||err)}}
+}
+function dealEncounterDamage(g,h,n,{encounter,unavoidable=false,log,hasLivingAlly}){
+ const b=body(g,h);if(!b||b.hp<=0)return;
+ const before=Number(b.hp),amount=encounter?S.trailwiseDamage(g,h,n,{encounter,unavoidable,log}):n;
+ if(unavoidable)b.hp=Math.max(0,before-amount);else if(amount)S.damage(b,amount);
+ S.markHeroDefeated(g,h,{hasLivingAlly});log(h+' suffers '+(before-b.hp)+(unavoidable?' unavoidable':'')+' damage.');
+}
 const blightRules=()=>typeof module==='object'&&module.exports?require('./blight-encounter-rules-33624.js'):globalThis.ascBlightEncounterRules33624;
 function resolve(current,p,choices={},env={}){
  if(!supports(p))return {error:'No explicit shared transition for this branch.'};
@@ -253,24 +448,27 @@ function resolve(current,p,choices={},env={}){
  const receipt=R.sourceReceipt(g,'encounter-effect-1070',String(serial));g.encounterEffectReceipts1070??={};
  if(own(g.encounterEffectReceipts1070,receipt))return {error:'This Encounter already resolved.'};
  const messages=[],spawned=[],log=m=>messages.push(String(m)),ctx={actor,log,random:seeded(p.effectSeed1070||receipt)};
- if(id==='EN091'&&(t.revealed===false||t.unrevealed||t.faceDown))return {error:'Heat Mirage requires a revealed Encounter Location.'};
- let dragonHoard;
- const choose=(key,label,options)=>{
-  if(!options.length)return null;
-  if(options.length===1)return options[0].value;
-  if(!own(choices,key))throw {choice:{key,label,options}};
-  const value=choices[key];if(typeof value!=='string'||!options.some(x=>x.value===value))throw {error:'Invalid or stale choice: '+label};
-  return value;
+ if(protectedHazard(id)&&(t.revealed===false||t.unrevealed||t.faceDown||
+    id!=='EN091'&&at(pos(g,actor))!==k))return {error:p.card.name+' requires the acting Hero’s revealed Encounter Location.'};
+ let placedRouteMarker=false;
+ const routeMarker=(kind,sourceCell)=>{
+  if(t['c56'+kind])return;
+  const W=enemyRules();
+  if(W?.apply(g,{type:'piece',id:'ENC1070-'+receipt+':'+kind,sourceId:id,sourceUid:receipt,sourceCell,key:k,kind})){
+   placedRouteMarker=true;
+   log('Place '+(kind==='Heat'?'a Heat Hazard':'a Gale Marker')+' at '+t.name+'.');
+  }
  };
+ let dragonHoard,undertowProgress,actionCost;
+ const choose=(key,label,options)=>chooseOption(choices,key,label,options);
  const hero=(key,label,pool=all)=>choose(key,label,pool.map(x=>opt(x)));
  const selected=(key,count,pool=all)=>{const remaining=[...pool],out=[];for(let i=0;i<Math.min(count,pool.length);i++){const h=hero(key+i,'Choose Hero '+(i+1),remaining);if(h){out.push(h);remaining.splice(remaining.indexOf(h),1)}}return out};
  const gold=amount=>{if(amount<0&&Number(g.gold||0)<-amount)throw {error:'The party cannot afford this choice.'};g.gold=Number(g.gold||0)+amount;log((amount>=0?'Gain ':'Pay ')+Math.abs(amount)+' Party Gold.')};
  const hazard=/\bHazard\b/i.test(String(p.card.type||''));
- const damage=(h,n,unavoidable=false)=>{
-  const b=body(g,h);if(!b||b.hp<=0)return;
-  const before=Number(b.hp),amount=hazard?S.trailwiseDamage(g,h,n,{encounter:'ENC1070-'+receipt,unavoidable,log}):n;
-  if(unavoidable)b.hp=Math.max(0,before-amount);else if(amount)S.damage(b,amount);
-  S.markHeroDefeated(g,h);log(h+' suffers '+(before-b.hp)+(unavoidable?' unavoidable':'')+' damage.');
+ const damage=(h,n,unavoidable=false)=>dealEncounterDamage(g,h,n,{encounter:hazard?'ENC1070-'+receipt:null,unavoidable,log});
+ const partyDamage=(targets,amount)=>{
+  const positions=targets.map(h=>[h,all.some(other=>other!==h&&at(pos(g,other))===at(pos(g,h)))]);
+  for(const [h,hasLivingAlly] of positions)dealEncounterDamage(g,h,amount,{encounter:'ENC1070-'+receipt,log,hasLivingAlly});
  };
  const heal=(h,n)=>{if(h&&body(g,h)?.hp>0)H.heal(g,h,n,ctx,actor)};
  const status=(h,name,duration)=>{const b=body(g,h);if(!b||!S.application(b,name,{game:g,hero:h,random:ctx.random}).allowed)return;const prior=S.has(b,name);if(!prior)H.grant(g,h,name,ctx,actor);if(S.has(b,name)){if(duration)S.recordTemporaryApplication(b,name,{source:receipt,wasPresent:prior,round:g.round,duration,token:b.statusActivation33627?.start});else if(!prior)S.recordApplication(b,name,{round:g.round})}};
@@ -313,10 +511,53 @@ function resolve(current,p,choices={},env={}){
   switch(id){
    case 'EN004':if(n<2)spawn('E020',n+1);else group(['E021',n-1],['E020',2]);break;
    case 'EN005':if(n===0)spawn('E020');else if(n===1)spawn('E029');else if(n===2)group(['E029',1],['E020',1]);else group(['E029',2],['E013',1]);break;
+   case 'EN007':{
+    if(n===0){
+     const unit=body(g,actor),canExtinguish=!S.actionError(unit)&&Number(unit.actions||0)-Number(unit.attackOnlyActions||0)>0;
+     if(choose('cart-extinguish','Extinguish the burning cart',[...(canExtinguish?[opt('pay','Spend 1 Action and gain 10 Gold')]:[]),opt('decline','Continue without extinguishing')])==='pay'){
+      unit.actions--;actionCost=1;
+      gold(10);
+     }
+    }else{
+     addHazard(g,receipt,id,'cart-fire',Array(Math.min(n,2)).fill(k),actor);
+     spawn(n===1?'E001':'E014');if(n===3)spawn('E002');
+    }
+    break;
+   }
    case 'EN009':loot(actor);if(n===2)item(actor);if(n===3){equip(actor,'Common');spawn('E011');const e=t.enemies.at(-1);e.encounterFirstAttack1070=1;}break;
+   case 'EN010':{
+    if(n===1){
+     const targets=[];
+     for(const h of all){
+      const answer=env.room&&h!==actor?p.hazardChoices1070?.[h]:choose('bridge-'+h,h+': choose how to cross the Broken Bridge',
+       [opt('action','Spend 1 extra Action next turn'),opt('damage','Suffer 1 damage')]);
+      if(!['action','damage'].includes(answer))throw {error:'Waiting for '+h+' to choose how to cross the Broken Bridge.'};
+      if(answer==='action')penalty(h);else targets.push(h);
+     }
+     partyDamage(targets,1);
+    }else if(n===2){
+     const answer=choose('bridge-supplies','Cross the Broken Bridge',[...(Number(g.gold||0)>=15?[opt('gold','Lose 15 Party Gold in supplies')]:[]),opt('damage','Each Hero suffers 1 damage')]);
+     if(answer==='gold')gold(-15);else partyDamage(all,1);
+    }else if(n===3){all.forEach(h=>status(h,'Slowed'));group(['E004',1],['E002',1]);}
+    break;
+   }
    case 'EN012':if(n>0){status(actor,'Rooted','Until its Spider Webs are cleared.');spawn('E022',n===1?1:2);if(n===3)spawn('E023')}break;
    case 'EN017':if(n===0)item(actor);else gold(20);break;
    case 'EN020':if(n===0)all.forEach(h=>heal(h,1));else if(n===1){const h=hero('cleanse-hero','Choose one Hero to remove a Condition');cleanse(h,'cleanse')}else all.forEach(h=>heal(h,2));break;
+   case 'EN021':{
+    if(n===1){
+     const targets=[];
+     for(const h of all){const roll=1+Math.floor(ctx.random()*6);log(h+' rolls '+roll+'.');if(roll===1)targets.push(h);}
+     partyDamage(targets,1);
+    }else if(n===2){
+     const holders=all.filter(h=>ropeCopy(g,h)),approved=holders.filter(h=>!env.room||h===actor||p.hazardChoices1070?.[h]==='offer');
+     const answer=choose('crossing-rope','Choose how the party crosses',[...approved.map(h=>opt(h,'Discard '+h+'’s Rope & Grapnel')),
+      opt('damage','Each Hero suffers 1 damage'),...(approved.length<holders.length?[opt('wait','Wait for a Hero to offer Rope & Grapnel')]:[])]);
+     if(answer==='wait')throw {error:'The crossing is pending while a Hero decides whether to offer Rope & Grapnel.'};
+     if(answer==='damage')partyDamage(all,1);else if(discardRope(g,answer))log(answer+' discards one Rope & Grapnel. The party crosses safely.');
+    }else if(n===3){all.forEach(h=>status(h,'Slowed'));spawn('E027');}
+    break;
+   }
    case 'EN025':group(...beastmasterPack[n]);break;
    case 'EN027':if(n===0)gold(10);else {item(actor);if(n===2)gold(20)}break;
    case 'EN030':{
@@ -361,7 +602,22 @@ function resolve(current,p,choices={},env={}){
    case 'EN070':case 'EN101':if(n===1)cycle(actor,2,'memory-discard');else if(n===2){let ignored=false;for(const h of all){if(id==='EN101'&&!ignored&&(g.partyQuestItems||[]).includes('LT185')&&choose('mirage-ignore-'+h,'Use LT185 to ignore this cost?',[opt('yes','Ignore'),opt('no','Resolve cost')])==='yes'){ignored=true;continue}if(!discard(h,'memory-'+h,'Suffer 1 damage'))damage(h,1)}}else if(n===3)spawn(id==='EN070'?'E083':'E110');break;
    case 'EN072':if(perkTrack('c4Blight')>=6&&!g.campaign?.c4FirstCureDistilled)damage(actor,1);if(n===0)material(actor,'Common',herb);else if(n===1){material(actor,null,herb);gold(15)}else materialOrGold(n===2?30:50,n===2?'Uncommon':'Rare',alchemy,'herb-cache');break;
    case 'EN074':case 'EN083':case 'EN102':boon();if(id==='EN083'&&g.campaign?.c5BeaconRestored)marker('Gale',['c56Gale']);if(id==='EN102'&&g.campaign?.c6DawnBeaconRestored)marker('Mirage',['c56Mirage']);break;
+   case 'EN076':
+    if(n===0)discard(actor,'black-squall-discard');
+    else if(n===1)damage(actor,1);
+    else{
+     if(n===3||galeSite(t))routeMarker('Gale','Encounter Deck!I77:J77');
+     for(const h of n===3?all:here)damage(h,1,n===3);
+    }
+    break;
    case 'EN079':if(n===0)gold(15);else if(n===1){if(choose('freewake','Choose Gold or inspect Encounters',[opt('gold','Gain 25 Gold'),opt('inspect','Inspect top 2 Encounter cards')])==='gold')gold(25);else inspect(g.encDeck,2,'Top Encounters')}else if(n===2){const have=Object.values(g.tiles).some(t=>t.c56Flood);if(choose('freewake-flood','Remove Flood or gain 30 Gold',[...(have?[opt('marker','Remove Flood')]:[]),opt('gold','Gain 30 Gold')])==='marker')marker('Flood',['c56Flood']);else gold(30)}else{marker('Flood',['c56Flood']);cycle(actor,2,'freewake-discard')}break;
+   case 'EN084':{
+    if(undertow(g))throw {error:'Finish the pending Undertow first.'};
+    const row=g[undertowKey]={scope:R.scope(g),round:g.round,actor,serial,receipt,band:n,card:copy(p.card),
+     doomtide:Number(g.campaign?.c5Doomtide??2)>=6,targets:n<2?[actor]:all,remaining:{}};
+    undertowProgress=undertowMoves(g,row,choices,log);
+    break;
+   }
    case 'EN086':case 'EN098':if(perkTrack(id==='EN086'?'c5Doomtide':'c6Sunfall')>=6&&!S.has(body(g,actor),'Guarded'))damage(actor,1);if(n===0)gold(15);else if(n===1){gold(25);material(actor,'Common')}else materialOrGold(n===2?40:60,n===2?'Uncommon':'Rare',id==='EN098'&&n===2?rune:null,'wreck-cache');break;
    case 'EN089':if(n===0)inspect(g.encDeck,1,'Top Encounter');else if(n===1)draw(actor,1);else {marker('Gale or Flood',['c56Gale','c56Flood']);if(n===3)heal(hero('horizon-heal','Choose one Hero to recover 2 Health'),2)}break;
    case 'EN091':
@@ -372,6 +628,11 @@ function resolve(current,p,choices={},env={}){
     }
     break;
    case 'EN094':if(Number(g.campaign?.factionReputation3342?.duneWardens||0)<=-3){log('Dune Wardens are Hostile: no effect.');break}if(n===0)inspect(g.pool,2,'Top Locations');else if(n===1){if(choose('warden','Choose Gold or inspect Locations',[opt('gold','Gain 20 Gold'),opt('inspect','Inspect top 3 Locations')])==='gold')gold(20);else inspect(g.pool,3,'Top Locations')}else if(n===2){const have=Object.values(g.tiles).some(t=>t.c56Mirage);if(choose('warden-mirage','Remove Mirage or gain 35 Gold',[...(have?[opt('marker','Remove Mirage')]:[]),opt('gold','Gain 35 Gold')])==='marker')marker('Mirage',['c56Mirage']);else gold(35)}else{marker('Mirage',['c56Mirage']);cycle(hero('warden-hero','Choose one Hero to draw 2 then discard 1'),2,'warden-discard')}break;
+   case 'EN104':
+    if(n===3)routeMarker('Heat','Encounter Deck!J105');
+    for(const h of n===0?[actor]:n===1&&all.length>2?selected('starfire-target-',2):n===2?here:all)
+     damage(h,1,n===3);
+    break;
    case 'EN096':{const amount=perkTrack('c6Sunfall')>=6&&!g.campaign?.c6OasisCovenantRestored?1:2;if(n===0)heal(hero('oasis','Choose one Hero'),amount);else if(n===1)selected('oasis-',2).forEach(h=>heal(h,amount));else for(const h of here){if(n===3)heal(h,amount);cleanse(h,'oasis-cleanse-'+h,true)}}break;
    default:throw {error:'Unsupported Encounter.'};
   }
@@ -389,12 +650,19 @@ function resolve(current,p,choices={},env={}){
    settleBeastRewards(g,{random:env.random||ctx.random});
   }
   if(spawned.length){g.activeEncounter320={token:'ENC1070-'+receipt,id,name:p.card.name,severity:Number(p.severity??p.roll),origin:copy(origin),reward:p.card.reward,failure:p.card.failure}}
-  g.encounterEffectReceipts1070[receipt]=id==='EN091'&&n>=2?{id,tileKey:k,locationId:t.id}:true;
+  const heldCrossing=id==='EN021'&&n===3&&spawned.length>0;
+  if(spawned.length&&(id==='EN007'||heldCrossing)){
+   (g[hazardCombatKey]??={})[receipt]={id:receipt,scope:R.scope(g),token:'ENC1070-'+receipt,cardId:id,name:p.card.name,
+    hero:actor,tileKey:k,serial,firstVisitTileKey:p.firstVisitTileKey||null,
+    tags:String(p.card.terrain||'').split(';').map(tag=>tag.trim()),round:g.round,stage:'combat',
+    enemyIds:spawned.map(enemy=>enemy.roomEnemyId),...(heldCrossing?{card:copy(p.card)}:{})};
+  }
+  g.encounterEffectReceipts1070[receipt]=placedRouteMarker||id==='EN091'&&n>=2?{id,tileKey:k,locationId:t.id}:true;
   g.mechanics33621??={heroes:{}};g.mechanics33621.encounterSerial=Math.max(Number(g.mechanics33621.encounterSerial||0),serial);
-  (g.encDiscard??=[]).push(copy(p.card));if(p.firstVisitTileKey&&g.tiles[p.firstVisitTileKey])g.tiles[p.firstVisitTileKey].visited=true;
+  if(!undertowProgress?.continuing&&!heldCrossing)(g.encDiscard??=[]).push(copy(p.card));if(p.firstVisitTileKey&&g.tiles[p.firstVisitTileKey])g.tiles[p.firstVisitTileKey].visited=true;
   const logRows=g.adventureLog??=[];for(const m of messages)logRows.unshift(id+' '+p.card.name+': '+m);if(logRows.length>1000)logRows.length=1000;
-  return {game:g,result:{changed:true,resourceChanged:true,heroChanged:true,fullStateChanged:true,combatChanged:spawned.length>0,spawned,messages,firstVisitTileKey:p.firstVisitTileKey||null,...(dragonHoard?{[dragonHoardField]:dragonHoard}:{})}};
+  return {game:g,result:{changed:true,resourceChanged:true,heroChanged:true,fullStateChanged:true,combatChanged:spawned.length>0,spawned,messages,...(undertowProgress?{undertow:undertowProgress}:{}),...(actionCost?{actionCost}:{}),firstVisitTileKey:p.firstVisitTileKey||null,...(dragonHoard?{[dragonHoardField]:dragonHoard}:{})}};
  }catch(err){if(err?.choice)return {choice:err.choice};return {error:err?.error||String(err?.message||err)}}
 }
-return {supports,supported,resolve,heatMiragePressure,LOOT,forgottenKingCrownSource,preserve,hazardsAt,tax,settleMoveTax,clearHazard,moveHazard,dragonHoardField,settleDragonHoard,preserveDragonHoard,dragonHoardEncounterReady,beastEncounter,beastRewardKey,beastCombatActive,settleBeastRewards,claimBeastReward,beastRewardOffers,spiderWebs,clearSpiderWebs};
+return {supports,supported,resolve,heatMiragePressure,regionalHazardCard,canonicalRegionalHazard,protectedHazard,hazardOwnerOptions,recordHazardOwnerChoice,hazardCombatActive,hazardCombatOwns,settleHazardCombat,hazardBlocksFirstVisit,hazardFollowUp,hazardFollowUpHero,completeHazardFollowUp,regionalPressure,pressureModifier,pressureLabel,undertow,undertowWaiting,continueUndertow,LOOT,forgottenKingCrownSource,preserve,hazardsAt,tax,settleMoveTax,clearHazard,moveHazard,dragonHoardField,settleDragonHoard,preserveDragonHoard,dragonHoardEncounterReady,beastEncounter,beastRewardKey,beastCombatActive,settleBeastRewards,claimBeastReward,beastRewardOffers,spiderWebs,clearSpiderWebs};
 });

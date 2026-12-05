@@ -4632,6 +4632,7 @@ async function endTurn(){
   }finally{if(questResolutionEpoch3283===roundEpoch3283){if(window.ascEnemyRuntime1074?.ready())await ascEnemyRuntime1074.finish(en);window.ascStatus33627.enemyEnd(en,p)}delete en.enemyMovementEnded1074;render()}
  }
  if(window.ascEnemyRuntime1074?.ready())await ascEnemyRuntime1074.phaseEnd();
+ window.ascEncounterEffectsRuntime1070?.settleSolo(g.round);
  q002EndEnemyPhase();if(questResolutionEpoch3283!==roundEpoch3283)return;checkQ001Objective();if(questResolutionEpoch3283!==roundEpoch3283)return;q001EndWorldPhase();if(questResolutionEpoch3283!==roundEpoch3283)return;checkQ003Objective();if(questResolutionEpoch3283!==roundEpoch3283)return;q003EndWorldPhase();if(questResolutionEpoch3283!==roundEpoch3283)return;genericQuestEndWorldPhase();if(questResolutionEpoch3283!==roundEpoch3283)return;
  const lavaHeat=await window.ascEnemyRuntime1074?.lavaVentRoundEnd();
  if(lavaHeat){encounterCompletion320();checkGenericQuestObjective();if(questResolutionEpoch3283!==roundEpoch3283)return;}
@@ -5091,7 +5092,14 @@ function encAward320(a){if(!a)return;let h=controlledHero(),r=a.reward||'';let g
   }
  }
  if(reputation){g.reputation=Number(g.reputation||0)+reputation;log(`${a.name} reward: +${reputation} Reputation.`)}if(a.id==='EN003')searchLookEncounter(1);if(a.id==='EN018')encHeroes320().forEach(x=>{let s=searchHeroState(x);s.conditions=(s.conditions||[]).filter(c=>c!=='Weakened')});if(a.id==='EN022')searchLookEncounter(2,true);if(a.id==='EN026')g.searchNextEncounterMod=Math.min(0,g.searchNextEncounterMod||0);}
-function encounterCompletion320(){let a=g?.activeEncounter320;if(a&&!encEnemiesAlive320(a.token)){if(!String(a.token).startsWith('ENC1070-')||!window.ascEncounterEffects1070?.beastEncounter(a.id))encAward320(a);log(`ENCOUNTER COMPLETE: ${a.name}.`);g.activeEncounter320=null;render()}}
+function encounterCompletion320(){
+ const a=g?.activeEncounter320;if(!a||encEnemiesAlive320(a.token))return;
+ const owned=window.ascEncounterEffects1070?.hazardCombatOwns(g,a.token);
+ if(owned&&mpMode==='remote'&&mpRoom)return;
+ if(owned)window.ascEncounterEffectsRuntime1070?.settleSolo();
+ else if(!String(a.token).startsWith('ENC1070-')||!window.ascEncounterEffects1070?.beastEncounter(a.id))encAward320(a);
+ log(`ENCOUNTER COMPLETE: ${a.name}.`);g.activeEncounter320=null;render();
+}
 const _q001AfterEnemyDefeat320=q001AfterEnemyDefeat;q001AfterEnemyDefeat=function(){_q001AfterEnemyDefeat320();encounterCompletion320()};
 function encounterText320(c,s){return s<=2?c.a:s<=4?c.b:s<=6?c.c:c.d}
 function encGainStatus3352(hero,status,label){if(!hero)return false;encCond320(hero,status);log(`${label}: ${hero} gains ${status}.`);return true}
@@ -5128,10 +5136,8 @@ resolveEnc=function(){if(!pEnc)return;let c=pEnc.card,s=pEnc.severity??pEnc.roll
  case'EN004':encStartCombat320(c,s,txt,o,token);break;
  case'EN005':encStartCombat320(c,s,txt,o,token);break;
  case'EN006':if(s<=2){let st=searchHeroState(h);st.nextTurnActionPenalty=(st.nextTurnActionPenalty||0)+1;log(`${c.name}: ${h} loses 1 Action next turn.`)}else{g.encSnareTokens=(g.encSnareTokens||0)+(s<=4?1:2);encStartCombat320(c,s,txt,o,token)}break;
- case'EN007':{let fire=s<=2?0:s<=4?1:2;g.encFireTokens=(g.encFireTokens||0)+fire;if(combat)encStartCombat320(c,s,txt,o,token);else{g.gold+=10;log(`${c.name}: +10 Gold.`)}}break;
  case'EN008':if(s<=2)encItem320(h);else if(s<=4){if(confirm('Give 10 Gold to the refugees for +1 Reputation?')&&g.gold>=10){g.gold-=10;g.reputation=(g.reputation||0)+1}}else encStartCombat320(c,s,txt,o,token);break;
  case'EN009':if(s<=2)g.gold+=10;else if(s<=4)encLoot320(h);else if(s<=6){encLoot320(h);encItem320(h)}else{encLoot320(h);encDrawEquipment320(h);encStartCombat320(c,s,txt,o,token)}break;
- case'EN010':if(s<=2)log('Broken Bridge: cross safely.');else if(s<=4){encHeroes320().forEach(x=>{let st=searchHeroState(x);st.nextTurnActionPenalty=(st.nextTurnActionPenalty||0)+1});log('Each Hero must spend 1 extra Action next turn or take 1 damage.')}else if(s<=6){if(confirm('Lose 15 Gold in supplies? Cancel = each Hero suffers 1 damage.'))g.gold=Math.max(0,g.gold-15);else encDamageAll320(1,c.name,token)}else{encHeroes320().forEach(x=>encCond320(x,'Slowed'));encStartCombat320(c,s,txt,o,token)}break;
  case'EN011':if(s<=2){g.activeMerchant={name:c.name,locationKey:key(o.x,o.y),rarities:['Common'],discount:10,discountUsed:false,severity:s}}else{encStartCombat320(c,s,txt,o,token);g.pendingMerchant320={rarities:s<=4?['Common','Uncommon']:['Common','Uncommon','Rare'],discount:s<=4?0:s<=6?20:25}}break;
  case'EN012':if(s<=2)log('Spider Webs cleared; no combat.');else{encCond320(h,'Rooted');encStartCombat320(c,s,txt,o,token)}break;
  case'EN013':if(s>=5){let first=encHeroes320()[0];if(first){let st=searchHeroState(first);st.hp=Math.max(0,st.hp-1);handleHeroZero(first)}}encStartCombat320(c,s,txt,o,token);break;
@@ -5142,7 +5148,6 @@ resolveEnc=function(){if(!pEnc)return;let c=pEnc.card,s=pEnc.severity??pEnc.roll
  case'EN018':if(s<=2)g.gold+=10;else encStartCombat320(c,s,txt,o,token);g.shamanicTotemActive=s>=3;break;
  case'EN019':if(s<=2)g.reputation=(g.reputation||0)+1;else if(s<=4){g.nextQuestActionPenalty=(g.nextQuestActionPenalty||0)+1;g.reputation=(g.reputation||0)+1;g.gold+=10}else encStartCombat320(c,s,txt,o,token);break;
  case'EN020':if(s<=2)encHealAll320(1,c.name);else if(s<=4){let x=encChoiceHero320('Choose a Hero to remove a Condition');if(x)encRemoveCondition320(x)}else{encHealAll320(2,c.name);if(s>=7)encHeroes320().forEach(x=>encCond320(x,'Inspired'))}break;
- case'EN021':if(s<=2)log('Flooded Crossing: cross safely.');else if(s<=4)encHeroes320().forEach(x=>{let r=1+Math.floor(Math.random()*6);log(`${x} rolls ${r}.`);if(r===1)encDamageHero320(x,1,c.name,token)});else if(s<=6){if(confirm('Discard 1 Item total as rope/supplies? Cancel = each Hero suffers 1 damage.'))log('Party discards supplies for the crossing.');else encDamageAll320(1,c.name,token)}else{encHeroes320().forEach(x=>encCond320(x,'Slowed'));encStartCombat320(c,s,txt,o,token)}break;
  case'EN022':encStartCombat320(c,s,txt,o,token);break;
  case'EN023':encStartCombat320(c,s,txt,o,token);if(s<=2){let t=g.tiles[key(o.x,o.y)],e=(t.enemies||[]).find(x=>x.encounterToken===token);if(e){e.hp=Math.max(1,e.hp-1);e.max=e.hp}}if(s>=5)g.encounterEnemiesFirst=true;break;
  case'EN024':{let fire=s<=2?0:s<=4?1:2;g.encFireTokens=(g.encFireTokens||0)+fire;encStartCombat320(c,s,txt,o,token)}break;
@@ -10509,11 +10514,12 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
        let [x,y]=String(p.tileKey||'0,0').split(',').map(Number);pSearch={card:clone(p.card),hero:p.hero,x,y,free:!!p.free,consumeSearch:p.consumeSearch,source:p.source,roomAuthority3305:true,lostHistory1058:p.lostHistory1058,directReward1058:p.directReward1058};skipSearch=clone(p.skipped||[]);
        $('#searchDraw').classList.remove('hidden');$('#searchName').textContent=p.card?.name||'Search';$('#elig').textContent=(p.card?.elig||[]).join(' / ');$('#searchEffect').textContent=p.card?.text||'';$('#searchSkipped').textContent=skipSearch.length?'Temporarily skipped: '+skipSearch.map(x=>x.name).join(', '):'Top card was eligible.';
      }else if(p.kind==='encounter'&&!resolvingEncounter3306&&(!pEnc||!pEnc.roomAuthority3305||pEnc.roomHero3300!==mpRole||cardKey(pEnc.card)!==cardKey(p.card)||pEnc.encounterSerial33621!==p.encounterSerial33621||pEnc.roomWaiting3305||pEnc.baseRoll!==p.baseRoll||pEnc.severity!==p.severity||pEnc.text!==p.text||pEnc.forewarned1058!==!!p.forewarned1058||!!pEnc.ancientWisdom1061!==!!p.ancientWisdom1061||JSON.stringify(pEnc.truePaths33621)!==JSON.stringify(p.truePaths33621))){
+       const regionalPressureLabel=window.ascEncounterEffects1070?.pressureLabel(p)||'';
        if(p.source==='First Visit Follow-up')delete g.forceNextEncounterSeverity320;
        g.mechanics33621??={heroes:{}};if(p.encounterSerial33621)g.mechanics33621.encounterSerial=p.encounterSerial33621;
-       pEnc={card:clone(p.card),source:p.source,roll:p.severity,baseRoll:p.baseRoll,severity:p.severity,worldModifier:p.worldModifier,fixedSeverity:p.fixedSeverity,severityMode:p.severityMode,forewarned1058:!!p.forewarned1058,text:p.text,origin:clone(p.origin||{}),firstVisitTileKey:p.firstVisitTileKey||null,truePaths33621:clone(p.truePaths33621||null),encounterSerial33621:p.encounterSerial33621,effectSeed1070:p.effectSeed1070,goblinSignalSearch1061:clone(p.goblinSignalSearch1061||null),ambush1061:p.ambush1061,ancientWisdom1061:clone(p.ancientWisdom1061||null),roomHero3300:p.hero,roomAuthority3305:true};
-       $('#encPanel').classList.remove('hidden');$('#encName').textContent=p.card?.name||'Encounter';$('#severity').textContent=(p.severityMode==='fixed'?`${p.severity} (Fixed — no Severity Roll)`:`${p.severity} (d6 ${p.baseRoll}${p.worldModifier?` ${p.worldModifier>0?'+':''}${p.worldModifier} World Event`:''}${p.forewarned1058?' -1 Forewarned':''})`)+ambushSeverityLabel1061(p.ambush1061)+(p.heatMirageSunfall1070?' · +1 Sunfall':'');$('#encEffect').textContent=p.text||'';
-       const sig=`${p.hero}|${cardKey(p.card)}|${p.round}|${p.severity}`;if(lastEncounterSig!==sig){lastEncounterSig=sig;if(p.severityMode==='fixed')log(`ENCOUNTER (${p.source}): ${p.card?.name} uses fixed Severity ${p.severity}. No d6 Severity Roll is made; Severity Roll modifiers do not apply.`);else log(`ENCOUNTER (${p.source}): ${p.card?.name} — room Severity Roll d6 ${p.baseRoll}${p.worldModifier?` ${p.worldModifier>0?'+':''}${p.worldModifier} World Event`:''}${p.forewarned1058?' -1 Forewarned':''}${p.heatMirageSunfall1070?' +1 Sunfall':''} = ${p.severity}.`)}
+       pEnc={card:clone(p.card),source:p.source,roll:p.severity,baseRoll:p.baseRoll,severity:p.severity,worldModifier:p.worldModifier,regionalPressure1070:window.ascEncounterEffects1070?.pressureModifier(p),fixedSeverity:p.fixedSeverity,severityMode:p.severityMode,forewarned1058:!!p.forewarned1058,text:p.text,origin:clone(p.origin||{}),firstVisitTileKey:p.firstVisitTileKey||null,truePaths33621:clone(p.truePaths33621||null),encounterSerial33621:p.encounterSerial33621,effectSeed1070:p.effectSeed1070,goblinSignalSearch1061:clone(p.goblinSignalSearch1061||null),ambush1061:p.ambush1061,ancientWisdom1061:clone(p.ancientWisdom1061||null),roomHero3300:p.hero,roomAuthority3305:true};
+       $('#encPanel').classList.remove('hidden');$('#encName').textContent=p.card?.name||'Encounter';$('#severity').textContent=(p.severityMode==='fixed'?`${p.severity} (Fixed — no Severity Roll)`:`${p.severity} (d6 ${p.baseRoll}${p.worldModifier?` ${p.worldModifier>0?'+':''}${p.worldModifier} World Event`:''}${p.forewarned1058?' -1 Forewarned':''})`)+ambushSeverityLabel1061(p.ambush1061)+(regionalPressureLabel?' ·'+regionalPressureLabel:'');$('#encEffect').textContent=p.text||'';
+       const sig=`${p.hero}|${cardKey(p.card)}|${p.round}|${p.severity}`;if(lastEncounterSig!==sig){lastEncounterSig=sig;if(p.severityMode==='fixed')log(`ENCOUNTER (${p.source}): ${p.card?.name} uses fixed Severity ${p.severity}. No d6 Severity Roll is made; Severity Roll modifiers do not apply.`);else log(`ENCOUNTER (${p.source}): ${p.card?.name} — room Severity Roll d6 ${p.baseRoll}${p.worldModifier?` ${p.worldModifier>0?'+':''}${p.worldModifier} World Event`:''}${p.forewarned1058?' -1 Forewarned':''}${regionalPressureLabel} = ${p.severity}.`)}
      }else if(p.kind==='explore'&&(!pLoc||pLoc.roomAuthority3305&&cardKey(pLoc)!==cardKey(p.tile))){
        pLoc=clone(p.tile);pLoc.roomAuthority3305=true;skipLoc=clone(p.skipped||[]);g.pendingExploreHero3257=p.hero;const origin=p.origin||activePos();
        if(p.scoutKit1061)pLoc.scoutKitRoom1061=p.direction;
@@ -10544,6 +10550,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
  }
  globalThis.ascExplorationCommand33615=sendCommand;
  globalThis.ascExplorationApply33615=apply;
+ globalThis.ascHazardEncounterPending1070=()=>Object.values(roomPending).filter(p=>p?.kind==='encounter'&&['EN010','EN021'].includes(p.card?.id));
  window.ascUseRoomScoutKit1061=async function(hero,itemKey,legacy,direction){
    if(!remote()||hero!==mpRole){log('Reconnect and start your Hero’s turn to use Scout’s Kit.');return false}
    if(waitingExplore||pLoc||pSearch||pEnc||ownPending())return false;

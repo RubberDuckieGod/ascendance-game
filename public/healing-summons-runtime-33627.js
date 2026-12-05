@@ -100,7 +100,9 @@ async function defeat(pieceId,h=controlledHero()){
  try{return await globalThis.ascMechanics33621.command('DEFEAT_SPIRIT_WOLF',{pieceId},h)}finally{pending=false;render()}
 }
 async function processEntry(receipt){
- if(!receipt||entryInFlight.has(receipt.id)||receipt.actor!==controlledHero()||R.passiveChoices(g,receipt.actor).length||pLoc||pSearch||pEnc)return;
+ const undertow=!remote()&&window.ascEncounterEffects1070?.undertow(g);
+ const forcedEntry=undertow?.actor===controlledHero()&&undertow.entry?.hero===receipt?.actor&&undertow.entry?.tileKey===receipt?.tileKey;
+ if(!receipt||entryInFlight.has(receipt.id)||receipt.actor!==controlledHero()&&!forcedEntry||R.passiveChoices(g,receipt.actor).length||pLoc||pSearch||pEnc)return;
  if(remote()&&(!mpConnected()||!mpJoinReady||(!receipt.firstVisit1063&&globalThis.ascRoomTurn33618?.state?.()?.turnHero!==receipt.actor)))return;
  if(globalThis.ascPartyResourceExtras1058?.pending?.(g))return;
  const t=g.tiles?.[receipt.tileKey];if(!t)return;entryInFlight.add(receipt.id);
@@ -361,7 +363,9 @@ function install(){
   return out;
  };
  const playBefore=window.playExtraCard;window.playExtraCard=function(card){if(R.CARDS[card?.id])return play(card);return playBefore.apply(this,arguments)};
- const renderBefore=window.render;window.render=function(){if(g)R.reconcile(g);const out=renderBefore.apply(this,arguments);markers();const entry=g?.healingEntries33627?.[controlledHero()];if(entry&&!pending&&!pLoc&&!pSearch&&!pEnc)setTimeout(()=>processEntry(entry),0);return out};
+ const renderBefore=window.render;window.render=function(){if(g)R.reconcile(g);const out=renderBefore.apply(this,arguments);markers();const undertow=!remote()&&window.ascEncounterEffects1070?.undertow(g);
+  const entry=g?.healingEntries33627?.[controlledHero()]||
+   (undertow?.actor===controlledHero()&&g?.healingEntries33627?.[undertow.entry?.hero]);if(entry&&!pending&&!pLoc&&!pSearch&&!pEnc)setTimeout(()=>processEntry(entry),0);return out};
  globalThis.ascHealingSummons33627={playingPerfectFinaleAttack:()=>finaleAttackActive,play,defeat,fireTurret,continueRocketBoots,resolveGrand,processEntry,resolvePassives,render:markers,pending:()=>pending};if(g)render();
 }
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',()=>setTimeout(install,160),{once:true});else install();
