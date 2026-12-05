@@ -43,7 +43,7 @@
  }
  const mechanics=typeof module==='object'&&module.exports?require('./mechanics-rules-33621.js'):root.ascMechanicsRules33621;
  const isStockRefinement=id=>id==='CR148'||id==='CR149'||id==='CR150'||id==='CR151';
- const reservedEquipmentRarity={CR007:'Common',CR009:'Common',CR011:'Uncommon',CR013:'Uncommon',CR015:'Uncommon',CR016:'Uncommon',CR025:'Rare',CR030:'Rare',CR033:'Rare',CR052:'Uncommon',CR057:'Rare',CR091:'Epic',CR093:'Epic',CR095:'Epic',CR098:'Legendary',CR099:'Legendary',CR101:'Rare',CR103:'Legendary',CR104:'Legendary',CR106:'Legendary',CR110:'Epic',CR114:'Epic',CR115:'Epic',CR125:'Legendary',CR129:'Epic'};
+ const reservedEquipmentRarity={CR007:'Common',CR009:'Common',CR011:'Uncommon',CR013:'Uncommon',CR015:'Uncommon',CR016:'Uncommon',CR025:'Rare',CR030:'Rare',CR033:'Rare',CR043:'Common',CR046:'Uncommon',CR052:'Uncommon',CR057:'Rare',CR091:'Epic',CR093:'Epic',CR095:'Epic',CR098:'Legendary',CR099:'Legendary',CR101:'Rare',CR103:'Legendary',CR104:'Legendary',CR106:'Legendary',CR110:'Epic',CR114:'Epic',CR115:'Epic',CR125:'Legendary',CR129:'Epic'};
  const masterworks=()=>typeof module==='object'&&module.exports?require('./masterworks-downtime-rules-1061.js'):root.ascMasterworksDowntime1061;
  const equipmentRules=()=>typeof module==='object'&&module.exports?require('./equipment-instances-1061.js'):root.ascEquipmentInstances1061;
  const capability=()=>typeof module==='object'&&module.exports?require('./masterworks-downtime-capability-1061.js'):root.ascMasterworksDowntimeCapability1061;
