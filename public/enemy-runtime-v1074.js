@@ -256,6 +256,8 @@ function incoming(en,amount,opts={}){
     bannerAttackValues.get(heroAttack)&&W.bannerAttackBonus(gg,event.attackerId))
   log(`BANNER OF UNITY: ${heroDisplayName(event.attackerId)}'s first Attack this round gains +1 Attack.`);
  damageDepth++;try{result=W.damageEnemy(gg,en,amount,event,options({deferNightglassEclipse,equipmentAttackId:event.equipmentAttackId,recordQuickStrike:!online(),maulAttack,recordMaul:!online(),dragonfireAttack,chooseWandCurseHex,consecrationCard33627,
+  vampiricLongsword:!(roomBound&&braceHit&&braceStrike.vampiric),
+  ...(braceHit&&braceStrike.vampiric?{vampiricTurn:before.activationToken}:{}),
   vampiricRecovery:!roomBound||immediateWorker||window.ascRoomPhaseWorker33625?.executing?.(),
   suppressQ004Journal:online()&&!equipmentPhaseId(),
   concussiveStrike:committedHeroDamage,sunderingBlow:committedHeroDamage,
@@ -323,6 +325,7 @@ function incoming(en,amount,opts={}){
  }
  if(phaseStrike)phaseStrike.receipt={enemyId:en.roomEnemyId3301,enemyHpBefore,enemyHpAfter:num(en.hp),incoming:num(amount),afterDamage:result.damage,beforeState:before,heroConditions,enemyConditions:phaseEnemyConditions,
   flamingLongswordRolls1061:event.flamingLongswordRolls1061,...(maulCounter?{maulWeapon1061:maulWeapon}:{}),...(braceHit&&braceStrike.wandCurse?{enemyStatusSerial}:{}),
+  ...(braceHit&&braceStrike.vampiric?{vampiricWeapon1061:braceStrike.vampiric}:{}),
   attack:{attackerId:event.attackerId,isAttack:event.isAttack,weaponAttack:event.weaponAttack,ranged:event.ranged,damageType:event.damageType,eventId:event.eventId,
    ...(event.etchedWeapon1061?{etchedWeapon1061:event.etchedWeapon1061}:{})}};
  if(counter)counter.target=en;
@@ -1068,11 +1071,11 @@ async function settleDragonfireRecovery1061({phaseTxnId,hero,witness}){
   sourceHash1074:C.source.sha256,dragonfireRecovery1061:witness});
  await wait;
 }
-function applyPhaseDragonfire(game,en,proof,strike){
+function applyPhaseDragonfire(game,en,proof,strike,overrides={}){
  if(!proof||G()!==game||proof.targetId!==en.roomEnemyId3301||en.hp!==proof.baseHp)return;
  const target=W.find(game,en);let applied;
  damageDepth++;
- try{applied=W.resolveDragonfire(game,en,proof.hero,strike.afterDamage,proof.receipt.eventId,options())}finally{damageDepth--}
+ try{applied=W.resolveDragonfire(game,en,proof.hero,strike.afterDamage,proof.receipt.eventId,options(overrides))}finally{damageDepth--}
  if(applied&&!applied.defeated)dragonfirePhaseHits1061.set(en,{...proof,phaseTxnId:equipmentPhaseId()});
  if(applied?.defeated&&target){
   if(typeof window.recordKill32521==='function')window.recordKill32521(proof.hero,en,'Dragonfire Ember');
@@ -1080,6 +1083,17 @@ function applyPhaseDragonfire(game,en,proof,strike){
   target.t.enemies=target.t.enemies.filter(enemy=>enemy!==en);
   window.q001AfterEnemyDefeat();
  }
+}
+function applyPhaseVampiricBrace(game,en,strike,proof){
+ const hero='Aldric',receipts=(game[W.vampiricBraceField]??={});
+ if(!proof||G()!==game||proof.hero!==hero||proof.enemyId!==en.roomEnemyId3301||proof.eventId!==strike.attack.eventId||
+    proof.weapon!==W.vampiricSwordCopy(game,hero)||proof.turn!==strike.beforeState.activationToken||
+    proof.heroHpBefore!==game.hp||proof.enemyHpBefore!==strike.enemyHpBefore||proof.enemyHpAfter!==en.hp||receipts[proof.eventId])
+  throw Error('Vampiric Longsword requires the approved Brace counterattack.');
+ const effects=W.vampiricLongswordFollowThrough(game,en,hero,proof.enemyHpBefore-en.hp,strike.attack,options({vampiricTurn:proof.turn}));
+ if(JSON.stringify(effects)!==JSON.stringify(proof.effects)||game.hp!==proof.heroHpAfter)
+  throw Error('Vampiric Longsword recovery changed during the Enemy activation.');
+ receipts[proof.eventId]=proof;
 }
 function applyPhaseDivineResolve1061(game,hero,enemy,receipt,{exactHeal=true}={}){
  if(!receipt||G()!==game)return;
@@ -1134,11 +1148,12 @@ async function braceCounter(en,reaction,heroHpBefore,heroHpAfter){
  const game=G(),maul=globalThis.ascMaulOfTheMountain1061;
  if(!reaction.room){
   const localMaul=maul?.weapon(game,'Aldric')&&!boundObjectiveRoom();
-  if(localMaul&&(heroHpAfter<=0||S.actionError(game,{duringTurn:false})||
+  const localVampiric=!boundObjectiveRoom()&&W.vampiricSwordCopy(game,'Aldric');
+  if((localMaul||localVampiric)&&(heroHpAfter<=0||S.actionError(game,{duringTurn:false})||
      !enemiesInWeaponRange('Aldric').some(target=>target.en===en&&!S.isConcealed(en))))return;
   if(confirm(`Brace: the Attack dealt ${heroHpBefore-heroHpAfter} damage. Make an immediate basic Attack against ${en.name}?`)){
-   if(localMaul)braceStrike={enemy:en,receipt:null};
-   try{aldricCardAttack(en,'Brace counterattack')}finally{if(localMaul)braceStrike=null}
+   if(localMaul||localVampiric)braceStrike={enemy:en,receipt:null,vampiric:localVampiric};
+   try{aldricCardAttack(en,'Brace counterattack')}finally{if(localMaul||localVampiric)braceStrike=null}
    log('Brace: Aldric immediately makes a basic Attack against the attacker.');
    if(localMaul)await chooseLocalPhaseMaul1061(game,'Aldric');
   }
@@ -1150,15 +1165,17 @@ async function braceCounter(en,reaction,heroHpBefore,heroHpAfter){
  const answer=await roomBraceChoice(en,'counter',{cardUid,hit:{heroHpBefore,heroHpAfter,heroKey,enemyKey,
   ...(reaction.hitId?{hitId:reaction.hitId,attackResolved:true}:{})}});
  if(answer.optionId!=='counter'||G()!==game||en.hp<=0)return;
- const exchange={enemy:en,receipt:null,wandCurse:S.wearWeapon(game,'Aldric','EQ073')};
+ const exchange={enemy:en,receipt:null,wandCurse:S.wearWeapon(game,'Aldric','EQ073'),vampiric:W.vampiricSwordCopy(game,'Aldric')};
  braceStrike=exchange;
  try{aldricCardAttack(en,'Brace counterattack')}finally{braceStrike=null}
  log('Brace: Aldric immediately makes a basic Attack against the attacker.');
  const equippedMaul=maul&&game.equipped?.Aldric?.Weapon===maul.id;
- if(!exchange.receipt||G()!==game||en.hp>0&&!equippedMaul&&!exchange.wandCurse&&!W.dragonfireAvailable(game,'Aldric')&&!W.flamingLongswordCopy(game,'Aldric'))return;
+ if(!exchange.receipt||G()!==game||en.hp>0&&!equippedMaul&&game.equipped?.Aldric?.Weapon!=='EQ007'&&
+    !exchange.wandCurse&&!W.dragonfireAvailable(game,'Aldric')&&!W.flamingLongswordCopy(game,'Aldric'))return;
  const result=await roomBraceChoice(en,'settle',{cardUid,strike:exchange.receipt});
  if(result.wandCurseHex1061&&G()===game)W.settleWandCurseHex(game,result.wandCurseHex1061,options());
- applyPhaseDragonfire(game,en,result.dragonfire,exchange.receipt);
+ applyPhaseDragonfire(game,en,result.dragonfire,exchange.receipt,{vampiricLongsword:!exchange.vampiric});
+ if(exchange.vampiric)applyPhaseVampiricBrace(game,en,exchange.receipt,result.vampiricBrace);
  applyPhaseMaulChoice1061(game,'Aldric',exchange.receipt.enemyId,result);
  if(result.used&&G()===game)window.ascHealingSummonsRules33627.divineResolve(game,'Aldric',en,{encounter:result.encounter,log});
 }
@@ -1471,7 +1488,8 @@ function wrapAttack(name,identify){
    consecrationClaim33627:info.hero==='Elara'&&globalThis.ascHealingSummonsRules33627?.isConsecratingAttack(printedId)&&info.card?.uid?{id:printedId,uid:info.card.uid}:undefined,
    ...(info.hero==='Garruk'&&printedId?.startsWith('H012-')&&cardUid?{relentlessFuryCard1061:cardUid}:{}),
    beganHidden:prior?.attackerId===info.hero?prior.beganHidden:S.has(S.body(G(),info.hero),'Hidden'),
-   weaponAttack:(['EQ006','EQ024'].includes(G()?.equipped?.[info.hero]?.Weapon)||W.steelDaggerEquipped(G(),info.hero)||globalThis.ascMaulOfTheMountain1061?.weapon(G(),info.hero))&&
+   weaponAttack:(['EQ006','EQ024'].includes(G()?.equipped?.[info.hero]?.Weapon)||W.steelDaggerEquipped(G(),info.hero)||
+    W.vampiricLongsword(G(),info.hero)||globalThis.ascMaulOfTheMountain1061?.weapon(G(),info.hero))&&
     (info.weaponAttack??weaponCard(info.hero,info.card,info.label)??(prior?.attackerId===info.hero&&prior?.weaponAttack===true)),
    eventId:'HA1074-'+(++sequence),damageType:/\bFire\b/i.test(String(info.card?.traits||info.card?.keywords||''))?'Fire':prior?.damageType||'Physical',
    ...(activeGrant?{grant:copy(activeGrant)}:{})};
