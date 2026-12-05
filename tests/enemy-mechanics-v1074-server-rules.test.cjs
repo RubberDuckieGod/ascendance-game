@@ -4986,6 +4986,66 @@ for(const alliedDecision of ['accept','decline'])test(`Q060 Heroic Charge defers
   m=>m.type==='ENEMY_ACTIVATION_REJECTED1074')).type,'ENEMY_ACTIVATION_REJECTED1074');
 });
 
+for(const earthbreaker of ['decline','push'])test(`Heroic Charge waits for Aldric’s Earthbreaker ${earthbreaker} before offering the allied Attack`,{timeout:20000},async()=>{
+ const maul=require('../public/maul-of-the-mountain-1061.js'),card=grantCard('H001-020','maul-heroic-charge-'+earthbreaker);
+ const {sponsor,lyra}=await savedChargeRoom(card,(g,enemy)=>{
+  g.equipped.Aldric.Weapon='EQ023';
+  Object.assign(enemy,{...copy(C.byId.E001),enemyId:'E001',enemyUid1074:'charge-maul-target',hp:20,max:20,
+   conditions:[],enemyState1074:{}});
+ });
+ const grant=chargeGrant(card.uid,'MAUL-CHARGE-'+earthbreaker);
+ const paid=await payCharge(sponsor,grant,['Lyra']);
+ assert.equal(paid.type,'MECHANICS_COMMAND_ACK',paid.data.reason);
+ await chooseCharge(sponsor,HeroicCharge.selfAttackAbility);
+ const first=damagePacket(await readCoordinated(sponsor),2,{attackerId:'Aldric',attackerKind:'hero',
+  equipmentCard1061:'BASIC',weaponAttack:true,maulAttack1061:{weapon:'EQ023'},grant});
+ const attack={id:'CHARGE-MAUL-ATTACK-'+earthbreaker,changes:first.changes,enemyEvents1074:[first.event]};
+ const own=await sponsor.rpc('COMBAT_COMMAND','',attack);
+ assert.equal(own.type,'COMBAT_COMMAND_ACK',own.data.reason);
+ const before=await readCoordinated(lyra),[offer]=maul.pending(before,'Aldric'),enemy=one(before);
+ assert.ok(offer);assert.equal(enemy.hp,20-first.event.afterDamage);
+ assert.equal(HeroicCharge.current(before)?.id,grant.resolutionId);
+ assert.equal(HeroicCharge.current(before)?.cardUid,card.uid);
+ assert.equal(chargeChoice(before,HeroicCharge.allyAttackAbility,'Lyra'),undefined);
+ const stale={id:'EARTHBREAKER-ALLIED-PREMATURE-'+earthbreaker,sourceUid:grant.resolutionId,
+  targetId:'Lyra',ability:HeroicCharge.allyAttackAbility,sourceHash1074:C.source.sha256};
+ assert.equal((await lyra.wait(lyra.send('ENEMY_CHOICE_REQUEST1074',stale),m=>m.data?.id===stale.id)).type,'ENEMY_CHOICE_REJECTED1074');
+ const holder=await rejoinCharge(sponsor),ally=await rejoinCharge(lyra);
+ const rejoined=await readCoordinated(holder);
+ assert.equal(rejoined.roomAuthority3300.turnHero,'Aldric');
+ assert.equal(HeroicCharge.current(rejoined)?.id,grant.resolutionId);
+ assert.deepEqual(maul.pending(rejoined,'Aldric'),[offer]);
+ assert.deepEqual(rejoined.heroDiscard,[card]);
+ assert.equal(chargeChoice(rejoined,HeroicCharge.allyAttackAbility,'Lyra'),undefined);
+ const decision={offerId:offer.id,destination:earthbreaker==='decline'?maul.decline:'0,0'};
+ assert.equal((await ally.rpc('MECHANICS_COMMAND','MAUL_PUSH_1061',decision)).type,'MECHANICS_COMMAND_REJECTED');
+ const resolved=await holder.rpc('MECHANICS_COMMAND','MAUL_PUSH_1061',decision);
+ assert.equal(resolved.type,'MECHANICS_COMMAND_ACK',resolved.data.reason);
+ const afterPush=await readCoordinated(ally);
+ assert.deepEqual(maul.pending(afterPush,'Aldric'),[]);
+ assert.equal(W.find(afterPush,enemy.roomEnemyId3301,false).key,earthbreaker==='decline'?'1,0':'0,0');
+ assert.equal(one(afterPush).hp,enemy.hp);
+ let damage=0;
+ if(earthbreaker==='decline'){
+  const choice=await openChargeChoice(ally,HeroicCharge.allyAttackAbility);
+  assert.deepEqual(choice.options.map(option=>option.id),[W.uid(afterPush,one(afterPush)),'decline']);
+  assert.equal((await answerCoordinated(holder,choice.id,choice.options[0].id)).type,'ENEMY_CHOICE_REJECTED1074');
+  assert.equal((await answerCoordinated(ally,choice.id,choice.options[0].id)).type,'ENEMY_CHOICE_RESULT1074');
+  assert.equal((await hit(holder,2,{attackerId:'Aldric',equipmentCard1061:'BASIC',grant})).ack.type,'COMBAT_COMMAND_REJECTED');
+  const allied=await hit(holder,2,{attackerId:'Lyra',attackerKind:'hero',equipmentCard1061:'BASIC',grant});
+  assert.equal(allied.ack.type,'COMBAT_COMMAND_ACK',allied.ack.data.reason);
+  damage=allied.event.afterDamage;
+ }else assert.equal(chargeChoice(afterPush,HeroicCharge.allyAttackAbility,'Lyra'),undefined);
+ const finished=await readCoordinated(ally),[use]=Object.values(finished.enemyRules1074.grantAttackUses);
+ assert.equal(HeroicCharge.current(finished),null);
+ assert.equal(one(finished).hp,enemy.hp-damage);
+ assert.equal(finished.actions,1);assert.equal(finished.lyra.actions,0);
+ assert.deepEqual(finished.heroDiscard,[card]);assert.equal(use.cardUid,card.uid);assert.equal(use.cost,2);
+ assert.deepEqual(Object.keys(use.attackers),earthbreaker==='decline'?['Aldric','Lyra']:['Aldric']);
+ assert.equal((await holder.rpc('COMBAT_COMMAND','',attack)).data.duplicate,true);
+ assert.equal((await hit(holder,2,{attackerId:'Lyra',equipmentCard1061:'BASIC',grant})).ack.type,'COMBAT_COMMAND_REJECTED');
+});
+
 test('Heroic Charge refuses a blocked member before moving or paying for the entire group',async()=>{
  const card=grantCard('H001-020','stopped-group-charge');
  const {sponsor,lyra}=await savedChargeRoom(card,g=>{g.lyra.conditions=['Frozen']});

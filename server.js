@@ -2780,6 +2780,15 @@ function finalObjectiveResolver1074(r,effect){
 }
 function aldricGrantPending1061(g){return coordinatedStrike1061.current(g)||heroicCharge1061.current(g)}
 function aldricGrantBlocksActivation1061(g){return aldricGrantPending1061(g)&&!heroicCharge1061.deferred(g)}
+function heroicChargeEquipmentContinuation1061(g,role,command){
+ if(!heroicCharge1061.deferred(g)||pendingEnemyActivation1074(g))return false;
+ if(command.op==='MAUL_PUSH_1061')return maulOfTheMountain1061.pending(g,role).some(offer=>offer.id===command.offerId);
+ if(command.op===tridentOfTheTides1061.op)return tridentOfTheTides1061.pending(g,role).some(offer=>offer.id===command.offerId);
+ if(command.op===enemyWorld1074.arcLightningChoiceOp)return enemyWorld1074.pendingArcLightning(g,role).some(offer=>offer.id===command.offerId);
+ const forced=automaticCountermeasure1061.pendingForced(g);
+ return command.op===automaticCountermeasure1061.forcedChoice&&role===automaticCountermeasure1061.hero&&
+  !!forced&&forced.entryId===command.entryId;
+}
 function announceEnemyActivation1074(r,rn,ws){const g=gameFromRoom3300(r),e=g&&pendingEnemyActivation1074(g);if(!e||r.enemyActivation1074||automaticCountermeasure1061.pendingForced(g)||namedDamageChoicePending1061(g)||aldricGrantBlocksActivation1061(g))return;
  if(e.sourceId==='EN023'){ws=wolfRiderResolver1070(r);if(!ws)return;}
  if(enemyWorld1074.isFinalObjectiveAttack(e)){ws=finalObjectiveResolver1074(r,e);if(!ws)return;}
@@ -8156,7 +8165,9 @@ wss.on('connection',ws=>{
    Array.isArray(coordinationEvents)&&coordinationEvents.length===1&&
    coordinationEvents[0]?.attack?.grant?.cardId===heroicCharge1061.cardId&&coordinationEvents[0].attack.grant.resolutionId===charge.id;
   const aldricGrantCombat=coordinatedCombat||chargeCombat;
-  if(!aldricGrantCombat&&!coordinationStatus&&(r.enemyActivation1074||canonicalChoicePending1074(r)||(gameFromRoom3300(r)?.enemyRules1074?.pending||[]).some(e=>['Q030','Q039','Q051','Q063','Q066','Q072'].includes(e.sourceId)&&e.type==='immediateActivation')||
+  const chargeEquipment=m.type==='MECHANICS_COMMAND'&&charge&&!r.enemyActivation1074&&
+   heroicChargeEquipmentContinuation1061(gameFromRoom3300(r),ws.role,m.data||{});
+  if(!aldricGrantCombat&&!coordinationStatus&&!chargeEquipment&&(r.enemyActivation1074||canonicalChoicePending1074(r)||(gameFromRoom3300(r)?.enemyRules1074?.pending||[]).some(e=>['Q030','Q039','Q051','Q063','Q066','Q072'].includes(e.sourceId)&&e.type==='immediateActivation')||
       encounterEffects1070.pendingWolfRiderSweep(gameFromRoom3300(r)))&&new Set(['TURN_COMMAND','HERO_COMMAND','COMBAT_COMMAND','RESOURCE_COMMAND','PARTY_LORE_COMMAND','EXPLORATION_COMMAND','DOWNTIME_COMMAND','RECONNAISSANCE_1061','MECHANICS_COMMAND','GAME_PATCH_3322','STATE','LEAVE_PARTY','SET_AWAY','KICK_PLAYER','WORLD_EVENT_ADVANCE_33627','QUEST_TRANSITION_33626','MASTERWORK_SELECT_1066','ROUND_RESOLVE_RESULT']).has(m.type)){
    send(ws,{type:m.type==='GAME_PATCH_3322'?'GAME_PATCH_REJECTED_3322':m.type+'_REJECTED',room:rn,from:'SERVER',data:{id:m.data?.id,reason:'Resolve the pending Enemy activation or choice before another game mutation.'}});return;
   }
@@ -9095,6 +9106,7 @@ wss.on('connection',ws=>{
      if(!result.error&&cmd.op==='REST'&&result.heal>0){const actual=heroHpRead3303(trial,hero)-hpBefore,heal=blightRules33624.reduceHealing(trial,hero,actual);if(heal!==actual){heroHpWrite3303(trial,hero,hpBefore+heal);result.heal=heal;result.patchChanged=true}}
     }
     if(!result.error)result=canonicalEnemyEntry1074(g,trial,hero,result);
+    if(!result.error&&chargeEquipment)heroicCharge1061.resume(trial);
     if(!result.error&&typedDivineResolve.length)result.divineResolve=typedDivineResolve;
     const directDivineDefeat=damageConsumable1089||['COMMAND_BONE_SERVANT','FIRE_TURRET'].includes(cmd.op)||cmd.op==='PLAY_HEAL_SUMMON'&&cmd.cardId==='H007-006';
     if(directDivineDefeat&&!result.error&&result.killed&&mechanics33621.equipped(trial,hero,'EQ024')){

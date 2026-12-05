@@ -3080,8 +3080,10 @@ async function resolveLocalHeroicCharge1061(game){
 }
 function syncHeroicCharge1061(){
  const game=G(),record=Charge.current(game);
- if(!record||record.stage==='after-immediate')return;
+ if(!record)return;
  if(!boundObjectiveRoom()){
+  if(Charge.deferred(game)&&Charge.resume(game,draining||pending.some(effect=>effect.type==='immediateActivation')))mpScheduleState();
+  if(Charge.deferred(game))return;
   if(localHeroicChargeGame!==game)queueMicrotask(()=>{if(G()===game)resolveLocalHeroicCharge1061(game).catch(error=>log(error.message))});
   return;
  }

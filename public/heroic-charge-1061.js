@@ -2,9 +2,12 @@
  const node=typeof module==='object'&&module.exports;
  const api=factory(()=>node?require('./enemy-world-v1074.js'):root.ascEnemyWorld1074,
   ()=>node?require('./enemy-hero-attack-v1074.js'):root.ascEnemyHeroAttack1074,
-  ()=>node?require('./healing-summons-rules-33627.js'):root.ascHealingSummonsRules33627);
+  ()=>node?require('./healing-summons-rules-33627.js'):root.ascHealingSummonsRules33627,
+  ()=>node?require('./maul-of-the-mountain-1061.js'):root.ascMaulOfTheMountain1061,
+  ()=>node?require('./trident-of-the-tides-1061.js'):root.ascTridentOfTheTides1061,
+  ()=>node?require('./automatic-countermeasure-1061.js'):root.ascAutomaticCountermeasure1061);
  if(node)module.exports=api;else root.ascHeroicCharge1061=api;
-})(globalThis,(world,gear,healing)=>{
+})(globalThis,(world,gear,healing,maul,trident,countermeasure)=>{
  'use strict';
  const hero='Aldric',cardId='H001-020',op='HEROIC_CHARGE_1061',field='heroicCharge1061';
  const selfAttackAbility='H001-020.AldricBasicAttack',chooseAllyAbility='H001-020.ChooseAlly',allyAttackAbility='H001-020.AlliedBasicAttack';
@@ -84,9 +87,13 @@
   return W.state(game).pending.some(effect=>effect.type==='immediateActivation'&&
    W.find(game,effect.targetUid||effect.sourceUid,false));
  }
+ function interruptionPending(game){
+  return immediatePending(game)||maul().pending(game,hero).length>0||trident().pending(game,hero).length>0||
+   world().pendingArcLightning(game,hero).length>0||!!countermeasure().pendingForced(game);
+ }
  function continueCharge(game,charge,next,pendingLocalActivation=false){
-  if(pendingLocalActivation||immediatePending(game)){
-   Object.assign(charge,{stage:'after-immediate',next});
+  if(pendingLocalActivation||interruptionPending(game)){
+   Object.assign(charge,{stage:'deferred',next});
    delete charge.enemyId;
    return;
   }
@@ -98,11 +105,11 @@
  }
  function deferred(game){
   const charge=current(game);
-  return charge?.stage==='after-immediate'?charge:null;
+  return charge?.stage==='deferred'?charge:null;
  }
- function resume(game){
+ function resume(game,pendingLocalActivation=false){
   const charge=deferred(game);
-  if(!charge||immediatePending(game))return false;
+  if(!charge||pendingLocalActivation||interruptionPending(game))return false;
   const next=charge.next;
   delete charge.next;
   continueCharge(game,charge,next);
