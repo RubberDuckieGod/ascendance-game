@@ -1304,6 +1304,10 @@ function damageEnemy(g,en,amount,attack={},options={}){
    const scout=typeof module==='object'&&module.exports?require('./scout-patrol-1061.js'):globalThis.ascScoutPatrol1061;
    scout?.recordDefeats(g,[hit]);
   }
+  if(g.pendingMerchant320?.sourceCard==='EN011'){
+   const merchant=typeof module==='object'&&module.exports?require('./merchant-terrain-rules-33627.js'):globalThis.ascMerchantTerrainRules33627;
+   merchant?.recordGuardDefeats(g,[hit]);
+  }
  }
  if(before>0&&en.hp===0&&q057IsBoss(g,en))q057RecordBossDefeat(g,q);
  if(g.campaign?.currentQuest==='Q024'&&num(en.hp)>0){const id=enemyId(en),quest=questState(g);quest.flags??={};if(id==='E049'&&(num(en.hp)<=13||num(quest.counters?.haleStrain)>=3)){const followsHale=!en.summoned1074&&!en.encounterToken;q.t.enemies=q.t.enemies.filter(e=>e!==en);apply(g,{type:'spawn',enemyId:'E050',key:q.key,count:1,sourceId:'Q024',sourceUid:q.uid,ability:'Q024.SovereignStage'},options);if(party(g).length>=4)apply(g,{type:'spawn',enemyId:'E045',key:q.key,count:1,sourceId:'Q024',sourceUid:q.uid,ability:'Q024.SovereignStage'},options);q024BindSovereign(g,null,{followsHale});log(options,'Q024: Hale transforms into the Veiled Sovereign after the current damage effect.')}if(id==='E050'&&num(en.hp)<=15&&!quest.flags.sovereignSurge){quest.flags.sovereignSurge=true;apply(g,{type:'immediateActivation',sourceId:'Q024',sourceUid:q.uid,targetUid:q.uid,ability:'Q024.SovereignSurge',round:g.round},options)}}

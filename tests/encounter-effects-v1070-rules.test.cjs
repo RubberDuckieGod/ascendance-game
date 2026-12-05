@@ -9,8 +9,10 @@ const env={makeEnemy:id=>resourceEnemies[id]||canonicalEnemies[id]?structuredClo
 test('Every enemy ID E001–E125 has a canonical server definition',()=>{for(let i=1;i<=125;i++){const id='E'+String(i).padStart(3,'0'),e=env.makeEnemy(id);assert.ok(e,id);assert.equal(e.workbookId,id);for(const k of ['hp','max','attack','armor','move','range'])assert.ok(Number.isFinite(e[k]),id+' '+k);assert.notEqual(e,env.makeEnemy(id));}assert.equal(env.makeEnemy('E126'),null);});
 function play(g,p,preferences={}){const choices={...preferences};for(let i=0;i<80;i++){const r=E.resolve(g,p,choices,env);if(!r.choice)return r;choices[r.choice.key]=r.choice.options[0].value}throw Error('too many choices')}
 for(const card of catalog)for(const severity of [1,3,5,7]){const p=pending(card,severity);if(!E.supports(p))continue;test(card.id+' S'+severity+': shared resolver conserves pending draw and rejects duplicate serial',()=>{const g=fixture(card);if(card.id==='EN084')g.tiles['0,0'].visited=g.tiles['1,0'].visited=true;const old=JSON.stringify(g),out=play(g,p);assert.ok(!out.error,out.error);assert.ok(out.game);assert.equal(JSON.stringify(g),old,'planning must not mutate current game');const heldByScoutPatrol=['EN003','EN026'].includes(card.id);
- const held=heldByScoutPatrol||card.id==='EN021'&&severity===7||card.id==='EN018'&&severity>=3;
+ const heldByGuardedMerchant=card.id==='EN011'&&severity>=3;
+ const held=heldByScoutPatrol||heldByGuardedMerchant||card.id==='EN021'&&severity===7||card.id==='EN018'&&severity>=3||card.id==='EN023';
  assert.equal(out.game.encDiscard.filter(c=>c.id===card.id).length,held?0:1);
+ if(heldByGuardedMerchant)assert.equal(out.game.pendingMerchant320.card.id,card.id);
  if(heldByScoutPatrol)assert.equal(out.game.scoutPatrol1061.entries[1].card.id,card.id);assert.equal(new Set(out.result.spawned.map(e=>e.roomEnemyId)).size,out.result.spawned.length);assert.ok(E.resolve(out.game,p,{},env).error,'duplicate serial rejected');})}
 const card=id=>catalog.find(c=>c.id===id);
 test('The printed Ash Druid Rite marks its own surviving fight after two phases and the Sample identifies the source once',()=>{
@@ -1230,4 +1232,51 @@ test('Forest Shrine recovery belongs to the Location and retains the Heroes’ o
  const result=play(g,{...pending(shrine,5),hero:'Elara'}).game;
  assert.equal(result.heroRuntimeStates.Elara.hp,6,'Diseased still reduces recovery');
  assert.equal(result.heroRuntimeStates.Rowan.hp,5,'Elara’s Staff augments her own healing, not the Shrine');
+});
+
+test('Wolf Rider Sweep uses four authored rosters, an exact Hidden exception, and no second activation that Round',()=>{
+ const W=require('../public/enemy-world-v1074.js');
+ const sweep=card('EN023'),before=fixture(sweep);
+ before.heroRuntimeStates.Rowan.x=1;
+ const rogue={...env.makeEnemy('E002'),enemyId:'E002'};
+ for(const [severity,expected] of [[1,['E013']],[2,['E013']],[3,['E013']],[4,['E013']],
+  [5,['E013','E004']],[6,['E013','E004']],[7,['E013','E013','E004']]]){
+  const saved=structuredClone(before);
+  saved.tiles['1,0'].enemies.push(structuredClone(rogue));
+  const {game}=play(saved,pending(sweep,severity)),riders=game.tiles['0,0'].enemies;
+  assert.deepEqual(riders.map(enemy=>enemy.workbookId),expected);
+  const first=riders[0],printed=env.makeEnemy('E013');
+  assert.equal(first.hp,printed.hp-Number(severity<=2));
+  assert.equal(first.max,printed.max,'starting damage is not lower maximum Health');
+  assert.deepEqual(game.encDiscard,[]);
+  assert.equal(game.gold,before.gold);
+  const seen=[];
+  while(E.pendingWolfRiderSweep(game)){
+   const next=E.pendingWolfRiderSweep(game),actor=W.find(game,next.targetUid).en;
+   assert.equal(E.wolfRiderActivated(game,actor),false);
+   seen.push(actor.workbookId);
+   E.recordWolfRiderActivation(game,next);
+   assert.equal(E.wolfRiderActivated(game,actor),true);
+   assert.equal(actor.activatedRound,1);
+  }
+  assert.deepEqual(seen,severity>=5?expected:[]);
+  assert.equal(E.wolfRiderActivated(game,game.tiles['1,0'].enemies[0]),false);
+  game.round++;
+  assert.ok(riders.every(enemy=>!E.wolfRiderActivated(game,enemy)));
+  for(const enemy of riders.slice(1))enemy.hp=0;
+  assert.deepEqual(E.settleHazardCombat(game),[]);
+  first.hp=0;
+  const [reward]=E.settleHazardCombat(game);
+  assert.equal(reward.gold,30);assert.equal(game.gold,before.gold+30);
+  assert.deepEqual(game.encDiscard.map(card=>card.id),['EN023']);
+  assert.deepEqual(game.lootDeck,before.lootDeck);
+  assert.deepEqual(E.settleHazardCombat(game),[]);
+ }
+ for(const [conditions,blocked] of [[['Hidden'],true],[['Stealth'],false]]){
+  const party=structuredClone(before);
+  party.heroRuntimeStates.Rowan.conditions=conditions;
+  const {game}=play(party,pending(sweep,7));
+  assert.equal(!!E.pendingWolfRiderSweep(game),!blocked);
+  assert.deepEqual(game.heroRuntimeStates.Rowan.conditions,conditions);
+ }
 });

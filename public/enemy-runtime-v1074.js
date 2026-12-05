@@ -457,6 +457,10 @@ function ensure(){
    if(surge&&!draining&&!pending.some(e=>e.id===surge.id)){pending.push(copy(surge));scheduleDrain()}
   }
  }
+ if(!boundObjectiveRoom()&&!draining){
+  const sweep=window.ascEncounterEffects1070?.pendingWolfRiderSweep?.(gg);
+  if(sweep&&!pending.some(effect=>effect.id===sweep.id)){pending.push(copy(sweep));scheduleDrain()}
+ }
  const ownsSpawns=!online()||immediateWorker||window.ascRoomPhaseWorker33625?.executing?.();
  for(const q of W.all(gg,true)){
   if(ownsSpawns&&!q.en.roomEnemyId3301&&!q.en.spawnObserved1061&&q.t.revealed!==false){q.en.spawnObserved1061=true;W.caveEnemyRevealed(gg,q.t,q.en)}
@@ -1237,9 +1241,11 @@ async function drain(elaraGroups){
    if(online()&&gg.phase==='Hero Phase'&&!gg.enemyImmediateWorker1074)continue;
    if(e.sourceId==='Q030')W.state(gg).pending=W.state(gg).pending.filter(x=>x.id!==e.id);
    const en=W.find(gg,e.targetUid)?.en;
-   const durable=['Q039','Q057','Q060','Q072'].includes(e.sourceId);
-   if(en&&(!durable||en.hp>0)){log(en.name+' immediately activates ('+e.ability+').');await activate(en,{extra:true,immediate:true})}
-   if(durable)W.state(gg).pending=W.state(gg).pending.filter(x=>x.id!==e.id);
+   const sweep=e.sourceId==='EN023';
+   const durable=sweep||['Q039','Q057','Q060','Q072'].includes(e.sourceId);
+   if(en&&(!durable||en.hp>0)){log(en.name+' immediately activates ('+e.ability+').');await activate(en,{extra:!sweep,immediate:true})}
+   if(sweep&&G()===gg)window.ascEncounterEffects1070?.recordWolfRiderActivation?.(gg,e);
+   else if(durable)W.state(gg).pending=W.state(gg).pending.filter(x=>x.id!==e.id);
   }
   else if(e.type==='moveEnemy'){const en=W.find(gg,e.targetUid)?.en;if(en)await moveEnemy(en,e.toKey,e)}
   else if(e.type==='moveHero'){const from=W.key(S.position(gg,e.targetId));if(from===e.fromKey&&W.edges(gg,from).some(x=>x.key===e.toKey&&!x.blocked&&!x.fractured)){const [x,y]=e.toKey.split(',').map(Number);enterHeroLocation(e.targetId,x,y,(e.forced?'Enemy forced Move: ':'Move: ')+e.ability,{forced:!!e.forced,forcedKind:e.ability})}}
@@ -2549,7 +2555,7 @@ function installRoom(){
   if(message.type==='ENEMY_CHOICE_RESULT1074'){const waiting=choiceWaiters.get(data.id);if(waiting){choiceWaiters.delete(data.id);waiting.resolve(data)}return;}
   if(['ENEMY_CHOICE_REJECTED1074','ENEMY_CHOICE_CANCELLED1074'].includes(message.type)){if(enemyReactionPrompt?.id===data.id)enemyReactionPrompt.finish(null);const waiting=choiceWaiters.get(data.id);if(waiting){choiceWaiters.delete(data.id);waiting.reject(new Error(data.reason||'Enemy choice was cancelled.'))}else log(data.reason||'Enemy choice was cancelled.');return;}
   if(message.type==='ENEMY_ACTIVATION_PENDING1074'){
-   immediatePending=true;queueMicrotask(()=>{if(!['Q030','Q039','Q057','Q060','Q072'].includes(data.sourceId)){window.ascCombat33621?.flush('before-immediate-enemy');mpSend('STATE',serializableGameState())}mpSend('ENEMY_ACTIVATION_REQUEST1074',{enemyId:data.enemyId,sourceHash1074:C.source.sha256})});return;
+   immediatePending=true;queueMicrotask(()=>{if(!['EN023','Q030','Q039','Q057','Q060','Q072'].includes(data.sourceId)){window.ascCombat33621?.flush('before-immediate-enemy');mpSend('STATE',serializableGameState())}mpSend('ENEMY_ACTIVATION_REQUEST1074',{enemyId:data.enemyId,sourceHash1074:C.source.sha256})});return;
   }
   if(message.type==='ENEMY_ACTIVATION_RESOLVE1074'){
    immediatePending=true;queueMicrotask(async()=>{
@@ -2559,13 +2565,18 @@ function installRoom(){
      if(data.sourceHash1074!==C.source.sha256)throw Error('The room Enemy rules version differs; refresh the game.');
      window.ascApplyingRoom33621=true;try{applySerializedGameState(copy(data.state))}finally{window.ascApplyingRoom33621=false}
      immediateWorker=true;immediateJobId=data.token;window.ascEnemyImmediateWorker1074=true;document.body.classList.add('roomResolving3300');G().enemyImmediateWorker1074=true;Math.random=random;ensure();const en=W.find(G(),data.enemyId)?.en;if(!en)throw Error('The immediate Enemy is no longer in play.');immediateJobEnemy=en;W.state(G()).pending=W.state(G()).pending.filter(e=>!(e.type==='immediateActivation'&&[W.uid(G(),en),String(en.roomEnemyId3301),String(en.enemyUid1074)].includes(String(e.targetUid))));
-     await activate(en,{extra:true,immediate:true});await drain();delete G().enemyImmediateWorker1074;delete G().pendingEnemyEvents1074;delete G().pendingEnemyMoves1074;delete G().pendingEnemyHeroEffects1074;
+     const sweep=data.effect?.sourceId==='EN023';
+     if(sweep)log(en.name+' immediately activates (Wolf Rider Sweep).');
+     await activate(en,{extra:!sweep,immediate:true});await drain();
+     if(sweep)window.ascEncounterEffects1070?.recordWolfRiderActivation?.(G(),data.effect);
+     delete G().enemyImmediateWorker1074;delete G().pendingEnemyEvents1074;delete G().pendingEnemyMoves1074;delete G().pendingEnemyHeroEffects1074;
      // This snapshot carries the entire activation. Keep ordinary ledger diffs
      // from sending its damage, movement, or reactions again after unlocking.
      window.ascCombat33621?.rebase('immediate-enemy-result');
      window.ascHeroLedger33621?.rebase('immediate-enemy-result');
      window.ascResourceLedger33621?.rebase();
-     mpSend('ENEMY_ACTIVATION_RESULT1074',{token:data.token,beforeDigest:data.beforeDigest,enemyId:data.enemyId,sourceHash1074:C.source.sha256,state:serializableGameState()});
+     mpSend('ENEMY_ACTIVATION_RESULT1074',{token:data.token,beforeDigest:data.beforeDigest,enemyId:data.enemyId,sourceHash1074:C.source.sha256,
+      ...(sweep?{wolfRiderActivationSerial:en.statusEnemySerial33627}:{}),state:serializableGameState()});
     }catch(error){mpSend('ENEMY_ACTIVATION_ERROR1074',{token:data.token,error:String(error?.stack||error)})}finally{Math.random=oldRandom;immediateWorker=false;immediateJobId=null;immediateJobEnemy=null;window.ascEnemyImmediateWorker1074=false;delete G()?.enemyImmediateWorker1074;}
    });return;
   }
@@ -2593,7 +2604,7 @@ function installRoom(){
  }
  return out;
  };
- const busy0=window.busy;if(busy0)window.busy=function(){return !!window.ascTridentOfTheTides1061?.pending(G()).length||arcaneMissileSettlement1061?.game===G()||!!globalThis.ascAldricDrivingAssault1061?.current(G(),controlledHero())||aldricLocalStrikePending1061?.game===G()&&!!aldricLocalStrikePending1061||!!window.ascGarrukRelentlessFury1061?.pending(G(),controlledHero())||!!maulChoice()||!!window.ascAutomaticCountermeasure1061?.pendingForced(G())||choiceWaiters.size>0||immediatePending&&!immediateWorker||G()?.enemyRules1074?.pending?.some(e=>questEnemyChoice(e.sourceId))||busy0.apply(this,arguments)};
+ const busy0=window.busy;if(busy0)window.busy=function(){return !!window.ascTridentOfTheTides1061?.pending(G()).length||arcaneMissileSettlement1061?.game===G()||!!globalThis.ascAldricDrivingAssault1061?.current(G(),controlledHero())||aldricLocalStrikePending1061?.game===G()&&!!aldricLocalStrikePending1061||!!window.ascGarrukRelentlessFury1061?.pending(G(),controlledHero())||!!maulChoice()||!!window.ascAutomaticCountermeasure1061?.pendingForced(G())||choiceWaiters.size>0||immediatePending&&!immediateWorker||!immediateWorker&&window.ascEncounterEffects1070?.pendingWolfRiderSweep?.(G())||G()?.enemyRules1074?.pending?.some(e=>questEnemyChoice(e.sourceId))||busy0.apply(this,arguments)};
 }
 
 function install(){

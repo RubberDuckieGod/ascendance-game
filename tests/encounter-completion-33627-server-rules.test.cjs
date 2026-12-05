@@ -388,3 +388,129 @@ for(const severity of [2,5])test(`Shamanic Totem Severity ${severity} resolves o
   for(const field of ['gold','conditions','lyra','lootDeck','encDiscard','printedHazardCombat1070'])assert.deepEqual(restored[field],actual[field],field);
  }finally{for(const socket of clients)socket.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
 });
+
+for(const scenario of [
+ {severity:2,hidden:false,enemies:['E013']},
+ {severity:5,hidden:false,enemies:['E013','E004']},
+ {severity:7,hidden:true,enemies:['E013','E013','E004']},
+])test(`Wolf Rider Sweep room commits Severity ${scenario.severity} and awards its stocked 30 Gold once`,{timeout:25000},async()=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-room-wolf-rider-sweep-')),port=await freePort(),room='WOLF-RIDER-SWEEP',clients=[];
+ const W=require('../public/enemy-world-v1074.js'),E=require('../public/encounter-effects-v1070.js'),S=require('../public/status-rules-33627.js');
+ const card=require('../public/encounter-deck-rules-33624.js').catalog({}).find(card=>card.id==='EN023');
+ const save=fixture();
+ save.tiles['0,0']={id:'L001',name:'Forest Path',terrain:'Forest',traits:['Outdoor'],edges:{E:true},enemies:[]};
+ save.tiles['1,0']={id:'L003',name:'Woodland Clearing',terrain:'Forest',traits:['Outdoor'],edges:{W:true},enemies:[]};
+ save.encDeck=[{...card,fixedSeverity:scenario.severity}];save.encDiscard=[];save.activeEncounter320=null;
+ save.actions=3;Object.assign(save.lyra,{actions:3,x:1,conditions:scenario.hidden?['Hidden']:[]});
+ if(scenario.severity===5)save.heroHand=[{id:'H001-007',name:'Raise Shield',speed:'Reaction',cost:1,uid:'sweep-raise-shield'}];
+ const file=path.join(dir,room+'.json');
+ fs.writeFileSync(file,JSON.stringify({state:{game:save,adventureStarted32723:true}}));
+ let child;
+ const join=async hero=>{
+  const socket=await connect(port,room,hero);clients.push(socket);
+  await socket.wait(socket.send('JOIN',{}),m=>m.type==='ROOM_STATE');
+  return socket;
+ };
+ const match=type=>event=>event.type===type;
+ try{
+  child=await start(dir,port);
+  let owner=await join('Aldric'),peer=await join('Lyra');
+  assert.equal((await owner.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+  const drawn=await owner.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{source:'Travel',origin:{x:0,y:0,hero:'Aldric'}});
+  assert.equal(drawn.type,'EXPLORATION_COMMAND_ACK',drawn.data.reason);
+  const pending=drawn.data.result.pending,encounterSerial33621=pending.encounterSerial33621;
+  assert.equal(pending.card.id,'EN023');assert.equal(pending.severity,scenario.severity);
+  const request={id:'SWEEP-RESOLVE',encounterSerial33621};
+  const resolvedAt=owner.messages.length;
+  const committed=await owner.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',request);
+  assert.equal(committed.type,'EXPLORATION_COMMAND_ACK',committed.data.reason);
+  const opened=(await peer.canonical()).data.game;
+  const group=opened.tiles['0,0'].enemies;
+  assert.deepEqual(group.map(enemy=>enemy.workbookId),scenario.enemies);
+  assert.equal(group[0].hp,10-Number(scenario.severity===2));
+  assert.equal(group[0].max,10);
+  assert.equal(opened.gold,37);assert.deepEqual(opened.encDiscard,[]);
+  if(scenario.severity>=5&&!scenario.hidden){
+   const notice=await owner.wait(resolvedAt,match('ENEMY_ACTIVATION_PENDING1074'));
+   assert.equal(notice.data.enemyId,group[0].roomEnemyId3301);
+   const blocked=await owner.rpc('TURN_COMMAND','PASS');
+   assert.match(blocked.data.reason,/pending Enemy activation/);
+   const wrong=await peer.wait(peer.send('ENEMY_ACTIVATION_REQUEST1074',{sourceHash1074:W.C.source.sha256}),match('ENEMY_ACTIVATION_REJECTED1074'));
+   assert.match(wrong.data.reason,/active Hero/);
+
+   // A restart before either activation preserves the exact queue and wakes its owner.
+   for(const socket of clients)socket.close();
+   await stop(child);child=await start(dir,port);
+   owner=await join('Aldric');peer=await join('Lyra');
+   await owner.wait(0,match('ENEMY_ACTIVATION_PENDING1074'));
+   for(let i=0;i<group.length;i++){
+    const job=(await owner.wait(owner.send('ENEMY_ACTIVATION_REQUEST1074',{sourceHash1074:W.C.source.sha256}),match('ENEMY_ACTIVATION_RESOLVE1074'))).data;
+    assert.equal(job.enemyId,group[i].roomEnemyId3301);
+    assert.equal(job.effect.sourceId,'EN023');
+    const state=structuredClone(job.state),game=state.game,enemy=W.find(game,job.enemyId).en;
+    if(i===0){
+     const sourceUid=enemy.enemyUid1074||enemy.roomEnemyId3301;
+     const choiceId='wolf-rider-raise-shield';
+     const hitId=`${W.phaseToken(game)}:${sourceUid}:1/1`;
+     const defense=(await owner.wait(owner.send('ENEMY_CHOICE_REQUEST1074',{id:choiceId,
+      phaseTxnId:job.token,sourceHash1074:job.sourceHash1074,sourceUid:job.enemyId,braceStage:'play',
+      shieldUid:'sweep-raise-shield',generalActions:3,damage:1,attack:{hitId,heroKey:'0,0',enemyKey:'0,0'}}),
+     match('ENEMY_CHOICE_OFFER1074'))).data;
+     assert.ok(defense.options.some(option=>option.id==='raise-shield'));
+     await owner.wait(owner.send('ENEMY_CHOICE_RESPONSE1074',{id:choiceId,optionId:'decline'}),match('ENEMY_CHOICE_RESULT1074'));
+    }
+    const serial=enemy.statusEnemySerial33627=Number(enemy.statusEnemySerial33627||0)+1;
+    const turnToken=`wolf-rider-test:${job.enemyId}:${serial}`;
+    S.start(enemy,{token:turnToken,round:game.round});
+    W.activationStart(game,enemy);W.activationEnd(game,enemy);
+    S.end(enemy,{token:turnToken,round:game.round});
+    E.recordWolfRiderActivation(game,job.effect);
+    const packet={token:job.token,beforeDigest:job.beforeDigest,enemyId:job.enemyId,sourceHash1074:job.sourceHash1074,
+     wolfRiderActivationSerial:serial,state};
+    const sendResult=body=>owner.wait(owner.send('ENEMY_ACTIVATION_RESULT1074',body),event=>/^ENEMY_ACTIVATION_(?:ACK|REJECTED)1074$/.test(event.type));
+    if(i===0){
+     assert.match((await sendResult({...packet,wolfRiderActivationSerial:0})).data.reason,/exactly the current Wolf Rider/);
+     const missing=structuredClone(packet);
+     missing.state.game.enemyRules1074.pending=[];
+     assert.match((await sendResult(missing)).data.reason,/exactly the current Wolf Rider/);
+     const blocker=file+'.tmp';fs.mkdirSync(blocker);
+     try{
+      assert.match((await sendResult(packet)).data.reason,/Wolf Rider Sweep could not be saved/);
+      const saved=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+      assert.equal(E.pendingWolfRiderSweep(saved).targetUid,job.enemyId);
+     }finally{fs.rmdirSync(blocker)}
+    }
+    const ack=await sendResult(packet);
+    assert.equal(ack.type,'ENEMY_ACTIVATION_ACK1074',ack.data.reason);
+    const gameAfter=(await peer.canonical()).data.game;
+    assert.equal(gameAfter.round,1);
+    assert.equal(gameAfter.phase,'Hero Phase');
+    assert.equal(gameAfter.actions,3);
+    assert.equal(E.wolfRiderActivated(gameAfter,W.find(gameAfter,job.enemyId).en),true);
+    assert.equal(gameAfter.gold,37);
+   }
+  }else assert.equal(E.pendingWolfRiderSweep(opened),undefined);
+  const ready=(await peer.canonical()).data.game;
+  assert.equal(E.pendingWolfRiderSweep(ready),undefined);
+  assert.deepEqual(ready.lyra.conditions,save.lyra.conditions);
+  const replay=await owner.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',request);
+  if(scenario.severity===5)assert.equal(replay.type,'EXPLORATION_COMMAND_REJECTED','the persisted result leaves no pending draw to replay');
+  else assert.equal(replay.data.duplicate,true);
+  assert.deepEqual((await peer.canonical()).data.game.encDiscard,[]);
+  for(let i=0;i<group.length;i++){
+   const enemy=group[i],killed=await owner.rpc('COMBAT_COMMAND',null,{changes:[{enemyId:enemy.roomEnemyId3301,hpDelta:-enemy.hp,remove:true}]});
+   assert.equal(killed.type,'COMBAT_COMMAND_ACK',killed.data.reason);
+   const current=(await peer.canonical()).data.game;
+   assert.equal(current.gold,i===group.length-1?67:37);
+  }
+  const ended=(await peer.canonical()).data.game;
+  assert.equal(ended.activeEncounter320,null);
+  assert.deepEqual(ended.encDiscard.map(card=>card.id),['EN023']);
+  for(const socket of clients)socket.close();
+  await stop(child);child=await start(dir,port);
+  const rejoined=await join('Aldric'),restored=(await rejoined.canonical()).data.game;
+  assert.equal(restored.gold,67);
+  assert.deepEqual(restored.encDiscard.map(card=>card.id),['EN023']);
+  assert.equal(E.pendingWolfRiderSweep(restored),undefined);
+ }finally{for(const socket of clients)socket.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
+});

@@ -20,7 +20,10 @@ function install(){
  if(installed)return;installed=true;
  window.spendDifficultMove33627=spendDifficultMove;
  const access=window.merchantAccess;
- window.merchantAccess=function(h){const legacy=access.apply(this,arguments);if(g?.campaign?.downtime&&legacy?.ok===false)return legacy;if(g?.activeMerchant?.closed){const p=R.position(g,h);if(p&&g.activeMerchant.locationKey===`${p.x},${p.y}`)return R.access(g,h)||{ok:false,reason:'This merchant offer has been used.',rarities:[]}}return R.offer(g,h)?R.access(g,h):legacy};
+ window.merchantAccess=function(h){const legacy=access.apply(this,arguments);if(g?.campaign?.downtime&&legacy?.ok===false)return legacy;if(g?.activeMerchant?.closed){const p=R.position(g,h);if(p&&g.activeMerchant.locationKey===`${p.x},${p.y}`)return R.access(g,h)||{ok:false,reason:'This merchant offer has been used.',rarities:[]}}if(R.blockedByGuards(g,h))return {ok:false,reason:'Defeat all Merchant Under Guard opponents to trade here.',rarities:[]};
+  const here=R.position(g,h),active=g.activeMerchant;
+  if(active?.sourceCard==='EN011'&&here&&active.locationKey===`${here.x},${here.y}`)return R.access(g,h)||{ok:false,reason:'Merchant Under Guard is unavailable here.',rarities:[]};
+  return R.offer(g,h)?R.access(g,h):legacy};
  const price=window.merchantPrice;
  window.merchantPrice=function(a,def){if(g?.campaign?.downtime!==true&&R.offer(g,inventoryHero())){const quote=R.quote(g,inventoryHero(),def.id);if(!quote.error)return quote.price}return price.apply(this,arguments)};
  const buy=window.merchantBuyEquipment;
@@ -93,12 +96,12 @@ function install(){
  const resolve=window.resolveEnc;
  window.resolveEnc=async function(){
   const p=pEnc,network=remote();const result=await resolve.apply(this,arguments);
-  if(!network&&p&&pEnc!==p&&['EN011','EN029'].includes(p.card?.id)){
+  if(!network&&p&&pEnc!==p&&p.card?.id==='EN029'){
    const active=g.activeEncounter320,token=active?.id===p.card.id?active.token:null;
    const enemies=token?Object.values(g.tiles||{}).flatMap(t=>t.enemies||[]).filter(e=>e.encounterToken===token):[];
    const offer=R.encounterOffer(g,p,enemies);if(offer?.error)log(offer.error);redraw();
   }
-  if(p&&pEnc!==p&&(p.card?.id==='EN029'||p.card?.id==='EN011'&&Number(p.severity??p.roll)<=2)){const h=controlledHero();if(!network||p.hero===h||p.roomHero3300===h||p.origin?.hero===h){const show=()=>{if(!R.access(g,h))return;log('Merchant access is available. Choose Buy to add an item to inventory; a new Hero turn is not required.');if(purchasePending||document.querySelector('#inventoryOverlay:not(.hidden)'))return;window.openInventoryScreen?.('merchant');window.switchInventoryScreen?.('merchant')};if(network)setTimeout(show,50);else show()}}
+  if(p&&pEnc!==p&&p.card?.id==='EN029'){const h=controlledHero();if(!network||p.hero===h||p.roomHero3300===h||p.origin?.hero===h){const show=()=>{if(!R.access(g,h))return;log('Merchant access is available. Choose Buy to add an item to inventory; a new Hero turn is not required.');if(purchasePending||document.querySelector('#inventoryOverlay:not(.hidden)'))return;window.openInventoryScreen?.('merchant');window.switchInventoryScreen?.('merchant')};if(network)setTimeout(show,50);else show()}}
   return result;
  };
  const search=window.searchResolveWorkbook;

@@ -81,7 +81,7 @@ function install(){
    }
    for(const message of result?.messages||[])log(p.card.name+': '+message);
    log('Encounter resolved: '+p.card.id+' '+p.card.name+'.');render();if(!online())mpScheduleState();
-   if(p.card.id==='EN038'&&g.activeMerchant?.sourceCard==='EN038'){window.openInventoryScreen?.('merchant');window.switchInventoryScreen?.('merchant')}
+   if(result?.guardedMerchant?.opened||p.card.id==='EN038'&&g.activeMerchant?.sourceCard==='EN038'){window.openInventoryScreen?.('merchant');window.switchInventoryScreen?.('merchant')}
    return result;
   }finally{busy=false;render()}
  };
@@ -275,6 +275,7 @@ function install(){
  }
  const originalRender=window.render;if(typeof originalRender==='function')window.render=function(){
   if(typeof g!=='undefined'&&g&&!boundRoom()){
+   window.ascMerchantTerrainRules33627?.completeGuardedOffer(g);
    const scoutPaid=scout?.settle(g).find(row=>row.gold>0);
    if(scoutPaid)window.ascHotfix1067.ledger(g,g.goldLedger1067,{source:'Encounter reward',hero:scoutPaid.hero,cardId:scoutPaid.cardId,detail:scoutPaid.name});
    const prior=g.goldLedger1067;
