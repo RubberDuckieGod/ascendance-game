@@ -670,6 +670,99 @@ test('Ironspine Loot: Q027 paid final Anchor and Emberhand defeat award one Embe
  expect(await page.evaluate(inspectIronspineAward,item)).toMatchObject({item:['LT168'],stored:[],status:'Completed'});
 });
 
+function prepareSurveyCacheCheckpoint(){
+ const heroes=[...g.partyHeroes];init('Q026',heroes);
+ const campaign=g.campaign,instance='deepdelver-survey-native';
+ const rescue={event:'WE009',quest:'Q025',day:1,outcome:'Completed'};
+ Object.assign(campaign,{instanceId32537:instance,masterworksDowntime1061:true,masterworksDowntimeAuthority1061:instance,
+  currentQuest:'Q026',activeEvent:'WE009',day:2,downtime:false,campaignEnded:false,c3Instability:3,
+  history:[rescue],lastQuestOutcome:rescue,questStatus:{Q025:'Completed',Q026:'Available',Q027:'Available'}});
+ for(const [location,tileKey,y] of [['L094','0,-1',-1],['L098','0,-2',-2]]){
+  const authored=g.pool.find(tile=>tile.id===location);
+  if(!authored)throw Error('Missing Q026 tile '+location);
+  g.tiles[tileKey]={...structuredClone(authored),enemies:[],revealed:true,visited:true,revealResolved:true};
+  genericQuestReveal(g.tiles[tileKey],0,y);
+  g.tiles[tileKey].enemies=[];
+ }
+ g.pool=g.pool.filter(tile=>!['L094','L098'].includes(tile.id));
+ const caches=Object.values(campaign.c34Quest.objectives);
+ if(caches.length!==(heroes.length===1?1:2))throw Error('Wrong fresh Q026 Cache count.');
+ for(const cache of caches.slice(0,-1))cache.hp=0;
+ g.partyQuestItems=[];g.hero={x:0,y:-2};g.actions=3;g.round=4;g.phase='Hero Phase';
+ g.activeHero=g.turnHero='Aldric';
+}
+
+function surveyMapView(game=g){
+ const c=game.campaign,q=c.c34Quest;
+ return {quest:c.currentQuest,status:c.questStatus[c.currentQuest],actions:game.actions,
+  map:game.partyQuestItems.filter(item=>item==='LT167'),stock:game.lootDeck.filter(item=>item==='LT167'),
+  objectives:Object.values(q.objectives).map(row=>[row.loc,row.hp,row.max]),network:c.c3SurveyNetworkRestored===true,
+  vault:Object.values(game.tiles).some(tile=>tile.id==='L100'&&tile.revealed!==false),
+  award:Object.values(c.questRewardReceipts33622||{}).filter(row=>row.quest==='Q026').map(row=>row.questItems)};
+}
+
+async function startRelayAfterSurvey(page){
+ const proceed=page.getByRole('button',{name:/^Proceed to Downtime/});
+ await declineDeepheartVisit(page);
+ if(await proceed.isVisible())await proceed.click();
+ const begin=page.locator('#questTransition').getByRole('button',{name:/^Begin Q027/});
+ await expect(async()=>{await declineDeepheartVisit(page);await begin.click({timeout:1500})}).toPass({timeout:8000});
+ await page.locator('#questNarrativeBegin3341').click({timeout:8000});
+ await page.waitForFunction(()=>g.campaign.currentQuest==='Q027'&&!g.campaign.downtime,null,{timeout:8000});
+}
+
+test('Deepdelver Survey Map: solo earns the Map from one paid Cache and reveals the printed Relay route with a damaged Anchor',async({page})=>{
+ await open(page);
+ await page.evaluate(source=>{init('Q001',['Aldric']);(0,eval)('('+source+')')();lobbyClose();render()},prepareSurveyCacheCheckpoint.toString());
+ expect(await page.evaluate(surveyMapView)).toMatchObject({quest:'Q026',actions:3,map:[],stock:[],objectives:[['L098',1,1]],network:false});
+ await page.locator('#questObjectivePanel').getByRole('button',{name:/Quest Interaction/}).click();
+ await expect.poll(()=>page.evaluate(surveyMapView)).toMatchObject({quest:'Q026',status:'Completed',map:['LT167'],stock:[],network:false});
+ await startRelayAfterSurvey(page);
+ await expect.poll(()=>page.evaluate(surveyMapView)).toMatchObject({quest:'Q027',status:'Available',map:['LT167'],
+  objectives:[['L100',1,2],['L100',2,2]],vault:false});
+ await page.evaluate(()=>{
+  const order=['L098','L100'];
+  g.pool=[...order.map(id=>g.pool.find(card=>card.id===id)),...g.pool.filter(card=>!order.includes(card.id))];
+  const seam=g.encDeck.find(card=>card.id==='EN049');
+  g.encDeck=[seam,...g.encDeck.filter(card=>card!==seam)];render();
+ });
+ await deepCoastExplore(page,['L098'],'N');
+ await declineDeepheartVisit(page);
+ await page.evaluate(()=>move(0,-1));
+ await page.waitForFunction(()=>g.hero.y===-1);
+ await page.waitForFunction(()=>pEnc?.card?.id==='EN049',null,{timeout:5000});
+ await page.locator('#resolveEnc').click({timeout:5000});
+ await declineDeepheartVisit(page);
+ if(await page.evaluate(()=>g.phase==='Hero Phase'&&heroActionCount('Aldric')===0))
+  await page.locator('#pass32521').click({timeout:3000});
+ await expect.poll(async()=>{
+  await declineDeepheartVisit(page);
+  if(await page.locator('#explore').isEnabled())return 'ready';
+  return page.evaluate(()=>JSON.stringify({phase:g.phase,round:g.round,ap:g.actions,busy:busy(),foes:(cur()?.enemies||[]).map(e=>e.name),
+   location:cur()?.id,pool:g.pool.map(tile=>tile.id),legal:legal(g.pool.find(tile=>tile.id==='L100'),heroPos('Aldric'))}));
+ }).toBe('ready');
+ await deepCoastExplore(page,['L100'],'N');
+ await expect.poll(()=>page.evaluate(surveyMapView)).toMatchObject({quest:'Q027',map:['LT167'],vault:true,
+  objectives:[['L100',1,2],['L100',2,2]]});
+});
+
+test('Deepdelver Survey Map: hosted final Cache pays once and typed Relay setup carries the damaged Anchor through rejoin',async({browser})=>{
+ const connected=await room(browser,2,{hostHero:'Aldric',fromDisk:true,orderedJoin:true,restoreRound:4,prepare:prepareSurveyCacheCheckpoint});
+ const [host,peer]=connected.pages;
+ const read=async()=>host.evaluate(surveyMapView,await canonical(host));
+ try{
+  await claimDeepheartTurn(host,'Aldric');
+  await expect.poll(read).toMatchObject({quest:'Q026',actions:3,map:[],objectives:[['L098',0,1],['L098',1,1]]});
+  await host.locator('#questObjectivePanel').getByRole('button',{name:/Quest Interaction/}).click();
+  await expect.poll(read).toMatchObject({quest:'Q026',status:'Completed',map:['LT167'],stock:[],award:[['LT167']],network:false});
+  await startRelayAfterSurvey(host);
+  await expect.poll(read).toMatchObject({quest:'Q027',status:'Available',map:['LT167'],objectives:[['L100',1,2],['L100',2,2],['L100',2,2]]});
+  await rejoinBeaconOrChains(peer,connected.code,'Q027');
+  await expect.poll(()=>peer.evaluate(surveyMapView)).toMatchObject({quest:'Q027',map:['LT167'],award:[['LT167']],
+   objectives:[['L100',1,2],['L100',2,2],['L100',2,2]]});
+ }finally{await connected.close()}
+});
+
 test('Ironspine Loot: Q029 awards one Clan Key and Q035 ignores the first actual Pursuit spawn through save and reload',async({page})=>{
  await open(page);
  await page.evaluate(prepareIronspineQuest,{quest:'Q029',event:'WE010',site:'L108'});
