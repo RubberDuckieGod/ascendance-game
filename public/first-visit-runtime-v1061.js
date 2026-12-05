@@ -152,8 +152,8 @@ function encounterRewardPanel(gg,h,tile,tileKey,priorRecipient){
  box.append(make('strong',choice.name));
  const record=rewardAt(gg,tileKey,tile.id);
  if(record?.stage==='ready'&&record.hero===h){
-  box.append(make('div','Choose one reward.'));
-  const available=connected()&&!busy&&!pending()&&gg.phase==='Hero Phase'&&!gg.campaign?.downtime&&!gg.campaign?.campaignEnded&&R.clear(tile)&&Number(globalThis.ascStatusRules33627?.body(gg,h)?.hp)>0;
+  box.append(make('div',choice.cost?'Activate Dormant Gateway for 1 Action and choose one reward.':'Choose one reward.'));
+  const available=connected()&&!busy&&!pending()&&(!choice.cost||currentTurn()===h)&&gg.phase==='Hero Phase'&&!gg.campaign?.downtime&&!gg.campaign?.campaignEnded&&R.clear(tile)&&Number(globalThis.ascStatusRules33627?.body(gg,h)?.hp)>0;
   const list=make('div');list.style.cssText='display:grid;gap:6px;margin-top:6px';
   const options=choice.options(gg,tile,h);
   const recipients=choice.recipients?.(gg,tile,h)||[];

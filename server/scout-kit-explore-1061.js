@@ -25,7 +25,7 @@ function legalPlacements(g,h,tile,chosenDirection,origin=status.position(g,h)){
   for(let rotation=0;rotation<4;rotation++){
    const edges=Object.fromEntries(directions.map((direction,j)=>[direction,tile.edges?.[directions[(j+4-rotation)%4]]??0]));
    if(!open(edges[directions[(i+2)%4]]))continue;
-   const required=locations.caveEntranceRequiredConnection(g,tile,x,y,edges)??locations.q055RequiredConnection(g,tile,x,y,edges)??locations.q059RequiredConnection(g,tile,x,y,edges)??locations.q060RequiredConnection(g,tile,x,y,edges)??locations.q035RequiredConnection(g,tile,x,y,edges);
+   const required=locations.q003PortalRequiredConnection(g,tile,x,y,edges,origin)??locations.caveEntranceRequiredConnection(g,tile,x,y,edges)??locations.q055RequiredConnection(g,tile,x,y,edges)??locations.q059RequiredConnection(g,tile,x,y,edges)??locations.q060RequiredConnection(g,tile,x,y,edges)??locations.q035RequiredConnection(g,tile,x,y,edges);
    if(required===false)continue;
    if(required==null&&tile.required&&!directions.some((direction,j)=>{
     const [nx,ny]=offsets[j],adjacent=g.tiles?.[`${x+nx},${y+ny}`];
