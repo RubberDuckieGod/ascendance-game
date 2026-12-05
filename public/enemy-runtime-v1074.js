@@ -406,6 +406,8 @@ function incoming(en,amount,opts={}){
   if(online()&&gg.phase==='Hero Phase'&&!immediateWorker)event.lavaAttack1061=attackId;
  }
  if(online()&&gg.phase==='Hero Phase'&&en.roomEnemyId3301&&!counter&&!phaseStrike){(gg.pendingEnemyEvents1074??=[]).push({enemyId:en.roomEnemyId3301,incoming:num(baseAmount),attack:event,beforeState:before,afterDamage:result.damage,sourceHash1074:C.source.sha256});for(const [h,hp]of Object.entries(heroHpBefore)){const delta=num(S.body(gg,h)?.hp)-hp;if(delta)(gg.pendingEnemyHeroEffects1074??=[]).push({eventId:event.eventId,hero:h,hpDelta:delta})}}
+ if(!roomBound&&gg.phase==='Hero Phase'&&event.attackerId&&event.attackerKind!=='enemy'&&event.attackerKind!=='environment')
+  window.ascTridentOfTheTides1061?.record(gg,event.attackerId,en,{eventId:event.eventId,hpBefore:beforeHitHp});
  if(result.defeated&&W.q039IsMatron(gg,en)&&!boundObjectiveRoom())queueMicrotask(()=>{
   if(G()===gg&&W.q039Victory(gg))window.checkGenericQuestObjective?.();
  });
@@ -1872,6 +1874,46 @@ function renderMaulChoice(){
  anchor.append(group);
 }
 
+let settlingTidalPull=false;
+function renderTidalPull(){
+ document.getElementById('tidalPullChoice1061')?.remove();
+ const game=G(),rules=window.ascTridentOfTheTides1061;
+ const [offer]=rules?.pending(game,online()?controlledHero():undefined)||[];
+ const anchor=document.getElementById('questObjectiveStatus');
+ if(!offer||!anchor)return;
+ const target=W.find(game,offer.target,false)?.en,group=document.createElement('div');
+ group.id='tidalPullChoice1061';group.className='panel';
+ group.setAttribute('role','group');group.setAttribute('aria-label','Tidal Pull');
+ const label=document.createElement('b');label.textContent=`Tidal Pull — move ${target?.name||'the Enemy'}?`;group.append(label);
+ const moves=offer.moves.map(move=>({...move,name:`${move.direction} to ${move.name}`}));
+ for(const option of [{tileKey:rules.decline,name:'Decline Tidal Pull'},...moves]){
+  const button=document.createElement('button');button.type='button';button.textContent=option.name;
+  button.disabled=settlingTidalPull;
+  button.onclick=async()=>{
+   if(settlingTidalPull||!rules.pending(G(),offer.hero).some(row=>row.id===offer.id))return;
+   settlingTidalPull=true;renderTidalPull();
+   const choice={offerId:offer.id,destination:option.tileKey};
+   try{
+    if(online())await ascMechanics33621.command(rules.op,choice,offer.hero);
+    else if(!boundObjectiveRoom()){
+     const result=rules.decide(game,offer.hero,choice,options());
+     if(result.error)log(result.error);
+     else if(result.moved){
+      if(target?.hp>0&&window.ascArcaneWard1061){
+       const ward=resolveArcaneWard1061(game,target,offer.from,result.tileKey);
+       if(ward?.credited)window.ascHealingSummonsRules33627.divineResolve(game,'Vaelis',target,{log});
+      }
+      if(target?.hp>0)localForcedCountermeasure(game,target,{entryId:offer.id,sourceHero:offer.hero,from:offer.from,to:result.tileKey});
+      log(`Tidal Pull: ${target?.name||'the Enemy'} moves to ${game.tiles[result.tileKey].name}.`);
+     }
+    }
+   }finally{settlingTidalPull=false;render();}
+  };
+  group.append(button);
+ }
+ anchor.append(group);
+}
+
 function recordMove(h,from,forced,cost,free=false,source={}){
  const gg=G(),to=W.key(S.position(gg,h));if(!to||from===to)return;
  const ordinary=source.ordinaryPaid||source.freeMoveAction;
@@ -2386,7 +2428,7 @@ function installRoom(){
  }
  return out;
  };
- const busy0=window.busy;if(busy0)window.busy=function(){return arcaneMissileSettlement1061?.game===G()||!!globalThis.ascAldricDrivingAssault1061?.current(G(),controlledHero())||aldricLocalStrikePending1061?.game===G()&&!!aldricLocalStrikePending1061||!!window.ascGarrukRelentlessFury1061?.pending(G(),controlledHero())||!!maulChoice()||!!window.ascAutomaticCountermeasure1061?.pendingForced(G())||choiceWaiters.size>0||immediatePending&&!immediateWorker||G()?.enemyRules1074?.pending?.some(e=>questEnemyChoice(e.sourceId))||busy0.apply(this,arguments)};
+ const busy0=window.busy;if(busy0)window.busy=function(){return !!window.ascTridentOfTheTides1061?.pending(G()).length||arcaneMissileSettlement1061?.game===G()||!!globalThis.ascAldricDrivingAssault1061?.current(G(),controlledHero())||aldricLocalStrikePending1061?.game===G()&&!!aldricLocalStrikePending1061||!!window.ascGarrukRelentlessFury1061?.pending(G(),controlledHero())||!!maulChoice()||!!window.ascAutomaticCountermeasure1061?.pendingForced(G())||choiceWaiters.size>0||immediatePending&&!immediateWorker||G()?.enemyRules1074?.pending?.some(e=>questEnemyChoice(e.sourceId))||busy0.apply(this,arguments)};
 }
 
 function install(){
@@ -2601,7 +2643,7 @@ function install(){
  };
  const questAction=window.genericQuestAction;window.genericQuestAction=function(kind){if(G()?.campaign?.currentQuest==='Q030'&&kind==='primary')return chainLock();return questAction.apply(this,arguments)};
  const credit=window.creditKill3259;if(credit)window.creditKill3259=function(h,en){if(en?.noXp1074||en?.noLoot1074){log((en.name||'Summon')+' is Summoned: no XP or loot.');return}return credit.apply(this,arguments)};
- const render0=window.render;window.render=function(){if(rendering)return render0.apply(this,arguments);rendering=true;try{patchCatalog();ensure();const r=render0.apply(this,arguments);controls();renderDrivingAssault1061();renderMaulChoice();renderForcedCountermeasure();renderTimeStop1061();renderRelentlessFury1061();renderTitanFollowUp1061();renderRampage1061();if(!boundObjectiveRoom()&&G()?.campaign?.currentQuest==='Q054')syncQuestChoices();const release=document.querySelector('.frontVersion32714');if(release)release.textContent='v10.78';return r}finally{rendering=false}};
+ const render0=window.render;window.render=function(){if(rendering)return render0.apply(this,arguments);rendering=true;try{patchCatalog();ensure();const r=render0.apply(this,arguments);controls();renderDrivingAssault1061();renderMaulChoice();renderTidalPull();renderForcedCountermeasure();renderTimeStop1061();renderRelentlessFury1061();renderTitanFollowUp1061();renderRampage1061();if(!boundObjectiveRoom()&&G()?.campaign?.currentQuest==='Q054')syncQuestChoices();const release=document.querySelector('.frontVersion32714');if(release)release.textContent='v10.78';return r}finally{rendering=false}};
  const init0=window.init;window.init=function(){const out=init0.apply(this,arguments);ensure();return out};
  const complete=window.encounterCompletion320;if(complete)window.encounterCompletion320=function(){const token=G()?.activeEncounter320?.token,out=complete.apply(this,arguments);if(token&&!G()?.activeEncounter320?.token){W.encounterEnd(G(),options());scheduleDrain()}return out};
  const command=ascMechanics33621.command;ascMechanics33621.command=async function(op,args,h){if(op==='ENEMY_INTERACT_1074'&&!online())return interact(args.interaction?.kind||args.kind,args.interaction?.id||args.id);if(op==='Q030_CHAIN_LOCK_1074'&&!online())return chainLock(args.lockId);return command.apply(this,arguments)};

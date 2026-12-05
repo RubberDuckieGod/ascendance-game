@@ -290,7 +290,6 @@ function afterExtraAttack(h,c,q,damage,dead,ctx,forBasic=false){let en=q?.en,s=e
   }
  }
  if(dead&&eq(h,'EQ033')&&markOnce(h,'eq033move','round')&&confirm('Dragon Lance — Skewer: move 1 connected Location for free?'))freeMove(h,'Skewer',1)
- if(damage>0&&eq(h,'EQ034')&&markOnce(h,'eq034','round')&&en.hp>0&&confirm(`Trident of the Tides — Tidal Pull: move ${en.name}?`)){let ref=enemyRef(en);if(ref)moveEnemy(h,ref,'Tidal Pull')}
  if(eq(h,'EQ035')&&damage>0){let other=secondEnemy(q,en);if(other&&confirm(`Glaive of the Eclipse — Sweeping Arc: deal 2 damage to ${other.name}?`))directEnemy(h,{en:other,t:q.t},2,'Sweeping Arc')}
  if(dead&&eq(h,'EQ039')){logx("Assassin's Dirk — Silent Killer: move up to 2 connected Locations.");freeMove(h,'Silent Killer',2)}
  if(damage>0&&eq(h,'EQ042')){logx('Shadowfang — Fade Away: may move up to 2 connected Locations.');if(confirm('Fade Away: move?'))freeMove(h,'Fade Away',2)}

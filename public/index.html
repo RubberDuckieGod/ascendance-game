@@ -10244,6 +10244,10 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
      const quickField=window.ascQuickStrike1061?.field;
      const maulField=window.ascMaulOfTheMountain1061?.field;
      if(maulField){if(data.maulOfTheMountain1061)g[maulField]=data.maulOfTheMountain1061;else delete g[maulField]}
+     const tidalField=window.ascTridentOfTheTides1061?.field;
+     if(tidalField&&Object.hasOwn(data,tidalField)){
+       if(data[tidalField])g[tidalField]=clone(data[tidalField]);else delete g[tidalField];
+     }
      if(quickField&&data.quickStrike1061){
        for(const [h,offer] of Object.entries(data.quickStrike1061)){
          const turn=window.ascStatusRules33627?.body(g,h)?.statusActivation33627;
@@ -11313,6 +11317,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
 <script src="mechanics-rules-33621.js?v=33625"></script>
 <script src="quick-strike-rules-1061.js"></script>
 <script src="maul-of-the-mountain-1061.js"></script>
+<script src="trident-of-the-tides-1061.js"></script>
 <script src="wand-shadows-1061.js"></script>
 <script src="mechanics-runtime-33621.js?v=33625"></script>
 <script src="downtime-rules-33622.js"></script>

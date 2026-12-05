@@ -556,6 +556,86 @@ test('Mira may interrupt Earthbreaker’s forced entry on another Hero’s turn 
  assert.equal((await resumed.rpc('MECHANICS_COMMAND',Rule.forcedChoice,answer)).data.duplicate,true);
 });
 
+test('Tidal Pull spends only the verified legal move and pauses for Mira on the exact new entry',async()=>{
+ const rule=require('../public/trident-of-the-tides-1061.js'),reaction=require('../public/automatic-countermeasure-1061.js');
+ const card={id:reaction.cardId,uid:'trident-entry-reaction',name:'Automatic Countermeasure',cost:0,speed:'Reaction'};
+ const {a,b,name}=await room('E001',{peer:'Mira',enemy:{hp:4},setup(g,enemy){
+  g.partyHeroes=['Lyra','Mira'];g.equipped.Lyra.Weapon=rule.id;
+  g.heroRuntimeStates={Mira:{hp:8,maxHp:9,x:1,y:0,actions:0,conditions:[],deck:[],hand:[card],discard:[]}};
+  g.tiles['0,0'].enemies.push({...copy(enemy),enemyUid1074:'another-raider',hp:6});
+ }});
+ const damage=async amount=>{
+  const attack=await hit(a,amount,{weaponAttack:true,attackerKind:'hero'});
+  assert.equal(attack.ack.type,'COMBAT_COMMAND_ACK',attack.ack.data.reason);
+ };
+ const pay=async()=>assert.equal((await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:'paid-trident-attack',combatPending33621:true})).type,'TURN_COMMAND_ACK');
+ await damage(0);
+ assert.deepEqual(rule.pending((await a.canonical()).data.game),[]);
+ await pay();await damage(1);
+ const firstGame=(await b.canonical()).data.game,[first]=rule.pending(firstGame);
+ const enemyId=firstGame.tiles['0,0'].enemies[0].roomEnemyId3301;
+ assert.equal(firstGame.tiles['0,0'].enemies[0].hp,3);
+ assert.deepEqual(first.moves.map(row=>[row.tileKey,row.direction]),[['1,0','Push']]);
+ assert.match((await a.rpc('TURN_COMMAND','PASS')).data.reason,/Tidal Pull/);
+ const answer=(actor,offer,destination,id)=>actor.rpc('MECHANICS_COMMAND',rule.op,{offerId:offer.id,destination,id});
+ assert.equal((await answer(b,first,'1,0')).type,'MECHANICS_COMMAND_REJECTED');
+ assert.equal((await answer(a,first,'2,0')).type,'MECHANICS_COMMAND_REJECTED');
+ assert.equal((await answer(a,first,rule.decline)).data.result.declined,true);
+ const declined=(await a.canonical()).data.game;
+ assert.equal(declined[rule.field].used.Lyra,undefined);
+ assert.equal(declined.tiles['0,0'].enemies[0].hp,3);
+ await pay();await damage(1);
+ const [second]=rule.pending((await a.canonical()).data.game);
+ const file=path.join(dir,name+'.json');fs.mkdirSync(file+'.tmp');
+ try{assert.match((await answer(a,second,'1,0','tidal-push')).data.reason,/Tidal Pull choice could not be saved/);}
+ finally{fs.rmdirSync(file+'.tmp');}
+ const held=(await b.canonical()).data.game;
+ assert.deepEqual(rule.pending(held),[second]);assert.equal(held.tiles['0,0'].enemies[0].hp,2);
+ const pushed=await answer(a,second,'1,0','tidal-push');
+ assert.equal(pushed.type,'MECHANICS_COMMAND_ACK',pushed.data.reason);
+ assert.equal(pushed.data.result.countermeasurePending,true);
+ assert.equal((await answer(a,second,'1,0','tidal-push')).data.duplicate,true);
+ const afterMove=(await b.canonical()).data.game,entry=reaction.pendingForced(afterMove);
+ assert.equal(afterMove.tiles['1,0'].enemies[0].roomEnemyId3301,enemyId);
+ assert.equal(afterMove[rule.field].used.Lyra,second.turn);
+ assert.equal(entry.enemyId,enemyId);assert.equal(entry.cardUid,card.uid);
+ const accepted=await b.rpc('MECHANICS_COMMAND',reaction.forcedChoice,{entryId:entry.entryId,accept:true});
+ assert.equal(accepted.data.result.countermeasure.hpAfter,0);
+ await pay();await damage(1);
+ const saved=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+ assert.deepEqual(rule.pending(saved),[]);assert.equal(saved.tiles['0,0'].enemies[0].hp,5);
+ assert.equal(saved[rule.field].used.Lyra,second.turn);
+ assert.deepEqual(saved.heroRuntimeStates.Mira.discard,[card]);assert.deepEqual(saved.tiles['1,0'].enemies,[]);
+});
+
+test('Tidal Pull can trigger on Aldric’s actual turn after Lyra already used it on hers in the same round',async()=>{
+ const rule=require('../public/trident-of-the-tides-1061.js');
+ const card={id:'H001-013',uid:'tidal-coordinated-strike',name:'Coordinated Strike',cost:2,speed:'Action'};
+ const {a,b}=await room('E001',{setup(g,enemy){
+  g.equipped.Lyra.Weapon=rule.id;g.heroHand=[card];
+  g.tiles['0,0'].enemies.push({...copy(enemy),enemyUid1074:'tidal-grant-target'});
+ }});
+ assert.equal((await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,combatPending33621:true})).type,'TURN_COMMAND_ACK');
+ const firstHit=await hit(a,1,{weaponAttack:true});
+ assert.equal(firstHit.ack.type,'COMBAT_COMMAND_ACK',firstHit.ack.data.reason);
+ const [first]=rule.pending((await a.canonical()).data.game);
+ const firstPush=await a.rpc('MECHANICS_COMMAND',rule.op,{offerId:first.id,destination:'1,0'});
+ assert.equal(firstPush.type,'MECHANICS_COMMAND_ACK',firstPush.data.reason);
+ assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ assert.equal((await b.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-2,combatPending33621:true})).type,'TURN_COMMAND_ACK');
+ const grant={cardId:card.id,cardUid:card.uid,byHero:'Aldric',resolutionId:'tidal-grant'};
+ const granted=await hit(b,1,{weaponAttack:true,attackerKind:'hero',grant});
+ assert.equal(granted.ack.type,'COMBAT_COMMAND_ACK',granted.ack.data.reason);
+ const next=(await b.canonical()).data.game,[second]=rule.pending(next);
+ assert.equal(next.round,1);assert.equal(second.turnHero,'Aldric');assert.equal(second.hero,'Lyra');
+ assert.notEqual(second.turn,first.turn);
+ assert.equal((await b.rpc('MECHANICS_COMMAND',rule.op,{offerId:second.id,destination:'1,0'})).type,'MECHANICS_COMMAND_REJECTED');
+ const secondPush=await a.rpc('MECHANICS_COMMAND',rule.op,{offerId:second.id,destination:'1,0'});
+ assert.equal(secondPush.type,'MECHANICS_COMMAND_ACK',secondPush.data.reason);
+ assert.equal((await b.canonical()).data.game[rule.field].used.Lyra,second.turn);
+});
+
 test('Arcane Barrier authenticates Vaelis’s paid Reaction and its original attacker through room rollback and rejoin',async()=>{
  const Barrier=require('../public/arcane-barrier-1061.js');
  const card={id:Barrier.cardId,uid:'paid-barrier-room-card',name:'Arcane Barrier',cost:1,speed:'Reaction'};
