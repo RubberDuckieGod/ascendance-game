@@ -37,7 +37,7 @@ function noteWhetstone(h,en,weaponId){
  if(heroAttack?.attackerId===h)whetstoneFrames.set(heroAttack,{en,weaponId});
 }
 const fletchingFrames=new WeakMap(),deepQuiverFrames=new WeakMap(),livingArrowFrames=new WeakMap();
-const pendingFletching=new Set();
+const pendingFletching=new Set(),pendingGoblinbaneOil=new Set(),goblinbaneSources=new WeakMap();
 function noteOwlbearFletching(h,en,card){
  const game=G(),rules=globalThis.ascOwlbearFletching1061,location=W.find(game,en);
  const bound=typeof mpMode!=='undefined'&&mpMode==='remote'&&typeof mpRoom!=='undefined'&&!!mpRoom;
@@ -89,6 +89,23 @@ function incoming(en,amount,opts={}){
  const bowHit=event.isAttack&&event.attackerId&&bowSource&&!event.grant&&!event.equipmentRider1061?
   bow?.attack(gg,event.attackerId,{...bowSource,tileKey:bowTarget?.key}):null;
  if(bowHit){amount=bow.damage(amount,bowHit);event.livingArrow1061=bowHit}
+ const oil=globalThis.ascGoblinbaneOil1061,source=goblinbaneSources.get(heroAttack);
+ if(event.isAttack&&event.attackerId===heroAttack?.attackerId&&source&&!activeGrant&&!event.equipmentRider1061&&
+    (!heroAttack.targetUid||heroAttack.targetUid===W.uid(gg,en))){
+  const target=W.find(gg,en),plan=oil?.attack(gg,event.attackerId,{...source,enemy:en,tileKey:target?.key});
+  const bound=typeof mpMode!=='undefined'&&mpMode==='remote'&&typeof mpRoom!=='undefined'&&!!mpRoom;
+  if(plan&&!pendingGoblinbaneOil.has(plan.id)){
+   if(online()&&mpJoinReady&&en.roomEnemyId3301){
+    event.goblinbaneOil1061=plan;
+    (gg.pendingWeaponAttack33621??={}).goblinbaneOil1061={hero:event.attackerId,id:plan.id};
+    pendingGoblinbaneOil.add(plan.id);
+    amount=num(amount)+2;
+   }else if(!bound&&oil.spend(gg,event.attackerId,plan.id)){
+    amount=num(amount)+2;
+    log(oil.message);
+   }
+  }
+ }
  const braceHit=braceStrike?.enemy===en&&event.attackerId==='Aldric'&&event.weaponAttack&&!braceStrike.receipt;
  const enemyHpBefore=braceHit?num(en.hp):0,heroConditions=braceHit?copy(gg.conditions||[]):null;
  const deferNightglassEclipse=online()&&gg.phase==='Hero Phase'&&en.roomEnemyId3301?wearer=>{
@@ -603,6 +620,10 @@ function wrapAttack(name,identify){
   deepQuiverFrames.set(frame,source);
   const inherited=prior?.attackerId===info.hero?livingArrowFrames.get(prior):null;
   livingArrowFrames.set(frame,info.card||source.basic||!inherited?source:inherited);
+  const inheritedOil=prior?.attackerId===info.hero?goblinbaneSources.get(prior):null;
+  const basic=info.owlbearBasic1061===true||['BASIC','BASIC-EQ'].includes(info.card?.id);
+  const oilSource=basic?{basic:true}:info.card?.uid?{card:info.card}:inheritedOil;
+  if(oilSource)goblinbaneSources.set(frame,oilSource);
   heroAttack=frame;attackDepth++;
   try{return before.apply(this,args)}finally{attackDepth--;heroAttack=prior;if(!attackDepth)scheduleDrain()}
  };
@@ -1032,7 +1053,7 @@ function installRoom(){
   if(['ENEMY_ACTIVATION_ACK1074','ENEMY_ACTIVATION_REJECTED1074','ENEMY_ACTIVATION_ERROR1074'].includes(message.type)){immediatePending=false;document.body.classList.remove('roomResolving3300');const out=receive.apply(this,arguments);if(data.state){window.ascApplyingRoom33621=true;try{applySerializedGameState(copy(data.state))}finally{window.ascApplyingRoom33621=false}}ensure();render();return out}
   const meta=data.enemyRules1074||data.combat?.enemyRules1074||data.heroState?.enemyRules1074;
   if(meta&&G()&&meta.scope===W.scope(G()))G().enemyRules1074=copy(meta);
-  if(['COMBAT_COMMAND_ACK','COMBAT_COMMAND_REJECTED','ADVENTURE_RESUME'].includes(message.type))pendingFletching.clear();
+  if(['COMBAT_COMMAND_ACK','COMBAT_COMMAND_REJECTED','ADVENTURE_RESUME'].includes(message.type)){pendingFletching.clear();pendingGoblinbaneOil.clear()}
  const out=receive.apply(this,arguments);
  if(['COMBAT_STATE','HERO_STATE','COMBAT_COMMAND_ACK','HERO_COMMAND_ACK','ROOM_STATE','STATE','TURN_STATE','ADVENTURE_RESUME'].includes(message.type)){
   ensure();syncQuestChoices(['ROOM_STATE','STATE','ADVENTURE_RESUME'].includes(message.type));
@@ -1066,7 +1087,7 @@ function install(){
  const target0=window.chooseEnemyTarget;window.chooseEnemyTarget=function(en){return handles(en)?choose(en):target0.apply(this,arguments)};
  S.setDamageInterceptor1074((unit,n,opts)=>incoming(unit,n,opts));S.setRecoveryInterceptor1074((unit,n)=>{const h=G()&&W.party(G()).find(h=>S.body(G(),h)===unit);return h?W.recover(G(),h,n,options()):n});
  const start=S.heroStart;S.heroStart=function(gg,h,opts={}){const out=start.apply(this,arguments);if(gg===G()&&!online()&&!out.duplicate){S.body(gg,h).actions=out.actions;W.heroStart(gg,h,{...options(),token:opts.token});out.actions=num(S.body(gg,h).actions);out.hp=num(S.body(gg,h).hp);out.alive=out.hp>0;scheduleDrain()}return out};
- const end=S.heroEnd;S.heroEnd=function(gg,h,opts={}){const out=end.apply(this,arguments);if(gg===G()&&!online()&&!out.duplicate){globalThis.ascOwlbearFletching1061.clear(gg,h);W.heroEnd(gg,h,{...options(),token:opts.token});}return out};
+ const end=S.heroEnd;S.heroEnd=function(gg,h,opts={}){const out=end.apply(this,arguments);if(gg===G()&&!online()&&!out.duplicate){globalThis.ascOwlbearFletching1061.clear(gg,h);globalThis.ascGoblinbaneOil1061.clear(gg,h);W.heroEnd(gg,h,{...options(),token:opts.token});}return out};
  for(const name of ['playHandCard','playAldricMultiCard','playAdvancedAldric']){const original=window[name];if(original)window[name]=function(card){const id=card?.id||({'Coordinated Strike':'H001-013','Heroic Charge':'H001-020'}[card?.name]);if(!['H001-013','H001-020'].includes(id))return original.apply(this,arguments);const prior=activeGrant,guard=window.ascActionGuard33621,ownsGuard=!prior&&guard&&guard.depth()===0;if(ownsGuard)guard.begin('Aldric',name);activeGrant=prior||{cardId:id,cardUid:String(card.uid||''),byHero:'Aldric',resolutionId:crypto.randomUUID()};try{return original.apply(this,arguments)}finally{activeGrant=prior;if(ownsGuard)guard.finish()}}}
  wrapAttack('heroBasicAttackFor',a=>({hero:a[0],enemy:a[1],weaponAttack:true,replace:e=>{a[1]=e}}));
  wrapAttack('playCard',a=>({hero:'Aldric',card:a[2],label:a[0],enemy:a[1],replace:e=>{a[1]=e}}));

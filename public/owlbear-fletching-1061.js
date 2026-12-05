@@ -122,11 +122,8 @@ function preserve(before,after,{freshAttempt=false}={}){
  }
  if(Object.keys(saved).length)after[field]=saved;else delete after[field];
 }
-const itemRow=row=>row===itemId||row?.id===itemId;
-function itemCount(rows){
- return (Array.isArray(rows)?rows:[]).filter(itemRow).reduce((total,row)=>total+(Number(row.qty)||0),0);
-}
-function tradeTarget(game,proposal,actor){
+function tradeTarget(game,proposal,actor,itemRow){
+ const itemCount=rows=>(Array.isArray(rows)?rows:[]).filter(itemRow).reduce((total,row)=>total+(Number(row.qty)||0),0);
  const party=game.partyHeroes||[];
  if(!party.includes(actor))return null;
  let recipient=null;
@@ -143,8 +140,9 @@ function tradeTarget(game,proposal,actor){
  return game.phase==='Hero Phase'&&tile===keyOf(status().position(game,recipient))&&game.tiles?.[tile]&&
   !game.tiles[tile].enemies?.some(enemy=>Number(enemy.hp)>0)?recipient:null;
 }
-function preserveStock(game,proposal,actor){
- const recipient=tradeTarget(game,proposal,actor),proposed=proposal.inventory??={};
+function preserveStock(game,proposal,actor,{id=itemId,clearSelection=clear}={}){
+ const itemRow=row=>row===id||row?.id===id;
+ const recipient=tradeTarget(game,proposal,actor,itemRow),proposed=proposal.inventory??={};
  const keep=(rows,prior)=>[
   ...(Array.isArray(rows)?rows:[]).filter(row=>!itemRow(row)),
   ...(Array.isArray(prior)?prior:[]).filter(itemRow).map(row=>({...row})),
@@ -156,13 +154,13 @@ function preserveStock(game,proposal,actor){
  if(recipient){
   const rows=proposed[actor],index=rows.findIndex(itemRow);
   if(--rows[index].qty===0)rows.splice(index,1);
-  (proposed[recipient]??=[]).push({key:'loot:'+itemId,kind:'loot',id:itemId,qty:1});
-  clear(game,actor);
+  (proposed[recipient]??=[]).push({key:'loot:'+id,kind:'loot',id,qty:1});
+  clearSelection(game,actor);
  }
  proposal.lootDeck=(proposal.lootDeck||[]).filter(row=>!itemRow(row));
  proposal.lootDiscard=[...(proposal.lootDiscard||[]).filter(row=>!itemRow(row)),
   ...(game.lootDiscard||[]).filter(itemRow)];
  proposal.partyQuestItems=(proposal.partyQuestItems||[]).filter(row=>!itemRow(row));
 }
-return {itemId,field,weapon,rangedAttack,selection,prepare,attack,spend,clear,resolvePieceAttack,preserve,preserveStock};
+return {itemId,field,scope,ready,weapon,rangedAttack,selection,prepare,attack,spend,clear,resolvePieceAttack,preserve,preserveStock};
 });

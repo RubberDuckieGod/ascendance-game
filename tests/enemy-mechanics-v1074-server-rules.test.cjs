@@ -87,6 +87,10 @@ test('Blessed Morningstar recovers on credited room defeats once per Encounter a
  assert.equal(current.lyra.hp,7);
  assert.deepEqual(current.divineResolve1061,firstScope);
  assert.equal((await resumed.rpc('COMBAT_COMMAND','',payload)).data.duplicate,true);
+ if(current.roomAuthority3300?.turnHero!=='Lyra'){
+  const resumedTurn=await resumed.rpc('TURN_COMMAND','CLAIM_TURN');
+  assert.equal(resumedTurn.type,'TURN_COMMAND_ACK',resumedTurn.data.reason);
+ }
  const draw=await resumed.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{source:'Search Card',origin:{x:0,y:0,hero:'Lyra'},fixedSeverity:1});
  assert.equal(draw.type,'EXPLORATION_COMMAND_ACK',draw.data.reason);
  assert.equal(draw.data.result.pending.card.id,'EN040');
