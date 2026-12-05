@@ -414,6 +414,8 @@
   installed=true;installStart();
   const resolveBefore=window.resolveQuestAttempt,proceedBefore=window.proceedAfterQuest32920;
   window.resolveQuestAttempt=function(outcome){
+   const ambush=window.ascSearchPreparedAmbush1061;
+   if(outcome==='Retreated'&&ambush?.blocked(g)){log(ambush.error);window.render?.();return false}
    if(!optedIn(g))return resolveBefore.apply(this,arguments);
    if(outcome==='Retreated'&&roomMode())return requestRetreat();
    const previousLength=g.campaign.history?.length||0;

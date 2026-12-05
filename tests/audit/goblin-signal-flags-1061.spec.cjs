@@ -57,8 +57,8 @@ async function open(page, url, errors) {
   await page.waitForFunction(() => window.ascEncounterDeck33624 && window.ascDowntime33622);
 }
 
-async function seed(page, { search = 'SD069', encounter = 'EN030', online = false, location, fixed, actions=3, quest='Q003', followUp=null } = {}) {
-  return page.evaluate(({ search, encounter, online, reward, location, fixed, actions, quest, followUp }) => {
+async function seed(page, { search = 'SD069', encounter = 'EN030', online = false, location, fixed, actions=3, quest='Q003', followUp=null, ambushTarget=false } = {}) {
+  return page.evaluate(({ search, encounter, online, reward, location, fixed, actions, quest, followUp, ambushTarget }) => {
     init(quest, online ? ['Garruk', 'Rowan'] : ['Garruk']);
     g.campaign.instanceId32537 = 'goblin-signal-audit';
     if (!ascMasterworksDowntimeCapability1061.activateFresh(g)) throw Error('Masterworks did not activate.');
@@ -66,6 +66,13 @@ async function seed(page, { search = 'SD069', encounter = 'EN030', online = fals
     const tile = structuredClone(LOCS.find(location => location.id === tileId)||Object.values(g.tiles).find(location => location.id === tileId));
     Object.assign(tile, { revealed: true, visited: true, revealResolved: true, enemies: [], searchCount: 0, searchLimit: 2 });
     g.tiles['0,0'] = tile;
+    if(ambushTarget){
+      tile.edges={E:true};
+      const next=structuredClone(LOCS.find(location=>location.id==='L003'));
+      g.tiles['1,0']={...next,edges:{W:true},revealed:true,visited:true,revealResolved:true,enc:false,
+        enemies:[{...encounterEnemy320('E001'),enemyId:'E001',enemyUid1074:'prepared-ambush-raider',hp:1}]};
+      g.pool=g.pool.filter(location=>!['L001','L003'].includes(location.id));
+    }
     g.round = 10;
     g.phase = 'Hero Phase';
     g.activeHero = g.turnHero = 'Garruk';
@@ -101,7 +108,7 @@ async function seed(page, { search = 'SD069', encounter = 'EN030', online = fals
       save.explorationAuthority3305 = { version: '3.30.7', seq: 6, pendingByHero: {} };
     }
     return save;
-  }, { search, encounter, online, reward, location, fixed, actions, quest, followUp });
+  }, { search, encounter, online, reward, location, fixed, actions, quest, followUp, ambushTarget });
 }
 
 async function join(page, hero) {
@@ -419,6 +426,7 @@ const directTravelSearches = [
   {search:'SD066',name:'Broken Barricade',location:'L006',modifier:-1},
   {search:'SD067',name:'Echoing Growl',location:'L012',modifier:0},
   {search:'SD071',name:'Unnatural Silence',location:'L001',modifier:1},
+  {search:'SD071',name:'Unnatural Silence',location:'L001',modifier:1,fixed:2},
   {search:'SD066',name:'Broken Barricade',location:'L006',modifier:-1,fixed:5},
   {search:'SD066',name:'Broken Barricade',location:'L006',modifier:-1,fixed:1},
 ];
@@ -472,6 +480,66 @@ for (const scenario of directTravelSearches) for (const online of [false, true])
       expect(errors).toEqual([]);
     }finally{ if(peer)await peer.close(); }
   });
+}
+
+for(const online of [false,true])for(const fixed of [null,2]){
+ signalTest(`SD075 holds voluntary Retreat after ${fixed?'fixed':'rolled'} Quiet Road until a real Enemy defeat in ${online?'a room':'solo'}`,
+ async({page,browser,server},info)=>{
+  const errors=[],dialogs=[];
+  await open(page,server.url,errors);
+  page.removeAllListeners('dialog');
+  page.on('dialog',dialog=>{
+   if(dialog.type()==='alert'){errors.push(dialog.message());return dialog.dismiss()}
+   if(dialog.type()==='prompt')return dialog.accept('1');
+   if(dialog.type()==='confirm'&&/^Retreat from Q003/.test(dialog.message())){
+    dialogs.push(dialog.message());
+    return dialog.accept();
+   }
+   return dialog.dismiss();
+  });
+  const initial=await seed(page,{search:'SD075',online,location:'L001',actions:4,ambushTarget:true,fixed});
+  const peer=online?await browser.newPage():null;
+  try{
+   if(peer){
+    fs.writeFileSync(path.join(server.dir,`${room}.json`),JSON.stringify({room,state:initial}));
+    await open(peer,server.url,errors);
+    await join(page,'Garruk');
+    await join(peer,'Rowan');
+    await page.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Garruk');
+   }
+   await drawSearch(page,'SD075','Prepared Ambush');
+   await page.locator('#resolveSearch').click();
+   await encounterPending(page);
+   const linked=await page.evaluate(()=>({card:pEnc.card.id,base:pEnc.baseRoll,severity:pEnc.severity,
+    mode:pEnc.severityMode,world:worldEncounterSeverityModifier(),actions:heroActionCount('Garruk')}));
+   expect(linked).toMatchObject({card:'EN030',severity:(fixed??linked.base+linked.world)+1,
+    ...(fixed?{base:null,mode:'fixed'}:{}),actions:3});
+   await page.locator('#resolveEnc').click();
+   await page.waitForFunction(()=>!pEnc&&ascSearchPreparedAmbush1061.blocked(g));
+   const retreat=page.getByRole('button',{name:'Retreat Quest',exact:true});
+   await retreat.click();
+   await page.waitForFunction(()=>g.adventureLog.some(line=>line.includes(ascSearchPreparedAmbush1061.error)));
+   expect(dialogs).toEqual([]);
+   expect(await page.evaluate(()=>[g.campaign.downtime,g.encDiscard.map(card=>card.id)])).toEqual([false,['EN030']]);
+   if(peer)expect((await canonical(peer)).game.preparedAmbush1061?.attempt).toBeTruthy();
+   await page.evaluate(()=>runtimeHeroMove(1,0));
+   await page.waitForFunction(()=>runtimeHeroState('Garruk').x===1&&!pEnc);
+   await expect(page.locator('#attack')).toBeEnabled();
+   await page.locator('#attack').click();
+   await page.waitForFunction(()=>!g.tiles['1,0'].enemies.some(enemy=>enemy.hp>0)&&!ascSearchPreparedAmbush1061.blocked(g));
+   if(peer)await expect.poll(async()=>{
+    const {game}=await canonical(peer);
+    return [game.tiles['1,0'].enemies.some(enemy=>enemy.hp>0),!!game.preparedAmbush1061];
+   }).toEqual([false,false]);
+   await retreat.click();
+   await page.waitForFunction(()=>g.campaign.downtime&&g.campaign.lastQuestOutcome?.outcome==='Retreated');
+   expect(dialogs).toHaveLength(1);
+   if(peer)await expect.poll(async()=>(await canonical(peer)).game.campaign.lastQuestOutcome?.outcome).toBe('Retreated');
+   await info.attach('prepared-ambush-native', {contentType:'application/json',
+    body:JSON.stringify({online,linked,peacefulRetreatBlocked:true,raiderDefeated:true,outcome:'Retreated'})});
+   expect(errors).toEqual([]);
+  }finally{if(peer)await peer.close()}
+ });
 }
 
 signalTest('SD069 room pays one stocked Loot only after its last real Scout falls on the final Action', async ({ browser, server }, info) => {
