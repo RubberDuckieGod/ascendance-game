@@ -167,10 +167,17 @@ test('CR183 native room Overwatch adds one to its extended-range hit and persist
  }finally{await Promise.all(contexts.map(context=>context.close()))}
 });
 
-function braceArena({etched,hp,maul=false,blocked=false,online=true}){
+function braceArena({etched,hp,maul=false,vampiric=false,blocked=false,online=true}){
  init('Q013',online?['Aldric','Lyra']:['Aldric']);lobbyClose();
  g.campaign.instanceId32537='native-brace-etching';
  if(maul)equipReactionMaul('Aldric','Lyra');
+ else if(vampiric){
+  const deck=g.equipmentDecks.Epic,index=deck.indexOf('EQ007');
+  if(index<0)throw Error('Expected the stocked Vampiric Longsword.');
+  deck.splice(index,1);addInventoryItem('Aldric','EQ007','equipment',1);equipInventoryItem('Aldric','equipment:EQ007');
+  if(g.equipped.Aldric.Weapon!=='EQ007')throw Error('Aldric must wear the physical Vampiric Longsword.');
+  Object.assign(g.equipped.Aldric,{Armor:null,Shield:null,Offhand:null,Accessory:[]});
+ }
  else{
   g.equipped.Aldric={Weapon:'EQ024',Armor:null,Shield:null,Offhand:null,Accessory:[]};
   for(const rarity of Object.keys(g.equipmentDecks))g.equipmentDecks[rarity]=g.equipmentDecks[rarity].filter(id=>id!=='EQ024');
@@ -263,6 +270,74 @@ function braceMaulResult(uid){
   paymentLogs:g.adventureLog.filter(line=>line.includes('Aldric plays Brace, spends 2 saved Actions')).length,
   instance:weapon?.instanceId,attachment:weapon?.attachment?.id};
 }
+
+function vampiricBraceResult(uid){
+ return {round:g.round,hp:g.hp,attack:ascEnemyWorld1074.buffs(g,'Aldric','attack'),
+  inspired:ascStatusRules33627.has(g,'Inspired'),
+  original:g.tiles['0,0'].enemies.some(enemy=>enemy.enemyUid1074==='runic-brace-soldier'),
+  unaffected:g.tiles['0,0'].enemies.some(enemy=>enemy.enemyUid1074==='runic-brace-archer'),
+  discard:g.heroDiscard.filter(card=>card.uid===uid).length,held:g.heroHand.some(card=>card.uid===uid),
+  payment:g.adventureLog.filter(line=>line.includes('Aldric plays Brace, spends 2 saved Actions')).length,
+  recovery:g.enemyRules1074?.receipts?.lifeDrain1061?.Aldric??null,
+  instance:g.equippedInstances1061?.Aldric?.Weapon?.instanceId};
+}
+
+test('EQ007 Aldric’s paid Brace commits the original attacker, Life Drain and Blood Hunger in two clients',async({browser},info)=>{
+ test.setTimeout(75000);
+ const contexts=[await browser.newContext(),await browser.newContext()];
+ const [worker,owner]=await Promise.all(contexts.map(context=>context.newPage())),wire=[];
+ try{
+  worker.on('websocket',socket=>{for(const direction of ['framesent','framereceived'])socket.on(direction,({payload})=>{
+   const packet=JSON.parse(String(payload));
+   if(/^(?:ENEMY_CHOICE|ROUND_RESOLVE|COMBAT_COMMAND)/.test(packet.type))wire.push({direction,...packet});
+  })});
+  await Promise.all([open(worker),open(owner)]);
+  const code='VAMPIRICBRACE'+Date.now(),file=path.join(server.dir,code+'.json');
+  const {state,uid,instance}=await worker.evaluate(braceArena,{etched:true,hp:2,vampiric:true});
+  fs.writeFileSync(file,JSON.stringify({room:code,state}));
+  await join(worker,code,'Lyra');await join(owner,code,'Aldric');
+  await owner.evaluate(()=>ascRoomTurn33618.end());
+  await worker.waitForFunction(()=>ascRoomTurn33618.turnHero()===null);
+  await worker.evaluate(()=>ascRoomTurn33618.claim());
+  await worker.waitForFunction(()=>ascRoomTurn33618.turnHero()==='Lyra');
+  await worker.evaluate(()=>ascRoomTurn33618.end());
+  const overlay=owner.locator('#reactionOverlay');
+  const declaration=await reactionOffer(owner,'H001-010.Brace');
+  expect(declaration).toMatchObject({hero:'Aldric',responderRole:'Aldric',resolverRole:'Lyra',braceStage:'play'});
+  await expect(worker.locator('#reactionOverlay')).toBeHidden();
+  await overlay.getByRole('button',{name:/Use Brace.*2 Actions/}).click();
+  const counter=await reactionOffer(owner,'H001-010.Counter');
+  const received=Number(counter.prompt.match(/dealt (\d+) damage/)?.[1]);
+  expect(received).toBeGreaterThan(2);
+  await overlay.getByRole('button',{name:'Make basic Attack',exact:true}).click();
+  await expect.poll(()=>wire.find(packet=>packet.type==='ROUND_RESOLVE_ACK'&&packet.data.toRound===2),{timeout:17000}).toBeTruthy();
+  const responses=wire.filter(packet=>packet.type==='ENEMY_CHOICE_RESULT1074'&&packet.data.vampiricBrace);
+  expect(responses).toHaveLength(1);
+  const proof=responses[0].data.vampiricBrace;
+  expect(proof).toMatchObject({hero:'Aldric',weapon:instance,heroHpBefore:11-received,heroHpAfter:12-received,
+   enemyHpBefore:2,enemyHpAfter:0,effects:{lifeDrain:{turn:proof.turn,healed:1},blood:{sourceId:'EQ007',amount:1,duration:'endNextHeroActivation'}}});
+  expect(proof.turn).toContain(':round:1:Enemy:runic-brace-soldier:');
+  const strike=wire.find(packet=>packet.direction==='framesent'&&packet.data?.braceStage==='settle')?.data.strike;
+  expect(strike).toMatchObject({enemyId:proof.enemyId,vampiricWeapon1061:instance,attack:{eventId:proof.eventId,weaponAttack:true,
+   etchedWeapon1061:{weaponId:'EQ007',instanceId:instance}}});
+  const submitted=wire.find(packet=>packet.type==='ROUND_RESOLVE_RESULT'&&packet.direction==='framesent')?.data.state.game;
+  expect(submitted.vampiricBraceReceipts1061).toEqual({[proof.eventId]:proof});
+  const expected={round:2,hp:12-received,attack:1,inspired:false,original:false,unaffected:true,discard:1,held:false,payment:1,
+   recovery:proof.turn,instance};
+  await expect.poll(()=>owner.evaluate(vampiricBraceResult,uid)).toEqual(expected);
+  await expect.poll(()=>worker.evaluate(vampiricBraceResult,uid)).toEqual(expected);
+  const saved=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+  expect(saved.vampiricBraceReceipts1061).toBeUndefined();
+  expect(saved.enemyRules1074.effects).toContainEqual(proof.effects.blood);
+  await open(owner);await join(owner,code,'Aldric');
+  await expect.poll(()=>owner.evaluate(vampiricBraceResult,uid)).toEqual(expected);
+ }catch(error){
+  await info.attach('vampiric-brace-wire',{contentType:'application/json',body:JSON.stringify(wire.map(packet=>({
+   type:packet.type,direction:packet.direction,stage:packet.data?.braceStage,reason:packet.data?.reason,
+  })))});
+  throw error;
+ }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
+});
 
 test('EQ023 Aldric’s native solo Brace can Push the same attacker after surviving the qualifying hit',async({page})=>{
  await open(page,{brace:true});

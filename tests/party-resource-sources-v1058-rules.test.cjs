@@ -14,3 +14,45 @@ test('multi-enemy victory is awarded only after all assigned enemies are defeate
 test('Q014 threshold counts canonical Evidence, selects a connected Urban site and spawns once',()=>{const g=fresh('Q014');g.partyEvidence1058=3;g.tiles['50,50']={terrain:'Urban',enemies:[]};assert.equal(S.exposeKiller(g),1);assert.equal(g.tiles['2,0'].enemies[0].workbookId,'E047');assert.equal(g.tiles['50,50'].enemies.length,0);assert.equal(S.exposeKiller(g),0);});
 test('Q015 unlocks the barracks at three Urban reveals and first hunters spawn once',()=>{const g=fresh();const t=g.tiles['1,0'];assert.equal(S.onRevealQuest(g,t),2);assert.equal(S.onRevealQuest(g,t),0);g.tiles['3,0']={id:'L072',terrain:'Urban',enemies:[]};S.onRevealQuest(g,g.tiles['3,0']);assert.equal(g.pool[0].id,'L073');});
 test('migration and preservation keep canonical Evidence and pending rolls; stale Quest data cannot reset suspect receipts',()=>{const g=fresh('Q016');g.campaign.genericQuest.counters.evidence=2;assert.equal(S.migrate(g),true);assert.equal(g.partyEvidence1058,2);const next=JSON.parse(JSON.stringify(g));next.campaign.genericQuest.counters.evidence=99;next.campaign.genericQuest.flags.suspects={forged:{type:'Cult'}};S.preserve(g,next);assert.equal(next.campaign.genericQuest.counters.evidence,2);assert.deepEqual(next.campaign.genericQuest.flags.suspects,{});assert.equal(S.migrate(next),false);});
+
+test('Q015 requires a living carrier, a genuinely unlocked Watch Barracks, and no pending Hunter roll', () => {
+ const g=fresh();
+ const barracks={id:'L073',terrain:'Urban',edges:{W:1},revealed:true,enemies:[]};
+ g.tiles['0,1']={id:'L072',terrain:'Urban',revealed:true,enemies:[]};
+ g.tiles['3,0']=barracks;g.tiles['2,0'].edges.E=1;
+ g.hero={x:2,y:0};
+ assert.equal(S.witnessVictory(g),null);
+ const roll=S.witnessStart(g,'Aldric',g.hero,{x:3,y:0},()=>4);
+ assert.equal(roll.tileKey,'3,0');
+ g.hero={x:3,y:0};
+ assert.equal(S.witnessVictory(g),null);
+ assert.equal(S.witnessResolve(g,'Aldric').result,4);
+ assert.deepEqual(S.witnessVictory(g),{carrier:'Aldric',tileKey:'3,0',harm:0});
+ g.tiles['0,1'].faceDown=true;
+ assert.equal(S.witnessVictory(g),null);
+ g.tiles['0,1'].faceDown=false;g.tiles['0,1'].id='L070';
+ assert.equal(S.witnessVictory(g),null);
+ g.tiles['0,1'].id='L072';g.hp=0;
+ assert.equal(S.witnessVictory(g),null);
+ g.hp=12;g.campaign.genericQuest.counters.harm=4;
+ assert.equal(S.witnessVictory(g),null);
+});
+
+test('Witness Testimony remains a single nonspendable Party record and supports saved item objects', () => {
+ const legacy={id:'LT162',qty:1,source:'Q015'};
+ const g=fresh('Q016'),progress=g.campaign.genericQuest;
+ g.partyQuestItems=[legacy,'LT121'];
+ progress.flags.suspects={L069:{type:'Innocent'},L070:{type:'Innocent'}};
+ assert.equal(S.question(g,'Aldric').suspicion,0);
+ assert.equal(progress.flags.testimonyIgnored,true);
+ const resumed=structuredClone(g);
+ resumed.hero.x=1;
+ assert.equal(S.question(resumed,'Aldric').suspicion,1);
+ assert.deepEqual(resumed.partyQuestItems,[legacy,'LT121']);
+ const forged={partyQuestItems:['LT162','LT162','LT121']};
+ S.preserveTestimony({},forged);
+ assert.deepEqual(forged.partyQuestItems,['LT121']);
+ const stale={partyQuestItems:['LT121']};
+ S.preserveTestimony(g,stale);
+ assert.deepEqual(stale.partyQuestItems,[legacy,'LT121']);
+});

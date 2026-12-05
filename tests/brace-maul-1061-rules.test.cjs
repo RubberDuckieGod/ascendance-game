@@ -90,3 +90,31 @@ test('Immediate Brace binds the paid Maul counter to the original Enemy, activat
  assert.equal(result.maulOffer.scope,JSON.stringify([W.scope(game),2,'Hero Phase']));
  assert.deepEqual(result.maulOffer.moves.map(move=>move.tileKey),['1,0']);
 });
+
+test('Authenticated Vampiric Brace replays immediate and ordinary damage and credits only the exact equipped sword',()=>{
+ for(const immediate of [false,true]){
+  const {game,hit,strike}=fixture(),before=game.tiles['0,0'].enemies[0];
+  game.equipped.Aldric.Weapon='EQ007';game.equippedInstances1061.Aldric.Weapon={id:'EQ007',instanceId:'vampiric-sword'};
+  const turn=W.phaseToken(game)+':'+before.roomEnemyId3301+':1',hitId=turn+'/1';
+  const played=Brace.play(game,before.roomEnemyId3301,'paid-brace');
+  const source=immediate?Brace.immediatePlay(game,played,{hitId,heroKey:'0,0',enemyKey:'0,0'}):played;
+  const accepted=Brace.counter(game,source,{...hit,hitId,attackResolved:true});
+  const {maulWeapon1061,...other}=strike;
+  const claim={...other,beforeState:{activationToken:turn,activationSerial:1},enemyHpBefore:2,enemyHpAfter:0,
+   vampiricWeapon1061:'vampiric-sword'};
+  assert.match(Brace.settle(game,accepted,{...claim,vampiricWeapon1061:'another-copy'}).error,/actual equipped Vampiric Longsword/);
+  assert.match(Brace.settle(game,accepted,{...claim,beforeState:{activationToken:turn.replace(':1',':3')}}).error,/activation/);
+  const result=Brace.settle(game,accepted,claim).vampiricBrace;
+  assert.equal(result.enemyHpAfter,0);
+  assert.equal(result.heroHpBefore,8);
+  assert.equal(result.heroHpAfter,9);
+  assert.deepEqual(result.effects.lifeDrain,{turn,healed:1});
+  assert.equal(result.effects.blood.sourceId,'EQ007');
+  assert.equal(result.effects.blood.amount,1);
+  assert.equal(result.effects.blood.duration,'endNextHeroActivation');
+  assert.equal(game.hp,11);
+  const alreadySettled=Brace.settle(game,accepted,claim,[],{vampiricUses:[result]}).vampiricBrace;
+  assert.equal(alreadySettled.heroHpAfter,8);
+  assert.equal(alreadySettled.effects.lifeDrain,null);
+ }
+});

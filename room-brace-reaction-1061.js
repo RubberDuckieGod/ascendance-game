@@ -101,8 +101,10 @@ function counter(g,played,hit){
   return {error:'Brace must counter the same resolved immediate Attack.'};
  const qualifies=heroKey===enemyKey&&g.equipped?.[hero]?.Weapon==='EQ024'&&Healing.morningstarTarget(target.printed);
  const maulWeapon=Maul.weapon({...g,conditions:[]},hero);
- if(maulWeapon&&heroKey!==enemyKey)return {error:'Brace with the Maul requires the original attacker in Aldric’s Location.'};
+ const vampiricWeapon=World.vampiricSwordCopy({...g,conditions:[]},hero);
+ if((maulWeapon||vampiricWeapon)&&heroKey!==enemyKey)return {error:'Brace with this Weapon requires the original attacker in Aldric’s Location.'};
  return {...played,heroHpBefore,heroHpAfter,heroKey,enemyKey,qualifies,...(maulWeapon?{maulWeapon}:{}),
+  ...(vampiricWeapon?{vampiricWeapon}:{}),
   ...(played.immediate?{hitId:hit.hitId,attackResolved:true}:{})};
 }
 
@@ -118,12 +120,18 @@ function settle(g,approved,strike,uses=[],options={}){
   return {error:'Brace requires the actual equipped Maul for this Basic Attack.'};
  if(current.maulWeapon&&!maulWeapon&&strike?.attack?.weaponAttack===true)
   return {error:'Disarmed Aldric must make the counterattack without his Maul.'};
+ if(current.vampiricWeapon&&!Array.isArray(strike?.heroConditions))return {error:'The Vampiric Longsword needs Aldric’s current Conditions.'};
+ const vampiricWeapon=current.vampiricWeapon&&World.vampiricSwordCopy({...g,conditions:strike.heroConditions},hero);
+ if(vampiricWeapon?strike?.vampiricWeapon1061!==vampiricWeapon:strike?.vampiricWeapon1061!==undefined)
+  return {error:'Brace requires the actual equipped Vampiric Longsword for this Basic Attack.'};
+ if(current.vampiricWeapon&&!vampiricWeapon&&strike?.attack?.weaponAttack===true)
+  return {error:'Disarmed Aldric must make the counterattack without his Vampiric Longsword.'};
  const target=indexedEnemy(g,current.enemyId),warChief=Q004.boundChief(g,target?.enemy);
- if(!current.qualifies&&!wand&&!allowsEmber&&!flamingSword&&!maulWeapon&&!warChief)return unchanged();
+ if(!current.qualifies&&!wand&&!allowsEmber&&!flamingSword&&!maulWeapon&&!vampiricWeapon&&!warChief)return unchanged();
  const {enemyHpBefore,enemyHpAfter,incoming,afterDamage,beforeState,heroConditions}=strike||{};
  const frame=strike?.attack||strike;
  const ranged=current.heroKey!==current.enemyKey;
- const invalidWeapon=wand?frame?.weaponAttack===true:frame?.weaponAttack!==true&&(!allowsEmber||current.qualifies||flamingSword||maulWeapon);
+ const invalidWeapon=wand?frame?.weaponAttack===true:frame?.weaponAttack!==true&&(!allowsEmber||current.qualifies||flamingSword||maulWeapon||vampiricWeapon);
  if(strike?.enemyId!==current.enemyId||frame?.attackerId!==hero||frame.isAttack!==true||
     invalidWeapon||(frame.ranged===true)!==ranged||ranged&&!wand||
     typeof frame.damageType!=='undefined'&&String(frame.damageType).toLowerCase()!=='physical'){
@@ -136,6 +144,10 @@ function settle(g,approved,strike,uses=[],options={}){
 
  if(current.immediate&&beforeState.activationToken!==current.hitId.slice(0,current.hitId.lastIndexOf('/')))
   return {error:'Brace must use the immediate attacker’s current activation.'};
+ const vampiricTurn=beforeState.activationToken;
+ if(vampiricWeapon&&(!Array.isArray(strike.enemyConditions)||!identifier(frame.eventId)||typeof vampiricTurn!=='string'||
+    !hitFromActivation(g,target,vampiricTurn+'/1',!!current.immediate)))
+  return {error:'The Vampiric Longsword needs the original Basic Attack and Enemy activation.'};
  const trial=structuredClone(g),original=indexedEnemy(trial,current.enemyId);
  // The standard phase worker runs Enemy attacks inside its World Phase.
  if(!current.immediate)trial.phase='World Phase';
@@ -154,10 +166,10 @@ function settle(g,approved,strike,uses=[],options={}){
  trial.conditions=structuredClone(heroConditions);
  if(Status.has(trial,'Disarmed')||Status.actionError(trial,{duringTurn:false}))
   return maulWeapon?{error:'Aldric must still be able to make this Maul Attack.'}:unchanged();
- if(maulWeapon){
+ if(maulWeapon||vampiricWeapon){
   if(!Array.isArray(strike.enemyConditions)||!identifier(frame.eventId))return {error:'The Maul counterattack needs its original Attack and Enemy Conditions.'};
   enemy.conditions=structuredClone(strike.enemyConditions);
-  if(Status.isConcealed(enemy))return {error:'The original attacker must remain a legal Maul target.'};
+  if(Status.isConcealed(enemy))return {error:'The original attacker must remain a legal target.'};
  }
  if(wand){
   const origin=trial.tiles[current.heroKey],destination=trial.tiles[current.enemyKey];
@@ -175,20 +187,28 @@ function settle(g,approved,strike,uses=[],options={}){
  const withRules=options.withRules||((_,apply)=>apply());
  const etchedWeapon1061=HeroAttack.etchedWeaponAttack(trial,hero,{tileKey:current.enemyKey,basic:true});
  const attack={attackerId:hero,attackerKind:'hero',isAttack:true,weaponAttack:frame.weaponAttack===true,ranged,melee:!ranged,
-  damageType:'Physical',etchedWeapon1061,...(maulWeapon?{eventId:frame.eventId}:{})};
+  damageType:'Physical',etchedWeapon1061,...(maulWeapon||vampiricWeapon?{eventId:frame.eventId}:{})};
  let missingRoll=false;
  const flamingLongswordRolls=flamingSword?strike.flamingLongswordRolls1061:null;
  const damage=withRules(trial,()=>World.damageEnemy(trial,enemy,incoming,attack,{
   dragonfireAttack:false,maulAttack:!!maulWeapon,flamingLongswordRolls,recordFlamingLongswordRolls:(kind,roll)=>{if(flamingLongswordRolls?.[kind]!==roll)missingRoll=true},
-  flamingLongswordTurn:current.immediate?World.flamingLongswordTurn(g):null,
+  flamingLongswordTurn:current.immediate?World.flamingLongswordTurn(g):null,vampiricLongsword:false,
  }));
  if(missingRoll||damage.damage!==afterDamage||enemy.hp!==enemyHpAfter)return {error:'The counterattack damage no longer matches the Enemy’s defenses.'};
  const wandCurseProof1061=wand?World.wandCurseCounterProof(g,trial,enemy,hero,{eventId:frame.eventId,
   damage:damage.damage,enemyStatusSerial:strike.enemyStatusSerial}):null;
  if(wandCurseProof1061?.error)return wandCurseProof1061;
- const ember=allowsEmber&&identifier(frame.eventId)&&withRules(trial,()=>World.resolveDragonfire(trial,enemy,hero,damage.primaryDamage??damage.damage,frame.eventId));
+ const ember=allowsEmber&&identifier(frame.eventId)&&withRules(trial,()=>World.resolveDragonfire(trial,enemy,hero,damage.primaryDamage??damage.damage,frame.eventId,{vampiricLongsword:false}));
+ let vampiricBrace;
+ if(vampiricWeapon){
+  for(const proof of options.vampiricUses||[])World.rememberVampiricBrace(trial,proof);
+  const effects=withRules(trial,()=>World.vampiricLongswordFollowThrough(trial,enemy,hero,enemyHpBefore-enemy.hp,attack,{vampiricTurn}));
+  vampiricBrace={hero,enemyId:current.enemyId,weapon:vampiricWeapon,eventId:frame.eventId,turn:vampiricTurn,
+   enemyHpBefore,enemyHpAfter:Number(enemy.hp),heroHpBefore:current.heroHpAfter,heroHpAfter:Number(trial.hp),effects};
+ }
  const maulOffer=maulWeapon&&enemy.hp>0?Maul.pending(trial,hero)[0]:null;
  const result={...unchanged(),...(warChief&&enemy.hp===0?{q004ChiefDefeat:{enemyId:current.enemyId,hpBefore:enemyHpBefore}}:{}),
+  ...(vampiricBrace?{vampiricBrace}:{}),
   ...(wandCurseProof1061?{wandCurseProof1061}:{}),...(damage.flamingLongsword?{flamingLongsword:damage.flamingLongsword}:{}),
   ...(maulWeapon&&current.immediate?{maulAfterHp:Number(enemy.hp)}:{}),
   ...(maulOffer?{maulOffer,maulBefore:{enemyId:current.enemyId,activation:Number(enemy.enemyState1074?.activationSerial||0),

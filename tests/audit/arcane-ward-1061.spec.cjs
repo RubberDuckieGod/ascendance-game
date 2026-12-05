@@ -131,3 +131,73 @@ for(const online of [false,true])test(`Arcane Ward places from the native card a
   throw error;
  }finally{await Promise.all(contexts.map(context=>context.close()))}
 });
+
+function seedCrisis(room){
+ init('Q058',room?['Vaelis','Aldric']:['Vaelis']);lobbyClose();
+ lobbySetMultiplayerControls('local','CRISIS-WARD-SOLO','Vaelis');
+ const campaign=g.campaign,quest=campaign.c56Quest;
+ campaign.instanceId32537='native-q058-crisis-ward';
+ campaign.activeEvent='WE020';campaign.currentQuest='Q058';campaign.downtime=false;
+ campaign.questStatus.Q058='Available';
+ quest.flags.q058ChosenSites=room?['L163','L164','L165','L166']:['L163','L164','L165'];
+ quest.counters={crisis:1,savedSites:0};
+ const site=g.pool.find(tile=>tile.id==='L163');
+ if(!site)throw Error('Missing printed L163 Admiralty Hall.');
+ const origin=g.tiles['0,0'];
+ g.pool=g.pool.filter(tile=>tile.id!=='L163');
+ g.tiles={'0,0':{...origin,edges:{E:true},enemies:[],enc:false},'1,0':{...site,edges:{W:true},enemies:[],enc:false,
+  revealed:true,visited:true,revealResolved:true}};
+ (quest.flags.revealed??={}).L163=true;
+ Object.assign(g,{activeHero:'Vaelis',turnHero:'Vaelis',phase:'Hero Phase',round:2,actions:0});
+ const actor=ascStatusRules33627.body(g,'Vaelis'),card=HERO_RUNTIME_CARDS.Vaelis.find(card=>card.id==='H004-019');
+ Object.assign(actor,{x:0,y:0,hp:4,actions:3,conditions:[],hand:[{...card,uid:'native-ward-card'}],
+  deck:actor.deck.filter(held=>held.id!==card.id),discard:[]});
+ if(room){
+  g.adventureStarted32723=true;
+  g.roomAuthority3300={version:'3.36.21',round:2,phase:'Hero Phase',turnHero:'Vaelis',
+   started:{Vaelis:true,Aldric:false},actions:{Vaelis:3,Aldric:0},startSeqByHero:{Vaelis:1,Aldric:0},
+   passed:{Vaelis:false,Aldric:false},activationSeq:1,seq:4};
+ }
+ render();
+ const state=serializableGameState();if(room)state.adventureStarted32723=true;
+ return state;
+}
+function crisisView(){
+ const ward=ascArcaneWard1061.active(g),arrivals=ascArcaneWard1061.q058CrisisArrivals(g),actor=ascStatusRules33627.body(g,'Vaelis');
+ return {round:g.round,quest:g.campaign.currentQuest,phase:g.phase,crisis:g.campaign.c56Quest.counters.crisis,hp:actor.hp,actions:actor.actions,
+  ward:ward&&{locationKey:ward.locationKey,triggers:ward.triggers,roundTriggered:ward.roundTriggered},
+  enemies:arrivals?.enemies.map(enemy=>[ascEnemyWorld1074.enemyId(enemy),enemy.hp])||[],
+  uses:g.divineResolve1061||[],lastLog:g.adventureLog.slice(0,12)};
+}
+for(const online of [false,true])test(`Q058 Crisis placement triggers Arcane Ward on the actual authored arrival in ${online?'two-client play':'solo play'}`,async({browser},info)=>{
+ const contexts=await Promise.all(Array.from({length:online?2:1},()=>browser.newContext()));
+ const [vaelis,peer]=await Promise.all(contexts.map(context=>context.newPage())),wire=[];
+ try{
+  await Promise.all([vaelis,peer].filter(Boolean).map(page=>open(page,wire)));
+  const state=await vaelis.evaluate(seedCrisis,online),room=`CRISISWARD${Date.now()}`;
+  if(peer){
+   await fs.writeFile(path.join(server.dir,room+'.json'),JSON.stringify({room,state}));
+   await join(vaelis,room,'Vaelis');await join(peer,room,'Aldric');
+  }
+  const observer=peer||vaelis;
+  await expect.poll(()=>observer.evaluate(crisisView)).toMatchObject({quest:'Q058',round:2,crisis:1,hp:4,actions:3,ward:null,enemies:[]});
+  await vaelis.locator('#runtimeHeroHand').getByRole('button',{name:/Arcane Ward/}).click();
+  await expect.poll(()=>observer.evaluate(crisisView)).toMatchObject({crisis:1,actions:1,ward:{locationKey:'1,0',triggers:0},enemies:[]});
+  await pass(vaelis);
+  if(peer){
+   await peer.evaluate(()=>ascRoomTurn33618.claim());
+   await peer.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Aldric');
+   await pass(peer);
+  }
+  const expected={quest:'Q058',round:3,crisis:2,hp:4,ward:{locationKey:'1,0',triggers:1,roundTriggered:2},enemies:[['E090',12]],uses:[]};
+  await expect.poll(()=>observer.evaluate(crisisView),{timeout:20000}).toMatchObject(expected);
+  if(peer){
+   await vaelis.reload({waitUntil:'domcontentloaded'});await join(vaelis,room,'Vaelis');
+   await expect.poll(()=>vaelis.evaluate(crisisView)).toMatchObject(expected);
+  }
+ }catch(error){
+  const views=await Promise.all([vaelis,peer].filter(Boolean).map(page=>page.evaluate(crisisView).catch(()=>null)));
+  await info.attach('Q058 Ward and Crisis wave',{body:JSON.stringify({wire,views}),contentType:'application/json'});
+  throw error;
+ }finally{await Promise.all(contexts.map(context=>context.close()))}
+});
