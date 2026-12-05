@@ -216,7 +216,7 @@ function incoming(en,amount,opts={}){
  const maul=globalThis.ascMaulOfTheMountain1061;
  const maulWeapon=heroAttack&&event.isAttack===true&&event.weaponAttack===true&&!event.equipmentRider1061&&maul?.weapon(gg,event.attackerId);
  const maulSource=heroAttack&&livingArrowFrames.get(heroAttack),maulCard=maulSource?.card;
- const maulCounter=!!maulWeapon&&counterHit&&event.attackerId==='Kael';
+ const maulCounter=!!maulWeapon&&(!!counter||counterHit&&event.attackerId==='Kael');
  const maulAttack=!!maulWeapon&&(maulCounter||gg.phase==='Hero Phase'&&!phaseStrike&&!counter);
  if(maulAttack&&online()&&!maulCounter)event.maulAttack1061={weapon:maulWeapon,
   ...(!maulSource?.basic&&maulCard?.uid?{cardUid:String(maulCard.uid)}:{})};
@@ -283,7 +283,8 @@ function incoming(en,amount,opts={}){
    ...(event.etchedWeapon1061?{etchedWeapon1061:event.etchedWeapon1061}:{})}};
  if(counter)counter.receipt={...counterBefore,enemyStatusSerial,sourceEnemyId:counter.sourceEnemyId,sourceKey:counter.sourceKey,
   sourceConditions:counter.sourceConditions,payment:counter.payment,enemyHpAfter:num(en.hp),incoming:num(amount),
-  afterDamage:result.damage,beforeState:before,flamingLongswordRolls1061:event.flamingLongswordRolls1061,attack:{attackerId:event.attackerId,eventId:event.eventId,isAttack:event.isAttack,
+  afterDamage:result.damage,beforeState:before,flamingLongswordRolls1061:event.flamingLongswordRolls1061,...(maulCounter?{maulWeapon1061:maulWeapon}:{}),
+  attack:{attackerId:event.attackerId,eventId:event.eventId,isAttack:event.isAttack,
    weaponAttack:event.weaponAttack===true,ranged:event.ranged,damageType:event.damageType,
    ...(event.etchedWeapon1061?{etchedWeapon1061:event.etchedWeapon1061}:{})}};
  const fury=globalThis.ascGarrukRelentlessFury1061;
@@ -862,13 +863,34 @@ function chooseLyraTiming({enemy,lyraStage,cardUid,before,after,damage,canDraw,c
   lyraStage,cardUid,before,after,damage,canDraw,canExpose,priorId,hand:hand?.map(card=>({uid:card.uid}))});
  return wait;
 }
+function applyPhaseMaulChoice1061(game,hero,enemyId,result){
+ if(!result.maulCounter)return;
+ const maul=globalThis.ascMaulOfTheMountain1061,{offer,destination}=result.maulCounter;
+ const target=W.find(game,offer.target,false)?.en;
+ if(!maul.record(game,offer))throw Error('The approved Earthbreaker attack is no longer current.');
+ const applied=maul.decide(game,hero,offer.id,destination,options());
+ if(applied.error)throw Error(applied.error);
+ (game[maul.phaseReceipts]??={})[offer.id]={hero,enemyId,destination};
+ if(applied.moved)log(`Earthbreaker: ${target.name} moves to ${game.tiles[destination].name}.`);
+}
+async function chooseLocalPhaseMaul1061(game,hero){
+ const maul=globalThis.ascMaulOfTheMountain1061,offer=maul?.pending(game,hero)[0];
+ if(!offer)return;
+ const target=W.find(game,offer.target,false)?.en;
+ const answer=await showEnemyReactionChoice({id:offer.id,phaseMaulCounter1061:true,
+  prompt:`Earthbreaker — Push ${target?.name||'the Enemy'}?`,options:[{id:maul.decline,label:'Decline Push'},...offer.moves.map(move=>({id:move.tileKey,label:`Push to ${move.name}`}))]});
+ const destination=answer?.optionId||maul.decline,applied=maul.decide(game,hero,offer.id,destination,options());
+ if(applied.error)throw Error(applied.error);
+ if(applied.moved)log(`Earthbreaker: ${target.name} moves to ${game.tiles[destination].name}.`);
+}
 async function uncannyReflexesStrike(enemy,reaction){
- const game=G(),phaseTxnId=equipmentPhaseId(),source=W.find(game,enemy,false);
- if(!online()||!phaseTxnId||!reaction.choiceId||!source?.en.roomEnemyId3301)return;
- const exchange={sourceEnemyId:enemy.roomEnemyId3301,sourceKey:source.key,
+ const game=G(),phaseTxnId=equipmentPhaseId(),source=W.find(game,enemy,false),bound=boundObjectiveRoom();
+ if(bound&&(!online()||!phaseTxnId||!reaction.choiceId||!source?.en.roomEnemyId3301))return;
+ const exchange={sourceEnemyId:enemy.roomEnemyId3301,sourceKey:source?.key,
   sourceConditions:copy(enemy.conditions||[]),payment:reaction.payment,receipt:null};
- uncannyStrike=exchange;
+ if(bound||globalThis.ascMaulOfTheMountain1061?.weapon(game,'Lyra'))uncannyStrike=exchange;
  try{lyraAttackEnemy(enemy,'Uncanny Reflexes counterattack')}finally{uncannyStrike=null}
+ if(!bound){await chooseLocalPhaseMaul1061(game,'Lyra');return;}
  if(!exchange.receipt||G()!==game)return;
  const id=crypto.randomUUID(),wait=new Promise((resolve,reject)=>choiceWaiters.set(id,{resolve,reject}));
  mpSend('ENEMY_CHOICE_REQUEST1074',{id,phaseTxnId,targetId:'Lyra',sourceUid:exchange.sourceEnemyId,
@@ -880,6 +902,7 @@ async function uncannyReflexesStrike(enemy,reaction){
   if(result.wandCurseHex1061)W.settleWandCurseHex(game,result.wandCurseHex1061,options());
   const target=result.dragonfire&&W.find(game,result.dragonfire.targetId,false)?.en;
   if(target)applyPhaseDragonfire(game,target,result.dragonfire,exchange.receipt);
+  applyPhaseMaulChoice1061(game,'Lyra',exchange.receipt.enemyId,result);
  }
 }
 async function aldricDefense(en,die,damage,calculation){
@@ -992,23 +1015,8 @@ async function postDamageCounter1061(en,hero,hit){
  if(bound){
   const result=await request('settle',{strike:strike.receipt});
   if(strike.receipt)applyPhaseDragonfire(game,en,result.dragonfire,strike.receipt);
-  if(result.maulCounter){
-   const {offer,destination}=result.maulCounter;
-   if(!maul.record(game,offer))throw Error('The approved Earthbreaker attack is no longer current.');
-   const applied=maul.decide(game,hero,offer.id,destination,options());
-   if(applied.error)throw Error(applied.error);
-   (game[maul.phaseReceipts]??={})[offer.id]={hero,enemyId:sourceUid,destination};
-   if(applied.moved)log(`Earthbreaker: ${en.name} moves to ${game.tiles[destination].name}.`);
-  }
- }else if(hero==='Kael'){
-  const offer=maul?.pending(game,hero)[0];
-  if(!offer)return;
-  const answer=await showEnemyReactionChoice({id:offer.id,phaseMaulCounter1061:true,
-   prompt:`Earthbreaker — Push ${en.name}?`,options:[{id:maul.decline,label:'Decline Push'},...offer.moves.map(move=>({id:move.tileKey,label:`Push to ${move.name}`}))]});
-  const destination=answer?.optionId||maul.decline,applied=maul.decide(game,hero,offer.id,destination,options());
-  if(applied.error)throw Error(applied.error);
-  if(applied.moved)log(`Earthbreaker: ${en.name} moves to ${game.tiles[destination].name}.`);
- }
+  applyPhaseMaulChoice1061(game,hero,sourceUid,result);
+ }else if(hero==='Kael')await chooseLocalPhaseMaul1061(game,hero);
 }
 async function dragonfireOverwatch(en,p,card,route){
  const game=G(),phaseTxnId=equipmentPhaseId();

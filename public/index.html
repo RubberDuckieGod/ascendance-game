@@ -4454,8 +4454,8 @@ async function lyraUncannyDeclared1061(enemy){
 async function lyraUncannyAfter1061(enemy,reaction){
  if(!reaction?.counter||heroDefeated('Lyra')||window.ascStatusRules33627?.actionError(g.lyra,{duringTurn:false})||
     !enemiesInWeaponRange('Lyra').some(target=>target.en===enemy&&!window.ascStatusRules33627?.isConcealed(enemy)))return;
- if(mpMode==='remote'&&mpRoom)return window.ascEnemyRuntime1074?.uncannyReflexesStrike(enemy,reaction);
- lyraAttackEnemy(enemy,'Uncanny Reflexes counterattack');
+ if(window.ascEnemyRuntime1074)return window.ascEnemyRuntime1074.uncannyReflexesStrike(enemy,reaction);
+ if(mpMode!=='remote'||!mpRoom)lyraAttackEnemy(enemy,'Uncanny Reflexes counterattack');
 }
 function lyraFeintDraw1061(card){
  let deck=[...g.lyraDeck],discard=[...g.lyraDiscard];const hand=g.lyraHand.filter(held=>held.uid!==card.uid),drawn=[];

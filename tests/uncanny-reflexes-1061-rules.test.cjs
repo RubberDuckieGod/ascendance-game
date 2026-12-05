@@ -117,3 +117,33 @@ test('H002-010 admits EQ073 Hex only on the exact verified positive counterattac
  game.equipped.Lyra.Weapon='EQ045';
  assert.equal(Rules.settle(game,play,strike).wandCurseProof1061,undefined);
 });
+
+test('H002-010 offers Earthbreaker from the original paid counter when Lyra actually wields the Maul',()=>{
+ const {game,play,strike}=fixture();
+ game.equipped.Lyra.Weapon='EQ023';
+ game.equippedInstances1061={Lyra:{Weapon:{id:'EQ023',instanceId:'physical-maul'}}};
+ strike.attack.weaponAttack=true;
+ strike.maulWeapon1061='physical-maul';
+ const result=Rules.settle(game,play,strike);
+ assert.equal(result.strike.damage,2);
+ assert.equal(result.maulBefore.enemyId,'attacker');
+ assert.equal(result.maulOffer.hero,'Lyra');
+ assert.equal(result.maulOffer.target,'attacker');
+ assert.equal(result.maulOffer.weapon,'physical-maul');
+ assert.deepEqual(result.maulOffer.moves.map(row=>row.tileKey),['1,0']);
+ assert.match(Rules.settle(game,play,{...strike,maulWeapon1061:'another-copy'}).error,/actual equipped Maul/);
+ const prevented={...strike,sourceConditions:['Protected'],enemyConditions:['Protected'],incoming:1,enemyHpAfter:8,afterDamage:0};
+ assert.equal(Rules.settle(game,play,prevented).maulOffer,undefined);
+ assert.equal(game.tiles['0,0'].enemies[0].hp,8);
+});
+
+test('H002-010 applies one Heavy Impact on a genuine immovable attacker and never offers a Push',()=>{
+ const {game,play,strike}=fixture();
+ game.equipped.Lyra.Weapon='EQ023';
+ strike.attack.weaponAttack=true;
+ Object.assign(strike,{maulWeapon1061:'EQ023',sourceConditions:['Immovable'],enemyConditions:['Immovable'],enemyHpAfter:5,afterDamage:3});
+ const result=Rules.settle(game,play,strike);
+ assert.equal(result.strike.damage,3);
+ assert.equal(result.maulOffer,undefined);
+ assert.match(Rules.settle(game,play,{...strike,enemyHpAfter:6,afterDamage:2}).error,/Enemy’s defenses/);
+});

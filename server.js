@@ -2271,6 +2271,24 @@ function phaseDragonfireReceipts1061(job){
  return [job?.bracePlays,job?.dragonfireOverwatchPlays,job?.postDamageCounterPlays1061,job?.lyraPlays1061].flatMap(plays=>[...(plays?.values()||[])])
   .map(play=>play.settled?.dragonfire).filter(Boolean);
 }
+function offerPhaseMaulCounter1061(r,rn,job,id,g,play,reject){
+ if(play.maulPending){
+  const pending=r.enemyChoices1074.get(play.maulPending);
+  if(pending?.forwardId===id)offerEnemyChoice1074(r,rn,pending);
+  else reject('The Maul wielder is choosing whether to Push.');
+  return true;
+ }
+ const offer=play.settled?.maulOffer;
+ if(!offer)return false;
+ const name=enemyWorld1074.find(g,offer.target)?.en.name||play.enemyName||'the Enemy';
+ const choice={id:crypto.randomUUID(),forwardId:id,hero:offer.hero,ability:'EQ023.Earthbreaker',jobToken:job.token,resolverRole:job.resolverRole,
+  prompt:`Earthbreaker — Push ${name}?`,hand:[],
+  options:[{id:maulOfTheMountain1061.decline,label:'Decline Push'},...offer.moves.map(move=>({id:move.tileKey,label:`Push to ${move.name}`}))],
+  phaseMaulCounter1061:{play,offer}};
+ play.maulPending=choice.id;
+ rememberEnemyChoice1074(r,choice);offerEnemyChoice1074(r,rn,choice);
+ return true;
+}
 function validatePhaseDragonfire1061(job,before,next){
  const field=enemyWorld1074.dragonfireField,prior=before[field]||{},expected={...prior};
  for(const play of job?.dragonfireOverwatchPlays?.values()||[]){
@@ -2287,14 +2305,16 @@ function validatePhaseDragonfire1061(job,before,next){
   if(enemy&&play.settled?.afterHp!=null&&Number(enemy.hp)>play.settled.afterHp)return 'The result must include the approved Basic Attack.';
  }
  const maulReceipts={};
- for(const play of job?.postDamageCounterPlays1061?.values()||[]){
+ const maulPlays=[...(job?.postDamageCounterPlays1061?.values()||[]),...(job?.lyraPlays1061?.values()||[])];
+ for(const play of maulPlays){
   if(play.maulProofRejected)return 'The Enemy job must replay the rejected Maul counterattack with its exact Weapon proof.';
   if(play.maulPending)return 'Wait for the Maul wielder’s Earthbreaker choice.';
   const settled=play.settled?.maulCounter;
   if(!settled)continue;
   const {offer,destination}=settled;
-  maulReceipts[offer.id]={hero:play.hero,enemyId:play.enemyId,destination};
-  const enemy=enemyMap3301(next).get(play.enemyId);
+  const enemyId=play.settled.maulBefore.enemyId||play.enemyId;
+  maulReceipts[offer.id]={hero:offer.hero,enemyId,destination};
+  const enemy=enemyMap3301(next).get(enemyId);
   const state=enemy?.enemy.enemyState1074||{};
   if(destination!==maulOfTheMountain1061.decline&&enemy&&enemy.tileKey!==destination&&
      Number(state.activationSerial||0)<=play.settled.maulBefore.activation&&
@@ -2377,13 +2397,8 @@ function postDamageCounterChoice1061(r,rn,ws,id,cmd,g,reject){
   }
   if(play.settled){
    if(!isDeepStrictEqual(play.strike,request.strike??null)){reject('This counterattack was already settled.');return}
-   if(play.maulPending){
-    const pending=r.enemyChoices1074.get(play.maulPending);
-    if(pending?.forwardId===id)offerEnemyChoice1074(r,rn,pending);
-    else reject('The Maul wielder is choosing whether to Push.');
-    return;
-   }
-   answer(play.settled);return;
+   if(!offerPhaseMaulCounter1061(r,rn,job,id,g,play,reject))answer(play.settled);
+   return;
   }
   const result=request.strike==null?{}:dragonfireCounter1061.settle(g,play,request.strike,{
    withRules:withEnemyRules1074,allowDragonfire:phaseDragonfireReceipts1061(job).length===0,
@@ -2402,16 +2417,7 @@ function postDamageCounterChoice1061(r,rn,ws,id,cmd,g,reject){
   }
   if(result?.flamingLongsword)job.flamingLongswordScope1061=enemyWorld1074.scope(g);
   play.strike=clone3301(request.strike??null);play.settled=result||{};
-  if(result?.maulOffer){
-   const offer=result.maulOffer;
-   const choice={id:crypto.randomUUID(),forwardId:id,hero,ability:'EQ023.Earthbreaker',jobToken:job.token,resolverRole:job.resolverRole,
-    prompt:`Earthbreaker — Push ${play.enemyName}?`,hand:[],
-    options:[{id:maulOfTheMountain1061.decline,label:'Decline Push'},...offer.moves.map(move=>({id:move.tileKey,label:`Push to ${move.name}`}))],
-    phaseMaulCounter1061:{play,offer}};
-   play.maulPending=choice.id;
-   rememberEnemyChoice1074(r,choice);offerEnemyChoice1074(r,rn,choice);return;
-  }
-  answer(play.settled);
+  if(!offerPhaseMaulCounter1061(r,rn,job,id,g,play,reject))answer(play.settled);
   return;
  }
  const immediate=r.enemyActivation1074===job;
@@ -2559,17 +2565,22 @@ function lyraTimingChoice1061(r,rn,ws,id,cmd,g,reject){
   const play=plays.get(cmd.cardUid);
   if(!play||play.id!==cmd.priorId||play.enemyId!==cmd.sourceUid){reject('Lyra must accept this exact counterattack first.');return}
   if(play.settled){
-   if(isDeepStrictEqual(play.strike,cmd.strike))offerPhaseWandCurse1061(r,rn,job,id,g,play.settled,answer,reject);
-   else reject('This Uncanny Reflexes counterattack was already settled.');
+   if(!isDeepStrictEqual(play.strike,cmd.strike)){reject('This Uncanny Reflexes counterattack was already settled.');return}
+   if(!offerPhaseMaulCounter1061(r,rn,job,id,g,play,reject))offerPhaseWandCurse1061(r,rn,job,id,g,play.settled,answer,reject);
    return;
   }
   const allowDragonfire=phaseDragonfireReceipts1061(job).length===0;
   const result=uncannyReflexes1061.settle(g,play,cmd.strike,{withRules:withEnemyRules1074,immediate,allowDragonfire,
    flamingLongswordUses:phaseFlamingLongswordUses1061(job)});
-  if(result.error){reject(result.error);return}
+  if(result.error){
+   if(cmd.strike?.maulWeapon1061!==undefined||maulOfTheMountain1061.weapon(g,hero))play.maulProofRejected=true;
+   reject(result.error);return;
+  }
+  delete play.maulProofRejected;
   if(result.flamingLongsword)job.flamingLongswordScope1061=enemyWorld1074.scope(g);
   play.strike=clone3301(cmd.strike);play.settled=result;
-  offerPhaseWandCurse1061(r,rn,job,id,g,result,answer,reject);return;
+  if(!offerPhaseMaulCounter1061(r,rn,job,id,g,play,reject))offerPhaseWandCurse1061(r,rn,job,id,g,result,answer,reject);
+  return;
  }
  const cardId=stage==='declare'?'H002-010':'H002-009';
  const card=zones.hand.find(entry=>entry.uid===cmd.cardUid&&entry.id===cardId&&entry.cost===1&&entry.speed==='Reaction');

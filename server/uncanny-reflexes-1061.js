@@ -5,6 +5,7 @@ const Status=require('../public/status-rules-33627.js');
 const HeroAttack=require('../public/enemy-hero-attack-v1074.js');
 const Lighting=require('../public/lighting-loot-rules-1061.js');
 const Bow=require('../public/world-tree-bow-1061.js');
+const Maul=require('../public/maul-of-the-mountain-1061.js');
 const {equipment,crossbowUnloaded}=require('../public/enemy-hero-attack-v1074.js');
 
 const hero='Lyra';
@@ -77,8 +78,11 @@ function settle(game,play,strike,{withRules=(_,apply)=>apply(),immediate=false,a
   return invalid('The original attacking Enemy must still be a legal Basic Attack target.');
  }
  const flamingSword=World.flamingLongswordCopy(trial,hero);
- const weaponAttack=(trial.equipped?.[hero]?.Weapon==='EQ024'||World.steelDaggerEquipped(trial,hero)||!!flamingSword);
+ const maulWeapon=Maul.weapon(trial,hero);
+ const weaponAttack=(trial.equipped?.[hero]?.Weapon==='EQ024'||World.steelDaggerEquipped(trial,hero)||!!flamingSword||!!maulWeapon);
  if(attack.weaponAttack!==weaponAttack)return invalid('The Basic Attack must use Lyra’s current weapon.');
+ if(maulWeapon?strike.maulWeapon1061!==maulWeapon:strike.maulWeapon1061!==undefined)
+  return invalid('Uncanny Reflexes requires the actual equipped Maul for this Basic Attack.');
  const etchedWeapon1061=HeroAttack.etchedWeaponAttack?.(trial,hero,{tileKey:enemyKey,basic:true});
  const frame={...attack,attackerKind:'hero',melee:!attack.ranged,etchedWeapon1061};
  const redirected=World.A.redirectTarget(World.context(trial,sourceEntry.en),frame).redirectUid;
@@ -89,7 +93,7 @@ function settle(game,play,strike,{withRules=(_,apply)=>apply(),immediate=false,a
  let missingRoll=false;
  const flamingLongswordRolls=flamingSword?strike.flamingLongswordRolls1061:null;
  const result=withRules(trial,()=>World.damageEnemy(trial,actual,incoming,frame,{
-  dragonfireAttack:false,flamingLongswordRolls,recordFlamingLongswordRolls:(kind,roll)=>{if(flamingLongswordRolls?.[kind]!==roll)missingRoll=true},
+  dragonfireAttack:false,maulAttack:!!maulWeapon,flamingLongswordRolls,recordFlamingLongswordRolls:(kind,roll)=>{if(flamingLongswordRolls?.[kind]!==roll)missingRoll=true},
  }));
  if(missingRoll||result.damage!==afterDamage||Number(actual.hp)!==enemyHpAfter){
   return invalid('The Uncanny Reflexes strike does not match the Enemy’s defenses.');
@@ -100,7 +104,10 @@ function settle(game,play,strike,{withRules=(_,apply)=>apply(),immediate=false,a
  const verified={hero,cardUid,eventId:attack.eventId,sourceEnemyId:play.enemyId,targetId:enemyId,
   beforeHp:enemyHpBefore,afterHp:enemyHpAfter,damage:afterDamage};
  const ember=allowDragonfire&&withRules(trial,()=>World.resolveDragonfire(trial,actual,hero,result.primaryDamage??verified.damage,verified.eventId));
+ const maulOffer=maulWeapon&&actual.hp>0?Maul.pending(trial,hero)[0]:null;
  return {strike:verified,...(wandCurseProof1061?{wandCurseProof1061}:{}),
+  ...(maulOffer?{maulOffer,maulBefore:{enemyId,activation:Number(actual.enemyState1074?.activationSerial||0),
+   moves:Number(actual.enemyState1074?.movedThisActivation||0)}}:{}),
   ...(flamingSword&&result.flamingLongsword?{flamingLongsword:result.flamingLongsword}:{}),
   ...(ember?{dragonfire:{hero,receipt:trial[World.dragonfireField][hero],targetId:enemyId,
   baseHp:enemyHpAfter,afterHp:Number(actual.hp),damage:ember.damage}}:{})};
