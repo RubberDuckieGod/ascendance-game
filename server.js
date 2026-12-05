@@ -2758,7 +2758,7 @@ function holdTheLineChoice1061(r,rn,ws,id,cmd,g,reject){
  const printed=source&&W.C.byId[W.enemyId(source.en)],immediate=job===r.enemyActivation1074,direct=proof?.directEffect;
  const finalObjective=W.isFinalObjectiveAttack(job?.effect);
  const namedRule=direct&&R.directRule(direct);
- const namedSource=namedRule&&!namedRule.location&&!namedRule.defeat&&W.find(g,proof.sourceId,false)?.en===source?.en;
+ const namedSource=namedRule&&!namedRule.location&&!namedRule.defeat&&!namedRule.undertow&&W.find(g,proof.sourceId,false)?.en===source?.en;
  const legacy=proof?.legacy===true&&R.legacyEnemy(source?.en)&&job===r.phaseTxn3320;
  const decline=()=>send(ws,{type:'ENEMY_CHOICE_RESULT1074',room:rn,from:'SERVER',data:{id,hero,optionId:'decline'}});
  const attackMatches=legacy?proof.hitId===R.legacyHitId(g,source.en):printed&&typeof proof?.hitId==='string'&&
@@ -2823,8 +2823,9 @@ function replayFinalObjectivePayment1074(r,rn,ws,cmd){
  }else send(ws,{type:'MECHANICS_COMMAND_ACK',room:rn,from:'SERVER',data:{id:cmd.id,duplicate:true,result:clone3301(result),turn:turnPublic3300(r)}});
  return true;
 }
+const roomHoldTheLineOwner1061=r=>hero=>[...r.clients].some(peer=>peer.role===hero&&peer.joinReady&&peer.readyState===1);
 function roomHoldTheLineDamage1061(r,g){
- const connected=hero=>[...r.clients].some(peer=>peer.role===hero&&peer.joinReady&&peer.readyState===1);
+ const connected=roomHoldTheLineOwner1061(r);
  return (effect,damageOptions)=>knightsLongsword1061.queueDamage(g,effect,connected,damageOptions)?{pending:true}:null;
 }
 function validateHoldTheLine1061(job,before,next,{immediate=false}={}){
@@ -4817,7 +4818,9 @@ function enemyChoiceCommand1074(r,rn,ws,type,cmd){
    const redirect=option.id==='redirect'?sword.acceptQueuedDamage(trial,c.hero,effect):null;
    if(option.id==='redirect'&&!redirect){reject('Hold the Line is no longer available.');return}
    if(redirect){result.holdTheLine=redirect.receipt;log(`${c.hero} spent 1 saved Action on Hold the Line to take ${sword.directRule(original).name} instead of ${original.targetId}.`);}
-   withEnemyRules1074(trial,()=>enemyWorld1074.apply(trial,redirect?.effect||original,{log}));
+   const damage=redirect?.effect||original;
+   if(sword.directRule(original).undertow)encounterEffects1070.applyUndertowDamage(trial,damage,{log});
+   else withEnemyRules1074(trial,()=>enemyWorld1074.apply(trial,damage,{log}));
    if(redirect?.receipt.directAbility==='E069.RotCloud'){
     for(const pending of store.pending){
      const prior=pending.holdTheLineReceipt1061;
@@ -6989,7 +6992,8 @@ function finishEncounter3305(r,hero,cmd={}){
  }
  if(encounterEffects1070.supports(p)){
   if(cmd.encounterSerial33621!==undefined&&Number(cmd.encounterSerial33621)!==Number(p.encounterSerial33621))return {error:'The pending Encounter changed. Review it again.'};
-  const out=encounterEffects1070.resolve(g,p,cmd.encounterChoices1070||{},{room:true,makeEnemy:encounterEnemy1070,random:()=>crypto.randomInt(0,0x100000000)/0x100000000});
+  const out=encounterEffects1070.resolve(g,p,cmd.encounterChoices1070||{},{
+   room:true,makeEnemy:encounterEnemy1070,undertowOwner:roomHoldTheLineOwner1061(r),random:()=>crypto.randomInt(0,0x100000000)/0x100000000});
   if(out.error||out.choice)return {error:out.error||'Choose '+out.choice.label+' before resolving.'};
   const oldGold=Number(g.gold||0);g=out.game;r.latestState.game=g;
   if(Number(g.gold||0)!==oldGold)r.goldContext1067=out.result.dragonlordsHoard1061?
@@ -9850,7 +9854,8 @@ wss.on('connection',ws=>{
    else if(undertowContinue){
     const entryHero=undertow?.entry?.hero,waiting=!!(entryHero&&
      (r.explorePending3305?.[entryHero]||firstVisit1061.blocking(g,entryHero)));
-    const outcome=encounterEffects1070.continueUndertow(g,hero,{serial:cmd.encounterSerial33621,choices:cmd.encounterChoices1070},{waiting});
+    const outcome=encounterEffects1070.continueUndertow(g,hero,{serial:cmd.encounterSerial33621,choices:cmd.encounterChoices1070},
+     {waiting,room:true,undertowOwner:roomHoldTheLineOwner1061(r)});
     if(outcome.game){
      r.latestState.game=outcome.game;result=outcome.result;
      const searchAwards=searchTravelGold1061.settle(outcome.game);

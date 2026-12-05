@@ -123,7 +123,7 @@ function install(){
   const choices={};
   busy=true;
   try{
-   const trial=choosePlan('Undertow',choices,provided=>R.continueUndertow(g,actor,{serial:row.serial,choices:provided}));
+   const trial=choosePlan('Undertow',choices,provided=>R.continueUndertow(g,actor,{serial:row.serial,choices:provided},{room:online()}));
    if(trial.cancelled)return;
    if(trial.error){log(trial.error);return}
    let result=trial.result;

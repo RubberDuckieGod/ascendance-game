@@ -606,7 +606,33 @@ function discardRope(g,h){
  (g.lootDiscard??=[]).push('LT025');
  return true;
 }
-function undertowMoves(g,row,choices,log){
+function applyUndertowDamage(g,effect,{log=()=>{}}={}){
+ const hero=effect.targetId,before=Number(body(g,hero)?.hp||0);
+ dealEncounterDamage(g,hero,1,{encounter:effect.sourceUid,log});
+ return before-Number(body(g,hero)?.hp||0);
+}
+function undertowDamage(g,row,target,choices,log,env){
+ const W=enemyRules(),sourceUid='ENC1070-'+row.receipt;
+ const effect={type:'damage',ability:'EN084.Undertow',sourceId:'EN084',sourceUid,targetId:target,amount:1,
+  round:g.round,phaseToken:W.phaseToken(g)};
+ const sword=typeof module==='object'&&module.exports?require('./knights-longsword-1061.js'):globalThis.ascKnightsLongsword1061;
+ const damageOptions={undertow:row,wouldDamage:()=>applyUndertowDamage(copy(g),effect)>0};
+ if(env.room){
+  if(env.undertowOwner&&sword.queueDamage(g,effect,env.undertowOwner,damageOptions))return;
+ }else{
+  const wearer=row.targets.find(hero=>sword?.directOffer(g,hero,effect,damageOptions));
+  if(wearer&&chooseOption(choices,'undertow-hold-the-line',
+     `Hold the Line — ${wearer} may spend 1 saved Action to take Undertow’s damage instead of ${target}`,
+     [opt('decline','Decline Reaction'),opt('redirect','Redirect damage · 1 Action')])==='redirect'){
+   const redirect=sword.directAccept(g,wearer,effect,damageOptions);
+   log(`${wearer} spends 1 saved Action on Hold the Line.`);
+   applyUndertowDamage(g,redirect.effect,{log});
+   return;
+  }
+ }
+ applyUndertowDamage(g,effect,{log});
+}
+function undertowMoves(g,row,choices,log,env){
  const W=enemyRules(),choice=(key,label,options)=>chooseOption(choices,key,label,options);
  const bastion=typeof module==='object'&&module.exports?require('./aldric-legendary-bastion-1061.js'):globalThis.ascAldricLegendaryBastion1061;
  for(const h of row.targets){
@@ -657,7 +683,7 @@ function undertowMoves(g,row,choices,log){
  if(row.band===3){
   const target=choice('undertow-damage','Choose one affected Hero to suffer 1 damage',
    row.targets.filter(h=>H.alive(g,h)).map(id=>opt(id)));
-  if(target)dealEncounterDamage(g,target,1,{encounter:'ENC1070-'+row.receipt,log});
+  if(target)undertowDamage(g,row,target,choices,log,env);
  }
  g[undertowKey]=null;
  return {continuing:false};
@@ -670,7 +696,7 @@ function continueUndertow(current,actor,{serial,choices={}}={},env={}){
  const g=copy(current),messages=[],trial=undertow(g),log=message=>messages.push(message);
  delete trial.entry;
  try{
-  const progress=undertowMoves(g,trial,choices,log);
+  const progress=undertowMoves(g,trial,choices,log,env);
   if(!progress.continuing)(g.encDiscard??=[]).push(trial.card);
   for(const message of messages)(g.adventureLog??=[]).unshift('EN084 Undertow: '+message);
   return {game:g,result:{changed:true,heroChanged:true,resourceChanged:true,fullStateChanged:true,messages,undertow:progress}};
@@ -1005,7 +1031,7 @@ function resolve(current,p,choices={},env={}){
     if(undertow(g))throw {error:'Finish the pending Undertow first.'};
     const row=g[undertowKey]={scope:R.scope(g),round:g.round,actor,serial,receipt,band:n,card:copy(p.card),
      doomtide:Number(g.campaign?.c5Doomtide??2)>=6,targets:n<2?[actor]:all,remaining:{}};
-    undertowProgress=undertowMoves(g,row,choices,log);
+    undertowProgress=undertowMoves(g,row,choices,log,env);
     break;
    }
    case 'EN086':case 'EN098':if(perkTrack(id==='EN086'?'c5Doomtide':'c6Sunfall')>=6&&!S.has(body(g,actor),'Guarded'))damage(actor,1);if(n===0)gold(15);else if(n===1){gold(25);material(actor,'Common')}else materialOrGold(n===2?40:60,n===2?'Uncommon':'Rare',id==='EN098'&&n===2?rune:null,'wreck-cache');break;
@@ -1063,5 +1089,5 @@ function resolve(current,p,choices={},env={}){
   return {game:g,result:{changed:true,resourceChanged:true,heroChanged:true,fullStateChanged:true,combatChanged:spawned.length>0,spawned,messages,...(undertowProgress?{undertow:undertowProgress}:{}),...(guardedMerchant?{guardedMerchant}:{}),...(tollPaid?{tollPaid}:{}),...(standaloneWagon?{standaloneWagon:true}:{}),...(actionCost?{actionCost}:{}),firstVisitTileKey:p.firstVisitTileKey||null,...(dragonHoard?{[dragonHoardField]:dragonHoard}:{})}};
  }catch(err){if(err?.choice)return {choice:err.choice};return {error:err?.error||String(err?.message||err)}}
 }
-return {supports,supported,resolve,scoutCount,arrowsOfDead,armedArrows,arrowsMove,arrowsMoveState,applyArrowsMoveState,settleArrowsMove,recordArrowsMove,arrowsReactions,arrowsReactionChoices,applyArrowsReaction,arrowsEvasiveChoices,applyArrowsEvasive,heatMiragePressure,regionalHazardCard,canonicalRegionalHazard,protectedHazard,hazardOwnerOptions,recordHazardOwnerChoice,hazardCombatActive,hazardCombatOwns,pendingWolfRiderSweep,wolfRiderActivated,recordWolfRiderActivation,preserveWolfRiderActivations,preserveForestShrine,setupForestShrine,shamanicTotemAttack,markShamanicTotemAttack,preserveShamanicTotemAttack,settleHazardCombat,blocksSearchReward,hazardBlocksFirstVisit,hazardFollowUp,hazardFollowUpHero,completeHazardFollowUp,regionalPressure,pressureModifier,pressureLabel,undertow,undertowWaiting,continueUndertow,LOOT,lootLocationTags,forgottenKingCrownSource,availableFirstKingCrown,takeFirstKingCrown,preserveFirstKingCrown,preserve,hazardsAt,tax,settleMoveTax,clearHazard,moveHazard,dragonHoardField,settleDragonHoard,preserveDragonHoard,dragonHoardEncounterReady,beastEncounter,beastRewardKey,beastCombatActive,settleBeastRewards,claimBeastReward,beastRewardOffers,spiderWebs,clearSpiderWebs,locationLootFilter};
+return {supports,supported,resolve,scoutCount,arrowsOfDead,armedArrows,arrowsMove,arrowsMoveState,applyArrowsMoveState,settleArrowsMove,recordArrowsMove,arrowsReactions,arrowsReactionChoices,applyArrowsReaction,arrowsEvasiveChoices,applyArrowsEvasive,heatMiragePressure,regionalHazardCard,canonicalRegionalHazard,protectedHazard,hazardOwnerOptions,recordHazardOwnerChoice,hazardCombatActive,hazardCombatOwns,pendingWolfRiderSweep,wolfRiderActivated,recordWolfRiderActivation,preserveWolfRiderActivations,preserveForestShrine,setupForestShrine,shamanicTotemAttack,markShamanicTotemAttack,preserveShamanicTotemAttack,settleHazardCombat,blocksSearchReward,hazardBlocksFirstVisit,hazardFollowUp,hazardFollowUpHero,completeHazardFollowUp,regionalPressure,pressureModifier,pressureLabel,undertow,undertowWaiting,continueUndertow,applyUndertowDamage,LOOT,lootLocationTags,forgottenKingCrownSource,availableFirstKingCrown,takeFirstKingCrown,preserveFirstKingCrown,preserve,hazardsAt,tax,settleMoveTax,clearHazard,moveHazard,dragonHoardField,settleDragonHoard,preserveDragonHoard,dragonHoardEncounterReady,beastEncounter,beastRewardKey,beastCombatActive,settleBeastRewards,claimBeastReward,beastRewardOffers,spiderWebs,clearSpiderWebs,locationLootFilter};
 });

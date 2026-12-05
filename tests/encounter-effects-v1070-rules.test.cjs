@@ -630,6 +630,49 @@ test('Undertow pauses before the next forced connection for actual First Visit a
  assert.match(E.continueUndertow(resume.game,'Aldric',{serial:1}).error,/no longer/);
 });
 
+test('EQ005 redirects only the selected EN084 Severity 7+ casualty from the wearer’s final Location',()=>{
+ const sword=require('../public/knights-longsword-1061.js');
+ const encounter=card('EN084'),g=fixture(encounter),draw=pending(encounter,7);
+ g.equipped.Rowan={Weapon:'EQ005'};
+ Object.assign(g.tiles['0,0'],{id:'L173',visited:true});
+ Object.assign(g.tiles['1,0'],{id:'L180',visited:true,edges:{W:true}});
+ const target={'undertow-damage':'Aldric'};
+ assert.equal(E.resolve(g,draw,{},env).choice.key,'undertow-damage');
+ assert.equal(E.resolve(g,draw,target,env).choice.key,'undertow-hold-the-line');
+ assert.equal(g.hero.x,0);
+ const settle=(game,answer)=>E.resolve(game,draw,{...target,'undertow-hold-the-line':answer},env).game;
+ const redirected=settle(g,'redirect'),declined=settle(g,'decline');
+ assert.deepEqual([redirected.hero.x,redirected.heroRuntimeStates.Rowan.x],[1,1]);
+ assert.deepEqual([redirected.hp,redirected.heroRuntimeStates.Rowan.hp,redirected.heroRuntimeStates.Rowan.actions],[8,4,2]);
+ assert.deepEqual([declined.hp,declined.heroRuntimeStates.Rowan.hp,declined.heroRuntimeStates.Rowan.actions],[7,5,3]);
+ assert.deepEqual(sword.uses(redirected).map(({hero,victim,tile,cost})=>[hero,victim,tile,cost]),[['Rowan','Aldric','1,0',1]]);
+ assert.deepEqual(redirected.encDiscard.map(row=>row.id),['EN084']);
+ assert.match(E.resolve(redirected,draw,target,env).error,/already resolved/);
+ const sameEncounter=structuredClone(g);
+ sameEncounter[sword.field]=redirected[sword.field];
+ assert.equal(E.resolve(sameEncounter,draw,target,env).game.hp,7);
+ const separated=structuredClone(g);
+ separated.heroRuntimeStates.Rowan.conditions=['Immovable'];
+ const missed=E.resolve(separated,draw,target,env).game;
+ assert.deepEqual([missed.hero.x,missed.heroRuntimeStates.Rowan.x,missed.hp,missed.heroRuntimeStates.Rowan.actions],[1,0,7,3]);
+ const onlyAttack=structuredClone(g);
+ onlyAttack.heroRuntimeStates.Rowan.attackOnlyActions=3;
+ assert.equal(E.resolve(onlyAttack,draw,target,env).game.hp,7);
+ const warded=structuredClone(g);
+ warded.equipped.Aldric={Armor:'EQ085'};
+ const protectedTarget=E.resolve(warded,draw,target,env).game;
+ assert.equal(protectedTarget.hp,8);
+ assert.match(protectedTarget.equipmentLoot33612.eq085Enc,/^ENC1070-/);
+ const protectedWearer=structuredClone(g);
+ protectedWearer.equipped.Rowan.Armor='EQ085';
+ const protectedRedirect=settle(protectedWearer,'redirect');
+ assert.deepEqual([protectedRedirect.hp,protectedRedirect.heroRuntimeStates.Rowan.hp,protectedRedirect.heroRuntimeStates.Rowan.actions],[8,5,2]);
+ assert.match(protectedRedirect.heroRuntimeStates.Rowan.equipmentLoot33612.eq085Enc,/^ENC1070-/);
+ const lower=E.resolve(g,pending(encounter,5),{},env).game;
+ assert.deepEqual([lower.hero.x,lower.heroRuntimeStates.Rowan.x,lower.hp,lower.heroRuntimeStates.Rowan.hp],[1,1,8,5]);
+ assert.deepEqual(sword.uses(lower),[]);
+});
+
 test('Undertow moves each living Hero for no Actions and separately applies one ordinary Hazard damage',()=>{
  const encounter=card('EN084'),g=fixture(encounter);
  Object.assign(g.tiles['0,0'],{id:'L173',visited:true});
