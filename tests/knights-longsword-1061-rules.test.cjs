@@ -167,3 +167,32 @@ test('EQ005 recognizes the real saved Spiderling fallback and a single legal mel
  assert.equal(receipt.cost,1);assert.equal(saved.actions,1);
  assert.equal(Sword.accept(saved,'Aldric',offer),null);
 });
+
+test('Q051 final Bell Lock requires the last paid lock, original living boss, clear site, and a general Action',()=>{
+ const {g,source}=namedFixture('E097','Q051','L176');
+ Object.assign(g,{phase:'Hero Phase',activeHero:'Lyra'});
+ source.roomEnemyId3301='room-bell-keeper';
+ Object.assign(g.campaign,{activeEvent:'WE017',c56Quest:{id:'Q051',resolved:false,flags:{revealed:{L176:true}},objectives:{
+  'L176#0':{loc:'L176',hp:0,max:2},'L176#1':{loc:'L176',hp:0,max:2},'L176#2':{loc:'L176',hp:1,max:2},
+ }}});
+ const args={tileKey:'0,0',lockId:'L176#2'},opts={commandId:'third-lock'},locks=g.campaign.c56Quest.objectives;
+ const pay=()=>W.q051PayFinalBell(g,'Lyra',args,opts);
+ assert.equal(W.q051FinalBellTarget(g,args).en,source);
+ locks['L176#1'].hp=1;assert.match(pay().error,/final Bell Lock/);locks['L176#1'].hp=0;
+ source.summoned1074=true;assert.match(pay().error,/living Bell-Keeper/);source.summoned1074=false;
+ g.tiles['0,0'].enemies.push({...W.C.get('E096'),enemyId:'E096'});
+ assert.match(pay().error,/living Bell-Keeper/);g.tiles['0,0'].enemies.pop();
+ g.tiles['0,0'].revealed=false;assert.match(pay().error,/revealed Bell Vault/);g.tiles['0,0'].revealed=true;
+ g.lyra.attackOnlyActions=1;assert.match(pay().error,/general Action/);g.lyra.attackOnlyActions=0;
+ const stale=JSON.parse(JSON.stringify(g));
+ const result=pay(),[attack]=W.state(g).pending;
+ assert.equal(result.cost,1);assert.equal(g.lyra.actions,0);assert.equal(locks['L176#2'].hp,0);
+ assert.ok(W.isQ051FinalBellAttack(attack));assert.equal(attack.targetUid,'room-bell-keeper');
+ assert.match(pay().error,/final Bell Lock/);
+ W.preserve(g,stale);
+ assert.equal(stale.campaign.c56Quest.objectives['L176#2'].hp,0);
+ assert.deepEqual(W.q051FinalBellReceipt(stale),W.q051FinalBellReceipt(g));
+ assert.equal(W.q051FinalBellPhaseError(g,stale,attack),null);
+ stale.tiles['0,0'].enemies=[];stale.tiles['1,0'].enemies=[source];
+ assert.match(W.q051FinalBellPhaseError(g,stale,attack),/does not move/);
+});

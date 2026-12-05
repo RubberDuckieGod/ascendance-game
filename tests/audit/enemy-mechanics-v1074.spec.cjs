@@ -3301,3 +3301,42 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ005 redirects an
   await info.attach('eq005-authored-spiderling',{contentType:'application/json',body:JSON.stringify(measured,null,2)});
  }finally{await room.close()}
 });
+
+test('Room: Q051’s last Bell Lock queues one Bell-Keeper Attack and Rowan can rejoin to redirect it',async({browser},info)=>{
+ const room=await setup(browser,{quest:'Q051',party:['Lyra','Rowan'],turnActions:{Lyra:1,Rowan:1},
+  heroes:{Lyra:{hp:30,maxHp:30},Rowan:{hp:40,maxHp:40}},equipped:{Rowan:{Weapon:'EQ005'}},
+  tiles:{'0,0':{id:'L176',name:'Drowned Bell Vault',revealed:true}},enemies:[{id:'E097'}],
+  questState:{activeEvent:'WE017',questStatus:{Q051:'Available'},c56Quest:{id:'Q051',resolved:false,counters:{},
+   flags:{revealed:{L176:true},optional:{}},objectives:{
+    'L176#0':{loc:'L176',hp:0,max:2},'L176#1':{loc:'L176',hp:0,max:2},'L176#2':{loc:'L176',hp:1,max:2},
+   }}}},true);
+ const [actor,owner]=room.pages;
+ const snapshot=page=>page.evaluate(()=>({locks:Object.values(g.campaign.c56Quest.objectives).map(lock=>lock.hp),
+  lyra:g.lyra.hp,rowan:runtimeHeroState('Rowan').hp,lyraActions:g.lyra.actions,rowanActions:runtimeHeroState('Rowan').actions,
+  paid:ascEnemyWorld1074.q051FinalBellReceipt(g),pending:ascEnemyWorld1074.state(g).pending.filter(ascEnemyWorld1074.isQ051FinalBellAttack),
+  uses:ascKnightsLongsword1061.uses(g),enemyIds:g.tiles['0,0'].enemies.map(enemy=>enemyId322(enemy)),
+  lines:g.adventureLog.filter(message=>message.includes('Bell-Keeper')||message.includes('Bell Lock'))}));
+ try{
+  expect(await snapshot(actor)).toMatchObject({locks:[0,0,1],lyra:30,rowan:40,lyraActions:1,rowanActions:1,uses:[]});
+  await actor.locator('#questObjectiveStatus').getByRole('button',{name:/Quest Interaction/}).click();
+  const use=owner.locator('#reactionOverlay').getByRole('button',{name:'Redirect Attack · 1 Action',exact:true});
+  await expect(use).toBeVisible();
+  await expect(actor.getByRole('button',{name:'Redirect Attack · 1 Action',exact:true})).toHaveCount(0);
+  const paid=await snapshot(owner);
+  expect(paid).toMatchObject({locks:[0,0,0],lyra:30,rowan:40,lyraActions:0,rowanActions:1,uses:[],enemyIds:['E097'],
+   paid:{hero:'Lyra',result:{cost:1,lockId:'L176#2'}},pending:[expect.objectContaining({sourceId:'Q051',actor:'Lyra'})]});
+  await reload(room,1);
+  await expect(use).toBeVisible();
+  expect(await snapshot(owner)).toMatchObject({paid:paid.paid,pending:paid.pending,rowan:40,rowanActions:1});
+  await use.click();
+  await expect.poll(()=>snapshot(owner)).toMatchObject({locks:[0,0,0],lyra:30,lyraActions:0,rowanActions:0,
+   paid:paid.paid,pending:[],enemyIds:['E097'],uses:[expect.objectContaining({hero:'Rowan',victim:'Lyra',cost:1})]});
+  const after=await snapshot(owner);
+  expect(after.rowan).toBeLessThan(40);
+  expect(after.lines.filter(message=>message.startsWith('ENEMY ATTACK —'))).toEqual([expect.stringContaining('Morcant Bell-Keeper → Rowan')]);
+  expect(after.lines.some(message=>message.includes('Drowning Toll'))).toBe(false);
+  await reload(room,1);
+  expect(await snapshot(owner)).toMatchObject({paid:paid.paid,pending:[],uses:after.uses,rowan:after.rowan});
+  await info.attach('q051-bell-keeper-paid-room-attack',{contentType:'application/json',body:JSON.stringify({paid,after},null,2)});
+ }finally{await room.close()}
+});
