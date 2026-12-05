@@ -369,18 +369,22 @@ test('Forest Shrine inspires the Hero now and through the real next Quest’s fi
  }finally{await context.close();await server.close()}
 });
 
-function seedWolfRiderSweep({hidden,hosted}){
+function seedWolfRiderSweep({hidden,hosted,detour}){
  const party=hosted?['Aldric','Rowan']:['Aldric'];
  init('Q003',party);
- const forest=g.pool.find(tile=>tile.id==='L001'),entrance=legal(forest,heroPos('Aldric')).find(option=>option.dir==='E');
- const other=g.pool.find(tile=>tile.id==='L003');
- const card=structuredClone(ENCS.find(row=>row.id==='EN023'));
+ const site=g.pool.find(tile=>tile.id===(detour?'L009':'L001'));
+ const clearing=g.pool.find(tile=>tile.id==='L003');
+ const other=detour?g.pool.find(tile=>tile.id==='L001'):clearing;
+ if(detour)g.tiles['0,0']={...clearing,visited:true,revealed:true,revealResolved:true};
+ const entrance=legal(site,heroPos('Aldric')).find(option=>option.dir==='E');
+ if(!entrance)throw Error('The checkpoint needs an authored connection to '+site.name+'.');
+ const card=(id,fixedSeverity)=>({...structuredClone(ENCS.find(row=>row.id===id)),fixedSeverity});
  g.tiles['0,0'].enemies=[];
- g.tiles['1,0']={...forest,edges:{...entrance.edges,E:true},enc:true,visited:false,revealed:true,revealResolved:true,enemies:[]};
+ g.tiles['1,0']={...site,edges:{...entrance.edges,E:true},enc:true,visited:false,revealed:true,revealResolved:true,enemies:[]};
  const unrelated={...encounterEnemy320('E002'),workbookId:'E002'};
  g.tiles['2,0']={...other,edges:{W:true},enc:false,visited:true,revealed:true,revealResolved:true,enemies:[unrelated]};
- g.pool=g.pool.filter(tile=>![forest.id,other.id].includes(tile.id));
- g.encDeck=[{...card,fixedSeverity:hidden?7:5}];g.encDiscard=[];
+ g.pool=g.pool.filter(tile=>![g.tiles['0,0'].id,site.id,other.id].includes(tile.id));
+ g.encDeck=[card('EN023',hidden?7:5),...(detour?[card('EN030',1),card('EN017',1)]:[])];g.encDiscard=[];
  g.gold=100;g.hp=heroMaxHp('Aldric');g.actions=3;
  const defenseIds=new Set(['H001-007','H001-010']);
  const defense=[...g.heroHand,...g.heroDeck].filter(card=>defenseIds.has(card.id));
@@ -423,7 +427,9 @@ for(const scenario of [
  {name:'solo without Hidden',hosted:false,hidden:false},
  {name:'hosted without Hidden',hosted:true,hidden:false},
  {name:'hosted with a Hidden teammate elsewhere',hosted:true,hidden:true},
-])test(`Wolf Rider Sweep native ${scenario.name} follows the printed first-activation rule`,async({browser},info)=>{
+ {name:'solo outside eligible Terrain',hosted:false,detour:true},
+ {name:'hosted outside eligible Terrain',hosted:true,detour:true},
+])test(`Wolf Rider Sweep native ${scenario.name} follows the printed ${scenario.detour?'Terrain':'first-activation'} rule`,async({browser},info)=>{
  const server=await isolatedServer(),ownerContext=await browser.newContext(),owner=await ownerContext.newPage(),errors=[];
  const peerContext=scenario.hosted?await browser.newContext():null,peer=peerContext?await peerContext.newPage():null;
  try{
@@ -447,7 +453,20 @@ for(const scenario of [
    await owner.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Aldric');
   }else await owner.evaluate(()=>{lobbySetMultiplayerControls('local','LOCAL-WOLF-RIDER-SWEEP','Aldric');lobbyClose()});
   await owner.locator('.tile[data-key="1,0"] .tname').click({timeout:10000});
-  await owner.waitForFunction(()=>pEnc?.card?.id==='EN023');
+  await owner.waitForFunction(id=>pEnc?.card?.id===id,scenario.detour?'EN030':'EN023');
+  if(scenario.detour){
+   const readDeck=(game=g)=>({terrain:game.tiles['1,0'].terrain,hero:game.hero,actions:game.actions,
+    deck:game.encDeck.map(card=>card.id),discard:game.encDiscard.map(card=>card.id)});
+   const drawn=await owner.evaluate(readDeck);
+   expect(drawn).toMatchObject({terrain:'Hills',hero:{x:1,y:0},actions:2,deck:['EN023','EN017'],discard:[]});
+   if(peer)expect(await peer.evaluate(readDeck,await canonical(peer))).toEqual(drawn);
+   await owner.locator('#resolveEnc').click();
+   await owner.waitForFunction(()=>!pEnc);
+   await expect.poll(()=>owner.evaluate(readDeck)).toMatchObject({deck:['EN023','EN017'],discard:['EN030']});
+   expect(errors).toEqual([]);
+   await info.attach('wolf-rider-native-terrain',{body:JSON.stringify({drawn,resolved:await owner.evaluate(readDeck)}),contentType:'application/json'});
+   return;
+  }
   await owner.locator('#resolveEnc').click();
   await owner.waitForFunction(()=>!pEnc);
   const read=()=>owner.evaluate(wolfRiderView);
@@ -462,11 +481,12 @@ for(const scenario of [
    return;
   }
   const pages=peer?[owner,peer]:[owner];
+  const sweepIds=scenario.hosted?['E013','E004']:['E013'];
   await expect.poll(async()=>{await declineWolfRiderReactions(pages,{beforeFirstVisit:true});return read()},{timeout:15000}).toMatchObject({round:1,phase:'Hero Phase',actions:2,marker:null,
-   rows:[{id:'E013',serial:1,round:1,swept:true},{id:'E004',serial:1,round:1,swept:true},{id:'E002',serial:0,round:null,swept:false}],
-   returned:scenario.hosted?2:0});
+   rows:[...sweepIds.map(id=>({id,serial:1,round:1,swept:true})),{id:'E002',serial:0,round:null,swept:false}],
+   returned:scenario.hosted?sweepIds.length:0});
   const early=await read();
-  expect(early.activations).toHaveLength(2);
+  expect(early.activations).toHaveLength(sweepIds.length);
   expect(early.hp).toBeLessThanOrEqual(state.game.hp);
   expect(early.attacks.length).toBeGreaterThan(0);
   if(scenario.hosted)expect(early.defenseOffers).toBeGreaterThan(0);
@@ -481,9 +501,7 @@ for(const scenario of [
   }
   await expect.poll(async()=>{await declineWolfRiderReactions(pages);return read()},{timeout:15000}).toMatchObject({round:2,phase:'Hero Phase',marker:null});
   const normal=await read();
-  expect(normal.rows.map(({id,serial,round})=>({id,serial,round}))).toEqual([
-   {id:'E013',serial:1,round:1},{id:'E004',serial:1,round:1},{id:'E002',serial:1,round:1}
-  ]);
+  expect(normal.rows.map(({id,serial,round})=>({id,serial,round}))).toEqual([...sweepIds,'E002'].map(id=>({id,serial:1,round:1})));
   expect(normal.errors).toEqual([]);
   expect(errors).toEqual([]);
   await info.attach('wolf-rider-native-activations',{body:JSON.stringify({early,normal}),contentType:'application/json'});

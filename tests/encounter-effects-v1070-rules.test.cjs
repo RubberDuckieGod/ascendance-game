@@ -1280,3 +1280,19 @@ test('Wolf Rider Sweep uses four authored rosters, an exact Hidden exception, an
   assert.deepEqual(game.heroRuntimeStates.Rowan.conditions,conditions);
  }
 });
+
+test('Wolf Rider Sweep scales only the printed ordinary Goblin Scouts for one to four Heroes',()=>{
+ const W=require('../public/enemy-world-v1074.js'),sweep=card('EN023');
+ for(const size of [1,2,3,4])for(const severity of [2,4,6,7]){
+  const saved=fixture(sweep);
+  saved.partyHeroes=['Aldric','Rowan','Elara','Vaelis'].slice(0,size);
+  for(const hero of ['Elara','Vaelis'])saved.heroRuntimeStates[hero]={x:1,y:0,hp:8,actions:3,conditions:[]};
+  const {game}=play(saved,pending(sweep,severity));
+  const riderCount=severity>=7?2:1,scoutCount=severity>=5?size-1:0;
+  const roster=[...Array(riderCount).fill('E013'),...Array(scoutCount).fill('E004')];
+  assert.deepEqual(game.tiles['0,0'].enemies.map(enemy=>enemy.workbookId),roster,`${size} Heroes at Severity ${severity}`);
+  assert.equal(game.tiles['0,0'].enemies[0].hp,env.makeEnemy('E013').hp-Number(severity===2));
+  const activations=game.enemyRules1074?.pending||[];
+  assert.deepEqual(activations.map(job=>W.find(game,job.targetUid).en.workbookId),severity>=5?roster:[]);
+ }
+});

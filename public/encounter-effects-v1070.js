@@ -884,7 +884,8 @@ function resolve(current,p,choices={},env={}){
       targetUid:uid,sourceUid:uid,ability:'Wolf Rider Sweep'});
     };
     spawn('E013',n===3?2:1,k,opening);
-    if(n>=2)spawn('E004',1,k,opening);
+    // The Goblin Scout is the only ordinary Enemy in the printed bands.
+    if(n>=2&&all.length>1)spawn('E004',Math.min(all.length,4)-1,k,opening);
     if(ambush)log('The Sweep enemies activate before the Heroes continue.');
     else if(n>=2)log('A Hidden Hero prevents the first activation.');
     break;

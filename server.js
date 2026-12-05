@@ -6006,7 +6006,7 @@ function drawEncounter3305(r,hero,cmd,searchPending=null){
   (g.adventureLog??=[]).unshift('Hidden Trail: Travel Encounter skipped.');
   return {changed:true,skipped:true,fullStateChanged:true};
  }
- const encounterLocation=g.tiles?.[`${origin.x??actor?.x??0},${origin.y??actor?.y??0}`];
+ const encounterLocation=g.tiles?.[firstVisitTileKey||searchPending?.tileKey||`${origin.x??actor?.x??0},${origin.y??actor?.y??0}`];
  const encounterDeck=g.encDeck||[];
  let index=merchantTerrain33627.eligibleEncounterIndex(encounterDeck,encounterLocation);
  if(index<0){
@@ -8763,8 +8763,10 @@ wss.on('connection',ws=>{
     encounterEffects1070.protectedHazard(card?.id)||encounterEffects1070.arrowsOfDead(card?.id);
    const drawLocation=op==='ENCOUNTER_DRAW'&&g.tiles?.[cmd.origin?.firstVisitTileKey||
     enemyWorld1074.key(cmd.origin||statusRules33627.position(g,hero))];
-   const nextEncounter=op==='ENCOUNTER_DRAW'&&g.encDeck?.[merchantTerrain33627.eligibleEncounterIndex(g.encDeck,drawLocation)];
-   const explicitEncounterDraw=op==='ENCOUNTER_DRAW'&&(nextEncounter?tracksEncounter(nextEncounter):g.encDiscard?.some(tracksEncounter));
+   const drawIndex=op==='ENCOUNTER_DRAW'?merchantTerrain33627.eligibleEncounterIndex(g.encDeck,drawLocation):-1;
+   const nextEncounter=g.encDeck?.[drawIndex];
+   const sweepSkipped=op==='ENCOUNTER_DRAW'&&g.encDeck?.slice(0,drawIndex<0?g.encDeck.length:drawIndex).some(card=>card.id==='EN023');
+   const explicitEncounterDraw=op==='ENCOUNTER_DRAW'&&(sweepSkipped||(nextEncounter?tracksEncounter(nextEncounter):g.encDiscard?.some(tracksEncounter)));
    if(explicitEncounterResolve&&cmd.encounterSerial33621!==pending.encounterSerial33621){reject('Resolve the current '+pending.card.name+' Encounter.');return;}
    if(arrowsResolve&&cmd.spawnedEnemies?.length){reject('Reload the latest rules to resolve the printed Arrows of the Dead Enemies.');return;}
    const riteTransaction=op==='ENCOUNTER_RESOLVE'&&pending?.card?.id==='EN068';
