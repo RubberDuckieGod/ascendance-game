@@ -1138,6 +1138,151 @@ for(const mode of ['ordinary','arcane','parallel'])test(`EQ116 Channel settles t
  assert.deepEqual(used(await read(owner)),used(settled));
 });
 
+for(const [hero,id,name,cost] of [['Rowan','H005-019','Master’s Hunt',2],['Lucien','H015-020','Perfect Finale',3]])
+test(`EQ116 Channel recognizes ${name} and its already authorized payment`,async()=>{
+ const hunt=hero==='Rowan',card={id,uid:'channel-'+id,name,cost,speed:'Action',category:'Signature'};
+ const {a,b}=await room('E001',{owner:hero,enemy:{hp:30,max:30},setup(g,enemy){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.activeHero=hero;g.partyHeroes=[hero,'Aldric'];
+  g.heroRuntimeStates={[hero]:{hp:9,maxHp:9,x:0,y:0,actions:0,conditions:[],deck:[],hand:[card],discard:[]}};
+  g.equipped[hero]={Weapon:'EQ116',Accessory:[]};g.inventory[hero]=[];
+  g.tiles['0,0'].enemies=[];g.tiles['1,0'].enemies=[enemy];
+  if(hunt)enemy.conditions=['Marked'];
+  else g.tiles['1,0'].enemies.push({...copy(enemy),enemyUid1074:'channel-finale-second-target'});
+ }});
+ const read=async client=>(await client.canonical()).data.game;
+ const before=await read(a),enemyId=one(before).roomEnemyId3301,finaleId='CHANNEL-PAID-FINALE';
+ if(!hunt){
+  const move=await a.rpc('MECHANICS_COMMAND','PLAY_HEAL_SUMMON',{id:finaleId,cardId:id,cardUid:card.uid,tileKey:'1,0'});
+  assert.equal(move.type,'MECHANICS_COMMAND_ACK',move.data.reason);
+ }
+ const paid=await read(a),target=one(paid),eventId='channel-special-attack';
+ const incoming=hunt?require('../public/masters-hunt-rules-1061.js').damage(paid,target):3;
+ const claim=hunt?{mastersHunt1061:{originalUid:card.uid,selectedEnemyId:enemyId}}:{perfectFinale1061:{finaleId,enemyId}};
+ const packet={id:eventId,changes:[{enemyId,hpDelta:-(incoming+1)}],weaponAttack33621:{enemyId,...claim},enemyEvents1074:[{
+  enemyId,incoming,afterDamage:incoming+1,beforeState:target.enemyState1074,attack:{attackerId:hero,attackerKind:'hero',isAttack:true,
+   equipmentCard1061:id,eventId,ranged:hunt,melee:!hunt,damageType:'Physical',...(hunt?{mastersHunt1061:card.uid}:{}),
+   channelAttack1061:{round:paid.round,cardUid:card.uid,minimum:0,withoutBonus:incoming}},
+ }]};
+ const wrong=copy(packet);wrong.id+='-wrong';wrong.enemyEvents1074[0].attack.channelAttack1061.cardUid='another-card';
+ assert.equal((await a.rpc('COMBAT_COMMAND','',wrong)).type,'COMBAT_COMMAND_REJECTED');
+ const result=await a.rpc('COMBAT_COMMAND','',packet);
+ assert.equal(result.type,'COMBAT_COMMAND_ACK',result.data.reason);
+ const after=await read(b),unit=after.heroRuntimeStates[hero];
+ assert.equal(unit.actions,before.heroRuntimeStates[hero].actions-cost);
+ assert.equal(one(after).hp,30-incoming-1);
+ assert.equal(unit.discard[0].uid,card.uid);
+ const receipt={round:paid.round,cardUid:card.uid,eventId,...(!hunt?{finaleId,bonus:1}:{})};
+ assert.deepEqual(after.enemyRules1074.receipts.channelAttack1061[hero],receipt);
+ assert.equal((await a.rpc('COMBAT_COMMAND','',packet)).data.duplicate,true);
+ if(!hunt){
+  const second=after.tiles['1,0'].enemies[1],secondId=second.roomEnemyId3301;
+  const next=copy(packet);
+  next.id='channel-finale-second-target';next.changes[0].enemyId=secondId;
+  next.weaponAttack33621={enemyId:secondId,perfectFinale1061:{finaleId,enemyId:secondId}};
+  Object.assign(next.enemyEvents1074[0],{enemyId:secondId,beforeState:second.enemyState1074});
+  next.enemyEvents1074[0].attack.eventId=next.id;
+  const continued=await a.rpc('COMBAT_COMMAND','',next);
+  assert.equal(continued.type,'COMBAT_COMMAND_ACK',continued.data.reason);
+  const used=await read(b);
+  assert.equal(W.find(used,secondId).en.hp,26);
+  assert.equal(used.heroRuntimeStates[hero].actions,unit.actions);
+  assert.deepEqual(used.enemyRules1074.receipts.channelAttack1061[hero],receipt);
+ }
+});
+
+for(const [hero,id,title,cost,grouped] of [
+ ['Malachar','H011-007','Arc Lightning',2,true],
+ ['Garruk','H012-004','Sweeping Cleave',2,true],
+ ['Veyra','H013-006','Cursed Chain',2,true],
+ ['Lucien','H015-004','Flashing Blades',2,true],
+ ['Malachar','H011-003','Scorching Ray',2,false],
+])test(`EQ116 Channel counts ${title} by its printed number of Attacks`,async()=>{
+ const card={id,uid:'channel-group-'+id,name:title,cost,speed:'Action',category:'Attack'};
+ const ranged=hero==='Malachar'||hero==='Veyra';
+ const {a,b}=await room('E001',{owner:hero,enemy:{hp:40,max:40},setup(g,enemy){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.partyHeroes=[hero,'Aldric'];g.activeHero=hero;
+  g.heroRuntimeStates={[hero]:{x:0,y:0,hp:10,maxHp:10,actions:0,conditions:[],hand:[card],discard:[],deck:[]}};
+  g.equipped[hero]={Weapon:'EQ116',Accessory:[]};
+  g.tiles['0,0'].enemies=[];
+  g.tiles[ranged?'1,0':'0,0'].enemies=[enemy,{...copy(enemy),enemyUid1074:'channel-group-second'}];
+  g.tiles['2,0'].enemies=[{...copy(enemy),enemyUid1074:'channel-group-other-location'}];
+ }});
+ const read=async client=>(await client.canonical()).data.game;
+ const before=await read(a),groupKey=ranged?'1,0':'0,0';
+ const pay=await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-cost,reason:'card-action-payment'});
+ assert.equal(pay.type,'TURN_COMMAND_ACK',pay.data.reason);
+ const targets=before.tiles[groupKey].enemies;
+ const far=before.tiles['2,0'].enemies[0];
+ const packet=(key,selected,boosts,game=before)=>{
+  const trial=copy(game);
+  const hits=selected.map((target,index)=>{
+   const enemyId=target.roomEnemyId3301,enemy=W.find(trial,enemyId).en;
+   const beforeState=copy(enemy.enemyState1074||{});
+   const attack={attackerId:hero,attackerKind:'hero',isAttack:true,equipmentCard1061:id,eventId:`${key}-${index}`,
+    ranged,melee:!ranged,damageType:'Physical',
+    ...(boosts[index]?{channelAttack1061:{round:before.round,cardUid:card.uid,minimum:0,withoutBonus:5}}:{}),
+   };
+   const result=W.damageEnemy(trial,enemy,5+Number(boosts[index]),attack);
+   return {enemyId,beforeState,incoming:5,afterDamage:result.damage,attack};
+  });
+  return {id:key,changes:[],enemyEvents1074:hits};
+ };
+ const fire=payload=>a.rpc('COMBAT_COMMAND','',payload);
+ if(grouped){
+  assert.match((await fire(packet('same-selected-target',[targets[0],targets[0]],[true,true]))).data.reason,/distinct selected Enemies/);
+  assert.match((await fire(packet('different-location',[targets[0],far],[true,true]))).data.reason,/same printed Location/);
+  assert.deepEqual((await read(b)).tiles[groupKey].enemies.map(enemy=>enemy.hp),[40,40]);
+ }else{
+  assert.match((await fire(packet('second-separate-attack',[targets[0],targets[1]],[true,true]))).data.reason,/paid Attack card/);
+ }
+ const exact=packet('auth-channel-'+id,targets,[true,grouped]);
+ const ack=await fire(exact);
+ assert.equal(ack.type,'COMBAT_COMMAND_ACK',ack.data.reason);
+ const after=await read(b);
+ assert.deepEqual(after.tiles[groupKey].enemies.map(enemy=>enemy.hp),[34,grouped?34:35]);
+ assert.equal(after.heroRuntimeStates[hero].actions,before.heroRuntimeStates[hero].actions-cost);
+ assert.deepEqual(after.enemyRules1074.receipts.channelAttack1061[hero],{
+  round:before.round,eventId:exact.enemyEvents1074[0].attack.eventId,cardUid:card.uid,
+  ...(grouped?{groupId:exact.id,bonus:1}:{}),
+ });
+ assert.equal((await fire(exact)).data.duplicate,true);
+ assert.match((await fire(packet('different-attack-frame',[targets[1]],[true],after))).data.reason,/paid Attack card/);
+});
+
+test('EQ116 Channel retains distinct Arc Lightning selections when a Bodyguard intercepts',async()=>{
+ const hero='Malachar',card={id:'H011-007',uid:'channel-bodyguard-lightning',name:'Arc Lightning',cost:2,speed:'Action',category:'Attack'};
+ const {a,b}=await room('E018',{owner:hero,enemy:{hp:40,max:40},setup(g,guard){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.partyHeroes=[hero,'Aldric'];g.activeHero=hero;
+  g.heroRuntimeStates={[hero]:{x:0,y:0,hp:10,maxHp:10,actions:0,conditions:[],hand:[card],discard:[],deck:[]}};
+  g.equipped[hero]={Weapon:'EQ116',Accessory:[]};
+  g.tiles['0,0'].enemies=[];
+  g.tiles['1,0'].enemies=[guard,{...copy(C.get('E006')),enemyId:'E006',enemyUid1074:'channel-guarded-leader',hp:40,max:40,conditions:[],enemyState1074:{}}];
+ }});
+ const pay=await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-2,reason:'card-action-payment'});
+ assert.equal(pay.type,'TURN_COMMAND_ACK',pay.data.reason);
+ const trial=(await a.canonical()).data.game;
+ const [guard,leader]=trial.tiles['1,0'].enemies;
+ const payload={id:'ARC-LIGHTNING-BODYGUARD',changes:[],enemyEvents1074:[leader,guard].map((selected,index)=>{
+  const beforeState=copy(guard.enemyState1074||{});
+  const attack={attackerId:hero,attackerKind:'hero',isAttack:true,ranged:true,damageType:'Lightning',
+   equipmentCard1061:card.id,eventId:'ARC-LIGHTNING-BODYGUARD-'+index,
+   channelAttack1061:{round:trial.round,cardUid:card.uid,minimum:0,withoutBonus:5,
+    ...(selected!==guard?{selectedEnemyId:selected.roomEnemyId3301}:{}),
+   },
+  };
+  const result=W.damageEnemy(trial,guard,6,attack);
+  return {enemyId:guard.roomEnemyId3301,beforeState,incoming:5,afterDamage:result.damage,attack};
+ })};
+ const resolved=await a.rpc('COMBAT_COMMAND','',payload);
+ assert.equal(resolved.type,'COMBAT_COMMAND_ACK',resolved.data.reason);
+ const final=(await b.canonical()).data.game;
+ assert.deepEqual(final.tiles['1,0'].enemies.map(enemy=>enemy.hp),[28,40]);
+ assert.equal(final.enemyRules1074.receipts.channelAttack1061[hero].eventId,payload.enemyEvents1074[0].attack.eventId);
+});
+
 test('EQ122 Static Focus settles only the first paid Lightning Hero Card across rejoin and rollback',async()=>{
  const owned={id:'H010-003',uid:'native-focus-shock-cartridge',name:'Shock Cartridge',category:'Attack',
   speed:'Action',cost:1,traits:'Engineering; Artificer',keywords:'Lightning; Shocked'};
@@ -1290,6 +1435,40 @@ for(const hero of ['Kael','Garruk'])test(`${hero} recovers with the Morningstar 
  assert.equal(after.divineResolve1061.length,1);
 });
 
+test('EQ116 Channel adds the printed bonus to Garruk’s paid primary Rampage Attack',async()=>{
+ const hero='Garruk',weapon='EQ116',card={id:'H012-007',uid:'rampage-channel',name:'Rampage',cost:2,speed:'Normal'};
+ const A=require('../public/enemy-hero-attack-v1074.js');
+ for(const lethal of [false,true]){
+  const {a,b}=await room('E001',{owner:hero,enemy:{hp:lethal?1:20,max:20},setup(g,enemy){
+   Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+   g.partyHeroes=[hero,'Aldric'];g.activeHero=hero;
+   g.heroRuntimeStates={[hero]:{hp:12,maxHp:12,x:0,y:0,actions:0,conditions:[],deck:[],hand:[card],discard:[]}};
+   g.equipped[hero]={Weapon:weapon,Accessory:[]};g.inventory[hero]=[];
+   g.tiles['0,0'].enemies=[];
+   g.tiles['1,0'].enemies=[enemy,{...copy(enemy),hp:20,enemyUid1074:'remaining-rampage-raider'}];
+  }});
+  const read=async()=>(await b.canonical()).data.game;
+  const before=await read(),move=await a.rpc('MECHANICS_COMMAND','GARRUK_RAMPAGE_MOVE_1061',{tileKey:'1,0',cardUid:card.uid});
+  assert.equal(move.type,'MECHANICS_COMMAND_ACK',move.data.reason);
+  const moved=await read(),moveId=move.data.result.rampage.id,[first,second]=moved.tiles['1,0'].enemies;
+  const attack=enemy=>a.rpc('MECHANICS_COMMAND','GARRUK_RAMPAGE_STRIKE_1061',{moveId,enemyId:enemy.roomEnemyId3301});
+  const ordinary=(game,enemy)=>A.preview(game,hero,{key:'1,0'}).attackValue-Number(enemy.armor||0);
+  const result=await attack(first);
+  assert.equal(result.type,'MECHANICS_COMMAND_ACK',result.data.reason);
+  const after=await read(),unit=after.heroRuntimeStates[hero],receipt={round:moved.round,cardUid:card.uid,eventId:moveId+':primary'};
+  assert.equal(unit.actions,before.heroRuntimeStates[hero].actions-2);
+  assert.equal(unit.discard[0].uid,card.uid);
+  assert.deepEqual(after.enemyRules1074.receipts.channelAttack1061[hero],receipt);
+  assert.equal(result.data.result.rampage.attacks[0].damage,lethal?1:ordinary(moved,first)+3);
+  if(lethal){
+   const follow=await attack(second);
+   assert.equal(follow.type,'MECHANICS_COMMAND_ACK',follow.data.reason);
+   assert.equal(follow.data.result.rampage.attacks[1].damage,ordinary(after,second));
+   assert.deepEqual((await read()).enemyRules1074.receipts.channelAttack1061[hero],receipt);
+  }
+ }
+});
+
 test('EQ114 Rampage closes its lethal second Attack before a third Attack or bonus choice in the room',async()=>{
  const hero='Garruk',card={id:'H012-007',uid:'warg-rampage-copy',name:'Rampage',cost:2,speed:'Normal'};
  const {a,b}=await room('E001',{owner:hero,enemy:{hp:4},setup(g){
@@ -1361,6 +1540,32 @@ async function wargCardRoom(hero,card){
  };
  return {a,combat,file,ids,name,ordinary,read};
 }
+
+test('EQ116 Channel recognizes the physical Driving Assault card already paid and discarded on Move',async()=>{
+ const hero='Aldric',card={id:'H001-005',uid:'channel-driving',name:'Driving Assault',cost:2,speed:'Action'};
+ const {a,b}=await room('E001',{owner:hero,peer:'Lyra',enemy:{hp:20},setup(g,enemy){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.activeHero=hero;g.partyHeroes=[hero,'Lyra'];g.heroHand=[card];g.equipped[hero].Weapon='EQ116';
+  g.tiles['0,0'].enemies=[];g.tiles['1,0'].enemies=[enemy];
+ }});
+ const read=async()=>(await b.canonical()).data.game,before=await read();
+ const move=await a.rpc('MECHANICS_COMMAND','DRIVING_ASSAULT_MOVE_1061',{tileKey:'1,0',cardUid:card.uid});
+ assert.equal(move.type,'MECHANICS_COMMAND_ACK',move.data.reason);
+ const moved=await read(),enemy=one(moved),enemyId=enemy.roomEnemyId3301,eventId='channel-driving-attack';
+ const moveId=move.data.result.drivingAssault.id;
+ const hit=await a.rpc('COMBAT_COMMAND','',{id:eventId,changes:[{enemyId,hpDelta:-4}],enemyEvents1074:[{
+  enemyId,incoming:3,afterDamage:4,beforeState:enemy.enemyState1074,attack:{attackerId:hero,attackerKind:'hero',isAttack:true,
+   equipmentCard1061:card.id,eventId,ranged:false,melee:true,damageType:'Physical',drivingAssault1061:{moveId},
+   channelAttack1061:{round:moved.round,cardUid:card.uid,minimum:1,withoutBonus:3}},
+ }]});
+ assert.equal(hit.type,'COMBAT_COMMAND_ACK',hit.data.reason);
+ const after=await read();
+ assert.equal(after.actions,before.actions-2);assert.equal(one(after).hp,16);assert.deepEqual(after.heroDiscard,[card]);
+ assert.deepEqual(after.enemyRules1074.receipts.channelAttack1061[hero],{round:moved.round,cardUid:card.uid,eventId});
+ const finish=await a.rpc('MECHANICS_COMMAND','DRIVING_ASSAULT_CHOICE_1061',{moveId,tileKey:null});
+ assert.equal(finish.type,'MECHANICS_COMMAND_ACK',finish.data.reason);
+ assert.equal((await read()).actions,after.actions);
+});
 
 test('EQ114 Driving Assault denies a capped paid Move and still offers the secondary Enemy move after a legal second Attack',async()=>{
  const card={id:'H001-005',uid:'warg-driving-owned',name:'Driving Assault',cost:2,speed:'Action'};
@@ -5121,6 +5326,28 @@ test('Heroic Charge saves one paid group Move and exactly two owner-approved Bas
  assert.equal(use.cardUid,card.uid);assert.equal(use.cost,2);
  assert.deepEqual(Object.keys(use.attackers),['Aldric','Seraphine']);
  for(const attackerId of roomHeroes)assert.equal((await hit(resumedSponsor,2,{attackerId,grant})).ack.type,'COMBAT_COMMAND_REJECTED');
+});
+
+test('EQ116 Channel recognizes Aldric’s own authorized Heroic Charge Attack',async()=>{
+ const card=grantCard('H001-020','charge-channeling-staff');
+ const {sponsor,lyra}=await savedChargeRoom(card,(game,enemy)=>{
+  game.equipped.Aldric={Weapon:'EQ116',Armor:null,Shield:null,Accessory:[]};
+  Object.assign(enemy,C.get('E001'),{workbookId:'E001',enemyId:'E001',hp:20,max:20,conditions:[]});
+ });
+ const grant=chargeGrant(card.uid,'HEROIC-CHARGE-CHANNEL'),started=await payCharge(sponsor,grant);
+ assert.equal(started.type,'MECHANICS_COMMAND_ACK',started.data.reason);
+ await chooseCharge(sponsor,HeroicCharge.selfAttackAbility);
+ const before=await readCoordinated(sponsor),target=one(before),enemyId=target.roomEnemyId3301;
+ const eventId='exact-channel-charge-hit',attack={attackerId:'Aldric',attackerKind:'hero',isAttack:true,weaponAttack:false,
+  ranged:false,melee:true,damageType:'Physical',eventId,grant,channelAttack1061:{round:before.round,cardUid:card.uid,minimum:1,withoutBonus:3}};
+ const request={id:eventId,changes:[{enemyId,hpDelta:-4}],enemyEvents1074:[{enemyId,incoming:3,afterDamage:4,beforeState:target.enemyState1074,attack}]};
+ const wrong=copy(request);wrong.id+='-wrong';wrong.enemyEvents1074[0].attack.channelAttack1061.cardUid='another-card';
+ assert.equal((await sponsor.rpc('COMBAT_COMMAND','',wrong)).type,'COMBAT_COMMAND_REJECTED');
+ const result=await sponsor.rpc('COMBAT_COMMAND','',request);
+ assert.equal(result.type,'COMBAT_COMMAND_ACK',result.data.reason);
+ const after=await readCoordinated(lyra);
+ assert.equal(one(after).hp,16);assert.equal(after.actions,1);assert.deepEqual(after.heroDiscard,[card]);
+ assert.deepEqual(after.enemyRules1074.receipts.channelAttack1061.Aldric,{round:before.round,cardUid:card.uid,eventId});
 });
 
 test('Heroic Charge keeps an allied EQ123 Basic Attack Shadow and spends Hex Focus once',async()=>{

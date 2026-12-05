@@ -17,7 +17,7 @@ function legalPlacements(g,h,tile,chosenDirection,origin=status.position(g,h)){
  if(!origin||!locations.cardId(tile)||locations.locationInPlay(g,tile)||!partySources.questLedgerLocationAvailable(g,tile)||
     !locations.q056BeaconVaultAvailable(g,tile)||!locations.q059LocationAvailable(g,tile)||!locations.q068LocationAvailable(g,tile)||!locations.q071LocationAvailable(g,tile)||!locations.q063LocationAvailable(g,tile)||!locations.q035LocationAvailable(g,tile)||!locations.q038LocationAvailable(g,tile)||!locations.q047LocationAvailable(g,tile))return [];
  const from=g.tiles?.[`${origin.x},${origin.y}`],allows=terms(tile);
- if(!revealed(from)||!((from.can||[]).some(term=>allows.includes(term))||locations.q009RouteLink(g,from,tile)||locations.q038RouteLink(g,from,tile)||locations.q047RouteLink(g,from,tile)||locations.q055RouteLink(g,from,tile)||locations.q060RouteLink(g,from,tile)||locations.q068RouteLink(g,from,tile)))return [];
+ if(!revealed(from)||!((from.can||[]).some(term=>allows.includes(term))||locations.q009RouteLink(g,from,tile)||locations.q038RouteLink(g,from,tile)||locations.q047RouteLink(g,from,tile)||locations.q051ShrineRouteLink(g,from,tile)||locations.q055RouteLink(g,from,tile)||locations.q060RouteLink(g,from,tile)||locations.q068RouteLink(g,from,tile)))return [];
  const result=[];
  for(const [i,dir] of directions.entries()){
   if(chosenDirection&&dir!==chosenDirection||!open(from.edges?.[dir]))continue;
@@ -26,7 +26,7 @@ function legalPlacements(g,h,tile,chosenDirection,origin=status.position(g,h)){
   for(let rotation=0;rotation<4;rotation++){
    const edges=Object.fromEntries(directions.map((direction,j)=>[direction,tile.edges?.[directions[(j+4-rotation)%4]]??0]));
    if(!open(edges[directions[(i+2)%4]]))continue;
-   const required=locations.q003PortalRequiredConnection(g,tile,x,y,edges,origin)??locations.caveEntranceRequiredConnection(g,tile,x,y,edges)??locations.q027RelayVaultRequiredConnection(g,tile,x,y,edges)??locations.q055RequiredConnection(g,tile,x,y,edges)??locations.q059RequiredConnection(g,tile,x,y,edges)??locations.q068RequiredConnection(g,tile,x,y,edges)??locations.q071RequiredConnection(g,tile,x,y,edges)??locations.q060RequiredConnection(g,tile,x,y,edges)??locations.q035RequiredConnection(g,tile,x,y,edges)??locations.q039RequiredConnection(g,tile,x,y,edges)??locations.q045RequiredConnection(g,tile,x,y,edges)??locations.q047RequiredConnection(g,tile,x,y,edges)??locations.crownshardVaultRequiredConnection(g,tile,x,y,edges);
+   const required=locations.q003PortalRequiredConnection(g,tile,x,y,edges,origin)??locations.caveEntranceRequiredConnection(g,tile,x,y,edges)??locations.q027RelayVaultRequiredConnection(g,tile,x,y,edges)??locations.q051ShrineRequiredConnection(g,tile,x,y,edges)??locations.q055RequiredConnection(g,tile,x,y,edges)??locations.q059RequiredConnection(g,tile,x,y,edges)??locations.q068RequiredConnection(g,tile,x,y,edges)??locations.q071RequiredConnection(g,tile,x,y,edges)??locations.q060RequiredConnection(g,tile,x,y,edges)??locations.q035RequiredConnection(g,tile,x,y,edges)??locations.q039RequiredConnection(g,tile,x,y,edges)??locations.q045RequiredConnection(g,tile,x,y,edges)??locations.q047RequiredConnection(g,tile,x,y,edges)??locations.crownshardVaultRequiredConnection(g,tile,x,y,edges);
    if(required===false)continue;
    if(required==null&&tile.required&&!directions.some((direction,j)=>{
     const [nx,ny]=offsets[j],adjacent=g.tiles?.[`${x+nx},${y+ny}`];
