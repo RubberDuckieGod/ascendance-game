@@ -577,6 +577,7 @@ for(const scenario of [
 test('Room: EQ070 chooses a second Enemy after actual Stormwoven Mail retaliation and rejoin',async({browser},info)=>{
  test.setTimeout(65000);
  const room=await setup(browser,{party:['Lyra','Aldric'],turnActions:{Lyra:3},cards:{Lyra:['H002-002']},
+  heroes:{Lyra:{conditions:['Inspired']}},
   tiles:{'0,0':{id:'L001'},'1,0':{id:'L007'}},equipped:{Lyra:{Weapon:'EQ070',Armor:'EQ090'}},
   enemies:[{id:'E116',key:'0,0',patch:{hp:16,max:16}},
    {id:'E001',key:'0,0',patch:{name:'First Nearby Raider',hp:10,max:10}},
@@ -585,7 +586,6 @@ test('Room: EQ070 chooses a second Enemy after actual Stormwoven Mail retaliatio
  const [owner,peer]=room.pages;
  const panel=page=>page.getByRole('group',{name:'Arc Lightning target'});
  try{
-  await owner.evaluate(()=>{Math.random=()=>0.99});
   const attack=owner.locator('#lyraHand').getByRole('button',{name:/Backstab/}).first();
   await expect(attack).toBeEnabled();
   await attack.evaluate(element=>element.click());
