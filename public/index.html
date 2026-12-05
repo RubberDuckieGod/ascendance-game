@@ -4226,6 +4226,10 @@ function startEncounter(source,origin=null){
  if(origin?.goblinSignalLocal1061&&!g.encDeck.length){log('Goblin Signal Flags: no Travel Encounter remains.');render();return}
  if(origin?.ambushSearch1061&&!g.encDeck.length){log('Arrows in the Bark: no Travel Encounter remains.');render();return}
  let card=g.encDeck.shift(),ctx=origin||{x:g.hero.x,y:g.hero.y},sr=encounterSeverityResolution(source,ctx,card);
+ if(sr.mode!=='fixed'&&!(mpMode==='remote'&&mpRoom)){
+  const bonus=window.ascScoutPatrol1061?.takeRollBonus(g)||0;
+  if(bonus)sr={...sr,severity:sr.severity+bonus,modifier:sr.modifier+bonus};
+ }
  const ambush=source==='Search Card'&&window.ascLightingLoot1061?.searchAmbush(g,ctx.ambushSearch1061,card,ctx.hero,key(ctx.x,ctx.y));
  const severity=sr.severity+(ambush?.modifier||0);
  if(ctx.goblinSignalLocal1061)card={...card,goblinSignalLocal1061:ctx.goblinSignalLocal1061};
@@ -5272,7 +5276,7 @@ function encAward320(a){if(!a)return;let h=controlledHero(),r=a.reward||'';let g
  }
  if(reputation){g.reputation=Number(g.reputation||0)+reputation;log(`${a.name} reward: +${reputation} Reputation.`)}if(a.id==='EN003')searchLookEncounter(1);if(a.id==='EN018')encHeroes320().forEach(x=>{let s=searchHeroState(x);s.conditions=(s.conditions||[]).filter(c=>c!=='Weakened')});if(a.id==='EN022')searchLookEncounter(2,true);if(a.id==='EN026')g.searchNextEncounterMod=Math.min(0,g.searchNextEncounterMod||0);}
 function encounterCompletion320(){
- const a=g?.activeEncounter320;if(!a||encEnemiesAlive320(a.token))return;
+ const a=g?.activeEncounter320;if(!a||encEnemiesAlive320(a.token)||window.ascScoutPatrol1061?.owns(g,a.token))return;
  const owned=window.ascEncounterEffects1070?.hazardCombatOwns(g,a.token);
  if(owned&&mpMode==='remote'&&mpRoom)return;
  if(owned)window.ascEncounterEffectsRuntime1070?.settleSolo();
@@ -11422,6 +11426,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
 <script src="party-stash-runtime-1061.js"></script>
 <script src="/encounter-effects-v1070.js?v=1070"></script>
 <script src="/search-travel-gold-1061.js"></script>
+<script src="/scout-patrol-1061.js"></script>
 <script src="/encounter-effects-runtime-v1070.js?v=1070"></script>
 <script src="/battlefield-support-runtime-v1071.js?v=1071"></script>
 <script src="enemy-behavior-v1074.js?v=1074"></script>

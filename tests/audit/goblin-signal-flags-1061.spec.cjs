@@ -283,7 +283,7 @@ signalTest('SD069 restored combat awards the crafting unlock and one Loot after 
   await encounterPending(page, 'EN003', 'Scout Patrol');
   await page.locator('#resolveEnc').click();
   await page.waitForFunction(() => !pEnc && g.tiles['0,0'].enemies.some(enemy => enemy.hp > 0));
-  const waiting = { ...before, learned: false, encounterDiscard: ['EN003'], searches: 1 };
+  const waiting = { ...before, learned: false, encounterDiscard: [], searches: 1 };
   expect(await current(page)).toEqual(waiting);
 
   const file = path.join(server.dir, 'signal-combat.ascendance.json');
@@ -306,7 +306,7 @@ signalTest('SD069 restored combat awards the crafting unlock and one Loot after 
     await expect.poll(livingEnemies).toBe(remaining - 1);
     if (remaining > 1) expect(await current(page)).toEqual(waiting);
   }
-  const earned = { ...waiting, learned: true, rewardCount: before.rewardCount + 1, lootDeck: [reward] };
+  const earned = { ...waiting, learned: true, rewardCount: before.rewardCount + 1, lootDeck: [reward], encounterDiscard: ['EN003'] };
   await expect.poll(() => current(page)).toEqual(earned);
   await page.evaluate(() => {
     encounterCompletion320();
@@ -507,7 +507,7 @@ signalTest('SD069 room pays one stocked Loot only after its last real Scout fall
         actions:game.roomAuthority3300.actions.Garruk,
       };
     };
-    const waiting = { ...before, searches:1, encounterDiscard:['EN003'] };
+    const waiting = { ...before, searches:1, encounterDiscard:[] };
     await expect.poll(async()=>{const state=await read();return [state.scouts.length,state.actions]}).toEqual([2,2]);
     measured.started = await read();
     expect(measured.started).toMatchObject({reward:waiting,scouts:[{type:'E004',hp:4},{type:'E004',hp:4}]});
@@ -520,7 +520,7 @@ signalTest('SD069 room pays one stocked Loot only after its last real Scout fall
     expect(measured.afterFirst).toMatchObject({reward:waiting,battle:measured.started.battle});
 
     await expect(actor.locator('#attack')).toBeEnabled();await actor.locator('#attack').click();
-    const earned = { ...waiting, learned:true, rewardCount:before.rewardCount+1, lootDeck:[reward] };
+    const earned = { ...waiting, learned:true, rewardCount:before.rewardCount+1, lootDeck:[reward], encounterDiscard:['EN003'] };
     const settled = { reward:earned,scouts:[],battle:[],actions:0 };
     await expect.poll(read).toEqual(settled);
     for(const client of [actor,peer])await expect.poll(()=>current(client)).toEqual(earned);
@@ -620,13 +620,15 @@ for(const online of [false,true])for(const scenario of linkedSearchCases)signalT
    await actor.locator('#resolveEnc').click();
    await actor.waitForFunction(()=>!pEnc);
    if(scenario.combat){
-    const battling={...waiting,scouts:2,discard:[scenario.encounter],bonuses:[[scenario.search,scenario.amount,'combat']]};
+    const battling={...waiting,scouts:online?2:1,discard:[],bonuses:[[scenario.search,scenario.amount,'combat']]};
     await expect.poll(read).toEqual(battling);
     measured.started=await read();
     await actor.locator('#attack').click();
-    await expect.poll(read).toEqual({...battling,scouts:1,actions:1});
-    measured.afterFirst=await read();
-    await actor.locator('#attack').click();
+    if(online){
+     await expect.poll(read).toEqual({...battling,scouts:1,actions:1});
+     measured.afterFirst=await read();
+     await actor.locator('#attack').click();
+    }
    }
    const settled={gold:100+scenario.amount+(scenario.combat?10:0),searches:1,scouts:0,deck:0,discard:[scenario.encounter],
     bonuses:scenario.amount?[[scenario.search,scenario.amount,'awarded']]:[]};
@@ -720,3 +722,50 @@ for(const online of [false,true])signalTest(`SD064 waits for the printed Warg Hu
   await info.attach('deferred-search-reward',{body:JSON.stringify(await read()),contentType:'application/json'});
  }finally{await actorContext.close();if(peerContext)await peerContext.close()}
 });
+
+for(const online of [false,true])for(const choice of ['keep','bottom'])signalTest(
+ `EN003 Scout Patrol pays and lets its owner ${choice} the real top card in ${online?'two clients':'solo'}`,
+ async({browser,server},info)=>{
+  const actorContext=await browser.newContext(),peerContext=online?await browser.newContext():null;
+  const actor=await actorContext.newPage(),peer=peerContext?await peerContext.newPage():null;
+  const errors=[];
+  try{
+   await open(actor,server.url,errors);
+   if(peer)await open(peer,server.url,errors);
+   const state=await seed(actor,{location:'L001',search:'SD090',encounter:'EN003',online,fixed:3,actions:3,
+    followUp:{id:'EN030',fixed:1}});
+   const second=await actor.evaluate(()=>structuredClone(ENCS.find(card=>card.id==='EN020')));
+   state.game.encDeck.push(second);
+   if(peer){
+    fs.writeFileSync(path.join(server.dir,`${room}.json`),JSON.stringify({room,state}));
+    await join(actor,'Garruk');await join(peer,'Rowan');
+    await actor.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Garruk');
+   }else await actor.evaluate(card=>g.encDeck.push(card),second);
+   const read=async()=>{
+    const game=(peer?await canonical(peer):await actor.evaluate(()=>({game:g}))).game;
+    return {gold:game.gold,scouts:game.tiles['0,0'].enemies.filter(enemy=>enemy.hp>0).map(enemy=>enemy.enemyId||enemy.type),
+     deck:game.encDeck.map(card=>card.id)};
+   };
+   await drawSearch(actor,'SD090','Missing Patrol');
+   await actor.locator('#resolveSearch').click();
+   await encounterPending(actor,'EN003','Scout Patrol');
+   await actor.locator('#resolveEnc').click();
+   const count=online?2:1;
+   const waiting={gold:100,scouts:Array(count).fill('E004'),deck:['EN030','EN020']};
+   await expect.poll(read).toEqual(waiting);
+   for(let i=count;i>0;i--){
+    await actor.locator('#attack').click();
+    if(i>1)await expect.poll(read).toEqual({...waiting,scouts:['E004']});
+   }
+   const offered={...waiting,gold:110,scouts:[]};
+   await expect.poll(read).toEqual(offered);
+   const panel=actor.locator('[data-scout-patrol-choice]');
+   await expect(panel).toContainText('Quiet Road');
+   if(peer)await expect(peer.locator('[data-scout-patrol-choice]')).toBeHidden();
+   await panel.getByRole('button',{name:choice==='keep'?'Keep on top':'Put on bottom',exact:true}).click();
+   await expect.poll(read).toEqual({...offered,gold:135,deck:choice==='keep'?['EN030','EN020']:['EN020','EN030']});
+   await expect(panel).toBeHidden();
+   expect(errors).toEqual([]);
+   await info.attach('scout-patrol-settlement',{body:JSON.stringify(await read()),contentType:'application/json'});
+  }finally{await actorContext.close();if(peerContext)await peerContext.close()}
+ });

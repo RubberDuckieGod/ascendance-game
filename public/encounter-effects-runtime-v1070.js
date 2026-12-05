@@ -5,7 +5,7 @@ let installed=false,busy=false;
 const boundRoom=()=>typeof mpMode!=='undefined'&&mpMode==='remote'&&!!mpRoom;
 const online=()=>boundRoom()&&mpConnected();
 function install(){
- const R=window.ascEncounterEffects1070,searchGold=window.ascSearchTravelGold1061;if(installed)return;
+ const R=window.ascEncounterEffects1070,searchGold=window.ascSearchTravelGold1061,scout=window.ascScoutPatrol1061;if(installed)return;
  if(!R||!window.ascPartyLoreLive1058||!window.ascBlightEncounter33624||!window.ascHealingSummons33627||!window.ascHotfix1067){setTimeout(install,50);return}installed=true;
  function applyEncounterAck(ack){
   const applying=window.ascApplyingRoom33621;window.ascApplyingRoom33621=true;
@@ -240,14 +240,49 @@ function install(){
    button.onclick=()=>hazardAction('CLEAR_BEAST_WEBS_1061',{receipt:row.id},h);panel.appendChild(button);
   }
  }
+ function scoutPatrolUI(){
+  const host=document.getElementById('attack')?.parentElement;
+  if(!host||!scout||typeof g==='undefined'||!g)return;
+  let panel=host.querySelector('[data-scout-patrol-choice]');
+  if(!panel){panel=document.createElement('div');panel.dataset.scoutPatrolChoice='';host.appendChild(panel)}
+  const hero=boundRoom()?mpRole:controlledHero(),offer=scout.offer(g,hero);
+  panel.replaceChildren();panel.hidden=!offer;
+  if(!offer)return;
+  const title=document.createElement('span');title.textContent='Scout Patrol · top Encounter: '+offer.top;
+  panel.appendChild(title);
+  for(const [choice,label] of [['keep','Keep on top'],['bottom','Put on bottom']]){
+   const button=document.createElement('button');
+   button.type='button';button.textContent=label;
+   button.disabled=busy||g.phase!=='Hero Phase'||boundRoom()&&!online();
+   button.onclick=async()=>{
+    if(busy)return;
+    busy=true;render();
+    const args={receipt:offer.id,expected:offer.expected,choice};
+    try{
+     if(online()){
+      const ack=await window.ascExplorationCommand33615('SCOUT_PATROL_TOP_CARD_1061',args,true);
+      if(ack&&!ack.rejected)applyEncounterAck(ack);
+      else if(ack?.reason)log(ack.reason);
+     }else{
+      const result=scout.choose(g,hero,args);
+      if(result.error)log(result.error);
+      else mpScheduleState();
+     }
+    }finally{busy=false;render()}
+   };
+   panel.appendChild(button);
+  }
+ }
  const originalRender=window.render;if(typeof originalRender==='function')window.render=function(){
   if(typeof g!=='undefined'&&g&&!boundRoom()){
+   const scoutPaid=scout?.settle(g).find(row=>row.gold>0);
+   if(scoutPaid)window.ascHotfix1067.ledger(g,g.goldLedger1067,{source:'Encounter reward',hero:scoutPaid.hero,cardId:'EN003',detail:'Scout Patrol'});
    const prior=g.goldLedger1067;
    const award=R.settleBeastRewards(g).find(result=>result.gold>0);
    if(award)window.ascHotfix1067.ledger(g,prior,{source:'Encounter reward',hero:award.hero,cardId:award.cardId,detail:'Beastmaster Hunt'});
    for(const row of searchGold?.settle(g)||[])recordSearchGold(row,g.goldLedger1067);
   }
-  const result=originalRender.apply(this,arguments);hazardUI();beastRewardUI();undertowControl();ownerHazardUI();followCrossing();return result;
+  const result=originalRender.apply(this,arguments);hazardUI();beastRewardUI();scoutPatrolUI();undertowControl();ownerHazardUI();followCrossing();return result;
  };
  const button=document.getElementById('resolveEnc');if(button)button.onclick=()=>window.resolveEnc();
  window.ascEncounterEffectsRuntime1070={ready:()=>installed,pending:()=>busy,settleSolo};

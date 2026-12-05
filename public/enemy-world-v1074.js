@@ -1257,9 +1257,14 @@ function damageEnemy(g,en,amount,attack={},options={}){
  }
  if(before>0&&en.hp===0){
   recordCraftingDefeat(g,en);q055RecordGuardDefeat(g,en);q059RecordDefeat(g,en);owlbearHunt()?.recordDefeat(g,en,hero);
+  const hit={enemyId:en.roomEnemyId3301||q.uid,hpBefore:before,hpAfter:0};
   if(g.searchTravelGold1061){
    const searchGold=typeof module==='object'&&module.exports?require('./search-travel-gold-1061.js'):globalThis.ascSearchTravelGold1061;
-   searchGold?.recordDefeats(g,[{enemyId:en.roomEnemyId3301||q.uid,hpBefore:before,hpAfter:0}]);
+   searchGold?.recordDefeats(g,[hit]);
+  }
+  if(g.scoutPatrol1061){
+   const scout=typeof module==='object'&&module.exports?require('./scout-patrol-1061.js'):globalThis.ascScoutPatrol1061;
+   scout?.recordDefeats(g,[hit]);
   }
  }
  if(before>0&&en.hp===0&&q057IsBoss(g,en))q057RecordBossDefeat(g,q);
