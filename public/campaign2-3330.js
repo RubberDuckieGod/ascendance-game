@@ -20,7 +20,7 @@ function c2active(){return C2_IDS.has(c2qid())}
 function c2q(){if(!g?.campaign)return null;let q=g.campaign.genericQuest;if(!q||q.id!==c2qid())g.campaign.genericQuest=q={id:c2qid(),resolved:false,revealed:{},counters:{},flags:{}};q.counters=q.counters||{};q.flags=q.flags||{};q.revealed=q.revealed||{};return q}
 function c2partySize(){try{return Math.max(1,partyHeroes().length)}catch(_){return Math.max(1,g?.partyHeroes?.length||1)}}
 function c2hasItem(id){return (g?.partyQuestItems||[]).includes(id)}
-function c2gainItem(id){if(typeof gainQuestItem==='function')return gainQuestItem(id);g.partyQuestItems=g.partyQuestItems||[];if(!g.partyQuestItems.includes(id))g.partyQuestItems.push(id);return true}
+function c2gainItem(id){if(id==='LT162'&&globalThis.ascPartyResourceSources1058?.hasTestimony(g))return false;if(typeof gainQuestItem==='function')return gainQuestItem(id);g.partyQuestItems=g.partyQuestItems||[];if(!g.partyQuestItems.includes(id))g.partyQuestItems.push(id);return true}
 function c2tile(id){try{return questTileEntry(id)?.t||null}catch(_){return Object.values(g?.tiles||{}).find(t=>t?.id===id)||null}}
 function c2entry(id){try{return questTileEntry(id)}catch(_){for(const [k,t] of Object.entries(g?.tiles||{}))if(t?.id===id){let [x,y]=k.split(',').map(Number);return {t,x,y}}return null}}
 function c2living(t){return t?(typeof livingEnemies==='function'?livingEnemies(t):(t.enemies||[]).filter(e=>Number(e.hp)>0)):[]}
@@ -111,7 +111,7 @@ function c2configureScenario(qid,applyStandalone=true,previousWorldEvents){
  if(applyStandalone)c2standaloneEntry(qid);c2setup(qid,previousWorldEvents);c2protectBosses();c2log(qid+' — '+d.name+' loaded from v10.42. Objective: '+d.win);
  try{render();mpLastSent='';mpScheduleState()}catch(_){}
 }
-const c2resourceRemote1058=()=>typeof mpMode!=='undefined'&&mpMode==='remote';
+const c2resourceRemote1058=()=>typeof mpMode!=='undefined'&&mpMode==='remote'&&typeof mpRoom!=='undefined'&&!!mpRoom;
 function c2searchResolved(tileId){
  if(!c2active())return;let q=c2q(),qid=c2qid();
  if(['Q013','Q014'].includes(qid)&&!c2resourceRemote1058()){const S=globalThis.ascPartyResourceSources1058;S?.migrate(g);S?.search(g,c2tile(tileId)||{id:tileId});S?.exposeKiller(g);}
@@ -204,7 +204,7 @@ function c2check(){
  if(!c2active())return;let q=c2q(),qid=c2qid();if(!q||q.resolved)return;if(partyAllDefeated())return c2resolve('Failed',qid+' FAILED: all Heroes are Defeated.');
  if(qid==='Q013'){let boss=Object.values(g.tiles).some(t=>c2living(t).some(e=>c2enemyId(e)==='E036')),alive=(q.counters.survivorsFreed||0)-(q.counters.survivorsLost||0);if(alive>=2&&(q.counters.evidence||0)>=2&&!boss){c2gainItem('LT161');return c2resolve('Completed','Q013 COMPLETE.')}}
  if(qid==='Q014'&&q.flags.bossSpawned&&(q.counters.evidence||0)>=3&&!Object.values(g.tiles).some(t=>c2living(t).some(e=>c2enemyId(e)==='E047')))return c2resolve('Completed','Q014 COMPLETE.');
- if(qid==='Q015'&&q.flags.witnessCarrier&&!heroDefeated(q.flags.witnessCarrier)&&c2tile('L073')&&heroPos(q.flags.witnessCarrier)&&g.tiles[key(heroPos(q.flags.witnessCarrier).x,heroPos(q.flags.witnessCarrier).y)]?.id==='L073'&&(!g.partyResourceSources1058?.witness||g.partyResourceSources1058.witness.resolved)){c2gainItem('LT162');return c2resolve('Completed','Q015 COMPLETE.')}
+ if(qid==='Q015'&&globalThis.ascPartyResourceSources1058?.witnessVictory(g)){c2gainItem('LT162');return c2resolve('Completed','Q015 COMPLETE.')}
  if(qid==='Q016'){let lim=c2partySize()===1?7:6;if((q.counters.suspicion||0)>=lim&&(q.counters.evidence||0)<3)return c2resolve('Failed','Q016 FAILED: Suspicion limit.');if((q.counters.evidence||0)>=3&&globalThis.ascPartyResourceSources1058?.suspectCount(g)>=3&&c2anyHeroAt('L064'))return c2resolve('Completed','Q016 COMPLETE.')}
  if(qid==='Q017'&&(q.counters.caches||0)>=q.counters.cacheTarget&&partyHeroes().some(h=>{let t=g.tiles[key(heroPos(h).x,heroPos(h).y)];return t&&/Urban|District|Surface/i.test(`${t.terrain} ${t.type} ${(t.traits||[]).join(' ')}`)}))return c2resolve('Completed','Q017 COMPLETE.');
  if(qid==='Q018'&&q.flags.sealBroken&&!Object.values(g.tiles).some(t=>c2living(t).some(e=>c2enemyId(e)==='E045'))&&(c2anyHeroAt('L072')||c2anyHeroAt('L068')))return c2resolve('Completed','Q018 COMPLETE.');

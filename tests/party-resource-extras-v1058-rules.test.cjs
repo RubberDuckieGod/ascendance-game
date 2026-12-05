@@ -18,3 +18,19 @@ test('Dormant Sentinel is not spawned as a hostile figure; one Lore only',()=>{c
 test('Authoritative hazard keep checks actor and replays without damage or Lore duplication',()=>{const g=rollGame();C.enqueue(g,'Aldric','L025_TRAP','0,0','t',()=>2);const r={latestState:{game:g},adventureStarted:true,explorePending3305:{}};const env={actor:'Aldric',turn:{phase:'Hero Phase',turnHero:'Aldric',actions:{Aldric:2},passed:{}},downed:()=>false,roll:()=>6};const cmd={id:'haz-1',hero:'Aldric',scope:R.scope(g),round:1,op:'COMMIT',use:'HAZARD_KEEP'};assert.ok(handle(r,{...cmd,hero:'Lyra'},env).error);assert.equal(handle(r,cmd,env).changed,true);assert.equal(r.latestState.game.hp,8);assert.equal(r.latestState.game.partyLore1058,4);assert.equal(handle(r,cmd,env).duplicate,true);assert.equal(r.latestState.game.hp,8);});
 test('Authoritative Second Interpretation rerolls before damage and spends two Lore only',()=>{const g=rollGame();C.enqueue(g,'Aldric','L025_TRAP','0,0','t',()=>2);const r={latestState:{game:g},adventureStarted:true,explorePending3305:{}};const env={actor:'Aldric',turn:{phase:'Hero Phase',turnHero:'Aldric',actions:{Aldric:2},passed:{}},downed:()=>false,roll:()=>6};const cmd={id:'haz-2',hero:'Aldric',scope:R.scope(g),round:1,op:'COMMIT',use:'SECOND_INTERPRETATION'};assert.equal(handle(r,cmd,env).changed,true);assert.equal(r.latestState.game.hp,10);assert.equal(r.latestState.game.partyLore1058,2);assert.equal(handle(r,cmd,env).duplicate,true);});
 test('Resource snapshots preserve unresolved hazard on reconnect',()=>{const g=rollGame();C.enqueue(g,'Aldric','L025_TRAP','0,0','t',()=>2);const next=rollGame();R.applySnapshot(next,R.snapshot(g));assert.equal(C.pending(next).result,2);assert.equal(C.pending(next).actor,'Aldric');});
+
+test('WE006 Encounter, paid suspect, and next Quest share a single testimony waiver per Quest', () => {
+ const S=require('../public/party-resource-sources-v1058.js');
+ const g=fresh('Q016');
+ g.partyQuestItems=[{id:'LT162',qty:1}];
+ g.campaign.genericQuest.flags.suspects={L051:{type:'Innocent'}};
+ assert.deepEqual(C.suspicion(g,'encounter','EN035-7'),{changed:true,ignored:true,suspicion:0});
+ assert.equal(S.question(g,'Aldric').suspicion,1);
+ assert.equal(C.suspicion(g,'encounter','EN035-7').changed,false);
+ const next=fresh('Q017');
+ next.partyQuestItems=structuredClone(g.partyQuestItems);
+ assert.deepEqual(C.suspicion(next,'first','LT163'),{changed:true,ignored:true,suspicion:0});
+ assert.deepEqual(next.partyQuestItems,g.partyQuestItems);
+ next.campaign.activeEvent='WE007';
+ assert.equal(C.suspicion(next,'encounter','out-of-scope').changed,false);
+});
