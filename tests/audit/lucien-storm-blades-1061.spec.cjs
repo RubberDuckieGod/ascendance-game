@@ -81,7 +81,7 @@ function setup(local){
 }
 function state(){
  const body=runtimeHeroState('Lucien');
- return {storm:g.lucienStorm1061,actions:body.actions,position:[body.x,body.y],weapon:g.equipped.Lucien.Weapon,
+ return {storm:g.lucienStorm1061,kills:Number(g.heroKills3259?.Lucien||0),actions:body.actions,position:[body.x,body.y],weapon:g.equipped.Lucien.Weapon,
   instance:g.equippedInstances1061.Lucien.Weapon.instanceId,moveActions:ascStatusRules33627.moveActionsUsed(g,'Lucien'),
   tempo:Number(g.heroAbilityRuntime3362?.counters?.['Lucien::Tempo']||0),
   hp:Object.fromEntries(Object.entries(g.tiles).map(([key,tile])=>[key,tile.enemies.find(enemy=>enemy.workbookId==='E001')?.hp||0]))};
@@ -103,7 +103,8 @@ async function choose(page,button,name,absent=[]){
 }
 for(const online of [false,true])test(`Storm of Blades applies CR183 to three distinct same-copy Weapon Attacks across connected Locations in ${online?'two clients':'solo'}`,async({browser})=>{
  const contexts=await Promise.all(Array.from({length:online?2:1},()=>browser.newContext()));
- const [lucien,peer]=await Promise.all(contexts.map(context=>context.newPage())),sent=[];
+ const [lucien,peer]=await Promise.all(contexts.map(context=>context.newPage())),sent=[],errors=[];
+ lucien.on('pageerror',error=>errors.push(String(error)));
  try{
   lucien.on('websocket',socket=>socket.on('framesent',frame=>{
    try{const packet=JSON.parse(frame.payload);if(packet.type==='MECHANICS_COMMAND'&&packet.data.op==='LUCIEN_STORM_1061')sent.push(packet.data)}catch(_){}
@@ -126,6 +127,8 @@ for(const online of [false,true])test(`Storm of Blades applies CR183 to three di
    expect(attack).toMatchObject({tileKey:tile,weaponId:'EQ004',weaponInstanceId:instance,
     hpBefore:index<2?damage:50,damage,etched:true});
    expect(snapshot.hp[tile]).toBe(attack.hpAfter);
+   expect(snapshot.kills).toBe(before.kills+Math.min(2,index+1));
+   expect(errors).toEqual([]);
    expect(snapshot.position).toEqual([index,0]);
    expect(snapshot.actions).toBe(before.actions);
    expect(snapshot.weapon).toBe('EQ004');
