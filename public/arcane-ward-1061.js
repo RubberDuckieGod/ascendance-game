@@ -96,14 +96,15 @@
   writeLog(g,`Arcane Ward: ${tile.name||tile.id} becomes Arcane. The first Enemy entering each Round suffers 2 damage.`,context);
   return {cost,ward:clone(ward),replaced};
  }
- function ready(g,fromKey,toKey){
+ function ready(g,fromKey,toKey,round=g.round){
   const ward=active(g);
-  return !!ward&&fromKey!==toKey&&ward.locationKey===toKey&&ward.roundTriggered!==Number(g.round)&&
-   Number.isSafeInteger(g.round)&&g.round>0&&!g.campaign?.downtime&&!g.campaign?.campaignEnded;
+  return !!ward&&fromKey!==toKey&&ward.locationKey===toKey&&Number(ward.roundTriggered||0)<round&&
+   Number.isSafeInteger(round)&&round>0&&(round===g.round||round+1===g.round)&&!g.campaign?.downtime&&!g.campaign?.campaignEnded;
  }
  function enter(g,enemy,fromKey,toKey,context={}){
-  if(!ready(g,fromKey,toKey)||!(Number(enemy?.hp)>0)||!g.tiles[toKey].enemies?.includes(enemy))return null;
-  const W=world(),ward=active(g),beforeHp=Number(enemy.hp),round=g.round;
+  const round=context.entryRound??g.round;
+  if(!ready(g,fromKey,toKey,round)||!(Number(enemy?.hp)>0)||!g.tiles[toKey].enemies?.includes(enemy))return null;
+  const W=world(),ward=active(g),beforeHp=Number(enemy.hp);
   const next={...ward,triggers:ward.triggers+1,roundTriggered:round};
   sync(g,next.triggers===3?null:next);
   const result=W.damageEnemy(g,enemy,2,{attackerId:hero,attackerKind:'hero',isAttack:false,weaponAttack:false,sourceId:cardId},context);
@@ -121,5 +122,19 @@
   return {ward:next.triggers===3?null:clone(next),wardId:ward.id,hero,tileKey:toKey,round,
    enemyId:enemy.roomEnemyId3301||W.uid(g,enemy),beforeHp,afterHp,damage:result.damage,credited,killed};
  }
- return {field,hero,cardId,op,active,sync,restore,preserve,locations,place,ready,enter};
+ // Q058 Crisis waves arrive at an unresolved Site after the Enemy Phase. Setup figures have no wave source.
+ function q058CrisisArrivals(g){
+  const W=world(),receipt=W.q058CrisisReceipt(g),wave=receipt?.wave;
+  if(g.campaign?.currentQuest!=='Q058'||!wave||![2,4,6].includes(receipt.crisis))return null;
+  const tile=g.tiles?.[wave.tileKey];
+  if(!visible(tile)||tile.id!==wave.loc)return null;
+  const enemies=(tile.enemies||[]).filter(enemy=>enemy.summonSource1074===`Q058:Crisis:${receipt.crisis}`);
+  if(enemies.length!==wave.enemyIds.length||enemies.some((enemy,index)=>W.enemyId(enemy)!==wave.enemyIds[index]))return null;
+  return {round:receipt.round,tileKey:wave.tileKey,enemies};
+ }
+ function enterQ058CrisisWave(g,context={}){
+  const arrivals=q058CrisisArrivals(g);
+  return arrivals?.enemies.length?enter(g,arrivals.enemies[0],null,arrivals.tileKey,{...context,entryRound:arrivals.round}):null;
+ }
+ return {field,hero,cardId,op,active,sync,restore,preserve,locations,place,ready,enter,q058CrisisArrivals,enterQ058CrisisWave};
 });

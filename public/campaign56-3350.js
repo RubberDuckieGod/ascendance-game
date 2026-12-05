@@ -444,7 +444,12 @@ function settleMaelstromPhase(){
 }
 function settleSharedQuestPhase(quest){
  const world=window.ascEnemyWorld1074,definition=C56_SHARED_QUESTS[quest];
- world?.[definition.phase]?.(g,{round:g.round,spawn:enemyId=>encounterEnemy320(enemyId),log:log56});
+ const phase=world?.[definition.phase]?.(g,{round:g.round,spawn:enemyId=>encounterEnemy320(enemyId),log:log56});
+ if(quest==='Q058'&&phase?.applied&&phase.wave&&!campaignBoundRoom()){
+  const ward=window.ascArcaneWard1061;
+  if(ward&&!ward.active(g)&&g[ward.field])ward.restore(g);
+  ward?.enterQ058CrisisWave(g,{log:log56});
+ }
  const receipt=world?.[definition.phaseReceipt]?.(g);
  if(!receipt?.failure||receipt.round!==g.round)return check();
  sharedQuestFailure=receipt;

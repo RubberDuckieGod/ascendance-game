@@ -543,6 +543,54 @@ test('A typed Earthbreaker Push into an Arcane Ward credits the defeat to Vaelis
  assert.equal(complete.heroKills3259.Vaelis,1);
 });
 
+test('A paid Ward damages the fresh Q058 Crisis arrival once, even across room save rollback',async()=>{
+ const Ward=require('../public/arcane-ward-1061.js');
+ const card={id:Ward.cardId,uid:'Q058-WARD-CARD',name:'Arcane Ward',cost:2,speed:'Action'};
+ const sites=['L163','L164','L165','L166'];
+ const {a,b,name}=await room('E090',{owner:'Vaelis',setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q058',activeEvent:'WE020',questStatus:{Q058:'Available'}});
+  g.campaign.c56Quest={id:'Q058',resolved:false,counters:{crisis:1,savedSites:0},flags:{q058ChosenSites:sites},
+   objectives:Object.fromEntries(sites.map(loc=>[loc+'#0',{loc,hp:1,max:1,kind:'Site',label:'Site'}]))};
+  g.partyHeroes=['Vaelis','Aldric'];g.activeHero='Vaelis';
+  g.heroRuntimeStates={Vaelis:{hp:4,maxHp:10,x:0,y:0,actions:0,conditions:[],deck:[],hand:[card],discard:[]}};
+  g.equipped.Vaelis={Weapon:'EQ024',Accessory:[]};g.inventory.Vaelis=[];
+  g.tiles['0,0'].id='L162';g.tiles['0,0'].enemies=[];g.tiles['1,0'].id='L163';g.tiles['2,0'].id='L164';
+ }});
+ const cast=await a.rpc('MECHANICS_COMMAND',Ward.op,{cardUid:card.uid,tileKey:'1,0'});
+ assert.equal(cast.type,'MECHANICS_COMMAND_ACK',cast.data.reason);
+ assert.equal(cast.data.result.cost,2);
+ assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const started=a.messages.length;
+ assert.equal((await b.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await a.wait(started,m=>m.type==='ROUND_RESOLVE')).data;
+ const prior=(await a.canonical()).data,state=copy(prior),phase=state.game;
+ phase.phase='World Phase';W.phaseEnd(phase);
+ assert.equal(W.q058EndEnemyPhase(phase).crisis,2);
+ phase.round=2;phase.phase='Hero Phase';
+ const wave=Ward.q058CrisisArrivals(phase);
+ assert.equal(wave.tileKey,'1,0');assert.equal(wave.enemies[0].hp,14);
+ const result={token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,fromRound:job.round,state};
+ const commit=()=>a.wait(a.send('ROUND_RESOLVE_RESULT',result),m=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(m.type));
+ wave.enemies[0].hp=12;
+ assert.match((await commit()).data.reason,/exact fresh Q058 Crisis arrivals/);
+ wave.enemies[0].hp=14;
+ const file=path.join(dir,name+'.json');fs.mkdirSync(file+'.tmp');
+ try{assert.match((await commit()).data.reason,/Arcane Ward could not be saved/);}
+ finally{fs.rmdirSync(file+'.tmp');}
+ const rolledBack=(await b.canonical()).data.game;
+ assert.equal(Ward.active(rolledBack).triggers,0);
+ assert.equal(rolledBack.tiles['1,0'].enemies.length,0);
+ assert.equal(rolledBack.round,1);
+ const accepted=await commit();assert.equal(accepted.type,'ROUND_RESOLVE_ACK',accepted.data.reason);
+ const committed=(await b.canonical()).data.game;
+ assert.deepEqual(Ward.q058CrisisArrivals(committed).enemies.map(enemy=>enemy.hp),[12]);
+ assert.equal(Ward.active(committed).triggers,1);assert.equal(Ward.active(committed).roundTriggered,1);
+ assert.equal(committed.heroRuntimeStates.Vaelis.hp,4);
+ assert.equal(committed.divineResolve1061,undefined);
+ assert.deepEqual(Ward.active(JSON.parse(fs.readFileSync(file,'utf8')).state.game),Ward.active(committed));
+});
+
 test('Time Stop can place Arcane Ward with the exact offered non-Spell card for zero Actions',async()=>{
  const Ward=require('../public/arcane-ward-1061.js');
  const cards=[{id:'H004-020',uid:'STOP-SCOPE',name:'Time Stop',cost:3,speed:'Action',traits:'Arcane; Spell'},
