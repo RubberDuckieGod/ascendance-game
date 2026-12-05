@@ -123,9 +123,16 @@ test('Q035 Portal Stabilizer is crafted for six live Actions and travels to the 
   await page.waitForFunction(round=>g.round>round&&g.phase==='Hero Phase',before.round,{timeout:15000});
  }
  await expect.poll(()=>page.evaluate(heartshaftPortalView)).toMatchObject({held:1,gold:10,work:0});
+ await page.waitForFunction(()=>g.phase==='Hero Phase'&&g.actions>0);
  const before=await page.evaluate(heartshaftPortalView);
  await page.getByRole('button',{name:/Use Portal Stabilizer.*Heartstone Gallery/}).click({timeout:5000});
  await expect.poll(()=>page.evaluate(heartshaftPortalView)).toMatchObject({atGallery:true,active:true,held:0,actions:before.actions});
+ await keepHeartshaftPursuit(page);
+ await declineDeepheartVisit(page);
+ await page.getByRole('button',{name:'Activate Ancient Portal · 1 Action'}).click({timeout:5000});
+ await expect.poll(()=>page.evaluate(heartshaftPortalView)).toMatchObject({actions:before.actions-1});
+ await page.getByRole('button',{name:'Teleport to Heartshaft · 1 Action'}).click({timeout:5000});
+ await expect.poll(()=>page.evaluate(heartshaftPortalView)).toMatchObject({atGallery:false,active:true,held:0,actions:before.actions-2});
 });
 
 test('Q035 Portal Stabilizer room saves work, consumes one copy, and keeps the destination on reconnect',async({browser})=>{
