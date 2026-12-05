@@ -2013,7 +2013,7 @@ test('Dragon Scale and Mythril keep the existing Crystal of Creation Rare/Epic m
 test('Existing standard Loot gains exactly two scoped Dragon Scale cards once without opening sealed supplies',()=>{
  const g=game();
  g.campaign.arcaneResinStock1061=2;
- Object.assign(g.campaign,{ironOreStock1061:3,refinedIronStock1061:4,steelIngotStock1061:6,obsidianStock1061:3,hardwoodStock1061:3,
+ Object.assign(g.campaign,{ironOreStock1061:3,mythrilOreStock1061:2,refinedIronStock1061:4,steelIngotStock1061:6,obsidianStock1061:3,hardwoodStock1061:3,
   leatherHideStock1061:3,fineLeatherStock1061:3,linenClothStock1061:3,dwarvenSteelStock1061:3,goblinBannerScrapStock1061:3,goblinToothStock1061:3,fineSilkStock1061:3,
   manaCrystalStock1061:2,spiritEssenceStock1061:2,blessedSilverStock1061:2,thickBeastHideStock1061:2,venomSacStock1061:2,wargFangStock1061:2,owlbearFeatherStock1061:3,moonstoneStock1061:2});
  g.lootDeck=['LT060'];g.lootDiscard=[];
