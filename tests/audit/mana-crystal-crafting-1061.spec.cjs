@@ -39,6 +39,12 @@ function prepare({quest,prior}){
   if(g.lootDeck.filter(id=>id==='LT062').length!==2||g.lootDeck.filter(id=>id==='LT067').length!==1){
    throw Error('The actual fresh Loot Deck must hold two Mana Crystals and one Aether Bloom.');
   }
+  // Keep both craft results available after any ordinary interim equipment rewards.
+  for(const [rarity,id] of [['Epic','EQ074'],['Legendary','EQ120']]){
+   const deck=g.equipmentDecks[rarity];
+   if(deck.filter(card=>card===id).length!==1)throw Error(`Missing the fresh ${rarity} card ${id}.`);
+   deck.sort((first,second)=>Number(first===id)-Number(second===id));
+  }
  }else{
   for(const field of ['gold','reputation','inventory','lootDeck','lootDiscard','equipmentDecks','partyQuestItems'])g[field]=structuredClone(prior[field]);
  }
@@ -75,8 +81,10 @@ function prepare({quest,prior}){
    }
    addInventoryItem('Aldric',id,'loot',quantity);
   }
-  if(g.equipmentDecks.Epic.filter(id=>id==='EQ074').length!==1||g.equipmentDecks.Legendary.filter(id=>id==='EQ120').length!==1){
-   throw Error('The native deck must include its one printed Epic Wand and Legendary Staff.');
+  const wand=g.equipmentDecks.Epic.filter(id=>id==='EQ074').length;
+  const staff=g.equipmentDecks.Legendary.filter(id=>id==='EQ120').length;
+  if(wand!==1||staff!==1){
+   throw Error(`The carried decks must include both craft results. Epic Wand: ${wand}. Legendary Staff: ${staff}.`);
   }
   // Order existing Legendary cards so the ordinary victory draw leaves the Staff unclaimed.
   g.equipmentDecks.Legendary.sort((first,second)=>Number(first==='EQ120')-Number(second==='EQ120'));
