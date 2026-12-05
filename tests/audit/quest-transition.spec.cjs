@@ -1595,6 +1595,49 @@ test('Quest transition: Q036 solo awards a stocked Eternal Forge Ember and spend
  await expect(mountainChoice(page,'Harmonize')).toHaveCount(0);
 });
 
+async function openSavedCampaignTrophy(page,name,recipeId){
+ const saved=await page.evaluate(name=>buildSaveFile(name),name);
+ await page.reload({waitUntil:'domcontentloaded'});
+ await page.waitForFunction(()=>window.ascQuestTransition33626?.ready()&&window.ascDowntime33622);
+ await page.evaluate(save=>{applyLoadedSave(save);lobbyClose()},saved);
+ await page.getByRole('button',{name:'Downtime: Shop / Sell / Trade / Craft / Equipment',exact:true}).click();
+ await page.locator('#invTabInventory').click();
+ const trophy=page.locator('#campaignTrophyList1061').getByRole('button',{name,exact:true});
+ await expect(trophy).toHaveCount(1);
+ await trophy.click();
+ const dialog=page.locator('#craftingTreeDialog1061');
+ await expect(dialog.getByRole('heading',{name,exact:true})).toBeVisible();
+ const branch=dialog.locator(`[data-crafting-tree-branch="${recipeId}"][data-crafting-tree-preferred="true"]`);
+ await expect(branch).toBeVisible();
+ return branch;
+}
+
+test('CR198 forges the earned Eternal Forge Ember and opens its saved Crucible crafting tree',async({page})=>{
+ await open(page);
+ await seedSoloMountainDecision(page,{kingHp:1,emberCraft:true});
+ const awarded=await earnMountainEmber(page);
+ await openMountainLegendaryForge(page);
+ await page.locator('#craftSearch').fill('CR198');
+ const recipe=page.locator('#craftingList .craftRecipe').filter({hasText:'CR198 — Eternal Forge Crucible'});
+ for(const material of ['Eternal Forge Ember x1','Dwarven Steel Bar x2','Obsidian Chunk x2','0 Gold'])
+  await expect(recipe).toContainText(material);
+ const craft=recipe.getByRole('button',{name:'Craft',exact:true});
+ await craft.click();
+ const spent={...awarded,discard:['LT155','LT100','LT100','LT040','LT040'],
+  inventory:{...awarded.inventory,Rowan:{...awarded.inventory.Rowan,LT155:0,LT100:0,LT040:1}}};
+ await expect.poll(()=>page.evaluate(inspectEmberForge)).toEqual(spent);
+ await expect(craft).toBeDisabled();
+
+ const name='Eternal Forge Crucible';
+ const branch=await openSavedCampaignTrophy(page,name,'CR198');
+ for(const text of ['Legendary Forge','0 Gold listed','9 Actions printed Craft Time','Records the Eternal Forge Crucible in Campaign Trophies.'])
+  await expect(branch).toContainText(text);
+ for(const [id,quantity] of [['LT155',1],['LT100',2],['LT040',2]])
+  await expect(branch.locator(`[data-crafting-tree-ingredient="${id}"]`)).toHaveAttribute('data-quantity',String(quantity));
+ expect(await page.evaluate(inspectEmberForge)).toEqual(spent);
+ expect(await page.evaluate(()=>g.craftedSpecials)).toMatchObject([{recipeId:'CR198',resultId:'Campaign',name,owner:'Rowan'}]);
+});
+
 test('Quest transition: Q036 room awards the stocked Ember once and syncs Worldsplitter crafting',async({browser})=>{
  const connected=await room(browser,2,{fromDisk:true,orderedJoin:true,prepare:prepareMountainHeartDecision,prepareArgs:{kingHp:1,emberCraft:true}});
  const [host,peer]=connected.pages;
@@ -4843,6 +4886,64 @@ async function hostedGoblinKingContinuation(browser,{prepareKeystone=false}={}){
 
 test('Q012 continuation: the host carries the actual Goblin King trophy and an unloaded crossbow into Q025',async({browser})=>{
  await hostedGoblinKingContinuation(browser);
+});
+
+function inspectMonumentCraft(game=g){
+ const held=id=>game.inventory.Aldric.filter(row=>row.id===id).reduce((sum,row)=>sum+Number(row.qty),0);
+ return {gold:game.gold,actions:game.actions,materials:['LT098','LT100'].map(held),
+  banners:game.partyQuestItems.filter(value=>value==='LT134').length,
+  bannerReceipt:game.campaign.ancientBanner1061,discard:game.lootDiscard,
+  trophies:(game.craftedSpecials||[]).filter(row=>row.recipeId==='CR199')};
+}
+
+test('CR199 spends the earned Q012 Banner and opens the saved Stonebrook Hero Monument crafting tree',async({page})=>{
+ await open(page);
+ await page.evaluate(source=>{
+  (0,eval)(`(${source})`)({solo:true});
+  g.campaign.professionMastery3280.Artificing=10;
+  g.lootDiscard=[];
+  for(const id of ['LT098','LT100','LT100']){
+   const stock=g.lootDeck.indexOf(id);
+   if(stock<0)throw Error('Expected a printed '+id+' copy.');
+   g.lootDeck.splice(stock,1);addInventoryItem('Aldric',id,'loot',1);
+  }
+  lobbySetMultiplayerControls('local','Q012-MONUMENT-TROPHY','Aldric');
+  lobbyClose();render();
+ },prepareGoblinKingForContinuation.toString());
+ expect(await page.evaluate(inspectMonumentCraft)).toMatchObject({banners:0,trophies:[]});
+ await page.locator('#questObjectiveStatus').getByRole('button',{name:'Destroy Banner · 1 Action',exact:true}).click();
+ await expect.poll(()=>page.evaluate(()=>q3231().counters.banners)).toBe(0);
+ await page.locator('#attack').click();
+ await page.waitForFunction(()=>!g.tiles['1,0'].enemies.some(enemy=>Number(enemy.hp)>0));
+ if(await page.evaluate(()=>g.campaign.questStatus.Q012!=='Completed'))await page.getByRole('button',{name:'Pass / Hold Actions',exact:true}).click();
+ await expect.poll(()=>page.evaluate(inspectMonumentCraft)).toMatchObject({banners:1,bannerReceipt:{quest:'Q012',source:'Q012-victory'}});
+ if(await page.evaluate(()=>!g.campaign.downtime))await page.getByRole('button',{name:/^Proceed to Downtime/}).click();
+ const before=await page.evaluate(inspectMonumentCraft);
+
+ await page.getByRole('button',{name:'Downtime: Shop / Sell / Trade / Craft / Equipment',exact:true}).click();
+ await page.locator('#invTabDowntime').click();
+ await page.locator('[data-downtime-hero33622="Aldric"]').getByRole('button',{name:'Craft',exact:true}).click();
+ await page.locator('#invTabCrafting').click();
+ await page.locator('#craftSearch').fill('CR199');
+ const name='Stonebrook Hero Monument';
+ const recipe=page.locator('#craftingList .craftRecipe').filter({hasText:'CR199 — '+name});
+ for(const text of ['Ancient Banner x1 (Party Quest Item)','Gold Ingot x1','Dwarven Steel Bar x2','200 Gold'])
+  await expect(recipe).toContainText(text);
+ const craft=recipe.getByRole('button',{name:'Craft',exact:true});
+ await expect(page.locator('#craftLocation')).toContainText('Stonebrook');
+ await craft.click();
+ await expect.poll(()=>page.evaluate(inspectMonumentCraft)).toMatchObject({...before,gold:before.gold-200,
+  materials:[0,0],banners:0,discard:[...before.discard,'LT098','LT100','LT100'],
+  trophies:[{recipeId:'CR199',resultId:'Campaign',name,owner:'Aldric'}]});
+ await expect(craft).toBeDisabled();
+ const after=await page.evaluate(inspectMonumentCraft);
+
+ const branch=await openSavedCampaignTrophy(page,name,'CR199');
+ for(const text of ['200 Gold listed','10 Actions printed Craft Time','Records the Stonebrook Hero Monument in Campaign Trophies.',
+  'Ancient Banner can be spent from Party Quest Items.'])await expect(branch).toContainText(text);
+ for(const [id,quantity] of [['LT098',1],['LT100',2],['LT134',1]])
+  await expect(branch.locator(`[data-crafting-tree-ingredient="${id}"]`)).toHaveAttribute('data-quantity',String(quantity));
+ expect(await page.evaluate(inspectMonumentCraft)).toEqual(after);
 });
 
 test('Q036 continuation: an earned Mountain Heart save can continue in solo through the World Map without any entry package',async({page})=>{

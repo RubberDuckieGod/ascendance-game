@@ -68,7 +68,8 @@ function fixture(options={}){
   // of printed Hero stats or an assertion that ordinary Heroes have this Health.
   Object.assign(body,{actions:options.turnActions?.[hero]??3,hp:80,maxHp:80,conditions:[],stealth:false,...placement});delete body.key;
   if(hero==='Aldric')g.hero={x:point[0],y:point[1]};else Object.assign(body,{x:point[0],y:point[1]});
-  g.levels[hero]=1;g.xp[hero]=0;g.equipped[hero]={Weapon:null,Offhand:null,Armor:null,Accessory:[],...options.equipped?.[hero]};g.inventory[hero]=[];
+  g.levels[hero]=options.heroLevels?.[hero]??1;g.xp[hero]=options.heroXp?.[hero]??0;
+  g.equipped[hero]={Weapon:null,Offhand:null,Armor:null,Accessory:[],...options.equipped?.[hero]};g.inventory[hero]=[];
   for(const item of [g.equipped[hero].Weapon,g.equipped[hero].Armor]){
    if(!['EQ073','EQ019','EQ034','EQ090'].includes(item))continue;
    const stock=g.equipmentDecks.Epic,index=stock.indexOf(item);
@@ -273,6 +274,38 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ054 Heavy Crossb
   await info.attach('heavy-crossbow-attack-and-reload',{body:JSON.stringify({value,fired,expected},null,2),contentType:'application/json'});
   await evidence(info,room,[{equipment:'EQ054',clauses:['Powerful Shot ignores two Armor',
    'the physical crossbow stays unloaded after the Attack and through save or rejoin','the owner spends one Action to Reload before firing again']}]);
+ }finally{await room.close()}
+});
+
+for(const multi of [false,true])test(`${multi?'Room':'Solo'}: Lucien’s Perfect Riposte automatically fires and unloads his Heavy Crossbow`,async({browser},info)=>{
+ test.setTimeout(65000);
+ const room=await setup(browser,{party:['Aldric','Lucien'],heroes:{Aldric:{key:'2,0'}},heroLevels:{Lucien:14},heroXp:{Lucien:10400},
+  tiles:{'0,0':{id:'L001'}},equipped:{Lucien:{Weapon:'EQ054',Armor:'EQ092'}},
+  enemies:[{id:'E018',key:'0,0',patch:{hp:40,max:40}}]},multi);
+ const [owner]=room.pages;
+ const read=page=>page.evaluate(()=>({hp:g.tiles['0,0'].enemies[0]?.hp,Lucien:ascStatusRules33627.body(g,'Lucien').hp,
+  unloaded:ascEnemyHeroAttack1074.crossbowUnloaded(g,'Lucien'),riposte:g.perfectRiposte1061}));
+ try{
+  for(const page of room.pages)await page.evaluate(()=>{Math.random=()=>0.01});
+  const before=await read(owner);
+  expect(before.unloaded).toBe(false);
+  await finishRound(room);
+  const after=await read(owner);
+  expect(after.riposte).toMatchObject({armor:1,weaponId:'EQ054',beforeHp:40});
+  expect(after.riposte.sourceEnemyId).toBe(after.riposte.enemyId);
+  expect(before.Lucien-after.Lucien).toBeGreaterThanOrEqual(0);
+  expect(before.Lucien-after.Lucien).toBeLessThanOrEqual(2);
+  expect(after.hp).toBe(40-after.riposte.damage);
+  expect(after.unloaded).toBe(true);
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(after);
+  if(multi){
+   const saved=await canonical(owner);
+   expect(saved.perfectRiposte1061).toEqual(after.riposte);
+  }
+  await reload(room,multi?1:0);
+  expect(await read(room.pages[multi?1:0])).toEqual(after);
+  await info.attach('perfect-riposte-heavy-crossbow',{
+   body:JSON.stringify({before,after},null,2),contentType:'application/json'});
  }finally{await room.close()}
 });
 

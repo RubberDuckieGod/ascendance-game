@@ -1,4 +1,4 @@
-/* Shared receipts for Search Gold earned by resolving a linked Travel Encounter. */
+/* Saved links for Search Gold and the mandatory Supply Wagon Wreck follow-up. */
 (function(root,factory){
  const node=typeof module==='object'&&module.exports;
  const api=factory(()=>node?require('./encounter-effects-v1070.js'):root.ascEncounterEffects1070);
@@ -36,12 +36,19 @@ function link(g,p,searchId){
 }
 function linked(g,p){
  const link=p?.[field];
- if(!handles(link?.searchId)||link.scope!==scope(g))return null;
+ if(link?.scope!==scope(g)||!handles(link.searchId)&&link.wagonWreck!==true)return null;
  if(p.source==='Search Card'&&link.serial===serial(p))return link;
  const row=ledger(g)?.entries[link.serial];
- return row?.status==='combat'&&row.activeSerial===serial(p)&&row.awaitingCard&&row.searchId===link.searchId?link:null;
+ return row?.status==='combat'&&row.activeSerial===serial(p)&&row.awaitingCard&&row.searchId===link.searchId&&
+  (row.wagonWreck===true)===(link.wagonWreck===true)?link:null;
 }
 function wagonFollowUp(p){return p?.card?.id==='EN027'&&Number(p.severity??p.roll)>=7}
+function wagonFirstVisitCache(g,p){
+ if(!wagonFollowUp(p)||p.source!=='First Visit')return false;
+ const firstVisit=typeof module==='object'&&module.exports?require('./first-visit-rules-v1061.js'):globalThis.ascFirstVisit1061;
+ const tile=g.tiles?.[p.firstVisitTileKey||`${p.origin?.x},${p.origin?.y}`];
+ return !!(firstVisit?.cacheName(tile)||firstVisit?.afterEncounterRewardName(tile));
+}
 function continueWith(g,parentSerial,next){
  const active=String(parentSerial),nextSerial=serial(next);
  const row=Object.values(ledger(g)?.entries||{}).find(entry=>entry.status==='combat'&&entry.activeSerial===active&&!entry.awaitingCard);
@@ -49,28 +56,31 @@ function continueWith(g,parentSerial,next){
  row.activeSerial=nextSerial;
  row.awaitingCard=true;
  row.needsWagonFollowUp=false;
- next[field]={scope:scope(g),searchId:row.searchId,serial:row.serial};
+ next[field]={scope:scope(g),searchId:row.searchId,serial:row.serial,...(row.wagonWreck?{wagonWreck:true}:{})};
  return true;
 }
 function award(g,row){
  row.status='awarded';row.awardedRound=Number(g.round||1);
  if(row.heldCards?.length)(g.encDiscard??=[]).push(...row.heldCards);
  delete row.heldCards;
+ if(row.wagonWreck)return {...row,enemyIds:row.enemyIds.slice()};
  g.gold=Number(g.gold||0)+row.amount;
  (g.adventureLog??=[]).unshift(`${cards[row.searchId].name}: +${row.amount} Gold after ${row.encounterName}.`);
  if(g.adventureLog.length>1000)g.adventureLog.length=1000;
  return {...row,enemyIds:row.enemyIds.slice()};
 }
-function bind(g,p,spawned=[]){
- const source=linked(g,p);if(!source||unavailable(g))return {};
+function bind(g,p,spawned=[],{standaloneWagon=false}={}){
+ const source=linked(g,p)||(standaloneWagon&&wagonFollowUp(p)?{searchId:null,serial:serial(p),wagonWreck:true}:null);
+ if(!source||unavailable(g))return {};
  const rule=cards[source.searchId],storage=ledger(g)||{scope:scope(g),entries:{}};
  const existing=storage.entries[source.serial];
  if(existing&&!existing.awaitingCard)return {duplicate:true};
- if(!existing&&rule.beast&&!beast(p.card))return {};
+ if(!existing&&rule?.beast&&!beast(p.card))return {};
  const ids=[...new Set(spawned.map(entry=>String(entry?.roomEnemyId||'')).filter(Boolean))],live=livingIds(g);
  if(ids.some(id=>!live.has(id)))return {};
  const row=existing||{searchId:source.searchId,serial:source.serial,hero:p.hero||p.origin?.hero,
-  encounterId:p.card.id,encounterName:p.card.name,amount:rule.gold,enemyIds:[],defeatedIds:[],status:'combat'};
+  encounterId:p.card.id,encounterName:p.card.name,amount:rule?.gold||0,enemyIds:[],defeatedIds:[],status:'combat',
+  ...(source.wagonWreck?{wagonWreck:true}:{})};
  row.activeSerial=serial(p);
  row.awaitingCard=false;
  row.needsWagonFollowUp=wagonFollowUp(p);
@@ -101,7 +111,7 @@ function settle(g){
  return out;
 }
 function goldContext(awards){
- const row=awards?.[0];
+ const row=awards?.find(award=>!award.wagonWreck);
  return row?{source:'Search reward',hero:row.hero,cardId:row.searchId,detail:row.encounterName}:null;
 }
 function active(g){return Object.values(ledger(g)?.entries||{}).some(row=>row.status==='combat')}
@@ -114,5 +124,5 @@ function clearSeed(state){
  const pending=state.explorationAuthority3305?.pendingByHero||{};
  for(const [hero,entry] of Object.entries(pending))if(entry?.[field])delete pending[hero];
 }
-return {field,handles,eligible,link,linked,bind,wagonFollowUp,continueWith,recordDefeats,settle,goldContext,active,preserve,clearSeed};
+return {field,handles,eligible,link,linked,bind,wagonFollowUp,wagonFirstVisitCache,continueWith,recordDefeats,settle,goldContext,active,preserve,clearSeed};
 });

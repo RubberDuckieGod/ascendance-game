@@ -24,7 +24,7 @@ async function seed(page,server,room,{stale=false,quietRoad=null}={}){
    const path=LOCS.find(row=>row.id==='L001');
    for(let x=1;x<=4;x++){
     g.tiles[x+',0']={...structuredClone(path),id:'QUIET-ROAD-'+x,name:'Quiet Road test path '+x,
-     edges:{E:true,W:true},revealed:true,enc:true,visited:false,enemies:[],revealResolved:true,ongoing:'None.',special:'None.'};
+     terrain:x===2?'Road':path.terrain,edges:{E:true,W:true},revealed:true,enc:true,visited:false,enemies:[],revealResolved:true,ongoing:'None.',special:'None.'};
    }
    runtimeHeroState('Garruk').hp=heroMaxHp('Garruk')-4;
    runtimeHeroState('Rowan').hp=heroMaxHp('Rowan')-4;
@@ -707,4 +707,77 @@ for(const hosted of [false,true])test(`Goblin Toll Collectors native ${hosted?'h
   expect(errors).toEqual([]);
   await info.attach('goblin-toll-native-transaction',{body:JSON.stringify({drawn,resolved:await read()}),contentType:'application/json'});
  }finally{await Promise.allSettled(contexts.map(context=>context.close()));await server.close();}
+});
+
+for(const hosted of [false,true])test(`Supply Wagon Wreck native ${hosted?'hosted':'solo'} pays Equipment and immediately resolves one fixed follow-up`,async({browser},info)=>{
+ const server=await isolatedServer(),errors=[],room='WRECKNATIVE'+Date.now();
+ const contexts=await Promise.all(Array.from({length:hosted?2:1},()=>browser.newContext()));
+ const [owner,peer]=await Promise.all(contexts.map(context=>context.newPage()));
+ try{
+  await open(owner,server,errors,message=>hosted&&message.includes('receives the random Equipment')?'2':'1');
+  if(peer)await open(peer,server,errors);
+  await owner.waitForFunction(()=>window.ascEncounterEffectsRuntime1070?.ready());
+  const state=await owner.evaluate(hosted=>{
+   init('Q001',hosted?['Garruk','Rowan']:['Garruk']);
+   const road=g.pool.find(tile=>tile.id==='L047'),route=legal(road,heroPos('Garruk')).find(option=>option.dir==='E');
+   if(!route)throw Error('No authored Stonebrook to Merchant Caravan connection.');
+   g.tiles['0,0'].enemies=[];
+   g.tiles['1,0']={...road,edges:route.edges,enc:true,visited:true,revealed:true,revealResolved:true,enemies:[],searchCount:0,searchLimit:1};
+   g.pool=g.pool.filter(tile=>tile.id!==road.id);
+   const hero=runtimeHeroState('Garruk');
+   Object.assign(hero,{x:1,y:0,hp:hero.maxHp-4,actions:3,conditions:['Bleeding']});
+   if(hosted)Object.assign(runtimeHeroState('Rowan'),{x:1,y:0});
+   g.activeHero='Garruk';g.gold=37;g.campaign.activeEvent='WE001';
+   g.campaign.instanceId32537='supply-wagon-wreck-native';
+   g.searchDeck=[structuredClone(SEARCH.find(card=>card.id==='SD061'))];
+   g.encDeck=[['EN027',7],['EN030',6]].map(([id,fixedSeverity])=>({...structuredClone(ENCS.find(card=>card.id===id)),fixedSeverity}));
+   g.encDiscard=[];
+   for(const rarity of Object.keys(g.equipmentDecks))g.equipmentDecks[rarity]=[];
+   g.equipmentDecks.Common=['EQ001'];
+   ascHotfix1067.ledger(g);lobbyClose();render();
+   const checkpoint=serializableGameState();
+   checkpoint.adventureStarted32723=checkpoint.game.adventureStarted32723=true;
+   return checkpoint;
+  },hosted);
+  if(peer){
+   fs.writeFileSync(path.join(server.dir,room+'.json'),JSON.stringify({room,state}));
+   await join(owner,room,'Garruk');await join(peer,room,'Rowan');
+   await owner.evaluate(()=>ascRoomTurn33618.claim());
+   await owner.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Garruk');
+  }else await owner.evaluate(()=>{lobbySetMultiplayerControls('local','WRECK-LOCAL','Garruk');lobbyClose()});
+  const observe=(game=g)=>({gold:game.gold,hp:game.heroRuntimeStates.Garruk.hp,actions:game.heroRuntimeStates.Garruk.actions,
+   bleeding:game.heroRuntimeStates.Garruk.conditions.some(condition=>(condition?.name||condition)==='Bleeding'),searches:game.tiles['1,0'].searchCount,
+   stock:game.equipmentDecks.Common,discard:game.encDiscard.map(card=>card.id),
+   gear:game.partyHeroes.flatMap(hero=>(game.inventory[hero]||[]).filter(item=>item.id==='EQ001').map(()=>hero))});
+  const read=()=>owner.evaluate(observe);
+  const health=(await read()).hp,recipient=hosted?'Rowan':'Garruk';
+  expect(health).toBe(state.game.heroRuntimeStates.Garruk.hp-Number(hosted));
+  await expect(owner.locator('#search')).toBeEnabled();
+  await owner.locator('#search').click();
+  await owner.waitForFunction(()=>pSearch?.card?.id==='SD061');
+  await owner.locator('#resolveSearch').click();
+  await owner.waitForFunction(()=>pEnc?.card?.id==='EN027'&&pEnc.severity===7);
+  expect(await read()).toEqual({gold:37,hp:health,bleeding:true,actions:2,searches:1,stock:['EQ001'],discard:[],gear:[]});
+  await owner.locator('#resolveEnc').click();
+  await owner.waitForFunction(()=>pEnc?.card?.id==='EN030'&&pEnc.severity===3);
+  const opened=await owner.evaluate(()=>({id:pEnc.card.id,source:pEnc.source,severity:pEnc.severity,mode:pEnc.severityMode}));
+  expect(opened).toEqual({id:'EN030',source:'Supply Wagon Wreck Follow-up',severity:3,mode:'fixed'});
+  const held=await read();
+  expect(held).toEqual({gold:37,hp:health,bleeding:true,actions:2,searches:1,stock:[],discard:[],gear:[recipient]});
+  if(peer)expect(await peer.evaluate(observe,await canonical(peer))).toEqual(held);
+  await owner.locator('#resolveEnc').click();
+  await owner.waitForFunction(()=>!pEnc);
+  const settled={...held,hp:health+3,bleeding:false,discard:['EN027','EN030']};
+  await expect.poll(async()=>{const view=await read();return {...view,discard:[...view.discard].sort()}}).toEqual(settled);
+  if(peer){
+   const view=await peer.evaluate(observe,await canonical(peer));
+   expect({...view,discard:[...view.discard].sort()}).toEqual(settled);
+  }
+  expect(errors).toEqual([]);
+  await info.attach('supply-wagon-wreck-native-receipt',{body:JSON.stringify({opened,held,settled}),contentType:'application/json'});
+ }finally{
+  const debug=await owner.evaluate(()=>({search:pSearch?.card?.id,encounter:pEnc?.card?.id,turn:window.ascRoomTurn33618?.state?.(),log:g?.adventureLog?.slice(0,12)})).catch(()=>null);
+  await info.attach('supply-wagon-wreck-diagnostic',{body:JSON.stringify({debug,errors,server:server.log()}),contentType:'application/json'});
+  await Promise.allSettled(contexts.map(context=>context.close()));await server.close();
+ }
 });

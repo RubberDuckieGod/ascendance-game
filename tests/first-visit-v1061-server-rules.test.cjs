@@ -38,7 +38,7 @@ crypto.randomInt=(...args)=>args[0]===0&&args[1]===6&&new Error().stack.includes
  ? ${battlefieldRoll-1} : original(...args);
  `);
  const launch=async()=>{proc=await start(dir,p,preload)};
- const join=async hero=>{const socket=await client(p,room,hero);clients.push(socket);await socket.wait(socket.send('JOIN',{}),m=>m.type==='ROOM_STATE');await socket.wait(0,m=>m.type==='REJOIN_CREDENTIAL');return socket};
+ const join=async(hero,token)=>{const socket=await client(p,room,hero);clients.push(socket);await socket.wait(socket.send('JOIN',token?{rejoinToken3321:token}:{}),m=>m.type==='ROOM_STATE');await socket.wait(0,m=>m.type==='REJOIN_CREDENTIAL');return socket};
  await launch();
  const rowan=await join('Rowan'),aldric=await join('Aldric');
  assert.equal((await rowan.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
@@ -50,7 +50,11 @@ crypto.randomInt=(...args)=>args[0]===0&&args[1]===6&&new Error().stack.includes
   return reply.data.result.pending;
  };
  return {rowan,aldric,file,enter,join,read:()=>JSON.parse(fs.readFileSync(file,'utf8')).state,
-  async restart(){for(const socket of clients)socket.close();await stop(proc);await launch()}};
+  async restart(adaptSaved){
+   for(const socket of clients)socket.close();await stop(proc);
+   if(adaptSaved){const saved=JSON.parse(fs.readFileSync(file,'utf8'));adaptSaved(saved.state);fs.writeFileSync(file,JSON.stringify(saved))}
+   await launch();
+  }};
 }
 
 test('Loot the Camp grants two matched physical Loot cards and 50 Gold once after its actual room combat clears',{timeout:20000},async t=>{
@@ -588,11 +592,21 @@ test('Ancient Ruins room cache grants 25 Gold when matching stock cannot be gain
  assert.deepEqual(r.read().game.inventory.Rowan,[loot('LT001',3)]);
 });
 
-test('Abandoned Mine room cache waits through the EN027 follow-up and records its printed roll once',{timeout:15000},async t=>{
- const supply={id:'EN027',name:'Supply Wagon Wreck',type:'Discovery',d:'1 Equipment. Draw another Encounter at fixed Severity 3–4.',fixedSeverity:7};
+test('Abandoned Mine restores a legacy held EN027 and its cache waits through the entire follow-up',{timeout:15000},async t=>{
+ const supply={id:'EN027',name:'Supply Wagon Wreck',type:'Discovery',terrain:'Road; Plains',d:'1 Equipment. Draw another Encounter at fixed Severity 3–4.',fixedSeverity:7};
  const r=await cacheRoom(t,'L018',[supply,cacheCombat],['LT032']);
  const pending=await r.enter();
- const chained=await r.rowan.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{encounterSerial33621:pending.encounterSerial33621});
+ assert.equal(pending.card.id,'EN001');
+ assert.deepEqual(r.read().game.encDeck.map(card=>card.id),['EN027']);
+ const token=(await r.rowan.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+ // Older rooms could already be holding the Wreck here before its Terrain was enforced.
+ await r.restart(state=>{
+  const saved=state.explorationAuthority3305.pendingByHero.Rowan;
+  Object.assign(saved,{card:supply,text:supply.d,severity:7,fixedSeverity:7});
+  state.game.encDeck=[cacheCombat];
+ });
+ const rowan=await r.join('Rowan',token);
+ const chained=await rowan.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{encounterSerial33621:pending.encounterSerial33621,encounterChoices1070:{'wreck-equipment-hero':'Aldric'}});
  assert.equal(chained.type,'EXPLORATION_COMMAND_ACK',chained.data.reason);
  assert.equal(chained.data.result.firstVisitCache1061.stage,'waiting');
  const next=chained.data.result.pending;
@@ -601,16 +615,17 @@ test('Abandoned Mine room cache waits through the EN027 follow-up and records it
  assert.equal(next.severityMode,'fixed');
  assert.equal(next.severity,3);
  assert.equal(r.read().game.gold,0);
+ assert.equal(r.read().game.inventory.Aldric.filter(item=>item.id==='EQ001').length,1);
  assert.deepEqual(r.read().game.encDiscard,[]);
- const second=await r.rowan.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{encounterSerial33621:next.encounterSerial33621,spawnedEnemies:[cacheSpawn('mine-raider-1'),cacheSpawn('mine-raider-2')]});
+ const second=await rowan.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{encounterSerial33621:next.encounterSerial33621,spawnedEnemies:[cacheSpawn('mine-raider-1'),cacheSpawn('mine-raider-2')]});
  assert.equal(second.type,'EXPLORATION_COMMAND_ACK',second.data.reason);
  const wait=second.data.result.firstVisitCache1061;
  assert.equal(wait.stage,'waiting');
  assert.equal(wait.enemyIds.length,2);
  assert.deepEqual(r.read().game.encDiscard,[]);
  for(const enemyId of wait.enemyIds){
-  assert.equal((await r.rowan.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,combatPending33621:true})).type,'TURN_COMMAND_ACK');
-  const defeated=await r.rowan.rpc('COMBAT_COMMAND',null,{changes:[{enemyId,hpDelta:-2,remove:true}]});
+  assert.equal((await rowan.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,combatPending33621:true})).type,'TURN_COMMAND_ACK');
+  const defeated=await rowan.rpc('COMBAT_COMMAND',null,{changes:[{enemyId,hpDelta:-2,remove:true}]});
   assert.equal(defeated.type,'COMBAT_COMMAND_ACK',defeated.data.reason);
  }
  const final=r.read().game,receipt=final.firstVisitCaches1061.entries.L018;
