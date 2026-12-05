@@ -252,7 +252,8 @@ function baseExtraAttackMods(h,c,q,forBasic=false){
  if(eq(h,'EQ064')&&s.chargedFocusRound===G().round){bonus+=1;delete s.chargedFocusRound}
  if(!forBasic&&apprenticeWandSpell(h,c)&&markCardOnce1085(h,c,'eq069'))bonus+=1
  if(eq(h,'EQ107')&&s.vanguardRound===G().round){bonus+=2;delete s.vanguardRound}
- if(eq(h,'EQ111')&&s.braceEnemy===en&&s.braceRound===G().round){bonus+=1;delete s.braceEnemy;delete s.braceRound}
+ const brace=globalThis.ascEnemyWorld1074?.takeMilitiaSpearBrace(G(),h,en)||0;
+ if(brace){bonus+=brace;notes.push('Militia Spear Brace +1')}
  const openingCut=globalThis.ascStatusRules33627?.takeOpeningCut(G(),h)||0;
  if(openingCut){bonus+=openingCut;notes.push('Opening Cut +3')}
  if(eq(h,'EQ121')&&!forBasic&&fireCard(c)&&damagingCard(c)&&markCardOnce1085(h,c,'eq121'))post+=1
@@ -345,7 +346,7 @@ function installAttackPipeline(){
  if(typeof globalThis.effArmor==='function'){const old=globalThis.effArmor;globalThis.effArmor=function(en){let n=Number(old.apply(this,arguments)||0),r=Number(G()?.round||0);if(en?.eq073PenaltyRound33612===r)n-=Number(en.eq073ArmorPenalty33612||0);return Math.max(0,n)}}
  // Track enemy activation / entry for cards that key off those events.
  if(typeof globalThis.enemyStartActivation322==='function'){const old=globalThis.enemyStartActivation322;globalThis.enemyStartActivation322=function(en,p){en.activatedRound33612=G()?.round;return old.apply(this,arguments)}}
- if(typeof globalThis.extraEnemyEntryReactionWindow==='function'){const old=globalThis.extraEnemyEntryReactionWindow;globalThis.extraEnemyEntryReactionWindow=async function(en,p){try{en.enteredLocRound33612=G()?.round;en.enteredLocKey33612=kxy(p.x,p.y);for(const h of (globalThis.partyHeroes?.()||[])){let hp=pos(h);if(hp.x===p.x&&hp.y===p.y&&eq(h,'EQ111')){es(h).braceEnemy=en;es(h).braceRound=G().round}if(hp.x===p.x&&hp.y===p.y&&eq(h,'EQ138')&&!used(h,'eq138','enc')){markOnce(h,'eq138','enc');es(h).closeGuardEnemy=en;es(h).closeGuardRound=G().round}if(hp.x===p.x&&hp.y===p.y&&eq(h,'EQ030')&&markOnce(h,'eq030','round')&&confirm(`Steel Spear — Brace: make a free melee Attack against ${en.name}?`)){let er=enemyRef(en);if(er)freeBasic33612(h,er,'Steel Spear — Brace')}}}catch(_){}return old.apply(this,arguments)}}
+ if(typeof globalThis.extraEnemyEntryReactionWindow==='function'){const old=globalThis.extraEnemyEntryReactionWindow;globalThis.extraEnemyEntryReactionWindow=async function(en,p){try{en.enteredLocRound33612=G()?.round;en.enteredLocKey33612=kxy(p.x,p.y);for(const h of (globalThis.partyHeroes?.()||[])){let hp=pos(h);if(hp.x===p.x&&hp.y===p.y&&eq(h,'EQ138')&&!used(h,'eq138','enc')){markOnce(h,'eq138','enc');es(h).closeGuardEnemy=en;es(h).closeGuardRound=G().round}if(hp.x===p.x&&hp.y===p.y&&eq(h,'EQ030')&&markOnce(h,'eq030','round')&&confirm(`Steel Spear — Brace: make a free melee Attack against ${en.name}?`)){let er=enemyRef(en);if(er)freeBasic33612(h,er,'Steel Spear — Brace')}}}catch(_){}return old.apply(this,arguments)}}
 }
 
 function installDefenseHealing(){

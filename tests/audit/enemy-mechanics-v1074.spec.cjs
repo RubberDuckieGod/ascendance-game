@@ -94,7 +94,7 @@ function fixture(options={}){
    stock.splice(index,1);
   }
   const weapon=g.equipped[hero].Weapon;
-  if(['EQ005','EQ045','EQ053','EQ054','EQ113'].includes(weapon)||['EQ061','EQ069'].includes(weapon)&&weapon!==startingWeapon){
+  if(['EQ005','EQ045','EQ053','EQ054','EQ111','EQ113'].includes(weapon)||['EQ061','EQ069'].includes(weapon)&&weapon!==startingWeapon){
    const stock=g.equipmentDecks[equipmentById(weapon).rarity],index=stock.indexOf(weapon);
    if(index<0)throw Error('Missing the physical Weapon '+weapon);
    stock.splice(index,1);
@@ -439,6 +439,53 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ053 Light Crossb
   await info.attach('light-crossbow-armor-deltas',{body:JSON.stringify({value,afterBasic,expected,commands:await checkCommands()},null,2),contentType:'application/json'});
   await evidence(info,room,[{equipment:'EQ053',clauses:['a paid ranged Basic Attack ignores exactly one Armor',
    'the independent H005-005 Hero card adds its own two points of Armor bypass and +2 Attack','the resulting damage and Action payment persist on save or rejoin']}]);
+ }finally{await room.close()}
+});
+
+for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ111 uses Reach and keeps one Brace through Enemy entry and the next Round`,async({browser},info)=>{
+ test.setTimeout(65000);
+ const room=await setup(browser,{party:['Aldric','Lyra'],round:3,turnActions:{Aldric:3},
+  tiles:{'0,0':{id:'L007',name:'Abandoned Campsite',terrain:'Forest',revealed:true},
+   '1,0':{id:'L001',name:'Forest Path',terrain:'Forest',revealed:true}},equipped:{Aldric:{Weapon:'EQ111'}},
+  enemies:[{id:'E001',key:'1,0',patch:{hp:45,max:45}}]},multi);
+ const [owner,peer]=room.pages;
+ const inspect=()=>owner.evaluate(()=>{
+  const match=ascEnemyWorld1074.all(g).find(({en})=>enemyId322(en)==='E001');
+  return {key:match?.key,hp:match?.en.hp,base:heroAttackValueFor('Aldric'),armor:match?effArmor(match.en):null,
+   enemy:match?.en&&(match.en.enemyUid1074||match.en.roomEnemyId3301),round:g.round,
+   actions:heroActionCount('Aldric'),brace:g.militiaSpearBrace1061?.targetsByHero?.Aldric||[]};
+ });
+ const click=async()=>{
+  const attack=owner.locator('#attack');
+  await expect(attack).toBeEnabled();
+  await attack.evaluate(element=>element.click());
+ };
+ try{
+  const before=await inspect();
+  expect(before).toMatchObject({key:'1,0',hp:45,actions:3,brace:[]});
+  await click();
+  const firstHp=before.hp-Math.max(1,before.base-before.armor);
+  await expect.poll(inspect).toMatchObject({key:'1,0',hp:firstHp,actions:2,brace:[]});
+  await Promise.all([finishRound(room),owner.locator('#reactionOverlay #declineReaction').click({timeout:10000})]);
+  await expect.poll(inspect).toMatchObject({key:'0,0',hp:firstHp,round:4,brace:[before.enemy]});
+  await reload(room);
+  await claim(room,'Aldric');
+  const armed=await inspect();
+  expect(armed).toMatchObject({key:'0,0',hp:firstHp,round:4,brace:[before.enemy]});
+  if(peer)expect((await canonical(peer)).militiaSpearBrace1061?.targetsByHero?.Aldric).toEqual([before.enemy]);
+  await click();
+  const bracedHp=armed.hp-Math.max(1,armed.base+1-armed.armor);
+  await expect.poll(inspect).toMatchObject({key:'0,0',hp:bracedHp,actions:armed.actions-1,brace:[]});
+  const now=await inspect();
+  await click();
+  const settled=now.hp-Math.max(1,now.base-now.armor);
+  await expect.poll(inspect).toMatchObject({key:'0,0',hp:settled,actions:now.actions-1,brace:[]});
+  if(peer){
+   const saved=await canonical(peer);
+   expect(saved.militiaSpearBrace1061).toBeUndefined();
+   expect(saved.tiles['0,0'].enemies.find(enemy=>enemy.enemyUid1074===before.enemy||enemy.roomEnemyId3301===before.enemy).hp).toBe(settled);
+  }
+  await info.attach('militia-spear-native',{body:JSON.stringify({before,firstHp,armed,bracedHp,settled},null,2),contentType:'application/json'});
  }finally{await room.close()}
 });
 

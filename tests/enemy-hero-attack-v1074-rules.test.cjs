@@ -48,6 +48,64 @@ test('weapon, offhand and Disarmed use the same equipment-stat inclusion rules',
  assert.equal(A.attackValue(g,'Lyra',piece),6);
  g.lyra.conditions=['Disarmed'];assert.equal(A.attackValue(g,'Lyra',piece),4);
 });
+test('EQ111 Brace follows the activating Enemy across a saved Round into the next Attack',()=>{
+ const g=fixture('Aldric'),tile=g.tiles['0,0'];
+ g.equipped.Aldric.Weapon='EQ111';
+ g.campaign.instanceId32537='militia-spear-direct-trial';
+ g.phase='World Phase';
+ tile.edges={E:1};
+ const row=W.C.get('E001'),raider={...row,enemyId:'E001',enemyUid1074:'militia-brace-raider',
+  hp:row.hp,maxHp:row.hp,conditions:[],enemyState1074:{}};
+ const other={...raider,enemyUid1074:'different-raider',enemyState1074:{}};
+ g.tiles['1,0']={id:'L007',name:'Abandoned Campsite',terrain:'Forest',edges:{W:1},
+  enemies:[raider,other],visited:true,revealed:true};
+ W.activationStart(g,raider);
+ assert.ok(W.moveUnit(g,{type:'moveEnemy',targetUid:raider.enemyUid1074,fromKey:'1,0',toKey:'0,0'}));
+ W.activationEnd(g,raider);
+ assert.equal(W.find(g,raider).key,'0,0');
+ g.round++;g.phase='Hero Phase';
+ const loaded=JSON.parse(JSON.stringify(g));
+ const target=W.find(loaded,'militia-brace-raider').en;
+ assert.equal(A.resolve(loaded,'Aldric',{key:'1,0'},{enemy:W.find(loaded,'different-raider').en}).breakdown.weapon,0);
+ assert.equal(A.resolve(loaded,'Aldric',piece,{enemy:target}).breakdown.weapon,1);
+ assert.equal(A.resolve(loaded,'Aldric',piece,{enemy:target}).breakdown.weapon,0);
+});
+
+test('EQ111 ignores forced entry outside the Enemy activation and recovers an identifiable legacy saved target',()=>{
+ const g=fixture('Aldric'),tile=g.tiles['0,0'];
+ g.equipped.Aldric.Weapon='EQ111';
+ g.campaign.instanceId32537='militia-spear-legacy';
+ tile.edges={E:1};
+ const row=W.C.get('E001'),enemy={...row,enemyId:'E001',enemyUid1074:'legacy-brace-enemy',
+  conditions:[],enemyState1074:{}};
+ g.tiles['1,0']={id:'L007',edges:{W:1},enemies:[enemy]};
+ assert.equal(W.moveUnit(g,{type:'moveEnemy',targetUid:enemy.enemyUid1074,toKey:'0,0',forced:true}),true);
+ assert.equal(g[W.militiaSpearField],undefined);
+ g.equipmentLoot33612={braceEnemy:structuredClone(enemy),braceRound:1};
+ const saved=JSON.parse(JSON.stringify(g));
+ W.preserveMilitiaSpearBrace(saved,saved);
+ assert.deepEqual(saved[W.militiaSpearField].targetsByHero,{Aldric:[enemy.enemyUid1074]});
+ assert.equal(saved.equipmentLoot33612.braceEnemy,undefined);
+ assert.equal(W.takeMilitiaSpearBrace(saved,'Aldric',saved.tiles['0,0'].enemies[0]),1);
+ assert.equal(W.takeMilitiaSpearBrace(saved,'Aldric',saved.tiles['0,0'].enemies[0]),0);
+});
+
+test('EQ111 Melee Reach extends to one open revealed connection and respects Disarmed',()=>{
+ const g=fixture('Aldric'),start=g.tiles['0,0'];
+ g.equipped.Aldric.Weapon='EQ111';
+ start.edges={E:1};
+ g.tiles['1,0']={edges:{W:1,E:1},enemies:[],revealed:true};
+ g.tiles['2,0']={edges:{W:1},enemies:[],revealed:true};
+ assert.equal(W.equipmentMeleeReachWeapon(g,'Aldric'),'EQ111');
+ assert.equal(W.equipmentMeleeReachTarget(g,'Aldric','0,0'),true);
+ assert.equal(W.equipmentMeleeReachTarget(g,'Aldric','1,0'),true);
+ assert.equal(W.equipmentMeleeReachTarget(g,'Aldric','2,0'),false);
+ start.edges.E={blocked:true};
+ assert.equal(W.equipmentMeleeReachTarget(g,'Aldric','1,0'),false);
+ start.edges.E=1;g.conditions=['Disarmed'];
+ assert.equal(W.equipmentMeleeReachTarget(g,'Aldric','1,0'),false);
+});
+
 test('EQ113 High Ground counts one Weapon Bonus from the equipped Longbow and the attacking Location',()=>{
  const g=fixture('Rowan');
  g.equipped.Rowan.Weapon='EQ113';

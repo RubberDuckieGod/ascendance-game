@@ -365,6 +365,84 @@ test('Storm of Blades shares the same Divine Resolve receipt across separate com
  assert.equal(after.heroRuntimeStates.Lucien.x,1);
 });
 
+test('EQ111 Brace survives authentic Enemy entry, Round changes, rejoin, and one paid Attack',async()=>{
+ const Attack=require('../public/enemy-hero-attack-v1074.js');
+ const {a,b,name}=await room('E001',{owner:'Aldric',peer:'Lyra',enemy:{hp:20,max:20},setup(g,en){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.partyHeroes=['Aldric','Lyra'];g.activeHero='Aldric';
+  g.equipped.Aldric={Weapon:'EQ111',Accessory:[]};
+  g.tiles['0,0'].enemies=[];
+  g.tiles['1,0'].enemies=[en];
+ }});
+ const read=client=>client.canonical();
+ assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const started=a.messages.length;
+ assert.equal((await b.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await a.wait(started,message=>message.type==='ROUND_RESOLVE')).data;
+ const state=copy((await read(a)).data),game=state.game,enemy=one(game),target=W.uid(game,enemy);
+ assert.equal(W.find(game,enemy).key,'1,0');
+ W.activationStart(game,enemy);
+ assert.equal(W.moveUnit(game,{type:'moveEnemy',targetUid:target,toKey:'0,0'}),true);
+ W.activationEnd(game,enemy);
+ assert.deepEqual(game[W.militiaSpearField].targetsByHero,{Aldric:[target]});
+ Object.assign(game,{round:2,phase:'Hero Phase',passedHeroes32521:{},activeHero:'Aldric',turnHero:null});
+ delete game.roomAuthority3300;
+ const finishRound=()=>a.wait(a.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,
+  beforeDigest:job.beforeDigest,fromRound:job.round,state}),message=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(message.type));
+ const file=path.join(dir,name+'.json');
+ fs.mkdirSync(file+'.tmp');
+ try{
+  const failed=await finishRound();
+  assert.match(failed.data.reason,/Militia Spear Brace could not be saved/);
+  const unchanged=(await read(b)).data.game;
+  assert.equal(unchanged.round,1);
+  assert.equal(W.find(unchanged,target).key,'1,0');
+  assert.equal(unchanged[W.militiaSpearField],undefined);
+ }finally{fs.rmdirSync(file+'.tmp')}
+ const reply=await finishRound();
+ assert.equal(reply.type,'ROUND_RESOLVE_ACK',reply.data.reason);
+ const armed=(await read(b)).data,armedReceipt=armed.game[W.militiaSpearField];
+ assert.deepEqual(armedReceipt.targetsByHero,{Aldric:[target]});
+ assert.deepEqual(JSON.parse(fs.readFileSync(file,'utf8')).state.game[W.militiaSpearField],armedReceipt);
+ const token=(await a.wait(0,message=>message.type==='REJOIN_CREDENTIAL')).data.token;
+ const closed=once(a.ws,'close');a.ws.close();await closed;
+ const owner=await connect(name,'Aldric');
+ await owner.wait(owner.send('JOIN',{rejoinToken3321:token}),message=>message.type==='ROOM_STATE');
+ const restored=(await read(owner)).data.game;
+ assert.deepEqual(restored[W.militiaSpearField],armedReceipt);
+ const claim=await owner.rpc('TURN_COMMAND','CLAIM_TURN',{round:2});
+ assert.equal(claim.type,'TURN_COMMAND_ACK',claim.data.reason);
+ const pay=await owner.rpc('TURN_COMMAND','ADJUST_ACTIONS',{round:2,delta:-1,reason:'equipment-basic-attack-payment'});
+ assert.equal(pay.type,'TURN_COMMAND_ACK',pay.data.reason);
+ const canonical=(await read(owner)).data.game,calculation=copy(canonical),foe=one(calculation);
+ const base=Attack.preview(calculation,'Aldric',{key:'0,0'}).attackValue;
+ const actual=Attack.resolve(calculation,'Aldric',{key:'0,0'},{enemy:foe});
+ assert.equal(actual.attackValue,base+1);
+ const hit=damagePacket(canonical,Math.max(1,actual.attackValue-foe.armor),{attackerId:'Aldric',
+  weaponAttack:true,weaponId:'EQ111',equipmentBasic1061:'EQ111'});
+ const commit=()=>owner.rpc('COMBAT_COMMAND','',{id:'MILITIA-SPEAR-READY-ATTACK',round:2,
+  changes:hit.changes,enemyEvents1074:[hit.event]});
+ fs.mkdirSync(file+'.tmp');
+ try{
+  const failed=await commit();
+  assert.match(failed.data.reason,/Militia Spear Brace could not be saved/);
+  const retry=(await read(b)).data.game;
+  assert.deepEqual(retry[W.militiaSpearField],armedReceipt);
+  assert.equal(one(retry).hp,20);
+ }finally{fs.rmdirSync(file+'.tmp')}
+ const done=await commit();
+ assert.equal(done.type,'COMBAT_COMMAND_ACK',done.data.reason);
+ assert.equal((await commit()).data.duplicate,true);
+ const settled=(await read(b)).data;
+ assert.equal(one(settled.game).hp,20-hit.event.afterDamage);
+ assert.equal(settled.game[W.militiaSpearField],undefined);
+ const outdated=copy(settled);
+ outdated.game[W.militiaSpearField]=armedReceipt;
+ assert.ok(await patch(b,outdated));
+ assert.equal((await read(owner)).data.game[W.militiaSpearField],undefined);
+});
+
 test('EQ113 adds exactly one High Ground Weapon Bonus to Rowan’s server-resolved One Shot',async()=>{
  const Shot=require('../public/rowan-one-shot-1061.js');
  const sites=[

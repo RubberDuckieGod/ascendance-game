@@ -321,6 +321,7 @@
   const world=typeof module==='object'&&module.exports?require('./enemy-world-v1074.js'):globalThis.ascEnemyWorld1074;
   // Typed Hero Attacks pass an actual Enemy. Destructible terrain does not receive Blood Frenzy.
   values.weapon+=world.bloodFrenzy(g,h,enemy);
+  values.weapon+=world.takeMilitiaSpearBrace(g,h,enemy);
   values.relic+=world.bannerAttackBonus(g,h);
   world.recordBannerAttack(g,h);
   return {attackValue:Math.max(0,Object.values(values).reduce((sum,x)=>sum+x,0)),breakdown:values,ranged};
