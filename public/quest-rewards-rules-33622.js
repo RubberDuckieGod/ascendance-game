@@ -367,6 +367,7 @@
   if(receipt.key!==key||receipts(g)[key]!==receipt)return null;
   return receipt;
  }
+ const verifiedMountainHeartVictory=g=>!!mountainHeartLootReceipt(g);
  function restoreMountainHeartItem(g,receipt,{id,field,name,spentRecipes}){
   if(!receipt||receipt[field])return null;
   const stock=stockRules();if(!stock)return null;
@@ -700,7 +701,7 @@
   settleWarChiefSignet,
   goblinBannerVictoryReady,gainAncientBanner,historicalGoblinBanner,goblinTrophyIds,goblinTrophyVictory,settleGoblinTrophies,historicalGoblinTrophies,
   heroWrit,settleHeroWrit,historicalHeroWrit,
-  mountainHeartChoices,mountainHeartReady,mountainHeartChoiceReceipt,preserveMountainHeart,finishMountainHeart,restoreMountainHeartEmber,restoreMountainHeartLoot,
+  mountainHeartChoices,mountainHeartReady,mountainHeartChoiceReceipt,preserveMountainHeart,finishMountainHeart,verifiedMountainHeartVictory,restoreMountainHeartEmber,restoreMountainHeartLoot,
   hollowBloomChoices,hollowBloomReady,hollowBloomChoiceReceipt,preserveHollowBloom,finishHollowBloom,
   drownedTideChoices,drownedTideReady,drownedTideChoiceReceipt,preserveDrownedTide,finishDrownedTide,q055VictoryEvidence,equipmentCatalog:clone(EQUIPMENT)};
 });

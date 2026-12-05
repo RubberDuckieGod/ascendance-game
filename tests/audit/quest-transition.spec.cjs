@@ -3447,3 +3447,86 @@ test('LT149 room adds the exact sixth opening Hero card without Ascendance Token
   await expect.poll(()=>read(peer)).toEqual(expected);
  }finally{await connected.close()}
 });
+
+function inspectEldergroveContinuation(game=g){
+ const c=game.campaign;
+ const carry={
+  instance:c.instanceId32537,heroes:game.partyHeroes,inventory:game.inventory,equipped:game.equipped,
+  equipmentInstances:game.equippedInstances1061,gold:game.gold,xp:game.xp,levels:game.levels,reputation:game.reputation,
+  factionReputation:c.factionReputation3342,professions:c.professionMastery3280,stash:c.partyStash1061,
+  items:game.partyQuestItems,loot:game.lootDeck,spentLoot:game.lootDiscard,equipmentDecks:game.equipmentDecks,
+  choices:c.c3MountainHeartChoice,victory:c.c3CampaignVictory,title:c.c3HeartwardensUnlocked,
+  instability:c.c3Instability,facilities:c.c3SavedFacilities,history:c.history,finale:c.questRewardReceipts33622,
+  last:c.lastQuestOutcome,standalone:c.c4StandaloneApplied===true,
+ };
+ return {carry,quest:c.currentQuest,event:c.activeEvent,day:c.day,blight:c.c4Blight,ended:c.campaignEnded,
+  downtime:c.downtime,round:game.round,phase:game.phase,tile:game.tiles['0,0']?.id,locations:game.pool.map(tile=>tile.id).sort()};
+}
+function expectEldergrove(after,before){
+ expect(after.carry).toEqual(before.carry);
+ expect(after.carry.standalone).toBe(false);
+ expect(after).toMatchObject({quest:'Q037',event:'WE013',day:1,blight:2,ended:false,downtime:false,round:1,
+  phase:'Hero Phase',tile:'L125',locations:['L126','L127','L129','L132','L133','L134','L135','L136']});
+}
+
+test('Q036 continuation: an earned Mountain Heart save can continue in solo through the World Map without any entry package',async({page})=>{
+ await open(page);await seedSoloMountainDecision(page,{kingHp:1,emberCraft:true});
+ const awarded=await earnMountainEmber(page);
+ expect(awarded.inventory.Rowan).toMatchObject({LT155:1,LT159:1});
+ await expect(page.locator('#questTransition [data-continue-to-eldergrove1061]')).toBeEnabled();
+ await expect(page.locator('#questTransition').getByRole('button',{name:'Advance to WE013'})).toHaveCount(0);
+ const before=await page.evaluate(inspectEldergroveContinuation);
+ expect(before).toMatchObject({quest:'Q036',event:'WE012',day:4,ended:true,downtime:true,tile:'L124',carry:{standalone:false}});
+ const save=await page.evaluate(()=>buildSaveFile('Finished Ironhaven before continuation'));
+ await page.reload({waitUntil:'domcontentloaded'});
+ await page.waitForFunction(()=>window.ascQuestTransition33626?.ready());
+ await page.evaluate(state=>{lobbyClose();applyLoadedSave(state)},save);
+ await expect(page.locator('#questTransition [data-continue-to-eldergrove1061]')).toBeEnabled();
+ await page.evaluate(()=>openWorldMap3342('verdant'));
+ await page.locator('#wmQuests3342').click();
+ await expect(page.locator('#wmQuestGrid3342 [data-q="Q038"]')).toContainText('Unavailable');
+ await page.locator('#wmQuestGrid3342 [data-q="Q037"]').click();
+ const begin=page.locator('#questNarrativeBegin3341');
+ await expect(begin).toBeVisible();
+ await begin.click();
+ await page.waitForFunction(()=>g.campaign.currentQuest==='Q037');
+ const after=await page.evaluate(inspectEldergroveContinuation);
+ expectEldergrove(after,before);
+ await expect(page.locator('#questTransition [data-continue-to-eldergrove1061]')).toHaveCount(0);
+});
+
+test('Q036 continuation: the host starts Q037 once for both room clients and the same earned party rejoins',async({browser})=>{
+ const connected=await room(browser,2,{fromDisk:true,orderedJoin:true,prepare:prepareMountainHeartDecision,prepareArgs:{kingHp:1,emberCraft:true}});
+ const [host,peer]=connected.pages;
+ try{
+  await host.evaluate(()=>ascRoomTurn33618.claim());
+  await host.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Rowan');
+  const awarded=await earnMountainEmber(host);
+  expect(awarded.inventory.Rowan).toMatchObject({LT155:1,LT159:1});
+  const before=await host.evaluate(inspectEldergroveContinuation,await canonical(host));
+  await expect(host.locator('#questTransition [data-continue-to-eldergrove1061]')).toBeEnabled();
+  await expect(peer.locator('#questTransition [data-continue-to-eldergrove1061]')).toBeDisabled();
+  await host.evaluate(()=>{
+   const send=mpSend;
+   mpSend=function(type,data){
+    if(type==='QUEST_TRANSITION_33626')window.continuationCommand=structuredClone(data);
+    return send.apply(this,arguments);
+   };
+  });
+  await host.locator('#questTransition [data-continue-to-eldergrove1061]').click();
+  await host.waitForFunction(()=>questPackets.some(packet=>packet.type==='QUEST_TRANSITION_ACK_33626'&&packet.data?.receipt?.quest==='Q037'));
+  const after=await host.evaluate(inspectEldergroveContinuation,await canonical(host));
+  expectEldergrove(after,before);
+  await expect.poll(()=>peer.evaluate(inspectEldergroveContinuation)).toEqual(after);
+  const replayAt=await host.evaluate(()=>{const at=questPackets.length;mpSend('QUEST_TRANSITION_33626',continuationCommand);return at});
+  await host.waitForFunction(at=>questPackets.slice(at).some(packet=>packet.type==='QUEST_TRANSITION_ACK_33626'&&packet.data?.duplicate),replayAt);
+  await peer.reload({waitUntil:'domcontentloaded'});
+  await peer.waitForFunction(()=>window.ascQuestTransition33626?.ready());
+  await peer.evaluate(code=>{lobbySetMultiplayerControls('remote',code,'Lyra');mpConnect()},connected.code);
+  await peer.waitForFunction(()=>mpJoinReady&&document.body.dataset.ascAdventureActive==='1'&&g.campaign.currentQuest==='Q037');
+  await expect.poll(()=>peer.evaluate(inspectEldergroveContinuation)).toEqual(after);
+  await host.evaluate(()=>ascRoomTurn33618.claim());
+  await host.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Rowan');
+  expectEldergrove(await host.evaluate(inspectEldergroveContinuation,await canonical(host)),before);
+ }finally{await connected.close()}
+});
