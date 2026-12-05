@@ -77,7 +77,7 @@ test('merchant module metadata matches final authored Equipment and Loot IDs/pri
 });
 test('canonical browser modules compile without duplicate root copies',()=>{const vm=require('node:vm');for(const name of ['merchant-terrain-rules-33627.js','merchant-terrain-runtime-33627.js']){const source=fs.readFileSync('public/'+name,'utf8');assert.equal(fs.existsSync(name),false);new vm.Script(source,{filename:name})}});
 
-test('Traveling Merchant free Item is a Consumable while Equipment remains paid',()=>{const g=fixture();R.encounterOffer(g,encounter('EN029',5));assert.equal(R.quote(g,'Aldric','EQ097').price,65);assert.equal(R.purchase(g,'Aldric','LT001','loot').price,0);assert.equal(g.gold,100);assert.equal(g.activeMerchant.freeUsed,true);assert.equal(R.quote(g,'Aldric','EQ097').price,65);assert.ok(R.quote(g,'Aldric','LT001','loot').error)});
+test('Traveling Merchant free Item is a Consumable while Equipment remains paid',()=>{const g=fixture();g.lootDeck=['LT001'];R.encounterOffer(g,encounter('EN029',5));assert.equal(R.quote(g,'Aldric','EQ097').price,65);assert.equal(R.purchase(g,'Aldric','LT001','loot').price,0);assert.equal(g.gold,100);assert.equal(g.activeMerchant.freeUsed,true);assert.equal(R.quote(g,'Aldric','EQ097').price,65);assert.ok(R.quote(g,'Aldric','LT001','loot').error)});
 test('a consumed one-purchase privilege falls back to an ordinary Settlement shop',()=>{const g=fixture();g.tiles['0,0'].traits=['Settlement'];R.encounterOffer(g,encounter('EN011',2));R.purchase(g,'Aldric','EQ097');assert.equal(g.activeMerchant.closed,true);assert.equal(R.access(g,'Aldric').source,'Settlement Shop');assert.equal(R.quote(g,'Aldric','EQ097').price,65)});
 test('zero-Action attempted movement preserves the equipped Charm privilege',()=>{const vm=require('node:vm'),source=fs.readFileSync('public/merchant-terrain-runtime-33627.js','utf8'),at=source.indexOf('function spendDifficultMove('),end=source.indexOf('\nfunction install(',at),g=fixture(),context={R,g,isDifficult:()=>true};g.actions=0;vm.createContext(context);vm.runInContext(source.slice(at,end),context);assert.equal(context.spendDifficultMove('Aldric',g.tiles['0,0']),false);assert.equal(g.travelersCharmRound,undefined)});
 
@@ -169,4 +169,63 @@ test('EN011 earns the Caravan offer from its own guard but cannot waive the Loca
  assert.ok(R.quote(g,'Aldric','EQ097').error);
  g.tiles['0,0'].enemies=[];
  assert.equal(R.quote(g,'Aldric','EQ097').price,65);
+});
+
+test('Traveling Merchant matches Road and Settlement, preserving the first skipped Encounter',()=>{
+ const cards=[{id:'EN029'},{id:'EN030'}];
+ assert.equal(R.eligibleEncounterIndex(cards,{terrain:'Road'}),0);
+ assert.equal(R.eligibleEncounterIndex(cards,{terrain:'Village',traits:['Settlement']}),0);
+ assert.equal(R.eligibleEncounterIndex(cards,{terrain:'Forest'}),1);
+ assert.equal(R.eligibleEncounterIndex(cards,{terrain:'Ruins'}),1);
+ assert.deepEqual(cards.map(card=>card.id),['EN029','EN030']);
+});
+
+test('Traveling Merchant buys and sells only the printed Equipment rarities, and stocks a one-purchase discount',()=>{
+ const rarities={Common:'EQ001',Uncommon:'EQ004',Rare:'EQ005',Epic:'EQ011',Legendary:'EQ008'};
+ for(const [severity,allowed] of [[2,1],[4,2],[6,3],[7,5]]){
+  const g=fixture();
+  g.gold=2000;
+  g.equipmentDecks=Object.fromEntries(Object.entries(rarities).map(([rarity,id])=>[rarity,[id]]));
+  R.encounterOffer(g,encounter('EN029',severity));
+  const expected=Object.keys(rarities).slice(0,allowed);
+  assert.deepEqual(R.access(g,'Aldric').rarities,expected);
+  for(const [rarity,id] of Object.entries(rarities)){
+   const listed=R.definition(id);
+   assert.equal(listed.rarity,rarity);
+   const tradeable=expected.includes(rarity)&&rarity!=='Legendary'; // EQ008 is Priceless.
+   assert.equal(!R.quote(g,'Aldric',id).error,tradeable);
+   assert.equal(!!R.canSellAt(g,'Aldric',listed,'equipment'),tradeable);
+  }
+  assert.equal(R.canSellAt(g,'Aldric',R.definition('LT001','loot'),'loot'),false);
+  assert.equal(R.canSellAt(g,'Aldric',R.definition('EQ012'),'equipment'),false);
+  assert.ok(R.quote(g,'Aldric','EQ012').error);
+ }
+ const g=fixture();
+ g.gold=300;g.equipmentDecks={Common:['EQ001','EQ097']};
+ R.encounterOffer(g,encounter('EN029',7));
+ assert.equal(R.purchase(g,'Aldric','EQ001').price,0);
+ assert.equal(g.activeMerchant.discountUsed,true);
+ assert.deepEqual(g.equipmentDecks.Common,['EQ097']);
+ assert.equal(R.purchase(g,'Aldric','EQ097').price,65);
+ assert.deepEqual(g.equipmentDecks.Common,[]);
+ assert.ok(R.quote(g,'Aldric','EQ097').error);
+ assert.equal(g.gold,235);
+});
+
+test('Traveling Merchant spends exactly one stocked Common Consumable with room in inventory',()=>{
+ const g=fixture();
+ const sealed={id:'LT001',qty:1,sealed:true};
+ g.lootDeck=[{id:'LT001',qty:2},sealed,'LT003'];
+ g.inventory.Aldric=[{key:'loot:LT001',kind:'loot',id:'LT001',qty:3}];
+ R.encounterOffer(g,encounter('EN029',5));
+ assert.ok(R.purchase(g,'Aldric','LT001','loot').error);
+ assert.ok(R.purchase(g,'Aldric','LT003','loot').error);
+ assert.equal(g.activeMerchant.freeUsed,false);
+ g.inventory.Aldric[0].qty=2;
+ assert.equal(R.purchase(g,'Aldric','LT001','loot').price,0);
+ assert.equal(g.inventory.Aldric[0].qty,3);
+ assert.deepEqual(g.lootDeck,[{id:'LT001',qty:1},sealed,'LT003']);
+ assert.equal(g.activeMerchant.freeUsed,true);
+ assert.ok(R.purchase(g,'Aldric','LT001','loot').error);
+ assert.equal(g.gold,100);
 });

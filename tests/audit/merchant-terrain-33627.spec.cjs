@@ -9,9 +9,9 @@ async function isolated(){
  try{await expect.poll(async()=>{try{return(await fetch(url+'health')).ok}catch(_){return false}},{timeout:15000}).toBe(true);return{url,dir,close,log:()=>log}}catch(e){await close();throw e}
 }
 async function open(page,server){page.on('dialog',d=>d.type()==='prompt'?d.accept('1'):d.dismiss());await page.goto(server.url,{waitUntil:'domcontentloaded'});await page.waitForFunction(()=>window.ascEncounterDeck33624&&window.ascRoomTurn33618&&window.ascMerchantTerrain33627&&window.ascEncounterEffectsRuntime1070?.ready());await page.evaluate(()=>{window.effect33627Packets=[];const old=mpHandleMessage;mpHandleMessage=function(m){effect33627Packets.push(m);return old.apply(this,arguments)}})}
-async function fixture(page,server,room,{hero='Aldric',merchant=true,settlement=false,charm=false,aftermath=false,encounterCard='EN011',searchCard=null,actions=3,lostStock=null,guardedTrade=null}={}){
- const snapshot=await page.evaluate(({hero,merchant,settlement,charm,aftermath,encounterCard,searchCard,actions,lostStock,guardedTrade})=>{
-  init(guardedTrade?'Q007':'Q002',guardedTrade?.solo?[hero]:[hero,'Rowan']);lobbySetMultiplayerControls('local','LOCAL33627',hero);lobbyClose();if(aftermath)resolveQuestAttempt('Completed');
+async function fixture(page,server,room,{hero='Aldric',merchant=true,settlement=false,charm=false,aftermath=false,encounterCard='EN011',searchCard=null,actions=3,lostStock=null,guardedTrade=null,travelingTrade=null}={}){
+ const snapshot=await page.evaluate(({hero,merchant,settlement,charm,aftermath,encounterCard,searchCard,actions,lostStock,guardedTrade,travelingTrade})=>{
+  init(guardedTrade?'Q007':travelingTrade?'Q001':'Q002',guardedTrade?.solo||travelingTrade&&!travelingTrade.hosted?[hero]:[hero,'Rowan']);lobbySetMultiplayerControls('local','LOCAL33627',hero);lobbyClose();if(aftermath)resolveQuestAttempt('Completed');
   for(const t of Object.values(g.tiles))t.enemies=[];
   const base={name:'Audit Road',terrain:'Road',type:'Road',traits:settlement?['Settlement']:['Outdoor','Road'],can:['Road','Forest'],edges:{N:1,E:1,S:1,W:1},enemies:[],visited:true,reveal:'None.',ongoing:'None.',special:'None.',searchLimit:2,searchCount:0,enc:false};
   g.tiles={'0,0':{...structuredClone(base),id:'L001'},'1,0':{...structuredClone(base),id:'L002',name:'Audit Difficult Terrain',traits:['Outdoor','Difficult Terrain']},'2,0':{...structuredClone(base),id:'L003'}};
@@ -35,10 +35,26 @@ async function fixture(page,server,room,{hero='Aldric',merchant=true,settlement=
   if(merchant){g.encDeck=[structuredClone(ENCS.find(c=>c.id===encounterCard))];g.encDiscard=[]}
   if(guardedTrade)g.encDeck[0].fixedSeverity=guardedTrade.severity;
   if(searchCard)g.searchDeck=[structuredClone(SEARCH.find(c=>c.id===searchCard))];
+  if(travelingTrade){
+   const tileId=travelingTrade.severity===7?'L000':'L047';
+   const site=tileId==='L000'?{...g.tiles['0,0'],id:'L000',name:'Stonebrook',terrain:'Village',traits:['Settlement'],type:'Village'}:LOCS.find(tile=>tile.id===tileId);
+   if(!site)throw new Error('Expected the authored merchant Location.');
+   g.tiles['0,0']={...structuredClone(site),visited:true,revealed:true,revealResolved:true,enemies:[],searchCount:0,searchLimit:1};
+   g.gold=1200;
+   g.lootDeck=['LT001',{id:'LT001',qty:1,sealed:true},'LT003'];
+   g.equipmentDecks={Common:['EQ001','EQ097'],Uncommon:['EQ004'],Rare:['EQ005'],Epic:['EQ011']};
+   g.encDeck=[{...structuredClone(ENCS.find(card=>card.id==='EN029')),fixedSeverity:travelingTrade.severity}];
+   g.searchDeck=[structuredClone(SEARCH.find(card=>card.id===(tileId==='L000'?'SD057':'SD061')))];
+   if(travelingTrade.severity===4)g.inventory[hero]=[
+    {id:'EQ010',key:'equipment:EQ010',kind:'equipment',qty:1},
+    {id:'LT004',key:'loot:LT004',kind:'loot',qty:1},
+   ];
+   render();
+  }
   const save=serializableGameState();save.adventureStarted32723=true;save.game.adventureStarted32723=true;
   save.game.roomAuthority3300={version:'3.36.21',round:10,phase:'Hero Phase',turnHero:hero,started:{[hero]:true,Rowan:false},actions:{[hero]:actions,Rowan:0},startSeqByHero:{[hero]:1,Rowan:0},passed:{[hero]:false,Rowan:false},activationSeq:1,seq:4};
   save.explorationAuthority3305={version:'3.30.7',seq:6,pendingByHero:{}};return save;
- },{hero,merchant,settlement,charm,aftermath,encounterCard,searchCard,actions,lostStock,guardedTrade});
+ },{hero,merchant,settlement,charm,aftermath,encounterCard,searchCard,actions,lostStock,guardedTrade,travelingTrade});
  fs.writeFileSync(path.join(server.dir,room+'.json'),JSON.stringify({room,state:snapshot}));return snapshot;
 }
 async function join(page,room,hero){await page.evaluate(({room,hero})=>{lobbySetMultiplayerControls('remote',room,hero);mpConnect()},{room,hero});await page.waitForFunction(()=>mpJoinReady&&mpSocket?.readyState===WebSocket.OPEN&&document.body.dataset.ascAdventureActive==='1',null,{timeout:15000})}
@@ -252,4 +268,72 @@ for(const scenario of [
   expect(result.stock).not.toContain(scenario.item);
   await info.attach('guarded-merchant-purchase',{body:JSON.stringify(result),contentType:'application/json'});
  }finally{await ownerContext.close();if(peerContext)await peerContext.close();await server.close()}
+});
+
+for(const scenario of [{severity:4,hosted:false},{severity:6,hosted:true},{severity:7,hosted:true}])
+test(`Traveling Merchant EN029 native ${scenario.hosted?'hosted':'solo'} uses exact Severity ${scenario.severity} stock and terms`,async({browser},info)=>{
+ test.setTimeout(70000);
+ const server=await isolated(),room='TRAVELINGMARKET'+Date.now();
+ const contexts=await Promise.all(Array.from({length:scenario.hosted?2:1},()=>browser.newContext()));
+ const [owner,peer]=await Promise.all(contexts.map(context=>context.newPage()));
+ try{
+  await open(owner,server);if(peer)await open(peer,server);
+  await fixture(owner,server,room,{travelingTrade:scenario});
+  if(peer){await join(owner,room,'Aldric');await join(peer,room,'Rowan');await owner.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Aldric')}
+  const find=async id=>{
+   await owner.locator('#merchantSearch3351').fill(id);
+   return owner.locator('#merchantList .invCard').filter({hasText:id});
+  };
+  const buy=async(id,price)=>{
+   const item=await find(id);
+   await item.getByRole('button',{name:price===0?'Buy FREE':'Buy '+price,exact:true}).click();
+   await expect.poll(()=>owner.evaluate(id=>(g.inventory.Aldric||[]).some(row=>row.id===id),id)).toBe(true);
+  };
+  const observe=(game=g)=>({gold:game.gold,loot:game.lootDeck,stock:game.equipmentDecks,offer:game.activeMerchant,
+   held:game.inventory.Aldric.map(item=>item.id),actions:game.actions,discard:game.encDiscard.map(card=>card.id)});
+  await expect(owner.locator('#search')).toBeEnabled();
+  await owner.locator('#search').click();
+  await owner.waitForFunction(id=>pSearch?.card?.id===id,scenario.severity===7?'SD057':'SD061');
+  await owner.locator('#resolveSearch').click();
+  await owner.waitForFunction(severity=>pEnc?.card?.id==='EN029'&&pEnc.severity===severity,scenario.severity);
+  await owner.locator('#resolveEnc').click();
+  await owner.waitForFunction(()=>!pEnc&&g.activeMerchant?.sourceCard==='EN029');
+  await owner.evaluate(()=>openInventoryScreen('merchant'));
+  if(scenario.severity===4){
+   await expect(await find('EQ005')).toHaveCount(0);
+   await buy('EQ004',125);
+   await owner.locator('#invTabInventory').click();
+   await expect(owner.locator('#inventoryList .invCard').filter({hasText:'EQ010'}).getByRole('button',{name:/^Sell /})).toHaveCount(0);
+   await expect(owner.locator('#inventoryList .invCard').filter({hasText:'LT004'}).getByRole('button',{name:/^Sell /})).toHaveCount(0);
+   await owner.locator('#inventoryList .invCard').filter({hasText:'EQ004'}).getByRole('button',{name:'Sell 60',exact:true}).click();
+   await expect.poll(async()=>(await owner.evaluate(observe)).gold).toBe(1135);
+  }
+  if(scenario.severity===6){
+   await expect(await find('LT003')).toHaveCount(0);
+   await expect(await find('EQ011')).toHaveCount(0);
+   await buy('EQ005',335);
+   await buy('LT001',0);
+   await expect(await find('LT001')).toHaveCount(0);
+   const result=await owner.evaluate(observe);
+   expect(result.loot).toEqual([{id:'LT001',qty:1,sealed:true},'LT003']);
+   expect(result.offer.freeUsed).toBe(true);
+   expect(result.gold).toBe(865);
+  }
+  if(scenario.severity===7){
+   await expect(await find('EQ012')).toHaveCount(0);
+   await buy('EQ097',40);
+   await buy('EQ011',600);
+   const result=await owner.evaluate(observe);
+   expect(result.offer.discountUsed).toBe(true);
+   expect(result.gold).toBe(570);
+  }
+  const ownerResult=await owner.evaluate(observe);
+  expect(ownerResult.actions).toBe(2);
+  expect(ownerResult.discard).toEqual(['EN029']);
+  await info.attach('traveling-merchant-terms',{body:JSON.stringify(ownerResult),contentType:'application/json'});
+  if(peer)await expect.poll(()=>peer.evaluate(observe),{timeout:8000}).toEqual(ownerResult);
+ }finally{
+  await info.attach('traveling-merchant-server',{body:server.log(),contentType:'text/plain'});
+  await Promise.allSettled(contexts.map(context=>context.close()));await server.close();
+ }
 });

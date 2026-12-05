@@ -62,28 +62,39 @@ function salePrice(def,id=def?.id){
  if(fullValueSales.has(id))return listed;
  return Math.floor(listed/10)*5;
 }
-function lostMerchantStock(g,h,id,kind,def){
- const held=(g.inventory?.[h]||[]).filter(row=>row.id===id&&row.kind===kind).reduce((total,row)=>total+Number(row.qty||0),0);
- if(held>=(kind==='equipment'?1:Number(def.stack)||1))return null;
- if(kind==='equipment'){
-  if(equipped(g,h,id))return null;
-  const deck=g.equipmentDecks?.Common,index=Array.isArray(deck)?deck.indexOf(id):-1;
-  return index>=0?{deck,index}:null;
- }
+function canSellAt(g,h,def,kind){
+ const active=offer(g,h);
+ return canSell(def)&&(active?.sourceCard!=='EN029'||kind==='equipment'&&active.rarities?.includes(def.rarity));
+}
+function heldQuantity(g,h,id,kind){
+ return (g.inventory?.[h]||[]).filter(row=>row.id===id&&row.kind===kind).reduce((total,row)=>total+Number(row.qty||0),0);
+}
+function lootForSale(g,h,id,def){
+ if(heldQuantity(g,h,id,'loot')>=(Number(def.stack)||1))return null;
  const rules=materialStock(),deck=rules.lootStock(g);
  return deck.some(row=>rules.lootCopyCount(row,id)>0)?{deck,rules}:null;
 }
-function guardedEquipmentStock(g,id){
+function lostMerchantStock(g,h,id,kind,def){
+ if(kind!=='equipment')return lootForSale(g,h,id,def);
+ if(heldQuantity(g,h,id,'equipment')||equipped(g,h,id))return null;
+ const deck=g.equipmentDecks?.Common,index=Array.isArray(deck)?deck.indexOf(id):-1;
+ return index>=0?{deck,index}:null;
+}
+function ordinaryMerchantEquipment(g,id){
  return firstVisit()?.ordinaryRewardEquipment(g).find(card=>card.id===id)||null;
 }
 function quote(g,h,id,kind='equipment'){
  const def=definition(id,kind),a=access(g,h),active=offer(g,h);
  if(!def||!a||!a.rarities.includes(def.rarity)||value(def.value)<=0||def.quest||def.rewardOnly)return {error:'This item is not available from this merchant.'};
  if(active?.sourceCard==='EN011'){
-  if(kind!=='equipment'||!guardedEquipmentStock(g,id))return {error:'This merchant offers only eligible stocked Equipment.'};
+  if(kind!=='equipment'||!ordinaryMerchantEquipment(g,id))return {error:'This merchant offers only eligible stocked Equipment.'};
+ }else if(active?.sourceCard==='EN029'){
+  if(kind==='equipment'?!ordinaryMerchantEquipment(g,id):
+    !active.freeItem||active.freeUsed||def.rarity!=='Common'||!def.consumable||!lootForSale(g,h,id,def))
+   return {error:'This Traveling Merchant item is unavailable or the Hero cannot carry another copy.'};
  }else if(active?.sourceCard==='SD080'){
   if(!lostMerchantStock(g,h,id,kind,def))return {error:'This Hero cannot buy an available copy from the Lost Merchant.'};
- }else if(kind==='loot'&&(!def.consumable||!(a.source==='Settlement Shop'||tile(g,h)?.id==='L047'&&!active||active?.sourceCard==='EN038'||active?.sourceCard==='EN029'&&active.freeItem&&!active.freeUsed)))return {error:'This merchant does not offer that Item.'};
+ }else if(kind==='loot'&&(!def.consumable||!(a.source==='Settlement Shop'||tile(g,h)?.id==='L047'&&!active||active?.sourceCard==='EN038')))return {error:'This merchant does not offer that Item.'};
  const multiplier=active?.sourceCard==='EN011'?(g.campaign?.activeEvent==='WE002'?1.25:1):reputation(g).buy;
  let price=Math.ceil(value(def.value)*multiplier),travelMark=null;
  if(active){if(active.freeItem&&!active.freeUsed&&kind==='loot'){price=0;travelMark='freeUsed'}else if(Number(active.discount)>0&&!active.discountUsed){price=Math.max(0,price-Number(active.discount));travelMark='discountUsed'}}
@@ -100,16 +111,19 @@ function purchase(g,h,id,kind='equipment'){
  const q=quote(g,h,id,kind);if(q.error)return q;
  if(Number(g.gold||0)<q.price)return {error:`The party needs ${q.price} Gold to buy ${q.name}.`};
  g.inventory??={};const rows=g.inventory[h]??=[],def=definition(id,kind),limit=kind==='equipment'?1:Number(def.stack)||1,active=offer(g,h);
- if(active?.sourceCard==='EN011'){
-  const stock=guardedEquipmentStock(g,id);
+ if(active?.sourceCard==='EN011'||active?.sourceCard==='EN029'&&kind==='equipment'){
+  const stock=ordinaryMerchantEquipment(g,id);
   g.equipmentDecks[stock.rarity].splice(stock.index,1);
+ }else if(active?.sourceCard==='EN029'){
+  const stock=lootForSale(g,h,id,def);
+  g.lootDeck=stock.rules.takeLootCopies(stock.deck,id,1);
  }else if(active?.sourceCard==='SD080'){
   const stock=lostMerchantStock(g,h,id,kind,def);
   if(kind==='equipment')stock.deck.splice(stock.index,1);
   else g.lootDeck=stock.rules.takeLootCopies(stock.deck,id,1);
  }
  let row=rows.find(x=>x.kind===kind&&x.id===id&&Number(x.qty||0)<limit&&
-  (active?.sourceCard!=='SD080'||!x.quest&&!x.bound&&!x.sealed&&!x.instanceId));
+  (!['EN029','SD080'].includes(active?.sourceCard)||!x.quest&&!x.bound&&!x.sealed&&!x.instanceId));
  if(row)row.qty++;else rows.push({key:`${kind}:${id}`,kind,id,qty:1});
  g.gold=Number(g.gold||0)-q.price;if(q.travelMark&&active)active[q.travelMark]=true;if(active?.onePurchase)active.closed=true;
  return {...q,purchased:true};
@@ -120,7 +134,7 @@ function eligibleEncounterIndex(deck,location){
  const permitsMerchant=terrain.includes('road')||terrain.includes('settlement');
  const printedTerrain=String(location?.terrain||'').trim().toLowerCase();
  return (deck||[]).findIndex(card=>{
-  if(card.id==='EN011')return permitsMerchant;
+  if(['EN011','EN029'].includes(card.id))return permitsMerchant;
   if(card.id==='EN015')return printedTerrain==='road';
   if(card.id==='EN022')return ['road','ruins','hills'].includes(printedTerrain);
   if(card.id==='EN023')return ['road','plains','forest'].includes(printedTerrain);
@@ -206,5 +220,5 @@ function completeGuardedOffer(g){
  return true;
 }
 function preserveOffers(before,after){for(const field of ['activeMerchant','pendingMerchant320']){if(Object.prototype.hasOwnProperty.call(before,field))after[field]=clone(before[field]);else delete after[field]}}
-return {version:'3.36.27',body,position,tile,equipped,charmAvailable,useCharm,terrainFree,reputation,offer,access,definition,canSell,salePrice,quote,purchaseContext,purchase,eligibleEncounterIndex,encounterOffer,guardedRoster,guardedMerchant,blockedByGuards,recordGuardDefeats,searchOffer,hasLostMerchantChoice,declineLostMerchant,completeGuardedOffer,preserveOffers};
+return {version:'3.36.27',body,position,tile,equipped,charmAvailable,useCharm,terrainFree,reputation,offer,access,definition,canSell,canSellAt,salePrice,quote,purchaseContext,purchase,eligibleEncounterIndex,encounterOffer,guardedRoster,guardedMerchant,blockedByGuards,recordGuardDefeats,searchOffer,hasLostMerchantChoice,declineLostMerchant,completeGuardedOffer,preserveOffers};
 });
