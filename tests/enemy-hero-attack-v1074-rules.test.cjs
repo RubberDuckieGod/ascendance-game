@@ -20,6 +20,36 @@ function fixture(hero='Aldric'){
 }
 function b(g,h){return S.body(g,h)}
 
+test('Stormcleaver spends Chain Lightning on a different local Enemy once per active turn',()=>{
+ const g=fixture(),hero='Aldric',location=g.tiles['0,0'];
+ g.equipped[hero].Weapon='EQ018';
+ const enemy=(id,uid)=>({...W.C.get(id),enemyId:id,enemyUid1074:uid,hp:12,conditions:[]});
+ const primary=enemy('E001','primary'),secondary=enemy('E002','secondary'),hidden=enemy('E004','hidden');
+ hidden.conditions.push('Hidden');
+ location.enemies=[primary,secondary,hidden];
+ g.tiles['1,0']={...location,enemies:[enemy('E001','neighbor')]};
+ const attack={attackerId:hero,attackerKind:'hero',isAttack:true,damageType:'Slashing',eventId:'first-swing'};
+ assert.deepEqual(W.arcLightningTargets(g,'0,0',primary,attack,0),[]);
+ assert.deepEqual(W.arcLightningTargets(g,'0,0',primary,attack,4).map(unit=>unit.enemyUid1074),['secondary']);
+ assert.match(W.resolveArcLightning(g,'0,0',primary,attack,4,'neighbor').error,/different living Enemy/);
+ const first=W.resolveArcLightning(g,'0,0',primary,attack,4,'secondary');
+ assert.deepEqual({damage:first.damage,before:first.hpBefore,after:first.hpAfter},{damage:1,before:12,after:11});
+ assert.equal(primary.hp,12);
+ assert.equal(hidden.hp,12);
+ assert.equal(g.tiles['1,0'].enemies[0].hp,12);
+ const loaded=JSON.parse(JSON.stringify(g)),savedPrimary=loaded.tiles['0,0'].enemies[0];
+ assert.equal(W.resolveArcLightning(loaded,'0,0',savedPrimary,{...attack,eventId:'second-swing'},3),null);
+ loaded.roomAuthority3300={turnHero:hero,startSeqByHero:{[hero]:2}};
+ assert.equal(W.resolveArcLightning(loaded,'0,0',savedPrimary,{...attack,eventId:'another-turn'},4).hpAfter,10);
+ assert.equal(loaded.round,g.round);
+ const old=JSON.parse(JSON.stringify(g));
+ delete old.enemyRules1074.receipts.stormcleaverChain1061;
+ old.equipmentLoot33612={'eq018chain:round':old.round};
+ assert.deepEqual(W.arcLightningTargets(old,'0,0',old.tiles['0,0'].enemies[0],attack,4),[]);
+ old.roomAuthority3300={turnHero:hero,startSeqByHero:{[hero]:2}};
+ assert.equal(W.arcLightningTargets(old,'0,0',old.tiles['0,0'].enemies[0],attack,4).length,1);
+});
+
 test('Prepared Bolt is spent by an actual Armor-zero Attack and remembers each Encounter across save and reload',()=>{
  const g=fixture('Lyra'),hero='Lyra',tile=g.tiles['0,0'];
  g.equipped[hero].Weapon='EQ128';

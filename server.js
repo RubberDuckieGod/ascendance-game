@@ -1837,6 +1837,7 @@ function kindledFocusClaim1061(g,attack,actor,commandId){
 }
 function arcLightningAttackSource1061(g,attack,tileKey){
  const hero=attack.attackerId,id=attack.equipmentCard1061;
+ if(statusRules33627.wearWeapon(g,hero,'EQ018'))return g.phase==='Hero Phase'&&attack.attackerKind==='hero';
  if(attack.isAttack!==true&&statusRules33627.wearWeapon(g,hero,'EQ070'))return true;
  if(!id||id==='BASIC'||id==='BASIC-EQ')
   return attack.weaponAttack===true&&attack.weaponId==='EQ070'&&!!owlbearFletching1061.rangedAttack(g,hero,{tileKey,basic:true});
@@ -2366,6 +2367,14 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice}={}){
   if(deepWoundsRolls!==undefined&&(!deepWoundsRolls||typeof deepWoundsRolls!=='object'||Array.isArray(deepWoundsRolls)||
      Object.entries(deepWoundsRolls).some(([kind,value])=>!['zeal','sanctified'].includes(kind)||!Number.isInteger(value)||value<1||value>6)))
    return {error:'Deep Wounds needs its current harmful-Condition roll.'};
+  const stormcleaverRolls=attack.stormcleaverRolls1061;
+  if(stormcleaverRolls!==undefined&&(!stormcleaverRolls||typeof stormcleaverRolls!=='object'||Array.isArray(stormcleaverRolls)||
+     Object.entries(stormcleaverRolls).some(([enemyId,rolls])=>!map.has(enemyId)||!rolls||typeof rolls!=='object'||Array.isArray(rolls)||
+      Object.entries(rolls).some(([kind,roll])=>!['zeal','sanctified'].includes(kind)||!Number.isInteger(roll)||roll<1||roll>6))))
+   return {error:'Thunder Crash needs the current harmful-Condition rolls for its Enemies.'};
+  const usedStormcleaverRolls={};
+  const stormcleaverOptions={stormcleaverRolls1061:stormcleaverRolls,
+   recordStormcleaverRoll1061:(enemyId,kind,roll)=>{(usedStormcleaverRolls[enemyId]??={})[kind]=roll}};
   const bloodletterDamage=(attack.attackerKind==null||attack.attackerKind==='hero')&&enemyWorld1074.bloodletterAxe(trial,attack.attackerId);
   const usedConcussiveRolls={},usedDeepWoundsRolls={};
   let missingIgniteRoll=false;
@@ -2386,7 +2395,7 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice}={}){
     ...(heavyCrossbowAttack?{weaponId:'EQ054'}:hexwoodBasic?{weaponId:'EQ123'}:{}),
     damageType:String(attack.damageType||''),equipmentRider1061:equipmentRider,etchedWeapon1061:etching,recklessAssault1061:reckless,
     encounterPiercing1061:piercing,...(kindledFocus?{kindledFocus1061:kindledFocus}:{}),eventId},
-   {afterHeroDamage:recordHeroDamage,equipmentAttackId,
+   {afterHeroDamage:recordHeroDamage,equipmentAttackId,...stormcleaverOptions,
     wargHunterAttackId:paidFinaleStrike?healingSummons33627.perfectFinaleAttackFrame(finale.id):frameId?equipmentAttackId:eventId,
     dragonfireAttack:dragonfire,maulAttack:maulClaim!==undefined,chooseWandCurseHex,flamingLongswordRolls,log,consecrationCard33627:consecratingCard?.card.id,
     ...(rotCloudEvent?
@@ -2465,10 +2474,25 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice}={}){
   const arcDamage=result.primaryDamage??result.damage;
   if((attack.arcLightningTarget1061!==undefined||
      enemyWorld1074.arcLightningTargets(trial,q.tileKey,q.enemy,attack,arcDamage).length)&&
-     !arcLightningAttackSource1061(trial,attack,q.tileKey))return {error:'Arc Lightning needs the actual Lightning Attack source.'};
+     !arcLightningAttackSource1061(trial,attack,q.tileKey))return {error:
+      statusRules33627.wearWeapon(trial,attack.attackerId,'EQ018')?'Chain Lightning needs the wearer’s actual damage source.':
+       'Arc Lightning needs the actual Lightning Attack source.'};
   const arc=withEnemyRules1074(trial,()=>enemyWorld1074.resolveArcLightning(trial,q.tileKey,q.enemy,attack,
-   arcDamage,attack.arcLightningTarget1061,{log,afterHeroDamage}));
+   arcDamage,attack.arcLightningTarget1061,{log,afterHeroDamage,...stormcleaverOptions}));
   if(arc?.error)return arc;
+  if(!isDeepStrictEqual(stormcleaverRolls??{},usedStormcleaverRolls))
+   return {error:'Thunder Crash needs the current harmful-Condition rolls for its Enemies.'};
+  for(const crash of [result.thunderCrash,arc?.thunderCrash]){
+   if(!crash)continue;
+   arcLightningChanged1061=true;
+   for(const {enemyId,applied:staggered} of crash.targets){
+    if(!staggered&&changes.some(change=>String(change.enemyId)===enemyId&&(change.addConditions||[]).some(n=>statusRules33627.name(n)==='Staggered')))
+     return {error:'The Enemy resisted Thunder Crash.'};
+    covered.add(enemyId);
+    if(!handledStatuses.has(enemyId))handledStatuses.set(enemyId,new Set());
+    handledStatuses.get(enemyId).add('Staggered');
+   }
+  }
   if(arc){
    arcLightningChanged1061=true;
    damaged.add(arc.enemyId);covered.add(arc.enemyId);
@@ -2823,6 +2847,12 @@ function enemyPhaseSource1074(before,next,failedReset=false){
  const staticFocus=prior.receipts?.staticFocus1061;
  if(prior.scope===store.scope&&staticFocus)(store.receipts??={}).staticFocus1061=clone3301(staticFocus);
  else if(store.receipts)delete store.receipts.staticFocus1061;
+ const stormcleaverChain=prior.receipts?.stormcleaverChain1061;
+ if(prior.scope===store.scope&&stormcleaverChain)(store.receipts??={}).stormcleaverChain1061=stormcleaverChain;
+ else if(store.receipts)delete store.receipts.stormcleaverChain1061;
+ const stormcleaverCrash=prior.receipts?.stormcleaverCrash1061;
+ if(prior.scope===store.scope&&stormcleaverCrash)(store.receipts??={}).stormcleaverCrash1061=clone3301(stormcleaverCrash);
+ else if(store.receipts)delete store.receipts.stormcleaverCrash1061;
  const kindled=prior.receipts?.kindledFocus1061;
  if(prior.scope===store.scope&&kindled)(store.receipts??={}).kindledFocus1061=clone3301(kindled);
  else if(store.receipts)delete store.receipts.kindledFocus1061;
@@ -9972,6 +10002,7 @@ wss.on('connection',ws=>{
    const explosiveBoltClaim=Array.isArray(cmd.enemyEvents1074)&&cmd.enemyEvents1074.some(event=>event?.attack?.explosiveBolt1061!==undefined);
    const arcLightningCombat=Array.isArray(cmd.enemyEvents1074)&&(
     cmd.enemyEvents1074.some(event=>event?.attack?.arcLightningTarget1061!==undefined||
+     statusRules33627.wearWeapon(g,event?.attack?.attackerId,'EQ018')||
      event?.attack?.damageType==='Lightning'&&enemyWorld1074.secondaryLightningAbility(g,event.attack))||
     cmd.enemyEvents1074.length>0&&party3300(g).some(wearer=>g.equipped?.[wearer]?.Armor==='EQ090'&&
      statusRules33627.wearWeapon(g,wearer,'EQ070')));
@@ -10243,8 +10274,10 @@ wss.on('connection',ws=>{
      if(kindledCombat){rejectPerfectForm('Kindled Focus could not be saved. Try the same Attack.');return}
      if(channelCombat){rejectPerfectForm('Channel could not be saved. Try the same Attack.');return}
      if(enemyProof1074.arcLightningChanged1061){
-      const staticFocus=cmd.enemyEvents1074.some(event=>statusRules33627.wearWeapon(g,event?.attack?.attackerId,'EQ122'));
-      rejectPerfectForm(`${staticFocus?'Static Focus':'Arc Lightning'} could not be saved. Try the same Attack.`);return;
+      const weapons=cmd.enemyEvents1074.map(event=>enemyWorld1074.secondaryLightningWeapon(g,event?.attack?.attackerId));
+      const arcTarget=cmd.enemyEvents1074.some(event=>event?.attack?.arcLightningTarget1061!==undefined);
+      const ability=weapons.includes('EQ018')?(arcTarget?'Chain Lightning':'Thunder Crash'):weapons.includes('EQ122')?'Static Focus':'Arc Lightning';
+      rejectPerfectForm(`${ability} could not be saved. Try the same Attack.`);return;
      }
      if(ordersAward1061){rejectPerfectForm('The Lookout Captain defeat could not be saved. Try it again.');return}
      if(ambushRetreatLocked&&!preparedAmbush1061.blocked(g)){rejectPerfectForm('The Prepared Ambush defeat could not be saved. Try again.');return}
