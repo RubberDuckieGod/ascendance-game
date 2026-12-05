@@ -57,7 +57,7 @@
   return /^LT\d{3}$/.test(resultId)&&index>=1&&index<=30;
  }
  const runicEquipmentStock={CR059:'Rare',CR082:'Rare',CR084:'Uncommon',CR089:'Rare'};
- const reservedEquipmentRarity={CR007:'Common',CR009:'Common',CR011:'Uncommon',CR013:'Uncommon',CR015:'Uncommon',CR016:'Uncommon',CR025:'Rare',CR030:'Rare',CR033:'Rare',CR052:'Uncommon',CR053:'Rare',CR057:'Rare',CR060:'Rare',CR091:'Epic',CR092:'Epic',CR093:'Epic',CR094:'Epic',CR095:'Epic',CR098:'Legendary',CR099:'Legendary',CR101:'Rare',CR102:'Epic',CR103:'Legendary',CR104:'Legendary',CR106:'Legendary',CR110:'Epic',CR114:'Epic',CR115:'Epic',CR123:'Epic',CR125:'Legendary',CR129:'Epic',...runicEquipmentStock};
+ const reservedEquipmentRarity={CR007:'Common',CR009:'Common',CR011:'Uncommon',CR013:'Uncommon',CR015:'Uncommon',CR016:'Uncommon',CR025:'Rare',CR030:'Rare',CR033:'Rare',CR035:'Epic',CR052:'Uncommon',CR053:'Rare',CR057:'Rare',CR060:'Rare',CR091:'Epic',CR092:'Epic',CR093:'Epic',CR094:'Epic',CR095:'Epic',CR098:'Legendary',CR099:'Legendary',CR101:'Rare',CR102:'Epic',CR103:'Legendary',CR104:'Legendary',CR106:'Legendary',CR110:'Epic',CR114:'Epic',CR115:'Epic',CR123:'Epic',CR125:'Legendary',CR129:'Epic',...runicEquipmentStock};
  const requiredWorkbenchStock={CR043:'Common',CR046:'Uncommon',CR049:'Common'};
  // An owned ordinary copy or another copy returned to the deck stays valid.
  const ordinaryEquipmentStock={CR001:'Common',CR003:'Common',CR004:'Common',CR005:'Common',
