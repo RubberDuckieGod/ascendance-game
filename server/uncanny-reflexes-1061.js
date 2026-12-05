@@ -2,6 +2,7 @@
 
 const World=require('../public/enemy-world-v1074.js');
 const Status=require('../public/status-rules-33627.js');
+const HeroAttack=require('../public/enemy-hero-attack-v1074.js');
 const Lighting=require('../public/lighting-loot-rules-1061.js');
 const Bow=require('../public/world-tree-bow-1061.js');
 const {equipment,crossbowUnloaded}=require('../public/enemy-hero-attack-v1074.js');
@@ -78,7 +79,8 @@ function settle(game,play,strike,{withRules=(_,apply)=>apply(),immediate=false,a
  const flamingSword=World.flamingLongswordCopy(trial,hero);
  const weaponAttack=(trial.equipped?.[hero]?.Weapon==='EQ024'||World.steelDaggerEquipped(trial,hero)||!!flamingSword);
  if(attack.weaponAttack!==weaponAttack)return invalid('The Basic Attack must use Lyra’s current weapon.');
- const frame={...attack,attackerKind:'hero',melee:!attack.ranged};
+ const etchedWeapon1061=HeroAttack.etchedWeaponAttack?.(trial,hero,{tileKey:enemyKey,basic:true});
+ const frame={...attack,attackerKind:'hero',melee:!attack.ranged,etchedWeapon1061};
  const redirected=World.A.redirectTarget(World.context(trial,sourceEntry.en),frame).redirectUid;
  if((redirected||sourceEntry.uid)!==targetEntry.uid){
   return invalid('Uncanny Reflexes must strike the original attacker or its legal defender.');

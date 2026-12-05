@@ -120,8 +120,9 @@ function settle(game,approved,strike,{withRules=(_,apply)=>apply(),allowDragonfi
   enemy.conditions=structuredClone(strike.enemyConditions);
   for(const use of flamingLongswordUses)World.rememberFlamingLongsword(trial,use);
  }
+ const etchedWeapon1061=HeroAttack.etchedWeaponAttack?.(trial,hero,{tileKey:hit.enemyKey,basic:true});
  const frame={attackerId:hero,attackerKind:'hero',isAttack:true,weaponAttack:attack.weaponAttack===true,
-  ranged:false,melee:true,damageType:'Physical',eventId:attack.eventId};
+  ranged:false,melee:true,damageType:'Physical',eventId:attack.eventId,etchedWeapon1061};
  let missingRoll=false;
  const rolls=flamingSword?strike.flamingLongswordRolls1061:null;
  const base=withRules(trial,()=>World.damageEnemy(trial,enemy,incoming,frame,{dragonfireAttack:false,

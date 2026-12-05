@@ -2309,7 +2309,7 @@ function renderCrafting(professions,professionOf=recipe=>recipe.profession){
    select.add(new Option('Choose Equipment',''));
    for(const entry of eligibility.downtimeCraft33622.targets){
     const item=equipmentById(entry.itemId)?.name||entry.itemId;
-    select.add(new Option(`${item} · ${entry.source==='equipped'?entry.slot:'Carried'}`,entry.reference));
+    select.add(new Option(`${item} · ${entry.source==='equipped'?(entry.slot==='Offhand'?'Offhand · applies when used to attack':entry.slot):'Carried'}`,entry.reference));
    }
    button.textContent='Craft and install';button.disabled=true;
    select.onchange=()=>{button.disabled=!select.value};
@@ -4742,20 +4742,23 @@ function apprenticeStaffEncounterKey32611(){
  return a?.token||null;
 }
 function apprenticeStaffDiscountAvailable32611(h,c){
- if(!c||c.speed!=='Action'||!heroHasEquipped(h,'EQ061'))return false;
+ if(!c||c.speed!=='Action'||!/\bArcane\b/i.test(c.traits||'')||!heroHasEquipped(h,'EQ061'))return false;
  const token=apprenticeStaffEncounterKey32611();
  if(!token)return false; // "each encounter" is the tracked Encounter system, not each round/Quest.
  const st=runtimeHeroState(h);if(!st)return false;
- return st.apprenticeStaffUsedEncounter32611!==token;
+ return st.apprenticeStaffUsedEncounter32611!==token&&!window.ascEnemyRuntime1074?.apprenticeCastUsed?.(h,token);
 }
 // A priced card copy carries the first-Spell discount into legacy resolution.
-const vaelisArcaneConduitApplied3279=Symbol();
+const vaelisParallelApplied1061=Symbol('vaelisParallelApplied1061');
+const vaelisArcaneConduitApplied3279=Symbol(),apprenticeStaffCostApplied3279=Symbol();
 function extraCardActionCost32611(h,c,s){
+ if(window.ascEnemyRuntime1074?.timeStopFreeCard1061(h,c)||window.ascEnemyRuntime1074?.realityEchoCard1061(h,c))return 0;
  let cost=Number(c?.cost||0);
+ if(cost>0&&!c?.[vaelisParallelApplied1061]&&window.ascEnemyRuntime1074?.runicVaelisParallel1061(h,c))cost--;
  // Preserve Vaelis's existing first-Spell-per-round discount.
- if(!c?.[vaelisArcaneConduitApplied3279]&&h==='Vaelis'&&/Spell/i.test(c?.traits||'')&&s?.playedSpellRound!==g.round)cost=Math.max(1,cost-1);
+ if(!c?.[vaelisArcaneConduitApplied3279]&&h==='Vaelis'&&/Spell/i.test(c?.traits||'')&&s?.playedSpellRound!==g.round&&!window.ascEnemyRuntime1074?.spellweaverCastUsed?.(h,g.round))cost=Math.max(1,cost-1);
  // Apprentice's Staff is a separate equipment discount and may reduce the final cost to 0.
- if(apprenticeStaffDiscountAvailable32611(h,c))cost=Math.max(0,cost-1);
+ if(!c?.[apprenticeStaffCostApplied3279]&&apprenticeStaffDiscountAvailable32611(h,c))cost=Math.max(0,cost-1);
  if(typeof window.equipmentSpellCost32612==='function')cost=window.equipmentSpellCost32612(h,c,s,cost);
  if(typeof window.arcaneConduitCost32612==='function')cost=window.arcaneConduitCost32612(h,c,cost);
  return cost;
@@ -4916,7 +4919,7 @@ function resolveExtraNonAttack(h,c){let st=runtimeHeroState(h),id=c.id;
  if(['H003-015','H004-015','H005-015','H007-015','H008-016','H009-015','H010-015','H010-016'].includes(id)){moveExtraByCard(h,c,/up to 2/i.test(c.rules)?2:1,true);if(id==='H010-016'||id==='H009-016')st.nextAttackBonus=(st.nextAttackBonus||0)+1;return true}
  if(id==='H004-016'||id==='H003-016'){let ally=chooseHeroHere(h,false,c.name+': choose ally');let before=heroPos(h);moveExtraByCard(h,c,1,true);if(ally){let p=heroPos(h);if(p.x!==before.x||p.y!==before.y)enterHeroLocation(ally,p.x,p.y,c.name)}return true}
  return false}
-const _playExtraCard318=playExtraCard;playExtraCard=function(c){let h=controlledHero(),st=runtimeHeroState(h);if(!st)return;if(c.speed==='Reaction'){log(`${c.name}: Reaction is available automatically during its printed trigger window.`);return}if(c.category==='Attack')return _playExtraCard318(c);if(g.phase!=='Hero Phase'||busy())return;let cost=c.cost;if(!c[vaelisArcaneConduitApplied3279]&&h==='Vaelis'&&/Spell/i.test(c.traits||'')&&st.playedSpellRound!==g.round)cost=Math.max(1,cost-1);if(st.nextCardDiscount)cost=Math.max(0,cost-st.nextCardDiscount);if(st.actions<cost)return;if(c.id==='H005-014'&&!trailblazerHeroes1061(h).length){log('Trailblazer: no Hero here can take the free Move.');return}if(!resolveExtraNonAttack(h,c))return _playExtraCard318(c);st.actions-=cost;if(st.nextCardDiscount)st.nextCardDiscount=0;if(h==='Vaelis'&&/Spell/i.test(c.traits||''))st.playedSpellRound=g.round;discardExtraCard(h,c);if(h==='Elara'&&c.category==='Support'&&st.supportInnateRound!==g.round){st.supportInnateRound=g.round;let who=chooseHeroHere(h,true,'Divine Grace: choose Hero to recover 1 Health');if(who)healHeroBy(who,1,'Divine Grace')}if(h==='Cassian'&&c.category==='Support'&&st.supportInnateRound!==g.round){st.supportInnateRound=g.round;let who=chooseHeroHere(h,false,'Rousing Verse: choose another Hero');if(who)addHeroCondition(who,'Inspired')}log(`${c.name} resolves and enters ${h}'s discard pile.`);render();mpScheduleState()}
+const _playExtraCard318=playExtraCard;playExtraCard=function(c){let h=controlledHero(),st=runtimeHeroState(h);if(!st)return;if(c.speed==='Reaction'){log(`${c.name}: Reaction is available automatically during its printed trigger window.`);return}if(c.category==='Attack')return _playExtraCard318(c);if(g.phase!=='Hero Phase'||busy())return;let cost=c.cost;if(!c[vaelisArcaneConduitApplied3279]&&h==='Vaelis'&&/Spell/i.test(c.traits||'')&&st.playedSpellRound!==g.round&&!window.ascEnemyRuntime1074?.spellweaverCastUsed?.(h,g.round))cost=Math.max(1,cost-1);if(st.nextCardDiscount)cost=Math.max(0,cost-st.nextCardDiscount);if(st.actions<cost)return;if(c.id==='H005-014'&&!trailblazerHeroes1061(h).length){log('Trailblazer: no Hero here can take the free Move.');return}if(!resolveExtraNonAttack(h,c))return _playExtraCard318(c);st.actions-=cost;if(st.nextCardDiscount)st.nextCardDiscount=0;if(h==='Vaelis'&&/Spell/i.test(c.traits||''))st.playedSpellRound=g.round;discardExtraCard(h,c);if(h==='Elara'&&c.category==='Support'&&st.supportInnateRound!==g.round){st.supportInnateRound=g.round;let who=chooseHeroHere(h,true,'Divine Grace: choose Hero to recover 1 Health');if(who)healHeroBy(who,1,'Divine Grace')}if(h==='Cassian'&&c.category==='Support'&&st.supportInnateRound!==g.round){st.supportInnateRound=g.round;let who=chooseHeroHere(h,false,'Rousing Verse: choose another Hero');if(who)addHeroCondition(who,'Inspired')}log(`${c.name} resolves and enters ${h}'s discard pile.`);render();mpScheduleState()}
 
 // 3.17.0 — Hero Mechanics Audit, Pass 1: H003-H010 Attack cards
 function extraTileForHero(h){let p=heroPos(h);return g.tiles[key(p.x,p.y)]}
@@ -4994,7 +4997,7 @@ function auditedExtraAttack(h,c){let pool=extraLegalEnemyTargets(h,c), here=extr
  return true
 }
 const _playExtraCard317=playExtraCard;
-playExtraCard=function(c){let h=controlledHero(),st=runtimeHeroState(h);if(!st)return;if(c.speed==='Reaction'){log(`${c.name}: Reaction timing is handled during its trigger window, not as a Hero Phase Action.`);return}if(c.category!=='Attack')return _playExtraCard317(c);if(g.phase!=='Hero Phase'||busy())return;let cost=c.cost;if(!c[vaelisArcaneConduitApplied3279]&&h==='Vaelis'&&/Spell/i.test(c.traits||'')&&st.playedSpellRound!==g.round)cost=Math.max(1,cost-1);if(h==='Kael'&&st.nextCardDiscount)cost=Math.max(0,cost-st.nextCardDiscount);if(st.actions<cost)return;if(!auditedExtraAttack(h,c))return;st.actions-=cost;if(h==='Vaelis'&&/Spell/i.test(c.traits||''))st.playedSpellRound=g.round;if(h==='Kael'){if(st.cardsPlayedTurnRound!==g.round){st.cardsPlayedTurnRound=g.round;st.cardsPlayedTurn=0;st.attackCardsPlayedTurn=0}st.cardsPlayedTurn=(st.cardsPlayedTurn||0)+1;st.attackCardsPlayedTurn=(st.attackCardsPlayedTurn||0)+1;if(st.nextAttackBonus){st.nextAttackBonus=0}if(st.nextCardDiscount)st.nextCardDiscount=0}discardExtraCard(h,c);log(`${c.name} resolves and enters ${h}'s discard pile.`);render();mpScheduleState()}
+playExtraCard=function(c){let h=controlledHero(),st=runtimeHeroState(h);if(!st)return;if(c.speed==='Reaction'){log(`${c.name}: Reaction timing is handled during its trigger window, not as a Hero Phase Action.`);return}if(c.category!=='Attack')return _playExtraCard317(c);if(g.phase!=='Hero Phase'||busy())return;let cost=c.cost;if(!c[vaelisArcaneConduitApplied3279]&&h==='Vaelis'&&/Spell/i.test(c.traits||'')&&st.playedSpellRound!==g.round&&!window.ascEnemyRuntime1074?.spellweaverCastUsed?.(h,g.round))cost=Math.max(1,cost-1);if(h==='Kael'&&st.nextCardDiscount)cost=Math.max(0,cost-st.nextCardDiscount);if(st.actions<cost)return;if(!auditedExtraAttack(h,c))return;st.actions-=cost;if(h==='Vaelis'&&/Spell/i.test(c.traits||''))st.playedSpellRound=g.round;if(h==='Kael'){if(st.cardsPlayedTurnRound!==g.round){st.cardsPlayedTurnRound=g.round;st.cardsPlayedTurn=0;st.attackCardsPlayedTurn=0}st.cardsPlayedTurn=(st.cardsPlayedTurn||0)+1;st.attackCardsPlayedTurn=(st.attackCardsPlayedTurn||0)+1;if(st.nextAttackBonus){st.nextAttackBonus=0}if(st.nextCardDiscount)st.nextCardDiscount=0}discardExtraCard(h,c);log(`${c.name} resolves and enters ${h}'s discard pile.`);render();mpScheduleState()}
 
 
 // 3.19.0 — Search Deck Mechanics Audit (SD001–SD100)
@@ -5787,7 +5790,7 @@ rebindResolutionButtons3255();repairEmptyPartyDecks3255();scrollAdventureLogToLa
     const lobby=document.getElementById('gameLobby');
     if(lobby&&!lobby.classList.contains('hidden'))return false;
     const living=partyHeroes().filter(h=>!heroDefeated(h));
-    if(!living.length||!living.every(h=>heroActionCount(h)<=0&&!window.ascQuickStrike1061?.moves(g,h).length))return false;
+    if(!living.length||!living.every(h=>heroActionCount(h)<=0&&!window.ascQuickStrike1061?.moves(g,h).length&&!(window.ascGarrukTitan1061?.pending(g,h)||window.ascGarrukRampage1061?.current(g,h))))return false;
     // One automatic resolution maximum for a given round. This prevents startup or sync loops.
     if(g.autoRoundResolvedRound32510===g.round)return false;
     if(mpConnected()&&mpMode==='remote'&&mpRole!==partyHeroes()[0])return false;
@@ -6425,9 +6428,9 @@ mpEnsureLocalHero3256=function(){
 
   // PASS / HOLD ACTIONS: Hero is done taking Hero Phase actions but retains Actions for Reactions.
   function ensurePass32521(){g.passedHeroes32521=g.passedHeroes32521||{}}
-  function passHero32521(){let h=controlledHero();if(!isPartyHero(h)||heroDefeated(h)||g.phase!=='Hero Phase'||scoutKitLocalOffer1061()||window.ascScoutTrackingMapRuntime1061?.pending())return;ensurePass32521();g.passedHeroes32521[h]=true;log(`${heroDisplayName(h)} passes with ${heroActionCount(h)} Action${heroActionCount(h)===1?'':'s'} held for Reactions.`);render();mpScheduleState();checkPassedRound32521()}
+  function passHero32521(){let h=controlledHero();if(!isPartyHero(h)||heroDefeated(h)||g.phase!=='Hero Phase'||scoutKitLocalOffer1061()||window.ascScoutTrackingMapRuntime1061?.pending()||(window.ascGarrukTitan1061?.pending(g,h)||window.ascGarrukRampage1061?.current(g,h)))return;ensurePass32521();g.passedHeroes32521[h]=true;log(`${heroDisplayName(h)} passes with ${heroActionCount(h)} Action${heroActionCount(h)===1?'':'s'} held for Reactions.`);render();mpScheduleState();checkPassedRound32521()}
   function authoritative32521(){return !(mpConnected()&&mpMode==='remote')}
-  function checkPassedRound32521(){if(!g||g.phase!=='Hero Phase'||g.autoRoundResolving3259||busy()||!authoritative32521())return;ensurePass32521();let live=partyHeroes().filter(h=>!heroDefeated(h));if(live.length&&live.every(h=>g.passedHeroes32521[h]||(heroActionCount(h)<=0&&!window.ascSearchShortcut1061?.canMove(g,h)&&!window.ascSearchShortcut1061?.pathfinderCanMove(g,h)&&!window.ascQuickStrike1061?.moves(g,h).length))){g.autoRoundResolving3259=true;log('HERO PHASE: every active Hero has spent all Actions or Passed. Advancing while held Actions remain available for Reactions.');Promise.resolve(endTurn()).finally(()=>{if(g)g.autoRoundResolving3259=false;mpScheduleState()})}}
+  function checkPassedRound32521(){if(!g||g.phase!=='Hero Phase'||g.autoRoundResolving3259||busy()||!authoritative32521())return;ensurePass32521();let live=partyHeroes().filter(h=>!heroDefeated(h));if(live.length&&live.every(h=>!(window.ascGarrukTitan1061?.pending(g,h)||window.ascGarrukRampage1061?.current(g,h))&&(g.passedHeroes32521[h]||(heroActionCount(h)<=0&&!window.ascSearchShortcut1061?.canMove(g,h)&&!window.ascSearchShortcut1061?.pathfinderCanMove(g,h)&&!window.ascQuickStrike1061?.moves(g,h).length)))){g.autoRoundResolving3259=true;log('HERO PHASE: every active Hero has spent all Actions or Passed. Advancing while held Actions remain available for Reactions.');Promise.resolve(endTurn()).finally(()=>{if(g)g.autoRoundResolving3259=false;mpScheduleState()})}}
   window.passHero32521=passHero32521;
   const _end32521=endTurn;
   endTurn=async function(){let r=await _end32521();if(g?.phase==='Hero Phase'){clearVaelisTempArcane32521();g.passedHeroes32521={};render();mpScheduleState()}return r};
@@ -6620,12 +6623,12 @@ resolveExtraNonAttack=function(h,c){let st=runtimeHeroState(h),id=c.id,t=extraTi
 };
 const _auditedExtraAttack32526=auditedExtraAttack;
 auditedExtraAttack=function(h,c){let id=c.id,st=runtimeHeroState(h),before=[];for(const [k,t] of Object.entries(g.tiles))for(const en of livingEnemies(t))before.push({en,t,hp:en.hp});let ok=_auditedExtraAttack32526(h,c);if(!ok)return ok;let damaged=before.filter(x=>x.en.hp<x.hp),killed=before.filter(x=>x.hp>0&&x.en.hp<=0);
- if(id==='H005-006'&&damaged.length){let first=damaged[0],p=tileXY(first.t),opts=[];Object.entries(g.tiles).forEach(([k,t])=>{let [x,y]=k.split(',').map(Number);if(graphDistance(p[0],p[1],x,y)<=locationRangedAttackRange(h,1,first.t,t))livingEnemies(t).forEach(en=>{if(en!==first.en)opts.push({en,t})})});let z=extraChooseFrom(opts,'Ricochet Arrow: choose second Enemy',true);if(z)extraBasicAttackAgainst(h,z,'Ricochet Arrow')}
+ if(id==='H005-006'&&damaged.length){let first=damaged[0],p=tileXY(first.t),opts=[];Object.entries(g.tiles).forEach(([k,t])=>{let [x,y]=k.split(',').map(Number);if(graphDistance(p[0],p[1],x,y)<=locationRangedAttackRange(h,1,first.t,t))livingEnemies(t).forEach(en=>{if(en!==first.en)opts.push({en,t})})});let z=extraChooseFrom(opts,'Ricochet Arrow: choose second Enemy',true);if(z){const attack=()=>extraBasicAttackAgainst(h,z,'Ricochet Arrow');if(window.ascEnemyRuntime1074?.withEtchedCardContinuation)ascEnemyRuntime1074.withEtchedCardContinuation(h,c,z.en,first.en,attack);else attack()}}
  if(id==='H005-020')for(const x of damaged)if(x.en.hp>0){addCond(x.en,'Marked');x.en.markedUntilRound=g.round}
  if(id==='H007-001'&&damaged.length){let x=damaged[0],hp=heroPos(h),ep=tileXY(x.t);if(graphDistance(hp.x,hp.y,ep[0],ep[1])===1&&x.en.hp>0&&ascEnemyRuntime1074.forceEnemy(x.en,key(hp.x,hp.y),h))log(`Thorn Whip pulls ${x.en.name} into ${extraTileForHero(h).name}.`)}
  if(id==='H007-020'){st.avatarArmor32526=2;st.avatarUntilRound32526=g.round+1;removeHeroCondition(h,'Rooted');removeHeroCondition(h,'Slowed')}
  if(id==='H008-002'&&damaged.length&&!livingEnemies(extraTileForHero(h)).length&&confirm('Rapier Flourish: take the free Move?'))freeMoveHero32526(h,c.name);
- if(id==='H008-006'&&killed.length){let opts=extraLegalEnemyTargets(h,{...c,range:'Within 2 Connections'});let z=extraChooseFrom(opts,'Echoing Strike: choose another Enemy',true);if(z)extraBasicAttackAgainst(h,z,'Echoing Strike')}
+ if(id==='H008-006'&&killed.length){let opts=extraLegalEnemyTargets(h,{...c,range:'Within 2 Connections'});let z=extraChooseFrom(opts,'Echoing Strike: choose another Enemy',true);if(z){const attack=()=>extraBasicAttackAgainst(h,z,'Echoing Strike');if(window.ascEnemyRuntime1074?.withEtchedCardContinuation)ascEnemyRuntime1074.withEtchedCardContinuation(h,c,z.en,killed[0].en,attack);else attack()}}
  if(id==='H008-020'){heroesAt(h,true).forEach(x=>{drawCardsForHero(x,1);addHeroCondition(x,'Inspired')})}
  if(id==='H010-002'&&confirm('Repeating Shot: discard 1 card to draw 1?')){discardOneHeroRuntime(h);drawCardsForHero(h,1)}
  if(id==='H010-020'){if(!st.turret)st.turret={x:st.x,y:st.y,usedRound:0,damage:2,hp:4,maxHp:4,armor:1};for(const x of damaged)if(x.en.hp>0)addCond(x.en,'Burning')}
@@ -7598,7 +7601,7 @@ window.equipmentSpellCost32612=function(h,c,s,base){
  if(eq32612(h,'EQ067')&&s?.archmageStaffRound32612!==g.round)cost=Math.max(0,cost-2);
  // EQ074 Wand of Time: first Spell in each tracked Encounter costs 0 Actions.
  const token=enc32612();
- if(eq32612(h,'EQ074')&&token&&s?.wandTimeEncounter32612!==token)cost=0;
+ if(eq32612(h,'EQ074')&&token&&s?.wandTimeEncounter32612!==token&&!window.ascEnemyRuntime1074?.etchedWandCastUsed?.(h,token))cost=0;
  return cost;
 };
 window.consumeEquipmentSpellCost32612=function(h,c){
@@ -7858,7 +7861,7 @@ if(typeof addHeroCondition==='function'){
  function ready(){
    if(!g||g.phase!=='Hero Phase'||busy()||!authority())return false;ensure();
    const live=partyHeroes().filter(h=>!heroDefeated(h));
-   return !!live.length&&live.every(h=>g.passedHeroes32521[h]===true||heroActionCount(h)<=0&&!window.ascQuickStrike1061?.moves(g,h).length);
+   return !!live.length&&live.every(h=>!(window.ascGarrukTitan1061?.pending(g,h)||window.ascGarrukRampage1061?.current(g,h))&&(g.passedHeroes32521[h]===true||heroActionCount(h)<=0&&!window.ascQuickStrike1061?.moves(g,h).length));
  }
  function reconcile(){
    if(!ready()||resolvingRound===g.round||g.autoRoundResolving3259)return;
@@ -8846,7 +8849,9 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
    }
    const uid=c.uid,beforeActions=s.actions;
    const adjusted=(effective===Number(c.cost||0))?c:{...c,cost:effective};
-   if(adjusted!==c&&h==='Vaelis'&&/Spell/i.test(c.traits||'')&&s.playedSpellRound!==g.round){
+   if(adjusted!==c&&staffPending)adjusted[apprenticeStaffCostApplied3279]=true;
+   if(adjusted!==c&&window.ascEnemyRuntime1074?.runicVaelisParallel1061(h,c))adjusted[vaelisParallelApplied1061]=true;
+   if(adjusted!==c&&h==='Vaelis'&&/Spell/i.test(c.traits||'')&&(s.playedSpellRound!==g.round||window.ascEnemyRuntime1074?.timeStopFreeCard1061(h,c))){
      adjusted[vaelisArcaneConduitApplied3279]=true;
    }
    const r=prior3279.call(this,adjusted);
@@ -10082,6 +10087,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
  function commandId3301(){cmd3301++;return `${mpRoom||'ROOM'}-R${g?.round||0}-${mpRole||'H'}-COMBAT-${Date.now().toString(36)}-${cmd3301.toString(36)}`}
  const sendBefore3301=mpSend;
  function flushCombat3301(reason='state-send'){
+   if(window.ascEnemyRuntime1074?.runicCardCombatPending?.()&&!g?.pendingWeaponAttack33621?.mastersHunt1061)return false;
    if(window.ascApplyingRoom33621||window.ascEnemyImmediateWorker1074||window.ascEnemyMoveTransaction1074||window.ascMechanics33621?.commandPending?.()||flushLock3301||!remote3301()||!g)return false;
    const changes=diff3301(),weaponAttack33621=g.pendingWeaponAttack33621||null,enemyEvents1074=g.pendingEnemyEvents1074||[];if(!changes.length&&!weaponAttack33621&&!enemyEvents1074.length)return false;
    flushLock3301=true;
@@ -10106,10 +10112,14 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
        window.ascRoomTurn33618?.commitSpent(mpRole,'rowan-quarry-attack-payment');
      else if(enemyEvents1074.some(event=>event.attack?.explosiveBolt1061&&event.attack.attackerId===mpRole))
        window.ascRoomTurn33618?.commitSpent(mpRole,'explosive-crossbow-attack-payment');
+     else if(enemyEvents1074.some(event=>event.attack?.titanBasic1061&&event.attack.attackerId===mpRole))
+       window.ascRoomTurn33618?.commitSpent(mpRole,'titan-basic-attack-payment');
      else if(enemyEvents1074.some(event=>event.attack?.lavaAttack1061&&event.attack.attackerId===mpRole))
        window.ascRoomTurn33618?.commitSpent(mpRole,'volcanic-burst-attack-payment');
      else if(enemyEvents1074.some(event=>event.attack?.dragonfireEmber1061&&event.attack.attackerId===mpRole&&!event.attack.grant))
        window.ascRoomTurn33618?.commitSpent(mpRole,'dragonfire-attack-payment');
+     else if(!weaponAttack33621?.mastersHunt1061&&enemyEvents1074.some(event=>event.attack?.etchedWeapon1061&&event.attack.attackerId===mpRole&&!event.attack.grant))
+       window.ascRoomTurn33618?.commitSpent(mpRole,'runic-weapon-attack-payment');
      const data={id:commandId3301(),hero:mpRole,round:Number(g.round||0),clientVersion:V,reason,changes,weaponAttack33621,enemyEvents1074,sourceHash1074:globalThis.ascEnemyCatalog1074?.source.sha256};delete g.pendingWeaponAttack33621;delete g.pendingEnemyEvents1074;
      if(weaponAttack33621?.perfectFormAttack1061)
        window.ascHeroCardParity33611?.reservePerfectFormCombat?.(data.id,weaponAttack33621.perfectFormAttack1061);
@@ -10261,7 +10271,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
  function commandId(){cmd++;return `${mpRoom||'ROOM'}-R${g?.round||0}-${mpRole||'H'}-HERO-${Date.now().toString(36)}-${cmd.toString(36)}`}
  const sendBefore=mpSend;
  function flush(reason='sync'){
-   if(window.ascApplyingRoom33621||window.ascEnemyImmediateWorker1074||window.ascEnemyMoveTransaction1074||window.ascMechanics33621?.commandPending?.()||flushLock||!remote()||!g||resolving())return false;if(g.pendingEnemyEvents1074?.length)window.ascCombat33621?.flush('before-hero-enemy-effects');const changes=diff(),enemyMoves1074=g.pendingEnemyMoves1074||[],enemyDamageEvents1074=g.pendingEnemyHeroEffects1074||[];const observedVolatile=mpRole==='Malachar'?volatileReinforcedClaims1061.get(g):null;
+   if(window.ascApplyingRoom33621||window.ascEnemyImmediateWorker1074||window.ascEnemyMoveTransaction1074||window.ascMechanics33621?.commandPending?.()||flushLock||!remote()||!g||resolving()||window.ascEnemyRuntime1074?.runicCardCombatPending?.())return false;if(g.pendingEnemyEvents1074?.length)window.ascCombat33621?.flush('before-hero-enemy-effects');const changes=diff(),enemyMoves1074=g.pendingEnemyMoves1074||[],enemyDamageEvents1074=g.pendingEnemyHeroEffects1074||[];const observedVolatile=mpRole==='Malachar'?volatileReinforcedClaims1061.get(g):null;
    const reinforcedVolatile1061=observedVolatile?.round===Number(g.round)?observedVolatile:null;
    if(!changes.length&&!enemyMoves1074.length&&!enemyDamageEvents1074.length&&!reinforcedVolatile1061)return false;flushLock=true;
    try{
@@ -11035,6 +11045,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
  function raw(type,data={}){return sendBefore.call(this,type,data)}
  function flush(reason='sync'){
    if(window.ascApplyingRoom33621||window.ascMechanics33621?.commandPending?.()||!remote()||!g||document.body.classList.contains('roomResolving3300')||(g.phase!=='Hero Phase'&&g.campaign?.downtime!==true&&!window.ascQuestRewards33622?.pending?.())||baseline===null)return false;
+   if(window.ascEnemyRuntime1074?.runicCardCombatPending?.())return false;
    const scanned=scan(),now=window.ascQuestRewards33622?.resources(scanned)||scanned,txt=JSON.stringify(now);if(txt===baseline)return false;
    if(inFlight){queued=clone(now);return false}
    const wandSpell1061=window.ascWandSpellClaim1061?.(mpRole,now.cards?.[mpRole]);
@@ -11047,8 +11058,14 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
      reinforcedCard?{reinforcedDamageCardUid1061:reinforcedCard.uid}:{};
    if(overload)overloadReinforcedClaims1061.delete(g);
    if(overcharged||reinforcedCard?.id==='H011-019')overchargedReinforcedClaims1061.delete(g);
+   const runicWandCast1061=window.ascEnemyRuntime1074?.etchedWandCastClaim?.(mpRole,now.cards?.[mpRole]);
+   const runicSpellweaver1061=window.ascEnemyRuntime1074?.spellweaverCastClaim?.(mpRole,now.cards?.[mpRole]);
+   const runicApprenticeCast1061=window.ascEnemyRuntime1074?.apprenticeCastClaim?.(mpRole,now.cards?.[mpRole]);
+   const runicTimeStop1061=window.ascEnemyRuntime1074?.timeStopUtilityClaim1061?.(mpRole,now.cards?.[mpRole]);
+   const runicVaelisSpell1061=window.ascEnemyRuntime1074?.runicVaelisSpellClaim1061?.(mpRole,now.cards?.[mpRole]);
+   const runicRealityEcho1061=window.ascEnemyRuntime1074?.realityUtilityClaim1061?.(mpRole,now.cards?.[mpRole]);
    const data={id:id(),hero:mpRole,round:Number(g.round||0),baseSeq:resourceSeq,clientVersion:V,reason,resources:now,
-    ...(wandSpell1061?{wandSpell1061}:{}),...protection};inFlight={id:data.id,sent:clone(now)};baseline=txt;raw('RESOURCE_COMMAND',data);diag('RESOURCE_COMMAND_SENT_3310',{id:data.id,baseSeq:resourceSeq,reason});return true;
+    ...(wandSpell1061?{wandSpell1061}:{}),...protection,...(runicWandCast1061?{runicWandCast1061}:{}),...(runicSpellweaver1061?{runicSpellweaver1061}:{}),...(runicApprenticeCast1061?{runicApprenticeCast1061}:{}),...(runicTimeStop1061?{runicTimeStop1061}:{}),...(runicVaelisSpell1061?{runicVaelisSpell1061}:{}),...(runicRealityEcho1061?{runicRealityEcho1061}:{})};inFlight={id:data.id,sent:clone(now)};baseline=txt;raw('RESOURCE_COMMAND',data);diag('RESOURCE_COMMAND_SENT_3310',{id:data.id,baseSeq:resourceSeq,reason});return true;
  }
  mpSend=function(type,data={}){if(type==='STATE'&&remote()){flush('before-state');try{if(data&&typeof data==='object')data.patchOnly3312=true}catch(_){}}return sendBefore.apply(this,arguments)};
  const scheduleBefore=mpScheduleState;mpScheduleState=function(){if(remote())flush('schedule-state');return scheduleBefore.apply(this,arguments)};
@@ -11256,6 +11273,8 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
 <script src="enemy-hero-attack-v1074.js?v=1074"></script>
 <script src="enemy-markers-v1074.js?v=1074"></script>
 <script src="enemy-world-v1074.js?v=1074"></script>
+<script src="garruk-titan-unbound-1061.js"></script>
+<script src="garruk-rampage-1061.js"></script>
 <script src="masters-hunt-rules-1061.js"></script>
 <script src="enemy-runtime-v1074.js?v=1074"></script>
 <script src="world-tree-bow-runtime-1061.js"></script>

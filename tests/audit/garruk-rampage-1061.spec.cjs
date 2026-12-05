@@ -1,0 +1,148 @@
+'use strict';
+const {test,expect}=require('@playwright/test');
+const fs=require('node:fs/promises'),os=require('node:os'),net=require('node:net'),path=require('node:path');
+const {spawn}=require('node:child_process'),{once}=require('node:events');
+let server;
+test.beforeAll(async()=>{
+ const dir=await fs.mkdtemp(path.join(os.tmpdir(),'asc-garruk-rampage-'));
+ const listener=net.createServer().listen(0,'127.0.0.1');await once(listener,'listening');
+ const port=listener.address().port;await new Promise(resolve=>listener.close(resolve));
+ const child=spawn(process.execPath,['--preserve-symlinks','server.js'],{cwd:path.join(__dirname,'../..'),
+  env:{...process.env,PORT:String(port),ASCENDANCE_DATA_DIR:dir},stdio:['ignore','pipe','pipe']});
+ let output='';
+ for(const stream of [child.stdout,child.stderr])stream.on('data',data=>{output=(output+data).slice(-8000)});
+ server={dir,child,url:`http://127.0.0.1:${port}/`};
+ await expect.poll(async()=>{if(child.exitCode!==null)throw Error(output);try{return (await fetch(server.url+'health')).ok}catch(_){return false}}).toBe(true);
+});
+test.afterAll(async()=>{
+ if(!server)return;
+ if(server.child.exitCode===null&&server.child.signalCode===null){const done=once(server.child,'exit');server.child.kill();await done}
+ await fs.rm(server.dir,{recursive:true,force:true});
+});
+async function visit(page){
+ await page.goto(server.url,{waitUntil:'domcontentloaded'});
+ await page.waitForFunction(()=>window.ascEnemyRuntime1074?.ready()&&window.ascLevel3360&&window.ascGarrukRampage1061);
+ await page.evaluate(()=>{
+  window.rampagePackets=[];
+  const before=mpHandleMessage;
+  mpHandleMessage=function(packet){rampagePackets.push(packet);return before.apply(this,arguments)};
+ });
+}
+async function join(page,room,hero){
+ await page.evaluate(({room,hero})=>{lobbySetMultiplayerControls('remote',room,hero);mpFreshNewGame32529=false;mpConnect()},{room,hero});
+ await page.waitForFunction(()=>mpJoinReady&&mpConnected()&&document.body.dataset.ascAdventureActive==='1');
+}
+const rampageUid='native-rampage-one-copy';
+function setup({local,uid}){
+ init('Q003',['Garruk','Aldric']);lobbyClose();
+ if(local)lobbySetMultiplayerControls('local','LOCAL-RAMPAGE','Garruk');
+ Object.assign(g.campaign,{instanceId32537:'native-rampage-with-etched-sword',downtime:false});
+ g.activeHero='Garruk';g.round=2;g.adventureStarted32723=true;
+ const origin=g.tiles['0,0'];
+ Object.assign(origin,{edges:{E:true,N:true},revealed:true,revealResolved:true,visited:true,enemies:[]});
+ const enemy=(name,hp)=>({...encounterEnemy320('E001'),name,hp,max:50,maxHp:50,armor:0});
+ const forest=LOCS.find(location=>location.id==='L001'),clearing=LOCS.find(location=>location.id==='L003');
+ Object.assign(g.tiles,{
+  '1,0':{...structuredClone(forest),edges:{W:true},revealed:true,revealResolved:true,visited:true,enemies:[]},
+  '0,-1':{...structuredClone(clearing),edges:{S:true},revealed:true,revealResolved:true,visited:true,enemies:[]},
+ });
+ g.pool=g.pool.filter(location=>!['L001','L003'].includes(location.id));
+ const body=runtimeHeroState('Garruk'),card=HERO_RUNTIME_CARDS.Garruk.find(def=>def.id==='H012-007');
+ if(!card||card.cost!==2)throw Error('The fixture needs the printed two-Action Rampage.');
+ Object.assign(body,{x:0,y:0,actions:3,conditions:[],hand:[{...card,uid}],
+  deck:body.deck.filter(held=>held.id!==card.id),discard:body.discard.filter(held=>held.id!==card.id)});
+ const stock=g.equipmentDecks.Uncommon;
+ if(!stock.includes('EQ004'))throw Error('The fixture needs the physical Steel Longsword in its stock.');
+ stock.splice(stock.indexOf('EQ004'),1);
+ const equipped=g.equipped.Garruk??={};
+ if(equipped.Weapon)addInventoryItem('Garruk',equipped.Weapon,'equipment',1);
+ Object.assign(equipped,{Weapon:'EQ004',Offhand:null,Shield:null,Accessory:[]});
+ const base=ascEnemyHeroAttack1074.preview(g,'Garruk',{key:'0,0'}).attackValue;
+ Object.assign(g.campaign,{downtime:true,day:2,lastQuestOutcome:{quest:'Q003',day:1,outcome:'Completed'},
+  professionMastery3280:{Enchanting:4},afterQuestExplore32920:{active:false}});
+ origin.facilities=['Enchanting Table'];g.gold=50;
+ g.inventory.Garruk.push({key:'loot:LT069',id:'LT069',kind:'loot',qty:2},{key:'loot:LT064',id:'LT064',kind:'loot',qty:1});
+ const work=ascDowntimeRules33622.act(g,'Garruk','Craft');
+ if(work.error)throw Error(work.error);
+ const target=ascDowntimeRules33622.craftState(g,'Garruk','CR183').targets?.find(row=>row.slot==='Weapon');
+ const mount=ascDowntimeRules33622.craft(g,'Garruk','CR183',{targetReference:target?.reference});
+ if(mount.error||ascEquipmentInstances1061.weaponEtchingDamage(g,'Garruk','EQ004')!==1)throw Error(mount.error||'The sword was not etched.');
+ g.campaign.downtime=false;delete g.campaign.lastQuestOutcome;
+ g.tiles['1,0'].enemies=[enemy('Primary Raider',base+3),enemy('Second Raider',50),enemy('Unchosen Raider',50)];
+ g.tiles['0,-1'].enemies=[enemy('Other Location Raider',50)];
+ render();
+ const snapshot=serializableGameState();snapshot.adventureStarted32723=true;
+ return {snapshot,base,instance:g.equippedInstances1061.Garruk.Weapon.instanceId};
+}
+function state(){
+ const garruk=runtimeHeroState('Garruk');
+ return {receipt:g.garrukRampage1061,position:[garruk.x,garruk.y],actions:garruk.actions,
+  hand:garruk.hand.filter(card=>card.id==='H012-007').map(card=>card.uid),
+  discard:garruk.discard.filter(card=>card.id==='H012-007').map(card=>card.uid),
+  hp:Object.fromEntries(Object.values(g.tiles).flatMap(tile=>tile.enemies.map(enemy=>[enemy.name,enemy.hp])))};
+}
+function choose(dialog,name){
+ const row=dialog.message().split('\n').find(line=>line.includes(name));
+ const choice=row?.match(/^\s*(\d+)\./)?.[1];
+ return choice?dialog.accept(choice):dialog.dismiss();
+}
+for(const online of [false,true])test(`Rampage moves and pays once for the etched +2 Attack and its lethal Basic continuation in ${online?'two clients':'solo'}`,async({browser})=>{
+ const contexts=await Promise.all(Array.from({length:online?2:1},()=>browser.newContext()));
+ const [garruk,peer]=await Promise.all(contexts.map(context=>context.newPage())),sent=[];
+ try{
+  garruk.on('websocket',socket=>socket.on('framesent',frame=>{
+   try{const packet=JSON.parse(frame.payload);if(packet.type==='MECHANICS_COMMAND'&&packet.data.op.startsWith('GARRUK_RAMPAGE'))sent.push(packet.data)}catch(_){}
+  }));
+  await visit(garruk);
+  const {snapshot,base,instance}=await garruk.evaluate(setup,{local:!online,uid:rampageUid}),room='GARRUKRAMPAGE'+Date.now();
+  if(peer){
+   await visit(peer);
+   await fs.writeFile(path.join(server.dir,room+'.json'),JSON.stringify({room,state:snapshot}));
+   await join(garruk,room,'Garruk');await join(peer,room,'Aldric');
+   await garruk.evaluate(()=>ascRoomTurn33618.claim());
+   await garruk.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Garruk');
+  }
+  const before=await garruk.evaluate(state);
+  expect(before).toMatchObject({position:[0,0],actions:3,hand:[rampageUid],discard:[]});
+  const card=garruk.locator('#runtimeHeroHand').getByRole('button',{name:/Rampage/});
+  const cancel=garruk.waitForEvent('dialog');
+  const tryMove=card.click();
+  const dialog=await cancel;
+  expect(dialog.message()).toContain('choose a connected revealed Location');
+  await dialog.dismiss();await tryMove;
+  expect(await garruk.evaluate(state)).toEqual(before);
+  expect(sent).toEqual([]);
+  const prompts=[];
+  garruk.on('dialog',async dialog=>{
+   const title=dialog.message().split('\n')[0];prompts.push(dialog.message());
+   const desired=title.includes('connected revealed Location')?'Forest Path':title.includes('+2 Attack')?'Primary Raider':'Second Raider';
+   await choose(dialog,desired);
+  });
+  await card.click();
+  await expect.poll(async()=>(await garruk.evaluate(state)).receipt?.stage).toBe('finished');
+  expect(prompts).toHaveLength(3);
+  expect(prompts[1]).toContain('Primary Raider');expect(prompts[1]).not.toContain('Other Location Raider');
+  expect(prompts[2]).toContain('Second Raider');expect(prompts[2]).toContain('Unchosen Raider');
+  expect(prompts[2]).not.toContain('Primary Raider');expect(prompts[2]).not.toContain('Other Location Raider');
+  const accepted=await garruk.evaluate(state),receipt=accepted.receipt;
+  expect(accepted).toMatchObject({position:[1,0],actions:1,hand:[],discard:[rampageUid],
+   hp:{'Second Raider':50-base-1,'Unchosen Raider':50,'Other Location Raider':50}});
+  expect(accepted.hp['Primary Raider']??0).toBe(0);
+  expect(receipt).toMatchObject({fromKey:'0,0',tileKey:'1,0',cardUid:rampageUid});
+  expect(receipt.attacks).toHaveLength(2);
+  expect(receipt.attacks[0]).toMatchObject({damage:base+3,defeated:true,basic:false,etching:1,weaponId:'EQ004',weaponInstanceId:instance});
+  expect(receipt.attacks[1]).toMatchObject({damage:base+1,defeated:false,basic:true,etching:1,weaponId:'EQ004',weaponInstanceId:instance});
+  expect(receipt.attacks[0].enemyId).not.toBe(receipt.attacks[1].enemyId);
+  if(peer){
+   expect(sent.map(packet=>packet.op)).toEqual(['GARRUK_RAMPAGE_MOVE_1061','GARRUK_RAMPAGE_STRIKE_1061','GARRUK_RAMPAGE_STRIKE_1061']);
+   await expect.poll(()=>peer.evaluate(state)).toEqual(accepted);
+   await visit(garruk);await join(garruk,room,'Garruk');
+   await expect.poll(()=>garruk.evaluate(state)).toEqual(accepted);
+   const replay=sent[2];
+   await garruk.evaluate(command=>mpSend('MECHANICS_COMMAND',command),replay);
+   await garruk.waitForFunction(id=>rampagePackets.some(packet=>packet.data?.id===id&&
+    (packet.type==='MECHANICS_COMMAND_REJECTED'||packet.type==='MECHANICS_COMMAND_ACK'&&packet.data.duplicate)),replay.id);
+   await expect.poll(()=>peer.evaluate(state)).toEqual(accepted);
+  }
+ }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
+});

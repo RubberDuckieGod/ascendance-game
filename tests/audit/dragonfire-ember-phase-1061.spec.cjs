@@ -14,7 +14,7 @@ const phaseTest=test.extend({server:async({},use)=>{
  await once(socket,'listening');
  const port=socket.address().port,url=`http://127.0.0.1:${port}/`;
  await new Promise(resolve=>socket.close(resolve));
- const child=spawn(process.execPath,['server.js'],{cwd:path.join(__dirname,'../..'),
+ const child=spawn(process.execPath,['--preserve-symlinks','server.js'],{cwd:path.join(__dirname,'../..'),
   env:{...process.env,PORT:String(port),ASCENDANCE_DATA_DIR:dir},stdio:['ignore','pipe','pipe']});
  let output='';
  for(const stream of [child.stdout,child.stderr])stream.on('data',data=>{output=(output+data).slice(-6000)});
@@ -30,7 +30,7 @@ const phaseTest=test.extend({server:async({},use)=>{
  }
 }});
 
-function seed({hero,ember}){
+function seed({hero,ember,etched=false}){
  const watch=hero==='Rowan',quest=watch?'Q003':'Q013',cardId=watch?'H005-017':'H001-010';
  init(quest,[hero,'Lyra']);
  lobbyClose();
@@ -80,6 +80,19 @@ function seed({hero,ember}){
   if(index<0)throw Error('Missing the single physical Dragonfire Ember.');
   g.lootDeck.splice(index,1);
   addInventoryItem(hero,'LT147','loot',1);
+ }
+ if(etched){
+  const tile=g.tiles['0,0'],enemies=tile.enemies;
+  g.gold=50;tile.enemies=[];tile.facilities=['Enchanting Table'];
+  Object.assign(g.campaign,{downtime:true,day:2,lastQuestOutcome:{quest,day:1,outcome:'Completed'},
+   professionMastery3280:{Enchanting:4},afterQuestExplore32920:{active:false}});
+  addInventoryItem(hero,'LT069','loot',2);addInventoryItem(hero,'LT064','loot',1);
+  if(ascDowntimeRules33622.act(g,hero,'Craft').error)throw Error('Expected an actual Craft activity.');
+  const target=ascDowntimeRules33622.craftState(g,hero,'CR183').targets?.find(row=>row.slot==='Weapon');
+  const item=ascDowntimeRules33622.craft(g,hero,'CR183',{targetReference:target?.reference});
+  if(item.error||ascEquipmentInstances1061.weaponEtchingDamage(g,hero,g.equipped[hero].Weapon)!==1)
+   throw Error(item.error||'The equipped Weapon was not etched.');
+  tile.enemies=enemies;g.campaign.downtime=false;delete g.campaign.lastQuestOutcome;
  }
  g.lyra.actions=0;
  g.lyraHand=[];
@@ -133,7 +146,7 @@ function observe(game,hero,enemyId,cardUid){
   burned:game.lootDiscard.filter(item=>(item?.id||item)==='LT147').length};
 }
 
-async function playPhase(browser,server,{hero,ember,decline=false},info){
+async function playPhase(browser,server,{hero,ember,decline=false,etched=false},info){
  const watch=hero==='Rowan',code=`DRAGONFIRE${hero}${ember?'ON':'OFF'}${Date.now()}`.toUpperCase();
  const file=path.join(server.dir,code+'.json');
  const contexts=await Promise.all([browser.newContext(),browser.newContext()]);
@@ -158,7 +171,7 @@ async function playPhase(browser,server,{hero,ember,decline=false},info){
   });
   peer.on('dialog',dialog=>dialog.dismiss());
   await Promise.all([open(owner,server.url),open(peer,server.url)]);
-  const {state,source,cardUid}=await owner.evaluate(seed,{hero,ember});
+  const {state,source,cardUid}=await owner.evaluate(seed,{hero,ember,etched});
   fs.writeFileSync(file,JSON.stringify({room:code,state}));
   await join(owner,code,hero);await join(peer,code,'Lyra');
   await owner.waitForFunction(who=>ascRoomTurn33618.state()?.turnHero===who,hero);
@@ -192,6 +205,11 @@ async function playPhase(browser,server,{hero,ember,decline=false},info){
   expect(result.hp).toBeGreaterThan(0);
   if(decline)expect(result.hp).toBe(before.hp);
   else expect(result.hp).toBeLessThan(before.hp);
+  if(etched){
+   const canonicalWeapon=(await canonical(peer)).equippedInstances1061[hero].Weapon;
+   expect(canonicalWeapon).toMatchObject({instanceId:state.game.equippedInstances1061[hero].Weapon.instanceId,
+    attachment:{id:'CR183'}});
+  }
   expect(observe(await canonical(owner),hero,enemyId,cardUid)).toEqual(result);
   expect(observe(JSON.parse(fs.readFileSync(file,'utf8')).state.game,hero,enemyId,cardUid)).toEqual(result);
   if(ember){
@@ -228,3 +246,12 @@ phaseTest('LT147 explicitly declining authenticated Overwatch keeps its physical
  test.setTimeout(90000);
  await playPhase(browser,server,{hero:'Rowan',ember:true,decline:true},info);
 });
+
+for(const [hero,label] of [['Aldric','Brace'],['Rowan','Overwatch beyond the Bow range']]){
+ phaseTest(`CR183 and LT147 both resolve on authenticated ${label}`,async({browser,server},info)=>{
+  test.setTimeout(140000);
+  const withEmber=await playPhase(browser,server,{hero,ember:true},info);
+  const etched=await playPhase(browser,server,{hero,ember:true,etched:true},info);
+  expect(etched.hp).toBe(withEmber.hp-1);
+ });
+}

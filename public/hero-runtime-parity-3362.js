@@ -37,7 +37,9 @@ function addStatus(h,n){try{addHeroCondition(h,n)}catch(_){} }
 function removeHarm(h,all=false){let s=St(h),arr=(s?.conditions||[]).map(globalThis.ascStatusRules33627.name),xs=arr.filter(x=>HARMFUL.includes(x));if(!xs.length)return 0;let list=all?xs:[xs[0]];for(const n of list)removeHeroCondition(h,n);return list.length}
 function enemyStatus(en,n){try{if(typeof addEnemyStatus==='function')addEnemyStatus(en,n);else addCond(en,n)}catch(_){try{addCond(en,n)}catch(__){}}}
 function sync(){try{render()}catch(_){};try{mpScheduleState()}catch(_){} }
-function spellweaverDiscount(){
+function spellweaverDiscount(card){
+ const canonical=globalThis.ascEnemyRuntime1074?.runicVaelisProgression1061?.('Vaelis',card);
+ if(canonical!==undefined)return !!canonical;
  const state=root(),round=Number(G()?.round),flag=state.flags[k('Vaelis','Spellweaver Discount')];
  return flag===round||flag===true&&['Spellweaver','Arcane Cascade'].some(name=>state.round[k('Vaelis',name)]===round);
 }
@@ -354,7 +356,7 @@ function install(){
  // Runtime card lifecycle: support/spell progression.
  if(typeof playExtraCard==='function'){
   const old=playExtraCard;playExtraCard=function(c){
-    let h=controlledHero(),s=St(h),beforeA=s?.actions,wasIn=s?.hand?.includes(c),spell=/Spell/i.test(String(c?.traits||'')),discount=h==='Vaelis'&&spell&&spellweaverDiscount(),support=String(c?.category||'')==='Support',verseAvailable=h==='Cassian'&&support&&s?.supportInnateRound!==G()?.round,verseTarget=null,verseOffered=false,out;
+    let h=controlledHero(),s=St(h),beforeA=s?.actions,wasIn=s?.hand?.includes(c),spell=/Spell/i.test(String(c?.traits||'')),discount=h==='Vaelis'&&spell&&spellweaverDiscount(c),support=String(c?.category||'')==='Support',verseAvailable=h==='Cassian'&&support&&s?.supportInnateRound!==G()?.round,verseTarget=null,verseOffered=false,out;
     const chooseBefore=globalThis.choosePartyHero;
     if(verseAvailable&&typeof chooseBefore==='function')globalThis.choosePartyHero=function(list,label){const who=chooseBefore.apply(this,arguments);if(String(label).startsWith('Rousing Verse:')){verseOffered=true;verseTarget=who}return who};
     try{out=old.apply(this,arguments)}finally{if(verseAvailable&&typeof chooseBefore==='function')globalThis.choosePartyHero=chooseBefore}
@@ -363,12 +365,12 @@ function install(){
       const who=verseOffered?verseTarget:chooseHero(party().filter(x=>x!==h&&same(x,h)),'Improved Rousing Verse: choose Hero');
       if(who){markR(h,'Improved Rousing Verse');if(!heroHasCondition(who,'Inspired'))addStatus(who,'Inspired');if(confirm(`Improved Rousing Verse: ${display(who)} may draw 2 cards, then discard 1 card. Resolve?`))drawDiscard(who,2)}
     }
-    if(resolved&&h==='Vaelis'&&spell){let r=root(),count=Number(r.counters[k(h,'Spells') ]||0)+1;r.counters[k(h,'Spells')]=count;if(discount)delete r.flags[k(h,'Spellweaver Discount')];if(lvl(h)>=7&&!usedR(h,'Spellweaver')){markR(h,'Spellweaver');r.flags[k(h,'Spellweaver Discount')]=Number(G().round)}if(lvl(h)>=9&&count===2&&!usedR(h,'Arcane Cascade')){markR(h,'Arcane Cascade');drawDiscard(h,2);r.flags[k(h,'Spellweaver Discount')]=Number(G().round)}if(lvl(h)>=11&&count===3&&!usedR(h,'Spell Sovereign')){markR(h,'Spell Sovereign');let d=s.discard||[],i=[...d].reverse().findIndex(x=>/Spell/i.test(String(x.traits||'')));if(i>=0){i=d.length-1-i;let x=d.splice(i,1)[0];s.hand.push(x);try{discardOne(h)}catch(_){}}}}
+    if(resolved&&h==='Vaelis'&&spell&&!c._free3360){let r=root(),count=Number(r.counters[k(h,'Spells') ]||0)+1;r.counters[k(h,'Spells')]=count;if(discount)delete r.flags[k(h,'Spellweaver Discount')];if(lvl(h)>=7&&!usedR(h,'Spellweaver')){markR(h,'Spellweaver');r.flags[k(h,'Spellweaver Discount')]=Number(G().round)}if(lvl(h)>=9&&count===2&&!usedR(h,'Arcane Cascade')){markR(h,'Arcane Cascade');drawDiscard(h,2);r.flags[k(h,'Spellweaver Discount')]=Number(G().round)}if(lvl(h)>=11&&count===3&&!usedR(h,'Spell Sovereign')){markR(h,'Spell Sovereign');let d=s.discard||[],i=[...d].reverse().findIndex(x=>/Spell/i.test(String(x.traits||'')));if(i>=0){i=d.length-1-i;let x=d.splice(i,1)[0];s.hand.push(x);try{discardOne(h)}catch(_){}}}}
     if(resolved)maestroAfter(h);sync();return out};try{globalThis.playExtraCard=playExtraCard}catch(_){}
  }
  // Vaelis progression spell-cost reductions.
  if(typeof extraCardActionCost32611==='function'){
-  const old=extraCardActionCost32611;extraCardActionCost32611=function(h,c,s){let cost=old.apply(this,arguments);if(h==='Vaelis'&&cost>0&&/Spell/i.test(String(c?.traits||''))&&spellweaverDiscount())cost=Math.max(1,cost-1);return cost};
+  const old=extraCardActionCost32611;extraCardActionCost32611=function(h,c,s){let cost=old.apply(this,arguments);if(h==='Vaelis'&&cost>0&&/Spell/i.test(String(c?.traits||''))&&spellweaverDiscount(c))cost=Math.max(1,cost-1);return cost};
  }
  // Enemy status direct addCond may be used by card engine even with addEnemyStatus present.
  if(typeof addCond==='function'&&!String(addCond).includes('PARITY3362_STATUS')){

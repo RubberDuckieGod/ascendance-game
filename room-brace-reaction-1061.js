@@ -4,6 +4,7 @@ const World=require('./public/enemy-world-v1074.js');
 const Status=require('./public/status-rules-33627.js');
 const Healing=require('./public/healing-summons-rules-33627.js');
 const Lighting=require('./public/lighting-loot-rules-1061.js');
+const HeroAttack=require('./public/enemy-hero-attack-v1074.js');
 
 const hero='Aldric';
 const cardId='H001-010';
@@ -106,7 +107,8 @@ function settle(g,approved,strike,uses=[],options={}){
  }
 
  const withRules=options.withRules||((_,apply)=>apply());
- const attack={attackerId:hero,attackerKind:'hero',isAttack:true,weaponAttack:frame.weaponAttack===true,ranged,melee:!ranged,damageType:'Physical'};
+ const etchedWeapon1061=HeroAttack.etchedWeaponAttack(trial,hero,{tileKey:current.enemyKey,basic:true});
+ const attack={attackerId:hero,attackerKind:'hero',isAttack:true,weaponAttack:frame.weaponAttack===true,ranged,melee:!ranged,damageType:'Physical',etchedWeapon1061};
  let missingRoll=false;
  const flamingLongswordRolls=flamingSword?strike.flamingLongswordRolls1061:null;
  const damage=withRules(trial,()=>World.damageEnemy(trial,enemy,incoming,attack,{

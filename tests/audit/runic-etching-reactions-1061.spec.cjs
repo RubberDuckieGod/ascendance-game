@@ -1,0 +1,331 @@
+'use strict';
+const {test,expect}=require('@playwright/test');
+const fs=require('node:fs'),net=require('node:net'),os=require('node:os'),path=require('node:path');
+const {spawn}=require('node:child_process'),{once}=require('node:events');
+let server;
+test.beforeAll(async()=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-native-runic-reactions-'));
+ const listener=net.createServer().listen(0,'127.0.0.1');await once(listener,'listening');
+ const port=listener.address().port,url=`http://127.0.0.1:${port}/`;
+ await new Promise(resolve=>listener.close(resolve));
+ const child=spawn(process.execPath,['server.js'],{cwd:path.join(__dirname,'../..'),env:{...process.env,PORT:String(port),ASCENDANCE_DATA_DIR:dir},stdio:['ignore','pipe','pipe']});
+ let log='';for(const stream of [child.stdout,child.stderr])stream.on('data',data=>{log=(log+data).slice(-10000)});
+ server={dir,url,child};
+ await expect.poll(async()=>{if(child.exitCode!==null)throw Error(log);try{return(await fetch(url+'health')).ok}catch{return false}},{timeout:15000}).toBe(true);
+});
+test.afterAll(async()=>{
+ if(!server)return;
+ const {child,dir}=server;
+ if(child.exitCode===null&&child.signalCode===null){const ended=once(child,'exit');child.kill('SIGTERM');await ended}
+ fs.rmSync(dir,{recursive:true,force:true});
+});
+
+async function open(page,{overwatch,uncanny,decisions=[]}={}){
+ page.removeAllListeners('dialog');
+ page.on('dialog',dialog=>{
+  if(dialog.type()==='prompt'&&uncanny&&dialog.message().includes('Uncanny Reflexes')){
+   decisions.push(dialog.message());
+   return dialog.accept('2');
+  }
+  if(dialog.type()==='prompt')return dialog.accept('1');
+  if(dialog.type()==='confirm'&&dialog.message().includes('Play Overwatch')){
+   decisions.push(dialog.message());
+   return overwatch?dialog.accept():dialog.dismiss();
+  }
+  return dialog.dismiss();
+ });
+ await page.goto(server.url,{waitUntil:'domcontentloaded'});
+ await page.waitForFunction(()=>window.ascEnemyRuntime1074?.ready()&&window.ascEquipmentInstances1061&&window.ascQuestTransition33626?.ready());
+ await page.evaluate(craft=>{
+  window.installReactionEtching=(0,eval)('('+craft+')');
+  window.runicReactionPackets=[];
+  const handle=mpHandleMessage;
+  mpHandleMessage=function(message){runicReactionPackets.push(message);return handle.apply(this,arguments)};
+ },installEtching.toString());
+}
+async function join(page,code,hero){
+ await page.evaluate(({code,hero})=>{lobbySetMultiplayerControls('remote',code,hero);mpFreshNewGame32529=false;mpConnect()},{code,hero});
+ await page.waitForFunction(()=>mpJoinReady&&mpConnected()&&document.body.dataset.ascAdventureActive==='1');
+}
+function installEtching(hero){
+ Object.assign(g.campaign,{downtime:true,day:2,lastQuestOutcome:{quest:g.campaign.currentQuest,day:1,outcome:'Completed'},
+  professionMastery3280:{Enchanting:4},afterQuestExplore32920:{active:false}});
+ Object.assign(g.tiles['0,0'],{enemies:[],revealed:true,visited:true,revealResolved:true,facilities:['Enchanting Table']});
+ g.gold=50;
+ g.inventory[hero]=[{key:'loot:LT069',kind:'loot',id:'LT069',qty:2},{key:'loot:LT064',kind:'loot',id:'LT064',qty:1}];
+ const activity=ascDowntimeRules33622.act(g,hero,'Craft');
+ if(activity.error)throw Error(activity.error);
+ const quote=ascDowntimeRules33622.craftState(g,hero,'CR183');
+ const target=quote.targets?.find(row=>row.source==='equipped'&&row.slot==='Weapon');
+ if(!target)throw Error(JSON.stringify(quote));
+ const crafted=ascDowntimeRules33622.craft(g,hero,'CR183',{targetReference:target.reference});
+ if(crafted.error)throw Error(crafted.error);
+ g.campaign.downtime=false;
+ delete g.campaign.lastQuestOutcome;
+}
+
+function overwatchArena({online=false,etched=false}={}){
+ init('Q003',online?['Rowan','Lyra']:['Rowan']);lobbyClose();
+ g.campaign.instanceId32537='native-overwatch-etching';
+ g.equipped.Rowan={Weapon:'EQ126',Armor:null,Shield:null,Offhand:null,Accessory:[]};
+ for(const rarity of Object.keys(g.equipmentDecks))g.equipmentDecks[rarity]=g.equipmentDecks[rarity].filter(id=>id!=='EQ126');
+ if(etched)installReactionEtching('Rowan');
+ g.activeHero=g.turnHero='Rowan';g.round=1;g.phase='Hero Phase';
+ const placed={terrain:'Forest',traits:['Outdoor'],edges:{E:true,W:true},visited:true,revealed:true,revealResolved:true,enc:false,enemies:[]};
+ const ids=['L001','L002','L003','L004','L005','L006'];
+ g.tiles=Object.fromEntries(ids.map((id,x)=>[`${x},0`,{...structuredClone(placed),id,name:`Overwatch course ${x}`} ]));
+ g.tiles['4,0'].enemies.push({...encounterEnemy320('E001'),hp:35,maxHp:35,enemyUid1074:'overwatch-raider'});
+ const body=runtimeHeroState('Rowan');Object.assign(body,{x:0,y:0,actions:3});
+ const held=[...body.deck,...body.hand].find(card=>card.id==='H005-017');
+ if(!held?.uid)throw Error('Expected the actual printed Overwatch card and physical UID');
+ body.deck=[...body.deck,...body.hand].filter(card=>card.uid!==held.uid);body.hand=[held];
+ if(online){
+  g.lyra.actions=0;g.lyraHand=[];g.adventureStarted32723=true;
+  g.roomAuthority3300={version:'3.36.21',round:1,phase:'Hero Phase',turnHero:'Rowan',started:{Rowan:true,Lyra:false},
+   actions:{Rowan:3,Lyra:0},startSeqByHero:{Rowan:1,Lyra:0},passed:{Rowan:false,Lyra:false},activationSeq:1,seq:4};
+ }
+ render();
+ const state=serializableGameState();if(online)state.adventureStarted32723=true;
+ return {state,uid:held.uid,instance:g.equippedInstances1061?.Rowan?.Weapon?.instanceId||null};
+}
+function overwatchResult(uid){
+ const state=runtimeHeroState('Rowan');
+ const weapon=g.equippedInstances1061?.Rowan?.Weapon;
+ return {round:g.round,hp:g.tiles['3,0'].enemies.find(enemy=>enemy.enemyUid1074==='overwatch-raider')?.hp??null,
+  spent:state.discard.filter(card=>card.uid===uid).length,held:state.hand.some(card=>card.uid===uid),
+  instance:weapon?.instanceId||null,attachment:weapon?.attachment?.id||null};
+}
+async function passOverwatch(page){
+ const button=page.locator('#pass32521');await expect(button).toBeEnabled();await button.evaluate(element=>element.click());
+}
+
+test('CR183 adds exactly one to native Overwatch at three connections in solo',async({page})=>{
+ const decisions=[];await open(page,{overwatch:true,decisions});
+ const run=async etched=>{
+  decisions.length=0;const {uid,instance}=await page.evaluate(overwatchArena,{etched});
+  if(etched)expect(instance).toEqual(expect.any(String));
+  await passOverwatch(page);
+  await expect.poll(()=>page.evaluate(overwatchResult,uid)).toMatchObject({round:2,spent:1,held:false,instance});
+  expect(decisions).toHaveLength(1);
+  return page.evaluate(overwatchResult,uid);
+ };
+ const ordinary=await run(false),etched=await run(true);
+ expect(ordinary.hp).toBeLessThan(35);
+ expect(etched).toMatchObject({hp:ordinary.hp-1,attachment:'CR183'});
+});
+
+test('CR183 native room Overwatch adds one to its extended-range hit and persists through rejoin',async({browser})=>{
+ test.setTimeout(105000);
+ const contexts=[await browser.newContext(),await browser.newContext()];
+ try{
+  const [owner,peer]=await Promise.all(contexts.map(context=>context.newPage())),decisions=[],replies=[];
+  await Promise.all([open(owner,{overwatch:true,decisions}),open(peer)]);
+  owner.on('websocket',socket=>socket.on('framereceived',({payload})=>{
+   const packet=JSON.parse(String(payload));if(packet.type==='ROUND_RESOLVE_ACK'||packet.type==='ROUND_RESOLVE_REJECTED')replies.push(packet);
+  }));
+  const run=async etched=>{
+   decisions.length=0;replies.length=0;
+   const code=`RUNEOVERWATCH${etched?'ON':'OFF'}${Date.now()}`,file=path.join(server.dir,code+'.json');
+   const {state,uid,instance}=await owner.evaluate(overwatchArena,{online:true,etched});
+   fs.writeFileSync(file,JSON.stringify({room:code,state}));
+   await join(owner,code,'Rowan');await join(peer,code,'Lyra');
+   await passOverwatch(owner);
+   await peer.waitForFunction(()=>ascRoomTurn33618.turnHero()===null);
+   await peer.evaluate(()=>ascRoomTurn33618.claim());await peer.waitForFunction(()=>ascRoomTurn33618.turnHero()==='Lyra');
+   await passOverwatch(peer);
+   await expect.poll(()=>replies.find(packet=>packet.type==='ROUND_RESOLVE_ACK')?.data?.toRound,{timeout:18000}).toBe(2);
+   await expect.poll(()=>peer.evaluate(overwatchResult,uid)).toMatchObject({round:2,spent:1,held:false,instance,attachment:etched?'CR183':null});
+   expect(decisions).toHaveLength(1);
+   const result=await peer.evaluate(overwatchResult,uid),saved=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+   await expect.poll(()=>owner.evaluate(overwatchResult,uid)).toEqual(result);
+   expect(saved.tiles['3,0'].enemies.find(enemy=>enemy.enemyUid1074==='overwatch-raider').hp).toBe(result.hp);
+   if(etched)expect(saved.equippedInstances1061.Rowan.Weapon).toMatchObject({instanceId:instance,attachment:{id:'CR183'}});
+   return {code,uid,result};
+  };
+  const ordinary=await run(false);
+  await Promise.all([open(owner,{overwatch:true,decisions}),open(peer)]);
+  const etched=await run(true);
+  expect(ordinary.result.hp).toBeLessThan(35);
+  expect(etched.result.hp).toBe(ordinary.result.hp-1);
+  await open(peer);await join(peer,etched.code,'Lyra');
+  await expect.poll(()=>peer.evaluate(overwatchResult,etched.uid)).toEqual(etched.result);
+ }finally{await Promise.all(contexts.map(context=>context.close()))}
+});
+
+function braceArena({etched,hp}){
+ init('Q013',['Aldric','Lyra']);lobbyClose();
+ g.campaign.instanceId32537='native-brace-etching';
+ g.equipped.Aldric={Weapon:'EQ024',Armor:null,Shield:null,Offhand:null,Accessory:[]};
+ for(const rarity of Object.keys(g.equipmentDecks))g.equipmentDecks[rarity]=g.equipmentDecks[rarity].filter(id=>id!=='EQ024');
+ if(etched)installReactionEtching('Aldric');
+ const road=g.pool.find(tile=>tile.id==='L052');
+ if(!road)throw Error('Expected the Campaign II road.');
+ const soldier={...encounterEnemy320('E040'),attack:8,hp,maxHp:35,encounterToken:'runic-brace',enemyUid1074:'runic-brace-soldier'};
+ const archer={...encounterEnemy320('E041'),hp:1,conditions:['Stunned'],encounterToken:'runic-brace',enemyUid1074:'runic-brace-archer'};
+ const tile={...road,revealed:true,visited:true,revealResolved:true,edges:{}};
+ g.tiles={'0,0':{...tile,enemies:[soldier,archer]},'2,0':{...tile,id:'L053',enemies:[]}};
+ const brace=[...g.heroHand,...g.heroDeck,...g.heroDiscard].find(card=>card.id==='H001-010');
+ if(!brace?.uid)throw Error('Expected the printed Brace card with its physical UID.');
+ Object.assign(g,{hero:{x:0,y:0},hp:11,actions:3,conditions:[],heroHand:[brace],heroDeck:[],heroDiscard:[],
+  round:1,phase:'Hero Phase',activeHero:'Aldric',turnHero:'Aldric',lyraHand:[],adventureStarted32723:true,
+  activeEncounter320:{id:'EN039',name:'Gravebound Patrol',token:'runic-brace',origin:{x:0,y:0}}});
+ Object.assign(g.lyra,{x:2,y:0,actions:0});
+ g.roomAuthority3300={version:'3.36.21',round:1,phase:'Hero Phase',turnHero:'Aldric',started:{Aldric:true,Lyra:false},
+  actions:{Aldric:3,Lyra:0},startSeqByHero:{Aldric:1,Lyra:0},passed:{Aldric:false,Lyra:false},activationSeq:1,seq:4};
+ render();
+ const state=serializableGameState();state.adventureStarted32723=true;
+ return {state,uid:brace.uid,instance:g.equippedInstances1061?.Aldric?.Weapon?.instanceId||null};
+}
+
+async function reactionOffer(page,ability){
+ const offer=await page.waitForFunction(ability=>runicReactionPackets.find(packet=>
+  packet.type==='ENEMY_CHOICE_OFFER1074'&&packet.data.ability===ability)?.data,ability);
+ return offer.jsonValue();
+}
+
+test('CR183 makes a real room Brace counter lethal at the extra point and earns its Morningstar heal',async({browser})=>{
+ test.setTimeout(105000);
+ const contexts=[await browser.newContext(),await browser.newContext()];
+ try{
+  const [owner,peer]=await Promise.all(contexts.map(context=>context.newPage()));
+  const run=async(etched,hp)=>{
+   await Promise.all([open(owner),open(peer)]);
+   const code=`RUNEBRACE${etched?'ON':'OFF'}${Date.now()}`,file=path.join(server.dir,code+'.json');
+   const {state,uid,instance}=await owner.evaluate(braceArena,{etched,hp});
+   fs.writeFileSync(file,JSON.stringify({room:code,state}));
+   await join(owner,code,'Aldric');
+   await join(peer,code,'Lyra');
+   await owner.evaluate(()=>ascRoomTurn33618.end());
+   await peer.waitForFunction(()=>ascRoomTurn33618.turnHero()===null);
+   await peer.evaluate(()=>ascRoomTurn33618.claim());
+   await peer.waitForFunction(()=>ascRoomTurn33618.turnHero()==='Lyra');
+   await peer.evaluate(()=>ascRoomTurn33618.end());
+   const reaction=owner.locator('#reactionOverlay');
+   const declaration=await reactionOffer(owner,'H001-010.Brace');
+   expect(declaration).toMatchObject({hero:'Aldric',braceStage:'play'});
+   await reaction.getByRole('button',{name:/Use Brace/}).click();
+   const counter=await reactionOffer(owner,'H001-010.Counter');
+   expect(counter).toMatchObject({hero:'Aldric',braceStage:'counter'});
+   const incoming=Number(counter.prompt.match(/dealt (\d+) damage/)?.[1]);
+   expect(incoming).toBeGreaterThan(2);
+   await reaction.getByRole('button',{name:/Make basic Attack/}).click();
+   await owner.waitForFunction(()=>runicReactionPackets.some(packet=>packet.type==='ROUND_RESOLVE_ACK'&&packet.data.toRound===2));
+   await peer.waitForFunction(()=>g.round===2);
+   const saved=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+   const actual=saved.tiles['0,0'].enemies.find(enemy=>enemy.enemyUid1074==='runic-brace-soldier')?.hp??0;
+   expect(saved.hp).toBe(11-incoming+(etched?2:0));
+   expect(saved.divineResolve1061||[]).toHaveLength(etched?1:0);
+   expect(saved.heroDiscard.filter(card=>card.uid===uid)).toHaveLength(1);
+   expect(saved.tiles['0,0'].enemies.some(enemy=>enemy.enemyUid1074==='runic-brace-archer')).toBe(true);
+   if(etched)expect(saved.equippedInstances1061.Aldric.Weapon).toMatchObject({instanceId:instance,attachment:{id:'CR183'}});
+   return {actual,code};
+  };
+  const ordinary=await run(false,35);
+  expect(ordinary.actual).toBeGreaterThan(0);
+  expect(ordinary.actual).toBeLessThan(35);
+  const etched=await run(true,35-ordinary.actual+1);
+  expect(etched.actual).toBe(0);
+  await open(peer);await join(peer,etched.code,'Lyra');
+  await expect.poll(()=>peer.evaluate(()=>({uses:g.divineResolve1061?.length||0,
+   alive:g.tiles['0,0'].enemies.some(enemy=>enemy.enemyUid1074==='runic-brace-soldier')}))).toEqual({uses:1,alive:false});
+ }finally{await Promise.all(contexts.map(context=>context.close()))}
+});
+
+function uncannyArena({etched,online}){
+ init('Q013',online?['Aldric','Lyra']:['Lyra']);lobbyClose();
+ g.campaign.instanceId32537='native-uncanny-etching';
+ g.equipped.Lyra={Weapon:'EQ037',Armor:null,Shield:null,Offhand:null,Accessory:[]};
+ for(const rarity of Object.keys(g.equipmentDecks))g.equipmentDecks[rarity]=g.equipmentDecks[rarity].filter(id=>id!=='EQ037');
+ if(etched)installReactionEtching('Lyra');
+ const location=g.pool.find(tile=>tile.id==='L052');
+ if(!location)throw Error('Expected the Campaign II road.');
+ const attacker={...encounterEnemy320('E040'),attack:1,hp:35,maxHp:35,enemyUid1074:'runic-uncanny-soldier'};
+ const tile={...location,revealed:true,visited:true,revealResolved:true,edges:{}};
+ g.tiles={'0,0':{...tile,enemies:[attacker]},'2,0':{...tile,id:'L053',enemies:[]}};
+ const cards=[...g.lyraHand,...g.lyraDeck,...g.lyraDiscard];
+ const card=cards.find(entry=>entry.id==='H002-010');
+ if(!card?.uid)throw Error('Expected Uncanny Reflexes with its physical UID.');
+ const hero=online?'Aldric':'Lyra';
+ Object.assign(g,{round:1,phase:'Hero Phase',activeHero:hero,turnHero:hero,hero:{x:2,y:0},actions:3,heroHand:[],
+  lyraHand:[card],lyraDeck:online?[]:cards.filter(entry=>entry.uid!==card.uid),lyraDiscard:[]});
+ Object.assign(g.lyra,{x:0,y:0,hp:8,actions:online?0:3,conditions:[]});
+ if(online){
+  g.adventureStarted32723=true;
+  g.roomAuthority3300={version:'3.36.21',round:1,phase:'Hero Phase',turnHero:hero,started:{Aldric:true,Lyra:false},
+   actions:{Aldric:3,Lyra:0},startSeqByHero:{Aldric:1,Lyra:0},passed:{Aldric:false,Lyra:false},activationSeq:1,seq:4};
+ }
+ render();
+ const state=serializableGameState();if(online)state.adventureStarted32723=true;
+ return {state,uid:card.uid,instance:g.equippedInstances1061?.Lyra?.Weapon?.instanceId||null};
+}
+
+function uncannyResult(uid){
+ const weapon=g.equippedInstances1061?.Lyra?.Weapon;
+ return {round:g.round,hp:g.tiles['0,0'].enemies.find(enemy=>enemy.enemyUid1074==='runic-uncanny-soldier')?.hp??0,
+  held:g.lyraHand.some(card=>card.uid===uid),spent:g.lyraDiscard.filter(card=>card.uid===uid).length,
+  instance:weapon?.instanceId||null,attachment:weapon?.attachment?.id||null};
+}
+
+test('CR183 adds one to Lyra’s native Uncanny Reflexes counter in solo',async({page})=>{
+ const decisions=[];
+ await open(page,{uncanny:true,decisions});
+ const run=async etched=>{
+  decisions.length=0;
+  const {uid,instance}=await page.evaluate(uncannyArena,{etched,online:false});
+  await passOverwatch(page);
+  await expect.poll(()=>page.evaluate(uncannyResult,uid)).toMatchObject({round:2,held:false,spent:1,instance});
+  expect(decisions).toHaveLength(1);
+  return page.evaluate(uncannyResult,uid);
+ };
+ const ordinary=await run(false),etched=await run(true);
+ expect(ordinary.hp).toBeGreaterThan(0);
+ expect(ordinary.hp).toBeLessThan(35);
+ expect(etched).toMatchObject({hp:ordinary.hp-1,attachment:'CR183'});
+});
+
+test('CR183 adds one to an owner-selected room Uncanny Reflexes counter and persists it through rejoin',async({browser})=>{
+ test.setTimeout(120000);
+ const contexts=[await browser.newContext(),await browser.newContext()];
+ try{
+  const [peer,owner]=await Promise.all(contexts.map(context=>context.newPage()));
+  const responses=new Map(),decisions=[];
+  owner.on('websocket',socket=>socket.on('framesent',({payload})=>{
+   const packet=JSON.parse(String(payload));
+   if(packet.type==='ENEMY_CHOICE_RESPONSE1074')responses.set(packet.data.id,packet.data.optionId);
+  }));
+  const run=async etched=>{
+   decisions.length=0;
+   await Promise.all([open(peer),open(owner,{uncanny:true,decisions})]);
+   const code=`RUNEUNCANNY${etched?'ON':'OFF'}${Date.now()}`,file=path.join(server.dir,code+'.json');
+   const {state,uid,instance}=await peer.evaluate(uncannyArena,{etched,online:true});
+   fs.writeFileSync(file,JSON.stringify({room:code,state}));
+   await join(peer,code,'Aldric');
+   await join(owner,code,'Lyra');
+   await passOverwatch(peer);
+   await owner.waitForFunction(()=>ascRoomTurn33618.turnHero()===null);
+   await owner.evaluate(()=>ascRoomTurn33618.claim());
+   await owner.waitForFunction(()=>ascRoomTurn33618.turnHero()==='Lyra');
+   await passOverwatch(owner);
+   const offer=await reactionOffer(owner,'H002-010');
+   expect(offer).toMatchObject({hero:'Lyra',responderRole:'Lyra',lyraStage:'declare'});
+   expect(offer.options).toContainEqual(expect.objectContaining({id:'counter'}));
+   await expect.poll(()=>responses.get(offer.id)).toBe('counter');
+   expect(decisions).toHaveLength(1);
+   await peer.waitForFunction(()=>runicReactionPackets.some(packet=>packet.type==='ROUND_RESOLVE_ACK'&&packet.data.toRound===2));
+   await expect.poll(()=>peer.evaluate(uncannyResult,uid)).toMatchObject({round:2,held:false,spent:1,instance,attachment:etched?'CR183':null});
+   const result=await peer.evaluate(uncannyResult,uid);
+   await expect.poll(()=>owner.evaluate(uncannyResult,uid)).toEqual(result);
+   const saved=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+   expect(saved.tiles['0,0'].enemies[0].hp).toBe(result.hp);
+   expect(saved.lyraDiscard.filter(card=>card.uid===uid)).toHaveLength(1);
+   if(etched)expect(saved.equippedInstances1061.Lyra.Weapon).toMatchObject({instanceId:instance,attachment:{id:'CR183'}});
+   return {result,code,uid};
+  };
+  const ordinary=await run(false),etched=await run(true);
+  expect(ordinary.result.hp).toBeGreaterThan(0);
+  expect(ordinary.result.hp).toBeLessThan(35);
+  expect(etched.result.hp).toBe(ordinary.result.hp-1);
+  await open(peer);await join(peer,etched.code,'Aldric');
+  await expect.poll(()=>peer.evaluate(uncannyResult,etched.uid)).toEqual(etched.result);
+ }finally{await Promise.all(contexts.map(context=>context.close()))}
+});

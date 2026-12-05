@@ -110,6 +110,70 @@
   }
   return quiver?.rangedAttack(g,h,{...source,allowLocalBow:true})||null;
  }
+ function printedWeaponAttack(card){
+  if(card?.speed!=='Action'||typeof card.uid!=='string'||!card.uid)return null;
+  const instructions=String(card.rules||'').split(/[.!?]+/);
+  for(const clause of instructions){
+   const attack=clause.match(/\b(?:make|makes|suffers?) (?:an? |one |two |\d+ )?(?:basic|weapon) attacks?\b/i);
+   if(!attack)continue;
+   const lead=clause.slice(0,attack.index);
+   // These clauses grant a later, distinct Attack. Its own resolution proves the trigger.
+   if(/\b(?:after|if|when)\b[^:]*\b(?:damage|defeat|attack|leaves|enters)\b/i.test(lead))continue;
+   const attackText=clause.slice(attack.index);
+   if(/\bin (?:your|that) Location\b/i.test(attackText)||/\bthen(?: immediately)?\s*$/i.test(lead)&&/\bmove\b/i.test(lead))
+    return {range:'Your Location'};
+   if(/\b(?:an?|one) (?:connected|adjacent) Location\b/i.test(attackText))
+    return {range:'Connected Location',connectedOnly:!/\byour Location\b/i.test(attackText)};
+   return {range:card.range};
+  }
+  return null;
+ }
+ function ordinaryWeaponCard(card){
+  if(card?.speed!=='Action'||typeof card.uid!=='string'||!card.uid)return false;
+  // Master's Hunt uses the typed ordinary Weapon Attack value and its own printed target range.
+  if(card.id==='H005-019')return true;
+  if(card.category!=='Attack')return false;
+  const traits=String([card.traits,card.keywords].flat().join(';')).toLowerCase().split(/[;,]/).map(v=>v.trim());
+  return !traits.some(value=>['spell','magic','arcane','unarmed','shield','monk'].includes(value))&&
+   traits.some(value=>['martial','bow','weapon'].includes(value));
+ }
+ function etchedWeaponAttack(g,h,source){
+  const oil=typeof module==='object'&&module.exports?require('./goblinbane-oil-1061.js'):globalThis.ascGoblinbaneOil1061;
+  const instances=typeof module==='object'&&module.exports?require('./equipment-instances-1061.js'):globalThis.ascEquipmentInstances1061;
+  const printed=printedWeaponAttack(source?.card);
+  const attack=oil?.equippedWeaponAttack(g,h,source,printed?{
+   isWeaponCard:()=>true,cardRange:printed.range,connectedOnly:printed.connectedOnly,explicitBasic:true}:{isWeaponCard:ordinaryWeaponCard});
+  if(!attack||!instances?.weaponEtchingDamage(g,h,attack.weaponId))return null;
+  return {...attack,slot:'Weapon'};
+ }
+ function etchedCardContinuation(g,h,card,{tileKey,originalTile}={}){
+  const isRicochet=h==='Rowan'&&card?.id==='H005-006';
+  const isEcho=h==='Cassian'&&card?.id==='H008-006';
+  if(!isRicochet&&!isEcho||!card.uid||card.category!=='Attack'||card.speed!=='Action')return null;
+  const oil=typeof module==='object'&&module.exports?require('./goblinbane-oil-1061.js'):globalThis.ascGoblinbaneOil1061;
+  const instances=typeof module==='object'&&module.exports?require('./equipment-instances-1061.js'):globalThis.ascEquipmentInstances1061;
+  const lighting=typeof module==='object'&&module.exports?require('./lighting-loot-rules-1061.js'):globalThis.ascLightingLoot1061;
+  const held=oil?.weapon(g,h),heroTile=key(pos(g,h));
+  if(!held||!instances?.weaponEtchingDamage(g,h,held.weaponId)||!live(g,h)||
+     isRicochet&&!/range/i.test(equipment[held.weaponId]?.range||''))return null;
+  const original=g.tiles?.[originalTile],destination=g.tiles?.[tileKey],origin=g.tiles?.[heroTile];
+  if([original,destination,origin].some(t=>!t||t.revealed===false||t.unrevealed||t.faceDown))return null;
+  const firstRange=isRicochet?lighting?.attackRange(g,h,3,origin,original)??3:2;
+  const secondRange=isRicochet?lighting?.attackRange(g,h,1,original,destination)??1:2;
+  if(!oil.reachable(g,heroTile,originalTile,firstRange)||!oil.reachable(g,isRicochet?originalTile:heroTile,tileKey,secondRange))return null;
+  return {...held,slot:'Weapon',cardId:card.id,cardUid:card.uid};
+ }
+ const etchedEquipmentAttacks=Object.freeze({
+  Cleave:{weaponId:'EQ011',prior:'defeat'},
+  'Twin Strike':{weaponId:'EQ041',prior:'same'},
+  'Rapid Shot':{weaponId:'EQ048',prior:'different'},
+  'Rapid Fire':{weaponId:'EQ055',rapid:true},
+  'Steel Spear — Brace':{weaponId:'EQ030',enemyTurn:true},
+  'Steel Longsword — Riposte':{weaponId:'EQ004',enemyTurn:true},
+ });
+ function etchedEquipmentAttack(label){
+  return Object.hasOwn(etchedEquipmentAttacks,label)?etchedEquipmentAttacks[label]:null;
+ }
  function deepQuiverDamage(baseDamage,minimum,withoutBonus){
   if(!Number.isSafeInteger(withoutBonus)||(minimum!==0&&minimum!==1)||Math.max(minimum,withoutBonus)!==baseDamage)return null;
   return Math.max(minimum,withoutBonus+1);
@@ -209,7 +273,10 @@
   const levelState=!progression?.quest||progression.quest===g.campaign?.currentQuest?progression?.hero?.[h]:null;
   const lb=levelState?.buff||{};
   if(h==='Thorne'&&L>=15&&num(lb.avatarUntilRound,-1)>=R)values.progression+=3;
-  if(h==='Garruk'&&L>=16&&num(lb.titanUntilRound,-1)>=R)values.progression+=5;
+  if(h==='Garruk'){
+   const titan=typeof module==='object'&&module.exports?require('./garruk-titan-unbound-1061.js'):globalThis.ascGarrukTitan1061;
+   if(titan?.receipt(g)?titan.active(g):L>=16&&num(lb.titanUntilRound,-1)>=R)values.progression+=5;
+  }
   for(const [who,name] of [['Garruk','bloodMomentum'],['Kael','flowingStorm'],['Rowan','trailblazer']])if(h===who&&L>=13&&num(lb[name])){values.progression+=num(lb[name]);lb[name]=0}
   if(level(g,'Cassian')>=14&&party(g).filter(x=>inspired(g,x)).length>=3&&inspired(g,h))values.progression++;
   const named=new Map();for(const e of g.enemyRules1074?.effects||[]){if(e.type!=='buff'||e.targetId!==h||e.stat!=='attack'||e.versusHeroId)continue;if(['round','phase'].includes(e.duration)&&num(e.round)!==R)continue;named.set(e.stackingKey||e.ability,num(e.amount))}values.enemyEffects=[...named.values()].reduce((sum,x)=>sum+x,0);
@@ -221,5 +288,5 @@
  function resolve(g,h,piece){return breakdown(g,h,piece)}
  function preview(g,h,piece){return breakdown(copy(g),h,piece?copy(piece):piece)}
  function attackValue(g,h,piece){return preview(g,h,piece).attackValue}
- return Object.freeze({version:'10.74',equipment:Object.freeze(equipment),attackValue,preview,resolve,deepQuiverField,deepQuiverUsed,deepQuiverPlan,deepQuiverDamage,recordDeepQuiverAttack,preserveDeepQuiver,explosiveCrossbowField,crossbowError,crossbowCopy,crossbowUnloaded,reloadCrossbow,explosiveBoltPlan,crossbowCard,resolveExplosiveBolt,preserveExplosiveCrossbow});
+ return Object.freeze({version:'10.74',equipment:Object.freeze(equipment),etchedWeaponAttack,etchedEquipmentAttack,etchedCardContinuation,attackValue,preview,resolve,deepQuiverField,deepQuiverUsed,deepQuiverPlan,deepQuiverDamage,recordDeepQuiverAttack,preserveDeepQuiver,explosiveCrossbowField,crossbowError,crossbowCopy,crossbowUnloaded,reloadCrossbow,explosiveBoltPlan,crossbowCard,resolveExplosiveBolt,preserveExplosiveCrossbow});
 });
