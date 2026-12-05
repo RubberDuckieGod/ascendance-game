@@ -102,8 +102,9 @@ function settle(game,approved,strike,{withRules=(_,apply)=>apply(),allowDragonfi
  if(approved.cardId!==current.cardId)return {error:'The approved Reaction does not match the held card.'};
  const {hero,enemyId,hit}=current,{enemyHpBefore,enemyHpAfter,incoming,afterDamage,beforeState,heroConditions,attack}=strike||{};
  if(rule(hero).direct)return directDamage(game,current,strike,{withRules,onLightning});
+ const damageType=HeroAttack.basicDamageType(game,hero);
  if(strike?.enemyId!==enemyId||attack?.attackerId!==hero||attack.isAttack!==true||attack.ranged!==false||
-    !identifier(attack.eventId)||attack.damageType!=null&&String(attack.damageType).toLowerCase()!=='physical'){
+    !identifier(attack.eventId)||attack.damageType!=null&&String(attack.damageType).toLowerCase()!==damageType.toLowerCase()){
   return {error:'The receipt must identify the approved Basic Attack against the original Enemy.'};
  }
 
@@ -158,7 +159,7 @@ function settle(game,approved,strike,{withRules=(_,apply)=>apply(),allowDragonfi
  const etchedWeapon1061=HeroAttack.etchedWeaponAttack?.(trial,hero,{tileKey:hit.enemyKey,basic:true});
  const frame={attackerId:hero,attackerKind:'hero',isAttack:true,weaponAttack:attack.weaponAttack===true,
   ...(heavyCrossbow?{weaponId:heavyCrossbow.id}:{}),
-  ranged:false,melee:true,damageType:'Physical',eventId:attack.eventId,etchedWeapon1061};
+  ranged:false,melee:true,damageType,eventId:attack.eventId,etchedWeapon1061};
  let missingRoll=false;
  const rolls=flamingSword?strike.flamingLongswordRolls1061:null;
  const wound=Bloodletter.damage(trial,enemy,hero,strike.deepWoundsRolls1061,rules=>withRules(trial,()=>World.damageEnemy(trial,enemy,incoming,frame,{...rules,dragonfireAttack:false,maulAttack:!!maulWeapon,

@@ -15,6 +15,15 @@ for(const card of catalog)for(const severity of [1,3,5,7]){const p=pending(card,
  if(heldByGuardedMerchant)assert.equal(out.game.pendingMerchant320.card.id,card.id);
  if(heldByScoutPatrol)assert.equal(out.game.scoutPatrol1061.entries[1].card.id,card.id);assert.equal(new Set(out.result.spawned.map(e=>e.roomEnemyId)).size,out.result.spawned.length);assert.ok(E.resolve(out.game,p,{},env).error,'duplicate serial rejected');})}
 const card=id=>catalog.find(c=>c.id===id);
+test('Runic Ink matches the authored Scholar’s Row alongside the existing Merchant and Ruins sources',()=>{
+ const ink=E.LOOT.LT069;
+ const scholarsRow={id:'L068',name:"Scholar's Row",terrain:'Urban',type:'District',traits:['Urban','Academic','Arcane']};
+ assert.equal(E.locationLootFilter(scholarsRow)(ink,'LT069'),true);
+ assert.equal(E.locationLootFilter({...scholarsRow,id:'L085'})(ink,'LT069'),false);
+ assert.equal(E.locationLootFilter({id:'L047',terrain:'Road',type:'Caravan'})(ink,'LT069'),true);
+ assert.equal(E.locationLootFilter({id:'L005',terrain:'Ruins'})(ink,'LT069'),true);
+});
+
 test('The printed Ash Druid Rite marks its own surviving fight after two phases and the Sample identifies the source once',()=>{
  const Blight=require('../public/blight-encounter-rules-33624.js');
  const W=require('../public/enemy-world-v1074.js');

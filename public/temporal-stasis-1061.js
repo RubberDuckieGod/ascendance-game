@@ -87,7 +87,8 @@
   }
  }
  function soloTurnDone(game,actor){
-  if(!world().S.offBoard(world().S.body(game,actor)))return null;
+  const S=world()?.S;
+  if(!S?.offBoard(S.body(game,actor)))return null;
   return actor!==hero||game.statusHeroes33627?.started?.[actor]===true;
  }
  return {hero,cardId,cost,ability,field,proofField,offBoardCoordinate,option,record,play,due,returnAtStart,preserve,

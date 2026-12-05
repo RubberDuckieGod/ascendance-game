@@ -92,9 +92,9 @@ function settle(game,approved,strike,{withRules=(_,apply)=>apply(),allowDragonfi
   return {error:'This Overwatch must use the original Enemy entry and Rowan’s ranged Weapon.'};
  }
  const {enemyId,enemyHpBefore,enemyHpAfter,incoming,afterDamage,beforeState,heroConditions,attack}=strike||{};
- const ranged=current.rowanKey!==current.tileKey;
+ const ranged=current.rowanKey!==current.tileKey,damageType=HeroAttack.basicDamageType(game,hero);
  if(enemyId!==current.enemyId||attack?.attackerId!==hero||attack.isAttack!==true||attack.ranged!==ranged||
-    !identifier(attack.eventId)||attack.damageType!=null&&String(attack.damageType).toLowerCase()!=='physical'){
+    !identifier(attack.eventId)||attack.damageType!=null&&String(attack.damageType).toLowerCase()!==damageType.toLowerCase()){
   return {error:'The receipt must identify Rowan’s Overwatch Attack against the original Enemy.'};
  }
  const trial=structuredClone(game),target=indexedEnemy(trial,enemyId),enemy=target.enemy;
@@ -124,7 +124,7 @@ function settle(game,approved,strike,{withRules=(_,apply)=>apply(),allowDragonfi
  (unit.discard??=[]).push(held);
  const etchedWeapon1061=HeroAttack.etchedWeaponAttack?.(trial,hero,{tileKey:current.tileKey,overwatchUid:current.cardUid});
  const frame={attackerId:hero,attackerKind:'hero',isAttack:true,weaponAttack:attack.weaponAttack===true,
-  ranged,melee:!ranged,damageType:'Physical',eventId:attack.eventId,etchedWeapon1061,
+  ranged,melee:!ranged,damageType,eventId:attack.eventId,etchedWeapon1061,
   ...(current.heavyCrossbowCopy?{weaponId:current.weaponId}:{})};
  const result=withRules(trial,()=>World.damageEnemy(trial,enemy,incoming,frame,{dragonfireAttack:false}));
  if(result.error||result.damage!==afterDamage||enemy.hp!==enemyHpAfter){

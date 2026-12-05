@@ -256,11 +256,13 @@ function baseExtraAttackMods(h,c,q,forBasic=false){
  if(brace){bonus+=brace;notes.push('Militia Spear Brace +1')}
  const openingCut=globalThis.ascStatusRules33627?.takeOpeningCut(G(),h)||0;
  if(openingCut){bonus+=openingCut;notes.push('Opening Cut +3')}
- if(eq(h,'EQ121')&&!forBasic&&fireCard(c)&&damagingCard(c)&&markCardOnce1085(h,c,'eq121'))post+=1
- if(eq(h,'EQ123')&&harmfulEnemy(en)&&markOnce(h,'eq123','round'))bonus+=1
+ if(eq(h,'EQ121')&&!forBasic&&fireCard(c)&&damagingCard(c)&&!globalThis.ascEnemyRuntime1074?.handles(en)&&markCardOnce1085(h,c,'eq121'))post+=1
  if(statusRules?.takeRootedStance(G(),h,equipmentSource?.equipmentMelee1061??statusRules.meleeAttackSource(c,Number(q.d??q.dist??0)>0))){bonus+=1;notes.push('Rooted Stance +1')}
  if(en.eq125Guide33612&&en.eq125Guide33612.round===G().round&&en.eq125Guide33612.owner!==h){bonus+=1;delete en.eq125Guide33612;notes.push('Guiding Light +1')}
  const typedEnemy=globalThis.ascEnemyRuntime1074?.handles(en);
+ if(!typedEnemy&&globalThis.ascEnemyWorld1074?.takeHexFocus(G(),h,en,{isAttack:true})){
+  bonus++;notes.push('Hex Focus +1');
+ }
  if(!typedEnemy&&globalThis.ascEnemyWorld1074?.takeSkirmishShot(G(),h,{isAttack:true})){
   bonus++;notes.push('Skirmish Shot +1');
  }
@@ -313,7 +315,6 @@ function afterExtraAttack(h,c,q,damage,dead,ctx,forBasic=false){let en=q?.en,s=e
  if(damage>0&&eq(h,'EQ075')&&fireCard(c))heal(h,1,'Wand of the Phoenix — Phoenix Flame')
  if(dead&&eq(h,'EQ117')){let allies=hereHeroes(h,false);let ally=choose(allies,"Captain's Warblade — choose ally to Move",x=>globalThis.heroDisplayName?.(x)||x);if(ally)freeMove(ally,'Commanding Strike',1)}
  if(dead&&!en.enemyState1074?.defeatProcessed&&globalThis.ascEnemyWorld1074?.nightglassFade(G(),h,q.t,en))logx('Nightglass Daggers — Fade: gains Hidden.');
- if(damage>0&&eq(h,'EQ121')&&!forBasic&&fireCard(c)){/* +1 was folded into post damage before this hook */}
  if(damage>0&&eq(h,'EQ125')&&markOnce(h,'eq125','round')&&en.hp>0)en.eq125Guide33612={owner:h,round:G().round}
  if(damage>0&&eq(h,'EQ132')&&en.hp>0&&en.enteredLocRound33612===G().round&&en.enteredLocKey33612===kxy(pos(h).x,pos(h).y)&&markOnce(h,'eq132','round')&&confirm(`Fighting Spear — Keep Back: Push ${en.name}?`)){let ref=enemyRef(en);if(ref)moveEnemy(h,ref,'Keep Back')}
  if(damage>0&&eq(h,'EQ115')&&markOnce(h,'eq115','round')&&globalThis.hasCond?.(en,'Guarded')){try{let a=en.conditions||[],i=a.findIndex(x=>cname(x)==='Guarded');if(i>=0)a.splice(i,1)}catch(_){};logx('Sunhammer — Radiant Impact removes Guarded.')}

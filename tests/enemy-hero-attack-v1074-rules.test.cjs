@@ -115,9 +115,31 @@ test('EQ126 only uses this Hero’s voluntary Move, across another activation in
  assert.ok(W.moveUnit(saved,{type:'moveHero',targetId:'Lyra',toKey:'1,0'}));
  assert.equal(A.resolve(saved,'Lyra',piece).breakdown.weapon,1);
  assert.equal(A.resolve(saved,'Lyra',piece).breakdown.weapon,0);
- assert.equal(W.skirmishShotDamage(1,{minimum:1,withoutBonus:0}),0);
- assert.equal(W.skirmishShotDamage(1,{minimum:1,withoutBonus:0},1),1);
- assert.equal(W.skirmishShotDamage(1,{minimum:1,withoutBonus:5}),null);
+ assert.equal(W.roundAttackBonusDamage(1,{minimum:1,withoutBonus:0}),0);
+ assert.equal(W.roundAttackBonusDamage(1,{minimum:1,withoutBonus:0},1),1);
+ assert.equal(W.roundAttackBonusDamage(1,{minimum:1,withoutBonus:5}),null);
+});
+test('EQ123 Hex Focus uses a Harmful target once in the Round, without changing other Attack values',()=>{
+ const h='Mordren',g=fixture(h);
+ g.equipped[h].Weapon='EQ123';
+ const enemy={hp:8,conditions:['Ward','Guarded']};
+ assert.equal(A.basicDamageType(g,h),'Shadow');
+ assert.equal(A.resolve(g,h,piece,{enemy}).breakdown.weapon,0);
+ enemy.conditions.push({name:'Rooted'});
+ assert.equal(A.resolve(g,h,piece).breakdown.weapon,0);
+ assert.equal(W.hexFocusRound(g,h,enemy,{attackerKind:'hero',isAttack:false}),null);
+ assert.equal(W.hexFocusRound(g,h,enemy,{attackerKind:'hero',isAttack:true,equipmentRider1061:true}),null);
+ b(g,h).conditions=['Disarmed'];
+ assert.equal(A.basicDamageType(g,h),'Physical');
+ assert.equal(A.resolve(g,h,piece,{enemy}).breakdown.weapon,0);
+ b(g,h).conditions=[];
+ assert.equal(A.resolve(g,h,piece,{enemy}).breakdown.weapon,1);
+ const saved=JSON.parse(JSON.stringify(g));
+ S.heroStart(saved,h,{token:'same-round-hex-extra-turn'});
+ assert.equal(A.resolve(saved,h,piece,{enemy}).breakdown.weapon,0);
+ saved.round++;
+ assert.equal(A.resolve(saved,h,piece,{enemy}).breakdown.weapon,1);
+ assert.equal(A.resolve(saved,h,piece,{enemy}).breakdown.weapon,0);
 });
 test('EQ111 Brace follows the activating Enemy across a saved Round into the next Attack',()=>{
  const g=fixture('Aldric'),tile=g.tiles['0,0'];
@@ -198,6 +220,28 @@ test('EQ070 applies the one Lightning rider to a chosen eligible Enemy and canno
  assert.deepEqual(W.arcLightningTargets(g,'0,0',primary,{...attack,damageType:'Arcane'},1),[]);
  g.conditions=['Disarmed'];
  assert.deepEqual(W.arcLightningTargets(g,'0,0',primary,attack,1),[]);
+});
+
+test('EQ121 Kindled Focus waits for positive Fire-card damage and stays with that cast’s eligible attacks',()=>{
+ const g=fixture('Malachar');
+ g.equipped.Malachar.Weapon='EQ121';
+ const unit=(id,uid)=>({...W.C.get(id),enemyId:id,enemyUid1074:uid,hp:15,maxHp:15,conditions:[],enemyState1074:{}});
+ const immune=unit('E061','immune'),first=unit('E001','first'),second=unit('E001','second');
+ g.tiles['0,0'].enemies=[immune,first,second];
+ const fire={attackerId:'Malachar',attackerKind:'hero',isAttack:true,damageType:'Fire'};
+ const claim={cardUid:'physical-scorching-ray',castId:'scorching-ray-first-cast'};
+ assert.equal(W.damageEnemy(g,immune,4,{...fire,kindledFocus1061:claim}).damage,0);
+ assert.equal(W.kindledFocusReady(g,'Malachar'),true);
+ assert.equal(W.damageEnemy(g,first,2,fire).damage,2);
+ assert.equal(W.kindledFocusReady(g,'Malachar'),true);
+ assert.equal(W.damageEnemy(g,first,3,{...fire,kindledFocus1061:claim}).damage,4);
+ assert.equal(W.damageEnemy(g,second,3,{...fire,kindledFocus1061:claim}).damage,4);
+ assert.equal(W.kindledFocusReady(g,'Malachar'),false);
+ const saved=JSON.parse(JSON.stringify(g)),again={...claim,castId:'separate-recovered-cast'};
+ assert.equal(W.damageEnemy(saved,W.find(saved,'second').en,3,{...fire,kindledFocus1061:again}).damage,3);
+ saved.round++;
+ assert.equal(W.kindledFocusReady(saved,'Malachar'),true);
+ assert.equal(W.damageEnemy(saved,W.find(saved,'second').en,3,{...fire,kindledFocus1061:again}).damage,4);
 });
 
 test('EQ122 Static Focus needs a Lightning card and resets at the next Round after a saved result',()=>{

@@ -89,6 +89,16 @@ test('A Basic counter works without an Ember or Weapon and cannot substitute a f
  }
 });
 
+test('A counter Basic Attack with the equipped Hexwood Wand carries Shadow damage',()=>{
+ const hero='Lucien',game=state(hero,false),proof=strike(hero);
+ game.equipped[hero].Weapon='EQ123';
+ const approved=Counter.offer(game,request(game,hero));
+ proof.attack.weaponAttack=true;
+ assert.match(Counter.settle(game,approved,proof).error,/approved Basic Attack/);
+ proof.attack.damageType='Shadow';
+ assert.equal(Counter.settle(game,approved,proof).damage,3);
+});
+
 test('No Ember receipt is created if the base counter deals zero or already defeats its Enemy',()=>{
  const hero='Lucien',game=state(hero),approved=Counter.offer(game,request(game,hero)),proof=strike(hero);
  for(const damage of [0,6]){

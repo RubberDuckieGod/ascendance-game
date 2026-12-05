@@ -70,7 +70,10 @@ function fixture(options={}){
   if(hero==='Aldric')g.hero={x:point[0],y:point[1]};else Object.assign(body,{x:point[0],y:point[1]});
   g.levels[hero]=options.heroLevels?.[hero]??1;g.xp[hero]=options.heroXp?.[hero]??0;
   const startingWeapon=g.equipped[hero]?.Weapon;
-  g.equipped[hero]={Weapon:null,Offhand:null,Armor:null,Accessory:[],...options.equipped?.[hero]};g.inventory[hero]=[];
+  if(options.keepStartingEquipment!==hero){
+   g.equipped[hero]={Weapon:options.startingWeapon===hero?startingWeapon:null,Offhand:null,Armor:null,Accessory:[],...options.equipped?.[hero]};
+   g.inventory[hero]=[];
+  }
   for(const item of [g.equipped[hero].Weapon,g.equipped[hero].Armor]){
    if(!['EQ073','EQ019','EQ034','EQ090','EQ093'].includes(item))continue;
    const stock=g.equipmentDecks.Epic,index=stock.indexOf(item);
@@ -776,6 +779,78 @@ for(const scenario of [
    expect(choices[1]).toContain('First Other Raider');
   }
   await info.attach('wand-of-sparks-native',{body:JSON.stringify({before,after,final:await read(owner),choices,firstTyped},null,2),contentType:'application/json'});
+ }finally{await room.close()}
+});
+
+for(const multi of [true,false])test(`${multi?'Room':'Solo'}: EQ121 Kindled Focus follows Malachar’s first damaging Fire Hero card`,async({browser},info)=>{
+ const hero='Malachar',cards=multi?['H011-001','H011-001']:['H011-003','H011-001'];
+ const room=await setup(browser,{party:multi?[hero,'Aldric']:[hero],startingWeapon:hero,turnActions:{Malachar:5},
+  cards:{Malachar:cards},enemies:[
+   {id:multi?'E061':'E001',key:'1,0',patch:{name:multi?'Immune Magma Whelp':'First Fire Target',hp:25,max:25}},
+   {id:'E001',key:'2,0',patch:{name:'Second Fire Target',hp:25,max:25}},
+  ]},multi);
+ const [owner,peer]=room.pages,targets=[];
+ const read=page=>page.evaluate(()=>{
+  const hero='Malachar',unit=runtimeHeroState(hero),W=ascEnemyWorld1074;
+  return {round:g.round,actions:unit.actions,weapon:g.equipped[hero].Weapon,ready:W.kindledFocusReady(g,hero),
+   receipt:W.kindledFocusReceipt(g,hero),hand:unit.hand.map(card=>card.uid),discard:unit.discard.map(card=>card.uid),
+   hp:W.all(g).map(({en})=>en.hp)};
+ });
+ const captured=()=>owner.evaluate(()=>enemyAudit1074.fireDamage);
+ owner.removeAllListeners('dialog');
+ owner.on('dialog',dialog=>{
+  if(dialog.type()!=='prompt')return dialog.dismiss();
+  const index=targets.length,target=multi&&index===0?'Immune Magma Whelp':!multi&&index===0?'First Fire Target':'Second Fire Target';
+  const choice=dialog.message().split(/\n|\\n/).find(line=>line.includes(target));
+  if(choice)targets.push(target);
+  return dialog.accept(choice?.split('.')[0]||'1');
+ });
+ try{
+  await owner.evaluate(()=>{
+   const world=ascEnemyWorld1074,damage=world.damageEnemy;
+   enemyAudit1074.fireDamage=[];
+   world.damageEnemy=function(game,enemy,amount,attack){
+    const result=damage.apply(this,arguments);
+    if(attack.attackerId==='Malachar'&&attack.isAttack)
+     enemyAudit1074.fireDamage.push({id:attack.equipmentCard1061,claim:attack.kindledFocus1061,amount,damage:result.damage});
+    return result;
+   };
+  });
+  const initial=await read(owner);
+  expect(initial).toMatchObject({weapon:'EQ121',ready:true,receipt:null,hp:[25,25]});
+  const first=owner.locator('#runtimeHeroHand').getByRole('button',{name:multi?/Fire Bolt/:/Scorching Ray/}).first();
+  await expect(first).toBeEnabled();
+  await first.evaluate(button=>button.click());
+  await expect.poll(captured).toHaveLength(multi?1:2);
+  await expect.poll(()=>read(owner)).toMatchObject({actions:initial.actions-(multi?1:2),discard:[initial.hand[0]]});
+  const firstHits=await captured();
+  if(multi){
+   expect(firstHits[0]).toMatchObject({id:'H011-001',damage:0,claim:{cardUid:initial.hand[0]}});
+   expect(await read(owner)).toMatchObject({ready:true,receipt:null,hp:[25,25]});
+  }else{
+   for(const hit of firstHits){
+    expect(hit.claim.cardUid).toBe(initial.hand[0]);
+    expect(hit.claim.castId).toBe(firstHits[0].claim.castId);
+    expect(hit.damage).toBe(hit.amount+1);
+   }
+   expect(await read(owner)).toMatchObject({ready:false,receipt:{cardUid:initial.hand[0]}});
+  }
+  const second=owner.locator('#runtimeHeroHand').getByRole('button',{name:/Fire Bolt/}).first();
+  await expect(second).toBeEnabled();
+  await second.evaluate(button=>button.click());
+  await expect.poll(captured).toHaveLength(multi?2:3);
+  const hits=await captured(),last=hits.at(-1);
+  expect(last.damage).toBe(last.amount+Number(multi));
+  await expect.poll(()=>read(owner)).toMatchObject({ready:false,round:initial.round,
+   actions:initial.actions-(multi?2:3),discard:initial.hand,
+   receipt:{cardUid:initial.hand[multi?1:0]}});
+  expect(targets).toEqual(multi?['Immune Magma Whelp','Second Fire Target']:
+   ['First Fire Target','Second Fire Target','Second Fire Target']);
+  const game=await read(owner),receipt={cardUid:game.receipt.cardUid,round:game.round};
+  if(peer)await expect.poll(()=>read(peer)).toMatchObject({hp:game.hp,receipt});
+  await reload(room);
+  expect(await read(owner)).toMatchObject({hp:game.hp,receipt,discard:initial.hand,ready:false});
+  await info.attach('ember-wand-native',{body:JSON.stringify({initial,game,hits,targets},null,2),contentType:'application/json'});
  }finally{await room.close()}
 });
 
@@ -1523,6 +1598,55 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ126 native stock
   await attack.click();
   await expect.poll(read).toEqual({...first,hp:first.hp-expectedDamage,actions:first.actions-1});
   await info.attach('skirmish-shot-purchase-move-save',{body:JSON.stringify({ready,beforeMove,first,last:await read()},null,2),contentType:'application/json'});
+ }finally{await room.close()}
+});
+
+for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ123 native starter Wand, Grasping Dead and reload`,async({browser},info)=>{
+ test.setTimeout(60000);
+ const hero='Mordren',weapon='EQ123',room=await setup(browser,{quest:'Q003',party:multi?[hero,'Aldric']:[hero],actor:hero,
+  keepStartingEquipment:hero,turnActions:{[hero]:5},cards:{[hero]:['H014-017']},heroes:{Aldric:{key:'3,0'}},
+  tiles:{'0,0':{id:'L001',name:'Forest Path',terrain:'Forest'},'1,0':{id:'L007',name:'Campsite',terrain:'Forest'}},
+  enemies:[{id:'E025',key:'1,0',patch:{hp:35,max:35,move:0}}]},multi);
+ const [owner,peer]=room.pages;
+ const read=async()=>{
+  const game=multi?await canonical(peer):await owner.evaluate(()=>serializableGameState().game);
+  const body=game.heroRuntimeStates[hero],target=game.tiles['1,0'].enemies[0];
+  return {equip:game.equipped[hero].Weapon,stock:game.equipmentDecks.Common.filter(id=>id===weapon).length,
+   actions:body.actions,hp:target.hp,rooted:target.conditions.includes('Rooted'),round:game.round,
+   spent:game.enemyRules1074?.receipts?.hexFocus1061?.[hero]??null};
+ };
+ try{
+  const first=await read(),attack=owner.locator('#attack');
+  expect(first).toMatchObject({equip:weapon,actions:5,hp:35,rooted:false,spent:null});
+  expect(await owner.evaluate(()=>startingEquipmentFor('Veyra').Weapon)).toBe(weapon);
+  await expect(attack).toBeEnabled();await attack.click();
+  await expect.poll(read).toEqual({...first,hp:33,actions:4});
+  const grasp=owner.locator('#runtimeHeroHand').getByRole('button',{name:/Grasping Dead/});
+  await grasp.click();
+  await expect.poll(read).toEqual({...first,hp:33,actions:3,rooted:true});
+  await attack.click();
+  await expect.poll(read).toMatchObject({hp:30,actions:2,rooted:true,spent:{round:first.round,eventId:expect.any(String)}});
+  const used=await read();
+  if(multi){
+   const events=await owner.evaluate(()=>enemyAudit1074.commands.filter(row=>row.message.type==='COMBAT_COMMAND')
+    .flatMap(row=>row.message.data.enemyEvents1074||[]).filter(event=>event.attack?.isAttack));
+   expect(events).toHaveLength(2);
+   expect(events[0]).toMatchObject({incoming:2,afterDamage:2,attack:{weaponId:weapon,damageType:'Shadow'}});
+   expect(events[0].attack.hexFocus1061).toBeUndefined();
+   expect(events[1]).toMatchObject({incoming:2,afterDamage:3,attack:{weaponId:weapon,damageType:'Shadow',
+    eventId:used.spent.eventId,hexFocus1061:{round:first.round,minimum:1,withoutBonus:2}}});
+   await reload(room,0);
+  }else{
+   const file=await owner.evaluate(()=>buildSaveFile('Hex Focus spent'));
+   await owner.reload({waitUntil:'domcontentloaded'});
+   await owner.waitForFunction(()=>window.ascEnemyRuntime1074?.ready()&&window.ascStatus33627?.ready()&&window.ascPhaseSync33625?.ready());
+   await observe(owner);
+   await owner.evaluate(saved=>{lobbyClose();applyLoadedSave(saved)},file);
+  }
+  expect(await read()).toEqual(used);
+  await attack.click();
+  await expect.poll(read).toEqual({...used,actions:1,hp:28});
+  await info.attach('hexwood-starter-and-live-rooted-target',{body:JSON.stringify({first,used,last:await read()},null,2),contentType:'application/json'});
  }finally{await room.close()}
 });
 
