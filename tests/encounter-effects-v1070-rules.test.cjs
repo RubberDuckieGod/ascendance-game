@@ -8,7 +8,7 @@ const canonicalEnemies=require('../server/encounter-core-enemies-v1070.js'),reso
 const env={makeEnemy:id=>resourceEnemies[id]||canonicalEnemies[id]?structuredClone(resourceEnemies[id]||canonicalEnemies[id]):null,random:()=>0.5};
 test('Every enemy ID E001–E125 has a canonical server definition',()=>{for(let i=1;i<=125;i++){const id='E'+String(i).padStart(3,'0'),e=env.makeEnemy(id);assert.ok(e,id);assert.equal(e.workbookId,id);for(const k of ['hp','max','attack','armor','move','range'])assert.ok(Number.isFinite(e[k]),id+' '+k);assert.notEqual(e,env.makeEnemy(id));}assert.equal(env.makeEnemy('E126'),null);});
 function play(g,p,preferences={}){const choices={...preferences};for(let i=0;i<80;i++){const r=E.resolve(g,p,choices,env);if(!r.choice)return r;choices[r.choice.key]=r.choice.options[0].value}throw Error('too many choices')}
-for(const card of catalog)for(const severity of [1,3,5,7]){const p=pending(card,severity);if(!E.supports(p))continue;test(card.id+' S'+severity+': shared resolver conserves pending draw and rejects duplicate serial',()=>{const g=fixture(card);if(card.id==='EN084')g.tiles['0,0'].visited=g.tiles['1,0'].visited=true;const old=JSON.stringify(g),out=play(g,p);assert.ok(!out.error,out.error);assert.ok(out.game);assert.equal(JSON.stringify(g),old,'planning must not mutate current game');assert.equal(out.game.encDiscard.filter(c=>c.id===card.id).length,card.id==='EN021'&&severity===7?0:1);assert.equal(new Set(out.result.spawned.map(e=>e.roomEnemyId)).size,out.result.spawned.length);assert.ok(E.resolve(out.game,p,{},env).error,'duplicate serial rejected');})}
+for(const card of catalog)for(const severity of [1,3,5,7]){const p=pending(card,severity);if(!E.supports(p))continue;test(card.id+' S'+severity+': shared resolver conserves pending draw and rejects duplicate serial',()=>{const g=fixture(card);if(card.id==='EN084')g.tiles['0,0'].visited=g.tiles['1,0'].visited=true;const old=JSON.stringify(g),out=play(g,p);assert.ok(!out.error,out.error);assert.ok(out.game);assert.equal(JSON.stringify(g),old,'planning must not mutate current game');assert.equal(out.game.encDiscard.filter(c=>c.id===card.id).length,(card.id==='EN021'&&severity===7||card.id==='EN018'&&severity>=3)?0:1);assert.equal(new Set(out.result.spawned.map(e=>e.roomEnemyId)).size,out.result.spawned.length);assert.ok(E.resolve(out.game,p,{},env).error,'duplicate serial rejected');})}
 const card=id=>catalog.find(c=>c.id===id);
 test('The printed Ash Druid Rite marks its own surviving fight after two phases and the Sample identifies the source once',()=>{
  const Blight=require('../public/blight-encounter-rules-33624.js');
@@ -1092,4 +1092,53 @@ test('SD090 waits while the late Flooded Crossing prepares and resolves the exac
  assert.equal(search.bind(game,follow,[]).award.amount,25);
  assert.equal(game.gold,125);
  assert.deepEqual(search.settle(game),[]);
+});
+
+test('Shamanic Totem uses the printed four bands, one party Attack penalty, and its bound combat award',()=>{
+ const W=require('../public/enemy-world-v1074.js');
+ const encounter=card('EN018'),before=fixture(encounter);
+ const low=play(before,pending(encounter,2)).game;
+ assert.equal(low.gold,before.gold+10);
+ assert.equal(low.actions,before.actions);
+ assert.deepEqual(low.tiles['0,0'].enemies,[]);
+ assert.deepEqual(low.encDiscard.map(card=>card.id),['EN018']);
+ assert.match(low.adventureLog.join('\n'),/Destroy the Totem/);
+ for(const [level,roster] of [[3,['E005']],[4,['E005']],[5,['E005','E001','E001']],[6,['E005','E001','E001']],[7,['E017','E005','E001']]]){
+  const {game}=play(before,pending(encounter,level));
+  const enemies=game.tiles['0,0'].enemies;
+  assert.deepEqual(enemies.map(enemy=>enemy.workbookId),roster);
+  assert.equal(game.gold,before.gold);
+  assert.deepEqual(game.encDiscard,[]);
+  const [receipt]=E.shamanicTotemAttack(game);
+  assert.ok(receipt);
+  assert.deepEqual(E.settleHazardCombat(game),[]);
+  assert.deepEqual(E.shamanicTotemAttack(game),[receipt],'a preview does not consume the first Attack');
+  game.heroRuntimeStates.Rowan.conditions=['Weakened','Burning'];
+  const enemy=enemies[0];
+  W.damageEnemy(game,enemy,0,{attackerId:'Rowan',isAttack:false});
+  assert.deepEqual(E.shamanicTotemAttack(game),[receipt]);
+  W.damageEnemy(game,enemy,0,{attackerId:'Rowan',isAttack:true,attackerKind:'hero'});
+  assert.deepEqual(E.shamanicTotemAttack(game),[],'the first completed Attack counts even for zero damage');
+  W.damageEnemy(game,enemy,1,{attackerId:'Aldric',isAttack:true,attackerKind:'hero'});
+  assert.deepEqual(E.shamanicTotemAttack(game),[]);
+  const saved=JSON.parse(JSON.stringify(game));
+  assert.deepEqual(E.shamanicTotemAttack(saved),[]);
+  saved.round++;
+  assert.deepEqual(E.shamanicTotemAttack(saved),[receipt]);
+  const [earlier,...others]=saved.tiles['0,0'].enemies;
+  others.forEach(enemy=>W.damageEnemy(saved,enemy,enemy.hp,{attackerId:'Aldric',isAttack:false}));
+  saved.tiles['1,0'].enemies=[earlier];
+  saved.tiles['0,0'].enemies=[];
+  assert.deepEqual(E.settleHazardCombat(saved),[],'the living bound Enemy can move without clearing the Totem');
+  earlier.hp=0;
+  const [award]=E.settleHazardCombat(saved);
+  assert.deepEqual(award,{id:receipt,cardId:'EN018',gold:25,hero:'Aldric',name:'Shamanic Totem',cleansed:['Aldric','Rowan']});
+  assert.equal(saved.gold,before.gold+25);
+  assert.deepEqual(saved.conditions,[]);
+  assert.deepEqual(saved.heroRuntimeStates.Rowan.conditions,['Burning']);
+  assert.deepEqual(saved.lootDeck,before.lootDeck);
+  assert.deepEqual(saved.encDiscard.map(card=>card.id),['EN018']);
+  assert.deepEqual(E.settleHazardCombat(saved),[]);
+  assert.deepEqual(E.shamanicTotemAttack(saved),[]);
+ }
 });

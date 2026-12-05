@@ -3623,12 +3623,17 @@ test('SD048 Poisonous Spores settles the final paid Search at Q003 Forest Path',
 for(const scenario of [
  {search:'SD064',name:'Predator Signs',encounter:'EN012',card:'Spider Webs',type:'Beast / Hazard',text:'Clear webs; no combat',award:10},
  {search:'SD064',name:'Predator Signs',encounter:'EN030',card:'Quiet Road',type:'Respite',text:'Recover 1 Health each',award:0},
+ {search:'SD070',name:'Ransacked Wagon',encounter:'EN030',card:'Quiet Road',type:'Respite',text:'Recover 1 Health each',award:15,
+  terrain:'Road',location:'L047',locationName:'Merchant Caravan',quest:'Q007',world:'WE003'},
+ {search:'SD070',name:'Ransacked Wagon',encounter:'EN030',card:'Quiet Road',type:'Respite',text:'Recover 1 Health each',award:15,
+  terrain:'Village',traits:['Settlement'],location:'L000',locationName:'Stonebrook'},
  {search:'SD090',name:'Missing Patrol',encounter:'EN030',card:'Quiet Road',type:'Respite',text:'Recover 1 Health each',award:25},
-])test(`${scenario.search} settles the linked ${scenario.encounter} after the authenticated final paid Search`,{timeout:20000},async()=>{
+])test(`${scenario.search} settles the linked ${scenario.encounter} after the authenticated final paid Search${scenario.location?' at '+scenario.locationName:''}`,{timeout:20000},async()=>{
  const {a,b,name}=await room('E001',{setup(g){
-  Object.assign(g.campaign,{currentQuest:'Q003',activeEvent:'WE001',questStatus:{Q003:'Available'}});
-  Object.assign(g.tiles['0,0'],{id:'L001',name:'Forest Path',terrain:'Forest',searchLimit:2,searchCount:0,enemies:[],revealed:true});
-  g.searchDeck=[{id:scenario.search,name:scenario.name,elig:['Forest']}];
+  const quest=scenario.quest||'Q003';
+  Object.assign(g.campaign,{currentQuest:quest,activeEvent:scenario.world||'WE001',questStatus:{[quest]:'Available'}});
+  Object.assign(g.tiles['0,0'],{id:scenario.location||'L001',name:scenario.locationName||'Forest Path',terrain:scenario.terrain||'Forest',traits:scenario.traits||[],searchLimit:2,searchCount:0,enemies:[],revealed:true});
+  g.searchDeck=[{id:scenario.search,name:scenario.name,elig:[scenario.terrain||'Forest']}];
   g.encDeck=[{id:scenario.encounter,name:scenario.card,type:scenario.type,a:scenario.text,fixedSeverity:1}];
   g.gold=100;
  }});
@@ -3704,18 +3709,19 @@ test('SD090 waits across the exact Scout Patrol and ignores a different Encounte
  assert.equal(Object.values(saved.searchTravelGold1061.entries)[0].defeatedIds.length,2);
 });
 
-test('SD090 waits for the mandatory EN027 fixed-Severity Encounter after the ordinary Equipment draw',{timeout:20000},async()=>{
+for(const scenario of [{search:'SD090',name:'Missing Patrol',bonus:25},{search:'SD070',name:'Ransacked Wagon',bonus:15}])test(
+ `${scenario.search} waits for the mandatory EN027 fixed-Severity Encounter after the ordinary Equipment draw`,{timeout:20000},async()=>{
  const {a,b,name}=await room('E001',{setup(g){
   Object.assign(g.campaign,{currentQuest:'Q007',activeEvent:'WE003',questStatus:{Q007:'Available'}});
   Object.assign(g.tiles['0,0'],{id:'L047',name:'Merchant Caravan',terrain:'Road',searchLimit:1,searchCount:0,enemies:[],revealed:true});
-  g.searchDeck=[{id:'SD090',name:'Missing Patrol',elig:['Forest','Road','Outpost']}];
+  g.searchDeck=[{id:scenario.search,name:scenario.name,elig:['Road']}];
   g.encDeck=[{id:'EN027',name:'Supply Wagon Wreck',type:'Discovery',d:'Gain 1 Equipment, then draw another Encounter and resolve it at 3-4 severity',fixedSeverity:7},
    {id:'EN030',name:'Quiet Road',type:'Respite',fixedSeverity:6,b:'One Hero may Rest without spending an Action',c:'All Heroes recover 1 Health and one Hero removes a Condition'}];
   g.gold=100;g.equipmentDecks={Rare:['EQ024']};
  }});
  assert.equal((await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-2})).type,'TURN_COMMAND_ACK');
- const draw=await a.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:'0,0',eligibleCardIds:['SD090']});
- assert.equal(draw.data.result.pending.card.id,'SD090');
+ const draw=await a.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:'0,0',eligibleCardIds:[scenario.search]});
+ assert.equal(draw.data.result.pending.card.id,scenario.search);
  const first=(await a.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE')).data.result.pending;
  assert.equal(first.card.id,'EN027');
  const wagon=await a.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{id:'WRECK-EQUIPMENT',
@@ -3740,7 +3746,7 @@ test('SD090 waits for the mandatory EN027 fixed-Severity Encounter after the ord
  assert.equal(done.type,'EXPLORATION_COMMAND_ACK',done.data.reason);
  assert.equal((await a.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',command)).data.duplicate,true);
  game=(await b.canonical()).data.game;
- assert.equal(game.gold,125);
+ assert.equal(game.gold,100+scenario.bonus);
  assert.deepEqual(game.encDiscard.map(card=>card.id).sort(),['EN027','EN030']);
  assert.equal(Object.values(game.searchTravelGold1061.entries)[0].encounterId,'EN027');
 });

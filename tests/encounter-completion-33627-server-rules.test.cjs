@@ -306,3 +306,85 @@ test('Bear Territory room draws one physical Cave Bear Paw after both enemies an
   verify(await game(restored));
  }finally{for(const socket of sockets)socket.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
 });
+
+for(const severity of [2,5])test(`Shamanic Totem Severity ${severity} resolves one printed room outcome and persists it`,{timeout:20000},async()=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-room-totem-')),port=await freePort(),room='SHAMANIC-TOTEM',clients=[];
+ const card=require('../public/encounter-deck-rules-33624.js').catalog({}).find(card=>card.id==='EN018');
+ const W=require('../public/enemy-world-v1074.js'),E=require('../public/encounter-effects-v1070.js');
+ const save=fixture();
+ save.tiles['0,0']={id:'L001',name:'Forest Path',terrain:'Forest',traits:['Outdoor'],edges:{N:1,E:1,S:1,W:1},enemies:[]};
+ save.encDeck=[{...card,fixedSeverity:severity}];save.encDiscard=[];save.activeEncounter320=null;save.actions=3;save.lyra.actions=3;
+ save.conditions=['Weakened','Burning'];save.lyra.conditions=['Weakened'];
+ const file=path.join(dir,room+'.json');
+ fs.writeFileSync(file,JSON.stringify({state:{game:save,adventureStarted32723:true}}));
+ let child;
+ const join=async hero=>{
+  const socket=await connect(port,room,hero);clients.push(socket);
+  await socket.wait(socket.send('JOIN',{}),m=>m.type==='ROOM_STATE');
+  return socket;
+ };
+ try{
+  child=await start(dir,port);
+  const owner=await join('Aldric'),peer=await join('Lyra');
+  assert.equal((await owner.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+  const draw=await owner.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{source:'Travel',origin:{x:0,y:0,hero:'Aldric'}});
+  assert.equal(draw.type,'EXPLORATION_COMMAND_ACK',draw.data.reason);
+  const pending=draw.data.result.pending,encounterSerial33621=pending.encounterSerial33621;
+  assert.equal(pending.card.id,'EN018');
+  assert.equal(pending.severity,severity);
+  assert.equal((await peer.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{encounterSerial33621})).type,'EXPLORATION_COMMAND_REJECTED');
+  const resolved=await owner.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{id:'TOTEM-RESOLVE',encounterSerial33621});
+  assert.equal(resolved.type,'EXPLORATION_COMMAND_ACK',resolved.data.reason);
+  let actual=(await peer.canonical()).data.game;
+  if(severity===2){
+   assert.equal(actual.gold,47);
+   assert.deepEqual(actual.tiles['0,0'].enemies,[]);
+   assert.deepEqual(actual.conditions,save.conditions);
+   assert.deepEqual(actual.lyra.conditions,save.lyra.conditions);
+  }else{
+   assert.equal(actual.gold,37);
+   assert.deepEqual(actual.encDiscard,[]);
+   assert.deepEqual(actual.tiles['0,0'].enemies.map(enemy=>enemy.workbookId),['E005','E001','E001']);
+   const totals=[...actual.tiles['0,0'].enemies];
+   const [stamp]=E.shamanicTotemAttack(actual);
+   assert.ok(stamp);
+   const defeated=[];
+   for(const enemy of totals){
+    const paid=await owner.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,combatPending33621:true});
+    assert.equal(paid.type,'TURN_COMMAND_ACK',paid.data.reason);
+    const snapshot=structuredClone((await owner.canonical()).data.game);
+    const target=W.find(snapshot,enemy.roomEnemyId3301).en;
+    const beforeState=structuredClone(target.enemyState1074||{}),incoming=target.hp;
+    const attack={eventId:'TOTEM-'+enemy.roomEnemyId3301,attackerId:'Aldric',isAttack:true,ranged:false,melee:true,damageType:'Physical'};
+    const hit=W.damageEnemy(snapshot,target,incoming,attack);
+    assert.equal(hit.defeated,true);
+    const packet={id:attack.eventId,changes:[{enemyId:enemy.roomEnemyId3301,hpDelta:-hit.damage,remove:true}],
+     sourceHash1074:W.C.source.sha256,enemyEvents1074:[{enemyId:enemy.roomEnemyId3301,beforeState,incoming,afterDamage:hit.damage,attack}]};
+    const lethal=await owner.rpc('COMBAT_COMMAND',null,packet);
+    assert.equal(lethal.type,'COMBAT_COMMAND_ACK',lethal.data.reason);
+    assert.equal((await owner.rpc('COMBAT_COMMAND',null,packet)).data.duplicate,true);
+    defeated.push(enemy.roomEnemyId3301);
+    actual=(await peer.canonical()).data.game;
+    assert.deepEqual(E.shamanicTotemAttack(actual),[]);
+    assert.equal(actual.enemyRules1074.receipts.shamanicTotemAttack1070[stamp],1);
+    if(defeated.length<3){
+     assert.equal(actual.gold,37);
+     assert.ok(actual.activeEncounter320);
+     assert.deepEqual(actual.encDiscard,[]);
+    }
+   }
+   assert.equal(actual.gold,62);
+   assert.deepEqual(actual.conditions,['Burning']);
+   assert.deepEqual(actual.lyra.conditions,[]);
+   assert.equal(actual.activeEncounter320,null);
+  }
+  assert.deepEqual(actual.encDiscard.map(card=>card.id),['EN018']);
+  assert.deepEqual(actual.lootDeck,save.lootDeck);
+  assert.deepEqual(actual.inventory,save.inventory);
+  assert.equal((await owner.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{id:'TOTEM-RESOLVE',encounterSerial33621})).data.duplicate,true);
+  for(const socket of clients)socket.close();
+  await stop(child);child=await start(dir,port);
+  const rejoined=await join('Lyra'),restored=(await rejoined.canonical()).data.game;
+  for(const field of ['gold','conditions','lyra','lootDeck','encDiscard','printedHazardCombat1070'])assert.deepEqual(restored[field],actual[field],field);
+ }finally{for(const socket of clients)socket.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
+});

@@ -1167,7 +1167,11 @@ function damageEnemy(g,en,amount,attack={},options={}){
  const q=find(g,en);if(!q||num(en.hp)<=0)return {damage:0,defeated:false};
  const hit=Math.max(0,num(amount)),hero=attack.attackerId,target=C.byId[enemyId(en)];
  const q024Proof=enemyId(en)==='E050'&&q024BindSovereign(g,q);
- if(attack.isAttack===true&&!attack.equipmentRider1061&&!['enemy','environment'].includes(attack.attackerKind))recordBannerAttack(g,hero);
+ if(attack.isAttack===true&&!attack.equipmentRider1061&&!['enemy','environment'].includes(attack.attackerKind)){
+  recordBannerAttack(g,hero);
+  if(party(g).includes(hero)&&encounterEffects()?.markShamanicTotemAttack?.(g))
+   log(options,'Shamanic Totem: the party’s first Hero Attack this Round suffers −1 Attack.');
+ }
  const holyStrike=hit>0&&attack.isAttack===true&&attack.weaponAttack===true&&g.equipped?.[hero]?.Weapon==='EQ024'&&
   party(g).includes(hero)&&num(body(g,hero).hp)>0&&!S.has(body(g,hero),'Disarmed')&&
   healingRules()?.morningstarTarget(target||en);
@@ -3717,7 +3721,9 @@ function interact(g,h,args={},options={}){
   if(!Number.isFinite(value))return {error:'The current Hero Attack value is unavailable.'};
   const arrow=bow?.attack(g,h,{tileKey:p.key,basic:true});
   const etched=gear?.etchedWeaponAttack(g,h,{tileKey:p.key,basic:true});
-  const base=Math.max(0,value-num(p.armor)),before=num(p.hp);
+  const totem=encounterEffects()?.markShamanicTotemAttack?.(g);
+  if(totem)log(options,'Shamanic Totem: the party’s first Hero Attack this Round suffers −1 Attack.');
+  const base=Math.max(0,value-Number(!!totem)-num(p.armor)),before=num(p.hp);
   let damage=(arrow?bow.damage(base,arrow):base)+Number(!!etched);
   b.actions-=cost;S.breakConcealment(b);p.hp=Math.max(0,before-damage);
   const sword=before>p.hp&&flamingLongswordCopy(g,h);

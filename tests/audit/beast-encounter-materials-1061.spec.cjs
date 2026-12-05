@@ -736,3 +736,49 @@ test('CR108 forges Titan’s Maul with the earned Cave Bear Paw and Q036 Eternal
  expect(await page.evaluate(inspectTitansMaul)).toEqual(paid);
  await info.attach('titans-maul-earned-inputs',{body:JSON.stringify({hunt,beforeFinale,ready,quote,paid}),contentType:'application/json'});
 });
+
+test('Shamanic Totem has one printed Severity 2 destruction payout',async({page})=>{
+ await openEncounter(page,'EN018',2,['LT092','LT100'],[]);
+ const result=await page.evaluate(()=>({
+  gold:g.gold,actions:g.actions,stock:g.lootDeck,discards:g.encDiscard.filter(card=>card.id==='EN018').length,
+  enemies:g.tiles['1,0'].enemies,armed:ascEncounterEffects1070.shamanicTotemAttack(g)
+ }));
+ expect(result).toEqual({gold:410,actions:2,stock:['LT092','LT100'],discards:1,enemies:[],armed:[]});
+});
+
+test('Shamanic Totem weakens only the first native Attack and pays after the bound Goblin Shaman is defeated',async({page},info)=>{
+ await openEncounter(page,'EN018',4,['LT092','LT100'],[],'EQ001');
+ await page.locator('#firstVisitDialog1061').getByRole('button',{name:'Decline this feature',exact:true}).click();
+ const read=()=>page.evaluate(()=>({
+  gold:g.gold,round:g.round,actions:g.actions,base:activeAttackValue(),conditions:g.conditions,
+  enemies:g.tiles['1,0'].enemies.map(enemy=>({id:enemy.workbookId,hp:enemy.hp})),
+  armed:ascEncounterEffects1070.shamanicTotemAttack(g),stock:g.lootDeck,
+  attacks:g.adventureLog.filter(line=>line.startsWith('ATTACK —')),
+  penalties:g.adventureLog.filter(line=>line.includes('first Hero Attack this Round suffers')),
+  discard:g.encDiscard.filter(card=>card.id==='EN018').length
+ }));
+ const before=await read();
+ expect(before).toMatchObject({gold:400,round:1,actions:2,enemies:[{id:'E005',hp:5}],discard:0});
+ expect(before.armed).toHaveLength(1);
+ await page.locator('#attack').click();
+ const first=await read();
+ expect(first.penalties).toHaveLength(1);
+ expect(first.attacks[0]).toContain(`Base/Equipment Attack ${before.base-1} `);
+ expect(first.armed).toHaveLength(0);
+ expect(first.gold).toBe(400);
+ await page.locator('#attack').click();
+ const second=await read();
+ expect(second.attacks[0]).toContain(`Base/Equipment Attack ${before.base} `);
+ expect(second.penalties).toHaveLength(1);
+ if(second.enemies.some(enemy=>enemy.hp>0)){
+  await expect.poll(()=>page.evaluate(()=>g.round)).toBe(2);
+  const next=await read();
+  expect(next.armed).toHaveLength(1);
+  await page.locator('#attack').click();
+ }
+ await expect.poll(async()=>(await read()).gold).toBe(425);
+ const settled=await read();
+ expect(settled).toMatchObject({gold:425,stock:['LT092','LT100'],enemies:[],armed:[],discard:1});
+ expect(settled.conditions).not.toContain('Weakened');
+ await info.attach('shamanic-totem-native',{body:JSON.stringify({before,first,second,settled}),contentType:'application/json'});
+});

@@ -3140,7 +3140,10 @@ test('CR108 room visits the unlocked Legendary Forge and transfers the physical 
  }
 });
 
+const additionalStonebrookStock=require('./stonebrook-consumable-proof-data.cjs').map(spec=>({...spec,result:spec.output,
+ time:spec.craftTime,materials:spec.materials.map(([id,,quantity])=>[id,quantity]),singleSupplied:true}));
 for(const spec of [
+ ...additionalStonebrookStock,
  {id:'CR074',result:'LT014',copies:2,tool:'Alchemy Kit',profession:'Alchemy',mastery:2,tier:'II',time:2,gold:10,
   materials:[['LT056',1],['LT059',1]]},
  {id:'CR075',result:'LT015',copies:2,tool:'Alchemy Kit',profession:'Alchemy',mastery:2,tier:'II',time:2,gold:12,
@@ -3172,7 +3175,8 @@ for(const spec of [
   game.lyra.x=0;
   game.gold=2*spec.gold+13;
   const ingredients=spec.materials.map(([id,qty])=>item(id,qty));
-  game.inventory={Aldric:structuredClone(ingredients),Lyra:structuredClone(ingredients)};
+  const peerIngredients=spec.singleSupplied?[]:structuredClone(ingredients);
+  game.inventory={Aldric:structuredClone(ingredients),Lyra:peerIngredients};
   game.lootDeck=['LT039',spec.result,'LT031'];
   game.lootDiscard.push(...Array(spec.copies-1).fill(spec.result));
   await fs.writeFile(file,JSON.stringify({state:{game,adventureStarted32723:true}}));
@@ -3194,6 +3198,9 @@ for(const spec of [
   const unavailable=[[trial=>{trial.campaign.facilityChanges={L000:{disabled:[spec.tool]}}},new RegExp(`Requires ${spec.tool}`)]];
   if(spec.mastery>0)unavailable.push([
    trial=>{trial.campaign.professionMastery3280[spec.profession]--},new RegExp(`${spec.profession} Tier ${spec.tier}`)]);
+  if(spec.singleSupplied)unavailable.push([
+   trial=>{trial.lootDiscard.push(trial.lootDeck.splice(trial.lootDeck.indexOf(spec.result),1)[0])},
+   /requires one available card in the Loot Deck/]);
   for(const [mutate,error] of unavailable){
    const trial=structuredClone(before);
    mutate(trial);
@@ -3212,9 +3219,11 @@ for(const spec of [
   assert.equal(accepted.data.result.goldSpent,spec.gold);
   assert.deepEqual(accepted.data.result.materials.map(({id,qty})=>[id,qty]),spec.materials);
   const visible=await lyra.wait(0,packet=>packet.type==='STATE'&&packet.revision===accepted.revision);
-  const exhausted=await lyra.command({...craft,id:'another-hero-with-all-materials'});
-  assert.equal(exhausted.type,'DOWNTIME_COMMAND_REJECTED');
-  assert.match(exhausted.data.reason,/requires one available card in the Loot Deck/);
+  if(!spec.singleSupplied){
+   const exhausted=await lyra.command({...craft,id:'another-hero-with-all-materials'});
+   assert.equal(exhausted.type,'DOWNTIME_COMMAND_REJECTED');
+   assert.match(exhausted.data.reason,/requires one available card in the Loot Deck/);
+  }
   assert.deepEqual((await lyra.state()).data.game,visible.data.game);
 
   for(const player of players)player.socket.terminate();
@@ -3231,7 +3240,7 @@ for(const spec of [
    assert.equal(settled.actions,before.actions);
    assert.equal(settled.lyra.actions,before.lyra.actions);
    assert.deepEqual(settled.inventory.Aldric,[item(spec.result,1)]);
-   assert.deepEqual(settled.inventory.Lyra,ingredients);
+   assert.deepEqual(settled.inventory.Lyra,peerIngredients);
    assert.deepEqual(settled.lootDeck,before.lootDeck.filter(id=>id!==spec.result));
    assert.deepEqual(settled.lootDiscard,[...before.lootDiscard,...spec.materials.flatMap(([id,qty])=>Array(qty).fill(id))]);
   }

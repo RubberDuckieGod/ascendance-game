@@ -155,6 +155,7 @@ refineTest('LT035 Refined Silver cannot be crafted with missing stock, a previou
 });
 
 const stockedRecipes = [
+  ...require('../stonebrook-consumable-proof-data.cjs'),
   {id:'CR074', name:'Purifying Herbs', output:'LT014', copies:2, gold:10,
     tool:'Alchemy Kit', profession:'Alchemy', tier:'II', mastery:2, craftTime:2,
     materials:[['LT056','Kingsroot',1],['LT059','Sun Blossom',1]]},

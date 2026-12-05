@@ -63,7 +63,7 @@ async function seed(page, { search = 'SD069', encounter = 'EN030', online = fals
     g.campaign.instanceId32537 = 'goblin-signal-audit';
     if (!ascMasterworksDowntimeCapability1061.activateFresh(g)) throw Error('Masterworks did not activate.');
     const tileId = location ?? (search === 'SD072' ? 'L010' : 'L006');
-    const tile = structuredClone(LOCS.find(location => location.id === tileId));
+    const tile = structuredClone(LOCS.find(location => location.id === tileId)||Object.values(g.tiles).find(location => location.id === tileId));
     Object.assign(tile, { revealed: true, visited: true, revealResolved: true, enemies: [], searchCount: 0, searchLimit: 2 });
     g.tiles['0,0'] = tile;
     g.round = 10;
@@ -575,6 +575,8 @@ for(const online of [false,true])signalTest(`SD048 Poisonous Spores settles fina
 const linkedSearchCases=[
  {search:'SD064',name:'Predator Signs',encounter:'EN012',encounterName:'Spider Webs',severity:1,amount:10},
  {search:'SD064',name:'Predator Signs',encounter:'EN030',encounterName:'Quiet Road',severity:1,amount:0},
+ {search:'SD070',name:'Ransacked Wagon',encounter:'EN030',encounterName:'Quiet Road',severity:1,amount:15,location:'L000'},
+ {search:'SD070',name:'Ransacked Wagon',encounter:'EN003',encounterName:'Scout Patrol',severity:3,amount:15,combat:true,location:'L047',quest:'Q007'},
  {search:'SD090',name:'Missing Patrol',encounter:'EN030',encounterName:'Quiet Road',severity:1,amount:25},
  {search:'SD090',name:'Missing Patrol',encounter:'EN003',encounterName:'Scout Patrol',severity:3,amount:25,combat:true},
 ];
@@ -594,8 +596,8 @@ for(const online of [false,true])for(const scenario of linkedSearchCases)signalT
   try{
    await open(actor,server.url,errors);
    if(peer)await open(peer,server.url,errors);
-   const state=await seed(actor,{search:scenario.search,location:'L001',encounter:scenario.encounter,
-    online,fixed:scenario.severity,actions:startActions});
+   const state=await seed(actor,{search:scenario.search,location:scenario.location||'L001',encounter:scenario.encounter,
+    online,fixed:scenario.severity,actions:startActions,quest:scenario.quest||'Q003'});
    if(peer){
     fs.writeFileSync(file,JSON.stringify({room,state}));
     await join(actor,'Garruk');await join(peer,'Rowan');

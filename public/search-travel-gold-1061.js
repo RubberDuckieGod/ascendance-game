@@ -8,6 +8,7 @@
 const field='searchTravelGold1061';
 const cards={
  SD064:{name:'Predator Signs',gold:10,beast:true,terrain:['forest','cave','hills']},
+ SD070:{name:'Ransacked Wagon',gold:15,terrain:['road','settlement']},
  SD090:{name:'Missing Patrol',gold:25,terrain:['forest','road','outpost']},
 };
 const own=(object,key)=>Object.prototype.hasOwnProperty.call(object||{},key);
