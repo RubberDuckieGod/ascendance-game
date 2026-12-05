@@ -1818,7 +1818,7 @@ function wrapMove(name,hero){
  };
 }
 function guardObjectives(){
- const gg=G();if(!gg?.campaign)return;const id=gg.campaign.currentQuest;if(questEnemyChoice(id)||id==='Q048'||id==='Q056'||id==='Q058'||id==='Q060')return;for(const q of [gg.campaign.c2Quest,gg.campaign.genericQuest,gg.campaign.c34Quest,gg.campaign.c56Quest])if(q&&(!q.id||q.id===id))for(const [name,o] of Object.entries(q.objectives||{})){if(!o||typeof o!=='object'||o.hp==null)continue;const desc=Object.getOwnPropertyDescriptor(o,'hp');if(objectiveGuards.get(o)===desc?.get)continue;let value=num(o.hp);const get=()=>value;try{Object.defineProperty(o,'hp',{enumerable:true,configurable:true,get,set(v){let n=Math.max(0,num(v));if(n<value&&G()===gg&&gg.phase==='Hero Phase'){const obj=W.objectives(gg).find(x=>x.id===name)||{id:name,kind:'Quest objective',key:W.key(heroPos(controlledHero()))},amount=W.objectiveDamage(gg,obj,value-n,controlledHero(),options()),before=value;value=Math.max(0,value-amount);W.objectiveAfterDamage(gg,obj,before-value,controlledHero(),options());scheduleDrain()}else value=n}});objectiveGuards.set(o,get)}catch(_){}}
+ const gg=G();if(!gg?.campaign)return;const id=gg.campaign.currentQuest;if(questEnemyChoice(id)||['Q048','Q056','Q058','Q060','Q065','Q069'].includes(id))return;for(const q of [gg.campaign.c2Quest,gg.campaign.genericQuest,gg.campaign.c34Quest,gg.campaign.c56Quest])if(q&&(!q.id||q.id===id))for(const [name,o] of Object.entries(q.objectives||{})){if(!o||typeof o!=='object'||o.hp==null)continue;const desc=Object.getOwnPropertyDescriptor(o,'hp');if(objectiveGuards.get(o)===desc?.get)continue;let value=num(o.hp);const get=()=>value;try{Object.defineProperty(o,'hp',{enumerable:true,configurable:true,get,set(v){let n=Math.max(0,num(v));if(n<value&&G()===gg&&gg.phase==='Hero Phase'){const obj=W.objectives(gg).find(x=>x.id===name)||{id:name,kind:'Quest objective',key:W.key(heroPos(controlledHero()))},amount=W.objectiveDamage(gg,obj,value-n,controlledHero(),options()),before=value;value=Math.max(0,value-amount);W.objectiveAfterDamage(gg,obj,before-value,controlledHero(),options());scheduleDrain()}else value=n}});objectiveGuards.set(o,get)}catch(_){}}
 }
 function syncQuestChoices(reconcile=false){
  const gg=G(),scope=gg&&W.scope(gg),quest=gg?.campaign?.currentQuest;
@@ -1998,6 +1998,31 @@ async function q053ResolveAnchor(tileKey,anchorId){
   else{window.checkGenericQuestObjective?.();mpScheduleState()}
   return result;
  }finally{q053AnchorPending=false;render()}
+}
+let covenantObjectivePending=false;
+function covenantObjectiveEligibility(tileKey,objectiveId){
+ if(covenantObjectivePending)return {ok:false,reason:'Wait for the current Quest interaction to finish.'};
+ const hero=controlledHero(),error=objectiveInteractionError(hero,'using this Quest objective');
+ if(error)return {ok:false,reason:error};
+ const turnHero=boundObjectiveRoom()?window.ascRoomTurn33618?.state()?.turnHero:hero;
+ if(turnHero!==hero)return {ok:false,reason:'Use this objective during your active Hero turn.'};
+ return W.covenantObjectiveEligibility(G(),hero,{tileKey,objectiveId},{turnHero});
+}
+async function covenantObjective(tileKey,objectiveId){
+ const eligible=covenantObjectiveEligibility(tileKey,objectiveId);
+ if(!eligible.ok){log(eligible.reason);return {error:eligible.reason}}
+ const hero=controlledHero(),args={tileKey,objectiveId};
+ covenantObjectivePending=true;
+ try{
+  if(boundObjectiveRoom()){
+   window.ascCombat33621?.flush('before-covenant-objective');
+   return await ascMechanics33621.command('COVENANT_OBJECTIVE_1074',{...args,sourceHash1074:C.source.sha256},hero);
+  }
+  const result=W.resolveCovenantObjective(G(),hero,args,options({turnHero:hero}));
+  if(result.error)log(result.error);
+  else{await drain();window.checkGenericQuestObjective?.();mpScheduleState()}
+  return result;
+ }finally{covenantObjectivePending=false;render()}
 }
 function q054BellEligibility(tileKey,bellId){
  if(q054BellPending)return {ok:false,reason:'Wait for the current Choir Bell interaction to finish.'};
@@ -2710,6 +2735,6 @@ async function kaelBeyondMotion1061(request){
 window.ascEnemyRuntime1074={arrowsPhaseReactionWindow1061,arrowsSidestep1061,kaelBeyondMotion1061,localRowanOneShot1061,localLucienStorm1061,dragonsteelWindow,selectDragonStrike,equipmentAttackId:()=>heroAttack?.eventId,equipmentAttackSource:()=>heroAttack,ready:()=>installed,mastersHuntAttack:(...args)=>window.mastersHuntAttack1061?.(...args),handles,context,begin,finish,activate,resolveAttack,chooseLyraTiming,uncannyReflexesStrike,fireExplosiveBolt,explosiveBoltTargetAllowed,dragonfireOverwatch,offerMaleficEcho,phaseStart:async()=>{ensure();W.phaseStart(G(),options());await drain()},phaseEnd:async()=>{W.phaseEnd(G(),options());await drain()},
  lavaVentReveal:(tileKey,hero)=>W.lavaVentReveal(G(),tileKey,hero,options()),
  lavaVentRoundEnd:async()=>{const result=W.lavaVentRoundEnd(G(),options({heroDefeat:window.handleHeroZero}));await drain();return result},
- interact,chainLock,q033Node,q035Lift,q038Action,q039Vein,q048Root,q048CanRecoverTrinket,q048RecoverTrinket,q052Repair,q052RepairEligibility,q053ResolveAnchor,q053AnchorEligibility,q054Bell,q054BellEligibility,q056RestoreLens,q056LensEligibility,q057DamageAnchor,q057AnchorEligibility,q058ChooseSites,q058SaveSite,q058SiteEligibility,q060DamageChain,q060ChainEligibility,forceEnemy,entryLoot,drain,takeAldricDefeatPayment1061,reserveAldricLocalStrike1061,beginDrivingAssault1061,drivingAttackReady1061,owesAldricDefeatCredit1061:enemy=>aldricDefeatPayment1061?.enemy===enemy&&aldricDefeatPayment1061.game===G()||aldricLocalStrikePending1061?.enemy===enemy&&aldricLocalStrikePending1061.game===G(),pending:()=>pending.length||draining||immediatePending||choiceWaiters.size>0,ensure,damage:incoming,arcaneMissileDamage1061,reserveArcaneMissile1061,withEtchedEquipmentAttack,withEtchedCardContinuation,etchedWandCastClaim,etchedWandCastUsed,apprenticeCastClaim,apprenticeCastUsed,spellweaverCastClaim,spellweaverCastUsed,runicVaelisProgression1061,runicVaelisParallel1061,runicVaelisSpellClaim1061,runicCardCombatPending,timeStopFreeCard1061,timeStopUtilityClaim1061,realityEchoCard1061,realityUtilityClaim1061,noteWhetstone,noteOwlbearFletching,objectiveDamage:(obj,n,h)=>W.objectiveDamage(G(),obj,n,h,options()),objectiveAfterDamage:(obj,n,h)=>W.objectiveAfterDamage(G(),obj,n,h,options())};
+ interact,chainLock,q033Node,q035Lift,q038Action,q039Vein,q048Root,q048CanRecoverTrinket,q048RecoverTrinket,q052Repair,q052RepairEligibility,q053ResolveAnchor,q053AnchorEligibility,covenantObjective,covenantObjectiveEligibility,q054Bell,q054BellEligibility,q056RestoreLens,q056LensEligibility,q057DamageAnchor,q057AnchorEligibility,q058ChooseSites,q058SaveSite,q058SiteEligibility,q060DamageChain,q060ChainEligibility,forceEnemy,entryLoot,drain,takeAldricDefeatPayment1061,reserveAldricLocalStrike1061,beginDrivingAssault1061,drivingAttackReady1061,owesAldricDefeatCredit1061:enemy=>aldricDefeatPayment1061?.enemy===enemy&&aldricDefeatPayment1061.game===G()||aldricLocalStrikePending1061?.enemy===enemy&&aldricLocalStrikePending1061.game===G(),pending:()=>pending.length||draining||immediatePending||choiceWaiters.size>0,ensure,damage:incoming,arcaneMissileDamage1061,reserveArcaneMissile1061,withEtchedEquipmentAttack,withEtchedCardContinuation,etchedWandCastClaim,etchedWandCastUsed,apprenticeCastClaim,apprenticeCastUsed,spellweaverCastClaim,spellweaverCastUsed,runicVaelisProgression1061,runicVaelisParallel1061,runicVaelisSpellClaim1061,runicCardCombatPending,timeStopFreeCard1061,timeStopUtilityClaim1061,realityEchoCard1061,realityUtilityClaim1061,noteWhetstone,noteOwlbearFletching,objectiveDamage:(obj,n,h)=>W.objectiveDamage(G(),obj,n,h,options()),objectiveAfterDamage:(obj,n,h)=>W.objectiveAfterDamage(G(),obj,n,h,options())};
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',install,{once:true});else install();
 })();

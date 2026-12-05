@@ -371,6 +371,33 @@ function drownedTideSetup(game){
   effectiveFinalTrack:effective,finalSetupApplied:true,q060Aids:aids};
  return {enemyIds,quest:{id:'Q060',resolved:false,counters:{},flags,objectives}};
 }
+function openingOasis(next){
+ const q=next.campaign.c56Quest,ids=party(next).length===1?['L220#0','L220#1']:['L220#0','L220#1','L220#2'];
+ const objectives=q?.objectives;
+ return q?.id==='Q065'&&q.resolved===false&&Object.keys(objectives||{}).length===ids.length&&ids.every(id=>{
+  const shrine=objectives[id];
+  return shrine?.loc==='L220'&&shrine.hp===1&&shrine.max===1;
+ });
+}
+function openingPalaceCarriesCovenant(before,next){
+ const q=next.campaign.c56Quest,ward=q?.objectives?.['L223#0'];
+ if(q?.id!=='Q066'||q.resolved!==false||ward?.loc!=='L223'||ward.max!==2)return false;
+ if(hasQuestItem(before,'LT187'))return ward.hp===0&&ward.removedByLT187===true;
+ return ward.hp>0&&ward.hp<=2&&ward.removedByLT187===undefined;
+}
+function eclipseGateSetup(game){
+ const size=party(game).length,sunfall=Number(game.campaign?.c6Sunfall??2);
+ const anchor=loc=>({loc,hp:2,max:2,kind:'Eclipse Anchor',label:'Eclipse Anchor'});
+ const objectives={'L227#0':anchor('L227'),'L227#1':anchor('L227'),'L229#0':anchor('L229')};
+ if(size>1)objectives['L229#1']=anchor('L229');
+ if(hasQuestItem(game,'LT188'))Object.assign(objectives['L227#0'],{hp:1,headStartByLT188:true});
+ const enemyIds=['E123','E122','E119',...(size>=3?['E119']:[]),...(size>=4?['E122']:[])];
+ const boostedIds=sunfall>=6&&sunfall<=7?['E122','E119']:[];
+ const flags={optional:{},revealed:{L227:true},transformed:false,trackReduction:false,oasisCancelUsed:false};
+ if(size===1)flags.oneHeroObjectiveNeed=3;
+ if(boostedIds.length)flags.highGroupApplied=true;
+ return {quest:{id:'Q069',resolved:false,counters:{},flags,objectives},enemyIds,boostedIds};
+}
 function openingRoster(next,enemyIds,boostedIds){
  const opening=next.tiles['0,0'].enemies;
  const fields=['type','name','hp','max','armor','attack','move','range','behavior','traits','abilities','workbookId'];
@@ -510,6 +537,14 @@ function openingDrownedTide(before,next){
  const setup=drownedTideSetup(before),enemies=openingRoster(next,setup.enemyIds,[]);
  if(!enemies)return {error:'Q060 must start with Admiral Serik and the defenders for the party’s Doomtide and earned aids.'};
  if(!equal(next.campaign.c56Quest,setup.quest))return {error:'Q060 must start with the authored Deep Chains and earned campaign aids.'};
+ return {quest:setup.quest,enemies};
+}
+function openingEclipseGate(before,next){
+ if(!revealedOpeningAt(next,'Black Sun Gate','Ruins')||next.tiles['0,0'].enc!==false)return {error:'Q069 must start at Black Sun Gate without a random Encounter.'};
+ if(!equal(next.pool.map(tile=>tile.id).sort(),['L222','L225','L226','L228','L229']))return {error:'Q069 needs its authored Black Sun Gate Location Pool.'};
+ const setup=eclipseGateSetup(before),enemies=openingRoster(next,setup.enemyIds,setup.boostedIds);
+ if(!enemies)return {error:'Q069 must start with the authored Zenith Colossus and guards for this party and Sunfall.'};
+ if(!equal(next.campaign.c56Quest,setup.quest))return {error:'Q069 must start with the authored Eclipse Anchors and earned First Dawn Prism aid.'};
  return {quest:setup.quest,enemies};
 }
 function activeDrownedTide(game){
@@ -873,7 +908,11 @@ function validate(before,proposed,command={}){
  if(deep?.error)return deep;
  const drownedTide=quest==='Q060'?openingDrownedTide(before,next):null;
  if(drownedTide?.error)return drownedTide;
- if(!royalTomb&&!veiledSanctum&&!mountainHeart&&!hollowBloom&&!breakwater&&!cathedral&&!maelstrom&&!beacon&&!deep&&!drownedTide&&quest!=='Q001'&&(next.tiles['0,0'].enemies||[]).length)return {error:'Opening enemies require an authored setup specification for this Quest.'};
+ if(quest==='Q065'&&!openingOasis(next))return {error:'Q065 must start with every authored Echo Shrine still unresolved.'};
+ if(quest==='Q066'&&!openingPalaceCarriesCovenant(before,next))return {error:'Q066’s opening Mirror Ward must match the party’s held Oasis Covenant Seal.'};
+ const eclipseGate=quest==='Q069'?openingEclipseGate(before,next):null;
+ if(eclipseGate?.error)return eclipseGate;
+ if(!royalTomb&&!veiledSanctum&&!mountainHeart&&!hollowBloom&&!breakwater&&!cathedral&&!maelstrom&&!beacon&&!deep&&!drownedTide&&!eclipseGate&&quest!=='Q001'&&(next.tiles['0,0'].enemies||[]).length)return {error:'Opening enemies require an authored setup specification for this Quest.'};
  const expected=canonicalResources(before,quest);if(expected.error)return expected;
  for(const key of resourceGuard){if(own(before,key)||own(next,key)){if(!equal(next[key],expected.values[key]))return {error:'Quest setup cannot change campaign '+key+' except the authored Lost Hero replacement.'}}}
  const status=continuation?continuationStatuses(before,quest):c.questStatus;
@@ -901,6 +940,7 @@ function validate(before,proposed,command={}){
  if(beacon)g.tiles['0,0'].enemies=beacon.enemies;
  if(deep)g.tiles['0,0'].enemies=deep.enemies;
  if(drownedTide)g.tiles['0,0'].enemies=drownedTide.enemies;
+ if(eclipseGate)g.tiles['0,0'].enemies=eclipseGate.enemies;
  for(const k of persistent){if(own(expected.values,k))g[k]=copy(expected.values[k]);else delete g[k]}
  g.partyEvidence1058=0;g.partyResourceSpent1058={};g.partySupplySetupSpent1058=0;g.partyResourceSetupOpen1058=false;
  // The campaign record is canonical. Only the new scenario's runtime and scaling
@@ -933,6 +973,7 @@ function validate(before,proposed,command={}){
   if(deep.chainwarden)preserved.c5ShatteredDeepChainwarden=true;
  }
  if(drownedTide)preserved.c56Quest=drownedTide.quest;
+ if(eclipseGate)preserved.c56Quest=eclipseGate.quest;
  if(nc.playerScaling32761?.current?.id===quest)preserved.playerScaling32761=copy(nc.playerScaling32761);
  preserved.currentQuest=quest;preserved.downtime=false;
  // Match level-progression root(): these are per-Quest/round counters, not
@@ -958,5 +999,5 @@ function validate(before,proposed,command={}){
  delete state.pending;state.pending={pLoc:null,pSearch:null,pEnc:null,selected:null};
  return {state,replacements:expected.replacements,quest,fromQuest:from};
 }
-return {version:'3.36.26',available,ironhavenChapterExit,chapterContinuation,applyChapterContinuation,deadlineSpent,worldEventAdvance,starting,startingLocation,veiledSanctumSetup,mountainHeartSetup,ironspineSurveyObjectives,eldergroveObjectives,hollowBloomSetup,breakwaterSetup,cathedralSetup,maelstromSetup,beaconSetup,chainsSetup,highTideSetup,shatteredDeepSetup,drownedTideSetup,finishDrownedTideDefeat,validateDrownedTideOutcome,applyOpeningStatuses,maxHealth,setupMaxHealth:specMaxForSetup,canonicalResources,settlePermanentDeaths,stageFailedAttemptReset,applySetupFates,applyShardSetup,sealStartingItems,startingItemsSettled,applySetupBenefits,applySetupPropagation,validate,persistent:[...persistent]};
+return {version:'3.36.26',available,ironhavenChapterExit,chapterContinuation,applyChapterContinuation,deadlineSpent,worldEventAdvance,starting,startingLocation,veiledSanctumSetup,mountainHeartSetup,ironspineSurveyObjectives,eldergroveObjectives,hollowBloomSetup,breakwaterSetup,cathedralSetup,maelstromSetup,beaconSetup,chainsSetup,highTideSetup,shatteredDeepSetup,drownedTideSetup,eclipseGateSetup,finishDrownedTideDefeat,validateDrownedTideOutcome,applyOpeningStatuses,maxHealth,setupMaxHealth:specMaxForSetup,canonicalResources,settlePermanentDeaths,stageFailedAttemptReset,applySetupFates,applyShardSetup,sealStartingItems,startingItemsSettled,applySetupBenefits,applySetupPropagation,validate,persistent:[...persistent]};
 });

@@ -2554,6 +2554,131 @@ test('Ghost Fleet Pennant: hosted paid Wreckfield Anchor grants one Pennant and 
  }finally{await connected.close()}
 });
 
+function prepareOasisCovenant({oneResolved=false}={}){
+ const party=[...g.partyHeroes];
+ init('Q065',party);
+ const vault={event:'WE022',quest:'Q064',day:1,outcome:'Completed'};
+ Object.assign(g.campaign,{instanceId32537:'oasis-covenant-native',masterworksDowntime1061:true,
+  masterworksDowntimeAuthority1061:'oasis-covenant-native',currentQuest:'Q065',activeEvent:'WE022',day:2,downtime:false,
+  questStatus:{Q064:'Completed',Q065:'Available',Q066:'Available'},lastQuestOutcome:vault,history:[vault],
+  afterQuestExplore32920:{active:false,quest:'Q064'},afterQuestExploreDismissed32920:{Q064:true},c6Sunfall:3});
+ const index=g.pool.findIndex(tile=>tile.id==='L220'),[oasis]=g.pool.splice(index,1);
+ g.tiles['1,0']={...oasis,revealed:true,visited:true,enemies:[]};
+ g.campaign.c56Quest.flags.revealed.L220=true;
+ if(oneResolved)g.campaign.c56Quest.objectives['L220#0'].hp=0;
+ g.tiles['0,0'].enemies=[{...encounterEnemy320('E110'),enemyId:'E110'},{...encounterEnemy320('E116'),enemyId:'E116'}];
+ Object.assign(ascStatusRules33627.position(g,party[0]),{x:1,y:0});
+ const actor=ascStatusRules33627.body(g,party[0]);
+ actor.actions=3;actor.conditions=oneResolved?[]:['Inspired','Weakened'];
+ g.partyQuestItems=[];g.gold=37;g.round=3;g.phase='Hero Phase';g.activeHero=party[0];
+}
+function inspectOasis(game=g){
+ const c=game.campaign,q=c.c56Quest;
+ return {quest:c.currentQuest,status:c.questStatus.Q065,sunfall:c.c6Sunfall,restored:c.c6OasisCovenant===true,
+  shrines:Object.values(q.objectives||{}).map(row=>row.hp),
+  items:(game.partyQuestItems||[]).map(item=>typeof item==='string'?item:item.id),
+  enemies:Object.values(game.tiles).flatMap(t=>t.enemies||[]).filter(enemy=>enemy.hp>0).map(enemy=>enemy.enemyId).sort(),
+  conditions:game.conditions.map(condition=>typeof condition==='string'?condition:condition.name),
+  rewards:Object.values(c.questRewardReceipts33622||{}).filter(receipt=>receipt.quest==='Q065').map(receipt=>receipt.questItems),
+  history:c.history.filter(row=>row.quest==='Q065').map(row=>row.outcome)};
+}
+function inspectCovenantWards(game=g){
+ const c=game.campaign,q=c.c56Quest;
+ return {quest:c.currentQuest,items:game.partyQuestItems,
+  wards:Object.fromEntries(Object.entries(q.objectives).map(([id,ward])=>[id,{hp:ward.hp,removed:ward.removedByLT187===true}]))};
+}
+function prepareEclipseWithEarnedCovenant(source){
+ const party=[...g.partyHeroes];
+ init('Q067',party);
+ const saved=source.campaign,forge={event:'WE023',quest:'Q067',day:1,outcome:'Completed'};
+ Object.assign(g.campaign,{instanceId32537:saved.instanceId32537,masterworksDowntime1061:true,
+  masterworksDowntimeAuthority1061:saved.instanceId32537,currentQuest:'Q067',activeEvent:'WE023',day:2,downtime:true,c6Sunfall:2,
+  questStatus:{...saved.questStatus,Q066:'Completed',Q067:'Completed',Q068:'Available',Q069:'Available'},
+  lastQuestOutcome:forge,history:[...saved.history,forge],questRewardReceipts33622:saved.questRewardReceipts33622,
+  afterQuestExplore32920:{active:false,quest:'Q067'},afterQuestExploreDismissed32920:{Q067:true},c6OasisCovenant:saved.c6OasisCovenant});
+ g.partyQuestItems=source.partyQuestItems;
+ g.campaign.c56Quest.resolved=true;
+ g.tiles['0,0'].enemies=[];
+ g.round=10;g.phase='Hero Phase';
+}
+const oasisShrine=(page,id)=>page.locator(`#questObjectiveStatus button[data-q065-shrine="${id}"]`);
+
+test('Oasis Covenant Seal: solo paid Echo Shrines earn one Seal and remove one Palace Ward',async({page})=>{
+ await open(page);
+ await page.evaluate(source=>{init('Q001',['Aldric']);(0,eval)('('+source+')')();lobbyClose();render()},prepareOasisCovenant.toString());
+ const read=()=>page.evaluate(inspectOasis);
+ expect(await read()).toMatchObject({quest:'Q065',sunfall:3,shrines:[1,1],items:[],enemies:['E110','E116'],conditions:['Inspired','Weakened']});
+ await oasisShrine(page,'L220#0').click({timeout:5000});
+ await expect.poll(read).toMatchObject({sunfall:3,shrines:[0,1],items:[],conditions:['Inspired']});
+ await oasisShrine(page,'L220#1').click({timeout:5000});
+ await expect.poll(read).toMatchObject({status:'Completed',sunfall:2,restored:true,items:['LT187'],enemies:['E116'],history:['Completed']});
+ await page.getByRole('button',{name:'Proceed to Downtime →',exact:true}).click({timeout:5000});
+ await beginBeaconOrChains(page,'Q066');
+ const opening={quest:'Q066',items:['LT187'],wards:{'L223#0':{hp:0,removed:true},'L223#1':{hp:2,removed:false}}};
+ await expect.poll(()=>page.evaluate(inspectCovenantWards)).toEqual(opening);
+ const save=await page.evaluate(()=>buildSaveFile('Palace of Noon — earned Oasis Covenant'));
+ await page.reload({waitUntil:'domcontentloaded'});
+ await page.waitForFunction(()=>window.ascQuestTransition33626?.ready());
+ await page.evaluate(payload=>{lobbyClose();applyLoadedSave(payload)},save);
+ await expect.poll(()=>page.evaluate(inspectCovenantWards)).toEqual(opening);
+});
+
+test('Oasis Covenant Seal: hosted earned Seal removes one Ward and waives one real Eclipse Anchor reinforcement',async({browser})=>{
+ test.setTimeout(65000);
+ const party=await room(browser,2,{hostHero:'Aldric',fromDisk:true,orderedJoin:true,restoreRound:3,
+  prepare:prepareOasisCovenant,prepareArgs:{oneResolved:true}});
+ const [host,peer]=party.pages;
+ let earned;
+ try{
+  await claimBreakwaterTurn(host,'Aldric');
+  const read=async page=>page.evaluate(inspectOasis,await canonical(page));
+  expect(await read(host)).toMatchObject({sunfall:3,shrines:[0,1,1],items:[]});
+  await oasisShrine(host,'L220#1').click({timeout:5000});
+  await expect.poll(()=>read(host)).toMatchObject({sunfall:3,shrines:[0,0,1],enemies:['E116'],items:[]});
+  await oasisShrine(host,'L220#2').click({timeout:5000});
+  const victory={status:'Completed',sunfall:2,restored:true,items:['LT187'],history:['Completed'],rewards:[['LT187']]};
+  await expect.poll(()=>read(host),{timeout:12000}).toMatchObject(victory).catch(async error=>{
+   const disk=JSON.parse(fs.readFileSync(path.join(server.dir,party.code+'.json'),'utf8')).state.game;
+   const trace=await host.evaluate(()=>({turn:ascRoomTurn33618.state(),log:g.adventureLog.slice(0,14),
+    replies:questPackets.slice(-36).map(message=>({type:message.type,revision:message.revision,reason:message.data?.reason,
+     last:message.data?.game?.campaign?.lastQuestOutcome,status:message.data?.game?.campaign?.questStatus?.Q065,
+     items:message.data?.game?.partyQuestItems,completed:message.data?.result?.completed}))}));
+   throw new Error(JSON.stringify({trace,disk:{last:disk.campaign.lastQuestOutcome,xp:disk.xp,gold:disk.gold,
+    status:disk.campaign.questStatus.Q065,items:disk.partyQuestItems,awards:disk.campaign.questRewardReceipts33622}}),{cause:error});
+  });
+  await expect.poll(()=>peer.evaluate(inspectOasis)).toMatchObject(victory);
+  earned=await canonical(host);
+  await host.getByRole('button',{name:'Proceed to Downtime →',exact:true}).click({timeout:5000});
+  await beginBeaconOrChains(host,'Q066');
+  const wards={quest:'Q066',items:['LT187'],wards:{'L223#0':{hp:0,removed:true},'L223#1':{hp:2,removed:false},'L224#0':{hp:2,removed:false}}};
+  await expect.poll(()=>peer.evaluate(inspectCovenantWards)).toEqual(wards);
+  await rejoinBeaconOrChains(peer,party.code,'Q066');
+  await expect.poll(async()=>peer.evaluate(inspectCovenantWards,await canonical(peer))).toEqual(wards);
+ }finally{await party.close()}
+ const gateRoom=await room(browser,2,{hostHero:'Aldric',fromDisk:true,orderedJoin:true,prepare:prepareEclipseWithEarnedCovenant,prepareArgs:earned});
+ const [gate,gatePeer]=gateRoom.pages;
+ try{
+  await beginBeaconOrChains(gate,'Q069');
+  await gatePeer.waitForFunction(()=>g.campaign.currentQuest==='Q069',null,{timeout:8000});
+  await claimBreakwaterTurn(gate,'Aldric');
+  const measure=async page=>page.evaluate(game=>{
+   const q=game.campaign.c56Quest;
+   return {quest:game.campaign.currentQuest,waived:q.flags.oasisCancelUsed,hp:q.objectives['L227#0'].hp,
+    enemyIds:game.tiles['0,0'].enemies.map(enemy=>enemy.enemyId),items:game.partyQuestItems};
+  },await canonical(page));
+  const opening={quest:'Q069',waived:false,hp:2,enemyIds:['E123','E122','E119'],items:['LT187']};
+  expect(await measure(gate)).toEqual(opening);
+  const anchor=gate.locator('#questObjectiveStatus button[data-q069-anchor="L227#0"]');
+  await anchor.click({timeout:5000});
+  await expect.poll(()=>measure(gate)).toEqual({...opening,hp:1});
+  await anchor.click({timeout:5000});
+  const abated={...opening,waived:true,hp:0};
+  await expect.poll(()=>measure(gatePeer)).toEqual(abated);
+  await rejoinBeaconOrChains(gatePeer,gateRoom.code,'Q069');
+  await expect.poll(()=>measure(gatePeer)).toEqual(abated);
+ }finally{await gateRoom.close()}
+});
+
 test('Quest transition: Q054 Ghost Fleet aid cancels the first odd Bell reinforcement and persists in a solo save',async({page})=>{
  await open(page);
  await page.evaluate(source=>{
