@@ -152,13 +152,21 @@ for(const spec of earlyMasterForge)test(`${spec.id} room settles the printed Tie
 for (const spec of [
  {id:'CR050',result:'EQ097',rarity:'Common',gold:35,materials:[['LT101',1],['LT097',1],['LT055',1]]},
  {id:'CR058',result:'EQ099',rarity:'Uncommon',gold:40,materials:[['LT097',1],['LT055',2],['LT101',1]]},
-]) test(`${spec.id} Jeweler's Bench spends the exact Silver Ingot and transfers one stocked accessory`, {timeout:20000}, async()=>{
+ {id:'CR081',result:'EQ106',rarity:'Rare',gold:75,time:4,tool:'Enchanting Table',mastery:4,
+  materials:[['LT102',1],['LT061',2],['LT069',1]]},
+ {id:'CR083',result:'EQ116',rarity:'Rare',gold:90,time:5,tool:'Enchanting Table',mastery:4,
+  materials:[['LT043',2],['LT062',1],['LT069',2]]},
+ {id:'CR086',result:'EQ064',rarity:'Rare',gold:95,time:5,tool:'Enchanting Table',mastery:4,
+  materials:[['LT043',2],['LT062',1],['LT103',1],['LT069',1]]},
+]) test(spec.tool?`${spec.id} Enchanting Table spends the printed Runic Ink and transfers the stocked result on restart`:
+ `${spec.id} Jeweler's Bench spends the exact Silver Ingot and transfers one stocked accessory`, {timeout:20000}, async()=>{
  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'asc-jewelry-recipe-room-'));
  const players=[];
  let host;
  try{
   const game=silverIngotFixture(),port=await reservePort(),file=path.join(dir,room+'.json');
-  game.campaign.professionMastery3280={Enchanting:2};
+  game.campaign.professionMastery3280={Enchanting:spec.mastery??2};
+  if(spec.tool)game.gold=spec.gold+13;
   game.inventory.Aldric=spec.materials.map(([id,qty])=>item(id,qty));
   game.lootDeck=['LT039','LT015'];
   game.equipmentDecks={[spec.rarity]:[spec.result]};
@@ -168,9 +176,32 @@ for (const spec of [
   players.push(aldric,lyra);
   const before=(await aldric.state()).data.game;
   const blocked=structuredClone(before);
-  blocked.campaign.professionMastery3280={Enchanting:0};
-  assert.match(legacy.craftState(blocked,'Aldric',spec.id).error,/Tier II/);
+  blocked.campaign.professionMastery3280={Enchanting:spec.mastery?spec.mastery-1:0};
+  assert.match(legacy.craftState(blocked,'Aldric',spec.id).error,spec.mastery?/Tier III/:/Tier II/);
   const craft={id:`craft-${spec.id}`,op:'CRAFT_RECIPE',type:'CraftRecipe',recipeId:spec.id,token:legacy.token(before)};
+  if(spec.tool){
+   const recipe=legacy.recipe(spec.id);
+   assert.deepEqual([recipe.tool,recipe.tier,recipe.actions,recipe.gold,recipe.resultId],
+    [spec.tool,'III',spec.time,spec.gold,spec.result]);
+   assert.deepEqual(recipe.materials.map(({id,qty})=>[id,qty]),spec.materials);
+   for(const [setup,error] of [
+    [trial=>{trial.campaign.facilityChanges={L000:{disabled:[spec.tool]}}},/Requires Enchanting Table/],
+    [trial=>{
+     const id=trial.equipmentDecks.Rare.pop();
+     trial.inventory.Lyra.push({key:`equipment:${id}`,kind:'equipment',id,qty:1});
+    },/party already has the only printed|available card in the Rare Equipment Deck/],
+   ]){
+    const trial=structuredClone(before);setup(trial);
+    const unchanged=structuredClone(trial);
+    assert.match(legacy.craft(trial,'Aldric',spec.id).error,error);
+    assert.deepEqual(trial,unchanged);
+   }
+   await fs.mkdir(file+'.tmp');
+   try{
+    assert.match((await aldric.command(craft)).data.reason,/could not be saved/);
+    assert.deepEqual((await lyra.state()).data.game,before);
+   }finally{await fs.rmdir(file+'.tmp');}
+  }
   const accepted=await aldric.command(craft);
   assert.equal(accepted.type,'DOWNTIME_COMMAND_ACK',accepted.data.reason);
   assert.equal(accepted.data.result.goldSpent,spec.gold);
