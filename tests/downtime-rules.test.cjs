@@ -7,7 +7,8 @@ const rewards=require('../public/quest-rewards-rules-33622.js');
 const encounter=require('../public/encounter-effects-v1070.js');
 const encounterDeck=require('../public/encounter-deck-rules-33624.js');
 const firstVisitCaches=require('../server/first-visit-cache-1061.js');
-const directlySourcedLoot=['LT031','LT037','LT038','LT039','LT040','LT041','LT042','LT043','LT044','LT045','LT047','LT048','LT049','LT051','LT052','LT053','LT054','LT055','LT056','LT057','LT058','LT059','LT060','LT061','LT062','LT063','LT064','LT065','LT067','LT068','LT069','LT070','LT072','LT073','LT082','LT084','LT086','LT087','LT089','LT093','LT094','LT098','LT100','LT101','LT102','LT103','LT104','LT105','LT106','LT135','LT155','LT160','LT191'];
+const downtimeResources=require('../public/downtime-resource-rules-33622.js');
+const directlySourcedLoot=['LT031','LT037','LT038','LT039','LT040','LT041','LT042','LT043','LT044','LT045','LT047','LT048','LT049','LT051','LT052','LT053','LT054','LT055','LT056','LT057','LT058','LT059','LT060','LT061','LT062','LT063','LT064','LT065','LT067','LT068','LT069','LT070','LT072','LT073','LT082','LT084','LT086','LT087','LT089','LT093','LT094','LT097','LT098','LT100','LT101','LT102','LT103','LT104','LT105','LT106','LT107','LT135','LT155','LT160','LT191'];
 
 function game(){
  return {gold:10,phase:'End Phase',partyHeroes:['Rowan','Lyra'],inventory:{Rowan:[]},campaign:{downtime:true,currentQuest:'Q003',day:4,lastQuestOutcome:{quest:'Q003',day:4,outcome:'Failed'}}};
@@ -212,6 +213,39 @@ test('Gather preserves older held and spent gems and cannot mint any of their fo
   assert.deepEqual(g.inventory.Rowan.filter(row=>gems.includes(row.id)),holdings);
   assert.deepEqual(g.lootDeck,gems);
   assert.deepEqual(g.lootDiscard,gems);
+ }
+});
+
+test('Gather preserves finite ingots and spices in stock, inventory and discard',()=>{
+ const cards=['LT096','LT097','LT107'];
+ const holdings=cards.map(id=>({key:'loot:'+id,kind:'loot',id,qty:1}));
+ for(const profession of rules.professions){
+  const g=game();
+  g.campaign.professionMastery3280={[profession]:10};
+  g.inventory.Rowan=structuredClone(holdings);
+  g.lootDeck=[...cards];
+  g.lootDiscard=[...cards];
+  assert.ok(rules.gatherPool(g,profession).every(id=>!cards.includes(id)));
+  const result=rules.act(g,'Rowan','Gather',profession,{random:()=>0});
+  assert.equal(result.materialIds.length,2);
+  assert.ok(result.materialIds.every(id=>!cards.includes(id)));
+  assert.deepEqual(g.inventory.Rowan.filter(row=>cards.includes(row.id)),holdings);
+  assert.deepEqual(g.lootDeck,cards);
+  assert.deepEqual(g.lootDiscard,cards);
+ }
+});
+
+test('The lawful shop sale for each carried ingot or spice credits its rounded merchant price',()=>{
+ const g=game();
+ Object.assign(g,{hero:{x:0,y:0},hp:12,partyHeroes:['Aldric'],reputation:0,tiles:{'0,0':{id:'L000',traits:['Settlement'],enemies:[]}}});
+ for(const [id,price] of [['LT096',5],['LT097',20],['LT107',15]]){
+  const key='loot:'+id;
+  const before={inventory:{Aldric:[{key,kind:'loot',id,qty:1}]},equipped:{},gold:40};
+  const after={...before,inventory:{Aldric:[]},gold:40+price};
+  assert.deepEqual(downtimeResources.inspect(g,after,'Aldric',before),{kind:'sale',item:key,price});
+  assert.ok(downtimeResources.inspect(g,{...after,gold:41+price},'Aldric',before).error);
+  assert.ok(downtimeResources.inspect({...g,tiles:{'0,0':{id:'L005'}}},after,'Aldric',before).error);
+  assert.ok(downtimeResources.inspect({...g,reputation:-6},after,'Aldric',before).error);
  }
 });
 
