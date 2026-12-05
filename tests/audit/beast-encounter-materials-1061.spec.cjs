@@ -382,6 +382,46 @@ test('LT082 Warg Hunt transfers one physical Thick Beast Hide and Fortress Plate
  }))).toEqual({gold:225,actions:3,stock:0,discard:[...Array(6).fill('LT039'),'LT100','LT100','LT050','LT082']});
 });
 
+test('LT082 solo Beastmaster Hunt pays 35 Gold and one physical Hide only after all four enemies',async({page},info)=>{
+ const stock=['LT084','LT082','LT082'];
+ await openEncounter(page,'EN025',7,stock,[],null,{actions:6});
+ let target='Warg';
+ page.removeAllListeners('dialog');
+ page.on('dialog',dialog=>{
+  if(dialog.type()!=='prompt')return dialog.dismiss();
+  const line=dialog.message().split('\n').find(line=>line.includes(target));
+  const option=line?.match(/^\s*(\d+)/)?.[1];
+  return option?dialog.accept(option):dialog.dismiss();
+ });
+ const read=()=>page.evaluate(()=>{
+  const hunt=Object.values(g.beastEncounterRewards1061).find(row=>row.cardId==='EN025');
+  return {stock:[...g.lootDeck],gold:g.gold,held:g.inventory.Aldric.filter(item=>item.id==='LT082'),
+   enemies:g.tiles['1,0'].enemies.filter(enemy=>enemy.hp>0).map(enemy=>enemy.workbookId),
+   actions:g.actions,stage:hunt.stage,reward:hunt.reward,active:g.activeEncounter320?.id??null};
+ });
+ const before=await read();
+ expect(before).toMatchObject({stock,gold:400,held:[],enemies:['E007','E029','E001','E001'],actions:5,stage:'combat',active:'EN025'});
+ let partial;
+ await defeats(page,4,async left=>{
+  if(left===3){
+   partial=await read();
+   expect(partial).toEqual({...before,enemies:['E007','E001','E001'],actions:4});
+   const saved=await page.evaluate(()=>buildSaveFile('Warg defeated, Hunt still active'));
+   await page.evaluate(state=>{lobbyClose();applyLoadedSave(state)},saved);
+   expect(await read()).toEqual(partial);
+   target='Goblin';
+  }
+  if(left>0)expect(await read()).toMatchObject({stock,gold:400,held:[],stage:'combat'});
+ });
+ const expected={stock:['LT084','LT082'],gold:435,held:[{id:'LT082',kind:'loot',key:'loot:LT082',qty:1}],
+  enemies:[],stage:'resolved',active:null,actions:1,reward:{choice:'loot',gold:35,lootIds:['LT082']}};
+ await expect.poll(read).toEqual(expected);
+ const saved=await page.evaluate(()=>buildSaveFile('One stocked Thick Beast Hide'));
+ await page.evaluate(state=>{lobbyClose();applyLoadedSave(state)},saved);
+ expect(await read()).toEqual(expected);
+ await info.attach('thick-hide-native-beastmaster',{body:JSON.stringify({before,partial,after:await read()},null,2),contentType:'application/json'});
+});
+
 test('LT050 Warg Hunt gives a stocked Thick Hide and Fortress Plate uses both ordinary Hides',async({page})=>{
  await openEncounter(page,'EN005',3,['LT084','LT050'],[['LT039',6],['LT100',2],['LT050',1]]);
  expect(await page.evaluate(()=>g.tiles['1,0'].enemies.map(enemy=>enemy.workbookId))).toEqual(['E029']);

@@ -2674,6 +2674,96 @@ test('Two clients: Heroic Charge gives the Hexwood Wand owner a Basic Shadow Att
  }finally{await room.close()}
 });
 
+for(const firstCardId of ['H001-013','H001-020']){
+ const coordinated='H001-013',charge='H001-020',holder='Lyra';
+ const cardName=firstCardId===coordinated?'Coordinated Strike':'Heroic Charge';
+ test(`Two clients: LT147 ${cardName} spends one Dragonfire Ember shared with the later allied grant in the same Round`,async({browser},info)=>{
+  const firstLocation=firstCardId===coordinated?'0,0':'1,0';
+  const order=[firstCardId,firstCardId===coordinated?charge:coordinated];
+  const room=await setup(browser,{party:['Aldric',holder],emberOwner:holder,turnActions:{Aldric:5},
+   cards:{Aldric:order},enemies:[{id:'E001',key:firstLocation,patch:{hp:40,max:40,armor:0}}]},true);
+  const [sponsor,ally]=room.pages;
+  const read=async(page=sponsor)=>{
+   const game=await canonical(page);
+   const [enemy]=Object.values(game.tiles).flatMap(tile=>tile.enemies||[]);
+   const key=Object.entries(game.tiles).find(([,tile])=>(tile.enemies||[]).includes(enemy))?.[0];
+   const copies=hero=>(game.inventory[hero]||[]).filter(row=>row.id==='LT147').reduce((total,row)=>total+row.qty,0);
+   return {round:game.round,hp:enemy.hp,enemyKey:key,enemyUid:enemy.enemyUid1074||enemy.roomEnemyId3301,
+    enemyRoomId:enemy.roomEnemyId3301,aldricActions:game.actions,lyraActions:game.lyra.actions,
+    ember:game.dragonfireEmber1061||{},lyraCopies:copies(holder),aldricCopies:copies('Aldric'),
+    stock:game.lootDeck.filter(id=>id==='LT147').length,
+    cast:game.heroDiscard.filter(row=>order.includes(row.id)).map(({id,uid})=>({id,uid})),
+    coordination:game.enemyRules1074?.coordinatedStrike1061?.stage??null,
+    charge:game.enemyRules1074?.heroicCharge1061?.stage??null};
+  };
+  const sent=(page,cardId)=>page.evaluate(({holder,cardId})=>enemyAudit1074.commands
+   .filter(({message})=>message.type==='COMBAT_COMMAND')
+   .flatMap(({message})=>message.data.enemyEvents1074||[])
+   .filter(event=>event.attack?.isAttack&&event.attack.attackerId===holder&&event.attack.grant?.cardId===cardId),
+  {holder,cardId});
+  try{
+   const cards=await sponsor.evaluate(ids=>Object.fromEntries(g.heroHand.filter(card=>ids.includes(card.id))
+    .map(card=>[card.id,{id:card.id,uid:card.uid}])),order);
+   const before=await read();
+   expect(before).toMatchObject({hp:40,enemyKey:firstLocation,aldricActions:5,lyraActions:0,
+    ember:{},lyraCopies:1,aldricCopies:0,stock:0,cast:[]});
+   sponsor.removeAllListeners('dialog');
+   sponsor.on('dialog',dialog=>{
+    if(dialog.type()==='confirm'&&dialog.message().includes('choose Lyra for the charge?'))return dialog.accept();
+    if(dialog.type()!=='prompt')return dialog.dismiss();
+    const line=dialog.message().split('\n').find(line=>line.includes('Enemy rules road 1'));
+    const index=line?.match(/^\s*(\d+)[.)]/)?.[1];
+    return dialog.accept(index||'1');
+   });
+   const grant=async(cardId,first)=>{
+    await sponsor.evaluate(id=>playHandCard(g.heroHand.find(card=>card.id===id)),cardId);
+    if(cardId===charge){
+     await expect(coordinatedOverlay(ally)).toBeHidden();
+     await declineCoordinatedChoice(sponsor);
+    }
+    await expect(coordinatedOverlay(ally).getByRole('button',{name:/^Attack /})).toBeVisible();
+    await expect(coordinatedOverlay(sponsor)).toBeHidden();
+    await acceptCoordinatedAttack(ally);
+    if(cardId===coordinated){
+     if(first)await coordinatedOverlay(sponsor).getByRole('button',{name:/^Move .*Enemy rules road 1$/}).click();
+     else await declineCoordinatedChoice(sponsor);
+    }
+    await expect.poll(read).toMatchObject({round:before.round,enemyKey:'1,0',aldricActions:first?3:1,
+     lyraActions:0,coordination:null,charge:null});
+    const events=await sent(sponsor,cardId);
+    expect(events).toHaveLength(1);
+    expect(await sent(ally,cardId)).toEqual([]);
+    expect(events[0]).toMatchObject({enemyId:before.enemyRoomId,attack:{attackerId:holder,
+     grant:{cardId,cardUid:cards[cardId].uid,byHero:'Aldric',resolutionId:expect.any(String)}}});
+    return events[0];
+   };
+   const opening=await grant(order[0],true),firstState=await read();
+   expect(opening.incoming).toBeGreaterThan(0);
+   expect(opening.attack.dragonfireEmber1061).toBe(true);
+   expect(opening.afterDamage).toBe(opening.incoming+1);
+   expect(firstState).toMatchObject({hp:before.hp-opening.incoming-1,cast:[cards[order[0]]],
+    ember:{[holder]:{round:before.round,enemyUid:before.enemyUid,eventId:opening.attack.eventId}},
+    lyraCopies:1,aldricCopies:0,stock:0});
+   expect(firstState.hp).toBeGreaterThan(0);
+   expect(Object.keys(firstState.ember)).toEqual([holder]);
+   await reload(room,1);
+   expect(await read(ally)).toEqual(firstState);
+   const repeat=await grant(order[1],false),final=await read();
+   expect(repeat.incoming).toBeGreaterThan(0);
+   expect(repeat.attack.grant.resolutionId).not.toBe(opening.attack.grant.resolutionId);
+   expect(repeat.attack.dragonfireEmber1061).toBeUndefined();
+   expect(repeat.afterDamage).toBe(repeat.incoming);
+   expect(final).toEqual({...firstState,hp:firstState.hp-repeat.incoming,aldricActions:1,cast:order.map(id=>cards[id])});
+   expect(await read(ally)).toEqual(final);
+   for(const page of room.pages)expect(await page.evaluate(()=>enemyAudit1074.packets
+    .filter(message=>message.type==='COMBAT_COMMAND_REJECTED'))).toEqual([]);
+   await info.attach('lt147-shared-round-allied-grant-receipts',{
+    body:JSON.stringify({before,opening,firstState,repeat,final},null,2),contentType:'application/json',
+   });
+  }finally{await room.close()}
+ });
+}
+
 test('Two clients: EQ114 caps allied Coordinated Strike and preserves Heroic Charge movement after rejoin',async({browser},info)=>{
  test.setTimeout(75000);
  const room=await setup(browser,{party:['Aldric','Lyra'],turnActions:{Aldric:6},aldricLeylineDiscount:true,
@@ -4116,6 +4206,99 @@ for(const [wearer,card,name,deck,attacks] of [
   expect(burned.heroRuntimeStates[wearer]).toMatchObject({hp:4,armorDefense1061:{rounds:{EQ083:3}}});
  }finally{await room.close()}
 });
+
+const printedDrawCards={
+ overcharge:{hero:'Malachar',id:'H011-019',name:'Overcharged Casting',control:'H011-005',
+  deck:['H011-001','H011-002','H011-003','H011-004'],
+  rules:'Draw 2 cards, then discard 1 card. You may suffer 1 damage to draw 1 additional card.'},
+ insight:{hero:'Veyra',id:'H013-016',name:'Cruel Insight',control:'H013-005',
+  deck:['H013-001','H013-002','H013-003','H013-004'],
+  rules:"Draw 2 cards, then discard 1 card. If an Enemy in Veyra's Location is afflicted, do not discard."},
+};
+const printedDrawCases=[
+ {card:printedDrawCards.overcharge,clause:'accepts the extra draw after discarding',chooseDamage:true,dropIndex:1},
+ {card:printedDrawCards.overcharge,clause:'declines the extra draw and still discards if the picker is canceled',chooseDamage:false,cancel:true},
+ {card:printedDrawCards.insight,clause:'waives the discard for a co-located harmful Status',waive:true,
+  enemies:[{id:'E001',patch:{conditions:[{name:'SE008'}]}}]},
+ {card:printedDrawCards.insight,clause:'pays the discard for distant harmful and co-located neutral statuses',dropIndex:1,
+  enemies:[{id:'E001',patch:{conditions:[{name:'SE036'}]}},{id:'E020',key:'1,0',patch:{conditions:[{name:'SE008'}]}}]},
+];
+
+for(const multi of [false,true])for(const trial of printedDrawCases){
+ test(`${multi?'Room':'Solo'}: printed draw and discard for ${trial.card.name} ${trial.clause}`,async({browser},info)=>{
+  test.setTimeout(55000);
+  const {hero,id,name,control,deck,rules}=trial.card;
+  const room=await setup(browser,{party:[hero,'Aldric'],actor:hero,turnActions:{[hero]:1,Aldric:3},
+   heroes:{[hero]:{hp:5},Aldric:{key:'-2,0'}},cards:{[hero]:[id,control]},deckCards:{[hero]:deck},enemies:trial.enemies},multi);
+  const [actor,peer]=room.pages;
+  const read=page=>page.evaluate(h=>{
+   const body=runtimeHeroState(h),zone=cards=>cards.map(({id,uid})=>({id,uid}));
+   return {hp:body.hp,actions:heroActionCount(h),hand:zone(body.hand),deck:zone(body.deck),discard:zone(body.discard)};
+  },hero);
+  const prompts=[];
+  try{
+   const before=await read(actor),played=before.hand.find(card=>card.id===id),kept=before.hand.find(card=>card.id===control);
+   expect(before).toMatchObject({hp:5,actions:1,discard:[]});
+   expect(before.hand).toEqual([played,kept]);
+   expect(before.deck.map(card=>card.id)).toEqual(deck);
+   const printed=await actor.evaluate(({hero,id})=>{
+    const {id:cardId,name,cost,category,speed,range,target,rules}=runtimeHeroState(hero).hand.find(card=>card.id===id);
+    return {cardId,name,cost,category,speed,range,target,rules};
+   },{hero,id});
+   expect(printed).toEqual({cardId:id,name,cost:1,category:'Utility',speed:'Action',range:'Self',target:'Self',rules});
+   const conditions=await actor.evaluate(h=>{
+    const S=ascStatusRules33627,p=heroPos(h);
+    return Object.entries(g.tiles).flatMap(([key,tile])=>(tile.enemies||[]).map(enemy=>({
+     key,here:key===`${p.x},${p.y}`,conditions:(enemy.conditions||[]).map(S.name),
+     harmful:(enemy.conditions||[]).filter(S.isHarmful).map(S.name)
+    })));
+   },hero);
+   if(trial.waive)expect(conditions).toEqual([{key:'0,0',here:true,conditions:['Vulnerable'],harmful:['Vulnerable']}]);
+   else if(trial.enemies)expect(conditions).toEqual([
+    {key:'0,0',here:true,conditions:['Wet'],harmful:[]},
+    {key:'1,0',here:false,conditions:['Vulnerable'],harmful:['Vulnerable']},
+   ]);
+   const names=await actor.evaluate(h=>runtimeHeroState(h).deck.slice(0,3).map(card=>card.name),hero);
+   actor.removeAllListeners('dialog');
+   actor.on('dialog',dialog=>{
+    const message=dialog.message(),type=dialog.type();
+    prompts.push({type,message});
+    if(type==='confirm'&&message.startsWith('Overcharged Casting:'))return trial.chooseDamage?dialog.accept():dialog.dismiss();
+    if(type!=='prompt'||!message.startsWith('Choose a card to discard')||trial.cancel)return dialog.dismiss();
+    const entry=message.split(/\n|\\n/).find(line=>line.replace(/^\s*\d+\.\s*/,'')===names[trial.dropIndex]);
+    return entry?dialog.accept(entry.match(/^\s*(\d+)/)[1]):dialog.dismiss();
+   });
+   const play=actor.locator('#runtimeHeroHand button').filter({hasText:name});
+   await expect(play).toBeEnabled();
+   await play.click();
+   const count=trial.chooseDamage?3:2,drawn=before.deck.slice(0,count);
+   const discarded=trial.waive?null:trial.cancel?kept:drawn[trial.dropIndex];
+   const expected={hp:5-Number(trial.chooseDamage===true),actions:0,
+    hand:[kept,...drawn].filter(card=>card.uid!==discarded?.uid),deck:before.deck.slice(count),
+    discard:discarded?[discarded,played]:[played]};
+   for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(expected);
+   const discardPrompts=prompts.filter(p=>p.type==='prompt');
+   expect(discardPrompts).toHaveLength(trial.waive?0:1);
+   for(const {message} of discardPrompts){
+    expect(message).toContain(names[0]);
+    expect(message).toContain(names[1]);
+    expect(message).not.toContain(names[2]);
+    expect(message).not.toContain(name);
+   }
+   const confirmPrompts=prompts.filter(p=>p.type==='confirm');
+   expect(confirmPrompts).toHaveLength(trial.chooseDamage===undefined?0:1);
+   if(confirmPrompts.length)expect(confirmPrompts[0].message).toBe('Overcharged Casting: suffer 1 damage to draw 1 additional card?');
+   if(peer){
+    const game=await canonical(peer),body=game.heroRuntimeStates[hero],zone=cards=>cards.map(({id,uid})=>({id,uid}));
+    expect({hp:body.hp,actions:body.actions,hand:zone(body.hand),deck:zone(body.deck),discard:zone(body.discard)}).toEqual(expected);
+   }
+   await reload(room,multi?1:0);
+   for(const page of room.pages)expect(await read(page)).toEqual(expected);
+   await info.attach('printed-draw-and-discard',{body:JSON.stringify({printed,clause:trial.clause,before,
+    conditions,prompts,drawn,discarded,expected},null,2),contentType:'application/json'});
+  }finally{await room.close();}
+ });
+}
 
 for(const choose of [false,true])test(`EQ083 Overcharged Casting ${choose?'saves the selected third draw with Reinforced':'keeps Reinforced when the third draw is declined'}`,async({browser})=>{
  test.setTimeout(90000);
