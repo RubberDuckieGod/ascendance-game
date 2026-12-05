@@ -223,6 +223,11 @@ function attackPerfectFinale(enemyId){
 async function play(card){
  const h=controlledHero();if(pending||!permitted(h)){const error='Start your own living Hero’s turn without a pending prompt before playing this card.';log(error);return {error}}
  const args={cardId:card.id,cardUid:card.uid||null};
+ if(card.id==='H009-020'){
+  pending=true;
+  try{return await globalThis.ascMechanics33621.command('PLAY_HEAL_SUMMON',args,h)}
+  finally{pending=false;render()}
+ }
  if(card.id==='H015-020'){
   if(R.perfectFinaleUsed(g)){log('Perfect Finale has already been used this Quest.');return {error:'Perfect Finale has already been used this Quest.'}}
   const cost=Math.max(0,3-Math.max(0,Number(R.body(g,h)?.nextCardDiscount)||0));

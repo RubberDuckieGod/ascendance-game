@@ -4185,8 +4185,42 @@ function attack(){
  checkQ003Objective();render();mpScheduleState();
 }
 function cardDestinations(){return neighbors(g.hero.x,g.hero.y).filter(n=>g.tiles[key(n.x,n.y)])}
-function optionalHeroMove(label){if(window.heroMayMoveFree33621?.('Aldric')===false)return;let ns=cardDestinations();if(!ns.length)return;let n=parseInt(prompt(`${label}: choose Location (Cancel to stay)\n`+ns.map((x,i)=>`${i+1}. ${g.tiles[key(x.x,x.y)].name}`).join('\n')),10)-1;if(ns[n]){let d=ns[n];enterHeroLocation('Aldric',d.x,d.y,label,{freeMoveAction:true});render()}}
-function playCard(card,e,handCard){let cost=handCard?handCard.cost:1;if(g.phase!=='Hero Phase'||g.actions<cost||!livingEnemies(cur()).includes(e))return;g.actions-=cost;g.difficultPrepared=false;let divine=g.divineBlessing_Aldric||0;g.divineBlessing_Aldric=0;let exposed=hasCond(e,'Exposed'),attackValue=aldricBaseAttackValue()+legacyEquipmentAttackBonus('Aldric')+(g.inspired?1:0)+divine+(exposed?1:0)+(g.shadowSignal&&exposed?1:0);let dmg=Math.max(1,attackValue-effArmor(e));if(globalThis.ascStatusRules33627)dmg=ascStatusRules33627.damage(e,dmg);else e.hp=Math.max(0,e.hp-dmg);log(`CARD ${card}: Attack ${attackValue} − ${e.name} Armor ${effArmor(e)} = ${dmg} damage.${exposed?' Exposed +1 Attack.':''}${g.shadowSignal&&exposed?' Shadow Signal +1 Attack.':''}`);if(exposed)consumeExposed(e);let dead=e.hp<=0;if(card==='Pommel Strike'&&!dead&&dmg>0){addCond(e,'Stunned')}if(card==='Defensive Slash'){g.armorBuff=Math.max(g.armorBuff||0,1);log('Defensive Slash: Aldric gains +1 Armor until the start of his next turn.')}shadowSignalDefeatDraw('Aldric',exposed,dead);if(dead){g.kills++;cur().enemies=cur().enemies.filter(x=>x!==e);if(selected===e){selected=null;$('#enemyPanel').classList.add('hidden')}log(`${e.name} defeated. Kill Count: ${g.kills}.`);q001AfterEnemyDefeat()}render();if(card==='Shield Bash'&&!dead&&dmg>0&&confirm(`Move ${e.name} to a connected Location?`)){let ns=cardDestinations();let n=parseInt(prompt(ns.map((x,i)=>`${i+1}. ${g.tiles[key(x.x,x.y)].name}`).join('\n')),10)-1;if(ns[n]&&ascEnemyRuntime1074.forceEnemy(e,key(ns[n].x,ns[n].y),'Aldric')){let t=g.tiles[key(ns[n].x,ns[n].y)];log(`Shield Bash moves ${e.name} to ${t.name}.`);render()}}if(card==='Longsword Strike'&&dead&&confirm('Move Aldric to a connected Location?'))optionalHeroMove('Longsword Strike');if(handCard){discardHeroCard(handCard);log(`${card} resolves and enters Aldric's discard pile.`);render()}}
+function aldricAttackMoveDestinations(from){
+ return ascEnemyWorld1074.edges(g,from).filter(edge=>{
+  const tile=g.tiles[edge.key];
+  return !edge.blocked&&!edge.fractured&&tile.revealed!==false&&!tile.unrevealed&&!tile.faceDown;
+ });
+}
+function chooseAldricAttackMove(destinations,label){
+ const answer=prompt(label+'\n'+destinations.map((edge,i)=>`${i+1}. ${g.tiles[edge.key].name}`).join('\n'));
+ return destinations[Number(answer)-1];
+}
+function optionalShieldBashPush(enemy){
+ const from=ascEnemyWorld1074.find(g,enemy)?.key;
+ if(!from)return;
+ const destinations=aldricAttackMoveDestinations(from);
+ if(!destinations.length||!confirm(`Move ${enemy.name} to a connected Location?`))return;
+ const destination=chooseAldricAttackMove(destinations,'Shield Bash: choose Location (Cancel to keep Enemy here)');
+ if(destination&&ascEnemyRuntime1074.forceEnemy(enemy,destination.key,'Aldric')){
+  log(`Shield Bash moves ${enemy.name} to ${g.tiles[destination.key].name}.`);
+  render();
+ }
+}
+function optionalHeroMove(label){
+ if(window.heroMayMoveFree33621?.('Aldric')===false||ascStatusRules33627.movementError(g))return;
+ const destinations=aldricAttackMoveDestinations(key(g.hero.x,g.hero.y)).filter(edge=>{
+  const cost=ascEnemyWorld1074.moveCost(g,'Aldric',edge.key,{free:true});
+  return cost.allowed&&cost.cost<=g.actions;
+ });
+ if(!destinations.length||!confirm('Move Aldric to a connected Location?'))return;
+ const destination=chooseAldricAttackMove(destinations,`${label}: choose Location (Cancel to stay)`);
+ if(destination){
+  const [x,y]=destination.key.split(',').map(Number);
+  enterHeroLocation('Aldric',x,y,label,{freeMoveAction:true});
+  render();
+ }
+}
+function playCard(card,e,handCard){let cost=handCard?handCard.cost:1;if(g.phase!=='Hero Phase'||g.actions<cost||!livingEnemies(cur()).includes(e))return;g.actions-=cost;g.difficultPrepared=false;let divine=g.divineBlessing_Aldric||0;g.divineBlessing_Aldric=0;let exposed=hasCond(e,'Exposed'),attackValue=aldricBaseAttackValue()+legacyEquipmentAttackBonus('Aldric')+(g.inspired?1:0)+divine+(exposed?1:0)+(g.shadowSignal&&exposed?1:0);let dmg=Math.max(1,attackValue-effArmor(e));if(globalThis.ascStatusRules33627)dmg=ascStatusRules33627.damage(e,dmg);else e.hp=Math.max(0,e.hp-dmg);log(`CARD ${card}: Attack ${attackValue} − ${e.name} Armor ${effArmor(e)} = ${dmg} damage.${exposed?' Exposed +1 Attack.':''}${g.shadowSignal&&exposed?' Shadow Signal +1 Attack.':''}`);if(exposed)consumeExposed(e);let dead=e.hp<=0;if(card==='Pommel Strike'&&!dead&&dmg>0){addCond(e,'Stunned')}if(card==='Defensive Slash'){g.armorBuff=Math.max(g.armorBuff||0,1);log('Defensive Slash: Aldric gains +1 Armor until the start of his next turn.')}shadowSignalDefeatDraw('Aldric',exposed,dead);if(dead){g.kills++;cur().enemies=cur().enemies.filter(x=>x!==e);if(selected===e){selected=null;$('#enemyPanel').classList.add('hidden')}log(`${e.name} defeated. Kill Count: ${g.kills}.`);q001AfterEnemyDefeat()}render();if(card==='Shield Bash'&&!dead&&dmg>0)optionalShieldBashPush(e);if(card==='Longsword Strike'&&dead)optionalHeroMove('Longsword Strike');if(handCard){discardHeroCard(handCard);log(`${card} resolves and enters Aldric's discard pile.`);render()}}
 function resolveHeroAttack(e){
  if(g.actions<=0||!livingEnemies(cur()).includes(e))return;
  g.difficultPrepared=false;
@@ -6083,9 +6117,11 @@ mpEnsureLocalHero3256=function(){
     en._killOwner32521=hero; en._heroKillCredited32519=hero;
     if(!(mpMode==='remote'&&mpRoom))window.ascEnemyWorld1074?.recordCraftingDefeat(g,en);
     g.heroKills3259=g.heroKills3259||{};
-    g.heroKills3259[hero]=(g.heroKills3259[hero]||0)+1;
+    const roomCredits=hero==='Aldric'&&window.ascEnemyRuntime1074?.owesAldricDefeatCredit1061(en);
+    if(!roomCredits)g.heroKills3259[hero]=(g.heroKills3259[hero]||0)+1;
     q002RefreshCaptain(en);
-    log(`${heroDisplayName(hero)} defeated ${en.name||'an Enemy'} with ${label}. ${heroDisplayName(hero)} Kills: ${g.heroKills3259[hero]}.`);
+    const total=roomCredits?'':` ${heroDisplayName(hero)} Kills: ${g.heroKills3259[hero]}.`;
+    log(`${heroDisplayName(hero)} defeated ${en.name||'an Enemy'} with ${label}.${total}`);
     if(!(mpMode==='remote'&&mpRoom))window.ascHealingSummonsRules33627?.divineResolve(g,hero,en,{log});
     return true;
   }
@@ -6382,7 +6418,6 @@ auditedExtraAttack=function(h,c){let id=c.id,st=runtimeHeroState(h),before=[];fo
  if(id==='H008-002'&&damaged.length&&!livingEnemies(extraTileForHero(h)).length&&confirm('Rapier Flourish: take the free Move?'))freeMoveHero32526(h,c.name);
  if(id==='H008-006'&&killed.length){let opts=extraLegalEnemyTargets(h,{...c,range:'Within 2 Connections'});let z=extraChooseFrom(opts,'Echoing Strike: choose another Enemy',true);if(z)extraBasicAttackAgainst(h,z,'Echoing Strike')}
  if(id==='H008-020'){heroesAt(h,true).forEach(x=>{drawCardsForHero(x,1);addHeroCondition(x,'Inspired')})}
- if(id==='H009-004'&&before.length){let target=damaged[0]||before[0];if(target?.en?.hp>0)extraBasicAttackAgainst(h,{en:target.en,t:target.t},'Twin Strike — second Attack')}
  if(id==='H010-002'&&confirm('Repeating Shot: discard 1 card to draw 1?')){discardOneHeroRuntime(h);drawCardsForHero(h,1)}
  if(id==='H010-020'){if(!st.turret)st.turret={x:st.x,y:st.y,usedRound:0,damage:2,hp:4,maxHp:4,armor:1};for(const x of damaged)if(x.en.hp>0)addCond(x.en,'Burning')}
  return true
@@ -6427,8 +6462,8 @@ extraEnemyEntryReactionWindow=async function(en,p){let t=p?.t||g.tiles[key(p.x,p
      log(`${e.name} defeated by Aldric with ${card}.`);q001AfterEnemyDefeat();if(typeof checkQ003Objective==='function')checkQ003Objective();
    }
    render();
-   if(card==='Shield Bash'&&!dead&&dmg>0&&confirm(`Move ${e.name} to a connected Location?`)){let ns=cardDestinations();let n=parseInt(prompt(ns.map((x,i)=>`${i+1}. ${g.tiles[key(x.x,x.y)].name}`).join('\n')),10)-1;if(ns[n]&&ascEnemyRuntime1074.forceEnemy(e,key(ns[n].x,ns[n].y),'Aldric')){let t=g.tiles[key(ns[n].x,ns[n].y)];log(`Shield Bash moves ${e.name} to ${t.name}.`);render()}}
-   if(card==='Longsword Strike'&&dead&&confirm('Move Aldric to a connected Location?'))optionalHeroMove('Longsword Strike');
+   if(card==='Shield Bash'&&!dead&&dmg>0)optionalShieldBashPush(e);
+   if(card==='Longsword Strike'&&dead)optionalHeroMove('Longsword Strike');
    if(handCard){discardHeroCard(handCard);log(`${card} resolves and enters Aldric's discard pile.`)}
    render();mpScheduleState();
  };
@@ -9659,7 +9694,9 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
        diag3300('STATE_INVARIANT_FAILED_33621',{rule:'UNAUTHORIZED_ACTION_DELTA',hero:h,reason,authoritative:auth,attemptedLocal:local,delta});
        try{log(`STATE INVARIANT FAILED: ${h} Action total changed outside an authorized Action transaction. Room restored ${auth} Actions.`)}catch(_){}
      }else{
-       let left=delta;while(left){const step=Math.max(-6,Math.min(6,left));sendCmd3300('ADJUST_ACTIONS',{delta:step,reason,localActions:local,reaction:reactionAllowed&&step<0,combatPending33621:!!g.pendingWeaponAttack33621,transaction:'33621'});roomTurn3300.actions[h]=Number(roomTurn3300.actions[h]||0)+step;left-=step}
+       const defeatResolution=h==='Aldric'&&delta<0&&window.ascEnemyRuntime1074?.takeAldricDefeatPayment1061();
+       const paymentReason=defeatResolution?'aldric-defeat-payment:'+defeatResolution:reason;
+       let left=delta;while(left){const step=Math.max(-6,Math.min(6,left));sendCmd3300('ADJUST_ACTIONS',{delta:step,reason:paymentReason,localActions:local,reaction:reactionAllowed&&step<0,combatPending33621:!!g.pendingWeaponAttack33621,transaction:'33621'});roomTurn3300.actions[h]=Number(roomTurn3300.actions[h]||0)+step;left-=step}
      }
    }
    const localPassed=!!g.passedHeroes32521?.[h],authPassed=!!roomTurn3300.passed?.[h];
@@ -9836,6 +9873,8 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
      if(skullcrusher||weaponAttack33621?.whetstone1061?.hero===mpRole)
        window.ascRoomTurn33618?.commitSpent(mpRole,skullcrusher?'skullcrusher-attack-payment':'whetstone-attack-payment');
      const data={id:commandId3301(),hero:mpRole,round:Number(g.round||0),clientVersion:V,reason,changes,weaponAttack33621,enemyEvents1074,sourceHash1074:globalThis.ascEnemyCatalog1074?.source.sha256};delete g.pendingWeaponAttack33621;delete g.pendingEnemyEvents1074;
+     if(weaponAttack33621?.perfectFormAttack1061)
+       window.ascHeroCardParity33611?.reservePerfectFormCombat?.(data.id,weaponAttack33621.perfectFormAttack1061);
      sendBefore3301.call(this,'COMBAT_COMMAND',data);
      diag3301('COMBAT_COMMAND_SENT_3301',{id:data.id,reason,round:data.round,changes});
      // Advance the local baseline immediately so repeated render/schedule calls cannot
@@ -9852,6 +9891,10 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
    if(!data?.tiles||!g?.tiles||Number(data.seq||0)<combatSeq3301)return false;
    combatSeq3301=Math.max(combatSeq3301,Number(data.seq||0));
    try{
+     if(Number.isSafeInteger(data.heroKills3259?.Aldric)){
+       g.heroKills3259??={};
+       g.heroKills3259.Aldric=Math.max(Number(g.heroKills3259.Aldric||0),data.heroKills3259.Aldric);
+     }
      const whetstoneField=window.ascWhetstone1061?.field;
      if(whetstoneField&&Object.hasOwn(data,whetstoneField)){
        if(data[whetstoneField]===null)delete g[whetstoneField];

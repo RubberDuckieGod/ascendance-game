@@ -5,7 +5,7 @@ const HARMFUL=globalThis.ascStatusDefinitions33628.rows.filter(row=>row.Type==='
 const BENEFICIAL=globalThis.ascStatusDefinitions33628.rows.filter(row=>row.Type==='Beneficial').map(row=>row.Name);
 const PATCHED=new Set([
 'H003-009','H003-010','H003-020','H004-009','H004-011','H004-021','H005-002','H005-011','H005-013','H005-019',
-'H007-016','H007-018','H008-017','H008-018','H009-010','H009-018','H009-020','H010-012','H010-013','H010-019',
+'H007-016','H007-018','H008-017','H008-018','H009-010','H009-018','H010-012','H010-013','H010-019',
 'H011-007','H011-009','H011-011','H011-012','H011-014','H011-015','H011-016','H011-020',
 'H012-011','H012-013','H012-014','H012-015','H012-017','H012-018','H012-020',
 'H013-006','H013-008','H013-015','H013-018','H014-005','H014-006','H014-009','H014-012','H014-013','H014-014','H014-019','H014-020',
@@ -33,6 +33,43 @@ function chooseLocation(h,r,label,enemyOnly=false){return choose(refsWithin(h,r,
 function enemyRefsIn(t){let tr=tileRef(t);return (globalThis.livingEnemies?.(t)||[]).map(en=>({en,t,dist:tr?dist(pos(globalThis.controlledHero?.()||''),tr):0,name:`${en.name} — ${t.name}`}))}
 function chooseEnemyAt(t,label,exclude=new Set()){return choose(enemyRefsIn(t).filter(q=>!exclude.has(q.en)),label,false)}
 function chooseEnemyWithin(h,r,label,filter=()=>true){let out=[];for(const q of refsWithin(h,r,true))for(const en of (globalThis.livingEnemies?.(q.t)||[]))if(filter(en,q))out.push({en,t:q.t,dist:q.d,name:`${en.name} — ${q.t.name}`});return choose(out,label,false)}
+let perfectFormAttackFrame=null,perfectFormCombatPending=null;
+function perfectFormAttackProof(h,card){
+ const claim=perfectFormAttackFrame;
+ if(h!=='Kael'||!claim)return null;
+ if(card?.id!==claim.cardId||card.uid!==claim.cardUid)return null;
+ return {cardId:claim.cardId,cardUid:claim.cardUid};
+}
+function reservePerfectFormCombat(id,claim){
+ if(perfectFormCombatPending?.claim===claim)perfectFormCombatPending.id=id;
+}
+function roomPerfectFormAttack(h,s,card,dispatch){
+ if(!mpConnected()||!mpJoinReady||window.ascRoomTurn33618?.state()?.turnHero!==h||perfectFormCombatPending){
+  logx('Wait for Kael’s current room turn before playing the Attack card.');return false;
+ }
+ const claim={turn:s.statusActivation33627.start,cardId:card.id,cardUid:card.uid};
+ const before={actions:s.actions,hand:[...s.hand],deck:[...s.deck],discard:[...s.discard]};
+ const prior=window.ascApplyingRoom33621;
+ perfectFormAttackFrame=claim;window.ascApplyingRoom33621=true;
+ let out,resolved;
+ try{
+  out=dispatch();
+  resolved=before.hand.includes(card)&&!s.hand.includes(card);
+  if(resolved)Object.assign(s,before);
+ }finally{
+  perfectFormAttackFrame=null;window.ascApplyingRoom33621=prior;
+ }
+ if(!resolved)return out;
+ perfectFormCombatPending={claim,id:null};
+ G().pendingWeaponAttack33621={...G().pendingWeaponAttack33621,perfectFormAttack1061:claim};
+ if(!window.ascCombat33621?.flush('perfect-form-attack-1061')){
+  perfectFormCombatPending=null;
+  delete G().pendingWeaponAttack33621;
+  if(mpConnected())mpSend('REQUEST_STATE',{});
+  return false;
+ }
+ return out;
+}
 function logx(s){try{globalThis.log?.(s)}catch(_){}}
 function renderx(){try{globalThis.render?.();globalThis.mpScheduleState?.()}catch(_){}}
 function cardInHand(h,id){try{return globalThis.extraCardInHand?.(h,id)||st(h)?.hand?.find(c=>c.id===id)||null}catch(_){return null}}
@@ -71,7 +108,6 @@ function manualCard(h,c){
  if(id==='H007-016'){
    let vines=Object.entries(G().tiles||{}).filter(([k,t])=>t.vineTerrain32526).map(([k,t])=>{let[x,y]=k.split(',').map(Number);return{k,t,x,y,name:t.name}});let d=choose(vines,c.name,false);if(!d){logx(`${c.name}: no revealed Vine Terrain Location.`);return true}globalThis.enterHeroLocation?.(h,d.x,d.y,c.name);finishManual(h,c);return true;
  }
- if(id==='H009-020'){s.perfectFormRound33611=G().round;finishManual(h,c);return true}
  if(id==='H011-007'){
    t=chooseLocation(h,3,c.name,true);if(!t)return true;let pool=enemyRefsIn(t.t),used=new Set();while(pool.length&&used.size<3){q=choose(pool.filter(x=>!used.has(x.en)),`${c.name}: choose Enemy ${used.size+1} of up to 3`,used.size>0);if(!q)break;used.add(q.en);attack(h,c,q,1,0)}if(!used.size)return true;finishManual(h,c);return true;
  }
@@ -126,7 +162,7 @@ function install(){
    if(h==='Veyra'&&s?.conduitTarget===q?.en&&s?.conduitBonus){add+=Number(s.conduitBonus);s.conduitTarget=null;s.conduitBonus=0}
    if(h==='Garruk'&&s?.challengeTarget===q?.en&&s?.challengeBonus){add+=Number(s.challengeBonus);s.challengeBonus=0;s.challengeTarget=null}
    if(h==='Garruk'&&Number(s?.avatarCardUntilRound33611||0)>0&&Number(s.avatarCardUntilRound33611)>=Number(G()?.round||0))add+=3;
-   if(h==='Kael'&&Number(s?.perfectFormRound33611||-1)===Number(G()?.round||0)&&String(c?.category||'')==='Attack')add+=1;
+   if(globalThis.ascStatusRules33627?.perfectForm(G(),h)&&String(c?.category||'')==='Attack')add+=1;
    if(c?.id==='H013-008'&&isAfflicted(q?.en))add+=1;
    if(c?.id==='H016-007'&&Number(b||0)>=3&&!beneficialAtEnemy(q))add-=1;
    let out=old.call(this,h,c,q,Number(b||0)+add,ig);
@@ -157,7 +193,7 @@ function install(){
  // Action-cost flags that previously had writers but no readers.
  if(typeof globalThis.extraCardActionCost32611==='function'){
   const old=globalThis.extraCardActionCost32611;
-  globalThis.extraCardActionCost32611=function(h,c,s){let cost=Number(old.apply(this,arguments));if(h==='Rowan'&&s?.freeAttackCard32526&&String(c?.category)==='Attack')cost=0;if(h==='Kael'&&Number(s?.perfectFormRound33611||-1)===Number(G()?.round||0)&&String(c?.category)==='Attack')cost=Math.max(1,cost-1);let equipmentRelated=/Equipment/i.test([c?.category,c?.traits,c?.keywords,c?.rules].filter(Boolean).join(' '));if(s?.equipmentDiscount32526&&equipmentRelated&&c?.id!=='H010-012'){cost=Math.max(0,cost-1);c._equipmentDiscount33611=true}return cost};
+  globalThis.extraCardActionCost32611=function(h,c,s){let cost=Number(old.apply(this,arguments));if(h==='Rowan'&&s?.freeAttackCard32526&&String(c?.category)==='Attack')cost=0;if(globalThis.ascStatusRules33627?.perfectForm(G(),h)&&String(c?.category)==='Attack')cost=Math.max(1,cost-1);let equipmentRelated=/Equipment/i.test([c?.category,c?.traits,c?.keywords,c?.rules].filter(Boolean).join(' '));if(s?.equipmentDiscount32526&&equipmentRelated&&c?.id!=='H010-012'){cost=Math.max(0,cost-1);c._equipmentDiscount33611=true}return cost};
  }
  // Hero-card action lifecycle + dedicated fixes for cards whose old state could never resolve correctly.
  if(typeof globalThis.playExtraCard==='function'){
@@ -170,19 +206,25 @@ function install(){
      cardUid:c.uid,...(enemy.roomEnemyId3301?{enemyId:enemy.roomEnemyId3301}:{localEnemy:enemy}),
     },h);
    }
-   if(['H004-021','H007-016','H009-020','H011-007','H011-020','H013-006','H014-005','H014-006','H014-009','H014-014','H014-019','H014-020','H016-009','H016-014','H016-019'].includes(id))return manualCard(h,c);
+   if(['H004-021','H007-016','H011-007','H011-020','H013-006','H014-005','H014-006','H014-009','H014-014','H014-019','H014-020','H016-009','H016-014','H016-019'].includes(id))return manualCard(h,c);
    if(id==='H010-013'&&c.speed==='Action'){
     if(!canManual(h,c))return;let who=globalThis.choosePartyHero?.((globalThis.heroesAt?.(h,true)||[]),`${c.name}: choose Hero`);if(!who)return false;let ts=st(who);if(!ts)return false;if(!finishManual(h,c))return false;ts.nextAttackBonus=(Number(ts.nextAttackBonus||0)+2);logx(`${c.name}: ${display(who)}'s next Attack this turn gains +2 Attack.`);return true;
    }
    if(h==='Malachar'&&s.manaBurnRestrictedActions33611&&String(c.category)!=='Attack'&&actions(h)<=Number(s.manaBurnRestrictedActions33611)){logx(`Mana Burn: Malachar's remaining gained Action may only be spent to play an Attack card this turn.`);return false}
-   let wasIn=s.hand?.includes(c),beforeA=actions(h),savedRange=c.range,crane=h==='Kael'&&!!s.connectedAttackThisTurn&&String(c.category)==='Attack';if(crane){let rr=Number((String(c.range||'').match(/(\d+)/)||[])[1]||0);if(rr<1)c.range='Within 1 Connections'}let out;try{out=old.apply(this,arguments)}finally{if(crane)c.range=savedRange}let resolved=wasIn&&!s.hand?.includes(c);
+   const drawFromPerfectForm=String(c.category)==='Attack'&&globalThis.ascStatusRules33627?.perfectForm(G(),h);
+   let wasIn=s.hand?.includes(c),beforeA=actions(h),savedRange=c.range,crane=h==='Kael'&&!!s.connectedAttackThisTurn&&String(c.category)==='Attack';if(crane){let rr=Number((String(c.range||'').match(/(\d+)/)||[])[1]||0);if(rr<1)c.range='Within 1 Connections'}
+   let out;
+   const perfectFormRoom=drawFromPerfectForm&&c.speed==='Action'&&typeof mpMode!=='undefined'&&mpMode==='remote'&&!!mpRoom;
+   try{out=perfectFormRoom?roomPerfectFormAttack(h,s,c,()=>old.apply(this,arguments)):old.apply(this,arguments)}
+   finally{if(crane)c.range=savedRange}
+   let resolved=wasIn&&!s.hand?.includes(c);
    if(resolved&&c?._equipmentDiscount33611&&s?.equipmentDiscount32526){s.equipmentDiscount32526=0;delete c._equipmentDiscount33611;logx(`Field Workshop: ${display(h)}'s Equipment-related Action discount is consumed.`)}
    if(resolved&&id==='H012-017'){let move=Math.min(2,Number(s.nextAttackBonus||0));s.nextAttackBonus=Math.max(0,Number(s.nextAttackBonus||0)-move);s.challengeBonus=Number(s.challengeBonus||0)+move;logx(`Challenge the Strongest: +${move} is locked to the chosen Marked Enemy instead of the next unrelated Attack.`)}
    if(resolved&&id==='H012-020'){s.turnAttackBonus=0;s.avatarCardUntilRound33611=Number(G().round||0)+1;logx(`Avatar of Rage: +3 Attack and 1-Health floor are active through the end of Garruk's next turn.`)}
    if(resolved&&id==='H011-012'){s.manaBurnAttackOnly=false;s.manaBurnRestrictedActions33611=1}
    if(resolved&&h==='Malachar'&&String(c.category)==='Attack'&&s.manaBurnRestrictedActions33611)s.manaBurnRestrictedActions33611=Math.max(0,Number(s.manaBurnRestrictedActions33611)-1);
    if(resolved&&h==='Rowan'&&s.freeAttackCard32526&&String(c.category)==='Attack')s.freeAttackCard32526=false;
-   if(resolved&&h==='Kael'&&Number(s.perfectFormRound33611||-1)===Number(G().round||0)&&String(c.category)==='Attack')globalThis.drawCardsForHero?.(h,1);
+   if(resolved&&drawFromPerfectForm&&!perfectFormRoom)globalThis.drawCardsForHero?.(h,1);
    if(resolved&&h==='Kael'&&s.connectedAttackThisTurn&&String(c.category)==='Attack')s.connectedAttackThisTurn=false;
    return out;
   };
@@ -248,7 +290,24 @@ function install(){
   const old=globalThis.enemyEndActivation322;globalThis.enemyEndActivation322=function(en,p,target){let id=String(en?.id||en?.enemyId||en?.cardId||''),labels={E010:'CALL REINFORCEMENTS',E032:"THE KING'S LAST STAND"};if(labels[id]&&globalThis.heroEnemyAbilityWindow33611(en,[],labels[id]).canceled)return;return old.apply(this,arguments)};
  }
  // Lightweight audit surface: 323-card source count is verified externally; this reports every repaired runtime pathway in-build.
- globalThis.ascHeroCardParity33611=()=>({build:V,patched:[...PATCHED],patchedCount:PATCHED.size,battleRoarBasic:true,bloodrageSharedTrigger:true,nextAttackConsumption:true,directDamageRouted:true,dynamicBoneMax:boneMax(),dynamicTotemMax:totemMax()});
+ const receiveBeforePerfectForm=globalThis.mpHandleMessage;
+if(typeof receiveBeforePerfectForm==='function')globalThis.mpHandleMessage=function(message){
+ const out=receiveBeforePerfectForm.apply(this,arguments),pending=perfectFormCombatPending;
+ if(pending&&message?.room===mpRoom){
+  if(message.type==='ADVENTURE_RESUME')perfectFormCombatPending=null;
+  else if(pending.id&&message.data?.id===pending.id&&['COMBAT_COMMAND_ACK','COMBAT_COMMAND_REJECTED'].includes(message.type)){
+   perfectFormCombatPending=null;
+   if(message.type==='COMBAT_COMMAND_REJECTED'){
+    logx(message.data.reason);
+    setTimeout(()=>{if(mpConnected())mpSend('REQUEST_STATE',{})},0);
+   }
+  }
+ }
+ return out;
+};
+const report=()=>({build:V,patched:[...PATCHED],patchedCount:PATCHED.size,battleRoarBasic:true,bloodrageSharedTrigger:true,
+  nextAttackConsumption:true,directDamageRouted:true,dynamicBoneMax:boneMax(),dynamicTotemMax:totemMax()});
+ globalThis.ascHeroCardParity33611=Object.assign(report,{perfectFormAttackProof,reservePerfectFormCombat});
  function mark(){try{globalThis.ASCENDANCE_BUILD=V;document.documentElement.dataset.ascendanceBuild=V;let e=document.querySelector('.frontVersion32714');if(e)e.textContent='v'+V}catch(_){}}
  mark();setTimeout(mark,250);setTimeout(mark,1800);setTimeout(mark,5200);setTimeout(mark,8200);
  logx('3.36.11 HERO CARD PARITY: full Hero-card trigger/Attack modifier audit layer loaded.');
