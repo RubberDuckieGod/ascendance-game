@@ -1190,14 +1190,14 @@ function validateEnemyAttackActor1074(g,attack,actor,q,commandId){
  if(receipt.attackers[attacker]||attacker!==actor&&Object.keys(receipt.attackers).some(h=>h!==actor))return 'This card play has already used its one granted Attack for that Hero or allied Hero.';
  receipt.attackers[attacker]={commandId,enemyId:q.enemy.roomEnemyId3301,eventId:attack.eventId};return null;
 }
-function prepareRowanQuarryAttack1061(g,q,attack,actor,incoming,mastersHuntPaid=false){
+function prepareRowanQuarryAttack1061(g,q,attack,actor,incoming,mastersHuntPaid=false,piercing=0){
  const claim=attack.rowanQuarry1061,hero='Rowan';
  if(claim===undefined)return null;
  const fail={error:'Rowan’s Quarry bonus requires the actual paid Attack on his current visible Quarry.'};
  if(actor!==hero||attack.attackerId!==hero||attack.isAttack!==true||attack.grant||
     g.phase!=='Hero Phase'||g.roomAuthority3300?.turnHero!==hero||
     statusRules33627.actionError(statusRules33627.body(g,hero)))return fail;
- const expected=healingSummons33627.rowanAttackQuote(g,hero,q.enemy,claim);
+ const expected=healingSummons33627.rowanAttackQuote(g,hero,q.enemy,piercing?{...claim,armor:claim.armor-piercing}:claim);
  const payment=enemyStore1074(g).heroActionSpends?.[hero];
  if(!expected||claim.enemyId!==expected.enemyId||Math.max(expected.minimum,expected.withoutBonus)!==incoming||
     !mastersHuntPaid&&(payment?.activation!==enemyGrantActivation1074(g,hero)||!(payment.rowanQuarryPaid1061>0)))return fail;
@@ -2082,6 +2082,11 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice}={}){
    (trial.adventureLog??=[]).unshift('Owlbear Fletching: +1 Weapon Bonus. The bundle is discarded.');
    fletchingSpent1061=true;
   }
+  const pierceClaim=attack.encounterPiercing1061;
+  const piercing=pierceClaim&&enemyWorld1074.encounterPiercingMath(
+   enemyWorld1074.encounterPiercingPlan(trial,attack.attackerId,q.enemy,attack),incoming,{...pierceClaim,armor:pierceClaim.remainingArmor});
+  if(pierceClaim!==undefined&&(!piercing||!isDeepStrictEqual(pierceClaim,piercing)))
+   return {error:'Prepared Bolt or Crushing Weight requires the equipped weapon’s first qualifying Attack and current Armor.'};
   const quiver=attack.deepQuiver1061;
   let damage=incoming;
   const precise=attack.preciseStrike1061;
@@ -2147,11 +2152,15 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice}={}){
    (trial.adventureLog??=[]).unshift(goblinbaneOil1061.message);
    goblinbaneOilSpent1061=true;
   }
-  const rowan=prepareRowanQuarryAttack1061(trial,q,attack,hero,incoming,!!(mastersHuntPlan&&attack.mastersHunt1061));
+  const ignored=piercing?.ignored||0;
+  const rowan=prepareRowanQuarryAttack1061(trial,q,attack,hero,incoming,!!(mastersHuntPlan&&attack.mastersHunt1061),ignored);
   if(rowan?.error)return rowan;
+  const attackBonus=Number(quiver!==undefined)+Number(precise!==undefined);
   if(rowan){
-   const attackBonus=Number(quiver!==undefined)+Number(precise!==undefined);
-   damage+=Math.max(rowan.minimum,rowan.withoutBonus+rowan.adjustment+attackBonus)-Math.max(rowan.minimum,rowan.withoutBonus+attackBonus);
+   damage+=Math.max(rowan.minimum,rowan.withoutBonus+rowan.adjustment+attackBonus+ignored)-Math.max(rowan.minimum,rowan.withoutBonus+attackBonus);
+  }else if(ignored){
+   const {minimum,withoutBonus}=piercing;
+   damage+=Math.max(minimum,withoutBonus+attackBonus+ignored)-Math.max(minimum,withoutBonus+attackBonus);
   }
   if(attack.isAttack)heroAttackValue1074.recordDeepQuiverAttack(trial,attack.attackerId,{eventId,weaponId:quiver?.weaponId??null});
   const hitKey=JSON.stringify([attack.attackerId,id]);
@@ -2218,7 +2227,8 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice}={}){
   const hp=Number(q.enemy.hp),result=withEnemyRules1074(trial,()=>enemyWorld1074.damageEnemy(trial,q.enemy,damage,
    {attackerId:attack.attackerId||null,attackerKind:attack.attackerKind,isAttack:!!attack.isAttack,weaponAttack,ranged:!!attack.ranged,melee:!!attack.melee,
     ...(heavyCrossbowAttack?{weaponId:'EQ054'}:{}),
-    damageType:String(attack.damageType||''),equipmentRider1061:equipmentRider,etchedWeapon1061:etching,recklessAssault1061:reckless,eventId},
+    damageType:String(attack.damageType||''),equipmentRider1061:equipmentRider,etchedWeapon1061:etching,recklessAssault1061:reckless,
+    encounterPiercing1061:piercing,eventId},
    {afterHeroDamage:recordHeroDamage,equipmentAttackId,
     wargHunterAttackId:paidFinaleStrike?healingSummons33627.perfectFinaleAttackFrame(finale.id):frameId?equipmentAttackId:eventId,
     dragonfireAttack:dragonfire,maulAttack:maulClaim!==undefined,chooseWandCurseHex,flamingLongswordRolls,log,consecrationCard33627:consecratingCard?.card.id,
@@ -2460,6 +2470,7 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice}={}){
  return {changed:true,trial,changes:clean,applied,covered,verifiedAttackers,verifiedAttackDamage,lavaAttacks,arcLightningChanged1061,entryLootChanged1061,whetstoneChanged1061,fletchingSpent1061,
   livingArrowUsed1061,goblinbaneOilSpent1061,divineResolve,rowanArrow1061,mastersHuntResult,titanOffer,furyResult,arcaneMissile1061,
   militiaSpearChanged:!isDeepStrictEqual(g[enemyWorld1074.militiaSpearField],trial[enemyWorld1074.militiaSpearField]),
+  encounterPiercingChanged:!isDeepStrictEqual(g.enemyRules1074?.receipts?.encounterPiercing1061,store.receipts?.encounterPiercing1061),
   concussiveChanged:!isDeepStrictEqual(g[enemyWorld1074.steelWarhammerField],trial[enemyWorld1074.steelWarhammerField]),
   sunderingChanged:!isDeepStrictEqual(g[enemyWorld1074.steelBattleAxeField],trial[enemyWorld1074.steelBattleAxeField]),
   wargHunterChanged:!isDeepStrictEqual(g.enemyRules1074?.receipts?.wargHunter1061,trial.enemyRules1074?.receipts?.wargHunter1061),timeStopSpent:!!timeStopCard,vaelisCardsPlayed,reprisalDefeats,resolvedVolatileAttack1061,overloadAttackCardId1061,consecratedChanged33627,consecratingCardPlayed33627,stormwovenChanged1061:stormwovenReprisals.length>0};
@@ -9244,6 +9255,8 @@ wss.on('connection',ws=>{
    const journalAttack=Array.isArray(cmd.enemyEvents1074)&&cmd.enemyEvents1074.some(event=>q004Journal1061.isOpeningScout(g,enemyMap3301(g).get(event.enemyId)?.enemy));
    const militiaSpearCombat=!!g[enemyWorld1074.militiaSpearField]&&Array.isArray(cmd.enemyEvents1074)&&
     cmd.enemyEvents1074.some(event=>event?.attack?.isAttack===true&&statusRules33627.wearWeapon(g,event.attack.attackerId,'EQ111'));
+   const encounterPiercingCombat=Array.isArray(cmd.enemyEvents1074)&&cmd.enemyEvents1074.some(event=>event?.attack?.isAttack===true&&
+    ['EQ128','EQ131'].includes(g.equipped?.[event.attack.attackerId]?.Weapon));
    const chiefBefore=g[q004Journal1061.chiefField];
    const chiefAttack=!!chiefBefore&&!chiefBefore.defeat&&Array.isArray(cmd.enemyEvents1074)&&cmd.enemyEvents1074.some(event=>
     q004Journal1061.boundChief(g,enemyMap3301(g).get(event.enemyId)?.enemy));
@@ -9253,7 +9266,7 @@ wss.on('connection',ws=>{
     statusRules33627.wearWeapon(g,event.attack.attackerId,'EQ114'));
    const rotCloudCombat=Array.isArray(cmd.enemyEvents1074)&&cmd.enemyEvents1074.some(event=>event?.attack?.isAttack===true&&
     event.attack.attackerId===hero&&event.attack.attackerKind==='hero'&&enemyWorld1074.enemyId(enemyMap3301(g).get(event.enemyId)?.enemy)==='E069');
-   const perfectFormBaseline=wargHunterCombat||arcLightningCombat||rotCloudCombat||militiaSpearCombat||searchEncounterCombat||drivingAttack||localStrike||journalAttack||chiefAttack||captainsOrders1061.record(g)?.stage==='alive'||firstDamageEquipment||preciseStrike||dragonStrike||recklessCombat||vampiricCombat||bloodletterCombat||furyCombat||maulCombat||tidalCombat||titanClaim||explosiveBoltClaim||heavyCrossbowCombat||dragonfireClaim||consecratingAttack||volatileReinforcedActive1061(g,hero)||cmd.weaponAttack33621?.runicRealityEcho1061!==undefined||cmd.weaponAttack33621?.runicTimeStop1061!==undefined||etchingClaim||mastersHuntClaim||rowanAttackClaim||lavaCombat||mayPauseNightstalker||livingArrowClaim||deepQuiverClaim||perfectFormPlan||activeHunt||activeBeastEncounter||encounterEffects1070.hazardCombatActive(g)||cmd.weaponAttack33621?.owlbearFletching1061||cmd.weaponAttack33621?.goblinbaneOil1061?{...scoutRoomBaseline1061(r),processedCombat3301:new Map(r.processedCombat3301),
+   const perfectFormBaseline=wargHunterCombat||arcLightningCombat||rotCloudCombat||militiaSpearCombat||encounterPiercingCombat||searchEncounterCombat||drivingAttack||localStrike||journalAttack||chiefAttack||captainsOrders1061.record(g)?.stage==='alive'||firstDamageEquipment||preciseStrike||dragonStrike||recklessCombat||vampiricCombat||bloodletterCombat||furyCombat||maulCombat||tidalCombat||titanClaim||explosiveBoltClaim||heavyCrossbowCombat||dragonfireClaim||consecratingAttack||volatileReinforcedActive1061(g,hero)||cmd.weaponAttack33621?.runicRealityEcho1061!==undefined||cmd.weaponAttack33621?.runicTimeStop1061!==undefined||etchingClaim||mastersHuntClaim||rowanAttackClaim||lavaCombat||mayPauseNightstalker||livingArrowClaim||deepQuiverClaim||perfectFormPlan||activeHunt||activeBeastEncounter||encounterEffects1070.hazardCombatActive(g)||cmd.weaponAttack33621?.owlbearFletching1061||cmd.weaponAttack33621?.goblinbaneOil1061?{...scoutRoomBaseline1061(r),processedCombat3301:new Map(r.processedCombat3301),
     enemyTombstones3301:new Set(r.enemyTombstones3301),combatResourceRebase1075:r.combatResourceRebase1075}:null;
    ensureResourceStore3310(r);const combatResourceBefore1075={baseSeq:Number(r.resourceSeq3310||0),hero,scope:enemyWorld1074.scope(g),round:Number(g.round||1),resources:resourceSnapshot3310(g)};r.combatResourceRebase1075=null;
    const battleBefore1058=C1058.battleBefore(g),beforeEvidence1058=partyResources1058.balances(g).evidence;
@@ -9475,13 +9488,14 @@ wss.on('connection',ws=>{
    if(nightstalkerOffer)g[garrukStatusReaction1061.field]={...nightstalkerOffer,fingerprint:extraTurnStatusFingerprint1061(g,t)};
    const q072Changed=q072Before&&['q072Boss','q072Defeat','phase2Immediate'].some(field=>!isDeepStrictEqual(q072Before[field],g.campaign.c56Quest?.flags?.[field]));
    if(q060Changed||q072Changed||kingDefeated||matronDefeated||chiefDefeated){ensureEnemyIds3301(g,r);r.revision=Number(r.revision||0)+1}
-   if(enemyProof1074.consecratedChanged33627||enemyProof1074.militiaSpearChanged)r.revision=Number(r.revision||0)+1;
+   if(enemyProof1074.consecratedChanged33627||enemyProof1074.militiaSpearChanged||enemyProof1074.encounterPiercingChanged)r.revision=Number(r.revision||0)+1;
    rememberCombatCommand3301(r,id);
    if(enemyProof1074.entryLootChanged1061)bumpExplore3305(r);
    if(result.changed){
     r.combatSeq3301=Number(r.combatSeq3301||0)+1;
     if(!saveRoomState(rn,r.latestState)&&perfectFormBaseline){
      Object.assign(r,perfectFormBaseline);
+     if(encounterPiercingCombat){rejectPerfectForm('The encounter Attack could not be saved. Try the same Attack.');return}
      if(enemyProof1074.militiaSpearChanged){rejectPerfectForm('Militia Spear Brace could not be saved. Try the same Attack.');return}
      if(enemyProof1074.arcLightningChanged1061){rejectPerfectForm('Arc Lightning could not be saved. Try the same Attack.');return}
      if(ordersAward1061){rejectPerfectForm('The Lookout Captain defeat could not be saved. Try it again.');return}

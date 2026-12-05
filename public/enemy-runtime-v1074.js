@@ -211,6 +211,8 @@ function incoming(en,amount,opts={},phaseBloodletterRolls){
  const weaponBasis=event.weaponAttackDamage1061??quiverDamage;
  delete event.deepQuiverDamage1061;
  delete event.weaponAttackDamage1061;
+ const piercing=W.encounterPiercingMath(W.encounterPiercingPlan(gg,event.attackerId,en,event),baseAmount,weaponBasis);
+ if(piercing)event.encounterPiercing1061=piercing;
  const roomBound=typeof mpMode!=='undefined'&&mpMode==='remote'&&typeof mpRoom!=='undefined'&&!!mpRoom;
  let preciseStrike=false;
  if(weaponBasis&&event.weaponAttack&&(!roomBound||online()&&mpJoinReady&&en.roomEnemyId3301)){
@@ -240,14 +242,19 @@ function incoming(en,amount,opts={},phaseBloodletterRolls){
   const rowanBasic=source?.basic&&(!heroAttack?.equipmentCard1061||heroAttack.equipmentCard1061==='BASIC');
   const rowanCard=source?.card?.id?.startsWith('H005-')&&(source.card.category==='Attack'||source.card.id==='H005-019')&&source.card.speed==='Action';
   if(event.attackerId==='Rowan'&&gg.phase==='Hero Phase'&&!event.grant&&(rowanBasic||rowanCard)){
-   rowanAttack=shared?.rowanAttackQuote(gg,'Rowan',en,quiverDamage);
+   const math=piercing?.ignored&&quiverDamage?{...quiverDamage,armor:quiverDamage.armor-piercing.ignored}:quiverDamage;
+   rowanAttack=shared?.rowanAttackQuote(gg,'Rowan',en,math);
    if(rowanAttack){
-    const {enemyId,minimum,withoutBonus,armor}=rowanAttack;
+    const {enemyId,minimum,withoutBonus}=rowanAttack,armor=quiverDamage.armor;
     event.rowanQuarry1061={enemyId,withoutBonus,minimum,armor,basic:rowanBasic===true,...(rowanCard?{cardUid:source.card.uid}:{})};
-    amount=Math.max(minimum,withoutBonus+rowanAttack.adjustment+Number(!!event.deepQuiver1061)+Number(preciseStrike));
+    amount=Math.max(minimum,withoutBonus+rowanAttack.adjustment+Number(!!event.deepQuiver1061)+Number(preciseStrike)+(piercing?.ignored||0));
    }
   }
   quiver?.recordDeepQuiverAttack(gg,event.attackerId,{eventId:event.eventId,weaponId:event.deepQuiver1061?.weaponId??null,overwatchUid:source?.overwatchUid});
+ }
+ if(!rowanAttack&&piercing?.ignored){
+  const {minimum,withoutBonus,ignored}=piercing,bonuses=Number(!!event.deepQuiver1061)+Number(preciseStrike);
+  amount+=Math.max(minimum,withoutBonus+bonuses+ignored)-Math.max(minimum,withoutBonus+bonuses);
  }
  const bow=globalThis.ascWorldTreeBow1061,bowTarget=W.find(gg,en);
  const bowSource=heroAttack&&livingArrowFrames.get(heroAttack);
@@ -3219,7 +3226,7 @@ function install(){
  const aldricAt=window.aldricBaseAttackValue;baseAttack.Aldric=()=>aldricAt()+(S.has(S.body(G(),'Aldric'),'Inspired')||G()?.inspired?1:0);const extraAr=window.extraArmor,extraAt=window.extraAttack;for(const h of Object.keys(baseArmor))if(!['Aldric','Lyra','Seraphine'].includes(h)){baseArmor[h]=()=>extraAr(h);baseAttack[h]=()=>extraAt(h)}
  for(const [name,who]of [['aldricArmor','Aldric'],['lyraArmor','Lyra'],['seraphineArmor','Seraphine'],['extraArmor',null]]){const old=window[name];window[name]=function(h){h=who||h;let n=num(old.apply(this,arguments));if(enemyAttack&&suppressed(h)){const base=ascHeroStats33628?.get(h,num(G().levels?.[h],1))?.armor||0;n=S.armorValue(S.body(G(),h),base+num(equipmentArmor(h)))}return Math.max(0,n+W.buffs(G(),h,'armor')+(W.state(G()).pieces.some(p=>p.key===W.key(heroPos(h))&&p.kind==='WebZone')?-1:0))}}
  for(const [name,who]of [['aldricBaseAttackValue','Aldric'],['lyraAttackValue','Lyra'],['seraphineAttackValue','Seraphine'],['extraAttack',null]]){const old=window[name];window[name]=function(h){h=who||h;return Math.max(0,num(old.apply(this,arguments))+attackBannerBonus(h)-shamanicTotemPenalty(h)+W.buffs(G(),h,'attack')-(heroAttack?.targetUid?W.enemyAttackPenalty(G(),W.find(G(),heroAttack.targetUid)?.en||{},currentHeroAttack(W.find(G(),heroAttack.targetUid)?.en||{}),options()):0))}}
- const armor0=window.effArmor;window.effArmor=function(en){if(!handles(en))return armor0.apply(this,arguments);const print=C.byId[W.enemyId(en)],base=num(en.__c34BaseArmor??en.__c56BaseArmor??en.armor,print.armor),status=S.armorValue(en,base+(S.has(en,'Guarded')?1:0));return Math.max(0,status+W.enemyArmor(G(),en,currentHeroAttack(en),options()))};
+ const armor0=window.effArmor;window.effArmor=function(en){if(!handles(en))return armor0.apply(this,arguments);return W.effectiveEnemyArmor(G(),en,currentHeroAttack(en),options())};
  window.ascLevel3360?.reconnectEnemyArmor?.();
  const atk0=window.enemyAttackValue322;window.enemyAttackValue322=function(en,p,target){if(enemyAttack?.en===en)return enemyAttack.attack;if(!handles(en))return atk0.apply(this,arguments);const previewTarget=target?.key?target:target&&Number.isFinite(target.x)&&Number.isFinite(target.y)?{...target,key:W.key(target)}:target?.id||null;return Math.max(0,effAttack(en)+num(W.attackMods(G(),en,previewTarget,{preview:true},options()).attackBonus))};
  const ignore0=window.enemyArmorIgnore322;window.enemyArmorIgnore322=function(en){return enemyAttack?.en===en?enemyAttack.ignore:ignore0.apply(this,arguments)};

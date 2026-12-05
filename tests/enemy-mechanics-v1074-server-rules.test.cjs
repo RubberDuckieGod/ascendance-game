@@ -7873,3 +7873,97 @@ test('EQ005 Rot Cloud completes the other damage when one combat command defeats
  assert.deepEqual(Sword.uses(after),[one.holdTheLineReceipt1061]);
  assert.equal(W.state(after).pending.some(Sword.isDamageChoice),false);
 });
+
+for(const [weapon,price] of [['EQ128',40],['EQ131',35]])test(`${weapon} is bought as finite Lost Merchant stock and remains equipped through rejoin`,async()=>{
+ const {a,b,name}=await room('E025',{setup(g,enemy){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.gold=100;
+  g.tiles['0,0']={...g.tiles['0,0'],terrain:'Forest',searchCount:0,searchLimit:1,enemies:[]};
+  g.tiles['1,0'].enemies=[enemy];
+  g.equipmentDecks={Common:[weapon]};
+  g.searchDeck=[{id:'SD080',name:'Lost Merchant',elig:['Forest']}];
+ }});
+ const draw=await a.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:'0,0',eligibleCardIds:['SD080']});
+ assert.equal(draw.type,'EXPLORATION_COMMAND_ACK',draw.data.reason);
+ const found=await a.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE');
+ assert.equal(found.data.result.lostMerchant1061.opened,true);
+ const before=(await b.canonical()).data.game;
+ const purchased=await a.rpc('MECHANICS_COMMAND','MERCHANT_BUY',{itemId:weapon,kind:'equipment',
+  baseResourceSeq:before.resourceAuthority3310.seq,quotedPrice:price});
+ assert.equal(purchased.type,'MECHANICS_COMMAND_ACK',purchased.data.reason);
+ const snapshot=copy((await a.wait(a.send('REQUEST_RESOURCE_STATE',{}),m=>m.type==='RESOURCE_STATE')).data);
+ const copyIndex=snapshot.resources.inventory.Lyra.findIndex(item=>item.id===weapon);
+ assert.equal(copyIndex,0);assert.equal(snapshot.resources.inventory.Lyra[copyIndex].qty,1);
+ assert.equal(snapshot.resources.gold,100-price);assert.deepEqual(snapshot.resources.equipmentDecks.Common,[]);
+ snapshot.resources.inventory.Lyra.splice(copyIndex,1);
+ snapshot.resources.equipped.Lyra.Weapon=weapon;
+ const equipped=await a.rpc('RESOURCE_COMMAND','',{baseSeq:snapshot.seq,resources:snapshot.resources});
+ assert.equal(equipped.type,'RESOURCE_COMMAND_ACK',equipped.data.reason);
+ const token=(await a.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token,ended=once(a.ws,'close');a.ws.terminate();await ended;
+ const resumed=await connect(name,'Lyra');
+ await resumed.wait(resumed.send('JOIN',{rejoinToken3321:token}),m=>m.type==='ROOM_STATE');
+ const saved=(await resumed.canonical()).data.game;
+ assert.equal(saved.equipped.Lyra.Weapon,weapon);assert.deepEqual(saved.inventory.Lyra,[]);
+ assert.deepEqual(saved.equipmentDecks.Common,[]);assert.equal(saved.gold,100-price);
+});
+
+for(const weapon of ['EQ128','EQ131'])test(`${weapon} verifies its first qualifying Armor bypass and saves the Encounter use`,async()=>{
+ const ranged=weapon==='EQ128',hero='Lyra',token=`${weapon}-owned-encounter`;
+ const {a,b,name}=await room('E025',{enemy:{encounterToken:token,hp:30,max:30},setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.activeEncounter320={token,id:'EN001'};
+  g.equipped[hero].Weapon=weapon;
+  g.equipmentDecks={Common:[]};
+  if(ranged){g.tiles['1,0'].enemies=g.tiles['0,0'].enemies;g.tiles['0,0'].enemies=[];}
+  else g.tiles['0,0'].enemies.push({...C.get('E002'),enemyId:'E002',enemyUid1074:'armor-zero-archer',hp:20,max:20,
+   encounterToken:token,conditions:[]});
+ }});
+ let retry,lastPiercing;
+ const strike=async(target,ignored,{breakSave=false}={})=>{
+  const paid=await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:'basic-attack-payment',combatPending33621:true});
+  assert.equal(paid.type,'TURN_COMMAND_ACK',paid.data.reason);
+  const live=(await a.canonical()).data.game,trial=copy(live),entry=W.find(trial,target,false),enemy=entry.en;
+  const attack={attackerId:hero,attackerKind:'hero',isAttack:true,weaponAttack:true,ranged,melee:!ranged,damageType:'Physical',
+   eventId:`${weapon}-attack-${++eventSerial}`};
+  const armor=W.effectiveEnemyArmor(trial,enemy,attack),withoutBonus=4-armor,minimum=1,incoming=Math.max(minimum,withoutBonus);
+  const plan=W.encounterPiercingPlan(trial,hero,enemy,attack);
+  const pierced=W.encounterPiercingMath(plan,incoming,{armor,minimum,withoutBonus});
+  assert.equal(pierced?.ignored??0,ignored);
+  if(pierced)attack.encounterPiercing1061=pierced;
+  const expected=W.damageEnemy(trial,enemy,Math.max(minimum,withoutBonus+ignored),attack).damage;
+  const packet={id:`${weapon}-COMBAT-${eventSerial}`,changes:[{enemyId:target,hpDelta:-expected}],
+   enemyEvents1074:[{enemyId:target,attack,incoming,afterDamage:expected,beforeState:copy(W.find(live,target,false).en.enemyState1074||{})}]};
+  const before=W.find(live,target,false).en.hp;
+  if(!pierced&&lastPiercing){
+   const oldClaim=copy(packet);oldClaim.id+='-already-spent';oldClaim.enemyEvents1074[0].attack.encounterPiercing1061=lastPiercing;
+   assert.match((await a.rpc('COMBAT_COMMAND','',oldClaim)).data.reason,/first qualifying Attack/);
+  }
+  if(breakSave){
+   const file=path.join(dir,name+'.json');fs.mkdirSync(file+'.tmp');
+   try{assert.match((await a.rpc('COMBAT_COMMAND','',packet)).data.reason,/encounter Attack could not be saved/);}
+   finally{fs.rmdirSync(file+'.tmp');}
+   const rolledBack=(await b.canonical()).data.game;
+   assert.equal(W.find(rolledBack,target,false).en.hp,before);
+   assert.equal(W.state(rolledBack).receipts.encounterPiercing1061?.[hero]?.[weapon],undefined);
+  }
+  const settled=await a.rpc('COMBAT_COMMAND','',packet);
+  assert.equal(settled.type,'COMBAT_COMMAND_ACK',settled.data.reason);
+  assert.equal(W.find((await b.canonical()).data.game,target,false).en.hp,before-expected);
+  if(pierced){retry=attack.eventId;lastPiercing=pierced;}
+ };
+ const enemies=W.all((await b.canonical()).data.game),bear=enemies.find(row=>W.enemyId(row.en)==='E025').en.roomEnemyId3301;
+ if(!ranged)await strike(enemies.find(row=>W.enemyId(row.en)==='E002').en.roomEnemyId3301,0);
+ await strike(bear,1,{breakSave:true});
+ const first=(await b.canonical()).data.game,firstUse=W.state(first).receipts.encounterPiercing1061?.[hero]?.[weapon];
+ assert.deepEqual(Object.values(firstUse),[{eventId:retry}]);
+ await strike(bear,0);
+ const credential=(await a.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token,ended=once(a.ws,'close');a.ws.terminate();await ended;
+ const resumed=await connect(name,hero);
+ await resumed.wait(resumed.send('JOIN',{rejoinToken3321:credential}),m=>m.type==='ROOM_STATE');
+ for(const saved of [(await resumed.canonical()).data.game,JSON.parse(fs.readFileSync(path.join(dir,name+'.json'),'utf8')).state.game]){
+  assert.deepEqual(W.state(saved).receipts.encounterPiercing1061?.[hero]?.[weapon],firstUse);
+  const enemy=W.find(saved,bear,false).en;
+  assert.equal(W.encounterPiercingPlan(saved,hero,enemy,{isAttack:true}),null);
+  assert.equal(enemy.hp,25);
+ }
+});
