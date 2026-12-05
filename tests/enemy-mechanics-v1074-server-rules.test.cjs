@@ -4934,6 +4934,77 @@ for(const scenario of [
  assert.deepEqual(closed.encDiscard,[]);
 });
 
+for(const skipped of [false,true])test(`SD045 draws the searching Hero’s own card and bottoms Quiet Discovery with ${skipped?'a skipped card':'no skipped cards'}`,async()=>{
+ const searchCards=[
+  {id:'SD095',uid:'quiet-skipped',name:'Old Kingdom Inscription',elig:['Ruins','Crypt','Ancient']},
+  {id:'SD045',uid:'quiet-physical-search',name:'Quiet Discovery',elig:['Any']},
+  {id:'SD076',uid:'quiet-next-hunter',name:'Wounded Hunter',elig:['Forest','Hills','Road']},
+  {id:'SD071',uid:'quiet-next-silence',name:'Unnatural Silence',elig:['Forest','Ruins','Cave']},
+ ];
+ const card=(id,uid)=>({id,uid,name:uid});
+ const {a,b,name}=await room('E001',{setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  Object.assign(g.tiles['0,0'],{id:'L001',name:'Forest Path',terrain:'Forest',traits:['Outdoor'],
+   searchLimit:2,searchCount:0,enemies:[],revealed:true});
+  g.hero.x=1;
+  g.heroDeck=[card('H001-001','quiet-Aldric')];
+  g.lyraDeck=[card('H002-003','quiet-turn-one'),card('H002-004','quiet-turn-two'),
+   card('H002-001','quiet-draw'),card('H002-002','quiet-next')];
+  g.searchDeck=searchCards.slice(skipped?0:1);
+  g.partySearchDiscard1058=[{id:'SD010',uid:'quiet-existing-discard'}];
+ }});
+ assert.equal((await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-2})).type,'TURN_COMMAND_ACK');
+ const drawn=await a.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:'0,0',eligibleCardIds:['SD045','SD076','SD071']});
+ assert.equal(drawn.type,'EXPLORATION_COMMAND_ACK',drawn.data.reason);
+ assert.equal(drawn.data.result.pending.card.uid,'quiet-physical-search');
+ assert.deepEqual(drawn.data.result.pending.skipped.map(c=>c.uid),skipped?['quiet-skipped']:[]);
+ const initial=(await a.canonical()).data;
+ assert.equal(initial.game.lyra.actions,0);
+ assert.deepEqual(initial.game.lyraHand.map(c=>c.uid),['quiet-turn-one','quiet-turn-two']);
+ assert.equal((await b.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE')).type,'EXPLORATION_COMMAND_REJECTED');
+ const resolve=()=>a.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',{id:'QUIET-DISCOVERY-RESOLVE'});
+ const file=path.join(dir,name+'.json');
+ if(!skipped){
+  fs.mkdirSync(file+'.tmp');
+  try{
+   assert.match((await resolve()).data.reason,/could not be saved/);
+   const kept=(await b.canonical()).data;
+   assert.deepEqual(kept.game.lyraHand,initial.game.lyraHand);
+   assert.deepEqual(kept.game.searchDeck,initial.game.searchDeck);
+   assert.equal(kept.explorationAuthority3305.pendingByHero.Lyra.card.uid,'quiet-physical-search');
+  }finally{fs.rmdirSync(file+'.tmp')}
+ }
+ const open=await resolve();
+ assert.equal(open.type,'EXPLORATION_COMMAND_ACK',open.data.reason);
+ assert.deepEqual(open.data.result.quietDiscovery1061,{drawn:1});
+ assert.ok(open.data.heroState?.heroes?.Lyra);
+ assert.equal((await resolve()).data.duplicate,true);
+ const result=(await b.canonical()).data.game;
+ assert.deepEqual(result.lyraHand.map(c=>c.uid),['quiet-turn-one','quiet-turn-two','quiet-draw']);
+ assert.deepEqual(result.lyraDeck.map(c=>c.uid),['quiet-next']);
+ assert.deepEqual(result.heroDeck.map(c=>c.uid),['quiet-Aldric']);
+ assert.equal(result.searchDeck.at(-1).uid,'quiet-physical-search');
+ const prefix=result.searchDeck.slice(0,-1).map(c=>c.uid);
+ assert.deepEqual(skipped?prefix.sort():prefix,skipped?['quiet-next-hunter','quiet-next-silence','quiet-skipped']:['quiet-next-hunter','quiet-next-silence']);
+ assert.deepEqual(result.partySearchDiscard1058.map(c=>c.uid),['quiet-existing-discard']);
+ assert.equal(result.tiles['0,0'].searchCount,1);
+ assert.equal(result.lyra.actions,0);
+ const after=(await b.canonical()).data,stale=copy(after);
+ for(const key of ['lyraHand','lyraDeck','searchDeck'])stale.game[key]=copy(initial.game[key]);
+ assert.ok(await patch(b,stale));
+ const token=(await a.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+ const closed=once(a.ws,'close');a.ws.close();await closed;
+ const owner=await connect(name,'Lyra');
+ await owner.wait(owner.send('JOIN',{rejoinToken3321:token}),m=>m.type==='ROOM_STATE');
+ const restored=(await owner.canonical()).data.game;
+ const disk=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+ for(const g of [restored,disk]){
+  assert.deepEqual(g.searchDeck,result.searchDeck);
+  assert.deepEqual(g.lyraHand,result.lyraHand);
+  assert.deepEqual(g.lyraDeck,result.lyraDeck);
+ }
+});
+
 test('SD090 waits across the exact Scout Patrol and ignores a different Encounter Enemy',{timeout:20000},async()=>{
  const {a,b,name}=await room('E004',{setup(g,en){
   Object.assign(g.campaign,{currentQuest:'Q003',activeEvent:'WE001',questStatus:{Q003:'Available'}});
