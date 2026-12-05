@@ -30,7 +30,7 @@ function install(){
   return {error:'Unresolved Encounter choices.'};
  }
  function recordSearchGold(row,prior){
-  if(row)window.ascHotfix1067.ledger(g,prior,{source:'Search reward',hero:row.hero,cardId:row.searchId,detail:row.encounterName});
+  if(row&&!row.wagonWreck)window.ascHotfix1067.ledger(g,prior,{source:'Search reward',hero:row.hero,cardId:row.searchId,detail:row.encounterName});
  }
  const before=window.resolveEnc;window.resolveEnc=async function(){
   const pending=typeof pEnc==='undefined'?null:pEnc;
@@ -71,13 +71,14 @@ function install(){
    }else{
     const old=g.goldLedger1067||window.ascHotfix1067.ledger(g);window.ascHotfix1067.ledger(preview.game,old,{source:'Encounter reward / cost',hero:h,cardId:p.card.id,detail:p.card.name});
     Object.assign(g,preview.game);result=preview.result;
-    if(localSearchGold)recordSearchGold(searchGold.bind(g,p,result.spawned).award,g.goldLedger1067);
+    if(localSearchGold||result.standaloneWagon)recordSearchGold(searchGold.bind(g,p,result.spawned,{standaloneWagon:result.standaloneWagon}).award,g.goldLedger1067);
     if(p.firstVisitTileKey)window.ascFirstVisit1061?.finish?.(g,p.firstVisitTileKey);
    }
    if(pEnc===pending||pEnc?.card?.id===p.card.id)pEnc=null;
    if(!pEnc)document.querySelector('#encPanel')?.classList.add('hidden');
-   if(localSearchGold&&searchGold.wagonFollowUp(p)&&!pEnc){
-    window.startEncounter('Search Card Follow-up',{...p.origin,fixedSeverity:3,searchRewardFollowUp1061:p.encounterSerial33621});
+   if(!online()&&(result.standaloneWagon||localSearchGold&&searchGold.wagonFollowUp(p))&&!pEnc){
+    const source=result.standaloneWagon?'Supply Wagon Wreck Follow-up':'Search Card Follow-up';
+    window.startEncounter(source,{...p.origin,fixedSeverity:3,searchRewardFollowUp1061:p.encounterSerial33621});
    }
    for(const message of result?.messages||[])log(p.card.name+': '+message);
    log('Encounter resolved: '+p.card.id+' '+p.card.name+'.');render();if(!online())mpScheduleState();

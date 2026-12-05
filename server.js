@@ -5910,7 +5910,8 @@ function settleBeastRewards1061(r,game,completedRound){
  const paid=awards.find(award=>award.gold>0);
  if(paid)r.goldContext1067={source:'Encounter reward',hero:paid.hero,cardId:paid.cardId,detail:paid.name||'Beastmaster Hunt'};
  const searchAwards=searchTravelGold1061.settle(game);
- if(searchAwards.length)r.goldContext1067=searchTravelGold1061.goldContext(searchAwards);
+ const searchGoldContext=searchTravelGold1061.goldContext(searchAwards);
+ if(searchGoldContext)r.goldContext1067=searchGoldContext;
  return [...awards,...searchAwards];
 }
 function bindFirstVisitCache1061(r,pending,result){
@@ -5922,7 +5923,7 @@ function bindFirstVisitCache1061(r,pending,result){
   !merchantTerrain33627.guardedMerchant(game,pending.encounterSerial33621)&&last?.id===pending.card.id?game.encDiscard.pop():null;
  let followUpSerial;
  if(pending.card.id==='EN027'&&Number(pending.severity)>=7){
-  const followUp=drawEncounter3305(r,pending.hero,{source:'First Visit Follow-up',origin:pending.origin,fixedSeverity:3});
+  const followUp=drawEncounter3305(r,pending.hero,{source:'First Visit Follow-up',origin:pending.origin},null,3);
   if(followUp.error)return followUp;
   if(followUp.pending){
    const next=r.explorePending3305[pending.hero];
@@ -6128,7 +6129,7 @@ function quietRoadRollBonus3305(g){
  const modifier=Number(g.searchNextEncounterMod||0);
  return Number.isSafeInteger(modifier)&&modifier>0?modifier:0;
 }
-function drawEncounter3305(r,hero,cmd,searchPending=null){
+function drawEncounter3305(r,hero,cmd,searchPending=null,followUpSeverity=null){
  const g=gameFromRoom3300(r),prior=r.explorePending3305?.[hero];if(prior&&prior!==searchPending)return {error:'This Hero already has a room-owned prompt pending.'};
  if(scoutPatrol1061.watchtowerPending(g))return {error:'Finish the Watchtower Patrol Encounter Deck choice before drawing.'};
  const source=String(cmd.source||'Encounter'),origin=clone3301(cmd.origin||{}),firstVisitTileKey=source==='First Visit'?String(origin.firstVisitTileKey||`${Math.trunc(Number(origin.x)||0)},${Math.trunc(Number(origin.y)||0)}`):'';
@@ -6186,7 +6187,7 @@ function drawEncounter3305(r,hero,cmd,searchPending=null){
   index=merchantTerrain33627.eligibleEncounterIndex(g.encDeck,encounterLocation);
  }
  const [card]=g.encDeck.splice(index,1),printedHazard=['EN007','EN010','EN021'].includes(card.id);
- const forced=firstVisitTileKey?g.forceNextEncounterSeverity320:printedHazard&&!searchPending?undefined:cmd.fixedSeverity;
+ const forced=followUpSeverity??(firstVisitTileKey?g.forceNextEncounterSeverity320:printedHazard&&!searchPending?undefined:cmd.fixedSeverity);
  const fixed=parseFixedSeverity3305(forced??card.fixedSeverity??card.severity),base=fixed===null?crypto.randomInt(1,7):null;
  // Canonical Search continuations already include this saved roll modifier.
  const quietRoadBonus=fixed===null&&!searchPending?quietRoadRollBonus3305(g):0;
@@ -8849,7 +8850,8 @@ wss.on('connection',ws=>{
     const result=scoutPatrol1061.choose(g,hero,cmd);
     if(result.error){reject(result.error);return;}
     const awards=searchTravelGold1061.settle(g);
-    if(awards.length)r.goldContext1067=searchTravelGold1061.goldContext(awards);
+    const searchGoldContext=searchTravelGold1061.goldContext(awards);
+    if(searchGoldContext)r.goldContext1067=searchGoldContext;
     const cacheAwards=settleFirstVisitCaches1061(r,g);
     if(awards.length||cacheAwards.length){
      ensureResourceStore3310(r);r.resourceSeq3310++;
@@ -8909,9 +8911,12 @@ wss.on('connection',ws=>{
    const poisonousSporesTransaction=op==='SEARCH_RESOLVE'&&pending?.kind==='search'&&
     exploreCardKey3305(pending.card)==='SD048'&&(g.campaign?.currentQuest==='Q039'||getHeroActions3300(g,hero)===0)||
     g.campaign?.currentQuest==='Q039'&&op==='ENCOUNTER_RESOLVE'&&pending?.kind==='encounter'&&exploreCardKey3305(pending.card)==='EN061';
-   const searchTravelGoldTransaction=op==='ENCOUNTER_RESOLVE'&&searchTravelGold1061.linked(g,pending);
+   const travelRewardLink=op==='ENCOUNTER_RESOLVE'&&searchTravelGold1061.linked(g,pending);
+   const wagonFollowUp=op==='ENCOUNTER_RESOLVE'&&searchTravelGold1061.wagonFollowUp(pending)&&
+    !searchTravelGold1061.wagonFirstVisitCache(g,pending);
+   const searchTravelGoldTransaction=travelRewardLink||wagonFollowUp;
    if(searchTravelGoldTransaction&&cmd.encounterSerial33621!==pending.encounterSerial33621){
-    reject('Resolve the current Search Encounter.');return;
+    reject(wagonFollowUp||travelRewardLink.wagonWreck?'Resolve the current Supply Wagon Wreck Encounter.':'Resolve the current Search Encounter.');return;
    }
    const cacheResolve=op==='ENCOUNTER_RESOLVE'&&firstVisitCache1061.identify(g,pending);
    if(cacheResolve&&cmd.encounterSerial33621!==pending.encounterSerial33621){reject('Resolve the current First Visit Encounter.');return;}
@@ -8940,14 +8945,14 @@ wss.on('connection',ws=>{
    const oakTransaction=op==='ANCIENT_WISDOM_1061'||(['EXPLORE_PLACE','EXPLORE_DIRECT_PLACE'].includes(op)&&cmd.tileId==='L045');
    const arrowsResolve=op==='ENCOUNTER_RESOLVE'&&encounterEffects1070.arrowsOfDead(pending?.card?.id);
    const explicitEncounterResolve=arrowsResolve||op==='ENCOUNTER_RESOLVE'&&
-    (['EN020','EN023'].includes(pending?.card?.id)||encounterEffects1070.protectedHazard(pending?.card?.id));
-   const tracksEncounter=card=>['EN015','EN020','EN022','EN023'].includes(card?.id)||encounterEffects1070.regionalHazardCard(card?.id)||
+    (['EN020','EN023','EN027'].includes(pending?.card?.id)||encounterEffects1070.protectedHazard(pending?.card?.id));
+   const tracksEncounter=card=>['EN015','EN020','EN022','EN023','EN027'].includes(card?.id)||encounterEffects1070.regionalHazardCard(card?.id)||
     encounterEffects1070.protectedHazard(card?.id)||encounterEffects1070.arrowsOfDead(card?.id);
    const drawLocation=op==='ENCOUNTER_DRAW'&&g.tiles?.[cmd.origin?.firstVisitTileKey||
     enemyWorld1074.key(cmd.origin||statusRules33627.position(g,hero))];
    const drawIndex=op==='ENCOUNTER_DRAW'?merchantTerrain33627.eligibleEncounterIndex(g.encDeck,drawLocation):-1;
    const nextEncounter=g.encDeck?.[drawIndex];
-   const patrolSkipped=op==='ENCOUNTER_DRAW'&&g.encDeck?.slice(0,drawIndex<0?g.encDeck.length:drawIndex).some(card=>['EN015','EN022','EN023'].includes(card.id));
+   const patrolSkipped=op==='ENCOUNTER_DRAW'&&g.encDeck?.slice(0,drawIndex<0?g.encDeck.length:drawIndex).some(card=>['EN015','EN022','EN023','EN027'].includes(card.id));
    const explicitEncounterDraw=op==='ENCOUNTER_DRAW'&&(patrolSkipped||(nextEncounter?tracksEncounter(nextEncounter):g.encDiscard?.some(tracksEncounter)));
    if(explicitEncounterResolve&&cmd.encounterSerial33621!==pending.encounterSerial33621){reject('Resolve the current '+pending.card.name+' Encounter.');return;}
    if(arrowsResolve&&cmd.spawnedEnemies?.length){reject('Reload the latest rules to resolve the printed Arrows of the Dead Enemies.');return;}
@@ -9048,7 +9053,8 @@ wss.on('connection',ws=>{
      r.latestState.game=outcome.game;result=outcome.result;
      const searchAwards=searchTravelGold1061.settle(outcome.game);
      if(searchAwards.length){
-      r.goldContext1067=searchTravelGold1061.goldContext(searchAwards);
+      const searchGoldContext=searchTravelGold1061.goldContext(searchAwards);
+      if(searchGoldContext)r.goldContext1067=searchGoldContext;
       result.resourceChanged=true;result.fullStateChanged=true;
      }
     }
@@ -9073,17 +9079,21 @@ wss.on('connection',ws=>{
    if(result?.error){if(debrisTransaction||guardedMerchantTransaction||scoutPatrolRoll||scoutPatrolTransaction||searchTravelGoldTransaction||poisonousSporesTransaction||mapTransaction||quietRoadTransaction||hiddenTrailTransaction||signalTransaction||ambushSearchTransaction||warPartySearchTransaction||cacheTransaction||ledgerTransaction||searchRewardTransaction||beastTransaction||compassTransaction)Object.assign(r,explorationBaseline);reject(result.error);return}
    if(searchTravelGoldTransaction&&result?.changed&&!r.explorePending3305[hero]){
     const encounterGame=gameFromRoom3300(r);
-    const bonus=searchTravelGold1061.bind(encounterGame,pendingBefore33010,result.spawned);
+    const bonus=searchTravelGold1061.bind(encounterGame,pendingBefore33010,result.spawned,{standaloneWagon:result.standaloneWagon});
     if(bonus.registered)result.fullStateChanged=true;
     if(bonus.registered&&searchTravelGold1061.wagonFollowUp(pendingBefore33010)){
-     const followUp=drawEncounter3305(r,hero,{source:'Search Card Follow-up',origin:pendingBefore33010.origin,fixedSeverity:3});
+     const source=result.standaloneWagon?'Supply Wagon Wreck Follow-up':'Search Card Follow-up';
+     const followUp=drawEncounter3305(r,hero,{source,origin:pendingBefore33010.origin},null,3);
      if(followUp.error){Object.assign(r,explorationBaseline);reject(followUp.error);return}
-     if(followUp.pending&&searchTravelGold1061.continueWith(encounterGame,pendingBefore33010.encounterSerial33621,r.explorePending3305[hero])){
-      result.pending=clone3301(r.explorePending3305[hero]);
+     const next=r.explorePending3305[hero];
+     if(!searchTravelGold1061.continueWith(encounterGame,pendingBefore33010.encounterSerial33621,next)){
+      Object.assign(r,explorationBaseline);reject('The required Supply Wagon Wreck Encounter could not be saved. Retry the current Encounter.');return;
      }
+     result.pending=clone3301(next);
     }
     if(bonus.award){
-     r.goldContext1067=searchTravelGold1061.goldContext([bonus.award]);
+     const searchGoldContext=searchTravelGold1061.goldContext([bonus.award]);
+     if(searchGoldContext)r.goldContext1067=searchGoldContext;
      result.resourceChanged=true;
     }
    }

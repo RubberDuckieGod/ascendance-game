@@ -124,6 +124,7 @@ function eligibleEncounterIndex(deck,location){
   if(card.id==='EN015')return printedTerrain==='road';
   if(card.id==='EN022')return ['road','ruins','hills'].includes(printedTerrain);
   if(card.id==='EN023')return ['road','plains','forest'].includes(printedTerrain);
+  if(card.id==='EN027')return ['road','plains'].includes(printedTerrain);
   return true;
  });
 }
