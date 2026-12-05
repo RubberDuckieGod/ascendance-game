@@ -5,7 +5,7 @@ async function open(page, answer = '1') {
   const prompts = [];
   page.on('dialog', async dialog => {
     prompts.push(dialog.message());
-    if (dialog.type() === 'prompt') await dialog.accept(answer);
+    if (dialog.type() === 'prompt' && answer !== null) await dialog.accept(answer);
     else await dialog.dismiss();
   });
   await page.goto('/', { waitUntil: 'domcontentloaded' });
@@ -98,7 +98,7 @@ test('H003-001 Radiant Strike cannot spend against an Undead target in a connect
   expect(result).toEqual({ base: result.base, damage: 0, actions: 3, hand: ['catalogue-played'], discard: [] });
 });
 
-function prepareHuntersShot({ markedIndex, distance = 0, protectedTarget = false, openingHand = false }) {
+function prepareHuntersShot({ markedIndex, distance = 0, protectedTarget = false, omitFirst = false, openingHand = false }) {
   const origin = g.tiles['0,0'];
   Object.assign(origin, { special: 'None.', traits: [], ongoing: 'None.', enemies: [],
     edges: { N: false, S: false, E: true, W: true }, visited: true, enc: false });
@@ -118,6 +118,7 @@ function prepareHuntersShot({ markedIndex, distance = 0, protectedTarget = false
   }
   g.equipped.Rowan = { Weapon: null, Armor: null, Shield: null, Offhand: null, Accessory: [] };
   for (const [index, name] of ['First Enemy', 'Selected Enemy'].entries()) {
+    if (!index && omitFirst) continue;
     const enemy = encounterEnemy320('E001');
     Object.assign(enemy, { name, hp: 20, max: 20, armor: index && protectedTarget ? extraAttack('Rowan') - 1 : 0,
       conditions: index === markedIndex ? ['Marked'] : [] });
@@ -146,7 +147,7 @@ for (const setup of [
   { markedIndex: 1, distance: 3 },
   { markedIndex: 1, distance: 3, protectedTarget: true },
 ]) {
-  test(`H005-001 Hunter's Shot draws only for the selected Enemy (Marked index ${setup.markedIndex}, Protected ${Boolean(setup.protectedTarget)})`, async ({ page }) => {
+  test(`H005-001 Hunter's Shot draws only for the selected Enemy (Marked index ${setup.markedIndex}${setup.protectedTarget ? ', Protected' : ''})`, async ({ page }) => {
     const prompts = await open(page, '2');
     await page.evaluate(({ setup, source }) => {
       init('Q003', ['Rowan']);
@@ -164,6 +165,25 @@ for (const setup of [
     expect(actual.actions).toBe(2);
     expect(actual.hand).toEqual(setup.markedIndex ? ['expected-draw'] : []);
     expect(actual.discard).toEqual(['tested-shot']);
+  });
+}
+
+for (const scenario of [
+  { name: 'an Enemy four connections away', distance: 4, omitFirst: true, answer: '2' },
+  { name: 'a canceled choice', distance: 3, omitFirst: false, answer: null },
+]) {
+  test(`H005-001 Hunter's Shot preserves card zones and Actions after ${scenario.name}`, async ({ page }) => {
+    await open(page, scenario.answer);
+    await page.evaluate(({ setup, source }) => {
+      init('Q003', ['Rowan']);
+      lobbyClose();
+      g.round = 2;
+      (0, eval)(`(${source})`)(setup);
+    }, { setup: { ...scenario, markedIndex: 1 }, source: prepareHuntersShot.toString() });
+    const before = await inspectHuntersShot(page);
+    await playHuntersShot(page);
+    expect(await inspectHuntersShot(page)).toEqual(before);
+    expect(before).toMatchObject({ actions: 3, hand: ['tested-shot'], discard: [] });
   });
 }
 

@@ -11,7 +11,7 @@ const cacheDraw={source:'First Visit',origin:{x:1,y:0,firstVisitTileKey:'1,0'}};
 const cacheSpawn=(id,hp=2)=>({tileKey:'1,0',clientSpawnId:id,enemy:{workbookId:'E001',type:'E001',name:'Goblin Raider',hp,max:6,conditions:[]}});
 const loot=(id,qty)=>({key:`loot:${id}`,kind:'loot',id,qty});
 
-async function cacheRoom(t,id,encounters,stock,carried=[],equipmentDecks){
+async function cacheRoom(t,id,encounters,stock,carried=[],equipmentDecks,configure){
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-first-visit-cache-room-')),p=await port(),room='FIRST-VISIT-CACHE',file=path.join(dir,room+'.json'),clients=[];
  let proc;
  t.after(async()=>{for(const socket of clients)socket.close();await stop(proc);fs.rmSync(dir,{recursive:true,force:true})});
@@ -19,10 +19,12 @@ async function cacheRoom(t,id,encounters,stock,carried=[],equipmentDecks){
  g.hero={x:0,y:0};Object.assign(g.heroRuntimeStates.Rowan,{x:0,y:0});
  const tiles={L005:{name:'Ancient Ruins',terrain:'Ruins',encounterLevel:1},L018:{name:'Abandoned Mine',terrain:'Mine',encounterLevel:3},
   L033:{name:'Lava Vent',terrain:'Cave',type:'Volcanic Cavern',traits:['Underground','Volcanic'],encounterLevel:4},
-  L035:{name:'Forgotten Forge',terrain:'Forge',type:'Ancient Forge',traits:['Underground','Ancient Forge'],encounterLevel:3}};
+  L035:{name:'Forgotten Forge',terrain:'Forge',type:'Ancient Forge',traits:['Underground','Ancient Forge'],encounterLevel:3},
+  L045:{name:'Ancient Oak',terrain:'Forest',type:'Natural Landmark',traits:['Outdoor','Ancient Tree'],encounterLevel:1}};
  g.tiles['1,0']={id,...tiles[id],edges:{W:true},enc:true,visited:false,revealResolved:true,enemies:[]};
  if(equipmentDecks)g.equipmentDecks=equipmentDecks;
  g.encDeck=encounters;g.lootDeck=stock;g.inventory.Rowan=carried;
+ configure?.(g);
  fs.writeFileSync(file,JSON.stringify({state:{game:g,adventureStarted32723:true}}));
  const launch=async()=>{proc=await start(dir,p)};
  const join=async hero=>{const socket=await client(p,room,hero);clients.push(socket);await socket.wait(socket.send('JOIN',{}),m=>m.type==='ROOM_STATE');await socket.wait(0,m=>m.type==='REJOIN_CREDENTIAL');return socket};
@@ -233,6 +235,82 @@ test('Lava Vent can still draw an ordinary Rare Equipment Card when no Obsidian 
  assert.deepEqual(g.inventory[hero],[{key:'equipment:EQ024',kind:'equipment',id:'EQ024',qty:1}]);
  assert.deepEqual(g.lootDeck,[{id:'LT040',qty:1,sealed:true}]);
  assert.equal(g.gold,0);
+});
+
+test('Roots of Ages remains pending through combat and transfers source Loot and safe recovery to different Heroes',{timeout:20000},async t=>{
+ const sealed={id:'LT045',qty:1,sealed:true},stock=['LT039','LT044',sealed];
+ const r=await cacheRoom(t,'L045',[cacheCombat],stock,[],null,game=>{game.hp=7});
+ const {encounterSerial33621}=await r.enter();
+ const choose={id:'ROOTS-LOOT-AND-RECOVERY',feature:'L045',action:'roots',option:'loot',target:'Aldric',encounterSerial33621};
+ const current=()=>r.read().game.firstVisitCaches1061.entries.L045;
+ const started=await r.rowan.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{encounterSerial33621,spawnedEnemies:[cacheSpawn('ancient-oak-raider')]});
+ assert.equal(started.type,'EXPLORATION_COMMAND_ACK',started.data.reason);
+ assert.equal(current().stage,'waiting');
+ assert.equal((await r.rowan.rpc('MECHANICS_COMMAND','FIRST_VISIT_FEATURE_1061',choose)).type,'MECHANICS_COMMAND_REJECTED');
+ assert.equal((await r.rowan.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,combatPending33621:true})).type,'TURN_COMMAND_ACK');
+ const lethal=await r.rowan.rpc('COMBAT_COMMAND',null,{changes:[{enemyId:current().enemyIds[0],hpDelta:-2,remove:true}]});
+ assert.equal(lethal.type,'COMBAT_COMMAND_ACK',lethal.data.reason);
+ assert.equal(current().stage,'ready');
+ const unavailable=await r.rowan.rpc('MECHANICS_COMMAND','FIRST_VISIT_FEATURE_1061',choose);
+ assert.match(unavailable.data.reason,/living Hero at the Ancient Oak/);
+ assert.deepEqual(r.read().game.lootDeck,stock);
+ assert.equal(r.read().game.hp,7);
+ assert.equal((await r.rowan.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1})).type,'TURN_COMMAND_ACK');
+ assert.equal((await r.rowan.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await r.aldric.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ assert.equal((await r.aldric.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1})).type,'TURN_COMMAND_ACK');
+ assert.equal((await r.aldric.rpc('HERO_COMMAND',null,{changes:[{hero:'Aldric',to:{x:1,y:0}}]})).type,'HERO_COMMAND_ACK');
+ assert.equal((await r.aldric.rpc('MECHANICS_COMMAND','FIRST_VISIT_FEATURE_1061',choose)).type,'MECHANICS_COMMAND_REJECTED');
+
+ fs.mkdirSync(r.file+'.tmp');
+ const before=r.read().game;
+ const retry=await r.rowan.rpc('MECHANICS_COMMAND','FIRST_VISIT_FEATURE_1061',choose);
+ assert.match(retry.data.reason,/Roots of Ages reward could not be saved/);
+ assert.equal(current().stage,'ready');
+ assert.deepEqual(r.read().game.inventory,before.inventory);
+ assert.equal(r.read().game.hp,7);
+ fs.rmdirSync(r.file+'.tmp');
+ const at=r.aldric.messages.length;
+ const won=await r.rowan.rpc('MECHANICS_COMMAND','FIRST_VISIT_FEATURE_1061',choose);
+ assert.equal(won.type,'MECHANICS_COMMAND_ACK',won.data.reason);
+ assert.deepEqual(won.data.result.reward,{name:'Roots of Ages',choice:'loot',itemIds:['LT044'],recovery:{hero:'Aldric',healed:2}});
+ await r.aldric.wait(at,m=>m.type==='STATE'&&m.data.game.hp===9&&m.data.game.inventory.Rowan.some(item=>item.id==='LT044'));
+ const after=r.read().game;
+ assert.equal(after.hp,9);
+ assert.equal(after.actions,before.actions);
+ assert.equal(after.heroRuntimeStates.Rowan.actions,before.heroRuntimeStates.Rowan.actions);
+ assert.deepEqual(after.inventory.Rowan,[loot('LT044',1)]);
+ assert.deepEqual(after.lootDeck,['LT039',sealed]);
+ assert.equal(current().stage,'resolved');
+ await r.restart();
+ const rejoined=await r.join('Rowan');
+ assert.equal((await rejoined.rpc('MECHANICS_COMMAND','FIRST_VISIT_FEATURE_1061',choose)).data.duplicate,true);
+ assert.equal((await rejoined.rpc('MECHANICS_COMMAND','FIRST_VISIT_FEATURE_1061',{...choose,id:'SECOND-ROOTS-REWARD',option:'bark'})).type,'MECHANICS_COMMAND_REJECTED');
+ assert.equal(r.read().game.hp,9);
+ assert.deepEqual(r.read().game.inventory.Rowan,[loot('LT044',1)]);
+});
+
+test('Roots of Ages Equipment and Bark are mutually exclusive stock rewards and legacy Gathering cannot mint timber',()=>{
+ const rules=require('../public/first-visit-rules-v1061.js'),g=game(false),hero='Rowan';
+ const tile=g.tiles['1,0']={id:'L045',name:'Ancient Oak',terrain:'Forest',type:'Natural Landmark',enemies:[]};
+ const sealed={id:'LT045',qty:1,sealed:true};
+ g.lootDeck=[sealed,'LT045','LT039'];g.equipmentDecks={Rare:['EQ047']};
+ const roots=rules.afterEncounterReward('L045');
+ assert.deepEqual(roots.options(g,tile,hero).map(({id,available})=>[id,available]),[['equipment',true],['loot',true],['bark',true]]);
+ const alternate=structuredClone(g);
+ assert.deepEqual(roots.award(alternate,alternate.tiles['1,0'],hero,'equipment',{random:()=>0}),{name:'Roots of Ages',choice:'equipment',itemIds:['EQ047']});
+ assert.deepEqual(alternate.equipmentDecks.Rare,[]);
+ assert.deepEqual(alternate.lootDeck,g.lootDeck);
+ assert.deepEqual(roots.award(g,tile,hero,'bark'),{name:'Roots of Ages',choice:'bark',itemIds:['LT045']});
+ assert.deepEqual(g.inventory.Rowan,[loot('LT045',1)]);
+ assert.deepEqual(g.lootDeck,[sealed,'LT039']);
+ assert.deepEqual(g.equipmentDecks.Rare,['EQ047']);
+ assert.match(roots.award(g,tile,hero,'bark').error,/No Ancient Bark/);
+ const downtime=require('../public/downtime-rules-33622.js');
+ for(const profession of downtime.professions){
+  const pool=downtime.gatherPool({campaign:{professionMastery3280:{[profession]:10}}},profession);
+  assert.ok(!pool.some(id=>['LT044','LT045','LT047'].includes(id)));
+ }
 });
 
 test('Ancient Ruins room cache waits for its actual combat and grants only one matching physical Loot copy',{timeout:20000},async t=>{

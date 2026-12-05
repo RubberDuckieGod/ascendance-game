@@ -1472,6 +1472,141 @@
           ]
         }
       ]
+    },
+    {
+      "id": "H003-001",
+      "sheet": "Hero Deck Cards",
+      "rules": "Make a basic Attack. If the target is Undead or Cursed, this Attack gains +1 Attack.",
+      "clauses": [
+        {
+          "text": "Make one basic Attack against a local Enemy. Spend one Action and discard the played card once. Reject a connected target, even when Undead, without spending.",
+          "browser": [
+            "catalogue-hero-conditional-attacks.spec.cjs :: H003-001 Radiant Strike deals the printed damage against an ordinary Enemy",
+            "catalogue-hero-conditional-attacks.spec.cjs :: H003-001 Radiant Strike cannot spend against an Undead target in a connected Location",
+            "catalogue-hero-room-and-snare.spec.cjs :: H003-001 Radiant Strike synchronizes one exact conditional bonus across the room"
+          ]
+        },
+        {
+          "text": "Add exactly one Attack against Undead or Cursed, including a target with both traits. An ordinary target receives no bonus.",
+          "browser": [
+            "catalogue-hero-conditional-attacks.spec.cjs :: H003-001 Radiant Strike deals the printed damage against an ordinary Enemy",
+            "catalogue-hero-conditional-attacks.spec.cjs :: H003-001 Radiant Strike deals the printed damage against Undead",
+            "catalogue-hero-conditional-attacks.spec.cjs :: H003-001 Radiant Strike deals the printed damage against Cursed",
+            "catalogue-hero-conditional-attacks.spec.cjs :: H003-001 Radiant Strike deals the printed damage against Undead and Cursed",
+            "catalogue-hero-room-and-snare.spec.cjs :: H003-001 Radiant Strike synchronizes one exact conditional bonus across the room"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "H004-001",
+      "sheet": "Hero Deck Cards",
+      "rules": "Make a basic Attack against an enemy in your Location or a connected Location. If you are in an Arcane Location, this Attack gains +1 Attack.",
+      "clauses": [
+        {
+          "text": "Make one basic Attack against an Enemy in the same or a connected Location. A target two connections away cannot spend the Action or the card. The accepted play spends one Action and discards once.",
+          "browser": [
+            "catalogue-hero-conditional-attacks.spec.cjs :: H004-001 Arcane Bolt attacks at 0 connections for the exact ordinary damage",
+            "catalogue-hero-conditional-attacks.spec.cjs :: H004-001 Arcane Bolt attacks at 1 connections for the exact Arcane bonus",
+            "catalogue-hero-conditional-attacks.spec.cjs :: H004-001 Arcane Bolt cannot spend the card or Action with a target two connections away",
+            "catalogue-hero-room-and-snare.spec.cjs :: H004-001 Arcane Bolt synchronizes one exact conditional bonus across the room"
+          ]
+        },
+        {
+          "text": "Add exactly one Attack only when Vaelis occupies an Arcane Location. An Arcane target Location without an Arcane origin grants no bonus.",
+          "browser": [
+            "catalogue-hero-conditional-attacks.spec.cjs :: H004-001 Arcane Bolt attacks at 1 connections for the exact Arcane bonus",
+            "catalogue-hero-conditional-attacks.spec.cjs :: H004-001 Arcane Bolt does not gain a bonus from the target's Arcane Location",
+            "catalogue-hero-room-and-snare.spec.cjs :: H004-001 Arcane Bolt synchronizes one exact conditional bonus across the room"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "H005-001",
+      "sheet": "Hero Deck Cards",
+      "rules": "Make an Attack against one Enemy within 3 connections. If the target is Marked, draw 1 card.",
+      "clauses": [
+        {
+          "text": "Attack one selected Enemy within three connections. An out-of-range or canceled target choice spends no Action and preserves exact card zones. An accepted attack spends one Action and discards once.",
+          "browser": [
+            "catalogue-hero-conditional-attacks.spec.cjs :: H005-001 Hunter's Shot draws only for the selected Enemy (Marked index 0)",
+            "catalogue-hero-conditional-attacks.spec.cjs :: H005-001 Hunter's Shot preserves card zones and Actions after an Enemy four connections away",
+            "catalogue-hero-conditional-attacks.spec.cjs :: H005-001 Hunter's Shot preserves card zones and Actions after a canceled choice",
+            "catalogue-hero-conditional-attacks.spec.cjs :: H005-001 Hunter's Shot shares the exact selected-target draw across two room clients"
+          ]
+        },
+        {
+          "text": "Draw exactly one card if the selected Enemy is Marked. Another Marked Enemy grants no draw. A Marked target still grants one exact deck card when Protected prevents all damage. The room and peer converge on one card, Action, discard and selected Enemy outcome.",
+          "browser": [
+            "catalogue-hero-conditional-attacks.spec.cjs :: H005-001 Hunter's Shot draws only for the selected Enemy (Marked index 0)",
+            "catalogue-hero-conditional-attacks.spec.cjs :: H005-001 Hunter's Shot draws only for the selected Enemy (Marked index 1)",
+            "catalogue-hero-conditional-attacks.spec.cjs :: H005-001 Hunter's Shot draws only for the selected Enemy (Marked index 1, Protected)",
+            "catalogue-hero-conditional-attacks.spec.cjs :: H005-001 Hunter's Shot shares the exact selected-target draw across two room clients"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "H005-009",
+      "sheet": "Hero Deck Cards",
+      "rules": "Place a Snare token in a connected revealed Location. The first Enemy entering that Location suffers 2 damage and gains Rooted; then remove the token.",
+      "clauses": [
+        {
+          "text": "Spend one Action and discard Set Snare once to place its token on a distinct connected revealed Location. Missing or unrevealed destinations preserve the card and Action.",
+          "browser": [
+            "snare.spec.cjs :: Set Snare: actual card spends one Action, discards once, targets a connected Location and renders a graphic",
+            "snare.spec.cjs :: Set Snare: no connected target leaves both Action and card unspent",
+            "catalogue-hero-room-and-snare.spec.cjs :: H005-009 Set Snare refuses a connected unrevealed Location without spending"
+          ]
+        },
+        {
+          "text": "Only the first entrant takes exactly two damage and gains Rooted. An Enemy already there is unaffected by placement and a later entrant is unaffected after the token is removed. Actual Rooted blocks movement until removed.",
+          "browser": [
+            "snare.spec.cjs :: Set Snare: encounter spawn triggers first Enemy only, with exact damage and no ghost marker",
+            "snare.spec.cjs :: Set Snare: quest spawn triggers first Enemy only, with exact damage and no ghost marker",
+            "snare.spec.cjs :: Set Snare: does not hit an existing Enemy; forced movement entering later triggers once",
+            "snare.spec.cjs :: Set Snare: a snared spawned Enemy cannot pursue and Rooted persists until an effect removes it"
+          ]
+        },
+        {
+          "text": "Remove the token after one trigger. Room peers observe the same damage, Rooted and removal. A lethal use is credited once and a stale peer cannot restore the token.",
+          "browser": [
+            "snare.spec.cjs :: Set Snare: two actual clients synchronize placement, spawn damage, Rooted and graphic removal",
+            "snare.spec.cjs :: Set Snare: multiplayer lethal entry credits Rowan once and a stale peer cannot restore the trap or erase the kill"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "EQ118",
+      "sheet": "Equipment",
+      "rules": "Opening Cut — if you began the turn Hidden, your first Attack gains +3 Attack.\nFade — after defeating an isolated Enemy, gain Hidden.",
+      "clauses": [
+        {
+          "text": "Opening Cut grants exactly +3 Attack on the first Attack during a turn that began Hidden while Nightglass Daggers are the active Weapon. Becoming Hidden later or attacking again in the same turn grants no bonus. A distinct same-Round activation may qualify; previews, saves and out-of-turn reactions do not spend the first Attack.",
+          "browser": [
+            "native-night.spec.cjs :: EQ118 room Opening Cut checks an armored Enemy on a turn begun visible",
+            "native-night.spec.cjs :: EQ118 room Opening Cut checks an armored Enemy on a turn begun Hidden"
+          ],
+          "native": [
+            "EQ118 Opening Cut spends only a qualifying turn’s first Attack across save and a same-Round extra turn",
+            "EQ118 Opening Cut rejects an Attack when Hidden was gained after the turn started",
+            "EQ118 Opening Cut does not count a reaction outside its Hero’s turn or grant a second swing after re-equipping",
+            "EQ118 only recognizes the active main Weapon and the credited Hero"
+          ]
+        },
+        {
+          "text": "Fade grants Hidden to the Nightglass Daggers wearer on a real credited defeat when no other living Enemy remains at the target Location. An allied Hero at that Location and an Enemy at another Location do not prevent Fade. A grouped defeat, another Hero’s defeat, an Enemy turn attack, a duplicate defeat, a carried or invalid offhand copy, or Disarmed grants no Hidden.",
+          "browser": [
+            "native-night.spec.cjs :: EQ118 Fade grants only the wearer Hidden after an isolated room Enemy defeat"
+          ],
+          "native": [
+            "EQ118 Fade requires a real isolated Enemy defeat even with a living allied Hero present",
+            "EQ118 only recognizes the active main Weapon and the credited Hero"
+          ]
+        }
+      ]
     }
   ]
 }

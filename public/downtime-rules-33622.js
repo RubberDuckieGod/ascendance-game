@@ -47,8 +47,9 @@
  const firstVisitRules=()=>typeof module==='object'&&module.exports?require('./first-visit-rules-v1061.js'):root.ascFirstVisit1061;
  const locationQuestRules=()=>typeof module==='object'&&module.exports?require('./location-quest-rules-33627.js'):root.ascLocationQuestRules33627;
  const questRewards=()=>typeof module==='object'&&module.exports?require('./quest-rewards-rules-33622.js'):root.ascQuestRewardRules33622;
- const sourcedLoot=new Set(['LT037','LT038','LT039','LT040','LT041','LT042','LT043','LT049','LT051','LT052','LT070','LT093','LT094','LT098','LT100','LT135','LT155','LT160']);
+ const sourcedLoot=new Set(['LT031','LT037','LT038','LT039','LT040','LT041','LT042','LT043','LT044','LT045','LT047','LT049','LT051','LT052','LT070','LT093','LT094','LT098','LT100','LT135','LT155','LT160']);
  const stockExpansions={
+  LT031:['ironOreStock1061',2,3],
   LT038:['refinedIronStock1061',2,4],
   LT039:['steelIngotStock1061',2,6],
   LT040:['obsidianStock1061',2,3],
@@ -56,7 +57,7 @@
   LT049:['leatherHideStock1061',2,3],
   LT051:['fineLeatherStock1061',2,3],
   LT052:['linenClothStock1061',2,3],
-  LT100:['dwarvenSteelStock1061',1,2],
+  LT100:['dwarvenSteelStock1061',1,3],
  };
  const expandedStockMarkers=Object.freeze(Object.values(stockExpansions).map(([marker])=>marker));
  function materialSupplyCount(g,id){
@@ -80,11 +81,14 @@
  function migrateMaterialStock(g,id){
   const [marker,previousCopies,copies]=stockExpansions[id];
   const campaign=g?.campaign;
-  if(!campaign||campaign[marker]===copies||!Array.isArray(g.lootDeck)||
+  if(!campaign||!Array.isArray(g.lootDeck)||
      g.fixedLootDeck||g.sealedLootDeck||g.scriptedLootDeck)return false;
+  const version=campaign[marker];
+  const establishedCopies=Number.isSafeInteger(version)?Math.max(previousCopies,version):previousCopies;
+  if(establishedCopies>=copies)return false;
   // Count spent and held copies as well as the deck, leaving older inventories
   // and legacy Gather rewards intact.
-  const added=Math.max(0,Math.min(copies-previousCopies,copies-materialSupplyCount(g,id)));
+  const added=Math.max(0,Math.min(copies-establishedCopies,copies-materialSupplyCount(g,id)));
   for(let i=0;i<added;i++)g.lootDeck.push(id);
   campaign[marker]=copies;
   return true;
@@ -348,7 +352,8 @@
   const {resultId,result,name}=recipe;
   const rules=masterworks(),stock=rules?.lootStock(g)||[];
   if(resultId==='LT100'){
-   if(materialSupplyCount(g,resultId)>2)return {error:`The ${result} stock is inconsistent.`};
+   const [, , limit]=stockExpansions[resultId];
+   if(materialSupplyCount(g,resultId)>limit)return {error:`The ${result} stock is inconsistent.`};
    if(!stock.some(entry=>rules.lootCopyCount(entry,resultId)>0))return {error:`${name} requires one available ${result} in the Loot Deck.`};
    return {stock,rules};
   }

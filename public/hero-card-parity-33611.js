@@ -84,16 +84,51 @@ function manualCard(h,c){
  if(id==='H014-005'){
    let k=locationKey(pos(h).x,pos(h).y);if(Number(pieceMap('bone')[k]||0)<=0){logx(`${c.name}: no Bone Servant in Mordren's Location.`);return true}q=chooseEnemyAt(G().tiles[k],c.name);if(!q)return true;directDamage(q,2,c.name,h);finishManual(h,c);return true;
  }
- if(id==='H014-006'||id==='H014-020'){
-   if(id==='H014-020'){G().asc329=G().asc329||{};G().asc329.used=G().asc329.used||{};let once=`${G().campaign?.currentQuest||'quest'}:${id}`;if(G().asc329.used[once]){logx(`${c.name}: limit 1 per Quest already used.`);return true}G().asc329.used[once]=true}
-   let dmg=id==='H014-020'?3:2;for(const [k,n] of Object.entries(pieceMap('bone'))){if(Number(n)<=0)continue;let tt=G().tiles[k],q=chooseEnemyAt(tt,`${c.name}: Bone Servant at ${tt?.name||k} chooses an Enemy`);if(q)directDamage(q,dmg,c.name,h)}
-   if(id==='H014-020'){while(pieceTotal('bone')>0&&confirm('Death Unbound: remove a Bone Servant to draw 1 card or recover 1 Health?')){let pc=choosePiece('bone',h,999,c.name);if(!pc)break;removePiece('bone',pc.k);if(confirm('OK = draw 1 card. Cancel = recover 1 Health.'))globalThis.drawCardsForHero?.(h,1);else globalThis.healHeroBy?.(h,1,c.name)}}finishManual(h,c);return true;
+ if(id==='H014-006'){
+   const servants=G().asc329?.bone||{};
+   let resolved=false;
+   for(const {k,t} of refsWithin(h,1,true)){
+     if(t.revealed===false||t.unrevealed||t.faceDown)continue;
+     const count=Number(servants[k]||0);
+     if(!Number.isSafeInteger(count)||count<1)continue;
+     for(let used=0;used<count;used++){
+       const target=chooseEnemyAt(t,`${c.name}: Bone Servant at ${t.name||k} chooses an Enemy`);
+       if(!target)break;
+       directDamage(target,2,c.name,h);
+       resolved=true;
+     }
+   }
+   if(!resolved)return false;
+   return finishManual(h,c);
+ }
+ if(id==='H014-020'){
+   G().asc329=G().asc329||{};G().asc329.used=G().asc329.used||{};let once=`${G().campaign?.currentQuest||'quest'}:${id}`;if(G().asc329.used[once]){logx(`${c.name}: limit 1 per Quest already used.`);return true}G().asc329.used[once]=true;
+   for(const [k,n] of Object.entries(pieceMap('bone'))){if(Number(n)<=0)continue;let tt=G().tiles[k],q=chooseEnemyAt(tt,`${c.name}: Bone Servant at ${tt?.name||k} chooses an Enemy`);if(q)directDamage(q,3,c.name,h)}
+   while(pieceTotal('bone')>0&&confirm('Death Unbound: remove a Bone Servant to draw 1 card or recover 1 Health?')){let pc=choosePiece('bone',h,999,c.name);if(!pc)break;removePiece('bone',pc.k);if(confirm('OK = draw 1 card. Cancel = recover 1 Health.'))globalThis.drawCardsForHero?.(h,1);else globalThis.healHeroBy?.(h,1,c.name)}finishManual(h,c);return true;
  }
  if(id==='H014-009'){if(!placePiece('bone',locationKey(pos(h).x,pos(h).y),boneMax(),c.name))return true;finishManual(h,c);return true}
  if(id==='H014-014'){let pc=choosePiece('bone',h,2,c.name);if(!pc){logx(`${c.name}: no Bone Servant within 2 connections.`);return true}if(!globalThis.ascBattlefieldSupport1071.move(G(),pc.k,locationKey(pos(h).x,pos(h).y)))return true;finishManual(h,c);return true}
  if(id==='H014-019'){let p=pos(h),ks=[locationKey(p.x,p.y),...neighborRefs(p.x,p.y).map(x=>x.k)],before=pieceTotal('bone');for(const k of ks){if(pieceTotal('bone')>=boneMax())break;placePiece('bone',k,boneMax(),c.name)}if(pieceTotal('bone')===before){logx(`${c.name}: no Bone Servant could be placed.`);return true}finishManual(h,c);return true}
  if(id==='H015-020'){
-   G().asc329=G().asc329||{};G().asc329.used=G().asc329.used||{};let once=`${G().campaign?.currentQuest||'quest'}:${id}`;if(G().asc329.used[once]){logx(`${c.name}: limit 1 per Quest already used.`);return true}let attacked=new Set();for(let step=0;step<2;step++){let p=pos(h),d=choose(neighborRefs(p.x,p.y),`${c.name}: move ${step+1} of up to 2`,step>0);if(!d)break;globalThis.enterHeroLocation?.(h,d.x,d.y,c.name);while(attacked.size<3){let q=choose(enemyRefsIn(d.t).filter(x=>!attacked.has(x.en)),`${c.name}: choose Enemy to Attack (${attacked.size}/3 used)`,true);if(!q)break;attacked.add(q.en);attack(h,c,q,3,0)}}if(!attacked.size)logx(`${c.name}: movement resolved with no Attack targets.`);G().asc329.used[once]=true;finishManual(h,c);return true;
+   const once=`${G().campaign?.currentQuest||'quest'}:${id}`;
+   if(G().asc329?.used?.[once]){logx(`${c.name}: limit 1 per Quest already used.`);return true}
+   const attacked=new Set();
+   for(let step=0;step<2;step++){
+     const p=pos(h),d=choose(neighborRefs(p.x,p.y),`${c.name}: move ${step+1} of up to 2`,step>0);
+     if(!d){if(step===0)return false;break}
+     globalThis.enterHeroLocation?.(h,d.x,d.y,c.name);
+     const reached=pos(h);
+     if(reached.x!==d.x||reached.y!==d.y){if(step===0)return false;break}
+     while(attacked.size<3){
+       const q=choose(enemyRefsIn(d.t).filter(x=>!attacked.has(x.en)),`${c.name}: choose Enemy to Attack (${attacked.size}/3 used)`,true);
+       if(!q)break;
+       attacked.add(q.en);attack(h,c,q,3,0);
+     }
+   }
+   if(!attacked.size)logx(`${c.name}: movement resolved with no Attack targets.`);
+   const uses=(G().asc329??={}).used??={};
+   uses[once]=true;
+   return finishManual(h,c);
  }
  if(id==='H016-009'){if(!placePiece('totem',locationKey(pos(h).x,pos(h).y),totemMax(),c.name))return true;finishManual(h,c);return true}
  if(id==='H016-014'){let pc=choosePiece('totem',h,2,c.name);if(!pc){logx(`${c.name}: no Spirit Totem within 2 connections.`);return true}removePiece('totem',pc.k);pieceMap('totem')[locationKey(pos(h).x,pos(h).y)]=Number(pieceMap('totem')[locationKey(pos(h).x,pos(h).y)]||0)+1;finishManual(h,c);return true}

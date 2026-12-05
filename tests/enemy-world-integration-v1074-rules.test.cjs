@@ -1,11 +1,40 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict');
 const W=require('../public/enemy-world-v1074.js'),C=require('../public/enemy-catalog-v1074.js');
+const crafting=require('../public/downtime-rules-33622.js');
 function fixture(id,quest='Q024'){
  const r=C.get(id),enemy={...structuredClone(r),enemyId:id,hp:r.hp,max:r.hp,conditions:[],roomEnemyId3301:'source'};
  const g={round:1,phase:'Hero Phase',activeHero:'Aldric',partyHeroes:['Aldric','Lyra'],hero:{x:0,y:0},hp:40,maxHp:40,actions:3,conditions:[],lyra:{x:1,y:0,hp:40,maxHp:40,actions:3,conditions:[]},campaign:{currentQuest:quest,instanceId32537:'q024',genericQuest:{id:quest,counters:{wardHp:6,haleStrain:1},flags:{haleStrainRound:1}}},tiles:{'0,0':{id:'L087',name:'Veiled Sanctum',enemies:[enemy],edges:{E:true}},'1,0':{id:'L086',name:'Black Cathedral',enemies:[],edges:{W:true}}}};
  return {g,enemy};
 }
+test('campaign defeat receipts count printed Goblins and feed recipe requirements without replay',()=>{
+ const {g,enemy}=fixture('E001','Q003');
+ const newEnemy=(id,uid,extra={})=>({...C.get(id),enemyId:id,roomEnemyId3301:uid,conditions:[],...extra});
+ const sameName=newEnemy('E001','second'),captain=newEnemy('E006','captain'),wolf=newEnemy('E020','wolf');
+ const summon=newEnemy('E001','summon',{summoned1074:true,noLoot1074:true});
+ g.tiles['0,0'].enemies.push(sameName,captain,wolf,summon);
+ const kill=target=>assert.equal(W.damageEnemy(g,target,target.hp,{attackerId:'Aldric',isAttack:true}).defeated,true);
+ kill(enemy);
+ kill(sameName);
+ kill(summon);
+ kill(wolf);
+ assert.equal(W.recordCraftingDefeat(g,enemy),false);
+ assert.equal(g.campaign.goblinDefeatCount,2);
+ assert.deepEqual(g.campaign.defeatedEnemyNames,['Goblin Raider','Wolf']);
+
+ const candidate=targetCount=>({
+  ...g,campaign:{...g.campaign,downtime:true,masterworksDowntime1061:true,masterworksDowntimeAuthority1061:'q024',
+   professionMastery3280:{Blacksmithing:2},lastQuestOutcome:{quest:'Q003',outcome:'Completed',day:1},
+   downtimeActivityToken3252:'Q003:1:Completed',downtimeActivities3252:{Aldric:{type:'Craft'}},goblinDefeatCount:targetCount},
+  tiles:{'0,0':{id:'L088',name:'Town Workshop',revealed:true,enemies:[]}},gold:100,lootDeck:[],lootDiscard:[],
+  inventory:{Aldric:[['LT072',3],['LT049',1],['LT073',1]].map(([id,qty])=>({key:'loot:'+id,kind:'loot',id,qty}))},
+ });
+ assert.match(crafting.craftState(candidate(g.campaign.goblinDefeatCount),'Aldric','CR052').error,/Defeat at least 3 Goblins/);
+ kill(captain);
+ assert.equal(g.campaign.goblinDefeatCount,3);
+ assert.deepEqual(g.campaign.defeatedEnemyNames,['Goblin Raider','Wolf','Goblin Captain']);
+ assert.equal(crafting.craftState(candidate(g.campaign.goblinDefeatCount),'Aldric','CR052').goldSpent,55);
+});
 test('Holy Strike augments one Blessed Morningstar weapon hit against a printed Undead target before defenses',()=>{
  const {g,enemy}=fixture('E041','Q013');
  g.equipped={Aldric:{Weapon:'EQ024'}};

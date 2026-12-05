@@ -568,8 +568,8 @@ function applyCooldowns(g,data,actor){
 function craftPlan(recipe,inventory,lookup,crystal){
  const materials=(recipe.materials||[]).map(m=>({...m}));let substitution=null;
  if(crystal)for(const material of materials){
-  // Gold Ingot and Dwarven Steel Bar are Trade Goods.
-  if(['LT098','LT100'].includes(material.id)||!/^(Rare|Epic)$/i.test(lookup(material.id)?.rarity||''))continue;
+  // Gold Ingot, Dwarven Steel Bar and Moonstone are Trade Goods.
+  if(['LT098','LT100','LT105'].includes(material.id)||!/^(Rare|Epic)$/i.test(lookup(material.id)?.rarity||''))continue;
   const held=inventory.filter(item=>item.id===material.id).reduce((total,item)=>total+Number(item.qty||0),0);
   if(held<material.qty){
    material.qty--;

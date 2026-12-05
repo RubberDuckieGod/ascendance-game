@@ -4,7 +4,9 @@ const fs=require('node:fs');
 const path=require('node:path');
 const rules=require('../public/downtime-rules-33622.js');
 const rewards=require('../public/quest-rewards-rules-33622.js');
-const directlySourcedLoot=['LT037','LT038','LT039','LT040','LT041','LT042','LT043','LT049','LT051','LT052','LT070','LT093','LT094','LT098','LT100','LT135','LT155','LT160'];
+const encounter=require('../public/encounter-effects-v1070.js');
+const encounterDeck=require('../public/encounter-deck-rules-33624.js');
+const directlySourcedLoot=['LT031','LT037','LT038','LT039','LT040','LT041','LT042','LT043','LT044','LT045','LT047','LT049','LT051','LT052','LT070','LT093','LT094','LT098','LT100','LT135','LT155','LT160'];
 
 function game(){
  return {gold:10,phase:'End Phase',partyHeroes:['Rowan','Lyra'],inventory:{Rowan:[]},campaign:{downtime:true,currentQuest:'Q003',day:4,lastQuestOutcome:{quest:'Q003',day:4,outcome:'Failed'}}};
@@ -24,18 +26,18 @@ test('Work grants exactly 25 shared Gold once per Hero and downtime token',()=>{
 
 test('Gather grants exactly two authored materials in the existing inventory row format',()=>{
  const g=game(),result=rules.act(g,'Rowan','Gather','Blacksmithing',{random:()=>0});
- assert.deepEqual(result.materialIds,['LT031','LT031']);assert.deepEqual(result.gained,['Iron Ore','Iron Ore']);
- assert.deepEqual(g.inventory.Rowan,[{key:'loot:LT031',kind:'loot',id:'LT031',qty:2}]);
- assert.deepEqual(g.campaign.downtimeActivities3252.Rowan.gained,['Iron Ore','Iron Ore']);
+ assert.deepEqual(result.materialIds,['LT034','LT034']);assert.deepEqual(result.gained,['Coal','Coal']);
+ assert.deepEqual(g.inventory.Rowan,[{key:'loot:LT034',kind:'loot',id:'LT034',qty:2}]);
+ assert.deepEqual(g.campaign.downtimeActivities3252.Rowan.gained,['Coal','Coal']);
  assert.equal(g.gold,10);
 });
 
 test('Gather respects the authored loot stack limit and existing per-call stack behavior',()=>{
- const g=game();g.inventory.Rowan=[{key:'loot:LT031',kind:'loot',id:'LT031',qty:9}];
+ const g=game();g.inventory.Rowan=[{key:'loot:LT034',kind:'loot',id:'LT034',qty:9}];
  rules.act(g,'Rowan','Gather','Blacksmithing',{random:()=>0});
  assert.deepEqual(g.inventory.Rowan.map(row=>row.qty),[10,1]);
  assert.ok(g.inventory.Rowan.every(row=>row.qty<=10));
- const full=game();full.inventory.Rowan=[{key:'loot:LT031',kind:'loot',id:'LT031',qty:10}];
+ const full=game();full.inventory.Rowan=[{key:'loot:LT034',kind:'loot',id:'LT034',qty:10}];
  rules.act(full,'Rowan','Gather','Blacksmithing',{random:()=>0});
  assert.deepEqual(full.inventory.Rowan.map(row=>row.qty),[10,1,1]);
 });
@@ -173,7 +175,7 @@ test('Dwarven Steel transfers exactly one card from bounded physical High Forge 
 
 test('Wood and textile expansions add one new card each without returning held or spent stock',()=>{
  const g=game(),materials=['LT043','LT049','LT051','LT052'];
- Object.assign(g.campaign,{refinedIronStock1061:4,steelIngotStock1061:6,obsidianStock1061:3,dwarvenSteelStock1061:2});
+ Object.assign(g.campaign,{ironOreStock1061:3,refinedIronStock1061:4,steelIngotStock1061:6,obsidianStock1061:3,dwarvenSteelStock1061:3});
  g.inventory.Rowan=[{key:'loot:LT043',kind:'loot',id:'LT043',qty:2}];
  g.lootDeck=['LT049','LT051','LT052'];
  g.lootDiscard=['LT049','LT051','LT052'];
@@ -193,8 +195,8 @@ test('Dwarven Steel refuses unavailable or excess physical output stock before s
  for(const [configure,error] of [
   [()=>{},/one available Dwarven Steel Bar in the Loot Deck/],
   [g=>{g.lootDeck=[{id:'LT100',qty:2,sealed:true}];},/one available Dwarven Steel Bar in the Loot Deck/],
-  [g=>{g.lootDeck=['LT100','LT100','LT100'];},/stock is inconsistent/],
-  [g=>{g.lootDeck=['LT100','LT100'];g.firstVisitCampaign1063={returns:{L035:{loot:['LT100']}}};},/stock is inconsistent/],
+  [g=>{g.lootDeck=['LT100','LT100','LT100','LT100'];},/stock is inconsistent/],
+  [g=>{g.lootDeck=['LT100','LT100','LT100'];g.firstVisitCampaign1063={returns:{L035:{loot:['LT100']}}};},/stock is inconsistent/],
  ]){
   const g=highForgeCrafter('CR150');
   configure(g);
@@ -204,6 +206,88 @@ test('Dwarven Steel refuses unavailable or excess physical output stock before s
    return result;
   });
  }
+});
+
+test('Dwarven Steel adds only the increase over each prior stock version and never replaces discarded or sold bars',()=>{
+ for(const [version,added] of [[undefined,2],[2,1],[3,0]]){
+  const g=game();
+  if(version!==undefined)g.campaign.dwarvenSteelStock1061=version;
+  const spent='LT100';
+  g.lootDeck=['LT015'];
+  g.lootDiscard=[spent];
+  assert.equal(rules.migrateDwarvenSteelStock(g),added>0);
+  assert.deepEqual(g.lootDeck,['LT015',...Array(added).fill('LT100')]);
+  assert.deepEqual(g.lootDiscard,[spent]);
+  assert.equal(g.campaign.dwarvenSteelStock1061,3);
+  const resumed=JSON.parse(JSON.stringify(g));
+  assert.equal(rules.migrateDwarvenSteelStock(resumed),false);
+  assert.deepEqual(resumed,g);
+ }
+});
+
+function legendaryCrafter(id){
+ const g=highForgeCrafter(id);
+ const instance='legendary-stock';
+ Object.assign(g.campaign,{currentQuest:'Q036',instanceId32537:instance,questStatus:{Q036:'Completed'},
+  lastQuestOutcome:{quest:'Q036',day:4,outcome:'Completed'},
+  professionMastery3280:{Blacksmithing:10,Alchemy:10,Enchanting:10,Artificing:10},
+  questRewardReceipts33622:{heart:{quest:'Q036',event:'WE012',instance,source:'mountain-heart-choice',mountainHeartChoice:'Seal'}}});
+ assert.equal(rules.act(g,'Rowan','Craft').error,undefined);
+ return g;
+}
+
+test('High Forge transfers the third Dwarven Steel Bar and Titan’s Maul needs all three physical bars',()=>{
+ const refining=highForgeCrafter('CR150');
+ refining.inventory.Rowan.push({key:'loot:LT100',kind:'loot',id:'LT100',qty:2});
+ refining.lootDeck=['LT015','LT100'];
+ assert.equal(rules.craft(refining,'Rowan','CR150').goldSpent,85);
+ assert.deepEqual(refining.inventory.Rowan,[{key:'loot:LT100',kind:'loot',id:'LT100',qty:3}]);
+ assert.deepEqual(refining.lootDeck,['LT015']);
+
+ const g=legendaryCrafter('CR108'),bars=g.inventory.Rowan.find(item=>item.id==='LT100');
+ bars.qty=2;
+ const crystal={key:'loot:LT159',kind:'loot',id:'LT159',qty:1};
+ g.inventory.Rowan.push(crystal);
+ assert.equal(rules.craftState(g,'Rowan','CR108').error,'Missing Dwarven Steel Bar: 2/3.');
+ unchangedAfterError(g,()=>rules.craft(g,'Rowan','CR108'));
+ g.inventory.Rowan.splice(g.inventory.Rowan.indexOf(bars),1,...refining.inventory.Rowan);
+ const result=rules.craft(g,'Rowan','CR108');
+ assert.equal(result.resultName,"Titan's Maul");
+ assert.equal(result.goldSpent,295);
+ assert.equal(g.actions,2);
+ assert.equal(g.heroRuntimeStates.Rowan.actions,2);
+ assert.deepEqual(g.lootDiscard,['LT100','LT100','LT100','LT088','LT155']);
+ assert.deepEqual(g.inventory.Rowan,[crystal,{key:'equipment:EQ027',kind:'equipment',id:'EQ027',qty:1}]);
+});
+
+test('A Ruins Loot award transfers the stocked Moonstone, and a Crystal cannot replace CR193’s second Trade Good',()=>{
+ const card=encounterDeck.catalog({}).find(row=>row.id==='EN009');
+ const adventure={round:2,phase:'Hero Phase',actions:3,hp:12,hero:{x:0,y:0},partyHeroes:['Aldric'],inventory:{Aldric:[]},
+  campaign:{currentQuest:'Q001',questStatus:{}},tiles:{'0,0':{id:'L005',name:'Roadside Ruins',terrain:'Ruins',enemies:[]}},lootDeck:['LT105','LT015']};
+ const pending={card,hero:'Aldric',origin:{x:0,y:0},severity:3,encounterSerial33621:1};
+ const earned=encounter.resolve(adventure,pending,{}, {random:()=>0.5});
+ assert.equal(earned.error,undefined);
+ const [moonstone]=earned.game.inventory.Aldric;
+ assert.deepEqual(moonstone,{key:'loot:LT105',kind:'loot',id:'LT105',qty:1});
+ assert.deepEqual(earned.game.lootDeck,['LT015']);
+ assert.ok(encounter.resolve(earned.game,pending,{}, {random:()=>0.5}).error);
+
+ const g=legendaryCrafter('CR193');
+ const moonstoneIndex=g.inventory.Rowan.findIndex(item=>item.id==='LT105');
+ g.inventory.Rowan.splice(moonstoneIndex,1,moonstone);
+ const extra=id=>({key:`loot:${id}`,kind:'loot',id,qty:1});
+ g.inventory.Rowan.push(extra('LT155'),extra('LT159'));
+ assert.equal(rules.craftState(g,'Rowan','CR193').error,'Missing Moonstone: 1/2.');
+ unchangedAfterError(g,()=>rules.craft(g,'Rowan','CR193'));
+ // A prepared second copy confirms that the recipe cost and result remain intact.
+ moonstone.qty=2;
+ const result=rules.craft(g,'Rowan','CR193');
+ assert.equal(result.resultName,'Framed Orb of the Celestial Gate');
+ assert.equal(result.goldSpent,0);
+ assert.equal(g.actions,2);
+ assert.deepEqual(g.lootDiscard,['LT156','LT037','LT105','LT105']);
+ assert.deepEqual(g.inventory.Rowan,[extra('LT155'),extra('LT159')]);
+ assert.equal(g.craftedSpecials[0].recipeId,'CR193');
 });
 
 test('Fortress Plate requires both physical Dwarven Steel Bars and reserves one Epic Equipment copy',()=>{

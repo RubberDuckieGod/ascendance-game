@@ -71,15 +71,17 @@ function goldIngotFixture() {
 }
 
 const materialStockVersions = {
- refinedIronStock1061:4, steelIngotStock1061:6, obsidianStock1061:3, hardwoodStock1061:3,
- leatherHideStock1061:3, fineLeatherStock1061:3, linenClothStock1061:3, dwarvenSteelStock1061:2,
+ ironOreStock1061:3, refinedIronStock1061:4, steelIngotStock1061:6, obsidianStock1061:3, hardwoodStock1061:3,
+ leatherHideStock1061:3, fineLeatherStock1061:3, linenClothStock1061:3, dwarvenSteelStock1061:3,
 };
-for (const [material, itemId, stockField, extraCopies, otherId, otherField] of [
+for (const [material, itemId, stockField, extraCopies, otherId, otherField, priorVersion] of [
+ ['Iron Ore', 'LT031', 'ironOreStock1061', 1, 'LT038', 'refinedIronStock1061'],
  ['Refined Iron', 'LT038', 'refinedIronStock1061', 2, 'LT039', 'steelIngotStock1061'],
  ['Steel Ingot', 'LT039', 'steelIngotStock1061', 4, 'LT038', 'refinedIronStock1061'],
  ['Obsidian Chunk', 'LT040', 'obsidianStock1061', 1, 'LT039', 'steelIngotStock1061'],
  ['Hardwood Plank', 'LT043', 'hardwoodStock1061', 1, 'LT039', 'steelIngotStock1061'],
- ['Dwarven Steel Bar', 'LT100', 'dwarvenSteelStock1061', 1, 'LT038', 'refinedIronStock1061'],
+ ['Dwarven Steel Bar from a one-copy save', 'LT100', 'dwarvenSteelStock1061', 2, 'LT038', 'refinedIronStock1061'],
+ ['Dwarven Steel Bar from a two-copy save', 'LT100', 'dwarvenSteelStock1061', 1, 'LT038', 'refinedIronStock1061', 2],
 ]) test(`${material} stock migrates a serialized legacy room once and survives compatibility sync and restart`, {timeout: 20000}, async () => {
  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'asc-refining-stock-room-'));
  const players = [];
@@ -91,8 +93,14 @@ for (const [material, itemId, stockField, extraCopies, otherId, otherField] of [
   game.inventory.Aldric = [item(otherId, 1)];
   if (itemId === 'LT100') game.lootDiscard = [itemId];
   else game.inventory.Aldric.push(item(itemId, 1));
+  if (itemId === 'LT031') {
+   game.lootDeck = game.lootDeck.filter(id => id !== itemId);
+   game.inventory.Lyra = [];
+   game.lootDiscard.push(itemId);
+  }
   Object.assign(game.campaign, materialStockVersions);
-  delete game.campaign[stockField];
+  if (priorVersion === undefined) delete game.campaign[stockField];
+  else game.campaign[stockField] = priorVersion;
   const oldDeck = [...game.lootDeck], migratedDeck = [...oldDeck, ...Array(extraCopies).fill(itemId)];
   const assertStock = snapshot => {
    for (const [field, version] of Object.entries(materialStockVersions)) assert.equal(snapshot.campaign[field], version);
