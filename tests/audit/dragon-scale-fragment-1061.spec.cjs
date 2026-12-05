@@ -109,7 +109,7 @@ test('Solo Q034 explores Dragon’s Perch, claims both stocked fragments, and cr
  await page.locator('#craftSearch').fill('CR110');
  const recipe=page.locator('#craftingList .craftRecipe').filter({hasText:'CR110 — Dragon Lance'});
  await expect(recipe).toContainText('Tool: Arcane Forge');
- await act(recipe.locator('[data-crafting-tree-item="EQ033"]'));
+ await act(recipe.locator('.craftingResult1061 [data-crafting-tree-item="EQ033"]'));
  const tree=page.locator('#craftingTreeDialog1061');
  const ingredient=tree.locator('[data-crafting-tree-branch="CR110"] [data-crafting-tree-ingredient="LT191"]');
  await expect(ingredient).toHaveAttribute('data-quantity','1');
