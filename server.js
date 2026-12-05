@@ -439,7 +439,7 @@ function saveRoomState(name,state){
   fs.writeFileSync(tmp,raw,'utf8');parseSavedRoom3364(tmp);
   if(fs.existsSync(f)){try{parseSavedRoom3364(f);fs.copyFileSync(f,bak)}catch(prevErr){console.warn(`[PERSIST] BACKUP ${name} skipped invalid primary: ${prevErr.message}`)}}
   fs.renameSync(tmp,f);
-  if(active?.latestState===state)delete active.pendingArrowsRefund1061;
+  if(active?.latestState===state)delete active.pendingRouteMoveRefund1061;
   persistLog(`SAVE ${name} -> ${f} (${raw.length} bytes)`);
   return true;
  }catch(e){try{if(fs.existsSync(tmp))fs.unlinkSync(tmp)}catch(_){}console.warn(`[PERSIST] SAVE ${name} -> ERROR: ${e.message}`);return false}
@@ -1025,6 +1025,7 @@ function recordEnemyActionSpend1074(g,h,amount,command={}){
  if(g.campaign?.currentQuest==='Q047'&&['q047-choked-move-payment','skullcrusher-move-payment','tower-shield-move-payment'].includes(command.reason))
   row.q047ChokedMovePaid=Number(row.q047ChokedMovePaid||0)+amount;
  if(command.arrowsMovePayment1061)row.arrowsMovePayment1061={...clone3301(command.arrowsMovePayment1061),amount};
+ if(command.oasisMovePayment1061)row.oasisMovePayment1061={...clone3301(command.oasisMovePayment1061),amount};
  if(command.reason==='equipment-basic-attack-payment'&&amount===1&&enemyWorld1074.equipmentMeleeReachWeapon(g,h))row.equipmentBasicPaid1061=Number(row.equipmentBasicPaid1061||0)+amount;
  const selectedFletching=owlbearFletching1061.selection(g,h);
  if(selectedFletching&&command.reason===`owlbear-fletching-payment:${selectedFletching.id}`)
@@ -1084,15 +1085,29 @@ function paidQ047Move(g,h){
  const row=g.enemyRules1074?.heroActionSpends?.[h];
  return row?.activation===enemyGrantActivation1074(g,h)&&Number(row.q047ChokedMovePaid||0)>0?row:null;
 }
+function paidOasisMove1061(g,h){
+ const row=g.enemyRules1074?.heroActionSpends?.[h];
+ return row?.activation===enemyGrantActivation1074(g,h)?row.oasisMovePayment1061:null;
+}
+function validateOasisMovePayment1061(g,h,claim,amount){
+ const W=enemyWorld1074,from=W.key(statusRules33627.position(g,h));
+ if(!claim||claim.fromKey!==from||typeof claim.toKey!=='string'||typeof claim.ordinary!=='boolean'||typeof claim.free!=='boolean'||
+    !claim.ordinary&&!claim.free||paidOasisMove1061(g,h)||!W.openRevealedConnection(g,from,claim.toKey))return false;
+ const cost=W.moveCost(g,h,claim.toKey,{free:claim.free,moveAction:claim.ordinary});
+ const unit=statusRules33627.body(g,h),general=Number(unit.actions||0)-Number(unit.attackOnlyActions||0);
+ return cost.allowed&&cost.markers?.oasisTax&&isDeepStrictEqual(cost.markers.oasisTax,claim.quote)&&
+  amount<=general&&amount>=cost.cost+Number(!claim.free);
+}
 function arrowsMovePayment1061(g,h){
  const row=g.enemyRules1074?.heroActionSpends?.[h];
  return row?.activation===enemyGrantActivation1074(g,h)?row.arrowsMovePayment1061:null;
 }
-function refundArrowsMove1061(r,h){
- const g=gameFromRoom3300(r),turn=ensureTurnAuthority3300(r),paid=g&&arrowsMovePayment1061(g,h);
+function refundPendingRouteMove1061(r,h){
+ const g=gameFromRoom3300(r),turn=ensureTurnAuthority3300(r),paid=g&&(arrowsMovePayment1061(g,h)||paidOasisMove1061(g,h));
  if(!paid||!turn||turn.resolving||turn.phase!=='Hero Phase')return false;
  const record=enemyStore1074(g).heroActionSpends[h];
  delete record.arrowsMovePayment1061;
+ delete record.oasisMovePayment1061;
  if(record.towerShieldMovePaid1061)record.towerShieldMovePaid1061=0;
  if(record.heavySwingMovePaid1061)record.heavySwingMovePaid1061=0;
  if(record.q047ChokedMovePaid)record.q047ChokedMovePaid=0;
@@ -2514,6 +2529,17 @@ function prepareEnemyMoves1074(g,cmd,actor){
   const route=trial.campaign?.currentQuest==='Q047'&&enemyWorld1074.M.movementCost(trial,h,from,to,enemyStore1074(trial).pieces);
   const special=['Teleport','Blink','Dimension Door'].includes(ev.specialMove1061)&&!ordinary;
   const cost=enemyWorld1074.moveCost(trial,h,to,{forced:!!ev.forced,forcedKind:ev.forcedKind1061,free:!!ev.free||!!shortcut,moveAction:ordinary,arrowsMove:!special});if(!cost.allowed)return {error:cost.error};
+  const oasisTax=cost.markers?.oasisTax,oasisPayment=paidOasisMove1061(trial,h);
+  if(oasisTax||ev.q071OasisTax||oasisPayment){
+   const error='The Mirage or Heat route requires its exact connected Move and paid general Actions.';
+   if(!explicit.length||ev.forced||!enemyWorld1074.openRevealedConnection(trial,from,to)||
+      !oasisTax||!isDeepStrictEqual(ev.q071OasisTax,oasisTax))return {error};
+   const required=cost.cost+Number(ev.free!==true);
+   if(h===actor&&!shortcut&&required&&(!oasisPayment||oasisPayment.fromKey!==from||oasisPayment.toKey!==to||
+      oasisPayment.amount<required||oasisPayment.ordinary!==(ev.ordinaryPaid1061===true)||oasisPayment.free!==(ev.free===true)||
+      !isDeepStrictEqual(oasisPayment.quote,oasisTax)))return {error};
+   if(oasisPayment)delete enemyStore1074(trial).heroActionSpends[h].oasisMovePayment1061;
+  }
   if(cost.arrows||ev.arrowsMove1061){
    if(!explicit.length||!isDeepStrictEqual(ev.arrowsMove1061,cost.arrows)||!enemyWorld1074.openRevealedConnection(trial,from,to))
     return {error:'The first voluntary Move during Arrows of the Dead needs its exact encounter cost.'};
@@ -2609,6 +2635,16 @@ function enemyPhaseSource1074(before,next,failedReset=false){
  }
  // The worker can advance Enemy effects, but cannot erase server replay guards.
  const prior=enemyStore1074(before),store=next.enemyRules1074;for(const key of ['combatCommands','heroCommands','damageEventIds'])store[key]=[...new Set([...(prior[key]||[]),...(store[key]||[])])].slice(-2000);
+ if(prior.scope===store.scope&&before.campaign?.currentQuest==='Q071'){
+  const held=prior.markerReceipts?.oasisCovenantRoute,offered=store.markerReceipts?.oasisCovenantRoute;
+  if(held)(store.markerReceipts??={}).oasisCovenantRoute=clone3301(held);
+  else if(offered){
+   const W=enemyWorld1074,{hero,from,to}=offered;
+   const expected=W.moveCost(before,hero,to,{fromKey:from}).markers?.oasisWaiver;
+   if(!isDeepStrictEqual(expected,offered)||W.key(statusRules33627.position(before,hero))!==from||
+      W.key(statusRules33627.position(next,hero))!==to)return 'The Oasis Covenant Seal needs its exact qualifying route Move.';
+  }
+ }
  enemyWorld1074.preserveBannerAttacks(before,next);
  encounterEffects1070.preserveShamanicTotemAttack(before,next);
  encounterEffects1070.preserveWolfRiderActivations(before,next);
@@ -7503,9 +7539,11 @@ wss.on('connection',ws=>{
    const newClaim=hashRejoin3321(rejoin3321.token);
    const scoutRecovered=ownsPaidExplore1061(scoutOwner)&&recoverScoutClaim1061(r,requestedHero,ownerClaim,newClaim);
    const pathfinderRecovered=pathfinderRejoin&&scoutCompass1061.rejoin(gameFromRoom3300(r),requestedHero,previousHeroClaim,newClaim);
-   const arrowsRecovered=m.type!=='NEW_GAME_JOIN'&&refundArrowsMove1061(r,requestedHero);
+   const routePaymentRecovered=m.type!=='NEW_GAME_JOIN'&&refundPendingRouteMove1061(r,requestedHero);
    syncCampaignAuthority3321(r,rn,r.latestState);
-   if(r.latestState&&!saveRoomState(rn,r.latestState)&&(scoutRecovered||pathfinderRecovered)){
+   const rejoinSaved=!r.latestState||saveRoomState(rn,r.latestState);
+   if(!rejoinSaved&&routePaymentRecovered)r.pendingRouteMoveRefund1061=true;
+   if(!rejoinSaved&&(scoutRecovered||pathfinderRecovered)){
     Object.assign(r,scoutRejoinBaseline);r.clients.delete(ws);
     const item=pathfinderRecovered?'Scout’s Compass':'Scout’s Kit';
     send(ws,{type:'JOIN_DENIED',room:rn,from:'SERVER',data:{reason:`The ${item} recovery could not be saved. Rejoin to retry.`}});
@@ -7518,7 +7556,7 @@ wss.on('connection',ws=>{
    sendRejoinCredential3321(ws,r,rn,rejoin3321.token);
    if(scoutRecovered){broadcastExploration3305(r,rn,{reason:'scout-kit-recovered'});broadcastTurn3300(r,rn,{reason:'scout-kit-recovered'});}
    if(pathfinderRecovered)broadcastExploration3305(r,rn,{reason:'scout-compass-recovered'});
-   if(arrowsRecovered)broadcastTurn3300(r,rn,{reason:'ambush-move-recovered'});
+   if(routePaymentRecovered)broadcastTurn3300(r,rn,{reason:'paid-route-move-recovered'});
    const heroes=[...new Set([...r.clients].map(c=>c.role).filter(Boolean))];
    for(const peer of r.clients){send(peer,{type:'PARTY_ROSTER',room:rn,from:'SERVER',data:{heroes,customHeroDefinitions:Object.fromEntries([...r.clients].filter(c=>c.heroDefinition?.id).map(c=>[c.role,c.heroDefinition]))}});send(peer,{type:'HOST_STATUS',room:rn,from:'SERVER',data:{isHost:peer===r.host,hostRole:r.host?.role||null}})}
    {const players=[...r.clients].filter(c=>c.readyState===1).map(c=>{let displayName=c.account32716||c.role;try{if(c.account32716)displayName=readAccount(c.account32716).displayName||c.account32716}catch(_){}return {hero:c.role,username:c.account32716,displayName,ready:!!c.ready32716,isHost:c===r.host}});for(const peer of r.clients)send(peer,{type:'PARTY_LOBBY',room:rn,from:'SERVER',data:{players,hostRole:r.host?.role||null}})}
@@ -8861,7 +8899,7 @@ wss.on('connection',ws=>{
    if(pendingStatus&&(hero!==garrukStatusReaction1061.hero||op!==pendingStatus.op||id!==pendingStatus.commandId)){
     send(ws,{type:'TURN_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:'Wait for Garruk’s pending damage Reaction.',turn:turnPublic3300(r)}});return;
    }
-   let changed=false,bannerBaseline=null,arrowsBaseline=null,aldricDefeatCredited=false,statusReaction=null;
+   let changed=false,bannerBaseline=null,arrowsBaseline=null,oasisBaseline=null,aldricDefeatCredited=false,statusReaction=null;
    if(heroDefeated3300(g,hero)&&op!=='STATUS'){
      send(ws,{type:'TURN_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:'Downed Heroes cannot take Hero Phase Actions.',turn:turnPublic3300(r)}});return
    }
@@ -8914,6 +8952,10 @@ wss.on('connection',ws=>{
      if(cmd.arrowsMovePayment1061&&(delta>0||!validateArrowsMovePayment1061(g,hero,cmd.arrowsMovePayment1061,-delta))){
       send(ws,{type:'TURN_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:'Review the first Move’s Arrows of the Dead cost.',turn:turnPublic3300(r)}});return;
      }
+     if((cmd.oasisMovePayment1061||cmd.reason==='q071-oasis-move-payment')&&
+        (delta>=0||reactionSpend||!validateOasisMovePayment1061(g,hero,cmd.oasisMovePayment1061,-delta))){
+      send(ws,{type:'TURN_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:'Review the Mirage or Heat route and its general Action cost.',turn:turnPublic3300(r)}});return;
+     }
      if(t.turnHero!==hero&&!reactionSpend){send(ws,{type:'TURN_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:t.turnHero?`It is ${t.turnHero}'s turn.`:"Start this Hero's turn before spending Actions.",turn:turnPublic3300(r)}});return}
      if(t.passed[hero]&&delta<0&&!reactionSpend){send(ws,{type:'TURN_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:'Passed Heroes may only spend held Actions during a Reaction window.',turn:turnPublic3300(r)}});return}
      if(delta>0&&t.turnHero!==hero){send(ws,{type:'TURN_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:'Only the Hero taking the current turn may gain Hero Phase Actions.',turn:turnPublic3300(r)}});return}
@@ -8926,6 +8968,7 @@ wss.on('connection',ws=>{
      lifecycleMetadataChanged33628=JSON.stringify(actionUnit33628.conditions||[])!==beforeConditions33628;
      if(after<0||after>6){send(ws,{type:'TURN_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:'Action total would be out of range.',turn:turnPublic3300(r)}});return}
      if(cmd.arrowsMovePayment1061)arrowsBaseline={...scoutRoomBaseline1061(r),processedCommands3300:new Map(r.processedCommands3300)};
+     if(cmd.oasisMovePayment1061)oasisBaseline={...scoutRoomBaseline1061(r),processedCommands3300:new Map(r.processedCommands3300)};
      if(cmd.reason==='ordinary-terrain-preparation'){
       const unit=statusRules33627.body(g,hero),tile=g.tiles[enemyWorld1074.key(statusRules33627.position(g,hero))];
       const difficult=tile?.id==='L038'||(tile?.traits||[]).includes('Difficult Terrain');
@@ -8952,7 +8995,7 @@ wss.on('connection',ws=>{
      if(delta<0&&cmd.reason==='skullcrusher-move-payment'&&mechanics33621.equipped(g,hero,'EQ025'))t.pendingByHero[hero]=true;
      if(delta<0&&cmd.reason==='tower-shield-move-payment'&&towerShield1061.equipped(g,hero))t.pendingByHero[hero]=true;
      if(chokedPayment)t.pendingByHero[hero]=true;
-     if(cmd.arrowsMovePayment1061)t.pendingByHero[hero]=true;
+     if(cmd.arrowsMovePayment1061||cmd.oasisMovePayment1061)t.pendingByHero[hero]=true;
      t.actions[hero]=after;setHeroActions3300(g,hero,after);
      if(delta<0)aldricDefeatCredited=recordEnemyActionSpend1074(g,hero,-effectiveDelta,cmd);
      const shadowCard=/^shadow-step-spell:([a-zA-Z0-9:_-]{1,140})$/.exec(String(cmd.reason||''))?.[1];
@@ -8972,7 +9015,7 @@ wss.on('connection',ws=>{
      if(C1058.pending(g)){send(ws,{type:'TURN_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:'Keep or reroll the pending hazard before passing.',turn:turnPublic3300(r)}});return}
      const witness1058=g.partyResourceSources1058?.witness;if(witness1058?.actor===hero&&!witness1058.resolved&&witness1058.scope===partyResources1058.scope(g)){send(ws,{type:'TURN_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:'Resolve the Witness Hunters roll before ending your turn.',turn:turnPublic3300(r)}});return}
      if(r.explorePending3305?.[hero]){send(ws,{type:'TURN_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:'Resolve the current Exploration or Encounter before ending the turn.',turn:turnPublic3300(r)}});return}
-     if(paidSkullcrusherMove1061(g,hero)||towerMovePayment1061(g,hero)||paidQ047Move(g,hero)||arrowsMovePayment1061(g,hero)){send(ws,{type:'TURN_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:'Finish the current paid Move before ending the turn.',turn:turnPublic3300(r)}});return}
+     if(paidSkullcrusherMove1061(g,hero)||towerMovePayment1061(g,hero)||paidQ047Move(g,hero)||arrowsMovePayment1061(g,hero)||paidOasisMove1061(g,hero)){send(ws,{type:'TURN_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:'Finish the current paid Move before ending the turn.',turn:turnPublic3300(r)}});return}
      if(healingSummons33627.hasPending(g,hero)){send(ws,{type:'TURN_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:'Resolve the card movement First Visit before ending the turn.',turn:turnPublic3300(r)}});return}
      if(g.mechanics33621?.heroes?.[hero]?.rapidPendingId){send(ws,{type:'TURN_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:'Finish Rapid Fire before ending the turn.',turn:turnPublic3300(r)}});return}
      if(!t.started?.[hero]){send(ws,{type:'TURN_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:"Start this Hero's turn before ending it.",turn:turnPublic3300(r)}});return}
@@ -8999,7 +9042,7 @@ wss.on('connection',ws=>{
      if(t.turnHero===hero){t.turnHero=null;t.activationSeq=Number(t.activationSeq||0)+1;changed=true}
      debugEvent('ROOM_PASS_COMMAND_3300',{room:rn,hero,actions:t.actions[hero],id,round:t.round,nextTurnHero:t.turnHero,activationSeq:t.activationSeq});
    }else if(op==='STATUS'){
-     const pending=!!cmd.pending||!!arrowsMovePayment1061(g,hero)||maulOfTheMountain1061.pending(g,hero).length>0||!!lucienStorm1061.pending(g,hero)||!!kaelBeyond1061.pending(g,hero)||!!garrukRampage1061.current(g,hero)||!!drivingAssault1061.current(g,hero)||!!garrukTitan1061.pending(g,hero)||!!garrukFury1061.pending(g,hero)||!!runicTimeStopOffer1061(g,hero)||!!g.mechanics33621?.heroes?.[hero]?.rapidPendingId||!!g.mechanics33621?.heroes?.[hero]?.combatPending||!!g.mechanics33621?.heroes?.[hero]?.quickStrikeCombatPending||!!paidSkullcrusherMove1061(g,hero)||!!towerMovePayment1061(g,hero)||!!wandShadows1061.offer(g,hero)||healingSummons33627.hasPending(g,hero)||scoutKit1061.owned(r.explorePending3305?.[hero]);if(!!t.pendingByHero[hero]!==pending){t.pendingByHero[hero]=pending;changed=true}
+     const pending=!!cmd.pending||!!arrowsMovePayment1061(g,hero)||!!paidOasisMove1061(g,hero)||maulOfTheMountain1061.pending(g,hero).length>0||!!lucienStorm1061.pending(g,hero)||!!kaelBeyond1061.pending(g,hero)||!!garrukRampage1061.current(g,hero)||!!drivingAssault1061.current(g,hero)||!!garrukTitan1061.pending(g,hero)||!!garrukFury1061.pending(g,hero)||!!runicTimeStopOffer1061(g,hero)||!!g.mechanics33621?.heroes?.[hero]?.rapidPendingId||!!g.mechanics33621?.heroes?.[hero]?.combatPending||!!g.mechanics33621?.heroes?.[hero]?.quickStrikeCombatPending||!!paidSkullcrusherMove1061(g,hero)||!!towerMovePayment1061(g,hero)||!!wandShadows1061.offer(g,hero)||healingSummons33627.hasPending(g,hero)||scoutKit1061.owned(r.explorePending3305?.[hero]);if(!!t.pendingByHero[hero]!==pending){t.pendingByHero[hero]=pending;changed=true}
    }else{
      send(ws,{type:'TURN_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:'Unknown room command.',turn:turnPublic3300(r)}});return
    }
@@ -9008,10 +9051,10 @@ wss.on('connection',ws=>{
    if(changed||statusReaction?.pending){
     if(changed)t.seq++;
     applyTurnAuthorityToGame3300(r);
-    const baseline=bannerBaseline||arrowsBaseline||statusReaction?.baseline;
+    const baseline=bannerBaseline||arrowsBaseline||oasisBaseline||statusReaction?.baseline;
     if(!saveRoomState(rn,r.latestState)&&baseline){
      Object.assign(r,baseline);
-     const source=bannerBaseline?'Banner destruction':arrowsBaseline?'Arrows of the Dead movement payment':'damage Reaction';
+     const source=bannerBaseline?'Banner destruction':arrowsBaseline?'Arrows of the Dead movement payment':oasisBaseline?'Mirage or Heat movement payment':'damage Reaction';
      send(ws,{type:'TURN_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:'The '+source+' could not be saved. Retry from the current room state.',turn:turnPublic3300(r)}});return;
     }
    }
@@ -9058,22 +9101,24 @@ wss.on('connection',ws=>{
    if(witness1058?.actor===hero&&!witness1058.resolved&&witness1058.scope===partyResources1058.scope(g)&&(cmd.changes||[]).some(c=>c?.to)){send(ws,{type:'HERO_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:'Resolve the Witness Hunters roll before moving again.',heroState:heroPublic3303(r)}});return}
    if((C1058.pending(g)||C1058.moveBlocked(g,hero))&&(cmd.changes||[]).some(c=>c?.hero===hero&&c.to)){send(ws,{type:'HERO_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:'Resolve the hazard or wait for the movement restriction to expire.',heroState:heroPublic3303(r)}});return}
    const paidMove=paidSkullcrusherMove1061(g,hero),paidTower=towerMovePayment1061(g,hero),paidArrows=arrowsMovePayment1061(g,hero),paidChoked=paidQ047Move(g,hero);
+   const paidOasis=paidOasisMove1061(g,hero),tracksOasis=!!paidOasis||Array.isArray(cmd.enemyMoves1074)&&cmd.enemyMoves1074.some(event=>event?.q071OasisTax);
    const settlesVolatile=typeof cmd.reinforcedVolatile1061==='boolean'&&t?.turnHero===hero&&
     volatileReinforcedActive1061(g,hero)&&!!g.reinforcedVolatile1061.attackId;
    const tracksHollowPressure=statusRules33627.hollowPressureAvailable(g);
    const tracksArrows=Array.isArray(cmd.enemyMoves1074)&&cmd.enemyMoves1074.some(event=>event?.arrowsMove1061);
    const q047Movement=g.campaign?.currentQuest==='Q047'&&Array.isArray(cmd.changes)&&cmd.changes.some(change=>change?.to);
    const tracksPathfinder=Array.isArray(cmd.enemyMoves1074)&&cmd.enemyMoves1074.some(event=>scoutCompass1061.held(g,event?.hero));
-   const heroCommandBaseline=(settlesVolatile||tracksHollowPressure||tracksArrows||q047Movement||tracksPathfinder||g.campaign?.currentQuest==='Q017')&&
+   const heroCommandBaseline=(settlesVolatile||tracksHollowPressure||tracksArrows||tracksOasis||q047Movement||tracksPathfinder||g.campaign?.currentQuest==='Q017')&&
     {...scoutRoomBaseline1061(r),processedHero3303:new Map(r.processedHero3303)};
    const sequenceBefore=hero==='Kael'?kaelSequence1061.types(g,true).length:0;
    const enemyProof1074=prepareEnemyHero1074(g,cmd,hero);if(enemyProof1074.error){
-    if(paidTower||(paidMove||paidArrows||paidChoked)&&Array.isArray(cmd.changes)&&cmd.changes.some(change=>change.hero===hero&&change.to)){
-     const refund=paidArrows?.amount??paidTower?.towerShieldMovePaid1061??paidChoked?.q047ChokedMovePaid??0;
+    if(paidTower||(paidMove||paidArrows||paidChoked||paidOasis)&&Array.isArray(cmd.changes)&&cmd.changes.some(change=>change.hero===hero&&change.to)){
+     const refund=paidArrows?.amount??paidOasis?.amount??paidTower?.towerShieldMovePaid1061??paidChoked?.q047ChokedMovePaid??0;
      if(refund)t.actions[hero]=Math.min(6,Number(t.actions[hero])+refund);
      if(paidTower)paidTower.towerShieldMovePaid1061=0;
      if(paidChoked)paidChoked.q047ChokedMovePaid=0;
      if(paidArrows)delete enemyStore1074(g).heroActionSpends[hero].arrowsMovePayment1061;
+     if(paidOasis)delete enemyStore1074(g).heroActionSpends[hero].oasisMovePayment1061;
      if(paidMove)paidMove.heavySwingMovePaid1061=0;
      t.pendingByHero[hero]=false;t.seq++;
      applyTurnAuthorityToGame3300(r);saveRoomState(rn,r.latestState);broadcastTurn3300(r,rn,{reason:'paid-move-rejected'});
@@ -9090,7 +9135,7 @@ wss.on('connection',ws=>{
     result.changed=true;
    }
    const heavyMoveFinished=!!paidMove&&!paidSkullcrusherMove1061(g,hero)||!!paidTower&&!towerMovePayment1061(g,hero)||
-    !!paidChoked&&!paidQ047Move(g,hero)||!!paidArrows&&!arrowsMovePayment1061(g,hero);
+    !!paidChoked&&!paidQ047Move(g,hero)||!!paidArrows&&!arrowsMovePayment1061(g,hero)||!!paidOasis&&!paidOasisMove1061(g,hero);
    if(heavyMoveFinished){t.pendingByHero[hero]=false;t.seq++;applyTurnAuthorityToGame3300(r);}
    if(enemyProof1074.changed){result.changed=true;result.statusChanged=true;ensureCombatStore3301(r);r.combatSeq3301++;for(const h of party3300(g))if(heroHpRead3303(g,h)<=0)statusRules33627.markHeroDefeated(g,h)}
    if(enemyProof1074.tempestChanged){result.changed=true;result.statusChanged=true;}
@@ -9117,13 +9162,14 @@ wss.on('connection',ws=>{
     r.heroSeq3303=Number(r.heroSeq3303||0)+1;
     if(result.explorationChanged)bumpExplore3305(r);
     if(runeChapelUnlocked)r.revision=Number(r.revision||0)+1;
-    if(!saveRoomState(rn,r.latestState)&&heroCommandBaseline&&(settlesVolatile||result.pressureApplied||tracksArrows||q047Movement||tracksPathfinder||result.q017Escape)){
+    if(!saveRoomState(rn,r.latestState)&&heroCommandBaseline&&(settlesVolatile||result.pressureApplied||tracksArrows||tracksOasis||q047Movement||tracksPathfinder||result.q017Escape)){
      Object.assign(r,heroCommandBaseline);
-     if(tracksArrows&&refundArrowsMove1061(r,hero)){
-      if(!saveRoomState(rn,r.latestState))r.pendingArrowsRefund1061=true;
-      broadcastTurn3300(r,rn,{reason:'ambush-move-rejected'});
+     if((tracksArrows||tracksOasis)&&refundPendingRouteMove1061(r,hero)){
+      if(!saveRoomState(rn,r.latestState))r.pendingRouteMoveRefund1061=true;
+      broadcastTurn3300(r,rn,{reason:'paid-route-move-rejected'});
+      if(tracksOasis)for(const peer of r.clients)send(peer,{type:'STATE',room:rn,from:'SERVER',revision:r.revision,data:r.latestState});
      }
-     const effect=result.q017Escape?'The Guildhall escape':tracksArrows?'Arrows of the Dead movement':q047Movement?'The Briar Path Move':result.pressureApplied?'Hollow Pressure':tracksPathfinder?'The Scout’s Compass entry':'The Volatile Magic protection';
+     const effect=result.q017Escape?'The Guildhall escape':tracksArrows?'Arrows of the Dead movement':tracksOasis?'The Mirage or Heat Move':q047Movement?'The Briar Path Move':result.pressureApplied?'Hollow Pressure':tracksPathfinder?'The Scout’s Compass entry':'The Volatile Magic protection';
      send(ws,{type:'HERO_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:effect+' could not be saved.',heroState:heroPublic3303(r)}});
      return;
     }
@@ -10442,8 +10488,8 @@ wss.on('connection',ws=>{
   */
   // Legacy request remains supported only after JOIN; disk remains authoritative.
   if(m.type==='REQUEST_STATE'){
-   if(r.pendingArrowsRefund1061)saveRoomState(rn,r.latestState);
-   const diskState=r.pendingArrowsRefund1061?null:loadRoomState(rn);
+   if(r.pendingRouteMoveRefund1061)saveRoomState(rn,r.latestState);
+   const diskState=r.pendingRouteMoveRefund1061?null:loadRoomState(rn);
    if(diskState){r.latestState=diskState;if(!r.revision)r.revision=1}
    if(r.latestState){ensureHeroStore3303(r);ensureExploreStore3305(r)}
    const statusOffer=currentGarrukStatusOffer1061(r);

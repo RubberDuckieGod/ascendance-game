@@ -108,3 +108,58 @@ test('Q051 Tideglass Chart cancels the Tempest Herald’s first real Flood Marke
  W.apply(empty,{type:'piece',id:'hidden-flood',kind:'Flood',key:'1,0'});
  assert.equal(W.state(empty).markerReceipts?.routeAid,undefined);
 });
+
+test('LT187 waives one exact Q071 movement tax for the party over the entire attempt',()=>{
+ const W=require('../public/enemy-world-v1074.js');
+ const g={round:3,phase:'Hero Phase',partyHeroes:['Aldric','Lyra'],hero:{x:0,y:0},hp:12,actions:3,
+  lyra:{x:0,y:0,hp:8,actions:3},partyQuestItems:['LT187'],campaign:{instanceId32537:'oasis-tax',currentQuest:'Q071',activeEvent:'WE024',
+   day:2,questAttempt:1,c6Sunfall:6,questStatus:{Q071:'Available'},c56Quest:{id:'Q071',resolved:false,counters:{ascent:6}}},tiles:{
+    '0,0':{id:'L228',edges:{E:1},revealed:true,enemies:[]},
+    '1,0':{id:'L229',edges:{W:1,E:1},revealed:true,enemies:[],c56Crushed:true},
+    '2,0':{id:'L230',edges:{W:1},revealed:true,enemies:[],c56Heat:true}
+   }};
+ const quote=(who,to)=>W.moveCost(g,who,to,{moveAction:true});
+ assert.equal(quote('Aldric','1,0').markers.oasisTax,undefined,'published Q071 has no default route tax');
+ g.hero.x=1;assert.equal(quote('Aldric','2,0').markers.oasisTax,undefined,'Solar Crucible Heat damage is not a movement cost');g.hero.x=0;
+ g.tiles['1,0'].c56Mirage=true;
+ assert.equal(quote('Aldric','1,0').cost,0);
+ const first=quote('Aldric','1,0').markers.oasisWaiver;
+ assert.deepEqual(first,{item:'LT187',round:3,hero:'Aldric',from:'0,0',to:'1,0',
+  tax:{kind:'Mirage',key:'1,0',direction:'enter',amount:1,source:'World Events!D23'}});
+ assert.equal(W.state(g).markerReceipts?.oasisCovenantRoute,undefined);
+ assert.equal(W.moveUnit(g,{type:'moveHero',targetId:'Lyra',toKey:'1,0',forced:true}),true);
+ assert.equal(W.state(g).markerReceipts?.oasisCovenantRoute,undefined);
+ assert.equal(W.moveUnit(g,{type:'moveHero',targetId:'Aldric',toKey:'1,0'}),true);
+ assert.deepEqual(W.state(g).markerReceipts.oasisCovenantRoute,first);
+ assert.equal(g.tiles['1,0'].c56Crushed,true);
+ assert.equal(g.tiles['1,0'].c56Mirage,true);
+ assert.deepEqual(g.partyQuestItems,['LT187']);
+ g.lyra.x=0;
+ assert.equal(quote('Lyra','1,0').cost,1);
+ g.round++;
+ assert.equal(quote('Aldric','0,0').cost,0);
+ g.hero.x=0;assert.equal(quote('Aldric','1,0').cost,1);
+ const stale=structuredClone(g);delete stale.enemyRules1074.markerReceipts.oasisCovenantRoute;
+ W.preserve(g,stale);assert.deepEqual(W.state(stale).markerReceipts.oasisCovenantRoute,first);
+ g.campaign.questAttempt++;
+ assert.equal(quote('Aldric','1,0').cost,0);
+ g.partyQuestItems=[{id:'LT187',qty:0}];
+ assert.equal(quote('Aldric','1,0').cost,1);
+});
+
+test('LT187 waives an existing Heat movement rule without waiving a second tax on the same Move',()=>{
+ const W=require('../public/enemy-world-v1074.js');
+ const g={round:2,phase:'Hero Phase',partyHeroes:['Aldric'],hero:{x:0,y:0},hp:12,actions:3,partyQuestItems:['LT187'],
+  campaign:{currentQuest:'Q071',activeEvent:'WE024',c6Sunfall:6,c56Quest:{id:'Q071',resolved:false}},tiles:{
+   '0,0':{id:'L217',c56Heat:true,edges:{E:1},revealed:true,enemies:[]},
+   '1,0':{id:'L231',c56Mirage:true,edges:{W:1},revealed:true,enemies:[]}
+  }};
+ const plan=W.moveCost(g,'Aldric','1,0',{moveAction:true});
+ assert.equal(plan.markers.oasisWaiver.tax.kind,'Heat');
+ assert.deepEqual(plan.markers.reasons.map(reason=>reason.kind),['Mirage']);
+ assert.equal(plan.cost,1);
+ assert.equal(W.moveUnit(g,{type:'moveHero',targetId:'Aldric',toKey:'1,0'}),true);
+ assert.equal(W.state(g).markerReceipts.oasisCovenantRoute.tax.kind,'Heat');
+ assert.equal(g.tiles['0,0'].c56Heat,true);
+ assert.equal(g.tiles['1,0'].c56Mirage,true);
+});

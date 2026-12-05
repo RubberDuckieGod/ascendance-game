@@ -2676,8 +2676,9 @@ function recordMove(h,from,forced,cost,free=false,source={}){
  const hp=num(S.body(gg,h)?.hp);W.heroMoved(gg,h,from,{...options(),forced,arrowsMove:source.arrows});
  if(online()&&gg.phase==='Hero Phase'){
   const event={hero:h,fromKey:from,toKey:to,forced:!!forced,surcharge:num(cost),entryHpDelta:num(S.body(gg,h)?.hp)-hp};
-  if(free&&['Q047','Q055','Q059'].includes(gg.campaign?.currentQuest))event.free=true;
+  if(free&&['Q047','Q055','Q059','Q071'].includes(gg.campaign?.currentQuest))event.free=true;
   if(source.choked)event.q047Choked=true;
+  if(source.oasisTax)event.q071OasisTax=source.oasisTax;
   if(source.freeMoveAction)event.heavySwingFree1061=true;
   if(source.moveGrant1061)event.moveGrant1061=source.moveGrant1061;
   if(source.shortcutTerrain)event.shortcutTerrain1061=source.shortcutTerrain;
@@ -2692,7 +2693,7 @@ function recordMove(h,from,forced,cost,free=false,source={}){
 }
 function availableMovementActions(g,h,cost){
  const unit=S.body(g,h),kind={Q055:'Gale',Q059:'Crushed'}[g?.campaign?.currentQuest];
- const scoped=cost.tower>0||cost.arrows?.cost>0||cost.markers?.choked||cost.markers?.reasons?.some(reason=>
+ const scoped=cost.tower>0||cost.arrows?.cost>0||cost.markers?.choked||cost.markers?.oasisTax||cost.markers?.reasons?.some(reason=>
   reason.kind===kind||reason.kind==='Heat'||reason.source==='Encounter Deck!I77:J77');
  return num(unit?.actions)-(scoped?num(unit?.attackOnlyActions):0);
 }
@@ -2729,7 +2730,8 @@ function wrapMove(name,hero){
    b.actions=Math.max(0,num(b.actions)-cost.cost);
    const out=before.apply(this,arguments);
    if(W.key(S.position(gg,h))!==from){
-    recordMove(h,from,false,cost.cost,false,{ordinaryPaid:true,towerCharge1061:cost.tower,arrows:cost.arrows,choked:cost.markers?.choked});render();mpScheduleState();
+    recordMove(h,from,false,cost.cost,false,{ordinaryPaid:true,towerCharge1061:cost.tower,arrows:cost.arrows,
+     choked:cost.markers?.choked,oasisTax:cost.markers?.oasisTax});render();mpScheduleState();
    }else if(needsPreparation&&b.difficultPrepared){
     b.actions+=cost.cost-cost.tower;
     if(online())window.ascRoomTurn33618?.commitSpent(h,'ordinary-terrain-preparation');
@@ -3410,7 +3412,8 @@ function install(){
      if(source.sureFooting)window.ascMerchantTerrainRules33627?.terrainFree(G(),h,G().tiles[from]);
      body.difficultPrepared=false;
     }
-    recordMove(h,from,forced,cost.cost,true,{...source,towerCharge1061:plannedFreeMove?0:cost.tower,arrows:cost.arrows,specialMove1061,choked:cost.markers?.choked});
+    recordMove(h,from,forced,cost.cost,true,{...source,towerCharge1061:plannedFreeMove?0:cost.tower,arrows:cost.arrows,
+     specialMove1061,choked:cost.markers?.choked,oasisTax:cost.markers?.oasisTax});
    }
    return out;
   }finally{moving=null;window.ascEnemyMoveTransaction1074=false;if(transaction.schedule)mpScheduleState()}

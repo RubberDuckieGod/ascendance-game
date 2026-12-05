@@ -108,6 +108,25 @@ test('Q069 authored opening preserves Prism damage, exact solo count and party r
  }
 });
 
+test('LT187 and LT188 retain independent Q069 outcomes without treating the Seal as recovery protection',()=>{
+ const H=require('../public/healing-summons-rules-33627.js');
+ for(const prism of [false,true]){
+  const g=fixture('Q069');
+  g.partyQuestItems=['LT187',...(prism?['LT188']:[])];
+  g.campaign.c6Sunfall=6;
+  Object.assign(g.tiles['0,0'],{terrain:'Solar'});
+  g.hp=5;
+  g.campaign.c56Quest=Q.eclipseGateSetup(g).quest;
+  if(!prism)assert.equal(pay(g,'L227#0').afterHp,1);
+  const first=pay(g,'L227#0');
+  assert.equal(first.ordinal,1);
+  assert.equal(first.oasisCancelled,true);
+  assert.deepEqual(g.tiles['0,0'].enemies.map(W.enemyId),['E123','E119']);
+  assert.equal(H.heal(g,'Aldric',2,{},'Aldric'),prism?2:1);
+  assert.deepEqual(g.partyQuestItems,['LT187',...(prism?['LT188']:[])]);
+ }
+});
+
 for(const solo of [true,false])test(`LT188 restores ${solo?'two solo':'three party'} Dawn Prisms for one Sunfall reduction and one award`,()=>{
  const S=require('../public/status-rules-33627.js'),rewards=require('../public/quest-rewards-rules-33622.js');
  const g=fixture('Q069',solo),sites=['L204','L221',...(solo?[]:['L226'])];

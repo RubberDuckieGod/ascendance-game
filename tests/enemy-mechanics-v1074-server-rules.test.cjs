@@ -7997,3 +7997,64 @@ for(const weapon of ['EQ128','EQ131'])test(`${weapon} verifies its first qualify
   assert.equal(enemy.hp,25);
  }
 });
+
+test('LT187 Q071 verifies the exact paid Mirage quote, refunds failed saves and retries a last-Action Move after rejoin',async()=>{
+ const name='LT187-Q071-PERSISTED-MIRAGE',file=path.join(dir,name+'.json'),seed=fixture('E001',{setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q071',activeEvent:'WE024',c6Sunfall:6,questStatus:{Q071:'Available'},
+   c56Quest:{id:'Q071',resolved:false,counters:{ascent:3},flags:{},objectives:{}}});
+  Object.assign(g.tiles['0,0'],{id:'L228',name:'Fallen Sun Road',terrain:'Ruins',revealed:true,enemies:[]});
+  Object.assign(g.tiles['1,0'],{id:'L229',name:'Crownless Throne',terrain:'Ruins',revealed:true,enemies:[],c56Mirage:true,c56Crushed:true});
+  g.partyQuestItems=['LT187'];
+ }});
+ fs.writeFileSync(file,JSON.stringify({state:{game:seed,adventureStarted32723:true}}));
+ const a=await connect(name,'Lyra'),b=await connect(name,'Aldric');
+ for(const p of [a,b])await p.wait(p.send('JOIN',{}),m=>m.type==='ROOM_STATE');
+ assert.equal((await a.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ assert.equal((await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-2})).type,'TURN_COMMAND_ACK');
+ const before=(await a.canonical()).data.game,quote=W.moveCost(before,'Lyra','1,0',{moveAction:true});
+ assert.equal(quote.cost,0);
+ const claim={fromKey:'0,0',toKey:'1,0',quote:quote.markers.oasisTax,ordinary:true,free:false};
+ const pay=(p,id,override={})=>p.rpc('TURN_COMMAND','ADJUST_ACTIONS',{id,delta:-1,reason:'q071-oasis-move-payment',oasisMovePayment1061:claim,...override});
+ const move=(p,id,overrides={})=>p.rpc('HERO_COMMAND','',{id,changes:[{hero:'Lyra',to:{x:1,y:0}}],enemyMoves1074:[{
+  hero:'Lyra',fromKey:'0,0',toKey:'1,0',ordinaryPaid1061:true,forced:false,surcharge:0,entryHpDelta:0,
+  q071OasisTax:claim.quote,...overrides
+ }]});
+ const state=async p=>{const g=(await p.canonical()).data.game;return {actions:g.lyra.actions,x:g.lyra.x,
+  used:g.enemyRules1074?.markerReceipts?.oasisCovenantRoute,paid:g.enemyRules1074?.heroActionSpends?.Lyra?.oasisMovePayment1061};};
+ const initial=await state(a);
+ assert.match((await move(a,'LT187-MOVE-UNPAID')).data.reason,/paid general Actions/);
+ assert.match((await pay(a,'LT187-ALTERED-QUOTE',{oasisMovePayment1061:{...claim,quote:{...claim.quote,kind:'Heat'}}})).data.reason,/Review the Mirage or Heat route/);
+ assert.equal((await pay(b,'LT187-WRONG-HERO')).type,'TURN_COMMAND_REJECTED');
+ fs.mkdirSync(file+'.tmp');
+ try{assert.match((await pay(a,'LT187-MOVE-PAY')).data.reason,/movement payment could not be saved/);}
+ finally{fs.rmdirSync(file+'.tmp');}
+ assert.deepEqual(await state(a),initial);
+ assert.equal((await pay(a,'LT187-MOVE-PAY')).type,'TURN_COMMAND_ACK');
+ const paid=await state(a);
+ assert.deepEqual(paid,{...initial,actions:initial.actions-1,paid:{...claim,amount:1}});
+ assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_REJECTED');
+ fs.mkdirSync(file+'.tmp');
+ try{assert.match((await move(a,'LT187-ACTUAL-MOVE')).data.reason,/Mirage or Heat Move could not be saved/);}
+ finally{fs.rmdirSync(file+'.tmp');}
+ assert.deepEqual(await state(a),initial);
+ assert.equal((await pay(a,'LT187-PAY-BEFORE-REJOIN')).type,'TURN_COMMAND_ACK');
+ assert.deepEqual(await state(a),paid);
+ const token=(await a.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+ const closed=once(a.ws,'close');a.ws.terminate();await closed;
+ const returning=await connect(name,'Lyra');
+ await returning.wait(returning.send('JOIN',{rejoinToken3321:token}),m=>m.type==='ROOM_STATE');
+ assert.deepEqual(await state(returning),initial);
+ const resumed=await returning.rpc('TURN_COMMAND','CLAIM_TURN');
+ assert.equal(resumed.type,'TURN_COMMAND_ACK',resumed.data.reason);
+ const retry=await pay(returning,'LT187-RETRY-PAY');
+ assert.equal(retry.type,'TURN_COMMAND_ACK',retry.data.reason);
+ const committed=await move(returning,'LT187-ACTUAL-MOVE');
+ assert.equal(committed.type,'HERO_COMMAND_ACK',committed.data.reason);
+ assert.equal((await move(returning,'LT187-ACTUAL-MOVE')).data.duplicate,true);
+ assert.deepEqual(await state(b),{x:1,actions:initial.actions-1,paid:undefined,used:quote.markers.oasisWaiver});
+ const disk=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+ assert.deepEqual(disk.enemyRules1074.markerReceipts.oasisCovenantRoute,quote.markers.oasisWaiver);
+ assert.deepEqual(disk.partyQuestItems,['LT187']);
+ assert.equal(disk.tiles['1,0'].c56Crushed,true);
+ assert.equal(W.moveCost(disk,'Aldric','1,0',{moveAction:true}).cost,1);
+});
