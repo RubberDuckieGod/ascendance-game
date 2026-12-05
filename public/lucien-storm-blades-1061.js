@@ -4,9 +4,9 @@
  const dep=(file,name)=>()=>node?require(file):root[name];
  const api=factory(dep('./enemy-world-v1074.js','ascEnemyWorld1074'),dep('./status-rules-33627.js','ascStatusRules33627'),
   dep('./enemy-hero-attack-v1074.js','ascEnemyHeroAttack1074'),dep('./healing-summons-rules-33627.js','ascHealingSummonsRules33627'),
-  dep('./equipment-instances-1061.js','ascEquipmentInstances1061'));
+  dep('./equipment-instances-1061.js','ascEquipmentInstances1061'),dep('./maul-of-the-mountain-1061.js','ascMaulOfTheMountain1061'));
  if(node)module.exports=api;else root.ascLucienStorm1061=api;
-})(globalThis,(world,status,attacks,healing,instances)=>{
+})(globalThis,(world,status,attacks,healing,instances,maul)=>{
  'use strict';
  const hero='Lucien',field='lucienStorm1061';
  const scope=g=>JSON.stringify([g?.campaign?.instanceId32537??null,g?.campaign?.currentQuest||g?.scenario||null,
@@ -33,6 +33,10 @@
   return W.all(g).filter(row=>!already.has(idOf(row))&&!S.isConcealed(row.en)&&
    (row.key===from||moves.has(row.key))&&(!inProgress?.selected||inProgress.selected===idOf(row)));
  }
+ function finishIfNoTarget(g,h){
+  const stage=pending(g,h);
+  if(stage&&!stage.selected&&!maul().pending(g,h).length&&!targets(g,stage).length)stage.finished=true;
+ }
  function options(g,h,{turnHero,passed,prompts}={}){
   const S=status(),body=S.body(g,hero),stage=pending(g,h);
   if(h!==hero||!g?.partyHeroes?.includes(hero)||Number(g.xp?.[hero]||0)<11900)
@@ -40,6 +44,7 @@
   if(g.phase!=='Hero Phase'||g.campaign?.downtime||g.campaign?.campaignEnded||Number(body?.hp)<=0||passed||
     (turnHero===undefined?g.activeHero:turnHero)!==hero||g.passedHeroes32521?.[hero]||S.actionError(body))
    return {error:'Storm of Blades requires Lucien’s current Hero turn.'};
+  if(maul().pending(g,hero).length)return {error:'Resolve the Earthbreaker choice before continuing Storm of Blades.'};
   if(prompts||healing().hasPending(g,hero))return {error:'Resolve the current effect before continuing Storm of Blades.'};
   if(used(g)&&!stage)return {error:'Storm of Blades has already been used this Quest.'};
   const weapon=currentWeapon(g);
@@ -78,7 +83,8 @@
   const physical=!!plan.weapon.id&&!S.has(S.body(g,hero),'Disarmed');
   const ranged=physical&&/ranged|long range/i.test(A.equipment[plan.weapon.id]?.range||'');
   const attack={attackerId:h,isAttack:true,weaponAttack:physical,ranged,melee:!ranged,equipmentCard1061:'BASIC',
-   weaponId:physical?plan.weapon.id:null,weaponInstanceId:physical?plan.weapon.instanceId:null};
+   weaponId:physical?plan.weapon.id:null,weaponInstanceId:physical?plan.weapon.instanceId:null,
+   eventId:String(context.commandId||'storm-of-blades-'+state.round+'-'+(state.attacks.length+1))};
   const redirect=W.A.redirectTarget(W.context(g,target.en,{attack,preview:true}),attack);
   const guard=redirect.redirectUid&&W.find(g,redirect.redirectUid,false);
   const actual=guard&&guard.key===target.key&&!S.isConcealed(guard.en)?guard:target;
@@ -91,7 +97,8 @@
   const etching=physical&&A.etchedWeaponAttack?.(g,h,{tileKey:actual.key,basic:true});
   if(etching)attack.etchedWeapon1061=etching;
   const hpBefore=Number(actual.en.hp);
-  const result=W.damageEnemy(g,actual.en,Math.max(1,value-penalty-armor+Number(exposed)+Number(!!shadow)+marked),attack,{log});
+  const result=W.damageEnemy(g,actual.en,Math.max(1,value-penalty-armor+Number(exposed)+Number(!!shadow)+marked),attack,
+   {log,maulAttack:physical&&plan.weapon.id===maul().id});
   if(exposed){S.remove(actual.en,'Exposed');delete actual.en.exposedExpiresRound}
   const hpAfter=Number(actual.en.hp);
   const recorded={enemyId:idOf(actual),targetId:idOf(target),tileKey:actual.key,weaponId:attack.weaponId,
@@ -107,7 +114,8 @@
    if(still)still.t.enemies=still.t.enemies.filter(en=>en!==actual.en);
    if(shadow&&!g.shadowSignalDefeatDrawUsed){g.shadowSignalDefeatDrawUsed=true;H.draw(g,h,1,context)}
   }
-  if(state.attacks.length===3||!targets(g,state).length)state.finished=true;
+  if(state.attacks.length===3)state.finished=true;
+  else finishIfNoTarget(g,h);
   log(`Storm of Blades: Lucien’s Basic Attack deals ${result.damage} damage to ${actual.en.name}.`);
   return {...movement,stormPending:!state.finished,attack:{...recorded},enemyChanged1074:true,enemyDamage:[
    {enemyId:recorded.enemyId,hpBefore,hpAfter,tileBefore:actual.key,tileAfter:W.find(g,actual.en)?.key||actual.key,removed:result.defeated}]};
@@ -117,5 +125,5 @@
   if(!freshAttempt&&state?.scope===scope(after))after[field]=JSON.parse(JSON.stringify(state));
   else delete after[field];
  }
- return Object.freeze({receipt,pending,used,options,resolve,preserve});
+ return Object.freeze({receipt,pending,used,options,resolve,finishIfNoTarget,preserve});
 });

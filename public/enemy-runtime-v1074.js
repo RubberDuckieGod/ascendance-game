@@ -1421,7 +1421,10 @@ function renderMaulChoice(){
     const result=online()?await ascMechanics33621.command('MAUL_PUSH_1061',{offerId:offer.id,destination:option.tileKey},offer.hero):
      rule.decide(G(),offer.hero,offer.id,option.tileKey,options());
     if(result?.error)log(result.error);
-    else if(result?.moved&&!online())log(`Earthbreaker: ${unit?.name||'the Enemy'} moves to ${G().tiles[result.tileKey].name}.`);
+    else if(!online()){
+     window.ascLucienStorm1061?.finishIfNoTarget(G(),offer.hero);
+     if(result?.moved)log(`Earthbreaker: ${unit?.name||'the Enemy'} moves to ${G().tiles[result.tileKey].name}.`);
+    }
    }finally{settlingMaulChoice=false;render()}
   };
   group.append(button);
