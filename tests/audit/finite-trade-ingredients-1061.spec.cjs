@@ -261,6 +261,72 @@ async function search(page) {
   await page.locator('#resolveSearch').click();
   await page.waitForFunction(() => !pSearch);
 }
+
+function prepareDrownedShrine() {
+  init('Q051', ['Aldric']);
+  const cavern = g.pool.find(tile => tile.id === 'L175');
+  const shrine = g.pool.find(tile => tile.id === 'L177');
+  const cache = g.searchDeck.find(card => card.id === 'SD001');
+  const encounter = ascEncounterDeckRules33624.catalog(g).find(card => card.id === 'EN080');
+  if (g.tiles['0,0'].id !== 'L174' || !cavern || shrine?.required !== 'Bell Cavern' || !cache || !encounter) {
+    throw Error('Expected the authored Tidecave Mouth, Bell Cavern, Drowned Shrine, Hidden Cache and Ghost Signal.');
+  }
+  if (g.lootDeck.filter(id => id === 'LT111').length !== 1) throw Error('Expected the sole printed Dragon Incense.');
+  g.tiles['0,0'].visited = true;
+  g.tiles['0,-1'] = { ...cavern, revealed: true, revealResolved: true, visited: true, enemies: [] };
+  g.hero = { x: 0, y: -1 };
+  g.campaign.c56Quest.flags.revealed.L175 = true;
+  g.pool = [shrine, ...g.pool.filter(tile => !['L175', 'L177'].includes(tile.id))];
+  g.encDeck = [{ ...encounter, fixedSeverity: 1 }];
+  g.encDiscard = [];
+  g.forceNextEncounterSeverity320 = 1;
+  g.searchDeck = [cache];
+  g.lootDiscard.push(...g.lootDeck.filter(id => id !== 'LT111'));
+  g.lootDeck = ['LT111'];
+  Object.assign(g, { activeHero: 'Aldric', actions: 3, gold: 40 });
+  lobbySetMultiplayerControls('local', 'DROWNED-SHRINE-INCENSE', 'Aldric');
+  lobbyClose();
+  render();
+}
+
+function inspectDrownedShrine() {
+  const key = Object.keys(g.tiles).find(id => g.tiles[id].id === 'L177');
+  return {
+    tile: key,
+    currentLocation: g.tiles[`${g.hero.x},${g.hero.y}`].id,
+    actions: g.actions,
+    searchCount: g.tiles[key]?.searchCount || 0,
+    held: g.inventory.Aldric.filter(row => row.id === 'LT111').reduce((count, row) => count + row.qty, 0),
+    stock: g.lootDeck.filter(id => id === 'LT111').length,
+  };
+}
+
+test('LT111 solo explores the Drowned Shrine from Bell Cavern and keeps the paid Dragon Incense through reload', async ({ page }) => {
+  page.on('dialog', dialog => dialog.dismiss());
+  await open(page);
+  await page.evaluate(prepareDrownedShrine);
+  const read = () => page.evaluate(inspectDrownedShrine);
+  expect(await read()).toMatchObject({ currentLocation: 'L175', stock: 1, held: 0, actions: 3 });
+  const explore = page.locator('#explore');
+  await expect(explore).toBeEnabled();
+  await explore.evaluate(button => button.click());
+  await page.waitForFunction(() => pLoc?.id === 'L177');
+  await page.locator('#placements button').first().evaluate(button => button.click());
+  await page.waitForFunction(() => !pLoc && Object.values(g.tiles).some(tile => tile.id === 'L177' && tile.revealResolved));
+  const { tile } = await read();
+  await page.locator(`.tile[data-key="${tile}"] .tname`).click();
+  await page.waitForFunction(() => pEnc?.card?.id === 'EN080');
+  await page.locator('#resolveEnc').click();
+  const arrival = page.locator('#firstVisitDialog1061');
+  await expect(arrival).toContainText('Borrowed Breath');
+  await arrival.getByRole('button', { name: 'Decline this feature', exact: true }).click();
+  await search(page);
+  const earned = { tile, currentLocation: 'L177', actions: 0, searchCount: 1, held: 1, stock: 0 };
+  await expect.poll(read).toEqual(earned);
+  await page.evaluate(() => applyLoadedSave(buildSaveFile('Dragon Incense at Drowned Shrine')));
+  await expect.poll(read).toEqual(earned);
+});
+
 async function checkMerchantSale(page, row, before) {
   await page.getByRole('button', { name: 'Downtime: Shop / Sell / Trade / Craft / Equipment', exact: true }).click();
   await page.locator('#invTabInventory').click();
