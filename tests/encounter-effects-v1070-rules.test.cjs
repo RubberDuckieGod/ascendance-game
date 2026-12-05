@@ -844,6 +844,47 @@ test('Clearing this cart through Interact spends one general Action and awards o
  assert.equal(game.heroRuntimeStates.Rowan.hp,5);
 });
 
+test('LT077 matches the bound Burning Cart Goblin Archer after both fires and both Enemies',()=>{
+ const encounter=card('EN007'),g=fixture(encounter),sealed={id:'LT077',qty:1,sealed:true};
+ Object.assign(g.tiles['0,0'],{id:'L047',terrain:'Road'});
+ g.lootDeck=['LT066','LT077',sealed];
+ const high=play(g,pending(encounter,7)).game;
+ const [fire,secondFire]=E.hazardsAt(high,'0,0');
+ const [firestarter,archer]=high.tiles['0,0'].enemies;
+ assert.deepEqual([firestarter.workbookId,archer.workbookId],['E014','E002']);
+ assert.equal(E.clearHazard(high,'Aldric',{tokenId:fire.id}).cost,1);
+ const missedFire=structuredClone(high);
+ missedFire.tiles['0,0'].enemies=[];
+ assert.equal(E.settleHazardCombat(missedFire)[0].itemId,undefined);
+ assert.deepEqual(missedFire.lootDeck,g.lootDeck);
+ assert.equal(E.clearHazard(high,'Aldric',{tokenId:secondFire.id}).cost,1);
+ high.tiles['0,0'].enemies=[archer];
+ assert.deepEqual(E.settleHazardCombat(high),[]);
+ assert.deepEqual(high.lootDeck,g.lootDeck);
+ high.tiles['0,0'].enemies=[];
+ const exhausted=structuredClone(high);
+ exhausted.lootDeck=['LT066',sealed];
+ assert.equal(E.settleHazardCombat(exhausted)[0].itemId,undefined);
+ assert.deepEqual(exhausted.lootDeck,['LT066',sealed]);
+ const [reward]=E.settleHazardCombat(high,{random:()=>0});
+ assert.equal(reward.itemId,'LT077');
+ assert.equal(reward.gold,25);
+ assert.deepEqual(high.lootDeck,['LT066',sealed]);
+ assert.deepEqual(high.inventory.Aldric,[...g.inventory.Aldric,{kind:'loot',id:'LT077',key:'loot:LT077',qty:1}]);
+ assert.deepEqual(E.settleHazardCombat(high),[]);
+
+ for(const severity of [3,5]){
+  const lower=play(g,pending(encounter,severity)).game;
+  for(const token of E.hazardsAt(lower,'0,0'))assert.equal(E.clearHazard(lower,'Aldric',{tokenId:token.id}).cost,1);
+  // A board Goblin Archer outside this Encounter never qualifies its lower reward.
+  lower.tiles['0,0'].enemies=[{...archer,roomEnemyId3301:'unrelated-archer'}];
+  const [reward]=E.settleHazardCombat(lower,{random:()=>0});
+  assert.equal(reward.itemId,undefined);
+  assert.equal(reward.gold,25);
+  assert.deepEqual(lower.lootDeck,g.lootDeck);
+ }
+});
+
 test('Broken Bridge room requires each authenticated choice and its party payment remains an alternative',()=>{
  const encounter=card('EN010'),g=fixture(encounter);
  const p={...pending(encounter,3),kind:'encounter'};

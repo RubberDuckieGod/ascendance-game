@@ -131,10 +131,12 @@ function beastEligibleLoot(g,row){
  const tile=g.tiles?.[row.tileKey];if(!tile)return [];
  const stock=typeof module==='object'&&module.exports?require('./masterworks-downtime-rules-1061.js'):globalThis.ascMasterworksDowntime1061;
  const tags=new Set((row.tags||[]).map(tag=>tag.toLowerCase()));
+ // Only the two-Enemy Burning Cart roster spawns E002, including encounters already in a save.
+ const sourceTags=row.cardId==='EN007'&&row.enemyIds?.length===2?[...(row.tags||[]),'Goblin Archer']:row.tags;
  // Wolf Pack and Bear Territory use the bound Enemy roster for Loot matching.
  const matches=['EN004','EN014'].includes(row.cardId)
   ?def=>!!def&&!def.quest&&!def.rewardOnly&&def.tags.some(tag=>tags.has(tag.toLowerCase()))
-  :locationLootFilter(tile,row.tags);
+  :locationLootFilter(tile,sourceTags);
  return stock.lootStock(g).flatMap(entry=>{
   const id=typeof entry==='string'?entry:entry?.id,def=LOOT[id],copies=stock.lootCopyCount(entry,id);
   // The Fang matches the actual Matriarch. The three-Enemy roster also identifies older, already-drawn copies of EN012.
