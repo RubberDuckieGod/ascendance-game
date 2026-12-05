@@ -339,6 +339,8 @@ function wardenSignetView(game=g){
  return {instance:c.instanceId32537,status:c.questStatus.Q024,ended:c.campaignEnded===true,
   recognized:c.c2WardensUnlocked===true,seal:copies(game.partyQuestItems,'LT166'),otherOwned:game.partyHeroes.reduce((n,h)=>n+copies(game.inventory[h],'LT166'),0),
   deck:copies(game.lootDeck,'LT166'),discard:copies(game.lootDiscard,'LT166'),ward:c.genericQuest.counters.wardHp,
+  fate:c.c2CrownOutcome??null,fragmentStock:copies(game.lootDeck,'LT165'),
+  fragmentHeld:Object.fromEntries(game.partyHeroes.map(hero=>[hero,copies(game.inventory[hero],'LT165')])),
   hp:bosses[0]?.hp??0,actions:game.actions,gold:game.gold,reputation:game.reputation,
   xp:Object.fromEntries(game.partyHeroes.map(hero=>[hero,game.xp[hero]||0])),
   legendaryStock:[...(game.equipmentDecks.Legendary||[])],
@@ -348,10 +350,10 @@ function wardenSignetView(game=g){
  };
 }
 
-async function destroyCrownWardAndSovereign(page){
+async function destroyCrownWardAndSovereign(page,choice){
  const read=()=>page.evaluate(wardenSignetView);
  const before=await read();
- expect(before).toMatchObject({status:'Available',recognized:false,seal:0,deck:0,ward:1,hp:15,actions:4});
+ expect(before).toMatchObject({status:'Available',recognized:false,seal:0,deck:0,ward:1,hp:15,actions:4,fate:null,fragmentStock:1});
  const button=page.locator('#questObjectiveStatus').getByRole('button',{name:'Quest Interaction · 1 Action',exact:true});
  await button.click();
  await expect.poll(read).toMatchObject({ward:0,actions:3,hp:15,seal:0,recognized:false});
@@ -364,13 +366,15 @@ async function destroyCrownWardAndSovereign(page){
   await expect.poll(async()=> (await read()).hp).toBeLessThan(hp);
  }
  await expect.poll(read).toMatchObject({hp:0});
- if(!(await read()).ended&&await page.evaluate(()=>mpMode!=='remote'||!mpRoom)){
-  const pass=page.locator('#pass32521');
-  if(await pass.isEnabled())await pass.click();
- }
+ await expect.poll(read).toMatchObject({status:'Available',recognized:false,seal:0,fragmentStock:1,fate:null});
+ await page.locator('#questObjectiveStatus').getByRole('button',{name:`${choice} the Veiled Crown`,exact:true}).click();
  await expect.poll(read).toMatchObject({status:'Completed',ended:true,recognized:true,seal:1,otherOwned:0,deck:0,
   discard:0,ward:0,hp:0,gold:20,reputation:3,history:1,marker:{quest:'Q024',event:'WE008',source:'sovereign-victory'}});
  const earned=await read();
+ expect(earned.fate).toBe(choice);
+ const recover=choice==='Destroy';
+ expect(earned.fragmentStock).toBe(Number(!recover));
+ expect(earned.fragmentHeld).toEqual({...before.fragmentHeld,Aldric:Number(recover)});
  expect(earned.xp).toEqual(Object.fromEntries(Object.entries(before.xp).map(([hero,xp])=>[hero,xp+300])));
  expect(earned.legendaryStock).toEqual([]);
  expect(earned.legendaryHeld).toEqual(before.legendaryStock.sort());
@@ -385,11 +389,14 @@ async function viewWardensRecognition(page){
  await map.locator('#wmClose3342').click();
 }
 
-test('LT166 solo earns one Warden’s Signet and the World Map title after the real Q024 fight and reopens it',async({page})=>{
+test('LT165 solo destroys the Veiled Crown and reloads the fragment, Warden’s Signet and World Map title',async({page})=>{
  test.setTimeout(45000);
  await open(page);
  await page.evaluate(prepareWardenSignet,{});
- const earned=await destroyCrownWardAndSovereign(page);
+ const earned=await destroyCrownWardAndSovereign(page,'Destroy');
+ await page.evaluate(()=>openInventory());
+ await expect(page.locator('#inventoryList')).toContainText('Veiled Crown Fragment');
+ await page.evaluate(()=>closeInventory());
  await viewWardensRecognition(page);
  const save=await page.evaluate(()=>buildSaveFile('Warden Signet after the Veiled Sovereign'));
  await page.reload({waitUntil:'domcontentloaded'});
@@ -399,7 +406,7 @@ test('LT166 solo earns one Warden’s Signet and the World Map title after the r
  await viewWardensRecognition(page);
 });
 
-test('LT166 hosted Q024 earns the protected Warden’s Signet and World Map title through peer rejoin',async({browser})=>{
+test('LT165 hosted Seals the Veiled Crown and saves the Warden’s Signet without awarding a fragment',async({browser})=>{
  test.setTimeout(60000);
  const connected=await room(browser,2,{hostHero:'Aldric',fromDisk:true,orderedJoin:true,restoreRound:3,
   prepare:prepareWardenSignet,prepareArgs:{online:true}});
@@ -407,7 +414,7 @@ test('LT166 hosted Q024 earns the protected Warden’s Signet and World Map titl
  try{
   await host.evaluate(()=>ascRoomTurn33618.claim());
   await host.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Aldric');
-  const earned=await destroyCrownWardAndSovereign(host);
+  const earned=await destroyCrownWardAndSovereign(host,'Seal');
   await expect.poll(()=>peer.evaluate(wardenSignetView)).toEqual(earned);
   await viewWardensRecognition(peer);
   await peer.reload({waitUntil:'domcontentloaded'});

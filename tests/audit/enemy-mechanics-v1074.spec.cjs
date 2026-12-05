@@ -3693,6 +3693,94 @@ for(const multi of [false,true])for(const {hero,range,cards} of printedAttackCar
  });
 }
 
+const localAreaAttackCards=[
+ {hero:'Thorne',id:'H007-004',name:"Nature's Wrath",rules:"Make an Attack with +1 Attack against each Enemy in Thorne's Location."},
+ {hero:'Cassian',id:'H008-004',name:'Crescendo',rules:"Make an Attack with +1 Attack against each Enemy in Cassian's Location."},
+ {hero:'Garruk',id:'H012-008',name:'Groundbreaker',rules:"Make an Attack with +1 Attack against each Enemy in your Location."},
+ {hero:'Asha',id:'H016-006',name:'Thunder Circle',rules:"Make an Attack with +1 Attack against each Enemy in Asha's Location."},
+];
+
+for(const multi of [false,true])for(const {hero,id,name,rules} of localAreaAttackCards){
+ test(`${multi?'Room':'Solo'}: printed local Area Attack for ${name}`,async({browser},info)=>{
+  test.setTimeout(55000);
+  const room=await setup(browser,{party:[hero,'Aldric'],actor:hero,turnActions:{[hero]:3,Aldric:3},
+   heroes:{Aldric:{key:'-2,0'}},cards:{[hero]:[id]},enemies:[
+    {id:'E001',key:'1,0',patch:{name:'Armored Raider',hp:40,max:40,armor:1}},
+    {id:'E001',key:'1,0',patch:{name:'Barrier Raider',hp:40,max:40,armor:2,conditions:[{name:'Barrier',remaining:2}]}},
+    {id:'E020',key:'2,0',patch:{name:'Adjacent Wolf',hp:40,max:40,armor:0}},
+   ]},multi);
+  const [actor,peer]=room.pages;
+  const button=actor.locator('#runtimeHeroHand button').filter({hasText:name});
+  const read=page=>page.evaluate(h=>{
+   const body=runtimeHeroState(h);
+   const enemyState=enemy=>({hp:enemy.hp,armor:enemy.armor,conditions:(enemy.conditions||[]).map(condition=>
+    typeof condition==='string'?condition:{name:condition.name,remaining:condition.remaining})});
+   return {actions:heroActionCount(h),pos:heroPos(h),hand:body.hand.map(card=>card.uid),discard:body.discard.map(card=>card.uid),
+    figures:Object.fromEntries(['1,0','2,0'].flatMap(key=>g.tiles[key].enemies.map(enemy=>[enemy.name,enemyState(enemy)])))};
+  },hero);
+  const legal=()=>actor.evaluate(({hero,id})=>{
+   const card=runtimeHeroState(hero).hand.find(held=>held.id===id);
+   return extraLegalEnemyTargets(hero,card).map(({en,dist})=>({name:en.name,distance:dist}));
+  },{hero,id});
+  try{
+   const held=await actor.evaluate(h=>runtimeHeroState(h).hand.map(({id,uid,name,cost,rules,range,target,category,speed})=>
+    ({id,uid,name,cost,rules,range,target,category,speed})),hero);
+   expect(held).toHaveLength(1);
+   expect(held[0]).toMatchObject({id,name,cost:2,rules,range:'Your Location',target:'All Enemies',category:'Attack',speed:'Action'});
+   const [{uid}]=held,before=await read(actor);
+   expect(before).toMatchObject({actions:3,pos:{x:0,y:0},hand:[uid],discard:[]});
+   expect(before.figures).toEqual({
+    'Armored Raider':{hp:40,armor:1,conditions:[]},
+    'Barrier Raider':{hp:40,armor:2,conditions:[{name:'Barrier',remaining:2}]},
+    'Adjacent Wolf':{hp:40,armor:0,conditions:[]},
+   });
+   expect(await legal()).toEqual([]);
+   await expect(button).toBeVisible();
+   const unavailable=await button.isDisabled();
+   if(!unavailable)await button.click();
+   for(const page of room.pages)expect(await read(page)).toEqual(before);
+   expect(await actor.evaluate(()=>enemyAudit1074.commands.filter(row=>row.message.type==='COMBAT_COMMAND'))).toEqual([]);
+
+   await actor.locator('.tile[data-key="1,0"] .tname').click();
+   const ready={...before,actions:2,pos:{x:1,y:0}};
+   for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(ready);
+   expect(await legal()).toEqual([{name:'Armored Raider',distance:0},{name:'Barrier Raider',distance:0}]);
+   const base=await actor.evaluate(h=>extraAttack(h),hero);
+   const beforeBarrier=base+1-2;
+   expect(beforeBarrier).toBeGreaterThan(0);
+   expect(beforeBarrier).toBeLessThanOrEqual(2);
+   const expected={...ready,actions:0,hand:[],discard:[uid],figures:{
+    ...before.figures,'Armored Raider':{hp:40-(base+1-1),armor:1,conditions:[]},
+    'Barrier Raider':{hp:40,armor:2,conditions:beforeBarrier===2?[]:[{name:'Barrier',remaining:2-beforeBarrier}]},
+   }};
+   await expect(button).toBeEnabled();
+   await button.click();
+   for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(expected);
+
+   let events=[];
+   if(peer){
+    const game=await canonical(peer),body=game.heroRuntimeStates[hero];
+    expect(body.actions).toBe(0);
+    expect(body.discard.map(card=>card.uid)).toEqual(expected.discard);
+    for(const t of ['1,0','2,0'])for(const enemy of game.tiles[t].enemies)
+     expect({hp:enemy.hp,armor:enemy.armor,conditions:enemy.conditions}).toEqual(expected.figures[enemy.name]);
+    events=await actor.evaluate(cardId=>enemyAudit1074.commands.flatMap(({message})=>(message.data.enemyEvents1074||[])
+     .filter(event=>event.attack?.equipmentCard1061===cardId)
+     .map(event=>({id:message.data.id,target:event.enemyId,actor:event.attack.attackerId,ranged:event.attack.ranged,
+      attack:event.attack.isAttack,damage:event.afterDamage,ack:enemyAudit1074.packets.some(packet=>
+       packet.type==='COMBAT_COMMAND_ACK'&&packet.data?.id===message.data.id)}))),id);
+    const targets=game.tiles['1,0'].enemies;
+    expect(events).toEqual(targets.map(enemy=>({id:expect.any(String),target:enemy.roomEnemyId3301,actor:hero,
+     ranged:false,attack:true,damage:enemy.name==='Armored Raider'?base:0,ack:true})));
+   }
+   await reload(room,multi?1:0);
+   for(const page of room.pages)expect(await read(page)).toEqual(expected);
+   await info.attach('printed-local-area-attacks',{body:JSON.stringify({hero,id,name,held,before,unavailable,
+    ready,base,beforeBarrier,expected,events},null,2),contentType:'application/json'});
+  }finally{await room.close();}
+ });
+}
+
 const armorBypassAttackCards=[
  {hero:'Rowan',id:'H005-005',name:'Armor Piercer',range:3,cost:2,bonus:2,bypass:2,
   rules:'Make an Attack with +2 Attack against one Enemy within 3 connections. Ignore 2 Armor when resolving this Attack.'},
