@@ -30,7 +30,6 @@ function dist(a,b){try{return globalThis.graphDistance?.(a.x,a.y,b.x,b.y)??globa
 function curTile(h){let p=pos(h);return G()?.tiles?.[kxy(p.x,p.y)]||null}
 function sameLoc(a,b){let p=pos(a),q=pos(b);return p.x===q.x&&p.y===q.y}
 function sameLocEnemyCount(h){return (globalThis.livingEnemies?.(curTile(h))||[]).length}
-function alliesAtEnemy(h,en){let q=enemyRef(en);if(!q)return false;return (globalThis.partyHeroes?.()||[]).some(x=>x!==h&&!globalThis.heroDefeated?.(x)&&pos(x).x===q.x&&pos(x).y===q.y)}
 function noOtherHeroAtEnemy(h,en){let q=enemyRef(en);if(!q)return true;return !(globalThis.partyHeroes?.()||[]).some(x=>x!==h&&!globalThis.heroDefeated?.(x)&&pos(x).x===q.x&&pos(x).y===q.y)}
 function isArcaneTile(h){let t=curTile(h);return /arcane/i.test(String([t?.name,...(t?.traits||[])].join(' ')))||!!t?.arcaneWard32527||!!t?.tempArcane32521||Number(t?.tempArcane33612UntilRound||-1)>=Number(G()?.round||0)}
 function isConsecratedTile(h){let t=curTile(h);return /consecrated/i.test(String([t?.name,...(t?.traits||[])].join(' ')))||!!t?.consecrated32526}
@@ -83,7 +82,7 @@ function freeBasic33612(h,q,label='Equipment free Attack',finalDamageMod=0){
  let fake={id:'BASIC-EQ',name:label,category:'Attack',rules:'Make a basic Attack.',keywords:'',traits:'',range:'Your Location'};
  try{if(globalThis.isRuntimeHero?.(h))return !!globalThis.runtimeHeroAttackEnemy?.(h,fake,q,Number(finalDamageMod||0),0)}catch(_){}
  let before=Number(q.en.hp||0),base=Number(globalThis.heroAttackValueFor?.(h)||0),ctx=baseExtraAttackMods(h,fake,q,true),av=base+Number(ctx.bonus||0),arm=Math.max(0,Number(globalThis.effArmor?.(q.en)||q.en.armor||0)-Number(ctx.ignore||0)),dmg=Math.max(0,av-arm+Number(finalDamageMod||0));
- const weaponAttack=wdef(h)?.id==='EQ024';
+ const weaponAttack=wdef(h)?.id==='EQ024'||globalThis.ascEnemyWorld1074?.steelDaggerEquipped(G(),h)===true;
  if((ctx.whetstoneWeaponId||weaponAttack)&&globalThis.ascStatusRules33627)globalThis.ascStatusRules33627.damage(q.en,dmg,{isAttack:true,attackerId:h,weaponAttack,whetstoneWeaponId:ctx.whetstoneWeaponId});
  else q.en.hp=Math.max(0,q.en.hp-dmg);
  logx(`${label}: ${globalThis.heroDisplayName?.(h)||h} Attack ${av} − ${q.en.name} Armor ${arm}${finalDamageMod?` ${finalDamageMod>0?'+':''}${finalDamageMod} Damage modifier`:''} = ${dmg} damage.`);
@@ -211,7 +210,6 @@ function baseExtraAttackMods(h,c,q,forBasic=false){
  if(eq(h,'EQ028'))post+=1
  if(eq(h,'EQ033')&&moves>=2)post+=2
  if(eq(h,'EQ037')&&Number(G().round||0)===1&&markOnce(h,'eq037','enc'))bonus+=2
- if(eq(h,'EQ038')&&alliesAtEnemy(h,en))post+=2
  if(eq(h,'EQ039')&&harmfulEnemy(en)&&markOnce(h,'eq039','round'))bonus+=1
  if(eq(h,'EQ042')&&Number(en.activatedRound33612||0)!==Number(G().round||0))post+=2
  const deadlyAim=globalThis.ascStatusRules33627?.deadlyAim(G(),h)||0;
