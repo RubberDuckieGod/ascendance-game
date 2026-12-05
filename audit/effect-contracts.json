@@ -1597,13 +1597,15 @@
           ]
         },
         {
-          "text": "Fade grants Hidden to the Nightglass Daggers wearer on a real credited defeat when no other living Enemy remains at the target Location. An allied Hero at that Location and an Enemy at another Location do not prevent Fade. A grouped defeat, another Hero’s defeat, an Enemy turn attack, a duplicate defeat, a carried or invalid offhand copy, or Disarmed grants no Hidden.",
+          "text": "Fade grants Hidden to the Nightglass Daggers wearer on a real credited defeat when no other living Enemy remains at the target Location. An allied Hero at that Location and an Enemy at another Location do not prevent Fade. A grouped defeat, another Hero’s defeat, an Enemy turn attack, a duplicate defeat, a carried or invalid offhand copy, or Disarmed grants no Hidden. The first eligible Eclipse status still applies its normal check once.",
           "browser": [
             "native-night.spec.cjs :: EQ118 Fade grants only the wearer Hidden after an isolated room Enemy defeat"
           ],
           "native": [
             "EQ118 Fade requires a real isolated Enemy defeat even with a living allied Hero present",
-            "EQ118 only recognizes the active main Weapon and the credited Hero"
+            "EQ118 only recognizes the active main Weapon and the credited Hero",
+            "EQ118 Fade obeys the canonical Eclipse roll after Attack removes prior Hidden",
+            "EQ118 room Eclipse prediction cannot roll or stamp the pending canonical Fade"
           ]
         }
       ]

@@ -52,3 +52,31 @@ test('EQ118 only recognizes the active main Weapon and the credited Hero', () =>
   assert.equal(S.has(game.lyra,'Hidden'),false,scenario);
  }
 });
+
+test('EQ118 Fade obeys the canonical Eclipse roll after Attack removes prior Hidden',()=>{
+ for(const [die,accepted] of [[1,false],[2,false],[3,true],[6,true]]){
+  const {game,first,remote}=fixture();
+  const tile=game.tiles['0,0'];
+  tile.id='L226';tile.enemies=[first];game.campaign.c6Sunfall=6;
+  game.conditions=['Hidden','Blessed'];
+  let rolls=0;
+  const result=W.damageEnemy(game,first,3,{attackerId:'Aldric',isAttack:true},{random:()=>{rolls++;return (die-1)/6}});
+  assert.equal(result.defeated,true);assert.equal(first.hp,0);assert.equal(remote.hp,1);
+  assert.equal(rolls,1);assert.equal(tile.eclipseStatusRound1063,game.round);
+  assert.equal(S.has(game,'Hidden'),accepted);assert.equal(S.has(game,'Blessed'),true);
+  assert.equal(S.has(game.lyra,'Hidden'),false);
+  assert.equal(W.damageEnemy(game,first,3,{attackerId:'Aldric',isAttack:true},{random:()=>{throw Error('A duplicate defeat cannot reroll Eclipse')}}).defeated,false);
+ }
+});
+
+test('EQ118 room Eclipse prediction cannot roll or stamp the pending canonical Fade',()=>{
+ const {game,first}=fixture();const tile=game.tiles['0,0'];
+ tile.id='L226';tile.enemies=[first];game.campaign.c6Sunfall=6;
+ let deferred=0;
+ const result=W.damageEnemy(game,first,3,{attackerId:'Aldric',isAttack:true},{
+  deferNightglassEclipse:wearer=>{assert.equal(wearer,game);deferred++},
+  random:()=>{throw Error('Only authority may draw the Eclipse roll')},
+ });
+ assert.equal(result.defeated,true);assert.equal(deferred,1);
+ assert.equal(S.has(game,'Hidden'),false);assert.equal(tile.eclipseStatusRound1063,undefined);
+});

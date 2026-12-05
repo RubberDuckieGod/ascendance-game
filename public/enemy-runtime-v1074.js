@@ -38,7 +38,12 @@ function incoming(en,amount,opts={}){
  if(event.isAttack&&whetstone?.en===en&&event.attackerId===heroAttack.attackerId){event.whetstoneWeaponId=whetstone.weaponId;whetstoneFrames.delete(heroAttack)}
  const braceHit=braceStrike?.enemy===en&&event.attackerId==='Aldric'&&event.weaponAttack&&!braceStrike.receipt;
  const enemyHpBefore=braceHit?num(en.hp):0,heroConditions=braceHit?copy(gg.conditions||[]):null;
- damageDepth++;try{result=W.damageEnemy(gg,en,amount,event,options())}finally{damageDepth--}
+ const deferNightglassEclipse=online()&&gg.phase==='Hero Phase'&&en.roomEnemyId3301?wearer=>{
+  // Keep prior Hero-ledger visibility until the canonical Eclipse result arrives.
+  // Its generic concealment delta otherwise races the server's Fade grant.
+  if(event.isAttack&&heroAttack?.beganHidden&&!S.has(wearer,'Hidden'))(wearer.conditions??=[]).push('Hidden');
+ }:undefined;
+ damageDepth++;try{result=W.damageEnemy(gg,en,amount,event,options({deferNightglassEclipse}))}finally{damageDepth--}
  if(braceHit)braceStrike.receipt={enemyId:en.roomEnemyId3301,enemyHpBefore,enemyHpAfter:num(en.hp),incoming:num(amount),afterDamage:result.damage,beforeState:before,heroConditions,
   attack:{attackerId:event.attackerId,isAttack:event.isAttack,weaponAttack:event.weaponAttack,ranged:event.ranged,damageType:event.damageType}};
  if(event.isAttack&&event.attackerId)globalThis.ascMechanicsRules33621?.markAttack(gg,event.attackerId);
@@ -425,6 +430,7 @@ function wrapAttack(name,identify){
   const info=identify(args);if(!info)return before.apply(this,args);
   const prior=heroAttack;
   const frame={...(prior||{}),attackerId:info.hero,isAttack:true,
+   beganHidden:prior?.attackerId===info.hero?prior.beganHidden:S.has(S.body(G(),info.hero),'Hidden'),
    weaponAttack:G()?.equipped?.[info.hero]?.Weapon==='EQ024'&&
     (info.weaponAttack??weaponCard(info.hero,info.card,info.label)??(prior?.attackerId===info.hero&&prior?.weaponAttack===true)),
    eventId:'HA1074-'+(++sequence),damageType:/\bFire\b/i.test(String(info.card?.traits||info.card?.keywords||''))?'Fire':prior?.damageType||'Physical',

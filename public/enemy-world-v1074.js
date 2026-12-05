@@ -257,12 +257,18 @@ function q012GoblinKing(g,en){
  const kings=all(g,true).filter(({en})=>enemyId(en)==='E032'&&!en.summoned1074&&!en.encounterToken&&Number(en.hp)>0);
  return kings.length===1&&kings[0].en===en?{tileKey:throne[0],remaining}:null;
 }
-function nightglassFade(g,hero,tile,target){
+function nightglassFade(g,hero,tile,target,{isAttack=false,random,deferNightglassEclipse}={}){
  const wearer=body(g,hero);
  if(!tile||!target||num(target.hp)!==0||!party(g).includes(hero)||!(num(wearer?.hp)>0)||
-    !S.nightglassEquipped(g,hero)||(tile.enemies||[]).some(enemy=>enemy!==target&&num(enemy.hp)>0)||
-    S.has(wearer,'Hidden')||!S.application(wearer,'Hidden',{game:g,hero}).allowed)return false;
+    !S.nightglassEquipped(g,hero)||(tile.enemies||[]).some(enemy=>enemy!==target&&num(enemy.hp)>0))return false;
+ if(S.pendingEclipseTile(g,hero,'Hidden')){
+  if(deferNightglassEclipse){deferNightglassEclipse(wearer);return false}
+  // Room Attacks still have their previous concealment until the Hero ledger arrives.
+  if(isAttack)S.remove(wearer,'Hidden');
+ }
+ if(S.has(wearer,'Hidden')||!S.application(wearer,'Hidden',{game:g,hero}).allowed)return false;
  (wearer.conditions??=[]).push('Hidden');
+ if(!S.eclipseCheck(g,hero,'Hidden',random))return false;
  S.recordApplication(wearer,'Hidden',{round:g.round});
  return true;
 }
@@ -297,7 +303,7 @@ function damageEnemy(g,en,amount,attack={},options={}){
  if(g.campaign?.currentQuest==='Q024'&&num(en.hp)>0){const id=enemyId(en),quest=questState(g);quest.flags??={};if(id==='E049'&&(num(en.hp)<=13||num(quest.counters?.haleStrain)>=3)){q.t.enemies=q.t.enemies.filter(e=>e!==en);apply(g,{type:'spawn',enemyId:'E050',key:q.key,count:1,sourceId:'Q024',sourceUid:q.uid,ability:'Q024.SovereignStage'},options);if(party(g).length>=4)apply(g,{type:'spawn',enemyId:'E045',key:q.key,count:1,sourceId:'Q024',sourceUid:q.uid,ability:'Q024.SovereignStage'},options);log(options,'Q024: Hale transforms into the Veiled Sovereign after the current damage effect.')}if(id==='E050'&&num(en.hp)<=15&&!quest.flags.sovereignSurge){quest.flags.sovereignSurge=true;apply(g,{type:'immediateActivation',sourceId:'Q024',sourceUid:q.uid,targetUid:q.uid,ability:'Q024.SovereignSurge',round:g.round},options)}}
  if(num(en.hp)<=0&&!en.enemyState1074?.defeatProcessed){
   (en.enemyState1074??={}).defeatProcessed=true;
-  if(attack.attackerKind!=='enemy'&&nightglassFade(g,hero,q.t,en))log(options,"Nightglass Daggers — Fade: gains Hidden.");
+  if(attack.attackerKind!=='enemy'&&nightglassFade(g,hero,q.t,en,{...options,isAttack:attack.isAttack===true}))log(options,"Nightglass Daggers — Fade: gains Hidden.");
   run(g,en,'enemyDefeat',[hero?normalHero(g,hero,options):null],options);
   reconcileTethers(g);
  }
