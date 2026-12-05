@@ -313,6 +313,45 @@ test('Room: unetched Apprentice’s Wand treats a non-damaging first Spell as th
  }finally{await room.close()}
 });
 
+for(const multi of [false,true])test(`${multi?'Room':'Solo'}: Apprentice’s Wand counts Arcane Barrier during immediate Last Stand before Arcane Bolt`,async({browser},info)=>{
+ const room=await setup(browser,{party:['Vaelis','Aldric'],turnActions:{Vaelis:4},equipped:{Vaelis:{Weapon:'EQ069'}},
+  cards:{Vaelis:['H004-007','H004-001']},tiles:{'0,0':{id:'L021',traits:[]}},
+  enemies:[{id:'E032',patch:{hp:16,armor:0}}]},multi);
+ const [owner]=room.pages;
+ const read=page=>page.evaluate(()=>{
+  const hero=runtimeHeroState('Vaelis'),king=Object.values(g.tiles).flatMap(tile=>tile.enemies)
+   .find(enemy=>enemy.enemyUid1074==='fixture-E032-0');
+  return {round:g.round,actions:hero.actions,hp:king.hp,armor:effArmor(king),
+   discard:hero.discard.map(card=>card.id),receipt:g.enemyRules1074.apprenticeWandCasts1061?.Vaelis?.cardId};
+ });
+ try{
+  owner.removeAllListeners('dialog');
+  owner.on('dialog',dialog=>{
+   if(dialog.type()==='confirm'&&dialog.message().includes('Play Arcane Barrier'))return multi?dialog.dismiss():dialog.accept();
+   if(dialog.type()==='prompt'){
+    const king=dialog.message().split('\n').find(line=>line.includes('Goblin King'));
+    return dialog.accept(king?.match(/^\s*(\d+)[.)]/)?.[1]||'1');
+   }
+   return dialog.dismiss();
+  });
+  await owner.locator('#attack').click();
+  if(multi){
+   await owner.locator('#reactionOverlay').getByRole('button',{name:'Play Arcane Barrier (1 Action)'}).click();
+   await owner.waitForFunction(()=>enemyAudit1074.packets.some(message=>message.type==='ENEMY_ACTIVATION_ACK1074'));
+  }
+  await expect.poll(()=>read(owner)).toMatchObject({round:3,actions:2,discard:['H004-007'],receipt:'H004-007'});
+  const afterBarrier=await read(owner);
+  await reload(room,0);
+  expect(await read(owner)).toEqual(afterBarrier);
+  const damage=await owner.evaluate(()=>heroAttackValueFor('Vaelis')+(extraArcaneHere('Vaelis')?1:0))-afterBarrier.armor;
+  await owner.locator('#runtimeHeroHand').getByRole('button',{name:/Arcane Bolt/}).click();
+  const afterBolt={...afterBarrier,hp:afterBarrier.hp-damage,actions:1,
+   discard:['H004-007','H004-001']};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(afterBolt);
+  await info.attach('apprentice-wand-barrier-then-bolt',{body:JSON.stringify({afterBarrier,afterBolt}),contentType:'application/json'});
+ }finally{await room.close()}
+});
+
 for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ053 Light Crossbow combines its 1 Armor bypass with the independent Armor Piercer card`,async({browser},info)=>{
  const room=await setup(browser,{party:['Rowan','Aldric'],turnActions:{Rowan:3},cards:{Rowan:['H005-005']},
   tiles:{'0,0':{id:'L001'},'1,0':{id:'L007'}},equipped:{Rowan:{Weapon:'EQ053'}},
@@ -2505,6 +2544,42 @@ for(const multi of [false,true])test(`${multi?'Two clients':'Solo'}: Spell Refle
   await evidence(info,room,[{enemy:'E005',clauses:['Spell Reflection cancels the single Hero-targeting Crude Hex',
    'Vaelis deals 2 untyped damage to the original source','Bloodletter applies Bleeding until removed and survives save or rejoin']}]);
  }finally{await room.close();}
+});
+
+for(const multi of [false,true])test(`${multi?'Room Apprentice’s Wand':'Solo Apprentice’s Staff'}: Spell Reflection keeps the first accepted cast`,async({browser},info)=>{
+ const room=await setup(browser,{party:['Aldric','Vaelis'],turnActions:{Aldric:2,Vaelis:multi?1:0},
+  heroes:{Vaelis:{key:'-1,0'}},tiles:{'-1,0':{id:'L068',name:"Scholar's Row",terrain:'Urban',
+   traits:['Urban','Academic','Arcane'],edges:{W:false,E:true},visited:true,revealResolved:true}},
+  cards:{Vaelis:['H004-009']},deckCards:{Vaelis:['H004-001','H004-002','H004-004','H004-006','H004-018']},
+  equipped:{Vaelis:{Weapon:multi?'EQ069':'EQ061'}},
+  enemies:[{id:'E005',patch:{hp:6,max:6}}],activeEncounterToken:'native-reflection-encounter'},multi);
+ const owner=room.pages[multi?1:0];
+ const read=page=>page.evaluate(()=>{
+  const body=runtimeHeroState('Vaelis'),shaman=g.tiles['0,0'].enemies.find(enemy=>enemyId322(enemy)==='E005');
+  return {hp:shaman.hp,discard:body.discard.map(card=>card.id),staff:body.apprenticeStaffUsedEncounter32611,
+   wand:g.enemyRules1074.apprenticeWandCasts1061?.Vaelis};
+ });
+ try{
+  const confirmations=[];
+  owner.removeAllListeners('dialog');
+  owner.on('dialog',dialog=>{
+   if(dialog.type()==='confirm'&&dialog.message().includes('Spell Reflection')){
+    confirmations.push(dialog.message());
+    return multi?dialog.dismiss():dialog.accept();
+   }
+   return dialog.dismiss();
+  });
+  const round=finishRound(room);
+  if(multi)await owner.locator('#reactionOverlay').getByRole('button',{name:'Play Spell Reflection (1 Action)'}).click();
+  await round;
+  if(!multi)expect(confirmations).toEqual([expect.stringContaining('for 0 Actions?')]);
+  const expected={hp:4,discard:['H004-009'],staff:multi?undefined:'native-reflection-encounter',
+   wand:multi?{cardId:'H004-009',cardUid:expect.any(String),round:3}:undefined};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(expected);
+  await reload(room,multi?1:0);
+  expect(await read(owner)).toEqual(expected);
+  await info.attach('apprentice-spell-reflection-cast',{body:JSON.stringify(await read(owner)),contentType:'application/json'});
+ }finally{await room.close()}
 });
 
 for(const {multi,tidal} of [{multi:false},{multi:true},{multi:true,tidal:true}])

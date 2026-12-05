@@ -48,7 +48,7 @@ function markCardOnce1085(h,c,key){
 function used(h,key,scope='round'){
  if(scope==='round'&&['eq121','eq136','eq139','eq140'].includes(key)&&globalThis.ascMechanicsRules33621?.equipmentRoundUsed1086)return globalThis.ascMechanicsRules33621.equipmentRoundUsed1086(G(),h,key);
  const game=G(),v=scope==='round'?Number(game?.round||0):encKey();
- if(key==='eq069'&&scope==='round'&&game?.enemyRules1074?.apprenticeWandCasts1061?.[h]?.round===v)return true;
+ if(key==='eq069'&&scope==='round'&&game&&globalThis.ascApprenticeWand1061.used(game,h,v))return true;
  return es(h)[`${key}:${scope}`]===v;
 }
 function heroHp(h){try{return Number(globalThis.heroCurrentHp?.(h)??st(h)?.hp??0)}catch(_){return 0}}
@@ -416,8 +416,13 @@ function installStatusAndCardHooks(){
    finally{
     equipmentCardCast1085=priorCast;game.equipmentLootActingHero33612=null;
     const body=st(h);
-    if(wandSpell&&G()===game&&!body?.hand?.some(card=>card.uid===c.uid)&&body?.discard?.some(card=>card.uid===c.uid))
+    if(wandSpell&&G()===game&&!body?.hand?.some(card=>card.uid===c.uid)&&body?.discard?.some(card=>card.uid===c.uid)){
      markOnce(h,'eq069','round');
+     if(!globalThis.mpConnected?.()||typeof mpMode==='undefined'||mpMode!=='remote'){
+      const wand=globalThis.ascApprenticeWand1061;
+      wand.record(game,h,wand.firstCast(game,h,c));
+     }
+    }
     if(eq(h,'EQ110')&&Number(c?.cost||0)>=2&&Number(globalThis.heroActionCount?.(h)||0)<beforeA&&markOnce(h,'eq110','round')){
      addActions(h,1);logx('Relic of Ascendance — Ascendant Will: recover 1 Action after playing a 2-Action Hero card.');
     }

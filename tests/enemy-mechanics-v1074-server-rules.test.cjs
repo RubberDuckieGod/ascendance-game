@@ -3515,6 +3515,72 @@ test('Steel Longsword Riposte binds to the Goblin King’s exact immediate job a
  assert.deepEqual((await b.canonical()).data.game[field],receipt);
 });
 
+test('Apprentice’s Wand records an approved Arcane Barrier during an immediate Enemy Attack before the Hero can play another Spell',async()=>{
+ const Barrier=require('../public/arcane-barrier-1061.js'),hero='Vaelis';
+ const barrier={id:Barrier.cardId,uid:'wand-immediate-barrier',name:'Arcane Barrier',cost:1,speed:'Reaction',traits:'Arcane; Abjuration; Spell'};
+ const bolt={id:'H004-001',uid:'wand-after-barrier',name:'Arcane Bolt',cost:1,speed:'Action',traits:'Arcane; Spell'};
+ const {a,b,name}=await room('E032',{owner:hero,peer:'Aldric',enemy:{hp:16,max:28},setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q013',activeEvent:'WE005',questStatus:{Q013:'Available'}});
+  g.partyHeroes=[hero,'Aldric'];g.activeHero=hero;
+  g.equipped[hero]={Weapon:'EQ069',Accessory:[]};g.inventory[hero]=[];
+  g.heroRuntimeStates={[hero]:{hp:7,maxHp:7,actions:2,x:0,y:0,conditions:[],deck:[],hand:[barrier,bolt],discard:[]}};
+ }});
+ assert.equal((await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:'basic-attack-payment'})).type,'TURN_COMMAND_ACK');
+ const strike=await hit(a,3,{attackerId:hero});
+ assert.equal(strike.ack.type,'COMBAT_COMMAND_ACK',strike.ack.data.reason);
+ const at=a.send('ENEMY_ACTIVATION_REQUEST1074',{sourceHash1074:C.source.sha256});
+ const job=(await a.wait(at,m=>m.type==='ENEMY_ACTIVATION_RESOLVE1074')).data;
+ const state=copy(job.state),game=state.game,enemy=W.find(game,job.enemyId,false).en;
+ const choiceId='WAND-IMMEDIATE-BARRIER';
+ const activationToken=`${W.phaseToken(game)}:${W.uid(game,enemy)}:1`,hitId=activationToken+'/1';
+ const request=(id,witness)=>a.send('ENEMY_CHOICE_REQUEST1074',{id,phaseTxnId:job.token,targetId:hero,
+  sourceHash1074:C.source.sha256,arcaneBarrier1061:witness});
+ const offered=await a.wait(request(choiceId,{stage:'offer',cardUid:barrier.uid,enemyId:enemy.roomEnemyId3301,enemyKey:'0,0',defender:hero,hitId}),
+  m=>m.data?.id===choiceId);
+ assert.equal(offered.type,'ENEMY_CHOICE_OFFER1074',JSON.stringify(offered.data));
+ const choice=offered.data;
+ assert.equal(choice.fallback,false);
+ assert.equal(choice.options.find(option=>option.id==='barrier').label,'Play Arcane Barrier (1 Action)');
+ const accepted=a.messages.length;a.send('ENEMY_CHOICE_RESPONSE1074',{id:choiceId,optionId:'barrier'});
+ await a.wait(accepted,m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data?.id===choiceId);
+ assert.equal(Barrier.play(game,hero,barrier.uid).cardUid,barrier.uid);
+ const settlementId='WAND-IMMEDIATE-SETTLEMENT',witness={stage:'settle',choiceId,hitId,resolved:true,enemyHp:null,heroHp:7};
+ const proof=(await a.wait(request(settlementId,witness),m=>m.data?.id===settlementId)).data.arcaneBarrier1061;
+ assert.equal(proof.cardUid,barrier.uid);
+ game[Barrier.proofField]={[choiceId]:proof};
+ W.state(game).pending=W.state(game).pending.filter(effect=>effect.id!==job.effect.id);
+ W.activationStart(game,enemy);W.activationEnd(game,enemy);
+ const finish={token:job.token,beforeDigest:job.beforeDigest,sourceHash1074:C.source.sha256,state};
+ const done=await a.wait(a.send('ENEMY_ACTIVATION_RESULT1074',finish),m=>['ENEMY_ACTIVATION_ACK1074','ENEMY_ACTIVATION_REJECTED1074'].includes(m.type));
+ assert.equal(done.type,'ENEMY_ACTIVATION_ACK1074',done.data.reason);
+ const check=async socket=>{
+  const game=(await socket.canonical()).data.game;
+  return {round:game.round,actions:game.heroRuntimeStates[hero].actions,discard:game.heroRuntimeStates[hero].discard.map(card=>card.uid),
+   receipt:game.enemyRules1074.apprenticeWandCasts1061?.[hero]};
+ };
+ const receipt={cardId:barrier.id,cardUid:barrier.uid,round:1};
+ const after={round:1,actions:1,discard:[barrier.uid],receipt};
+ assert.deepEqual(await check(b),after);
+ const credential=(await a.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+ const ended=once(a.ws,'close');a.ws.terminate();await ended;
+ const resumed=await connect(name,hero);
+ await resumed.wait(resumed.send('JOIN',{rejoinToken3321:credential}),m=>m.type==='ROOM_STATE');
+ assert.deepEqual(await check(resumed),after);
+ assert.equal((await resumed.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const spent=await resumed.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,combatPending33621:true});
+ assert.equal(spent.type,'TURN_COMMAND_ACK',spent.data.reason);
+ const current=(await resumed.wait(resumed.send('REQUEST_RESOURCE_STATE',{}),m=>m.type==='RESOURCE_STATE')).data;
+ const resources=copy(current.resources),cards=resources.cards[hero];
+ cards.discard.push(cards.hand.splice(cards.hand.findIndex(card=>card.uid===bolt.uid),1)[0]);
+ const next=await resumed.rpc('RESOURCE_COMMAND','',{baseSeq:current.seq,resources,
+  apprenticeQuickCast1061:{cardId:bolt.id,cardUid:bolt.uid,round:1}});
+ assert.equal(next.type,'RESOURCE_COMMAND_ACK',next.data.reason);
+ const complete=await check(b);
+ assert.equal(complete.round,1);
+ assert.deepEqual(complete.receipt,receipt);
+ assert.deepEqual(complete.discard,[barrier.uid,bolt.uid]);
+});
+
 test('Steel Longsword Riposte authenticates Crack the Whip without treating the commanded Wolf as activated',{timeout:20000},async()=>{
  const {a,b}=await room('E007',{setup(g){
   Object.assign(g.campaign,{currentQuest:'Q013',activeEvent:'WE005',questStatus:{Q013:'Available'}});
@@ -4295,13 +4361,14 @@ for(const [weapon,field,rider] of [
  }
 });
 
-test('Spell Reflection cancels the canonical Hex and retains Vaelis’s Bloodletter damage through rejoin',async()=>{
+for(const wand of [false,true])test(wand?'Spell Reflection keeps the Apprentice’s Wand first Spell through an approved room phase and rejoin':
+ 'Spell Reflection cancels the canonical Hex and retains Vaelis’s Bloodletter damage through rejoin',async()=>{
  const Rule=require('../public/spell-reflection-1061.js');
- const card={id:Rule.cardId,uid:'paid-room-spell-reflection',name:'Spell Reflection',cost:1,speed:'Reaction'};
+ const card={id:Rule.cardId,uid:'paid-room-spell-reflection',name:'Spell Reflection',cost:1,speed:'Reaction',traits:'Arcane; Abjuration; Spell'};
  const {a,b,name}=await room('E005',{owner:'Aldric',peer:'Vaelis',enemy:{hp:6},setup(g){
   Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
   g.partyHeroes=['Aldric','Vaelis'];g.activeHero='Aldric';g.tiles['1,0'].traits=['Arcane'];
-  g.equipped.Vaelis={Weapon:'EQ019',Accessory:[]};g.inventory.Vaelis=[];
+  g.equipped.Vaelis={Weapon:wand?'EQ069':'EQ019',Accessory:[]};g.inventory.Vaelis=[];
   g.heroRuntimeStates={Vaelis:{hp:7,maxHp:10,x:1,y:0,actions:1,conditions:[],deck:[],hand:[card],discard:[]}};
  }});
  assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
@@ -4328,7 +4395,7 @@ test('Spell Reflection cancels the canonical Hex and retains Vaelis’s Bloodlet
  const proof=(await a.wait(accepted,m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data?.id===choiceId)).data.spellReflection1061;
  assert.equal(proof.retaliation.damage,2);
  assert.equal(proof.retaliation.hpAfter,4);
- assert.deepEqual(proof.retaliation.deepWounds,{enemyId,applied:true,wardSpent:false,rolls:{}});
+ assert.deepEqual(proof.retaliation.deepWounds,wand?undefined:{enemyId,applied:true,wardSpent:false,rolls:{}});
  const commit=()=>a.wait(a.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,
   fromRound:job.round,state}),m=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(m.type));
  game.phase='World Phase';
@@ -4341,10 +4408,12 @@ test('Spell Reflection cancels the canonical Hex and retains Vaelis’s Bloodlet
  Object.assign(game,{round:2,phase:'Hero Phase'});
  assert.match((await commit()).data.reason,/exact approved Spell Reflection/);
  game[Rule.proofField]={[choiceId]:proof};
- const condition=enemy.statusDurations33628.Bleeding;
- enemy.statusDurations33628.Bleeding={...condition,duration:'Until the start of its next activation.'};
- assert.match((await commit()).data.reason,/approved Bloodletter Axe effects/);
- enemy.statusDurations33628.Bleeding=condition;
+ if(!wand){
+  const condition=enemy.statusDurations33628.Bleeding;
+  enemy.statusDurations33628.Bleeding={...condition,duration:'Until the start of its next activation.'};
+  assert.match((await commit()).data.reason,/approved Bloodletter Axe effects/);
+  enemy.statusDurations33628.Bleeding=condition;
+ }
  const [hex]=plan.effects.filter(effect=>effect.ability===proof.ability);
  assert.equal(W.apply(game,hex),true);
  assert.match((await commit()).data.reason,/canceled Enemy ability/);
@@ -4360,7 +4429,8 @@ test('Spell Reflection cancels the canonical Hex and retains Vaelis’s Bloodlet
  const done=await commit();assert.equal(done.type,'ROUND_RESOLVE_ACK',done.data.reason);
  const saved=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
  assert.equal(one(saved).hp,4);
- assert.equal(one(saved).statusDurations33628.Bleeding.duration,'Until removed.');
+ assert.equal(one(saved).statusDurations33628?.Bleeding?.duration,wand?undefined:'Until removed.');
+ assert.deepEqual(saved.enemyRules1074.apprenticeWandCasts1061?.Vaelis,wand?{cardId:card.id,cardUid:card.uid,round:1}:undefined);
  assert.equal(W.S.has(W.S.body(saved,'Aldric'),'Weakened'),false);
  assert.equal(saved[Rule.proofField],undefined);
  assert.equal(saved.heroRuntimeStates.Vaelis.discard[0].uid,card.uid);
@@ -4370,7 +4440,69 @@ test('Spell Reflection cancels the canonical Hex and retains Vaelis’s Bloodlet
  await resumed.wait(resumed.send('JOIN',{rejoinToken3321:credential}),m=>m.type==='ROOM_STATE');
  const joined=(await resumed.canonical()).data.game;
  assert.equal(one(joined).hp,4);
- assert.equal(one(joined).statusDurations33628.Bleeding.duration,'Until removed.');
+ assert.equal(one(joined).statusDurations33628?.Bleeding?.duration,wand?undefined:'Until removed.');
+ assert.deepEqual(joined.enemyRules1074.apprenticeWandCasts1061,saved.enemyRules1074.apprenticeWandCasts1061);
+});
+
+test('Unetched Apprentice’s Staff authorizes one free Spell Reflection and saves its Arcane Focus through rejoin',async()=>{
+ const Rule=require('../public/spell-reflection-1061.js'),Barrier=require('../public/arcane-barrier-1061.js');
+ const token='staff-reflection-encounter';
+ const first={id:Rule.cardId,uid:'staff-reflection-first',name:'Spell Reflection',cost:1,speed:'Reaction',traits:'Arcane; Spell'};
+ const second={...first,uid:'staff-reflection-second'};
+ const barrier={...first,id:Barrier.cardId,uid:'staff-barrier-control',name:'Arcane Barrier'};
+ const {a,b,name}=await room('E005',{owner:'Aldric',peer:'Vaelis',enemy:{encounterToken:token},setup(g,enemy){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.partyHeroes=['Aldric','Vaelis'];g.activeHero='Aldric';g.activeEncounter320={token,id:'EN001'};
+  g.equipped.Vaelis={Weapon:'EQ061',Accessory:[]};g.inventory.Vaelis=[];
+  g.heroRuntimeStates={Vaelis:{hp:7,maxHp:7,x:1,y:0,actions:0,conditions:[],deck:[],hand:[first,second,barrier],discard:[]}};
+  g.tiles['0,0'].enemies.push({...copy(enemy),enemyUid1074:'staff-reflection-second-shaman'});
+  const raider=C.get('E001');
+  g.tiles['1,0'].enemies.push({...copy(raider),enemyId:'E001',enemyUid1074:'staff-reflection-raider',
+   hp:raider.hp,max:raider.hp,conditions:[],enemyState1074:{},encounterToken:token});
+ }});
+ assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ assert.equal((await b.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-3,reason:'spend-before-reaction'})).type,'TURN_COMMAND_ACK');
+ const job=(await a.wait(0,m=>m.type==='ROUND_RESOLVE')).data;
+ const state=(await a.canonical()).data,game=state.game,body=game.heroRuntimeStates.Vaelis;
+ assert.equal(body.actions,0);
+ const [source,other]=game.tiles['0,0'].enemies,[raider]=game.tiles['1,0'].enemies,choiceId='STAFF-REFLECTION-CHOICE';
+ const activation=enemy=>`${W.phaseToken(game)}:${W.uid(game,enemy)}:1`;
+ const request=(id,enemy,extra)=>a.send('ENEMY_CHOICE_REQUEST1074',{id,targetId:'Vaelis',phaseTxnId:job.phaseTxnId,
+  sourceHash1074:C.source.sha256,sourceUid:enemy.roomEnemyId3301,...extra});
+ const reflection=(id,enemy,card)=>request(id,enemy,{spellReflection1061:{cardUid:card.uid,enemyKey:'0,0',
+  activationToken:activation(enemy),ability:'E005.CrudeHex',targets:['Aldric']}});
+ const at=b.messages.length;reflection(choiceId,source,first);
+ const prompt=(await b.wait(at,m=>m.type==='ENEMY_CHOICE_OFFER1074'&&m.data?.id===choiceId)).data;
+ assert.equal(prompt.options.find(option=>option.id==='reflect').label,'Play Spell Reflection (0 Actions)');
+ assert.equal(prompt.fallback,false);
+ const accepted=a.messages.length;b.send('ENEMY_CHOICE_RESPONSE1074',{id:choiceId,optionId:'reflect'});
+ const proof=(await a.wait(accepted,m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data?.id===choiceId)).data.spellReflection1061;
+ assert.equal(proof.cost,0);
+ assert.equal(proof.staffEncounter,token);
+ const decline=id=>m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data?.id===id&&m.data.optionId==='decline';
+ const secondId='STAFF-REFLECTION-NEXT';
+ await a.wait(reflection(secondId,other,second),decline(secondId));
+ const barrierId='STAFF-REFLECTION-BARRIER';
+ await a.wait(request(barrierId,raider,{arcaneBarrier1061:{stage:'offer',cardUid:barrier.uid,defender:'Vaelis',
+  enemyId:raider.roomEnemyId3301,enemyKey:'1,0',hitId:activation(raider)+'/1'}}),decline(barrierId));
+ assert.equal(Rule.play(game,proof),true);
+ assert.equal(body.actions,0);
+ assert.deepEqual(body.discard,[first]);
+ assert.equal(body.apprenticeStaffUsedEncounter32611,token);
+ game[Rule.proofField]={[choiceId]:proof};
+ Object.assign(game,{round:2,phase:'Hero Phase'});
+ const done=await a.wait(a.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,
+  fromRound:job.round,state}),m=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(m.type));
+ assert.equal(done.type,'ROUND_RESOLVE_ACK',done.data.reason);
+ const credential=(await b.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+ const closed=once(b.ws,'close');b.ws.terminate();await closed;
+ const resumed=await connect(name,'Vaelis');
+ await resumed.wait(resumed.send('JOIN',{rejoinToken3321:credential}),m=>m.type==='ROOM_STATE');
+ const joined=(await resumed.canonical()).data.game.heroRuntimeStates.Vaelis;
+ assert.equal(joined.apprenticeStaffUsedEncounter32611,token);
+ assert.deepEqual(joined.discard,[first]);
+ assert.deepEqual(joined.hand,[second,barrier]);
 });
 
 test('SD048 Poisonous Spores settles the final paid Search at Q003 Forest Path',{timeout:20000},async()=>{

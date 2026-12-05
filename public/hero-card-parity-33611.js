@@ -143,7 +143,13 @@ function playMastersHunt(h,card){
 function logx(s){try{globalThis.log?.(s)}catch(_){}}
 function renderx(){try{globalThis.render?.();globalThis.mpScheduleState?.()}catch(_){}}
 function cardInHand(h,id){try{return globalThis.extraCardInHand?.(h,id)||st(h)?.hand?.find(c=>c.id===id)||null}catch(_){return null}}
-function spendReaction(h,id,msg){let c=cardInHand(h,id);if(!c||actions(h)<Number(c.cost||0)||globalThis.heroDefeated?.(h))return false;if(!confirm(`${msg}\n\nPlay ${c.name} for ${c.cost} Action${Number(c.cost)===1?'':'s'}?`))return false;try{return !!globalThis.spendExtraReaction?.(h,c)}catch(_){return false}}
+function spendReaction(h,id,msg){
+ const c=cardInHand(h,id);
+ const cost=globalThis.apprenticeStaffReactionDiscount32611?.(h,c)?0:Number(c?.cost||0);
+ if(!c||actions(h)<cost||globalThis.heroDefeated?.(h))return false;
+ if(!confirm(`${msg}\n\nPlay ${c.name} for ${cost} Action${cost===1?'':'s'}?`))return false;
+ try{return !!globalThis.spendExtraReaction?.(h,c)}catch(_){return false}
+}
 function finishManual(h,c){let s=st(h);if(!s)return false;let cost=Number(globalThis.extraCardActionCost32611?.(h,c,s)??c.cost??0);if(s.actions<cost){logx(`${c.name}: ${display(h)} needs ${cost} Actions.`);return false}s.actions=Math.max(0,s.actions-cost);globalThis.discardExtraCard?.(h,c);logx(`${c.name} resolves and enters ${display(h)}'s discard pile.`);renderx();return true}
 function canManual(h,c){let s=st(h);if(!s||c?.speed!=='Action'||G()?.phase!=='Hero Phase'||globalThis.busy?.()||globalThis.heroDefeated?.(h))return false;let cost=Number(globalThis.extraCardActionCost32611?.(h,c,s)??c.cost??0);if(s.actions<cost){logx(`${c.name}: ${display(h)} needs ${cost} Actions.`);return false}return true}
 function directDamage(q,n,label,owner=null){if(!q?.en||q.en.hp<=0)return 0;let before=q.en.hp;q.en.hp=Math.max(0,q.en.hp-Number(n||0));let dealt=Math.max(0,before-q.en.hp);logx(`${label}: ${q.en.name} suffers ${dealt} damage.`);if(q.en.hp<=0){try{globalThis.recordKill32521?.(owner,q.en,label)}catch(_){};try{q.t.enemies=q.t.enemies.filter(e=>e!==q.en)}catch(_){};logx(`${q.en.name} is Defeated${owner?` by ${display(owner)}`:''}.`);try{globalThis.q001AfterEnemyDefeat?.()}catch(_){}}return dealt}
