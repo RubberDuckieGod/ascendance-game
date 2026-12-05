@@ -211,7 +211,10 @@ function baseExtraAttackMods(h,c,q,forBasic=false){
  const deadlyAim=globalThis.ascStatusRules33627?.deadlyAim(G(),h)||0;
  if(deadlyAim){bonus+=deadlyAim;notes.push('Deadly Aim +1')}
  if(eq(h,'EQ050'))post+=1
- if(eq(h,'EQ056')&&!moved){bonus+=2;if(markOnce(h,'eq056ignore','round'))ignore=Math.max(ignore,2)}
+ const deadeye=statusRules?.deadeye(G(),h)||0;
+ if(deadeye){bonus+=deadeye;notes.push('Deadeye +2')}
+ const equipmentSource=globalThis.ascEnemyRuntime1074?.equipmentAttackSource?.();
+ if(eq(h,'EQ056')&&!moved&&markOnce(h,'eq056ignore','round'))ignore=Math.max(ignore,2);
  if(eq(h,'EQ060'))ignore=99
  if(eq(h,'EQ062')&&forBasic)post+=1
  if(eq(h,'EQ064')&&s.chargedFocusRound===G().round){bonus+=1;delete s.chargedFocusRound}
@@ -224,7 +227,7 @@ function baseExtraAttackMods(h,c,q,forBasic=false){
  if(openingCut){bonus+=openingCut;notes.push('Opening Cut +3')}
  if(eq(h,'EQ121')&&!forBasic&&fireCard(c)&&damagingCard(c)&&markCardOnce1085(h,c,'eq121'))post+=1
  if(eq(h,'EQ123')&&harmfulEnemy(en)&&markOnce(h,'eq123','round'))bonus+=1
- if(eq(h,'EQ124')&&!moved&&melee&&markOnce(h,'eq124','round'))bonus+=1
+ if(statusRules?.takeRootedStance(G(),h,equipmentSource?.equipmentMelee1061??statusRules.meleeAttackSource(c,Number(q.d??q.dist??0)>0))){bonus+=1;notes.push('Rooted Stance +1')}
  if(en.eq125Guide33612&&en.eq125Guide33612.round===G().round&&en.eq125Guide33612.owner!==h){bonus+=1;delete en.eq125Guide33612;notes.push('Guiding Light +1')}
  if(eq(h,'EQ126')&&moved&&markOnce(h,'eq126','round'))bonus+=1
  if(eq(h,'EQ128')&&s.eq128Enc!==enc){ignore=Math.max(ignore,1);s.eq128Enc=enc}

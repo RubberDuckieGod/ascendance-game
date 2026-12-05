@@ -47,3 +47,26 @@ test('Q054 allows only the connected passage to its standing Salt Crypt Bell pas
   assert.equal(R.q054SaltCryptPassage(changed,'0,0','0,-1'),false,reason);
  }
 });
+
+test('LT123 named stock transfers to the Q002 party, returns once and stays outside ordinary resource changes',()=>{
+ const caravan={id:'L047',revealed:true};
+ const g={campaign:{currentQuest:'Q002',questStatus:{Q002:'Available'},q002:{manifestClaimed:false}},partyQuestItems:['LT119'],lootDeck:['LT002','LT123'],lootDiscard:['LT031']};
+ assert.equal(R.q002ManifestAvailable(g,{id:'L047',revealed:false}),false);
+ assert.equal(R.claimQ002Manifest(g,caravan),true);
+ assert.equal(R.claimQ002Manifest(g,caravan),false);
+ assert.deepEqual(g.partyQuestItems,['LT119','LT123']);assert.deepEqual(g.lootDeck,['LT002']);
+ const stale={partyQuestItems:['LT119'],lootDeck:['LT002','LT123'],lootDiscard:['LT123','LT031']};
+ R.constrainQ002ManifestResources(g,stale);
+ assert.deepEqual(stale,{partyQuestItems:['LT119','LT123'],lootDeck:['LT002'],lootDiscard:['LT031']});
+ const next=structuredClone(g);next.partyQuestItems=['LT119'];next.campaign.questStatus.Q002='Completed';
+ R.finishQ002StrongboxVictory(next,g);
+ assert.deepEqual(next.partyQuestItems,[]);assert.deepEqual(next.lootDeck,['LT002','LT123']);
+ assert.equal(R.returnQ002Manifest(next),false);
+ R.finishQ002StrongboxVictory(next,g);
+ assert.deepEqual(next.lootDeck,['LT002','LT123']);
+ const retry=structuredClone(g);
+ R.preserveQ002Manifest(g,retry,{freshAttempt:true});
+ assert.deepEqual(retry.partyQuestItems,['LT119']);assert.deepEqual(retry.lootDeck,['LT002','LT123']);
+ assert.equal(retry.campaign.q002.manifestClaimed,false);
+ assert.equal(R.claimQ002Manifest(retry,caravan),true);assert.deepEqual(retry.lootDeck,['LT002']);
+});

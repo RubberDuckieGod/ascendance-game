@@ -6,7 +6,7 @@ const selections=new Map();
 let sequence=0,roomKey='',lastSequence=-1,installed=false,receiveBefore=null,forgeVisit=null;
 const G=()=>typeof g==='undefined'?null:g;
 const R=()=>window.ascDowntimeRules33622;
-const downtimeRecipe=recipe=>R()?.ironwoodOption?.(recipe?.id)||R()?.isStockRefinement?.(recipe?.id)||['CR101','CR168','CR169','CR175','CR199','CR201'].includes(recipe?.id)||['Arcane Forge','Legendary Forge','Sacred Forge',"Enchanter's Loom"].includes(recipe?.tool);
+const downtimeRecipe=recipe=>R()?.ironwoodOption?.(recipe?.id)||R()?.isStockRefinement?.(recipe?.id)||['CR052','CR101','CR168','CR169','CR175','CR199','CR201'].includes(recipe?.id)||['Arcane Forge','Legendary Forge','Sacred Forge',"Enchanter's Loom"].includes(recipe?.tool);
 const preparation=()=>window.ascMasterworksDowntime1061;
 const research=()=>window.ascMasterworksResearch1061;
 const salvage=()=>window.ascMasterworksSalvage1061;

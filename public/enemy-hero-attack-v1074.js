@@ -67,12 +67,12 @@
   values.weapon+=S.takeWornEdge(g,h)+S.takeCleavingEdge(g,h);
   if(eq('EQ037')&&R===1&&mark('eq037','enc'))values.weapon+=2;
   values.weapon+=S.deadlyAim(g,h);
-  if(eq('EQ056')&&!moved)values.weapon+=2;
+  values.weapon+=S.deadeye(g,h);
   if(eq('EQ064')&&es.chargedFocusRound===R){values.weapon++;delete es.chargedFocusRound}
   if(eq('EQ104')&&ranged&&mark('eq104'))values.weapon++;
   if(eq('EQ107')&&es.vanguardRound===R){values.weapon+=2;delete es.vanguardRound}
   values.weapon+=S.takeOpeningCut(g,h);
-  if(eq('EQ124')&&!moved&&!ranged&&mark('eq124'))values.weapon++;
+  values.weapon+=S.takeRootedStance(g,h,!ranged);
   if(eq('EQ126')&&moved&&mark('eq126'))values.weapon++;
   values.weapon+=S.takeFirstAttackWeaponBonus(g,h);
   if(eq('EQ143')&&es.tempoRound===R&&!ranged){values.weapon++;delete es.tempoRound}

@@ -505,8 +505,42 @@ function preserve(before,next,context={}){
  // Q002: exactly one general Action and one connected Wagon movement are a
  // single transaction. No Hero movement or client-authored Wagon relocation.
  function q002Active(g){const c=g?.campaign;return c?.currentQuest==='Q002'&&!c.downtime&&!c.campaignEnded&&(c.questStatus?.Q002||'Available')==='Available'&&!!c.q002&&!c.q002.resolved}
- const strongboxKey='LT119';
+ const strongboxKey='LT119',manifestId='LT123';
  const lootStockId=item=>typeof item==='string'?item:item?.id;
+ function q002ManifestAvailable(g,tile){
+  return q002Active(g)&&tile?.id==='L047'&&tile.revealed!==false&&!tile.unrevealed&&!tile.faceDown&&
+   !g.campaign.q002.manifestClaimed&&!(g.partyQuestItems||[]).some(item=>lootStockId(item)===manifestId);
+ }
+ function claimQ002Manifest(g,tile){
+  if(!q002ManifestAvailable(g,tile))return false;
+  g.campaign.q002.manifestClaimed=true;
+  (g.partyQuestItems??=[]).push(manifestId);
+  for(const field of ['lootDeck','lootDiscard'])if(Array.isArray(g[field]))g[field]=g[field].filter(item=>lootStockId(item)!==manifestId);
+  return true;
+ }
+ function returnQ002Manifest(g,evidenceGame=g){
+  const held=(evidenceGame.partyQuestItems||[]).some(item=>lootStockId(item)===manifestId);
+  if(!held)return false;
+  g.partyQuestItems=(g.partyQuestItems||[]).filter(item=>lootStockId(item)!==manifestId);
+  if(Array.isArray(g.lootDiscard))g.lootDiscard=g.lootDiscard.filter(item=>lootStockId(item)!==manifestId);
+  const deck=g.lootDeck??=[];
+  if(!deck.some(item=>lootStockId(item)===manifestId))deck.push(manifestId);
+  return true;
+ }
+ function constrainQ002ManifestResources(before,next){
+  for(const field of ['partyQuestItems','lootDeck','lootDiscard']){
+   const old=(before[field]||[]).filter(item=>lootStockId(item)===manifestId);
+   if(!Array.isArray(next[field])&&!old.length)continue;
+   next[field]=[...(next[field]||[]).filter(item=>lootStockId(item)!==manifestId),...copy(old)];
+  }
+ }
+ function preserveQ002Manifest(before,next,{freshAttempt=false}={}){
+  constrainQ002ManifestResources(before,next);
+  if(before.campaign?.currentQuest!=='Q002'||next.campaign?.currentQuest!=='Q002')return;
+  const q=next.campaign.q002??={};
+  q.manifestClaimed=!freshAttempt&&!!before.campaign.q002?.manifestClaimed;
+  if(freshAttempt)returnQ002Manifest(next,before);
+ }
  function earnedUnopenedStrongbox(g){
   const q=g?.campaign?.q002;
   return q?.strongboxKeyClaimed===true&&q.strongboxOpened===false&&q.strongboxRepaired1061!==true;
@@ -520,7 +554,8 @@ function preserve(before,next,context={}){
   return true;
  }
  function finishQ002StrongboxVictory(g,evidenceGame=g){
-  const items=(g.partyQuestItems||[]).filter(id=>id!=='LT123'&&id!==strongboxKey);
+  returnQ002Manifest(g,evidenceGame);
+  const items=(g.partyQuestItems||[]).filter(id=>id!==strongboxKey);
   if(earnedUnopenedStrongbox(evidenceGame)){
    items.push(strongboxKey);
    if(Array.isArray(g.lootDeck))g.lootDeck=g.lootDeck.filter(item=>lootStockId(item)!==strongboxKey);
@@ -679,5 +714,5 @@ function preserve(before,next,context={}){
   }
   return null;
  }
-return {q054SaltCryptPassage,q002Active,restoreQ002StrongboxKey,finishQ002StrongboxVictory,q002StrongboxOpenError,openQ002Strongbox,repairQ002StrongboxError,settleQ002StrongboxRepair,raidQ002WagonAtStart,q002WagonEligibility,q002Victory,moveQ002Wagon,preserveQ002Wagons,validateQ002Round,q001ObjectiveEligibility,spendQ001Objective,preserveQ001Objectives,enemyPortraitId,claimQ001WorldPhase,validateQ001Round,preserveQ001WorldPhase,cardId,locationInPlay,q055RouteIds,q055RequiredConnection,q055RouteLink,q055RoutePlacementIssue,releaseQ055Chainworks,preserveQ055Route,q056BeaconVaultAvailable,releaseQ056BeaconVault,preserveQ056BeaconVault,q059RouteIds,q059RouteNeed,q059LocationAvailable,q059RequiredConnection,q059RoutePlacementIssue,releaseQ059Deepheart,releaseQ059LeviathanHeart,reconcileQ059Gates,preserveQ059Gates,q060RouteLink,q060RequiredConnection,q060RoutePlacementIssue,q060SuppressesEncounter,reservedLocationIds,repairLocationPool,q063LocationAvailable,q063RoutePlacementIssue,placementIssue,keyId,questId,locationId,body,pos,active,raider,awardRaiderKey,captureRaiders,reconcileDefeats,armoryEligibility,openArmory,markReveal,grantRevealArmor,grantRevealInspired,metadata,constrainKeyResources,preserve};
+return {q054SaltCryptPassage,q002Active,q002ManifestAvailable,claimQ002Manifest,returnQ002Manifest,constrainQ002ManifestResources,preserveQ002Manifest,restoreQ002StrongboxKey,finishQ002StrongboxVictory,q002StrongboxOpenError,openQ002Strongbox,repairQ002StrongboxError,settleQ002StrongboxRepair,raidQ002WagonAtStart,q002WagonEligibility,q002Victory,moveQ002Wagon,preserveQ002Wagons,validateQ002Round,q001ObjectiveEligibility,spendQ001Objective,preserveQ001Objectives,enemyPortraitId,claimQ001WorldPhase,validateQ001Round,preserveQ001WorldPhase,cardId,locationInPlay,q055RouteIds,q055RequiredConnection,q055RouteLink,q055RoutePlacementIssue,releaseQ055Chainworks,preserveQ055Route,q056BeaconVaultAvailable,releaseQ056BeaconVault,preserveQ056BeaconVault,q059RouteIds,q059RouteNeed,q059LocationAvailable,q059RequiredConnection,q059RoutePlacementIssue,releaseQ059Deepheart,releaseQ059LeviathanHeart,reconcileQ059Gates,preserveQ059Gates,q060RouteLink,q060RequiredConnection,q060RoutePlacementIssue,q060SuppressesEncounter,reservedLocationIds,repairLocationPool,q063LocationAvailable,q063RoutePlacementIssue,placementIssue,keyId,questId,locationId,body,pos,active,raider,awardRaiderKey,captureRaiders,reconcileDefeats,armoryEligibility,openArmory,markReveal,grantRevealArmor,grantRevealInspired,metadata,constrainKeyResources,preserve};
 });

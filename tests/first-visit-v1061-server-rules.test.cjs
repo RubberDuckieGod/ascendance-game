@@ -567,3 +567,37 @@ test('actual multiplayer: named Arrival waits, resolves once, persists and recon
   for(const c of clients)c.close();await new Promise(r=>setTimeout(r,30));await stop(proc);proc=await start(dir,p);const restored=await client(p,room,'Rowan');clients.push(restored);at=restored.send('JOIN',{});await restored.wait(at,m=>m.type==='ROOM_STATE');assert.equal((await restored.canonical()).data.game.firstVisit1061.entries.L001.stage,'used');
  }finally{for(const c of clients)c.close();await stop(proc);fs.rmSync(dir,{recursive:true,force:true})}
 });
+
+test('Goblin Encampment actual room clearance awards two scoped teeth and does not repeat it',{timeout:20000},async t=>{
+ const unrelated=['LT071','LT100','LT094',{id:'LT072',qty:1,sealed:true}];
+ const r=await cacheRoom(t,'L010',[cacheCombat],['LT072','LT072',...unrelated],[],null,game=>{
+  Object.assign(game.campaign,{currentQuest:'Q004',activeEvent:'WE002',questStatus:{Q004:'Available'}});
+ });
+ const pending=await r.enter();
+ const fight=await r.rowan.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{
+  encounterSerial33621:pending.encounterSerial33621,spawnedEnemies:[cacheSpawn('camp-tooth-raider')],
+ });
+ assert.equal(fight.type,'EXPLORATION_COMMAND_ACK',fight.data.reason);
+ assert.equal(fight.data.result.firstVisitCache1061.stage,'waiting');
+ assert.deepEqual(r.read().game.inventory.Rowan,[]);
+ assert.equal((await r.rowan.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,combatPending33621:true})).type,'TURN_COMMAND_ACK');
+ const enemyId=fight.data.result.firstVisitCache1061.enemyIds[0],at=r.aldric.messages.length;
+ const world=require('../public/enemy-world-v1074.js');
+ const trial=structuredClone(r.read().game),enemy=trial.tiles['1,0'].enemies.find(row=>row.roomEnemyId3301===enemyId);
+ const attack={eventId:'camp-tooth-attack',attackerId:'Rowan',isAttack:true,melee:true,weaponAttack:true,damageType:'Physical'};
+ const beforeState=structuredClone(enemy.enemyState1074||{}),incoming=enemy.hp;
+ const {damage:afterDamage}=world.damageEnemy(trial,enemy,incoming,attack);
+ const damage={id:'camp-tooth-defeat',sourceHash1074:world.C.source.sha256,
+  enemyEvents1074:[{enemyId,attack,beforeState,incoming,afterDamage}],changes:[{enemyId,hpDelta:-incoming,remove:true}]};
+ const lethal=await r.rowan.rpc('COMBAT_COMMAND',null,damage);
+ assert.equal(lethal.type,'COMBAT_COMMAND_ACK',lethal.data.reason);
+ assert.deepEqual(lethal.data.firstVisitCaches1061[0].reward,{name:'Loot the Camp',itemIds:['LT072','LT072'],gold:50});
+ await r.aldric.wait(at,m=>m.type==='RESOURCE_STATE'&&m.data.resources.inventory.Rowan.some(row=>row.id==='LT072'&&row.qty===2));
+ await r.rowan.rpc('COMBAT_COMMAND',null,damage);
+ await r.restart();
+ const aldric=await r.join('Aldric'),game=(await aldric.canonical()).data.game;
+ assert.equal(game.campaign.goblinDefeatCount,1);
+ assert.deepEqual(game.inventory.Rowan,[loot('LT072',2)]);
+ assert.deepEqual(game.lootDeck,unrelated);
+ assert.equal(game.firstVisitCaches1061.entries.L010.stage,'resolved');
+});

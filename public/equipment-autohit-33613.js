@@ -66,7 +66,6 @@
       c.bonus+=1;c.notes.push('Precise Strike +1');useRound(h+':EQ010:Precise');
     }
     if(has(h,'EQ056')&&!movedThisTurn(h)){
-      c.bonus+=2;c.notes.push('Deadeye +2');
       if(!roundUsed(h+':EQ056:Heartseeker')){c.ignore+=2;c.notes.push('Heartseeker: ignore 2 Armor');useRound(h+':EQ056:Heartseeker')}
     }
     if(has(h,'EQ116')&&opt.isHeroCard&&cardUsesWeapon(opt.card)&&!roundUsed(h+':EQ116:Channel')){

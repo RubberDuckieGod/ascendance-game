@@ -286,6 +286,21 @@ function takeFirstAttackWeaponBonus(g,h){
  return weapon==='EQ130'&&Number(unit.hp)<=maxHp(g,h)/2?1:0;
 }
 function wearWeapon(g,h,id){return g.equipped?.[h]?.Weapon===id&&!has(body(g,h),'Disarmed')}
+function deadeye(g,h){return wearWeapon(g,h,'EQ056')&&!movedThisActivation(g,h)?2:0}
+function meleeAttackSource(card,connected=false){
+ const descriptors=String([card?.Traits??card?.traits,card?.Keywords??card?.keywords].filter(Boolean).join(';')).toLowerCase().split(/[;,]/).map(value=>value.trim());
+ if(descriptors.includes('ranged')||descriptors.includes('bow'))return false;
+ if(descriptors.includes('melee')||descriptors.includes('reach'))return true;
+ const range=String(card?.['Target Range']??card?.range??'');
+ if(/\breach\b/i.test(range))return true;
+ return !connected&&!/ranged|connected|connection|\d/i.test(range);
+}
+function takeRootedStance(g,h,melee){
+ const activation=activeHeroActivation(g,h);
+ if(!melee||!activation?.rootedStanceReady1061)return 0;
+ delete activation.rootedStanceReady1061;
+ return wearWeapon(g,h,'EQ124')&&!movedThisActivation(g,h)?1:0;
+}
 function takeWornEdge(g,h){
  const unit=body(g,h);
  if(!unit||!wearWeapon(g,h,'EQ001'))return 0;
@@ -318,6 +333,7 @@ function heroStart(g,h,options={}){
  if(!out.duplicate&&b){
   b.statusActivation33627.voluntaryMove1061=false;
   b.statusActivation33627.firstAttack1061=true;
+  b.statusActivation33627.rootedStanceReady1061=true;
   delete b.statusActivation33627.cleavingEdge1061;
   if(beganHidden)b.statusActivation33627.openingCutReady1061=true;
   else delete b.statusActivation33627.openingCutReady1061;
@@ -365,5 +381,5 @@ function attackModifier(unit){return (has(unit,'Berserk')?2:0)+Number(has(unit,'
 function armorValue(unit,base,options={}){let value=Number(base||0)-Number(has(unit,'Vulnerable'))-Number(has(unit,'Cracked Armor'))-Number(has(unit,'Berserk'));if(has(unit,'Corroded'))value=Math.min(value-1,Number(options.printedArmor??unit?.armor??base));return Math.max(0,value)}
 function movementError(unit){if(has(unit,'Frozen')||has(unit,'Restrained'))return 'Frozen or Restrained figures cannot Move.';if(has(unit,'Stunned'))return 'Stunned figures cannot Move.';if(has(unit,'Rooted')||has(unit,'Knocked Down'))return 'Rooted or Knocked Down figures cannot voluntarily Move.';return null}
 function actionError(unit,options={}){if(has(unit,'Stunned'))return 'Stunned figures cannot perform Actions or Reactions.';if(options.duringTurn!==false&&has(unit,'Knocked Down'))return 'Your first Action must be Stand while Knocked Down.';return null}
-return {TEXT,definitions,woundActive,woundPending,woundSetup,woundReconcile,woundPreserve,pendingEclipseTile,eclipseCheck,name,conditions,has,remove,body,position,isConcealed,ignoresEngagement,canEnemyTarget,breakConcealment,maxHp,activationToken,smokeTurn,smokeAllowsMove,placeSmoke,expireSmoke,preserveSmoke,isHarmful,equipmentImmunity,application,recordApplication,recordTemporaryApplication,expire,expireRound,withRecovery,recoveryAmount,setRecoveryInterceptor1074,additionalActions,attackModifier,armorValue,attackEffects,killEffects,damage,heroDamage,setDamageInterceptor1074,start,end,heroStart,heroEnd,nightglassEquipped,takeOpeningCut,recordEquipmentMove,deadlyAim,takeFirstAttackWeaponBonus,takeWornEdge,armCleavingEdge,takeCleavingEdge,markHeroDefeated,movementError,actionError};
+return {TEXT,definitions,woundActive,woundPending,woundSetup,woundReconcile,woundPreserve,pendingEclipseTile,eclipseCheck,name,conditions,has,remove,body,position,isConcealed,ignoresEngagement,canEnemyTarget,breakConcealment,maxHp,activationToken,smokeTurn,smokeAllowsMove,placeSmoke,expireSmoke,preserveSmoke,isHarmful,equipmentImmunity,application,recordApplication,recordTemporaryApplication,expire,expireRound,withRecovery,recoveryAmount,setRecoveryInterceptor1074,additionalActions,attackModifier,armorValue,attackEffects,killEffects,damage,heroDamage,setDamageInterceptor1074,start,end,heroStart,heroEnd,nightglassEquipped,takeOpeningCut,recordEquipmentMove,deadlyAim,takeFirstAttackWeaponBonus,wearWeapon,deadeye,meleeAttackSource,takeRootedStance,takeWornEdge,armCleavingEdge,takeCleavingEdge,markHeroDefeated,movementError,actionError};
 });

@@ -7,7 +7,7 @@ const rewards=require('../public/quest-rewards-rules-33622.js');
 const encounter=require('../public/encounter-effects-v1070.js');
 const encounterDeck=require('../public/encounter-deck-rules-33624.js');
 const firstVisitCaches=require('../server/first-visit-cache-1061.js');
-const directlySourcedLoot=['LT031','LT037','LT038','LT039','LT040','LT041','LT042','LT043','LT044','LT045','LT047','LT049','LT051','LT052','LT070','LT073','LT093','LT094','LT098','LT100','LT106','LT135','LT155','LT160'];
+const directlySourcedLoot=['LT031','LT037','LT038','LT039','LT040','LT041','LT042','LT043','LT044','LT045','LT047','LT049','LT051','LT052','LT070','LT072','LT073','LT093','LT094','LT098','LT100','LT106','LT135','LT155','LT160'];
 
 function game(){
  return {gold:10,phase:'End Phase',partyHeroes:['Rowan','Lyra'],inventory:{Rowan:[]},campaign:{downtime:true,currentQuest:'Q003',day:4,lastQuestOutcome:{quest:'Q003',day:4,outcome:'Failed'}}};
@@ -176,7 +176,7 @@ test('Dwarven Steel transfers exactly one card from bounded physical High Forge 
 
 test('Wood and textile expansions add one new card each without returning held or spent stock',()=>{
  const g=game(),materials=['LT043','LT049','LT051','LT052'];
- Object.assign(g.campaign,{ironOreStock1061:3,refinedIronStock1061:4,steelIngotStock1061:6,obsidianStock1061:3,dwarvenSteelStock1061:3,fineSilkStock1061:3,goblinBannerScrapStock1061:3});
+ Object.assign(g.campaign,{ironOreStock1061:3,refinedIronStock1061:4,steelIngotStock1061:6,obsidianStock1061:3,dwarvenSteelStock1061:3,fineSilkStock1061:3,goblinToothStock1061:3,goblinBannerScrapStock1061:3});
  g.inventory.Rowan=[{key:'loot:LT043',kind:'loot',id:'LT043',qty:2}];
  g.lootDeck=['LT049','LT051','LT052'];
  g.lootDiscard=['LT049','LT051','LT052'];
@@ -368,7 +368,7 @@ test('A friendly Spirit Court is an actual Enchanter’s Loom and both Tailoring
 test('Fine Silk migration adds two cards once, preserves an old spent card and never opens a sealed deck',()=>{
  const g=spiritCourtCrafter('CR057');
  Object.assign(g.campaign,{ironOreStock1061:3,refinedIronStock1061:4,steelIngotStock1061:6,obsidianStock1061:3,
-  hardwoodStock1061:3,leatherHideStock1061:3,fineLeatherStock1061:3,linenClothStock1061:3,dwarvenSteelStock1061:3,goblinBannerScrapStock1061:3});
+  hardwoodStock1061:3,leatherHideStock1061:3,fineLeatherStock1061:3,linenClothStock1061:3,dwarvenSteelStock1061:3,goblinToothStock1061:3,goblinBannerScrapStock1061:3});
  g.inventory.Rowan=[];
  g.lootDeck=['LT015'];
  g.lootDiscard=['LT106'];
@@ -1102,4 +1102,48 @@ test('Ironwood cannot stand in for any other material or bypass the real stock, 
  assert.match(rules.craft(g,'Rowan',id,{useIronwood:'true'}).error,/only replace one Hardwood/);
  assert.match(rules.craft(g,'Rowan',id).error,/Missing Hardwood Plank: 1\/2/);
  assert.ok(!rules.gatherPool(g,'Blacksmithing').includes('LT046'));
+});
+
+test('Goblin Tooth matches the existing Encampment only and preserves the prior Loot eligibility and physical supply',()=>{
+ const R=require('../public/first-visit-rules-v1061.js');
+ const camp={id:'L010',name:'Goblin Encampment',type:'Goblin Camp',terrain:'Forest',traits:['Outdoor','Goblin Camp'],enemies:[]};
+ const g=game();
+ g.lootDeck=['LT072','LT072','LT072','LT073','LT071','LT094'];
+ g.lootDiscard=[];
+ g.inventory.Rowan=[];
+ const options={lootRandom:()=>0};
+ assert.deepEqual(R.cacheReward(g,camp,'Rowan',options).itemIds,['LT072','LT072']);
+ assert.deepEqual(g.lootDeck,['LT072','LT073','LT071','LT094']);
+ assert.deepEqual(R.cacheReward(g,camp,'Rowan',options).itemIds,['LT072','LT073']);
+ assert.deepEqual(g.inventory.Rowan.map(({id,qty})=>[id,qty]),[['LT072',3],['LT073',1]]);
+ assert.deepEqual(g.lootDeck,['LT071','LT094']);
+ const alteredName={...camp,name:'Different Goblin Camp'};
+ g.lootDeck=['LT072','LT049','LT073'];
+ assert.deepEqual(R.cacheReward(g,alteredName,'Lyra',options).itemIds,['LT049','LT073']);
+ assert.deepEqual(g.lootDeck,['LT072']);
+ assert.ok(!rules.gatherPool({campaign:{professionMastery3280:{Blacksmithing:8}}},'Blacksmithing').includes('LT072'));
+});
+
+test('Goblin Tooth migration honors existing physical supply and seals the bounded update once',()=>{
+ const g=game();
+ Object.assign(g.campaign,{ironOreStock1061:3,refinedIronStock1061:4,steelIngotStock1061:6,obsidianStock1061:3,
+  hardwoodStock1061:3,leatherHideStock1061:3,fineLeatherStock1061:3,linenClothStock1061:3,dwarvenSteelStock1061:3,
+  goblinBannerScrapStock1061:3,fineSilkStock1061:3});
+ g.lootDeck=['LT015'];
+ g.lootDiscard=['LT072'];
+ g.inventory.Rowan=[{key:'loot:LT072',kind:'loot',id:'LT072',qty:1}];
+ const sealed=structuredClone(g);
+ sealed.sealedLootDeck=true;
+ rules.migrateExpandedMaterialStock(sealed);
+ assert.equal(sealed.campaign.goblinToothStock1061,undefined);
+ assert.deepEqual(sealed.lootDeck,['LT015']);
+
+ rules.migrateExpandedMaterialStock(g);
+ assert.equal(g.campaign.goblinToothStock1061,3);
+ assert.deepEqual(g.lootDeck,['LT015','LT072']);
+ assert.deepEqual(g.lootDiscard,['LT072']);
+ assert.equal(g.inventory.Rowan[0].qty,1);
+ const restored=JSON.parse(JSON.stringify(g));
+ rules.migrateExpandedMaterialStock(restored);
+ assert.deepEqual(restored,g);
 });
