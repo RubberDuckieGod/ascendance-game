@@ -837,7 +837,10 @@ async function resolveAttack(en,target,meta={}){
   if(barrier)await finishArcaneBarrier1061(gg,en,barrier,resolvedAttack);
   if(lyraDamage)await lyraFeintAfterAttack1061(en,lyraDamage);
   if(resolvedAttack)await lyraUncannyAfter1061(en,lyraReaction);
-  if(postDamage)await postDamageCounter1061(en,target.id,postDamage);
+  if(postDamage){
+   if(target.id==='Lucien')await perfectRiposte1061(gg,en,postDamage);
+   if(en.hp>0)await postDamageCounter1061(en,target.id,postDamage);
+  }
   if(resolvedAttack&&duelistRiposte)await offerDuelistRapierRiposte1061(gg,en,duelistRiposte);
   if(resolvedAttack)lavaVentAfterEnemyAttack(gg,en);
  }
@@ -1654,6 +1657,27 @@ const postDamageCounters1061={
 };
 function staticReprisalAttack1061(enemy){
  return enemyAttack?.en===enemy&&enemyAttack.targetId==='Malachar'&&W.bloodletterAxe(G(),'Malachar');
+}
+async function perfectRiposte1061(game,en,hit){
+ const rules=globalThis.ascPerfectRiposte1061,source=W.find(game,en,false),hero='Lucien';
+ if(!source||!rules?.plan(game,source.uid,hit))return;
+ let approved;
+ if(boundObjectiveRoom()){
+  const phaseTxnId=equipmentPhaseId();
+  if(!online()||!phaseTxnId||!en.roomEnemyId3301)return;
+  const id=crypto.randomUUID(),wait=new Promise((resolve,reject)=>choiceWaiters.set(id,{resolve,reject}));
+  const recorded=enemyEntryRoutes1074.get(en),route=recorded?.token===phaseTxnId?recorded.keys:undefined;
+  mpSend('ENEMY_CHOICE_REQUEST1074',{id,phaseTxnId,sourceUid:en.roomEnemyId3301,targetId:hero,sourceHash1074:C.source.sha256,
+   perfectRiposte1061:{...hit,route,enemyHp:num(en.hp),heroConditions:copy(S.body(game,hero).conditions||[]),enemyConditions:copy(en.conditions||[])}});
+  approved=(await wait).perfectRiposte;
+  if(!approved||G()!==game)return;
+ }
+ const result=rules.resolve(game,en.roomEnemyId3301||source.uid,hit,{eventId:hit.hitId,log,credit:target=>{
+  if(typeof recordKill32521==='function')recordKill32521(hero,target,'Perfect Riposte');
+  else window.creditKill3259?.(hero,target,'Perfect Riposte');
+ }});
+ if(approved&&JSON.stringify(result)!==JSON.stringify(approved))throw Error('Perfect Riposte did not match the approved Attack.');
+ if(result?.defeated)window.q001AfterEnemyDefeat?.();
 }
 function enemyHitId1061(en,turn=enemyTurns.findLast(entry=>entry.enemy===en)){
  const active=enemyAttack?.en===en?enemyAttack:null;

@@ -534,6 +534,51 @@ test('A Heavy Crossbow Counter Strike saves its exact copy unloaded only through
  assert.equal(joined.heroRuntimeStates[hero].discard[0].uid,card.uid);
 });
 
+test('Level 14 Perfect Riposte commits its authenticated Heavy Crossbow Attack once per round',async()=>{
+ const Attack=require('../public/enemy-hero-attack-v1074.js');
+ const Riposte=require('../public/perfect-riposte-1061.js'),hero='Lucien';
+ const {a,b,name}=await room('E018',{owner:'Aldric',peer:hero,enemy:{hp:30,max:30},setup(g){
+  g.partyHeroes=['Aldric',hero];g.activeHero='Aldric';g.hero={x:2,y:0};
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.xp[hero]=10400;g.levels[hero]=14;
+  g.heroRuntimeStates={[hero]:{hp:9,maxHp:9,x:0,y:0,actions:0,conditions:[],deck:[],hand:[],discard:[]}};
+  g.equipped[hero]={Weapon:'EQ054',Accessory:[]};g.inventory[hero]=[];
+ }});
+ assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const jobAt=a.messages.length;
+ assert.equal((await b.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await a.wait(jobAt,m=>m.type==='ROUND_RESOLVE')).data;
+ const state=(await a.canonical()).data,game=state.game,enemy=one(game),enemyId=enemy.roomEnemyId3301;
+ const witness={hitId:`${W.phaseToken(game)}:${enemy.enemyUid1074}:1/1`,heroHpBefore:9,heroHpAfter:7,
+  heroKey:'0,0',enemyKey:'0,0',enemyHp:30,heroConditions:[],enemyConditions:[],attackResolved:true};
+ const base={phaseTxnId:job.phaseTxnId,sourceHash1074:C.source.sha256,sourceUid:enemyId,targetId:hero};
+ const send=(client,id,proof)=>client.wait(client.send('ENEMY_CHOICE_REQUEST1074',{...base,id,perfectRiposte1061:proof}),m=>m.data?.id===id);
+ assert.equal((await send(b,'PERFECT-RIPOSTE-WRONG-WORKER',witness)).type,'ENEMY_CHOICE_REJECTED1074');
+ assert.equal((await send(a,'PERFECT-RIPOSTE-TOO-MUCH-DAMAGE',{...witness,heroHpAfter:6})).data.perfectRiposte,null);
+ const approved=await send(a,'PERFECT-RIPOSTE-VALID',witness),receipt=approved.data.perfectRiposte;
+ assert.equal(approved.type,'ENEMY_CHOICE_RESULT1074',approved.data.reason);
+ assert.equal(receipt.armor,1);
+ assert.equal(receipt.weaponId,'EQ054');
+ assert.equal(receipt.sourceEnemyId,enemyId);
+ assert.ok(receipt.damage>0);
+ assert.deepEqual((await send(a,'PERFECT-RIPOSTE-IDEMPOTENT',witness)).data.perfectRiposte,receipt);
+ assert.equal((await send(a,'PERFECT-RIPOSTE-SECOND-ATTACK',{...witness,hitId:witness.hitId.replace(/1$/,'2')})).type,'ENEMY_CHOICE_REJECTED1074');
+ game.heroRuntimeStates[hero].hp=7;
+ enemy.hp=receipt.afterHp;
+ game[Attack.explosiveCrossbowField]={EQ054:true};
+ Object.assign(game,{round:2,phase:'Hero Phase'});
+ const commit=()=>a.wait(a.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,
+  fromRound:job.round,state}),m=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(m.type));
+ assert.match((await commit()).data.reason,/approved Perfect Riposte/);
+ game[Riposte.field]=receipt;
+ assert.equal((await commit()).type,'ROUND_RESOLVE_ACK');
+ const saved=JSON.parse(fs.readFileSync(path.join(dir,name+'.json'),'utf8')).state.game;
+ assert.deepEqual(saved[Riposte.field],receipt);
+ assert.equal(one(saved).hp,receipt.afterHp);
+ assert.equal(Attack.crossbowUnloaded(saved,hero),true);
+});
+
 test('Bloodletter Axe Counter Strike commits its Ward resistance without adding Bleeding',async()=>{
  const hero='Kael',card={id:'H009-018',uid:'bloodletter-counter-card',name:'Counter Strike',cost:0,speed:'Reaction'};
  const {a,b,name}=await room('E001',{owner:'Aldric',peer:hero,enemy:{hp:6,conditions:['Ward']},setup(g){
