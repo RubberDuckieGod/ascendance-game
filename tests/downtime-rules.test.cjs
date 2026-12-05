@@ -506,6 +506,7 @@ test('High Forge transfers the third Dwarven Steel Bar and Titan’s Maul needs 
  assert.deepEqual(refining.lootDeck,['LT015']);
 
  const g=legendaryCrafter('CR108'),bars=g.inventory.Rowan.find(item=>item.id==='LT100');
+ g.equipmentDecks={Legendary:['EQ027']};
  bars.qty=2;
  const crystal={key:'loot:LT159',kind:'loot',id:'LT159',qty:1};
  g.inventory.Rowan.push(crystal);
@@ -517,6 +518,7 @@ test('High Forge transfers the third Dwarven Steel Bar and Titan’s Maul needs 
  assert.equal(result.goldSpent,295);
  assert.equal(g.actions,2);
  assert.equal(g.heroRuntimeStates.Rowan.actions,2);
+ assert.deepEqual(g.equipmentDecks.Legendary,[]);
  assert.deepEqual(g.lootDiscard,['LT100','LT100','LT100','LT088','LT155']);
  assert.deepEqual(g.inventory.Rowan,[crystal,{key:'equipment:EQ027',kind:'equipment',id:'EQ027',qty:1}]);
 });
