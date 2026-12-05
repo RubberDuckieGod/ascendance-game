@@ -105,6 +105,12 @@ relicTest('the earned Cartographer’s Journal pays 10 Gold only on the next Sce
   await page.locator('#questTransition').getByRole('button', { name: /^Begin Q004/ }).click();
   await page.locator('#questNarrativeBegin3341').click();
   await page.waitForFunction(() => g.campaign.currentQuest === 'Q004' && !g.campaign.downtime);
+  await page.evaluate(() => {
+    // Both printed Locations connect to the Q004 start and neither has an independent Gold award.
+    const next = ['L001', 'L002'].map(id => g.pool.find(tile => tile.id === id));
+    if (next.some(tile => !tile)) throw Error('Missing ordinary Q004 Forest Locations.');
+    g.pool = [...next, ...g.pool.filter(tile => !next.includes(tile))];
+  });
   const before = await page.evaluate(() => ({ gold: g.gold, journal: g.inventory.Aldric.find(item => item.id === 'LT138').qty }));
   expect(before.journal).toBe(1);
   await exploreAndPlace(page);
