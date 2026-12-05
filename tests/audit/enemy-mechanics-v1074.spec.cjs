@@ -2920,6 +2920,64 @@ for(const {weapon,origin,destination,cost,endsAttack} of [
  }finally{await room.close();}
 });
 
+for(const {enemyId,enemyName,ability,weapon,cost} of [
+ {enemyId:'E096',enemyName:'Bell Thrall',ability:'E096.ResonantToll',weapon:'EQ061',cost:0},
+ {enemyId:'E097',enemyName:'Bell-Keeper',ability:'E097.DrowningToll',weapon:'EQ069',cost:1},
+])test(`${enemyId} native Phase Shift prevents the chosen Toll damage before Health loss`,async({browser},info)=>{
+ test.setTimeout(65000);
+ const encounter=`native-shift-toll-${enemyId}`;
+ const room=await setup(browser,{quest:'Q051',party:['Aldric','Vaelis'],actor:'Aldric',turnActions:{Aldric:2,Vaelis:cost},
+  heroes:{Aldric:{key:'3,0'},Vaelis:{key:'0,0',hp:5,maxHp:7}},equipped:{Vaelis:{Weapon:weapon}},
+  cards:{Vaelis:['H004-010']},activeEncounterToken:encounter,tiles:{'0,0':{id:'L176',name:'Sunken Road',revealed:true}},
+  enemies:[{id:enemyId,patch:{attack:0,move:0,range:0}}],questState:{c56Quest:{id:'Q051',resolved:false,
+   flags:{revealed:{L176:true},optional:{}},counters:{},objectives:{'L176#0':{loc:'L176',kind:'Bell Lock',hp:1,max:2}}}}},true);
+ const [worker,owner]=room.pages,dialogs=[];
+ try{
+  for(const page of room.pages){
+   page.removeAllListeners('dialog');
+   page.on('dialog',dialog=>{
+    const message=dialog.message();
+    if(page===owner&&message.includes('Choose a card discard or damage.')){dialogs.push(message);return dialog.accept('2');}
+    return dialog.dismiss();
+   });
+   await page.evaluate(()=>{Math.random=()=>0.05;});
+  }
+  await worker.evaluate(ability=>{
+   const apply=ascEnemyWorld1074.apply;
+   const play=ascPhaseShift1061.play;
+   enemyAudit1074.toll={settled:[],played:[]};
+   ascEnemyWorld1074.apply=function(game,effect){
+    if(effect?.ability===ability&&effect.type==='damage')enemyAudit1074.toll.settled.push(effect.amount);
+    return apply.apply(this,arguments);
+   };
+   ascPhaseShift1061.play=function(game,offer){
+    const before=heroCurrentHp('Vaelis'),result=play.apply(this,arguments);
+    enemyAudit1074.toll.played.push({before,after:heroCurrentHp('Vaelis'),actions:heroActionCount('Vaelis'),result});
+    return result;
+   };
+  },ability);
+  const uid=await owner.evaluate(()=>runtimeHeroState('Vaelis').hand.find(card=>card.id==='H004-010').uid);
+  const phase=finishRound(room),picker=owner.locator('#reactionOverlay');
+  await expect(picker).toContainText(enemyName+' would damage Vaelis');
+  await expect(worker.locator('#reactionOverlay')).toBeHidden();
+  await picker.getByRole('button',{name:`Play and stay (${cost} Action${cost===1?'':'s'})`}).click();
+  await phase;
+  expect(dialogs).toHaveLength(enemyId==='E096'?1:0);
+  const measured=await worker.evaluate(()=>enemyAudit1074.toll);
+  expect(measured).toEqual({settled:[],played:[{before:5,after:5,actions:0,result:expect.objectContaining({cardUid:uid,cost,damage:1,reduced:0})}]});
+  const submitted=await worker.evaluate(()=>enemyAudit1074.sent.find(message=>message.type==='ROUND_RESOLVE_RESULT'&&message.data.state.game.phaseShiftProof1061));
+  const [receipt]=Object.values(submitted.data.state.game.phaseShiftProof1061);
+  expect(receipt).toMatchObject({cardUid:uid,directAbility:ability,cost,damage:1,reduced:0,tileKey:null});
+  expect(receipt.endsAttack).toBeUndefined();
+  await reload(room,1);
+  const game=await canonical(owner),unit=game.heroRuntimeStates.Vaelis;
+  expect(unit.discard.filter(card=>card.uid===uid)).toHaveLength(1);
+  expect(unit.apprenticeStaffUsedEncounter32611).toBe(weapon==='EQ061'?encounter:undefined);
+  expect(game.enemyRules1074.apprenticeWandCasts1061?.Vaelis).toEqual(weapon==='EQ069'?{cardId:'H004-010',cardUid:uid,round:3}:undefined);
+  await info.attach('phase-shift-approved-toll',{body:JSON.stringify({receipt,measured,dialogs},null,2),contentType:'application/json'});
+ }finally{await room.close();}
+});
+
 test('Wand of Shadows follows Static Reprisal and credits Dark Hex to the defending spellcaster',async({browser})=>{
  test.setTimeout(90000);
  const room=await setup(browser,{
