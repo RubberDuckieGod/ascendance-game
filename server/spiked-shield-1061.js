@@ -3,6 +3,7 @@
 const World=require('../public/enemy-world-v1074.js');
 const Status=require('../public/status-rules-33627.js');
 const Healing=require('../public/healing-summons-rules-33627.js');
+const Bloodletter=require('./bloodletter-axe-1061.js');
 
 const points=value=>Number.isSafeInteger(value)&&value>=0;
 const locationKey=value=>typeof value==='string'&&/^-?\d+,-?\d+$/.test(value)&&value.length<=32;
@@ -52,11 +53,15 @@ function replay(g,hero,data,attacker,kind,damageType,options){
 
  const withRules=options.withRules||((_,apply)=>apply());
  const hit={isAttack:false,weaponAttack:false,attackerId:hero,attackerKind:'hero',damageType};
- const damage=withRules(trial,()=>World.damageEnemy(trial,enemy,1,hit));
+ const replayed=withRules(trial,()=>Bloodletter.damage(trial,enemy,hero,data.deepWoundsRolls1061,
+  bloodletterOptions=>World.damageEnemy(trial,enemy,1,hit,bloodletterOptions)));
+ if(replayed.error)return replayed;
+ const {result:damage,proof:deepWounds}=replayed;
  if(enemy.hp!==enemyHpAfter||damage.damage!==enemyHpBefore-enemyHpAfter)return {error:`${kind} must resolve exactly one ${damageType} damage through the attacker’s defenses.`};
 
  const credited=damage.defeated&&!target.noXp1074&&!target.noLoot1074;
- const verdict={hero,enemyId,defeated:damage.defeated,credited,reward:{used:false,heal:0,encounter:null}};
+ const verdict={hero,enemyId,defeated:damage.defeated,credited,reward:{used:false,heal:0,encounter:null},
+  ...(deepWounds?{deepWounds}:{})};
  if(!credited)return {trial,enemy,verdict};
  const encounter=options.encounter?options.encounter(g,target):Healing.divineResolveEncounter(g,target);
  const uses=new Set([...(Array.isArray(g.divineResolve1061)?g.divineResolve1061:[]),...(Array.isArray(options.priorUses)?options.priorUses:[])]);

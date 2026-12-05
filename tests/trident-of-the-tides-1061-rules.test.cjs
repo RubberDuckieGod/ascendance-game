@@ -63,3 +63,36 @@ test('Tidal Pull keys successive Enemy turns to their activation tokens within o
  assert.equal(R.decide(g,'Aldric',{offerId:'next',destination:'1,0'},{enemyTurn:secondTurn}).moved,true);
  assert.equal(g.round,1);
 });
+
+test('Flowing Armor adds one Armor after the empty Location turn ends, and expires at the wielder’s next start',()=>{
+ const {g,enemy}=setup();g.baseArmor=2;
+ W.heroStart(g,'Aldric',{token:'aldric-first'});
+ assert.equal(W.normalHero(g,'Aldric').armor,2);
+ W.heroEnd(g,'Aldric',{token:'aldric-first'});
+ assert.equal(W.normalHero(g,'Aldric').armor,3);
+ assert.equal(W.heroEnd(g,'Aldric',{token:'aldric-first'}),false);
+ W.heroStart(g,'Mira',{token:'mira-first'});
+ assert.equal(W.normalHero(g,'Aldric').armor,3);
+ const saved=structuredClone(g);
+ assert.equal(W.normalHero(saved,'Aldric').armor,3);
+ W.heroStart(saved,'Aldric',{token:'aldric-extra'});
+ assert.equal(saved.round,1);
+ assert.equal(W.normalHero(saved,'Aldric').armor,2);
+ g.round++;
+ assert.equal(W.normalHero(g,'Aldric').armor,3);
+ W.heroStart(g,'Aldric',{token:'aldric-next-round'});
+ assert.equal(W.normalHero(g,'Aldric').armor,2);
+ assert.ok(enemy.hp>0);
+});
+
+test('Flowing Armor excludes occupied Locations, unstarted turns and an unequipped Trident',()=>{
+ const {g,enemy}=setup();
+ W.heroEnd(g,'Aldric',{token:'unstarted'});
+ assert.equal(W.buffs(g,'Aldric','armor'),0);
+ g.hero.x=1;enemy.conditions=['Hidden'];
+ W.heroStart(g,'Aldric',{token:'occupied'});W.heroEnd(g,'Aldric',{token:'occupied'});
+ assert.equal(W.buffs(g,'Aldric','armor'),0);
+ g.hero.x=0;g.equipped.Aldric.Weapon='EQ001';
+ W.heroStart(g,'Aldric',{token:'without-trident'});W.heroEnd(g,'Aldric',{token:'without-trident'});
+ assert.equal(W.buffs(g,'Aldric','armor'),0);
+});

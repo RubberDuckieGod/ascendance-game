@@ -6,6 +6,7 @@ const EVENTS={"WE001":{"dayLimit":5,"next":"WE002","firstQuest":"Q001"},"WE002":
 // Authored regional scenario starts from the existing campaign data modules.
 const START_LOCATIONS={"Q013":"L051","Q014":"L051","Q015":"L069","Q016":"L066","Q017":"L075","Q018":"L072","Q019":"L076","Q020":"L083","Q021":"L082","Q022":"L051","Q023":"L072","Q024":"L087","Q025":"L088","Q026":"L091","Q027":"L090","Q028":"L101","Q029":"L104","Q030":"L105","Q031":"L109","Q032":"L107","Q033":"L110","Q034":"L088","Q035":"L116","Q036":"L124","Q037":"L125","Q038":"L127","Q039":"L133","Q040":"L132","Q041":"L142","Q042":"L143","Q043":"L147","Q044":"L151","Q045":"L153","Q046":"L125","Q047":"L156","Q048":"L161","Q049":"L162","Q050":"L168","Q051":"L174","Q052":"L169","Q053":"L178","Q054":"L183","Q055":"L179","Q056":"L187","Q057":"L189","Q058":"L162","Q059":"L194","Q060":"L198","Q061":"L199","Q062":"L206","Q063":"L214","Q064":"L213","Q065":"L218","Q066":"L219","Q067":"L225","Q068":"L204","Q069":"L227","Q070":"L199","Q071":"L228","Q072":"L235"};
 const copy=v=>v==null?v:JSON.parse(JSON.stringify(v));
+const hotfix=typeof module==='object'&&module.exports?require('./hotfix-rules-v1067.js'):globalThis.ascHotfix1067;
 const own=(v,k)=>Object.prototype.hasOwnProperty.call(v||{},k);
 const equal=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 const body=(g,h)=>h==='Aldric'?g:h==='Lyra'?g.lyra:h==='Seraphine'?g.seraphine:g.heroRuntimeStates?.[h]||g.extraHeroes?.[h];
@@ -1032,6 +1033,7 @@ function validate(before,proposed,command={}){
  if(party(before).includes('Aldric')&&Number(g.levels?.Aldric||1)>=2)g.conditions=['Guarded'];
  g.campaign=preserved;
  if(continuation)applyChapterContinuation(before,g,quest);
+ hotfix.preserveHiddenTrail(before,g);
  applySetupFates(before,g,quest,expected);
  const setup=applySetupBenefits(before,g,quest,next.questSetupChoices33626);if(setup.error)return setup;
  const propagation=applySetupPropagation(before,g,quest,next.questSetupChoices33626);if(propagation.error)return propagation;

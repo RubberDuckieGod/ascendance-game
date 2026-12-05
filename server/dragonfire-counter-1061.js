@@ -12,6 +12,7 @@ const counters={
  Kael:{id:'H009-018',name:'Counter Strike',cost:0,requiresDamage:false},
  Garruk:{id:'H012-018',name:'Blood for Blood',cost:1,requiresDamage:true},
  Lucien:{id:'H015-005',name:'Riposte',cost:1,requiresDamage:false},
+ Malachar:{id:'H011-018',name:'Static Reprisal',cost:1,requiresDamage:true,direct:true,range:3},
 };
 const rule=hero=>Object.hasOwn(counters,hero)?counters[hero]:null;
 const identifier=value=>typeof value==='string'&&value.length>0&&value.length<=300;
@@ -46,7 +47,7 @@ function hitFromActivation(game,target,hitId,immediate){
 
 function offer(game,{hero,enemyId,cardUid,hitId,hit,immediate=false}={}){
  const counter=rule(hero);
- if(!counter||!identifier(hitId)||!Healing.alive(game,hero)||game.campaign?.downtime||game.campaign?.campaignEnded){
+ if(!counter||counter.direct&&!World.bloodletterAxe(game,hero)||!identifier(hitId)||!Healing.alive(game,hero)||game.campaign?.downtime||game.campaign?.campaignEnded){
   return {error:'A living Hero and the current resolved Enemy Attack are required for this Reaction.'};
  }
  const unit=Status.body(game,hero),actions=Number(unit.actions||0),attackOnly=Number(unit.attackOnlyActions||0);
@@ -66,13 +67,15 @@ function offer(game,{hero,enemyId,cardUid,hitId,hit,immediate=false}={}){
  const max=Math.max(Status.maxHp(game,hero),Number(unit.hp));
  if(attackResolved!==true||!points(heroHpBefore)||!points(heroHpAfter)||heroHpAfter===0||heroHpBefore>max||heroHpAfter>heroHpBefore||
     (heroHpBefore>heroHpAfter)!==counter.requiresDamage){
-  return {error:counter.requiresDamage?'Blood for Blood requires actual damage that Garruk survived.':
+  return {error:counter.requiresDamage?`${counter.name} requires actual damage that ${hero} survived.`:
    `${counter.name} requires a resolved Enemy Attack that dealt zero damage to ${hero}.`};
  }
- if(!coordinate(heroKey)||heroKey!==World.key(Status.position(game,hero))||heroKey!==enemyKey||
+ if(!coordinate(heroKey)||heroKey!==World.key(Status.position(game,hero))||!counter.direct&&heroKey!==enemyKey||
     !revealed(game.tiles[heroKey])||!revealed(game.tiles[target.key])){
   return {error:`${counter.name} needs its Enemy attacker in the Hero’s current revealed Location.`};
  }
+ if(counter.direct&&World.B.distance(World.context(game,target.enemy),heroKey,enemyKey)>counter.range)
+  return {error:'Static Reprisal requires the original attacker within 3 connections.'};
  const route=enemyRoute===undefined?null:Overwatch.enemyEntryRoute(game,enemyId,enemyRoute);
  if((enemyRoute!==undefined||target.key!==enemyKey)&&route?.at(-1)!==enemyKey){
   return {error:`${counter.name} needs the Enemy’s legal entry into that Location.`};
@@ -88,6 +91,7 @@ function settle(game,approved,strike,{withRules=(_,apply)=>apply(),allowDragonfi
  if(current.error)return current;
  if(approved.cardId!==current.cardId)return {error:'The approved Reaction does not match the held card.'};
  const {hero,enemyId,hit}=current,{enemyHpBefore,enemyHpAfter,incoming,afterDamage,beforeState,heroConditions,attack}=strike||{};
+ if(rule(hero).direct)return directDamage(game,current,strike,withRules);
  if(strike?.enemyId!==enemyId||attack?.attackerId!==hero||attack.isAttack!==true||attack.ranged!==false||
     !identifier(attack.eventId)||attack.damageType!=null&&String(attack.damageType).toLowerCase()!=='physical'){
   return {error:'The receipt must identify the approved Basic Attack against the original Enemy.'};
@@ -171,6 +175,38 @@ function settle(game,approved,strike,{withRules=(_,apply)=>apply(),allowDragonfi
   ...(maulOffer?{maulOffer,maulBefore:{activation:Number(enemy.enemyState1074?.activationSerial||0),
    moves:Number(enemy.enemyState1074?.movedThisActivation||0)}}:{}),
   ...(flamingSword&&base.flamingLongsword?{flamingLongsword:base.flamingLongsword}:{})};
+}
+
+function directDamage(game,approved,strike,withRules){
+ const {hero,enemyId,hit,immediate}=approved;
+ const {enemyHpBefore,enemyHpAfter,incoming,afterDamage,beforeState,heroConditions,enemyConditions,attack}=strike||{};
+ const trial=structuredClone(game),target=indexedEnemy(trial,enemyId),enemy=target.enemy;
+ if(strike?.enemyId!==enemyId||attack?.attackerId!==hero||attack.isAttack!==false||attack.weaponAttack!==false||
+    attack.damageType!=='Lightning'||incoming!==2||!identifier(attack.eventId)||
+    !points(enemyHpBefore)||enemyHpBefore===0||enemyHpBefore>enemy.hp||
+    !points(enemyHpAfter)||enemyHpAfter>enemyHpBefore||afterDamage!==enemyHpBefore-enemyHpAfter||
+    !record(beforeState)||!Array.isArray(heroConditions)||!Array.isArray(enemyConditions))
+  return {error:'Static Reprisal must deal exactly 2 Lightning damage to the original attacker.'};
+ if(!immediate)trial.phase='World Phase';
+ const wearer=Status.body(trial,hero);
+ wearer.hp=hit.heroHpAfter;
+ wearer.conditions=structuredClone(heroConditions);
+ if(Status.actionError(wearer,{duringTurn:false})||!World.bloodletterAxe(trial,hero))
+  return {error:'Malachar must still be able to use Static Reprisal with the Bloodletter Axe.'};
+ enemy.hp=enemyHpBefore;
+ enemy.enemyState1074=structuredClone(beforeState);
+ enemy.conditions=structuredClone(enemyConditions);
+ if(target.key!==hit.enemyKey){
+  const origin=trial.tiles[target.key],destination=trial.tiles[hit.enemyKey];
+  origin.enemies=origin.enemies.filter(candidate=>candidate!==enemy);
+  (destination.enemies??=[]).push(enemy);
+ }
+ const frame={attackerId:hero,attackerKind:'hero',isAttack:false,weaponAttack:false,damageType:'Lightning',eventId:attack.eventId};
+ const wound=Bloodletter.damage(trial,enemy,hero,strike.deepWoundsRolls1061,rules=>withRules(trial,()=>World.damageEnemy(trial,enemy,incoming,frame,rules)));
+ if(wound.error)return wound;
+ if(wound.result.damage!==afterDamage||enemy.hp!==enemyHpAfter)return {error:'Static Reprisal must include the attacker’s actual defenses.'};
+ return {hero,enemyId,baseHp:enemyHpAfter,afterHp:enemyHpAfter,damage:afterDamage,
+  ...(wound.proof?{deepWounds:wound.proof}:{})};
 }
 
 module.exports={rule,offer,settle,hitFromActivation};

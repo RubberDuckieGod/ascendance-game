@@ -1016,3 +1016,16 @@ test('Q026 uses the printed solo Cache count and only a physically held Map dama
  assert.deepEqual(objectives('Q027'),[['L100',1,2],['L100',2,2],['L100',2,2]]);
  assert.deepEqual(source.partyQuestItems,['LT167']);
 });
+
+test('EN028 same-chapter Quest setup carries canonical earned skips and rejects stale replacements',()=>{
+ const hotfix=require('../public/hotfix-rules-v1067.js');
+ const {before,state,cmd}=fixture();
+ hotfix.hiddenTrail(before,7,null);
+ const first=rules.validate(before,state,cmd);
+ assert.equal(first.error,undefined);
+ assert.deepEqual(first.state.game.campaign.hiddenTrail1067,{chapter:'WE001'});
+ assert.equal(hotfix.consumeHiddenTrail(before,'First Visit'),true);
+ const next=rules.validate(before,first.state,cmd);
+ assert.equal(next.error,undefined);
+ assert.equal(next.state.game.campaign.hiddenTrail1067,undefined);
+});

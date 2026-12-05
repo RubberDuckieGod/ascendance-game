@@ -2910,6 +2910,7 @@ function applySerializedGameState(payload){
  const pendingSearch32739=pSearch?{state:pSearch,skipped:[...(skipSearch||[])]}:null;
  g=payload.game;if(!Array.isArray(g.adventureLog))g.adventureLog=[];pLoc=null;skipLoc=[];pEnc=payload.pending?.pEnc||null;pSearch=payload.pending?.pSearch||null;skipSearch=payload.pending?.skipSearch||[];
  if(!(mpMode==='remote'&&mpRoom)){
+   window.ascHotfix1067?.preserveHiddenTrail(g,g);
    window.ascLocationQuestRules33627?.restoreQ002StrongboxKey?.(g);
    window.ascDowntimeRules33622?.migrateExpandedMaterialStock(g);
    window.ascGoblinbaneOil1061?.restoreLocalCrafts(g);
@@ -3527,6 +3528,7 @@ function advanceWorldEvent(reason='normal progression',forced=false){
  ensureCampaign();let ev=campaignEvent();
  log(`WORLD EVENT END: ${ev.id} — ${ev.name} (${reason}).`);
  applyWorldEventResolution(ev,forced);
+ window.ascHotfix1067?.preserveHiddenTrail(null,g);
  if(!ev.next){g.campaign.campaignEnded=true;log('CAMPAIGN: no further World Event.');render();return}
  g.campaign.activeEvent=ev.next;g.campaign.day=1;
  let next=campaignEvent();
@@ -5023,7 +5025,8 @@ function extraEnemyTrait(en,rx){return rx.test(String(en?.traits||'')+' '+String
 function extraHarmful(en){return ['Stunned','Rooted','Weakened','Burning','Poisoned','Bleeding','Shaken','Knocked Down','Slowed'].some(x=>hasCond(en,x))}
 function extraDealDirect(q,n,label){
  const hero=q.attackerId,W=window.ascEnemyWorld1074,E=window.ascEnemyRuntime1074;
- const damage=hero&&W?.flamingLongswordCopy(g,hero)?E?.damage(q.en,n,{attackerId:hero,attackerKind:'hero',isAttack:false,weaponAttack:false}):null;
+ const damage=hero&&(W?.flamingLongswordCopy(g,hero)||W?.bloodletterAxe(g,hero))?
+  E?.damage(q.en,n,{attackerId:hero,attackerKind:'hero',isAttack:false,weaponAttack:false}):null;
  if(damage==null)q.en.hp=Math.max(0,q.en.hp-n);
  log(damage==null?`${label}: ${q.en.name} suffers ${n} damage.`:`${label}: ${q.en.name} loses ${damage} Health after damage effects.`);
  if(q.en.hp<=0){
@@ -5317,7 +5320,7 @@ resolveEnc=function(){if(!pEnc)return;let c=pEnc.card,s=pEnc.severity??pEnc.roll
  case'EN025':encStartCombat320(c,s,txt,o,token);g.encounterBeastMovementBonus=1;break;
  case'EN026':encStartCombat320(c,s,txt,o,token);break;
  case'EN027':if(s<=2)g.gold+=10;else if(s<=4)encItem320(h);else if(s<=6){encItem320(h);g.gold+=20}else{encDrawEquipment320(h);g.forceNextEncounterSeverity320=3;log('Supply Wagon Wreck: draw another Encounter at fixed Severity 3–4 after this resolves.')}break;
- case'EN028':if(s<=2)log('Hidden Trail: no effect.');else if(s<=4)searchLookEncounter(2,true);else if(s<=6)searchLookEncounter(3,true);else{g.skipNextTravelEncounter320=true;log('Hidden Trail: the next Travel Encounter this chapter will be skipped.')}break;
+ case'EN028':if(s<=2)log('Hidden Trail: no effect.');else if(s<=4)searchLookEncounter(2,true);else if(s<=6)searchLookEncounter(3,true);else{window.ascHotfix1067?.hiddenTrail(g,s);log('Hidden Trail: the next Travel Encounter this chapter will be skipped.')}break;
  case'EN029':{let rar=s<=2?['Common']:s<=4?['Common','Uncommon']:s<=6?['Common','Uncommon','Rare']:['Common','Uncommon','Rare','Epic'];g.activeMerchant={name:'Traveling Merchant',locationKey:key(o.x,o.y),rarities:rar,freeItem:s>=5&&s<=6,freeUsed:false,discount:s>=7?25:0,discountUsed:false,severity:s};log('Traveling Merchant is available.')}break;
  case'EN030':if(s<=2)encHealAll320(1,c.name);else if(s<=4){let x=encChoiceHero320('Choose a Hero to Rest without spending an Action');if(x)searchHeal(x,2,c.name)}else if(s<=6){encHealAll320(1,c.name);let x=encChoiceHero320('Choose a Hero to remove a Condition');if(x)encRemoveCondition320(x)}else{encHealAll320(2,c.name);g.searchNextEncounterMod=(g.searchNextEncounterMod||0)+1}break;
  default:handled=false;break;}
@@ -5330,7 +5333,7 @@ ${txt}
 Resolve it manually, then press OK to mark the Encounter resolved. Press Cancel to leave it pending.`)){render();mpScheduleState();return}handled=true;log(`Encounter manually confirmed: ${c.id} ${c.name} — ${txt}`)}
  g.encDiscard.push(c);log(`${combat&&g.activeEncounter320?.token===token?'Encounter combat started':'Encounter resolved'}: ${c.id} ${c.name} — ${txt}`);pEnc=null;$('#encPanel').classList.add('hidden');render();mpScheduleState();
 };
-const _startEncounter320=startEncounter;startEncounter=function(source,origin=null){if(g.skipNextTravelEncounter320&&source!=='Search Card'){g.skipNextTravelEncounter320=false;log('Hidden Trail: Travel Encounter skipped.');render();return}if(g.forceNextEncounterSeverity320){origin={...(origin||activePos()),fixedSeverity:g.forceNextEncounterSeverity320};g.forceNextEncounterSeverity320=null}return _startEncounter320(source,origin)};
+const _startEncounter320=startEncounter;startEncounter=function(source,origin=null){if(window.ascHotfix1067?.consumeHiddenTrail(g,source)){log('Hidden Trail: Travel Encounter skipped.');render();mpScheduleState();return}if(g.forceNextEncounterSeverity320){origin={...(origin||activePos()),fixedSeverity:g.forceNextEncounterSeverity320};g.forceNextEncounterSeverity320=null}return _startEncounter320(source,origin)};
 
 
 
@@ -8224,7 +8227,7 @@ if(typeof addHeroCondition==='function'){
      let rr=Number((String(c.range||'').match(/(\d+)/)||[])[1]||0);q=chooseEnemy(h,rr,c.name);if(!q)return false;
      const fixed={'H011-001':2,'H011-002':4,'H011-009':3,'H011-010':5,'H012-001':2,'H012-002':4,'H012-003':3,'H012-004':1,'H012-006':3,'H012-010':4,'H013-001':1,'H013-003':2,'H013-004':3,'H013-005':2,'H013-006':1,'H013-007':3,'H014-001':1,'H014-002':2,'H014-003':3,'H014-008':2,'H015-001':2,'H015-004':1,'H015-007':4,'H015-009':3,'H015-010':2,'H016-001':1,'H016-002':2,'H016-004':3,'H016-007':2}[id]||0; b=fixed;
      if(id==='H012-002')damageHeroBy(h,1,'Reckless Swing');if(id==='H012-005'&&heroCurrentHp(h)<=heroMaxHp(h)/2)b+=3;if(id==='H012-006'&&q.en.hp<=q.en.max/2)b+=2;if(id==='H012-010'&&!hasHarmful(q.en)){log('No Mercy requires an Enemy with a harmful Status Effect.');return false}if(id==='H013-004'&&hasHarmful(q.en))b+=2;if(id==='H013-008'&&hasHarmful(q.en))b+=1;if(id==='H015-003'&&livingEnemies(q.t).length===1)b+=3;if(id==='H015-010'&&q.en.hp<=q.en.max/2)b+=2;if(id==='H016-005'&&(S().totem[locKey(h)]||0)>0)b+=2;if(id==='H016-007'&&partyHeroes().some(w=>{let p=heroPos(w),hp=heroPos(h);return p.x===q.t.x&&p.y===q.t.y&&conds(w).length}))b+=1;if(id==='H012-003'||id==='H014-002')ignore=1;let ar=atk(h,c,q,b,ignore);
-     if(ar.damage>0){if(['H013-002','H013-005'].includes(id))addEnemyStatus(q.en,'Weakened');if(['H013-003','H013-006','H015-008'].includes(id))addEnemyStatus(q.en,'Marked');if(id==='H016-003')addEnemyStatus(q.en,'Rooted')}if(id==='H011-009'&&ar.dead){let q2=chooseEnemy(h,3,'Combustion: another Enemy in that Location',q.t,q.en);if(q2){q2.en.hp=Math.max(0,q2.en.hp-2);log(`Combustion: ${q2.en.name} suffers 2 damage.`)}}if(id==='H013-007'&&ar.dead&&hasHarmful(q.en))healHeroBy(h,1,'Soul Rend');if(id==='H014-008'&&ar.damage>0)healHeroBy(h,1,'Life Drain');if(id==='H015-006'&&confirm('Passing Strike: Move after the Attack?'))moveOne(h,true,'Passing Strike');return true;
+     if(ar.damage>0){if(['H013-002','H013-005'].includes(id))addEnemyStatus(q.en,'Weakened');if(['H013-003','H013-006','H015-008'].includes(id))addEnemyStatus(q.en,'Marked');if(id==='H016-003')addEnemyStatus(q.en,'Rooted')}if(id==='H011-009'&&ar.dead){let q2=chooseEnemy(h,3,'Combustion: another Enemy in that Location',q.t,q.en);if(q2){if(window.ascEnemyWorld1074?.bloodletterAxe(g,h))extraDealDirect({...q2,attackerId:h},2,c.name);else{q2.en.hp=Math.max(0,q2.en.hp-2);log(`Combustion: ${q2.en.name} suffers 2 damage.`)}}}if(id==='H013-007'&&ar.dead&&hasHarmful(q.en))healHeroBy(h,1,'Soul Rend');if(id==='H014-008'&&ar.damage>0)healHeroBy(h,1,'Life Drain');if(id==='H015-006'&&confirm('Passing Strike: Move after the Attack?'))moveOne(h,true,'Passing Strike');return true;
    }
    switch(id){
     case'H011-011':x.nextAttackBonus=(x.nextAttackBonus||0)+2;return true;case'H011-012':damageHeroBy(h,1,'Mana Burn');x.actions=Math.min(3,x.actions+1);x.manaBurnAttackOnly=true;return true;case'H011-013':return moveOne(h,true,c.name);case'H011-015':x.nextAttackBonus=(x.nextAttackBonus||0)+3;x.volatileAfter=true;return true;case'H011-016':q=chooseEnemy(h,3,c.name);if(!q)return false;x.conduitTarget=q.en;x.conduitBonus=3;return true;case'H011-019':drawCardsForHero(h,2);discardOne(h);if(confirm('Overcharged Casting: suffer 1 damage to draw 1 additional card?')){damageHeroBy(h,1,c.name);drawCardsForHero(h,1)}return true;
@@ -8268,7 +8271,7 @@ if(typeof addHeroCondition==='function'){
    if(x&&dealt>0){
      if(h==='Garruk'&&!globalThis.ascHeroRuntime3362&&x.bloodrageRound!==g.round){x.bloodrageRound=g.round;x.bloodrageBonus=2;log('Bloodrage: Garruk’s next Attack this Round gains +2 Attack.')}
      let en=x.lastEnemyAttacker329,ep=en?findE(en):null;
-     if(h==='Malachar'&&en&&ep&&graphDistance(heroPos(h).x,heroPos(h).y,ep.x,ep.y)<=3){let c=extraReactionOffer(h,'H011-018',`${en.name} damaged Malachar.`);if(c&&spendExtraReaction(h,c)){const before=Number(en.hp),resolved=window.ascEnemyRuntime1074?.damage(en,2,{attackerId:h,isAttack:false,weaponAttack:false,damageType:'Lightning'});if(resolved==null)en.hp=Math.max(0,before-2);log(`Static Reprisal: ${en.name} suffers ${before-en.hp} Lightning damage.`)}}
+     if(h==='Malachar'&&en&&ep&&!window.ascEnemyRuntime1074?.staticReprisalAttack1061?.(en)&&graphDistance(heroPos(h).x,heroPos(h).y,ep.x,ep.y)<=3){let c=extraReactionOffer(h,'H011-018',`${en.name} damaged Malachar.`);if(c&&spendExtraReaction(h,c)){const before=Number(en.hp),resolved=window.ascEnemyRuntime1074?.damage(en,2,{attackerId:h,isAttack:false,weaponAttack:false,damageType:'Lightning'});if(resolved==null)en.hp=Math.max(0,before-2);log(`Static Reprisal: ${en.name} suffers ${before-en.hp} Lightning damage.`)}}
      if(h==='Garruk'&&en&&ep&&!window.ascEnemyRuntime1074?.handles(en)&&ep.x===heroPos(h).x&&ep.y===heroPos(h).y){let c=extraReactionOffer(h,'H012-018',`${en.name} damaged Garruk in his Location.`);if(c&&spendExtraReaction(h,c))extraBasicAttackAgainst(h,{en,t:ep.t,dist:0},'Blood for Blood')}
      if(h==='Lucien'){let c=extraReactionOffer(h,'H015-018',`Lucien suffered ${dealt} damage.`);if(c&&spendExtraReaction(h,c))moveOne(h,true,'Acrobatic Escape')}
    }
@@ -11002,7 +11005,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
      if(ack.exploration)apply(ack.exploration,'encounter-draw-ack');
      clearOwnedUiIfServerCleared();restorePendingUi();render();
    });
-   if(cacheEntry){
+   if(cacheEntry||source==='First Visit'&&window.ascHotfix1067?.hiddenTrailPending(g)){
      // The Move transaction must emit its Hero ledger update before the room validates entry.
      queueMicrotask(()=>{
        if(encounterDraw33026!==draw)return;
@@ -11353,6 +11356,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
 <script src="masterworks-downtime-capability-1061.js"></script>
 <script src="equipment-instances-1061.js"></script>
 <script src="party-stash-rules-1061.js"></script>
+<script src="hotfix-rules-v1067.js"></script>
 <script src="quest-transition-rules-33626.js"></script>
 <script src="quest-transition-runtime-33626.js"></script>
 
