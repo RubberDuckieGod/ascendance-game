@@ -181,3 +181,41 @@ test('The command replay covers the printed move-or-attack lane and excludes ran
  royal.g.tiles['1,0'].edges={};
  assert.match(Replay.verify(royal.g,'Aldric',royal.proof,{immediateEnemyId:royal.commander.roomEnemyId3301}).error,/actually grants this melee Attack/);
 });
+
+
+test('Duelist’s Rapier Riposte Master spends one saved general Action and survives persistence in the same Round',()=>{
+ const {g,enemy,other,hit}=fixture();
+ const field=W.duelistRapierRiposteField;
+ g.equipped.Aldric.Weapon='EQ010';
+ Object.assign(g,{actions:3,attackOnlyActions:2});
+ Object.assign(hit,{heroHpAfter:11,attackResolved:true,heroActionsBefore:3,attackOnlyActions:2});
+ const proof=Replay.verify(g,'Aldric',hit,{duelist:true});
+ assert.ok(!proof.error,proof.error);
+ assert.equal(proof.receipt.enemyId,enemy.roomEnemyId3301);
+ assert.equal(proof.receipt.heroActionsBefore,3);
+ assert.equal(proof.receipt.heroActionsAfter,2);
+ assert.equal(proof.receipt.attackOnlyActions,2);
+ assert.equal(enemy.hp,20);
+ assert.equal(g.actions,3);
+ assert.match(Replay.verify(g,'Aldric',{...hit,enemyId:other.roomEnemyId3301},{duelist:true}).error,/original attacker/);
+ assert.match(Replay.verify(g,'Lyra',hit,{duelist:true}).error,/resolved melee/);
+ assert.match(Replay.verify(g,'Aldric',{...hit,attackResolved:false},{duelist:true}).error,/resolved melee/);
+ assert.match(Replay.verify(g,'Aldric',{...hit,heroActionsBefore:2},{duelist:true}).error,/saved general Action/);
+ const ranged=fixture({enemyId:'E002'});
+ ranged.g.equipped.Aldric.Weapon='EQ010';
+ ranged.g.actions=3;
+ assert.match(Replay.verify(ranged.g,'Aldric',{...ranged.hit,heroActionsBefore:3,attackOnlyActions:0,attackResolved:true},{duelist:true}).error,/melee turn/);
+ g.hp=11;
+ const resolved=W.duelistRapierRiposte(g,'Aldric',enemy,hit);
+ assert.deepEqual(resolved,{receipt:proof.receipt,defeated:proof.receipt.hpAfter===0});
+ assert.equal(g.actions,2);
+ assert.equal(g.attackOnlyActions,2);
+ assert.equal(other.hp,20);
+ g.actions=3;
+ assert.equal(W.duelistRapierRiposteReady(g,'Aldric',other),null);
+ const saved=JSON.parse(JSON.stringify(g));
+ assert.deepEqual(saved[field],g[field]);
+ assert.equal(W.duelistRapierRiposteReady(saved,'Aldric',saved.tiles['0,0'].enemies[1]),null);
+ saved.round++;
+ assert.ok(W.duelistRapierRiposteReady(saved,'Aldric',saved.tiles['0,0'].enemies[1]));
+});

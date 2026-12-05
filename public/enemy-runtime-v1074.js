@@ -617,7 +617,7 @@ async function resolveAttack(en,target,meta={}){
  const keywords=String(C.byId[W.enemyId(en)]?.keywords||'').split(/[;,]/).map(value=>value.trim());
  const attack={...meta,isAttack:true,ranged,melee:!ranged,damageType:meta.damageType??(keywords.includes('Lightning')?'Lightning':undefined)};
  const mods=W.attackMods(gg,en,h,attack,options());
- let lyraReaction=null,lyraDamage=null,postDamage=null,resolvedAttack=false;
+ let lyraReaction=null,lyraDamage=null,postDamage=null,duelistRiposte=null,resolvedAttack=false;
  const previous=enemyAttack;enemyAttack={en,targetId:target.id,meta:attack,mods,attack:Math.max(0,effAttack(en)+num(mods.attackBonus)+num(meta.attackBonus)),ignore:num(mods.ignoreArmor)+num(meta.ignoreArmor),before:heroCurrentHp(target.id)};S.breakConcealment(en);
  const armorFor=(id,baseArmor)=>{
   const ignoreArmor=enemyArmorIgnore322(en,p);
@@ -723,6 +723,7 @@ async function resolveAttack(en,target,meta={}){
    }
   }
  }finally{
+  duelistRiposte=enemyAttack.duelistRiposte;
   const actual=Math.max(0,enemyAttack.before-heroCurrentHp(target.id));sourceEffects(en,'afterAttack',[context(en).heroes.find(h=>h.id===target.id)],{attack:{...enemyAttack.meta,damage:actual,beforeArmor:num(enemyAttack.lastDie)+num(enemyAttack.attack)}});enemyAttack=previous;
  }
  await drain();
@@ -730,6 +731,7 @@ async function resolveAttack(en,target,meta={}){
   if(lyraDamage)await lyraFeintAfterAttack1061(en,lyraDamage);
   if(resolvedAttack)await lyraUncannyAfter1061(en,lyraReaction);
   if(postDamage)await postDamageCounter1061(en,target.id,postDamage);
+  if(resolvedAttack&&duelistRiposte)await offerDuelistRapierRiposte1061(gg,en,duelistRiposte);
   if(resolvedAttack)lavaVentAfterEnemyAttack(gg,en);
  }
 }
@@ -780,9 +782,46 @@ async function resolvedHeroDamage(en,p,target,damage,{mark=true}={}){
  enemyAfterDamage322(en,p,target,dealt);
  if(dealt===0)await steelLongswordRiposte1061(game,en,target.id,before,after);
  if(dealt===0&&G().equipped?.[target.id]?.Shield==='EQ080')await spikedShield(en,target.id,before,after);
+ if(enemyAttack?.en===en&&enemyAttack.meta.melee&&S.wearWeapon(game,target.id,'EQ010')){
+  const order=enemyAttack.meta.riposteOrder1061,commander=order?.game===game?order.source:null;
+  const turn=commander?enemyTurnHistory1061.get(commander):enemyTurns.findLast(turn=>turn.enemy===en);
+  if(turn?.game===game&&(!commander||turn.id===order.activationToken)){
+   const hitId=enemyHitId1061(en,turn);
+   if(hitId)enemyAttack.duelistRiposte={hero:target.id,immediate:turn.immediate,hitId,
+    melee:true,attackResolved:true,heroHpBefore:before,heroHpAfter:after,...(commander?{command:order.proof}:{})};
+  }
+ }
  return {before,after,dealt};
 }
 function equipmentPhaseId(){return immediateJobId||window.ascRoomPhaseWorker33625?.id?.()}
+async function offerDuelistRapierRiposte1061(game,en,attack){
+ const {hero,immediate,...hit}=attack;
+ const plan=W.duelistRapierRiposteReady(game,hero,en,{immediate});
+ if(G()!==game||!plan||num(plan.unit.hp)!==hit.heroHpAfter)return;
+ const spend={...hit,heroActionsBefore:Number(plan.unit.actions),attackOnlyActions:Number(plan.unit.attackOnlyActions||0)};
+ let expected;
+ if(boundObjectiveRoom()){
+  const phaseTxnId=equipmentPhaseId();
+  if(!online()||!phaseTxnId||!en.roomEnemyId3301)return;
+  const route=enemyEntryRoutes1074.get(en);
+  const evidence={...spend,enemyId:en.roomEnemyId3301,enemyKey:plan.target.key,enemyHpBefore:num(en.hp),
+   beforeState:copy(en.enemyState1074||{}),heroConditions:copy(plan.unit.conditions||[]),enemyConditions:copy(en.conditions||[]),
+   ...(!hit.command&&route?.token===phaseTxnId?{route:route.keys}:{})};
+  const answer=await roomEquipmentDamage(hero,phaseTxnId,'duelistRapierRiposte1061',evidence);
+  expected=answer.riposte;
+  if(answer.optionId!=='riposte'||!expected||G()!==game)return;
+ }else if(!confirm(`Duelist's Rapier — Riposte Master: spend 1 Action for a Basic Attack against ${en.name}?`))return;
+ let result;
+ damageDepth++;
+ try{result=W.duelistRapierRiposte(game,hero,en,spend,options({immediate}))}finally{damageDepth--}
+ if(expected&&(!result||JSON.stringify(result.receipt)!==JSON.stringify(expected)))
+  throw Error('Riposte Master no longer matches its authenticated Enemy Attack.');
+ if(!result?.defeated)return;
+ if(typeof window.recordKill32521==='function')window.recordKill32521(hero,en,"Duelist's Rapier — Riposte Master");
+ else window.creditKill3259?.(hero,en,"Duelist's Rapier — Riposte Master");
+ plan.target.t.enemies=plan.target.t.enemies.filter(enemy=>enemy!==en);
+ window.q001AfterEnemyDefeat();
+}
 async function steelLongswordRiposte1061(game,en,hero,before,after){
  if(G()!==game||before!==after||enemyAttack?.meta.melee!==true)return;
  const order=enemyAttack.meta.riposteOrder1061,commander=order?.game===game?order.source:null;
@@ -874,7 +913,7 @@ async function shadowAfterReaction({game,hero,enemy,card,castId,paid}){
 }
 function roomEquipmentDamage(hero,phaseTxnId,field,evidence){
  const id=crypto.randomUUID(),wait=new Promise((resolve,reject)=>choiceWaiters.set(id,{resolve,reject}));
- mpSend('ENEMY_CHOICE_REQUEST1074',{id,targetId:hero,phaseTxnId,sourceHash1074:C.source.sha256,[field]:evidence});
+ mpSend('ENEMY_CHOICE_REQUEST1074',{id,targetId:hero,phaseTxnId,sourceUid:evidence.enemyId,sourceHash1074:C.source.sha256,[field]:evidence});
  return wait;
 }
 function queueStormwoven(game,en,hero,heroHpBefore,heroHpAfter){
@@ -2118,7 +2157,7 @@ function installRoom(){
  const receive=window.mpHandleMessage;
  window.mpHandleMessage=function(message){
   if(message?.room!==mpRoom)return receive.apply(this,arguments);const data=message.data||{};if(immediateWorker&&!/^ENEMY_ACTIVATION_/.test(message.type)&&/^(?:ROOM_STATE|STATE|HERO_|COMBAT_|RESOURCE_|EXPLORATION_|TURN_|PHASE_)/.test(message.type))return;
-  if(message.type==='ENEMY_CHOICE_OFFER1074'){queueMicrotask(async()=>{try{let answer=choiceAnswers.get(data.id);if(!answer){answer=(data.braceStage||data.lyraStage==='evasive'||data.phaseWandCurse1061||data.phaseMaulCounter1061||data.postDamageCounter1061||['H003-009.Sanctuary','H003-011.Aegis','H005-017.Overwatch','H015-014.Sidestep'].includes(data.ability))?await showEnemyReactionChoice(data):data.lyraStage?lyraReactionDialog1061(data):data.maleficEcho1061?{optionId:confirm(data.prompt)?'echo':'decline'}:data.tooAngryToFall1061?{optionId:confirm(data.prompt)?'survive':'decline'}:promptChoice(data);if(!answer)return;choiceAnswers.set(data.id,answer)}mpSend('ENEMY_CHOICE_RESPONSE1074',{id:data.id,...answer})}catch(error){log(error.message)}});return;}
+  if(message.type==='ENEMY_CHOICE_OFFER1074'){queueMicrotask(async()=>{try{let answer=choiceAnswers.get(data.id);if(!answer){answer=(data.braceStage||data.lyraStage==='evasive'||data.phaseWandCurse1061||data.phaseMaulCounter1061||data.postDamageCounter1061||['H003-009.Sanctuary','H003-011.Aegis','H005-017.Overwatch','H015-014.Sidestep','EQ010.RiposteMaster'].includes(data.ability))?await showEnemyReactionChoice(data):data.lyraStage?lyraReactionDialog1061(data):data.maleficEcho1061?{optionId:confirm(data.prompt)?'echo':'decline'}:data.tooAngryToFall1061?{optionId:confirm(data.prompt)?'survive':'decline'}:promptChoice(data);if(!answer)return;choiceAnswers.set(data.id,answer)}mpSend('ENEMY_CHOICE_RESPONSE1074',{id:data.id,...answer})}catch(error){log(error.message)}});return;}
   if(message.type==='ENEMY_CHOICE_RESULT1074'){const waiting=choiceWaiters.get(data.id);if(waiting){choiceWaiters.delete(data.id);waiting.resolve(data)}return;}
   if(['ENEMY_CHOICE_REJECTED1074','ENEMY_CHOICE_CANCELLED1074'].includes(message.type)){if(enemyReactionPrompt?.id===data.id)enemyReactionPrompt.finish(null);const waiting=choiceWaiters.get(data.id);if(waiting){choiceWaiters.delete(data.id);waiting.reject(new Error(data.reason||'Enemy choice was cancelled.'))}else log(data.reason||'Enemy choice was cancelled.');return;}
   if(message.type==='ENEMY_ACTIVATION_PENDING1074'){
