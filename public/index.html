@@ -1560,9 +1560,7 @@ function playAdvancedAldric(c){
  else if(c.name==='Last Bastion'){
   g.actions-=c.cost;g.difficultPrepared=false;g.lastBastion=true;let allies=alliesAt('Aldric',0);allies.forEach(grantInspired);g.lastBastionHeroes=['Aldric',...allies];log(`CARD Last Bastion: Aldric gains +2 Armor until the start of his next turn.${allies.length?' '+allies.join(', ')+' gain Inspired.':''}`);
  }
- else if(c.name==='Heroic Charge'){
-  let d=chooseConnectedDestination(c.name);if(!d)return;let eligible=alliesAt('Aldric',0),chosen=[];for(let h of eligible){if(chosen.length>=2)break;if(confirm(`Heroic Charge: choose ${h} for the charge?`))chosen.push(h)}g.actions-=c.cost;enterHeroLocation('Aldric',d.x,d.y,'Heroic Charge');chosen.forEach(h=>enterHeroLocation(h,d.x,d.y,'Heroic Charge'));g.difficultPrepared=false;['Aldric',...chosen].forEach(grantInspired);log(`CARD Heroic Charge: ${['Aldric',...chosen].join(', ')} move to ${cur().name} and gain Inspired until the start of Aldric's next turn.`);if(livingEnemies(cur()).length&&!window.ascEnemyWorld1074.wargHunterAttackBlocked(g,'Aldric')&&confirm('Heroic Charge: Aldric may immediately make a basic Attack. Use it?')){let e=chooseEnemyAtTile(cur(),'Heroic Charge — Aldric');if(e)aldricCardAttack(e,'Heroic Charge — Aldric basic Attack')}let attackers=chosen.filter(h=>!window.ascEnemyWorld1074.wargHunterAttackBlocked(g,h));if(attackers.length&&livingEnemies(cur()).length){let h=chooseHeroFromList(attackers,'Heroic Charge: choose one other Hero for the immediate basic Attack');if(h&&confirm(`Heroic Charge: ${h} may immediately make a basic Attack. Use it?`)){let e=chooseEnemyAtTile(cur(),`Heroic Charge — ${h}`);if(e)heroBasicAttackFor(h,e,`Heroic Charge — ${h} basic Attack`)}}
- }
+ else if(c.name==='Heroic Charge')return window.ascEnemyRuntime1074.playHeroicCharge1061(c);
  discardHeroCard(c);log(`${c.name} resolves and enters Aldric's discard pile.`);render();
 }
 
@@ -11776,6 +11774,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
 <script src="kael-beyond-motion-1061.js"></script>
 <script src="masters-hunt-rules-1061.js"></script>
 <script src="coordinated-strike-1061.js"></script>
+<script src="heroic-charge-1061.js"></script>
 <script src="enemy-runtime-v1074.js?v=1074"></script>
 <script src="scout-compass-runtime-1061.js"></script>
 <script src="world-tree-bow-runtime-1061.js"></script>

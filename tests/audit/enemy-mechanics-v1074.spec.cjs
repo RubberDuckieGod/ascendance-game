@@ -167,11 +167,12 @@ function fixture(options={}){
 }
 async function setup(browser,options={},multi=false){
  const contexts=[],pages=[];
- for(let i=0;i<(multi?2:1);i++){const context=await browser.newContext();contexts.push(context);const page=await context.newPage();pages.push(page);await open(page)}
+ const clients=multi?(options.threeClients?3:2):1;
+ for(let i=0;i<clients;i++){const context=await browser.newContext();contexts.push(context);const page=await context.newPage();pages.push(page);await open(page)}
  const code='ENEMY1074'+Date.now()+Math.floor(Math.random()*100000),{save,party,actor}=await pages[0].evaluate(fixture,options);
  if(multi){
   fs.writeFileSync(path.join(server.dir,code+'.json'),JSON.stringify({room:code,state:save}));
-  for(let i=0;i<2;i++){await pages[i].evaluate(({code,hero})=>{lobbySetMultiplayerControls('remote',code,hero);mpConnect()},{code,hero:party[i]});await pages[i].waitForFunction(()=>mpJoinReady&&mpConnected()&&document.body.dataset.ascAdventureActive==='1')}
+  for(let i=0;i<clients;i++){await pages[i].evaluate(({code,hero})=>{lobbySetMultiplayerControls('remote',code,hero);mpConnect()},{code,hero:party[i]});await pages[i].waitForFunction(()=>mpJoinReady&&mpConnected()&&document.body.dataset.ascAdventureActive==='1')}
   await pages[0].waitForFunction(hero=>ascRoomTurn33618.state()?.turnHero===hero,actor);
  }else await pages[0].evaluate(hero=>{lobbySetMultiplayerControls('local','LOCALENEMIES1074',hero);g.activeHero=hero;render()},actor);
  return {pages,contexts,code,party,actor,multi,close:async()=>{
@@ -2496,13 +2497,142 @@ test('Two clients: actual Heroic Charge commits both Heroes movement before its 
   const actor=room.pages[0],cost=await actor.evaluate(()=>g.heroHand.find(c=>c.id==='H001-020').cost);
   actor.removeAllListeners('dialog');actor.on('dialog',dialog=>{if(dialog.type()==='confirm')return dialog.accept();if(dialog.type()!=='prompt')return dialog.dismiss();const line=dialog.message().split('\n').find(line=>line.includes('Enemy rules road 1')),index=line?.match(/^\s*(\d+)[.)]/)?.[1]||'1';return dialog.accept(index)});
   await actor.evaluate(()=>playHandCard(g.heroHand.find(c=>c.id==='H001-020')));
+  const ally=room.pages[1];
+  await expect(coordinatedOverlay(ally)).toBeHidden();
+  await acceptCoordinatedAttack(actor);
+  await expect(coordinatedOverlay(ally).getByRole('button',{name:/^Attack /})).toBeVisible();
+  await expect(coordinatedOverlay(actor)).toBeHidden();
+  await acceptCoordinatedAttack(ally);
   const read=page=>page.evaluate(()=>({aldric:{...heroPos('Aldric'),actions:heroActionCount('Aldric')},lyra:{...heroPos('Lyra'),actions:heroActionCount('Lyra')},hp:g.tiles['1,0'].enemies.find(e=>enemyId322(e)==='E015')?.hp,discarded:g.heroDiscard.some(c=>c.id==='H001-020')}));
   for(const page of room.pages){await expect.poll(()=>read(page)).toMatchObject({aldric:{x:1,y:0,actions:3-cost},lyra:{x:1,y:0,actions:0},discarded:true});await expect.poll(async()=>(await read(page)).hp).toBeLessThan(14)}
   const proofs=await actor.evaluate(()=>enemyAudit1074.commands.flatMap(c=>c.message.data.enemyEvents1074||[]).filter(e=>e.attack?.grant?.cardId==='H001-020'));
   expect(proofs).toHaveLength(2);expect(proofs.map(e=>e.attack.attackerId).sort()).toEqual(['Aldric','Lyra']);expect(new Set(proofs.map(e=>e.attack.grant.resolutionId)).size).toBe(1);
   const committed=await read(actor);await reload(room,1);await canonical(actor);for(const page of room.pages)expect(await read(page)).toEqual(committed);
   expect(await actor.evaluate(()=>enemyAudit1074.packets.filter(m=>m.type==='COMBAT_COMMAND_REJECTED'||m.type==='HERO_COMMAND_REJECTED'))).toEqual([]);
-  await evidence(info,room,[{enemy:'E015',clauses:['Heroic Charge commits both chosen Heroes to the selected connected Location','one explicit card play grants Aldric and exactly one ally an Attack','both canonical Attack proofs use the real same card resolution','Enemy damage and Hero movement survive rejoin without rejected gameplay commands']}]);
+  await evidence(info,room,[{enemy:'E015',clauses:['Heroic Charge commits both chosen Heroes to the selected connected Location','one explicit card play grants Aldric and exactly one ally an Attack','each owner accepts their Attack and both canonical proofs use the real same card resolution','Enemy damage and Hero movement survive rejoin without rejected gameplay commands']}]);
+ }finally{await room.close()}
+});
+
+for(const multi of [false,true])test(`${multi?'Three clients':'Solo'}: Heroic Charge moves two selected allies, lets the selected owner decline, and expires its own Inspired`,async({browser},info)=>{
+ test.setTimeout(120000);
+ const room=await setup(browser,{party:['Aldric','Lyra','Mira'],threeClients:true,cards:{Aldric:['H001-020']},
+  heroes:{Lyra:{conditions:['Inspired']}},enemies:[{id:'E001',key:'1,0',patch:{hp:20,max:20,attack:0,move:0,conditions:['Rooted','Stunned']}}]},multi);
+ const [actor,lyra,mira]=room.pages,miraOwner=mira||actor;
+ const read=page=>page.evaluate(()=>{
+  const S=ascStatusRules33627;
+  return {heroes:Object.fromEntries(['Aldric','Lyra','Mira'].map(hero=>{
+    const unit=S.body(g,hero);
+    const sources=unit.statusDurations33628?.Inspired?.sources||[];
+    return [hero,{position:heroPos(hero),inspired:S.has(unit,'Inspired'),charge:sources.some(source=>source.source==='H001-020')}];
+   })),
+   actions:heroActionCount('Aldric'),card:g.heroDiscard.find(c=>c.id==='H001-020')?.uid,
+   stage:ascHeroicCharge1061.current(g)?.stage??null,
+   enemy:g.tiles['1,0'].enemies[0]?.hp};
+ });
+ try{
+  actor.removeAllListeners('dialog');
+  actor.on('dialog',dialog=>{
+   if(dialog.type()==='confirm'&&/for the charge/.test(dialog.message()))return dialog.accept();
+   if(dialog.type()!=='prompt')return dialog.dismiss();
+   const row=dialog.message().split('\n').find(line=>line.includes('Enemy rules road 1'));
+   return dialog.accept(row?.match(/^\s*(\d+)[.)]/)?.[1]||'1');
+  });
+  const uid=await actor.evaluate(()=>g.heroHand.find(card=>card.id==='H001-020').uid);
+  await actor.evaluate(()=>playHandCard(g.heroHand.find(card=>card.id==='H001-020')));
+  const moved=Object.fromEntries(['Aldric','Lyra','Mira'].map(hero=>[hero,{position:{x:1,y:0},inspired:true,charge:true}]));
+  for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject({heroes:moved,actions:1,card:uid,stage:'self-choice',enemy:20});
+  if(multi){
+   await expect(coordinatedOverlay(lyra)).toBeHidden();
+   await expect(coordinatedOverlay(mira)).toBeHidden();
+   await reload(room,0,{claimTurn:false});
+  }else await reload(room);
+  await declineCoordinatedChoice(actor);
+  await coordinatedOverlay(actor).getByRole('button',{name:'Offer Attack to Mira',exact:true}).click();
+  await expect(coordinatedOverlay(miraOwner).getByRole('button',{name:/^Attack /})).toBeVisible();
+  if(multi){
+   await expect(coordinatedOverlay(lyra)).toBeHidden();
+   await expect(coordinatedOverlay(actor)).toBeHidden();
+   await reload(room,2);
+  }
+  await declineCoordinatedChoice(miraOwner);
+  for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject({heroes:moved,actions:1,card:uid,stage:null,enemy:20});
+  const closed=await read(actor);
+  await finishRound(room);
+  if(multi){
+   await claim(room,'Lyra');
+   for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject({heroes:moved});
+   await lyra.evaluate(()=>ascRoomTurn33618.end());
+   await claim(room,'Aldric');
+  }
+  const expired={Aldric:{inspired:false,charge:false},Lyra:{inspired:true,charge:false},Mira:{inspired:false,charge:false}};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject({heroes:expired});
+  await info.attach('heroic-charge-three-hero-ownership-and-expiry',{body:JSON.stringify({multi,uid,closed,expired:await read(actor)},null,2),
+   contentType:'application/json'});
+ }finally{await room.close()}
+});
+
+test('Two clients: Heroic Charge gives the Hexwood Wand owner a Basic Shadow Attack and spends Hex Focus once in the Round',async({browser},info)=>{
+ const hero='Mordren',weapon='EQ123',cardId='H001-020';
+ const room=await setup(browser,{party:['Aldric',hero],keepStartingEquipment:hero,
+  cards:{Aldric:[cardId]},enemies:[{id:'E001',key:'1,0',patch:{hp:35,max:35,armor:0,conditions:['Rooted']}}]},true);
+ const [sponsor,owner]=room.pages;
+ const read=async()=>{
+  const game=await canonical(sponsor),enemy=game.tiles['1,0'].enemies[0],body=game.heroRuntimeStates[hero];
+  return {round:game.round,hp:enemy.hp,rooted:enemy.conditions.includes('Rooted'),weapon:game.equipped[hero].Weapon,
+   aldricActions:game.actions,allyActions:body.actions,hex:game.enemyRules1074?.receipts?.hexFocus1061?.[hero]??null,
+   aldricKey:game.hero.x+','+game.hero.y,allyKey:body.x+','+body.y,discard:game.heroDiscard.map(card=>card.uid),
+   charge:game.enemyRules1074?.heroicCharge1061?.stage??null};
+ };
+ const attackEvents=(page,card)=>page.evaluate(({hero,card})=>enemyAudit1074.commands
+  .filter(({message})=>message.type==='COMBAT_COMMAND')
+  .flatMap(({message})=>message.data.enemyEvents1074||[])
+  .filter(event=>event.attack?.isAttack&&event.attack.attackerId===hero&&
+   (card===null?!event.attack.grant:event.attack.grant?.cardId===card)),{hero,card});
+ try{
+  const before=await read();
+  const cardUid=await sponsor.evaluate(cardId=>g.heroHand.find(card=>card.id===cardId).uid,cardId);
+  expect(before).toMatchObject({hp:35,rooted:true,weapon,aldricActions:3,allyActions:0,
+   hex:null,aldricKey:'0,0',allyKey:'0,0',charge:null});
+  sponsor.removeAllListeners('dialog');
+  sponsor.on('dialog',dialog=>{
+   if(dialog.type()==='confirm'&&dialog.message().includes('choose Mordren for the charge?'))return dialog.accept();
+   if(dialog.type()!=='prompt')return dialog.dismiss();
+   const line=dialog.message().split('\n').find(line=>line.includes('Enemy rules road 1'));
+   const index=line?.match(/^\s*(\d+)[.)]/)?.[1];
+   return index?dialog.accept(index):dialog.dismiss();
+  });
+  await sponsor.evaluate(cardId=>playHandCard(g.heroHand.find(card=>card.id===cardId)),cardId);
+  await expect(coordinatedOverlay(owner)).toBeHidden();
+  await declineCoordinatedChoice(sponsor);
+  await expect(coordinatedOverlay(owner).getByRole('button',{name:/^Attack /})).toBeVisible();
+  await expect(coordinatedOverlay(sponsor)).toBeHidden();
+  await expect.poll(read).toMatchObject({hp:35,hex:null,aldricActions:1,allyActions:0,
+   aldricKey:'1,0',allyKey:'1,0',discard:[cardUid],charge:'ally-choice'});
+  expect(await attackEvents(sponsor,cardId)).toEqual([]);
+  await acceptCoordinatedAttack(owner);
+  await expect.poll(read).toMatchObject({round:before.round,aldricActions:1,allyActions:0,charge:null,
+   hex:{round:before.round,eventId:expect.any(String)}});
+  const first=await read(),[granted]=await attackEvents(sponsor,cardId);
+  expect(await attackEvents(sponsor,cardId)).toHaveLength(1);
+  expect(granted).toMatchObject({attack:{equipmentCard1061:'BASIC',weaponId:weapon,weaponAttack:true,
+   damageType:'Shadow',eventId:first.hex.eventId,hexFocus1061:{round:before.round},
+   grant:{cardId,cardUid,byHero:'Aldric',resolutionId:expect.any(String)}}});
+  expect(granted.afterDamage).toBe(granted.incoming+1);
+  expect(first.hp).toBe(before.hp-granted.afterDamage);
+  await sponsor.evaluate(()=>ascRoomTurn33618.end());
+  await claim(room,hero);
+  const ownTurn=await read();
+  expect(ownTurn).toMatchObject({round:before.round,allyActions:3,hex:first.hex,rooted:true});
+  const basic=owner.locator('#attack');
+  await expect(basic).toBeEnabled();await basic.click();
+  await expect.poll(read).toMatchObject({round:before.round,allyActions:2,hex:first.hex});
+  const final=await read(),[ordinary]=await attackEvents(owner,null);
+  expect(await attackEvents(owner,null)).toHaveLength(1);
+  expect(ordinary).toMatchObject({attack:{equipmentCard1061:'BASIC',weaponId:weapon,weaponAttack:true,damageType:'Shadow'}});
+  expect(ordinary.attack.hexFocus1061).toBeUndefined();
+  expect(ordinary.afterDamage).toBe(ordinary.incoming);
+  expect(final.hp).toBe(first.hp-ordinary.afterDamage);
+  await info.attach('heroic-charge-hexwood-wand-receipts',{body:JSON.stringify({before,first,granted,ownTurn,final,ordinary},null,2),contentType:'application/json'});
  }finally{await room.close()}
 });
 
@@ -2510,14 +2640,14 @@ test('Two clients: EQ114 caps allied Coordinated Strike and preserves Heroic Cha
  test.setTimeout(75000);
  const room=await setup(browser,{party:['Aldric','Lyra'],turnActions:{Aldric:6},aldricLeylineDiscount:true,
   cards:{Aldric:['H001-013','H001-018','H001-020']},equipped:{Lyra:{Weapon:'EQ114'}},
-  enemies:[{id:'E001',patch:{hp:40,max:40}},{id:'E020',key:'1,0',patch:{hp:40,max:40}}]},true);
+  enemies:[{id:'E001',patch:{hp:10,max:10}},{id:'E020',key:'1,0',patch:{hp:40,max:40}}]},true);
  const [actor,ally]=room.pages,coordinated='H001-013',recovery='H001-018',charge='H001-020';
  const read=page=>page.evaluate(()=>{
   const ledger=g.enemyRules1074?.receipts?.wargHunter1061?.Lyra;
   return {owner:ascRoomTurn33618.state()?.turnHero,shots:ledger?.attacks.length??0,turn:ledger?.turn??null,
    blocked:ascEnemyWorld1074.wargHunterAttackBlocked(g,'Lyra'),aldric:heroActionCount('Aldric'),lyra:heroActionCount('Lyra'),
    aldricLocation:{...heroPos('Aldric')},lyraLocation:{...heroPos('Lyra')},lyraInspired:!!g.lyra.inspired||heroHasCondition('Lyra','Inspired'),
-   goblin:g.tiles['0,0'].enemies.find(enemy=>enemyId322(enemy)==='E001')?.hp,
+   goblin:g.tiles['0,0'].enemies.find(enemy=>enemyId322(enemy)==='E001')?.hp??0,
    wolf:g.tiles['1,0'].enemies.find(enemy=>enemyId322(enemy)==='E020')?.hp,
    held:g.heroHand.filter(card=>card.id==='H001-013').map(card=>card.uid),
    discarded:g.heroDiscard.filter(card=>['H001-013','H001-018','H001-020'].includes(card.id)).map(card=>card.uid)};
@@ -2529,7 +2659,7 @@ test('Two clients: EQ114 caps allied Coordinated Strike and preserves Heroic Cha
   expect(new Set(cards.map(card=>card.uid)).size).toBe(3);
   const [physicalStrike,veteransResolve,heroicCharge]=cards.map(card=>card.uid);
   const before=await read(actor);
-  expect(before).toMatchObject({owner:'Aldric',shots:0,aldric:6,lyra:0,goblin:40,wolf:40,held:[physicalStrike],discarded:[]});
+  expect(before).toMatchObject({owner:'Aldric',shots:0,aldric:6,lyra:0,goblin:10,wolf:40,held:[physicalStrike],discarded:[]});
   await play(coordinated);
   await acceptCoordinatedAttack(ally);
   await declineCoordinatedChoice(actor);
@@ -2541,7 +2671,6 @@ test('Two clients: EQ114 caps allied Coordinated Strike and preserves Heroic Cha
    blocked:false,aldric:4,lyra:0,held:[physicalStrike],discarded:[veteransResolve]});
   await play(coordinated);
   await acceptCoordinatedAttack(ally);
-  await declineCoordinatedChoice(actor);
   for(const page of room.pages)await expect.poll(()=>page.evaluate(()=>ascCoordinatedStrike1061.current(g))).toBeNull();
   for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject({owner:'Aldric',shots:2,
    blocked:true,aldric:2,lyra:0,held:[],discarded:[veteransResolve,physicalStrike]});
@@ -2561,6 +2690,9 @@ test('Two clients: EQ114 caps allied Coordinated Strike and preserves Heroic Cha
    return index?dialog.accept(index):dialog.dismiss();
   });
   await play(charge);
+  await declineCoordinatedChoice(actor);
+  for(const page of room.pages)await expect.poll(()=>page.evaluate(()=>ascHeroicCharge1061.current(g))).toBeNull();
+  await expect(coordinatedOverlay(ally)).toBeHidden();
   for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject({shots:2,turn:cap.turn,
    aldric:0,lyra:0,aldricLocation:{x:1,y:0},lyraLocation:{x:1,y:0},lyraInspired:true,
    goblin:cap.goblin,wolf:40,discarded:[veteransResolve,physicalStrike,heroicCharge]});
@@ -3429,6 +3561,93 @@ for(const multi of [false,true])for(const {hero,range,cards} of printedAttackCar
    await reload(room,multi?1:0);
    expect(await read(peer||actor)).toEqual(expected);
    await info.attach('printed-single-target-attacks',{body:JSON.stringify({hero,range,held,refusals,before,inRange,proofs},null,2),contentType:'application/json'});
+  }finally{await room.close();}
+ });
+}
+
+const armorBypassAttackCards=[
+ {hero:'Rowan',id:'H005-005',name:'Armor Piercer',range:3,cost:2,bonus:2,bypass:2,
+  rules:'Make an Attack with +2 Attack against one Enemy within 3 connections. Ignore 2 Armor when resolving this Attack.'},
+ {hero:'Kael',id:'H009-006',name:'Dragon Fist',range:0,cost:2,bonus:2,bypass:2,
+  rules:'Make an Attack with +2 Attack. Ignore 2 Armor.'},
+ {hero:'Mira',id:'H010-006',name:'Armor Breaker',range:3,cost:2,bonus:1,bypass:2,
+  rules:'Make an Attack with +1 Attack against one Enemy within 3 connections. Ignore 2 Armor.'},
+ {hero:'Garruk',id:'H012-003',name:'Crushing Blow',range:0,cost:2,bonus:3,bypass:1,
+  rules:'Make an Attack with +3 Attack. This Attack ignores 1 Armor.'},
+ {hero:'Mordren',id:'H014-002',name:'Bone Spear',range:2,cost:1,bonus:2,bypass:1,
+  rules:'Make an Attack with +2 Attack. This Attack ignores 1 Armor.'},
+];
+
+for(const multi of [false,true])for(const card of armorBypassAttackCards){
+ test(`${multi?'Room':'Solo'}: printed Armor bypass Attack for ${card.name}`,async({browser},info)=>{
+  test.setTimeout(55000);
+  const {hero,id,name,range,cost,bonus,bypass,rules}=card;
+  const targetKey=`${range+1},0`,decoyKey=`${range+2},0`,armor=bypass+2;
+  const room=await setup(browser,{party:[hero,'Aldric'],actor:hero,
+   turnActions:{[hero]:cost+1,Aldric:3},heroes:{Aldric:{key:'-2,0'}},cards:{[hero]:[id]},
+   tiles:{'3,0':{edges:{W:1,E:1}},'4,0':{edges:{W:1,E:1}},'5,0':{edges:{W:1}}},
+   enemies:[{id:'E001',key:targetKey,patch:{hp:60,max:60,armor}},
+    {id:'E018',key:decoyKey,patch:{hp:40,max:40,armor:0}}]},multi);
+  const [actor,peer]=room.pages;
+  const button=actor.locator('#runtimeHeroHand button').filter({hasText:name}).first();
+  const read=page=>page.evaluate(({hero,targetKey,decoyKey})=>{
+   const body=runtimeHeroState(hero),target=g.tiles[targetKey].enemies[0];
+   return {actions:heroActionCount(hero),position:heroPos(hero),hp:target.hp,armor:effArmor(target),
+    decoy:g.tiles[decoyKey].enemies[0].hp,hand:body.hand.map(card=>card.uid),discard:body.discard.map(card=>card.uid),
+    weapon:g.equipped[hero].Weapon};
+  },{hero,targetKey,decoyKey});
+  const legal=()=>actor.evaluate(({hero,id})=>{
+   const c=runtimeHeroState(hero).hand.find(card=>card.id===id);
+   return extraLegalEnemyTargets(hero,c).map(({x,y,dist})=>({key:`${x},${y}`,distance:dist}));
+  },{hero,id});
+  try{
+   const initial=await read(actor);
+   const held=await actor.evaluate(h=>runtimeHeroState(h).hand.map(({id,uid,name,cost,rules,range,target,category,speed})=>
+    ({id,uid,name,cost,rules,range,target,category,speed})),hero);
+   const printedRange=range===0?'Your Location':`Within ${range} Connections`;
+   expect(held).toHaveLength(1);
+   expect(held[0]).toMatchObject({id,name,cost,rules,range:printedRange,target:'One Enemy',category:'Attack',speed:'Action'});
+   const {uid}=held[0];
+   expect(initial).toEqual({actions:cost+1,position:{x:0,y:0},hp:60,armor,decoy:40,hand:[uid],discard:[],weapon:null});
+   expect(await legal()).toEqual([]);
+   await expect(button).toBeVisible();
+   const outOfRangeDisabled=await button.isDisabled();
+   if(!outOfRangeDisabled)await button.click();
+   for(const page of room.pages)expect(await read(page)).toEqual(initial);
+   if(peer)expect(await actor.evaluate(()=>enemyAudit1074.commands.filter(row=>row.message.type==='COMBAT_COMMAND'))).toEqual([]);
+
+   await actor.locator('.tile[data-key="1,0"] .tname').click();
+   const ready={...initial,actions:cost,position:{x:1,y:0}};
+   for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(ready);
+   expect(await legal()).toEqual([{key:targetKey,distance:range}]);
+   const base=await actor.evaluate(h=>extraAttack(h),hero);
+   const damage=base+bonus-(armor-bypass);
+   expect(damage).toBeGreaterThan(0);
+   await expect(button).toBeEnabled();
+   await button.click();
+   const expected={...ready,actions:0,hp:60-damage,hand:[],discard:[uid]};
+   for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(expected);
+
+   let combat=[];
+   if(peer){
+    combat=await actor.evaluate(id=>enemyAudit1074.commands.flatMap(({message})=>
+     (message.data.enemyEvents1074||[]).filter(event=>event.attack?.equipmentCard1061===id)
+      .map(event=>({id:message.data.id,enemyId:event.enemyId,card:event.attack.equipmentCard1061,
+       hero:event.attack.attackerId,damage:event.afterDamage}))),id);
+    const game=await canonical(peer),body=game.heroRuntimeStates[hero],target=game.tiles[targetKey].enemies[0];
+    expect(body.actions).toBe(0);
+    expect(body.discard.map(card=>card.uid)).toEqual([uid]);
+    expect(target).toMatchObject({hp:expected.hp,armor});
+    expect(game.tiles[decoyKey].enemies[0].hp).toBe(40);
+    expect(combat).toEqual([{id:expect.any(String),enemyId:target.roomEnemyId3301,card:id,hero,damage}]);
+    const commandId=combat[0].id;
+    expect(await actor.evaluate(id=>enemyAudit1074.packets.some(message=>
+     message.type==='COMBAT_COMMAND_ACK'&&message.data?.id===id),commandId)).toBe(true);
+   }
+   await reload(room,multi?1:0);
+   for(const page of room.pages)expect(await read(page)).toEqual(expected);
+   await info.attach('printed-armor-bypass-attacks',{body:JSON.stringify({card,held,initial,outOfRangeDisabled,
+    ready,base,armor,bypass,remainingArmor:armor-bypass,damage,expected,combat},null,2),contentType:'application/json'});
   }finally{await room.close();}
  });
 }
@@ -4334,7 +4553,7 @@ for(const multi of [false,true])test(`${multi?'Two clients':'Solo'}: EQ016 Reckl
     const line=message.split('\n').find(row=>row.includes('Enemy rules road 1'));
     return dialog.accept(line?.match(/^\s*(\d+)[.)]/)?.[1]||'1');
    }
-   if(dialog.type()==='confirm'&&/Reckless Assault|Aldric may immediately make a basic Attack/.test(message))return dialog.accept();
+   if(dialog.type()==='confirm'&&/Reckless Assault/.test(message))return dialog.accept();
    return dialog.dismiss();
   });
   const read=page=>page.evaluate(()=>({
@@ -4350,6 +4569,7 @@ for(const multi of [false,true])test(`${multi?'Two clients':'Solo'}: EQ016 Reckl
   const expected={health:11,allyHealth:before.allyHealth,aldric:{x:1,y:0},lyra:before.lyra,actions:before.actions-card.cost,
    allyActions:before.allyActions,enemyHp:before.enemyHp-unmodified-2,used:[card.uid]};
   await actor.locator('#hand').getByRole('button',{name:/^Heroic Charge/}).click();
+  await acceptCoordinatedAttack(actor);
   for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject(expected);
   expect(dialogs.filter(message=>message.includes('Reckless Assault'))).toHaveLength(1);
   let grantProof;
