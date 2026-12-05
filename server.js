@@ -2883,7 +2883,7 @@ function commitQuestTransition33626(r,rn,ws,cmd){
  healingSummons33627.preserveDivineResolve(null,next,{freshAttempt:true});
  mechanics33621.preserveSaintIcon(null,next,{freshAttempt:true});
  heroAttackValue1074.preserveDeepQuiver(null,next,{freshAttempt:true});
- heroAttackValue1074.preserveExplosiveCrossbow(null,next);
+ heroAttackValue1074.preserveExplosiveCrossbow(g,next);
  healingSummons33627.preserveRowanQuarry(null,next,{freshAttempt:true});
  mechanics33621.preserveWorldTreeHeart(null,next,{freshAttempt:true});
  delete next[q012Banner1061.ledger];delete next[q012Banner1061.defeat];q012Banner1061.init(next);
