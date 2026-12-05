@@ -4949,6 +4949,7 @@ function searchLookExploration(n=1,mayDiscard=false){let a=g.searchDeck.slice(0,
 function searchStartEncounter(state,c,mod=0,after=null){
  const origin={x:state.x,y:state.y,hero:state.hero,searchSeverityMod:mod};
  if(c.id==='SD062')origin.ambushSearch1061=c.id;
+ if(c.id==='SD066')origin.brokenBarricade=true;
  if(c.id==='SD069'){
    if(scoutKitRoomMode1061())return;
    origin.goblinSignalLocal1061={scope:goblinSignalScope1061(),hero:state.hero,priorTokens:goblinSignalEnemyTokens1061()};
@@ -4987,13 +4988,13 @@ function searchResolveWorkbook(state,c,t){let h=state.hero,id=c.id,trigger=null;
  case'SD035':{let who=choosePartyHero(searchHeroesAt(state.x,state.y),'Medicinal Herbs: choose Hero');if(who){if(searchConditions(who).includes('Poisoned'))searchRemoveCond(who,'Poisoned');else if(searchConditions(who).includes('Bleeding'))searchRemoveCond(who,'Bleeding');else searchHeal(who,1,c.name)}}break;
  case'SD036':searchHeroesAt(state.x,state.y).forEach(x=>searchHeal(x,1,c.name));t.noExploreRound=g.round;break;case'SD037':searchLookExploration(3);break;
  case'SD038':case'SD040':if(id==='SD040'&&heroHasCondition(h,'Guarded'))searchDrawHero(h,1);else searchAddCond(h,'Guarded');break;case'SD039':searchAddCond(h,'Inspired');break;
- case'SD041':searchLookEncounter(1);break;case'SD042':case'SD066':case'SD081':g.searchNextEncounterMod=-1;break;case'SD043':t.searchArmorBuffRound=g.round;log('Prepared Position: Heroes here gain +1 Armor against the first damaging attack this round.');break;
+ case'SD041':searchLookEncounter(1);break;case'SD042':case'SD081':g.searchNextEncounterMod=-1;break;case'SD043':t.searchArmorBuffRound=g.round;log('Prepared Position: Heroes here gain +1 Armor against the first damaging attack this round.');break;
  case'SD044':searchActions(h,1);break;case'SD045':searchDrawHero(h,1);break;case'SD046':searchAddCond(h,'Rooted');break;case'SD047':searchDamage(h,1,c.name);break;
  case'SD048':if(window.ascBlightEncounterRules33624?.spendBloomward(g,id))log('Bloomward Tonic Formula ignores Poisonous Spores.');else searchAddCond(h,'Poisoned');break;
  case'SD049':searchDamage(h,1,c.name);searchActions(h,-1);break;case'SD050':searchDamage(h,1,c.name);trigger={mod:0};break;case'SD051':searchHeroesAt(state.x,state.y).forEach(x=>searchDamage(x,1,c.name));break;
  case'SD052':searchHeroesAt(state.x,state.y).forEach(x=>searchAddCond(x,'Slowed'));break;case'SD053':searchAddCond(h,'Rooted');break;case'SD054':searchHeroState(h).movementEndedRound=g.round;break;case'SD055':searchAddCond(h,'Burning');break;
  case'SD056':searchAddCond(h,'Weakened');drawSearchLootForHero(h,t);break;case'SD057':g.gold+=10;trigger={mod:0};break;case'SD058':t.rubbleSearch=true;break;case'SD059':searchDamage(h,1,c.name);searchHeroState(h).noHealUntilTurnEnd=true;break;
- case'SD060':case'SD063':trigger={mod:1};break;case'SD061':case'SD062':case'SD067':trigger={mod:0};break;case'SD064':trigger={mod:0,beastGold:10};break;case'SD065':trigger={mod:0,goblinGold:10};break;
+ case'SD060':case'SD063':trigger={mod:1};break;case'SD061':case'SD062':case'SD067':trigger={mod:0};break;case'SD064':trigger={mod:0,beastGold:10};break;case'SD065':trigger={mod:0,goblinGold:10};break;case'SD066':trigger={mod:-1};break;
  case'SD068':trigger={mod:0,beastGuard:true};break;case'SD069':trigger={mod:1};break;case'SD070':trigger={mod:0,after:{gold:15}};break;case'SD071':partyHeroes().forEach(x=>searchDrawHero(x,1));trigger={mod:1};break;case'SD072':trigger={mod:2};break;
  case'SD073':trigger={mod:0};log('Beast Territory: if the drawn Encounter is not Beast, use the Encounter deck controls to bottom it and draw again.');break;case'SD074':trigger={mod:0};break;case'SD075':trigger={mod:1};g.noRetreatUntilEnemyDefeated=true;break;
  case'SD076':if(confirm('Wounded Hunter: spend 1 additional Action to help?')){if((searchHeroState(h).actions||0)>0){searchActions(h,-1);g.gold+=20;searchLookEncounter(1)}else log('Wounded Hunter: not enough Actions to help.')}break;
@@ -5533,7 +5534,24 @@ function rebindResolutionButtons3255(){let a=$('#resolveSearch'),b=$('#resolveEn
 const _cancelSearch3255=cancelSearch;cancelSearch=function(){if(!pSearch)return;let wasFree=!!pSearch.free,h=pSearch.hero;g.searchDeck.push(...skipSearch,pSearch);shuffle(g.searchDeck);skipSearch=[];pSearch=null;if(!wasFree)searchActions(h,1);$('#searchDraw').classList.add('hidden');log(wasFree?'Free Search cancelled; Search Deck restored and shuffled.':'Search cancelled. Action refunded to '+heroDisplayName(h)+'; Search Deck restored and shuffled.');render();mpScheduleState()};
 
 // Combine a printed Search modifier and any pending modifier once for each rolled Encounter.
-const _encounterSeverityResolution3255=encounterSeverityResolution;encounterSeverityResolution=function(source,origin={},card=null){let r=_encounterSeverityResolution3255(source,origin,card);if(r.mode==='fixed')return r;let extra=Number(origin?.searchSeverityMod||0)+Number(g.searchNextEncounterMod||0);g.searchNextEncounterMod=0;if(extra){r.modifier+=extra;r.severity=Math.max(1,r.baseRoll+r.modifier);r.label=`Severity Roll ${r.baseRoll}${r.modifier?` ${r.modifier>0?'+':''}${r.modifier}`:''} = ${r.severity}`;}return r};
+const _encounterSeverityResolution3255=encounterSeverityResolution;
+encounterSeverityResolution=function(source,origin={},card=null){
+ const result=_encounterSeverityResolution3255(source,origin,card);
+ if(result.mode==='fixed'){
+  if(source==='Search Card'&&origin?.brokenBarricade){
+   result.severity=Math.max(1,result.severity-1);
+   result.label=`Fixed Severity ${result.severity} after Broken Barricade`;
+  }
+  return result;
+ }
+ const extra=Number(origin?.searchSeverityMod||0)+Number(g.searchNextEncounterMod||0);
+ g.searchNextEncounterMod=0;
+ if(extra){
+  result.modifier+=extra;result.severity=Math.max(1,result.baseRoll+result.modifier);
+  result.label=`Severity Roll ${result.baseRoll}${result.modifier?` ${result.modifier>0?'+':''}${result.modifier}`:''} = ${result.severity}`;
+ }
+ return result;
+};
 
 // Use the Hero who triggered the Encounter for immediate Item/Loot rewards in multiplayer.
 const _resolveEnc3255=resolveEnc;resolveEnc=function(){if(!pEnc)return;let originHero=pEnc.origin?.hero,oldActive=g.activeHero;if(originHero&&ALL_HEROES.includes(originHero)&&!(mpConnected&&mpConnected()&&mpMode==='remote'))g.activeHero=originHero;let after=g.searchEncounterAfter;g.searchEncounterAfter=null;_resolveEnc3255();if(!(mpConnected&&mpConnected()&&mpMode==='remote'))g.activeHero=oldActive;if(after&&!g.activeEncounter320){if(after.gold){g.gold+=after.gold;log(`SEARCH FOLLOW-UP: +${after.gold} Gold.`)}if(after.loot)for(let i=0;i<after.loot;i++)drawLootForHero(after.hero||originHero||controlledHero(),{tags:['Exploration']});render()}rebindResolutionButtons3255()};
@@ -10624,8 +10642,9 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
      if(!ack||ack.rejected){if(ack?.reason)log(ack.reason);return false}
      if(applyManifestSearch1061(ack))return true;
      if(ack.resource)mpHandleMessage({type:'RESOURCE_STATE',room:mpRoom,from:'SERVER',data:ack.resource});
-     const applied=searchId==='SD072'?ack.result?.goblinWarPartySearch1061:ack.result?.ambushSearch1061;
-     return !!applied&&apply(ack.exploration,searchId==='SD072'?'goblin-war-party':'arrows-in-the-bark');
+     const applied=searchId==='SD072'?ack.result?.goblinWarPartySearch1061:
+       searchId==='SD062'?ack.result?.ambushSearch1061:ack.result?.directTravelSearch===searchId;
+     return !!applied&&apply(ack.exploration,'travel-search-'+searchId);
    }finally{resolvingEncounterSearch1061=false}
  }
  window.resolveSearch=async function(){
@@ -10634,7 +10653,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
    if(cardKey(pSearch.card)==='SD004')return resolveOldSupplyCrate();
    if(cardKey(pSearch.card)==='SD001')return resolveHiddenCache();
    const searchId=cardKey(pSearch.card);
-   if(searchId==='SD062'||searchId==='SD072')return resolveEncounterSearch1061(searchId);
+   if(['SD060','SD061','SD062','SD063','SD066','SD067','SD072'].includes(searchId))return resolveEncounterSearch1061(searchId);
    if(searchId==='SD048'&&g.campaign?.currentQuest==='Q039'){
     const ack=await sendCommand('SEARCH_RESOLVE',{},true);
     if(!ack||ack.rejected)return false;
