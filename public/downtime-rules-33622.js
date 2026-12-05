@@ -57,7 +57,13 @@
   return /^LT\d{3}$/.test(resultId)&&index>=1&&index<=30;
  }
  const runicEquipmentStock={CR059:'Rare',CR082:'Rare',CR084:'Uncommon',CR089:'Rare'};
- const reservedEquipmentRarities={CR007:'Common',CR009:'Common',CR011:'Uncommon',CR013:'Uncommon',CR015:'Uncommon',CR016:'Uncommon',CR025:'Rare',CR030:'Rare',CR033:'Rare',CR052:'Uncommon',CR053:'Rare',CR057:'Rare',CR060:'Rare',CR093:'Epic',CR094:'Epic',CR095:'Epic',CR098:'Legendary',CR099:'Legendary',CR101:'Rare',CR102:'Epic',CR103:'Legendary',CR104:'Legendary',CR106:'Legendary',CR115:'Epic',CR125:'Legendary',...runicEquipmentStock};
+ const reservedEquipmentRarities={
+  CR007:'Common',CR009:'Common',CR011:'Uncommon',CR013:'Uncommon',CR015:'Uncommon',CR016:'Uncommon',
+  CR025:'Rare',CR030:'Rare',CR033:'Rare',CR052:'Uncommon',CR053:'Rare',CR057:'Rare',CR060:'Rare',
+  CR093:'Epic',CR094:'Epic',CR095:'Epic',CR098:'Legendary',CR099:'Legendary',CR101:'Rare',CR102:'Epic',
+  CR103:'Legendary',CR104:'Legendary',CR106:'Legendary',CR108:'Legendary',CR112:'Legendary',CR115:'Epic',
+  CR117:'Legendary',CR121:'Legendary',CR125:'Legendary',CR130:'Legendary',CR133:'Legendary',...runicEquipmentStock,
+ };
  function reservedEquipmentRarity(row){
   // Each printed Arcane Forge Equipment result is one Epic card.
   if(row.tool==='Arcane Forge'&&row.resultId.startsWith('EQ'))return 'Epic';
@@ -272,7 +278,8 @@
    Array.isArray(c.history)&&c.history.some(entry=>completed(entry)&&entry.outcome==='Completed');
  }
  const mountainHeartChoices=['Seal','Harmonize','Shatter'];
- const highForgeLegendaryRecipes=new Set(['CR104',worldTreeBowRecipe,'CR187','CR190','CR195','CR200']);
+ const highForgeLegendaryRecipes=new Set(['CR104','CR108','CR112','CR117','CR121',worldTreeBowRecipe,
+  'CR130','CR133','CR187','CR190','CR195','CR200']);
  const legendaryForgeRequirement='Requires Legendary Forge at a functioning High Forge after completing Q036.';
  const forgeVisitSites={'Arcane Forge':'L089','Legendary Forge':'L089','Sacred Forge':'L107','Master Workbench':'L088'};
  const visitSiteNames={L088:'Ironhaven',L089:'High Forge',L107:'Forge-Shrine'};

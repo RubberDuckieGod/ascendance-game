@@ -865,7 +865,7 @@ test('Quest transition: Q036 room persists the Mountain Heart opening and earned
  }finally{await connected.close()}
 });
 
-function prepareMountainHeartDecision({wardHp=0,kingHp=0,emberCraft=false,crystalCraft=false,wardenCraft=false}={}){
+function prepareMountainHeartDecision({wardHp=0,kingHp=0,emberCraft=false,crystalCraft=false,wardenCraft=false,archmageCraft=false}={}){
  const party=[...g.partyHeroes];
  init('Q036',party);
  const descent={event:'WE012',quest:'Q035',day:2,outcome:'Completed'};
@@ -885,18 +885,23 @@ function prepareMountainHeartDecision({wardHp=0,kingHp=0,emberCraft=false,crysta
   if(g.equipmentDecks.Legendary.filter(id=>id==='EQ109').length!==1)throw Error('Fresh Q036 needs the one physical Crown of Resolve.');
   legendaryRewards.push('EQ109');
  }
+ if(archmageCraft){
+  if(g.equipmentDecks.Legendary.filter(id=>id==='EQ067').length!==1)throw Error('Fresh Q036 needs the one physical Archmage’s Staff.');
+  legendaryRewards.push('EQ067');
+ }
  g.equipmentDecks={...g.equipmentDecks,Legendary:legendaryRewards};
  for(const hero of party){g.xp[hero]=900;g.levels[hero]=4;g.inventory[hero]=[];}
  g.reputation=1;g.gold=37;g.round=10;g.phase='Hero Phase';
  g.questTransitionAuthority33626={version:'3.36.26',epoch:4,commands:{}};
- if(emberCraft||crystalCraft){
+ if(emberCraft||crystalCraft||archmageCraft){
   g.gold=400;
   g.lootDiscard=[];
   g.campaign.c3SavedFacilities={L089:true};
   g.campaign.professionMastery3280={Blacksmithing:10,Enchanting:10};
   g.campaign.factionReputation3342={};
   // Stage existing printed stock on Rowan. The Ember itself stays in the Loot Deck.
-  const materials=crystalCraft?[['LT100',2],['LT040',2],['LT098',1],['LT105',1],['LT068',1]]:[['LT100',2],['LT040',3]];
+  const materials=archmageCraft?[['LT062',2],['LT066',1],['LT105',1]]
+   :crystalCraft?[['LT100',2],['LT040',2],['LT098',1],['LT105',1],['LT068',1]]:[['LT100',2],['LT040',3]];
   for(const [id,quantity] of materials){
    for(let copy=0;copy<quantity;copy++){
     const index=g.lootDeck.indexOf(id);
@@ -1178,6 +1183,33 @@ test('Quest transition: Q036 solo awards the physical Crystal with the Ember and
  await page.evaluate(payload=>{lobbyClose();applyLoadedSave(payload)},saved);
  expect(await page.evaluate(inspectEmberForge)).toEqual(crafted);
  await expect(mountainChoice(page,'Harmonize')).toHaveCount(0);
+});
+
+test('CR130 spends the actual Q036 Ember for one stocked Archmage’s Staff',async({page})=>{
+ await open(page);
+ await seedSoloMountainDecision(page,{kingHp:1,archmageCraft:true});
+ const inspect=()=>page.evaluate(()=>({
+  gold:g.gold,actions:g.heroRuntimeStates.Rowan.actions,stock:g.equipmentDecks.Legendary.filter(id=>id==='EQ067').length,
+  emberStock:g.lootDeck.filter(id=>id==='LT155').length,discard:g.lootDiscard,
+  materials:Object.fromEntries(['LT062','LT066','LT105','LT155','LT159','EQ067'].map(id=>[id,
+   g.inventory.Rowan.filter(item=>item.id===id).reduce((total,item)=>total+item.qty,0)])),
+ }));
+ expect(await inspect()).toMatchObject({emberStock:1,stock:1,materials:{LT062:2,LT066:1,LT105:1,LT155:0}});
+ await page.locator('#attack').click();
+ const harmonize=mountainChoice(page,'Harmonize');
+ await expect(harmonize).toBeEnabled();
+ await harmonize.click();
+ await expect.poll(inspect).toMatchObject({emberStock:0,stock:1,materials:{LT155:1,LT159:1}});
+ await openMountainLegendaryForge(page);
+ await page.locator('#craftSearch').fill('CR130');
+ const craft=page.locator('#craftingList .craftRecipe').filter({hasText:/CR130.*Archmage/});
+ for(const material of ['Mana Crystal x2','Void Crystal x1','Moonstone x1','Eternal Forge Ember x1']){
+  await expect(craft).toContainText(material);
+ }
+ const before=await inspect();
+ await craft.getByRole('button',{name:'Craft',exact:true}).click();
+ await expect.poll(inspect).toEqual({...before,gold:140,stock:0,discard:['LT062','LT062','LT066','LT105','LT155'],
+  materials:{LT062:0,LT066:0,LT105:0,LT155:0,LT159:1,EQ067:1}});
 });
 
 function inspectIronhavenVisit(game=g){
