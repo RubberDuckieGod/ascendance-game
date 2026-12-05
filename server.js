@@ -974,24 +974,33 @@ function recordEnemyCardRecovery1074(g,beforeCards,afterCards){
  const wasDiscarded=new Set((beforeCards?.discard||[]).filter(c=>enemyGrantedAttacks1074[c.id]).map(c=>c.uid));
  for(const card of afterCards?.hand||[]){if(!enemyGrantedAttacks1074[card.id]||!card.uid||!wasDiscarded.has(card.uid))continue;const cycles=enemyStore1074(g).grantPlayCycles??={},key=JSON.stringify(card.uid);cycles[key]=Number(cycles[key]||0)+1}
 }
-function planDefensiveSlash1061(r,g,t,hero,command){
+const aldricLocalStrikes1061={
+ 'H001-003':{name:'Defensive Slash',claim:'defensiveSlash1061'},
+ 'H001-004':{name:'Pommel Strike',claim:'pommelStrike1061'},
+};
+function planAldricLocalStrike1061(r,g,t,hero,command){
  const events=Array.isArray(command.enemyEvents1074)?command.enemyEvents1074:[];
- const rows=events.filter(event=>event?.attack?.defensiveSlash1061!==undefined||event?.attack?.equipmentCard1061==='H001-003');
+ const rows=events.filter(event=>event?.attack?.defensiveSlash1061!==undefined||event?.attack?.pommelStrike1061!==undefined||
+  aldricLocalStrikes1061[event?.attack?.equipmentCard1061]);
  if(!rows.length)return null;
- const refuse={error:'Defensive Slash needs your current Hero turn, one held card, and one Enemy in your Location.'};
- const [hit]=rows,attack=hit.attack,uid=attack.defensiveSlash1061?.cardUid;
+ const [hit]=rows,attack=hit.attack,cardId=attack.equipmentCard1061,card=aldricLocalStrikes1061[cardId],uid=card&&attack[card.claim]?.cardUid;
+ const refuse={error:`${card?.name||'This Attack'} needs your current Hero turn, one held card, and one Enemy in your Location.`};
  if(rows.length!==1||hero!=='Aldric'||!t||t.turnHero!==hero||t.round!==Number(command.round)||t.resolving||t.passed?.[hero]||
     g.phase!=='Hero Phase'||g.campaign?.downtime||g.campaign?.campaignEnded||!(t.actions[hero]>=1)||
     firstVisit1061.blocking(g,hero)||r.explorePending3305?.[hero]||resourceRollPending1058(g)||
-    typeof uid!=='string'||!uid||uid.length>200||attack.equipmentCard1061!=='H001-003'||attack.attackerId!==hero||
+    typeof uid!=='string'||!uid||uid.length>200||attack.attackerId!==hero||
+    attack.defensiveSlash1061!==undefined&&cardId!=='H001-003'||attack.pommelStrike1061!==undefined&&cardId!=='H001-004'||
     attack.isAttack!==true||attack.attackerKind!=='hero'||attack.ranged||attack.grant||attack.equipmentRider1061||hit.kind&&hit.kind!=='damage'||
     typeof attack.eventId!=='string'||!attack.eventId||!Number.isSafeInteger(hit.incoming)||hit.incoming<=0)return refuse;
- if(!heroCardZones3310(g,hero).hand.some(card=>card.uid===uid&&card.id==='H001-003'&&card.speed==='Action'&&Number(card.cost)===1))return refuse;
+ if(!heroCardZones3310(g,hero).hand.some(held=>held.uid===uid&&held.id===cardId&&held.speed==='Action'&&Number(held.cost)===1))return refuse;
  const target=enemyMap3301(g).get(String(hit.enemyId));
  if(!target||target.tileKey!==enemyWorld1074.key(statusRules33627.position(g,hero))||
     target.tile.revealed===false||target.tile.unrevealed||target.tile.faceDown||
     !(target.enemy.hp>0)||statusRules33627.isConcealed(target.enemy))return refuse;
- return {cardUid:uid,enemyId:String(hit.enemyId),eventId:attack.eventId};
+ if(cardId==='H001-004'&&Array.isArray(command.changes)&&command.changes.some(row=>
+    Array.isArray(row?.addConditions)&&row.addConditions.some(status=>statusRules33627.name(status)==='Stunned')))
+  return {error:'Pommel Strike’s Stunned must come from the verified Attack damage.'};
+ return {cardId,cardName:card.name,cardUid:uid,enemyId:String(hit.enemyId),eventId:attack.eventId};
 }
 function validateEnemyAttackActor1074(g,attack,actor,q,commandId){
  if(!attack.grant){if(attack.attackerId&&attack.attackerId!==actor||attack.isAttack&&attack.attackerId!==actor)return 'An Enemy damage receipt must belong to your current resolution.';return null}
@@ -6497,8 +6506,8 @@ wss.on('connection',ws=>{
    const combatReaction33621=t?.pendingByHero?.[hero]===true;
    if(t&&!t.resolving&&String(g.phase||'')==='Hero Phase'&&t.turnHero!==hero&&!combatReaction33621){send(ws,{type:'COMBAT_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:t.turnHero?`It is ${t.turnHero}'s turn.`:"Start this Hero's turn before committing combat.",combat:combatPublic3301(r)}});return}
    ensureEnemyIds3301(g,r);const encounterBefore33627=encounterCompletion33627.capture(g),strongboxBefore1061=q002Strongbox1061.capture(g);
-   const slash=planDefensiveSlash1061(r,g,t,hero,cmd);
-   if(slash?.error){rejectPerfectForm(slash.error);return}
+   const localStrike=planAldricLocalStrike1061(r,g,t,hero,cmd);
+   if(localStrike?.error){rejectPerfectForm(localStrike.error);return}
    const hadJournalProof=!!g.campaign?.[q004Journal1061.recordField];
    const q060Before=g.campaign?.currentQuest==='Q060'?g.campaign.c56Quest?.flags:null;
    const matronWasDefeated=!!g.campaign?.c34Quest?.flags?.q039MatronDefeat;
@@ -6525,13 +6534,13 @@ wss.on('connection',ws=>{
    const furyCombat=garrukFury1061.qualifies(g,hero);
    const firstDamageEquipment=!!cmd.enemyEvents1074?.length&&party3300(g).some(h=>enemyWorld1074.steelWarhammer(g,h)||enemyWorld1074.steelBattleAxe(g,h));
    const journalAttack=Array.isArray(cmd.enemyEvents1074)&&cmd.enemyEvents1074.some(event=>q004Journal1061.isOpeningScout(g,enemyMap3301(g).get(event.enemyId)?.enemy));
-   const perfectFormBaseline=slash||journalAttack||captainsOrders1061.record(g)?.stage==='alive'||firstDamageEquipment||furyCombat||maulCombat||titanClaim||explosiveBoltClaim||dragonfireClaim||consecratingAttack||volatileReinforcedActive1061(g,hero)||cmd.weaponAttack33621?.runicRealityEcho1061!==undefined||cmd.weaponAttack33621?.runicTimeStop1061!==undefined||etchingClaim||mastersHuntClaim||rowanAttackClaim||lavaCombat||mayPauseNightstalker||livingArrowClaim||deepQuiverClaim||perfectFormPlan||activeHunt||activeBeastEncounter||encounterEffects1070.hazardCombatActive(g)||cmd.weaponAttack33621?.owlbearFletching1061||cmd.weaponAttack33621?.goblinbaneOil1061?{...scoutRoomBaseline1061(r),processedCombat3301:new Map(r.processedCombat3301),
+   const perfectFormBaseline=localStrike||journalAttack||captainsOrders1061.record(g)?.stage==='alive'||firstDamageEquipment||furyCombat||maulCombat||titanClaim||explosiveBoltClaim||dragonfireClaim||consecratingAttack||volatileReinforcedActive1061(g,hero)||cmd.weaponAttack33621?.runicRealityEcho1061!==undefined||cmd.weaponAttack33621?.runicTimeStop1061!==undefined||etchingClaim||mastersHuntClaim||rowanAttackClaim||lavaCombat||mayPauseNightstalker||livingArrowClaim||deepQuiverClaim||perfectFormPlan||activeHunt||activeBeastEncounter||encounterEffects1070.hazardCombatActive(g)||cmd.weaponAttack33621?.owlbearFletching1061||cmd.weaponAttack33621?.goblinbaneOil1061?{...scoutRoomBaseline1061(r),processedCombat3301:new Map(r.processedCombat3301),
     enemyTombstones3301:new Set(r.enemyTombstones3301),combatResourceRebase1075:r.combatResourceRebase1075}:null;
    ensureResourceStore3310(r);const combatResourceBefore1075={baseSeq:Number(r.resourceSeq3310||0),hero,scope:enemyWorld1074.scope(g),round:Number(g.round||1),resources:resourceSnapshot3310(g)};r.combatResourceRebase1075=null;
    const battleBefore1058=C1058.battleBefore(g),beforeEvidence1058=partyResources1058.balances(g).evidence;
    const oldEnemyMap1074=enemyMap3301(g),enemyBaseline1074={beforeHp:Object.fromEntries([...oldEnemyMap1074].map(([id,q])=>[id,Number(q.enemy.hp||0)])),beforeTiles:Object.fromEntries([...oldEnemyMap1074].map(([id,q])=>[id,q.tileKey]))},heroBefore1074=Object.fromEntries(party3300(g).map(h=>[h,heroSnapshot3303(g,h)]));
-   const combatInput=slash?clone3301(g):g;
-   if(slash){
+   const combatInput=localStrike?clone3301(g):g;
+   if(localStrike){
     setHeroActions3300(combatInput,hero,Number(t.actions[hero])-1);
     recordEnemyActionSpend1074(combatInput,hero,1,{combatPending33621:true});
     combatInput.difficultPrepared=false;
@@ -6566,20 +6575,26 @@ wss.on('connection',ws=>{
     }
     healingSummons33627.markPerfectFinaleSweep(enemyProof1074.trial,hero);
    }
-   if(slash){
-    const settled=enemyProof1074.trial,applied=enemyProof1074.applied?.find(hit=>hit.enemyId===slash.enemyId);
+   if(localStrike){
+    const settled=enemyProof1074.trial,applied=enemyProof1074.applied?.find(hit=>hit.enemyId===localStrike.enemyId);
     const zones=settled&&heroCardZones3310(settled,hero);
-    const index=zones?.hand.findIndex(card=>card.uid===slash.cardUid&&card.id==='H001-003')??-1;
-    if(!applied||index<0||!statusRules33627.recordDefensiveSlash1061(settled,slash.cardUid,slash.eventId)){
-     rejectPerfectForm('Defensive Slash needs the confirmed Attack from the exact held card.');return;
+    const index=zones?.hand.findIndex(card=>card.uid===localStrike.cardUid&&card.id===localStrike.cardId)??-1;
+    if(!applied||index<0){
+     rejectPerfectForm(`${localStrike.cardName} needs the confirmed Attack from the exact held card.`);return;
     }
     zones.discard.push(zones.hand.splice(index,1)[0]);writeHeroCardZones3310(settled,hero,zones);
-    const enemy=enemyMap3301(settled).get(slash.enemyId)?.enemy;
+    const enemy=enemyMap3301(settled).get(localStrike.enemyId)?.enemy;
     if(applied.hpBefore>0&&applied.hpAfter===0&&enemy&&!enemy._killOwner32521&&!enemy.noXp1074&&!enemy.noLoot1074){
      enemy._killOwner32521=enemy._heroKillCredited32519=hero;
      const kills=settled.heroKills3259??={};kills[hero]=Number(kills[hero]||0)+1;
     }
-    (settled.adventureLog??=[]).unshift('Defensive Slash: Aldric gains +1 Armor until the start of his next turn.');
+    if(localStrike.cardId==='H001-003'){
+     if(!statusRules33627.recordDefensiveSlash1061(settled,localStrike.cardUid,localStrike.eventId)){
+      rejectPerfectForm('Defensive Slash has already resolved.');return;
+     }
+     (settled.adventureLog??=[]).unshift('Defensive Slash: Aldric gains +1 Armor until the start of his next turn.');
+    }else withEnemyRules1074(settled,()=>enemyWorld1074.pommelStrike1061(settled,enemy,applied.hpBefore-applied.hpAfter,
+     {log:line=>(settled.adventureLog??=[]).unshift(line),random:()=>crypto.randomInt(0,6)/6}));
     enemyProof1074.verifiedAttackers.add(hero);
    }
    if(enemyProof1074.trial){g=enemyProof1074.trial;r.latestState.game=g}
@@ -6605,7 +6620,7 @@ wss.on('connection',ws=>{
     r.resourceSeq3310++;r.latestState.resourceAuthority3310={version:ROOM_RESOURCE_VERSION_3310,seq:r.resourceSeq3310};
     g.resourceAuthority3310={...r.latestState.resourceAuthority3310};r.revision=Number(r.revision||0)+1;
    }
-   if(slash||perfectFormResult||enemyProof1074.mastersHuntResult||enemyProof1074.timeStopSpent||enemyProof1074.vaelisCardsPlayed){
+   if(localStrike||perfectFormResult||enemyProof1074.mastersHuntResult||enemyProof1074.timeStopSpent||enemyProof1074.vaelisCardsPlayed){
     if(enemyProof1074.timeStopSpent)t.pendingByHero[hero]=divineChoice||bloomChoice||rowanChoice||!!r.explorePending3305?.[hero];
     result.changed=true;t.actions[hero]=getHeroActions3300(g,hero);t.seq++;applyTurnAuthorityToGame3300(r);
     r.resourceSeq3310++;r.latestState.resourceAuthority3310={version:ROOM_RESOURCE_VERSION_3310,seq:r.resourceSeq3310};
@@ -6716,7 +6731,7 @@ wss.on('connection',ws=>{
     if(!saveRoomState(rn,r.latestState)&&perfectFormBaseline){
      Object.assign(r,perfectFormBaseline);
      if(ordersAward1061){rejectPerfectForm('The Lookout Captain defeat could not be saved. Try it again.');return}
-     if(slash){rejectPerfectForm('Defensive Slash could not be saved. Try it again.');return}
+     if(localStrike){rejectPerfectForm(`${localStrike.cardName} could not be saved. Try it again.`);return}
      if(consecratingAttack){rejectPerfectForm('The Consecrating Attack could not be saved. Try it again.');return}
      if(enemyProof1074.sunderingChanged){rejectPerfectForm('The Steel Battle Axe damage could not be saved. Try it again.');return}
      if(journalAttack){rejectPerfectForm('The Goblin Scout’s defeat could not be saved. Try it again.');return}
@@ -6725,8 +6740,8 @@ wss.on('connection',ws=>{
    }
    if(enemyProof1074.fletchingSpent1061||enemyProof1074.goblinbaneOilSpent1061)
     broadcastResources3310(r,rn,{reason:enemyProof1074.goblinbaneOilSpent1061?'goblinbane-oil-used':'owlbear-fletching-used',by:hero});
-   if(slash||perfectFormResult||enemyProof1074.mastersHuntResult||enemyProof1074.timeStopSpent||enemyProof1074.vaelisCardsPlayed){
-    const reason=slash?'defensive-slash':enemyProof1074.timeStopSpent?'time-stop-card':enemyProof1074.vaelisCardsPlayed?'vaelis-spell':enemyProof1074.mastersHuntResult?'masters-hunt-1061':'perfect-form-attack';
+   if(localStrike||perfectFormResult||enemyProof1074.mastersHuntResult||enemyProof1074.timeStopSpent||enemyProof1074.vaelisCardsPlayed){
+    const reason=localStrike?localStrike.cardId==='H001-003'?'defensive-slash':'pommel-strike':enemyProof1074.timeStopSpent?'time-stop-card':enemyProof1074.vaelisCardsPlayed?'vaelis-spell':enemyProof1074.mastersHuntResult?'masters-hunt-1061':'perfect-form-attack';
     broadcastTurn3300(r,rn,{reason});broadcastResources3310(r,rn,{reason,by:hero});
    }
    debugEvent('ROOM_COMBAT_COMMAND_3301',{room:rn,hero,id,round,combatSeq:r.combatSeq3301,changes:Array.isArray(cmd.changes)?cmd.changes.length:0,applied:result.applied});
@@ -6737,7 +6752,7 @@ wss.on('connection',ws=>{
     for(const peer of r.clients)send(peer,{type:'STATE',room:rn,from:'SERVER',revision:r.revision,data:r.latestState});
     broadcastExploration3305(r,rn,{reason:heart?.changed?'leviathan-heart-released':'beacon-vault-released',by:hero});
    }else if(enemyProof1074.entryLootChanged1061)broadcastExploration3305(r,rn,{reason:'placed-loot-entry',by:hero});
-   if(slash||enemyProof1074.concussiveChanged||enemyProof1074.titanOffer||enemyProof1074.furyResult||enemyProof1074.vaelisCardsPlayed&&runicReality1061(g)||enemyProof1074.timeStopSpent||q060Changed||kingDefeated||matronDefeated||divineResolve.length||rowanArrow||bloomChoice||enemyProof1074.stormwovenChanged1061||enemyProof1074.fletchingSpent1061||enemyProof1074.goblinbaneOilSpent1061||finaleTarget)for(const peer of r.clients)send(peer,{type:'STATE',room:rn,from:'SERVER',revision:r.revision,data:r.latestState});
+   if(localStrike||enemyProof1074.concussiveChanged||enemyProof1074.titanOffer||enemyProof1074.furyResult||enemyProof1074.vaelisCardsPlayed&&runicReality1061(g)||enemyProof1074.timeStopSpent||q060Changed||kingDefeated||matronDefeated||divineResolve.length||rowanArrow||bloomChoice||enemyProof1074.stormwovenChanged1061||enemyProof1074.fletchingSpent1061||enemyProof1074.goblinbaneOilSpent1061||finaleTarget)for(const peer of r.clients)send(peer,{type:'STATE',room:rn,from:'SERVER',revision:r.revision,data:r.latestState});
    else if(enemyProof1074.consecratedChanged33627)for(const peer of r.clients)send(peer,{type:'STATE',room:rn,from:'SERVER',revision:r.revision,statusOnly33627:true,data:r.latestState});
    if(enemyHeroChanged1074)broadcastHero3303(r,rn,{reason:divineResolve.length?'divine-resolve':'enemy-retaliation',by:hero});
    else if(enemyProof1074.whetstoneChanged1061)broadcastHero3303(r,rn,{reason:'whetstone-used',by:hero});

@@ -116,3 +116,41 @@ test('Room Defensive Slash atomically pays one held card and Action even at zero
  const rejoin=await connect(port,room,'Aldric',a.token);players.push(rejoin);
  await check(rejoin,1,['second-slash'],['real-slash']);
 });
+
+test('Room Pommel Strike needs an exact paid local Attack and applies durable Stunned only after real damage',{timeout:22000},async t=>{
+ const port=await openPort(),dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-pommel-strike-')),room='POMMEL-ROOM';
+ const file=path.join(dir,room+'.json'),players=[];
+ let host;
+ t.after(async()=>{players.forEach(c=>c.ws.terminate());await stop(host);fs.rmSync(dir,{recursive:true,force:true})});
+ const setup=fixture();
+ for(const c of setup.heroHand){c.id='H001-004';c.name='Pommel Strike';c.uid=c.uid.replace('slash','pommel')}
+ fs.writeFileSync(file,JSON.stringify({state:{game:setup,adventureStarted32723:true}}));
+ host=await launch(port,dir);
+ const a=await connect(port,room,'Aldric'),b=await connect(port,room,'Lyra');players.push(a,b);
+ const initial=await a.game(),target=initial.tiles['0,0'].enemies[0],adjacent=initial.tiles['1,0'].enemies[0];
+ const play=(socket,id,enemy,{uid='real-pommel',incoming=1,afterDamage=0,changes=[]}={})=>
+  socket.rpc('COMBAT_COMMAND',null,{id,sourceHash1074:W.C.source.sha256,changes,enemyEvents1074:[{
+   enemyId:enemy.roomEnemyId3301,incoming,afterDamage,beforeState:enemy.enemyState1074||{},
+   attack:{eventId:id,attackerId:'Aldric',attackerKind:'hero',isAttack:true,melee:true,equipmentCard1061:'H001-004',pommelStrike1061:{cardUid:uid}}}]});
+ refused(await play(b,'peer-pommel',target),'COMBAT_COMMAND');
+ refused(await play(a,'adjacent-pommel',adjacent),'COMBAT_COMMAND');
+ refused(await play(a,'unheld-pommel',target,{uid:'not-held'}),'COMBAT_COMMAND');
+ assert.match(refused(await play(a,'raw-stun',target,{changes:[{enemyId:target.roomEnemyId3301,addConditions:['Stunned']}]}),
+  'COMBAT_COMMAND'),/must come from the verified Attack/);
+ const still=await b.game();assert.equal(still.actions,3);assert.equal(still.heroDiscard.length,0);
+ accepted(await play(a,'protected-pommel',target),'COMBAT_COMMAND');
+ const prevented=await b.game(),first=prevented.tiles['0,0'].enemies[0];
+ assert.equal(first.hp,6);assert.deepEqual(first.conditions,[]);
+ assert.equal(prevented.actions,2);assert.deepEqual(prevented.heroDiscard.map(c=>c.uid),['real-pommel']);
+ accepted(await play(a,'genuine-pommel',first,{uid:'second-pommel',incoming:2,afterDamage:2}),'COMBAT_COMMAND');
+ const positive=await b.game(),stunned=positive.tiles['0,0'].enemies[0];
+ assert.equal(stunned.hp,4);assert.equal(S.has(stunned,'Stunned'),true);
+ assert.equal(stunned.statusDurations33628.Stunned.duration,'Until the end of its next activation.');
+ assert.equal(positive.actions,1);assert.deepEqual(positive.heroDiscard.map(c=>c.uid),['real-pommel','second-pommel']);
+ assert.equal(S.defensiveSlashArmor1061(positive,'Aldric'),0);assert.equal(positive.armorBuff,2);
+ const duplicate=await play(a,'genuine-pommel',first,{uid:'second-pommel',incoming:2,afterDamage:2});
+ assert.equal(duplicate.data.duplicate,true);assert.equal((await b.game()).tiles['0,0'].enemies[0].hp,4);
+ const off=once(b.ws,'close');b.ws.terminate();await off;
+ const peer=await connect(port,room,'Lyra',b.token);players.push(peer);
+ assert.deepEqual((await peer.game()).tiles['0,0'].enemies[0].statusDurations33628.Stunned,stunned.statusDurations33628.Stunned);
+});

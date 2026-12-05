@@ -4378,7 +4378,7 @@ function optionalHeroMove(label){
   render();
  }
 }
-function playCard(card,e,handCard){let cost=handCard?handCard.cost:1;if(g.phase!=='Hero Phase'||g.actions<cost||!livingEnemies(cur()).includes(e))return;g.actions-=cost;g.difficultPrepared=false;let divine=g.divineBlessing_Aldric||0;g.divineBlessing_Aldric=0;let exposed=hasCond(e,'Exposed'),attackValue=aldricBaseAttackValue()+legacyEquipmentAttackBonus('Aldric')+(g.inspired?1:0)+divine+(exposed?1:0)+(g.shadowSignal&&exposed?1:0);let dmg=Math.max(1,attackValue-effArmor(e));if(globalThis.ascStatusRules33627)dmg=ascStatusRules33627.damage(e,dmg);else e.hp=Math.max(0,e.hp-dmg);log(`CARD ${card}: Attack ${attackValue} − ${e.name} Armor ${effArmor(e)} = ${dmg} damage.${exposed?' Exposed +1 Attack.':''}${g.shadowSignal&&exposed?' Shadow Signal +1 Attack.':''}`);if(exposed)consumeExposed(e);let dead=e.hp<=0;if(card==='Pommel Strike'&&!dead&&dmg>0){addCond(e,'Stunned')}shadowSignalDefeatDraw('Aldric',exposed,dead);if(dead){g.kills++;cur().enemies=cur().enemies.filter(x=>x!==e);if(selected===e){selected=null;$('#enemyPanel').classList.add('hidden')}log(`${e.name} defeated. Kill Count: ${g.kills}.`);q001AfterEnemyDefeat()}render();if(card==='Shield Bash'&&!dead&&dmg>0)optionalShieldBashPush(e);if(card==='Longsword Strike'&&dead)optionalHeroMove('Longsword Strike');if(handCard){discardHeroCard(handCard);log(`${card} resolves and enters Aldric's discard pile.`);render()}}
+function playCard(card,e,handCard){let cost=handCard?handCard.cost:1;if(g.phase!=='Hero Phase'||g.actions<cost||!livingEnemies(cur()).includes(e))return;g.actions-=cost;g.difficultPrepared=false;let divine=g.divineBlessing_Aldric||0;g.divineBlessing_Aldric=0;let exposed=hasCond(e,'Exposed'),attackValue=aldricBaseAttackValue()+legacyEquipmentAttackBonus('Aldric')+(g.inspired?1:0)+divine+(exposed?1:0)+(g.shadowSignal&&exposed?1:0);let dmg=Math.max(1,attackValue-effArmor(e));if(globalThis.ascStatusRules33627)dmg=ascStatusRules33627.damage(e,dmg);else e.hp=Math.max(0,e.hp-dmg);log(`CARD ${card}: Attack ${attackValue} − ${e.name} Armor ${effArmor(e)} = ${dmg} damage.${exposed?' Exposed +1 Attack.':''}${g.shadowSignal&&exposed?' Shadow Signal +1 Attack.':''}`);if(exposed)consumeExposed(e);let dead=e.hp<=0;shadowSignalDefeatDraw('Aldric',exposed,dead);if(dead){g.kills++;cur().enemies=cur().enemies.filter(x=>x!==e);if(selected===e){selected=null;$('#enemyPanel').classList.add('hidden')}log(`${e.name} defeated. Kill Count: ${g.kills}.`);q001AfterEnemyDefeat()}render();if(card==='Shield Bash'&&!dead&&dmg>0)optionalShieldBashPush(e);if(card==='Longsword Strike'&&dead)optionalHeroMove('Longsword Strike');if(handCard){discardHeroCard(handCard);log(`${card} resolves and enters Aldric's discard pile.`);render()}}
 function resolveHeroAttack(e){
  if(g.actions<=0||!livingEnemies(cur()).includes(e))return;
  g.difficultPrepared=false;
@@ -6700,17 +6700,16 @@ extraEnemyEntryReactionWindow=async function(en,p){let t=p?.t||g.tiles[key(p.x,p
  // Shield Bash, Defensive Slash and Pommel Strike and historically updated only g.kills.
  playCard=function(card,e,handCard){
    let cost=handCard?handCard.cost:1;if(g.phase!=='Hero Phase'||g.actions<cost||!livingEnemies(cur()).includes(e))return;
-   const slash=handCard?.id==='H001-003',roomSlash=slash&&mpMode==='remote'&&!!mpRoom;
-   if(slash&&(!g.heroHand.some(held=>held.id===handCard.id&&held.uid===handCard.uid)||busy()||
-      roomSlash&&(!mpConnected()||!mpJoinReady||!e.roomEnemyId3301||window.ascRoomTurn33618?.state()?.turnHero!=='Aldric')))return;
-   if(!roomSlash)g.actions-=cost;
+   const localStrike=['H001-003','H001-004'].includes(handCard?.id),roomStrike=localStrike&&mpMode==='remote'&&!!mpRoom;
+   if(localStrike&&(!g.heroHand.some(held=>held.id===handCard.id&&held.uid===handCard.uid)||busy()||
+      roomStrike&&(!mpConnected()||!mpJoinReady||!e.roomEnemyId3301||window.ascRoomTurn33618?.state()?.turnHero!=='Aldric')))return;
+   if(!roomStrike)g.actions-=cost;
    g.difficultPrepared=false;
    let divine=g.divineBlessing_Aldric||0;g.divineBlessing_Aldric=0;
    let exposed=hasCond(e,'Exposed'),attackValue=aldricBaseAttackValue()+(g.inspired?1:0)+divine+(exposed?1:0)+(g.shadowSignal&&exposed?1:0);
    let armor=effArmor(e),dmg=Math.max(1,attackValue-armor);if(globalThis.ascStatusRules33627)dmg=ascStatusRules33627.damage(e,dmg);else e.hp=Math.max(0,e.hp-dmg);
    log(`CARD ${card}: Attack ${attackValue} − ${e.name} Armor ${armor} = ${dmg} damage.${exposed?' Exposed +1 Attack.':''}${g.shadowSignal&&exposed?' Shadow Signal +1 Attack.':''}`);
    if(exposed)consumeExposed(e);let dead=e.hp<=0;
-   if(card==='Pommel Strike'&&!dead&&dmg>0)addCond(e,'Stunned');
    shadowSignalDefeatDraw('Aldric',exposed,dead);
    if(dead){
      if(typeof recordKill32521==='function')recordKill32521('Aldric',e,card);else if(typeof creditKill3259==='function')creditKill3259('Aldric',e,card);
@@ -6721,8 +6720,8 @@ extraEnemyEntryReactionWindow=async function(en,p){let t=p?.t||g.tiles[key(p.x,p
    render();
    if(card==='Shield Bash'&&!dead&&dmg>0)optionalShieldBashPush(e);
    if(card==='Longsword Strike'&&dead)optionalHeroMove('Longsword Strike');
-   if(handCard&&!roomSlash){discardHeroCard(handCard);log(`${card} resolves and enters Aldric's discard pile.`)}
-   if(roomSlash)window.ascCombat33621?.flush('defensive-slash');
+   if(handCard&&!roomStrike){discardHeroCard(handCard);log(`${card} resolves and enters Aldric's discard pile.`)}
+   if(roomStrike)window.ascCombat33621?.flush('aldric-attack-card');
    render();mpScheduleState();
  };
 
@@ -10176,8 +10175,8 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
      if(weaponAttack33621?.perfectFormAttack1061)
        window.ascHeroCardParity33611?.reservePerfectFormCombat?.(data.id,weaponAttack33621.perfectFormAttack1061);
      if(weaponAttack33621?.mastersHunt1061)window.ascHeroCardParity33611?.reserveMastersHuntCombat?.(data.id,weaponAttack33621.mastersHunt1061);
-     const slash=enemyEvents1074.find(event=>event.attack?.defensiveSlash1061);
-     if(slash)window.ascEnemyRuntime1074?.reserveDefensiveSlash1061(data.id,slash.attack.eventId);
+     const localStrike=enemyEvents1074.find(event=>event.attack?.defensiveSlash1061||event.attack?.pommelStrike1061);
+     if(localStrike)window.ascEnemyRuntime1074?.reserveAldricLocalStrike1061(data.id,localStrike.attack.eventId);
      sendBefore3301.call(this,'COMBAT_COMMAND',data);
      diag3301('COMBAT_COMMAND_SENT_3301',{id:data.id,reason,round:data.round,changes});
      // Advance the local baseline immediately so repeated render/schedule calls cannot

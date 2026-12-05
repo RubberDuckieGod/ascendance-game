@@ -39,3 +39,24 @@ test('Defensive Slash preserves its server receipt through snapshots but cannot 
  const forged=structuredClone(g);S.preserveDefensiveSlash1061(game(),forged);
  assert.equal(S.defensiveSlashArmor1061(forged,'Aldric'),0);
 });
+
+test('Pommel Strike applies Stunned only after damage to a living Enemy in Aldric’s Location and expires at activation end',()=>{
+ const g=game(),target={enemyId:'E001',name:'Goblin Raider',hp:6,conditions:[]},far={...target,conditions:[]};
+ g.tiles={'0,0':{enemies:[target]},'1,0':{enemies:[far]}};
+ assert.equal(W.pommelStrike1061(g,target,0),false);
+ assert.equal(W.pommelStrike1061(g,far,1),false);
+ assert.equal(W.pommelStrike1061(g,target,1),true);
+ const restored=structuredClone(g).tiles['0,0'].enemies[0];
+ assert.equal(restored.statusDurations33628.Stunned.duration,'Until the end of its next activation.');
+ S.expire(restored,'round',{round:2});
+ assert.equal(S.has(restored,'Stunned'),true);
+ const activation=S.start(restored,{round:2,token:'raider-next'});
+ assert.equal(activation.stunned,true);
+ S.end(restored,{round:2,token:'raider-next'});
+ assert.equal(S.has(restored,'Stunned'),false);
+ target.conditions=['Ward'];
+ assert.equal(W.pommelStrike1061(g,target,1),false);
+ assert.equal(S.has(target,'Stunned'),false);assert.equal(S.has(target,'Ward'),false);
+ target.hp=0;
+ assert.equal(W.pommelStrike1061(g,target,2),false);
+});

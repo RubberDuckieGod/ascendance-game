@@ -33,17 +33,17 @@ async function connect(page,room,hero){
  await page.waitForFunction(()=>mpConnected()&&mpJoinReady&&document.body.dataset.ascAdventureActive==='1',null,{timeout:20000});
 }
 
-function fixture({online=false,adjacent=false,multiple=false,hidden=false}={}){
+function fixture({online=false,adjacent=false,multiple=false,hidden=false,cardId='H001-003',protectedHit=true}={}){
  init('Q003',online?['Aldric','Lyra']:['Aldric']);
  g.adventureStarted32723=true;
  g.phase='Hero Phase';g.round=2;g.activeHero='Aldric';g.actions=online?1:3;g.armorBuff=2;
  g.equipped.Aldric={Weapon:'EQ003',Armor:'EQ086',Shield:'EQ078',Offhand:null,Accessory:[]};
- const card=ALDRIC_CARDS.find(row=>row.id==='H001-003');
+ const card=ALDRIC_CARDS.find(row=>row.id===cardId);
  g.heroHand=[{...card,uid:'own-defensive-slash'}];g.heroDeck=[];g.heroDiscard=[];
  if(online){g.lyraHand=[];g.lyraDeck=[];g.lyraDiscard=[];g.lyra.actions=3}
  const tile=g.tiles['0,0'];Object.assign(tile,{enemies:[],enc:false,edges:{N:1,E:1,S:1,W:1}});
  const enemy=encounterEnemy320('E001');
- Object.assign(enemy,{hp:6,max:6,armor:aldricBaseAttackValue()-1,conditions:[hidden?'Hidden':'Protected']});
+ Object.assign(enemy,{hp:6,max:6,armor:aldricBaseAttackValue()-1,conditions:hidden?['Hidden']:protectedHit?['Protected']:[]});
  if(adjacent)g.tiles['1,0']={...tile,id:'L001',name:'Forest Path',enemies:[enemy]};
  else tile.enemies.push(enemy);
  if(multiple)tile.enemies.push(encounterEnemy320('E001'));
@@ -57,6 +57,7 @@ function fixture({online=false,adjacent=false,multiple=false,hidden=false}={}){
 function view(){
  const enemy=g.tiles['0,0'].enemies[0]||g.tiles['1,0']?.enemies[0];
  return {hp:enemy?.hp,protected:ascStatusRules33627.has(enemy,'Protected'),
+  stunned:ascStatusRules33627.has(enemy,'Stunned'),stunDuration:enemy?.statusDurations33628?.Stunned?.duration??null,
   oldArmor:g.armorBuff,slash:ascStatusRules33627.defensiveSlashArmor1061(g,'Aldric'),armor:aldricArmor(),
   actions:g.actions,round:g.round,turn:window.ascRoomTurn33618?.state()?.turnHero??null,
   hand:g.heroHand.filter(card=>card.uid==='own-defensive-slash').length,
@@ -139,5 +140,48 @@ test('H001-003 commits the exact last Action in two clients and expires only on 
   await claim(actor,'Aldric',3);
   await check(actor,{slash:0,turn:'Aldric',round:3});
   await check(peer,{slash:0,turn:'Aldric',round:3});
+ }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
+});
+
+const clickPommel=page=>page.locator('#hand').getByRole('button',{name:/^Pommel Strike/}).click();
+const pommelDuration='Until the end of its next activation.';
+
+test('H001-004 native Pommel Strike applies and expires Stunned after one damaging local Attack',async({page})=>{
+ await open(page);await page.evaluate(fixture,{cardId:'H001-004',protectedHit:false});
+ await clickPommel(page);
+ await check(page,{hp:5,stunned:true,stunDuration:pommelDuration,actions:2,hand:0,discard:1,oldArmor:2,slash:0});
+ await page.evaluate(()=>applyLoadedSave(buildSaveFile('Pommel Strike')));
+ await check(page,{hp:5,stunned:true,stunDuration:pommelDuration});
+ await page.locator('#pass32521').click({timeout:8500});
+ await check(page,{hp:5,stunned:false,round:3,stunDuration:null});
+});
+
+test('H001-004 native Pommel Strike consumes its one Action and exact card without Stunned when Protected prevents all damage',async({page})=>{
+ await open(page);await page.evaluate(fixture,{cardId:'H001-004'});
+ await clickPommel(page);
+ await check(page,{hp:6,protected:false,stunned:false,stunDuration:null,actions:2,hand:0,discard:1,oldArmor:2,slash:0});
+});
+
+test('H001-004 native two-client last-Action Pommel Strike and its expiry agree after peer rejoin',async({browser})=>{
+ test.setTimeout(90000);
+ const contexts=await Promise.all([browser.newContext(),browser.newContext()]);
+ const [actor,peer]=await Promise.all(contexts.map(context=>context.newPage()));
+ try{
+  await Promise.all([open(actor),open(peer)]);
+  const room='POMMELSTRIKE'+randomUUID().toUpperCase();
+  const state=await actor.evaluate(fixture,{online:true,cardId:'H001-004',protectedHit:false});
+  const file=path.join(host.dir,room+'.json');fs.writeFileSync(file,JSON.stringify({room,state}));
+  await connect(actor,room,'Aldric');await connect(peer,room,'Lyra');
+  await check(actor,{turn:'Aldric',actions:1,stunned:false});
+  await clickPommel(actor);
+  const committed={hp:5,stunned:true,stunDuration:pommelDuration,actions:0,hand:0,discard:1,slash:0};
+  await check(actor,committed);await check(peer,committed);
+  const disk=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+  expect(disk.tiles['0,0'].enemies[0].statusDurations33628.Stunned.duration).toBe(pommelDuration);
+  await peer.reload({waitUntil:'domcontentloaded'});await connect(peer,room,'Lyra');
+  await check(peer,committed);
+  await claim(peer,'Lyra',2);
+  await closeTurn(peer);
+  for(const page of [actor,peer])await check(page,{hp:5,stunned:false,round:3,stunDuration:null});
  }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
 });
