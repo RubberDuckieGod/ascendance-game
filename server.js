@@ -6227,9 +6227,11 @@ wss.on('connection',ws=>{
    send(ws,{type,room:rn,from:'SERVER',revision:r.revision,data:{id:m.data?.id,reason:'The Quest changed. Refresh the current room state before taking another Action.',...questTransitionSnapshots33626(r)}});return;
   }
   const activeGame=gameFromRoom3300(r),entryReaction=automaticCountermeasure1061.pendingForced(activeGame);
+  const entrySourceRetry=entryReaction&&ws.role===entryReaction.sourceHero&&activeGame.mechanicsProcessed33621?.includes(m.data?.id)&&(
+   m.data?.op==='MAUL_PUSH_1061'&&m.data.offerId===entryReaction.entryId||
+   m.data?.op==='DRIVING_ASSAULT_CHOICE_1061'&&m.data.id===entryReaction.entryId);
   const entryReactionCommand=entryReaction&&m.type==='MECHANICS_COMMAND'&&(m.data?.op===automaticCountermeasure1061.forcedChoice||
-   m.data?.op==='MAUL_PUSH_1061'&&m.data?.offerId===entryReaction.entryId&&ws.role===entryReaction.sourceHero&&
-   activeGame.mechanicsProcessed33621?.includes(m.data.id));
+   entrySourceRetry);
   if(epochTypes33626.has(m.type)&&entryReaction&&!entryReactionCommand){
    const type=m.type==='GAME_PATCH_3322'?'GAME_PATCH_REJECTED_3322':m.type+'_REJECTED';
    send(ws,{type,room:rn,from:'SERVER',revision:r.revision,data:{id:m.data?.id,reason:'Mira must answer Automatic Countermeasure first.',...questTransitionSnapshots33626(r)}});return;
@@ -6578,6 +6580,11 @@ wss.on('connection',ws=>{
       if(rampageMove)return garrukRampage1061.move(trial,hero,cmd,context);
       return garrukRampage1061.strike(trial,hero,cmd,context);
      });
+     if(drivingChoice&&result.forcedEnemyEntry){
+      const entry=result.forcedEnemyEntry,enemy=enemyWorld1074.find(trial,entry.enemyId,false)?.en;
+      if(enemy&&automaticCountermeasure1061.recordForced(trial,enemy,{...entry,entryId:id,sourceHero:hero}))
+       result.countermeasurePending=true;
+     }
      if(!result.error&&(rampageMove||drivingMove||kaelBeyond&&result.enemyEntries1074?.length)){
       const [move]=result.enemyEntries1074;
       const [x,y]=move.fromKey.split(',').map(Number),[tx,ty]=move.toKey.split(',').map(Number);

@@ -156,7 +156,10 @@ test('Room Pommel Strike needs an exact paid local Attack and applies durable St
  assert.deepEqual((await peer.game()).tiles['0,0'].enemies[0].statusDurations33628.Stunned,stunned.statusDurations33628.Stunned);
 });
 
-for(const protectedHit of [false,true])test(`Authenticated Driving Assault stages the paid Move and ${protectedHit?'suppresses displacement on a prevented Attack':'allows one forced Enemy Move after an accepted Attack'}`,{timeout:22000},async t=>{
+for(const scenario of ['an accepted Attack','a prevented Attack','Mira’s entry Reaction'])
+test(`Authenticated Driving Assault stages the paid Move and resolves ${scenario}`,{timeout:22000},async t=>{
+ const protectedHit=scenario==='a prevented Attack',countermeasure=scenario==='Mira’s entry Reaction';
+ const peer=countermeasure?'Mira':'Lyra',reaction=require('../public/automatic-countermeasure-1061.js');
  const port=await openPort(),dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-driving-assault-')),room='DRIVING-ROOM';
  const file=path.join(dir,room+'.json'),players=[];
  let host;
@@ -167,9 +170,15 @@ for(const protectedHit of [false,true])test(`Authenticated Driving Assault stage
  if(!protectedHit)setup.tiles['1,0'].enemies[0].conditions=[];
  setup.tiles['2,0']={id:'L003',name:'Woodland Clearing',edges:{W:1},visited:true,enc:false,enemies:[]};
  setup.actions=setup.roomAuthority3300.actions.Aldric=2;
+ const reactionCard={id:reaction.cardId,uid:'driving-entrant-reaction',name:'Automatic Countermeasure',cost:0,speed:'Reaction'};
+ if(countermeasure){
+  setup.partyHeroes=['Aldric','Mira'];setup.tiles['1,0'].enemies[0].hp=4;
+  setup.heroRuntimeStates={Mira:{x:2,y:0,hp:9,maxHp:9,actions:0,conditions:[],hand:[reactionCard],deck:[],discard:[]}};
+  setup.roomAuthority3300.actions={Aldric:2,Mira:0};
+ }
  fs.writeFileSync(file,JSON.stringify({state:{game:setup,adventureStarted32723:true}}));
  host=await launch(port,dir);
- const a=await connect(port,room,'Aldric'),b=await connect(port,room,'Lyra');players.push(a,b);
+ const a=await connect(port,room,'Aldric'),b=await connect(port,room,peer);players.push(a,b);
  const move=(socket,tileKey,id)=>socket.rpc('MECHANICS_COMMAND','DRIVING_ASSAULT_MOVE_1061',{id,cardUid:'physical-driving',tileKey});
  refused(await move(b,'1,0','other-hero-move'),'MECHANICS_COMMAND');
  refused(await move(a,'2,0','distant-move'),'MECHANICS_COMMAND');
@@ -192,9 +201,9 @@ for(const protectedHit of [false,true])test(`Authenticated Driving Assault stage
  const bogus={...command,id:'fake-hit',enemyEvents1074:[{...event,attack:{...event.attack,drivingAssault1061:{moveId:'not-authorized'}}}]};
  refused(await rejoin.rpc('COMBAT_COMMAND',null,bogus),'COMBAT_COMMAND');
  accepted(await rejoin.rpc('COMBAT_COMMAND',null,command),'COMBAT_COMMAND');
- const attacked=await b.game();assert.equal(attacked.tiles['1,0'].enemies[0].hp,protectedHit?6:4);
+ const attacked=await b.game();assert.equal(attacked.tiles['1,0'].enemies[0].hp,protectedHit?6:countermeasure?2:4);
  assert.equal(attacked.actions,0);
- const choice=(socket,tileKey)=>socket.rpc('MECHANICS_COMMAND','DRIVING_ASSAULT_CHOICE_1061',{moveId:'move-card',tileKey});
+ const choice=(socket,tileKey,id)=>socket.rpc('MECHANICS_COMMAND','DRIVING_ASSAULT_CHOICE_1061',{moveId:'move-card',tileKey,id});
  if(protectedHit){
   assert.equal(Driving.receipt(attacked).stage,'finished');
   refused(await choice(rejoin,'2,0'),'MECHANICS_COMMAND');
@@ -204,9 +213,24 @@ for(const protectedHit of [false,true])test(`Authenticated Driving Assault stage
   assert.equal(active.turnHero,'Aldric',JSON.stringify(active));
   refused(await choice(b,'2,0'),'MECHANICS_COMMAND');
   refused(await choice(rejoin,'3,0'),'MECHANICS_COMMAND');
-  accepted(await choice(rejoin,'2,0'),'MECHANICS_COMMAND');
-  const finish=await b.game();assert.equal(finish.tiles['2,0'].enemies[0].hp,4);assert.deepEqual(finish.hero,{x:1,y:0});
+  const result=accepted(await choice(rejoin,'2,0','enemy-entry'),'MECHANICS_COMMAND');
+  const finish=await b.game();assert.equal(finish.tiles['2,0'].enemies[0].hp,countermeasure?2:4);assert.deepEqual(finish.hero,{x:1,y:0});
   assert.equal(Driving.receipt(finish).stage,'finished');
+  if(countermeasure){
+   assert.equal(result.countermeasurePending,true);
+   const pending=reaction.pendingForced(finish);
+   assert.equal(pending.enemyId,enemy.roomEnemyId3301);assert.equal(pending.cardUid,reactionCard.uid);
+   assert.equal(pending.entryId,'enemy-entry');assert.equal(finish.roomAuthority3300.turnHero,'Aldric');
+   assert.equal((await choice(rejoin,'2,0','enemy-entry')).data.duplicate,true);
+   assert.match(refused(await rejoin.rpc('TURN_COMMAND','PASS'),'TURN_COMMAND'),/Mira must answer/);
+   const answer=(socket)=>socket.rpc('MECHANICS_COMMAND',reaction.forcedChoice,{id:'driving-answer',entryId:pending.entryId,accept:true});
+   refused(await answer(rejoin),'MECHANICS_COMMAND');
+   const response=accepted(await answer(b),'MECHANICS_COMMAND');
+   assert.equal(response.countermeasure.damage,2);assert.equal(response.countermeasure.hpAfter,0);
+   const saved=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+   assert.deepEqual(saved.tiles['2,0'].enemies,[]);assert.equal(saved.heroRuntimeStates.Mira.actions,0);
+   assert.deepEqual(saved.heroRuntimeStates.Mira.discard,[reactionCard]);
+  }
   refused(await choice(rejoin,'0,0'),'MECHANICS_COMMAND');
  }
 });

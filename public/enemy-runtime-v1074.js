@@ -2661,7 +2661,12 @@ async function chooseDrivingAssault1061(tileKey){
   if(online())result=await window.ascMechanics33621?.command('DRIVING_ASSAULT_CHOICE_1061',request,'Aldric');
   else{
    result=rules.choose(game,'Aldric',request,options(drivingAssaultContext1061()));
-   if(result?.error)log(result.error);else await drain();
+   if(result?.error)log(result.error);
+   else{
+    const entry=result.forcedEnemyEntry,enemy=entry&&W.find(game,entry.enemyId,false)?.en;
+    if(enemy?.hp>0)localForcedCountermeasure(game,enemy,{...entry,entryId:stage.id,sourceHero:'Aldric'});
+    await drain();
+   }
   }
   return result;
  }finally{drivingAssaultBusy1061=false;render();mpScheduleState()}
