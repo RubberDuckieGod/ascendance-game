@@ -1294,6 +1294,168 @@ async function craftWorldsplitter(page,before){
  return crafted;
 }
 
+function prepareMorningstarForge({restoredRoom=false}={}){
+ const party=restoredRoom?['Aldric','Lyra']:['Aldric'];
+ const quest=restoredRoom?'Q030':'Q031',event=restoredRoom?'WE010':'WE011';
+ init(quest,party);
+ lobbySetMultiplayerControls('local','SACRED-MORNINGSTAR','Aldric');
+ lobbyClose();
+ g.campaign.instanceId32537='morningstar-sacred-forge-'+(restoredRoom?'room':'solo');
+ if(!ascMasterworksDowntimeCapability1061.activateFresh(g))throw Error('Expected a fresh Masterworks campaign.');
+ const outcome={quest,event,day:1,outcome:'Completed'};
+ Object.assign(g.campaign,{currentQuest:quest,activeEvent:event,day:2,downtime:true,campaignEnded:false,
+  questStatus:{[quest]:'Completed',Q032:'Available',Q033:'Available'},history:[outcome],lastQuestOutcome:outcome,
+  professionMastery3280:{Blacksmithing:4},factionReputation3342:{},afterQuestExplore32920:{active:false},
+  afterQuestExploreDismissed32920:{[quest]:true}});
+ g.campaign.c34Quest.resolved=true;
+ g.tiles['0,0'].enemies=[];
+ if(restoredRoom){
+  const revealed=id=>({...structuredClone(LOCS.find(tile=>tile.id===id)),revealed:true,visited:true,revealResolved:true,enemies:[]});
+  g.tiles={'0,0':revealed('L105'),'1,0':revealed('L107')};
+  g.pool=g.pool.filter(tile=>tile.id!=='L107');
+  g.round=10;
+ }
+ g.hero={x:0,y:0};
+ g.actions=3;
+ g.gold=180;
+ g.lootDiscard=[];
+ for(const [id,quantity] of [['LT039',3],['LT070',1],['LT068',1]]){
+  for(let copy=0;copy<quantity;copy++){
+   const index=g.lootDeck.indexOf(id);
+   if(index<0)throw Error('Missing the printed physical '+id);
+   g.lootDeck.splice(index,1);
+  }
+  addInventoryItem('Aldric',id,'loot',quantity);
+ }
+ if(g.equipmentDecks.Rare.filter(id=>id==='EQ024').length!==1||
+    party.some(hero=>g.inventory[hero].some(row=>row.id==='EQ024')))throw Error('Expected one stocked, unowned Morningstar.');
+ render();
+}
+
+function morningstarCraftView(game=g){
+ const campaign=game.campaign;
+ const held=id=>(game.inventory.Aldric||[]).filter(row=>row.id===id).reduce((count,row)=>count+Number(row.qty),0);
+ return {quest:campaign.currentQuest,status:campaign.questStatus[campaign.currentQuest],instance:campaign.instanceId32537,
+  position:game.hero,downtime:campaign.downtime,discovery:game.firstVisitCampaign1063?.sacredForge===true,
+  gold:game.gold,actions:game.actions,discard:game.lootDiscard,lootDeck:game.lootDeck,Rare:game.equipmentDecks.Rare,
+  materials:{LT039:held('LT039'),LT070:held('LT070'),LT068:held('LT068')},
+  crafted:(game.inventory.Aldric||[]).filter(row=>row.id==='EQ024')};
+}
+
+async function openMorningstarCrafting(page){
+ await page.getByRole('button',{name:'Downtime: Shop / Sell / Trade / Craft / Equipment',exact:true}).click();
+ await page.locator('#invTabDowntime').click();
+ const activity=page.locator('[data-downtime-hero33622="Aldric"]');
+ if(!((await activity.textContent())||'').includes('Chosen: Craft'))await activity.getByRole('button',{name:'Craft',exact:true}).click();
+ await expect(activity).toContainText('Chosen: Craft');
+ await page.locator('#invTabCrafting').click();
+ await page.locator('#craftSearch').fill('CR025');
+ const row=page.locator('#craftingList .craftRecipe').filter({hasText:'CR025 — Blessed Morningstar'});
+ return {row,button:row.getByRole('button',{name:'Craft',exact:true})};
+}
+
+async function earnMorningstar(page,before){
+ const {row,button}=await openMorningstarCrafting(page);
+ await expect(row.locator('.craftMeta')).toContainText('Tier III · Downtime · 95 Gold · Tool: Sacred Forge');
+ for(const material of ['Steel Ingot x2','Blessed Silver x1','Spirit Essence x1'])await expect(row).toContainText(material);
+ await expect(button).toBeDisabled();
+ const visit=page.getByRole('button',{name:'Visit Sacred Forge',exact:true});
+ await visit.click();
+ await expect(page.locator('#craftLocation')).toHaveText('Aldric · Forge-Shrine · Sacred Forge');
+ await expect(button).toBeEnabled();
+ await button.click();
+ const paid={...before,gold:before.gold-95,discard:[...before.discard,'LT039','LT039','LT070','LT068'],
+  Rare:before.Rare.filter(id=>id!=='EQ024'),materials:{LT039:1,LT070:0,LT068:0},
+  crafted:[{key:'equipment:EQ024',kind:'equipment',id:'EQ024',qty:1}]};
+ await expect.poll(()=>page.evaluate(morningstarCraftView)).toEqual(paid);
+ await expect(button).toBeDisabled();
+ return paid;
+}
+
+test('CR025 solo discovers Forge-Shrine, pays the Sacred Forge and reopens the stocked Blessed Morningstar',async({page})=>{
+ test.setTimeout(65000);
+ await open(page);
+ await page.waitForFunction(()=>window.ascDowntime33622&&window.ascFirstVisitRuntime1061?.ready());
+ await page.evaluate(prepareMorningstarForge,{});
+ const earliest=await page.evaluate(morningstarCraftView);
+ expect(earliest).toMatchObject({quest:'Q031',status:'Completed',downtime:true,discovery:false,gold:180,
+  materials:{LT039:3,LT070:1,LT068:1},crafted:[]});
+ const locked=await openMorningstarCrafting(page);
+ await expect(locked.button).toBeDisabled();
+ await expect(page.locator('#sacredForgeVisit1061')).toBeHidden();
+ await page.locator('#inventoryOverlay').getByRole('button',{name:'Close',exact:true}).click();
+
+ await page.locator('#worldMapTopBtn3342').click();
+ const map=page.locator('#worldMapOverlay3342');
+ await map.locator('.wmRegion3342[data-region="ironspine"]').click();
+ await map.getByRole('button',{name:'Available Quests',exact:true}).click();
+ await map.locator('[data-q="Q032"]').click();
+ await page.locator('#questNarrativeBegin3341').click();
+ const cinematic=page.locator('#questCinematics1059');
+ if(await cinematic.isVisible()){
+  const skip=cinematic.getByRole('button',{name:/Continue to objectives|Skip cinematic/});
+  if(await skip.isVisible())await skip.click();
+  await cinematic.getByRole('button',{name:'Begin Quest',exact:true}).click();
+ }
+ await expect.poll(()=>page.evaluate(morningstarCraftView)).toMatchObject({quest:'Q032',downtime:false,discovery:true});
+ expect(await page.evaluate(()=>g.tiles['0,0'].id)).toBe('L107');
+
+ // Resume the already discovered Q032 at one remaining authored Tone.
+ await page.evaluate(()=>{
+  const room=structuredClone(g.pool.find(tile=>tile.id==='L113'));
+  const tones=Object.values(g.campaign.c34Quest.objectives);
+  if(!room||!tones.every(row=>row.loc==='L113'&&row.hp>0))throw Error('Missing the printed Resonance Chamber objectives.');
+  g.tiles['1,0']={...room,revealed:true,visited:true,revealResolved:true,enemies:[]};
+  g.pool=g.pool.filter(tile=>tile.id!=='L113');g.hero={x:1,y:0};g.actions=3;
+  tones.slice(0,-1).forEach(row=>{row.hp=0;});
+  render();
+ });
+ await page.locator('#questObjectiveStatus').getByRole('button',{name:'Quest Interaction · 1 Action',exact:true}).click();
+ await page.locator('#partyResourcesPanel1058').getByRole('button',{name:/^Keep Q032 TONE roll: [1-6]$/}).click();
+ await expect.poll(()=>page.evaluate(morningstarCraftView)).toMatchObject({quest:'Q032',status:'Completed',discovery:true});
+ if(!(await page.evaluate(morningstarCraftView)).downtime)await page.getByRole('button',{name:/^Proceed to Downtime/}).click();
+ const before=await page.evaluate(morningstarCraftView);
+ const paid=await earnMorningstar(page,before);
+ const save=await page.evaluate(()=>buildSaveFile('Blessed Morningstar from the discovered Sacred Forge'));
+ await page.reload({waitUntil:'domcontentloaded'});
+ await page.waitForFunction(()=>window.ascDowntime33622&&window.ascFirstVisitRuntime1061?.ready());
+ await page.evaluate(payload=>{applyLoadedSave(payload);lobbyClose();},save);
+ await expect.poll(()=>page.evaluate(morningstarCraftView)).toEqual(paid);
+});
+
+test('CR025 room uses the restored Shrine visit and keeps one paid Blessed Morningstar after replay and rejoin',async({browser})=>{
+ test.setTimeout(70000);
+ const connected=await room(browser,2,{hostHero:'Aldric',fromDisk:true,orderedJoin:true,
+  prepare:prepareMorningstarForge,prepareArgs:{restoredRoom:true}});
+ const [host,peer]=connected.pages;
+ try{
+  const original=morningstarCraftView(await canonical(host));
+  expect(original).toMatchObject({quest:'Q030',downtime:true,discovery:true,gold:180,actions:0,
+   materials:{LT039:3,LT070:1,LT068:1},crafted:[]});
+  await host.evaluate(()=>{
+   const send=mpSend;
+   mpSend=function(type,data){
+    if(type==='DOWNTIME_COMMAND'&&data.recipeId==='CR025')window.morningstarCommand=structuredClone(data);
+    return send.apply(this,arguments);
+   };
+  });
+  const paid=await earnMorningstar(host,original);
+  expect(await host.evaluate(()=>morningstarCommand)).toMatchObject({hero:'Aldric',op:'CRAFT_RECIPE',recipeId:'CR025',craftSite:'L107'});
+  await expect.poll(()=>peer.evaluate(morningstarCraftView)).toEqual(paid);
+  const replayAt=await host.evaluate(()=>{const at=questPackets.length;mpSend('DOWNTIME_COMMAND',morningstarCommand);return at;});
+  await host.waitForFunction(at=>questPackets.slice(at).some(packet=>packet.type==='DOWNTIME_COMMAND_ACK'&&packet.data?.duplicate),replayAt);
+  expect(morningstarCraftView(await canonical(host))).toEqual(paid);
+  await peer.reload({waitUntil:'domcontentloaded'});
+  await peer.waitForFunction(()=>window.ascQuestTransition33626?.ready());
+  await peer.evaluate(code=>{lobbySetMultiplayerControls('remote',code,'Lyra');mpConnect()},connected.code);
+  await peer.waitForFunction(()=>mpJoinReady&&document.body.dataset.ascAdventureActive==='1'&&g.campaign.currentQuest==='Q030');
+  await peer.evaluate(recordQuestPackets);
+  expect(morningstarCraftView(await canonical(peer))).toEqual(paid);
+  const saved=JSON.parse(fs.readFileSync(path.join(server.dir,connected.code+'.json'),'utf8')).state.game;
+  expect(morningstarCraftView(saved)).toEqual(paid);
+ }finally{await connected.close()}
+});
+
 test('Quest transition: Q036 solo awards a stocked Eternal Forge Ember and spends it at the Legendary Forge',async({page})=>{
  await open(page);
  await seedSoloMountainDecision(page,{kingHp:1,emberCraft:true});
