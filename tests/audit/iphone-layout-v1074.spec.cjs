@@ -87,13 +87,28 @@ test('Phone Crafting combines merchant-style filters, shows availability, and cl
  const state=()=>page.evaluate(()=>({gold:g.gold,actions:g.actions,inventory:structuredClone(g.inventory.Aldric)}));
  try{
   await page.evaluate(()=>{
-   init('Q002',['Aldric']);lobbyClose();lobbySetMultiplayerControls('local','CRAFTFILTER','Aldric');
+   // Mirror the authorized Forge and completed-Quest fixture in the room test below.
+   // The Craftable filter must not bypass the actual facility or Downtime choice.
+   init('Q027',['Aldric']);
+   const forge=structuredClone(LOCS.find(tile=>tile.id==='L088'));
+   g.tiles={'0,0':{...forge,revealed:true,enemies:[],revealResolved:true}};
+   g.hero={x:0,y:0};
+   g.campaign.instanceId32537='solo-phone-crafting-filters';
+   if(!ascMasterworksDowntimeCapability1061.activateFresh(g))throw Error('Failed to seed the campaign');
+   Object.assign(g.campaign,{downtime:true,lastQuestOutcome:{quest:'Q027',day:1,outcome:'Completed'},afterQuestExplore32920:{active:false},afterQuestExploreDismissed32920:{Q027:true}});
+   g.campaign.questStatus.Q027='Completed';
+   lobbyClose();lobbySetMultiplayerControls('local','CRAFTFILTER','Aldric');
    g.gold=100;g.actions=3;g.inventory.Aldric=[];
    addInventoryItem('Aldric','LT031','loot',2);addInventoryItem('Aldric','LT034','loot',1);render();
   });
-  await ready(page);const before=await state();
-  await page.locator('[data-phone-command="more"]').click();
-  await page.locator('#phoneMoreBody1074').getByRole('button',{name:'Inventory',exact:true}).click();
+  await ready(page);
+  await page.locator('#ascMobileDock3361 [data-pane="menu"]').click();
+  await page.locator('#ascMobileMenuOverlay33610 [data-go="downtime"]').click();
+  await page.locator('#invTabDowntime').click();
+  const activity=page.locator('[data-downtime-hero33622="Aldric"]');
+  await activity.getByRole('button',{name:'Craft',exact:true}).click();await expect(activity).toContainText('Chosen: Craft');
+  await page.locator('#firstVisitDialog1061').getByRole('button',{name:'Decline this feature',exact:true}).click();
+  const before=await state();
   await page.locator('#invTabCrafting').click();
   const filters=page.getByRole('form',{name:'Filter crafting recipes'}),rows=page.locator('#craftingList .craftRecipe');
   const count=page.locator('#craftResultCount'),search=filters.getByRole('searchbox');
