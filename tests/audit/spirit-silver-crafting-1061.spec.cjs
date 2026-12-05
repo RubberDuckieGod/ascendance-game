@@ -417,13 +417,18 @@ for(const use of ['craft','sale'])isolated(`LT092 solo takes an earned Goblin Sh
  const earned=await page.evaluate(inspectFetish);
  expect(earned).toEqual({...cleared,stock:stock.filter(id=>id!=='LT092'),owned:[...cleared.owned,['LT092',1]]});
  await expect(page.locator('#desecratedAltar1061')).toContainText('Reward claimed.');
- for(const x of [1,0]){
-  await page.waitForFunction(()=>g.phase==='Hero Phase'&&g.actions>0&&!g.autoRoundResolving3259);
-  await page.locator(`#board .tile[data-key="${x},0"] .tname`).click();
-  await page.waitForFunction(x=>g.hero.x===x&&g.hero.y===0,x);
+ if(await page.evaluate(key=>ascFirstVisit1061.arrivalPending(g,'Aldric',key),altarKey)){
+  await expect(chalk.getByRole('heading',{name:'Protective Chalk'})).toBeVisible({timeout:5000});
+  await chalk.getByRole('button',{name:'Decline this feature'}).click();
+  await expect(chalk).toBeHidden();
  }
- await page.locator('#campaignRetreatTop').click();
- await page.waitForFunction(()=>g.campaign.downtime===true&&g.campaign.lastQuestOutcome?.outcome==='Retreated');
+ for(const x of [1,0]){
+  await page.waitForFunction(()=>g.phase==='Hero Phase'&&g.actions>0&&!g.autoRoundResolving3259,null,{timeout:5000});
+  await page.locator(`#board .tile[data-key="${x},0"] .tname`).click({timeout:5000});
+  await page.waitForFunction(x=>g.hero.x===x&&g.hero.y===0,x,{timeout:5000});
+ }
+ await page.locator('#campaignRetreatTop').click({timeout:5000});
+ await page.waitForFunction(()=>g.campaign.downtime===true&&g.campaign.lastQuestOutcome?.outcome==='Retreated',null,{timeout:5000});
  await activate(page.getByRole('button',{name:'Downtime: Shop / Sell / Trade / Craft / Equipment',exact:true}));
  const before=await page.evaluate(inspectFetish);
  let settled;
