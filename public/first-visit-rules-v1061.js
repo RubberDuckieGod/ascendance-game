@@ -317,7 +317,8 @@ function siteRewardLoot(g,tile,hero,exactId){
  const tags=new Set(['any','exploration',tile.terrain,tile.type,tile.name,...(tile.traits||[])].filter(Boolean).map(tag=>String(tag).toLowerCase()));
  for(const row of rules.lootStock(g)){
   const id=lootId(row),def=Object.hasOwn(defs,id)&&defs[id];
-  if(!def||def.quest||def.rewardOnly||(exactId?id!==exactId:!def.tags.some(tag=>tags.has(tag.toLowerCase()))))continue;
+  if(!def||def.quest||(exactId?id!==exactId:!def.tags.some(tag=>tags.has(tag.toLowerCase()))))continue;
+  if(def.rewardOnly&&!(tile.id==='L050'&&exactId==='LT191'&&id===exactId))continue;
   counts.set(id,(counts.get(id)||0)+rules.lootCopyCount(row,id));
  }
  return [...counts].flatMap(([id,stock])=>{
@@ -335,8 +336,7 @@ const pickRewardIndex=(total,random)=>{
  const value=Number(random());
  return Number.isFinite(value)&&value>=0&&value<1?Math.floor(value*total):-1;
 };
-function drawRewardEquipment(g,hero,random){
- const stock=ordinaryRewardEquipment(g);
+function drawRewardEquipment(g,hero,random,stock=ordinaryRewardEquipment(g)){
  if(!stock.length)return {error:'No eligible Equipment Card remains.'};
  const chosen=stock[pickRewardIndex(stock.length,random)];
  if(!chosen)return {error:'Could not draw an Equipment Card.'};
@@ -433,6 +433,36 @@ function rootsRewardLog(reward){
  return reward.recovery?`${loot} ${reward.recovery.hero} recovered ${reward.recovery.healed} Health.`:loot;
 }
 
+const dragonHoardName='Ancient Dragon Hoard';
+const dragonScaleId='LT191';
+const dragonScaleUnavailable='Two available Dragon Scale Fragments are required for this reward.';
+const dragonHoardAt=(g,tile,hero)=>g?.campaign?.currentQuest==='Q034'&&tile?.id==='L050'&&siteRewardAt(g,tile,hero);
+function dragonHoardEquipment(g){
+ const stock=ordinaryRewardEquipment(g),legendary=stock.filter(row=>row.rarity==='Legendary');
+ return legendary.length?legendary:stock;
+}
+function dragonHoardOptions(g,tile,hero){
+ if(!dragonHoardAt(g,tile,hero))return [];
+ const equipment=dragonHoardEquipment(g);
+ return optionRows([
+  ['equipment',equipment.some(row=>row.rarity==='Legendary')?'Draw 1 Legendary Equipment Card':'Draw 1 Equipment Card',equipment.length>0,'No eligible Equipment Card remains.'],
+  ['loot','Draw 2 source-matched Loot cards',canDrawRewardLoot(siteRewardLoot(g,tile,hero),2),'Two source-matched Loot cards must be available to take this reward.'],
+  ['gold','Gain 100 Gold',true],
+  ['dragon-scale','Gain 2 Dragon Scale Fragments',canDrawRewardLoot(siteRewardLoot(g,tile,hero,dragonScaleId),2),dragonScaleUnavailable],
+ ]);
+}
+function dragonHoardReward(g,tile,hero,choice,{random=Math.random}={}){
+ if(!dragonHoardAt(g,tile,hero))return {error:'Only the Hero who entered the cleared Dragon’s Perch can choose its Hoard reward here.'};
+ if(choice==='gold'){
+  g.gold=Number(g.gold||0)+100;
+  return {name:dragonHoardName,choice,itemIds:[],gold:100};
+ }
+ const result=choice==='equipment'?drawRewardEquipment(g,hero,random,dragonHoardEquipment(g)):
+  choice==='loot'?drawRewardLoot(g,tile,hero,2,null,random,'Two source-matched Loot cards must be available to take this reward.'):
+  choice==='dragon-scale'?drawRewardLoot(g,tile,hero,2,dragonScaleId,random,dragonScaleUnavailable):
+  {error:'Choose an available Ancient Dragon Hoard reward.'};
+ return result.error?result:{name:dragonHoardName,choice,...result};
+}
 const afterEncounterRewards={
  L033:{action:'deposit',name:'Obsidian Deposit',label:'Obsidian Deposit',panel:'lavaVentObsidianDeposit1061',button:'lavaVentReward',
   options:depositOptions,award:depositReward,log:depositRewardLog},
@@ -440,6 +470,8 @@ const afterEncounterRewards={
   options:workshopOptions,award:workshopReward,log:workshopRewardLog},
  L045:{action:'roots',name:'Roots of Ages',label:'Roots of Ages',panel:'ancientOakRootsOfAges1061',button:'ancientOakReward',
   options:rootsOptions,award:rootsReward,log:rootsRewardLog,recipients:rootsRecipients},
+ L050:{action:'dragon-hoard',name:dragonHoardName,label:'Hoard',panel:'ancientDragonHoard1061',button:'ancientDragonHoardReward',
+  options:dragonHoardOptions,award:dragonHoardReward,log:depositRewardLog},
 };
 const afterEncounterReward=id=>Object.hasOwn(afterEncounterRewards,id)?afterEncounterRewards[id]:null;
 const oakKey='ancientOak1061';

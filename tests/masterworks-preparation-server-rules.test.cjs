@@ -73,7 +73,7 @@ function goldIngotFixture() {
 const materialStockVersions = {
  ironOreStock1061:3, refinedIronStock1061:4, steelIngotStock1061:6, obsidianStock1061:3, hardwoodStock1061:3,
  leatherHideStock1061:3, fineLeatherStock1061:3, linenClothStock1061:3, dwarvenSteelStock1061:3,fineSilkStock1061:3,goblinToothStock1061:3,goblinBannerScrapStock1061:3,
- manaCrystalStock1061:2,spiritEssenceStock1061:2,blessedSilverStock1061:2,
+ manaCrystalStock1061:2,spiritEssenceStock1061:2,blessedSilverStock1061:2,dragonScaleFragmentStock1061:2,
 };
 for (const [material, itemId, stockField, extraCopies, otherId, otherField, priorVersion] of [
  ['Iron Ore', 'LT031', 'ironOreStock1061', 1, 'LT038', 'refinedIronStock1061'],

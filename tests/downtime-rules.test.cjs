@@ -7,7 +7,7 @@ const rewards=require('../public/quest-rewards-rules-33622.js');
 const encounter=require('../public/encounter-effects-v1070.js');
 const encounterDeck=require('../public/encounter-deck-rules-33624.js');
 const firstVisitCaches=require('../server/first-visit-cache-1061.js');
-const directlySourcedLoot=['LT031','LT037','LT038','LT039','LT040','LT041','LT042','LT043','LT044','LT045','LT047','LT049','LT051','LT052','LT054','LT062','LT067','LT068','LT070','LT072','LT073','LT093','LT094','LT098','LT100','LT106','LT135','LT155','LT160'];
+const directlySourcedLoot=['LT031','LT037','LT038','LT039','LT040','LT041','LT042','LT043','LT044','LT045','LT047','LT049','LT051','LT052','LT054','LT062','LT067','LT068','LT070','LT072','LT073','LT093','LT094','LT098','LT100','LT106','LT135','LT155','LT160','LT191'];
 
 function game(){
  return {gold:10,phase:'End Phase',partyHeroes:['Rowan','Lyra'],inventory:{Rowan:[]},campaign:{downtime:true,currentQuest:'Q003',day:4,lastQuestOutcome:{quest:'Q003',day:4,outcome:'Failed'}}};
@@ -177,7 +177,7 @@ test('Dwarven Steel transfers exactly one card from bounded physical High Forge 
 test('Wood and textile expansions add one new card each without returning held or spent stock',()=>{
  const g=game(),materials=['LT043','LT049','LT051','LT052'];
  Object.assign(g.campaign,{ironOreStock1061:3,refinedIronStock1061:4,steelIngotStock1061:6,obsidianStock1061:3,dwarvenSteelStock1061:3,fineSilkStock1061:3,goblinToothStock1061:3,goblinBannerScrapStock1061:3,
-  manaCrystalStock1061:2,spiritEssenceStock1061:2,blessedSilverStock1061:2});
+  manaCrystalStock1061:2,spiritEssenceStock1061:2,blessedSilverStock1061:2,dragonScaleFragmentStock1061:2});
  g.inventory.Rowan=[{key:'loot:LT043',kind:'loot',id:'LT043',qty:2}];
  g.lootDeck=['LT049','LT051','LT052'];
  g.lootDiscard=['LT049','LT051','LT052'];
@@ -370,7 +370,7 @@ test('Fine Silk migration adds two cards once, preserves an old spent card and n
  const g=spiritCourtCrafter('CR057');
  Object.assign(g.campaign,{ironOreStock1061:3,refinedIronStock1061:4,steelIngotStock1061:6,obsidianStock1061:3,
   hardwoodStock1061:3,leatherHideStock1061:3,fineLeatherStock1061:3,linenClothStock1061:3,dwarvenSteelStock1061:3,goblinToothStock1061:3,goblinBannerScrapStock1061:3,
-  manaCrystalStock1061:2,spiritEssenceStock1061:2,blessedSilverStock1061:2});
+  manaCrystalStock1061:2,spiritEssenceStock1061:2,blessedSilverStock1061:2,dragonScaleFragmentStock1061:2});
  g.inventory.Rowan=[];
  g.lootDeck=['LT015'];
  g.lootDiscard=['LT106'];
@@ -835,8 +835,11 @@ test('Legendary Forge uses canonical Q036 room proof and honors site restriction
 
 test('High Forge honors other Legendary Forge recipes and keeps their existing custom providers',()=>{
  const g=mountainHeartCrafter('CR106');
+ g.equipmentDecks={Legendary:['EQ008']};
  assert.equal(rules.craftState(g,'Rowan','CR106',null,'L089').goldSpent,295);
  const custom=crafter('CR106');custom.campaign.professionMastery3280={Blacksmithing:10};
+ custom.equipmentDecks={Legendary:['EQ008']};
+ custom.heroRuntimeStates={Rowan:{x:0,y:0,hp:8}};
  custom.tiles={'0,0':{id:'L000',name:'Stonebrook',facilities:['Legendary Forge']}};
  assert.equal(rules.craftState(custom,'Rowan','CR106').goldSpent,300);
  custom.tiles['0,0'].id='L089';
@@ -1271,7 +1274,7 @@ test('Goblin Tooth migration honors existing physical supply and seals the bound
  const g=game();
  Object.assign(g.campaign,{ironOreStock1061:3,refinedIronStock1061:4,steelIngotStock1061:6,obsidianStock1061:3,
   hardwoodStock1061:3,leatherHideStock1061:3,fineLeatherStock1061:3,linenClothStock1061:3,dwarvenSteelStock1061:3,
-  goblinBannerScrapStock1061:3,fineSilkStock1061:3,manaCrystalStock1061:2,spiritEssenceStock1061:2,blessedSilverStock1061:2});
+  goblinBannerScrapStock1061:3,fineSilkStock1061:3,manaCrystalStock1061:2,spiritEssenceStock1061:2,blessedSilverStock1061:2,dragonScaleFragmentStock1061:2});
  g.lootDeck=['LT015'];
  g.lootDiscard=['LT072'];
  g.inventory.Rowan=[{key:'loot:LT072',kind:'loot',id:'LT072',qty:1}];
@@ -1308,4 +1311,92 @@ test('Heavy Crossbow spends physical Spider Silk and transfers available Uncommo
  assert.deepEqual(g.equipmentDecks.Uncommon,['EQ079']);
  assert.deepEqual(g.inventory.Rowan,[{key:'equipment:EQ054',kind:'equipment',id:'EQ054',qty:1}]);
  assert.equal(g.heroRuntimeStates.Rowan.actions,2);
+});
+
+const dragonRecipes=[
+ ['CR103','EQ094','Legendary',250,8,'Legendary Forge',[['LT191',2],['LT037',1],['LT070',1]]],
+ ['CR106','EQ008','Legendary',300,9,'Legendary Forge',[['LT037',2],['LT191',2],['LT155',1]]],
+ ['CR110','EQ033','Epic',205,6,'Arcane Forge',[['LT039',3],['LT191',1],['LT044',1]]],
+ ['CR125','EQ059','Legendary',300,9,'Legendary Forge',[['LT100',2],['LT191',2],['LT155',1]]],
+];
+const dragonLoot=(id,qty)=>({key:'loot:'+id,kind:'loot',id,qty});
+function dragonCrafter(id,resultId,rarity){
+ const g=crafter(id),c=g.campaign;
+ Object.assign(c,{currentQuest:'Q036',activeEvent:'WE012',instanceId32537:'dragon-forge',day:7,
+  lastQuestOutcome:{quest:'Q036',event:'WE012',day:6,outcome:'Completed'},questStatus:{Q025:'Completed',Q036:'Completed'},
+  professionMastery3280:{Blacksmithing:10},questRewardReceipts33622:{
+   reachedArcane:{quest:'Q025',event:'WE009',instance:'dragon-forge'},
+   reachedLegendary:{quest:'Q036',event:'WE012',instance:'dragon-forge',source:'mountain-heart-choice',mountainHeartChoice:'Seal'},
+  },serviceAccess:{L089:true}});
+ g.roomAuthority3300={};
+ c.downtimeActivityToken3252=rules.token(g);
+ g.heroRuntimeStates={Rowan:{x:0,y:0,hp:12,actions:2}};
+ g.tiles={'0,0':{id:'L089',name:'High Forge',revealed:true,enemies:[]}};
+ g.lootDeck=[];g.lootDiscard=[];
+ g.equipmentDecks={[rarity]:[resultId]};
+ if(id==='CR103')g.inventory.Rowan.push(dragonLoot('LT155',1));
+ return g;
+}
+
+test('All four Dragon Scale recipes use LT191, preserve printed requirements, and reserve the exact Forge result',()=>{
+ for(const [id,resultId,rarity,baseGold,actions,tool,materials] of dragonRecipes){
+  const g=dragonCrafter(id,resultId,rarity),recipe=rules.recipe(id);
+  assert.deepEqual(recipe.materials.map(x=>[x.id,x.qty]),materials);
+  assert.equal(recipe.tool,tool);assert.equal(recipe.gold,baseGold);assert.equal(recipe.actions,actions);
+
+  const unavailable=structuredClone(g);unavailable.equipmentDecks[rarity]=[];
+  assert.match(rules.craftState(unavailable,'Rowan',id).error,new RegExp(rarity+' Equipment Deck'));
+  unchangedAfterError(unavailable,()=>rules.craft(unavailable,'Rowan',id));
+  const wrongMaterial=structuredClone(g);
+  wrongMaterial.inventory.Rowan.find(row=>row.id==='LT191').id='LT060';
+  assert.match(rules.craftState(wrongMaterial,'Rowan',id).error,/Missing Dragon Scale Fragment/);
+  unchangedAfterError(wrongMaterial,()=>rules.craft(wrongMaterial,'Rowan',id));
+
+  const locked=structuredClone(g);
+  if(tool==='Legendary Forge')delete locked.campaign.questRewardReceipts33622.reachedLegendary;
+  else delete locked.campaign.questRewardReceipts33622.reachedArcane;
+  assert.match(rules.craftState(locked,'Rowan',id).error,new RegExp(tool));
+  const result=rules.craft(g,'Rowan',id);
+  assert.equal(result.error,undefined,id);
+  assert.equal(result.goldSpent,baseGold-(id==='CR103'?0:5));
+  assert.equal(g.heroRuntimeStates.Rowan.actions,2);
+  assert.deepEqual(g.lootDiscard,materials.flatMap(([ingredient,quantity])=>Array(quantity).fill(ingredient)));
+  assert.deepEqual(g.equipmentDecks[rarity],[]);
+  assert.equal(g.inventory.Rowan.some(row=>row.id===resultId&&row.kind==='equipment'),true);
+  assert.equal(g.inventory.Rowan.some(row=>row.id==='LT155'),id==='CR103');
+ }
+});
+
+test('Dragon Scale and Mythril keep the existing Crystal of Creation Rare/Epic material rules',()=>{
+ const [id,resultId,rarity]=dragonRecipes[1],g=dragonCrafter(id,resultId,rarity);
+ g.inventory.Rowan.find(row=>row.id==='LT037').qty=1;
+ assert.match(rules.craftState(g,'Rowan',id).error,/Missing Mythril Ore: 1\/2/);
+ g.inventory.Rowan.push(dragonLoot('LT159',1));
+ assert.deepEqual(rules.craftState(g,'Rowan',id).materialSubstitution,{id:'LT037',qty:1});
+ assert.equal(rules.craft(g,'Rowan',id).error,undefined);
+ assert.deepEqual(g.lootDiscard,['LT037','LT191','LT191','LT155']);
+
+ const lance=dragonCrafter('CR110','EQ033','Epic');
+ lance.inventory.Rowan=lance.inventory.Rowan.filter(row=>row.id!=='LT191');
+ lance.inventory.Rowan.push(dragonLoot('LT159',1));
+ assert.deepEqual(rules.craftState(lance,'Rowan','CR110').materialSubstitution,{id:'LT191',qty:1});
+});
+
+test('Existing standard Loot gains exactly two scoped Dragon Scale cards once without opening sealed supplies',()=>{
+ const g=game();
+ Object.assign(g.campaign,{ironOreStock1061:3,refinedIronStock1061:4,steelIngotStock1061:6,obsidianStock1061:3,hardwoodStock1061:3,
+  leatherHideStock1061:3,fineLeatherStock1061:3,linenClothStock1061:3,dwarvenSteelStock1061:3,goblinBannerScrapStock1061:3,goblinToothStock1061:3,fineSilkStock1061:3,
+  manaCrystalStock1061:2,spiritEssenceStock1061:2,blessedSilverStock1061:2});
+ g.lootDeck=['LT060'];g.lootDiscard=[];
+ const sealed=structuredClone(g);
+ sealed.sealedLootDeck=true;
+ rules.migrateExpandedMaterialStock(sealed);
+ assert.deepEqual(sealed.lootDeck,['LT060']);
+ assert.equal(sealed.campaign.dragonScaleFragmentStock1061,undefined);
+ rules.migrateExpandedMaterialStock(g);
+ assert.deepEqual(g.lootDeck,['LT060','LT191','LT191']);
+ assert.equal(g.campaign.dragonScaleFragmentStock1061,2);
+ const reloaded=JSON.parse(JSON.stringify(g));
+ rules.migrateExpandedMaterialStock(reloaded);
+ assert.deepEqual(reloaded,g);
 });

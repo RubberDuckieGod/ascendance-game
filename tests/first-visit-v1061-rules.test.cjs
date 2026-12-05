@@ -141,3 +141,44 @@ test('L035 repairs one carried Common Broken Equipment without refreshing anythi
 test('L052 moves only to a revealed Road using no base Action',()=>{const g=fresh('L052');g.tiles['0,0'].edges={E:1};g.tiles['1,0']={id:'L001',terrain:'Road',edges:{W:1},enemies:[]};F.entry(g,'0,0','Aldric');assert.ok(run(g,'choose',{option:0,target:'Aldric'}).pending);assert.equal(run(g,'pick',{indices:[0]}).fvMove.to,'1,0');assert.equal(g.hero.x,1);assert.equal(g.actions,3)});
 test('L207 excludes unvisited destination',()=>{const g=fresh('L207');g.tiles['0,0'].edges={E:1};g.tiles['1,0']={id:'L003',terrain:'Road',edges:{W:1},enemies:[],visited:false};F.entry(g,'0,0','Aldric');assert.equal(F.offers(g,'Aldric')[0].options.length,0);g.tiles['1,0'].visited=true;assert.ok(F.offers(g,'Aldric')[0].options.some(o=>o.target==='Aldric'&&o.index===0));assert.ok(F.offers(g,'Aldric')[0].options.some(o=>o.target==='Lyra'&&o.index===0))});
 test('L226 cannot spend explicitly Equipment-granted Status',()=>{const g=fresh('L226');g.conditions=['Focused','Inspired'];g.statusDurations33628={Focused:{sources:[{source:'equipment:EQ001'}]},Inspired:{sources:[{source:'Hero Card'}]}};F.entry(g,'0,0','Aldric');const r=run(g,'choose',{option:0,target:'Aldric'});assert.deepEqual(r.pending.options,['Remove Inspired; draw 1 Hero card']);assert.ok(run(g,'pick',{indices:[0]}).resolved);assert.ok(S.has(g,'Focused'));assert.ok(!S.has(g,'Inspired'))});
+
+test('Ancient Dragon Hoard preserves its three original choices and keeps both fragments exclusive to the exact option',()=>{
+ const R=require('../public/first-visit-rules-v1061.js'),hoard=R.afterEncounterReward('L050');
+ function game(){
+  return {campaign:{currentQuest:'Q034'},partyHeroes:['Rowan','Aldric'],activeHero:'Rowan',round:1,phase:'Hero Phase',
+   tiles:{'1,0':{id:'L050',name:"Dragon's Perch",terrain:'Mountain',type:'Mountain Peak',traits:['Outdoor','Mountain Peak'],enemies:[]}},
+   hero:{x:0,y:0},hp:10,heroRuntimeStates:{Rowan:{hp:9,maxHp:9,actions:2,x:1,y:0}},
+   gold:0,inventory:{Rowan:[]},lootDeck:['LT001','LT002','LT191','LT191','LT153'],
+   equipmentDecks:{Common:['EQ001'],Legendary:['EQ094'],'Legendary Artifact':['EQ020']}};
+ }
+ const take=(g,choice)=>hoard.award(g,g.tiles['1,0'],'Rowan',choice,{random:()=>0.9});
+ const g=game();
+ assert.deepEqual(hoard.options(g,g.tiles['1,0'],'Rowan').map(row=>[row.id,row.available]),[
+  ['equipment',true],['loot',true],['gold',true],['dragon-scale',true],
+ ]);
+ assert.deepEqual(take(g,'dragon-scale'),{name:'Ancient Dragon Hoard',choice:'dragon-scale',itemIds:['LT191','LT191']});
+ assert.deepEqual(g.inventory.Rowan,[{key:'loot:LT191',kind:'loot',id:'LT191',qty:2}]);
+ assert.deepEqual(g.lootDeck,['LT001','LT002','LT153']);
+ assert.equal(g.gold,0);
+ assert.equal(g.heroRuntimeStates.Rowan.actions,2);
+ assert.ok(take(g,'dragon-scale').error);
+
+ const ordinary=game();
+ assert.deepEqual(take(ordinary,'loot').itemIds.sort(),['LT001','LT002']);
+ assert.deepEqual(ordinary.lootDeck,['LT191','LT191','LT153']);
+ const equipment=game();
+ assert.deepEqual(take(equipment,'equipment').itemIds,['EQ094']);
+ assert.deepEqual(take(equipment,'equipment').itemIds,['EQ001']);
+ assert.deepEqual(equipment.equipmentDecks['Legendary Artifact'],['EQ020']);
+ const gold=game();
+ assert.deepEqual(take(gold,'gold'),{name:'Ancient Dragon Hoard',choice:'gold',gold:100,itemIds:[]});
+ assert.equal(gold.gold,100);
+ assert.deepEqual(gold.lootDeck,game().lootDeck);
+ const sealed=game();
+ sealed.lootDeck=['LT191',{id:'LT191',qty:1,sealed:true}];
+ const before=structuredClone(sealed);
+ assert.ok(take(sealed,'dragon-scale').error);
+ assert.deepEqual(sealed,before);
+ sealed.tiles['1,0'].enemies.push({hp:1});
+ assert.equal(hoard.options(sealed,sealed.tiles['1,0'],'Rowan').length,0);
+});
