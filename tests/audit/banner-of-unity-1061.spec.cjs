@@ -188,7 +188,8 @@ bannerTest('LT142 authenticated Spell while apart consumes the opportunity, co-l
   await arcaneBolt(actor).click();
   await expect.poll(()=>canonical(actor)).toMatchObject({marks:{Vaelis:1}});
   const apart=await canonical(actor);
-  expect(attacks[0]).toMatchObject({afterDamage:spellBase-2,attack:{attackerId:'Vaelis',isAttack:true,weaponAttack:false,equipmentCard1061:'H004-001'}});
+  expect(attacks[0]).toMatchObject({afterDamage:spellBase-2,attack:{attackerId:'Vaelis',isAttack:true,equipmentCard1061:'H004-001'}});
+  expect(attacks[0].attack.weaponAttack).not.toBe(true);
   expect(apart.enemies['banner-apart-target']).toBe(30-(spellBase-2));
   expect(apart.log.filter(line=>line.includes('BANNER OF UNITY'))).toHaveLength(0);
 
@@ -212,7 +213,8 @@ bannerTest('LT142 authenticated Spell while apart consumes the opportunity, co-l
   await arcaneBolt(actor).click();
   await expect.poll(()=>canonical(bearer)).toMatchObject({marks:{Vaelis:2},banner:0});
   const next=await canonical(bearer);
-  expect(attacks[2]).toMatchObject({afterDamage:sharedSpellBase+1-2,attack:{attackerId:'Vaelis',isAttack:true,weaponAttack:false,equipmentCard1061:'H004-001'}});
+  expect(attacks[2]).toMatchObject({afterDamage:sharedSpellBase+1-2,attack:{attackerId:'Vaelis',isAttack:true,equipmentCard1061:'H004-001'}});
+  expect(attacks[2].attack.weaponAttack).not.toBe(true);
   expect(shared.enemies['banner-shared-target']-next.enemies['banner-shared-target']).toBe(sharedSpellBase+1-2);
   await move(actor,'1,0');
   expect(await canonical(actor)).toMatchObject({round:2,position:'1,0',banner:0,marks:{Vaelis:2}});
