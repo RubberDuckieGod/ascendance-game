@@ -2479,7 +2479,7 @@ function renderAdventureLog(){let el=$('#log');if(!el||!g)return;let rows=Array.
 function log(x){let el=$('#log');if(g&&!/^STATE: restored shared-game snapshot/.test(String(x))){if(!Array.isArray(g.adventureLog))g.adventureLog=[];g.adventureLog.unshift(String(x));if(g.adventureLog.length>250)g.adventureLog.length=250;}if(el){let d=document.createElement('div');d.textContent=x;el.prepend(d)}}
 function rot(e,n){let x={...e};while(n--)x={N:x.W,E:x.N,S:x.E,W:x.S};return x}
 function livingEnemies(t){return (t.enemies||[]).filter(e=>e.hp>0)}
-function isDifficult(t){return (t.traits||[]).includes('Difficult Terrain')} function engaged(){return livingEnemies(cur()).length>0} function busy(){return !!(pLoc||pSearch||pEnc||scoutKitLocalOffer1061()||window.ascRoomScoutKitPending1061?.())}
+function isDifficult(t){return (t.traits||[]).includes('Difficult Terrain')} function engaged(){return livingEnemies(cur()).length>0} function busy(){return !!(pLoc||pSearch||pEnc||scoutKitLocalOffer1061()||window.ascRoomScoutKitPending1061?.()||window.ascTomeOffer1061?.())}
 function envTerms(t){return [t.terrain,t.type,...(t.traits||[])].filter(Boolean)}
 function accepts(a,b){let bt=envTerms(b);return (a.can||[]).some(x=>bt.includes(x))}
 function originCompatible(origin,newTile){const rules=window.ascLocationQuestRules33627;return accepts(origin,newTile)||rules?.q009RouteLink(g,origin,newTile)||rules?.q055RouteLink(g,origin,newTile)||rules?.q060RouteLink(g,origin,newTile)}
@@ -3496,7 +3496,7 @@ function lobbyShow(which){
  if(which==='join')lobbyEl('lobbyJoin')?.classList.remove('hidden');
  if(which==='manage')lobbyEl('lobbyManage')?.classList.remove('hidden');
 }
-function lobbyClose(){lobbyEl('gameLobby')?.classList.add('hidden')}
+function lobbyClose(){lobbyEl('gameLobby')?.classList.add('hidden');window.ascRenderTome1061?.()}
 function returnToLobby(){
  if(!confirm('Return to the Main Menu? Your current game remains in memory, but save first if you want a portable save file.'))return;
  lobbyShow();lobbyEl('gameLobby')?.classList.remove('hidden');
@@ -3642,7 +3642,7 @@ document.addEventListener('DOMContentLoaded',()=>{
 });
 
 function init(scenario='Q003',initialParty=['Aldric','Lyra','Seraphine']){closeEnemyInspection1072(false);let scenarioPools={Q001:['L001','L003','L006','L007','L017','L036','L043','L047'],Q002:['L001','L003','L004','L007','L010','L013','L043','L047'],Q003:['L001','L002','L003','L005','L009','L017','L036','L043']};Object.entries(QUEST_RUNTIME_DATA).forEach(([id,d])=>scenarioPools[id]=d.pool);let scenarioPool=scenarioPools[scenario]||scenarioPools.Q003;g={partyHeroes:[...initialParty],adventureLog:[],round:1,phase:'Hero Phase',actions:3,hp:12,maxHp:12,armor:3,gold:0,kills:0,hero:{x:0,y:0},difficultPrepared:false,reactionsUsed:0,tiles:{},pool:shuffle(LOCS.filter(x=>scenarioPool.includes(x.id)).map(x=>({...x,edges:{...x.edges},searchCount:0,visited:false,enemies:[]}))),searchDeck:shuffle(SEARCH.map(x=>({...x}))),encDeck:shuffle(ENCS.map(x=>({...x}))),encDiscard:[],heroDeck:buildAldricDeck(),heroHand:[],heroDiscard:[],lyraDeck:buildLyraDeck(),lyraHand:[],lyraDiscard:[],seraphineDeck:buildSeraphineDeck(),seraphineHand:[],seraphineDiscard:[],armorBuff:0,holdLine:false,unyielding:false,lastBastion:false,inspired:false,activeHero:'Aldric',holdFast:false,shieldEscort:false,lyra:{name:'Lyra Nightshade',hp:8,maxHp:8,armor:1,attack:4,actions:3,x:0,y:0,threat:0,stealth:false,conditions:[],vanishUntargetable:false},seraphine:{name:'Seraphine Oathkeeper',hp:11,maxHp:11,actions:3,x:0,y:0,conditions:[],oathboundRound:0,attackedSinceTurn:false,allyDamagedRound:0},shadowSignal:false,shadowSignalDefeatDrawUsed:false,quickDrawUsed:false,caseAreaRevealPending:false,caseAreaRevealsRemaining:0,campaign:{activeEvent:'WE001',day:1,downtime:false,questStatus:{Q001:'Available',Q002:'Available',Q003:'Available'},currentQuest:scenario,history:[],effects:[],campaignEnded:false,heroFates:{},q001:{villagers:4,rescued:0,lost:0,fires:0,lookoutRevealed:false,captainSpawned:false,captainDefeated:false,resolved:false},q002:{caravanRevealed:false,wagons:[],reinforcementCount:0,captainSpawned:false,captainDefeated:false,manifestClaimed:false,strongboxKeyClaimed:false,strongboxOpened:false,resolved:false},q003:{watchtowerRevealed:false,spawned:false,beaconLit:false,emptyRounds:0,resolved:false}},inventory:{Aldric:[],Lyra:[],Seraphine:[]},equipped:{Aldric:{Weapon:null,Armor:null,Accessory:[]},Lyra:{Weapon:null,Armor:null,Accessory:[]},Seraphine:{Weapon:null,Shield:null,Armor:null,Accessory:[]}},partyQuestItems:[],lootDeck:null,lootDiscard:[],equipmentDecks:null,reputation:0,xp:{Aldric:0,Lyra:0,Seraphine:0},levels:{Aldric:1,Lyra:1,Seraphine:1}};g.tiles['0,0']={id:'L000',name:'Stonebrook',terrain:'Village',can:['Forest','Road','River','Meadow'],traits:['Settlement','Safe Haven','Civilized'],type:'Village',edges:{N:1,E:1,S:1,W:1},required:null,searchLimit:1,searchCount:0,visited:true,enc:false,enemies:[]};pLoc=pSearch=pEnc=selected=null;skipLoc=[];skipSearch=[];$('#log').innerHTML='';['#locDraw','#searchDraw','#encPanel','#enemyPanel'].forEach(x=>$(x).classList.add('hidden'));log('Quest begins. Aldric Hero Deck shuffled: 30 cards, including 2 Shield Escort.');if(scenario==='Q001'){q001Setup();log('Q001: Objective — defeat the Goblin Captain, rescue at least 2 Villagers, and keep Stonebrook below 5 Fire Tokens.')}else if(scenario==='Q002'){log('Q002: Objective — reveal Merchant Caravan, rescue both Wagons, and deliver at least 4 total Supply to Stonebrook.')}else if(scenario==='Q003')log('Q003: Objective — defeat all enemies occupying Fallen Watchtower and light the Beacon.');else {let d=QUEST_RUNTIME_DATA[scenario];if(d){log(`${scenario}: Objective — ${d.win}`);if(d.blocker)log(`${scenario} SOURCE BLOCKER: ${d.blocker}`);}}if(isPartyHero('Aldric')){drawHeroCards(5);log('Aldric draws an opening hand of 5 cards.')}if(isPartyHero('Lyra')){drawLyraCards(5);log('Lyra draws an opening hand of 5 cards.')}if(isPartyHero('Seraphine')){drawSeraphineCards(5);log('Seraphine draws an opening hand of 5 cards.')}ensureLootState();render()}
-function render(){window.ascRenderExplorerCompass1061?.();settleGoblinSignalSearch1061();refreshHeroLevels(false);renderAdventureLog();placeHeroDeckPanels();placeExploreDrawPanel();placeEventDrawPanels();
+function render(){window.ascRenderExplorerCompass1061?.();window.ascRenderTome1061?.();settleGoblinSignalSearch1061();refreshHeroLevels(false);renderAdventureLog();placeHeroDeckPanels();placeExploreDrawPanel();placeEventDrawPanels();
  ['Aldric','Lyra','Seraphine'].forEach(h=>{let p=$('#'+h.toLowerCase()+'DeckPanel'),b=$('#active'+h);if(p)p.style.display=isPartyHero(h)?'':'none';if(b)b.style.display=isPartyHero(h)?'':'none'});
  renderCampaign();ensureLootState();if(!$('#inventoryOverlay').classList.contains('hidden'))renderInventory();applyRemoteOwnership();let t=activeTile();renderHand();renderLyraHand();renderSeraphineHand();renderParty();$('#phase').textContent=`Round ${g.round} · ${g.phase}`;
 let ch=controlledHero(),isLyra=ch==='Lyra',isSeraphine=ch==='Seraphine';
@@ -4010,6 +4010,11 @@ function place(o){
  if(revealedTile.id==='L006')setupQ001Lookout(revealedTile,o.x,o.y);
  if(revealedTile.id==='L047')q002SetupCaravan(revealedTile,o.x,o.y);genericQuestReveal(revealedTile,o.x,o.y);
  if(skipLoc.length){g.pool.push(...skipLoc);shuffle(g.pool);log('Skipped tiles returned and reshuffled.')}
+ if(!(mpMode==='remote'&&mpRoom)){
+  const oldGold=g.goldLedger1067||window.ascHotfix1067?.ledger(g);
+  const relics=window.ascLocationQuestRules33627?.explorationRelics1061.record(g,revealingHero,key(o.x,o.y),{ordinaryExplore:!wasCase&&!specialReveal});
+  if(relics?.gold)window.ascHotfix1067?.ledger(g,oldGold,{source:'Location reveal',hero:revealingHero,cardId:'LT138',detail:'Cartographer’s Journal'});
+ }
  pLoc=null;skipLoc=[];g.caseAreaRevealPending=false;g.specialLocationReveal=null;g.pendingExploreHero3257=null;$('#locDraw').classList.add('hidden');render();
  // Placement is a committed shared-map mutation. Push it immediately so every remote client
  // sees the exact tile position/rotation chosen by the exploring player instead of waiting
@@ -10141,8 +10146,62 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
   button.onclick=()=>current.roomAuthority3305?window.ascUseRoomCompass1061?.():offerExplorerCompass3304(hero,origin);
  };
 
- // LT138 + LT145 — new Location reveal hooks.
- const place0=window.place;window.place=function(o){let h=(g?.specialLocationReveal?.hero&&isPartyHero(g.specialLocationReveal.hero))?g.specialLocationReveal.hero:(isPartyHero(g?.pendingExploreHero3257)?g.pendingExploreHero3257:controlledHero()),normalExplore=!g?.caseAreaRevealPending&&!g?.specialLocationReveal,t=pLoc,r=place0.apply(this,arguments),sk=scenarioKey();if(t){if(partyHeroes().some(x=>hasRelic(x,'LT138'))&&!st().cartographerAwarded[sk]){st().cartographerAwarded[sk]=true;g.gold=(g.gold||0)+10;log(`CARTOGRAPHER'S JOURNAL: first new Location revealed this Scenario — party gains 10 Gold.`)}if(normalExplore&&hasRelic(h,'LT145')&&g.pool?.length){let top=g.pool[0],leave=confirm(`Tome of Forgotten Lore: top Location is ${top.id} — ${top.name}.\nOK = leave it on top. Cancel = place it on the bottom.`);if(!leave){g.pool.push(g.pool.shift());log(`TOME OF FORGOTTEN LORE: ${top.name} placed on the bottom of the Location Deck.`)}else log(`TOME OF FORGOTTEN LORE: ${top.name} left on top of the Location Deck.`)}}try{render();mpScheduleState()}catch(_){}return r};
+ // The Tome offers only the acting player's exact, still-current top card.
+ let tomeDialog1061=null,tomePeek1061=null,tomeWaiting1061=false;
+ const tomeRules1061=()=>window.ascLocationQuestRules33627?.explorationRelics1061;
+ const tomeHero1061=()=>mpMode==='remote'&&mpRoom?mpRole:controlledHero();
+ window.ascTomeOffer1061=()=>g?.phase==='Hero Phase'?tomeRules1061()?.offer(g,tomeHero1061()):null;
+ async function chooseTome1061(offer,choice){
+  if(tomeWaiting1061)return;
+  const h=tomeHero1061();
+  tomeWaiting1061=true;
+  try{
+   if(mpMode==='remote'&&mpRoom){
+    if(!mpConnected()||!mpJoinReady){log('Reconnect to resolve the Tome of Forgotten Lore.');return;}
+    const ack=await window.ascExplorationCommand33615('TOME_CHOOSE_1061',{offerId:offer.id,choice},true);
+    if(ack?.exploration)window.ascExplorationApply33615(ack.exploration,'tome-choice');
+    if(!ack||ack.rejected)log(ack?.reason||'The room did not confirm the Tome choice.');
+   }else{
+    const result=tomeRules1061().choose(g,h,{id:offer.id,choice});
+    if(result.error)log(result.error);
+    else mpScheduleState();
+   }
+  }finally{tomeWaiting1061=false;render()}
+ }
+ window.ascRenderTome1061=function(){
+  const offer=window.ascTomeOffer1061();
+  if(!offer||pLoc||pSearch||pEnc||!document.querySelector('#gameLobby')?.classList.contains('hidden')){
+   if(tomeDialog1061?.open)tomeDialog1061.close();
+   if(!offer)tomePeek1061=null;
+   return;
+  }
+  if(!tomeDialog1061){
+   tomeDialog1061=document.createElement('dialog');tomeDialog1061.id='tomeOfForgottenLore1061';
+   tomeDialog1061.setAttribute('aria-labelledby','tomeOfForgottenLoreTitle1061');
+   document.body.append(tomeDialog1061);
+   tomeDialog1061.addEventListener('cancel',event=>{
+    event.preventDefault();
+    const current=window.ascTomeOffer1061();if(current)chooseTome1061(current,'skip');
+   });
+  }
+  const title=document.createElement('h2');title.id='tomeOfForgottenLoreTitle1061';title.textContent='Tome of Forgotten Lore';
+  const text=document.createElement('p'),seen=tomePeek1061===offer.id;
+  text.textContent=seen?offer.top.name:'Look at the top Location in the Exploration Deck?';
+  tomeDialog1061.replaceChildren(title,text);
+  function button(label,action){
+   const item=document.createElement('button');item.type='button';item.textContent=label;
+   item.disabled=tomeWaiting1061||mpMode==='remote'&&!!mpRoom&&!mpConnected();
+   item.onclick=action;tomeDialog1061.append(item);
+  }
+  if(seen){
+   button('Leave on top',()=>chooseTome1061(offer,'top'));
+   button('Move to bottom',()=>chooseTome1061(offer,'bottom'));
+  }else{
+   button('Look at top Location',()=>{tomePeek1061=offer.id;window.ascRenderTome1061()});
+   button('Skip',()=>chooseTome1061(offer,'skip'));
+  }
+  if(!tomeDialog1061.open)tomeDialog1061.showModal();
+ };
 
  // LT142 / LT143 — Attack hooks for Basic Attack and every Hero-specific attack engine.
  const attack0=window.attack;window.attack=function(){let h=controlledHero(),eligible=bannerEligible(h),captured=null,beforeA=actions(h),oldChoose=window.chooseWeaponTarget,oldAV=window.activeAttackValue;if(typeof oldChoose==='function')window.chooseWeaponTarget=function(){let q=oldChoose.apply(this,arguments);captured=q;return q};if(eligible&&typeof oldAV==='function')window.activeAttackValue=function(){return oldAV.apply(this,arguments)+1};let r;try{r=attack0.apply(this,arguments)}finally{window.chooseWeaponTarget=oldChoose;window.activeAttackValue=oldAV}if(captured&&actions(h)<beforeA&&eligible)consumeBanner(h);if(captured?.en?.hp>0&&actions(h)<beforeA)priestPost(h,captured.en,captured.t,'Basic Attack');return r};
@@ -10311,6 +10370,10 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
      g.pool=clone(data.pool||[]);g.searchDeck=clone(data.searchDeck||[]);g.encDeck=clone(data.encDeck||[]);g.encDiscard=clone(data.encDiscard||[]);g.tiles=g.tiles||{};
      if(Array.isArray(data.explorationDiscard3304))g.explorationDiscard3304=clone(data.explorationDiscard3304);
      if(Object.hasOwn(data,'compassUsed1061'))(g.relicQuest3304??={}).compassUsed=clone(data.compassUsed1061);
+     if(Object.hasOwn(data,'explorationRelics1061')){
+       if(data.explorationRelics1061)g.explorationRelics1061=clone(data.explorationRelics1061);
+       else delete g.explorationRelics1061;
+     }
      if(Object.hasOwn(data,'searchShortcut1061')){
        if(data.searchShortcut1061===null)delete g.searchShortcut1061;
        else g.searchShortcut1061=clone(data.searchShortcut1061);
