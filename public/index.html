@@ -4445,10 +4445,11 @@ async function reactionWindow(enemy,die,rawDamage,calculation){
  return new Promise(resolve=>{
   let ov=$('#reactionOverlay'),use=$('#useReaction'),decline=$('#declineReaction');
   const generalActions=g.actions-Number(g.attackOnlyActions||0);
-  let rs=calculation?.deferRaiseShield?calculation.shieldCard:findHandCard('Raise Shield'),br=calculation?.shieldOnly?null:findHandCard('Brace');
+  let rs=calculation?.deferRaiseShield?calculation.shieldCard:findHandCard('Raise Shield');
+  let br=calculation?.shieldOnly?null:calculation?.deferBrace?calculation.braceCard:findHandCard('Brace');
   let choices=[];
   if(rs&&generalActions>=1)choices.push({card:rs,name:'Raise Shield',cost:1,bonus:2,discardAfterAttack:!!calculation?.deferRaiseShield});
-  if(br&&generalActions>=2)choices.push({card:br,name:'Brace',cost:2,bonus:3});
+  if(br&&generalActions>=2)choices.push({card:br,name:'Brace',cost:2,bonus:3,discardAfterAttack:!!calculation?.deferBrace});
   $('#reactionText').innerHTML=`<b>${enemy.name}</b> is attacking Aldric.<br><br>Roll ${die} + Attack ${calculation?.attack??effAttack(enemy)} − Armor ${calculation?.armor??aldricArmor()} = <b>${rawDamage} damage</b>.<br><br>${choices.length?'Available: '+choices.map(x=>`<b>${x.name}</b> (${x.cost} Action${x.cost>1?'s':''}, +${x.bonus} Armor)`).join('<br>'):'No playable defensive Reaction is in hand.'}<br><br>Aldric has <b>${g.actions} Action(s)</b> remaining.`;
   use.textContent=choices.length===1?`Use ${choices[0].name} — ${choices[0].cost} Action${choices[0].cost>1?'s':''}`:choices.length>1?'Choose Defensive Reaction':'No Reaction Available';
   use.disabled=!choices.length;ov.classList.remove('hidden');

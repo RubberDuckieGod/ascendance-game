@@ -123,7 +123,7 @@ test('Brace Ignite’s preceding Ward and Zeal consumption is projected into the
  const {g,cast,enemy}=setup({hp:9});
  Object.assign(enemy,structuredClone(W.C.get('E109')),{enemyId:'E109',hp:9,conditions:['Ward']});
  g.equipped.Vaelis.Weapon='EQ019';g.equipped.Aldric.Weapon='EQ006';
- g.actions=2;g.heroHand=[{id:'H001-010',uid:'physical-brace'}];
+ g.actions=2;g.heroHand=[{id:'H001-010',uid:'physical-brace',cost:2,speed:'Reaction'}];
  const castPlay=Room.offer(g,cast),brace=Brace.play(g,cast.enemyId,'physical-brace');
  const counter=Brace.counter(g,brace,{heroHpBefore:9,heroHpAfter:6,heroKey:'0,0',enemyKey:'0,0'});
  const attack={attackerId:'Aldric',attackerKind:'hero',isAttack:true,weaponAttack:true,damageType:'Physical'};
@@ -145,7 +145,7 @@ test('Aldric’s paid Brace counter settles actual Deep Wounds and Ward on the o
  const Brace=require('../room-brace-reaction-1061.js');
  const {g,cast,enemy}=setup({hp:8});
  g.equipped.Aldric.Weapon='EQ019';g.roomAuthority3300={};g.actions=2;
- g.heroHand=[{id:'H001-010',uid:'physical-brace'}];
+ g.heroHand=[{id:'H001-010',uid:'physical-brace',cost:2,speed:'Reaction'}];
  const brace=Brace.play(g,cast.enemyId,'physical-brace');
  const counter=Brace.counter(g,brace,{heroHpBefore:9,heroHpAfter:6,heroKey:'0,0',enemyKey:'0,0'});
  const attack={attackerId:'Aldric',attackerKind:'hero',isAttack:true,weaponAttack:false,damageType:'Physical'};

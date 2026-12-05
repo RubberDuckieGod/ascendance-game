@@ -151,3 +151,18 @@ test('EQ016 Brace replays only Aldric’s approved Greataxe and exact untyped He
   recklessAssault1061:{heroHpBefore:8,heroHpAfter:8}};
  assert.equal(Brace.settle(game,approved,prevented).recklessBrace1061.heroHpAfter,8);
 });
+
+test('H001-010 Brace requires the physical two-Action Reaction and a hit strictly above two Damage for the free Attack',()=>{
+ const {game,hit}=fixture(),{heroHand:[card]}=game;
+ game.equipped.Aldric={Weapon:null,Shield:null};
+ assert.equal(Brace.play(game,'original-raider',card.uid).cardUid,card.uid);
+ for(const held of [{...card,cost:1},{...card,speed:'Action'},{...card,id:'H001-007'}]){
+  assert.match(Brace.play({...game,heroHand:[held]},'original-raider',card.uid).error,/exact Brace card/);
+ }
+ assert.match(Brace.play({...game,heroHand:[card,{...card}]},'original-raider',card.uid).error,/exact Brace card/);
+ const paid=Brace.play(game,'original-raider',card.uid);
+ for(const damage of [0,1,2])assert.match(Brace.counter(game,paid,{...hit,heroHpAfter:hit.heroHpBefore-damage}).error,/more than two damage/);
+ assert.equal(Brace.counter(game,paid,hit).heroHpAfter,8);
+ assert.match(Brace.counter(game,{...paid,enemyId:'substitute'},hit).error,/original Enemy/);
+ assert.match(Brace.counter(game,paid,{...hit,heroHpAfter:0}).error,/must survive/);
+});

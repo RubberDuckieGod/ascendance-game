@@ -2478,7 +2478,8 @@ for(const multi of [false,true])test(`${multi?'Two clients':'Solo'}: EQ016 Reckl
    const during=await read(host);
    enemyDamage=Number(ownerOffer.prompt.match(/dealt (\d+) damage/)[1]);
    expect(enemyDamage).toBeGreaterThan(2);
-   expect(during).toMatchObject({health:before.health-enemyDamage,actions:before.actions-card.cost,used:[card.uid]});
+   expect(during).toMatchObject({health:before.health-enemyDamage,actions:before.actions-card.cost,used:[]});
+   expect(await host.evaluate(uid=>g.heroHand.some(held=>held.uid===uid),card.uid)).toBe(true);
    await expect(host.locator('#reactionOverlay')).toBeHidden();
    await expect(reaction.getByRole('button',{name:'Make basic Attack',exact:true})).toBeVisible();
    await reaction.getByRole('button',{name:/Reckless Assault/}).click();
@@ -2516,6 +2517,92 @@ for(const multi of [false,true])test(`${multi?'Two clients':'Solo'}: EQ016 Reckl
   })).catch(()=>null)));
   await info.attach('greataxe-brace-diagnostics',{contentType:'application/json',body:JSON.stringify({diagnostics,dialogs})});
   throw error;
+ }finally{
+  await roundCompletion?.catch(()=>{});
+  await room.close();
+ }
+});
+
+for(const mode of ['two damage','declined three damage','authenticated accepted'])test(`H001-010 Brace pays and discards in order for ${mode}`,async({browser},info)=>{
+ test.setTimeout(65000);
+ const multi=mode==='authenticated accepted',decline=mode==='declined three damage';
+ const room=await setup(browser,{party:multi?['Lyra','Aldric']:['Aldric'],actor:'Aldric',
+  cards:{Aldric:['H001-010']},deckCards:{Aldric:['H001-001','H001-002','H001-003','H001-004','H001-005']},
+  heroes:{Aldric:{hp:12,maxHp:14},Lyra:{key:'2,0',hp:8,maxHp:8}},
+  equipped:{Aldric:{Weapon:null,Shield:null}},enemies:[
+   {id:'E001',patch:{attack:multi?8:decline?7:6,hp:15,max:15,maxHp:15}},
+   {id:'E004',key:'3,0',patch:{conditions:['Stunned']}},
+  ]},multi);
+ const dialogs=[];
+ let roundCompletion;
+ try{
+  const resolver=room.pages[0],owner=room.pages[multi?1:0];
+  owner.removeAllListeners('dialog');
+  owner.on('dialog',dialog=>{
+   dialogs.push(dialog.message());
+   return dialog.dismiss();
+  });
+  if(!multi)await owner.evaluate(()=>{
+   Math.random=()=>0;
+   const original=window.confirm;
+   window.confirm=function(message){
+    if(message.includes('Brace: the Attack dealt'))window.braceCounterWindow={
+     hand:g.heroHand.some(card=>card.id==='H001-010'),discard:g.heroDiscard.some(card=>card.id==='H001-010'),actions:g.actions};
+    return original.call(this,message);
+   };
+  });
+  const view=page=>page.evaluate(()=>({
+   hp:g.hp,actions:g.actions,round:g.round,held:g.heroHand.filter(card=>card.id==='H001-010').map(card=>card.uid),
+   discarded:g.heroDiscard.filter(card=>card.id==='H001-010').map(card=>card.uid),
+   raider:g.tiles['0,0'].enemies.find(enemy=>enemyId322(enemy)==='E001')?.hp,
+   archer:g.tiles['3,0'].enemies.find(enemy=>enemyId322(enemy)==='E004')?.hp,
+   logs:g.adventureLog.slice(0,45),
+  }));
+  const before=await view(owner),[uid]=before.held;
+  expect(before).toMatchObject({hp:12,actions:3,raider:15,discarded:[]});
+  expect(await owner.evaluate(()=>g.heroHand.find(card=>card.id==='H001-010'))).toMatchObject({uid,cost:2,speed:'Reaction'});
+  roundCompletion=finishRound(room);roundCompletion.catch(()=>{});
+  const reaction=owner.locator('#reactionOverlay');
+  await reaction.getByRole('button',{name:/Use Brace — 2 Actions/}).click();
+  let offer;
+  if(multi){
+   await owner.waitForFunction(()=>enemyAudit1074.packets.some(packet=>
+     packet.type==='ENEMY_CHOICE_OFFER1074'&&packet.data.ability==='H001-010.Counter'));
+   offer=await owner.evaluate(()=>enemyAudit1074.packets.find(packet=>
+    packet.type==='ENEMY_CHOICE_OFFER1074'&&packet.data.ability==='H001-010.Counter').data);
+   expect(offer).toMatchObject({hero:'Aldric',responderRole:'Aldric',resolverRole:'Lyra'});
+   await expect(resolver.locator('#reactionOverlay')).toBeHidden();
+   expect(offer.options.map(option=>option.id)).toEqual(['counter','decline']);
+   expect(await view(resolver)).toMatchObject({actions:1,held:[uid],discarded:[],raider:15});
+   await reaction.getByRole('button',{name:'Make basic Attack'}).click();
+  }
+  await roundCompletion;
+  const after=await view(owner);
+  const unbraced=after.logs.find(line=>line.includes('Goblin Raider →')&&line.includes('Pre-Reaction Damage'));
+  const braced=after.logs.find(line=>line.includes('Goblin Raider:')&&line.includes('(Brace included)'));
+  const parse=braced?.match(/(\d+) \+ Attack (\d+) − Aldric Armor (\d+) \(Brace included\) = (\d+) damage/);
+  const match=unbraced?.match(/Effective Armor (\d+)/);
+  expect(parse?.slice(1)).toHaveLength(4);
+  expect(match?.slice(1)).toHaveLength(1);
+  const [die,attack,armor,damage]=parse.slice(1).map(Number);
+  expect(armor).toBe(Number(match[1])+3);
+  expect(damage).toBe(Math.max(1,die+attack-armor));
+  if(!multi){
+   expect(damage).toBe(decline?3:2);
+   expect(dialogs.filter(message=>message.includes('Brace: the Attack dealt'))).toHaveLength(decline?1:0);
+   expect(await owner.evaluate(()=>window.braceCounterWindow)).toEqual(decline?{hand:true,discard:false,actions:1}:undefined);
+  }else expect(damage).toBeGreaterThan(2);
+  const expected={hp:before.hp-damage,round:before.round+1,held:[],discarded:[uid],
+   raider:before.raider-Number(multi),archer:before.archer};
+  for(const page of room.pages)expect(await view(page)).toMatchObject(expected);
+  expect(after.logs.findIndex(line=>line.includes('discards Brace after it resolves'))).toBeLessThan(after.logs.indexOf(braced));
+  if(multi){
+   expect(after.logs.some(line=>line.includes('Brace counterattack')&&line.includes('Goblin Raider'))).toBe(true);
+   await reload(room,1);
+   expect(await view(owner)).toMatchObject(expected);
+  }
+  await info.attach('brace-card-timing-proof',{contentType:'application/json',
+   body:JSON.stringify({mode,uid,before,expected,damage,armor,unbraced,braced,offer,dialogs})});
  }finally{
   await roundCompletion?.catch(()=>{});
   await room.close();
