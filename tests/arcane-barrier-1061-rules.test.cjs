@@ -29,6 +29,28 @@ test('Arcane Barrier pays one exact saved general Action to protect either Hero 
  assert.equal(caster.actions,1);assert.deepEqual(caster.discard,[card]);assert.deepEqual(caster.hand,[]);
  assert.equal(Barrier.play(g,'Aldric',cast.cardUid),null);
 });
+test('An unetched Apprentice’s Staff makes only the first Arcane Barrier free in each Encounter',()=>{
+ const {g,card,cast,enemy,caster}=setup({arcane:false});
+ g.equipped.Vaelis.Weapon='EQ061';
+ g.activeEncounter320={id:'EN001',token:'staff-barrier-1'};
+ enemy.encounterToken='staff-barrier-1';
+ caster.actions=0;
+ const second={...card,uid:'another-arcane-barrier'};
+ caster.hand.push(second);
+ const first=Room.offer(g,cast);
+ assert.equal(first.cost,0);
+ assert.equal(first.staffEncounter,'staff-barrier-1');
+ const next={...cast,enemyId:'neighbor',cardUid:second.uid,hitId:cast.hitId.replace('attacker','neighbor')};
+ assert.equal(Room.offer(g,next,{plays:[first]}),null);
+ const played=Barrier.play(g,cast.defender,cast.cardUid);
+ assert.equal(played.cost,0);
+ assert.equal(caster.actions,0);
+ assert.equal(caster.apprenticeStaffUsedEncounter32611,'staff-barrier-1');
+ assert.equal(Barrier.offer(g,cast.defender),null);
+ g.activeEncounter320.token='staff-barrier-2';
+ enemy.encounterToken='staff-barrier-2';
+ assert.equal(Barrier.offer(g,cast.defender).staffEncounter,'staff-barrier-2');
+});
 test('The Arcane Barrier’s direct damage can recover Vaelis and credit its original attacker exactly once',()=>{
  const {g,card,cast,enemy,neighbor,caster}=setup();
  const proof={...Barrier.play(g,'Aldric',card.uid),enemyId:cast.enemyId};

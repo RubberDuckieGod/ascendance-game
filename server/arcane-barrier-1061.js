@@ -59,7 +59,8 @@ function settle(game,play,witness,{immediate=false,prior=[],ignitions=[],withRul
   retaliation=withRules(trial,()=>Barrier.retaliate(trial,entry.en,play,{vampiricTurn,deepWounds:true,random}));
   if(retaliation?.damage>0&&retaliation.hpAfter>0)onRetaliation?.(trial,entry.en,retaliation,vampiricTurn);
  }
- const receipt={cardUid:play.cardUid,defender:play.defender,enemyId:play.enemyId,hitId:play.hitId,resolved,retaliation};
+ const receipt={cardUid:play.cardUid,defender:play.defender,enemyId:play.enemyId,hitId:play.hitId,resolved,retaliation,
+  ...(play.staffEncounter?{staffEncounter:play.staffEncounter,cost:play.cost}:{})};
  return {receipt,requiresAbsent:resolved&&play.arcane&&enemyHp===null};
 }
 

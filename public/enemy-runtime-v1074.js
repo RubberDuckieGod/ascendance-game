@@ -985,7 +985,7 @@ async function arcaneBarrierChoice1061(game,en,defender){
   const answer=await roomEquipmentDamage(rule.hero,phaseTxnId,'arcaneBarrier1061',{stage:'offer',...proof});
   if(answer.optionId!=='barrier'||!answer.arcaneBarrier1061)return null;
   witness.choiceId=answer.arcaneBarrier1061.choiceId;
- }else if(!confirm(`${en.name} targets ${heroDisplayName(defender)} in Vaelis’s Location.\n\nPlay Arcane Barrier for 1 Action?`))return null;
+ }else if(!confirm(`${en.name} targets ${heroDisplayName(defender)} in Vaelis’s Location.\n\nPlay Arcane Barrier for ${offer.cost===0?'0 Actions':'1 Action'}?`))return null;
  if(G()!==game||!rule.play(game,defender,offer.cardUid,{log}))throw Error('Vaelis’s Arcane Barrier is no longer available.');
  return witness;
 }
@@ -1009,7 +1009,8 @@ async function finishArcaneBarrier1061(game,en,proof,resolved){
    deepWoundsRolls1061:approved?.retaliation?.deepWounds?.rolls}));}finally{damageDepth--;}
  }
  if(approved){
-  const receipt={cardUid:proof.cardUid,defender:proof.defender,enemyId:proof.enemyId,hitId:proof.hitId,resolved,retaliation};
+  const receipt={cardUid:proof.cardUid,defender:proof.defender,enemyId:proof.enemyId,hitId:proof.hitId,resolved,retaliation,
+   ...(proof.staffEncounter?{staffEncounter:proof.staffEncounter,cost:proof.cost}:{})};
   if(JSON.stringify(receipt)!==JSON.stringify(approved))throw Error('The Arcane Barrier retaliation changed during the Enemy Attack.');
   (game[rule.proofField]??={})[proof.choiceId]=receipt;
  }
@@ -2191,7 +2192,7 @@ function apprenticeCast(hero,card){
  const game=G(),token=globalThis.apprenticeStaffEncounterKey32611?.();
  if(!online()||game?.phase!=='Hero Phase'||typeof token!=='string'||!token||
     !/\bArcane\b/i.test(card?.traits||'')||(globalThis.isTimeStopFreeCard32525?.(card)||timeStopFreeCard1061(hero,card)||realityEchoCard1061(hero,card))||
-    !globalThis.ascEquipmentInstances1061?.weaponEtchingDamage(game,hero,'EQ061')||
+    !S.wearWeapon(game,hero,'EQ061')||
     !globalThis.apprenticeStaffDiscountAvailable32611?.(hero,card)||apprenticeCastUsed(hero,token))return null;
  return {cardId:card.id,cardUid:card.uid,encounter:token};
 }

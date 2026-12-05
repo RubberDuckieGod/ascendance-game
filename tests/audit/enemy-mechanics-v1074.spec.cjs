@@ -69,6 +69,7 @@ function fixture(options={}){
   Object.assign(body,{actions:options.turnActions?.[hero]??3,hp:80,maxHp:80,conditions:[],stealth:false,...placement});delete body.key;
   if(hero==='Aldric')g.hero={x:point[0],y:point[1]};else Object.assign(body,{x:point[0],y:point[1]});
   g.levels[hero]=options.heroLevels?.[hero]??1;g.xp[hero]=options.heroXp?.[hero]??0;
+  const startingWeapon=g.equipped[hero]?.Weapon;
   g.equipped[hero]={Weapon:null,Offhand:null,Armor:null,Accessory:[],...options.equipped?.[hero]};g.inventory[hero]=[];
   for(const item of [g.equipped[hero].Weapon,g.equipped[hero].Armor]){
    if(!['EQ073','EQ019','EQ034','EQ090'].includes(item))continue;
@@ -93,7 +94,7 @@ function fixture(options={}){
    stock.splice(index,1);
   }
   const weapon=g.equipped[hero].Weapon;
-  if(['EQ005','EQ045','EQ053','EQ054'].includes(weapon)){
+  if(['EQ005','EQ045','EQ053','EQ054'].includes(weapon)||weapon==='EQ061'&&weapon!==startingWeapon){
    const stock=g.equipmentDecks[equipmentById(weapon).rarity],index=stock.indexOf(weapon);
    if(index<0)throw Error('Missing the physical Weapon '+weapon);
    stock.splice(index,1);
@@ -200,6 +201,51 @@ function state(){
 async function evidence(info,room,contracts){
  await info.attach('printed-enemy-consumer-contracts',{body:JSON.stringify({mode:room.multi?'two real clients':'single player',source:await room.pages[0].evaluate(()=>ascEnemyCatalog1074.source),contracts,measured:await room.pages[0].evaluate(state),attacks:await room.pages[0].evaluate(()=>enemyAudit1074.attacks),activations:await room.pages[0].evaluate(()=>enemyAudit1074.activations)},null,2),contentType:'application/json'});
 }
+
+test('Room: unetched Apprentice’s Staff discounts Arcane Ward, remembers it on rejoin, and resets on the next Encounter',async({browser},info)=>{
+ test.setTimeout(65000);
+ const room=await setup(browser,{party:['Vaelis','Aldric'],turnActions:{Vaelis:6},equipped:{Vaelis:{Weapon:'EQ061'}},
+  activeEncounterToken:'staff-first-encounter',encounterCard:'EN001',
+  cards:{Vaelis:['H004-019','H004-004','H004-006','H004-003']},
+  tiles:{'0,0':{id:'L001'},'1,0':{id:'L007',enc:true,visited:false,firstVisitUsed:false,firstVisitTriggered:false}},
+  enemies:[{id:'E001',patch:{hp:1,max:1}}]},true);
+ const [owner,peer]=room.pages;
+ const card=name=>owner.locator('#runtimeHeroHand').getByRole('button',{name:new RegExp(name)});
+ const history=async()=>{
+  const game=await canonical(owner),body=game.heroRuntimeStates.Vaelis;
+  return {round:game.round,actions:body.actions,active:game.activeEncounter320?.token??null,
+   used:game.enemyRules1074?.runicApprenticeCasts1061?.Vaelis?.encounter??body.apprenticeStaffUsedEncounter32611??null,
+   discard:body.discard.map(({id})=>id)};
+ };
+ try{
+  expect(await owner.evaluate(()=>ascEquipmentInstances1061.weaponEtchingDamage(g,'Vaelis','EQ061'))).toBeFalsy();
+  await card('Arcane Ward').click();
+  const ward={round:3,actions:5,active:'staff-first-encounter',used:'staff-first-encounter',discard:['H004-019']};
+  await expect.poll(history).toEqual(ward);
+  await reload(room,0);
+  expect(await history()).toEqual(ward);
+  await card('Arcane Surge').click();
+  await expect.poll(history).toMatchObject({round:3,actions:4,active:null,discard:['H004-019','H004-004']});
+  await owner.evaluate(()=>runtimeHeroMove(1,0));
+  await owner.waitForFunction(()=>pEnc?.card?.id==='EN001');
+  await owner.locator('#resolveEnc').click();
+  await owner.waitForFunction(()=>!!g.activeEncounter320?.token&&!pEnc);
+  const next=await history();
+  expect(next).toMatchObject({round:3,actions:3});
+  expect(next.active).not.toBe(ward.active);
+  await card('Meteor Shard').click();
+  await expect.poll(history).toMatchObject({round:3,actions:2,used:next.active,
+   discard:['H004-019','H004-004','H004-006']});
+  await reload(room,0);
+  expect(await history()).toMatchObject({round:3,actions:2,used:next.active});
+  await card('Frost Nova').click();
+  const settled={round:3,actions:0,discard:['H004-019','H004-004','H004-006','H004-003']};
+  await expect.poll(history).toMatchObject(settled);
+  await expect.poll(()=>peer.evaluate(()=>runtimeHeroState('Vaelis').discard.map(({id})=>id))).toEqual(settled.discard);
+  await info.attach('unetched-apprentice-staff',{
+   body:JSON.stringify({ward,next,settled}),contentType:'application/json'});
+ }finally{await room.close()}
+});
 
 for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ053 Light Crossbow combines its 1 Armor bypass with the independent Armor Piercer card`,async({browser},info)=>{
  const room=await setup(browser,{party:['Rowan','Aldric'],turnActions:{Rowan:3},cards:{Rowan:['H005-005']},

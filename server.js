@@ -1332,7 +1332,9 @@ function runicEquipmentCastScope1061(game,hero,card,claim,weapon){
     !isDeepStrictEqual(claim,{cardId:card.id,cardUid:card.uid,encounter:encounterKey})||
     !/\bArcane\b/i.test(card.traits||'')||weapon==='EQ074'&&!/\bSpell\b/i.test(card.traits||'')||
     game.phase!=='Hero Phase'||game.roomAuthority3300?.turnHero!==hero||
-    !equipmentInstances1061.weaponEtchingDamage(game,hero,weapon))return null;
+    !(weapon==='EQ061'?statusRules33627.wearWeapon(game,hero,weapon):
+      equipmentInstances1061.weaponEtchingDamage(game,hero,weapon))||
+    weapon==='EQ061'&&statusRules33627.body(game,hero)?.apprenticeStaffUsedEncounter32611===encounterKey)return null;
  const store=enemyStore1074(game),field=weapon==='EQ061'?'runicApprenticeCasts1061':'runicWandCasts1061';
  const used=store[field]?.[hero];
  return {store,field,current:used?.encounter===encounterKey?used:null};
@@ -2990,7 +2992,7 @@ function arcaneBarrierChoice1061(r,rn,ws,id,cmd,g,reject){
  if(!proof){answer({optionId:'decline'});return;}
  const enemy=enemyWorld1074.find(g,proof.enemyId,false).en;
  const choice={id,hero,ability:'H004-007.ArcaneBarrier',prompt:`${enemy.name} attacks ${proof.defender} in Vaelis’s Location. Play Arcane Barrier?`,
-  options:[{id:'barrier',label:'Play Arcane Barrier (1 Action)'},{id:'decline',label:'Decline Reaction'}],hand:[],
+  options:[{id:'barrier',label:`Play Arcane Barrier (${proof.cost===0?'0 Actions':'1 Action'})`},{id:'decline',label:'Decline Reaction'}],hand:[],
   jobToken:job.token,resolverRole:job.resolverRole,arcaneBarrier1061:{...proof,choiceId:id,
    ...(request.command===undefined?{phaseTidalMoves:Math.max(0,(request.route?.length||1)-1)}:{})}};
  rememberEnemyChoice1074(r,choice);offerEnemyChoice1074(r,rn,choice);
@@ -3003,8 +3005,10 @@ function validateArcaneBarrierPhase1061(job,before,next,{immediate=false}={}){
  if(!plays.size)return null;
  const zones=heroCardZones3310(next,rule.hero),prior=heroCardZones3310(before,rule.hero);
  const enemies=enemyMap3301(next),defeats=[];
- let blood,drain;
+ let blood,drain,staffEncounter,totalCost=0;
  for(const {settled:{receipt,requiresAbsent}} of plays.values()){
+  totalCost+=receipt.cost??rule.cost;
+  if(receipt.staffEncounter)staffEncounter=receipt.staffEncounter;
   const {cardUid,retaliation}=receipt,card=prior.hand.find(row=>row.uid===cardUid),copies=zones.discard.filter(row=>row.uid===cardUid);
   if(!card||copies.length!==1||!isDeepStrictEqual(copies[0],card)||[...zones.hand,...zones.deck].some(row=>row.uid===cardUid))
    return 'Vaelis must discard the approved physical Arcane Barrier.';
@@ -3014,10 +3018,11 @@ function validateArcaneBarrierPhase1061(job,before,next,{immediate=false}={}){
   blood=retaliation?.vampiric?.effects?.blood||blood;
   drain=retaliation?.vampiric?.effects?.lifeDrain||drain;
  }
- if(immediate&&getHeroActions3300(next,rule.hero)>getHeroActions3300(before,rule.hero)-plays.size*rule.cost)
+ if(immediate&&getHeroActions3300(next,rule.hero)>getHeroActions3300(before,rule.hero)-totalCost)
   return 'Vaelis must pay the approved Arcane Barrier Actions.';
  if(enemyWorld1074.scope(before)===enemyWorld1074.scope(next)){
   const store=enemyWorld1074.state(next);
+  if(staffEncounter)statusRules33627.body(next,rule.hero).apprenticeStaffUsedEncounter32611=staffEncounter;
   const effects=blood&&store.effects.filter(effect=>enemyWorld1074.effectKey(effect)===enemyWorld1074.effectKey(blood));
   if(blood&&(effects.length!==1||!isDeepStrictEqual(effects[0],blood))||drain&&store.receipts.lifeDrain1061?.[rule.hero]!==drain.turn)
    return 'The Enemy job must retain Arcane Barrier’s approved Vampiric Longsword effects.';
