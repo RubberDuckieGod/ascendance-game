@@ -4094,3 +4094,71 @@ test('Heartseed Ward: the authenticated final Binding Totem pays one Ward, damag
   await expect.poll(()=>host.evaluate(heartseedWardView)).toMatchObject({...expected,inspired:true,tonic:0,pressure:receipt});
  }finally{await connected.close()}
 });
+
+function prepareHollowBloomAid({mode,earned}){
+ prepareHollowBloom();
+ if(earned){
+  g.campaign.instanceId32537=earned.instance;
+  g.campaign.masterworksDowntimeAuthority1061=earned.instance;
+  g.campaign.history.unshift(earned.outcome);
+ }
+ g.partyQuestItems=mode==='physical'?earned.items.slice():[];
+ g.campaign.c4FreeSpiritsAllied=mode==='alliance'&&(earned?earned.allied:true);
+}
+test('Heartseed Ward: earned Ward and Free Spirits Allied independently damage the first Q048 Bloom Root',async({page})=>{
+ await open(page);
+ await page.evaluate(source=>{
+  init('Q001',['Aldric']);(0,eval)('('+source+')')();lobbySetMultiplayerControls('local','BLOOM-WARD','Aldric');lobbyClose();render();
+ },prepareHeartseedWardCheckpoint.toString());
+ await page.evaluate(()=>genericQuestAction('primary'));
+ await expect.poll(()=>page.evaluate(heartseedWardView)).toMatchObject({quest:'Q044',status:'Completed',ward:['LT176']});
+ const earned=await page.evaluate(()=>({
+  instance:g.campaign.instanceId32537,outcome:g.campaign.lastQuestOutcome,
+  items:g.partyQuestItems.slice(),allied:g.campaign.c4FreeSpiritsAllied===true
+ }));
+ expect(earned).toMatchObject({outcome:{quest:'Q044',outcome:'Completed'},items:['LT176'],allied:true});
+ for(const [mode,firstHP] of [['physical',1],['alliance',1],['neither',2]]){
+  // Reuse the earned proof at a later, prepared legal Q047 completion rather
+  // than replaying the intervening Quests to test each independent setup aid.
+  await page.evaluate(({prepare,aid,mode,earned})=>{
+   init('Q001',['Aldric']);lobbyClose();
+   const prepareHollowBloom=(0,eval)('('+prepare+')');
+   eval('('+aid+')')({mode,earned});
+   render();
+  },{prepare:prepareHollowBloom.toString(),aid:prepareHollowBloomAid.toString(),mode,earned});
+  await beginHollowBloom(page);
+  const expected={quest:'Q048',round:1,roots:[hollowRoot(0,firstHP),hollowRoot(1,2)],
+   items:mode==='physical'?earned.items:[]};
+  await expect.poll(()=>page.evaluate(inspectHollowBloom)).toMatchObject(expected);
+  if(mode==='physical'){
+   const saved=await page.evaluate(()=>buildSaveFile('Earned Heartseed Ward — Q048'));
+   await page.reload({waitUntil:'domcontentloaded'});
+   await page.waitForFunction(()=>window.ascQuestTransition33626?.ready());
+   await page.evaluate(payload=>{lobbyClose();applyLoadedSave(payload)},saved);
+   await expect.poll(()=>page.evaluate(inspectHollowBloom)).toMatchObject(expected);
+  }
+ }
+});
+
+function prepareHollowAllianceRoom(args){
+ const prepareHollowBloom=(0,eval)('('+args.prepare+')');
+ eval('('+args.aid+')')({mode:'alliance'});
+}
+test('Heartseed Ward: the distinct Free Spirits Allied record reaches Q048 with no physical Ward in the room',async({browser})=>{
+ const connected=await room(browser,2,{fromDisk:true,orderedJoin:true,prepare:prepareHollowAllianceRoom,
+  prepareArgs:{prepare:prepareHollowBloom.toString(),aid:prepareHollowBloomAid.toString()}});
+ const [host,peer]=connected.pages;
+ try{
+  const opening=await canonical(host);
+  expect(opening.partyQuestItems).toEqual([]);
+  expect(opening.campaign.c4FreeSpiritsAllied).toBe(true);
+  await beginHollowBloom(host);
+  const expected={quest:'Q048',round:1,roots:[hollowRoot(0,1),hollowRoot(1,2),hollowRoot(2,2)],items:[]};
+  for(const page of connected.pages)await expect.poll(()=>page.evaluate(inspectHollowBloom)).toMatchObject(expected);
+  await peer.reload({waitUntil:'domcontentloaded'});
+  await peer.waitForFunction(()=>window.ascQuestTransition33626?.ready());
+  await peer.evaluate(code=>{lobbySetMultiplayerControls('remote',code,'Lyra');mpConnect()},connected.code);
+  await peer.waitForFunction(()=>mpJoinReady&&mpConnected()&&g.campaign.currentQuest==='Q048');
+  await expect.poll(()=>peer.evaluate(inspectHollowBloom)).toMatchObject(expected);
+ }finally{await connected.close()}
+});
