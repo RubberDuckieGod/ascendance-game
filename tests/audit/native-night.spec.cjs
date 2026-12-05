@@ -517,6 +517,47 @@ test('EQ124 room Oak Quarterstaff pays for Reach as melee and Rooted Stance uses
  }finally{await attach(room,info)}
 });
 
+test('EQ029 solo Iron Spear reaches one open connection as a paid melee Attack',async({page})=>{
+ await open(page);
+ const expected=await page.evaluate(()=>{
+  init('Q003',['Aldric']);lobbySetMultiplayerControls('local','IRON-SPEAR','Aldric');lobbyClose();
+  g.activeHero=g.turnHero='Aldric';g.actions=3;
+  g.equipped.Aldric={Weapon:'EQ029',Armor:null,Shield:null,Offhand:null,Accessory:[]};
+  const start=g.tiles['0,0'];start.edges={E:true};start.visited=true;start.enc=false;start.enemies=[];
+  const enemy={...encounterEnemy320('E001'),hp:30,maxHp:30,armor:2};
+  g.tiles['1,0']={...structuredClone(start),id:'L003',name:'Woodland Clearing',edges:{W:true},revealed:true,enemies:[enemy]};
+  g.tiles['2,0']={...structuredClone(start),id:'L002',name:'Dense Woods',edges:{W:true},revealed:true,enemies:[{...enemy}]};
+  render();
+  return {damage:Math.max(1,activeAttackValue()-effArmor(enemy)),targets:enemiesInWeaponRange('Aldric').map(q=>q.d),
+   rangedBonus:locationRangedAttackModifier(start,g.tiles['1,0'],'Aldric').mod};
+ });
+ expect(expected.targets).toEqual([1]);expect(expected.rangedBonus).toBe(1);
+ await page.evaluate(()=>{g.tiles['1,0'].edges.W={open:false};render()});
+ await expect(page.locator('#attack')).toBeDisabled();
+ expect(await page.evaluate(()=>heroActionCount('Aldric'))).toBe(3);
+ await page.evaluate(()=>{g.tiles['1,0'].edges.W=true;render()});
+ await basicAttack(page);
+ expect(await page.evaluate(()=>({hp:g.tiles['1,0'].enemies[0].hp,far:g.tiles['2,0'].enemies[0].hp,
+  action:heroActionCount('Aldric'),position:heroPos('Aldric').x}))).toEqual({hp:30-expected.damage,far:30,action:2,position:0});
+});
+
+test('EQ029 room Iron Spear commits the open Reach Attack as melee and retains its damage on rejoin',async({browser},info)=>{
+ test.setTimeout(90000);
+ const room=await setup(browser,{weapon:'EQ029',targets:[30],armor:2,archerApproach:true});
+ try{
+  const {owner,pages,peer,frames}=room,since=frames.length;
+  const damage=await owner.evaluate(()=>Math.max(1,activeAttackValue()-effArmor(g.tiles['0,0'].enemies[0])));
+  await basicAttack(owner);
+  const expected={actions:2,enemyHp:[30-damage]};
+  await expectBoth(pages,expected,'Aldric',15000);
+  await expectPaidEquipmentAttacks(room,since,'EQ029',1);
+  expect(equipmentAttacks(room,since,'EQ029')[0].attack).toMatchObject({melee:true,ranged:false});
+  await open(peer);await join(peer,room.code,'Lyra');
+  await expectBoth(pages,expected,'Aldric',15000);
+  for(const page of pages)expect(await page.evaluate(()=>heroPos('Aldric').x)).toBe(1);
+ }finally{await attach(room,info)}
+});
+
 test('EQ124 room a ranged Throwing Knife does not spend the first melee Attack',async({browser},info)=>{
  test.setTimeout(120000);
  const room=await setup(browser,{weapon:'EQ124',targets:[30],armor:2,archerApproach:true,lyraCard:'H002-006'});

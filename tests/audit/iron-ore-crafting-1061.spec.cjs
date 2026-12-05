@@ -9,6 +9,8 @@ const { once } = require('node:events');
 
 const sword = { id: 'CR001', name: 'Iron Shortsword', result: 'EQ002', gold: 10,
   materials: [['LT031', 'Iron Ore', 2], ['LT034', 'Coal', 1]] };
+const spear = { id: 'CR005', name: 'Iron Spear', result: 'EQ029', gold: 10,
+  materials: [['LT031', 'Iron Ore', 1], ['LT041', 'Oak Timber', 2]] };
 const caltrops = { id: 'CR138', name: 'Caltrops', result: 'LT021', gold: 5,
   materials: [['LT032', 'Copper Ore', 1], ['LT031', 'Iron Ore', 1]] };
 
@@ -95,7 +97,7 @@ function fixture(page, recipe, hero, party, siteId) {
 }
 
 function inspect(hero, game = g) {
-  const quantities = rows => Object.fromEntries(['LT031', 'LT034', 'LT032', 'LT049', 'EQ002', 'LT021'].map(id => [id,
+  const quantities = rows => Object.fromEntries(['LT031', 'LT034', 'LT032', 'LT041', 'LT049', 'EQ002', 'EQ029', 'LT021'].map(id => [id,
     (rows || []).filter(row => row.id === id).reduce((total, row) => total + Number(row.qty), 0),
   ]));
   return {
@@ -114,9 +116,9 @@ function resultOf(before, recipe) {
   for (const [id,, quantity] of recipe.materials) materials[id] -= quantity;
   materials[recipe.result]++;
   const equipmentStock = [...before.equipmentStock];
-  if (recipe.result === sword.result) {
-    expect(equipmentStock.filter(id => id === sword.result)).toHaveLength(1);
-    equipmentStock.splice(equipmentStock.indexOf(sword.result), 1);
+  if (recipe.result.startsWith('EQ')) {
+    expect(equipmentStock.filter(id => id === recipe.result)).toHaveLength(1);
+    equipmentStock.splice(equipmentStock.indexOf(recipe.result), 1);
   }
   return { ...before, gold: before.gold - recipe.gold, materials, equipmentStock, crafted: true,
     discard: [...before.discard, ...recipe.materials.flatMap(([id,, quantity]) => Array(quantity).fill(id))] };
@@ -155,6 +157,23 @@ async function exportSave(page) {
   const saved = await download;
   return JSON.parse(fs.readFileSync(await saved.path(), 'utf8'));
 }
+
+roomTest('EQ029 Iron Spear uses physical CR005 Forge stock and survives a solo file reload', async ({page,server})=>{
+  await page.goto(server.url,{waitUntil:'domcontentloaded'});
+  await ready(page);
+  await fixture(page,spear,'Aldric',['Aldric'],'L088');
+  await openDowntime(page);
+  await chooseCraft(page,'Aldric',true);
+  const before=await page.evaluate(inspect,'Aldric');
+  const card=await recipeCard(page,spear);
+  await card.getByRole('button',{name:'Craft',exact:true}).click();
+  const after=resultOf(before,spear);
+  await expect.poll(()=>page.evaluate(inspect,'Aldric')).toEqual(after);
+  const saved=await exportSave(page);
+  await page.reload({waitUntil:'domcontentloaded'});await ready(page);
+  await page.evaluate(file=>{lobbyClose();applyLoadedSave(file)},saved);
+  await expect.poll(()=>page.evaluate(inspect,'Aldric')).toEqual(after);
+});
 
 roomTest('LT031 Iron Ore is consumed by the printed Iron Shortsword and Caltrops recipes in solo Downtime', async ({ page, server }) => {
   test.setTimeout(60000);
