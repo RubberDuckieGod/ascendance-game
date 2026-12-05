@@ -112,6 +112,7 @@ function send(args){
  const gg=game(),h=hero();if(!gg)return Promise.resolve({error:'No active Quest.'});
  if(!connected())return Promise.resolve({error:'Reconnect to the room first.'});
  if(!online()){
+  if(args.feature==='L045'&&args.action==='oak-choice')return Promise.resolve(R.chooseOak(gg,h,args.choice));
   const choice=R.afterEncounterReward(args.feature);
   if(choice&&choice.action===args.action){
    return Promise.resolve(claimLocalReward(gg,h,args));
@@ -219,13 +220,59 @@ function panel(gg){
  note.className='muted';box.append(note);
  for(const gate of R.gateOptions(gg,h,{turnHero:currentTurn(),requireActive:online()}))if(!pending()&&connected())box.append(btn(gate.label,()=>commit({id:gate.id},'gate')));if(ready&&!pending()&&connected())box.append(btn('Resolve First Visit',()=>show(ready)));host.append(box)
 }
+async function chooseOakEffect(offer,option){
+ if(busy)return;
+ busy=true;
+ try{
+  const {kind,tileKey,round}=offer;
+  const result=await send({feature:'L045',action:'oak-choice',choice:{kind,tileKey,round,action:option.type,target:option.target,condition:option.condition}});
+  if(result.error)msg(result.error);
+  else{
+   const label=kind==='blessing'?'Ancient Blessing':'Guardian of the Forest';
+   if(result.ancientOak?.healed)msg(`${label}: ${heroDisplayName(result.ancientOak.target)} recovers ${result.ancientOak.healed} Health.`);
+   if(result.ancientOak?.condition)msg(`${label}: ${heroDisplayName(result.ancientOak.target)} removes ${result.ancientOak.condition}.`);
+  }
+ }finally{busy=false;window.render?.();schedule()}
+}
+async function rerollWisdom(){
+ if(busy)return;
+ busy=true;
+ try{
+  const encounter=typeof pEnc==='undefined'?null:pEnc;
+  let result;
+  if(online()){
+   const ack=await window.ascExplorationCommand33615?.('ANCIENT_WISDOM_1061',{encounterSerial33621:encounter?.encounterSerial33621},true);
+   if(ack?.exploration)window.ascExplorationApply33615?.(ack.exploration,'ancient-wisdom');
+   result=ack?.result;
+  }else result=R.rerollOakWisdom(game(),hero(),encounter);
+  if(result?.error)msg(result.error);
+  else if(result?.ancientWisdom)msg(`Ancient Wisdom: the rolled ${result.ancientWisdom.original} is replaced by ${result.ancientWisdom.rolled}.`);
+ }finally{busy=false;window.render?.();schedule()}
+}
+function oakPanel(gg){
+ document.getElementById('ancientOakEffect1061')?.remove();
+ const h=hero(),offer=R.oakOffers(gg,h)[0],encounter=typeof pEnc==='undefined'?null:pEnc;
+ const wisdom=!offer&&R.wisdomAvailable(gg,h,encounter);
+ if(!(offer||wisdom)||!connected())return;
+ const host=document.getElementById(encounter?'encPanel':'locPanel');if(!host)return;
+ const box=make('section');box.id='ancientOakEffect1061';box.style.cssText='padding:9px;margin:8px 0;border:1px solid #7a6945;border-radius:7px';
+ box.append(make('strong',wisdom?'Ancient Wisdom':offer.kind==='blessing'?'Ancient Blessing':'Guardian of the Forest'));
+ if(wisdom){const button=btn('Reroll this Severity die',()=>void rerollWisdom());button.disabled=busy;box.append(button)}
+ else{
+  for(const option of [...offer.options,{type:'decline'}]){
+   const label=option.type==='recover'?'Recover 2 Health':option.type==='decline'?'Decline':`${heroDisplayName(option.target)} — Remove ${option.condition}`;
+   const button=btn(label,()=>void chooseOakEffect(offer,option));button.disabled=busy;box.append(button);
+  }
+ }
+ host.append(box);
+}
 function tick(){
  scheduled=false;const gg=game();if(!gg||menuOpen()){close();return}
  if(!online()){
   if(settleLocalCaches(gg)){window.render?.();window.mpScheduleState?.()}
   R.reconcile(gg);
  }
- panel(gg);if(busy||pending()||!connected())return;
+ panel(gg);oakPanel(gg);if(busy||pending()||!connected()||R.oakOffers(gg,hero()).length)return;
  const available=options();
  const offer=available.find(x=>x.stage==='steps'||x.stage==='ready'&&x.id!=='L035');
  const openRepair=currentOffer?.id==='L035'&&available.some(x=>x.id==='L035'&&x.stage==='ready'&&x.options?.length);
@@ -236,6 +283,11 @@ function install(){
  if(installed)return;if(typeof window.triggerFirstVisitIfEligible!=='function'||typeof window.render!=='function'||!window.ascQuestTransition33626?.ready?.()){setTimeout(install,40);return}
  installed=true;
  try{for(const row of WORKBOOK_DATABASE.Locations||[]){const f=R.catalog[row['Card ID']];if(f)row['First Visit Effect']=f.text}}catch(_){}
+ const reveal=window.resolveLocationReveal;
+ if(typeof reveal==='function')window.resolveLocationReveal=function(tile,x,y,h){
+  if(!online()&&!tile?.revealResolved&&tile?.id==='L045')R.oakReveal(game(),`${x},${y}`,h);
+  return reveal.apply(this,arguments);
+ };
  const beforeEntry=window.triggerFirstVisitIfEligible;
  window.triggerFirstVisitIfEligible=function(t,x,y,h){
   const gg=game(),k=x+','+y,qualifies=!online()&&(!t?.visited||R.catalog[t?.id]?.campaign)&&R.clear(t);
@@ -248,6 +300,7 @@ function install(){
  const beforeResolve=window.resolveEnc;
  window.resolveEnc=async function(){
   const gg=game(),p=typeof pEnc==='undefined'?null:pEnc,o=p?.origin,k=p?.firstVisitTileKey||(o?o.x+','+o.y:null),fv=p?.source==='First Visit';
+  if(R.oakOffers(gg,hero()).length){msg('Resolve the pending Ancient Oak effect first.');return false}
   const out=await beforeResolve.apply(this,arguments);
   if(!online()&&gg===game()&&fv&&k&&(!pEnc||pEnc!==p))R.finish(gg,k);
   schedule();return out

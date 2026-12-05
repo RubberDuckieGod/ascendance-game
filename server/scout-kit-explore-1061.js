@@ -14,12 +14,12 @@ const owned=p=>p?.kind===kind||p?.kind==='explore'&&p.scoutKit1061===true;
 
 function legalPlacements(g,h,tile,chosenDirection,origin=status.position(g,h)){
  if(!origin||!locations.cardId(tile)||locations.locationInPlay(g,tile)||
-    !locations.q056BeaconVaultAvailable(g,tile)||!locations.q059LocationAvailable(g,tile))return [];
+    !locations.q056BeaconVaultAvailable(g,tile)||!locations.q059LocationAvailable(g,tile)||!locations.q063LocationAvailable(g,tile))return [];
  const from=g.tiles?.[`${origin.x},${origin.y}`],allows=terms(tile);
  if(!revealed(from)||!((from.can||[]).some(term=>allows.includes(term))||locations.q055RouteLink(g,from,tile)||locations.q060RouteLink(g,from,tile)))return [];
  const result=[];
  for(const [i,dir] of directions.entries()){
-  if(dir!==chosenDirection||!open(from.edges?.[dir]))continue;
+  if(chosenDirection&&dir!==chosenDirection||!open(from.edges?.[dir]))continue;
   const [dx,dy]=offsets[i],x=Number(origin.x)+dx,y=Number(origin.y)+dy;
   if(locations.placementIssue(g,tile,`${x},${y}`))continue;
   for(let rotation=0;rotation<4;rotation++){
@@ -31,6 +31,7 @@ function legalPlacements(g,h,tile,chosenDirection,origin=status.position(g,h)){
     const [nx,ny]=offsets[j],adjacent=g.tiles?.[`${x+nx},${y+ny}`];
     return open(edges[direction])&&revealed(adjacent)&&(adjacent.name===tile.required||terms(adjacent).includes(tile.required));
    }))continue;
+   if(locations.q060RoutePlacementIssue(g,h,tile,x,y,edges,origin)||locations.q063RoutePlacementIssue(g,tile,x,y,edges))continue;
    result.push({x,y,edges});
   }
  }
@@ -97,15 +98,20 @@ function choose(g,h,t,pending,command,claim){
  valid.unit.difficultPrepared=false;
  return {pending:{kind:'explore',hero:h,round:t.round,origin:pending.origin,direction:pending.direction,tile:offer.options[selected],skipped:offer.skipped,label:'EXPLORE',scoutKit1061:true,[claimKey]:claim}};
 }
-function compass(g,h,pending,command){
- const compassHeld=(g.inventory?.[h]||[]).some(row=>row.kind==='loot'&&row.id==='LT136'&&Number(row.qty)>0);
- if(!compassHeld||pending.replaced||Number(g.relicQuest3304?.compassUsed?.[h])===Number(g.round)||command.discardOld!==true||rules.protectedLocation(g,pending.tile))return {error:'Only an available Explorer’s Compass can replace this Scout’s Kit draw.'};
- const skipped=[];let tile;
- for(const current of g.pool||[]){
-  if(legalPlacements(g,h,current,pending.direction).length){tile=current;break;}
-  skipped.push(current);
+function replacement(g,h,pending,command){
+ const position=status.position(g,h),original=pending.origin;
+ if(!position||!original||position.x!==original.x||position.y!==original.y||
+    pending.hero!==h||Number(pending.round)!==Number(g.round)||pending.replaced)return {error:'Resolve the current Explore draw from its original Location.'};
+ const legal=tile=>legalPlacements(g,h,tile,pending.direction,position).length>0;
+ const discard=command.discardOld===true;
+ if(discard&&(!rules.compassAvailable(g,h,pending.tile)||!legal(pending.tile)))return {error:'Only an available Explorer’s Compass can replace a valid Exploration draw.'};
+ if(!discard&&(pending.scoutKit1061||legal(pending.tile)))return {error:'Place the current valid Exploration draw, or use an available Explorer’s Compass.'};
+ const skipped=[];
+ for(const tile of g.pool||[]){
+  if(!legal(tile)){skipped.push(tile);continue}
+  if(tile.id!==command.tileId)break;
+  return {tile,skipped,discard};
  }
- if(!tile||tile.id!==command.tileId)return {error:'Explorer’s Compass draws the next legally placeable Location.'};
- return {tile,skipped};
+ return {error:'Draw the next legally placeable Location in the room pool.'};
 }
-module.exports={kind,privateKey,claimKey,receiptsKey,owned,findPlacement,start,choose,matches,compass};
+module.exports={kind,privateKey,claimKey,receiptsKey,owned,findPlacement,start,choose,matches,replacement};

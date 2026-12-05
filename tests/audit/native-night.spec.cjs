@@ -8,20 +8,21 @@ async function join(page,code,hero){
  await page.evaluate(({code,hero})=>{lobbySetMultiplayerControls('remote',code,hero);mpConnect()},{code,hero});
  await page.waitForFunction(()=>mpJoinReady&&mpSocket?.readyState===WebSocket.OPEN&&ascendancePartyLobby32759().players.some(p=>p.hero===mpRole));
 }
-async function roomState(page){
- return page.evaluate(()=>{
+async function roomState(page,hero='Aldric'){
+ return page.evaluate(hero=>{
   const turn=ascRoomTurn33618.state();
-  return {localActions:heroActionCount('Aldric'),actions:turn?.actions.Aldric,start:turn?.startSeqByHero.Aldric,owner:turn?.turnHero,
-   pending:turn?.pendingByHero.Aldric,hand:g.heroHand.length,enemyHp:g.tiles['0,0'].enemies.map(en=>en.hp),
-   activeExtra:g.extraTurns33621?.active?.Aldric||null,
-   used:Object.keys(g.extraTurns33621?.used||{}).filter(key=>key.startsWith('Aldric:')||key.startsWith('LT150:')).sort()};
- });
+  return {localActions:heroActionCount(hero),actions:turn?.actions[hero],start:turn?.startSeqByHero[hero],owner:turn?.turnHero,
+   pending:turn?.pendingByHero[hero],hand:(hero==='Lyra'?g.lyraHand:g.heroHand).length,enemyHp:g.tiles['0,0'].enemies.map(en=>en.hp),
+   activeExtra:g.extraTurns33621?.active?.[hero]||null,
+   used:Object.keys(g.extraTurns33621?.used||{}).filter(key=>key.startsWith(hero+':')||key.startsWith('LT150:')).sort()};
+ },hero);
 }
-async function expectBoth(pages,state){
- for(const page of pages)await expect.poll(()=>roomState(page)).toMatchObject(state);
+async function expectBoth(pages,state,hero='Aldric'){
+ for(const page of pages)await expect.poll(()=>roomState(page,hero)).toMatchObject(state);
 }
-async function setup(browser,{weapon='EQ044',targets,armor=0,beganHidden=false,orb=false,priorEncounter=false,supplies=0,startHp=null,archerApproach=false}){
+async function setup(browser,{weapon='EQ044',targets,armor=0,beganHidden=false,orb=false,priorEncounter=false,supplies=0,startHp=null,archerApproach=false,twinBlades=false}){
  const contexts=[await browser.newContext(),await browser.newContext()],pages=await Promise.all(contexts.map(c=>c.newPage()));
+ const hero=twinBlades?'Lyra':'Aldric';
  const [owner,peer]=pages,code=`NATIVE-NIGHT${Date.now()}-${Math.random().toString(36).slice(2,7)}`,errors=[],frames=[];
  const close=()=>Promise.race([Promise.allSettled(contexts.map(c=>c.close())),new Promise(resolve=>setTimeout(resolve,1000))]);
  try{
@@ -33,15 +34,22 @@ async function setup(browser,{weapon='EQ044',targets,armor=0,beganHidden=false,o
      if(message.type==='ROOM_STATE'&&message.data?.game)frames.push({client,dir,type:message.type,hasExtraLedger:Object.hasOwn(message.data.game,'extraTurns33621'),statusActivation:message.data.game.statusActivation33627});
     });
    });
-   page.on('dialog',dialog=>dialog.message().startsWith('Choose target:')?dialog.accept('1'):dialog.dismiss());
+   page.on('dialog',dialog=>{
+    if(twinBlades&&dialog.message().startsWith('Twin Blades — choose:'))return dialog.accept('2');
+    return dialog.message().startsWith('Choose target:')?dialog.accept('1'):dialog.dismiss();
+   });
    page.on('pageerror',error=>errors.push(error.message));
    await open(page);
   }
-  await owner.evaluate(({code,weapon,targets,armor,beganHidden,orb,priorEncounter,supplies,startHp,archerApproach})=>{
+  await owner.evaluate(({code,weapon,targets,armor,beganHidden,orb,priorEncounter,supplies,startHp,archerApproach,twinBlades,hero})=>{
    const initGame=init;
    init=function(){
     const out=initGame.apply(this,arguments);
-    g.equipped.Aldric={Weapon:weapon,Armor:null,Shield:null,Offhand:null,Accessory:[]};
+    g.equipped[hero]={Weapon:weapon,Armor:null,Shield:null,Offhand:null,Accessory:[]};
+    if(twinBlades){
+     const card=LYRA_CARDS.find(item=>item.id==='H002-004');
+     g.lyraHand=[{...structuredClone(card),uid:'equipment-proof-twin-blades'},...g.lyraHand.filter(item=>item.id!=='H002-004').slice(0,4)];
+    }
     if(startHp!==null)g.hp=startHp==='half'?Math.floor(heroMaxHp('Aldric')/2):startHp;
     if(archerApproach){
      const tile=(id,name,edges)=>({...structuredClone(g.tiles['0,0']),id,name,edges,terrain:'Forest',type:'Outdoor',traits:[],
@@ -62,26 +70,26 @@ async function setup(browser,{weapon='EQ044',targets,armor=0,beganHidden=false,o
     g.tiles['0,0'].enemies=targets.map(hp=>Object.assign(encounterEnemy320('E001'),{hp,max:hp,armor}));
     return out;
    };
-   init('Q003',['Aldric']);lobbySetMultiplayerControls('remote',code,'Aldric');mpFreshNewGame32529=true;mpConnect();
-  },{code,weapon,targets,armor,beganHidden,orb,priorEncounter,supplies,startHp,archerApproach});
+   init('Q003',[hero]);lobbySetMultiplayerControls('remote',code,hero);mpFreshNewGame32529=true;mpConnect();
+  },{code,weapon,targets,armor,beganHidden,orb,priorEncounter,supplies,startHp,archerApproach,twinBlades,hero});
   await owner.waitForFunction(()=>mpJoinReady&&mpSocket?.readyState===WebSocket.OPEN&&ascendancePartyLobby32759().players.some(p=>p.hero===mpRole));
-  await join(peer,code,'Lyra');
+  await join(peer,code,twinBlades?'Aldric':'Lyra');
   for(const page of pages)await page.evaluate(()=>mpSend('LOBBY_READY',{ready:true}));
   await expect.poll(()=>owner.evaluate(()=>ascendancePartyLobby32759().players.filter(p=>p.ready).length)).toBe(2);
   await owner.evaluate(()=>partyStart32716());
   for(const page of pages)await page.waitForFunction(()=>document.body.dataset.ascAdventureActive==='1'&&ascRoomTurn33618.state()?.phase==='Hero Phase');
-  await expect.poll(()=>owner.evaluate(()=>{
+  await expect.poll(()=>owner.evaluate(hero=>{
    const turn=ascRoomTurn33618.state();
-   if(turn?.phase==='Hero Phase'&&!turn.turnHero&&!turn.started.Aldric)ascRoomTurn33618.claim();
+   if(turn?.phase==='Hero Phase'&&!turn.turnHero&&!turn.started[hero])ascRoomTurn33618.claim();
    return turn?.turnHero;
-  }),{timeout:15000}).toBe('Aldric');
-  await expectBoth(pages,{owner:'Aldric',start:1,actions:3,localActions:3,enemyHp:targets});
+  },hero),{timeout:15000}).toBe(hero);
+  await expectBoth(pages,{owner:hero,start:1,actions:3,localActions:3,enemyHp:targets},hero);
   for(const page of pages)await expect(page.locator('#reactionOverlay')).toBeHidden();
-  return {owner,peer,pages,code,frames,errors,close};
+  return {owner,peer,pages,code,frames,errors,close,hero};
  }catch(error){await close();throw error}
 }
 async function attach(room,info){
- await info.attach('room-combat-trace',{body:JSON.stringify({errors:room.errors,frames:room.frames,states:await Promise.all(room.pages.map(page=>roomState(page).catch(error=>String(error))))},null,2),contentType:'application/json'});
+ await info.attach('room-combat-trace',{body:JSON.stringify({errors:room.errors,frames:room.frames,states:await Promise.all(room.pages.map(page=>roomState(page,room.hero).catch(error=>String(error))))},null,2),contentType:'application/json'});
  await room.close();
 }
 async function basicAttack(owner){
@@ -335,6 +343,113 @@ test('EQ127 room Steady Aim applies to only the first Attack of the next station
   await expectBoth(pages,{start:2,actions:2,enemyHp:[27]});
   await basicAttack(owner);
   await expectBoth(pages,{start:2,actions:1,enemyHp:[26]});
+  expect(room.errors).toEqual([]);
+ }finally{await attach(room,info)}
+});
+
+test('EQ001 room Worn Edge applies once across same-encounter Attacks and an extra turn',async({browser},info)=>{
+ test.setTimeout(90000);
+ const room=await setup(browser,{weapon:'EQ001',targets:[30],armor:1,orb:true});
+ try{
+  const {owner,pages}=room;
+  await basicAttack(owner);
+  await expectBoth(pages,{start:1,actions:2,enemyHp:[28]});
+  await basicAttack(owner);
+  await expectBoth(pages,{start:1,actions:1,enemyHp:[27]});
+  await owner.getByRole('button',{name:'End turn / Orb of Ages',exact:true}).click();
+  await expectBoth(pages,{start:2,actions:3,enemyHp:[27]});
+  await basicAttack(owner);
+  await expectBoth(pages,{start:2,actions:2,enemyHp:[26]});
+  expect(room.errors).toEqual([]);
+ }finally{await attach(room,info)}
+});
+
+test('EQ001 solo Worn Edge reactivates for the next actual Travel Encounter',async({page})=>{
+ await open(page);
+ await page.evaluate(()=>{
+  init('Q003',['Aldric']);lobbyClose();g.activeHero='Aldric';g.round=3;g.phase='Hero Phase';g.actions=3;
+  g.equipped.Aldric={Weapon:'EQ001',Shield:null,Armor:null,Offhand:null,Accessory:[]};
+  g.tiles['0,0'].enemies=[Object.assign(encounterEnemy320('E001'),{hp:3,max:3,armor:1})];
+  g.encDeck=[structuredClone(ENCS.find(card=>card.id==='EN001'))];g.encDiscard=[];render();
+ });
+ const health=()=>page.evaluate(()=>g.tiles['0,0'].enemies.map(enemy=>enemy.hp));
+ await basicAttack(page);
+ await expect.poll(health).toEqual([1]);
+ await basicAttack(page);
+ await expect.poll(health).toEqual([]);
+ await page.evaluate(()=>startEncounter('Search Card',{x:0,y:0,hero:'Aldric',fixedSeverity:1}));
+ await page.waitForFunction(()=>pEnc?.card?.id==='EN001');
+ await page.locator('#resolveEnc').click();
+ await expect.poll(health).toEqual([6]);
+ const encounter=await page.evaluate(()=>g.activeEncounter320?.token);
+ expect(encounter).toBeTruthy();
+ await basicAttack(page);
+ await expect.poll(health).toEqual([4]);
+ expect(await page.evaluate(()=>g.activeEncounter320?.token)).toBe(encounter);
+});
+
+test('EQ014 room Cleaving Edge buffs the next Attack in the same turn and then expires',async({browser},info)=>{
+ test.setTimeout(90000);
+ const room=await setup(browser,{weapon:'EQ014',targets:[1,30],armor:2});
+ try{
+  const {owner,pages}=room;
+  await basicAttack(owner);
+  await expectBoth(pages,{start:1,actions:2,enemyHp:[30]});
+  await basicAttack(owner);
+  await expectBoth(pages,{start:1,actions:1,enemyHp:[28]});
+  await basicAttack(owner);
+  await expectBoth(pages,{start:1,actions:0,enemyHp:[27]});
+  expect(room.errors).toEqual([]);
+ }finally{await attach(room,info)}
+});
+
+test('EQ014 room Cleaving Edge cannot carry a defeat receipt into an extra turn',async({browser},info)=>{
+ test.setTimeout(90000);
+ const room=await setup(browser,{weapon:'EQ014',targets:[1,2,30],armor:2,orb:true});
+ try{
+  const {owner,pages}=room,round=await owner.evaluate(()=>g.round);
+  await basicAttack(owner);
+  await expectBoth(pages,{start:1,actions:2,enemyHp:[2,30]});
+  await owner.getByRole('button',{name:'End turn / Orb of Ages',exact:true}).click();
+  await expectBoth(pages,{start:2,actions:3,enemyHp:[2,30]});
+  expect(await owner.evaluate(()=>g.round)).toBe(round);
+  await basicAttack(owner);
+  await expectBoth(pages,{start:2,actions:2,enemyHp:[1,30]});
+  await basicAttack(owner);
+  await expectBoth(pages,{start:2,actions:1,enemyHp:[30]});
+  await basicAttack(owner);
+  await expectBoth(pages,{start:2,actions:0,enemyHp:[28]});
+  expect(room.errors).toEqual([]);
+ }finally{await attach(room,info)}
+});
+
+test('EQ014 room Twin Blades spends Cleaving Edge on the second distinct Attack in one card',async({browser},info)=>{
+ test.setTimeout(90000);
+ const room=await setup(browser,{weapon:'EQ014',targets:[1,30],armor:2,twinBlades:true});
+ try{
+  const {owner,pages,frames}=room,hero='Lyra';
+  const since=frames.length;
+  await owner.locator('#lyraHand').getByRole('button',{name:/^Twin Blades/}).first().click();
+  await expectBoth(pages,{start:1,actions:1,enemyHp:[25]},hero);
+  const attacks=()=>frames.slice(since).filter(row=>row.client===0&&row.type==='COMBAT_COMMAND'&&row.dir==='sent')
+   .find(row=>row.data.enemyEvents1074?.filter(event=>event.attack.isAttack).length===2);
+  await expect.poll(()=>attacks()?.type).toBe('COMBAT_COMMAND');
+  expect(new Set(attacks().data.enemyEvents1074.map(event=>event.attack.equipmentAttackId)).size).toBe(2);
+  await expect.poll(()=>frames.find(row=>row.type==='COMBAT_COMMAND_ACK'&&row.data.id===attacks().data.id)?.data.applied?.length).toBe(2);
+  const receipt=await owner.evaluate(()=>new Promise(resolve=>{
+   const receive=mpHandleMessage;
+   mpHandleMessage=function(message){
+    if(message.type==='ROOM_STATE'){
+     mpHandleMessage=receive;resolve(message.data.game.lyra.statusActivation33627);
+    }
+    return receive.apply(this,arguments);
+   };
+   mpSend('REQUEST_STATE',{});
+  }));
+  expect(receipt.start).toBeTruthy();
+  expect(receipt.cleavingEdge1061).toBeUndefined();
+  await basicAttack(owner);
+  await expectBoth(pages,{start:1,actions:0,enemyHp:[21]},hero);
   expect(room.errors).toEqual([]);
  }finally{await attach(room,info)}
 });

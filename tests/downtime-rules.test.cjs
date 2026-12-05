@@ -6,7 +6,8 @@ const rules=require('../public/downtime-rules-33622.js');
 const rewards=require('../public/quest-rewards-rules-33622.js');
 const encounter=require('../public/encounter-effects-v1070.js');
 const encounterDeck=require('../public/encounter-deck-rules-33624.js');
-const directlySourcedLoot=['LT031','LT037','LT038','LT039','LT040','LT041','LT042','LT043','LT044','LT045','LT047','LT049','LT051','LT052','LT070','LT093','LT094','LT098','LT100','LT106','LT135','LT155','LT160'];
+const firstVisitCaches=require('../server/first-visit-cache-1061.js');
+const directlySourcedLoot=['LT031','LT037','LT038','LT039','LT040','LT041','LT042','LT043','LT044','LT045','LT047','LT049','LT051','LT052','LT070','LT073','LT093','LT094','LT098','LT100','LT106','LT135','LT155','LT160'];
 
 function game(){
  return {gold:10,phase:'End Phase',partyHeroes:['Rowan','Lyra'],inventory:{Rowan:[]},campaign:{downtime:true,currentQuest:'Q003',day:4,lastQuestOutcome:{quest:'Q003',day:4,outcome:'Failed'}}};
@@ -175,7 +176,7 @@ test('Dwarven Steel transfers exactly one card from bounded physical High Forge 
 
 test('Wood and textile expansions add one new card each without returning held or spent stock',()=>{
  const g=game(),materials=['LT043','LT049','LT051','LT052'];
- Object.assign(g.campaign,{ironOreStock1061:3,refinedIronStock1061:4,steelIngotStock1061:6,obsidianStock1061:3,dwarvenSteelStock1061:3,fineSilkStock1061:3});
+ Object.assign(g.campaign,{ironOreStock1061:3,refinedIronStock1061:4,steelIngotStock1061:6,obsidianStock1061:3,dwarvenSteelStock1061:3,fineSilkStock1061:3,goblinBannerScrapStock1061:3});
  g.inventory.Rowan=[{key:'loot:LT043',kind:'loot',id:'LT043',qty:2}];
  g.lootDeck=['LT049','LT051','LT052'];
  g.lootDiscard=['LT049','LT051','LT052'];
@@ -367,7 +368,7 @@ test('A friendly Spirit Court is an actual Enchanter’s Loom and both Tailoring
 test('Fine Silk migration adds two cards once, preserves an old spent card and never opens a sealed deck',()=>{
  const g=spiritCourtCrafter('CR057');
  Object.assign(g.campaign,{ironOreStock1061:3,refinedIronStock1061:4,steelIngotStock1061:6,obsidianStock1061:3,
-  hardwoodStock1061:3,leatherHideStock1061:3,fineLeatherStock1061:3,linenClothStock1061:3,dwarvenSteelStock1061:3});
+  hardwoodStock1061:3,leatherHideStock1061:3,fineLeatherStock1061:3,linenClothStock1061:3,dwarvenSteelStock1061:3,goblinBannerScrapStock1061:3});
  g.inventory.Rowan=[];
  g.lootDeck=['LT015'];
  g.lootDiscard=['LT106'];
@@ -400,6 +401,62 @@ test('The Merchant Caravan can supply all three Fine Silk cards across eligible 
   assert.equal(g.lootDeck.filter(id=>id==='LT106').length,2-index);
  }
  assert.deepEqual(g.lootDeck,['LT100']);
+});
+
+test('Cleared Q002 and Q004 Goblin Encampments can fund the exact Stonebrook Victory Banner record',()=>{
+ const g=game(),hero='Rowan',scrap='LT073';
+ const loot=(id,qty)=>({key:`loot:${id}`,kind:'loot',id,qty});
+ g.actions=2;
+ g.heroRuntimeStates={Rowan:{x:1,y:0,hp:10,actions:2}};
+ g.tiles={'0,0':{id:'L000',name:'Stonebrook',revealed:true,enemies:[]},
+  '1,0':{id:'L010',name:'Goblin Encampment',terrain:'Forest',traits:['Goblin Camp'],revealed:true,enemies:[]}};
+ Object.assign(g.campaign,{questStatus:{Q001:'Completed'},professionMastery3280:{Blacksmithing:4}});
+ g.lootDeck=[scrap,scrap,scrap,'LT100'];
+ g.inventory.Rowan=[loot('LT106',1),loot('LT069',1)];
+
+ const camp=(quest,serial)=>{
+  g.campaign.currentQuest=quest;
+  g.campaign.downtime=false;
+  g.phase='Hero Phase';
+  g.heroRuntimeStates.Rowan.x=1;
+  firstVisitCaches.preserve(null,g,true);
+  const pending={kind:'encounter',source:'First Visit',firstVisitTileKey:'1,0',hero,encounterSerial33621:serial,card:{id:'EN017'}};
+  const choice=firstVisitCaches.bind(g,pending,[],{lootRandom:()=>0});
+  assert.equal(choice.stage,'resolved');
+  assert.equal(firstVisitCaches.bind(g,pending,[],{lootRandom:()=>0}),null);
+  return choice.reward.itemIds;
+ };
+ const downtime=(quest,day)=>{
+  g.campaign.downtime=true;
+  g.campaign.lastQuestOutcome={quest,day,outcome:'Completed'};
+  g.heroRuntimeStates.Rowan.x=0;
+  assert.equal(rules.act(g,hero,'Craft').error,undefined);
+ };
+
+ assert.deepEqual(camp('Q002',1),[scrap,scrap]);
+ downtime('Q002',3);
+ const crystal=loot('LT159',1);
+ g.inventory.Rowan.push(crystal);
+ assert.equal(rules.craftState(g,hero,'CR175').error,'Missing Goblin Banner Scrap: 2/3.');
+ unchangedAfterError(g,()=>rules.craft(g,hero,'CR175'));
+ assert.deepEqual(camp('Q004',2),[scrap]);
+ assert.deepEqual(g.lootDeck,['LT100']);
+ downtime('Q004',4);
+ g.heroRuntimeStates.Rowan.x=1;
+ assert.match(rules.craftState(g,hero,'CR175').error,/Travel to Stonebrook/);
+ g.heroRuntimeStates.Rowan.x=0;
+ g.campaign.questStatus.Q001='Available';
+ assert.match(rules.craftState(g,hero,'CR175').error,/Complete Q001/);
+ g.campaign.questStatus.Q001='Completed';
+ const before=structuredClone(g);
+ const at='2026-12-05T00:00:00.000Z';
+ assert.equal(rules.craft(g,hero,'CR175',{now:at}).goldSpent,35);
+ assert.equal(g.gold,before.gold-35);
+ assert.equal(g.actions,2);
+ assert.deepEqual(g.inventory.Rowan,[crystal]);
+ assert.deepEqual(g.lootDiscard,[scrap,scrap,scrap,'LT106','LT069']);
+ assert.deepEqual(g.craftedSpecials,[{recipeId:'CR175',resultId:'Campaign',name:'Stonebrook Victory Banner',owner:hero,at}]);
+ assert.deepEqual(g.heroRuntimeStates,before.heroRuntimeStates);
 });
 
 test('Enchanter’s Loom closes with neutral standing, an inaccessible Court, combat, or a Hero elsewhere',()=>{
@@ -942,4 +999,60 @@ test('Regional craft discounts apply once on success and retain canonical reputa
  g.inventory.Rowan.push(...rules.recipe('CR010').materials.map(material=>({key:'loot:'+material.id,kind:'loot',id:material.id,qty:material.qty})));
  assert.equal(rules.craft(g,'Rowan','CR010').goldSpent,30);
  assert.deepEqual(rules.state(g).repPerks,g.campaign.repPerks3360);
+});
+
+function ironwoodCrafter(id, resultId, useIronwood) {
+ const g=crafter(id);
+ g.tiles={'0,0':{id:'L000',name:'Stonebrook',revealed:true,enemies:[]}};
+ g.heroRuntimeStates={Rowan:{hp:10,actions:2,x:0,y:0}};
+ g.equipmentDecks={Uncommon:['EQ021',resultId]};
+ g.campaign.professionMastery3280={Blacksmithing:2};
+ const planks=g.inventory.Rowan.find(row=>row.id==='LT043');
+ planks.qty=useIronwood?1:2;
+ if(useIronwood)g.inventory.Rowan.push({key:'loot:LT046',kind:'loot',id:'LT046',qty:1});
+ return g;
+}
+
+test('Steel Spear and Tower Shield transfer one Uncommon result for their original ingredients or one physical Ironwood alternative',()=>{
+ for(const [id,resultId,steel,gold] of [['CR013','EQ030',1,28],['CR016','EQ079',3,45]]){
+  for(const useIronwood of [false,true]){
+   const g=ironwoodCrafter(id,resultId,useIronwood),before=structuredClone(g);
+   const preview=rules.craftState(g,'Rowan',id,null,null,{useIronwood});
+   assert.equal(preview.goldSpent,gold);assert.equal(!!preview.ironwood,useIronwood);
+   assert.deepEqual(preview.materials.map(({id,qty})=>[id,qty]),[
+    ['LT039',steel],['LT043',useIronwood?1:2],...(useIronwood?[['LT046',1]]:[]),
+   ]);
+   assert.deepEqual(g,before);
+   const result=rules.craft(g,'Rowan',id,{useIronwood});
+   assert.equal(result.error,undefined);
+   assert.equal(g.gold,before.gold-gold);
+   assert.equal(g.heroRuntimeStates.Rowan.actions,2);
+   assert.deepEqual(g.inventory.Rowan,[{key:`equipment:${resultId}`,kind:'equipment',id:resultId,qty:1}]);
+   assert.deepEqual(g.lootDiscard,[...Array(steel).fill('LT039'),'LT043',useIronwood?'LT046':'LT043']);
+   assert.deepEqual(g.equipmentDecks.Uncommon,['EQ021']);
+  }
+ }
+});
+
+test('Ironwood cannot stand in for any other material or bypass the real stock, Forge, or Tier',()=>{
+ const id='CR016',result='EQ079',options={useIronwood:true};
+ for(const [configure,error] of [
+  [g=>{g.inventory.Rowan=g.inventory.Rowan.filter(row=>row.id!=='LT043')},/Missing Hardwood Plank/],
+  [g=>{g.inventory.Rowan=g.inventory.Rowan.filter(row=>row.id!=='LT039')},/Missing Steel Ingot/],
+  [g=>{g.inventory.Rowan=g.inventory.Rowan.filter(row=>row.id!=='LT046');g.inventory.Rowan.push({key:'loot:LT159',kind:'loot',id:'LT159',qty:1})},/Missing Ironwood Log/],
+  [g=>{g.lootDeck=['LT046']},/Ironwood Log stock is inconsistent/],
+  [g=>{g.equipmentDecks.Uncommon=['EQ021']},/one available card in the Uncommon Equipment Deck/],
+  [g=>{g.equipped={Lyra:{Shield:result}}},/already has the only printed Tower Shield/],
+  [g=>{g.tiles['0,0'].damaged=true},/Requires Forge/],
+  [g=>{g.campaign.professionMastery3280.Blacksmithing=1},/Tier II required/],
+  [g=>{g.campaign.downtime=false},/during Campaign Downtime/],
+ ]){
+  const g=ironwoodCrafter(id,result,true);configure(g);
+  unchangedAfterError(g,()=>{const failed=rules.craft(g,'Rowan',id,options);assert.match(failed.error,error);return failed;});
+ }
+ const g=ironwoodCrafter(id,result,true);
+ assert.match(rules.craft(g,'Rowan','CR011',options).error,/only replace one Hardwood/);
+ assert.match(rules.craft(g,'Rowan',id,{useIronwood:'true'}).error,/only replace one Hardwood/);
+ assert.match(rules.craft(g,'Rowan',id).error,/Missing Hardwood Plank: 1\/2/);
+ assert.ok(!rules.gatherPool(g,'Blacksmithing').includes('LT046'));
 });

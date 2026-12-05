@@ -192,11 +192,12 @@ function installMovementAndStats(){
 function baseExtraAttackMods(h,c,q,forBasic=false){
  let s=es(h),en=q?.en,bonus=0,ignore=0,post=0,notes=[];if(!en)return{bonus,ignore,post,notes};let moved=s.moveRound===G().round,moves=moved?Number(s.moveCount||0):0,melee=attackIsMelee(h,c,q),ranged=!melee,enc=encKey();
  if(forBasic&&typeof globalThis.equipmentAttackContext321==='function'){let x=globalThis.equipmentAttackContext321(h,en)||{};bonus+=Number(x.bonus||0);ignore=Math.max(ignore,Number(x.ignore||0));post+=Number(x.post||0)}
- if(eq(h,'EQ001')&&s.eq001Enc!==enc){bonus+=1;s.eq001Enc=enc;notes.push('Worn Edge +1')}
+ const statusRules=globalThis.ascStatusRules33627,attackId=globalThis.ascEnemyRuntime1074?.equipmentAttackId?.();
+ if(statusRules?.takeWornEdge(G(),h)){bonus+=1;notes.push('Worn Edge +1')}
  if(eq(h,'EQ008')&&s.eq008Enc!==enc&&confirm('Dragonsteel Longsword — Dragon Strike: use once-per-encounter +3 Attack and ignore all Armor?')){bonus+=3;ignore=99;s.eq008Enc=enc;notes.push('Dragon Strike')}
  if(eq(h,'EQ009')&&!G()?.equipped?.[h]?.Shield&&melee){post+=1;notes.push('Versatile two-handed +1 damage')}
  if(eq(h,'EQ010')&&sameLocEnemyCount(h)===1&&markOnce(h,'eq010','round')){bonus+=1;notes.push('Precise Strike +1')}
- if(eq(h,'EQ014')&&s.cleavingReadyRound===G().round){bonus+=1;delete s.cleavingReadyRound;notes.push('Cleaving Edge +1')}
+ if(statusRules?.takeCleavingEdge(G(),h,attackId)){bonus+=1;notes.push('Cleaving Edge +1')}
  if(eq(h,'EQ016')&&confirm("Berserker's Greataxe — Reckless Assault: suffer 1 damage for +2 Damage?")){globalThis.damageHeroBy?.(h,1,'Reckless Assault');post+=2;notes.push('Reckless Assault +2 damage')}
  if(eq(h,'EQ019')&&globalThis.hasCond?.(en,'Bleeding')){bonus+=1;notes.push('Blood Frenzy +1')}
  if(eq(h,'EQ021')&&enemyArmor(en)>0)ignore=Math.max(ignore,1)
@@ -243,7 +244,7 @@ function secondEnemy(q,exclude){let a=(globalThis.livingEnemies?.(q.t)||[]).filt
 function afterExtraAttack(h,c,q,damage,dead,ctx,forBasic=false){let en=q?.en,s=es(h);if(!en)return;globalThis.ascMechanics33621?.afterAttack(h,c,q,damage,dead);let et=enemyTags(en),enc=encKey();
  if(ctx?.post&&en.hp>0)directEnemy(h,q,ctx.post,'Equipment bonus damage');
  if(damage>0&&eq(h,'EQ006')&&damage>=4&&s.eq006IgniteEnc!==enc){s.eq006IgniteEnc=enc;if(en.hp>0)globalThis.addCond?.(en,'Burning')}
- if(dead&&eq(h,'EQ014'))s.cleavingReadyRound=G().round;
+ if(dead&&!en.enemyState1074?.defeatProcessed)globalThis.ascStatusRules33627?.armCleavingEdge(G(),h,globalThis.ascEnemyRuntime1074?.equipmentAttackId?.());
  if(damage>0&&eq(h,'EQ018')&&markOnce(h,'eq018chain','round')){let other=secondEnemy(q,en);if(other)directEnemy(h,{en:other,t:q.t},1,'Stormcleaver — Chain Lightning','Lightning')}
  if(dead&&eq(h,'EQ018')&&s.eq018CrashEnc!==enc){s.eq018CrashEnc=enc;for(const other of (globalThis.livingEnemies?.(q.t)||[]))globalThis.addCond?.(other,'Staggered');logx('Stormcleaver — Thunder Crash: nearby Enemies gain Staggered (-1 Attack on their next Attack).')}
  if(damage>0&&eq(h,'EQ022')&&s.eq022Enc!==enc){s.eq022Enc=enc;globalThis.addCond?.(en,'Staggered');logx('Steel Warhammer — Concussive Strike: Staggered recorded on target.')}

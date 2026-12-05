@@ -182,7 +182,10 @@ function serviceChoices(g,rec,h){if(!serviceAvailable(g,rec)||!live(g,h)||siteKe
  case'L068':case'L128':case'L163':defer();break;
  case'L073':for(const x of eq.filter(x=>commonDef(x,'equipment').slot==='Armor'))buy(x,'equipment',priceFor(g,rec,h,x,'equipment',10,5));break;
  case'L075':sell('LT038',10);sell('LT031',5);break;
- case'L088':case'L129':for(const q of crafting()?.firstVisitRecipes?.(g,h,id)||[])add('craft:'+q.recipeId,'Craft '+q.resultName+' — '+q.goldSpent+' Gold',{type:'craft',recipeId:q.recipeId});break;
+ case'L088':case'L129':for(const q of crafting()?.firstVisitRecipes?.(g,h,id)||[]){
+  const option=q.ironwood?':ironwood':'';
+  add('craft:'+q.recipeId+option,'Craft '+q.resultName+(q.ironwood?' with Ironwood':'')+' — '+q.goldSpent+' Gold',{type:'craft',recipeId:q.recipeId,useIronwood:!!q.ironwood});
+ }break;
  case'L089':{
   const forge=crafting()?.availableTool?.(g,h,'Forge')||crafting()?.availableTool?.(g,h,'Master Forge');
   if(forge&&countItem(g,h,'LT031')&&countItem(g,h,'LT034')&&can('LT038'))add('smelt','Exchange Iron Ore and Coal for Refined Iron',{type:'smelt'});
@@ -216,7 +219,7 @@ function applyService(g,rec,h,q,env){const s=campaignState(g),pay=n=>{g.gold=Num
  case'gamble':{pay(5);const die=1+Math.floor(rand(env)()*6),gain=rec.id==='L165'?die>=6?15:die>=3?10:0:die>=4?10:0;g.gold+=gain;log(g,'FIRST VISIT: rolled '+die+'; gained '+gain+' Gold.');break}
  case'cleanse':pay(q.price);for(const x of q.statuses)status().remove(status().body(g,h),x);break;
  case'defer':pay(q.price);s.deferred[rec.id]={hero:q.hero,acceptedScope:scope(g),state:'pending'};break;
- case'craft':{const result=crafting()?.firstVisitCraft?.(g,h,q.recipeId,rec.id);if(!result||result.error)return {error:result?.error||'Crafting is no longer legal.'};break}
+ case'craft':{const result=crafting()?.firstVisitCraft?.(g,h,q.recipeId,rec.id,{useIronwood:q.useIronwood});if(!result||result.error)return {error:result?.error||'Crafting is no longer legal.'};break}
  default:return {error:'Unknown service.'}
  }return {resolved:true}
 }
@@ -439,6 +442,93 @@ const afterEncounterRewards={
   options:rootsOptions,award:rootsReward,log:rootsRewardLog,recipients:rootsRecipients},
 };
 const afterEncounterReward=id=>Object.hasOwn(afterEncounterRewards,id)?afterEncounterRewards[id]:null;
+const oakKey='ancientOak1061';
+const oakScope=g=>JSON.stringify([scope(g),g?.campaign?.questAttempt??null,g?.questTransitionAuthority33626?.epoch??null]);
+const openOak=(g,tileKey)=>{
+ const tile=g?.tiles?.[tileKey];
+ return tile?.id==='L045'&&tile.revealed!==false&&!tile.unrevealed&&!tile.faceDown&&!g.campaign?.downtime&&!g.campaign?.campaignEnded;
+};
+function oakState(g,create=false){
+ const id=oakScope(g);
+ if(g[oakKey]?.scope===id)return g[oakKey];
+ if(create)return (g[oakKey]={scope:id});
+ return {};
+}
+function harmfulHere(g,h){
+ return [...new Set(status().conditions(status().body(g,h)).map(status().name).filter(status().isHarmful))];
+}
+function oakOptions(g,h,kind,record){
+ if(!record||record.hero!==h||record.round!==Number(g.round)||record.choice||g.phase!=='Hero Phase'||
+    !live(g,h)||!openOak(g,record.tileKey)||kind==='guardian'&&keyOf(g,h)!==record.tileKey)return [];
+ const targets=kind==='guardian'?here(g,record.tileKey):[h];
+ const choices=targets.flatMap(target=>harmfulHere(g,target).map(condition=>({type:'cleanse',target,condition})));
+ if(kind==='blessing'&&Number(status().body(g,h).hp)<status().maxHp(g,h))choices.unshift({type:'recover',target:h});
+ return choices;
+}
+function oakReveal(g,tileKey,hero){
+ if(!openOak(g,tileKey)||!live(g,hero)||Number(g.round)<=0||g.phase!=='Hero Phase')return false;
+ const state=oakState(g,true);
+ if(state.blessing)return false;
+ state.blessing={hero,tileKey,round:Number(g.round)};
+ if(!oakOptions(g,hero,'blessing',state.blessing).length)state.blessing.choice='none';
+ return true;
+}
+function oakEntry(g,h,fromKey,{forced=false}={}){
+ const tileKey=keyOf(g,h),round=Number(g.round);
+ if(!fromKey||tileKey===fromKey||!openOak(g,tileKey)||!Number.isSafeInteger(round)||round<1||!(g.partyHeroes||[]).includes(h))return false;
+ const state=oakState(g,true);
+ if(state.guardian?.round===round)return false;
+ state.guardian={hero:h,tileKey,round,forced:forced===true};
+ if(g.phase==='Hero Phase'&&!oakOptions(g,h,'guardian',state.guardian).length)state.guardian.choice='none';
+ return true;
+}
+function oakOffers(g,h){
+ const state=oakState(g);
+ return ['blessing','guardian'].flatMap(kind=>{
+  const record=state[kind],options=oakOptions(g,h,kind,record);
+  return options.length?[{kind,round:record.round,tileKey:record.tileKey,options}]:[];
+ });
+}
+function chooseOak(g,h,{kind,action,tileKey,round,target,condition},{random=Math.random}={}){
+ if(!['blessing','guardian'].includes(kind))return {error:'Choose an available Ancient Oak effect.'};
+ const record=oakState(g)[kind],options=oakOptions(g,h,kind,record);
+ if(!options.length||record.tileKey!==tileKey||record.round!==round)return {error:'That Ancient Oak choice is no longer available.'};
+ const selected=options.find(row=>row.type===action&&row.target===target&&row.condition===condition);
+ if(action!=='decline'&&!selected)return {error:'Choose an eligible Hero or Harmful Condition for this Ancient Oak effect.'};
+ const result={kind,action,...(selected?.target&&{target:selected.target})};
+ let enemyChanged=false;
+ if(action==='recover')result.healed=healRules().heal(g,h,2,{random,actor:h},h);
+ if(action==='cleanse'){
+  const world=dep('./enemy-world-v1074.js','ascEnemyWorld1074');
+  if(world?.removeHeroStatus)enemyChanged=world.removeHeroStatus(g,target,condition).enemyChanged;
+  else status().remove(status().body(g,target),condition);
+  result.condition=condition;
+ }
+ record.choice=result;
+ return {ancientOak:result,patchChanged:true,...(enemyChanged&&{enemyChanged1074:true})};
+}
+function wisdomAvailable(g,h,pending){
+ const origin=pending?.origin,tileKey=keyOf(g,h),roll=Number(pending?.baseRoll);
+ return live(g,h)&&g.phase==='Hero Phase'&&openOak(g,tileKey)&&`${origin?.x},${origin?.y}`===tileKey&&
+  (!pending?.kind||pending.kind==='encounter')&&pending?.severityMode==='rolled'&&Number.isInteger(roll)&&roll>=1&&roll<=6&&!pending.truePaths33621&&!pending.forewarned1058&&
+  !pending.ancientWisdom1061&&!oakState(g).wisdom;
+}
+function rerollOakWisdom(g,h,pending,{random=Math.random}={}){
+ if(!wisdomAvailable(g,h,pending))return {error:'Ancient Wisdom needs an unresolved die rolled here and can be used once per Quest.'};
+ const index=pickRewardIndex(6,random);
+ if(index<0)return {error:'Could not reroll the Severity die.'};
+ const original=Number(pending.baseRoll),rolled=index+1,severity=Math.max(1,rolled+Number(pending.worldModifier||0))+Number(pending.ambush1061?.modifier||0);
+ const result={hero:h,original,rolled,round:Number(g.round),tileKey:keyOf(g,h)};
+ oakState(g,true).wisdom=result;
+ Object.assign(pending,{baseRoll:rolled,severity,roll:severity,ancientWisdom1061:result,
+  text:severity<=2?pending.card.a:severity<=4?pending.card.b:severity<=6?pending.card.c:pending.card.d});
+ return {ancientWisdom:result};
+}
+function preserveOak(before,next){
+ const old=before?.[oakKey];
+ if(old?.scope===oakScope(next))next[oakKey]=clone(old);
+ else delete next[oakKey];
+}
 const terminal=g=>!g?.campaign?.currentQuest||g.campaign.campaignEnded||resource().terminal(g);
 function store(g){const id=scope(g);if(g.firstVisit1061?.scope!==id)g.firstVisit1061={scope:id,entries:{}};return g.firstVisit1061}
 function rows(g){return g?.firstVisit1061?.scope===scope(g)?g.firstVisit1061.entries||{}:{}}
@@ -699,7 +789,7 @@ function execute(g,actor,cmd={},env={}){
  else if(p.kind==='H'){const target=p.options[idx[0]];if(!live(g,target)||keyOf(g,target)!==rec.key)return {error:'The second Hero is no longer here.'};healRules().heal(g,target,p.amount,{random:env.random},rec.owner)}
  rec.steps.shift();delete rec.pending;return advance(g,rec,env)
 }
-function blocking(g,h){return Object.values(rows(g)).some(rec=>rec.stage==='steps'&&(rec.deferred||rec.owner===h)&&ready(g,rec))}
+function blocking(g,h,{includeOak=true}={}){return includeOak&&oakOffers(g,h).length>0||Object.values(rows(g)).some(rec=>rec.stage==='steps'&&(rec.deferred||rec.owner===h)&&ready(g,rec))}
 function audit(){return {catalog:Object.keys(catalog).length,named:Object.values(catalog).filter(x=>x.title).length,automated:Object.keys(plans).length,referenceOnly:Object.values(catalog).filter(x=>x.title&&!plans[x.id]).map(x=>x.id)}}
-return {catalog,plans,scope,rows,store,entry,finish,seed,setupDeferred,campaignState,campaignUsed,sacredForgeDiscovered,rememberSacredForge,serviceChoices,serviceAvailable,ordinaryChoices,gateOptions,gateNeeded,reconcile,expireReserved,expireLocation,preserve,offers,execute,audit,clear,here,blocking,cacheName,cacheLootFits,cacheReward,cacheRewardLog,afterEncounterReward,afterEncounterRewardName,workshopName,workshopOptions,workshopReward,workshopRewardLog,depositName,depositOptions,depositReward,depositRewardLog};
+return {catalog,plans,scope,rows,store,entry,finish,seed,setupDeferred,campaignState,campaignUsed,sacredForgeDiscovered,rememberSacredForge,serviceChoices,serviceAvailable,ordinaryChoices,gateOptions,gateNeeded,reconcile,expireReserved,expireLocation,preserve,offers,execute,audit,clear,here,blocking,cacheName,cacheLootFits,cacheReward,cacheRewardLog,afterEncounterReward,afterEncounterRewardName,workshopName,workshopOptions,workshopReward,workshopRewardLog,depositName,depositOptions,depositReward,depositRewardLog,oakReveal,oakEntry,oakOffers,chooseOak,wisdomAvailable,rerollOakWisdom,preserveOak};
 });
