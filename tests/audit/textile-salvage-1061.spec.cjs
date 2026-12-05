@@ -62,6 +62,8 @@ for(const fixture of cases)test(fixture.name+' salvage and native '+fixture.reci
  await page.locator('#craftSearch').fill(fixture.recipe);
  const recipe=page.locator('#craftingList .craftRecipe').filter({hasText:fixture.recipe+' — '});
  await expect(recipe).toContainText(fixture.cost+' Gold');
+ const quote=await page.evaluate(id=>ascDowntimeRules33622.craftState(g,'Aldric',id),fixture.recipe);
+ expect(quote.error,await recipe.innerText()).toBeUndefined();
  await click(recipe.getByRole('button',{name:'Craft',exact:true}));
  await expect.poll(()=>page.evaluate(inspect,fixture)).toMatchObject({
   ingredient:3-fixture.spent,ingredientStock:0,donor:0,result:1,resultStock:0,

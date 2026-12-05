@@ -415,12 +415,15 @@
  function equipmentResultStock(g,recipe){
   const {resultId:id,result}=recipe,rarity=reservedEquipmentRarity[recipe.id];
   const matches=row=>row===id||row?.id===id||row?.key===`equipment:${id}`;
-  const carried=Object.values(g.inventory||{}).flat();
-  const equipped=[g.equipped,g[equipmentRules()?.field]].flatMap(heroes=>
-   Object.values(heroes||{}).flatMap(slots=>Object.values(slots||{}).flat()));
-  const stash=g.campaign?.partyStash1061?.items;
-  if(carried.some(matches)||equipped.some(matches)||Array.isArray(stash)&&stash.some(entry=>matches(entry?.item))){
-   return {error:`The party already has the only printed ${result}.`};
+  // Starting equipment and the regular armor draw are separate sources for these recipes.
+  if(recipe.id!=='CR043'&&recipe.id!=='CR046'){
+   const carried=Object.values(g.inventory||{}).flat();
+   const equipped=[g.equipped,g[equipmentRules()?.field]].flatMap(heroes=>
+    Object.values(heroes||{}).flatMap(slots=>Object.values(slots||{}).flat()));
+   const stash=g.campaign?.partyStash1061?.items;
+   if(carried.some(matches)||equipped.some(matches)||Array.isArray(stash)&&stash.some(entry=>matches(entry?.item))){
+    return {error:`The party already has the only printed ${result}.`};
+   }
   }
   const deck=g.equipmentDecks?.[rarity],index=Array.isArray(deck)?deck.indexOf(id):-1;
   const stockCount=Object.values(g.equipmentDecks||{}).flat().filter(matches).length;
