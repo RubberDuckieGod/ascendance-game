@@ -229,3 +229,30 @@ test('Traveling Merchant spends exactly one stocked Common Consumable with room 
  assert.ok(R.purchase(g,'Aldric','LT001','loot').error);
  assert.equal(g.gold,100);
 });
+
+test('Traveling Merchant preserves spent privileges in saved offers with old stock entries',()=>{
+ const paid=fixture();
+ paid.equipmentDecks.Common=['EQ001','EQ097'];
+ paid.inventory.Aldric=[{key:'equipment:EQ001',kind:'equipment',id:'EQ001',qty:1}];
+ R.encounterOffer(paid,encounter('EN029',7));
+ paid.activeMerchant.discountUsed=true;
+ const restored=clone(paid);
+ restored.activeMerchant.discountUsed=false;
+ R.preserveOffers(paid,restored);
+ assert.equal(restored.activeMerchant.discountUsed,true);
+ assert.equal(R.quote(restored,'Aldric','EQ097').price,65);
+ assert.ok(R.quote(restored,'Aldric','EQ001').error);
+ assert.deepEqual(restored.equipmentDecks.Common,['EQ001','EQ097']);
+
+ const gift=fixture();
+ gift.lootDeck=['LT001'];
+ R.encounterOffer(gift,encounter('EN029',6));
+ gift.activeMerchant.freeUsed=true;
+ const next=clone(gift);
+ next.activeMerchant.freeUsed=false;
+ R.preserveOffers(gift,next);
+ assert.equal(next.activeMerchant.freeUsed,true);
+ assert.ok(R.purchase(next,'Aldric','LT001','loot').error);
+ assert.deepEqual(next.lootDeck,['LT001']);
+ assert.deepEqual(next.inventory.Aldric,[]);
+});
