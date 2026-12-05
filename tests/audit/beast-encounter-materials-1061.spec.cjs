@@ -525,6 +525,9 @@ for(const {id,name,price} of [{id:'LT079',name:'Wolf Pelt',price:5},{id:'LT080',
  test(`Wolf Pack awards the physical ${name} over unrelated Forest stock and Stonebrook pays ${price} Gold`,async({page},info)=>{
   const otherStock=['LT041','LT001','LT084'];
   await openEncounter(page,'EN004',3,[...otherStock,id],[],'EQ008');
+  const arrival=page.locator('#firstVisitDialog1061');
+  await expect(arrival.getByRole('heading',{name:'Trailside Bearings'})).toBeVisible();
+  await arrival.getByRole('button',{name:'Decline this feature'}).click();
   const tally=()=>page.evaluate(id=>({
    pack:g.tiles['1,0'].enemies.filter(enemy=>enemy.hp>0).map(enemy=>[enemy.workbookId,enemy.hp]),
    held:g.inventory.Aldric.filter(item=>item.id===id).reduce((sum,item)=>sum+item.qty,0),
