@@ -3202,7 +3202,9 @@ function postDamageCounterChoice1061(r,rn,ws,id,cmd,g,reject){
  if(proof.error){answer({optionId:'decline',reason:proof.error});return}
  if(enemyWorld1074.bloodletterAxe(g,hero))proof.bloodletterCounterRequired1061=true;
  const damage=proof.hit.heroHpBefore-proof.hit.heroHpAfter;
- const choice={id,hero,ability:proof.cardId+'.Counter',prompt:`${proof.enemyName} dealt ${damage} damage. Make a Basic Attack against it?`,
+ const prompt=rule.direct?`${proof.enemyName} damaged ${hero}. Deal 2 Lightning damage to it?`:
+  `${proof.enemyName} dealt ${damage} damage. Make a Basic Attack against it?`;
+ const choice={id,hero,ability:proof.cardId+'.Counter',prompt,
   options:[{id:'counter',label:`Use ${rule.name} (${rule.cost} Action${rule.cost===1?'':'s'})`},{id:'decline',label:'Decline Reaction'}],hand:[],
   jobToken:job.token,resolverRole:job.resolverRole,postDamageCounter1061:proof};
  hits.add(key);

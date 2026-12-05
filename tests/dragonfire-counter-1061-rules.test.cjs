@@ -278,3 +278,26 @@ test('An Axe wearer’s Dragonfire relic damage does not reapply Bleeding after 
  assert.equal(target.hp,5);
  assert.deepEqual(target.conditions,['Ward']);
 });
+
+test('Bloodletter Static Reprisal verifies actual loss, three connections and direct Lightning damage',()=>{
+ const fixture=state('Kael',false),hero='Malachar',enemy=fixture.tiles['0,0'].enemies.pop();
+ const card={id:'H011-018',uid:'physical-static-reprisal',cost:1,speed:'Reaction',name:'Static Reprisal'};
+ fixture.partyHeroes=[hero];fixture.heroRuntimeStates={[hero]:{x:0,y:0,hp:8,actions:1,conditions:[],hand:[card],discard:[]}};
+ fixture.equipped={[hero]:{Weapon:'EQ019'}};fixture.roomAuthority3300={};
+ for(let x=1;x<=4;x++)fixture.tiles[x+',0']=tile({W:1,...(x<4?{E:1}:{})});
+ fixture.tiles['3,0'].enemies.push(enemy);
+ const choice={hero,cardUid:card.uid,enemyId:'raider',hitId:World.phaseToken(fixture)+':raider:1/1',
+  hit:{heroKey:'0,0',enemyKey:'3,0',heroHpBefore:8,heroHpAfter:5,attackResolved:true}};
+ const approved=Counter.offer(fixture,choice);
+ assert.equal(approved.enemyId,'raider');
+ const direct={...strike(hero),incoming:2,afterDamage:2,enemyHpAfter:4,
+  attack:{...strike(hero).attack,isAttack:false,damageType:'Lightning',ranged:true}};
+ const result=Counter.settle(fixture,approved,direct);
+ assert.deepEqual(result,{hero,enemyId:'raider',baseHp:4,afterHp:4,damage:2,deepWounds:{enemyId:'raider',applied:true,wardSpent:false}});
+ assert.equal(enemy.hp,6);
+ assert.match(Counter.settle(fixture,approved,{...direct,incoming:3}).error,/exactly 2 Lightning damage/);
+ assert.match(Counter.settle(fixture,approved,{...direct,attack:{...direct.attack,isAttack:true}}).error,/exactly 2 Lightning damage/);
+ assert.match(Counter.offer(fixture,{...choice,hit:{...choice.hit,heroHpAfter:8}}).error,/actual damage/);
+ fixture.tiles['4,0'].enemies=fixture.tiles['3,0'].enemies.splice(0);
+ assert.match(Counter.offer(fixture,{...choice,hit:{...choice.hit,enemyKey:'4,0'}}).error,/within 3 connections/);
+});

@@ -8271,7 +8271,7 @@ if(typeof addHeroCondition==='function'){
    if(x&&dealt>0){
      if(h==='Garruk'&&!globalThis.ascHeroRuntime3362&&x.bloodrageRound!==g.round){x.bloodrageRound=g.round;x.bloodrageBonus=2;log('Bloodrage: Garruk’s next Attack this Round gains +2 Attack.')}
      let en=x.lastEnemyAttacker329,ep=en?findE(en):null;
-     if(h==='Malachar'&&en&&ep&&graphDistance(heroPos(h).x,heroPos(h).y,ep.x,ep.y)<=3){let c=extraReactionOffer(h,'H011-018',`${en.name} damaged Malachar.`);if(c&&spendExtraReaction(h,c)){const before=Number(en.hp),resolved=window.ascEnemyRuntime1074?.damage(en,2,{attackerId:h,isAttack:false,weaponAttack:false,damageType:'Lightning'});if(resolved==null)en.hp=Math.max(0,before-2);log(`Static Reprisal: ${en.name} suffers ${before-en.hp} Lightning damage.`)}}
+     if(h==='Malachar'&&en&&ep&&!window.ascEnemyRuntime1074?.staticReprisalAttack1061?.(en)&&graphDistance(heroPos(h).x,heroPos(h).y,ep.x,ep.y)<=3){let c=extraReactionOffer(h,'H011-018',`${en.name} damaged Malachar.`);if(c&&spendExtraReaction(h,c)){const before=Number(en.hp),resolved=window.ascEnemyRuntime1074?.damage(en,2,{attackerId:h,isAttack:false,weaponAttack:false,damageType:'Lightning'});if(resolved==null)en.hp=Math.max(0,before-2);log(`Static Reprisal: ${en.name} suffers ${before-en.hp} Lightning damage.`)}}
      if(h==='Garruk'&&en&&ep&&!window.ascEnemyRuntime1074?.handles(en)&&ep.x===heroPos(h).x&&ep.y===heroPos(h).y){let c=extraReactionOffer(h,'H012-018',`${en.name} damaged Garruk in his Location.`);if(c&&spendExtraReaction(h,c))extraBasicAttackAgainst(h,{en,t:ep.t,dist:0},'Blood for Blood')}
      if(h==='Lucien'){let c=extraReactionOffer(h,'H015-018',`Lucien suffered ${dealt} damage.`);if(c&&spendExtraReaction(h,c))moveOne(h,true,'Acrobatic Escape')}
    }

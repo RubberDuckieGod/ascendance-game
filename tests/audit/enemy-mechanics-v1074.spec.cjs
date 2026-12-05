@@ -69,9 +69,10 @@ function fixture(options={}){
   Object.assign(body,{actions:options.turnActions?.[hero]??3,hp:80,maxHp:80,conditions:[],stealth:false,...placement});delete body.key;
   if(hero==='Aldric')g.hero={x:point[0],y:point[1]};else Object.assign(body,{x:point[0],y:point[1]});
   g.levels[hero]=1;g.xp[hero]=0;g.equipped[hero]={Weapon:null,Offhand:null,Armor:null,Accessory:[],...options.equipped?.[hero]};g.inventory[hero]=[];
-  if(g.equipped[hero].Weapon==='EQ073'){
-   const stock=g.equipmentDecks.Epic,index=stock.indexOf('EQ073');
-   if(index<0)throw Error('Expected the stocked Wand of Curses.');
+  const weapon=g.equipped[hero].Weapon;
+  if(['EQ073','EQ019'].includes(weapon)){
+   const stock=g.equipmentDecks.Epic,index=stock.indexOf(weapon);
+   if(index<0)throw Error('Expected the stocked Epic Weapon.');
    stock.splice(index,1);
   }
   if(options.orbOwner===hero)addInventoryItem(hero,'LT150');
@@ -1599,6 +1600,34 @@ test('Wand of Shadows follows Static Reprisal and credits Dark Hex to the defend
   expect(Object.values(submitted.data.state.game.wandReactionReceipts1061)).toEqual([
    expect.objectContaining({hero:'Malachar',cardId:'H011-018',cardUid:before.uid,from:'0,0',tileKey:'1,0'}),
   ]);
+ }finally{await room.close();}
+});
+
+test('EQ019 room pays Malachar’s Static Reprisal for two direct Lightning damage and one Bleeding',async({browser})=>{
+ const room=await setup(browser,{
+  party:['Lyra','Malachar'],actor:'Malachar',turnActions:{Lyra:3,Malachar:1},
+  heroes:{Lyra:{key:'3,0'},Malachar:{key:'0,0'}},equipped:{Malachar:{Weapon:'EQ019'}},cards:{Malachar:['H011-018']},
+  enemies:[{id:'E093',key:'-1,0',patch:{hp:20,move:0,attack:8}}],
+ },true);
+ const [worker,owner]=room.pages;
+ try{
+  const initial=await canonical(owner),malachar=initial.heroRuntimeStates.Malachar;
+  const attacker=initial.tiles['-1,0'].enemies[0],card=malachar.hand.find(card=>card.id==='H011-018');
+  const phase=finishRound(room);
+  const choice=owner.locator('#reactionOverlay');
+  await expect(choice).toContainText('damaged Malachar');
+  await expect(worker.locator('#reactionOverlay')).toBeHidden();
+  await choice.getByRole('button',{name:'Use Static Reprisal (1 Action)'}).click();
+  await phase;
+  const game=await canonical(worker),remaining=game.tiles['-1,0'].enemies[0];
+  expect(remaining.roomEnemyId3301).toBe(attacker.roomEnemyId3301);
+  expect(remaining.hp).toBe(18);
+  expect(remaining.conditions).toEqual(['Bleeding']);
+  expect(remaining.statusDurations33628.Bleeding.duration).toBe('Until removed.');
+  expect(game.heroRuntimeStates.Malachar.hp).toBeLessThan(malachar.hp);
+  expect(game.heroRuntimeStates.Malachar.discard.filter(held=>held.uid===card.uid)).toHaveLength(1);
+  await reload(room,1);
+  expect((await canonical(owner)).tiles['-1,0'].enemies[0]).toMatchObject({hp:18,conditions:['Bleeding']});
  }finally{await room.close();}
 });
 
