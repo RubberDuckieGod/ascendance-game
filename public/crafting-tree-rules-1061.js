@@ -13,6 +13,7 @@
   CR025: ['Transfers the available Blessed Morningstar from the Rare Equipment Deck.'],
   CR148: ['Transfers the single available Silver Ingot from the Loot Deck.'],
   CR149: ['Transfers the single available Gold Ingot from the Loot Deck.'],
+  CR150: ['Transfers the single available Dwarven Steel Bar from the Loot Deck.'],
   CR151: ['Transfers the single available Blessed Silver from the Loot Deck. Salvage draws from the same supply.'],
   CR173: ['Draws one eligible Merchant or Caravan Loot card.'],
   CR187: [fragmentCost, 'CR200 also requires that copy.'],
