@@ -73,7 +73,7 @@ function seed({hero,ember}){
  const held=watch?[...unit.hand,...unit.deck,...unit.discard]:[...g.heroHand,...g.heroDeck,...g.heroDiscard];
  const reaction=held.find(card=>card.id===cardId);
  if(!reaction?.uid)throw Error(`Missing the authored ${cardId} and physical card UID.`);
- if(watch)Object.assign(unit,{hand:[reaction],deck:[],discard:[]});
+ if(watch)Object.assign(unit,{hand:[reaction],deck:held.filter(card=>card.uid!==reaction.uid&&card.speed==='Action').slice(0,2),discard:[]});
  else {g.heroHand=[reaction];g.heroDeck=[];g.heroDiscard=[]}
  if(ember){
   const index=g.lootDeck.indexOf('LT147');
@@ -144,7 +144,7 @@ async function playPhase(browser,server,{hero,ember,decline=false},info){
    for(const direction of ['framesent','framereceived'])socket.on(direction,({payload})=>{
     let message;
     try{message=JSON.parse(String(payload))}catch(_){return}
-    if(!/^(ROUND_RESOLVE|ENEMY_CHOICE|TURN_COMMAND_(ACK|REJECTED))/.test(message.type))return;
+    if(!/^(ROUND_RESOLVE|ENEMY_CHOICE|TURN_COMMAND)/.test(message.type))return;
     const {ability,braceStage,dragonfireOverwatchStage,op,optionId,reason,route,unavailable}=message.data||{};
     phasePackets.push({role,direction,type:message.type,ability,braceStage,dragonfireOverwatchStage,op,optionId,reason,route,unavailable});
    });

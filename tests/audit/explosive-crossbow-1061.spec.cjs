@@ -168,7 +168,8 @@ test('EQ057 and LT147 share one paid last Action without increasing the Bolt spl
   expect(shot[0].attack.dragonfireEmber1061).toBe(true);
   const saved=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
   expect(saved.dragonfireEmber1061.Aldric).toMatchObject({round:1,eventId:shot[0].attack.eventId});
-  expect(observe(saved).hp).toBe(30-shot[0].afterDamage-1);
+  expect(shot[0].afterDamage).toBe(shot[0].incoming+1);
+  expect(observe(saved).hp).toBe(30-shot[0].afterDamage);
   await open(owner);await join(owner,code,'Aldric');
   expect(await read(owner)).toEqual(observe(saved));
  }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
