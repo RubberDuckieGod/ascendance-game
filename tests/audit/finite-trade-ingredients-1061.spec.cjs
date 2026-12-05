@@ -575,7 +575,7 @@ for (const row of cases) {
       await sell(owner, row);
       const after = { ...beforeSale, gold: 40 + row.price, held: 0 };
       for (const page of [owner, peer]) await expect.poll(() => page.evaluate(inspect, row.id)).toEqual(after);
-      expect(messages.slice(cursor).some(message => message.type === 'RESOURCE_COMMAND_ACK')).toBe(true);
+      await expect.poll(() => messages.slice(cursor).some(message => message.type === 'RESOURCE_COMMAND_ACK')).toBe(true);
       expect(inspect(row.id, JSON.parse(readFileSync(town.file, 'utf8')).state.game)).toEqual(after);
       stage = 'rejoin after the sale';
       await open(owner);
