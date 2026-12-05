@@ -3757,3 +3757,48 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ005 redirects th
   await info.attach('eq005-rot-cloud',{contentType:'application/json',body:JSON.stringify({before,after},null,2)});
  }finally{await room.close()}
 });
+
+for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ005 redirects Undertow’s selected damage after both forced moves`,async({browser},info)=>{
+ const room=await setup(browser,{quest:'Q056',party:['Lyra','Rowan'],turnActions:{Lyra:2,Rowan:1},
+  heroes:{Lyra:{hp:8,maxHp:8},Rowan:{hp:12,maxHp:12}},equipped:{Rowan:{Weapon:'EQ005'}},questState:{c5Doomtide:2},
+  tiles:{'0,0':{id:'L173',name:'Wreckers’ Beach',terrain:'Sea',revealed:true,edges:{E:1}},
+   '1,0':{id:'L180',name:'Sea Caves',terrain:'Sea',revealed:true,edges:{W:1}}},encounterCard:'EN084',encounterFixedSeverity:7},multi);
+ const [actor,wearer=actor]=room.pages,prompts=[];
+ const read=page=>page.evaluate(()=>({positions:[g.lyra.x,runtimeHeroState('Rowan').x],lyra:g.lyra.hp,rowan:runtimeHeroState('Rowan').hp,
+  rowanActions:runtimeHeroState('Rowan').actions,discard:g.encDiscard.map(card=>card.id),uses:ascKnightsLongsword1061.uses(g),
+  pending:(g.enemyRules1074?.pending||[]).filter(ascKnightsLongsword1061.isDamageChoice)}));
+ try{
+  actor.removeAllListeners('dialog');
+  actor.on('dialog',dialog=>{
+   const message=dialog.message();prompts.push(message);
+   if(message.includes('Choose one affected Hero'))return dialog.accept('1');
+   if(message.includes('Hold the Line'))return dialog.accept('2');
+   return dialog.dismiss();
+  });
+  const before=await read(wearer);
+  expect(before).toEqual({positions:[0,0],lyra:8,rowan:12,rowanActions:1,discard:[],uses:[],pending:[]});
+  await actor.evaluate(()=>{startEncounter('Travel',{x:0,y:0,hero:'Lyra'});});
+  await expect(actor.locator('#encName')).toHaveText('Undertow');
+  await actor.locator('#resolveEnc').click();
+  if(multi){
+   const use=wearer.locator('#reactionOverlay').getByRole('button',{name:'Redirect effect · 1 Action',exact:true});
+   await expect(use).toBeVisible();
+   await expect(wearer.locator('#reactionText')).toContainText('Undertow’s damage instead of Lyra');
+   await expect(actor.getByRole('button',{name:'Redirect effect · 1 Action',exact:true})).toHaveCount(0);
+   const queued=await read(wearer);
+   expect(queued).toMatchObject({...before,positions:[1,1],discard:['EN084'],
+    pending:[expect.objectContaining({targetId:'Rowan',holdTheLineDamage1061:expect.objectContaining({targetId:'Lyra'})})]});
+   await reload(room,1);
+   await expect(use).toBeVisible();
+   await use.click();
+  }
+  await expect.poll(()=>read(wearer)).toEqual({positions:[1,1],lyra:8,rowan:11,rowanActions:0,discard:['EN084'],pending:[],
+   uses:[expect.objectContaining({hero:'Rowan',victim:'Lyra',tile:'1,0',directAbility:'EN084.Undertow',cost:1})]});
+  expect(prompts).toEqual(multi?[expect.stringContaining('Choose one affected Hero')]:
+   [expect.stringContaining('Choose one affected Hero'),expect.stringContaining('Hold the Line')]);
+  const after=await read(wearer);
+  await reload(room,multi?1:0);
+  expect(await read(wearer)).toEqual(after);
+  await info.attach('eq005-undertow',{contentType:'application/json',body:JSON.stringify({before,after},null,2)});
+ }finally{await room.close()}
+});
