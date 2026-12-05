@@ -488,6 +488,9 @@ async function moveEnemy(en,to,opts={}){
  const loot=entryLoot(en);
  if(loot?.stopMovement)en.enemyMovementEnded1074=true;
  if(loot?.defeated){gg.tiles[to].enemies=gg.tiles[to].enemies.filter(e=>e!==en);return true}
+ if(en.hp<=0)return true;
+ const ward=await moveArcaneWard1061(gg,en,q.key,to,route,{forced:!!opts.forced});
+ if(ward?.killed)return true;
  sourceEffects(en,'unitMoved',[context(en).enemy,q.key,opts.moveInfo||opts]);
  const p=findE(en);
  if(p&&!opts.noReactions){
@@ -1086,6 +1089,34 @@ function applyPhaseDivineResolve1061(game,hero,enemy,receipt,{exactHeal=true}={}
  if(!game.divineResolve1061?.includes(receipt.encounter)||exactHeal&&recovered!==receipt.heal)
   throw Error('Divine Resolve recovery changed during the Enemy phase.');
 }
+function resolveArcaneWard1061(game,enemy,fromKey,toKey){
+ const rules=window.ascArcaneWard1061;
+ if(!boundObjectiveRoom()&&!rules.active(game)&&(game[rules.field]||game.tiles?.[toKey]?.arcaneWard32527))rules.restore(game);
+ damageDepth++;
+ try{return rules.enter(game,enemy,fromKey,toKey,options())}finally{damageDepth--}
+}
+async function moveArcaneWard1061(game,enemy,fromKey,toKey,route,{forced=false}={}){
+ const rules=window.ascArcaneWard1061;
+ if(!rules||G()!==game)return null;
+ if(!boundObjectiveRoom()){
+  const result=resolveArcaneWard1061(game,enemy,fromKey,toKey);
+  if(result?.credited)window.ascHealingSummonsRules33627.divineResolve(game,rules.hero,enemy,{log});
+  if(result?.killed)window.q001AfterEnemyDefeat?.();
+  return result;
+ }
+ const phaseTxnId=equipmentPhaseId(),ward=rules.active(game);
+ if(!online()||!phaseTxnId||forced||!enemy.roomEnemyId3301||!ward||!rules.ready(game,fromKey,toKey))return null;
+ const reply=await roomEquipmentDamage(rules.hero,phaseTxnId,'arcaneWardEntry1061',{
+  wardId:ward.id,enemyId:enemy.roomEnemyId3301,tileKey:toKey,route,beforeHp:Number(enemy.hp),
+ });
+ if(G()!==game||!reply.wardEntry)return null;
+ const result=resolveArcaneWard1061(game,enemy,fromKey,toKey);
+ if(!result||result.enemyId!==reply.wardEntry.enemyId||result.afterHp!==reply.wardEntry.afterHp||result.credited!==reply.wardEntry.credited)
+  throw Error('The Arcane Ward entry changed during the Enemy phase.');
+ applyPhaseDivineResolve1061(game,rules.hero,enemy,reply.divineResolve,{exactHeal:false});
+ if(result.killed)window.q001AfterEnemyDefeat?.();
+ return result;
+}
 async function settleSnareEntry1061(game,enemy,route){
  const phaseTxnId=equipmentPhaseId();
  if(!online()||!phaseTxnId||G()!==game||enemy.hp!==0)return;
@@ -1238,6 +1269,23 @@ const timeStopUtilities1061=new WeakMap();
 function timeStopOfferFor1061(hero){
  const game=G(),offer=game?.runicTimeStopOffer1061;
  return online()&&hero==='Vaelis'&&mpRole===hero&&game?.phase==='Hero Phase'&&offer?.round===game.round?offer:null;
+}
+let wardPlacementPending=false;
+async function playArcaneWard1061(card){
+ const rules=window.ascArcaneWard1061,game=G(),hero=rules.hero;
+ if(wardPlacementPending||busy())return false;
+ const locations=rules.locations(game);
+ if(!locations.length)return false;
+ const choice=prompt('Arcane Ward: choose a revealed Location\n'+locations.map((location,index)=>`${index+1}. ${location.name}`).join('\n'));
+ const tile=locations[Number(choice)-1];
+ if(!tile||G()!==game)return false;
+ const offer=timeStopOfferFor1061(hero);
+ const free=offer?{offerId:offer.id,cardId:card.id,cardUid:card.uid}:null;
+ const localTimeStop=!boundObjectiveRoom()&&window.isTimeStopFreeCard32525?.(card)===true;
+ wardPlacementPending=true;
+ try{return await window.ascMechanics33621.command(rules.op,{tileKey:tile.key,cardUid:card.uid,
+  ...(free?{runicTimeStop1061:free}:{}),...(localTimeStop?{localTimeStop:true}:{})},hero)}
+ finally{wardPlacementPending=false;render()}
 }
 function timeStopFreeCard1061(hero,card){
  return timeStopPlay1061?.game===G()&&timeStopPlay1061?.cardUid===card?.uid&&hero==='Vaelis';
@@ -1485,6 +1533,10 @@ function forceEnemy(en,toKey,h=controlledHero()){
  damageDepth++;
  try{allowed=W.moveUnit(gg,{type:'moveEnemy',targetUid:q.uid,fromKey,toKey,forced:true},options({forcedMove:{byHero:true},entryLoot:resolved=>{entry=resolved}}));}
  finally{damageDepth--}
+ if(allowed&&en.hp>0&&window.ascArcaneWard1061&&!boundObjectiveRoom()){
+  const ward=resolveArcaneWard1061(gg,en,fromKey,toKey);
+  if(ward?.credited)window.ascHealingSummonsRules33627.divineResolve(gg,'Vaelis',en,{log});
+ }
  if(allowed&&en.hp<=0)gg.tiles[toKey].enemies=gg.tiles[toKey].enemies.filter(enemy=>enemy!==en);
  if(online()&&gg.phase==='Hero Phase'&&en.roomEnemyId3301)(gg.pendingEnemyEvents1074??=[]).push({kind:'forcedMove',enemyId:en.roomEnemyId3301,eventId:crypto.randomUUID(),fromKey,toKey,attackerId:h,beforeState,allowed,...(entry?.trap?.rolls?{trapRolls:entry.trap.rolls}:{})});
  if(!allowed)log(en.name+' prevents the forced movement.');scheduleDrain();return allowed;
@@ -1512,6 +1564,10 @@ function renderMaulChoice(){
      rule.decide(G(),offer.hero,offer.id,option.tileKey,options());
     if(result?.error)log(result.error);
     else if(!online()){
+     if(result?.moved&&unit&&unit.hp>0&&window.ascArcaneWard1061){
+      const ward=resolveArcaneWard1061(G(),unit,offer.from,result.tileKey);
+      if(ward?.credited)window.ascHealingSummonsRules33627.divineResolve(G(),'Vaelis',unit,{log});
+     }
      window.ascLucienStorm1061?.finishIfNoTarget(G(),offer.hero);
      if(result?.moved)log(`Earthbreaker: ${unit?.name||'the Enemy'} moves to ${G().tiles[result.tileKey].name}.`);
     }
@@ -1990,6 +2046,7 @@ function install(){
  if(playExtra)window.playExtraCard=function(card){
   const game=G(),hero=controlledHero(),key=etchingCardKey(hero,card);
   if(hero==='Garruk'&&card?.id==='H012-007')return playGarrukRampage1061(card);
+  if(hero==='Vaelis'&&card?.id===window.ascArcaneWard1061?.cardId)return playArcaneWard1061(card);
   if(!key)return playExtra.apply(this,arguments);
   if(online()&&hero==='Vaelis'&&card.id==='H004-020'){
    if(timeStopRequest1061)return false;

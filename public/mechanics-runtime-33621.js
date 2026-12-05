@@ -200,7 +200,9 @@ async function command(op,args={},h=controlledHero()){
  if(op==='COMMAND_BONE_SERVANT'&&(bonePending1059(h)||boundRoom()&&(!roomReady()||typeof mpSocket==='undefined'||mpSocket?.readyState!==1)))return fail('Resolve the pending effect or reconnect before commanding a Servant.');
  if(remote()){if(op==='LOCKPICK')args={...args,eligibleCardIds:g.searchDeck.filter(c=>valid(c,R.tile(g,h))).map(c=>String(c.id||c.uid||c.name))};const ack=await rpc('MECHANICS_COMMAND',op,args);if(ack.error)return ack.code==='STALE_MERCHANT_RESOURCE'?ack:fail(ack.error);render();return ack.result||ack}
  if(op==='LOCKPICK'&&R.restriction(R.tile(g,h))?.action!=='interact'){const t=R.tile(g,h);if(pSearch||pEnc||pLoc||t.searchCount>=t.searchLimit||!g.searchDeck.some(c=>valid(c,t)))return fail('No legal Search is available.');}
- const result=op==='SHADOW_STEP_1061'?window.ascWandShadows1061.decide(g,h,args,{log}):R.action(g,h,op,{...args,...(['USE_OWLBEAR_FLETCHING_1061','USE_GOBLINBANE_OIL_1061','USE_WARG_HUNTER_SALVE_1061'].includes(op)?{id:crypto.randomUUID(),turnHero:h}:{}),maxHp:heroMaxHp(h),...(op==='COMMAND_BONE_SERVANT'?{turnHero:h}: {})});if(result.error)return fail(result.error);if(result.draw)drawCardsForHero(h,result.draw);
+ const ward=window.ascArcaneWard1061;
+ const result=op===ward?.op?ward.place(g,h,args,{turnHero:h,commandId:crypto.randomUUID(),free:args.localTimeStop===true,log}):
+  op==='SHADOW_STEP_1061'?window.ascWandShadows1061.decide(g,h,args,{log}):R.action(g,h,op,{...args,...(['USE_OWLBEAR_FLETCHING_1061','USE_GOBLINBANE_OIL_1061','USE_WARG_HUNTER_SALVE_1061'].includes(op)?{id:crypto.randomUUID(),turnHero:h}:{}),maxHp:heroMaxHp(h),...(op==='COMMAND_BONE_SERVANT'?{turnHero:h}: {})});if(result.error)return fail(result.error);if(result.draw)drawCardsForHero(h,result.draw);
  if(op==='USE_LIGHTING_LOOT_1061'&&result.stonebrookFire)window.checkQ001Objective?.();
  if(['ROPE_GRAPNEL_1061','QUICK_STRIKE_1061','SHADOW_STEP_1061'].includes(op)&&result.enemyEntries1074?.length){
   const [entry]=result.enemyEntries1074;
@@ -208,7 +210,7 @@ async function command(op,args={},h=controlledHero()){
   window.ascPartyResourceEntry1058?.(h,{x,y},{x:tx,y:ty});
  }
  if(result.search){const p=heroPos(h),ok=await startFreeLocationSearch(h,p.x,p.y,{source:'Lockpick Set',consumeSearch:true});if(ok===false)return fail('The Search could not start.');}
- if(!['QUICK_STRIKE_1061','SHADOW_STEP_1061','SMOKE_BOMB_1061','RECOVERY_CONSUMABLE','USE_LIGHTING_LOOT_1061','PLACE_CALTROPS_1061','PLACE_HUNTING_TRAP_1061','USE_WHETSTONE_1061','USE_OWLBEAR_FLETCHING_1061','CHOOSE_LIVING_ARROW_1061','USE_GOBLINBANE_OIL_1061','USE_WARG_HUNTER_SALVE_1061','RALLYING_PRESENCE','USE_WORLDROOT_SEED_1061','USE_SAINT_ICON_1061','USE_WORLD_TREE_HEART_1061'].includes(op))log(`${heroDisplayName(h)}: ${op==='HEALING_POTION_1082'?result.message:op==='REST'?`Rest — recovered ${result.heal} Health${result.rations?' using Traveler’s Rations':''}`:op.toLowerCase().replaceAll('_',' ')}.`);render();mpScheduleState();return result;
+ if(op!==ward?.op&&!['QUICK_STRIKE_1061','SHADOW_STEP_1061','SMOKE_BOMB_1061','RECOVERY_CONSUMABLE','USE_LIGHTING_LOOT_1061','PLACE_CALTROPS_1061','PLACE_HUNTING_TRAP_1061','USE_WHETSTONE_1061','USE_OWLBEAR_FLETCHING_1061','CHOOSE_LIVING_ARROW_1061','USE_GOBLINBANE_OIL_1061','USE_WARG_HUNTER_SALVE_1061','RALLYING_PRESENCE','USE_WORLDROOT_SEED_1061','USE_SAINT_ICON_1061','USE_WORLD_TREE_HEART_1061'].includes(op))log(`${heroDisplayName(h)}: ${op==='HEALING_POTION_1082'?result.message:op==='REST'?`Rest — recovered ${result.heal} Health${result.rations?' using Traveler’s Rations':''}`:op.toLowerCase().replaceAll('_',' ')}.`);render();mpScheduleState();return result;
 }
 function localExtra(h,source,encounter=R.encounter(g)){
  if(window.ascWorldTreeBow1061?.pending(G(),h)||window.ascHealingSummonsRules33627?.passiveChoices(G(),h)[0]?.type==='livingArrowBloom')

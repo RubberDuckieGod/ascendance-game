@@ -5805,18 +5805,9 @@ rebindResolutionButtons3255();repairEmptyPartyDecks3255();scrollAdventureLogToLa
     if(refs.length>1){let raw=prompt(`Detect Magic: choose which revealed card should be first on top.\n`+refs.map((q,i)=>`${i+1}. ${equipmentById(q.id)?.name||q.id}`).join('\n'));let q=refs[parseInt(raw,10)-1];if(q){let d=g.equipmentDecks[q.rarity],i=d.indexOf(q.id);if(i>=0){d.splice(i,1);d.unshift(q.id)}}}
     log(`Detect Magic: Vaelis looked at the top ${lines.length} Equipment cards and returned them to the deck.`);return true;
   }
-  function chooseWardLocation3259(h,c){
-    let opts=Object.entries(g.tiles).map(([k,t])=>{let [x,y]=k.split(',').map(Number);return {k,t,x,y}});
-    if(!opts.length)return null;let raw=prompt(`${c.name}: choose a revealed Location\n`+opts.map((q,i)=>`${i+1}. ${q.t.name}`).join('\n'));return opts[parseInt(raw,10)-1]||null;
-  }
-  function resolveArcaneWard3259(h,c){let q=chooseWardLocation3259(h,c);if(!q)return false;g.arcaneWard3259={locationKey:q.k,triggers:0,roundTriggered:0};log(`Arcane Ward placed at ${q.t.name}. It is an Arcane Location; the first Enemy entering each round suffers 2 damage. Remove after 3 triggers.`);return true}
-
   const _extraArcaneHere3259=extraArcaneHere;
   extraArcaneHere=function(h){let p=heroPos(h);return _extraArcaneHere3259(h)||(g.arcaneWard3259?.locationKey===key(p.x,p.y)&&g.arcaneWard3259.triggers<3)};
-  const _extraEnemyEntryReactionWindow3259=extraEnemyEntryReactionWindow;
-  extraEnemyEntryReactionWindow=async function(en,p){let w=g.arcaneWard3259;if(w&&w.triggers<3&&w.locationKey===key(p.x,p.y)&&w.roundTriggered!==g.round&&en.hp>0){w.roundTriggered=g.round;w.triggers++;en.hp=Math.max(0,en.hp-2);log(`Arcane Ward: ${en.name} enters ${p.t.name} and suffers 2 damage (${w.triggers}/3 triggers).`);if(en.hp<=0){p.t.enemies=p.t.enemies.filter(x=>x!==en);creditKill3259('Vaelis',en,'Arcane Ward');q001AfterEnemyDefeat()}if(w.triggers>=3){log('Arcane Ward: third trigger resolved; the Ward is removed.');g.arcaneWard3259=null}}if(en.hp>0)return _extraEnemyEntryReactionWindow3259(en,p)};
-
-  // Override the three Vaelis cards found broken in the Q001 playtest with exact workbook semantics.
+  // Override Vaelis’s inspection and support cards with their exact workbook effects.
   const _resolveExtraNonAttack3259=resolveExtraNonAttack;
   resolveExtraNonAttack=function(h,c){
     if(c?.id==='H004-012'){
@@ -5824,7 +5815,6 @@ rebindResolutionButtons3255();repairEmptyPartyDecks3255();scrollAdventureLogToLa
       drawCardsForHero(who,2);if(!extraArcaneHere(h))discardCardForHero3259(who);else log('Arcane Intellect: Vaelis is in an Arcane Location, so the chosen Hero does not discard.');return true;
     }
     if(c?.id==='H004-018')return resolveDetectMagic3259(h);
-    if(c?.id==='H004-019')return resolveArcaneWard3259(h,c);
     return _resolveExtraNonAttack3259(h,c);
   };
 
@@ -6444,10 +6434,6 @@ mpEnsureLocalHero3256=function(){
       else if(confirm(`Teleport: make ${t.name} an Arcane Location until the start of Vaelis's next turn?`)){addTempArcane32521(t,'Teleport');log(`Teleport: ${t.name} becomes Arcane until the start of Vaelis's next turn.`)}
       return true;
     }
-    if(c?.id==='H004-019'){
-      let q=chooseWardLocation3259(h,c);if(!q)return false;g.arcaneWard3259={locationKey:q.k,triggers:0,roundTriggered:0};
-      log(`Arcane Ward: token placed at ${q.t.name}. It is Arcane; the first Enemy entering each round suffers 2 damage. Remove after 3 triggers.`);return true;
-    }
     return _non32521(h,c);
   };
 
@@ -6463,14 +6449,6 @@ mpEnsureLocalHero3256=function(){
     let arcane=((dest.t.traits||[]).some(x=>/arcane/i.test(String(x)))||dest.t.arcaneSources32521?.length||((dest.t.arcaneUntilRound||0)>=g.round)||(g.arcaneWard3259?.locationKey===key(dest.x,dest.y)&&g.arcaneWard3259.triggers<3));
     for(const en of [...moved])if(en.hp>0)runtimeHeroAttackEnemy(h,c,{en,t:dest.t,dist:graphDistance(heroPos(h).x,heroPos(h).y,dest.x,dest.y)},arcane?1:0,0);
     if(arcane)log('Gravity Well: destination is Arcane; each granted Attack gains +1 Attack.');return true;
-  };
-
-  // Arcane Ward counts as Arcane visually and mechanically, and its trigger uses the unified kill ledger.
-  const _entry32521=extraEnemyEntryReactionWindow;
-  extraEnemyEntryReactionWindow=async function(en,p){
-    let w=g.arcaneWard3259;
-    if(w&&w.triggers<3&&w.locationKey===key(p.x,p.y)&&w.roundTriggered!==g.round&&en.hp>0){w.roundTriggered=g.round;w.triggers++;en.hp=Math.max(0,en.hp-2);log(`Arcane Ward: ${en.name} enters ${p.t.name} and suffers 2 damage (${w.triggers}/3).`);if(en.hp<=0){recordKill32521('Vaelis',en,'Arcane Ward');p.t.enemies=p.t.enemies.filter(x=>x!==en);q001AfterEnemyDefeat()}if(w.triggers>=3){log('Arcane Ward: third trigger resolved; token removed.');g.arcaneWard3259=null}if(en.hp<=0)return}
-    return _entry32521(en,p);
   };
 
   // PASS / HOLD ACTIONS: Hero is done taking Hero Phase actions but retains Actions for Reactions.
@@ -6494,33 +6472,6 @@ mpEnsureLocalHero3256=function(){
   const _spend32521=spendHeroActions;
   spendHeroActions=function(h,n){ensurePass32521();if(g.phase==='Hero Phase'&&g.passedHeroes32521[h]){log(`${heroDisplayName(h)} has Passed and is holding Actions for Reactions.`);return false}let before=heroActionCount(h);let r=_spend32521(h,n);return heroActionCount(h)<before?r:true};
 
-
-  // 3.25.23 — Q002/Arcane Ward reliability. The Merchant Caravan placement now calls the
-  // real q002SetupCaravan function (the old name caused a ReferenceError after committing
-  // the shared tile, which explains why peers saw it while the explorer froze).
-  function triggerArcaneWard32523(en,p){
-    const w=g?.arcaneWard3259;
-    if(!w||w.triggers>=3||!en||en.hp<=0||!p||w.locationKey!==key(p.x,p.y)||w.roundTriggered===g.round)return false;
-    w.roundTriggered=g.round; w.triggers++;
-    en.hp=Math.max(0,en.hp-2);
-    log(`Arcane Ward: ${en.name} enters ${p.t.name} and suffers 2 damage (${w.triggers}/3).`);
-    if(en.hp<=0){ if(typeof recordKill32521==='function')recordKill32521('Vaelis',en,'Arcane Ward'); p.t.enemies=(p.t.enemies||[]).filter(x=>x!==en); if(typeof q001AfterEnemyDefeat==='function')q001AfterEnemyDefeat(); }
-    if(w.triggers>=3){log('Arcane Ward: third trigger resolved; token removed.');g.arcaneWard3259=null;}
-    mpScheduleState();
-    return true;
-  }
-  // Replace the stacked historical Ward wrappers with one final entry hook. Earlier wrappers
-  // are bypassed for Ward triggering; roundTriggered makes this idempotent for each round.
-  const _entry32523=extraEnemyEntryReactionWindow;
-  extraEnemyEntryReactionWindow=async function(en,p){
-    const w=g?.arcaneWard3259;
-    if(w&&w.locationKey===key(p.x,p.y)&&w.triggers<3){
-      triggerArcaneWard32523(en,p);
-      if(en.hp<=0)return;
-    }
-    return _entry32523(en,p);
-  };
-  window.triggerArcaneWard32523=triggerArcaneWard32523;
 
   window.ascendanceAudit32521=function(){return {version:V,party:partyHeroes().map(h=>({hero:h,kills:g.heroKills3259?.[h]||0,actions:heroActionCount(h),passed:!!g.passedHeroes32521?.[h],hand:h==='Aldric'?g.heroHand?.length:h==='Lyra'?g.lyraHand?.length:h==='Seraphine'?g.seraphineHand?.length:runtimeHeroState(h)?.hand?.length})),ward:g.arcaneWard3259||null,arcane:Object.entries(g.tiles||{}).filter(([k,t])=>(t.arcaneSources32521?.length)||(g.arcaneWard3259?.locationKey===k)).map(([k,t])=>({location:t.name,sources:t.arcaneSources32521||[],ward:g.arcaneWard3259?.locationKey===k}))};};
 })();
@@ -6688,12 +6639,12 @@ const _extraArmor32526=extraArmor;
 extraArmor=function(h){let v=_extraArmor32526(h),st=runtimeHeroState(h);if(h==='Thorne'&&st?.avatarUntilRound32526>=g.round)v+=2;return v};
 // Enemy entry terrain tokens: Snare and Entangling Vines.
 const _extraEnemyEntryReactionWindow32526=extraEnemyEntryReactionWindow;
-extraEnemyEntryReactionWindow=async function(en,p){let t=p?.t||g.tiles[key(p.x,p.y)];if(window.ascSnare33622)window.ascSnare33622.entry(en,t,'Enemy moves into Snare');else if(t?.snare32526&&en.hp>0){en.hp=Math.max(0,en.hp-2);addCond(en,'Rooted');delete t.snare32526;log(`Set Snare: ${en.name} suffers 2 damage and becomes Rooted.`)}if(t?.vineTerrain32526&&en.hp>0){let k=en._eid||en.id||en.name;t.vineTerrain32526.triggered=t.vineTerrain32526.triggered||{};if(!t.vineTerrain32526.triggered[k]){t.vineTerrain32526.triggered[k]=true;addCond(en,'Slowed');log(`Entangling Vines: ${en.name} becomes Slowed.`)}}return _extraEnemyEntryReactionWindow32526(en,p)};
+extraEnemyEntryReactionWindow=async function(en,p,route){let t=p?.t||g.tiles[key(p.x,p.y)];if(window.ascSnare33622)window.ascSnare33622.entry(en,t,'Enemy moves into Snare');else if(t?.snare32526&&en.hp>0){en.hp=Math.max(0,en.hp-2);addCond(en,'Rooted');delete t.snare32526;log(`Set Snare: ${en.name} suffers 2 damage and becomes Rooted.`)}if(t?.vineTerrain32526&&en.hp>0){let k=en._eid||en.id||en.name;t.vineTerrain32526.triggered=t.vineTerrain32526.triggered||{};if(!t.vineTerrain32526.triggered[k]){t.vineTerrain32526.triggered[k]=true;addCond(en,'Slowed');log(`Entangling Vines: ${en.name} becomes Slowed.`)}}return _extraEnemyEntryReactionWindow32526(en,p,route)};
 
 </script>
 <script>
 // 3.25.27 — Q001 playtest fixes: Aldric card kill credit, Shield Escort full-roster targeting,
-// Phoenix Ash Hero choice, and Arcane Ward tile-backed enemy-entry trigger.
+// Phoenix Ash Hero choice and Arcane Ward display compatibility.
 (function(){
  const V='3.25.27';
  function st327(h){return h==='Aldric'?g:h==='Lyra'?g.lyra:h==='Seraphine'?g.seraphine:runtimeHeroState(h)}
@@ -6762,19 +6713,8 @@ extraEnemyEntryReactionWindow=async function(en,p){let t=p?.t||g.tiles[key(p.x,p
    finishItem(hero,k,c,`All negative Conditions removed from ${heroDisplayName(target)}; ${heroDisplayName(target)} recovers up to 3 Health.`);
  };
 
- function wardTile327(){let w=g?.arcaneWard3259;if(w?.locationKey&&g.tiles[w.locationKey])return {k:w.locationKey,t:g.tiles[w.locationKey],w};for(const [k,t] of Object.entries(g?.tiles||{})){if(t.arcaneWard32527)return {k,t,w:t.arcaneWard32527}}return null}
- function placeWard327(q){for(const t of Object.values(g.tiles||{}))delete t.arcaneWard32527;let w={locationKey:q.k,triggers:0,roundTriggered:null};g.arcaneWard3259=w;q.t.arcaneWard32527=w;log(`Arcane Ward: token placed at ${q.t.name}. It is Arcane; the first Enemy entering each round suffers 2 damage. Remove after 3 triggers.`)}
- const _non327=resolveExtraNonAttack;
- resolveExtraNonAttack=function(h,c){if(h==='Vaelis'&&c?.id==='H004-019'){let q=chooseExtraLocation(h,{...c,target:'One Location'},true);if(!q){ // Any revealed Location, not only nearby.
-     let opts=Object.entries(g.tiles||{}).map(([k,t])=>{let [x,y]=k.split(',').map(Number);return{k,t,x,y}});let raw=prompt(`Arcane Ward: choose any revealed Location\n`+opts.map((x,i)=>`${i+1}. ${x.t.name}`).join('\n'));q=opts[parseInt(raw,10)-1]||null;
-   }if(!q)return false;placeWard327(q);return true}return _non327(h,c)};
- // Ensure Arcane checks recognize the tile-backed ward even if a multiplayer state merge replaces the global pointer.
+ function wardTile327(){const w=window.ascArcaneWard1061?.active(g);return w?{k:w.locationKey,t:g.tiles[w.locationKey],w}:null}
  const _arc327=extraArcaneHere;extraArcaneHere=function(h){let p=heroPos(h),t=p&&g.tiles[key(p.x,p.y)];return _arc327(h)||!!t?.arcaneWard32527};
- const _entry327=extraEnemyEntryReactionWindow;
- extraEnemyEntryReactionWindow=async function(en,p){
-   let z=wardTile327();if(z&&z.k===key(p.x,p.y)&&en?.hp>0){let w=z.w;if(w.triggers<3&&w.roundTriggered!==g.round){w.roundTriggered=g.round;w.triggers++;g.arcaneWard3259=w;z.t.arcaneWard32527=w;en.hp=Math.max(0,en.hp-2);log(`Arcane Ward: ${en.name} enters ${z.t.name} and suffers 2 damage (${w.triggers}/3).`);if(en.hp<=0){if(typeof recordKill32521==='function')recordKill32521('Vaelis',en,'Arcane Ward');z.t.enemies=(z.t.enemies||[]).filter(x=>x!==en);q001AfterEnemyDefeat()}if(w.triggers>=3){delete z.t.arcaneWard32527;g.arcaneWard3259=null;log('Arcane Ward: third trigger resolved; token removed.')}render();mpScheduleState();if(en.hp<=0)return}}
-   return _entry327(en,p);
- };
  window.ascendanceAudit32527=()=>({version:V,kills:{...(g?.heroKills3259||{})},ward:wardTile327(),quest:g?.campaign?.currentQuest||null});
 })();
 </script>
@@ -11282,6 +11222,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
 <script src="quest-rewards-rules-33622.js"></script>
 <script src="quest-rewards-runtime-33622.js"></script>
 
+<script src="arcane-ward-1061.js"></script>
 <script src="snare-rules-33622.js"></script>
 <script src="snare-runtime-33622.js"></script>
 <script src="encounter-deck-rules-33624.js"></script>

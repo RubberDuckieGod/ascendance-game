@@ -443,6 +443,132 @@ test('A canonical Maul Push into Rowan’s armed Snare credits Rowan and recover
  assert.equal(after.tiles['1,0'].snare32526,undefined);
 });
 
+test('A paid Arcane Ward verifies its Enemy entry, credited defeat, recovery and persisted round charge',async()=>{
+ const Ward=require('../public/arcane-ward-1061.js');
+ const card={id:Ward.cardId,uid:'ROOM-WARD-CARD',name:'Arcane Ward',cost:2,speed:'Action'};
+ const {a,b,name}=await room('E040',{owner:'Vaelis',enemy:{hp:2,encounterToken:'ward-crypt'},setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q013',activeEvent:'WE005',questStatus:{Q013:'Available'}});
+  g.partyHeroes=['Vaelis','Aldric'];g.activeHero='Vaelis';
+  g.heroRuntimeStates={Vaelis:{hp:4,maxHp:10,x:0,y:0,actions:0,conditions:[],deck:[],hand:[card],discard:[]}};
+  g.equipped.Vaelis={Weapon:'EQ024',Accessory:[]};g.inventory.Vaelis=[];
+  g.tiles['2,0'].enemies=g.tiles['0,0'].enemies.splice(0);
+  g.tiles['7,0']={id:'L054',name:'Unrevealed Location',unrevealed:true,edges:{},enemies:[]};
+ }});
+ const pending=(await a.canonical()).data,cmd={id:'WARD-EXACT',cardUid:card.uid,tileKey:'1,0'};
+ assert.equal((await b.rpc('MECHANICS_COMMAND',Ward.op,cmd)).type,'MECHANICS_COMMAND_REJECTED');
+ assert.equal((await a.rpc('MECHANICS_COMMAND',Ward.op,{...cmd,tileKey:'7,0'})).type,'MECHANICS_COMMAND_REJECTED');
+ const save=path.join(dir,name+'.json');fs.mkdirSync(save+'.tmp');
+ try{assert.match((await a.rpc('MECHANICS_COMMAND',Ward.op,cmd)).data.reason,/placement could not be saved/);}
+ finally{fs.rmdirSync(save+'.tmp');}
+ const rolledBack=(await a.canonical()).data.game;
+ assert.equal(Ward.active(rolledBack),null);
+ assert.equal(rolledBack.heroRuntimeStates.Vaelis.actions,pending.game.heroRuntimeStates.Vaelis.actions);
+ assert.equal(rolledBack.heroRuntimeStates.Vaelis.hand[0].uid,card.uid);
+ const place=await a.rpc('MECHANICS_COMMAND',Ward.op,cmd);
+ assert.equal(place.type,'MECHANICS_COMMAND_ACK',place.data.reason);
+ assert.equal(place.data.result.cost,2);
+ const armed=(await a.canonical()).data;
+ assert.equal(armed.game.heroRuntimeStates.Vaelis.actions,pending.game.heroRuntimeStates.Vaelis.actions-2);
+ assert.equal(armed.game.heroRuntimeStates.Vaelis.discard[0].uid,card.uid);
+ assert.deepEqual(armed.game.tiles['1,0'].arcaneWard32527,Ward.active(armed.game));
+ assert.equal((await a.rpc('MECHANICS_COMMAND',Ward.op,cmd)).data.duplicate,true);
+ const stale=copy(armed);stale.game.arcaneWard3259={...Ward.active(armed.game),triggers:2,locationKey:'0,0'};
+ stale.game.tiles['0,0'].arcaneWard32527=stale.game.arcaneWard3259;
+ assert.equal((await patch(b,stale)).type,'STATE');
+ const restored=(await a.canonical()).data.game;
+ assert.deepEqual(Ward.active(restored),Ward.active(armed.game));
+ assert.equal(restored.tiles['0,0'].arcaneWard32527,undefined);
+
+ assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const jobAt=a.messages.length;
+ assert.equal((await b.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await a.wait(jobAt,m=>m.type==='ROUND_RESOLVE')).data;
+ const prior=(await a.canonical()).data,enemyId=one(prior.game).roomEnemyId3301;
+ const evidence={wardId:cmd.id,enemyId,tileKey:'1,0',route:['2,0','1,0'],beforeHp:2};
+ const entry=(socket,id,hit)=>socket.wait(socket.send('ENEMY_CHOICE_REQUEST1074',{id,phaseTxnId:job.phaseTxnId,
+  targetId:'Vaelis',sourceHash1074:C.source.sha256,arcaneWardEntry1061:hit}),m=>m.data?.id===id);
+ assert.equal((await entry(b,'WARD-FOREIGN-WORKER',evidence)).type,'ENEMY_CHOICE_REJECTED1074');
+ assert.equal((await entry(a,'WARD-FORGED-ROUTE',{...evidence,route:['0,0','1,0']})).data.wardEntry,null);
+ assert.equal((await entry(a,'WARD-FORGED-HEALTH',{...evidence,beforeHp:1})).data.wardEntry,null);
+ const accepted=await entry(a,'WARD-ROUTED-ENTRY',evidence),{wardEntry,divineResolve}=accepted.data;
+ assert.equal(accepted.type,'ENEMY_CHOICE_RESULT1074');
+ assert.equal(wardEntry.damage,2);assert.equal(wardEntry.afterHp,0);assert.equal(wardEntry.credited,true);
+ assert.equal(wardEntry.ward.triggers,1);assert.equal(wardEntry.ward.roundTriggered,1);
+ assert.deepEqual(divineResolve,{hero:'Vaelis',enemyId,used:true,heal:2,encounter:divineResolve.encounter});
+ assert.deepEqual((await entry(a,'WARD-DUPLICATE-ENTRY',evidence)).data.wardEntry,wardEntry);
+ const state=copy(prior);Object.assign(state.game,{round:2,phase:'Hero Phase',heroKills3259:{Vaelis:1,Aldric:0}});
+ state.game.tiles['2,0'].enemies=[];
+ state.game.heroRuntimeStates.Vaelis.hp=6;
+ const commit=()=>a.wait(a.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,
+  fromRound:job.round,state}),m=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(m.type));
+ assert.match((await commit()).data.reason,/approved Arcane Ward entry/);
+ Ward.sync(state.game,wardEntry.ward);
+ assert.match((await commit()).data.reason,/Divine Resolve from Arcane Ward/);
+ state.game.divineResolve1061=[divineResolve.encounter];
+ const done=await commit();assert.equal(done.type,'ROUND_RESOLVE_ACK',done.data.reason);
+ const saved=JSON.parse(fs.readFileSync(path.join(dir,name+'.json'),'utf8')).state.game;
+ assert.equal(saved.heroRuntimeStates.Vaelis.hp,6);
+ assert.deepEqual(Ward.active(saved),wardEntry.ward);
+ assert.deepEqual(saved.divineResolve1061,[divineResolve.encounter]);
+ assert.equal((await entry(a,'WARD-STALE-ENTRY',evidence)).type,'ENEMY_CHOICE_REJECTED1074');
+});
+
+test('A typed Earthbreaker Push into an Arcane Ward credits the defeat to Vaelis instead of the mover',async()=>{
+ const Ward=require('../public/arcane-ward-1061.js'),Maul=require('../public/maul-of-the-mountain-1061.js');
+ const card={id:Ward.cardId,uid:'PUSH-WARD-CARD',name:'Arcane Ward',cost:2,speed:'Action'};
+ const {a:vaelis,b:lyra}=await room('E040',{owner:'Vaelis',peer:'Lyra',enemy:{hp:3,encounterToken:'forced-ward-crypt'},setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q013',activeEvent:'WE005',questStatus:{Q013:'Available'}});
+  g.partyHeroes=['Vaelis','Lyra'];g.activeHero='Vaelis';
+  g.heroRuntimeStates={Vaelis:{hp:4,maxHp:10,x:0,y:0,actions:0,conditions:[],deck:[],hand:[card],discard:[]}};
+  g.equipped.Vaelis={Weapon:'EQ024',Accessory:[]};g.inventory.Vaelis=[];g.equipped.Lyra.Weapon='EQ023';
+ }});
+ const armed=await vaelis.rpc('MECHANICS_COMMAND',Ward.op,{cardUid:card.uid,tileKey:'1,0'});
+ assert.equal(armed.type,'MECHANICS_COMMAND_ACK',armed.data.reason);
+ assert.equal((await vaelis.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await lyra.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ assert.equal((await lyra.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:'maul-attack-payment'})).type,'TURN_COMMAND_ACK');
+ const attack=await hit(lyra,1,{weaponAttack:true,maulAttack1061:{weapon:'EQ023'}});
+ assert.equal(attack.ack.type,'COMBAT_COMMAND_ACK',attack.ack.data.reason);
+ const before=(await vaelis.canonical()).data.game,[offer]=Maul.pending(before,'Lyra');
+ const enemy=one(before);assert.ok(offer);assert.equal(enemy.hp,2);
+ const push=await lyra.rpc('MECHANICS_COMMAND','MAUL_PUSH_1061',{offerId:offer.id,destination:'1,0'});
+ assert.equal(push.type,'MECHANICS_COMMAND_ACK',push.data.reason);
+ assert.deepEqual(push.data.result.divineResolve,{hero:'Vaelis',enemyId:enemy.roomEnemyId3301,amount:2});
+ const complete=(await vaelis.canonical()).data.game;
+ assert.equal(one(complete),undefined);
+ assert.equal(Ward.active(complete).triggers,1);
+ assert.equal(complete.heroRuntimeStates.Vaelis.hp,6);
+ assert.equal(complete.lyra.hp,before.lyra.hp);
+ assert.equal(complete.heroKills3259.Vaelis,1);
+});
+
+test('Time Stop can place Arcane Ward with the exact offered non-Spell card for zero Actions',async()=>{
+ const Ward=require('../public/arcane-ward-1061.js');
+ const cards=[{id:'H004-020',uid:'STOP-SCOPE',name:'Time Stop',cost:3,speed:'Action',traits:'Arcane; Spell'},
+  {id:Ward.cardId,uid:'STOP-WARD-CARD',name:'Arcane Ward',cost:2,speed:'Action',traits:'Arcane; Ward; Ritual'}];
+ const {a,b}=await room('E040',{owner:'Vaelis',setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q013',activeEvent:'WE005',questStatus:{Q013:'Available'}});
+  g.partyHeroes=['Vaelis','Aldric'];g.activeHero='Vaelis';
+  g.heroRuntimeStates={Vaelis:{hp:4,maxHp:10,x:0,y:0,actions:0,conditions:[],deck:[],hand:cards,discard:[]}};
+  g.equipped.Vaelis={Weapon:'EQ024',Accessory:[]};g.inventory.Vaelis=[];
+ }});
+ const stop=await a.rpc('MECHANICS_COMMAND','RUNIC_TIME_STOP_START_1061',{cardUid:cards[0].uid});
+ assert.equal(stop.type,'MECHANICS_COMMAND_ACK',stop.data.reason);
+ const pending=(await a.canonical()).data.game,offerId=pending.runicTimeStopOffer1061.id;
+ const choice={offerId,cardId:cards[1].id,cardUid:cards[1].uid};
+ const place={cardUid:cards[1].uid,tileKey:'2,0',runicTimeStop1061:choice};
+ assert.equal((await a.rpc('MECHANICS_COMMAND',Ward.op,{...place,runicTimeStop1061:{...choice,offerId:'stale'}})).type,'MECHANICS_COMMAND_REJECTED');
+ const accepted=await a.rpc('MECHANICS_COMMAND',Ward.op,place);
+ assert.equal(accepted.type,'MECHANICS_COMMAND_ACK',accepted.data.reason);
+ assert.equal(accepted.data.result.cost,0);
+ const after=(await b.canonical()).data.game;
+ assert.equal(after.heroRuntimeStates.Vaelis.actions,pending.heroRuntimeStates.Vaelis.actions);
+ assert.deepEqual(after.heroRuntimeStates.Vaelis.discard.map(card=>card.uid),cards.map(card=>card.uid));
+ assert.equal(after.runicTimeStopOffer1061,undefined);
+ assert.equal(Ward.active(after).locationKey,'2,0');
+});
+
 test('Q012 room awards one Ancient Banner after four paid Banners and an actual E032 defeat', {timeout:20000}, async()=>{
  const {a:lyra,b:aldric,name}=await room('E032',{enemy:{hp:2,enemyState1074:{lastStand:true}},setup(g){
   Object.assign(g.campaign,{currentQuest:'Q012',activeEvent:'WE004',questStatus:{Q012:'Available'},
