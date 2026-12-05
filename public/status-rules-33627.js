@@ -129,7 +129,8 @@ function durationEnded(meta,stage,options){
 function expire(unit,stage,options={}){
  const removed=[];for(const c of [...conditions(unit)]){
   const n=name(c),meta=unit.statusDurations33628?.[n];if(!meta)continue;
-  const expires=entry=>(!options.source||entry.source===options.source)&&durationEnded(entry,stage,options);
+  const expires=entry=>stage==='source'?!!options.source&&entry.source===options.source:
+   (!options.source||entry.source===options.source)&&durationEnded(entry,stage,options);
   if(Array.isArray(meta.sources)){
    const active=meta.sources.filter(entry=>!expires(entry));
    if(active.length){if(active.length!==meta.sources.length)unit.statusDurations33628[n]={...active[active.length-1],sources:active};continue}
@@ -741,6 +742,7 @@ function heroStart(g,h,options={}){
  const out=start(b,opts);
  if(!out.duplicate&&b){
   if(h==='Aldric'){
+   for(const who of g.partyHeroes||[])expire(body(g,who),'source',{source:'H001-020'});
    delete g[defensiveSlashField1061];
    const bastion=typeof module==='object'&&module.exports?require('./aldric-legendary-bastion-1061.js'):globalThis.ascAldricLegendaryBastion1061;
    bastion?.heroStart(g,h,opts.token);
