@@ -682,16 +682,12 @@ function healCore(g,h,n,context,actor){
   const consecratedRecovery=!context.explicitConsecratedRecovery||t?.consecratedAuthority33627?.active===true&&t.consecratedAuthority33627.cardId==='H003-004';
   if(amount>0&&Number(b.hp)<max&&consecratedRecovery&&consecrated(g,key(position(g,h)))){t.consecratedHealing33627??={};if(t.consecratedHealing33627[h]!==g.round){t.consecratedHealing33627[h]=g.round;amount++}}
   if(amount>0&&Number(b.hp)<max&&alive(g,'Elara')&&level(g,'Elara')>=5&&key(position(g,'Elara'))===key(position(g,h))&&consecrated(g,key(position(g,h))))amount++;
-  if((['Q067','Q068','Q069'].includes(qid)&&Number(g.campaign?.c6Sunfall??2)>=6&&/Desert|Solar/i.test(tags))||g.activeEncounter320?.healPenalty){
+  if(g.activeEncounter320?.healPenalty){
    const s=(g.campaign.parity3360??={quest:{},round:{},miragePaid:{},tempest:{},encounter:{}});s.round??={};
-   if(['Q067','Q068','Q069'].includes(qid)&&Number(g.campaign?.c6Sunfall??2)>=6&&/Desert|Solar/i.test(tags)){
-    const stamp=`sunHeal:${g.round}:${h}`;
-    if(!s.round[stamp]){s.round[stamp]=true;const prism=(g.partyQuestItems||[]).some(v=>(typeof v==='string'?v:v?.id)==='LT188');if(prism&&!s.round[`prism:${g.round}`])s.round[`prism:${g.round}`]=true;else amount=Math.max(0,amount-1)}
-   }
-   if(g.activeEncounter320?.healPenalty&&!s.round[`encHeal:${g.activeEncounter320.token}`]){s.round[`encHeal:${g.activeEncounter320.token}`]=true;amount=Math.max(0,amount-1)}
+   if(!s.round[`encHeal:${g.activeEncounter320.token}`]){s.round[`encHeal:${g.activeEncounter320.token}`]=true;amount=Math.max(0,amount-1)}
   }
   const status=typeof module==='object'&&module.exports?require('./status-rules-33627.js'):globalThis.ascStatusRules33627;
-  const actual=status.recoveryAmount(b,amount,{capacity:max-Number(b.hp),round:g.round}),allowed=blight?blight.reduceHealing(g,h,actual):actual;b.hp=Number(b.hp)+allowed;return allowed;
+  const actual=status.recoveryAmount(b,amount,{capacity:max-Number(b.hp),round:g.round,game:g,hero:h,log:context.log}),allowed=blight?blight.reduceHealing(g,h,actual):actual;b.hp=Number(b.hp)+allowed;return allowed;
  };
  const initial=applyAmount(n);
  if(initial>0&&actor!==h&&equipped(g,actor,'EQ065'))applyAmount(2);
@@ -1205,6 +1201,8 @@ function preserveConsumed(current,incoming,{phaseResult=false}={}){
   for(const field of ['consecratedHealing33627','hiddenMovementByHero33627'])if(t[field]){if(!record(next[field]))next[field]={};maxStamps(t[field],next[field])}
  }
  const oldCampaign=current.campaign;if(!oldCampaign)return;if(!record(incoming.campaign))incoming.campaign={};
+ const status=typeof module==='object'&&module.exports?require('./status-rules-33627.js'):globalThis.ascStatusRules33627;
+ status.preserveEclipseRecovery(current,incoming);
  if(oldCampaign.repPerks3360?.quest){if(!record(incoming.campaign.repPerks3360))incoming.campaign.repPerks3360={quest:{},event:{},downtime:{}};const perks=incoming.campaign.repPerks3360;if(!record(perks.quest))perks.quest={};for(const [quest,flags]of Object.entries(oldCampaign.repPerks3360.quest)){if(!record(perks.quest[quest]))perks.quest[quest]={};trueFlags(flags,perks.quest[quest],k=>['elderFirstHeal','dawnFirstHeal'].includes(k))}}
  if(oldCampaign.parity3360){if(!record(incoming.campaign.parity3360))incoming.campaign.parity3360={quest:{},round:{},tempest:{},miragePaid:{},encounter:{}};const p=incoming.campaign.parity3360;if(!record(p.round))p.round={};if(!record(p.tempest))p.tempest={};trueFlags(oldCampaign.parity3360.round,p.round,k=>/^(sunHeal:|encHeal:|prism:)/.test(k));trueFlags(oldCampaign.parity3360.tempest,p.tempest,k=>/^(tempest:|lens:)/.test(k))}
  if(oldCampaign.currentQuest==='Q060'&&oldCampaign.activeEvent==='WE020'){

@@ -34,6 +34,89 @@ async function room(id,extra={}){
 }
 function one(g){return Object.values(g.tiles).flatMap(t=>t.enemies||[])[0]}
 
+test('LT188 Q068 authenticates the last paid Dawn Prism, save rollback and one completion',async()=>{
+ const name='LT188-Q068-PAID',file=path.join(dir,name+'.json'),seed=fixture('E001',{setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q068',activeEvent:'WE023',day:2,c6Sunfall:6,questStatus:{Q068:'Available'}});
+  const sites=['L204','L221','L226'];
+  for(const [index,loc] of sites.entries())Object.assign(g.tiles[`${index},0`],{id:loc,revealed:true,enemies:[]});
+  g.lyra.x=2;
+  g.campaign.c56Quest={id:'Q068',resolved:false,flags:{},objectives:Object.fromEntries(sites.map((loc,index)=>[loc+'#0',{loc,max:1,hp:Number(index===2)}]))};
+ }});
+ fs.writeFileSync(file,JSON.stringify({state:{game:seed,adventureStarted32723:true}}));
+ const a=await connect(name,'Lyra'),b=await connect(name,'Aldric');
+ for(const p of [a,b])await p.wait(p.send('JOIN',{}),m=>m.type==='ROOM_STATE');
+ assert.equal((await a.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const before=(await a.canonical()).data,summary=state=>({actions:state.game.lyra.actions,track:state.game.campaign.c6Sunfall,
+  items:state.game.partyQuestItems||[],hp:state.game.campaign.c56Quest.objectives['L226#0'].hp});
+ const select=(p,id)=>p.rpc('MECHANICS_COMMAND','COVENANT_OBJECTIVE_1074',{id,tileKey:'2,0',objectiveId:'L226#0'});
+ const complete=state=>{
+  const next=copy(state),c=next.game.campaign;
+  c.questStatus.Q068='Completed';c.lastQuestOutcome={quest:'Q068',outcome:'Completed',day:2};
+  c.history.push({...c.lastQuestOutcome,event:'WE023'});c.day=3;c.c56Quest.resolved=true;
+  return next;
+ };
+ assert.match((await patch(a,complete(before))).data.reason,/Restore every placed Dawn Prism/);
+ assert.equal((await select(b,'LT188-WRONG-OWNER')).type,'MECHANICS_COMMAND_REJECTED');
+ fs.mkdirSync(file+'.tmp');
+ try{assert.match((await select(a,'LT188-RESTORE-DAWN')).data.reason,/could not be saved/);}
+ finally{fs.rmdirSync(file+'.tmp');}
+ assert.deepEqual(summary((await a.canonical()).data),summary(before));
+ const paid=await select(a,'LT188-RESTORE-DAWN');
+ assert.equal(paid.type,'MECHANICS_COMMAND_ACK',paid.data.reason);
+ assert.equal(paid.data.result.completed,true);
+ assert.equal((await select(a,'LT188-RESTORE-DAWN')).data.duplicate,true);
+ const token=(await a.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+ const closed=once(a.ws,'close');a.ws.terminate();await closed;
+ const returning=await connect(name,'Lyra');
+ await returning.wait(returning.send('JOIN',{rejoinToken3321:token}),m=>m.type==='ROOM_STATE');
+ const ready=(await returning.canonical()).data;
+ assert.deepEqual(summary(ready),{actions:before.game.lyra.actions-1,track:5,items:[],hp:0});
+ fs.mkdirSync(file+'.tmp');
+ try{assert.match((await patch(returning,complete(ready))).data.reason,/Q068 victory could not be saved/);}
+ finally{fs.rmdirSync(file+'.tmp');}
+ const retry=(await returning.canonical()).data;
+ assert.deepEqual(summary(retry),summary(ready));
+ assert.equal((await patch(returning,complete(retry))).type,'STATE');
+ const completeState=(await b.canonical()).data.game;
+ assert.equal(completeState.campaign.questStatus.Q068,'Completed');
+ assert.deepEqual(completeState.partyQuestItems,['LT188']);
+ assert.equal(completeState.campaign.c6Sunfall,5);
+ const opening=require('../public/quest-transition-rules-33626.js').eclipseGateSetup(completeState);
+ assert.deepEqual(Object.values(opening.quest.objectives).map(row=>row.hp),[1,2,2,2]);
+});
+
+test('LT188 Q072 authenticates one party cancellation across two Rest commands and a rejoin',async()=>{
+ const name='LT188-Q072-REST',file=path.join(dir,name+'.json'),seed=fixture('E001',{setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q072',activeEvent:'WE024',c6Sunfall:6,questStatus:{Q072:'Available'}});
+  Object.assign(g.tiles['0,0'],{id:'L234',name:'Fallen Sun Core',terrain:'Solar',revealed:true,enemies:[]});
+  g.lyra.hp=4;g.hp=5;g.partyQuestItems=['LT188'];
+ }});
+ fs.writeFileSync(file,JSON.stringify({state:{game:seed,adventureStarted32723:true}}));
+ const a=await connect(name,'Lyra'),b=await connect(name,'Aldric');
+ for(const p of [a,b])await p.wait(p.send('JOIN',{}),m=>m.type==='ROOM_STATE');
+ assert.equal((await a.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const rest=await a.rpc('MECHANICS_COMMAND','REST',{id:'LT188-FIRST-REST'});
+ assert.equal(rest.type,'MECHANICS_COMMAND_ACK',rest.data.reason);
+ assert.equal(rest.data.result.heal,3);
+ const token=(await a.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+ const closed=once(a.ws,'close');a.ws.terminate();await closed;
+ const returning=await connect(name,'Lyra');
+ await returning.wait(returning.send('JOIN',{rejoinToken3321:token}),m=>m.type==='ROOM_STATE');
+ const saved=(await returning.canonical()).data.game;
+ assert.equal(saved.lyra.hp,7);
+ assert.deepEqual(saved.campaign.eclipseRecovery1061.heroes,['Lyra']);
+ assert.equal(saved.campaign.eclipseRecovery1061.prism,true);
+ assert.equal((await returning.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const second=await b.rpc('MECHANICS_COMMAND','REST',{id:'LT188-SECOND-REST'});
+ assert.equal(second.type,'MECHANICS_COMMAND_ACK',second.data.reason);
+ assert.equal(second.data.result.heal,2);
+ const after=(await returning.canonical()).data.game;
+ assert.equal(after.hp,7);
+ assert.deepEqual(after.campaign.eclipseRecovery1061.heroes,['Lyra','Aldric']);
+ assert.deepEqual(after.partyQuestItems,['LT188']);
+});
+
 test('The unetched Apprentice’s Staff pays 1 Action for the exact non-Spell Arcane Ward and remembers its Encounter',async()=>{
  const Ward=require('../public/arcane-ward-1061.js');
  const hero='Vaelis',token='apprentice-ward-1';

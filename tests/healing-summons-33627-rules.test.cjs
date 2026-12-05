@@ -70,7 +70,7 @@ test('Shepherd: Verdant first-heal Reputation bonus is consumed once in shared s
  const g=game();g.campaign.currentQuest='Q037';g.campaign.factionReputation3342={eldergroveCircle:1};assert.equal(R.playCard(g,'Elara',shepherd('Aldric')).heal,2);assert.equal(g.campaign.repPerks3360.quest.Q037.elderFirstHeal,true);
 });
 test('Shepherd: Sunfall and active Encounter recovery penalties use their authored shared receipts',()=>{
- const g=game();g.campaign.currentQuest='Q067';g.campaign.c6Sunfall=6;g.tiles['1,0'].terrain='Desert';assert.equal(R.playCard(g,'Elara',shepherd('Aldric')).heal,0);assert.equal(g.campaign.parity3360.round['sunHeal:1:Aldric'],true);
+ const g=game();g.campaign.currentQuest='Q067';g.campaign.activeEvent='WE023';g.campaign.c6Sunfall=6;g.tiles['1,0'].terrain='Desert';assert.equal(R.playCard(g,'Elara',shepherd('Aldric')).heal,0);assert.deepEqual(g.campaign.eclipseRecovery1061.heroes,['Aldric']);
  const encounter=game();encounter.activeEncounter320={token:'penalty',healPenalty:true};assert.equal(R.playCard(encounter,'Elara',shepherd('Aldric')).heal,0);assert.equal(encounter.campaign.parity3360.round['encHeal:penalty'],true);
 });
 test('Shepherd: Blight suppression records the destination’s first recovery without modifying the other Hero',()=>{
