@@ -2017,13 +2017,13 @@ function typedDowntime1061(op,type,cmd,token){
    return null;
  }
 }
-function preserveGoblinArtifactRecords1061(current,next){
- const isGoblinArtifact=row=>['CR175','CR187','CR190','CR200'].includes(row?.recipeId);
+function preserveNamedCraftRecords1061(current,next){
+ const isNamedCraft=row=>['CR122','CR175','CR187','CR190','CR200'].includes(row?.recipeId);
  const old=Array.isArray(current.craftedSpecials)?current.craftedSpecials:[];
  const proposed=Array.isArray(next.craftedSpecials)?next.craftedSpecials:[];
- const canonical=old.filter(isGoblinArtifact);
- if(isDeepStrictEqual(canonical,proposed.filter(isGoblinArtifact)))return;
- const other=proposed.filter(row=>!isGoblinArtifact(row));
+ const canonical=old.filter(isNamedCraft);
+ if(isDeepStrictEqual(canonical,proposed.filter(isNamedCraft)))return;
+ const other=proposed.filter(row=>!isNamedCraft(row));
  if(canonical.length||other.length)next.craftedSpecials=[...other,...clone3301(canonical)];
  else if(Object.hasOwn(current,'craftedSpecials'))next.craftedSpecials=clone3301(current.craftedSpecials);
  else delete next.craftedSpecials;
@@ -2131,7 +2131,7 @@ function mergeCanonicalDowntime33622(r,incoming,{phaseResult=false,freshAttempt=
   if(current.campaign.repPerks3360)next.campaign.repPerks3360=clone3301(current.campaign.repPerks3360);
   if(current.craftedSpecials)next.craftedSpecials=clone3301(current.craftedSpecials);
  }
- preserveGoblinArtifactRecords1061(current,next);
+ preserveNamedCraftRecords1061(current,next);
  // Command receipts survive process restarts and cannot be erased by an old client.
  if(current.downtimeAuthority33622)next.downtimeAuthority33622=clone3301(current.downtimeAuthority33622);else delete next.downtimeAuthority33622;
  // Other Reputation counters can be consumed by authored worker effects, but
