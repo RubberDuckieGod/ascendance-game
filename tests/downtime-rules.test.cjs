@@ -506,6 +506,7 @@ test('High Forge transfers the third Dwarven Steel Bar and Titan’s Maul needs 
  assert.deepEqual(refining.lootDeck,['LT015']);
 
  const g=legendaryCrafter('CR108'),bars=g.inventory.Rowan.find(item=>item.id==='LT100');
+ g.equipmentDecks={Legendary:['EQ027']};
  bars.qty=2;
  const crystal={key:'loot:LT159',kind:'loot',id:'LT159',qty:1};
  g.inventory.Rowan.push(crystal);
@@ -517,6 +518,7 @@ test('High Forge transfers the third Dwarven Steel Bar and Titan’s Maul needs 
  assert.equal(result.goldSpent,295);
  assert.equal(g.actions,2);
  assert.equal(g.heroRuntimeStates.Rowan.actions,2);
+ assert.deepEqual(g.equipmentDecks.Legendary,[]);
  assert.deepEqual(g.lootDiscard,['LT100','LT100','LT100','LT088','LT155']);
  assert.deepEqual(g.inventory.Rowan,[crystal,{key:'equipment:EQ027',kind:'equipment',id:'EQ027',qty:1}]);
 });
@@ -1143,10 +1145,14 @@ test('L089 Arcane Forge opens during Downtime after Q025 and requires the Hero a
  assert.match(rules.craftState(g,'Rowan','CR123').error,/Requires Arcane Forge/);
 });
 
-function mountainHeartCrafter(recipeId='CR104'){
+function mountainHeartCrafter(recipeId='CR104',{earnEmber=false}={}){
  const g=crafter(recipeId);
  g.phase='Hero Phase';g.actions=3;g.heroRuntimeStates={Rowan:{x:0,y:0,hp:8}};
  g.tiles={'0,0':{id:'L124',name:'Mountain Heart Chamber',enemies:[]}};
+ if(earnEmber){
+  g.inventory.Rowan=g.inventory.Rowan.filter(item=>item.id!=='LT155');
+  g.lootDeck=['LT155'];
+ }
  if(recipeId==='CR104')g.equipmentDecks={Legendary:['EQ008','EQ027','EQ109','EQ119']};
  g.campaign={currentQuest:'Q036',activeEvent:'WE012',instanceId32537:'mountain-heart-forge',day:4,
   questStatus:{Q036:'Available'},history:[],professionMastery3280:{Enchanting:10,Blacksmithing:10},
@@ -1160,6 +1166,35 @@ function mountainHeartCrafter(recipeId='CR104'){
  assert.equal(rules.act(result.game,'Rowan','Craft').error,undefined);
  return result.game;
 }
+
+test('The 12 ordinary Legendary Forge Equipment recipes transfer their stocked Legendary card',()=>{
+ const sheets=require('../audit/workbook-reference-v10.52.json').sheets;
+ const legendaryIds=new Set(sheets.Equipment.filter(item=>item.Rarity==='Legendary').map(item=>item['Card ID']));
+ const recipes=sheets['Crafting Recipes'].filter(row=>row['Required Tool']==='Legendary Forge'&&legendaryIds.has(row['Result ID']));
+ assert.equal(recipes.length,12);
+ const site={craftSite:'L089'};
+ for(const row of recipes){
+  const id=row['Recipe ID'],recipe=rules.recipe(id),resultId=row['Result ID'];
+  const game=mountainHeartCrafter(id,{earnEmber:true});
+  assert.equal(recipe.resultId,resultId,id);
+  game.equipmentDecks={Legendary:[]};
+  assert.match(rules.craftState(game,'Rowan',id,null,site.craftSite).error,/available card in the Legendary Equipment Deck/,id);
+  unchangedAfterError(game,()=>rules.craft(game,'Rowan',id,site));
+  const another=resultId==='EQ008'?'EQ120':'EQ008';
+  game.equipmentDecks.Legendary=[another,resultId];
+  const before=structuredClone(game);
+  const payment=Math.max(0,row['Gold Cost']-(row.Profession==='Blacksmithing'?5:0));
+  const result=rules.craft(game,'Rowan',id,site);
+  assert.equal(result.error,undefined,id);
+  assert.equal(result.goldSpent,payment,id);
+  assert.equal(game.gold,before.gold-payment,id);
+  assert.deepEqual(game.equipmentDecks.Legendary,[another],id);
+  const ingredientIds=new Set(recipe.materials.map(item=>item.id));
+  assert.deepEqual(game.inventory.Rowan,[...before.inventory.Rowan.filter(item=>!ingredientIds.has(item.id)),
+   {key:`equipment:${resultId}`,kind:'equipment',id:resultId,qty:1}],id);
+  assert.equal(game.actions,before.actions,id);
+ }
+});
 
 function recordGoblinKingVictory(g){
  g.campaign.questStatus.Q012='Completed';
