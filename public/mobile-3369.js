@@ -17,11 +17,19 @@ function closeOlder(){
 function ensure(){
  if(!by('ascMobileSearchOverlay3369')){
   const s=document.createElement('section');s.id='ascMobileSearchOverlay3369';s.className='ascMobileResolveOverlay3369';s.setAttribute('aria-label','Search card resolution');
-  s.innerHTML=`<header class="ascMobileResolveHead3369"><div><div class="ascMobileResolveEyebrow3369">SEARCH</div><h2 id="ascMobileSearchTitle3369">Search Card</h2><div id="ascMobileSearchSub3369" class="ascMobileResolveSub3369">Resolve this card before taking another Action.</div></div><button id="ascMobileSearchMap3369">View Map</button></header><main class="ascMobileResolveMain3369"><section class="ascMobileResolveCard3369"><div id="ascMobileSearchName3369" class="ascMobileResolveName3369"></div><div class="ascMobileResolveMeta3369"><span>ELIGIBILITY</span><b id="ascMobileSearchElig3369"></b></div><div class="ascMobileResolveLabel3369">EFFECT</div><div id="ascMobileSearchEffect3369" class="ascMobileResolveText3369"></div><div id="ascMobileSearchSkipped3369" class="ascMobileResolveSkipped3369"></div></section></main><footer class="ascMobileResolveFoot3369"><button id="ascMobileSearchCancel3369">Cancel Search</button><button class="primary" id="ascMobileSearchResolve3369">Resolve Search Card</button></footer>`;
+  s.innerHTML=`<header class="ascMobileResolveHead3369"><div><div class="ascMobileResolveEyebrow3369">SEARCH</div><h2 id="ascMobileSearchTitle3369">Search Card</h2><div id="ascMobileSearchSub3369" class="ascMobileResolveSub3369">Resolve this card before taking another Action.</div></div><button id="ascMobileSearchMap3369">View Map</button></header><main class="ascMobileResolveMain3369"><section class="ascMobileResolveCard3369"><div id="ascMobileSearchName3369" class="ascMobileResolveName3369"></div><div class="ascMobileResolveMeta3369"><span>ELIGIBILITY</span><b id="ascMobileSearchElig3369"></b></div><div class="ascMobileResolveLabel3369">EFFECT</div><div id="ascMobileSearchEffect3369" class="ascMobileResolveText3369"></div><div id="ascMobileSearchSkipped3369" class="ascMobileResolveSkipped3369"></div><div id="ascMobilePackChoice1061" class="hidden" style="margin-top:12px"><div id="ascMobilePackLoot1061" class="ascMobileResolveSkipped3369"></div><label for="ascMobilePackPayment1061">Choose one hand card to discard or lose 5 Gold</label><select id="ascMobilePackPayment1061" style="display:block;width:100%;margin:8px 0"></select><button id="ascMobilePackConfirm1061" class="primary" style="width:100%" disabled>Confirm Choice</button></div></section></main><footer class="ascMobileResolveFoot3369"><button id="ascMobileSearchCancel3369">Cancel Search</button><button class="primary" id="ascMobileSearchResolve3369">Resolve Search Card</button></footer>`;
   document.body.appendChild(s);
   by('ascMobileSearchMap3369').onclick=()=>closeSearch(true);
   by('ascMobileSearchResolve3369').onclick=()=>{const b=by('resolveSearch');if(b&&!b.disabled)b.click();setTimeout(syncAll,50);setTimeout(syncAll,180)};
   by('ascMobileSearchCancel3369').onclick=()=>{const b=by('cancelSearch');if(b&&!b.disabled)b.click();setTimeout(syncAll,50);setTimeout(syncAll,180)};
+  const select=by('ascMobilePackPayment1061'),confirm=by('ascMobilePackConfirm1061');
+  select.onchange=()=>{confirm.disabled=!select.value;};
+  confirm.onclick=()=>{
+   const desktop=by('packSearchPayment1061'),button=by('packSearchConfirm1061');
+   if(!select.value||select.dataset.token!==desktop?.dataset.token||!button)return;
+   desktop.value=select.value;desktop.dispatchEvent(new Event('change'));button.click();
+  };
+
  }
  if(!by('ascMobileEncounterOverlay3369')){
   const e=document.createElement('section');e.id='ascMobileEncounterOverlay3369';e.className='ascMobileResolveOverlay3369';e.setAttribute('aria-label','Travel encounter resolution');
@@ -48,6 +56,23 @@ function syncSearch(){
   by('ascMobileSearchCancel3369').textContent=origCancel?.textContent?.trim()||'Cancel Search';
   by('ascMobileSearchCancel3369').disabled=!!origCancel?.disabled;
   by('ascMobileSearchResolve3369').disabled=!!by('resolveSearch')?.disabled;
+  const active=visiblePanel('packSearchChoice1061');
+  by('ascMobilePackChoice1061').classList.toggle('hidden',!active);
+  by('ascMobileSearchCancel3369').classList.toggle('hidden',active);
+  by('ascMobileSearchResolve3369').classList.toggle('hidden',active);
+  if(active){
+   by('ascMobilePackLoot1061').textContent=by('packSearchLoot1061').textContent;
+   const source=by('packSearchPayment1061'),select=by('ascMobilePackPayment1061');
+   if(select.dataset.signature!==source.dataset.signature){
+    const value=select.dataset.token===source.dataset.token?select.value:'';
+    select.dataset.token=source.dataset.token;
+    select.dataset.signature=source.dataset.signature;
+    select.replaceChildren(...[...source.options].map(option=>option.cloneNode(true)));
+    select.value=value;
+   }
+   by('ascMobilePackConfirm1061').disabled=!select.value;
+  }
+
  }
  const full=document.body.classList.contains('ascMobileSearchFull3369');
  by('ascMobileSearchResume3369')?.classList.toggle('show',isMobile()&&has&&!full&&!document.body.classList.contains('ascMobileEncounterFull3369'));

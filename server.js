@@ -76,6 +76,7 @@ const scoutPatrol1061=require('./public/scout-patrol-1061.js');
 const goblinSignal1061=require('./server/goblin-signal-1061.js');
 const encounterEffects1070=require('./public/encounter-effects-v1070.js');
 const searchGoldRewards1061=require('./public/search-gold-rewards-1061.js');
+const searchPackCache1061=require('./public/search-pack-cache-1061.js');
 const masterwork1066=require('./public/masterwork-rules-1066.js');
 const hotfix1067=require('./public/hotfix-rules-v1067.js');
 const battlefield1071=require('./public/battlefield-support-v1071.js');
@@ -5510,6 +5511,10 @@ function mergeCanonicalExploration3305(r,incoming){
  for(const k of Object.keys(ig.tiles))if(!Object.prototype.hasOwnProperty.call(c.tiles||{},k))delete ig.tiles[k];
  for(const [k,ct] of Object.entries(c.tiles||{})){
    if(!ig.tiles[k])ig.tiles[k]=clone3301(ct);else for(const f of structural)if(Object.prototype.hasOwnProperty.call(ct,f))ig.tiles[k][f]=clone3301(ct[f]);
+   if(ct.id==='L036'){
+     if(ct.wellStockedCabinUsed)ig.tiles[k].wellStockedCabinUsed=true;
+     else delete ig.tiles[k].wellStockedCabinUsed;
+   }
    if(ct.gatewayStabilized1063===true)ig.tiles[k].gatewayStabilized1063=true;
    else delete ig.tiles[k].gatewayStabilized1063;
    if(firstVisitCache1061.isCache(ct))for(const f of ['visited','revealed','unrevealed','faceDown']){
@@ -5691,7 +5696,8 @@ function drawSearch3305(r,hero,cmd){
  while((g.searchDeck||[]).length){
   const c=g.searchDeck.shift(),id=exploreCardKey3305(c);
   if(eligible.has(id)&&(!searchGoldRewards1061.handles(id)||local&&searchGoldRewards1061.eligible(id,tile))&&
-     (!searchTravelGold1061.handles(id)||local&&searchTravelGold1061.eligible(id,tile))){card=c;break}
+     (!searchTravelGold1061.handles(id)||local&&searchTravelGold1061.eligible(id,tile))&&
+     (!searchPackCache1061.handles(id)||local&&searchPackCache1061.eligible(id,tile))){card=c;break}
   skipped.push(c);
  }
  if(!card){g.searchDeck=shuffle3305([...skipped,...(g.searchDeck||[])]);return {changed:true,noEligible:true}}
@@ -5826,6 +5832,7 @@ function bindFirstVisitCache1061(r,pending,result){
 }
 function finishSearch3305(r,hero,cancel=false,cmd={}){
  const g=gameFromRoom3300(r),p=r.explorePending3305?.[hero];if(!p||p.kind!=='search')return {error:'No room-owned Search is pending.'};
+ if(cancel&&p.packChoice1061)return {error:'Choose a hand card to discard or lose 5 Gold to finish Abandoned Pack.'};
  if(cancel&&p.source==='Weathered Headstone')return {error:'Resolve the Search chosen at the Weathered Headstone.'};
  const tile=g.tiles?.[p.tileKey],oldSupplyCrate=!cancel&&exploreCardKey3305(p.card)==='SD004';
  const poisonousSporesSearch=!cancel&&exploreCardKey3305(p.card)==='SD048'&&
@@ -5833,7 +5840,7 @@ function finishSearch3305(r,hero,cancel=false,cmd={}){
  if(poisonousSporesSearch&&(p.hero!==hero||p.round!==Number(g.round)||p.tileKey!==enemyWorld1074.key(statusRules33627.position(g,hero)))){
   return {error:'Resolve Poisonous Spores at the current Search Location.'};
  }
- const manifest=!cancel&&locationQuest33627.q002ManifestAvailable(g,tile);
+ const manifest=!cancel&&!p.packChoice1061&&locationQuest33627.q002ManifestAvailable(g,tile);
  if(manifest){
   const position=statusRules33627.position(g,hero);
   if(p.hero!==hero||p.round!==Number(g.round||1)||!position||p.tileKey!==`${position.x},${position.y}`){
@@ -5841,6 +5848,29 @@ function finishSearch3305(r,hero,cancel=false,cmd={}){
   }
  }
  const searchId=exploreCardKey3305(p.card),paysSearchGold=!cancel&&!manifest&&searchGoldRewards1061.handles(searchId);
+ const packCache=!cancel&&!manifest&&searchPackCache1061.handles(searchId);
+ const abandonedPack=packCache&&searchId===searchPackCache1061.packId;
+ let packCards,packPayment;
+ if(packCache){
+  const position=statusRules33627.position(g,hero);
+  if(p.hero!==hero||p.round!==Number(g.round||1)||!position||p.tileKey!==enemyWorld1074.key(position)||
+     !tile||tile.revealed===false||tile.unrevealed||tile.faceDown||!p.free&&(tile.enemies||[]).some(enemy=>Number(enemy.hp)>0)||
+     !searchPackCache1061.eligible(searchId,tile))return {error:'Resolve the current Search at its eligible Location.'};
+  if(abandonedPack){
+   packCards=heroCardZones3310(g,hero);
+   if(!p.packChoice1061){
+    if(cmd.packChoice1061)return {error:'Open the current Abandoned Pack before choosing its cost.'};
+    const loot=searchPackCache1061.drawLoot(g,hero,tile,count=>crypto.randomInt(count));
+    searchPackCache1061.prepareHand(packCards,()=>crypto.randomUUID());
+    writeHeroCardZones3310(g,hero,packCards);
+    p.packChoice1061={token:crypto.randomUUID(),loot};
+    if(loot.dragonlordsHoard1061)r.goldContext1067={source:'Loot acquisition',hero,cardId:'LT153',detail:'Dragonlord’s Hoard'};
+    return {changed:true,fullStateChanged:true,resourceChanged:true,pending:clone3301(p),packCacheReward1061:{loot}};
+   }
+   packPayment=searchPackCache1061.payment(p.packChoice1061,cmd.packChoice1061,packCards);
+   if(!packPayment)return {error:'Choose a current hand card or lose 5 Gold for this Abandoned Pack.'};
+  }
+ }
  const settlesStats=!cancel&&!manifest&&cmd.canonicalSearchStats1061===true&&roomSearchStats1061.has(searchId)&&getHeroActions3300(g,hero)===0;
  if(settlesStats&&(p.hero!==hero||p.round!==Number(g.round)||!tile||!p.free&&
     p.tileKey!==enemyWorld1074.key(statusRules33627.position(g,hero))))return {error:'Resolve the current Search at its Location.'};
@@ -5901,6 +5931,22 @@ function finishSearch3305(r,hero,cancel=false,cmd={}){
  }
  if(crateReward?.kind==='gold')r.goldContext1067={source:'Search reward',hero,cardId:'SD004',detail:'Old Supply Crate'};
  if(crateReward?.dragonlordsHoard1061||hiddenCacheReward?.dragonlordsHoard1061)r.goldContext1067={source:'Loot acquisition',hero,cardId:'LT153',detail:'Dragonlord’s Hoard'};
+ let packCacheReward;
+ if(packCache){
+  const roll=count=>crypto.randomInt(count);
+  if(abandonedPack){
+   const payment=searchPackCache1061.pay(g,packCards,packPayment);
+   writeHeroCardZones3310(g,hero,packCards);
+   packCacheReward={payment};
+   if(payment.kind==='gold')r.goldContext1067={source:'Search cost',hero,cardId:searchId,detail:p.card.name};
+  }else{
+   const recovered=withEnemyRules1074(g,()=>searchPackCache1061.recover(g,hero));
+   packCacheReward={recovered,loot:searchPackCache1061.drawLoot(g,hero,tile,roll)};
+  }
+  const cabinLoot=searchPackCache1061.cabinLoot(g,hero,tile,p.consumeSearch,roll);
+  if(cabinLoot)packCacheReward.cabinLoot=cabinLoot;
+  if(packCacheReward.loot?.dragonlordsHoard1061||cabinLoot?.dragonlordsHoard1061)r.goldContext1067={source:'Loot acquisition',hero,cardId:'LT153',detail:'Dragonlord’s Hoard'};
+ }
  if(!cancel&&p.consumeSearch!==false&&tile)tile.searchCount=Math.min(Number(tile.searchLimit??999),Number(tile.searchCount||0)+1);
  const hiddenCellar=!cancel&&tile?.id==='L075'&&p.hero===hero&&p.round===Number(g.round||1)&&
   partyResourceSources1058.questLedgerSearch(g,hero,p.tileKey);
@@ -5940,6 +5986,7 @@ function finishSearch3305(r,hero,cancel=false,cmd={}){
   {[warPartySearch?'goblinWarPartySearch1061':'ambushSearch1061']:true})}:{};
  return {
   changed:true,cancelled:cancel,...travelSearch,
+  ...(packCacheReward?{packCacheReward1061:packCacheReward,fullStateChanged:true,resourceChanged:true,heroChanged:!abandonedPack}:{}),
   ...(searchStats?{searchStats1061:searchStats,fullStateChanged:true,heroChanged:true}:{}),
   ...(poisonousSpores?{poisonousSpores,fullStateChanged:true,heroChanged:true}:{}),
   ...(protectedByReinforced.length?{reinforcedSearch1061:protectedByReinforced}:{}),
@@ -8743,7 +8790,7 @@ wss.on('connection',ws=>{
     (['Q017','Q021'].includes(ledgerQuest)&&op==='EXPLORE_DIRECT_PLACE');
    const searchRewardTransaction=op==='SEARCH_RESOLVE'&&pending?.kind==='search'&&(
     ['SD004','SD080'].includes(exploreCardKey3305(pending.card))||cmd.canonicalHiddenCache1061===true&&exploreCardKey3305(pending.card)==='SD001'||
-    searchGoldRewards1061.handles(exploreCardKey3305(pending.card))||Object.hasOwn(directTravelSearchModifier,exploreCardKey3305(pending.card))||
+    searchPackCache1061.handles(exploreCardKey3305(pending.card))||searchGoldRewards1061.handles(exploreCardKey3305(pending.card))||Object.hasOwn(directTravelSearchModifier,exploreCardKey3305(pending.card))||
     cmd.canonicalSearchStats1061===true&&roomSearchStats1061.has(exploreCardKey3305(pending.card))&&getHeroActions3300(g,hero)===0||
     oneDamageSearch1061.has(exploreCardKey3305(pending.card))&&party3300(g).some(h=>statusRules33627.armorDefenseReady1061(g,h,'EQ083'))||
     locationQuest33627.q002ManifestAvailable(g,g.tiles?.[pending.tileKey]));
