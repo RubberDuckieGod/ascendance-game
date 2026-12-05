@@ -107,6 +107,67 @@ for(const [material,title] of [
  }finally{for(const socket of clients)socket.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
 });
 
+test('LT091 Spider Matriarch Fang transfers once after the bound EN012 E023 is defeated and survives room rejoin',{timeout:20000},async()=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-room-spider-matriarch-fang-')),port=await freePort(),room='MATRIARCH-FANG-LOOT',clients=[];
+ const save=fixture(),sealed={id:'LT091',qty:1,sealed:true},otherBossLoot=['LT030','LT037','LT062','LT066','LT103'];
+ const printed=require('../public/encounter-deck-rules-33624.js').catalog({}).find(card=>card.id==='EN012');
+ assert.ok(printed);
+ save.tiles['0,0']={id:'L001',name:'Forest Path',terrain:'Forest',traits:['Outdoor'],edges:{N:1,E:1,S:1,W:1},enemies:[]};
+ save.encDeck=[{...printed,fixedSeverity:7}];save.encDiscard=[];save.activeEncounter320=null;save.actions=3;save.lyra.actions=3;
+ const stock=[...otherBossLoot,'LT091','LT083',sealed];
+ save.lootDeck=stock;save.lootDiscard=[];
+ fs.writeFileSync(path.join(dir,room+'.json'),JSON.stringify({state:{game:save,adventureStarted32723:true}}));
+ let child;
+ const join=async hero=>{
+  const socket=await connect(port,room,hero);clients.push(socket);
+  await socket.wait(socket.send('JOIN',{}),m=>m.type==='ROOM_STATE');
+  return socket;
+ };
+ const game=async socket=>(await socket.canonical()).data.game;
+ try{
+  child=await start(dir,port);
+  const actor=await join('Aldric'),peer=await join('Lyra');
+  assert.equal((await actor.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+  const draw=await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{source:'Travel',origin:{x:0,y:0,hero:'Aldric'}});
+  assert.equal(draw.type,'EXPLORATION_COMMAND_ACK',draw.data.reason);
+  assert.equal(draw.data.result.pending.card.id,'EN012');
+  assert.equal(draw.data.result.pending.severity,7);
+  const resolved=await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{encounterSerial33621:draw.data.result.pending.encounterSerial33621});
+  assert.equal(resolved.type,'EXPLORATION_COMMAND_ACK',resolved.data.reason);
+  const before=await game(peer),enemies=before.tiles['0,0'].enemies;
+  assert.deepEqual(enemies.map(enemy=>enemy.workbookId),['E022','E022','E023']);
+  const [receipt]=Object.values(before.beastEncounterRewards1061);
+  assert.equal((await actor.rpc('MECHANICS_COMMAND','CLEAR_BEAST_WEBS_1061',{receipt:receipt.id})).data.result.cost,1);
+  const defeat=async(socket,enemy)=>{
+   const payment=await socket.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,combatPending33621:true});
+   assert.equal(payment.type,'TURN_COMMAND_ACK',payment.data.reason);
+   const lethal=await socket.rpc('COMBAT_COMMAND',null,{id:`WEB-DEFEAT-${enemy.roomEnemyId3301}`,
+    changes:[{enemyId:enemy.roomEnemyId3301,hpDelta:-enemy.hp,remove:true}]});
+   assert.equal(lethal.type,'COMBAT_COMMAND_ACK',lethal.data.reason);
+  };
+  await defeat(actor,enemies[0]);await defeat(actor,enemies[1]);
+  const bound=await game(peer);
+  assert.deepEqual(bound.lootDeck,stock);
+  assert.deepEqual(bound.inventory.Aldric,[]);
+  assert.equal(bound.beastEncounterRewards1061[receipt.id].stage,'combat');
+  const peerTurn=await peer.rpc('TURN_COMMAND','CLAIM_TURN');
+  assert.equal(peerTurn.type,'TURN_COMMAND_ACK',peerTurn.data.reason);
+  await defeat(peer,enemies[2]);
+  const earned=await game(actor);
+  assert.deepEqual(earned.lootDeck,[...otherBossLoot,sealed]);
+  assert.deepEqual(earned.inventory.Aldric.map(({id,qty})=>[id,qty]).sort(),[['LT083',1],['LT091',1]]);
+  assert.deepEqual(earned.inventory.Lyra,[]);
+  assert.equal(earned.gold,37);
+  assert.equal(earned.beastEncounterRewards1061[receipt.id].stage,'resolved');
+  assert.equal((await peer.rpc('COMBAT_COMMAND',null,{id:`WEB-DEFEAT-${enemies[2].roomEnemyId3301}`,
+   changes:[{enemyId:enemies[2].roomEnemyId3301,hpDelta:-enemies[2].hp,remove:true}]})).data.duplicate,true);
+  for(const socket of clients)socket.close();
+  await stop(child);child=await start(dir,port);
+  const rejoined=await join('Aldric'),restored=await game(rejoined);
+  for(const field of ['lootDeck','inventory','beastEncounterRewards1061','gold'])assert.deepEqual(restored[field],earned[field],field);
+ }finally{for(const socket of clients)socket.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
+});
+
 test('Wolf Pack room awards the one physical Wolf Fang after both spawned Wolves and keeps the result across rejoin',{timeout:20000},async()=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-room-wolf-pack-')),port=await freePort(),room='WOLF-PACK-LOOT',sockets=[];
  const save=fixture();
