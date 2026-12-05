@@ -1362,10 +1362,21 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ126 native stock
   await owner.getByRole('button',{name:'End turn / Orb of Ages',exact:true}).click();
   await owner.waitForFunction(()=>g.extraTurns33621?.active?.Lyra==='LT150');
   await expect.poll(read).toMatchObject({round:ready.round,x:1,actions:3,receipt:null});
+  if(multi)await owner.evaluate(()=>{
+   enemyAudit1074.skirmishPayments=[];
+   const send=WebSocket.prototype.send;
+   WebSocket.prototype.send=function(text){
+    const packet=JSON.parse(text);
+    if(packet.type==='TURN_COMMAND'&&packet.data?.reason==='skirmish-shot-attack-payment')
+     enemyAudit1074.skirmishPayments.push(packet.data.delta);
+    return send.apply(this,arguments);
+   };
+  });
   await attack.click();
   await expect.poll(read).toMatchObject({hp:beforeMove.hp-expectedDamage-1,actions:2,receipt:{round:ready.round,eventId:expect.any(String)}});
   const first=await read();
   if(multi){
+   expect(await owner.evaluate(()=>enemyAudit1074.skirmishPayments)).toEqual([-1]);
    const events=await owner.evaluate(()=>enemyAudit1074.commands.filter(row=>row.message.type==='COMBAT_COMMAND')
     .flatMap(row=>row.message.data.enemyEvents1074||[]).filter(event=>event.attack?.isAttack));
    expect(events).toHaveLength(2);
