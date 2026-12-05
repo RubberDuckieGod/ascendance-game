@@ -2264,14 +2264,18 @@ function stagePhaseDivineResolve1061(game,job,trial,hero,enemy){
  return trial.divineResolve1061.includes(encounter)?{hero,enemyId,used:true,heal,encounter}:null;
 }
 function phaseDivineResolveDefeats1061(job){
- return phaseCounterDivineResolve1061(job).map(reward=>({hero:reward.hero,enemyId:reward.enemyId,reward,
-  reaction:dragonfireCounter1061.rule(reward.hero)?.name||'Uncanny Reflexes'}));
+ return [
+  ...phaseCounterDivineResolve1061(job).map(reward=>({hero:reward.hero,enemyId:reward.enemyId,reward,
+   reaction:dragonfireCounter1061.rule(reward.hero)?.name||'Uncanny Reflexes'})),
+  ...(job?.snareDivineResolvePlays1061?.values()||[]),
+ ];
 }
 function phaseDivineResolveUses1061(job){
  return [
   ...[...(job?.bracePlays?.values()||[])].filter(play=>play.settled?.used).map(play=>play.settled.encounter),
   ...phaseEquipmentReactions1061(job).filter(play=>play.reward.used).map(play=>play.reward.encounter),
   ...phaseCounterDivineResolve1061(job).map(reward=>reward.encounter),
+  ...[...(job?.snareDivineResolvePlays1061?.values()||[])].map(play=>play.reward.encounter),
  ];
 }
 function phaseFlamingLongswordUses1061(job){
@@ -2284,6 +2288,40 @@ function equipmentReactionJob1061(r,ws,cmd,g){
     !immediate&&(!turn?.resolving||job.token!==turn.resolveToken)||
     cmd.sourceHash1074!==enemyWorld1074.C.source.sha256||!party3300(g).includes(cmd.targetId))return null;
  return job;
+}
+function snareDivineResolveChoice1061(r,rn,ws,id,cmd,g,reject){
+ const job=equipmentReactionJob1061(r,ws,cmd,g),hit=cmd.snareDivineResolve1061,hero=cmd.targetId;
+ if(!job||!hit||typeof hit.enemyId!=='string'||typeof hit.tileKey!=='string'||!Array.isArray(hit.route)){
+  reject('Set Snare recovery requires the current room rules worker and the actual Enemy entry.');return;
+ }
+ const answer=reward=>send(ws,{type:'ENEMY_CHOICE_RESULT1074',room:rn,from:'SERVER',data:{id,divineResolve:reward}});
+ const plays=job.snareDivineResolvePlays1061??=new Map(),previous=plays.get(hit.tileKey);
+ if(previous){
+  if(previous.hero===hero&&isDeepStrictEqual(previous.hit,hit))answer(previous.reward);
+  else answer(null);
+  return;
+ }
+ const source=enemyMap3301(g).get(hit.enemyId),trap=g.tiles?.[hit.tileKey]?.snare32526;
+ const immediateEnemy=job===r.enemyActivation1074&&enemyWorld1074.find(g,job.enemyId,false)?.en.roomEnemyId3301;
+ if(!source||!trap||(trap.owner||'Rowan')!==hero||(trap.id||null)!==hit.snareId||
+    job===r.enemyActivation1074&&immediateEnemy!==hit.enemyId||
+    !Number.isSafeInteger(hit.beforeHp)||hit.beforeHp<1||hit.beforeHp>2||source.enemy.hp!==hit.beforeHp||
+    !healingSummons33627.morningstarTarget(source.enemy)||
+    phaseDivineResolveDefeats1061(job).some(play=>play.enemyId===hit.enemyId)||
+    equipmentReactionRepeatDefeat1061(job,{defeated:true,enemyId:hit.enemyId})){
+  answer(null);return;
+ }
+ const route=dragonfireOverwatch1061.enemyEntryRoute(g,hit.enemyId,hit.route);
+ if(!route||route.at(-1)!==hit.tileKey||route.slice(1,-1).some(key=>g.tiles[key]?.snare32526)){
+  answer(null);return;
+ }
+ const trial=clone3301(g),enemy=enemyMap3301(trial).get(hit.enemyId).enemy;
+ trial.tiles[source.tileKey].enemies=trial.tiles[source.tileKey].enemies.filter(other=>other!==enemy);
+ (trial.tiles[hit.tileKey].enemies??=[]).push(enemy);
+ const triggered=snares33622.enter(trial,hit.tileKey,enemy,{fromKey:route.at(-2)});
+ const reward=triggered.killed&&stagePhaseDivineResolve1061(g,job,trial,hero,enemy);
+ if(reward)plays.set(hit.tileKey,{hero,enemyId:hit.enemyId,tileKey:hit.tileKey,reward,reaction:'Set Snare',hit:clone3301(hit)});
+ answer(reward||null);
 }
 function equipmentReactionRepeatDefeat1061(job,play){
  return play.defeated&&phaseEquipmentReactions1061(job).some(prior=>prior.defeated&&prior.enemyId===play.enemyId);
@@ -2362,6 +2400,7 @@ function equipmentReactionResultError1061(before,next,defeats,braceRewards=[]){
  const enemies=enemyMap3301(next),kills=new Map();
  for(const play of defeats){
   if(Number(enemies.get(play.enemyId)?.enemy?.hp||0)>0)return 'The result did not include the resolved '+play.reaction+' defeat.';
+  if(play.reaction==='Set Snare'&&next.tiles?.[play.tileKey]?.snare32526)return 'The result did not consume the resolved Set Snare token.';
   if(play.reward.used&&(!Array.isArray(next.divineResolve1061)||!next.divineResolve1061.includes(play.reward.encounter)))
    return 'The result did not include Divine Resolve from '+play.reaction+'.';
   kills.set(play.hero,(kills.get(play.hero)||0)+1);
@@ -2975,6 +3014,7 @@ function enemyChoiceCommand1074(r,rn,ws,type,cmd){
   const receipt=g.enemyRules1074?.choiceReceipts?.[id];if(receipt&&receipt.resolverRole===ws.role){send(ws,{type:'ENEMY_CHOICE_RESULT1074',room:rn,from:'SERVER',data:receipt.result});return}
   const prior=r.enemyChoices1074.get(id);if(prior){if(prior.resolverRole!==ws.role||!prior.canonical&&prior.jobToken!==job?.token){reject('This Enemy choice belongs to another rules job.');return}if(prior.result)send(ws,{type:'ENEMY_CHOICE_RESULT1074',room:rn,from:'SERVER',data:prior.result});else offerEnemyChoice1074(r,rn,prior);return}
   if(Object.hasOwn(cmd,'stormwovenReprisal')||cmd.ability==='EQ090.StaticReprisal'){stormwovenReprisalChoice1061(r,rn,ws,id,cmd,g,reject);return}
+  if(Object.hasOwn(cmd,'snareDivineResolve1061')){snareDivineResolveChoice1061(r,rn,ws,id,cmd,g,reject);return}
   if(Object.hasOwn(cmd,'steelLongswordRiposte1061')){steelLongswordRiposteChoice1061(r,rn,ws,id,cmd,g,reject);return}
   if(Object.hasOwn(cmd,'shieldBash')||cmd.ability==='EQ080.BrutalCounter'){shieldBashChoice1061(r,rn,ws,id,cmd,g,reject);return}
   if(cmd.braceStage){braceChoice1074(r,rn,ws,id,cmd,g,reject);return}
@@ -3122,8 +3162,14 @@ function ensureEnemyIds3301(g,r){
  if(g===gameFromRoom3300(r)){
   const previous=r.snareLocations33622;
   const strongboxBefore1061=previous&&r.adventureStarted?q002Strongbox1061.capture(g):null;
-  const events=previous?snares33622.resolveEntries(g,previous,{onKilled:(en,hero)=>{
+  let snareRecovered=false;
+  const events=previous?snares33622.resolveEntries(g,previous,{onKilled:(en,hero,tileKey,hit)=>{
    r.enemyTombstones3301.add(en.roomEnemyId3301);enemyWorld1074.q055RecordGuardDefeat(g,en);
+   if(hit.credited&&mechanics33621.equipped(g,hero,'EQ024')){
+    const encounter=divineResolveCombatEncounter1061(g,en);
+    const amount=withEnemyRules1074(g,()=>healingSummons33627.divineResolve(g,hero,en,{encounter,actor:hero}));
+    if(amount)snareRecovered=true;
+   }
    if(enemyWorld1074.enemyId(en)==='E010')q005Supply1061.recordWarChiefDefeat(g,en,en.roomEnemyId3301);
    const journal=q004Journal1061.award(g,en,en.roomEnemyId3301,hero,{beforeHp:1,log:line=>(g.adventureLog??=[]).unshift(line)});
    const huntAward=owlbearHunt1061.recordDefeat(g,en,hero)&&owlbearHunt1061.settle(g);
@@ -3133,6 +3179,12 @@ function ensureEnemyIds3301(g,r){
    if(award.awarded||strongboxAward||huntAward||journal){ensureResourceStore3310(r);r.resourceSeq3310++;r.latestState.resourceAuthority3310={version:ROOM_RESOURCE_VERSION_3310,seq:r.resourceSeq3310};g.resourceAuthority3310={...r.latestState.resourceAuthority3310}}
   }}):[];
   r.snareLocations33622=snares33622.capture(g);
+  if(snareRecovered){
+   ensureHeroStore3303(r);r.heroSeq3303++;
+   r.latestState.heroAuthority3303={version:ROOM_HERO_VERSION_3303,seq:r.heroSeq3303};
+   g.heroAuthority3303={...r.latestState.heroAuthority3303};
+   r.snareRecoveryPublish1061=true;
+  }
   const merchantOpened=merchantTerrain33627.completeGuardedOffer(g);if(merchantOpened){ensureResourceStore3310(r);r.resourceSeq3310++;r.latestState.resourceAuthority3310={version:ROOM_RESOURCE_VERSION_3310,seq:r.resourceSeq3310};g.resourceAuthority3310={...r.latestState.resourceAuthority3310}}
   if(events.length||merchantOpened){
    r.combatSeq3301++;r.revision=(r.revision||0)+1;
@@ -3142,6 +3194,7 @@ function ensureEnemyIds3301(g,r){
     r.snarePublishQueued33622=false;const roomName=[...rooms].find(([,value])=>value===r)?.[0];if(!roomName)return;
     for(const peer of r.clients)send(peer,{type:'STATE',room:roomName,from:'SERVER',revision:r.revision,data:r.latestState});
     saveRoomState(roomName,r.latestState);broadcastCombat3301(r,roomName,{reason:'snare-entry',locationQuest33627:locationQuest33627.metadata(g)});broadcastResources3310(r,roomName,{reason:merchantOpened?'guarded-merchant-complete':'snare-entry'});
+    if(r.snareRecoveryPublish1061){delete r.snareRecoveryPublish1061;broadcastHero3303(r,roomName);}
    })}
   }
  }

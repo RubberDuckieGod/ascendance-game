@@ -361,6 +361,88 @@ test('Blessed Morningstar recovers on credited room defeats once per Encounter a
  assert.equal(current.divineResolve1061.length,2);
 });
 
+test('Set Snare recovery requires the paid token, the actual lethal Enemy entry, and one phase commit',async()=>{
+ const card={id:'H005-009',uid:'MORNINGSTAR-SNARE-CARD',name:'Set Snare',cost:1,speed:'Action'};
+ const {a,b,name}=await room('E040',{owner:'Rowan',enemy:{hp:2,encounterToken:'snare-crypt'},setup(g){
+  g.partyHeroes=['Rowan','Aldric'];g.activeHero='Rowan';
+  Object.assign(g.campaign,{currentQuest:'Q013',activeEvent:'WE005',questStatus:{Q013:'Available'}});
+  g.heroRuntimeStates={Rowan:{hp:4,maxHp:10,x:0,y:0,actions:0,conditions:[],deck:[],hand:[card],discard:[]}};
+  g.equipped.Rowan={Weapon:'EQ024',Accessory:[]};g.inventory.Rowan=[];
+  g.tiles['2,0'].enemies=g.tiles['0,0'].enemies.splice(0);
+ }});
+ const arm=await a.rpc('MECHANICS_COMMAND','PLACE_SNARE',{cardUid:card.uid,tileKey:'1,0'});
+ assert.equal(arm.type,'MECHANICS_COMMAND_ACK',arm.data.reason);
+ assert.equal(arm.data.result.cost,1);
+ assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const jobAt=a.messages.length;
+ assert.equal((await b.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await a.wait(jobAt,m=>m.type==='ROUND_RESOLVE')).data;
+ const prior=(await a.canonical()).data,enemyId=one(prior.game).roomEnemyId3301;
+ const proof={snareId:arm.data.result.snareId,enemyId,beforeHp:2,tileKey:'1,0',route:['2,0','1,0']};
+ const sendProof=(socket,id,hit)=>socket.wait(socket.send('ENEMY_CHOICE_REQUEST1074',{id,phaseTxnId:job.phaseTxnId,
+  targetId:'Rowan',sourceHash1074:C.source.sha256,snareDivineResolve1061:hit}),m=>m.data?.id===id);
+ assert.equal((await sendProof(b,'SNARE-FOREIGN-WORKER',proof)).type,'ENEMY_CHOICE_REJECTED1074');
+ assert.equal((await sendProof(a,'SNARE-FORGED-LOCATION',{...proof,route:['0,0','1,0']})).data.divineResolve,null);
+ assert.equal((await sendProof(a,'SNARE-FORGED-TOKEN',{...proof,snareId:'another-token'})).data.divineResolve,null);
+ assert.equal((await sendProof(a,'SNARE-FORGED-HEALTH',{...proof,beforeHp:1})).data.divineResolve,null);
+ const result=await sendProof(a,'SNARE-REAL-ENTRY',proof),reward=result.data.divineResolve;
+ assert.equal(result.type,'ENEMY_CHOICE_RESULT1074');
+ assert.deepEqual(reward,{hero:'Rowan',enemyId,used:true,heal:2,encounter:reward?.encounter});
+ assert.ok(reward.encounter);
+ assert.deepEqual((await sendProof(a,'SNARE-REPEATED-SAME',proof)).data.divineResolve,reward);
+ const state=copy(prior);
+ Object.assign(state.game,{round:prior.game.round+1,phase:'Hero Phase',heroKills3259:{Rowan:1,Aldric:0}});
+ state.game.heroRuntimeStates.Rowan.hp=6;
+ state.game.divineResolve1061=[reward.encounter];
+ state.game.tiles['2,0'].enemies=[];
+ const commit=()=>a.wait(a.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,
+  fromRound:job.round,state}),m=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(m.type));
+ assert.match((await commit()).data.reason,/consume the resolved Set Snare/);
+ delete state.game.tiles['1,0'].snare32526;
+ delete state.game.divineResolve1061;
+ assert.match((await commit()).data.reason,/Divine Resolve from Set Snare/);
+ state.game.divineResolve1061=[reward.encounter];
+ const ack=await commit();
+ assert.equal(ack.type,'ROUND_RESOLVE_ACK',ack.data.reason);
+ const saved=JSON.parse(fs.readFileSync(path.join(dir,name+'.json'),'utf8')).state.game;
+ assert.equal(saved.heroRuntimeStates.Rowan.hp,6);
+ assert.equal(saved.heroRuntimeStates.Rowan.discard[0].uid,card.uid);
+ assert.deepEqual(saved.divineResolve1061,[reward.encounter]);
+ assert.equal(saved.tiles['1,0'].snare32526,undefined);
+ assert.equal((await sendProof(a,'SNARE-STALE-ENTRY',proof)).type,'ENEMY_CHOICE_REJECTED1074');
+});
+
+test('A canonical Maul Push into Rowan’s armed Snare credits Rowan and recovers outside the Enemy phase',async()=>{
+ const Maul=require('../public/maul-of-the-mountain-1061.js');
+ const card={id:'H005-009',uid:'MORNINGSTAR-FORCED-SNARE-CARD',name:'Set Snare',cost:1,speed:'Action'};
+ const {a:rowan,b:lyra}=await room('E040',{owner:'Rowan',peer:'Lyra',enemy:{hp:3,encounterToken:'forced-snare-crypt'},setup(g){
+  g.partyHeroes=['Rowan','Lyra'];g.activeHero='Rowan';
+  Object.assign(g.campaign,{currentQuest:'Q013',activeEvent:'WE005',questStatus:{Q013:'Available'}});
+  g.heroRuntimeStates={Rowan:{hp:4,maxHp:10,x:0,y:0,actions:0,conditions:[],deck:[],hand:[card],discard:[]}};
+  g.equipped.Rowan={Weapon:'EQ024',Accessory:[]};g.inventory.Rowan=[];g.equipped.Lyra.Weapon='EQ023';
+ }});
+ const arm=await rowan.rpc('MECHANICS_COMMAND','PLACE_SNARE',{cardUid:card.uid,tileKey:'1,0'});
+ assert.equal(arm.type,'MECHANICS_COMMAND_ACK',arm.data.reason);
+ assert.equal((await rowan.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await lyra.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ assert.equal((await lyra.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:'maul-attack-payment'})).type,'TURN_COMMAND_ACK');
+ const strike=await hit(lyra,1,{weaponAttack:true,maulAttack1061:{weapon:'EQ023'}});
+ assert.equal(strike.ack.type,'COMBAT_COMMAND_ACK',strike.ack.data.reason);
+ const before=(await rowan.canonical()).data.game,[offer]=Maul.pending(before,'Lyra');
+ assert.ok(offer);assert.equal(one(before).hp,2);
+ const push=await lyra.rpc('MECHANICS_COMMAND','MAUL_PUSH_1061',{offerId:offer.id,destination:'1,0'});
+ assert.equal(push.type,'MECHANICS_COMMAND_ACK',push.data.reason);
+ assert.equal(push.data.result.moved,true);
+ const after=(await rowan.canonical()).data.game;
+ assert.equal(one(after),undefined);
+ assert.equal(after.heroRuntimeStates.Rowan.hp,6);
+ assert.equal(after.lyra.hp,before.lyra.hp);
+ assert.equal(after.heroKills3259.Rowan,1);
+ assert.equal(after.divineResolve1061.length,1);
+ assert.equal(after.tiles['1,0'].snare32526,undefined);
+});
+
 test('Q012 room awards one Ancient Banner after four paid Banners and an actual E032 defeat', {timeout:20000}, async()=>{
  const {a:lyra,b:aldric,name}=await room('E032',{enemy:{hp:2,enemyState1074:{lastStand:true}},setup(g){
   Object.assign(g.campaign,{currentQuest:'Q012',activeEvent:'WE004',questStatus:{Q012:'Available'},

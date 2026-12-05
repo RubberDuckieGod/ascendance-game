@@ -477,18 +477,20 @@ async function moveEnemy(en,to,opts={}){
   if(engaged)return false;
  }
  if(S.movementError(en)&&!opts.forced)return false;
+ const token=equipmentPhaseId()||W.phaseToken(gg),previous=enemyEntryRoutes1074.get(en);
+ const route=previous?.token===token&&previous.keys.at(-1)===q.key?[...previous.keys,to]:[q.key,to];
+ if(!opts.noReactions)enemyEntryRoutes1074.set(en,{token,keys:route});
  q.t.enemies=q.t.enemies.filter(e=>e!==en);(gg.tiles[to].enemies??=[]).push(en);en.movedThisActivation322=num(en.movedThisActivation322)+1;
  log(en.name+' moves to '+gg.tiles[to].name+'.');
+ if(!opts.forced)await settleSnareEntry1061(gg,en,route);
  const loot=entryLoot(en);
  if(loot?.stopMovement)en.enemyMovementEnded1074=true;
  if(loot?.defeated){gg.tiles[to].enemies=gg.tiles[to].enemies.filter(e=>e!==en);return true}
  sourceEffects(en,'unitMoved',[context(en).enemy,q.key,opts.moveInfo||opts]);
  const p=findE(en);
  if(p&&!opts.noReactions){
-  const token=equipmentPhaseId()||W.phaseToken(gg),previous=enemyEntryRoutes1074.get(en);
-  const route=previous?.token===token&&previous.keys.at(-1)===q.key?[...previous.keys,to]:[q.key,to];
-  enemyEntryRoutes1074.set(en,{token,keys:route});
   await extraEnemyEntryReactionWindow(en,p,route);
+  if(!opts.forced)await settleSnareEntry1061(gg,en,route);
  }
  if(en.hp>0&&ctx.heroes.some(h=>h.hp>0&&h.key===to))S.remove(en,'Hidden');
  W.reconcileTethers(gg);return true;
@@ -1045,13 +1047,26 @@ function applyPhaseDragonfire(game,en,proof,strike){
   window.q001AfterEnemyDefeat();
  }
 }
-function applyPhaseDivineResolve1061(game,hero,enemy,receipt){
+function applyPhaseDivineResolve1061(game,hero,enemy,receipt,{exactHeal=true}={}){
  if(!receipt||G()!==game)return;
  if(!enemy||enemy.roomEnemyId3301!==receipt.enemyId||num(enemy.hp)!==0)
   throw Error('Divine Resolve requires the verified defeated Enemy.');
  const recovered=window.ascHealingSummonsRules33627.divineResolve(game,hero,enemy,{encounter:receipt.encounter,log});
- if(recovered!==receipt.heal||!game.divineResolve1061?.includes(receipt.encounter))
+ if(!game.divineResolve1061?.includes(receipt.encounter)||exactHeal&&recovered!==receipt.heal)
   throw Error('Divine Resolve recovery changed during the Enemy phase.');
+}
+async function settleSnareEntry1061(game,enemy,route){
+ const phaseTxnId=equipmentPhaseId();
+ if(!online()||!phaseTxnId||G()!==game||enemy.hp!==0)return;
+ const hit=window.ascSnare33622?.takeDefeat(enemy);
+ const healing=window.ascHealingSummonsRules33627,hero=hit?.hero,gear=game.equipped?.[hero];
+ if(!hit||hit.enemyId!==enemy.roomEnemyId3301||hit.tileKey!==route.at(-1)||
+    !healing.morningstarTarget(enemy)||!healing.alive(game,hero)||
+    (gear?.Weapon!=='EQ024'&&gear?.Offhand!=='EQ024')||S.has(S.body(game,hero),'Disarmed'))return;
+ const receipt=await roomEquipmentDamage(hero,phaseTxnId,'snareDivineResolve1061',{
+  snareId:hit.snareId,enemyId:hit.enemyId,beforeHp:hit.beforeHp,tileKey:hit.tileKey,route,
+ });
+ applyPhaseDivineResolve1061(game,hero,enemy,receipt.divineResolve,{exactHeal:false});
 }
 async function braceCounter(en,reaction,heroHpBefore,heroHpAfter){
  const game=G(),maul=globalThis.ascMaulOfTheMountain1061;
