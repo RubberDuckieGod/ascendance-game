@@ -8,7 +8,7 @@ const path=require('node:path');
 const {spawn}=require('node:child_process');
 const {once}=require('node:events');
 
-const printedObsidianCopies=2;
+const printedObsidianCopies=3;
 const obsidianChoice='[data-lava-vent-reward="obsidian"]';
 
 const isolated=test.extend({server:async({},use)=>{
@@ -64,30 +64,45 @@ function stageLavaVent(online){
  init('Q009',online?['Aldric','Lyra']:['Aldric']);
  g.campaign.instanceId32537=`obsidian-deposit-${online?'room':'solo'}`;
  if(!ascMasterworksDowntimeCapability1061.activateFresh(g))throw Error('The prepared campaign did not enable Masterworks.');
- const cavern=structuredClone(LOCS.find(tile=>tile.id==='L026'));
- const vent=structuredClone(LOCS.find(tile=>tile.id==='L033'));
+ const l033=g.pool.filter(tile=>tile.id==='L033'),l026=g.pool.filter(tile=>tile.id==='L026');
+ if(l033.length!==1||l026.length!==1||Object.values(g.tiles).some(tile=>tile.id==='L033')){
+  throw Error('Fresh Q009 must include exactly one Lava Vent and Crystal Cavern in the Location deck.');
+ }
+ const [vent]=l033,[cavern]=l026;
+ // Prepare the party at the reachable, cleared Cave. Reorder the one real Lava Vent
+ // for deterministic normal Explore; the game still draws, reveals and places it.
  g.tiles={'0,0':{...cavern,revealed:true,revealResolved:true,visited:true,enemies:[]}};
  g.hero={x:0,y:0};
  if(online)Object.assign(g.lyra,{x:0,y:0});
  const route=legal(vent,{x:0,y:0})[0];
  if(!route)throw Error('Expected Crystal Cavern to connect to Lava Vent through open Cave edges.');
- const destination=`${route.x},${route.y}`;
- g.tiles[destination]={...vent,edges:route.edges,revealed:true,revealResolved:true,visited:false,enemies:[]};
- g.pool=g.pool.filter(tile=>!['L026','L033'].includes(tile.id));
+ g.pool=[vent,...g.pool.filter(tile=>!['L026','L033'].includes(tile.id))];
  const encounter=g.encDeck.find(card=>card.id==='EN017');
  if(!encounter)throw Error('Expected the authored Saboteur’s Cache Encounter.');
  // Fix only the fixture EN017 result to the 20 Gold outcome. L033 does not fix Severity.
  g.encDeck=[{...encounter,fixedSeverity:3}];g.encDiscard=[];g.forceNextEncounterSeverity320=3;
  g.gold=100;g.actions=3;g.activeHero='Aldric';lobbyClose();render();
  const state=serializableGameState();state.adventureStarted32723=state.game.adventureStarted32723=true;
- return {destination,state};
+ return state;
 }
 
 function inspect(hero,game=g){
  const carried=id=>game.inventory[hero].filter(row=>row.id===id).reduce((total,row)=>total+Number(row.qty),0);
  return {gold:game.gold,actions:hero==='Aldric'?game.actions:game.lyra.actions,
   dagger:carried('EQ118'),obsidian:carried('LT040'),whetstone:carried('LT028'),stock:game.lootDeck.filter(id=>id==='LT040').length,
-  discard:game.lootDiscard,epic:game.equipmentDecks.Epic,preparation:game.campaign.masterworksPreparation1061?.receipts??[]};
+  discard:game.lootDiscard,epic:game.equipmentDecks.Epic,preparation:game.campaign.masterworksPreparation1061?.receipts??[],
+  stockVersion:game.campaign.obsidianStock1061};
+}
+
+function obsidianStock(game=g){
+ const count=rows=>rows.reduce((sum,row)=>sum+(typeof row==='string'?Number(row==='LT040'):row?.id==='LT040'?Number(row.qty??1):0),0);
+ return {available:count(game.lootDeck),carried:count(game.inventory.Aldric),discarded:count(game.lootDiscard),version:game.campaign.obsidianStock1061};
+}
+
+async function chooseSave(page,save){
+ const file=page.waitForEvent('filechooser');
+ await page.getByRole('button',{name:'Load Game',exact:true}).click();
+ await (await file).setFiles({name:'obsidian.ascendance.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(save))});
 }
 
 async function open(page,server){
@@ -141,9 +156,20 @@ async function craftWhetstone(page,hero,activity,before){
  return crafted;
 }
 
-async function earnObsidianAtVent(page,destination){
+async function earnObsidianAtVent(page){
  const hero='Aldric',option=page.locator(obsidianChoice),before=await page.evaluate(inspect,hero);
- expect(before).toMatchObject({gold:100,actions:3,obsidian:0,stock:printedObsidianCopies});
+ expect(before).toMatchObject({gold:100,actions:3,obsidian:0,stock:printedObsidianCopies,stockVersion:printedObsidianCopies});
+ await page.locator('#explore').click();
+ await page.waitForFunction(()=>pLoc?.id==='L033');
+ await expect(page.locator('#locName')).toHaveText('L033 — Lava Vent');
+ await page.locator('#placements button').first().click();
+ await page.waitForFunction(()=>!pLoc&&Object.values(g.tiles).some(tile=>tile.id==='L033'&&tile.revealResolved));
+ const revealed=await page.evaluate(()=>({
+  destination:Object.keys(g.tiles).find(k=>g.tiles[k].id==='L033'),
+  inPool:g.pool.filter(tile=>tile.id==='L033').length,actions:g.actions,
+ }));
+ expect(revealed).toMatchObject({inPool:0,actions:before.actions-1});
+ const {destination}=revealed;
  await page.locator(`.tile[data-key="${destination}"] .tname`).click();
  await page.waitForFunction(()=>pEnc?.card?.id==='EN017');
  expect(await option.isVisible()&&await option.isEnabled()).toBe(false);
@@ -157,7 +183,7 @@ async function earnObsidianAtVent(page,destination){
  await expect(page.locator('[data-lava-vent-reward="equipment"]')).toBeEnabled();
  await expect(page.locator('[data-lava-vent-reward="gold"]')).toHaveText('Gain 75 Gold');
  await option.click();
- const earned={...before,gold:before.gold+20,actions:before.actions-1,obsidian:1,stock:before.stock-1};
+ const earned={...before,gold:before.gold+20,actions:before.actions-2,obsidian:1,stock:before.stock-1};
  await expect.poll(()=>page.evaluate(inspect,hero)).toEqual(earned);
  expect(await option.isVisible()&&await option.isEnabled()).toBe(false);
  const award=await page.evaluate(()=>g.firstVisitCaches1061?.entries?.L033??g.firstVisitCacheSolo1061?.entries?.L033);
@@ -189,8 +215,8 @@ isolated('Two-client Nightglass Daggers salvage and Whetstone crafting persist a
 isolated('Solo Lava Vent Encounter unlocks the Obsidian Deposit and funds a Stonebrook Whetstone',async({page,server})=>{
  const hero='Aldric';
  await open(page,server);
- const {destination}=await page.evaluate(stageLavaVent,false);
- const award=await earnObsidianAtVent(page,destination);
+ await page.evaluate(stageLavaVent,false);
+ const award=await earnObsidianAtVent(page);
  const earned=await page.evaluate(()=>serializableGameState());
  await page.evaluate(seed,{hero,earned});
  const before=await page.evaluate(inspect,hero);
@@ -203,11 +229,11 @@ isolated('Two-client Lava Vent Deposit pays one stocked Obsidian and carries it 
  try{
   const [actor,peer]=await Promise.all(contexts.map(context=>context.newPage())),hero='Aldric';
   await Promise.all([open(actor,server),open(peer,server)]);
-  const {destination,state}=await actor.evaluate(stageLavaVent,true),vent=makeRoom(server,state,'LAVAVENT');
+  const state=await actor.evaluate(stageLavaVent,true),vent=makeRoom(server,state,'LAVAVENT');
   await join(actor,vent.code,hero,{downtime:false});await join(peer,vent.code,'Lyra',{downtime:false});
   await actor.evaluate(()=>ascRoomTurn33618.claim());
   await actor.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Aldric');
-  const award=await earnObsidianAtVent(actor,destination);
+  const award=await earnObsidianAtVent(actor);
   await expect.poll(()=>peer.evaluate(inspect,hero)).toEqual(award);
   const earned=vent.read();
   expect(inspect(hero,earned.game)).toEqual(award);
@@ -222,4 +248,25 @@ isolated('Two-client Lava Vent Deposit pays one stocked Obsidian and carries it 
   await expect.poll(()=>peer.evaluate(inspect,hero)).toEqual(crafted);
   expect(inspect(hero,forge.read().game)).toEqual(crafted);
  }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
+});
+
+isolated('Solo old Obsidian save adds one stocked chunk and preserves carried and discarded copies across export',async({page,server})=>{
+ await open(page,server);
+ const state=await page.evaluate(seed,{hero:'Aldric'}),game=state.game;
+ expect(obsidianStock(game)).toEqual({available:3,carried:0,discarded:0,version:3});
+ delete game.campaign.obsidianStock1061;
+ game.lootDeck=game.lootDeck.filter(id=>id!=='LT040');
+ game.inventory.Aldric.push({key:'loot:LT040',kind:'loot',id:'LT040',qty:1});
+ game.lootDiscard.push('LT040');
+ await chooseSave(page,{format:'ascendance-save',saveFileVersion:1,name:'Before the Obsidian stock update',state});
+ const migrated={available:1,carried:1,discarded:1,version:3};
+ await expect.poll(()=>page.evaluate(obsidianStock)).toEqual(migrated);
+ page.once('dialog',dialog=>dialog.accept('Migrated Obsidian Stock'));
+ const download=page.waitForEvent('download');
+ await page.evaluate(()=>saveGameFile());
+ const saved=JSON.parse(fs.readFileSync(await (await download).path(),'utf8'));
+ expect(obsidianStock(saved.state.game)).toEqual(migrated);
+ await open(page,server);await page.evaluate(()=>lobbyClose());
+ await chooseSave(page,saved);
+ await expect.poll(()=>page.evaluate(obsidianStock)).toEqual(migrated);
 });
