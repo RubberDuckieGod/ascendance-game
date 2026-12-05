@@ -283,7 +283,7 @@ function prepareDrownedShrine() {
   g.searchDeck = [cache];
   g.lootDiscard.push(...g.lootDeck.filter(id => id !== 'LT111'));
   g.lootDeck = ['LT111'];
-  Object.assign(g, { activeHero: 'Aldric', actions: 3, gold: 40 });
+  Object.assign(g, { activeHero: 'Aldric', actions: 4, gold: 40 });
   lobbySetMultiplayerControls('local', 'DROWNED-SHRINE-INCENSE', 'Aldric');
   lobbyClose();
   render();
@@ -294,6 +294,7 @@ function inspectDrownedShrine() {
   return {
     tile: key,
     currentLocation: g.tiles[`${g.hero.x},${g.hero.y}`].id,
+    round: g.round,
     actions: g.actions,
     searchCount: g.tiles[key]?.searchCount || 0,
     held: g.inventory.Aldric.filter(row => row.id === 'LT111').reduce((count, row) => count + row.qty, 0),
@@ -306,7 +307,8 @@ test('LT111 solo explores the Drowned Shrine from Bell Cavern and keeps the paid
   await open(page);
   await page.evaluate(prepareDrownedShrine);
   const read = () => page.evaluate(inspectDrownedShrine);
-  expect(await read()).toMatchObject({ currentLocation: 'L175', stock: 1, held: 0, actions: 3 });
+  const before = await read();
+  expect(before).toMatchObject({ currentLocation: 'L175', stock: 1, held: 0, actions: 4 });
   const explore = page.locator('#explore');
   await expect(explore).toBeEnabled();
   await explore.evaluate(button => button.click());
@@ -321,9 +323,12 @@ test('LT111 solo explores the Drowned Shrine from Bell Cavern and keeps the paid
   await expect(arrival).toContainText('Borrowed Breath');
   await arrival.getByRole('button', { name: 'Decline this feature', exact: true }).click();
   await search(page);
-  const earned = { tile, currentLocation: 'L177', actions: 0, searchCount: 1, held: 1, stock: 0 };
+  const earned = { tile, currentLocation: 'L177', round: before.round, actions: 1, searchCount: 1, held: 1, stock: 0 };
   await expect.poll(read).toEqual(earned);
-  await page.evaluate(() => applyLoadedSave(buildSaveFile('Dragon Incense at Drowned Shrine')));
+  const save = await page.evaluate(() => buildSaveFile('Dragon Incense at Drowned Shrine'));
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.waitForFunction(() => window.ascEnemyRuntime1074?.ready() && window.ascDowntime33622);
+  await page.evaluate(payload => { lobbyClose(); applyLoadedSave(payload); }, save);
   await expect.poll(read).toEqual(earned);
 });
 
