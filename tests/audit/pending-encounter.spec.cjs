@@ -308,6 +308,52 @@ test('EN028 Hidden Trail room saves one owned skip and spends it only on a legal
  }finally{await Promise.allSettled([ownerContext.close(),peerContext.close()]);await server.close()}
 });
 
+for(const severity of [2,4,6])test(`EN028 Hidden Trail room settles the printed Severity ${severity} choice and saves the physical order`,async({browser},info)=>{
+ const server=await isolatedServer(),ownerContext=await browser.newContext(),peerContext=await browser.newContext();
+ const owner=await ownerContext.newPage(),peer=await peerContext.newPage(),errors=[],room=`TRAILCHOICE${severity}`;
+ const deck=['EN030','EN027','EN020','EN029'];
+ const expected=severity===4?['EN030','EN020','EN029','EN027']:severity===6?['EN020','EN030','EN027','EN029']:deck;
+ const snapshot=async page=>page.evaluate(hiddenTrailView,await canonical(page));
+ try{
+  await open(owner,server,errors);await open(peer,server,errors);
+  await seedHiddenTrail(owner,server,room,severity);
+  await join(owner,room,'Garruk');await join(peer,room,'Rowan');
+  expect(await moveToQuietRoad(owner,1,'EN028')).toEqual({source:'First Visit',severity,base:null,world:0});
+  const before=await snapshot(peer);
+  expect(before).toMatchObject({actions:4,position:1,mark:null,deck,discard:[]});
+  if(severity>=4){
+   const stale=await owner.evaluate(()=>ascExplorationCommand33615('ENCOUNTER_RESOLVE',{
+    encounterSerial33621:pEnc.encounterSerial33621,hiddenTrail1067:{expected:['EN029']}
+   },true));
+   expect(stale).toMatchObject({rejected:true,reason:'The top Encounter cards changed. Review the current cards and try again.'});
+   expect(await snapshot(peer)).toEqual(before);
+  }
+  await owner.locator('#resolveEnc').click();
+  const choices=owner.getByRole('dialog').filter({hasText:/Hidden Trail/});
+  if(severity===4){
+   await expect(choices).toContainText('EN027');
+   await expect(choices).not.toContainText('EN020');
+   await choices.getByRole('button',{name:'Put on bottom',exact:true}).nth(1).click();
+   await choices.getByRole('button',{name:'Confirm',exact:true}).click();
+  }else if(severity===6){
+   await expect(choices).toContainText('EN020');
+   await expect(choices).not.toContainText('EN029');
+   const up=choices.getByRole('button',{name:'↑',exact:true});
+   await up.last().click();await up.nth(1).click();
+   await choices.getByRole('button',{name:'Confirm',exact:true}).click();
+  }
+  await owner.waitForFunction(()=>!pEnc);
+  const settled=await snapshot(peer);
+  expect(settled).toMatchObject({actions:4,position:1,mark:null,deck:expected,discard:['EN028']});
+  await peer.reload({waitUntil:'domcontentloaded'});
+  await open(peer,server,errors);await join(peer,room,'Rowan');
+  expect(await snapshot(peer)).toEqual(settled);
+  expect(hiddenTrailView(JSON.parse(fs.readFileSync(path.join(server.dir,room+'.json'))).state.game)).toEqual(settled);
+  expect(errors).toEqual([]);
+  await info.attach('hidden-trail-authenticated-order',{body:JSON.stringify({severity,before,settled}),contentType:'application/json'});
+ }finally{await Promise.allSettled([ownerContext.close(),peerContext.close()]);await server.close()}
+});
+
 test('Forest Shrine inspires the Hero now and through the real next Quest’s first Round',async({browser},info)=>{
  const server=await isolatedServer(),context=await browser.newContext(),page=await context.newPage(),errors=[];
  try{

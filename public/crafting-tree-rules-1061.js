@@ -23,7 +23,8 @@
   CR198: ['Records the Eternal Forge Crucible in Campaign Trophies.'],
   CR195: ['Records the Restored Crown of the First King in Campaign Trophies.'],
   CR199: ['Records the Stonebrook Hero Monument in Campaign Trophies.', 'Ancient Banner can be spent from Party Quest Items.'],
-  CR200: [fragmentCost, 'CR187 also requires that copy.', "Hero's Writ can be spent from Party Quest Items.", 'Complete all nine Goblin Uprising main quests through Q012.'],
+  CR200: [fragmentCost, 'CR187 also requires that copy.', "Hero's Writ can be spent from Party Quest Items.", 'Complete all nine Goblin Uprising main quests through Q012.',
+   'Records the Goblin Uprising Commemorative Relic in Campaign Trophies.'],
  };
 
  function itemKey(value) {

@@ -4789,3 +4789,62 @@ test('EQ016 phase Brace binds Aldric’s owner-only choice, two saved Actions, H
  assert.equal(resumed.hp,7);
  assert.equal(one(resumed).hp,15);
 });
+
+test('Level 15 Rage Beyond Death commits its authenticated Heavy Crossbow shot with failed-save rollback and rejoin',async()=>{
+ const R=require('../public/garruk-rage-beyond-death-1061.js');
+ const {a,b,name}=await room('E001',{owner:'Lyra',peer:'Garruk',enemy:{hp:40,max:40,armor:3},setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.partyHeroes=['Lyra','Garruk'];g.activeHero='Lyra';g.lyra.x=2;
+  g.equipped.Garruk={Weapon:'EQ054',Accessory:[]};g.inventory.Garruk=[];
+  g.xp.Garruk=11900;g.levels.Garruk=15;
+  g.heroRuntimeStates={Garruk:{hp:2,maxHp:14,actions:0,x:0,y:0,conditions:[],hand:[],deck:[],discard:[]}};
+ }});
+ assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const started=a.messages.length;
+ assert.equal((await b.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await a.wait(started,m=>m.type==='ROUND_RESOLVE')).data;
+ const state=(await a.canonical()).data,game=state.game,enemy=one(game),sourceId=enemy.roomEnemyId3301;
+ const lossId=W.phaseToken(game)+':'+enemy.enemyUid1074+':1/1';
+ const witness={sourceId,lossId,before:2,damage:4,heroKey:'0,0',witness:{amount:4,type:'physical',conditions:[]},
+  enemies:[{id:sourceId,tileKey:'0,0',hp:40,conditions:[]}]};
+ const request=(client,id,proof)=>client.wait(client.send('ENEMY_CHOICE_REQUEST1074',{id,phaseTxnId:job.phaseTxnId,
+  targetId:'Garruk',sourceUid:sourceId,sourceHash1074:C.source.sha256,rageBeyondDeath1061:proof}),
+  m=>m.data?.id===id&&['ENEMY_CHOICE_RESULT1074','ENEMY_CHOICE_REJECTED1074'].includes(m.type));
+ assert.equal((await request(b,'WRONG-WORKER-RAGE',witness)).type,'ENEMY_CHOICE_REJECTED1074');
+ const nonlethal={...witness,damage:1,witness:{...witness.witness,amount:1}};
+ assert.match((await request(a,'NONLETHAL-RAGE',nonlethal)).data.reason,/after mitigation/);
+ const approved=await request(a,'VALID-HEAVY-RAGE',witness);
+ assert.equal(approved.type,'ENEMY_CHOICE_RESULT1074',approved.data.reason);
+ const receipt=approved.data.rageBeyondDeath;
+ assert.equal(receipt.attack.armor,1);
+ assert.equal(receipt.attack.damage,receipt.attack.value-1);
+ assert.deepEqual((await request(a,'VALID-HEAVY-RAGE',witness)).data.rageBeyondDeath,receipt);
+ game.phase='Enemy Phase';
+ const actual=R.resolve(game,{...witness,targetId:sourceId});
+ assert.deepEqual(actual,receipt);
+ Object.assign(game,{round:2,phase:'Hero Phase'});
+ const commit=()=>a.wait(a.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,
+  fromRound:job.round,state}),m=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(m.type));
+ const file=path.join(dir,name+'.json');fs.mkdirSync(file+'.tmp');
+ try{assert.match((await commit()).data.reason,/Rage Beyond Death could not be saved/);}
+ finally{fs.rmdirSync(file+'.tmp');}
+ const unchanged=(await b.canonical()).data.game;
+ assert.equal(unchanged.heroRuntimeStates.Garruk.hp,2);
+ assert.equal(one(unchanged).hp,40);
+ assert.equal(unchanged[R.field],undefined);
+ assert.equal(unchanged.explosiveCrossbow1061,undefined);
+ const committed=await commit();assert.equal(committed.type,'ROUND_RESOLVE_ACK',committed.data.reason);
+ const saved=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+ assert.equal(saved.heroRuntimeStates.Garruk.hp,1);
+ assert.equal(one(saved).hp,receipt.attack.after);
+ assert.equal(saved.explosiveCrossbow1061[receipt.attack.copy],true);
+ assert.deepEqual(saved[R.field],receipt);
+ const credential=(await b.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+ const ended=once(b.ws,'close');b.ws.terminate();await ended;
+ const resumed=await connect(name,'Garruk');
+ await resumed.wait(resumed.send('JOIN',{rejoinToken3321:credential}),m=>m.type==='ROOM_STATE');
+ const joined=(await resumed.canonical()).data.game;
+ assert.deepEqual(joined[R.field],receipt);
+ assert.equal(joined.explosiveCrossbow1061[receipt.attack.copy],true);
+});

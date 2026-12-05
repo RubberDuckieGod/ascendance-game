@@ -32,6 +32,7 @@ const questRewards33622=require('./public/quest-rewards-rules-33622.js');
 const q012Banner1061=require('./server/q012-banner-1061.js');
 const blightOutcome33624=require('./server/blight-outcome-rules-33624.js');
 const tooAngryToFall1061=require('./public/too-angry-to-fall-1061.js');
+const garrukRageBeyondDeath1061=require('./public/garruk-rage-beyond-death-1061.js');
 const garrukStatusReaction1061=require('./server/garruk-room-status-reaction-1061.js');
 const blightGarrukOfferField1061='blightGarrukOffer1061';
 const blightRules33624=require('./public/blight-encounter-rules-33624.js');
@@ -2556,7 +2557,7 @@ function rememberEnemyChoice1074(r,choice){
 function offerEnemyChoice1074(r,rn,c){
  const live=[...r.clients].filter(p=>p.readyState===1&&p.joinReady),owner=live.find(p=>p.role===c.hero),resolver=live.find(p=>p.role===c.resolverRole),peer=owner||resolver||live.find(p=>p===r.host)||live[0];
  if((c.phaseWandCurse1061||c.phaseMaulCounter1061||c.phaseTidalPull1061||c.phasePathfinder1061)&&!owner)return true;
- if((c.braceStage||c.shieldBash1061||c.lyraStage||c.arrowsReaction||c.maleficEcho1061||c.wandReaction1061||c.tooAngryToFall1061||c.dragonfireOverwatch1061||c.postDamageCounter1061||c.duelistRapierRiposte1061||c.elaraDefense1061||c.arcaneBarrier1061||c.spellReflection1061||c.automaticCountermeasure1061)&&!owner){
+ if((c.braceStage||c.shieldBash1061||c.lyraStage||c.arrowsReaction||c.maleficEcho1061||c.wandReaction1061||c.tooAngryToFall1061||c.rageBeyondDeath1061||c.dragonfireOverwatch1061||c.postDamageCounter1061||c.duelistRapierRiposte1061||c.elaraDefense1061||c.arcaneBarrier1061||c.spellReflection1061||c.automaticCountermeasure1061)&&!owner){
   c.result={id:c.id,hero:c.hero,optionId:'decline',...(c.shieldBash1061?{reward:c.shieldBash1061.reward}:{})};
   if(resolver)send(resolver,{type:'ENEMY_CHOICE_RESULT1074',room:rn,from:'SERVER',data:c.result});
   return true;
@@ -3179,7 +3180,7 @@ function phaseHeavyCrossbowPlays1061(job){
 }
 function phaseHeavyCrossbowLoads1061(job){
  const copies=phaseHeavyCrossbowPlays1061(job).map(play=>play.settled?.heavyCrossbowCopy);
- copies.push(job?.perfectRiposte1061?.heavyCrossbowCopy);
+ copies.push(job?.perfectRiposte1061?.heavyCrossbowCopy,job?.rageBeyondDeath1061?.attack?.copy);
  return Object.fromEntries(copies.filter(Boolean).map(copy=>[copy,true]));
 }
 function projectPhaseHeavyCrossbow1061(g,job){
@@ -3194,6 +3195,14 @@ function validatePhaseHeavyCrossbow1061(job,before,next){
  const riposte=job?.perfectRiposte1061?.receipt;
  const expectedRiposte=riposte??before[perfectRiposte1061.field];
  if(!isDeepStrictEqual(next[perfectRiposte1061.field],expectedRiposte))return 'The Enemy job must preserve the approved Perfect Riposte.';
+ const rage=job?.rageBeyondDeath1061,expectedRage=rage??before[garrukRageBeyondDeath1061.field];
+ if(!isDeepStrictEqual(next[garrukRageBeyondDeath1061.field],expectedRage))
+  return 'The Enemy job must settle the approved Rage Beyond Death.';
+ if(rage?.attack){
+  const hit=rage.attack,target=enemyWorld1074.find(next,hit.enemyId,true);
+  if(target&&Number(target.en.hp)>hit.after)
+   return 'The Enemy job must settle the approved Rage Beyond Death damage.';
+ }
  for(const play of phaseHeavyCrossbowPlays1061(job)){
   const approved=play.counter?.heavyCrossbowCopy??play.heavyCrossbowCopy;
   const disarmed=play.settled?.heavyCrossbowDisarmed===true&&statusRules33627.has(statusRules33627.body(next,play.hero),'Disarmed');
@@ -3433,6 +3442,7 @@ function commitPhaseReactions1061(game,job){
  for(const {receipt} of duelistRapierRipostes1061(job))
   (game[enemyWorld1074.duelistRapierRiposteField]??={})[receipt.hero]=clone3301(receipt);
  if(job.tooAngryToFall1061)game[tooAngryToFall1061.field]={...job.tooAngryToFall1061};
+ if(job.rageBeyondDeath1061)game[garrukRageBeyondDeath1061.field]=clone3301(job.rageBeyondDeath1061);
  for(const proof of job.elaraDefensePlays1061?.values()||[]){
   const tile=game.tiles?.[proof.tileKey],actor=statusRules33627.body(game,'Elara');
   if(!tile||tile.id!==proof.locationId||!actor)continue;
@@ -3880,6 +3890,68 @@ function validateWandReaction1061(job,next){
  delete next.wandReactionReceipts1061;
  return null;
 }
+function validGarrukDamageWitness1061(unit,proof){
+ const witness=proof?.witness;
+ return !!witness&&Number.isInteger(proof.before)&&proof.before>0&&proof.before<=Number(unit?.maxHp||unit?.max||unit?.hp)&&
+  Number.isInteger(witness.amount)&&witness.amount>0&&witness.amount<=100&&
+  ['','physical','arcane','fire','cold','lightning','poison','radiant','shadow'].includes(witness.type)&&
+  Array.isArray(witness.conditions)&&witness.conditions.length<=32&&witness.conditions.every(condition=>
+   typeof condition==='string'&&condition.length<100||condition?.name==='Barrier'&&[1,2].includes(condition.remaining));
+}
+function rageBeyondDeathChoice1061(r,rn,ws,id,cmd,g,reject){
+ const W=enemyWorld1074,S=statusRules33627,R=garrukRageBeyondDeath1061;
+ const job=equipmentReactionJob1061(r,ws,cmd,g),proof=cmd.rageBeyondDeath1061,hero=R.hero;
+ const source=W.find(g,cmd.sourceUid,false),printed=source&&W.C.byId[W.enemyId(source.en)],immediate=job===r.enemyActivation1074;
+ if(!job||!R.available(g)||cmd.targetId!==hero||job.rageBeyondDeath1061||!printed||
+    !validGarrukDamageWitness1061(S.body(g,hero),proof)||typeof proof.lossId!=='string'||proof.sourceId!==cmd.sourceUid||
+    !dragonfireCounter1061.hitFromActivation(g,{enemy:source.en,printed},proof.lossId,immediate)||
+    immediate&&W.find(g,job.enemyId,false)?.en!==source.en||
+    proof.heroKey!==W.key(S.position(g,hero))||!Array.isArray(proof.enemies)||proof.enemies.length>100){
+  reject('Rage Beyond Death requires Garruk’s current lethal Enemy Attack.');return;
+ }
+ const trial=clone3301(projectPhaseHeavyCrossbow1061(g,job)),unit=S.body(trial,hero);
+ unit.hp=proof.before;unit.conditions=clone3301(proof.witness.conditions);
+ let observed;
+ S.damage(unit,proof.witness.amount,{damageType:proof.witness.type,beforeDefeat:loss=>{observed=loss.damage;return true}});
+ if(observed!==proof.damage){
+  reject('Rage Beyond Death can only replace lethal damage after mitigation.');return;
+ }
+ unit.hp=proof.before;
+ const observedEnemies=new Set();
+ for(const snapshot of proof.enemies){
+  const row=snapshot&&W.find(trial,snapshot.id,false);
+  const max=Math.max(Number(row?.en.hp||0),Number(row?.en.max||0),Number(W.C.byId[W.enemyId(row?.en)]?.hp||0));
+  const route=snapshot?.route===undefined?null:dragonfireOverwatch1061.enemyEntryRoute(g,snapshot.id,snapshot.route);
+  if(!row||observedEnemies.has(snapshot.id)||!Number.isSafeInteger(snapshot.hp)||snapshot.hp<1||snapshot.hp>max||
+     !Array.isArray(snapshot.conditions)||snapshot.conditions.length>32||
+     (row.key!==snapshot.tileKey||snapshot.route!==undefined)&&route?.at(-1)!==snapshot.tileKey){
+   reject('Rage Beyond Death requires each Enemy’s legal Location and Health.');return;
+  }
+  observedEnemies.add(snapshot.id);
+  row.en.hp=snapshot.hp;row.en.conditions=clone3301(snapshot.conditions);
+  if(row.key!==snapshot.tileKey){
+   row.t.enemies=row.t.enemies.filter(enemy=>enemy!==row.en);
+   (trial.tiles[snapshot.tileKey].enemies??=[]).push(row.en);
+  }
+ }
+ const resolve=targetId=>{const copy=clone3301(trial);return withEnemyRules1074(copy,()=>R.resolve(copy,{...proof,targetId}))};
+ const survival=resolve(null),options=R.targets(trial).filter(target=>observedEnemies.has(target.id));
+ const approved=new Map();
+ for(const target of options){const result=resolve(target.id);if(result)approved.set(target.id,result)}
+ job.rageBeyondDeath1061=survival;
+ if(approved.size<2){
+  const receipt=[...approved.values()][0]??survival;
+  const result={id,hero,optionId:receipt.attack?.targetId||'decline',rageBeyondDeath:receipt};
+  job.rageBeyondDeath1061=receipt;
+  rememberEnemyChoice1074(r,{id,hero,jobToken:job.token,resolverRole:job.resolverRole,result});
+  send(ws,{type:'ENEMY_CHOICE_RESULT1074',room:rn,from:'SERVER',data:result});return;
+ }
+ const choice={id,hero,jobToken:job.token,resolverRole:job.resolverRole,ability:'Rage Beyond Death',
+  prompt:'Rage Beyond Death — choose an Enemy for a free Basic Attack.',
+  options:[...options.filter(target=>approved.has(target.id)).map(target=>({id:target.id,label:`${target.name} (${target.hp} Health)`})),
+   {id:'decline',label:'Skip the free Basic Attack'}],hand:[],rageBeyondDeath1061:approved};
+ rememberEnemyChoice1074(r,choice);offerEnemyChoice1074(r,rn,choice);
+}
 function tooAngryToFallChoice1061(r,rn,ws,id,cmd,g,reject){
  const job=equipmentReactionJob1061(r,ws,cmd,g),hero='Garruk';
  if(!job||cmd.targetId!==hero){reject('Too Angry to Fall requires the current Enemy job and Garruk.');return}
@@ -3889,12 +3961,7 @@ function tooAngryToFallChoice1061(r,rn,ws,id,cmd,g,reject){
     r.enemyActivation1074&&enemyWorld1074.find(g,job.enemyId,false)?.en!==source.en){decline();return}
  const trial=clone3301(g),unit=statusRules33627.body(trial,hero);
  const witness=proof.witness;
- if(!witness||!Number.isInteger(proof.before)||proof.before<1||proof.before>Number(unit.maxHp||unit.max||unit.hp)||
-    !Number.isInteger(witness.amount)||witness.amount<1||witness.amount>100||
-    !['','physical','arcane','fire','cold','lightning','poison','radiant','shadow'].includes(witness.type)||
-    !Array.isArray(witness.conditions)||witness.conditions.length>32||witness.conditions.some(condition=>
-     !(typeof condition==='string'&&condition.length<100)&&
-     !(condition?.name==='Barrier'&&[1,2].includes(condition.remaining)))){decline();return}
+ if(!validGarrukDamageWitness1061(unit,proof)){decline();return}
  unit.hp=proof.before;unit.conditions=clone3301(witness.conditions);
  const attempted=tooAngryToFall1061.decideAtLethalDamage(trial,{sourceId:cmd.sourceUid,lossId:id,choose:({cardUid})=>cardUid});
  statusRules33627.damage(unit,witness.amount,{damageType:witness.type,beforeDefeat:attempted});
@@ -4088,6 +4155,7 @@ function enemyChoiceCommand1074(r,rn,ws,type,cmd){
   if(Object.hasOwn(cmd,'maleficEcho1061')){maleficEchoChoice1061(r,rn,ws,id,cmd,g,reject);return}
   if(Object.hasOwn(cmd,'wandReaction1061')){wandReactionChoice1061(r,rn,ws,id,cmd,g,reject);return}
   if(Object.hasOwn(cmd,'tooAngryToFall1061')){tooAngryToFallChoice1061(r,rn,ws,id,cmd,g,reject);return}
+  if(Object.hasOwn(cmd,'rageBeyondDeath1061')){rageBeyondDeathChoice1061(r,rn,ws,id,cmd,g,reject);return}
   if(Object.hasOwn(cmd,'spellReflection1061')){spellReflectionChoice1061(r,rn,ws,id,cmd,g,reject);return}
   if(Object.hasOwn(cmd,'sanctuary1061')){elaraDefenseChoice1061(r,rn,ws,id,cmd,g,reject,'H003-009');return}
   if(Object.hasOwn(cmd,'aegisOfDawn1061')){elaraDefenseChoice1061(r,rn,ws,id,cmd,g,reject,'H003-011');return}
@@ -4152,6 +4220,12 @@ function enemyChoiceCommand1074(r,rn,ws,type,cmd){
   const stageJob=r.enemyActivation1074||r.phaseTxn3320;
   if(stageJob?.token!==c.jobToken||stageJob.tooAngryToFall1061){reject('Too Angry to Fall was already settled.');return}
   stageJob.tooAngryToFall1061=c.tooAngryToFall1061;
+ }
+ if(c.rageBeyondDeath1061){
+  const stageJob=r.enemyActivation1074||r.phaseTxn3320,receipt=c.rageBeyondDeath1061.get(option.id)??stageJob?.rageBeyondDeath1061;
+  if(stageJob?.token!==c.jobToken||!receipt){reject('Rage Beyond Death is no longer pending.');return}
+  stageJob.rageBeyondDeath1061=receipt;
+  result.rageBeyondDeath=receipt;
  }
  if(c.spellReflection1061&&option.id==='reflect'){
   const stageJob=r.enemyActivation1074||r.phaseTxn3320,proof=c.spellReflection1061,plays=stageJob?.spellReflectionPlays1061;
@@ -4924,6 +4998,7 @@ function mergeCanonicalDowntime33622(r,incoming,{phaseResult=false,freshAttempt=
  enemyWorld1074.q072Preserve(current,next,{phaseResult,freshAttempt});
  tooAngryToFall1061.preserve(current,next,{freshAttempt});
  garrukStatusReaction1061.preserve(current,next,{freshAttempt});
+ garrukRageBeyondDeath1061.preserve(freshAttempt?null:current,next);
  // Only an authenticated board reset can refresh the Scenario’s one use.
  mechanics33621.preserveSaintIcon(current,next,{freshAttempt});
  heroAttackValue1074.preserveDeepQuiver(current,next,{freshAttempt,phaseResult});
@@ -5381,6 +5456,7 @@ function commitQuestTransition33626(r,rn,ws,cmd){
  tridentOfTheTides1061.preserve(null,next);
  healingSummons33627.preserveRowanQuarry(null,next,{freshAttempt:true});
  garrukTitan1061.preserve(null,next,{freshAttempt:true});
+ garrukRageBeyondDeath1061.preserve(null,next);
  garrukFury1061.preserve(null,next,{freshAttempt:true});
  garrukRampage1061.preserve(null,next,{freshAttempt:true});
  drivingAssault1061.preserve(null,next,{freshAttempt:true});
@@ -6656,7 +6732,7 @@ wss.on('connection',ws=>{
        ['Q039','Q060','Q069','Q072'].includes(resumedGame?.campaign?.currentQuest)&&(turnHero?turnHero===ws.role:ws===r.host)&&
        ['Q039','Q060','Q069','Q072'].includes(pendingActivation?.sourceId))announceEnemyActivation1074(r,rn,ws);
     for(const c of new Set(r.enemyChoices1074?.values()||[]))if(!c.result&&!c.cancelled&&
-     (c.questSource==='Q054'&&(c.hero===ws.role||c.resolverRole===ws.role)||(c.phaseWandCurse1061||c.phaseMaulCounter1061||c.arcaneBarrier1061||c.spellReflection1061||c.automaticCountermeasure1061||c.phaseTidalPull1061||c.phasePathfinder1061)&&c.hero===ws.role))offerEnemyChoice1074(r,rn,c);
+     (c.questSource==='Q054'&&(c.hero===ws.role||c.resolverRole===ws.role)||(c.phaseWandCurse1061||c.phaseMaulCounter1061||c.arcaneBarrier1061||c.spellReflection1061||c.automaticCountermeasure1061||c.phaseTidalPull1061||c.phasePathfinder1061||c.rageBeyondDeath1061)&&c.hero===ws.role))offerEnemyChoice1074(r,rn,c);
     persistLog(`ADVENTURE RESUME ${rn} hero=${ws.role} rev=${r.revision}`);
     debugEvent('ADVENTURE_RESUME',{room:rn,hero:ws.role,revision:r.revision});
    }
@@ -6716,7 +6792,7 @@ wss.on('connection',ws=>{
    if(reactionError){reject(reactionError);return}
    const reactionChoiceError=validateLyraTiming1061(job,next,{immediate:true})||validateMaleficEcho1061(job,next)||validateWandReaction1061(job,next)||validateTooAngryToFall1061(job,prior,next,{immediate:true})||validatePhaseDragonfire1061(job,prior,next)||validatePhaseWandCurse1061(job,prior,next)||validateElaraDefense1061(job,prior,next,{immediate:true});
    if(reactionChoiceError){reject(reactionChoiceError);return}
-   const reactionSource=(job.perfectRiposte1061?'Perfect Riposte':null)||(Object.keys(phaseHeavyCrossbowLoads1061(job)).length?'Heavy Crossbow':null)||(sweep?'Wolf Rider Sweep':null)||(statusRules33627.newEquipmentDefenseUse1061(prior,next,'EQ077')?'Wooden Buckler':
+   const reactionSource=(job.perfectRiposte1061?'Perfect Riposte':null)||(job.rageBeyondDeath1061?'Rage Beyond Death':null)||(Object.keys(phaseHeavyCrossbowLoads1061(job)).length?'Heavy Crossbow':null)||(sweep?'Wolf Rider Sweep':null)||(statusRules33627.newEquipmentDefenseUse1061(prior,next,'EQ077')?'Wooden Buckler':
     statusRules33627.newEquipmentDefenseUse1061(prior,next,'EQ081')?'Padded Gambeson':null)||
     (phaseCounterWounds1061(job).length?'Bloodletter Axe':null)||(spiritWolf?'Spirit Wolf damage':null)||(next.campaign?.lastQuestOutcome?.q072Defeat||enemyWorld1074.q072VictoryEvidence(next)?'The Fallen Sun outcome':null)||(enemyWorld1074.q024SovereignVictory(next)?'The Veiled Sovereign defeat':null)||(job.arcaneWardEntry1061?'Arcane Ward':job.arcaneBarrierPlays1061?.size?'Arcane Barrier':job.spellReflectionPlays1061?.size?'Spell Reflection':job.automaticCountermeasurePlays1061?.size?'Automatic Countermeasure':null)||enemyWorld1074.M.routeAidUsed(prior,next)||(!isDeepStrictEqual(prior[bearHidePadding1061.field],next[bearHidePadding1061.field])?'Bear-Hide Padding':prior[wargHunterSalve1061.field]?'Warg-Hunter Salve':job.stormwovenReprisals1061?.size?'Static Reprisal':
     phaseVampiricCounterUses1061(job).length?'Vampiric Longsword':phaseDragonfireReceipts1061(job).length?'Dragonfire Ember':reactionDefeats[0]?.reaction||
@@ -9276,7 +9352,7 @@ wss.on('connection',ws=>{
    const lavaPhase=!failedQuestReset3302&&enemyWorld1074.lavaVentRoundApplied(priorGame,resolvedGame);
    const ritualRound=!failedQuestReset3302&&resolvedGame.round>t.round;
    const ritualPhase=ritualRound&&Object.values(priorGame.tiles||{}).some(firstVisit1061.ritualCircle);
-   const phaseSaveSource=(phaseReactions?.perfectRiposte1061?'Perfect Riposte':null)||(Object.keys(phaseHeavyCrossbowLoads1061(phaseReactions)).length?'Heavy Crossbow':null)||(merchantTerrain33627.guardedMerchant(priorGame)?'Merchant Under Guard':null)||(ritualPhase?'Dark Ritual':null)||(!failedQuestReset3302&&statusRules33627.newEquipmentDefenseUse1061(priorGame,resolvedGame,'EQ077')?'Wooden Buckler':null)||
+   const phaseSaveSource=(phaseReactions?.perfectRiposte1061?'Perfect Riposte':null)||(phaseReactions?.rageBeyondDeath1061?'Rage Beyond Death':null)||(Object.keys(phaseHeavyCrossbowLoads1061(phaseReactions)).length?'Heavy Crossbow':null)||(merchantTerrain33627.guardedMerchant(priorGame)?'Merchant Under Guard':null)||(ritualPhase?'Dark Ritual':null)||(!failedQuestReset3302&&statusRules33627.newEquipmentDefenseUse1061(priorGame,resolvedGame,'EQ077')?'Wooden Buckler':null)||
     (!failedQuestReset3302&&statusRules33627.newEquipmentDefenseUse1061(priorGame,resolvedGame,'EQ081')?'Padded Gambeson':null)||
     (phaseCounterWounds1061(phaseReactions).length?'Bloodletter Axe':null)||(spiritWolf?'Spirit Wolf damage':null)||(resolvedGame.campaign?.lastQuestOutcome?.q072Defeat||enemyWorld1074.q072VictoryEvidence(resolvedGame)?'The Fallen Sun outcome':null)||(enemyWorld1074.q024SovereignVictory(resolvedGame)?'The Veiled Sovereign defeat':null)||(priorGame.campaign?.currentQuest==='Q051'&&resolvedGame.campaign?.lastQuestOutcome?.quest==='Q051'&&resolvedGame.campaign.lastQuestOutcome.outcome==='Completed'?'Bellbreaker Key':null)||(priorGame.campaign?.currentQuest==='Q047'?'Briar Pursuit':null)||(crisisWard||phaseReactions?.arcaneWardEntry1061?'Arcane Ward':phaseReactions?.arcaneBarrierPlays1061?.size?'Arcane Barrier':phaseReactions?.spellReflectionPlays1061?.size?'Spell Reflection':phaseReactions?.automaticCountermeasurePlays1061?.size?'Automatic Countermeasure':null)||(!failedQuestReset3302&&enemyWorld1074.M.routeAidUsed(priorGame,resolvedGame))||(!isDeepStrictEqual(priorGame[bearHidePadding1061.field],resolvedGame[bearHidePadding1061.field])?'Bear-Hide Padding':priorGame[wargHunterSalve1061.field]?'Warg-Hunter Salve':lavaPhase?'Scorching Heat':goblinVictory?'Q012 victory':chiefVictory?'Q004 victory':chiefProof&&q004ChiefDefeat?'The War Chief defeat':huntPhase?'The Owlbear Hunt':riteDue?'The Ash Druid Rite':phaseVampiricCounterUses1061(phaseReactions).length?'Vampiric Longsword':phaseDragonfireReceipts1061(phaseReactions).length?'Dragonfire Ember':encounterEffects1070.hazardCombatActive(priorGame)?'The Hazard Encounter':encounterEffects1070.beastCombatActive(priorGame)?'The Beast Encounter':phaseReactions?.stormwovenReprisals1061?.size?'Static Reprisal':
     reactionDefeats[0]?.reaction||(duelistRapierRipostes1061(phaseReactions).length?'Riposte Master':null)||(phaseReactions?.steelLongswordRiposte1061?'Steel Longsword Riposte':null)||(bracePlays.some(play=>play.settled?.recklessBrace1061)?'Reckless Assault':null)||(braceRewards.length?'The Brace counterattack':null)||(phaseReactions?.lyraPlays1061?.size?'Lyra’s Reaction':null)||(phaseReactions?.maleficEchoPlays1061?.size?'Malefic Echo':null)||(phaseReactions?.tooAngryToFall1061?'Too Angry to Fall':null)||(phaseReactions?.elaraDefensePlays1061?.size?'Elara’s Reaction':null));

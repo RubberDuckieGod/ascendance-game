@@ -902,9 +902,12 @@ async function resolvedHeroDamage(en,p,target,damage,{mark=true}={}){
    (game[salve.usedField]??={})[target.id]=receipt;
   }:undefined}):undefined;
  const reaction=window.ascTooAngryToFall1061;
+ const rage=window.ascGarrukRageBeyondDeath1061;
+ const rageAvailable=rage?.available(game,target.id);
  const phaseTxnId=target.id==='Garruk'&&online()&&equipmentPhaseId();
  let pendingDefeat;
- const deferDefeat=phaseTxnId&&en.roomEnemyId3301?(loss,settle)=>{
+ const deferDefeat=rageAvailable||phaseTxnId&&en.roomEnemyId3301?(loss,settle)=>{
+  if(rageAvailable){pendingDefeat={loss,settle,rage:true};return true}
   const card=reaction.option(game);
   if(!card)return false;
   pendingDefeat={loss,settle,card};
@@ -916,12 +919,16 @@ async function resolvedHeroDamage(en,p,target,damage,{mark=true}={}){
    record:online()&&equipmentPhaseId()?receipt=>{
     (game[padding.usedField]??={})[receipt.instanceId]=receipt;
    }:undefined}):undefined;
- S.heroDamage(game,target.id,damage,{
+ const applyDamage=()=>S.heroDamage(game,target.id,damage,{
   damageType,isAttack:true,rangedAttack:enemyAttack?.meta.ranged===true,meleeAttack:enemyAttack?.meta.melee===true,
   armorSuppressed:suppressed(target.id),log,deferDefeat,wargSalve,bearHidePadding,
   minimumHealth:window.ascHealingSummonsRules33627.aegisFloor(game,target.id,enemyAttack?.meta.aegis),
  },amount=>damageHero(target,amount,{typedAttack:true}));
- if(pendingDefeat){
+ if(rageAvailable)rage.withManagedDamage(game,applyDamage);
+ else applyDamage();
+ if(pendingDefeat?.rage){
+  await resolveRageBeyondDeath1061(game,en,phaseTxnId,pendingDefeat);
+ }else if(pendingDefeat){
   const {loss,settle,card}=pendingDefeat,lossId=crypto.randomUUID();
   const wait=new Promise((resolve,reject)=>choiceWaiters.set(lossId,{resolve,reject}));
   mpSend('ENEMY_CHOICE_REQUEST1074',{id:lossId,phaseTxnId,targetId:'Garruk',sourceUid:en.roomEnemyId3301,
@@ -962,6 +969,43 @@ async function resolvedHeroDamage(en,p,target,damage,{mark=true}={}){
   }
  }
  return {before,after,dealt};
+}
+async function resolveRageBeyondDeath1061(game,en,phaseTxnId,{loss,settle}){
+ const rule=window.ascGarrukRageBeyondDeath1061,hero=rule.hero;
+ const targets=rule.targets(game);
+ const sourceId=en.roomEnemyId3301||W.uid(game,en),hitId=enemyHitId1061(en);
+ const proof={before:loss.before,damage:loss.damage,sourceId,lossId:hitId||crypto.randomUUID()};
+ let approved,targetId;
+ if(phaseTxnId&&en.roomEnemyId3301){
+  const id=crypto.randomUUID();
+  const wait=new Promise((resolve,reject)=>choiceWaiters.set(id,{resolve,reject}));
+  const snapshots=W.all(game).filter(row=>row.en.roomEnemyId3301&&row.en.hp>0).map(row=>{
+   const route=enemyEntryRoutes1074.get(row.en);
+   return {id:row.en.roomEnemyId3301,tileKey:row.key,hp:num(row.en.hp),conditions:copy(row.en.conditions||[]),
+    route:route?.token===phaseTxnId?route.keys:undefined};
+  });
+  mpSend('ENEMY_CHOICE_REQUEST1074',{id,phaseTxnId,sourceUid:sourceId,targetId:hero,sourceHash1074:C.source.sha256,
+   rageBeyondDeath1061:{...proof,witness:loss.witness,heroKey:W.key(S.position(game,hero)),enemies:snapshots}});
+  approved=await wait;
+  if(G()!==game)throw Error('The room changed before Rage Beyond Death could settle.');
+  targetId=approved.optionId==='decline'?null:approved.optionId;
+ }else if(targets.length===1)targetId=targets[0].id;
+ else if(targets.length){
+  const answer=prompt('Rage Beyond Death — choose an Enemy for a free Basic Attack\n'+
+   targets.map(({name,hp},index)=>`${index+1}. ${name} (${hp} HP)`).join('\n'));
+  targetId=targets[Number(answer)-1]?.id;
+ }
+ let receipt;
+ settle(()=>{
+  receipt=rule.resolve(game,{...proof,targetId},{log,credit:target=>{
+   if(typeof recordKill32521==='function')recordKill32521(hero,target,'Rage Beyond Death');
+   else window.creditKill3259?.(hero,target,'Rage Beyond Death');
+  }});
+  return !!receipt;
+ });
+ if(!receipt||approved?.rageBeyondDeath&&JSON.stringify(approved.rageBeyondDeath)!==JSON.stringify(receipt))
+  throw Error('Rage Beyond Death did not match its approved Basic Attack.');
+ if(receipt.attack?.defeated)window.q001AfterEnemyDefeat?.();
 }
 function equipmentPhaseId(){return immediateJobId||window.ascRoomPhaseWorker33625?.id?.()}
 async function offerDuelistRapierRiposte1061(game,en,attack){
