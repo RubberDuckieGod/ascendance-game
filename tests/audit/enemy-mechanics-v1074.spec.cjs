@@ -2709,3 +2709,60 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ037 Quick Draw a
   await evidence(info,room,[{equipment:'EQ037',clauses:['the first paid Round 1 Attack adds 2 Attack','the later paid Attack after save or rejoin uses ordinary damage']}]);
  }finally{await room.close()}
 });
+
+for(const multi of [false,true])test(`${multi?'Room':'Solo'}: Garruk’s Rage Beyond Death fires and unloads the exact Heavy Crossbow`,async({browser},info)=>{
+ const room=await setup(browser,{party:['Lyra','Garruk'],actor:'Garruk',
+  heroXp:{Garruk:11900},heroLevels:{Garruk:15},turnActions:{Garruk:2,Lyra:3},heroes:{Garruk:{hp:1},Lyra:{key:'3,0'}},
+  equipped:{Garruk:{Weapon:'EQ054'}},
+  enemies:[{id:'E001',patch:{hp:40,max:40,armor:3,attack:20,move:0,range:0}}],
+ },multi);
+ const [worker,owner=worker]=room.pages;
+ try{
+  const before=await owner.evaluate(()=>({health:heroCurrentHp('Garruk'),level:heroLevel('Garruk'),
+   copy:ascEnemyHeroAttack1074.reloadableCrossbow(g,'Garruk','EQ054').copy,
+   value:ascEnemyHeroAttack1074.preview(g,'Garruk',{key:'0,0'},{primaryWeaponOnly:true,enemy:g.tiles['0,0'].enemies[0]}).attackValue}));
+  expect(before).toMatchObject({health:1,level:15});
+  if(multi)await finishRound(room);
+  else await worker.evaluate(async()=>{g.phase='Enemy Phase';Math.random=()=>0;await ascEnemyRuntime1074.activate(g.tiles['0,0'].enemies[0])});
+  const after=multi?await canonical(owner):await owner.evaluate(()=>serializableGameState().game);
+  const proof={health:after.heroRuntimeStates.Garruk.hp,enemyHp:after.tiles['0,0'].enemies[0]?.hp,
+   unloaded:after.explosiveCrossbow1061?.[before.copy]===true};
+  expect(proof).toEqual({health:1,enemyHp:40-(before.value+4-1),unloaded:true});
+  expect(after.garrukRageBeyondDeath1061).toMatchObject({before:1,health:1,attack:{armor:1,copy:before.copy}});
+  await reload(room,multi?1:0);
+  const persisted=multi?await canonical(owner):await owner.evaluate(()=>serializableGameState().game);
+  expect(persisted.garrukRageBeyondDeath1061).toEqual(after.garrukRageBeyondDeath1061);
+  expect(persisted.explosiveCrossbow1061[before.copy]).toBe(true);
+  await info.attach('rage-heavy-crossbow',{contentType:'application/json',body:JSON.stringify({before,proof,saved:persisted.garrukRageBeyondDeath1061},null,2)});
+ }finally{await room.close()}
+});
+
+test('Room: only Garruk’s owner chooses the two-connection Rage Beyond Death shot',async({browser})=>{
+ const room=await setup(browser,{party:['Lyra','Garruk'],actor:'Garruk',
+  heroXp:{Garruk:11900},heroLevels:{Garruk:15},turnActions:{Garruk:2,Lyra:3},heroes:{Garruk:{hp:1},Lyra:{key:'3,0'}},
+  equipped:{Garruk:{Weapon:'EQ054'}},
+  enemies:[{id:'E001',patch:{hp:40,max:40,armor:3,attack:20,move:0,range:0}},
+   {id:'E018',key:'2,0',patch:{hp:40,max:40,armor:3,attack:0,move:0,range:0}}],
+ },true);
+ const [worker,owner]=room.pages,prompts=[[],[]];
+ try{
+  for(const [index,page]of room.pages.entries()){
+   page.removeAllListeners('dialog');
+   page.on('dialog',dialog=>{
+    if(!dialog.message().includes('Rage Beyond Death'))return dialog.dismiss();
+    prompts[index].push(dialog.message());
+    return dialog.accept('2');
+   });
+  }
+  await finishRound(room);
+  const committed=await canonical(owner),source=committed.tiles['0,0'].enemies[0],target=committed.tiles['2,0'].enemies[0];
+  expect(prompts[0]).toEqual([]);
+  expect(prompts[1]).toHaveLength(1);
+  expect(prompts[1][0]).toContain("Goblin Chieftain's Bodyguard");
+  expect(source.hp).toBe(39);
+  expect(target.hp).toBe(28);
+  expect(committed.garrukRageBeyondDeath1061.attack).toMatchObject({enemyId:target.roomEnemyId3301,armor:1,damage:12});
+  expect(committed.explosiveCrossbow1061[committed.garrukRageBeyondDeath1061.attack.copy]).toBe(true);
+  expect(committed.heroRuntimeStates.Garruk.hp).toBe(1);
+ }finally{await room.close()}
+});

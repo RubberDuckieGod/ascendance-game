@@ -6,6 +6,7 @@ const same=require('node:util').isDeepStrictEqual;
 const PartyResources=require('../public/party-resources-v1058.js');
 const Status=require('../public/status-rules-33627.js');
 const TooAngry=require('../public/too-angry-to-fall-1061.js');
+const RageBeyondDeath=require('../public/garruk-rage-beyond-death-1061.js');
 const clone=v=>JSON.parse(JSON.stringify(v)),own=(x,k)=>Object.prototype.hasOwnProperty.call(x||{},k);
 const body=(g,h)=>h==='Aldric'?g:h==='Lyra'?g.lyra:h==='Seraphine'?g.seraphine:g.heroRuntimeStates?.[h]||g.extraHeroes?.[h];
 const pos=(g,h)=>h==='Aldric'?g.hero:body(g,h);
@@ -67,11 +68,8 @@ function canonicalTooAngry(g,plan){
  if(!plan?.targets?.includes(hero)||plan.unavoidable||plan.damage!==1||Number(prior?.hp)!==1||!option)
   return {error:'Too Angry to Fall requires an available physical Reaction for a preventable lethal Blight hit.'};
  const round=Number(g.round||0),progress=g.heroAbilityRuntime3362||{},equipment=prior.equipmentLoot33612||{};
- const levelRuntime=g.campaign?.levelRuntime3360;
  // Campaign V/VI adds Level 15 at 11,900 XP to the native progression table.
- const rageBeyondDeath=Number(g.xp?.[hero]||0)>=11900&&(
-  levelRuntime?.quest!==(g.campaign?.currentQuest||'NONE')||!levelRuntime?.hero?.[hero]?.used?.rageBeyondDeath
- );
+ const rageBeyondDeath=Number(g.xp?.[hero]||0)>=11900&&!RageBeyondDeath.used(g);
  const encounter=g.activeEncounter320?.token||`${g.campaign?.currentQuest||'QUEST'}:${g.campaign?.day??0}:${g.campaign?.questAttempt??g.campaign?.attempt??0}`;
  const immediateProtection=Status.armorDefenseReady1061(g,hero,'EQ083')||
   Status.trailwiseReady(g,hero,{encounter:plan.token,unavoidable:plan.unavoidable})||
