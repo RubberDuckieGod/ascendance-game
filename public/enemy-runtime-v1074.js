@@ -1190,7 +1190,7 @@ async function resolvedHeroDamage(en,p,target,damage,{mark=true}={}){
  }
  await settleShadowReactions();
  const after=heroCurrentHp(target.id),dealt=Math.max(0,before-after);
- const tidalReprisal=dealt>0&&queueStormwoven(game,en,target.id,before,after);
+ const equipmentReprisal=dealt>0&&queueStormwoven(game,en,target.id,before,after);
  if(mark)markEnemyHeroDamage(en,target.id,dealt);
  const reflectClaws=dealt>0&&after>0&&handles(en)&&W.enemyId(en)==='E028'&&
   online()&&enemyAttack?.en===en&&enemyAttack.targetId===target.id&&
@@ -1204,7 +1204,7 @@ async function resolvedHeroDamage(en,p,target,damage,{mark=true}={}){
   W.applyPlan(game,en,plan,options({filterEffects:(source,effects)=>filterEffects(source,effects,reflections)}));
   settleSpellReflection1061(game,en,reflections);
  }else enemyAfterDamage322(en,p,target,dealt);
- if(tidalReprisal)await stormwovenReprisal(tidalReprisal);
+ if(equipmentReprisal)await stormwovenReprisal(equipmentReprisal);
  if(dealt===0)await steelLongswordRiposte1061(game,en,target.id,before,after);
  if(dealt===0&&G().equipped?.[target.id]?.Shield==='EQ080')await spikedShield(en,target.id,before,after);
  if(enemyAttack?.en===en&&enemyAttack.meta.melee&&S.wearWeapon(game,target.id,'EQ010')){
@@ -1580,7 +1580,7 @@ function queueStormwoven(game,en,hero,heroHpBefore,heroHpAfter){
   enemyAttack?.en===en&&enemyAttack.targetId===hero&&target.key===W.key(S.position(game,hero))&&enemyHitId1061(en,active);
  const tidalHit=hitId?{hitId,turn:active.id,...(route&&route.token===phaseTxnId?{route:route.keys}:{})}:null;
  const reprisal={type:'stormwovenReprisal1061',game,en,hero,heroHpBefore,heroHpAfter,tidalHit};
- if(tidalHit)return reprisal;
+ if(tidalHit||online()&&S.wearWeapon(game,hero,'EQ070'))return reprisal;
  pending.push(reprisal);
  scheduleDrain();
 }
