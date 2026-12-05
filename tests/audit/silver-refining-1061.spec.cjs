@@ -155,6 +155,7 @@ refineTest('LT035 Refined Silver cannot be crafted with missing stock, a previou
 });
 
 const stockedRecipes = [
+  ...require('../stonebrook-consumable-proof-data.cjs'),
   {id:'CR074', name:'Purifying Herbs', output:'LT014', copies:2, gold:10,
     tool:'Alchemy Kit', profession:'Alchemy', tier:'II', mastery:2, craftTime:2,
     materials:[['LT056','Kingsroot',1],['LT059','Sun Blossom',1]]},
@@ -284,11 +285,14 @@ for (const spec of stockedRecipes) refineTest(`${spec.id} pays the ${spec.tool.r
   await expect(craft).toBeEnabled();
   await craft.click();
   const ingredientIDs=new Set(spec.materials.map(([id])=>id)),kind=spec.rarity?'equipment':'loot';
+  const inventory=before.inventory.filter(item=>!ingredientIDs.has(item.id));
+  const carried=inventory.findIndex(item=>item.id===spec.output&&item.kind===kind);
+  if(carried===-1)inventory.push({key:`${kind}:${spec.output}`,id:spec.output,kind,qty:1});
+  else inventory[carried]={...inventory[carried],qty:inventory[carried].qty+1};
   const after={...before,gold:13,stock:0,
     equipmentDeck:before.equipmentDeck?.filter(id=>id!==spec.output)??null,
     materialsDeck:spec.rarity?before.materialsDeck:before.materialsDeck.filter(id=>id!==spec.output),
-    inventory:[...before.inventory.filter(item=>!ingredientIDs.has(item.id)),
-      {key:`${kind}:${spec.output}`,id:spec.output,kind,qty:1}],
+    inventory,
     discard:[...before.discard,...spec.materials.flatMap(([id,,qty])=>Array(qty).fill(id))]};
   await expect.poll(()=>page.evaluate(stockedRecipeState,spec)).toEqual(after);
   await expect(craft).toBeDisabled();

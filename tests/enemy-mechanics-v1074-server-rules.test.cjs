@@ -3623,12 +3623,17 @@ test('SD048 Poisonous Spores settles the final paid Search at Q003 Forest Path',
 for(const scenario of [
  {search:'SD064',name:'Predator Signs',encounter:'EN012',card:'Spider Webs',type:'Beast / Hazard',text:'Clear webs; no combat',award:10},
  {search:'SD064',name:'Predator Signs',encounter:'EN030',card:'Quiet Road',type:'Respite',text:'Recover 1 Health each',award:0},
+ {search:'SD070',name:'Ransacked Wagon',encounter:'EN030',card:'Quiet Road',type:'Respite',text:'Recover 1 Health each',award:15,
+  terrain:'Road',location:'L047',locationName:'Merchant Caravan',quest:'Q007',world:'WE003'},
+ {search:'SD070',name:'Ransacked Wagon',encounter:'EN030',card:'Quiet Road',type:'Respite',text:'Recover 1 Health each',award:15,
+  terrain:'Village',traits:['Settlement'],location:'L000',locationName:'Stonebrook'},
  {search:'SD090',name:'Missing Patrol',encounter:'EN030',card:'Quiet Road',type:'Respite',text:'Recover 1 Health each',award:25},
-])test(`${scenario.search} settles the linked ${scenario.encounter} after the authenticated final paid Search`,{timeout:20000},async()=>{
+])test(`${scenario.search} settles the linked ${scenario.encounter} after the authenticated final paid Search${scenario.location?' at '+scenario.locationName:''}`,{timeout:20000},async()=>{
  const {a,b,name}=await room('E001',{setup(g){
-  Object.assign(g.campaign,{currentQuest:'Q003',activeEvent:'WE001',questStatus:{Q003:'Available'}});
-  Object.assign(g.tiles['0,0'],{id:'L001',name:'Forest Path',terrain:'Forest',searchLimit:2,searchCount:0,enemies:[],revealed:true});
-  g.searchDeck=[{id:scenario.search,name:scenario.name,elig:['Forest']}];
+  const quest=scenario.quest||'Q003';
+  Object.assign(g.campaign,{currentQuest:quest,activeEvent:scenario.world||'WE001',questStatus:{[quest]:'Available'}});
+  Object.assign(g.tiles['0,0'],{id:scenario.location||'L001',name:scenario.locationName||'Forest Path',terrain:scenario.terrain||'Forest',traits:scenario.traits||[],searchLimit:2,searchCount:0,enemies:[],revealed:true});
+  g.searchDeck=[{id:scenario.search,name:scenario.name,elig:[scenario.terrain||'Forest']}];
   g.encDeck=[{id:scenario.encounter,name:scenario.card,type:scenario.type,a:scenario.text,fixedSeverity:1}];
   g.gold=100;
  }});
@@ -3704,18 +3709,19 @@ test('SD090 waits across the exact Scout Patrol and ignores a different Encounte
  assert.equal(Object.values(saved.searchTravelGold1061.entries)[0].defeatedIds.length,2);
 });
 
-test('SD090 waits for the mandatory EN027 fixed-Severity Encounter after the ordinary Equipment draw',{timeout:20000},async()=>{
+for(const scenario of [{search:'SD090',name:'Missing Patrol',bonus:25},{search:'SD070',name:'Ransacked Wagon',bonus:15}])test(
+ `${scenario.search} waits for the mandatory EN027 fixed-Severity Encounter after the ordinary Equipment draw`,{timeout:20000},async()=>{
  const {a,b,name}=await room('E001',{setup(g){
   Object.assign(g.campaign,{currentQuest:'Q007',activeEvent:'WE003',questStatus:{Q007:'Available'}});
   Object.assign(g.tiles['0,0'],{id:'L047',name:'Merchant Caravan',terrain:'Road',searchLimit:1,searchCount:0,enemies:[],revealed:true});
-  g.searchDeck=[{id:'SD090',name:'Missing Patrol',elig:['Forest','Road','Outpost']}];
+  g.searchDeck=[{id:scenario.search,name:scenario.name,elig:['Road']}];
   g.encDeck=[{id:'EN027',name:'Supply Wagon Wreck',type:'Discovery',d:'Gain 1 Equipment, then draw another Encounter and resolve it at 3-4 severity',fixedSeverity:7},
    {id:'EN030',name:'Quiet Road',type:'Respite',fixedSeverity:6,b:'One Hero may Rest without spending an Action',c:'All Heroes recover 1 Health and one Hero removes a Condition'}];
   g.gold=100;g.equipmentDecks={Rare:['EQ024']};
  }});
  assert.equal((await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-2})).type,'TURN_COMMAND_ACK');
- const draw=await a.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:'0,0',eligibleCardIds:['SD090']});
- assert.equal(draw.data.result.pending.card.id,'SD090');
+ const draw=await a.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:'0,0',eligibleCardIds:[scenario.search]});
+ assert.equal(draw.data.result.pending.card.id,scenario.search);
  const first=(await a.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE')).data.result.pending;
  assert.equal(first.card.id,'EN027');
  const wagon=await a.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{id:'WRECK-EQUIPMENT',
@@ -3740,7 +3746,7 @@ test('SD090 waits for the mandatory EN027 fixed-Severity Encounter after the ord
  assert.equal(done.type,'EXPLORATION_COMMAND_ACK',done.data.reason);
  assert.equal((await a.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',command)).data.duplicate,true);
  game=(await b.canonical()).data.game;
- assert.equal(game.gold,125);
+ assert.equal(game.gold,100+scenario.bonus);
  assert.deepEqual(game.encDiscard.map(card=>card.id).sort(),['EN027','EN030']);
  assert.equal(Object.values(game.searchTravelGold1061.entries)[0].encounterId,'EN027');
 });
@@ -3920,4 +3926,174 @@ for(const tidal of [false,true])test(`Spell Reflection leaves the Owlbear hit, c
  assert.equal(one(joined).hp,tidal?15:16);
  assert.equal(W.find(joined,enemyId,false)?.key,tidal?'1,0':'0,0');
  assert.equal(one(joined).statusDurations33628.Bleeding.duration,'Until removed.');
+});
+
+for(const choice of ['keep','bottom'])test(`EN003 Scout Patrol authenticates the owner’s ${choice} after both canonical Scouts fall`,{timeout:20000},async()=>{
+ const {a,b,name}=await room('E001',{setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q003',activeEvent:'WE001',questStatus:{Q003:'Available'}});
+  Object.assign(g.tiles['0,0'],{id:'L001',name:'Forest Path',terrain:'Forest',enemies:[],revealed:true});
+  g.encDeck=[{id:'EN003',name:'Scout Patrol',type:'Combat',fixedSeverity:3,b:'2 E004'},
+   {id:'EN030',name:'Quiet Road',type:'Respite'},{id:'EN020',name:'Forest Shrine',type:'Discovery'}];
+  g.gold=100;
+ }});
+ const draw=await a.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{source:'Travel',origin:{x:0,y:0,hero:'Lyra'}});
+ const pending=draw.data.result.pending;
+ assert.equal(pending.card.id,'EN003');assert.equal(pending.severity,3);
+ const starts=await a.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{encounterSerial33621:pending.encounterSerial33621});
+ assert.equal(starts.type,'EXPLORATION_COMMAND_ACK',starts.data.reason);
+ let game=(await b.canonical()).data.game;
+ assert.deepEqual(game.tiles['0,0'].enemies.map(enemy=>enemy.enemyId),['E004','E004']);
+ assert.equal(game.gold,100);
+ const first=await hit(a,5);
+ assert.equal(first.ack.type,'COMBAT_COMMAND_ACK',first.ack.data.reason);
+ assert.equal((await b.canonical()).data.game.gold,100);
+ const last=await hit(a,5);
+ assert.equal(last.ack.type,'COMBAT_COMMAND_ACK',last.ack.data.reason);
+ game=(await b.canonical()).data.game;
+ assert.equal(game.gold,110);
+ const chosen=require('../public/scout-patrol-1061.js').offer(game,'Lyra');
+ assert.equal(chosen.top,'Quiet Road');
+ const cmd={id:'SCOUT-PATROL-TOP-CARD',receipt:chosen.id,expected:chosen.expected,choice};
+ const select=(actor,extra={})=>actor.rpc('EXPLORATION_COMMAND','SCOUT_PATROL_TOP_CARD_1061',{...cmd,...extra});
+ assert.equal((await select(b)).type,'EXPLORATION_COMMAND_REJECTED');
+ assert.equal((await select(a,{expected:'old'})).type,'EXPLORATION_COMMAND_REJECTED');
+ const file=path.join(dir,name+'.json');
+ fs.mkdirSync(file+'.tmp');
+ try{assert.match((await select(a)).data.reason,/could not be saved/);}
+ finally{fs.rmdirSync(file+'.tmp')}
+ game=(await b.canonical()).data.game;
+ assert.equal(game.gold,110);
+ assert.deepEqual(game.encDeck.map(card=>card.id),['EN030','EN020']);
+ const paid=await select(a);
+ assert.equal(paid.type,'EXPLORATION_COMMAND_ACK',paid.data.reason);
+ assert.equal((await select(a)).data.duplicate,true);
+ const saved=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+ assert.equal(saved.gold,110);
+ assert.deepEqual(saved.encDeck.map(card=>card.id),choice==='keep'?['EN030','EN020']:['EN020','EN030']);
+ assert.equal(require('../public/scout-patrol-1061.js').offer(saved,'Lyra'),null);
+});
+
+test('EN003 Scout Patrol’s saved escape consequence leaves fixed Severity alone and modifies only the next rolled draw',{timeout:20000},async()=>{
+ const Patrol=require('../public/scout-patrol-1061.js'),Encounter=require('../public/encounter-effects-v1070.js');
+ const name='SCOUT-ESCAPE-'+(++roomSerial);
+ const game=fixture('E001',{setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q003',activeEvent:'WE001',questStatus:{Q003:'Available'}});
+  Object.assign(g.tiles['0,0'],{id:'L001',name:'Forest Path',terrain:'Forest',enemies:[],revealed:true});
+  g.encDeck=[
+   {id:'EN030',name:'Quiet Road',type:'Respite',fixedSeverity:1,a:'Recover 1 Health each'},
+   {id:'EN028',name:'Hidden Trail',type:'Discovery'},
+   {id:'EN028',name:'Hidden Trail',type:'Discovery'},
+  ];
+ }});
+ const pending={hero:'Lyra',encounterSerial33621:1,severity:1,source:'Travel',
+  card:{id:'EN003',name:'Scout Patrol',type:'Combat'},origin:{x:0,y:0,hero:'Lyra'}};
+ const first=Encounter.resolve(game,pending,{}, {makeEnemy:id=>({...C.get(id),type:id,enemyId:id})}).game;
+ first.tiles['0,0'].enemies=[];
+ Patrol.settle(first);
+ assert.equal(Patrol.rollBonus(first),1);
+ first.adventureStarted32723=true;
+ const file=path.join(dir,name+'.json');
+ fs.writeFileSync(file,JSON.stringify({room:name,state:{game:first,adventureStarted32723:true}}));
+ const owner=await connect(name,'Lyra');
+ await owner.wait(owner.send('JOIN',{}),message=>message.type==='ROOM_STATE');
+ assert.equal((await owner.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const draw=()=>owner.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{source:'Travel',worldModifier:1,origin:{x:0,y:0,hero:'Lyra'}});
+ const resolve=(pending)=>owner.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',
+  {encounterSerial33621:pending.encounterSerial33621,hiddenTrail1067:{choice:'keep'}});
+ const fixed=(await draw()).data.result.pending;
+ assert.equal(fixed.severity,1);assert.equal(fixed.severityMode,'fixed');
+ assert.equal(Patrol.rollBonus((await owner.canonical()).data.game),1);
+ assert.equal((await resolve(fixed)).type,'EXPLORATION_COMMAND_ACK');
+ fs.mkdirSync(file+'.tmp');
+ try{assert.match((await draw()).data.reason,/could not be saved/);}
+ finally{fs.rmdirSync(file+'.tmp')}
+ assert.equal(Patrol.rollBonus((await owner.canonical()).data.game),1);
+ const rolled=(await draw()).data.result.pending;
+ assert.equal(rolled.severity,rolled.baseRoll+2);assert.equal(rolled.worldModifier,2);
+ assert.equal(Patrol.rollBonus((await owner.canonical()).data.game),0);
+ const saved=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+ assert.equal(Patrol.rollBonus(saved),0);
+});
+
+test('EQ016 Reckless Assault makes one owned paid Attack persist the Health cost and bonus together',async()=>{
+ const {a,b,name}=await room('E001',{enemy:{hp:20},setup(g){g.equipped.Lyra.Weapon='EQ016'}});
+ const canonical=async(client=a)=>(await client.canonical()).data.game;
+ const before=await canonical();
+ const packet=damagePacket(before,3,{attackerKind:'hero',recklessAssault1061:true});
+ const command={id:'berserker-reckless-owned-attack',changes:packet.changes,enemyEvents1074:[packet.event]};
+ assert.equal(packet.heroDelta,-1);
+ assert.equal(packet.event.afterDamage,5);
+ assert.match((await a.rpc('COMBAT_COMMAND','',command)).data.reason,/Reckless Assault needs a paid Attack/);
+ assert.equal((await b.rpc('COMBAT_COMMAND','',command)).type,'COMBAT_COMMAND_REJECTED');
+ const pay=await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:'reckless-assault-attack-payment',
+  recklessAssault1061:true,combatPending33621:true});
+ assert.equal(pay.type,'TURN_COMMAND_ACK',pay.data.reason);
+ const afterPay=await canonical();
+ assert.equal(afterPay.lyra.actions,before.lyra.actions-1);
+ assert.equal(afterPay.lyra.hp,before.lyra.hp);
+ assert.equal(one(afterPay).hp,one(before).hp);
+ const blocked=path.join(dir,name+'.json.tmp');
+ fs.mkdirSync(blocked);
+ try{assert.match((await a.rpc('COMBAT_COMMAND','',command)).data.reason,/Reckless Assault damage could not be saved/)}
+ finally{fs.rmdirSync(blocked)}
+ const rollback=await canonical(b);
+ assert.equal(rollback.lyra.hp,before.lyra.hp);
+ assert.equal(one(rollback).hp,one(before).hp);
+ const accept=await a.rpc('COMBAT_COMMAND','',command);
+ assert.equal(accept.type,'COMBAT_COMMAND_ACK',accept.data.reason);
+ const after=await canonical(b);
+ assert.equal(after.lyra.hp,before.lyra.hp-1);
+ assert.equal(one(after).hp,one(before).hp-5);
+ assert.equal((await a.rpc('COMBAT_COMMAND','',command)).data.duplicate,true);
+ const costs={changes:[{hero:'Lyra',hpDelta:-1}],enemyDamageEvents1074:[{hero:'Lyra',hpDelta:-1,eventId:packet.eventId}]};
+ const receipt=await a.rpc('HERO_COMMAND','',costs);
+ assert.equal(receipt.type,'HERO_COMMAND_ACK',receipt.data.reason);
+ assert.equal((await canonical()).lyra.hp,after.lyra.hp);
+ const second=damagePacket(after,3,{attackerKind:'hero',recklessAssault1061:true});
+ const unearned=await a.rpc('COMBAT_COMMAND','',{changes:second.changes,enemyEvents1074:[second.event]});
+ assert.match(unearned.data.reason,/Reckless Assault needs a paid Attack/);
+ const persisted=JSON.parse(fs.readFileSync(path.join(dir,name+'.json'),'utf8')).state.game;
+ assert.equal(persisted.lyra.hp,after.lyra.hp);
+ assert.equal(one(persisted).hp,one(after).hp);
+
+ const closed=once(a.ws,'close');a.ws.terminate();await closed;
+ const rejoined=await connect(name,'Lyra');await rejoined.wait(rejoined.send('JOIN',{}),m=>m.type==='ROOM_STATE');
+ const saved=await canonical(rejoined);
+ assert.equal(saved.lyra.hp,after.lyra.hp);
+ assert.equal(one(saved).hp,one(after).hp);
+});
+
+test('EQ016 Heavy Weapon prevents authenticated Shield equip until the Greataxe is carried',async()=>{
+ const name='ENEMY1074-GREATAXE-SHIELD',file=path.join(dir,name+'.json'),game=fixture('E001');
+ const outcome={quest:'Q003',day:1,outcome:'Completed'};
+ Object.assign(game.campaign,{currentQuest:'Q003',downtime:true,day:2,questStatus:{Q003:'Completed'},
+  history:[outcome],lastQuestOutcome:outcome,serviceAccess:{L000:true}});
+ game.questTransitionAuthority33626={epoch:4};
+ game.tiles={'0,0':{id:'L000',name:'Stonebrook',revealed:true,enemies:[]}};
+ const equipment=id=>({id,key:'equipment:'+id,kind:'equipment',qty:1});
+ game.inventory.Lyra=[equipment('EQ078')];
+ game.equipped.Lyra={Weapon:'EQ016',Offhand:null,Armor:null,Shield:null,Accessory:[]};
+ fs.writeFileSync(file,JSON.stringify({state:{game,adventureStarted32723:true}}));
+ const a=await connect(name,'Lyra'),b=await connect(name,'Aldric');
+ for(const client of [a,b])await client.wait(client.send('JOIN',{}),m=>m.type==='ROOM_STATE');
+ const snapshot=(await a.wait(a.send('REQUEST_RESOURCE_STATE',{}),packet=>packet.type==='RESOURCE_STATE')).data;
+ const resources=copy(snapshot.resources);
+ for(const field of ['goldLedger1067','lore','evidence','partyResources1058','mechanics33621','extraTurns33621','activeMerchant'])delete resources[field];
+ resources.inventory.Lyra=[];
+ resources.equipped.Lyra.Shield='EQ078';
+ const command={questEpoch33626:4,baseSeq:snapshot.seq,resources};
+ const rejected=await a.rpc('RESOURCE_COMMAND','',command);
+ assert.equal(rejected.type,'RESOURCE_COMMAND_REJECTED');
+ assert.match(rejected.data.reason,/Two-Handed Weapon/);
+ assert.deepEqual(rejected.data.resource.resources.inventory.Lyra,game.inventory.Lyra);
+ resources.inventory.Lyra=[equipment('EQ016')];
+ resources.equipped.Lyra.Weapon=null;
+ const accepted=await a.rpc('RESOURCE_COMMAND','',command);
+ assert.equal(accepted.type,'RESOURCE_COMMAND_ACK',accepted.data.reason);
+ for(const state of [(await b.canonical()).data.game,JSON.parse(fs.readFileSync(file,'utf8')).state.game]){
+  assert.equal(state.equipped.Lyra.Shield,'EQ078');
+  assert.equal(state.equipped.Lyra.Weapon,null);
+  assert.deepEqual(state.inventory.Lyra,resources.inventory.Lyra);
+  assert.equal(state.gold,game.gold);
+ }
 });

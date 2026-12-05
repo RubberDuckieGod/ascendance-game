@@ -63,6 +63,14 @@ function syncWagonAction(){
 function openMore(){
  ensure();moreOpener=document.activeElement;text(by('phoneMoreTitle1074'),'Actions');
  const body=by('phoneMoreBody1074');body.replaceChildren();
+ const patrol=document.querySelector('[data-scout-patrol-choice]');
+ if(!viewedHero&&patrol&&!patrol.hidden){
+  const revealed=patrol.querySelector('span');
+  if(revealed?.textContent){
+   const summary=document.createElement('p');summary.className='phoneLocationRule1074';
+   summary.textContent=revealed.textContent;body.append(summary);
+  }
+ }
  const heroActions=controls(),questActions=[...by('questObjectivePanel')?.querySelectorAll('button')||[]].filter(visibleControl);
  const groups=[['Hero Actions',heroActions],['Quest Actions',questActions]];
  if(questActions.some(button=>button.id==='q002MoveWagon'))groups.reverse();

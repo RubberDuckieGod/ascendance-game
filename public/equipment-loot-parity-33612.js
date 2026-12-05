@@ -223,7 +223,6 @@ function baseExtraAttackMods(h,c,q,forBasic=false){
  const dragonsteel=dragonsteelAttack(h,en);
  if(dragonsteel){bonus+=dragonsteel.bonus;ignore=Math.max(ignore,dragonsteel.ignore);notes.push(...dragonsteel.notes)}
  if(statusRules?.takeCleavingEdge(G(),h,attackId)){bonus+=1;notes.push('Cleaving Edge +1')}
- if(eq(h,'EQ016')&&confirm("Berserker's Greataxe — Reckless Assault: suffer 1 damage for +2 Damage?")){globalThis.damageHeroBy?.(h,1,'Reckless Assault');post+=2;notes.push('Reckless Assault +2 damage')}
  const bloodFrenzy=globalThis.ascEnemyWorld1074?.bloodFrenzy(G(),h,en)||0;
  if(bloodFrenzy){bonus+=bloodFrenzy;notes.push('Blood Frenzy +1')}
  if(eq(h,'EQ021')&&enemyArmor(en)>0)ignore=Math.max(ignore,1)

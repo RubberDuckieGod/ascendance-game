@@ -4226,6 +4226,10 @@ function startEncounter(source,origin=null){
  if(origin?.goblinSignalLocal1061&&!g.encDeck.length){log('Goblin Signal Flags: no Travel Encounter remains.');render();return}
  if(origin?.ambushSearch1061&&!g.encDeck.length){log('Arrows in the Bark: no Travel Encounter remains.');render();return}
  let card=g.encDeck.shift(),ctx=origin||{x:g.hero.x,y:g.hero.y},sr=encounterSeverityResolution(source,ctx,card);
+ if(sr.mode!=='fixed'&&!(mpMode==='remote'&&mpRoom)){
+  const bonus=window.ascScoutPatrol1061?.takeRollBonus(g)||0;
+  if(bonus)sr={...sr,severity:sr.severity+bonus,modifier:sr.modifier+bonus};
+ }
  const ambush=source==='Search Card'&&window.ascLightingLoot1061?.searchAmbush(g,ctx.ambushSearch1061,card,ctx.hero,key(ctx.x,ctx.y));
  const severity=sr.severity+(ambush?.modifier||0);
  if(ctx.goblinSignalLocal1061)card={...card,goblinSignalLocal1061:ctx.goblinSignalLocal1061};
@@ -5210,7 +5214,7 @@ function searchResolveWorkbook(state,c,t){let h=state.hero,id=c.id,trigger=null;
  case'SD052':searchHeroesAt(state.x,state.y).forEach(x=>searchAddCond(x,'Slowed'));break;case'SD053':searchAddCond(h,'Rooted');break;case'SD054':searchHeroState(h).movementEndedRound=g.round;break;case'SD055':searchAddCond(h,'Burning');break;
  case'SD056':searchAddCond(h,'Weakened');drawSearchLootForHero(h,t);break;case'SD057':g.gold+=10;trigger={mod:0};break;case'SD058':t.rubbleSearch=true;break;case'SD059':searchDamage(h,1,c.name);searchHeroState(h).noHealUntilTurnEnd=true;break;
  case'SD060':case'SD063':trigger={mod:1};break;case'SD061':case'SD062':case'SD067':trigger={mod:0};break;case'SD064':trigger={mod:0};break;case'SD065':trigger={mod:0,goblinGold:10};break;case'SD066':trigger={mod:-1};break;
- case'SD068':trigger={mod:0,beastGuard:true};break;case'SD069':trigger={mod:1};break;case'SD070':trigger={mod:0,after:{gold:15}};break;case'SD071':partyHeroes().forEach(x=>searchDrawHero(x,1));trigger={mod:1};break;case'SD072':trigger={mod:2};break;
+ case'SD068':trigger={mod:0,beastGuard:true};break;case'SD069':trigger={mod:1};break;case'SD070':trigger={mod:0};break;case'SD071':partyHeroes().forEach(x=>searchDrawHero(x,1));trigger={mod:1};break;case'SD072':trigger={mod:2};break;
  case'SD073':trigger={mod:0};log('Beast Territory: if the drawn Encounter is not Beast, use the Encounter deck controls to bottom it and draw again.');break;case'SD074':trigger={mod:0};break;case'SD075':trigger={mod:1};g.noRetreatUntilEnemyDefeated=true;break;
  case'SD076':if(confirm('Wounded Hunter: spend 1 additional Action to help?')){if((searchHeroState(h).actions||0)>0){searchActions(h,-1);g.gold+=20;searchLookEncounter(1)}else log('Wounded Hunter: not enough Actions to help.')}break;
  case'SD077':if(g.gold>=15&&confirm('Traveling Tinker: pay 15 Gold to draw 2 Loot cards?')){g.gold-=15;drawSearchLootForHero(h,t);drawSearchLootForHero(h,t);log('Traveling Tinker: keep one of the two Loot cards; discard the other manually if needed.')}break;
@@ -5272,7 +5276,7 @@ function encAward320(a){if(!a)return;let h=controlledHero(),r=a.reward||'';let g
  }
  if(reputation){g.reputation=Number(g.reputation||0)+reputation;log(`${a.name} reward: +${reputation} Reputation.`)}if(a.id==='EN003')searchLookEncounter(1);if(a.id==='EN018')encHeroes320().forEach(x=>{let s=searchHeroState(x);s.conditions=(s.conditions||[]).filter(c=>c!=='Weakened')});if(a.id==='EN022')searchLookEncounter(2,true);if(a.id==='EN026')g.searchNextEncounterMod=Math.min(0,g.searchNextEncounterMod||0);}
 function encounterCompletion320(){
- const a=g?.activeEncounter320;if(!a||encEnemiesAlive320(a.token))return;
+ const a=g?.activeEncounter320;if(!a||encEnemiesAlive320(a.token)||window.ascScoutPatrol1061?.owns(g,a.token))return;
  const owned=window.ascEncounterEffects1070?.hazardCombatOwns(g,a.token);
  if(owned&&mpMode==='remote'&&mpRoom)return;
  if(owned)window.ascEncounterEffectsRuntime1070?.settleSolo();
@@ -10004,7 +10008,8 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
      }else{
        const defeatResolution=h==='Aldric'&&delta<0&&window.ascEnemyRuntime1074?.takeAldricDefeatPayment1061();
        const paymentReason=defeatResolution?'aldric-defeat-payment:'+defeatResolution:reason;
-       let left=delta;while(left){const step=Math.max(-6,Math.min(6,left));sendCmd3300('ADJUST_ACTIONS',{delta:step,reason:paymentReason,localActions:local,reaction:reactionAllowed&&step<0,...(arrowsMovePayment1061?{arrowsMovePayment1061}:{}),combatPending33621:!!g.pendingWeaponAttack33621,goblinbaneOil1061:g.pendingWeaponAttack33621?.goblinbaneOil1061?.id,transaction:'33621'});roomTurn3300.actions[h]=Number(roomTurn3300.actions[h]||0)+step;left-=step}
+       const recklessAssault1061=g.pendingEnemyEvents1074?.some(event=>event.attack?.recklessAssault1061===true&&event.attack.attackerId===h);
+       let left=delta;while(left){const step=Math.max(-6,Math.min(6,left));sendCmd3300('ADJUST_ACTIONS',{delta:step,reason:paymentReason,localActions:local,reaction:reactionAllowed&&step<0,...(arrowsMovePayment1061?{arrowsMovePayment1061}:{}),combatPending33621:!!g.pendingWeaponAttack33621||recklessAssault1061===true,...(recklessAssault1061?{recklessAssault1061:true}:{}),goblinbaneOil1061:g.pendingWeaponAttack33621?.goblinbaneOil1061?.id,transaction:'33621'});roomTurn3300.actions[h]=Number(roomTurn3300.actions[h]||0)+step;left-=step}
      }
    }
    const localPassed=!!g.passedHeroes32521?.[h],authPassed=!!roomTurn3300.passed?.[h];
@@ -10214,6 +10219,8 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
        window.ascRoomTurn33618?.commitSpent(mpRole,'runic-weapon-attack-payment');
      else if(enemyEvents1074.some(event=>event.attack?.relentlessFuryAttack1061&&event.attack.attackerId===mpRole))
        window.ascRoomTurn33618?.commitSpent(mpRole,'relentless-fury-attack-payment');
+     else if(enemyEvents1074.some(event=>event.attack?.recklessAssault1061===true&&event.attack.attackerId===mpRole))
+       window.ascRoomTurn33618?.commitSpent(mpRole,'reckless-assault-attack-payment');
      else if(enemyEvents1074.some(event=>event.attack?.preciseStrike1061&&event.attack.attackerId===mpRole))
        window.ascRoomTurn33618?.commitSpent(mpRole,'precise-strike-attack-payment');
      const data={id:commandId3301(),hero:mpRole,round:Number(g.round||0),clientVersion:V,reason,changes,weaponAttack33621,enemyEvents1074,sourceHash1074:globalThis.ascEnemyCatalog1074?.source.sha256};delete g.pendingWeaponAttack33621;delete g.pendingEnemyEvents1074;
@@ -11422,6 +11429,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
 <script src="party-stash-runtime-1061.js"></script>
 <script src="/encounter-effects-v1070.js?v=1070"></script>
 <script src="/search-travel-gold-1061.js"></script>
+<script src="/scout-patrol-1061.js"></script>
 <script src="/encounter-effects-runtime-v1070.js?v=1070"></script>
 <script src="/battlefield-support-runtime-v1071.js?v=1071"></script>
 <script src="enemy-behavior-v1074.js?v=1074"></script>

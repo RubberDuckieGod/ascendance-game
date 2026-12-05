@@ -118,6 +118,16 @@ function withEtchedCardContinuation(h,card,en,previous,resolve){
 }
 const fletchingFrames=new WeakMap(),deepQuiverFrames=new WeakMap(),livingArrowFrames=new WeakMap();
 const pendingFletching=new Set(),pendingGoblinbaneOil=new Set(),goblinbaneSources=new WeakMap();
+const recklessAssaultOffered=new WeakSet();
+function chooseRecklessAssault(game,en,event){
+ const frame=heroAttack,hero=event.attackerId;
+ if(!frame?.isAttack||frame.attackerId!==hero||event.attackerKind!=='hero'||!event.isAttack||
+    event.equipmentRider1061||recklessAssaultOffered.has(frame)||!W.recklessAssaultReady(game,hero))return false;
+ if(boundObjectiveRoom()&&(!online()||!mpJoinReady||!en.roomEnemyId3301||activeGrant||
+    immediateWorker||game.phase!=='Hero Phase'||game.roomAuthority3300?.turnHero!==hero))return false;
+ recklessAssaultOffered.add(frame);
+ return confirm("Berserker's Greataxe — Reckless Assault: suffer 1 damage for +2 Damage?");
+}
 function noteOwlbearFletching(h,en,card){
  const game=G(),rules=globalThis.ascOwlbearFletching1061,location=W.find(game,en);
  const bound=typeof mpMode!=='undefined'&&mpMode==='remote'&&typeof mpRoom!=='undefined'&&!!mpRoom;
@@ -136,6 +146,7 @@ function incoming(en,amount,opts={},phaseBloodletterRolls){
   if(event.ranged&&gg.equipped?.[event.attackerId]?.Weapon==='EQ006')event.weaponAttack=false;
   if(event.weaponAttack)weaponHitFrames.add(heroAttack);
  }
+ if(chooseRecklessAssault(gg,en,event))event.recklessAssault1061=true;
  const dragonStrike=heroAttack&&dragonStrikeFrames.get(heroAttack);
  if(event.weaponAttack&&dragonStrike?.enemy===en){
   event.dragonStrike1061=dragonStrike.encounter;
@@ -408,6 +419,10 @@ function incoming(en,amount,opts={},phaseBloodletterRolls){
   if(online()&&gg.phase==='Hero Phase'&&!immediateWorker)event.lavaAttack1061=attackId;
  }
  if(online()&&gg.phase==='Hero Phase'&&en.roomEnemyId3301&&!counter&&!phaseStrike){(gg.pendingEnemyEvents1074??=[]).push({enemyId:en.roomEnemyId3301,incoming:num(baseAmount),attack:event,beforeState:before,afterDamage:result.damage,sourceHash1074:C.source.sha256});for(const [h,hp]of Object.entries(heroHpBefore)){const delta=num(S.body(gg,h)?.hp)-hp;if(delta)(gg.pendingEnemyHeroEffects1074??=[]).push({eventId:event.eventId,hero:h,hpDelta:delta})}}
+ // The Health change can flush Combat while the card is still finishing its local play.
+ if(online()&&event.recklessAssault1061&&/^H\d{3}-\d{3}$/.test(event.equipmentCard1061||''))queueMicrotask(()=>{
+  if(G()===gg&&online())mpScheduleState();
+ });
  if(!roomBound&&gg.phase==='Hero Phase'&&event.attackerId&&event.attackerKind!=='enemy'&&event.attackerKind!=='environment')
   window.ascTridentOfTheTides1061?.record(gg,event.attackerId,en,{eventId:event.eventId,hpBefore:beforeHitHp});
  if(result.defeated&&W.q039IsMatron(gg,en)&&!boundObjectiveRoom())queueMicrotask(()=>{
@@ -1870,6 +1885,13 @@ function attackBannerBonus(hero){
  if(!bannerAttackValues.has(heroAttack))bannerAttackValues.set(heroAttack,W.bannerAttackBonus(G(),hero));
  return bannerAttackValues.get(heroAttack);
 }
+const shamanicTotemAttackValues=new WeakMap();
+function shamanicTotemPenalty(hero){
+ if(heroAttack?.attackerId!==hero||!heroAttack.isAttack)return 0;
+ if(!shamanicTotemAttackValues.has(heroAttack))
+  shamanicTotemAttackValues.set(heroAttack,Number(!!window.ascEncounterEffects1070?.shamanicTotemAttack?.(G())?.length));
+ return shamanicTotemAttackValues.get(heroAttack);
+}
 function wrapAttack(name,identify){
  const before=window[name];if(typeof before!=='function')return;
  window[name]=function(...args){
@@ -2580,7 +2602,7 @@ function install(){
  // Capture each leaf before wrapping: context reads cannot recurse through their own modifiers.
  const aldricAt=window.aldricBaseAttackValue;baseAttack.Aldric=()=>aldricAt()+(S.has(S.body(G(),'Aldric'),'Inspired')||G()?.inspired?1:0);const extraAr=window.extraArmor,extraAt=window.extraAttack;for(const h of Object.keys(baseArmor))if(!['Aldric','Lyra','Seraphine'].includes(h)){baseArmor[h]=()=>extraAr(h);baseAttack[h]=()=>extraAt(h)}
  for(const [name,who]of [['aldricArmor','Aldric'],['lyraArmor','Lyra'],['seraphineArmor','Seraphine'],['extraArmor',null]]){const old=window[name];window[name]=function(h){h=who||h;let n=num(old.apply(this,arguments));if(enemyAttack&&suppressed(h)){const base=ascHeroStats33628?.get(h,num(G().levels?.[h],1))?.armor||0;n=S.armorValue(S.body(G(),h),base+num(equipmentArmor(h)))}return Math.max(0,n+W.buffs(G(),h,'armor')+(W.state(G()).pieces.some(p=>p.key===W.key(heroPos(h))&&p.kind==='WebZone')?-1:0))}}
- for(const [name,who]of [['aldricBaseAttackValue','Aldric'],['lyraAttackValue','Lyra'],['seraphineAttackValue','Seraphine'],['extraAttack',null]]){const old=window[name];window[name]=function(h){h=who||h;return Math.max(0,num(old.apply(this,arguments))+attackBannerBonus(h)+W.buffs(G(),h,'attack')-(heroAttack?.targetUid?W.enemyAttackPenalty(G(),W.find(G(),heroAttack.targetUid)?.en||{},currentHeroAttack(W.find(G(),heroAttack.targetUid)?.en||{}),options()):0))}}
+ for(const [name,who]of [['aldricBaseAttackValue','Aldric'],['lyraAttackValue','Lyra'],['seraphineAttackValue','Seraphine'],['extraAttack',null]]){const old=window[name];window[name]=function(h){h=who||h;return Math.max(0,num(old.apply(this,arguments))+attackBannerBonus(h)-shamanicTotemPenalty(h)+W.buffs(G(),h,'attack')-(heroAttack?.targetUid?W.enemyAttackPenalty(G(),W.find(G(),heroAttack.targetUid)?.en||{},currentHeroAttack(W.find(G(),heroAttack.targetUid)?.en||{}),options()):0))}}
  const armor0=window.effArmor;window.effArmor=function(en){if(!handles(en))return armor0.apply(this,arguments);const print=C.byId[W.enemyId(en)],base=num(en.__c34BaseArmor??en.__c56BaseArmor??en.armor,print.armor),status=S.armorValue(en,base+(S.has(en,'Guarded')?1:0));return Math.max(0,status+W.enemyArmor(G(),en,currentHeroAttack(en),options()))};
  window.ascLevel3360?.reconnectEnemyArmor?.();
  const atk0=window.enemyAttackValue322;window.enemyAttackValue322=function(en,p,target){if(enemyAttack?.en===en)return enemyAttack.attack;if(!handles(en))return atk0.apply(this,arguments);const previewTarget=target?.key?target:target&&Number.isFinite(target.x)&&Number.isFinite(target.y)?{...target,key:W.key(target)}:target?.id||null;return Math.max(0,effAttack(en)+num(W.attackMods(G(),en,previewTarget,{preview:true},options()).attackBonus))};
