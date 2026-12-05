@@ -5458,3 +5458,91 @@ test('Black Wax Seal settles the actual paid Q013 ambush and authentic room rejo
   await expect.poll(()=>peer.evaluate(inspectBlackWaxSeal)).toMatchObject({quest:'Q014',award:['LT161']});
  }finally{await connected.close()}
 });
+
+function prepareHeldRestoration({online=false,recipe='CR157',held=true}={}){
+ init('Q003',online?['Aldric','Lyra']:['Aldric']);
+ lobbySetMultiplayerControls('local','HELD-RESTORATION','Aldric');lobbyClose();
+ g.campaign.instanceId32537='held-restoration-'+recipe;
+ if(!ascMasterworksDowntimeCapability1061.activateFresh(g))throw Error('Expected printed Downtime Craft.');
+ const beacon=recipe==='CR157',site=beacon?'L017':'L032',questItem=beacon?'LT126':'LT120';
+ const definition=LOCS.find(tile=>tile.id===site);
+ if(!definition)throw Error('No authored restoration location '+site);
+ g.tiles['1,0']={...definition,revealed:true,visited:true,revealResolved:true,enemies:[]};
+ g.hero={x:1,y:0};g.gold=100;g.actions=3;g.phase='Hero Phase';g.round=3;g.lootDiscard=[];
+ const win={event:'WE001',quest:'Q003',day:1,outcome:'Completed'};
+ Object.assign(g.campaign,{activeEvent:'WE001',day:2,downtime:true,lastQuestOutcome:win,history:[win],
+  afterQuestExplore32920:{active:false},afterQuestExploreDismissed32920:{Q003:true},
+  professionMastery3280:{Enchanting:4},factionReputation3342:{}});
+ g.campaign.questStatus.Q003='Completed';
+ const visits=ascFirstVisit1061.campaignState(g).used;
+ visits[site]={hero:'Aldric',quest:'Q003',day:1,declined:true};
+ g.partyQuestItems=held?[questItem]:[];
+ const ingredients=beacon?[['LT061',2],['LT097',1]]:[['LT070',1],['LT069',1]];
+ for(const [id,qty] of [...ingredients,...(held?[[questItem,1]]:[])]){
+  for(let i=0;i<qty;i++){
+   const index=g.lootDeck.indexOf(id);
+   if(index<0)throw Error('No physical copy in the prepared stock of '+id);
+   g.lootDeck.splice(index,1);
+  }
+  if(id!==questItem)addInventoryItem('Aldric',id,'loot',qty);
+ }
+ render();
+}
+
+function inspectHeldRestoration({game=g,recipe='CR157'}={}){
+ const beacon=recipe==='CR157',item=beacon?'LT126':'LT120';
+ return {gold:game.gold,combatActions:game.actions,held:game.partyQuestItems.filter(value=>value===item),
+  stock:game.lootDeck.filter(value=>value===item).length,discard:[...game.lootDiscard]};
+}
+
+async function openRestorationCraft(page,recipe){
+ await declineDeepheartVisit(page);
+ await page.getByRole('button',{name:'Downtime: Shop / Sell / Trade / Craft / Equipment',exact:true}).click();
+ await page.locator('#invTabDowntime').click();
+ const activity=page.locator('[data-downtime-hero33622="Aldric"]');
+ await activity.getByRole('button',{name:'Craft',exact:true}).click();
+ await expect(activity).toContainText('Chosen: Craft');
+ await page.locator('#invTabCrafting').click();
+ await page.locator('#craftSearch').fill(recipe);
+ const entry=page.locator('#craftingList .craftRecipe').filter({hasText:new RegExp(recipe+' —')});
+ await expect(entry.locator('.craftMeta')).toContainText('Tier III · 4 Actions');
+ return entry.getByRole('button',{name:'Craft',exact:true});
+}
+
+for(const row of [
+ {recipe:'CR157',item:'LT126',gold:60,spent:['LT061','LT061','LT097']},
+ {recipe:'CR172',item:'LT120',gold:50,spent:['LT070','LT069']},
+]){
+ test(`${row.recipe} restores the held party Quest Item once from the printed site in solo`,async({page})=>{
+  await open(page);
+  await page.evaluate(prepareHeldRestoration,{recipe:row.recipe,held:false});
+  await expect(await openRestorationCraft(page,row.recipe)).toBeDisabled();
+  const measure=()=>page.evaluate(inspectHeldRestoration,{recipe:row.recipe});
+  expect(await measure()).toMatchObject({gold:100,held:[],stock:1,discard:[]});
+  await page.evaluate(({prepare,recipe})=>{closeInventory();(0,eval)('('+prepare+')')({recipe})},{prepare:prepareHeldRestoration.toString(),recipe:row.recipe});
+  await (await openRestorationCraft(page,row.recipe)).click();
+  await expect.poll(measure).toEqual({gold:row.gold,combatActions:3,held:[row.item],stock:0,discard:row.spent});
+  const save=await page.evaluate(()=>buildSaveFile('Restored party Quest Item'));
+  await page.reload({waitUntil:'domcontentloaded'});
+  await page.waitForFunction(()=>window.ascQuestTransition33626?.ready()&&window.ascDowntime33622);
+  await page.evaluate(snapshot=>{applyLoadedSave(snapshot);lobbyClose()},save);
+  expect(await measure()).toMatchObject({gold:row.gold,held:[row.item],stock:0,discard:row.spent});
+ });
+ test(`${row.recipe} restores the existing held item in an authenticated room across rejoin`,async({browser})=>{
+  const connected=await room(browser,2,{hostHero:'Aldric',peerHero:'Lyra',fromDisk:true,orderedJoin:true,restoreRound:3,
+   prepare:prepareHeldRestoration,prepareArgs:{online:true,recipe:row.recipe}});
+  const [host,peer]=connected.pages;
+  try{
+   const measure=()=>peer.evaluate(inspectHeldRestoration,{recipe:row.recipe});
+   const before=await measure();
+   expect(before).toMatchObject({gold:100,held:[row.item],stock:0,discard:[]});
+   await (await openRestorationCraft(host,row.recipe)).click();
+   await expect.poll(measure).toEqual({...before,gold:row.gold,discard:row.spent});
+   await peer.reload({waitUntil:'domcontentloaded'});
+   await peer.waitForFunction(()=>window.ascQuestTransition33626?.ready());
+   await peer.evaluate(code=>{lobbySetMultiplayerControls('remote',code,'Lyra');mpFreshNewGame32529=false;mpConnect()},connected.code);
+   await peer.waitForFunction(()=>mpJoinReady&&document.body.dataset.ascAdventureActive==='1'&&g.campaign.currentQuest==='Q003');
+   await expect.poll(measure).toEqual({...before,gold:row.gold,discard:row.spent});
+  }finally{await connected.close()}
+ });
+}
