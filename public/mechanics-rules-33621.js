@@ -89,9 +89,47 @@ function stunningBlow(g,h,target,damage,{random=Math.random,apply}={}){
  if(roll<4)apply?.(target);
  return {roll,passed:roll>=4};
 }
-function orbScenarioKey(g){
+function scenarioUseKey(g,itemId){
  const campaign=g.campaign||{},epoch=g.partyResourceEpoch1058??g.questTransitionAuthority33626?.epoch??0;
- return 'LT150:'+JSON.stringify([campaign.instanceId32537||'',campaign.currentQuest||'',epoch,campaign.questAttempt??'']);
+ return itemId+':'+JSON.stringify([campaign.instanceId32537||'',campaign.currentQuest||'',epoch,campaign.questAttempt??'']);
+}
+function orbScenarioKey(g){return scenarioUseKey(g,'LT150')}
+const worldrootId='LT148';
+const worldrootField='worldrootSeedUse1061';
+const legacyWorldrootKey=g=>`${g.campaign?.currentQuest||'Q'}:${worldrootId}`;
+function worldrootUsed(g){
+ return g[worldrootField]===scenarioUseKey(g,worldrootId)||g.relicUses321?.[legacyWorldrootKey(g)]===true;
+}
+function preserveWorldrootSeed(before,after,{freshAttempt=false}={}){
+ const same=!freshAttempt&&scenarioUseKey(before,worldrootId)===scenarioUseKey(after,worldrootId);
+ if(same&&worldrootUsed(before))after[worldrootField]=scenarioUseKey(after,worldrootId);
+ else delete after[worldrootField];
+ if(after.relicUses321&&Object.hasOwn(after.relicUses321,legacyWorldrootKey(after)))delete after.relicUses321[legacyWorldrootKey(after)];
+}
+function useWorldrootSeed(g,h,{itemKey,turnHero}={}){
+ const H=healingRules33627(),S=typeof module==='object'&&module.exports?require('./status-rules-33627.js'):globalThis.ascStatusRules33627;
+ const owner=turnHero??(g.roomAuthority3300?g.roomAuthority3300.turnHero:g.activeHero);
+ const site=tile(g,h),origin=pos(g,h);
+ if(!H.alive(g,h)||owner!==h||g.phase!=='Hero Phase'||!g.campaign?.currentQuest||g.campaign.downtime||g.campaign.campaignEnded||
+    g.passedHeroes32521?.[h]||!site||site.revealed===false||site.unrevealed||site.faceDown){
+  return {error:'Use Worldroot Seed during your own living Hero turn.'};
+ }
+ const blocked=S.actionError(body(g,h));if(blocked)return {error:blocked};
+ if(H.hasPending(g,h))return {error:'Resolve the current effect before using Worldroot Seed.'};
+ if(!(g.inventory?.[h]||[]).some(row=>row.kind==='loot'&&row.id===worldrootId&&row.key===itemKey&&Number.isSafeInteger(Number(row.qty))&&Number(row.qty)>0))
+  return {error:'Worldroot Seed must be in your Inventory.'};
+ if(worldrootUsed(g))return {error:'Worldroot Seed has already been used this Scenario.'};
+ const targets=(g.partyHeroes||[]).filter(ally=>{
+  const target=body(g,ally),position=pos(g,ally),fate=g.campaign?.heroFates?.[ally]?.status;
+  return target&&position?.x===origin.x&&position.y===origin.y&&!target.lost&&!target.removed&&
+   !['Dead','Lost','Removed'].includes(fate)&&(H.alive(g,ally)||Number(target.hp)===0&&fate==='Downed');
+ });
+ const healed=Object.fromEntries(targets.map(target=>[target,H.heal(g,target,2,{actor:h},h)]));
+ g[worldrootField]=scenarioUseKey(g,worldrootId);
+ const detail=Object.entries(healed).filter(([,amount])=>amount>0).map(([target,amount])=>`${target} +${amount} Health`);
+ const message=`Worldroot Seed: ${detail.length?detail.join(', '):'no Health recovered'}.`;
+ (g.adventureLog??=[]).unshift(message);
+ return {itemId:worldrootId,healed,cost:0,patchChanged:true,message};
 }
 function orbAvailable(g,h){
  const campaign=g.campaign||{},turns=g.extraTurns33621,used=turns?.used||{};
@@ -408,6 +446,7 @@ function placeBoardLoot1061(g,h,itemId,itemKey,{turnHero,firstVisit=false}={}){
 }
 function action(g,h,op,args={}){
  if(op==='HEALING_POTION_1082')return useHealingPotion1082(g,h,args);
+ if(op==='USE_WORLDROOT_SEED_1061')return useWorldrootSeed(g,h,args);
  if(op==='RALLYING_PRESENCE')return healingRules33627().rallyingPresence(g,h,{...args,actor:h});
  if(op==='RECOVERY_CONSUMABLE')return useRecoveryLoot(g,h,args);
  if(op==='REST'&&g?.campaign?.downtime){
@@ -599,5 +638,5 @@ function craftPlan(recipe,inventory,lookup,crystal){
  }
  return {materials:materials.filter(m=>m.qty>0),substitution,consumeCrystal:!!substitution&&(recipe.consumeCrystal33621===true||(recipe.consumeCrystal33621!==false&&!/\b(?:not|never)\s+(?:consume|discard)\b/i.test(recipe.rules||recipe.special||'')&&/\b(?:consume|discard)\s+(?:the\s+)?Crystal of Creation\b/i.test(recipe.rules||recipe.special||'')))};
 }
-return {state,hero,body,pos,tile,equipped,owns,consume,encounter,turn,markAttack,freeMoveAllowed,stunningBlow,orbScenarioKey,orbAvailable,carryExtraTurnUses,neighbors,nearFeature,restriction,cooldowns,cooldownSnapshot,validateCooldownSnapshot,applyCooldowns,action,ropeMoves1061,recoveryLootOptions,healingPotionOptions1082,useHealingPotion1082,placeBoardLoot1061,craftPlan,boneCommandScope,boneCommandOptions,commandBoneServant,preserveBoneCommand};
+return {state,hero,body,pos,tile,equipped,owns,consume,encounter,turn,markAttack,freeMoveAllowed,stunningBlow,orbScenarioKey,orbAvailable,carryExtraTurnUses,worldrootUsed,preserveWorldrootSeed,neighbors,nearFeature,restriction,cooldowns,cooldownSnapshot,validateCooldownSnapshot,applyCooldowns,action,ropeMoves1061,recoveryLootOptions,healingPotionOptions1082,useHealingPotion1082,placeBoardLoot1061,craftPlan,boneCommandScope,boneCommandOptions,commandBoneServant,preserveBoneCommand};
 });

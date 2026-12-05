@@ -192,11 +192,53 @@ function preserve(before,next,context={}){
  }
  function explorationRevealed(tile){return !!tile&&tile.revealed!==false&&!tile.unrevealed&&!tile.faceDown;}
  function explorationOpen(edge){return edge===true||edge===1||(edge?.open===true&&!edge.blocked&&!edge.fractured);}
- function requiredExploreConnection(g,required,x,y,edges){
+ function connectedExploreNeighbor(g,x,y,edges,matches){
   return Object.entries(explorationDirections).some(([dir,[dx,dy,opposite]])=>{
-   const neighbor=g.tiles?.[`${x+dx},${y+dy}`];
-   return required.includes(cardId(neighbor))&&explorationRevealed(neighbor)&&explorationOpen(edges?.[dir])&&explorationOpen(neighbor.edges?.[opposite]);
+   const nx=x+dx,ny=y+dy,neighbor=g.tiles?.[`${nx},${ny}`];
+   return explorationRevealed(neighbor)&&explorationOpen(edges?.[dir])&&explorationOpen(neighbor.edges?.[opposite])&&matches(neighbor,nx,ny);
   });
+ }
+ function requiredExploreConnection(g,required,x,y,edges){
+  return connectedExploreNeighbor(g,x,y,edges,neighbor=>required.includes(cardId(neighbor)));
+ }
+ function connectedExploreOrigin(g,x,y,edges,origin){
+  return connectedExploreNeighbor(g,x,y,edges,(_,nx,ny)=>nx===Number(origin.x)&&ny===Number(origin.y));
+ }
+ function q009RouteLink(g,origin,t){
+  if(g?.campaign?.currentQuest!=='Q009')return false;
+  const from=cardId(origin),to=cardId(t);
+  return from==='L000'&&to==='L009'||from==='L031'&&to==='L023';
+ }
+ function q009RouteRequiredConnection(g,t,x,y,edges,origin){
+  const from=origin&&g.tiles?.[`${origin.x},${origin.y}`];
+  return q009RouteLink(g,from,t)?connectedExploreOrigin(g,x,y,edges,origin):null;
+ }
+ function caveEntranceNeighbor(tile){
+  const categories=['Cave','Mine','Underground'];
+  return [tile.terrain,tile.type,...(tile.traits||[])].some(term=>categories.includes(term));
+ }
+ function caveEntranceRequiredConnection(g,t,x,y,edges,origin){
+  if(cardId(t)!=='L012')return null;
+  if(origin&&!connectedExploreOrigin(g,x,y,edges,origin))return false;
+  return connectedExploreNeighbor(g,x,y,edges,caveEntranceNeighbor)||Object.entries(explorationDirections).some(([dir,[dx,dy]])=>
+   explorationOpen(edges?.[dir])&&!g.tiles?.[`${x+dx},${y+dy}`]);
+ }
+ function caveEntranceReservedExit(g,x,y){
+  if(g.tiles?.[`${x},${y}`])return null;
+  return Object.entries(explorationDirections).find(([, [dx,dy,opposite]])=>{
+   const cx=x+dx,cy=y+dy,cave=g.tiles?.[`${cx},${cy}`];
+   return cardId(cave)==='L012'&&explorationRevealed(cave)&&explorationOpen(cave.edges?.[opposite])&&
+    !connectedExploreNeighbor(g,cx,cy,cave.edges,caveEntranceNeighbor);
+  })?.[0]||null;
+ }
+ function caveEntranceReservationNear(g,origin){
+  return !!origin&&Object.values(explorationDirections).some(([dx,dy])=>
+   caveEntranceReservedExit(g,Number(origin.x)+dx,Number(origin.y)+dy));
+ }
+ function caveEntranceReservedIssue(g,t,x,y,edges){
+  const direction=caveEntranceReservedExit(g,x,y);
+  if(!direction||caveEntranceNeighbor(t)&&explorationOpen(edges?.[direction]))return '';
+  return 'The Cave Entrance exit is reserved for an open connection to a Cave, Mine, or Underground Location.';
  }
  function q055RequiredConnection(g,t,x,y,edges){
   const id=cardId(t),required=q055Quest(g)&&q055Requirements[id];
@@ -723,5 +765,5 @@ function preserve(before,next,context={}){
   }
   return null;
  }
-return {q054SaltCryptPassage,q002Active,q002ManifestAvailable,claimQ002Manifest,returnQ002Manifest,constrainQ002ManifestResources,preserveQ002Manifest,restoreQ002StrongboxKey,finishQ002StrongboxVictory,q002StrongboxOpenError,openQ002Strongbox,repairQ002StrongboxError,settleQ002StrongboxRepair,raidQ002WagonAtStart,q002WagonEligibility,q002Victory,moveQ002Wagon,preserveQ002Wagons,validateQ002Round,q001ObjectiveEligibility,spendQ001Objective,preserveQ001Objectives,enemyPortraitId,claimQ001WorldPhase,validateQ001Round,preserveQ001WorldPhase,cardId,locationInPlay,q055RouteIds,q055RequiredConnection,q055RouteLink,q055RoutePlacementIssue,releaseQ055Chainworks,preserveQ055Route,q056BeaconVaultAvailable,releaseQ056BeaconVault,preserveQ056BeaconVault,q059RouteIds,q059RouteNeed,q059LocationAvailable,q059RequiredConnection,q059RoutePlacementIssue,releaseQ059Deepheart,releaseQ059LeviathanHeart,reconcileQ059Gates,preserveQ059Gates,q060RouteLink,q060RequiredConnection,q060RoutePlacementIssue,q060SuppressesEncounter,reservedLocationIds,repairLocationPool,q034PerchAvailable,q034PerchPlacementIssue,q063LocationAvailable,q063RoutePlacementIssue,placementIssue,keyId,questId,locationId,body,pos,active,raider,awardRaiderKey,captureRaiders,reconcileDefeats,armoryEligibility,openArmory,markReveal,grantRevealArmor,grantRevealInspired,metadata,constrainKeyResources,preserve};
+return {q054SaltCryptPassage,q002Active,q002ManifestAvailable,claimQ002Manifest,returnQ002Manifest,constrainQ002ManifestResources,preserveQ002Manifest,restoreQ002StrongboxKey,finishQ002StrongboxVictory,q002StrongboxOpenError,openQ002Strongbox,repairQ002StrongboxError,settleQ002StrongboxRepair,raidQ002WagonAtStart,q002WagonEligibility,q002Victory,moveQ002Wagon,preserveQ002Wagons,validateQ002Round,q001ObjectiveEligibility,spendQ001Objective,preserveQ001Objectives,enemyPortraitId,claimQ001WorldPhase,validateQ001Round,preserveQ001WorldPhase,cardId,locationInPlay,caveEntranceRequiredConnection,caveEntranceReservedExit,caveEntranceReservationNear,caveEntranceReservedIssue,q009RouteLink,q009RouteRequiredConnection,q055RouteIds,q055RequiredConnection,q055RouteLink,q055RoutePlacementIssue,releaseQ055Chainworks,preserveQ055Route,q056BeaconVaultAvailable,releaseQ056BeaconVault,preserveQ056BeaconVault,q059RouteIds,q059RouteNeed,q059LocationAvailable,q059RequiredConnection,q059RoutePlacementIssue,releaseQ059Deepheart,releaseQ059LeviathanHeart,reconcileQ059Gates,preserveQ059Gates,q060RouteLink,q060RequiredConnection,q060RoutePlacementIssue,q060SuppressesEncounter,reservedLocationIds,repairLocationPool,q034PerchAvailable,q034PerchPlacementIssue,q063LocationAvailable,q063RoutePlacementIssue,placementIssue,keyId,questId,locationId,body,pos,active,raider,awardRaiderKey,captureRaiders,reconcileDefeats,armoryEligibility,openArmory,markReveal,grantRevealArmor,grantRevealInspired,metadata,constrainKeyResources,preserve};
 });
