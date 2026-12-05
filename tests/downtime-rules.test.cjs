@@ -193,7 +193,8 @@ test('Gather eligibility and weighting match final authored recipe order at ever
   const expected=recipes.filter(recipe=>{
    const core=Object.entries(disciplines).find(([,values])=>values.includes(recipe.profession))?.[0]||'Artificing';
    return core===profession&&tiers.indexOf(recipe.tier)<=tiers.indexOf(tier);
-  }).flatMap(recipe=>recipe.materials.map(material=>material.id)).filter(id=>!directlySourcedLoot.includes(id));
+  }).flatMap(recipe=>recipe.materials.map(material=>material.id))
+   .filter(id=>!encounter.LOOT[id]?.quest&&!directlySourcedLoot.includes(id));
   assert.equal(rules.tier(g,profession),tier);assert.deepEqual(rules.gatherPool(g,profession),expected);
  }
 });
@@ -226,7 +227,7 @@ test('Blacksmithing and Alchemy Gather preserve a carried Raider War Paint and i
 });
 
 test('Gather preserves carried, stocked and discarded copies of finite Loot',()=>{
- const ids=['LT066','LT090','LT098','LT149','LT153','LT154','LT159'];
+ const ids=['LT066','LT090','LT098','LT119','LT120','LT126','LT130','LT134','LT149','LT153','LT154','LT159'];
  const holdings=ids.map(id=>({key:'loot:'+id,kind:'loot',id,qty:1}));
  for(const profession of rules.professions){
   const g=game();
@@ -234,6 +235,7 @@ test('Gather preserves carried, stocked and discarded copies of finite Loot',()=
   g.inventory.Rowan=structuredClone(holdings);
   g.lootDeck=[...ids];
   g.lootDiscard=[...ids];
+  g.partyQuestItems=['LT118','LT121'];
   assert.ok(rules.gatherPool(g,profession).every(id=>!ids.includes(id)));
   const result=rules.act(g,'Rowan','Gather',profession,{random:()=>0.999});
   assert.equal(result.materialIds.length,2);
@@ -241,6 +243,7 @@ test('Gather preserves carried, stocked and discarded copies of finite Loot',()=
   assert.deepEqual(g.inventory.Rowan.filter(row=>ids.includes(row.id)),holdings);
   assert.deepEqual(g.lootDeck,ids);
   assert.deepEqual(g.lootDiscard,ids);
+  assert.deepEqual(g.partyQuestItems,['LT118','LT121']);
  }
 });
 

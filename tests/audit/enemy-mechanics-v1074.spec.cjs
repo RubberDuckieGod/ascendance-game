@@ -3433,6 +3433,162 @@ for(const multi of [false,true])for(const {hero,range,cards} of printedAttackCar
  });
 }
 
+const damageStatusAttackCards=[
+ {hero:'Rowan',range:3,cards:[
+  {id:'H005-003',name:'Pinning Arrow',status:'Rooted',rules:'Make an Attack against one Enemy within 3 connections. If the attack deals damage, the target gains Rooted until the end of its next activation.'},
+ ]},
+ {hero:'Cassian',range:2,cards:[
+  {id:'H008-001',name:'Piercing Note',status:'Shaken',rules:'Make an Attack against one Enemy within 2 connections. If it deals damage, the target gains Shaken until the end of its next activation.'},
+  {id:'H008-003',name:'Discordant Chord',status:'Weakened',rules:'Make an Attack against one Enemy within 2 connections. If it deals damage, the target gains Weakened until the end of its next activation.'},
+ ]},
+ {hero:'Kael',range:0,cards:[
+  {id:'H009-002',name:'Palm Strike',status:'Stunned',rules:'Make an Attack. If it deals damage, the target gains Stunned until the end of its next activation.'},
+ ]},
+ {hero:'Veyra',range:2,cards:[
+  {id:'H013-002',name:'Hexing Blast',status:'Weakened',rules:'Make an Attack. If it deals damage, the target gains Weakened until the end of its next activation.'},
+ ]},
+ {hero:'Asha',range:2,cards:[
+  {id:'H016-003',name:'Thorn Spirit',status:'Rooted',rules:'Make an Attack. If it deals damage, the target gains Rooted until the end of its next activation.'},
+ ]},
+];
+
+for(const multi of [false,true])for(const {hero,range,cards} of damageStatusAttackCards){
+ test(`${multi?'Room':'Solo'}: printed damaging Attack Conditions for ${hero}`,async({browser},info)=>{
+  test.setTimeout(60000);
+  const targetKey=`${range+1},0`;
+  const targets=cards.flatMap(({id})=>[{id:'E001',key:targetKey,
+   patch:{name:`Guard ${id}`,hp:70,max:70,armor:20,attack:0,move:0}},{id:'E001',key:targetKey,
+   patch:{name:`Scout ${id}`,hp:70,max:70,armor:0,attack:0,move:0}}]);
+  const room=await setup(browser,{party:[hero,'Aldric'],actor:hero,turnActions:{[hero]:6,Aldric:3},
+   heroes:{Aldric:{key:'-2,0'}},cards:{[hero]:cards.flatMap(({id})=>[id,id])},
+   tiles:{'3,0':{edges:{W:1,E:1}},'4,0':{name:'Distant Road',edges:{W:1}}},enemies:targets},multi);
+  const [actor,peer]=room.pages;
+  let chosenTarget;
+  const prompts=[];
+  const choose=dialog=>{
+   const message=dialog.message();
+   const line=message.split(/\n|\\n/).find(row=>row.includes(chosenTarget));
+   const index=line?.match(/^\s*(\d+)[.)]/)?.[1];
+   if(dialog.type()!=='prompt'||!index)return dialog.dismiss();
+   prompts.push({chosenTarget,message});
+   return dialog.accept(index);
+  };
+  actor.removeAllListeners('dialog');
+  actor.on('dialog',choose);
+  const targetNames=targets.map(({patch})=>patch.name);
+  const read=page=>page.evaluate(({hero,targetNames})=>{
+   const body=runtimeHeroState(hero);
+   return {actions:heroActionCount(hero),position:heroPos(hero),hand:body.hand.map(card=>card.uid),
+    discard:body.discard.map(card=>card.uid),targets:Object.fromEntries(Object.values(g.tiles)
+     .flatMap(tile=>tile.enemies||[]).filter(enemy=>targetNames.includes(enemy.name)).map(enemy=>
+     [enemy.name,{hp:enemy.hp,conditions:(enemy.conditions||[]).map(ascStatusRules33627.name)}]))};
+  },{hero,targetNames});
+  const button=name=>actor.locator('#runtimeHeroHand button').filter({hasText:name}).first();
+  const legal=id=>actor.evaluate(({hero,id})=>extraLegalEnemyTargets(hero,runtimeHeroState(hero).hand.find(card=>card.id===id))
+   .map(({en,dist})=>({name:en.name,distance:dist})),{hero,id});
+  try{
+   const held=await actor.evaluate(h=>runtimeHeroState(h).hand.map(({id,uid,name,cost,rules,range,target,category,speed})=>
+    ({id,uid,name,cost,rules,range,target,category,speed})),hero);
+   expect(held).toHaveLength(cards.length*2);
+   expect(new Set(held.map(card=>card.uid)).size).toBe(held.length);
+   const before=await read(actor);
+   expect(before).toMatchObject({actions:6,position:{x:0,y:0},discard:[]});
+   const printedRange=range===0?'Your Location':`Within ${range} Connections`;
+   const refusals=[];
+   for(const {id,name,rules} of cards){
+    const copies=held.filter(card=>card.id===id);
+    expect(copies).toHaveLength(2);
+    for(const card of copies)expect(card).toMatchObject({name,cost:1,rules,range:printedRange,target:'One Enemy',category:'Attack',speed:'Action'});
+    expect(await legal(id)).toEqual([]);
+    await expect(button(name)).toBeVisible();
+    const disabled=await button(name).isDisabled();
+    if(!disabled)await button(name).click();
+    expect(await read(actor)).toEqual(before);
+    refusals.push({id,disabled});
+   }
+   if(peer)expect(await read(peer)).toEqual(before);
+   await actor.locator('.tile[data-key="1,0"] .tname').click();
+   let expected={...before,actions:5,position:{x:1,y:0}};
+   for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(expected);
+   const base=await actor.evaluate(h=>extraAttack(h),hero);
+   expect(base).toBeGreaterThan(0);
+   expect(base).toBeLessThan(20);
+   const proofs=[];
+   for(const {id,name,status} of cards){
+    expect(await legal(id)).toEqual(targets.map(({patch})=>({name:patch.name,distance:range})));
+    for(const [index,{kind,damage,condition}] of [{kind:'Guard',damage:0},{kind:'Scout',damage:base,condition:status}].entries()){
+     const {uid}=held.filter(card=>card.id===id)[index];
+     chosenTarget=`${kind} ${id}`;
+     const play=button(name);
+     await expect(play).toBeEnabled();
+     await play.click();
+     expected={...expected,actions:expected.actions-1,hand:expected.hand.filter(copy=>copy!==uid),
+      discard:[...expected.discard,uid],targets:{...expected.targets,
+       [chosenTarget]:{hp:70-damage,conditions:condition?[condition]:[]}}};
+     for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(expected);
+     proofs.push({id,uid,target:chosenTarget,damage,status:condition,after:expected});
+    }
+   }
+
+   let events=[];
+   if(peer){
+    events=await actor.evaluate(()=>enemyAudit1074.commands.flatMap(({message})=>message.data.enemyEvents1074||[])
+     .filter(event=>event.attack?.isAttack).map(event=>({card:event.attack.equipmentCard1061,
+      uid:event.attack.equipmentCardUid1061,hero:event.attack.attackerId,damage:event.afterDamage})));
+    expect(events).toEqual(proofs.map(({id,uid,damage})=>({card:id,uid,hero,damage})));
+    const game=await canonical(peer),body=game.heroRuntimeStates[hero];
+    expect(body.actions).toBe(expected.actions);
+    expect(body.discard.map(card=>card.uid)).toEqual(expected.discard);
+    for(const enemy of game.tiles[targetKey].enemies){
+     expect({hp:enemy.hp,conditions:enemy.conditions}).toEqual(expected.targets[enemy.name]);
+    }
+   }
+   await reload(room,multi?1:0);
+   expect(await read(peer||actor)).toEqual(expected);
+   const savedDurations=await (peer||actor).evaluate(key=>Object.fromEntries(g.tiles[key].enemies
+    .map(enemy=>[enemy.name,enemy.statusDurations33628||{}])),targetKey);
+   for(const {id,status} of cards){
+    expect(savedDurations[`Guard ${id}`]).toEqual({});
+    expect(savedDurations[`Scout ${id}`][status].sources).toMatchObject([
+     {source:id,duration:'Until the end of its next activation.'},
+    ]);
+   }
+
+   for(const page of room.pages)await page.evaluate(names=>{
+    enemyAudit1074.cardStatusActivation=[];
+    const lifecycle=ascStatus33627;
+    for(const phase of ['enemyStart','enemyEnd']){
+     const original=lifecycle[phase];
+     lifecycle[phase]=function(enemy){
+      const statuses=()=>(enemy.conditions||[]).map(ascStatusRules33627.name);
+      const before=statuses(),result=original.apply(this,arguments);
+      if(names.includes(enemy.name))enemyAudit1074.cardStatusActivation.push({name:enemy.name,phase,before,after:statuses()});
+      return result;
+     };
+    }
+   },targetNames);
+   await finishRound(room);
+   const phaseEvidence=(await Promise.all(room.pages.map(page=>page.evaluate(()=>enemyAudit1074.cardStatusActivation)))).flat();
+   const finalTargets=Object.fromEntries(Object.entries(expected.targets).map(([name,target])=>[name,{...target,conditions:[]}]));
+   for(const page of room.pages)expect((await read(page)).targets).toEqual(finalTargets);
+   if(peer){
+    const game=await canonical(peer);
+    const enemies=Object.values(game.tiles).flatMap(tile=>tile.enemies||[]).filter(enemy=>targetNames.includes(enemy.name));
+    expect(enemies).toHaveLength(targetNames.length);
+    for(const enemy of enemies)expect({hp:enemy.hp,conditions:enemy.conditions}).toEqual(finalTargets[enemy.name]);
+   }
+   for(const {id,status} of cards){
+    const start=phaseEvidence.filter(e=>e.name===`Scout ${id}`&&e.phase==='enemyStart');
+    expect(start).toContainEqual({name:`Scout ${id}`,phase:'enemyStart',before:[status],after:[status]});
+    const end=phaseEvidence.filter(e=>e.name===`Scout ${id}`&&e.phase==='enemyEnd');
+    expect(end).toContainEqual({name:`Scout ${id}`,phase:'enemyEnd',before:[status],after:[]});
+   }
+   await info.attach('printed-damaging-status-attacks',{body:JSON.stringify({hero,range,held,refusals,proofs,prompts,events,savedDurations,phaseEvidence},null,2),
+    contentType:'application/json'});
+  }finally{actor.off('dialog',choose);await room.close();}
+ });
+}
+
 for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ088 reduces the live Goblin Attack with the same Armor and leaves the Wolf unchanged`,async({browser},info)=>{
  test.setTimeout(90000);
  const trials=[];

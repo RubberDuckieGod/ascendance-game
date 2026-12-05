@@ -13,6 +13,7 @@ const prep = require('../public/masterworks-downtime-rules-1061.js');
 const salvage = require('../public/masterworks-salvage-1061.js');
 const legacy = require('../public/downtime-rules-33622.js');
 const encounterDeck = require('../public/encounter-deck-rules-33624.js');
+const {LOOT} = require('../public/encounter-effects-v1070.js');
 const questRewards = require('../public/quest-rewards-rules-33622.js');
 const firstVisit = require('../public/first-visit-rules-v1061.js');
 const earlyMasterForge = require('./master-forge-equipment-proof-data.cjs');
@@ -57,6 +58,73 @@ function silverIngotFixture() {
  for (const hero of game.partyHeroes) assert.equal(legacy.act(game, hero, 'Craft').error, undefined);
  return game;
 }
+
+for (const [recipeId, questItemId, site, legacyCustody] of [
+ ['CR157', 'LT126', 'L017', false],
+ ['CR172', 'LT120', 'L032', true],
+]) test(`${recipeId} room restores existing Quest stock after high-tier profession Gather`, {timeout: 20000}, async () => {
+ const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'asc-gather-restoration-'));
+ const players = [];
+ let host;
+ try {
+  const game = fixture(), recipe = legacy.recipe(recipeId), port = await reservePort();
+  const file = path.join(dir, room + '.json');
+  const finish = {quest: 'Q003', event: 'WE001', day: 1, outcome: 'Completed'};
+  Object.assign(game.campaign, {currentQuest: 'Q003', activeEvent: 'WE001', day: 2, history: [finish],
+   lastQuestOutcome: finish, questStatus: {Q003: 'Completed'}, serviceAccess: {[site]: true},
+   professionMastery3280: {Enchanting: 10}});
+  game.tiles = {'0,0': {id: site, name: recipe.tool, revealed: true, enemies: []}};
+  game.lyra.x = 0;
+  game.gold = 100;
+  game.inventory.Aldric = recipe.materials.filter(row => legacyCustody || row.id !== questItemId)
+   .map(({id, qty}) => item(id, qty));
+  game.inventory.Lyra = [item('LT130', 1)];
+  const restoredItems = ['LT118', questItemId];
+  game.partyQuestItems = legacyCustody ? ['LT118'] : restoredItems;
+  await fs.writeFile(file, JSON.stringify({state: {game, adventureStarted32723: true}}));
+  host = await startHost(dir, port);
+  const actor = await connect(port, 'Aldric'), peer = await connect(port, 'Lyra');
+  players.push(actor, peer);
+  const before = (await actor.state()).data.game, token = legacy.token(before);
+  const gather = {id: `gather-before-${recipeId}`, token, op: 'ACTIVITY', type: 'Gather', profession: 'Enchanting'};
+  const gathered = await peer.command(gather);
+  assert.equal(gathered.type, 'DOWNTIME_COMMAND_ACK', gathered.data.reason);
+  assert.equal(gathered.data.result.materialIds.length, 2);
+  assert.ok(gathered.data.result.materialIds.every(id => !LOOT[id]?.quest));
+  const afterGather = (await actor.state()).data.game;
+  assert.deepEqual(afterGather.partyQuestItems, before.partyQuestItems);
+  assert.deepEqual(afterGather.inventory.Aldric, before.inventory.Aldric);
+  assert.deepEqual(afterGather.inventory.Lyra.filter(row => LOOT[row.id]?.quest), before.inventory.Lyra);
+
+  const chosen = await actor.command({id: `craft-activity-${recipeId}`, token, op: 'ACTIVITY', type: 'Craft'});
+  assert.equal(chosen.type, 'DOWNTIME_COMMAND_ACK', chosen.data.reason);
+  const craft = {id: `restore-${recipeId}`, token, op: 'CRAFT_RECIPE', type: 'CraftRecipe', recipeId};
+  const accepted = await actor.command(craft);
+  assert.equal(accepted.type, 'DOWNTIME_COMMAND_ACK', accepted.data.reason);
+  assert.equal(accepted.data.result.goldSpent, recipe.gold);
+  const verify = state => {
+   const spent = recipe.materials.filter(row => row.id !== questItemId).flatMap(row => Array(row.qty).fill(row.id));
+   assert.equal(state.gold, before.gold - recipe.gold);
+   assert.deepEqual(state.inventory.Aldric, []);
+   assert.deepEqual(state.inventory.Lyra, afterGather.inventory.Lyra);
+   assert.deepEqual(state.partyQuestItems, restoredItems);
+   assert.deepEqual(state.lootDeck, before.lootDeck);
+   assert.deepEqual(state.lootDiscard, [...before.lootDiscard, ...spent]);
+  };
+  verify((await peer.state()).data.game);
+  for (const player of players) player.socket.terminate();
+  await stopHost(host); host = await startHost(dir, port);
+  const rejoined = await connect(port, 'Aldric', actor.token);
+  players.push(rejoined);
+  assert.equal((await rejoined.command(craft)).data.duplicate, true);
+  verify((await rejoined.state()).data.game);
+  verify(JSON.parse(await fs.readFile(file, 'utf8')).state.game);
+ } finally {
+  for (const player of players) player.socket.terminate();
+  await stopHost(host);
+  await fs.rm(dir, {recursive: true, force: true});
+ }
+});
 
 function goldIngotFixture() {
  const game = fixture();

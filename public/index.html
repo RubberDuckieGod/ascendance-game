@@ -5131,12 +5131,9 @@ function auditedExtraAttack(h,c){let pool=extraLegalEnemyTargets(h,c), here=extr
  if(id==='H007-003')addHeroCondition(h,'Guarded');
  if(id==='H007-007')for(const x of hit)if(x.q.en.hp>0)addCond(x.q.en,'Bleeding');
  if(id==='H007-008')for(const x of hit)if(hasCond(x.q.en,'Rooted')&&x.q.en.hp>0)extraDealDirect({...x.q,attackerId:h},1,'Wrath of the Forest');
- if(id==='H008-001')for(const x of hit)if(x.q.en.hp>0)addCond(x.q.en,'Shaken');
- if(id==='H008-003')for(const x of hit)if(x.q.en.hp>0)addCond(x.q.en,'Weakened');
  if(id==='H008-005'&&primary&&extraHarmful(primary.q.en))drawHeroRuntimeCards(h,1);
  if(id==='H008-007'){let who=choosePartyHero(heroesAt(h,false),'Ballad of Heroes: choose another Hero to gain Inspired');if(who)addHeroCondition(who,'Inspired')}
  if(id==='H008-008')for(const x of hit)if(extraHarmful(x.q.en)&&x.q.en.hp>0)extraDealDirect({...x.q,attackerId:h},1,'Final Verse');
- if(id==='H009-002')for(const x of hit)if(x.q.en.hp>0)addCond(x.q.en,'Stunned');
  if(id==='H009-003')for(const x of hit)if(x.q.en.hp>0)addCond(x.q.en,'Knocked Down');
  if(id==='H010-003')for(const x of hit)if(x.q.en.hp>0)addCond(x.q.en,'Shocked');
  if(id==='H010-005')for(const x of hit)if(x.q.en.hp>0)addCond(x.q.en,'Burning');
@@ -7113,7 +7110,10 @@ extraEnemyEntryReactionWindow=async function(en,p,route){let t=p?.t||g.tiles[key
    clearHiddenOnAttack(h);
    if(globalThis.ascStatusRules33627)dmg=ascStatusRules33627.damage(q.en,dmg,{deepQuiverDamage1061:{withoutBonus:av-arm,minimum:0,armor:arm}});else q.en.hp=Math.max(0,q.en.hp-dmg);
    log(`ATTACK: ${heroDisplayName(h)} → ${q.en.name} · Attack ${av}${bonusText32532(extraAttackParts32532(h,bonus,q.en))} − Armor ${arm} = ${dmg} damage.`);
-   if(dmg>0){if(/Stunned/i.test(c.rules||''))addCond(q.en,'Stunned');if(/Rooted/i.test(c.rules||''))addCond(q.en,'Rooted');if(/Weakened/i.test(c.rules||''))addCond(q.en,'Weakened');if(/Burning/i.test(c.rules||''))addCond(q.en,'Burning');if(/Poisoned/i.test(c.rules||''))addCond(q.en,'Poisoned')}
+   const printedStatus=globalThis.ascStatusRules33627?.printedAttackStatus(c.id);
+   if(printedStatus){
+    if(dmg>0&&q.en.hp>0)addCond(q.en,printedStatus,c.id);
+   }else if(dmg>0){if(/Stunned/i.test(c.rules||''))addCond(q.en,'Stunned');if(/Rooted/i.test(c.rules||''))addCond(q.en,'Rooted');if(/Weakened/i.test(c.rules||''))addCond(q.en,'Weakened');if(/Burning/i.test(c.rules||''))addCond(q.en,'Burning');if(/Poisoned/i.test(c.rules||''))addCond(q.en,'Poisoned')}
    if(q.en.hp<=0){if(typeof creditKill3259==='function')creditKill3259(h,q.en,c?.name||'Attack');q.t.enemies=q.t.enemies.filter(x=>x!==q.en);q001AfterEnemyDefeat();return true}return false;
  };
 
@@ -8394,7 +8394,11 @@ if(typeof addHeroCondition==='function'){
  function tileAtHero(h){let p=heroPos(h);return g.tiles[locKey(h)]}
  function conds(h){let q=st(h);q.conditions=q.conditions||[];return q.conditions}
  function hasHarmful(en){return (en.conditions||[]).some(globalThis.ascStatusRules33627.isHarmful)}
- function addEnemyStatus(en,n){addCond(en,n);if(en&&n&&isPartyHero('Veyra')){let v=st('Veyra');if(v&&v.hexRound!==g.round){v.hexRound=g.round;v.hexTarget=en;v.hexBonus=2}}}
+ function noteVeyraHex(en){
+  const v=isPartyHero('Veyra')&&st('Veyra');
+  if(en&&v&&v.hexRound!==g.round){v.hexRound=g.round;v.hexTarget=en;v.hexBonus=2}
+ }
+ function addEnemyStatus(en,n){addCond(en,n);if(n)noteVeyraHex(en)}
  function addHeroStatus(h,n){let a=conds(h);if(!a.some(x=>(typeof x==='string'?x:x.name)===n))a.push(n)}
  function chooseHeroSame(h,label){let a=heroesAt(h,true);if(!a.length)return null;if(a.length===1)return a[0];let r=prompt(label+'\\n'+a.map((x,i)=>`${i+1}. ${heroDisplayName(x)}`).join('\\n'));return a[parseInt(r,10)-1]||null}
  function locationsWithin(h,r,includeSelf=true){let p=heroPos(h),a=[];for(const [k,t] of Object.entries(g.tiles)){let [x,y]=k.split(',').map(Number),d=graphDistance(p.x,p.y,x,y);if(d<=r&&(includeSelf||d>0))a.push({k,t,x,y,d})}return a}
@@ -8443,7 +8447,13 @@ if(typeof addHeroCondition==='function'){
      let rr=Number((String(c.range||'').match(/(\d+)/)||[])[1]||0);q=chooseEnemy(h,rr,c.name);if(!q)return false;
      const fixed={'H011-001':2,'H011-002':4,'H011-009':3,'H011-010':5,'H012-001':2,'H012-002':4,'H012-003':3,'H012-004':1,'H012-006':3,'H012-010':4,'H013-001':1,'H013-003':2,'H013-004':3,'H013-005':2,'H013-006':1,'H013-007':3,'H014-001':1,'H014-002':2,'H014-003':3,'H014-008':2,'H015-001':2,'H015-004':1,'H015-007':4,'H015-009':3,'H015-010':2,'H016-001':1,'H016-002':2,'H016-004':3,'H016-007':2}[id]||0; b=fixed;
      if(id==='H012-002')damageHeroBy(h,1,'Reckless Swing');if(id==='H012-005'&&heroCurrentHp(h)<=heroMaxHp(h)/2)b+=3;if(id==='H012-006'&&q.en.hp<=q.en.max/2)b+=2;if(id==='H012-010'&&!hasHarmful(q.en)){log('No Mercy requires an Enemy with a harmful Status Effect.');return false}if(id==='H013-004'&&hasHarmful(q.en))b+=2;if(id==='H013-008'&&hasHarmful(q.en))b+=1;if(id==='H015-003'&&livingEnemies(q.t).length===1)b+=3;if(id==='H015-010'&&q.en.hp<=q.en.max/2)b+=2;if(id==='H016-005'&&(S().totem[locKey(h)]||0)>0)b+=2;if(id==='H016-007'&&partyHeroes().some(w=>{let p=heroPos(w),hp=heroPos(h);return p.x===q.t.x&&p.y===q.t.y&&conds(w).length}))b+=1;if(id==='H012-003'||id==='H014-002')ignore=1;let ar=atk(h,c,q,b,ignore);
-     if(ar.damage>0){if(['H013-002','H013-005'].includes(id))addEnemyStatus(q.en,'Weakened');if(['H013-003','H013-006','H015-008'].includes(id))addEnemyStatus(q.en,'Marked');if(id==='H016-003')addEnemyStatus(q.en,'Rooted')}if(id==='H011-009'&&ar.dead){let q2=chooseEnemy(h,3,'Combustion: another Enemy in that Location',q.t,q.en);if(q2){if(window.ascEnemyWorld1074?.bloodletterAxe(g,h))extraDealDirect({...q2,attackerId:h},2,c.name);else{q2.en.hp=Math.max(0,q2.en.hp-2);log(`Combustion: ${q2.en.name} suffers 2 damage.`)}}}if(id==='H013-007'&&ar.dead&&hasHarmful(q.en))healHeroBy(h,1,'Soul Rend');if(id==='H014-008'&&ar.damage>0)healHeroBy(h,1,'Life Drain');if(id==='H015-006'&&confirm('Passing Strike: Move after the Attack?'))moveOne(h,true,'Passing Strike');return true;
+     if(ar.damage>0){
+      const printedStatus=globalThis.ascStatusRules33627?.printedAttackStatus(id);
+      if(printedStatus&&hasCond(q.en,printedStatus))noteVeyraHex(q.en);
+      if(id==='H013-005')addEnemyStatus(q.en,'Weakened');
+      if(['H013-003','H013-006','H015-008'].includes(id))addEnemyStatus(q.en,'Marked');
+     }
+     if(id==='H011-009'&&ar.dead){let q2=chooseEnemy(h,3,'Combustion: another Enemy in that Location',q.t,q.en);if(q2){if(window.ascEnemyWorld1074?.bloodletterAxe(g,h))extraDealDirect({...q2,attackerId:h},2,c.name);else{q2.en.hp=Math.max(0,q2.en.hp-2);log(`Combustion: ${q2.en.name} suffers 2 damage.`)}}}if(id==='H013-007'&&ar.dead&&hasHarmful(q.en))healHeroBy(h,1,'Soul Rend');if(id==='H014-008'&&ar.damage>0)healHeroBy(h,1,'Life Drain');if(id==='H015-006'&&confirm('Passing Strike: Move after the Attack?'))moveOne(h,true,'Passing Strike');return true;
    }
    switch(id){
     case'H011-011':x.nextAttackBonus=(x.nextAttackBonus||0)+2;return true;case'H011-012':damageHeroBy(h,1,'Mana Burn');x.actions=Math.min(3,x.actions+1);x.manaBurnAttackOnly=true;return true;case'H011-013':return moveOne(h,true,c.name);case'H011-015':x.nextAttackBonus=(x.nextAttackBonus||0)+3;x.volatileAfter=true;return true;case'H011-016':q=chooseEnemy(h,3,c.name);if(!q)return false;x.conduitTarget=q.en;x.conduitBonus=3;return true;case'H011-019':drawCardsForHero(h,2);discardOne(h);if(confirm('Overcharged Casting: suffer 1 damage to draw 1 additional card?')){damageHeroBy(h,1,c.name);drawCardsForHero(h,1)}return true;

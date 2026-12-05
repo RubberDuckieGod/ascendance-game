@@ -428,6 +428,50 @@ function damagePacket(g,amount,options={}){
 async function hit(a,amount,options={}){const packet=damagePacket((await a.canonical()).data.game,amount,options);const ack=await a.rpc('COMBAT_COMMAND','',{changes:packet.changes,enemyEvents1074:[packet.event]});return {...packet,ack}}
 async function patch(c,state){const now=await c.canonical(),at=c.send('GAME_PATCH_3322',{baseRevision:now.revision,state});return c.wait(at,m=>m.type==='STATE'||m.type==='STATE_REJECTED'||m.type==='GAME_PATCH_REJECTED_3322')}
 
+test('Piercing Note records its exact Enemy activation duration only after damage in the authenticated room',async()=>{
+ const hero='Cassian',cardId='H008-001',source='Piercing Note',name='PIERCING-NOTE-PRINTED-STATUS';
+ const cards=['guarded-note','damaging-note'].map(uid=>({id:cardId,uid,name:source,cost:1,
+  speed:'Action',category:'Attack',range:'Within 2 Connections',target:'One Enemy'}));
+ const seed=fixture('E001',{enemy:{hp:24,max:24},setup(g,enemy){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.activeHero=hero;g.partyHeroes=[hero,'Aldric'];g.levels[hero]=1;g.inventory[hero]=[];
+  g.equipped[hero]={Accessory:[]};g.heroRuntimeStates={[hero]:{x:0,y:0,hp:10,maxHp:10,actions:3,
+   conditions:[],hand:cards,deck:[],discard:[]}};
+  g.tiles['0,0'].enemies.length=0;g.tiles['2,0'].enemies=[enemy];
+  g.roomAuthority3300={version:'3.36.21',round:1,phase:'Hero Phase',turnHero:hero,started:{Cassian:true,Aldric:false},
+   startSeqByHero:{Cassian:1,Aldric:0},actions:{Cassian:3,Aldric:0},passed:{},activationSeq:1,seq:1};
+ }});
+ fs.writeFileSync(path.join(dir,name+'.json'),JSON.stringify({room:name,state:{adventureStarted32723:true,game:seed}}));
+ const a=await connect(name,hero),b=await connect(name,'Aldric');
+ for(const client of [a,b])await client.wait(client.send('JOIN',{}),m=>m.type==='ROOM_STATE');
+ const use=async(uid,amount)=>{
+  const pay=await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1});
+  assert.equal(pay.type,'TURN_COMMAND_ACK',pay.data.reason);
+  const g=(await a.canonical()).data.game;
+  const hit=await a.rpc('COMBAT_COMMAND','',{changes:[],enemyEvents1074:[{
+   enemyId:one(g).roomEnemyId3301,beforeState:one(g).enemyState1074||{},incoming:amount,afterDamage:amount,
+   attack:{eventId:'printed-status-'+uid,equipmentCard1061:cardId,equipmentCardUid1061:uid,
+    attackerId:hero,attackerKind:'hero',isAttack:true,weaponAttack:false,ranged:true,melee:false,damageType:'Physical'},
+  }]});
+  assert.equal(hit.type,'COMBAT_COMMAND_ACK',hit.data.reason);
+ };
+ await use(cards[0].uid,0);
+ assert.equal(S.has(one((await b.canonical()).data.game),'Shaken'),false);
+ await use(cards[1].uid,2);
+ const packet=await b.canonical(),enemy=one(packet.data.game);
+ assert.equal(enemy.hp,22);
+ assert.equal(S.has(enemy,'Shaken'),true);
+ assert.deepEqual(enemy.statusDurations33628.Shaken.sources,[{source:cardId,appliedToken:null,
+  round:1,duration:'Until the end of its next activation.'}]);
+ const credential=(await a.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+ const ended=once(a.ws,'close');a.ws.terminate();await ended;
+ const rejoined=await connect(name,hero);
+ await rejoined.wait(rejoined.send('JOIN',{rejoinToken3321:credential}),m=>m.type==='ROOM_STATE');
+ const resumed=one((await rejoined.canonical()).data.game);
+ assert.deepEqual(resumed.statusDurations33628,enemy.statusDurations33628);
+ assert.equal(S.has(resumed,'Shaken'),true);
+});
+
 test('Fortress Plate rejects the printed Push and Pull movement receipts in authenticated rooms',async()=>{
  for(const {id,ability} of [{id:'E010',ability:'CrushingBlow'},{id:'E060',ability:'ReelIn'}]){
   for(const equipped of [true,false]){
