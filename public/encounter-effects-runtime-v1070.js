@@ -276,7 +276,7 @@ function install(){
  const originalRender=window.render;if(typeof originalRender==='function')window.render=function(){
   if(typeof g!=='undefined'&&g&&!boundRoom()){
    const scoutPaid=scout?.settle(g).find(row=>row.gold>0);
-   if(scoutPaid)window.ascHotfix1067.ledger(g,g.goldLedger1067,{source:'Encounter reward',hero:scoutPaid.hero,cardId:'EN003',detail:'Scout Patrol'});
+   if(scoutPaid)window.ascHotfix1067.ledger(g,g.goldLedger1067,{source:'Encounter reward',hero:scoutPaid.hero,cardId:scoutPaid.cardId,detail:scoutPaid.name});
    const prior=g.goldLedger1067;
    const award=R.settleBeastRewards(g).find(result=>result.gold>0);
    if(award)window.ascHotfix1067.ledger(g,prior,{source:'Encounter reward',hero:award.hero,cardId:award.cardId,detail:'Beastmaster Hunt'});

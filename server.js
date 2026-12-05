@@ -5721,7 +5721,7 @@ function bindFirstVisitCache1061(r,pending,result){
  const game=gameFromRoom3300(r),tile=firstVisitCache1061.identify(game,pending);
  if(!tile)return result;
  // Keep cards out of the redraw deck until their linked combat/follow-up ends.
- const last=game.encDiscard?.at(-1),heldCard=pending.card.id!=='EN003'&&last?.id===pending.card.id?game.encDiscard.pop():null;
+ const last=game.encDiscard?.at(-1),heldCard=!scoutPatrol1061.handles(pending.card.id)&&last?.id===pending.card.id?game.encDiscard.pop():null;
  let followUpSerial;
  if(pending.card.id==='EN027'&&Number(pending.severity)>=7){
   const followUp=drawEncounter3305(r,pending.hero,{source:'First Visit Follow-up',origin:pending.origin,fixedSeverity:3});
@@ -5933,6 +5933,7 @@ function drawEncounter3305(r,hero,cmd,searchPending=null){
  const worldModifier=printedHazard&&!searchPending?Number(event==='WE001'):Math.trunc(Number(cmd.worldModifier||0));
  const mod=fixed===null?worldModifier+quietRoadBonus+scoutPatrol1061.takeRollBonus(g):0;
  if(quietRoadBonus)g.searchNextEncounterMod=0;
+ if(fixed===null)scoutPatrol1061.forgetQuietRoadIncreases(g);
  const searchId=exploreCardKey3305(searchPending?.card),ambush=lightingLoot1061.searchAmbush(g,searchId,card,hero,searchPending?.tileKey);
  const regionalPressure=encounterEffects1070.regionalPressure(g,card,fixed===null?'rolled':'fixed');
  if(encounterEffects1070.protectedHazard(card.id)&&actor&&!firstVisitTileKey)Object.assign(origin,{x:actor.x,y:actor.y,hero});
@@ -8643,7 +8644,7 @@ wss.on('connection',ws=>{
    const hiddenTrailTransaction=op==='ENCOUNTER_RESOLVE'&&pending?.card?.id==='EN028'||
     op==='ENCOUNTER_DRAW'&&hotfix1067.hiddenTrailTravelSource(cmd.source)&&hotfix1067.hiddenTrailPending(g);
    const blightReactionTransaction=op==='ENCOUNTER_RESOLVE'&&pending?.card?.id==='EN061'&&!!r.latestState[blightGarrukOfferField1061];
-   const scoutPatrolTransaction=op==='ENCOUNTER_RESOLVE'&&pending?.card?.id==='EN003';
+   const scoutPatrolTransaction=op==='ENCOUNTER_RESOLVE'&&scoutPatrol1061.handles(pending?.card?.id);
    if(scoutPatrolTransaction&&cmd.encounterSerial33621!==pending.encounterSerial33621){reject('Resolve the current Scout Patrol.');return;}
    const scoutPatrolRoll=scoutPatrol1061.rollBonus(g)>0&&['ENCOUNTER_DRAW','SEARCH_RESOLVE'].includes(op);
    const explorationBaseline=(scoutPatrolRoll||scoutPatrolTransaction||searchTravelGoldTransaction||q004Placement||lookoutPlacement||crossingFollowUp||crossingFollowUpOwned||undertowContinue||explicitEncounterDraw||explicitEncounterResolve||scoutTransaction||signalTransaction||ambushSearchTransaction||warPartySearchTransaction||poisonousSporesTransaction||cacheTransaction||ledgerTransaction||searchRewardTransaction||hoardTransaction||beastTransaction||compassTransaction||relicPlacement||tomeChoice||sacredForgePlacement||oakTransaction||lavaPlacement||blightReactionTransaction||riteTransaction||quietRoadTransaction||hiddenTrailTransaction)&&scoutRoomBaseline1061(r);

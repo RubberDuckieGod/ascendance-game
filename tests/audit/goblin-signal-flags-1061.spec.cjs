@@ -779,3 +779,48 @@ for(const {online,choice,phone} of [
    await info.attach('scout-patrol-settlement',{body:JSON.stringify(await read()),contentType:'application/json'});
   }finally{await actorContext.close();if(peerContext)await peerContext.close()}
  });
+
+for(const online of [false,true])signalTest(`EN026 Chieftain's Scouts clears a pending +1 on the actual fixed Encounter victory in ${online?'two clients':'solo'}`,async({browser,server},info)=>{
+ const actorContext=await browser.newContext(),peerContext=online?await browser.newContext():null;
+ const actor=await actorContext.newPage(),peer=peerContext?await peerContext.newPage():null;
+ const errors=[];
+ try{
+  await open(actor,server.url,errors);
+  if(peer)await open(peer,server.url,errors);
+  const state=await seed(actor,{location:'L001',search:'SD090',encounter:'EN026',online,fixed:3,actions:3,
+   followUp:{id:'EN030',fixed:1}});
+  const before=await actor.evaluate(()=>{
+   ascScoutPatrol1061.addQuietRoadIncrease(g);
+   return {modifier:g.searchNextEncounterMod,scouts:structuredClone(g.scoutPatrol1061)};
+  });
+  state.game.searchNextEncounterMod=before.modifier;
+  state.game.scoutPatrol1061=before.scouts;
+  if(peer){
+   fs.writeFileSync(path.join(server.dir,`${room}.json`),JSON.stringify({room,state}));
+   await join(actor,'Garruk');await join(peer,'Rowan');
+   await actor.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Garruk');
+  }
+  const read=async()=>{
+   const game=(peer?await canonical(peer):await actor.evaluate(()=>({game:g}))).game;
+   return {gold:game.gold,modifier:game.searchNextEncounterMod,
+    scouts:game.tiles['0,0'].enemies.filter(enemy=>enemy.hp>0).map(enemy=>enemy.enemyId||enemy.type),
+    deck:game.encDeck.map(card=>card.id),discard:game.encDiscard.map(card=>card.id)};
+  };
+  await drawSearch(actor,'SD090','Missing Patrol');
+  await actor.locator('#resolveSearch').click();
+  await encounterPending(actor,'EN026',"Chieftain's Scouts");
+  expect(await actor.evaluate(()=>({severity:pEnc.severity,mode:pEnc.severityMode}))).toEqual({severity:3,mode:'fixed'});
+  const count=online?2:1;
+  await actor.locator('#resolveEnc').click();
+  const waiting={gold:100,modifier:1,scouts:Array(count).fill('E004'),deck:['EN030'],discard:[]};
+  await expect.poll(read).toEqual(waiting);
+  for(let i=count;i>0;i--){
+   await actor.locator('#attack').click();
+   if(i>1)await expect.poll(read).toEqual({...waiting,scouts:['E004']});
+  }
+  await expect.poll(read).toEqual({...waiting,gold:145,modifier:0,scouts:[],discard:['EN026']});
+  await expect(actor.locator('[data-scout-patrol-choice]')).toBeHidden();
+  expect(errors).toEqual([]);
+  await info.attach('chieftains-scouts-reward',{body:JSON.stringify(await read()),contentType:'application/json'});
+ }finally{await actorContext.close();if(peerContext)await peerContext.close()}
+});

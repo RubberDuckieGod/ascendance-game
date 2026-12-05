@@ -14,3 +14,20 @@ test('EN009: only the printed severity 1–2 branch awards exactly 10 Gold, neve
   G.register(g,p,[]);assert.equal(G.settle(g).granted,0);assert.equal(g.gold,20+expected);
  }
 });
+
+test('An older saved Chieftain’s Scouts fight clears only its pending increases on victory',()=>{
+ const Patrol=require('../public/scout-patrol-1061.js');
+ const g=game(),p=pending('EN026');
+ g.searchNextEncounterMod=-1;
+ Patrol.addQuietRoadIncrease(g);
+ assert.equal(g.searchNextEncounterMod,0);
+ assert.equal(G.register(g,p,[{roomEnemyId:'x'},{roomEnemyId:'y'}]).registered,true);
+ const saved=structuredClone(g);
+ saved.tiles['0,0'].enemies[0].hp=0;
+ assert.equal(G.settle(saved).granted,0);
+ assert.equal(saved.searchNextEncounterMod,0);
+ saved.tiles['0,0'].enemies[1].hp=0;
+ assert.equal(G.settle(saved).granted,20);
+ assert.equal(saved.searchNextEncounterMod,-1);
+ assert.equal(G.settle(saved).granted,0);
+});

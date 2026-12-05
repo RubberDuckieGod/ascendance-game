@@ -3973,7 +3973,8 @@ for(const choice of ['keep','bottom'])test(`EN003 Scout Patrol authenticates the
  assert.equal(require('../public/scout-patrol-1061.js').offer(saved,'Lyra'),null);
 });
 
-test('EN003 Scout Patrol’s saved escape consequence leaves fixed Severity alone and modifies only the next rolled draw',{timeout:20000},async()=>{
+for(const encounter of [{id:'EN003',name:'Scout Patrol'},{id:'EN026',name:"Chieftain's Scouts"}])test(
+ `${encounter.id} ${encounter.name} saved escape leaves fixed Severity alone and modifies only the next rolled draw`,{timeout:20000},async()=>{
  const Patrol=require('../public/scout-patrol-1061.js'),Encounter=require('../public/encounter-effects-v1070.js');
  const name='SCOUT-ESCAPE-'+(++roomSerial);
  const game=fixture('E001',{setup(g){
@@ -3986,7 +3987,7 @@ test('EN003 Scout Patrol’s saved escape consequence leaves fixed Severity alon
   ];
  }});
  const pending={hero:'Lyra',encounterSerial33621:1,severity:1,source:'Travel',
-  card:{id:'EN003',name:'Scout Patrol',type:'Combat'},origin:{x:0,y:0,hero:'Lyra'}};
+  card:{...encounter,type:'Combat'},origin:{x:0,y:0,hero:'Lyra'}};
  const first=Encounter.resolve(game,pending,{}, {makeEnemy:id=>({...C.get(id),type:id,enemyId:id})}).game;
  first.tiles['0,0'].enemies=[];
  Patrol.settle(first);
@@ -4141,4 +4142,70 @@ test('EQ077 Quick Block saves its first Attack reduction through phase rollback 
  assert.equal(joined.armorDefense1061.rounds.EQ077,1);
  assert.equal(S.heroDamage(joined,'Aldric',2,{isAttack:true,rangedAttack:true}),1);
  assert.equal(joined.armorDefense1061.rounds.EQ077,2);
+});
+
+for(const fixed of [true,false])test(`EN026 Chieftain's Scouts resolves ${fixed?'fixed':'rolled'} Severity and clears any outstanding +1 on victory`,{timeout:20000},async()=>{
+ const {a,b,name}=await room('E001',{setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q003',activeEvent:'WE001',questStatus:{Q003:'Available'}});
+  Object.assign(g.tiles['0,0'],{id:'L001',name:'Forest Path',terrain:'Forest',enemies:[],revealed:true});
+  const respite={id:'EN030',name:'Quiet Road',type:'Respite',fixedSeverity:7,d:'All Heroes recover 2 Health, then next Travel Encounter roll gains +1'};
+  const scouts={id:'EN026',name:"Chieftain's Scouts",type:'Combat / Ongoing',a:'1 E004',b:'2 E004',c:'1 E011 + 1 E004',d:'1 E018 + 2 E004'};
+  if(fixed)scouts.fixedSeverity=3;
+  g.encDeck=[respite,copy(respite),scouts,{id:'EN028',name:'Hidden Trail',type:'Discovery'}];
+  g.gold=100;
+ }});
+ const draw=()=>a.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{source:'Travel',worldModifier:1,origin:{x:0,y:0,hero:'Lyra'}});
+ const resolve=(pending)=>a.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{encounterSerial33621:pending.encounterSerial33621});
+ for(let copies=1;copies<=2;copies++){
+  const quiet=(await draw()).data.result.pending;
+  assert.equal(quiet.card.id,'EN030');assert.equal(quiet.severity,7);
+  const outcome=await resolve(quiet);
+  assert.equal(outcome.type,'EXPLORATION_COMMAND_ACK',outcome.data.reason);
+  assert.equal((await b.canonical()).data.game.searchNextEncounterMod,copies);
+ }
+ const scouts=(await draw()).data.result.pending;
+ assert.equal(scouts.card.id,'EN026');
+ if(fixed){
+  assert.equal(scouts.severity,3);assert.equal(scouts.worldModifier,0);
+ }else{
+  assert.equal(scouts.severity,scouts.baseRoll+3);assert.equal(scouts.worldModifier,3);
+ }
+ const opened=await resolve(scouts);
+ assert.equal(opened.type,'EXPLORATION_COMMAND_ACK',opened.data.reason);
+ let game=(await b.canonical()).data.game;
+ const expected=scouts.severity<=2?['E004']:scouts.severity<=4?['E004','E004']:
+  scouts.severity<=6?['E011','E004']:['E018','E004','E004'];
+ assert.deepEqual(game.tiles['0,0'].enemies.map(enemy=>enemy.enemyId),expected);
+ assert.equal(game.searchNextEncounterMod,fixed?2:0);assert.equal(game.gold,100);
+ assert.equal(game.encDiscard.some(card=>card.id==='EN026'),false);
+ for(let remaining=expected.length;remaining>1;remaining--){
+  const hitResult=await hit(a,40);
+  assert.equal(hitResult.ack.type,'COMBAT_COMMAND_ACK',hitResult.ack.data.reason);
+  game=(await b.canonical()).data.game;
+  assert.equal(game.tiles['0,0'].enemies.length,remaining-1);
+  assert.equal(game.searchNextEncounterMod,fixed?2:0);
+  assert.equal(game.gold,100);
+ }
+ const packet=damagePacket((await b.canonical()).data.game,40);
+ const command={id:'CHIEFTAINS-SCOUTS-LAST',changes:packet.changes,enemyEvents1074:[packet.event]};
+ const finalHit=()=>a.rpc('COMBAT_COMMAND','',command);
+ const file=path.join(dir,name+'.json');
+ fs.mkdirSync(file+'.tmp');
+ try{
+  assert.match((await finalHit()).data.reason,/could not be saved/);
+  game=(await b.canonical()).data.game;
+  assert.equal(game.gold,100);
+  assert.equal(game.tiles['0,0'].enemies.length,1);
+  assert.equal(game.searchNextEncounterMod,fixed?2:0);
+ }finally{fs.rmdirSync(file+'.tmp')}
+ const won=await finalHit();
+ assert.equal(won.type,'COMBAT_COMMAND_ACK',won.data.reason);
+ assert.equal((await finalHit()).data.duplicate,true);
+ game=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+ assert.equal(game.gold,120);
+ assert.deepEqual(game.encDiscard.map(card=>card.id),['EN030','EN030','EN026']);
+ assert.equal(game.searchNextEncounterMod,0);
+ const follow=(await draw()).data.result.pending;
+ assert.equal(follow.card.id,'EN028');
+ assert.equal(follow.severity,follow.baseRoll+1);assert.equal(follow.worldModifier,1);
 });

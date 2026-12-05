@@ -3,6 +3,7 @@
 // their authored resolver rather than silently converting an item into Gold.
 const R=require('../public/location-quest-rules-33627.js');
 const searchGold=require('../public/search-travel-gold-1061.js');
+const scoutPatrol=require('../public/scout-patrol-1061.js');
 const own=(o,k)=>Object.prototype.hasOwnProperty.call(o||{},k);
 const clone=v=>JSON.parse(JSON.stringify(v));
 const scope=g=>JSON.stringify([g?.campaign?.instanceId32537||'',g?.campaign?.currentQuest||'',Number(g?.questTransitionAuthority33626?.epoch||0),g?.campaign?.questAttempt||0]);
@@ -41,6 +42,7 @@ function settle(g){
  for(const e of Object.values(a?.entries||{})){
   if(e.awarded||e.enemyIds.some(id=>living.has(id)))continue;
   e.awarded=true;e.awardedRound=Number(g.round||1);g.gold=Number(g.gold||0)+e.amount;granted+=e.amount;
+  if(e.cardId==='EN026')scoutPatrol.cancelPendingIncreases(g);
   (g.adventureLog??=[]).unshift('ENCOUNTER REWARD — '+e.name+': party gains '+e.amount+' Gold.');if(g.adventureLog.length>1000)g.adventureLog.length=1000;
  }
  const searchAwards=searchGold.settle(g);

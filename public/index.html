@@ -5210,7 +5210,7 @@ function searchResolveWorkbook(state,c,t){let h=state.hero,id=c.id,trigger=null;
  case'SD035':{let who=choosePartyHero(searchHeroesAt(state.x,state.y),'Medicinal Herbs: choose Hero');if(who){if(searchConditions(who).includes('Poisoned'))searchRemoveCond(who,'Poisoned');else if(searchConditions(who).includes('Bleeding'))searchRemoveCond(who,'Bleeding');else searchHeal(who,1,c.name)}}break;
  case'SD036':searchHeroesAt(state.x,state.y).forEach(x=>searchHeal(x,1,c.name));t.noExploreRound=g.round;break;case'SD037':searchLookExploration(3);break;
  case'SD038':case'SD040':if(id==='SD040'&&heroHasCondition(h,'Guarded'))searchDrawHero(h,1);else searchAddCond(h,'Guarded');break;case'SD039':searchAddCond(h,'Inspired');break;
- case'SD041':searchLookEncounter(1);break;case'SD042':case'SD081':g.searchNextEncounterMod=-1;break;case'SD043':t.searchArmorBuffRound=g.round;log('Prepared Position: Heroes here gain +1 Armor against the first damaging attack this round.');break;
+ case'SD041':searchLookEncounter(1);break;case'SD042':case'SD081':g.searchNextEncounterMod=-1;window.ascScoutPatrol1061?.forgetQuietRoadIncreases(g);break;case'SD043':t.searchArmorBuffRound=g.round;log('Prepared Position: Heroes here gain +1 Armor against the first damaging attack this round.');break;
  case'SD044':searchActions(h,1);break;case'SD045':searchDrawHero(h,1);break;case'SD046':searchAddCond(h,'Rooted');break;case'SD047':searchDamage(h,1,c.name);break;
  case'SD048':if(window.ascBlightEncounterRules33624?.spendBloomward(g,id))log('Bloomward Tonic Formula ignores Poisonous Spores.');else searchAddCond(h,'Poisoned');break;
  case'SD049':searchDamage(h,1,c.name);searchActions(h,-1);break;case'SD050':searchDamage(h,1,c.name);trigger={mod:0};break;case'SD051':searchHeroesAt(state.x,state.y).forEach(x=>searchDamage(x,1,c.name));break;
@@ -5277,7 +5277,7 @@ function encAward320(a){if(!a)return;let h=controlledHero(),r=a.reward||'';let g
    reputation=printed?Number(printed[1]):0;
   }
  }
- if(reputation){g.reputation=Number(g.reputation||0)+reputation;log(`${a.name} reward: +${reputation} Reputation.`)}if(a.id==='EN003')searchLookEncounter(1);if(a.id==='EN018')encHeroes320().forEach(x=>{let s=searchHeroState(x);s.conditions=(s.conditions||[]).filter(c=>c!=='Weakened')});if(a.id==='EN022')searchLookEncounter(2,true);if(a.id==='EN026')g.searchNextEncounterMod=Math.min(0,g.searchNextEncounterMod||0);}
+ if(reputation){g.reputation=Number(g.reputation||0)+reputation;log(`${a.name} reward: +${reputation} Reputation.`)}if(a.id==='EN003')searchLookEncounter(1);if(a.id==='EN018')encHeroes320().forEach(x=>{let s=searchHeroState(x);s.conditions=(s.conditions||[]).filter(c=>c!=='Weakened')});if(a.id==='EN022')searchLookEncounter(2,true);if(a.id==='EN026')window.ascScoutPatrol1061?.cancelPendingIncreases(g);}
 function encounterCompletion320(){
  const a=g?.activeEncounter320;if(!a||encEnemiesAlive320(a.token)||window.ascScoutPatrol1061?.owns(g,a.token))return;
  const owned=window.ascEncounterEffects1070?.hazardCombatOwns(g,a.token);
@@ -5342,7 +5342,7 @@ resolveEnc=function(){if(!pEnc)return;let c=pEnc.card,s=pEnc.severity??pEnc.roll
  case'EN027':if(s<=2)g.gold+=10;else if(s<=4)encItem320(h);else if(s<=6){encItem320(h);g.gold+=20}else{encDrawEquipment320(h);g.forceNextEncounterSeverity320=3;log('Supply Wagon Wreck: draw another Encounter at fixed Severity 3–4 after this resolves.')}break;
  case'EN028':if(s<=2)log('Hidden Trail: no effect.');else if(s<=4)searchLookEncounter(2,true);else if(s<=6)searchLookEncounter(3,true);else{window.ascHotfix1067?.hiddenTrail(g,s);log('Hidden Trail: the next Travel Encounter this chapter will be skipped.')}break;
  case'EN029':{let rar=s<=2?['Common']:s<=4?['Common','Uncommon']:s<=6?['Common','Uncommon','Rare']:['Common','Uncommon','Rare','Epic'];g.activeMerchant={name:'Traveling Merchant',locationKey:key(o.x,o.y),rarities:rar,freeItem:s>=5&&s<=6,freeUsed:false,discount:s>=7?25:0,discountUsed:false,severity:s};log('Traveling Merchant is available.')}break;
- case'EN030':if(s<=2)encHealAll320(1,c.name);else if(s<=4){let x=encChoiceHero320('Choose a Hero to Rest without spending an Action');if(x)searchHeal(x,2,c.name)}else if(s<=6){encHealAll320(1,c.name);let x=encChoiceHero320('Choose a Hero to remove a Condition');if(x)encRemoveCondition320(x)}else{encHealAll320(2,c.name);g.searchNextEncounterMod=(g.searchNextEncounterMod||0)+1}break;
+ case'EN030':if(s<=2)encHealAll320(1,c.name);else if(s<=4){let x=encChoiceHero320('Choose a Hero to Rest without spending an Action');if(x)searchHeal(x,2,c.name)}else if(s<=6){encHealAll320(1,c.name);let x=encChoiceHero320('Choose a Hero to remove a Condition');if(x)encRemoveCondition320(x)}else{encHealAll320(2,c.name);window.ascScoutPatrol1061.addQuietRoadIncrease(g)}break;
  default:handled=false;break;}
  if(!handled&&combat){let spawned=encStartCombat320(c,s,txt,o,token);if(spawned<1){render();mpScheduleState();return}handled=true;log(`ENCOUNTER AUTO-COMBAT 3.35.0: ${c.id} parsed ${spawned} enemy spawn${spawned===1?'':'s'} from "${txt}".`)}
  if(!handled&&!combat){handled=encResolveSimple3352(c,txt,h);if(handled)log(`ENCOUNTER AUTO-EFFECT 3.35.2: ${c.id} resolved "${txt}".`)}
@@ -5768,6 +5768,7 @@ encounterSeverityResolution=function(source,origin={},card=null){
  }
  const extra=Number(origin?.searchSeverityMod||0)+Number(g.searchNextEncounterMod||0);
  g.searchNextEncounterMod=0;
+ window.ascScoutPatrol1061?.forgetQuietRoadIncreases(g);
  if(extra){
   result.modifier+=extra;result.severity=Math.max(1,result.baseRoll+result.modifier);
   result.label=`Severity Roll ${result.baseRoll}${result.modifier?` ${result.modifier>0?'+':''}${result.modifier}`:''} = ${result.severity}`;
