@@ -518,6 +518,7 @@
   if(qid!==String(c.currentQuest||''))return {error:'Quest completion does not match the current Quest.'};
   if(qid==='Q036'&&(!mountainHeartChoices.includes(options.mountainHeartChoice)||!mountainHeartReady(before)))return {error:'Resolve the Mountain Heart choice before completing Q036.'};
   if(qid==='Q038'&&before.roomAuthority3300&&!worldRules()?.q038Ready(before))return {error:'Recover the Cure Ingredients before completing Q038.'};
+  if(qid==='Q039'&&before.roomAuthority3300&&!worldRules()?.q039Victory(options.phaseResult?after:before))return {error:'Destroy all Root Veins and defeat the Blightheart Matron before claiming the Sample.'};
   if(qid==='Q048'&&(!hollowBloomChoices.includes(options.hollowBloomChoice)||!hollowBloomReady(before)))return {error:'Resolve the Hollow Bloom choice before completing Q048.'};
   if(qid==='Q060'){
    const proof=drownedTideReady(before)&&drownedTide.readEvidence(before);
@@ -597,6 +598,15 @@
   const row=SPECS[found.quest],trial=clone(before),c=trial.campaign,alive=surviving(survivorState).filter(h=>party(before).includes(h)),n=Math.max(1,Math.min(4,party(before).length)),mult={1:.75,2:1,3:1.25,4:1.5}[n];
   const gold=5*Math.round(row.gold*mult/5)+(found.quest==='Q001'&&Number(after.campaign.q001.rescued)===4?15:0),xpByHero={},awards=[],owed=[],rep=reputationAwards(row),faction={};
   const receipt={quest:found.quest,instance:instance(before),event:c.activeEvent||'NONE',day:Number(found.last.day),key:found.key,source:options.phaseResult?'phase-result':'compatibility-transition',at:typeof options.now==='function'?options.now():options.now||new Date().toISOString()};
+  if(found.quest==='Q039'){
+   const evidence=(options.phaseResult?after:before).campaign.c34Quest?.flags?.q039MatronDefeat;
+   if(evidence){
+    receipt.q039Matron=clone(evidence);
+    if(after.campaign.activeEvent===before.campaign.activeEvent){
+     after.campaign.c4Blight=Math.max(0,Number(before.campaign.c4Blight??2)-Number(evidence.round<=7));
+    }
+   }
+  }
   if(found.quest==='Q054')receipt.q054Cathedral=clone(found.last.q054Cathedral);
   if(found.quest==='Q055')receipt.q055Maelstrom=clone(found.last.q055Maelstrom);
   if(found.quest==='Q060')receipt.q060Leviathan=clone(found.last.q060Leviathan);

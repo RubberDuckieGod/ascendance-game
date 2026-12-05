@@ -395,6 +395,112 @@ test('Bloomward Formula: Q038 room records a paid Nemi rescue separately from th
  }finally{await connected.close()}
 });
 
+test('Blightheart Sample: solo legally reveals the Den, pays for both Veins, and defeats the bound Matron',async({page})=>{
+ test.setTimeout(90000);
+ await open(page);
+ page.removeAllListeners('dialog');
+ page.on('dialog',dialog=>{
+  const matron=dialog.message().match(/^([0-9]+)[.] Blightheart Matron —/m);
+  return matron?dialog.accept(matron[1]):dialog.dismiss();
+ });
+ const legalBefore=await page.evaluate(()=>{
+  init('Q039',['Aldric']);lobbySetMultiplayerControls('local','BLIGHTHEART-NATIVE','Aldric');lobbyClose();
+  g.campaign.questStatus.Q038='Completed';g.partyQuestItems=['LT173'];
+  g.campaign.c4FirstCureDistilled=true;
+  g.round=3;g.actions=4;g.hp=14;g.activeHero='Aldric';
+  const fungal=g.pool.find(tile=>tile.id==='L137'),den=g.pool.find(tile=>tile.id==='L139');
+  g.pool=[fungal,den];g.encDeck=[];
+  render();return legal(den,heroPos('Aldric')).length;
+ });
+ expect(legalBefore).toBe(0);
+ const chooseVisit=page.locator('#firstVisitDialog1061[open]').getByRole('button',{name:/^(Decline this feature|No eligible option — continue)$/});
+ await expect(async()=>{
+  if(await chooseVisit.isVisible())await chooseVisit.click({timeout:1500});
+  await page.locator('#explore').click({timeout:1500});
+ }).toPass({timeout:12000});
+ await page.waitForFunction(()=>pLoc?.id==='L137');
+ await page.locator('#placements button').first().click();
+ const go=async id=>{
+  const tileKey=await page.evaluate(id=>{
+   const [k,tile]=Object.entries(g.tiles).find(([,t])=>t.id===id);
+   tile.visited=true;render();return k;
+  },id);
+  if(await chooseVisit.isVisible())await chooseVisit.click();
+  await page.locator(`#board .tile[data-key="${tileKey}"] .tname`).click();
+  await page.waitForFunction(id=>g.tiles[key(g.hero.x,g.hero.y)].id===id,id);
+  return tileKey;
+ };
+ await go('L137');
+ await page.locator('#explore').click();
+ await page.waitForFunction(()=>pLoc?.id==='L139');
+ await page.locator('#placements button').first().click();
+ const roster=await page.evaluate(()=>{
+  const den=Object.values(g.tiles).find(tile=>tile.id==='L139');
+  return {enemies:den.enemies.map(e=>e.enemyId),roots:Object.values(g.campaign.c34Quest.objectives).map(root=>root.hp),enc:den.enc};
+ });
+ expect(roster).toEqual({enemies:['E074','E072'],roots:[1,2],enc:false});
+ const matrix=await page.evaluate(()=>{
+  // Begin the paid fight from a late combat checkpoint. No Quest objective or reward is injected.
+  g.actions=5;g.equipped.Aldric.Weapon='EQ021';
+  const den=Object.values(g.tiles).find(tile=>tile.id==='L139');
+  den.enemies.find(e=>e.enemyId==='E074').hp=12;
+  render();return heroAttackValueFor('Aldric');
+ });
+ expect(matrix).toBeGreaterThan(0);
+ const denKey=await go('L139');
+ const guardAttack=page.locator('#attack');
+ const controls=page.locator('#questObjectivePanel');
+ for(const name of [/Damage Root Vein 1/,/Damage Root Vein 2/,/Damage Root Vein 2/]){
+  await controls.getByRole('button',{name}).click();
+ }
+ await expect.poll(()=>page.evaluate(()=>g.tiles[key(g.hero.x,g.hero.y)].enemies.map(e=>e.enemyId))).toContain('E070');
+ expect(await page.evaluate(()=>g.partyQuestItems.includes('LT174'))).toBe(false);
+ await page.evaluate(()=>{
+  g.actions=3;
+  const den=g.tiles[key(g.hero.x,g.hero.y)];
+  den.enemies.find(e=>e.enemyId==='E074').hp=1;
+  render();
+ });
+ await guardAttack.click();
+ await expect.poll(()=>page.evaluate(()=>({status:g.campaign.questStatus.Q039,
+  sample:g.partyQuestItems.filter(id=>id==='LT174'),proof:g.campaign.c34Quest.flags.q039MatronDefeat}))).toMatchObject({
+   status:'Completed',sample:['LT174'],proof:{uid:expect.any(String),round:3}
+  });
+ const save=await page.evaluate(()=>buildSaveFile('Earned Blightheart Sample'));
+ await page.reload({waitUntil:'domcontentloaded'});
+ await page.waitForFunction(()=>window.ascQuestTransition33626?.ready());
+ await page.evaluate(payload=>{lobbySetMultiplayerControls('local','BLIGHTHEART-NATIVE','Aldric');lobbyClose();applyLoadedSave(payload)},save);
+ expect(await page.evaluate(k=>[g.tiles[k].id,g.partyQuestItems.filter(id=>id==='LT174').length],denKey)).toEqual(['L139',1]);
+});
+
+test('Blightheart Sample: a WE014 Hero can identify a documented Ash Druid Rite Patch and save the use',async({page})=>{
+ await open(page);
+ await page.evaluate(()=>{
+  init('Q041',['Aldric']);lobbySetMultiplayerControls('local','RITE-PROVENANCE','Aldric');lobbyClose();
+  g.partyQuestItems=['LT174'];g.round=1;g.actions=3;g.activeHero='Aldric';
+  const {x,y}=heroPos('Aldric'),tile=g.tiles[key(x,y)];
+  const rite=encounterEnemy320('E076');rite.encounterToken='audit-en068';
+  tile.enemies=[rite];
+  ascBlightEncounterRules33624.registerRite(g,key(x,y),'audit-en068');
+  g.round=2;
+  ascEnemyWorld1074.phaseEnd(g);render();
+ });
+ const action=page.getByRole('button',{name:'Inspect Blight Patch with the Sample'});
+ await expect(async()=>{
+  const visit=page.locator('#firstVisitDialog1061[open]').getByRole('button',{name:/^(Decline this feature|No eligible option — continue)$/});
+  if(await visit.isVisible())await visit.click({timeout:1000});
+  await action.click({timeout:1500});
+ }).toPass({timeout:10000});
+ await expect(page.locator('#lootNotice')).toContainText('Thorned Circle’s Ash Druid Rite');
+ const marked=await page.evaluate(()=>({actions:g.actions,has:g.partyQuestItems.includes('LT174'),used:g.campaign.c34Quest.flags.sampleInspection33624}));
+ expect(marked).toEqual({actions:3,has:true,used:expect.stringMatching(/^Q041:/)});
+ const save=await page.evaluate(()=>buildSaveFile('Sample inspected one Patch'));
+ await page.reload({waitUntil:'domcontentloaded'});
+ await page.waitForFunction(()=>window.ascQuestTransition33626?.ready());
+ await page.evaluate(payload=>{lobbySetMultiplayerControls('local','RITE-PROVENANCE','Aldric');lobbyClose();applyLoadedSave(payload)},save);
+ expect(await page.evaluate(()=>g.campaign.c34Quest.flags.sampleInspection33624)).toBe(marked.used);
+});
+
 function prepareIronspineQuest({quest,event,site,enemy=null,items=[]}){
  init(quest,['Aldric','Lyra']);
  const instance='ironspine-loot-'+quest;

@@ -10,6 +10,35 @@ test('Every enemy ID E001–E125 has a canonical server definition',()=>{for(let
 function play(g,p,preferences={}){const choices={...preferences};for(let i=0;i<80;i++){const r=E.resolve(g,p,choices,env);if(!r.choice)return r;choices[r.choice.key]=r.choice.options[0].value}throw Error('too many choices')}
 for(const card of catalog)for(const severity of [1,3,5,7]){const p=pending(card,severity);if(!E.supports(p))continue;test(card.id+' S'+severity+': shared resolver conserves pending draw and rejects duplicate serial',()=>{const g=fixture(card),old=JSON.stringify(g),out=play(g,p);assert.ok(!out.error,out.error);assert.ok(out.game);assert.equal(JSON.stringify(g),old,'planning must not mutate current game');assert.equal(out.game.encDiscard.filter(c=>c.id===card.id).length,1);assert.equal(new Set(out.result.spawned.map(e=>e.roomEnemyId)).size,out.result.spawned.length);assert.ok(E.resolve(out.game,p,{},env).error,'duplicate serial rejected');})}
 const card=id=>catalog.find(c=>c.id===id);
+test('The printed Ash Druid Rite marks its own surviving fight after two phases and the Sample identifies the source once',()=>{
+ const Blight=require('../public/blight-encounter-rules-33624.js');
+ const W=require('../public/enemy-world-v1074.js');
+ const rite=card('EN068'),g=fixture(rite);
+ Object.assign(g.campaign,{currentQuest:'Q041',activeEvent:'WE014',c34Quest:{id:'Q041',flags:{}}});
+ g.phase='Hero Phase';g.activeHero='Aldric';g.partyQuestItems=['LT174'];
+ g.tiles['0,0'].blightPatches33624=1;
+ const prepared=play(g,pending(rite,5)).game;
+ assert.deepEqual(prepared.tiles['0,0'].enemies.map(enemy=>W.enemyId(enemy)),['E076','E075']);
+ assert.deepEqual(Blight.sampleInspect(prepared,'Aldric'),{identified:false,message:'The origin of this Blight Patch is undetermined.'});
+ const cleared=structuredClone(prepared);cleared.tiles['0,0'].enemies=[];
+ const anchored=structuredClone(prepared);anchored.campaign.c4SpiritAnchorsRestored=true;
+ for(const state of [prepared,cleared,anchored]){
+  W.phaseEnd(state);
+  assert.equal(state.tiles['0,0'].blightPatches33624,1);
+  state.round++;
+  W.phaseEnd(state);
+ }
+ assert.equal(cleared.tiles['0,0'].blightPatches33624,1);
+ assert.equal(anchored.tiles['0,0'].blightPatches33624,1);
+ assert.equal(prepared.tiles['0,0'].blightPatches33624,2);
+ Blight.removePatch(prepared.tiles['0,0']);
+ const saved=JSON.parse(JSON.stringify(prepared)),actions=saved.actions;
+ assert.equal(Blight.sampleInspect(saved,'Aldric').origin,'thorned-circle');
+ assert.equal(saved.actions,actions);
+ assert.deepEqual(saved.partyQuestItems,['LT174']);
+ assert.match(Blight.sampleInspect(saved,'Aldric').error,/already used/);
+ assert.equal(saved.tiles['0,0'].blightPatches33624,1);
+});
 test('Ironspine Ore rewards draw the available Mythril card once and respect the Common restriction',()=>{
  for(const id of ['EN046','EN049']){
   const encounter=card(id),g=fixture(encounter),draw=pending(encounter,3);

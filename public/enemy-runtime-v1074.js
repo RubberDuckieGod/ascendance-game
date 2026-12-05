@@ -11,7 +11,7 @@ const G=()=>typeof g==='undefined'?null:g,online=()=>typeof mpMode!=='undefined'
 let installed=false,damageDepth=0,heroAttack=null,enemyAttack=null,moving=null,draining=false,rendering=false,sequence=0,attackDepth=0,immediatePending=false,immediateWorker=false,activeGrant=null;
 let q048Pending=false,q052Pending=false,q054BellPending=false,q056LensPending=false;
 let braceStrike=null,bracePrompt=null,immediateJobId=null;
-const questEnemyChoice=source=>source==='Q030'||source==='Q054';
+const questEnemyChoice=source=>['Q030','Q039','Q054'].includes(source);
 const choiceWaiters=new Map(),choiceAnswers=new Map(),questChoicesQueued=new Set();
 const pending=[],openActivations=new WeakSet(),hpGuards=new WeakMap(),objectiveGuards=new WeakMap(),baseArmor={},baseAttack={};
 const enemyTurns=[];
@@ -108,6 +108,9 @@ function incoming(en,amount,opts={}){
   attack:{attackerId:event.attackerId,isAttack:event.isAttack,weaponAttack:event.weaponAttack,ranged:event.ranged,damageType:event.damageType}};
  if(event.isAttack&&event.attackerId)globalThis.ascMechanicsRules33621?.markAttack(gg,event.attackerId);
  if(online()&&gg.phase==='Hero Phase'&&en.roomEnemyId3301){(gg.pendingEnemyEvents1074??=[]).push({enemyId:en.roomEnemyId3301,incoming:num(baseAmount),attack:event,beforeState:before,afterDamage:result.damage,sourceHash1074:C.source.sha256});for(const [h,hp]of Object.entries(heroHpBefore)){const delta=num(S.body(gg,h)?.hp)-hp;if(delta)(gg.pendingEnemyHeroEffects1074??=[]).push({eventId:event.eventId,hero:h,hpDelta:delta})}}
+ if(result.defeated&&W.q039IsMatron(gg,en)&&!boundObjectiveRoom())queueMicrotask(()=>{
+  if(G()===gg&&W.q039Victory(gg))window.checkGenericQuestObjective?.();
+ });
  scheduleDrain();return result.damage;
 }
 function guardHp(en){
@@ -121,7 +124,7 @@ function ensure(){
  W.q058NormalizeSites(gg);
  W.state(gg).sourceHash=C.source.sha256;
  if(!boundObjectiveRoom()){
-  W.q057RecoverTrench(gg);W.q059RecoverDeepheart(gg);W.q059RecoverCrushed(gg);
+  W.q039RecoverDen(gg);W.q057RecoverTrench(gg);W.q059RecoverDeepheart(gg);W.q059RecoverCrushed(gg);
   if(gg.campaign?.currentQuest==='Q060'){
    W.q060RecoverOpening?.(gg);
    const surge=W.state(gg).pending.find(e=>e.type==='immediateActivation'&&e.sourceId==='Q060');
@@ -446,7 +449,7 @@ async function drain(){
    if(online()&&gg.phase==='Hero Phase'&&!gg.enemyImmediateWorker1074)continue;
    if(e.sourceId==='Q030')W.state(gg).pending=W.state(gg).pending.filter(x=>x.id!==e.id);
    const en=W.find(gg,e.targetUid)?.en;
-   const durable=['Q057','Q060'].includes(e.sourceId);
+   const durable=['Q039','Q057','Q060'].includes(e.sourceId);
    if(en&&(!durable||en.hp>0)){log(en.name+' immediately activates ('+e.ability+').');await activate(en,{extra:true})}
    if(durable)W.state(gg).pending=W.state(gg).pending.filter(x=>x.id!==e.id);
   }
@@ -458,7 +461,7 @@ async function drain(){
    if(online())choice=await roomChoice(e,choices);else choice=promptChoice({hero:e.targetId,prompt:e.prompt,options:choices.map(o=>({id:o.id,label:o.label,requiresCard:o.effects.some(x=>x.type==='discard')})),hand:cardHand(e.targetId)});
    if(choice.canonical){if(questEnemyChoice(e.sourceId)){questChoicesQueued.delete(W.scope(G())+'|'+e.id);syncQuestChoices()}continue}const selected=choices.find(o=>o.id===choice.optionId);if(!selected)throw Error('The selected Enemy choice is unavailable.');
    if(questEnemyChoice(e.sourceId)){
-    const resolve=e.sourceId==='Q030'?W.q030ResolveChoice:W.q054ResolveChoice;
+    const resolve={Q030:W.q030ResolveChoice,Q039:W.q039ResolveChoice,Q054:W.q054ResolveChoice}[e.sourceId];
     const result=resolve(G(),e,choice.optionId,options({cardUid:choice.cardUid}));
     questChoicesQueued.delete(W.scope(G())+'|'+e.id);if(result.error)throw Error(result.error);continue;
    }
@@ -689,10 +692,11 @@ function guardObjectives(){
 }
 function syncQuestChoices(reconcile=false){
  const gg=G(),scope=gg&&W.scope(gg),quest=gg?.campaign?.currentQuest;
- const pendingChoices=quest==='Q030'?W.q030Pending(gg):quest==='Q054'?W.q054Pending(gg):[];
+ const pendingChoices=quest==='Q030'?W.q030Pending(gg):quest==='Q054'?W.q054Pending(gg):quest==='Q039'?(gg.enemyRules1074?.pending||[]).filter(effect=>effect.sourceId==='Q039'):[];
  const choices=pendingChoices.filter(e=>e.type==='choice');
  const owned=e=>{
   const store=gg.enemyRules1074;
+  if(e.sourceId==='Q039')return !boundObjectiveRoom()||(online()&&store.q039?.choiceResolver===controlledHero());
   if(e.sourceId==='Q054')return !boundObjectiveRoom()||(online()&&store.q054?.choiceResolver===controlledHero());
   return !online()||(store.q030?.choiceResolver||store.q030?.swings?.[e.ordinal]?.actor)===controlledHero();
  };
@@ -749,6 +753,23 @@ async function q038Action(choice){
   else{window.checkGenericQuestObjective?.();if(!bound)mpScheduleState();}
   return result;
  }finally{q038Pending=false;render();}
+}
+let q039Pending=false;
+async function q039Vein(id){
+ const hero=controlledHero(),error=objectiveInteractionError(hero,'damaging a Root Vein');
+ if(error){log(error);return {error};}
+ if(q039Pending)return {error:'Wait for the current Root Vein interaction to finish.'};
+ q039Pending=true;
+ try{
+  const bound=boundObjectiveRoom();
+  if(bound)window.ascCombat33621?.flush('before-root-vein');
+  const result=bound?await ascMechanics33621.command('Q039_ROOT_VEIN_1074',{rootId:id,sourceHash1074:C.source.sha256},hero):
+   W.q039DamageVein(G(),hero,id,options({turnHero:hero}));
+  if(result?.error){log(result.error);return result;}
+  if(bound)syncQuestChoices();else{await drain();mpScheduleState();}
+  window.checkGenericQuestObjective?.();
+  return result;
+ }finally{q039Pending=false;render();}
 }
 let q035LiftPending=false;
 async function q035Lift(ally,toKey){
@@ -988,7 +1009,7 @@ function installRoom(){
   if(message.type==='ENEMY_CHOICE_RESULT1074'){const waiting=choiceWaiters.get(data.id);if(waiting){choiceWaiters.delete(data.id);waiting.resolve(data)}return;}
   if(['ENEMY_CHOICE_REJECTED1074','ENEMY_CHOICE_CANCELLED1074'].includes(message.type)){if(bracePrompt?.id===data.id)bracePrompt.finish(null);const waiting=choiceWaiters.get(data.id);if(waiting){choiceWaiters.delete(data.id);waiting.reject(new Error(data.reason||'Enemy choice was cancelled.'))}else log(data.reason||'Enemy choice was cancelled.');return;}
   if(message.type==='ENEMY_ACTIVATION_PENDING1074'){
-   immediatePending=true;queueMicrotask(()=>{if(!['Q030','Q057','Q060'].includes(data.sourceId)){window.ascCombat33621?.flush('before-immediate-enemy');mpSend('STATE',serializableGameState())}mpSend('ENEMY_ACTIVATION_REQUEST1074',{enemyId:data.enemyId,sourceHash1074:C.source.sha256})});return;
+   immediatePending=true;queueMicrotask(()=>{if(!['Q030','Q039','Q057','Q060'].includes(data.sourceId)){window.ascCombat33621?.flush('before-immediate-enemy');mpSend('STATE',serializableGameState())}mpSend('ENEMY_ACTIVATION_REQUEST1074',{enemyId:data.enemyId,sourceHash1074:C.source.sha256})});return;
   }
   if(message.type==='ENEMY_ACTIVATION_RESOLVE1074'){
    immediatePending=true;queueMicrotask(async()=>{
@@ -1012,7 +1033,13 @@ function installRoom(){
   const meta=data.enemyRules1074||data.combat?.enemyRules1074||data.heroState?.enemyRules1074;
   if(meta&&G()&&meta.scope===W.scope(G()))G().enemyRules1074=copy(meta);
   if(['COMBAT_COMMAND_ACK','COMBAT_COMMAND_REJECTED','ADVENTURE_RESUME'].includes(message.type))pendingFletching.clear();
- const out=receive.apply(this,arguments);if(['COMBAT_STATE','HERO_STATE','COMBAT_COMMAND_ACK','HERO_COMMAND_ACK','ROOM_STATE','STATE','TURN_STATE','ADVENTURE_RESUME'].includes(message.type)){ensure();syncQuestChoices(message.type==='ROOM_STATE'||message.type==='STATE'||message.type==='ADVENTURE_RESUME')}return out;
+ const out=receive.apply(this,arguments);
+ if(['COMBAT_STATE','HERO_STATE','COMBAT_COMMAND_ACK','HERO_COMMAND_ACK','ROOM_STATE','STATE','TURN_STATE','ADVENTURE_RESUME'].includes(message.type)){
+  ensure();syncQuestChoices(['ROOM_STATE','STATE','ADVENTURE_RESUME'].includes(message.type));
+  if(['ROOM_STATE','STATE','ADVENTURE_RESUME'].includes(message.type)&&W.q039Victory(G())&&
+     window.ascRoomTurn33618?.state()?.turnHero===controlledHero())window.checkGenericQuestObjective?.();
+ }
+ return out;
  };
  const busy0=window.busy;if(busy0)window.busy=function(){return choiceWaiters.size>0||immediatePending&&!immediateWorker||G()?.enemyRules1074?.pending?.some(e=>questEnemyChoice(e.sourceId))||busy0.apply(this,arguments)};
 }
@@ -1103,6 +1130,6 @@ function install(){
 window.ascEnemyRuntime1074={equipmentAttackId:()=>heroAttack?.eventId,equipmentAttackSource:()=>heroAttack,ready:()=>installed,handles,context,begin,finish,activate,resolveAttack,chooseLyraTiming,offerMaleficEcho,phaseStart:async()=>{ensure();W.phaseStart(G(),options());await drain()},phaseEnd:async()=>{W.phaseEnd(G(),options());await drain()},
  lavaVentReveal:(tileKey,hero)=>W.lavaVentReveal(G(),tileKey,hero,options()),
  lavaVentRoundEnd:async()=>{const result=W.lavaVentRoundEnd(G(),options({heroDefeat:window.handleHeroZero}));await drain();return result},
- interact,chainLock,q033Node,q035Lift,q038Action,q048Root,q048CanRecoverTrinket,q048RecoverTrinket,q052Repair,q052RepairEligibility,q054Bell,q054BellEligibility,q056RestoreLens,q056LensEligibility,q057DamageAnchor,q057AnchorEligibility,q058ChooseSites,q058SaveSite,q058SiteEligibility,q060DamageChain,q060ChainEligibility,forceEnemy,entryLoot,drain,takeAldricDefeatPayment1061,owesAldricDefeatCredit1061:enemy=>aldricDefeatPayment1061?.enemy===enemy&&aldricDefeatPayment1061.game===G(),pending:()=>pending.length||draining||immediatePending||choiceWaiters.size>0,ensure,damage:incoming,noteWhetstone,noteOwlbearFletching,objectiveDamage:(obj,n,h)=>W.objectiveDamage(G(),obj,n,h,options()),objectiveAfterDamage:(obj,n,h)=>W.objectiveAfterDamage(G(),obj,n,h,options())};
+ interact,chainLock,q033Node,q035Lift,q038Action,q039Vein,q048Root,q048CanRecoverTrinket,q048RecoverTrinket,q052Repair,q052RepairEligibility,q054Bell,q054BellEligibility,q056RestoreLens,q056LensEligibility,q057DamageAnchor,q057AnchorEligibility,q058ChooseSites,q058SaveSite,q058SiteEligibility,q060DamageChain,q060ChainEligibility,forceEnemy,entryLoot,drain,takeAldricDefeatPayment1061,owesAldricDefeatCredit1061:enemy=>aldricDefeatPayment1061?.enemy===enemy&&aldricDefeatPayment1061.game===G(),pending:()=>pending.length||draining||immediatePending||choiceWaiters.size>0,ensure,damage:incoming,noteWhetstone,noteOwlbearFletching,objectiveDamage:(obj,n,h)=>W.objectiveDamage(G(),obj,n,h,options()),objectiveAfterDamage:(obj,n,h)=>W.objectiveAfterDamage(G(),obj,n,h,options())};
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',install,{once:true});else install();
 })();

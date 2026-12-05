@@ -62,6 +62,11 @@ function canAct(h){
  return h===controlledHero()&&!gg.passedHeroes32521?.[h];
 }
 function rpc(type,op,extra={}){const id=`M33621-${Date.now()}-${Math.random().toString(36).slice(2)}`;return new Promise(resolve=>{const timer=setTimeout(()=>{requests.delete(id);resolve({error:'Room command timed out; reconnect to read the authoritative result.'})},8000);requests.set(id,r=>{clearTimeout(timer);resolve(r)});mpSend(type,{id,op,hero:controlledHero(),round:Number(g.round),...extra})})}
+function extraTurnAwaitingReaction1061(id){
+ const resolve=requests.get(id);
+ if(!resolve)return;
+ requests.delete(id);resolve({waitingForDamageReaction:true});
+}
 let potionPending1082=false;
 async function useHealingPotion1082(h,key){
  if(potionPending1082)return fail('Wait for the current potion use to finish.');
@@ -327,7 +332,7 @@ function install(){
  window.commandBoneServant1059=commandBone1059;
  window.restHero33621=h=>command('REST',{},h||controlledHero());window.rapidFire33621=rapidFire;window.extraTurn33621=(h=controlledHero())=>remote()?command('EXTRA_TURN',{},h):localExtra(h,'LT150');
  window.craftingMaterialPlan33621=craftPlan;window.consumeCraftingCrystal33621=h=>R.consume(g,h,'LT159');window.heroMayMoveFree33621=freeMoveAllowed;
- window.ascMechanics33621={commandPending:()=>requests.size>0,command,useLightingLoot,placeEntryLoot,useWhetstone,useWorldrootSeed,useSaintIcon,useWorldTreeHeart,useOwlbearFletching,attackMods,afterAttack,freeMoveAllowed,localPendingExtra,truePaths,refreshWorldheart,craftPlan,rapidFire,render:renderControls,rules:R};
+ window.ascMechanics33621={commandPending:()=>requests.size>0,extraTurnAwaitingReaction1061,command,useLightingLoot,placeEntryLoot,useWhetstone,useWorldrootSeed,useSaintIcon,useWorldTreeHeart,useOwlbearFletching,attackMods,afterAttack,freeMoveAllowed,localPendingExtra,truePaths,refreshWorldheart,craftPlan,rapidFire,render:renderControls,rules:R};
  const search0=window.search;window.search=function(){if(R.restriction(R.tile(g,controlledHero())))return fail('Unlock this Location or use a Lockpick Set before Searching.');return search0.apply(this,arguments)};
  const use=window.useConsumable;
  window.useConsumable=function(h,key){

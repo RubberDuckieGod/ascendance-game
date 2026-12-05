@@ -64,6 +64,7 @@ function fixture(options={}){
   Object.assign(body,{actions:options.turnActions?.[hero]??3,hp:80,maxHp:80,conditions:[],stealth:false,...placement});delete body.key;
   if(hero==='Aldric')g.hero={x:point[0],y:point[1]};else Object.assign(body,{x:point[0],y:point[1]});
   g.levels[hero]=1;g.xp[hero]=0;g.equipped[hero]={Weapon:null,Offhand:null,Armor:null,Accessory:[],...options.equipped?.[hero]};g.inventory[hero]=[];
+  if(options.orbOwner===hero)addInventoryItem(hero,'LT150');
   const zones=hero==='Aldric'?[g.heroHand,g.heroDeck,g.heroDiscard]:hero==='Lyra'?[g.lyraHand,g.lyraDeck,g.lyraDiscard]:hero==='Seraphine'?[g.seraphineHand,g.seraphineDeck,g.seraphineDiscard]:[body.hand,body.deck,body.discard];
   const source=zones.flat(),cards=(options.cards?.[hero]||[]).map(id=>{const card=source.find(c=>c.id===id||c.name===id);if(!card)throw Error('Missing printed reaction card '+id);return card});
   for(const zone of zones)zone.splice(0);
@@ -79,6 +80,11 @@ function fixture(options={}){
   g.tiles[spec.key||'0,0'].enemies.push(enemy);
  }
  if(options.encounterCard){g.encDeck=[structuredClone(ENCS.find(card=>card.id===options.encounterCard))];g.encDiscard=[]}
+ if(options.activeEncounterToken){
+  g.activeEncounter320={id:'EN001',token:options.activeEncounterToken};
+  (g.mechanics33621??={}).encounterSerial=0;
+  for(const tile of Object.values(g.tiles))for(const enemy of tile.enemies)enemy.encounterToken=options.activeEncounterToken;
+ }
  // These optional starting effects use the real sourced rule hook. Dedicated
  // phase tests above/below verify how the Enemy earns them during an Attack.
  for(const effect of options.priorEnemyDamage||[]){const enemy=Object.values(g.tiles).flatMap(t=>t.enemies).find(e=>enemyId322(e)===effect.id);ascEnemyWorld1074.run(g,enemy,'afterDamage',[ascEnemyWorld1074.normalHero(g,effect.hero),effect.amount]);if(effect.sourceDefeated)for(const t of Object.values(g.tiles))t.enemies=t.enemies.filter(e=>e!==enemy)}
@@ -86,6 +92,7 @@ function fixture(options={}){
  g.gold=0;g.heroKills3259={};
  lobbyClose();render();
  const save=serializableGameState();save.adventureStarted32723=true;save.game.adventureStarted32723=true;
+ if(options.savedGarrukStatus)save.game.heroRuntimeStates.Garruk.conditions=[options.savedGarrukStatus];
  save.game.roomAuthority3300={version:'3.36.21',round:3,phase:'Hero Phase',turnHero:actor,started:Object.fromEntries(party.map(h=>[h,h===actor||Object.hasOwn(options.turnActions||{},h)])),actions:Object.fromEntries(party.map(h=>[h,options.turnActions?.[h]??(h===actor?3:0)])),startSeqByHero:Object.fromEntries(party.map(h=>[h,h===actor||Object.hasOwn(options.turnActions||{},h)?1:0])),passed:Object.fromEntries(party.map(h=>[h,false])),activationSeq:1,seq:4};
  save.explorationAuthority3305={version:'3.30.7',seq:1,pendingByHero:{}};
  return {save,party,actor};
@@ -1219,5 +1226,128 @@ test('H012-014 room status keeps its exact pending Burning choice when Garruk re
   expect(saved.heroRuntimeStates.Garruk).toMatchObject({hp:1,actions:1});
   expect(saved.heroRuntimeStates.Garruk.discard.filter(card=>card.uid===held.garrukStatusOffer1061.cardUid)).toHaveLength(1);
   expect(prompts).toHaveLength(1);
+ }finally{await room.close()}
+});
+
+for(const status of ['Burning','Bleeding'])test(`H012-014 Orb of Ages pauses the exact ${status} hit and grants its extra turn once`,async({browser})=>{
+ test.setTimeout(90000);
+ const room=await setup(browser,{
+  party:['Garruk','Lyra'],orbOwner:'Garruk',turnActions:{Garruk:2},savedGarrukStatus:status,
+  heroes:{Garruk:{hp:1}},cards:{Garruk:['H012-014']},
+  deckCards:{Garruk:['H012-001','H012-002']},
+ },true);
+ const [owner,other]=room.pages,prompts=[[],[]];
+ try{
+  for(const [i,page] of room.pages.entries()){
+   page.removeAllListeners('dialog');
+   page.on('dialog',dialog=>{
+    if(dialog.type()==='confirm'&&dialog.message().includes('Too Angry to Fall')){
+     prompts[i].push(dialog.message());return i===0?dialog.accept():dialog.dismiss();
+    }
+    return dialog.dismiss();
+   });
+  }
+  const baseline=await canonical(other),uid=baseline.heroRuntimeStates.Garruk.hand.find(card=>card.id==='H012-014').uid;
+  await owner.evaluate(()=>{
+   const receive=mpHandleMessage;
+   mpHandleMessage=function(packet){if(packet.type==='GARRUK_STATUS_OFFER1061'){window.heldExtraOffer=packet.data;window.releaseExtraOffer=()=>receive(packet);return}return receive.apply(this,arguments)};
+  });
+  await owner.getByRole('button',{name:'End turn / Orb of Ages',exact:true}).click();
+  await owner.waitForFunction(()=>window.heldExtraOffer);
+  const offered=await owner.evaluate(()=>window.heldExtraOffer);
+  const disk=()=>JSON.parse(fs.readFileSync(path.join(server.dir,room.code+'.json'),'utf8')).state.game;
+  const paused=disk();
+  expect(offered).toMatchObject({source:status,extraTurnSource:'LT150',command:{op:'EXTRA_TURN',hero:'Garruk'}});
+  expect(paused.garrukStatusOffer1061).toMatchObject({requestId:offered.requestId,cardUid:uid,side:status==='Burning'?'end':'start'});
+  expect(paused.roomAuthority3300.startSeqByHero.Garruk).toBe(1);
+  expect(paused.heroRuntimeStates.Garruk).toMatchObject({hp:1,actions:2});
+  expect(paused.tooAngryToFall1061).toBeUndefined();
+  expect(paused.extraTurns33621?.active?.Garruk).toBeUndefined();
+  await owner.evaluate(()=>window.releaseExtraOffer());
+  await owner.waitForFunction(id=>enemyAudit1074.packets.some(packet=>packet.type==='MECHANICS_COMMAND_ACK'&&packet.data?.id===id),offered.command.id);
+  const after=disk();
+  expect(prompts.map(group=>group.length)).toEqual([1,0]);
+  expect(after.garrukStatusOffer1061).toBeUndefined();
+  expect(after.extraTurns33621.active.Garruk).toBe('LT150');
+  expect(Object.keys(after.extraTurns33621.used)).toHaveLength(1);
+  expect(after.heroRuntimeStates.Garruk).toMatchObject({hp:1,actions:status==='Burning'?3:2});
+  expect(after.heroRuntimeStates.Garruk.discard.filter(card=>card.uid===uid)).toHaveLength(1);
+  expect(after.tooAngryToFall1061).toMatchObject({sourceId:status,cardUid:uid,cost:1,health:1});
+  expect(after.roomAuthority3300.startSeqByHero.Garruk).toBe(2);
+  await owner.evaluate(offer=>mpSend('MECHANICS_COMMAND',{...offer.command,garrukStatusChoice1061:{requestId:offer.requestId,accept:true}}),offered);
+  await owner.waitForFunction(id=>enemyAudit1074.packets.some(packet=>packet.type==='MECHANICS_COMMAND_ACK'&&packet.data?.id===id&&packet.data?.duplicate),offered.command.id);
+  expect(disk().roomAuthority3300.startSeqByHero.Garruk).toBe(2);
+  expect(disk().tooAngryToFall1061).toEqual(after.tooAngryToFall1061);
+ }finally{await room.close()}
+});
+
+for(const status of ['Burning','Bleeding'])test(`H012-014 Nightstalker saves the lethal Attack and original Encounter key before asking about ${status} damage`,async({browser})=>{
+ test.setTimeout(90000);
+ const encounter='nightstalker-garruk-encounter',starting=status==='Bleeding';
+ const room=await setup(browser,{
+  party:['Garruk','Lyra'],turnActions:{Garruk:starting?1:2},activeEncounterToken:encounter,savedGarrukStatus:status,
+  heroes:{Garruk:{hp:1}},cards:{Garruk:['H012-014']},
+  deckCards:{Garruk:['H012-001','H012-002']},
+  equipped:{Garruk:{Weapon:'EQ044'}},enemies:[{id:'E001',patch:{hp:1,armor:0}}],
+ },true);
+ const [owner,other]=room.pages,prompts=[[],[]];
+ try{
+  for(const [i,page] of room.pages.entries()){
+   page.removeAllListeners('dialog');
+   page.on('dialog',dialog=>{
+    if(dialog.type()==='confirm'&&dialog.message().includes('Too Angry to Fall')){
+     prompts[i].push(dialog.message());return i===0?dialog.accept():dialog.dismiss();
+    }
+    return dialog.type()==='prompt'?dialog.accept('1'):dialog.dismiss();
+   });
+  }
+  const baseline=await canonical(other),uid=baseline.heroRuntimeStates.Garruk.hand.find(card=>card.id==='H012-014').uid;
+  const key='Garruk:EQ044:'+encounter;
+  await owner.evaluate(()=>{
+   const receive=mpHandleMessage;
+   mpHandleMessage=function(packet){if(packet.type==='GARRUK_STATUS_OFFER1061'){window.heldExtraOffer=packet.data;window.releaseExtraOffer=()=>receive(packet);return}return receive.apply(this,arguments)};
+  });
+  await owner.locator('#attack').click();
+  await owner.waitForFunction(()=>window.heldExtraOffer);
+  const offered=await owner.evaluate(()=>window.heldExtraOffer);
+  const disk=()=>JSON.parse(fs.readFileSync(path.join(server.dir,room.code+'.json'),'utf8')).state.game;
+  const paused=disk();
+  expect(offered).toMatchObject({source:status,extraTurnSource:'EQ044',command:{op:'NIGHTSTALKER_EXTRA_TURN_1061',hero:'Garruk'}});
+  expect(paused.garrukStatusOffer1061).toMatchObject({requestId:offered.requestId,cardUid:uid,extraTurnKey:key,side:starting?'start':'end'});
+  expect(paused.tiles['0,0'].enemies).toHaveLength(0);
+  expect(paused.encounterCompletionAuthority33627.closed[encounter].actor).toBe('Garruk');
+  expect(paused.activeEncounter320).toBeNull();
+  expect(paused.roomAuthority3300.startSeqByHero.Garruk).toBe(1);
+  expect(paused.heroRuntimeStates.Garruk).toMatchObject({hp:1,actions:starting?0:1});
+  expect(paused.tooAngryToFall1061).toBeUndefined();
+  expect(paused.extraTurns33621?.active?.Garruk).toBeUndefined();
+  const attack=await owner.evaluate(()=>enemyAudit1074.commands.find(entry=>entry.message.type==='COMBAT_COMMAND')?.message.data);
+  expect(attack?.id).toBe(paused.encounterCompletionAuthority33627.closed[encounter].commandId);
+  await owner.evaluate(command=>mpSend('COMBAT_COMMAND',command),attack);
+  await owner.waitForFunction(id=>enemyAudit1074.packets.some(packet=>packet.type==='COMBAT_COMMAND_ACK'&&packet.data?.id===id&&packet.data?.duplicate),attack.id);
+  expect(disk().garrukStatusOffer1061).toEqual(paused.garrukStatusOffer1061);
+  if(starting){
+   await owner.reload({waitUntil:'domcontentloaded'});
+   await owner.waitForFunction(()=>window.ascEnemyRuntime1074?.ready()&&window.ascStatus33627?.ready()&&window.ascPhaseSync33625?.ready());
+   await observe(owner);
+   await owner.evaluate(code=>{lobbySetMultiplayerControls('remote',code,'Garruk');if(!mpConnected())mpConnect()},room.code);
+   await owner.waitForFunction(()=>mpJoinReady&&mpConnected());
+   await owner.evaluate(()=>mpSend('REQUEST_STATE',{}));
+  }else await owner.evaluate(()=>window.releaseExtraOffer());
+  await expect.poll(()=>disk().tooAngryToFall1061?.lossId).toBe(paused.garrukStatusOffer1061.lossId);
+  const after=disk();
+  expect(prompts.map(group=>group.length)).toEqual([1,0]);
+  expect(after.garrukStatusOffer1061).toBeUndefined();
+  expect(after.extraTurns33621.active.Garruk).toBe('EQ044');
+  expect(Object.keys(after.extraTurns33621.used)).toEqual([key]);
+  expect(after.heroRuntimeStates.Garruk).toMatchObject({hp:1,actions:starting?2:3});
+  expect(after.heroRuntimeStates.Garruk.discard.filter(card=>card.uid===uid)).toHaveLength(1);
+  expect(after.tooAngryToFall1061).toMatchObject({sourceId:status,cardUid:uid,cost:1,health:1});
+  expect(after.roomAuthority3300.startSeqByHero.Garruk).toBe(2);
+  expect(after.encounterCompletionAuthority33627.closed).toEqual(paused.encounterCompletionAuthority33627.closed);
+  await owner.evaluate(offer=>mpSend('MECHANICS_COMMAND',{...offer.command,garrukStatusChoice1061:{requestId:offer.requestId,accept:true}}),offered);
+  await owner.waitForFunction(id=>enemyAudit1074.packets.some(packet=>packet.type==='MECHANICS_COMMAND_ACK'&&packet.data?.id===id&&packet.data?.duplicate),offered.command.id);
+  expect(disk().roomAuthority3300.startSeqByHero.Garruk).toBe(2);
+  expect(disk().tooAngryToFall1061).toEqual(after.tooAngryToFall1061);
  }finally{await room.close()}
 });
