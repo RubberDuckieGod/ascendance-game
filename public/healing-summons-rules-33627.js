@@ -494,7 +494,7 @@ function entryPassives(g,moved,tileKey,args={},context={},actor=moved[0]){
   if(equipped(g,h,'EQ143'))e.tempoRound=g.round;if(equipped(g,h,'EQ107')&&(t.enemies||[]).some(en=>en.hp>0))e.vanguardRound=g.round;
   if(equipped(g,h,'EQ105')&&consecrated(g,tileKey)&&e['eq105:round']!==g.round){e['eq105:round']=g.round;heal(g,h,1,context,actor)}
   if(t.id==='L043'){
-   t.hiddenMovementByHero33627??={};if(t.hiddenMovementByHero33627[h]!==g.round){t.hiddenMovementByHero33627[h]=g.round;t.lastHiddenMovementStamp=`${g.round}:${h}`;
+   t.hiddenMovementByHero33627??={};if(t.hiddenMovementByHero33627[h]!==g.round&&t.lastHiddenMovementStamp!==`${g.round}:${h}`){t.hiddenMovementByHero33627[h]=g.round;t.lastHiddenMovementStamp=`${g.round}:${h}`;
     if(opts.fog==='Hidden')grant(g,h,'Hidden',context,actor);else{b.locationArmorBuff=Number(b.locationArmorBuff||0)+1;b.locationArmorBuffExpiresRound=g.round+1}
    }
   }

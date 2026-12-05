@@ -186,7 +186,7 @@ function installMovementAndStats(){
    return armor;
   };
  }
- if(typeof globalThis.enterHeroLocation==='function'){const old=globalThis.enterHeroLocation;globalThis.enterHeroLocation=function(h,x,y,label='Move'){let forced=/push|pull|forced|knock/i.test(String(label));if(forced&&(eq(h,'EQ027')||eq(h,'EQ079')||eq(h,'EQ093'))){logx(`${globalThis.equipmentById?.(G()?.equipped?.[h]?.Weapon)?.name||globalThis.equipmentById?.(G()?.equipped?.[h]?.Armor)?.name||'Equipment'}: ${globalThis.heroDisplayName?.(h)||h} cannot be Pushed/Pulled/Knocked Down.`);return false}let before=pos(h),r=old.apply(this,arguments),after=pos(h);if(before.x!==after.x||before.y!==after.y){let s=es(h);if(s.moveRound!==G().round){s.moveRound=G().round;s.moveCount=0}s.moveCount=(s.moveCount||0)+1;if(eq(h,'EQ143'))s.tempoRound=G().round;if(eq(h,'EQ107')&&(globalThis.livingEnemies?.(curTile(h))||[]).length)s.vanguardRound=G().round;if(eq(h,'EQ105')&&isConsecratedTile(h)&&markOnce(h,'eq105','round'))heal(h,1,'Consecrated Rosary')}return r}}
+ if(typeof globalThis.enterHeroLocation==='function'){const old=globalThis.enterHeroLocation;globalThis.enterHeroLocation=function(h,x,y,label='Move'){let forced=/push|pull|forced|knock/i.test(String(label));if(forced&&(eq(h,'EQ027')||eq(h,'EQ093'))){logx(`${globalThis.equipmentById?.(G()?.equipped?.[h]?.Weapon)?.name||globalThis.equipmentById?.(G()?.equipped?.[h]?.Armor)?.name||'Equipment'}: ${globalThis.heroDisplayName?.(h)||h} cannot be Pushed/Pulled/Knocked Down.`);return false}let before=pos(h),r=old.apply(this,arguments),after=pos(h);if(before.x!==after.x||before.y!==after.y){let s=es(h);if(s.moveRound!==G().round){s.moveRound=G().round;s.moveCount=0}s.moveCount=(s.moveCount||0)+1;if(eq(h,'EQ143'))s.tempoRound=G().round;if(eq(h,'EQ107')&&(globalThis.livingEnemies?.(curTile(h))||[]).length)s.vanguardRound=G().round;if(eq(h,'EQ105')&&isConsecratedTile(h)&&markOnce(h,'eq105','round'))heal(h,1,'Consecrated Rosary')}return r}}
 }
 
 function baseExtraAttackMods(h,c,q,forBasic=false){
@@ -292,7 +292,6 @@ function afterExtraAttack(h,c,q,damage,dead,ctx,forBasic=false){let en=q?.en,s=e
  if(damage>0&&eq(h,'EQ125')&&markOnce(h,'eq125','round')&&en.hp>0)en.eq125Guide33612={owner:h,round:G().round}
  if(damage>0&&eq(h,'EQ132')&&en.hp>0&&en.enteredLocRound33612===G().round&&en.enteredLocKey33612===kxy(pos(h).x,pos(h).y)&&markOnce(h,'eq132','round')&&confirm(`Fighting Spear — Keep Back: Push ${en.name}?`)){let ref=enemyRef(en);if(ref)moveEnemy(h,ref,'Keep Back')}
  if(damage>0&&eq(h,'EQ115')&&markOnce(h,'eq115','round')&&globalThis.hasCond?.(en,'Guarded')){try{let a=en.conditions||[],i=a.findIndex(x=>cname(x)==='Guarded');if(i>=0)a.splice(i,1)}catch(_){};logx('Sunhammer — Radiant Impact removes Guarded.')}
- if(dead&&eq(h,'EQ002')&&confirm('Iron Shortsword — Quick Strike: move to a connected revealed Location for free?'))freeMove(h,'Quick Strike',1);
  if(dead&&eq(h,'EQ011')){let other=(globalThis.livingEnemies?.(q.t)||[])[0];if(other&&confirm(`Greatsword of the Vanguard — Cleave: make a free Attack against ${other.name}?`))freeBasic33612(h,{en:other,t:q.t,dist:0},'Cleave');}
  if(eq(h,'EQ047')&&sameLocEnemyCount(h)===0&&confirm('Elven Longbow — Graceful Shot: move to a connected revealed Location?'))freeMove(h,'Graceful Shot',1);
  if(dead&&eq(h,'EQ084')){globalThis.addHeroCondition?.(h,'Hidden');logx(`Shadowleather Coat — Fade Away: ${globalThis.heroDisplayName?.(h)||h} gains Hidden.`)}
@@ -407,9 +406,6 @@ function installCompatibilityHooks(){
   const old=globalThis.aldricArmor;
   globalThis.aldricArmor=function(){let v=Number(old.apply(this,arguments)||0);try{if(globalThis.heroHasCondition?.('Aldric','Guarded')&&!globalThis.heroHasCondition?.('Aldric','Guard'))v+=1}catch(_){}return v};
  }
- // Iron Plate: no more than 2 paid Move Actions during a Hero turn.
- function heavyMoveWrap(name,heroGetter){let fn=globalThis[name];if(typeof fn!=='function')return;globalThis[name]=function(){let h=heroGetter(),s=es(h),r=Number(G()?.round||0);if(eq(h,'EQ091')&&s.heavyMoveRound===r&&Number(s.heavyMoveActions||0)>=2){logx(`Iron Plate — Heavy: ${globalThis.heroDisplayName?.(h)||h} cannot spend more than 2 Move Actions this turn.`);return false}let a0=Number(globalThis.heroActionCount?.(h)||0),out=fn.apply(this,arguments),a1=Number(globalThis.heroActionCount?.(h)||0);if(eq(h,'EQ091')&&a1<a0){if(s.heavyMoveRound!==r){s.heavyMoveRound=r;s.heavyMoveActions=0}s.heavyMoveActions+=Math.max(1,a0-a1)}return out}}
- heavyMoveWrap('move',()=> 'Aldric');heavyMoveWrap('moveLyra',()=> 'Lyra');heavyMoveWrap('moveSeraphine',()=> 'Seraphine');heavyMoveWrap('runtimeHeroMove',()=>globalThis.controlledHero?.());
 
 }
 

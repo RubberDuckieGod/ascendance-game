@@ -544,7 +544,7 @@
   const p=plan(c),id=eid(c.enemy);if(!same(h,c.enemy))return p;
   if(id==='E003'&&/hero/i.test(c.phase||''))enemyBuff(p,c,'BraceForCharge',c.enemy,'armor',1,'startNextSourceActivation');
   if(id==='E004')emit(p,c,'ScoutAhead','removeStatus',{targetUid:uid(c.enemy),statuses:['Hidden']});
-  if(id==='E011'&&!used(c,'SmokeBomb',encounter(c))){
+  if(id==='E011'&&!c.noMovementReactions&&!used(c,'SmokeBomb',encounter(c))){
    const to=destination(c,c.enemy.key,h,true,{unoccupied:true});
    if(to){receipt(p,'SmokeBomb',encounter(c));moveEnemy(p,c,'SmokeBomb',c.enemy,to,{ignoreEngagement:true,free:true})}
   }

@@ -3,6 +3,7 @@
 (()=>{
 'use strict';
 window.ASCENDANCE_RELEASE='10.78';
+const Tower=globalThis.ascTowerShield1061;
 const W=globalThis.ascEnemyWorld1074,A=globalThis.ascEnemyAbilities1074,B=globalThis.ascEnemyBehavior1074,C=globalThis.ascEnemyCatalog1074,S=globalThis.ascStatusRules33627;
 if(!W||!A||!B||!C||!S)throw Error('Enemy runtime dependencies are missing.');
 const copy=x=>x==null?x:JSON.parse(JSON.stringify(x)),num=(x,d=0)=>Number.isFinite(Number(x))?Number(x):d;
@@ -50,7 +51,7 @@ function incoming(en,amount,opts={}){
   // Its generic concealment delta otherwise races the server's Fade grant.
   if(event.isAttack&&heroAttack?.beganHidden&&!S.has(wearer,'Hidden'))(wearer.conditions??=[]).push('Hidden');
  }:undefined;
- damageDepth++;try{result=W.damageEnemy(gg,en,amount,event,options({deferNightglassEclipse,equipmentAttackId:event.equipmentAttackId}))}finally{damageDepth--}
+ damageDepth++;try{result=W.damageEnemy(gg,en,amount,event,options({deferNightglassEclipse,equipmentAttackId:event.equipmentAttackId,recordQuickStrike:!online()}))}finally{damageDepth--}
  const defeat=heroAttack?.aldricDefeat1061;
  delete event.aldricDefeat1061;
  if(defeat&&result.defeated&&event.isAttack&&heroAttack.targetUid===W.uid(gg,en)&&en.roomEnemyId3301&&!en.noXp1074&&!en.noLoot1074){
@@ -180,6 +181,7 @@ async function resolveAttack(en,target,meta={}){
     await offerMaleficEcho(en,'Staggered');
    }
    log(`ENEMY ATTACK — ${en.name} → ${heroDisplayName(target.id)}: d6 ${die} · Enemy Attack ${atk} · Effective Armor ${armor} · Pre-Reaction Damage ${dmg}.`);
+   if(!suppressed(target.id)&&Tower?.cover(gg,target.id,ranged))log(`Tower Shield — Cover: ${heroDisplayName(target.id)} has Cover against this ranged Attack.`);
    if(shieldWall)log(`IRON SHIELD — Shield Wall: ${target.name} gains +1 Armor against this ranged Attack from an allied Iron Shield.`);
    if(!suppressed(target.id)&&ironLongswordParryAvailable(target.id,en)){dmg=Math.max(0,dmg-1);g[`parryUsed_${target.id}`]=g.round;log(`IRON LONGSWORD — Parry (equipment ability): ${target.name} automatically reduces melee damage by 1; no Action is spent.`)}
    if(target.id==='Aldric'){
@@ -366,7 +368,7 @@ async function drain(){
    if(durable)W.state(gg).pending=W.state(gg).pending.filter(x=>x.id!==e.id);
   }
   else if(e.type==='moveEnemy'){const en=W.find(gg,e.targetUid)?.en;if(en)await moveEnemy(en,e.toKey,e)}
-  else if(e.type==='moveHero'){const from=W.key(S.position(gg,e.targetId));if(from===e.fromKey&&W.edges(gg,from).some(x=>x.key===e.toKey&&!x.blocked&&!x.fractured)){const [x,y]=e.toKey.split(',').map(Number);enterHeroLocation(e.targetId,x,y,(e.forced?'Enemy forced Move: ':'Move: ')+e.ability,{forced:!!e.forced})}}
+  else if(e.type==='moveHero'){const from=W.key(S.position(gg,e.targetId));if(from===e.fromKey&&W.edges(gg,from).some(x=>x.key===e.toKey&&!x.blocked&&!x.fractured)){const [x,y]=e.toKey.split(',').map(Number);enterHeroLocation(e.targetId,x,y,(e.forced?'Enemy forced Move: ':'Move: ')+e.ability,{forced:!!e.forced,forcedKind:e.ability})}}
   else if(e.type==='choice'){
    const choices=(e.options||[]).filter(o=>!o.effects.some(x=>x.type==='discard')||cardHand(e.targetId).length>0).filter(o=>!o.effects.some(x=>x.type==='actionLoss'&&x.timing==='now'&&num(S.body(G(),e.targetId)?.actions)<num(x.amount)));
    if(!choices.length)continue;let choice;
@@ -530,6 +532,8 @@ function forceEnemy(en,toKey,h=controlledHero()){
 
 function recordMove(h,from,forced,cost,free=false,source={}){
  const gg=G(),to=W.key(S.position(gg,h));if(!to||from===to)return;
+ const ordinary=source.ordinaryPaid||source.freeMoveAction;
+ if(ordinary&&!forced){Tower?.record(gg,h);S.recordMoveActions(gg,h,1+Number(source.shortcutTerrain||0));}
  const hp=num(S.body(gg,h)?.hp);W.heroMoved(gg,h,from,{...options(),forced});
  if(online()&&gg.phase==='Hero Phase'){
   const event={hero:h,fromKey:from,toKey:to,forced:!!forced,surcharge:num(cost),entryHpDelta:num(S.body(gg,h)?.hp)-hp};
@@ -538,13 +542,15 @@ function recordMove(h,from,forced,cost,free=false,source={}){
   if(source.moveGrant1061)event.moveGrant1061=source.moveGrant1061;
   if(source.shortcutTerrain)event.shortcutTerrain1061=source.shortcutTerrain;
   if(source.ordinaryPaid)event.ordinaryPaid1061=true;
+  if(source.towerCharge1061)event.towerCharge1061=source.towerCharge1061;
+  if(source.forcedKind)event.forcedKind1061=source.forcedKind;
   (gg.pendingEnemyMoves1074??=[]).push(event);
  }
  scheduleDrain();
 }
 function availableMovementActions(g,h,cost){
  const unit=S.body(g,h),kind={Q055:'Gale',Q059:'Crushed'}[g?.campaign?.currentQuest];
- const scoped=kind&&cost.markers?.reasons?.some(reason=>reason.kind===kind);
+ const scoped=cost.tower>0||kind&&cost.markers?.reasons?.some(reason=>reason.kind===kind);
  return num(unit?.actions)-(scoped?num(unit?.attackOnlyActions):0);
 }
 function wrapMove(name,hero){
@@ -552,7 +558,7 @@ function wrapMove(name,hero){
  window[name]=function(x,y){
   const h=typeof hero==='function'?hero():hero,gg=G(),b=S.body(gg,h);
   if(!gg||!b)return before.apply(this,arguments);
-  const from=W.key(S.position(gg,h)),to=x+','+y,cost=W.moveCost(gg,h,to),shortcut=window.ascSearchShortcut1061;
+  const from=W.key(S.position(gg,h)),to=x+','+y,cost=W.moveCost(gg,h,to,{moveAction:true}),shortcut=window.ascSearchShortcut1061;
   const canAct=gg.phase==='Hero Phase'&&!gg.passedHeroes32521?.[h]&&(!online()||window.ascRoomTurn33618?.state()?.turnHero===h);
   const pathfinder=canAct&&h===controlledHero()&&!window.busy?.()&&shortcut?.pathfinderPlan(gg,h,to);
   const plan=pathfinder||(canAct&&shortcut?.plan(gg,h,to));
@@ -568,15 +574,25 @@ function wrapMove(name,hero){
    }finally{if(ownsGuard)guard.finish()}
   }
   if(!cost.allowed){log(cost.error);return false}
-  if(availableMovementActions(gg,h,cost)<1+cost.cost){log('Move needs '+(1+cost.cost)+' Actions, including Enemy movement penalties.');return false}
+  const start=gg.tiles?.[from],terrain=window.ascMerchantTerrainRules33627;
+  const needsPreparation=(start?.id==='L038'||(start?.traits||[]).includes('Difficult Terrain'))&&!b.difficultPrepared&&!terrain?.terrainFree(gg,h,start,false);
+  const heavyError=S.heavyMoveError(gg,h,1+Number(needsPreparation));
+  if(heavyError){log(heavyError);return false}
+  if(availableMovementActions(gg,h,cost)<1+cost.cost){log('Move needs '+(1+cost.cost)+' Actions, including movement penalties.');return false}
   const previous=moving,transaction={hero:h,from,schedule:false},guard=window.ascActionGuard33621,ownsGuard=guard&&guard.depth()===0;
   if(ownsGuard)guard.begin(h,name);
   moving=transaction;window.ascEnemyMoveTransaction1074=true;
   try{
    b.actions=Math.max(0,num(b.actions)-cost.cost);
    const out=before.apply(this,arguments);
-   if(W.key(S.position(gg,h))!==from){recordMove(h,from,false,cost.cost,false,{ordinaryPaid:true});render();mpScheduleState()}
-   else b.actions+=cost.cost;
+   if(W.key(S.position(gg,h))!==from){
+    recordMove(h,from,false,cost.cost,false,{ordinaryPaid:true,towerCharge1061:cost.tower});render();mpScheduleState();
+   }else if(needsPreparation&&b.difficultPrepared){
+    b.actions+=cost.cost-cost.tower;
+    if(online())window.ascRoomTurn33618?.commitSpent(h,'ordinary-terrain-preparation');
+    Tower?.record(gg,h);
+    S.recordMoveActions(gg,h);
+   }else b.actions+=cost.cost;
    return out;
   }finally{if(ownsGuard)guard.finish();moving=previous;window.ascEnemyMoveTransaction1074=!!previous;if(transaction.schedule)mpScheduleState()}
  };
@@ -922,7 +938,11 @@ function install(){
  window.enterHeroLocation=function(h,x,y,label='Move',source={}){
   const from=W.key(heroPos(h)),forced=source.forced??/push|pull|forced|knockback|enemy/i.test(label);
   if(source.freeMoveAction&&!forced&&window.heroMayMoveFree33621?.(h)===false)return false;
-  const cost=W.moveCost(G(),h,x+','+y,{forced,free:!moving});
+  const heavyMove=source.freeMoveAction&&!forced&&S.heavyMoveError(G(),h,1+Number(source.shortcutTerrain||0));
+  if(heavyMove){log(heavyMove);return false}
+  if(forced&&Tower?.protectsPush(G(),h,source.forcedKind||label)){log('Tower Shield — Fortress prevents the Push.');return false}
+  const moveAction=!moving&&source.freeMoveAction===true;
+  const cost=W.moveCost(G(),h,x+','+y,{forced,free:!moving,moveAction});
   if(!cost.allowed){log(cost.error);return false}
   if(!moving&&!forced&&availableMovementActions(G(),h,cost)<cost.cost){log('This Move needs '+cost.cost+' additional Action.');return false}
   if(moving)return entry.apply(this,arguments);
@@ -938,7 +958,7 @@ function install(){
      if(source.sureFooting)window.ascMerchantTerrainRules33627?.terrainFree(G(),h,G().tiles[from]);
      body.difficultPrepared=false;
     }
-    recordMove(h,from,forced,cost.cost,true,source);
+    recordMove(h,from,forced,cost.cost,true,{...source,towerCharge1061:plannedFreeMove?0:cost.tower});
    }
    return out;
   }finally{moving=null;window.ascEnemyMoveTransaction1074=false;if(transaction.schedule)mpScheduleState()}

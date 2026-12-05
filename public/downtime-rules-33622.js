@@ -43,7 +43,7 @@
  }
  const mechanics=typeof module==='object'&&module.exports?require('./mechanics-rules-33621.js'):root.ascMechanicsRules33621;
  const isStockRefinement=id=>id==='CR148'||id==='CR149'||id==='CR150'||id==='CR151';
- const reservedEquipmentRarity={CR007:'Common',CR009:'Common',CR011:'Uncommon',CR013:'Uncommon',CR015:'Uncommon',CR016:'Uncommon',CR025:'Rare',CR030:'Rare',CR033:'Rare',CR043:'Common',CR046:'Uncommon',CR052:'Uncommon',CR057:'Rare',CR091:'Epic',CR093:'Epic',CR095:'Epic',CR098:'Legendary',CR099:'Legendary',CR101:'Rare',CR103:'Legendary',CR104:'Legendary',CR106:'Legendary',CR110:'Epic',CR114:'Epic',CR115:'Epic',CR125:'Legendary',CR129:'Epic'};
+ const reservedEquipmentRarity={CR007:'Common',CR009:'Common',CR011:'Uncommon',CR013:'Uncommon',CR015:'Uncommon',CR016:'Uncommon',CR025:'Rare',CR030:'Rare',CR033:'Rare',CR043:'Common',CR046:'Uncommon',CR052:'Uncommon',CR053:'Rare',CR057:'Rare',CR060:'Rare',CR091:'Epic',CR093:'Epic',CR094:'Epic',CR095:'Epic',CR098:'Legendary',CR099:'Legendary',CR101:'Rare',CR102:'Epic',CR103:'Legendary',CR104:'Legendary',CR106:'Legendary',CR110:'Epic',CR114:'Epic',CR115:'Epic',CR125:'Legendary',CR129:'Epic'};
  const stockedWorkbenchArmor=new Set(['CR043','CR046']);
  const masterworks=()=>typeof module==='object'&&module.exports?require('./masterworks-downtime-rules-1061.js'):root.ascMasterworksDowntime1061;
  const equipmentRules=()=>typeof module==='object'&&module.exports?require('./equipment-instances-1061.js'):root.ascEquipmentInstances1061;
@@ -234,12 +234,23 @@
   const instance=String(c.instanceId32537||c.playerScaling32761?.current?.instance||'legacy');
   return Object.values(c.questRewardReceipts33622||{}).some(receipt=>receipt?.quest==='Q025'&&receipt.event==='WE009'&&receipt.instance===instance);
  }
+ function masterWorkbenchUnlocked(g){
+  if(!arcaneForgeUnlocked(g))return false;
+  if(g.roomAuthority3300)return true;
+  const c=g.campaign;
+  const instance=String(c.instanceId32537||c.playerScaling32761?.current?.instance||'legacy');
+  const completed=entry=>entry?.quest==='Q025'&&entry.event==='WE009'&&Number.isSafeInteger(entry.day)&&entry.day>0;
+  return Object.values(c.questRewardReceipts33622||{}).some(receipt=>completed(receipt)&&receipt.instance===instance)||
+   Array.isArray(c.history)&&c.history.some(entry=>completed(entry)&&entry.outcome==='Completed');
+ }
  const mountainHeartChoices=['Seal','Harmonize','Shatter'];
  const highForgeLegendaryRecipes=new Set(['CR104','CR187','CR190','CR195','CR200']);
  const legendaryForgeRequirement='Requires Legendary Forge at a functioning High Forge after completing Q036.';
  const forgeVisitSites={'Arcane Forge':'L089','Legendary Forge':'L089','Sacred Forge':'L107'};
  const sacredForgeRequirement='Discover Forge-Shrine, then visit its functioning Sacred Forge during Downtime.';
  const enchantersLoom="Enchanter's Loom";
+ const masterWorkbench='Master Workbench';
+ const masterWorkbenchRequirement='Requires a functioning Master Workbench at Ironhaven after completing Q025.';
  function legendaryForgeUnlocked(g){
   const c=g?.campaign;
   if(c?.questStatus?.Q036!=='Completed')return false;
@@ -252,7 +263,7 @@
  }
  function craftingToolAt(g,hero,tool,craftSite=null){
   const c=g?.campaign;
-  if(!c||(tool===enchantersLoom||forgeVisitSites[tool])&&c.downtime!==true)return null;
+  if(!c||(tool===enchantersLoom||tool===masterWorkbench||forgeVisitSites[tool])&&c.downtime!==true)return null;
   const visiting=craftSite!=null&&craftSite===forgeVisitSites[tool]&&g.partyHeroes?.includes(hero);
   if(craftSite!=null&&!visiting)return null;
   const pos=mechanics?.pos(g,hero),position=pos&&`${pos.x},${pos.y}`;
@@ -263,7 +274,10 @@
   const arcane=tool==='Arcane Forge';
   const legendary=tool==='Legendary Forge'&&tile.id==='L089';
   const sacred=tool==='Sacred Forge';
+  const master=tool===masterWorkbench;
   if(disabled.includes(tool)||legendary&&!legendaryForgeUnlocked(g))return null;
+  if(master&&(tile.id!=='L088'||!g.partyHeroes?.includes(hero)||!masterWorkbenchUnlocked(g)||
+   disabled.includes('Workbench')||c.c3SavedFacilities?.L088===false))return null;
   if(sacred&&(tile.id!=='L107'||!firstVisitRules()?.sacredForgeDiscovered(g)))return null;
   if(arcane&&(tile.id!=='L089'||!arcaneForgeUnlocked(g)||
    c.campaignEnded&&(c.c3CampaignVictory!==true||!legendaryForgeUnlocked(g))))return null;
@@ -271,7 +285,7 @@
   const serviceGame=arcane||legendary||sacred?{...g,campaign:{...c,campaignEnded:false},
    tiles:visiting&&!g.tiles?.[key]?{...g.tiles,[key]:tile}:g.tiles}:g;
   if(firstVisitRules()?.serviceAvailable(serviceGame,{id:tile.id,key,hero})!==true)return null;
-  if(arcane||legendary||sacred)return tile;
+  if(arcane||legendary||sacred||master)return tile;
   const printed=(tile.id==='L000'&&['Forge','Stonebrook'].includes(tool))||
    (tile.id==='L088'&&['Forge','Workbench'].includes(tool))||
    (tile.id==='L089'&&(tool==='Master Forge'||tool==='Forge'&&!disabled.includes('Master Forge')))||
@@ -300,13 +314,14 @@
   if(rank.indexOf(tier(g,profession))<rank.indexOf(row.tier))return {error:`${profession} Tier ${row.tier} required.`};
   const repairingStrongbox=id==='CR173';
   const needsHighForge=legendary&&(craftSite==='L089'||highForgeLegendaryRecipes.has(id)||g.tiles?.['0,0']?.id==='L089');
-  const needsSite=needsHighForge||sacred||repairingStrongbox||isStockRefinement(id)||!legendary&&reservedEquipmentRarity[id]&&id!=='CR030'&&!stockedWorkbenchArmor.has(id)||['CR101','CR175','CR201'].includes(id)||row.tool==='Arcane Forge'||row.tool===enchantersLoom||['Forge','Master Forge','Workbench'].includes(row.tool)&&capability()?.enabled(g);
+  const needsSite=needsHighForge||sacred||repairingStrongbox||isStockRefinement(id)||!legendary&&reservedEquipmentRarity[id]&&id!=='CR030'&&!stockedWorkbenchArmor.has(id)||['CR101','CR175','CR201'].includes(id)||row.tool==='Arcane Forge'||row.tool===enchantersLoom||row.tool===masterWorkbench||['Forge','Master Forge','Workbench'].includes(row.tool)&&capability()?.enabled(g);
   const heroSite=needsSite||legendary?craftingToolAt(g,hero,row.tool,craftSite):null;
   const site=legendary&&heroSite?.id!=='L089'&&!reservedEquipmentRarity[id]?null:heroSite;
   if(needsHighForge&&site?.id!=='L089')return {error:legendaryForgeRequirement};
   if(sacred&&!site)return {error:sacredForgeRequirement};
   if(id==='CR175'&&site?.id!=='L000')return {error:'Travel to Stonebrook.'};
   if(row.tool===enchantersLoom&&!site)return {error:"Requires Enchanter's Loom at a functioning, friendly Spirit Court."};
+  if(row.tool===masterWorkbench&&!site)return {error:masterWorkbenchRequirement};
   if(needsSite&&!site)return {error:row.tool==='Arcane Forge'?'Requires Arcane Forge at a functioning High Forge after completing Q025.':`Requires ${row.tool}`};
   const facility=firstVisit?firstVisitFacility(g,hero,row,firstVisit.site,site):site?null:facilityError(g,row);if(facility)return {error:facility};
   const locked=unlockError(g,row,site);if(locked)return {error:`Unlock: ${locked}`};
@@ -344,7 +359,7 @@
   if(t?.id!==site||t.damaged||t.functional===false||t.servicesSuspended||t.craftingPermitted===false||g.campaign?.craftingPermitted===false)return 'Crafting site unavailable.';
   const p=coreProfession(row);if(site==='L088'&&!['Blacksmithing','Artificing'].includes(p)||site==='L129'&&(p!=='Enchanting'||Number(g.campaign?.factionReputation3342?.spiritCourt||0)<1))return 'This recipe does not belong to this service.';
   if(!req||req==='None')return null;const facilities=new Set([...(site==='L088'?['Forge','Workbench']:['Enchanting Table','Sacred Bench']),...(t.facilities||[]),...(g.campaign?.facilityChanges?.[site]?.added||[])]);for(const name of g.campaign?.facilityChanges?.[site]?.disabled||[])facilities.delete(name);
-  return facilities.has(req)||req===t.name?null:'Requires '+req;
+  return facilities.has(req)||req===t.name||req===masterWorkbench&&authorizedTile?.id==='L088'?null:'Requires '+req;
  }
  function firstVisitRecipes(g,hero,site){
   if(!['L088','L129'].includes(site))return [];

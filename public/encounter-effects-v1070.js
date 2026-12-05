@@ -165,6 +165,9 @@ function clearHazard(g,h,args={}){
  let reward=null;if(final){if(args.reward==='stone'){g.lootDeck.splice(g.lootDeck.indexOf(stoneId),1);g.inventory??={};const rows=g.inventory[h]??=[],def=LOOT[stoneId],r=rows.find(x=>x.id===stoneId&&x.kind==='loot'&&x.qty<def.stack);if(r)r.qty++;else rows.push({key:'loot:'+stoneId,id:stoneId,kind:'loot',qty:1});reward={item:stoneId}}else{g.gold=Number(g.gold||0)+20;reward={gold:20}}}
  return {cost:1,cleared:token.kind,reward,patchChanged:true};
 }
+function settleMoveTax(g,tokens){
+ for(const token of tokens.filter(t=>t.kind==='flood-exit')){const row=g.encounterHazards1070[token.receipt];row.tokens=row.tokens.filter(t=>t.id!==token.id);if(!row.tokens.length)row.cleared=true}
+}
 function moveHazard(g,h,args={},context={}){
  const b=body(g,h),from=at(pos(g,h)),to=args.tileKey,origin=g.tiles?.[from],destination=g.tiles?.[to],costInfo=tax(g,from,to);
  if(!living(g).includes(h)||g.phase!=='Hero Phase'||g.campaign?.downtime||!destination||!H.neighbors(g,h).some(q=>q.key===to)||!costInfo.cost)return {error:'Choose a connected revealed Location with a current Encounter movement surcharge.'};
@@ -177,14 +180,17 @@ function moveHazard(g,h,args={},context={}){
  if(origin.c56Flood)extra++;if(destination.c56Flood)extra++;if(origin.c56Gale)extra++;if(origin.c56Crushed)extra++;if(destination.c56Crushed)extra++;
  if(destination.c56Mirage){const stamp=g.round+':'+h+':'+to;if(!g.campaign?.parity3360?.miragePaid?.[stamp])extra++}
  const cost=1+costInfo.cost+extra;
- if(difficult&&!b.difficultPrepared&&!M.terrainFree(g,h,origin,false)){
+ const needsPreparation=difficult&&!b.difficultPrepared&&!M.terrainFree(g,h,origin,false);
+ const heavyError=S.heavyMoveError(g,h,1+Number(needsPreparation));
+ if(heavyError)return {error:heavyError};
+ if(needsPreparation){
   if(general<1+cost)return {error:'Not enough Actions for terrain preparation and the Encounter movement surcharge.'};
-  b.actions--;b.difficultPrepared=true;return {prepared:true,cost:1,patchChanged:true};
+  b.actions--;b.difficultPrepared=true;S.recordMoveActions(g,h);return {prepared:true,cost:1,patchChanged:true};
  }
  if(general<cost)return {error:'Move requires '+cost+' general Actions including the Encounter hazard.'};
- if(difficult&&!b.difficultPrepared)M.terrainFree(g,h,origin,true);b.actions-=cost;const [x,y]=to.split(',').map(Number);Object.assign(pos(g,h),{x,y});b.difficultPrepared=false;
+ if(difficult&&!b.difficultPrepared)M.terrainFree(g,h,origin,true);b.actions-=cost;S.recordMoveActions(g,h);const [x,y]=to.split(',').map(Number);Object.assign(pos(g,h),{x,y});b.difficultPrepared=false;
  if(destination.c56Mirage){g.campaign.parity3360??={};(g.campaign.parity3360.miragePaid??={})[g.round+':'+h+':'+to]=true}
- for(const token of costInfo.tokens.filter(t=>t.kind==='flood-exit')){const row=g.encounterHazards1070[token.receipt];row.tokens=row.tokens.filter(t=>t.id!==token.id);if(!row.tokens.length)row.cleared=true}
+ settleMoveTax(g,costInfo.tokens);
  H.entryPassives(g,[h],to,args,context,h);const entryReceipt=H.makeEntryReceipt(g,h,to,context);
  return {cost,from,to,moved:[h],entryReceipt,patchChanged:true};
 }
@@ -305,5 +311,5 @@ function resolve(current,p,choices={},env={}){
   return {game:g,result:{changed:true,resourceChanged:true,heroChanged:true,fullStateChanged:true,combatChanged:spawned.length>0,spawned,messages,firstVisitTileKey:p.firstVisitTileKey||null,...(dragonHoard?{[dragonHoardField]:dragonHoard}:{})}};
  }catch(err){if(err?.choice)return {choice:err.choice};return {error:err?.error||String(err?.message||err)}}
 }
-return {supports,supported,resolve,LOOT,forgottenKingCrownSource,preserve,hazardsAt,tax,clearHazard,moveHazard,dragonHoardField,settleDragonHoard,preserveDragonHoard,dragonHoardEncounterReady,beastEncounter,beastRewardKey,beastCombatActive,settleBeastRewards,claimBeastReward,beastRewardOffers,spiderWebs,clearSpiderWebs};
+return {supports,supported,resolve,LOOT,forgottenKingCrownSource,preserve,hazardsAt,tax,settleMoveTax,clearHazard,moveHazard,dragonHoardField,settleDragonHoard,preserveDragonHoard,dragonHoardEncounterReady,beastEncounter,beastRewardKey,beastCombatActive,settleBeastRewards,claimBeastReward,beastRewardOffers,spiderWebs,clearSpiderWebs};
 });
