@@ -36,6 +36,54 @@ test('actual room: Hidden Cache at Q003 Ancient Ruins transfers either printed E
  }finally{for(const socket of sockets)socket.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
 });
 
+test('actual room: each stocked gem comes from one paid Ancient Ruins Hidden Cache', { timeout: 28000 }, async () => {
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-gem-source-room-')),p=await port(),sockets=[];
+ const gems=['LT101','LT102','LT103','LT104'];
+ let child;
+ try {
+  for(const item of gems){
+   const g=game(false);
+   g.activeHero='Aldric';
+   g.lootDeck=[item];
+   g.tiles['1,0']={id:'L005',name:'Ancient Ruins',type:'Ruins',terrain:'Ruins',edges:{W:1},enemies:[],
+    visited:true,revealResolved:true,searchCount:0,searchLimit:2};
+   g.searchDeck=[{id:'SD001',name:'Hidden Cache',elig:['Any'],text:'Draw 1 Loot card.',followUp:'Loot'}];
+   fs.writeFileSync(path.join(dir,item+'.json'),JSON.stringify({state:{game:g,adventureStarted32723:true}}));
+  }
+  child=await start(dir,p);
+  for(const item of gems){
+   const actor=await client(p,item,'Aldric');sockets.push(actor);
+   const peer=await client(p,item,'Rowan');sockets.push(peer);
+   for(const socket of [actor,peer])await socket.wait(socket.send('JOIN',{}),m=>m.type==='ROOM_STATE');
+   assert.equal((await actor.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+   const draw=()=>actor.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:'1,0',eligibleCardIds:['SD001']});
+   assert.equal((await draw()).data.result.pending.card.id,'SD001');
+   const args={canonicalHiddenCache1061:true,id:'gem-cache-'+item};
+   const reward=await actor.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',args);
+   assert.equal(reward.type,'EXPLORATION_COMMAND_ACK',reward.data.reason);
+   assert.equal(reward.data.result.hiddenCacheReward.itemId,item);
+   const paid=(await peer.canonical()).data.game;
+   assert.equal(paid.actions,2);
+   assert.deepEqual(paid.lootDeck,[]);
+   assert.deepEqual(paid.inventory.Aldric,[{key:'loot:'+item,id:item,kind:'loot',qty:1}]);
+   assert.deepEqual(paid.inventory.Rowan,[]);
+   assert.equal((await actor.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',args)).data.duplicate,true);
+   assert.equal((await draw()).type,'EXPLORATION_COMMAND_ACK');
+   const empty=await actor.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',{canonicalHiddenCache1061:true});
+   assert.deepEqual(empty.data.result.hiddenCacheReward,{kind:'loot',itemId:null});
+   const unchanged=(await peer.canonical()).data.game;
+   assert.equal(unchanged.actions,1);
+   assert.deepEqual(unchanged.inventory.Aldric,paid.inventory.Aldric);
+   assert.deepEqual(unchanged.lootDeck,[]);
+   for(const socket of [actor,peer])socket.close();
+  }
+ } finally {
+  for(const socket of sockets)socket.close();
+  await stop(child);
+  fs.rmSync(dir,{recursive:true,force:true});
+ }
+});
+
 test('actual room: committed Explore pays Journal once and gives Tome’s holder the same last-Action choice after restart',{timeout:22000},async()=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-relic-effect-room-')),p=await port(),room='EXPLORATION-RELICS',sockets=[];
  const g=game(false);

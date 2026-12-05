@@ -1,0 +1,139 @@
+'use strict';
+const {test,expect}=require('@playwright/test');
+const {spawn}=require('node:child_process');
+const {once}=require('node:events');
+const {randomUUID}=require('node:crypto');
+const {mkdtempSync,writeFileSync,readFileSync,rmSync}=require('node:fs');
+const {tmpdir}=require('node:os');
+const {join,resolve}=require('node:path');
+const net=require('node:net');
+
+const gems={
+ LT101:'Rough Emerald',LT102:'Polished Sapphire',LT103:'Ruby Gemstone',LT104:'Black Pearl',
+};
+
+let server;
+test.beforeAll(async()=>{
+ const dir=mkdtempSync(join(tmpdir(),'asc-stocked-gems-'));
+ const listener=net.createServer().listen(0,'127.0.0.1');
+ await once(listener,'listening');
+ const {port}=listener.address();
+ await new Promise(done=>listener.close(done));
+ const url=`http://127.0.0.1:${port}/`;
+ const child=spawn(process.execPath,['server.js'],{cwd:resolve(__dirname,'../..'),
+  env:{...process.env,PORT:String(port),ASCENDANCE_DATA_DIR:dir},stdio:['ignore','pipe','pipe']});
+ let output='';
+ for(const stream of [child.stdout,child.stderr])stream.on('data',data=>{output=(output+data).slice(-9000)});
+ server={dir,url,child};
+ await expect.poll(async()=>{
+  if(child.exitCode!==null)throw Error(output);
+  try{return (await fetch(url+'health')).ok}catch(_){return false}
+ },{timeout:15000}).toBe(true);
+});
+test.afterAll(async()=>{
+ if(!server)return;
+ const {dir,child}=server;
+ if(child.exitCode===null&&child.signalCode===null){const ended=once(child,'exit');child.kill('SIGTERM');await ended}
+ rmSync(dir,{recursive:true,force:true});
+});
+
+function prepare({id,ids,online}){
+ init('Q003',online?['Aldric','Lyra']:['Aldric']);
+ const fresh=Object.fromEntries(ids.map(gem=>[gem,g.lootDeck.filter(entry=>entry===gem).length]));
+ if(ids.some(gem=>fresh[gem]!==1))throw Error('Each printed gem must have one physical copy in a fresh campaign.');
+ const ruins=g.pool.find(tile=>tile.id==='L005'),hidden=g.searchDeck.find(card=>card.id==='SD001');
+ if(!ruins||ruins.terrain!=='Ruins'||!hidden||!valid(hidden,ruins))throw Error('Expected the authored Q003 Ancient Ruins and Hidden Cache.');
+ g.tiles={'0,0':{...ruins,revealed:true,revealResolved:true,visited:true,searchCount:0,enemies:[]}};
+ g.pool=g.pool.filter(tile=>tile!==ruins);
+ g.hero={x:0,y:0};
+ if(online)Object.assign(g.lyra,{x:0,y:0,actions:0});
+ g.actions=3;g.activeHero='Aldric';g.searchDeck=[hidden];
+ // Keep all physical copies accounted for and give the eligible random draw one remaining outcome.
+ g.lootDiscard=g.lootDeck.filter(entry=>entry!==id);
+ g.lootDeck=[id];
+ lobbySetMultiplayerControls('local','GEM-CACHE-PROOF','Aldric');lobbyClose();render();
+ const save=serializableGameState();
+ save.adventureStarted32723=save.game.adventureStarted32723=true;
+ return {fresh,save};
+}
+
+function inspect(id,game=g){
+ const count=rows=>rows.filter(row=>row===id||row.id===id).reduce((sum,row)=>sum+Number(row.qty??1),0);
+ return {location:game.tiles['0,0'].id,actions:game.actions,used:game.tiles['0,0'].searchCount||0,
+  stock:count(game.lootDeck),held:count(game.inventory.Aldric),discarded:count(game.lootDiscard),
+  secondHero:count(game.inventory.Lyra||[])};
+}
+
+async function load(page){
+ await page.goto(server.url,{waitUntil:'domcontentloaded'});
+ await page.waitForFunction(()=>window.ascEnemyRuntime1074?.ready()&&window.ascDowntime33622);
+}
+async function joinRoom(page,code,hero){
+ await page.evaluate(({code,hero})=>{lobbySetMultiplayerControls('remote',code,hero);mpFreshNewGame32529=false;mpConnect()},{code,hero});
+ await page.waitForFunction(()=>mpConnected()&&mpJoinReady&&document.body.dataset.ascAdventureActive==='1');
+}
+async function search(page){
+ await page.locator('#search').click();
+ await page.waitForFunction(()=>pSearch?.card?.id==='SD001');
+ await page.locator('#resolveSearch').click();
+ await page.waitForFunction(()=>!pSearch);
+}
+const expected={location:'L005',actions:2,used:1,stock:0,held:1,discarded:0,secondHero:0};
+
+test('LT101–LT104 paid Ancient Ruins Hidden Cache draws each printed sole gem in solo',async({page},info)=>{
+ test.setTimeout(80000);
+ page.on('dialog',dialog=>dialog.dismiss());
+ await load(page);
+ const proof=[];
+ for(const [id,name] of Object.entries(gems))await test.step(name,async()=>{
+  const {fresh}=await page.evaluate(prepare,{id,ids:Object.keys(gems),online:false});
+  const before=await page.evaluate(inspect,id);
+  expect(before).toEqual({...expected,actions:3,used:0,stock:1,held:0});
+  await search(page);
+  await expect.poll(()=>page.evaluate(inspect,id)).toEqual(expected);
+  const saved=await page.evaluate(()=>buildSaveFile('Paid Ancient Ruins Gem'));
+  await page.evaluate(file=>{closeInventory();applyLoadedSave(file);lobbyClose()},saved);
+  await expect.poll(()=>page.evaluate(inspect,id)).toEqual(expected);
+  proof.push({id,name,fresh,before,after:await page.evaluate(inspect,id)});
+ });
+ await info.attach('gem-source-proof',{body:JSON.stringify(proof),contentType:'application/json'});
+});
+
+test('LT101–LT104 paid Ancient Ruins Hidden Cache transfers each gem once in two authenticated clients',async({browser},info)=>{
+ test.setTimeout(145000);
+ const [owner,peer]=await Promise.all([browser.newPage(),browser.newPage()]);
+ const proof=[];
+ const messages=[];
+ owner.on('websocket',socket=>{
+  for(const [event,direction] of [['framesent','sent'],['framereceived','received']])socket.on(event,({payload})=>{
+   const message=JSON.parse(String(payload));
+   if(message.type.startsWith('EXPLORATION_COMMAND'))messages.push({direction,...message});
+  });
+ });
+ try{
+  for(const [id,name] of Object.entries(gems))await test.step(name,async()=>{
+   await Promise.all([load(owner),load(peer)]);
+   const {fresh,save}=await owner.evaluate(prepare,{id,ids:Object.keys(gems),online:true});
+   const code=`GEMCACHE${randomUUID()}`.toUpperCase(),file=join(server.dir,`${code}.json`);
+   writeFileSync(file,JSON.stringify({room:code,state:save}));
+   await joinRoom(owner,code,'Aldric');await joinRoom(peer,code,'Lyra');
+   await owner.evaluate(()=>ascRoomTurn33618.claim());
+   await owner.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Aldric');
+   const before=await owner.evaluate(inspect,id),start=messages.length;
+   expect(before).toEqual({...expected,actions:3,used:0,stock:1,held:0});
+   await search(owner);
+   for(const page of [owner,peer])await expect.poll(()=>page.evaluate(inspect,id)).toEqual(expected);
+   const command=messages.slice(start).find(row=>row.direction==='sent'&&row.data.op==='SEARCH_RESOLVE');
+   expect(command?.data.canonicalHiddenCache1061).toBe(true);
+   const receipt=messages.slice(start).find(row=>row.type==='EXPLORATION_COMMAND_ACK'&&row.data.id===command.data.id);
+   expect(receipt?.data.result.hiddenCacheReward.itemId).toBe(id);
+   await owner.evaluate(command=>mpSend('EXPLORATION_COMMAND',command),command.data);
+   await expect.poll(()=>messages.slice(start).some(row=>row.type==='EXPLORATION_COMMAND_ACK'&&row.data.id===command.data.id&&row.data.duplicate)).toBe(true);
+   expect(inspect(id,JSON.parse(readFileSync(file,'utf8')).state.game)).toEqual(expected);
+   proof.push({id,name,fresh,before,after:await peer.evaluate(inspect,id),receipt:receipt.data.result.hiddenCacheReward});
+  });
+ }finally{
+  await info.attach('gem-source-proof',{body:JSON.stringify(proof),contentType:'application/json'});
+  await Promise.all([owner.close(),peer.close()]);
+ }
+});

@@ -7,7 +7,7 @@ const rewards=require('../public/quest-rewards-rules-33622.js');
 const encounter=require('../public/encounter-effects-v1070.js');
 const encounterDeck=require('../public/encounter-deck-rules-33624.js');
 const firstVisitCaches=require('../server/first-visit-cache-1061.js');
-const directlySourcedLoot=['LT031','LT037','LT038','LT039','LT040','LT041','LT042','LT043','LT044','LT045','LT047','LT049','LT051','LT052','LT054','LT055','LT058','LT062','LT064','LT065','LT067','LT068','LT069','LT070','LT072','LT073','LT082','LT084','LT086','LT087','LT089','LT093','LT094','LT098','LT100','LT105','LT106','LT135','LT155','LT160','LT191'];
+const directlySourcedLoot=['LT031','LT037','LT038','LT039','LT040','LT041','LT042','LT043','LT044','LT045','LT047','LT049','LT051','LT052','LT054','LT055','LT056','LT058','LT059','LT060','LT062','LT064','LT065','LT067','LT068','LT069','LT070','LT072','LT073','LT082','LT084','LT086','LT087','LT089','LT093','LT094','LT098','LT100','LT101','LT102','LT103','LT104','LT105','LT106','LT135','LT155','LT160','LT191'];
 
 function game(){
  return {gold:10,phase:'End Phase',partyHeroes:['Rowan','Lyra'],inventory:{Rowan:[]},campaign:{downtime:true,currentQuest:'Q003',day:4,lastQuestOutcome:{quest:'Q003',day:4,outcome:'Failed'}}};
@@ -193,6 +193,25 @@ test('legacy Gather cannot create the named campaign rewards or finite refinemen
   const result=rules.act(g,'Rowan','Gather',profession,{random:()=>0.999});
   assert.equal(result.materialIds.length,2);assert.equal(result.materialIds.some(id=>directlySourcedLoot.includes(id)),false);
   assert.deepEqual(g.lootDeck,directlySourcedLoot);assert.equal(g.inventory.Rowan.some(row=>directlySourcedLoot.includes(row.id)),false);
+ }
+});
+
+test('Gather preserves older held and spent gems and cannot mint any of their four stocked copies',()=>{
+ const gems=['LT101','LT102','LT103','LT104'];
+ const item=(id,qty)=>({key:'loot:'+id,kind:'loot',id,qty});
+ for(const profession of rules.professions){
+  const g=game();
+  g.campaign.professionMastery3280={[profession]:10};
+  const holdings=gems.map(id=>item(id,2));
+  g.inventory.Rowan=structuredClone(holdings);
+  g.lootDeck=[...gems];
+  g.lootDiscard=[...gems];
+  assert.ok(rules.gatherPool(g,profession).every(id=>!gems.includes(id)));
+  const result=rules.act(g,'Rowan','Gather',profession,{random:()=>0.999});
+  assert.ok(result.materialIds.every(id=>!gems.includes(id)));
+  assert.deepEqual(g.inventory.Rowan.filter(row=>gems.includes(row.id)),holdings);
+  assert.deepEqual(g.lootDeck,gems);
+  assert.deepEqual(g.lootDiscard,gems);
  }
 });
 
