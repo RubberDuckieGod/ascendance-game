@@ -956,7 +956,7 @@ button:active:not(:disabled){transform:translateY(1px)}
 <div class="panel"><b id="heroSummaryName">Sir Aldric</b><div class="stats" style="margin-top:8px"><div>Health <b id="hp"></b></div><div>Armor <b id="armorStat"></b></div><div>Attack <b id="attackStat"></b></div><div>Range <b id="rangeStat"></b></div><div id="weaponStatRow">Weapon <b id="weaponStat">+2</b></div></div><div style="margin-top:8px">Actions <b id="acts"></b></div><div style="margin-top:6px"><span class="muted">STATUS:</span> <span id="heroSummaryStatuses"></span></div><div>Party Gold <b id="gold"></b></div><div>Kills <b id="kills"></b></div><div class="quickAccessBtns"><button id="inventoryBtn" onclick="openInventoryScreen('inventory')">Inventory</button><button onclick="openInventoryScreen('merchant')">Merchant</button><button onclick="openInventoryScreen('crafting')">Crafting</button><button onclick="openInventoryScreen('downtime')">Downtime</button></div></div>
 <div class="panel" id="locPanel"></div>
 <div class="panel modalish hidden" id="locDraw"><div class="muted">RANDOM LOCATION DRAW</div><h3 id="locName"></h3><div id="placeInfo"></div><div class="choices" id="placements"></div><button type="button" id="explorerCompass1061" hidden>Use Explorer’s Compass</button><div class="muted" id="locSkipped"></div></div>
-<div class="panel modalish hidden" id="searchDraw"><div class="muted">SEARCH DECK — PROTOTYPE CARD</div><h3 id="searchName"></h3><div>Eligibility: <b id="elig"></b></div><div class="panel" id="searchEffect" style="margin-top:9px"></div><div class="muted" id="searchSkipped"></div><div id="packSearchChoice1061" class="hidden" style="margin-top:9px"><div id="packSearchLoot1061" class="muted" style="margin-bottom:7px"></div><label for="packSearchPayment1061">Choose one hand card to discard or lose 5 Gold</label><select id="packSearchPayment1061" style="display:block;width:100%;margin-top:6px"></select><button type="button" id="packSearchConfirm1061" class="primary" style="width:100%;margin-top:8px" disabled>Confirm Choice</button></div><button class="primary" id="resolveSearch" style="width:100%;margin-top:8px">Resolve Search Card</button><button id="cancelSearch" style="width:100%;margin-top:6px">Cancel Search (refund Action)</button></div>
+<div class="panel modalish hidden" id="searchDraw"><div class="muted">SEARCH DECK — PROTOTYPE CARD</div><h3 id="searchName"></h3><div>Eligibility: <b id="elig"></b></div><div class="panel" id="searchEffect" style="margin-top:9px"></div><div class="muted" id="searchSkipped"></div><div id="scatteredDebrisOptions1061" class="hidden" style="margin-top:9px"></div><div id="packSearchChoice1061" class="hidden" style="margin-top:9px"><div id="packSearchLoot1061" class="muted" style="margin-bottom:7px"></div><label for="packSearchPayment1061">Choose one hand card to discard or lose 5 Gold</label><select id="packSearchPayment1061" style="display:block;width:100%;margin-top:6px"></select><button type="button" id="packSearchConfirm1061" class="primary" style="width:100%;margin-top:8px" disabled>Confirm Choice</button></div><button class="primary" id="resolveSearch" style="width:100%;margin-top:8px">Resolve Search Card</button><button id="cancelSearch" style="width:100%;margin-top:6px">Cancel Search (refund Action)</button></div>
 <div class="panel modalish hidden" id="encPanel"><div class="muted">TRAVEL ENCOUNTER</div><h3 id="encName"></h3><div>Severity: <b id="severity"></b></div><div class="panel" id="encEffect" style="margin-top:9px"></div><button class="primary" id="resolveEnc" style="width:100%">Resolve Encounter</button></div>
 <div class="panel modalish hidden" id="enemyPanel" role="dialog" aria-labelledby="enemyName" tabindex="-1"><button id="closeEnemy" aria-label="Close enemy details" style="float:right">×</button><div class="muted">ENEMY DETAILS</div><h3 id="enemyName"></h3><div class="stats" id="enemyStats"></div></div>
 <div class="panel"><div>Location Pool <b id="pool"></b></div><div>Search Deck <b id="searchCount"></b></div><div>Encounter Deck <b id="encCount"></b></div></div>
@@ -2929,7 +2929,7 @@ function applySerializedGameState(payload){
  $('#locDraw').classList.add('hidden');
  if(pEnc){$('#encPanel').classList.remove('hidden');$('#encName').textContent=pEnc.card?.name||'Encounter';let sev=pEnc.severity??pEnc.roll,base=pEnc.baseRoll??sev,mod=pEnc.worldModifier??(sev-base);$('#severity').textContent=`${sev}${mod?` (d6 ${base} ${mod>0?'+':''}${mod} World Event)`:''}`+ambushSeverityLabel1061(pEnc.ambush1061);$('#encEffect').textContent=pEnc.text||''}else $('#encPanel').classList.add('hidden');
  if(pSearch){$('#searchDraw').classList.remove('hidden');$('#searchName').textContent=pSearch.card?.name||'Search';$('#elig').textContent=(pSearch.card?.elig||[]).join(' / ');$('#searchEffect').textContent=pSearch.card?.text||''}else $('#searchDraw').classList.add('hidden');
- paintPackSearchChoice1061();
+ paintScatteredDebris1061();paintPackSearchChoice1061();
  if(pendingExplore32738){
    pLoc=pendingExplore32738.tile;skipLoc=pendingExplore32738.skipped;g.pendingExploreHero3257=pendingExplore32738.hero;g.specialLocationReveal=pendingExplore32738.special||null;g.caseAreaRevealPending=!!pendingExplore32738.caseArea;
    const hero=pendingExplore32738.hero,origin=heroPos(hero),opts=legal(pLoc,origin);
@@ -4267,6 +4267,7 @@ async function startFreeLocationSearch(searchHero,x,y,options={}){
  if(consumeSearch&&searchTile.searchCount>=searchTile.searchLimit){log(`${source}: ${searchTile.name} has already reached its Search limit.`);return}
  // A reveal may Search the committed tile before the placement handler clears its prompt.
  if(pSearch||pEnc||pLoc&&pLoc!==searchTile){log('FORGOTTEN REMAINS: another resolution is already pending.');return}
+ if(window.ascScatteredDebris1061?.applies(searchTile,consumeSearch))return beginScatteredDebris1061(searchHero,x,y,{free:true,source,consumeSearch});
  skipSearch=[];
  log(`SEARCH (${searchHero}, FREE): ${searchTile.name} · Source: ${source}${consumeSearch?'':' · does not consume Location Search'}.`);
  while(g.searchDeck.length){
@@ -4280,7 +4281,7 @@ async function startFreeLocationSearch(searchHero,x,y,options={}){
  }
  g.searchDeck=shuffle(skipSearch);skipSearch=[];pSearch=null;$('#searchDraw').classList.add('hidden');log(`${source}: no eligible Search card; Search Deck restored.`);render()
 }
-async function search(){if(window.ascFirstVisit1061?.ritualSearchBlocked(activeTile()))return;if(!mpCanControl(activeName())){log(`MULTIPLAYER: ${mpRole} cannot act for ${activeName()}.`);return}if($('#search').disabled)return;g.difficultPrepared=false;if(controlledHero()==='Lyra')g.lyra.difficultPrepared=false;let sp=activePos(),searchHero=controlledHero();spendActiveAction(1);skipSearch=[];let searchTile=g.tiles[key(sp.x,sp.y)];log(`SEARCH (${searchHero}): ${searchTile.name}.`);
+async function search(){if(window.ascFirstVisit1061?.ritualSearchBlocked(activeTile()))return;if(!mpCanControl(activeName())){log(`MULTIPLAYER: ${mpRole} cannot act for ${activeName()}.`);return}if($('#search').disabled)return;g.difficultPrepared=false;if(controlledHero()==='Lyra')g.lyra.difficultPrepared=false;let sp=activePos(),searchHero=controlledHero(),searchTile=g.tiles[key(sp.x,sp.y)];if(window.ascScatteredDebris1061?.applies(searchTile))return beginScatteredDebris1061(searchHero,sp.x,sp.y);spendActiveAction(1);skipSearch=[];log(`SEARCH (${searchHero}): ${searchTile.name}.`);
  // 3.27.39: Search deck eligibility scan must be atomic. The old 120ms await after
  // every ineligible card allowed a multiplayer STATE echo to replace g mid-search,
  // which could strand the action after logging only "not eligible".
@@ -5234,6 +5235,57 @@ function searchResolveWorkbook(state,c,t){let h=state.hero,id=c.id,trigger=null;
  }
  return trigger
 }
+function paintScatteredDebris1061(){
+ const box=$('#scatteredDebrisOptions1061'),offer=pSearch?.scatteredDebris1061;
+ const active=!!offer?.cards,wasActive=!box.classList.contains('hidden');
+ box.classList.toggle('hidden',!active);
+ if(!active){
+  if(wasActive)$('#resolveSearch').disabled=false;
+  return;
+ }
+ $('#resolveSearch').disabled=true;
+ $('#searchName').textContent='Scattered Debris';
+ $('#elig').textContent='Old Battlefield';
+ $('#searchEffect').textContent='Choose one Search card to resolve. The other is discarded.';
+ if(box.dataset.token===offer.token)return;
+ box.dataset.token=offer.token;
+ box.replaceChildren();
+ offer.cards.forEach((card,index)=>{
+  const button=document.createElement('button');
+  button.type='button';
+  button.style.cssText='display:block;text-align:left;width:100%;margin:6px 0';
+  const title=document.createElement('strong'),text=document.createElement('span');
+  title.textContent=card.name;text.style.display='block';text.textContent=card.text;
+  button.append(title,text);
+  button.onclick=()=>window.ascChooseScatteredDebris1061({token:offer.token,index});
+  box.append(button);
+ });
+}
+function beginScatteredDebris1061(hero,x,y,{free=false,source='Search',consumeSearch=true}={}){
+ const rules=window.ascScatteredDebris1061,tile=g.tiles[key(x,y)],site=rules.site(tile);
+ const travel=window.ascSearchTravelGold1061;
+ const {cards,skipped}=rules.reserve(g,site,shuffle,card=>valid(card,site)&&(!travel?.handles(card.id)||travel.eligible(card.id,site)));
+ if(!cards.length){log('Old Battlefield: no eligible Search card.');render();mpScheduleState();return false;}
+ const token=crypto.randomUUID?.()||('debris-'+Math.random().toString(36).slice(2));
+ pSearch={hero,x,y,free,source,consumeSearch};
+ rules.open(pSearch,cards,token);
+ skipSearch=skipped;
+ if(!free)spendActiveAction(1);
+ $('#searchDraw').classList.remove('hidden');
+ $('#searchSkipped').textContent=skipped.length?'Temporarily skipped: '+skipped.map(card=>card.name).join(', '):'';
+ if(pSearch.card)showScatteredDebrisCard1061(pSearch.card);
+ paintScatteredDebris1061();render();mpScheduleState();
+ setTimeout(()=>$('#searchDraw').scrollIntoView({block:'center'}),50);
+ return true;
+}
+function showScatteredDebrisCard1061(card){
+ $('#searchName').textContent=card.name;$('#elig').textContent=card.elig.join(' / ');$('#searchEffect').textContent=card.text;
+}
+window.ascChooseScatteredDebris1061=function(choice){
+ if(!window.ascScatteredDebris1061.choose(pSearch,choice))return false;
+ showScatteredDebrisCard1061(pSearch.card);
+ paintScatteredDebris1061();render();mpScheduleState();return true;
+};
 function packSearchCards1061(hero){
  if(hero==='Aldric')return {hand:g.heroHand??=[],discard:g.heroDiscard??=[]};
  if(hero==='Lyra')return {hand:g.lyraHand??=[],discard:g.lyraDiscard??=[]};
@@ -5287,7 +5339,7 @@ function describePackSearchReward1061(hero,reward){
  }
 }
 resolveSearch=function(packChoice){
- if(!pSearch)return;
+ if(!pSearch||pSearch.scatteredDebris1061?.cards)return false;
  const state=pSearch,c=state.card||state,t=g.tiles[key(state.x,state.y)],rules=window.ascSearchPackCache1061;
  const q002Manifest=!state.packChoice1061&&window.ascLocationQuestRules33627.claimQ002Manifest(g,t);
  let trigger=false;
@@ -5317,8 +5369,11 @@ resolveSearch=function(packChoice){
  if(state.consumeSearch!==false){t.searchCount++;log(`${t.name} Search ${t.searchCount}/${t.searchLimit}.`)}
  else log(`${state.source||'Reveal Effect'}: Search card resolved without consuming ${t.name}'s Search limit (${t.searchCount}/${t.searchLimit}).`);
  if(!rules?.handles(c.id)&&t.id==='L036'&&!t.wellStockedCabinUsed){t.wellStockedCabinUsed=true;drawItemLootForHero(state.hero)}
- g.searchDeck.push(...skipSearch,c);shuffle(g.searchDeck);skipSearch=[];pSearch=null;
- paintPackSearchChoice1061();$('#searchDraw').classList.add('hidden');log('Skipped Search cards returned; deck shuffled.');
+ if(state.scatteredDebris1061){
+  if(!state.roomAuthority3305)window.ascScatteredDebris1061.settle(g,state,{shuffle,skipped:skipSearch});
+ }else{g.searchDeck.push(...skipSearch,c);shuffle(g.searchDeck)}
+ skipSearch=[];pSearch=null;
+ paintScatteredDebris1061();paintPackSearchChoice1061();$('#searchDraw').classList.add('hidden');log('Skipped Search cards returned; deck shuffled.');
  if(trigger)searchStartEncounter(state,c,trigger.mod||0,trigger.after||null);else render();
  mpScheduleState();
 }
@@ -5837,7 +5892,7 @@ const _renderAdventureLog3255=renderAdventureLog;renderAdventureLog=function(){_
 function rebindResolutionButtons3255(){let a=$('#resolveSearch'),b=$('#resolveEnc');if(a)a.onclick=()=>resolveSearch();if(b)b.onclick=()=>resolveEnc()}
 
 // Correct refunds for every Hero, not only the original three-Hero prototype.
-const _cancelSearch3255=cancelSearch;cancelSearch=function(){if(!pSearch)return;let wasFree=!!pSearch.free,h=pSearch.hero;const card=pSearch.card||pSearch;g.searchDeck.push(...skipSearch,window.ascSearchPackCache1061?.handles(card.id)?card:pSearch);shuffle(g.searchDeck);skipSearch=[];pSearch=null;if(!wasFree)searchActions(h,1);$('#searchDraw').classList.add('hidden');log(wasFree?'Free Search cancelled; Search Deck restored and shuffled.':'Search cancelled. Action refunded to '+heroDisplayName(h)+'; Search Deck restored and shuffled.');render();mpScheduleState()};
+const _cancelSearch3255=cancelSearch;cancelSearch=function(){if(!pSearch)return;let wasFree=!!pSearch.free,h=pSearch.hero;const card=pSearch.card||pSearch;if(pSearch.scatteredDebris1061)window.ascScatteredDebris1061.settle(g,pSearch,{cancel:true,shuffle,skipped:skipSearch});else{g.searchDeck.push(...skipSearch,window.ascSearchPackCache1061?.handles(card.id)?card:pSearch);shuffle(g.searchDeck)}skipSearch=[];pSearch=null;paintScatteredDebris1061();if(!wasFree)searchActions(h,1);$('#searchDraw').classList.add('hidden');log(wasFree?'Free Search cancelled; Search Deck restored and shuffled.':'Search cancelled. Action refunded to '+heroDisplayName(h)+'; Search Deck restored and shuffled.');render();mpScheduleState()};
 
 // Combine a printed Search modifier and any pending modifier once for each rolled Encounter.
 const _encounterSeverityResolution3255=encounterSeverityResolution;
@@ -7216,7 +7271,7 @@ extraEnemyEntryReactionWindow=async function(en,p,route){let t=p?.t||g.tiles[key
     day:c.day??c.campaignDay??g.day??'—',
     roster:[...new Set((Array.isArray(g.campaignRoster32534)&&g.campaignRoster32534.length?g.campaignRoster32534:(g.partyHeroes||[])).filter(h=>HEROES.includes(h)))],
     away:[...new Set((Array.isArray(g.awayHeroes32534)?g.awayHeroes32534:[]).filter(h=>HEROES.includes(h)))],
-    ...(!scoutKitRoomMode1061()&&pSearch?.packChoice1061?{packSearch1061:clone42({pSearch,skipSearch})}:{}),
+    ...(!scoutKitRoomMode1061()&&(pSearch?.scatteredDebris1061||pSearch?.packChoice1061)?{searchChoice1061:clone42({pSearch,skipSearch})}:{}),
     game:clone42(g)
    };
  }
@@ -7257,9 +7312,10 @@ extraEnemyEntryReactionWindow=async function(en,p,route){let t=p?.t||g.tiles[key
       let list=read42(),s=list[idx];if(!s)return;
       if(btn.dataset.act==='continue'){
         if(!s.game)return;
-        if(!scoutKitRoomMode1061()&&(s.packSearch1061||pSearch?.packChoice1061)){
+        const savedSearch=s.searchChoice1061||s.packSearch1061;
+        if(!scoutKitRoomMode1061()&&(savedSearch||pSearch?.scatteredDebris1061||pSearch?.packChoice1061)){
          pSearch=null;
-         applySerializedGameState({game:clone42(s.game),pending:clone42(s.packSearch1061||{})});
+         applySerializedGameState({game:clone42(s.game),pending:clone42(savedSearch||{})});
         }else {g=clone42(s.game);render();}
         mpLastSent='';mpScheduleState();o.remove();return;
       }
@@ -10815,8 +10871,8 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
    try{
      if(p.kind==='scoutKit1061')restoreRoomScoutKit1061(p);
      else if(p.kind==='scoutTrackingMap1061')window.ascScoutTrackingMapRuntime1061?.roomOffer(p.scoutTrackingMapChoice1061);
-     else if(p.kind==='search'&&(!pSearch||p.packChoice1061||pSearch.packChoice1061)){
-       let [x,y]=String(p.tileKey||'0,0').split(',').map(Number);pSearch={card:clone(p.card),hero:p.hero,x,y,free:!!p.free,consumeSearch:p.consumeSearch,source:p.source,roomAuthority3305:true,lostHistory1058:p.lostHistory1058,directReward1058:p.directReward1058,packChoice1061:p.packChoice1061};skipSearch=clone(p.skipped||[]);
+     else if(p.kind==='search'&&(!pSearch||p.scatteredDebris1061||p.packChoice1061||pSearch.packChoice1061)){
+       let [x,y]=String(p.tileKey||'0,0').split(',').map(Number);pSearch={card:clone(p.card),hero:p.hero,x,y,free:!!p.free,consumeSearch:p.consumeSearch,source:p.source,roomAuthority3305:true,lostHistory1058:p.lostHistory1058,directReward1058:p.directReward1058,packChoice1061:p.packChoice1061,scatteredDebris1061:p.scatteredDebris1061};skipSearch=clone(p.skipped||[]);
        $('#searchDraw').classList.remove('hidden');$('#searchName').textContent=p.card?.name||'Search';$('#elig').textContent=(p.card?.elig||[]).join(' / ');$('#searchEffect').textContent=p.card?.text||'';$('#searchSkipped').textContent=skipSearch.length?'Temporarily skipped: '+skipSearch.map(x=>x.name).join(', '):'Top card was eligible.';
      }else if(p.kind==='encounter'&&!resolvingEncounter3306&&(!pEnc||!pEnc.roomAuthority3305||pEnc.roomHero3300!==mpRole||cardKey(pEnc.card)!==cardKey(p.card)||pEnc.encounterSerial33621!==p.encounterSerial33621||pEnc.roomWaiting3305||pEnc.baseRoll!==p.baseRoll||pEnc.severity!==p.severity||pEnc.text!==p.text||pEnc.forewarned1058!==!!p.forewarned1058||!!pEnc.ancientWisdom1061!==!!p.ancientWisdom1061||JSON.stringify(pEnc.truePaths33621)!==JSON.stringify(p.truePaths33621))){
        const regionalPressureLabel=window.ascEncounterEffects1070?.pressureLabel(p)||'';
@@ -10838,7 +10894,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
  function apply(data,reason='server'){
    if(!data||!g)return false;const incoming=Number(data.seq||0);if(incoming<exploreSeq){diag('EXPLORATION_STATE_OLD_IGNORED_3305',{incoming,current:exploreSeq,reason});return false}exploreSeq=Math.max(exploreSeq,incoming);
    try{
-     g.pool=clone(data.pool||[]);g.searchDeck=clone(data.searchDeck||[]);g.encDeck=clone(data.encDeck||[]);g.encDiscard=clone(data.encDiscard||[]);g.tiles=g.tiles||{};
+     g.pool=clone(data.pool||[]);g.searchDeck=clone(data.searchDeck||[]);if(Array.isArray(data.partySearchDiscard1058))g.partySearchDiscard1058=clone(data.partySearchDiscard1058);g.encDeck=clone(data.encDeck||[]);g.encDiscard=clone(data.encDiscard||[]);g.tiles=g.tiles||{};
      if(Array.isArray(data.explorationDiscard3304))g.explorationDiscard3304=clone(data.explorationDiscard3304);
      if(Object.hasOwn(data,'compassUsed1061'))(g.relicQuest3304??={}).compassUsed=clone(data.compassUsed1061);
      if(Object.hasOwn(data,'explorationRelics1061')){
@@ -10853,7 +10909,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
      for(const [k,src] of Object.entries(authoritative)){if(!g.tiles[k]){g.tiles[k]=clone(src);g.tiles[k].enemies=[]}else tileCoreApply(g.tiles[k],src)}
      scoutKitRoomScope1061=mpRoom;
      window.ascScoutCompassRuntime1061?.sync(data.pathfinder1061,data.round);
-     roomPending=clone(data.pendingByHero||{});if(Object.hasOwn(data,'firstVisit1061')){if(data.firstVisit1061)g.firstVisit1061=clone(data.firstVisit1061);else delete g.firstVisit1061}clearOwnedUiIfServerCleared();restorePendingUi();paintPackSearchChoice1061();diag('EXPLORATION_STATE_APPLIED_3305',{reason,seq:exploreSeq,round:data.round,pool:g.pool.length,search:g.searchDeck.length,enc:g.encDeck.length,pending:Object.keys(roomPending)});try{render()}catch(_){}return true;
+     roomPending=clone(data.pendingByHero||{});if(Object.hasOwn(data,'firstVisit1061')){if(data.firstVisit1061)g.firstVisit1061=clone(data.firstVisit1061);else delete g.firstVisit1061}clearOwnedUiIfServerCleared();restorePendingUi();paintScatteredDebris1061();paintPackSearchChoice1061();diag('EXPLORATION_STATE_APPLIED_3305',{reason,seq:exploreSeq,round:data.round,pool:g.pool.length,search:g.searchDeck.length,enc:g.encDeck.length,pending:Object.keys(roomPending)});try{render()}catch(_){}return true;
    }catch(e){diag('EXPLORATION_STATE_ERROR_3305',{reason,error:String(e?.stack||e)});return false}
  }
  globalThis.ascExplorationCommand33615=sendCommand;
@@ -10936,6 +10992,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
  window.search=async function(){
    if(!remote())return searchBefore.apply(this,arguments);if(waitingSearch)return;let hero=controlledHero(),pos={...activePos()},tile=g.tiles[key(pos.x,pos.y)],eligible=eligibleSearch(tile);waitingSearch=true;
    try{const ack=await sendCommand('SEARCH_DRAW',{tileKey:key(pos.x,pos.y),eligibleCardIds:eligible,free:false,source:'Search'});if(!ack||ack.rejected){if(ack?.reason)log(`ROOM SEARCH: ${ack.reason}`);return}if(ack.exploration)apply(ack.exploration,'search-draw-ack');if(ack.turn?.actions)for(const [hh,aa] of Object.entries(ack.turn.actions)){try{if(hh==='Aldric')g.actions=aa;else if(hh==='Lyra')g.lyra.actions=aa;else if(hh==='Seraphine')g.seraphine.actions=aa;else{let ss=runtimeHeroState(hh);if(ss)ss.actions=aa}}catch(_){}}const pending=ack.result?.pending||ack.exploration?.pendingByHero?.[hero];if(!pending){if(ack.result?.noEligible){log('No eligible Search card; no Action is spent.');render()}return}
+     if(pending.scatteredDebris1061)return true;
      const rest=clone(g.searchDeck||[]);g.searchDeck=[clone(pending.card),...rest];pSearch=null;skipSearch=[];const spend3310=window.spendActiveAction;window.spendActiveAction=()=>true;let out;try{out=await searchBefore.apply(this,arguments)}finally{window.spendActiveAction=spend3310}if(pSearch){pSearch.roomAuthority3305=true;skipSearch=clone(pending.skipped||[])}return out;
    }finally{waitingSearch=false}
  };
@@ -10943,8 +11000,21 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
  window.startFreeLocationSearch=async function(hero,x,y,options={}){
    if(!remote())return freeSearchBefore.apply(this,arguments);if(waitingSearch)return;const tile=g.tiles[key(x,y)];if(!tile)return;const consumeSearch=options?.consumeSearch!==false,source=String(options?.source||'Forgotten Remains');waitingSearch=true;
    try{const ack=await sendCommand('SEARCH_DRAW',{tileKey:key(x,y),eligibleCardIds:eligibleSearch(tile),free:true,source,consumeSearch});if(!ack||ack.rejected)return;if(ack.exploration)apply(ack.exploration,'free-search-draw-ack');const pending=ack.result?.pending||ack.exploration?.pendingByHero?.[hero];if(!pending){if(ack.result?.noEligible){log(`${source}: no eligible Search card; no Action was spent.`);render()}return}
+     if(pending.scatteredDebris1061)return true;
      const rest=clone(g.searchDeck||[]);g.searchDeck=[clone(pending.card),...rest];pSearch=null;skipSearch=[];const out=await freeSearchBefore.call(this,hero,x,y,{source,consumeSearch});if(pSearch){pSearch.roomAuthority3305=true;pSearch.consumeSearch=consumeSearch;pSearch.source=source;skipSearch=clone(pending.skipped||[])}return out;
    }finally{waitingSearch=false}
+ };
+ const chooseScatteredDebris=window.ascChooseScatteredDebris1061;
+ let choosingScatteredDebris=false;
+ window.ascChooseScatteredDebris1061=async function(choice){
+   if(!remote())return chooseScatteredDebris(choice);
+   if(choosingScatteredDebris||ownPending()?.scatteredDebris1061?.token!==choice.token)return false;
+   choosingScatteredDebris=true;
+   try{
+    const ack=await sendCommand('SEARCH_RESOLVE',{scatteredDebrisPick1061:choice});
+    if(!ack||ack.rejected){if(ack?.reason)log(ack.reason);return false}
+    return apply(ack.exploration,'scattered-debris-pick');
+   }finally{choosingScatteredDebris=false}
  };
  const cancelSearchBefore=window.cancelSearch;
  window.cancelSearch=async function(){
@@ -11053,6 +11123,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
    }finally{resolvingPackCache1061=false}
  }
  window.resolveSearch=async function(packChoice){
+   if(pSearch?.scatteredDebris1061?.cards)return false;
    if(cardKey(pSearch?.card)==='SD069'&&(scoutKitRoomMode1061()||pSearch.roomAuthority3305))return resolveGoblinSignalSearch1061();
    if(!(remote()&&pSearch?.roomAuthority3305))return resolveSearchBefore.apply(this,arguments);
    if(cardKey(pSearch.card)==='SD004')return resolveOldSupplyCrate();
@@ -11512,6 +11583,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
 <script src="search-shortcut-rules-1061.js"></script>
 <script src="search-gold-rewards-1061.js"></script>
 <script src="search-pack-cache-1061.js"></script>
+<script src="scattered-debris-1061.js"></script>
 <script src="scout-kit-rules-1061.js"></script>
 <script src="scout-tracking-map-rules-1061.js"></script>
 <script src="scout-tracking-map-runtime-1061.js"></script>
