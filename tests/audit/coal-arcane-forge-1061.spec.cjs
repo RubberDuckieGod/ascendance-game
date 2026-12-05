@@ -43,10 +43,10 @@ const craftTest = test.extend({
 });
 
 async function seed(page, server, { completed = true, equipped = false, smelt = false, disabled = false,
-  stormwoven = false, stock = true, online = false, earnResin = false } = {}) {
+  stormwoven = false, stock = true, online = false, earnResin = false, flamingSword = false } = {}) {
   await page.goto(server.url, { waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => window.ascDowntime33622 && window.ascFirstVisitRuntime1061?.ready?.());
-  return page.evaluate(({ completed, equipped, smelt, disabled, stormwoven, stock, online, earnResin }) => {
+  return page.evaluate(({ completed, equipped, smelt, disabled, stormwoven, stock, online, earnResin, flamingSword }) => {
     init('Q025', online ? ['Aldric', 'Lyra'] : ['Aldric']);
     g.campaign.instanceId32537 = 'coal-arcane-forge-audit';
     if (!ascMasterworksDowntimeCapability1061.activateFresh(g)) throw Error('The fixture did not activate Masterworks.');
@@ -70,7 +70,8 @@ async function seed(page, server, { completed = true, equipped = false, smelt = 
     g.gold = 300;
     g.lootDiscard = [];
     // The fixture starts with materials already carried into Downtime.
-    const materials = stormwoven ? [['LT062', 1], ['LT064', 2], ['LT102', 1]]
+    const materials = flamingSword ? [['LT039', 3], ['LT103', 1], ['LT065', 1], ['LT034', 2]]
+      : stormwoven ? [['LT062', 1], ['LT064', 2], ['LT102', 1]]
       : smelt ? [['LT031', 2], ['LT034', 2]]
       : [['LT039', 1], ...(earnResin ? [] : [['LT065', 2]]), ['LT034', 2], ['LT049', 1]];
     for (const [id, count] of materials) {
@@ -81,7 +82,7 @@ async function seed(page, server, { completed = true, equipped = false, smelt = 
       }
       addInventoryItem('Aldric', id, 'loot', count);
     }
-    if (!smelt) {
+    if (!smelt && !flamingSword) {
       const copies = g.equipmentDecks.Uncommon;
       const base = stormwoven ? 'EQ087' : 'EQ054';
       const index = copies.indexOf(base);
@@ -90,7 +91,10 @@ async function seed(page, server, { completed = true, equipped = false, smelt = 
       if (equipped) g.equipped.Aldric[stormwoven ? 'Armor' : 'Weapon'] = base;
       else addInventoryItem('Aldric', base, 'equipment', 1);
     }
-    if (stormwoven && !stock) g.equipmentDecks.Epic = g.equipmentDecks.Epic.filter(id => id !== 'EQ090');
+    if (!stock && (stormwoven || flamingSword)) {
+      const result = stormwoven ? 'EQ090' : 'EQ006';
+      g.equipmentDecks.Epic = g.equipmentDecks.Epic.filter(id => id !== result);
+    }
     lobbySetMultiplayerControls('local', 'LOCAL-COAL-ARCANE-FORGE', 'Aldric');
     lobbyClose();
     if (smelt && !ascFirstVisit1061.entry(g, '0,1', 'Aldric')) throw Error('Could not enter the First Smelt fixture.');
@@ -99,7 +103,7 @@ async function seed(page, server, { completed = true, equipped = false, smelt = 
     const state = serializableGameState();
     state.adventureStarted32723 = true;
     return state;
-  }, { completed, equipped, smelt, disabled, stormwoven, stock, online, earnResin });
+  }, { completed, equipped, smelt, disabled, stormwoven, stock, online, earnResin, flamingSword });
 }
 
 async function openRecipe(page, id, name) {
@@ -130,6 +134,38 @@ const inspect = page => page.evaluate(() => {
     result: inventory.filter(row => row.id === 'EQ057').map(row => ({ id: row.id, kind: row.kind, qty: row.qty })),
     discard: g.lootDiscard, deck: g.lootDeck, outputStock: g.equipmentDecks.Epic.filter(id => id === 'EQ057').length,
   };
+});
+
+craftTest('CR035 spends the printed materials for a stocked Flaming Longsword', async ({ page, server }) => {
+  const inspectSword = () => page.evaluate(() => ({
+    gold: g.gold, actions: g.actions, inventory: g.inventory.Aldric,
+    discard: g.lootDiscard, stock: g.equipmentDecks.Epic.filter(id => id === 'EQ006').length,
+  }));
+  await seed(page, server, { flamingSword: true });
+  const card = await openRecipe(page, 'CR035', 'Flaming Longsword');
+  await expect(card.locator('.craftMeta')).toContainText('Tier IV · Downtime · 140 Gold · Tool: Arcane Forge');
+  for (const material of ['Steel Ingot x3', 'Ruby Gemstone x1', 'Arcane Resin x1', 'Coal x2']) {
+    await expect(card).toContainText(material);
+  }
+  const payment = await inspectSword();
+  expect(payment).toMatchObject({ gold: 300, actions: 3, stock: 1, discard: [] });
+  await card.getByRole('button', { name: 'Craft', exact: true }).click();
+  const ingredients = new Set(['LT039', 'LT103', 'LT065', 'LT034']);
+  const crafted = { gold: 165, actions: 3, stock: 0,
+    inventory: [...payment.inventory.filter(row => !ingredients.has(row.id)),
+      { key: 'equipment:EQ006', kind: 'equipment', id: 'EQ006', qty: 1 }],
+    discard: ['LT039', 'LT039', 'LT039', 'LT103', 'LT065', 'LT034', 'LT034'] };
+  await expect.poll(inspectSword).toEqual(crafted);
+  await page.evaluate(() => { const save = buildSaveFile('Flaming Longsword'); applyLoadedSave(save); lobbyClose(); });
+  expect(await inspectSword()).toEqual(crafted);
+
+  await seed(page, server, { flamingSword: true, stock: false });
+  const depleted = await openRecipe(page, 'CR035', 'Flaming Longsword');
+  const unavailable = await inspectSword();
+  expect(unavailable).toMatchObject({ gold: 300, stock: 0 });
+  await expect(depleted).toContainText('requires its one available card in the Epic Equipment Deck');
+  await expect(depleted.getByRole('button', { name: 'Craft', exact: true })).toBeDisabled();
+  expect(await inspectSword()).toEqual(unavailable);
 });
 
 craftTest('CR123 spends both stocked Arcane Resin copies earned at Crystal Fault', async ({page,server})=>{

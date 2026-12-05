@@ -11,6 +11,7 @@ const net = require('node:net');
 const cases = [
   { id: 'LT096', name: 'Copper Ingot', quest: 'Q010', location: 'L018', source: 'Abandoned Mine', price: 5 },
   { id: 'LT097', name: 'Silver Ingot', quest: 'Q003', location: 'L005', source: 'Ancient Ruins', price: 20, reputation: 6 },
+  { id: 'LT098', name: 'Gold Ingot', quest: 'Q003', location: 'L005', source: 'Ancient Ruins', price: 45 },
   { id: 'LT107', name: 'Exotic Spices', quest: 'Q001', location: 'L047', source: 'Merchant Caravan', price: 15 },
   { id: 'LT099', name: 'Ancient Coin', quest: 'Q003', location: 'L005', source: 'Ancient Ruins', price: 30, soloOnly: true },
 ];
@@ -70,6 +71,140 @@ function prepare({ id, quest, location, room, reputation = 0 }) {
   save.adventureStarted32723 = save.game.adventureStarted32723 = true;
   return save;
 }
+
+const voidCrystal = { id: 'LT066', quest: 'Q011', location: 'L024' };
+const craftedWand = {
+  gold: 150, inventory: { LT066: 0, LT060: 0, LT068: 0, EQ073: 1 }, resultStock: 0,
+  spentCrystal: 1, spentIngredients: ['LT066', 'LT060', 'LT060', 'LT068'],
+};
+
+function prepareWandCraft(earned) {
+  const game = earned.game;
+  init('Q025', game.partyHeroes);
+  g.campaign.instanceId32537 = 'finite-void-crystal-craft';
+  if (!ascMasterworksDowntimeCapability1061.activateFresh(g)) throw Error('Expected an eligible Downtime campaign.');
+  const forge = LOCS.find(tile => tile.id === 'L089');
+  if (g.tiles['0,0']?.id !== 'L088' || !forge) throw Error('Expected Ironhaven and its actual High Forge.');
+  g.tiles['0,1'] = { ...forge, revealed: true, visited: true, revealResolved: true, enemies: [] };
+  g.hero = { x: 0, y: 1 };
+  g.actions = 2;
+  g.gold = 300;
+  g.inventory = structuredClone(game.inventory);
+  g.lootDeck = [...game.lootDeck];
+  g.lootDiscard = [...game.lootDiscard];
+  g.equipmentDecks = structuredClone(game.equipmentDecks);
+  const outcome = { event: 'WE009', quest: 'Q025', day: 1, outcome: 'Completed' };
+  Object.assign(g.campaign, {
+    day: 2, downtime: true, lastQuestOutcome: outcome, history: [outcome],
+    afterQuestExplore32920: { active: false }, afterQuestExploreDismissed32920: { Q025: true },
+    professionMastery3280: { Enchanting: 7 }, factionReputation3342: {},
+  });
+  g.campaign.questStatus.Q025 = 'Completed';
+  const visits = ascFirstVisit1061.campaignState(g).used;
+  for (const id of ['L088', 'L089']) visits[id] = { hero: 'Aldric', quest: 'Q025', day: 1, declined: true };
+  for (const [id, quantity] of [['LT060', 2], ['LT068', 1]]) {
+    for (let copy = 0; copy < quantity; copy++) {
+      const index = g.lootDiscard.indexOf(id);
+      if (index < 0) throw Error('Missing a printed supporting card ' + id);
+      g.lootDiscard.splice(index, 1);
+    }
+    addInventoryItem('Aldric', id, 'loot', quantity);
+  }
+  const save = buildSaveFile('Earned Void Crystal at the Arcane Forge');
+  save.state.adventureStarted32723 = save.state.game.adventureStarted32723 = true;
+  return save;
+}
+
+function inspectWand(game = g) {
+  const ids = ['LT066', 'LT060', 'LT068', 'EQ073'];
+  const inventory = Object.fromEntries(ids.map(id => [id, game.inventory.Aldric.filter(row => row.id === id).reduce((sum, row) => sum + Number(row.qty), 0)]));
+  return {
+    gold: game.gold, actions: game.actions, inventory,
+    resultStock: game.equipmentDecks.Epic.filter(id => id === 'EQ073').length,
+    spentCrystal: game.lootDiscard.filter(id => id === 'LT066').length,
+    spentIngredients: game.lootDiscard.slice(-4),
+  };
+}
+
+async function wandRecipe(page) {
+  await page.getByRole('button', { name: 'Downtime: Shop / Sell / Trade / Craft / Equipment', exact: true }).click();
+  await page.locator('#invTabDowntime').click();
+  const activity = page.locator('[data-downtime-hero33622="Aldric"]');
+  await activity.getByRole('button', { name: 'Craft', exact: true }).click();
+  await expect(activity).toContainText('Chosen: Craft');
+  await page.locator('#invTabCrafting').click();
+  await page.locator('#craftSearch').fill('CR090');
+  const card = page.locator('#craftingList .craftRecipe').filter({ hasText: 'CR090 — Wand of Curses' });
+  await expect(card).toContainText('150 Gold · Tool: Arcane Forge');
+  await expect(card).toContainText('Void Crystal x1');
+  await expect(card).toContainText('Nightshade x2');
+  await expect(card).toContainText('Spirit Essence x1');
+  return card.getByRole('button', { name: 'Craft', exact: true });
+}
+
+test('LT066 Ritual Circle paid Hidden Cache supplies the stocked Epic CR090 in solo', async ({ page }) => {
+  test.setTimeout(65000);
+  page.on('dialog', dialog => dialog.dismiss());
+  await open(page);
+  await page.evaluate(prepare, { ...voidCrystal, room: false });
+  await search(page);
+  await expect.poll(() => page.evaluate(inspect, 'LT066')).toMatchObject({ location: 'L024', actions: 2, used: 1, stock: 0, held: 1 });
+  const earned = await page.evaluate(() => serializableGameState());
+  const forge = await page.evaluate(prepareWandCraft, earned);
+  const depleted = structuredClone(forge);
+  depleted.state.game.equipmentDecks.Epic = depleted.state.game.equipmentDecks.Epic.filter(id => id !== 'EQ073');
+  for (const file of [depleted, forge]) {
+    await page.evaluate(save => { closeInventory(); applyLoadedSave(save); lobbyClose(); }, file);
+    const expectedResult = file === forge ? 1 : 0;
+    const before = await page.evaluate(inspectWand);
+    expect(before).toMatchObject({ gold: 300, actions: 2, resultStock: expectedResult, inventory: { LT066: 1, LT060: 2, LT068: 1, EQ073: 0 } });
+    const craft = await wandRecipe(page);
+    if (!expectedResult) {
+      await expect(craft).toBeDisabled();
+      expect(await page.evaluate(inspectWand)).toEqual(before);
+      continue;
+    }
+    await craft.click();
+    await expect.poll(() => page.evaluate(inspectWand)).toEqual({ ...craftedWand, actions: before.actions });
+  }
+});
+
+test('LT066 Ritual Circle paid Hidden Cache and CR090 spend one physical crystal in two clients', async ({ browser }) => {
+  test.setTimeout(95000);
+  const [owner, peer] = await Promise.all([browser.newPage(), browser.newPage()]);
+  try {
+    for (const page of [owner, peer]) page.setDefaultTimeout(15000);
+    await Promise.all([open(owner), open(peer)]);
+    const ritual = storeRoom(await owner.evaluate(prepare, { ...voidCrystal, room: true }));
+    await joinRoom(owner, ritual.room, 'Aldric');
+    await joinRoom(peer, ritual.room, 'Lyra');
+    await owner.evaluate(() => ascRoomTurn33618.claim());
+    await owner.waitForFunction(() => ascRoomTurn33618.state()?.turnHero === 'Aldric', null, { timeout: 15000 });
+    await search(owner);
+    const expectedSearch = { location: 'L024', actions: 2, used: 1, stock: 0, held: 1, secondHero: 0, discarded: 0 };
+    for (const page of [owner, peer]) await expect.poll(() => page.evaluate(inspect, 'LT066')).toMatchObject(expectedSearch);
+    const earned = JSON.parse(readFileSync(ritual.file, 'utf8')).state;
+    expect(inspect('LT066', earned.game)).toMatchObject(expectedSearch);
+
+    await open(owner);
+    const forge = storeRoom((await owner.evaluate(prepareWandCraft, earned)).state);
+    await Promise.all([open(owner), open(peer)]);
+    await joinRoom(owner, forge.room, 'Aldric');
+    await joinRoom(peer, forge.room, 'Lyra');
+    const before = await owner.evaluate(inspectWand);
+    expect(before).toMatchObject({ gold: 300, resultStock: 1, inventory: { LT066: 1, LT060: 2, LT068: 1, EQ073: 0 } });
+    const craft = await wandRecipe(owner);
+    await craft.click();
+    const after = { ...craftedWand, actions: before.actions };
+    for (const page of [owner, peer]) await expect.poll(() => page.evaluate(inspectWand)).toEqual(after);
+    expect(inspectWand(JSON.parse(readFileSync(forge.file, 'utf8')).state.game)).toEqual(after);
+    await open(peer);
+    await joinRoom(peer, forge.room, 'Lyra');
+    await expect.poll(() => peer.evaluate(inspectWand)).toEqual(after);
+  } finally {
+    await Promise.all([owner.close(), peer.close()]);
+  }
+});
 
 function finishForSale(save) {
   const game = save.game, campaign = game.campaign;
