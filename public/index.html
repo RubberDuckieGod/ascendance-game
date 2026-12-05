@@ -4261,6 +4261,12 @@ function resolveEnc(){let x=pEnc.text;
    log(`MERCHANT: Traveling Merchant opens shop at ${g.tiles[g.activeMerchant.locationKey]?.name||'this Location'} — ${rarities.join('/')} Equipment${g.activeMerchant.freeItem?' · one Item free':''}${g.activeMerchant.discount?' · one purchase costs 25 Gold less':''}.`);
  }
  if(x.includes('Gain 2 Gold'))g.gold+=2;else if(x.includes('Gain 1 Gold'))g.gold+=1;if(x.includes('Goblin Raider'))spawn('Raider',pEnc.origin);if(x.includes('Goblin Scout'))spawn('Scout',pEnc.origin);g.encDiscard.push(pEnc.card);log(`Encounter resolved: ${x}`);pEnc=null;$('#encPanel').classList.add('hidden');render()}
+function refillSearchDeckFromDiscard1061(){
+ if(!g.searchDeck?.length&&g.partySearchDiscard1058?.length){
+  g.searchDeck=shuffle(g.partySearchDiscard1058);
+  g.partySearchDiscard1058=[];
+ }
+}
 async function startFreeLocationSearch(searchHero,x,y,options={}){
  let searchTile=g.tiles[key(x,y)],consumeSearch=options?.consumeSearch!==false,source=String(options?.source||'Forgotten Remains');
  if(!searchTile){log('FORGOTTEN REMAINS: revealed Location could not be found.');return}
@@ -4271,6 +4277,7 @@ async function startFreeLocationSearch(searchHero,x,y,options={}){
  if(window.ascScatteredDebris1061?.applies(searchTile,consumeSearch))return beginScatteredDebris1061(searchHero,x,y,{free:true,source,consumeSearch});
  skipSearch=[];
  log(`SEARCH (${searchHero}, FREE): ${searchTile.name} · Source: ${source}${consumeSearch?'':' · does not consume Location Search'}.`);
+ refillSearchDeckFromDiscard1061();
  while(g.searchDeck.length){
   let c=g.searchDeck.shift();
   if(valid(c,searchTile)){
@@ -4286,6 +4293,7 @@ async function search(){if(window.ascFirstVisit1061?.ritualSearchBlocked(activeT
  // 3.27.39: Search deck eligibility scan must be atomic. The old 120ms await after
  // every ineligible card allowed a multiplayer STATE echo to replace g mid-search,
  // which could strand the action after logging only "not eligible".
+ refillSearchDeckFromDiscard1061();
  while(g.searchDeck.length){let c=g.searchDeck.shift();if(valid(c,searchTile)){pSearch={card:c,hero:searchHero,x:sp.x,y:sp.y};$('#searchDraw').classList.remove('hidden');$('#searchName').textContent=c.name;$('#elig').textContent=c.elig.join(' / ');$('#searchEffect').textContent=c.text;$('#searchSkipped').textContent=skipSearch.length?'Temporarily skipped: '+skipSearch.map(x=>x.name).join(', '):'Top card was eligible.';log(`Valid Search card: ${c.name}. Resolve it before taking another Action.`);render();mpScheduleState();setTimeout(()=>$('#searchDraw').scrollIntoView({behavior:'smooth',block:'center'}),50);return}skipSearch.push(c);log(`${c.name} not eligible; temporarily set aside.`)}g.searchDeck=shuffle(skipSearch);skipSearch=[];pSearch=null;$('#searchDraw').classList.add('hidden');if(searchHero==='Lyra')g.lyra.actions++;else if(searchHero==='Seraphine')g.seraphine.actions++;else if(typeof isRuntimeHero==='function'&&isRuntimeHero(searchHero)){let st=runtimeHeroState(searchHero);if(st)st.actions=Math.min(3,Number(st.actions||0)+1)}else g.actions++;log('No eligible Search card; Action refunded and Search state cleared.');render();mpScheduleState()}
 function cancelSearch(){
  if(!pSearch)return;
@@ -5239,7 +5247,6 @@ function searchResolveWorkbook(state,c,t){let h=state.hero,id=c.id,trigger=null;
  case'SD060':case'SD063':trigger={mod:1};break;case'SD061':case'SD062':case'SD067':trigger={mod:0};break;case'SD064':trigger={mod:0};break;case'SD065':trigger={mod:0,goblinGold:10};break;case'SD066':trigger={mod:-1};break;
  case'SD068':trigger={mod:0,beastGuard:true};break;case'SD069':trigger={mod:1};break;case'SD070':trigger={mod:0};break;case'SD071':trigger={mod:1};break;case'SD072':trigger={mod:2};break;
  case'SD073':trigger={mod:0};log('Beast Territory: if the drawn Encounter is not Beast, use the Encounter deck controls to bottom it and draw again.');break;case'SD074':trigger={mod:0};break;case'SD075':trigger={mod:1};break;
- case'SD076':if(confirm('Wounded Hunter: spend 1 additional Action to help?')){if((searchHeroState(h).actions||0)>0){searchActions(h,-1);g.gold+=20;searchLookEncounter(1)}else log('Wounded Hunter: not enough Actions to help.')}break;
  case'SD077':if(g.gold>=15&&confirm('Traveling Tinker: pay 15 Gold to draw 2 Loot cards?')){g.gold-=15;drawSearchLootForHero(h,t);drawSearchLootForHero(h,t);log('Traveling Tinker: keep one of the two Loot cards; discard the other manually if needed.')}break;
  case'SD078':if(confirm('Frightened Refugee: OK = escort later for 10 Gold; Cancel = recover 1 Health now.')){g.refugeeEscort=(g.refugeeEscort||0)+1;log('Frightened Refugee: escort objective recorded.')}else searchHeal(h,1,c.name);break;
  case'SD080':break; // The merchant runtime creates the stock-backed offer.
@@ -5359,13 +5366,38 @@ function describePackSearchReward1061(hero,reward){
   if(!pSearch?.packChoice1061)showLootNotice(`${hero} gained ${card.name}`,`${card.category} · ${card.rarity}<br>${card.effect||''}`);
  }
 }
+function woundedHunterChoice1061(offer){
+ if(offer.stage==='offer'){
+  if(!offer.canHelp){log('Wounded Hunter: no additional general Action is available.');return {kind:'leave'}}
+  const answer=prompt('Wounded Hunter — 1. Leave the Hunter\n2. Spend 1 Action to help and gain 20 Gold','1');
+  return answer==='1'?{kind:'leave'}:answer==='2'?{kind:'help'}:null;
+ }
+ const answer=prompt(`Wounded Hunter — Top Encounter: ${offer.card.name||offer.card.id}\n1. Keep it on top\n2. Put it on the bottom`,'1');
+ return answer==='1'?{kind:'keep',token:offer.token}:answer==='2'?{kind:'bottom',token:offer.token}:null;
+}
+function resolveLocalWoundedHunter1061(state,rules){
+ const hero=state.hero,options={canHelp:rules.canHelp(g,hero),token:crypto.randomUUID?.()||('hunter-'+Math.random().toString(36).slice(2))};
+ let result=rules.resolve(g,state,null,options);
+ while(result.stage!=='done'){
+  const choice=woundedHunterChoice1061(result);
+  if(!choice){render();mpScheduleState();return false}
+  result=rules.resolve(g,state,choice,options);
+  if(result.error){log(result.error);return false}
+  if(result.paid){searchActions(hero,-1);log('Wounded Hunter: +20 Gold.')}
+ }
+ return true;
+}
 resolveSearch=function(packChoice){
  if(!pSearch||pSearch.scatteredDebris1061?.cards)return false;
  const state=pSearch,c=state.card||state,t=g.tiles[key(state.x,state.y)],rules=window.ascSearchPackCache1061;
- const q002Manifest=!state.packChoice1061&&window.ascLocationQuestRules33627.claimQ002Manifest(g,t);
+ const hunter=window.ascSearchWoundedHunter1061;
+ const hunterSearch=c.id===hunter?.cardId;
+ const q002Manifest=!state.packChoice1061&&!hunter?.holds(state)&&window.ascLocationQuestRules33627.claimQ002Manifest(g,t);
  let trigger=false;
  if(q002Manifest)logQ002ManifestAward1061();
- else if(rules?.handles(c.id)){
+ else if(hunterSearch){
+  if(!resolveLocalWoundedHunter1061(state,hunter))return false;
+ }else if(rules?.handles(c.id)){
   const hero=state.hero,roll=count=>Math.floor(Math.random()*count);
   let reward;
   if(c.id===rules.packId){
@@ -5392,7 +5424,8 @@ resolveSearch=function(packChoice){
  if(!rules?.handles(c.id)&&t.id==='L036'&&!t.wellStockedCabinUsed){t.wellStockedCabinUsed=true;drawItemLootForHero(state.hero)}
  if(state.scatteredDebris1061){
   if(!state.roomAuthority3305)window.ascScatteredDebris1061.settle(g,state,{shuffle,skipped:skipSearch});
- }else{g.searchDeck.push(...skipSearch,c);shuffle(g.searchDeck)}
+ }else if(hunterSearch)hunter.discard(g,state,skipSearch,shuffle);
+ else{g.searchDeck.push(...skipSearch,c);shuffle(g.searchDeck)}
  skipSearch=[];pSearch=null;
  paintScatteredDebris1061();paintPackSearchChoice1061();$('#searchDraw').classList.add('hidden');log('Skipped Search cards returned; deck shuffled.');
  if(trigger)searchStartEncounter(state,c,trigger.mod||0,trigger.after||null);else render();
@@ -5912,7 +5945,7 @@ const _renderAdventureLog3255=renderAdventureLog;renderAdventureLog=function(){_
 function rebindResolutionButtons3255(){let a=$('#resolveSearch'),b=$('#resolveEnc');if(a)a.onclick=()=>resolveSearch();if(b)b.onclick=()=>resolveEnc()}
 
 // Correct refunds for every Hero, not only the original three-Hero prototype.
-const _cancelSearch3255=cancelSearch;cancelSearch=function(){if(!pSearch)return;let wasFree=!!pSearch.free,h=pSearch.hero;const card=pSearch.card||pSearch;if(pSearch.scatteredDebris1061)window.ascScatteredDebris1061.settle(g,pSearch,{cancel:true,shuffle,skipped:skipSearch});else{g.searchDeck.push(...skipSearch,window.ascSearchPackCache1061?.handles(card.id)?card:pSearch);shuffle(g.searchDeck)}skipSearch=[];pSearch=null;paintScatteredDebris1061();if(!wasFree)searchActions(h,1);$('#searchDraw').classList.add('hidden');log(wasFree?'Free Search cancelled; Search Deck restored and shuffled.':'Search cancelled. Action refunded to '+heroDisplayName(h)+'; Search Deck restored and shuffled.');render();mpScheduleState()};
+const _cancelSearch3255=cancelSearch;cancelSearch=function(){if(!pSearch)return;if(window.ascSearchWoundedHunter1061?.holds(pSearch)){log('Finish the paid Wounded Hunter inspection.');return false}let wasFree=!!pSearch.free,h=pSearch.hero;const card=pSearch.card||pSearch;if(pSearch.scatteredDebris1061)window.ascScatteredDebris1061.settle(g,pSearch,{cancel:true,shuffle,skipped:skipSearch});else{g.searchDeck.push(...skipSearch,window.ascSearchPackCache1061?.handles(card.id)?card:pSearch);shuffle(g.searchDeck)}skipSearch=[];pSearch=null;paintScatteredDebris1061();if(!wasFree)searchActions(h,1);$('#searchDraw').classList.add('hidden');log(wasFree?'Free Search cancelled; Search Deck restored and shuffled.':'Search cancelled. Action refunded to '+heroDisplayName(h)+'; Search Deck restored and shuffled.');render();mpScheduleState()};
 
 // Combine a printed Search modifier and any pending modifier once for each rolled Encounter.
 const _encounterSeverityResolution3255=encounterSeverityResolution;
@@ -10898,8 +10931,8 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
    try{
      if(p.kind==='scoutKit1061')restoreRoomScoutKit1061(p);
      else if(p.kind==='scoutTrackingMap1061')window.ascScoutTrackingMapRuntime1061?.roomOffer(p.scoutTrackingMapChoice1061);
-     else if(p.kind==='search'&&(!pSearch||p.scatteredDebris1061||p.packChoice1061||pSearch.packChoice1061)){
-       let [x,y]=String(p.tileKey||'0,0').split(',').map(Number);pSearch={card:clone(p.card),hero:p.hero,x,y,free:!!p.free,consumeSearch:p.consumeSearch,source:p.source,roomAuthority3305:true,lostHistory1058:p.lostHistory1058,directReward1058:p.directReward1058,packChoice1061:p.packChoice1061,scatteredDebris1061:p.scatteredDebris1061};skipSearch=clone(p.skipped||[]);
+     else if(p.kind==='search'&&(!pSearch||p.scatteredDebris1061||p.packChoice1061||pSearch.packChoice1061||p.woundedHunter1061||pSearch.woundedHunter1061)){
+       let [x,y]=String(p.tileKey||'0,0').split(',').map(Number);pSearch={card:clone(p.card),hero:p.hero,x,y,free:!!p.free,consumeSearch:p.consumeSearch,source:p.source,roomAuthority3305:true,lostHistory1058:p.lostHistory1058,directReward1058:p.directReward1058,packChoice1061:p.packChoice1061,woundedHunter1061:clone(p.woundedHunter1061||null),scatteredDebris1061:p.scatteredDebris1061};skipSearch=clone(p.skipped||[]);
        $('#searchDraw').classList.remove('hidden');$('#searchName').textContent=p.card?.name||'Search';$('#elig').textContent=(p.card?.elig||[]).join(' / ');$('#searchEffect').textContent=p.card?.text||'';$('#searchSkipped').textContent=skipSearch.length?'Temporarily skipped: '+skipSearch.map(x=>x.name).join(', '):'Top card was eligible.';
      }else if(p.kind==='encounter'&&!resolvingEncounter3306&&(!pEnc||!pEnc.roomAuthority3305||pEnc.roomHero3300!==mpRole||cardKey(pEnc.card)!==cardKey(p.card)||pEnc.encounterSerial33621!==p.encounterSerial33621||pEnc.roomWaiting3305||pEnc.baseRoll!==p.baseRoll||pEnc.severity!==p.severity||pEnc.text!==p.text||JSON.stringify(pEnc.enemyScouts1061??null)!==JSON.stringify(p.enemyScouts1061??null)||pEnc.forewarned1058!==!!p.forewarned1058||!!pEnc.ancientWisdom1061!==!!p.ancientWisdom1061||JSON.stringify(pEnc.truePaths33621)!==JSON.stringify(p.truePaths33621))){
        const regionalPressureLabel=window.ascEncounterEffects1070?.pressureLabel(p)||'';
@@ -11014,7 +11047,10 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
    const beforeOrder=(g.pool||[]).map(cardKey),out=placeBefore.call(this,o),afterOrder=(g.pool||[]).map(cardKey);
    if(JSON.stringify(beforeOrder)!==JSON.stringify(afterOrder))sendCommand('EXPLORE_REORDER_POOL',{order:afterOrder},false);return out;
  };
- function eligibleSearch(tile){return (g.searchDeck||[]).filter(c=>valid(c,tile)).map(cardKey)}
+ function eligibleSearch(tile){
+   const deck=g.searchDeck?.length?g.searchDeck:g.partySearchDiscard1058||[];
+   return deck.filter(c=>valid(c,tile)).map(cardKey);
+ }
  const searchBefore=window.search;
  window.search=async function(){
    if(!remote())return searchBefore.apply(this,arguments);if(waitingSearch)return;let hero=controlledHero(),pos={...activePos()},tile=g.tiles[key(pos.x,pos.y)],eligible=eligibleSearch(tile);waitingSearch=true;
@@ -11046,6 +11082,8 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
  const cancelSearchBefore=window.cancelSearch;
  window.cancelSearch=async function(){
    if(pSearch?.packChoice1061)return false;
+   if(window.ascSearchWoundedHunter1061?.holds(pSearch)){log('Finish the paid Wounded Hunter inspection.');return false}
+   if(cardKey(pSearch?.card)==='SD076'&&pSearch.roomAuthority3305&&!remote())return false;
    if(cardKey(pSearch?.card)==='SD069'&&(scoutKitRoomMode1061()||pSearch.roomAuthority3305)&&(!remote()||!pSearch.roomAuthority3305))return false;
    if(!(remote()&&pSearch?.roomAuthority3305))return cancelSearchBefore.apply(this,arguments);
    const ack=await sendCommand('SEARCH_CANCEL',{},true);if(!ack||ack.rejected)return false;
@@ -11133,6 +11171,29 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
      return !!applied&&apply(ack.exploration,'travel-search-'+searchId);
    }finally{resolvingEncounterSearch1061=false}
  }
+ let resolvingWoundedHunter1061=false;
+ async function resolveRoomWoundedHunter1061(){
+   const pending=ownPending();
+   if(resolvingWoundedHunter1061||!remote()||pending?.kind!=='search'||cardKey(pending.card)!=='SD076')return false;
+   resolvingWoundedHunter1061=true;
+   try{
+     let choice;
+     for(let stage=0;stage<3;stage++){
+       const ack=await sendCommand('SEARCH_RESOLVE',choice?{woundedHunterChoice1061:choice}:{},true);
+       if(!ack||ack.rejected){if(ack?.reason)log(ack.reason);return false}
+       if(applyManifestSearch1061(ack))return true;
+       if(ack.resource)mpHandleMessage({type:'RESOURCE_STATE',room:mpRoom,from:'SERVER',data:ack.resource});
+       if(ack.exploration)apply(ack.exploration,'wounded-hunter');
+       const result=ack.result?.woundedHunter1061;
+       if(!result)return false;
+       if(result.paid)log('Wounded Hunter: +20 Gold.');
+       if(result.stage==='done')return true;
+       choice=woundedHunterChoice1061(result);
+       if(!choice)return false;
+     }
+     return false;
+   }finally{resolvingWoundedHunter1061=false}
+ }
  let resolvingPackCache1061=false;
  async function resolvePackCache1061(packChoice){
    const pending=ownPending();
@@ -11153,6 +11214,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
  window.resolveSearch=async function(packChoice){
    if(pSearch?.scatteredDebris1061?.cards)return false;
    if(cardKey(pSearch?.card)==='SD069'&&(scoutKitRoomMode1061()||pSearch.roomAuthority3305))return resolveGoblinSignalSearch1061();
+   if(cardKey(pSearch?.card)==='SD076'&&(scoutKitRoomMode1061()||pSearch.roomAuthority3305))return resolveRoomWoundedHunter1061();
    if(!(remote()&&pSearch?.roomAuthority3305))return resolveSearchBefore.apply(this,arguments);
    if(cardKey(pSearch.card)==='SD004')return resolveOldSupplyCrate();
    if(cardKey(pSearch.card)==='SD001')return resolveHiddenCache();
@@ -11616,6 +11678,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
 <script src="search-shortcut-rules-1061.js"></script>
 <script src="search-gold-rewards-1061.js"></script>
 <script src="search-pack-cache-1061.js"></script>
+<script src="search-wounded-hunter-1061.js"></script>
 <script src="scattered-debris-1061.js"></script>
 <script src="scout-kit-rules-1061.js"></script>
 <script src="scout-tracking-map-rules-1061.js"></script>

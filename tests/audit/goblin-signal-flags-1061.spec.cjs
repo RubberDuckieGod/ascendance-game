@@ -656,6 +656,78 @@ for(const scenario of [
  });
 }
 
+for(const scenario of [
+ {online:false,answer:'bottom',recycle:true},
+ {online:true,answer:'bottom',recycle:true,rejoin:true},
+ {online:true,answer:'keep'},
+ {online:true,answer:'leave'},
+]){
+ signalTest(`SD076 ${scenario.answer} on the real Wounded Hunter Search ${scenario.online?'in a room':'in solo'}`,
+ async({page,browser,server},info)=>{
+  const errors=[],prompts=[];
+  let owner=page,reopened=false,recycling=false;
+  const wireDialogs=target=>{
+   target.removeAllListeners('dialog');
+   target.on('dialog',dialog=>{
+    if(dialog.type()==='alert'){errors.push(dialog.message());return dialog.dismiss()}
+    if(dialog.type()!=='prompt')return dialog.dismiss();
+    const text=dialog.message();
+    if(!text.startsWith('Wounded Hunter'))return dialog.accept('1');
+    prompts.push(text);
+    if(text.includes('Leave the Hunter'))return dialog.accept(scenario.answer==='leave'||recycling?'1':'2');
+    if(scenario.rejoin&&!reopened)return dialog.dismiss();
+    return dialog.accept(scenario.answer==='bottom'?'2':'1');
+   });
+  };
+  await open(owner,server.url,errors);wireDialogs(owner);
+  const initial=await seed(owner,{search:'SD076',online:scenario.online,location:'L001',actions:3,
+   encounter:'EN030',followUp:{id:'EN003',fixed:1}});
+  const peer=scenario.online?await browser.newPage():null;
+  const view=(game=g)=>({gold:game.gold,actions:game.heroRuntimeStates.Garruk.actions,
+   deck:game.encDeck.map(card=>card.id),discard:game.encDiscard.map(card=>card.id),
+   searchDeck:game.searchDeck.map(card=>card.id),searchDiscard:(game.partySearchDiscard1058||[]).map(card=>card.id),
+   searches:game.tiles['0,0'].searchCount});
+  try{
+   if(peer){
+    fs.writeFileSync(path.join(server.dir,`${room}.json`),JSON.stringify({room,state:initial}));
+    await open(peer,server.url,errors);
+    await join(owner,'Garruk');
+    await join(peer,'Rowan');
+    await owner.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Garruk');
+   }
+   await drawSearch(owner,'SD076','Wounded Hunter');
+   expect(await owner.evaluate(view)).toMatchObject({gold:100,actions:2,deck:['EN030','EN003'],searches:0});
+   await owner.locator('#resolveSearch').click();
+   if(scenario.rejoin){
+    await owner.waitForFunction(()=>!!pSearch?.woundedHunter1061&&g.gold===120);
+    const interrupted=await canonical(peer);
+    expect(interrupted.explorationAuthority3305.pendingByHero.Garruk.woundedHunter1061.card.id).toBe('EN030');
+    expect(await peer.evaluate(view,interrupted.game)).toMatchObject({gold:120,actions:1,deck:['EN030','EN003'],searches:0});
+    const context=owner.context();await owner.close();owner=await context.newPage();reopened=true;
+    await open(owner,server.url,errors);wireDialogs(owner);await join(owner,'Garruk');
+    await owner.waitForFunction(()=>pSearch?.woundedHunter1061?.card.id==='EN030');
+    await owner.locator('#resolveSearch').click();
+   }
+   await owner.waitForFunction(()=>!pSearch);
+   const endingDeck=scenario.answer==='bottom'?['EN003','EN030']:['EN030','EN003'];
+   const final={gold:scenario.answer==='leave'?100:120,actions:scenario.answer==='leave'?2:1,
+    deck:endingDeck,discard:[],searchDeck:[],searchDiscard:['SD076'],searches:1};
+   await expect.poll(()=>owner.evaluate(view)).toEqual(final);
+   if(peer)await expect.poll(async()=>peer.evaluate(view,(await canonical(peer)).game)).toEqual(final);
+   if(scenario.recycle){
+    recycling=true;
+    await drawSearch(owner,'SD076','Wounded Hunter');
+    await owner.locator('#resolveSearch').click();
+    await owner.waitForFunction(()=>!pSearch);
+    await expect.poll(()=>owner.evaluate(view)).toEqual({...final,actions:0,searches:2});
+   }
+   expect(prompts.filter(text=>text.includes('Top Encounter: Quiet Road'))).toHaveLength(scenario.answer==='leave'?0:scenario.rejoin?2:1);
+   await info.attach('wounded-hunter-native', {contentType:'application/json',body:JSON.stringify({scenario,final,prompts})});
+   expect(errors).toEqual([]);
+  }finally{if(peer)await peer.close()}
+ });
+}
+
 signalTest('SD069 room pays one stocked Loot only after its last real Scout falls on the final Action', async ({ browser, server }, info) => {
   const errors = [];
   const actorContext = await browser.newContext(), peerContext = await browser.newContext();

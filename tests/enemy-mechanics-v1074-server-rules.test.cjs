@@ -4664,6 +4664,109 @@ for(const scenario of [
  assert.equal(after.explorationAuthority3305.pendingByHero.Lyra,undefined);
 });
 
+for(const scenario of [
+ {name:'help and bottom',mode:'bottom',gold:20,capability:true},
+ {name:'help and keep on the final additional Action',mode:'keep',gold:20,capability:true,spentBeforeSearch:1},
+ {name:'decline',mode:'leave',gold:0,capability:true},
+ {name:'decline after the last Action',mode:'leave',gold:0,capability:false},
+ {name:'help with an empty Encounter deck',mode:'empty',gold:20,capability:true},
+])test(`SD076 settles one physical Wounded Hunter Search for ${scenario.name}`,{timeout:20000},async()=>{
+ const deck=[
+  {id:'EN030',name:'Quiet Road',uid:'hunter-quiet-copy',type:'Respite',fixedSeverity:1},
+  {id:'EN003',name:'Scout Patrol',uid:'hunter-scout-copy',type:'Combat',fixedSeverity:1},
+ ];
+ const {a,b,name}=await room('E001',{setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  Object.assign(g.tiles['0,0'],{id:'L001',name:'Forest Path',terrain:'Forest',traits:['Outdoor'],
+   searchLimit:2,searchCount:0,enemies:[],revealed:true});
+  g.gold=25;
+  g.searchDeck=[{id:'SD076',uid:'hunter-physical-search',name:'Wounded Hunter',elig:['Forest','Hills','Road']}];
+  g.encDeck=scenario.mode==='empty'?[]:deck;
+ }});
+ const spentBeforeSearch=scenario.spentBeforeSearch??(scenario.capability?0:2);
+ if(spentBeforeSearch)assert.equal((await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-spentBeforeSearch})).type,'TURN_COMMAND_ACK');
+ const before=(await b.canonical()).data.game;
+ const draw=await a.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:'0,0',eligibleCardIds:['SD076']});
+ assert.equal(draw.type,'EXPLORATION_COMMAND_ACK',draw.data.reason);
+ assert.equal(draw.data.result.pending.card.uid,'hunter-physical-search');
+ const held=(await b.canonical()).data.game;
+ assert.equal(held.lyra.actions,before.lyra.actions-1);
+ const resolve=(client,id,choice)=>client.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',
+  {id,...(choice?{woundedHunterChoice1061:choice}:{})});
+ const offer=await resolve(a,'WOUNDED-HUNTER-OFFER');
+ assert.equal(offer.type,'EXPLORATION_COMMAND_ACK',offer.data.reason);
+ assert.deepEqual(offer.data.result.woundedHunter1061,{stage:'offer',canHelp:scenario.capability});
+ assert.equal((await resolve(b,'WOUNDED-HUNTER-OTHER-OWNER',{kind:'help'})).type,'EXPLORATION_COMMAND_REJECTED');
+ let owner=a,completed;
+ const file=path.join(dir,name+'.json');
+ if(scenario.mode==='leave'){
+  if(!scenario.capability)assert.match((await resolve(a,'WOUNDED-HUNTER-NO-ACTION',{kind:'help'})).data.reason,/additional general Action/);
+  completed=await resolve(a,'WOUNDED-HUNTER-LEAVE',{kind:'leave'});
+ }else{
+  if(scenario.mode==='bottom'){
+   fs.mkdirSync(file+'.tmp');
+   try{
+    assert.match((await resolve(a,'WOUNDED-HUNTER-PAID',{kind:'help'})).data.reason,/could not be saved/);
+    const rollback=(await b.canonical()).data;
+    assert.equal(rollback.game.gold,25);
+    assert.equal(rollback.game.lyra.actions,held.lyra.actions);
+    assert.equal(rollback.explorationAuthority3305.pendingByHero.Lyra.woundedHunter1061,undefined);
+   }finally{fs.rmdirSync(file+'.tmp')}
+  }
+  const paid=await resolve(a,'WOUNDED-HUNTER-PAID',{kind:'help'});
+  assert.equal(paid.type,'EXPLORATION_COMMAND_ACK',paid.data.reason);
+  assert.equal(paid.data.result.woundedHunter1061.gold,20);
+  assert.equal(paid.data.turn.actions.Lyra,held.lyra.actions-1);
+  assert.equal(paid.data.resource.resources.gold,45);
+  if(scenario.mode==='empty'){
+   assert.equal(paid.data.result.woundedHunter1061.stage,'done');
+   completed=paid;
+  }else{
+   const inspection=paid.data.result.woundedHunter1061;
+   assert.equal(inspection.stage,'inspect');
+   assert.equal(inspection.card.uid,'hunter-quiet-copy');
+   assert.equal((await resolve(a,'WOUNDED-HUNTER-PAID',{kind:'help'})).data.duplicate,true);
+   assert.match((await resolve(a,'WOUNDED-HUNTER-WRONG-TOKEN',{kind:'bottom',token:'wrong'})).data.reason,/reserved top/);
+   assert.match((await a.rpc('EXPLORATION_COMMAND','EXPLORE_REORDER_ENCOUNTER',{order:['EN003','EN030']})).data.reason,/Finish the Wounded Hunter inspection/);
+   assert.match((await a.rpc('EXPLORATION_COMMAND','SEARCH_CANCEL')).data.reason,/Finish the paid Wounded Hunter/);
+   const pending=(await b.canonical()).data;
+   assert.equal(pending.game.tiles['0,0'].searchCount,0);
+   assert.deepEqual(pending.game.encDeck,deck);
+   assert.equal(pending.explorationAuthority3305.pendingByHero.Lyra.woundedHunter1061.token,inspection.token);
+   const token=(await a.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+   const closed=once(a.ws,'close');a.ws.close();await closed;
+   owner=await connect(name,'Lyra');
+   await owner.wait(owner.send('JOIN',{rejoinToken3321:token}),m=>m.type==='ROOM_STATE');
+   const restored=await resolve(owner,'WOUNDED-HUNTER-REJOIN-OFFER');
+   assert.deepEqual(restored.data.result.woundedHunter1061,{stage:'inspect',token:inspection.token,card:deck[0]});
+   if(scenario.mode==='bottom'){
+    fs.mkdirSync(file+'.tmp');
+    try{
+     assert.match((await resolve(owner,'WOUNDED-HUNTER-INSPECTED',{kind:scenario.mode,token:inspection.token})).data.reason,/could not be saved/);
+     const rollback=(await b.canonical()).data;
+     assert.deepEqual(rollback.game.encDeck,deck);
+     assert.equal(rollback.game.gold,45);
+     assert.equal(rollback.explorationAuthority3305.pendingByHero.Lyra.woundedHunter1061.token,inspection.token);
+    }finally{fs.rmdirSync(file+'.tmp')}
+   }
+   completed=await resolve(owner,'WOUNDED-HUNTER-INSPECTED',{kind:scenario.mode,token:inspection.token});
+  }
+ }
+ assert.equal(completed.type,'EXPLORATION_COMMAND_ACK',completed.data.reason);
+ assert.equal(completed.data.result.woundedHunter1061.stage,'done');
+ const after=(await b.canonical()).data,closed=after.game;
+ assert.equal(after.explorationAuthority3305.pendingByHero.Lyra,undefined);
+ assert.equal(closed.gold,before.gold+scenario.gold);
+ assert.equal(closed.lyra.actions,held.lyra.actions-Number(scenario.gold>0));
+ assert.equal(closed.tiles['0,0'].searchCount,1);
+ assert.deepEqual(closed.searchDeck,[]);
+ assert.deepEqual(closed.partySearchDiscard1058.map(card=>card.uid),['hunter-physical-search']);
+ const expectedDeck=scenario.mode==='empty'?[]:scenario.mode==='bottom'?[deck[1],deck[0]]:deck;
+ assert.deepEqual(closed.encDeck,expectedDeck);
+ assert.deepEqual(JSON.parse(fs.readFileSync(file,'utf8')).state.game.encDeck,expectedDeck);
+ assert.deepEqual(closed.encDiscard,[]);
+});
+
 test('SD090 waits across the exact Scout Patrol and ignores a different Encounter Enemy',{timeout:20000},async()=>{
  const {a,b,name}=await room('E004',{setup(g,en){
   Object.assign(g.campaign,{currentQuest:'Q003',activeEvent:'WE001',questStatus:{Q003:'Available'}});
