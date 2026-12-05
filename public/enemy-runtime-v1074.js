@@ -20,6 +20,7 @@ const pending=[],openActivations=new WeakSet(),hpGuards=new WeakMap(),objectiveG
 const enemyTurns=[];
 function heroStats(h){const gg=G(),b=S.body(gg,h),row=globalThis.ascHeroStats33628?.get(h,num(gg.levels?.[h],1))||{};return {attack:baseAttack[h]?num(baseAttack[h](),row.attack):num(row.attack)+num(window.equipmentAttack?.(h)),armor:baseArmor[h]?num(baseArmor[h](),row.armor):num(row.armor)+num(window.equipmentArmor?.(h)),maxHp:window.heroMaxHp?.(h)||S.maxHp(gg,h),range:num(window.heroWeaponRange?.(h),h==='Rowan'?2:0),role:typeof HERO_RUNTIME_DATA!=='undefined'?HERO_RUNTIME_DATA[h]?.class||h:h}}
 function options(extra={}){return {heroStats,filterEffects,move:true,defer:e=>pending.push(e),log:message=>window.log?.(message),
+ concussiveStrike:!boundObjectiveRoom()||online()&&G()?.phase==='Hero Phase'&&!immediateWorker,
  damageHero:(h,n,label,opts)=>S.heroDamage(G(),h,n,{...opts,log},amount=>window.damageHeroBy(h,amount,label,opts)),
  afterHeroDamage:queueStormwoven,afterEnemyHeal:queueDragonfireRecovery1061,
  spawn:(id,k,e)=>{const en=C.byId[id]?window.encounterEnemy320?.(id):null;if(en)return en;return null},questText:typeof QUEST_RUNTIME_DATA!=='undefined'?JSON.stringify(QUEST_RUNTIME_DATA[G()?.campaign?.currentQuest]||{}):'',questEffect,...extra}}
@@ -228,13 +229,16 @@ function incoming(en,amount,opts={}){
  }:undefined;
  const consecrationCard33627=event.isAttack&&!event.equipmentRider1061?event.consecrationClaim33627?.id:null;
  const beforeHitHp=num(en.hp);
- const flamingLongswordRolls={};
+ const flamingLongswordRolls={},concussiveRolls={};
  if(event.isAttack&&!event.equipmentRider1061&&heroAttack?.attackerId===event.attackerId&&
     bannerAttackValues.get(heroAttack)&&W.bannerAttackBonus(gg,event.attackerId))
   log(`BANNER OF UNITY: ${heroDisplayName(event.attackerId)}'s first Attack this round gains +1 Attack.`);
  damageDepth++;try{result=W.damageEnemy(gg,en,amount,event,options({deferNightglassEclipse,equipmentAttackId:event.equipmentAttackId,recordQuickStrike:!online(),maulAttack,recordMaul:!online(),dragonfireAttack,chooseWandCurseHex,consecrationCard33627,
+  concussiveStrike:!roomBound||online()&&gg.phase==='Hero Phase'&&!immediateWorker&&!counter&&!phaseStrike&&!!en.roomEnemyId3301,
+  recordConcussiveRoll1061:(kind,roll)=>{concussiveRolls[kind]=roll},
   recordFlamingLongswordRolls:(kind,roll)=>{flamingLongswordRolls[kind]=roll}}))}finally{damageDepth--}
  if(Object.keys(flamingLongswordRolls).length)event.flamingLongswordRolls1061=flamingLongswordRolls;
+ if(Object.keys(concussiveRolls).length)event.concussiveRolls1061=concussiveRolls;
  if(result.dragonfire)event.dragonfireEmber1061=true;
  if(result.curseHex)event.wandCurseHex1061=result.curseHex;
  if(event.titanBasic1061&&!online()){

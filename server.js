@@ -1546,6 +1546,7 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale}={}){
  }
  for(const c of changes){const q=map.get(String(c?.enemyId||''));if(q&&c.toTileKey&&c.toTileKey!==q.tileKey&&!covered.has(String(c.enemyId)))return {error:'Enemy movement needs its current forced-movement receipt.'}}
  const igniteZeal=new Set();
+ const concussiveZeal=new Set();
  for(const c of changes){
   const id=String(c?.enemyId||''),q=map.get(id);
   if(!q||enemyWorld1074.enemyId(q.enemy)!=='E109')continue;
@@ -1557,6 +1558,9 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale}={}){
    if(!enemyWorld1074.A.statusApplication(ctx,ctx.enemy,name).needsRoll)continue;
    if(name==='Burning'&&events.some(event=>event.enemyId===id&&event.attack?.flamingLongswordRolls1061?.zeal)){
     igniteZeal.add(id);continue;
+   }
+   if(name==='Staggered'&&events.some(event=>event.enemyId===id&&event.attack?.concussiveRolls1061?.zeal)){
+    concussiveZeal.add(id);continue;
    }
    return {error:'Zeal needs its current harmful-Condition application receipt.'};
   }
@@ -1834,6 +1838,11 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale}={}){
      Array.isArray(flamingLongswordRolls)||Object.entries(flamingLongswordRolls).some(([kind,value])=>
       !['zeal','sanctified'].includes(kind)||!Number.isInteger(value)||value<1||value>6)))
    return {error:'Ignite needs its current harmful-Condition roll.'};
+  const concussiveRolls=attack.concussiveRolls1061;
+  if(concussiveRolls!==undefined&&(!concussiveRolls||typeof concussiveRolls!=='object'||Array.isArray(concussiveRolls)||
+     Object.entries(concussiveRolls).some(([kind,value])=>!['zeal','sanctified'].includes(kind)||!Number.isInteger(value)||value<1||value>6)))
+   return {error:'Concussive Strike needs its current harmful-Condition roll.'};
+  const usedConcussiveRolls={};
   let missingIgniteRoll=false;
   let consecratingCard;
   if(attack.consecrationClaim33627!==undefined){
@@ -1844,8 +1853,18 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale}={}){
    {attackerId:attack.attackerId||null,attackerKind:attack.attackerKind,isAttack:!!attack.isAttack,weaponAttack,ranged:!!attack.ranged,melee:!!attack.melee,
     damageType:String(attack.damageType||''),equipmentRider1061:equipmentRider,etchedWeapon1061:etching,eventId},
    {afterHeroDamage,equipmentAttackId,dragonfireAttack:dragonfire,maulAttack:maulClaim!==undefined,chooseWandCurseHex,flamingLongswordRolls,log,consecrationCard33627:consecratingCard?.card.id,
+    concussiveStrike:attack.attackerId===hero||!!attack.grant,concussiveRolls1061:concussiveRolls,
+    recordConcussiveRoll1061:(kind,value)=>{usedConcussiveRolls[kind]=value},
     recordFlamingLongswordRolls:kind=>{if(flamingLongswordRolls?.[kind]===undefined)missingIgniteRoll=true}}));
   if(missingIgniteRoll)return {error:'Ignite needs its current harmful-Condition roll.'};
+  if(!isDeepStrictEqual(concussiveRolls??{},usedConcussiveRolls))return {error:'Concussive Strike needs its current harmful-Condition roll.'};
+  if(result.concussiveStrike){
+   if(result.concussiveStrike.applied)concussiveZeal.delete(id);
+   if(!handledStatuses.has(id))handledStatuses.set(id,new Set());
+   handledStatuses.get(id).add('Staggered');
+   if(!result.concussiveStrike.applied&&changes.some(c=>String(c.enemyId)===id&&(c.addConditions||[]).some(n=>statusRules33627.name(n)==='Staggered')))
+    return {error:'Concussive Strike did not apply Staggered.'};
+  }
   if(result.consecrated)consecratedChanged33627=true;
   if(Object.hasOwn(result.flamingLongsword||{},'ignite')){
    if(result.flamingLongsword.ignite)igniteZeal.delete(id);
@@ -1944,6 +1963,7 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale}={}){
   applied.push({enemyId:id,hpBefore:hp,hpAfter:Number(q.enemy.hp),tileBefore:q.tileKey,tileAfter:enemyMap3301(trial).get(id)?.tileKey||q.tileKey,removed:Number(q.enemy.hp)<=0});
  }
  if(igniteZeal.size)return {error:'Zeal needs an Ignite that actually applied Burning.'};
+ if(concussiveZeal.size)return {error:'Zeal needs a Concussive Strike that actually applied Staggered.'};
  const predicted=enemyMap3301(trial);
  for(const id of damaged){const expected=Number(predicted.get(id)?.enemy.hp||0)-Number(beforeHp.get(id)||0),rows=changes.filter(c=>String(c?.enemyId||'')===id),delta=rows.reduce((n,c)=>n+Number(c.hpDelta||0),0);
   const verifiedRemoval=Number(predicted.get(id)?.enemy.hp||0)===0&&rows.some(c=>c.remove===true)&&rows.every(c=>!Object.prototype.hasOwnProperty.call(c,'hpDelta'));
@@ -2007,7 +2027,8 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale}={}){
  });
  for(const id of covered)if(!clean.some(c=>String(c?.enemyId||'')===id))clean.push({enemyId:id,hpDelta:0,remove:Number(after.get(id)?.enemy.hp)<=0});
  return {changed:true,trial,changes:clean,applied,covered,verifiedAttackers,verifiedAttackDamage,lavaAttacks,entryLootChanged1061,whetstoneChanged1061,fletchingSpent1061,
-  livingArrowUsed1061,goblinbaneOilSpent1061,divineResolve,rowanArrow1061,mastersHuntResult,titanOffer,furyResult,timeStopSpent:!!timeStopCard,vaelisCardsPlayed,reprisalDefeats,resolvedVolatileAttack1061,overloadAttackCardId1061,consecratedChanged33627,consecratingCardPlayed33627,stormwovenChanged1061:stormwovenReprisals.length>0};
+  livingArrowUsed1061,goblinbaneOilSpent1061,divineResolve,rowanArrow1061,mastersHuntResult,titanOffer,furyResult,
+  concussiveChanged:!isDeepStrictEqual(g[enemyWorld1074.steelWarhammerField],trial[enemyWorld1074.steelWarhammerField]),timeStopSpent:!!timeStopCard,vaelisCardsPlayed,reprisalDefeats,resolvedVolatileAttack1061,overloadAttackCardId1061,consecratedChanged33627,consecratingCardPlayed33627,stormwovenChanged1061:stormwovenReprisals.length>0};
 }
 function prepareEnemyHero1074(g,cmd,actor){
  const events=cmd.enemyDamageEvents1074||[];if(!Array.isArray(events)||events.length>80)return {error:'Invalid Enemy retaliation receipts.'};
@@ -3523,6 +3544,7 @@ function mergeCanonicalDowntime33622(r,incoming,{phaseResult=false,freshAttempt=
  enemyWorld1074.preserveStormwoven(current,next,{freshAttempt});
  enemyWorld1074.preserveTrailwise(current,next,{phaseResult,freshAttempt});
  enemyWorld1074.preserveDragonfire(current,next,{freshAttempt});
+ enemyWorld1074.preserveSteelWarhammer(current,next,{freshAttempt});
  statusRules33627.preserveArmorDefense1061(current,next,{phaseResult,freshAttempt});
  if(!freshAttempt&&current.reinforcedVolatile1061?.activation===enemyGrantActivation1074(next,'Malachar'))
   next.reinforcedVolatile1061=clone3301(current.reinforcedVolatile1061);
@@ -3912,6 +3934,7 @@ function commitQuestTransition33626(r,rn,ws,cmd){
  heroAttackValue1074.preserveDeepQuiver(null,next,{freshAttempt:true});
  heroAttackValue1074.preserveExplosiveCrossbow(g,next);
  enemyWorld1074.preserveDragonfire(null,next,{freshAttempt:true});
+ enemyWorld1074.preserveSteelWarhammer(null,next,{freshAttempt:true});
  nightSovereign1061.preserve(null,next,{freshAttempt:true});
  maulOfTheMountain1061.preserve(g,next);
  healingSummons33627.preserveRowanQuarry(null,next,{freshAttempt:true});
@@ -4891,6 +4914,7 @@ wss.on('connection',ws=>{
      heroAttackValue1074.preserveDeepQuiver(null,m.data.game,{freshAttempt:true});
      heroAttackValue1074.preserveExplosiveCrossbow(null,m.data.game);
      enemyWorld1074.preserveDragonfire(null,m.data.game,{freshAttempt:true});
+     enemyWorld1074.preserveSteelWarhammer(null,m.data.game,{freshAttempt:true});
      nightSovereign1061.preserve(null,m.data.game,{freshAttempt:true});
      maulOfTheMountain1061.preserve(null,m.data.game);
      healingSummons33627.preserveRowanQuarry(null,m.data.game,{freshAttempt:true});
@@ -5855,6 +5879,7 @@ wss.on('connection',ws=>{
       heroAttackValue1074.preserveDeepQuiver(r.adventureStarted?openingGame:null,snap.game,{freshAttempt:!r.adventureStarted});
       heroAttackValue1074.preserveExplosiveCrossbow(r.adventureStarted?openingGame:null,snap.game);
       enemyWorld1074.preserveDragonfire(r.adventureStarted?openingGame:null,snap.game,{freshAttempt:!r.adventureStarted});
+      enemyWorld1074.preserveSteelWarhammer(r.adventureStarted?openingGame:null,snap.game,{freshAttempt:!r.adventureStarted});
       nightSovereign1061.preserve(r.adventureStarted?openingGame:null,snap.game,{freshAttempt:!r.adventureStarted});
       maulOfTheMountain1061.preserve(r.adventureStarted?openingGame:null,snap.game);
       healingSummons33627.preserveRowanQuarry(r.adventureStarted?openingGame:null,snap.game,{freshAttempt:!r.adventureStarted});
@@ -6354,7 +6379,8 @@ wss.on('connection',ws=>{
    const etchingClaim=Array.isArray(cmd.enemyEvents1074)&&cmd.enemyEvents1074.some(event=>event?.attack?.etchedWeapon1061);
    const titanClaim=Array.isArray(cmd.enemyEvents1074)&&cmd.enemyEvents1074.some(event=>event?.attack?.titanBasic1061);
    const furyCombat=garrukFury1061.qualifies(g,hero);
-   const perfectFormBaseline=furyCombat||maulCombat||titanClaim||explosiveBoltClaim||dragonfireClaim||consecratingAttack||volatileReinforcedActive1061(g,hero)||cmd.weaponAttack33621?.runicRealityEcho1061!==undefined||cmd.weaponAttack33621?.runicTimeStop1061!==undefined||etchingClaim||mastersHuntClaim||rowanAttackClaim||lavaCombat||mayPauseNightstalker||livingArrowClaim||deepQuiverClaim||perfectFormPlan||activeHunt||activeBeastEncounter||encounterEffects1070.hazardCombatActive(g)||cmd.weaponAttack33621?.owlbearFletching1061||cmd.weaponAttack33621?.goblinbaneOil1061?{...scoutRoomBaseline1061(r),processedCombat3301:new Map(r.processedCombat3301),
+   const warhammerCombat=party3300(g).some(h=>enemyWorld1074.steelWarhammer(g,h))&&!!cmd.enemyEvents1074?.length;
+   const perfectFormBaseline=warhammerCombat||furyCombat||maulCombat||titanClaim||explosiveBoltClaim||dragonfireClaim||consecratingAttack||volatileReinforcedActive1061(g,hero)||cmd.weaponAttack33621?.runicRealityEcho1061!==undefined||cmd.weaponAttack33621?.runicTimeStop1061!==undefined||etchingClaim||mastersHuntClaim||rowanAttackClaim||lavaCombat||mayPauseNightstalker||livingArrowClaim||deepQuiverClaim||perfectFormPlan||activeHunt||activeBeastEncounter||encounterEffects1070.hazardCombatActive(g)||cmd.weaponAttack33621?.owlbearFletching1061||cmd.weaponAttack33621?.goblinbaneOil1061?{...scoutRoomBaseline1061(r),processedCombat3301:new Map(r.processedCombat3301),
     enemyTombstones3301:new Set(r.enemyTombstones3301),combatResourceRebase1075:r.combatResourceRebase1075}:null;
    ensureResourceStore3310(r);const combatResourceBefore1075={baseSeq:Number(r.resourceSeq3310||0),hero,scope:enemyWorld1074.scope(g),round:Number(g.round||1),resources:resourceSnapshot3310(g)};r.combatResourceRebase1075=null;
    const battleBefore1058=C1058.battleBefore(g),beforeEvidence1058=partyResources1058.balances(g).evidence;
@@ -6537,7 +6563,7 @@ wss.on('connection',ws=>{
     for(const peer of r.clients)send(peer,{type:'STATE',room:rn,from:'SERVER',revision:r.revision,data:r.latestState});
     broadcastExploration3305(r,rn,{reason:heart?.changed?'leviathan-heart-released':'beacon-vault-released',by:hero});
    }else if(enemyProof1074.entryLootChanged1061)broadcastExploration3305(r,rn,{reason:'placed-loot-entry',by:hero});
-   if(enemyProof1074.titanOffer||enemyProof1074.furyResult||enemyProof1074.vaelisCardsPlayed&&runicReality1061(g)||enemyProof1074.timeStopSpent||q060Changed||kingDefeated||matronDefeated||divineResolve.length||rowanArrow||bloomChoice||enemyProof1074.stormwovenChanged1061||enemyProof1074.fletchingSpent1061||enemyProof1074.goblinbaneOilSpent1061||finaleTarget)for(const peer of r.clients)send(peer,{type:'STATE',room:rn,from:'SERVER',revision:r.revision,data:r.latestState});
+   if(enemyProof1074.concussiveChanged||enemyProof1074.titanOffer||enemyProof1074.furyResult||enemyProof1074.vaelisCardsPlayed&&runicReality1061(g)||enemyProof1074.timeStopSpent||q060Changed||kingDefeated||matronDefeated||divineResolve.length||rowanArrow||bloomChoice||enemyProof1074.stormwovenChanged1061||enemyProof1074.fletchingSpent1061||enemyProof1074.goblinbaneOilSpent1061||finaleTarget)for(const peer of r.clients)send(peer,{type:'STATE',room:rn,from:'SERVER',revision:r.revision,data:r.latestState});
    else if(enemyProof1074.consecratedChanged33627)for(const peer of r.clients)send(peer,{type:'STATE',room:rn,from:'SERVER',revision:r.revision,statusOnly33627:true,data:r.latestState});
    if(enemyHeroChanged1074)broadcastHero3303(r,rn,{reason:divineResolve.length?'divine-resolve':'enemy-retaliation',by:hero});
    else if(enemyProof1074.whetstoneChanged1061)broadcastHero3303(r,rn,{reason:'whetstone-used',by:hero});

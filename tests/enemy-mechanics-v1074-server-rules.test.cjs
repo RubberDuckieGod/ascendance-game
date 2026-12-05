@@ -1066,3 +1066,63 @@ test('An invalid claimed Maul Counter Strike cannot be adopted as the Enemy phas
  assert.equal(unchanged.heroRuntimeStates.Kael.hand.find(row=>row.uid===card.uid)?.id,card.id);
  assert.equal(one(unchanged).hp,18);
 });
+
+test('Concussive Strike authorizes one first damage per Encounter, verifies Condition rolls, and persists on rejoin',{timeout:20000},async()=>{
+ const {a,b}=await room('E109',{enemy:{encounterToken:'actual-zeal-encounter',conditions:['Sanctified']},setup(g,en){
+  g.equipped.Lyra.Offhand='EQ022';
+  g.tiles['0,0'].enemies.push({...copy(en),enemyId:'E001',name:'Later Raider',enemyUid1074:'later-raider',conditions:[]});
+ }});
+ const before=(await a.canonical()).data,first=one(before.game),other=before.game.tiles['0,0'].enemies[1];
+ const result=damagePacket(before.game,2,{attackerKind:'hero'});
+ const strike=(rolls,add=true)=>({
+  id:'warhammer-first-strike',
+  changes:[{enemyId:first.roomEnemyId3301,hpDelta:-2,...(add?{addConditions:['Staggered']}:{})}],
+  enemyEvents1074:[{...result.event,afterDamage:2,attack:{...result.event.attack,...(rolls?{concussiveRolls1061:rolls}:{})}}]
+ });
+ for(const invalid of [strike(undefined,false),strike({zeal:5}),strike({zeal:3,sanctified:6}),strike({zeal:3,sanctified:1,forged:2})]){
+  const refusal=await a.rpc('COMBAT_COMMAND','',invalid);
+  assert.equal(refusal.type,'COMBAT_COMMAND_REJECTED');
+  const fresh=(await b.canonical()).data.game;
+  assert.equal(one(fresh).hp,first.hp);
+  assert.equal(fresh[W.steelWarhammerField],undefined);
+ }
+ const command=strike({zeal:3,sanctified:1});
+ const accepted=await a.rpc('COMBAT_COMMAND','',command);
+ assert.equal(accepted.type,'COMBAT_COMMAND_ACK',accepted.data.reason);
+ const state=(await b.canonical()).data;
+ assert.equal(one(state.game).hp,first.hp-2);
+ assert.equal(S.has(one(state.game),'Staggered'),true);
+ const used=state.game[W.steelWarhammerField];
+ assert.equal(Object.values(used.uses)[0].enemyId,first.roomEnemyId3301);
+ assert.equal(Object.values(used.uses)[0].applied,true);
+ assert.equal((await a.rpc('COMBAT_COMMAND','',command)).data.duplicate,true);
+
+ const stale=copy(state);delete stale.game[W.steelWarhammerField];
+ await patch(b,stale);
+ const closed=once(a.ws,'close');a.ws.terminate();await closed;
+ const rejoined=await connect(b.room,'Lyra');await rejoined.wait(rejoined.send('JOIN',{}),m=>m.type==='ROOM_STATE');
+ assert.deepEqual((await rejoined.canonical()).data.game[W.steelWarhammerField],used);
+ await rejoined.rpc('TURN_COMMAND','CLAIM_TURN');
+ const after=await rejoined.rpc('COMBAT_COMMAND','',{changes:[{enemyId:other.roomEnemyId3301,hpDelta:-1}],
+  enemyEvents1074:[{enemyId:other.roomEnemyId3301,incoming:1,afterDamage:1,beforeState:{},
+   attack:{eventId:'another-attack-after-hammer',attackerId:'Lyra',attackerKind:'hero',isAttack:true,melee:true,damageType:'Physical'}}]});
+ assert.equal(after.type,'COMBAT_COMMAND_ACK',after.data.reason);
+ const committed=(await b.canonical()).data.game;
+ assert.equal(S.has(committed.tiles['0,0'].enemies.find(enemy=>enemy.roomEnemyId3301===other.roomEnemyId3301),'Staggered'),false);
+ assert.deepEqual(committed[W.steelWarhammerField],used);
+});
+
+test('Concussive Strike consumes Ward on the canonical first damage without applying Staggered',{timeout:20000},async()=>{
+ const {a,b}=await room('E001',{enemy:{conditions:['Ward']},setup(g){g.equipped.Lyra.Weapon='EQ022';}});
+ const original=(await b.canonical()).data.game;
+ const packet=damagePacket(original,1,{attackerKind:'hero'});
+ const forged=await a.rpc('COMBAT_COMMAND','',{changes:[{...packet.changes[0],addConditions:['Staggered']}],enemyEvents1074:[packet.event]});
+ assert.equal(forged.type,'COMBAT_COMMAND_REJECTED');
+ assert.equal(S.has(one((await b.canonical()).data.game),'Ward'),true);
+ const accepted=await a.rpc('COMBAT_COMMAND','',{changes:[{...packet.changes[0],removeConditions:['Ward']}],enemyEvents1074:[packet.event]});
+ assert.equal(accepted.type,'COMBAT_COMMAND_ACK',accepted.data.reason);
+ const state=(await b.canonical()).data.game;
+ assert.equal(S.has(one(state),'Ward'),false);
+ assert.equal(S.has(one(state),'Staggered'),false);
+ assert.equal(Object.values(state[W.steelWarhammerField].uses)[0].applied,false);
+});
