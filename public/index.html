@@ -8216,7 +8216,17 @@ if(typeof addHeroCondition==='function'){
    if(h==='Garruk'&&(c=offer('H012-013',`${en.name} would damage Garruk.`)))out.reduce+=2;
    if(h==='Veyra'){if((c=offer('H013-014',`${en.name} declares an Attack.`)))addEnemyStatus(en,'Weakened');if((c=offer('H013-015',`${en.name} would damage Veyra.`)))out.reduce+=hasHarmful(en)?3:2}
    if(h==='Mordren'&&(S().bone[locKey(h)]||0)>0&&(c=offer('H014-012',`${en.name} would damage Mordren.`))){removeBone(locKey(h));out.reduce+=4}
-   if(h==='Lucien'){if((c=offer('H015-013',`${en.name} targets Lucien.`)))out.reduce+=2;if((c=offer('H015-014',`${en.name} targets Lucien. Sidestep?`))){let before={...heroPos(h)};if(moveOne(h,true,'Sidestep')){let ep=findE(en),np=heroPos(h);if(ep&&graphDistance(ep.x,ep.y,np.x,np.y)>enemyRange)out.cancel=true}}if(!window.ascEnemyRuntime1074?.handles(en)&&!out.cancel&&Math.max(0,raw-(out.reduce||0)-(out.armor||0))===0){c=offer('H015-005',`${en.name}'s Attack will deal 0 damage. Riposte?`);if(c)out.counter=true}}
+   if(h==='Lucien'){
+    if((c=offer('H015-013',`${en.name} targets Lucien.`)))out.reduce+=2;
+    const runtime=window.ascEnemyRuntime1074;
+    const moved=runtime?.arrowsSidestepWindow1061?.()?await runtime.arrowsSidestep1061(en):
+     offer('H015-014',`${en.name} targets Lucien. Sidestep?`)&&moveOne(h,true,'Sidestep');
+    if(moved){
+     const ep=findE(en),np=heroPos(h);
+     if(ep&&graphDistance(ep.x,ep.y,np.x,np.y)>enemyRange)out.cancel=true;
+    }
+    if(!runtime?.handles(en)&&!out.cancel&&Math.max(0,raw-(out.reduce||0)-(out.armor||0))===0){c=offer('H015-005',`${en.name}'s Attack will deal 0 damage. Riposte?`);if(c)out.counter=true}
+   }
    if(h==='Asha'){if((c=offer('H016-015',`${en.name} would damage Asha.`)))out.reduce+=2;if((c=offer('H016-016',`${en.name} targets Asha.`)))out.armor+=1}
    return out};
  // Cross-Hero reactions: Dead Interpose and Asha Protective Ancestor / Spirit Warning.

@@ -367,8 +367,8 @@ for(const online of [false,true])test(`Arrows of the Dead charges the first nati
  }finally{await Promise.all(contexts.map(context=>context.close()))}
 });
 
-function seedEvasiveAmbush(){
- init('Q019',['Aldric','Lyra']);lobbyClose();
+function seedArrowsReactionAmbush(reactor='Lyra'){
+ init('Q019',['Aldric',reactor]);lobbyClose();
  lobbySetMultiplayerControls('local','EVASIVE-AMBUSH-SETUP','Aldric');
  g.campaign.instanceId32537='native-evasive-ambush';
  Object.assign(g,{round:1,phase:'Hero Phase',activeHero:'Aldric',turnHero:'Aldric',actions:3,hero:{x:0,y:0},adventureLog:[]});
@@ -392,18 +392,21 @@ function seedEvasiveAmbush(){
  if(ascEnemyWorld1074.enemyId(archer)!=='E041'||archer.range!==2)throw Error('Expected the original Crypt Archer at its printed range.');
  // Leave one Enemy able to attack so the test isolates the selected reaction.
  for(const enemy of otherFoes)enemy.conditions=['Stunned'];
- const lyraCards=[...g.lyraHand,...g.lyraDeck,...g.lyraDiscard];
- const evasive=lyraCards.find(card=>card.id==='H002-007');
- if(!evasive?.uid||evasive.cost!==1||evasive.speed!=='Reaction')throw Error('Missing the printed Evasive Maneuver with its physical UID.');
- Object.assign(g.lyra,{x:2,y:0,actions:3,stealth:false,conditions:[]});
- g.lyraHand=[evasive];g.lyraDeck=lyraCards.filter(card=>card.uid!==evasive.uid);g.lyraDiscard=[];
+ const isLyra=reactor==='Lyra',unit=isLyra?g.lyra:g.heroRuntimeStates[reactor];
+ const cards=isLyra?[...g.lyraHand,...g.lyraDeck,...g.lyraDiscard]:[...unit.hand,...unit.deck,...unit.discard];
+ const action=cards.find(card=>card.id===(isLyra?'H002-007':'H015-014'));
+ if(!action?.uid||action.cost!==1||action.speed!=='Reaction')throw Error(`Missing ${reactor}’s printed Reaction and its physical UID.`);
+ const deck=cards.filter(card=>card.uid!==action.uid);
+ Object.assign(unit,{x:2,y:0,actions:3,stealth:false,conditions:[]});
+ if(isLyra){g.lyraHand=[action];g.lyraDeck=deck;g.lyraDiscard=[]}
+ else Object.assign(unit,{hand:[action],deck,discard:[]});
  g.hero={x:3,y:-1};g.heroDeck.unshift(...g.heroHand);g.heroHand=[];
  g.adventureStarted32723=true;
- g.roomAuthority3300={version:'3.36.21',round:1,phase:'Hero Phase',turnHero:'Aldric',started:{Aldric:true,Lyra:true},
-  actions:{Aldric:3,Lyra:3},startSeqByHero:{Aldric:1,Lyra:1},passed:{Aldric:false,Lyra:false},activationSeq:2,seq:4};
+ g.roomAuthority3300={version:'3.36.21',round:1,phase:'Hero Phase',turnHero:'Aldric',started:{Aldric:true,[reactor]:true},
+  actions:{Aldric:3,[reactor]:3},startSeqByHero:{Aldric:1,[reactor]:1},passed:{Aldric:false,[reactor]:false},activationSeq:2,seq:4};
  render();
  const state=serializableGameState();state.adventureStarted32723=true;
- return {state,cardUid:evasive.uid,archerId:archer.roomEnemyId3301};
+ return {state,cardUid:action.uid,archerId:archer.roomEnemyId3301};
 }
 function evasiveState(cardUid){
  const receipt=Object.values(g.printedHazardCombat1070||{}).find(row=>row.cardId==='EN040');
@@ -433,7 +436,7 @@ test('Arrows of the Dead charges Lyra’s owned Evasive Maneuver Move in the roo
    if(!move)return dialog.dismiss();
    decisions.push(dialog.message());return dialog.accept(move[1]);
   });
-  const {state,cardUid:physicalCard,archerId}=await host.evaluate(seedEvasiveAmbush);
+  const {state,cardUid:physicalCard,archerId}=await host.evaluate(seedArrowsReactionAmbush,'Lyra');
   cardUid=physicalCard;
   const room=`EVASIVEAMBUSH${Date.now()}`,savedFile=path.join(server.dir,room+'.json');
   await fs.writeFile(savedFile,JSON.stringify({room,state}));
@@ -484,6 +487,86 @@ test('Arrows of the Dead charges Lyra’s owned Evasive Maneuver Move in the roo
  }catch(error){
   const views=cardUid?await Promise.all([host,lyra].map(page=>page.evaluate(evasiveState,cardUid).catch(()=>null))):[];
   await info.attach('Arrows of the Dead and Evasive Maneuver',{body:JSON.stringify({wire,views,decisions}),contentType:'application/json'});
+  throw error;
+ }finally{await Promise.all(contexts.map(context=>context.close()))}
+});
+
+
+function sidestepState(cardUid){
+ const receipt=Object.values(g.printedHazardCombat1070||{}).find(row=>row.cardId==='EN040');
+ const lucien=g.heroRuntimeStates.Lucien;
+ return {round:g.round,phase:g.phase,position:[lucien.x,lucien.y],actions:lucien.actions,hp:lucien.hp,
+  partyMove:receipt?.firstMove||null,stage:receipt?.stage,
+  inHand:lucien.hand.some(card=>card.uid===cardUid),discarded:lucien.discard.filter(card=>card.uid===cardUid).length};
+}
+
+test('Arrows of the Dead charges Lucien’s owned Sidestep and the Crypt Archer loses its target',async({browser},info)=>{
+ test.setTimeout(42000);
+ const contexts=await Promise.all([browser.newContext(),browser.newContext()]);
+ const [host,lucien]=await Promise.all(contexts.map(context=>context.newPage())),wire=[],decisions=[];
+ let cardUid;
+ try{
+  await Promise.all([open(host,[]),open(lucien,[])]);
+  for(const [page,role] of [[host,'Aldric'],[lucien,'Lucien']])page.on('websocket',socket=>{
+   for(const direction of ['framesent','framereceived'])socket.on(direction,({payload})=>{
+    let packet;try{packet=JSON.parse(String(payload))}catch{return}
+    if(/^(?:ROUND_RESOLVE|ENEMY_CHOICE)/.test(packet.type))wire.push({role,direction,type:packet.type,data:packet.data});
+   });
+  });
+  lucien.removeAllListeners('dialog');
+  lucien.on('dialog',dialog=>{
+   const move=dialog.type()==='prompt'&&dialog.message().match(/^\s*(\d+)\. Move to Sealed Archive \(2 Actions\)\s*$/m);
+   if(!move)return dialog.dismiss();
+   decisions.push(dialog.message());return dialog.accept(move[1]);
+  });
+  const {state,cardUid:physicalCard,archerId}=await host.evaluate(seedArrowsReactionAmbush,'Lucien');
+  cardUid=physicalCard;
+  const room=`SIDESTEPAMBUSH${Date.now()}`,savedFile=path.join(server.dir,room+'.json');
+  await fs.writeFile(savedFile,JSON.stringify({room,state}));
+  await join(host,room,'Aldric');await join(lucien,room,'Lucien');
+  const before=await lucien.evaluate(sidestepState,cardUid);
+  expect(before).toMatchObject({round:1,phase:'Hero Phase',position:[2,0],actions:3,stage:'combat',partyMove:null,inHand:true,discarded:0});
+  await pass(host);
+  await lucien.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero===null);
+  await lucien.evaluate(()=>ascRoomTurn33618.claim());
+  await lucien.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Lucien');
+  await pass(lucien);
+
+  await expect.poll(()=>wire.find(packet=>packet.type==='ENEMY_CHOICE_OFFER1074'&&packet.data?.ability==='H015-014.Sidestep'))
+   .toMatchObject({role:'Lucien',direction:'framereceived',data:{hero:'Lucien',responderRole:'Lucien',resolverRole:'Aldric',
+    options:expect.arrayContaining([{id:'move:3,0',label:'Move to Sealed Archive (2 Actions)'}])}});
+  const offer=wire.find(packet=>packet.type==='ENEMY_CHOICE_OFFER1074'&&packet.data?.ability==='H015-014.Sidestep').data;
+  expect(wire).toContainEqual(expect.objectContaining({role:'Aldric',direction:'framesent',type:'ENEMY_CHOICE_REQUEST1074',
+   data:expect.objectContaining({sidestepStage:'offer',sourceUid:archerId,cardUid})}));
+  const overlay=lucien.locator('#reactionOverlay');
+  await expect(overlay).toBeVisible();
+  await expect(overlay).toContainText('Crypt Archer');
+  await expect(host.locator('#reactionOverlay')).toBeHidden();
+  await overlay.locator('#useReaction').click();
+  await expect.poll(()=>wire.find(packet=>packet.type==='ENEMY_CHOICE_RESPONSE1074'&&packet.data?.id===offer.id)?.data?.optionId)
+   .toBe('move:3,0');
+  expect(decisions).toHaveLength(1);
+  await expect.poll(()=>wire.find(packet=>packet.role==='Aldric'&&packet.type==='ENEMY_CHOICE_REQUEST1074'&&packet.data?.sidestepStage==='settle')?.data)
+   .toMatchObject({cardUid,priorId:offer.id,sidestepResult:{beforeActions:3,afterActions:1,to:'3,0'}});
+  await expect.poll(()=>wire.some(packet=>packet.role==='Aldric'&&packet.type==='ENEMY_CHOICE_RESULT1074'&&packet.data?.sidestepSettled===true)).toBe(true);
+  await expect.poll(()=>wire.find(packet=>packet.role==='Aldric'&&packet.type==='ROUND_RESOLVE_ACK')?.data?.toRound,{timeout:12000}).toBe(2);
+  const paid={hero:'Lucien',round:1};
+  const committed={round:2,phase:'Hero Phase',position:[3,0],hp:before.hp,partyMove:paid,stage:'combat',inHand:false,discarded:1};
+  await Promise.all([host,lucien].map(page=>expect.poll(()=>page.evaluate(sidestepState,cardUid)).toMatchObject(committed)));
+  const persisted=JSON.parse(await fs.readFile(savedFile,'utf8')).state.game;
+  expect(Object.values(persisted.printedHazardCombat1070).find(row=>row.cardId==='EN040').firstMove).toEqual(paid);
+  await lucien.reload({waitUntil:'domcontentloaded'});await join(lucien,room,'Lucien');
+  await expect.poll(()=>lucien.evaluate(sidestepState,cardUid)).toMatchObject(committed);
+
+  await host.evaluate(()=>ascRoomTurn33618.claim());
+  await host.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Aldric');
+  const actions=await host.evaluate(()=>ascRoomTurn33618.state().actions.Aldric);
+  await host.locator('.tile[data-key="3,0"] .tname').click({timeout:6500});
+  await expect.poll(()=>lucien.evaluate(()=>({position:[g.hero.x,g.hero.y],actions:ascRoomTurn33618.state()?.actions?.Aldric})))
+   .toEqual({position:[3,0],actions:actions-1});
+ }catch(error){
+  const views=cardUid?await Promise.all([host,lucien].map(page=>page.evaluate(sidestepState,cardUid).catch(()=>null))):[];
+  await info.attach('Arrows of the Dead and Sidestep',{body:JSON.stringify({wire,views,decisions}),contentType:'application/json'});
   throw error;
  }finally{await Promise.all(contexts.map(context=>context.close()))}
 });

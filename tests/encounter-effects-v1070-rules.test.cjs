@@ -998,3 +998,36 @@ test('Evasive Maneuver pays the first Ambush Move and leaves the Armor choice in
  assert.deepEqual(Object.values(E.arrowsMoveState(fight)),[{hero:'Lyra',round:1}]);
  assert.equal(E.applyArrowsEvasive(fight,physical.uid,move),null);
 });
+
+test('Sidestep requires the exact held card and pays the first voluntary Move to a visited Location',()=>{
+ const W=require('../public/enemy-world-v1074.js'),ambush=card('EN040'),before=fixture(ambush);
+ const physical={id:'H015-014',uid:'lucien-sidestep',cost:1,speed:'Reaction',name:'Sidestep'};
+ before.partyHeroes.push('Lucien');
+ before.heroRuntimeStates.Lucien={x:0,y:0,hp:6,maxHp:10,actions:2,conditions:[],hand:[physical],deck:[],discard:[]};
+ Object.assign(before.tiles['0,0'],{id:'L082',revealed:true,visited:true});
+ Object.assign(before.tiles['1,0'],{id:'L084',revealed:true,visited:true});
+ const fight=play(before,pending(ambush,5)).game;
+ fight.tiles['0,1']={id:'L079',revealed:true,visited:true,edges:{N:1},enemies:fight.tiles['0,0'].enemies.splice(0)};
+ fight.tiles['0,0'].edges.S=1;
+ const choices=()=>E.arrowsReactionChoices(fight,'Lucien',physical.uid);
+ const lucien=fight.heroRuntimeStates.Lucien;
+ assert.deepEqual(E.arrowsReactionChoices(fight,'Lucien','stale-physical-card'),[]);
+ assert.deepEqual(E.arrowsReactionChoices(fight,'Lyra',physical.uid),[]);
+ lucien.conditions=['Rooted'];
+ assert.deepEqual(choices(),[]);
+ lucien.conditions=[];lucien.actions=1;
+ assert.deepEqual(choices(),[]);
+ lucien.actions=2;fight.tiles['1,0'].visited=false;
+ assert.deepEqual(choices().map(choice=>choice.id),['move:0,1']);
+ fight.tiles['1,0'].visited=true;
+ const move=choices().find(choice=>choice.to==='1,0');
+ assert.equal(move.cost,2);
+ assert.equal(E.applyArrowsReaction(fight,'Lucien',physical.uid,{...move,cost:1}),null);
+ assert.deepEqual(Object.values(E.arrowsMoveState(fight)),[null]);
+ assert.deepEqual(E.applyArrowsReaction(fight,'Lucien',physical.uid,move),{beforeActions:2,afterActions:0,to:'1,0'});
+ assert.equal(lucien.x,1);
+ assert.deepEqual(lucien.hand,[]);assert.deepEqual(lucien.discard,[physical]);
+ assert.deepEqual(Object.values(E.arrowsMoveState(fight)),[{hero:'Lucien',round:1}]);
+ assert.equal(W.moveCost(fight,'Aldric','1,0',{moveAction:true}).cost,0);
+ assert.equal(E.applyArrowsReaction(fight,'Lucien',physical.uid,move),null);
+});

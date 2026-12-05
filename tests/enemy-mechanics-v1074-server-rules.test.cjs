@@ -2121,3 +2121,78 @@ test('Paid Arcane Missile source and ordered second target exact socket proof',a
  assert.equal(saved.heroRuntimeStates.Vaelis.hp,6);
  assert.equal(saved.heroKills3259.Vaelis,1);
 });
+
+test('EN040 Sidestep commits Lucien’s authenticated voluntary Move with the two-Action charge',async()=>{
+ const E=require('../public/encounter-effects-v1070.js'),D=require('../public/encounter-deck-rules-33624.js');
+ const physical={id:'H015-014',uid:'room-arrows-sidestep',name:'Sidestep',cost:1,speed:'Reaction'};
+ const {a,b,name}=await room('E041',{owner:'Aldric',peer:'Lucien',setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q019',activeEvent:'WE007',questStatus:{Q019:'Available'}});
+  Object.assign(g.tiles['0,0'],{id:'L079',name:'Forgotten Crypt',terrain:'Crypt',enemies:[]});
+  g.partyHeroes=['Aldric','Lucien'];g.activeHero='Aldric';g.xp.Lucien=0;g.levels.Lucien=1;
+  g.equipped.Lucien={Accessory:[]};g.inventory.Lucien=[];
+  g.heroRuntimeStates={Lucien:{x:0,y:0,hp:10,maxHp:10,actions:0,conditions:[],hand:[physical],deck:[],discard:[]}};
+  const card=D.catalog(g).find(row=>row.id==='EN040');
+  const pending={card,hero:'Lucien',origin:{x:0,y:0},severity:5,encounterSerial33621:1};
+  const outcome=E.resolve(g,pending,{}, {room:true,makeEnemy:id=>({...C.get(id),enemyId:id,max:C.get(id).hp,conditions:[]})});
+  assert.equal(outcome.error,undefined);
+  Object.assign(g,outcome.game);g.heroRuntimeStates.Lucien.x=2;g.hero.x=4;
+  Object.assign(g.tiles['2,0'],{id:'L082',name:'Buried Plaza',edges:{W:1,E:1}});
+  g.tiles['3,0']={id:'L084',name:'Sealed Archive',edges:{W:1,E:1},revealed:true,visited:true,enemies:[]};
+  g.tiles['4,0']={id:'L085',name:'Ancient Throneway',edges:{W:1},revealed:true,visited:true,enemies:[]};
+ }});
+ assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const start=a.messages.length;
+ assert.equal((await b.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await a.wait(start,event=>event.type==='ROUND_RESOLVE')).data;
+ const prior=(await a.canonical()).data,source=W.find(prior.game,one(prior.game));
+ const activation=`${W.phaseToken(prior.game)}:${source.uid}:${Number(source.en.enemyState1074?.activationSerial||0)+1}`;
+ const common={phaseTxnId:job.phaseTxnId,sourceHash1074:C.source.sha256,targetId:'Lucien',sourceUid:source.en.roomEnemyId3301,cardUid:physical.uid};
+ const witness={activation,hitId:activation+'/1',from:'2,0',enemyKey:'0,0',actions:3};
+ const request=(socket,id,sidestepProof)=>socket.send('ENEMY_CHOICE_REQUEST1074',{...common,id,sidestepStage:'offer',sidestepProof});
+ const foreign=await b.wait(request(b,'SIDESTEP-FOREIGN',witness),message=>message.data?.id==='SIDESTEP-FOREIGN');
+ assert.equal(foreign.type,'ENEMY_CHOICE_REJECTED1074');
+ const invalid=await a.wait(request(a,'SIDESTEP-WRONG-TARGET',{...witness,enemyKey:'4,0'}),message=>message.data?.id==='SIDESTEP-WRONG-TARGET');
+ assert.equal(invalid.data.optionId,'decline');
+ const at=b.messages.length,sent=request(a,'SIDESTEP-REAL-DECLARED-ATTACK',witness);
+ const offer=await b.wait(at,message=>message.type==='ENEMY_CHOICE_OFFER1074'&&message.data.id==='SIDESTEP-REAL-DECLARED-ATTACK');
+ assert.equal(offer.data.ability,'H015-014.Sidestep');
+ assert.equal(offer.data.responderRole,'Lucien');
+ assert.ok(offer.data.options.some(option=>option.id==='move:3,0'&&option.label.endsWith('(2 Actions)')));
+ const selection={id:offer.data.id,optionId:'move:3,0'};
+ assert.equal((await a.wait(a.send('ENEMY_CHOICE_RESPONSE1074',selection),message=>message.type==='ENEMY_CHOICE_REJECTED1074')).data.id,offer.data.id);
+ b.send('ENEMY_CHOICE_RESPONSE1074',selection);
+ const approved=(await a.wait(sent,message=>message.type==='ENEMY_CHOICE_RESULT1074'&&message.data.id===offer.data.id)).data.sidestepOption;
+ assert.equal(approved.cost,2);
+ const state=copy(prior),used=E.applyArrowsReaction(state.game,'Lucien',physical.uid,approved);
+ assert.deepEqual(used,{beforeActions:3,afterActions:1,to:'3,0'});
+ state.game.sidestepReceipts1061={[offer.data.id]:{cardUid:physical.uid,optionId:selection.optionId,discardUid:null}};
+ Object.assign(state.game,{phase:'Hero Phase',round:2});
+ const commit=()=>a.wait(a.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,fromRound:job.round,state}),
+  message=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(message.type));
+ assert.match((await commit()).data.reason,/Sidestep must pay/);
+ const settle=(id,sidestepResult)=>a.wait(a.send('ENEMY_CHOICE_REQUEST1074',{...common,id,sidestepStage:'settle',priorId:offer.data.id,sidestepResult}),
+  message=>message.data?.id===id);
+ assert.equal((await settle('SIDESTEP-INCOMPLETE-PAYMENT',{...used,afterActions:2})).type,'ENEMY_CHOICE_REJECTED1074');
+ assert.equal((await settle('SIDESTEP-APPROVED-PAYMENT',used)).data.sidestepSettled,true);
+ assert.equal((await settle('SIDESTEP-APPROVED-PAYMENT-REPLAY',used)).data.sidestepSettled,true);
+ const blocked=path.join(dir,name+'.json.tmp');
+ fs.mkdirSync(blocked);
+ try{assert.match((await commit()).data.reason,/could not be saved/)}finally{fs.rmdirSync(blocked)}
+ const rolledBack=(await a.canonical()).data.game;
+ assert.equal(rolledBack.heroRuntimeStates.Lucien.x,2);
+ assert.equal(rolledBack.heroRuntimeStates.Lucien.actions,3);
+ assert.deepEqual(Object.values(E.arrowsMoveState(rolledBack)),[null]);
+ const accepted=await commit();
+ assert.equal(accepted.type,'ROUND_RESOLVE_ACK',accepted.data.reason);
+ const saved=JSON.parse(fs.readFileSync(path.join(dir,name+'.json'),'utf8')).state.game;
+ const peer=(await b.canonical()).data.game;
+ for(const game of [saved,peer]){
+  const lucien=game.heroRuntimeStates.Lucien;
+  assert.equal(lucien.x,3);
+  assert.equal(lucien.hand.length,0);
+  assert.deepEqual(lucien.discard,[physical]);
+  assert.deepEqual(Object.values(E.arrowsMoveState(game)),[{hero:'Lucien',round:1}]);
+  assert.equal(game.sidestepReceipts1061,undefined);
+ }
+});

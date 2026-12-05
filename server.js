@@ -2406,7 +2406,7 @@ function rememberEnemyChoice1074(r,choice){
 function offerEnemyChoice1074(r,rn,c){
  const live=[...r.clients].filter(p=>p.readyState===1&&p.joinReady),owner=live.find(p=>p.role===c.hero),resolver=live.find(p=>p.role===c.resolverRole),peer=owner||resolver||live.find(p=>p===r.host)||live[0];
  if((c.phaseWandCurse1061||c.phaseMaulCounter1061)&&!owner)return true;
- if((c.braceStage||c.shieldBash1061||c.lyraStage||c.maleficEcho1061||c.wandReaction1061||c.tooAngryToFall1061||c.dragonfireOverwatch1061||c.postDamageCounter1061||c.elaraDefense1061)&&!owner){
+ if((c.braceStage||c.shieldBash1061||c.lyraStage||c.arrowsReaction||c.maleficEcho1061||c.wandReaction1061||c.tooAngryToFall1061||c.dragonfireOverwatch1061||c.postDamageCounter1061||c.elaraDefense1061)&&!owner){
   c.result={id:c.id,hero:c.hero,optionId:'decline',...(c.shieldBash1061?{reward:c.shieldBash1061.reward}:{})};
   if(resolver)send(resolver,{type:'ENEMY_CHOICE_RESULT1074',room:rn,from:'SERVER',data:c.result});
   return true;
@@ -2843,7 +2843,8 @@ function postDamageCounterChoice1061(r,rn,ws,id,cmd,g,reject){
  const immediateSource=immediate?(enemyWorld1074.find(g,job.enemyId)?.en.roomEnemyId3301||job.enemyId):null;
  const hits=job.postDamageCounterHits1061??=new Set(),key=JSON.stringify([cmd.sourceUid,hitId]);
  const unit=statusRules33627.body(g,hero),alreadyPaid=[...plays.values()].filter(play=>play.hero===hero).length*rule.cost+
-  Number(hero==='Garruk'&&!!job.tooAngryToFall1061);
+  Number(hero==='Garruk'&&!!job.tooAngryToFall1061)+
+  (hero==='Lucien'?[...(job.sidestepPlays1061?.values()||[])].reduce((total,play)=>total+play.arrowsReaction.option.cost,0):0);
  if(hits.has(key)||plays.has(cardUid)||immediate&&immediateSource!==cmd.sourceUid||
     Number(unit?.actions||0)-Number(unit?.attackOnlyActions||0)<alreadyPaid+rule.cost){
   answer({optionId:'decline'});return;
@@ -2858,11 +2859,8 @@ function postDamageCounterChoice1061(r,rn,ws,id,cmd,g,reject){
  rememberEnemyChoice1074(r,choice);offerEnemyChoice1074(r,rn,choice);
 }
 function commitPhaseReactions1061(game,job){
- for(const play of job.lyraPlays1061?.values()||[]){
-  const evasive=play.evasive;
-  if(evasive?.confirmed&&evasive.option.arrows)
-   encounterEffects1070.recordArrowsMove(game,'Lyra',evasive.option.from,evasive.option.arrows,evasive.round);
- }
+ for(const proof of phaseArrowsMoves1061(job))if(proof.confirmed)
+  encounterEffects1070.recordArrowsMove(game,proof.hero,proof.option.from,proof.option.arrows,proof.round);
  if(job.arcaneWardEntry1061)arcaneWard1061.sync(game,job.arcaneWardEntry1061.result.ward);
  if(job.steelLongswordRiposte1061)game[enemyWorld1074.steelLongswordRiposteField]=clone3301(job.steelLongswordRiposte1061.receipt);
  if(job.tooAngryToFall1061)game[tooAngryToFall1061.field]={...job.tooAngryToFall1061};
@@ -3035,25 +3033,33 @@ function validateImmediateBrace1061(job,before,next){
  return null;
 }
 function cancelEnemyChoices1074(r,rn,token,reason){for(const c of r.enemyChoices1074?.values()||[]){if(c.jobToken!==token||c.result||c.cancelled)continue;c.cancelled=true;for(const peer of r.clients)if(peer.role===c.resolverRole||peer.role===c.responderRole)send(peer,{type:'ENEMY_CHOICE_CANCELLED1074',room:rn,from:'SERVER',data:{id:c.id,reason}})}}
-function arrowsEvasiveChoice1061(r,rn,ws,id,cmd,g,job,reject){
- const hero='Lyra',plays=job.lyraPlays1061??=new Map();
+function phaseArrowsMoves1061(job){
+ return [...(job?.lyraPlays1061?.values()||[]),...(job?.sidestepPlays1061?.values()||[])]
+  .map(play=>play.arrowsReaction).filter(proof=>proof?.option.arrows);
+}
+function arrowsReactionChoice1061(r,rn,ws,id,cmd,g,job,reject){
+ const hero=cmd.targetId,isLyra=hero==='Lyra',rule=encounterEffects1070.arrowsReactions[hero];
+ const plays=isLyra?(job.lyraPlays1061??=new Map()):(job.sidestepPlays1061??=new Map());
  const answer=data=>send(ws,{type:'ENEMY_CHOICE_RESULT1074',room:rn,from:'SERVER',data:{id,hero,...data}});
  if(job===r.enemyActivation1074){answer({optionId:'decline'});return}
- if(cmd.lyraStage==='settle-evasive'){
-  const play=plays.get(cmd.cardUid),proof=play?.evasive,expected=proof&&{beforeActions:play.actionsBefore,
+ if(cmd.lyraStage==='settle-evasive'||cmd.sidestepStage==='settle'){
+  const play=plays.get(cmd.cardUid),proof=play?.arrowsReaction,expected=proof&&{beforeActions:play.actionsBefore,
    afterActions:play.actionsBefore-proof.option.cost,to:proof.option.to||null};
-  if(!proof||play.id!==cmd.priorId||play.enemyId!==cmd.sourceUid||!isDeepStrictEqual(expected,cmd.evasiveResult)){
-   reject('Evasive Maneuver requires the approved Move and its full saved Action cost.');return;
+  if(!proof||play.id!==cmd.priorId||play.enemyId!==cmd.sourceUid||!isDeepStrictEqual(expected,cmd.evasiveResult??cmd.sidestepResult)){
+   reject(`${rule.name} requires the approved Move and its full saved Action cost.`);return;
   }
   proof.confirmed=true;
-  answer({evasiveSettled:true});return;
+  answer(isLyra?{evasiveSettled:true}:{sidestepSettled:true});return;
  }
- const witness=cmd.evasiveProof,trial=clone3301(g),source=enemyWorld1074.find(trial,cmd.sourceUid,false);
- const body=statusRules33627.body(trial,hero),card=heroCardZones3310(trial,hero).hand.find(row=>row.uid===cmd.cardUid&&row.id==='H002-007');
- const actionsSpent=[...plays.values()].reduce((n,play)=>n+(play.evasive?.option.cost||1),0),actions=Number(body?.actions||0)-actionsSpent;
+ const witness=isLyra?cmd.evasiveProof:cmd.sidestepProof,trial=clone3301(g),source=enemyWorld1074.find(trial,cmd.sourceUid,false);
+ const body=statusRules33627.body(trial,hero),card=heroCardZones3310(trial,hero).hand.find(row=>row.uid===cmd.cardUid&&row.id===rule.id);
+ const alreadyCountered=!isLyra&&[...(job.postDamageCounterPlays1061?.values()||[])].filter(play=>play.hero===hero).length;
+ const actionsSpent=[...plays.values()].reduce((n,play)=>n+(play.arrowsReaction?.option.cost||1),Number(alreadyCountered));
+ const actions=Number(body?.actions||0)-actionsSpent;
  const decline=()=>answer({optionId:'decline'});
  if(!witness||!source||!card||witness.actions!==actions||witness.from!==enemyWorld1074.key(statusRules33627.position(trial,hero))||
-    plays.has(cmd.cardUid)||statusRules33627.has(source.en,'Stunned')||statusRules33627.has(source.en,'Knocked Down')){decline();return}
+    plays.has(cmd.cardUid)||statusRules33627.has(source.en,'Stunned')||statusRules33627.has(source.en,'Knocked Down')||
+    phaseArrowsMoves1061(job).length){decline();return}
  const activation=`${enemyWorld1074.phaseToken(trial)}:${source.uid}:${Number(source.en.enemyState1074?.activationSerial||0)+1}`;
  if(witness.activation!==activation||typeof witness.hitId!=='string'||!witness.hitId.startsWith(activation+'/')||
     !/^[1-9]\d*$/.test(witness.hitId.slice(activation.length+1))){decline();return}
@@ -3068,21 +3074,22 @@ function arrowsEvasiveChoice1061(r,rn,ws,id,cmd,g,job,reject){
  if(target?.id!==hero||!Number.isFinite(distance)||distance>W.B.attackRange(context,context.enemy,witness.enemyKey,witness.from,distance)){
   decline();return;
  }
- const options=encounterEffects1070.arrowsEvasiveChoices(trial,cmd.cardUid,actionsSpent);
- if(!options.length||[...r.enemyChoices1074.values()].some(choice=>choice.jobToken===job.token&&choice.evasive?.hitId===witness.hitId)){
+ const options=encounterEffects1070.arrowsReactionChoices(trial,hero,cmd.cardUid,actionsSpent);
+ if(!options.length||[...r.enemyChoices1074.values()].some(choice=>choice.jobToken===job.token&&choice.arrowsReaction?.hitId===witness.hitId)){
   decline();return;
  }
- const choice={id,hero,ability:'H002-007.Evasive',prompt:`${source.en.name} declares an Attack against Lyra. Evasive Maneuver — choose one.`,
+ const choice={id,hero,ability:isLyra?'H002-007.Evasive':'H015-014.Sidestep',prompt:`${source.en.name} declares an Attack against ${hero}. ${rule.name} — choose one.`,
   options:[...options.map(({id,label})=>({id,label})),{id:'decline',label:'Decline Reaction'}],hand:[],jobToken:job.token,
-  resolverRole:job.resolverRole,lyraStage:'evasive',lyraCardUid:cmd.cardUid,lyraEnemy:cmd.sourceUid,lyraActionsBefore:actions,
-  evasive:{card,options,round:g.round,hitId:witness.hitId}};
+  resolverRole:job.resolverRole,...(isLyra?{lyraStage:'evasive'}:{}),
+  arrowsReaction:{hero,card,options,round:g.round,hitId:witness.hitId,enemyId:cmd.sourceUid,actions}};
  rememberEnemyChoice1074(r,choice);offerEnemyChoice1074(r,rn,choice);
 }
+
 function lyraTimingChoice1061(r,rn,ws,id,cmd,g,reject){
  const job=equipmentReactionJob1061(r,ws,cmd,g),stage=cmd.lyraStage,hero='Lyra';
  const immediate=job===r.enemyActivation1074;
  if(!job||cmd.targetId!==hero||!['declare','feint','feint-discard','settle-counter','evasive','settle-evasive'].includes(stage)){reject('Lyra’s Reaction requires the active rules worker and Attack window.');return}
- if(stage==='evasive'||stage==='settle-evasive'){arrowsEvasiveChoice1061(r,rn,ws,id,cmd,g,job,reject);return}
+ if(stage==='evasive'||stage==='settle-evasive'){arrowsReactionChoice1061(r,rn,ws,id,cmd,g,job,reject);return}
  const answer=(result={optionId:'decline'})=>send(ws,{type:'ENEMY_CHOICE_RESULT1074',room:rn,from:'SERVER',data:{id,hero,...result}});
  const source=enemyWorld1074.find(g,cmd.sourceUid)?.en;
  const zones=heroCardZones3310(g,hero),body=statusRules33627.body(g,hero),plays=job.lyraPlays1061??=new Map();
@@ -3115,7 +3122,7 @@ function lyraTimingChoice1061(r,rn,ws,id,cmd,g,reject){
  }
  const cardId=stage==='declare'?'H002-010':'H002-009';
  const card=zones.hand.find(entry=>entry.uid===cmd.cardUid&&entry.id===cardId&&entry.cost===1&&entry.speed==='Reaction');
- const actionsSpent=[...plays.values()].reduce((n,play)=>n+(play.evasive?.option.cost||1),0);
+ const actionsSpent=[...plays.values()].reduce((n,play)=>n+(play.arrowsReaction?.option.cost||1),0);
  const available=Number(body?.actions||0)-Number(body?.attackOnlyActions||0)-actionsSpent;
  if(!source||!card||available<1||Number(body?.hp||0)<=0||plays.has(card.uid)||statusRules33627.actionError(body,{duringTurn:false})){answer();return}
  const vampiricTurn=stage==='declare'?cmd.vampiricTurn1061:undefined;
@@ -3147,18 +3154,27 @@ function lyraTimingChoice1061(r,rn,ws,id,cmd,g,reject){
   ...(stage==='declare'?{lyraUncannyCard:clone3301(card),vampiricTurn}:{})};
  rememberEnemyChoice1074(r,choice);offerEnemyChoice1074(r,rn,choice);
 }
+function validateArrowsReaction1061(next,proof){
+ const {confirmed,hero,card,round,option}=proof,zones=heroCardZones3310(next,hero);
+ const discarded=zones.discard.find(held=>held.uid===card.uid),projected=encounterEffects1070.arrowsMoveState(next);
+ if(!confirmed||!isDeepStrictEqual(discarded,card)||[...zones.hand,...zones.deck].some(held=>held.uid===card.uid)||
+    option.arrows?.ids.some(id=>!isDeepStrictEqual(projected[id],{hero,round})))
+  return `${encounterEffects1070.arrowsReactions[hero].name} must pay, discard and settle the approved voluntary Move.`;
+ return null;
+}
+function validateSidestep1061(job,next){
+ const plays=[...(job?.sidestepPlays1061?.values()||[])];
+ const expected=Object.fromEntries(plays.map(play=>[play.id,play.receipt]));
+ if(!isDeepStrictEqual(next.sidestepReceipts1061||{},expected))return 'The Enemy Phase must include Lucien’s selected Sidestep.';
+ for(const play of plays){const error=validateArrowsReaction1061(next,play.arrowsReaction);if(error)return error}
+ delete next.sidestepReceipts1061;
+ return null;
+}
 function validateLyraTiming1061(job,next,{immediate=false}={}){
  for(const play of job?.lyraPlays1061?.values()||[]){
   const expected=play.settled?{...play.receipt,strike:play.settled.strike}:play.receipt;
   if(!isDeepStrictEqual(next.lyraTimingReceipts1061?.[play.id],expected))return 'The result did not settle Lyra’s selected Reaction.';
-  if(play.evasive){
-   const {confirmed,card,round,option}=play.evasive,zones=heroCardZones3310(next,'Lyra');
-   const discarded=zones.discard.find(held=>held.uid===card.uid);
-   const projected=encounterEffects1070.arrowsMoveState(next);
-   if(!confirmed||!isDeepStrictEqual(discarded,card)||[...zones.hand,...zones.deck].some(held=>held.uid===card.uid)||
-      option.arrows?.ids.some(id=>!isDeepStrictEqual(projected[id],{hero:'Lyra',round})))
-    return 'Evasive Maneuver must pay, discard and settle the approved voluntary Move.';
-  }
+  if(play.arrowsReaction){const error=validateArrowsReaction1061(next,play.arrowsReaction);if(error)return error}
   if(play.uncannyCard){
    const zones=heroCardZones3310(next,'Lyra');
    const matches=[...zones.hand,...zones.discard,...zones.deck].filter(card=>card.uid===play.uncannyCard.uid);
@@ -3390,6 +3406,11 @@ function enemyChoiceCommand1074(r,rn,ws,type,cmd){
   if(cmd.dragonfireOverwatchStage){dragonfireOverwatchChoice1061(r,rn,ws,id,cmd,g,reject);return}
   if(cmd.postDamageCounter1061){postDamageCounterChoice1061(r,rn,ws,id,cmd,g,reject);return}
   if(cmd.lyraStage){lyraTimingChoice1061(r,rn,ws,id,cmd,g,reject);return}
+  if(cmd.sidestepStage){
+   const stageJob=equipmentReactionJob1061(r,ws,cmd,g);
+   if(!stageJob||cmd.targetId!=='Lucien'||!['offer','settle'].includes(cmd.sidestepStage)){reject('Sidestep requires Lucien and the current declaring Enemy.');return}
+   arrowsReactionChoice1061(r,rn,ws,id,cmd,g,stageJob,reject);return;
+  }
   if(Object.hasOwn(cmd,'dragonfireRecovery1061')){dragonfireRecoveryChoice1061(r,rn,ws,id,cmd,g,reject);return}
   if(Object.hasOwn(cmd,'maleficEcho1061')){maleficEchoChoice1061(r,rn,ws,id,cmd,g,reject);return}
   if(Object.hasOwn(cmd,'wandReaction1061')){wandReactionChoice1061(r,rn,ws,id,cmd,g,reject);return}
@@ -3424,13 +3445,15 @@ function enemyChoiceCommand1074(r,rn,ws,type,cmd){
  if(!option||cardUid&&!c.hand.some(x=>x.uid===cardUid)||(option?.requiresCard||/^discard$/i.test(option?.id||''))&&c.hand.length&&!cardUid){reject('Choose an offered option and one of the offered cards when required.');return}
  if(c.result){if(c.result.optionId!==cmd.optionId||c.result.cardUid!==cardUid){reject('This Enemy choice was already answered.');return}send(ws,{type:'ENEMY_CHOICE_RESPONSE_ACK1074',room:rn,from:'SERVER',data:{id,duplicate:true}});return}
  const result={id:c.forwardId||id,hero:c.hero,ability:c.ability,optionId:option.id,cardUid,fallback:c.fallback,answeredBy:ws.role,canonical:!!c.canonical};
- if(c.evasive&&option.id!=='decline'){
-  const phase=r.phaseTxn3320,plays=phase?.lyraPlays1061;
-  const selected=c.evasive.options.find(entry=>entry.id===option.id);
-  if(!selected||phase?.token!==c.jobToken||!plays||plays.has(c.lyraCardUid)){reject('This Evasive Maneuver is no longer available.');return}
-  plays.set(c.lyraCardUid,{id,enemyId:c.lyraEnemy,actionsBefore:c.lyraActionsBefore,
-   evasive:{card:c.evasive.card,round:c.evasive.round,option:selected},receipt:{cardUid:c.lyraCardUid,optionId:option.id,discardUid:null}});
-  result.evasiveOption=selected;
+ if(c.arrowsReaction&&option.id!=='decline'){
+  const phase=r.phaseTxn3320,proof=c.arrowsReaction,isLyra=proof.hero==='Lyra',plays=isLyra?phase?.lyraPlays1061:phase?.sidestepPlays1061;
+  const selected=proof.options.find(entry=>entry.id===option.id);
+  if(!selected||phase?.token!==c.jobToken||!plays||plays.has(proof.card.uid)||selected.arrows&&phaseArrowsMoves1061(phase).length){
+   reject('This Arrows of the Dead Reaction is no longer available.');return;
+  }
+  plays.set(proof.card.uid,{id,enemyId:proof.enemyId,actionsBefore:proof.actions,
+   arrowsReaction:{hero:proof.hero,card:proof.card,round:proof.round,option:selected},receipt:{cardUid:proof.card.uid,optionId:option.id,discardUid:null}});
+  if(isLyra)result.evasiveOption=selected;else result.sidestepOption=selected;
  }
  if(c.lyraStage&&['stealth','counter','expose','discard'].includes(option.id)){
   const stageJob=r.enemyActivation1074||r.phaseTxn3320,plays=stageJob?.lyraPlays1061;
@@ -7942,7 +7965,7 @@ wss.on('connection',ws=>{
     }
    }
    const phaseJob=r.phaseTxn3320,phaseReactions=failedQuestReset3302?null:phaseJob;
-   const lyraError=validateLyraTiming1061(phaseReactions,resolvedGame)||validateMaleficEcho1061(phaseReactions,resolvedGame)||validateWandReaction1061(phaseReactions,resolvedGame)||
+   const lyraError=validateLyraTiming1061(phaseReactions,resolvedGame)||validateSidestep1061(phaseReactions,resolvedGame)||validateMaleficEcho1061(phaseReactions,resolvedGame)||validateWandReaction1061(phaseReactions,resolvedGame)||
     (!failedQuestReset3302&&(validateTooAngryToFall1061(phaseReactions,priorGame,resolvedGame)||validatePhaseDragonfire1061(phaseReactions,priorGame,resolvedGame)||validatePhaseWandCurse1061(phaseReactions,priorGame,resolvedGame)||validateElaraDefense1061(phaseReactions,priorGame,resolvedGame)));
    if(lyraError){send(ws,{type:'ROUND_RESOLVE_REJECTED',room:rn,from:'SERVER',data:{reason:lyraError,turn:turnPublic3300(r)}});return}
    const reactionDefeats=phaseEquipmentReactions1061(phaseReactions).filter(play=>play.credited).concat(phaseDivineResolveDefeats1061(phaseReactions));
