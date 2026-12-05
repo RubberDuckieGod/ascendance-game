@@ -10095,6 +10095,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
    flushLock3301=true;
    try{
      const skullcrusher=window.ascMechanicsRules33621?.equipped(g,mpRole,'EQ025')&&enemyEvents1074.some(event=>event.attack?.isAttack&&event.attack.attackerId===mpRole&&!event.attack.grant);
+     const maulAttack=enemyEvents1074.some(event=>event.attack?.maulAttack1061&&event.attack.attackerId===mpRole&&!event.attack.grant);
      const quickStrike=window.ascStatusRules33627?.wearWeapon(g,mpRole,'EQ002')&&enemyEvents1074.some(event=>event.attack?.attackerId===mpRole);
      if(weaponAttack33621?.owlbearFletching1061?.hero===mpRole)
        window.ascRoomTurn33618?.commitSpent(mpRole,`owlbear-fletching-payment:${weaponAttack33621.owlbearFletching1061.id}`);
@@ -10102,6 +10103,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
        window.ascRoomTurn33618?.commitSpent(mpRole,'goblinbane-oil-attack-payment');
      else if(skullcrusher||weaponAttack33621?.whetstone1061?.hero===mpRole)
        window.ascRoomTurn33618?.commitSpent(mpRole,skullcrusher?'skullcrusher-attack-payment':'whetstone-attack-payment');
+     else if(maulAttack)window.ascRoomTurn33618?.commitSpent(mpRole,'maul-attack-payment');
      else if(window.ascStatusRules33627?.wearWeapon(g,mpRole,'EQ006')&&enemyEvents1074.some(event=>
        event.attack?.attackerId===mpRole&&!event.attack.grant))
        window.ascRoomTurn33618?.commitSpent(mpRole,'flaming-longsword-combat-payment');
@@ -10149,6 +10151,8 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
        g.heroKills3259.Aldric=Math.max(Number(g.heroKills3259.Aldric||0),data.heroKills3259.Aldric);
      }
      const quickField=window.ascQuickStrike1061?.field;
+     const maulField=window.ascMaulOfTheMountain1061?.field;
+     if(maulField){if(data.maulOfTheMountain1061)g[maulField]=data.maulOfTheMountain1061;else delete g[maulField]}
      if(quickField&&data.quickStrike1061){
        for(const [h,offer] of Object.entries(data.quickStrike1061)){
          const turn=window.ascStatusRules33627?.body(g,h)?.statusActivation33627;
@@ -11209,6 +11213,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
 <script src="lighting-loot-rules-1061.js"></script>
 <script src="mechanics-rules-33621.js?v=33625"></script>
 <script src="quick-strike-rules-1061.js"></script>
+<script src="maul-of-the-mountain-1061.js"></script>
 <script src="wand-shadows-1061.js"></script>
 <script src="mechanics-runtime-33621.js?v=33625"></script>
 <script src="downtime-rules-33622.js"></script>

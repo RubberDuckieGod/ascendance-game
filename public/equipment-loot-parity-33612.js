@@ -259,7 +259,6 @@ function afterExtraAttack(h,c,q,damage,dead,ctx,forBasic=false){let en=q?.en,s=e
  if(damage>0&&eq(h,'EQ018')&&markOnce(h,'eq018chain','round')){let other=secondEnemy(q,en);if(other)directEnemy(h,{en:other,t:q.t},1,'Stormcleaver — Chain Lightning','Lightning')}
  if(dead&&eq(h,'EQ018')&&s.eq018CrashEnc!==enc){s.eq018CrashEnc=enc;for(const other of (globalThis.livingEnemies?.(q.t)||[]))globalThis.addCond?.(other,'Staggered');logx('Stormcleaver — Thunder Crash: nearby Enemies gain Staggered (-1 Attack on their next Attack).')}
  if(damage>0&&eq(h,'EQ022')&&s.eq022Enc!==enc){s.eq022Enc=enc;globalThis.addCond?.(en,'Staggered');logx('Steel Warhammer — Concussive Strike: Staggered recorded on target.')}
- if(damage>0&&eq(h,'EQ023')&&en.hp>0){let ref=enemyRef(en);if(ref&&confirm(`Maul of the Mountain — Earthbreaker: Push ${en.name}?`)){if(!moveEnemy(h,ref,'Earthbreaker'))directEnemy(h,ref,1,'Heavy Impact')}}
  if(damage>0&&eq(h,'EQ032')){
   if(h==='Lucien'&&globalThis.ascHealingSummons33627?.playingPerfectFinaleAttack?.()){
    const rules=globalThis.ascHealingSummonsRules33627;

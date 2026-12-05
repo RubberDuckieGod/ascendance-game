@@ -5,6 +5,7 @@ const Status=require('../public/status-rules-33627.js');
 const Healing=require('../public/healing-summons-rules-33627.js');
 const HeroAttack=require('../public/enemy-hero-attack-v1074.js');
 const Overwatch=require('./dragonfire-overwatch-1061.js');
+const Maul=require('../public/maul-of-the-mountain-1061.js');
 
 const counters={
  Kael:{id:'H009-018',name:'Counter Strike',cost:0,requiresDamage:false},
@@ -115,6 +116,10 @@ function settle(game,approved,strike,{withRules=(_,apply)=>apply(),allowDragonfi
  }
 
  const flamingSword=World.flamingLongswordCopy(trial,hero);
+ const maulAttack=hero==='Kael'&&!!Maul.weapon(trial,hero);
+ if(maulAttack&&(attack.weaponAttack!==true||strike.maulWeapon1061!==Maul.weapon(trial,hero))||
+    !maulAttack&&strike.maulWeapon1061!==undefined)
+  return {error:'Counter Strike needs the actual equipped Maul and its Basic Weapon Attack.'};
  if(flamingSword){
   if(!Array.isArray(strike.enemyConditions)||attack.weaponAttack!==true)return {error:'The Flaming Longsword counterattack needs its exact Weapon and current Conditions.'};
   enemy.conditions=structuredClone(strike.enemyConditions);
@@ -125,7 +130,7 @@ function settle(game,approved,strike,{withRules=(_,apply)=>apply(),allowDragonfi
   ranged:false,melee:true,damageType:'Physical',eventId:attack.eventId,etchedWeapon1061};
  let missingRoll=false;
  const rolls=flamingSword?strike.flamingLongswordRolls1061:null;
- const base=withRules(trial,()=>World.damageEnemy(trial,enemy,incoming,frame,{dragonfireAttack:false,
+ const base=withRules(trial,()=>World.damageEnemy(trial,enemy,incoming,frame,{dragonfireAttack:false,maulAttack,
   flamingLongswordTurn:current.immediate?World.flamingLongswordTurn(game):null,
   flamingLongswordRolls:rolls,recordFlamingLongswordRolls:(kind,roll)=>{if(rolls?.[kind]!==roll)missingRoll=true},
  }));
@@ -135,7 +140,10 @@ function settle(game,approved,strike,{withRules=(_,apply)=>apply(),allowDragonfi
  const ember=allowDragonfire&&withRules(trial,()=>World.resolveDragonfire(trial,enemy,hero,base.primaryDamage??base.damage,attack.eventId));
  const dragonfire=ember?{hero,targetId:enemyId,receipt:trial[World.dragonfireField][hero],
   baseHp:enemyHpAfter,afterHp:Number(enemy.hp),damage:ember.damage}:null;
+ const maulOffer=maulAttack&&enemy.hp>0?Maul.pending(trial,hero)[0]:null;
  return {hero,enemyId,baseHp:enemyHpAfter,afterHp:Number(enemy.hp),damage:base.damage,...(dragonfire?{dragonfire}:{}),
+  ...(maulOffer?{maulOffer,maulBefore:{activation:Number(enemy.enemyState1074?.activationSerial||0),
+   moves:Number(enemy.enemyState1074?.movedThisActivation||0)}}:{}),
   ...(flamingSword&&base.flamingLongsword?{flamingLongsword:base.flamingLongsword}:{})};
 }
 

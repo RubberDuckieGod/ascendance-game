@@ -68,7 +68,7 @@ const reactions={
  Lucien:{id:'H015-005',name:'Riposte',cost:1},
 };
 
-function seed({hero,online,wrong,emptyDeck=false,immediate=false,etched=false,commonWeapon=false}){
+function seed({hero,online,wrong,emptyDeck=false,immediate=false,etched=false,commonWeapon=false,maul=null}){
  const garruk=hero==='Garruk',kael=hero==='Kael',cardId=garruk?'H012-018':kael?'H009-018':'H015-005';
  const actions=kael&&(!online||immediate)?0:3;
  init('Q003',immediate?['Aldric',hero]:online?[hero,'Lyra']:[hero]);
@@ -79,7 +79,7 @@ function seed({hero,online,wrong,emptyDeck=false,immediate=false,etched=false,co
  g.phase='Hero Phase';
  const road=g.pool.find(tile=>tile.id==='L001');
  if(!road)throw Error('Missing the printed counterattack Location.');
- const attackerId=immediate?'E032':kael?'E001':'E006';
+ const attackerId=immediate?'E032':maul?'E025':kael?'E001':'E006';
  const enemy={...encounterEnemy320(attackerId),enemyUid1074:'native-counter-attacker'};
  const tile={...road,revealed:true,visited:true,revealResolved:true,enc:false,edges:{},enemies:[enemy]};
  g.tiles={'0,0':tile};
@@ -89,6 +89,7 @@ function seed({hero,online,wrong,emptyDeck=false,immediate=false,etched=false,co
  }
  const unit=ascStatusRules33627.body(g,hero);
  Object.assign(unit,{x:0,y:0,actions,conditions:garruk||wrong?[]:['Protected',{name:'Barrier',remaining:2}]});
+ if(maul)unit.conditions.push('Guarded');
  const cards=[...unit.hand,...unit.deck,...unit.discard],card=cards.find(row=>row.id===cardId);
  if(!card?.uid)throw Error('Missing the actual authored Reaction card.');
  const others=cards.filter(row=>row.uid!==card.uid);
@@ -100,24 +101,36 @@ function seed({hero,online,wrong,emptyDeck=false,immediate=false,etched=false,co
  g.lootDeck.splice(emberIndex,1);
  if(g.equipped[hero].Armor)addInventoryItem(hero,g.equipped[hero].Armor,'equipment',1);
  g.equipped[hero].Armor='EQ093';
- addInventoryItem(hero,'LT147','loot',1);
- if(commonWeapon){
-  const stock=g.equipmentDecks.Uncommon,index=stock.indexOf('EQ004');
-  if(index<0)throw Error('Expected the stocked Steel Longsword.');
-  stock.splice(index,1);
-  if(g.equipped[hero].Weapon)addInventoryItem(hero,g.equipped[hero].Weapon,'equipment',1);
-  Object.assign(g.equipped[hero],{Weapon:'EQ004',Offhand:null,Shield:null});
- }
- if(etched){
-  g.gold=50;const enemies=tile.enemies;tile.enemies=[];tile.facilities=['Enchanting Table'];
-  Object.assign(g.campaign,{downtime:true,day:2,lastQuestOutcome:{quest:'Q003',day:1,outcome:'Completed'},
-   professionMastery3280:{Enchanting:4},afterQuestExplore32920:{active:false}});
-  addInventoryItem(hero,'LT069','loot',2);addInventoryItem(hero,'LT064','loot',1);
-  if(ascDowntimeRules33622.act(g,hero,'Craft').error)throw Error('Expected an actual Craft activity.');
-  const target=ascDowntimeRules33622.craftState(g,hero,'CR183').targets?.find(row=>row.slot==='Weapon');
-  const item=ascDowntimeRules33622.craft(g,hero,'CR183',{targetReference:target?.reference});
-  if(item.error||ascEquipmentInstances1061.weaponEtchingDamage(g,hero,'EQ004')!==1)throw Error(item.error||'The sword was not etched.');
-  tile.enemies=enemies;g.campaign.downtime=false;delete g.campaign.lastQuestOutcome;
+ if(maul){
+  g.lootDeck.push('LT147');
+  const rare=g.equipmentDecks.Rare,index=rare.indexOf('EQ023');
+  if(index<0)throw Error('Missing the one physical Maul of the Mountain.');
+  rare.splice(index,1);
+  addInventoryItem(hero,'EQ023','equipment',1);
+  equipInventoryItem(hero,'equipment:EQ023');
+  if(g.equipped[hero].Weapon!=='EQ023')throw Error('Kael could not equip the physical Maul.');
+  tile.edges.E=true;
+  g.tiles['1,0']={...tile,id:'L003',name:'Counter Strike Push destination',edges:{W:true},enemies:[],sealed:maul==='blocked'};
+ }else {
+  addInventoryItem(hero,'LT147','loot',1);
+  if(commonWeapon){
+   const stock=g.equipmentDecks.Uncommon,index=stock.indexOf('EQ004');
+   if(index<0)throw Error('Expected the stocked Steel Longsword.');
+   stock.splice(index,1);
+   if(g.equipped[hero].Weapon)addInventoryItem(hero,g.equipped[hero].Weapon,'equipment',1);
+   Object.assign(g.equipped[hero],{Weapon:'EQ004',Offhand:null,Shield:null});
+  }
+  if(etched){
+   g.gold=50;const enemies=tile.enemies;tile.enemies=[];tile.facilities=['Enchanting Table'];
+   Object.assign(g.campaign,{downtime:true,day:2,lastQuestOutcome:{quest:'Q003',day:1,outcome:'Completed'},
+    professionMastery3280:{Enchanting:4},afterQuestExplore32920:{active:false}});
+   addInventoryItem(hero,'LT069','loot',2);addInventoryItem(hero,'LT064','loot',1);
+   if(ascDowntimeRules33622.act(g,hero,'Craft').error)throw Error('Expected an actual Craft activity.');
+   const target=ascDowntimeRules33622.craftState(g,hero,'CR183').targets?.find(row=>row.slot==='Weapon');
+   const item=ascDowntimeRules33622.craft(g,hero,'CR183',{targetReference:target?.reference});
+   if(item.error||ascEquipmentInstances1061.weaponEtchingDamage(g,hero,'EQ004')!==1)throw Error(item.error||'The sword was not etched.');
+   tile.enemies=enemies;g.campaign.downtime=false;delete g.campaign.lastQuestOutcome;
+  }
  }
  if(!online){
   lobbySetMultiplayerControls('local','LOCAL-EMBER-COUNTER',hero);
@@ -151,7 +164,7 @@ function seed({hero,online,wrong,emptyDeck=false,immediate=false,etched=false,co
 
 function view(game,hero,cardUid){
  const unit=game.heroRuntimeStates[hero];
- const enemy=game.tiles['0,0'].enemies.find(row=>row.enemyUid1074==='native-counter-attacker');
+ const enemy=Object.values(game.tiles).flatMap(tile=>tile.enemies||[]).find(row=>row.enemyUid1074==='native-counter-attacker');
  return {
   round:game.round,heroHp:unit.hp,enemyHp:enemy?.hp??0,
   receipt:game.dragonfireEmber1061?.[hero]||null,
@@ -302,8 +315,8 @@ phaseTest('LT147 authenticated Riposte keeps the empty deck until the next Hero 
 });
 
 
-for(const [hero,etched] of [['Kael',false],['Lucien',false],['Kael',true]])phaseTest(
- `${etched?'CR183 and LT147':'LT147'} ${reactions[hero].name} settles during the Goblin King’s immediate Last Stand`,async({browser,server},info)=>{
+for(const [hero,etched,maul] of [['Kael',false,null],['Lucien',false,null],['Kael',true,null],['Kael',false,'push']])phaseTest(
+ `${maul?'EQ023':etched?'CR183 and LT147':'LT147'} ${reactions[hero].name} settles during the Goblin King’s immediate Last Stand`,async({browser,server},info)=>{
   const code=`EMBERIMMEDIATE${hero}${Date.now()}`.toUpperCase(),file=path.join(server.dir,code+'.json');
   const contexts=await Promise.all([browser.newContext(),browser.newContext()]);
   const [worker,owner]=await Promise.all(contexts.map(context=>context.newPage())),wire=[];
@@ -319,26 +332,42 @@ for(const [hero,etched] of [['Kael',false],['Lucien',false],['Kael',true]])phase
     });
    }
    await Promise.all([open(worker,server.url),open(owner,server.url)]);
-   const {state,cardUid}=await worker.evaluate(seed,{hero,online:true,immediate:true,etched,commonWeapon:etched});
+   const {state,cardUid}=await worker.evaluate(seed,{hero,online:true,immediate:true,etched,commonWeapon:etched,maul});
    fs.writeFileSync(file,JSON.stringify({room:code,state}));
    await join(worker,code,'Aldric');
    await join(owner,code,hero);
    const initial=await canonical(worker),before=view(initial,hero,cardUid);
-   expect(before).toMatchObject({round:1,enemyHp:15,held:true,discard:0,receipt:null,ember:1});
+   expect(before).toMatchObject({round:1,enemyHp:15,held:true,discard:0,receipt:null,ember:maul?0:1});
+   if(maul){
+    expect(initial.equipped.Kael.Weapon).toBe('EQ023');
+    expect(initial.roomAuthority3300.actions.Kael).toBe(0);
+   }
    await expect(worker.locator('#attack')).toBeEnabled();
    await worker.locator('#attack').click();
    const reaction=reactions[hero],choice=await offer(owner,reaction.id+'.Counter');
    expect(choice).toMatchObject({hero,responderRole:hero,resolverRole:'Aldric',postDamageCounter1061:true,prompt:expect.stringContaining('dealt 0 damage')});
    await expect(worker.locator('#reactionOverlay')).toBeHidden();
    await owner.locator('#reactionOverlay').getByRole('button',{name:`Use ${reaction.name} (${reaction.cost} Action${reaction.cost===1?'':'s'})`,exact:true}).click();
+   if(maul){
+    const push=await offer(owner,'EQ023.Earthbreaker');
+    expect(push).toMatchObject({hero:'Kael',responderRole:'Kael',resolverRole:'Aldric',phaseMaulCounter1061:true});
+    expect(push.options.map(option=>option.id)).toEqual(['decline','1,0']);
+    await owner.locator('#reactionOverlay').getByRole('button',{name:'Push to Revealed Archer’s approach',exact:true}).click();
+   }
    await expect.poll(()=>wire.some(({role,message})=>role==='Aldric'&&message.type==='ENEMY_ACTIVATION_ACK1074'&&!message.data.duplicate)).toBe(true);
    const requests=wire.filter(({role,direction,message})=>role==='Aldric'&&direction==='framesent'&&message.data?.postDamageCounter1061?.stage==='settle');
    expect(requests).toHaveLength(1);
    const strike=requests[0].message.data.postDamageCounter1061.strike;
    const committed=await canonical(worker),after=view(committed,hero,cardUid);
    expect(strike.afterDamage).toBeGreaterThan(0);
-   expect(after).toMatchObject({round:1,heroHp:before.heroHp,enemyHp:strike.enemyHpAfter-1,held:false,discard:1,
-    ember:1,spends:1,receipt:{round:1,eventId:strike.attack.eventId}});
+   expect(after).toMatchObject({round:1,heroHp:before.heroHp,enemyHp:strike.enemyHpAfter-Number(!maul),held:false,discard:1,
+    ember:maul?0:1,spends:1,receipt:maul?null:{round:1,eventId:strike.attack.eventId}});
+   if(maul){
+    expect(strike).toMatchObject({maulWeapon1061:'EQ023',attack:{weaponAttack:true}});
+    expect(committed.tiles['0,0'].enemies.map(enemy=>enemy.enemyUid1074)).not.toContain('native-counter-attacker');
+    expect(committed.tiles['0,0'].enemies).toContainEqual(expect.objectContaining({enemyId:'E002',variant1074:'Elite'}));
+    expect(committed.tiles['1,0'].enemies).toContainEqual(expect.objectContaining({enemyUid1074:'native-counter-attacker'}));
+   }
    expect(committed.roomAuthority3300.actions[hero]).toBe(initial.roomAuthority3300.actions[hero]-reaction.cost);
    if(etched){
     expect(initial.roomAuthority3300.actions.Kael).toBe(0);
@@ -369,3 +398,67 @@ for(const hero of Object.keys(reactions)){
   expect(etched.enemyHp).toBe(ordinary.enemyHp-1);
  });
 }
+
+const expectedMaulChoices={push:'an owner-only Earthbreaker push',decline:'an optional Push decline without bonus damage',blocked:'automatic Heavy Impact'};
+for(const [maul,choiceName] of Object.entries(expectedMaulChoices))phaseTest(`EQ023 Kael’s authentic zero-cost Counter Strike resolves ${choiceName}`,async({browser,server},info)=>{
+ test.setTimeout(90000);
+ const [owner,peer]=await Promise.all([browser.newPage(),browser.newPage()]);
+ const code=`MAULCOUNTER${Date.now()}`,file=path.join(server.dir,code+'.json'),wire=[];
+ try{
+  for(const [page,hero] of [[owner,'Kael'],[peer,'Lyra']]){
+   page.on('dialog',dialog=>dialog.dismiss());
+   page.on('websocket',socket=>{
+    for(const direction of ['framesent','framereceived'])socket.on(direction,({payload})=>{
+     let msg;try{msg=JSON.parse(String(payload))}catch(_){return}
+     if(/^(ENEMY_CHOICE|ROUND_RESOLVE)/.test(msg.type))wire.push({hero,direction,type:msg.type,data:msg.data});
+    });
+   });
+  }
+  await Promise.all([open(owner,server.url),open(peer,server.url)]);
+  const {state,cardUid}=await owner.evaluate(seed,{hero:'Kael',online:true,wrong:false,maul});
+  fs.writeFileSync(file,JSON.stringify({room:code,state}));
+  await join(peer,code,'Lyra');await join(owner,code,'Kael');
+  const initial=await canonical(owner);
+  expect(initial.equipped.Kael.Weapon).toBe('EQ023');
+  expect(initial.equipmentDecks.Rare).not.toContain('EQ023');
+  const baseHealth=initial.tiles['0,0'].enemies[0].hp;
+  await owner.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Kael');
+  await pass(owner);
+  await peer.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero===null);
+  await peer.evaluate(()=>ascRoomTurn33618.claim());
+  await peer.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Lyra');
+  await pass(peer);
+  const counter=await offer(owner,'H009-018.Counter');
+  expect(counter).toMatchObject({hero:'Kael',responderRole:'Kael',resolverRole:'Lyra',prompt:expect.stringContaining('dealt 0 damage')});
+  await owner.locator('#reactionOverlay').getByRole('button',{name:'Use Counter Strike (0 Actions)',exact:true}).click();
+  if(maul!=='blocked'){
+   const push=await offer(owner,'EQ023.Earthbreaker');
+   expect(push).toMatchObject({hero:'Kael',responderRole:'Kael',resolverRole:'Lyra',phaseMaulCounter1061:true});
+   expect(push.options.map(option=>option.id)).toEqual(['decline','1,0']);
+   expect(wire.some(msg=>msg.hero==='Lyra'&&msg.type==='ENEMY_CHOICE_OFFER1074'&&msg.data.ability==='EQ023.Earthbreaker')).toBe(false);
+   if(maul==='push'){
+    await peer.evaluate(id=>mpSend('ENEMY_CHOICE_RESPONSE1074',{id,optionId:'1,0'}),push.id);
+    await peer.waitForFunction(id=>nativeEmberMessages.some(msg=>msg.type==='ENEMY_CHOICE_REJECTED1074'&&msg.data.id===id),push.id);
+   }
+   const button=maul==='push'?'Push to Counter Strike Push destination':'Decline';
+   await owner.locator('#reactionOverlay').getByRole('button',{name:button,exact:true}).click();
+  }
+  await expect.poll(async()=>(await canonical(peer)).round,{timeout:20000}).toBe(2);
+  const updated=await canonical(peer),kael=updated.heroRuntimeStates.Kael;
+  const expectedTile=maul==='push'?'1,0':'0,0',enemy=updated.tiles[expectedTile].enemies.find(row=>row.enemyUid1074==='native-counter-attacker');
+  const settlement=wire.find(msg=>msg.data?.postDamageCounter1061?.stage==='settle')?.data.postDamageCounter1061.strike;
+  expect(settlement).toMatchObject({maulWeapon1061:'EQ023',attack:{attackerId:'Kael',weaponAttack:true,isAttack:true}});
+  expect(settlement.afterDamage).toBe(settlement.incoming+Number(maul==='blocked'));
+  expect(enemy?.hp).toBe(baseHealth-settlement.afterDamage);
+  expect(kael.hp).toBe(initial.heroRuntimeStates.Kael.hp);
+  expect(kael.discard.filter(card=>card.uid===cardUid)).toHaveLength(1);
+  expect(updated.maulCounterReceipts1061).toBeUndefined();
+  expect(JSON.parse(fs.readFileSync(file,'utf8')).state.game.tiles[expectedTile].enemies.some(row=>row.roomEnemyId3301===enemy.roomEnemyId3301)).toBe(true);
+  if(maul==='blocked')expect(wire.some(msg=>msg.type==='ENEMY_CHOICE_OFFER1074'&&msg.data.ability==='EQ023.Earthbreaker')).toBe(false);
+ }catch(error){
+  const wirePath=info.outputPath('maul-counter-wire.json');fs.writeFileSync(wirePath,JSON.stringify(wire));
+  await info.attach('maul-counter-wire',{contentType:'application/json',path:wirePath});
+  await info.attach('maul-counter-server',{contentType:'text/plain',body:server.log()});
+  throw error;
+ }finally{await Promise.allSettled([owner.close(),peer.close()]);}
+});

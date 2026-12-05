@@ -211,6 +211,13 @@ function incoming(en,amount,opts={}){
   // Its generic concealment delta otherwise races the server's Fade grant.
   if(event.isAttack&&heroAttack?.beganHidden&&!S.has(wearer,'Hidden'))(wearer.conditions??=[]).push('Hidden');
  }:undefined;
+ const maul=globalThis.ascMaulOfTheMountain1061;
+ const maulWeapon=heroAttack&&event.isAttack===true&&event.weaponAttack===true&&!event.equipmentRider1061&&maul?.weapon(gg,event.attackerId);
+ const maulSource=heroAttack&&livingArrowFrames.get(heroAttack),maulCard=maulSource?.card;
+ const maulCounter=!!maulWeapon&&counterHit&&event.attackerId==='Kael';
+ const maulAttack=!!maulWeapon&&(maulCounter||gg.phase==='Hero Phase'&&!phaseStrike&&!counter);
+ if(maulAttack&&online()&&!maulCounter)event.maulAttack1061={weapon:maulWeapon,
+  ...(!maulSource?.basic&&maulCard?.uid?{cardUid:String(maulCard.uid)}:{})};
  const roomBound=typeof mpMode!=='undefined'&&mpMode==='remote'&&typeof mpRoom!=='undefined'&&!!mpRoom;
  const dragonfireAttack=!roomBound||online()&&gg.phase==='Hero Phase'&&!immediateWorker&&!counter&&!!en.roomEnemyId3301;
  const commitCurse=!boundObjectiveRoom()||online()&&gg.phase==='Hero Phase'&&!immediateWorker&&!!en.roomEnemyId3301;
@@ -220,7 +227,7 @@ function incoming(en,amount,opts={}){
  }:undefined;
  const consecrationCard33627=event.isAttack&&!event.equipmentRider1061?event.consecrationClaim33627?.id:null;
  const flamingLongswordRolls={};
- damageDepth++;try{result=W.damageEnemy(gg,en,amount,event,options({deferNightglassEclipse,equipmentAttackId:event.equipmentAttackId,recordQuickStrike:!online(),dragonfireAttack,chooseWandCurseHex,consecrationCard33627,
+ damageDepth++;try{result=W.damageEnemy(gg,en,amount,event,options({deferNightglassEclipse,equipmentAttackId:event.equipmentAttackId,recordQuickStrike:!online(),maulAttack,recordMaul:!online(),dragonfireAttack,chooseWandCurseHex,consecrationCard33627,
   recordFlamingLongswordRolls:(kind,roll)=>{flamingLongswordRolls[kind]=roll}}))}finally{damageDepth--}
  if(Object.keys(flamingLongswordRolls).length)event.flamingLongswordRolls1061=flamingLongswordRolls;
  if(result.dragonfire)event.dragonfireEmber1061=true;
@@ -262,7 +269,7 @@ function incoming(en,amount,opts={}){
   aldricDefeatPayment1061={game:gg,enemy:en,resolutionId:defeat.resolutionId};
  }
  if(phaseStrike)phaseStrike.receipt={enemyId:en.roomEnemyId3301,enemyHpBefore,enemyHpAfter:num(en.hp),incoming:num(amount),afterDamage:result.damage,beforeState:before,heroConditions,enemyConditions:phaseEnemyConditions,
-  flamingLongswordRolls1061:event.flamingLongswordRolls1061,...(braceHit&&braceStrike.wandCurse?{enemyStatusSerial}:{}),
+  flamingLongswordRolls1061:event.flamingLongswordRolls1061,...(maulCounter?{maulWeapon1061:maulWeapon}:{}),...(braceHit&&braceStrike.wandCurse?{enemyStatusSerial}:{}),
   attack:{attackerId:event.attackerId,isAttack:event.isAttack,weaponAttack:event.weaponAttack,ranged:event.ranged,damageType:event.damageType,eventId:event.eventId,
    ...(event.etchedWeapon1061?{etchedWeapon1061:event.etchedWeapon1061}:{})}};
  if(counter)counter.receipt={...counterBefore,enemyStatusSerial,sourceEnemyId:counter.sourceEnemyId,sourceKey:counter.sourceKey,
@@ -741,7 +748,7 @@ function showEnemyReactionChoice(data){
   const overlay=document.getElementById('reactionOverlay'),use=document.getElementById('useReaction'),decline=document.getElementById('declineReaction');
   const choices=data.options.filter(option=>option.id!=='decline');
   document.getElementById('reactionText').textContent=data.prompt;
-  use.textContent=data.phaseWandCurse1061?'Choose Hex':choices.length===1?choices[0].label:'Choose Defensive Reaction';
+  use.textContent=data.phaseWandCurse1061?'Choose Hex':choices.length===1?choices[0].label:data.phaseMaulCounter1061?'Choose Push destination':'Choose Defensive Reaction';
   decline.hidden=Boolean(data.phaseWandCurse1061);
   use.disabled=false;overlay.classList.remove('hidden');
   const finish=optionId=>{overlay.classList.add('hidden');use.onclick=null;decline.onclick=null;decline.hidden=false;enemyReactionPrompt=null;resolve(optionId?{optionId}:null)};
@@ -892,11 +899,28 @@ async function postDamageCounter1061(en,hero,hit){
  }else if(!confirm(en.name+(dealt?' dealt '+dealt+' damage.':' dealt 0 damage.')+' Play '+rule.label+' for '+rule.cost+' Action'+(rule.cost===1?'':'s')+'?'))return;
  if(!canAttack()||!canPay(card)||!window.spendExtraReaction(hero,card))return;
  const target=W.find(game,en),strike={hero,enemy:en,receipt:null};
- if(bound)postDamageStrike=strike;
- try{window.extraBasicAttackAgainst(hero,{en,t:target.t,dist:0},rule.label)}finally{if(bound)postDamageStrike=null}
+ const maul=globalThis.ascMaulOfTheMountain1061;
+ if(bound||hero==='Kael'&&maul?.weapon(game,hero))postDamageStrike=strike;
+ try{window.extraBasicAttackAgainst(hero,{en,t:target.t,dist:0},rule.label)}finally{postDamageStrike=null}
  if(bound){
   const result=await request('settle',{strike:strike.receipt});
   if(strike.receipt)applyPhaseDragonfire(game,en,result.dragonfire,strike.receipt);
+  if(result.maulCounter){
+   const {offer,destination}=result.maulCounter;
+   if(!maul.record(game,offer))throw Error('The approved Earthbreaker attack is no longer current.');
+   const applied=maul.decide(game,hero,offer.id,destination,options());
+   if(applied.error)throw Error(applied.error);
+   (game[maul.phaseReceipts]??={})[offer.id]={hero,enemyId:sourceUid,destination};
+   if(applied.moved)log(`Earthbreaker: ${en.name} moves to ${game.tiles[destination].name}.`);
+  }
+ }else if(hero==='Kael'){
+  const offer=maul?.pending(game,hero)[0];
+  if(!offer)return;
+  const answer=await showEnemyReactionChoice({id:offer.id,phaseMaulCounter1061:true,
+   prompt:`Earthbreaker — Push ${en.name}?`,options:[{id:maul.decline,label:'Decline Push'},...offer.moves.map(move=>({id:move.tileKey,label:`Push to ${move.name}`}))]});
+  const destination=answer?.optionId||maul.decline,applied=maul.decide(game,hero,offer.id,destination,options());
+  if(applied.error)throw Error(applied.error);
+  if(applied.moved)log(`Earthbreaker: ${en.name} moves to ${game.tiles[destination].name}.`);
  }
 }
 async function dragonfireOverwatch(en,p,card,route){
@@ -1134,7 +1158,7 @@ function wrapAttack(name,identify){
    ...(sword?{equipmentCardUid1061:cardUid}:{}),
    consecrationClaim33627:info.hero==='Elara'&&globalThis.ascHealingSummonsRules33627?.isConsecratingAttack(printedId)&&info.card?.uid?{id:printedId,uid:info.card.uid}:undefined,
    beganHidden:prior?.attackerId===info.hero?prior.beganHidden:S.has(S.body(G(),info.hero),'Hidden'),
-   weaponAttack:(['EQ006','EQ024'].includes(G()?.equipped?.[info.hero]?.Weapon)||W.steelDaggerEquipped(G(),info.hero))&&
+   weaponAttack:(['EQ006','EQ024'].includes(G()?.equipped?.[info.hero]?.Weapon)||W.steelDaggerEquipped(G(),info.hero)||globalThis.ascMaulOfTheMountain1061?.weapon(G(),info.hero))&&
     (info.weaponAttack??weaponCard(info.hero,info.card,info.label)??(prior?.attackerId===info.hero&&prior?.weaponAttack===true)),
    eventId:'HA1074-'+(++sequence),damageType:/\bFire\b/i.test(String(info.card?.traits||info.card?.keywords||''))?'Fire':prior?.damageType||'Physical',
    ...(activeGrant?{grant:copy(activeGrant)}:{})};
@@ -1197,6 +1221,35 @@ function forceEnemy(en,toKey,h=controlledHero()){
  if(allowed&&en.hp<=0)gg.tiles[toKey].enemies=gg.tiles[toKey].enemies.filter(enemy=>enemy!==en);
  if(online()&&gg.phase==='Hero Phase'&&en.roomEnemyId3301)(gg.pendingEnemyEvents1074??=[]).push({kind:'forcedMove',enemyId:en.roomEnemyId3301,eventId:crypto.randomUUID(),fromKey,toKey,attackerId:h,beforeState,allowed,...(entry?.trap?.rolls?{trapRolls:entry.trap.rolls}:{})});
  if(!allowed)log(en.name+' prevents the forced movement.');scheduleDrain();return allowed;
+}
+
+let settlingMaulChoice=false;
+function maulChoice(){return globalThis.ascMaulOfTheMountain1061?.pending(G(),online()?controlledHero():undefined)[0]}
+function renderMaulChoice(){
+ document.getElementById('earthbreakerChoice1061')?.remove();
+ const offer=maulChoice(),anchor=document.getElementById('questObjectiveStatus');
+ if(!offer||!anchor)return;
+ const rule=globalThis.ascMaulOfTheMountain1061,unit=W.find(G(),offer.target,false)?.en;
+ const group=document.createElement('div');group.id='earthbreakerChoice1061';group.className='panel';
+ group.setAttribute('role','group');group.setAttribute('aria-label','Earthbreaker choice');
+ const label=document.createElement('b');label.textContent=`Earthbreaker — Push ${unit?.name||'the Enemy'}?`;group.append(label);
+ for(const option of [{tileKey:rule.decline,name:'Decline Push'},...offer.moves.map(move=>({...move,name:`Push to ${move.name}`}))]){
+  const button=document.createElement('button');button.textContent=option.name;
+  button.disabled=settlingMaulChoice||(option.tileKey!==rule.decline&&!(S.body(G(),offer.hero)?.hp>0));
+  button.dataset.earthbreaker1061=option.tileKey;
+  button.onclick=async()=>{
+   if(settlingMaulChoice||maulChoice()?.id!==offer.id)return;
+   settlingMaulChoice=true;renderMaulChoice();
+   try{
+    const result=online()?await ascMechanics33621.command('MAUL_PUSH_1061',{offerId:offer.id,destination:option.tileKey},offer.hero):
+     rule.decide(G(),offer.hero,offer.id,option.tileKey,options());
+    if(result?.error)log(result.error);
+    else if(result?.moved&&!online())log(`Earthbreaker: ${unit?.name||'the Enemy'} moves to ${G().tiles[result.tileKey].name}.`);
+   }finally{settlingMaulChoice=false;render()}
+  };
+  group.append(button);
+ }
+ anchor.append(group);
 }
 
 function recordMove(h,from,forced,cost,free=false,source={}){
@@ -1585,7 +1638,7 @@ function installRoom(){
  const receive=window.mpHandleMessage;
  window.mpHandleMessage=function(message){
   if(message?.room!==mpRoom)return receive.apply(this,arguments);const data=message.data||{};if(immediateWorker&&!/^ENEMY_ACTIVATION_/.test(message.type)&&/^(?:ROOM_STATE|STATE|HERO_|COMBAT_|RESOURCE_|EXPLORATION_|TURN_|PHASE_)/.test(message.type))return;
-  if(message.type==='ENEMY_CHOICE_OFFER1074'){queueMicrotask(async()=>{try{let answer=choiceAnswers.get(data.id);if(!answer){answer=(data.braceStage||data.phaseWandCurse1061||data.postDamageCounter1061||data.ability==='H005-017.Overwatch')?await showEnemyReactionChoice(data):data.lyraStage?lyraReactionDialog1061(data):data.maleficEcho1061?{optionId:confirm(data.prompt)?'echo':'decline'}:data.tooAngryToFall1061?{optionId:confirm(data.prompt)?'survive':'decline'}:promptChoice(data);if(!answer)return;choiceAnswers.set(data.id,answer)}mpSend('ENEMY_CHOICE_RESPONSE1074',{id:data.id,...answer})}catch(error){log(error.message)}});return;}
+  if(message.type==='ENEMY_CHOICE_OFFER1074'){queueMicrotask(async()=>{try{let answer=choiceAnswers.get(data.id);if(!answer){answer=(data.braceStage||data.phaseWandCurse1061||data.phaseMaulCounter1061||data.postDamageCounter1061||data.ability==='H005-017.Overwatch')?await showEnemyReactionChoice(data):data.lyraStage?lyraReactionDialog1061(data):data.maleficEcho1061?{optionId:confirm(data.prompt)?'echo':'decline'}:data.tooAngryToFall1061?{optionId:confirm(data.prompt)?'survive':'decline'}:promptChoice(data);if(!answer)return;choiceAnswers.set(data.id,answer)}mpSend('ENEMY_CHOICE_RESPONSE1074',{id:data.id,...answer})}catch(error){log(error.message)}});return;}
   if(message.type==='ENEMY_CHOICE_RESULT1074'){const waiting=choiceWaiters.get(data.id);if(waiting){choiceWaiters.delete(data.id);waiting.resolve(data)}return;}
   if(['ENEMY_CHOICE_REJECTED1074','ENEMY_CHOICE_CANCELLED1074'].includes(message.type)){if(enemyReactionPrompt?.id===data.id)enemyReactionPrompt.finish(null);const waiting=choiceWaiters.get(data.id);if(waiting){choiceWaiters.delete(data.id);waiting.reject(new Error(data.reason||'Enemy choice was cancelled.'))}else log(data.reason||'Enemy choice was cancelled.');return;}
   if(message.type==='ENEMY_ACTIVATION_PENDING1074'){
@@ -1621,7 +1674,7 @@ function installRoom(){
  }
  return out;
  };
- const busy0=window.busy;if(busy0)window.busy=function(){return choiceWaiters.size>0||immediatePending&&!immediateWorker||G()?.enemyRules1074?.pending?.some(e=>questEnemyChoice(e.sourceId))||busy0.apply(this,arguments)};
+ const busy0=window.busy;if(busy0)window.busy=function(){return !!maulChoice()||choiceWaiters.size>0||immediatePending&&!immediateWorker||G()?.enemyRules1074?.pending?.some(e=>questEnemyChoice(e.sourceId))||busy0.apply(this,arguments)};
 }
 
 function install(){
@@ -1823,7 +1876,7 @@ function install(){
  };
  const questAction=window.genericQuestAction;window.genericQuestAction=function(kind){if(G()?.campaign?.currentQuest==='Q030'&&kind==='primary')return chainLock();return questAction.apply(this,arguments)};
  const credit=window.creditKill3259;if(credit)window.creditKill3259=function(h,en){if(en?.noXp1074||en?.noLoot1074){log((en.name||'Summon')+' is Summoned: no XP or loot.');return}return credit.apply(this,arguments)};
- const render0=window.render;window.render=function(){if(rendering)return render0.apply(this,arguments);rendering=true;try{patchCatalog();ensure();const r=render0.apply(this,arguments);controls();renderTimeStop1061();renderTitanFollowUp1061();renderRampage1061();if(!boundObjectiveRoom()&&G()?.campaign?.currentQuest==='Q054')syncQuestChoices();const release=document.querySelector('.frontVersion32714');if(release)release.textContent='v10.78';return r}finally{rendering=false}};
+ const render0=window.render;window.render=function(){if(rendering)return render0.apply(this,arguments);rendering=true;try{patchCatalog();ensure();const r=render0.apply(this,arguments);controls();renderMaulChoice();renderTimeStop1061();renderTitanFollowUp1061();renderRampage1061();if(!boundObjectiveRoom()&&G()?.campaign?.currentQuest==='Q054')syncQuestChoices();const release=document.querySelector('.frontVersion32714');if(release)release.textContent='v10.78';return r}finally{rendering=false}};
  const init0=window.init;window.init=function(){const out=init0.apply(this,arguments);ensure();return out};
  const complete=window.encounterCompletion320;if(complete)window.encounterCompletion320=function(){const token=G()?.activeEncounter320?.token,out=complete.apply(this,arguments);if(token&&!G()?.activeEncounter320?.token){W.encounterEnd(G(),options());scheduleDrain()}return out};
  const command=ascMechanics33621.command;ascMechanics33621.command=async function(op,args,h){if(op==='ENEMY_INTERACT_1074'&&!online())return interact(args.interaction?.kind||args.kind,args.interaction?.id||args.id);if(op==='Q030_CHAIN_LOCK_1074'&&!online())return chainLock(args.lockId);return command.apply(this,arguments)};

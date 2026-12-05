@@ -126,3 +126,35 @@ test('An immediate Counter Strike replays phase-dependent Enemy defenses in Hero
  const worldDamage={...strike(hero),afterDamage:2,enemyHpAfter:4};
  assert.equal(Counter.settle(game,normal,worldDamage).dragonfire.afterHp,4);
 });
+
+test('Kael can use the same physical Maul for Earthbreaker on an approved zero-Action Counter Strike',()=>{
+ const hero='Kael',game=state(hero,false);
+ game.equipped.Kael.Weapon='EQ023';
+ game.equippedInstances1061={Kael:{Weapon:{id:'EQ023',instanceId:'physical-maul'}}};
+ const approved=Counter.offer(game,request(game,hero)),proof=strike(hero);
+ const hit={...proof,maulWeapon1061:'physical-maul',attack:{...proof.attack,weaponAttack:true}};
+ const before=structuredClone(game),result=Counter.settle(game,approved,hit);
+ assert.equal(result.baseHp,3);
+ assert.equal(result.afterHp,3);
+ assert.deepEqual(result.maulOffer.moves,[{tileKey:'1,0',name:'Forest Path'}]);
+ assert.equal(result.maulOffer.weapon,'physical-maul');
+ assert.equal(result.maulOffer.hero,hero);
+ assert.equal(game.heroRuntimeStates.Kael.actions,0);
+ assert.deepEqual(game,before);
+ assert.match(Counter.settle(game,approved,{...hit,maulWeapon1061:'unowned-maul'}).error,/actual equipped Maul/);
+ const unarmed=structuredClone(game);unarmed.equipped.Kael.Weapon=null;
+ assert.match(Counter.settle(unarmed,approved,hit).error,/Weapon/);
+ assert.equal(Counter.settle(unarmed,approved,proof).maulOffer,undefined);
+});
+
+test('Kael’s approved Maul Counter Strike adds exactly one damage against a target with no Push and needs actual damage',()=>{
+ const hero='Kael',game=state(hero,false);
+ game.equipped.Kael.Weapon='EQ023';
+ game.tiles['1,0'].sealed=true;
+ const approved=Counter.offer(game,{...request(game,hero),immediate:true}),proof=strike(hero);
+ const hit={...proof,maulWeapon1061:'EQ023',afterDamage:4,enemyHpAfter:2,attack:{...proof.attack,weaponAttack:true}};
+ assert.deepEqual(Counter.settle(game,approved,hit),{hero,enemyId:'raider',baseHp:2,afterHp:2,damage:4});
+ assert.match(Counter.settle(game,approved,{...hit,afterDamage:3,enemyHpAfter:3}).error,/defenses/);
+ assert.deepEqual(Counter.settle(game,approved,{...hit,incoming:0,afterDamage:0,enemyHpAfter:6}),
+  {hero,enemyId:'raider',baseHp:6,afterHp:6,damage:0});
+});
