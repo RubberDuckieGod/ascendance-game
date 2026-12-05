@@ -609,6 +609,40 @@ test('Room: EQ070 chooses a second Enemy after actual Stormwoven Mail retaliatio
  }finally{await room.close()}
 });
 
+test('Room: Enemy phase EQ070 asks the Stormwoven wearer to choose the second Enemy',async({browser},info)=>{
+ test.setTimeout(65000);
+ const room=await setup(browser,{party:['Aldric','Mira'],actor:'Mira',turnActions:{Aldric:3,Mira:1},
+  heroes:{Aldric:{key:'3,0'},Mira:{key:'0,0'}},equipped:{Mira:{Weapon:'EQ070',Armor:'EQ090'}},
+  enemies:[{id:'E093',key:'-1,0',patch:{hp:20,move:0,attack:8}},
+   {id:'E001',key:'-1,0',patch:{name:'First Arc Raider',hp:10,max:10,move:0,attack:0,conditions:['Rooted']}},
+   {id:'E001',key:'-1,0',patch:{name:'Second Arc Raider',hp:8,max:8,move:0,attack:0,conditions:['Rooted']}},
+   {id:'E001',key:'-2,0',patch:{name:'Distant Arc Raider',hp:10,max:10,move:0,attack:0,conditions:['Rooted']}}]},true);
+ const [worker,owner]=room.pages;
+ const targets=owner.getByRole('group',{name:'Arc Lightning targets'});
+ const enemyHealth=game=>Object.fromEntries(Object.values(game.tiles).flatMap(tile=>tile.enemies||[])
+  .map(enemy=>[enemy.enemyUid1074,enemy.hp]));
+ try{
+  const initial=await canonical(owner),phase=finishRound(room);
+  await expect(targets).toBeVisible();
+  await expect(targets.getByRole('button')).toHaveCount(2);
+  await expect(worker.getByRole('group',{name:'Arc Lightning targets'})).toHaveCount(0);
+  await reload(room,1);
+  await expect(targets).toBeVisible();
+  await targets.getByRole('button',{name:/Second Arc Raider/}).click();
+  await phase;
+  const final=await canonical(worker),remaining=enemyHealth(final);
+  expect(remaining).toEqual({...enemyHealth(initial),'fixture-E093-0':19,'fixture-E001-2':7});
+  expect(final.heroRuntimeStates.Mira.hp).toBeLessThan(initial.heroRuntimeStates.Mira.hp);
+  expect(final.arcLightningPhaseReceipts1061).toBeUndefined();
+  const effects=await worker.evaluate(()=>enemyAudit1074.packets.filter(packet=>
+   packet.type==='ENEMY_CHOICE_RESULT1074'&&packet.data.phaseArcLightning1061).map(packet=>packet.data));
+  expect(effects).toEqual([expect.objectContaining({answeredBy:'Mira',
+   phaseArcLightning1061:expect.objectContaining({hpBefore:8,hpAfter:7,damage:1,tileKey:'-1,0'})})]);
+  expect(enemyHealth(await canonical(owner))).toEqual(remaining);
+  await info.attach('stormwoven-enemy-phase',{body:JSON.stringify({before:enemyHealth(initial),remaining,effects},null,2),contentType:'application/json'});
+ }finally{await room.close()}
+});
+
 for(const site of [
  {id:'L037',name:'Cliffside Trail',bonus:1,multi:false},
  {id:'L176',name:'Sunken Bell Tower',bonus:1,multi:true},

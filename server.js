@@ -2653,7 +2653,7 @@ function offerEnemyChoice1074(r,rn,c){
  const live=[...r.clients].filter(p=>p.readyState===1&&p.joinReady),owner=live.find(p=>p.role===c.hero),resolver=live.find(p=>p.role===c.resolverRole),peer=owner||resolver||live.find(p=>p===r.host)||live[0];
  if(c.questSource==='EQ005'&&!owner)return true;
  if(c.finalObjectiveHoldTheLine1061&&!owner&&c.responderRole===c.hero)return true;
- if((c.phaseWandCurse1061||c.phaseMaulCounter1061||c.phaseTidalPull1061||c.phasePathfinder1061)&&!owner)return true;
+ if((c.phaseWandCurse1061||c.phaseMaulCounter1061||c.phaseTidalPull1061||c.phaseArcLightning1061||c.phasePathfinder1061)&&!owner)return true;
  if((c.braceStage||c.shieldBash1061||c.lyraStage||c.arrowsReaction||c.maleficEcho1061||c.wandReaction1061||c.tooAngryToFall1061||c.rageBeyondDeath1061||c.holdTheLine1061||c.legendaryBastion1061||c.lastCitadel1061||c.dragonfireOverwatch1061||c.postDamageCounter1061||c.duelistRapierRiposte1061||c.elaraDefense1061||c.arcaneBarrier1061||c.spellReflection1061||c.blink1061||c.automaticCountermeasure1061)&&!owner){
   c.result={id:c.id,hero:c.hero,optionId:'decline',...(c.shieldBash1061?{reward:c.shieldBash1061.reward}:{}),
    ...(c.legendaryBastion1061?{legendaryBastion1061:c.legendaryBastion1061.declined}:{}),
@@ -2669,7 +2669,8 @@ function offerEnemyChoice1074(r,rn,c){
  send(peer,{type:'ENEMY_CHOICE_OFFER1074',room:rn,from:'SERVER',data:{id,hero:c.hero,ability:c.ability,prompt:c.prompt,options,hand,resolverRole:c.resolverRole,responderRole:c.responderRole,fallback:c.fallback,canonical:!!c.canonical,jobToken:c.jobToken,...(c.braceStage?{braceStage:c.braceStage}:{}),...(c.lyraStage?{lyraStage:c.lyraStage}:{}),...(c.phaseWandCurse1061?{phaseWandCurse1061:true}:{}),...(c.phaseMaulCounter1061?{phaseMaulCounter1061:true}:{}),...(c.maleficEcho1061?{maleficEcho1061:true}:{}),...(c.tooAngryToFall1061?{tooAngryToFall1061:true}:{}),...(c.postDamageCounter1061?{postDamageCounter1061:true}:{}),...(privateFallback?{requireConfirmation:true}:{})}});return true;
 }
 function phaseEquipmentReactions1061(job){
- return [...(job?.shieldBashes1061?.values()||[]),...(job?.stormwovenReprisals1061?.values()||[])];
+ return [...(job?.shieldBashes1061?.values()||[]),...(job?.stormwovenReprisals1061?.values()||[]),
+  ...[...(job?.phaseArcLightning1061?.values()||[])].map(play=>play.result).filter(Boolean)];
 }
 function q004ChiefPhaseDefeat1061(g,job,{immediate=false}={}){
  if(!q004Journal1061.active(g)||!g[q004Journal1061.chiefField]||g[q004Journal1061.chiefField].defeat||!job)return null;
@@ -3421,25 +3422,80 @@ function shieldBashChoice1061(r,rn,ws,id,cmd,g,reject){
  if(!play.options.length){choice.result={id,hero,optionId:'decline',reward:play.reward};answer(play.reward);return}
  offerEnemyChoice1074(r,rn,choice);
 }
+function phaseStormwovenArc1061(g,trial,source,job,hero,id,damage,data){
+ const W=enemyWorld1074,tileKey=data.enemyKey;
+ const attack={attackerId:hero,attackerKind:'hero',isAttack:false,weaponAttack:false,damageType:'Lightning',eventId:id};
+ if(!statusRules33627.wearWeapon(trial,hero,'EQ070')||!heroHpRead3303(trial,hero))return null;
+ const routes=data.arcLightningRoutes1061??{};
+ if(!routes||typeof routes!=='object'||Array.isArray(routes)||Object.keys(routes).length>200)
+  return {error:'Arc Lightning requires the current Enemy locations.'};
+ const primary=W.find(g,data.enemyId,false);
+ if(primary?.key!==tileKey&&dragonfireOverwatch1061.enemyEntryRoute(g,data.enemyId,routes[data.enemyId])?.at(-1)!==tileKey)
+  return {error:'Arc Lightning requires the attacker’s verified Location.'};
+ const approved=phaseEquipmentReactions1061(job);
+ for(const [enemyId,{enemy,tileKey:from}] of enemyMap3301(trial)){
+  if(enemy===source)continue;
+  if(approved.some(play=>play.enemyId===enemyId&&play.defeated)){
+   enemy.hp=0;continue;
+  }
+  const earlier=[...approved].reverse().find(play=>play.enemyId===enemyId&&Number.isSafeInteger(play.hpAfter));
+  if(earlier)enemy.hp=earlier.hpAfter;
+  const route=routes[enemyId],to=Array.isArray(route)&&route.at(-1);
+  if(!to||to===from||from!==tileKey&&to!==tileKey)continue;
+  if(dragonfireOverwatch1061.enemyEntryRoute(g,enemyId,route)?.at(-1)!==to)
+   return {error:'Arc Lightning needs a legal route for an Enemy that changed Locations.'};
+  trial.tiles[from].enemies=trial.tiles[from].enemies.filter(unit=>unit!==enemy);
+  trial.tiles[to].enemies.push(enemy);
+ }
+ const options=W.arcLightningTargets(trial,tileKey,source,attack,damage).map(enemy=>{
+  const targetId=W.arcLightningTargetId(trial,enemy),preview=clone3301(trial);
+  const hit=withEnemyRules1074(preview,()=>W.resolveArcLightning(preview,tileKey,W.find(preview,data.enemyId,true)?.en,
+   attack,damage,targetId));
+  return {id:targetId,label:enemy.name+' — '+enemy.hp+' HP',receipt:hit,
+   credited:!!hit?.defeated&&!enemy.noXp1074&&!enemy.noLoot1074};
+ });
+ return options.length?{options}:null;
+}
+function phaseArcLightningResult1061(play,option){
+ play.result={...option.receipt,hero:play.hero,credited:option.credited,reaction:'Arc Lightning',reward:{used:false}};
+ return option.receipt;
+}
+function validatePhaseArcLightning1061(job,next){
+ const field=enemyWorld1074.arcLightningPhaseField,receipts={},finalEnemies=enemyMap3301(next);
+ for(const [id,{result}] of job?.phaseArcLightning1061||[]){
+  if(!result)return 'Wait for the Wand of Sparks wielder’s Arc Lightning choice.';
+  const {hero,credited,reaction,reward,...receipt}=result;
+  receipts[id]=receipt;
+  if(Number(finalEnemies.get(receipt.enemyId)?.enemy?.hp||0)>receipt.hpAfter)
+   return 'The Enemy job must apply the approved Arc Lightning damage.';
+ }
+ if(!isDeepStrictEqual(next[field]||{},receipts))return 'The Enemy job must include exactly the approved Arc Lightning damage.';
+ delete next[field];
+ return null;
+}
 function stormwovenReprisalChoice1061(r,rn,ws,id,cmd,g,reject){
  const job=equipmentReactionJob1061(r,ws,cmd,g),hero=cmd.targetId;
  if(!job){reject('Static Reprisal requires the current room rules worker and the affected Hero.');return}
- const answer=(play,tidalPullOffered=false)=>{
+ const answer=(play,tidalPullOffered=false,arcLightning=null)=>{
   const result={id,hero,optionId:'decline',used:!!play,reward:play?.reward??{used:false,heal:0,encounter:null},
-   ...(tidalPullOffered?{tidalPullOffered:true}:{})};
+   ...(tidalPullOffered?{tidalPullOffered:true}:{}),...(arcLightning?{phaseArcLightning1061:arcLightning}:{})};
   if(play)rememberEnemyChoice1074(r,{id,hero,jobToken:job.token,resolverRole:job.resolverRole,result});
   send(ws,{type:'ENEMY_CHOICE_RESULT1074',room:rn,from:'SERVER',data:result});
  };
  const plays=job.stormwovenReprisals1061??=new Map();
  if(plays.has(hero)||enemyWorld1074.stormwovenUsed(g,hero)){answer();return}
  const immediate=job===r.enemyActivation1074;
- let tidalOffer;
- const onRetaliation=!immediate&&tridentOfTheTides1061.weapon(g,hero)&&(cmd.stormwovenReprisal?.enemyId===cmd.sourceUid)
+ let tidalOffer,arcOffer;
+ const sameSource=cmd.stormwovenReprisal?.enemyId===cmd.sourceUid;
+ const onLightning=sameSource&&statusRules33627.wearWeapon(g,hero,'EQ070')?
+  (trial,enemy,{damage})=>{arcOffer=phaseStormwovenArc1061(g,trial,enemy,job,hero,id,damage,cmd.stormwovenReprisal);}:undefined;
+ const onRetaliation=!immediate&&tridentOfTheTides1061.weapon(g,hero)&&sameSource
   ?(trial,enemy,damage)=>{tidalOffer=phaseTidalPullOffer1061(job,trial,hero,enemy,{source:id,...damage});}:undefined;
  const play=spikedShield1061.verifyReprisal(g,hero,cmd.stormwovenReprisal,{
   withRules:withEnemyRules1074,encounter:divineResolveCombatEncounter1061,
-  priorUses:phaseDivineResolveUses1061(job),immediate,onRetaliation,
+  priorUses:phaseDivineResolveUses1061(job),immediate,onRetaliation,onLightning,
  });
+ if(arcOffer?.error){reject(arcOffer.error);return}
  if(play.error){
   if(enemyWorld1074.bloodletterAxe(g,hero)||cmd.stormwovenReprisal?.deepWoundsRolls1061!==undefined)reject(play.error);
   else answer();
@@ -3448,7 +3504,14 @@ function stormwovenReprisalChoice1061(r,rn,ws,id,cmd,g,reject){
  if(equipmentReactionRepeatDefeat1061(job,play)){answer();return}
  plays.set(hero,{...play,reaction:'Static Reprisal',round:job.round});
  if(tidalOffer)(job.phaseTidalPulls1061??=new Map()).set(id,tidalOffer);
- answer(play,!!tidalOffer);
+ if(!arcOffer){answer(play,!!tidalOffer);return}
+ const arcPlay={hero,reward:play.reward,options:arcOffer.options,tidalPullOffered:!!tidalOffer};
+ (job.phaseArcLightning1061??=new Map()).set(id,arcPlay);
+ if(arcPlay.options.length===1){answer(play,!!tidalOffer,phaseArcLightningResult1061(arcPlay,arcPlay.options[0]));return}
+ const choice={id,hero,ability:'EQ070.ArcLightning',prompt:'Choose another Enemy in the same Location to suffer 1 Lightning Damage.',
+  options:arcPlay.options.map(({id,label})=>({id,label})),hand:[],jobToken:job.token,resolverRole:job.resolverRole,
+  phaseArcLightning1061:true};
+ rememberEnemyChoice1074(r,choice);offerEnemyChoice1074(r,rn,choice);
 }
 function equipmentReactionResultError1061(before,next,defeats,braceRewards=[]){
  if(!defeats.length)return null;
@@ -4811,6 +4874,16 @@ function enemyChoiceCommand1074(r,rn,ws,type,cmd){
    (job.phaseTidalPulls1061??=new Map()).set(id,c.countermeasureTidalOffer);
    result.tidalPullOffered=true;
   }
+ }
+ if(c.phaseArcLightning1061){
+  const stageJob=r.enemyActivation1074||r.phaseTxn3320,play=stageJob?.phaseArcLightning1061?.get(id);
+  const approved=play?.options.find(target=>target.id===option.id);
+  if(stageJob?.token!==c.jobToken||ws.role!==c.hero||!approved||play.result){
+   reject('Only the Wand of Sparks wielder may answer the current Arc Lightning choice.');return;
+  }
+  result.used=true;result.reward=play.reward;
+  if(play.tidalPullOffered)result.tidalPullOffered=true;
+  result.phaseArcLightning1061=phaseArcLightningResult1061(play,approved);
  }
  if(c.phaseTidalPull1061){
   const job=r.phaseTxn3320,{source,enemyId}=c.phaseTidalPull1061,play=job?.phaseTidalPulls1061?.get(source);
@@ -7429,7 +7502,7 @@ wss.on('connection',ws=>{
        ['Q039','Q060','Q069','Q072'].includes(resumedGame?.campaign?.currentQuest)&&(turnHero?turnHero===ws.role:ws===r.host)&&
        ['Q039','Q060','Q069','Q072'].includes(pendingActivation?.sourceId))announceEnemyActivation1074(r,rn,ws);
     for(const c of new Set(r.enemyChoices1074?.values()||[]))if(!c.result&&!c.cancelled&&
-     (c.questSource==='Q054'&&(c.hero===ws.role||c.resolverRole===ws.role)||(c.phaseWandCurse1061||c.phaseMaulCounter1061||c.arcaneBarrier1061||c.spellReflection1061||c.blink1061||c.automaticCountermeasure1061||c.phaseTidalPull1061||c.phasePathfinder1061||c.rageBeyondDeath1061||c.holdTheLine1061)&&c.hero===ws.role))offerEnemyChoice1074(r,rn,c);
+     (c.questSource==='Q054'&&(c.hero===ws.role||c.resolverRole===ws.role)||(c.phaseWandCurse1061||c.phaseMaulCounter1061||c.arcaneBarrier1061||c.spellReflection1061||c.blink1061||c.automaticCountermeasure1061||c.phaseTidalPull1061||c.phaseArcLightning1061||c.phasePathfinder1061||c.rageBeyondDeath1061||c.holdTheLine1061)&&c.hero===ws.role))offerEnemyChoice1074(r,rn,c);
     persistLog(`ADVENTURE RESUME ${rn} hero=${ws.role} rev=${r.revision}`);
     debugEvent('ADVENTURE_RESUME',{room:rn,hero:ws.role,revision:r.revision});
    }
@@ -7486,7 +7559,7 @@ wss.on('connection',ws=>{
    const reactionError=validateHoldTheLine1061(job,prior,next,{immediate:true})||validatePhaseHeavyCrossbow1061(job,prior,next,{immediate:true})||validateArcaneWardPhase1061(job,prior,next)||validateArcaneBarrierPhase1061(job,prior,next,{immediate:true})||
      validateBlinkPhase1061(job,prior,next,{immediate:true})||
     validateSpellReflectionPhase1061(job,prior,next,{immediate:true})||
-    validateAutomaticCountermeasurePhase1061(job,prior,next)||
+    validateAutomaticCountermeasurePhase1061(job,prior,next)||validatePhaseArcLightning1061(job,next)||
     equipmentReactionResultError1061(prior,next,reactionDefeats)||validatePhaseSteelLongswordRiposte1061(job,prior,next)||
     validatePhaseDuelistRapierRiposte1061(job,prior,next,null,{immediate:true})||
     validateImmediateBrace1061(job,prior,next)||validatePhaseVampiricCounter1061(job,prior,next)||validatePhaseBloodletter1061(job,prior,next);
@@ -10148,7 +10221,7 @@ wss.on('connection',ws=>{
     (!failedQuestReset3302&&validateArcaneBarrierPhase1061(phaseReactions,priorGame,resolvedGame))||
     (!failedQuestReset3302&&validateBlinkPhase1061(phaseReactions,priorGame,resolvedGame))||
     (!failedQuestReset3302&&validateSpellReflectionPhase1061(phaseReactions,priorGame,resolvedGame))||
-    (!failedQuestReset3302&&validateAutomaticCountermeasurePhase1061(phaseReactions,priorGame,resolvedGame))||
+    (!failedQuestReset3302&&(validateAutomaticCountermeasurePhase1061(phaseReactions,priorGame,resolvedGame)||validatePhaseArcLightning1061(phaseReactions,resolvedGame)))||
     (!failedQuestReset3302&&(validatePhaseVampiricCounter1061(phaseReactions,priorGame,resolvedGame)||validatePhaseBloodletter1061(phaseReactions,priorGame,resolvedGame)||
      validatePhaseRecklessBrace1061(phaseReactions,priorGame,resolvedGame)))||
     equipmentReactionResultError1061(priorGame,resolvedGame,reactionDefeats,braceRewards)||

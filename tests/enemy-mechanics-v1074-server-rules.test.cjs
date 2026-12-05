@@ -2577,6 +2577,95 @@ test('Enemy-turn Tidal Pull follows Vaelis’s owner-approved Arcane Barrier dam
  assert.deepEqual(saved.heroRuntimeStates.Vaelis.discard,[card]);
 });
 
+test('Enemy-turn EQ070 binds verified Stormwoven damage and the selected nearby Enemy to its wearer across rejoin',async()=>{
+ const tide=require('../public/trident-of-the-tides-1061.js');
+ const {a,b,name}=await room('E001',{owner:'Aldric',peer:'Mira',enemy:{hp:3},setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.partyHeroes=['Aldric','Mira'];g.activeHero='Aldric';g.hero={x:2,y:0};
+  g.equipped.Mira={Weapon:'EQ070',Armor:'EQ090',Accessory:[]};g.inventory.Mira=[];
+  g.equipped.Aldric={Weapon:tide.id,Armor:'EQ090',Accessory:[]};
+  g.heroRuntimeStates={Mira:{hp:8,maxHp:9,x:0,y:0,actions:1,conditions:[],deck:[],hand:[],discard:[]}};
+  const reference=C.get('E001');
+  const enemy=(name,hp)=>({...copy(reference),name,enemyId:'E001',enemyUid1074:name,hp,max:hp,conditions:[],enemyState1074:{}});
+  g.tiles['0,0'].enemies.push(enemy('Arc candidate one',10),enemy('Arc candidate two',8));
+  g.tiles['1,0'].enemies=[enemy('Arc candidate distant',10)];
+  g.tiles['2,0'].enemies=[enemy('Tidal attacker',3)];
+ }});
+ assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const started=a.messages.length;
+ assert.equal((await b.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await a.wait(started,m=>m.type==='ROUND_RESOLVE')).data;
+ const state=copy((await a.canonical()).data),game=state.game,[attacker,first,second]=game.tiles['0,0'].enemies;
+ const enemyId=attacker.roomEnemyId3301,distant=game.tiles['1,0'].enemies[0],id='STORMWOVEN-WAND-ENEMY-PHASE';
+ game.phase='World Phase';W.activationStart(game,attacker);
+ const evidence={enemyId,round:1,heroHpBefore:8,heroHpAfter:7,heroKey:'0,0',enemyKey:'0,0',enemyHpBefore:3,enemyHpAfter:2,
+  beforeState:copy(attacker.enemyState1074),heroConditions:[],enemyConditions:[],arcLightningRoutes1061:{}};
+ const request=socket=>socket.send('ENEMY_CHOICE_REQUEST1074',{id,targetId:'Mira',sourceUid:enemyId,
+  phaseTxnId:job.phaseTxnId,sourceHash1074:C.source.sha256,stormwovenReprisal:evidence});
+ const offered=b.messages.length;request(a);
+ const choice=(await b.wait(offered,m=>m.type==='ENEMY_CHOICE_OFFER1074'&&m.data.id===id)).data;
+ assert.equal(choice.hero,'Mira');
+ assert.equal(choice.ability,'EQ070.ArcLightning');
+ assert.deepEqual(choice.options.map(option=>option.id),[first.roomEnemyId3301,second.roomEnemyId3301]);
+ async function finish(){
+  return a.wait(a.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,
+   fromRound:job.round,state:{...state,game:{...game,round:2,phase:'Hero Phase'}}}),m=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(m.type));
+ }
+ assert.match((await finish()).data.reason,/pending Enemy choice/);
+ const respond=(socket,optionId)=>socket.send('ENEMY_CHOICE_RESPONSE1074',{id,optionId});
+ assert.equal((await a.wait(respond(a,second.roomEnemyId3301),m=>m.data?.id===id)).type,'ENEMY_CHOICE_REJECTED1074');
+ assert.equal((await b.wait(respond(b,distant.roomEnemyId3301),m=>m.data?.id===id)).type,'ENEMY_CHOICE_REJECTED1074');
+ const token=(await b.wait(0,message=>message.type==='REJOIN_CREDENTIAL')).data.token;
+ const ended=once(b.ws,'close');b.ws.close();await ended;
+ const owner=await connect(name,'Mira');
+ const joined=owner.send('JOIN',{rejoinToken3321:token});
+ assert.equal((await owner.wait(joined,message=>message.type==='ENEMY_CHOICE_OFFER1074'&&message.data.id===id)).data.hero,'Mira');
+ const origin=a.messages.length;respond(owner,second.roomEnemyId3301);
+ const response=(await a.wait(origin,m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data.id===id)).data;
+ const receipt={enemyId:second.roomEnemyId3301,tileKey:'0,0',hpBefore:8,hpAfter:7,damage:1,defeated:false};
+ assert.deepEqual(response.phaseArcLightning1061,receipt);
+ assert.equal(response.answeredBy,'Mira');
+ assert.deepEqual((await a.wait(request(a),m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data.id===id)).data,response);
+ game.heroRuntimeStates.Mira.hp=7;
+ const attack={attackerId:'Mira',attackerKind:'hero',isAttack:false,weaponAttack:false,damageType:'Lightning',eventId:id};
+ assert.equal(W.damageEnemy(game,attacker,1,attack).damage,1);
+ W.markStormwoven(game,'Mira');
+ assert.match((await finish()).data.reason,/apply the approved Arc Lightning damage/);
+ const applied=W.resolveArcLightning(game,'0,0',attacker,attack,1,second.roomEnemyId3301);
+ assert.deepEqual(applied,receipt);
+ assert.match((await finish()).data.reason,/include exactly the approved Arc Lightning damage/);
+ game[W.arcLightningPhaseField]={[id]:applied};
+ const tidalAttacker=game.tiles['2,0'].enemies[0],tidalEnemyId=tidalAttacker.roomEnemyId3301;
+ W.activationStart(game,tidalAttacker);
+ const turn=tidalAttacker.enemyState1074.activationToken,tidalId='STORMWOVEN-WAND-INDEPENDENT-TIDAL';
+ const requestTidal=(id,detail)=>a.send('ENEMY_CHOICE_REQUEST1074',{id,targetId:'Aldric',sourceUid:tidalEnemyId,
+  phaseTxnId:job.phaseTxnId,sourceHash1074:C.source.sha256,...detail});
+ const observed=requestTidal(tidalId,{stormwovenReprisal:{enemyId:tidalEnemyId,round:1,heroHpBefore:12,heroHpAfter:11,
+  heroKey:'2,0',enemyKey:'2,0',enemyHpBefore:3,enemyHpAfter:2,beforeState:copy(tidalAttacker.enemyState1074),
+  heroConditions:[],enemyConditions:[],hitId:turn+'/1'}});
+ const retaliation=(await a.wait(observed,m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data.id===tidalId)).data;
+ assert.equal(retaliation.tidalPullOffered,true);
+ const moveId=tidalId+'-CHOOSE',prompted=requestTidal(moveId,{phaseTidalPull1061:{sourceId:tidalId}});
+ assert.equal((await a.wait(prompted,m=>m.type==='ENEMY_CHOICE_OFFER1074'&&m.data.id===moveId)).data.ability,'EQ034.TidalPull');
+ const settled=a.send('ENEMY_CHOICE_RESPONSE1074',{id:moveId,optionId:'1,0'});
+ const tidalChoice=(await a.wait(settled,m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data.id===moveId)).data.phaseTidalPull1061;
+ game.hp=11;
+ const wound=W.damageEnemy(game,tidalAttacker,1,{...attack,attackerId:'Aldric',eventId:tidalId});
+ assert.equal(wound.damage,1);W.markStormwoven(game,'Aldric');
+ const push=tide.record(game,'Aldric',tidalAttacker,{eventId:tidalId+':tidal',hpBefore:3,enemyTurn:turn});
+ assert.equal(tide.decide(game,'Aldric',{offerId:push.id,destination:'1,0'},{enemyTurn:turn}).moved,true);
+ game[tide.phaseProofField]={[tidalId]:tidalChoice};
+ const result=await finish();
+ assert.equal(result.type,'ROUND_RESOLVE_ACK',result.data.reason);
+ const saved=JSON.parse(fs.readFileSync(path.join(dir,name+'.json'),'utf8')).state.game;
+ assert.equal(saved.heroRuntimeStates.Mira.hp,7);
+ assert.deepEqual(saved.tiles['0,0'].enemies.map(enemy=>enemy.hp),[2,10,7]);
+ assert.equal(saved.hp,11);
+ assert.deepEqual(saved.tiles['1,0'].enemies.map(enemy=>enemy.hp),[10,2]);
+ assert.equal(saved[W.arcLightningPhaseField],undefined);
+});
+
 for(const currentTurn of [true,false])test(`Stormwoven Tidal Pull ${currentTurn?'follows the approved Static Reprisal from the current attacker':'requires the verified Enemy activation'}`,async()=>{
  const rule=require('../public/trident-of-the-tides-1061.js');
  const {a,b,name}=await room('E001',{owner:'Aldric',peer:'Mira',enemy:{hp:3},setup(g){

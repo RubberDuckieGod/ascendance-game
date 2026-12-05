@@ -463,8 +463,8 @@ function incoming(en,amount,opts={},phaseBloodletterRolls){
   }
   if(online()&&gg.phase==='Hero Phase'&&!immediateWorker)event.lavaAttack1061=attackId;
  }
- settleWandArcLightning(gg,en,bowTarget?.key,event,result.primaryDamage??result.damage);
- if(online()&&gg.phase==='Hero Phase'&&en.roomEnemyId3301&&!counter&&!phaseStrike){(gg.pendingEnemyEvents1074??=[]).push({enemyId:en.roomEnemyId3301,incoming:num(baseAmount),attack:event,beforeState:before,afterDamage:result.damage,sourceHash1074:C.source.sha256});for(const [h,hp]of Object.entries(heroHpBefore)){const delta=num(S.body(gg,h)?.hp)-hp;if(delta)(gg.pendingEnemyHeroEffects1074??=[]).push({eventId:event.eventId,hero:h,hpDelta:delta})}}
+ if(!opts.authoritativePhaseArc1061)settleWandArcLightning(gg,en,bowTarget?.key,event,result.primaryDamage??result.damage);
+ if(online()&&gg.phase==='Hero Phase'&&en.roomEnemyId3301&&!counter&&!phaseStrike&&!opts.authoritativePhaseArc1061){(gg.pendingEnemyEvents1074??=[]).push({enemyId:en.roomEnemyId3301,incoming:num(baseAmount),attack:event,beforeState:before,afterDamage:result.damage,sourceHash1074:C.source.sha256});for(const [h,hp]of Object.entries(heroHpBefore)){const delta=num(S.body(gg,h)?.hp)-hp;if(delta)(gg.pendingEnemyHeroEffects1074??=[]).push({eventId:event.eventId,hero:h,hpDelta:delta})}}
  // The Health change can flush Combat while the card is still finishing its local play.
  if(online()&&event.recklessAssault1061&&/^H\d{3}-\d{3}$/.test(event.equipmentCard1061||''))queueMicrotask(()=>{
   if(G()===gg&&online())mpScheduleState();
@@ -1588,11 +1588,18 @@ async function stormwovenReprisal({game,en,hero,heroHpBefore,heroHpAfter,tidalHi
  const target=G()===game&&W.find(game,en,false);
  if(!target)return;
  const phaseTxnId=equipmentPhaseId(),rolls=online()&&phaseTxnId&&en.roomEnemyId3301?{}:undefined;
+ const phaseWand=!!rolls&&S.wearWeapon(game,hero,'EQ070');
+ const routes=phaseWand?Object.fromEntries(W.all(game).flatMap(({en:enemy})=>{
+  const route=enemyEntryRoutes1074.get(enemy);
+  return enemy.roomEnemyId3301&&route?.token===phaseTxnId?[[enemy.roomEnemyId3301,route.keys]]:[];
+ })):null;
  const evidence={enemyId:en.roomEnemyId3301,round:game.round,heroHpBefore,heroHpAfter,
   heroKey:W.key(S.position(game,hero)),enemyKey:target.key,enemyHpBefore:Number(en.hp),
   beforeState:copy(en.enemyState1074||{}),heroConditions:copy(S.body(game,hero)?.conditions||[]),enemyConditions:copy(en.conditions||[]),
-  ...(tidalHit?{hitId:tidalHit.hitId,...(tidalHit.route?{route:tidalHit.route}:{})}:{})};
- const damage=incoming(en,1,{attackerId:hero,isAttack:false,weaponAttack:false,damageType:'Lightning'},rolls);
+  ...(tidalHit?{hitId:tidalHit.hitId,...(tidalHit.route?{route:tidalHit.route}:{})}:{}),
+  ...(phaseWand?{arcLightningRoutes1061:routes}:{})};
+ const damage=incoming(en,1,{attackerId:hero,isAttack:false,weaponAttack:false,damageType:'Lightning',
+  authoritativePhaseArc1061:phaseWand},rolls);
  evidence.enemyHpAfter=Number(en.hp);
  if(rolls&&Object.keys(rolls).length)evidence.deepWoundsRolls1061=rolls;
  log(`Stormwoven Mail — Static Reprisal: ${heroDisplayName(hero)} deals ${damage} Lightning damage to ${en.name}.`);
@@ -1601,6 +1608,18 @@ async function stormwovenReprisal({game,en,hero,heroHpBefore,heroHpAfter,tidalHi
   target.t.enemies=target.t.enemies.filter(enemy=>enemy!==en);
  }
  const answer=online()&&phaseTxnId&&evidence.enemyId?await roomEquipmentDamage(hero,phaseTxnId,'stormwovenReprisal',evidence):null;
+ if(answer?.phaseArcLightning1061&&G()===game){
+  const approved=answer.phaseArcLightning1061,unit=W.find(game,approved.enemyId,false);
+  const arc=W.resolveArcLightning(game,approved.tileKey,en,{attackerId:hero,attackerKind:'hero',isAttack:false,
+   weaponAttack:false,damageType:'Lightning',eventId:answer.id},damage,approved.enemyId,options());
+  if(!unit||!arc||arc.error||JSON.stringify(arc)!==JSON.stringify(approved))
+   throw Error('The approved Arc Lightning target or damage changed during the Enemy phase.');
+  if(arc.defeated){
+   creditKill3259(hero,unit.en,'Wand of Sparks — Arc Lightning');
+   unit.t.enemies=unit.t.enemies.filter(enemy=>enemy!==unit.en);
+  }
+  (game[W.arcLightningPhaseField]??={})[answer.id]=arc;
+ }
  if(answer?.reward?.used&&G()===game)window.ascHealingSummonsRules33627.divineResolve(game,hero,en,{encounter:answer.reward.encounter,log});
  if(en.hp<=0&&G()===game)q001AfterEnemyDefeat();
  else if(G()===game&&tidalHit&&(answer?.tidalPullOffered||!boundObjectiveRoom()))
@@ -1742,7 +1761,7 @@ function showEnemyReactionChoice(data){
  promptState.answer=new Promise(resolve=>{
   const overlay=document.getElementById('reactionOverlay'),use=document.getElementById('useReaction'),decline=document.getElementById('declineReaction');
   const choices=data.options.filter(option=>option.id!=='decline');
-  const tidal=data.ability==='EQ034.TidalPull',lastCitadel=data.ability==='Last Citadel',blink=data.ability===window.ascBlink1061?.ability;
+  const tidal=data.ability==='EQ034.TidalPull',arcLightning=data.ability==='EQ070.ArcLightning',lastCitadel=data.ability==='Last Citadel',blink=data.ability===window.ascBlink1061?.ability;
   const braceReckless=choices.some(choice=>choice.id==='reckless-counter');
   const previousUseHidden=use.hidden;
   const pathfinder=data.ability===window.ascScoutCompass1061?.phaseAbility,previousDecline=decline.textContent;
@@ -1752,14 +1771,15 @@ function showEnemyReactionChoice(data){
   text.textContent=data.prompt;
   if(pathfinder){heading.textContent='Scout’s Compass — Pathfinder';text.style.whiteSpace='pre-line';decline.textContent=data.options.find(option=>option.id==='decline').label;}
   if(blink)heading.textContent='Blink';
+  if(arcLightning)heading.textContent='Wand of Sparks — Arc Lightning';
   use.textContent=data.phaseWandCurse1061?'Choose Hex':choices.length===1?choices[0].label:data.phaseMaulCounter1061?'Choose Push destination':'Choose Defensive Reaction';
-  decline.hidden=Boolean(data.phaseWandCurse1061);
+  decline.hidden=Boolean(data.phaseWandCurse1061||arcLightning);
   use.disabled=false;overlay.classList.remove('hidden');
   const finish=optionId=>{overlay.classList.add('hidden');use.onclick=null;use.hidden=previousUseHidden;decline.onclick=null;decline.hidden=false;decline.textContent=previousDecline;heading.textContent=previousHeading;text.style.whiteSpace=priorWhitespace;destinations?.remove();enemyReactionPrompt=null;resolve(optionId?{optionId}:null)};
   promptState.finish=finish;
-  if(tidal||braceReckless||lastCitadel||blink){
+  if(tidal||arcLightning||braceReckless||lastCitadel||blink){
    destinations=document.createElement('div');destinations.setAttribute('role','group');
-   destinations.setAttribute('aria-label',lastCitadel?'Last Citadel attack targets':blink?'Blink destinations':tidal?'Tidal Pull destinations':'Brace counterattack choices');
+   destinations.setAttribute('aria-label',arcLightning?'Arc Lightning targets':lastCitadel?'Last Citadel attack targets':blink?'Blink destinations':tidal?'Tidal Pull destinations':'Brace counterattack choices');
    destinations.style.cssText='display:flex;gap:8px;flex-wrap:wrap';
    for(const choice of choices){
     const button=document.createElement('button');button.type='button';button.textContent=choice.label;
@@ -3134,7 +3154,7 @@ function installRoom(){
  const receive=window.mpHandleMessage;
  window.mpHandleMessage=function(message){
   if(message?.room!==mpRoom)return receive.apply(this,arguments);const data=message.data||{};if(immediateWorker&&!/^ENEMY_ACTIVATION_/.test(message.type)&&/^(?:ROOM_STATE|STATE|HERO_|COMBAT_|RESOURCE_|EXPLORATION_|TURN_|PHASE_)/.test(message.type))return;
-  if(message.type==='ENEMY_CHOICE_OFFER1074'){queueMicrotask(async()=>{try{let answer=choiceAnswers.get(data.id);if(!answer){answer=(data.braceStage||['evasive','smoke'].includes(data.lyraStage)||data.phaseWandCurse1061||data.phaseMaulCounter1061||data.postDamageCounter1061||data.ability===window.ascScoutCompass1061?.phaseAbility||data.ability===window.ascKnightsLongsword1061?.ability||['H003-009.Sanctuary','H003-011.Aegis','H004-007.ArcaneBarrier','H004-008.Blink','H004-009.SpellReflection','H005-017.Overwatch','H010-018.AutomaticCountermeasure','EQ034.TidalPull','H015-014.Sidestep','EQ010.RiposteMaster','Legendary Bastion','Last Citadel'].includes(data.ability))?await showEnemyReactionChoice(data):data.lyraStage?lyraReactionDialog1061(data):data.maleficEcho1061?{optionId:confirm(data.prompt)?'echo':'decline'}:data.tooAngryToFall1061?{optionId:confirm(data.prompt)?'survive':'decline'}:promptChoice(data);if(!answer)return;choiceAnswers.set(data.id,answer)}mpSend('ENEMY_CHOICE_RESPONSE1074',{id:data.id,...answer})}catch(error){log(error.message)}});return;}
+  if(message.type==='ENEMY_CHOICE_OFFER1074'){queueMicrotask(async()=>{try{let answer=choiceAnswers.get(data.id);if(!answer){answer=(data.braceStage||['evasive','smoke'].includes(data.lyraStage)||data.phaseWandCurse1061||data.phaseMaulCounter1061||data.postDamageCounter1061||data.ability===window.ascScoutCompass1061?.phaseAbility||data.ability===window.ascKnightsLongsword1061?.ability||['H003-009.Sanctuary','H003-011.Aegis','H004-007.ArcaneBarrier','H004-008.Blink','H004-009.SpellReflection','H005-017.Overwatch','H010-018.AutomaticCountermeasure','EQ034.TidalPull','EQ070.ArcLightning','H015-014.Sidestep','EQ010.RiposteMaster','Legendary Bastion','Last Citadel'].includes(data.ability))?await showEnemyReactionChoice(data):data.lyraStage?lyraReactionDialog1061(data):data.maleficEcho1061?{optionId:confirm(data.prompt)?'echo':'decline'}:data.tooAngryToFall1061?{optionId:confirm(data.prompt)?'survive':'decline'}:promptChoice(data);if(!answer)return;choiceAnswers.set(data.id,answer)}mpSend('ENEMY_CHOICE_RESPONSE1074',{id:data.id,...answer})}catch(error){log(error.message)}});return;}
   if(message.type==='ENEMY_CHOICE_RESULT1074'){const waiting=choiceWaiters.get(data.id);if(waiting){choiceWaiters.delete(data.id);waiting.resolve(data)}return;}
   if(['ENEMY_CHOICE_REJECTED1074','ENEMY_CHOICE_CANCELLED1074'].includes(message.type)){if(enemyReactionPrompt?.id===data.id)enemyReactionPrompt.finish(null);const waiting=choiceWaiters.get(data.id);if(waiting){choiceWaiters.delete(data.id);waiting.reject(new Error(data.reason||'Enemy choice was cancelled.'))}else log(data.reason||'Enemy choice was cancelled.');return;}
   if(message.type==='ENEMY_ACTIVATION_PENDING1074'){
