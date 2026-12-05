@@ -3537,3 +3537,30 @@ test('Spell Reflection cancels the canonical Hex and retains Vaelis’s Bloodlet
  assert.equal(one(joined).hp,4);
  assert.equal(one(joined).statusDurations33628.Bleeding.duration,'Until removed.');
 });
+
+test('SD048 Poisonous Spores settles the final paid Search at Q003 Forest Path',{timeout:20000},async()=>{
+ const {a,b,name}=await room('E001',{setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q003',activeEvent:'WE001',questStatus:{Q003:'Available'}});
+  Object.assign(g.tiles['0,0'],{id:'L001',name:'Forest Path',terrain:'Forest',searchLimit:1,searchCount:0,enemies:[],revealed:true});
+  g.searchDeck=[{id:'SD048',name:'Poisonous Spores',elig:['Cave','Forest','Marsh'],text:'The exploring Hero gains Poisoned.'}];
+ }});
+ assert.equal((await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-2})).type,'TURN_COMMAND_ACK');
+ const draw=await a.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:'0,0',eligibleCardIds:['SD048']});
+ assert.equal(draw.data.result.pending.card.id,'SD048');
+ const file=path.join(dir,name+'.json'),id='FOREST-PATH-SPORES';
+ fs.mkdirSync(file+'.tmp');
+ try{assert.match((await a.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',{id})).data.reason,/could not be saved/);}
+ finally{fs.rmdirSync(file+'.tmp')}
+ const rollback=(await b.canonical()).data.game;
+ assert.equal(S.has(rollback.lyra,'Poisoned'),false);
+ assert.equal(rollback.tiles['0,0'].searchCount,0);
+ const applied=await a.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',{id});
+ assert.equal(applied.type,'EXPLORATION_COMMAND_ACK',applied.data.reason);
+ assert.deepEqual(applied.data.result.poisonousSpores,{ignored:false,poisoned:true});
+ assert.equal((await a.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',{id})).data.duplicate,true);
+ const disk=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+ assert.equal(S.has(disk.lyra,'Poisoned'),true);
+ assert.equal(S.has(disk,'Poisoned'),false);
+ assert.equal(disk.lyra.actions,0);
+ assert.equal(disk.tiles['0,0'].searchCount,1);
+});

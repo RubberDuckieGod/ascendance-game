@@ -10947,7 +10947,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
     }finally{resolvingSearchGold1061=false}
    }
    if(['SD060','SD061','SD062','SD063','SD066','SD067','SD072'].includes(searchId))return resolveEncounterSearch1061(searchId);
-   if(searchId==='SD048'&&g.campaign?.currentQuest==='Q039'){
+   if(searchId==='SD048'&&(g.campaign?.currentQuest==='Q039'||heroActionCount(pSearch.hero)===0)){
     const ack=await sendCommand('SEARCH_RESOLVE',{},true);
     if(!ack||ack.rejected)return false;
     const result=ack.result?.poisonousSpores;
