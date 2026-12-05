@@ -19,7 +19,7 @@ function phaseError(before,next,proofs){
  const targets=new Map();
  for(const proof of proofs){
   const previous=targets.get(proof.enemyId);
-  targets.set(proof.enemyId,{applied:proof.applied||previous?.applied,wardSpent:proof.wardSpent||previous?.wardSpent,
+  targets.set(proof.enemyId,{applied:previous?.applied||proof.applied,wardSpent:previous?.wardSpent||proof.wardSpent,
    zeal:proof.zeal||previous?.zeal});
  }
  for(const [enemyId,{applied,wardSpent,zeal}] of targets){
