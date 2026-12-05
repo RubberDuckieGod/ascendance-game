@@ -152,7 +152,7 @@ function encounterRewardPanel(gg,h,tile,tileKey,priorRecipient){
  box.append(make('strong',choice.name));
  const record=rewardAt(gg,tileKey,tile.id);
  if(record?.stage==='ready'&&record.hero===h){
-  box.append(make('div',choice.cost?'Activate Dormant Gateway for 1 Action and choose one reward.':'Choose one reward.'));
+  box.append(make('div',choice.cost&&!tile.gatewayStabilized1063?'Activate Dormant Gateway for 1 Action and choose one reward.':'Choose one reward.'));
   const available=connected()&&!busy&&!pending()&&(!choice.cost||currentTurn()===h)&&gg.phase==='Hero Phase'&&!gg.campaign?.downtime&&!gg.campaign?.campaignEnded&&R.clear(tile)&&Number(globalThis.ascStatusRules33627?.body(gg,h)?.hp)>0;
   const list=make('div');list.style.cssText='display:grid;gap:6px;margin-top:6px';
   const options=choice.options(gg,tile,h);
@@ -225,6 +225,20 @@ function panel(gg){
  box.append(make('strong','First Visit — '+f.title),make('div',f.description));
  const note=make('div',!R.plans[f.id]?'Printed rule — specialized effect not automated yet.':R.campaignUsed(gg,f.id)?'Resolved or declined for this Campaign.':state?.stage==='used'?'Resolved or declined for this Quest.':state?.stage==='expired'?'Window expired.':state?.stage==='waiting'?'Waiting for entry Encounter.':state?.stage==='reserved'?'Action-cost option reserved.':state?'Pending named First Visit.':t.visited?'Previously visited; no retroactive reward.':'Requires a qualifying entry.');
  note.className='muted';box.append(note);
+ if(R.isRevealedPortal(gg,t)&&!busy&&!pending()&&connected()){
+  if(t.id!=='L049')box.append(make('strong','Ancient Portal'));
+  const plan=R.portalCraftOffer(gg,h,{turnHero:currentTurn()});
+  if(plan?.error)box.append(make('div',plan.error));
+  if(plan?.spend)box.append(btn(`Work on Portal Stabilizer · ${plan.spend} ${plan.spend===1?'Action':'Actions'} (${plan.progress}/${plan.required})`,
+   ()=>commit({id:'L049'},'portal-craft')));
+  const env={turnHero:currentTurn()};
+  if(R.q035PortalActivation(gg,h,env))box.append(btn('Activate Ancient Portal · 1 Action',()=>commit({id:'L049'},'portal-activate')));
+  const destinations=R.portalTargets(gg,h,env,true);
+  for(const destination of destinations)box.append(btn(`Use Portal Stabilizer · ${destination.name} (${destination.key})`,
+   ()=>commit({id:'L049'},'portal-stabilizer',{destination:destination.key})));
+  for(const destination of R.portalTargets(gg,h,env,false))box.append(btn(`Teleport to ${destination.name} · 1 Action`,
+   ()=>commit({id:'L049'},'portal-teleport',{destination:destination.key})));
+ }
  for(const gate of R.gateOptions(gg,h,{turnHero:currentTurn(),requireActive:online()}))if(!pending()&&connected())box.append(btn(gate.label,()=>commit({id:gate.id},'gate')));if(ready&&!pending()&&connected())box.append(btn('Resolve First Visit',()=>show(ready)));host.append(box)
 }
 async function startOwlbearHunt(tileKey){

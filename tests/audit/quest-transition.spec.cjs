@@ -34,6 +34,130 @@ function setup(){
  g.tiles['1,0']={...structuredClone(g.tiles['0,0']),id:'L006',name:'Previous Quest board',searchCount:1,enemies:[{type:'audit-old-enemy',name:'Previous Quest Enemy',hp:6,max:6,attack:0,armor:0,move:0,range:0,conditions:[]}]};
  g.pool=[];render();
 }
+function prepareHeartshaftPortals({online=false}={}){
+ init('Q035',online?['Aldric','Lyra']:['Aldric']);
+ if(!online)lobbySetMultiplayerControls('local','HEARTSHAFT-PORTALS','Aldric');
+ lobbyClose();
+ const shaft=g.tiles['0,0'],gallery=g.pool.find(tile=>tile.id==='L119');
+ if(shaft.id!=='L116'||!gallery)throw Error('Expected the authored Q035 Heartshaft and Heartstone Gallery.');
+ g.campaign.instanceId32537='q035-portal-native';
+ g.campaign.professionMastery3280={Enchanting:7};g.gold=100;g.round=3;
+ g.activeHero=g.turnHero='Aldric';g.actions=3;g.phase='Hero Phase';
+ Object.assign(shaft,{enemies:[],revealed:true,visited:true,revealResolved:true});
+ g.encDeck=[];
+ for(const id of ['LT063','LT063','LT062','LT069','LT069']){
+  const stock=g.lootDeck.indexOf(id);
+  if(stock<0)throw Error('Expected a physical recipe card, '+id);
+  g.lootDeck.splice(stock,1);addInventoryItem('Aldric',id,'loot',1);
+ }
+ let via,site;
+ for(const route of g.pool.filter(tile=>['L117','L118','L120','L121'].includes(tile.id))){
+  for(const placement of legal(route,heroPos('Aldric'))){
+   const routeKey=key(placement.x,placement.y);
+   g.tiles[routeKey]={...route,edges:placement.edges,visited:true,revealed:true,revealResolved:true,enemies:[]};
+   site=legal(gallery,placement).find(candidate=>Math.abs(candidate.x)+Math.abs(candidate.y)>1);
+   if(site){via=routeKey;break}
+   delete g.tiles[routeKey];
+  }
+  if(via)break;
+ }
+ if(!via||!site)throw Error('The gallery needs an authored open route through the Heartshaft.');
+ g.pool=[gallery];
+ if(online){
+  g.tiles[key(site.x,site.y)]={...gallery,edges:site.edges,revealed:true,visited:true,revealResolved:true,enemies:[]};
+  g.pool=[];g.adventureStarted32723=true;
+  g.roomAuthority3300={version:'3.36.21',round:3,phase:'Hero Phase',turnHero:'Aldric',started:{Aldric:true,Lyra:false},
+   actions:{Aldric:3,Lyra:0},startSeqByHero:{Aldric:1,Lyra:0},passed:{Aldric:false,Lyra:false},activationSeq:1,seq:4};
+ }
+ render();
+ return via;
+}
+function heartshaftPortalView(game=g){
+ const [gallery]=Object.entries(game.tiles).filter(([,tile])=>tile.id==='L119');
+ const item='CRAFT:CR171:Portal Stabilizer';
+ return {position:game.hero,atGallery:!!gallery&&`${game.hero.x},${game.hero.y}`===gallery[0],active:!!game.tiles['0,0'].gatewayStabilized1063,
+  held:game.partyQuestItems.filter(value=>value===item).length,work:game.portalStabilizerWork1061?.byHero?.Aldric?.spent??0,
+  actions:game.actions,gold:game.gold,round:game.round,phase:game.phase};
+}
+async function heartshaftWork(page){
+ const button=page.getByRole('button',{name:/^Work on Portal Stabilizer/});
+ await expect(button).toBeEnabled();
+ await button.click({timeout:5000});
+}
+async function keepHeartshaftPursuit(page){
+ const pursuit=await page.evaluate(()=>ascPartyResourceExtras1058.pending(g));
+ if(pursuit?.source==='Q035_PURSUIT'){
+  await page.getByRole('button',{name:`Keep Q035 PURSUIT roll: ${pursuit.result}`,exact:true}).click({timeout:5000});
+  await page.waitForFunction(()=>!ascPartyResourceExtras1058.pending(g));
+ }
+}
+
+test('Q035 Portal Stabilizer is crafted for six live Actions and travels to the newly revealed Gallery in solo',async({page})=>{
+ await open(page);const via=await page.evaluate(prepareHeartshaftPortals);
+ await page.evaluate(()=>{Math.random=()=>0.45});
+ await declineDeepheartVisit(page);
+ await page.locator(`#board .tile[data-key="${via}"] .tname`).click({timeout:5000});
+ await page.waitForFunction(via=>key(g.hero.x,g.hero.y)===via,via);
+ await keepHeartshaftPursuit(page);
+ await page.locator('#explore').click({timeout:5000});
+ await page.waitForFunction(()=>pLoc?.id==='L119');await page.locator('#placements button').first().click({timeout:5000});
+ await page.waitForFunction(()=>!pLoc&&Object.values(g.tiles).some(tile=>tile.id==='L119'));
+ await keepHeartshaftPursuit(page);
+ await declineDeepheartVisit(page);
+ await page.locator('#board .tile[data-key="0,0"] .tname').click({timeout:5000});
+ await page.waitForFunction(()=>g.hero.x===0&&g.hero.y===0);
+ await keepHeartshaftPursuit(page);
+ if(await page.evaluate(()=>g.phase==='Hero Phase'&&g.actions===0)&&await page.locator('#pass32521').isEnabled()){
+  await page.locator('#pass32521').click({timeout:5000});
+ }
+ await page.waitForFunction(()=>g.phase==='Hero Phase'&&g.actions>0);
+ for(let round=0;round<3;round++){
+  await declineDeepheartVisit(page);
+  const before=await page.evaluate(heartshaftPortalView);
+  await heartshaftWork(page);
+  await expect.poll(()=>page.evaluate(heartshaftPortalView)).toMatchObject({work:(before.work+before.actions)>=6?0:before.work+before.actions});
+  const after=await page.evaluate(heartshaftPortalView);
+  if(after.held){expect(after.gold).toBe(10);break}
+  expect(after.gold).toBe(100);
+  const pass=page.locator('#pass32521');if(await pass.isEnabled())await pass.click({timeout:5000});
+  await page.waitForFunction(round=>g.round>round&&g.phase==='Hero Phase',before.round,{timeout:15000});
+ }
+ await expect.poll(()=>page.evaluate(heartshaftPortalView)).toMatchObject({held:1,gold:10,work:0});
+ await page.waitForFunction(()=>g.phase==='Hero Phase'&&g.actions>0);
+ const before=await page.evaluate(heartshaftPortalView);
+ await page.getByRole('button',{name:/Use Portal Stabilizer.*Heartstone Gallery/}).click({timeout:5000});
+ await expect.poll(()=>page.evaluate(heartshaftPortalView)).toMatchObject({atGallery:true,active:true,held:0,actions:before.actions});
+ await keepHeartshaftPursuit(page);
+ await expect(async()=>{
+  await declineDeepheartVisit(page);
+  await page.getByRole('button',{name:'Activate Ancient Portal · 1 Action'}).click({timeout:1200});
+ }).toPass({timeout:10000});
+ await expect.poll(()=>page.evaluate(heartshaftPortalView)).toMatchObject({actions:before.actions-1});
+ await page.getByRole('button',{name:'Teleport to Heartshaft · 1 Action'}).click({timeout:5000});
+ await expect.poll(()=>page.evaluate(heartshaftPortalView)).toMatchObject({atGallery:false,active:true,held:0,actions:before.actions-2});
+});
+
+test('Q035 Portal Stabilizer room saves work, consumes one copy, and keeps the destination on reconnect',async({browser})=>{
+ const connected=await room(browser,2,{hostHero:'Aldric',fromDisk:true,orderedJoin:true,restoreRound:3,
+  prepare:prepareHeartshaftPortals,prepareArgs:{online:true}});
+ const [host,peer]=connected.pages;
+ try{
+  await claimDeepheartTurn(host,'Aldric');await heartshaftWork(host);
+  await expect.poll(()=>peer.evaluate(heartshaftPortalView)).toMatchObject({work:3,held:0,gold:100});
+  await finishDeepheartRound(connected);
+  await heartshaftWork(host);
+  await expect.poll(()=>peer.evaluate(heartshaftPortalView)).toMatchObject({work:0,held:1,gold:10});
+  await finishDeepheartRound(connected);
+  const before=await peer.evaluate(heartshaftPortalView);
+  await host.getByRole('button',{name:/Use Portal Stabilizer.*Heartstone Gallery/}).click({timeout:5000});
+  await expect.poll(()=>peer.evaluate(heartshaftPortalView)).toMatchObject({atGallery:true,active:true,held:0,actions:before.actions});
+  const fresh=await connected.contexts[0].newPage();await open(fresh);
+  await host.close();
+  await fresh.evaluate(code=>{lobbySetMultiplayerControls('remote',code,'Aldric');mpFreshNewGame32529=false;mpConnect()},connected.code);
+  await fresh.waitForFunction(()=>mpJoinReady&&document.body.dataset.ascAdventureActive==='1');
+  await expect.poll(()=>fresh.evaluate(heartshaftPortalView)).toMatchObject({atGallery:true,active:true,held:0,gold:10});
+ }finally{await connected.close()}
+});
 async function room(browser,count=2,{hostHero='Rowan',peerHero='Lyra',extraHeroes=[],prepare=setup,prepareArgs,fromDisk=false,orderedJoin=false,restoreRound=10}={}){
  const contexts=[],pages=[],code=`QUEST${Date.now()}${Math.floor(Math.random()*10000)}`;
  for(let i=0;i<count;i++){const context=await browser.newContext();contexts.push(context);const page=await context.newPage();pages.push(page);await open(page)}

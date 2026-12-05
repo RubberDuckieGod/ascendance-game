@@ -304,7 +304,7 @@
   const printed=(tile.id==='L000'&&['Forge','Stonebrook','Bowyer Bench'].includes(tool))||
    (tile.id==='L088'&&['Forge','Workbench'].includes(tool))||
    (tile.id==='L089'&&(tool==='Master Forge'||tool==='Forge'&&!disabled.includes('Master Forge')))||
-   (tile.id==='L129'&&tool===enchantersLoom);
+   (tile.id==='L129'&&tool===enchantersLoom)||(tool==='Ancient Portal'&&firstVisitRules()?.isRevealedPortal(g,tile));
   const supplied=[tile.facilities,changes?.added].some(list=>Array.isArray(list)&&list.includes(tool));
   return printed||supplied?tile:null;
  }
@@ -330,7 +330,7 @@
   const repairingStrongbox=id==='CR173';
   const needsHighForge=legendary&&(craftSite==='L089'||highForgeLegendaryRecipes.has(id)||g.tiles?.['0,0']?.id==='L089');
   const stockedSiteRequired=reservedEquipmentRarity[id]&&!legendary&&id!=='CR030'&&!stockedWorkbenchRecipes.has(id)&&!runicEquipmentStock[id];
-  const needsSite=needsHighForge||sacred||repairingStrongbox||isStockRefinement(id)||stockedSiteRequired||['CR101','CR175','CR179','CR201'].includes(id)||row.tool==='Arcane Forge'||row.tool===enchantersLoom||row.tool===masterWorkbench||['Forge','Master Forge','Workbench'].includes(row.tool)&&capability()?.enabled(g);
+  const needsSite=needsHighForge||sacred||repairingStrongbox||isStockRefinement(id)||stockedSiteRequired||['CR101','CR171','CR175','CR179','CR201'].includes(id)||row.tool==='Arcane Forge'||row.tool===enchantersLoom||row.tool===masterWorkbench||['Forge','Master Forge','Workbench'].includes(row.tool)&&capability()?.enabled(g);
   const heroSite=needsSite||legendary?craftingToolAt(g,hero,row.tool,craftSite):null;
   const site=legendary&&heroSite?.id!=='L089'&&!reservedEquipmentRarity[id]?null:heroSite;
   if(needsHighForge&&site?.id!=='L089')return {error:legendaryForgeRequirement};
@@ -422,6 +422,55 @@
  function addResult(rows,id,kind){
   const key=kind+':'+id,limit=kind==='loot'?LOOT_META[id].stack:1,row=rows.find(item=>item.key===key);
   if(row&&Number(row.qty)<limit)row.qty=Number(row.qty)+1;else rows.push({key,kind,id,qty:1});
+ }
+ const portalCraftScope=g=>JSON.stringify([g.campaign?.instanceId32537,g.campaign?.currentQuest,g.questTransitionAuthority33626?.epoch??0,g.campaign?.day]);
+ function portalCraftPlan(g,hero,tileKey){
+  const row=recipe('CR171'),scope=portalCraftScope(g),craftingHero=mechanics.body(g,hero);
+  if(!craftingHero||!['IV','V'].includes(tier(g,'Enchanting')))return {error:'Enchanting Tier IV required.'};
+  const inventory=g.inventory?.[hero]||[];
+  const hasCrystal=ingredientQuantity(g,hero,'LT159',row.id)>0||(g.partyQuestItems||[]).includes('LT159');
+  const payment=mechanics.craftPlan(row,inventory,id=>LOOT_META[id],hasCrystal);
+  for(const item of payment.materials){
+   if(ingredientQuantity(g,hero,item.id,row.id)<item.qty)return {error:`Requires ${item.name} ×${item.qty}.`};
+  }
+  if(Number(g.gold||0)<row.gold)return {error:`Requires ${row.gold} Gold.`};
+  const work=g.portalStabilizerWork1061,prior=work?.scope===scope?work.byHero?.[hero]:null;
+  const progress=prior?.tileKey===tileKey?prior.spent:0;
+  const available=Math.max(0,Number(craftingHero.actions||0)-Number(craftingHero.attackOnlyActions||0));
+  return {materials:payment.materials,consumeCrystal:payment.consumeCrystal===true,gold:row.gold,required:row.actions,
+   progress,spend:Math.min(row.actions-progress,available),scope};
+ }
+ function workPortalCraft(g,hero,tileKey){
+  const plan=portalCraftPlan(g,hero,tileKey);
+  if(plan.error)return plan;
+  if(!plan.spend)return {error:'Spend a general Action to work on the Stabilizer.'};
+  const spent=plan.progress+plan.spend,complete=spent===plan.required;
+  if(complete){
+   const inventory=clone(g.inventory?.[hero]||[]),loose=clone(g.partyQuestItems||[]);
+   for(const item of plan.materials)if(!consumeMaterial(inventory,item.id,item.qty))return {error:'The listed materials changed.'};
+   if(plan.consumeCrystal&&!consumeMaterial(inventory,'LT159',1)){
+    const index=loose.indexOf('LT159');
+    if(index<0)return {error:'The Crystal of Creation is unavailable.'};
+    loose.splice(index,1);
+   }
+   g.inventory[hero]=inventory;
+   g.partyQuestItems=[...loose,firstVisitRules().portalStabilizer];
+   g.lootDiscard??=[];
+   for(const {id,qty} of plan.materials)for(let copy=0;copy<qty;copy++)g.lootDiscard.push(id);
+   g.gold-=plan.gold;
+  }
+  mechanics.body(g,hero).actions-=plan.spend;
+  if(g.portalStabilizerWork1061?.scope!==plan.scope)g.portalStabilizerWork1061={scope:plan.scope,byHero:{}};
+  const work=g.portalStabilizerWork1061.byHero;
+  if(complete)delete work[hero];
+  else work[hero]={tileKey,spent};
+  (g.adventureLog??=[]).push(complete?`${hero} crafts a Portal Stabilizer.`:`${hero} works on the Portal Stabilizer (${spent}/${plan.required} Actions).`);
+  return {resolved:true,portalCraft:{completed:complete,spent,required:plan.required,gold:complete?plan.gold:0}};
+ }
+ function preservePortalCraft(before,next,{freshAttempt=false}={}){
+  const work=before.portalStabilizerWork1061;
+  if(!freshAttempt&&work?.scope===portalCraftScope(next))next.portalStabilizerWork1061=clone(work);
+  else delete next.portalStabilizerWork1061;
  }
  function refinementCopies(entry,id){
   if(typeof entry==='string')return Number(entry===id);
@@ -529,5 +578,5 @@
   if(strongbox)g.campaign.q002=trial.campaign.q002;
   return {...plan,type:'CraftRecipe',choice:clone(state(g).activities[hero]),...(strongbox?{strongboxLootId:strongbox.itemId}:{})};
  }
- return {version:VERSION,token,state,tier,gatherPool,migrateRefinedIronStock,migrateSteelIngotStock,migrateObsidianStock,migrateDwarvenSteelStock,migrateExpandedMaterialStock,expandedStockMarkers,validate,act,recipe,ironwoodOption,listRecipes:()=>CRAFT_RECIPES.map(clone),craftState,craft,isStockRefinement,firstVisitRecipes,firstVisitCraft,availableTool:craftingToolAt,arcaneForgeUnlocked,legendaryForgeUnlocked,ingredientQuantity,professions:[...PROFESSIONS],types:[...TYPES]};
+ return {version:VERSION,token,state,tier,gatherPool,portalCraftPlan,workPortalCraft,preservePortalCraft,migrateRefinedIronStock,migrateSteelIngotStock,migrateObsidianStock,migrateDwarvenSteelStock,migrateExpandedMaterialStock,expandedStockMarkers,validate,act,recipe,ironwoodOption,listRecipes:()=>CRAFT_RECIPES.map(clone),craftState,craft,isStockRefinement,firstVisitRecipes,firstVisitCraft,availableTool:craftingToolAt,arcaneForgeUnlocked,legendaryForgeUnlocked,ingredientQuantity,professions:[...PROFESSIONS],types:[...TYPES]};
 });

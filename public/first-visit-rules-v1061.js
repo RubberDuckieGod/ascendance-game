@@ -451,16 +451,73 @@ function rootsRewardLog(reward){
 }
 
 const portalRunes='Forgotten Runes';
+const portalStabilizer='CRAFT:CR171:Portal Stabilizer';
+function isRevealedPortal(g,tile){
+ const hasPortal=tile?.id==='L049'||g.campaign?.currentQuest==='Q035'&&['L116','L119'].includes(tile?.id);
+ return hasPortal&&tile.revealed!==false&&!tile.unrevealed&&!tile.faceDown&&!tile.locked&&!tile.sealed;
+}
+function portalOrigin(g,hero,{turnHero=g.roomAuthority3300?.turnHero||g.activeHero}={}){
+ const from=keyOf(g,hero),origin=g.tiles?.[from],body=status().body(g,hero);
+ if(g.phase!=='Hero Phase'||terminal(g)||turnHero!==hero||g.campaign?.downtime||g.passedHeroes32521?.[hero]||
+    !live(g,hero)||!isRevealedPortal(g,origin)||!clear(origin)||status().actionError(body))return null;
+ return {from,origin,body};
+}
+function portalTargets(g,hero,env,stabilizer){
+ const portal=portalOrigin(g,hero,env);
+ if(!portal||status().movementError(portal.body)||
+    portal.body.partyMoveBlocked1058?.round===g.round||portal.body.movementEndedRound===g.round)return [];
+ const {origin,body}=portal;
+ if(stabilizer?!g.partyQuestItems?.includes(portalStabilizer):
+    !(origin.gatewayActivated1063||origin.gatewayActivated)||Number(body.actions||0)-Number(body.attackOnlyActions||0)<1)return [];
+ return Object.entries(g.tiles).filter(([key,tile])=>key!==portal.from&&isRevealedPortal(g,tile)).map(([key,tile])=>({key,name:tile.name}));
+}
+function portalCraftOffer(g,hero,env){
+ const portal=portalOrigin(g,hero,env);
+ if(!portal||g.campaign.currentQuest!=='Q035')return null;
+ return crafting().portalCraftPlan(g,hero,portal.from);
+}
+function q035PortalActivation(g,hero,env){
+ const portal=portalOrigin(g,hero,env);
+ if(!portal||g.campaign.currentQuest!=='Q035'||portal.origin.id==='L049'||portal.origin.gatewayActivated1063||
+    Number(portal.body.actions||0)-Number(portal.body.attackOnlyActions||0)<1)return null;
+ return portal;
+}
+function workPortalStabilizer(g,hero,env){
+ const portal=portalOrigin(g,hero,env);
+ if(!portal||g.campaign.currentQuest!=='Q035')return {error:'Work at a cleared Heartshaft portal during your Hero turn.'};
+ return crafting().workPortalCraft(g,hero,portal.from);
+}
+function teleportPortal(g,hero,destination,env,stabilizer){
+ const target=portalTargets(g,hero,env,stabilizer).find(option=>option.key===destination);
+ if(!target)return {error:'Choose another revealed portal from a cleared Ancient Portal during your turn.'};
+ const from=keyOf(g,hero),origin=g.tiles[from],position=status().position(g,hero);
+ const [x,y]=target.key.split(',').map(Number);
+ const body=status().body(g,hero);
+ if(stabilizer){
+  g.partyQuestItems.splice(g.partyQuestItems.indexOf(portalStabilizer),1);
+  origin.gatewayActivated1063=origin.gatewayActivated=origin.gatewayStabilized1063=true;
+ }else body.actions--;
+ body.difficultPrepared=false;
+ position.x=x;position.y=y;
+ log(g,`${hero} teleports to ${target.name}${stabilizer?' using a Portal Stabilizer':''}.`);
+ return {resolved:true,portalStabilizer:stabilizer,fvMove:{hero,from,to:target.key}};
+}
+function preservePortalStabilizer(before,next){
+ const canonical=(before.partyQuestItems||[]).filter(item=>item===portalStabilizer);
+ const proposed=Array.isArray(next.partyQuestItems)?next.partyQuestItems:[];
+ if(!canonical.length&&!proposed.includes(portalStabilizer))return;
+ next.partyQuestItems=[...proposed.filter(item=>item!==portalStabilizer),...canonical];
+}
 function canActivatePortal(g,tile,hero){
  const b=status().body(g,hero);
- return tile?.id==='L049'&&siteRewardAt(g,tile,hero)&&gateNeeded(tile)&&!status().actionError(b)&&
-  Number(b.actions||0)-Number(b.attackOnlyActions||0)>=1;
+ return tile?.id==='L049'&&siteRewardAt(g,tile,hero)&&(gateNeeded(tile)||tile.gatewayStabilized1063)&&!status().actionError(b)&&
+  Number(b.actions||0)-Number(b.attackOnlyActions||0)>=Number(gateNeeded(tile));
 }
 function portalRecipients(g,tile,hero){
  return canActivatePortal(g,tile,hero)?here(g,keyOf(g,hero)):[];
 }
 function portalOptions(g,tile,hero){
- if(tile?.id!=='L049'||!siteRewardAt(g,tile,hero)||!gateNeeded(tile))return [];
+ if(tile?.id!=='L049'||!siteRewardAt(g,tile,hero)||!gateNeeded(tile)&&!tile.gatewayStabilized1063)return [];
  const ready=canActivatePortal(g,tile,hero),equipment=equipmentOption(g),loot=siteRewardLoot(g,tile,hero).length>0;
  const actionRequired='Activating the Gateway requires 1 general Action.';
  return optionRows([
@@ -483,10 +540,11 @@ function portalReward(g,tile,hero,choice,{random=Math.random,recipient}={}){
   result={itemIds:[],gold:75};
  }else return {error:'Choose a printed Forgotten Runes reward.'};
  if(result.error)return result;
- status().body(g,hero).actions--;
+ const cost=Number(gateNeeded(tile));
+ status().body(g,hero).actions-=cost;
  tile.gatewayActivated1063=true;
  tile.gatewayActivated=true;
- return {name:portalRunes,choice,...result,cost:1};
+ return {name:portalRunes,choice,...result,cost};
 }
 const portalRewardLog=reward=>reward.gold?depositRewardLog(reward):rootsRewardLog(reward);
 
@@ -811,6 +869,17 @@ function advance(g,rec,env={}){
 }
 function execute(g,actor,cmd={},env={}){
  reconcile(g);
+ if(cmd.action==='portal-activate'&&cmd.feature==='L049'){
+  const portal=q035PortalActivation(g,actor,env);
+  if(!portal)return {error:'Activate the cleared Heartshaft portal during your turn for 1 Action.'};
+  portal.body.actions--;
+  portal.origin.gatewayActivated1063=portal.origin.gatewayActivated=true;
+  log(g,`${actor} activates the Ancient Portal at ${portal.origin.name}.`);
+  return {resolved:true,gate:true};
+ }
+ if(cmd.feature==='L049'&&['portal-stabilizer','portal-teleport'].includes(cmd.action))
+  return teleportPortal(g,actor,cmd.destination,env,cmd.action==='portal-stabilizer');
+ if(cmd.action==='portal-craft'&&cmd.feature==='L049')return workPortalStabilizer(g,actor,env);
  if(cmd.action==='gate')return gateInteract(g,actor,String(cmd.feature||''),env);
  const rec=rows(g)[String(cmd.feature||'')];if(!rec||!ready(g,rec))return {error:'This First Visit feature is not available.'};
  const opt=plans[rec.id]?.[Number(cmd.option)],operation=String(cmd.action||'');
@@ -882,5 +951,5 @@ function execute(g,actor,cmd={},env={}){
 }
 function blocking(g,h,{includeOak=true}={}){return includeOak&&oakOffers(g,h).length>0||Object.values(rows(g)).some(rec=>rec.stage==='steps'&&(rec.deferred||rec.owner===h)&&ready(g,rec))}
 function audit(){return {catalog:Object.keys(catalog).length,named:Object.values(catalog).filter(x=>x.title).length,automated:Object.keys(plans).length,referenceOnly:Object.values(catalog).filter(x=>x.title&&!plans[x.id]).map(x=>x.id)}}
-return {catalog,plans,scope,rows,store,entry,finish,seed,setupDeferred,campaignState,campaignUsed,sacredForgeDiscovered,rememberSacredForge,serviceChoices,serviceAvailable,ordinaryChoices,gateOptions,gateNeeded,reconcile,expireReserved,expireLocation,preserve,offers,execute,audit,clear,here,blocking,cacheName,cacheLootFits,cacheReward,cacheRewardLog,afterEncounterReward,afterEncounterRewardName,workshopName,workshopOptions,workshopReward,workshopRewardLog,depositName,depositOptions,depositReward,depositRewardLog,oakReveal,oakEntry,oakOffers,chooseOak,wisdomAvailable,rerollOakWisdom,preserveOak};
+return {portalStabilizer,isRevealedPortal,portalCraftOffer,q035PortalActivation,portalTargets,preservePortalStabilizer,catalog,plans,scope,rows,store,entry,finish,seed,setupDeferred,campaignState,campaignUsed,sacredForgeDiscovered,rememberSacredForge,serviceChoices,serviceAvailable,ordinaryChoices,gateOptions,gateNeeded,reconcile,expireReserved,expireLocation,preserve,offers,execute,audit,clear,here,blocking,cacheName,cacheLootFits,cacheReward,cacheRewardLog,afterEncounterReward,afterEncounterRewardName,workshopName,workshopOptions,workshopReward,workshopRewardLog,depositName,depositOptions,depositReward,depositRewardLog,oakReveal,oakEntry,oakOffers,chooseOak,wisdomAvailable,rerollOakWisdom,preserveOak};
 });
