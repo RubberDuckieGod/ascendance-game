@@ -243,7 +243,10 @@ function attackMods(h,c,q){
  const statusRules=globalThis.ascStatusRules33627;if(statusRules){const p=heroPos(h),token=statusRules.body(g,h)?.statusActivation33627?.start||R.turn(g,h),effects=statusRules.attackEffects(statusRules.body(g,h),{round:g.round,token,alliedHere:partyHeroes().some(w=>w!==h&&!heroDefeated(w)&&heroPos(w).x===p.x&&heroPos(w).y===p.y),targetTraits:[q.en.traits,q.en.enemyType,q.en.type,q.en.name].flat().join(' ')});mods.bonus+=effects.bonus;mods.post+=effects.post}
  if(heroHasCondition(h,'Staggered')){mods.bonus--;removeHeroCondition(h,'Staggered')}
  if(eq(h,'EQ013')&&R.nearFeature(g,q.t))mods.post++;
- if(eq(h,'EQ044')&&s.nightFirstEncounter!==enc){mods.bonus+=2;s.nightFirstEncounter=enc}
+ if(eq(h,'EQ044')){
+  mods.nightEncounter=enc;
+  if(s.nightFirstEncounter!==enc){mods.bonus+=2;s.nightFirstEncounter=enc}
+ }
  if(eq(h,'EQ068')){
   if(s.stanceEncounter!==enc){s.stance=prompt('Worldheart Staff: Flame, Frost, Storm, or Life?', 'Flame')||'Flame';if(!['Flame','Frost','Storm','Life'].includes(s.stance))s.stance='Flame';s.stanceEncounter=enc;if(remote())rpc('MECHANICS_COMMAND','STANCE',{stance:s.stance}).then(r=>{if(r.error)fail(r.error)})}
   if(s.stance==='Flame'&&/fire|flame|ember/i.test([c?.traits,c?.rules].join(' ')))mods.post+=2;
@@ -262,7 +265,8 @@ function afterAttack(h,c,q,damage,dead,attackEncounter){
   if(s.stance==='Frost'&&/cold|frost|ice/i.test([c?.traits,c?.rules].join(' '))&&q.en.hp>0){addCond(q.en,'Slowed');q.en.slowedUntilActivation=true}
   if(s.stance==='Storm'&&/lightning|storm|thunder/i.test([c?.traits,c?.rules].join(' '))){const other=(q.t.enemies||[]).find(en=>en!==q.en&&en.hp>0);if(other){other.hp=Math.max(0,other.hp-1);log(`Worldheart Storm: ${other.name} suffers 1 Lightning chain damage.`);if(!other.hp){q.t.enemies=q.t.enemies.filter(en=>en!==other);recordKill32521?.(h,other,'Worldheart Storm')}}}
  }
- if(dead&&eq(h,'EQ044')&&!remote()&&!g.extraTurns33621?.used?.[`${h}:EQ044:${attackEncounter}`])s.pendingNight=attackEncounter;
+ const nightEncounter=attackEncounter??enc;
+ if(dead&&eq(h,'EQ044')&&!remote()&&!g.extraTurns33621?.used?.[`${h}:EQ044:${nightEncounter}`])s.pendingNight=nightEncounter;
 }
 function freeMoveAllowed(h){const allowed=R.freeMoveAllowed(g,h);if(!allowed)log('Skullcrusher — Heavy Swing: make an Attack before taking a free Move.');return allowed}
 async function rapidFire(h=controlledHero()){
@@ -449,11 +453,11 @@ function install(){
   const old=window[name];if(typeof old!=='function')continue;window[name]=function(){
    if(legacyDepth)return old.apply(this,arguments);const args=[...arguments],en=name==='playCard'?args[1]:args[0],ref=en&&findE(en);if(!ref||en.hp<=0)return old.apply(this,arguments);
    if(name==='playCard'&&(g.phase!=='Hero Phase'||g.actions<(args[2]?.cost??1)||!livingEnemies(cur()).includes(en)))return old.apply(this,arguments);
-   const label=name==='playCard'?args[0]:args[1],row=WORKBOOK_DATABASE['Hero Deck Cards'].find(c=>c.Name===label),card={id:row?.['Card ID']||'BASIC',name:label||'Basic Attack',traits:row?.Traits||'',rules:row?.['Rules Text']||'',category:'Attack'},q={en,t:ref.t},attackEncounter=R.encounter(g),mods=attackMods(h,card,q),before=en.hp,base=window.aldricBaseAttackValue;
+   const label=name==='playCard'?args[0]:args[1],row=WORKBOOK_DATABASE['Hero Deck Cards'].find(c=>c.Name===label),card={id:row?.['Card ID']||'BASIC',name:label||'Basic Attack',traits:row?.Traits||'',rules:row?.['Rules Text']||'',category:'Attack'},q={en,t:ref.t},mods=attackMods(h,card,q),before=en.hp,base=window.aldricBaseAttackValue;
    if(bonusIndex!==null)args[bonusIndex]=Number(args[bonusIndex]||0)+mods.bonus;else window.aldricBaseAttackValue=function(){return base.apply(this,arguments)+mods.bonus};
    legacyDepth++;let out;try{out=old.apply(this,args)}finally{legacyDepth--;if(bonusIndex===null)window.aldricBaseAttackValue=base}
    if(mods.post&&en.hp>0){en.hp=Math.max(0,en.hp-mods.post);if(!en.hp){q.t.enemies=q.t.enemies.filter(e=>e!==en);recordKill32521?.(h,en,'Weapon damage');q001AfterEnemyDefeat?.()}}
-   afterAttack(h,card,q,Math.max(0,before-en.hp),en.hp<=0,attackEncounter);return out;
+   afterAttack(h,card,q,Math.max(0,before-en.hp),en.hp<=0,mods.nightEncounter);return out;
   };
  }
  const end=window.endTurn;window.endTurn=function(){if(!boundRoom()&&g?.extraTurns33621)g.extraTurns33621.active={};return end.apply(this,arguments)};
