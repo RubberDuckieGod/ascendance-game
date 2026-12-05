@@ -33,6 +33,42 @@ test('Forgotten Runes charges one general Action atomically and keeps all three 
  g.attackOnlyActions=g.actions;
  const before=structuredClone(g);assert.ok(firstVisit.award(g,tile,'Aldric','gold').error);assert.deepEqual(g,before);
 });
+
+test('Q035 Portal Stabilizer saves six Actions of work and pays for one free trip between revealed portals',()=>{
+ const g=fresh('L116');
+ g.campaign={...g.campaign,currentQuest:'Q035',questStatus:{Q035:'Active'},professionMastery3280:{Enchanting:7}};
+ g.gold=100;g.partyQuestItems=[];
+ g.inventory={Aldric:[['LT063',2],['LT062',1],['LT069',2]].map(([id,qty])=>({kind:'loot',id,qty}))};
+ Object.assign(g.tiles['0,0'],{name:'Heartshaft',revealed:true});
+ g.tiles['4,0']={id:'L119',name:'Heartstone Gallery',revealed:false,enemies:[]};
+ const use=(game,action,turnHero='Aldric')=>F.execute(game,'Aldric',
+  {feature:'L049',action,destination:'4,0'},{turnHero});
+ assert.ok(use(g,'portal-craft','Lyra').error);
+ const first=use(g,'portal-craft');
+ assert.deepEqual(first.portalCraft,{completed:false,spent:3,required:6,gold:0});
+ assert.equal(g.actions,0);assert.equal(g.gold,100);assert.deepEqual(g.inventory.Aldric.map(item=>item.qty),[2,1,2]);
+ const saved=structuredClone(g);saved.round++;saved.actions=3;
+ const finished=use(saved,'portal-craft');
+ assert.deepEqual(finished.portalCraft,{completed:true,spent:6,required:6,gold:90});
+ assert.deepEqual(saved.inventory.Aldric,[]);assert.deepEqual(saved.partyQuestItems,[F.portalStabilizer]);
+ assert.deepEqual(saved.lootDiscard,['LT063','LT063','LT062','LT069','LT069']);assert.equal(saved.gold,10);
+ assert.ok(use(saved,'portal-stabilizer').error,'an unrevealed destination cannot spend the Stabilizer');
+ assert.deepEqual(saved.partyQuestItems,[F.portalStabilizer]);
+ saved.tiles['4,0'].revealed=true;
+ const moved=use(saved,'portal-stabilizer');
+ assert.deepEqual(moved.fvMove,{hero:'Aldric',from:'0,0',to:'4,0'});
+ assert.equal(saved.tiles['0,0'].gatewayActivated1063,true);assert.deepEqual(saved.hero,{x:4,y:0});
+ assert.equal(saved.actions,0);assert.deepEqual(saved.partyQuestItems,[]);
+ assert.ok(use(saved,'portal-stabilizer').error);
+ const stale={partyQuestItems:[F.portalStabilizer,'LT173']};F.preservePortalStabilizer(saved,stale);
+ assert.deepEqual(stale.partyQuestItems,['LT173']);
+ saved.actions=2;
+ assert.ok(use(saved,'portal-activate').resolved);
+ assert.equal(saved.tiles['4,0'].gatewayActivated1063,true);assert.equal(saved.actions,1);
+ saved.hero={x:0,y:0};saved.actions=2;
+ assert.deepEqual(use(saved,'portal-teleport').fvMove,{hero:'Aldric',from:'0,0',to:'4,0'});
+ assert.equal(saved.actions,1);assert.deepEqual(saved.partyQuestItems,[]);
+});
 test('exact registry includes all 235 printed named features and labels unsupported entries',()=>{
  const a=F.audit();assert.equal(a.catalog,236);assert.equal(a.named,235);assert.equal(a.automated,235);assert.equal(a.referenceOnly.length,0);
  assert.equal(Object.values(F.catalog).filter(f=>f.timing==='arrival').length,142);

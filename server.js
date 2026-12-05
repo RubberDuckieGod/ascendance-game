@@ -2167,6 +2167,7 @@ function validateResources3310(g,res){
  return null;
 }
 function applyResources3310(g,res,actor){
+ if(actor)firstVisit1061.preservePortalStabilizer(g,res);
  if(actor)locationQuest33627.constrainKeyResources(g,res);
  if(actor)q002Strongbox1061.constrainResources(g,res);
  if(actor)locationQuest33627.constrainQ002ManifestResources(g,res);
@@ -2270,6 +2271,8 @@ function mergeCanonicalDowntime33622(r,incoming,{phaseResult=false,freshAttempt=
  next.campaign=next.campaign||{};
  preserveLootStockVersions1061(current,next);
  preserveCraftingDefeats1061(current,next);
+ firstVisit1061.preservePortalStabilizer(current,next);
+ downtime33622.preservePortalCraft(current,next,{freshAttempt});
  preserveSabotageCharges1061(current,next);
  mechanics33621.preserveWorldrootSeed(current,next,{freshAttempt});
  preserveQ005Progress1061(current,next,freshAttempt||startingQ005);
@@ -2905,6 +2908,8 @@ function mergeCanonicalExploration3305(r,incoming){
  for(const k of Object.keys(ig.tiles))if(!Object.prototype.hasOwnProperty.call(c.tiles||{},k))delete ig.tiles[k];
  for(const [k,ct] of Object.entries(c.tiles||{})){
    if(!ig.tiles[k])ig.tiles[k]=clone3301(ct);else for(const f of structural)if(Object.prototype.hasOwnProperty.call(ct,f))ig.tiles[k][f]=clone3301(ct[f]);
+   if(ct.gatewayStabilized1063===true)ig.tiles[k].gatewayStabilized1063=true;
+   else delete ig.tiles[k].gatewayStabilized1063;
    if(firstVisitCache1061.isCache(ct))for(const f of ['visited','revealed','unrevealed','faceDown']){
      if(Object.hasOwn(ct,f))ig.tiles[k][f]=clone3301(ct[f]);else delete ig.tiles[k][f];
    }
@@ -3876,7 +3881,8 @@ wss.on('connection',ws=>{
    const firstVisitSite1061=fv?firstVisit1061.afterEncounterReward(cmd.feature):null;
    const firstVisitReward1061=firstVisitSite1061?.action===cmd.action?firstVisitSite1061:null;
    const ancientOakChoice=fv&&cmd.feature==='L045'&&cmd.action==='oak-choice';
-   const firstVisitMove=fv&&['L052','L207','L219'].includes(cmd.feature);
+   const portalAction=fv&&cmd.feature==='L049'&&['portal-stabilizer','portal-craft','portal-teleport','portal-activate'].includes(cmd.action);
+   const firstVisitMove=fv&&(['L052','L207','L219'].includes(cmd.feature)||portalAction);
    const q058SetupChoice=cmd.op==='Q058_CHOOSE_SITES_1074'&&!t?.passed?.[hero]&&
     (enemyWorld1074.q058NeedsChoice(g)||g?.mechanicsProcessed33621?.includes(id));
    const reject=(reason,details={})=>send(ws,{type:'MECHANICS_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason,...details}});
@@ -3917,6 +3923,7 @@ wss.on('connection',ws=>{
    }
    if(!r.adventureStarted||!t||t.resolving||(t.phase!=='Hero Phase'&&!(fv&&g.campaign?.downtime))||Number(cmd.round)!==t.round||(!fv&&!fvEntry&&!shop1067&&!heartseedRecovery&&!q058SetupChoice&&!beastRewardClaim&&(t.turnHero!==hero||t.passed[hero]))||heroDefeated3300(g,hero)){reject('Only the living eligible current Hero may use this action during their turn.');return}
    if(fv&&resourceRollPending1058(g)){reject('Resolve the mandatory hazard or Quest roll first.');return}
+   if(portalAction&&(t.pendingByHero?.[hero]||worldTreeBow1061.pending(g,hero))){reject('Resolve the current effect before working with the Ancient Portal.');return}
    if((beastRewardClaim||clearBeastWebs)&&(resourceRollPending1058(g)||t.pendingByHero?.[hero])){reject('Resolve the current effect before using the Encounter option.');return}
    if(firstVisitReward1061&&(t.pendingByHero?.[hero]||t.phase!=='Hero Phase')){reject(`Resolve the current effect before choosing the ${firstVisitReward1061.label} reward.`);return}
    r.mechanicsCommands33621??=new Set(g.mechanicsProcessed33621||[]);
