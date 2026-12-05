@@ -20,9 +20,16 @@ test.afterAll(async()=>{
  fs.rmSync(dir,{recursive:true,force:true});
 });
 
-async function open(page){
+async function open(page,{overwatch,decisions=[]}={}){
  page.removeAllListeners('dialog');
- page.on('dialog',dialog=>dialog.type()==='prompt'?dialog.accept('1'):dialog.dismiss());
+ page.on('dialog',dialog=>{
+  if(dialog.type()==='prompt')return dialog.accept('1');
+  if(dialog.type()==='confirm'&&dialog.message().includes('Play Overwatch')){
+   decisions.push(dialog.message());
+   return overwatch?dialog.accept():dialog.dismiss();
+  }
+  return dialog.dismiss();
+ });
  await page.goto(server.url,{waitUntil:'domcontentloaded'});
  await page.waitForFunction(()=>window.ascEnemyRuntime1074?.ready()&&window.ascEnemyHeroAttack1074?.deepQuiverPlan&&window.ascQuestTransition33626?.ready());
 }
@@ -199,4 +206,90 @@ test('Room Hunter’s Shot proves its held card and adds Deep Quiver before cano
   const saved=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
   expect(saved.deepQuiver1061.Rowan.eventId).toEqual(strike.attack.eventId);
  }finally{await Promise.all([ctx.close(),other.close()])}
+});
+
+function overwatchArena({online=false,entry=3,quiver=true,previous=false}={}){
+ init('Q003',online?['Rowan','Lyra']:['Rowan']);lobbyClose();
+ g.campaign.instanceId32537='overwatch-range-native';g.activeHero=g.turnHero='Rowan';g.round=1;g.phase='Hero Phase';
+ const placed={terrain:'Forest',traits:['Outdoor'],edges:{E:true,W:true},visited:true,revealed:true,revealResolved:true,enc:false,enemies:[]};
+ const ids=['L001','L002','L003','L004','L005','L006'];
+ g.tiles=Object.fromEntries(ids.map((id,x)=>[`${x},0`,{...structuredClone(placed),id,name:`Overwatch course ${x}`} ]));
+ g.tiles[`${entry+1},0`].enemies.push({...encounterEnemy320('E001'),hp:35,maxHp:35});
+ if(previous)g.tiles['0,0'].enemies.push({...encounterEnemy320('E002'),hp:1,maxHp:1});
+ g.equipped.Rowan={Weapon:'EQ126',Armor:null,Shield:null,Offhand:null,Accessory:quiver?['EQ104']:[]};
+ for(const rarity of Object.keys(g.equipmentDecks))g.equipmentDecks[rarity]=g.equipmentDecks[rarity].filter(id=>id!=='EQ126'&&(!quiver||id!=='EQ104'));
+ const body=runtimeHeroState('Rowan');Object.assign(body,{x:0,y:0,actions:3});
+ const held=[...body.deck,...body.hand].find(card=>card.id==='H005-017');
+ if(!held?.uid)throw Error('Expected the actual printed Overwatch card and physical UID');
+ body.deck=[...body.deck,...body.hand].filter(card=>card.uid!==held.uid);body.hand=[held];
+ if(!online){render();return}
+ g.lyra.actions=0;g.lyraHand=[];g.adventureStarted32723=true;
+ g.roomAuthority3300={version:'3.36.21',round:1,phase:'Hero Phase',turnHero:'Rowan',started:{Rowan:true,Lyra:false},
+  actions:{Rowan:3,Lyra:0},startSeqByHero:{Rowan:1,Lyra:0},passed:{Rowan:false,Lyra:false},activationSeq:1,seq:4};
+ const state=serializableGameState();state.adventureStarted32723=true;return state;
+}
+function overwatchResult({entry=3}={}){
+ const state=runtimeHeroState('Rowan');
+ return {round:g.round,hp:g.tiles[`${entry},0`].enemies.find(enemy=>enemy.enemyId==='E001'||enemy.id==='E001')?.hp??null,
+  spent:state.discard.some(card=>card.id==='H005-017'),held:state.hand.some(card=>card.id==='H005-017'),
+  lines:g.adventureLog.filter(line=>line.includes('Overwatch')||line.includes('Deep Quiver'))};
+}
+async function passOverwatch(page){
+ const button=page.locator('#pass32521');await expect(button).toBeEnabled();await button.evaluate(element=>element.click());
+}
+
+test('Overwatch uses its full three-connection range for the first Deep Quiver Attack in solo',async({page})=>{
+ const decisions=[];await open(page,{overwatch:true,decisions});
+ const run=async opts=>{
+  decisions.length=0;await page.evaluate(overwatchArena,opts);
+  if(opts.previous){await attack(page);await expect.poll(()=>page.evaluate(()=>g.tiles['0,0'].enemies.length)).toBe(0)}
+  await passOverwatch(page);
+  await expect.poll(()=>page.evaluate(overwatchResult,opts)).toMatchObject({round:2});
+  return {...await page.evaluate(overwatchResult,opts),offers:[...decisions]};
+ };
+ for(const entry of [2,3]){
+  const ordinary=await run({quiver:false,entry}),boosted=await run({quiver:true,entry});
+  expect(ordinary.offers).toHaveLength(1);expect(boosted.offers).toHaveLength(1);
+  expect(ordinary.spent&&boosted.spent).toBe(true);
+  expect(ordinary.hp).toBeLessThan(35);
+  expect(boosted.hp).toBe(ordinary.hp-1);
+ }
+ const ordinary=await run({quiver:false}),spent=await run({quiver:true,previous:true});
+ expect(spent.hp).toBe(ordinary.hp);
+ const tooFar=await run({quiver:true,entry:4});
+ expect(tooFar).toMatchObject({hp:35,held:true,spent:false,offers:[]});
+});
+
+test('Overwatch at three connections gains Deep Quiver in the actual room phase and persists through rejoin',async({browser})=>{
+ test.setTimeout(75000);
+ const contexts=[await browser.newContext(),await browser.newContext()];
+ try{
+  const [owner,peer]=await Promise.all(contexts.map(context=>context.newPage())),decisions=[],replies=[];
+  await Promise.all([open(owner,{overwatch:true,decisions}),open(peer)]);
+  owner.on('websocket',socket=>socket.on('framereceived',({payload})=>{
+   const packet=JSON.parse(String(payload));if(packet.type==='ROUND_RESOLVE_ACK'||packet.type==='ROUND_RESOLVE_REJECTED')replies.push(packet);
+  }));
+  const run=async quiver=>{
+   decisions.length=0;replies.length=0;
+   const code=`OVERWATCH${quiver?'ON':'OFF'}${Date.now()}`,file=path.join(server.dir,code+'.json');
+   const state=await owner.evaluate(overwatchArena,{online:true,quiver});fs.writeFileSync(file,JSON.stringify({room:code,state}));
+   await join(owner,code,'Rowan');await join(peer,code,'Lyra');
+   await passOverwatch(owner);
+   await peer.waitForFunction(()=>ascRoomTurn33618.turnHero()===null);
+   await peer.evaluate(()=>ascRoomTurn33618.claim());await peer.waitForFunction(()=>ascRoomTurn33618.turnHero()==='Lyra');
+   await passOverwatch(peer);
+   await expect.poll(()=>replies.find(packet=>packet.type==='ROUND_RESOLVE_ACK')?.data?.toRound,{timeout:18000}).toBe(2);
+   await expect.poll(()=>peer.evaluate(overwatchResult)).toMatchObject({round:2,spent:true,held:false});
+   expect(decisions).toHaveLength(1);
+   const result=await peer.evaluate(overwatchResult),saved=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+   expect(saved.tiles['3,0'].enemies[0].hp).toBe(result.hp);
+   return {code,result};
+  };
+  const ordinary=await run(false);
+  await Promise.all([open(owner,{overwatch:true,decisions}),open(peer)]);
+  const boosted=await run(true);
+  expect(boosted.result.hp).toBe(ordinary.result.hp-1);
+  await open(peer);await join(peer,boosted.code,'Lyra');
+  await expect.poll(()=>peer.evaluate(overwatchResult)).toEqual(boosted.result);
+ }finally{await Promise.all(contexts.map(context=>context.close()))}
 });

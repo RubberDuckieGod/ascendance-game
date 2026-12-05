@@ -2130,7 +2130,7 @@ function mergeCanonicalDowntime33622(r,incoming,{phaseResult=false,freshAttempt=
  garrukStatusReaction1061.preserve(current,next,{freshAttempt});
  // Only an authenticated board reset can refresh the Scenario’s one use.
  mechanics33621.preserveSaintIcon(current,next,{freshAttempt});
- heroAttackValue1074.preserveDeepQuiver(current,next,{freshAttempt});
+ heroAttackValue1074.preserveDeepQuiver(current,next,{freshAttempt,phaseResult});
  mechanics33621.preserveWorldTreeHeart(current,next,{freshAttempt});
  enemyWorld1074.preserveStormwoven(current,next,{freshAttempt});
  enemyWorld1074.preserveTrailwise(current,next,{phaseResult,freshAttempt});

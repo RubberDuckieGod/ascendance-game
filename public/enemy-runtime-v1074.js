@@ -82,7 +82,7 @@ function incoming(en,amount,opts={}){
     log('Deep Quiver: +1 Weapon Bonus on this ranged Attack.');
    }
   }
-  quiver?.recordDeepQuiverAttack(gg,event.attackerId,{eventId:event.eventId,weaponId:event.deepQuiver1061?.weaponId??null});
+  quiver?.recordDeepQuiverAttack(gg,event.attackerId,{eventId:event.eventId,weaponId:event.deepQuiver1061?.weaponId??null,overwatchUid:source?.overwatchUid});
  }
  const braceHit=braceStrike?.enemy===en&&event.attackerId==='Aldric'&&event.weaponAttack&&!braceStrike.receipt;
  const enemyHpBefore=braceHit?num(en.hp):0,heroConditions=braceHit?copy(gg.conditions||[]):null;
@@ -590,7 +590,7 @@ function wrapAttack(name,identify){
    frame.ranged=W.key(S.position(G(),info.hero))!==W.find(G(),en)?.key;frame.melee=!frame.ranged;
    frame.equipmentMelee1061=frame.equipmentBasic1061==='EQ124'||S.meleeAttackSource(printed??info.card,frame.ranged);
   }
-  deepQuiverFrames.set(frame,{basic:info.owlbearBasic1061===true||['BASIC','BASIC-EQ'].includes(info.card?.id),card:info.card});
+  deepQuiverFrames.set(frame,{basic:info.owlbearBasic1061===true||['BASIC','BASIC-EQ'].includes(info.card?.id),card:info.card,overwatchUid:info.card?.overwatchUid1061});
   heroAttack=frame;attackDepth++;
   try{return before.apply(this,args)}finally{attackDepth--;heroAttack=prior;if(!attackDepth)scheduleDrain()}
  };

@@ -47,26 +47,47 @@
   const prior=g[deepQuiverField]?.[h];
   return prior?.scope===quiverScope(g)||body(g,h)?.equipmentLoot33612?.['eq104:round']===Number(g.round);
  }
+ function overwatchCard(g,h,uid,zone='discard'){
+  if(h!=='Rowan'||typeof uid!=='string'||!uid)return null;
+  const cards=body(g,h)?.[zone];
+  return Array.isArray(cards)?cards.find(card=>card?.id==='H005-017'&&card.uid===uid&&card.speed==='Reaction')??null:null;
+ }
  function deepQuiverPlan(g,h,source){
   if(!g.equipped?.[h]?.Accessory?.includes('EQ104')||deepQuiverUsed(g,h)||!live(g,h))return null;
-  return quiverRange()?.rangedAttack(g,h,{...source,allowLocalBow:true})||null;
+  const quiver=quiverRange();
+  if(source?.overwatchUid!==undefined){
+   const card=overwatchCard(g,h,source.overwatchUid);
+   return card?quiver?.rangedAttack(g,h,{tileKey:source.tileKey,card,allowOverwatch:true})||null:null;
+  }
+  return quiver?.rangedAttack(g,h,{...source,allowLocalBow:true})||null;
  }
  function deepQuiverDamage(baseDamage,minimum,withoutBonus){
   if(!Number.isSafeInteger(withoutBonus)||(minimum!==0&&minimum!==1)||Math.max(minimum,withoutBonus)!==baseDamage)return null;
   return Math.max(minimum,withoutBonus+1);
  }
- function recordDeepQuiverAttack(g,h,{eventId=null,weaponId=null}={}){
+ function recordDeepQuiverAttack(g,h,{eventId=null,weaponId=null,overwatchUid}={}){
   if(!h||!live(g,h)||deepQuiverUsed(g,h))return false;
   const ledger=g[deepQuiverField]??={};
   ledger[h]={scope:quiverScope(g),eventId,weaponId};
+  if(overwatchCard(g,h,overwatchUid))ledger[h].overwatchUid=overwatchUid;
   return true;
  }
- function preserveDeepQuiver(before,after,{freshAttempt=false}={}){
+ function preserveDeepQuiver(before,after,{freshAttempt=false,phaseResult=false}={}){
   const scope=quiverScope(after),saved={};
   for(const h of after.partyHeroes||[]){
    const old=before?.[deepQuiverField]?.[h];
    if(!freshAttempt&&old?.scope===scope)saved[h]={...old};
-   else if(!freshAttempt&&before&&quiverScope(before)===scope&&deepQuiverUsed(before,h))saved[h]={scope,eventId:null,weaponId:null};
+   else if(!freshAttempt&&before&&quiverScope(before)===scope){
+    if(deepQuiverUsed(before,h))saved[h]={scope,eventId:null,weaponId:null};
+    else if(phaseResult){
+     // A same-Round Enemy job may pay a held Overwatch before the Hero Phase resumes.
+     const reaction=after[deepQuiverField]?.[h],uid=reaction?.overwatchUid;
+     if(reaction?.scope===scope&&typeof reaction.eventId==='string'&&reaction.eventId&&overwatchCard(before,h,uid,'hand')&&
+        overwatchCard(after,h,uid)&&!overwatchCard(after,h,uid,'hand')){
+      saved[h]={scope,eventId:reaction.eventId,weaponId:reaction.weaponId===before.equipped?.[h]?.Weapon?reaction.weaponId:null,overwatchUid:uid};
+     }
+    }
+   }
    const legacy=body(after,h)?.equipmentLoot33612;
    if(legacy)delete legacy['eq104:round'];
   }

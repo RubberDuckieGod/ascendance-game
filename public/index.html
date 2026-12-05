@@ -4766,7 +4766,12 @@ $('#restart').onclick=()=>init(g?.campaign?.currentQuest||'Q003',[...partyHeroes
 function heroCurrentHp(h){if(h==='Aldric')return g.hp;if(h==='Lyra')return g.lyra.hp;if(h==='Seraphine')return g.seraphine.hp;return runtimeHeroState(h)?.hp||0}
 function extraCardInHand(h,id){let st=runtimeHeroState(h);return st?.hand?.find(c=>c.id===id)}
 function spendExtraReaction(h,c){let st=runtimeHeroState(h);if(!st||!c||st.actions<c.cost)return false;st.actions-=c.cost;discardExtraCard(h,c);log(`${c.name}: ${h} spends ${c.cost} Action${c.cost===1?'':'s'} to React.`);return true}
-function extraBasicAttackAgainst(h,q,label){if(!q||!q.en||q.en.hp<=0)return;let fake={name:label||'Basic Attack',rules:'Make a basic Attack.',keywords:'',traits:'',id:'BASIC'};runtimeHeroAttackEnemy(h,fake,q,0,0)}
+function extraBasicAttackAgainst(h,q,label,overwatchUid){
+ if(!q||!q.en||q.en.hp<=0)return;
+ const basic={name:label||'Basic Attack',rules:'Make a basic Attack.',keywords:'',traits:'',id:'BASIC'};
+ if(overwatchUid)basic.overwatchUid1061=overwatchUid;
+ runtimeHeroAttackEnemy(h,basic,q,0,0);
+}
 function extraReactionOffer(h,id,msg){let c=extraCardInHand(h,id),st=runtimeHeroState(h);if(!c||!st||st.actions<c.cost||heroDefeated(h))return null;return confirm(`${msg}\n\nPlay ${c.name} for ${c.cost} Action${c.cost===1?'':'s'}?`)?c:null}
 async function runtimeHeroReactionWindow(en,target,die,atk,raw,enemyRange){let h=target.id;if(!isRuntimeHero(h))return {};let out={armor:0,reduce:0,cancel:false,floorOne:false,healIfZero:false,counter:false,name:''},c;
  if(h==='Elara'){
@@ -4797,7 +4802,7 @@ async function runtimeHeroReactionWindow(en,target,die,atk,raw,enemyRange){let h
  return out}
 async function extraEnemyEntryReactionWindow(en,p){
  if(isPartyHero('Mira')&&!heroDefeated('Mira')){let mp=heroPos('Mira');if(mp.x===p.x&&mp.y===p.y){let c=extraReactionOffer('Mira','H010-018',`${en.name} enters Mira's Location.`);if(c&&spendExtraReaction('Mira',c)){en.hp=Math.max(0,en.hp-2);log(`Automatic Countermeasure: ${en.name} suffers 2 damage before continuing.`)}}}
- if(en.hp>0&&isPartyHero('Rowan')&&!heroDefeated('Rowan')){let rp=heroPos('Rowan'),d=graphDistance(rp.x,rp.y,p.x,p.y);if(d<=locationRangedAttackRange('Rowan',3,g.tiles[key(rp.x,rp.y)],p.t)){let c=extraReactionOffer('Rowan','H005-017',`${en.name} enters ${p.t.name}, within Rowan's range.`);if(c&&spendExtraReaction('Rowan',c)){extraBasicAttackAgainst('Rowan',{en,t:p.t,dist:d},'Overwatch')}}}
+ if(en.hp>0&&isPartyHero('Rowan')&&!heroDefeated('Rowan')){let rp=heroPos('Rowan'),d=graphDistance(rp.x,rp.y,p.x,p.y);if(d<=locationRangedAttackRange('Rowan',3,g.tiles[key(rp.x,rp.y)],p.t)){let c=extraReactionOffer('Rowan','H005-017',`${en.name} enters ${p.t.name}, within Rowan's range.`);if(c&&spendExtraReaction('Rowan',c)){extraBasicAttackAgainst('Rowan',{en,t:p.t,dist:d},'Overwatch',c.uid)}}}
 }
 function chooseHeroHere(h,includeSelf=true,label='Choose Hero'){return choosePartyHero(heroesAt(h,includeSelf),label)}
 function moveExtraByCard(h,c,maxSteps=1,ignoreEngage=false){let st=runtimeHeroState(h);for(let step=0;step<maxSteps;step++){let ns=neighbors(st.x,st.y);if(!ns.length)break;let raw=prompt(`${c.name}: choose Location${step?' (0 = stop)':''}\n`+ns.map((n,i)=>`${i+1}. ${g.tiles[key(n.x,n.y)].name}`).join('\n')+(step?'\n0. Stop':''));if(step&&parseInt(raw,10)===0)break;let n=ns[parseInt(raw,10)-1];if(!n)break;enterHeroLocation(h,n.x,n.y,c.name)} }
