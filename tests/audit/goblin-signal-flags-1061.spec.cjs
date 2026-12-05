@@ -57,12 +57,12 @@ async function open(page, url, errors) {
   await page.waitForFunction(() => window.ascEncounterDeck33624 && window.ascDowntime33622);
 }
 
-async function seed(page, { search = 'SD069', encounter = 'EN030', online = false } = {}) {
-  return page.evaluate(({ search, encounter, online, reward }) => {
+async function seed(page, { search = 'SD069', encounter = 'EN030', online = false, location, fixed } = {}) {
+  return page.evaluate(({ search, encounter, online, reward, location, fixed }) => {
     init('Q003', online ? ['Garruk', 'Rowan'] : ['Garruk']);
     g.campaign.instanceId32537 = 'goblin-signal-audit';
     if (!ascMasterworksDowntimeCapability1061.activateFresh(g)) throw Error('Masterworks did not activate.');
-    const tileId = search === 'SD072' ? 'L010' : 'L006';
+    const tileId = location ?? (search === 'SD072' ? 'L010' : 'L006');
     const tile = structuredClone(LOCS.find(location => location.id === tileId));
     Object.assign(tile, { revealed: true, visited: true, revealResolved: true, enemies: [], searchCount: 0, searchLimit: 2 });
     g.tiles['0,0'] = tile;
@@ -73,9 +73,10 @@ async function seed(page, { search = 'SD069', encounter = 'EN030', online = fals
     if (online) runtimeHeroState('Rowan').actions = 0;
     g.gold = 100;
     g.encDeck = [structuredClone(ENCS.find(card => card.id === encounter))];
+    if (fixed != null) g.encDeck[0].fixedSeverity = fixed;
     g.encDiscard = [];
     g.searchDeck = [structuredClone(SEARCH.find(card => card.id === search))];
-    if (search === 'SD072' && !valid(g.searchDeck[0], tile)) throw Error('L010 must match the Goblin Camp Search tag.');
+    if (!valid(g.searchDeck[0], tile)) throw Error(`${tileId} must be eligible for ${search}.`);
     g.lootDeck = [reward, reward];
     g.lootDiscard = [];
     if (!online) {
@@ -94,7 +95,7 @@ async function seed(page, { search = 'SD069', encounter = 'EN030', online = fals
       save.explorationAuthority3305 = { version: '3.30.7', seq: 6, pendingByHero: {} };
     }
     return save;
-  }, { search, encounter, online, reward });
+  }, { search, encounter, online, reward, location, fixed });
 }
 
 async function join(page, hero) {
@@ -402,5 +403,54 @@ for (const online of [false, true]) {
     } finally {
       if (peer) await peer.close();
     }
+  });
+}
+
+const directTravelSearches = [
+  {search:'SD060',name:'Alarm Bell',location:'L010',modifier:1},
+  {search:'SD061',name:'Fresh Goblin Tracks',location:'L001',modifier:0},
+  {search:'SD063',name:'Distant War Horn',location:'L001',modifier:1},
+  {search:'SD066',name:'Broken Barricade',location:'L006',modifier:-1},
+  {search:'SD067',name:'Echoing Growl',location:'L012',modifier:0},
+  {search:'SD066',name:'Broken Barricade',location:'L006',modifier:-1,fixed:5},
+  {search:'SD066',name:'Broken Barricade',location:'L006',modifier:-1,fixed:1},
+];
+
+for (const scenario of directTravelSearches) for (const online of [false, true]) {
+  signalTest(`${scenario.search} draws one ${scenario.fixed ? 'fixed '+scenario.fixed : 'rolled'} Encounter immediately in ${online ? 'a room' : 'solo'}`, async ({ page, browser, server }) => {
+    const errors = [];
+    await open(page, server.url, errors);
+    const initial = await seed(page, { ...scenario, online });
+    const peer = online ? await browser.newPage() : null;
+    try {
+      if (peer) {
+        fs.writeFileSync(path.join(server.dir, `${room}.json`), JSON.stringify({ room, state: initial }));
+        await open(peer, server.url, errors);
+        await join(page, 'Garruk');
+        await join(peer, 'Rowan');
+        await page.waitForFunction(() => ascRoomTurn33618.state()?.turnHero === 'Garruk');
+      }
+      await drawSearch(page, scenario.search, scenario.name);
+      await page.locator('#resolveSearch').click();
+      await encounterPending(page);
+      const taken = await page.evaluate(() => ({
+        severity:pEnc.severity, base:pEnc.baseRoll, world:worldEncounterSeverityModifier(),
+        searchCount:g.tiles['0,0'].searchCount, actions:heroActionCount('Garruk'),
+        next:Number(g.searchNextEncounterMod||0), queued:g.encDeck.length,
+      }));
+      const expected = Math.max(1, (scenario.fixed ?? taken.base+taken.world) + scenario.modifier);
+      expect(taken).toMatchObject({severity:expected,searchCount:1,actions:2,next:0,queued:0});
+      if(peer){
+        const state=await canonical(peer);
+        expect(state.explorationAuthority3305.pendingByHero.Garruk).toMatchObject({kind:'encounter',severity:expected,card:{id:'EN030'}});
+        expect(state.game.tiles['0,0'].searchCount).toBe(1);
+      }
+      await page.locator('#resolveEnc').click();
+      await page.waitForFunction(() => !pEnc);
+      const settled={encounterDiscard:['EN030'],searches:1};
+      expect(await current(page)).toMatchObject(settled);
+      if(peer)await expect.poll(()=>current(peer),{timeout:15000}).toMatchObject(settled);
+      expect(errors).toEqual([]);
+    }finally{ if(peer)await peer.close(); }
   });
 }
