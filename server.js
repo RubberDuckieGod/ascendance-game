@@ -3582,6 +3582,21 @@ function projectPhaseHeavyCrossbow1061(g,job){
  const loads=phaseHeavyCrossbowLoads1061(job),field=heroAttackValue1074.explosiveCrossbowField;
  return Object.keys(loads).length?{...g,[field]:{...g[field],...loads}}:g;
 }
+function phaseEncounterPiercingUses1061(job){
+ const uses=[];
+ const hits=[...(job?.legendaryBastionHits1061||[]),...(job?.lastCitadelHits1061||[])];
+ if(job?.rageBeyondDeath1061)hits.push([garrukRageBeyondDeath1061.hero,job.rageBeyondDeath1061]);
+ for(const [hero,hit] of hits){
+  const pierce=hit.attack?.encounterPiercing1061;
+  if(pierce)uses.push({hero,pierce,eventId:hit.hitId||hit.lossId});
+ }
+ return uses;
+}
+function projectPhaseReactionEquipment1061(g,job){
+ const trial=clone3301(projectPhaseHeavyCrossbow1061(g,job));
+ for(const use of phaseEncounterPiercingUses1061(job))enemyWorld1074.rememberEncounterPiercing(trial,use.hero,use.pierce,use.eventId);
+ return trial;
+}
 function projectLegendaryBastion1061(game,job){
  const state=legendaryBastion1061.receipt(game);
  return state&&job?.legendaryBastionHits1061?.size
@@ -3623,6 +3638,11 @@ function validatePhaseHeavyCrossbow1061(job,before,next,{immediate=false}={}){
   const disarmed=play.settled?.heavyCrossbowDisarmed===true&&statusRules33627.has(statusRules33627.body(next,play.hero),'Disarmed');
   if(approved&&!disarmed&&play.settled?.heavyCrossbowCopy!==approved)
    return 'The Enemy job must settle the approved Heavy Crossbow Attack.';
+ }
+ for(const {hero,pierce,eventId} of phaseEncounterPiercingUses1061(job)){
+  if(pierce.scope!==enemyWorld1074.scope(next))continue;
+  const confirmed=next.enemyRules1074?.receipts?.encounterPiercing1061?.[hero]?.[pierce.weapon]?.[pierce.encounter];
+  if(confirmed?.eventId!==eventId)return 'The Enemy job must retain the approved first Armor bypass of the Encounter.';
  }
  return null;
 }
@@ -3686,7 +3706,7 @@ function legendaryBastionChoice1061(r,rn,ws,id,cmd,g,reject){
     !conditions(proof.heroConditions)||!conditions(proof.enemyConditions)){
   reject('Legendary Bastion requires the original attacker, legal Location and resolved Health.');return;
  }
- const trial=clone3301(projectPhaseHeavyCrossbow1061(g,job)),target=W.find(trial,cmd.sourceUid,true);
+ const trial=projectPhaseReactionEquipment1061(g,job),target=W.find(trial,cmd.sourceUid,true);
  Object.assign(S.body(trial,hero),{hp:proof.heroHpAfter,conditions:clone3301(proof.heroConditions)});
  Object.assign(target.en,{hp:proof.enemyHp,conditions:clone3301(proof.enemyConditions)});
  if(proof.enemyKey!==target.key){
@@ -3742,7 +3762,7 @@ function lastCitadelChoice1061(r,rn,ws,id,cmd,g,reject){
  if(proof.heroKey!==W.key(S.position(g,hero))||proof.heroHpBefore>Math.max(Number(unit.hp),S.maxHp(g,hero))||
     !Array.isArray(proof.heroConditions)||proof.heroConditions.length>32||!count(proof.actions)||proof.actions>available||
     !Array.isArray(proof.targets)||proof.targets.length>40){reject('Last Citadel needs the damaged ally’s legal Location and available Actions.');return;}
- const trial=clone3301(projectPhaseHeavyCrossbow1061(g,job)),witnessed=new Set();
+ const trial=projectPhaseReactionEquipment1061(g,job),witnessed=new Set();
  Object.assign(S.body(trial,hero),{hp:proof.heroHpAfter,actions:proof.actions,conditions:clone3301(proof.heroConditions)});
  for(const target of proof.targets){
   const row=target&&W.find(trial,target.id,false),enemy=row?.en;
@@ -3964,6 +3984,7 @@ function postDamageCounterChoice1061(r,rn,ws,id,cmd,g,reject){
  rememberEnemyChoice1074(r,choice);offerEnemyChoice1074(r,rn,choice);
 }
 function commitPhaseReactions1061(game,job){
+ for(const use of phaseEncounterPiercingUses1061(job))enemyWorld1074.rememberEncounterPiercing(game,use.hero,use.pierce,use.eventId);
  const quickCast=job.apprenticeWandCast1061;
  if(quickCast?.scope===enemyWorld1074.scope(game))apprenticeWand1061.record(game,quickCast.hero,quickCast.receipt);
  for(const proof of phaseArrowsMoves1061(job))if(proof.confirmed)
@@ -4453,7 +4474,7 @@ function rageBeyondDeathChoice1061(r,rn,ws,id,cmd,g,reject){
     proof.heroKey!==W.key(S.position(g,hero))||!Array.isArray(proof.enemies)||proof.enemies.length>100){
   reject('Rage Beyond Death requires Garruk’s current lethal Enemy Attack.');return;
  }
- const trial=clone3301(projectPhaseHeavyCrossbow1061(g,job)),unit=S.body(trial,hero);
+ const trial=projectPhaseReactionEquipment1061(g,job),unit=S.body(trial,hero);
  unit.hp=proof.before;unit.conditions=clone3301(proof.witness.conditions);
  let observed;
  S.damage(unit,proof.witness.amount,{damageType:proof.witness.type,beforeDefeat:loss=>{observed=loss.damage;return true}});

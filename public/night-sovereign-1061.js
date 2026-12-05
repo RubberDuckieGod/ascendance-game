@@ -116,7 +116,7 @@
    const base=basic().resolve(g,hero,{key:actual.key},{primaryWeaponOnly:true,enemy:actual.en});
    const mods=Object.values(base.breakdown).reduce((sum,value)=>sum+value,0);
    const value=Math.max(0,mods+3+Number(exposed)+Number(!!shadow)-W.enemyAttackPenalty(g,actual.en,attack));
-   const armor=Math.max(0,Number(actual.en.armor||0)+Number(S.has(actual.en,'Guarded'))+W.enemyArmor(g,actual.en,attack));
+   const armor=W.encounterPiercingArmor(g,actual.en,attack,Math.max(0,Number(actual.en.armor||0)+Number(S.has(actual.en,'Guarded'))+W.enemyArmor(g,actual.en,attack)));
    const hpBefore=Number(actual.en.hp);
    if(!body.opportunistUsedThisTurn&&actual.en.activatedRound!==g.round){
     body.opportunistUsedThisTurn=true;

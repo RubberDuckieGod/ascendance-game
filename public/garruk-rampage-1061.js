@@ -98,7 +98,7 @@
   if(etching)hit.etchedWeapon1061=etching;
   const exposed=S.has(target.en,'Exposed'),marked=S.has(target.en,'Marked')&&Number(target.en.markedUntilRound||0)>=g.round;
   const value=A.resolve(g,h,{key:target.key},{enemy:target.en}).attackValue+(basic?0:2)+Number(exposed)+Number(exposed&&!!g.shadowSignal)+Number(marked);
-  const armor=Math.max(0,Number(target.en.armor||0)+Number(S.has(target.en,'Guarded'))+W.enemyArmor(g,target.en,hit));
+  const armor=W.encounterPiercingArmor(g,target.en,hit,Math.max(0,Number(target.en.armor||0)+Number(S.has(target.en,'Guarded'))+W.enemyArmor(g,target.en,hit)));
   const hpBefore=Number(target.en.hp);
   const result=W.damageEnemy(g,target.en,Math.max(1,value-armor-W.enemyAttackPenalty(g,target.en,hit)),hit,
    {...context,maulAttack:physical&&weaponId===maul().id});

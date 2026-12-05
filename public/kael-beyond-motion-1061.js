@@ -103,7 +103,7 @@
   const exposed=S.has(target.en,'Exposed'),marked=S.has(target.en,'Marked')&&Number(target.en.markedUntilRound||0)>=g.round;
   const value=A.resolve(g,hero,{key:target.key},{primaryWeaponOnly:true,enemy:target.en}).attackValue;
   const ignore=Number(!(b.conditions||[]).some(S.isHarmful));
-  const armor=Math.max(0,Number(target.en.armor||0)+Number(S.has(target.en,'Guarded'))+W.enemyArmor(g,target.en,hit)-ignore);
+  const armor=W.encounterPiercingArmor(g,target.en,hit,Math.max(0,Number(target.en.armor||0)+Number(S.has(target.en,'Guarded'))+W.enemyArmor(g,target.en,hit)-ignore),ignore);
   const hpBefore=Number(target.en.hp);
   const damage=Math.max(1,value-armor-W.enemyAttackPenalty(g,target.en,hit)+Number(exposed)+Number(exposed&&!!g.shadowSignal)+Number(marked));
   S.breakConcealment(b);

@@ -1638,11 +1638,13 @@ test('EQ114 Last Citadel settles the authenticated Broken Bridge damage without 
  assert.deepEqual(saved.enemyRules1074.receipts.wargHunter1061,before.enemyRules1074.receipts.wargHunter1061);
 });
 
-test('Last Citadel atomically pays Aldric once and lets the damaged ally spend one Action on another legal Enemy',async()=>{
+for(const weapon of ['EQ054','EQ131'])test(weapon==='EQ054'?
+ 'Last Citadel atomically pays Aldric once and lets the damaged ally spend one Action on another legal Enemy':
+ 'EQ131 Crushing Weight is applied before Last Citadel damage and saved by its approved owner Reaction',async()=>{
  const op='ALDRIC_LAST_CITADEL_1061';
  const Attack=require('../public/enemy-hero-attack-v1074.js');
  const {a,b,name}=await room('E018',{owner:'Aldric',peer:'Lyra',enemy:{hp:40,max:40},setup(g){
-  g.activeHero='Aldric';g.xp.Aldric=7700;g.levels.Aldric=12;g.equipped.Lyra.Weapon='EQ054';
+  g.activeHero='Aldric';g.xp.Aldric=7700;g.levels.Aldric=12;g.equipped.Lyra.Weapon=weapon;
   Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
   const printed=C.get('E018');
   g.tiles['0,0'].enemies.push({...printed,enemyId:'E018',enemyUid1074:'citadel-other-enemy',hp:35,max:35,conditions:[]});
@@ -1689,24 +1691,47 @@ test('Last Citadel atomically pays Aldric once and lets the damaged ally spend o
  assert.equal(approved.sourceId,attacker.roomEnemyId3301);
  assert.equal(approved.cost,1);
  assert.equal(approved.actionsAfter,hit.actions-1);
- assert.equal(approved.attack.copy,Attack.reloadableCrossbow(game,'Lyra','EQ054').copy);
+ if(weapon==='EQ054')assert.equal(approved.attack.copy,Attack.reloadableCrossbow(game,'Lyra','EQ054').copy);
+ else{
+  assert.equal(approved.attack.armor,2);
+  assert.equal(approved.attack.damage,Math.max(1,approved.attack.attackValue-2));
+  assert.equal(approved.attack.encounterPiercing1061.ignored,1);
+ }
  assert.equal((await a.wait(a.send('ENEMY_CHOICE_REQUEST1074',{...request,id:'LAST-CITADEL-REPEAT'}),m=>m.type==='ENEMY_CHOICE_REJECTED1074')).data.id,'LAST-CITADEL-REPEAT');
  game.lyra.hp=hit.heroHpAfter;
  const locallySettled=R.resolve(game,'Lyra',attacker.roomEnemyId3301,hit,target.roomEnemyId3301);
  assert.deepEqual(locallySettled,approved);
  Object.assign(game,{round:2,phase:'Hero Phase',passedHeroes32521:{}});
- const completed=await a.wait(a.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,
+ const commit=()=>a.wait(a.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,
   beforeDigest:job.beforeDigest,fromRound:job.round,state}),m=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(m.type));
+ if(weapon==='EQ131'){
+  const receipts=W.state(game).receipts,uses=receipts.encounterPiercing1061;
+  delete receipts.encounterPiercing1061;
+  assert.match((await commit()).data.reason,/approved first Armor bypass/);
+  receipts.encounterPiercing1061=uses;
+ }
+ const completed=await commit();
  assert.equal(completed.type,'ROUND_RESOLVE_ACK',completed.data.reason);
  assert.deepEqual(R.receipt(save()).hits.Lyra,approved);
- assert.equal(Attack.crossbowUnloaded(save(),'Lyra'),true);
+ assert.equal(Attack.crossbowUnloaded(save(),'Lyra'),weapon==='EQ054');
+ if(weapon==='EQ131'){
+  const credential=(await b.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token,ended=once(b.ws,'close');b.ws.terminate();await ended;
+  const resumed=await connect(name,'Lyra');
+  await resumed.wait(resumed.send('JOIN',{rejoinToken3321:credential}),m=>m.type==='ROOM_STATE');
+  for(const saved of [save(),(await resumed.canonical()).data.game]){
+   const uses=W.state(saved).receipts.encounterPiercing1061?.Lyra.EQ131;
+   assert.deepEqual(uses[approved.attack.encounterPiercing1061.encounter],{eventId:hit.hitId});
+  }
+ }
  assert.equal(one(save()).hp,attacker.hp);
 });
 
-test('Legendary Bastion atomically pays Aldric and lets the damaged owner choose the first Heavy Crossbow retaliation',async()=>{
+for(const weapon of ['EQ054','EQ128'])test(weapon==='EQ054'?
+ 'Legendary Bastion atomically pays Aldric and lets the damaged owner choose the first Heavy Crossbow retaliation':
+ 'EQ128 Prepared Bolt applies to a free Legendary Bastion retaliation and survives rejoin',async()=>{
  const R=require('../public/aldric-legendary-bastion-1061.js'),Attack=require('../public/enemy-hero-attack-v1074.js');
  const {a,b,name}=await room('E018',{owner:'Aldric',peer:'Lyra',enemy:{hp:40,max:40},setup(g){
-  g.activeHero='Aldric';g.xp.Aldric=13500;g.levels.Aldric=16;g.equipped.Lyra.Weapon='EQ054';
+  g.activeHero='Aldric';g.xp.Aldric=13500;g.levels.Aldric=16;g.equipped.Lyra.Weapon=weapon;
   Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
  }});
  const baseline=(await a.canonical()).data.game;
@@ -1755,9 +1780,11 @@ test('Legendary Bastion atomically pays Aldric and lets the damaged owner choose
  const responseAt=a.messages.length;
  b.send('ENEMY_CHOICE_RESPONSE1074',choice);
  const hit=(await a.wait(responseAt,m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data?.id===request.id)).data.legendaryBastion1061;
- assert.equal(hit.attack.armor,1);
- assert.equal(hit.attack.damage,hit.attack.attackValue-1);
- assert.equal(hit.attack.copy,Attack.reloadableCrossbow(game,'Lyra','EQ054').copy);
+ const armor=weapon==='EQ054'?1:2;
+ assert.equal(hit.attack.armor,armor);
+ assert.equal(hit.attack.damage,hit.attack.attackValue-armor);
+ if(weapon==='EQ054')assert.equal(hit.attack.copy,Attack.reloadableCrossbow(game,'Lyra','EQ054').copy);
+ else assert.equal(hit.attack.encounterPiercing1061.ignored,1);
  assert.equal((await a.wait(a.send('ENEMY_CHOICE_REQUEST1074',{...request,id:'BASTION-REPEAT-HIT'}),m=>m.type==='ENEMY_CHOICE_REJECTED1074')).data.id,'BASTION-REPEAT-HIT');
  const declinedAt=a.messages.length,declinedId='BASTION-ALDRIC-DECLINES';
  a.send('ENEMY_CHOICE_REQUEST1074',{...request,id:declinedId,targetId:'Aldric',
@@ -1767,24 +1794,27 @@ test('Legendary Bastion atomically pays Aldric and lets the damaged owner choose
  const declinedReply=(await a.wait(a.send('ENEMY_CHOICE_RESPONSE1074',{id:declinedId,optionId:'decline'}),
   m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data?.id===declinedId)).data.legendaryBastion1061;
  assert.equal(declinedReply.attack,undefined);
- game.lyra.hp=witness.heroHpAfter;game.hp=declinedReply.after;enemy.hp=hit.attack.after;
- game[Attack.explosiveCrossbowField]={[hit.attack.copy]:true};
+ game.lyra.hp=witness.heroHpAfter;game.hp=declinedReply.after;
+ assert.deepEqual(R.resolve(game,'Lyra',enemyId,witness,true),hit);
  Object.assign(game,{round:2,phase:'Hero Phase',passedHeroes32521:{}});
  const commit=()=>a.wait(a.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,
   fromRound:job.round,state}),m=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(m.type));
  assert.match((await commit()).data.reason,/approved Legendary Bastion/);
- Object.assign(game[R.field].hits,{Lyra:hit,Aldric:declinedReply});
+ game[R.field].hits.Aldric=declinedReply;
  const settled=await commit();
  assert.equal(settled.type,'ROUND_RESOLVE_ACK',settled.data.reason);
  const saved=JSON.parse(fs.readFileSync(path.join(dir,name+'.json'),'utf8')).state.game;
  assert.deepEqual(saved[R.field].hits,{Lyra:hit,Aldric:declinedReply});
- assert.equal(Attack.crossbowUnloaded(saved,'Lyra'),true);
+ assert.equal(Attack.crossbowUnloaded(saved,'Lyra'),weapon==='EQ054');
  assert.equal(R.armor(saved,'Lyra'),2);
  const token=(await b.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token,ended=once(b.ws,'close');
  b.ws.terminate();await ended;
  const restored=await connect(name,'Lyra');
  await restored.wait(restored.send('JOIN',{rejoinToken3321:token}),m=>m.type==='ROOM_STATE');
- assert.deepEqual(R.receipt((await restored.canonical()).data.game),R.receipt(saved));
+ const restoredGame=(await restored.canonical()).data.game;
+ assert.deepEqual(R.receipt(restoredGame),R.receipt(saved));
+ if(weapon==='EQ128')assert.deepEqual(W.state(restoredGame).receipts.encounterPiercing1061?.Lyra.EQ128[hit.attack.encounterPiercing1061.encounter],
+  {eventId:witness.hitId});
  const lyraTurn=await restored.rpc('TURN_COMMAND','CLAIM_TURN',{round:2});
  assert.equal(lyraTurn.type,'TURN_COMMAND_ACK',JSON.stringify(lyraTurn.data));
  assert.equal(R.armor((await a.canonical()).data.game,'Lyra'),2);

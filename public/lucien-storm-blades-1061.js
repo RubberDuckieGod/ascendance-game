@@ -97,7 +97,7 @@
   const exposed=S.has(actual.en,'Exposed'),shadow=exposed&&g.shadowSignal;
   const value=A.resolve(g,h,{key:actual.key},{primaryWeaponOnly:true,enemy:actual.en}).attackValue;
   const penalty=W.enemyAttackPenalty(g,actual.en,attack);
-  const armor=Math.max(0,Number(actual.en.armor||0)+Number(S.has(actual.en,'Guarded'))+W.enemyArmor(g,actual.en,attack));
+  const armor=W.encounterPiercingArmor(g,actual.en,attack,Math.max(0,Number(actual.en.armor||0)+Number(S.has(actual.en,'Guarded'))+W.enemyArmor(g,actual.en,attack)));
   const marked=Number(S.has(actual.en,'Marked')&&Number(actual.en.markedUntilRound||0)>=g.round);
   const etching=physical&&A.etchedWeaponAttack?.(g,h,{tileKey:actual.key,basic:true});
   if(etching)attack.etchedWeapon1061=etching;
