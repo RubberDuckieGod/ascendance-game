@@ -74,6 +74,41 @@ const read=(page,opts)=>page.evaluate(view,opts);
 async function attack(page){
  const button=page.locator('#attack');await expect(button).toBeEnabled({timeout:12000});await button.evaluate(element=>element.click());
 }
+
+test('EQ062 room Basic Attack and Fire Bolt save the Staff damage type and Kindling on the correct target',async({browser})=>{
+ const ownerContext=await browser.newContext(),peerContext=await browser.newContext();
+ try{
+  const owner=await ownerContext.newPage(),peer=await peerContext.newPage(),commands=[];
+  owner.on('websocket',socket=>socket.on('framesent',({payload})=>{
+   const message=JSON.parse(String(payload));
+   if(message.type==='COMBAT_COMMAND')commands.push(message.data);
+  }));
+  await Promise.all([open(owner),open(peer)]);
+  const opts={hero:'Malachar',sameTile:true,quiver:false,online:true};
+  const state=await owner.evaluate(arena,opts),game=state.game,body=game.heroRuntimeStates.Malachar;
+  const cards=[...body.deck,...body.hand],bolt=cards.find(card=>card.id==='H011-001');
+  expect(bolt?.uid).toBeTruthy();
+  body.deck=cards.filter(card=>card.uid!==bolt.uid);body.hand=[bolt];
+  game.equipped.Malachar.Weapon='EQ062';
+  game.equipmentDecks.Uncommon=game.equipmentDecks.Uncommon.filter(id=>id!=='EQ062');
+  const code='STAFFOFEMBERS'+Date.now(),file=path.join(server.dir,code+'.json');
+  fs.writeFileSync(file,JSON.stringify({room:code,state}));
+  await join(owner,code,'Malachar');await join(peer,code,'Lyra');
+  await attack(owner);
+  await expect.poll(()=>commands.flatMap(cmd=>cmd.enemyEvents1074).find(event=>event.attack?.equipmentRider1061)).toMatchObject({
+   incoming:1,attack:{damageType:'Fire',attackerId:'Malachar'}});
+  const inspect=page=>page.evaluate(()=>{
+   const enemy=g.tiles['0,0'].enemies[0];
+   return {hp:enemy.hp,fire:enemy.enemyState1074?.fireSinceActivation===true,
+    burning:ascStatusRules33627.has(enemy,'Burning'),actions:heroActionCount('Malachar')};
+  });
+  await expect.poll(()=>inspect(peer)).toMatchObject({actions:2,fire:true,burning:false});
+  await quarryCard(owner,/Fire Bolt/);
+  await expect.poll(()=>inspect(peer)).toMatchObject({actions:1,fire:true,burning:true});
+  const saved=JSON.parse(fs.readFileSync(file,'utf8')).state.game.tiles['0,0'].enemies[0];
+  expect(saved.conditions).toContain('Burning');
+ }finally{await Promise.all([ownerContext.close(),peerContext.close()])}
+});
 async function join(page,code,hero){
  await page.evaluate(({code,hero})=>{lobbySetMultiplayerControls('remote',code,hero);mpFreshNewGame32529=false;mpConnect()},{code,hero});
  await page.waitForFunction(()=>mpJoinReady&&mpConnected()&&document.body.dataset.ascAdventureActive==='1');
