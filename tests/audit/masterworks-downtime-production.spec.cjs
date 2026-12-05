@@ -389,6 +389,22 @@ const professionState=page=>page.evaluate(()=>{
   materials:g.inventory.Aldric.filter(row=>row.kind==='loot').reduce((total,row)=>total+row.qty,0),gold:g.gold,xp:g.xp,day:g.campaign.day};
 });
 
+test('Solo Bloodflower Gathering supplies one stocked Smelling Salts craft',async({page})=>{
+ const server=await isolatedServer();
+ try{
+  await load(page,server);
+  const proof={hero:'Aldric',id:'LT058',name:'Bloodflower',site:'GS05',output:'LT008'};
+  await page.evaluate(gatheringForAlchemy,{...proof,quest:'Q013',party:['Aldric'],materials:[['LT057',1]]});
+  const before=await page.evaluate(alchemyStock,proof);
+  await gatherAlchemyMaterial(page,'Aldric',proof);
+  await expect.poll(()=>page.evaluate(alchemyStock,proof)).toEqual({...before,herbs:1,herbDeck:before.herbDeck-1});
+  const {craft}=await showAlchemyRecipe(page,'Aldric','CR068');
+  await craft.click();
+  await expect.poll(()=>page.evaluate(alchemyStock,proof)).toEqual({...before,herbDeck:before.herbDeck-1,
+   output:1,outputDeck:before.outputDeck-1,gold:90,discarded:['LT057','LT058']});
+ }finally{await server.close()}
+});
+
 async function chooseProfession(page,hero,type,profession){
  const card=activityCard(page,hero);
  await expect(card.getByRole('button',{name:'Craft',exact:true})).toBeEnabled();
