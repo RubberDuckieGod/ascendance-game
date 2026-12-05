@@ -297,6 +297,7 @@ test('Two-client Ancient Oak grants one ordinary stocked Bark to the entering He
   const [actor,peer]=await Promise.all(contexts.map(context=>context.newPage()));
   await Promise.all([open(actor),open(peer)]);
   const state=await actor.evaluate(prepare,{online:true,branch:'bark'});
+  expect(state.game.lootDeck.filter(id=>id==='LT045')).toHaveLength(2);
   const code=`ANCIENTOAK${Date.now()}`,file=path.join(server.dir,code+'.json');
   fs.writeFileSync(file,JSON.stringify({room:code,state}));
   await join(actor,code,'Aldric');await join(peer,code,'Lyra');
@@ -309,7 +310,7 @@ test('Two-client Ancient Oak grants one ordinary stocked Bark to the entering He
   for(const page of [actor,peer])await expect.poll(()=>page.evaluate(inspect)).toMatchObject(expected);
   const saved=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
   expect(inspect(saved)).toMatchObject(expected);
-  expect(saved.lootDeck).not.toContain('LT045');
+  expect(saved.lootDeck.filter(id=>id==='LT045')).toHaveLength(1);
  }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
 });
 
