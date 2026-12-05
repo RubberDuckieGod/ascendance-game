@@ -238,11 +238,13 @@ isolated('Solo Tower Shield uses three of the six printed Steel Ingots at the St
  await open(page,server);await page.evaluate(arrange,{hero,expectedCopies,materials});
  const before=await page.evaluate(inspect,hero);
  expect(before.inventory).toMatchObject({LT039:3,LT043:2,EQ079:0});
+ expect(before.uncommon.filter(id=>id==='EQ079')).toEqual(['EQ079']);
  expect(before).toMatchObject({stock:3,stockVersion:6,gold:120,discard:[]});
  await openActivities(page);
  const craft=await recipe(page,hero,towerShield);
  await expect(craft).toBeEnabled();await craft.click();
  await expect.poll(()=>page.evaluate(inspect,hero)).toEqual({...before,gold:75,
+  uncommon:before.uncommon.filter(id=>id!=='EQ079'),
   inventory:{...before.inventory,LT039:0,LT043:0,EQ079:1},discard:['LT039','LT039','LT039','LT043','LT043']});
  await expect(craft).toBeDisabled();
 });

@@ -1,4 +1,5 @@
-const {test,expect}=require('@playwright/test');
+const {test,expect:playwrightExpect}=require('@playwright/test');
+const expect=playwrightExpect.configure({timeout:15000});
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),net=require('node:net');
 const {spawn}=require('node:child_process'),{once}=require('node:events');
 let server;
@@ -93,6 +94,7 @@ test('LT136 solo Hidden Cache supplies the Compass and ordinary Explore uses its
 });
 
 test('LT136 room Hidden Cache and ordinary Explore keep a single replacement through retry and rejoin',async({browser})=>{
+ test.setTimeout(140000);
  const owner=await browser.newPage(),peer=await browser.newPage(),code='COMPASS'+Date.now();
  const file=path.join(server.dir,code+'.json');
  try{

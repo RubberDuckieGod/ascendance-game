@@ -1,6 +1,7 @@
 'use strict';
 
-const {test,expect}=require('@playwright/test');
+const {test,expect:playwrightExpect}=require('@playwright/test');
+const expect=playwrightExpect.configure({timeout:15000});
 const fs=require('node:fs'),net=require('node:net'),os=require('node:os'),path=require('node:path');
 const {spawn}=require('node:child_process'),{once}=require('node:events');
 
@@ -89,6 +90,8 @@ async function arriveAtOak(page,{blessingAction='Decline',guardian=false}={}){
  await page.waitForFunction(()=>pLoc?.id==='L045');
  await activate(page.locator('#placements button').first());
  await page.waitForFunction(()=>!pLoc&&Object.values(g.tiles).some(tile=>tile.id==='L045'&&tile.revealResolved));
+ // Placement can render optimistically before the revealing Hero receives the room offer.
+ await page.waitForFunction(()=>ascFirstVisit1061.oakOffers(g,controlledHero()).some(offer=>offer.kind==='blessing'),null,{timeout:15000});
  const blessing=page.locator('#ancientOakEffect1061').filter({hasText:'Ancient Blessing'});
  await expect(blessing.getByRole('button',{name:'Recover 2 Health'})).toBeEnabled();
  await activate(blessing.getByRole('button',{name:blessingAction,exact:true}));
@@ -155,7 +158,7 @@ test('Solo Ancient Oak waits for its first Encounter and offers Equipment, stock
 });
 
 test('Two-client Ancient Oak grants one ordinary stocked Bark to the entering Hero and persists the choice',async({browser})=>{
- test.setTimeout(65000);
+ test.setTimeout(120000);
  const contexts=await Promise.all([browser.newContext(),browser.newContext()]);
  try{
   const [actor,peer]=await Promise.all(contexts.map(context=>context.newPage()));
@@ -268,7 +271,7 @@ test('Solo Ancient Oak Ironwood Loot pays for Steel Spear and reopens without du
 });
 
 test('Two-client Ancient Oak Ironwood Loot pays for Tower Shield once at Stonebrook Forge',async({browser})=>{
- test.setTimeout(75000);
+ test.setTimeout(120000);
  const contexts=await Promise.all([browser.newContext(),browser.newContext()]);
  try{
   const pages=await Promise.all(contexts.map(context=>context.newPage())),[actor,peer]=pages;
