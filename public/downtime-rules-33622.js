@@ -53,6 +53,10 @@
  const runicEquipmentStock={CR059:'Rare',CR082:'Rare',CR084:'Uncommon',CR089:'Rare'};
  const reservedEquipmentRarity={CR007:'Common',CR009:'Common',CR011:'Uncommon',CR013:'Uncommon',CR015:'Uncommon',CR016:'Uncommon',CR025:'Rare',CR030:'Rare',CR033:'Rare',CR043:'Common',CR046:'Uncommon',CR049:'Common',CR052:'Uncommon',CR053:'Rare',CR057:'Rare',CR060:'Rare',CR091:'Epic',CR092:'Epic',CR093:'Epic',CR094:'Epic',CR095:'Epic',CR098:'Legendary',CR099:'Legendary',CR101:'Rare',CR102:'Epic',CR103:'Legendary',CR104:'Legendary',CR106:'Legendary',CR110:'Epic',CR114:'Epic',CR115:'Epic',CR125:'Legendary',CR129:'Epic',...runicEquipmentStock};
  const stockedWorkbenchRecipes=new Set(['CR043','CR046','CR049']);
+ // These ordinary Forge results spend one card from the relevant deck. An
+ // owned copy or another copy legitimately returned to the deck stays valid.
+ const ordinaryForgeStock={CR001:'Common',CR003:'Common',CR005:'Common',
+  CR010:'Uncommon',CR012:'Uncommon',CR014:'Uncommon',CR047:'Uncommon',CR048:'Uncommon'};
  // This named Legendary Artifact is supplied by its printed recipe, outside random Equipment decks.
  const worldTreeBowRecipe='CR122',worldTreeBowId='EQ052',worldTreeBowRarity='Legendary Artifact';
  const masterworks=()=>typeof module==='object'&&module.exports?require('./masterworks-downtime-rules-1061.js'):root.ascMasterworksDowntime1061;
@@ -376,7 +380,9 @@
   if(/^EQ\d+$/i.test(row.resultId)&&!EQUIPMENT_IDS.includes(row.resultId))return {error:'The recipe Equipment result is unavailable.'};
   if(/^LT\d+$/i.test(row.resultId)&&!LOOT_META[row.resultId])return {error:'The recipe Loot result is unavailable.'};
   if(isStockRefinement(id)||runicRefinements.has(id)){const stock=refinementStock(g,row);if(stock.error)return stock;}
-  if(reservedEquipmentRarity[id]||id===worldTreeBowRecipe){const stock=equipmentResultStock(g,row);if(stock.error)return stock;}
+  if(reservedEquipmentRarity[id]||ordinaryForgeStock[id]||id===worldTreeBowRecipe){
+   const stock=equipmentResultStock(g,row);if(stock.error)return stock;
+  }
   return {recipeId:id,profession,resultName:row.result,goldSpent,researchDiscount,regionalDiscount:regional.discount,...(forgeDiscount?{forgeDiscount}:{}),materials:clone(materials),...(useIronwood?{ironwood:clone(ironwoodAlternative)}:{}),materialSubstitution:clone(plan.substitution),consumeCrystal:plan.consumeCrystal,discountMarks:regional.marks,discountKey:regional.key};
  }
  function firstVisitFacility(g,hero,row,site,authorizedTile){
@@ -503,6 +509,17 @@
  }
  function equipmentResultStock(g,recipe){
   const {resultId:id,result}=recipe,named=recipe.id===worldTreeBowRecipe;
+  const ordinaryRarity=ordinaryForgeStock[recipe.id];
+  if(ordinaryRarity){
+   const supply=g.equipmentDecks;
+   // Older saves without this rarity deck use the existing legacy craft path.
+   if(!Object.hasOwn(supply||{},ordinaryRarity))return {};
+   const deck=supply[ordinaryRarity];
+   if(!Array.isArray(deck))return {error:`The ${ordinaryRarity} Equipment Deck is unavailable.`};
+   const index=deck.indexOf(id);
+   if(index<0)return {error:`${result} requires an available card in the ${ordinaryRarity} Equipment Deck.`};
+   return {deck,index};
+  }
   const rarity=named?worldTreeBowRarity:reservedEquipmentRarity[recipe.id];
   if(named&&g.craftedSpecials?.some?.(record=>record?.recipeId===worldTreeBowRecipe&&record.resultId===worldTreeBowId))
    return {error:`The only printed ${result} has already been crafted.`};
@@ -541,15 +558,15 @@
   const rid=String(row.resultId||''),at=typeof options.now==='function'?options.now():options.now||new Date().toISOString();
   const stockRefinement=isStockRefinement(id)||runicRefinements.has(id);
   const reservesEquipment=!!reservedEquipmentRarity[id]||id===worldTreeBowRecipe;
-  let strongbox;
+  let strongbox,equipmentStockMoved=false;
   if(id==='CR173'){
    strongbox=locationQuestRules().settleQ002StrongboxRepair(trial,hero,options);
    if(strongbox.error)return strongbox;
   }else if(/^EQ\d+$/i.test(rid)){
-   if(reservesEquipment){
+   if(reservesEquipment||ordinaryForgeStock[id]){
     const {deck,index,named,error}=equipmentResultStock(trial,row);
     if(error)return {error};
-    if(deck)deck.splice(index,1);
+    if(deck){deck.splice(index,1);equipmentStockMoved=true;}
     if(named){
      trial.craftedSpecials=Array.isArray(trial.craftedSpecials)?trial.craftedSpecials:[];
      trial.craftedSpecials.push({recipeId:id,resultId:rid,name:row.result,owner:hero,at});
@@ -574,7 +591,7 @@
   for(const field of ['gold','inventory','partyQuestItems','craftedSpecials','lootDiscard'])if(Object.prototype.hasOwnProperty.call(trial,field))g[field]=trial[field];
   for(const field of ['researchPrep3252','professionCraftedThisDowntime3280','repPerks3360'])if(Object.prototype.hasOwnProperty.call(trial.campaign,field))g.campaign[field]=trial.campaign[field];
   if(strongbox||stockRefinement)g.lootDeck=trial.lootDeck;
-  if(reservesEquipment)g.equipmentDecks=trial.equipmentDecks;
+  if(reservesEquipment||equipmentStockMoved)g.equipmentDecks=trial.equipmentDecks;
   if(strongbox)g.campaign.q002=trial.campaign.q002;
   return {...plan,type:'CraftRecipe',choice:clone(state(g).activities[hero]),...(strongbox?{strongboxLootId:strongbox.itemId}:{})};
  }

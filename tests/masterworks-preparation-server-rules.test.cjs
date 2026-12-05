@@ -474,8 +474,10 @@ test('LT031 room Forge craft rolls back a failed save and accepts one retried re
  try{
   const port=await reservePort(),game=fixture(),file=path.join(dir,`${room}.json`);
   Object.assign(game.tiles['0,0'],{id:'L000',name:'Stonebrook',revealed:true});
-  game.inventory={Aldric:[item('LT031',2),item('LT034',1)],Lyra:[item('LT049',1)]};
+  const sword={key:'equipment:EQ002',kind:'equipment',id:'EQ002',qty:1};
+  game.inventory={Aldric:[item('LT031',2),item('LT034',1),sword],Lyra:[item('LT049',1)]};
   game.lootDeck=['LT039'];game.lootDiscard=['LT015'];
+  game.equipmentDecks={Common:['EQ002','EQ001','EQ002'],Uncommon:['EQ089']};
   assert.equal(legacy.act(game,'Aldric','Craft').error,undefined);
   await fs.writeFile(file,JSON.stringify({state:{game,adventureStarted32723:true}}));
   host=await startHost(dir,port);
@@ -488,7 +490,7 @@ test('LT031 room Forge craft rolls back a failed save and accepts one retried re
   assert.match((await aldric.command(command)).data.reason,/could not be saved/);
   const afterFailure=await lyra.state();
   assert.equal(afterFailure.revision,initial.revision);
-  for(const field of ['inventory','gold','lootDeck','lootDiscard','downtimeAuthority33622'])
+  for(const field of ['inventory','gold','lootDeck','lootDiscard','equipmentDecks','downtimeAuthority33622'])
    assert.deepEqual(afterFailure.data.game[field],initial.data.game[field],field);
   await fs.rmdir(file+'.tmp');
   const accepted=await aldric.command(command);
@@ -502,8 +504,9 @@ test('LT031 room Forge craft rolls back a failed save and accepts one retried re
    assert.equal(state.game.gold,initial.data.game.gold-10);
    assert.equal(state.game.actions,initial.data.game.actions);
    assert.deepEqual(state.game.lootDiscard,['LT015','LT031','LT031','LT034']);
-   assert.deepEqual(state.game.inventory.Aldric,[{key:'equipment:EQ002',kind:'equipment',id:'EQ002',qty:1}]);
+   assert.deepEqual(state.game.inventory.Aldric,[sword,sword]);
    assert.deepEqual(state.game.inventory.Lyra,[item('LT049',1)]);
+   assert.deepEqual(state.game.equipmentDecks,{Common:['EQ001','EQ002'],Uncommon:['EQ089']});
    assert.equal(state.game.downtimeAuthority33622.commands[command.id].result.recipeId,'CR001');
   }
  }finally{
