@@ -1248,6 +1248,70 @@ for(const multi of [false,true])test(`${multi?'Two clients':'Solo'}: Forgotten S
  }finally{await room.close()}
 });
 
+for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ126 native stock, prior-turn Skirmish Shot, and reload`,async({browser},info)=>{
+ test.setTimeout(65000);
+ const hero='Lyra',weapon='EQ126',price=35;
+ const room=await setup(browser,{quest:'Q003',party:multi?[hero,'Aldric']:[hero],actor:hero,orbOwner:hero,
+  turnActions:{Lyra:5},gold:100,heroes:{Aldric:{key:'3,0'}},searchCard:'SD080',
+  tiles:{'0,0':{id:'L001',name:'Forest Path',terrain:'Forest',traits:['Forest'],searchCount:0,searchLimit:1,revealed:true},
+   '1,0':{id:'L007',name:'Abandoned Campsite',terrain:'Forest',traits:['Forest'],revealed:true},
+   '2,0':{id:'L001',name:'Forest Path',terrain:'Forest',traits:['Forest'],revealed:true}},
+  enemies:[{id:'E025',key:'2,0',patch:{hp:35,max:35,move:0}}]},multi);
+ const [owner,peer]=room.pages;
+ const read=async()=>{
+  const game=multi?await canonical(peer):await owner.evaluate(()=>serializableGameState().game);
+  return {round:game.round,actions:game.lyra.actions,x:game.lyra.x,
+   gold:game.gold,stock:game.equipmentDecks.Common.filter(id=>id===weapon).length,equipped:game.equipped.Lyra.Weapon,
+   held:game.inventory.Lyra.filter(row=>row.id===weapon).length,hp:game.tiles['2,0'].enemies[0].hp,
+   receipt:game.enemyRules1074?.receipts?.skirmishShot1061?.Lyra??null};
+ };
+ try{
+  expect(await read()).toMatchObject({round:3,gold:100,stock:1,held:0,receipt:null,hp:35});
+  await owner.locator('#search').click();await owner.waitForFunction(()=>pSearch?.card?.id==='SD080');
+  await owner.locator('#resolveSearch').click();await owner.waitForFunction(()=>g.activeMerchant?.sourceCard==='SD080');
+  await owner.locator('#merchantSearch3351').fill(weapon);
+  await owner.locator('#merchantList .invCard').filter({hasText:weapon}).getByRole('button',{name:`Buy ${price}`,exact:true}).click();
+  await expect.poll(read).toMatchObject({gold:65,stock:0,held:1});
+  await owner.evaluate(()=>openInventoryScreen('inventory'));
+  const inventory=owner.locator('#inventoryOverlay'),name=await owner.evaluate(id=>equipmentById(id).name,weapon);
+  await inventory.locator('#inventoryList .invCard').filter({hasText:name}).getByRole('button',{name:'Equip',exact:true}).click();
+  await expect.poll(read).toMatchObject({equipped:weapon});
+  await inventory.getByRole('button',{name:'Close',exact:true}).click();
+  const ready=await read(),attack=owner.locator('#attack'),expectedDamage=4;
+  await attack.click();
+  await expect.poll(read).toMatchObject({hp:ready.hp-expectedDamage,actions:ready.actions-1,receipt:null});
+  const beforeMove=await read();
+  await owner.evaluate(()=>moveLyra(1,0));
+  await expect.poll(read).toMatchObject({x:1,actions:beforeMove.actions-1,receipt:null});
+  await owner.getByRole('button',{name:'End turn / Orb of Ages',exact:true}).click();
+  await owner.waitForFunction(()=>g.extraTurns33621?.active?.Lyra==='LT150');
+  await expect.poll(read).toMatchObject({round:ready.round,x:1,actions:3,receipt:null});
+  await attack.click();
+  await expect.poll(read).toMatchObject({hp:beforeMove.hp-expectedDamage-1,actions:2,receipt:{round:ready.round,eventId:expect.any(String)}});
+  const first=await read();
+  if(multi){
+   const events=await owner.evaluate(()=>enemyAudit1074.commands.filter(row=>row.message.type==='COMBAT_COMMAND')
+    .flatMap(row=>row.message.data.enemyEvents1074||[]).filter(event=>event.attack?.isAttack));
+   expect(events).toHaveLength(2);
+   expect(events[0].attack.skirmishShot1061).toBeUndefined();
+   expect(events[1]).toMatchObject({incoming:expectedDamage,afterDamage:expectedDamage+1,attack:{
+    eventId:first.receipt.eventId,skirmishShot1061:{round:ready.round,minimum:1,withoutBonus:expectedDamage}}});
+   await reload(room,0);
+  }else{
+   const file=await owner.evaluate(()=>buildSaveFile('Skirmish Shot spent'));
+   await owner.reload({waitUntil:'domcontentloaded'});
+   await owner.waitForFunction(()=>window.ascEnemyRuntime1074?.ready()&&window.ascStatus33627?.ready()&&window.ascPhaseSync33625?.ready());
+   await observe(owner);
+   await owner.evaluate(saved=>{lobbyClose();applyLoadedSave(saved)},file);
+  }
+  expect(await read()).toEqual(first);
+  expect(await owner.evaluate(()=>g.enemyRules1074.receipts.skirmishShot1061.Lyra)).toEqual(first.receipt);
+  await attack.click();
+  await expect.poll(read).toEqual({...first,hp:first.hp-expectedDamage,actions:first.actions-1});
+  await info.attach('skirmish-shot-purchase-move-save',{body:JSON.stringify({ready,beforeMove,first,last:await read()},null,2),contentType:'application/json'});
+ }finally{await room.close()}
+});
+
 test('Solo: Cave Entrance blocks a one-connection Ranged Attack in either direction, until True Sight',async({browser})=>{
  const room=await setup(browser,{party:['Rowan'],tiles:{'1,0':{id:'L012',name:'Cave Entrance',terrain:'Cave'}},enemies:[{id:'E001',key:'1,0'}]});
  try{
