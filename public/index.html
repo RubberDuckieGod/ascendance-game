@@ -1376,10 +1376,10 @@ function heroDefeated(hero){
 }
 function heroMaxHp(hero){return hero==='Lyra'?(g.lyra?.maxHp||8):hero==='Seraphine'?(g.seraphine?.maxHp||11):14}
 function livingHeroSharesLocation(hero){let p=heroPos(hero);return partyHeroes().some(h=>h!==hero&&!heroDefeated(h)&&heroPos(h).x===p.x&&heroPos(h).y===p.y)}
-function handleHeroZero(hero){
+function handleHeroZero(hero,{hasLivingAlly}={}){
  if(!isPartyHero(hero)||!heroDefeated(hero))return;
  ensureCampaign();let prior=g.campaign.heroFates[hero];if(prior?.status==='Lost'||prior?.status==='Downed')return;
- if(livingHeroSharesLocation(hero)){
+ if(hasLivingAlly??livingHeroSharesLocation(hero)){
    g.campaign.heroFates[hero]={status:'Downed',quest:g.campaign.currentQuest,day:g.campaign.day};
    log(`HERO DOWN: ${hero} reaches 0 Health, but another living Hero is in the same Location. ${hero} survives and keeps Level, XP, gear, and Items.`);
  }else{
@@ -3316,7 +3316,7 @@ function genericQuestAction(kind){let qid=g.campaign.currentQuest,q=genericQuest
  else if(qid==='Q009'&&kind==='primary'&&t?.id==='L023'&&!q.flags.rolandFreed){q.flags.rolandFreed=true;q.flags.rolandHero=h;spendHeroActions(h,1);spawnQuestEnemies(t,[['E011',1],['E002',1],['E001',1]]);log(`Q009: ${h} frees Captain Roland. Execution Track stops.`)}
  else {log(`${qid}: no workbook-defined 1-Action objective interaction is available here.`);return}checkGenericQuestObjective();render();mpScheduleState()}
 function genericQuestEndWorldPhase(){let qid=g?.campaign?.currentQuest,d=QUEST_RUNTIME_DATA[qid];if(!d||campaignDowntimeActive())return;let q=genericQuestState();if(q.resolved)return;if(qid==='Q006'&&q.flags.pens&&!partyHeroes().some(h=>{let p=heroPos(h),e=questTileEntry('L023');return e&&p.x===e.x&&p.y===e.y})&&Math.floor(Math.random()*6)+1===6){q.counters.captive=Math.max(0,(q.counters.captive||0)-1);q.counters.executed=(q.counters.executed||0)+1;log(`Q006: a captive Prisoner is executed (${q.counters.executed}/4).`)}if(qid==='Q008'&&(q.counters.engines||0)>0){q.counters.wall=Math.max(0,(q.counters.wall??6)-(q.counters.engines||0));log(`Q008 BOMBARDMENT: Stonebrook Wall Track ${q.counters.wall}/6.`)}if(qid==='Q009'&&q.flags.roland&&!q.flags.rolandFreed){q.counters.execution=Math.max(0,(q.counters.execution??5)-1);log(`Q009 EXECUTION TRACK: ${q.counters.execution}/5.`)}checkGenericQuestObjective()}
-function checkGenericQuestObjective(){let qid=g?.campaign?.currentQuest,d=QUEST_RUNTIME_DATA[qid];if(!d)return;let q=genericQuestState();if(q.resolved)return;if(partyAllDefeated()){q.resolved=true;log(`${qid} FAILED: all Heroes are defeated.`);resolveQuestAttempt('Failed');return}if(qid==='Q004'){let camp=questTileEntry('L019'),chief=camp&&(camp.t.enemies||[]).some(e=>e.hp>0&&(e.enemyId==='E010'||/War Chief/i.test(e.name)));if(camp&&!chief){q.resolved=true;log('Q004 COMPLETE: Goblin War Camp revealed and War Chief defeated.');resolveQuestAttempt('Completed')}}if(qid==='Q005'&&!(mpMode==='remote'&&mpRoom)&&window.ascQ005Supply1061?.victory?.(g)){q.resolved=true;log('Q005 COMPLETE: all Supply Crates destroyed and the Goblin War Chief defeated.');resolveQuestAttempt('Completed')}if(qid==='Q006'){if((q.counters.executed||0)>=4){q.resolved=true;log('Q006 FAILED: 4 Prisoners executed.');resolveQuestAttempt('Failed')}else if((q.counters.rescued||0)>=4){let cap=Object.values(g.tiles).some(t=>(t.enemies||[]).some(e=>e.hp>0&&(e.enemyId==='E006'||/Captain/i.test(e.name))));if(!cap){q.resolved=true;log('Q006 COMPLETE.');resolveQuestAttempt('Completed')}}}if(qid==='Q007'&&(q.counters.destroyed||0)>=3){q.resolved=true;log('Q007 COMPLETE: all 3 Supply Wagons destroyed.');resolveQuestAttempt('Completed')}if(qid==='Q008'&&(q.counters.wall??6)<=0){q.resolved=true;log('Q008 FAILED: Stonebrook Wall Track reaches 0.');resolveQuestAttempt('Failed')}if(qid==='Q009'){if((q.counters.execution??5)<=0&&!q.flags.rolandFreed){q.resolved=true;log('Q009 FAILED: Execution Track reaches 0.');resolveQuestAttempt('Failed')}else if(q.flags.rolandFreed){let p=heroPos(q.flags.rolandHero);if(p.x===0&&p.y===0){q.resolved=true;log('Q009 COMPLETE: Captain Roland reaches Stonebrook.');resolveQuestAttempt('Completed')}}}if(qid==='Q011'){let throne=questTileEntry('L021');if(throne&&livingEnemies(throne.t).length===0){q.resolved=true;log('Q011 COMPLETE: Throne Room reached and cleared.');resolveQuestAttempt('Completed')}}}
+function checkGenericQuestObjective(){let qid=g?.campaign?.currentQuest,d=QUEST_RUNTIME_DATA[qid];if(!d)return;let q=genericQuestState();if(q.resolved)return;if(partyAllDefeated()){q.resolved=true;log(`${qid} FAILED: all Heroes are defeated.`);resolveQuestAttempt('Failed');return}if(qid==='Q004'){let camp=questTileEntry('L019'),chief=camp&&(camp.t.enemies||[]).some(e=>e.hp>0&&(e.enemyId==='E010'||/War Chief/i.test(e.name)));if(camp&&!chief){q.resolved=true;log('Q004 COMPLETE: Goblin War Camp revealed and War Chief defeated.');resolveQuestAttempt('Completed')}}if(qid==='Q005'&&!(mpMode==='remote'&&mpRoom)&&window.ascQ005Supply1061?.victory?.(g)){q.resolved=true;log('Q005 COMPLETE: all Supply Crates destroyed and the Goblin War Chief defeated.');resolveQuestAttempt('Completed')}if(qid==='Q006'){if((q.counters.executed||0)>=4){q.resolved=true;log('Q006 FAILED: 4 Prisoners executed.');resolveQuestAttempt('Failed')}else if((q.counters.rescued||0)>=4){let cap=Object.values(g.tiles).some(t=>(t.enemies||[]).some(e=>e.hp>0&&(e.enemyId==='E006'||/Captain/i.test(e.name))));if(!cap){q.resolved=true;log('Q006 COMPLETE.');resolveQuestAttempt('Completed')}}}if(qid==='Q007'&&(q.counters.destroyed||0)>=3){q.resolved=true;log('Q007 COMPLETE: all 3 Supply Wagons destroyed.');resolveQuestAttempt('Completed')}if(qid==='Q008'&&(q.counters.wall??6)<=0){q.resolved=true;log('Q008 FAILED: Stonebrook Wall Track reaches 0.');resolveQuestAttempt('Failed')}if(qid==='Q009'){if(q.flags.rolandFreed&&q.counters.rolandHp===0){q.resolved=true;log('Q009 FAILED: Captain Roland is defeated.');resolveQuestAttempt('Failed')}else if((q.counters.execution??5)<=0&&!q.flags.rolandFreed){q.resolved=true;log('Q009 FAILED: Execution Track reaches 0.');resolveQuestAttempt('Failed')}else if(q.flags.rolandFreed){let p=heroPos(q.flags.rolandHero);if(p.x===0&&p.y===0){q.resolved=true;log('Q009 COMPLETE: Captain Roland reaches Stonebrook.');resolveQuestAttempt('Completed')}}}if(qid==='Q011'){let throne=questTileEntry('L021');if(throne&&livingEnemies(throne.t).length===0){q.resolved=true;log('Q011 COMPLETE: Throne Room reached and cleared.');resolveQuestAttempt('Completed')}}}
 function renderQuestObjective(){
  let box=$('#questObjectiveStatus'),beacon=$('#lightBeacon'),fire=$('#q001Fire'),vill=$('#q001Villager'),wagon=$('#q002MoveWagon'),strongbox=$('#q002Strongbox'),ret=$('#campaignRetreatTop');if(!box)return;ensureCampaign();
  let qid=g.campaign.currentQuest||'Q003';
@@ -3799,7 +3799,9 @@ function drawRevealConsumable3232(hero){
  return c
 }
 function resolveLocationReveal(t,x,y,hero){
- if(!t||t.revealResolved)return;t.revealResolved=true;
+ if(!t||t.revealResolved)return;
+ if(t.id==='L033'&&!(mpMode==='remote'&&mpRoom))window.ascEnemyRuntime1074?.lavaVentReveal(key(x,y),hero);
+ t.revealResolved=true;
  let text=t.reveal||'None.';log(`REVEAL EFFECT — ${t.name}: ${text}`);
  if(t.id==='L001'){let q=chooseConnectedEnemyForReveal(x,y,'Fresh Tracks');if(q){q.en.locationMovePenaltyRound=g.round;q.en.locationMovePenalty=1;log(`Fresh Tracks: ${q.en.name} gets −1 Movement until end of Round ${g.round}.`)}}
  else if(t.id==='L002'){addHeroCondition(hero,'Hidden');log(`Concealing Brush: ${hero} gains Hidden.`)}
@@ -4597,6 +4599,8 @@ async function endTurn(){
  }
  if(window.ascEnemyRuntime1074?.ready())await ascEnemyRuntime1074.phaseEnd();
  q002EndEnemyPhase();if(questResolutionEpoch3283!==roundEpoch3283)return;checkQ001Objective();if(questResolutionEpoch3283!==roundEpoch3283)return;q001EndWorldPhase();if(questResolutionEpoch3283!==roundEpoch3283)return;checkQ003Objective();if(questResolutionEpoch3283!==roundEpoch3283)return;q003EndWorldPhase();if(questResolutionEpoch3283!==roundEpoch3283)return;genericQuestEndWorldPhase();if(questResolutionEpoch3283!==roundEpoch3283)return;
+ const lavaHeat=await window.ascEnemyRuntime1074?.lavaVentRoundEnd();
+ if(lavaHeat){encounterCompletion320();checkGenericQuestObjective();if(questResolutionEpoch3283!==roundEpoch3283)return;}
  if(partyAllDefeated()){if(typeof window.victoryExplorationActive3352==='function'&&window.victoryExplorationActive3352()){log('VICTORY EXPLORATION ENDS: all participating Heroes are at 0 Health. The completed Quest remains Completed; normal Hero death/replacement rules apply.');g.phase='End Phase';try{if(typeof proceedAfterQuest32920==='function')proceedAfterQuest32920();else if(g.campaign)g.campaign.downtime=true}catch(_){if(g.campaign)g.campaign.downtime=true}}else g.phase='Defeat'}else{g.phase='End Phase';render();log('END PHASE: unused Hero Actions are lost.');if(isPartyHero('Aldric'))g.actions=0;if(isPartyHero('Lyra'))g.lyra.actions=0;if(isPartyHero('Seraphine'))g.seraphine.actions=0;for(const h of partyHeroes())if(isRuntimeHero(h))runtimeHeroState(h).actions=0;render();g.round++;g.phase='Hero Phase';let perHeroStart33621=(typeof mpMode!=='undefined'&&mpMode==='remote'&&typeof mpConnected==='function'&&mpConnected());if(isPartyHero('Aldric'))g.actions=perHeroStart33621?0:3;if(isPartyHero('Lyra'))g.lyra.actions=perHeroStart33621?0:3;if(isPartyHero('Seraphine'))g.seraphine.actions=perHeroStart33621?0:3;g.lyra.opportunistUsedThisTurn=false;g.lyra.difficultPrepared=false;g.lyra.travelersCharmUsed=false;g.activeHero=(partyHeroes()[0]||g.activeHero||'Aldric');g.armorBuff=0;g.holdLine=false;g.unyielding=false;g.lastBastion=false;if(g.rallyInspiredGranted?.Seraphine)removeHeroCondition('Seraphine','Inspired');g.rallyInspiredGranted={};g.inspired=false;if(g.holdFastInspiredGranted?.Seraphine)removeHeroCondition('Seraphine','Inspired');g.holdFast=false;g.holdFastHeroes=[];g.holdFastMoveProtected={};g.holdFastInspiredGranted={};g.shieldEscort=false;g.lyra.inspired=false;g.lyra.vanishUntargetable=false;g.shadowSignal=false;g.shadowSignalDefeatDrawUsed=false;if(g.seraphine.inspiredGranted?.Seraphine)removeHeroCondition('Seraphine','Inspired');g.seraphine.inspiredGranted={};g.seraphine.attackedSinceTurn=false;g.seraphine.difficultPrepared=false;g.seraphine.blessedAttack=0;g.divineBlessing_Aldric=0;g.divineBlessing_Lyra=0;if(!perHeroStart33621){if(isPartyHero('Aldric'))drawHeroCards(2);if(isPartyHero('Lyra'))drawLyraCards(2);if(isPartyHero('Seraphine'))drawSeraphineCards(2)}for(const h of partyHeroes()){if(isRuntimeHero(h)){let s=runtimeHeroState(h);s.actions=perHeroStart33621?0:3;s.difficultPrepared=false;if(!perHeroStart33621)drawHeroRuntimeCards(h,2)}}let ph=partyHeroes().join(', ');if(perHeroStart33621)log(`Round ${g.round} begins. Choose activation order; each Hero draws and gains 3 Actions when their own turn starts.`);else{log(`DRAW STEP: ${ph} draw 2 cards each.`);log(`Round ${g.round} begins. ${ph} gain 3 Actions each.`)}}render()
 }
 // 3.14.3 — full Hero-card implementation audit
@@ -5816,11 +5820,11 @@ mpEnsureLocalHero3256=function(){
     const sourceId=String(label||'Effect');
     damageOptions={...damageOptions,fallbackBeforeDefeat:globalThis.ascTooAngryToFall1061?.soloChoice(g,sourceId)};
    }
-   const unit=status?.body(g,h),before=Number(st.hp);
+   const unit=status?.body(g,h),before=Number(st.hp),deferHeroFate=status?.deferredHeroFate?.(unit);
    if(status)status.damage(unit,n,damageOptions);else st.hp=Math.max(0,st.hp-n);
    const finish=()=>{
     if(h==='Seraphine')g.seraphine.attackedSinceTurn=true;
-    log(`${label}: ${heroDisplayName(h)} suffers ${before-st.hp} Damage.`);handleHeroZero(h);
+    log(`${label}: ${heroDisplayName(h)} suffers ${before-st.hp} Damage.`);if(!deferHeroFate)handleHeroZero(h);
    };
    if(status)status.afterHeroDamage(unit,finish);else finish();
  };
@@ -10500,7 +10504,12 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
    const savedTile=clone(pLoc),savedSkip=clone(skipLoc||[]),p=ownPending(),standard=p?.kind==='explore'&&cardKey(p.tile)===cardKey(savedTile),op=standard?'EXPLORE_PLACE':'EXPLORE_DIRECT_PLACE';
    if(pLoc.scoutKitRoom1061&&(!standard||o.dir!==pLoc.scoutKitRoom1061))return false;
    const ack=await sendCommand(op,{tileId:cardKey(savedTile),x:o.x,y:o.y,edges:clone(o.edges||{}),skippedIds:savedSkip.map(cardKey)});if(!ack||ack.rejected){log(`ROOM EXPLORE: placement rejected${ack?.reason?` — ${ack.reason}`:''}.`);return}
-   if(ack.exploration)apply(ack.exploration,'explore-place-ack');pLoc=savedTile;skipLoc=[];const beforeOrder=(g.pool||[]).map(cardKey),out=placeBefore.call(this,o),afterOrder=(g.pool||[]).map(cardKey);
+   const placed=ack.result?.placed?.tile;
+   const committedHeat=placed?.id==='L033'&&placed.firstReveal33627;
+   if(committedHeat&&ack.heroState)mpHandleMessage({type:'HERO_STATE',room:mpRoom,from:'SERVER',data:ack.heroState});
+   if(ack.exploration)apply(ack.exploration,'explore-place-ack');
+   pLoc=committedHeat?clone(placed):savedTile;skipLoc=[];
+   const beforeOrder=(g.pool||[]).map(cardKey),out=placeBefore.call(this,o),afterOrder=(g.pool||[]).map(cardKey);
    if(JSON.stringify(beforeOrder)!==JSON.stringify(afterOrder))sendCommand('EXPLORE_REORDER_POOL',{order:afterOrder},false);return out;
  };
  function eligibleSearch(tile){return (g.searchDeck||[]).filter(c=>valid(c,tile)).map(cardKey)}
