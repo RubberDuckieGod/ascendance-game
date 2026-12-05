@@ -7,7 +7,7 @@ const rewards=require('../public/quest-rewards-rules-33622.js');
 const encounter=require('../public/encounter-effects-v1070.js');
 const encounterDeck=require('../public/encounter-deck-rules-33624.js');
 const firstVisitCaches=require('../server/first-visit-cache-1061.js');
-const directlySourcedLoot=['LT031','LT037','LT038','LT039','LT040','LT041','LT042','LT043','LT044','LT045','LT047','LT049','LT051','LT052','LT070','LT072','LT073','LT093','LT094','LT098','LT100','LT106','LT135','LT155','LT160'];
+const directlySourcedLoot=['LT031','LT037','LT038','LT039','LT040','LT041','LT042','LT043','LT044','LT045','LT047','LT049','LT051','LT052','LT054','LT070','LT072','LT073','LT093','LT094','LT098','LT100','LT106','LT135','LT155','LT160'];
 
 function game(){
  return {gold:10,phase:'End Phase',partyHeroes:['Rowan','Lyra'],inventory:{Rowan:[]},campaign:{downtime:true,currentQuest:'Q003',day:4,lastQuestOutcome:{quest:'Q003',day:4,outcome:'Failed'}}};
@@ -1146,4 +1146,23 @@ test('Goblin Tooth migration honors existing physical supply and seals the bound
  const restored=JSON.parse(JSON.stringify(g));
  rules.migrateExpandedMaterialStock(restored);
  assert.deepEqual(restored,g);
+});
+
+test('Heavy Crossbow spends physical Spider Silk and transfers available Uncommon Equipment at an actual Forge',()=>{
+ const g=crafter('CR015');
+ g.campaign.professionMastery3280={Blacksmithing:2};
+ g.heroRuntimeStates={Rowan:{x:0,y:0,hp:10,actions:2}};
+ g.tiles={'0,0':{id:'L000',name:'Stonebrook',revealed:true,enemies:[]}};
+ g.equipmentDecks={Uncommon:[]};
+ g.lootDeck=['LT054'];
+ assert.match(rules.craftState(g,'Rowan','CR015').error,/one available card in the Uncommon Equipment Deck/);
+ unchangedAfterError(g,()=>rules.craft(g,'Rowan','CR015'));
+ g.equipmentDecks.Uncommon.push('EQ054','EQ079');
+ const result=rules.craft(g,'Rowan','CR015');
+ assert.equal(result.goldSpent,40);
+ assert.deepEqual(g.lootDiscard,['LT039','LT039','LT043','LT043','LT054']);
+ assert.deepEqual(g.lootDeck,['LT054']);
+ assert.deepEqual(g.equipmentDecks.Uncommon,['EQ079']);
+ assert.deepEqual(g.inventory.Rowan,[{key:'equipment:EQ054',kind:'equipment',id:'EQ054',qty:1}]);
+ assert.equal(g.heroRuntimeStates.Rowan.actions,2);
 });
