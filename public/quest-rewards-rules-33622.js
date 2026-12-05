@@ -516,6 +516,7 @@
   if(!SPECS[qid])return {error:'Quest rewards are not authored for this Quest.'};
   if(qid!==String(c.currentQuest||''))return {error:'Quest completion does not match the current Quest.'};
   if(qid==='Q036'&&(!mountainHeartChoices.includes(options.mountainHeartChoice)||!mountainHeartReady(before)))return {error:'Resolve the Mountain Heart choice before completing Q036.'};
+  if(qid==='Q038'&&before.roomAuthority3300&&!worldRules()?.q038Ready(before))return {error:'Recover the Cure Ingredients before completing Q038.'};
   if(qid==='Q048'&&(!hollowBloomChoices.includes(options.hollowBloomChoice)||!hollowBloomReady(before)))return {error:'Resolve the Hollow Bloom choice before completing Q048.'};
   if(qid==='Q060'){
    const proof=drownedTideReady(before)&&drownedTide.readEvidence(before);
@@ -616,7 +617,8 @@
   let general=Number(rep.general||0);
   if(Number(trial.reputation||0)+general<6)general+=forgottenKingCrownBonus(before,after,found.quest,rep);
   trial.reputation=Number(trial.reputation||0)+general;c.factionReputation3342??={};
-  for(const [key,value]of Object.entries(rep))if(key!=='general'&&conditionalFaction(after,found.quest,key)){c.factionReputation3342[key]=Math.max(-5,Math.min(6,Number(c.factionReputation3342[key]||0)+value));faction[key]=value}
+  const rewardEvidence=found.quest==='Q038'&&before.roomAuthority3300?before:after;
+  for(const [key,value]of Object.entries(rep))if(key!=='general'&&conditionalFaction(rewardEvidence,found.quest,key)){c.factionReputation3342[key]=Math.max(-5,Math.min(6,Number(c.factionReputation3342[key]||0)+value));faction[key]=value}
   const random=options.random||Math.random,first=alive[0]||party(before)[0];
   let recipients=[];
   if(row.equip?.endsWith('Each'))recipients=(found.quest==='Q060'?alive:party(before)).map(h=>({hero:h,rarity:row.equip.slice(0,-4)}));
@@ -633,6 +635,11 @@
   const trophies=provenGoblinVictory&&settleGoblinTrophies(trial,'Q012-victory',receipt.day,{actor:options.actor});
   c.questRewardEquipmentOwed33622=[...(c.questRewardEquipmentOwed33622||[]),...owed];
   const final={...receipt,gold,xpByHero,reputation:general,factionReputation:faction,equipment:awards,pendingEquipment:owed,questItems:banner?[ancientBanner]:row.item?[row.item]:[]};
+  if(found.quest==='Q038'&&rewardEvidence.campaign.c34Quest?.flags?.optional?.nemi===true){
+   before.campaign.c4FirstCureDistilled=true;
+   before.campaign.c4MasterHerbalistSaved=true;
+   final.nemiRescued=true;
+  }
   if(writ){
    final.q012HeroWrit1061=writ;
    if(writ.status==='awarded')final.questItems.push(heroWrit);
@@ -666,6 +673,10 @@
   if(!before?.campaign||!after?.campaign)return after;
   after.campaign.questRewardReceipts33622=clone(before.campaign.questRewardReceipts33622||{});
   after.campaign.questRewardEquipmentOwed33622=clone(before.campaign.questRewardEquipmentOwed33622||[]);
+  for(const field of ['c4FirstCureDistilled','c4MasterHerbalistSaved']){
+   if(instance(before)===instance(after)&&before.campaign[field]===true)after.campaign[field]=true;
+   else delete after.campaign[field];
+  }
   if(instance(before)===instance(after)){
    if(before.campaign.q005WarChiefSignet1061)after.campaign.q005WarChiefSignet1061=clone(before.campaign.q005WarChiefSignet1061);
    else delete after.campaign.q005WarChiefSignet1061;

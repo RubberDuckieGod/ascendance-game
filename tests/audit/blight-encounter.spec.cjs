@@ -4,8 +4,9 @@ const {spawn}=require('node:child_process'),{once}=require('node:events');
 
 // Only initial conditions are supplied by the fixture. Drawing, choosing a card,
 // resolving, syncing and reconnecting use the game's real browser/room paths.
-function prepareBlight({emptyHand=false,scope=false,apart=false,armor=null,actorHero='Rowan',reaction=false,reactionId='H012-013',blight=2,fatal=false,severity=4,bystanderGarruk=false,bystanderConditions=[]}={}){
+function prepareBlight({emptyHand=false,scope=false,apart=false,armor=null,actorHero='Rowan',reaction=false,reactionId='H012-013',blight=2,fatal=false,severity=4,bystanderGarruk=false,bystanderConditions=[],formula=false}={}){
  g.campaign.c4Blight=blight;g.round=2;
+ if(formula)g.partyQuestItems=['LT173'];
  const row=structuredClone(ENCS.find(c=>c.id==='EN061'));if(!row)throw Error('Missing authored EN061');
  // Author fixed Severity in the fixture deck, not in the First Visit client command.
  row.fixedSeverity=severity;g.encDeck=[row];g.encDiscard=[];
@@ -76,7 +77,7 @@ async function setup(browser,server,mode,options={}){
  for(let i=0;i<count;i++){const c=await browser.newContext();room.contexts.push(c);const p=await c.newPage();room.pages.push(p);await open(p,server.url,room)}
  await room.pages[0].evaluate(({prepare,online,code,options})=>{
   const old=init;init=function(){const result=old.apply(this,arguments);(0,eval)('('+prepare+')')(options);return result};
-  init('Q037',options.bystanderGarruk?['Rowan','Garruk']:options.scope?['Rowan','Aldric','Lyra','Seraphine']:[options.actorHero||'Rowan']);lobbySetMultiplayerControls(online?'remote':'local',code,options.actorHero||'Rowan');lobbyClose();
+  init(options.formula?'Q039':'Q037',options.bystanderGarruk?['Rowan','Garruk']:options.scope?['Rowan','Aldric','Lyra','Seraphine']:[options.actorHero||'Rowan']);lobbySetMultiplayerControls(online?'remote':'local',code,options.actorHero||'Rowan');lobbyClose();
   if(online){mpFreshNewGame32529=true;mpConnect()}
  },{prepare:prepareBlight.toString(),online,code:room.code,options});
  if(online){
@@ -128,6 +129,24 @@ async function rejoin(room,server){
  await page.evaluate(({code,hero})=>{lobbySetMultiplayerControls('remote',code,hero);mpConnect()},{code:room.code,hero:room.actorHero||'Rowan'});
  await page.waitForFunction(()=>mpJoinReady&&mpSocket?.readyState===WebSocket.OPEN&&document.body.dataset.ascAdventureActive==='1');return page;
 }
+
+test('Bloomward Formula: room EN061 suppression skips damage, Patch and lethal Reaction',async({browser})=>{
+ test.setTimeout(90000);const server=await isolatedServer();let room;
+ try{
+  room=await setup(browser,server,'online two clients',{formula:true,bystanderGarruk:true,severity:6});
+  const page=room.pages[0],before=await savedSnapshot(page);
+  await drawAndResolve(page,6);
+  const game=await canonical(page),after=inspectBlight(game);
+  expect(after.heroes.Garruk).toEqual(before.heroes.Garruk);
+  expect(after.heroes.Rowan).toEqual(before.heroes.Rowan);
+  expect(after.patches).toBe(0);
+  expect(after.herbCount).toBe(1);
+  expect(game.partyQuestItems).toEqual(['LT173']);
+  expect(game.campaign.c34Quest.flags.firstCureHazard33624).toMatch(/^Q039:/);
+  expect(room.dialogs).toEqual([]);
+  expect(room.errors).toEqual([]);
+ }finally{if(room)await room.close();await server.close()}
+});
 
 for(const mode of ['offline solo','online one Hero','online two clients'])for(const severity of [2,4,6,7])test(`Blight Spores: ${mode}, Severity ${severity} applies its actual effects and Herb reward`,async({browser},info)=>{
  test.setTimeout(90000);const server=await isolatedServer();let room;const measured={mode,severity};

@@ -299,6 +299,99 @@ const MOUNTAIN_HEART_OPENING={quest:'Q036',round:1,phase:'Hero Phase',location:'
 const mountainWard=(index,hp)=>({id:`L124#${index}`,location:'L124',hp,max:2});
 const forgeLord={id:'E067',hp:28,max:28};
 
+function prepareHerbalistCheckpoint(){
+ const party=[...g.partyHeroes];init('Q038',party);
+ const start=g.tiles['0,0'],briar=g.pool.find(tile=>tile.id==='L132'),glade=g.pool.find(tile=>tile.id==='L138');
+ if(start.id!=='L127'||!legal(briar,heroPos(party[0])).length||legal(glade,heroPos(party[0])).length){
+  throw Error('The printed Q038 opening must allow Briar Gate and gate Moonherb Glade.');
+ }
+ const prior={quest:'Q037',event:'WE013',day:1,outcome:'Completed'};
+ Object.assign(g.campaign,{instanceId32537:'bloomward-q038',currentQuest:'Q038',activeEvent:'WE013',day:2,history:[prior],
+  questStatus:{Q037:'Completed',Q038:'Available',Q039:'Available'},lastQuestOutcome:prior,c4Blight:3,downtime:false});
+ const route=['L132','L133','L137','L138'];
+ for(const [index,id] of route.entries()){
+  const position=g.pool.findIndex(tile=>tile.id===id),[tile]=g.pool.splice(position,1);
+  g.tiles[`${index+1},0`]={...tile,visited:true,revealed:true,revealResolved:true,enemies:[]};
+ }
+ const quest=g.campaign.c34Quest;
+ quest.flags.revealed=Object.fromEntries(route.map(id=>[id,true]));
+ if(party.length===1&&Object.keys(quest.objectives).join(',')!=='L138#0')throw Error('Q038 Solo needs one printed ingredient at L138.');
+ if(party.length>1)quest.objectives['L137#0'].hp=0;
+ const actor=runtimeHeroState('Rowan');Object.assign(actor,{x:4,y:0,actions:3,hp:9});
+ g.round=3;g.phase='Hero Phase';g.activeHero='Rowan';render();
+}
+
+function inspectBloomward(game=g){
+ const quest=game.campaign;
+ return {formula:game.partyQuestItems.filter(id=>id==='LT173'),stock:game.lootDeck.filter(id=>id==='LT173'),
+  status:quest.questStatus.Q038,cure:quest.c4FirstCureDistilled===true,saved:quest.c4MasterHerbalistSaved===true,blight:quest.c4Blight,
+  reputation:quest.factionReputation3342?.lanternApothecary||0,
+  receipt:Object.values(quest.questRewardReceipts33622||{}).find(row=>row.quest==='Q038')||null};
+}
+
+test('Bloomward Formula: Q038 pays for the solo Ingredient and the Formula ignores exactly one Q039 hazard',async({page})=>{
+ await open(page);
+ await page.evaluate(source=>{init('Q001',['Rowan']);(0,eval)('('+source+')')();lobbySetMultiplayerControls('local','LOCAL-BLOOMWARD','Rowan');lobbyClose();render()},prepareHerbalistCheckpoint.toString());
+ const actions=page.locator('#questObjectivePanel');
+ await expect(actions.getByRole('button',{name:'Rescue Nemi · 1 Action'})).toBeVisible();
+ await actions.getByRole('button',{name:'Recover Cure Ingredient · 1 Action'}).click({timeout:8000});
+ await expect.poll(()=>page.evaluate(inspectBloomward)).toMatchObject({formula:['LT173'],stock:[],status:'Completed',cure:false,saved:false,blight:3,reputation:0});
+ const proceed=page.locator('#questTransition').getByRole('button',{name:/Proceed to Downtime/i});
+ if(await proceed.isVisible())await proceed.click({timeout:8000});
+ const firstVisit=page.locator('#firstVisitDialog1061[open]');
+ const decline=firstVisit.getByRole('button',{name:/^(Decline this feature|No eligible option — continue)$/});
+ if(await decline.isVisible())await decline.click({timeout:8000});
+ await page.locator('#questTransition').getByRole('button',{name:/^Begin Q039/}).click({timeout:8000});
+ await page.locator('#questNarrativeBegin3341').click({timeout:8000});
+ await expect.poll(()=>page.evaluate(()=>({quest:g.campaign.currentQuest,phase:g.phase,ended:g.campaign.campaignEnded})),{timeout:9000})
+  .toMatchObject({quest:'Q039',phase:'Hero Phase'});
+ await page.evaluate(()=>{
+  const sd=SEARCH.find(card=>card.id==='SD048'),en=ENCS.find(card=>card.id==='EN061');
+  if(!sd||!en)throw Error('Missing printed Q039 hazards.');
+  g.searchDeck=[structuredClone(sd)];g.encDeck=[{...structuredClone(en),fixedSeverity:7}];g.forceNextEncounterSeverity320=7;
+  const index=g.pool.findIndex(tile=>tile.id==='L137'),[fungal]=g.pool.splice(index,1);
+  const placement=legal(fungal,heroPos('Rowan')).find(option=>option.x===1&&option.y===0);
+  if(!placement)throw Error('Fungal Hollow needs its printed open route.');
+  g.tiles['1,0']={...fungal,edges:placement.edges,enemies:[],enc:true,visited:false,revealed:true,revealResolved:true};
+  g.heroRuntimeStates.Rowan.actions=3;render();
+ });
+ if(await decline.isVisible())await decline.click({timeout:8000});
+ await page.locator('#search').click({timeout:8000});
+ await expect(page.locator('#searchName')).toContainText('Poisonous Spores');
+ await page.locator('#resolveSearch').click({timeout:8000});
+ expect(await page.evaluate(()=>({poison:ascStatusRules33627.has(runtimeHeroState('Rowan'),'Poisoned'),used:g.campaign.c34Quest.flags.firstCureHazard33624,count:g.tiles['0,0'].searchCount})))
+  .toMatchObject({poison:false,used:expect.any(String),count:1});
+ const save=await page.evaluate(()=>buildSaveFile('Bloomward Formula used'));
+ await page.reload({waitUntil:'domcontentloaded'});
+ await page.waitForFunction(()=>window.ascQuestTransition33626?.ready(),null,{timeout:8000});
+ await page.evaluate(payload=>{lobbySetMultiplayerControls('local','LOCAL-BLOOMWARD','Rowan');lobbyClose();applyLoadedSave(payload)},save);
+ const hp=await page.evaluate(()=>runtimeHeroState('Rowan').hp);
+ await page.locator('.tile[data-key="1,0"] .tname').click({timeout:8000});
+ await expect(page.locator('#encName')).toContainText('Blight Spores');
+ await page.locator('#resolveEnc').click({timeout:8000});
+ await expect.poll(()=>page.evaluate(()=>[runtimeHeroState('Rowan').hp,g.tiles['1,0'].blightPatches33624,g.partyQuestItems.filter(id=>id==='LT173').length])).toEqual([hp-1,1,1]);
+});
+
+test('Bloomward Formula: Q038 room records a paid Nemi rescue separately from the Ingredient reward',async({browser})=>{
+ const connected=await room(browser,2,{fromDisk:true,orderedJoin:true,prepare:prepareHerbalistCheckpoint,restoreRound:3});
+ const [host,peer]=connected.pages;
+ try{
+  await host.evaluate(()=>ascRoomTurn33618.claim());
+  await host.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Rowan');
+  const actions=host.locator('#questObjectivePanel');
+  await actions.getByRole('button',{name:'Rescue Nemi · 1 Action'}).click();
+  await expect.poll(async()=>{
+   const state=await canonical(host);return [state.campaign.c34Quest.flags.optional?.nemi,state.campaign.c4Blight,state.heroRuntimeStates.Rowan.actions];
+  }).toEqual([true,2,2]);
+  expect(await host.evaluate(inspectBloomward)).toMatchObject({formula:[],status:'Available',cure:false});
+  await actions.getByRole('button',{name:'Recover Cure Ingredient · 1 Action'}).click();
+  const expected={formula:['LT173'],stock:[],status:'Completed',cure:true,saved:true,blight:2,reputation:1,receipt:expect.objectContaining({quest:'Q038',nemiRescued:true,questItems:['LT173']})};
+  await expect.poll(()=>peer.evaluate(inspectBloomward)).toMatchObject(expected);
+  const saved=JSON.parse(fs.readFileSync(path.join(server.dir,`${connected.code}.json`),'utf8')).state.game;
+  expect(inspectBloomward(saved)).toMatchObject(expected);
+ }finally{await connected.close()}
+});
+
 function prepareIronspineQuest({quest,event,site,enemy=null,items=[]}){
  init(quest,['Aldric','Lyra']);
  const instance='ironspine-loot-'+quest;

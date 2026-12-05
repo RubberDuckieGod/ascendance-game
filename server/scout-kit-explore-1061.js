@@ -14,9 +14,9 @@ const owned=p=>p?.kind===kind||p?.kind==='explore'&&p.scoutKit1061===true;
 
 function legalPlacements(g,h,tile,chosenDirection,origin=status.position(g,h)){
  if(!origin||!locations.cardId(tile)||locations.locationInPlay(g,tile)||
-    !locations.q056BeaconVaultAvailable(g,tile)||!locations.q059LocationAvailable(g,tile)||!locations.q063LocationAvailable(g,tile)||!locations.q035LocationAvailable(g,tile))return [];
+    !locations.q056BeaconVaultAvailable(g,tile)||!locations.q059LocationAvailable(g,tile)||!locations.q063LocationAvailable(g,tile)||!locations.q035LocationAvailable(g,tile)||!locations.q038LocationAvailable(g,tile))return [];
  const from=g.tiles?.[`${origin.x},${origin.y}`],allows=terms(tile);
- if(!revealed(from)||!((from.can||[]).some(term=>allows.includes(term))||locations.q009RouteLink(g,from,tile)||locations.q055RouteLink(g,from,tile)||locations.q060RouteLink(g,from,tile)))return [];
+ if(!revealed(from)||!((from.can||[]).some(term=>allows.includes(term))||locations.q009RouteLink(g,from,tile)||locations.q038RouteLink(g,from,tile)||locations.q055RouteLink(g,from,tile)||locations.q060RouteLink(g,from,tile)))return [];
  const result=[];
  for(const [i,dir] of directions.entries()){
   if(chosenDirection&&dir!==chosenDirection||!open(from.edges?.[dir]))continue;

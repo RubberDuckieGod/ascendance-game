@@ -166,6 +166,25 @@ function chooseTooAngry(f){
  const lossId=R.preview(f.g,f.p,f.choice).plan.token;
  return stage(f,(g,h,n,unavoidable)=>Status.heroDamage(g,h,n,{unavoidable,beforeDefeat:TooAngry.decideAtLethalDamage(g,{sourceId:'EN061',lossId,choose:()=>physical})}));
 }
+test('The Q039 Formula skips damage and leaves lethal Reactions and Hazard Equipment unspent',()=>{
+ const f=garrukBlight(6),{g,p,choice}=f;
+ p.hero='Aldric';g.activeHero='Aldric';g.hero={x:0,y:0};
+ g.campaign.currentQuest='Q039';g.campaign.c34Quest={id:'Q039',flags:{}};
+ g.partyQuestItems=['LT173'];g.equipped.Garruk={Armor:'EQ085'};
+ const {plan}=R.preview(g,p,choice);
+ assert.equal(plan.cureIgnored,true);
+ assert.equal(O.canonicalTooAngry(g,plan).receipt,undefined);
+ const out=stage(f,()=>assert.fail('the ignored Hazard reached the damage pipeline'));
+ const settled=O.validate(g,p,choice,out);
+ assert.equal(settled.error,undefined);
+ assert.deepEqual(settled.trial.heroRuntimeStates.Garruk,g.heroRuntimeStates.Garruk);
+ assert.equal(settled.trial[TooAngry.field],undefined);
+ assert.equal(settled.trial.tiles['0,0'].blightPatches33624,undefined);
+ assert.equal(R.bloomwardAvailable(settled.trial),false);
+ assert.deepEqual(settled.trial.partyQuestItems,['LT173']);
+ out.game.heroRuntimeStates.Garruk.equipmentLoot33612={eq085Enc:'Q039:1:0'};
+ assert.ok(O.validate(g,p,choice,out).error);
+});
 test('Blight commits Garruk’s exact post-mitigation Too Angry to Fall receipt',()=>{
  for(const severity of [4,6]){
   const f=garrukBlight(severity),before=structuredClone(f.g),out=chooseTooAngry(f),result=O.validate(f.g,f.p,f.choice,out);

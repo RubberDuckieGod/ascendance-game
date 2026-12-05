@@ -2500,7 +2500,7 @@ function livingEnemies(t){return (t.enemies||[]).filter(e=>e.hp>0)}
 function isDifficult(t){return (t.traits||[]).includes('Difficult Terrain')} function engaged(){return livingEnemies(cur()).length>0} function busy(){return !!(pLoc||pSearch||pEnc||scoutKitLocalOffer1061()||window.ascRoomScoutKitPending1061?.()||window.ascTomeOffer1061?.())}
 function envTerms(t){return [t.terrain,t.type,...(t.traits||[])].filter(Boolean)}
 function accepts(a,b){let bt=envTerms(b);return (a.can||[]).some(x=>bt.includes(x))}
-function originCompatible(origin,newTile){const rules=window.ascLocationQuestRules33627;return accepts(origin,newTile)||rules?.q009RouteLink(g,origin,newTile)||rules?.q055RouteLink(g,origin,newTile)||rules?.q060RouteLink(g,origin,newTile)}
+function originCompatible(origin,newTile){const rules=window.ascLocationQuestRules33627;return accepts(origin,newTile)||rules?.q009RouteLink(g,origin,newTile)||rules?.q038RouteLink(g,origin,newTile)||rules?.q055RouteLink(g,origin,newTile)||rules?.q060RouteLink(g,origin,newTile)}
 function displayedRequiredConnection(t){if(g.campaign?.currentQuest==='Q003'&&t.id==='L049')return 'Ancient Ruins';return window.ascLocationQuestRules33627?.q060RouteLink(g,'L198',t)?'Leviathan Heart':t.required||'—'}
 function requiredSatisfied(t,x,y,e,origin){
  const rules=window.ascLocationQuestRules33627,route=rules?.q003PortalRequiredConnection(g,t,x,y,e,origin)??rules?.caveEntranceRequiredConnection(g,t,x,y,e,origin)??rules?.q009RouteRequiredConnection(g,t,x,y,e,origin)??rules?.q055RequiredConnection(g,t,x,y,e)??rules?.q059RequiredConnection(g,t,x,y,e)??rules?.q060RequiredConnection(g,t,x,y,e)??rules?.q035RequiredConnection(g,t,x,y,e);
@@ -2522,7 +2522,7 @@ function touchingLegal(t,x,y,e,exploreDir){
  }
  return true
 }
-function legal(t,origin=activePos()){if(window.ascLocationQuestRules33627?.q035LocationAvailable(g,t)===false)return [];if(t?.id&&Object.values(g.tiles||{}).some(placed=>placed?.id===t.id))return [];let a=[],originTile=g.tiles[key(origin.x,origin.y)];if(!originTile)return a;DIR.forEach(d=>{
+function legal(t,origin=activePos()){if(window.ascLocationQuestRules33627?.q035LocationAvailable(g,t)===false||window.ascLocationQuestRules33627?.q038LocationAvailable(g,t)===false)return [];if(t?.id&&Object.values(g.tiles||{}).some(placed=>placed?.id===t.id))return [];let a=[],originTile=g.tiles[key(origin.x,origin.y)];if(!originTile)return a;DIR.forEach(d=>{
  if(!originTile.edges[d])return;
  let [dx,dy]=V[d],x=origin.x+dx,y=origin.y+dy;
  if(g.tiles[key(x,y)])return;
@@ -4963,7 +4963,8 @@ function searchResolveWorkbook(state,c,t){let h=state.hero,id=c.id,trigger=null;
  case'SD036':searchHeroesAt(state.x,state.y).forEach(x=>searchHeal(x,1,c.name));t.noExploreRound=g.round;break;case'SD037':searchLookExploration(3);break;
  case'SD038':case'SD040':if(id==='SD040'&&heroHasCondition(h,'Guarded'))searchDrawHero(h,1);else searchAddCond(h,'Guarded');break;case'SD039':searchAddCond(h,'Inspired');break;
  case'SD041':searchLookEncounter(1);break;case'SD042':case'SD066':case'SD081':g.searchNextEncounterMod=-1;break;case'SD043':t.searchArmorBuffRound=g.round;log('Prepared Position: Heroes here gain +1 Armor against the first damaging attack this round.');break;
- case'SD044':searchActions(h,1);break;case'SD045':searchDrawHero(h,1);break;case'SD046':searchAddCond(h,'Rooted');break;case'SD047':searchDamage(h,1,c.name);break;case'SD048':searchAddCond(h,'Poisoned');break;
+ case'SD044':searchActions(h,1);break;case'SD045':searchDrawHero(h,1);break;case'SD046':searchAddCond(h,'Rooted');break;case'SD047':searchDamage(h,1,c.name);break;
+ case'SD048':if(window.ascBlightEncounterRules33624?.spendBloomward(g,id))log('Bloomward Tonic Formula ignores Poisonous Spores.');else searchAddCond(h,'Poisoned');break;
  case'SD049':searchDamage(h,1,c.name);searchActions(h,-1);break;case'SD050':searchDamage(h,1,c.name);trigger={mod:0};break;case'SD051':searchHeroesAt(state.x,state.y).forEach(x=>searchDamage(x,1,c.name));break;
  case'SD052':searchHeroesAt(state.x,state.y).forEach(x=>searchAddCond(x,'Slowed'));break;case'SD053':searchAddCond(h,'Rooted');break;case'SD054':searchHeroState(h).movementEndedRound=g.round;break;case'SD055':searchAddCond(h,'Burning');break;
  case'SD056':searchAddCond(h,'Weakened');drawSearchLootForHero(h,t);break;case'SD057':g.gold+=10;trigger={mod:0};break;case'SD058':t.rubbleSearch=true;break;case'SD059':searchDamage(h,1,c.name);searchHeroState(h).noHealUntilTurnEnd=true;break;
@@ -10592,6 +10593,17 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
    if(cardKey(pSearch.card)==='SD001')return resolveHiddenCache();
    const searchId=cardKey(pSearch.card);
    if(searchId==='SD062'||searchId==='SD072')return resolveEncounterSearch1061(searchId);
+   if(searchId==='SD048'&&g.campaign?.currentQuest==='Q039'){
+    const ack=await sendCommand('SEARCH_RESOLVE',{},true);
+    if(!ack||ack.rejected)return false;
+    const result=ack.result?.poisonousSpores;
+    if(!result)return false;
+    if(ack.state)mpHandleMessage({type:'STATE',room:mpRoom,from:'SERVER',data:ack.state});
+    if(ack.heroState)mpHandleMessage({type:'HERO_STATE',room:mpRoom,from:'SERVER',data:ack.heroState});
+    if(ack.exploration)apply(ack.exploration,'poisonous-spores');
+    log(result.ignored?'Bloomward Tonic Formula ignores Poisonous Spores.':result.poisoned?'Poisonous Spores: the searching Hero gains Poisoned.':'Poisonous Spores resolves.');
+    return true;
+   }
    // Commit the Search exactly once in the room BEFORE local reward resolution. This makes
    // Search count permanent and frees the room prompt before a Search card starts an Encounter.
    const ack=await sendCommand('SEARCH_RESOLVE',{},true);if(!ack||ack.rejected)return false;

@@ -149,6 +149,10 @@ function validate(g,p,choice,outcome,{authorizedBystander}={}){
    const cards=newDiscard(b,a);if(cards.length>4||cards.some(c=>!reactionIds.has(c.id)))return {error:'Only damage-window Reaction cards may be spent by Blight.'};
    spent.set(h,{cards,cost:cards.reduce((n,c)=>n+Math.max(0,Number(c.cost)||0),0)});
   }
+  if(result.plan.cureIgnored&&(
+   !same(expected.equipped,out.equipped)||
+   party.some(h=>spent.get(h).cards.length||!same(body(expected,h)?.equipmentLoot33612,body(out,h)?.equipmentLoot33612))
+  ))return {error:'An ignored Bloomward Hazard cannot spend damage Reactions or Equipment.'};
   const tooAngryError=settleTooAngry(g,out,accepted,result.plan,spent,authorizedBystander);
   if(tooAngryError)return {error:tooAngryError};
   const used=id=>party.some(h=>spent.get(h).cards.some(c=>c.id===id));

@@ -1944,6 +1944,38 @@ function moveQ035Lift(g,hero,{ally,toKey},options={}){
   enemyEntries1074:movers.map(h=>({hero:h,fromKey,toKey}))};
 }
 
+function q038Quest(g){return g?.campaign?.currentQuest==='Q038'&&g.campaign.c34Quest?.id==='Q038'?g.campaign.c34Quest:null;}
+function q038Ingredients(q){return Object.values(q?.objectives||{}).filter(token=>['L137','L138'].includes(token.loc)&&token.max===1);}
+function q038Ready(g){
+ const quest=q038Quest(g),ingredients=q038Ingredients(quest);
+ return !!quest&&ingredients.some(token=>token.loc==='L138')&&ingredients.every(token=>token.hp===0)&&
+  (ingredients.length===2||ingredients.length===1&&party(g).length===1);
+}
+function q038Choices(g,hero,{turnHero=g?.activeHero}={}){
+ const quest=q038Quest(g),unit=body(g,hero),tile=g?.tiles?.[key(pos(g,hero))];
+ if(!quest||quest.resolved||g.campaign.downtime||g.phase!=='Hero Phase'||turnHero!==hero||g.passedHeroes32521?.[hero]||
+    !unit||num(unit.hp)<=0||!tile||tile.revealed===false||tile.faceDown||tile.unrevealed||(tile.enemies||[]).some(enemy=>num(enemy.hp)>0)||
+    S.actionError(unit)||num(unit.actions)-num(unit.attackOnlyActions)<1)return [];
+ const choices=[];
+ if(q038Ingredients(quest).some(token=>token.loc===tile.id&&token.hp>0))choices.push('ingredient');
+ if(tile.id==='L138'&&quest.flags?.optional?.nemi!==true)choices.push('rescue');
+ return choices;
+}
+function resolveQ038Action(g,hero,choice,options={}){
+ if(!q038Choices(g,hero,options).includes(choice))return {error:'Choose a current Q038 objective at a cleared Location and spend 1 general Action.'};
+ const quest=q038Quest(g),tile=g.tiles[key(pos(g,hero))];
+ body(g,hero).actions--;
+ if(choice==='ingredient'){
+  q038Ingredients(quest).find(token=>token.loc===tile.id&&token.hp>0).hp=0;
+  log(options,hero+' collects a Cure Ingredient at '+tile.name+' (1 Action).');
+ }else{
+  ((quest.flags??={}).optional??={}).nemi=true;
+  g.campaign.c4Blight=Math.max(0,num(g.campaign.c4Blight,2)-1);
+  log(options,hero+' rescues Master Herbalist Nemi Vale (1 Action).');
+ }
+ return {cost:1,choice,ready:q038Ready(g),patchChanged:true};
+}
+
 function q030Quest(g){return g?.campaign?.currentQuest==='Q030'&&g.campaign.c34Quest?.id==='Q030'?g.campaign.c34Quest:null}
 function q030Setup(g,{fresh=false,finalize=false}={}){
  const q=q030Quest(g);if(!fresh||!q||q.resolved||q.flags?.revealed?.L109)return {applied:false};const current=g.enemyRules1074?.scope===scope(g)?g.enemyRules1074:null,prior=current?.q030;if(prior?.setup?.finalized||prior?.destroyed?.length||Object.keys(prior?.swings||{}).length||(current?.pending||[]).some(e=>e.sourceId==='Q030')||Object.values(q.objectives||{}).some(o=>o.loc==='L109'&&num(o.hp)!==num(o.max,2)))return {applied:false};const store=state(g);
@@ -1998,6 +2030,15 @@ function preserve(before,next){
   const flags=next.campaign.c34Quest.flags??={},reached=before.campaign.c34Quest.flags?.q035CoreReached;
   if(reached)flags.q035CoreReached=reached;else delete flags.q035CoreReached;
  }
+ const q038=q038Quest(before);
+ if(q038){
+  if(!q038Quest(next))next.campaign.c34Quest=clone(q038);
+  const current=next.campaign.c34Quest;
+  current.objectives=clone(q038.objectives);
+  const optional=(current.flags??={}).optional??={};
+  if(q038.flags?.optional?.nemi===true)optional.nemi=true;else delete optional.nemi;
+  next.campaign.c4Blight=before.campaign.c4Blight;
+ }
  const q052=q052Quest(before);
  if(q052){
   if(!q052Quest(next))next.campaign.c56Quest=clone(q052);
@@ -2047,5 +2088,5 @@ function preserve(before,next){
   }
  }
 }
-return {version:'10.74',C,A,B,S,M,scope,phaseToken,stormwovenUsed,markStormwoven,preserveStormwoven,encounter,enemyId,recordCraftingDefeat,state,uid,caveEnemyRevealed,all,find,body,pos,key,party,edges,oakQuarterstaffTarget,objectives,context,normalHero,normalEnemy,heroEffects,buffs,apply,applyPlan,run,pieceEvent,phaseStart,phaseEnd,activationStart,activationEnd,heroStart,heroEnd,heroMoved,removeHeroStatus,moveCost,moveUnit,enemyArmor,enemyAttackPenalty,attackMods,damageEnemy,nightglassFade,caltropsEntry,entryLoot1061,recover,objectiveArmor,objectiveDamage,objectiveAfterDamage,q052RevealSection,q052RepairEligibility,resolveQ052Repair,q052SectionTarget,q052AttackSection,q052PhaseOutcome,q052EndEnemyPhase,q054BellHealth,q054BellEligibility,resolveQ054Bell,q054Pending,q054ResolveChoice,q054EndEnemyPhase,q054VictoryEvidence,q054VerifyPhaseVictory,q054ValidatePhase,q055EndEnemyPhase,q055StormReceipt,q055ValidateStormPhase,q055RevealChainworks,q055IsGuard,q055RecordGuardDefeat,q055RecoverChainworksGuards,q055ValidateGuardPhase,q057AnchorHealth,q057RecoverTrench,q057RevealTrench,q057AnchorEligibility,resolveQ057Anchor,q057IsBoss,q057EndEnemyPhase,q057VictoryEvidence,q057VerifyPhaseVictory,q057ValidatePhase,q059IsGuard,q059RevealDeepheart,q059RecoverDeepheart,q059RecoverCrushed,q059DeepheartClear,q059VictoryEvidence,q059VerifyPhaseVictory,q059EndEnemyPhase,q059DescentReceipt,q059ValidatePhase,q060ChainHealth,q060BindOpening,q060RecoverOpening,q060IsBoss,q060DeepChainEligibility,resolveQ060DeepChain,q060VictoryEvidence,q060VerifyPhaseVictory,q060ValidatePhase,q056SegmentIds,q056NormalizeSegments,q056RestoreEligibility,resolveQ056Segment,q056RevealBeaconVault,q056VictoryEvidence,q056ValidatePhase,q058SiteStatus,q058NeedsChoice,q058NormalizeSites,q058ChooseSites,q058SaveSiteEligibility,resolveQ058Site,q058VictoryEvidence,q058CrisisReceipt,q058EndEnemyPhase,q058ValidatePhase,resolveQ048Root,q048RecoveryEligibility,recoverQ048Trinket,resolveQ033Node,q035LiftOptions,moveQ035Lift,q030Setup,q030RevealEnemies,q030DamageLock,q030ResolveChoice,q030Pending,interactionOptions,interact,encounterEnd,reconcileTethers,preserve,expire,effectKey};
+return {version:'10.74',C,A,B,S,M,scope,phaseToken,stormwovenUsed,markStormwoven,preserveStormwoven,encounter,enemyId,recordCraftingDefeat,state,uid,caveEnemyRevealed,all,find,body,pos,key,party,edges,oakQuarterstaffTarget,objectives,context,normalHero,normalEnemy,heroEffects,buffs,apply,applyPlan,run,pieceEvent,phaseStart,phaseEnd,activationStart,activationEnd,heroStart,heroEnd,heroMoved,removeHeroStatus,moveCost,moveUnit,enemyArmor,enemyAttackPenalty,attackMods,damageEnemy,nightglassFade,caltropsEntry,entryLoot1061,recover,objectiveArmor,objectiveDamage,objectiveAfterDamage,q052RevealSection,q052RepairEligibility,resolveQ052Repair,q052SectionTarget,q052AttackSection,q052PhaseOutcome,q052EndEnemyPhase,q054BellHealth,q054BellEligibility,resolveQ054Bell,q054Pending,q054ResolveChoice,q054EndEnemyPhase,q054VictoryEvidence,q054VerifyPhaseVictory,q054ValidatePhase,q055EndEnemyPhase,q055StormReceipt,q055ValidateStormPhase,q055RevealChainworks,q055IsGuard,q055RecordGuardDefeat,q055RecoverChainworksGuards,q055ValidateGuardPhase,q057AnchorHealth,q057RecoverTrench,q057RevealTrench,q057AnchorEligibility,resolveQ057Anchor,q057IsBoss,q057EndEnemyPhase,q057VictoryEvidence,q057VerifyPhaseVictory,q057ValidatePhase,q059IsGuard,q059RevealDeepheart,q059RecoverDeepheart,q059RecoverCrushed,q059DeepheartClear,q059VictoryEvidence,q059VerifyPhaseVictory,q059EndEnemyPhase,q059DescentReceipt,q059ValidatePhase,q060ChainHealth,q060BindOpening,q060RecoverOpening,q060IsBoss,q060DeepChainEligibility,resolveQ060DeepChain,q060VictoryEvidence,q060VerifyPhaseVictory,q060ValidatePhase,q056SegmentIds,q056NormalizeSegments,q056RestoreEligibility,resolveQ056Segment,q056RevealBeaconVault,q056VictoryEvidence,q056ValidatePhase,q058SiteStatus,q058NeedsChoice,q058NormalizeSites,q058ChooseSites,q058SaveSiteEligibility,resolveQ058Site,q058VictoryEvidence,q058CrisisReceipt,q058EndEnemyPhase,q058ValidatePhase,resolveQ048Root,q048RecoveryEligibility,recoverQ048Trinket,resolveQ033Node,q035LiftOptions,moveQ035Lift,q038Ready,q038Choices,resolveQ038Action,q030Setup,q030RevealEnemies,q030DamageLock,q030ResolveChoice,q030Pending,interactionOptions,interact,encounterEnd,reconcileTethers,preserve,expire,effectKey};
 });

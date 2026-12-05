@@ -15,6 +15,7 @@ function cardZones(game,h){if(h==='Aldric')return {hand:game.heroHand||[],discar
 function body(game,h){return h==='Aldric'?game:h==='Lyra'?game.lyra:h==='Seraphine'?game.seraphine:game.heroRuntimeStates?.[h]||game.extraHeroes?.[h]}
 function choose(p){
  const h=heroOf(p),plan=rules().preview(g,p,{}).plan,choice={};
+ if(plan?.cureIgnored)return choice;
  if(plan?.requiresChoice||plan?.band===0){
   const hand=plan?.hand||cardZones(g,h).hand;
   if(hand.length){
@@ -32,7 +33,7 @@ function renderPlan(){
  const plan=rules()?.preview(g,pEnc,{}).plan;if(!plan||!panel)return;
  if(!note){note=document.createElement('div');note.id='blightSeverityNote33624';note.className='muted';note.style.marginTop='8px';panel.appendChild(note)}
  const band=['1–2','3–4','5–6','7+'][plan.band],text=pEnc.card[['a','b','c','d'][plan.band]]||'';
- const effect=document.querySelector('#encEffect');if(effect)effect.textContent=plan.cureIgnored?'First Cure Distilled ignores this Spore Hazard.':text;
+ const effect=document.querySelector('#encEffect');if(effect)effect.textContent=plan.cureIgnored?'Bloomward Tonic Formula ignores this Spore Hazard.':text;
  note.textContent=`Resolves the Severity ${band} effect.${plan.scaled?' Blight pressure makes the first Spore Hazard this Quest one band stronger.':''} Reward: 1 Moonleaf (Herb material).`;
 }
 function stage(p,choice){
