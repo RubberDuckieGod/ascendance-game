@@ -1070,6 +1070,21 @@ function divineResolveCombatEncounter1061(g,enemy){
  const token=Object.hasOwn(enemy,divineResolveEnemyScope1061)?enemy[divineResolveEnemyScope1061]:enemy.encounterToken;
  return healingSummons33627.divineResolveEncounter(g,{encounterToken:token});
 }
+function typedDivineResolveCredit1061(before,trial,hero,receipts,context){
+ if(!mechanics33621.equipped(trial,hero,'EQ024'))return undefined;
+ const enemies=enemyMap3301(before);
+ return enemy=>{
+  if(Number(enemy.hp)!==0||enemy._killOwner32521||enemy.noXp1074||enemy.noLoot1074)return;
+  enemy._killOwner32521=enemy._heroKillCredited32519=hero;
+  const kills=trial.heroKills3259??={};kills[hero]=Number(kills[hero]||0)+1;
+  const enemyId=enemy.roomEnemyId3301,original=enemies.get(enemyId)?.enemy;
+  if(!(Number(original?.hp)>0)||original._killOwner32521)return;
+  const encounter=divineResolveCombatEncounter1061(before,original);
+  if(!encounter||trial.divineResolve1061?.includes(encounter))return;
+  const amount=healingSummons33627.divineResolve(trial,hero,enemy,{...context,encounter,actor:hero});
+  if(trial.divineResolve1061?.includes(encounter))receipts.push({hero,enemyId,amount});
+ };
+}
 function preserveDivineResolveEnemyScopes1061(current,next,freshAttempt){
  const prior=freshAttempt?new Map():enemyMap3301(current);
  for(const tile of Object.values(next.tiles||{}))for(const enemy of tile?.enemies||[]){
@@ -5512,6 +5527,7 @@ wss.on('connection',ws=>{
    else if(cmd.op==='FINISH_RAPID'){const ms=mechanics33621.hero(g,hero);if(!ms.rapidPendingId)result={error:'No Rapid Fire action is pending.'};else{delete ms.rapidPendingId;t.pendingByHero[hero]=false;result={finished:true}}}
    else{
     const trial=clone3301(g);setHeroActions3300(trial,hero,t.actions[hero]);
+    const typedDivineResolve=[];
     if(earthbreakerChoice){
      const target=maulOfTheMountain1061.pending(trial,hero).find(offer=>offer.id===cmd.offerId)?.target;
      const enemy=target&&enemyWorld1074.find(trial,target,false),beforeHp=Number(enemy?.en.hp||0);
@@ -5546,6 +5562,7 @@ wss.on('connection',ws=>{
      const battles=C1058.battleBefore(g),evidence=partyResources1058.balances(g).evidence;
      const log=message=>{const history=trial.adventureLog??=[];history.unshift(message);history.length=Math.min(history.length,250)};
      const random=()=>crypto.randomInt(0,0x100000000)/0x100000000,context={turnHero:t.turnHero,passed:t.passed?.[hero],pending,commandId:id,log,random};
+     context.credit=typedDivineResolveCredit1061(g,trial,hero,typedDivineResolve,{log,random,commandId:id});
      result=withEnemyRules1074(trial,()=>{
       if(lucienStorm)return lucienStorm1061.resolve(trial,hero,cmd,{...context,prompts:pending});
       if(kaelBeyond)return kaelBeyond1061.resolve(trial,hero,cmd,{...context,pendingEffect:pending});
@@ -5579,8 +5596,9 @@ wss.on('connection',ws=>{
      const battles=C1058.battleBefore(g),evidence=partyResources1058.balances(g).evidence;
      const log=message=>{const history=trial.adventureLog??=[];history.unshift(message);history.length=Math.min(history.length,250)};
      const random=()=>crypto.randomInt(0,0x100000000)/0x100000000;
+     const credit=typedDivineResolveCredit1061(g,trial,hero,typedDivineResolve,{log,random,commandId:id});
      result=withEnemyRules1074(trial,()=>rowanOneShot1061.resolve(trial,hero,cmd,{turnHero:t.turnHero,
-      passed:t.passed?.[hero],pending,commandId:id,log,random}));
+      passed:t.passed?.[hero],pending,commandId:id,log,random,credit}));
      if(!result.error){
       rememberVerifiedAttack1061(trial,hero,id);
       for(const hit of result.enemyDamage){
@@ -5610,8 +5628,9 @@ wss.on('connection',ws=>{
        r.enemyActivation1074||pendingEnemyActivation1074(g));
      const log=message=>{const history=trial.adventureLog??=[];history.unshift(message);history.length=Math.min(history.length,250)};
      const random=()=>crypto.randomInt(0,0x100000000)/0x100000000;
+     const credit=typedDivineResolveCredit1061(g,trial,hero,typedDivineResolve,{log,random,commandId:id});
      result=withEnemyRules1074(trial,()=>nightSovereign1061.resolve(trial,hero,cmd,
-       {room:true,turnHero:t.turnHero,passed:t.passed?.[hero],pending,log,random}));
+       {room:true,turnHero:t.turnHero,passed:t.passed?.[hero],pending,log,random,credit}));
      if(!result.error&&result.enemyDamage.length){
       const encounterBefore=encounterCompletion33627.capture(g),battles=C1058.battleBefore(trial),evidence=partyResources1058.balances(trial).evidence;
       for(const hit of result.enemyDamage){
@@ -5901,6 +5920,7 @@ wss.on('connection',ws=>{
      if(!result.error&&cmd.op==='REST'&&result.heal>0){const actual=heroHpRead3303(trial,hero)-hpBefore,heal=blightRules33624.reduceHealing(trial,hero,actual);if(heal!==actual){heroHpWrite3303(trial,hero,hpBefore+heal);result.heal=heal;result.patchChanged=true}}
     }
     if(!result.error)result=canonicalEnemyEntry1074(g,trial,hero,result);
+    if(!result.error&&typedDivineResolve.length)result.divineResolve=typedDivineResolve;
     const directDivineDefeat=damageConsumable1089||['COMMAND_BONE_SERVANT','FIRE_TURRET'].includes(cmd.op)||cmd.op==='PLAY_HEAL_SUMMON'&&cmd.cardId==='H007-006';
     if(directDivineDefeat&&!result.error&&result.killed&&mechanics33621.equipped(trial,hero,'EQ024')){
      const enemy=enemyMap3301(g).get(result.enemyId)?.enemy;
