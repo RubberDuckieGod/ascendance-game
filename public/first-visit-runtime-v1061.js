@@ -23,12 +23,17 @@ function trackCacheDraw(gg){
  if(!p?.card||p.roomAuthority3305||p.roomWaiting3305||!p.origin)return;
  const {x,y,firstVisitCacheFollowUp1061}=p.origin;
  const tileKey=p.firstVisitTileKey||x+','+y,tile=gg.tiles?.[tileKey];
- if(!R.cacheName(tile))return;
+ const workshop=R.workshopName?.(tile);
+ if(!R.cacheName(tile)&&!workshop)return;
  let row=cacheEntries(gg)[tile.id];
  if(p.source==='First Visit'&&!row){
   const recipient=p.origin.hero||p.hero||p.roomHero3300||hero();
   if(!recipient)return;
   row=cacheEntries(gg,true)[tile.id]={tileKey,hero:recipient,stage:'draw',priorTokens:encounterTokens(gg)};
+  if(workshop){
+   row.locationId=tile.id;
+   row.encounterSerial=`${R.scope(gg)}:${tileKey}:${p.card.id}`;
+  }
  }
  if(row?.tileKey!==tileKey||row.stage!=='draw'||(p.source!=='First Visit'&&firstVisitCacheFollowUp1061!==tileKey))return;
  // The committed discard carries this marker through all Encounter resolvers and save files.
@@ -38,11 +43,12 @@ function settleLocalCaches(gg){
  trackCacheDraw(gg);
  if(typeof pEnc!=='undefined'&&pEnc)return false;
  if(gg.phase==='Defeat'||gg.campaign?.downtime||gg.campaign?.campaignEnded)return false;
- const rows=Object.values(cacheEntries(gg)).filter(row=>row.stage!=='resolved');
+ const rows=Object.values(cacheEntries(gg)).filter(row=>row.stage==='draw'||row.stage==='combat');
  if(!rows.length)return false;
  const tokens=encounterTokens(gg);let changed=false;
  for(const row of rows){
-  const tile=gg.tiles?.[row.tileKey];if(!R.cacheName(tile))continue;
+  const tile=gg.tiles?.[row.tileKey],workshop=R.workshopName?.(tile);
+  if(!R.cacheName(tile)&&!workshop)continue;
   if(row.stage==='draw'){
    const discard=gg.encDiscard||[],index=discard.findIndex(card=>card?.firstVisitCacheDraw1061===row.tileKey);
    if(index<0)continue;
@@ -61,7 +67,13 @@ function settleLocalCaches(gg){
   }
   if(row.enemyTokens.some(token=>tokens.includes(token)||token===gg.activeEncounter320?.token))continue;
   (gg.encDiscard??=[]).push(...(row.heldCards||[]));delete row.heldCards;
-  row.stage='resolved';delete row.enemyTokens;
+  delete row.enemyTokens;
+  if(workshop){
+   row.stage='ready';
+   msg(`${workshop}: the First Visit Encounter is clear. ${row.hero} can choose one reward at the Forge.`);
+   R.finish(gg,row.tileKey);changed=true;continue;
+  }
+  row.stage='resolved';
   row.reward=R.cacheReward(gg,tile,row.hero,{drawLoot:(state,recipient,source)=>drawLootForHero(recipient,{
    tile:source,canGain:card=>R.cacheLootFits(state,recipient,card.id,card.stack)
   })?.id});
@@ -69,10 +81,30 @@ function settleLocalCaches(gg){
  }
  return changed;
 }
+function workshopAt(gg,tileKey){
+ const row=online()?gg.firstVisitCaches1061?.entries?.L035:cacheEntries(gg).L035;
+ return row?.tileKey===tileKey?row:null;
+}
+function claimLocalWorkshop(gg,h,{option,encounterSerial33621}){
+ const pos=globalThis.ascStatusRules33627?.position(gg,h),k=pos&&`${pos.x},${pos.y}`,tile=gg.tiles?.[k];
+ const row=workshopAt(gg,k);
+ if(!R.workshopName?.(tile)||row?.stage!=='ready'||row.hero!==h||row.encounterSerial!==encounterSerial33621||
+    gg.phase!=='Hero Phase'||gg.campaign?.downtime||gg.campaign?.campaignEnded||pending()||!R.clear(tile)||
+    !(Number(globalThis.ascStatusRules33627?.body(gg,h)?.hp)>0))return {error:'The workshop reward is not available to this Hero here.'};
+ const reward=R.workshopReward(gg,tile,h,option,{random:Math.random});
+ if(reward.error)return reward;
+ row.reward=reward;
+ row.stage='resolved';
+ const names=reward.itemIds.map(id=>lootById(id)?.name||equipmentById(id)?.name||id);
+ msg(`${reward.name}: ${h} gains ${names.join(' and ')}.`);
+ window.render?.();window.mpScheduleState?.();
+ return {workshop:reward};
+}
 function send(args){
  const gg=game(),h=hero();if(!gg)return Promise.resolve({error:'No active Quest.'});
  if(!connected())return Promise.resolve({error:'Reconnect to the room first.'});
  if(!online()){
+  if(args.feature==='L035'&&args.action==='workshop')return Promise.resolve(claimLocalWorkshop(gg,h,args));
   const trial=copy(gg);let result;try{result=R.execute(trial,h,args,{turnHero:currentTurn(),random:Math.random})}catch(_){result={error:'Invalid First Visit choice.'}}
   if(!result.error){Object.assign(gg,trial);if(result.fvMove){const m=result.fvMove,pos=globalThis.ascStatusRules33627.position(gg,m.hero),[x,y]=m.to.split(',').map(Number),[fx,fy]=m.from.split(',').map(Number);pos.x=fx;pos.y=fy;window.enterHeroLocation?.(m.hero,x,y,'FIRST VISIT MOVE')}if(result.fvDamage?.some(x=>x.removed)){window.encounterCompletion320?.();window.q001AfterEnemyDefeat?.();window.checkQ003Objective?.()}window.render?.();window.mpScheduleState?.()}return Promise.resolve(result)
  }
@@ -81,6 +113,46 @@ function send(args){
 }
 function make(tag,txt){const e=document.createElement(tag);if(txt!=null)e.textContent=txt;return e}
 function btn(txt,fn){const e=make('button',txt);e.type='button';e.onclick=fn;return e}
+async function claimWorkshop(record,option,box){
+ if(busy)return;
+ busy=true;
+ for(const button of box.querySelectorAll('button'))button.disabled=true;
+ try{
+  const result=await send({feature:'L035',action:'workshop',option,encounterSerial33621:record.encounterSerial});
+  if(result.error){msg(result.error);return}
+  const reward=result.workshop||result.reward;
+  if(reward?.itemIds?.length){
+   const notice=document.getElementById('lootNotice');
+   const names=reward.itemIds.map(id=>lootById(id)?.name||equipmentById(id)?.name||id);
+   if(notice){notice.replaceChildren(make('b',reward.name),make('div',names.join(' · ')));notice.classList.remove('hidden')}
+  }
+ }finally{busy=false;schedule()}
+}
+function workshopPanel(gg,h,tile,tileKey){
+ const title=R.workshopName?.(tile);if(!title)return null;
+ const box=make('section');box.id='forgottenForgeWorkshop1061';box.style.cssText='padding:9px;margin:8px 0;border:1px solid #7a6945;border-radius:7px';
+ box.append(make('strong',title));
+ const record=workshopAt(gg,tileKey);
+ if(record?.stage==='ready'&&record.hero===h){
+  box.append(make('div','Choose one reward from the Forgotten Forge.'));
+  const available=connected()&&!busy&&!pending()&&gg.phase==='Hero Phase'&&!gg.campaign?.downtime&&!gg.campaign?.campaignEnded&&R.clear(tile)&&Number(globalThis.ascStatusRules33627?.body(gg,h)?.hp)>0;
+  const list=make('div');list.style.cssText='display:grid;gap:6px;margin-top:6px';
+  for(const option of R.workshopOptions(gg,tile,h)){
+   const button=btn(option.label,()=>void claimWorkshop(record,option.id,box));
+   button.dataset.forgottenForgeReward=option.id;
+   button.disabled=!available||!option.available;
+   if(option.reason){
+    const explanation=make('div',option.reason);explanation.className='muted';
+    list.append(button,explanation);
+   }else list.append(button);
+  }
+  box.append(list);
+ }else{
+  const text=record?.stage==='resolved'?'Reward claimed.':record?.stage==='ready'?`The workshop reward is reserved for ${record.hero}.`:record?'Finish the First Visit Encounter to open the workshop.':tile.visited?'The workshop was available on the first visit.':'Finish the First Visit Encounter to open the workshop.';
+  const note=make('div',text);note.className='muted';box.append(note);
+ }
+ return box;
+}
 function close(){if(dialog?.open)try{dialog.close()}catch(_){}dialog?.remove();dialog=null;currentOffer=null;lastSignature=''}
 async function commit(o,action,extra={}){if(busy)return;busy=true;try{const out=await send({feature:o.id,action,...extra});if(out?.error){msg(out.error);if(dialog?.open){const e=dialog.querySelector('[data-fv-error]');if(e)e.textContent=out.error}return}close()}finally{busy=false;schedule()}}
 function show(o){
@@ -116,9 +188,11 @@ function show(o){
 function menuOpen(){const e=document.getElementById('gameLobby');return !!e&&!e.hidden&&!e.classList.contains('hidden')&&getComputedStyle(e).display!=='none'}
 function panel(gg){
  const h=hero(),pos=typeof heroPos==='function'?heroPos(h):null,t=pos&&gg?.tiles?.[pos.x+','+pos.y],f=R.catalog[t?.id],host=document.getElementById('locPanel');if(!host)return;
- host.querySelector('#firstVisitPanel1061')?.remove();if(!f?.title)return;
+ host.querySelector('#firstVisitPanel1061')?.remove();host.querySelector('#forgottenForgeWorkshop1061')?.remove();
+ const workshop=t&&workshopPanel(gg,h,t,`${pos.x},${pos.y}`);if(workshop)host.append(workshop);
+ if(!f?.title)return;
  const box=make('div');box.id='firstVisitPanel1061';box.style.cssText='padding:9px;margin-top:8px;border:1px solid #7a6945;border-radius:7px;background:#201f19;line-height:1.4';
- const state=R.rows(gg)[f.id],ready=options().find(x=>x.id===f.id);
+ const state=R.rows(gg)[f.id],ready=options().find(x=>x.id===f.id&&(f.id!=='L035'||x.stage!=='ready'||x.options?.length));
  box.append(make('strong','First Visit — '+f.title),make('div',f.description));
  const note=make('div',!R.plans[f.id]?'Printed rule — specialized effect not automated yet.':R.campaignUsed(gg,f.id)?'Resolved or declined for this Campaign.':state?.stage==='used'?'Resolved or declined for this Quest.':state?.stage==='expired'?'Window expired.':state?.stage==='waiting'?'Waiting for entry Encounter.':state?.stage==='reserved'?'Action-cost option reserved.':state?'Pending named First Visit.':t.visited?'Previously visited; no retroactive reward.':'Requires a qualifying entry.');
  note.className='muted';box.append(note);
@@ -131,7 +205,10 @@ function tick(){
   R.reconcile(gg);
  }
  panel(gg);if(busy||pending()||!connected())return;
- const o=options().find(x=>x.stage==='steps'||x.stage==='ready');if(o)show(o);else if(dialog&&currentOffer?.stage!=='reserved')close()
+ const available=options();
+ const offer=available.find(x=>x.stage==='steps'||x.stage==='ready'&&x.id!=='L035');
+ const openRepair=currentOffer?.id==='L035'&&available.some(x=>x.id==='L035'&&x.stage==='ready'&&x.options?.length);
+ if(offer)show(offer);else if(dialog&&currentOffer?.stage!=='reserved'&&!openRepair)close()
 }
 function schedule(){if(!scheduled){scheduled=true;setTimeout(tick,30)}}
 function install(){
@@ -161,7 +238,7 @@ function install(){
   const gg=game();
   if(gg&&!online()){
    settleLocalCaches(gg);
-   if(Object.values(cacheEntries(gg)).some(row=>row.stage!=='resolved')){
+   if(Object.values(cacheEntries(gg)).some(row=>row.stage==='draw'||row.stage==='combat')){
     msg('Finish the First Visit Encounter before proceeding to Downtime.');return false;
    }
   }

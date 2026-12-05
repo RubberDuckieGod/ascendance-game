@@ -3,7 +3,7 @@
 const firstVisit=require('../public/first-visit-rules-v1061.js');
 
 const ledger='firstVisitCaches1061';
-const locations=new Set(['L005','L018']);
+const locations=new Set(['L005','L018','L035']);
 const isCache=tile=>locations.has(tile?.id);
 const isRevealed=tile=>tile&&tile.revealed!==false&&!tile.unrevealed&&!tile.faceDown;
 const entries=g=>g?.[ledger]?.entries||{};
@@ -27,10 +27,14 @@ function identify(g,pending){
 function award(g,record,options){
  const tile=g.tiles?.[record.tileKey];
  if(!isRevealed(tile)||tile.id!==record.locationId)return false;
- const reward=firstVisit.cacheReward(g,tile,record.hero,options);
- if(!reward)return false;
+ const workshop=firstVisit.workshopName(tile),reward=workshop?null:firstVisit.cacheReward(g,tile,record.hero,options);
+ if(!workshop&&!reward)return false;
  (g.encDiscard??=[]).push(...(record.heldCards||[]));
  delete record.heldCards;
+ if(workshop){
+  record.stage='ready';
+  return true;
+ }
  record.stage='resolved';
  record.reward=reward;
  const log=g.adventureLog??=[];
@@ -67,6 +71,22 @@ function settle(g,options){
  return resolved;
 }
 
+function chooseWorkshop(g,hero,cmd,options){
+ const record=entries(g).L035;
+ if(record?.stage!=='ready'||record.hero!==hero||record.encounterSerial!==cmd.encounterSerial33621){
+  return {error:'Resolve your Forgotten Forge First Visit Encounter before choosing its unclaimed Workshop reward.'};
+ }
+ const tile=g.tiles?.[record.tileKey];
+ const reward=firstVisit.workshopReward(g,tile,hero,cmd.option,options);
+ if(reward.error)return reward;
+ record.stage='resolved';
+ record.reward=reward;
+ const log=g.adventureLog??=[];
+ log.unshift(firstVisit.workshopRewardLog(reward));
+ log.length=Math.min(1000,log.length);
+ return {resolved:true,reward,patchChanged:true};
+}
+
 function preserve(before,next,freshAttempt=false){
  if(!freshAttempt&&before?.[ledger])next[ledger]=structuredClone(before[ledger]);
  else delete next[ledger];
@@ -82,4 +102,4 @@ function clearSeed(state){
 
 function waiting(g){return Object.values(entries(g)).some(record=>record.stage==='waiting');}
 
-module.exports={isCache,identify,entries,bind,settle,preserve,clearSeed,waiting};
+module.exports={isCache,identify,entries,bind,settle,chooseWorkshop,preserve,clearSeed,waiting};

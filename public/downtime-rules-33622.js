@@ -40,7 +40,7 @@
  }
  const mechanics=typeof module==='object'&&module.exports?require('./mechanics-rules-33621.js'):root.ascMechanicsRules33621;
  const isStockRefinement=id=>id==='CR148'||id==='CR149'||id==='CR150'||id==='CR151';
- const reservedEquipmentRarity={CR025:'Rare',CR104:'Legendary'};
+ const reservedEquipmentRarity={CR025:'Rare',CR093:'Epic',CR104:'Legendary'};
  const masterworks=()=>typeof module==='object'&&module.exports?require('./masterworks-downtime-rules-1061.js'):root.ascMasterworksDowntime1061;
  const equipmentRules=()=>typeof module==='object'&&module.exports?require('./equipment-instances-1061.js'):root.ascEquipmentInstances1061;
  const capability=()=>typeof module==='object'&&module.exports?require('./masterworks-downtime-capability-1061.js'):root.ascMasterworksDowntimeCapability1061;
@@ -48,12 +48,8 @@
  const locationQuestRules=()=>typeof module==='object'&&module.exports?require('./location-quest-rules-33627.js'):root.ascLocationQuestRules33627;
  const questRewards=()=>typeof module==='object'&&module.exports?require('./quest-rewards-rules-33622.js'):root.ascQuestRewardRules33622;
  const sourcedLoot=new Set(['LT037','LT038','LT039','LT070','LT093','LT094','LT098','LT100','LT135','LT160']);
- function migrateMaterialStock(g,id,marker,copies){
-  const campaign=g?.campaign;
-  if(!campaign||campaign[marker]===copies||!Array.isArray(g.lootDeck)||
-     g.fixedLootDeck||g.sealedLootDeck||g.scriptedLootDeck)return false;
-  // Both materials originally had two copies. Count spent and held copies as
-  // well as the deck, leaving older inventories and legacy Gather rewards intact.
+ function materialSupplyCount(g,id){
+  const campaign=g.campaign||{};
   const inventories=Object.values(g.inventory||{});
   const shops=[...Object.values(campaign.merchantStock||{}),...Object.values(g.merchantStock||{}),
    ...Object.values(g.tiles||{}).map(tile=>tile?.merchantStock),...Object.values(g.firstVisitCampaign1063?.returns||{})];
@@ -68,13 +64,22 @@
     if(Number.isSafeInteger(quantity)&&quantity>0)count+=quantity;
    }
   }
-  const added=Math.max(0,Math.min(copies-2,copies-count));
+  return count;
+ }
+ function migrateMaterialStock(g,id,marker,previousCopies,copies){
+  const campaign=g?.campaign;
+  if(!campaign||campaign[marker]===copies||!Array.isArray(g.lootDeck)||
+     g.fixedLootDeck||g.sealedLootDeck||g.scriptedLootDeck)return false;
+  // Count spent and held copies as well as the deck, leaving older inventories
+  // and legacy Gather rewards intact.
+  const added=Math.max(0,Math.min(copies-previousCopies,copies-materialSupplyCount(g,id)));
   for(let i=0;i<added;i++)g.lootDeck.push(id);
   campaign[marker]=copies;
   return true;
  }
- const migrateRefinedIronStock=g=>migrateMaterialStock(g,'LT038','refinedIronStock1061',4);
- const migrateSteelIngotStock=g=>migrateMaterialStock(g,'LT039','steelIngotStock1061',6);
+ const migrateRefinedIronStock=g=>migrateMaterialStock(g,'LT038','refinedIronStock1061',2,4);
+ const migrateSteelIngotStock=g=>migrateMaterialStock(g,'LT039','steelIngotStock1061',2,6);
+ const migrateDwarvenSteelStock=g=>migrateMaterialStock(g,'LT100','dwarvenSteelStock1061',1,2);
  const clone=value=>value==null?value:JSON.parse(JSON.stringify(value));
  function token(g){
   const c=g?.campaign||{},o=c.lastQuestOutcome||{};
@@ -253,7 +258,7 @@
   if(rank.indexOf(tier(g,profession))<rank.indexOf(row.tier))return {error:`${profession} Tier ${row.tier} required.`};
   const repairingStrongbox=id==='CR173';
   const needsHighForge=legendary&&(craftSite==='L089'||highForgeLegendaryRecipes.has(id)||g.tiles?.['0,0']?.id==='L089');
-  const needsSite=needsHighForge||sacred||repairingStrongbox||isStockRefinement(id)||id==='CR101'||id==='CR201'||row.tool==='Arcane Forge'||['Forge','Master Forge','Workbench'].includes(row.tool)&&capability()?.enabled(g);
+  const needsSite=needsHighForge||sacred||repairingStrongbox||isStockRefinement(id)||reservedEquipmentRarity[id]||id==='CR101'||id==='CR201'||row.tool==='Arcane Forge'||['Forge','Master Forge','Workbench'].includes(row.tool)&&capability()?.enabled(g);
   const heroSite=needsSite||legendary?craftingToolAt(g,hero,row.tool,craftSite):null;
   const site=legendary&&heroSite?.id!=='L089'?null:heroSite;
   if(needsHighForge&&!site)return {error:legendaryForgeRequirement};
@@ -325,6 +330,12 @@
  }
  function refinementStock(g,recipe){
   const {resultId,result,name}=recipe;
+  const rules=masterworks(),stock=rules?.lootStock(g)||[];
+  if(resultId==='LT100'){
+   if(materialSupplyCount(g,resultId)>2)return {error:`The ${result} stock is inconsistent.`};
+   if(!stock.some(entry=>rules.lootCopyCount(entry,resultId)>0))return {error:`${name} requires one available ${result} in the Loot Deck.`};
+   return {stock,rules};
+  }
   const copies=entry=>refinementCopies(entry,resultId);
   const hasCopy=rows=>Array.isArray(rows)&&rows.some(copies);
   const stash=g.campaign?.partyStash1061?.items;
@@ -333,7 +344,6 @@
    return {error:`The party already has the only printed ${result}.`};
   }
   if(hasCopy(g.lootDiscard))return {error:`The ${result} is in the Loot discard.`};
-  const rules=masterworks(),stock=rules?.lootStock(g)||[];
   if(stock.reduce((sum,entry)=>sum+copies(entry),0)!==1||
      stock.reduce((sum,entry)=>sum+rules.lootCopyCount(entry,resultId),0)!==1){
    return {error:`${name} requires one available ${result} in the Loot Deck.`};
@@ -402,5 +412,5 @@
   if(strongbox)g.campaign.q002=trial.campaign.q002;
   return {...plan,type:'CraftRecipe',choice:clone(state(g).activities[hero]),...(strongbox?{strongboxLootId:strongbox.itemId}:{})};
  }
- return {version:VERSION,token,state,tier,gatherPool,migrateRefinedIronStock,migrateSteelIngotStock,validate,act,recipe,listRecipes:()=>CRAFT_RECIPES.map(clone),craftState,craft,isStockRefinement,firstVisitRecipes,firstVisitCraft,availableTool:craftingToolAt,arcaneForgeUnlocked,legendaryForgeUnlocked,ingredientQuantity,professions:[...PROFESSIONS],types:[...TYPES]};
+ return {version:VERSION,token,state,tier,gatherPool,migrateRefinedIronStock,migrateSteelIngotStock,migrateDwarvenSteelStock,validate,act,recipe,listRecipes:()=>CRAFT_RECIPES.map(clone),craftState,craft,isStockRefinement,firstVisitRecipes,firstVisitCraft,availableTool:craftingToolAt,arcaneForgeUnlocked,legendaryForgeUnlocked,ingredientQuantity,professions:[...PROFESSIONS],types:[...TYPES]};
 });

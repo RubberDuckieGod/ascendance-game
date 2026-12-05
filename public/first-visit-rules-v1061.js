@@ -15,6 +15,9 @@ const clone=v=>v==null?v:JSON.parse(JSON.stringify(v));
 const merchant=()=>dep('./merchant-terrain-rules-33627.js','ascMerchantTerrainRules33627');
 const crafting=()=>dep('./downtime-rules-33622.js','ascDowntimeRules33622');
 const encounterRules=()=>dep('./encounter-deck-rules-33624.js','ascEncounterDeckRules33624');
+const encounterEffects=()=>dep('./encounter-effects-v1070.js','ascEncounterEffects1070');
+const materialStock=()=>dep('./masterworks-downtime-rules-1061.js','ascMasterworksDowntime1061');
+const equipmentStock=()=>dep('./equipment-instances-1061.js','ascEquipmentInstances1061');
 const HUBS=new Set(['L051','L088','L125','L162','L199']);
 const factions={L067:'crownWatch',L068:'archiveSeven',L073:'crownWatch',L075:'lanternConsortium',L088:'forgeCouncil',L089:'forgeCouncil',L091:'deepdelver',L093:'stoneSinger',L126:'eldergroveCircle',L127:'lanternApothecary',L128:'rootwardens',L129:'spiritCourt',L130:'eldergroveCircle',L163:'ashenportAdmiralty',L164:'tidewardens',L165:'freewake',L166:'beaconOrder',L200:'sunspireConcord',L202:'duneWardens',L203:'glasswrights',L204:'firstDawn',L206:'duneWardens'};
 const crisisSites={c4SavedSites:['L126','L127','L129','L130'],c5SavedSites:['L163','L164','L165','L166'],c6SavedSites:['L200','L202','L203','L204']};
@@ -271,6 +274,82 @@ function cacheRewardLog({name,roll,lootId,gold}){
  const results=[draw,gold?`+${gold} Gold`:null].filter(Boolean);
  return `${name}${roll===null?'':` rolled ${roll}`} — ${results.join(', ')||'no reward'}.`;
 }
+const workshopName=tile=>tile?.id==='L035'?'Forgotten Smith’s Workshop':null;
+const workshopRarities=['Common','Uncommon','Rare','Epic','Legendary'];
+function workshopEquipment(g){
+ const carried=Object.values(g.inventory||{}).flat().map(row=>lootId(row));
+ const equipped=[g.equipped,g[equipmentStock()?.field]].flatMap(heroes=>
+  Object.values(heroes||{}).flatMap(slots=>Object.values(slots||{}).flat().map(row=>lootId(row))));
+ const stashed=cards(g.campaign?.partyStash1061?.items).map(row=>lootId(row?.item));
+ const used=new Set([...carried,...equipped,...stashed]);
+ const count=new Map();
+ for(const row of Object.values(g.equipmentDecks||{}).flat()){
+  const id=lootId(row);
+  if(id)count.set(id,(count.get(id)||0)+1);
+ }
+ return workshopRarities.flatMap(rarity=>cards(g.equipmentDecks?.[rarity]).flatMap((id,index)=>{
+  const def=typeof id==='string'&&merchant()?.definition(id,'equipment');
+  return def?.rarity===rarity&&!def.quest&&!def.rewardOnly&&!used.has(id)&&count.get(id)===1?[{id,rarity,index}]:[];
+ }));
+}
+function workshopLoot(g,tile,hero,steelOnly){
+ const rules=materialStock(),defs=encounterEffects().LOOT,counts=new Map();
+ const tags=new Set(['any','exploration',tile.terrain,tile.type,tile.name,...(tile.traits||[])].filter(Boolean).map(tag=>String(tag).toLowerCase()));
+ for(const row of rules.lootStock(g)){
+  const id=lootId(row),def=Object.hasOwn(defs,id)&&defs[id];
+  if(!def||def.quest||def.rewardOnly||(steelOnly?id!=='LT100':!def.tags.some(tag=>tags.has(tag.toLowerCase()))))continue;
+  counts.set(id,(counts.get(id)||0)+rules.lootCopyCount(row,id));
+ }
+ return [...counts].flatMap(([id,stock])=>{
+  const held=cards(g.inventory?.[hero]).filter(row=>row.kind==='loot'&&row.id===id).reduce((n,row)=>n+Number(row.qty||0),0);
+  const room=Number(defs[id].stack||1)-held;
+  return Number.isSafeInteger(stock)&&Number.isSafeInteger(room)&&stock>0&&room>0?[{id,stock,room}]:[];
+ });
+}
+const workshopAt=(g,tile,hero)=>!!workshopName(tile)&&live(g,hero)&&g.tiles?.[keyOf(g,hero)]===tile&&
+ g.phase==='Hero Phase'&&!g.campaign?.downtime&&!g.campaign?.campaignEnded&&
+ tile.revealed!==false&&!tile.unrevealed&&!tile.faceDown&&clear(tile);
+function workshopOptions(g,tile,hero){
+ if(!workshopAt(g,tile,hero))return [];
+ const options=[
+  ['equipment','Draw 1 Equipment Card',workshopEquipment(g).length>0,'No eligible Equipment Card remains.'],
+  ['loot','Draw 2 source-matched Loot cards',workshopLoot(g,tile,hero,false).reduce((n,row)=>n+Math.min(row.stock,row.room),0)>=2,'Two source-matched Loot cards must be available to take this reward.'],
+  ['steel','Gain 1 Dwarven Steel Bar',workshopLoot(g,tile,hero,true).length>0,'No Dwarven Steel Bar is available to this Hero.'],
+ ];
+ return options.map(([id,label,available,reason])=>({id,label,available,...(!available&&{reason})}));
+}
+function workshopReward(g,tile,hero,choice,{random=Math.random}={}){
+ if(!workshopAt(g,tile,hero))return {error:'The Hero who entered must be at the cleared Forgotten Forge during the Hero Phase to choose the Workshop reward.'};
+ const name=workshopName(tile);
+ const pick=total=>{const value=Number(random());return Number.isFinite(value)&&value>=0&&value<1?Math.floor(value*total):-1};
+ if(choice==='equipment'){
+  const stock=workshopEquipment(g);
+  if(!stock.length)return {error:'No eligible Equipment Card remains.'};
+  const chosen=stock[pick(stock.length)];
+  if(!chosen)return {error:'Could not draw an Equipment Card.'};
+  g.equipmentDecks[chosen.rarity].splice(chosen.index,1);
+  g.inventory??={};(g.inventory[hero]??=[]).push({key:'equipment:'+chosen.id,kind:'equipment',id:chosen.id,qty:1});
+  return {name,choice,itemIds:[chosen.id]};
+ }
+ if(choice!=='loot'&&choice!=='steel')return {error:'Choose a printed Workshop reward.'};
+ const count=choice==='loot'?2:1,stock=workshopLoot(g,tile,hero,choice==='steel');
+ if(stock.reduce((n,row)=>n+Math.min(row.stock,row.room),0)<count)return {error:choice==='loot'?
+  'Two source-matched Loot cards must be available to take this reward.':'No Dwarven Steel Bar is available to this Hero.'};
+ const rules=materialStock(),trial={inventory:{[hero]:clone(cards(g.inventory?.[hero]))}};
+ let deck=rules.lootStock(g);
+ const itemIds=[];
+ for(let i=0;i<count;i++){
+  const choices=stock.filter(row=>row.stock>0&&row.room>0),total=choices.reduce((n,row)=>n+row.stock,0);
+  let index=Number.isSafeInteger(total)&&total>0?(choice==='steel'?0:pick(total)):-1;
+  const selected=index<0?null:choices.find(row=>(index-=row.stock)<0);
+  if(!selected||!addLoot(trial,hero,selected.id))return {error:'The Workshop Loot draw could not be completed.'};
+  deck=rules.takeLootCopies(deck,selected.id,1);selected.stock--;selected.room--;itemIds.push(selected.id);
+ }
+ g.lootDeck=deck;
+ (g.inventory??={})[hero]=trial.inventory[hero];
+ return {name,choice,itemIds};
+}
+function workshopRewardLog({name,itemIds}){return `${name} — gained ${itemIds.join(', ')}.`;}
 const terminal=g=>!g?.campaign?.currentQuest||g.campaign.campaignEnded||resource().terminal(g);
 function store(g){const id=scope(g);if(g.firstVisit1061?.scope!==id)g.firstVisit1061={scope:id,entries:{}};return g.firstVisit1061}
 function rows(g){return g?.firstVisit1061?.scope===scope(g)?g.firstVisit1061.entries||{}:{}}
@@ -285,7 +364,7 @@ function entry(g,k,h,{waiting=false,starting=false,roomEntry=false}={}){
 function finish(g,k){
  const t=g?.tiles?.[k],row=rows(g)[t?.id],caches=g?.firstVisitCacheSolo1061;
  const cache=caches?.scope===scope(g)&&caches.entries?.[t?.id];
- if(cache?.tileKey===k&&cache.stage!=='resolved')return false;
+ if(cache?.tileKey===k&&cache.stage!=='resolved'&&cache.stage!=='ready')return false;
  if(row?.stage==='waiting'){row.stage='ready';return true}return false;
 }
 function seed(g){
@@ -533,5 +612,5 @@ function execute(g,actor,cmd={},env={}){
 }
 function blocking(g,h){return Object.values(rows(g)).some(rec=>rec.stage==='steps'&&(rec.deferred||rec.owner===h)&&ready(g,rec))}
 function audit(){return {catalog:Object.keys(catalog).length,named:Object.values(catalog).filter(x=>x.title).length,automated:Object.keys(plans).length,referenceOnly:Object.values(catalog).filter(x=>x.title&&!plans[x.id]).map(x=>x.id)}}
-return {catalog,plans,scope,rows,store,entry,finish,seed,setupDeferred,campaignState,campaignUsed,sacredForgeDiscovered,rememberSacredForge,serviceChoices,serviceAvailable,ordinaryChoices,gateOptions,gateNeeded,reconcile,expireReserved,expireLocation,preserve,offers,execute,audit,clear,here,blocking,cacheName,cacheLootFits,cacheReward,cacheRewardLog};
+return {catalog,plans,scope,rows,store,entry,finish,seed,setupDeferred,campaignState,campaignUsed,sacredForgeDiscovered,rememberSacredForge,serviceChoices,serviceAvailable,ordinaryChoices,gateOptions,gateNeeded,reconcile,expireReserved,expireLocation,preserve,offers,execute,audit,clear,here,blocking,cacheName,cacheLootFits,cacheReward,cacheRewardLog,workshopName,workshopOptions,workshopReward,workshopRewardLog};
 });
