@@ -4582,6 +4582,88 @@ for(const scenario of [
  assertCanonical((await (await join('Lyra',token)).canonical()).data.game);
 });
 
+for(const scenario of [
+ {encounter:'EN003',name:'Scout Patrol',recipient:'Aldric',scouts:1},
+ {encounter:'EN003',name:'Scout Patrol',recipient:null,scouts:1},
+ {encounter:'EN030',name:'Quiet Road',recipient:null,scouts:0},
+])test(`SD074 settles ${scenario.name} before setup with ${scenario.scouts?scenario.recipient||'an explicit decline':'no Scout offer'}`,async()=>{
+ const {a,b,name}=await room('E001',{setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  Object.assign(g.tiles['0,0'],{id:'L001',name:'Forest Path',terrain:'Forest',traits:['Outdoor'],
+   searchLimit:2,searchCount:0,enemies:[],revealed:true});
+  g.hero.x=1;
+  g.heroDeck=[{id:'H001-001',uid:'enemy-scouts-aldric',name:'Aldric’s own card'}];
+  g.searchDeck=[{id:'SD074',name:'Enemy Scouts',elig:['Any Outdoor']}];
+  g.encDeck=[{id:scenario.encounter,name:scenario.name,type:scenario.scouts?'Combat':'Respite',
+   a:scenario.scouts?'Spawn 1 E004':'Recover 1 Health each',fixedSeverity:1}];
+ }});
+ const start=(await b.canonical()).data.game;
+ const draw=await a.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:'0,0',eligibleCardIds:['SD074']});
+ assert.equal(draw.type,'EXPLORATION_COMMAND_ACK',draw.data.reason);
+ assert.equal(draw.data.result.pending.card.id,'SD074');
+ const search=await a.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE');
+ assert.equal(search.type,'EXPLORATION_COMMAND_ACK',search.data.reason);
+ const pending=search.data.result.pending;
+ assert.ok(pending,'The paid Search must own the pending Travel Encounter');
+ assert.equal(pending.card.id,scenario.encounter);
+ assert.deepEqual(pending.enemyScouts1061,{owner:'Lyra',decision:null});
+ const before=(await b.canonical()).data.game;
+ assert.deepEqual(before.heroHand,[]);
+ assert.deepEqual(before.tiles['0,0'].enemies,[]);
+ assert.equal(before.lyra.actions,start.lyra.actions-1);
+ assert.equal(before.tiles['0,0'].searchCount,1);
+ const encounterSerial33621=pending.encounterSerial33621;
+ const choose=(client,recipient,id)=>client.rpc('EXPLORATION_COMMAND','ENEMY_SCOUTS_CHOOSE_1061',
+  {recipient,id,encounterSerial33621});
+ const settle=client=>client.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{encounterSerial33621});
+ let owner=a;
+ if(scenario.scouts){
+  assert.match((await settle(a)).data.reason,/Choose or decline/);
+  assert.equal((await choose(b,'Aldric','ENEMY-SCOUTS-OTHER-OWNER')).type,'EXPLORATION_COMMAND_REJECTED');
+  assert.match((await choose(a,'Invalid Hero','ENEMY-SCOUTS-INVALID-RECIPIENT')).data.reason,/Choose a living party Hero/);
+  const file=path.join(dir,name+'.json'),decisionId='ENEMY-SCOUTS-DECISION';
+  fs.mkdirSync(file+'.tmp');
+  try{
+   assert.match((await choose(a,scenario.recipient,decisionId)).data.reason,/could not be saved/);
+   const retained=(await b.canonical()).data;
+   assert.deepEqual(retained.game.heroHand,[]);
+   assert.deepEqual(retained.game.heroDeck,before.heroDeck);
+   assert.equal(retained.explorationAuthority3305.pendingByHero.Lyra.enemyScouts1061.decision,null);
+  }finally{fs.rmdirSync(file+'.tmp')}
+  const chosen=await choose(a,scenario.recipient,decisionId);
+  assert.equal(chosen.type,'EXPLORATION_COMMAND_ACK',chosen.data.reason);
+  assert.equal(chosen.data.result.recipient,scenario.recipient);
+  assert.equal(chosen.data.result.drawn,Number(!!scenario.recipient));
+  assert.equal(chosen.data.result.scouts,scenario.scouts);
+  assert.equal((await choose(a,scenario.recipient,decisionId)).data.duplicate,true);
+  assert.match((await choose(a,null,'ENEMY-SCOUTS-CONFLICT')).data.reason,/already saved/);
+  const staged=(await b.canonical()).data;
+  assert.deepEqual(staged.game.tiles['0,0'].enemies,[]);
+  assert.deepEqual(staged.game.heroHand.map(card=>card.uid),scenario.recipient?['enemy-scouts-aldric']:[]);
+  assert.deepEqual(staged.game.lyraHand,before.lyraHand);
+  assert.deepEqual(staged.explorationAuthority3305.pendingByHero.Lyra.enemyScouts1061.decision,chosen.data.result);
+  assert.equal(staged.game.lyra.actions,before.lyra.actions);
+  const stale=copy(staged);
+  stale.game.heroHand=[];stale.game.heroDeck=copy(before.heroDeck);
+  assert.ok(await patch(b,stale));
+  const key=(await a.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+  const closed=once(a.ws,'close');a.ws.close();await closed;
+  owner=await connect(name,'Lyra');
+  await owner.wait(owner.send('JOIN',{rejoinToken3321:key}),m=>m.type==='ROOM_STATE');
+  const restored=(await owner.canonical()).data;
+  assert.deepEqual(restored.game.heroHand,staged.game.heroHand);
+  assert.deepEqual(restored.explorationAuthority3305.pendingByHero.Lyra.enemyScouts1061.decision,chosen.data.result);
+ }else{
+  assert.match((await choose(a,'Aldric','ENEMY-SCOUTS-NO-SCOUT')).data.reason,/Choose/);
+ }
+ const setup=await settle(owner);
+ assert.equal(setup.type,'EXPLORATION_COMMAND_ACK',setup.data.reason);
+ const after=(await b.canonical()).data;
+ assert.equal(after.game.tiles['0,0'].enemies.filter(e=>W.enemyId(e)==='E004').length,scenario.scouts);
+ assert.deepEqual(after.game.heroHand.map(card=>card.uid),scenario.recipient?['enemy-scouts-aldric']:[]);
+ assert.equal(after.explorationAuthority3305.pendingByHero.Lyra,undefined);
+});
+
 test('SD090 waits across the exact Scout Patrol and ignores a different Encounter Enemy',{timeout:20000},async()=>{
  const {a,b,name}=await room('E004',{setup(g,en){
   Object.assign(g.campaign,{currentQuest:'Q003',activeEvent:'WE001',questStatus:{Q003:'Available'}});

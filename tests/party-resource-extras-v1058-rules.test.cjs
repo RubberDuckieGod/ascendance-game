@@ -69,3 +69,47 @@ test('Old Kingdom Inscription draws from the searching Hero’s discard and hono
  eq(g.hp,11);
  eq(g.heroHand.length,2);
 });
+
+test('Enemy Scouts uses the selected band and the actual living-party Scout roster',()=>{
+ const effects=require('../public/encounter-effects-v1070.js');
+ const g=fresh('Q003');
+ g.partyHeroes=['Aldric','Lyra','Seraphine','Rowan'];
+ g.lyra={hp:8};g.seraphine={hp:11};g.heroRuntimeStates={Rowan:{hp:9}};
+ const bands=[1,3,5,7];
+ const counts=(id,expressions=[])=>{
+  const [a,b,c,d]=expressions;
+  return bands.map(severity=>effects.scoutCount(g,{card:{id,a,b,c,d},severity}));
+ };
+ eq(counts('EN002',['1 E002','2 E002','2 E002 + 1 E004','1 E006 + 2 E002']),[0,0,1,0]);
+ eq(counts('EN006',['Lose an Action','1 E001','1 E012','Place 2 Snares; 1 E012 + 1 E004']),[0,0,0,1]);
+ eq(counts('EN008',['Draw Loot','Give Gold','Escort them through 1 E001 + 1 E004 to gain +1 Reputation','1 E006 + 2 E001']),[0,0,1,0]);
+ eq(counts('EN010'),[0,0,0,1]);
+ eq(counts('EN011'),[0,0,1,0]);
+ eq(counts('EN022'),[3,1,0,1]);
+ eq(counts('EN023'),[0,0,3,3]);
+ eq(counts('EN030'),[0,0,0,0]);
+ g.lyra.hp=0;g.seraphine.hp=0;g.heroRuntimeStates.Rowan.hp=0;
+ eq(counts('EN003'),[1,1,1,1]);
+ eq(counts('EN023'),[0,0,0,0]);
+ eq(counts('EN026'),[1,1,0,1]);
+});
+
+test('Enemy Scouts applies the optional reward once and reshuffles only the chosen Hero’s discard',()=>{
+ const g=fresh('Q003');
+ g.partyHeroes=['Aldric','Lyra','Rowan'];
+ g.lyra={hp:0};g.lyraHand=[];g.lyraDeck=[{id:'H002-001',uid:'unavailable'}];
+ g.heroDiscard=[{id:'H001-002',uid:'aldric-unrelated'}];
+ g.heroRuntimeStates={Rowan:{hp:8,deck:[],hand:[],discard:[{id:'H005-001',uid:'rowan-scautom'}]}};
+ const pending={card:{id:'EN003'},severity:1,enemyScouts1061:{owner:'Aldric',decision:null}};
+ eq(C.enemyScoutsOffer(g,pending),{owner:'Aldric',heroes:['Aldric','Rowan'],count:1,severity:1});
+ ok(C.chooseEnemyScouts(g,pending,'Rowan','Rowan','wrong-owner').error);
+ ok(C.chooseEnemyScouts(g,pending,'Aldric','Lyra','wrong-recipient').error);
+ const chosen=C.chooseEnemyScouts(g,pending,'Aldric','Rowan','choose',()=>0.5);
+ eq(chosen,{id:'choose',recipient:'Rowan',drawn:1,severity:1,scouts:1});
+ eq(g.heroRuntimeStates.Rowan.hand.map(card=>card.uid),['rowan-scautom']);
+ eq(g.heroRuntimeStates.Rowan.discard,[]);
+ eq(g.heroDiscard.map(card=>card.uid),['aldric-unrelated']);
+ eq(g.lyraHand,[]);
+ eq(C.chooseEnemyScouts(g,pending,'Aldric','Rowan','choose'),{duplicate:true,...chosen});
+ eq(C.enemyScoutsOffer(g,pending),null);
+});
