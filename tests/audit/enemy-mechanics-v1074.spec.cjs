@@ -56,7 +56,7 @@ function fixture(options={}){
   if(!tile)throw new Error('Expected authored Search Location '+options.searchLocation);
   g.tiles['0,0']={...structuredClone(tile),visited:true,revealed:true,revealResolved:true,enemies:[],searchCount:0,searchLimit:1};
  }
- g.round=3;g.phase='Hero Phase';g.activeHero=actor;g.actions=3;g.hero={x:0,y:0};g.conditions=[];
+ g.round=options.round??3;g.phase='Hero Phase';g.activeHero=actor;g.actions=3;g.hero={x:0,y:0};g.conditions=[];
  g.asc329={bone:{},totem:{},used:{},turn:{},round:{}};g.heroCreatedPieces3294=[];g.heroCreatedPiecesMigrated3294=true;
  g.campaign.q003={watchtowerRevealed:false,spawned:false,beaconLit:false,emptyRounds:0,resolved:false};
  if(options.questState)Object.assign(g.campaign,structuredClone(options.questState));
@@ -133,7 +133,7 @@ function fixture(options={}){
  lobbyClose();render();
  const save=serializableGameState();save.adventureStarted32723=true;save.game.adventureStarted32723=true;
  if(options.savedGarrukStatus)save.game.heroRuntimeStates.Garruk.conditions=[options.savedGarrukStatus];
- save.game.roomAuthority3300={version:'3.36.21',round:3,phase:'Hero Phase',turnHero:actor,started:Object.fromEntries(party.map(h=>[h,h===actor||Object.hasOwn(options.turnActions||{},h)])),actions:Object.fromEntries(party.map(h=>[h,options.turnActions?.[h]??(h===actor?3:0)])),startSeqByHero:Object.fromEntries(party.map(h=>[h,h===actor||Object.hasOwn(options.turnActions||{},h)?1:0])),passed:Object.fromEntries(party.map(h=>[h,false])),activationSeq:1,seq:4};
+ save.game.roomAuthority3300={version:'3.36.21',round:g.round,phase:'Hero Phase',turnHero:actor,started:Object.fromEntries(party.map(h=>[h,h===actor||Object.hasOwn(options.turnActions||{},h)])),actions:Object.fromEntries(party.map(h=>[h,options.turnActions?.[h]??(h===actor?3:0)])),startSeqByHero:Object.fromEntries(party.map(h=>[h,h===actor||Object.hasOwn(options.turnActions||{},h)?1:0])),passed:Object.fromEntries(party.map(h=>[h,false])),activationSeq:1,seq:4};
  save.explorationAuthority3305={version:'3.30.7',seq:1,pendingByHero:{}};
  return {save,party,actor};
 }
@@ -2607,4 +2607,27 @@ for(const mode of ['two damage','declined three damage','authenticated accepted'
   await roundCompletion?.catch(()=>{});
   await room.close();
  }
+});
+
+for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ037 Quick Draw applies only to the first Round 1 Attack across save or rejoin`,async({browser},info)=>{
+ const room=await setup(browser,{party:multi?['Lyra','Aldric']:['Lyra'],actor:'Lyra',round:1,
+  equipped:{Lyra:{Weapon:'EQ037'}},tiles:{'0,0':{id:'IRON-DAGGER-TEST-FLOOR'}},
+  enemies:[{id:'E001',patch:{hp:24,max:24,maxHp:24}}]},multi);
+ try{
+  const [owner]=room.pages;
+  const read=page=>page.evaluate(()=>({round:g.round,hp:g.tiles['0,0'].enemies[0].hp,actions:heroActionCount('Lyra')}));
+  const baseDamage=await owner.evaluate(()=>heroAttackValueFor('Lyra')-effArmor(g.tiles['0,0'].enemies[0]));
+  expect(baseDamage).toBe(4);
+  const strike=async()=>{
+   const button=owner.locator('#attack');
+   await expect(button).toBeEnabled();
+   await button.evaluate(element=>element.click());
+  };
+  await strike();
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual({round:1,hp:24-baseDamage-2,actions:2});
+  await reload(room,0);
+  await strike();
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual({round:1,hp:24-baseDamage*2-2,actions:1});
+  await evidence(info,room,[{equipment:'EQ037',clauses:['the first paid Round 1 Attack adds 2 Attack','the later paid Attack after save or rejoin uses ordinary damage']}]);
+ }finally{await room.close()}
 });

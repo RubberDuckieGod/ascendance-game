@@ -1063,21 +1063,13 @@ function triggerLyraOpportunist(e){
  drawLyraCards(1);
  log(`OPPORTUNIST: ${e.name} has not activated this round. Lyra draws 1 card.`);
 }
-function lyraQuickDrawBonus(){
- if(g.round!==1||g.lyra.quickDrawUsed)return 0;
- g.lyra.quickDrawUsed=true;
- let daggerCount=[g.equipped?.Lyra?.Weapon,g.equipped?.Lyra?.Offhand].filter(id=>id==='EQ037').length;
- let bonus=daggerCount*2;
- if(bonus)log(`QUICK DRAW: Lyra's ${daggerCount} Iron Daggers each grant +2 Attack on her first attack of Round 1 (+${bonus} Attack total).`);
- return bonus;
-}
 function shadowSignalDefeatDraw(heroName,wasExposed,dead){
  if(!g.shadowSignal||!wasExposed||!dead||g.shadowSignalDefeatDrawUsed)return;
  g.shadowSignalDefeatDrawUsed=true;
  if(heroName==='Lyra')drawLyraCards(1);else drawHeroCards(1);
  log(`Shadow Signal: ${heroName} is the first allied Hero this round to defeat an Exposed Enemy and draws 1 card.`);
 }
-function lyraAttackEnemy(e,label,bonus=0){clearHiddenOnAttack('Lyra');bonus+=lyraQuickDrawBonus()+legacyEquipmentAttackBonus('Lyra')+(window.ascEnemyWorld1074?.bloodFrenzy(g,'Lyra',e)||0);
+function lyraAttackEnemy(e,label,bonus=0){clearHiddenOnAttack('Lyra');bonus+=legacyEquipmentAttackBonus('Lyra')+(window.ascEnemyWorld1074?.bloodFrenzy(g,'Lyra',e)||0);
  triggerLyraOpportunist(e);
  let divine=g.divineBlessing_Lyra||0;g.divineBlessing_Lyra=0;let exposed=hasCond(e,'Exposed'),av=lyraAttackValue()+bonus+divine+(exposed?1:0)+(g.shadowSignal&&exposed?1:0),armor=effArmor(e),dmg=Math.max(1,av-armor);if(globalThis.ascStatusRules33627)dmg=ascStatusRules33627.damage(e,dmg,{weaponAttackDamage1061:{withoutBonus:av-armor,minimum:1,armor:armor}});else e.hp=Math.max(0,e.hp-dmg);
  log(`${label}: Lyra Attack ${av} − ${e.name} Armor ${armor} = ${dmg} damage.${exposed?' Exposed +1 Attack.':''}${g.shadowSignal&&exposed?' Shadow Signal +1 Attack.':''}`);
@@ -1299,7 +1291,7 @@ function heroCanBeEnemyTarget(hero){return !!window.ascStatusRules33627?.canEnem
 function legacyEquipmentAttackBonus(hero){
  const rules=globalThis.ascStatusRules33627,enemyRuntime=globalThis.ascEnemyRuntime1074;
  const attack=enemyRuntime?.equipmentAttackSource?.();
- return (rules?.takeWornEdge(g,hero)||0)+(rules?.takeCleavingEdge(g,hero,enemyRuntime?.equipmentAttackId?.())||0)+
+ return (rules?.takeIronDaggerQuickDraw(g,hero)||0)+(rules?.takeWornEdge(g,hero)||0)+(rules?.takeCleavingEdge(g,hero,enemyRuntime?.equipmentAttackId?.())||0)+
   (rules?.deadeye(g,hero)||0)+(rules?.takeRootedStance(g,hero,attack?.equipmentMelee1061??true)||0);
 }
 function clearHiddenOnAttack(hero){

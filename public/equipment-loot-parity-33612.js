@@ -229,7 +229,8 @@ function baseExtraAttackMods(h,c,q,forBasic=false){
  if(eq(h,'EQ026')&&enemyArmor(en)>=3)ignore=99
  if(eq(h,'EQ028'))post+=1
  if(eq(h,'EQ033')&&moves>=2)post+=2
- if(eq(h,'EQ037')&&Number(G().round||0)===1&&markOnce(h,'eq037','enc'))bonus+=2
+ const quickDraw=statusRules?.takeIronDaggerQuickDraw(G(),h)||0;
+ if(quickDraw){bonus+=quickDraw;notes.push(`Quick Draw +${quickDraw}`)}
  if(eq(h,'EQ039')&&harmfulEnemy(en)&&markOnce(h,'eq039','round'))bonus+=1
  if(eq(h,'EQ042')&&Number(en.activatedRound33612||0)!==Number(G().round||0))post+=2
  const deadlyAim=globalThis.ascStatusRules33627?.deadlyAim(G(),h)||0;

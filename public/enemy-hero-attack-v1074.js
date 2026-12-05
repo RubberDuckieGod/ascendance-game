@@ -241,7 +241,7 @@
   if(ids.includes(weaponId))values.weapon+=Whetstone.bonus(g,h,{weaponId,consume:true});
   // These printed weapon triggers apply to an Attack, without requiring an Enemy.
   values.weapon+=S.takeWornEdge(g,h)+S.takeCleavingEdge(g,h);
-  if(eq('EQ037')&&R===1&&mark('eq037','enc'))values.weapon+=2;
+  values.weapon+=S.takeIronDaggerQuickDraw(g,h);
   values.weapon+=S.deadlyAim(g,h);
   values.weapon+=S.deadeye(g,h);
   if(eq('EQ064')&&es.chargedFocusRound===R){values.weapon++;delete es.chargedFocusRound}

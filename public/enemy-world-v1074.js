@@ -1211,8 +1211,11 @@ function damageEnemy(g,en,amount,attack={},options={}){
  const q024Proof=enemyId(en)==='E050'&&q024BindSovereign(g,q);
  if(attack.isAttack===true&&!attack.equipmentRider1061&&!['enemy','environment'].includes(attack.attackerKind)){
   recordBannerAttack(g,hero);
-  if(party(g).includes(hero)&&encounterEffects()?.markShamanicTotemAttack?.(g))
-   log(options,'Shamanic Totem: the party’s first Hero Attack this Round suffers −1 Attack.');
+  if(party(g).includes(hero)){
+   S.takeIronDaggerQuickDraw(g,hero);
+   if(encounterEffects()?.markShamanicTotemAttack?.(g))
+    log(options,'Shamanic Totem: the party’s first Hero Attack this Round suffers −1 Attack.');
+  }
  }
  const holyStrike=hit>0&&attack.isAttack===true&&attack.weaponAttack===true&&g.equipped?.[hero]?.Weapon==='EQ024'&&
   party(g).includes(hero)&&num(body(g,hero).hp)>0&&!S.has(body(g,hero),'Disarmed')&&
