@@ -353,6 +353,55 @@ test('Fortress Plate keeps the printed Push and Pull out of authenticated Enemy 
  }
 });
 
+test('EQ088 keeps the signed Goblin Attack penalty and allows the real War Chief Push and Dorga Pull',async()=>{
+ for(const id of ['E003','E010','E060']){
+  const {a,b,name}=await room(id,{enemy:{attack:7},setup(g,en){
+   g.equipped.Lyra.Armor='EQ088';
+   Object.assign(g.lyra,{baseArmor:3,hp:20,maxHp:20});
+   g.hero.x=id==='E060'?1:2;
+   if(id==='E060')g.tiles['1,0'].enemies=g.tiles['0,0'].enemies.splice(0);
+  }});
+  assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+  assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+  const at=a.messages.length;
+  assert.equal((await b.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+  const job=(await a.wait(at,packet=>packet.type==='ROUND_RESOLVE')).data;
+  const state=(await a.canonical()).data,g=state.game,source=one(g),before=g.lyra.hp;
+  g.phase='Enemy Phase';
+  const defender=W.normalHero(g,'Lyra'),uid=W.uid(g,source);
+  let damage=0;
+  if(id==='E060'){
+   const plan=W.activationStart(g,source);
+   assert.ok(plan.effects.some(effect=>effect.ability==='E060.ReelIn'&&effect.targetId==='Lyra'));
+  }else{
+   const printed=W.context(g,source),attack=W.A.actionPlan(printed,defender).attacks.find(hit=>hit.targetId==='Lyra');
+   assert.ok(attack);
+   const bonus=W.attackMods(g,source,defender,{...attack,isAttack:true}).attackBonus;
+   assert.equal(bonus,-1);
+   assert.equal(defender.armor,3);
+   damage=Math.max(1,6+source.attack+bonus-defender.armor);
+   assert.equal(W.apply(g,{type:'damage',targetId:'Lyra',sourceId:id,sourceUid:uid,amount:damage,
+    ability:attack.ability,isAttack:true}),true);
+   if(id==='E010'){
+    const plan=W.run(g,source,'afterDamage',[defender,damage]);
+    assert.ok(plan.effects.some(effect=>effect.ability==='E010.CrushingBlow'&&effect.targetId==='Lyra'));
+   }
+  }
+  const expected={x:id==='E003'?0:1,hp:before-damage,armor:'EQ088'};
+  Object.assign(g,{round:job.round+1,phase:'Hero Phase'});
+  const response={token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,fromRound:job.round,state};
+  const signed=await a.wait(a.send('ROUND_RESOLVE_RESULT',response),packet=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(packet.type));
+  assert.equal(signed.type,'ROUND_RESOLVE_ACK',signed.data.reason);
+  const token=(await a.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+  const ended=once(a.ws,'close');a.ws.terminate();await ended;
+  const resumed=await connect(name,'Lyra');
+  await resumed.wait(resumed.send('JOIN',{rejoinToken3321:token}),m=>m.type==='ROOM_STATE');
+  for(const game of [(await resumed.canonical()).data.game,JSON.parse(fs.readFileSync(path.join(dir,name+'.json'),'utf8')).state.game]){
+   assert.deepEqual({x:game.lyra.x,hp:game.lyra.hp,armor:game.equipped.Lyra.Armor},expected,id);
+  }
+ }
+});
+
 test('Warg-Hunter Crossbow honors printed Beast Armor and two authenticated Basic Attacks through rejoin and next turn',async()=>{
  const {a,b,name}=await room('E020',{enemy:{hp:30,max:30,armor:4},setup(g){
   g.equipped.Lyra.Weapon='EQ114';

@@ -136,6 +136,46 @@ test('EQ114 follows the current Hero turn for an allied Attack and keeps Enemy a
  assert.deepEqual(g.enemyRules1074.receipts.wargHunter1061.Aldric.attacks,['new-owner-turn']);
 });
 
+test('EQ088 applies −1 Attack to Common, Elite and Boss Goblins targeting the wearer without changing Armor',()=>{
+ for(const enemyId of ['E001','E006','E010','E020']){
+  const {g,enemy}=fixture(enemyId,'Q003');
+  const printedGoblin=enemyId!=='E020';
+  enemy.name=printedGoblin?'Unknown Masked Attacker':'Goblin Decoy';
+  enemy.traits=printedGoblin?'Beast':'Goblin';
+  const modifier=hero=>W.attackMods(g,enemy,hero,{preview:true,isAttack:true}).attackBonus;
+  const wearer=modifier('Aldric'),ally=modifier('Lyra');
+  const armor=W.normalHero(g,'Aldric').armor;
+  g.equipped={Aldric:{Armor:'EQ088'}};
+  assert.equal(modifier('Aldric'),wearer-Number(printedGoblin),enemyId);
+  assert.equal(modifier('Lyra'),ally,enemyId);
+  assert.equal(W.normalHero(g,'Aldric').armor,armor,enemyId);
+ }
+});
+
+test('EQ088 Stand Firm blocks the typed Common Goblin Push while preserving Pull and other Enemy movement',()=>{
+ for(const {id,kind,variant,equipped=true,blocked=false} of [
+  {id:'E001',kind:'Push',blocked:true},
+  {id:'E001',kind:'Push',equipped:false},
+  {id:'E001',kind:'Push',variant:'Elite'},
+  {id:'E001',kind:'Pull'},
+  {id:'E001',kind:'Move'},
+  {id:'E006',kind:'Push'},
+  {id:'E020',kind:'Push'},
+ ]){
+  for(const method of [W.apply,W.moveUnit]){
+   const {g,enemy}=fixture(id,'Q003'),log=[];
+   if(variant)enemy.variant1074=variant;
+   g.equipped={Aldric:{Armor:equipped?'EQ088':null}};
+   const sourceUid=W.uid(g,enemy);
+   const result=method(g,{type:'moveHero',targetId:'Aldric',fromKey:'0,0',toKey:'1,0',forced:true,
+    sourceId:id,sourceUid,ability:`${id}.${kind}`},{log:line=>log.push(line)});
+   assert.equal(result,!blocked);
+   assert.equal(g.hero.x,blocked?0:1);
+   assert.equal(log.some(line=>line.includes('Stand Firm')),blocked);
+  }
+ }
+});
+
 test('campaign defeat receipts count printed Goblins and feed recipe requirements without replay',()=>{
  const {g,enemy}=fixture('E001','Q003');
  const newEnemy=(id,uid,extra={})=>({...C.get(id),enemyId:id,roomEnemyId3301:uid,conditions:[],...extra});

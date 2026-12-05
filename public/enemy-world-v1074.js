@@ -270,6 +270,16 @@ function fortressPlatePreventsMove(g,hero,kind){
  return wearsFortressPlate(g,hero)&&/\b(?:push(?:ed)?|pull(?:ed)?|shove(?:d)?|knock(?:ed)?\s*back)\b|(?:^|\.)(?:Boar\s*Charge|Crushing\s*Blow|Crushing\s*Command|Reel\s*In|Chain\s*Lash)$/i.test(String(kind||''));
 }
 const fortressPlateMoveBlocked='Fortress Plate — Immovable prevents the Push or Pull.';
+const wearsGoblinbreakerMail=(g,hero)=>g.equipped?.[hero]?.Armor==='EQ088';
+const printedGoblin=enemy=>C.byId[enemyId(enemy)]?.type==='Goblin';
+function goblinbreakerPreventsPush(g,e){
+ if(e.type!=='moveHero'||!e.forced||!wearsGoblinbreakerMail(g,e.targetId)||
+    !/\b(?:push(?:ed)?|shove(?:d)?|knock(?:ed)?\s*back)\b/i.test(String(e.ability||'')))return false;
+ const source=e.sourceUid&&find(g,e.sourceUid,true)?.en;
+ return !!source&&printedGoblin(source)&&C.byId[enemyId(source)].difficulty==='Common'&&
+  source.variant1074!=='Elite';
+}
+const goblinbreakerPushBlocked='Goblinbreaker Mail — Stand Firm prevents the Common Goblin’s Push.';
 function normalHero(g,h,options={}){const b=body(g,h),p=pos(g,h),stats=options.heroStats?.(h)||{};return {id:h,name:h,key:key(p),x:num(p?.x),y:num(p?.y),hp:num(b?.hp),maxHp:num(stats.maxHp,S.maxHp(g,h)),attack:num(stats.attack,b?.baseAttack??b?.attack??0)+buffs(g,h,'attack'),armor:num(stats.armor,num(b?.baseArmor??b?.armor)+S.carriedRelicArmor(g,h)+S.defensiveSlashArmor1061(g,h)+knightsLongswordArmor(g,h)+fortressPlateArmor(g,h))+buffs(g,h,'armor'),range:num(stats.range,b?.range??0),actions:num(b?.actions),threat:num(b?.threat),role:stats.role||b?.class||h,class:stats.class||b?.class||h,conditions:(b?.conditions||[]).map(c=>typeof c==='object'?{...clone(c),name:S.name(c)}:S.name(c)),stealth:!!b?.stealth,vanishUntargetable:!!b?.vanishUntargetable,targetable:S.canEnemyTarget(g,h),evidence:clone(b?.evidence||g.campaign?.evidenceByHero?.[h]||[]),questItems:clone(b?.questItems||[]),immunities:clone(b?.immunities||[]),immuneToEnemyAuras:!!b?.immuneToEnemyAuras,immuneToBlackSunAura:!!b?.immuneToBlackSunAura,discardedRound:b?.enemyDiscardedRound1074,objectiveInteraction:clone(state(g).objectiveInteractions?.[h]||null)}}
 function beastmasterMovement(g,en,printed){
  if(printed.type!=='Beast'||!en.roomEnemyId3301)return 0;
@@ -356,6 +366,7 @@ function apply(g,e,options={}){
  case 'choice':case 'immediateAttack':case 'immediateActivation':case 'pendingStatusRoll':queue(g,e,options);return true;
  case 'moveHero':case 'moveEnemy':{
   if(e.type==='moveHero'&&e.forced&&fortressPlatePreventsMove(g,e.targetId,e.ability)){log(options,fortressPlateMoveBlocked);return false}
+  if(goblinbreakerPreventsPush(g,e)){log(options,goblinbreakerPushBlocked);return false}
   if(options.move){queue(g,e,options);return true}return moveUnit(g,e,options);
  }
  case 'setState':if(q){Object.assign(q.en.enemyState1074??={},clone(e.values||{}));return true}return false;
@@ -578,6 +589,7 @@ function moveCost(g,h,toKey,{forced=false,forcedKind,free=false,moveAction=false
  return {allowed:true,cost:penalties+barricade+markers.cost+tower+(arrows?.cost||0),penalties,barricade,markers,tower,...(arrows?{arrows}:{})}}
 function moveUnit(g,e,options={}){
  const from=e.type==='moveHero'?key(pos(g,e.targetId)):find(g,e.targetUid)?.key,to=String(e.toKey||'');if(!from||!g.tiles?.[to]||from===to||!edges(g,from).some(x=>x.key===to&&!x.blocked&&!x.fractured))return false;
+ if(goblinbreakerPreventsPush(g,e)){log(options,goblinbreakerPushBlocked);return false}
  if(e.type==='moveHero'&&e.forced&&e.sourceUid&&find(g,e.sourceUid,true)&&legendaryBastion()?.lastCitadel?.active(g,e.targetId))return false;
  if(e.type==='moveHero'){const b=body(g,e.targetId);if(!b||num(b.hp)<=0||e.forced&&(towerShield()?.protectsPush(g,e.targetId,e.ability)||e.targetId==='Garruk'&&titanUnbound()?.active(g)||legendaryBastion()?.active(g,e.targetId)))return false;const p=pos(g,e.targetId),[x,y]=to.split(',').map(Number);p.x=x;p.y=y;heroMoved(g,e.targetId,from,{...options,forced:!!e.forced});return true}
  const q=find(g,e.targetUid);if(!q||num(q.en.hp)<=0)return false;
@@ -731,6 +743,7 @@ function attackMods(g,en,target,attack={},options={}){
  if(!attack.preview)applyPlan(g,en,r,options);
  const echo=state(g).caveEcho1061,enemyUid=uid(g,en);
  let attackBonus=num(r.attackBonus)+buffs(g,enemyUid,'attack',h?.id);
+ if(wearsGoblinbreakerMail(g,h?.id)&&printedGoblin(en))attackBonus--;
  if(echo?.uid===enemyUid&&echo.round===num(g.round,1))attackBonus++;
  if(ctx.tiles[ctx.enemy.key]?.id==='L011'){
   const classifications=[ctx.enemy.type,ctx.enemy.traits].flat().flatMap(value=>String(value??'').split(';'));
