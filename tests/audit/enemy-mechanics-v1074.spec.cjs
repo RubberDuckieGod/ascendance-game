@@ -144,7 +144,7 @@ function fixture(options={}){
  // phase tests above/below verify how the Enemy earns them during an Attack.
  for(const effect of options.priorEnemyDamage||[]){const enemy=Object.values(g.tiles).flatMap(t=>t.enemies).find(e=>enemyId322(e)===effect.id);ascEnemyWorld1074.run(g,enemy,'afterDamage',[ascEnemyWorld1074.normalHero(g,effect.hero),effect.amount]);if(effect.sourceDefeated)for(const t of Object.values(g.tiles))t.enemies=t.enemies.filter(e=>e!==enemy)}
  for(const piece of options.enemyPieces||[])ascEnemyWorld1074.apply(g,{type:'piece',...piece});
- g.gold=0;g.heroKills3259={};
+ g.gold=options.gold??0;g.heroKills3259={};
  if(options.kaelSequenceActions)(g.equippedInstances1061??={}).Kael={Weapon:{id:'EQ054',instanceId:'native-kael-crossbow'}};
  if(options.aldricLeylineDiscount)Object.assign(g,{leylineDiscount32517:true,nextCardDiscount:1});
  lobbyClose();render();
@@ -211,6 +211,59 @@ function state(){
 async function evidence(info,room,contracts){
  await info.attach('printed-enemy-consumer-contracts',{body:JSON.stringify({mode:room.multi?'two real clients':'single player',source:await room.pages[0].evaluate(()=>ascEnemyCatalog1074.source),contracts,measured:await room.pages[0].evaluate(state),attacks:await room.pages[0].evaluate(()=>enemyAudit1074.attacks),activations:await room.pages[0].evaluate(()=>enemyAudit1074.activations)},null,2),contentType:'application/json'});
 }
+
+for(const [weapon,price,moveFirst] of [['EQ128',40,false],['EQ131',35,true]])
+ test(`${weapon} native stocked purchase, paid Attack Armor and room rejoin`,async({browser},info)=>{
+  test.setTimeout(65000);
+  const hero='Lyra',encounter=`native-armor-pierce-${weapon}`;
+  const room=await setup(browser,{quest:'Q003',party:[hero,'Aldric'],actor:hero,turnActions:{Lyra:5},gold:100,
+   heroes:{Lyra:{key:'0,0'},Aldric:{key:'3,0'}},searchCard:'SD080',activeEncounterToken:encounter,
+   tiles:{'0,0':{id:'L001',name:'Forest Path',terrain:'Forest',traits:['Forest'],searchCount:0,searchLimit:1,revealed:true}},
+   enemies:[{id:'E025',key:'1,0',patch:{hp:35,max:35,move:0}}]},true);
+  const [owner,peer]=room.pages;
+  const hp=game=>game.tiles['1,0'].enemies[0].hp;
+  try{
+   const start=await canonical(owner);
+   expect(start.equipmentDecks.Common.filter(id=>id===weapon)).toHaveLength(1);
+   await owner.locator('#search').click();await owner.waitForFunction(()=>pSearch?.card?.id==='SD080');
+   await owner.locator('#resolveSearch').click();await owner.waitForFunction(()=>!pSearch&&g.activeMerchant?.sourceCard==='SD080');
+   await owner.locator('#merchantSearch3351').fill(weapon);
+   await owner.locator('#merchantList .invCard').filter({hasText:weapon}).getByRole('button',{name:`Buy ${price}`,exact:true}).click();
+   await expect.poll(async()=>{const game=await canonical(peer);return {gold:game.gold,held:game.inventory.Lyra.filter(row=>row.id===weapon).length,
+    stock:game.equipmentDecks.Common.filter(id=>id===weapon).length};}).toEqual({gold:100-price,held:1,stock:0});
+   await owner.evaluate(()=>openInventoryScreen('inventory'));
+   const inventory=owner.locator('#inventoryOverlay');
+   const weaponName=await owner.evaluate(id=>equipmentById(id).name,weapon);
+   await inventory.locator('#inventoryList .invCard').filter({hasText:weaponName}).getByRole('button',{name:'Equip',exact:true}).click();
+   await expect.poll(async()=>(await canonical(peer)).equipped.Lyra.Weapon).toBe(weapon);
+   await inventory.getByRole('button',{name:'Close',exact:true}).click();
+   if(moveFirst){
+    await owner.evaluate(()=>moveLyra(1,0));
+    await expect.poll(async()=>(await canonical(peer)).lyra.x).toBe(1);
+   }
+   const funds=await canonical(peer),hitButton=owner.locator('#attack');
+   const events=()=>owner.evaluate(()=>enemyAudit1074.commands.filter(entry=>entry.message.type==='COMBAT_COMMAND')
+    .flatMap(entry=>entry.message.data.enemyEvents1074||[]).filter(event=>event.attack?.isAttack));
+   await hitButton.click();
+   await expect.poll(events).toHaveLength(1);
+   const [first]=await events(),basis=first.attack.encounterPiercing1061;
+   expect(basis).toMatchObject({weapon,armor:2,remainingArmor:2,ignored:1,minimum:1});
+   expect(first.incoming).toBe(Math.max(1,basis.withoutBonus));
+   expect(first.afterDamage).toBe(Math.max(1,basis.withoutBonus+1));
+   await expect.poll(async()=>hp(await canonical(peer))).toBe(hp(funds)-first.afterDamage);
+   await hitButton.click();
+   await expect.poll(events).toHaveLength(2);
+   const [,second]=await events();
+   expect(second.attack.encounterPiercing1061).toBeUndefined();
+   await expect.poll(async()=>hp(await canonical(peer))).toBe(hp(funds)-first.afterDamage-second.afterDamage);
+   await reload(room,0);
+   const saved=await canonical(owner),uses=saved.enemyRules1074.receipts.encounterPiercing1061.Lyra[weapon];
+   expect(Object.values(uses)).toEqual([{eventId:first.attack.eventId}]);
+   expect(saved.equipped.Lyra.Weapon).toBe(weapon);expect(saved.gold).toBe(100-price);
+   expect(hp(saved)).toBe(hp(funds)-first.afterDamage-second.afterDamage);
+   await info.attach('stock-and-armor-math',{body:JSON.stringify({price,first,second,uses},null,2),contentType:'application/json'});
+  }finally{await room.close();}
+ });
 
 test('Room: unetched Apprentice’s Staff discounts Arcane Ward, remembers it on rejoin, and resets on the next Encounter',async({browser},info)=>{
  test.setTimeout(65000);
