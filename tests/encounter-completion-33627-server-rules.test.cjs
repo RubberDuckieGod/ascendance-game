@@ -392,10 +392,11 @@ for(const severity of [2,5])test(`Shamanic Totem Severity ${severity} resolves o
 for(const scenario of [
  {severity:2,hidden:false,enemies:['E013']},
  {severity:5,hidden:false,enemies:['E013','E004']},
+ {severity:5,hidden:false,enemies:['E013','E004'],raiseShield:true},
  {severity:7,hidden:true,enemies:['E013','E013','E004']},
  {severity:7,hidden:true,extraHeroes:['Rowan'],enemies:['E013','E013','E004','E004']},
  {severity:7,hidden:true,extraHeroes:['Rowan','Elara'],enemies:['E013','E013','E004','E004','E004']},
-])test(`Wolf Rider Sweep room commits Severity ${scenario.severity} with ${2+(scenario.extraHeroes?.length||0)} Heroes and awards its stocked 30 Gold once`,{timeout:25000},async()=>{
+])test(`Wolf Rider Sweep room commits Severity ${scenario.severity} with ${2+(scenario.extraHeroes?.length||0)} Heroes and awards its stocked 30 Gold once${scenario.raiseShield?' after authenticated Raise Shield payment':''}`,{timeout:25000},async()=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-room-wolf-rider-sweep-')),port=await freePort(),room='WOLF-RIDER-SWEEP',clients=[];
  const W=require('../public/enemy-world-v1074.js'),E=require('../public/encounter-effects-v1070.js'),S=require('../public/status-rules-33627.js');
  const card=require('../public/encounter-deck-rules-33624.js').catalog({}).find(card=>card.id==='EN023');
@@ -463,7 +464,16 @@ for(const scenario of [
       shieldUid:'sweep-raise-shield',generalActions:3,damage:1,attack:{hitId,heroKey:'0,0',enemyKey:'0,0'}}),
      match('ENEMY_CHOICE_OFFER1074'))).data;
      assert.ok(defense.options.some(option=>option.id==='raise-shield'));
-     await owner.wait(owner.send('ENEMY_CHOICE_RESPONSE1074',{id:choiceId,optionId:'decline'}),match('ENEMY_CHOICE_RESULT1074'));
+     const optionId=scenario.raiseShield?'raise-shield':'decline';
+     const result=await owner.wait(owner.send('ENEMY_CHOICE_RESPONSE1074',{id:choiceId,optionId}),match('ENEMY_CHOICE_RESULT1074'));
+     assert.equal(result.data.optionId,optionId);
+     if(scenario.raiseShield){
+      const physical=game.heroHand.find(card=>card.uid==='sweep-raise-shield');
+      assert.equal(physical.cost,1);
+      game.actions-=physical.cost;
+      game.heroHand=game.heroHand.filter(card=>card!==physical);
+      game.heroDiscard.push(physical);
+     }
     }
     const serial=enemy.statusEnemySerial33627=Number(enemy.statusEnemySerial33627||0)+1;
     const turnToken=`wolf-rider-test:${job.enemyId}:${serial}`;
@@ -479,6 +489,14 @@ for(const scenario of [
      const missing=structuredClone(packet);
      missing.state.game.enemyRules1074.pending=[];
      assert.match((await sendResult(missing)).data.reason,/exactly the current Wolf Rider/);
+     if(scenario.raiseShield){
+      const unpaid=structuredClone(packet);
+      unpaid.state.game.actions=3;
+      assert.match((await sendResult(unpaid)).data.reason,/pay and discard the approved defensive Reaction/);
+      const held=structuredClone(packet),[shield]=held.state.game.heroDiscard.splice(0,1);
+      held.state.game.heroHand.push(shield);
+      assert.match((await sendResult(held)).data.reason,/pay and discard the approved defensive Reaction/);
+     }
      const blocker=file+'.tmp';fs.mkdirSync(blocker);
      try{
       assert.match((await sendResult(packet)).data.reason,/Wolf Rider Sweep could not be saved/);
@@ -491,7 +509,8 @@ for(const scenario of [
     const gameAfter=(await peer.canonical()).data.game;
     assert.equal(gameAfter.round,1);
     assert.equal(gameAfter.phase,'Hero Phase');
-    assert.equal(gameAfter.actions,3);
+    assert.equal(gameAfter.actions,scenario.raiseShield?2:3);
+    if(scenario.raiseShield)assert.equal(gameAfter.heroDiscard.filter(card=>card.uid==='sweep-raise-shield').length,1);
     assert.equal(E.wolfRiderActivated(gameAfter,W.find(gameAfter,job.enemyId).en),true);
     assert.equal(gameAfter.gold,37);
    }
@@ -518,6 +537,7 @@ for(const scenario of [
   assert.equal(restored.gold,67);
   assert.deepEqual(restored.encDiscard.map(card=>card.id),['EN023']);
   assert.equal(E.pendingWolfRiderSweep(restored),undefined);
+  if(scenario.raiseShield)assert.equal(restored.heroDiscard.filter(card=>card.uid==='sweep-raise-shield').length,1);
  }finally{for(const socket of clients)socket.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
 });
 

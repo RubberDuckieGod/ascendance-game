@@ -369,7 +369,7 @@ test('Forest Shrine inspires the Hero now and through the real next Quest’s fi
  }finally{await context.close();await server.close()}
 });
 
-function seedWolfRiderSweep({hidden,hosted,detour}){
+function seedWolfRiderSweep({hidden,hosted,detour,onlyRaiseShield=false}){
  const party=hosted?['Aldric','Rowan']:['Aldric'];
  init('Q003',party);
  const site=g.pool.find(tile=>tile.id===(detour?'L009':'L001'));
@@ -389,7 +389,9 @@ function seedWolfRiderSweep({hidden,hosted,detour}){
  const defenseIds=new Set(['H001-007','H001-010']);
  const defense=[...g.heroHand,...g.heroDeck].filter(card=>defenseIds.has(card.id));
  if(defense.length<2)throw Error('Aldric’s printed defense cards are missing.');
- g.heroHand=defense;g.heroDeck=g.heroDeck.filter(card=>!defenseIds.has(card.id));
+ g.heroHand=onlyRaiseShield?[defense.find(card=>card.id==='H001-007')]:defense;
+ g.heroDeck=g.heroDeck.filter(card=>!defenseIds.has(card.id));
+ if(onlyRaiseShield)moveEquippedToInventory1061('Aldric','Weapon');
  g.campaign.activeEvent='WE001';g.campaign.instanceId32537='wolf-rider-sweep-native';
  if(hosted){
   const rowan=runtimeHeroState('Rowan');
@@ -573,4 +575,76 @@ for(const hosted of [false,true])test(`Watchtower Patrol native ${hosted?'hosted
   expect(errors).toEqual([]);
   await info.attach('watchtower-patrol-native-order',{body:JSON.stringify({started,earned,resolved}),contentType:'application/json'});
  }finally{await Promise.allSettled(contexts.map(context=>context.close()));await server.close();}
+});
+
+test('H001-007 Raise Shield spends one Action on the original immediate EN023 Attack',async({browser},info)=>{
+ test.setTimeout(65000);
+ const server=await isolatedServer(),contexts=await Promise.all([browser.newContext(),browser.newContext()]),errors=[];
+ const [owner,peer]=await Promise.all(contexts.map(context=>context.newPage())),wire=[];
+ owner.on('websocket',socket=>socket.on('framereceived',({payload})=>{
+  const packet=JSON.parse(String(payload));
+  if(/^(ENEMY_CHOICE|ENEMY_ACTIVATION)/.test(packet.type))wire.push(packet);
+ }));
+ try{
+  for(const page of [owner,peer])await open(page,server,errors);
+  await owner.waitForFunction(()=>window.ascEnemyRuntime1074?.ready()&&window.ascEncounterEffectsRuntime1070?.ready());
+  const state=await owner.evaluate(seedWolfRiderSweep,{hidden:false,hosted:true,onlyRaiseShield:true});
+  const room='SWEEPSHIELD'+Date.now(),[card]=state.game.heroHand;
+  expect(card).toMatchObject({id:'H001-007',cost:1,speed:'Reaction'});
+  expect(state.game.equipped.Aldric.Weapon).toBeNull();
+  fs.writeFileSync(path.join(server.dir,room+'.json'),JSON.stringify({room,state}));
+  await join(owner,room,'Aldric');await join(peer,room,'Rowan');
+  await owner.evaluate(()=>ascRoomTurn33618.claim());
+  await owner.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Aldric');
+  await owner.locator('.tile[data-key="1,0"] .tname').click();
+  await owner.waitForFunction(()=>pEnc?.card?.id==='EN023');
+  await owner.locator('#resolveEnc').click();
+  await expect(owner.locator('#firstVisitDialog1061')).toBeHidden();
+  await expect(peer.locator('#reactionOverlay')).toBeHidden();
+  const defense=owner.locator('#reactionOverlay').getByRole('button',{name:'Use Raise Shield — 1 Action'});
+  await expect(defense).toBeVisible();
+  const offered=()=>wire.find(packet=>packet.type==='ENEMY_CHOICE_OFFER1074'&&
+   packet.data.options?.some(option=>option.id==='raise-shield'))?.data;
+  await expect.poll(offered).toMatchObject({hero:'Aldric',responderRole:'Aldric',braceStage:'play'});
+  const offer=offered();
+  expect(await owner.evaluate(uid=>g.heroDiscard.some(card=>card.uid===uid),card.uid)).toBe(false);
+  await defense.click();
+  await expect.poll(async()=>{
+   await declineWolfRiderReactions([owner,peer],{beforeFirstVisit:true});
+   return owner.evaluate(wolfRiderView);
+  },{timeout:18000}).toMatchObject({round:1,phase:'Hero Phase',actions:1,marker:null,errors:[]});
+  await expect.poll(()=>wire.filter(packet=>packet.type==='ENEMY_ACTIVATION_ACK1074')).toHaveLength(2);
+  const saved=await canonical(peer),logs=saved.adventureLog;
+  expect(saved.heroHand.some(held=>held.uid===card.uid)).toBe(false);
+  expect(saved.heroDiscard.filter(discarded=>discarded.uid===card.uid)).toHaveLength(1);
+  const protectedLines=logs.filter(line=>line.includes('(Raise Shield included)'));
+  expect(protectedLines).toHaveLength(1);
+  const applied=protectedLines[0],enemy=applied.split(': ')[0];
+  const declaration=logs.find(line=>line.includes(`ENEMY ATTACK — ${enemy}`)&&line.includes('Sir Aldric'));
+  const hit=applied.match(/(\d+) \+ Attack (\d+) − Aldric Armor (\d+) \(Raise Shield included\) = (\d+) damage/);
+  expect(declaration).toBeTruthy();
+  expect(hit?.slice(1)).toHaveLength(4);
+  const [die,attack,armor,damage]=hit.slice(1).map(Number);
+  expect(armor).toBe(Number(declaration.match(/Effective Armor (\d+)/)[1])+2);
+  expect(damage).toBe(Math.max(1,die+attack-armor));
+  const activations=wire.filter(packet=>packet.type==='ENEMY_ACTIVATION_RESOLVE1074');
+  const source=activations.findIndex(packet=>packet.data.token===offer.jobToken);
+  expect(source).toBeGreaterThanOrEqual(0);
+  const hpBefore=activations[source].data.state.game.hp;
+  const hpAfter=activations[source+1]?.data.state.game.hp??saved.hp;
+  expect(hpAfter).toBe(hpBefore-damage);
+  expect(logs.findIndex(line=>line.includes('discards Raise Shield after it resolves'))).toBeLessThan(logs.indexOf(applied));
+  await info.attach('raise-shield-wolf-rider-payment',{contentType:'application/json',
+   body:JSON.stringify({offer,cardUid:card.uid,armor,damage,declaration,applied,hpBefore,hpAfter,finalActions:1,health:saved.hp})});
+  await owner.reload({waitUntil:'domcontentloaded'});
+  await join(owner,room,'Aldric');
+  const rejoined=()=>owner.evaluate(uid=>({discard:g.heroDiscard.filter(card=>card.uid===uid).length,
+   actions:g.roomAuthority3300?.actions.Aldric,hp:g.hp}),card.uid);
+  await expect.poll(rejoined).toEqual({discard:1,actions:1,hp:saved.hp});
+  expect(errors).toEqual([]);
+ }finally{
+  await info.attach('raise-shield-en023-wire',{body:JSON.stringify(wire),contentType:'application/json'});
+  await info.attach('encounter-prompt-server',{body:server.log(),contentType:'text/plain'});
+  await Promise.all(contexts.map(context=>context.close()));await server.close();
+ }
 });
