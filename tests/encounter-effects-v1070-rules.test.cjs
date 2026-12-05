@@ -432,6 +432,29 @@ test('LT078 can be drawn from E007’s actual EN025 defeat and remains stocked a
  }
 });
 
+test('LT082 Beastmaster Hunt uses the two-copy stock only in the actual Warg lineup',()=>{
+ const encounter=card('EN025'),W=require('../public/enemy-world-v1074.js');
+ for(const severity of [1,3,5,7]){
+  const source=fixture(encounter);source.lootDeck=['LT082','LT082'];
+  const {game}=play(source,pending(encounter,severity));
+  const [receipt]=Object.values(game[E.beastRewardKey]),enemies=game.tiles['0,0'].enemies;
+  const hasWarg=severity===7;
+  assert.equal(enemies.some(enemy=>enemy.workbookId==='E029'),hasWarg);
+  assert.equal(receipt.tags.includes('Large Beast'),hasWarg);
+  for(const [index,enemy] of enemies.entries()){
+   const strike=W.damageEnemy(game,enemy,enemy.hp,{attackerId:'Aldric',attackerKind:'hero',isAttack:true,
+    weaponAttack:true,eventId:`beast-hide-${severity}-${index}`});
+   assert.equal(strike.defeated,true);
+   if(index<enemies.length-1)assert.deepEqual(E.settleBeastRewards(game,{random:()=>0}),[]);
+  }
+  assert.deepEqual(E.settleBeastRewards(game,{random:()=>0}).map(row=>row.lootIds),[hasWarg?['LT082']:[]]);
+  assert.deepEqual(game.lootDeck,hasWarg?['LT082']:source.lootDeck);
+  assert.equal(game.inventory.Aldric.find(item=>item.id==='LT082')?.qty??0,Number(hasWarg));
+  assert.equal(game.gold,source.gold+35);
+  assert.deepEqual(E.settleBeastRewards(game,{random:()=>0}),[]);
+ }
+});
+
 test('EN091 resolves only its printed choice, Health and Mirage for each Severity band',()=>{
  const c=card('EN091');
  assert.equal(c.type,'Hazard');
