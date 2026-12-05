@@ -274,7 +274,7 @@ async function openBear(page){
  await page.goto(server.url,{waitUntil:'domcontentloaded'});
  await page.waitForFunction(()=>window.ascEncounterEffectsRuntime1070?.ready()&&window.ascEnemyRuntime1074?.ready());
 }
-function stageBear({online=false,craftMaterials=false}={}){
+function stageBear({online=false,craftMaterials=false,lootId='LT088'}={}){
  init('Q003',online?['Aldric','Lyra']:['Aldric']);
  const forest=g.pool.find(tile=>tile.id==='L001'),card=ENCS.find(row=>row.id==='EN014');
  const placement=legal(forest,heroPos('Aldric')).find(row=>row.dir==='E');
@@ -286,7 +286,8 @@ function stageBear({online=false,craftMaterials=false}={}){
  weapons.splice(weapons.indexOf('EQ008'),1);
  if(g.equipped.Aldric.Weapon)addInventoryItem('Aldric',g.equipped.Aldric.Weapon,'equipment',1);
  g.equipped.Aldric.Weapon='EQ008';
- if(!g.lootDeck.includes('LT088'))throw Error('The fresh physical Cave Bear Paw is required.');
+ const stockedLoot=g.lootDeck.filter(id=>id===lootId);
+ if(stockedLoot.length!==1)throw Error('Expected the one stocked '+lootId+' card.');
  if(craftMaterials)for(const [id,quantity] of [['LT039',4],['LT040',2]]){
   for(let count=0;count<quantity;count++){
    const index=g.lootDeck.indexOf(id);
@@ -296,7 +297,7 @@ function stageBear({online=false,craftMaterials=false}={}){
   addInventoryItem('Aldric',id,'loot',quantity);
  }
  // Keep one matching copy in this prepared deck to isolate the result of the physical draw.
- g.lootDeck=['LT084','LT088','LT001'];g.lootDiscard=[];
+ g.lootDeck=['LT084',...stockedLoot,'LT001'];g.lootDiscard=[];
  g.encDeck=[{...structuredClone(card),fixedSeverity:3}];g.encDiscard=[];
  g.campaign.instanceId32537='native-bear-territory';g.adventureStarted32723=true;
  if(!online)lobbySetMultiplayerControls('local','LOCAL-BEAR-TERRITORY','Aldric');
@@ -439,5 +440,75 @@ test('Bear Territory grants one Paw only to its room owner and CR039 preserves t
   await expect(recipe.getByRole('button',{name:'Craft',exact:true})).toBeDisabled();
   await openBear(peer);await bearJoin(peer,forgeRoom,'Lyra',{highForge:true});
   expect(await bearCraftResult(peer,'EQ025','Epic')).toEqual(after);
+ }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
+});
+
+
+function bearClawState(game=g){
+ const qty=hero=>(game.inventory[hero]||[]).filter(item=>item.id==='LT081').reduce((sum,item)=>sum+item.qty,0);
+ const reward=Object.values(game.beastEncounterRewards1061||{}).find(row=>row.cardId==='EN014')?.reward;
+ return {gold:game.gold,actions:game.actions,owner:qty('Aldric'),peer:qty('Lyra'),deck:game.lootDeck,
+  discard:game.lootDiscard,reward};
+}
+
+function clawSaleCheckpoint(state){
+ const game=state.game,c=game.campaign,town=game.tiles['0,0'];
+ if(town?.id!=='L000'||!town.edges)throw Error('Expected existing Stonebrook.');
+ const completed={quest:c.currentQuest,event:c.activeEvent,day:c.day,outcome:'Completed'};
+ Object.assign(c,{day:c.day+1,downtime:true,lastQuestOutcome:completed,history:[completed],serviceAccess:{L000:true},
+  afterQuestExplore32920:{active:false},afterQuestExploreDismissed32920:{[c.currentQuest]:true}});
+ c.questStatus[c.currentQuest]='Completed';
+ game.tiles={'0,0':{...town,revealed:true,revealResolved:true,visited:true,enemies:[]}};
+ game.hero={x:0,y:0};game.activeHero='Aldric';game.actions=3;game.passedHeroes32521={};
+ if(game.lyra)game.lyra.actions=3;
+ return state;
+}
+
+test('Bear Territory transfers the one stocked Bear Claw, which Stonebrook buys for 10 Gold',async({browser},info)=>{
+ test.setTimeout(90000);
+ const contexts=await Promise.all([browser.newContext(),browser.newContext()]);
+ const [owner,peer]=await Promise.all(contexts.map(context=>context.newPage()));
+ const room='NATIVE-BEAR-CLAW-'+Date.now().toString(36).toUpperCase(),file=path.join(server.dir,room+'.json');
+ try{
+  await Promise.all([openBear(owner),openBear(peer)]);
+  const state=await owner.evaluate(stageBear,{online:true,lootId:'LT081'});
+  fs.writeFileSync(file,JSON.stringify({room,state}));
+  await bearJoin(owner,room,'Aldric');await bearJoin(peer,room,'Lyra');
+  await expect.poll(async()=>{
+   await owner.evaluate(()=>{if(!ascRoomTurn33618.state()?.turnHero)ascRoomTurn33618.claim()});
+   return owner.evaluate(()=>ascRoomTurn33618.state()?.turnHero);
+  }).toBe('Aldric');
+  await bearDraw(owner);
+  await expect.poll(()=>bearHealth(peer)).toBe(18);
+  expect(await peer.evaluate(bearClawState)).toMatchObject({gold:400,owner:0,peer:0,deck:['LT084','LT081','LT001']});
+  await bearAttack(owner,peer);
+  await expect(peer.locator('#beastEncounterReward1061')).toBeHidden();
+  const reward=owner.locator('#beastEncounterReward1061');
+  await expect(reward.getByRole('button',{name:'Gain 30 Gold',exact:true})).toBeEnabled();
+  await reward.getByRole('button',{name:'Draw one source-matched Loot card',exact:true}).click();
+  await expect(reward).toBeHidden();
+  const won={gold:400,owner:1,peer:0,deck:['LT084','LT001'],discard:[],reward:{choice:'loot',gold:0,lootIds:['LT081']}};
+  await expect.poll(()=>peer.evaluate(bearClawState)).toMatchObject(won);
+  await openBear(owner);await bearJoin(owner,room,'Aldric');
+  expect(await owner.evaluate(bearClawState)).toMatchObject(won);
+  await expect(owner.locator('#beastEncounterReward1061')).toBeHidden();
+  const earned=JSON.parse(fs.readFileSync(file,'utf8')).state;
+  const sale=await peer.evaluate(clawSaleCheckpoint,earned);
+  await openBear(owner);
+  await owner.evaluate(state=>{lobbySetMultiplayerControls('local','BEAR-CLAW-SALE','Aldric');applyLoadedSave({format:'ascendance-save',saveFileVersion:1,name:'Earned Bear Claw',state});lobbyClose()},sale);
+  const before=await owner.evaluate(bearClawState);
+  expect(before).toMatchObject(won);
+  await owner.locator('#questTransition').getByRole('button',{name:'Downtime: Shop / Sell / Trade / Craft / Equipment',exact:true}).click();
+  await owner.locator('#invTabInventory').click();
+  const card=owner.locator('#materialsList .invCard').filter({hasText:'Bear Claw'});
+  await card.getByRole('button',{name:'Sell 10',exact:true}).click({timeout:10000});
+  await expect(card).toHaveCount(0);
+  const sold={...before,owner:0,gold:410};
+  expect(await owner.evaluate(bearClawState)).toEqual(sold);
+  const saved=await owner.evaluate(()=>buildSaveFile('Sold the earned Bear Claw'));
+  await openBear(owner);
+  await owner.evaluate(save=>{applyLoadedSave(save);lobbyClose()},saved);
+  expect(await owner.evaluate(bearClawState)).toEqual(sold);
+  await info.attach('bear-claw-earned-and-sold',{contentType:'application/json',body:JSON.stringify({before,sold})});
  }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
 });

@@ -785,3 +785,28 @@ test('A Flooded Crossing drawn by a First Visit cache cannot open that cache bef
  assert.deepEqual(game.encDiscard.map(card=>card.id),['EN021']);
  assert.equal(cache.settle(game,env).length,0);
 });
+
+
+test('Bear Claw is one finite Cave Bear reward and has the ordinary 10 Gold sale price',()=>{
+ const merchant=require('../public/merchant-terrain-rules-33627.js');
+ const def=merchant.definition('LT081','loot');
+ assert.equal(def.value,20);
+ assert.equal(merchant.salePrice(def),10);
+ const c=card('EN014'),initial=fixture(c),sealed={id:'LT081',qty:1,sealed:true};
+ initial.lootDeck=['LT081','LT080',sealed];
+ const signs=play(initial,pending(c,2)).game;
+ assert.deepEqual(E.beastRewardOffers(signs,'Aldric'),[]);
+ assert.deepEqual(signs.lootDeck,initial.lootDeck);
+ const battle=play(initial,pending(c,3)).game;
+ const [bear]=battle.tiles['0,0'].enemies;
+ assert.equal(bear.workbookId,'E025');
+ assert.deepEqual(E.beastRewardOffers(battle,'Aldric'),[]);
+ bear.hp=0;
+ E.settleBeastRewards(battle);
+ const [offer]=E.beastRewardOffers(battle,'Aldric');
+ assert.ok(E.claimBeastReward(battle,'Rowan',{receipt:offer.id,choice:'loot'}).error);
+ const claimed=E.claimBeastReward(battle,'Aldric',{receipt:offer.id,choice:'loot'},{random:()=>0});
+ assert.deepEqual(claimed.beastReward.lootIds,['LT081']);
+ assert.deepEqual(battle.lootDeck,['LT080',sealed]);
+ assert.ok(E.claimBeastReward(battle,'Aldric',{receipt:offer.id,choice:'loot'}).error);
+});
