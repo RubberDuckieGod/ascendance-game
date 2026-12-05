@@ -833,7 +833,7 @@ function recordEnemyActionSpend1074(g,h,amount,command={}){
  if(enemyWorld1074.carriesDragonfire(g,h)&&(command.combatPending33621===true||[
     'dragonfire-attack-payment','skullcrusher-attack-payment','whetstone-attack-payment','equipment-basic-attack-payment',
     'quick-strike-combat-payment','living-arrow-attack-payment','deep-quiver-attack-payment','rowan-quarry-attack-payment',
-    'volcanic-burst-attack-payment','goblinbane-oil-attack-payment','nights-whisper-basic-attack',
+    'volcanic-burst-attack-payment','goblinbane-oil-attack-payment','nights-whisper-basic-attack','explosive-crossbow-attack-payment',
    ].includes(command.reason)||String(command.reason||'').startsWith('owlbear-fletching-payment:')))
   row.dragonfirePaid1061=Number(row.dragonfirePaid1061||0)+amount;
  if(command.combatPending33621===true||['deep-quiver-attack-payment','living-arrow-attack-payment'].includes(command.reason))row.deepQuiverPaid1061=Number(row.deepQuiverPaid1061||0)+amount;
