@@ -1292,3 +1292,48 @@ test('Steel Longsword Riposte binds to the Goblin King’s exact immediate job a
  assert.match(repeated.data.reason,/unused Riposte this round/);
  assert.deepEqual((await b.canonical()).data.game[field],receipt);
 });
+
+test('Steel Longsword Riposte authenticates Crack the Whip without treating the commanded Wolf as activated',{timeout:20000},async()=>{
+ const {a,b}=await room('E007',{setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q013',activeEvent:'WE005',questStatus:{Q013:'Available'}});
+  g.equipped.Lyra.Weapon='EQ004';g.hero={x:2,y:0};
+  g.tiles['0,0'].enemies.push({...copy(C.byId.E020),enemyId:'E020',enemyUid1074:'whipped-wolf',hp:1,max:6,conditions:[]});
+ }});
+ const field=W.steelLongswordRiposteField;
+ assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const jobAt=a.messages.length;
+ assert.equal((await b.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await a.wait(jobAt,m=>m.type==='ROUND_RESOLVE')).data;
+ const before=(await a.canonical()).data,state=copy(before),game=state.game;
+ const master=one(game),wolf=W.find(game,'whipped-wolf',false).en;
+ await W.activationStart(game,master);
+ const context=W.context(game,master),plan=W.A.actionPlan(context,W.B.chooseTarget(context));
+ const order=plan.effects.find(effect=>effect.ability==='E007.CrackTheWhip');
+ assert.equal(order.type,'immediateAttack');
+ assert.equal(order.attackerUid,'whipped-wolf');assert.equal(order.targetId,'Lyra');
+ const hit={hitId:master.enemyState1074.activationToken+'/1',melee:true,enemyId:wolf.roomEnemyId3301,enemyKey:'0,0',
+  enemyHpBefore:1,beforeState:copy(wolf.enemyState1074||{}),heroHpBefore:game.lyra.hp,heroHpAfter:game.lyra.hp,
+  heroConditions:[],enemyConditions:[],command:{ability:order.ability,sourceId:master.roomEnemyId3301,sourceKey:'0,0',attackerFrom:'0,0'}};
+ const request=(id,evidence)=>a.wait(a.send('ENEMY_CHOICE_REQUEST1074',{
+  id,phaseTxnId:job.phaseTxnId,sourceHash1074:C.source.sha256,targetId:'Lyra',[field]:evidence,
+ }),m=>m.data?.id===id&&['ENEMY_CHOICE_RESULT1074','ENEMY_CHOICE_REJECTED1074'].includes(m.type));
+ assert.match((await request('WRONG-COMMANDED-ATTACKER',{...hit,enemyId:master.roomEnemyId3301})).data.reason,/actually grants this melee Attack/);
+ assert.match((await request('MOVE-ONLY-COMMAND',{...hit,command:{...hit.command,ability:'E007.ReleaseTheBeasts'}})).data.reason,/actually grants this melee Attack/);
+ const issued=await request('ACTUAL-CRACK-THE-WHIP',hit);
+ assert.equal(issued.type,'ENEMY_CHOICE_RESULT1074',issued.data.reason);
+ const receipt=issued.data.riposte;
+ assert.equal(receipt.enemyId,wolf.roomEnemyId3301);assert.equal(receipt.hpAfter,0);
+ assert.deepEqual(receipt.command,{sourceId:master.roomEnemyId3301,ability:order.ability});
+ assert.deepEqual((await request('SAME-COMMAND-RETRY',hit)).data.riposte,receipt);
+ assert.equal(hit.beforeState.activationSerial??0,0);
+
+ game.round++;game.phase='Hero Phase';game[field]=receipt;
+ game.tiles['0,0'].enemies=[master];game.heroKills3259={Lyra:1,Aldric:0};
+ const finish={token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,fromRound:job.round,state};
+ const ack=await a.wait(a.send('ROUND_RESOLVE_RESULT',finish),m=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(m.type));
+ assert.equal(ack.type,'ROUND_RESOLVE_ACK',ack.data.reason);
+ const committed=(await b.canonical()).data.game;
+ assert.deepEqual(committed[field],receipt);
+ assert.equal(committed.heroKills3259.Lyra,1);assert.equal(one(committed).roomEnemyId3301,master.roomEnemyId3301);
+});

@@ -113,3 +113,71 @@ test('Immediate Riposte is limited to its exact activation and shares the ordina
  g.round++;
  assert.ok(W.steelLongswordRiposte(g,'Aldric',other,hit));
 });
+
+function commandedFixture(commanderId,attackerId,{commanderKey='0,0',attackerKey='0,0',ability,etched=false}={}){
+ const {g,enemy,other,hit}=fixture({enemyId:attackerId,etched});
+ g.tiles['0,0'].enemies=g.tiles['0,0'].enemies.filter(row=>row!==other&&row!==enemy);
+ g.tiles[attackerKey].enemies.push(enemy);
+ const commander={...structuredClone(W.C.byId[commanderId]),enemyId:commanderId,enemyUid1074:'printed-commander',
+  roomEnemyId3301:'room-commander',enemyState1074:{},conditions:[]};
+ g.tiles[commanderKey].enemies.unshift(commander);
+ const proof={...hit,hitId:W.phaseToken(g)+':printed-commander:1/1',beforeState:{},command:{
+  ability,sourceId:commander.roomEnemyId3301,sourceKey:commanderKey,attackerFrom:attackerKey,
+ }};
+ return {g,enemy,commander,proof};
+}
+
+test('Crack the Whip Riposte strikes the exact living Wolf and leaves its separate activation untouched',()=>{
+ const {g,enemy,commander,proof}=commandedFixture('E007','E020',{ability:'E007.CrackTheWhip',etched:true});
+ const result=Replay.verify(g,'Aldric',proof);
+ assert.ok(result.receipt,result.error);
+ assert.equal(result.receipt.etched,true);
+ assert.deepEqual(result.receipt.command,{sourceId:commander.roomEnemyId3301,ability:'E007.CrackTheWhip'});
+ assert.equal(result.receipt.enemyId,enemy.roomEnemyId3301);
+ assert.equal(result.receipt.hpBefore,20);
+ assert.ok(result.receipt.hpAfter<20);
+ assert.equal(enemy.enemyState1074,undefined);
+ assert.ok(Replay.verify(g,'Lyra',proof).error);
+ for(const command of [
+  {...proof.command,ability:'E007.ReleaseTheBeasts'},
+  {...proof.command,sourceId:enemy.roomEnemyId3301},
+  {...proof.command,sourceKey:'1,0'},
+  {...proof.command,attackerFrom:'1,0'},
+ ]){
+  assert.match(Replay.verify(g,'Aldric',{...proof,command}).error,/actually grants this melee Attack/);
+ }
+ const meleeHumanoid=commandedFixture('E007','E001',{ability:'E007.CrackTheWhip'});
+ assert.match(Replay.verify(meleeHumanoid.g,'Aldric',meleeHumanoid.proof).error,/actually grants this melee Attack/);
+ const wrongPrior={activationSerial:1,activationToken:W.phaseToken(g)+':printed-commander:1'};
+ assert.match(Replay.verify(g,'Aldric',{...proof,beforeState:wrongPrior}).error,/Health and activation checkpoint/);
+});
+
+test('The command replay covers the printed move-or-attack lane and excludes ranged or Move-only orders',()=>{
+ const attacks=[
+  ['E067','E036','CommandTheCore'],['E086','E078','VerdantCommand'],['E100','E088','DrownedHymn'],
+  ['E105','E089','AdmiralsOrder'],['E115','E109','BurningProphecy'],['E120','E119','MirrorCommand'],['E124','E109','RoyalDecree'],
+ ];
+ for(const [source,attacker,ability] of attacks){
+  const ordered=commandedFixture(source,attacker,{ability:source+'.'+ability});
+  const result=Replay.verify(ordered.g,'Aldric',ordered.proof);
+  assert.ok(result.receipt,source+' '+(result.error||'missing receipt'));
+ }
+ const moved=commandedFixture('E007','E020',{ability:'E007.CrackTheWhip',commanderKey:'1,0'});
+ moved.proof.command.sourceKey='0,0';moved.proof.command.sourceRoute=['1,0','0,0'];
+ const arrived=Replay.verify(moved.g,'Aldric',moved.proof);
+ assert.ok(arrived.receipt,arrived.error);
+ moved.proof.command.sourceRoute=['0,0','1,0'];
+ assert.match(Replay.verify(moved.g,'Aldric',moved.proof).error,/actually grants this melee Attack/);
+ const ranged=commandedFixture('E067','E041',{ability:'E067.CommandTheCore'});
+ assert.match(Replay.verify(ranged.g,'Aldric',ranged.proof).error,/melee turn/);
+ const move=commandedFixture('E056','E055',{ability:'E056.CommandTheForge',attackerKey:'1,0'});
+ assert.match(Replay.verify(move.g,'Aldric',move.proof).error,/actually grants this melee Attack/);
+ const royal=commandedFixture('E049','E037',{ability:'E049.RoyalCommand',attackerKey:'1,0'});
+ royal.g.phase='Hero Phase';
+ const accepted=Replay.verify(royal.g,'Aldric',royal.proof,{immediateEnemyId:royal.commander.roomEnemyId3301});
+ assert.ok(accepted.receipt,accepted.error);
+ assert.equal(W.find(royal.g,royal.enemy).key,'1,0');
+ assert.match(Replay.verify(royal.g,'Aldric',royal.proof,{immediateEnemyId:royal.enemy.roomEnemyId3301}).error,/actually grants this melee Attack/);
+ royal.g.tiles['1,0'].edges={};
+ assert.match(Replay.verify(royal.g,'Aldric',royal.proof,{immediateEnemyId:royal.commander.roomEnemyId3301}).error,/actually grants this melee Attack/);
+});

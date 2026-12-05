@@ -2,6 +2,8 @@
 const test=require('node:test'),assert=require('node:assert/strict');
 const W=require('../public/enemy-world-v1074.js');
 const Rules=require('../public/lucien-storm-blades-1061.js');
+const Maul=require('../public/maul-of-the-mountain-1061.js');
+const Downtime=require('../public/downtime-rules-33622.js');
 function setup(hp=1){
  const enemy=(roomEnemyId3301,health)=>({id:'E029',roomEnemyId3301,name:'Outlaw',hp:health,max:health,armor:0,conditions:[]});
  const tile=(enemies,edges,traits=[])=>({id:'L001',name:'Forest clearing',enemies,edges,traits,visited:true,revealed:true});
@@ -59,4 +61,69 @@ test('Storm of Blades preserves an active choice and declining consumes the comp
  assert.equal(Rules.resolve(stale,'Lucien',{choice:'finish'},turn).finished,true);
  assert.equal(Rules.pending(stale),null);
  assert.match(strike(stale,'second').error,/already been used/);
+});
+
+function maulSetup(){
+ const g=setup(40),hero='Lucien';
+ g.equipped[hero].Weapon='EQ023';g.gold=50;
+ Object.assign(g.campaign,{downtime:true,day:2,lastQuestOutcome:{quest:'Q003',day:1,outcome:'Completed'},
+  professionMastery3280:{Enchanting:4}});
+ const origin=g.tiles['0,0'],enemies=origin.enemies;
+ origin.facilities=['Enchanting Table'];origin.enemies=[];
+ g.inventory[hero]=[['LT069',2],['LT064',1],['LT147',1]].map(([id,qty])=>({key:'loot:'+id,kind:'loot',id,qty}));
+ assert.equal(Downtime.act(g,hero,'Craft').error,undefined);
+ const target=Downtime.craftState(g,hero,'CR183').targets.find(row=>row.slot==='Weapon');
+ const enchanted=Downtime.craft(g,hero,'CR183',{targetReference:target.reference});
+ assert.equal(enchanted.error,undefined);
+ g.campaign.downtime=false;origin.enemies=enemies;
+ const adjacent=g.tiles['1,0'].enemies;
+ Object.assign(adjacent[0],{hp:40,max:40});
+ adjacent.push(g.tiles['2,0'].enemies.shift());
+ return {g,copy:enchanted.attachment.targetId};
+}
+
+test('A surviving Maul hit keeps Storm of Blades open until the Push can make the next Move legal',()=>{
+ const {g,copy}=maulSetup(),hero='Lucien';
+ assert.deepEqual(Rules.options(g,hero,turn).targets.map(row=>row.id),['first']);
+ const first=strike(g,'first');
+ assert.equal(first.stormPending,true);
+ assert.equal(first.attack.weaponInstanceId,copy);
+ assert.equal(first.attack.etched,true);
+ const option=Maul.pending(g,hero)[0];
+ assert.equal(option.target,'first');
+ assert.equal(option.weapon,copy);
+ assert.match(strike(g,'second').error,/Resolve the Earthbreaker choice/);
+ assert.match(Rules.resolve(g,hero,{choice:'finish'},turn).error,/Resolve the Earthbreaker choice/);
+ assert.equal(Maul.decide(g,hero,option.id,'1,0').moved,true);
+ Rules.finishIfNoTarget(g,hero);
+ assert.deepEqual(Rules.options(g,hero,turn).targets.map(row=>row.id),['second','third']);
+ const second=strike(g,'second');
+ assert.equal(second.stormPending,true);
+ assert.equal(W.key(W.pos(g,hero)),'1,0');
+ const declined=Maul.pending(g,hero)[0];
+ assert.equal(Maul.decide(g,hero,declined.id,Maul.decline).declined,true);
+ Rules.finishIfNoTarget(g,hero);
+ assert.deepEqual(Rules.options(g,hero,turn).targets.map(row=>row.id),['third']);
+ assert.equal(strike(g,'third').stormPending,false);
+ assert.equal(Maul.pending(g,hero)[0].target,'third');
+ assert.match(strike(g,'fourth').error,/Resolve the Earthbreaker choice/);
+ assert.equal(g.heroRuntimeStates.Lucien.actions,3);
+ assert.equal(g.dragonfireEmber1061.Lucien.eventId,'storm-of-blades-3-1');
+});
+
+test('Declining the only Push leaves engagement unchanged, while an immovable Enemy takes one Heavy Impact',()=>{
+ const hero='Lucien',ordinary=maulSetup().g,blocked=maulSetup().g;
+ const legal=strike(ordinary,'first');
+ const option=Maul.pending(ordinary,hero)[0];
+ assert.equal(Maul.decide(ordinary,hero,option.id,Maul.decline).declined,true);
+ Rules.finishIfNoTarget(ordinary,hero);
+ assert.equal(Rules.pending(ordinary,hero),null);
+ assert.equal(W.find(ordinary,'first').key,'0,0');
+ assert.equal(W.find(ordinary,'first').en.hp,legal.attack.hpAfter);
+ W.find(blocked,'first').en.conditions=['Immovable'];
+ const heavy=strike(blocked,'first');
+ assert.equal(heavy.attack.damage,legal.attack.damage+1);
+ assert.equal(heavy.attack.hpAfter,legal.attack.hpAfter-1);
+ assert.equal(heavy.stormPending,false);
+ assert.equal(Maul.pending(blocked,hero).length,0);
 });

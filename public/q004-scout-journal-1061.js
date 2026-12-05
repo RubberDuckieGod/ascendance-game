@@ -6,6 +6,7 @@
  'use strict';
  const id='LT121',questId='Q004',campId='L019',trailNeed=3;
  const recordField='q004ScoutJournal1061',sourceField='q004OpeningScout1061',campField='q004HeldWarCamp1061';
+ const campRecoveredField='q004RecoveredWarCamp1061';
  const copy=value=>JSON.parse(JSON.stringify(value));
  const itemId=value=>typeof value==='string'?value:value?.id;
  const active=g=>g?.campaign?.currentQuest===questId&&!g.campaign.downtime&&!g.campaign.campaignEnded&&
@@ -25,11 +26,27 @@
   q.flags??={};q.counters??={};q.revealed??={};
   return q;
  }
- function prepare(g,{localPending,pendingByHero,random=Math.random}={}){
+ function recoverCamp(g,q,tile,{localPending,pendingByHero,legacyPending,skipped}={}){
+  if(tile?.id!==campId||g.tiles?.['0,0']?.id!=='L000'||q.flags[campRecoveredField]||q.flags.campSpawned||q.revealed[campId])return null;
+  const scale=g.campaign.playerScaling32761?.current,transition=g.questTransitionAuthority33626;
+  const prepared=scale?.kind==='QUEST'&&scale.id===questId||q.flags.startingScouts3304||
+   Object.values(transition?.commands||{}).some(command=>command.quest===questId&&command.epoch===transition.epoch);
+  if(!prepared)return null;
+  const cards=rows=>Array.isArray(rows)?rows:[];
+  const outstanding=Object.values(pendingByHero||{}).flatMap(pending=>[pending?.tile,...cards(pending?.skipped)]);
+  const previousPlacement=legacyPending?.explorationPlacement1061||legacyPending?.scoutKitPlacement1061;
+  const unavailable=[localPending,legacyPending?.pLoc,previousPlacement?.tile,...outstanding,...cards(skipped),
+   ...cards(legacyPending?.skipLoc),...cards(previousPlacement?.skipped),...cards(g.explorationDiscard3304)];
+  if(unavailable.some(item=>itemId(item)===campId))return null;
+  q.flags[campRecoveredField]=true;
+  return q.flags[campField]=copy(tile);
+ }
+ function prepare(g,{localPending,pendingByHero,legacyPending,skipped,recoveryTile,random=Math.random}={}){
   if(!active(g)||!Array.isArray(g.pool))return false;
   const q=state(g),count=Math.min(trailNeed,forests(g).length),before=q.counters.trails;
   q.counters.trails=count;
-  const index=g.pool.findIndex(tile=>tile?.id===campId),held=q.flags[campField];
+  const index=g.pool.findIndex(tile=>tile?.id===campId);
+  let held=q.flags[campField];
   if(Object.values(g.tiles||{}).some(tile=>tile?.id===campId)){
    if(held)delete q.flags[campField];
    if(index>=0)g.pool=g.pool.filter(tile=>tile?.id!==campId);
@@ -41,8 +58,10 @@
    if(index>=0)g.pool=g.pool.filter(tile=>tile?.id!==campId);
    return count!==before||!!held||index>=0;
   }
+  const recovered=index<0&&!held&&recoverCamp(g,q,recoveryTile,{localPending,pendingByHero,legacyPending,skipped});
+  if(recovered)held=recovered;
   if(count<trailNeed){
-   if(index<0)return count!==before;
+   if(index<0)return count!==before||!!recovered;
    if(!held)q.flags[campField]=copy(g.pool[index]);
    g.pool=g.pool.filter(tile=>tile?.id!==campId);
    return true;
@@ -155,7 +174,7 @@
   if(sameAttempt&&next.campaign.genericQuest?.id===questId){
    const q=next.campaign.genericQuest;
    q.flags??={};
-   for(const key of [campField,'startingScouts3304','campSpawned','q004CanonicalReveals1061']){
+   for(const key of [campField,campRecoveredField,'startingScouts3304','campSpawned','q004CanonicalReveals1061']){
     if(original?.flags?.[key]!==undefined)q.flags[key]=copy(original.flags[key]);else delete q.flags[key];
    }
    q.counters??={};q.counters.trails=Math.min(trailNeed,forests(before).length);

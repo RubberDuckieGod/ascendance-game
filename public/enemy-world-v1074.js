@@ -818,7 +818,8 @@ function steelLongswordRiposte(g,hero,en,hit,options={}){
  const result=damageEnemy(g,en,Math.max(1,attackValue-armor),frame,{...options,dragonfireAttack:false});
  if(exposed){S.remove(en,'Exposed');delete en.exposedExpiresRound}
  const receipt={scope,round,hero,enemyId,weapon,hitId:eventId,hpBefore,hpAfter:num(en.hp),damage:result.damage,
-  etched:!!frame.etchedWeapon1061};
+  etched:!!frame.etchedWeapon1061,
+  ...(hit.command?{command:{sourceId:hit.command.sourceId,ability:hit.command.ability}}:{})};
  g[steelLongswordRiposteField]=receipt;
  log(options,`Steel Longsword — Riposte: ${hero} makes a free melee Attack against ${en.name} for ${result.damage} damage.`);
  return {receipt,defeated:result.defeated};

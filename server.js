@@ -88,6 +88,7 @@ const q002Strongbox1061=require('./server/q002-strongbox-1061.js');
 const captainsOrders1061=require('./public/captains-orders-1061.js');
 const owlbearHunt1061=require('./public/q004-owlbear-hunt-1061.js');
 const q004Journal1061=require('./public/q004-scout-journal-1061.js');
+const q004WarCampCard1061=require('./server/masterworks-recon-locations-1061.json').locations.L019;
 const towerShield1061=require('./public/tower-shield-1061.js');
 const owlbearFletching1061=require('./public/owlbear-fletching-1061.js');
 const goblinbaneOil1061=require('./public/goblinbane-oil-1061.js');
@@ -4099,7 +4100,7 @@ function ensureExploreStore3305(r){
   const game=gameFromRoom3300(r),context={pendingByHero:r.explorePending3305,legacyPending:r.latestState?.pending,saveVersion:r.latestState?.version};
   const deckRepair=encounterDeck33624.repair(game,{pendingByHero:context.pendingByHero,localPending:context.legacyPending?.pEnc});
   const locationRepair=locationQuest33627.repairLocationPool(game,context);
-  const q004TrailRepair=q004Journal1061.prepare(game,context);
+  const q004TrailRepair=q004Journal1061.prepare(game,{...context,recoveryTile:q004WarCampCard1061});
   const routeRepair=locationQuest33627.releaseQ055Chainworks(game,context);
   const beaconRepair=locationQuest33627.releaseQ056BeaconVault(game,context);
   const guardRepair=!!game&&enemyWorld1074.q055RecoverChainworksGuards(game);
@@ -5386,7 +5387,7 @@ wss.on('connection',ws=>{
    if(!r.adventureStarted||!t||t.resolving||(t.phase!=='Hero Phase'&&!(fv&&g.campaign?.downtime))||Number(cmd.round)!==t.round||(!earthbreakerChoice&&!fv&&!fvEntry&&!shop1067&&!heartseedRecovery&&!q058SetupChoice&&!beastRewardClaim&&(t.turnHero!==hero||t.passed[hero]))||heroDefeated3300(g,hero)&&!earthbreakerChoice){reject('Only the living eligible current Hero may use this action during their turn.');return}
    if(!declineTimeStop&&runicTimeStopOffer1061(g,hero)){reject('Choose or decline the additional Time Stop card first.');return}
    if((startTimeStop||startReality)&&(t.pendingByHero?.[hero]||resourceRollPending1058(g)||firstVisit1061.blocking(g,hero))){reject('Resolve the current effect before using this Spell ability.');return}
-   if(lucienStorm1061.pending(g,hero)&&!lucienStorm&&!fv&&!['CARD_ENTRY_COMPLETE','RESOLVE_HEAL_PASSIVE'].includes(cmd.op)){reject('Finish Storm of Blades before starting another action.');return}
+   if(lucienStorm1061.pending(g,hero)&&!lucienStorm&&!earthbreakerChoice&&!fv&&!['CARD_ENTRY_COMPLETE','RESOLVE_HEAL_PASSIVE'].includes(cmd.op)){reject('Finish Storm of Blades before starting another action.');return}
    if(kaelBeyond1061.pending(g,hero)&&!kaelBeyond&&!earthbreakerChoice&&!fv&&!['CARD_ENTRY_COMPLETE','RESOLVE_HEAL_PASSIVE'].includes(cmd.op)){reject('Finish Beyond Motion before starting another Action.');return}
    if(garrukRampage1061.current(g,hero)&&!rampageStrike&&!earthbreakerChoice&&!['CARD_ENTRY_COMPLETE','RESOLVE_HEAL_PASSIVE'].includes(cmd.op)){reject('Resolve the current Rampage Attack first.');return}
    if(garrukTitan1061.pending(g,hero)&&!titanExtra&&!furyFollowUp&&!earthbreakerChoice&&!fv&&!['CARD_ENTRY_COMPLETE','RESOLVE_HEAL_PASSIVE'].includes(cmd.op)){reject('Resolve the current Titan Unbound follow-up first.');return}
@@ -5460,7 +5461,8 @@ wss.on('connection',ws=>{
       log,random:()=>crypto.randomInt(0,6)/6,
      }));
      if(!result.error){
-      t.pendingByHero[hero]=maulOfTheMountain1061.pending(trial,hero).length>0||!!kaelBeyond1061.pending(trial,hero)||
+      lucienStorm1061.finishIfNoTarget(trial,hero);
+      t.pendingByHero[hero]=maulOfTheMountain1061.pending(trial,hero).length>0||!!lucienStorm1061.pending(trial,hero)||!!kaelBeyond1061.pending(trial,hero)||
        healingSummons33627.hasPending(trial,hero)||
        !!garrukFury1061.pending(trial,hero)||!!garrukTitan1061.pending(trial,hero)||!!garrukRampage1061.current(trial,hero)||
        !!r.explorePending3305?.[hero]||!!mechanics33621.hero(trial,hero).rapidPendingId;
@@ -5878,7 +5880,7 @@ wss.on('connection',ws=>{
        if(headstone){t.pendingByHero[hero]=true;syncExploreMeta3305(r);}
       }
      }
-     if(!result.error){for(const h of party3300(trial))t.actions[h]=getHeroActions3300(trial,h);if(result.timeStop)t.pendingByHero[hero]=!!result.pending;if(result.fvMove){const mh=result.fvMove.hero;t.pendingByHero[mh]=healingSummons33627.hasPending(trial,mh)||!!r.explorePending3305?.[mh]}if(rowanOneShot||lucienStorm||kaelBeyond||garrukAttackAction||rallyingPresence||worldrootSeed1061||worldTreeHeart1061||result.livingArrow||result.divineResolve||result.reward?.recovery||['PLAY_HEAL_SUMMON','RESOLVE_HEAL_PASSIVE','CARD_ENTRY_COMPLETE','FOCUS_TONIC','HEALING_POTION_1082','RECOVERY_CONSUMABLE','ROCKET_BOOTS_CONTINUE','PERFECT_FINALE_CONTINUE_1061','MOVE_ENCOUNTER_HAZARD','PLAY_TOTEM_1071','ROPE_GRAPNEL_1061','QUICK_STRIKE_1061','SHADOW_STEP_1061'].includes(cmd.op))t.pendingByHero[hero]=maulOfTheMountain1061.pending(trial,hero).length>0||!!kaelBeyond1061.pending(trial,hero)||!!garrukRampage1061.current(trial,hero)||!!garrukTitan1061.pending(trial,hero)||!!garrukFury1061.pending(trial,hero)||healingSummons33627.hasPending(trial,hero)||!!r.explorePending3305?.[hero];if(result.draw&&cmd.op!=='RESOLVE_HEAL_PASSIVE')drawHeroStartCards33621(trial,hero,result.draw);t.seq++;applyTurnAuthorityToGame3300(r)}
+     if(!result.error){for(const h of party3300(trial))t.actions[h]=getHeroActions3300(trial,h);if(result.timeStop)t.pendingByHero[hero]=!!result.pending;if(result.fvMove){const mh=result.fvMove.hero;t.pendingByHero[mh]=healingSummons33627.hasPending(trial,mh)||!!r.explorePending3305?.[mh]}if(rowanOneShot||lucienStorm||kaelBeyond||garrukAttackAction||rallyingPresence||worldrootSeed1061||worldTreeHeart1061||result.livingArrow||result.divineResolve||result.reward?.recovery||['PLAY_HEAL_SUMMON','RESOLVE_HEAL_PASSIVE','CARD_ENTRY_COMPLETE','FOCUS_TONIC','HEALING_POTION_1082','RECOVERY_CONSUMABLE','ROCKET_BOOTS_CONTINUE','PERFECT_FINALE_CONTINUE_1061','MOVE_ENCOUNTER_HAZARD','PLAY_TOTEM_1071','ROPE_GRAPNEL_1061','QUICK_STRIKE_1061','SHADOW_STEP_1061'].includes(cmd.op))t.pendingByHero[hero]=maulOfTheMountain1061.pending(trial,hero).length>0||!!lucienStorm1061.pending(trial,hero)||!!kaelBeyond1061.pending(trial,hero)||!!garrukRampage1061.current(trial,hero)||!!garrukTitan1061.pending(trial,hero)||!!garrukFury1061.pending(trial,hero)||healingSummons33627.hasPending(trial,hero)||!!r.explorePending3305?.[hero];if(result.draw&&cmd.op!=='RESOLVE_HEAL_PASSIVE')drawHeroStartCards33621(trial,hero,result.draw);t.seq++;applyTurnAuthorityToGame3300(r)}
     }
    }
    if(result.error){

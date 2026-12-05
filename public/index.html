@@ -2909,6 +2909,10 @@ function applySerializedGameState(payload){
    window.ascDowntimeRules33622?.migrateExpandedMaterialStock(g);
    window.ascGoblinbaneOil1061?.restoreLocalCrafts(g);
    window.ascQuestRewardRules33622?.restoreMountainHeartLoot(g);
+   if(g.campaign?.currentQuest==='Q004')window.ascQ004ScoutJournal1061?.prepare(g,{
+    localPending:pendingExplore32738?.tile,skipped:pendingExplore32738?.skipped,legacyPending:payload.pending,
+    recoveryTile:LOCS.find(tile=>tile.id==='L019'),
+   });
  }
  scoutKitLocal1061=null;
  if(!scoutKitRoomMode1061()&&!savedScoutPlacement&&payload.pending?.scoutKitChoice1061){
@@ -3470,7 +3474,10 @@ function startCampaignQuest(qid){
  let keep=campaignPersistentSnapshot(),party=[...keep.partyHeroes];
  // New quest map/encounters/hands are rebuilt, then permanent campaign/party state is restored.
  init(qid,party);
+ const campField=window.ascQ004ScoutJournal1061?.campField;
+ const heldWarCamp=qid==='Q004'&&campField?g.campaign.genericQuest?.flags?.[campField]:null;
  g.campaign=keep.campaign;g.campaign.currentQuest=qid;g.campaign.downtime=false;resetQuestRuntime(qid);
+ if(heldWarCamp)g.campaign.genericQuest.flags[campField]=heldWarCamp;
  g.gold=keep.gold;g.reputation=keep.reputation;g.xp=keep.xp;g.levels=keep.levels||{};g.inventory=keep.inventory;g.equipped=keep.equipped;window.ascEquipmentInstances1061?.apply(g,keep);
  g.partyQuestItems=keep.partyQuestItems;g.lootDeck=keep.lootDeck;g.lootDiscard=keep.lootDiscard;g.equipmentDecks=keep.equipmentDecks;g.craftedSpecials=keep.craftedSpecials;g.heroKills3259=cloneCampaignValue(keep.heroKills3259||{});partyHeroes().forEach(h=>{if(g.heroKills3259[h]==null)g.heroKills3259[h]=0});
  if(isPartyHero('Aldric'))g.hp=keep.hp.Aldric;if(isPartyHero('Lyra'))g.lyra.hp=keep.hp.Lyra;if(isPartyHero('Seraphine'))g.seraphine.hp=keep.hp.Seraphine;

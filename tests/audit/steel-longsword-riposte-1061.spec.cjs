@@ -320,3 +320,64 @@ test('Two owners settle one etched Riposte in the Goblin King’s immediate job,
   throw error;
  }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
 });
+
+async function stageCrackTheWhip(page,room){
+ await seed(page,{room,etched:room});
+ return page.evaluate(room=>{
+  const origin=g.tiles['0,0'];
+  origin.enemies=[{...encounterEnemy320('E007'),enemyUid1074:'crack-the-whip-source',name:'Goblin Beastmaster'},
+   {...encounterEnemy320('E020'),enemyUid1074:'crack-the-whip-wolf',name:'Commanded Wolf',hp:1,attack:0}];
+  g.adventureLog=[];
+  render();
+  if(room){
+   const state=serializableGameState();state.adventureStarted32723=true;return state;
+  }
+ },room);
+}
+for(const room of [false,true])test(`Steel Longsword Ripostes against Crack the Whip’s actual commanded Wolf in ${room?'two-client play':'solo play'}`,async({browser},info)=>{
+ const ownerContext=await browser.newContext(),owner=await ownerContext.newPage();
+ const peerContext=room?await browser.newContext():null,peer=peerContext?await peerContext.newPage():null;
+ const outbound=[];
+ try{
+  owner.on('websocket',socket=>socket.on('framesent',({payload})=>{
+   const msg=JSON.parse(String(payload));
+   if(msg.type==='ENEMY_CHOICE_REQUEST1074'&&msg.data?.steelLongswordRiposte1061)outbound.push(msg.data);
+  }));
+  await open(owner);if(peer)await open(peer);
+  const state=await stageCrackTheWhip(owner,room);
+  if(peer){
+   const code='RIPOSTECRACKTHEWHIP'+Date.now();
+   await fs.writeFile(path.join(server.dir,code+'.json'),JSON.stringify({room:code,state}));
+   await join(owner,code,'Aldric');await join(peer,code,'Lyra');
+  }
+  await pass(owner);
+  if(peer){
+   await peer.evaluate(()=>{if(ascRoomTurn33618.state()?.turnHero!=='Lyra')ascRoomTurn33618.claim()});
+   await peer.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Lyra');
+   await pass(peer);
+  }
+  await declineDefenses(owner,1);
+  await expect.poll(()=>(peer||owner).evaluate(view),{timeout:18000}).toMatchObject({round:3,kills:1,equipped:'EQ004',
+   receipt:{round:2,hero:'Aldric',hpBefore:1,hpAfter:0,etched:room,command:{ability:'E007.CrackTheWhip'}}});
+  const result=await (peer||owner).evaluate(view);
+  expect(result.enemies['crack-the-whip-source']).toBeGreaterThan(0);
+  expect(result.enemies).not.toHaveProperty('crack-the-whip-wolf');
+  expect(result.logs.some(line=>line.includes('ENEMY ATTACK — Commanded Wolf'))).toBe(true);
+  expect(result.logs.some(line=>line.includes('ENEMY ATTACK — Goblin Beastmaster'))).toBe(false);
+  if(peer){
+   expect(outbound).toHaveLength(1);
+   const evidence=outbound[0].steelLongswordRiposte1061;
+   expect(evidence.enemyId).toBe(result.receipt.enemyId);
+   expect(evidence.hitId).toContain('crack-the-whip-source');
+   expect(evidence.beforeState?.activationSerial??0).toBe(0);
+   expect(evidence.command.sourceId).toBe(result.receipt.command.sourceId);
+  }
+ }catch(error){
+  for(const [label,page] of [['owner',owner],...(peer?[['peer',peer]]:[])]){
+   const diagnostics=await page.evaluate(view).catch(()=>null);
+   await info.attach(label+' commanded Riposte',{contentType:'application/json',body:JSON.stringify(diagnostics)});
+  }
+  await info.attach('commanded Riposte requests',{contentType:'application/json',body:JSON.stringify(outbound)});
+  throw error;
+ }finally{await Promise.allSettled([ownerContext.close(),peerContext?.close()])}
+});

@@ -96,6 +96,41 @@ test('actual room: Q001 Lookout spawns its own Captain and awards only one Capta
  }finally{for(const player of players)player.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
 });
 
+test('actual restored Q004 room recovers the missing authored War Camp and preserves its exact paid pending draw',{timeout:16000},async()=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-q004-war-camp-recovery-')),p=await port(),room='WARCAMP-RECOVERY',sockets=[];
+ const g=game(false),file=path.join(dir,room+'.json');
+ Object.assign(g.campaign,{currentQuest:'Q004',activeEvent:'WE002',questStatus:{Q004:'Available'},
+  genericQuest:{id:'Q004',resolved:false,revealed:{L010:true,L003:true,L007:true},counters:{trails:3},flags:{startingScouts3304:true}}});
+ g.hero={x:0,y:0};g.heroRuntimeStates.Rowan.x=0;
+ g.tiles={'0,0':{id:'L000',name:'Stonebrook',terrain:'Village',can:['Camp','Forest'],edges:{N:true,E:true,S:true,W:true},enemies:[],revealed:true}};
+ for(const [index,id] of ['L010','L003','L007'].entries())g.tiles[`${index+1},0`]={id,terrain:'Forest',
+  edges:{W:true,E:true},revealed:true,visited:true,enemies:[]};
+ g.pool=[];
+ let child;
+ try{
+  fs.writeFileSync(file,JSON.stringify({state:{game:g,adventureStarted32723:true}}));
+  child=await start(dir,p);
+  const actor=await client(p,room,'Rowan');sockets.push(actor);
+  await actor.wait(actor.send('JOIN',{}),m=>m.type==='ADVENTURE_RESUME');
+  const credential=(await actor.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+  const restored=(await actor.canonical()).data.game;
+  assert.deepEqual(restored.pool,[require('../server/masterworks-recon-locations-1061.json').locations.L019]);
+  assert.equal(restored.campaign.genericQuest.flags.q004RecoveredWarCamp1061,true);
+  await actor.rpc('TURN_COMMAND','CLAIM_TURN');
+  const draw=await actor.rpc('EXPLORATION_COMMAND','EXPLORE_DRAW',{origin:{x:0,y:0},validTileIds:['L019']});
+  assert.equal(draw.type,'EXPLORATION_COMMAND_ACK',draw.data.reason);
+  assert.equal(draw.data.result.pending.tile.id,'L019');
+  assert.equal(draw.data.turn.actions.Rowan,2);
+  await stop(child);child=await start(dir,p);
+  const rejoined=await client(p,room,'Rowan');sockets.push(rejoined);
+  await rejoined.wait(rejoined.send('JOIN',{rejoinToken3321:credential}),m=>m.type==='ADVENTURE_RESUME');
+  const resumed=(await rejoined.canonical()).data;
+  assert.equal(resumed.explorationAuthority3305.pendingByHero.Rowan.tile.id,'L019');
+  assert.equal(resumed.game.campaign.genericQuest.flags.q004RecoveredWarCamp1061,true);
+  assert.deepEqual(resumed.game.pool,[]);
+ }finally{for(const socket of sockets)socket.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
+});
+
 test('actual room: Scout Tracking Map rejects unpaid or foreign ordering and rolls back an unsaved payment', {timeout:18000}, async()=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-tracking-map-room-')),p=await port(),room='MAP-AUTHORITY',players=[];
  const file=path.join(dir,room+'.json'),edges={N:1,E:1,S:1,W:1};
