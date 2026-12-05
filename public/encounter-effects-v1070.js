@@ -92,8 +92,8 @@ function preserveFirstKingCrown(before,next){
  else if(next.lootAcquired321)delete next.lootAcquired321[firstKingCrownId];
 }
 function lootLocationTags(tile,sourceTags=[]){
- const merchantTag=tile?.id==='L047'?'Merchant':null;
- return ['Any','Exploration',tile?.terrain,tile?.type,tile?.name,...(tile?.traits||[]),merchantTag,...sourceTags].filter(Boolean);
+ const locationTag={L047:'Merchant',L068:'Scholar'}[tile?.id];
+ return ['Any','Exploration',tile?.terrain,tile?.type,tile?.name,...(tile?.traits||[]),locationTag,...sourceTags].filter(Boolean);
 }
 function locationLootFilter(tile,sourceTags=[]){
  const tags=new Set(lootLocationTags(tile,sourceTags).map(value=>String(value).toLowerCase()));

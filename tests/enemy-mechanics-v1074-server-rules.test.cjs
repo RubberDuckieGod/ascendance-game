@@ -890,6 +890,61 @@ test('EQ070 verifies the owner’s exact Lightning Hero Card before settling the
  assert.deepEqual((await b.canonical()).data.game.tiles['1,0'].enemies.map(enemy=>enemy.hp),[17,19]);
 });
 
+test('EQ121 Kindled Focus commits only the first damaging Fire Hero card through save and rejoin',async()=>{
+ const owned={id:'H011-001',uid:'ember-wand-fire-bolt',name:'Fire Bolt',category:'Attack',
+  speed:'Action',cost:1,traits:'Arcane; Fire; Spell; Evocation',keywords:'Fire'};
+ const another={...owned,uid:'ember-wand-second-fire-bolt'};
+ const {a,b,name}=await room('E001',{owner:'Malachar',enemy:{hp:20,max:20},setup(g,en){
+  Object.assign(g.campaign,{currentQuest:'Q003',activeEvent:'WE001',questStatus:{Q003:'Available'}});
+  g.partyHeroes=['Malachar','Aldric'];g.activeHero='Malachar';
+  g.heroRuntimeStates={Malachar:{hp:10,maxHp:10,x:0,y:0,actions:0,conditions:[],deck:[],hand:[owned,another],discard:[]}};
+  g.equipped.Malachar={Weapon:'EQ121',Accessory:[]};
+  const main=g.tiles['1,0'];g.tiles['0,0'].enemies=[];
+  Object.assign(main,{id:'L007',name:'Abandoned Campsite',terrain:'Forest',revealed:true});
+  main.enemies=[en,{...copy(en),name:'Second Raider',enemyUid1074:'sparks-card-second'}];
+ }});
+ const pay=async client=>{
+  const paid=await client.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:'card-action-payment'});
+  assert.equal(paid.type,'TURN_COMMAND_ACK',paid.data.reason);
+ };
+ const fire=(client,game,uid,id)=>{
+  const hit=damagePacket(game,3,{attackerId:'Malachar',ranged:true,melee:false,damageType:'Fire',
+   equipmentCard1061:'H011-001',kindledFocus1061:{cardUid:uid,castId:'fire-bolt-cast'}});
+  return client.rpc('COMBAT_COMMAND','',{id,changes:hit.changes,enemyEvents1074:[hit.event]});
+ };
+ const health=game=>game.tiles['1,0'].enemies.map(enemy=>enemy.hp);
+ await pay(a);
+ const game=(await a.canonical()).data.game;
+ assert.match((await fire(a,game,'not-the-physical-card','EMBER-WAND-WRONG-COPY')).data.reason,/exact Fire Hero card/);
+ const commit=()=>fire(a,game,owned.uid,'EMBER-WAND-FIRE-BOLT');
+ const file=path.join(dir,name+'.json');
+ fs.mkdirSync(file+'.tmp');
+ try{
+  assert.match((await commit()).data.reason,/Kindled Focus could not be saved/);
+  const unchanged=(await b.canonical()).data.game;
+  assert.deepEqual(health(unchanged),[20,20]);
+  assert.equal(W.kindledFocusReceipt(unchanged,'Malachar'),null);
+ }finally{fs.rmdirSync(file+'.tmp')}
+ const card=await commit();
+ assert.equal(card.type,'COMBAT_COMMAND_ACK',card.data.reason);
+ assert.equal((await commit()).data.duplicate,true);
+ const committed=(await b.canonical()).data.game;
+ assert.deepEqual(health(committed),[16,20]);
+ assert.equal(W.kindledFocusReceipt(committed,'Malachar').cardUid,owned.uid);
+ const token=(await a.wait(0,message=>message.type==='REJOIN_CREDENTIAL')).data.token;
+ const ended=once(a.ws,'close');a.ws.close();await ended;
+ const owner=await connect(name,'Malachar');
+ await owner.wait(owner.send('JOIN',{rejoinToken3321:token}),message=>message.type==='ROOM_STATE');
+ assert.equal((await owner.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ await pay(owner);
+ const current=(await owner.canonical()).data.game;
+ const spent=damagePacket(current,3,{attackerId:'Malachar',ranged:true,melee:false,damageType:'Fire',
+  equipmentCard1061:'H011-001',kindledFocus1061:{cardUid:another.uid,castId:'another-cast'}});
+ assert.equal((await owner.rpc('COMBAT_COMMAND','',{id:'EMBER-WAND-SECOND-FIRE-BOLT',changes:spent.changes,enemyEvents1074:[spent.event]})).type,'COMBAT_COMMAND_ACK');
+ assert.deepEqual(health((await b.canonical()).data.game),[13,20]);
+ assert.equal(W.kindledFocusReceipt((await b.canonical()).data.game,'Malachar').cardUid,owned.uid);
+});
+
 test('EQ122 Static Focus settles only the first paid Lightning Hero Card across rejoin and rollback',async()=>{
  const owned={id:'H010-003',uid:'native-focus-shock-cartridge',name:'Shock Cartridge',category:'Attack',
   speed:'Action',cost:1,traits:'Engineering; Artificer',keywords:'Lightning; Shocked'};

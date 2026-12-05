@@ -260,6 +260,7 @@ for(const source of [
  {item:'LT065',id:'L046',name:'Fey Crossing',type:'Magical Landmark',terrain:'Enchanted Forest',traits:['Outdoor','Fey'],quest:'Q004',event:'WE002'},
  {item:'LT065',id:'L068',name:"Scholar's Row",type:'District',terrain:'Urban',traits:['Urban','Academic','Arcane'],quest:'Q014',event:'WE005'},
  {item:'LT069',id:'L047',name:'Merchant Caravan',type:'Caravan',terrain:'Road',traits:['Outdoor','Caravan'],quest:'Q001',event:'WE001'},
+ {item:'LT069',id:'L068',name:"Scholar's Row",type:'District',terrain:'Urban',traits:['Urban','Academic','Arcane'],quest:'Q014',event:'WE005'},
 ])test(`actual room: ${source.id} ${source.name} Hidden Cache transfers one finite ${source.item}`,{timeout:16000},async()=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-runic-hidden-cache-')),p=await port(),sockets=[];
  const room=`RUNE-MATERIAL-${source.id}-${source.item}`,file=path.join(dir,room+'.json'),g=game(false);

@@ -23,6 +23,7 @@ const choiceWaiters=new Map(),choiceAnswers=new Map(),questChoicesQueued=new Set
 const pending=[],openActivations=new WeakSet(),hpGuards=new WeakMap(),objectiveGuards=new WeakMap(),baseArmor={},baseAttack={};
 const enemyTurns=[],enemyTurnHistory1061=new WeakMap();
 function heroStats(h){const gg=G(),b=S.body(gg,h),row=globalThis.ascHeroStats33628?.get(h,num(gg.levels?.[h],1))||{};return {attack:baseAttack[h]?num(baseAttack[h](),row.attack):num(row.attack)+num(window.equipmentAttack?.(h)),armor:baseArmor[h]?num(baseArmor[h](),row.armor):num(row.armor)+num(window.equipmentArmor?.(h)),maxHp:window.heroMaxHp?.(h)||S.maxHp(gg,h),range:num(window.heroWeaponRange?.(h),h==='Rowan'?2:0),role:typeof HERO_RUNTIME_DATA!=='undefined'?HERO_RUNTIME_DATA[h]?.class||h:h}}
+let kindledCast1061=null;
 function options(extra={}){return {heroStats,filterEffects,move:true,defer:deferEnemyEffect1061,log:message=>window.log?.(message),
  concussiveStrike:!boundObjectiveRoom()||online()&&G()?.phase==='Hero Phase'&&!immediateWorker,
  sunderingBlow:!boundObjectiveRoom()||online()&&G()?.phase==='Hero Phase'&&!immediateWorker,
@@ -2668,6 +2669,8 @@ function wrapAttack(name,identify){
    equipmentBasic1061:info.equipmentBasic,owlbearBasic1061:info.owlbearBasic1061===true,
    explosiveBoltIntent1061:name==='attack'&&explosiveBoltAttempt?.game===G()&&explosiveBoltAttempt.hero===info.hero,
    equipmentCard1061:printedId??(wandBasic?'BASIC':undefined),
+   kindledFocus1061:kindledCast1061?.game===G()&&kindledCast1061.hero===info.hero&&kindledCast1061.cardId===printedId&&
+    (!cardUid||cardUid===kindledCast1061.proof.cardUid)?kindledCast1061.proof:undefined,
    ...(['EQ070','EQ122'].includes(primaryWeapon)&&lightningCard&&cardUid?{arcLightningCardUid1061:cardUid}:{}),
    ...(trackedSword?{equipmentCardUid1061:cardUid}:{}),
    consecrationClaim33627:info.hero==='Elara'&&globalThis.ascHealingSummonsRules33627?.isConsecratingAttack(printedId)&&info.card?.uid?{id:printedId,uid:info.card.uid}:undefined,
@@ -3557,7 +3560,12 @@ function install(){
   if(claims&&(wand||staff||quickCast||firstSpell||vaelis))activeRunicCasts.set(key,{game,hero,claims});
   if(unknown)unverifiedEtchingCardCosts.add(key);
   if(wearsRune)activeRunicCardPlays.add(key);
+  const priorKindled=kindledCast1061;
+  kindledCast1061=W.kindledFocusReady(game,hero)&&W.fireHeroCard(card)&&card.speed==='Action'&&
+   cardHand(hero).some(held=>held.id===card.id&&held.uid===card.uid)?
+    {game,hero,cardId:card.id,proof:{cardUid:card.uid,castId:crypto.randomUUID()}}:null;
   const finish=()=>{
+   kindledCast1061=priorKindled;
    const roomMissile=arcaneMissile&&game.pendingWeaponAttack33621?.arcaneMissile1061?.cardUid===card.uid;
    unverifiedEtchingCardCosts.delete(key);
    activeRunicCasts.delete(key);

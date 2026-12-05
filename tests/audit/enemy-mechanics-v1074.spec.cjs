@@ -70,7 +70,7 @@ function fixture(options={}){
   if(hero==='Aldric')g.hero={x:point[0],y:point[1]};else Object.assign(body,{x:point[0],y:point[1]});
   g.levels[hero]=options.heroLevels?.[hero]??1;g.xp[hero]=options.heroXp?.[hero]??0;
   const startingWeapon=g.equipped[hero]?.Weapon;
-  g.equipped[hero]={Weapon:null,Offhand:null,Armor:null,Accessory:[],...options.equipped?.[hero]};g.inventory[hero]=[];
+  g.equipped[hero]={Weapon:options.startingWeapon===hero?startingWeapon:null,Offhand:null,Armor:null,Accessory:[],...options.equipped?.[hero]};g.inventory[hero]=[];
   for(const item of [g.equipped[hero].Weapon,g.equipped[hero].Armor]){
    if(!['EQ073','EQ019','EQ034','EQ090','EQ093'].includes(item))continue;
    const stock=g.equipmentDecks.Epic,index=stock.indexOf(item);
@@ -776,6 +776,78 @@ for(const scenario of [
    expect(choices[1]).toContain('First Other Raider');
   }
   await info.attach('wand-of-sparks-native',{body:JSON.stringify({before,after,final:await read(owner),choices,firstTyped},null,2),contentType:'application/json'});
+ }finally{await room.close()}
+});
+
+for(const multi of [true,false])test(`${multi?'Room':'Solo'}: EQ121 Kindled Focus follows Malachar’s first damaging Fire Hero card`,async({browser},info)=>{
+ const hero='Malachar',cards=multi?['H011-001','H011-001']:['H011-003','H011-001'];
+ const room=await setup(browser,{party:multi?[hero,'Aldric']:[hero],startingWeapon:hero,turnActions:{Malachar:5},
+  cards:{Malachar:cards},enemies:[
+   {id:multi?'E061':'E001',key:'1,0',patch:{name:multi?'Immune Magma Whelp':'First Fire Target',hp:25,max:25}},
+   {id:'E001',key:'2,0',patch:{name:'Second Fire Target',hp:25,max:25}},
+  ]},multi);
+ const [owner,peer]=room.pages,targets=[];
+ const read=page=>page.evaluate(()=>{
+  const hero='Malachar',unit=runtimeHeroState(hero),W=ascEnemyWorld1074;
+  return {round:g.round,actions:unit.actions,weapon:g.equipped[hero].Weapon,ready:W.kindledFocusReady(g,hero),
+   receipt:W.kindledFocusReceipt(g,hero),hand:unit.hand.map(card=>card.uid),discard:unit.discard.map(card=>card.uid),
+   hp:W.all(g).map(({en})=>en.hp)};
+ });
+ const captured=()=>owner.evaluate(()=>enemyAudit1074.fireDamage);
+ owner.removeAllListeners('dialog');
+ owner.on('dialog',dialog=>{
+  if(dialog.type()!=='prompt')return dialog.dismiss();
+  const index=targets.length,target=multi&&index===0?'Immune Magma Whelp':!multi&&index===0?'First Fire Target':'Second Fire Target';
+  const choice=dialog.message().split(/\n|\\n/).find(line=>line.includes(target));
+  if(choice)targets.push(target);
+  return dialog.accept(choice?.split('.')[0]||'1');
+ });
+ try{
+  await owner.evaluate(()=>{
+   const world=ascEnemyWorld1074,damage=world.damageEnemy;
+   enemyAudit1074.fireDamage=[];
+   world.damageEnemy=function(game,enemy,amount,attack){
+    const result=damage.apply(this,arguments);
+    if(attack.attackerId==='Malachar'&&attack.isAttack)
+     enemyAudit1074.fireDamage.push({id:attack.equipmentCard1061,claim:attack.kindledFocus1061,amount,damage:result.damage});
+    return result;
+   };
+  });
+  const initial=await read(owner);
+  expect(initial).toMatchObject({weapon:'EQ121',ready:true,receipt:null,hp:[25,25]});
+  const first=owner.locator('#runtimeHeroHand').getByRole('button',{name:multi?/Fire Bolt/:/Scorching Ray/}).first();
+  await expect(first).toBeEnabled();
+  await first.evaluate(button=>button.click());
+  await expect.poll(captured).toHaveLength(multi?1:2);
+  await expect.poll(()=>read(owner)).toMatchObject({actions:initial.actions-(multi?1:2),discard:[initial.hand[0]]});
+  const firstHits=await captured();
+  if(multi){
+   expect(firstHits[0]).toMatchObject({id:'H011-001',damage:0,claim:{cardUid:initial.hand[0]}});
+   expect(await read(owner)).toMatchObject({ready:true,receipt:null,hp:[25,25]});
+  }else{
+   for(const hit of firstHits){
+    expect(hit.claim.cardUid).toBe(initial.hand[0]);
+    expect(hit.claim.castId).toBe(firstHits[0].claim.castId);
+    expect(hit.damage).toBe(hit.amount+1);
+   }
+   expect(await read(owner)).toMatchObject({ready:false,receipt:{cardUid:initial.hand[0]}});
+  }
+  const second=owner.locator('#runtimeHeroHand').getByRole('button',{name:/Fire Bolt/}).first();
+  await expect(second).toBeEnabled();
+  await second.evaluate(button=>button.click());
+  await expect.poll(captured).toHaveLength(multi?2:3);
+  const hits=await captured(),last=hits.at(-1);
+  expect(last.damage).toBe(last.amount+Number(multi));
+  await expect.poll(()=>read(owner)).toMatchObject({ready:false,round:initial.round,
+   actions:initial.actions-(multi?2:3),discard:initial.hand,
+   receipt:{cardUid:initial.hand[multi?1:0]}});
+  expect(targets).toEqual(multi?['Immune Magma Whelp','Second Fire Target']:
+   ['First Fire Target','Second Fire Target','Second Fire Target']);
+  const game=await read(owner),receipt={cardUid:game.receipt.cardUid,round:game.round};
+  if(peer)await expect.poll(()=>read(peer)).toMatchObject({hp:game.hp,receipt});
+  await reload(room);
+  expect(await read(owner)).toMatchObject({hp:game.hp,receipt,discard:initial.hand,ready:false});
+  await info.attach('ember-wand-native',{body:JSON.stringify({initial,game,hits,targets},null,2),contentType:'application/json'});
  }finally{await room.close()}
 });
 

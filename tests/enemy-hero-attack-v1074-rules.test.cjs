@@ -200,6 +200,28 @@ test('EQ070 applies the one Lightning rider to a chosen eligible Enemy and canno
  assert.deepEqual(W.arcLightningTargets(g,'0,0',primary,attack,1),[]);
 });
 
+test('EQ121 Kindled Focus waits for positive Fire-card damage and stays with that cast’s eligible attacks',()=>{
+ const g=fixture('Malachar');
+ g.equipped.Malachar.Weapon='EQ121';
+ const unit=(id,uid)=>({...W.C.get(id),enemyId:id,enemyUid1074:uid,hp:15,maxHp:15,conditions:[],enemyState1074:{}});
+ const immune=unit('E061','immune'),first=unit('E001','first'),second=unit('E001','second');
+ g.tiles['0,0'].enemies=[immune,first,second];
+ const fire={attackerId:'Malachar',attackerKind:'hero',isAttack:true,damageType:'Fire'};
+ const claim={cardUid:'physical-scorching-ray',castId:'scorching-ray-first-cast'};
+ assert.equal(W.damageEnemy(g,immune,4,{...fire,kindledFocus1061:claim}).damage,0);
+ assert.equal(W.kindledFocusReady(g,'Malachar'),true);
+ assert.equal(W.damageEnemy(g,first,2,fire).damage,2);
+ assert.equal(W.kindledFocusReady(g,'Malachar'),true);
+ assert.equal(W.damageEnemy(g,first,3,{...fire,kindledFocus1061:claim}).damage,4);
+ assert.equal(W.damageEnemy(g,second,3,{...fire,kindledFocus1061:claim}).damage,4);
+ assert.equal(W.kindledFocusReady(g,'Malachar'),false);
+ const saved=JSON.parse(JSON.stringify(g)),again={...claim,castId:'separate-recovered-cast'};
+ assert.equal(W.damageEnemy(saved,W.find(saved,'second').en,3,{...fire,kindledFocus1061:again}).damage,3);
+ saved.round++;
+ assert.equal(W.kindledFocusReady(saved,'Malachar'),true);
+ assert.equal(W.damageEnemy(saved,W.find(saved,'second').en,3,{...fire,kindledFocus1061:again}).damage,4);
+});
+
 test('EQ122 Static Focus needs a Lightning card and resets at the next Round after a saved result',()=>{
  const g=fixture('Aldric');
  g.equipped.Aldric.Weapon='EQ122';

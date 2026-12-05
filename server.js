@@ -1816,6 +1816,16 @@ function planArcaneMissile1061(g,cmd,hero,events){
     runicVaelisParallel1061(g,hero,card))return fail;
  return {card,primary,secondary,claim};
 }
+function kindledFocusClaim1061(g,attack,actor,commandId){
+ const claim=attack.kindledFocus1061;
+ if(claim===undefined)return null;
+ if(!claim||typeof claim.cardUid!=='string'||typeof claim.castId!=='string'||!claim.castId||claim.castId.length>200||
+    attack.attackerId!==actor||attack.isAttack!==true||attack.equipmentRider1061||
+    !statusRules33627.wearWeapon(g,actor,'EQ121'))return false;
+ const {hand,discard}=heroCardZones3310(g,actor);
+ const card=[...hand,...discard].find(row=>row.id===attack.equipmentCard1061&&row.uid===claim.cardUid);
+ return card?.speed==='Action'&&enemyWorld1074.fireHeroCard(card)?{cardUid:card.uid,castId:commandId+':'+claim.castId}:false;
+}
 function arcLightningAttackSource1061(g,attack,tileKey){
  const hero=attack.attackerId,id=attack.equipmentCard1061;
  if(attack.isAttack!==true&&statusRules33627.wearWeapon(g,hero,'EQ070'))return true;
@@ -2225,6 +2235,8 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice}={}){
    damage+=Math.max(minimum,withoutBonus+attackBonus+ignored)-Math.max(minimum,withoutBonus+attackBonus);
   }
   if(attack.isAttack)heroAttackValue1074.recordDeepQuiverAttack(trial,attack.attackerId,{eventId,weaponId:quiver?.weaponId??null});
+  const kindledFocus=kindledFocusClaim1061(trial,attack,hero,cmd.id);
+  if(kindledFocus===false)return {error:'Kindled Focus requires the owner’s exact Fire Hero card.'};
   const hitKey=JSON.stringify([attack.attackerId,id]);
   const equipmentRider=attack.equipmentRider1061===true&&resolvedHits.has(hitKey);
   const etching=prepareEtchedWeaponAttack1061(trial,q,attack,hero,etchedPaidCards,etchedHits,finale);
@@ -2290,7 +2302,7 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice}={}){
    {attackerId:attack.attackerId||null,attackerKind:attack.attackerKind,isAttack:!!attack.isAttack,weaponAttack,ranged:!!attack.ranged,melee:!!attack.melee,
     ...(heavyCrossbowAttack?{weaponId:'EQ054'}:{}),
     damageType:String(attack.damageType||''),equipmentRider1061:equipmentRider,etchedWeapon1061:etching,recklessAssault1061:reckless,
-    encounterPiercing1061:piercing,eventId},
+    encounterPiercing1061:piercing,...(kindledFocus?{kindledFocus1061:kindledFocus}:{}),eventId},
    {afterHeroDamage:recordHeroDamage,equipmentAttackId,
     wargHunterAttackId:paidFinaleStrike?healingSummons33627.perfectFinaleAttackFrame(finale.id):frameId?equipmentAttackId:eventId,
     dragonfireAttack:dragonfire,maulAttack:maulClaim!==undefined,chooseWandCurseHex,flamingLongswordRolls,log,consecrationCard33627:consecratingCard?.card.id,
@@ -2702,6 +2714,9 @@ function enemyPhaseSource1074(before,next,failedReset=false){
  const staticFocus=prior.receipts?.staticFocus1061;
  if(prior.scope===store.scope&&staticFocus)(store.receipts??={}).staticFocus1061=clone3301(staticFocus);
  else if(store.receipts)delete store.receipts.staticFocus1061;
+ const kindled=prior.receipts?.kindledFocus1061;
+ if(prior.scope===store.scope&&kindled)(store.receipts??={}).kindledFocus1061=clone3301(kindled);
+ else if(store.receipts)delete store.receipts.kindledFocus1061;
  const flamingLongsword=prior.receipts?.flamingLongsword1061;
  if(prior.scope===store.scope&&flamingLongsword)(store.receipts??={}).flamingLongsword1061=clone3301(flamingLongsword);
  else if(store.receipts)delete store.receipts.flamingLongsword1061;
@@ -9740,6 +9755,7 @@ wss.on('connection',ws=>{
    const dragonStrike=Array.isArray(cmd.enemyEvents1074)&&cmd.enemyEvents1074.some(event=>event?.attack?.dragonStrike1061!==undefined);
    const preciseStrike=Array.isArray(cmd.enemyEvents1074)&&cmd.enemyEvents1074.some(event=>event?.attack?.preciseStrike1061!==undefined);
    const skirmishShot=Array.isArray(cmd.enemyEvents1074)&&cmd.enemyEvents1074.some(event=>event?.attack?.skirmishShot1061!==undefined);
+   const kindledCombat=Array.isArray(cmd.enemyEvents1074)&&cmd.enemyEvents1074.some(event=>event?.attack?.kindledFocus1061!==undefined);
    const firstDamageEquipment=!!cmd.enemyEvents1074?.length&&party3300(g).some(h=>
     enemyWorld1074.steelWarhammer(g,h)||enemyWorld1074.steelBattleAxe(g,h)||enemyWorld1074.defenderSwordGrip(g,h)==='two-handed');
    const journalAttack=Array.isArray(cmd.enemyEvents1074)&&cmd.enemyEvents1074.some(event=>q004Journal1061.isOpeningScout(g,enemyMap3301(g).get(event.enemyId)?.enemy));
@@ -9756,7 +9772,7 @@ wss.on('connection',ws=>{
     statusRules33627.wearWeapon(g,event.attack.attackerId,'EQ114'));
    const rotCloudCombat=Array.isArray(cmd.enemyEvents1074)&&cmd.enemyEvents1074.some(event=>event?.attack?.isAttack===true&&
     event.attack.attackerId===hero&&event.attack.attackerKind==='hero'&&enemyWorld1074.enemyId(enemyMap3301(g).get(event.enemyId)?.enemy)==='E069');
-   const perfectFormBaseline=coordinatedCombat||skirmishShot||wargHunterCombat||arcLightningCombat||rotCloudCombat||militiaSpearCombat||encounterPiercingCombat||searchEncounterCombat||drivingAttack||localStrike||journalAttack||chiefAttack||captainsOrders1061.record(g)?.stage==='alive'||firstDamageEquipment||preciseStrike||dragonStrike||recklessCombat||vampiricCombat||bloodletterCombat||furyCombat||maulCombat||tidalCombat||titanClaim||explosiveBoltClaim||heavyCrossbowCombat||dragonfireClaim||consecratingAttack||volatileReinforcedActive1061(g,hero)||cmd.weaponAttack33621?.runicRealityEcho1061!==undefined||cmd.weaponAttack33621?.runicTimeStop1061!==undefined||etchingClaim||mastersHuntClaim||rowanAttackClaim||lavaCombat||mayPauseNightstalker||livingArrowClaim||deepQuiverClaim||perfectFormPlan||activeHunt||activeBeastEncounter||encounterEffects1070.hazardCombatActive(g)||cmd.weaponAttack33621?.owlbearFletching1061||cmd.weaponAttack33621?.goblinbaneOil1061?{...scoutRoomBaseline1061(r),processedCombat3301:new Map(r.processedCombat3301),
+   const perfectFormBaseline=coordinatedCombat||skirmishShot||wargHunterCombat||arcLightningCombat||kindledCombat||rotCloudCombat||militiaSpearCombat||encounterPiercingCombat||searchEncounterCombat||drivingAttack||localStrike||journalAttack||chiefAttack||captainsOrders1061.record(g)?.stage==='alive'||firstDamageEquipment||preciseStrike||dragonStrike||recklessCombat||vampiricCombat||bloodletterCombat||furyCombat||maulCombat||tidalCombat||titanClaim||explosiveBoltClaim||heavyCrossbowCombat||dragonfireClaim||consecratingAttack||volatileReinforcedActive1061(g,hero)||cmd.weaponAttack33621?.runicRealityEcho1061!==undefined||cmd.weaponAttack33621?.runicTimeStop1061!==undefined||etchingClaim||mastersHuntClaim||rowanAttackClaim||lavaCombat||mayPauseNightstalker||livingArrowClaim||deepQuiverClaim||perfectFormPlan||activeHunt||activeBeastEncounter||encounterEffects1070.hazardCombatActive(g)||cmd.weaponAttack33621?.owlbearFletching1061||cmd.weaponAttack33621?.goblinbaneOil1061?{...scoutRoomBaseline1061(r),processedCombat3301:new Map(r.processedCombat3301),
     enemyTombstones3301:new Set(r.enemyTombstones3301),combatResourceRebase1075:r.combatResourceRebase1075}:null;
    ensureResourceStore3310(r);const combatResourceBefore1075={baseSeq:Number(r.resourceSeq3310||0),hero,scope:enemyWorld1074.scope(g),round:Number(g.round||1),resources:resourceSnapshot3310(g)};r.combatResourceRebase1075=null;
    const battleBefore1058=C1058.battleBefore(g),beforeEvidence1058=partyResources1058.balances(g).evidence;
@@ -9987,6 +10003,7 @@ wss.on('connection',ws=>{
      Object.assign(r,perfectFormBaseline);
      if(encounterPiercingCombat){rejectPerfectForm('The encounter Attack could not be saved. Try the same Attack.');return}
      if(enemyProof1074.militiaSpearChanged){rejectPerfectForm('Militia Spear Brace could not be saved. Try the same Attack.');return}
+     if(kindledCombat){rejectPerfectForm('Kindled Focus could not be saved. Try the same Attack.');return}
      if(enemyProof1074.arcLightningChanged1061){
       const staticFocus=cmd.enemyEvents1074.some(event=>statusRules33627.wearWeapon(g,event?.attack?.attackerId,'EQ122'));
       rejectPerfectForm(`${staticFocus?'Static Focus':'Arc Lightning'} could not be saved. Try the same Attack.`);return;

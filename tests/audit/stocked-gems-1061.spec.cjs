@@ -46,16 +46,16 @@ test.afterAll(async()=>{
  rmSync(dir,{recursive:true,force:true});
 });
 
-function prepare({id,ids,copies,online,sourceTags}){
- init('Q003',online?['Aldric','Lyra']:['Aldric']);
+function prepare({id,ids,copies,online,sourceTags,quest='Q003',locationId='L005',terrain='Ruins'}){
+ init(quest,online?['Aldric','Lyra']:['Aldric']);
  const fresh=Object.fromEntries(ids.map(card=>[card,g.lootDeck.filter(entry=>entry===card).length]));
  if(ids.some(card=>fresh[card]!==copies))throw Error(`Each material must have ${copies} printed copies in a fresh campaign.`);
  const tags=Object.fromEntries(ids.map(card=>[card,lootById(card).tags]));
  if(sourceTags&&ids.some(card=>JSON.stringify(tags[card])!==JSON.stringify(sourceTags[card])))throw Error('The original source tags must be preserved.');
- const ruins=g.pool.find(tile=>tile.id==='L005'),hidden=g.searchDeck.find(card=>card.id==='SD001');
- if(!ruins||ruins.terrain!=='Ruins'||!hidden||!valid(hidden,ruins))throw Error('Expected the authored Q003 Ancient Ruins and Hidden Cache.');
- g.tiles={'0,0':{...ruins,revealed:true,revealResolved:true,visited:true,searchCount:0,enemies:[]}};
- g.pool=g.pool.filter(tile=>tile!==ruins);
+ const location=g.pool.find(tile=>tile.id===locationId),hidden=g.searchDeck.find(card=>card.id==='SD001');
+ if(!location||location.terrain!==terrain||!hidden||!valid(hidden,location))throw Error(`Expected the authored ${quest} ${locationId} and Hidden Cache.`);
+ g.tiles={'0,0':{...location,revealed:true,revealResolved:true,visited:true,searchCount:0,enemies:[]}};
+ g.pool=g.pool.filter(tile=>tile!==location);
  g.hero={x:0,y:0};
  if(online)Object.assign(g.lyra,{x:0,y:0,actions:0});
  g.actions=3;g.activeHero='Aldric';g.searchDeck=[hidden];
@@ -89,6 +89,23 @@ async function search(page){
  await page.locator('#resolveSearch').click();
  await page.waitForFunction(()=>!pSearch);
 }
+
+test('LT069 solo Scholar’s Row pays one Search Action and takes one stocked Runic Ink',async({page},info)=>{
+ const id='LT069',locationId='L068',sourceTags={LT069:['Ruins','Scholar','Merchant']};
+ page.on('dialog',dialog=>dialog.dismiss());
+ await load(page);
+ const {fresh,tags}=await page.evaluate(prepare,{id,ids:[id],copies:2,sourceTags,quest:'Q014',locationId,terrain:'Urban'});
+ const before=await page.evaluate(inspect,id);
+ expect(before).toEqual({location:locationId,actions:3,used:0,stock:2,held:0,discarded:0,secondHero:0});
+ await search(page);
+ const after={...before,actions:2,used:1,stock:1,held:1};
+ await expect.poll(()=>page.evaluate(inspect,id)).toEqual(after);
+ const saved=await page.evaluate(()=>buildSaveFile('Runic Ink from Scholar’s Row'));
+ await page.evaluate(file=>{closeInventory();applyLoadedSave(file);lobbyClose()},saved);
+ await expect.poll(()=>page.evaluate(inspect,id)).toEqual(after);
+ await info.attach('scholars-row-runic-ink',{body:JSON.stringify({fresh,tags,before,after}),contentType:'application/json'});
+});
+
 for(const {label,cards,copies,sourceTags} of stockGroups){
  const expected={location:'L005',actions:2,used:1,stock:copies-1,held:1,discarded:0,secondHero:0};
 
