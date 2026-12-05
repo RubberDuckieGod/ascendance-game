@@ -351,6 +351,7 @@ function ordinaryRewardEquipment(g){
 function siteRewardLoot(g,tile,hero,exactId){
  const rules=materialStock(),defs=encounterEffects().LOOT,counts=new Map();
  const tags=new Set(encounterEffects().lootLocationTags(tile).map(tag=>String(tag).toLowerCase()));
+ if(tile.id==='L024')tags.add('goblin ritual');
  if(tile.id==='L050'&&g.campaign?.currentQuest==='Q034')tags.add('dragon hoard');
  for(const row of rules.lootStock(g)){
   const id=lootId(row),def=Object.hasOwn(defs,id)&&defs[id];
@@ -668,9 +669,43 @@ function dragonHoardReward(g,tile,hero,choice,{random=Math.random}={}){
   {error:'Choose an available Ancient Dragon Hoard reward.'};
  return result.error?result:{name:dragonHoardName,choice,...result};
 }
+const altarName='Desecrated Altar';
+function altarCleanses(g){
+ return (g.partyHeroes||[]).filter(hero=>live(g,hero)).flatMap(hero=>harmfulHere(g,hero).map(condition=>({
+  id:`cleanse:${hero}:${condition}`,label:`Remove ${condition} from ${hero}`,available:true,hero,condition,
+ })));
+}
+function altarOptions(g,tile,hero){
+ if(tile?.id!=='L024'||!siteRewardAt(g,tile,hero))return [];
+ const ritualRemaining=Number(tile.ritualTokens||0)>0;
+ const options=optionRows([
+  equipmentOption(g),
+  ['loot','Draw 1 source-matched Loot card',siteRewardLoot(g,tile,hero).length>0,'No source-matched Loot card remains.'],
+ ]);
+ const cleanses=altarCleanses(g);
+ if(cleanses.length)options.push(...cleanses);
+ else options.push(...optionRows([['cleanse','Remove 1 Harmful Condition',false,'No living Hero has a Harmful Condition.']]));
+ return ritualRemaining?options.map(option=>({...option,available:false,reason:'Remove all Ritual Tokens before claiming this reward.'})):options;
+}
+function altarReward(g,tile,hero,choice,{random=Math.random}={}){
+ const option=altarOptions(g,tile,hero).find(row=>row.id===choice);
+ if(!option?.available)return {error:option?.reason||'Choose an available Desecrated Altar reward at the cleared Ritual Circle.'};
+ if(option.condition){
+  const world=dep('./enemy-world-v1074.js','ascEnemyWorld1074');
+  const removed=world.removeHeroStatus(g,option.hero,option.condition);
+  return {name:altarName,choice,itemIds:[],cleanse:{hero:option.hero,condition:option.condition},enemyChanged:removed.enemyChanged};
+ }
+ const result=choice==='equipment'?drawRewardEquipment(g,hero,random):drawRewardLoot(g,tile,hero,1,null,random,option.reason);
+ return result.error?result:{name:altarName,choice,...result};
+}
+function altarRewardLog(reward){
+ return reward.cleanse?`${altarName} — removed ${reward.cleanse.condition} from ${reward.cleanse.hero}.`:depositRewardLog(reward);
+}
 const afterEncounterRewards={
  L014:{action:'headstone',name:headstoneName,label:headstoneName,panel:'weatheredHeadstone1061',button:'weatheredHeadstoneReward',
   options:headstoneOptions,award:headstoneReward,log:headstoneRewardLog},
+ L024:{action:'altar',name:altarName,label:altarName,panel:'desecratedAltar1061',button:'desecratedAltarReward',
+  options:altarOptions,award:altarReward,log:altarRewardLog},
  L033:{action:'deposit',name:'Obsidian Deposit',label:'Obsidian Deposit',panel:'lavaVentObsidianDeposit1061',button:'lavaVentReward',
   options:depositOptions,award:depositReward,log:depositRewardLog},
  L035:{action:'workshop',name:'Forgotten Smith’s Workshop',label:'Workshop',panel:'forgottenForgeWorkshop1061',button:'forgottenForgeReward',

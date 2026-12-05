@@ -21,6 +21,7 @@ async function cacheRoom(t,id,encounters,stock,carried=[],equipmentDecks,configu
   L010:{name:'Goblin Encampment',terrain:'Forest',type:'Camp',traits:['Outdoor','Goblin Camp'],encounterLevel:3},
   L014:{name:'Overgrown Cemetery',terrain:'Graveyard',type:'Cemetery',traits:['Outdoor','Cemetery'],encounterLevel:2,searchCount:1,searchLimit:1},
   L018:{name:'Abandoned Mine',terrain:'Mine',encounterLevel:3},
+  L024:{name:'Ritual Circle',terrain:'Ruins',type:'Ritual Site',traits:['Outdoor','Arcane','Corrupted'],encounterLevel:4},
   L033:{name:'Lava Vent',terrain:'Cave',type:'Volcanic Cavern',traits:['Underground','Volcanic'],encounterLevel:4},
   L035:{name:'Forgotten Forge',terrain:'Forge',type:'Ancient Forge',traits:['Underground','Ancient Forge'],encounterLevel:3},
   L039:{name:'Old Battlefield',terrain:'Plains',type:'Battlefield',traits:['Outdoor','Battlefield'],encounterLevel:2,searchCount:0,searchLimit:1},
@@ -874,4 +875,41 @@ test('Old Battlefield rolls Forgotten Relics only after its entered combat and t
  await room.restart();
  const rejoined=await room.join('Rowan'),saved=(await rejoined.canonical()).data.game;
  for(const field of ['lootDeck','inventory','firstVisitCaches1061','firstVisit1061'])assert.deepEqual(saved[field],awarded[field],field);
+});
+
+test('L024 paid First Visit gives its owner one source-matched Corrupted Totem Core across restart',{timeout:20000},async t=>{
+ const printed=require('../public/encounter-deck-rules-33624.js').catalog({}).find(card=>card.id==='EN030');
+ const stock=['LT095','LT100'];
+ const r=await cacheRoom(t,'L024',[{...printed,fixedSeverity:4}],stock,[],null,g=>{
+  Object.assign(g.campaign,{currentQuest:'Q006',activeEvent:'WE002',questStatus:{Q006:'Available'}});
+ });
+ const pending=await r.enter(),encounterSerial33621=pending.encounterSerial33621;
+ assert.equal(pending.severity,4);
+ const request={id:'TAKE-THE-RITUAL-CORE',feature:'L024',action:'altar',option:'loot',encounterSerial33621};
+ const claim=(owner,command=request)=>owner.rpc('MECHANICS_COMMAND','FIRST_VISIT_FEATURE_1061',command);
+ assert.equal((await claim(r.rowan)).type,'MECHANICS_COMMAND_REJECTED');
+ const finished=await r.rowan.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{encounterSerial33621,encounterChoices1070:{rest:'decline'}});
+ assert.equal(finished.type,'EXPLORATION_COMMAND_ACK',finished.data.reason);
+ assert.equal(finished.data.result.firstVisitCache1061.stage,'ready');
+ assert.equal((await claim(r.aldric)).type,'MECHANICS_COMMAND_REJECTED');
+ assert.equal((await claim(r.rowan,{...request,encounterSerial33621:0})).type,'MECHANICS_COMMAND_REJECTED');
+ const before=r.read().game,blocker=r.file+'.tmp';fs.mkdirSync(blocker);
+ try{
+  assert.match((await claim(r.rowan)).data.reason,/Desecrated Altar reward could not be saved/);
+  assert.deepEqual(r.read().game.lootDeck,stock);
+  assert.equal(r.read().game.firstVisitCaches1061.entries.L024.stage,'ready');
+ }finally{fs.rmdirSync(blocker)}
+ const accepted=await claim(r.rowan);
+ assert.equal(accepted.type,'MECHANICS_COMMAND_ACK',accepted.data.reason);
+ assert.deepEqual(accepted.data.result.reward,{name:'Desecrated Altar',choice:'loot',itemIds:['LT095']});
+ const after=(await r.aldric.canonical()).data.game;
+ assert.deepEqual(after.lootDeck,['LT100']);
+ assert.deepEqual(after.inventory.Rowan,[loot('LT095',1)]);assert.deepEqual(after.inventory.Aldric,[]);
+ assert.equal(after.heroRuntimeStates.Rowan.actions,before.heroRuntimeStates.Rowan.actions);
+ assert.equal(after.firstVisitCaches1061.entries.L024.stage,'resolved');
+ assert.equal((await claim(r.rowan)).data.duplicate,true);
+ assert.equal((await claim(r.rowan,{...request,id:'second-ritual-core'})).type,'MECHANICS_COMMAND_REJECTED');
+ await r.restart();
+ const peer=await r.join('Aldric'),restored=(await peer.canonical()).data.game;
+ for(const field of ['firstVisitCaches1061','lootDeck','inventory'])assert.deepEqual(restored[field],after[field]);
 });

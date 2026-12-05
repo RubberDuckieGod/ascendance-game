@@ -466,6 +466,52 @@ function blessedMorningstarFixture() {
  return game;
 }
 
+test('CR188 Sacred Forge commits one Sealed Corruption Vessel as a persistent Party Quest Item', {timeout:20000}, async () => {
+ const dir=await fs.mkdtemp(path.join(os.tmpdir(),'asc-cr188-room-')),players=[];
+ let host;
+ try {
+  const game=blessedMorningstarFixture(),port=await reservePort(),file=path.join(dir,`${room}.json`);
+  game.campaign.professionMastery3280={Enchanting:7};
+  game.inventory.Aldric=[item('LT095',1),item('LT068',1),item('LT070',2)];
+  await fs.writeFile(file,JSON.stringify({state:{game,adventureStarted32723:true}}));
+  host=await startHost(dir,port);
+  const owner=await connect(port,'Aldric'),peer=await connect(port,'Lyra');players.push(owner,peer);
+  const before=await owner.state();
+  const command={id:'cr188-sealed-corruption-vessel',op:'CRAFT_RECIPE',type:'CraftRecipe',recipeId:'CR188',
+   craftSite:'L107',token:legacy.token(before.data.game)};
+  assert.equal(firstVisit.sacredForgeDiscovered(before.data.game),true);
+  assert.match((await owner.command({...command,craftSite:'L089'})).data.reason,/crafting site/);
+  assert.match((await peer.command({...command,hero:'Aldric'})).data.reason,/own connected Hero/);
+  const blocker=file+'.tmp';await fs.mkdir(blocker);
+  try{
+   assert.match((await owner.command(command)).data.reason,/could not be saved/);
+   assert.deepEqual((await owner.state()).data.game,before.data.game);
+  }finally{await fs.rmdir(blocker)}
+  const result=await owner.command(command);
+  assert.equal(result.type,'DOWNTIME_COMMAND_ACK',result.data.reason);
+  assert.equal(result.data.result.goldSpent,80);
+  assert.deepEqual(result.data.result.materials.map(({id,qty})=>[id,qty]),[['LT095',1],['LT068',1],['LT070',2]]);
+  const verify=state=>{
+   const original=before.data.game;
+   assert.equal(state.gold,original.gold-80);assert.equal(state.actions,original.actions);
+   assert.deepEqual(state.partyQuestItems,[...(original.partyQuestItems||[]),'CRAFT:CR188:Sealed Corruption Vessel']);
+   assert.deepEqual(state.inventory.Aldric,[]);assert.deepEqual(state.tiles,original.tiles);
+   assert.deepEqual(state.lootDiscard,[...original.lootDiscard,'LT095','LT068','LT070','LT070']);
+  };
+  verify((await peer.state()).data.game);
+  assert.equal((await owner.command(command)).data.duplicate,true);
+  assert.match((await owner.command({...command,id:'cr188-second-craft'})).data.reason,/Possess LT095/);
+  for(const {socket} of players)socket.terminate();
+  await stopHost(host);host=await startHost(dir,port);
+  const restored=await connect(port,'Aldric',owner.token);players.push(restored);
+  assert.equal((await restored.command(command)).data.duplicate,true);
+  verify((await restored.state()).data.game);
+ }finally{
+  for(const {socket} of players)socket.terminate();
+  await stopHost(host);await fs.rm(dir,{recursive:true,force:true});
+ }
+});
+
 test('CR025 room spends one Blessed Silver and transfers one stocked Blessed Morningstar across rollback and restart', {timeout:20000}, async () => {
  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'asc-cr025-room-')),players=[];
  let host;
