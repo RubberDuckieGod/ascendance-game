@@ -442,7 +442,7 @@ test('Wood and textile expansions add one new card each without returning held o
  const g=game(),materials=['LT043','LT049','LT051','LT052'];
  g.campaign.arcaneResinStock1061=2;
  Object.assign(g.campaign,{ironOreStock1061:3,refinedIronStock1061:4,steelIngotStock1061:6,obsidianStock1061:3,dwarvenSteelStock1061:3,fineSilkStock1061:3,goblinToothStock1061:3,goblinBannerScrapStock1061:3,
-  manaCrystalStock1061:2,spiritEssenceStock1061:2,blessedSilverStock1061:2,thickBeastHideStock1061:2,venomSacStock1061:2,wargFangStock1061:2,owlbearFeatherStock1061:3,moonstoneStock1061:2,dragonScaleFragmentStock1061:2,mythrilOreStock1061:2});
+  ancientBarkStock1061:2,aetherBloomStock1061:2,wargHideStock1061:2,manaCrystalStock1061:2,spiritEssenceStock1061:2,blessedSilverStock1061:3,thickBeastHideStock1061:2,venomSacStock1061:2,wargFangStock1061:2,owlbearFeatherStock1061:3,moonstoneStock1061:2,dragonScaleFragmentStock1061:2,mythrilOreStock1061:2});
  g.inventory.Rowan=[{key:'loot:LT043',kind:'loot',id:'LT043',qty:2}];
  g.lootDeck=['LT049','LT051','LT052'];
  g.lootDiscard=['LT049','LT051','LT052'];
@@ -709,7 +709,7 @@ test('Fine Silk migration adds two cards once, preserves an old spent card and n
  g.campaign.arcaneResinStock1061=2;
  Object.assign(g.campaign,{ironOreStock1061:3,refinedIronStock1061:4,steelIngotStock1061:6,obsidianStock1061:3,
   hardwoodStock1061:3,leatherHideStock1061:3,fineLeatherStock1061:3,linenClothStock1061:3,dwarvenSteelStock1061:3,goblinToothStock1061:3,goblinBannerScrapStock1061:3,
-  manaCrystalStock1061:2,spiritEssenceStock1061:2,blessedSilverStock1061:2,thickBeastHideStock1061:2,venomSacStock1061:2,wargFangStock1061:2,owlbearFeatherStock1061:3,moonstoneStock1061:2,dragonScaleFragmentStock1061:2,mythrilOreStock1061:2});
+  ancientBarkStock1061:2,aetherBloomStock1061:2,wargHideStock1061:2,manaCrystalStock1061:2,spiritEssenceStock1061:2,blessedSilverStock1061:3,thickBeastHideStock1061:2,venomSacStock1061:2,wargFangStock1061:2,owlbearFeatherStock1061:3,moonstoneStock1061:2,dragonScaleFragmentStock1061:2,mythrilOreStock1061:2});
  g.inventory.Rowan=[];
  g.lootDeck=['LT015'];
  g.lootDiscard=['LT106'];
@@ -1663,7 +1663,7 @@ test('CR129 visits only a functioning, unlocked Arcane Forge and transfers its s
  unchangedAfterError(reload,()=>craft(reload));
 });
 
-test('Spirit Essence and Blessed Silver add only one new copy to ordinary legacy stock',()=>{
+test('Spirit Essence and Blessed Silver each preserve the original copy while adding their authorized stock increase',()=>{
  const item=(id,qty=1)=>({key:`loot:${id}`,kind:'loot',id,qty});
  function saved(){
   const g=game();
@@ -1672,12 +1672,12 @@ test('Spirit Essence and Blessed Silver add only one new copy to ordinary legacy
  }
  const g=saved();rules.migrateExpandedMaterialStock(g);
  assert.equal(g.campaign.spiritEssenceStock1061,2);
- assert.equal(g.campaign.blessedSilverStock1061,2);
- assert.deepEqual(g.lootDeck.filter(id=>['LT068','LT070'].includes(id)),['LT068','LT070']);
+ assert.equal(g.campaign.blessedSilverStock1061,3);
+ assert.deepEqual(g.lootDeck.filter(id=>['LT068','LT070'].includes(id)),['LT068','LT070','LT070']);
  assert.deepEqual(g.inventory.Rowan,[item('LT068')]);assert.deepEqual(g.lootDiscard,['LT070']);
  const savedAgain=JSON.parse(JSON.stringify(g));
  savedAgain.lootDeck=savedAgain.lootDeck.filter(id=>!['LT068','LT070'].includes(id));
- savedAgain.lootDiscard.push('LT068','LT070');
+ savedAgain.lootDiscard.push('LT068','LT070','LT070');
  const spent=structuredClone(savedAgain);rules.migrateExpandedMaterialStock(savedAgain);assert.deepEqual(savedAgain,spent);
  const overstock=saved();overstock.inventory.Rowan=[item('LT068',5)];
  overstock.campaign.partyStash1061={items:[{item:item('LT070',4)}]};
@@ -1687,6 +1687,68 @@ test('Spirit Essence and Blessed Silver add only one new copy to ordinary legacy
  assert.deepEqual(overstock.campaign.partyStash1061.items,[{item:item('LT070',4)}]);
  const fixed=saved();fixed.fixedLootDeck=true;
  const before=structuredClone(fixed);rules.migrateExpandedMaterialStock(fixed);assert.deepEqual(fixed,before);
+});
+
+test('The four direct recipe supplies migrate only their authorized increase and never refill fresh or exhausted stock',()=>{
+ const html=fs.readFileSync(path.join(__dirname,'../public/index.html'),'utf8');
+ const printed=JSON.parse(html.match(/^const LOOT_CARDS=(\[.*?\]);$/m)[1]);
+ const materials=[
+  ['LT045','ancientBarkStock1061',1,2],['LT067','aetherBloomStock1061',1,2],
+  ['LT070','blessedSilverStock1061',2,3],['LT086','wargHideStock1061',1,2],
+ ];
+ const count=(state,id)=>state.lootDeck.filter(row=>row===id).length;
+ for(const [id,marker,previous,copies] of materials){
+  assert.equal(printed.find(row=>row.id===id).copies,copies);
+  assert.ok(rules.expandedStockMarkers.includes(marker));
+  const previousSave=()=>({
+   ...game(),lootDeck:['LT004'],
+   inventory:{Rowan:[],Lyra:[{key:'loot:'+id,id,kind:'loot',qty:1}]},
+   lootDiscard:Array(previous-1).fill(id),
+  });
+  for(const marked of [false,true]){
+   const g=previousSave();
+   if(marked)g.campaign[marker]=previous;
+   const carried=structuredClone(g.inventory),discard=structuredClone(g.lootDiscard);
+   rules.migrateExpandedMaterialStock(g);
+   assert.equal(count(g,id),1,id);
+   assert.equal(g.campaign[marker],copies,id);
+   assert.deepEqual(g.inventory,carried);
+   assert.deepEqual(g.lootDiscard,discard);
+   const restored=JSON.parse(JSON.stringify(g));
+   restored.lootDeck=restored.lootDeck.filter(row=>row!==id);
+   restored.lootDiscard.push(id);
+   const spent=structuredClone(restored);
+   rules.migrateExpandedMaterialStock(restored);
+   assert.deepEqual(restored,spent);
+  }
+  const fresh={...game(),lootDeck:Array(copies).fill(id)};
+  fresh.campaign[marker]=copies;
+  rules.migrateExpandedMaterialStock(fresh);
+  assert.equal(count(fresh,id),copies,id);
+  for(const mode of ['fixedLootDeck','sealedLootDeck','scriptedLootDeck']){
+   const protectedSave={...previousSave(),[mode]:true};
+   const before=structuredClone(protectedSave);
+   rules.migrateExpandedMaterialStock(protectedSave);
+   assert.deepEqual(protectedSave,before);
+  }
+ }
+});
+
+test('Stamina Draught requires both physical Aether Blooms when the party has no Crystal',()=>{
+ const g=crafter('CR071');
+ g.campaign.professionMastery3280={Alchemy:4};
+ g.lootDeck=['LT011'];
+ const bloom=g.inventory.Rowan.find(item=>item.id==='LT067');
+ bloom.qty=1;
+ assert.match(rules.craftState(g,'Rowan','CR071').error,/Missing Aether Bloom: 1\/2/);
+ unchangedAfterError(g,()=>rules.craft(g,'Rowan','CR071'));
+ bloom.qty=2;
+ assert.equal(rules.craftState(g,'Rowan','CR071').materialSubstitution,null);
+ const result=rules.craft(g,'Rowan','CR071');
+ assert.equal(result.goldSpent,35);
+ assert.deepEqual(g.lootDiscard,['LT067','LT067','LT058','LT062']);
+ assert.deepEqual(g.lootDeck,[]);
+ assert.deepEqual(g.inventory.Rowan,[{key:'loot:LT011',kind:'loot',id:'LT011',qty:1}]);
 });
 
 test('Ashen Wardblade takes the one Legendary card, both Rare pairs and the exact price',()=>{
@@ -1727,6 +1789,13 @@ test('Heaven’s Judgment needs all four physical Rare inputs beside one legal s
  assert.equal(quote().goldSpent,280);
  silver.qty=1;assert.match(quote().error,/Missing Blessed Silver: 1\/2/);
  silver.qty=2;spirit.qty=1;assert.match(quote().error,/Missing Spirit Essence: 1\/2/);
+ silver.qty=3;spirit.qty=2;
+ assert.equal(quote().materialSubstitution,null);
+ assert.equal(quote().consumeCrystal,false);
+ const paid=rules.craft(g,'Rowan','CR126',{craftSite:'L089'});
+ assert.equal(paid.goldSpent,280);
+ assert.equal(g.lootDiscard.filter(id=>id==='LT070').length,3);
+ assert.equal(g.inventory.Rowan.some(row=>row.id==='LT159'),true);
 });
 
 test('Downtime respects a closed crafting service until the campaign restores it',()=>{
@@ -1963,7 +2032,7 @@ test('Goblin Tooth migration honors existing physical supply and seals the bound
  g.campaign.arcaneResinStock1061=2;
  Object.assign(g.campaign,{ironOreStock1061:3,refinedIronStock1061:4,steelIngotStock1061:6,obsidianStock1061:3,
   hardwoodStock1061:3,leatherHideStock1061:3,fineLeatherStock1061:3,linenClothStock1061:3,dwarvenSteelStock1061:3,
-  goblinBannerScrapStock1061:3,fineSilkStock1061:3,manaCrystalStock1061:2,spiritEssenceStock1061:2,blessedSilverStock1061:2,thickBeastHideStock1061:2,venomSacStock1061:2,wargFangStock1061:2,owlbearFeatherStock1061:3,moonstoneStock1061:2,dragonScaleFragmentStock1061:2,mythrilOreStock1061:2});
+  goblinBannerScrapStock1061:3,fineSilkStock1061:3,ancientBarkStock1061:2,aetherBloomStock1061:2,wargHideStock1061:2,manaCrystalStock1061:2,spiritEssenceStock1061:2,blessedSilverStock1061:3,thickBeastHideStock1061:2,venomSacStock1061:2,wargFangStock1061:2,owlbearFeatherStock1061:3,moonstoneStock1061:2,dragonScaleFragmentStock1061:2,mythrilOreStock1061:2});
  g.lootDeck=['LT015'];
  g.lootDiscard=['LT072'];
  g.inventory.Rowan=[{key:'loot:LT072',kind:'loot',id:'LT072',qty:1}];
@@ -2076,7 +2145,7 @@ test('Existing standard Loot gains exactly two scoped Dragon Scale cards once wi
  g.campaign.arcaneResinStock1061=2;
  Object.assign(g.campaign,{ironOreStock1061:3,mythrilOreStock1061:2,refinedIronStock1061:4,steelIngotStock1061:6,obsidianStock1061:3,hardwoodStock1061:3,
   leatherHideStock1061:3,fineLeatherStock1061:3,linenClothStock1061:3,dwarvenSteelStock1061:3,goblinBannerScrapStock1061:3,goblinToothStock1061:3,fineSilkStock1061:3,
-  manaCrystalStock1061:2,spiritEssenceStock1061:2,blessedSilverStock1061:2,thickBeastHideStock1061:2,venomSacStock1061:2,wargFangStock1061:2,owlbearFeatherStock1061:3,moonstoneStock1061:2});
+  ancientBarkStock1061:2,aetherBloomStock1061:2,wargHideStock1061:2,manaCrystalStock1061:2,spiritEssenceStock1061:2,blessedSilverStock1061:3,thickBeastHideStock1061:2,venomSacStock1061:2,wargFangStock1061:2,owlbearFeatherStock1061:3,moonstoneStock1061:2});
  g.lootDeck=['LT060'];g.lootDiscard=[];
  const sealed=structuredClone(g);
  sealed.sealedLootDeck=true;
