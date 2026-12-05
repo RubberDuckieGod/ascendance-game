@@ -57,8 +57,8 @@ async function open(page, url, errors) {
   await page.waitForFunction(() => window.ascEncounterDeck33624 && window.ascDowntime33622);
 }
 
-async function seed(page, { search = 'SD069', encounter = 'EN030', online = false, location, fixed, actions=3, quest='Q003', followUp=null, ambushTarget=false, nextSearch=[] } = {}) {
-  return page.evaluate(({ search, encounter, online, reward, location, fixed, actions, quest, followUp, ambushTarget, nextSearch }) => {
+async function seed(page, { search = 'SD069', encounter = 'EN030', online = false, location, fixed, actions=3, quest='Q003', followUp=null, ambushTarget=false, villageTrail=false, nextSearch=[] } = {}) {
+  return page.evaluate(({ search, encounter, online, reward, location, fixed, actions, quest, followUp, ambushTarget, villageTrail, nextSearch }) => {
     init(quest, online ? ['Garruk', 'Rowan'] : ['Garruk']);
     g.campaign.instanceId32537 = 'goblin-signal-audit';
     if (!ascMasterworksDowntimeCapability1061.activateFresh(g)) throw Error('Masterworks did not activate.');
@@ -66,11 +66,11 @@ async function seed(page, { search = 'SD069', encounter = 'EN030', online = fals
     const tile = structuredClone(LOCS.find(location => location.id === tileId)||Object.values(g.tiles).find(location => location.id === tileId));
     Object.assign(tile, { revealed: true, visited: true, revealResolved: true, enemies: [], searchCount: 0, searchLimit: 2 });
     g.tiles['0,0'] = tile;
-    if(ambushTarget){
+    if(ambushTarget||villageTrail){
       tile.edges={E:true};
       const next=structuredClone(LOCS.find(location=>location.id==='L003'));
-      g.tiles['1,0']={...next,edges:{W:true},revealed:true,visited:true,revealResolved:true,enc:false,
-        enemies:[{...encounterEnemy320('E001'),enemyId:'E001',enemyUid1074:'prepared-ambush-raider',hp:1}]};
+      g.tiles['1,0']={...next,edges:{W:true},revealed:true,visited:!villageTrail,revealResolved:true,enc:villageTrail,
+        enemies:ambushTarget?[{...encounterEnemy320('E001'),enemyId:'E001',enemyUid1074:'prepared-ambush-raider',hp:1}]:[]};
       g.pool=g.pool.filter(location=>!['L001','L003'].includes(location.id));
     }
     g.round = 10;
@@ -108,7 +108,7 @@ async function seed(page, { search = 'SD069', encounter = 'EN030', online = fals
       save.explorationAuthority3305 = { version: '3.30.7', seq: 6, pendingByHero: {} };
     }
     return save;
-  }, { search, encounter, online, reward, location, fixed, actions, quest, followUp, ambushTarget, nextSearch });
+  }, { search, encounter, online, reward, location, fixed, actions, quest, followUp, ambushTarget, villageTrail, nextSearch });
 }
 
 async function join(page, hero) {
@@ -1129,3 +1129,49 @@ for(const online of [false,true])signalTest(`EN026 Chieftain's Scouts clears a p
   await info.attach('chieftains-scouts-reward',{body:JSON.stringify(await read()),contentType:'application/json'});
  }finally{await actorContext.close();if(peerContext)await peerContext.close()}
 });
+
+for(const online of [false,true]){
+ signalTest(`SD081 reduces the next fixed First Visit Encounter in ${online?'a room':'solo'}`,async({page,browser,server},info)=>{
+  const errors=[];
+  await open(page,server.url,errors);
+  const initial=await seed(page,{search:'SD081',online,location:'L001',fixed:3,villageTrail:true});
+  const peer=online?await browser.newPage():null;
+  try{
+   if(peer){
+    fs.writeFileSync(path.join(server.dir,`${room}.json`),JSON.stringify({room,state:initial}));
+    await open(peer,server.url,errors);
+    await join(page,'Garruk');
+    await join(peer,'Rowan');
+    await page.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Garruk');
+   }
+   await drawSearch(page,'SD081','Village Scout');
+   await page.locator('#resolveSearch').click();
+   await page.waitForFunction(()=>!pSearch&&ascPartyResourceExtras1058.villageScoutCount(g)===1);
+   const armed=peer?(await canonical(peer)).game:await page.evaluate(()=>g);
+   expect(armed.villageScout1061).toMatchObject({round:10,count:1});
+   expect(armed.tiles['0,0'].searchCount).toBe(1);
+   await page.evaluate(()=>runtimeHeroMove(1,0));
+   await encounterPending(page);
+   const pending=await page.evaluate(()=>({location:runtimeHeroState('Garruk').x,card:pEnc.card.id,source:pEnc.source,
+    mode:pEnc.severityMode,base:pEnc.baseRoll,world:pEnc.worldModifier,fixed:pEnc.fixedSeverity,severity:pEnc.severity,
+    reduction:pEnc.villageScoutReduction1061,count:ascPartyResourceExtras1058.villageScoutCount(g)}));
+   expect(pending).toEqual({location:1,card:'EN030',source:'First Visit',mode:'fixed',base:null,world:0,
+    fixed:3,severity:2,reduction:1,count:0});
+   await expect(page.locator('#severity')).toContainText('Village Scout −1 Severity');
+   if(peer){
+    const state=await canonical(peer);
+    expect(state.game.villageScout1061).toBeUndefined();
+    expect(state.explorationAuthority3305.pendingByHero.Garruk).toMatchObject({
+     severityMode:'fixed',baseRoll:null,fixedSeverity:3,severity:2,villageScoutReduction1061:1});
+   }
+   await page.locator('#resolveEnc').click();
+   await page.waitForFunction(()=>!pEnc&&g.tiles['1,0'].visited);
+   const closed=peer?(await canonical(peer)).game:await page.evaluate(()=>g);
+   expect(closed.encDiscard.map(card=>card.id)).toEqual(['EN030']);
+   expect(closed.tiles['1,0'].visited).toBe(true);
+   await info.attach('village-scout-native',{contentType:'application/json',
+    body:JSON.stringify({online,armed:armed.villageScout1061,pending,discard:closed.encDiscard.map(card=>card.id)})});
+   expect(errors).toEqual([]);
+  }finally{if(peer)await peer.close()}
+ });
+}

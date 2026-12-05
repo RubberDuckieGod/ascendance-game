@@ -196,3 +196,72 @@ test('Q051 final Bell Lock requires the last paid lock, original living boss, cl
  stale.tiles['0,0'].enemies=[];stale.tiles['1,0'].enemies=[source];
  assert.match(W.q051FinalBellPhaseError(g,stale,attack),/does not move/);
 });
+
+test('Q063 queues the Cinder Seer only at the third destroyed Solar Seal and preserves that ordinal in the room',()=>{
+ const {g,source}=namedFixture('E115','Q063','L215');
+ Object.assign(g,{phase:'Hero Phase',activeHero:'Lyra'});
+ source.roomEnemyId3301='room-cinder-seer';
+ const first={loc:'L215',hp:1,max:2},second={loc:'L215',hp:0,max:2},last={loc:'L215',hp:1,max:2};
+ const objectives={'L215#0':first,'L215#1':second,'L215#2':last};
+ Object.assign(g.campaign,{activeEvent:'WE021',c56Quest:{id:'Q063',resolved:false,flags:{revealed:{L215:true}},objectives}});
+ const args={tileKey:'0,0',sealId:'L215#0'},opts={op:'Q063_FINAL_SOLAR_SEAL_1074',commandId:'solar-seal-payment'};
+ const receipt=()=>W.finalObjectiveAttackReceipt(g),pay=()=>W.payFinalObjectiveAttack(g,'Lyra',args,opts);
+ assert.match(pay().error,/final Solar Seal/);
+ assert.equal(g.lyra.actions,1);assert.equal(first.hp,1);assert.equal(receipt()??null,null);
+ last.hp=0;
+ const target=W.finalObjectiveAttackTarget(g,{tileKey:'0,0',objectiveId:args.sealId});
+ assert.equal(target.en,source);
+ const stale=JSON.parse(JSON.stringify(g));
+ delete objectives['L215#2'];assert.match(pay().error,/final Solar Seal/);objectives['L215#2']=last;
+ assert.match(W.payFinalObjectiveAttack(g,'Lyra',args,{...opts,op:'Q051_FINAL_BELL_LOCK_1074'}).error,/current Quest/);
+ assert.match(W.payFinalObjectiveAttack(g,'Aldric',args,opts).error,/active living Hero/);
+ const result=pay(),[attack]=W.state(g).pending;
+ assert.deepEqual([result.sealId,result.beforeHp,result.afterHp,g.lyra.actions],['L215#0',1,0,0]);
+ assert.deepEqual([attack.sourceId,attack.ability,attack.targetUid,attack.actor],['Q063','Q063.FinalSolarSeal','room-cinder-seer','Lyra']);
+ assert.ok(W.isFinalObjectiveAttack(attack));
+ assert.equal(W.isFinalObjectiveAttack({type:'immediateActivation',sourceId:'Q066'}),false);
+ assert.equal(W.q063Victory(g),false);
+ W.preserve(g,stale);
+ assert.equal(stale.campaign.c56Quest.objectives['L215#0'].hp,0);
+ assert.deepEqual(W.finalObjectiveAttackReceipt(stale),receipt());
+ assert.equal(W.finalObjectiveAttackPhaseError(g,stale,attack),null);
+ assert.equal(W.q051FinalBellReceipt(g),null);
+});
+
+test('Q066 distinguishes the paid Hall Ward from the Vizier’s site and excludes the Ward removed by LT187',()=>{
+ const {g,source}=namedFixture('E120','Q066','L223');
+ Object.assign(g,{phase:'Hero Phase',activeHero:'Lyra'});
+ source.roomEnemyId3301='room-vizier';
+ Object.assign(g.tiles['1,0'],{id:'L224',revealed:true});
+ const objectives={'L223#0':{loc:'L223',hp:0,max:2},'L223#1':{loc:'L223',hp:0,max:2},'L224#0':{loc:'L224',hp:1,max:2}};
+ Object.assign(g.campaign,{activeEvent:'WE022',c56Quest:{id:'Q066',resolved:false,flags:{revealed:{L223:true,L224:true}},objectives}});
+ const args={tileKey:'1,0',wardId:'L224#0'},opts={op:'Q066_FINAL_MIRROR_WARD_1074',commandId:'last-mirror-ward'};
+ const pay=(game,selection=args)=>W.payFinalObjectiveAttack(game,'Lyra',selection,opts);
+ assert.match(pay(g).error,/final Mirror Ward/);
+ g.lyra.x=1;
+ assert.match(pay(g,{...args,tileKey:'0,0'}).error,/final Mirror Ward/);
+ for(const location of ['L223','L224']){
+  g.campaign.c56Quest.flags.revealed[location]=false;
+  assert.match(pay(g).error,/final Mirror Ward/);
+  g.campaign.c56Quest.flags.revealed[location]=true;
+ }
+ const aid=structuredClone(g),aidedWard=aid.campaign.c56Quest.objectives['L223#0'];
+ aid.partyQuestItems=['LT187'];aidedWard.hp=2;
+ assert.ok(W.q066WardAid(aid));assert.equal(aidedWard.removedByLT187,true);
+ assert.match(pay(aid).error,/final Mirror Ward/);
+ assert.deepEqual([aid.lyra.actions,aid.campaign.c56Quest.objectives['L224#0'].hp],[1,1]);
+ assert.deepEqual(W.state(aid).pending,[]);
+ const older=structuredClone(g);
+ older.partyQuestItems=['LT187'];older.lyra.x=0;
+ older.campaign.c56Quest.objectives['L223#0'].hp=1;older.campaign.c56Quest.objectives['L224#0'].hp=0;
+ assert.match(pay(older,{tileKey:'0,0',wardId:'L223#0'}).error,/final Mirror Ward/);
+ assert.deepEqual(W.state(older).pending,[]);
+ const blocker={...W.C.get('E112'),enemyId:'E112'};
+ g.tiles['1,0'].enemies.push(blocker);assert.match(pay(g).error,/final Mirror Ward/);
+ g.tiles['1,0'].enemies=[];g.tiles['0,0'].enemies.push(blocker);
+ const result=pay(g),[attack]=W.state(g).pending;
+ assert.deepEqual([result.tileKey,result.attackTileKey,result.wardId,g.lyra.actions],['1,0','0,0','L224#0',0]);
+ assert.deepEqual([attack.ability,attack.targetUid,attack.key,attack.actor],['Q066.FinalMirrorWard','room-vizier','0,0','Lyra']);
+ assert.equal(g.tiles['0,0'].enemies.length,2);
+ assert.equal(g.campaign.c56Quest.objectives['L224#0'].hp,0);
+});
