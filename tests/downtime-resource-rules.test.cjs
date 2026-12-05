@@ -42,7 +42,7 @@ test('carried material stacks lose precisely one item when sold',()=>{
 test('ordinary sale client and authority use the same rounded prices at each permitted Reputation',()=>{
  const C=require('../public/merchant-terrain-rules-33627.js');
  for(const reputation of [-5,-2,0,3,6,9]){
-  for(const [id,price] of [['LT091',30],['LT092',25],['LT096',5],['LT097',20],['LT107',15],['LT099',30],['LT109',70],['LT114',30]]){
+  for(const [id,price] of [['LT077',5],['LT091',30],['LT092',25],['LT096',5],['LT097',20],['LT107',15],['LT099',30],['LT109',70],['LT114',30]]){
    const {g,current,next}=setup();g.reputation=reputation;current.inventory.Aldric=[loot(id)];next.gold+=price;
    assert.equal(C.salePrice(C.definition(id,'loot')),price);
    assert.deepEqual(R.inspect(g,next,'Aldric',current),{kind:'sale',item:'loot:'+id,price});

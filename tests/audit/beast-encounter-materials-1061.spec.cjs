@@ -33,22 +33,26 @@ async function openEncounter(page,id,severity,loot,carried,weapon=null,{quest='Q
 
 function stageBeastEncounter({id,severity,loot,carried,weapon,quest='Q003',prior,hosted=false,actions=3}){
   init(quest,hosted?['Aldric','Lyra']:['Aldric']);
-  const forest=g.pool.find(tile=>tile.id==='L001');
+  const locationId=id==='EN007'?'L047':'L001',source=g.pool.find(tile=>tile.id===locationId);
   const printed=structuredClone(ENCS.find(card=>card.id===id));
-  if(!forest||!printed)throw Error('Expected the printed Forest Path and Encounter.');
+  if(!source||!printed)throw Error('Expected the printed Encounter Location and card.');
   if(g.lootDeck.filter(id=>id==='LT082').length!==2||g.lootDeck.filter(id=>id==='LT084').length!==2||
      g.lootDeck.filter(id=>id==='LT087').length!==2||g.lootDeck.filter(id=>id==='LT086').length!==2)throw Error('Wrong fresh beast material stock.');
   if(loot.includes('LT085')&&g.lootDeck.filter(card=>card==='LT085').length!==1)throw Error('Expected one printed Beast Heart.');
   if(loot.includes('LT078')&&g.lootDeck.filter(card=>card==='LT078').length!==1)throw Error('Expected one printed Captain Crest.');
   if(loot.includes('LT091')&&g.lootDeck.filter(card=>card==='LT091').length!==1)throw Error('Expected one printed Spider Matriarch Fang.');
+  if(id==='EN007'){
+   if(g.lootDeck.filter(card=>card==='LT077').length!==1)throw Error('Expected one printed Archer Bowstring.');
+   g.tiles['0,0'].enemies=[];
+  }
   if(id==='EN004'&&['LT079','LT080'].some(item=>g.lootDeck.filter(card=>card===item).length!==1))
    throw Error('Expected one printed Wolf Pelt and Wolf Fang.');
   if(id==='EN025'&&['LT075','LT056','LT065'].some(item=>!g.lootDeck.includes(item)))
    throw Error('Expected physical Raider War Paint, Kingsroot, and Arcane Resin.');
-  const placement=legal(forest,heroPos('Aldric')).find(option=>option.dir==='E');
-  if(!placement)throw Error('Forest Path must have a printed route from Stonebrook.');
-  g.tiles['1,0']={...forest,edges:placement.edges,enc:true,revealed:true,revealResolved:true,visited:false,enemies:[]};
-  g.pool=g.pool.filter(tile=>tile!==forest);
+  const placement=legal(source,heroPos('Aldric')).find(option=>option.dir==='E');
+  if(!placement)throw Error('The Encounter Location must have a printed route from Stonebrook.');
+  g.tiles['1,0']={...source,edges:placement.edges,enc:true,revealed:true,revealResolved:true,visited:false,enemies:[]};
+  g.pool=g.pool.filter(tile=>tile!==source);
   g.encDeck=[{...printed,fixedSeverity:severity}];g.encDiscard=[];
   g.lootDeck=prior?.stock??loot;g.lootDiscard=[];
   g.inventory.Aldric=prior?.items??carried.map(([item,qty])=>{
@@ -302,6 +306,41 @@ test('LT091 solo Spider Webs awards the stocked Spider Matriarch Fang for a 30-G
  await page.evaluate(save=>{closeInventory();applyLoadedSave(save);lobbyClose()},saved);
  expect(await page.evaluate(trophyState,{item})).toEqual(sold);
  await info.attach('matriarch-fang-earned-and-sold',{contentType:'application/json',body:JSON.stringify({observation,before,sold})});
+});
+
+test('LT077 solo Burning Cart awards the stocked Archer Bowstring for a 5-Gold Stonebrook sale',async({page},info)=>{
+ const item={id:'LT077',name:'Archer Bowstring',price:5,encounterId:'EN007'},stock=['LT066','LT077'];
+ await openEncounter(page,'EN007',7,stock,[],'EQ008',{quest:'Q001',actions:5});
+ expect(await page.evaluate(()=>g.tiles['1,0'].enemies.map(enemy=>enemy.workbookId))).toEqual(['E014','E002']);
+ const firstVisit=page.locator('#firstVisitDialog1061');
+ if(await firstVisit.isVisible())await firstVisit.getByRole('button',{name:'Decline this feature'}).click();
+ const fires=page.getByRole('button',{name:'Extinguish Fire Token (1 Action)',exact:true});
+ await expect(fires).toHaveCount(2);
+ const beforeFire=await page.evaluate(()=>g.actions);
+ for(const remaining of [1,0]){
+  await fires.first().click();
+  await expect(fires).toHaveCount(remaining);
+  expect(await page.evaluate(()=>g.actions)).toBe(beforeFire-2+remaining);
+ }
+ await defeats(page,2,async left=>{
+  if(left===1){
+   expect(await held(page,item.id)).toBe(0);
+   expect(await page.evaluate(()=>g.lootDeck)).toEqual(stock);
+  }
+ });
+ const earned=await page.evaluate(()=>buildSaveFile('Earned the Archer Bowstring'));
+ const observation=trophyState({game:earned.state.game,item});
+ expect(observation).toMatchObject({owner:1,stock:['LT066'],gold:425});
+ const sale=await page.evaluate(beastMaterialSaleCheckpoint,earned.state);
+ await page.evaluate(save=>{applyLoadedSave(save);lobbyClose()},{...earned,state:sale});
+ const before=await page.evaluate(trophyState,{item});
+ await tradeBeastTrophy(page,item);
+ const sold={...before,owner:0,gold:430};
+ await expect.poll(()=>page.evaluate(trophyState,{item})).toEqual(sold);
+ const saved=await page.evaluate(()=>buildSaveFile('Sold the earned Archer Bowstring'));
+ await page.evaluate(save=>{closeInventory();applyLoadedSave(save);lobbyClose()},saved);
+ expect(await page.evaluate(trophyState,{item})).toEqual(sold);
+ await info.attach('archer-bowstring-earned-and-sold',{contentType:'application/json',body:JSON.stringify({observation,before,sold})});
 });
 
 test('LT082 Warg Hunt transfers one physical Thick Beast Hide and Fortress Plate spends it with one Thick Hide',async({page})=>{

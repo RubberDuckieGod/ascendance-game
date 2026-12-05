@@ -2984,6 +2984,225 @@ test('Enemy-turn EQ070 binds verified Stormwoven damage and the selected nearby 
  assert.equal(saved[W.arcLightningPhaseField],undefined);
 });
 
+for(const {weapon,startX,destination,ap,endsAttack,blinkFirst=false} of [
+ {weapon:'EQ061',startX:2,destination:'3,0',ap:0,endsAttack:true},
+ {weapon:'EQ069',startX:1,destination:'2,0',ap:1,endsAttack:false},
+ {weapon:'EQ061',startX:1,destination:'3,0',ap:1,endsAttack:true,blinkFirst:true},
+])test(blinkFirst?'A free Blink draws Phase Shift, which pays its own Action and reuses the approved position':
+ `${weapon} authenticates Phase Shift’s exact card, connected Arcane Move and Enemy Attack through rejoin`,async()=>{
+ const Shift=require('../public/phase-shift-1061.js'),Wand=require('../public/apprentice-wand-1061.js');
+ const Blink=require('../public/blink-1061.js');
+ const hero=Shift.hero,token=`${weapon}-phase-shift-encounter`;
+ const card={id:Shift.cardId,uid:`${weapon}-physical-phase-shift`,name:'Phase Shift',cost:1,speed:'Reaction',
+  category:'Protection',traits:'Arcane; Transmutation; Spell'};
+ const blink={id:Blink.cardId,uid:'phase-shift-opening-blink',name:'Blink',cost:1,speed:'Reaction',traits:'Arcane; Teleportation; Spell'};
+ const opening=blinkFirst?['H004-002','H004-006'].map(id=>({id,uid:`phase-shift-opening-${id}`,name:id,cost:1,speed:'Action'})):[];
+ const {a,b,name}=await room('E034',{owner:'Aldric',peer:hero,enemy:{encounterToken:token},setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.partyHeroes=['Aldric',hero];g.activeHero='Aldric';g.hero.x=3;
+  g.activeEncounter320={token,id:'EN001'};
+  g.tiles['2,0'].edges.E=1;
+  g.tiles['3,0']={id:'L005',name:'Arcane Road',traits:[],edges:{W:1},visited:true,revealResolved:true,enc:false,enemies:[]};
+  g.tiles[destination].traits=['Arcane'];
+  if(blinkFirst)g.tiles['2,0'].traits=['Arcane'];
+  g.equipped[hero]={Weapon:weapon,Accessory:[]};g.inventory[hero]=[];
+  g.heroRuntimeStates={[hero]:{hp:4,maxHp:8,x:startX,y:0,actions:0,conditions:[],
+   deck:blinkFirst?[...opening,card]:[],hand:blinkFirst?[blink]:[card],discard:[]}};
+ }});
+ assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ assert.equal((await b.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:ap-3})).type,'TURN_COMMAND_ACK');
+ if(ap)assert.equal((await b.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await a.wait(0,m=>m.type==='ROUND_RESOLVE')).data;
+ const state=(await a.canonical()).data,game=state.game,caster=S.body(game,hero),source=one(game);
+ assert.equal(caster.actions,ap);
+ const request={cardUid:card.uid,from:`${blinkFirst?2:startX},0`,damage:4,roll:3,heroHp:4,enemyId:source.roomEnemyId3301,enemyKey:'0,0',
+  hitId:`${W.phaseToken(game)}:${source.enemyUid1074}:1/1`};
+ if(blinkFirst){
+  const id='PHASE-SHIFT-OPENING-BLINK',ask=b.messages.length;
+  a.send('ENEMY_CHOICE_REQUEST1074',{id,targetId:hero,phaseTxnId:job.phaseTxnId,sourceUid:request.enemyId,sourceHash1074:C.source.sha256,
+   blink1061:{cardUid:blink.uid,from:'1,0',enemyId:request.enemyId,enemyKey:'0,0',hitId:request.hitId}});
+  await b.wait(ask,m=>m.type==='ENEMY_CHOICE_OFFER1074'&&m.data.id===id);
+  const at=a.messages.length;b.send('ENEMY_CHOICE_RESPONSE1074',{id,optionId:'2,0'});
+  const used=(await a.wait(at,m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data.id===id)).data.blink1061;
+  assert.equal(used.cost,0);assert.equal(used.endsAttack,false);assert.equal(used.drawUid,card.uid);
+  assert.ok(Blink.play(game,used,{move(){caster.x=2;return true;},draw(){caster.hand.push(caster.deck.shift());}}));
+  game[Blink.proofField]={[id]:used};
+ }
+ const send=(socket,id,witness)=>socket.send('ENEMY_CHOICE_REQUEST1074',{id,targetId:hero,phaseTxnId:job.phaseTxnId,
+  sourceUid:request.enemyId,sourceHash1074:C.source.sha256,phaseShift1061:witness});
+ const reply=(socket,id,witness)=>socket.wait(send(socket,id,witness),m=>m.data?.id===id);
+ assert.equal((await reply(b,`${weapon}-NOT-WORKER`,request)).type,'ENEMY_CHOICE_REJECTED1074');
+ assert.equal((await reply(a,`${weapon}-ZERO-DAMAGE`,{...request,damage:0})).data.optionId,'decline');
+ assert.equal((await reply(a,`${weapon}-WRONG-SOURCE`,{...request,enemyKey:'2,0'})).data.optionId,'decline');
+ const choiceId=`${weapon}-PHASE-SHIFT`,at=b.messages.length;
+ send(a,choiceId,request);
+ const choice=(await b.wait(at,m=>m.type==='ENEMY_CHOICE_OFFER1074'&&m.data?.id===choiceId)).data;
+ assert.equal(choice.hero,hero);assert.equal(choice.fallback,false);assert.equal(choice.ability,Shift.ability);
+ assert.equal(choice.options.find(option=>option.id==='stay').label,`Play and stay (${ap} Action${ap===1?'':'s'})`);
+ assert.ok(choice.options.some(option=>option.id===destination));
+ const respond=(socket,optionId)=>socket.wait(socket.send('ENEMY_CHOICE_RESPONSE1074',{id:choiceId,optionId}),
+  m=>m.type==='ENEMY_CHOICE_REJECTED1074'&&m.data?.id===choiceId);
+ assert.match((await respond(a,destination)).data.reason,/assigned Hero owner/);
+ assert.match((await respond(b,'-8,0')).data.reason,/offered option/);
+ const accepted=a.messages.length;
+ b.send('ENEMY_CHOICE_RESPONSE1074',{id:choiceId,optionId:destination});
+ const proof=(await a.wait(accepted,m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data?.id===choiceId)).data.phaseShift1061;
+ assert.equal(proof.cost,ap);assert.equal(proof.arcane,true);assert.equal(proof.recovered,1);
+ assert.equal(proof.reduced,2);assert.equal(proof.endsAttack,endsAttack);
+ assert.equal((await reply(a,`${weapon}-REPEATED-CARD`,request)).data.optionId,'decline');
+ const applied=Shift.play(game,Shift.offer(game,request.damage,card.uid),destination);
+ assert.deepEqual({...applied,enemyId:request.enemyId,hitId:request.hitId,endsAttack},proof);
+ if(!endsAttack)assert.equal(S.heroDamage(game,hero,applied.reduced,{isAttack:true,rangedAttack:true}),2);
+ assert.equal(caster.actions,0);assert.equal(caster.hp,endsAttack?5:3);
+ Object.assign(game,{round:2,phase:'Hero Phase'});
+ const commit=()=>a.wait(a.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,
+  fromRound:job.round,state}),m=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(m.type));
+ assert.match((await commit()).data.reason,/exact approved Phase Shift/);
+ game[Shift.proofField]={[choiceId]:proof};
+ const file=path.join(dir,name+'.json');fs.mkdirSync(file+'.tmp');
+ try{assert.match((await commit()).data.reason,blinkFirst?/Blink could not be saved/:/Phase Shift could not be saved/);}
+ finally{fs.rmdirSync(file+'.tmp');}
+ assert.equal(S.body((await b.canonical()).data.game,hero).hp,4);
+ const done=await commit();assert.equal(done.type,'ROUND_RESOLVE_ACK',done.data.reason);
+ const verify=saved=>{
+  const unit=S.body(saved,hero);
+  assert.equal(W.key(S.position(saved,hero)),destination);
+  assert.equal(unit.hp,endsAttack?5:3);
+  assert.deepEqual(unit.discard,blinkFirst?[blink,card]:[card]);assert.deepEqual(unit.hand,opening);
+  assert.equal(unit.apprenticeStaffUsedEncounter32611,weapon==='EQ061'?token:undefined);
+  assert.deepEqual(W.state(saved)[Wand.field]?.[hero],weapon==='EQ069'?{cardId:card.id,cardUid:card.uid,round:1}:undefined);
+  assert.equal(saved[Shift.proofField],undefined);
+ };
+ verify(JSON.parse(fs.readFileSync(file,'utf8')).state.game);
+ const credential=(await b.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token,ended=once(b.ws,'close');b.ws.terminate();await ended;
+ const resumed=await connect(name,hero);
+ await resumed.wait(resumed.send('JOIN',{rejoinToken3321:credential}),m=>m.type==='ROOM_STATE');
+ verify((await resumed.canonical()).data.game);
+});
+
+for(const {enemyId,weapon,actions,redirect=false,inspired=false,protectedNow=false} of [
+ {enemyId:'E096',weapon:'EQ061',actions:0},
+ {enemyId:'E096',weapon:'EQ005',actions:2,redirect:true},
+ {enemyId:'E097',weapon:'EQ069',actions:1},
+ {enemyId:'E097',weapon:'EQ005',actions:1,redirect:true},
+ {enemyId:'E097',weapon:'EQ069',actions:1,inspired:true},
+ {enemyId:'E097',weapon:'EQ069',actions:1,protectedNow:true},
+])test(`${enemyId} Phase Shift ${inspired?'skips Drowning Toll’s Inspired removal':protectedNow?'waits for actual pending Health loss':redirect?
+ `checks the actual redirected recipient with ${actions-1} saved Action${actions===2?'':'s'}`:`settles the chosen damage before Health loss with ${weapon}`}`,async()=>{
+ const Shift=require('../public/phase-shift-1061.js'),Sword=require('../public/knights-longsword-1061.js');
+ const Wand=require('../public/apprentice-wand-1061.js'),hero=Shift.hero,resonant=enemyId==='E096';
+ const originalHero=redirect?'Aldric':hero,ability=resonant?'E096.ResonantToll':'E097.DrowningToll';
+ const token=`phase-shift-toll-${enemyId}-${weapon}`,card={id:Shift.cardId,uid:'exact-toll-phase-shift',name:'Phase Shift',
+  cost:1,speed:'Reaction',category:'Protection',traits:'Arcane; Transmutation; Spell'};
+ const spare={id:redirect?'H001-001':'H004-001',uid:'exact-resonant-discard',name:'Original Hero card',cost:1,speed:'Action'};
+ const {a,b,name}=await room(enemyId,{owner:'Aldric',peer:hero,enemy:{encounterToken:token},setup(g,enemy){
+  Object.assign(g.campaign,{currentQuest:'Q051',questStatus:{Q051:'Available'},
+   c56Quest:{id:'Q051',flags:{},objectives:{'L176#0':{id:'L176#0',loc:'L176',kind:'Bell Lock',hp:2,max:2}}}});
+  g.partyHeroes=['Aldric',hero];g.activeHero='Aldric';g.hero.x=redirect?0:2;
+  g.tiles['0,0'].id='L176';g.tiles['1,0'].traits=['Arcane'];
+  g.activeEncounter320={token,id:'EN001'};
+  if(resonant)g.tiles['0,0'].enemies.push({...copy(enemy),enemyUid1074:'second-resonant-thrall'});
+  if(resonant&&redirect)g.heroHand=[spare];
+  g.equipped[hero]={Weapon:weapon,Accessory:[]};g.inventory[hero]=[];
+  g.heroRuntimeStates={[hero]:{x:0,y:0,hp:5,maxHp:7,actions:0,conditions:inspired?['Inspired']:protectedNow?['Protected']:[],
+   deck:[],discard:[],hand:resonant&&!redirect?[card,spare]:[card]}};
+ }});
+ assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ assert.equal((await b.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:actions-3})).type,'TURN_COMMAND_ACK');
+ if(actions)assert.equal((await b.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await a.wait(0,m=>m.type==='ROUND_RESOLVE')).data;
+ const state=(await a.canonical()).data,game=state.game,unit=S.body(game,hero),origin=S.body(game,originalHero);
+ const [first,second]=game.tiles['0,0'].enemies;
+ const originalOwner=redirect?a:b;
+ const activate=source=>W.activationStart(game,source,{activationPlan:plan=>plan}).effects.find(effect=>effect.ability===ability);
+ const ask=(socket,id,source,details)=>socket.send('ENEMY_CHOICE_REQUEST1074',{id,phaseTxnId:job.phaseTxnId,targetId:hero,
+  sourceHash1074:C.source.sha256,sourceUid:source.roomEnemyId3301,...details});
+ const reply=(id,source,details)=>a.wait(ask(a,id,source,details),m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data.id===id);
+ const witness=(source,effect,choiceId)=>({cardUid:card.uid,enemyId:source.roomEnemyId3301,enemyKey:'0,0',directEffect:effect,
+  resonantTollChoiceId:choiceId,from:'0,0',heroHp:unit.hp,hitId:Sword.directHitId(effect)});
+ const choice=async(id,effect,optionId,cardUid)=>{
+  const offered=originalOwner.messages.length,at=a.send('ENEMY_CHOICE_REQUEST1074',{id,sourceUid:effect.sourceUid,ability,targetId:effect.targetId,
+   prompt:effect.prompt,sourceHash1074:C.source.sha256,options:effect.options.map(option=>({id:option.id,label:option.label,requiresCard:option.id==='discard'})),
+   hand:[spare]});
+  assert.equal((await originalOwner.wait(offered,m=>m.type==='ENEMY_CHOICE_OFFER1074'&&m.data.id===id)).data.hero,originalHero);
+  originalOwner.send('ENEMY_CHOICE_RESPONSE1074',{id,optionId,cardUid});
+  const result=(await a.wait(at,m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data.id===id)).data;
+  assert.equal(result.answeredBy,originalHero);return result.id;
+ };
+ let source=first,effect=activate(first),choiceId;
+ assert.equal(effect.targetId,originalHero);
+ if(resonant){
+  const firstDamage=effect.options.find(option=>option.id==='damage').effects[0];
+  assert.equal((await reply('TOLL-AWAITS-OWNER',first,{phaseShift1061:witness(first,firstDamage)})).data.optionId,'decline');
+  const discarded=await choice('TOLL-DISCARD',effect,'discard',spare.uid);
+  assert.equal((await reply('TOLL-CANNOT-REPLACE-DISCARD',first,{phaseShift1061:witness(first,firstDamage,discarded)})).data.optionId,'decline');
+  const discard=effect.options.find(option=>option.id==='discard').effects[0];
+  const originalHand=redirect?game.heroHand:unit.hand;
+  W.apply(game,discard,{discardIndex:originalHand.findIndex(row=>row.uid===spare.uid)});
+  assert.ok(!(redirect?game.heroHand:unit.hand).some(row=>row.uid===spare.uid));
+  source=second;effect=activate(second);
+  choiceId=await choice('TOLL-REAL-DAMAGE',effect,'damage');
+  effect=effect.options.find(option=>option.id==='damage').effects[0];
+ }
+ let actual=effect;
+ const request=witness(source,effect,choiceId),originalHealth=origin.hp;
+ if(redirect){
+  assert.equal((await reply('TOLL-WRONG-RECIPIENT',source,{phaseShift1061:request})).data.optionId,'decline');
+  const id='TOLL-PAID-REDIRECTION',at=b.messages.length;
+  const asked=ask(a,id,source,{holdTheLine1061:{sourceId:effect.sourceUid,sourceKey:'0,0',hitId:request.hitId,
+   damage:effect.amount,actions:unit.actions,directEffect:effect,resonantTollChoiceId:choiceId}});
+  await b.wait(at,m=>m.type==='ENEMY_CHOICE_OFFER1074'&&m.data.id===id);
+  b.send('ENEMY_CHOICE_RESPONSE1074',{id,optionId:'redirect'});
+  const hold=(await a.wait(asked,m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data.id===id)).data.holdTheLine;
+  const local=Sword.directAccept(game,hero,effect);
+  assert.deepEqual(local.receipt,hold);actual=local.effect;assert.equal(unit.actions,actions-1);
+ }
+ const canPlay=!inspired&&!protectedNow&&(!redirect||actions===2);
+ let receipt;
+ if(canPlay){
+  const id='TOLL-PHASE-SHIFT',at=b.messages.length;
+  const forged={...effect,amount:2};
+  assert.equal((await reply('TOLL-WRONG-AMOUNT',source,{phaseShift1061:witness(source,forged,choiceId)})).data.optionId,'decline');
+  const asked=ask(a,id,source,{phaseShift1061:request});
+  const offered=(await b.wait(at,m=>m.type==='ENEMY_CHOICE_OFFER1074'&&m.data.id===id)).data;
+  const cost=weapon==='EQ061'?0:1;
+  assert.deepEqual(offered.options.map(option=>option.id),['stay','decline']);
+  assert.equal(offered.options[0].label,`Play and stay (${cost} Action${cost===1?'':'s'})`);
+  assert.match((await a.wait(a.send('ENEMY_CHOICE_RESPONSE1074',{id,optionId:'stay'}),
+   m=>m.type==='ENEMY_CHOICE_REJECTED1074'&&m.data.id===id)).data.reason,/assigned Hero owner/);
+  b.send('ENEMY_CHOICE_RESPONSE1074',{id,optionId:'stay'});
+  receipt=(await a.wait(asked,m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data.id===id)).data.phaseShift1061;
+  assert.deepEqual([receipt.directAbility,receipt.damage,receipt.reduced,receipt.cost],[ability,1,0,cost]);
+  assert.equal(receipt.endsAttack,undefined);
+  assert.deepEqual({...Shift.play(game,Shift.offer(game,actual.amount,card.uid),null),enemyId:request.enemyId,hitId:request.hitId,
+   directAbility:ability},receipt);
+  game[Shift.proofField]={[id]:receipt};
+ }else{
+  assert.equal((await reply('TOLL-NO-DAMAGE-OR-PAYMENT',source,{phaseShift1061:request})).data.optionId,'decline');
+  W.apply(game,actual);
+ }
+ assert.equal(unit.hp,!canPlay&&!inspired&&!protectedNow?4:5);
+ if(redirect)assert.equal(origin.hp,originalHealth);
+ if(inspired)assert.equal(S.has(unit,'Inspired'),false);
+ if(protectedNow)assert.equal(S.has(unit,'Protected'),false);
+ Object.assign(game,{round:2,phase:'Hero Phase'});
+ const commit=()=>a.wait(a.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,
+  fromRound:job.round,state}),m=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(m.type));
+ const settled=await commit();assert.equal(settled.type,'ROUND_RESOLVE_ACK',settled.data.reason);
+ const credential=(await b.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token,ended=once(b.ws,'close');b.ws.terminate();await ended;
+ const resumed=await connect(name,hero);
+ await resumed.wait(resumed.send('JOIN',{rejoinToken3321:credential}),m=>m.type==='ROOM_STATE');
+ const saved=(await resumed.canonical()).data.game,savedUnit=S.body(saved,hero);
+ assert.equal(savedUnit.hp,unit.hp);assert.equal(saved[Shift.proofField],undefined);
+ assert.equal(savedUnit.discard.filter(row=>row.uid===card.uid).length,Number(canPlay));
+ assert.equal(savedUnit.hand.some(row=>row.uid===card.uid),!canPlay);
+ if(resonant)assert.equal((redirect?saved.heroDiscard:savedUnit.discard).filter(row=>row.uid===spare.uid).length,1);
+ if(weapon==='EQ061')assert.equal(savedUnit.apprenticeStaffUsedEncounter32611,token);
+ if(weapon==='EQ069')assert.deepEqual(W.state(saved)[Wand.field]?.[hero],canPlay?{cardId:card.id,cardUid:card.uid,round:1}:undefined);
+});
+
 for(const currentTurn of [true,false])test(`Stormwoven Tidal Pull ${currentTurn?'follows the approved Static Reprisal from the current attacker':'requires the verified Enemy activation'}`,async()=>{
  const rule=require('../public/trident-of-the-tides-1061.js');
  const {a,b,name}=await room('E001',{owner:'Aldric',peer:'Mira',enemy:{hp:3},setup(g){
@@ -7796,6 +8015,85 @@ test('EQ005 Drowning Toll proves its printed current activation and lets only th
  assert.deepEqual(Sword.uses(saved),[redirect.receipt]);
 });
 
+for(const [enemyId,weapon,price,via] of [['E001','EQ061',1,'Attack'],['E097','EQ069',2,'Drowning Toll']])
+test(`Temporal Stasis saves Lyra from ${via} and returns her only on Vaelis’s authenticated next turn`,async()=>{
+ const Stasis=require('../public/temporal-stasis-1061.js'),hero=Stasis.hero;
+ const card={id:Stasis.cardId,uid:'protected-room-stasis',name:'Temporal Stasis',cost:2,speed:'Reaction',traits:'Arcane; Time; Spell'};
+ const bonus={id:'H002-003',uid:'stasis-return-draw',cost:1,speed:'Action'};
+ const opening=['H002-001','H002-002'].map(id=>({...bonus,id,uid:'lyra-start-'+id}));
+ const {a,b,name}=await room(enemyId,{peer:hero,setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.partyHeroes=['Lyra',hero];g.lyra.hp=1;g.lyraDeck=[...opening,bonus];
+  g.tiles['1,0'].id='L068';g.tiles['1,0'].traits=['Urban','Arcane'];
+  g.heroRuntimeStates={[hero]:{x:1,y:0,hp:7,maxHp:7,actions:0,conditions:[],hand:[card],deck:[],discard:[]}};
+  g.equipped[hero]={Weapon:weapon,Accessory:[]};g.inventory[hero]=[];
+ }});
+ assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ assert.equal((await b.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:price-3})).type,'TURN_COMMAND_ACK');
+ const started=a.messages.length;
+ assert.equal((await b.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await a.wait(started,m=>m.type==='ROUND_RESOLVE')).data;
+ const state=(await a.canonical()).data,game=state.game,source=one(game),sourceId=source.roomEnemyId3301;
+ const trial=copy(game),probe=one(trial);
+ const effect=enemyId==='E097'&&W.activationStart(trial,probe,{activationPlan:plan=>plan}).effects.find(e=>e.ability==='E097.DrowningToll');
+ if(enemyId==='E097')assert.equal(effect.targetId,'Lyra');
+ const hitId=effect?null:`${W.phaseToken(game)}:${W.uid(game,source)}:1/1`;
+ const witness={cardUid:card.uid,target:'Lyra',sourceId,enemyId:sourceId,heroKey:'0,0',enemyKey:'0,0',hitId,before:1,damage:1,
+  witness:{amount:1,type:'',conditions:[]},...(effect?{effect}:{})};
+ const request=(socket,id,proof)=>socket.send('ENEMY_CHOICE_REQUEST1074',{id,phaseTxnId:job.phaseTxnId,targetId:hero,
+  sourceHash1074:C.source.sha256,sourceUid:sourceId,temporalStasis1061:proof});
+ const forged='FALSE-TEMPORAL-STASIS';
+ assert.equal((await b.wait(request(b,forged,witness),m=>m.data?.id===forged)).type,'ENEMY_CHOICE_REJECTED1074');
+ const unrelated='UNRELATED-TEMPORAL-STASIS';
+ const wrong={...witness,heroKey:'1,0'};
+ assert.equal((await a.wait(request(a,unrelated,wrong),m=>m.data?.id===unrelated)).data.optionId,'decline');
+ const id='AUTHENTIC-TEMPORAL-STASIS',asked=b.messages.length,hostAt=request(a,id,witness);
+ const offer=await b.wait(asked,m=>m.type==='ENEMY_CHOICE_OFFER1074'&&m.data?.id===id);
+ assert.equal(offer.data.fallback,false);
+ assert.equal(offer.data.options.find(option=>option.id==='stasis').label,`Play Temporal Stasis (${price} Action${price===1?'':'s'})`);
+ const response={id,optionId:'stasis'};
+ assert.equal((await a.wait(a.send('ENEMY_CHOICE_RESPONSE1074',response),m=>m.data?.id===id)).type,'ENEMY_CHOICE_REJECTED1074');
+ b.send('ENEMY_CHOICE_RESPONSE1074',response);
+ const approved=(await a.wait(hostAt,m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data.id===id)).data.temporalStasis1061;
+ assert.equal(approved.stasis.draw,true);
+ let played;
+ S.heroDamage(game,'Lyra',1,{beforeDefeat:loss=>!!(played=Stasis.play(game,'Lyra',card.uid,loss))});
+ assert.deepEqual(played.stasis,approved.stasis);
+ game[Stasis.proofField]={[id]:approved};
+ Object.assign(game,{round:2,phase:'Hero Phase',passedHeroes32521:{}});
+ const committed=await a.wait(a.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,
+  fromRound:job.round,state}),m=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(m.type));
+ assert.equal(committed.type,'ROUND_RESOLVE_ACK',committed.data.reason);
+ const absent=(await a.canonical()).data.game;
+ assert.deepEqual(absent.lyra[Stasis.field],approved.stasis);
+ assert.equal(absent.lyra.hp,1);assert.equal(absent.lyra.x,9999);
+ assert.deepEqual(absent.heroRuntimeStates[hero].discard,[card]);
+ if(weapon==='EQ069')assert.deepEqual(absent.enemyRules1074.apprenticeWandCasts1061[hero],{cardId:card.id,cardUid:card.uid,round:1});
+ const cannotClaim=await a.rpc('TURN_COMMAND','CLAIM_TURN',{round:2});
+ assert.match(cannotClaim.data.reason,/off the battlefield/);
+ const credential=(await a.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+ const ended=once(a.ws,'close');a.ws.terminate();await ended;
+ const resumed=await connect(name,'Lyra');
+ await resumed.wait(resumed.send('JOIN',{rejoinToken3321:credential}),m=>m.type==='ROOM_STATE');
+ assert.deepEqual((await resumed.canonical()).data.game.lyra[Stasis.field],approved.stasis);
+ const file=path.join(dir,name+'.json');fs.mkdirSync(file+'.tmp');
+ try{
+  const rolledBack=await b.rpc('TURN_COMMAND','CLAIM_TURN',{round:2});
+  assert.match(rolledBack.data.reason,/Temporal Stasis return could not be saved/);
+ }finally{fs.rmdirSync(file+'.tmp');}
+ assert.deepEqual((await resumed.canonical()).data.game.lyra[Stasis.field],approved.stasis);
+ const startedNext=await b.rpc('TURN_COMMAND','CLAIM_TURN',{round:2});
+ assert.equal(startedNext.type,'TURN_COMMAND_ACK',startedNext.data.reason);
+ const returned=(await resumed.canonical()).data.game;
+ assert.equal(returned.lyra[Stasis.field],undefined);
+ assert.deepEqual([returned.lyra.x,returned.lyra.y,returned.lyra.hp],[0,0,1]);
+ assert.deepEqual(returned.lyraHand.map(card=>card.uid),[...opening,bonus].map(card=>card.uid));
+ assert.equal(returned.lyraDeck.length,0);
+ assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN',{round:2})).type,'TURN_COMMAND_ACK');
+ assert.deepEqual((await resumed.canonical()).data.game.lyraHand,returned.lyraHand);
+});
+
 for(const [enemy,quest,event,location,op,arg,objective,ability,option] of [
  ['E087','Q048','WE016','L161','Q048_BLOOM_ROOT_1074','rootId','L161#0','FeedingPulse','redirect'],
  ['E106','Q060','WE020','L198','Q060_DAMAGE_CHAIN_1074','chainId','L198#0','Heartshock','decline'],
@@ -8483,4 +8781,109 @@ for(const mode of ['remove','recover'])test(`Veteran’s Resolve applies one aut
  await resumed.wait(resumed.send('JOIN',{rejoinToken3321:rejoin}),m=>m.type==='ROOM_STATE');
  assert.deepEqual(read((await resumed.canonical()).data.game),after);
  assert.deepEqual(read(JSON.parse(fs.readFileSync(pathToSave,'utf8')).state.game),after);
+});
+
+for(const weapon of ['EQ061','EQ069'])test(`${weapon} Rot Cloud holds the final Blightling’s lethal damage for Vaelis’s own Temporal Stasis`,async()=>{
+ const Stasis=require('../public/temporal-stasis-1061.js'),R=require('../server/temporal-stasis-1061.js');
+ const name=`${weapon}-LETHAL-ROT-CLOUD`,file=path.join(dir,name+'.json'),token='real-blightling-encounter';
+ const card={id:Stasis.cardId,uid:'rot-cloud-exact-stasis',name:'Temporal Stasis',cost:2,speed:'Reaction',traits:'Arcane; Time; Spell'};
+ const cost=weapon==='EQ061'?1:2;
+ const seed=fixture('E069',{enemy:{hp:1,encounterToken:token},setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q034',activeEvent:'WE012',questStatus:{Q034:'Available'}});
+  Object.assign(g.tiles['1,0'],{id:'L068',traits:['Arcane'],revealed:true});
+  g.partyHeroes=['Lyra','Vaelis'];g.lyra.hp=1;g.lyra.actions=2;
+  g.heroRuntimeStates={Vaelis:{x:1,y:0,hp:6,maxHp:6,actions:cost,conditions:[],hand:[card],deck:[],discard:[],
+   statusActivation33627:{start:'vaelis-earlier-activation'}}};
+  g.equipped.Vaelis={Weapon:weapon,Accessory:[]};
+  g.activeEncounter320={id:'EN001',token};
+  g.roomAuthority3300={version:'3.36.21',round:1,turnHero:'Lyra',started:{Lyra:true,Vaelis:true},actions:{Lyra:2,Vaelis:cost}};
+ }});
+ fs.writeFileSync(file,JSON.stringify({state:{game:seed,adventureStarted32723:true}}));
+ const attacker=await connect(name,'Lyra'),caster=await connect(name,'Vaelis');
+ for(const player of [attacker,caster])await player.wait(player.send('JOIN',{}),m=>m.type==='ROOM_STATE');
+ const check=g=>({hp:g.lyra.hp,pos:W.key(S.position(g,'Lyra')),stasis:g.lyra[Stasis.field],fate:g.campaign.heroFates.Lyra,
+  casterActions:S.body(g,'Vaelis').actions,hand:S.body(g,'Vaelis').hand,discard:S.body(g,'Vaelis').discard,
+  focus:S.body(g,'Vaelis').apprenticeStaffUsedEncounter32611,quick:W.state(g).apprenticeWandCasts1061?.Vaelis,
+  pending:W.state(g).pending.filter(R.isRotCloudChoice),enemies:W.all(g).length});
+ const before=(await attacker.canonical()).data.game,source=W.uid(before,one(before));
+ const packet=damagePacket(before,1,{attackerKind:'hero'});
+ const reply=await attacker.rpc('COMBAT_COMMAND','',{id:`${weapon}-ACTUAL-BLIGHTLING-DEFEAT`,changes:packet.changes,enemyEvents1074:[packet.event]});
+ assert.equal(reply.type,'COMBAT_COMMAND_ACK',reply.data.reason);
+ const staged=(await caster.canonical()).data.game,pending=check(staged),[choice]=pending.pending;
+ assert.deepEqual([pending.hp,pending.pos,pending.casterActions,pending.enemies,pending.pending.length],[1,'0,0',cost,0,1]);
+ assert.equal(choice.sourceUid,source);assert.equal(choice.rotCloudStasis1061.cardUid,card.uid);
+ assert.equal(choice.rotCloudStasis1061.triggerEncounter,token);
+ const request=(peer,id)=>peer.wait(peer.send('ENEMY_CHOICE_REQUEST1074',{id,sourceUid:choice.sourceUid,
+  targetId:'Vaelis',sourceHash1074:C.source.sha256,ability:Stasis.ability}),m=>m.data?.id===id);
+ assert.equal((await request(attacker,'ROT-CLOUD-WRONG-OWNER')).type,'ENEMY_CHOICE_REJECTED1074');
+ assert.equal((await attacker.rpc('TURN_COMMAND','PASS_TURN',{id:'ROT-CLOUD-CANNOT-PASS'})).type,'TURN_COMMAND_REJECTED');
+ const offered=await request(caster,'ROT-CLOUD-OWNER');
+ assert.equal(offered.type,'ENEMY_CHOICE_OFFER1074');
+ assert.equal(offered.data.options[0].label,`Play Temporal Stasis (${cost} Action${cost===1?'':'s'})`);
+ const rejoin=(await caster.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+ const ended=once(caster.ws,'close');caster.ws.terminate();await ended;
+ const resumed=await connect(name,'Vaelis');
+ await resumed.wait(resumed.send('JOIN',{rejoinToken3321:rejoin}),m=>m.type==='ROOM_STATE');
+ assert.deepEqual(check((await resumed.canonical()).data.game),pending);
+ assert.equal((await request(resumed,'ROT-CLOUD-OWNER-RESUMED')).type,'ENEMY_CHOICE_OFFER1074');
+ const answer=(peer,id)=>(peer.wait(peer.send('ENEMY_CHOICE_RESPONSE1074',{id,optionId:'stasis'}),m=>m.data?.id===id&&
+  ['ENEMY_CHOICE_RESPONSE_ACK1074','ENEMY_CHOICE_REJECTED1074'].includes(m.type)));
+ assert.equal((await answer(attacker,'ROT-CLOUD-OWNER-RESUMED')).type,'ENEMY_CHOICE_REJECTED1074');
+ fs.mkdirSync(file+'.tmp');
+ try{assert.match((await answer(resumed,'ROT-CLOUD-OWNER-RESUMED')).data.reason,/Temporal Stasis could not be saved/);}
+ finally{fs.rmdirSync(file+'.tmp');}
+ assert.deepEqual(check((await attacker.canonical()).data.game),pending);
+ assert.equal((await answer(resumed,'ROT-CLOUD-OWNER-RESUMED')).type,'ENEMY_CHOICE_RESPONSE_ACK1074');
+ assert.equal((await answer(resumed,'ROT-CLOUD-OWNER-RESUMED')).data.duplicate,true);
+ const saved=check(JSON.parse(fs.readFileSync(file,'utf8')).state.game);
+ assert.deepEqual(check((await resumed.canonical()).data.game),saved);
+ assert.deepEqual([saved.hp,saved.pos,saved.casterActions,saved.pending,saved.fate],[1,'9999,9999',0,[],undefined]);
+ assert.deepEqual([saved.stasis.from,saved.stasis.draw,saved.stasis.cardUid,saved.stasis.casterTurn],['0,0',true,card.uid,'vaelis-earlier-activation']);
+ assert.deepEqual(saved.hand,[]);assert.deepEqual(saved.discard,[card]);
+ if(weapon==='EQ061'){assert.equal(saved.focus,token);assert.equal(saved.quick,undefined)}
+ else{assert.equal(saved.focus,undefined);assert.deepEqual(saved.quick,{cardId:card.id,cardUid:card.uid,round:1})}
+});
+
+test('EQ061 Rot Cloud can save the Hero who took the lethal hit through Hold the Line',async()=>{
+ const Stasis=require('../public/temporal-stasis-1061.js'),R=require('../server/temporal-stasis-1061.js');
+ const Sword=require('../public/knights-longsword-1061.js'),name='ROT-CLOUD-HOLD-THEN-STASIS',token='shared-rot-cloud';
+ const card={id:Stasis.cardId,uid:'rot-cloud-redirected-stasis',name:'Temporal Stasis',cost:2,speed:'Reaction',traits:'Arcane; Time; Spell'};
+ const seed=fixture('E069',{enemy:{hp:1,encounterToken:token},setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q034',activeEvent:'WE012',questStatus:{Q034:'Available'}});
+  g.partyHeroes=['Lyra','Rowan','Vaelis'];g.lyra.hp=1;g.lyra.actions=2;
+  g.heroRuntimeStates={Rowan:{x:0,y:0,hp:1,maxHp:12,actions:1,conditions:[],hand:[],deck:[],discard:[]},
+   Vaelis:{x:1,y:0,hp:6,maxHp:6,actions:1,conditions:[],hand:[card],deck:[],discard:[]}};
+  g.equipped.Rowan={Weapon:'EQ005',Accessory:[]};g.equipped.Vaelis={Weapon:'EQ061',Accessory:[]};
+  g.activeEncounter320={id:'EN001',token};
+  g.roomAuthority3300={version:'3.36.21',round:1,turnHero:'Lyra',started:{Lyra:true,Rowan:true,Vaelis:true},actions:{Lyra:2,Rowan:1,Vaelis:1}};
+ }});
+ fs.writeFileSync(path.join(dir,name+'.json'),JSON.stringify({state:{game:seed,adventureStarted32723:true}}));
+ const attacker=await connect(name,'Lyra'),wearer=await connect(name,'Rowan'),caster=await connect(name,'Vaelis');
+ for(const player of [attacker,wearer,caster])await player.wait(player.send('JOIN',{}),m=>m.type==='ROOM_STATE');
+ const before=(await attacker.canonical()).data.game,packet=damagePacket(before,1,{attackerKind:'hero'});
+ const defeated=await attacker.rpc('COMBAT_COMMAND','',{changes:packet.changes,enemyEvents1074:[packet.event]});
+ assert.equal(defeated.type,'COMBAT_COMMAND_ACK',defeated.data.reason);
+ const select=async(peer,effect,id,optionId)=>{
+  const offered=await peer.wait(peer.send('ENEMY_CHOICE_REQUEST1074',{id,targetId:effect.targetId,ability:effect.ability,
+   sourceUid:effect.sourceUid,sourceHash1074:C.source.sha256}),m=>m.data?.id===id);
+  assert.equal(offered.type,'ENEMY_CHOICE_OFFER1074',offered.data.reason);
+  const answered=await peer.wait(peer.send('ENEMY_CHOICE_RESPONSE1074',{id,optionId}),m=>m.data?.id===id&&
+   ['ENEMY_CHOICE_RESPONSE_ACK1074','ENEMY_CHOICE_REJECTED1074'].includes(m.type));
+  assert.equal(answered.type,'ENEMY_CHOICE_RESPONSE_ACK1074',answered.data.reason);
+ };
+ const pending=game=>W.state(game).pending;
+ const staged=(await caster.canonical()).data.game;
+ assert.equal(pending(staged).some(R.isRotCloudChoice),false);
+ const hold=pending(staged).find(Sword.isDamageChoice);
+ assert.equal(hold.holdTheLineDamage1061.targetId,'Lyra');
+ await select(wearer,hold,'HOLD-ROT-CLOUD','redirect');
+ const redirected=(await caster.canonical()).data.game,stasis=pending(redirected).find(R.isRotCloudChoice);
+ assert.equal(stasis.rotCloudStasis1061.effect.targetId,'Rowan');
+ assert.deepEqual([redirected.lyra.hp,S.body(redirected,'Rowan').hp,S.body(redirected,'Rowan').actions],[1,1,0]);
+ await select(caster,stasis,'STASIS-ROT-CLOUD','stasis');
+ const after=(await attacker.canonical()).data.game;
+ assert.deepEqual([after.lyra.hp,after.lyra[Stasis.field],S.body(after,'Rowan').hp,W.key(S.position(after,'Rowan'))],[1,undefined,1,'9999,9999']);
+ assert.equal(S.body(after,'Vaelis').apprenticeStaffUsedEncounter32611,token);
+ assert.equal(Sword.uses(after).length,1);
+ assert.equal(pending(after).some(R.isRotCloudChoice),false);
 });

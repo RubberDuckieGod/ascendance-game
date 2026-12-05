@@ -35,7 +35,7 @@ function offer(game,witness,{immediateEnemy,plays=[],otherReactions=[],priorPosi
 function applyPriorArcaneReactions(game,reactions,priorPosition){
  const caster=World.S.body(game,Barrier.hero);
  if(!caster)return false;
- for(const {cardUid,cost=1,moveCost=0,staffEncounter,tileKey,drawUid} of reactions){
+ for(const {cardUid,cost=1,moveCost=0,staffEncounter,tileKey,drawUid,target,stasis} of reactions){
   const index=caster.hand.findIndex(card=>card.uid===cardUid);
   if(index<0)return false;
   caster.actions-=cost+moveCost;
@@ -48,6 +48,11 @@ function applyPriorArcaneReactions(game,reactions,priorPosition){
   if(tileKey){
    const [x,y]=tileKey.split(',').map(Number);
    Object.assign(World.S.position(game,Barrier.hero),{x,y});
+  }
+  if(stasis){
+   const unit=World.S.body(game,target);
+   unit.temporalStasis33611=stasis;unit.hp=1;unit.actions=0;
+   Object.assign(World.S.position(game,target),{x:9999,y:9999});
   }
  }
  if(priorPosition){

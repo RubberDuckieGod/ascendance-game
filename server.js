@@ -13,9 +13,13 @@ const apprenticeStaff1061=require('./public/apprentice-staff-1061.js');
 const apprenticeWand1061=require('./public/apprentice-wand-1061.js');
 const blink1061=require('./public/blink-1061.js');
 const blinkRoom1061=require('./server/blink-1061.js');
+const temporalStasis1061=require('./public/temporal-stasis-1061.js');
+const temporalStasisRoom1061=require('./server/temporal-stasis-1061.js');
 const spellReflection1061=require('./public/spell-reflection-1061.js');
 const spellReflectionRoom1061=require('./server/spell-reflection-1061.js');
 const arcaneBarrierRoom1061=require('./server/arcane-barrier-1061.js');
+const phaseShift1061=require('./public/phase-shift-1061.js');
+const phaseShiftRoom1061=require('./server/phase-shift-1061.js');
 const bloodletter1061=require('./server/bloodletter-axe-1061.js');
 const automaticCountermeasure1061=require('./public/automatic-countermeasure-1061.js');
 const snares33622=require('./public/snare-rules-33622.js');
@@ -524,6 +528,7 @@ function startHeroTurn33621(r,hero,reaction=null){
  const t=r?.turnAuthority3300,g=gameFromRoom3300(r);if(!t||!g)return {started:false,drawn:0,canActivate:false};
  if(t.started?.[hero])return {started:false,drawn:0,canActivate:!t.passed?.[hero]&&!heroDefeated3300(g,hero)&&!statusRules33627.has(statusRules33627.body(g,hero),'Stunned')};
  const statusToken=prepareHeroTurnStatuses33621(g,t,hero);
+ temporalStasis1061.returnAtStart(g,hero,statusToken,{draw:target=>drawHeroStartCards33621(g,target,1)});
  const status=statusRules33627.heroStart(g,hero,{token:statusToken,random:reaction?.random,beforeStatusDefeat:reaction?.beforeStatusDefeat,reduceHealing:n=>blightRules33624.reduceHealing(g,hero,n)});
  status.actions=Math.max(0,status.actions-(reaction?.spent()||0));
  setHeroActions3300(g,hero,status.actions);
@@ -705,7 +710,7 @@ function normalizeTurnHero3300(r){
  const t=r?.turnAuthority3300,g=gameFromRoom3300(r);if(!t||!g)return false;
  const h=String(t.turnHero||'');
  if(!h)return false;
- if(!party3300(g).includes(h)||heroDefeated3300(g,h)||t.passed?.[h]===true){t.turnHero=null;t.activationSeq=Number(t.activationSeq||0)+1;return true}
+ if(!party3300(g).includes(h)||heroDefeated3300(g,h)||statusRules33627.offBoard(statusRules33627.body(g,h))||t.passed?.[h]===true){t.turnHero=null;t.activationSeq=Number(t.activationSeq||0)+1;return true}
  return false;
 }
 function ensureTurnAuthority3300(r){
@@ -767,7 +772,8 @@ function allHeroesFinished3300(r){
  const crossing=encounterEffects1070.hazardFollowUp(g);
  if(crossing&&encounterEffects1070.hazardFollowUpHero(g,crossing))return false;
  if(scoutPatrol1061.watchtowerPending(g))return false;
- const heroes=party3300(g).filter(h=>!heroDefeated3300(g,h)),roomPending=r.explorePending3305||{};
+ const heroes=party3300(g).filter(h=>!heroDefeated3300(g,h)&&(!statusRules33627.offBoard(statusRules33627.body(g,h))||
+  h===temporalStasis1061.hero&&!t.started?.[h])),roomPending=r.explorePending3305||{};
  if(!heroes.length)return party3300(g).length>0&&!Object.keys(roomPending).length;
  return heroes.every(h=>t.passed?.[h]===true&&!t.pendingByHero?.[h]&&!roomPending[h]&&!firstVisit1061.blocking(g,h)&&!scoutCompass1061.candidate(g,h));
 }
@@ -2686,7 +2692,7 @@ function wolfRiderResolver1070(r){
 function finalObjectiveResolver1074(r,effect){
  return [...r.clients].find(peer=>peer.readyState===1&&peer.joinReady&&peer.role===effect.actor)||liveResolver3300(r);
 }
-function announceEnemyActivation1074(r,rn,ws){const g=gameFromRoom3300(r),e=g&&pendingEnemyActivation1074(g);if(!e||r.enemyActivation1074||automaticCountermeasure1061.pendingForced(g)||holdTheLineDamagePending1061(g))return;
+function announceEnemyActivation1074(r,rn,ws){const g=gameFromRoom3300(r),e=g&&pendingEnemyActivation1074(g);if(!e||r.enemyActivation1074||automaticCountermeasure1061.pendingForced(g)||namedDamageChoicePending1061(g))return;
  if(e.sourceId==='EN023'){ws=wolfRiderResolver1070(r);if(!ws)return;}
  if(enemyWorld1074.isFinalObjectiveAttack(e)){ws=finalObjectiveResolver1074(r,e);if(!ws)return;}
  const packet={type:'ENEMY_ACTIVATION_PENDING1074',room:rn,from:'SERVER',data:{enemyId:e.targetUid||e.sourceUid,sourceId:e.sourceId,ability:e.ability,sourceHash1074:enemyWorld1074.C.source.sha256}};if(ws?.readyState===1)send(ws,packet);else for(const peer of r.clients)send(peer,packet)}
@@ -2699,7 +2705,7 @@ function enemyActivationDigest1074(g){
 function enemyChangedPaths1074(before,after,prefix='',out=[]){if(isDeepStrictEqual(before,after)||out.length>=40)return out;if(!before||!after||typeof before!=='object'||typeof after!=='object'){out.push(prefix);return out}for(const key of new Set([...Object.keys(before),...Object.keys(after)])){enemyChangedPaths1074(before[key],after[key],prefix?prefix+'.'+key:key,out);if(out.length>=40)break}return out}
 function startEnemyActivation1074(r,rn,ws,requestedEnemy){
  const g=gameFromRoom3300(r),e=g&&pendingEnemyActivation1074(g),t=ensureTurnAuthority3300(r);if(!e||!r.adventureStarted||t?.resolving||g.phase!=='Hero Phase'||r.enemyActivation1074)return {error:'No immediate Enemy activation is currently available.'};
- if(holdTheLineDamagePending1061(g))return {error:'Resolve Hold the Line before the immediate Enemy activation.'};
+ if(namedDamageChoicePending1061(g))return {error:'Resolve the pending damage Reaction before the immediate Enemy activation.'};
  if(enemyWorld1074.isFinalObjectiveAttack(e)){
   if(requestedEnemy!==e.targetUid||ws!==finalObjectiveResolver1074(r,e))return {error:`The assigned Hero resolves the paid ${enemyWorld1074.finalObjectiveAttackSpec(g).attacker} Attack.`};
  }else if(e.sourceId==='EN023'?ws!==wolfRiderResolver1070(r):t.turnHero&&ws.role!==t.turnHero)
@@ -2723,10 +2729,11 @@ function rememberEnemyChoice1074(r,choice){
 }
 function offerEnemyChoice1074(r,rn,c){
  const live=[...r.clients].filter(p=>p.readyState===1&&p.joinReady),owner=live.find(p=>p.role===c.hero),resolver=live.find(p=>p.role===c.resolverRole),peer=owner||resolver||live.find(p=>p===r.host)||live[0];
- if(c.questSource==='EQ005'&&!owner)return true;
+ const ownDamageChoice=c.questSource==='EQ005'||c.questSource===temporalStasis1061.cardId;
+ if(ownDamageChoice&&!owner)return true;
  if(c.finalObjectiveHoldTheLine1061&&!owner&&c.responderRole===c.hero)return true;
  if((c.phaseWandCurse1061||c.phaseMaulCounter1061||c.phaseTidalPull1061||c.phaseArcLightning1061||c.phasePathfinder1061)&&!owner)return true;
- if((c.braceStage||c.shieldBash1061||c.lyraStage||c.arrowsReaction||c.maleficEcho1061||c.wandReaction1061||c.tooAngryToFall1061||c.rageBeyondDeath1061||c.holdTheLine1061||c.legendaryBastion1061||c.lastCitadel1061||c.dragonfireOverwatch1061||c.postDamageCounter1061||c.duelistRapierRiposte1061||c.elaraDefense1061||c.arcaneBarrier1061||c.spellReflection1061||c.blink1061||c.automaticCountermeasure1061)&&!owner){
+ if((c.braceStage||c.shieldBash1061||c.lyraStage||c.arrowsReaction||c.maleficEcho1061||c.wandReaction1061||c.tooAngryToFall1061||c.rageBeyondDeath1061||c.holdTheLine1061||c.legendaryBastion1061||c.lastCitadel1061||c.dragonfireOverwatch1061||c.postDamageCounter1061||c.duelistRapierRiposte1061||c.elaraDefense1061||c.arcaneBarrier1061||c.spellReflection1061||c.blink1061||c.phaseShift1061||c.temporalStasis1061||c.automaticCountermeasure1061)&&!owner){
   c.result={id:c.id,hero:c.hero,optionId:'decline',...(c.shieldBash1061?{reward:c.shieldBash1061.reward}:{}),
    ...(c.legendaryBastion1061?{legendaryBastion1061:c.legendaryBastion1061.declined}:{}),
    ...(c.lastCitadel1061?{lastCitadel1061:c.lastCitadel1061.declined}:{})};
@@ -2737,7 +2744,7 @@ function offerEnemyChoice1074(r,rn,c){
  const privateFallback=c.fallback&&c.questSource==='Q054';
  const options=privateFallback?c.options.filter(option=>option.id==='damage'):c.options;
  const hand=privateFallback?[]:c.hand;
- const id=c.questSource==='EQ005'?(c.forwardId||c.id):c.id;
+ const id=ownDamageChoice?(c.forwardId||c.id):c.id;
  send(peer,{type:'ENEMY_CHOICE_OFFER1074',room:rn,from:'SERVER',data:{id,hero:c.hero,ability:c.ability,prompt:c.prompt,options,hand,resolverRole:c.resolverRole,responderRole:c.responderRole,fallback:c.fallback,canonical:!!c.canonical,jobToken:c.jobToken,...(c.braceStage?{braceStage:c.braceStage}:{}),...(c.lyraStage?{lyraStage:c.lyraStage}:{}),...(c.phaseWandCurse1061?{phaseWandCurse1061:true}:{}),...(c.phaseMaulCounter1061?{phaseMaulCounter1061:true}:{}),...(c.maleficEcho1061?{maleficEcho1061:true}:{}),...(c.tooAngryToFall1061?{tooAngryToFall1061:true}:{}),...(c.postDamageCounter1061?{postDamageCounter1061:true}:{}),...(privateFallback?{requireConfirmation:true}:{})}});return true;
 }
 function phaseEquipmentReactions1061(job){
@@ -2952,7 +2959,9 @@ function holdTheLineChoice1061(r,rn,ws,id,cmd,g,reject){
   jobToken:job.token,resolverRole:job.resolverRole,holdTheLine1061:receipt,finalObjectiveHoldTheLine1061:finalObjective};
  rememberEnemyChoice1074(r,choice);offerEnemyChoice1074(r,rn,choice);
 }
-function holdTheLineDamagePending1061(g){return (g?.enemyRules1074?.pending||[]).some(knightsLongsword1061.isDamageChoice)}
+function namedDamageChoicePending1061(g){
+ return (g?.enemyRules1074?.pending||[]).some(e=>knightsLongsword1061.isDamageChoice(e)||temporalStasisRoom1061.isRotCloudChoice(e));
+}
 const finalObjectivePaymentOp1074=op=>['Q051_FINAL_BELL_LOCK_1074','Q063_FINAL_SOLAR_SEAL_1074','Q066_FINAL_MIRROR_WARD_1074'].includes(op);
 function replayFinalObjectivePayment1074(r,rn,ws,cmd){
  const g=gameFromRoom3300(r),spec=enemyWorld1074.finalObjectiveAttackSpec(g),receipt=enemyWorld1074.finalObjectiveAttackReceipt(g);
@@ -2968,6 +2977,27 @@ const roomHoldTheLineOwner1061=r=>hero=>[...r.clients].some(peer=>peer.role===he
 function roomHoldTheLineDamage1061(r,g){
  const connected=roomHoldTheLineOwner1061(r);
  return (effect,damageOptions)=>knightsLongsword1061.queueDamage(g,effect,connected,damageOptions)?{pending:true}:null;
+}
+function connectedEnemyChoice1061(r,hero){
+ return [...r.clients].some(peer=>peer.role===hero&&peer.joinReady&&peer.readyState===1);
+}
+function roomRotCloudDamage1061(r,game,effect,damage){
+ const {rotCloudDefeat,minimumHealth}=damage;
+ if(effect.ability!==temporalStasis1061.rotCloud||!rotCloudDefeat)return null;
+ const {en,eventId}=rotCloudDefeat;
+ const options={eventId,triggerEncounter:temporalStasis1061.rotCloudEncounter(game,en),minimumHealth};
+ const sword=roomHoldTheLineDamage1061(r,game)(effect,damage);
+ if(sword){
+  const queued=enemyStore1074(game).pending.find(e=>knightsLongsword1061.isDamageChoice(e)&&e.holdTheLineDamage1061.sourceUid===effect.sourceUid);
+  if(queued)queued.rotCloudStasisContext1061=options;
+  return sword;
+ }
+ if(connectedEnemyChoice1061(r,temporalStasis1061.hero)&&temporalStasisRoom1061.queueRotCloud(game,effect,options))return {pending:true};
+ return null;
+}
+function settleRoomDamageAfterRedirect1061(r,game,effect,context,log){
+ if(context&&connectedEnemyChoice1061(r,temporalStasis1061.hero)&&temporalStasisRoom1061.queueRotCloud(game,effect,context))return;
+ withEnemyRules1074(game,()=>enemyWorld1074.apply(game,effect,{log}));
 }
 function validateHoldTheLine1061(job,before,next,{immediate=false}={}){
  const R=knightsLongsword1061,expected={...next};
@@ -3140,13 +3170,68 @@ function validateAutomaticCountermeasurePhase1061(job,before,next){
  return null;
 }
 function phaseBlinkPlays1061(job){return [...(job?.blinkPlays1061?.values()||[])];}
+function phaseShiftPlays1061(job){return [...(job?.phaseShiftPlays1061?.values()||[])];}
 function priorArcaneCard1061(job,zones,uid){
  return zones.hand.find(card=>card.uid===uid)||
   (phaseBlinkPlays1061(job).some(play=>play.drawUid===uid)?zones.deck.find(card=>card.uid===uid):null);
 }
 function phaseArcaneReactions1061(job){
  return [...(job.arcaneBarrierPlays1061?.values()||[])].map(entry=>entry.proof)
-  .concat([...(job.spellReflectionPlays1061?.values()||[])],phaseBlinkPlays1061(job));
+  .concat([...(job.spellReflectionPlays1061?.values()||[])],phaseBlinkPlays1061(job),phaseShiftPlays1061(job),phaseTemporalStasisPlays1061(job));
+}
+const phaseTemporalStasisPlays1061=job=>[...(job?.temporalStasisPlays1061?.values()||[])];
+function temporalStasisChoice1061(r,rn,ws,id,cmd,g,reject){
+ const job=equipmentReactionJob1061(r,ws,cmd,g),rule=temporalStasis1061,request=cmd.temporalStasis1061;
+ if(!job||cmd.targetId!==rule.hero||!request||request.enemyId!==cmd.sourceUid){
+  reject('Temporal Stasis requires Vaelis’s choice during the current Enemy damage.');return;
+ }
+ const decline=()=>send(ws,{type:'ENEMY_CHOICE_RESULT1074',room:rn,from:'SERVER',data:{id,hero:rule.hero,optionId:'decline'}});
+ const plays=job.temporalStasisPlays1061??=new Map();
+ const immediate=job===r.enemyActivation1074,immediateEnemy=immediate?enemyWorld1074.find(g,job.enemyId,false)?.en.roomEnemyId3301:null;
+ if(immediate&&!immediateEnemy){decline();return;}
+ const plan=temporalStasisRoom1061.offer(g,request,{immediateEnemy,prior:phaseArcaneReactions1061(job),priorPosition:job.vaelisReactionPosition1061});
+ if(!plan||[...plays.values()].some(play=>play.cardUid===plan.cardUid||play.target===plan.target||play.hitId===plan.hitId)||
+    [...r.enemyChoices1074.values()].some(choice=>choice.jobToken===job.token&&!choice.result&&choice.temporalStasis1061?.hitId===plan.hitId)){
+  decline();return;
+ }
+ const source=enemyWorld1074.find(g,plan.enemyId).en;
+ const choice={id,hero:rule.hero,ability:rule.ability,prompt:`${source.name} would reduce ${plan.target} to 0 Health. Leave the battlefield at 1 Health?`,
+  options:[{id:'stasis',label:`Play Temporal Stasis (${plan.cost} Action${plan.cost===1?'':'s'})`},{id:'decline',label:'Decline Reaction'}],
+  hand:[],jobToken:job.token,resolverRole:job.resolverRole,temporalStasis1061:{id,...plan}};
+ rememberEnemyChoice1074(r,choice);offerEnemyChoice1074(r,rn,choice);
+}
+function validateTemporalStasisPhase1061(job,before,next,{immediate=false}={}){
+ const rule=temporalStasis1061,plays=job?.temporalStasisPlays1061||new Map(),uses=phaseTemporalStasisPlays1061(job);
+ if(!isDeepStrictEqual(next[rule.proofField]||{},Object.fromEntries(plays)))
+  return 'The Enemy job must settle each approved Temporal Stasis card and target.';
+ for(const hero of party3300(before)){
+  const previous=statusRules33627.body(before,hero)?.[rule.field],use=uses.find(play=>play.target===hero),unit=statusRules33627.body(next,hero);
+  const offBoard=use?.stasis||previous;
+  if(!isDeepStrictEqual(unit?.[rule.field],offBoard))return 'Temporal Stasis requires an owner-approved defeat or a registered return.';
+  if(offBoard){
+   const location=statusRules33627.position(next,hero);
+   if(unit?.hp!==1||location?.x!==rule.offBoardCoordinate||location?.y!==rule.offBoardCoordinate)
+    return 'A Hero in Temporal Stasis stays off the battlefield at 1 Health.';
+   unit.actions=0;
+  }
+ }
+ if(!uses.length)return null;
+ const prior=heroCardZones3310(before,rule.hero),zones=heroCardZones3310(next,rule.hero);
+ for(const {cardUid,staffEncounter} of uses){
+  const card=priorArcaneCard1061(job,prior,cardUid);
+  const mayReshuffle=!immediate&&next.round>before.round&&prior.deck.length<=5;
+  const cards=mayReshuffle?[...zones.hand,...zones.deck,...zones.discard]:zones.discard;
+  const found=cards.filter(row=>row.uid===cardUid);
+  if(!card||found.length!==1||!isDeepStrictEqual(found[0],card)||
+     !mayReshuffle&&[...zones.hand,...zones.deck].some(row=>row.uid===cardUid))return 'Temporal Stasis must spend the exact physical Reaction card.';
+  if(staffEncounter&&enemyWorld1074.scope(before)===enemyWorld1074.scope(next))
+   statusRules33627.body(next,rule.hero).apprenticeStaffUsedEncounter32611=staffEncounter;
+ }
+ const cost=phaseArcaneReactions1061(job).reduce((sum,play)=>sum+(play.cost??1)+(play.moveCost||0),0);
+ if(immediate&&getHeroActions3300(next,rule.hero)>getHeroActions3300(before,rule.hero)-cost)
+  return 'Vaelis must pay the approved Temporal Stasis Actions.';
+ delete next[rule.proofField];
+ return null;
 }
 function phaseBlinkOffer1061(r,g,job,request){
  const immediate=job===r.enemyActivation1074,immediateEnemy=immediate?enemyWorld1074.find(g,job.enemyId,false)?.en.roomEnemyId3301:null;
@@ -3245,7 +3330,7 @@ function arcaneBarrierChoice1061(r,rn,ws,id,cmd,g,reject){
  const immediateEnemy=immediate?enemyWorld1074.find(g,job.enemyId,false)?.en.roomEnemyId3301:null;
  if(immediate&&!immediateEnemy){answer({optionId:'decline'});return;}
  const proof=arcaneBarrierRoom1061.offer(g,request,{immediateEnemy,plays:previous,
-  otherReactions:[...(job.spellReflectionPlays1061?.values()||[]),...phaseBlinkPlays1061(job)],priorPosition:job.vaelisReactionPosition1061});
+  otherReactions:[...(job.spellReflectionPlays1061?.values()||[]),...phaseBlinkPlays1061(job),...phaseShiftPlays1061(job)],priorPosition:job.vaelisReactionPosition1061});
  if(!proof){answer({optionId:'decline'});return;}
  const enemy=enemyWorld1074.find(g,proof.enemyId,false).en;
  const choice={id,hero,ability:'H004-007.ArcaneBarrier',prompt:`${enemy.name} attacks ${proof.defender} in Vaelis’s Location. Play Arcane Barrier?`,
@@ -4550,10 +4635,19 @@ function wandReactionChoice1061(r,rn,ws,id,cmd,g,reject){
   const blink=job.blinkPlays1061?.get(proof.castId);
   if(!blink||blink.cardUid!==card.uid||blink.enemyId!==cmd.sourceUid||blink.tileKey!==from){decline();return;}
   castId=proof.castId;
+ }else if(card.id===phaseShift1061.cardId&&proof.castId){
+  const shift=job.phaseShiftPlays1061?.get(proof.castId);
+  if(!shift||shift.cardUid!==card.uid||shift.enemyId!==cmd.sourceUid||(shift.tileKey||shift.from)!==from||origin!==from){decline();return;}
+  castId=proof.castId;
+ }else if(card.id===temporalStasis1061.cardId){
+  const stasis=job.temporalStasisPlays1061?.get(proof.castId);
+  if(!stasis||stasis.target===hero||stasis.cardUid!==card.uid||stasis.enemyId!==cmd.sourceUid||stasis.origin!==from){decline();return;}
+  castId=proof.castId;
  }else{
   // The active phase worker observed the same physical card move to discard and its Action cost.
-  const blinkCost=hero===blink1061.hero?phaseBlinkPlays1061(job).reduce((sum,blink)=>sum+blink.cost+blink.moveCost,0):0;
-  const earlier=(job.wandReactionSpends1061?.[hero]||0)+blinkCost,limit=Number(unit.actions)-Number(unit.attackOnlyActions||0);
+  const approvedCosts=hero===blink1061.hero?phaseBlinkPlays1061(job).concat(phaseTemporalStasisPlays1061(job))
+   .reduce((sum,play)=>sum+play.cost+(play.moveCost||0),0):0;
+  const earlier=(job.wandReactionSpends1061?.[hero]||0)+approvedCosts,limit=Number(unit.actions)-Number(unit.attackOnlyActions||0);
   if(!paid||!Number.isSafeInteger(paid.before)||!Number.isSafeInteger(paid.after)||paid.after<0||
      paid.before-paid.after!==card.cost||Math.max(paid.before,earlier+card.cost)>limit||paid.from!==origin){decline();return}
   if(from!==origin){decline();return;}
@@ -4684,6 +4778,71 @@ function validateTooAngryToFall1061(job,before,next,{immediate=false}={}){
 function arcaneFocusReactionUsed1061(job,encounter){
  return !!encounter&&phaseArcaneReactions1061(job).some(play=>play.staffEncounter===encounter);
 }
+function phaseShiftChoice1061(r,rn,ws,id,cmd,g,reject){
+ const rule=phaseShift1061,job=equipmentReactionJob1061(r,ws,cmd,g),request=cmd.phaseShift1061;
+ if(!job||cmd.targetId!==rule.hero||!request||request.enemyId!==cmd.sourceUid){
+  reject('Phase Shift requires Vaelis’s choice during the current Enemy damage.');return;
+ }
+ const decline=()=>send(ws,{type:'ENEMY_CHOICE_RESULT1074',room:rn,from:'SERVER',data:{id,hero:rule.hero,optionId:'decline'}});
+ const plays=job.phaseShiftPlays1061??=new Map();
+ if([...plays.values()].some(play=>play.cardUid===request.cardUid||play.hitId===request.hitId)||
+    [...r.enemyChoices1074.values()].some(choice=>choice.jobToken===job.token&&choice.phaseShift1061?.hitId===request.hitId&&!choice.result)){
+  decline();return;
+ }
+ const immediate=job===r.enemyActivation1074,immediateEnemy=immediate?enemyWorld1074.find(g,job.enemyId,false)?.en.roomEnemyId3301:null;
+ if(immediate&&!immediateEnemy){decline();return;}
+ const context={immediateEnemy,prior:phaseArcaneReactions1061(job),position:job.vaelisReactionPosition1061,
+  redirect:job.holdTheLine1061?.get(request.hitId),withRules:withEnemyRules1074};
+ let proof;
+ if(Object.hasOwn(request,'directEffect')){
+  if(enemyWorld1074.isFinalObjectiveAttack(job.effect)){decline();return;}
+  const original=r.enemyChoices1074.get(request.resonantTollChoiceId),direct=request.directEffect;
+  const fingerprint=JSON.stringify(['H003-011',request.enemyId,direct?.activationToken,direct?.ability]);
+  const aegis=[...(job.elaraDefensePlays1061?.values()||[])].some(accepted=>accepted.fingerprint===fingerprint);
+  proof=phaseShiftRoom1061.offerDirect(g,request,{...context,aegis,redirectCost:holdTheLinePaid1061(job,rule.hero),
+   originalChoice:original?.jobToken===job.token?original:null});
+ }else{
+  const blink=phaseBlinkPlays1061(job).find(play=>play.hitId===request.hitId&&play.enemyId===request.enemyId);
+  proof=phaseShiftRoom1061.offer(g,request,{...context,blink});
+ }
+ if(!proof){decline();return;}
+ const {phase}=proof,enemy=enemyWorld1074.find(g,request.enemyId,false).en;
+ const price=(amount)=>`${amount} Action${amount===1?'':'s'}`;
+ const options=[{id:'stay',label:`Play and stay (${price(phase.cost)})`}];
+ for(const move of phase.moves)options.push({id:move.tileKey,label:`Move to ${g.tiles[move.tileKey].name} (${price(phase.cost+move.moveCost)})`});
+ options.push({id:'decline',label:'Decline Reaction'});
+ const choice={id,hero:rule.hero,ability:rule.ability,
+  prompt:`${enemy.name} would damage Vaelis. Phase Shift prevents up to 2 damage. Vaelis may move and recover 1 Health if he enters an Arcane Location.`,
+  options,hand:[],jobToken:job.token,resolverRole:job.resolverRole,phaseShift1061:{...proof,hitId:request.hitId}};
+ rememberEnemyChoice1074(r,choice);offerEnemyChoice1074(r,rn,choice);
+}
+function validatePhaseShift1061(job,before,next,{immediate=false}={}){
+ const rule=phaseShift1061,plays=job?.phaseShiftPlays1061||new Map();
+ if(!isDeepStrictEqual(next[rule.proofField]||{},Object.fromEntries(plays)))
+  return 'The Enemy job must apply the exact approved Phase Shift reactions.';
+ if(!plays.size)return null;
+ const zones=heroCardZones3310(next,rule.hero),prior=heroCardZones3310(before,rule.hero);
+ const caster=statusRules33627.body(next,rule.hero);
+ const mayReshuffle=!immediate&&next.round>before.round&&prior.deck.length<=5;
+ const finalCards=mayReshuffle?[...zones.hand,...zones.deck,...zones.discard]:zones.discard;
+ for(const {cardUid,staffEncounter} of plays.values()){
+  const card=priorArcaneCard1061(job,prior,cardUid),copies=finalCards.filter(row=>row.uid===cardUid);
+  if(!card||copies.length!==1||!isDeepStrictEqual(copies[0],card)||
+     !mayReshuffle&&[...zones.hand,...zones.deck].some(row=>row.uid===cardUid))return 'Vaelis must discard the approved physical Phase Shift.';
+  if(staffEncounter&&enemyWorld1074.scope(before)===enemyWorld1074.scope(next))caster.apprenticeStaffUsedEncounter32611=staffEncounter;
+ }
+ const totalCost=phaseArcaneReactions1061(job).reduce((sum,play)=>sum+(play.cost??1)+(play.moveCost||0),holdTheLinePaid1061(job,rule.hero));
+ if(immediate&&getHeroActions3300(next,rule.hero)>getHeroActions3300(before,rule.hero)-totalCost)
+  return 'Vaelis must pay the approved Phase Shift actions.';
+ const [lastId,last]=[...plays].at(-1);
+ if(immediate&&last.endsAttack){
+  const shadow=[...(job.wandReactionMoves1061?.values()||[])].find(move=>move.castId===lastId);
+  if(enemyWorld1074.key(statusRules33627.position(next,rule.hero))!==(shadow?.tileKey||last.tileKey))
+   return 'The ended Attack must retain Vaelis’s approved Phase Shift destination.';
+ }
+ delete next[rule.proofField];
+ return null;
+}
 function spellReflectionChoice1061(r,rn,ws,id,cmd,g,reject){
  const rule=spellReflection1061,job=equipmentReactionJob1061(r,ws,cmd,g),witness=cmd.spellReflection1061;
  if(!job||cmd.targetId!==rule.hero||!witness){
@@ -4698,7 +4857,7 @@ function spellReflectionChoice1061(r,rn,ws,id,cmd,g,reject){
  const immediateEnemy=job===r.enemyActivation1074?enemyWorld1074.find(g,job.enemyId,false)?.en.roomEnemyId3301:null;
  if(job===r.enemyActivation1074&&!immediateEnemy){decline();return;}
  const proof=spellReflectionRoom1061.offer(g,cmd.sourceUid,witness,{immediateEnemy,prior,withRules:withEnemyRules1074,
-  otherReactions:[...(job.arcaneBarrierPlays1061?.values()||[])].map(entry=>entry.proof).concat(phaseBlinkPlays1061(job)),
+  otherReactions:[...(job.arcaneBarrierPlays1061?.values()||[])].map(entry=>entry.proof).concat(phaseBlinkPlays1061(job),phaseShiftPlays1061(job)),
   priorPosition:job.vaelisReactionPosition1061});
  if(!proof){decline();return;}
  const enemy=enemyWorld1074.find(g,proof.enemyId,false).en;
@@ -4846,7 +5005,7 @@ function validatePhaseApprenticeReactions1061(job,before,next,{immediate=false}=
  return null;
 }
 const questEnemyChoice1074=source=>['Q030','Q039','Q054'].includes(source);
-function canonicalChoicePending1074(r){const g=gameFromRoom3300(r);return [...(r.enemyChoices1074?.values()||[])].some(c=>c.canonical&&!c.result&&!c.cancelled)||holdTheLineDamagePending1061(g)||(g?.enemyRules1074?.pending||[]).some(e=>questEnemyChoice1074(e.sourceId)&&e.type==='choice')}
+function canonicalChoicePending1074(r){const g=gameFromRoom3300(r);return [...(r.enemyChoices1074?.values()||[])].some(c=>c.canonical&&!c.result&&!c.cancelled)||namedDamageChoicePending1061(g)||(g?.enemyRules1074?.pending||[]).some(e=>questEnemyChoice1074(e.sourceId)&&e.type==='choice')}
 function questEnemyChoiceResolver1074(store,e){
  if(e?.sourceId==='Q030')return store.q030?.choiceResolver||store.q030?.swings?.[e.ordinal]?.actor;
  if(e?.sourceId==='Q039')return store.q039?.choiceResolver;
@@ -4877,6 +5036,8 @@ function enemyChoiceCommand1074(r,rn,ws,type,cmd){
   if(Object.hasOwn(cmd,'arcaneWardEntry1061')){arcaneWardEntryChoice1061(r,rn,ws,id,cmd,g,reject);return}
   if(Object.hasOwn(cmd,'arcaneBarrier1061')){arcaneBarrierChoice1061(r,rn,ws,id,cmd,g,reject);return}
   if(Object.hasOwn(cmd,'blink1061')){blinkChoice1061(r,rn,ws,id,cmd,g,reject);return}
+  if(Object.hasOwn(cmd,'phaseShift1061')){phaseShiftChoice1061(r,rn,ws,id,cmd,g,reject);return}
+  if(Object.hasOwn(cmd,'temporalStasis1061')){temporalStasisChoice1061(r,rn,ws,id,cmd,g,reject);return}
   if(Object.hasOwn(cmd,'automaticCountermeasure1061')){automaticCountermeasureChoice1061(r,rn,ws,id,cmd,g,reject);return}
   if(Object.hasOwn(cmd,'phaseTidalPull1061')){phaseTidalPullChoice1061(r,rn,ws,id,cmd,g,reject);return}
   if(Object.hasOwn(cmd,'phasePathfinder1061')||cmd.ability===scoutCompass1061.phaseAbility){phasePathfinderChoice1061(r,rn,ws,id,cmd,g,reject);return}
@@ -4915,12 +5076,16 @@ function enemyChoiceCommand1074(r,rn,ws,type,cmd){
    // the choice that the room has already committed.
    const quest=g.campaign?.currentQuest;
    if(!effect&&questEnemyChoice1074(quest)&&String(cmd.ability||'').startsWith(quest+'.')){const prefix=JSON.stringify([cmd.sourceUid,cmd.ability,hero]).slice(0,-1)+',',receipt=Object.values(g.enemyRules1074?.choiceReceipts||{}).find(x=>x.resolverRole===ws.role&&String(x.sourceKey||'').startsWith(prefix));if(receipt){send(ws,{type:'ENEMY_CHOICE_RESULT1074',room:rn,from:'SERVER',data:{...receipt.result,id,duplicate:true,canonical:true}});return}}
-   const questResolver=questEnemyChoiceResolver1074(g.enemyRules1074,effect)===ws.role,holdDamage=knightsLongsword1061.isDamageChoice(effect);
-   const validResolver=holdDamage?hero===ws.role:effect?.sourceId==='Q054'?questResolver:t?.turnHero===ws.role||questResolver;
+   const questResolver=questEnemyChoiceResolver1074(g.enemyRules1074,effect)===ws.role;
+   const holdDamage=knightsLongsword1061.isDamageChoice(effect),stasisDamage=temporalStasisRoom1061.isRotCloudChoice(effect);
+   const validResolver=holdDamage||stasisDamage?hero===ws.role:effect?.sourceId==='Q054'?questResolver:t?.turnHero===ws.role||questResolver;
    if(!r.adventureStarted||g.phase!=='Hero Phase'||!validResolver||!effect){reject('This Hero-phase Enemy choice must match an unresolved canonical effect.');return}
+   if(stasisDamage&&(enemyProofSource1074(cmd)||effect!==enemyStore1074(g).pending.find(temporalStasisRoom1061.isRotCloudChoice))){
+    reject('Only the current Rot Cloud can prompt Temporal Stasis.');return;
+   }
    canonical=true;sourceKey=enemyChoiceKey1074(effect);ability=effect.ability;prompt=effect.prompt;hand=heroCardZones3310(g,hero).hand;questSource=effect.sourceId;
    options=(effect.options||[]).filter(o=>(o.effects||[]).every(e=>e.type!=='discard'||hand.length>=Number(e.count||1))).filter(o=>(o.effects||[]).every(e=>e.type!=='actionLoss'||Number(statusRules33627.body(g,hero)?.actions||0)>=Number(e.amount||1))).map(o=>({id:o.id,label:o.label,requiresCard:o.effects?.some(e=>e.type==='discard')}));
-   const existing=[...r.enemyChoices1074.values()].find(c=>c.canonical&&c.sourceKey===sourceKey&&!c.result&&!c.cancelled);if(existing){if((existing.handoff||effect.sourceId==='Q054'||holdDamage)&&existing.resolverRole===ws.role){existing.handoff=false;existing.forwardId=id;r.enemyChoices1074.set(id,existing);offerEnemyChoice1074(r,rn,existing);return}reject('This canonical Enemy choice is already being answered.');return}
+   const existing=[...r.enemyChoices1074.values()].find(c=>c.canonical&&c.sourceKey===sourceKey&&!c.result&&!c.cancelled);if(existing){if((existing.handoff||effect.sourceId==='Q054'||holdDamage||stasisDamage)&&existing.resolverRole===ws.role){existing.handoff=false;existing.forwardId=id;r.enemyChoices1074.set(id,existing);offerEnemyChoice1074(r,rn,existing);return}reject('This canonical Enemy choice is already being answered.');return}
   }
   if(!party3300(g).includes(hero)||!Array.isArray(options)||options.length<1||options.length>8||!Array.isArray(hand)||hand.length>100){reject('Invalid Enemy choice Hero, options, or hand.');return}
   if(options.some(o=>!o||typeof o.id!=='string'||!o.id||o.id.length>100||typeof o.label!=='string'||o.label.length>500)||new Set(options.map(o=>o.id)).size!==options.length||hand.some(c=>!c||typeof c.uid!=='string'||!c.uid||c.uid.length>200)||new Set(hand.map(c=>c.uid)).size!==hand.length){reject('Enemy choice options and cards need distinct identifiers.');return}
@@ -5019,6 +5184,20 @@ function enemyChoiceCommand1074(r,rn,ws,type,cmd){
   rememberPhaseQuickCast1061(stageJob,g,spellReflection1061.hero,proof.cardUid);
   result.spellReflection1061=proof;
  }
+ if(c.phaseShift1061&&option.id!=='decline'){
+  const job=r.enemyActivation1074||r.phaseTxn3320,proof=c.phaseShift1061,plays=job?.phaseShiftPlays1061;
+  if(ws.role!==c.hero||job?.token!==c.jobToken||!plays||
+     [...plays.values()].some(play=>play.cardUid===proof.phase.cardUid||play.hitId===proof.hitId)||
+     arcaneFocusReactionUsed1061(job,proof.phase.staffEncounter)){
+   reject('Only Vaelis may settle the current physical Phase Shift Reaction.');return;
+  }
+  const receipt=proof.settle(option.id==='stay'?null:option.id);
+  if(!receipt){reject('Phase Shift requires the approved connected Location.');return;}
+  plays.set(id,receipt);
+  if(receipt.tileKey)job.vaelisReactionPosition1061=receipt.tileKey;
+  rememberPhaseQuickCast1061(job,g,phaseShift1061.hero,receipt.cardUid);
+  result.phaseShift1061=receipt;
+ }
  if(c.elaraDefense1061&&option.id===c.elaraDefense1061.option){
   const stageJob=r.enemyActivation1074||r.phaseTxn3320,proof=c.elaraDefense1061;
   if(stageJob?.token!==c.jobToken||!stageJob.elaraDefensePlays1061||
@@ -5056,6 +5235,16 @@ function enemyChoiceCommand1074(r,rn,ws,type,cmd){
   stageJob.vaelisReactionPosition1061=cast.tileKey;
   rememberPhaseQuickCast1061(stageJob,g,blink1061.hero,cast.cardUid);
   result.blink1061=cast;
+ }
+ if(c.temporalStasis1061&&option.id==='stasis'){
+  const stageJob=r.enemyActivation1074||r.phaseTxn3320,cast=c.temporalStasis1061,plays=stageJob?.temporalStasisPlays1061;
+  if(stageJob?.token!==c.jobToken||!plays||phaseTemporalStasisPlays1061(stageJob)
+     .some(play=>play.cardUid===cast.cardUid||play.target===cast.target)||arcaneFocusReactionUsed1061(stageJob,cast.staffEncounter)){
+   reject('This Temporal Stasis or Arcane Focus has already resolved.');return;
+  }
+  plays.set(id,cast);
+  rememberPhaseQuickCast1061(stageJob,g,temporalStasis1061.hero,cast.cardUid);
+  result.temporalStasis1061=cast;
  }
  if(c.automaticCountermeasure1061&&option.id==='countermeasure'){
   const job=r.enemyActivation1074||r.phaseTxn3320,proof=c.automaticCountermeasure1061;
@@ -5156,25 +5345,51 @@ function enemyChoiceCommand1074(r,rn,ws,type,cmd){
  if(c.canonical){
   const trial=clone3301(g),store=enemyStore1074(trial),effect=store.pending.find(e=>e.type==='choice'&&enemyChoiceKey1074(e)===c.sourceKey),selection=effect?.options?.find(o=>o.id===option.id),hand=heroCardZones3310(trial,c.hero).hand,discardIndex=cardUid?hand.findIndex(x=>x.uid===cardUid):0;
   if(!selection||cardUid&&discardIndex<0||(selection.effects||[]).some(e=>e.type==='actionLoss'&&Number(statusRules33627.body(trial,c.hero)?.actions||0)<Number(e.amount||1))){reject('The canonical Enemy choice changed before it was answered.');return}
-  const sword=knightsLongsword1061,holdDamage=sword.isDamageChoice(effect),baseline=holdDamage?scoutRoomBaseline1061(r):null;
+  const sword=knightsLongsword1061,holdDamage=sword.isDamageChoice(effect),stasisDamage=temporalStasisRoom1061.isRotCloudChoice(effect);
+  const baseline=holdDamage||stasisDamage?scoutRoomBaseline1061(r):null;
+  const log=message=>{const history=trial.adventureLog??=[];history.unshift(String(message));history.length=Math.min(history.length,250)};
   const resolvedRotClouds=[];
   if(holdDamage){
-   const original=effect.holdTheLineDamage1061,log=message=>{const history=trial.adventureLog??=[];history.unshift(String(message));history.length=Math.min(history.length,250)};
+   const original=effect.holdTheLineDamage1061;
    const redirect=option.id==='redirect'?sword.acceptQueuedDamage(trial,c.hero,effect):null;
    if(option.id==='redirect'&&!redirect){reject('Hold the Line is no longer available.');return}
    if(redirect){result.holdTheLine=redirect.receipt;log(`${c.hero} spent 1 saved Action on Hold the Line to take ${sword.directRule(original).name} instead of ${original.targetId}.`);}
    const damage=redirect?.effect||original;
    if(sword.directRule(original).undertow)encounterEffects1070.applyUndertowDamage(trial,damage,{log});
-   else withEnemyRules1074(trial,()=>enemyWorld1074.apply(trial,damage,{log}));
+   else settleRoomDamageAfterRedirect1061(r,trial,damage,effect.rotCloudStasisContext1061,log);
    if(redirect?.receipt.directAbility==='E069.RotCloud'){
     for(const pending of store.pending){
      const prior=pending.holdTheLineReceipt1061;
      if(pending===effect||!sword.isDamageChoice(pending)||prior?.directAbility!=='E069.RotCloud'||prior.encounter!==redirect.receipt.encounter)continue;
-     withEnemyRules1074(trial,()=>enemyWorld1074.apply(trial,pending.holdTheLineDamage1061,{log}));
+     settleRoomDamageAfterRedirect1061(r,trial,pending.holdTheLineDamage1061,pending.rotCloudStasisContext1061,log);
      resolvedRotClouds.push(pending);
     }
    }
    store.pending=store.pending.filter(e=>e!==effect&&!resolvedRotClouds.includes(e));
+  }else if(stasisDamage){
+   const {effect:original,cardUid:spellUid,triggerEncounter,minimumHealth}=effect.rotCloudStasis1061;
+   const accepted=option.id==='stasis',rule=temporalStasis1061;
+   if(accepted&&!temporalStasisRoom1061.rotCloudOffer(trial,original,triggerEncounter,spellUid,minimumHealth)){
+    reject('Temporal Stasis is no longer available for this Rot Cloud.');return;
+   }
+   let play;
+   const damageHero=accepted?(target,amount,_label,options)=>statusRules33627.heroDamage(trial,target,amount,
+    {...options,minimumHealth,log,beforeDefeat:loss=>!!(play=rule.play(trial,target,spellUid,loss,triggerEncounter))}):undefined;
+   withEnemyRules1074(trial,()=>enemyWorld1074.apply(trial,original,{log,damageHero,healthFloor:()=>minimumHealth}));
+   if(accepted){
+    if(!play){reject('Temporal Stasis could not settle the pending lethal Rot Cloud.');return}
+    result.temporalStasis1061=play;
+    log(`Temporal Stasis: Vaelis spends ${play.cost} Action${play.cost===1?'':'s'}. ${play.target} remains at 1 Health and leaves the battlefield.`);
+   }
+   store.pending=store.pending.filter(e=>e!==effect);
+   for(const pending of store.pending){
+    if(!temporalStasisRoom1061.isRotCloudChoice(pending))continue;
+    const queued=pending.rotCloudStasis1061;
+    if(temporalStasisRoom1061.rotCloudOffer(trial,queued.effect,queued.triggerEncounter,queued.cardUid,queued.minimumHealth))break;
+    withEnemyRules1074(trial,()=>enemyWorld1074.apply(trial,queued.effect,{log,healthFloor:()=>queued.minimumHealth}));
+    resolvedRotClouds.push(pending);
+   }
+   store.pending=store.pending.filter(e=>!resolvedRotClouds.includes(e));
   }else if(effect.sourceId==='Q030'){
    const resolved=withEnemyRules1074(trial,()=>enemyWorld1074.q030ResolveChoice(trial,effect,option.id,{discardIndex}));if(resolved.error){reject(resolved.error);return}
    for(const move of resolved.enemyEntries1074||[]){const [fx,fy]=move.fromKey.split(',').map(Number),[x,y]=move.toKey.split(',').map(Number);partyResourceSources1058.migrate(trial);partyResourceSources1058.witnessStart(trial,move.hero,{x:fx,y:fy},{x,y},resourceDie1058);C1058.entry(trial,move.hero,{x:fx,y:fy},{x,y},resourceDie1058,{forced:true,commandId:id});C1058.escortArrival(trial,move.hero)}
@@ -5186,7 +5401,7 @@ function enemyChoiceCommand1074(r,rn,ws,type,cmd){
    if(resolved.error){reject(resolved.error);return}
   }else{for(const e of selection.effects||[])withEnemyRules1074(trial,()=>enemyWorld1074.apply(trial,e,{discardIndex}));store.pending=store.pending.filter(e=>e!==effect)}for(const receiptId of new Set([id,result.id]))(store.choiceReceipts??={})[receiptId]={sourceKey:c.sourceKey,resolverRole:c.resolverRole,result};
   r.latestState.game=trial;ensureEnemyIds3301(trial,r);const t=ensureTurnAuthority3300(r);for(const h of party3300(trial)){t.actions[h]=heroHpRead3303(trial,h)<=0?0:Math.min(Number(t.actions[h]||0),getHeroActions3300(trial,h));if(heroHpRead3303(trial,h)<=0)statusRules33627.markHeroDefeated(trial,h)}t.seq++;normalizeTurnHero3300(r);applyTurnAuthorityToGame3300(r);r.heroSeq3303++;r.resourceSeq3310++;r.combatSeq3301++;r.revision++;
-  if(!saveRoomState(rn,r.latestState)&&baseline){Object.assign(r,baseline);reject('Hold the Line could not be saved. Retry the same choice.');return}
+  if(!saveRoomState(rn,r.latestState)&&baseline){Object.assign(r,baseline);reject(`${stasisDamage?'Temporal Stasis':'Hold the Line'} could not be saved. Retry the same choice.`);return}
   c.result=result;
   for(const pending of resolvedRotClouds)for(const choice of r.enemyChoices1074.values()){
    if(choice.canonical&&!choice.result&&choice.sourceKey===enemyChoiceKey1074(pending))choice.cancelled=true;
@@ -5196,7 +5411,7 @@ function enemyChoiceCommand1074(r,rn,ws,type,cmd){
  c.result=result;send(ws,{type:'ENEMY_CHOICE_RESPONSE_ACK1074',room:rn,from:'SERVER',data:{id}});
  const resolver=[...r.clients].find(p=>p.readyState===1&&p.role===c.resolverRole);if(resolver)send(resolver,{type:'ENEMY_CHOICE_RESULT1074',room:rn,from:'SERVER',data:c.result});
  if(c.canonical){
-  const activationRole=c.questSource==='EQ005'?r.turnAuthority3300?.turnHero:c.resolverRole;
+  const activationRole=['EQ005',temporalStasis1061.cardId].includes(c.questSource)?r.turnAuthority3300?.turnHero:c.resolverRole;
   announceEnemyActivation1074(r,rn,[...r.clients].find(p=>p.role===activationRole));maybeRequestRoundResolution3300(r,rn,'enemy-choice');
  }
 }
@@ -5767,6 +5982,8 @@ function mergeCanonicalDowntime33622(r,incoming,{phaseResult=false,freshAttempt=
  const current=gameFromRoom3300(r),next=incoming?.game;if(!current||!next)return incoming;
  delete next[arcaneBarrier1061.proofField];
  delete next[spellReflection1061.proofField];
+ delete next[phaseShift1061.proofField];
+ delete next[temporalStasis1061.proofField];
  delete next[automaticCountermeasure1061.proofField];
  delete next[enemyWorld1074.spiritWolfHitsField];
  delete next[tridentOfTheTides1061.phaseProofField];
@@ -5778,6 +5995,7 @@ function mergeCanonicalDowntime33622(r,incoming,{phaseResult=false,freshAttempt=
  firstVisit1061.preserveRitualCircle(current,next,{freshAttempt});
  locationQuest33627.preserveQ047Gate(current,next,{freshAttempt,phaseResult});
  arcaneWard1061.preserve(current,next,{freshAttempt});
+ if(!phaseResult||freshAttempt)temporalStasis1061.preserve(current,next,{freshAttempt});
  preserveLootStockVersions1061(current,next);
  preserveRunicTimeStop1061(current,next,{phaseResult,freshAttempt});
  preserveRunicReality1061(current,next,{phaseResult,freshAttempt});
@@ -7716,7 +7934,7 @@ wss.on('connection',ws=>{
        ['Q039','Q060','Q069','Q072'].includes(resumedGame?.campaign?.currentQuest)&&(turnHero?turnHero===ws.role:ws===r.host)&&
        ['Q039','Q060','Q069','Q072'].includes(pendingActivation?.sourceId))announceEnemyActivation1074(r,rn,ws);
     for(const c of new Set(r.enemyChoices1074?.values()||[]))if(!c.result&&!c.cancelled&&
-     (c.questSource==='Q054'&&(c.hero===ws.role||c.resolverRole===ws.role)||(c.phaseWandCurse1061||c.phaseMaulCounter1061||c.arcaneBarrier1061||c.spellReflection1061||c.blink1061||c.automaticCountermeasure1061||c.phaseTidalPull1061||c.phaseArcLightning1061||c.phasePathfinder1061||c.rageBeyondDeath1061||c.holdTheLine1061)&&c.hero===ws.role))offerEnemyChoice1074(r,rn,c);
+     (c.questSource==='Q054'&&(c.hero===ws.role||c.resolverRole===ws.role)||(c.phaseWandCurse1061||c.phaseMaulCounter1061||c.arcaneBarrier1061||c.spellReflection1061||c.blink1061||c.phaseShift1061||c.temporalStasis1061||c.automaticCountermeasure1061||c.phaseTidalPull1061||c.phaseArcLightning1061||c.phasePathfinder1061||c.rageBeyondDeath1061||c.holdTheLine1061)&&c.hero===ws.role))offerEnemyChoice1074(r,rn,c);
     persistLog(`ADVENTURE RESUME ${rn} hero=${ws.role} rev=${r.revision}`);
     debugEvent('ADVENTURE_RESUME',{room:rn,hero:ws.role,revision:r.revision});
    }
@@ -7772,7 +7990,9 @@ wss.on('connection',ws=>{
    const reactionDefeats=phaseEquipmentReactions1061(job).filter(play=>play.credited).concat(phaseDivineResolveDefeats1061(job));
    const reactionError=validateHoldTheLine1061(job,prior,next,{immediate:true})||validatePhaseHeavyCrossbow1061(job,prior,next,{immediate:true})||validateArcaneWardPhase1061(job,prior,next)||validateArcaneBarrierPhase1061(job,prior,next,{immediate:true})||
      validateBlinkPhase1061(job,prior,next,{immediate:true})||
+    validateTemporalStasisPhase1061(job,prior,next,{immediate:true})||
     validateSpellReflectionPhase1061(job,prior,next,{immediate:true})||
+    validatePhaseShift1061(job,prior,next,{immediate:true})||
     validateAutomaticCountermeasurePhase1061(job,prior,next)||validatePhaseArcLightning1061(job,next)||
     equipmentReactionResultError1061(prior,next,reactionDefeats)||validatePhaseSteelLongswordRiposte1061(job,prior,next)||
     validatePhaseDuelistRapierRiposte1061(job,prior,next,null,{immediate:true})||
@@ -7783,7 +8003,7 @@ wss.on('connection',ws=>{
    const reactionSource=(!isDeepStrictEqual(prior[enemyWorld1074.militiaSpearField],next[enemyWorld1074.militiaSpearField])?'Militia Spear Brace':null)||
     (job.holdTheLine1061?.size?'Hold the Line':null)||(job.apprenticeReactionPlays1061?.size?'The Apprentice Reaction':null)||(phaseWandReprisals1061(job).length?'Static Reprisal':null)||(job.perfectRiposte1061?'Perfect Riposte':null)||(job.rageBeyondDeath1061?'Rage Beyond Death':null)||(job.lastCitadelHits1061?.size?'Last Citadel':null)||(Object.keys(phaseHeavyCrossbowLoads1061(job)).length?'Heavy Crossbow':null)||(sweep?'Wolf Rider Sweep':null)||(statusRules33627.newEquipmentDefenseUse1061(prior,next,'EQ077')?'Wooden Buckler':
     statusRules33627.newEquipmentDefenseUse1061(prior,next,'EQ081')?'Padded Gambeson':null)||
-    (phaseCounterWounds1061(job).length?'Bloodletter Axe':null)||(spiritWolf?'Spirit Wolf damage':null)||(next.campaign?.lastQuestOutcome?.q072Defeat||enemyWorld1074.q072VictoryEvidence(next)?'The Fallen Sun outcome':null)||(enemyWorld1074.q024SovereignVictory(next)?'The Veiled Sovereign defeat':null)||(job.arcaneWardEntry1061?'Arcane Ward':job.arcaneBarrierPlays1061?.size?'Arcane Barrier':job.spellReflectionPlays1061?.size?'Spell Reflection':job.blinkPlays1061?.size?'Blink':job.automaticCountermeasurePlays1061?.size?'Automatic Countermeasure':null)||enemyWorld1074.M.routeAidUsed(prior,next)||(!isDeepStrictEqual(prior[bearHidePadding1061.field],next[bearHidePadding1061.field])?'Bear-Hide Padding':prior[wargHunterSalve1061.field]?'Warg-Hunter Salve':job.stormwovenReprisals1061?.size?'Static Reprisal':
+    (phaseCounterWounds1061(job).length?'Bloodletter Axe':null)||(spiritWolf?'Spirit Wolf damage':null)||(next.campaign?.lastQuestOutcome?.q072Defeat||enemyWorld1074.q072VictoryEvidence(next)?'The Fallen Sun outcome':null)||(enemyWorld1074.q024SovereignVictory(next)?'The Veiled Sovereign defeat':null)||(job.arcaneWardEntry1061?'Arcane Ward':job.arcaneBarrierPlays1061?.size?'Arcane Barrier':job.spellReflectionPlays1061?.size?'Spell Reflection':job.blinkPlays1061?.size?'Blink':job.phaseShiftPlays1061?.size?'Phase Shift':job.temporalStasisPlays1061?.size?'Temporal Stasis':job.automaticCountermeasurePlays1061?.size?'Automatic Countermeasure':null)||enemyWorld1074.M.routeAidUsed(prior,next)||(!isDeepStrictEqual(prior[bearHidePadding1061.field],next[bearHidePadding1061.field])?'Bear-Hide Padding':prior[wargHunterSalve1061.field]?'Warg-Hunter Salve':job.stormwovenReprisals1061?.size?'Static Reprisal':
     phaseVampiricCounterUses1061(job).length?'Vampiric Longsword':phaseDragonfireReceipts1061(job).length?'Dragonfire Ember':reactionDefeats[0]?.reaction||
     (duelistRapierRipostes1061(job).length?'Riposte Master':null)||
     (job.steelLongswordRiposte1061?'Steel Longsword Riposte':null)||
@@ -9047,9 +9267,13 @@ wss.on('connection',ws=>{
    if(pendingStatus&&(hero!==garrukStatusReaction1061.hero||op!==pendingStatus.op||id!==pendingStatus.commandId)){
     send(ws,{type:'TURN_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:'Wait for Garruk’s pending damage Reaction.',turn:turnPublic3300(r)}});return;
    }
-   let changed=false,bannerBaseline=null,arrowsBaseline=null,oasisBaseline=null,aldricDefeatCredited=false,statusReaction=null;
+   let changed=false,bannerBaseline=null,arrowsBaseline=null,oasisBaseline=null,temporalReturnBaseline=null,aldricDefeatCredited=false,statusReaction=null;
    if(heroDefeated3300(g,hero)&&op!=='STATUS'){
      send(ws,{type:'TURN_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:'Downed Heroes cannot take Hero Phase Actions.',turn:turnPublic3300(r)}});return
+   }
+   if(statusRules33627.offBoard(statusRules33627.body(g,hero))&&op!=='STATUS'&&
+      !(op==='CLAIM_TURN'&&hero===temporalStasis1061.hero&&!t.started?.[hero])){
+    send(ws,{type:'TURN_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:'This Hero is off the battlefield in Temporal Stasis.',turn:turnPublic3300(r)}});return;
    }
    let lifecycleStarted33621=false,lifecycleEnded33627=false,lifecycleMetadataChanged33628=false;
    if(worldTreeBow1061.pending(g,hero)&&['PASS','PASS_HERO','END_TURN','ADJUST_ACTIONS'].includes(op)){
@@ -9086,6 +9310,12 @@ wss.on('connection',ws=>{
        statusReaction=prepareGarrukStatusReaction1061(r,rn,ws,cmd,'start');
        if(statusReaction.waiting)return;
        if(statusReaction.error){send(ws,{type:'TURN_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:statusReaction.error,turn:turnPublic3300(r)}});return}
+       if(hero===temporalStasis1061.hero){
+        const startSeqByHero={...t.startSeqByHero,[hero]:Number(t.startSeqByHero?.[hero]||0)+1};
+        const nextToken=lightingLoot1061.roomActivationToken(g,hero,{...t,startSeqByHero});
+        if(temporalStasis1061.due(g,nextToken).length)
+         temporalReturnBaseline={...scoutRoomBaseline1061(r),processedCommands3300:new Map(r.processedCommands3300)};
+       }
       }
       const life=startHeroTurn33621(r,hero,statusReaction?.reaction);lifecycleStarted33621=!!life.started;t.turnHero=life.canActivate?hero:null;t.activationSeq=Number(t.activationSeq||0)+1;changed=true;debugEvent('ROOM_TURN_CLAIM_33621',{room:rn,hero,round:t.round,activationSeq:t.activationSeq,id,firstStart:lifecycleStarted33621,drawn:life.drawn})}
    }else if(op==='ADJUST_ACTIONS'){
@@ -9199,10 +9429,11 @@ wss.on('connection',ws=>{
    if(changed||statusReaction?.pending){
     if(changed)t.seq++;
     applyTurnAuthorityToGame3300(r);
-    const baseline=bannerBaseline||arrowsBaseline||oasisBaseline||statusReaction?.baseline;
+    const baseline=bannerBaseline||arrowsBaseline||oasisBaseline||temporalReturnBaseline||statusReaction?.baseline;
     if(!saveRoomState(rn,r.latestState)&&baseline){
      Object.assign(r,baseline);
-     const source=bannerBaseline?'Banner destruction':arrowsBaseline?'Arrows of the Dead movement payment':oasisBaseline?'Mirage or Heat movement payment':'damage Reaction';
+     const source=bannerBaseline?'Banner destruction':arrowsBaseline?'Arrows of the Dead movement payment':oasisBaseline?'Mirage or Heat movement payment':
+      temporalReturnBaseline?'Temporal Stasis return':'damage Reaction';
      send(ws,{type:'TURN_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:'The '+source+' could not be saved. Retry from the current room state.',turn:turnPublic3300(r)}});return;
     }
    }
@@ -9499,7 +9730,7 @@ wss.on('connection',ws=>{
    }
    const enemyProof1074=prepareEnemyCombat1074(combatInput,cmd,hero,{
     finale:finaleTarget?{id:finale.id,enemyId:finaleTarget.actual.id}:null,
-    rotCloudChoice:rotCloudCombat?(trial,effect,damage)=>roomHoldTheLineDamage1061(r,trial)(effect,damage):null});
+    rotCloudChoice:rotCloudCombat?(trial,effect,damage)=>roomRotCloudDamage1061(r,trial,effect,damage):null});
    if(enemyProof1074.error){
     if(mechanics33621.hero(g,hero).quickStrikeCombatPending){
      delete mechanics33621.hero(g,hero).quickStrikeCombatPending;
@@ -10454,7 +10685,9 @@ wss.on('connection',ws=>{
     (!failedQuestReset3302&&validateArcaneWardPhase1061(phaseReactions,priorGame,resolvedGame))||
     (!failedQuestReset3302&&validateArcaneBarrierPhase1061(phaseReactions,priorGame,resolvedGame))||
     (!failedQuestReset3302&&validateBlinkPhase1061(phaseReactions,priorGame,resolvedGame))||
+    (!failedQuestReset3302&&validateTemporalStasisPhase1061(phaseReactions,priorGame,resolvedGame))||
     (!failedQuestReset3302&&validateSpellReflectionPhase1061(phaseReactions,priorGame,resolvedGame))||
+    (!failedQuestReset3302&&validatePhaseShift1061(phaseReactions,priorGame,resolvedGame))||
     (!failedQuestReset3302&&(validateAutomaticCountermeasurePhase1061(phaseReactions,priorGame,resolvedGame)||validatePhaseArcLightning1061(phaseReactions,resolvedGame)))||
     (!failedQuestReset3302&&(validatePhaseVampiricCounter1061(phaseReactions,priorGame,resolvedGame)||validatePhaseBloodletter1061(phaseReactions,priorGame,resolvedGame)||
      validatePhaseRecklessBrace1061(phaseReactions,priorGame,resolvedGame)))||
@@ -10521,7 +10754,7 @@ wss.on('connection',ws=>{
    const phaseSaveSource=(!isDeepStrictEqual(priorGame[enemyWorld1074.militiaSpearField],resolvedGame[enemyWorld1074.militiaSpearField])?'Militia Spear Brace':null)||
     (phaseReactions?.holdTheLine1061?.size?'Hold the Line':null)||(phaseReactions?.apprenticeReactionPlays1061?.size?'The Apprentice Reaction':null)||(phaseWandReprisals1061(phaseReactions).length?'Static Reprisal':null)||(phaseReactions?.perfectRiposte1061?'Perfect Riposte':null)||(phaseReactions?.rageBeyondDeath1061?'Rage Beyond Death':null)||(phaseReactions?.lastCitadelHits1061?.size?'Last Citadel':null)||(Object.keys(phaseHeavyCrossbowLoads1061(phaseReactions)).length?'Heavy Crossbow':null)||(merchantTerrain33627.guardedMerchant(priorGame)?'Merchant Under Guard':null)||(scoutPatrol1061.lostChildRescues(priorGame).length?'Lost Child rescue':null)||(ritualPhase?'Dark Ritual':null)||(!failedQuestReset3302&&statusRules33627.newEquipmentDefenseUse1061(priorGame,resolvedGame,'EQ077')?'Wooden Buckler':null)||
     (!failedQuestReset3302&&statusRules33627.newEquipmentDefenseUse1061(priorGame,resolvedGame,'EQ081')?'Padded Gambeson':null)||
-    (phaseCounterWounds1061(phaseReactions).length?'Bloodletter Axe':null)||(spiritWolf?'Spirit Wolf damage':null)||(resolvedGame.campaign?.lastQuestOutcome?.q072Defeat||enemyWorld1074.q072VictoryEvidence(resolvedGame)?'The Fallen Sun outcome':null)||(enemyWorld1074.q024SovereignVictory(resolvedGame)?'The Veiled Sovereign defeat':null)||(priorGame.campaign?.currentQuest==='Q051'&&resolvedGame.campaign?.lastQuestOutcome?.quest==='Q051'&&resolvedGame.campaign.lastQuestOutcome.outcome==='Completed'?'Bellbreaker Key':null)||(priorGame.campaign?.currentQuest==='Q047'?'Briar Pursuit':null)||(crisisWard||phaseReactions?.arcaneWardEntry1061?'Arcane Ward':phaseReactions?.arcaneBarrierPlays1061?.size?'Arcane Barrier':phaseReactions?.spellReflectionPlays1061?.size?'Spell Reflection':phaseReactions?.blinkPlays1061?.size?'Blink':phaseReactions?.automaticCountermeasurePlays1061?.size?'Automatic Countermeasure':null)||(!failedQuestReset3302&&enemyWorld1074.M.routeAidUsed(priorGame,resolvedGame))||(!isDeepStrictEqual(priorGame[bearHidePadding1061.field],resolvedGame[bearHidePadding1061.field])?'Bear-Hide Padding':priorGame[wargHunterSalve1061.field]?'Warg-Hunter Salve':lavaPhase?'Scorching Heat':goblinVictory?'Q012 victory':chiefVictory?'Q004 victory':chiefProof&&q004ChiefDefeat?'The War Chief defeat':huntPhase?'The Owlbear Hunt':riteDue?'The Ash Druid Rite':phaseVampiricCounterUses1061(phaseReactions).length?'Vampiric Longsword':phaseDragonfireReceipts1061(phaseReactions).length?'Dragonfire Ember':encounterEffects1070.hazardCombatActive(priorGame)?'The Hazard Encounter':encounterEffects1070.beastCombatActive(priorGame)?'The Beast Encounter':phaseReactions?.stormwovenReprisals1061?.size?'Static Reprisal':
+    (phaseCounterWounds1061(phaseReactions).length?'Bloodletter Axe':null)||(spiritWolf?'Spirit Wolf damage':null)||(resolvedGame.campaign?.lastQuestOutcome?.q072Defeat||enemyWorld1074.q072VictoryEvidence(resolvedGame)?'The Fallen Sun outcome':null)||(enemyWorld1074.q024SovereignVictory(resolvedGame)?'The Veiled Sovereign defeat':null)||(priorGame.campaign?.currentQuest==='Q051'&&resolvedGame.campaign?.lastQuestOutcome?.quest==='Q051'&&resolvedGame.campaign.lastQuestOutcome.outcome==='Completed'?'Bellbreaker Key':null)||(priorGame.campaign?.currentQuest==='Q047'?'Briar Pursuit':null)||(crisisWard||phaseReactions?.arcaneWardEntry1061?'Arcane Ward':phaseReactions?.arcaneBarrierPlays1061?.size?'Arcane Barrier':phaseReactions?.spellReflectionPlays1061?.size?'Spell Reflection':phaseReactions?.blinkPlays1061?.size?'Blink':phaseReactions?.phaseShiftPlays1061?.size?'Phase Shift':phaseReactions?.temporalStasisPlays1061?.size?'Temporal Stasis':phaseReactions?.automaticCountermeasurePlays1061?.size?'Automatic Countermeasure':null)||(!failedQuestReset3302&&enemyWorld1074.M.routeAidUsed(priorGame,resolvedGame))||(!isDeepStrictEqual(priorGame[bearHidePadding1061.field],resolvedGame[bearHidePadding1061.field])?'Bear-Hide Padding':priorGame[wargHunterSalve1061.field]?'Warg-Hunter Salve':lavaPhase?'Scorching Heat':goblinVictory?'Q012 victory':chiefVictory?'Q004 victory':chiefProof&&q004ChiefDefeat?'The War Chief defeat':huntPhase?'The Owlbear Hunt':riteDue?'The Ash Druid Rite':phaseVampiricCounterUses1061(phaseReactions).length?'Vampiric Longsword':phaseDragonfireReceipts1061(phaseReactions).length?'Dragonfire Ember':encounterEffects1070.hazardCombatActive(priorGame)?'The Hazard Encounter':encounterEffects1070.beastCombatActive(priorGame)?'The Beast Encounter':phaseReactions?.stormwovenReprisals1061?.size?'Static Reprisal':
     reactionDefeats[0]?.reaction||(duelistRapierRipostes1061(phaseReactions).length?'Riposte Master':null)||(phaseReactions?.steelLongswordRiposte1061?'Steel Longsword Riposte':null)||(bracePlays.some(play=>play.settled?.recklessBrace1061)?'Reckless Assault':null)||(braceRewards.length?'The Brace counterattack':null)||(phaseReactions?.lyraPlays1061?.size?'Lyra’s Reaction':null)||(phaseReactions?.maleficEchoPlays1061?.size?'Malefic Echo':null)||(phaseReactions?.tooAngryToFall1061?'Too Angry to Fall':null)||(phaseReactions?.elaraDefensePlays1061?.size?'Elara’s Reaction':null));
    const phaseSaveBaseline=phaseSaveSource||preparedAmbush1061.blocked(priorGame)||captainsOrders1061.phaseProof(priorGame,resolvedGame)?{...scoutRoomBaseline1061(r),phaseSeq3311:r.phaseSeq3311,phaseTxn3320:phaseJob}:null;
    const phaseReward=questRewards33622.adoptPhaseResult(priorGame,resolvedGame,{actor:ws.role,goblinBannerEvidence:goblinVictory,q004ChiefDefeat});

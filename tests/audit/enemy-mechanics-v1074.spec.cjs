@@ -537,6 +537,79 @@ for(const multi of [false,true])test(`${multi?'Room Apprentice’s Wand':'Solo A
  }finally{await room.close()}
 });
 
+for(const multi of [false,true])test(`${multi?'Room Apprentice’s Wand':'Solo Apprentice’s Staff'}: Temporal Stasis prevents Drowning Toll defeat and returns Lyra at Vaelis’s turn`,async({browser},info)=>{
+ const fixture={party:['Lyra','Vaelis'],turnActions:{Lyra:2,Vaelis:multi?2:1},
+  heroes:{Lyra:{key:'0,0',hp:1},Vaelis:{key:'1,0'}},equipped:{Vaelis:{Weapon:multi?'EQ069':'EQ061'}},
+  tiles:{'1,0':{id:'L068',name:'Scholar’s Row',traits:['Arcane'],visited:true,revealResolved:true}},
+  cards:{Vaelis:['H004-011']},deckCards:{Lyra:['H002-001','H002-002','H002-003','H002-004'],Vaelis:['H004-001','H004-002','H004-003']},
+  enemies:[{id:'E097',patch:{hp:25,move:0,attack:0}}],activeEncounterToken:'stasis-drowning-toll'};
+ const room=await setup(browser,fixture,multi);
+ const [host,guest]=room.pages,owner=guest||host;
+ const read=page=>page.evaluate(()=>{
+  const caster=runtimeHeroState('Vaelis');
+  return {round:g.round,x:g.lyra.x,y:g.lyra.y,hp:g.lyra.hp,hand:g.lyraHand.map(card=>card.uid),top:g.lyraDeck[0]?.uid,
+   marker:g.lyra.temporalStasis33611,hidden:!heroCanBeEnemyTarget('Lyra'),used:caster.discard.find(card=>card.id==='H004-011')?.uid,
+   staff:caster.apprenticeStaffUsedEncounter32611,wand:g.enemyRules1074.apprenticeWandCasts1061?.Vaelis};
+ });
+ try{
+  const confirms=[];
+  host.removeAllListeners('dialog');
+  host.on('dialog',dialog=>{
+   if(!multi&&dialog.type()==='confirm'&&dialog.message().includes('Play Temporal Stasis')){
+    confirms.push(dialog.message());return dialog.accept();
+   }
+   return dialog.dismiss();
+  });
+  const phase=finishRound(room);
+  if(multi){
+   await expect(owner.locator('#reactionOverlay')).toContainText('would reduce Lyra to 0 Health');
+   await expect(host.locator('#reactionOverlay')).toBeHidden();
+   await owner.locator('#reactionOverlay').getByRole('button',{name:'Play Temporal Stasis (2 Actions)'}).click();
+  }
+  await phase;
+  if(!multi)expect(confirms).toEqual([expect.stringContaining('for 1 Action?')]);
+  await expect.poll(()=>read(owner)).toMatchObject({x:9999,y:9999,hp:1,hidden:true,marker:{from:'0,0',draw:true},used:expect.any(String)});
+  const waiting=await read(owner);
+  await reload(room,0);
+  expect(await read(host)).toEqual(waiting);
+  await host.setViewportSize({width:390,height:844});
+  await expect(host.locator('#phoneLocation1074')).toHaveText('Temporal Stasis');
+  await claim(room,'Vaelis');
+  for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject({x:0,y:0,hp:1,hidden:false,marker:undefined,
+   hand:[...waiting.hand,waiting.top],used:waiting.used});
+  const restored=await read(owner);
+  if(multi)expect(restored.wand).toMatchObject({cardId:'H004-011',cardUid:waiting.used,round:3});
+  else expect(restored.staff).toBe('stasis-drowning-toll');
+  await info.attach('temporal-stasis-next-start',{body:JSON.stringify({waiting,restored}),contentType:'application/json'});
+ }finally{await room.close()}
+});
+
+test('Room Temporal Stasis retains the Arcane draw when Vaelis moves away before the next turn',async({browser},info)=>{
+ const room=await setup(browser,{party:['Vaelis','Lyra'],turnActions:{Vaelis:5},
+  heroes:{Vaelis:{key:'1,0'},Lyra:{key:'0,0',hp:1}},equipped:{Vaelis:{Weapon:'EQ069'}},
+  tiles:{'1,0':{id:'L068',name:'Scholar’s Row',traits:['Arcane'],visited:true,revealResolved:true}},
+  cards:{Vaelis:['H004-011']},deckCards:{Lyra:['H002-001','H002-002','H002-003','H002-004']},
+  enemies:[{id:'E032',patch:{hp:16,armor:0,move:0}}]},true);
+ const [owner,victim]=room.pages;
+ const read=page=>page.evaluate(()=>({round:g.round,caster:heroPos('Vaelis').x,victim:heroPos('Lyra').x,hp:g.lyra.hp,
+  marker:g.lyra.temporalStasis33611,top:g.lyraDeck[0]?.uid,hand:g.lyraHand.map(card=>card.uid)}));
+ try{
+  await owner.locator('#attack').click();
+  await owner.locator('#reactionOverlay').getByRole('button',{name:'Play Temporal Stasis (2 Actions)'}).click();
+  await owner.waitForFunction(()=>enemyAudit1074.packets.some(message=>message.type==='ENEMY_ACTIVATION_ACK1074'));
+  await expect.poll(()=>read(victim)).toMatchObject({round:3,caster:1,victim:9999,hp:1,marker:{from:'0,0',draw:true}});
+  await owner.evaluate(()=>runtimeHeroMove(2,0));
+  await expect.poll(()=>read(victim)).toMatchObject({round:3,caster:2,victim:9999,hp:1});
+  await owner.evaluate(()=>ascRoomTurn33618.end());
+  await expect.poll(()=>read(victim)).toMatchObject({round:4,caster:2,victim:9999,hp:1});
+  const waiting=await read(victim);
+  await claim(room,'Vaelis');
+  for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject({round:4,caster:2,victim:0,hp:1,
+   marker:undefined,hand:[...waiting.hand,waiting.top]});
+  await info.attach('temporal-stasis-arcane-cast',{body:JSON.stringify({waiting,returned:await read(victim)}),contentType:'application/json'});
+ }finally{await room.close()}
+});
+
 for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ053 Light Crossbow combines its 1 Armor bypass with the independent Armor Piercer card`,async({browser},info)=>{
  const room=await setup(browser,{party:['Rowan','Aldric'],turnActions:{Rowan:3},cards:{Rowan:['H005-005']},
   tiles:{'0,0':{id:'L001'},'1,0':{id:'L007'}},equipped:{Rowan:{Weapon:'EQ053'}},
@@ -2875,6 +2948,110 @@ for(const [start,blinkTo,shadowTo] of [[0,1,2],[1,2,1]])test(`Wand of Shadows fo
  }finally{await room.close();}
 });
 
+for(const {weapon,origin,destination,cost,endsAttack} of [
+ {weapon:'EQ061',origin:1,destination:2,cost:0,endsAttack:true},
+ {weapon:'EQ069',origin:0,destination:1,cost:1,endsAttack:false},
+])test(`${weapon} Phase Shift uses Vaelis’s native owner choice and persists the connected Arcane Move`,async({browser},info)=>{
+ test.setTimeout(65000);
+ const encounter=`native-phase-shift-${weapon}`;
+ const room=await setup(browser,{
+  party:['Aldric','Vaelis'],actor:'Aldric',turnActions:{Aldric:2,Vaelis:cost},
+  heroes:{Aldric:{key:'3,0'},Vaelis:{key:`${origin},0`,hp:5,maxHp:7}},
+  equipped:{Vaelis:{Weapon:weapon}},cards:{Vaelis:['H004-010']},activeEncounterToken:encounter,
+  tiles:{[`${destination},0`]:{id:'L068',name:'Scholar’s Row',traits:['Arcane']}},
+  enemies:[{id:'E034',key:'-1,0',patch:{hp:20,move:0}}],
+ },true);
+ const [worker,owner]=room.pages;
+ try{
+  await Promise.all(room.pages.map(page=>page.evaluate(()=>{Math.random=()=>0.1;})));
+  const uid=await owner.evaluate(()=>runtimeHeroState('Vaelis').hand.find(card=>card.id==='H004-010').uid);
+  const phase=finishRound(room),picker=owner.locator('#reactionOverlay');
+  await expect(picker).toContainText('Crossbow Thug would damage Vaelis');
+  await expect(worker.locator('#reactionOverlay')).toBeHidden();
+  const actionLabel=`${cost} Action${cost===1?'':'s'}`;
+  await expect(picker.getByRole('button',{name:`Play and stay (${actionLabel})`})).toBeVisible();
+  await picker.getByRole('button',{name:`Move to Scholar’s Row (${actionLabel})`}).click();
+  await phase;
+  const transmitted=await worker.evaluate(()=>enemyAudit1074.sent.find(message=>
+   message.type==='ROUND_RESOLVE_RESULT'&&message.data.state.game.phaseShiftProof1061));
+  const [proof]=Object.values(transmitted.data.state.game.phaseShiftProof1061);
+  expect(proof).toMatchObject({cardUid:uid,from:`${origin},0`,tileKey:`${destination},0`,cost,moveCost:0,
+   arcane:true,recovered:1,endsAttack});
+  expect(proof.damage-proof.reduced).toBe(2);
+  const verify=game=>{
+   const unit=game.heroRuntimeStates.Vaelis;
+   const remainingHealth=endsAttack?6:Math.max(0,6-proof.reduced);
+   expect([unit.x,unit.y,unit.hp]).toEqual([destination,0,remainingHealth]);
+   expect(unit.discard.filter(card=>card.uid===uid)).toHaveLength(1);
+   expect(unit.apprenticeStaffUsedEncounter32611).toBe(weapon==='EQ061'?encounter:undefined);
+   expect(game.enemyRules1074.apprenticeWandCasts1061?.Vaelis).toEqual(weapon==='EQ069'?{cardId:'H004-010',cardUid:uid,round:3}:undefined);
+   expect(game.phaseShiftProof1061).toBeUndefined();
+  };
+  verify(await canonical(worker));
+  await reload(room,1);
+  verify(await canonical(owner));
+  await info.attach('phase-shift-approved-attack',{body:JSON.stringify(proof,null,2),contentType:'application/json'});
+ }finally{await room.close();}
+});
+
+for(const {enemyId,enemyName,ability,weapon,cost} of [
+ {enemyId:'E096',enemyName:'Bell Thrall',ability:'E096.ResonantToll',weapon:'EQ061',cost:0},
+ {enemyId:'E097',enemyName:'Bell-Keeper',ability:'E097.DrowningToll',weapon:'EQ069',cost:1},
+])test(`${enemyId} native Phase Shift prevents the chosen Toll damage before Health loss`,async({browser},info)=>{
+ test.setTimeout(65000);
+ const encounter=`native-shift-toll-${enemyId}`;
+ const room=await setup(browser,{quest:'Q051',party:['Aldric','Vaelis'],actor:'Aldric',turnActions:{Aldric:2,Vaelis:cost},
+  heroes:{Aldric:{key:'3,0'},Vaelis:{key:'0,0',hp:5,maxHp:7}},equipped:{Vaelis:{Weapon:weapon}},
+  cards:{Vaelis:['H004-010']},activeEncounterToken:encounter,tiles:{'0,0':{id:'L176',name:'Sunken Road',revealed:true}},
+  enemies:[{id:enemyId,patch:{attack:0,move:0,range:0}}],questState:{c56Quest:{id:'Q051',resolved:false,
+   flags:{revealed:{L176:true},optional:{}},counters:{},objectives:{'L176#0':{loc:'L176',kind:'Bell Lock',hp:1,max:2}}}}},true);
+ const [worker,owner]=room.pages,dialogs=[];
+ try{
+  for(const page of room.pages){
+   page.removeAllListeners('dialog');
+   page.on('dialog',dialog=>{
+    const message=dialog.message();
+    if(page===owner&&message.includes('Choose a card discard or damage.')){dialogs.push(message);return dialog.accept('2');}
+    return dialog.dismiss();
+   });
+   await page.evaluate(()=>{Math.random=()=>0.05;});
+  }
+  await worker.evaluate(ability=>{
+   const apply=ascEnemyWorld1074.apply;
+   const play=ascPhaseShift1061.play;
+   enemyAudit1074.toll={settled:[],played:[]};
+   ascEnemyWorld1074.apply=function(game,effect){
+    if(effect?.ability===ability&&effect.type==='damage')enemyAudit1074.toll.settled.push(effect.amount);
+    return apply.apply(this,arguments);
+   };
+   ascPhaseShift1061.play=function(game,offer){
+    const before=heroCurrentHp('Vaelis'),result=play.apply(this,arguments);
+    enemyAudit1074.toll.played.push({before,after:heroCurrentHp('Vaelis'),actions:heroActionCount('Vaelis'),result});
+    return result;
+   };
+  },ability);
+  const uid=await owner.evaluate(()=>runtimeHeroState('Vaelis').hand.find(card=>card.id==='H004-010').uid);
+  const phase=finishRound(room),picker=owner.locator('#reactionOverlay');
+  await expect(picker).toContainText(enemyName+' would damage Vaelis');
+  await expect(worker.locator('#reactionOverlay')).toBeHidden();
+  await picker.getByRole('button',{name:`Play and stay (${cost} Action${cost===1?'':'s'})`}).click();
+  await phase;
+  expect(dialogs).toHaveLength(enemyId==='E096'?1:0);
+  const measured=await worker.evaluate(()=>enemyAudit1074.toll);
+  expect(measured).toEqual({settled:[],played:[{before:5,after:5,actions:0,result:expect.objectContaining({cardUid:uid,cost,damage:1,reduced:0})}]});
+  const submitted=await worker.evaluate(()=>enemyAudit1074.sent.find(message=>message.type==='ROUND_RESOLVE_RESULT'&&message.data.state.game.phaseShiftProof1061));
+  const [receipt]=Object.values(submitted.data.state.game.phaseShiftProof1061);
+  expect(receipt).toMatchObject({cardUid:uid,directAbility:ability,cost,damage:1,reduced:0,tileKey:null});
+  expect(receipt.endsAttack).toBeUndefined();
+  await reload(room,1);
+  const game=await canonical(owner),unit=game.heroRuntimeStates.Vaelis;
+  expect(unit.discard.filter(card=>card.uid===uid)).toHaveLength(1);
+  expect(unit.apprenticeStaffUsedEncounter32611).toBe(weapon==='EQ061'?encounter:undefined);
+  expect(game.enemyRules1074.apprenticeWandCasts1061?.Vaelis).toEqual(weapon==='EQ069'?{cardId:'H004-010',cardUid:uid,round:3}:undefined);
+  await info.attach('phase-shift-approved-toll',{body:JSON.stringify({receipt,measured,dialogs},null,2),contentType:'application/json'});
+ }finally{await room.close();}
+});
+
 test('Wand of Shadows follows Static Reprisal and credits Dark Hex to the defending spellcaster',async({browser})=>{
  test.setTimeout(90000);
  const room=await setup(browser,{
@@ -4753,5 +4930,45 @@ for(const multi of [false,true])for(const mode of ['Condition removal','discard 
   for(const page of room.pages)expect(await read(page)).toEqual(expected);
   expect(prompts).toHaveLength(4);
   await info.attach('veterans-resolve-exact-choice',{body:JSON.stringify({before,after:await read(aldric),prompts}),contentType:'application/json'});
+ }finally{await room.close()}
+});
+
+for(const multi of [false,true])test(`${multi?'Room Apprentice’s Wand':'Solo Apprentice’s Staff'}: Temporal Stasis saves Lyra from the last Blightling Rot Cloud`,async({browser},info)=>{
+ const room=await setup(browser,{quest:'Q037',party:['Lyra','Vaelis'],turnActions:{Lyra:2,Vaelis:2},
+  heroes:{Lyra:{key:'0,0',hp:1},Vaelis:{key:'1,0'}},equipped:{Vaelis:{Weapon:multi?'EQ069':'EQ061'}},
+  tiles:{'0,0':{id:'L134',revealed:true},'1,0':{id:'L068',name:'Scholar’s Row',traits:['Arcane'],revealed:true}},
+  cards:{Vaelis:['H004-011']},activeEncounterToken:'stasis-rot-cloud',enemies:[{id:'E069',patch:{hp:1}}]},multi);
+ const [attacker,owner=attacker]=room.pages,prompts=[];
+ const read=page=>page.evaluate(()=>({round:g.round,hp:g.lyra.hp,at:ascEnemyWorld1074.key(heroPos('Lyra')),alive:ascEnemyWorld1074.all(g).length,
+  stasis:g.lyra.temporalStasis33611,card:runtimeHeroState('Vaelis').discard.find(card=>card.id==='H004-011')?.uid,
+  actions:runtimeHeroState('Vaelis').actions,staff:runtimeHeroState('Vaelis').apprenticeStaffUsedEncounter32611,
+  wand:g.enemyRules1074.apprenticeWandCasts1061?.Vaelis}));
+ try{
+  if(!multi){
+   attacker.removeAllListeners('dialog');
+   attacker.on('dialog',dialog=>{
+    if(!dialog.message().includes('Play Temporal Stasis'))return dialog.dismiss();
+    prompts.push(dialog.message());return dialog.accept();
+   });
+  }
+  const before=await read(owner);
+  expect(before).toMatchObject({round:3,hp:1,at:'0,0',alive:1,actions:2});
+  await attacker.locator('#attack').click();
+  if(multi){
+   const overlay=owner.locator('#reactionOverlay');
+   await expect(overlay).toContainText('Rot Cloud would defeat Lyra');
+   await expect(attacker.locator('#reactionOverlay')).toBeHidden();
+   expect(await read(owner)).toMatchObject({hp:1,at:'0,0',alive:0,actions:2});
+   await reload(room,1);
+   await overlay.getByRole('button',{name:'Play Temporal Stasis (2 Actions)',exact:true}).click();
+  }
+  await expect.poll(()=>read(owner)).toMatchObject({round:3,hp:1,at:'9999,9999',alive:0,actions:multi?0:1,card:expect.any(String),
+   stasis:{from:'0,0',draw:true}});
+  const saved=await read(owner);
+  if(multi)expect(saved.wand).toEqual({cardId:'H004-011',cardUid:saved.card,round:3});
+  else{expect(prompts).toEqual([expect.stringContaining('for 1 Action?')]);expect(saved.staff).toBe('stasis-rot-cloud')}
+  await reload(room,multi?1:0);
+  expect(await read(owner)).toEqual(saved);
+  await info.attach('temporal-stasis-rot-cloud',{body:JSON.stringify({before,saved}),contentType:'application/json'});
  }finally{await room.close()}
 });
