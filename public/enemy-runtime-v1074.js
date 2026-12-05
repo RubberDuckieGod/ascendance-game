@@ -156,6 +156,24 @@ function noteOwlbearFletching(h,en,card){
  fletchingFrames.set(heroAttack,{en,plan});
  return true;
 }
+function settleWandArcLightning(gg,en,tileKey,event,damage){
+ const targets=W.arcLightningTargets(gg,tileKey,en,event,damage);
+ if(!targets.length)return;
+ const choice=targets.length===1?1:Number(prompt('Wand of Sparks — choose another Enemy in this Location:\n'+
+  targets.map((enemy,index)=>`${index+1}. ${enemy.name} — ${enemy.hp} HP`).join('\n'),'1'));
+ const selected=targets[choice-1]||targets[0],targetId=W.arcLightningTargetId(gg,selected);
+ damageDepth++;
+ let arc;
+ try{arc=W.resolveArcLightning(gg,tileKey,en,event,damage,targetId,options())}
+ finally{damageDepth--}
+ if(!arc||arc.error)return;
+ event.arcLightningTarget1061=targetId;
+ if(arc.defeated){
+  if(!online())window.recordKill32521?.(event.attackerId,selected,'Wand of Sparks — Arc Lightning');
+  gg.tiles[tileKey].enemies=gg.tiles[tileKey].enemies.filter(enemy=>enemy!==selected);
+  if(!online())window.q001AfterEnemyDefeat?.();
+ }
+}
 function incoming(en,amount,opts={},phaseBloodletterRolls){
  const gg=G();if(!gg||!handles(en)||damageDepth||!W.find(gg,en))return null;const event={...currentHeroAttack(en,opts),equipmentAttackId:heroAttack?.eventId,eventId:globalThis.crypto?.randomUUID?.()||'ED1074-'+Date.now().toString(36)+'-'+(++sequence)+'-'+Math.random().toString(36).slice(2)},before=copy(en.enemyState1074||{}),heroHpBefore=Object.fromEntries(W.party(gg).map(h=>[h,num(S.body(gg,h)?.hp)]));let result;
  const wargHunterAttackId=wargHunterFrames.get(heroAttack);
@@ -445,6 +463,7 @@ function incoming(en,amount,opts={},phaseBloodletterRolls){
   }
   if(online()&&gg.phase==='Hero Phase'&&!immediateWorker)event.lavaAttack1061=attackId;
  }
+ settleWandArcLightning(gg,en,bowTarget?.key,event,result.primaryDamage??result.damage);
  if(online()&&gg.phase==='Hero Phase'&&en.roomEnemyId3301&&!counter&&!phaseStrike){(gg.pendingEnemyEvents1074??=[]).push({enemyId:en.roomEnemyId3301,incoming:num(baseAmount),attack:event,beforeState:before,afterDamage:result.damage,sourceHash1074:C.source.sha256});for(const [h,hp]of Object.entries(heroHpBefore)){const delta=num(S.body(gg,h)?.hp)-hp;if(delta)(gg.pendingEnemyHeroEffects1074??=[]).push({eventId:event.eventId,hero:h,hpDelta:delta})}}
  // The Health change can flush Combat while the card is still finishing its local play.
  if(online()&&event.recklessAssault1061&&/^H\d{3}-\d{3}$/.test(event.equipmentCard1061||''))queueMicrotask(()=>{
@@ -2422,22 +2441,27 @@ function wrapAttack(name,identify){
   const cardUid=info.card?.uid||(held.length===1?held[0].uid:null)||
    (printedId===prior?.equipmentCard1061?prior?.equipmentCardUid1061:null);
   const primaryWeapon=G()?.equipped?.[info.hero]?.Weapon;
+  const wandBasic=primaryWeapon==='EQ070'&&S.wearWeapon(G(),info.hero,'EQ070')&&
+   (name==='attack'||info.owlbearBasic1061===true||info.card?.id==='BASIC'||info.label==='Basic Attack');
+  const lightningCard=W.lightningHeroCard(info.card)||W.lightningHeroCard(printed);
   const piercingWeapon=primaryWeapon==='EQ053'||primaryWeapon==='EQ054'&&
    (info.weaponAttack===true||gear.crossbowCard(G(),info.hero,info.card)||['BASIC','BASIC-EQ'].includes(info.card?.id)||
     prior?.attackerId===info.hero&&prior.weaponId==='EQ054'||weaponCard(info.hero,info.card,info.label)===true&&!info.card);
   const frame={...(prior||{}),attackerId:info.hero,isAttack:true,
-   ...(piercingWeapon&&S.wearWeapon(G(),info.hero,primaryWeapon)?{weaponId:primaryWeapon}:{}),
+   ...((wandBasic||piercingWeapon&&S.wearWeapon(G(),info.hero,primaryWeapon))?{weaponId:primaryWeapon}:{}),
    equipmentBasic1061:info.equipmentBasic,owlbearBasic1061:info.owlbearBasic1061===true,
    explosiveBoltIntent1061:name==='attack'&&explosiveBoltAttempt?.game===G()&&explosiveBoltAttempt.hero===info.hero,
-   equipmentCard1061:printedId,
+   equipmentCard1061:printedId??(wandBasic?'BASIC':undefined),
+   ...(primaryWeapon==='EQ070'&&lightningCard&&cardUid?{arcLightningCardUid1061:cardUid}:{}),
    ...(trackedSword?{equipmentCardUid1061:cardUid}:{}),
    consecrationClaim33627:info.hero==='Elara'&&globalThis.ascHealingSummonsRules33627?.isConsecratingAttack(printedId)&&info.card?.uid?{id:printedId,uid:info.card.uid}:undefined,
    ...(info.hero==='Garruk'&&printedId?.startsWith('H012-')&&cardUid?{relentlessFuryCard1061:cardUid}:{}),
    beganHidden:prior?.attackerId===info.hero?prior.beganHidden:S.has(S.body(G(),info.hero),'Hidden'),
-   weaponAttack:(['EQ006','EQ008','EQ009','EQ010','EQ024'].includes(G()?.equipped?.[info.hero]?.Weapon)||W.steelDaggerEquipped(G(),info.hero)||
+   weaponAttack:wandBasic||(['EQ006','EQ008','EQ009','EQ010','EQ024'].includes(G()?.equipped?.[info.hero]?.Weapon)||W.steelDaggerEquipped(G(),info.hero)||
     W.vampiricLongsword(G(),info.hero)||globalThis.ascMaulOfTheMountain1061?.weapon(G(),info.hero))&&
     (info.weaponAttack??weaponCard(info.hero,info.card,info.label)??(prior?.attackerId===info.hero&&prior?.weaponAttack===true)),
-   eventId:'HA1074-'+(++sequence),damageType:/\bFire\b/i.test(String(info.card?.traits||info.card?.keywords||''))?'Fire':prior?.damageType||'Physical',
+   eventId:'HA1074-'+(++sequence),damageType:lightningCard||wandBasic?'Lightning':
+    /\bFire\b/i.test(String(info.card?.traits||info.card?.keywords||''))?'Fire':prior?.damageType||'Physical',
    ...(activeGrant?{grant:copy(activeGrant)}:{})};
   const mastersHunt=globalThis.ascHeroCardParity33611?.mastersHuntProof?.(info.hero);
   if(mastersHunt)frame.mastersHunt1061=mastersHunt;

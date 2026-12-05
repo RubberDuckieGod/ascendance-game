@@ -1776,6 +1776,15 @@ function planArcaneMissile1061(g,cmd,hero,events){
     runicVaelisParallel1061(g,hero,card))return fail;
  return {card,primary,secondary,claim};
 }
+function arcLightningAttackSource1061(g,attack,tileKey){
+ if(attack.isAttack!==true)return true;
+ const hero=attack.attackerId,id=attack.equipmentCard1061;
+ if(!id||id==='BASIC'||id==='BASIC-EQ')
+  return attack.weaponAttack===true&&attack.weaponId==='EQ070'&&!!owlbearFletching1061.rangedAttack(g,hero,{tileKey,basic:true});
+ const {hand,discard}=heroCardZones3310(g,hero);
+ const held=[...hand,...discard].find(card=>card.id===id&&card.uid===attack.arcLightningCardUid1061);
+ return enemyWorld1074.lightningHeroCard(held);
+}
 function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice}={}){
  const events=cmd.enemyEvents1074||[],changes=Array.isArray(cmd.changes)?cmd.changes:[];
  if(!Array.isArray(events)||events.length>80)return {error:'Invalid Enemy damage receipts.'};
@@ -1783,6 +1792,12 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice}={}){
  if(missile?.error)return missile;
  let arcaneMissile1061;
  const covered=new Set(events.map(e=>String(e?.enemyId||''))),damaged=new Set(events.filter(e=>!e?.kind||e.kind==='damage'||e.kind==='forcedMove'&&g.tiles?.[e.toKey]?.caltrops>0).map(e=>String(e?.enemyId||''))),statusEvents=events.filter(e=>e?.kind==='statusApplication'),handledStatuses=new Map(),map=enemyMap3301(g);
+ for(const ev of events){
+  const target=ev?.attack?.arcLightningTarget1061;
+  if(target===undefined)continue;
+  if(ev.kind&&ev.kind!=='damage'||typeof target!=='string'||!map.has(target))return {error:'Choose a current Enemy for Arc Lightning.'};
+  damaged.add(target);covered.add(target);
+ }
  const whetstoneClaim=cmd.weaponAttack33621?.whetstone1061;
  if(whetstoneClaim!==undefined&&(whetstoneClaim?.hero!==hero||typeof whetstoneClaim.weaponId!=='string'||!whetstoneClaim.weaponId||typeof whetstoneClaim.enemyId!=='string'||!map.has(whetstoneClaim.enemyId)))return {error:'The Whetstone claim needs its Hero, equipped Weapon, and current Attack target.'};
  const fletchingClaim=cmd.weaponAttack33621?.owlbearFletching1061;
@@ -1806,6 +1821,7 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice}={}){
  }
  const trapMoves=new Set(events.filter(e=>e?.kind==='forcedMove'&&Number(g.tiles?.[e.toKey]?.traps)>0).map(e=>String(e.enemyId||'')));
  let entryLootChanged1061=false,whetstoneChanged1061=false,fletchingSpent1061=false,goblinbaneOilSpent1061=false;
+ let arcLightningChanged1061=false;
  for(const c of changes){const en=map.get(String(c?.enemyId||''))?.enemy;if(!en||Number(c.hpDelta||0)>=0&&!c.remove)continue;
   if(!damaged.has(String(c.enemyId))&&(enemyNeedsProof1074(en)||q004Journal1061.isOpeningScout(g,en)||q004Journal1061.boundChief(g,en)||owlbearHunt1061.target(g,en)||enemyWorld1074.q055IsGuard(g,en)||enemyWorld1074.q057IsBoss(g,en)||enemyWorld1074.q059IsGuard(g,en)||enemyWorld1074.q060IsBoss(g,en)||enemyWorld1074.q072Boss(g,en)||statusRules33627.isConcealed(en)))return {error:'This Enemy damage needs its current rules receipt.'};
  }
@@ -2256,6 +2272,20 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice}={}){
   }
   if(attack.isAttack&&damage>0&&!attack.equipmentRider1061)resolvedHits.add(hitKey);
   if(result.damage!==afterDamage)return {error:'Enemy damage no longer matches its printed defenses. Refresh the combat result.'};
+  const arcDamage=result.primaryDamage??result.damage;
+  if((attack.arcLightningTarget1061!==undefined||
+     enemyWorld1074.arcLightningTargets(trial,q.tileKey,q.enemy,attack,arcDamage).length)&&
+     !arcLightningAttackSource1061(trial,attack,q.tileKey))return {error:'Arc Lightning needs the actual Lightning Attack source.'};
+  const arc=withEnemyRules1074(trial,()=>enemyWorld1074.resolveArcLightning(trial,q.tileKey,q.enemy,attack,
+   arcDamage,attack.arcLightningTarget1061,{log,afterHeroDamage}));
+  if(arc?.error)return arc;
+  if(arc){
+   arcLightningChanged1061=true;
+   damaged.add(arc.enemyId);covered.add(arc.enemyId);
+   applied.push({enemyId:arc.enemyId,hpBefore:arc.hpBefore,hpAfter:arc.hpAfter,
+    tileBefore:arc.tileKey,tileAfter:arc.tileKey,removed:arc.defeated});
+  }
+
   if(consecratingCard){
    const {zones,index}=consecratingCard;
    zones.discard.push(zones.hand.splice(index,1)[0]);
@@ -2415,7 +2445,7 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice}={}){
   return next;
  });
  for(const id of covered)if(!clean.some(c=>String(c?.enemyId||'')===id))clean.push({enemyId:id,hpDelta:0,remove:Number(after.get(id)?.enemy.hp)<=0});
- return {changed:true,trial,changes:clean,applied,covered,verifiedAttackers,verifiedAttackDamage,lavaAttacks,entryLootChanged1061,whetstoneChanged1061,fletchingSpent1061,
+ return {changed:true,trial,changes:clean,applied,covered,verifiedAttackers,verifiedAttackDamage,lavaAttacks,arcLightningChanged1061,entryLootChanged1061,whetstoneChanged1061,fletchingSpent1061,
   livingArrowUsed1061,goblinbaneOilSpent1061,divineResolve,rowanArrow1061,mastersHuntResult,titanOffer,furyResult,arcaneMissile1061,
   militiaSpearChanged:!isDeepStrictEqual(g[enemyWorld1074.militiaSpearField],trial[enemyWorld1074.militiaSpearField]),
   concussiveChanged:!isDeepStrictEqual(g[enemyWorld1074.steelWarhammerField],trial[enemyWorld1074.steelWarhammerField]),
@@ -9066,6 +9096,8 @@ wss.on('connection',ws=>{
    const mayPauseNightstalker=hero==='Garruk'&&cmd.weaponAttack33621&&mechanics33621.equipped(g,hero,'EQ044');
    const dragonfireClaim=Array.isArray(cmd.enemyEvents1074)&&cmd.enemyEvents1074.some(event=>event?.attack?.dragonfireEmber1061===true);
    const explosiveBoltClaim=Array.isArray(cmd.enemyEvents1074)&&cmd.enemyEvents1074.some(event=>event?.attack?.explosiveBolt1061!==undefined);
+   const arcLightningCombat=Array.isArray(cmd.enemyEvents1074)&&cmd.enemyEvents1074.some(event=>event?.attack?.arcLightningTarget1061!==undefined||
+    event?.attack?.damageType==='Lightning'&&statusRules33627.wearWeapon(g,event.attack.attackerId,'EQ070'));
    const heavyCrossbowCombat=Array.isArray(cmd.enemyEvents1074)&&cmd.enemyEvents1074.some(event=>event?.attack?.isAttack===true&&
     heroAttackValue1074.reloadableCrossbow(g,event.attack.attackerId,'EQ054'));
    const maulCombat=Array.isArray(cmd.enemyEvents1074)&&cmd.enemyEvents1074.some(event=>event?.attack?.maulAttack1061!==undefined);
@@ -9094,7 +9126,7 @@ wss.on('connection',ws=>{
     statusRules33627.wearWeapon(g,event.attack.attackerId,'EQ114'));
    const rotCloudCombat=Array.isArray(cmd.enemyEvents1074)&&cmd.enemyEvents1074.some(event=>event?.attack?.isAttack===true&&
     event.attack.attackerId===hero&&event.attack.attackerKind==='hero'&&enemyWorld1074.enemyId(enemyMap3301(g).get(event.enemyId)?.enemy)==='E069');
-   const perfectFormBaseline=wargHunterCombat||rotCloudCombat||militiaSpearCombat||searchEncounterCombat||drivingAttack||localStrike||journalAttack||chiefAttack||captainsOrders1061.record(g)?.stage==='alive'||firstDamageEquipment||preciseStrike||dragonStrike||recklessCombat||vampiricCombat||bloodletterCombat||furyCombat||maulCombat||tidalCombat||titanClaim||explosiveBoltClaim||heavyCrossbowCombat||dragonfireClaim||consecratingAttack||volatileReinforcedActive1061(g,hero)||cmd.weaponAttack33621?.runicRealityEcho1061!==undefined||cmd.weaponAttack33621?.runicTimeStop1061!==undefined||etchingClaim||mastersHuntClaim||rowanAttackClaim||lavaCombat||mayPauseNightstalker||livingArrowClaim||deepQuiverClaim||perfectFormPlan||activeHunt||activeBeastEncounter||encounterEffects1070.hazardCombatActive(g)||cmd.weaponAttack33621?.owlbearFletching1061||cmd.weaponAttack33621?.goblinbaneOil1061?{...scoutRoomBaseline1061(r),processedCombat3301:new Map(r.processedCombat3301),
+   const perfectFormBaseline=wargHunterCombat||arcLightningCombat||rotCloudCombat||militiaSpearCombat||searchEncounterCombat||drivingAttack||localStrike||journalAttack||chiefAttack||captainsOrders1061.record(g)?.stage==='alive'||firstDamageEquipment||preciseStrike||dragonStrike||recklessCombat||vampiricCombat||bloodletterCombat||furyCombat||maulCombat||tidalCombat||titanClaim||explosiveBoltClaim||heavyCrossbowCombat||dragonfireClaim||consecratingAttack||volatileReinforcedActive1061(g,hero)||cmd.weaponAttack33621?.runicRealityEcho1061!==undefined||cmd.weaponAttack33621?.runicTimeStop1061!==undefined||etchingClaim||mastersHuntClaim||rowanAttackClaim||lavaCombat||mayPauseNightstalker||livingArrowClaim||deepQuiverClaim||perfectFormPlan||activeHunt||activeBeastEncounter||encounterEffects1070.hazardCombatActive(g)||cmd.weaponAttack33621?.owlbearFletching1061||cmd.weaponAttack33621?.goblinbaneOil1061?{...scoutRoomBaseline1061(r),processedCombat3301:new Map(r.processedCombat3301),
     enemyTombstones3301:new Set(r.enemyTombstones3301),combatResourceRebase1075:r.combatResourceRebase1075}:null;
    ensureResourceStore3310(r);const combatResourceBefore1075={baseSeq:Number(r.resourceSeq3310||0),hero,scope:enemyWorld1074.scope(g),round:Number(g.round||1),resources:resourceSnapshot3310(g)};r.combatResourceRebase1075=null;
    const battleBefore1058=C1058.battleBefore(g),beforeEvidence1058=partyResources1058.balances(g).evidence;
@@ -9323,6 +9355,7 @@ wss.on('connection',ws=>{
     if(!saveRoomState(rn,r.latestState)&&perfectFormBaseline){
      Object.assign(r,perfectFormBaseline);
      if(enemyProof1074.militiaSpearChanged){rejectPerfectForm('Militia Spear Brace could not be saved. Try the same Attack.');return}
+     if(enemyProof1074.arcLightningChanged1061){rejectPerfectForm('Arc Lightning could not be saved. Try the same Attack.');return}
      if(ordersAward1061){rejectPerfectForm('The Lookout Captain defeat could not be saved. Try it again.');return}
      if(ambushRetreatLocked&&!preparedAmbush1061.blocked(g)){rejectPerfectForm('The Prepared Ambush defeat could not be saved. Try again.');return}
      if(localStrike){rejectPerfectForm(`${localStrike.cardName} could not be saved. Try it again.`);return}

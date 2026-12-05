@@ -94,7 +94,7 @@ function fixture(options={}){
    stock.splice(index,1);
   }
   const weapon=g.equipped[hero].Weapon;
-  if(['EQ005','EQ045','EQ053','EQ054','EQ111','EQ113','EQ114'].includes(weapon)||['EQ061','EQ069'].includes(weapon)&&weapon!==startingWeapon){
+  if(['EQ005','EQ045','EQ053','EQ054','EQ070','EQ111','EQ113','EQ114'].includes(weapon)||['EQ061','EQ069'].includes(weapon)&&weapon!==startingWeapon){
    const stock=g.equipmentDecks[equipmentById(weapon).rarity],index=stock.indexOf(weapon);
    if(index<0)throw Error('Missing the physical Weapon '+weapon);
    stock.splice(index,1);
@@ -486,6 +486,86 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ111 uses Reach a
    expect(saved.tiles['0,0'].enemies.find(enemy=>enemy.enemyUid1074===before.enemy||enemy.roomEnemyId3301===before.enemy).hp).toBe(settled);
   }
   await info.attach('militia-spear-native',{body:JSON.stringify({before,firstHp,armed,bracedHp,settled},null,2),contentType:'application/json'});
+ }finally{await room.close()}
+});
+
+for(const scenario of [
+ {name:'Shock Cartridge',hero:'Mira',card:'H010-003',multi:false},
+ {name:'Arcane Surge',hero:'Vaelis',card:'H004-004',multi:true},
+])test(`${scenario.multi?'Room':'Solo'}: EQ070 Arc Lightning from ${scenario.name} and the Wand’s Basic Attack`,async({browser},info)=>{
+ test.setTimeout(65000);
+ const {hero,card,multi}=scenario;
+ const room=await setup(browser,{party:[hero,'Aldric'],turnActions:{[hero]:4},cards:{[hero]:[card]},
+  tiles:{'0,0':{id:'L001',name:'Forest Path',terrain:'Forest'},
+   '1,0':{id:'L007',name:'Abandoned Campsite',terrain:'Forest'},
+   '2,0':{id:'L004',name:'River Crossing',terrain:'Forest'}},
+  equipped:{[hero]:{Weapon:'EQ070'}},enemies:[
+   {id:'E001',key:'1,0',patch:{name:'Primary Raider',hp:35,max:35}},
+   {id:'E001',key:'1,0',patch:{name:'First Other Raider',hp:35,max:35}},
+   {id:'E001',key:'1,0',patch:{name:'Second Other Raider',hp:35,max:35}},
+   {id:'E001',key:'2,0',patch:{name:'Distant Raider',hp:35,max:35}},
+  ]},multi);
+ const [owner,peer]=room.pages,choices=[];
+ const read=page=>page.evaluate(()=>Object.fromEntries(ascEnemyWorld1074.all(g).map(({key,en})=>[en.enemyUid1074,{key,hp:en.hp}])));
+ const roomHits=()=>owner.evaluate(()=>enemyAudit1074.commands.filter(row=>row.message.type==='COMBAT_COMMAND')
+  .flatMap(row=>row.message.data.enemyEvents1074||[]).filter(row=>row.attack?.arcLightningTarget1061)
+  .map(row=>({source:row.attack.equipmentCard1061,type:row.attack.damageType,chosen:row.attack.arcLightningTarget1061})));
+ owner.removeAllListeners('dialog');
+ owner.on('dialog',dialog=>{
+  const message=dialog.message();
+  if(dialog.type()!=='prompt')return dialog.dismiss();
+  if(message.startsWith('Wand of Sparks')){
+   const target=choices.length===0?'Second Other Raider':'First Other Raider';
+   const choice=message.split('\n').find(line=>line.includes(target));
+   choices.push(choice||'');
+   return dialog.accept(choice?.split('.')[0]||'1');
+  }
+  if(/^Arcane Surge: move/.test(message)){
+   const destination=message.split('\n').find(line=>line.includes('River Crossing'));
+   return dialog.accept(destination?.split('.')[0]||'1');
+  }
+  return dialog.accept('1');
+ });
+ try{
+  const before=await read(owner),ids=Object.keys(before).sort();
+  expect(ids).toHaveLength(4);
+  const [primary,first,second,distant]=ids;
+  const button=owner.locator('#runtimeHeroHand').getByRole('button',{name:new RegExp(scenario.name)}).first();
+  await expect(button).toBeEnabled();
+  await button.evaluate(element=>element.click());
+  await expect.poll(async()=>(await read(owner))[second]?.hp).toBe(34);
+  await expect.poll(async()=>(await read(owner))[primary]?.key).toBe(multi?'2,0':'1,0');
+  const after=await read(owner);
+  expect(after[primary].hp).toBeLessThan(35);
+  expect(after[first].hp).toBe(35);
+  expect(after[distant].hp).toBe(35);
+  expect(choices[0]).toContain('Second Other Raider');
+  if(peer)await expect.poll(()=>read(peer)).toEqual(after);
+  const firstTyped=multi?await roomHits():[];
+  if(peer)expect(firstTyped).toEqual([expect.objectContaining({source:card,type:'Lightning'})]);
+  await reload(room);
+  if(peer)await claim(room,hero);
+  expect(await read(owner)).toEqual(after);
+  const basic=owner.locator('#attack');
+  await expect(basic).toBeEnabled();
+  await basic.evaluate(element=>element.click());
+  if(multi){
+   await expect.poll(async()=>(await read(owner))[second]?.hp).toBe(33);
+   const final=await read(owner);
+   expect(final[first].hp).toBeLessThan(35);
+   expect(final[primary].hp).toBe(after[primary].hp);
+   expect(final[distant].hp).toBe(35);
+   await expect.poll(()=>read(peer)).toEqual(final);
+   expect(await roomHits()).toEqual([expect.objectContaining({source:'BASIC',type:'Lightning'})]);
+  }else{
+   await expect.poll(async()=>(await read(owner))[first]?.hp).toBe(34);
+   const final=await read(owner);
+   expect(final[primary].hp).toBeLessThan(after[primary].hp);
+   expect(final[second].hp).toBe(34);
+   expect(final[distant].hp).toBe(35);
+   expect(choices[1]).toContain('First Other Raider');
+  }
+  await info.attach('wand-of-sparks-native',{body:JSON.stringify({before,after,final:await read(owner),choices,firstTyped},null,2),contentType:'application/json'});
  }finally{await room.close()}
 });
 

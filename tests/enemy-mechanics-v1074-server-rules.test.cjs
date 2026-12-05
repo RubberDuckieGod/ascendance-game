@@ -671,6 +671,90 @@ test('EQ111 Brace survives authentic Enemy entry, Round changes, rejoin, and one
  assert.equal((await read(owner)).data.game[W.militiaSpearField],undefined);
 });
 
+test('EQ070 arcs a paid Lightning Basic Attack to one other Enemy in its Location',async()=>{
+ const {a,b,name}=await room('E001',{enemy:{hp:20,max:20},setup(g,en){
+  Object.assign(g.campaign,{currentQuest:'Q003',activeEvent:'WE001',questStatus:{Q003:'Available'}});
+  g.equipped.Lyra={Weapon:'EQ070',Accessory:[]};
+  const main=g.tiles['1,0'],far=g.tiles['2,0'];
+  g.tiles['0,0'].enemies=[];
+  Object.assign(main,{id:'L007',name:'Abandoned Campsite',terrain:'Forest',revealed:true});
+  Object.assign(far,{id:'L001',name:'Forest Path',terrain:'Forest',revealed:true});
+  main.enemies=[en,{...copy(en),name:'Second Raider',enemyUid1074:'sparks-second'},
+   {...copy(en),name:'Third Raider',enemyUid1074:'sparks-third'}];
+  far.enemies=[{...copy(en),name:'Distant Raider',enemyUid1074:'sparks-distant'}];
+ }});
+ const pay=async(client)=>{
+  const paid=await client.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:'basic-attack-payment'});
+  assert.equal(paid.type,'TURN_COMMAND_ACK',paid.data.reason);
+ };
+ const fire=(client,snapshot,target,id,overrides={})=>{
+  const strike=damagePacket(snapshot,3,{weaponAttack:true,weaponId:'EQ070',equipmentCard1061:'BASIC',
+   ranged:true,melee:false,damageType:'Lightning',arcLightningTarget1061:target,...overrides});
+  return client.rpc('COMBAT_COMMAND','',{id,changes:strike.changes,enemyEvents1074:[strike.event]});
+ };
+ const hitPoints=game=>[...game.tiles['1,0'].enemies,...game.tiles['2,0'].enemies].map(enemy=>enemy.hp);
+ await pay(a);
+ const game=(await a.canonical()).data.game,second=game.tiles['1,0'].enemies[1],distant=game.tiles['2,0'].enemies[0];
+ const wrongPlace=await fire(a,game,distant.roomEnemyId3301,'WAND-WRONG-LOCATION');
+ assert.match(wrongPlace.data.reason,/different living Enemy in the damaged Enemy’s Location/);
+ assert.deepEqual(hitPoints((await b.canonical()).data.game),[20,20,20,20]);
+ const missingChoice=await fire(a,game,undefined,'WAND-MISSING-CHOICE');
+ assert.match(missingChoice.data.reason,/different living Enemy/);
+ const wronglyTyped=await fire(a,game,second.roomEnemyId3301,'WAND-PHYSICAL',{damageType:'Physical'});
+ assert.equal(wronglyTyped.type,'COMBAT_COMMAND_REJECTED');
+ const commit=()=>fire(a,game,second.roomEnemyId3301,'WAND-OF-SPARKS-BASIC');
+ const file=path.join(dir,name+'.json');
+ fs.mkdirSync(file+'.tmp');
+ try{
+  const failed=await commit();
+  assert.match(failed.data.reason,/Arc Lightning could not be saved/);
+  assert.deepEqual(hitPoints((await b.canonical()).data.game),[20,20,20,20]);
+ }finally{fs.rmdirSync(file+'.tmp')}
+ const attack=await commit();
+ assert.equal(attack.type,'COMBAT_COMMAND_ACK',attack.data.reason);
+ assert.equal((await commit()).data.duplicate,true);
+ assert.deepEqual(hitPoints((await b.canonical()).data.game),[17,19,20,20]);
+ const token=(await a.wait(0,message=>message.type==='REJOIN_CREDENTIAL')).data.token;
+ const closed=once(a.ws,'close');a.ws.close();await closed;
+ const owner=await connect(name,'Lyra');
+ await owner.wait(owner.send('JOIN',{rejoinToken3321:token}),message=>message.type==='ROOM_STATE');
+ assert.deepEqual(hitPoints((await owner.canonical()).data.game),[17,19,20,20]);
+ const claimed=await owner.rpc('TURN_COMMAND','CLAIM_TURN');
+ assert.equal(claimed.type,'TURN_COMMAND_ACK',claimed.data.reason);
+ await pay(owner);
+ const rejoined=(await owner.canonical()).data.game,other=rejoined.tiles['1,0'].enemies[2];
+ const repeated=await fire(owner,rejoined,other.roomEnemyId3301,'WAND-OF-SPARKS-SECOND-BASIC');
+ assert.equal(repeated.type,'COMBAT_COMMAND_ACK',repeated.data.reason);
+ assert.deepEqual(hitPoints((await b.canonical()).data.game),[14,19,19,20]);
+});
+
+test('EQ070 verifies the owner’s exact Lightning Hero Card before settling the separate damage',async()=>{
+ const owned={id:'H010-003',uid:'native-sparks-shock-cartridge',name:'Shock Cartridge',category:'Attack',
+  speed:'Action',cost:1,traits:'Engineering; Artificer',keywords:'Lightning; Shocked'};
+ const {a,b}=await room('E001',{owner:'Mira',enemy:{hp:20,max:20},setup(g,en){
+  Object.assign(g.campaign,{currentQuest:'Q003',activeEvent:'WE001',questStatus:{Q003:'Available'}});
+  g.partyHeroes=['Mira','Aldric'];g.activeHero='Mira';
+  g.heroRuntimeStates={Mira:{hp:10,maxHp:10,x:0,y:0,actions:0,conditions:[],deck:[],hand:[owned],discard:[]}};
+  g.equipped.Mira={Weapon:'EQ070',Accessory:[]};
+  const main=g.tiles['1,0'];g.tiles['0,0'].enemies=[];
+  Object.assign(main,{id:'L007',name:'Abandoned Campsite',terrain:'Forest',revealed:true});
+  main.enemies=[en,{...copy(en),name:'Second Raider',enemyUid1074:'sparks-card-second'}];
+ }});
+ const paid=await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:'card-action-payment'});
+ assert.equal(paid.type,'TURN_COMMAND_ACK',paid.data.reason);
+ const game=(await a.canonical()).data.game,other=game.tiles['1,0'].enemies[1];
+ const fire=(uid,id)=>{
+  const hit=damagePacket(game,3,{attackerId:'Mira',ranged:true,melee:false,damageType:'Lightning',
+   equipmentCard1061:'H010-003',arcLightningCardUid1061:uid,arcLightningTarget1061:other.roomEnemyId3301});
+  return a.rpc('COMBAT_COMMAND','',{id,changes:hit.changes,enemyEvents1074:[hit.event]});
+ };
+ const falseCard=await fire('wrong-card-copy','WAND-UNPAID-CARD');
+ assert.match(falseCard.data.reason,/actual Lightning Attack source/);
+ const card=await fire(owned.uid,'WAND-SHOCK-CARTRIDGE');
+ assert.equal(card.type,'COMBAT_COMMAND_ACK',card.data.reason);
+ assert.deepEqual((await b.canonical()).data.game.tiles['1,0'].enemies.map(enemy=>enemy.hp),[17,19]);
+});
+
 test('EQ113 adds exactly one High Ground Weapon Bonus to Rowan’s server-resolved One Shot',async()=>{
  const Shot=require('../public/rowan-one-shot-1061.js');
  const sites=[
