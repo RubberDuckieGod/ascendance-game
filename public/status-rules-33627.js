@@ -435,6 +435,8 @@ function heroStart(g,h,options={}){
   delete b.statusActivation33627.grantedMoveActions1061;
   b.statusActivation33627.firstAttack1061=true;
   b.statusActivation33627.rootedStanceReady1061=true;
+  const bow=typeof module==='object'&&module.exports?require('./world-tree-bow-1061.js'):globalThis.ascWorldTreeBow1061;
+  bow?.begin(g,h,opts.token);
   delete b.statusActivation33627.cleavingEdge1061;
   if(beganHidden)b.statusActivation33627.openingCutReady1061=true;
   else delete b.statusActivation33627.openingCutReady1061;

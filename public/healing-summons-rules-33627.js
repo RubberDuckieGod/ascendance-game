@@ -266,6 +266,19 @@ function queueChoice(g,actor,spec){
  g.healingPassiveSequence33627=Number(g.healingPassiveSequence33627||0)+1;
  const offer={id:`HEAL-CHOICE-${g.healingPassiveSequence33627}`,actor,round:g.round,...spec};queue.push(offer);return offer;
 }
+function livingArrowAllies(g,actor,tileKey){return here(g,tileKey).filter(h=>h!==actor)}
+function healBloomAlly(g,actor,hero,context){
+ const recovered=heal(g,hero,2,{...context,actor},actor);
+ log(g,`Living Arrow — Bloom: ${hero} recovers ${recovered} Health.`,context);
+ return {hero,heal:recovered};
+}
+function livingArrowBloom(g,actor,tileKey,eventId,context={}){
+ const allies=livingArrowAllies(g,actor,tileKey);
+ if(!allies.length)return null;
+ if(allies.length===1)return healBloomAlly(g,actor,allies[0],context);
+ const choice=queueChoice(g,actor,{type:'livingArrowBloom',owner:actor,tileKey,key:'EQ052:Bloom:'+eventId,label:'Living Arrow — Bloom'});
+ return choice?{pending:true}:null;
+}
 function resolveChoice(g,actor,args={},context={}){
  const queue=passiveChoices(g,actor),q=queue[0];if(!q||q.id!==args.choiceId||q.actor!==actor||q.round!==g.round)return {error:'Choose the current healing passive owned by this acting Hero.'};
  const done=result=>{queue.shift();return {...result,pendingChoices:queue.length>0,entryPending:!!g.healingEntries33627?.[actor]}};
@@ -273,6 +286,12 @@ function resolveChoice(g,actor,args={},context={}){
  if(q.type==='discard'){
   const z=zones(g,q.hero),o=z.owner,hand=o[z.hand]||[],index=hand.findIndex(c=>String(c.uid||c.id||'')===String(args.discardUid||''));
   if(index<0)return {error:'Choose a card currently in the affected Hero’s hand.'};(o[z.discard]??=[]).push(hand.splice(index,1)[0]);return done({discarded:true,hero:q.hero});
+ }
+ if(q.type==='livingArrowBloom'){
+  const target=String(args.targetHero||''),allies=livingArrowAllies(g,actor,q.tileKey);
+  if(!allies.length)return done({skipped:true});
+  if(!allies.includes(target))return {error:'Choose a living allied Hero in the attacked Location.'};
+  return done(healBloomAlly(g,actor,target,context));
  }
  if(args.accept===false)return done({declined:true});
  if(q.type==='draw'){
@@ -910,5 +929,5 @@ function preserveConsumed(current,incoming,{phaseResult=false}={}){
  }
  if(oldCampaign.levelRuntime3360?.natureHealed){if(!record(incoming.campaign.levelRuntime3360))incoming.campaign.levelRuntime3360={quest:incoming.campaign.currentQuest,hero:{},groupDamage:{},round:0,roundStart:{}};const level=incoming.campaign.levelRuntime3360;if(!record(level.natureHealed))level.natureHealed={};trueFlags(oldCampaign.levelRuntime3360.natureHealed,level.natureHealed)}
 }
-return {CARDS,HARMFUL,body,position,alive,chaliceRestBonus,neighbors,constructs,choices,harmful,removable,cleansingSmokeConditions,cleansingSmokeTargets,consecrated,preview,playCard,moveError,continueRocketBoots,takeRocketBootsBonus,perfectFinaleUsed,perfectFinaleMoves,perfectFinaleTargets,perfectFinaleFootworkMoves,perfectFinaleReceipt,perfectFinaleAttack,recordPerfectFinaleAttack,continuePerfectFinale,perfectFinaleSweepAvailable,permitPerfectFinaleSweep,markPerfectFinaleSweep,preservePerfectFinale,grandReceipt,completeGrand,MIRA_ATTACKS,miraTargets,miraTarget,miraAttackPlan,q060TempestEntry,entryPassives,makeEntryReceipt,completeEntry,expireOnHeroStart,passiveChoices,hasPending,resolveChoice,heal,draw,perfectFormAttackPlan,settlePerfectFormAttack,grant,removeCondition,reconcile,fireTurret,defeat,preserveCanonical,preserveConsumed,rallyingPresenceUses,rallyingEncounter,rallyingPresenceState,rallyingPresence,preserveRallyingPresence,morningstarTarget,divineResolve,divineResolveEncounter,preserveDivineResolve};
+return {CARDS,HARMFUL,body,position,alive,chaliceRestBonus,neighbors,constructs,choices,harmful,removable,cleansingSmokeConditions,cleansingSmokeTargets,consecrated,preview,playCard,moveError,continueRocketBoots,takeRocketBootsBonus,perfectFinaleUsed,perfectFinaleMoves,perfectFinaleTargets,perfectFinaleFootworkMoves,perfectFinaleReceipt,perfectFinaleAttack,recordPerfectFinaleAttack,continuePerfectFinale,perfectFinaleSweepAvailable,permitPerfectFinaleSweep,markPerfectFinaleSweep,preservePerfectFinale,grandReceipt,completeGrand,MIRA_ATTACKS,miraTargets,miraTarget,miraAttackPlan,q060TempestEntry,entryPassives,makeEntryReceipt,completeEntry,expireOnHeroStart,passiveChoices,livingArrowAllies,livingArrowBloom,hasPending,resolveChoice,heal,draw,perfectFormAttackPlan,settlePerfectFormAttack,grant,removeCondition,reconcile,fireTurret,defeat,preserveCanonical,preserveConsumed,rallyingPresenceUses,rallyingEncounter,rallyingPresenceState,rallyingPresence,preserveRallyingPresence,morningstarTarget,divineResolve,divineResolveEncounter,preserveDivineResolve};
 });

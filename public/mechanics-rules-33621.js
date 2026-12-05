@@ -557,6 +557,10 @@ function placeBoardLoot1061(g,h,itemId,itemKey,{turnHero,firstVisit=false}={}){
  return {cost,free,itemId,patchChanged:true,message};
 }
 function action(g,h,op,args={}){
+ if(op==='CHOOSE_LIVING_ARROW_1061'){
+  const bow=typeof module==='object'&&module.exports?require('./world-tree-bow-1061.js'):globalThis.ascWorldTreeBow1061;
+  return bow.choose(g,h,args);
+ }
  if(op==='HEALING_POTION_1082')return useHealingPotion1082(g,h,args);
  if(op==='USE_WORLDROOT_SEED_1061')return useWorldrootSeed(g,h,args);
  if(op==='USE_SAINT_ICON_1061')return useSaintIcon(g,h,args);

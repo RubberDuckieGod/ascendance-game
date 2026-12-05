@@ -169,8 +169,8 @@ function installConsumables(){
 
 // ---- Movement / range / static auras ----
 function installMovementAndStats(){
- if(typeof globalThis.equipmentRange==='function'){const old=globalThis.equipmentRange;globalThis.equipmentRange=function(h){let n=Number(old.apply(this,arguments)||0);if(eq(h,'EQ029'))n=Math.max(n,1);if(eq(h,'EQ052'))n+=1;return n}}
- if(typeof globalThis.equipmentAttack==='function'){const old=globalThis.equipmentAttack;globalThis.equipmentAttack=function(h){let n=Number(old.apply(this,arguments)||0);if(eq(h,'EQ052'))n+=1;for(const ally of (globalThis.partyHeroes?.()||[])){if(ally!==h&&!globalThis.heroDefeated?.(ally)&&sameLoc(h,ally)&&eq(ally,'EQ036')&&!es(ally).exhausted)n+=1}return n}}
+ if(typeof globalThis.equipmentRange==='function'){const old=globalThis.equipmentRange;globalThis.equipmentRange=function(h){let n=Number(old.apply(this,arguments)||0);if(eq(h,'EQ029'))n=Math.max(n,1);n+=globalThis.ascWorldTreeBow1061?.wisdom(G(),h)||0;return n}}
+ if(typeof globalThis.equipmentAttack==='function'){const old=globalThis.equipmentAttack;globalThis.equipmentAttack=function(h){let n=Number(old.apply(this,arguments)||0);n+=globalThis.ascWorldTreeBow1061?.wisdom(G(),h)||0;for(const ally of (globalThis.partyHeroes?.()||[])){if(ally!==h&&!globalThis.heroDefeated?.(ally)&&sameLoc(h,ally)&&eq(ally,'EQ036')&&!es(ally).exhausted)n+=1}return n}}
  if(typeof globalThis.equipmentArmor==='function'){
   const old=globalThis.equipmentArmor;
   globalThis.equipmentArmor=function(h){

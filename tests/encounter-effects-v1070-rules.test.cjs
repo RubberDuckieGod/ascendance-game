@@ -200,3 +200,48 @@ test('Wolf Pack awards one available source-matched Wolf Pelt or Fang only after
   }
  }
 });
+
+test('Beastmaster Hunt grants 35 Gold and one matched physical trophy after its printed roster, with scoped Beast Movement',()=>{
+ const encounter=card('EN025'),W=require('../public/enemy-world-v1074.js');
+ const lineups=[
+  [1,['E020','E001'],'LT075','LT074'],
+  [3,['E007','E020'],'LT074','LT075'],
+  [5,['E007','E021','E001'],'LT075','LT086'],
+  [7,['E007','E029','E001','E001'],'LT071','LT080'],
+ ];
+ for(const [severity,printed,item,excluded] of lineups){
+  const source=fixture(encounter);source.round=4;
+  source.lootDeck=[excluded,item,'LT084'];
+  const played=play(source,pending(encounter,severity));
+  assert.equal(played.error,undefined);
+  const g=played.game,tile=g.tiles['0,0'];
+  assert.deepEqual(tile.enemies.map(enemy=>enemy.workbookId),printed);
+  const [receipt]=Object.values(g[E.beastRewardKey]);
+  for(const en of tile.enemies){
+   const printedEnemy=W.C.get(en.workbookId),bonus=Number(printedEnemy.type==='Beast');
+   assert.equal(W.context(g,en).enemy.move,Number(en.move)+bonus);
+   g.round++;
+   assert.equal(W.context(g,en).enemy.move,Number(en.move));
+   g.round--;
+  }
+  const unrelated=env.makeEnemy('E020');unrelated.roomEnemyId3301='unrelated-hunt-wolf';
+  tile.enemies.push(unrelated);
+  assert.equal(W.context(g,unrelated).enemy.move,Number(unrelated.move));
+  for(const enemy of tile.enemies.slice(1,-1))enemy.hp=0;
+  assert.deepEqual(E.settleBeastRewards(g),[]);
+  assert.equal(g.gold,source.gold);assert.deepEqual(g.lootDeck,source.lootDeck);
+  tile.enemies[0].hp=0;
+  const reward=E.settleBeastRewards(g,{random:()=>0});
+  assert.deepEqual(reward,[{id:receipt.id,hero:'Aldric',cardId:'EN025',choice:'loot',gold:35,lootIds:[item]}]);
+  assert.equal(g.gold,source.gold+35);
+  assert.deepEqual(g.lootDeck,[excluded,'LT084']);
+  assert.equal(g.inventory.Aldric.find(row=>row.id===item)?.qty,1);
+  assert.deepEqual(E.settleBeastRewards(g),[]);
+ }
+ const empty=fixture(encounter);empty.lootDeck=['LT084'];
+ const {game}=play(empty,pending(encounter,1));
+ game.tiles['0,0'].enemies.forEach(enemy=>{enemy.hp=0});
+ assert.deepEqual(E.settleBeastRewards(game)[0].lootIds,[]);
+ assert.equal(game.gold,empty.gold+35);
+ assert.deepEqual(game.lootDeck,empty.lootDeck);
+});

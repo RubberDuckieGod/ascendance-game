@@ -9967,6 +9967,8 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
      else if(skullcrusher||weaponAttack33621?.whetstone1061?.hero===mpRole)
        window.ascRoomTurn33618?.commitSpent(mpRole,skullcrusher?'skullcrusher-attack-payment':'whetstone-attack-payment');
      else if(quickStrike)window.ascRoomTurn33618?.commitSpent(mpRole,'quick-strike-combat-payment');
+     else if(enemyEvents1074.some(event=>event.attack?.livingArrow1061&&event.attack.attackerId===mpRole))
+       window.ascRoomTurn33618?.commitSpent(mpRole,'living-arrow-attack-payment');
      else if(enemyEvents1074.some(event=>event.attack?.deepQuiver1061&&event.attack.attackerId===mpRole))
        window.ascRoomTurn33618?.commitSpent(mpRole,'deep-quiver-attack-payment');
      const data={id:commandId3301(),hero:mpRole,round:Number(g.round||0),clientVersion:V,reason,changes,weaponAttack33621,enemyEvents1074,sourceHash1074:globalThis.ascEnemyCatalog1074?.source.sha256};delete g.pendingWeaponAttack33621;delete g.pendingEnemyEvents1074;
@@ -10961,6 +10963,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
 
 <script src="whetstone-rules-1061.js"></script>
 <script src="owlbear-fletching-1061.js"></script>
+<script src="world-tree-bow-1061.js"></script>
 <script src="lighting-loot-rules-1061.js"></script>
 <script src="mechanics-rules-33621.js?v=33625"></script>
 <script src="quick-strike-rules-1061.js"></script>
@@ -11030,6 +11033,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
 <script src="enemy-markers-v1074.js?v=1074"></script>
 <script src="enemy-world-v1074.js?v=1074"></script>
 <script src="enemy-runtime-v1074.js?v=1074"></script>
+<script src="world-tree-bow-runtime-1061.js"></script>
 <script src="battlefield-inspector-rules-1061.js"></script>
 <script src="battlefield-inspector-runtime-1061.js"></script>
 <script src="mobile-v1074.js?v=1074"></script>
