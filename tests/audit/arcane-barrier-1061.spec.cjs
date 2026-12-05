@@ -27,14 +27,15 @@ async function open(page,wire=[],role='solo',accept=true){
  page.on('websocket',socket=>{
   for(const direction of ['framereceived','framesent'])socket.on(direction,frame=>{
    let packet;try{packet=JSON.parse(frame.payload)}catch{return;}
-   if(packet.data?.arcaneBarrier1061||packet.data?.ability==='H004-007.ArcaneBarrier'||packet.type==='ROUND_RESOLVE_REJECTED')
+   if(packet.data?.arcaneBarrier1061||packet.data?.phaseTidalPull1061||
+      ['H004-007.ArcaneBarrier','EQ034.TidalPull'].includes(packet.data?.ability)||['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(packet.type))
     wire.push({...packet,direction,role});
   });
  });
  await page.goto(server.url,{waitUntil:'domcontentloaded'});
  await page.waitForFunction(()=>window.ascEnemyRuntime1074?.ready()&&window.ascArcaneBarrier1061);
 }
-function seed({room,arcane,weapon='EQ007',enemyHp=1,conditions=[]}){
+function seed({room,arcane,weapon='EQ007',enemyHp=1,conditions=[],tidal=false}){
  init('Q003',room?['Aldric','Vaelis']:['Vaelis']);lobbyClose();
  const hero='Vaelis',stock=g.equipmentDecks.Epic,index=stock.indexOf(weapon);
  if(index<0)throw Error('Expected the single physical weapon.');
@@ -46,6 +47,11 @@ function seed({room,arcane,weapon='EQ007',enemyHp=1,conditions=[]}){
  if(!row||row.traits.includes('Arcane')!==arcane)throw Error('Expected the printed Arcane or ordinary Location.');
  const enemy={...encounterEnemy320('E001'),enemyUid1074:'barrier-native-original',hp:enemyHp,conditions};
  g.tiles={'0,0':{...structuredClone(row),edges:{},enc:false,revealed:true,visited:true,revealResolved:true,enemies:[enemy]}};
+ const adjacent=tidal&&LOCS.find(location=>location.id==='L003');
+ if(adjacent){
+  g.tiles['0,0'].edges.E=1;
+  g.tiles['1,0']={...structuredClone(adjacent),edges:{W:1},enc:false,revealed:true,visited:true,revealResolved:true,enemies:[]};
+ }
  g.campaign.instanceId32537='native-arcane-barrier';
  const active=room?'Aldric':hero;
  Object.assign(g,{activeHero:active,turnHero:active,phase:'Hero Phase',round:1,hero:{x:0,y:0},hp:room?5:8,conditions:[],actions:2,
@@ -62,13 +68,13 @@ function seed({room,arcane,weapon='EQ007',enemyHp=1,conditions=[]}){
   Math.random=()=>0.45;
  }
  render();const state=serializableGameState();if(room)state.adventureStarted32723=true;
- return {uid:card.uid,state,armor:heroArmorValue(active)};
+ return {uid:card.uid,state,armor:heroArmorValue(active),destination:adjacent?.name};
 }
 function view(uid){
  const caster=ascStatusRules33627.body(g,'Vaelis');
  return {round:g.round,caster:caster.hp,aldric:g.hp,held:caster.hand.some(row=>row.uid===uid),
   discard:caster.discard.filter(row=>row.uid===uid).length,actions:caster.actions,kills:g.heroKills3259?.Vaelis||0,
-  enemies:Object.values(g.tiles).flatMap(tile=>tile.enemies).map(enemy=>({id:enemy.roomEnemyId3301,uid:enemy.enemyUid1074,hp:enemy.hp,conditions:enemy.conditions})),
+  enemies:Object.entries(g.tiles).flatMap(([key,tile])=>tile.enemies.map(enemy=>({key,id:enemy.roomEnemyId3301,uid:enemy.enemyUid1074,hp:enemy.hp,conditions:enemy.conditions}))),
   blood:(g.enemyRules1074?.effects||[]).filter(effect=>effect.sourceId==='EQ007'&&effect.targetId==='Vaelis'),
   drain:g.enemyRules1074?.receipts?.lifeDrain1061?.Vaelis??null,log:g.adventureLog.slice(0,24)};
 }
@@ -132,6 +138,52 @@ test('Arcane Barrier native room protects Aldric and gives the original attacker
  }catch(error){
   const views=await Promise.all([aldric,vaelis].map(page=>page.evaluate(view,uid).catch(()=>null)));
   await info.attach('Arcane Barrier room',{contentType:'application/json',body:JSON.stringify({wire,views,server:server.output()})});
+  throw error;
+ }finally{await Promise.all(contexts.map(context=>context.close()));}
+});
+
+test('Arcane Barrier Tidal Pull solo moves the surviving attacker after the real paid Reaction',async({page})=>{
+ await open(page);
+ const {uid,destination}=await page.evaluate(seed,{room:false,arcane:true,weapon:'EQ034',enemyHp:3,tidal:true});
+ await pass(page);
+ const overlay=page.locator('#reactionOverlay');
+ await expect(overlay).toContainText('Tidal Pull');
+ expect(await page.evaluate(view,uid)).toMatchObject({round:1,actions:1,held:false,discard:1,enemies:[{key:'0,0',hp:2}]});
+ await overlay.getByRole('button',{name:`Push to ${destination}`}).click();
+ await expect.poll(()=>page.evaluate(view,uid)).toMatchObject({round:2,held:false,discard:1,kills:0,enemies:[{key:'1,0',hp:2}]});
+});
+test('Arcane Barrier Tidal Pull room saves the named attacker and Vaelis’s exact owned choice',async({browser},info)=>{
+ const contexts=await Promise.all([browser.newContext(),browser.newContext()]);
+ const [aldric,vaelis]=await Promise.all(contexts.map(context=>context.newPage())),wire=[];
+ let uid;
+ try{
+  await Promise.all([open(aldric,wire,'Aldric'),open(vaelis,wire,'Vaelis')]);
+  const seeded=await aldric.evaluate(seed,{room:true,arcane:true,weapon:'EQ034',enemyHp:3,tidal:true});uid=seeded.uid;
+  const room='BARRIERTIDALPULL'+Date.now(),file=path.join(server.dir,room+'.json');
+  await fs.writeFile(file,JSON.stringify({room,state:seeded.state,adventureStarted32723:true}));
+  await join(aldric,room,'Aldric');await join(vaelis,room,'Vaelis');
+  const enemyId=(await aldric.evaluate(view,uid)).enemies[0].id;
+  await pass(aldric);await vaelis.evaluate(()=>ascRoomTurn33618.claim());
+  await vaelis.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Vaelis');
+  const actions=(await vaelis.evaluate(view,uid)).actions;
+  await pass(vaelis);
+  const overlay=vaelis.locator('#reactionOverlay'),defender=aldric.locator('#reactionOverlay');
+  await overlay.getByRole('button',{name:'Play Arcane Barrier (1 Action)'}).click();
+  await expect(defender).toContainText('is attacking Aldric');
+  expect(await aldric.evaluate(view,uid)).toMatchObject({actions:actions-1,held:false,discard:1});
+  await defender.locator('#declineReaction').click();
+  await expect(overlay).toContainText('Tidal Pull');
+  await overlay.getByRole('button',{name:`Push to ${seeded.destination}`}).click();
+  await expect.poll(()=>wire.find(packet=>packet.type==='ROUND_RESOLVE_ACK'&&packet.direction==='framereceived')?.type).toBe('ROUND_RESOLVE_ACK');
+  await expect.poll(()=>vaelis.evaluate(view,uid)).toMatchObject({round:2,held:false,discard:1,enemies:[{id:enemyId,key:'1,0',hp:2}]});
+  const receipt=wire.find(packet=>packet.type==='ENEMY_CHOICE_RESULT1074'&&packet.data.phaseTidalPull1061)?.data;
+  expect(receipt).toMatchObject({answeredBy:'Vaelis',phaseTidalPull1061:{enemyId,destination:'1,0'}});
+  const saved=JSON.parse(await fs.readFile(file,'utf8')).state.game;
+  expect(saved.tiles['1,0'].enemies[0]).toMatchObject({roomEnemyId3301:enemyId,hp:2});
+  expect(saved.heroRuntimeStates.Vaelis.discard.some(card=>card.uid===uid)).toBe(true);
+ }catch(error){
+  const views=await Promise.all([aldric,vaelis].map(page=>page.evaluate(view,uid).catch(()=>null)));
+  await info.attach('Arcane Barrier Tidal Pull room',{contentType:'application/json',body:JSON.stringify({wire,views,server:server.output()})});
   throw error;
  }finally{await Promise.all(contexts.map(context=>context.close()));}
 });

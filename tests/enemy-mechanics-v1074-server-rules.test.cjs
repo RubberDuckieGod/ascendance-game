@@ -1024,6 +1024,65 @@ test('Arcane Barrier authenticates Vaelis’s paid Reaction and its original att
  assert.equal((await resumed.canonical()).data.game.heroRuntimeStates.Vaelis.hp,5);
 });
 
+test('Enemy-turn Tidal Pull follows Vaelis’s owner-approved Arcane Barrier damage against its surviving attacker',async()=>{
+ const barrier=require('../public/arcane-barrier-1061.js'),trident=require('../public/trident-of-the-tides-1061.js');
+ const card={id:barrier.cardId,uid:'tidal-arcane-barrier',name:'Arcane Barrier',cost:1,speed:'Reaction'};
+ const {a,b,name}=await room('E001',{owner:'Aldric',peer:'Vaelis',enemy:{hp:3},setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.partyHeroes=['Aldric','Vaelis'];g.activeHero='Aldric';g.tiles['0,0'].traits=['Arcane'];
+  g.equipped.Vaelis={Weapon:trident.id,Accessory:[]};g.inventory.Vaelis=[];
+  g.heroRuntimeStates={Vaelis:{hp:8,maxHp:10,x:0,y:0,actions:1,conditions:[],deck:[],hand:[card],discard:[]}};
+ }});
+ assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const pendingPhase=a.messages.length;
+ assert.equal((await b.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await a.wait(pendingPhase,m=>m.type==='ROUND_RESOLVE')).data;
+ const state=copy((await a.canonical()).data),game=state.game,enemy=one(game),enemyId=enemy.roomEnemyId3301;
+ game.phase='World Phase';W.activationStart(game,enemy);
+ const turn=enemy.enemyState1074.activationToken,hitId=`${turn}/1`,choiceId='VAELIS-TRIDENT-BARRIER',tidalId='VAELIS-TRIDENT-MOVE';
+ const request=(socket,id,detail)=>socket.send('ENEMY_CHOICE_REQUEST1074',{id,targetId:'Vaelis',sourceUid:enemyId,
+  phaseTxnId:job.phaseTxnId,sourceHash1074:C.source.sha256,...detail});
+ const tidal={phaseTidalPull1061:{sourceId:choiceId}},barrierOffer={arcaneBarrier1061:{stage:'offer',cardUid:card.uid,enemyId,
+  enemyKey:'0,0',defender:'Aldric',hitId}};
+ let offered=b.messages.length;request(a,choiceId,barrierOffer);
+ await b.wait(offered,m=>m.type==='ENEMY_CHOICE_OFFER1074'&&m.data.id===choiceId);
+ let accepted=a.messages.length;b.send('ENEMY_CHOICE_RESPONSE1074',{id:choiceId,optionId:'barrier'});
+ await a.wait(accepted,m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data.id===choiceId);
+ const early=request(a,'BARRIER-WITHOUT-DAMAGE',tidal);
+ assert.equal((await a.wait(early,m=>m.data?.id==='BARRIER-WITHOUT-DAMAGE')).type,'ENEMY_CHOICE_REJECTED1074');
+ const settlement=request(a,'BARRIER-DAMAGED-ATTACKER',{arcaneBarrier1061:{stage:'settle',choiceId,hitId,resolved:true,enemyHp:3,heroHp:8}});
+ const answer=(await a.wait(settlement,m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data.id==='BARRIER-DAMAGED-ATTACKER')).data;
+ assert.equal(answer.tidalPullOffered,true);
+ const actionsBeforeBarrier=game.heroRuntimeStates.Vaelis.actions;
+ const cast=barrier.play(game,'Aldric',card.uid);
+ assert.equal(game.heroRuntimeStates.Vaelis.actions,actionsBeforeBarrier-1);
+ const counter=barrier.retaliate(game,enemy,{...cast,enemyId});
+ assert.deepEqual(counter,answer.arcaneBarrier1061.retaliation);assert.equal(enemy.hp,2);
+ game[barrier.proofField]={[choiceId]:answer.arcaneBarrier1061};
+ offered=b.messages.length;request(a,tidalId,tidal);
+ const offer=(await b.wait(offered,m=>m.type==='ENEMY_CHOICE_OFFER1074'&&m.data.id===tidalId)).data;
+ assert.equal(offer.hero,'Vaelis');assert.equal(offer.ability,'EQ034.TidalPull');
+ assert.deepEqual(offer.options.map(option=>option.id),['decline','1,0']);
+ const rejected=a.send('ENEMY_CHOICE_RESPONSE1074',{id:tidalId,optionId:'1,0'});
+ assert.equal((await a.wait(rejected,m=>m.data?.id===tidalId)).type,'ENEMY_CHOICE_REJECTED1074');
+ accepted=a.messages.length;b.send('ENEMY_CHOICE_RESPONSE1074',{id:tidalId,optionId:'1,0'});
+ const move=(await a.wait(accepted,m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data.id===tidalId)).data;
+ assert.equal(move.answeredBy,'Vaelis');assert.deepEqual(move.phaseTidalPull1061,{enemyId,destination:'1,0',turn});
+ const planned=trident.record(game,'Vaelis',enemy,{eventId:`${choiceId}:tidal`,hpBefore:counter.hpBefore,enemyTurn:turn});
+ assert.ok(planned);
+ const finish=()=>a.wait(a.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,
+  fromRound:job.round,state:{...state,game:{...game,round:2,phase:'Hero Phase'}}}),m=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(m.type));
+ assert.match((await finish()).data.reason,/must apply the chosen Tidal Pull movement/);
+ assert.equal(trident.decide(game,'Vaelis',{offerId:planned.id,destination:'1,0'},{enemyTurn:turn}).moved,true);
+ assert.match((await finish()).data.reason,/must commit the approved Tidal Pull choice/);
+ game[trident.phaseProofField]={[choiceId]:move.phaseTidalPull1061};
+ const done=await finish();assert.equal(done.type,'ROUND_RESOLVE_ACK',done.data.reason);
+ const saved=JSON.parse(fs.readFileSync(path.join(dir,name+'.json'),'utf8')).state.game;
+ assert.equal(saved.tiles['1,0'].enemies[0].hp,2);assert.equal(saved.tiles['1,0'].enemies[0].roomEnemyId3301,enemyId);
+ assert.deepEqual(saved.heroRuntimeStates.Vaelis.discard,[card]);
+});
+
 for(const protectedTarget of [false,true])test(`Arcane Barrier verifies Bloodletter Axe in an authenticated Enemy phase with ${protectedTarget?'Ward':'a surviving attacker'}`,async()=>{
  const Barrier=require('../public/arcane-barrier-1061.js');
  const card={id:Barrier.cardId,uid:'bloodletter-barrier-room-card',name:'Arcane Barrier',cost:1,speed:'Reaction'};
@@ -3399,4 +3458,82 @@ for(const [weapon,field,rider] of [
   assert.equal(W.enemyArmor(stable,one(stable)),weapon==='EQ015'?-1:0);
   assert.deepEqual(stable.heroRuntimeStates.Mira.discard,[card]);
  }
+});
+
+test('Spell Reflection cancels the canonical Hex and retains Vaelis’s Bloodletter damage through rejoin',async()=>{
+ const Rule=require('../public/spell-reflection-1061.js');
+ const card={id:Rule.cardId,uid:'paid-room-spell-reflection',name:'Spell Reflection',cost:1,speed:'Reaction'};
+ const {a,b,name}=await room('E005',{owner:'Aldric',peer:'Vaelis',enemy:{hp:6},setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.partyHeroes=['Aldric','Vaelis'];g.activeHero='Aldric';g.tiles['1,0'].traits=['Arcane'];
+  g.equipped.Vaelis={Weapon:'EQ019',Accessory:[]};g.inventory.Vaelis=[];
+  g.heroRuntimeStates={Vaelis:{hp:7,maxHp:10,x:1,y:0,actions:1,conditions:[],deck:[],hand:[card],discard:[]}};
+ }});
+ assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const started=a.messages.length;
+ assert.equal((await b.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await a.wait(started,m=>m.type==='ROUND_RESOLVE')).data;
+ const state=(await a.canonical()).data,game=state.game,enemy=one(game),enemyId=enemy.roomEnemyId3301;
+ const activationToken=`${W.phaseToken(game)}:${W.uid(game,enemy)}:1`;
+ const choiceId='REAL-REFLECTION',offer={cardUid:card.uid,enemyKey:'0,0',activationToken,
+  ability:'E005.CrudeHex',targets:['Aldric']};
+ const send=(socket,id,witness)=>socket.send('ENEMY_CHOICE_REQUEST1074',{id,phaseTxnId:job.phaseTxnId,targetId:'Vaelis',
+  sourceHash1074:C.source.sha256,sourceUid:enemyId,spellReflection1061:witness});
+ const answer=(socket,id,witness)=>socket.wait(send(socket,id,witness),m=>m.data?.id===id);
+ assert.equal((await answer(b,'REFLECTION-FOREIGN-RESOLVER',offer)).type,'ENEMY_CHOICE_REJECTED1074');
+ assert.equal((await answer(a,'REFLECTION-FALSE-TARGET',{...offer,targets:['Vaelis']})).data.optionId,'decline');
+ assert.equal((await answer(a,'REFLECTION-FALSE-ABILITY',{...offer,ability:'E005.TribalBlessing'})).data.optionId,'decline');
+ const offered=b.messages.length;send(a,choiceId,offer);
+ const prompt=(await b.wait(offered,m=>m.type==='ENEMY_CHOICE_OFFER1074'&&m.data?.id===choiceId)).data;
+ assert.equal(prompt.hero,'Vaelis');assert.equal(prompt.fallback,false);
+ const select={id:choiceId,optionId:'reflect'};
+ assert.equal((await a.wait(a.send('ENEMY_CHOICE_RESPONSE1074',select),m=>m.type==='ENEMY_CHOICE_REJECTED1074')).data.id,choiceId);
+ const accepted=a.messages.length;b.send('ENEMY_CHOICE_RESPONSE1074',select);
+ const proof=(await a.wait(accepted,m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data?.id===choiceId)).data.spellReflection1061;
+ assert.equal(proof.retaliation.damage,2);
+ assert.equal(proof.retaliation.hpAfter,4);
+ assert.deepEqual(proof.retaliation.deepWounds,{enemyId,applied:true,wardSpent:false,rolls:{}});
+ const commit=()=>a.wait(a.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,
+  fromRound:job.round,state}),m=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(m.type));
+ game.phase='World Phase';
+ assert.equal(Rule.play(game,proof),true);
+ W.activationStart(game,enemy);
+ const ctx=W.context(game,enemy),plan=W.A.actionPlan(ctx,W.B.chooseTarget(ctx));
+ assert.deepEqual(Rule.groups(game,plan),[{ability:offer.ability,targets:offer.targets}]);
+ W.applyPlan(game,enemy,plan,{filterEffects:(_,effects)=>effects.filter(effect=>effect.ability!==proof.ability)});
+ assert.deepEqual(Rule.retaliate(game,enemy),proof.retaliation);
+ Object.assign(game,{round:2,phase:'Hero Phase'});
+ assert.match((await commit()).data.reason,/exact approved Spell Reflection/);
+ game[Rule.proofField]={[choiceId]:proof};
+ const condition=enemy.statusDurations33628.Bleeding;
+ enemy.statusDurations33628.Bleeding={...condition,duration:'Until the start of its next activation.'};
+ assert.match((await commit()).data.reason,/approved Bloodletter Axe effects/);
+ enemy.statusDurations33628.Bleeding=condition;
+ const [hex]=plan.effects.filter(effect=>effect.ability===proof.ability);
+ assert.equal(W.apply(game,hex),true);
+ assert.match((await commit()).data.reason,/canceled Enemy ability/);
+ const target=W.S.body(game,'Aldric');
+ W.S.remove(target,'Weakened');
+ W.state(game).effects=W.state(game).effects.filter(effect=>effect.ability!==proof.ability);
+ const file=path.join(dir,name+'.json');fs.mkdirSync(file+'.tmp');
+ try{assert.match((await commit()).data.reason,/could not be saved/);}
+ finally{fs.rmdirSync(file+'.tmp');}
+ const rolledBack=(await b.canonical()).data.game;
+ assert.equal(one(rolledBack).hp,6);
+ assert.equal(rolledBack.heroRuntimeStates.Vaelis.hand[0].uid,card.uid);
+ const done=await commit();assert.equal(done.type,'ROUND_RESOLVE_ACK',done.data.reason);
+ const saved=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+ assert.equal(one(saved).hp,4);
+ assert.equal(one(saved).statusDurations33628.Bleeding.duration,'Until removed.');
+ assert.equal(W.S.has(W.S.body(saved,'Aldric'),'Weakened'),false);
+ assert.equal(saved[Rule.proofField],undefined);
+ assert.equal(saved.heroRuntimeStates.Vaelis.discard[0].uid,card.uid);
+ const credential=(await b.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+ const ended=once(b.ws,'close');b.ws.terminate();await ended;
+ const resumed=await connect(name,'Vaelis');
+ await resumed.wait(resumed.send('JOIN',{rejoinToken3321:credential}),m=>m.type==='ROOM_STATE');
+ const joined=(await resumed.canonical()).data.game;
+ assert.equal(one(joined).hp,4);
+ assert.equal(one(joined).statusDurations33628.Bleeding.duration,'Until removed.');
 });
