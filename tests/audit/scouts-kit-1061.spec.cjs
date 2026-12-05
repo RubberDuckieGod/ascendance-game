@@ -8,6 +8,9 @@ const {spawn}=require('node:child_process');
 const {once}=require('node:events');
 
 const cards=['L002','L003','L004'];
+// L049 is the mandatory Q003 Portal, preserved through ordinary Explore and saves.
+const portal='L049';
+const poolCards=[...cards,portal];
 const offered=cards.slice(0,2);
 const chosen=offered[1];
 const direction='N';
@@ -59,7 +62,7 @@ async function open(page){
  await ready(page);
 }
 
-async function fixture(page,{ids=cards,actions=3,attackOnly=0,remote=false}={}){
+async function fixture(page,{ids=poolCards,actions=3,attackOnly=0,remote=false}={}){
  return page.evaluate(({ids,actions,attackOnly,remote})=>{
   init('Q003',remote||attackOnly?['Aldric','Lyra']:['Aldric']);
   lobbySetMultiplayerControls('local','SCOUTFIXTURE','Aldric');
@@ -209,9 +212,9 @@ function pickRequest(page,token,args={},id){
 
 test('LT027 solo uses one Explore Action, restores the two-card choice and places the chosen Location once',async({page})=>{
  await open(page);
- await fixture(page,{ids:[unplaceable,...cards]});
+ await fixture(page,{ids:[unplaceable,...poolCards]});
  const before=await page.evaluate(progress);
- expect(before).toMatchObject({round:3,actions:3,kit:1,pool:[unplaceable,...cards],lootDiscard:[],locationDiscard:[]});
+ expect(before).toMatchObject({round:3,actions:3,kit:1,pool:[unplaceable,...poolCards],lootDiscard:[],locationDiscard:[]});
  expect(await page.evaluate(direction=>g.pool.slice(0,3).map(tile=>legal(tile,activePos()).some(row=>row.dir===direction)),direction)).toEqual([false,true,true]);
 
  await useKit(page);
@@ -223,7 +226,7 @@ test('LT027 solo uses one Explore Action, restores the two-card choice and place
  expect(await page.evaluate(progress)).toEqual(before);
 
  await pick(page);
- const paid={...before,actions:2,kit:0,pool:['L004'],locationDiscard:['L002'],lootDiscard:['LT027']};
+ const paid={...before,actions:2,kit:0,pool:['L004',portal],locationDiscard:['L002'],lootDiscard:['LT027']};
  expect(await page.evaluate(progress)).toEqual(paid);
  await reloadSolo(page,'Scout Kit placement');
  await expect(pagePlacements(page).first()).toBeVisible();
@@ -233,7 +236,7 @@ test('LT027 solo uses one Explore Action, restores the two-card choice and place
  await place(page);
  const tileKey=await page.evaluate(id=>Object.entries(g.tiles).find(([,tile])=>tile.id===id)?.[0],chosen);
  const placed=await page.evaluate(progress);
- expect({...placed,pool:placed.pool.sort()}).toEqual({...paid,pool:['L004',unplaceable],tiles:[...paid.tiles,chosen].sort()});
+ expect({...placed,pool:placed.pool.sort()}).toEqual({...paid,pool:['L004',unplaceable,portal],tiles:[...paid.tiles,chosen].sort()});
  expect(await page.evaluate(tileKey=>g.tiles[tileKey].visited,tileKey)).toBeFalsy();
  await page.locator('#board .tile[data-key="'+tileKey+'"] .tname').click();
  await page.waitForFunction(tileKey=>{
@@ -293,14 +296,14 @@ test('LT027 solo resumes a saved Scout’s Kit preparation without consuming ano
  await page.evaluate(()=>{g.scoutKitPrepared={hero:'Aldric',round:g.round}});
  await reloadSolo(page,'Legacy prepared Scout Kit');
  const before=await page.evaluate(progress);
- expect(before).toMatchObject({actions:3,kit:1,pool:cards,lootDiscard:[],locationDiscard:[]});
+ expect(before).toMatchObject({actions:3,kit:1,pool:poolCards,lootDiscard:[],locationDiscard:[]});
  await page.locator('#explore').click();
  await selectEdge(page);
  await expectOffer(page);
  expect(await page.evaluate(progress)).toEqual(before);
  await pick(page);
  expect(await page.evaluate(()=>g.scoutKitPrepared)).toBeFalsy();
- const paid={...before,actions:2,pool:['L004'],locationDiscard:['L002'],lootDiscard:['LT027']};
+ const paid={...before,actions:2,pool:['L004',portal],locationDiscard:['L002'],lootDiscard:['LT027']};
  expect(await page.evaluate(progress)).toEqual(paid);
  await place(page);
  expect(await page.evaluate(progress)).toEqual({...paid,tiles:[...paid.tiles,chosen].sort()});
@@ -318,7 +321,7 @@ test('LT027 room shares the chosen Explore, rejects foreign and forged choices, 
   await join(peer,code,'Lyra');
   await owner.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Aldric');
   const before=await owner.evaluate(progress);
-  expect(before).toMatchObject({round:3,actions:1,kit:1,pool:cards,lootDiscard:[],locationDiscard:[]});
+  expect(before).toMatchObject({round:3,actions:1,kit:1,pool:poolCards,lootDiscard:[],locationDiscard:[]});
 
   await useKit(owner);
   await selectEdge(owner);
@@ -345,7 +348,7 @@ test('LT027 room shares the chosen Explore, rejects foreign and forged choices, 
   await expectOffer(owner);
   expect(await owner.evaluate(progress)).toEqual(before);
   await pick(owner);
-  const paid={...before,actions:0,kit:0,pool:['L004'],locationDiscard:['L002'],lootDiscard:['LT027']};
+  const paid={...before,actions:0,kit:0,pool:['L004',portal],locationDiscard:['L002'],lootDiscard:['LT027']};
   const payment=await lastAck(owner,'EXPLORE_SCOUT_PICK_1061');
   expect(payment.result.pending).toMatchObject({kind:'explore',direction,tile:{id:chosen}});
   expect(await owner.evaluate(progress)).toEqual(paid);
@@ -395,6 +398,7 @@ test('LT027 room recovers an unpaid offer and a paid placement after browser sto
   await join(owner,code,'Aldric');
   await join(peer,code,'Lyra');
   const before=await owner.evaluate(progress);
+  expect(before).toMatchObject({round:3,actions:1,kit:1,pool:poolCards,lootDiscard:[],locationDiscard:[]});
 
   await useKit(owner);
   await selectEdge(owner);
@@ -418,7 +422,7 @@ test('LT027 room recovers an unpaid offer and a paid placement after browser sto
   await selectEdge(owner);
   await expectOffer(owner);
   await pick(owner);
-  const paid={...before,actions:0,kit:0,pool:['L004'],locationDiscard:['L002'],lootDiscard:['LT027']};
+  const paid={...before,actions:0,kit:0,pool:['L004',portal],locationDiscard:['L002'],lootDiscard:['LT027']};
   expect(await owner.evaluate(progress)).toEqual(paid);
   await expect.poll(()=>peer.evaluate(progress)).toEqual(paid);
   await closeOwnerBrowser(owner,peer);
