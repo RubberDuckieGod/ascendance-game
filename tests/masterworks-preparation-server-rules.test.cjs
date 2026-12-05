@@ -2267,3 +2267,61 @@ for(const configuredOrb of [false,true])test(`CR193 room ${configuredOrb?'settle
   await fs.rm(dir,{recursive:true,force:true});
  }
 });
+
+
+test('CR184 room owns the exact Armor across rollback, replay, strip and restart', {timeout:25000},async()=>{
+ const equipment=require('../public/equipment-instances-1061.js');
+ const dir=await fs.mkdtemp(path.join(os.tmpdir(),'asc-protective-rune-room-')),players=[];
+ let host;
+ try{
+  const game=fixture(),port=await reservePort(),file=path.join(dir,`${room}.json`);
+  for(const field of ['masterworksDowntime1061','masterworksDowntimeAuthority1061'])delete game.campaign[field];
+  game.campaign.professionMastery3280={Enchanting:4};
+  game.gold=50;
+  game.tiles['0,0'].facilities=['Enchanting Table'];
+  game.equipped.Aldric={Weapon:'EQ003',Armor:'EQ082',Accessory:[]};
+  game.inventory.Aldric=[item('LT069',2),item('LT061',1)];
+  assert.equal(legacy.act(game,'Aldric','Craft').error,undefined);
+  await fs.writeFile(file,JSON.stringify({state:{game,adventureStarted32723:true}}));
+  host=await startHost(dir,port);
+  const owner=await connect(port,'Aldric'),peer=await connect(port,'Lyra');
+  players.push(owner,peer);
+  const before=(await owner.state()).data.game,token=legacy.token(before);
+  const targets=legacy.craftState(before,'Aldric','CR184').targets;
+  assert.equal(targets.length,1);
+  assert.equal(targets[0].slot,'Armor');
+  const command={id:'paid-armor-rune',type:'CraftRecipe',op:'CRAFT_RECIPE',recipeId:'CR184',token,targetReference:targets[0].reference};
+  assert.match((await peer.command({...command,hero:'Aldric'})).data.reason,/own connected Hero/);
+  assert.match((await owner.command({...command,targetReference:'stale'})).data.reason,/selected Equipment changed/);
+  await fs.mkdir(file+'.tmp');
+  assert.match((await owner.command(command)).data.reason,/could not be saved/);
+  assert.deepEqual((await owner.state()).data.game,before);
+  await fs.rmdir(file+'.tmp');
+  const receipt=await owner.command(command);
+  assert.equal(receipt.type,'DOWNTIME_COMMAND_ACK',receipt.data.reason);
+  const mounted=receipt.data.result.attachment.targetId;
+  assert.equal(receipt.data.result.goldSpent,50);
+  const sync=await peer.wait(0,p=>p.type==='STATE'&&p.revision===receipt.revision);
+  assert.equal(equipment.protectiveRuneArmor(sync.data.game,'Aldric'),1);
+  assert.equal(sync.data.game.gold,0);
+  assert.equal(sync.data.game.actions,before.actions);
+  assert.deepEqual(sync.data.game.lootDiscard,['LT069','LT069','LT061']);
+  for(const player of players)player.socket.terminate();
+  await stopHost(host);
+  host=await startHost(dir,port);
+  const restored=await connect(port,'Aldric',owner.token);players.push(restored);
+  assert.equal(equipment.protectiveRuneArmor((await restored.state()).data.game,'Aldric'),1);
+  assert.equal((await restored.command(command)).data.duplicate,true);
+  const strip={id:'strip-armor-rune',op:'STRIP_CRAFTED_UPGRADE',type:'MasterworksStrip',token,targetId:mounted};
+  assert.equal((await restored.command(strip)).type,'DOWNTIME_COMMAND_ACK');
+  assert.equal((await restored.command(strip)).data.duplicate,true);
+  const after=(await restored.state()).data.game;
+  assert.equal(equipment.protectiveRuneArmor(after,'Aldric'),0);
+  assert.equal(after.equipped.Aldric.Armor,'EQ082');
+  assert.deepEqual(after.lootDiscard,['LT069','LT069','LT061']);
+  assert.equal(after.gold,0);
+ }finally{
+  for(const player of players)player.socket.terminate();
+  await stopHost(host);await fs.rm(dir,{recursive:true,force:true});
+ }
+});

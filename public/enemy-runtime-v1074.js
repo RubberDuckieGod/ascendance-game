@@ -287,8 +287,11 @@ async function resolveAttack(en,target,meta={}){
  const previous=enemyAttack;enemyAttack={en,targetId:target.id,meta:attack,mods,attack:Math.max(0,effAttack(en)+num(mods.attackBonus)+num(meta.attackBonus)),ignore:num(mods.ignoreArmor)+num(meta.ignoreArmor),before:heroCurrentHp(target.id)};S.breakConcealment(en);
  const armorFor=(id,baseArmor)=>{
   const ignoreArmor=enemyArmorIgnore322(en,p);
-  return Tower?.incomingArmor?.(gg,id,{baseArmor,ignoreArmor,ranged,defenseSuppressed:suppressed(id)})??
-   {armor:Math.max(0,baseArmor-ignoreArmor),coverSource:null};
+  const defenseSuppressed=suppressed(id);
+  const runeArmor=defenseSuppressed?0:globalThis.ascEquipmentInstances1061?.protectiveRuneArmor?.(gg,id)||0;
+  const attackArmor=baseArmor+runeArmor;
+  return Tower?.incomingArmor?.(gg,id,{baseArmor:attackArmor,ignoreArmor,ranged,defenseSuppressed})??
+   {armor:Math.max(0,attackArmor-ignoreArmor),coverSource:null};
  };
  const reportCover=(id,source)=>{if(source)log(`Tower Shield — Cover: ${heroDisplayName(id)} gains +1 Armor against this ranged Attack.`)};
  try{
@@ -309,13 +312,14 @@ async function resolveAttack(en,target,meta={}){
    if(!suppressed(target.id)&&ironLongswordParryAvailable(target.id,en)){dmg=Math.max(0,dmg-1);g[`parryUsed_${target.id}`]=g.round;log(`IRON LONGSWORD — Parry (equipment ability): ${target.name} automatically reduces melee damage by 1; no Action is spent.`)}
    if(target.id==='Aldric'){
     log(`${en.name} targets Aldric. Reaction window: Before Damage is applied.`);
-    const reaction=await aldricDefense(en,die,dmg);
-    if(reaction)dmg=Math.max(1,die+atk-armorFor('Aldric',aldricArmor()+num(reaction.bonus)+shieldWall).armor);
+    const reaction=await aldricDefense(en,die,dmg,{armor,attack:atk});
+    const effectiveArmor=reaction?armorFor('Aldric',aldricArmor()+num(reaction.bonus)+shieldWall).armor:armor;
+    if(reaction)dmg=Math.max(1,die+atk-effectiveArmor);
     dmg=seraphineIntercession('Aldric',sanctuaryReduce('Aldric',dmg));
     const blocked=await resolvedHeroDamage(en,p,target,dmg);
     resolvedAttack=true;
     dmg=blocked.dealt;
-    log(`${en.name}: ${die} + Attack ${atk} − Aldric Armor ${aldricArmor()}${reaction?` − ${reaction.name} (+${reaction.bonus} Armor)`:''} = ${dmg} damage.`);
+    log(`${en.name}: ${die} + Attack ${atk} − Aldric Armor ${effectiveArmor}${reaction?` (${reaction.name} included)`:''} = ${dmg} damage.`);
     if(reaction?.name==='Brace'&&dmg>2&&en.hp>0)await braceCounter(en,reaction,blocked.before,blocked.after);
    }
    else if(target.id==='Seraphine'){
@@ -341,7 +345,7 @@ async function resolveAttack(en,target,meta={}){
         reportCover('Aldric',redirected.coverSource);
         let d2=Math.max(1,die+currentAtk-redirected.armor);
         d2=(await resolvedHeroDamage(en,p,heroTarget('Aldric'),d2,{mark:false})).dealt;
-        log(`${en.name}: redirected to Aldric by ${protect.kind}. ${die} + Attack ${currentAtk} − Aldric Armor ${aldricArmor()}${protect.bonus?` − ${protect.kind} (+${protect.bonus} Armor)`:''} = ${d2} damage.`);
+        log(`${en.name}: redirected to Aldric by ${protect.kind}. ${die} + Attack ${currentAtk} − Aldric Armor ${redirected.armor} = ${d2} damage.`);
         if(protect.kind==='Last Bastion'){drawHeroCards(1);log('Last Bastion: Aldric prevented damage to Lyra and draws 1 card.')}
       }else{
         lyraDmg=await lyraAfterAttackWindow(en,lyraDmg);lyraDmg=sanctuaryReduce('Lyra',lyraDmg);lyraDmg=seraphineIntercession('Lyra',lyraDmg);
@@ -615,11 +619,11 @@ function chooseLyraTiming({enemy,lyraStage,cardUid,before,after,damage,canDraw,c
   lyraStage,cardUid,before,after,damage,canDraw,canExpose,priorId,hand:hand?.map(card=>({uid:card.uid}))});
  return wait;
 }
-async function aldricDefense(en,die,damage){
+async function aldricDefense(en,die,damage,calculation){
  const brace=findHandCard('Brace');
  const game=G(),generalActions=num(game.actions)-num(game.attackOnlyActions);
  if(!online()||!window.ascRoomPhaseWorker33625?.executing?.()||!en.roomEnemyId3301||!brace?.uid||generalActions<2){
-  return reactionWindow(en,die,damage);
+  return reactionWindow(en,die,damage,calculation);
  }
  if(S.actionError(game,{duringTurn:false}))return null;
  const shield=findHandCard('Raise Shield');

@@ -2264,9 +2264,10 @@ function downtimePublic33622(r){
  if(masterworksDowntimeCapability1061.enabled(game)){
   downtime.preparation=masterworksPreparation1061.state(game);
   downtime.knownBlueprints=Array.isArray(game.campaign.knownBlueprints)?clone3301(game.campaign.knownBlueprints):[];
-  downtime.forge=clone3301(game.campaign[masterworksForge1061.field]||null);
   downtime.reconnaissance=masterworksRecon1061.publicState(game);
  }
+ if(game?.campaign?.[masterworksForge1061.field]||masterworksDowntimeCapability1061.enabled(game))
+  downtime.forge=clone3301(game.campaign[masterworksForge1061.field]||null);
  return {downtime,resource:resourcePublic3310(r)};
 }
 const preparationFields1061=[masterworksPreparation1061.preparationKey,masterworksPreparation1061.runeChapelAccessKey,
@@ -3914,7 +3915,7 @@ wss.on('connection',ws=>{
   }
   if(m.type==='DOWNTIME_COMMAND'){
    const cmd=m.data||{},id=String(cmd.id||''),hero=String(cmd.hero||''),token=String(cmd.token||''),type=String(cmd.type||''),profession=String(cmd.profession||''),op=String(cmd.op||'ACTIVITY'),recipeId=String(cmd.recipeId||''),g=gameFromRoom3300(r);
-   const {craftSite,useIronwood}=cmd;
+   const {craftSite,useIronwood,targetReference,targetId}=cmd;
    const reject=reason=>send(ws,{type:'DOWNTIME_COMMAND_REJECTED',room:rn,from:'SERVER',revision:r.revision,data:{id,reason,...downtimePublic33622(r)}});
    if(!g||!r.adventureStarted){reject('Adventure is not active.');return}
    if(!id||id.length>200||['__proto__','constructor','prototype'].includes(id)){reject('A valid Downtime command id is required.');return}
@@ -3922,12 +3923,19 @@ wss.on('connection',ws=>{
    if(craftSite!==undefined&&(op!=='CRAFT_RECIPE'||!['L088','L089','L107'].includes(craftSite)||
       craftSite==='L088'&&downtime33622.recipe(recipeId)?.tool!=='Master Workbench')){reject('Choose an authorized crafting site.');return}
    if(useIronwood!==undefined&&(op!=='CRAFT_RECIPE'||typeof useIronwood!=='boolean')){reject('Choose a valid crafting material option.');return}
-   const legacy=op==='ACTIVITY'||op==='CRAFT_RECIPE',modern=masterworksDowntimeCapability1061.enabled(g);
+   const runeCraft=op==='CRAFT_RECIPE'&&downtime33622.isRunicEquipmentUpgrade(recipeId),runeStrip=op==='STRIP_CRAFTED_UPGRADE';
+   if(runeCraft?(typeof targetReference!=='string'||!targetReference||targetReference.length>2500):targetReference!==undefined){
+    reject('Choose the exact Equipment to etch.');return;
+   }
+   if(runeStrip&&(typeof targetId!=='string'||!targetId||targetId.length>120)){
+    reject('Choose the exact Equipment to strip.');return;
+   }
+   const legacy=op==='ACTIVITY'||op==='CRAFT_RECIPE'||runeStrip,modern=masterworksDowntimeCapability1061.enabled(g);
    const typed=legacy||!modern?null:typedDowntime1061(op,type,cmd,token);
    if(!legacy&&!typed){
     reject(op==='PREPARATION'?'Choose an authorized preparation activity.':'Choose an authorized Downtime operation.');return;
    }
-   const signature=JSON.stringify(typed?[hero,op,type,typed.choice]:[hero,token,op,type,profession,recipeId,...(craftSite?[craftSite]:[]),...(useIronwood?['ironwood']:[])]);
+   const signature=JSON.stringify(typed?[hero,op,type,typed.choice]:[hero,token,op,type,profession,recipeId,...(craftSite?[craftSite]:[]),...(useIronwood?['ironwood']:[]),...(runeCraft?[targetReference]:[]),...(runeStrip?[targetId]:[])]);
    const receipts=g.downtimeAuthority33622?.commands||{},receipt=Object.hasOwn(receipts,id)?receipts[id]:null;
    if(receipt){
     if(receipt.signature!==signature){reject('That command id was already used for another Downtime choice.');return}
@@ -3937,14 +3945,15 @@ wss.on('connection',ws=>{
    const expectedToken=typed?masterworksPreparation1061.token(g):downtime33622.token(g);
    if(token!==expectedToken){reject('This Downtime has changed. Choose an Activity from the current Downtime.');return}
    // Commit crafting inputs, output, and its replay receipt only after the save succeeds.
-   const staged=typed||op==='CRAFT_RECIPE'||(modern&&op==='ACTIVITY'&&['Gather','Research'].includes(type));
+   const staged=typed||op==='CRAFT_RECIPE'||runeStrip||(modern&&op==='ACTIVITY'&&['Gather','Research'].includes(type));
    ensureResourceStore3310(r);
    const next=staged?clone3301(r.latestState):r.latestState,game=next.game;
-   const options={craftSite,useIronwood,random:()=>crypto.randomInt(0,0x100000000)/0x100000000,now:()=>new Date().toISOString()};
+   const options={craftSite,useIronwood,targetReference,commandId:id,random:()=>crypto.randomInt(0,0x100000000)/0x100000000,now:()=>new Date().toISOString()};
    let result;
    const villageService=op==='VILLAGE_SERVICES';
    if(villageService)result=withEnemyRules1074(game,()=>typed.apply(game,hero,typed.choice));
    else if(typed)result=typed.apply(game,hero,typed.choice,{resourceSequence:r.resourceSeq3310});
+   else if(runeStrip)result=masterworksForge1061.stripCrafted(game,hero,{commandId:id,targetId});
    else result=op==='CRAFT_RECIPE'?downtime33622.craft(game,hero,recipeId,options):downtime33622.act(game,hero,type,profession,options);
    if(result.error){reject(result.error);return}
    rememberDowntime33622(game,id,{signature,result:clone3301(result)});
@@ -4083,7 +4092,9 @@ wss.on('connection',ws=>{
    const extraReaction=extraTurnSource?prepareGarrukExtraTurn1061(r,rn,ws,cmd,extraTurnSource):null;
    if(extraReaction?.waiting)return;
    if(extraReaction?.error){reject(extraReaction.error);return}
-   const mechanicsBaseline1061=predatorMark||extraReaction?.pending||chooseArrow||bowObjectAttack||prepareFletching||prepareOil||fletchingObjectAttack||saintIcon1061||worldTreeHeart1061||quickStrikeMove||shadowStepMove||firstVisitMove||startOwlbearHunt||owlbearHunt1061.record(g)?.stage==='hunting'||strongboxOpen1061||sabotage1061||rallyingPresence||firstVisitReward1061||startFinale1061||continueFinale1061||beastLore1061||ancientOakChoice||perfectForm1061||worldrootSeed1061||beastRewardClaim||clearBeastWebs||beastCombatActive||q033ForgeNode1074||q035Lift1074||q038Herbalist1074||q039Vein1074||sampleInspect33624?
+   const runicFirstVisit=!!(fv&&cmd.feature==='L129'&&cmd.action==='pick'&&
+    String(g.firstVisit1061?.entries?.L129?.pending?.choices?.[cmd.indices?.[0]]||'').startsWith('craft-rune:'));
+   const mechanicsBaseline1061=runicFirstVisit||predatorMark||extraReaction?.pending||chooseArrow||bowObjectAttack||prepareFletching||prepareOil||fletchingObjectAttack||saintIcon1061||worldTreeHeart1061||quickStrikeMove||shadowStepMove||firstVisitMove||startOwlbearHunt||owlbearHunt1061.record(g)?.stage==='hunting'||strongboxOpen1061||sabotage1061||rallyingPresence||firstVisitReward1061||startFinale1061||continueFinale1061||beastLore1061||ancientOakChoice||perfectForm1061||worldrootSeed1061||beastRewardClaim||clearBeastWebs||beastCombatActive||q033ForgeNode1074||q035Lift1074||q038Herbalist1074||q039Vein1074||sampleInspect33624?
     {...scoutRoomBaseline1061(r),mechanicsCommands33621:new Set(r.mechanicsCommands33621),snareLocations33622:r.snareLocations33622}:null;
    let result;
    if(extraTurnSource){
@@ -4097,7 +4108,7 @@ wss.on('connection',ws=>{
     else if(clearBeastWebs)result=encounterEffects1070.clearSpiderWebs(trial,hero,cmd.receipt);
     else if(ancientOakChoice)result=withEnemyRules1074(trial,()=>firstVisit1061.chooseOak(trial,hero,cmd.choice||{},{random:()=>crypto.randomInt(0,0x100000000)/0x100000000}));
     else if(firstVisitReward1061)result=withEnemyRules1074(trial,()=>firstVisitCache1061.chooseReward(trial,hero,cmd,{random:()=>crypto.randomInt(0,0x100000000)/0x100000000}));
-    else if(fv){try{result=withEnemyRules1074(trial,()=>firstVisit1061.execute(trial,hero,cmd,{turnHero:t.turnHero,requireActive:true,random:Math.random}))}catch(_){result={error:'Invalid or expired First Visit choice.'}}if(!result.error){result.patchChanged=true;
+    else if(fv){try{result=withEnemyRules1074(trial,()=>firstVisit1061.execute(trial,hero,cmd,{turnHero:t.turnHero,requireActive:true,commandId:id,random:Math.random}))}catch(_){result={error:'Invalid or expired First Visit choice.'}}if(!result.error){result.patchChanged=true;
       if(result.fvMove){const m=result.fvMove,[fx,fy]=m.from.split(',').map(Number),[x,y]=m.to.split(',').map(Number);partyResourceSources1058.migrate(trial);partyResourceSources1058.witnessStart(trial,m.hero,{x:fx,y:fy},{x,y},resourceDie1058);C1058.entry(trial,m.hero,{x:fx,y:fy},{x,y},resourceDie1058,{forced:false,commandId:id});C1058.escortArrival(trial,m.hero);healingSummons33627.entryPassives(trial,[m.hero],m.to,{}, {random:Math.random,actor:hero},hero);const entry=healingSummons33627.makeEntryReceipt(trial,m.hero,m.to,{commandId:id+'-entry'});if(entry)trial.healingEntries33627[m.hero].firstVisit1063=true;else if(trial.tiles[m.to]?.visited&&firstVisit1061.catalog[trial.tiles[m.to].id]?.campaign)firstVisit1061.entry(trial,m.to,m.hero);}
       if(result.fvDamage?.length){const encounterBefore=encounterCompletion33627.capture(g),beforeBattles=C1058.battleBefore(trial),beforeEvidence=partyResources1058.balances(trial).evidence;partyResourceSources1058.combat(trial,result.fvDamage);C1058.evidenceGain(trial,beforeEvidence,'combat');C1058.afterCombat(trial,beforeBattles);partyResourceSources1058.exposeKiller(trial);encounterCompletion33627.closeDefeated(trial,encounterBefore,{actor:hero,commandId:id,applied:result.fvDamage});}
      }
@@ -4438,7 +4449,7 @@ wss.on('connection',ws=>{
    r.resourceSeq3310=Number(r.resourceSeq3310||0)+1;r.latestState.resourceAuthority3310={version:ROOM_RESOURCE_VERSION_3310,seq:r.resourceSeq3310};r.latestState.game.resourceAuthority3310={...r.latestState.resourceAuthority3310};r.heroSeq3303=Number(r.heroSeq3303||0)+1;r.latestState.heroAuthority3303={version:ROOM_HERO_VERSION_3303,seq:r.heroSeq3303};r.latestState.game.heroAuthority3303={...r.latestState.heroAuthority3303};r.revision=(r.revision||0)+1;
    if(!saveRoomState(rn,r.latestState)&&mechanicsBaseline1061){
     Object.assign(r,mechanicsBaseline1061);
-    const action=extraReaction?.pending?'extra-turn damage Reaction':chooseArrow?'Living Arrow choice':bowObjectAttack?'Living Arrow Attack':prepareOil?'Goblinbane Oil preparation':prepareFletching?'Owlbear Fletching preparation':fletchingObjectAttack?'Owlbear Fletching Attack':saintIcon1061?'Saint’s Icon use':worldTreeHeart1061?'Heart of the World Tree use':quickStrikeMove?'Quick Strike decision':firstVisitMove?'First Visit Move':startOwlbearHunt?'Owlbear Hunt':result.owlbearHuntVictory1061?'Owlbear Hunt victory':q005Crates1061?'Supply Crate action':q010Mine1061?'Mine Collapse Charge action':rallyingPresence?'Rallying Presence use':startFinale1061||continueFinale1061?'Perfect Finale action':ancientOakChoice?'Ancient Oak choice':worldrootSeed1061?'Worldroot Seed use':firstVisitReward1061?`${firstVisitReward1061.label} reward`:beastRewardClaim?'Warg Hunt reward':clearBeastWebs?'Spider Webs action':beastCombatActive?'Encounter action':beastLore1061?'Beast Lore play':perfectForm1061?'Perfect Form play':q033ForgeNode1074?'Forge Node interaction':q035Lift1074?'Core Lift trip':q038Herbalist1074?'Q038 objective action':q039Vein1074?'Root Vein action':sampleInspect33624?'Blightheart Sample inspection':'Strongbox opening';
+    const action=runicFirstVisit?'Spirit Court Equipment etching':extraReaction?.pending?'extra-turn damage Reaction':chooseArrow?'Living Arrow choice':bowObjectAttack?'Living Arrow Attack':prepareOil?'Goblinbane Oil preparation':prepareFletching?'Owlbear Fletching preparation':fletchingObjectAttack?'Owlbear Fletching Attack':saintIcon1061?'Saint’s Icon use':worldTreeHeart1061?'Heart of the World Tree use':quickStrikeMove?'Quick Strike decision':firstVisitMove?'First Visit Move':startOwlbearHunt?'Owlbear Hunt':result.owlbearHuntVictory1061?'Owlbear Hunt victory':q005Crates1061?'Supply Crate action':q010Mine1061?'Mine Collapse Charge action':rallyingPresence?'Rallying Presence use':startFinale1061||continueFinale1061?'Perfect Finale action':ancientOakChoice?'Ancient Oak choice':worldrootSeed1061?'Worldroot Seed use':firstVisitReward1061?`${firstVisitReward1061.label} reward`:beastRewardClaim?'Warg Hunt reward':clearBeastWebs?'Spider Webs action':beastCombatActive?'Encounter action':beastLore1061?'Beast Lore play':perfectForm1061?'Perfect Form play':q033ForgeNode1074?'Forge Node interaction':q035Lift1074?'Core Lift trip':q038Herbalist1074?'Q038 objective action':q039Vein1074?'Root Vein action':sampleInspect33624?'Blightheart Sample inspection':'Strongbox opening';
     reject(`The ${action} could not be saved. Retry the same action.`);return;
    }
    const acknowledge=()=>send(ws,{type:'MECHANICS_COMMAND_ACK',room:rn,from:'SERVER',data:{id,result,turn:turnPublic3300(r)}});

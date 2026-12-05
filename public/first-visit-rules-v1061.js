@@ -15,6 +15,7 @@ const plans=Object.fromEntries(Object.entries(rawPlans).map(([id,raw])=>['L'+id,
 const clone=v=>v==null?v:JSON.parse(JSON.stringify(v));
 const merchant=()=>dep('./merchant-terrain-rules-33627.js','ascMerchantTerrainRules33627');
 const crafting=()=>dep('./downtime-rules-33622.js','ascDowntimeRules33622');
+const enhancedEquipment=row=>dep('./equipment-instances-1061.js','ascEquipmentInstances1061')?.isMarked(row);
 const encounterRules=()=>dep('./encounter-deck-rules-33624.js','ascEncounterDeckRules33624');
 const encounterEffects=()=>dep('./encounter-effects-v1070.js','ascEncounterEffects1070');
 const materialStock=()=>dep('./masterworks-downtime-rules-1061.js','ascMasterworksDowntime1061');
@@ -175,7 +176,7 @@ function returnStock(g,rec,kind,id){const t=g.tiles?.[rec.key],site=g.campaign?.
 function eqCount(g,h,id){return cards(g.inventory?.[h]).filter(x=>x.kind==='equipment'&&x.id===id).reduce((n,x)=>n+Number(x.qty||0),0)+Object.values(g.equipped?.[h]||{}).flat().filter(x=>x===id).length}
 function canTake(g,h,id,kind){return kind==='loot'?canCarry(g,h,id):!!commonDef(id,kind)&&eqCount(g,h,id)===0}
 function addKind(g,h,id,kind){if(kind==='loot')return addLoot(g,h,id);if(!canTake(g,h,id,kind))return false;g.inventory??={};(g.inventory[h]??=[]).push({key:'equipment:'+id,kind,id,qty:1});return true}
-function removeKind(g,h,id,kind){if(kind==='loot')return removeLoot(g,h,id);const rows=cards(g.inventory?.[h]),i=rows.findIndex(x=>x.kind===kind&&x.id===id&&x.qty>0&&!x.broken&&!x.quest&&!x.cursed&&!x.bound);if(i<0)return false;if(--rows[i].qty===0)rows.splice(i,1);return true}
+function removeKind(g,h,id,kind){if(kind==='loot')return removeLoot(g,h,id);const rows=cards(g.inventory?.[h]),i=rows.findIndex(x=>x.kind===kind&&x.id===id&&x.qty>0&&!enhancedEquipment(x)&&!x.broken&&!x.quest&&!x.cursed&&!x.bound);if(i<0)return false;if(--rows[i].qty===0)rows.splice(i,1);return true}
 function priceFor(g,rec,h,id,kind,off,min){const d=commonDef(id,kind),c=g.campaign||{};let cost=listed(d),marks=[];
  const key=[c.activeEvent||'NONE',c.day||0,c.currentQuest||'NONE',c.history?.length||0].join(':'),used=c.repPerks3360?.downtime?.[key]||{},scores=c.factionReputation3342||{};
  if(c.downtime){for(const [yes,mark]of [[Number(g.reputation||0)>=1,'generalFriendlyBuy'],[Number(scores.freewake||0)>=1&&Number(rec.id.slice(1))>=162&&Number(rec.id.slice(1))<=167,'freewakeFriendlyBuy'],[Number(scores.sunspireConcord||0)>=1&&Number(rec.id.slice(1))>=199,'concordFriendlyService'],[Number(scores.lanternApothecary||0)>=1&&Number(rec.id.slice(1))>=125&&Number(rec.id.slice(1))<=131&&d?.consumable,'lanternFriendlyBuy']])if(yes&&!used[mark]){cost=Math.max(0,cost-5);marks.push(mark)}}
@@ -187,7 +188,7 @@ function serviceChoices(g,rec,h){if(!serviceAvailable(g,rec)||!live(g,h)||siteKe
  const out=[],gold=Number(g.gold||0),id=rec.id,b=status().body(g,h),st=stocked(g,rec,'loot'),eq=stocked(g,rec,'equipment'),add=(key,label,extra={})=>out.push({key,label,...extra}),can=(x,k='loot')=>stocked(g,rec,k).includes(x)&&canTake(g,h,x,k);
  const buy=(x,k,price)=>{const q=typeof price==='number'?{price}:price;if(can(x,k)&&gold>=q.price)add('buy:'+k+':'+x,'Take '+merchant().definition(x,k).name+' — '+q.price+' Gold',{type:'buy',id:x,kind:k,...q})};
  const sell=(x,price)=>{if(countItem(g,h,x)>0&&commonDef(x)&&!cards(g.inventory?.[h]).find(r=>r.id===x&&(r.quest||r.bound||r.cursed)))add('sell:'+x,'Sell '+commonDef(x).name+' for '+price+' Gold',{type:'sell',id:x,kind:'loot',price})};
- const exchange=(x,y,kind='loot')=>{const owned=cards(g.inventory?.[h]).some(r=>r.id===x&&r.kind===kind&&r.qty>0&&!r.broken&&!r.cursed&&!r.bound&&!r.quest);if(x!==y&&owned&&can(y,kind))add('exchange:'+kind+':'+x+':'+y,'Exchange '+commonDef(x,kind).name+' for '+commonDef(y,kind).name,{type:'exchange',give:x,id:y,kind})};
+ const exchange=(x,y,kind='loot')=>{const owned=cards(g.inventory?.[h]).some(r=>r.id===x&&r.kind===kind&&r.qty>0&&!enhancedEquipment(r)&&!r.broken&&!r.cursed&&!r.bound&&!r.quest);if(x!==y&&owned&&can(y,kind))add('exchange:'+kind+':'+x+':'+y,'Exchange '+commonDef(x,kind).name+' for '+commonDef(y,kind).name,{type:'exchange',give:x,id:y,kind})};
  const defer=(who=h)=>add('defer','Record benefit for the immediately next Quest',{type:'defer',hero:who});
  const grantGold=n=>add('gold','Gain '+n+' Party Gold',{type:'gold',amount:n});
  const cleanse=(names,cost,all=false)=>{const have=names.filter(x=>flag(b,x));if(gold<cost||!have.length)return;if(all)add('cleanse:all','Remove '+have.join(' and ')+' — '+cost+' Gold',{type:'cleanse',statuses:have,price:cost});else for(const x of have)add('cleanse:'+x,'Remove '+x+' — '+cost+' Gold',{type:'cleanse',statuses:[x],price:cost})};
@@ -200,6 +201,15 @@ function serviceChoices(g,rec,h){if(!serviceAvailable(g,rec)||!live(g,h)||siteKe
  case'L073':for(const x of eq.filter(x=>commonDef(x,'equipment').slot==='Armor'))buy(x,'equipment',priceFor(g,rec,h,x,'equipment',10,5));break;
  case'L075':sell('LT038',10);sell('LT031',5);break;
  case'L088':case'L129':for(const q of crafting()?.firstVisitRecipes?.(g,h,id)||[]){
+  if(q.targets?.length){
+   for(const target of q.targets){
+    const d=commonDef(target.itemId,'equipment'),where=target.slot||'Carried';
+    const selection=[q.recipeId,target.source,target.slot||'inventory',target.index,target.itemId].join(':');
+    add('craft-rune:'+selection,`Craft ${q.resultName} on ${d?.name||target.itemId} (${where}) — ${q.goldSpent} Gold`,
+     {type:'craft',recipeId:q.recipeId,targetReference:target.reference});
+   }
+   continue;
+  }
   const option=q.ironwood?':ironwood':'';
   add('craft:'+q.recipeId+option,'Craft '+q.resultName+(q.ironwood?' with Ironwood':'')+' — '+q.goldSpent+' Gold',{type:'craft',recipeId:q.recipeId,useIronwood:!!q.ironwood});
  }break;
@@ -236,7 +246,7 @@ function applyService(g,rec,h,q,env){const s=campaignState(g),pay=n=>{g.gold=Num
  case'gamble':{pay(5);const die=1+Math.floor(rand(env)()*6),gain=rec.id==='L165'?die>=6?15:die>=3?10:0:die>=4?10:0;g.gold+=gain;log(g,'FIRST VISIT: rolled '+die+'; gained '+gain+' Gold.');break}
  case'cleanse':pay(q.price);for(const x of q.statuses)status().remove(status().body(g,h),x);break;
  case'defer':pay(q.price);s.deferred[rec.id]={hero:q.hero,acceptedScope:scope(g),state:'pending'};break;
- case'craft':{const result=crafting()?.firstVisitCraft?.(g,h,q.recipeId,rec.id,{useIronwood:q.useIronwood});if(!result||result.error)return {error:result?.error||'Crafting is no longer legal.'};break}
+ case'craft':{const result=crafting()?.firstVisitCraft?.(g,h,q.recipeId,rec.id,{useIronwood:q.useIronwood,targetReference:q.targetReference,commandId:env.commandId});if(!result||result.error)return {error:result?.error||'Crafting is no longer legal.'};break}
  default:return {error:'Unknown service.'}
  }return {resolved:true}
 }
