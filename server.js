@@ -4694,7 +4694,7 @@ function arcaneFocusReactionUsed1061(job,encounter){
 function phaseShiftChoice1061(r,rn,ws,id,cmd,g,reject){
  const rule=phaseShift1061,job=equipmentReactionJob1061(r,ws,cmd,g),request=cmd.phaseShift1061;
  if(!job||cmd.targetId!==rule.hero||!request||request.enemyId!==cmd.sourceUid){
-  reject('Phase Shift requires Vaelis’s choice during the current Enemy Attack.');return;
+  reject('Phase Shift requires Vaelis’s choice during the current Enemy damage.');return;
  }
  const decline=()=>send(ws,{type:'ENEMY_CHOICE_RESULT1074',room:rn,from:'SERVER',data:{id,hero:rule.hero,optionId:'decline'}});
  const plays=job.phaseShiftPlays1061??=new Map();
@@ -4704,9 +4704,20 @@ function phaseShiftChoice1061(r,rn,ws,id,cmd,g,reject){
  }
  const immediate=job===r.enemyActivation1074,immediateEnemy=immediate?enemyWorld1074.find(g,job.enemyId,false)?.en.roomEnemyId3301:null;
  if(immediate&&!immediateEnemy){decline();return;}
- const blink=phaseBlinkPlays1061(job).find(play=>play.hitId===request.hitId&&play.enemyId===request.enemyId);
- const proof=phaseShiftRoom1061.offer(g,request,{immediateEnemy,prior:phaseArcaneReactions1061(job),
-  position:job.vaelisReactionPosition1061,blink,redirect:job.holdTheLine1061?.get(request.hitId),withRules:withEnemyRules1074});
+ const context={immediateEnemy,prior:phaseArcaneReactions1061(job),position:job.vaelisReactionPosition1061,
+  redirect:job.holdTheLine1061?.get(request.hitId),withRules:withEnemyRules1074};
+ let proof;
+ if(Object.hasOwn(request,'directEffect')){
+  if(enemyWorld1074.isFinalObjectiveAttack(job.effect)){decline();return;}
+  const original=r.enemyChoices1074.get(request.resonantTollChoiceId),direct=request.directEffect;
+  const fingerprint=JSON.stringify(['H003-011',request.enemyId,direct?.activationToken,direct?.ability]);
+  const aegis=[...(job.elaraDefensePlays1061?.values()||[])].some(accepted=>accepted.fingerprint===fingerprint);
+  proof=phaseShiftRoom1061.offerDirect(g,request,{...context,aegis,redirectCost:holdTheLinePaid1061(job,rule.hero),
+   originalChoice:original?.jobToken===job.token?original:null});
+ }else{
+  const blink=phaseBlinkPlays1061(job).find(play=>play.hitId===request.hitId&&play.enemyId===request.enemyId);
+  proof=phaseShiftRoom1061.offer(g,request,{...context,blink});
+ }
  if(!proof){decline();return;}
  const {phase}=proof,enemy=enemyWorld1074.find(g,request.enemyId,false).en;
  const price=(amount)=>`${amount} Action${amount===1?'':'s'}`;
@@ -4733,7 +4744,7 @@ function validatePhaseShift1061(job,before,next,{immediate=false}={}){
      !mayReshuffle&&[...zones.hand,...zones.deck].some(row=>row.uid===cardUid))return 'Vaelis must discard the approved physical Phase Shift.';
   if(staffEncounter&&enemyWorld1074.scope(before)===enemyWorld1074.scope(next))caster.apprenticeStaffUsedEncounter32611=staffEncounter;
  }
- const totalCost=phaseArcaneReactions1061(job).reduce((sum,play)=>sum+(play.cost??1)+(play.moveCost||0),0);
+ const totalCost=phaseArcaneReactions1061(job).reduce((sum,play)=>sum+(play.cost??1)+(play.moveCost||0),holdTheLinePaid1061(job,rule.hero));
  if(immediate&&getHeroActions3300(next,rule.hero)>getHeroActions3300(before,rule.hero)-totalCost)
   return 'Vaelis must pay the approved Phase Shift actions.';
  const [lastId,last]=[...plays].at(-1);

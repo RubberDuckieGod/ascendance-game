@@ -655,8 +655,10 @@ async function begin(en,{immediate=false}={}){
   const effects=opts.filterEffects(en,plan.effects),toll=effects.find(drowningToll);
   if(toll){
    const redirected=await namedHoldTheLine1061(game,en,toll,{minimumHealth:opts.healthFloor?.(toll)});
-   if(redirected)effects[effects.indexOf(toll)]=redirected;
-   const hero=(redirected||toll).targetId,before=heroCurrentHp(hero);
+   const actual=redirected||toll;
+   const pendingToll=await phaseShiftTollDamage1061(game,en,toll,actual,opts);
+   effects.splice(effects.indexOf(toll),1,...(pendingToll?[pendingToll]:[]));
+   const hero=actual.targetId,before=heroCurrentHp(hero);
    const result=W.applyPlan(game,en,{...plan,effects},{...opts,filterEffects:undefined});
    const after=heroCurrentHp(hero);
    if(after<before)await lastCitadelReaction1061(game,en,hero,{before,after,directEffect:toll});
@@ -1152,12 +1154,33 @@ async function phaseShiftAttackChoice1061(game,en,damage,range){
  const turn=commander?enemyTurnHistory1061.get(commander):enemyTurns.findLast(entry=>entry.enemy===en);
  const hitId=enemyHitId1061(en,turn),phaseTxnId=equipmentPhaseId(),route=enemyEntryRoutes1074.get(en);
  if(!hitId)return null;
+ if(room&&(!online()||!phaseTxnId||!en.roomEnemyId3301||turn?.game!==game))return null;
+ const witness={enemyId,enemyKey:source.key,hitId,roll:enemyAttack.lastDie,
+  ...(commander?{command:order.proof}:route?.token===phaseTxnId?{route:route.keys}:{})};
+ return resolvePhaseShift1061(game,en,offer,witness,phaseTxnId,()=>blinkAttackApplies1061(game,en,range));
+}
+async function phaseShiftTollDamage1061(game,en,original,effect,opts,resonantTollChoiceId){
+ const rule=window.ascPhaseShift1061,source=W.find(game,en,false);
+ if(!rule||effect.targetId!==rule.hero||effect.type!=='damage'||effect.unavoidable||!source)return effect;
+ const room=boundObjectiveRoom(),phaseTxnId=equipmentPhaseId();
+ if(room&&(!online()||!phaseTxnId||!en.roomEnemyId3301))return effect;
+ const incoming={damageType:effect.damageType,minimumHealth:opts.healthFloor?.(effect)};
+ const offer=rule.offer(game,effect.amount,undefined,{arrowsMove:!room,preview:()=>S.heroDamage(copy(game),rule.hero,effect.amount,incoming)});
+ if(!offer)return effect;
+ const route=enemyEntryRoutes1074.get(en);
+ const witness={enemyId:en.roomEnemyId3301||source.uid,enemyKey:source.key,hitId:window.ascKnightsLongsword1061.directHitId(original),
+  directEffect:original,resonantTollChoiceId,...(route?.token===phaseTxnId?{route:route.keys}:{})};
+ const shift=await resolvePhaseShift1061(game,en,offer,witness,phaseTxnId);
+ if(!shift)return effect;
+ return shift.reduced?{...effect,amount:shift.reduced}:null;
+}
+async function resolvePhaseShift1061(game,en,offer,witness,phaseTxnId,attackApplies){
+ const rule=window.ascPhaseShift1061,room=boundObjectiveRoom();
+ const {enemyId,hitId}=witness;
  let answer;
  if(room){
-  if(!online()||!phaseTxnId||!en.roomEnemyId3301||turn?.game!==game)return null;
   answer=await roomEquipmentDamage(rule.hero,phaseTxnId,'phaseShift1061',{
-   cardUid:offer.cardUid,from:offer.from,damage,enemyId,enemyKey:source.key,hitId,heroHp:heroCurrentHp(rule.hero),roll:enemyAttack.lastDie,
-   ...(commander?{command:order.proof}:route?.token===phaseTxnId?{route:route.keys}:{}),
+   ...witness,cardUid:offer.cardUid,from:offer.from,damage:offer.damage,heroHp:heroCurrentHp(rule.hero),
   });
   if(!answer.phaseShift1061||G()!==game)return null;
  }else{
@@ -1174,7 +1197,7 @@ async function phaseShiftAttackChoice1061(game,en,damage,range){
   enterHeroLocation(rule.hero,x,y,'Phase Shift',{freeMoveAction:true,shortcutTerrain:destination.terrainCost});
  }});
  if(!result)throw Error('Phase Shift could not settle the approved Reaction.');
- const receipt={...result,enemyId,hitId,endsAttack:!!tileKey&&!blinkAttackApplies1061(game,en,range)};
+ const receipt={...result,enemyId,hitId,...(attackApplies?{endsAttack:!!tileKey&&!attackApplies()}:{directAbility:witness.directEffect.ability})};
  if(room){
   if(JSON.stringify(receipt)!==JSON.stringify(answer.phaseShift1061))throw Error('Phase Shift must match the room-approved Reaction.');
   (game[rule.proofField]??={})[answer.id]=receipt;
@@ -1182,7 +1205,7 @@ async function phaseShiftAttackChoice1061(game,en,damage,range){
  if(S.wearWeapon(game,rule.hero,'EQ072')){
   await shadowAfterReaction({game,hero:rule.hero,enemy:en,card,castId:room?answer.id:undefined});
  }
- return {...receipt,endsAttack:!blinkAttackApplies1061(game,en,range)};
+ return attackApplies?{...receipt,endsAttack:!attackApplies()}:receipt;
 }
 async function finishArcaneBarrier1061(game,en,proof,resolved){
  const rule=window.ascArcaneBarrier1061,phaseTxnId=equipmentPhaseId(),caster=S.body(game,rule.hero);
@@ -1831,7 +1854,8 @@ async function drain(elaraGroups){
     const opts=aegisEffectOptions(gg,elaraGroups);
     const toll=effect.type==='damage'&&effect.ability==='E096.ResonantToll'?W.find(gg,effect.sourceUid,false):null;
     const redirected=toll&&await namedHoldTheLine1061(gg,toll.en,effect,{minimumHealth:opts.healthFloor?.(effect)},choice.id);
-    W.apply(gg,redirected||effect,{...opts,discardIndex});
+    const pendingToll=toll?await phaseShiftTollDamage1061(gg,toll.en,effect,redirected||effect,opts,choice.id):effect;
+    if(pendingToll)W.apply(gg,pendingToll,{...opts,discardIndex});
    }
   }else if(e.type==='pendingStatusRoll'){const en=W.find(gg,e.targetUid)?.en;if(en)addCond(en,e.status)}
  }await settleShadowReactions()}finally{draining=false}if(G())render();

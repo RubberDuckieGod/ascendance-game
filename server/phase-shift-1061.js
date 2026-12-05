@@ -1,14 +1,17 @@
 'use strict';
 
+const {isDeepStrictEqual}=require('node:util');
 const Shift=require('../public/phase-shift-1061.js');
 const W=require('../public/enemy-world-v1074.js');
 const H=require('../public/healing-summons-rules-33627.js');
+const Sword=require('../public/knights-longsword-1061.js');
 const {hitFromActivation}=require('./dragonfire-counter-1061.js');
 const {enemyEntryRoute}=require('./dragonfire-overwatch-1061.js');
 const {commandedAttack}=require('./steel-longsword-riposte-1061.js');
 const {applyPriorArcaneReactions}=require('./arcane-barrier-1061.js');
+const withoutRules=(_,apply)=>apply();
 
-function offer(game,witness,{immediateEnemy,prior=[],position,blink,redirect,withRules}={}){
+function offer(game,witness,{immediateEnemy,prior=[],position,blink,redirect,withRules=withoutRules}={}){
  const {cardUid,enemyId,enemyKey,hitId,damage,roll,route,command,heroHp}=witness;
  if(typeof cardUid!=='string'||typeof enemyId!=='string'||typeof hitId!=='string'||hitId.length>300||
     !Number.isSafeInteger(roll)||roll<1||roll>6||!Number.isSafeInteger(heroHp)||heroHp<1)return null;
@@ -52,7 +55,49 @@ function offer(game,witness,{immediateEnemy,prior=[],position,blink,redirect,wit
  if(damage>roll+attack)return null;
  const damageOptions={isAttack:true,rangedAttack:ranged,meleeAttack:melee,damageType:W.enemyAttackDamageType1061(entry.en,ordered),
   minimumHealth:H.aegisFloor(trial,Shift.hero),armorSuppressed:W.heroEffects(trial,Shift.hero,'suppressDefense').length>0};
- const run=withRules||((_,apply)=>apply());
+ return reaction(trial,damage,cardUid,damageOptions,withRules,tileKey=>({enemyId,hitId,
+  endsAttack:!!tileKey&&(!W.S.canEnemyTarget(trial,Shift.hero)||!inRange(tileKey,W.context(trial,entry.en)))}));
+}
+
+function offerDirect(game,witness,{immediateEnemy,prior=[],position,redirect,redirectCost=0,originalChoice,aegis=false,
+ withRules=withoutRules}={}){
+ const {cardUid,enemyId,enemyKey,hitId,route,heroHp,directEffect:direct}=witness;
+ const rule=Sword.directRule(direct);
+ if(!rule||!['E096','E097'].includes(rule.sourceId)||!direct.targetId||typeof cardUid!=='string'||
+    typeof enemyId!=='string'||typeof hitId!=='string'||hitId!==Sword.directHitId(direct)||
+    !Number.isSafeInteger(heroHp)||heroHp<1||immediateEnemy&&immediateEnemy!==enemyId)return null;
+ if(rule.sourceId==='E096'&&(originalChoice?.ability!==direct.ability||originalChoice.sourceUid!==direct.sourceUid||
+    originalChoice.hero!==direct.targetId||originalChoice.result?.optionId!=='damage'||
+    originalChoice.result.answeredBy!==originalChoice.hero))return null;
+ const target=redirect?.hero??direct.targetId;
+ if(target!==Shift.hero||redirect&&(redirect.victim!==direct.targetId||redirect.directAbility!==direct.ability||
+    redirect.sourceId!==direct.sourceUid||redirect.tile!==enemyKey))return null;
+ const trial=structuredClone(game),entry=W.find(trial,enemyId,false);
+ if(!entry||entry.en.roomEnemyId3301!==enemyId||W.enemyId(entry.en)!==rule.sourceId||entry.uid!==direct.sourceUid||
+    !trial.tiles[enemyKey]||W.S.actionError(entry.en,{duringTurn:true})||
+    (route===undefined?entry.key!==enemyKey:enemyEntryRoute(game,enemyId,route)?.at(-1)!==enemyKey))return null;
+ if(!immediateEnemy)trial.phase='World Phase';
+ if(!applyPriorArcaneReactions(trial,prior,position))return null;
+ const unit=W.S.body(trial,Shift.hero);
+ if(!unit||witness.from!==enemyKey||witness.from!==W.key(W.S.position(trial,Shift.hero))||
+    !W.S.canEnemyTarget(trial,Shift.hero)||heroHp>Math.max(W.S.maxHp(trial,Shift.hero),Number(unit.hp))||
+    rule.sourceId==='E097'&&W.S.has(unit,'Inspired'))return null;
+ unit.actions-=redirectCost;
+ unit.hp=heroHp;
+ if(entry.key!==enemyKey){
+  entry.t.enemies=entry.t.enemies.filter(enemy=>enemy!==entry.en);
+  (trial.tiles[enemyKey].enemies??=[]).push(entry.en);
+ }
+ const plan=W.activationStart(trial,entry.en,{choices:{[direct.ability]:direct.targetId},activationPlan:result=>result});
+ const declared=plan.effects.find(effect=>effect.ability===direct.ability);
+ const expected=rule.sourceId==='E096'?declared?.options?.find(option=>option.id==='damage')?.effects[0]:declared;
+ if(!isDeepStrictEqual(expected,direct))return null;
+ const protection=aegis?H.elaraDefenseGroups(trial,plan,'H003-011').find(group=>group.ability===direct.ability):undefined;
+ const damageOptions={damageType:expected.damageType,minimumHealth:H.aegisFloor(trial,Shift.hero,protection)};
+ return reaction(trial,expected.amount,cardUid,damageOptions,withRules,()=>({enemyId,hitId,directAbility:direct.ability}));
+}
+
+function reaction(trial,damage,cardUid,damageOptions,run,receiptFields){
  const preview=()=>{
   const incoming=structuredClone(trial);
   return run(incoming,()=>W.S.heroDamage(incoming,Shift.hero,damage,damageOptions));
@@ -61,10 +106,9 @@ function offer(game,witness,{immediateEnemy,prior=[],position,blink,redirect,wit
  if(!phase)return null;
  const settle=tileKey=>{
   const result=run(trial,()=>Shift.play(trial,phase,tileKey,{withRules:run}));
-  return result&&{...result,enemyId,hitId,
-   endsAttack:!!tileKey&&(!W.S.canEnemyTarget(trial,Shift.hero)||!inRange(tileKey,W.context(trial,entry.en)))};
+  return result&&{...result,...receiptFields(tileKey)};
  };
  return {phase,settle};
 }
 
-module.exports={offer};
+module.exports={offer,offerDirect};

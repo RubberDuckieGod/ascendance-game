@@ -3081,6 +3081,128 @@ for(const {weapon,startX,destination,ap,endsAttack,blinkFirst=false} of [
  verify((await resumed.canonical()).data.game);
 });
 
+for(const {enemyId,weapon,actions,redirect=false,inspired=false,protectedNow=false} of [
+ {enemyId:'E096',weapon:'EQ061',actions:0},
+ {enemyId:'E096',weapon:'EQ005',actions:2,redirect:true},
+ {enemyId:'E097',weapon:'EQ069',actions:1},
+ {enemyId:'E097',weapon:'EQ005',actions:1,redirect:true},
+ {enemyId:'E097',weapon:'EQ069',actions:1,inspired:true},
+ {enemyId:'E097',weapon:'EQ069',actions:1,protectedNow:true},
+])test(`${enemyId} Phase Shift ${inspired?'skips Drowning Toll’s Inspired removal':protectedNow?'waits for actual pending Health loss':redirect?
+ `checks the actual redirected recipient with ${actions-1} saved Action${actions===2?'':'s'}`:`settles the chosen damage before Health loss with ${weapon}`}`,async()=>{
+ const Shift=require('../public/phase-shift-1061.js'),Sword=require('../public/knights-longsword-1061.js');
+ const Wand=require('../public/apprentice-wand-1061.js'),hero=Shift.hero,resonant=enemyId==='E096';
+ const originalHero=redirect?'Aldric':hero,ability=resonant?'E096.ResonantToll':'E097.DrowningToll';
+ const token=`phase-shift-toll-${enemyId}-${weapon}`,card={id:Shift.cardId,uid:'exact-toll-phase-shift',name:'Phase Shift',
+  cost:1,speed:'Reaction',category:'Protection',traits:'Arcane; Transmutation; Spell'};
+ const spare={id:redirect?'H001-001':'H004-001',uid:'exact-resonant-discard',name:'Original Hero card',cost:1,speed:'Action'};
+ const {a,b,name}=await room(enemyId,{owner:'Aldric',peer:hero,enemy:{encounterToken:token},setup(g,enemy){
+  Object.assign(g.campaign,{currentQuest:'Q051',questStatus:{Q051:'Available'},
+   c56Quest:{id:'Q051',flags:{},objectives:{'L176#0':{id:'L176#0',loc:'L176',kind:'Bell Lock',hp:2,max:2}}}});
+  g.partyHeroes=['Aldric',hero];g.activeHero='Aldric';g.hero.x=redirect?0:2;
+  g.tiles['0,0'].id='L176';g.tiles['1,0'].traits=['Arcane'];
+  g.activeEncounter320={token,id:'EN001'};
+  if(resonant)g.tiles['0,0'].enemies.push({...copy(enemy),enemyUid1074:'second-resonant-thrall'});
+  if(resonant&&redirect)g.heroHand=[spare];
+  g.equipped[hero]={Weapon:weapon,Accessory:[]};g.inventory[hero]=[];
+  g.heroRuntimeStates={[hero]:{x:0,y:0,hp:5,maxHp:7,actions:0,conditions:inspired?['Inspired']:protectedNow?['Protected']:[],
+   deck:[],discard:[],hand:resonant&&!redirect?[card,spare]:[card]}};
+ }});
+ assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ assert.equal((await b.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:actions-3})).type,'TURN_COMMAND_ACK');
+ if(actions)assert.equal((await b.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await a.wait(0,m=>m.type==='ROUND_RESOLVE')).data;
+ const state=(await a.canonical()).data,game=state.game,unit=S.body(game,hero),origin=S.body(game,originalHero);
+ const [first,second]=game.tiles['0,0'].enemies;
+ const originalOwner=redirect?a:b;
+ const activate=source=>W.activationStart(game,source,{activationPlan:plan=>plan}).effects.find(effect=>effect.ability===ability);
+ const ask=(socket,id,source,details)=>socket.send('ENEMY_CHOICE_REQUEST1074',{id,phaseTxnId:job.phaseTxnId,targetId:hero,
+  sourceHash1074:C.source.sha256,sourceUid:source.roomEnemyId3301,...details});
+ const reply=(id,source,details)=>a.wait(ask(a,id,source,details),m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data.id===id);
+ const witness=(source,effect,choiceId)=>({cardUid:card.uid,enemyId:source.roomEnemyId3301,enemyKey:'0,0',directEffect:effect,
+  resonantTollChoiceId:choiceId,from:'0,0',heroHp:unit.hp,hitId:Sword.directHitId(effect)});
+ const choice=async(id,effect,optionId,cardUid)=>{
+  const offered=originalOwner.messages.length,at=a.send('ENEMY_CHOICE_REQUEST1074',{id,sourceUid:effect.sourceUid,ability,targetId:effect.targetId,
+   prompt:effect.prompt,sourceHash1074:C.source.sha256,options:effect.options.map(option=>({id:option.id,label:option.label,requiresCard:option.id==='discard'})),
+   hand:[spare]});
+  assert.equal((await originalOwner.wait(offered,m=>m.type==='ENEMY_CHOICE_OFFER1074'&&m.data.id===id)).data.hero,originalHero);
+  originalOwner.send('ENEMY_CHOICE_RESPONSE1074',{id,optionId,cardUid});
+  const result=(await a.wait(at,m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data.id===id)).data;
+  assert.equal(result.answeredBy,originalHero);return result.id;
+ };
+ let source=first,effect=activate(first),choiceId;
+ assert.equal(effect.targetId,originalHero);
+ if(resonant){
+  const firstDamage=effect.options.find(option=>option.id==='damage').effects[0];
+  assert.equal((await reply('TOLL-AWAITS-OWNER',first,{phaseShift1061:witness(first,firstDamage)})).data.optionId,'decline');
+  const discarded=await choice('TOLL-DISCARD',effect,'discard',spare.uid);
+  assert.equal((await reply('TOLL-CANNOT-REPLACE-DISCARD',first,{phaseShift1061:witness(first,firstDamage,discarded)})).data.optionId,'decline');
+  const discard=effect.options.find(option=>option.id==='discard').effects[0];
+  const originalHand=redirect?game.heroHand:unit.hand;
+  W.apply(game,discard,{discardIndex:originalHand.findIndex(row=>row.uid===spare.uid)});
+  assert.ok(!(redirect?game.heroHand:unit.hand).some(row=>row.uid===spare.uid));
+  source=second;effect=activate(second);
+  choiceId=await choice('TOLL-REAL-DAMAGE',effect,'damage');
+  effect=effect.options.find(option=>option.id==='damage').effects[0];
+ }
+ let actual=effect;
+ const request=witness(source,effect,choiceId),originalHealth=origin.hp;
+ if(redirect){
+  assert.equal((await reply('TOLL-WRONG-RECIPIENT',source,{phaseShift1061:request})).data.optionId,'decline');
+  const id='TOLL-PAID-REDIRECTION',at=b.messages.length;
+  const asked=ask(a,id,source,{holdTheLine1061:{sourceId:effect.sourceUid,sourceKey:'0,0',hitId:request.hitId,
+   damage:effect.amount,actions:unit.actions,directEffect:effect,resonantTollChoiceId:choiceId}});
+  await b.wait(at,m=>m.type==='ENEMY_CHOICE_OFFER1074'&&m.data.id===id);
+  b.send('ENEMY_CHOICE_RESPONSE1074',{id,optionId:'redirect'});
+  const hold=(await a.wait(asked,m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data.id===id)).data.holdTheLine;
+  const local=Sword.directAccept(game,hero,effect);
+  assert.deepEqual(local.receipt,hold);actual=local.effect;assert.equal(unit.actions,actions-1);
+ }
+ const canPlay=!inspired&&!protectedNow&&(!redirect||actions===2);
+ let receipt;
+ if(canPlay){
+  const id='TOLL-PHASE-SHIFT',at=b.messages.length;
+  const forged={...effect,amount:2};
+  assert.equal((await reply('TOLL-WRONG-AMOUNT',source,{phaseShift1061:witness(source,forged,choiceId)})).data.optionId,'decline');
+  const asked=ask(a,id,source,{phaseShift1061:request});
+  const offered=(await b.wait(at,m=>m.type==='ENEMY_CHOICE_OFFER1074'&&m.data.id===id)).data;
+  const cost=weapon==='EQ061'?0:1;
+  assert.deepEqual(offered.options.map(option=>option.id),['stay','decline']);
+  assert.equal(offered.options[0].label,`Play and stay (${cost} Action${cost===1?'':'s'})`);
+  assert.match((await a.wait(a.send('ENEMY_CHOICE_RESPONSE1074',{id,optionId:'stay'}),
+   m=>m.type==='ENEMY_CHOICE_REJECTED1074'&&m.data.id===id)).data.reason,/assigned Hero owner/);
+  b.send('ENEMY_CHOICE_RESPONSE1074',{id,optionId:'stay'});
+  receipt=(await a.wait(asked,m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data.id===id)).data.phaseShift1061;
+  assert.deepEqual([receipt.directAbility,receipt.damage,receipt.reduced,receipt.cost],[ability,1,0,cost]);
+  assert.equal(receipt.endsAttack,undefined);
+  assert.deepEqual({...Shift.play(game,Shift.offer(game,actual.amount,card.uid),null),enemyId:request.enemyId,hitId:request.hitId,
+   directAbility:ability},receipt);
+  game[Shift.proofField]={[id]:receipt};
+ }else{
+  assert.equal((await reply('TOLL-NO-DAMAGE-OR-PAYMENT',source,{phaseShift1061:request})).data.optionId,'decline');
+  W.apply(game,actual);
+ }
+ assert.equal(unit.hp,!canPlay&&!inspired&&!protectedNow?4:5);
+ if(redirect)assert.equal(origin.hp,originalHealth);
+ if(inspired)assert.equal(S.has(unit,'Inspired'),false);
+ if(protectedNow)assert.equal(S.has(unit,'Protected'),false);
+ Object.assign(game,{round:2,phase:'Hero Phase'});
+ const commit=()=>a.wait(a.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,
+  fromRound:job.round,state}),m=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(m.type));
+ const settled=await commit();assert.equal(settled.type,'ROUND_RESOLVE_ACK',settled.data.reason);
+ const credential=(await b.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token,ended=once(b.ws,'close');b.ws.terminate();await ended;
+ const resumed=await connect(name,hero);
+ await resumed.wait(resumed.send('JOIN',{rejoinToken3321:credential}),m=>m.type==='ROOM_STATE');
+ const saved=(await resumed.canonical()).data.game,savedUnit=S.body(saved,hero);
+ assert.equal(savedUnit.hp,unit.hp);assert.equal(saved[Shift.proofField],undefined);
+ assert.equal(savedUnit.discard.filter(row=>row.uid===card.uid).length,Number(canPlay));
+ assert.equal(savedUnit.hand.some(row=>row.uid===card.uid),!canPlay);
+ if(resonant)assert.equal((redirect?saved.heroDiscard:savedUnit.discard).filter(row=>row.uid===spare.uid).length,1);
+ if(weapon==='EQ061')assert.equal(savedUnit.apprenticeStaffUsedEncounter32611,token);
+ if(weapon==='EQ069')assert.deepEqual(W.state(saved)[Wand.field]?.[hero],canPlay?{cardId:card.id,cardUid:card.uid,round:1}:undefined);
+});
+
 for(const currentTurn of [true,false])test(`Stormwoven Tidal Pull ${currentTurn?'follows the approved Static Reprisal from the current attacker':'requires the verified Enemy activation'}`,async()=>{
  const rule=require('../public/trident-of-the-tides-1061.js');
  const {a,b,name}=await room('E001',{owner:'Aldric',peer:'Mira',enemy:{hp:3},setup(g){
