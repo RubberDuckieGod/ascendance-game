@@ -50,8 +50,6 @@
   function arcaneHere(h){const t=tile(h);if(!t)return false;return !!((t.traits||[]).some(x=>/arcane/i.test(String(x)))||(t.arcaneSources32521||[]).length||Number(t.arcaneUntilRound||0)>=Number(g.round||0)||(g.arcaneWard3259&&g.arcaneWard3259.locationKey===key(pos(h).x,pos(h).y)))}
   function cardUsesWeapon(card){if(!card)return false;const cat=String(card.category||''),rules=String(card.rules||'');return /^Attack$/i.test(cat)||/\bmake (?:a|an|one|up to|two|three)?\s*Attack/i.test(rules)||/\bAttack with\b/i.test(rules)}
   function onlyEnemyInLocation(h,en){const t=tile(h);if(!t)return false;const live=typeof livingEnemies==='function'?livingEnemies(t):(t.enemies||[]).filter(x=>x.hp>0);return live.length===1&&live[0]===en}
-  function removeEnemy(en){try{const q=findE(en);if(q){q.t.enemies=(q.t.enemies||[]).filter(x=>x!==en);return q.t}}catch(_){}return null}
-  function credit(h,en,label){try{if(typeof creditKill3259==='function')creditKill3259(h,en,label)}catch(_){}try{q001AfterEnemyDefeat&&q001AfterEnemyDefeat()}catch(_){} }
 
   function prepare(h,en,opt={}){
     const c={bonus:0,ignore:0,notes:[],postBaseDamage:0};
@@ -82,13 +80,6 @@
     if(!en||beforeHp==null)return;
     const mainDamage=Math.max(0,Number(beforeHp)-Number(en.hp||0));
     if(mainDamage<=0)return;
-    if(has(h,'EQ006')){
-      if(!roundUsed(h+':EQ006:Blazing')){
-        useRound(h+':EQ006:Blazing');
-        if(en.hp>0){en.hp=Math.max(0,en.hp-1);log(`Flaming Longsword — Blazing Strike: ${en.name} suffers +1 Fire Damage.`);if(en.hp<=0){credit(h,en,'Blazing Strike');removeEnemy(en)}}
-      }
-      if(mainDamage>=4&&!encounterUsed(h+':EQ006:Ignite')&&en.hp>0){useEncounter(h+':EQ006:Ignite');try{addCond(en,'Burning')}catch(_){}log(`Flaming Longsword — Ignite: ${en.name} gains Burning.`)}
-    }
     if(ctx?.notes?.length)log(`EQUIPMENT — ${label}: ${ctx.notes.join(' · ')}.`);
   }
 

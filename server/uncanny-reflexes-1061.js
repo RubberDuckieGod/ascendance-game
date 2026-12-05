@@ -30,7 +30,7 @@ function targetInRange(game,enemy,from,to){
  return World.B.distance(World.context(game,enemy),from,to)<=Lighting.attackRange(game,hero,max,origin,destination);
 }
 
-function settle(game,play,strike,{withRules=(_,apply)=>apply(),immediate=false,allowDragonfire=false}={}){
+function settle(game,play,strike,{withRules=(_,apply)=>apply(),immediate=false,allowDragonfire=false,flamingLongswordUses=[]}={}){
  if(!identifier(play?.id)||play?.receipt?.optionId!=='counter'||!identifier(play.receipt.cardUid)||
     !identifier(strike?.sourceEnemyId)||strike.sourceEnemyId!==play.enemyId){
   return invalid('Uncanny Reflexes requires Lyra’s accepted counterattack against the declaring Enemy.');
@@ -71,26 +71,37 @@ function settle(game,play,strike,{withRules=(_,apply)=>apply(),immediate=false,a
  placeEnemy(trial,targetEntry,enemyKey);
  const actual=targetEntry.en;
  Object.assign(actual,{hp:enemyHpBefore,conditions:structuredClone(strike.enemyConditions),enemyState1074:structuredClone(beforeState)});
+ if(Number.isSafeInteger(strike.enemyStatusSerial))actual.statusEnemySerial33627=strike.enemyStatusSerial;
  if(Status.actionError(worker,{duringTurn:false})||!targetInRange(trial,sourceEntry.en,heroKey,sourceKey)){
   return invalid('The original attacking Enemy must still be a legal Basic Attack target.');
  }
- const weaponAttack=(trial.equipped?.[hero]?.Weapon==='EQ024'||World.steelDaggerEquipped(trial,hero));
+ const flamingSword=World.flamingLongswordCopy(trial,hero);
+ const weaponAttack=(trial.equipped?.[hero]?.Weapon==='EQ024'||World.steelDaggerEquipped(trial,hero)||!!flamingSword);
  if(attack.weaponAttack!==weaponAttack)return invalid('The Basic Attack must use Lyra’s current weapon.');
  const frame={...attack,attackerKind:'hero',melee:!attack.ranged};
  const redirected=World.A.redirectTarget(World.context(trial,sourceEntry.en),frame).redirectUid;
  if((redirected||sourceEntry.uid)!==targetEntry.uid){
   return invalid('Uncanny Reflexes must strike the original attacker or its legal defender.');
  }
- const result=withRules(trial,()=>World.damageEnemy(trial,actual,incoming,frame,{dragonfireAttack:false}));
- if(result.damage!==afterDamage||Number(actual.hp)!==enemyHpAfter){
+ if(flamingSword)for(const use of flamingLongswordUses)World.rememberFlamingLongsword(trial,use);
+ let missingRoll=false;
+ const flamingLongswordRolls=flamingSword?strike.flamingLongswordRolls1061:null;
+ const result=withRules(trial,()=>World.damageEnemy(trial,actual,incoming,frame,{
+  dragonfireAttack:false,flamingLongswordRolls,recordFlamingLongswordRolls:(kind,roll)=>{if(flamingLongswordRolls?.[kind]!==roll)missingRoll=true},
+ }));
+ if(missingRoll||result.damage!==afterDamage||Number(actual.hp)!==enemyHpAfter){
   return invalid('The Uncanny Reflexes strike does not match the Enemy’s defenses.');
  }
+ const wandCurseProof1061=World.wandCurseCounterProof(game,trial,actual,hero,{eventId:attack.eventId,
+  damage:afterDamage,enemyStatusSerial:strike.enemyStatusSerial});
+ if(wandCurseProof1061?.error)return wandCurseProof1061;
  const verified={hero,cardUid,eventId:attack.eventId,sourceEnemyId:play.enemyId,targetId:enemyId,
   beforeHp:enemyHpBefore,afterHp:enemyHpAfter,damage:afterDamage};
- const ember=allowDragonfire&&withRules(trial,()=>World.resolveDragonfire(trial,actual,hero,verified.damage,verified.eventId));
- if(!ember)return {strike:verified};
- return {strike:verified,dragonfire:{hero,receipt:trial[World.dragonfireField][hero],targetId:enemyId,
-  baseHp:enemyHpAfter,afterHp:Number(actual.hp),damage:ember.damage}};
+ const ember=allowDragonfire&&withRules(trial,()=>World.resolveDragonfire(trial,actual,hero,result.primaryDamage??verified.damage,verified.eventId));
+ return {strike:verified,...(wandCurseProof1061?{wandCurseProof1061}:{}),
+  ...(flamingSword&&result.flamingLongsword?{flamingLongsword:result.flamingLongsword}:{}),
+  ...(ember?{dragonfire:{hero,receipt:trial[World.dragonfireField][hero],targetId:enemyId,
+  baseHp:enemyHpAfter,afterHp:Number(actual.hp),damage:ember.damage}}:{})};
 }
 
 module.exports={settle};

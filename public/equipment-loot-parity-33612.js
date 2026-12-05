@@ -72,7 +72,7 @@ function enemiesInRange(h,maxRange=Number(globalThis.equipmentRange?.(h)||0)){
  }
  return out;
 }
-function directEnemy(h,q,n,label,damageType='',finaleEquipment1061){if(!q?.en||q.en.hp<=0)return 0;let before=q.en.hp;if(globalThis.ascStatusRules33627)globalThis.ascStatusRules33627.damage(q.en,n,{damageType,...(label==='Equipment bonus damage'?{equipmentRider1061:true}:{}),...(finaleEquipment1061?{isAttack:false,finaleEquipment1061}:{})});else q.en.hp=Math.max(0,q.en.hp-Number(n||0));let d=before-q.en.hp;if(d>0)logx(`${label}: ${q.en.name} suffers ${d} damage.`);if(q.en.hp<=0){try{globalThis.recordKill32521?.(h,q.en,label)}catch(_){};try{q.t.enemies=q.t.enemies.filter(x=>x!==q.en)}catch(_){};logx(`${q.en.name} is Defeated by ${globalThis.heroDisplayName?.(h)||h}.`);try{globalThis.q001AfterEnemyDefeat?.()}catch(_){}}return d}
+function directEnemy(h,q,n,label,damageType='',finaleEquipment1061){if(!q?.en||q.en.hp<=0)return 0;let before=q.en.hp;if(globalThis.ascStatusRules33627)globalThis.ascStatusRules33627.damage(q.en,n,{damageType,...(globalThis.ascEnemyWorld1074?.flamingLongswordCopy(G(),h)?{attackerId:h,isAttack:false,weaponAttack:false}:{}),...(label==='Equipment bonus damage'?{equipmentRider1061:true}:{}),...(finaleEquipment1061?{isAttack:false,finaleEquipment1061}:{})});else q.en.hp=Math.max(0,q.en.hp-Number(n||0));let d=before-q.en.hp;if(d>0)logx(`${label}: ${q.en.name} suffers ${d} damage.`);if(q.en.hp<=0){try{globalThis.recordKill32521?.(h,q.en,label)}catch(_){};try{q.t.enemies=q.t.enemies.filter(x=>x!==q.en)}catch(_){};logx(`${q.en.name} is Defeated by ${globalThis.heroDisplayName?.(h)||h}.`);try{globalThis.q001AfterEnemyDefeat?.()}catch(_){}}return d}
 function equipmentAttackRiders(h,q,mods){
  if(mods?.post)directEnemy(h,q,mods.post,'Equipment bonus damage');
  if(mods?.firebolt)directEnemy(h,q,1,'Equipment bonus damage','Fire');
@@ -82,7 +82,7 @@ function freeBasic33612(h,q,label='Equipment free Attack',finalDamageMod=0){
  let fake={id:'BASIC-EQ',name:label,category:'Attack',rules:'Make a basic Attack.',keywords:'',traits:'',range:'Your Location'};
  try{if(globalThis.isRuntimeHero?.(h))return !!globalThis.runtimeHeroAttackEnemy?.(h,fake,q,Number(finalDamageMod||0),0)}catch(_){}
  let before=Number(q.en.hp||0),base=Number(globalThis.heroAttackValueFor?.(h)||0),ctx=baseExtraAttackMods(h,fake,q,true),av=base+Number(ctx.bonus||0),arm=Math.max(0,Number(globalThis.effArmor?.(q.en)||q.en.armor||0)-Number(ctx.ignore||0)),dmg=Math.max(0,av-arm+Number(finalDamageMod||0));
- const weaponAttack=wdef(h)?.id==='EQ024'||globalThis.ascEnemyWorld1074?.steelDaggerEquipped(G(),h)===true;
+ const weaponAttack=['EQ006','EQ024'].includes(wdef(h)?.id)||globalThis.ascEnemyWorld1074?.steelDaggerEquipped(G(),h)===true;
  if((ctx.whetstoneWeaponId||weaponAttack)&&globalThis.ascStatusRules33627)globalThis.ascStatusRules33627.damage(q.en,dmg,{isAttack:true,attackerId:h,weaponAttack,whetstoneWeaponId:ctx.whetstoneWeaponId});
  else q.en.hp=Math.max(0,q.en.hp-dmg);
  logx(`${label}: ${globalThis.heroDisplayName?.(h)||h} Attack ${av} − ${q.en.name} Armor ${arm}${finalDamageMod?` ${finalDamageMod>0?'+':''}${finalDamageMod} Damage modifier`:''} = ${dmg} damage.`);
@@ -249,7 +249,6 @@ function baseExtraAttackMods(h,c,q,forBasic=false){
 function secondEnemy(q,exclude){let a=(globalThis.livingEnemies?.(q.t)||[]).filter(x=>x!==exclude);return a.length===1?a[0]:choose(a,'Choose another Enemy',x=>`${x.name} — ${x.hp} HP`)}
 function afterExtraAttack(h,c,q,damage,dead,ctx,forBasic=false){let en=q?.en,s=es(h);if(!en)return;globalThis.ascMechanics33621?.afterAttack(h,c,q,damage,dead);let et=enemyTags(en),enc=encKey();
  equipmentAttackRiders(h,q,ctx);
- if(damage>0&&eq(h,'EQ006')&&damage>=4&&s.eq006IgniteEnc!==enc){s.eq006IgniteEnc=enc;if(en.hp>0)globalThis.addCond?.(en,'Burning')}
  if(dead&&!en.enemyState1074?.defeatProcessed)globalThis.ascStatusRules33627?.armCleavingEdge(G(),h,globalThis.ascEnemyRuntime1074?.equipmentAttackId?.());
  if(damage>0&&eq(h,'EQ018')&&markOnce(h,'eq018chain','round')){let other=secondEnemy(q,en);if(other)directEnemy(h,{en:other,t:q.t},1,'Stormcleaver — Chain Lightning','Lightning')}
  if(dead&&eq(h,'EQ018')&&s.eq018CrashEnc!==enc){s.eq018CrashEnc=enc;for(const other of (globalThis.livingEnemies?.(q.t)||[]))globalThis.addCond?.(other,'Staggered');logx('Stormcleaver — Thunder Crash: nearby Enemies gain Staggered (-1 Attack on their next Attack).')}
@@ -284,7 +283,6 @@ function afterExtraAttack(h,c,q,damage,dead,ctx,forBasic=false){let en=q?.en,s=e
  if(damage>0&&eq(h,'EQ066')&&natureCard(c)&&markOnce(h,'eq066','round')&&en.hp>0&&confirm('Staff of the Ancient Grove — Grasping Vines: Root target?'))globalThis.addCond?.(en,'Rooted')
  if(damage>0&&eq(h,'EQ070')&&lightningCard(c)){let other=secondEnemy(q,en);if(other)directEnemy(h,{en:other,t:q.t},1,'Wand of Sparks — Arc Lightning','Lightning')}
  if(damage>0&&eq(h,'EQ071')&&arcaneCard(c)&&en.hp>0)globalThis.addCond?.(en,'Weakened')
- if(damage>0&&eq(h,'EQ073')&&s.eq073Round!==G().round&&en.hp>0){s.eq073Round=G().round;let pick=prompt('Wand of Curses — Hex: 1 = -2 Attack, 2 = -2 Armor, 3 = -2 Movement','1');if(pick==='2'){en.eq073ArmorPenalty33612=2;en.eq073PenaltyRound33612=G().round}else if(pick==='3'){en.eq073MovePenalty33612=2;en.eq073PenaltyRound33612=G().round}else{en.eq073AttackPenalty33612=2;en.eq073PenaltyRound33612=G().round}logx('Wand of Curses — Hex applied through the target’s next activation.')}
  if(damage>0&&eq(h,'EQ075')&&fireCard(c))heal(h,1,'Wand of the Phoenix — Phoenix Flame')
  if(dead&&eq(h,'EQ117')){let allies=hereHeroes(h,false);let ally=choose(allies,"Captain's Warblade — choose ally to Move",x=>globalThis.heroDisplayName?.(x)||x);if(ally)freeMove(ally,'Commanding Strike',1)}
  if(dead&&!en.enemyState1074?.defeatProcessed&&globalThis.ascEnemyWorld1074?.nightglassFade(G(),h,q.t,en))logx('Nightglass Daggers — Fade: gains Hidden.');

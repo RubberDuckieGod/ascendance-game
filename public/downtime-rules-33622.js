@@ -59,7 +59,8 @@
  const runicEquipmentStock={CR059:'Rare',CR082:'Rare',CR084:'Uncommon',CR089:'Rare'};
  const reservedEquipmentRarities={
   CR007:'Common',CR009:'Common',CR011:'Uncommon',CR013:'Uncommon',CR015:'Uncommon',CR016:'Uncommon',
-  CR017:'Uncommon',CR023:'Rare',CR025:'Rare',CR027:'Rare',CR030:'Rare',CR033:'Rare',CR041:'Epic',
+  CR017:'Uncommon',CR020:'Rare',CR022:'Rare',CR023:'Rare',CR024:'Rare',CR025:'Rare',CR027:'Rare',
+  CR030:'Rare',CR033:'Rare',CR039:'Epic',CR041:'Epic',
   CR052:'Uncommon',CR053:'Rare',CR054:'Rare',CR057:'Rare',CR060:'Rare',
   CR093:'Epic',CR094:'Epic',CR095:'Epic',CR096:'Epic',CR098:'Legendary',CR099:'Legendary',CR101:'Rare',CR102:'Epic',
   CR103:'Legendary',CR104:'Legendary',CR106:'Legendary',CR108:'Legendary',CR112:'Legendary',CR115:'Epic',
@@ -84,7 +85,7 @@
  const locationQuestRules=()=>typeof module==='object'&&module.exports?require('./location-quest-rules-33627.js'):root.ascLocationQuestRules33627;
  const owlbearHunt=()=>typeof module==='object'&&module.exports?require('./q004-owlbear-hunt-1061.js'):root.ascQ004OwlbearHunt1061;
  const questRewards=()=>typeof module==='object'&&module.exports?require('./quest-rewards-rules-33622.js'):root.ascQuestRewardRules33622;
- const sourcedLoot=new Set(['LT031','LT037','LT038','LT039','LT040','LT041','LT042','LT043','LT044','LT045','LT046','LT047','LT048','LT049','LT051','LT052','LT053','LT054','LT055','LT056','LT057','LT058','LT059','LT060','LT061','LT062','LT063','LT064','LT065','LT066','LT067','LT068','LT069','LT070','LT072','LT073','LT078','LT082','LT084','LT086','LT087','LT089','LT093','LT094','LT097','LT098','LT100','LT101','LT102','LT103','LT104','LT105','LT106','LT107','LT135','LT155','LT160','LT191']);
+ const sourcedLoot=new Set(['LT031','LT037','LT038','LT039','LT040','LT041','LT042','LT043','LT044','LT045','LT046','LT047','LT048','LT049','LT051','LT052','LT053','LT054','LT055','LT056','LT057','LT058','LT059','LT060','LT061','LT062','LT063','LT064','LT065','LT066','LT067','LT068','LT069','LT070','LT072','LT073','LT078','LT082','LT084','LT086','LT087','LT088','LT089','LT093','LT094','LT097','LT098','LT100','LT101','LT102','LT103','LT104','LT105','LT106','LT107','LT135','LT155','LT160','LT191']);
  const stockExpansions={
   LT031:['ironOreStock1061',2,3],
   LT038:['refinedIronStock1061',2,4],
