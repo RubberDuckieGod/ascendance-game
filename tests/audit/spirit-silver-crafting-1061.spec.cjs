@@ -252,7 +252,7 @@ isolated('CR188 Sacred Forge uses the naturally earned Ritual Circle Core for th
  await info.attach('cr188-earned-core',{body:JSON.stringify({earned,before,paid}),contentType:'application/json'});
 });
 
-isolated('Q006 Ritual Circle advances its printed Dark Ritual and gates its two rewards until paid token removal',async({page,serverURL},info)=>{
+isolated('Q006 Ritual Circle advances its printed Dark Ritual and gates Search and the Altar until paid token removal',async({page,serverURL},info)=>{
  test.setTimeout(75000);
  page.on('dialog',dialog=>dialog.dismiss());
  await open(page,serverURL);
@@ -306,7 +306,8 @@ isolated('Q006 Ritual Circle advances its printed Dark Ritual and gates its two 
  const clearedTokens=await inspect();
  expect(clearedTokens).toMatchObject({round:5,tokens:0,actions:clearedEncounter.actions-1});
  await expect(reward).toBeEnabled();
- await finishRound(6);
+ // Spending the last general Action already starts the next solo round.
+ await expect.poll(()=>page.evaluate(()=>g.round)).toBe(6);
  const unblocked=await inspect();
  expect(unblocked).toMatchObject({round:6,tokens:0,processed:4});
  await expect(page.locator('#search')).toBeEnabled();
