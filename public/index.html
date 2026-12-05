@@ -2222,7 +2222,7 @@ function renderCrafting(professions,professionOf=recipe=>recipe.profession){
  ensureLootState();
  const hero=inventoryHero(),rules=window.ascDowntimeRules33622;
  const position=heroPos(hero),heroTile=g.tiles[key(position.x,position.y)];
- const tile=['L089','L129'].includes(heroTile?.id)?heroTile:currentHeroTile(hero);
+ const tile=['L017','L032','L089','L129'].includes(heroTile?.id)?heroTile:currentHeroTile(hero);
  const highForgeTools=['Forge','Master Forge','Arcane Forge','Legendary Forge'];
  const spiritLoom="Enchanter's Loom";
  const facilities=locationFacilities(tile).filter(tool=>tool!=='Arcane Forge'&&tool!==spiritLoom&&(tile?.id!=='L089'||!highForgeTools.includes(tool)));
@@ -2315,7 +2315,8 @@ function renderCrafting(professions,professionOf=recipe=>recipe.profession){
     materials.append(` (unequipped, without enhancements${Number.isInteger(owned)?` · ${owned} eligible in Inventory`:''})`);
    }
    if(r.id==='CR199'&&m.id==='LT134'||r.id==='CR200'&&m.id==='LT135'||
-      r.id==='CR174'&&['LT121','LT122'].includes(m.id))materials.append(' (Party Quest Item)');
+      r.id==='CR174'&&['LT121','LT122'].includes(m.id)||r.id==='CR157'&&m.id==='LT126'||
+      r.id==='CR172'&&m.id==='LT120')materials.append(' (Party Quest Item)');
   });
   const result=card.querySelector('.craftingResult1061 b');
   result.append(craftingTreeItemName1061(resultKey,r.result,r.id));
@@ -2578,7 +2579,7 @@ function accepts(a,b){let bt=envTerms(b);return (a.can||[]).some(x=>bt.includes(
 function originCompatible(origin,newTile){const rules=window.ascLocationQuestRules33627;return accepts(origin,newTile)||rules?.q009RouteLink(g,origin,newTile)||rules?.q038RouteLink(g,origin,newTile)||rules?.q047RouteLink(g,origin,newTile)||rules?.q055RouteLink(g,origin,newTile)||rules?.q060RouteLink(g,origin,newTile)}
 function displayedRequiredConnection(t){if(g.campaign?.currentQuest==='Q003'&&t.id==='L049')return 'Ancient Ruins';if(g.campaign?.currentQuest==='Q047'&&t.id==='L159')return 'Reveal Briar Descent, Choking Rootway, and Spore Cavern';if(g.campaign?.currentQuest==='Q047'&&t.id==='L160')return 'Reach Bloom Gate, then connect here';return window.ascLocationQuestRules33627?.q060RouteLink(g,'L198',t)?'Leviathan Heart':t.required||'—'}
 function requiredSatisfied(t,x,y,e,origin){
- const rules=window.ascLocationQuestRules33627,route=rules?.q003PortalRequiredConnection(g,t,x,y,e,origin)??rules?.caveEntranceRequiredConnection(g,t,x,y,e,origin)??rules?.q009RouteRequiredConnection(g,t,x,y,e,origin)??rules?.q027RelayVaultRequiredConnection(g,t,x,y,e)??rules?.q055RequiredConnection(g,t,x,y,e)??rules?.q059RequiredConnection(g,t,x,y,e)??rules?.q060RequiredConnection(g,t,x,y,e)??rules?.q035RequiredConnection(g,t,x,y,e)??rules?.q039RequiredConnection(g,t,x,y,e)??rules?.q045RequiredConnection(g,t,x,y,e)??rules?.q047RequiredConnection(g,t,x,y,e)??rules?.crownshardVaultRequiredConnection(g,t,x,y,e);
+ const rules=window.ascLocationQuestRules33627,route=rules?.q003PortalRequiredConnection(g,t,x,y,e,origin)??rules?.caveEntranceRequiredConnection(g,t,x,y,e,origin)??rules?.q009RouteRequiredConnection(g,t,x,y,e,origin)??rules?.q027RelayVaultRequiredConnection(g,t,x,y,e)??rules?.q055RequiredConnection(g,t,x,y,e)??rules?.q059RequiredConnection(g,t,x,y,e)??rules?.q071RequiredConnection(g,t,x,y,e)??rules?.q060RequiredConnection(g,t,x,y,e)??rules?.q035RequiredConnection(g,t,x,y,e)??rules?.q039RequiredConnection(g,t,x,y,e)??rules?.q045RequiredConnection(g,t,x,y,e)??rules?.q047RequiredConnection(g,t,x,y,e)??rules?.crownshardVaultRequiredConnection(g,t,x,y,e);
  if(route!=null)return route;
  if(!t.required)return true;
  for(let d of DIR){if(!e[d])continue;let [dx,dy]=V[d],n=g.tiles[key(x+dx,y+dy)];if(n&&(n.name===t.required||envTerms(n).includes(t.required)))return true}
@@ -2597,7 +2598,7 @@ function touchingLegal(t,x,y,e,exploreDir){
  }
  return true
 }
-function legal(t,origin=activePos()){if(window.ascPartyResourceSources1058?.questLedgerLocationAvailable(g,t)===false)return [];if(window.ascQ004ScoutJournal1061?.available(g,t,{legacyAccepted:!!pLoc&&t===pLoc})===false)return [];if(window.ascLocationQuestRules33627?.q035LocationAvailable(g,t)===false||window.ascLocationQuestRules33627?.q038LocationAvailable(g,t)===false||window.ascLocationQuestRules33627?.q047LocationAvailable(g,t)===false)return [];if(t?.id&&Object.values(g.tiles||{}).some(placed=>placed?.id===t.id))return [];let a=[],originTile=g.tiles[key(origin.x,origin.y)];if(!originTile)return a;DIR.forEach(d=>{
+function legal(t,origin=activePos()){if(window.ascLocationQuestRules33627?.q071LocationAvailable(g,t)===false||window.ascPartyResourceSources1058?.questLedgerLocationAvailable(g,t)===false)return [];if(window.ascQ004ScoutJournal1061?.available(g,t,{legacyAccepted:!!pLoc&&t===pLoc})===false)return [];if(window.ascLocationQuestRules33627?.q035LocationAvailable(g,t)===false||window.ascLocationQuestRules33627?.q038LocationAvailable(g,t)===false||window.ascLocationQuestRules33627?.q047LocationAvailable(g,t)===false)return [];if(t?.id&&Object.values(g.tiles||{}).some(placed=>placed?.id===t.id))return [];let a=[],originTile=g.tiles[key(origin.x,origin.y)];if(!originTile)return a;DIR.forEach(d=>{
  if(!originTile.edges[d])return;
  let [dx,dy]=V[d],x=origin.x+dx,y=origin.y+dy;
  if(g.tiles[key(x,y)])return;
@@ -4964,7 +4965,9 @@ async function runtimeHeroReactionWindow(en,target,die,atk,raw,enemyRange){let h
  }
  return out}
 async function extraEnemyEntryReactionWindow(en,p,route){
- if(isPartyHero('Mira')&&!heroDefeated('Mira')){let mp=heroPos('Mira');if(mp.x===p.x&&mp.y===p.y){let c=extraReactionOffer('Mira','H010-018',`${en.name} enters Mira's Location.`);if(c&&spendExtraReaction('Mira',c)){en.hp=Math.max(0,en.hp-2);log(`Automatic Countermeasure: ${en.name} suffers 2 damage before continuing.`)}}}
+ const runtime=window.ascEnemyRuntime1074;
+ if(runtime?.handles(en))await runtime.automaticCountermeasure(en,route);
+ else if(isPartyHero('Mira')&&!heroDefeated('Mira')){let mp=heroPos('Mira');if(mp.x===p.x&&mp.y===p.y){let c=extraReactionOffer('Mira','H010-018',`${en.name} enters Mira's Location.`);if(c&&spendExtraReaction('Mira',c)){en.hp=Math.max(0,en.hp-2);log(`Automatic Countermeasure: ${en.name} suffers 2 damage before continuing.`)}}}
  if(en.hp>0&&isPartyHero('Rowan')&&!heroDefeated('Rowan')&&!window.ascEnemyHeroAttack1074?.crossbowUnloaded(g,'Rowan')){let rp=heroPos('Rowan'),d=graphDistance(rp.x,rp.y,p.x,p.y);if(d<=locationRangedAttackRange('Rowan',3,g.tiles[key(rp.x,rp.y)],p.t)){const held=extraCardInHand('Rowan','H005-017');if(await window.ascEnemyRuntime1074?.dragonfireOverwatch(en,p,held,route))return;let c=extraReactionOffer('Rowan','H005-017',`${en.name} enters ${p.t.name}, within Rowan's range.`);if(c&&spendExtraReaction('Rowan',c)){extraBasicAttackAgainst('Rowan',{en,t:p.t,dist:d},'Overwatch',c.uid)}}}
 }
 function chooseHeroHere(h,includeSelf=true,label='Choose Hero'){return choosePartyHero(heroesAt(h,includeSelf),label)}
@@ -11314,6 +11317,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
 
 <script src="arcane-ward-1061.js"></script>
 <script src="arcane-barrier-1061.js"></script>
+<script src="automatic-countermeasure-1061.js"></script>
 <script src="snare-rules-33622.js"></script>
 <script src="snare-runtime-33622.js"></script>
 <script src="encounter-deck-rules-33624.js"></script>

@@ -2819,6 +2819,113 @@ test('Oasis Covenant Seal: hosted earned Seal removes one Ward and waives one re
  }finally{await gateRoom.close()}
 });
 
+function prepareBlackSunKey(){
+ const party=[...g.partyHeroes];
+ init('Q069',party);
+ const forge={event:'WE023',quest:'Q067',day:1,outcome:'Completed'};
+ Object.assign(g.campaign,{instanceId32537:'black-sun-key-native',masterworksDowntime1061:true,
+  masterworksDowntimeAuthority1061:'black-sun-key-native',currentQuest:'Q069',activeEvent:'WE023',day:2,downtime:false,c6Sunfall:3,
+  questStatus:{Q067:'Completed',Q068:'Available',Q069:'Available'},lastQuestOutcome:forge,history:[forge],
+  afterQuestExplore32920:{active:false,quest:'Q067'},afterQuestExploreDismissed32920:{Q067:true}});
+ const crownless=g.pool.splice(g.pool.findIndex(tile=>tile.id==='L229'),1)[0];
+ g.tiles['0,-1']={...crownless,revealed:true,visited:true,revealResolved:true,enemies:[]};
+ g.campaign.c56Quest.flags.revealed.L229=true;
+ const colossus=g.tiles['0,0'].enemies.find(enemy=>enemy.enemyId==='E123');
+ g.tiles['0,0'].enemies=[colossus];colossus.hp=1;
+ for(const [id,anchor] of Object.entries(g.campaign.c56Quest.objectives))anchor.hp=id==='L227#0'?1:0;
+ for(const hero of party){g.xp[hero]=9000;g.levels[hero]=13;}
+ g.equipped.Aldric={Weapon:'EQ008',Armor:'EQ093',Shield:'EQ079',Offhand:null,Accessory:[]};
+ g.inventory.Aldric=['EQ008','EQ093','EQ079'].map(id=>({key:'equipment:'+id,kind:'equipment',id,qty:1}));
+ g.partyQuestItems=[];g.equipmentDecks.Epic=['EQ057','EQ066'];g.gold=37;
+ g.round=4;g.phase='Hero Phase';g.actions=3;g.activeHero='Aldric';
+}
+function inspectBlackSunKey(game=g){
+ const c=game.campaign,q=c.c56Quest;
+ return {quest:c.currentQuest,status:c.questStatus.Q069,sunfall:c.c6Sunfall,items:game.partyQuestItems,
+  objectives:Object.values(q.objectives||{}).map(row=>row.hp),
+  boss:Object.values(game.tiles).flatMap(tile=>tile.enemies||[]).find(enemy=>enemy.enemyId==='E123')?.hp??0,
+  routes:Object.values(game.tiles).filter(tile=>tile.revealed!==false&&!tile.unrevealed&&!tile.faceDown).map(tile=>tile.id).sort(),
+  ascent:q.counters?.ascent,pool:game.pool.map(tile=>tile.id).sort(),reserved:Object.keys(q.flags.gated||{}),
+  rewards:Object.values(c.questRewardReceipts33622||{}).filter(receipt=>receipt.quest==='Q069').map(receipt=>receipt.questItems)};
+}
+async function earnNativeBlackSunKey(page,read){
+ await page.evaluate(()=>{Math.random=()=>0.999});
+ await page.locator('#attack').click({timeout:5000});
+ await expect.poll(async()=>{await declineEnemyReaction(page);return read()},{timeout:10000})
+  .toMatchObject({quest:'Q069',status:'Available',boss:0,items:[]});
+ await page.locator('#questObjectiveStatus button[data-q069-anchor="L227#0"]').click({timeout:5000});
+ await expect.poll(read,{timeout:12000}).toMatchObject({quest:'Q069',status:'Completed',boss:0,sunfall:2,items:['LT189']});
+}
+async function openNativeZenithRoad(page){
+ const proceed=page.getByRole('button',{name:/^Proceed to Downtime/});
+ if(await proceed.isVisible())await proceed.click({timeout:6000});
+ const packetStart=await page.evaluate(()=>questPackets.length);
+ await page.locator('#questTransition').getByRole('button',{name:'Advance to WE024',exact:true}).click({timeout:8000});
+ await page.waitForFunction(()=>g.campaign.activeEvent==='WE024'&&g.campaign.downtime,null,{timeout:12000}).catch(async error=>{
+  const state=await page.evaluate(start=>({event:g.campaign.activeEvent,quest:g.campaign.currentQuest,day:g.campaign.day,
+   downtime:g.campaign.downtime,turn:ascRoomTurn33618.state(),exploration:g.campaign.afterQuestExplore32920,
+   packets:questPackets.slice(start).map(message=>[message.type,message.data?.reason]),log:g.adventureLog.slice(0,8)}),packetStart);
+  throw new Error('WE024 transition did not settle '+JSON.stringify(state),{cause:error});
+ });
+ await beginBeaconOrChains(page,'Q071');
+}
+async function placeNativeZenithRoute(page){
+ const first=await deepCoastExplore(page,['L229','L231'],'N');
+ const second=first==='L229'?'L231':'L229';
+ return {first,second};
+}
+
+test('Black Sun Key: solo physical Q069 award opens the actual Q071 Crown Chamber with three route Locations',async({page})=>{
+ test.setTimeout(65000);
+ await open(page);
+ await page.evaluate(source=>{init('Q001',['Aldric']);(0,eval)('('+source+')')();lobbyClose();render()},prepareBlackSunKey.toString());
+ const read=()=>page.evaluate(inspectBlackSunKey);
+ await earnNativeBlackSunKey(page,read);
+ await openNativeZenithRoad(page);
+ expect(await read()).toMatchObject({quest:'Q071',items:['LT189'],routes:['L228'],reserved:['L233'],ascent:0});
+ const {second}=await placeNativeZenithRoute(page);
+ expect((await read()).reserved).toEqual(['L233']);
+ await deepCoastExplore(page,[second],'E');
+ await expect.poll(read).toMatchObject({routes:['L228','L229','L231'],reserved:[],pool:['L230','L232','L233'],items:['LT189']});
+ await expect.poll(async()=>{
+  await declineEnemyReaction(page);
+  return page.evaluate(()=>g.phase==='Hero Phase'&&heroActionCount('Aldric')>0);
+ },{timeout:12000}).toBe(true);
+ await deepCoastExplore(page,['L233'],'S');
+ await expect.poll(read).toMatchObject({routes:['L228','L229','L231','L233'],items:['LT189']});
+ const saved=await page.evaluate(()=>buildSaveFile('Road to Zenith — earned Black Sun Key'));
+ await page.reload({waitUntil:'domcontentloaded'});
+ await page.waitForFunction(()=>window.ascQuestTransition33626?.ready());
+ await page.evaluate(payload=>{lobbyClose();applyLoadedSave(payload)},saved);
+ await expect.poll(read).toMatchObject({routes:['L228','L229','L231','L233'],items:['LT189']});
+});
+
+test('Black Sun Key: hosted native Colossus defeat and final paid Anchor produce one Key and real Crown Chamber placement',async({browser})=>{
+ test.setTimeout(75000);
+ const connected=await room(browser,2,{hostHero:'Aldric',fromDisk:true,orderedJoin:true,restoreRound:4,prepare:prepareBlackSunKey});
+ const [host,peer]=connected.pages;
+ const read=async page=>page.evaluate(inspectBlackSunKey,await canonical(page));
+ try{
+  await claimDeepheartTurn(host,'Aldric');
+  await earnNativeBlackSunKey(host,()=>read(host));
+  expect(await read(peer)).toMatchObject({status:'Completed',items:['LT189'],rewards:[['LT189']]});
+  await openNativeZenithRoad(host);
+  await peer.waitForFunction(()=>g.campaign.currentQuest==='Q071',null,{timeout:10000});
+  await claimDeepheartTurn(host,'Aldric');
+  expect(await read(host)).toMatchObject({quest:'Q071',routes:['L228'],reserved:['L233'],items:['LT189']});
+  const {second}=await placeNativeZenithRoute(host);
+  expect((await read(host)).reserved).toEqual(['L233']);
+  await deepCoastExplore(host,[second],'E');
+  await expect.poll(()=>read(peer)).toMatchObject({routes:['L228','L229','L231'],reserved:[],pool:['L230','L232','L233']});
+  if(await host.evaluate(()=>heroActionCount('Aldric')<=0))await finishDeepheartRound(connected);
+  await deepCoastExplore(host,['L233'],'S');
+  const chamber={routes:['L228','L229','L231','L233'],reserved:[],pool:['L230','L232'],items:['LT189'],rewards:[['LT189']]};
+  await expect.poll(()=>read(peer)).toMatchObject(chamber);
+  await rejoinBeaconOrChains(peer,connected.code,'Q071');
+  await expect.poll(()=>read(peer)).toMatchObject(chamber);
+ }finally{await connected.close()}
+});
+
 test('Quest transition: Q054 Ghost Fleet aid cancels the first odd Bell reinforcement and persists in a solo save',async({page})=>{
  await open(page);
  await page.evaluate(source=>{
@@ -5458,3 +5565,97 @@ test('Black Wax Seal settles the actual paid Q013 ambush and authentic room rejo
   await expect.poll(()=>peer.evaluate(inspectBlackWaxSeal)).toMatchObject({quest:'Q014',award:['LT161']});
  }finally{await connected.close()}
 });
+
+function prepareHeldRestoration({online=false,recipe='CR157'}={}){
+ init('Q003',online?['Aldric','Lyra']:['Aldric']);
+ lobbySetMultiplayerControls('local','HELD-RESTORATION','Aldric');lobbyClose();
+ g.campaign.instanceId32537='held-restoration-'+recipe;
+ if(!ascMasterworksDowntimeCapability1061.activateFresh(g))throw Error('Expected printed Downtime Craft.');
+ const beacon=recipe==='CR157',site=beacon?'L017':'L032',questItem=beacon?'LT126':'LT120';
+ const definition=LOCS.find(tile=>tile.id===site);
+ if(!definition)throw Error('No authored restoration location '+site);
+ g.tiles['1,0']={...definition,revealed:true,visited:true,revealResolved:true,enemies:[]};
+ g.hero={x:1,y:0};g.gold=100;g.actions=3;g.phase='Hero Phase';g.round=3;g.lootDiscard=[];
+ const win={event:'WE001',quest:'Q003',day:1,outcome:'Completed'};
+ Object.assign(g.campaign,{activeEvent:'WE001',day:2,downtime:true,lastQuestOutcome:win,history:[win],
+  afterQuestExplore32920:{active:false},afterQuestExploreDismissed32920:{Q003:true},
+  professionMastery3280:{Enchanting:4},factionReputation3342:{}});
+ g.campaign.questStatus.Q003='Completed';
+ g.adventureStarted32723=true;
+ const visits=ascFirstVisit1061.campaignState(g).used;
+ visits[site]={hero:'Aldric',quest:'Q003',day:1,declined:true};
+ g.partyQuestItems=[questItem];
+ const ingredients=beacon?[['LT061',2],['LT097',1]]:[['LT070',1],['LT069',1]];
+ for(const [id,qty] of ingredients){
+  for(let i=0;i<qty;i++){
+   const index=g.lootDeck.indexOf(id);
+   if(index<0)throw Error('No physical copy in the prepared stock of '+id);
+   g.lootDeck.splice(index,1);
+  }
+  addInventoryItem('Aldric',id,'loot',qty);
+ }
+ render();
+}
+
+function inspectHeldRestoration({game=g,recipe='CR157'}={}){
+ const beacon=recipe==='CR157',item=beacon?'LT126':'LT120';
+ return {gold:game.gold,combatActions:game.actions,held:game.partyQuestItems.filter(value=>value===item),
+  stock:game.lootDeck.filter(value=>value===item).length,discard:[...game.lootDiscard]};
+}
+
+async function openRestorationCraft(page,recipe){
+ await declineDeepheartVisit(page);
+ await page.getByRole('button',{name:'Downtime: Shop / Sell / Trade / Craft / Equipment',exact:true}).click();
+ await page.locator('#invTabDowntime').click();
+ const activity=page.locator('[data-downtime-hero33622="Aldric"]');
+ await activity.getByRole('button',{name:'Craft',exact:true}).click();
+ await expect(activity).toContainText('Chosen: Craft');
+ await page.locator('#invTabCrafting').click();
+ await page.locator('#craftSearch').fill(recipe);
+ const entry=page.locator('#craftingList .craftRecipe').filter({hasText:new RegExp(recipe+' —')});
+ await expect(entry.locator('.craftMeta')).toContainText('Tier III · 4 Actions');
+ return entry.getByRole('button',{name:'Craft',exact:true});
+}
+
+for(const row of [
+ {recipe:'CR157',item:'LT126',gold:60,spent:['LT061','LT061','LT097']},
+ {recipe:'CR172',item:'LT120',gold:50,spent:['LT070','LT069']},
+]){
+ test(`${row.recipe} restores the held party Quest Item once from the printed site in solo`,async({page})=>{
+  test.setTimeout(45000);
+  await test.step('Open the printed restoration site with one held copy',async()=>{
+   await open(page);
+   await page.evaluate(prepareHeldRestoration,{recipe:row.recipe});
+  });
+  const measure=()=>page.evaluate(inspectHeldRestoration,{recipe:row.recipe});
+  expect(await measure()).toMatchObject({gold:100,held:[row.item],stock:0,discard:[]});
+  await test.step('Pay the restoration through the Craft activity',async()=>{
+   const craft=await openRestorationCraft(page,row.recipe);
+   await expect(craft).toBeEnabled();
+   await craft.click({timeout:5000});
+  });
+  await expect.poll(measure).toEqual({gold:row.gold,combatActions:3,held:[row.item],stock:0,discard:row.spent});
+  const save=await page.evaluate(()=>buildSaveFile('Restored party Quest Item'));
+  await page.reload({waitUntil:'domcontentloaded'});
+  await page.waitForFunction(()=>window.ascQuestTransition33626?.ready()&&window.ascDowntime33622);
+  await page.evaluate(snapshot=>{applyLoadedSave(snapshot);lobbyClose()},save);
+  expect(await measure()).toMatchObject({gold:row.gold,held:[row.item],stock:0,discard:row.spent});
+ });
+ test(`${row.recipe} restores the existing held item in an authenticated room across rejoin`,async({browser})=>{
+  const connected=await room(browser,2,{hostHero:'Aldric',peerHero:'Lyra',fromDisk:true,orderedJoin:true,restoreRound:3,
+   prepare:prepareHeldRestoration,prepareArgs:{online:true,recipe:row.recipe}});
+  const [host,peer]=connected.pages;
+  try{
+   const measure=()=>peer.evaluate(inspectHeldRestoration,{recipe:row.recipe});
+   const before=await measure();
+   expect(before).toMatchObject({gold:100,held:[row.item],stock:0,discard:[]});
+   await (await openRestorationCraft(host,row.recipe)).click();
+   await expect.poll(measure).toEqual({...before,gold:row.gold,discard:row.spent});
+   await peer.reload({waitUntil:'domcontentloaded'});
+   await peer.waitForFunction(()=>window.ascQuestTransition33626?.ready());
+   await peer.evaluate(code=>{lobbySetMultiplayerControls('remote',code,'Lyra');mpFreshNewGame32529=false;mpConnect()},connected.code);
+   await peer.waitForFunction(()=>mpJoinReady&&document.body.dataset.ascAdventureActive==='1'&&g.campaign.currentQuest==='Q003');
+   await expect.poll(measure).toEqual({...before,gold:row.gold,discard:row.spent});
+  }finally{await connected.close()}
+ });
+}

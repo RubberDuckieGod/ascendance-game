@@ -1751,6 +1751,67 @@ test('Revealed-location unlocks create explicit party Quest Item results',()=>{
  assert.equal(rules.craft(quest,'Rowan','CR168').error,undefined);assert.deepEqual(quest.partyQuestItems,['CRAFT:CR168:Sabotage Charges']);
 });
 
+for(const {recipeId,questItemId,siteId,siteName,cost} of [
+ {recipeId:'CR157',questItemId:'LT126',siteId:'L017',siteName:'Fallen Watchtower',cost:40},
+ {recipeId:'CR172',questItemId:'LT120',siteId:'L032',siteName:'Ancient Crypt',cost:50},
+]){
+ test(`${recipeId} restores one physical ${questItemId} in canonical or legacy custody`,()=>{
+  const g=crafter(recipeId),recipe=rules.recipe(recipeId);
+  const site={id:siteId,name:siteName,revealed:true};
+  g.tiles={'0,0':{id:'L000',name:'Stonebrook',revealed:true},'1,0':site};
+  g.heroRuntimeStates={Rowan:{x:1,y:0,hp:10,actions:3}};
+  g.campaign.professionMastery3280={Enchanting:4};
+  g.campaign.questStatus={Q003:'Completed'};
+  g.partyQuestItems=['LT118','LT119'];
+  g.lootDeck=['LT031'];
+  g.lootDiscard=['LT034'];
+  const crystal={key:'loot:LT159',kind:'loot',id:'LT159',qty:1};
+  const originalIndex=g.inventory.Rowan.findIndex(row=>row.id===questItemId);
+  const [original]=g.inventory.Rowan.splice(originalIndex,1);
+  g.inventory.Rowan.push(crystal);
+
+  assert.match(rules.craftState(g,'Rowan',recipeId).error,/^Missing .+: 0\/1\.$/);
+  unchangedAfterError(g,()=>rules.craft(g,'Rowan',recipeId));
+
+  const legacy=structuredClone(g);
+  legacy.inventory.Rowan.push(original);
+  g.partyQuestItems.splice(1,0,questItemId);
+  g.heroRuntimeStates.Rowan.x=0;
+  unchangedAfterError(g,()=>rules.craft(g,'Rowan',recipeId));
+  g.heroRuntimeStates.Rowan.x=1;
+  if(recipeId==='CR157'){
+   g.campaign.questStatus.Q003='Failed';
+   assert.match(rules.craftState(g,'Rowan',recipeId).error,/Q003 active or completed/);
+   unchangedAfterError(g,()=>rules.craft(g,'Rowan',recipeId));
+   g.campaign.questStatus.Q003='Completed';
+  }else{
+   site.revealed=false;
+   assert.match(rules.craftState(g,'Rowan',recipeId).error,/Travel to Ancient Crypt/);
+   unchangedAfterError(g,()=>rules.craft(g,'Rowan',recipeId));
+   site.revealed=true;
+  }
+
+  const otherMaterials=recipe.materials.filter(material=>material.id!==questItemId);
+  const spent=otherMaterials.flatMap(({id,qty})=>Array(qty).fill(id));
+  for(const [game,partyItems] of [[g,['LT118',questItemId,'LT119']],[legacy,['LT118','LT119',questItemId]]]){
+   const before=structuredClone(game),preview=rules.craftState(game,'Rowan',recipeId);
+   assert.equal(preview.goldSpent,cost);
+   assert.equal(preview.materialSubstitution,null);
+   assert.deepEqual(game,before);
+   const result=rules.craft(game,'Rowan',recipeId);
+   assert.equal(result.resultName,recipe.result);
+   assert.equal(result.goldSpent,cost);
+   assert.equal(game.gold,before.gold-cost);
+   assert.deepEqual(game.partyQuestItems,partyItems);
+   assert.deepEqual(game.inventory.Rowan,[crystal]);
+   assert.deepEqual(game.lootDiscard,['LT034',...spent]);
+   assert.deepEqual(game.lootDeck,before.lootDeck);
+   const reloaded=JSON.parse(JSON.stringify(game));
+   unchangedAfterError(reloaded,()=>rules.craft(reloaded,'Rowan',recipeId));
+  }
+ });
+}
+
 test('CR174 at Stonebrook consumes the exact party documents and records the Dossier',()=>{
  const g=crafter('CR174');
  g.campaign.professionMastery3280={Artificing:4};
