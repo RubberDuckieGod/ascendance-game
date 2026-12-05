@@ -2496,13 +2496,14 @@ function mergeCanonicalExploration3305(r,incoming){
  ig.tiles=ig.tiles&&typeof ig.tiles==='object'?ig.tiles:{};
  const structural=['id','name','terrain','can','traits','type','edges','required','searchLimit','searchCount','visited','enc','encounterLevel','reveal','ongoing','special','revealResolved','firstReveal33627','revealingHero33627','revealedRound33627','rubble1058','passageCleared1063','passageCleared','gatewayActivated1063','gatewayActivated','royalHighwayRound1063','eclipseStatusRound1063'];
  const q063=c.campaign?.currentQuest==='Q063'&&c.campaign.activeEvent==='WE021';
+ const q035=c.campaign?.currentQuest==='Q035';
  for(const k of Object.keys(ig.tiles))if(!Object.prototype.hasOwnProperty.call(c.tiles||{},k))delete ig.tiles[k];
  for(const [k,ct] of Object.entries(c.tiles||{})){
    if(!ig.tiles[k])ig.tiles[k]=clone3301(ct);else for(const f of structural)if(Object.prototype.hasOwnProperty.call(ct,f))ig.tiles[k][f]=clone3301(ct[f]);
    if(firstVisitCache1061.isCache(ct))for(const f of ['visited','revealed','unrevealed','faceDown']){
      if(Object.hasOwn(ct,f))ig.tiles[k][f]=clone3301(ct[f]);else delete ig.tiles[k][f];
    }
-   if(q063&&['L208','L211'].includes(ct.id))for(const f of ['revealed','unrevealed','faceDown']){
+   if(q035||q063&&['L208','L211'].includes(ct.id))for(const f of ['revealed','unrevealed','faceDown']){
      if(Object.hasOwn(ct,f))ig.tiles[k][f]=clone3301(ct[f]);else delete ig.tiles[k][f];
    }
    for(const f of ['blightPatches33624','blightHealingSuppressedRound33624',...entryLootFields1061])if(Object.prototype.hasOwnProperty.call(ct,f))ig.tiles[k][f]=clone3301(ct[f]);else delete ig.tiles[k][f];
@@ -2514,10 +2515,10 @@ function mergeCanonicalExploration3305(r,incoming){
  return incoming;
 }
 function firstNValidPool3305(g,valid,n=2){const out=[];for(const t of (g.pool||[])){if(valid.has(exploreCardKey3305(t))){out.push(t);if(out.length>=n)break}}return out}
-function checksAuthoredExploreRoute3305(g,id){return id==='L012'||g.campaign?.currentQuest==='Q009'&&['L009','L023'].includes(id);}
+function checksAuthoredExploreRoute3305(g,id){return id==='L012'||g.campaign?.currentQuest==='Q009'&&['L009','L023'].includes(id)||g.campaign?.currentQuest==='Q035'&&['L122','L123'].includes(id);}
 function drawLocation3305(r,hero,cmd){
  const g=gameFromRoom3300(r);ensureExploreStore3305(r);if(r.explorePending3305[hero])return {error:'This Hero already has a room-owned prompt pending.'};
- const valid=new Set((Array.isArray(cmd.validTileIds)?cmd.validTileIds:[]).map(String).filter(id=>locationQuest33627.q056BeaconVaultAvailable(g,id)&&locationQuest33627.q059LocationAvailable(g,id)&&locationQuest33627.q063LocationAvailable(g,id)&&locationQuest33627.q034PerchAvailable(g,id)));
+ const valid=new Set((Array.isArray(cmd.validTileIds)?cmd.validTileIds:[]).map(String).filter(id=>locationQuest33627.q056BeaconVaultAvailable(g,id)&&locationQuest33627.q059LocationAvailable(g,id)&&locationQuest33627.q063LocationAvailable(g,id)&&locationQuest33627.q034PerchAvailable(g,id)&&locationQuest33627.q035LocationAvailable(g,id)));
  const reserveNear=locationQuest33627.caveEntranceReservationNear(g,statusRules33627.position(g,hero));
  for(const id of valid){
   if(!reserveNear&&!checksAuthoredExploreRoute3305(g,id))continue;
@@ -2563,6 +2564,7 @@ function placeLocation3305(r,hero,cmd,direct=false){
  // direct placements cannot consume the deck or overwrite a revealed Location.
  let placedEdges=cmd.edges||tile.edges||{};
  const caveExit=locationQuest33627.caveEntranceReservedExit(g,x,y);
+ if(!locationQuest33627.q035LocationAvailable(g,tile))return {error:'The Heartshaft route has not reached this gate yet.'};
  if(p?.scoutKit1061===true){
   const origin=statusRules33627.position(g,hero);
   if(!origin||origin.x!==p.origin.x||origin.y!==p.origin.y)return {error:'Place from the original Scout’s Kit Location.'};
@@ -2808,6 +2810,9 @@ function drawEncounter3305(r,hero,cmd,searchPending=null){
  const g=gameFromRoom3300(r),prior=r.explorePending3305?.[hero];if(prior&&prior!==searchPending)return {error:'This Hero already has a room-owned prompt pending.'};
  const source=String(cmd.source||'Encounter'),origin=clone3301(cmd.origin||{}),firstVisitTileKey=source==='First Visit'?String(origin.firstVisitTileKey||`${Math.trunc(Number(origin.x)||0)},${Math.trunc(Number(origin.y)||0)}`):'';
  const actor=locationQuest33627.pos(g,hero);
+ if(g.campaign?.currentQuest==='Q035'&&g.tiles?.[firstVisitTileKey]?.id==='L122'){
+  return {error:'The Worldforge Core has no random First Visit Encounter.'};
+ }
  if(locationQuest33627.q060SuppressesEncounter(g,g.tiles?.[firstVisitTileKey])||
     (actor&&locationQuest33627.q060SuppressesEncounter(g,g.tiles?.[`${actor.x},${actor.y}`])))return {error:'This finale Location has no random Travel Encounter.'};
  if(g.skipNextTravelEncounter320&&source!=='Search Card'){delete g.skipNextTravelEncounter320;return {changed:true,skipped:true};}
@@ -2923,7 +2928,20 @@ function finishEncounter3305(r,hero,cmd={}){
  delete r.explorePending3305[hero];
  return {changed:true,combatChanged,spawned,firstVisitTileKey:p.firstVisitTileKey||null,...(gold1065.registered?{fullStateChanged:true,resourceChanged:true,encounterGold1065:gold1065}:{}),...(merchant?{resourceChanged:true,fullStateChanged:true}:{}),...(lore1058?.granted?{resourceChanged:true,resourceGranted1058:lore1058.granted}:{}),...(killer1058||suspicion1058.changed||reinforced1058?{fullStateChanged:true,resourceChanged:true}:{})};
 }
-function firstVisit3305(r,cmd){const g=gameFromRoom3300(r),k=String(cmd.tileKey||''),t=g.tiles?.[k];if(!t)return {error:'First Visit tile is not revealed.'};if(t.visited){const changed=firstVisit1061.catalog[t.id]?.campaign&&firstVisit1061.entry(g,k,String(cmd.hero||''),{roomEntry:true});return {changed:!!changed,visited:true}};if((t.enemies||[]).some(e=>Number(e?.hp||0)>0))return {changed:false,visited:false,blocked:true};if(firstVisitCache1061.isCache(t)&&t.enc===true)return {error:'Resolve the Location’s First Visit Encounter before claiming its cache.'};firstVisit1061.entry(g,k,String(cmd.hero||''),{roomEntry:true});t.visited=true;return {changed:true,visited:true}}
+function firstVisit3305(r,cmd){
+ const g=gameFromRoom3300(r),k=String(cmd.tileKey||''),t=g.tiles?.[k],hero=String(cmd.hero||'');
+ if(!t)return {error:'First Visit tile is not revealed.'};
+ if(g.campaign?.currentQuest==='Q035'&&t.id==='L122'&&enemyWorld1074.key(statusRules33627.position(g,hero))!==k){
+  return {error:'Enter the Worldforge Core before resolving its First Visit.'};
+ }
+ if(t.visited){
+  const changed=firstVisit1061.catalog[t.id]?.campaign&&firstVisit1061.entry(g,k,hero,{roomEntry:true});
+  return {changed:!!changed,visited:true};
+ }
+ if((t.enemies||[]).some(e=>Number(e?.hp||0)>0))return {changed:false,visited:false,blocked:true};
+ if(firstVisitCache1061.isCache(t)&&t.enc===true)return {error:'Resolve the Location’s First Visit Encounter before claiming its cache.'};
+ firstVisit1061.entry(g,k,hero,{roomEntry:true});t.visited=true;return {changed:true,visited:true};
+}
 function resetExplorationAfterRound3305(r){ensureExploreStore3305(r);r.explorePending3305={};r.exploreSeq3305=Number(r.exploreSeq3305||0)+1;syncExploreMeta3305(r)}
 
 function shuffleCopy(arr){
@@ -3325,6 +3343,7 @@ wss.on('connection',ws=>{
    const q005Crates1061=cmd.op==='Q005_SUPPLY_CRATE_1061';
    const q010Mine1061=cmd.op==='Q010_MINE_CHARGE_1061';
    const q033ForgeNode1074=cmd.op==='Q033_FORGE_NODE_1074';
+   const q035Lift1074=cmd.op==='Q035_CORE_LIFT_1074';
    const sabotage1061=q005Crates1061||q010Mine1061;
    const placeEntryLoot1061=['PLACE_CALTROPS_1061','PLACE_HUNTING_TRAP_1061'].includes(cmd.op);
    const cleansingSmoke=cmd.op==='PLAY_HEAL_SUMMON'&&cmd.cardId==='H016-012';
@@ -3384,7 +3403,7 @@ wss.on('connection',ws=>{
    if(worldrootSeed1061&&(resourceRollPending1058(g)||t.pendingByHero?.[hero]||firstVisit1061.blocking(g,hero)||r.enemyActivation1074||pendingEnemyActivation1074(g))){reject('Resolve the current effect before using Worldroot Seed.');return}
    if(beastLore1061&&(resourceRollPending1058(g)||t.pendingByHero?.[hero]||firstVisit1061.blocking(g,hero))){reject('Resolve the current effect before playing Beast Lore.');return}
    const beastCombatActive=encounterEffects1070.beastCombatActive(g);
-   const mechanicsBaseline1061=startOwlbearHunt||owlbearHunt1061.record(g)?.stage==='hunting'||strongboxOpen1061||sabotage1061||rallyingPresence||firstVisitReward1061||startFinale1061||continueFinale1061||beastLore1061||ancientOakChoice||perfectForm1061||worldrootSeed1061||beastRewardClaim||clearBeastWebs||beastCombatActive||q033ForgeNode1074?
+   const mechanicsBaseline1061=startOwlbearHunt||owlbearHunt1061.record(g)?.stage==='hunting'||strongboxOpen1061||sabotage1061||rallyingPresence||firstVisitReward1061||startFinale1061||continueFinale1061||beastLore1061||ancientOakChoice||perfectForm1061||worldrootSeed1061||beastRewardClaim||clearBeastWebs||beastCombatActive||q033ForgeNode1074||q035Lift1074?
     {...scoutRoomBaseline1061(r),mechanicsCommands33621:new Set(r.mechanicsCommands33621),snareLocations33622:r.snareLocations33622}:null;
    let result;
    if(cmd.op==='EXTRA_TURN')result=beginExtraTurn33621(r,hero,'LT150');
@@ -3475,6 +3494,22 @@ wss.on('connection',ws=>{
       result=withEnemyRules1074(trial,()=>enemyWorld1074.resolveQ033Node(trial,hero,{turnHero:t.turnHero,log}));
       if(!result.error)for(const target of party3300(trial)){
        if(heroHpRead3303(g,target)>0&&heroHpRead3303(trial,target)<=0)statusRules33627.markHeroDefeated(trial,target);
+      }
+     }
+    }else if(q035Lift1074){
+     const sourceError=enemyProofSource1074(cmd),ally=String(cmd.ally||''),toKey=String(cmd.toKey||'');
+     const pendingEffect=resourceRollPending1058(g)||r.enemyActivation1074||pendingEnemyActivation1074(g)||
+      [hero,ally].some(h=>t.pendingByHero?.[h]||firstVisit1061.blocking(g,h)||healingSummons33627.hasPending(g,h));
+     if(sourceError||pendingEffect)result={error:sourceError||'Resolve the current effect before taking the Core Lift.'};
+     else{
+      const log=message=>{const history=trial.adventureLog??=[];history.unshift(String(message));history.length=Math.min(history.length,250)};
+      result=withEnemyRules1074(trial,()=>enemyWorld1074.moveQ035Lift(trial,hero,{ally,toKey},{turnHero:t.turnHero,log}));
+      if(!result.error){
+       partyResourceSources1058.migrate(trial);
+       C1058.pursuitEntry(trial,hero,toKey,resourceDie1058);
+       for(const target of [hero,ally]){
+        if(heroHpRead3303(g,target)>0&&heroHpRead3303(trial,target)<=0)statusRules33627.markHeroDefeated(trial,target);
+       }
       }
      }
     }else if(cmd.op==='Q048_BLOOM_ROOT_1074'||heartseedRecovery){
@@ -3678,7 +3713,7 @@ wss.on('connection',ws=>{
    r.resourceSeq3310=Number(r.resourceSeq3310||0)+1;r.latestState.resourceAuthority3310={version:ROOM_RESOURCE_VERSION_3310,seq:r.resourceSeq3310};r.latestState.game.resourceAuthority3310={...r.latestState.resourceAuthority3310};r.heroSeq3303=Number(r.heroSeq3303||0)+1;r.latestState.heroAuthority3303={version:ROOM_HERO_VERSION_3303,seq:r.heroSeq3303};r.latestState.game.heroAuthority3303={...r.latestState.heroAuthority3303};r.revision=(r.revision||0)+1;
    if(!saveRoomState(rn,r.latestState)&&mechanicsBaseline1061){
     Object.assign(r,mechanicsBaseline1061);
-    const action=startOwlbearHunt?'Owlbear Hunt':result.owlbearHuntVictory1061?'Owlbear Hunt victory':q005Crates1061?'Supply Crate action':q010Mine1061?'Mine Collapse Charge action':rallyingPresence?'Rallying Presence use':startFinale1061||continueFinale1061?'Perfect Finale action':ancientOakChoice?'Ancient Oak choice':worldrootSeed1061?'Worldroot Seed use':firstVisitReward1061?`${firstVisitReward1061.label} reward`:beastRewardClaim?'Warg Hunt reward':clearBeastWebs?'Spider Webs action':beastCombatActive?'Encounter action':beastLore1061?'Beast Lore play':perfectForm1061?'Perfect Form play':q033ForgeNode1074?'Forge Node interaction':'Strongbox opening';
+    const action=startOwlbearHunt?'Owlbear Hunt':result.owlbearHuntVictory1061?'Owlbear Hunt victory':q005Crates1061?'Supply Crate action':q010Mine1061?'Mine Collapse Charge action':rallyingPresence?'Rallying Presence use':startFinale1061||continueFinale1061?'Perfect Finale action':ancientOakChoice?'Ancient Oak choice':worldrootSeed1061?'Worldroot Seed use':firstVisitReward1061?`${firstVisitReward1061.label} reward`:beastRewardClaim?'Warg Hunt reward':clearBeastWebs?'Spider Webs action':beastCombatActive?'Encounter action':beastLore1061?'Beast Lore play':perfectForm1061?'Perfect Form play':q033ForgeNode1074?'Forge Node interaction':q035Lift1074?'Core Lift trip':'Strongbox opening';
     reject(`The ${action} could not be saved. Retry the same action.`);return;
    }
    const acknowledge=()=>send(ws,{type:'MECHANICS_COMMAND_ACK',room:rn,from:'SERVER',data:{id,result,turn:turnPublic3300(r)}});

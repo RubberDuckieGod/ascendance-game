@@ -632,6 +632,28 @@ async function q033Node(){
   return result;
  }finally{q033Pending=false;render();}
 }
+let q035LiftPending=false;
+async function q035Lift(ally,toKey){
+ const hero=controlledHero(),error=objectiveInteractionError(hero,'using the Core Lift');
+ if(error){log(error);return {error};}
+ if(q035LiftPending)return {error:'Wait for the current Core Lift trip to finish.'};
+ q035LiftPending=true;
+ try{
+  let result;
+  if(boundObjectiveRoom()){
+   window.ascCombat33621?.flush('before-core-lift');
+   result=await ascMechanics33621.command('Q035_CORE_LIFT_1074',{ally,toKey,sourceHash1074:C.source.sha256},hero);
+  }else{
+   result=W.moveQ035Lift(G(),hero,{ally,toKey},options({turnHero:hero}));
+   if(!result.error){
+    window.ascPartyResourceExtras1058?.pursuitEntry(G(),hero,result.toKey,sides=>1+Math.floor(Math.random()*sides));
+    await drain();mpScheduleState();
+   }
+  }
+  if(result?.error)log(result.error);else if(!window.ascPartyResourceExtras1058?.pending(G()))window.checkGenericQuestObjective?.();
+  return result;
+ }finally{q035LiftPending=false;render();}
+}
 function q048InteractionError(h){return q048Pending?'Wait for the current Hollow Bloom interaction to finish.':objectiveInteractionError(h,'using the Hollow Bloom objective')}
 function q048CanRecoverTrinket(){
  const gg=G(),h=controlledHero();
@@ -941,6 +963,6 @@ function install(){
  const command=ascMechanics33621.command;ascMechanics33621.command=async function(op,args,h){if(op==='ENEMY_INTERACT_1074'&&!online())return interact(args.interaction?.kind||args.kind,args.interaction?.id||args.id);if(op==='Q030_CHAIN_LOCK_1074'&&!online())return chainLock(args.lockId);return command.apply(this,arguments)};
  installed=true;ensure();
 }
-window.ascEnemyRuntime1074={equipmentAttackId:()=>heroAttack?.eventId,equipmentAttackSource:()=>heroAttack,ready:()=>installed,handles,context,begin,finish,activate,resolveAttack,chooseLyraTiming,offerMaleficEcho,phaseStart:async()=>{ensure();W.phaseStart(G(),options());await drain()},phaseEnd:async()=>{W.phaseEnd(G(),options());await drain()},interact,chainLock,q033Node,q048Root,q048CanRecoverTrinket,q048RecoverTrinket,q052Repair,q052RepairEligibility,q054Bell,q054BellEligibility,q056RestoreLens,q056LensEligibility,q057DamageAnchor,q057AnchorEligibility,q058ChooseSites,q058SaveSite,q058SiteEligibility,q060DamageChain,q060ChainEligibility,forceEnemy,entryLoot,drain,takeAldricDefeatPayment1061,owesAldricDefeatCredit1061:enemy=>aldricDefeatPayment1061?.enemy===enemy&&aldricDefeatPayment1061.game===G(),pending:()=>pending.length||draining||immediatePending||choiceWaiters.size>0,ensure,damage:incoming,noteWhetstone,objectiveDamage:(obj,n,h)=>W.objectiveDamage(G(),obj,n,h,options()),objectiveAfterDamage:(obj,n,h)=>W.objectiveAfterDamage(G(),obj,n,h,options())};
+window.ascEnemyRuntime1074={equipmentAttackId:()=>heroAttack?.eventId,equipmentAttackSource:()=>heroAttack,ready:()=>installed,handles,context,begin,finish,activate,resolveAttack,chooseLyraTiming,offerMaleficEcho,phaseStart:async()=>{ensure();W.phaseStart(G(),options());await drain()},phaseEnd:async()=>{W.phaseEnd(G(),options());await drain()},interact,chainLock,q033Node,q035Lift,q048Root,q048CanRecoverTrinket,q048RecoverTrinket,q052Repair,q052RepairEligibility,q054Bell,q054BellEligibility,q056RestoreLens,q056LensEligibility,q057DamageAnchor,q057AnchorEligibility,q058ChooseSites,q058SaveSite,q058SiteEligibility,q060DamageChain,q060ChainEligibility,forceEnemy,entryLoot,drain,takeAldricDefeatPayment1061,owesAldricDefeatCredit1061:enemy=>aldricDefeatPayment1061?.enemy===enemy&&aldricDefeatPayment1061.game===G(),pending:()=>pending.length||draining||immediatePending||choiceWaiters.size>0,ensure,damage:incoming,noteWhetstone,objectiveDamage:(obj,n,h)=>W.objectiveDamage(G(),obj,n,h,options()),objectiveAfterDamage:(obj,n,h)=>W.objectiveAfterDamage(G(),obj,n,h,options())};
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',install,{once:true});else install();
 })();

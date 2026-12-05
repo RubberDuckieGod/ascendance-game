@@ -256,6 +256,41 @@ function useBloomAction(event){
  const runtime=window.ascEnemyRuntime1074;
  if(runtime?.q048CanRecoverTrinket?.())return runtime.q048RecoverTrinket?.();
 }
+function renderCoreLift(box){
+ const hero=controlledHero(),position=heroPos(hero),location=g.tiles[key(position.x,position.y)];
+ if(location?.id!=='L118'||!window.ascLocationQuestRules33627?.q035HasMasterKey(g))return;
+ const service=document.createElement('div');
+ service.className='questCoreLift';
+ service.style.marginTop='8px';
+ const choices=window.ascEnemyWorld1074?.q035LiftOptions(g,hero,{turnHero:window.ascRoomTurn33618?.online()?window.ascRoomTurn33618.state()?.turnHero:g.activeHero});
+ if(!choices||choices.error){
+  service.textContent=choices?.error||'The Core Lift is unavailable.';
+  box.append(service);
+  return;
+ }
+ const picker=(label,role,values)=>{
+  const select=document.createElement('select');
+  select.setAttribute('aria-label',label);
+  select.dataset.q035LiftChoice=role;
+  for(const [value,name] of values)select.add(new Option(name,value));
+  service.append(select);
+ };
+ picker('Core Lift ally','ally',choices.allies.map(id=>[id,heroDisplayName(id)]));
+ picker('Core Lift destination','destination',choices.destinations.map(location=>[location.key,location.name]));
+ const button=document.createElement('button');
+ button.type='button';button.className='primary';button.textContent='Use Core Lift · 1 Action';
+ button.dataset.q035Lift='1';
+ service.append(button);box.append(service);
+}
+async function useCoreLift(event){
+ if(qid()!=='Q035')return;
+ const button=event.target.closest?.('button[data-q035-lift]'),service=button?.closest('.questCoreLift');
+ if(!service||button.disabled)return;
+ const ally=service.querySelector('[data-q035-lift-choice="ally"]');
+ const destination=service.querySelector('[data-q035-lift-choice="destination"]');
+ button.disabled=true;
+ try{await window.ascEnemyRuntime1074.q035Lift(ally.value,destination.value);}finally{button.disabled=false;}
+}
 function protectAll(){if(!active())return;let s=qs(),rem=remainingObjectiveHp(s);for(const t of Object.values(g.tiles||{}))for(const e of t.enemies||[])if(C34_ENEMIES[enemyId(e)]){protect(e);if(e.__c34BaseArmor==null)e.__c34BaseArmor=Number(e.armor||0);if(qid()==='Q045'&&enemyId(e)==='E084')e.armor=e.__c34BaseArmor+Math.max(0,Object.keys(s.objectives||{}).length-completeObjectives(s));if(qid()==='Q033'&&enemyId(e)==='E066')e.armor=rem>0?e.__c34BaseArmor+1:Math.max(0,e.__c34BaseArmor-2)}transformTick()}
 function applyReward(id){let r=C34_REWARDS[id];if(!r)return;let [xp,goldBase,equip,item]=r;awardPartyXp(xp,id);let gg=gold(goldBase);g.gold=(g.gold||0)+gg;if(equip==='LegendaryEach')for(const h of partyHeroes())drawEquipmentReward('Legendary',h);else if(equip){let n=psize()>=3?2:1,hs=partyHeroes().filter(h=>!heroDefeated(h));for(let i=0;i<n;i++)drawEquipmentReward(equip,hs[i%Math.max(1,hs.length)]||firstLivingPartyHero())}if(item)gainItem(item);log34(id+' reward applied: '+xp+' XP each, '+gg+' scaled Party Gold.')}
 function applyFollowOn(id){let c=g.campaign;if(['Q027','Q030','Q033'].includes(id))adjustTrack(-1);if(['Q039','Q042','Q045'].includes(id))adjustTrack(-1);if(id==='Q026'&&qs()?.flags?.optional?.survivor)c.c3SurveyNetworkRestored=true;if(id==='Q029')c.c3EmberdeepAlliance=true;if(id==='Q034'){
@@ -293,9 +328,10 @@ function finalInstall(){const has=(fn,t)=>typeof fn==='function'&&String(fn).inc
   if(!active())return result;
   const id=qid(),state=qs(),box=document.getElementById('questObjectiveStatus'),d=C34_QUESTS[id];
   if(box){
-   const interaction=id!=='Q048'&&(id!=='Q036'||!state.resolved&&!finaleComplete(id)&&remainingObjectiveHp(state)>0);
+   const interaction=!['Q035','Q048'].includes(id)&&(id!=='Q036'||!state.resolved&&!finaleComplete(id)&&remainingObjectiveHp(state)>0);
    box.innerHTML=`<b>Objectives</b><br><b>${details()}</b><br><span class="muted">Win: ${d.win}<br>Lose: ${d.lose}<br><br>${d.rules}</span>`;
    if(interaction)box.insertAdjacentHTML('beforeend',`<div style="margin-top:8px"><button class="primary" onclick="genericQuestAction('primary')">Quest Interaction · 1 Action</button></div>`);
+   if(id==='Q035')renderCoreLift(box);
    if(id==='Q048')renderBloomActions(box,state);
    if(finaleDecisions[id])renderFinaleChoice(box,id);
   }
@@ -305,6 +341,7 @@ function finalInstall(){const has=(fn,t)=>typeof fn==='function'&&String(fn).inc
  };
  document.addEventListener('click',chooseFinaleOutcome);
  document.addEventListener('click',useBloomAction);
+ document.addEventListener('click',useCoreLift);
  const bt=window.renderQuestTransition;window.renderQuestTransition=function(){let r=bt.apply(this,arguments);if(!g?.campaign?.downtime)return r;let el=document.getElementById('questTransition'),ev=campaignEvent(),choose=el?.querySelector('.downtimeBox > div:last-child');if(!choose||!ev?.quests)return r;for(const q of ev.quests.filter(q=>questStatus(q.id)==='Available'))if(![...choose.querySelectorAll('button')].some(x=>x.textContent.includes('Begin '+q.id))){let x=document.createElement('button');x.className='primary';x.textContent='Begin '+q.id+' — '+q.name;x.onclick=()=>startCampaignQuest(q.id);choose.prepend(x)}return r};
  const bwe=window.applyWorldEventResolution;window.applyWorldEventResolution=function(ev,forced){let all=ev?.quests?.every(q=>questStatus(q.id)==='Completed'),r=bwe.apply(this,arguments);if(all)eventCompletionReward(ev);return r};const bra=window.resolveQuestAttempt;
  window.resolveQuestAttempt=function(outcome){

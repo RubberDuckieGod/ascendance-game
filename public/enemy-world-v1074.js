@@ -200,7 +200,11 @@ function activationEnd(g,en,options={}){const r=run(g,en,'activationEnd',[],opti
 function heroStart(g,h,options={}){const b=body(g,h);if(!b)return false;const s=state(g),token=options.token??b.statusActivation33627?.start??S.activationToken(g,h);if(s.heroTokens[h]?.start===token)return false;s.heroTokens[h]={start:token};for(const e of [...heroEffects(g,h,'actionLoss')]){b.actions=Math.max(0,num(b.actions)-num(e.amount));retire(g,e)}expire(g,'heroStart',{hero:h,token});pieceEvent(g,'heroActivationStart',h,options);for(const q of all(g))run(g,q.en,'heroActivationStart',[normalHero(g,h,options)],options);reconcileTethers(g);return true}
 function heroEnd(g,h,options={}){const s=state(g),token=options.token??body(g,h)?.statusActivation33627?.start??S.activationToken(g,h);if(s.heroTokens[h]?.end===token)return false;(s.heroTokens[h]??={}).end=token;expire(g,'heroEnd',{hero:h,token});return true}
 function reconcileTethers(g){for(const e of [...state(g).effects])if(e.type==='tether'){const q=find(g,e.targetUid),b=body(g,e.targetId);if(!q||num(q.en.hp)<=0||num(b?.hp)<=0||q.key!==key(pos(g,e.targetId))||!S.has(b,'Restrained')){state(g).effects=state(g).effects.filter(x=>x!==e);releaseTether(g,e)}}}
-function heroMoved(g,h,fromKey,{forced=false,...options}={}){const to=key(pos(g,h));if(!to||to===fromKey)return false;if(g.tiles?.[to]?.id==='L045')firstVisitRules()?.oakEntry(g,h,fromKey,{forced});if(!forced){S.recordEquipmentMove(g,h);movementRules()?.recordVoluntaryMove(g,h);for(const e of [...heroEffects(g,h,'movePenalty')])if(e.nextMoveOnly)retire(g,e)}pieceEvent(g,'heroEntry',h,options);for(const effect of M?.entry(g,h,fromKey,to,state(g).pieces,{forced})||[])apply(g,effect,options);for(const q of all(g)){const hero=normalHero(g,h,options);run(g,q.en,'unitMoved',[hero,fromKey],options);if(q.key===to)run(g,q.en,'heroEntry',[hero],options)}reconcileTethers(g);return true}
+function heroMoved(g,h,fromKey,{forced=false,...options}={}){const to=key(pos(g,h));if(!to||to===fromKey)return false;
+ if(g.campaign?.currentQuest==='Q035'&&g.campaign.c34Quest?.id==='Q035'&&g.tiles?.[to]?.id==='L122'){
+  (g.campaign.c34Quest.flags??={}).q035CoreReached=to;
+ }
+ if(g.tiles?.[to]?.id==='L045')firstVisitRules()?.oakEntry(g,h,fromKey,{forced});if(!forced){S.recordEquipmentMove(g,h);movementRules()?.recordVoluntaryMove(g,h);for(const e of [...heroEffects(g,h,'movePenalty')])if(e.nextMoveOnly)retire(g,e)}pieceEvent(g,'heroEntry',h,options);for(const effect of M?.entry(g,h,fromKey,to,state(g).pieces,{forced})||[])apply(g,effect,options);for(const q of all(g)){const hero=normalHero(g,h,options);run(g,q.en,'unitMoved',[hero,fromKey],options);if(q.key===to)run(g,q.en,'heroEntry',[hero],options)}reconcileTethers(g);return true}
 function moveCost(g,h,toKey,{forced=false,free=false}={}){const b=body(g,h);if(!b||!g.tiles?.[toKey])return {allowed:false,cost:0,error:'Choose a revealed connected Location.'};if(forced)return {allowed:true,cost:0};if(heroEffects(g,h,'endMovement').length)return {allowed:false,cost:0,error:'Movement has ended for this Hero this turn.'};if(free&&heroEffects(g,h,'suppressFreeMove').length)return {allowed:false,cost:0,error:'Suppressing Bolt prevents a free Move until the end of the next turn.'};const penalties=heroEffects(g,h,'movePenalty').reduce((n,e)=>n+num(e.amount),0),barricade=state(g).pieces.some(p=>p.kind==='Barricade'&&p.key===toKey&&p.active!==false)?1:0;const markers=M?.movementCost(g,h,key(pos(g,h)),toKey,state(g).pieces)||{cost:0,reasons:[]};return {allowed:true,cost:penalties+barricade+markers.cost,penalties,barricade,markers}}
 function moveUnit(g,e,options={}){
  const from=e.type==='moveHero'?key(pos(g,e.targetId)):find(g,e.targetUid)?.key,to=String(e.toKey||'');if(!from||!g.tiles?.[to]||from===to||!edges(g,from).some(x=>x.key===to&&!x.blocked&&!x.fractured))return false;
@@ -1887,6 +1891,49 @@ function resolveQ033Node(g,hero,options={}){
  return {cost:1,objectiveId:id,ordinal,prevented,spawned,patchChanged:true,enemyChanged1074:true};
 }
 
+const q035LiftSites=new Set(['L116','L120','L121','L122','L123']);
+function q035LiftOptions(g,hero,{turnHero=g?.activeHero}={}){
+ const campaign=g?.campaign,quest=campaign?.c34Quest,actor=body(g,hero),fromKey=key(pos(g,hero));
+ const from=g?.tiles?.[fromKey],revealed=tile=>tile&&tile.revealed!==false&&!tile.faceDown&&!tile.unrevealed;
+ if(campaign?.currentQuest!=='Q035'||quest?.id!=='Q035'||quest.resolved||campaign.downtime||
+    g.phase!=='Hero Phase'||turnHero!==hero||g.passedHeroes32521?.[hero]||!actor||num(actor.hp)<=0||from?.id!=='L118'||!revealed(from)){
+  return {error:'Use the Core Lift from Ancient Lift during your active Hero turn in Q035.'};
+ }
+ if(!partyHoldsQuestItem(g,'LT171'))return {error:'The party needs the Worldforge Master Key.'};
+ const used=g.enemyRules1074?.scope===scope(g)&&g.enemyRules1074.q035CoreLift;
+ if(used)return {error:'The Core Lift was already used in this Quest.'};
+ const blocked=S.actionError(actor);
+ if(blocked)return {error:blocked};
+ if(num(actor.actions)-num(actor.attackOnlyActions)<1)return {error:'The Core Lift requires 1 general Action.'};
+ const allies=party(g).filter(ally=>ally!==hero&&num(body(g,ally)?.hp)>0&&key(pos(g,ally))===fromKey);
+ if(!allies.length)return {error:'A living ally must be with you at Ancient Lift.'};
+ const open=k=>edges(g,k).filter(edge=>!edge.blocked&&!edge.fractured&&revealed(g.tiles[edge.key])).map(edge=>edge.key);
+ const adjacent=open(fromKey),reachable=[...new Set([...adjacent,...adjacent.flatMap(open)])].filter(k=>k!==fromKey);
+ const destinations=reachable.filter(k=>q035LiftSites.has(g.tiles[k].id)).map(k=>({key:k,name:g.tiles[k].name||g.tiles[k].id}));
+ if(!destinations.length)return {error:'Reveal a connected Heartshaft or Core Location within two connections.'};
+ return {actor,fromKey,allies,destinations};
+}
+function moveQ035Lift(g,hero,{ally,toKey},options={}){
+ const choices=q035LiftOptions(g,hero,options);
+ if(choices.error)return choices;
+ if(!choices.allies.includes(ally)||!choices.destinations.some(location=>location.key===toKey)){
+  return {error:'Choose a co-located ally and a revealed Heartshaft or Core destination within two connections.'};
+ }
+ const {actor,fromKey}=choices,[x,y]=toKey.split(',').map(Number),movers=[hero,ally];
+ actor.actions--;
+ state(g).q035CoreLift={hero,ally,fromKey,toKey,round:g.round};
+ for(const h of movers)Object.assign(pos(g,h),{x,y});
+ for(const h of movers)heroMoved(g,h,fromKey,options);
+ const destination=g.tiles[toKey];
+ if(!destination.visited){
+  firstVisitRules()?.entry(g,toKey,hero,{roomEntry:true});
+  destination.visited=true;
+ }
+ log(options,hero+' and '+ally+' use the Core Lift to reach '+destination.name+' (1 Action).');
+ return {cost:1,fromKey,toKey,ally,patchChanged:true,enemyChanged1074:true,
+  enemyEntries1074:movers.map(h=>({hero:h,fromKey,toKey}))};
+}
+
 function q030Quest(g){return g?.campaign?.currentQuest==='Q030'&&g.campaign.c34Quest?.id==='Q030'?g.campaign.c34Quest:null}
 function q030Setup(g,{fresh=false,finalize=false}={}){
  const q=q030Quest(g);if(!fresh||!q||q.resolved||q.flags?.revealed?.L109)return {applied:false};const current=g.enemyRules1074?.scope===scope(g)?g.enemyRules1074:null,prior=current?.q030;if(prior?.setup?.finalized||prior?.destroyed?.length||Object.keys(prior?.swings||{}).length||(current?.pending||[]).some(e=>e.sourceId==='Q030')||Object.values(q.objectives||{}).some(o=>o.loc==='L109'&&num(o.hp)!==num(o.max,2)))return {applied:false};const store=state(g);
@@ -1937,6 +1984,10 @@ function preserve(before,next){
   if(Object.hasOwn(q033.flags||{},'regulatorSurgeRound'))flags.regulatorSurgeRound=q033.flags.regulatorSurgeRound;
   else delete flags.regulatorSurgeRound;
  }
+ if(before.campaign?.currentQuest==='Q035'&&before.campaign.c34Quest?.id==='Q035'&&next.campaign?.c34Quest?.id==='Q035'){
+  const flags=next.campaign.c34Quest.flags??={},reached=before.campaign.c34Quest.flags?.q035CoreReached;
+  if(reached)flags.q035CoreReached=reached;else delete flags.q035CoreReached;
+ }
  const q052=q052Quest(before);
  if(q052){
   if(!q052Quest(next))next.campaign.c56Quest=clone(q052);
@@ -1986,5 +2037,5 @@ function preserve(before,next){
   }
  }
 }
-return {version:'10.74',C,A,B,S,M,scope,phaseToken,stormwovenUsed,markStormwoven,preserveStormwoven,encounter,enemyId,recordCraftingDefeat,state,uid,caveEnemyRevealed,all,find,body,pos,key,party,edges,oakQuarterstaffTarget,objectives,context,normalHero,normalEnemy,heroEffects,buffs,apply,applyPlan,run,pieceEvent,phaseStart,phaseEnd,activationStart,activationEnd,heroStart,heroEnd,heroMoved,removeHeroStatus,moveCost,moveUnit,enemyArmor,enemyAttackPenalty,attackMods,damageEnemy,nightglassFade,caltropsEntry,entryLoot1061,recover,objectiveArmor,objectiveDamage,objectiveAfterDamage,q052RevealSection,q052RepairEligibility,resolveQ052Repair,q052SectionTarget,q052AttackSection,q052PhaseOutcome,q052EndEnemyPhase,q054BellHealth,q054BellEligibility,resolveQ054Bell,q054Pending,q054ResolveChoice,q054EndEnemyPhase,q054VictoryEvidence,q054VerifyPhaseVictory,q054ValidatePhase,q055EndEnemyPhase,q055StormReceipt,q055ValidateStormPhase,q055RevealChainworks,q055IsGuard,q055RecordGuardDefeat,q055RecoverChainworksGuards,q055ValidateGuardPhase,q057AnchorHealth,q057RecoverTrench,q057RevealTrench,q057AnchorEligibility,resolveQ057Anchor,q057IsBoss,q057EndEnemyPhase,q057VictoryEvidence,q057VerifyPhaseVictory,q057ValidatePhase,q059IsGuard,q059RevealDeepheart,q059RecoverDeepheart,q059RecoverCrushed,q059DeepheartClear,q059VictoryEvidence,q059VerifyPhaseVictory,q059EndEnemyPhase,q059DescentReceipt,q059ValidatePhase,q060ChainHealth,q060BindOpening,q060RecoverOpening,q060IsBoss,q060DeepChainEligibility,resolveQ060DeepChain,q060VictoryEvidence,q060VerifyPhaseVictory,q060ValidatePhase,q056SegmentIds,q056NormalizeSegments,q056RestoreEligibility,resolveQ056Segment,q056RevealBeaconVault,q056VictoryEvidence,q056ValidatePhase,q058SiteStatus,q058NeedsChoice,q058NormalizeSites,q058ChooseSites,q058SaveSiteEligibility,resolveQ058Site,q058VictoryEvidence,q058CrisisReceipt,q058EndEnemyPhase,q058ValidatePhase,resolveQ048Root,q048RecoveryEligibility,recoverQ048Trinket,resolveQ033Node,q030Setup,q030RevealEnemies,q030DamageLock,q030ResolveChoice,q030Pending,interactionOptions,interact,encounterEnd,reconcileTethers,preserve,expire,effectKey};
+return {version:'10.74',C,A,B,S,M,scope,phaseToken,stormwovenUsed,markStormwoven,preserveStormwoven,encounter,enemyId,recordCraftingDefeat,state,uid,caveEnemyRevealed,all,find,body,pos,key,party,edges,oakQuarterstaffTarget,objectives,context,normalHero,normalEnemy,heroEffects,buffs,apply,applyPlan,run,pieceEvent,phaseStart,phaseEnd,activationStart,activationEnd,heroStart,heroEnd,heroMoved,removeHeroStatus,moveCost,moveUnit,enemyArmor,enemyAttackPenalty,attackMods,damageEnemy,nightglassFade,caltropsEntry,entryLoot1061,recover,objectiveArmor,objectiveDamage,objectiveAfterDamage,q052RevealSection,q052RepairEligibility,resolveQ052Repair,q052SectionTarget,q052AttackSection,q052PhaseOutcome,q052EndEnemyPhase,q054BellHealth,q054BellEligibility,resolveQ054Bell,q054Pending,q054ResolveChoice,q054EndEnemyPhase,q054VictoryEvidence,q054VerifyPhaseVictory,q054ValidatePhase,q055EndEnemyPhase,q055StormReceipt,q055ValidateStormPhase,q055RevealChainworks,q055IsGuard,q055RecordGuardDefeat,q055RecoverChainworksGuards,q055ValidateGuardPhase,q057AnchorHealth,q057RecoverTrench,q057RevealTrench,q057AnchorEligibility,resolveQ057Anchor,q057IsBoss,q057EndEnemyPhase,q057VictoryEvidence,q057VerifyPhaseVictory,q057ValidatePhase,q059IsGuard,q059RevealDeepheart,q059RecoverDeepheart,q059RecoverCrushed,q059DeepheartClear,q059VictoryEvidence,q059VerifyPhaseVictory,q059EndEnemyPhase,q059DescentReceipt,q059ValidatePhase,q060ChainHealth,q060BindOpening,q060RecoverOpening,q060IsBoss,q060DeepChainEligibility,resolveQ060DeepChain,q060VictoryEvidence,q060VerifyPhaseVictory,q060ValidatePhase,q056SegmentIds,q056NormalizeSegments,q056RestoreEligibility,resolveQ056Segment,q056RevealBeaconVault,q056VictoryEvidence,q056ValidatePhase,q058SiteStatus,q058NeedsChoice,q058NormalizeSites,q058ChooseSites,q058SaveSiteEligibility,resolveQ058Site,q058VictoryEvidence,q058CrisisReceipt,q058EndEnemyPhase,q058ValidatePhase,resolveQ048Root,q048RecoveryEligibility,recoverQ048Trinket,resolveQ033Node,q035LiftOptions,moveQ035Lift,q030Setup,q030RevealEnemies,q030DamageLock,q030ResolveChoice,q030Pending,interactionOptions,interact,encounterEnd,reconcileTethers,preserve,expire,effectKey};
 });
