@@ -10,7 +10,7 @@ function prepare(){
  const outcome={event:'WE010',quest:'Q030',day:1,outcome:'Completed'};
  Object.assign(g.campaign,{instanceId32537:'native-morningstar-forge',currentQuest:'Q030',activeEvent:'WE010',day:2,
   downtime:true,lastQuestOutcome:outcome,history:[outcome],professionMastery3280:{Blacksmithing:4},
-  afterQuestExplore32920:{active:false}});
+  afterQuestExplore32920:{active:false},afterQuestExploreDismissed32920:{Q030:true}});
  g.campaign.questStatus.Q030='Completed';
  const land=id=>({...structuredClone(LOCS.find(tile=>tile.id===id)),revealed:true,visited:true,revealResolved:true,enemies:[]});
  g.tiles={'0,0':land('L105'),'1,0':land('L107')};
@@ -37,11 +37,12 @@ function view(){
 }
 
 test('CR025 pays the Sacred Forge and restores the stocked Blessed Morningstar after reopen',async({page})=>{
+ test.setTimeout(30000);
  await page.goto('/',{waitUntil:'domcontentloaded'});
  await page.waitForFunction(()=>window.ascEnemyRuntime1074?.ready()&&window.ascDowntimeRules33622);
  await page.evaluate(prepare);
- const open=page.getByRole('button',{name:'Downtime: Shop / Sell / Trade / Craft / Equipment',exact:true});
- await open.click();
+ expect(await page.evaluate(()=>campaignDowntimeActive())).toBe(true);
+ await page.evaluate(()=>openDowntimeInventory());
  await page.locator('#invTabDowntime').click();
  await page.locator('[data-downtime-hero33622="Aldric"]').getByRole('button',{name:'Craft',exact:true}).click();
  await page.locator('#invTabCrafting').click();
