@@ -4933,12 +4933,12 @@ for(const multi of [false,true])for(const mode of ['Condition removal','discard 
 });
 
 for(const multi of [false,true])test(`${multi?'Room Apprentice’s Wand':'Solo Apprentice’s Staff'}: Temporal Stasis saves Lyra from the last Blightling Rot Cloud`,async({browser},info)=>{
- const room=await setup(browser,{quest:'Q037',party:['Lyra','Vaelis'],turnActions:{Lyra:2,Vaelis:multi?2:1},
+ const room=await setup(browser,{quest:'Q037',party:['Lyra','Vaelis'],turnActions:{Lyra:2,Vaelis:2},
   heroes:{Lyra:{key:'0,0',hp:1},Vaelis:{key:'1,0'}},equipped:{Vaelis:{Weapon:multi?'EQ069':'EQ061'}},
   tiles:{'0,0':{id:'L134',revealed:true},'1,0':{id:'L068',name:'Scholar’s Row',traits:['Arcane'],revealed:true}},
   cards:{Vaelis:['H004-011']},activeEncounterToken:'stasis-rot-cloud',enemies:[{id:'E069',patch:{hp:1}}]},multi);
  const [attacker,owner=attacker]=room.pages,prompts=[];
- const read=page=>page.evaluate(()=>({hp:g.lyra.hp,at:ascEnemyWorld1074.key(heroPos('Lyra')),alive:ascEnemyWorld1074.all(g).length,
+ const read=page=>page.evaluate(()=>({round:g.round,hp:g.lyra.hp,at:ascEnemyWorld1074.key(heroPos('Lyra')),alive:ascEnemyWorld1074.all(g).length,
   stasis:g.lyra.temporalStasis33611,card:runtimeHeroState('Vaelis').discard.find(card=>card.id==='H004-011')?.uid,
   actions:runtimeHeroState('Vaelis').actions,staff:runtimeHeroState('Vaelis').apprenticeStaffUsedEncounter32611,
   wand:g.enemyRules1074.apprenticeWandCasts1061?.Vaelis}));
@@ -4951,7 +4951,7 @@ for(const multi of [false,true])test(`${multi?'Room Apprentice’s Wand':'Solo A
    });
   }
   const before=await read(owner);
-  expect(before).toMatchObject({hp:1,at:'0,0',alive:1,actions:multi?2:1});
+  expect(before).toMatchObject({round:3,hp:1,at:'0,0',alive:1,actions:2});
   await attacker.locator('#attack').click();
   if(multi){
    const overlay=owner.locator('#reactionOverlay');
@@ -4961,7 +4961,7 @@ for(const multi of [false,true])test(`${multi?'Room Apprentice’s Wand':'Solo A
    await reload(room,1);
    await overlay.getByRole('button',{name:'Play Temporal Stasis (2 Actions)',exact:true}).click();
   }
-  await expect.poll(()=>read(owner)).toMatchObject({hp:1,at:'9999,9999',alive:0,actions:0,card:expect.any(String),
+  await expect.poll(()=>read(owner)).toMatchObject({round:3,hp:1,at:'9999,9999',alive:0,actions:multi?0:1,card:expect.any(String),
    stasis:{from:'0,0',draw:true}});
   const saved=await read(owner);
   if(multi)expect(saved.wand).toEqual({cardId:'H004-011',cardUid:saved.card,round:3});
