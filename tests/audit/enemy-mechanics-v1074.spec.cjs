@@ -146,6 +146,7 @@ function fixture(options={}){
  for(const piece of options.enemyPieces||[])ascEnemyWorld1074.apply(g,{type:'piece',...piece});
  g.gold=0;g.heroKills3259={};
  if(options.kaelSequenceActions)(g.equippedInstances1061??={}).Kael={Weapon:{id:'EQ054',instanceId:'native-kael-crossbow'}};
+ if(options.aldricLeylineDiscount)Object.assign(g,{leylineDiscount32517:true,nextCardDiscount:1});
  lobbyClose();render();
  const save=serializableGameState();save.adventureStarted32723=true;save.game.adventureStarted32723=true;
  if(options.savedGarrukStatus)save.game.heroRuntimeStates.Garruk.conditions=[options.savedGarrukStatus];
@@ -1846,10 +1847,10 @@ test('Two clients: actual Heroic Charge commits both Heroes movement before its 
 
 test('Two clients: EQ114 caps allied Coordinated Strike and preserves Heroic Charge movement after rejoin',async({browser},info)=>{
  test.setTimeout(75000);
- const room=await setup(browser,{party:['Aldric','Lyra'],turnActions:{Aldric:6},
-  cards:{Aldric:['H001-013','H001-013','H001-020']},equipped:{Lyra:{Weapon:'EQ114'}},
+ const room=await setup(browser,{party:['Aldric','Lyra'],turnActions:{Aldric:6},aldricLeylineDiscount:true,
+  cards:{Aldric:['H001-013','H001-018','H001-020']},equipped:{Lyra:{Weapon:'EQ114'}},
   enemies:[{id:'E001',patch:{hp:40,max:40}},{id:'E020',key:'1,0',patch:{hp:40,max:40}}]},true);
- const [actor,ally]=room.pages,coordinated='H001-013',charge='H001-020';
+ const [actor,ally]=room.pages,coordinated='H001-013',recovery='H001-018',charge='H001-020';
  const read=page=>page.evaluate(()=>{
   const ledger=g.enemyRules1074?.receipts?.wargHunter1061?.Lyra;
   return {owner:ascRoomTurn33618.state()?.turnHero,shots:ledger?.attacks.length??0,turn:ledger?.turn??null,
@@ -1857,20 +1858,26 @@ test('Two clients: EQ114 caps allied Coordinated Strike and preserves Heroic Cha
    aldricLocation:{...heroPos('Aldric')},lyraLocation:{...heroPos('Lyra')},lyraInspired:!!g.lyra.inspired||heroHasCondition('Lyra','Inspired'),
    goblin:g.tiles['0,0'].enemies.find(enemy=>enemyId322(enemy)==='E001')?.hp,
    wolf:g.tiles['1,0'].enemies.find(enemy=>enemyId322(enemy)==='E020')?.hp,
-   discarded:g.heroDiscard.filter(card=>['H001-013','H001-020'].includes(card.id)).map(card=>card.uid)};
+   held:g.heroHand.filter(card=>card.id==='H001-013').map(card=>card.uid),
+   discarded:g.heroDiscard.filter(card=>['H001-013','H001-018','H001-020'].includes(card.id)).map(card=>card.uid)};
  });
  const play=id=>actor.evaluate(cardId=>playHandCard(g.heroHand.find(card=>card.id===cardId)),id);
  try{
   const cards=await actor.evaluate(()=>g.heroHand.map(({id,uid,cost})=>({id,uid,cost})));
-  expect(cards.map(card=>[card.id,card.cost])).toEqual([[coordinated,2],[coordinated,2],[charge,2]]);
+  expect(cards.map(card=>[card.id,card.cost])).toEqual([[coordinated,2],[recovery,1],[charge,2]]);
   expect(new Set(cards.map(card=>card.uid)).size).toBe(3);
+  const [physicalStrike,veteransResolve,heroicCharge]=cards.map(card=>card.uid);
   const before=await read(actor);
-  expect(before).toMatchObject({owner:'Aldric',shots:0,aldric:6,lyra:0,goblin:40,wolf:40,discarded:[]});
-  for(const count of [1,2]){
-   await play(coordinated);
-   for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject({owner:'Aldric',shots:count,
-    blocked:count===2,aldric:6-2*count,lyra:0,discarded:cards.slice(0,count).map(card=>card.uid)});
-  }
+  expect(before).toMatchObject({owner:'Aldric',shots:0,aldric:6,lyra:0,goblin:40,wolf:40,held:[physicalStrike],discarded:[]});
+  await play(coordinated);
+  for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject({owner:'Aldric',shots:1,
+   blocked:false,aldric:5,lyra:0,held:[],discarded:[physicalStrike]});
+  await play(recovery);
+  for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject({owner:'Aldric',shots:1,
+   blocked:false,aldric:4,lyra:0,held:[physicalStrike],discarded:[veteransResolve]});
+  await play(coordinated);
+  for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject({owner:'Aldric',shots:2,
+   blocked:true,aldric:2,lyra:0,held:[],discarded:[veteransResolve,physicalStrike]});
   const cap=await read(actor);
   expect(cap.goblin).toBeLessThan(before.goblin);
   expect(cap.turn).toBeTruthy();
@@ -1889,13 +1896,14 @@ test('Two clients: EQ114 caps allied Coordinated Strike and preserves Heroic Cha
   await play(charge);
   for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject({shots:2,turn:cap.turn,
    aldric:0,lyra:0,aldricLocation:{x:1,y:0},lyraLocation:{x:1,y:0},lyraInspired:true,
-   goblin:cap.goblin,wolf:40,discarded:cards.map(card=>card.uid)});
+   goblin:cap.goblin,wolf:40,discarded:[veteransResolve,physicalStrike,heroicCharge]});
   expect(prompts.some(message=>/choose Lyra for the charge/i.test(message))).toBe(true);
   expect(prompts.some(message=>/choose one other Hero for the immediate basic Attack|Lyra may immediately make a basic Attack/i.test(message))).toBe(false);
   const proofs=await actor.evaluate(()=>enemyAudit1074.commands.flatMap(({message})=>message.data.enemyEvents1074||[])
    .filter(event=>['H001-013','H001-020'].includes(event.attack?.grant?.cardId))
-   .map(({attack})=>({hero:attack.attackerId,id:attack.grant.cardId,uid:attack.grant.cardUid})));
-  expect(proofs).toEqual(cards.slice(0,2).map(card=>({hero:'Lyra',id:coordinated,uid:card.uid})));
+   .map(({attack})=>({hero:attack.attackerId,id:attack.grant.cardId,uid:attack.grant.cardUid,resolution:attack.grant.resolutionId})));
+  expect(proofs.map(({resolution,...proof})=>proof)).toEqual(Array.from({length:2},()=>({hero:'Lyra',id:coordinated,uid:physicalStrike})));
+  expect(new Set(proofs.map(proof=>proof.resolution)).size).toBe(2);
   await info.attach('warg-allied-turn-native',{
    body:JSON.stringify({cards,before,cap,after:await read(actor),prompts,proofs},null,2),contentType:'application/json',
   });
