@@ -109,6 +109,19 @@ test('Solo Q034 explores Dragon’s Perch, claims both stocked fragments, and cr
  await page.locator('#craftSearch').fill('CR110');
  const recipe=page.locator('#craftingList .craftRecipe').filter({hasText:'CR110 — Dragon Lance'});
  await expect(recipe).toContainText('Tool: Arcane Forge');
+ await act(recipe.locator('[data-crafting-tree-item="EQ033"]'));
+ const tree=page.locator('#craftingTreeDialog1061');
+ const ingredient=tree.locator('[data-crafting-tree-branch="CR110"] [data-crafting-tree-ingredient="LT191"]');
+ await expect(ingredient).toHaveAttribute('data-quantity','1');
+ await act(ingredient.locator('[data-crafting-tree-item="LT191"]'));
+ await expect(tree.getByRole('heading',{name:'Dragon Scale Fragment',exact:true})).toBeVisible();
+ await expect(tree).toContainText(/Dragon.s Perch/);
+ for(const [id,quantity] of [['CR103','2'],['CR106','2'],['CR110','1'],['CR125','2']]){
+  await expect(tree.locator(`[data-crafting-tree-use="${id}"]`)).toHaveAttribute('data-quantity',quantity);
+ }
+ await expect(tree.locator('[data-crafting-tree-use]')).toHaveCount(4);
+ await page.keyboard.press('Escape');
+ await expect(tree).toBeHidden();
  expect(await page.evaluate(()=>ascDowntimeRules33622.craftState(g,'Aldric','CR110').goldSpent)).toBe(200);
  const craft=recipe.getByRole('button',{name:'Craft',exact:true});
  await act(craft);
