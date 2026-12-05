@@ -3426,6 +3426,60 @@ for(const spec of [
  }
 });
 
+test('CR176 room spends one physical Raider War Paint for usable Goblinbane Oil and persists the payment',{timeout:20000},async()=>{
+ const dir=await fs.mkdtemp(path.join(os.tmpdir(),'asc-cr176-room-')),players=[];
+ let host;
+ try{
+  const port=await reservePort(),game=fixture(),file=path.join(dir,`${room}.json`);
+  const completion={quest:'Q003',event:'WE001',day:2,outcome:'Completed'};
+  Object.assign(game.campaign,{currentQuest:'Q003',activeEvent:'WE001',day:3,lastQuestOutcome:completion,
+   questStatus:{Q003:'Completed'},history:[completion],serviceAccess:{L000:true},professionMastery3280:{Alchemy:4}});
+  game.tiles={'0,0':{id:'L000',name:'Stonebrook',revealed:true,visited:true,enemies:[]}};
+  game.lyra.x=0;
+  const recipeId='CR176',materials=[['LT075',1],['LT056',1],['LT065',1]];
+  game.inventory.Aldric=materials.map(([id,qty])=>item(id,qty));
+  game.lootDeck=['LT074','LT001'];
+  assert.equal(legacy.act(game,'Aldric','Craft').error,undefined);
+  assert.match(legacy.craftState(game,'Aldric',recipeId).error,/Defeat a Goblin Captain/);
+  game.campaign.defeatedEnemyNames=['Goblin Captain'];
+  await fs.writeFile(file,JSON.stringify({state:{game,adventureStarted32723:true}}));
+  host=await startHost(dir,port);
+  const actor=await connect(port,'Aldric'),peer=await connect(port,'Lyra');players.push(actor,peer);
+  const before=(await peer.state()).data.game;
+  const craft={id:'cr176-printed-craft',token:legacy.token(before),op:'CRAFT_RECIPE',type:'CraftRecipe',recipeId};
+  assert.match((await peer.command({...craft,id:'wrong-hero',hero:'Aldric'})).data.reason,/own connected Hero/);
+  await fs.mkdir(file+'.tmp');
+  try{
+   assert.match((await actor.command(craft)).data.reason,/could not be saved/);
+   assert.deepEqual((await peer.state()).data.game,before);
+  }finally{await fs.rmdir(file+'.tmp');}
+  const accepted=await actor.command(craft);
+  assert.equal(accepted.type,'DOWNTIME_COMMAND_ACK',accepted.data.reason);
+  assert.equal(accepted.data.result.goldSpent,30);
+  assert.deepEqual(accepted.data.result.materials.map(({id,qty})=>[id,qty]),materials);
+  const check=after=>{
+   assert.equal(after.gold,before.gold-30);
+   assert.equal(after.actions,before.actions);
+   assert.deepEqual(after.inventory.Aldric,[item('LT193',1)]);
+   assert.deepEqual(after.inventory.Lyra,before.inventory.Lyra);
+   assert.deepEqual(after.lootDeck,before.lootDeck);
+   assert.deepEqual(after.lootDiscard,[...before.lootDiscard,...materials.map(([id])=>id)]);
+  };
+  assert.match((await actor.command({...craft,id:'no-paint-left'})).data.reason,/Missing Raider War Paint/);
+  check((await peer.state()).data.game);
+  for(const {socket} of players)socket.terminate();
+  await stopHost(host);host=await startHost(dir,port);
+  const resumed=await connect(port,'Aldric',actor.token);players.push(resumed);
+  assert.equal((await resumed.command(craft)).data.duplicate,true);
+  check((await resumed.state()).data.game);
+  check(JSON.parse(await fs.readFile(file,'utf8')).state.game);
+ }finally{
+  for(const {socket} of players)socket.terminate();
+  await stopHost(host);
+  await fs.rm(dir,{recursive:true,force:true});
+ }
+});
+
 test('CR168 room pays for one Sabotage Charges item after revealing Goblin War Camp',{timeout:20000},async()=>{
  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'asc-cr168-room-')),players=[];
  let host;
