@@ -3930,8 +3930,9 @@ function expectEldergrove(after,before){
   phase:'Hero Phase',tile:'L125',locations:['L126','L127','L129','L132','L133','L134','L135','L136']});
 }
 
-function prepareGoblinKingForContinuation(){
- init('Q012',['Aldric','Lyra']);
+function prepareGoblinKingForContinuation({solo=false,prepareKeystone=false}={}){
+ const roster=solo?['Aldric']:['Aldric','Lyra'];
+ init('Q012',roster);
  g.campaign.instanceId32537='q012-ironhaven-actual-victory';
  if(!ascMasterworksDowntimeCapability1061.activateFresh(g))throw Error('Expected a fresh Masterworks campaign.');
  const throne=g.pool.find(tile=>tile.id==='L021');
@@ -3948,10 +3949,22 @@ function prepareGoblinKingForContinuation(){
  q3231().flags.q012Setup=false;q012Setup3231(throne);q3231().counters.banners=1;
  const king=throne.enemies.find(enemy=>enemyId322(enemy)==='E032');
  Object.assign(king,{hp:1,armor:0});throne.enemies=[king];
- g.equipped.Lyra={Weapon:'EQ057',Offhand:null,Shield:null,Armor:g.equipped.Lyra.Armor,Accessory:[]};
- g.equipmentDecks.Epic=g.equipmentDecks.Epic.filter(id=>id!=='EQ057');
- g.explosiveCrossbow1061={EQ057:true};
- g.gold=320;g.xp.Aldric=250;g.xp.Lyra=200;
+ if(!solo){
+  g.equipped.Lyra={Weapon:'EQ057',Offhand:null,Shield:null,Armor:g.equipped.Lyra.Armor,Accessory:[]};
+  g.equipmentDecks.Epic=g.equipmentDecks.Epic.filter(id=>id!=='EQ057');
+  g.explosiveCrossbow1061={EQ057:true};
+  g.xp.Lyra=200;
+ }
+ if(prepareKeystone){
+  g.campaign.professionMastery3280.Enchanting=10;
+  for(const id of ['LT098','LT105']){
+   const printedCopy=g.lootDeck.indexOf(id);
+   if(printedCopy<0)throw Error('Expected one physical '+id+' in the Q012 Loot Deck.');
+   g.lootDeck.splice(printedCopy,1);
+   addInventoryItem('Aldric',id,'loot',1);
+  }
+ }
+ g.gold=320;g.xp.Aldric=250;
  render();
 }
 function goblinContinuationView(game=g){
@@ -3966,9 +3979,9 @@ function goblinContinuationView(game=g){
  };
 }
 
-test('Q012 continuation: the host carries the actual Goblin King trophy and an unloaded crossbow into Q025',async({browser})=>{
+async function hostedGoblinKingContinuation(browser,{prepareKeystone=false}={}){
  const connected=await room(browser,2,{hostHero:'Aldric',fromDisk:true,orderedJoin:true,
-  restoreRound:3,prepare:prepareGoblinKingForContinuation});
+  restoreRound:3,prepare:prepareGoblinKingForContinuation,prepareArgs:{prepareKeystone}});
  const [host,peer]=connected.pages;
  const ironhaven=page=>page.locator('#questTransition [data-continue-to-ironhaven1061]');
  try{
@@ -3976,6 +3989,8 @@ test('Q012 continuation: the host carries the actual Goblin King trophy and an u
   const original=await canonical(host);
   expect(original.lootDeck.filter(id=>id==='LT094')).toEqual(['LT094']);
   expect(original.inventory.Aldric.some(item=>item.id==='LT094')).toBe(false);
+  expect(original.lootDeck.filter(id=>id==='LT160')).toEqual(['LT160']);
+  expect(original.partyHeroes.flatMap(hero=>original.inventory[hero]).filter(item=>item.id==='LT160')).toEqual([]);
   await host.evaluate(()=>ascRoomTurn33618.claim());
   await host.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Aldric');
   await host.locator('#questObjectiveStatus').getByRole('button',{name:'Destroy Banner · 1 Action',exact:true}).click();
@@ -4017,6 +4032,9 @@ test('Q012 continuation: the host carries the actual Goblin King trophy and an u
   expect(before.proof.items.LT094).toEqual({status:'awarded',hero:'Aldric'});
   expect(before.carry.inventory.Aldric.filter(item=>item.id==='LT094')).toEqual([{key:'loot:LT094',kind:'loot',id:'LT094',qty:1}]);
   expect(before.carry.lootDeck).not.toContain('LT094');
+  expect(before.proof.items.LT160).toEqual({status:'awarded',hero:'Aldric'});
+  expect(before.carry.inventory.Aldric.filter(item=>item.id==='LT160')).toEqual([{key:'loot:LT160',kind:'loot',id:'LT160',qty:1}]);
+  expect(before.carry.lootDeck).not.toContain('LT160');
   expect(before.carry.explosiveCrossbow1061).toEqual({EQ057:true});
   await expect(ironhaven(host)).toBeEnabled().catch(async error=>{
    const state=await host.evaluate(()=>({downtime:g.campaign.downtime,ended:g.campaign.campaignEnded,
@@ -4051,7 +4069,12 @@ test('Q012 continuation: the host carries the actual Goblin King trophy and an u
   await peer.evaluate(code=>{lobbySetMultiplayerControls('remote',code,'Lyra');mpConnect()},connected.code);
   await peer.waitForFunction(()=>mpJoinReady&&document.body.dataset.ascAdventureActive==='1'&&g.campaign.currentQuest==='Q025');
   await expect.poll(()=>peer.evaluate(goblinContinuationView)).toEqual(after);
+  return await canonical(host);
  }finally{await connected.close()}
+}
+
+test('Q012 continuation: the host carries the actual Goblin King trophy and an unloaded crossbow into Q025',async({browser})=>{
+ await hostedGoblinKingContinuation(browser);
 });
 
 test('Q036 continuation: an earned Mountain Heart save can continue in solo through the World Map without any entry package',async({page})=>{
@@ -4580,5 +4603,144 @@ test('Crownshard of Dawn: a hosted Q063 victory earns one stored shard after the
    receipts:[{quest:'Q063',questItems:['LT186']}] });
   await rejoinBeaconOrChains(peer,connected.code,'Q063');
   await expect.poll(()=>peer.evaluate(inspectCrownshard)).toMatchObject({quest:'Q063',status:'Completed',items:['LT186'],first:true});
+ }finally{await connected.close()}
+});
+
+function inspectKeystoneCraft(game=g){
+ const campaign=game.campaign,ids=['LT094','LT098','LT105','LT160'];
+ const count=(rows,id)=>(rows||[]).reduce((total,row)=>total+(typeof row==='string'?Number(row===id):row?.id===id?Number(row.qty??1):0),0);
+ const held=Object.fromEntries(game.partyHeroes.map(hero=>[hero,Object.fromEntries(ids.map(id=>[id,count(game.inventory[hero],id)]))]));
+ return {instance:campaign.instanceId32537,quest:campaign.currentQuest,award:campaign.q012Trophies1061,keystoneStock:count(game.lootDeck,'LT160'),
+  held,discard:ids.map(id=>[id,count(game.lootDiscard,id)]),results:(game.craftedSpecials||[]).filter(row=>row.recipeId==='CR190'),
+  gold:game.gold,actions:game.actions,status:campaign.questStatus.Q036,heart:campaign.c3MountainHeartChoice,questItems:game.partyQuestItems,
+  receipt:Object.values(campaign.questRewardReceipts33622||{}).find(row=>row.quest==='Q036')?.source};
+}
+function prepareKeystoneMountain({prior,source}){
+ // The intervening Ironhaven quests are a prepared checkpoint. Use the actual
+ // Q025 save's inventory, decks and Campaign proofs, including the awarded copy.
+ (0,eval)('('+source+')')({kingHp:1});
+ const template=g.campaign,carry=ascQuestTransitionRules33626.canonicalResources(prior,'Q036');
+ if(carry.error)throw Error(carry.error);
+ Object.assign(g,carry.values);
+ g.campaign={...prior.campaign,currentQuest:'Q036',activeEvent:'WE012',day:3,downtime:false,campaignEnded:false,
+  questStatus:{...prior.campaign.questStatus,Q025:'Completed',Q035:'Completed',Q036:'Available'},
+  history:[...prior.campaign.history,{quest:'Q025',event:'WE009',day:1,outcome:'Completed'},...template.history],
+  lastQuestOutcome:template.lastQuestOutcome,c34Quest:template.c34Quest,c3SavedFacilities:{L089:true},c3Instability:4,
+  afterQuestExplore32920:{active:false,quest:'Q035'},afterQuestExploreDismissed32920:{...prior.campaign.afterQuestExploreDismissed32920,Q035:true}};
+ if(!ascQuestRewardRules33622.goblinTrophyVictory(g)||g.inventory.Aldric.filter(row=>row.id==='LT160').length!==1||
+    g.lootDeck.some(id=>id==='LT160'))throw Error('The source Q025 save did not supply the exact earned Keystone.');
+ lobbyClose();
+ render();
+}
+async function earnKeystoneForge(page){
+ const option=mountainChoice(page,'Harmonize');
+ await expect(option).toHaveCount(0);
+ await page.locator('#attack').click();
+ await expect(option).toBeEnabled({timeout:12000});
+ await option.click();
+ await expect.poll(()=>page.evaluate(inspectKeystoneCraft)).toMatchObject({status:'Completed',heart:'Harmonize'});
+}
+async function mountEarnedKeystone(page,before){
+ await page.getByRole('button',{name:'Downtime: Shop / Sell / Trade / Craft / Equipment',exact:true}).click();
+ await page.locator('#invTabDowntime').click();
+ const activity=page.locator('[data-downtime-hero33622="Aldric"]');
+ await activity.getByRole('button',{name:'Craft',exact:true}).click();
+ await expect(activity).toContainText('Chosen: Craft');
+ await page.locator('#invTabCrafting').click();
+ await page.locator('#legendaryForgeVisit1061').click();
+ await expect(page.locator('#craftLocation')).toHaveText('Aldric · High Forge · Legendary Forge');
+ await page.locator('#craftSearch').fill('CR190');
+ const recipe=page.locator('#craftingList .craftRecipe').filter({hasText:'CR190 — Ascendant Keystone Setting'});
+ for(const material of ['Ascendant Keystone x1','Gold Ingot x1','Moonstone x1'])await expect(recipe).toContainText(material);
+ const button=recipe.getByRole('button',{name:'Craft',exact:true});
+ await expect(button).toBeEnabled();
+ await button.click();
+ await expect.poll(()=>page.evaluate(inspectKeystoneCraft)).toMatchObject({
+  instance:before.instance,award:before.award,keystoneStock:0,gold:before.gold,actions:before.actions,
+  held:{Aldric:{LT094:1,LT098:0,LT105:0,LT160:0}},
+  discard:before.discard.map(([id,count])=>[id,count+Number(id!=='LT094')]),
+  results:[{recipeId:'CR190',resultId:'Campaign',name:'Mounted Ascendant Keystone',owner:'Aldric'}],
+ });
+ const crafted=await page.evaluate(inspectKeystoneCraft);
+ expect(crafted.results).toHaveLength(1);
+ await expect(button).toBeDisabled();
+ return crafted;
+}
+
+test('LT160 solo carries the earned Goblin King Keystone through Q025 and mounts it at the Legendary Forge',async({page})=>{
+ test.setTimeout(80000);
+ await open(page);
+ await page.evaluate(({source})=>{
+  lobbySetMultiplayerControls('local','ASCENDANT-KEYSTONE','Aldric');
+  (0,eval)('('+source+')')({solo:true,prepareKeystone:true});lobbyClose();render();
+ },{source:prepareGoblinKingForContinuation.toString()});
+ const before=await page.evaluate(inspectKeystoneCraft);
+ expect(before).toMatchObject({quest:'Q012',keystoneStock:1,held:{Aldric:{LT094:0,LT098:1,LT105:1,LT160:0}}});
+ await page.locator('#questObjectiveStatus').getByRole('button',{name:'Destroy Banner · 1 Action',exact:true}).click();
+ await page.waitForFunction(()=>q3231().counters.banners===0);
+ await page.locator('#attack').click();
+ await page.waitForFunction(()=>!g.tiles['1,0'].enemies.some(enemy=>enemy.hp>0));
+ if(await page.evaluate(()=>g.campaign.questStatus.Q012!=='Completed'))await page.locator('#pass32521').click();
+ await expect.poll(()=>page.evaluate(inspectKeystoneCraft)).toMatchObject({keystoneStock:0,
+  award:{quest:'Q012',source:'Q012-victory',items:{LT160:{status:'awarded',hero:'Aldric'}}},
+  held:{Aldric:{LT094:1,LT098:1,LT105:1,LT160:1}}});
+ const aftermath=page.getByRole('button',{name:/^Proceed to Downtime/});
+ if(await aftermath.isVisible())await aftermath.click();
+ await page.locator('#questTransition [data-continue-to-ironhaven1061]').click();
+ await page.waitForFunction(()=>g.campaign.currentQuest==='Q025');
+ const checkpoint=await page.evaluate(()=>buildSaveFile('Q025 with the actual Q012 Keystone'));
+ await page.reload({waitUntil:'domcontentloaded'});
+ await page.waitForFunction(()=>window.ascQuestTransition33626?.ready()&&window.ascEnemyRuntime1074?.ready());
+ await page.evaluate(save=>{applyLoadedSave(save);lobbyClose()},checkpoint);
+ await expect.poll(()=>page.evaluate(inspectKeystoneCraft)).toMatchObject({quest:'Q025',instance:before.instance,keystoneStock:0,held:{Aldric:{LT160:1}}});
+ await page.evaluate(prepareKeystoneMountain,{prior:checkpoint.state.game,source:prepareMountainHeartDecision.toString()});
+ await earnKeystoneForge(page);
+ const available=await page.evaluate(inspectKeystoneCraft);
+ expect(available).toMatchObject({quest:'Q036',keystoneStock:0,held:{Aldric:{LT160:1}},receipt:'mountain-heart-choice'});
+ const crafted=await mountEarnedKeystone(page,available);
+ const saved=await page.evaluate(()=>buildSaveFile('Mounted the earned Ascendant Keystone'));
+ await page.reload({waitUntil:'domcontentloaded'});
+ await page.waitForFunction(()=>window.ascQuestTransition33626?.ready());
+ await page.evaluate(snapshot=>{applyLoadedSave(snapshot);lobbyClose()},saved);
+ expect(await page.evaluate(inspectKeystoneCraft)).toEqual(crafted);
+});
+
+test('LT160 hosted Goblin King reward survives the Q025 continuation, Mounting and room rejoin',async({browser})=>{
+ test.setTimeout(110000);
+ const prior=await hostedGoblinKingContinuation(browser,{prepareKeystone:true});
+ const connected=await room(browser,2,{hostHero:'Aldric',fromDisk:true,orderedJoin:true,prepare:prepareKeystoneMountain,
+  prepareArgs:{prior,source:prepareMountainHeartDecision.toString()}});
+ const [host,peer]=connected.pages;
+ try{
+  const before=inspectKeystoneCraft(await canonical(host));
+  expect(before).toMatchObject({instance:prior.campaign.instanceId32537,quest:'Q036',status:'Available',keystoneStock:0,
+   award:prior.campaign.q012Trophies1061,held:{Aldric:{LT094:1,LT098:1,LT105:1,LT160:1},Lyra:{LT160:0}}});
+  await host.evaluate(()=>{
+   const send=mpSend;
+   mpSend=function(type,data){
+    if(type==='DOWNTIME_COMMAND'&&data.op==='CRAFT_RECIPE'&&data.recipeId==='CR190')window.keystoneCraftCommand=structuredClone(data);
+    return send.apply(this,arguments);
+   };
+  });
+  await host.evaluate(()=>ascRoomTurn33618.claim());
+  await host.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Aldric');
+  await earnKeystoneForge(host);
+  const available=inspectKeystoneCraft(await canonical(host));
+  expect(available).toMatchObject({quest:'Q036',keystoneStock:0,receipt:'mountain-heart-choice',held:{Aldric:{LT160:1}}});
+  const result=await mountEarnedKeystone(host,available);
+  await expect.poll(()=>peer.evaluate(inspectKeystoneCraft)).toEqual(result);
+  const replayAt=await host.evaluate(()=>{
+   const at=questPackets.length;
+   mpSend('DOWNTIME_COMMAND',keystoneCraftCommand);
+   return at;
+  });
+  await host.waitForFunction(at=>questPackets.slice(at).some(packet=>packet.type==='DOWNTIME_COMMAND_ACK'&&packet.data?.duplicate),replayAt);
+  expect(inspectKeystoneCraft(await canonical(host))).toEqual(result);
+  await peer.reload({waitUntil:'domcontentloaded'});
+  await peer.waitForFunction(()=>window.ascQuestTransition33626?.ready());
+  await peer.evaluate(code=>{lobbySetMultiplayerControls('remote',code,'Lyra');mpConnect()},connected.code);
+  await peer.waitForFunction(()=>mpJoinReady&&document.body.dataset.ascAdventureActive==='1'&&g.campaign.currentQuest==='Q036');
+  expect(await peer.evaluate(inspectKeystoneCraft)).toEqual(result);
+  expect(inspectKeystoneCraft(JSON.parse(fs.readFileSync(path.join(server.dir,connected.code+'.json'),'utf8')).state.game)).toEqual(result);
  }finally{await connected.close()}
 });
