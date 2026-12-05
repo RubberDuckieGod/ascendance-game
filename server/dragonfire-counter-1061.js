@@ -50,6 +50,8 @@ function offer(game,{hero,enemyId,cardUid,hitId,hit,immediate=false}={}){
  if(!counter||counter.direct&&!World.bloodletterAxe(game,hero)||!identifier(hitId)||!Healing.alive(game,hero)||game.campaign?.downtime||game.campaign?.campaignEnded){
   return {error:'A living Hero and the current resolved Enemy Attack are required for this Reaction.'};
  }
+ const heavyCrossbow=counter.direct?null:HeroAttack.reloadableCrossbow(game,hero,'EQ054');
+ if(heavyCrossbow&&HeroAttack.crossbowUnloaded(game,hero))return {error:HeroAttack.reloadError(game,hero)};
  const unit=Status.body(game,hero),actions=Number(unit.actions||0),attackOnly=Number(unit.attackOnlyActions||0);
  if(Status.actionError(unit,{duringTurn:false})||!points(actions)||!points(attackOnly)||actions-attackOnly<counter.cost){
   const requirement=counter.cost?'one saved general Action and a Hero':'a Hero';
@@ -81,6 +83,7 @@ function offer(game,{hero,enemyId,cardUid,hitId,hit,immediate=false}={}){
   return {error:`${counter.name} needs the Enemy’s legal entry into that Location.`};
  }
  return {hero,cardId:counter.id,cardUid,hitId,enemyId,enemyName:target.printed.name,scope:World.phaseToken(game),
+  ...(heavyCrossbow?{heavyCrossbowCopy:heavyCrossbow.copy}:{}),
   ...(game.equipped?.[hero]?.Weapon==='EQ007'?{vampiricCounterRequired:true}:{}),
   ...(immediate?{immediate:true}:{}),hit:{heroHpBefore,heroHpAfter,heroKey,enemyKey,attackResolved:true,...(route?{enemyRoute:route}:{})}};
 }
@@ -112,6 +115,9 @@ function settle(game,approved,strike,{withRules=(_,apply)=>apply(),allowDragonfi
  const weapon=trial.equipped?.[hero]?.Weapon;
  const weaponUsable=HeroAttack.equipment[weapon]?.weapon&&Status.wearWeapon(trial,hero,weapon)||World.steelDaggerEquipped(trial,hero);
  if(attack.weaponAttack===true&&!weaponUsable)return {error:'The Reaction cannot apply an unequipped or disabled Weapon.'};
+ const heavyCrossbow=HeroAttack.reloadableCrossbow(trial,hero,'EQ054');
+ if(heavyCrossbow?(attack.weaponId!=='EQ054'||heavyCrossbow.copy!==approved.heavyCrossbowCopy):attack.weaponId==='EQ054')
+  return {error:'The counterattack must use the actual loaded Heavy Crossbow.'};
  const vampiricWeapon=World.vampiricSwordCopy(trial,hero);
  const vampiricTurn=current.hitId.slice(0,current.hitId.lastIndexOf('/'));
  if(vampiricWeapon?(strike.vampiricWeapon1061!==vampiricWeapon||attack.weaponAttack!==true):strike.vampiricWeapon1061!==undefined)
@@ -144,6 +150,7 @@ function settle(game,approved,strike,{withRules=(_,apply)=>apply(),allowDragonfi
  }
  const etchedWeapon1061=HeroAttack.etchedWeaponAttack?.(trial,hero,{tileKey:hit.enemyKey,basic:true});
  const frame={attackerId:hero,attackerKind:'hero',isAttack:true,weaponAttack:attack.weaponAttack===true,
+  ...(heavyCrossbow?{weaponId:heavyCrossbow.id}:{}),
   ranged:false,melee:true,damageType:'Physical',eventId:attack.eventId,etchedWeapon1061};
  let missingRoll=false;
  const rolls=flamingSword?strike.flamingLongswordRolls1061:null;
@@ -170,6 +177,8 @@ function settle(game,approved,strike,{withRules=(_,apply)=>apply(),allowDragonfi
  const maulOffer=maulWeapon&&enemy.hp>0?Maul.pending(trial,hero)[0]:null;
  const resolve=enemy.hp===0?divineResolve?.(trial,hero,enemy):null;
  return {hero,enemyId,baseHp:enemyHpAfter,afterHp:Number(enemy.hp),damage:base.damage,
+  ...(heavyCrossbow?{heavyCrossbowCopy:heavyCrossbow.copy}:{}),
+  ...(approved.heavyCrossbowCopy&&!heavyCrossbow&&Status.has(unit,'Disarmed')?{heavyCrossbowDisarmed:true}:{}),
   ...(wound.proof?{deepWounds:wound.proof}:{}),...(dragonfire?{dragonfire}:{}),...(resolve?{divineResolve:resolve}:{}),
   ...(vampiricCounter?{vampiricCounter}:{}),
   ...(maulOffer?{maulOffer,maulBefore:{activation:Number(enemy.enemyState1074?.activationSerial||0),

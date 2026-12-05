@@ -20,6 +20,7 @@ const healingRules=()=>typeof module==='object'&&module.exports?require('./heali
 const firstVisitRules=()=>typeof module==='object'&&module.exports?require('./first-visit-rules-v1061.js'):globalThis.ascFirstVisit1061;
 const movementRules=()=>typeof module==='object'&&module.exports?require('./search-shortcut-rules-1061.js'):globalThis.ascSearchShortcut1061;
 const quickStrikeRules=()=>typeof module==='object'&&module.exports?require('./quick-strike-rules-1061.js'):globalThis.ascQuickStrike1061;
+const heroAttacks=()=>typeof module==='object'&&module.exports?require('./enemy-hero-attack-v1074.js'):globalThis.ascEnemyHeroAttack1074;
 const wandShadows=()=>typeof module==='object'&&module.exports?require('./wand-shadows-1061.js'):globalThis.ascWandShadows1061;
 const directions={N:[0,-1,'S'],E:[1,0,'W'],S:[0,1,'N'],W:[-1,0,'E']};
 const key=p=>p&&Number.isFinite(Number(p.x))&&Number.isFinite(Number(p.y))?Number(p.x)+','+Number(p.y):null;
@@ -494,14 +495,17 @@ function moveUnit(g,e,options={}){
 function partyHoldsQuestItem(g,id){
  return (g.partyQuestItems||[]).some(item=>(typeof item==='string'?item:item?.id)===id&&(typeof item==='string'||item.qty==null||num(item.qty)>0));
 }
+function crossbowArmorPiercer(g,attack){
+ const hero=attack.attackerId;
+ const weapon=g.equipped?.[hero]?.Weapon,armorBypass=weapon==='EQ053'?1:weapon==='EQ054'?2:0;
+ return armorBypass&&attack.isAttack===true&&!attack.equipmentRider1061&&(attack.attackerKind==null||attack.attackerKind==='hero')&&
+  (attack.weaponId===weapon||attack.weaponId==null&&attack.weaponAttack===true)&&
+  S.wearWeapon(g,hero,weapon)&&party(g).includes(hero)&&num(body(g,hero)?.hp)>0?armorBypass:0;
+}
 function enemyArmor(g,en,attack={},options={}){
  const ctx=context(g,en,{...options,attack});
  const namesOfEmberdeep=ctx.enemy.id==='E065'&&ctx.tiles[ctx.enemy.key]?.id==='L108'&&!partyHoldsQuestItem(g,'LT169')?-1:0;
- const hero=attack.attackerId;
- const armorPiercer=attack.isAttack&&(attack.attackerKind==null||attack.attackerKind==='hero')&&
-  (attack.weaponId==='EQ053'||attack.weaponId==null&&attack.weaponAttack===true)&&
-  S.wearWeapon(g,hero,'EQ053')&&party(g).includes(hero)&&num(body(g,hero)?.hp)>0?1:0;
- return num(A.armor?.(ctx,attack))+buffs(g,uid(g,en),'armor')+namesOfEmberdeep-sunderingArmorLoss(g,en)-armorPiercer;
+ return num(A.armor?.(ctx,attack))+buffs(g,uid(g,en),'armor')+namesOfEmberdeep-sunderingArmorLoss(g,en)-crossbowArmorPiercer(g,attack);
 }
 function enemyAttackPenalty(g,en,attack={},options={}){return num(A.attackPenalty?.(context(g,en,{...options,attack}),attack))}
 const elementalEnemyKeywords1061=new Set(['Arcane','Cold','Fire','Lightning','Nature','Poison','Radiant','Shadow']);
@@ -1206,6 +1210,8 @@ function recklessAssaultDamage(g,hero,options){
 function damageEnemy(g,en,amount,attack={},options={}){
  const q=find(g,en);if(!q||num(en.hp)<=0)return {damage:0,defeated:false};
  const hit=Math.max(0,num(amount)),hero=attack.attackerId,target=C.byId[enemyId(en)];
+ if(heroAttacks()?.fireHeavyCrossbow(g,hero,attack)===false)
+  return {damage:0,defeated:false,error:heroAttacks().reloadError(g,hero)};
  const reckless=attack.recklessAssault1061===true&&attack.isAttack===true&&attack.attackerKind==='hero'&&
   !attack.equipmentRider1061?recklessAssaultDamage(g,hero,options):0;
  const q024Proof=enemyId(en)==='E050'&&q024BindSovereign(g,q);
@@ -3771,17 +3777,20 @@ function interactionOptions(g,h){const here=key(pos(g,h)),out=(M?.removalOptions
 function interact(g,h,args={},options={}){
  const b=body(g,h);if(!b||num(b.hp)<=0||g.phase!=='Hero Phase'||g.campaign?.downtime||g.passedHeroes32521?.[h]||(options.turnHero??g.activeHero)!==h)return {error:'Use this interaction during your active Hero turn.'};const error=S.actionError(b);if(error)return {error};const choice=interactionOptions(g,h).find(o=>o.id===args.id&&o.kind===args.kind);if(!choice)return {error:'That Enemy interaction is no longer available here.'};if(choice.allowed===false)return {error:choice.reason||'This marker cannot be removed while an Enemy is present.'};const e=state(g).effects.find(x=>effectKey(x)===args.id),cost=num(choice.cost??e?.removalActionCost,1);if(num(b.actions)-num(b.attackOnlyActions)<cost)return {error:'This interaction needs '+cost+' general Action.'};
  if(args.kind==='attackPiece'){
-  const gear=typeof module==='object'&&module.exports?require('./enemy-hero-attack-v1074.js'):globalThis.ascEnemyHeroAttack1074;
-  if(gear?.crossbowUnloaded(g,h))return {error:gear.crossbowError};
+  const gear=heroAttacks();
+  if(gear?.crossbowUnloaded(g,h))return {error:gear.reloadError(g,h)};
   const bow=typeof module==='object'&&module.exports?require('./world-tree-bow-1061.js'):globalThis.ascWorldTreeBow1061;
   if(bow?.pending(g,h))return {error:'Choose a Living Arrow mode before taking an Action.'};
   const p=state(g).pieces.find(p=>p.id===args.id),value=options.attackValue?.(h,p);
   if(!Number.isFinite(value))return {error:'The current Hero Attack value is unavailable.'};
+  const attack={attackerId:h,attackerKind:'hero',isAttack:true,weaponAttack:true};
+  gear?.fireHeavyCrossbow(g,h,attack);
   const arrow=bow?.attack(g,h,{tileKey:p.key,basic:true});
   const etched=gear?.etchedWeaponAttack(g,h,{tileKey:p.key,basic:true});
   const totem=encounterEffects()?.markShamanicTotemAttack?.(g);
   if(totem)log(options,'Shamanic Totem: the party’s first Hero Attack this Round suffers −1 Attack.');
-  const base=Math.max(0,value-Number(!!totem)-num(p.armor)),before=num(p.hp);
+  const armor=Math.max(0,num(p.armor)-crossbowArmorPiercer(g,attack));
+  const base=Math.max(0,value-Number(!!totem)-armor),before=num(p.hp);
   let damage=(arrow?bow.damage(base,arrow):base)+Number(!!etched);
   b.actions-=cost;S.breakConcealment(b);p.hp=Math.max(0,before-damage);
   const sword=before>p.hp&&flamingLongswordCopy(g,h);

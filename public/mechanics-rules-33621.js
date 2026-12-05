@@ -679,9 +679,9 @@ function action(g,h,op,args={}){
   b.hp+=heal;b.actions-=cost;s.restTurn=turn(g,h);
   const cleaned=(h==='Aldric'?(g.conditions||[]):(b.conditions||[])).filter(c=>!['Bleeding','Shaken','Mana Burn','Prepared','Regrouped'].includes(typeof c==='string'?c:c?.name));if(h==='Aldric')g.conditions=cleaned;else b.conditions=cleaned;if(rations)discardUsedLoot(g,inventory,item);return {heal,draw:Number(regrouped),cost,rations};
  }
- if(op==='RELOAD_EXPLOSIVE_CROSSBOW_1061'){
+ if(op==='RELOAD_EXPLOSIVE_CROSSBOW_1061'||op==='RELOAD_HEAVY_CROSSBOW_1061'){
   const attack=typeof module==='object'&&module.exports?require('./enemy-hero-attack-v1074.js'):globalThis.ascEnemyHeroAttack1074;
-  return attack.reloadCrossbow(g,h,{turnHero:args.turnHero});
+  return attack.reloadCrossbow(g,h,{turnHero:args.turnHero,weaponId:op==='RELOAD_HEAVY_CROSSBOW_1061'?'EQ054':'EQ057'});
  }
  if(op==='RELOAD'){
   if(!equipped(g,h,'EQ055'))return {error:'Equip Repeating Crossbow first.'};if(b.actions<1)return {error:'Reload needs 1 Action.'};if((s.rapidUses||0)===0)return {error:'Magazine is already full.'};b.actions--;s.rapidUses=0;return {cost:1};

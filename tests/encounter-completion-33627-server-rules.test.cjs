@@ -655,3 +655,70 @@ test('Watchtower Patrol earns 25 Gold and the owner reorders only the next two p
   assert.equal((await owner.rpc('EXPLORATION_COMMAND','SCOUT_PATROL_TOP_CARD_1061',cmd)).type,'EXPLORATION_COMMAND_REJECTED');
  }finally{for(const client of clients)client.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true});}
 });
+
+for(const scenario of [
+ {severity:2,choice:'pay',price:5,enemies:[]},
+ {severity:4,choice:'fight',price:10,enemies:['E001','E001']},
+ {severity:6,choice:'pay',price:15,enemies:[]},
+ {severity:7,choice:null,price:0,enemies:['E006','E003','E003']},
+])test(`Goblin Toll Collectors commits its Severity ${scenario.severity} Road result in the room`,{timeout:20000},async()=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-room-goblin-toll-'));
+ const port=await freePort(),room='GOBLIN-TOLL',save=fixture(),clients=[];
+ const catalogue=require('../public/encounter-deck-rules-33624.js').catalog(save);
+ const card=catalogue.find(row=>row.id==='EN015');
+ save.tiles['0,0']={id:'L052',name:"King's Road",terrain:'Road',traits:['Outdoor','Road'],edges:{E:true},revealed:true,enemies:[]};
+ save.tiles['1,0']={id:'L003',name:'Woodland Clearing',terrain:'Forest',traits:['Outdoor','Forest'],edges:{W:true},revealed:true,
+  enemies:[{workbookId:'E002',name:'Unrelated Goblin Archer',hp:4,max:4,conditions:[]}]};
+ save.actions=3;save.lyra.actions=3;save.encDeck=[{...card,fixedSeverity:scenario.severity}];save.encDiscard=[];save.activeEncounter320=null;
+ const file=path.join(dir,room+'.json');
+ fs.writeFileSync(file,JSON.stringify({state:{game:save,adventureStarted32723:true}}));
+ let child;
+ const join=async hero=>{
+  const actor=await connect(port,room,hero);clients.push(actor);
+  await actor.wait(actor.send('JOIN',{}),message=>message.type==='ROOM_STATE');
+  return actor;
+ };
+ try{
+  child=await start(dir,port);
+  const owner=await join('Aldric'),peer=await join('Lyra');
+  assert.equal((await owner.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+  const draw=await owner.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{source:'Travel',origin:{x:0,y:0,hero:'Aldric'}});
+  assert.equal(draw.type,'EXPLORATION_COMMAND_ACK',draw.data.reason);
+  assert.equal(draw.data.result.pending.card.id,'EN015');
+  const command={id:'TOLL-DECISION',encounterSerial33621:draw.data.result.pending.encounterSerial33621,
+   ...(scenario.choice?{encounterChoices1070:{'pay-toll':scenario.choice}}:{})};
+  if(scenario.severity===7){
+   const invalid=await owner.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{...command,encounterChoices1070:{'pay-toll':'pay'}});
+   assert.equal(invalid.type,'EXPLORATION_COMMAND_REJECTED');assert.match(invalid.data.reason,/accept no payment/);
+  }
+  if(scenario.severity===6){
+   const blocker=file+'.tmp';fs.mkdirSync(blocker);
+   try{
+    const rejected=await owner.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',command);
+    assert.equal(rejected.type,'EXPLORATION_COMMAND_REJECTED');assert.match(rejected.data.reason,/could not be saved/);
+    const saved=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+    assert.equal(saved.gold,37);assert.deepEqual(saved.encDiscard,[]);assert.deepEqual(saved.tiles['0,0'].enemies,[]);
+   }finally{fs.rmdirSync(blocker);}
+  }
+  const outcome=await owner.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',command);
+  assert.equal(outcome.type,'EXPLORATION_COMMAND_ACK',outcome.data.reason);
+  const opened=(await peer.canonical()).data.game,group=opened.tiles['0,0'].enemies;
+  assert.deepEqual(group.map(enemy=>enemy.workbookId),scenario.enemies);
+  assert.deepEqual(opened.encDiscard.map(row=>row.id),scenario.choice==='pay'?['EN015']:[]);
+  assert.equal(opened.gold,scenario.choice==='pay'?37-scenario.price:37);
+  if(scenario.choice==='pay')assert.equal(opened.goldLedger1067.entries.at(-1).cardId,'EN015');
+  for(const [index,enemy] of group.entries()){
+   const attack=await owner.rpc('COMBAT_COMMAND',null,{changes:[{enemyId:enemy.roomEnemyId3301,hpDelta:-enemy.hp,remove:true}]});
+   assert.equal(attack.type,'COMBAT_COMMAND_ACK',attack.data.reason);
+   const game=(await peer.canonical()).data.game;
+   assert.equal(game.gold,index<group.length-1?37:37+scenario.price);
+   assert.equal(game.tiles['1,0'].enemies[0].hp,4);
+  }
+  const final=(await peer.canonical()).data.game;
+  assert.deepEqual(final.encDiscard.map(row=>row.id),['EN015']);
+  assert.equal(final.gold,37+(scenario.choice==='pay'?-scenario.price:scenario.price));
+  assert.equal(final.scoutPatrol1061?.rollBonus||0,0);
+  const replay=await owner.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',command);
+  assert.equal(replay.data.duplicate,true);
+ }finally{for(const client of clients)client.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true});}
+});

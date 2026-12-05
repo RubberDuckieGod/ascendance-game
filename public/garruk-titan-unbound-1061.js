@@ -65,6 +65,7 @@
  }
  function offer(g,h,{eventId,enemyId}= {},context={}){
   if(eligible(g,h,context)||!active(g)||pending(g,h)||typeof eventId!=='string'||!eventId||typeof enemyId!=='string'||!enemyId)return null;
+  if(attacks().reloadableCrossbow(g,h,'EQ054')&&attacks().crossbowUnloaded(g,h))return null;
   const state=receipt(g),W=world(),tileKey=W.key(W.pos(g,hero));
   if(state.attacks.some(hit=>hit.primaryId===eventId)||!basicTargets(g,enemyId,tileKey).length)return null;
   const gear=weapon(g);
@@ -99,7 +100,7 @@
   if(W.key(W.pos(g,hero))!==current.tileKey||!basicTargets(g,current.enemyId,current.tileKey).some(row=>(row.en.roomEnemyId3301||row.uid)===targetId))
    return {error:'Choose a different visible Enemy in Garruk’s Location.'};
   const selected=W.find(g,targetId,false);
-  if(A.crossbowUnloaded(g,hero))return {error:A.crossbowError};
+  if(A.crossbowUnloaded(g,hero))return {error:A.reloadError(g,hero)};
   const body=S.body(g,hero),physical=!!gear.id&&!S.has(body,'Disarmed');
   const ranged=physical&&/ranged|long range/i.test(A.equipment[gear.id]?.range||'');
   const attack={attackerId:hero,attackerKind:'hero',isAttack:true,weaponAttack:physical,ranged,melee:!ranged,

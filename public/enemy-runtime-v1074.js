@@ -89,9 +89,11 @@ function withEtchedEquipmentAttack(h,label,en,previous,resolve){
  const gg=G(),rules=globalThis.ascEnemyHeroAttack1074,spec=rules?.etchedEquipmentAttack(label);
  const q=gg&&W.find(gg,en);
  const plan=spec&&q&&rules.etchedWeaponAttack(gg,h,{basic:true,tileKey:q.key});
- if(q&&S.wearWeapon(gg,h,'EQ053')){
+ const weaponId=gg?.equipped?.[h]?.Weapon;
+ if(q&&['EQ053','EQ054'].includes(weaponId)&&S.wearWeapon(gg,h,weaponId)){
+  if(rules.crossbowUnloaded(gg,h))return false;
   const prior=heroAttack;
-  heroAttack={...(prior?.attackerId===h?prior:{}),attackerId:h,isAttack:true,weaponId:'EQ053',equipmentCard1061:'BASIC-EQ',targetUid:q.uid,
+  heroAttack={...(prior?.attackerId===h?prior:{}),attackerId:h,isAttack:true,weaponId,equipmentCard1061:'BASIC-EQ',targetUid:q.uid,
    beganHidden:S.has(S.body(gg,h),'Hidden'),eventId:'HA1074-'+(++sequence),...(activeGrant?{grant:copy(activeGrant)}:{})};
   try{return resolve(false)}finally{heroAttack=prior}
  }
@@ -397,6 +399,7 @@ function incoming(en,amount,opts={},phaseBloodletterRolls){
   ...(phaseStrike.vampiric?{vampiricWeapon1061:phaseStrike.vampiric}:{}),
   ...(braceHit&&event.recklessAssault1061?{recklessAssault1061:{heroHpBefore:heroHpBefore.Aldric,heroHpAfter:gg.hp}}:{}),
   attack:{attackerId:event.attackerId,isAttack:event.isAttack,weaponAttack:event.weaponAttack,ranged:event.ranged,damageType:event.damageType,eventId:event.eventId,
+   ...(event.weaponId==='EQ054'?{weaponId:event.weaponId}:{}),
    ...(event.etchedWeapon1061?{etchedWeapon1061:event.etchedWeapon1061}:{})}};
  if(counter)counter.target=en;
  if(counter)counter.receipt={...counterBefore,enemyStatusSerial,sourceEnemyId:counter.sourceEnemyId,sourceKey:counter.sourceKey,
@@ -405,6 +408,7 @@ function incoming(en,amount,opts={},phaseBloodletterRolls){
   ...(counter.vampiric?{vampiricWeapon1061:counter.vampiric,vampiricTurn1061:counter.vampiricTurn}:{}),
   attack:{attackerId:event.attackerId,eventId:event.eventId,isAttack:event.isAttack,
    weaponAttack:event.weaponAttack===true,ranged:event.ranged,damageType:event.damageType,
+   ...(event.weaponId==='EQ054'?{weaponId:event.weaponId}:{}),
    ...(event.etchedWeapon1061?{etchedWeapon1061:event.etchedWeapon1061}:{})}};
  const fury=globalThis.ascGarrukRelentlessFury1061;
  if(fury?.qualifies(gg,event.attackerId)&&!immediateWorker&&event.isAttack&&!event.equipmentRider1061&&!event.grant){
@@ -1431,6 +1435,8 @@ async function chooseLocalPhaseMaul1061(game,hero){
 }
 async function uncannyReflexesStrike(enemy,reaction){
  const game=G(),phaseTxnId=equipmentPhaseId(),source=W.find(game,enemy,false),bound=boundObjectiveRoom();
+ const heroAttacks=window.ascEnemyHeroAttack1074,heavyCrossbow=heroAttacks?.reloadableCrossbow(game,'Lyra','EQ054');
+ if(heavyCrossbow&&heroAttacks.crossbowUnloaded(game,'Lyra'))return;
  if(bound&&(!online()||!phaseTxnId||!reaction.choiceId||!source?.en.roomEnemyId3301))return;
  const vampiricTurn=enemyTurns.findLast(entry=>entry.enemy===enemy)?.id;
  const exchange={sourceEnemyId:enemy.roomEnemyId3301,sourceKey:source?.key,
@@ -1445,6 +1451,8 @@ async function uncannyReflexesStrike(enemy,reaction){
   sourceHash1074:C.source.sha256,lyraStage:'settle-counter',priorId:reaction.choiceId,
   cardUid:reaction.payment.cardUid,strike:exchange.receipt});
  const result=await wait;
+ if(G()===game&&heavyCrossbow&&result.heavyCrossbowCopy!==heavyCrossbow.copy)
+  throw Error('Uncanny Reflexes must settle the Heavy Crossbow Attack.');
  if(G()===game&&game.lyraTimingReceipts1061?.[reaction.choiceId]){
   game.lyraTimingReceipts1061[reaction.choiceId].strike=result.strike;
   if(result.wandCurseHex1061)W.settleWandCurseHex(game,result.wandCurseHex1061,options());
@@ -1590,11 +1598,13 @@ async function settleSnareEntry1061(game,enemy,route){
 }
 async function braceCounter(en,reaction,heroHpBefore,heroHpAfter){
  const game=G(),maul=globalThis.ascMaulOfTheMountain1061;
+ const heroAttacks=window.ascEnemyHeroAttack1074,heavyCrossbow=heroAttacks?.reloadableCrossbow(game,'Aldric','EQ054');
+ if(heavyCrossbow&&heroAttacks.crossbowUnloaded(game,'Aldric'))return;
  if(!reaction.room){
   const localMaul=maul?.weapon(game,'Aldric')&&!boundObjectiveRoom();
   const localVampiric=!boundObjectiveRoom()&&W.vampiricSwordCopy(game,'Aldric');
   const localGreataxe=!boundObjectiveRoom()&&S.wearWeapon(game,'Aldric','EQ016');
-  if((localMaul||localVampiric||localGreataxe)&&(heroHpAfter<=0||S.actionError(game,{duringTurn:false})||
+  if((localMaul||localVampiric||localGreataxe||heavyCrossbow)&&(heroHpAfter<=0||S.actionError(game,{duringTurn:false})||
      !enemiesInWeaponRange('Aldric').some(target=>target.en===en&&!S.isConcealed(en))))return;
   if(confirm(`Brace: the Attack dealt ${heroHpBefore-heroHpAfter} damage. Make an immediate basic Attack against ${en.name}?`)){
    if(localMaul||localVampiric)braceStrike={enemy:en,receipt:null,vampiric:localVampiric};
@@ -1609,6 +1619,7 @@ async function braceCounter(en,reaction,heroHpBefore,heroHpAfter){
  const cardUid=reaction.card.uid;
  const recklessHitId=!immediateWorker&&W.recklessAssaultReady(game,'Aldric')?enemyHitId1061(en):null;
  const answer=await roomBraceChoice(en,'counter',{cardUid,hit:{heroHpBefore,heroHpAfter,heroKey,enemyKey,
+  ...(game.equipped?.Aldric?.Weapon==='EQ054'?{heroConditions:copy(game.conditions||[])}:{}),
   ...(recklessHitId?{recklessHitId}:{}),...(reaction.hitId?{hitId:reaction.hitId,attackResolved:true}:{})}});
  if(!['counter','reckless-counter'].includes(answer.optionId)||G()!==game||en.hp<=0)return;
  const exchange={enemy:en,receipt:null,wandCurse:S.wearWeapon(game,'Aldric','EQ073'),vampiric:W.vampiricSwordCopy(game,'Aldric'),
@@ -1617,10 +1628,12 @@ async function braceCounter(en,reaction,heroHpBefore,heroHpAfter){
  try{aldricCardAttack(en,'Brace counterattack')}finally{braceStrike=null}
  log('Brace: Aldric immediately makes a basic Attack against the attacker.');
  const equippedMaul=maul&&game.equipped?.Aldric?.Weapon===maul.id;
- if(!exchange.receipt||G()!==game||en.hp>0&&!equippedMaul&&game.equipped?.Aldric?.Weapon!=='EQ007'&&
+ if(!exchange.receipt||G()!==game||en.hp>0&&!equippedMaul&&!heavyCrossbow&&game.equipped?.Aldric?.Weapon!=='EQ007'&&
     !exchange.wandCurse&&!exchange.recklessAssault1061&&!W.bloodletterAxe(game,'Aldric')&&
     !W.dragonfireAvailable(game,'Aldric')&&!W.flamingLongswordCopy(game,'Aldric'))return;
  const result=await roomBraceChoice(en,'settle',{cardUid,strike:exchange.receipt});
+ if(G()===game&&heavyCrossbow&&result.heavyCrossbowCopy!==heavyCrossbow.copy)
+  throw Error('Brace must settle the Heavy Crossbow Attack.');
  if(exchange.recklessAssault1061){
   const proof=result.recklessBrace1061;
   if(proof?.eventId!==exchange.receipt.attack.eventId||proof.heroHpAfter!==game.hp||proof.enemyHpAfter!==en.hp)
@@ -1659,7 +1672,7 @@ async function postDamageCounter1061(en,hero,hit){
   const entry=W.find(game,en,false),from=W.key(S.position(game,hero));
   if(G()!==game||!(num(unit?.hp)>0)||!entry||S.actionError(unit,{duringTurn:false}))return false;
   return rule.direct?W.B.distance(W.context(game,en),from,entry.key)<=rule.range:
-   !S.isConcealed(en)&&entry.key===from&&enemiesInWeaponRange(hero).some(target=>target.en===en);
+   !globalThis.ascEnemyHeroAttack1074?.crossbowUnloaded(game,hero)&&!S.isConcealed(en)&&entry.key===from&&enemiesInWeaponRange(hero).some(target=>target.en===en);
  };
  const canPay=card=>num(unit.actions)-num(unit.attackOnlyActions)>=rule.cost&&unit.hand.some(held=>held.uid===card.uid);
  if(!canAttack()||!rule.direct&&hit.heroKey!==hit.enemyKey)return;
@@ -1704,8 +1717,12 @@ async function postDamageCounter1061(en,hero,hit){
 async function dragonfireOverwatch(en,p,card,route){
  const game=G(),phaseTxnId=equipmentPhaseId();
  const recorded=enemyEntryRoutes1074.get(en),entryRoute=Array.isArray(route)?route:recorded?.token===phaseTxnId?recorded.keys:null;
+ const gear=window.ascEnemyHeroAttack1074,heavy=gear?.reloadableCrossbow(game,'Rowan','EQ054');
+ const unit=S.body(game,'Rowan'),actions=Number(unit?.actions||0),cost=Number(card?.cost||1);
+ if(heavy&&(gear.crossbowUnloaded(game,'Rowan')||actions-Number(unit?.attackOnlyActions||0)<cost||
+    S.actionError(unit,{duringTurn:false})||S.isConcealed(en)))return true;
  if(!online()||!phaseTxnId||!card?.uid||!en.roomEnemyId3301||!entryRoute||
-    !W.dragonfireAvailable(game,'Rowan')||Number(S.body(game,'Rowan')?.actions||0)<Number(card.cost||1))return false;
+    !heavy&&!W.dragonfireAvailable(game,'Rowan')||actions<cost)return Boolean(heavy&&boundObjectiveRoom());
  const request=(stage,detail={})=>{
   const id=crypto.randomUUID(),result=new Promise((resolve,reject)=>choiceWaiters.set(id,{resolve,reject}));
   mpSend('ENEMY_CHOICE_REQUEST1074',{id,phaseTxnId,sourceUid:en.roomEnemyId3301,targetId:'Rowan',
@@ -1713,8 +1730,12 @@ async function dragonfireOverwatch(en,p,card,route){
   return result;
  };
  const offer=await request('offer');
- if(offer.unavailable)return false;
- if(offer.optionId!=='overwatch'||G()!==game||en.hp<=0||!window.spendExtraReaction('Rowan',card))return true;
+ if(offer.unavailable)return Boolean(heavy);
+ if(offer.optionId!=='overwatch'||G()!==game||en.hp<=0)return true;
+ if(!window.spendExtraReaction('Rowan',card)){
+  if(heavy)throw Error('The approved Heavy Crossbow Overwatch needs its saved Action.');
+  return true;
+ }
  const strike={enemy:en,receipt:null},position=window.heroPos('Rowan');
  overwatchStrike=strike;
  try{
@@ -1723,7 +1744,11 @@ async function dragonfireOverwatch(en,p,card,route){
  }finally{overwatchStrike=null}
  if(strike.receipt){
   const result=await request('settle',{strike:strike.receipt});
+  if(heavy&&(result.heavyCrossbowCopy!==heavy.copy||!gear.crossbowUnloaded(game,'Rowan')))
+   throw Error('Overwatch must unload Rowan’s approved Heavy Crossbow.');
   applyPhaseDragonfire(game,en,result.dragonfire,strike.receipt);
+ }else if(heavy){
+  throw Error('The approved Heavy Crossbow Overwatch needs its Attack receipt.');
  }
  return true;
 }
@@ -1971,7 +1996,7 @@ function wrapAttack(name,identify){
   const gear=globalThis.ascEnemyHeroAttack1074;
   if(gear?.crossbowUnloaded(G(),info.hero)&&(name==='attack'||gear.crossbowCard(G(),info.hero,info.card)||
     info.weaponAttack===true||['BASIC','BASIC-EQ'].includes(info.card?.id)||weaponCard(info.hero,info.card,info.label)===true&&!info.card)){
-   log(gear.crossbowError);return false;
+   log(gear.reloadError(G(),info.hero));return false;
   }
   const prior=heroAttack,printed=printedHeroAttackCard(info.hero,info.card,info.label);
   const trackedSword=['EQ006','EQ008','EQ010'].includes(G()?.equipped?.[info.hero]?.Weapon);
@@ -1979,8 +2004,12 @@ function wrapAttack(name,identify){
   const held=trackedSword&&printedId?cardHand(info.hero).filter(card=>card.id===printedId):[];
   const cardUid=info.card?.uid||(held.length===1?held[0].uid:null)||
    (printedId===prior?.equipmentCard1061?prior?.equipmentCardUid1061:null);
+  const primaryWeapon=G()?.equipped?.[info.hero]?.Weapon;
+  const piercingWeapon=primaryWeapon==='EQ053'||primaryWeapon==='EQ054'&&
+   (info.weaponAttack===true||gear.crossbowCard(G(),info.hero,info.card)||['BASIC','BASIC-EQ'].includes(info.card?.id)||
+    prior?.attackerId===info.hero&&prior.weaponId==='EQ054'||weaponCard(info.hero,info.card,info.label)===true&&!info.card);
   const frame={...(prior||{}),attackerId:info.hero,isAttack:true,
-   ...(S.wearWeapon(G(),info.hero,'EQ053')?{weaponId:'EQ053'}:{}),
+   ...(piercingWeapon&&S.wearWeapon(G(),info.hero,primaryWeapon)?{weaponId:primaryWeapon}:{}),
    equipmentBasic1061:info.equipmentBasic,owlbearBasic1061:info.owlbearBasic1061===true,
    explosiveBoltIntent1061:name==='attack'&&explosiveBoltAttempt?.game===G()&&explosiveBoltAttempt.hero===info.hero,
    equipmentCard1061:printedId,
@@ -2798,7 +2827,7 @@ function install(){
   const play=window[name];if(typeof play!=='function')continue;
   window[name]=function(card){
    const gear=globalThis.ascEnemyHeroAttack1074,h=controlledHero();
-   if(gear?.crossbowUnloaded(G(),h)&&gear.crossbowCard(G(),h,card)){log(gear.crossbowError);return false}
+   if(gear?.crossbowUnloaded(G(),h)&&gear.crossbowCard(G(),h,card)){log(gear.reloadError(G(),h));return false}
    return play.apply(this,arguments);
   };
  }

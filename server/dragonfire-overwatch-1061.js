@@ -59,11 +59,15 @@ function routeKeys(game,enemy,route){
 
 function offer(game,{enemyId,cardUid,route}={}){
  const target=indexedEnemy(game,enemyId),unit=Status.body(game,hero);
+ const heavyCrossbow=HeroAttack.reloadableCrossbow(game,hero,'EQ054');
+ if(heavyCrossbow&&HeroAttack.crossbowUnloaded(game,hero))return {error:HeroAttack.reloadError(game,hero)};
  if(!target||!Healing.alive(game,hero)||Status.isConcealed(target.enemy)||
     game.campaign?.downtime||game.campaign?.campaignEnded||
-    Status.actionError(unit,{duringTurn:false})||!World.dragonfireAvailable(game,hero)){
-  return {error:'Overwatch requires a visible living Enemy and a living Rowan with an available Dragonfire Ember.'};
+    Status.actionError(unit,{duringTurn:false})){
+  return {error:'Overwatch requires a visible living Enemy and a living Rowan who can react.'};
  }
+ if(!heavyCrossbow&&!World.dragonfireAvailable(game,hero))
+  return {error:'This Overwatch requires a loaded Heavy Crossbow or an available Dragonfire Ember.'};
  const actions=Number(unit.actions||0),attackOnly=Number(unit.attackOnlyActions||0);
  if(!points(actions)||!points(attackOnly)||actions-attackOnly<1)return {error:'Overwatch requires one saved general Action.'};
  const held=(unit.hand||[]).filter(card=>card?.uid===cardUid);
@@ -76,14 +80,15 @@ function offer(game,{enemyId,cardUid,route}={}){
  const weapon=Fletching.rangedAttack(game,hero,{tileKey,card:held[0],allowOverwatch:true});
  if(!revealed(game.tiles[rowanKey])||!weapon)return {error:'The Enemy must enter a Location Rowan can target with his ranged Weapon.'};
  return {hero,enemyId,cardUid,tileKey,rowanKey,weaponId:weapon.weaponId,route:keys,enemyName:target.printed.name,
-  scope:World.phaseToken(game)};
+  scope:World.phaseToken(game),...(heavyCrossbow?{heavyCrossbowCopy:heavyCrossbow.copy}:{})};
 }
 
-function settle(game,approved,strike,{withRules=(_,apply)=>apply()}={}){
+function settle(game,approved,strike,{withRules=(_,apply)=>apply(),allowDragonfire=true}={}){
  if(!approved||approved.hero!==hero||approved.scope!==World.phaseToken(game))return {error:'This Overwatch offer has expired.'};
  const current=offer(game,approved);
  if(current.error)return current;
- if(current.tileKey!==approved.tileKey||current.rowanKey!==approved.rowanKey||current.weaponId!==approved.weaponId){
+ if(current.tileKey!==approved.tileKey||current.rowanKey!==approved.rowanKey||current.weaponId!==approved.weaponId||
+    current.heavyCrossbowCopy!==approved.heavyCrossbowCopy){
   return {error:'This Overwatch must use the original Enemy entry and Rowan’s ranged Weapon.'};
  }
  const {enemyId,enemyHpBefore,enemyHpAfter,incoming,afterDamage,beforeState,heroConditions,attack}=strike||{};
@@ -102,7 +107,10 @@ function settle(game,approved,strike,{withRules=(_,apply)=>apply()}={}){
  trial.phase='World Phase';
  const unit=Status.body(trial,hero);
  unit.conditions=structuredClone(heroConditions);
- if(!Status.wearWeapon(trial,hero,current.weaponId)||Status.actionError(unit,{duringTurn:false}))return null;
+ if(!Status.wearWeapon(trial,hero,current.weaponId)||Status.actionError(unit,{duringTurn:false})){
+  if(current.heavyCrossbowCopy)return {error:'The approved Heavy Crossbow must still be usable when Overwatch resolves.'};
+  return null;
+ }
  enemy.hp=enemyHpBefore;
  enemy.enemyState1074=structuredClone(beforeState);
  if(target.key!==current.tileKey){
@@ -116,14 +124,19 @@ function settle(game,approved,strike,{withRules=(_,apply)=>apply()}={}){
  (unit.discard??=[]).push(held);
  const etchedWeapon1061=HeroAttack.etchedWeaponAttack?.(trial,hero,{tileKey:current.tileKey,overwatchUid:current.cardUid});
  const frame={attackerId:hero,attackerKind:'hero',isAttack:true,weaponAttack:attack.weaponAttack===true,
-  ranged,melee:!ranged,damageType:'Physical',eventId:attack.eventId,etchedWeapon1061};
+  ranged,melee:!ranged,damageType:'Physical',eventId:attack.eventId,etchedWeapon1061,
+  ...(current.heavyCrossbowCopy?{weaponId:current.weaponId}:{})};
  const result=withRules(trial,()=>World.damageEnemy(trial,enemy,incoming,frame,{dragonfireAttack:false}));
- if(result.damage!==afterDamage||enemy.hp!==enemyHpAfter){
+ if(result.error||result.damage!==afterDamage||enemy.hp!==enemyHpAfter){
   return {error:'The Overwatch damage no longer matches the Enemy’s defenses.'};
  }
- const ember=withRules(trial,()=>World.resolveDragonfire(trial,enemy,hero,result.damage,attack.eventId));
- return ember?{hero,receipt:trial[World.dragonfireField][hero],targetId:enemyId,
-  baseHp:enemyHpAfter,afterHp:Number(enemy.hp),damage:ember.damage}:null;
+ const heavyCrossbowCopy=current.heavyCrossbowCopy;
+ if(heavyCrossbowCopy&&!HeroAttack.crossbowUnloaded(trial,hero))return {error:'Overwatch must unload the approved Heavy Crossbow.'};
+ const ember=allowDragonfire&&withRules(trial,()=>World.resolveDragonfire(trial,enemy,hero,result.damage,attack.eventId));
+ if(!ember&&!heavyCrossbowCopy)return null;
+ return {targetId:enemyId,baseHp:enemyHpAfter,afterHp:Number(enemy.hp),
+  ...(ember?{hero,receipt:trial[World.dragonfireField][hero],damage:ember.damage}:{}),
+  ...(heavyCrossbowCopy?{heavyCrossbowCopy}:{})};
 }
 
 function enemyEntryRoute(game,enemyId,route){

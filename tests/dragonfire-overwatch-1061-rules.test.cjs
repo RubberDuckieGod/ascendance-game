@@ -4,6 +4,7 @@ const test=require('node:test');
 const assert=require('node:assert/strict');
 const Overwatch=require('../server/dragonfire-overwatch-1061.js');
 const World=require('../public/enemy-world-v1074.js');
+const Attack=require('../public/enemy-hero-attack-v1074.js');
 
 const card={id:'H005-017',uid:'H005-017-0',name:'Overwatch',category:'Attack',speed:'Reaction',cost:1};
 const enemy={id:'E001',workbookId:'E001',name:'Goblin Raider',roomEnemyId3301:'raider',hp:6,max:6,move:1,conditions:[]};
@@ -95,4 +96,50 @@ test('Overwatch uses Hunter’s Eye against the entering Wolf before the separat
  assert.equal(result.baseHp,2);
  assert.equal(result.afterHp,1);
  assert.equal(result.damage,1);
+});
+
+function heavyCrossbow(game,{ember=false}={}){
+ game.equipped.Rowan.Weapon='EQ054';
+ game.equippedInstances1061={Rowan:{Weapon:{id:'EQ054',instanceId:'rowan-overwatch-crossbow'}}};
+ if(!ember)game.inventory.Rowan=[];
+ return Attack.reloadableCrossbow(game,'Rowan','EQ054').copy;
+}
+
+test('An authenticated Heavy Crossbow Overwatch unloads the exact copy without a Dragonfire Ember',()=>{
+ const game=state(),heavyCrossbowCopy=heavyCrossbow(game),before=structuredClone(game);
+ const approved=Overwatch.offer(game,request);
+ assert.equal(approved.heavyCrossbowCopy,heavyCrossbowCopy);
+ assert.deepEqual(Overwatch.settle(game,approved,hit),{heavyCrossbowCopy,targetId:'raider',baseHp:3,afterHp:3});
+ assert.deepEqual(game,before);
+
+ const changed=structuredClone(game);
+ changed.equippedInstances1061.Rowan.Weapon.instanceId='another-physical-crossbow';
+ assert.match(Overwatch.settle(changed,approved,hit).error,/original Enemy entry and Rowan’s ranged Weapon/);
+ game[Attack.explosiveCrossbowField]={[heavyCrossbowCopy]:true};
+ assert.match(Overwatch.offer(game,request).error,/Reload the Heavy Crossbow/);
+ assert.match(Overwatch.settle(game,approved,hit).error,/Reload the Heavy Crossbow/);
+});
+
+test('Forest Spirit defense can reduce Heavy Crossbow Overwatch to zero without keeping it loaded',()=>{
+ const game=state(),heavyCrossbowCopy=heavyCrossbow(game,{ember:true});
+ const target=game.tiles['2,0'].enemies[0];
+ Object.assign(target,{id:'E031',workbookId:'E031',name:'Forest Spirit',hp:24,max:24});
+ const approved=Overwatch.offer(game,request);
+ const prevented={...hit,enemyHpBefore:24,enemyHpAfter:24,afterDamage:0,incoming:5};
+ assert.deepEqual(Overwatch.settle(game,approved,prevented),{heavyCrossbowCopy,targetId:'raider',baseHp:24,afterHp:24});
+ assert.match(Overwatch.settle(game,approved,{...prevented,enemyHpAfter:19,afterDamage:5}).error,/damage no longer matches/);
+ assert.equal(World.dragonfireAvailable(game,'Rowan'),true);
+});
+
+test('A positive Heavy Crossbow Overwatch can unload its copy and spend a separate Dragonfire Ember',()=>{
+ const game=state(),heavyCrossbowCopy=heavyCrossbow(game,{ember:true});
+ const result=Overwatch.settle(game,Overwatch.offer(game,request),hit);
+ assert.equal(result.heavyCrossbowCopy,heavyCrossbowCopy);
+ assert.deepEqual([result.baseHp,result.afterHp,result.damage,result.receipt.eventId],[3,2,1,'attack-1']);
+});
+
+test('Overwatch still unloads the Heavy Crossbow if an earlier Attack has reserved the party Ember',()=>{
+ const game=state(),heavyCrossbowCopy=heavyCrossbow(game,{ember:true});
+ const result=Overwatch.settle(game,Overwatch.offer(game,request),hit,{allowDragonfire:false});
+ assert.deepEqual(result,{heavyCrossbowCopy,targetId:'raider',baseHp:3,afterHp:3});
 });

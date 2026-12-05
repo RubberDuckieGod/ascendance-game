@@ -81,6 +81,10 @@ function settle(game,play,strike,{withRules=(_,apply)=>apply(),immediate=false,a
  const actual=targetEntry.en;
  Object.assign(actual,{hp:enemyHpBefore,conditions:structuredClone(strike.enemyConditions),enemyState1074:structuredClone(beforeState)});
  if(Number.isSafeInteger(strike.enemyStatusSerial))actual.statusEnemySerial33627=strike.enemyStatusSerial;
+ const heavyCrossbow=HeroAttack.reloadableCrossbow(trial,hero,'EQ054');
+ if(heavyCrossbow?attack.weaponId!==heavyCrossbow.id:attack.weaponId==='EQ054')
+  return invalid('Uncanny Reflexes requires the actual equipped Heavy Crossbow for this Basic Attack.');
+ if(heavyCrossbow&&crossbowUnloaded(trial,hero))return invalid(HeroAttack.reloadError(trial,hero));
  if(Status.actionError(worker,{duringTurn:false})||!targetInRange(trial,sourceEntry.en,heroKey,sourceKey)){
   return invalid('The original attacking Enemy must still be a legal Basic Attack target.');
  }
@@ -99,7 +103,7 @@ function settle(game,play,strike,{withRules=(_,apply)=>apply(),immediate=false,a
     source.en===enemy&&beforeState.activationToken!==vampiricTurn||vampiricUses.some(use=>use.eventId===attack.eventId)))
   return invalid('The Vampiric Longsword needs its original declaring Enemy activation and a distinct counterattack.');
  const etchedWeapon1061=HeroAttack.etchedWeaponAttack?.(trial,hero,{tileKey:enemyKey,basic:true});
- const frame={...attack,attackerKind:'hero',melee:!attack.ranged,etchedWeapon1061};
+ const frame={...attack,weaponId:heavyCrossbow?.id,attackerKind:'hero',melee:!attack.ranged,etchedWeapon1061};
  const redirected=World.A.redirectTarget(World.context(trial,sourceEntry.en),frame).redirectUid;
  if((redirected||sourceEntry.uid)!==targetEntry.uid){
   return invalid('Uncanny Reflexes must strike the original attacker or its legal defender.');
@@ -113,9 +117,12 @@ function settle(game,play,strike,{withRules=(_,apply)=>apply(),immediate=false,a
  })));
  if(wound.error)return wound;
  const result=wound.result;
+ if(result.error)return invalid(result.error);
  if(missingRoll||result.damage!==afterDamage||Number(actual.hp)!==enemyHpAfter){
   return invalid('The Uncanny Reflexes strike does not match the Enemy’s defenses.');
  }
+ if(heavyCrossbow&&trial[HeroAttack.explosiveCrossbowField]?.[heavyCrossbow.copy]!==true)
+  return invalid('Uncanny Reflexes must unload the physical Heavy Crossbow after firing.');
  const wandCurseProof1061=World.wandCurseCounterProof(game,trial,actual,hero,{eventId:attack.eventId,
   damage:afterDamage,enemyStatusSerial:strike.enemyStatusSerial});
  if(wandCurseProof1061?.error)return wandCurseProof1061;
@@ -132,6 +139,7 @@ function settle(game,play,strike,{withRules=(_,apply)=>apply(),immediate=false,a
  const maulOffer=maulWeapon&&actual.hp>0?Maul.pending(trial,hero)[0]:null;
  const resolve=actual.hp===0?divineResolve?.(trial,hero,actual):null;
  return {strike:verified,...(wound.proof?{deepWounds:wound.proof}:{}),...(resolve?{divineResolve:resolve}:{}),...(wandCurseProof1061?{wandCurseProof1061}:{}),
+  ...(heavyCrossbow?{heavyCrossbowCopy:heavyCrossbow.copy}:{}),
   ...(vampiricUncanny?{vampiricUncanny}:{}),
   ...(maulOffer?{maulOffer,maulBefore:{enemyId,activation:Number(actual.enemyState1074?.activationSerial||0),
    moves:Number(actual.enemyState1074?.movedThisActivation||0)}}:{}),

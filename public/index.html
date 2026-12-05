@@ -2482,7 +2482,7 @@ function renderCampaignTrophies1061(){
  const panel=$('#campaignTrophies1061'),list=$('#campaignTrophyList1061');
  const records=Array.isArray(g.craftedSpecials)?g.craftedSpecials:[];
  list.replaceChildren();
- for(const id of ['CR174','CR175','CR186','CR187','CR190','CR194','CR195','CR200']){
+ for(const id of ['CR174','CR175','CR186','CR187','CR190','CR194','CR195','CR197','CR200']){
   const record=records.find(row=>row?.recipeId===id);
   const recipe=window.ascDowntimeRules33622?.recipe(id);
   if(!record||!recipe)continue;
@@ -4514,7 +4514,10 @@ function lyraTimingReceipt1061(answer,card){
 }
 async function lyraUncannyDeclared1061(enemy){
  const card=lyraTimingCard1061('H002-010');if(!card)return null;
- const options=[{id:'stealth',label:'Gain Stealth'},{id:'counter',label:'After this Attack, make a basic Attack against the attacker if legal'}];
+ const options=[{id:'stealth',label:'Gain Stealth'}];
+ const heroAttacks=window.ascEnemyHeroAttack1074;
+ if(!(heroAttacks?.reloadableCrossbow(g,'Lyra','EQ054')&&heroAttacks.crossbowUnloaded(g,'Lyra')))
+  options.push({id:'counter',label:'After this Attack, make a basic Attack against the attacker if legal'});
  const answer=await chooseLyraTiming1061({lyraStage:'declare',enemy,cardUid:card.uid,options,prompt:`${enemy.name} declares an Attack against Lyra. Uncanny Reflexes — choose one:`});
  const before=Number(g.lyra.actions),attackOnly=Number(g.lyra.attackOnlyActions||0);
  if(!options.some(option=>option.id===answer.optionId)||lyraTimingCard1061(card.id)?.uid!==card.uid||!spendLyraReaction(card))return null;
@@ -5514,7 +5517,6 @@ function equipmentAttackContext321(hero,e){let ids=eqIds321(hero),tags=enemyTags
  if(ids.includes('EQ106')&&currentHeroTile(hero)?.traits?.includes('Arcane'))b+=1;
  if(ids.includes('EQ113')&&/(Watchtower|Ridge|Cliff|Tower)/i.test([currentHeroTile(hero)?.name,...(currentHeroTile(hero)?.traits||[])].join(' ')))b+=1;
  if(ids.includes('EQ021'))ignore=Math.max(ignore,1);
- if(ids.includes('EQ054'))ignore=Math.max(ignore,2);
  if(ids.includes('EQ058'))ignore=99;
  if(ids.includes('EQ114')&&/beast/.test(tags))ignore=Math.max(ignore,1);
  if(ids.includes('EQ119'))ignore=Math.max(ignore,1);
@@ -8121,7 +8123,7 @@ if(typeof addHeroCondition==='function'){
  function hero(){try{return controlledHero()}catch(e){return g?.activeHero||'Aldric'}}
  function passed(h=hero()){return !!(g?.phase==='Hero Phase'&&g?.passedHeroes32521?.[h]===true)}
  function snap(stage,extra={}){try{const h=hero(),p=heroPos(h),tile=g?.tiles?.[key(p.x,p.y)],btn=document.getElementById('attack');const d={stage,build:V,hero:h,phase:g?.phase,round:g?.round,actions:typeof heroActionCount==='function'?heroActionCount(h):activeActions(),passed:passed(h),position:p,location:tile?.name||null,livingHere:(tile?.enemies||[]).filter(e=>e.hp>0).map(e=>({name:e.name,hp:e.hp,armor:e.armor})),targets:typeof enemiesInWeaponRange==='function'?enemiesInWeaponRange(h).map(q=>({name:q.en?.name,location:q.t?.name,d:q.d,hp:q.en?.hp})):[],attackDisabled:!!btn?.disabled,...extra};if(typeof window.ascDiag32719==='function')window.ascDiag32719('ACTION','BASIC_ATTACK_'+stage,d);else if(typeof window.ascendanceDiag==='function')window.ascendanceDiag('ACTION','BASIC_ATTACK_'+stage,d);window.__lastBasicAttack32754=d;return d}catch(e){return {stage,error:String(e)}}}
- function legal(){try{const h=hero();return g?.phase==='Hero Phase'&&!passed(h)&&heroActionCount(h)>0&&!busy()&&enemiesInWeaponRange(h).length>0}catch(e){return false}}
+ function legal(){try{const h=hero();return g?.phase==='Hero Phase'&&!passed(h)&&heroActionCount(h)>0&&!busy()&&!window.ascEnemyHeroAttack1074?.crossbowUnloaded(g,h)&&enemiesInWeaponRange(h).length>0}catch(e){return false}}
  function reconcile(){const b=document.getElementById('attack');if(!b)return;const ok=legal();b.disabled=!ok;b.dataset.asc32754=ok?'ready':'blocked'}
  // Always bind the visible button to the final runtime attack function after every older wrapper has loaded.
  function bind(){const b=document.getElementById('attack');if(!b)return;b.onclick=function(ev){snap('CLICK');if(!legal()){snap('REJECTED',{reason:passed()?'PASSED':g?.phase!=='Hero Phase'?'WRONG_PHASE':heroActionCount(hero())<=0?'NO_ACTIONS':busy()?'BUSY':'NO_TARGETS'});reconcile();return false}const before=heroActionCount(hero());const targets=enemiesInWeaponRange(hero()).length;try{const r=window.attack();snap('RESOLVED',{beforeActions:before,afterActions:heroActionCount(hero()),targetCountBefore:targets});return r}catch(e){snap('ERROR',{error:String(e),stack:e?.stack||''});throw e}}}

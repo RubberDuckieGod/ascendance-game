@@ -155,9 +155,9 @@ async function nightSovereign(){
  const offer=rules.options(g,h,context);
  if(offer.error)return logL(offer.error);
  const targets=[...offer.targets],targetIds=[];
- while(targets.length&&targetIds.length<3){
+ while(targets.length&&targetIds.length<offer.maxTargets){
   const lines=targets.map((target,index)=>`${index+1}. ${target.name} — ${target.location} (${target.hp} Health)`);
-  const selected=prompt(`Night Sovereign — choose target ${targetIds.length+1} of up to three.
+  const selected=prompt(`Night Sovereign — choose target ${targetIds.length+1} of up to ${offer.maxTargets===1?'one':'three'}.
 0. Finish and activate
 `+lines.join('\n'));
   if(selected===null)return;

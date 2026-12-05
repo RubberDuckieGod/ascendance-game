@@ -121,6 +121,7 @@ function eligibleEncounterIndex(deck,location){
  const printedTerrain=String(location?.terrain||'').trim().toLowerCase();
  return (deck||[]).findIndex(card=>{
   if(card.id==='EN011')return permitsMerchant;
+  if(card.id==='EN015')return printedTerrain==='road';
   if(card.id==='EN022')return ['road','ruins','hills'].includes(printedTerrain);
   if(card.id==='EN023')return ['road','plains','forest'].includes(printedTerrain);
   return true;
