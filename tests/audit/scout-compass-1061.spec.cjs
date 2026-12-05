@@ -178,3 +178,36 @@ isolated('EQ100 native Q035 Portal Stabilizer arrival opens a look at its noncon
  await expect.poll(()=>deck(page)).toEqual(['EN047','EN046']);
  expect(await page.evaluate(()=>g.actions)).toBe(before);
 });
+
+isolated('EQ100 native EN084 waits for its intermediate Arrival and actual final forced connection',async({page,server})=>{
+ page.on('dialog',dialog=>{
+  const final=dialog.message().match(/^([0-9]+)\. Undertow Channel$/m);
+  return final?dialog.accept(final[1]):dialog.dismiss();
+ });
+ await open(page,server.url);
+ await specialState(page,'Q050',['EN084','EN080','EN078','EN079'],{
+  '0,0':{id:'L173',name:'Wreckers’ Beach',visited:true,edges:{E:1}},
+  '1,0':{id:'L180',name:'Sea Caves',visited:false,enc:true,edges:{W:1,E:1}},
+  '2,0':{id:'L185',name:'Undertow Channel',visited:true,edges:{W:1}}
+ });
+ const before=await page.evaluate(()=>{
+  g.campaign.c5Doomtide=6;g.encDeck[1].fixedSeverity=1;startEncounter('Travel',{x:0,y:0,hero:'Aldric'});return g.actions;
+ });
+ await expect(page.locator('#encName')).toHaveText('Undertow');
+ await page.locator('#resolveEnc').click();
+ await expect.poll(()=>page.evaluate(()=>[g.hero.x,g.actions,!!g.undertow1070])).toEqual([1,before,true]);
+ await expect(page.locator('#encName')).toHaveText('Ghost Signal');
+ await expect(page.locator(panel)).toHaveCount(0);
+ await page.locator('#resolveEnc').click();
+ const continueUndertow=page.getByRole('button',{name:'Continue Undertow',exact:true});
+ await expect(continueUndertow).toBeDisabled();
+ const title=await page.evaluate(()=>ascFirstVisit1061.catalog.L180.title);
+ await declineArrival(page,title);
+ await expect(page.locator(panel)).toHaveCount(0);
+ await continueUndertow.click();
+ await expect.poll(()=>page.evaluate(()=>[g.hero.x,g.actions,!!g.undertow1070])).toEqual([2,before,false]);
+ await button(page,'peek').click();
+ await expect(page.locator('[data-pathfinder-card]')).toHaveText('Reef Stalkers (EN078)');
+ await button(page,'bottom').click();
+ await expect.poll(()=>deck(page)).toEqual(['EN079','EN078']);
+});

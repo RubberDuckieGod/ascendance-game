@@ -12,6 +12,7 @@
  const status=()=>typeof module==='object'&&module.exports?require('./status-rules-33627.js'):globalThis.ascStatusRules33627;
  const firstVisit=()=>typeof module==='object'&&module.exports?require('./first-visit-rules-v1061.js'):globalThis.ascFirstVisit1061;
  const scoutPatrol=()=>typeof module==='object'&&module.exports?require('./scout-patrol-1061.js'):globalThis.ascScoutPatrol1061;
+ const encounters=()=>typeof module==='object'&&module.exports?require('./encounter-effects-v1070.js'):globalThis.ascEncounterEffects1070;
  const held=(g,hero)=>[].concat(g?.equipped?.[hero]?.Accessory||[]).includes('EQ100');
 
  function eligible(g,hero){
@@ -65,7 +66,7 @@
   const patrolChoice=g.partyHeroes.some(owner=>scoutPatrol()?.offer(g,owner));
   // A clear unvisited Location must finish its ordinary First Visit first.
   // An Enemy already here prevents First Visit, so nothing is drawn for this entry.
-  return !blocked&&!patrolChoice&&!deckPending(g)&&tile&&!firstVisit()?.arrivalPending?.(g,hero,row.to)&&
+  return !blocked&&!patrolChoice&&!encounters()?.undertow(g)&&!deckPending(g)&&tile&&!firstVisit()?.arrivalPending?.(g,hero,row.to)&&
    (tile.visited||tile.enemies?.some(en=>Number(en.hp)>0))?row:null;
  }
 

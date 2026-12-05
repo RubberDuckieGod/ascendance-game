@@ -539,8 +539,10 @@ const undertowKey='undertow1070';
 function undertow(g){const row=g?.[undertowKey];return row?.scope===R.scope(g)&&row.round===g.round?row:null}
 function undertowWaiting(g,row){
  const entry=row.entry,tile=g.tiles?.[entry?.tileKey];
+ const firstVisit=typeof module==='object'&&module.exports?require('./first-visit-rules-v1061.js'):globalThis.ascFirstVisit1061;
  return !!entry&&(
   g.healingEntries33627?.[entry.hero]?.tileKey===entry.tileKey||
+  firstVisit?.arrivalPending?.(g,entry.hero,entry.tileKey)||firstVisit?.blocking(g,entry.hero)||
   g.explorationAuthority3305?.pendingByHero?.[entry.hero]?.kind==='encounter'||
   H.alive(g,entry.hero)&&!!tile&&!tile.visited&&!tile.enemies?.some(enemy=>enemy.hp>0)
  );

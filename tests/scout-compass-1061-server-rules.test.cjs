@@ -189,6 +189,69 @@ test('A committed EN003 choice retains the Encounter Deck ahead of the connected
  assert.deepEqual(read().encDeck.map(card=>card.id),['EN028','EN030']);
 });
 
+test('EN084 completes its two real forced links and the intermediate First Visit before Pathfinder settles at the last Location',{timeout:16000},async t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-eq100-undertow-')),file=path.join(dir,room+'.json'),port=await openPort();
+ const clients=[];let host;
+ t.after(async()=>{clients.forEach(client=>client.ws.terminate());await stop(host);fs.rmSync(dir,{recursive:true,force:true});});
+ const game=fixture();
+ Object.assign(game.campaign,{activeEvent:'WE019',currentQuest:'Q056',questStatus:{Q056:'Available'},c5Doomtide:6});
+ const tile=(id,name,edges,visited)=>({id,name,terrain:'Sea',revealed:true,visited,enc:false,enemies:[],edges});
+ game.tiles={
+  '0,0':tile('L173','Wreckers’ Beach',{E:1},true),
+  '1,0':tile('L180','Sea Caves',{W:1,E:1},false),
+  '2,0':tile('L185','Undertow Channel',{W:1},true)
+ };
+ game.tiles['1,0'].enc=true;
+ const cards=encounterDeck.catalog(game);
+ game.encDeck=['EN084','EN080','EN078','EN079'].map(id=>cards.find(card=>card.id===id));
+ game.encDeck[0].fixedSeverity=game.encDeck[1].fixedSeverity=1;
+ fs.writeFileSync(file,JSON.stringify({state:{game,adventureStarted32723:true}}));
+ const read=()=>JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+ host=await launch(port,dir);
+ const a=await connect(port,owner),b=await connect(port,other);clients.push(a,b);
+ const before=ack(await turn(a,'CLAIM_TURN'),'TURN_COMMAND').turn.actions.Aldric;
+ const pending=ack(await a.command('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{
+  source:'Travel',origin:{x:0,y:0,hero:owner}
+ }),'EXPLORATION_COMMAND').result.pending;
+ assert.equal(pending.card.id,'EN084');
+ const serial=pending.encounterSerial33621;
+ ack(await a.command('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{encounterSerial33621:serial}),'EXPLORATION_COMMAND');
+ const first=read();
+ assert.equal(first.hero.x,1);
+ assert.deepEqual(first.undertow1070.entry,{hero:owner,tileKey:'1,0'});
+ assert.ok(first.healingEntries33627.Aldric);
+ assert.deepEqual(first.encDiscard,[]);
+ const earlyId=first[compass.field].heroes.Aldric.id;
+ reject(await pathfinder(a,earlyId,'peek'),'EXPLORATION_COMMAND');
+ const firstVisitEncounter=ack(await a.command('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{
+  source:'First Visit',origin:{x:1,y:0,firstVisitTileKey:'1,0'}
+ }),'EXPLORATION_COMMAND').result.pending;
+ assert.equal(firstVisitEncounter.card.id,'EN080');
+ ack(await a.command('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{
+  encounterSerial33621:firstVisitEncounter.encounterSerial33621,firstVisitTileKey:'1,0'
+ }),'EXPLORATION_COMMAND');
+ const continueUndertow=(client)=>client.command('EXPLORATION_COMMAND','UNDERTOW_CONTINUE_1070',{
+  encounterSerial33621:serial,encounterChoices1070:{'undertow-move-Aldric-1':'2,0'}
+ });
+ assert.match(reject(await continueUndertow(a),'EXPLORATION_COMMAND'),/Finish the current First Visit/);
+ ack(await a.command('MECHANICS_COMMAND','FIRST_VISIT_FEATURE_1061',{feature:'L180',action:'decline'}),'MECHANICS_COMMAND');
+ assert.equal(read().tiles['1,0'].visited,true);
+ assert.equal((await a.exploration()).pathfinder1061.Aldric,undefined);
+ reject(await pathfinder(a,earlyId,'peek'),'EXPLORATION_COMMAND');
+ reject(await continueUndertow(b),'EXPLORATION_COMMAND');
+ const continued=ack(await continueUndertow(a),'EXPLORATION_COMMAND');
+ assert.equal(continued.turn.actions.Aldric,before);
+ assert.equal(read().hero.x,2);
+ assert.deepEqual(read().encDiscard.map(card=>card.id),['EN080','EN084']);
+ const final=(await a.exploration()).pathfinder1061.Aldric;
+ assert.equal(final.to,'2,0');assert.notEqual(final.id,earlyId);
+ ack(await pathfinder(a,final.id,'peek'),'EXPLORATION_COMMAND');
+ assert.equal((await a.exploration()).pathfinder1061.Aldric[compass.privateKey].id,'EN078');
+ const settled=ack(await pathfinder(a,final.id,'bottom'),'EXPLORATION_COMMAND');
+ assert.equal(settled.turn.actions.Aldric,before);
+ assert.deepEqual((await b.exploration()).encDeck.map(card=>card.id),['EN079','EN078']);
+});
+
 test('The typed Q035 Portal Stabilizer enters a distant revealed portal before Pathfinder and pays only its printed item',{timeout:16000},async t=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-eq100-portal-')),file=path.join(dir,room+'.json'),port=await openPort();
  const clients=[];let host;
