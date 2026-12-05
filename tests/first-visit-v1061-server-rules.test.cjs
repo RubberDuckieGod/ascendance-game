@@ -659,3 +659,48 @@ test('Q034 room places the Perch through Stonegate Pass and grants two fragments
  assert.deepEqual(restored.lootDeck,snapshot.lootDeck);
  assert.equal((await rowan.rpc('MECHANICS_COMMAND','FIRST_VISIT_FEATURE_1061',{...request,id:'repeat-new-id'})).type,'MECHANICS_COMMAND_REJECTED');
 });
+
+for(const [feature,option,mover] of [['L052',0,'Rowan'],['L207',0,'Rowan'],['L219',1,'Aldric']]){
+ test(`Room ${feature} settles the exact Bulky Move Action once with its proper payer`,{timeout:15000},async t=>{
+  const F=require('../public/first-visit-rules-v1061.js'),S=require('../public/status-rules-33627.js');
+  const Tower=require('../public/tower-shield-1061.js'),movedByAlly=mover==='Aldric';
+  const r=await cacheRoom(t,feature,[],[],[],null,g=>{
+   const lane={terrain:'Road',type:'Road',can:['Road'],revealed:true,revealResolved:true,enemies:[]};
+   g.tiles={'0,0':{id:feature,name:'Named First Visit',...lane,edges:{E:1},traits:feature==='L207'?['Difficult Terrain']:[],
+    ...(feature==='L052'?{royalHighwayRound1063:1}:{})},
+    '1,0':{id:'L003',name:'Adjacent Road',...lane,edges:{W:1},visited:true}};
+   Object.assign(g.heroRuntimeStates.Rowan,{x:0,y:0,actions:3});g.actions=3;g.hero={x:1,y:0};
+   (g.equipped[mover]??={}).Shield='EQ079';
+   if(feature==='L207')g.equipped[mover].Armor='EQ091';
+   g.roomAuthority3300={version:'3.36.21',round:1,phase:'Hero Phase',turnHero:'Rowan',
+    actions:{Rowan:3,Aldric:3},started:{Rowan:true,Aldric:true},startSeqByHero:{Rowan:1,Aldric:1},passed:{Rowan:false,Aldric:true},seq:4};
+   S.heroStart(g,'Rowan');assert.equal(F.entry(g,'0,0','Rowan'),true);
+  });
+  const choose={id:`choose-${feature}`,feature,action:'choose',option,target:'Rowan'};
+  assert.equal((await r.aldric.rpc('MECHANICS_COMMAND','FIRST_VISIT_FEATURE_1061',choose)).type,'MECHANICS_COMMAND_REJECTED');
+  const offered=await r.rowan.rpc('MECHANICS_COMMAND','FIRST_VISIT_FEATURE_1061',choose);
+  assert.equal(offered.type,'MECHANICS_COMMAND_ACK',offered.data.reason);
+  assert.match(offered.data.result.pending.options[0],feature==='L207'?/2 additional Actions/:/1 (?:extra|additional) Action/);
+  const finish={id:`finish-${feature}`,feature,action:'pick',indices:[0]};
+  fs.mkdirSync(r.file+'.tmp');
+  assert.match((await r.rowan.rpc('MECHANICS_COMMAND','FIRST_VISIT_FEATURE_1061',finish)).data.reason,/First Visit Move could not be saved/);
+  const unchanged=r.read().game;
+  assert.equal(unchanged.heroRuntimeStates.Rowan.actions,3);assert.equal(unchanged.actions,3);
+  assert.equal(unchanged.heroRuntimeStates.Rowan.x,0);assert.equal(unchanged.hero.x,1);
+  fs.rmdirSync(r.file+'.tmp');
+  const paid=await r.rowan.rpc('MECHANICS_COMMAND','FIRST_VISIT_FEATURE_1061',finish);
+  assert.equal(paid.type,'MECHANICS_COMMAND_ACK',paid.data.reason);
+  assert.deepEqual(paid.data.result.fvMove,{hero:mover,from:movedByAlly?'1,0':'0,0',to:movedByAlly?'0,0':'1,0'});
+  const saved=(await r.aldric.canonical()).data.game;
+  assert.equal(saved.heroRuntimeStates.Rowan.actions,feature==='L207'?1:2);
+  assert.equal(saved.actions,movedByAlly?2:3);
+  assert.equal(S.moveActionsUsed(saved,mover,'Rowan'),feature==='L207'?2:1);
+  assert.equal(Tower.cost(saved,mover,'Rowan'),0);
+  assert.equal((await r.rowan.rpc('MECHANICS_COMMAND','FIRST_VISIT_FEATURE_1061',finish)).data.duplicate,true);
+  if(movedByAlly){
+   await r.restart();const peer=await r.join('Aldric'),restored=(await peer.canonical()).data.game;
+   assert.deepEqual(restored.towerShieldMoves1061,saved.towerShieldMoves1061);
+   assert.equal(restored.actions,2);assert.equal(restored.hero.x,0);
+  }
+ });
+}

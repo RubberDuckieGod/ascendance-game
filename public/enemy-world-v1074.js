@@ -12,10 +12,12 @@
 const clone=x=>x==null?x:JSON.parse(JSON.stringify(x)),num=(x,d=0)=>Number.isFinite(Number(x))?Number(x):d;
 const originalDamage=S.damage,body=S.body,pos=S.position;
 const owlbearHunt=()=>typeof module==='object'&&module.exports?require('./q004-owlbear-hunt-1061.js'):globalThis.ascQ004OwlbearHunt1061;
+const towerShield=()=>typeof module==='object'&&module.exports?require('./tower-shield-1061.js'):globalThis.ascTowerShield1061;
 const q005Rules=()=>typeof module==='object'&&module.exports?require('./q005-supply-rules-1061.js'):globalThis.ascQ005Supply1061;
 const healingRules=()=>typeof module==='object'&&module.exports?require('./healing-summons-rules-33627.js'):globalThis.ascHealingSummonsRules33627;
 const firstVisitRules=()=>typeof module==='object'&&module.exports?require('./first-visit-rules-v1061.js'):globalThis.ascFirstVisit1061;
 const movementRules=()=>typeof module==='object'&&module.exports?require('./search-shortcut-rules-1061.js'):globalThis.ascSearchShortcut1061;
+const quickStrikeRules=()=>typeof module==='object'&&module.exports?require('./quick-strike-rules-1061.js'):globalThis.ascQuickStrike1061;
 const directions={N:[0,-1,'S'],E:[1,0,'W'],S:[0,1,'N'],W:[-1,0,'E']};
 const key=p=>p&&Number.isFinite(Number(p.x))&&Number.isFinite(Number(p.y))?Number(p.x)+','+Number(p.y):null;
 const scope=g=>JSON.stringify([g?.campaign?.instanceId32537||'',g?.campaign?.currentQuest||'',g?.campaign?.day||0,g?.campaign?.questAttempt||'',g?.questTransitionAuthority33626?.epoch??g?.partyResourceEpoch1058??0]);
@@ -200,15 +202,15 @@ function activationEnd(g,en,options={}){const r=run(g,en,'activationEnd',[],opti
 function heroStart(g,h,options={}){const b=body(g,h);if(!b)return false;const s=state(g),token=options.token??b.statusActivation33627?.start??S.activationToken(g,h);if(s.heroTokens[h]?.start===token)return false;s.heroTokens[h]={start:token};for(const e of [...heroEffects(g,h,'actionLoss')]){b.actions=Math.max(0,num(b.actions)-num(e.amount));retire(g,e)}expire(g,'heroStart',{hero:h,token});pieceEvent(g,'heroActivationStart',h,options);for(const q of all(g))run(g,q.en,'heroActivationStart',[normalHero(g,h,options)],options);reconcileTethers(g);return true}
 function heroEnd(g,h,options={}){const s=state(g),token=options.token??body(g,h)?.statusActivation33627?.start??S.activationToken(g,h);if(s.heroTokens[h]?.end===token)return false;(s.heroTokens[h]??={}).end=token;expire(g,'heroEnd',{hero:h,token});return true}
 function reconcileTethers(g){for(const e of [...state(g).effects])if(e.type==='tether'){const q=find(g,e.targetUid),b=body(g,e.targetId);if(!q||num(q.en.hp)<=0||num(b?.hp)<=0||q.key!==key(pos(g,e.targetId))||!S.has(b,'Restrained')){state(g).effects=state(g).effects.filter(x=>x!==e);releaseTether(g,e)}}}
-function heroMoved(g,h,fromKey,{forced=false,...options}={}){const to=key(pos(g,h));if(!to||to===fromKey)return false;
+function heroMoved(g,h,fromKey,{forced=false,...options}={}){const to=key(pos(g,h));if(!to||to===fromKey)return false;quickStrikeRules()?.forfeit(g,h);
  if(g.campaign?.currentQuest==='Q035'&&g.campaign.c34Quest?.id==='Q035'&&g.tiles?.[to]?.id==='L122'){
   (g.campaign.c34Quest.flags??={}).q035CoreReached=to;
  }
  if(g.tiles?.[to]?.id==='L045')firstVisitRules()?.oakEntry(g,h,fromKey,{forced});if(!forced){S.recordEquipmentMove(g,h);movementRules()?.recordVoluntaryMove(g,h);for(const e of [...heroEffects(g,h,'movePenalty')])if(e.nextMoveOnly)retire(g,e)}pieceEvent(g,'heroEntry',h,options);for(const effect of M?.entry(g,h,fromKey,to,state(g).pieces,{forced})||[])apply(g,effect,options);for(const q of all(g)){const hero=normalHero(g,h,options);run(g,q.en,'unitMoved',[hero,fromKey],options);if(q.key===to)run(g,q.en,'heroEntry',[hero],options)}reconcileTethers(g);return true}
-function moveCost(g,h,toKey,{forced=false,free=false}={}){const b=body(g,h);if(!b||!g.tiles?.[toKey])return {allowed:false,cost:0,error:'Choose a revealed connected Location.'};if(forced)return {allowed:true,cost:0};if(heroEffects(g,h,'endMovement').length)return {allowed:false,cost:0,error:'Movement has ended for this Hero this turn.'};if(free&&heroEffects(g,h,'suppressFreeMove').length)return {allowed:false,cost:0,error:'Suppressing Bolt prevents a free Move until the end of the next turn.'};const penalties=heroEffects(g,h,'movePenalty').reduce((n,e)=>n+num(e.amount),0),barricade=state(g).pieces.some(p=>p.kind==='Barricade'&&p.key===toKey&&p.active!==false)?1:0;const markers=M?.movementCost(g,h,key(pos(g,h)),toKey,state(g).pieces)||{cost:0,reasons:[]};return {allowed:true,cost:penalties+barricade+markers.cost,penalties,barricade,markers}}
+function moveCost(g,h,toKey,{forced=false,free=false,moveAction=false}={}){const b=body(g,h);if(!b||!g.tiles?.[toKey])return {allowed:false,cost:0,error:'Choose a revealed connected Location.'};if(forced)return {allowed:true,cost:0};if(heroEffects(g,h,'endMovement').length)return {allowed:false,cost:0,error:'Movement has ended for this Hero this turn.'};if(free&&heroEffects(g,h,'suppressFreeMove').length)return {allowed:false,cost:0,error:'Suppressing Bolt prevents a free Move until the end of the next turn.'};const penalties=heroEffects(g,h,'movePenalty').reduce((n,e)=>n+num(e.amount),0),barricade=state(g).pieces.some(p=>p.kind==='Barricade'&&p.key===toKey&&p.active!==false)?1:0;const markers=M?.movementCost(g,h,key(pos(g,h)),toKey,state(g).pieces)||{cost:0,reasons:[]};const tower=moveAction?towerShield()?.cost(g,h)||0:0;return {allowed:true,cost:penalties+barricade+markers.cost+tower,penalties,barricade,markers,tower}}
 function moveUnit(g,e,options={}){
  const from=e.type==='moveHero'?key(pos(g,e.targetId)):find(g,e.targetUid)?.key,to=String(e.toKey||'');if(!from||!g.tiles?.[to]||from===to||!edges(g,from).some(x=>x.key===to&&!x.blocked&&!x.fractured))return false;
- if(e.type==='moveHero'){const b=body(g,e.targetId);if(!b||num(b.hp)<=0)return false;const p=pos(g,e.targetId),[x,y]=to.split(',').map(Number);p.x=x;p.y=y;heroMoved(g,e.targetId,from,{...options,forced:!!e.forced});return true}
+ if(e.type==='moveHero'){const b=body(g,e.targetId);if(!b||num(b.hp)<=0||e.forced&&towerShield()?.protectsPush(g,e.targetId,e.ability))return false;const p=pos(g,e.targetId),[x,y]=to.split(',').map(Number);p.x=x;p.y=y;heroMoved(g,e.targetId,from,{...options,forced:!!e.forced});return true}
  const q=find(g,e.targetUid);if(!q||num(q.en.hp)<=0)return false;
  const ctx=context(g,q.en,options),breakwater=e.breakwaterSection&&ctx.quest.id==='Q052';
  const engaged=breakwater?B.engagedAt(ctx,from):ctx.heroes.some(h=>h.hp>0&&h.key===from)||ctx.blockers.some(b=>b.key===from);
@@ -332,6 +334,7 @@ function damageEnemy(g,en,amount,attack={},options={}){
   if(attack.attackerKind!=='enemy'&&nightglassFade(g,hero,q.t,en,{...options,isAttack:attack.isAttack===true}))log(options,"Nightglass Daggers — Fade: gains Hidden.");
   run(g,en,'enemyDefeat',[hero?normalHero(g,hero,options):null],options);
   reconcileTethers(g);
+  if(before>0&&options.recordQuickStrike!==false&&attack.attackerKind!=='enemy')quickStrikeRules()?.arm(g,hero,en.roomEnemyId3301||q.uid);
  }
  return {damage,defeated:num(en.hp)<=0,incoming,adjusted,actual,state:clone(en.enemyState1074)};
 }

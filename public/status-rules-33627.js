@@ -291,6 +291,27 @@ function preservePerfectForm(current,incoming){
  if(from?.perfectFormRound33611===current.round&&before?.start&&before.start===after?.start&&after.start!==after.end&&
     current.round===incoming.round)to.perfectFormRound33611=from.perfectFormRound33611;
 }
+function moveActionsUsed(g,h,turnHero=h){
+ const activation=activeHeroActivation(g,turnHero);
+ if(!activation)return 0;
+ if(turnHero!==h)return Number(activation.grantedMoveActions1061?.[h]||0);
+ if(Number.isSafeInteger(activation.moveActions1061))return Math.max(0,activation.moveActions1061);
+ const legacy=body(g,h)?.equipmentLoot33612;
+ const oldCount=legacy?.heavyMoveRound===g.round&&!g.extraTurns33621?.active?.[h]?Number(legacy.heavyMoveActions||0):0;
+ return Math.max(Number(activation.voluntaryMove1061===true),oldCount);
+}
+function recordMoveActions(g,h,count=1,turnHero=h){
+ const activation=activeHeroActivation(g,turnHero);
+ if(!activation||!g.partyHeroes?.includes(h)||!Number.isSafeInteger(count)||count<1)return false;
+ const used=moveActionsUsed(g,h,turnHero)+count;
+ if(turnHero===h)activation.moveActions1061=used;
+ else (activation.grantedMoveActions1061??={})[h]=used;
+ return true;
+}
+function heavyMoveError(g,h,count=1,turnHero=h){
+ const armor=g.equipped?.[h]?.Armor;
+ return (armor==='EQ091'||armor==='EQ092')&&moveActionsUsed(g,h,turnHero)+count>2?'Heavy Armor allows at most two Move Actions each turn.':null;
+}
 function recordEquipmentMove(g,h){
  const activation=activeHeroActivation(g,h);
  if(!activation||activation.voluntaryMove1061===true)return false;
@@ -360,6 +381,8 @@ function heroStart(g,h,options={}){
  if(!out.duplicate&&b){
   if(h==='Kael'){delete b.statusActivation33627.perfectForm1061;delete b.perfectFormRound33611}
   b.statusActivation33627.voluntaryMove1061=false;
+  b.statusActivation33627.moveActions1061=0;
+  delete b.statusActivation33627.grantedMoveActions1061;
   b.statusActivation33627.firstAttack1061=true;
   b.statusActivation33627.rootedStanceReady1061=true;
   delete b.statusActivation33627.cleavingEdge1061;
@@ -393,7 +416,8 @@ function eclipseCheck(g,h,n,random=Math.random){
  return true;
 }
 function equipmentImmunity(g,hero,status){
- const accessories=g?.equipped?.[hero]?.Accessory;
+ const equipped=g?.equipped?.[hero],accessories=equipped?.Accessory;
+ if(name(status)==='Knocked Down'&&equipped?.Shield==='EQ079')return 'Tower Shield — Fortress';
  return name(status)==='Weakened'&&Array.isArray(accessories)&&accessories.includes('EQ109')?'Crown of Resolve — Unbroken':null;
 }
 function application(unit,status,options={}){
@@ -409,5 +433,5 @@ function attackModifier(unit){return (has(unit,'Berserk')?2:0)+Number(has(unit,'
 function armorValue(unit,base,options={}){let value=Number(base||0)-Number(has(unit,'Vulnerable'))-Number(has(unit,'Cracked Armor'))-Number(has(unit,'Berserk'));if(has(unit,'Corroded'))value=Math.min(value-1,Number(options.printedArmor??unit?.armor??base));return Math.max(0,value)}
 function movementError(unit){if(has(unit,'Frozen')||has(unit,'Restrained'))return 'Frozen or Restrained figures cannot Move.';if(has(unit,'Stunned'))return 'Stunned figures cannot Move.';if(has(unit,'Rooted')||has(unit,'Knocked Down'))return 'Rooted or Knocked Down figures cannot voluntarily Move.';return null}
 function actionError(unit,options={}){if(has(unit,'Stunned'))return 'Stunned figures cannot perform Actions or Reactions.';if(options.duringTurn!==false&&has(unit,'Knocked Down'))return 'Your first Action must be Stand while Knocked Down.';return null}
-return {TEXT,definitions,woundActive,woundPending,woundSetup,woundReconcile,woundPreserve,pendingEclipseTile,eclipseCheck,name,conditions,has,remove,body,position,isConcealed,ignoresEngagement,canEnemyTarget,breakConcealment,maxHp,activationToken,smokeTurn,smokeAllowsMove,placeSmoke,expireSmoke,preserveSmoke,isHarmful,equipmentImmunity,application,recordApplication,recordTemporaryApplication,expire,expireRound,withRecovery,recoveryAmount,setRecoveryInterceptor1074,additionalActions,attackModifier,armorValue,attackEffects,killEffects,damage,heroDamage,setDamageInterceptor1074,start,end,heroStart,heroEnd,nightglassEquipped,takeOpeningCut,recordEquipmentMove,deadlyAim,takeFirstAttackWeaponBonus,wearWeapon,deadeye,meleeAttackSource,takeRootedStance,takeWornEdge,armCleavingEdge,takeCleavingEdge,markHeroDefeated,movementError,actionError,canArmPerfectForm,armPerfectForm,perfectForm,preservePerfectForm};
+return {TEXT,definitions,woundActive,woundPending,woundSetup,woundReconcile,woundPreserve,pendingEclipseTile,eclipseCheck,name,conditions,has,remove,body,position,isConcealed,ignoresEngagement,canEnemyTarget,breakConcealment,maxHp,activationToken,smokeTurn,smokeAllowsMove,placeSmoke,expireSmoke,preserveSmoke,isHarmful,equipmentImmunity,application,recordApplication,recordTemporaryApplication,expire,expireRound,withRecovery,recoveryAmount,setRecoveryInterceptor1074,additionalActions,attackModifier,armorValue,attackEffects,killEffects,damage,heroDamage,setDamageInterceptor1074,start,end,heroStart,heroEnd,nightglassEquipped,takeOpeningCut,moveActionsUsed,recordMoveActions,heavyMoveError,recordEquipmentMove,deadlyAim,takeFirstAttackWeaponBonus,wearWeapon,deadeye,meleeAttackSource,takeRootedStance,takeWornEdge,armCleavingEdge,takeCleavingEdge,markHeroDefeated,movementError,actionError,canArmPerfectForm,armPerfectForm,perfectForm,preservePerfectForm};
 });

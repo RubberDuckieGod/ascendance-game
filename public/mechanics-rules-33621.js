@@ -465,6 +465,10 @@ function action(g,h,op,args={}){
   return whetstone.use(g,h,args,{turnHero:args.turnHero});
  }
  if(op==='ROPE_GRAPNEL_1061')return useRope1061(g,h,args);
+ if(op==='QUICK_STRIKE_1061'){
+  const quickStrike=typeof module==='object'&&module.exports?require('./quick-strike-rules-1061.js'):globalThis.ascQuickStrike1061;
+  return quickStrike.decide(g,h,args);
+ }
  if(op==='DAMAGE_CONSUMABLE_1089')return useDamageConsumable1089(g,h,args);
  if(op==='PLAY_UNYIELDING_STAND_1071')return battlefield1071().playStand(g,h,{...args,turnHero:h});
  if(op==='PLAY_TOTEM_1071')return battlefield1071().playTotem(g,h,{...args,turnHero:h},{actor:h});

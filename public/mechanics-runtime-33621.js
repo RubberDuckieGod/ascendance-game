@@ -137,13 +137,13 @@ async function command(op,args={},h=controlledHero()){
  if(op==='LOCKPICK'&&R.restriction(R.tile(g,h))?.action!=='interact'){const t=R.tile(g,h);if(pSearch||pEnc||pLoc||t.searchCount>=t.searchLimit||!g.searchDeck.some(c=>valid(c,t)))return fail('No legal Search is available.');}
  const result=R.action(g,h,op,{...args,maxHp:heroMaxHp(h),...(op==='COMMAND_BONE_SERVANT'?{turnHero:h}: {})});if(result.error)return fail(result.error);if(result.draw)drawCardsForHero(h,result.draw);
  if(op==='USE_LIGHTING_LOOT_1061'&&result.stonebrookFire)window.checkQ001Objective?.();
- if(op==='ROPE_GRAPNEL_1061'){
+ if((op==='ROPE_GRAPNEL_1061'||op==='QUICK_STRIKE_1061')&&result.enemyEntries1074?.length){
   const [entry]=result.enemyEntries1074;
   const [x,y]=entry.fromKey.split(',').map(Number),[tx,ty]=entry.toKey.split(',').map(Number);
   window.ascPartyResourceEntry1058?.(h,{x,y},{x:tx,y:ty});
  }
  if(result.search){const p=heroPos(h),ok=await startFreeLocationSearch(h,p.x,p.y,{source:'Lockpick Set',consumeSearch:true});if(ok===false)return fail('The Search could not start.');}
- if(!['SMOKE_BOMB_1061','RECOVERY_CONSUMABLE','USE_LIGHTING_LOOT_1061','PLACE_CALTROPS_1061','PLACE_HUNTING_TRAP_1061','USE_WHETSTONE_1061','RALLYING_PRESENCE','USE_WORLDROOT_SEED_1061'].includes(op))log(`${heroDisplayName(h)}: ${op==='HEALING_POTION_1082'?result.message:op==='REST'?`Rest — recovered ${result.heal} Health${result.rations?' using Traveler’s Rations':''}`:op.toLowerCase().replaceAll('_',' ')}.`);render();mpScheduleState();return result;
+ if(!['QUICK_STRIKE_1061','SMOKE_BOMB_1061','RECOVERY_CONSUMABLE','USE_LIGHTING_LOOT_1061','PLACE_CALTROPS_1061','PLACE_HUNTING_TRAP_1061','USE_WHETSTONE_1061','RALLYING_PRESENCE','USE_WORLDROOT_SEED_1061'].includes(op))log(`${heroDisplayName(h)}: ${op==='HEALING_POTION_1082'?result.message:op==='REST'?`Rest — recovered ${result.heal} Health${result.rations?' using Traveler’s Rations':''}`:op.toLowerCase().replaceAll('_',' ')}.`);render();mpScheduleState();return result;
 }
 function localExtra(h,source){
  if(!canAct(h)||pLoc||pSearch||pEnc)return fail('Only the current living Hero without a pending prompt can start an extra turn.');const extra=g.extraTurns33621??={used:{},active:{}};
@@ -244,6 +244,26 @@ async function commandBone1059(){
 function renderControls(){
  const attack=document.querySelector('#attack');if(!attack||!G())return;let panel=document.querySelector('#mechanicsActions33621');if(!panel){panel=document.createElement('div');panel.id='mechanicsActions33621';panel.className='mechanicsActions';attack.parentElement.appendChild(panel)}panel.replaceChildren();
  const h=controlledHero(),add=(label,fn,allowPending=false)=>{const b=document.createElement('button');b.textContent=label;b.disabled=!canAct(h)||(!allowPending&&!!(pLoc||pSearch||pEnc))||!!(S(h).rapidPendingId&&label!=='Finish Rapid Fire');b.onclick=()=>Promise.resolve(fn()).catch(e=>fail(e.message));panel.appendChild(b)};
+ const quick=window.ascQuickStrike1061,offer=quick?.offer(g,h),moves=offer?quick.moves(g,h):[];
+ if(moves.length){
+  const chooseQuickStrike=async(tileKey)=>{
+   const choices={};
+   if(tileKey!==null){
+    const entry=quick.entryOptions(g,h,tileKey);
+    if(entry.fog)choices.fog=confirm('Foggy Meadow — Hidden Movement: OK to gain Hidden, or Cancel to gain +1 Armor.')?'Hidden':'Armor';
+    if(entry.wildGrowth)choices.wildGrowth=confirm(`Wild Growth: give ${heroDisplayName(h)} Regenerating?`);
+   }
+   const result=await command('QUICK_STRIKE_1061',{enemyId:offer.enemyId,tileKey,decline:tileKey===null,choices},h);
+   if(result?.enemyEntries1074?.length){await window.ascHealingSummons33627?.resolvePassives(h);await window.ascHealingSummons33627?.processEntry(g.healingEntries33627?.[h]);}
+   return result;
+  };
+  for(const move of moves){
+   add(`Quick Strike → ${move.name} · ${move.cost} Action${move.cost===1?'':'s'}`,()=>chooseQuickStrike(move.tileKey));
+   panel.lastElementChild.dataset.quickStrike=move.tileKey;
+  }
+  add('Decline Quick Strike',()=>chooseQuickStrike(null));
+  panel.lastElementChild.dataset.quickStrike='decline';
+ }
  if(heroHasCondition(h,'Knocked Down'))add('Stand · 1 Action',()=>command('STAND',{},h));
  if(!G().campaign?.downtime||!window.ascMasterworksDowntimeCapability1061?.enabled(G()))add('Rest · 2 Actions',()=>window.restHero33621(h));
  if(h==='Mordren'){const q=boneOptions1059(h),b=document.createElement('button');b.id='commandBoneServant1059';b.textContent='Command Bone Servant · 1 Action';b.disabled=!!q.error;b.title=q.error||'Once per Round: one Servant within 2 connections moves or deals 1 direct damage.';b.onclick=()=>Promise.resolve(commandBone1059()).catch(e=>fail(e.message));panel.appendChild(b);}
