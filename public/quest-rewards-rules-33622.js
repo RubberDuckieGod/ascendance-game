@@ -680,6 +680,8 @@
   if(c.questStatus?.[qid]==='Completed')return {ignored:true,legacyCompleted:true};
   if(!SPECS[qid])return {error:'Quest rewards are not authored for this Quest.'};
   if(qid!==String(c.currentQuest||''))return {error:'Quest completion does not match the current Quest.'};
+  if(qid==='Q003'&&before.roomAuthority3300&&!locationRules()?.beaconVictory(before))
+   return {error:'Light the Beacon and clear all enemies at Fallen Watchtower before claiming Q003 victory.'};
   if(qid==='Q004'&&!(options.phaseResult?q004Rules()?.chiefPhaseProof(before,after,options.q004ChiefDefeat):q004Rules()?.chiefVictory(before)))
    return {error:'Q004 requires the confirmed defeat of its Goblin War Chief.'};
   if(qid==='Q013'&&before.roomAuthority3300&&!partyResourceSources()?.caravanAmbushVictory(before))

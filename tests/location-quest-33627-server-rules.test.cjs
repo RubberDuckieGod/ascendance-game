@@ -1062,6 +1062,101 @@ for(const victory of [false,true])test(`actual room: Q003 ${victory?'Victory Exp
  }finally{for(const c of clients)c.close();await stop(proc);fs.rmSync(dir,{recursive:true,force:true})}
 });
 
+test('actual room: Q003 Beacon award pays once, rolls back on write failure, and survives victory and a restart', {timeout:20000}, async()=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-q003-beacon-room-')),p=await port(),clients=[];
+ const room='PAID-Q003-BEACON',file=path.join(dir,room+'.json'),id='WATCHTOWER-PAID-LIGHT';
+ const g=game(false);g.lootDeck=['LT031','LT126','LT034'];
+ g.roomAuthority3300={round:1,phase:'Hero Phase',turnHero:'Rowan',started:{Aldric:false,Rowan:true},
+  actions:{Aldric:0,Rowan:3},passed:{Aldric:false,Rowan:false},startSeqByHero:{Aldric:0,Rowan:1},activationSeq:1,seq:4};
+ let proc;
+ try{
+  fs.writeFileSync(file,JSON.stringify({state:{game:g,adventureStarted32723:true}}));
+  proc=await start(dir,p);
+  for(const h of ['Rowan','Aldric'])clients.push(await client(p,room,h));
+  for(const socket of clients)await socket.wait(socket.send('JOIN',{}),m=>m.type==='ROOM_STATE');
+  const [owner,peer]=clients;
+  const before=await owner.canonical(),fake=structuredClone(before.data);
+  fake.game.campaign.q003.beaconLit=true;fake.game.tiles['1,0'].beaconLit=true;
+  fake.game.q003BeaconDiscountRound=1;fake.game.partyQuestItems=['LT126'];fake.game.lootDeck=['LT031','LT034'];
+  const spoofed=owner.send('GAME_PATCH_3322',{baseRevision:before.revision,state:fake});
+  await owner.wait(spoofed,m=>['STATE','GAME_PATCH_REJECTED_3322'].includes(m.type));
+  assert.equal((await peer.canonical()).data.game.campaign.q003.beaconLit,false);
+  const offTurn=await peer.rpc('MECHANICS_COMMAND','LIGHT_Q003_BEACON');assert.equal(offTurn.type,'MECHANICS_COMMAND_REJECTED');
+  fs.mkdirSync(file+'.tmp');
+  const request={id,cost:0,item:'LT031'};
+  const failed=await owner.rpc('MECHANICS_COMMAND','LIGHT_Q003_BEACON',request);
+  assert.match(failed.data.reason,/Beacon Action could not be saved/);
+  const unchanged=(await peer.canonical()).data.game;
+  assert.equal(unchanged.roomAuthority3300.actions.Rowan,3);assert.deepEqual(unchanged.partyQuestItems,[]);
+  assert.equal(unchanged.campaign.q003.beaconLit,false);assert.equal(unchanged.q003BeaconDiscountRound,undefined);
+  fs.rmdirSync(file+'.tmp');
+  const paid=await owner.rpc('MECHANICS_COMMAND','LIGHT_Q003_BEACON',request);
+  assert.equal(paid.type,'MECHANICS_COMMAND_ACK',paid.data.reason);
+  assert.equal(paid.data.result.cost,2);assert.equal(paid.data.result.item,'LT126');
+  let saved=(await peer.canonical()).data.game;
+  assert.equal(saved.roomAuthority3300.actions.Rowan,1);assert.equal(saved.campaign.questStatus.Q003,'Available');
+  assert.equal(saved.tiles['1,0'].beaconLit,true);
+  assert.deepEqual(saved.partyQuestItems,['LT126']);assert.deepEqual(saved.lootDeck,['LT031','LT034']);
+  assert.equal(saved.campaign.q003BeaconCrystal1061.commandId,id);
+  assert.equal((await owner.rpc('MECHANICS_COMMAND','LIGHT_Q003_BEACON',request)).data.duplicate,true);
+  assert.equal((await peer.rpc('MECHANICS_COMMAND','LIGHT_Q003_BEACON',request)).type,'MECHANICS_COMMAND_REJECTED');
+
+  assert.equal((await owner.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,combatPending33621:true})).type,'TURN_COMMAND_ACK');
+  const enemyId=saved.tiles['1,0'].enemies[0].roomEnemyId3301;
+  const defeated=await owner.rpc('COMBAT_COMMAND',null,{changes:[{enemyId,hpDelta:-1,remove:true}]});
+  assert.equal(defeated.type,'COMBAT_COMMAND_ACK',defeated.data.reason);
+  await peer.wait(0,m=>m.type==='STATE'&&m.data.game.campaign.questStatus.Q003==='Completed');
+  saved=(await peer.canonical()).data.game;
+  assert.equal(saved.gold,50);assert.equal(saved.reputation,1);assert.equal(saved.xp.Rowan,75);
+  assert.equal(saved.campaign.day,2);assert.equal(saved.campaign.afterQuestExplore32920.active,true);
+  assert.equal(saved.campaign.q003.resolved,true);assert.equal(saved.campaign.q003RewardClaimed,true);
+  assert.ok(saved.campaign.effects.some(line=>line.includes('first Travel Encounter')));
+  assert.deepEqual(saved.partyQuestItems.slice().sort(),['LT118','LT126']);
+  for(const socket of clients)socket.close();
+  await stop(proc);proc=await start(dir,p);
+  const restored=await client(p,room,'Rowan');clients.push(restored);
+  await restored.wait(restored.send('JOIN',{}),m=>m.type==='ROOM_STATE');
+  assert.equal((await restored.rpc('MECHANICS_COMMAND','LIGHT_Q003_BEACON',request)).data.duplicate,true);
+  const final=(await restored.canonical()).data.game;
+  assert.deepEqual(final.partyQuestItems.slice().sort(),['LT118','LT126']);assert.equal(final.gold,50);
+ }finally{
+  for(const socket of clients)socket.close();
+  await stop(proc);fs.rmSync(dir,{recursive:true,force:true});
+ }
+});
+
+test('actual room: a paid SD098 Search supplies the one-Action Beacon discount and victory on a clear Watchtower', {timeout:20000}, async()=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-q003-beacon-search-')),p=await port(),room='Q003-BEACON-SEARCH';
+ const g=game(false);g.activeHero='Aldric';g.actions=2;
+ Object.assign(g.tiles['1,0'],{enemies:[],revealed:true,terrain:'Ruins',searchLimit:1,searchCount:0});
+ g.searchDeck=[{id:'SD098',name:'Beacon Instructions',elig:['Any']}];
+ g.roomAuthority3300={round:1,phase:'Hero Phase',turnHero:'Aldric',started:{Aldric:true,Rowan:false},
+  actions:{Aldric:2,Rowan:0},passed:{Aldric:false,Rowan:false},startSeqByHero:{Aldric:1,Rowan:0},activationSeq:1,seq:4};
+ let proc,actor;
+ try{
+  fs.writeFileSync(path.join(dir,room+'.json'),JSON.stringify({state:{game:g,adventureStarted32723:true}}));
+  proc=await start(dir,p);actor=await client(p,room,'Aldric');
+  await actor.wait(actor.send('JOIN',{}),m=>m.type==='ROOM_STATE');
+  const draw=await actor.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:'1,0',eligibleCardIds:['SD098']});
+  assert.equal(draw.type,'EXPLORATION_COMMAND_ACK',draw.data.reason);
+  assert.equal(draw.data.turn.actions.Aldric,1);
+  const pending=await actor.rpc('MECHANICS_COMMAND','LIGHT_Q003_BEACON');
+  assert.match(pending.data.reason,/current prompt/);
+  const instructions=await actor.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE');
+  assert.equal(instructions.type,'EXPLORATION_COMMAND_ACK',instructions.data.reason);
+  assert.equal(instructions.data.result.beaconInstructions1061,true);
+  assert.equal((await actor.canonical()).data.game.q003BeaconDiscountRound,1);
+  const paid=await actor.rpc('MECHANICS_COMMAND','LIGHT_Q003_BEACON');
+  assert.equal(paid.type,'MECHANICS_COMMAND_ACK',paid.data.reason);
+  assert.equal(paid.data.result.cost,1);assert.equal(paid.data.result.item,'LT126');
+  const completed=(await actor.canonical()).data.game;
+  assert.equal(completed.roomAuthority3300.actions.Aldric,0);
+  assert.deepEqual(completed.partyQuestItems,['LT126']);assert.equal(completed.campaign.questStatus.Q003,'Completed');
+ }finally{
+  actor?.close();await stop(proc);fs.rmSync(dir,{recursive:true,force:true});
+ }
+});
+
 test('actual two-client room: guest rescues twice, server persists both, replay and stale patch cannot regress', {timeout:20000}, async()=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-q001-1065-')),p=await port(),room='Q001-OBJECTIVES',clients=[];let proc;
  try{

@@ -813,7 +813,7 @@ function settleQ001Victory1079(r,rn){
  return true;
 }
 function placedObjectiveVictoryReady1061(g){
- return (q004Journal1061.chiefVictory(g)||q005Supply1061.victory(g)||
+ return (locationQuest33627.beaconVictory(g)||q004Journal1061.chiefVictory(g)||q005Supply1061.victory(g)||
   partyResourceSources1058.caravanAmbushVictory(g)||partyResourceSources1058.questLedgerVictory(g)||enemyWorld1074.q024SovereignVictory(g))&&party3300(g).some(hero=>!heroDefeated3300(g,hero));
 }
 
@@ -825,11 +825,17 @@ function settlePlacedObjectiveVictory1061(r,rn,actor){
     Object.values(turn.pendingByHero||{}).some(Boolean)||terminalPromptPending1061(r))return false;
  const state=clone3301(r.latestState),game=state.game,outcome=clone3301(game),campaign=outcome.campaign;
  const quest=campaign.currentQuest;
- const day=Number(campaign.day||1),event={Q004:'WE002',Q005:'WE002',Q013:'WE005',Q017:'WE006'}[quest];
- const finalDay=quest==='Q024'||campaign.activeEvent===event&&day>=6;
+ const day=Number(campaign.day||1),event={Q003:'WE001',Q004:'WE002',Q005:'WE002',Q013:'WE005',Q017:'WE006'}[quest];
+ const finalDay=quest==='Q024'||campaign.activeEvent===event&&day>=(quest==='Q003'?5:6);
  if(quest==='Q024')campaign.campaignEnded=true;
- campaign.genericQuest.resolved=true;
- campaign[`${quest}RewardClaimed`]=true;
+ if(quest==='Q003'){
+  campaign.q003.resolved=true;campaign.q003RewardClaimed=true;
+  const effects=campaign.effects??=[];
+  if(!effects.includes(locationQuest33627.beaconTravelEffect))effects.push(locationQuest33627.beaconTravelEffect);
+ }else{
+  campaign.genericQuest.resolved=true;
+  campaign[`${quest}RewardClaimed`]=true;
+ }
  (campaign.questStatus??={})[quest]='Completed';
  campaign.lastQuestOutcome={quest,outcome:'Completed',day};
  (campaign.history??=[]).push({event:campaign.activeEvent,...campaign.lastQuestOutcome,at:new Date().toISOString(),
@@ -845,7 +851,7 @@ function settlePlacedObjectiveVictory1061(r,rn,actor){
  if(game.campaign.factionReputation3342)campaign.factionReputation3342=clone3301(game.campaign.factionReputation3342);
  game.campaign=campaign;
  if(finalDay&&masterworksDowntimeCapability1061.enabled(game)&&questTransition33626.settlePermanentDeaths(game).error)return false;
- const victoryText={Q004:'Goblin War Camp revealed and the War Chief defeated.',Q005:'All Supply Crates destroyed and the Goblin War Chief defeated.',
+ const victoryText={Q003:'Fallen Watchtower is clear and the Beacon is lit.',Q004:'Goblin War Camp revealed and the War Chief defeated.',Q005:'All Supply Crates destroyed and the Goblin War Chief defeated.',
   Q013:'Both Survivors rescued and the Black Wax Seal recovered from the Veiled Agent.',Q017:'Quiet Crown Supply Network Destroyed.',Q024:'Campaign II Victory — Wardens of Valewatch unlocked.'}[quest];
  (game.adventureLog??=[]).unshift(`${quest} COMPLETE — ${victoryText}`);
  const signet=reward.receipt.q005WarChiefSignet1061;
@@ -854,7 +860,7 @@ function settlePlacedObjectiveVictory1061(r,rn,actor){
  const previous={latestState:r.latestState,resourceSeq3310:r.resourceSeq3310,revision:r.revision,goldLedger1067:r.goldLedger1067,
   goldContext1067:r.goldContext1067,combatResourceRebase1075:r.combatResourceRebase1075};
  r.latestState=state;r.revision++;r.resourceSeq3310++;
- r.goldContext1067={source:'Quest reward',cardId:quest,detail:quest==='Q024'?'Veiled Sovereign victory':quest==='Q013'?'Caravan rescue':quest==='Q017'?'Guildhall escape':'War Camp victory'};
+ r.goldContext1067={source:'Quest reward',cardId:quest,detail:quest==='Q003'?'Watchtower Beacon victory':quest==='Q024'?'Veiled Sovereign victory':quest==='Q013'?'Caravan rescue':quest==='Q017'?'Guildhall escape':'War Camp victory'};
  r.combatResourceRebase1075=null;
  state.resourceAuthority3310={version:ROOM_RESOURCE_VERSION_3310,seq:r.resourceSeq3310};game.resourceAuthority3310={...state.resourceAuthority3310};
  if(!saveRoomState(rn,state)){Object.assign(r,previous);return false;}
@@ -5980,6 +5986,7 @@ function validateResources3310(g,res){
 function applyResources3310(g,res,actor){
  if(actor)firstVisit1061.preservePortalStabilizer(g,res);
  if(actor)locationQuest33627.constrainKeyResources(g,res);
+ if(actor)locationQuest33627.constrainBeaconCrystal(g,res);
  if(actor)q002Strongbox1061.constrainResources(g,res);
  if(actor)q004Journal1061.constrain(g,res);
  if(actor)partyResourceSources1058.preserveCaravanSeal(g,res);
@@ -7249,6 +7256,10 @@ function finishSearch3305(r,hero,cancel=false,cmd={}){
   }
  }
  const searchId=exploreCardKey3305(p.card),paysSearchGold=!cancel&&!manifest&&searchGoldRewards1061.handles(searchId);
+ const beaconInstructions=!cancel&&searchId==='SD098'&&g.campaign?.currentQuest==='Q003';
+ if(beaconInstructions&&(p.hero!==hero||p.round!==Number(g.round)||p.tileKey!==enemyWorld1074.key(statusRules33627.position(g,hero)))){
+  return {error:'Resolve the current Beacon Instructions at the Search Location.'};
+ }
  const packCache=!cancel&&!manifest&&searchPackCache1061.handles(searchId);
  const abandonedPack=packCache&&searchId===searchPackCache1061.packId;
  let packCards,packPayment;
@@ -7461,8 +7472,10 @@ function finishSearch3305(r,hero,cancel=false,cmd={}){
  const silenceDraws=unnaturalSilence&&searchEncounter?.pending?C1058.unnaturalSilence(g,()=>crypto.randomInt(0,0x100000000)/0x100000000):null;
  const travelSearch=searchEncounter?{pending:searchEncounter.pending,...(directTravelSearch?{directTravelSearch:searchId}:
   {[warPartySearch?'goblinWarPartySearch1061':'ambushSearch1061']:true})}:{};
+ const beaconDiscount=beaconInstructions&&locationQuest33627.grantBeaconInstructions(g);
  return {
   changed:true,cancelled:cancel,...travelSearch,
+  ...(beaconDiscount?{beaconInstructions1061:true,fullStateChanged:true}:{}),
   ...(hunterResult?{woundedHunter1061:hunterResult,fullStateChanged:true,...(hunterResult.paid?{resourceChanged:true}:{})}:{}),
   ...(villageScout?{villageScout1061:C1058.grantVillageScout(g),fullStateChanged:true}:{}),
   ...(silenceDraws?{unnaturalSilenceDraws1061:silenceDraws,heroChanged:true,fullStateChanged:true}:{}),
@@ -8351,6 +8364,7 @@ wss.on('connection',ws=>{
   }
   if(m.type==='MECHANICS_COMMAND'){
    const cmd=m.data||{},id=String(cmd.id||''),hero=String(cmd.hero||''),g=gameFromRoom3300(r),t=ensureTurnAuthority3300(r),shop1067=cmd.op==='MERCHANT_BUY',fv=cmd.op==='FIRST_VISIT_FEATURE_1061',fvEntry=cmd.op==='CARD_ENTRY_COMPLETE'&&g?.healingEntries33627?.[hero]?.firstVisit1063===true;
+   const lightBeacon=cmd.op===locationQuest33627.beaconOp;
    const declineLostMerchant=cmd.op==='DECLINE_LOST_MERCHANT',lostMerchantTransaction=(shop1067||declineLostMerchant)&&g?.activeMerchant?.sourceCard==='SD080';
    const merchantPurchaseCard=shop1067&&merchantTerrain33627.offer(g,hero)?.sourceCard;
    const guardedMerchantPurchase=merchantPurchaseCard==='EN011',travelingMerchantPurchase=merchantPurchaseCard==='EN029';
@@ -8422,6 +8436,11 @@ wss.on('connection',ws=>{
     (enemyWorld1074.q058NeedsChoice(g)||g?.mechanicsProcessed33621?.includes(id));
    const reject=(reason,details={})=>send(ws,{type:'MECHANICS_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason,...details}});
    if(!id||id.length>200||hero!==ws.role||!party3300(g).includes(hero)){reject('A command id and your own Hero are required.');return}
+   const beaconReceipt=lightBeacon&&locationQuest33627.beaconLightReceipt(g);
+   if(beaconReceipt?.commandId===id){
+    if(beaconReceipt.hero!==hero||Number(cmd.round)!==beaconReceipt.round){reject('That command id belongs to another Beacon Action.');return}
+    send(ws,{type:'MECHANICS_COMMAND_ACK',room:rn,from:'SERVER',data:{id,duplicate:true,result:{cost:0,beacon:clone3301(beaconReceipt)},turn:turnPublic3300(r)}});return;
+   }
    const priorSequence=kaelSequence&&hero==='Kael'&&kaelSequence1061.receipt(g);
    if(priorSequence?.commandId===id){
     if(priorSequence.targetId!==cmd.targetId||priorSequence.copy!==cmd.copy){reject('This Perfect Sequence command belongs to another Attack.');return}
@@ -8545,7 +8564,7 @@ wss.on('connection',ws=>{
    const spiritCourtChoice=fv&&cmd.feature==='L129'&&cmd.action==='pick'?
     String(g.firstVisit1061?.entries?.L129?.pending?.choices?.[cmd.indices?.[0]]||''):'';
    const runicFirstVisit=spiritCourtChoice.startsWith('craft-rune:'),rosaryFirstVisit=spiritCourtChoice==='craft:CR061';
-   const mechanicsBaseline1061=playHeroicCharge||playCoordinatedStrike||finalObjectivePayment||objectiveWithHoldTheLine||veteransResolve||aldricDefenseStart||citadelAnswer||guardedMerchantPurchase||travelingMerchantPurchase||merchantGuardCombat||scoutPatrol1061.active(g)||searchTravelGold1061.active(g)||lostMerchantTransaction||placeArcaneWard||statusRules33627.hollowPressureAvailable(g)||captainsOrders1061.record(g)?.stage==='alive'||equipmentMovementChoice||forcedCountermeasure||rowanOneShot||lucienStorm||kaelBeyond||kaelSequence||nightSovereign||garrukAttackAction||drivingAction||reloadCrossbow||startReality||startTimeStop||declineTimeStop||runicFirstVisit||rosaryFirstVisit||predatorMark||extraReaction?.pending||chooseArrow||bowObjectAttack||prepareFletching||prepareOil||useWargSalve||fletchingObjectAttack||saintIcon1061||worldTreeHeart1061||quickStrikeMove||shadowStepMove||firstVisitMove||startOwlbearHunt||owlbearHunt1061.record(g)?.stage==='hunting'||strongboxOpen1061||sabotage1061||q013Rescue||q017Supply||q024Ward||q072Ward||rallyingPresence||firstVisitReward1061||ritualCircleAction||startFinale1061||continueFinale1061||beastLore1061||ancientOakChoice||perfectForm1061||worldrootSeed1061||beastRewardClaim||clearBeastWebs||beastCombatActive||covenantObjective1074||q053MemoryAnchor||q033ForgeNode1074||q035Lift1074||q038Herbalist1074||q039Vein1074||sampleInspect33624?
+   const mechanicsBaseline1061=lightBeacon||playHeroicCharge||playCoordinatedStrike||finalObjectivePayment||objectiveWithHoldTheLine||veteransResolve||aldricDefenseStart||citadelAnswer||guardedMerchantPurchase||travelingMerchantPurchase||merchantGuardCombat||scoutPatrol1061.active(g)||searchTravelGold1061.active(g)||lostMerchantTransaction||placeArcaneWard||statusRules33627.hollowPressureAvailable(g)||captainsOrders1061.record(g)?.stage==='alive'||equipmentMovementChoice||forcedCountermeasure||rowanOneShot||lucienStorm||kaelBeyond||kaelSequence||nightSovereign||garrukAttackAction||drivingAction||reloadCrossbow||startReality||startTimeStop||declineTimeStop||runicFirstVisit||rosaryFirstVisit||predatorMark||extraReaction?.pending||chooseArrow||bowObjectAttack||prepareFletching||prepareOil||useWargSalve||fletchingObjectAttack||saintIcon1061||worldTreeHeart1061||quickStrikeMove||shadowStepMove||firstVisitMove||startOwlbearHunt||owlbearHunt1061.record(g)?.stage==='hunting'||strongboxOpen1061||sabotage1061||q013Rescue||q017Supply||q024Ward||q072Ward||rallyingPresence||firstVisitReward1061||ritualCircleAction||startFinale1061||continueFinale1061||beastLore1061||ancientOakChoice||perfectForm1061||worldrootSeed1061||beastRewardClaim||clearBeastWebs||beastCombatActive||covenantObjective1074||q053MemoryAnchor||q033ForgeNode1074||q035Lift1074||q038Herbalist1074||q039Vein1074||sampleInspect33624?
     {...scoutRoomBaseline1061(r),mechanicsCommands33621:new Set(r.mechanicsCommands33621),snareLocations33622:r.snareLocations33622,
      ...(forcedCountermeasure||tidalPullChoice||arcLightningChoice?{enemyTombstones3301:new Set(r.enemyTombstones3301||[])}:{})}:null;
    let result,titanStatusOffer=null;
@@ -9037,6 +9056,9 @@ wss.on('connection',ws=>{
      result=battlefield1071.playStand(trial,hero,{cardUid:cmd.cardUid,turnHero:t.turnHero,pending:!!t.pendingByHero[hero]||!!resourceRollPending1058(g)});
     }else if(cmd.op==='PLAY_TOTEM_1071'){
      result=battlefield1071.playTotem(trial,hero,{cardUid:cmd.cardUid,pieceId:cmd.pieceId,turnHero:t.turnHero,pending:!!t.pendingByHero[hero]||!!resourceRollPending1058(g)},{actor:hero,commandId:id,random:()=>crypto.randomInt(0,0x100000000)/0x100000000});
+    }else if(lightBeacon){
+     result=t.pendingByHero?.[hero]||r.explorePending3305?.[hero]||resourceRollPending1058(g)||firstVisit1061.blocking(g,hero)?
+      {error:'Resolve the current prompt before lighting the Beacon.'}:locationQuest33627.lightBeacon(trial,hero,id);
     }else if(cmd.op==='OPEN_Q003_ARMORY'){
      result=locationQuest33627.openArmory(trial,hero);
     }else if(strongboxOpen1061){
@@ -9194,6 +9216,7 @@ wss.on('connection',ws=>{
    r.resourceSeq3310=Number(r.resourceSeq3310||0)+1;r.latestState.resourceAuthority3310={version:ROOM_RESOURCE_VERSION_3310,seq:r.resourceSeq3310};r.latestState.game.resourceAuthority3310={...r.latestState.resourceAuthority3310};r.heroSeq3303=Number(r.heroSeq3303||0)+1;r.latestState.heroAuthority3303={version:ROOM_HERO_VERSION_3303,seq:r.heroSeq3303};r.latestState.game.heroAuthority3303={...r.latestState.heroAuthority3303};r.revision=(r.revision||0)+1;
    if(!saveRoomState(rn,r.latestState)&&mechanicsBaseline1061){
     Object.assign(r,mechanicsBaseline1061);
+    if(lightBeacon){reject('The Beacon Action could not be saved. Retry the same action.');return}
     if(arcLightningChoice){reject('The Arc Lightning choice could not be saved. Retry the same choice.');return;}
     if(lostMerchantTransaction){reject('The Lost Merchant transaction could not be saved. Retry the same choice.');return;}
     if(guardedMerchantPurchase||merchantGuardCombat){reject('The Merchant Under Guard transaction could not be saved. Retry the same action.');return;}
@@ -10555,7 +10578,7 @@ wss.on('connection',ws=>{
    const debrisTransaction=op==='SEARCH_DRAW'&&scatteredDebris1061.applies(g.tiles?.[cmd.tileKey],cmd.consumeSearch)||
     (op==='SEARCH_RESOLVE'||op==='SEARCH_CANCEL')&&!!pending?.scatteredDebris1061;
    const searchRewardTransaction=op==='SEARCH_RESOLVE'&&pending?.kind==='search'&&(
-    ['SD004','SD045','SD076','SD080','SD081','SD095'].includes(exploreCardKey3305(pending.card))||cmd.canonicalHiddenCache1061===true&&exploreCardKey3305(pending.card)==='SD001'||
+    ['SD004','SD045','SD076','SD080','SD081','SD095','SD098'].includes(exploreCardKey3305(pending.card))||cmd.canonicalHiddenCache1061===true&&exploreCardKey3305(pending.card)==='SD001'||
     searchPackCache1061.handles(exploreCardKey3305(pending.card))||searchGoldRewards1061.handles(exploreCardKey3305(pending.card))||Object.hasOwn(directTravelSearchModifier,exploreCardKey3305(pending.card))||
     cmd.canonicalSearchStats1061===true&&roomSearchStats1061.has(exploreCardKey3305(pending.card))&&getHeroActions3300(g,hero)===0||
     oneDamageSearch1061.has(exploreCardKey3305(pending.card))&&party3300(g).some(h=>statusRules33627.armorDefenseReady1061(g,h,'EQ083'))||
