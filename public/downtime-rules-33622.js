@@ -40,14 +40,14 @@
  }
  const mechanics=typeof module==='object'&&module.exports?require('./mechanics-rules-33621.js'):root.ascMechanicsRules33621;
  const isStockRefinement=id=>id==='CR148'||id==='CR149'||id==='CR150'||id==='CR151';
- const reservedEquipmentRarity={CR025:'Rare',CR093:'Epic',CR104:'Legendary'};
+ const reservedEquipmentRarity={CR007:'Common',CR025:'Rare',CR093:'Epic',CR104:'Legendary'};
  const masterworks=()=>typeof module==='object'&&module.exports?require('./masterworks-downtime-rules-1061.js'):root.ascMasterworksDowntime1061;
  const equipmentRules=()=>typeof module==='object'&&module.exports?require('./equipment-instances-1061.js'):root.ascEquipmentInstances1061;
  const capability=()=>typeof module==='object'&&module.exports?require('./masterworks-downtime-capability-1061.js'):root.ascMasterworksDowntimeCapability1061;
  const firstVisitRules=()=>typeof module==='object'&&module.exports?require('./first-visit-rules-v1061.js'):root.ascFirstVisit1061;
  const locationQuestRules=()=>typeof module==='object'&&module.exports?require('./location-quest-rules-33627.js'):root.ascLocationQuestRules33627;
  const questRewards=()=>typeof module==='object'&&module.exports?require('./quest-rewards-rules-33622.js'):root.ascQuestRewardRules33622;
- const sourcedLoot=new Set(['LT037','LT038','LT039','LT040','LT070','LT093','LT094','LT098','LT100','LT135','LT155','LT160']);
+ const sourcedLoot=new Set(['LT037','LT038','LT039','LT040','LT041','LT070','LT093','LT094','LT098','LT100','LT135','LT155','LT160']);
  function materialSupplyCount(g,id){
   const campaign=g.campaign||{};
   const inventories=Object.values(g.inventory||{});

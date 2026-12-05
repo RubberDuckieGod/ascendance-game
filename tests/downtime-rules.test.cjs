@@ -4,7 +4,7 @@ const fs=require('node:fs');
 const path=require('node:path');
 const rules=require('../public/downtime-rules-33622.js');
 const rewards=require('../public/quest-rewards-rules-33622.js');
-const directlySourcedLoot=['LT037','LT038','LT039','LT040','LT070','LT093','LT094','LT098','LT100','LT135','LT155','LT160'];
+const directlySourcedLoot=['LT037','LT038','LT039','LT040','LT041','LT070','LT093','LT094','LT098','LT100','LT135','LT155','LT160'];
 
 function game(){
  return {gold:10,phase:'End Phase',partyHeroes:['Rowan','Lyra'],inventory:{Rowan:[]},campaign:{downtime:true,currentQuest:'Q003',day:4,lastQuestOutcome:{quest:'Q003',day:4,outcome:'Failed'}}};
@@ -290,6 +290,56 @@ test('Actual Craft spends materials and Gold atomically and creates the authored
  assert.deepEqual(g.campaign.downtimeActivities3252.Rowan,choice);
  assert.equal(g.campaign.professionMastery3280,undefined);
  unchangedAfterError(g,()=>rules.craft(g,'Rowan','CR001'));
+});
+
+function woodenBucklerCrafter(){
+ const g=crafter('CR007');
+ g.actions=2;
+ g.heroRuntimeStates={Rowan:{x:0,y:0,hp:10,actions:2}};
+ g.tiles={'0,0':{id:'L000',name:'Stonebrook',revealed:true}};
+ g.equipmentDecks={Common:['EQ001','EQ077','EQ078']};
+ return g;
+}
+
+test('Wooden Buckler spends the printed ingredients and Gold and transfers one Common Equipment copy',()=>{
+ const g=woodenBucklerCrafter();
+ assert.deepEqual(g.inventory.Rowan.map(({id,qty})=>[id,qty]),[['LT041',2],['LT049',1]]);
+ g.inventory.Rowan.find(item=>item.id==='LT049').qty=2;
+ const before=structuredClone(g),preview=rules.craftState(g,'Rowan','CR007');
+ assert.equal(preview.goldSpent,8);
+ assert.deepEqual(g,before);
+
+ const result=rules.craft(g,'Rowan','CR007');
+ assert.equal(result.resultName,'Wooden Buckler');
+ assert.equal(g.gold,before.gold-8);
+ assert.equal(g.actions,2);
+ assert.equal(g.heroRuntimeStates.Rowan.actions,2);
+ assert.deepEqual(g.inventory.Rowan,[
+  {key:'loot:LT049',kind:'loot',id:'LT049',qty:1},
+  {key:'equipment:EQ077',kind:'equipment',id:'EQ077',qty:1},
+ ]);
+ assert.deepEqual(g.equipmentDecks.Common,['EQ001','EQ078']);
+ assert.deepEqual(g.lootDiscard,['LT041','LT041','LT049']);
+});
+
+test('Wooden Buckler requires an actual Forge and available Equipment stock without spending on rejection',()=>{
+ const buckler={key:'equipment:EQ077',kind:'equipment',id:'EQ077',qty:1};
+ for(const [configure,error] of [
+  [g=>{g.tiles['0,0']={id:'L002',name:'Dense Woods',revealed:true};},/Requires Forge/],
+  [g=>{g.equipmentDecks.Common.splice(1,1);},/one available card in the Common Equipment Deck/],
+  [g=>{g.inventory.Lyra=[buckler];},/already has the only printed Wooden Buckler/],
+  [g=>{g.equipped={Lyra:{Shield:'EQ077'}};},/already has the only printed Wooden Buckler/],
+  [g=>{g.campaign.partyStash1061={items:[{item:buckler}]};},/already has the only printed Wooden Buckler/],
+ ]){
+  const g=woodenBucklerCrafter();
+  configure(g);
+  assert.match(rules.craftState(g,'Rowan','CR007').error,error);
+  unchangedAfterError(g,()=>{
+   const result=rules.craft(g,'Rowan','CR007');
+   assert.match(result.error,error);
+   return result;
+  });
+ }
 });
 
 test('Craft failure for materials, Gold, unknown recipe, no Craft choice, or changed downtime never spends',()=>{
