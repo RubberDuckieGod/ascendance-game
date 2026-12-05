@@ -44,6 +44,7 @@
  const mechanics=typeof module==='object'&&module.exports?require('./mechanics-rules-33621.js'):root.ascMechanicsRules33621;
  const isStockRefinement=id=>id==='CR148'||id==='CR149'||id==='CR150'||id==='CR151';
  const reservedEquipmentRarity={CR007:'Common',CR009:'Common',CR011:'Uncommon',CR013:'Uncommon',CR015:'Uncommon',CR016:'Uncommon',CR025:'Rare',CR030:'Rare',CR033:'Rare',CR043:'Common',CR046:'Uncommon',CR052:'Uncommon',CR057:'Rare',CR091:'Epic',CR093:'Epic',CR095:'Epic',CR098:'Legendary',CR099:'Legendary',CR101:'Rare',CR103:'Legendary',CR104:'Legendary',CR106:'Legendary',CR110:'Epic',CR114:'Epic',CR115:'Epic',CR125:'Legendary',CR129:'Epic'};
+ const stockedWorkbenchArmor=new Set(['CR043','CR046']);
  const masterworks=()=>typeof module==='object'&&module.exports?require('./masterworks-downtime-rules-1061.js'):root.ascMasterworksDowntime1061;
  const equipmentRules=()=>typeof module==='object'&&module.exports?require('./equipment-instances-1061.js'):root.ascEquipmentInstances1061;
  const capability=()=>typeof module==='object'&&module.exports?require('./masterworks-downtime-capability-1061.js'):root.ascMasterworksDowntimeCapability1061;
@@ -299,7 +300,7 @@
   if(rank.indexOf(tier(g,profession))<rank.indexOf(row.tier))return {error:`${profession} Tier ${row.tier} required.`};
   const repairingStrongbox=id==='CR173';
   const needsHighForge=legendary&&(craftSite==='L089'||highForgeLegendaryRecipes.has(id)||g.tiles?.['0,0']?.id==='L089');
-  const needsSite=needsHighForge||sacred||repairingStrongbox||isStockRefinement(id)||!legendary&&reservedEquipmentRarity[id]&&id!=='CR030'||['CR101','CR175','CR201'].includes(id)||row.tool==='Arcane Forge'||row.tool===enchantersLoom||['Forge','Master Forge','Workbench'].includes(row.tool)&&capability()?.enabled(g);
+  const needsSite=needsHighForge||sacred||repairingStrongbox||isStockRefinement(id)||!legendary&&reservedEquipmentRarity[id]&&id!=='CR030'&&!stockedWorkbenchArmor.has(id)||['CR101','CR175','CR201'].includes(id)||row.tool==='Arcane Forge'||row.tool===enchantersLoom||['Forge','Master Forge','Workbench'].includes(row.tool)&&capability()?.enabled(g);
   const heroSite=needsSite||legendary?craftingToolAt(g,hero,row.tool,craftSite):null;
   const site=legendary&&heroSite?.id!=='L089'&&!reservedEquipmentRarity[id]?null:heroSite;
   if(needsHighForge&&site?.id!=='L089')return {error:legendaryForgeRequirement};
@@ -416,7 +417,7 @@
   const {resultId:id,result}=recipe,rarity=reservedEquipmentRarity[recipe.id];
   const matches=row=>row===id||row?.id===id||row?.key===`equipment:${id}`;
   // Starting equipment and the regular armor draw are separate sources for these recipes.
-  if(recipe.id!=='CR043'&&recipe.id!=='CR046'){
+  if(!stockedWorkbenchArmor.has(recipe.id)){
    const carried=Object.values(g.inventory||{}).flat();
    const equipped=[g.equipped,g[equipmentRules()?.field]].flatMap(heroes=>
     Object.values(heroes||{}).flatMap(slots=>Object.values(slots||{}).flat()));
