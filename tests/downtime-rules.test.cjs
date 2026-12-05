@@ -1697,11 +1697,7 @@ test('Downtime respects a closed crafting service until the campaign restores it
  assert.equal(rules.craft(g,'Rowan','CR001').resultName,'Iron Shortsword');
 });
 
-test('Tracked defeat and revealed-location unlocks create special and party Quest Item results',()=>{
- const special=crafter('CR181');special.campaign.professionMastery3280={Blacksmithing:4};
- unchangedAfterError(special,()=>rules.craft(special,'Rowan','CR181'));
- special.campaign.defeatedEnemyNames=['Ancient Cave Bear'];assert.equal(rules.craft(special,'Rowan','CR181',{now:'2026-10-24T00:00:00.000Z'}).error,undefined);
- assert.deepEqual(special.craftedSpecials,[{recipeId:'CR181',resultId:'Upgrade',name:rules.recipe('CR181').result,owner:'Rowan',at:'2026-10-24T00:00:00.000Z'}]);
+test('Revealed-location unlocks create explicit party Quest Item results',()=>{
  const quest=crafter('CR168');quest.campaign.professionMastery3280={Alchemy:4};quest.tiles={'1,0':{id:'L019',name:'Goblin War Camp',revealed:true}};
  assert.equal(rules.craft(quest,'Rowan','CR168').error,undefined);assert.deepEqual(quest.partyQuestItems,['CRAFT:CR168:Sabotage Charges']);
 });
@@ -2060,6 +2056,8 @@ test('CR102 and CR181 still require their printed real Thick Beast Hides',()=>{
  assert.match(rules.craftState(warden,'Aldric','CR102').error,/Missing Thick Beast Hide: 1\/2/);
  unchangedAfterError(warden,()=>rules.craft(warden,'Aldric','CR102'));
  const padding=crafter('CR181');
+ padding.tiles={'0,0':{id:'L000',name:'Stonebrook',revealed:true,facilities:['Workbench'],enemies:[]}};
+ padding.heroRuntimeStates={Rowan:{x:0,y:0,hp:10,actions:3}};
  padding.campaign.professionMastery3280={Blacksmithing:4};
  padding.campaign.defeatedEnemyNames=['Ancient Cave Bear'];
  const row=padding.inventory.Rowan.find(m=>m.id==='LT082');

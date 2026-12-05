@@ -217,7 +217,7 @@ function incoming(en,amount,opts={}){
  const maul=globalThis.ascMaulOfTheMountain1061;
  const maulWeapon=heroAttack&&event.isAttack===true&&event.weaponAttack===true&&!event.equipmentRider1061&&maul?.weapon(gg,event.attackerId);
  const maulSource=heroAttack&&livingArrowFrames.get(heroAttack),maulCard=maulSource?.card;
- const maulCounter=!!maulWeapon&&(braceHit||!!counter||counterHit&&event.attackerId==='Kael');
+ const maulCounter=!!maulWeapon&&(braceHit||!!counter||counterHit);
  const maulAttack=!!maulWeapon&&(maulCounter||gg.phase==='Hero Phase'&&!phaseStrike&&!counter);
  if(maulAttack&&online()&&!maulCounter)event.maulAttack1061={weapon:maulWeapon,
   ...(!maulSource?.basic&&maulCard?.uid?{cardUid:String(maulCard.uid)}:{})};
@@ -646,9 +646,15 @@ async function resolvedHeroDamage(en,p,target,damage,{mark=true}={}){
   pendingDefeat={loss,settle,card};
   return true;
  }:undefined;
+ const padding=window.ascBearHidePadding1061;
+ const bearHidePadding=padding&&enemyAttack?.en===en&&enemyAttack.targetId===target.id&&enemyAttack.meta.melee
+  ?amount=>padding.reduce(game,target.id,en,amount,{melee:true,armorSuppressed:suppressed(target.id),log,
+   record:online()&&equipmentPhaseId()?receipt=>{
+    (game[padding.usedField]??={})[receipt.instanceId]=receipt;
+   }:undefined}):undefined;
  S.heroDamage(game,target.id,damage,{
   damageType,rangedAttack:enemyAttack?.meta.ranged===true,meleeAttack:enemyAttack?.meta.melee===true,
-  armorSuppressed:suppressed(target.id),log,deferDefeat,wargSalve,
+  armorSuppressed:suppressed(target.id),log,deferDefeat,wargSalve,bearHidePadding,
   minimumHealth:window.ascHealingSummonsRules33627.aegisFloor(game,target.id,enemyAttack?.meta.aegis),
  },amount=>damageHero(target,amount));
  if(pendingDefeat){
@@ -1057,14 +1063,14 @@ async function postDamageCounter1061(en,hero,hit){
  }else if(!confirm(en.name+(dealt?' dealt '+dealt+' damage.':' dealt 0 damage.')+' Play '+rule.label+' for '+rule.cost+' Action'+(rule.cost===1?'':'s')+'?'))return;
  if(!canAttack()||!canPay(card)||!window.spendExtraReaction(hero,card))return;
  const target=W.find(game,en),strike={hero,enemy:en,receipt:null};
- const maul=globalThis.ascMaulOfTheMountain1061;
- if(bound||hero==='Kael'&&maul?.weapon(game,hero))postDamageStrike=strike;
+ const maul=globalThis.ascMaulOfTheMountain1061?.weapon(game,hero);
+ if(bound||maul)postDamageStrike=strike;
  try{window.extraBasicAttackAgainst(hero,{en,t:target.t,dist:0},rule.label)}finally{postDamageStrike=null}
  if(bound){
   const result=await request('settle',{strike:strike.receipt});
   if(strike.receipt)applyPhaseDragonfire(game,en,result.dragonfire,strike.receipt);
   applyPhaseMaulChoice1061(game,hero,sourceUid,result);
- }else if(hero==='Kael')await chooseLocalPhaseMaul1061(game,hero);
+ }else if(maul)await chooseLocalPhaseMaul1061(game,hero);
 }
 async function dragonfireOverwatch(en,p,card,route){
  const game=G(),phaseTxnId=equipmentPhaseId();

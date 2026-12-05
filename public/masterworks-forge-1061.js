@@ -17,6 +17,8 @@
  const field = 'masterworksForge1061';
  const playerRecipes = Object.freeze(['XR017']);
  const craftedAttachments = Object.freeze({
+  CR181: Object.freeze({id:'CR181', name:'Bear-Hide Armor Padding', slot:'Enhancement / armor',
+   effect:'The first damaging melee Enemy Attack each Round against its wearer deals 1 less damage.'}),
   CR183: Object.freeze({id:'CR183', name:'Runic Weapon Etching', slot:'Enhancement / weapon',
    effect:'+1 damage to every Weapon Attack made with this Weapon.'}),
   CR184: Object.freeze({id:'CR184', name:'Protective Armor Rune', slot:'Enhancement / armor',
@@ -355,7 +357,7 @@
 
  function craftedTargets(game, hero, recipeId) {
   const upgrade = craftedAttachment(recipeId), error = craftedAccess(game, hero);
-  if (!upgrade || error) return fail(error || 'Choose a runic Equipment upgrade.');
+  if (!upgrade || error) return fail(error || 'Choose an Equipment enhancement recipe.');
   const forge = state(game);
   if (!forge) return fail('Equipment attachment ownership is unavailable.');
   const issuing = {...forge, receipts: [...forge.receipts, null]};

@@ -22,7 +22,7 @@ function request(g,hero){
   hit:{heroKey:'0,0',enemyKey:'0,0',heroHpBefore:8,heroHpAfter:hero==='Garruk'?6:8,attackResolved:true}};
 }
 
-const strike=hero=>({enemyId:'raider',enemyHpBefore:6,enemyHpAfter:3,incoming:3,afterDamage:3,beforeState:{},heroConditions:[],
+const strike=hero=>({enemyId:'raider',enemyHpBefore:6,enemyHpAfter:3,incoming:3,afterDamage:3,beforeState:{},heroConditions:[],enemyConditions:[],
  attack:{attackerId:hero,isAttack:true,ranged:false,weaponAttack:false,damageType:'Physical',eventId:'counter-1'}});
 
 test('Blood for Blood requires actual surviving loss and Riposte requires a resolved zero-damage Attack',()=>{
@@ -158,3 +158,47 @@ test('Kael’s approved Maul Counter Strike adds exactly one damage against a ta
  assert.deepEqual(Counter.settle(game,approved,{...hit,incoming:0,afterDamage:0,enemyHpAfter:6}),
   {hero,enemyId:'raider',baseHp:6,afterHp:6,damage:0});
 });
+
+for(const hero of ['Garruk','Lucien']){
+ const name=Counter.rule(hero).name;
+ test(`${name} offers Earthbreaker only from the owned Maul and the eligible Enemy Attack`,()=>{
+  const game=state(hero),copy=`${hero}-physical-maul`;
+  game.equipped[hero].Weapon='EQ023';
+  game.equippedInstances1061={[hero]:{Weapon:{id:'EQ023',instanceId:copy}}};
+  const requestData=request(game,hero),approved=Counter.offer(game,requestData),base=strike(hero);
+  const proof={...base,maulWeapon1061:copy,attack:{...base.attack,weaponAttack:true}};
+  assert.equal(approved.cardId,cardId[hero]);
+  assert.equal(game.heroRuntimeStates[hero].actions,1);
+  assert.match(Counter.offer(game,{...requestData,hit:{...requestData.hit,heroHpAfter:hero==='Garruk'?8:6}}).error,/damage/);
+  const result=Counter.settle(game,approved,proof);
+  assert.equal(result.maulOffer.weapon,copy);
+  assert.equal(result.maulOffer.hero,hero);
+  assert.equal(result.maulOffer.target,'raider');
+  assert.equal(result.dragonfire.damage,1);
+  assert.equal(result.afterHp,2);
+  assert.match(Counter.settle(game,approved,{...proof,maulWeapon1061:'other-copy'}).error,/actual equipped Maul/);
+  assert.match(Counter.settle(game,approved,{...proof,enemyId:'other-attacker'}).error,/original Enemy/);
+  assert.match(Counter.settle(game,approved,{...proof,enemyConditions:['Hidden']}).error,/legal Maul target/);
+  const unarmed={...base,heroConditions:['Disarmed']};
+  assert.equal(Counter.settle(game,approved,unarmed).maulOffer,undefined);
+  assert.equal(Counter.settle(game,approved,unarmed).afterHp,2);
+ });
+
+ test(`${name} uses current Immovable for Heavy Impact and leaves prevented damage at zero`,()=>{
+  const game=state(hero),base=strike(hero);
+  game.equipped[hero].Weapon='EQ023';
+  const approved=Counter.offer(game,{...request(game,hero),immediate:true});
+  const immovable={...base,enemyConditions:['Immovable'],maulWeapon1061:'EQ023',enemyHpAfter:2,afterDamage:4,
+   attack:{...base.attack,weaponAttack:true}};
+  const blocked=Counter.settle(game,approved,immovable);
+  assert.equal(blocked.maulOffer,undefined);
+  assert.equal(blocked.damage,4);
+  assert.equal(blocked.dragonfire.damage,1);
+  assert.match(Counter.settle(game,approved,{...immovable,enemyHpAfter:3,afterDamage:3}).error,/defenses/);
+  const prevented={...immovable,enemyConditions:['Protected'],incoming:1,enemyHpAfter:6,afterDamage:0};
+  const stopped=Counter.settle(game,approved,prevented);
+  assert.equal(stopped.maulOffer,undefined);
+  assert.equal(stopped.dragonfire,undefined);
+  assert.equal(stopped.damage,0);
+ });
+}

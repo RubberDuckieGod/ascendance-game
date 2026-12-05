@@ -378,6 +378,13 @@ function damage(unit,amount,options={}){
    if(witness)witness={amount:value,type:'',conditions:[]};
   }
  }
+ if(value&&options.bearHidePadding&&Number(unit.hp)>(options.minimumHealth===1?1:0)){
+  const receipt=options.bearHidePadding(value);
+  if(receipt){
+   value-=receipt.prevented;
+   if(witness)witness={amount:value,type:'',conditions:[]};
+  }
+ }
  const before=Number(unit.hp);let after=Math.max(options.minimumHealth===1?1:0,before-value);
  if(after===0&&has(unit,'Resolute')){after=1;remove(unit,'Resolute')}
  const beforeDefeat=options.beforeDefeat??options.fallbackBeforeDefeat;

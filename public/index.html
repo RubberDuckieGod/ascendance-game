@@ -2321,7 +2321,7 @@ function renderCrafting(professions,professionOf=recipe=>recipe.profession){
   const upgrade=eligibility.downtimeCraft33622?.upgrade;
   if(upgrade){
    const label=document.createElement('label'),select=document.createElement('select');
-   label.textContent='Equipment to etch ';
+   label.textContent=r.id==='CR181'?'Armor to pad ':'Equipment to etch ';
    label.append(select);
    select.add(new Option('Choose Equipment',''));
    for(const entry of eligibility.downtimeCraft33622.targets){
@@ -2470,7 +2470,7 @@ function showAttachment1061(card,copy){
   const owner=inventoryHero(),target=forge.craftedStripChoices(g,owner).find(row=>row.targetId===copy.instanceId);
   if(!mpCanControl(owner)||!target)return;
   const button=document.createElement('button');
-  button.type='button';button.textContent='Strip Runic Enhancement';
+  button.type='button';button.textContent=id==='CR181'?'Strip Bear-Hide Padding':'Strip Runic Enhancement';
   button.onclick=()=>{if(confirm(`Destroy ${rune.name} and keep this Equipment? There is no material refund.`))
    window.ascDowntime33622?.stripCrafted(owner,copy.instanceId)};
   card.appendChild(button);
@@ -11233,6 +11233,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
 <script src="world-tree-bow-1061.js"></script>
 <script src="goblinbane-oil-1061.js"></script>
 <script src="warg-hunter-salve-1061.js"></script>
+<script src="bear-hide-padding-1061.js"></script>
 <script src="lighting-loot-rules-1061.js"></script>
 <script src="mechanics-rules-33621.js?v=33625"></script>
 <script src="quick-strike-rules-1061.js"></script>
