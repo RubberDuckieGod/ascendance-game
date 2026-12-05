@@ -1388,3 +1388,62 @@ test('Steel Longsword Riposte authenticates Crack the Whip without treating the 
  assert.deepEqual(committed[field],receipt);
  assert.equal(committed.heroKills3259.Lyra,1);assert.equal(one(committed).roomEnemyId3301,master.roomEnemyId3301);
 });
+
+test('Tideglass Storm Surge cancellation persists through an authenticated round, save rollback, and restart',{timeout:30000},async()=>{
+ const {a,b,name}=await room('E104',{setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q051',activeEvent:'WE017',questStatus:{Q050:'Completed',Q051:'Available'},
+   c56Quest:{id:'Q051',resolved:false,flags:{},objectives:{'L176#0':{loc:'L176',hp:1,max:2}}}});
+  g.partyQuestItems=['LT179'];
+  Object.assign(g.tiles['0,0'],{id:'L172',terrain:'Coast',name:"Smuggler’s Cut"});
+  Object.assign(g.tiles['1,0'],{id:'L174',terrain:'Cave',name:'Tidecave Mouth'});
+ }});
+ assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const jobAt=a.messages.length;
+ assert.equal((await b.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await a.wait(jobAt,m=>m.type==='ROUND_RESOLVE')).data;
+ const state=copy((await a.canonical()).data),g=state.game;
+ g.phase='Enemy Phase';
+ const source=one(g),plan=W.activationStart(g,source);
+ assert.equal(plan.effects.find(e=>e.type==='piece')?.kind,'Flood');
+ assert.equal(g.tiles['1,0'].c56Flood,undefined);
+ assert.equal(W.state(g).pieces.length,0);
+ const receipt=g.enemyRules1074.markerReceipts.routeAid;
+ assert.deepEqual([receipt.item,receipt.kind,receipt.key,receipt.sourceId],['LT179','Flood','1,0','E104']);
+ g.round++;g.phase='Hero Phase';
+ const finish={token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,fromRound:job.round,state};
+ const save=path.join(dir,name+'.json'),original=fs.readFileSync(save);
+ fs.unlinkSync(save);fs.mkdirSync(save);
+ try{
+  const at=a.send('ROUND_RESOLVE_RESULT',finish);
+  const rejected=await a.wait(at,m=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(m.type));
+  assert.equal(rejected.type,'ROUND_RESOLVE_REJECTED',rejected.data.reason);
+  assert.match(rejected.data.reason,/Tideglass Chart could not be saved/);
+  const unchanged=(await b.canonical()).data.game;
+  assert.equal(unchanged.round,job.round);
+  assert.equal(unchanged.enemyRules1074?.markerReceipts?.routeAid,undefined);
+ }finally{
+  fs.rmdirSync(save);fs.writeFileSync(save,original);
+ }
+ const at=a.send('ROUND_RESOLVE_RESULT',finish);
+ const accepted=await a.wait(at,m=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(m.type));
+ assert.equal(accepted.type,'ROUND_RESOLVE_ACK',accepted.data.reason);
+ const saved=JSON.parse(fs.readFileSync(save,'utf8')).state.game;
+ assert.deepEqual(saved.enemyRules1074.markerReceipts.routeAid,receipt);
+ assert.equal(saved.tiles['1,0'].c56Flood,undefined);
+ assert.deepEqual(saved.partyQuestItems,['LT179']);
+ for(const peer of [a,b]){
+  const now=(await peer.canonical()).data.game;
+  assert.deepEqual(now.enemyRules1074.markerReceipts.routeAid,receipt);
+  assert.equal(now.tiles['1,0'].c56Flood,undefined);
+ }
+ for(const c of [a,b])c.ws.terminate();
+ const done=once(processHandle,'exit');processHandle.kill('SIGTERM');await done;
+ await startServer();
+ const resumed=await connect(name,'Lyra'),joinAt=resumed.send('JOIN',{});
+ await resumed.wait(joinAt,m=>m.type==='ROOM_STATE');
+ const persisted=(await resumed.canonical()).data.game;
+ assert.deepEqual(persisted.enemyRules1074.markerReceipts.routeAid,receipt);
+ assert.deepEqual(persisted.partyQuestItems,['LT179']);
+ assert.equal(persisted.tiles['1,0'].c56Flood,undefined);
+});
