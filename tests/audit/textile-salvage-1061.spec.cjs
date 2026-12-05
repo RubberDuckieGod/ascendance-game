@@ -51,9 +51,14 @@ for(const fixture of cases)test(fixture.name+' salvage and native '+fixture.reci
  await click(page.getByRole('button',{name:'Downtime: Shop / Sell / Trade / Craft / Equipment',exact:true}));
  await click(page.locator('#invTabDowntime'));
  const hero=page.locator('[data-downtime-hero33622="Aldric"]'),options=hero.locator('[data-salvage-control=item]');
- const donor=options.locator('option').filter({hasText:fixture.name});
- await expect(donor).toHaveCount(1);
- await options.selectOption(await donor.getAttribute('value'));
+ // Multiple Equipment copies can yield the same material. Select the exact
+ // authored inventory donor, not a substring of its displayed material yield.
+ const candidates=await page.evaluate(id=>ascMasterworksSalvage1061.options(g,'Aldric').filter(row=>row.itemId===id&&row.source==='inventory'),fixture.donor);
+ expect(candidates).toHaveLength(1);
+ expect(candidates[0]).toMatchObject({itemId:fixture.donor,materialId:fixture.ingredient,source:'inventory',quantity:1});
+ await expect(options.locator('option').filter({hasText:candidates[0].itemName}).first()).toBeAttached();
+ await options.selectOption({value:candidates[0].itemRef});
+ await expect(options).toHaveValue(candidates[0].itemRef);
  await click(hero.getByRole('button',{name:'Salvage item',exact:true}));
  await expect.poll(()=>page.evaluate(inspect,fixture)).toMatchObject({ingredient:3,ingredientStock:0,donor:0,result:0,gold:130,actions:2});
  const salvaged=await page.evaluate(inspect,fixture);
