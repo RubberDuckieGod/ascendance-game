@@ -137,3 +137,100 @@ test('Room Hidden Grove hunt only starts on the owner’s turn and the actual Ow
   await expect.poll(()=>peer.evaluate(inspect)).toMatchObject({feathers:3,stock:0,hp:0,stage:'won',receipt:won.receipt});
  }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
 });
+
+function prepareIronhavenWorkbench(){
+ const previous=structuredClone(serializableGameState().game),earned=previous.campaign.owlbearHuntVictory1061;
+ const feathers=previous.inventory.Aldric.find(row=>row.id==='LT089');
+ if(earned?.quantity!==3||feathers?.qty!==3)throw Error('The party must actually win three Owlbear Feathers.');
+ init('Q025',['Aldric','Lyra']);
+ g.campaign.instanceId32537=previous.campaign.instanceId32537;
+ if(!ascMasterworksDowntimeCapability1061.activateFresh(g))throw Error('Enable the normal Campaign Downtime activities.');
+ g.campaign.owlbearHuntVictory1061=earned;
+ g.campaign.professionMastery3280={Blacksmithing:4};
+ g.campaign.factionReputation3342={};
+ g.campaign.day=1;g.campaign.history=[];g.gold=150;
+ if(g.tiles['0,0'].id!=='L088')throw Error('The First Collapse must start at Ironhaven.');
+ const index=g.pool.findIndex(location=>location.id==='L096');
+ const [shaft]=g.pool.splice(index,1);
+ g.tiles['1,0']={...shaft,enemies:[],revealed:true,revealResolved:true,visited:true};
+ g.campaign.c34Quest.objectives['L095#0'].hp=0;
+ g.campaign.c34Quest.flags.revealed={L088:true,L095:true,L096:true};
+ const materials=[feathers,...[['LT051',2],['LT054',1]].map(([id,qty])=>({id,qty,kind:'loot',key:`loot:${id}`}))];
+ for(const row of materials){
+  for(let copy=0;copy<row.qty;copy++){
+   const stock=g.lootDeck.indexOf(row.id);
+   if(stock<0)throw Error('Missing printed material '+row.id);
+   g.lootDeck.splice(stock,1);
+  }
+  g.inventory.Aldric.push(row);
+ }
+ if(g.equipmentDecks.Rare.filter(id=>id==='EQ104').length!==1)throw Error('Expected the one Rare Hunter’s Quiver.');
+ ascFirstVisit1061.campaignState(g).used.L088={hero:'Aldric',quest:'Q025',day:1,declined:true};
+ g.hero={x:0,y:0};Object.assign(g.lyra,{x:1,y:0,actions:3});
+ g.actions=3;g.activeHero=g.turnHero='Lyra';g.phase='Hero Phase';g.round=4;
+ closeInventory();lobbyClose();render();
+}
+
+function inspectIronhaven(game=g){
+ const items=game.inventory.Aldric,quantity=id=>items.filter(row=>row.id===id).reduce((sum,row)=>sum+Number(row.qty),0);
+ const campaign=game.campaign;
+ return {quiver:quantity('EQ104'),stock:game.equipmentDecks.Rare.filter(id=>id==='EQ104').length,feathers:quantity('LT089'),
+  featherStock:game.lootDeck.filter(id=>id==='LT089').length,featherDiscard:game.lootDiscard.filter(id=>id==='LT089').length,
+  silk:quantity('LT054'),leather:quantity('LT051'),gold:game.gold,actions:game.roomAuthority3300?.actions?.Aldric??game.actions,
+  q025:campaign.questStatus.Q025,downtime:campaign.downtime,owlbear:campaign.owlbearHuntVictory1061};
+}
+
+async function selectQuiver(page){
+ await act(page.getByRole('button',{name:'Downtime: Shop / Sell / Trade / Craft / Equipment',exact:true}));
+ await act(page.locator('#invTabDowntime'));
+ const activity=page.locator('[data-downtime-hero33622="Aldric"]');
+ await act(activity.getByRole('button',{name:'Craft',exact:true}));
+ await expect(activity).toContainText('Chosen: Craft');
+ await act(page.locator('#invTabCrafting'));
+ await page.locator('#craftSearch').fill('CR060');
+ const recipe=page.locator('#craftingList .craftRecipe').filter({hasText:'CR060 — Hunter\'s Quiver'});
+ await expect(recipe).toContainText('70 Gold');
+ await expect(recipe).toContainText('Master Workbench');
+ return recipe.getByRole('button',{name:'Craft',exact:true});
+}
+
+test('Hunter’s Quiver: native Q025 opens actual Ironhaven, three earned feathers craft one Quiver, and a saved room retains it',async({browser})=>{
+ test.setTimeout(85000);
+ const contexts=await Promise.all([browser.newContext(),browser.newContext()]);
+ try{
+  const [owner,peer]=await Promise.all(contexts.map(context=>context.newPage()));
+  await open(owner);await owner.evaluate(fixture,{online:false});const won=await win(owner);
+  await owner.evaluate(prepareIronhavenWorkbench);
+  expect(await owner.evaluate(()=>ascDowntimeRules33622.availableTool(g,'Aldric','Master Workbench'))).toBeNull();
+  await act(owner.locator('#questObjectivePanel').getByRole('button',{name:/Quest Interaction/}));
+  await expect.poll(()=>owner.evaluate(inspectIronhaven)).toMatchObject({q025:'Completed',feathers:3,stock:1,owlbear:won.receipt});
+  const q025=await owner.evaluate(()=>g.campaign.history.find(row=>row.quest==='Q025'&&row.event==='WE009'));
+  expect(q025).toMatchObject({quest:'Q025',event:'WE009',day:1,outcome:'Completed'});
+  const proceed=owner.locator('#questTransition').getByRole('button',{name:/Proceed to Downtime/i});
+  if(await proceed.isVisible())await act(proceed);
+  await owner.waitForFunction(()=>g.campaign.downtime&&ascDowntimeRules33622.availableTool(g,'Aldric','Master Workbench')?.id==='L088');
+  const stage=await owner.evaluate(()=>{
+   g.activeHero=g.turnHero='Aldric';render();
+   const state=serializableGameState();state.adventureStarted32723=state.game.adventureStarted32723=true;
+   return state;
+  });
+  const crafted=(before)=>({...before,quiver:1,stock:0,feathers:0,featherDiscard:3,silk:0,leather:0,gold:before.gold-70});
+  const soloBefore=await owner.evaluate(inspectIronhaven);
+  await act(await selectQuiver(owner));
+  await expect.poll(()=>owner.evaluate(inspectIronhaven)).toEqual(crafted(soloBefore));
+  const code=`IRONHAVENQU${Date.now()}`,file=path.join(server.dir,`${code}.json`);
+  fs.writeFileSync(file,JSON.stringify({room:code,state:stage}));
+  await Promise.all([open(owner),open(peer)]);
+  await join(owner,code,'Aldric');await join(peer,code,'Lyra');
+  const before=await owner.evaluate(inspectIronhaven);
+  expect(before).toMatchObject({q025:'Completed',downtime:true,feathers:3,stock:1,featherStock:0,featherDiscard:0,silk:1,leather:2,owlbear:won.receipt});
+  const workbench=await owner.evaluate(()=>({home:ascDowntimeRules33622.availableTool(g,'Aldric','Master Workbench')?.id,away:ascDowntimeRules33622.availableTool(g,'Lyra','Master Workbench')}));
+  expect(workbench).toEqual({home:'L088',away:null});
+  await act(await selectQuiver(owner));
+  const after=crafted(before);
+  await expect.poll(()=>peer.evaluate(inspectIronhaven)).toEqual(after);
+  expect(JSON.parse(fs.readFileSync(file,'utf8')).state.game.inventory.Aldric.filter(row=>row.id==='EQ104')).toHaveLength(1);
+  await open(peer);await join(peer,code,'Lyra');
+  await expect.poll(()=>peer.evaluate(inspectIronhaven)).toEqual(after);
+ }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
+});

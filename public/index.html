@@ -2208,6 +2208,7 @@ function renderCrafting(professions,professionOf=recipe=>recipe.profession){
  if(tile?.id==='L089')facilities.push(...highForgeTools.filter(tool=>rules?.availableTool?.(g,hero,tool)));
  if(heroTile?.id==='L107'&&rules?.availableTool?.(g,hero,'Sacred Forge')&&!facilities.includes('Sacred Forge'))facilities.push('Sacred Forge');
  if(rules?.availableTool?.(g,hero,spiritLoom))facilities.push(spiritLoom);
+ if(rules?.availableTool?.(g,hero,'Master Workbench')&&!facilities.includes('Master Workbench'))facilities.push('Master Workbench');
  const visitLabel=visitedTool?`${visitedTool==='Sacred Forge'?'Forge-Shrine':'High Forge'} · ${visitedTool}`:'';
  $('#craftLocation').textContent=visitLabel?`${hero} · ${visitLabel}`:`${hero} · Current Location: ${tile?.name||'Unknown'} · Facilities: ${facilities.length?facilities.join(', '):'None'}`;
  const forgeUnlockQuest={'Arcane Forge':rules?.arcaneForgeUnlocked?.(g)===false?'Q025':null,'Legendary Forge':rules?.legendaryForgeUnlocked?.(g)===false?'Q036':null};
@@ -2255,7 +2256,7 @@ function renderCrafting(professions,professionOf=recipe=>recipe.profession){
   const resultKey=window.ascCraftingTreeRules1061?.resultKey(r)||r.resultId;
   const discipline=professions?`<b>${profession}</b> · ${r.profession} discipline`:r.profession;
   const availability=eligibility.ok?'<span class="craftOk">Ready to craft</span>':`<span class="craftNo">${eligibility.reasons.join(' · ')}</span>`;
-  const timing=ironwood||window.ascDowntimeRules33622?.isStockRefinement(r.id)||['CR015','CR052','CR101','CR168','CR169','CR173','CR175','CR199','CR201'].includes(r.id)||['Arcane Forge','Legendary Forge','Sacred Forge',spiritLoom].includes(r.tool)?'Downtime':`${r.actions} Action${r.actions===1?'':'s'}`;
+  const timing=ironwood||window.ascDowntimeRules33622?.isStockRefinement(r.id)||['CR015','CR052','CR101','CR168','CR169','CR173','CR175','CR199','CR201'].includes(r.id)||['Arcane Forge','Legendary Forge','Sacred Forge','Master Workbench',spiritLoom].includes(r.tool)?'Downtime':`${r.actions} Action${r.actions===1?'':'s'}`;
   const unlockQuest=forgeUnlockQuest[r.tool];
   const tool=unlockQuest?`${r.tool} (complete ${unlockQuest} to unlock at High Forge)`:r.tool;
   card.innerHTML=`<b class="craftingRecipeName1061"></b><div class="craftMeta">${discipline} · ${type} · Tier ${r.tier} · ${timing} · ${r.gold} Gold · Tool: ${tool}</div><div class="craftReq craftingIngredients1061">Materials: </div><div class="craftReq craftingResult1061">Result: <b></b></div><div class="craftReq">${availability}</div>`;

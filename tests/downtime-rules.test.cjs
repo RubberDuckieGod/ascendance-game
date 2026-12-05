@@ -16,6 +16,89 @@ function unchangedAfterError(g,act){
  const before=structuredClone(g);assert.ok(act().error);assert.deepEqual(g,before);
 }
 
+function ironhavenWorkbench(materials=[['LT051',2],['LT089',3],['LT054',1]]){
+ const g=game();
+ Object.assign(g,{partyHeroes:['Aldric','Lyra'],inventory:{Aldric:materials.map(([id,qty])=>({id,qty,kind:'loot',key:`loot:${id}`})),Lyra:[]},
+  hero:{x:0,y:0},hp:12,actions:2,gold:250,equipmentDecks:{Rare:['EQ104'],Epic:['EQ085']},lootDiscard:[],lootDeck:[],
+  tiles:{'0,0':{id:'L088',name:'Ironhaven',enemies:[],revealed:true},
+   '1,0':{id:'L089',name:'High Forge',enemies:[],facilities:['Master Workbench'],revealed:true}}});
+ const rescue={quest:'Q025',event:'WE009',day:1,outcome:'Completed'};
+ Object.assign(g.campaign,{currentQuest:'Q025',activeEvent:'WE009',day:2,instanceId32537:'workbench-test',questStatus:{Q025:'Completed'},
+  history:[rescue],lastQuestOutcome:rescue,professionMastery3280:{Blacksmithing:7}});
+ assert.equal(rules.act(g,'Aldric','Craft').error,undefined);
+ return g;
+}
+
+test('Master Workbench uses actual Q025 evidence at functioning Ironhaven and retains the ordinary Workbench',()=>{
+ const g=ironhavenWorkbench(),history=structuredClone(g.campaign.history),tool='Master Workbench';
+ g.campaign.history=[];
+ // A completion status or an authored facility override alone does not grant the upgrade.
+ g.campaign.facilityChanges={L088:{added:[tool]}};
+ assert.equal(rules.availableTool(g,'Aldric',tool),null);
+ assert.equal(rules.availableTool(g,'Aldric','Workbench').id,'L088');
+ g.campaign.history=history;
+ assert.equal(rules.availableTool(g,'Aldric',tool).id,'L088');
+ assert.equal(rules.availableTool(g,'Aldric',tool,'L088'),null);
+ g.roomAuthority3300={};
+ assert.equal(rules.availableTool(g,'Aldric',tool),null);
+ g.campaign.questRewardReceipts33622={wrong:{quest:'Q025',event:'WE009',day:1,instance:'other'}};
+ assert.equal(rules.availableTool(g,'Aldric',tool),null);
+ g.campaign.questRewardReceipts33622.proof={quest:'Q025',event:'WE009',day:1,instance:'workbench-test'};
+ assert.equal(rules.availableTool(g,'Aldric',tool).id,'L088');
+ delete g.campaign.questRewardReceipts33622;
+ g.campaign.legacyArcaneForge1061=true;
+ assert.equal(rules.availableTool(g,'Aldric',tool).id,'L088');
+ g.hero.x=1;
+ assert.equal(rules.availableTool(g,'Aldric',tool),null);
+ g.hero.x=0;
+ g.tiles['0,0'].enemies=[{hp:1}];
+ assert.equal(rules.availableTool(g,'Aldric',tool),null);
+ g.tiles['0,0'].enemies=[];
+ g.campaign.facilityChanges.L088.disabled=[tool];
+ assert.equal(rules.availableTool(g,'Aldric',tool),null);
+ assert.equal(rules.availableTool(g,'Aldric','Workbench').id,'L088');
+ g.campaign.facilityChanges.L088.disabled=['Workbench'];
+ assert.equal(rules.availableTool(g,'Aldric',tool),null);
+ g.campaign.facilityChanges.L088.disabled=[];
+ g.tiles['0,0'].functional=false;
+ assert.equal(rules.availableTool(g,'Aldric',tool),null);
+});
+
+test('CR060 spends the printed materials and 70 base Gold and transfers one available Rare Hunter’s Quiver',()=>{
+ const g=ironhavenWorkbench();
+ g.campaign.professionMastery3280.Blacksmithing=3;
+ assert.match(rules.craftState(g,'Aldric','CR060').error,/Tier III/);
+ g.campaign.professionMastery3280.Blacksmithing=4;
+ for(const stock of [[],['EQ104','EQ104']]){
+  g.equipmentDecks.Rare=stock;
+  unchangedAfterError(g,()=>rules.craft(g,'Aldric','CR060'));
+ }
+ g.equipmentDecks.Rare=['EQ104'];
+ const result=rules.craft(g,'Aldric','CR060');
+ assert.equal(result.error,undefined);
+ assert.equal(result.goldSpent,70);
+ assert.deepEqual(g.inventory.Aldric.map(row=>[row.id,row.qty]),[['EQ104',1]]);
+ assert.deepEqual(g.lootDiscard,['LT051','LT051','LT089','LT089','LT089','LT054']);
+ assert.deepEqual(g.equipmentDecks.Rare,[]);
+ assert.deepEqual([g.gold,g.actions],[180,2]);
+});
+
+test('CR102 needs two real Thick Beast Hides and uses the retained Crystal for one missing Rare Warg Hide',()=>{
+ const g=ironhavenWorkbench([['LT082',2],['LT086',1],['LT068',1]]);
+ assert.match(rules.craftState(g,'Aldric','CR102').error,/Warg Hide: 1\/2/);
+ g.inventory.Aldric.push({id:'LT159',kind:'loot',key:'loot:LT159',qty:1});
+ g.inventory.Aldric[0].qty=1;
+ assert.match(rules.craftState(g,'Aldric','CR102').error,/Thick Beast Hide: 1\/2/);
+ g.inventory.Aldric[0].qty=2;
+ const result=rules.craft(g,'Aldric','CR102');
+ assert.equal(result.error,undefined);
+ assert.deepEqual(result.materialSubstitution,{id:'LT086',qty:1});
+ assert.deepEqual(g.inventory.Aldric.map(row=>[row.id,row.qty]),[['LT159',1],['EQ085',1]]);
+ assert.deepEqual(g.lootDiscard,['LT086','LT082','LT082','LT068']);
+ assert.deepEqual(g.equipmentDecks.Epic,[]);
+ assert.deepEqual([g.gold,g.actions],[115,2]);
+});
+
 test('Work grants exactly 25 shared Gold once per Hero and downtime token',()=>{
  const g=game();assert.equal(rules.act(g,'Rowan','Work').gold,25);assert.equal(g.gold,35);
  unchangedAfterError(g,()=>rules.act(g,'Rowan','Work'));
