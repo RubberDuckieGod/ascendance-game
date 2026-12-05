@@ -54,7 +54,8 @@ function install(){
    }
    if(pEnc===pending||pEnc?.card?.id===p.card.id)pEnc=null;document.querySelector('#encPanel')?.classList.add('hidden');
    for(const message of result?.messages||[])log(p.card.name+': '+message);
-   log('Encounter resolved: '+p.card.id+' '+p.card.name+'.');render();if(!online())mpScheduleState();
+   const combatStarted=result?.combatChanged===true&&g.activeEncounter320?.id===p.card.id;
+   log((combatStarted?'Encounter combat started: ':'Encounter resolved: ')+p.card.id+' '+p.card.name+'.');render();if(!online())mpScheduleState();
    if(p.card.id==='EN038'&&g.activeMerchant?.sourceCard==='EN038'){window.openInventoryScreen?.('merchant');window.switchInventoryScreen?.('merchant')}
    return result;
   }finally{busy=false;render()}
