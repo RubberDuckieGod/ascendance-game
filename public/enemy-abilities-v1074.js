@@ -351,7 +351,10 @@
   const en=c.enemy,id=eid(en),local=others(c).filter(e=>same(e,en));let bonus=0;
   if(id==='E018'&&local.some(e=>tagged(e,/leader|boss/)))bonus++;
   if(id==='E040'&&attack.isAttack&&!used(c,'BoneDiscipline',round(c))&&local.some(e=>tagged(e,/undead/)))bonus++;
-  if(id==='E066'&&gate(c,'Q033',/forge.?node/)>0)bonus++;
+  if(id==='E066'&&c.quest?.id==='Q033'){
+   if(gate(c,'Q033',/forge.?node/)>0)bonus++;
+   else if((c.quest.objectives||[]).some(o=>objectiveMatches(o,/forge.?node/)))bonus-=2;
+  }
   if(id==='E084')bonus+=gate(c,'Q045',/feeding.?root/);
   if(id==='E123')bonus+=Math.floor(gate(c,'Q069',/eclipse.?anchor/)/2);
   const names=new Set();

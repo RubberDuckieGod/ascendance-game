@@ -216,7 +216,14 @@ function moveUnit(g,e,options={}){
  if(q.en.hp>0&&(!entry||g.tiles[to].enemies.includes(q.en)))run(g,q.en,'unitMoved',[context(g,q.en,options).enemy,from,e],options);
  reconcileTethers(g);return true;
 }
-function enemyArmor(g,en,attack={},options={}){const ctx=context(g,en,{...options,attack});return num(A.armor?.(ctx,attack))+buffs(g,uid(g,en),'armor')}
+function partyHoldsQuestItem(g,id){
+ return (g.partyQuestItems||[]).some(item=>(typeof item==='string'?item:item?.id)===id&&(typeof item==='string'||item.qty==null||num(item.qty)>0));
+}
+function enemyArmor(g,en,attack={},options={}){
+ const ctx=context(g,en,{...options,attack});
+ const namesOfEmberdeep=ctx.enemy.id==='E065'&&ctx.tiles[ctx.enemy.key]?.id==='L108'&&!partyHoldsQuestItem(g,'LT169')?-1:0;
+ return num(A.armor?.(ctx,attack))+buffs(g,uid(g,en),'armor')+namesOfEmberdeep;
+}
 function enemyAttackPenalty(g,en,attack={},options={}){return num(A.attackPenalty?.(context(g,en,{...options,attack}),attack))}
 function attackMods(g,en,target,attack={},options={}){
  const ctx=context(g,en,{...options,attack,preview:!!attack.preview}),h=typeof target==='string'?ctx.heroes.find(x=>x.id===target):target;
@@ -1844,6 +1851,42 @@ function recoverQ048Trinket(g,hero,options={}){
 // Locks trigger movement, one E059, then an E060 activation, in that order.
 // J31 leaves the E059 spawn Location implicit; use the relay's L109 Location.
 // Loot Deck!L169 does not consume LT168. Only its once-per-Quest use is spent.
+function q033Quest(g){return g?.campaign?.currentQuest==='Q033'&&g.campaign.c34Quest?.id==='Q033'?g.campaign.c34Quest:null}
+function q033Nodes(quest){return Object.entries(quest?.objectives||{}).filter(([,node])=>node.loc==='L115');}
+function resolveQ033Node(g,hero,options={}){
+ const quest=q033Quest(g),unit=body(g,hero),location=key(pos(g,hero));
+ const tile=g.tiles?.[location];
+ if(!quest||quest.resolved||!unit||num(unit.hp)<=0||g.phase!=='Hero Phase'||g.campaign.downtime||
+  (options.turnHero??g.activeHero)!==hero||g.passedHeroes32521?.[hero]||tile?.id!=='L115'||tile.revealed===false||tile.faceDown||tile.unrevealed){
+  return {error:'Destroy a Forge Node during your active Hero turn in L115.'};
+ }
+ const blocked=S.actionError(unit);
+ if(blocked)return {error:blocked};
+ if(num(unit.actions)-num(unit.attackOnlyActions)<1)return {error:'Destroying a Forge Node requires 1 general Action.'};
+ const nodes=q033Nodes(quest),index=nodes.findIndex(([,node])=>node.hp>0);
+ if(index<0)return {error:'No live Forge Node is available here.'};
+ const [id,node]=nodes[index],ordinal=index+1;
+ unit.actions--;node.hp=0;
+ const flags=quest.flags??={},ability='Forge Surge';
+ let prevented=false,spawned=null;
+ if(ordinal%2){
+  prevented=partyHoldsQuestItem(g,'LT170')&&flags.regulatorSurgeRound!==g.round;
+  if(prevented){flags.regulatorSurgeRound=g.round;log(options,'Heartstone Regulator prevents the first Forge Surge damage this Round.');}
+  else for(const target of party(g))if(key(pos(g,target))===location&&num(body(g,target)?.hp)>0){
+   apply(g,{type:'damage',targetId:target,amount:1,sourceId:'Q033',ability},options);
+  }
+ }else{
+  const connectedForge=edges(g,location).find(edge=>{
+   const destination=g.tiles[edge.key];
+   return !edge.blocked&&!edge.fractured&&destination.revealed!==false&&!destination.faceDown&&!destination.unrevealed&&
+    [destination.terrain,destination.type,destination.traits].flat().some(tag=>/\bforge\b/i.test(tag));
+  });
+  if(connectedForge&&apply(g,{type:'spawn',enemyId:'E061',key:connectedForge.key,count:1,sourceId:'Q033',ability},options))spawned=connectedForge.key;
+ }
+ log(options,hero+' destroys Forge Node '+ordinal+' (1 Action).');
+ return {cost:1,objectiveId:id,ordinal,prevented,spawned,patchChanged:true,enemyChanged1074:true};
+}
+
 function q030Quest(g){return g?.campaign?.currentQuest==='Q030'&&g.campaign.c34Quest?.id==='Q030'?g.campaign.c34Quest:null}
 function q030Setup(g,{fresh=false,finalize=false}={}){
  const q=q030Quest(g);if(!fresh||!q||q.resolved||q.flags?.revealed?.L109)return {applied:false};const current=g.enemyRules1074?.scope===scope(g)?g.enemyRules1074:null,prior=current?.q030;if(prior?.setup?.finalized||prior?.destroyed?.length||Object.keys(prior?.swings||{}).length||(current?.pending||[]).some(e=>e.sourceId==='Q030')||Object.values(q.objectives||{}).some(o=>o.loc==='L109'&&num(o.hp)!==num(o.max,2)))return {applied:false};const store=state(g);
@@ -1886,6 +1929,14 @@ function preserve(before,next){
  if(!before||!next||scope(before)!==scope(next))return;
  if(before.enemyRules1074)next.enemyRules1074=clone(before.enemyRules1074);
  if(q030Quest(before)&&before.enemyRules1074?.q030){next.campaign.c34Quest??={id:'Q030'};next.campaign.c34Quest.objectives=clone(before.campaign.c34Quest.objectives)}
+ const q033=q033Quest(before);
+ if(q033){
+  if(!q033Quest(next))next.campaign.c34Quest=clone(q033);
+  next.campaign.c34Quest.objectives=clone(q033.objectives);
+  const flags=next.campaign.c34Quest.flags??={};
+  if(Object.hasOwn(q033.flags||{},'regulatorSurgeRound'))flags.regulatorSurgeRound=q033.flags.regulatorSurgeRound;
+  else delete flags.regulatorSurgeRound;
+ }
  const q052=q052Quest(before);
  if(q052){
   if(!q052Quest(next))next.campaign.c56Quest=clone(q052);
@@ -1935,5 +1986,5 @@ function preserve(before,next){
   }
  }
 }
-return {version:'10.74',C,A,B,S,M,scope,phaseToken,stormwovenUsed,markStormwoven,preserveStormwoven,encounter,enemyId,recordCraftingDefeat,state,uid,caveEnemyRevealed,all,find,body,pos,key,party,edges,oakQuarterstaffTarget,objectives,context,normalHero,normalEnemy,heroEffects,buffs,apply,applyPlan,run,pieceEvent,phaseStart,phaseEnd,activationStart,activationEnd,heroStart,heroEnd,heroMoved,removeHeroStatus,moveCost,moveUnit,enemyArmor,enemyAttackPenalty,attackMods,damageEnemy,nightglassFade,caltropsEntry,entryLoot1061,recover,objectiveArmor,objectiveDamage,objectiveAfterDamage,q052RevealSection,q052RepairEligibility,resolveQ052Repair,q052SectionTarget,q052AttackSection,q052PhaseOutcome,q052EndEnemyPhase,q054BellHealth,q054BellEligibility,resolveQ054Bell,q054Pending,q054ResolveChoice,q054EndEnemyPhase,q054VictoryEvidence,q054VerifyPhaseVictory,q054ValidatePhase,q055EndEnemyPhase,q055StormReceipt,q055ValidateStormPhase,q055RevealChainworks,q055IsGuard,q055RecordGuardDefeat,q055RecoverChainworksGuards,q055ValidateGuardPhase,q057AnchorHealth,q057RecoverTrench,q057RevealTrench,q057AnchorEligibility,resolveQ057Anchor,q057IsBoss,q057EndEnemyPhase,q057VictoryEvidence,q057VerifyPhaseVictory,q057ValidatePhase,q059IsGuard,q059RevealDeepheart,q059RecoverDeepheart,q059RecoverCrushed,q059DeepheartClear,q059VictoryEvidence,q059VerifyPhaseVictory,q059EndEnemyPhase,q059DescentReceipt,q059ValidatePhase,q060ChainHealth,q060BindOpening,q060RecoverOpening,q060IsBoss,q060DeepChainEligibility,resolveQ060DeepChain,q060VictoryEvidence,q060VerifyPhaseVictory,q060ValidatePhase,q056SegmentIds,q056NormalizeSegments,q056RestoreEligibility,resolveQ056Segment,q056RevealBeaconVault,q056VictoryEvidence,q056ValidatePhase,q058SiteStatus,q058NeedsChoice,q058NormalizeSites,q058ChooseSites,q058SaveSiteEligibility,resolveQ058Site,q058VictoryEvidence,q058CrisisReceipt,q058EndEnemyPhase,q058ValidatePhase,resolveQ048Root,q048RecoveryEligibility,recoverQ048Trinket,q030Setup,q030RevealEnemies,q030DamageLock,q030ResolveChoice,q030Pending,interactionOptions,interact,encounterEnd,reconcileTethers,preserve,expire,effectKey};
+return {version:'10.74',C,A,B,S,M,scope,phaseToken,stormwovenUsed,markStormwoven,preserveStormwoven,encounter,enemyId,recordCraftingDefeat,state,uid,caveEnemyRevealed,all,find,body,pos,key,party,edges,oakQuarterstaffTarget,objectives,context,normalHero,normalEnemy,heroEffects,buffs,apply,applyPlan,run,pieceEvent,phaseStart,phaseEnd,activationStart,activationEnd,heroStart,heroEnd,heroMoved,removeHeroStatus,moveCost,moveUnit,enemyArmor,enemyAttackPenalty,attackMods,damageEnemy,nightglassFade,caltropsEntry,entryLoot1061,recover,objectiveArmor,objectiveDamage,objectiveAfterDamage,q052RevealSection,q052RepairEligibility,resolveQ052Repair,q052SectionTarget,q052AttackSection,q052PhaseOutcome,q052EndEnemyPhase,q054BellHealth,q054BellEligibility,resolveQ054Bell,q054Pending,q054ResolveChoice,q054EndEnemyPhase,q054VictoryEvidence,q054VerifyPhaseVictory,q054ValidatePhase,q055EndEnemyPhase,q055StormReceipt,q055ValidateStormPhase,q055RevealChainworks,q055IsGuard,q055RecordGuardDefeat,q055RecoverChainworksGuards,q055ValidateGuardPhase,q057AnchorHealth,q057RecoverTrench,q057RevealTrench,q057AnchorEligibility,resolveQ057Anchor,q057IsBoss,q057EndEnemyPhase,q057VictoryEvidence,q057VerifyPhaseVictory,q057ValidatePhase,q059IsGuard,q059RevealDeepheart,q059RecoverDeepheart,q059RecoverCrushed,q059DeepheartClear,q059VictoryEvidence,q059VerifyPhaseVictory,q059EndEnemyPhase,q059DescentReceipt,q059ValidatePhase,q060ChainHealth,q060BindOpening,q060RecoverOpening,q060IsBoss,q060DeepChainEligibility,resolveQ060DeepChain,q060VictoryEvidence,q060VerifyPhaseVictory,q060ValidatePhase,q056SegmentIds,q056NormalizeSegments,q056RestoreEligibility,resolveQ056Segment,q056RevealBeaconVault,q056VictoryEvidence,q056ValidatePhase,q058SiteStatus,q058NeedsChoice,q058NormalizeSites,q058ChooseSites,q058SaveSiteEligibility,resolveQ058Site,q058VictoryEvidence,q058CrisisReceipt,q058EndEnemyPhase,q058ValidatePhase,resolveQ048Root,q048RecoveryEligibility,recoverQ048Trinket,resolveQ033Node,q030Setup,q030RevealEnemies,q030DamageLock,q030ResolveChoice,q030Pending,interactionOptions,interact,encounterEnd,reconcileTethers,preserve,expire,effectKey};
 });

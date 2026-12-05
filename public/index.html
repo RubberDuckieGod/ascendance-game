@@ -3029,7 +3029,7 @@ function q001CaptainAlive(){return Object.values(g.tiles||{}).some(t=>(t.enemies
 function q001RefreshCaptain(){let q=q001State();if(q.captainSpawned&&!q001CaptainAlive())q.captainDefeated=true}
 function q001AfterEnemyDefeat(){
  const quest=g?.campaign?.currentQuest;
- if(quest==='Q005'&&!(mpMode==='remote'&&mpRoom)){checkGenericQuestObjective();return}
+ if(['Q005','Q027','Q033'].includes(quest)&&!(mpMode==='remote'&&mpRoom)){checkGenericQuestObjective();return}
  if(quest==='Q001'){q001RefreshCaptain();checkQ001Objective()}
 }
 function heroActionCount(hero){return hero==='Lyra'?g.lyra.actions:hero==='Seraphine'?g.seraphine.actions:g.actions}

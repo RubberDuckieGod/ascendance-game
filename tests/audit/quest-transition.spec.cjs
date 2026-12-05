@@ -299,6 +299,132 @@ const MOUNTAIN_HEART_OPENING={quest:'Q036',round:1,phase:'Hero Phase',location:'
 const mountainWard=(index,hp)=>({id:`L124#${index}`,location:'L124',hp,max:2});
 const forgeLord={id:'E067',hp:28,max:28};
 
+function prepareIronspineQuest({quest,event,site,enemy=null,items=[]}){
+ init(quest,['Aldric','Lyra']);
+ const instance='ironspine-loot-'+quest;
+ Object.assign(g.campaign,{instanceId32537:instance,masterworksDowntime1061:true,masterworksDowntimeAuthority1061:instance,
+  currentQuest:quest,activeEvent:event,downtime:false,campaignEnded:false,c3Instability:5});
+ const index=g.pool.findIndex(location=>location.id===site);
+ if(index<0)throw Error('No authored '+site+' in '+quest);
+ const [tile]=g.pool.splice(index,1);
+ Object.assign(tile,{enemies:[],visited:true,revealed:true,revealResolved:true});
+ g.tiles['0,0']=tile;
+ g.campaign.c34Quest.flags.revealed={[site]:true};
+ if(enemy)tile.enemies.push({...encounterEnemy320(enemy),enemyId:enemy,hp:1,armor:0});
+ const objectives=Object.values(g.campaign.c34Quest.objectives);
+ for(const objective of objectives.slice(0,-1))objective.hp=0;
+ objectives.at(-1).hp=1;
+ g.partyQuestItems=items;
+ g.round=4;g.phase='Hero Phase';g.activeHero='Aldric';g.actions=3;
+ lobbyClose();render();
+}
+
+function inspectIronspineAward({quest,id}){
+ const c=g.campaign;
+ return {item:g.partyQuestItems.filter(value=>value===id),stored:g.lootDeck.filter(value=>value===id),status:c.questStatus[quest],
+  receipt:Object.values(c.questRewardReceipts33622||{}).filter(receipt=>receipt.quest===quest).map(receipt=>receipt.questItems),
+  instability:c.c3Instability};
+}
+
+test('Ironspine Loot: Q027 paid final Anchor and Emberhand defeat award one Ember Relay Core through save and reload',async({page})=>{
+ await open(page);
+ await page.evaluate(prepareIronspineQuest,{quest:'Q027',event:'WE009',site:'L100',enemy:'E056'});
+ const item={quest:'Q027',id:'LT168'};
+ expect(await page.evaluate(inspectIronspineAward,item)).toMatchObject({item:[],stored:[],status:'Available',receipt:[]});
+ await page.locator('#questObjectivePanel').getByRole('button',{name:/Quest Interaction/}).click();
+ expect(await page.evaluate(()=>[g.actions,g.campaign.c34Quest.objectives['L100#2'].hp])).toEqual([2,0]);
+ expect(await page.evaluate(inspectIronspineAward,item)).toMatchObject({item:[],status:'Available'});
+ await page.locator('#attack').click();
+ expect(await page.evaluate(()=>({enemies:g.tiles['0,0'].enemies.map(enemy=>[enemy.enemyId,enemy.hp]),log:g.adventureLog?.slice(0,8)}))).toMatchObject({enemies:[]});
+ await expect.poll(()=>page.evaluate(inspectIronspineAward,item)).toMatchObject({item:['LT168'],stored:[],status:'Completed'});
+ const saved=await page.evaluate(()=>buildSaveFile('Paid Q027 Core'));
+ await page.reload({waitUntil:'domcontentloaded'});
+ await page.waitForFunction(()=>window.ascQuestTransition33626?.ready());
+ await page.evaluate(payload=>{lobbyClose();applyLoadedSave(payload)},saved);
+ expect(await page.evaluate(inspectIronspineAward,item)).toMatchObject({item:['LT168'],stored:[],status:'Completed'});
+});
+
+test('Ironspine Loot: Q029 awards one Clan Key and Q035 ignores the first actual Pursuit spawn through save and reload',async({page})=>{
+ await open(page);
+ await page.evaluate(prepareIronspineQuest,{quest:'Q029',event:'WE010',site:'L108'});
+ const item={quest:'Q029',id:'LT169'};
+ expect(await page.evaluate(inspectIronspineAward,item)).toMatchObject({item:[],stored:[],status:'Available',receipt:[]});
+ await page.locator('#questObjectivePanel').getByRole('button',{name:/Quest Interaction/}).click();
+ await expect.poll(()=>page.evaluate(inspectIronspineAward,item)).toMatchObject({item:['LT169'],stored:[],status:'Completed'});
+ const saved=await page.evaluate(()=>buildSaveFile('Paid Q029 Clan Key'));
+ await page.reload({waitUntil:'domcontentloaded'});
+ await page.waitForFunction(()=>window.ascQuestTransition33626?.ready());
+ await page.evaluate(payload=>{lobbyClose();applyLoadedSave(payload)},saved);
+ expect(await page.evaluate(inspectIronspineAward,item)).toMatchObject({item:['LT169'],stored:[],status:'Completed'});
+ await page.evaluate(()=>{
+  // Carry the earned Key into a later Q035 checkpoint with a revealed Heartshaft route.
+  const earned=structuredClone(g.partyQuestItems);
+  init('Q035',['Aldric','Lyra']);g.partyQuestItems=earned;
+  for(const [index,id] of ['L117','L119','L121'].entries()){
+   const location=g.pool.findIndex(tile=>tile.id===id);
+   if(location<0)throw Error('Missing Q035 Location '+id);
+   const [tile]=g.pool.splice(location,1);
+   g.tiles['0,'+(index+1)]={...tile,visited:true,revealed:true,revealResolved:true,enemies:[]};
+  }
+  g.tiles['0,0'].enemies=[];g.actions=3;g.activeHero='Aldric';g.round=4;g.phase='Hero Phase';lobbyClose();render();
+ });
+ const pursue=async(position,result)=>{
+  const firstVisit=page.locator('#firstVisitDialog1061[open]');
+  const continueVisit=firstVisit.getByRole('button',{name:/^(Decline this feature|No eligible option — continue)$/});
+  if(await continueVisit.isVisible())await continueVisit.click();
+  await page.evaluate(value=>{window.priorIronspineRandom=Math.random;Math.random=()=>value;},(result-.5)/6);
+  await page.locator(`.tile[data-key="0,${position}"] .tname`).click({timeout:7000});
+  await page.evaluate(()=>{Math.random=window.priorIronspineRandom;});
+  await expect.poll(()=>page.evaluate(()=>g.hero.y)).toBe(position);
+  await page.getByRole('button',{name:new RegExp('Keep Q035 PURSUIT roll: '+result)}).click();
+  return page.evaluate(position=>g.tiles['0,'+position].enemies.map(enemy=>enemy.enemyId),position);
+ };
+ expect(await pursue(1,3)).toEqual([]);
+ expect(await pursue(2,1)).toEqual([]);
+ const routeSave=await page.evaluate(()=>buildSaveFile('Clan Key pursuit spent'));
+ await page.reload({waitUntil:'domcontentloaded'});
+ await page.waitForFunction(()=>window.ascQuestTransition33626?.ready());
+ await page.evaluate(payload=>{lobbyClose();applyLoadedSave(payload)},routeSave);
+ expect(await pursue(3,5)).toEqual(['E061']);
+ expect(await page.evaluate(()=>g.partyQuestItems)).toEqual(['LT169']);
+});
+
+test('Ironspine Loot: Q032 paid final Tone awards one Regulator and lowers Instability through save and reload',async({page})=>{
+ await open(page);
+ await page.evaluate(prepareIronspineQuest,{quest:'Q032',event:'WE011',site:'L113'});
+ const item={quest:'Q032',id:'LT170'};
+ expect(await page.evaluate(inspectIronspineAward,item)).toMatchObject({item:[],stored:[],status:'Available',receipt:[],instability:5});
+ await page.evaluate(()=>{window.priorIronspineRandom=Math.random;Math.random=()=>0.52;});
+ await page.locator('#questObjectivePanel').getByRole('button',{name:/Quest Interaction/}).click();
+ await page.evaluate(()=>{Math.random=window.priorIronspineRandom;});
+ await page.getByRole('button',{name:/Keep Q032 TONE roll: 4/}).click();
+ await expect.poll(()=>page.evaluate(inspectIronspineAward,item)).toMatchObject({item:['LT170'],stored:[],status:'Completed',instability:4});
+ const saved=await page.evaluate(()=>buildSaveFile('Paid Q032 Regulator'));
+ await page.reload({waitUntil:'domcontentloaded'});
+ await page.waitForFunction(()=>window.ascQuestTransition33626?.ready());
+ await page.evaluate(payload=>{lobbyClose();applyLoadedSave(payload)},saved);
+ expect(await page.evaluate(inspectIronspineAward,item)).toMatchObject({item:['LT170'],stored:[],status:'Completed',instability:4});
+ await page.evaluate(()=>{
+  // Continue with the earned Regulator at the actual Forge Node site in a Q033 checkpoint.
+  const earned=structuredClone(g.partyQuestItems);
+  init('Q033',['Aldric','Lyra']);g.partyQuestItems=earned;
+  g.tiles['-1,0']=g.tiles['0,0'];
+  const [forge]=g.pool.splice(g.pool.findIndex(tile=>tile.id==='L115'),1);
+  g.tiles['0,0']={...forge,visited:true,revealed:true,revealResolved:true,enemies:[]};
+  const boss=encounterEnemy320('E066');boss.enemyId='E066';g.tiles['0,0'].enemies.push(boss);
+  g.actions=3;g.activeHero='Aldric';g.round=4;g.phase='Hero Phase';lobbyClose();render();
+ });
+ const interact=page.locator('#questObjectivePanel').getByRole('button',{name:/Quest Interaction/});
+ const before=await page.evaluate(()=>[g.hp,g.lyra.hp]);
+ await interact.click();
+ expect(await page.evaluate(()=>[g.hp,g.lyra.hp,g.actions])).toEqual([...before,2]);
+ await interact.click();
+ expect(await page.evaluate(()=>g.tiles['-1,0'].enemies.map(enemy=>enemy.enemyId))).toEqual(['E061']);
+ await interact.click();
+ expect(await page.evaluate(()=>[g.hp,g.lyra.hp,g.actions])).toEqual([...before.map(hp=>hp-1),0]);
+ expect(await page.evaluate(()=>g.partyQuestItems)).toEqual(['LT170']);
+});
+
 test('Quest transition: Q036 solo opens with its Regulator-damaged Ward and preserves it through save and reload',async({page})=>{
  await open(page);
  await page.evaluate(source=>{init('Q001',['Rowan']);(0,eval)('('+source+')')();lobbyClose();render()},prepareMountainHeart.toString());

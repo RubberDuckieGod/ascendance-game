@@ -238,6 +238,50 @@ test('canonical Q029 to Q030 transition installs fresh Key-scaled Locks with a d
  const id='Q030-TRANSITION-'+(++commandSerial),at=a.send('QUEST_TRANSITION_33626',{id,baseRevision:current.revision,fromQuest:'Q029',quest:'Q030',state:candidate}),ack=await a.wait(at,m=>m.data?.id===id&&/^QUEST_TRANSITION_(ACK|REJECTED)/.test(m.type));assert.equal(ack.type,'QUEST_TRANSITION_ACK_33626',ack.data.reason);
  for(const c of [a,b]){const next=(await c.canonical()).data.game;assert.equal(Object.keys(next.campaign.c34Quest.objectives).length,2);assert.equal(next.enemyRules1074.q030.setup.clanKey,true);assert.equal(next.enemyRules1074.q030.setup.finalized,true);assert.deepEqual(next.enemyRules1074.q030.destroyed,[]);assert.deepEqual(next.partyQuestItems,['LT169'])}
 });
+test('Q033 Regulator prevents one Forge Surge, keeps the Quest item and persists paid Nodes and spawning through a room rejoin',{timeout:20000},async()=>{
+ const {a,b,name}=await room('E066',{setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q033',activeEvent:'WE012',questStatus:{Q033:'Available'},c34Quest:{id:'Q033',resolved:false,counters:{},flags:{},objectives:Object.fromEntries(Array.from({length:4},(_,index)=>[`L115#${index}`,{loc:'L115',hp:1,max:1}]))}});
+  Object.assign(g.tiles['0,0'],{id:'L115',name:'Worldforge Antechamber',terrain:'Forge'});
+  Object.assign(g.tiles['1,0'],{id:'L110',name:'Molten Works',terrain:'Forge'});
+  g.partyQuestItems=['LT170'];
+ }});
+ const previous=(await a.canonical()).data;
+ const wrong=await b.rpc('MECHANICS_COMMAND','Q033_FORGE_NODE_1074');
+ assert.equal(wrong.type,'MECHANICS_COMMAND_REJECTED');
+ const act=()=>a.rpc('MECHANICS_COMMAND','Q033_FORGE_NODE_1074');
+ const file=path.join(dir,name+'.json'),firstId='Q033-FORGE-NODE-FAILURE-RETRY';
+ fs.mkdirSync(file+'.tmp');
+ const refused=await a.rpc('MECHANICS_COMMAND','Q033_FORGE_NODE_1074',{id:firstId});
+ assert.equal(refused.type,'MECHANICS_COMMAND_REJECTED');
+ assert.match(refused.data.reason,/could not be saved/);
+ fs.rmdirSync(file+'.tmp');
+ const untouched=(await a.canonical()).data.game;
+ assert.equal(untouched.lyra.actions,3);
+ assert.equal(untouched.campaign.c34Quest.objectives['L115#0'].hp,1);
+ assert.equal(untouched.campaign.c34Quest.flags.regulatorSurgeRound,undefined);
+ const first=await a.rpc('MECHANICS_COMMAND','Q033_FORGE_NODE_1074',{id:firstId});
+ assert.equal(first.type,'MECHANICS_COMMAND_ACK',first.data.reason);
+ assert.deepEqual([first.data.result.ordinal,first.data.result.prevented],[1,true]);
+ const second=await act();
+ assert.equal(second.type,'MECHANICS_COMMAND_ACK',second.data.reason);
+ assert.deepEqual([second.data.result.ordinal,second.data.result.spawned],[2,'1,0']);
+ assert.equal((await a.rpc('MECHANICS_COMMAND','Q033_FORGE_NODE_1074',{id:second.data.id})).data.duplicate,true);
+ assert.equal((await patch(a,previous)).type,'STATE');
+ const third=await act();
+ assert.equal(third.type,'MECHANICS_COMMAND_ACK',third.data.reason);
+ assert.deepEqual([third.data.result.ordinal,third.data.result.prevented],[3,false]);
+ const ended=once(b.ws,'close');b.ws.terminate();await ended;
+ const again=await connect(a.room,'Aldric'),joined=again.send('JOIN',{});await again.wait(joined,m=>m.type==='ROOM_STATE');
+ const state=(await again.canonical()).data.game;
+ assert.deepEqual([state.lyra.hp,state.hp,state.lyra.actions],[7,11,0]);
+ assert.deepEqual(Object.values(state.campaign.c34Quest.objectives).map(node=>node.hp),[0,0,0,1]);
+ assert.equal(state.campaign.c34Quest.flags.regulatorSurgeRound,1);
+ assert.deepEqual(state.partyQuestItems,['LT170']);
+ assert.deepEqual(state.tiles['1,0'].enemies.map(W.enemyId),['E061']);
+ const persisted=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+ assert.deepEqual(persisted.campaign.c34Quest,state.campaign.c34Quest);
+ assert.deepEqual(persisted.partyQuestItems,state.partyQuestItems);
+});
 test('Q030 remaining owner choices finish after the relay actor dies without restoring that Hero’s Action authority',{timeout:20000},async()=>{
  const setup=q030Setup(),{a,b}=await room('E060',{setup(g,en){setup(g,en);g.lyra.hp=1;W.apply(g,{type:'piece',kind:'BurningTrail',key:'1,0',entryDamage:1,consumeOnEntry:true,sourceId:'E061',sourceUid:'trail',ability:'E061.BurningTrail'})}});await a.rpc('MECHANICS_COMMAND','Q030_CHAIN_LOCK_1074');let g=(await a.canonical()).data.game;await answerQ030(a,b,W.q030Pending(g).find(e=>e.targetId==='Lyra'),'1,0');g=(await a.canonical()).data.game;assert.equal(g.lyra.hp,0);assert.notEqual(g.roomAuthority3300.turnHero,'Lyra');assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_REJECTED');
  await answerQ030(a,b,W.q030Pending(g).find(e=>e.targetId==='Aldric'),'1,0');g=(await b.canonical()).data.game;assert.equal(g.hero.x,1);assert.equal(W.q030Pending(g).length,0);assert.equal((await a.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_REJECTED');assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
