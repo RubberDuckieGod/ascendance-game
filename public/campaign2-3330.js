@@ -121,7 +121,10 @@ function c2searchResolved(tileId){
 }
 function c2reveal(t){
  if(!c2active()||!t)return;let q=c2q(),qid=c2qid(),n=c2partySize();
- if(qid==='Q013'&&t.id==='L055'&&!q.flags.coachSetup){q.flags.coachSetup=true;c2spawnList(t,n===1?[['E033',1],['E034',1]]:n===2?[['E033',2],['E034',1]]:n===3?[['E033',3],['E034',1]]:[['E033',3],['E034',2]]);c2log('Abandoned Coach House: 2 Survivors found.')}
+ if(qid==='Q013'&&t.id==='L055'&&!q.flags.coachSetup&&!c2resourceRemote1058()){
+  const entry=c2entry(t.id);
+  if(entry)globalThis.ascPartyResourceSources1058?.revealCaravanCoachHouse(g,key(entry.x,entry.y),encounterEnemy320);
+ }
  if(qid==='Q015'&&!c2resourceRemote1058())globalThis.ascPartyResourceSources1058?.onRevealQuest(g,t);
  if(qid==='Q017'&&!c2resourceRemote1058()){const at=c2entry(t.id);if(at)globalThis.ascPartyResourceSources1058?.questLedgerReveal(g,key(at.x,at.y));}
  if(qid==='Q018'&&t.id==='L085'&&!q.flags.ritualSetup){q.flags.ritualSetup=true;c2spawnList(t,n===1?[['E035',1],['E037',1]]:n===2?[['E035',2],['E037',1]]:n===3?[['E035',3],['E037',1]]:[['E035',3],['E037',2]]);c2log('Sealed Archive ritual begins.')}
@@ -177,10 +180,20 @@ async function c2supplyAction1061(q,h,t,tileKey){
  c2check();render();
  if(!c2resourceRemote1058())mpScheduleState();
 }
+async function c2rescueCaravan1061(hero,tileKey){
+ const source=globalThis.ascPartyResourceSources1058;
+ source?.migrate(g);
+ const result=c2resourceRemote1058()?
+  await window.ascMechanics33621?.command('Q013_RESCUE_CARAVAN_1061',{tileKey},hero):
+  source?.rescueCaravanSurvivor(g,hero,{tileKey},{pending:busy(),makeEnemy:encounterEnemy320});
+ if(!result||result.error){c2log(result?.error||'The Caravan rescue is unavailable.');return;}
+ c2check();render();
+ if(!c2resourceRemote1058())mpScheduleState();
+}
 function c2action(){
  let q=c2q(),qid=c2qid(),h=controlledHero(),p=heroPos(h),t=g.tiles[key(p.x,p.y)];if(!q||!t)return;if(heroActionCount(h)<1){c2log(heroDisplayName(h)+' needs 1 Action.');return}
  let spent=false;
- if(qid==='Q013'&&t.id==='L055'&&(q.counters.survivorsFreed||0)<2){if((globalThis.ascPartyResources1058?.balances(g).evidence||q.counters.evidence||0)<2){c2log('Collect 2 Evidence before freeing the Survivors.');return}spent=c2spend(h,1)!==false;q.counters.survivorsFreed++;q.flags.survivorCarriers=q.flags.survivorCarriers||[];q.flags.survivorCarriers.push(h);c2log('Survivor freed '+q.counters.survivorsFreed+'/2.');if(q.counters.survivorsFreed===2){c2spawn(c2firstConnectedTile(t),'E036',1);c2log('E036 Veiled Agent appears.')}}
+ if(qid==='Q013'&&t.id==='L055')return c2rescueCaravan1061(h,key(p.x,p.y));
  else if(qid==='Q016'){if(c2resourceRemote1058()){window.ascPartyResourceCommand1058?.('QUESTION_SUSPECT');return}const S=globalThis.ascPartyResourceSources1058;S?.migrate(g);const result=S?.question(g,h);if(!result||result.error){c2log(result?.error||'No eligible suspect here.');return}spent=c2spend(h,1)!==false;}
  else if(qid==='Q017')return c2supplyAction1061(q,h,t,key(p.x,p.y));
  else if(qid==='Q018'&&t.id==='L085'&&(q.counters.ritualists||0)>0&&c2living(t).length===0){spent=c2spend(h,1)!==false;q.counters.ritualists--;c2log('Ritualist removed; '+q.counters.ritualists+' remain.');if(q.counters.ritualists<=0&&!q.flags.sealBroken)c2breakSeal()}
@@ -201,7 +214,7 @@ function c2action(){
 }
 function c2endPhase(){
  if(!c2active()||campaignDowntimeActive())return;let q=c2q(),qid=c2qid();if(q.resolved)return;
- if(qid==='Q013'){q.flags.survivorLost=q.flags.survivorLost||{};(q.flags.survivorCarriers||[]).forEach((h,i)=>{if(q.flags.survivorLost[i])return;let p=heroPos(h),t=g.tiles[key(p.x,p.y)];if(heroDefeated(h)&&t&&c2living(t).length){q.flags.survivorLost[i]=true;q.counters.survivorsLost=(q.counters.survivorsLost||0)+1;c2log('A rescued Survivor is lost ('+q.counters.survivorsLost+'/2).')}});if((q.counters.survivorsLost||0)>=2)return c2resolve('Failed','Q013 FAILED: both Survivors are lost.')}
+ if(qid==='Q013'&&globalThis.ascPartyResourceSources1058?.caravanEndPhase(g))return c2resolve('Failed','Q013 FAILED: both Survivors are lost.');
  if(qid==='Q015'){let carrier=q.flags.witnessCarrier;if(carrier&&heroDefeated(carrier)&&!partyHeroes().some(h=>h!==carrier&&!heroDefeated(h)&&heroPos(h).x===heroPos(carrier).x&&heroPos(h).y===heroPos(carrier).y)){q.counters.harm=(q.counters.harm||0)+1;c2log('Witness Harm '+q.counters.harm+'/'+(c2partySize()===1?4:3)+'.');if(q.counters.harm>=(c2partySize()===1?4:3))return c2resolve('Failed','Q015 FAILED: Witness Harm limit reached.')}}
  if(qid==='Q014'&&(q.counters.evidence||0)<3){q.counters.murder++;if([2,4].includes(q.counters.murder))c2spawn(c2farthestRevealed(),'E033',1);if(q.counters.murder>=6)return c2resolve('Failed','Q014 FAILED: Murder Track reaches 6.')}
  if(qid==='Q017'&&globalThis.ascPartyResourceSources1058?.questLedgerEndPhase(g))return c2resolve('Failed','Q017 FAILED: 4 rounds without a Cache.');
@@ -219,7 +232,14 @@ function c2bossTick(){
 function c2sovereignSurge(){let hs=partyHeroes().filter(h=>!heroDefeated(h)&&globalThis.ascStatusRules33627.canEnemyTarget(g,h)).slice(0,2);for(const h of hs){let armor=0;try{let st=heroStateFor(h);armor=Number(st?.armor||0)}catch(_){}let dmg=Math.max(0,(1+Math.floor(Math.random()*6))+4-armor);if(dmg>0)damageHeroBy(h,dmg,'Sovereign Crownstorm')}}
 function c2check(){
  if(!c2active())return;let q=c2q(),qid=c2qid();if(!q||q.resolved)return;if(partyAllDefeated())return c2resolve('Failed',qid+' FAILED: all Heroes are Defeated.');
- if(qid==='Q013'){let boss=Object.values(g.tiles).some(t=>c2living(t).some(e=>c2enemyId(e)==='E036')),alive=(q.counters.survivorsFreed||0)-(q.counters.survivorsLost||0);if(alive>=2&&(q.counters.evidence||0)>=2&&!boss){c2gainItem('LT161');return c2resolve('Completed','Q013 COMPLETE.')}}
+ if(qid==='Q013'&&!c2resourceRemote1058()){
+  const caravan=globalThis.ascPartyResourceSources1058;
+  caravan?.recoverLegacyCaravanAmbush(g);
+  if(caravan?.caravanAmbushVictory(g)){
+   c2gainItem('LT161');
+   return c2resolve('Completed','Q013 COMPLETE — Black Wax Seal recovered from the Veiled Agent.');
+  }
+ }
  if(qid==='Q014'&&q.flags.bossSpawned&&(q.counters.evidence||0)>=3&&!Object.values(g.tiles).some(t=>c2living(t).some(e=>c2enemyId(e)==='E047')))return c2resolve('Completed','Q014 COMPLETE.');
  if(qid==='Q015'&&globalThis.ascPartyResourceSources1058?.witnessVictory(g)){c2gainItem('LT162');return c2resolve('Completed','Q015 COMPLETE.')}
  if(qid==='Q016'){let lim=c2partySize()===1?7:6;if((q.counters.suspicion||0)>=lim&&(q.counters.evidence||0)<3)return c2resolve('Failed','Q016 FAILED: Suspicion limit.');if((q.counters.evidence||0)>=3&&globalThis.ascPartyResourceSources1058?.suspectCount(g)>=3&&c2anyHeroAt('L064'))return c2resolve('Completed','Q016 COMPLETE.')}

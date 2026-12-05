@@ -703,7 +703,8 @@ function settleQ001Victory1079(r,rn){
  return true;
 }
 function placedObjectiveVictoryReady1061(g){
- return (q004Journal1061.chiefVictory(g)||q005Supply1061.victory(g)||partyResourceSources1058.questLedgerVictory(g))&&party3300(g).some(hero=>!heroDefeated3300(g,hero));
+ return (q004Journal1061.chiefVictory(g)||q005Supply1061.victory(g)||
+  partyResourceSources1058.caravanAmbushVictory(g)||partyResourceSources1058.questLedgerVictory(g))&&party3300(g).some(hero=>!heroDefeated3300(g,hero));
 }
 
 function settlePlacedObjectiveVictory1061(r,rn,actor){
@@ -714,7 +715,8 @@ function settlePlacedObjectiveVictory1061(r,rn,actor){
     Object.values(turn.pendingByHero||{}).some(Boolean)||terminalPromptPending1061(r))return false;
  const state=clone3301(r.latestState),game=state.game,outcome=clone3301(game),campaign=outcome.campaign;
  const quest=campaign.currentQuest;
- const day=Number(campaign.day||1),finalDay=campaign.activeEvent===(quest==='Q017'?'WE006':'WE002')&&day>=6;
+ const day=Number(campaign.day||1),event={Q004:'WE002',Q005:'WE002',Q013:'WE005',Q017:'WE006'}[quest];
+ const finalDay=campaign.activeEvent===event&&day>=6;
  campaign.genericQuest.resolved=true;
  campaign[`${quest}RewardClaimed`]=true;
  (campaign.questStatus??={})[quest]='Completed';
@@ -732,7 +734,8 @@ function settlePlacedObjectiveVictory1061(r,rn,actor){
  if(game.campaign.factionReputation3342)campaign.factionReputation3342=clone3301(game.campaign.factionReputation3342);
  game.campaign=campaign;
  if(finalDay&&masterworksDowntimeCapability1061.enabled(game)&&questTransition33626.settlePermanentDeaths(game).error)return false;
- const victoryText=quest==='Q004'?'Goblin War Camp revealed and the War Chief defeated.':quest==='Q005'?'All Supply Crates destroyed and the Goblin War Chief defeated.':'Quiet Crown Supply Network Destroyed.';
+ const victoryText={Q004:'Goblin War Camp revealed and the War Chief defeated.',Q005:'All Supply Crates destroyed and the Goblin War Chief defeated.',
+  Q013:'Both Survivors rescued and the Black Wax Seal recovered from the Veiled Agent.',Q017:'Quiet Crown Supply Network Destroyed.'}[quest];
  (game.adventureLog??=[]).unshift(`${quest} COMPLETE — ${victoryText}`);
  const signet=reward.receipt.q005WarChiefSignet1061;
  if(signet?.status==='awarded')game.adventureLog.unshift(`${signet.hero} gains LT093 — War Chief’s Signet.`);
@@ -740,7 +743,7 @@ function settlePlacedObjectiveVictory1061(r,rn,actor){
  const previous={latestState:r.latestState,resourceSeq3310:r.resourceSeq3310,revision:r.revision,goldLedger1067:r.goldLedger1067,
   goldContext1067:r.goldContext1067,combatResourceRebase1075:r.combatResourceRebase1075};
  r.latestState=state;r.revision++;r.resourceSeq3310++;
- r.goldContext1067={source:'Quest reward',cardId:quest,detail:quest==='Q017'?'Guildhall escape':'War Camp victory'};
+ r.goldContext1067={source:'Quest reward',cardId:quest,detail:quest==='Q013'?'Caravan rescue':quest==='Q017'?'Guildhall escape':'War Camp victory'};
  r.combatResourceRebase1075=null;
  state.resourceAuthority3310={version:ROOM_RESOURCE_VERSION_3310,seq:r.resourceSeq3310};game.resourceAuthority3310={...state.resourceAuthority3310};
  if(!saveRoomState(rn,state)){Object.assign(r,previous);return false;}
@@ -3605,6 +3608,7 @@ function ensureCombatStore3301(r){
 }
 function ensureEnemyIds3301(g,r){
  if(!g?.tiles)return 0;ensureCombatStore3301(r);let added=0;
+ partyResourceSources1058.recoverLegacyCaravanAmbush(g);
  enemyWorld1074.q056NormalizeSegments(g);
  enemyWorld1074.q058NormalizeSites(g);
  for(const t of Object.values(g.tiles||{}))for(const e of (t?.enemies||[])){
@@ -3784,6 +3788,7 @@ function applyCombatChanges3301(r,changes,hero,proof={}){
    const removed=c.remove===true||Number(e.hp||0)<=0;
    if(removed){
      e.hp=0; // Removal from a resolved Attack is a lethal ledger result, including remove-only diffs.
+     partyResourceSources1058.recordCaravanAmbushDefeat(g,e,beforeHp);
      for(const t of Object.values(g.tiles||{}))if(Array.isArray(t.enemies))t.enemies=t.enemies.filter(x=>x?.roomEnemyId3301!==id);
      r.enemyTombstones3301.add(id);changed=true;
      const award=locationQuest33627.awardRaiderKey(g,proof.reprisalDefeats?.get(id)||hero,e,{beforeHp,removed:true});if(award.awarded)keyAward=award;
@@ -4033,6 +4038,7 @@ function applyResources3310(g,res,actor){
  if(actor)locationQuest33627.constrainKeyResources(g,res);
  if(actor)q002Strongbox1061.constrainResources(g,res);
  if(actor)q004Journal1061.constrain(g,res);
+ if(actor)partyResourceSources1058.preserveCaravanSeal(g,res);
  if(actor)partyResourceSources1058.preserveTestimony(g,res);
  if(actor)partyResourceSources1058.preserveQuestLedger(g,res);
  if(actor)captainsOrders1061.constrain(g,res);
@@ -4145,6 +4151,8 @@ function mergeCanonicalDowntime33622(r,incoming,{phaseResult=false,freshAttempt=
  q004Journal1061.preserve(current,next,{phaseResult:phaseResult&&!freshAttempt,freshAttempt,chiefDefeat:q004ChiefDefeat});
  const witnessCompleted=phaseResult&&next.campaign.lastQuestOutcome?.quest==='Q015'&&
   next.campaign.lastQuestOutcome.outcome==='Completed'&&partyResourceSources1058.witnessVictory(current);
+ if(!freshAttempt)partyResourceSources1058.preserveCaravanProgress(current,next,{phaseResult});
+ partyResourceSources1058.preserveCaravanSeal(current,next);
  partyResourceSources1058.preserveTestimony(current,next,{award:!!witnessCompleted});
  partyResourceSources1058.preserveQuestLedger(current,next,{freshAttempt,roundEnd:roundEnd||phaseResult&&current.campaign?.currentQuest==='Q017'&&next.round>current.round});
  statusRules33627.preserveDefensiveSlash1061(freshAttempt?null:current,next);
@@ -4378,6 +4386,10 @@ function commitCompatibilityPatch3322(r,rn,ws,base,proposed){
  if(priorCampaign?.afterQuestExplore32920?.active===true&&proposedCampaign?.downtime===true&&
     (firstVisitCache1061.waiting(gameFromRoom3300(r))||Object.values(r.explorePending3305||{}).some(p=>firstVisitCache1061.identify(gameFromRoom3300(r),p)))){
   return {ok:false,reason:'Finish the pending First Visit Encounter before proceeding to Downtime.'};
+ }
+ if(priorCampaign?.currentQuest==='Q013'&&priorCampaign.questStatus?.Q013!=='Completed'&&
+    (proposedCampaign?.questStatus?.Q013==='Completed'||proposedCampaign?.lastQuestOutcome?.quest==='Q013'&&proposedCampaign.lastQuestOutcome.outcome==='Completed')){
+  return {ok:false,reason:'The room confirms the paid Caravan rescues and its Veiled Agent defeat.'};
  }
  if(priorCampaign?.currentQuest==='Q005'&&priorCampaign.questStatus?.Q005!=='Completed'&&
     (proposedCampaign?.questStatus?.Q005==='Completed'||proposedCampaign?.lastQuestOutcome?.quest==='Q005'&&proposedCampaign.lastQuestOutcome.outcome==='Completed')){
@@ -4958,6 +4970,7 @@ function placeLocation3305(r,hero,cmd,direct=false){
   tile.revealed=true;
   delete tile.unrevealed;delete tile.faceDown;
  }
+ const caravanCoachHouse=partyResourceSources1058.revealCaravanCoachHouse(g,k,encounterEnemy1070);
  const supplyCache=partyResourceSources1058.questLedgerReveal(g,k);
  const quietCathedral=partyResourceSources1058.quietCathedralReveal(g,k,encounterEnemy1070);
  if(tile.id==='L021')q012Banner1061.init(g);
@@ -4988,7 +5001,7 @@ function placeLocation3305(r,hero,cmd,direct=false){
  if(warCamp?.changed)(g.adventureLog??=[]).unshift('Q005: 4 Supply Crates and their defenders are placed in Goblin War Camp.');
  const lookout=tile.id==='L006'&&captainsOrders1061.reveal(g,k,{makeEnemy:encounterEnemy1070,enemyUid:`lookout-${crypto.randomUUID()}`});
  if(lookout)(g.adventureLog??=[]).unshift('Q001: Goblin Lookout revealed — Goblin Captain + 1 Goblin Scout spawn there. Stonebrook pre-Captain reinforcements stop.');
- const caravan=hotfix1067.caravan(g,k,party3300(g).length),combatChanged=!!(quietCathedral||lookout||caravan.changed||chainworks?.changed||vault?.changed||trench?.changed||deepheart?.changed||warCamp?.changed||blightheart?.changed||q004Trail.combatChanged);
+ const caravan=hotfix1067.caravan(g,k,party3300(g).length),combatChanged=!!(caravanCoachHouse||quietCathedral||lookout||caravan.changed||chainworks?.changed||vault?.changed||trench?.changed||deepheart?.changed||warCamp?.changed||blightheart?.changed||q004Trail.combatChanged);
  if(combatChanged)ensureEnemyIds3301(g,r);
  return {changed:true,placed:{tileKey:k,tile:explorationTile3305(tile)},...(heroChanged?{heroChanged}:{}),...(inspiredReveal?{inspiredReveal}:{}),
   ...(lookout?{lookoutCaptainSpawn1061:true}:{}),
@@ -5980,6 +5993,7 @@ wss.on('connection',ws=>{
    const startOwlbearHunt=cmd.op==='Q004_OWLBEAR_HUNT_1061';
    const q005Crates1061=cmd.op==='Q005_SUPPLY_CRATE_1061';
    const q010Mine1061=cmd.op==='Q010_MINE_CHARGE_1061';
+   const q013Rescue=cmd.op==='Q013_RESCUE_CARAVAN_1061';
    const q017Supply=cmd.op==='Q017_SUPPLY_NETWORK_1061';
    const q053MemoryAnchor=cmd.op==='Q053_MEMORY_ANCHOR_1074';
    const q033ForgeNode1074=cmd.op==='Q033_FORGE_NODE_1074';
@@ -6127,7 +6141,7 @@ wss.on('connection',ws=>{
    const spiritCourtChoice=fv&&cmd.feature==='L129'&&cmd.action==='pick'?
     String(g.firstVisit1061?.entries?.L129?.pending?.choices?.[cmd.indices?.[0]]||''):'';
    const runicFirstVisit=spiritCourtChoice.startsWith('craft-rune:'),rosaryFirstVisit=spiritCourtChoice==='craft:CR061';
-   const mechanicsBaseline1061=placeArcaneWard||statusRules33627.hollowPressureAvailable(g)||captainsOrders1061.record(g)?.stage==='alive'||earthbreakerChoice||rowanOneShot||lucienStorm||kaelBeyond||nightSovereign||garrukAttackAction||drivingAction||reloadExplosiveCrossbow||startReality||startTimeStop||declineTimeStop||runicFirstVisit||rosaryFirstVisit||predatorMark||extraReaction?.pending||chooseArrow||bowObjectAttack||prepareFletching||prepareOil||useWargSalve||fletchingObjectAttack||saintIcon1061||worldTreeHeart1061||quickStrikeMove||shadowStepMove||firstVisitMove||startOwlbearHunt||owlbearHunt1061.record(g)?.stage==='hunting'||strongboxOpen1061||sabotage1061||q017Supply||rallyingPresence||firstVisitReward1061||startFinale1061||continueFinale1061||beastLore1061||ancientOakChoice||perfectForm1061||worldrootSeed1061||beastRewardClaim||clearBeastWebs||beastCombatActive||q053MemoryAnchor||q033ForgeNode1074||q035Lift1074||q038Herbalist1074||q039Vein1074||sampleInspect33624?
+   const mechanicsBaseline1061=placeArcaneWard||statusRules33627.hollowPressureAvailable(g)||captainsOrders1061.record(g)?.stage==='alive'||earthbreakerChoice||rowanOneShot||lucienStorm||kaelBeyond||nightSovereign||garrukAttackAction||drivingAction||reloadExplosiveCrossbow||startReality||startTimeStop||declineTimeStop||runicFirstVisit||rosaryFirstVisit||predatorMark||extraReaction?.pending||chooseArrow||bowObjectAttack||prepareFletching||prepareOil||useWargSalve||fletchingObjectAttack||saintIcon1061||worldTreeHeart1061||quickStrikeMove||shadowStepMove||firstVisitMove||startOwlbearHunt||owlbearHunt1061.record(g)?.stage==='hunting'||strongboxOpen1061||sabotage1061||q013Rescue||q017Supply||rallyingPresence||firstVisitReward1061||startFinale1061||continueFinale1061||beastLore1061||ancientOakChoice||perfectForm1061||worldrootSeed1061||beastRewardClaim||clearBeastWebs||beastCombatActive||q053MemoryAnchor||q033ForgeNode1074||q035Lift1074||q038Herbalist1074||q039Vein1074||sampleInspect33624?
     {...scoutRoomBaseline1061(r),mechanicsCommands33621:new Set(r.mechanicsCommands33621),snareLocations33622:r.snareLocations33622}:null;
    let result,titanStatusOffer=null;
    if(extraTurnSource){
@@ -6277,6 +6291,9 @@ wss.on('connection',ws=>{
       log.unshift(`Q005: ${hero}${result.usedCharge?' uses Sabotage Charges and':''} destroys ${result.destroyed} Supply ${result.destroyed===1?'Crate':'Crates'}. ${result.cratesRemaining} remain.`);
       if(names.length)log.unshift(`Q005 War Camp defense: ${names.join(', ')}.`);
      }
+    }else if(q013Rescue){
+     const pending=!!(resourceRollPending1058(g)||t.pendingByHero?.[hero]||firstVisit1061.blocking(g,hero));
+     result=partyResourceSources1058.rescueCaravanSurvivor(trial,hero,cmd,{turnHero:t.turnHero,pending,makeEnemy:encounterEnemy1070});
     }else if(q017Supply){
      const pending=!!(resourceRollPending1058(g)||t.pendingByHero?.[hero]||firstVisit1061.blocking(g,hero));
      result=partyResourceSources1058.useQuestLedgerAction(trial,hero,cmd,{turnHero:t.turnHero,pending,makeEnemy:encounterEnemy1070});
@@ -6647,7 +6664,7 @@ wss.on('connection',ws=>{
    if(!saveRoomState(rn,r.latestState)&&mechanicsBaseline1061){
     Object.assign(r,mechanicsBaseline1061);
     if(rosaryFirstVisit){reject('The Consecrated Rosary craft could not be saved. Retry the same choice.');return;}
-    const action=q017Supply?'Guildhall objective':placeArcaneWard?'Arcane Ward placement':result.hollowPressure?'Hollow Pressure':result.captainsOrders1061?'Lookout Captain defeat':earthbreakerChoice?'Earthbreaker choice':rowanOneShot?'One Shot, One Legend':nightSovereign?'Night Sovereign activation':lucienStorm?'Storm of Blades':kaelBeyond?'Beyond Motion':drivingAction?'Driving Assault':rampageMove||rampageStrike?'Rampage':titanStart||titanExtra?'Titan Unbound':furyFollowUp?'Relentless Fury':reloadExplosiveCrossbow?'Reload':startReality?'Master of Reality activation':startTimeStop||declineTimeStop?'Time Stop choice':runicFirstVisit?'Spirit Court Equipment etching':extraReaction?.pending?'extra-turn damage Reaction':chooseArrow?'Living Arrow choice':bowObjectAttack?'Living Arrow Attack':prepareOil?'Goblinbane Oil preparation':useWargSalve?'Warg-Hunter Salve use':prepareFletching?'Owlbear Fletching preparation':fletchingObjectAttack?'Owlbear Fletching Attack':saintIcon1061?'Saint’s Icon use':worldTreeHeart1061?'Heart of the World Tree use':quickStrikeMove?'Quick Strike decision':firstVisitMove?'First Visit Move':startOwlbearHunt?'Owlbear Hunt':result.owlbearHuntVictory1061?'Owlbear Hunt victory':q005Crates1061?'Supply Crate action':q010Mine1061?'Mine Collapse Charge action':rallyingPresence?'Rallying Presence use':startFinale1061||continueFinale1061?'Perfect Finale action':ancientOakChoice?'Ancient Oak choice':worldrootSeed1061?'Worldroot Seed use':firstVisitReward1061?`${firstVisitReward1061.label} reward`:beastRewardClaim?'Warg Hunt reward':clearBeastWebs?'Spider Webs action':beastCombatActive?'Encounter action':beastLore1061?'Beast Lore play':perfectForm1061?'Perfect Form play':q033ForgeNode1074?'Forge Node interaction':q035Lift1074?'Core Lift trip':q038Herbalist1074?'Q038 objective action':q039Vein1074?'Root Vein action':q053MemoryAnchor?'Memory Anchor action':sampleInspect33624?'Blightheart Sample inspection':'Strongbox opening';
+    const action=q013Rescue?'Caravan rescue':q017Supply?'Guildhall objective':placeArcaneWard?'Arcane Ward placement':result.hollowPressure?'Hollow Pressure':result.captainsOrders1061?'Lookout Captain defeat':earthbreakerChoice?'Earthbreaker choice':rowanOneShot?'One Shot, One Legend':nightSovereign?'Night Sovereign activation':lucienStorm?'Storm of Blades':kaelBeyond?'Beyond Motion':drivingAction?'Driving Assault':rampageMove||rampageStrike?'Rampage':titanStart||titanExtra?'Titan Unbound':furyFollowUp?'Relentless Fury':reloadExplosiveCrossbow?'Reload':startReality?'Master of Reality activation':startTimeStop||declineTimeStop?'Time Stop choice':runicFirstVisit?'Spirit Court Equipment etching':extraReaction?.pending?'extra-turn damage Reaction':chooseArrow?'Living Arrow choice':bowObjectAttack?'Living Arrow Attack':prepareOil?'Goblinbane Oil preparation':useWargSalve?'Warg-Hunter Salve use':prepareFletching?'Owlbear Fletching preparation':fletchingObjectAttack?'Owlbear Fletching Attack':saintIcon1061?'Saint’s Icon use':worldTreeHeart1061?'Heart of the World Tree use':quickStrikeMove?'Quick Strike decision':firstVisitMove?'First Visit Move':startOwlbearHunt?'Owlbear Hunt':result.owlbearHuntVictory1061?'Owlbear Hunt victory':q005Crates1061?'Supply Crate action':q010Mine1061?'Mine Collapse Charge action':rallyingPresence?'Rallying Presence use':startFinale1061||continueFinale1061?'Perfect Finale action':ancientOakChoice?'Ancient Oak choice':worldrootSeed1061?'Worldroot Seed use':firstVisitReward1061?`${firstVisitReward1061.label} reward`:beastRewardClaim?'Warg Hunt reward':clearBeastWebs?'Spider Webs action':beastCombatActive?'Encounter action':beastLore1061?'Beast Lore play':perfectForm1061?'Perfect Form play':q033ForgeNode1074?'Forge Node interaction':q035Lift1074?'Core Lift trip':q038Herbalist1074?'Q038 objective action':q039Vein1074?'Root Vein action':q053MemoryAnchor?'Memory Anchor action':sampleInspect33624?'Blightheart Sample inspection':'Strongbox opening';
     reject(`The ${action} could not be saved. Retry the same action.`);return;
    }
    const acknowledge=()=>send(ws,{type:'MECHANICS_COMMAND_ACK',room:rn,from:'SERVER',data:{id,result,turn:turnPublic3300(r)}});

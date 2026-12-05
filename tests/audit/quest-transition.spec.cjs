@@ -5097,3 +5097,94 @@ test('LT160 hosted Goblin King reward survives the Q025 continuation, Mounting a
   expect(inspectKeystoneCraft(JSON.parse(fs.readFileSync(path.join(server.dir,connected.code+'.json'),'utf8')).state.game)).toEqual(result);
  }finally{await connected.close()}
 });
+
+function prepareBlackWaxSeal({online=false}={}){
+ const party=online?['Aldric','Lyra']:['Aldric'];
+ init('Q013',party);lobbyClose();
+ Object.assign(g.campaign,{instanceId32537:'q013-black-wax-seal',activeEvent:'WE005',day:2,downtime:false,
+  questStatus:{Q013:'Available',Q014:'Available',Q015:'Available'}});
+ const placement=(id,at)=>{
+  const definition=g.pool.find(tile=>tile.id===id);
+  const valid=definition&&legal(definition,at)[0];
+  if(!valid)throw Error('The printed Q013 route does not connect to '+id);
+  const tile={...definition,edges:valid.edges,visited:true,revealed:true,revealResolved:true,enemies:[]};
+  g.tiles[key(valid.x,valid.y)]=tile;g.pool=g.pool.filter(candidate=>candidate.id!==id);
+  return {...valid,tile};
+ };
+ const road=placement('L054',{x:0,y:0});
+ const coach=placement('L055',road);
+ genericQuestReveal(coach.tile,coach.x,coach.y);
+ if(coach.tile.enemies.length!==(online?3:2))throw Error('Q013 should use the printed Coach House roster.');
+ coach.tile.enemies=[]; // Prepared checkpoint after defeating the properly scaled defenders.
+ g.hero={x:coach.x,y:coach.y};g.activeHero=g.turnHero='Aldric';g.round=3;g.phase='Hero Phase';g.actions=4;
+ g.equipped.Aldric.Weapon='EQ051';g.equipped.Aldric.Offhand=null;addInventoryItem('Aldric','EQ051','equipment',1);
+ g.hp=heroMaxHp('Aldric');g.gold=0;g.partyQuestItems=[];
+ for(const site of [road,coach])ascPartyResourceSources1058.search(g,site.tile);
+ if(online){g.adventureStarted32723=true;
+  g.roomAuthority3300={version:'3.36.21',round:3,phase:'Hero Phase',turnHero:'Aldric',started:{Aldric:true,Lyra:false},
+   actions:{Aldric:4,Lyra:0},startSeqByHero:{Aldric:1,Lyra:0},passed:{Aldric:false,Lyra:false},activationSeq:1,seq:4};}
+ render();
+ return {road:key(road.x,road.y),coach:key(coach.x,coach.y)};
+}
+
+function inspectBlackWaxSeal(game=g){
+ const progress=game.campaign.genericQuest;
+ const tagged=Object.entries(game.tiles).flatMap(([location,tile])=>
+  (tile.enemies||[]).filter(enemy=>enemy.caravanAmbush1061&&enemy.hp>0).map(enemy=>({location,hp:enemy.hp,id:ascEnemyWorld1074.enemyId(enemy)})));
+ return {quest:game.campaign.currentQuest,status:game.campaign.questStatus.Q013,actions:game.actions,
+  evidence:ascPartyResources1058.balances(game).evidence,freed:progress?.counters?.survivorsFreed,
+  tagged,award:(game.partyQuestItems||[]).filter(item=>item==='LT161'),
+  receipts:Object.values(game.campaign.questRewardReceipts33622||{}).filter(receipt=>receipt.quest==='Q013').map(receipt=>receipt.questItems)};
+}
+
+async function rescueFromCoachHouse(page){
+ const interact=page.locator('#questObjectiveStatus').getByRole('button',{name:/^Quest Interaction/});
+ await expect.poll(()=>page.evaluate(inspectBlackWaxSeal)).toMatchObject({freed:0,evidence:2,actions:4,tagged:[],award:[]});
+ await interact.click({timeout:5000});
+ await expect.poll(()=>page.evaluate(inspectBlackWaxSeal)).toMatchObject({freed:1,actions:3,tagged:[],award:[]});
+ await interact.click({timeout:5000});
+ await expect.poll(()=>page.evaluate(inspectBlackWaxSeal)).toMatchObject({freed:2,actions:2,tagged:[{id:'E036',hp:10}],award:[]});
+ await page.evaluate(()=>{Math.random=()=>0.999});
+ await page.locator('#attack').click({timeout:5000});
+ await expect.poll(()=>page.evaluate(inspectBlackWaxSeal)).not.toMatchObject({tagged:[{id:'E036',hp:10}]});
+ if((await page.evaluate(inspectBlackWaxSeal)).tagged.length)await page.locator('#attack').click({timeout:5000});
+}
+
+async function continueCaravanToQ014(page){
+ const proceed=page.getByRole('button',{name:/^Proceed to Downtime/});
+ if(await proceed.isVisible())await proceed.click({timeout:5000});
+ await page.locator('#questTransition').getByRole('button',{name:/^Begin Q014/}).click({timeout:5000});
+ const narrative=page.locator('#questNarrativeBegin3341');
+ if(await narrative.isVisible())await narrative.click({timeout:5000});
+ await expect.poll(()=>page.evaluate(inspectBlackWaxSeal),{timeout:10000}).toMatchObject({quest:'Q014',award:['LT161']});
+}
+
+test('Black Wax Seal earns one physical copy after two paid Q013 rescues and an actual Agent attack in solo',async({page})=>{
+ await open(page);
+ await page.evaluate(prepareBlackWaxSeal);
+ await rescueFromCoachHouse(page);
+ await expect.poll(()=>page.evaluate(inspectBlackWaxSeal)).toMatchObject({status:'Completed',tagged:[],award:['LT161']});
+ const saved=await page.evaluate(()=>buildSaveFile('Q013 with the earned Black Wax Seal'));
+ await page.reload({waitUntil:'domcontentloaded'});
+ await page.waitForFunction(()=>window.ascQuestTransition33626?.ready()&&window.ascEnemyRuntime1074?.ready());
+ await page.evaluate(save=>{applyLoadedSave(save);lobbyClose()},saved);
+ await expect.poll(()=>page.evaluate(inspectBlackWaxSeal)).toMatchObject({status:'Completed',award:['LT161']});
+ await continueCaravanToQ014(page);
+});
+
+test('Black Wax Seal settles the actual paid Q013 ambush and authentic room rejoin',async({browser})=>{
+ const connected=await room(browser,2,{hostHero:'Aldric',peerHero:'Lyra',fromDisk:true,orderedJoin:true,restoreRound:3,
+  prepare:prepareBlackWaxSeal,prepareArgs:{online:true}});
+ const [host,peer]=connected.pages;
+ try{
+  await rescueFromCoachHouse(host);
+  await expect.poll(()=>peer.evaluate(inspectBlackWaxSeal)).toMatchObject({status:'Completed',tagged:[],award:['LT161'],receipts:[['LT161']]});
+  await peer.reload({waitUntil:'domcontentloaded'});
+  await peer.waitForFunction(()=>window.ascQuestTransition33626?.ready());
+  await peer.evaluate(code=>{lobbySetMultiplayerControls('remote',code,'Lyra');mpFreshNewGame32529=false;mpConnect()},connected.code);
+  await peer.waitForFunction(()=>mpJoinReady&&document.body.dataset.ascAdventureActive==='1'&&g.campaign.currentQuest==='Q013');
+  await expect.poll(()=>peer.evaluate(inspectBlackWaxSeal)).toMatchObject({status:'Completed',award:['LT161'],receipts:[['LT161']]});
+  await continueCaravanToQ014(host);
+  await expect.poll(()=>peer.evaluate(inspectBlackWaxSeal)).toMatchObject({quest:'Q014',award:['LT161']});
+ }finally{await connected.close()}
+});

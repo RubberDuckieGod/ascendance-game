@@ -1099,6 +1099,11 @@ function damageEnemy(g,en,amount,attack={},options={}){
  if(goblinKing&&before>0&&en.hp===0&&!g.q012GoblinKingDefeat1061){
   g.q012GoblinKingDefeat1061={uid:String(en.roomEnemyId3301||q.uid),tileKey:goblinKing.tileKey,round:Number(g.round||1)};
  }
+ if(before>0&&en.hp===0&&enemyId(en)==='E036'&&g.campaign?.currentQuest==='Q013'){
+  const source=typeof module==='object'&&module.exports?
+   require('./party-resource-sources-v1058.js'):globalThis.ascPartyResourceSources1058;
+  source?.recordCaravanAmbushDefeat(g,en,before);
+ }
  if(before>0&&en.hp===0&&enemyId(en)==='E010'){
   q004Journal()?.recordChiefDefeat(g,en,{hpBefore:before});
   q005Rules()?.recordWarChiefDefeat(g,en,en.roomEnemyId3301||q.uid);
