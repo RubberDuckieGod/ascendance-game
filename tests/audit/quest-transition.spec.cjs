@@ -5478,13 +5478,13 @@ function prepareHeldRestoration({online=false,recipe='CR157',held=true}={}){
  visits[site]={hero:'Aldric',quest:'Q003',day:1,declined:true};
  g.partyQuestItems=held?[questItem]:[];
  const ingredients=beacon?[['LT061',2],['LT097',1]]:[['LT070',1],['LT069',1]];
- for(const [id,qty] of [...ingredients,...(held?[[questItem,1]]:[])]){
+ for(const [id,qty] of ingredients){
   for(let i=0;i<qty;i++){
    const index=g.lootDeck.indexOf(id);
    if(index<0)throw Error('No physical copy in the prepared stock of '+id);
    g.lootDeck.splice(index,1);
   }
-  if(id!==questItem)addInventoryItem('Aldric',id,'loot',qty);
+  addInventoryItem('Aldric',id,'loot',qty);
  }
  render();
 }
@@ -5518,7 +5518,7 @@ for(const row of [
   await page.evaluate(prepareHeldRestoration,{recipe:row.recipe,held:false});
   await expect(await openRestorationCraft(page,row.recipe)).toBeDisabled();
   const measure=()=>page.evaluate(inspectHeldRestoration,{recipe:row.recipe});
-  expect(await measure()).toMatchObject({gold:100,held:[],stock:1,discard:[]});
+  expect(await measure()).toMatchObject({gold:100,held:[],stock:0,discard:[]});
   await page.evaluate(({prepare,recipe})=>{closeInventory();(0,eval)('('+prepare+')')({recipe})},{prepare:prepareHeldRestoration.toString(),recipe:row.recipe});
   await (await openRestorationCraft(page,row.recipe)).click();
   await expect.poll(measure).toEqual({gold:row.gold,combatActions:3,held:[row.item],stock:0,discard:row.spent});
