@@ -30,7 +30,7 @@ async function join(page,room,hero){
  await page.waitForFunction(()=>mpJoinReady&&mpConnected()&&document.body.dataset.ascAdventureActive==='1');
 }
 
-function seed(room){
+function seed({room,knives=false}){
  init('Q025',['Aldric','Lyra']);lobbyClose();
  const role='Aldric',sword='EQ007',recipe='CR036',site='L089';
  const forge={...structuredClone(LOCS.find(location=>location.id===site)),revealed:true,visited:true,revealResolved:true,enemies:[]};
@@ -59,6 +59,17 @@ function seed(room){
  const tile={...structuredClone(LOCS.find(location=>location.id==='L001')),revealed:true,visited:true,revealResolved:true,edges:{},enc:false};
  const enemy=(uid,name,hp)=>({...encounterEnemy320('E001'),name,enemyUid1074:uid,hp,max:hp,maxHp:hp,attack:0,armor:0,conditions:['Stunned']});
  tile.enemies=[enemy('vampiric-tall','Long-lived Raider',50),enemy('vampiric-weak','Wounded Raider',1)];
+ if(knives){
+  const guarded=enemy('vampiric-barrier','Shielded Raider',8);
+  guarded.conditions.push({name:'Barrier',remaining:2});
+  tile.enemies.unshift(guarded);
+  for(let copy=0;copy<3;copy++){
+   const index=g.lootDeck.indexOf('LT019');
+   if(index<0)throw Error('Expected three physical Throwing Knives.');
+   g.lootDeck.splice(index,1);
+  }
+  addInventoryItem(role,'LT019','loot',3);
+ }
  g.tiles={'0,0':tile};g.hero={x:0,y:0};g.hp=6;g.actions=3;g.conditions=[];
  g.levels.Aldric=1;g.xp.Aldric=0;
  g.heroHand=[];g.heroDeck=[];g.heroDiscard=[];
@@ -95,7 +106,7 @@ for(const room of [false,true])test(`CR036 Vampiric Longsword applies actual Lif
    const packet=JSON.parse(String(payload));if(/^COMBAT_COMMAND_(ACK|REJECTED)$/.test(packet.type))wire.push(packet);
   }));
   await open(owner);
-  const {state,paid}=await owner.evaluate(seed,room),code='VAMPIRICSWORD'+Date.now();
+  const {state,paid}=await owner.evaluate(seed,{room}),code='VAMPIRICSWORD'+Date.now();
   expect(paid).toEqual({gold:155,discard:['LT039','LT039','LT039','LT060','LT060','LT068','LT085']});
   if(peer){
    await open(peer);await fs.writeFile(path.join(server.dir,code+'.json'),JSON.stringify({room:code,state}));
@@ -138,4 +149,82 @@ for(const room of [false,true])test(`CR036 Vampiric Longsword applies actual Lif
    await expect.poll(()=>peer.evaluate(view)).toEqual(await owner.evaluate(view));
   }
  }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
+});
+
+for(const room of [false,true])test(`EQ007 recognizes the wielder’s positive Throwing Knife damage in ${room?'two clients':'solo'}`,async({browser})=>{
+ test.setTimeout(80000);
+ const contexts=await Promise.all(Array.from({length:room?2:1},()=>browser.newContext()));
+ const [owner,peer]=await Promise.all(contexts.map(context=>context.newPage())),wire=[];
+ let target;
+ try{
+  owner.on('dialog',dialog=>{
+   if(dialog.type()!=='prompt')return dialog.dismiss();
+   const option=dialog.message().split('\n').find(line=>line.includes(target));
+   return option?dialog.accept(option.match(/^\s*(\d+)/)?.[1]||'1'):dialog.dismiss();
+  });
+  owner.on('websocket',socket=>{
+   for(const direction of ['framesent','framereceived'])socket.on(direction,({payload})=>{
+    const packet=JSON.parse(String(payload));
+    if(packet.type.startsWith('MECHANICS_COMMAND'))wire.push({direction,...packet});
+   });
+  });
+  await open(owner);
+  const {state}=await owner.evaluate(seed,{room,knives:true}),code='VAMPIRICKNIFE'+Date.now();
+  if(peer){
+   await open(peer);
+   await fs.writeFile(path.join(server.dir,code+'.json'),JSON.stringify({room:code,state}));
+   await join(owner,code,'Aldric');
+   await join(peer,code,'Lyra');
+  }
+  const check=expected=>expect.poll(()=>owner.evaluate(view)).toMatchObject(expected);
+  const quantities=page=>page.evaluate(()=>({held:countInventoryItem('Aldric','LT019'),discard:g.lootDiscard.filter(id=>id==='LT019').length,
+   kills:g.heroKills3259?.Aldric||0}));
+  const dialog=owner.locator('#inventoryOverlay');
+  const useKnife=async(name,{damage,killed,held,expected})=>{
+   target=name;
+   if(!await dialog.isVisible()){
+    await owner.locator('#inventoryBtn').click();
+    await dialog.locator('#invTabInventory').click();
+   }
+   const use=dialog.locator('#inventoryList .invCard').filter({hasText:'Throwing Knife'}).getByRole('button',{name:'Use',exact:true});
+   await expect(use).toBeEnabled();
+   const count=wire.length;
+   await use.click();
+   if(room){
+    const sent=()=>wire.slice(count).find(packet=>packet.direction==='framesent'&&packet.data?.op==='DAMAGE_CONSUMABLE_1089');
+    await expect.poll(sent).toBeTruthy();
+    const ack=()=>wire.find(packet=>packet.direction==='framereceived'&&packet.data?.id===sent().data.id);
+    await expect.poll(ack).toBeTruthy();
+    expect(ack().type,ack().data.reason).toBe('MECHANICS_COMMAND_ACK');
+    expect(ack().data.result).toMatchObject({itemId:'LT019',cost:1,damage,killed,enemyId:sent().data.enemyId});
+   }
+   await check(expected);
+   await expect.poll(()=>quantities(owner)).toEqual({held,discard:3-held,kills:Number(killed)});
+   if(peer)await expect.poll(()=>peer.evaluate(view)).toEqual(await owner.evaluate(view));
+  };
+  await check({hp:6,actions:3,blood:0,drain:null,weapon:'EQ007'});
+  expect(await quantities(owner)).toEqual({held:3,discard:0,kills:0});
+  await useKnife('Shielded Raider',{damage:0,killed:false,held:2,expected:{hp:6,actions:2,blood:0,drain:null,
+   enemies:{'vampiric-barrier':8,'vampiric-tall':50,'vampiric-weak':1}}});
+  await useKnife('Long-lived Raider',{damage:2,killed:false,held:1,expected:{hp:7,actions:1,blood:0,
+   enemies:{'vampiric-barrier':8,'vampiric-tall':48,'vampiric-weak':1}}});
+  const {drain}=await owner.evaluate(view);
+  expect(drain).toEqual(expect.any(String));
+  if(peer){
+   await open(owner);await join(owner,code,'Aldric');
+   await check({hp:7,actions:1,blood:0,drain});
+   await owner.evaluate(()=>{if(ascRoomTurn33618.state()?.turnHero!=='Aldric')ascRoomTurn33618.claim()});
+   await owner.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Aldric');
+  }
+  await useKnife('Wounded Raider',{damage:1,killed:true,held:0,expected:{hp:7,actions:0,blood:1,drain,
+   enemies:{'vampiric-barrier':8,'vampiric-tall':48}}});
+  expect((await owner.evaluate(view)).enemies['vampiric-weak']).toBeUndefined();
+  if(peer){
+   const saved=JSON.parse(await fs.readFile(path.join(server.dir,code+'.json'),'utf8')).state.game;
+   expect(saved).toMatchObject({hp:7,heroKills3259:{Aldric:1},enemyRules1074:{receipts:{lifeDrain1061:{Aldric:drain}}}});
+   expect(saved.lootDiscard.filter(id=>id==='LT019')).toHaveLength(3);
+   await open(owner);await join(owner,code,'Aldric');
+   await check({hp:7,blood:1,drain});
+  }
+ }finally{await Promise.allSettled(contexts.map(context=>context.close()));}
 });

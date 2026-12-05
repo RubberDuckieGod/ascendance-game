@@ -88,7 +88,7 @@ function resolveFreeBasic(h,q,label,finalDamageMod,etched){
  let fake={id:'BASIC-EQ',name:label,category:'Attack',rules:'Make a basic Attack.',keywords:'',traits:'',range:'Your Location'};
  try{if(globalThis.isRuntimeHero?.(h))return !!globalThis.runtimeHeroAttackEnemy?.(h,fake,q,Number(finalDamageMod||0),0)}catch(_){}
  let before=Number(q.en.hp||0),base=Number(globalThis.heroAttackValueFor?.(h)||0),ctx=baseExtraAttackMods(h,fake,q,true),av=base+Number(ctx.bonus||0),arm=Math.max(0,Number(globalThis.effArmor?.(q.en)??q.en.armor??0)-Number(ctx.ignore||0)),dmg=Math.max(0,av-arm+Number(finalDamageMod||0));
- const weaponAttack=['EQ006','EQ015','EQ024'].includes(wdef(h)?.id)||globalThis.ascEnemyWorld1074?.steelDaggerEquipped(G(),h)===true;
+ const weaponAttack=['EQ006','EQ009','EQ015','EQ024'].includes(wdef(h)?.id)||globalThis.ascEnemyWorld1074?.steelDaggerEquipped(G(),h)===true;
  const sundering=globalThis.ascEnemyWorld1074?.steelBattleAxe?.(G(),h);
  if((ctx.whetstoneWeaponId||weaponAttack||etched||sundering)&&globalThis.ascStatusRules33627)globalThis.ascStatusRules33627.damage(q.en,dmg,{isAttack:true,attackerId:h,weaponAttack,whetstoneWeaponId:ctx.whetstoneWeaponId});
  else q.en.hp=Math.max(0,q.en.hp-dmg);
@@ -222,7 +222,6 @@ function baseExtraAttackMods(h,c,q,forBasic=false){
  if(statusRules?.takeWornEdge(G(),h)){bonus+=1;notes.push('Worn Edge +1')}
  const dragonsteel=dragonsteelAttack(h,en);
  if(dragonsteel){bonus+=dragonsteel.bonus;ignore=Math.max(ignore,dragonsteel.ignore);notes.push(...dragonsteel.notes)}
- if(eq(h,'EQ009')&&!G()?.equipped?.[h]?.Shield&&melee){post+=1;notes.push('Versatile two-handed +1 damage')}
  if(eq(h,'EQ010')&&sameLocEnemyCount(h)===1&&markOnce(h,'eq010','round')){bonus+=1;notes.push('Precise Strike +1')}
  if(statusRules?.takeCleavingEdge(G(),h,attackId)){bonus+=1;notes.push('Cleaving Edge +1')}
  if(eq(h,'EQ016')&&confirm("Berserker's Greataxe — Reckless Assault: suffer 1 damage for +2 Damage?")){globalThis.damageHeroBy?.(h,1,'Reckless Assault');post+=2;notes.push('Reckless Assault +2 damage')}

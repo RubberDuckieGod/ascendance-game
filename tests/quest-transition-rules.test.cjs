@@ -999,3 +999,18 @@ test('Q048 reduces exactly one Bloom Root for a held Heartseed Ward or the disti
  source.campaign.c4FreeSpiritsAllied=true;assert.deepEqual(roots(source),[1,2,2]);
  source.partyQuestItems=[];assert.deepEqual(roots(source),[1,2,2]);
 });
+
+test('Q026 uses the printed solo Cache count and only a physically held Map damages one Q027 Relay Anchor',()=>{
+ const source={partyHeroes:['Aldric'],campaign:{c3SurveyNetworkRestored:true},partyQuestItems:[]};
+ const objectives=quest=>Object.values(rules.ironspineSurveyObjectives(source,quest)).map(row=>[row.loc,row.hp,row.max]);
+ assert.deepEqual(objectives('Q026'),[['L098',1,1]]);
+ assert.deepEqual(objectives('Q027'),[['L100',2,2],['L100',2,2]]);
+ source.partyQuestItems=[{id:'LT167',qty:0}];
+ assert.deepEqual(objectives('Q027'),[['L100',2,2],['L100',2,2]]);
+ source.partyQuestItems=['LT167'];
+ assert.deepEqual(objectives('Q027'),[['L100',1,2],['L100',2,2]]);
+ source.partyHeroes.push('Lyra');
+ assert.deepEqual(objectives('Q026'),[['L098',1,1],['L098',1,1]]);
+ assert.deepEqual(objectives('Q027'),[['L100',1,2],['L100',2,2],['L100',2,2]]);
+ assert.deepEqual(source.partyQuestItems,['LT167']);
+});

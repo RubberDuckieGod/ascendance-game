@@ -291,11 +291,13 @@ const hazardCombatKey='printedHazardCombat1070';
 const hazardCombatRows=g=>Object.values(g?.[hazardCombatKey]||{}).filter(row=>row.scope===R.scope(g));
 const hazardCombatActive=g=>hazardCombatRows(g).some(row=>row.stage==='combat');
 const hazardCombatOwns=(g,token)=>hazardCombatRows(g).some(row=>row.token===token);
+function armedArrows(g){
+ return hazardCombatRows(g).filter(row=>arrowsOfDead(row.cardId)&&row.stage==='combat'&&row.severity>=5&&!row.firstMove&&
+  Object.values(g.tiles).some(tile=>(tile.enemies||[]).some(enemy=>Number(enemy.hp)>0&&row.enemyIds.includes(enemy.roomEnemyId3301))));
+}
 function arrowsMove(g,from,to,{roadUsed=false}={}){
  if(!from||from===to||!g.tiles?.[to])return null;
- const ids=hazardCombatRows(g).filter(row=>arrowsOfDead(row.cardId)&&row.stage==='combat'&&row.severity>=5&&!row.firstMove&&
-  Object.values(g.tiles).some(tile=>(tile.enemies||[]).some(enemy=>Number(enemy.hp)>0&&row.enemyIds.includes(enemy.roomEnemyId3301))))
-  .map(row=>row.id);
+ const ids=armedArrows(g).map(row=>row.id);
  if(!ids.length)return null;
  const departure=g.tiles[from],road=!roadUsed&&departure?.id==='L052'&&departure.royalHighwayRound1063!==g.round;
  return {ids,cost:ids.length-Number(road),road};
@@ -310,12 +312,48 @@ function applyArrowsMoveState(g,moves){
 }
 function settleArrowsMove(g,hero,from,to,quote){
  if(!quote?.ids?.length||from===to||at(pos(g,hero))!==to)return false;
+ return recordArrowsMove(g,hero,from,quote,g.round);
+}
+function recordArrowsMove(g,hero,from,quote,round){
+ if(!g.tiles?.[from]||!quote?.ids?.length||![g.round,g.round-1].includes(round))return false;
  for(const row of hazardCombatRows(g)){
-  if(!row.firstMove&&quote.ids.includes(row.id))row.firstMove={hero,round:g.round};
+  if(!row.firstMove&&quote.ids.includes(row.id))row.firstMove={hero,round};
  }
- if(quote.road)g.tiles[from].royalHighwayRound1063=g.round;
+ if(quote.road&&round===g.round)g.tiles[from].royalHighwayRound1063=round;
  return true;
 }
+const evasiveCard='H002-007';
+function arrowsEvasiveChoices(g,cardUid,spent=0){
+ const hero='Lyra',unit=body(g,hero);
+ const card=g.lyraHand?.find(row=>row.uid===cardUid&&row.id===evasiveCard&&row.speed==='Reaction'&&row.cost===1);
+ if(!card||!living(g).includes(hero)||S.actionError(unit,{duringTurn:false})||
+    Number(unit.actions||0)-Number(unit.attackOnlyActions||0)-spent<1||!armedArrows(g).length)return [];
+ const W=enemyRules(),from=at(pos(g,hero));
+ const moves=H.perfectFinaleMoves(g,hero,1+spent).filter(move=>move.t.visited&&W.openRevealedConnection(g,from,move.key));
+ return [{id:'armor',label:'Gain +2 Armor against this Attack (1 Action)',cost:1},...moves.map(move=>({
+  id:'move:'+move.key,label:`Move to ${move.t.name} (${1+move.cost} Actions)`,from,to:move.key,cost:1+move.cost,
+  arrows:move.arrows||null,sureFooting:move.sureFooting,hazards:move.hazards,
+ }))];
+}
+function applyArrowsEvasive(g,cardUid,option,{log}={}){
+ const hero='Lyra',unit=body(g,hero),selected=arrowsEvasiveChoices(g,cardUid).find(move=>move.id===option.id);
+ if(!selected||selected.cost!==option.cost||selected.from!==option.from||selected.to!==option.to||
+    JSON.stringify(selected.arrows)!==JSON.stringify(option.arrows))return null;
+ const beforeActions=Number(unit.actions),index=g.lyraHand.findIndex(card=>card.uid===cardUid);
+ unit.actions-=selected.cost;
+ (g.lyraDiscard??=[]).push(g.lyraHand.splice(index,1)[0]);
+ if(selected.to){
+  const W=enemyRules(),terrain=typeof module==='object'&&module.exports?require('./merchant-terrain-rules-33627.js'):globalThis.ascMerchantTerrainRules33627;
+  if(selected.sureFooting)terrain.terrainFree(g,hero,g.tiles[selected.from],true);
+  const [x,y]=selected.to.split(',').map(Number);Object.assign(pos(g,hero),{x,y});unit.difficultPrepared=false;
+  settleMoveTax(g,selected.hazards);
+  W.heroMoved(g,hero,selected.from,{arrowsMove:selected.arrows,log});
+  H.entryPassives(g,[hero],selected.to,{}, {actor:hero,log},hero);
+  log?.(`Evasive Maneuver: Lyra moves to ${g.tiles[selected.to].name} for ${selected.cost} Actions.`);
+ }else log?.('Evasive Maneuver: Lyra gains +2 Armor against this Attack.');
+ return {beforeActions,afterActions:Number(unit.actions),to:selected.to||null};
+}
+
 
 const hazardFollowUp=g=>hazardCombatRows(g).find(row=>row.stage==='followup');
 const hazardBlocksFirstVisit=(g,record)=>hazardCombatRows(g).some(row=>row.serial===record.encounterSerial&&
@@ -785,5 +823,5 @@ function resolve(current,p,choices={},env={}){
   return {game:g,result:{changed:true,resourceChanged:true,heroChanged:true,fullStateChanged:true,combatChanged:spawned.length>0,spawned,messages,...(undertowProgress?{undertow:undertowProgress}:{}),...(actionCost?{actionCost}:{}),firstVisitTileKey:p.firstVisitTileKey||null,...(dragonHoard?{[dragonHoardField]:dragonHoard}:{})}};
  }catch(err){if(err?.choice)return {choice:err.choice};return {error:err?.error||String(err?.message||err)}}
 }
-return {supports,supported,resolve,arrowsOfDead,arrowsMove,arrowsMoveState,applyArrowsMoveState,settleArrowsMove,heatMiragePressure,regionalHazardCard,canonicalRegionalHazard,protectedHazard,hazardOwnerOptions,recordHazardOwnerChoice,hazardCombatActive,hazardCombatOwns,settleHazardCombat,hazardBlocksFirstVisit,hazardFollowUp,hazardFollowUpHero,completeHazardFollowUp,regionalPressure,pressureModifier,pressureLabel,undertow,undertowWaiting,continueUndertow,LOOT,lootLocationTags,forgottenKingCrownSource,availableFirstKingCrown,takeFirstKingCrown,preserveFirstKingCrown,preserve,hazardsAt,tax,settleMoveTax,clearHazard,moveHazard,dragonHoardField,settleDragonHoard,preserveDragonHoard,dragonHoardEncounterReady,beastEncounter,beastRewardKey,beastCombatActive,settleBeastRewards,claimBeastReward,beastRewardOffers,spiderWebs,clearSpiderWebs};
+return {supports,supported,resolve,arrowsOfDead,armedArrows,arrowsMove,arrowsMoveState,applyArrowsMoveState,settleArrowsMove,recordArrowsMove,arrowsEvasiveChoices,applyArrowsEvasive,heatMiragePressure,regionalHazardCard,canonicalRegionalHazard,protectedHazard,hazardOwnerOptions,recordHazardOwnerChoice,hazardCombatActive,hazardCombatOwns,settleHazardCombat,hazardBlocksFirstVisit,hazardFollowUp,hazardFollowUpHero,completeHazardFollowUp,regionalPressure,pressureModifier,pressureLabel,undertow,undertowWaiting,continueUndertow,LOOT,lootLocationTags,forgottenKingCrownSource,availableFirstKingCrown,takeFirstKingCrown,preserveFirstKingCrown,preserve,hazardsAt,tax,settleMoveTax,clearHazard,moveHazard,dragonHoardField,settleDragonHoard,preserveDragonHoard,dragonHoardEncounterReady,beastEncounter,beastRewardKey,beastCombatActive,settleBeastRewards,claimBeastReward,beastRewardOffers,spiderWebs,clearSpiderWebs};
 });

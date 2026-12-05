@@ -2774,6 +2774,11 @@ function postDamageCounterChoice1061(r,rn,ws,id,cmd,g,reject){
  rememberEnemyChoice1074(r,choice);offerEnemyChoice1074(r,rn,choice);
 }
 function commitPhaseReactions1061(game,job){
+ for(const play of job.lyraPlays1061?.values()||[]){
+  const evasive=play.evasive;
+  if(evasive?.confirmed&&evasive.option.arrows)
+   encounterEffects1070.recordArrowsMove(game,'Lyra',evasive.option.from,evasive.option.arrows,evasive.round);
+ }
  if(job.arcaneWardEntry1061)arcaneWard1061.sync(game,job.arcaneWardEntry1061.result.ward);
  if(job.steelLongswordRiposte1061)game[enemyWorld1074.steelLongswordRiposteField]=clone3301(job.steelLongswordRiposte1061.receipt);
  if(job.tooAngryToFall1061)game[tooAngryToFall1061.field]={...job.tooAngryToFall1061};
@@ -2946,10 +2951,54 @@ function validateImmediateBrace1061(job,before,next){
  return null;
 }
 function cancelEnemyChoices1074(r,rn,token,reason){for(const c of r.enemyChoices1074?.values()||[]){if(c.jobToken!==token||c.result||c.cancelled)continue;c.cancelled=true;for(const peer of r.clients)if(peer.role===c.resolverRole||peer.role===c.responderRole)send(peer,{type:'ENEMY_CHOICE_CANCELLED1074',room:rn,from:'SERVER',data:{id:c.id,reason}})}}
+function arrowsEvasiveChoice1061(r,rn,ws,id,cmd,g,job,reject){
+ const hero='Lyra',plays=job.lyraPlays1061??=new Map();
+ const answer=data=>send(ws,{type:'ENEMY_CHOICE_RESULT1074',room:rn,from:'SERVER',data:{id,hero,...data}});
+ if(job===r.enemyActivation1074){answer({optionId:'decline'});return}
+ if(cmd.lyraStage==='settle-evasive'){
+  const play=plays.get(cmd.cardUid),proof=play?.evasive,expected=proof&&{beforeActions:play.actionsBefore,
+   afterActions:play.actionsBefore-proof.option.cost,to:proof.option.to||null};
+  if(!proof||play.id!==cmd.priorId||play.enemyId!==cmd.sourceUid||!isDeepStrictEqual(expected,cmd.evasiveResult)){
+   reject('Evasive Maneuver requires the approved Move and its full saved Action cost.');return;
+  }
+  proof.confirmed=true;
+  answer({evasiveSettled:true});return;
+ }
+ const witness=cmd.evasiveProof,trial=clone3301(g),source=enemyWorld1074.find(trial,cmd.sourceUid,false);
+ const body=statusRules33627.body(trial,hero),card=heroCardZones3310(trial,hero).hand.find(row=>row.uid===cmd.cardUid&&row.id==='H002-007');
+ const actionsSpent=[...plays.values()].reduce((n,play)=>n+(play.evasive?.option.cost||1),0),actions=Number(body?.actions||0)-actionsSpent;
+ const decline=()=>answer({optionId:'decline'});
+ if(!witness||!source||!card||witness.actions!==actions||witness.from!==enemyWorld1074.key(statusRules33627.position(trial,hero))||
+    plays.has(cmd.cardUid)||statusRules33627.has(source.en,'Stunned')||statusRules33627.has(source.en,'Knocked Down')){decline();return}
+ const activation=`${enemyWorld1074.phaseToken(trial)}:${source.uid}:${Number(source.en.enemyState1074?.activationSerial||0)+1}`;
+ if(witness.activation!==activation||typeof witness.hitId!=='string'||!witness.hitId.startsWith(activation+'/')||
+    !/^[1-9]\d*$/.test(witness.hitId.slice(activation.length+1))){decline();return}
+ if(source.key!==witness.enemyKey){
+  const path=dragonfireOverwatch1061.enemyEntryRoute(trial,cmd.sourceUid,witness.route);
+  if(!path||path.at(-1)!==witness.enemyKey){decline();return}
+  source.t.enemies=source.t.enemies.filter(enemy=>enemy!==source.en);
+  (trial.tiles[witness.enemyKey].enemies??=[]).push(source.en);
+ }
+ const W=enemyWorld1074,context=W.context(trial,source.en),target=W.B.chooseTarget(context);
+ const distance=W.B.distance(context,witness.enemyKey,witness.from);
+ if(target?.id!==hero||!Number.isFinite(distance)||distance>W.B.attackRange(context,context.enemy,witness.enemyKey,witness.from,distance)){
+  decline();return;
+ }
+ const options=encounterEffects1070.arrowsEvasiveChoices(trial,cmd.cardUid,actionsSpent);
+ if(!options.length||[...r.enemyChoices1074.values()].some(choice=>choice.jobToken===job.token&&choice.evasive?.hitId===witness.hitId)){
+  decline();return;
+ }
+ const choice={id,hero,ability:'H002-007.Evasive',prompt:`${source.en.name} declares an Attack against Lyra. Evasive Maneuver — choose one.`,
+  options:[...options.map(({id,label})=>({id,label})),{id:'decline',label:'Decline Reaction'}],hand:[],jobToken:job.token,
+  resolverRole:job.resolverRole,lyraStage:'evasive',lyraCardUid:cmd.cardUid,lyraEnemy:cmd.sourceUid,lyraActionsBefore:actions,
+  evasive:{card,options,round:g.round,hitId:witness.hitId}};
+ rememberEnemyChoice1074(r,choice);offerEnemyChoice1074(r,rn,choice);
+}
 function lyraTimingChoice1061(r,rn,ws,id,cmd,g,reject){
  const job=equipmentReactionJob1061(r,ws,cmd,g),stage=cmd.lyraStage,hero='Lyra';
  const immediate=job===r.enemyActivation1074;
- if(!job||cmd.targetId!==hero||!['declare','feint','feint-discard','settle-counter'].includes(stage)){reject('Lyra’s Reaction requires the active rules worker and Attack window.');return}
+ if(!job||cmd.targetId!==hero||!['declare','feint','feint-discard','settle-counter','evasive','settle-evasive'].includes(stage)){reject('Lyra’s Reaction requires the active rules worker and Attack window.');return}
+ if(stage==='evasive'||stage==='settle-evasive'){arrowsEvasiveChoice1061(r,rn,ws,id,cmd,g,job,reject);return}
  const answer=(result={optionId:'decline'})=>send(ws,{type:'ENEMY_CHOICE_RESULT1074',room:rn,from:'SERVER',data:{id,hero,...result}});
  const source=enemyWorld1074.find(g,cmd.sourceUid)?.en;
  const zones=heroCardZones3310(g,hero),body=statusRules33627.body(g,hero),plays=job.lyraPlays1061??=new Map();
@@ -2982,7 +3031,8 @@ function lyraTimingChoice1061(r,rn,ws,id,cmd,g,reject){
  }
  const cardId=stage==='declare'?'H002-010':'H002-009';
  const card=zones.hand.find(entry=>entry.uid===cmd.cardUid&&entry.id===cardId&&entry.cost===1&&entry.speed==='Reaction');
- const available=Number(body?.actions||0)-Number(body?.attackOnlyActions||0)-plays.size;
+ const actionsSpent=[...plays.values()].reduce((n,play)=>n+(play.evasive?.option.cost||1),0);
+ const available=Number(body?.actions||0)-Number(body?.attackOnlyActions||0)-actionsSpent;
  if(!source||!card||available<1||Number(body?.hp||0)<=0||plays.has(card.uid)||statusRules33627.actionError(body,{duringTurn:false})){answer();return}
  const vampiricTurn=stage==='declare'?cmd.vampiricTurn1061:undefined;
  if(vampiricTurn!==undefined&&!uncannyReflexes1061.activeVampiricTurn(g,source,vampiricTurn,immediate)){
@@ -3009,7 +3059,7 @@ function lyraTimingChoice1061(r,rn,ws,id,cmd,g,reject){
  if(!options.length){answer();return}
  options.push({id:'decline',label:'Decline Reaction'});
  const choice={id,hero,ability:cardId,prompt,options,hand,jobToken:job.token,resolverRole:job.resolverRole,
-  lyraStage:stage,lyraCardUid:card.uid,lyraEnemy:cmd.sourceUid,lyraActionsBefore:Number(body.actions||0)-plays.size,
+  lyraStage:stage,lyraCardUid:card.uid,lyraEnemy:cmd.sourceUid,lyraActionsBefore:Number(body.actions||0)-actionsSpent,
   ...(stage==='declare'?{lyraUncannyCard:clone3301(card),vampiricTurn}:{})};
  rememberEnemyChoice1074(r,choice);offerEnemyChoice1074(r,rn,choice);
 }
@@ -3017,6 +3067,14 @@ function validateLyraTiming1061(job,next,{immediate=false}={}){
  for(const play of job?.lyraPlays1061?.values()||[]){
   const expected=play.settled?{...play.receipt,strike:play.settled.strike}:play.receipt;
   if(!isDeepStrictEqual(next.lyraTimingReceipts1061?.[play.id],expected))return 'The result did not settle Lyra’s selected Reaction.';
+  if(play.evasive){
+   const {confirmed,card,round,option}=play.evasive,zones=heroCardZones3310(next,'Lyra');
+   const discarded=zones.discard.find(held=>held.uid===card.uid);
+   const projected=encounterEffects1070.arrowsMoveState(next);
+   if(!confirmed||!isDeepStrictEqual(discarded,card)||[...zones.hand,...zones.deck].some(held=>held.uid===card.uid)||
+      option.arrows?.ids.some(id=>!isDeepStrictEqual(projected[id],{hero:'Lyra',round})))
+    return 'Evasive Maneuver must pay, discard and settle the approved voluntary Move.';
+  }
   if(play.uncannyCard){
    const zones=heroCardZones3310(next,'Lyra');
    const matches=[...zones.hand,...zones.discard,...zones.deck].filter(card=>card.uid===play.uncannyCard.uid);
@@ -3282,6 +3340,14 @@ function enemyChoiceCommand1074(r,rn,ws,type,cmd){
  if(!option||cardUid&&!c.hand.some(x=>x.uid===cardUid)||(option?.requiresCard||/^discard$/i.test(option?.id||''))&&c.hand.length&&!cardUid){reject('Choose an offered option and one of the offered cards when required.');return}
  if(c.result){if(c.result.optionId!==cmd.optionId||c.result.cardUid!==cardUid){reject('This Enemy choice was already answered.');return}send(ws,{type:'ENEMY_CHOICE_RESPONSE_ACK1074',room:rn,from:'SERVER',data:{id,duplicate:true}});return}
  const result={id:c.forwardId||id,hero:c.hero,ability:c.ability,optionId:option.id,cardUid,fallback:c.fallback,answeredBy:ws.role,canonical:!!c.canonical};
+ if(c.evasive&&option.id!=='decline'){
+  const phase=r.phaseTxn3320,plays=phase?.lyraPlays1061;
+  const selected=c.evasive.options.find(entry=>entry.id===option.id);
+  if(!selected||phase?.token!==c.jobToken||!plays||plays.has(c.lyraCardUid)){reject('This Evasive Maneuver is no longer available.');return}
+  plays.set(c.lyraCardUid,{id,enemyId:c.lyraEnemy,actionsBefore:c.lyraActionsBefore,
+   evasive:{card:c.evasive.card,round:c.evasive.round,option:selected},receipt:{cardUid:c.lyraCardUid,optionId:option.id,discardUid:null}});
+  result.evasiveOption=selected;
+ }
  if(c.lyraStage&&['stealth','counter','expose','discard'].includes(option.id)){
   const stageJob=r.enemyActivation1074||r.phaseTxn3320,plays=stageJob?.lyraPlays1061;
   if(!plays||stageJob.token!==c.jobToken||plays.has(c.lyraCardUid)){reject('This Lyra Reaction has already been settled.');return}
@@ -4633,7 +4699,7 @@ function mergeCanonicalExploration3305(r,incoming){
  return incoming;
 }
 function firstNValidPool3305(g,valid,n=2){const out=[];for(const t of (g.pool||[])){if(valid.has(exploreCardKey3305(t))){out.push(t);if(out.length>=n)break}}return out}
-function checksAuthoredExploreRoute3305(g,id){return q004Journal1061.active(g)||id==='L012'||id==='L006'&&captainsOrders1061.active(g)||g.campaign?.currentQuest==='Q003'&&id==='L049'||g.campaign?.currentQuest==='Q009'&&['L009','L023'].includes(id)||g.campaign?.currentQuest==='Q035'&&['L122','L123'].includes(id)||g.campaign?.currentQuest==='Q038'&&['L132','L138'].includes(id)||g.campaign?.currentQuest==='Q039'&&id==='L139'||g.campaign?.currentQuest==='Q045'&&id==='L155'||g.campaign?.currentQuest==='Q047'&&locationQuest33627.q047RouteLocations.includes(id)||id==='L216'&&['Q063','Q064'].includes(g.campaign?.currentQuest);}
+function checksAuthoredExploreRoute3305(g,id){return q004Journal1061.active(g)||id==='L012'||id==='L006'&&captainsOrders1061.active(g)||g.campaign?.currentQuest==='Q003'&&id==='L049'||g.campaign?.currentQuest==='Q009'&&['L009','L023'].includes(id)||g.campaign?.currentQuest==='Q027'&&id==='L100'||g.campaign?.currentQuest==='Q035'&&['L122','L123'].includes(id)||g.campaign?.currentQuest==='Q038'&&['L132','L138'].includes(id)||g.campaign?.currentQuest==='Q039'&&id==='L139'||g.campaign?.currentQuest==='Q045'&&id==='L155'||g.campaign?.currentQuest==='Q047'&&locationQuest33627.q047RouteLocations.includes(id)||id==='L216'&&['Q063','Q064'].includes(g.campaign?.currentQuest);}
 function drawLocation3305(r,hero,cmd){
  const g=gameFromRoom3300(r);ensureExploreStore3305(r);if(r.explorePending3305[hero])return {error:'This Hero already has a room-owned prompt pending.'};
  const valid=new Set((Array.isArray(cmd.validTileIds)?cmd.validTileIds:[]).map(String).filter(id=>q004Journal1061.available(g,id)&&locationQuest33627.q056BeaconVaultAvailable(g,id)&&locationQuest33627.q059LocationAvailable(g,id)&&locationQuest33627.q063LocationAvailable(g,id)&&locationQuest33627.q034PerchAvailable(g,id)&&locationQuest33627.q035LocationAvailable(g,id)&&locationQuest33627.q038LocationAvailable(g,id)&&locationQuest33627.q047LocationAvailable(g,id)));
@@ -6999,7 +7065,8 @@ wss.on('connection',ws=>{
    const furyCombat=garrukFury1061.qualifies(g,hero);
    const vampiricCombat=Array.isArray(cmd.enemyEvents1074)&&cmd.enemyEvents1074.some(event=>enemyWorld1074.vampiricLongsword(g,event?.attack?.attackerId));
    const dragonStrike=Array.isArray(cmd.enemyEvents1074)&&cmd.enemyEvents1074.some(event=>event?.attack?.dragonStrike1061!==undefined);
-   const firstDamageEquipment=!!cmd.enemyEvents1074?.length&&party3300(g).some(h=>enemyWorld1074.steelWarhammer(g,h)||enemyWorld1074.steelBattleAxe(g,h));
+   const firstDamageEquipment=!!cmd.enemyEvents1074?.length&&party3300(g).some(h=>
+    enemyWorld1074.steelWarhammer(g,h)||enemyWorld1074.steelBattleAxe(g,h)||enemyWorld1074.defenderSwordGrip(g,h)==='two-handed');
    const journalAttack=Array.isArray(cmd.enemyEvents1074)&&cmd.enemyEvents1074.some(event=>q004Journal1061.isOpeningScout(g,enemyMap3301(g).get(event.enemyId)?.enemy));
    const chiefBefore=g[q004Journal1061.chiefField];
    const chiefAttack=!!chiefBefore&&!chiefBefore.defeat&&Array.isArray(cmd.enemyEvents1074)&&cmd.enemyEvents1074.some(event=>

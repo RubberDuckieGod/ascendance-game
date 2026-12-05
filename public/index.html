@@ -2578,7 +2578,7 @@ function accepts(a,b){let bt=envTerms(b);return (a.can||[]).some(x=>bt.includes(
 function originCompatible(origin,newTile){const rules=window.ascLocationQuestRules33627;return accepts(origin,newTile)||rules?.q009RouteLink(g,origin,newTile)||rules?.q038RouteLink(g,origin,newTile)||rules?.q047RouteLink(g,origin,newTile)||rules?.q055RouteLink(g,origin,newTile)||rules?.q060RouteLink(g,origin,newTile)}
 function displayedRequiredConnection(t){if(g.campaign?.currentQuest==='Q003'&&t.id==='L049')return 'Ancient Ruins';if(g.campaign?.currentQuest==='Q047'&&t.id==='L159')return 'Reveal Briar Descent, Choking Rootway, and Spore Cavern';if(g.campaign?.currentQuest==='Q047'&&t.id==='L160')return 'Reach Bloom Gate, then connect here';return window.ascLocationQuestRules33627?.q060RouteLink(g,'L198',t)?'Leviathan Heart':t.required||'—'}
 function requiredSatisfied(t,x,y,e,origin){
- const rules=window.ascLocationQuestRules33627,route=rules?.q003PortalRequiredConnection(g,t,x,y,e,origin)??rules?.caveEntranceRequiredConnection(g,t,x,y,e,origin)??rules?.q009RouteRequiredConnection(g,t,x,y,e,origin)??rules?.q055RequiredConnection(g,t,x,y,e)??rules?.q059RequiredConnection(g,t,x,y,e)??rules?.q060RequiredConnection(g,t,x,y,e)??rules?.q035RequiredConnection(g,t,x,y,e)??rules?.q039RequiredConnection(g,t,x,y,e)??rules?.q045RequiredConnection(g,t,x,y,e)??rules?.q047RequiredConnection(g,t,x,y,e)??rules?.crownshardVaultRequiredConnection(g,t,x,y,e);
+ const rules=window.ascLocationQuestRules33627,route=rules?.q003PortalRequiredConnection(g,t,x,y,e,origin)??rules?.caveEntranceRequiredConnection(g,t,x,y,e,origin)??rules?.q009RouteRequiredConnection(g,t,x,y,e,origin)??rules?.q027RelayVaultRequiredConnection(g,t,x,y,e)??rules?.q055RequiredConnection(g,t,x,y,e)??rules?.q059RequiredConnection(g,t,x,y,e)??rules?.q060RequiredConnection(g,t,x,y,e)??rules?.q035RequiredConnection(g,t,x,y,e)??rules?.q039RequiredConnection(g,t,x,y,e)??rules?.q045RequiredConnection(g,t,x,y,e)??rules?.q047RequiredConnection(g,t,x,y,e)??rules?.crownshardVaultRequiredConnection(g,t,x,y,e);
  if(route!=null)return route;
  if(!t.required)return true;
  for(let d of DIR){if(!e[d])continue;let [dx,dy]=V[d],n=g.tiles[key(x+dx,y+dy)];if(n&&(n.name===t.required||envTerms(n).includes(t.required)))return true}
@@ -4524,11 +4524,26 @@ async function lyraFeintAfterAttack1061(enemy,{before,after,damage}){
  log(`Feint: Lyra draws ${draw.drawn.length} card${draw.drawn.length===1?'':'s'} and discards ${discard.name}.`);
  lyraTimingReceipt1061(selection,card);
 }
-async function lyraDeclaredReactionWindow(enemy){
+async function lyraArrowsEvasive1061(enemy,card,effectiveRange){
+ const answer=await chooseLyraTiming1061({lyraStage:'evasive',enemy,cardUid:card.uid});
+ if(!answer.evasiveOption)return null;
+ const rules=window.ascEncounterEffects1070,result=rules.applyArrowsEvasive(g,card.uid,answer.evasiveOption,{log});
+ if(!result)throw Error('Lyra’s approved Evasive Maneuver no longer matches the active Enemy Attack.');
+ const settled=await chooseLyraTiming1061({lyraStage:'settle-evasive',enemy,cardUid:card.uid,priorId:answer.id,evasiveResult:result});
+ if(!settled.evasiveSettled)throw Error('The room did not confirm Lyra’s Evasive Maneuver.');
+ lyraTimingReceipt1061(answer,card);
+ if(!result.to)return {ended:false,armorBonus:2,attackPenalty:0,smoke:false};
+ const source=findE(enemy),outOfRange=!source||distance(source.x,source.y,g.lyra.x,g.lyra.y)>Number(effectiveRange??enemy.range);
+ return {ended:outOfRange||!heroCanBeEnemyTarget('Lyra'),armorBonus:0,attackPenalty:0,smoke:false};
+}
+async function lyraDeclaredReactionWindow(enemy,effectiveRange){
  const uncanny=await lyraUncannyDeclared1061(enemy);
  if(uncanny)return {ended:false,armorBonus:0,attackPenalty:0,smoke:false,...uncanny};
+ const ambushRoom=mpMode==='remote'&&mpRoom&&['Enemy Phase','World Phase'].includes(g.phase)&&window.ascEncounterEffects1070?.armedArrows(g).length;
+ const ambushCard=ambushRoom&&lyraTimingCard1061('H002-007');
+ if(ambushCard){const result=await lyraArrowsEvasive1061(enemy,ambushCard,effectiveRange);if(result)return result}
  let opts=[];
- let ev=findLyraCard('Evasive Maneuver');if(ev&&g.lyra.actions>=ev.cost)opts.push(ev);
+ let ev=findLyraCard('Evasive Maneuver');if(!ambushRoom&&ev&&g.lyra.actions>=ev.cost)opts.push(ev);
  let sm=findLyraCard('Smoke Bomb');if(sm&&g.lyra.actions>=sm.cost)opts.push(sm);
  let va=findLyraCard('Vanish Without a Trace');if(va&&g.lyra.actions>=va.cost)opts.push(va);
  if(!opts.length)return {ended:false,armorBonus:0,attackPenalty:0,smoke:false};
@@ -5282,7 +5297,7 @@ function baseMaxHp321(hero){if(isRuntimeHero(hero))return runtimeHeroState(hero)
 const _heroMaxHp321=heroMaxHp;heroMaxHp=function(hero){return baseMaxHp321(hero)+(hasEq321(hero,'EQ097')?2:0)};
 function allySame321(hero){let p=heroPos(hero);return partyHeroes().some(h=>h!==hero&&!heroDefeated(h)&&heroPos(h).x===p.x&&heroPos(h).y===p.y)}
 function spearAlly321(hero){let p=heroPos(hero);return partyHeroes().some(h=>h!==hero&&!heroDefeated(h)&&heroPos(h).x===p.x&&heroPos(h).y===p.y&&equippedDefinitions(h).some(e=>['Spear','Polearm'].includes(e.family)))}
-function equipmentConditionalArmor321(hero){let n=0;if(hasEq321(hero,'EQ005')&&allySame321(hero))n++;if(hasEq321(hero,'EQ009')&&g.equipped?.[hero]?.Shield)n++;if(hasEq321(hero,'EQ031')&&spearAlly321(hero))n++;if(hasEq321(hero,'EQ102')&&heroHp321(hero)<=5)n++;if(hasEq321(hero,'EQ117')&&allySame321(hero))n++;return n+(globalThis.ascStatusRules33627?.carriedRelicArmor(g,hero)||0)}
+function equipmentConditionalArmor321(hero){let n=0;if(hasEq321(hero,'EQ005')&&allySame321(hero))n++;if(globalThis.ascEnemyWorld1074?.defenderSwordGrip(g,hero)==='shield')n++;if(hasEq321(hero,'EQ031')&&spearAlly321(hero))n++;if(hasEq321(hero,'EQ102')&&heroHp321(hero)<=5)n++;if(hasEq321(hero,'EQ117')&&allySame321(hero))n++;return n+(globalThis.ascStatusRules33627?.carriedRelicArmor(g,hero)||0)}
 const _equipmentArmor321=equipmentArmor;equipmentArmor=function(hero){return _equipmentArmor321(hero)+equipmentConditionalArmor321(hero)};
 function enemyTags321(e){return String([e?.type,e?.family,e?.traits,e?.name].flat().join(' ')).toLowerCase()}
 function equipmentAttackContext321(hero,e){let ids=eqIds321(hero),tags=enemyTags321(e),b=0,ignore=0,post=0;

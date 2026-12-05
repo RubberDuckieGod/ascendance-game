@@ -208,6 +208,15 @@ function partyHoldsQuestItem(game,id){
  return (game.partyQuestItems||[]).some(item=>typeof item==='string'?item===id:
   item?.id===id&&(item.qty==null||Number(item.qty)>0));
 }
+function ironspineSurveyObjectives(game,quest){
+ if(!['Q026','Q027'].includes(quest))return null;
+ const cache=quest==='Q026',loc=cache?'L098':'L100',max=cache?1:2;
+ const count=(cache?2:3)-Number(party(game).length===1);
+ const damaged=!cache&&partyHoldsQuestItem(game,'LT167');
+ return Object.fromEntries(Array.from({length:count},(_,index)=>[
+  `${loc}#${index}`,{loc,hp:damaged&&index===0?1:max,max}
+ ]));
+}
 const eldergroveObjectiveSetup={
  Q041:{loc:'L145',hp:1,count:3},
  Q042:{loc:'L146',hp:2,count:3},
@@ -904,9 +913,9 @@ function validate(before,proposed,command={}){
  if(veiledSanctum)preserved.genericQuest=veiledSanctum.quest;
  if(mountainHeart){preserved.c34Quest=mountainHeart.quest;preserved.c3Instability=mountainSetup.instability}
  if(hollowBloom){preserved.c34Quest=hollowBloom.quest;preserved.c4Blight=bloomSetup.blight}
- const eldergrove=eldergroveObjectives(before,quest);
- if(eldergrove)preserved.c34Quest={id:quest,resolved:false,counters:{},
-  flags:{optional:{},transformed:false,revealed:{[startingLocation(quest)]:true}},objectives:eldergrove};
+ const campaignObjectives=ironspineSurveyObjectives(before,quest)||eldergroveObjectives(before,quest);
+ if(campaignObjectives)preserved.c34Quest={id:quest,resolved:false,counters:{},
+  flags:{optional:{},transformed:false,revealed:{[startingLocation(quest)]:true}},objectives:campaignObjectives};
  if(breakwater){
   preserved.c56Quest=breakwater.quest;preserved.c5Doomtide=breakwaterPlan.doomtide;
   if(breakwaterPlan.stormgateFlooded)preserved.c5StormgateFlooded=true;
@@ -949,5 +958,5 @@ function validate(before,proposed,command={}){
  delete state.pending;state.pending={pLoc:null,pSearch:null,pEnc:null,selected:null};
  return {state,replacements:expected.replacements,quest,fromQuest:from};
 }
-return {version:'3.36.26',available,ironhavenChapterExit,chapterContinuation,applyChapterContinuation,deadlineSpent,worldEventAdvance,starting,startingLocation,veiledSanctumSetup,mountainHeartSetup,eldergroveObjectives,hollowBloomSetup,breakwaterSetup,cathedralSetup,maelstromSetup,beaconSetup,chainsSetup,highTideSetup,shatteredDeepSetup,drownedTideSetup,finishDrownedTideDefeat,validateDrownedTideOutcome,applyOpeningStatuses,maxHealth,setupMaxHealth:specMaxForSetup,canonicalResources,settlePermanentDeaths,stageFailedAttemptReset,applySetupFates,applyShardSetup,sealStartingItems,startingItemsSettled,applySetupBenefits,applySetupPropagation,validate,persistent:[...persistent]};
+return {version:'3.36.26',available,ironhavenChapterExit,chapterContinuation,applyChapterContinuation,deadlineSpent,worldEventAdvance,starting,startingLocation,veiledSanctumSetup,mountainHeartSetup,ironspineSurveyObjectives,eldergroveObjectives,hollowBloomSetup,breakwaterSetup,cathedralSetup,maelstromSetup,beaconSetup,chainsSetup,highTideSetup,shatteredDeepSetup,drownedTideSetup,finishDrownedTideDefeat,validateDrownedTideOutcome,applyOpeningStatuses,maxHealth,setupMaxHealth:specMaxForSetup,canonicalResources,settlePermanentDeaths,stageFailedAttemptReset,applySetupFates,applyShardSetup,sealStartingItems,startingItemsSettled,applySetupBenefits,applySetupPropagation,validate,persistent:[...persistent]};
 });
