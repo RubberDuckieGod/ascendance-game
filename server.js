@@ -771,7 +771,7 @@ function pendingLastCitadelOwner1061(r,g){
 function allHeroesFinished3300(r){
  const t=ensureTurnAuthority3300(r),g=gameFromRoom3300(r);if(!t||!g||t.phase!=='Hero Phase'||t.resolving)return false;
  if(pendingLastCitadelOwner1061(r,g))return false;
- if(g.campaign?.downtime===true||resourceRollPending1058(g)||questRewards33622.mountainHeartReady(g)||questRewards33622.hollowBloomReady(g)||questRewards33622.drownedTideReady(g)||questRewards33622.fallenSunReady(g))return false;
+ if(g.campaign?.downtime===true||resourceRollPending1058(g)||questRewards33622.veiledCrownReady(g)||questRewards33622.mountainHeartReady(g)||questRewards33622.hollowBloomReady(g)||questRewards33622.drownedTideReady(g)||questRewards33622.fallenSunReady(g))return false;
  const crossing=encounterEffects1070.hazardFollowUp(g);
  if(crossing&&encounterEffects1070.hazardFollowUpHero(g,crossing))return false;
  if(scoutPatrol1061.watchtowerPending(g))return false;
@@ -814,7 +814,7 @@ function settleQ001Victory1079(r,rn){
 }
 function placedObjectiveVictoryReady1061(g){
  return (locationQuest33627.beaconVictory(g)||q004Journal1061.chiefVictory(g)||q005Supply1061.victory(g)||
-  partyResourceSources1058.caravanAmbushVictory(g)||partyResourceSources1058.questLedgerVictory(g)||enemyWorld1074.q024SovereignVictory(g))&&party3300(g).some(hero=>!heroDefeated3300(g,hero));
+  partyResourceSources1058.caravanAmbushVictory(g)||partyResourceSources1058.questLedgerVictory(g))&&party3300(g).some(hero=>!heroDefeated3300(g,hero));
 }
 
 function settlePlacedObjectiveVictory1061(r,rn,actor){
@@ -826,8 +826,7 @@ function settlePlacedObjectiveVictory1061(r,rn,actor){
  const state=clone3301(r.latestState),game=state.game,outcome=clone3301(game),campaign=outcome.campaign;
  const quest=campaign.currentQuest;
  const day=Number(campaign.day||1),event={Q003:'WE001',Q004:'WE002',Q005:'WE002',Q013:'WE005',Q017:'WE006'}[quest];
- const finalDay=quest==='Q024'||campaign.activeEvent===event&&day>=(quest==='Q003'?5:6);
- if(quest==='Q024')campaign.campaignEnded=true;
+ const finalDay=campaign.activeEvent===event&&day>=(quest==='Q003'?5:6);
  if(quest==='Q003'){
   campaign.q003.resolved=true;campaign.q003RewardClaimed=true;
   const effects=campaign.effects??=[];
@@ -852,7 +851,7 @@ function settlePlacedObjectiveVictory1061(r,rn,actor){
  game.campaign=campaign;
  if(finalDay&&masterworksDowntimeCapability1061.enabled(game)&&questTransition33626.settlePermanentDeaths(game).error)return false;
  const victoryText={Q003:'Fallen Watchtower is clear and the Beacon is lit.',Q004:'Goblin War Camp revealed and the War Chief defeated.',Q005:'All Supply Crates destroyed and the Goblin War Chief defeated.',
-  Q013:'Both Survivors rescued and the Black Wax Seal recovered from the Veiled Agent.',Q017:'Quiet Crown Supply Network Destroyed.',Q024:'Campaign II Victory — Wardens of Valewatch unlocked.'}[quest];
+  Q013:'Both Survivors rescued and the Black Wax Seal recovered from the Veiled Agent.',Q017:'Quiet Crown Supply Network Destroyed.'}[quest];
  (game.adventureLog??=[]).unshift(`${quest} COMPLETE — ${victoryText}`);
  const signet=reward.receipt.q005WarChiefSignet1061;
  if(signet?.status==='awarded')game.adventureLog.unshift(`${signet.hero} gains LT093 — War Chief’s Signet.`);
@@ -860,7 +859,7 @@ function settlePlacedObjectiveVictory1061(r,rn,actor){
  const previous={latestState:r.latestState,resourceSeq3310:r.resourceSeq3310,revision:r.revision,goldLedger1067:r.goldLedger1067,
   goldContext1067:r.goldContext1067,combatResourceRebase1075:r.combatResourceRebase1075};
  r.latestState=state;r.revision++;r.resourceSeq3310++;
- r.goldContext1067={source:'Quest reward',cardId:quest,detail:quest==='Q003'?'Watchtower Beacon victory':quest==='Q024'?'Veiled Sovereign victory':quest==='Q013'?'Caravan rescue':quest==='Q017'?'Guildhall escape':'War Camp victory'};
+ r.goldContext1067={source:'Quest reward',cardId:quest,detail:quest==='Q003'?'Watchtower Beacon victory':quest==='Q013'?'Caravan rescue':quest==='Q017'?'Guildhall escape':'War Camp victory'};
  r.combatResourceRebase1075=null;
  state.resourceAuthority3310={version:ROOM_RESOURCE_VERSION_3310,seq:r.resourceSeq3310};game.resourceAuthority3310={...state.resourceAuthority3310};
  if(!saveRoomState(rn,state)){Object.assign(r,previous);return false;}
@@ -6076,6 +6075,7 @@ function applyResources3310(g,res,actor){
  if(actor)locationQuest33627.constrainQ002ManifestResources(g,res);
  if(actor)q012Banner1061.constrain(g,res);
  if(actor)q012Banner1061.constrainTrophyResources(g,res,{allowCarriedChanges:true});
+ if(actor)questRewards33622.constrainCrownFragment(g,res);
  if(actor)preserveSabotageCharges1061(g,res);
  if(actor){owlbearFletching1061.preserveStock(g,res,actor);goblinbaneOil1061.preserveStock(g,res,actor);wargHunterSalve1061.preserveStock(g,res,actor)}
  if(actor&&res.abilityCooldowns33621)mechanics33621.applyCooldowns(g,res.abilityCooldowns33621,actor);
@@ -6448,7 +6448,7 @@ function commitCompatibilityPatch3322(r,rn,ws,base,proposed){
  const priorCampaign=gameFromRoom3300(r)?.campaign,proposedCampaign=proposed.game.campaign;
  if(priorCampaign?.currentQuest==='Q024'&&priorCampaign.questStatus?.Q024!=='Completed'&&
     (proposedCampaign?.questStatus?.Q024==='Completed'||proposedCampaign?.lastQuestOutcome?.quest==='Q024'&&proposedCampaign.lastQuestOutcome.outcome==='Completed'))
-  return {ok:false,reason:'The room records the Warden’s Signet after confirming the Crown Wards and Veiled Sovereign defeat.'};
+  return {ok:false,reason:'The room records the Crown choice and Warden’s Signet after confirming the Crown Wards and Veiled Sovereign defeat.'};
 
  if(priorCampaign?.afterQuestExplore32920?.active===true&&proposedCampaign?.downtime===true&&
     (firstVisitCache1061.waiting(gameFromRoom3300(r))||Object.values(r.explorePending3305||{}).some(p=>firstVisitCache1061.identify(gameFromRoom3300(r),p)))){
@@ -6657,6 +6657,8 @@ function commitQuestRetreat1061(r,rn,ws,cmd){
  return {outcome};
 }
 const finaleChoiceCommands={
+ Q024_VEILED_CROWN_CHOICE:{name:'Veiled Crown',reason:'veiled-crown-choice',
+  receipt:questRewards33622.veiledCrownChoiceReceipt,finish:questRewards33622.finishVeiledCrown},
  Q036_MOUNTAIN_HEART_CHOICE:{name:'Mountain Heart',reason:'mountain-heart-choice',
   receipt:questRewards33622.mountainHeartChoiceReceipt,finish:questRewards33622.finishMountainHeart},
  Q048_HOLLOW_BLOOM_CHOICE:{name:'Hollow Bloom',reason:'hollow-bloom-choice',
@@ -10974,7 +10976,7 @@ wss.on('connection',ws=>{
     send(ws,{type:'ROUND_RESOLVE_REJECTED',room:rn,from:'SERVER',data:{reason:'The room settles Q005 after the War Chief defeat. Reload the latest rules and retry this round.',turn:turnPublic3300(r)}});return;
    }
    if(priorGame.campaign?.currentQuest==='Q024'&&priorGame.campaign.questStatus?.Q024!=='Completed'&&resolvedGame.campaign?.questStatus?.Q024==='Completed'){
-    send(ws,{type:'ROUND_RESOLVE_REJECTED',room:rn,from:'SERVER',data:{reason:'The room awards the Warden’s Signet after confirming the Veiled Sovereign defeat.',turn:turnPublic3300(r)}});return;
+    send(ws,{type:'ROUND_RESOLVE_REJECTED',room:rn,from:'SERVER',data:{reason:'Choose the Veiled Crown’s fate after the room confirms the Veiled Sovereign defeat.',turn:turnPublic3300(r)}});return;
    }
    const finaleDefeat=!failedQuestReset3302&&verifiedFinalePhaseDefeat1061(priorGame,resolvedGame,phaseJob);
    const q024PhaseError=!failedQuestReset3302&&(enemyWorld1074.q024ValidatePhase(priorGame,resolvedGame,finaleDefeat)||

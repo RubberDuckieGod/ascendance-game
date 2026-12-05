@@ -6577,14 +6577,14 @@ test('EN040 Smoke Bomb authenticates the stationary Reaction without consuming t
  }
 });
 
-test('Q024 room spends the last Crown Ward Action and actual E050 defeat earns one Warden’s Signet across restart',async()=>{
- const Rewards=require('../public/quest-rewards-rules-33622.js'),name='WARDENS-SIGNET-EXACT';
+for(const choice of ['Destroy','Seal'])test(`Q024 room ${choice} choice after the paid Ward and E050 defeat persists the Signet and exact LT165 stock`,async()=>{
+ const Rewards=require('../public/quest-rewards-rules-33622.js'),name='Q024-CROWN-'+choice.toUpperCase();
  const seeded=fixture('E050',{enemy:{hp:15,armor:0},setup(g){
   Object.assign(g.campaign,{currentQuest:'Q024',activeEvent:'WE008',day:4,
    questStatus:{Q023:'Completed',Q024:'Available'},history:[{quest:'Q023',event:'WE008',outcome:'Completed',day:3}]});
   g.partyHeroes=['Aldric','Lyra'];g.activeHero='Aldric';g.actions=3;g.gold=20;
   g.equipped.Aldric.Weapon='EQ019';
-  g.equipmentDecks={Rare:[],Legendary:['EQ125','EQ126']};g.lootDeck=['LT031','LT166'];
+  g.equipmentDecks={Rare:[],Legendary:['EQ125','EQ126']};g.lootDeck=['LT031','LT165','LT166'];
   g.campaign.genericQuest={id:'Q024',resolved:false,counters:{wards:1,wardHp:1,wardHealth:[0,0,1],haleStrain:3},
    flags:{setup:true,sovereignSurge:true}};
   Object.assign(g.tiles['0,0'],{id:'L087',name:'Veiled Sanctum',revealed:true});
@@ -6595,10 +6595,11 @@ test('Q024 room spends the last Crown Ward Action and actual E050 defeat earns o
  for(const player of [a,b])await player.wait(player.send('JOIN',{}),message=>message.type==='ROOM_STATE');
  assert.equal((await a.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
  const before=(await a.canonical()).data,starting=before.game;
+ const choose=(player,args)=>player.wait(player.send('Q024_VEILED_CROWN_CHOICE',args),m=>m.data?.id===args.id&&/_(ACK|REJECTED)$/.test(m.type));
  assert.equal(starting.actions,3);
  assert.equal(starting.campaign.genericQuest.counters.wardHp,1);
  assert.equal(Rewards.recognizedWardens(starting),false);
- assert.deepEqual(starting.lootDeck,['LT031']);
+ assert.deepEqual(starting.lootDeck,['LT031','LT165']);
  const forged=copy(before),f=forged.game.campaign;
  f.questStatus.Q024='Completed';f.lastQuestOutcome={quest:'Q024',outcome:'Completed',day:4};
  f.history.push({...f.lastQuestOutcome,event:'WE008'});
@@ -6626,19 +6627,40 @@ test('Q024 room spends the last Crown Ward Action and actual E050 defeat earns o
  assert.equal(hit.event.afterDamage,15);
  const defeated=await a.rpc('COMBAT_COMMAND','',{id:'actual-sovereign-defeat',changes:hit.changes,enemyEvents1074:[hit.event]});
  assert.equal(defeated.type,'COMBAT_COMMAND_ACK',defeated.data.reason);
+ const ready=await a.canonical();
+ assert.equal(ready.data.game.campaign.questStatus.Q024,'Available');
+ assert.equal(Rewards.veiledCrownReady(ready.data.game),true);
+ assert.equal(Rewards.recognizedWardens(ready.data.game),false);
+ const ending={id:'crown-ending',choice,baseRevision:ready.revision,campaignId:ready.data.game.campaign.instanceId32537,
+  questEpoch33626:ready.data.game.questTransitionAuthority33626?.epoch??0};
+ assert.match((await choose(b,ending)).data.reason,/room host/);
+ assert.match((await choose(a,{...ending,baseRevision:ending.baseRevision-1})).data.reason,/room changed/i);
+ fs.mkdirSync(blocker);
+ try{assert.match((await choose(a,ending)).data.reason,/could not be saved/)}finally{fs.rmdirSync(blocker)}
+ assert.equal(Rewards.veiledCrownReady((await a.canonical()).data.game),true);
+ const chosen=await choose(a,ending);
+ assert.equal(chosen.type,'Q024_VEILED_CROWN_CHOICE_ACK',chosen.data.reason);
  const won=await b.wait(0,event=>event.type==='STATE'&&event.data.game.campaign.questStatus.Q024==='Completed');
  const game=won.data.game;
  assert.equal(game.campaign.campaignEnded,true);
  assert.equal(game.campaign.downtime,true);
  assert.equal(Rewards.recognizedWardens(game),true);
  assert.deepEqual(game.partyQuestItems,['LT166']);
- assert.deepEqual(game.lootDeck,['LT031']);
+ assert.equal(game.campaign.c2CrownOutcome,choice);
+ const fragmentRows=state=>Object.entries(state.inventory).flatMap(([hero,rows])=>rows.filter(row=>row.id==='LT165').map(row=>[hero,row.qty]));
+ const owned=choice==='Destroy'?[['Aldric',1]]:[],stock=choice==='Destroy'?['LT031']:['LT031','LT165'];
+ assert.deepEqual(game.lootDeck,stock);
+ assert.deepEqual(fragmentRows(game),owned);
  assert.equal(game.gold,20);
  assert.equal(game.reputation,3);
  assert.equal(game.xp.Lyra,300);
  const receipt=Object.values(game.campaign.questRewardReceipts33622).find(receipt=>receipt.quest==='Q024');
  assert.deepEqual(receipt.questItems,['LT166']);
  assert.equal(receipt.q024Wardens1061.source,'sovereign-victory');
+ assert.equal(receipt.veiledCrownChoice,choice);
+ assert.deepEqual(receipt.q024CrownFragment1061,choice==='Destroy'?{item:'LT165',status:'awarded',hero:'Aldric'}:undefined);
+ assert.equal((await choose(a,ending)).data.duplicate,true);
+ assert.match((await choose(a,{...ending,id:'other-ending',choice:choice==='Seal'?'Destroy':'Seal'})).data.reason,/already recorded/);
  const persisted=JSON.parse(fs.readFileSync(path.join(dir,name+'.json'),'utf8')).state.game;
  assert.deepEqual(persisted.campaign.q024Wardens1061,receipt.q024Wardens1061);
 
@@ -6649,6 +6671,10 @@ test('Q024 room spends the last Crown Ward Action and actual E050 defeat earns o
  const recovered=(await rejoined.canonical()).data.game;
  assert.equal(Rewards.recognizedWardens(recovered),true);
  assert.deepEqual(recovered.partyQuestItems,['LT166']);
+ assert.deepEqual(recovered.lootDeck,stock);
+ assert.deepEqual(fragmentRows(recovered),owned);
+ assert.equal(recovered.campaign.c2CrownOutcome,choice);
+ assert.equal((await choose(rejoined,ending)).data.duplicate,true);
  assert.equal(recovered.xp.Lyra,300);
  assert.equal(recovered.campaign.history.filter(row=>row.quest==='Q024'&&row.outcome==='Completed').length,1);
 });
