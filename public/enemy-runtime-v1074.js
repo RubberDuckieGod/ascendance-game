@@ -889,7 +889,7 @@ async function resolveAttack(en,target,meta={}){
    }
    else{
     let a=armor,d2=Math.max(1,die+atk-a);
-    let xr=await runtimeHeroReactionWindow(en,target,die,atk,d2,effectiveEnemyRange);
+    let xr=await runtimeHeroReactionWindow(en,target,die,atk,d2,effectiveEnemyRange,{typedAttack:true});
     const beforeShadow=W.key(S.position(gg,target.id));
     await settleShadowReactions();
     const defender=heroTarget(target.id);
@@ -905,23 +905,31 @@ async function resolveAttack(en,target,meta={}){
       d2=Math.max(0,Math.max(1,die+atk-a)-(xr?.reduce||0));
       d2=sanctuaryReduce(target.id,d2);d2=seraphineIntercession(target.id,d2);
       if(xr?.floorOne)d2=Math.min(d2,Math.max(0,heroCurrentHp(target.id)-1));
-      const hasOwnedCounter=Object.hasOwn(postDamageCounters1061,target.id)&&(target.id!=='Malachar'||staticReprisalAttack1061(en));
-      const hitId=hasOwnedCounter?enemyHitId1061(en):null;
-      const hit=await resolvedHeroDamage(en,p,target,d2);
-      d2=hit.dealt;
-      if(hitId)postDamage={hitId,heroHpBefore:hit.before,heroHpAfter:hit.after,attackResolved:true,
-       heroKey:W.key(S.position(gg,target.id)),enemyKey:W.find(gg,en)?.key};
-      resolvedAttack=true;
-      if(xr?.healIfZero&&d2===0)healHeroBy(target.id,1,xr.name);
-      if(xr?.counter&&d2===0&&en.hp>0){let q=findE(en);if(q)extraBasicAttackAgainst(target.id,q,xr.name+' counter');}
-      log(`${en.name}: ${die} + Attack ${atk} − ${heroDisplayName(target.id)} Armor ${a}${xr?.reduce?` − ${xr.reduce} prevention`:''} = ${d2} damage to ${heroDisplayName(target.id)}.`);
+      const shift=target.id==='Vaelis'&&await phaseShiftAttackChoice1061(gg,en,d2,range);
+      if(shift?.endsAttack){
+       enemyAttack.phaseShiftEndedAttack=true;
+       log(`${en.name}'s Attack against Vaelis ends after Phase Shift changes the target’s eligibility.`);
+      }
+      else{
+       const hasOwnedCounter=Object.hasOwn(postDamageCounters1061,target.id)&&(target.id!=='Malachar'||staticReprisalAttack1061(en));
+       const hitId=hasOwnedCounter?enemyHitId1061(en):null;
+       const hit=await resolvedHeroDamage(en,p,shift?heroTarget(target.id):target,shift?shift.reduced:d2);
+       d2=hit.dealt;
+       if(shift)enemyAttack.phaseShiftDamage=d2;
+       if(hitId)postDamage={hitId,heroHpBefore:hit.before,heroHpAfter:hit.after,attackResolved:true,
+        heroKey:W.key(S.position(gg,target.id)),enemyKey:W.find(gg,en)?.key};
+       resolvedAttack=true;
+       if(xr?.healIfZero&&d2===0)healHeroBy(target.id,1,xr.name);
+       if(xr?.counter&&d2===0&&en.hp>0){let q=findE(en);if(q)extraBasicAttackAgainst(target.id,q,xr.name+' counter');}
+       log(`${en.name}: ${die} + Attack ${atk} − ${heroDisplayName(target.id)} Armor ${a}${xr?.reduce?` − ${xr.reduce} prevention`:''} = ${d2} damage to ${heroDisplayName(target.id)}.`);
+      }
     }
    }
   }
  }finally{
   duelistRiposte=enemyAttack.duelistRiposte;
-  const actual=Math.max(0,enemyAttack.before-heroCurrentHp(target.id));
-  if(!blinkEndedAttack)sourceEffects(en,'afterAttack',[context(en).heroes.find(h=>h.id===target.id)],{attack:{...enemyAttack.meta,damage:actual,beforeArmor:num(enemyAttack.lastDie)+num(enemyAttack.attack)}});
+  const actual=enemyAttack.phaseShiftDamage??Math.max(0,enemyAttack.before-heroCurrentHp(target.id));
+  if(!blinkEndedAttack&&!enemyAttack.phaseShiftEndedAttack)sourceEffects(en,'afterAttack',[context(en).heroes.find(h=>h.id===target.id)],{attack:{...enemyAttack.meta,damage:actual,beforeArmor:num(enemyAttack.lastDie)+num(enemyAttack.attack)}});
   enemyAttack=previous;
  }
  await drain();
@@ -1130,6 +1138,51 @@ async function blinkReaction1061(en,target,range){
  log(`Blink: Vaelis spends ${play.cost} Action${play.cost===1?'':'s'} to React.${play.arcane?' Entering an Arcane Location draws 1 card.':''}`);
  if(S.wearWeapon(game,rule.hero,'EQ072'))shadowReactions.push({game,hero:rule.hero,enemy:en,card,castId:choiceId});
  return {cancel:!blinkAttackApplies1061(game,en,range)};
+}
+async function phaseShiftAttackChoice1061(game,en,damage,range){
+ const rule=window.ascPhaseShift1061,attack=enemyAttack?.meta,room=boundObjectiveRoom();
+ if(!rule||!attack)return null;
+ const incoming={damageType:attack.damageType,isAttack:true,rangedAttack:attack.ranged,meleeAttack:attack.melee,
+  armorSuppressed:suppressed(rule.hero),minimumHealth:window.ascHealingSummonsRules33627.aegisFloor(game,rule.hero,attack.aegis)};
+ const offer=rule.offer(game,damage,undefined,{arrowsMove:!room,preview:()=>S.heroDamage(copy(game),rule.hero,damage,incoming)});
+ if(!offer)return null;
+ const source=W.find(game,en,false),enemyId=en.roomEnemyId3301||source?.uid;
+ if(!source)return null;
+ const order=attack.riposteOrder1061,commander=order?.game===game?order.source:null;
+ const turn=commander?enemyTurnHistory1061.get(commander):enemyTurns.findLast(entry=>entry.enemy===en);
+ const hitId=enemyHitId1061(en,turn),phaseTxnId=equipmentPhaseId(),route=enemyEntryRoutes1074.get(en);
+ if(!hitId)return null;
+ let answer;
+ if(room){
+  if(!online()||!phaseTxnId||!en.roomEnemyId3301||turn?.game!==game)return null;
+  answer=await roomEquipmentDamage(rule.hero,phaseTxnId,'phaseShift1061',{
+   cardUid:offer.cardUid,from:offer.from,damage,enemyId,enemyKey:source.key,hitId,heroHp:heroCurrentHp(rule.hero),roll:enemyAttack.lastDie,
+   ...(commander?{command:order.proof}:route?.token===phaseTxnId?{route:route.keys}:{}),
+  });
+  if(!answer.phaseShift1061||G()!==game)return null;
+ }else{
+  const price=amount=>`${amount} Action${amount===1?'':'s'}`;
+  const options=[{id:'stay',label:`Play and stay (${price(offer.cost)})`},...offer.moves.map(move=>({id:move.tileKey,
+   label:`Move to ${game.tiles[move.tileKey].name} (${price(offer.cost+move.moveCost)})`})),{id:'decline',label:'Decline Reaction'}];
+  answer=await showEnemyReactionChoice({id:hitId,ability:rule.ability,prompt:`${en.name} would damage Vaelis. Phase Shift prevents up to 2 damage. Vaelis may move and recover 1 Health if he enters an Arcane Location.`,options});
+  if(!answer||answer.optionId==='decline'||G()!==game)return null;
+ }
+ const tileKey=answer.optionId==='stay'?null:answer.optionId;
+ const card=S.body(game,rule.hero).hand.find(held=>held.uid===offer.cardUid);
+ const result=rule.play(game,offer,tileKey,{log,move:destination=>{
+  const [x,y]=destination.tileKey.split(',').map(Number);
+  enterHeroLocation(rule.hero,x,y,'Phase Shift',{freeMoveAction:true,shortcutTerrain:destination.terrainCost});
+ }});
+ if(!result)throw Error('Phase Shift could not settle the approved Reaction.');
+ const receipt={...result,enemyId,hitId,endsAttack:!!tileKey&&!blinkAttackApplies1061(game,en,range)};
+ if(room){
+  if(JSON.stringify(receipt)!==JSON.stringify(answer.phaseShift1061))throw Error('Phase Shift must match the room-approved Reaction.');
+  (game[rule.proofField]??={})[answer.id]=receipt;
+ }
+ if(S.wearWeapon(game,rule.hero,'EQ072')){
+  await shadowAfterReaction({game,hero:rule.hero,enemy:en,card,castId:room?answer.id:undefined});
+ }
+ return {...receipt,endsAttack:!blinkAttackApplies1061(game,en,range)};
 }
 async function finishArcaneBarrier1061(game,en,proof,resolved){
  const rule=window.ascArcaneBarrier1061,phaseTxnId=equipmentPhaseId(),caster=S.body(game,rule.hero);
@@ -1798,7 +1851,7 @@ function showEnemyReactionChoice(data){
   const overlay=document.getElementById('reactionOverlay'),use=document.getElementById('useReaction'),decline=document.getElementById('declineReaction');
   const choices=data.options.filter(option=>option.id!=='decline');
   const tidal=data.ability==='EQ034.TidalPull',staticFocus=data.ability==='EQ122.StaticFocus';
-  const arcLightning=data.ability==='EQ070.ArcLightning'||staticFocus,lastCitadel=data.ability==='Last Citadel',blink=data.ability===window.ascBlink1061?.ability;
+  const arcLightning=data.ability==='EQ070.ArcLightning'||staticFocus,lastCitadel=data.ability==='Last Citadel',blink=data.ability===window.ascBlink1061?.ability,phaseShift=data.ability===window.ascPhaseShift1061?.ability;
   const braceReckless=choices.some(choice=>choice.id==='reckless-counter');
   const previousUseHidden=use.hidden;
   const pathfinder=data.ability===window.ascScoutCompass1061?.phaseAbility,previousDecline=decline.textContent;
@@ -1814,9 +1867,9 @@ function showEnemyReactionChoice(data){
   use.disabled=false;overlay.classList.remove('hidden');
   const finish=optionId=>{overlay.classList.add('hidden');use.onclick=null;use.hidden=previousUseHidden;decline.onclick=null;decline.hidden=false;decline.textContent=previousDecline;heading.textContent=previousHeading;text.style.whiteSpace=priorWhitespace;destinations?.remove();enemyReactionPrompt=null;resolve(optionId?{optionId}:null)};
   promptState.finish=finish;
-  if(tidal||arcLightning||braceReckless||lastCitadel||blink){
+  if(tidal||arcLightning||braceReckless||lastCitadel||blink||phaseShift&&choices.length>1){
    destinations=document.createElement('div');destinations.setAttribute('role','group');
-   destinations.setAttribute('aria-label',arcLightning?(staticFocus?'Static Focus targets':'Arc Lightning targets'):lastCitadel?'Last Citadel attack targets':blink?'Blink destinations':tidal?'Tidal Pull destinations':'Brace counterattack choices');
+   destinations.setAttribute('aria-label',arcLightning?(staticFocus?'Static Focus targets':'Arc Lightning targets'):phaseShift?'Phase Shift choices':lastCitadel?'Last Citadel attack targets':blink?'Blink destinations':tidal?'Tidal Pull destinations':'Brace counterattack choices');
    destinations.style.cssText='display:flex;gap:8px;flex-wrap:wrap';
    for(const choice of choices){
     const button=document.createElement('button');button.type='button';button.textContent=choice.label;
@@ -3204,7 +3257,7 @@ function installRoom(){
  const receive=window.mpHandleMessage;
  window.mpHandleMessage=function(message){
   if(message?.room!==mpRoom)return receive.apply(this,arguments);const data=message.data||{};if(immediateWorker&&!/^ENEMY_ACTIVATION_/.test(message.type)&&/^(?:ROOM_STATE|STATE|HERO_|COMBAT_|RESOURCE_|EXPLORATION_|TURN_|PHASE_)/.test(message.type))return;
-  if(message.type==='ENEMY_CHOICE_OFFER1074'){queueMicrotask(async()=>{try{let answer=choiceAnswers.get(data.id);if(!answer){answer=(data.braceStage||['evasive','smoke'].includes(data.lyraStage)||data.phaseWandCurse1061||data.phaseMaulCounter1061||data.postDamageCounter1061||data.ability===window.ascScoutCompass1061?.phaseAbility||data.ability===window.ascKnightsLongsword1061?.ability||['H003-009.Sanctuary','H003-011.Aegis','H004-007.ArcaneBarrier','H004-008.Blink','H004-009.SpellReflection','H005-017.Overwatch','H010-018.AutomaticCountermeasure','EQ034.TidalPull','EQ070.ArcLightning','EQ122.StaticFocus','H015-014.Sidestep','EQ010.RiposteMaster','Legendary Bastion','Last Citadel'].includes(data.ability))?await showEnemyReactionChoice(data):data.lyraStage?lyraReactionDialog1061(data):data.maleficEcho1061?{optionId:confirm(data.prompt)?'echo':'decline'}:data.tooAngryToFall1061?{optionId:confirm(data.prompt)?'survive':'decline'}:promptChoice(data);if(!answer)return;choiceAnswers.set(data.id,answer)}mpSend('ENEMY_CHOICE_RESPONSE1074',{id:data.id,...answer})}catch(error){log(error.message)}});return;}
+  if(message.type==='ENEMY_CHOICE_OFFER1074'){queueMicrotask(async()=>{try{let answer=choiceAnswers.get(data.id);if(!answer){answer=(data.braceStage||['evasive','smoke'].includes(data.lyraStage)||data.phaseWandCurse1061||data.phaseMaulCounter1061||data.postDamageCounter1061||data.ability===window.ascScoutCompass1061?.phaseAbility||data.ability===window.ascKnightsLongsword1061?.ability||['H003-009.Sanctuary','H003-011.Aegis','H004-007.ArcaneBarrier','H004-008.Blink','H004-009.SpellReflection','H004-010.PhaseShift','H005-017.Overwatch','H010-018.AutomaticCountermeasure','EQ034.TidalPull','EQ070.ArcLightning','EQ122.StaticFocus','H015-014.Sidestep','EQ010.RiposteMaster','Legendary Bastion','Last Citadel'].includes(data.ability))?await showEnemyReactionChoice(data):data.lyraStage?lyraReactionDialog1061(data):data.maleficEcho1061?{optionId:confirm(data.prompt)?'echo':'decline'}:data.tooAngryToFall1061?{optionId:confirm(data.prompt)?'survive':'decline'}:promptChoice(data);if(!answer)return;choiceAnswers.set(data.id,answer)}mpSend('ENEMY_CHOICE_RESPONSE1074',{id:data.id,...answer})}catch(error){log(error.message)}});return;}
   if(message.type==='ENEMY_CHOICE_RESULT1074'){const waiting=choiceWaiters.get(data.id);if(waiting){choiceWaiters.delete(data.id);waiting.resolve(data)}return;}
   if(['ENEMY_CHOICE_REJECTED1074','ENEMY_CHOICE_CANCELLED1074'].includes(message.type)){if(enemyReactionPrompt?.id===data.id)enemyReactionPrompt.finish(null);const waiting=choiceWaiters.get(data.id);if(waiting){choiceWaiters.delete(data.id);waiting.reject(new Error(data.reason||'Enemy choice was cancelled.'))}else log(data.reason||'Enemy choice was cancelled.');return;}
   if(message.type==='ENEMY_ACTIVATION_PENDING1074'){

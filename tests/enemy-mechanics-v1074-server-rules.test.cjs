@@ -2984,6 +2984,103 @@ test('Enemy-turn EQ070 binds verified Stormwoven damage and the selected nearby 
  assert.equal(saved[W.arcLightningPhaseField],undefined);
 });
 
+for(const {weapon,startX,destination,ap,endsAttack,blinkFirst=false} of [
+ {weapon:'EQ061',startX:2,destination:'3,0',ap:0,endsAttack:true},
+ {weapon:'EQ069',startX:1,destination:'2,0',ap:1,endsAttack:false},
+ {weapon:'EQ061',startX:1,destination:'3,0',ap:1,endsAttack:true,blinkFirst:true},
+])test(blinkFirst?'A free Blink draws Phase Shift, which pays its own Action and reuses the approved position':
+ `${weapon} authenticates Phase Shift’s exact card, connected Arcane Move and Enemy Attack through rejoin`,async()=>{
+ const Shift=require('../public/phase-shift-1061.js'),Wand=require('../public/apprentice-wand-1061.js');
+ const Blink=require('../public/blink-1061.js');
+ const hero=Shift.hero,token=`${weapon}-phase-shift-encounter`;
+ const card={id:Shift.cardId,uid:`${weapon}-physical-phase-shift`,name:'Phase Shift',cost:1,speed:'Reaction',
+  category:'Protection',traits:'Arcane; Transmutation; Spell'};
+ const blink={id:Blink.cardId,uid:'phase-shift-opening-blink',name:'Blink',cost:1,speed:'Reaction',traits:'Arcane; Teleportation; Spell'};
+ const opening=blinkFirst?['H004-002','H004-006'].map(id=>({id,uid:`phase-shift-opening-${id}`,name:id,cost:1,speed:'Action'})):[];
+ const {a,b,name}=await room('E034',{owner:'Aldric',peer:hero,enemy:{encounterToken:token},setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.partyHeroes=['Aldric',hero];g.activeHero='Aldric';g.hero.x=3;
+  g.activeEncounter320={token,id:'EN001'};
+  g.tiles['2,0'].edges.E=1;
+  g.tiles['3,0']={id:'L005',name:'Arcane Road',traits:[],edges:{W:1},visited:true,revealResolved:true,enc:false,enemies:[]};
+  g.tiles[destination].traits=['Arcane'];
+  if(blinkFirst)g.tiles['2,0'].traits=['Arcane'];
+  g.equipped[hero]={Weapon:weapon,Accessory:[]};g.inventory[hero]=[];
+  g.heroRuntimeStates={[hero]:{hp:4,maxHp:8,x:startX,y:0,actions:0,conditions:[],
+   deck:blinkFirst?[...opening,card]:[],hand:blinkFirst?[blink]:[card],discard:[]}};
+ }});
+ assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ assert.equal((await b.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:ap-3})).type,'TURN_COMMAND_ACK');
+ if(ap)assert.equal((await b.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await a.wait(0,m=>m.type==='ROUND_RESOLVE')).data;
+ const state=(await a.canonical()).data,game=state.game,caster=S.body(game,hero),source=one(game);
+ assert.equal(caster.actions,ap);
+ const request={cardUid:card.uid,from:`${blinkFirst?2:startX},0`,damage:4,roll:3,heroHp:4,enemyId:source.roomEnemyId3301,enemyKey:'0,0',
+  hitId:`${W.phaseToken(game)}:${source.enemyUid1074}:1/1`};
+ if(blinkFirst){
+  const id='PHASE-SHIFT-OPENING-BLINK',ask=b.messages.length;
+  a.send('ENEMY_CHOICE_REQUEST1074',{id,targetId:hero,phaseTxnId:job.phaseTxnId,sourceUid:request.enemyId,sourceHash1074:C.source.sha256,
+   blink1061:{cardUid:blink.uid,from:'1,0',enemyId:request.enemyId,enemyKey:'0,0',hitId:request.hitId}});
+  await b.wait(ask,m=>m.type==='ENEMY_CHOICE_OFFER1074'&&m.data.id===id);
+  const at=a.messages.length;b.send('ENEMY_CHOICE_RESPONSE1074',{id,optionId:'2,0'});
+  const used=(await a.wait(at,m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data.id===id)).data.blink1061;
+  assert.equal(used.cost,0);assert.equal(used.endsAttack,false);assert.equal(used.drawUid,card.uid);
+  assert.ok(Blink.play(game,used,{move(){caster.x=2;return true;},draw(){caster.hand.push(caster.deck.shift());}}));
+  game[Blink.proofField]={[id]:used};
+ }
+ const send=(socket,id,witness)=>socket.send('ENEMY_CHOICE_REQUEST1074',{id,targetId:hero,phaseTxnId:job.phaseTxnId,
+  sourceUid:request.enemyId,sourceHash1074:C.source.sha256,phaseShift1061:witness});
+ const reply=(socket,id,witness)=>socket.wait(send(socket,id,witness),m=>m.data?.id===id);
+ assert.equal((await reply(b,`${weapon}-NOT-WORKER`,request)).type,'ENEMY_CHOICE_REJECTED1074');
+ assert.equal((await reply(a,`${weapon}-ZERO-DAMAGE`,{...request,damage:0})).data.optionId,'decline');
+ assert.equal((await reply(a,`${weapon}-WRONG-SOURCE`,{...request,enemyKey:'2,0'})).data.optionId,'decline');
+ const choiceId=`${weapon}-PHASE-SHIFT`,at=b.messages.length;
+ send(a,choiceId,request);
+ const choice=(await b.wait(at,m=>m.type==='ENEMY_CHOICE_OFFER1074'&&m.data?.id===choiceId)).data;
+ assert.equal(choice.hero,hero);assert.equal(choice.fallback,false);assert.equal(choice.ability,Shift.ability);
+ assert.equal(choice.options.find(option=>option.id==='stay').label,`Play and stay (${ap} Action${ap===1?'':'s'})`);
+ assert.ok(choice.options.some(option=>option.id===destination));
+ const respond=(socket,optionId)=>socket.wait(socket.send('ENEMY_CHOICE_RESPONSE1074',{id:choiceId,optionId}),
+  m=>m.type==='ENEMY_CHOICE_REJECTED1074'&&m.data?.id===choiceId);
+ assert.match((await respond(a,destination)).data.reason,/assigned Hero owner/);
+ assert.match((await respond(b,'-8,0')).data.reason,/offered option/);
+ const accepted=a.messages.length;
+ b.send('ENEMY_CHOICE_RESPONSE1074',{id:choiceId,optionId:destination});
+ const proof=(await a.wait(accepted,m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data?.id===choiceId)).data.phaseShift1061;
+ assert.equal(proof.cost,ap);assert.equal(proof.arcane,true);assert.equal(proof.recovered,1);
+ assert.equal(proof.reduced,2);assert.equal(proof.endsAttack,endsAttack);
+ assert.equal((await reply(a,`${weapon}-REPEATED-CARD`,request)).data.optionId,'decline');
+ const applied=Shift.play(game,Shift.offer(game,request.damage,card.uid),destination);
+ assert.deepEqual({...applied,enemyId:request.enemyId,hitId:request.hitId,endsAttack},proof);
+ if(!endsAttack)assert.equal(S.heroDamage(game,hero,applied.reduced,{isAttack:true,rangedAttack:true}),2);
+ assert.equal(caster.actions,0);assert.equal(caster.hp,endsAttack?5:3);
+ Object.assign(game,{round:2,phase:'Hero Phase'});
+ const commit=()=>a.wait(a.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,
+  fromRound:job.round,state}),m=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(m.type));
+ assert.match((await commit()).data.reason,/exact approved Phase Shift/);
+ game[Shift.proofField]={[choiceId]:proof};
+ const file=path.join(dir,name+'.json');fs.mkdirSync(file+'.tmp');
+ try{assert.match((await commit()).data.reason,blinkFirst?/Blink could not be saved/:/Phase Shift could not be saved/);}
+ finally{fs.rmdirSync(file+'.tmp');}
+ assert.equal(S.body((await b.canonical()).data.game,hero).hp,4);
+ const done=await commit();assert.equal(done.type,'ROUND_RESOLVE_ACK',done.data.reason);
+ const verify=saved=>{
+  const unit=S.body(saved,hero);
+  assert.equal(W.key(S.position(saved,hero)),destination);
+  assert.equal(unit.hp,endsAttack?5:3);
+  assert.deepEqual(unit.discard,blinkFirst?[blink,card]:[card]);assert.deepEqual(unit.hand,opening);
+  assert.equal(unit.apprenticeStaffUsedEncounter32611,weapon==='EQ061'?token:undefined);
+  assert.deepEqual(W.state(saved)[Wand.field]?.[hero],weapon==='EQ069'?{cardId:card.id,cardUid:card.uid,round:1}:undefined);
+  assert.equal(saved[Shift.proofField],undefined);
+ };
+ verify(JSON.parse(fs.readFileSync(file,'utf8')).state.game);
+ const credential=(await b.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token,ended=once(b.ws,'close');b.ws.terminate();await ended;
+ const resumed=await connect(name,hero);
+ await resumed.wait(resumed.send('JOIN',{rejoinToken3321:credential}),m=>m.type==='ROOM_STATE');
+ verify((await resumed.canonical()).data.game);
+});
+
 for(const currentTurn of [true,false])test(`Stormwoven Tidal Pull ${currentTurn?'follows the approved Static Reprisal from the current attacker':'requires the verified Enemy activation'}`,async()=>{
  const rule=require('../public/trident-of-the-tides-1061.js');
  const {a,b,name}=await room('E001',{owner:'Aldric',peer:'Mira',enemy:{hp:3},setup(g){
