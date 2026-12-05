@@ -5871,7 +5871,8 @@ function bindFirstVisitCache1061(r,pending,result){
  const game=gameFromRoom3300(r),tile=firstVisitCache1061.identify(game,pending);
  if(!tile)return result;
  // Keep cards out of the redraw deck until their linked combat/follow-up ends.
- const last=game.encDiscard?.at(-1),heldCard=!scoutPatrol1061.handles(pending.card.id)&&
+ const patrolCombat=scoutPatrol1061.handles(pending.card.id)&&result.spawned?.length>0;
+ const last=game.encDiscard?.at(-1),heldCard=!patrolCombat&&
   !merchantTerrain33627.guardedMerchant(game,pending.encounterSerial33621)&&last?.id===pending.card.id?game.encDiscard.pop():null;
  let followUpSerial;
  if(pending.card.id==='EN027'&&Number(pending.severity)>=7){
@@ -8892,13 +8893,13 @@ wss.on('connection',ws=>{
    const arrowsResolve=op==='ENCOUNTER_RESOLVE'&&encounterEffects1070.arrowsOfDead(pending?.card?.id);
    const explicitEncounterResolve=arrowsResolve||op==='ENCOUNTER_RESOLVE'&&
     (['EN020','EN023'].includes(pending?.card?.id)||encounterEffects1070.protectedHazard(pending?.card?.id));
-   const tracksEncounter=card=>['EN020','EN022','EN023'].includes(card?.id)||encounterEffects1070.regionalHazardCard(card?.id)||
+   const tracksEncounter=card=>['EN015','EN020','EN022','EN023'].includes(card?.id)||encounterEffects1070.regionalHazardCard(card?.id)||
     encounterEffects1070.protectedHazard(card?.id)||encounterEffects1070.arrowsOfDead(card?.id);
    const drawLocation=op==='ENCOUNTER_DRAW'&&g.tiles?.[cmd.origin?.firstVisitTileKey||
     enemyWorld1074.key(cmd.origin||statusRules33627.position(g,hero))];
    const drawIndex=op==='ENCOUNTER_DRAW'?merchantTerrain33627.eligibleEncounterIndex(g.encDeck,drawLocation):-1;
    const nextEncounter=g.encDeck?.[drawIndex];
-   const patrolSkipped=op==='ENCOUNTER_DRAW'&&g.encDeck?.slice(0,drawIndex<0?g.encDeck.length:drawIndex).some(card=>['EN022','EN023'].includes(card.id));
+   const patrolSkipped=op==='ENCOUNTER_DRAW'&&g.encDeck?.slice(0,drawIndex<0?g.encDeck.length:drawIndex).some(card=>['EN015','EN022','EN023'].includes(card.id));
    const explicitEncounterDraw=op==='ENCOUNTER_DRAW'&&(patrolSkipped||(nextEncounter?tracksEncounter(nextEncounter):g.encDiscard?.some(tracksEncounter)));
    if(explicitEncounterResolve&&cmd.encounterSerial33621!==pending.encounterSerial33621){reject('Resolve the current '+pending.card.name+' Encounter.');return;}
    if(arrowsResolve&&cmd.spawnedEnemies?.length){reject('Reload the latest rules to resolve the printed Arrows of the Dead Enemies.');return;}
@@ -9044,6 +9045,7 @@ wss.on('connection',ws=>{
     if(awards.length){result.resourceChanged=true;result.goblinSignalLoot1061=awards;}
    }
    if(result?.combatChanged){const gold1065=encounterGold1065.settle(gameFromRoom3300(r));if(gold1065.granted){r.goldContext1067={source:'Encounter reward',hero,detail:'Encounter combat completion'};result.resourceChanged=true;result.fullStateChanged=true;result.encounterGold1065=gold1065.granted}}
+   if(result?.tollPaid)r.goldContext1067={source:'Encounter payment',hero,cardId:'EN015',detail:'Goblin Toll Collectors'};
    if(op==='REVEAL_RESOLVE'&&result?.changed)r.goldContext1067={source:'Location reveal',hero,cardId:revealTile33627?.id||'',detail:revealTile33627?.name||''};
    if(['FIRST_VISIT','ENCOUNTER_DRAW'].includes(op)){
     const entryGame=gameFromRoom3300(r),entry=entryGame.healingEntries33627?.[hero],origin=cmd.origin||{},entryKey=op==='FIRST_VISIT'?String(cmd.tileKey||''):cmd.source==='First Visit'?String(origin.firstVisitTileKey||`${Math.trunc(Number(origin.x)||0)},${Math.trunc(Number(origin.y)||0)}`):'';

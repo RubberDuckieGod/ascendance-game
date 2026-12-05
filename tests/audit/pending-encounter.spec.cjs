@@ -648,3 +648,63 @@ test('H001-007 Raise Shield spends one Action on the original immediate EN023 At
   await Promise.all(contexts.map(context=>context.close()));await server.close();
  }
 });
+
+for(const hosted of [false,true])test(`Goblin Toll Collectors native ${hosted?'hosted fight':'solo payment'} settles the quoted toll from a Road entry`,async({browser},info)=>{
+ const server=await isolatedServer(),errors=[],room='TOLLNATIVE'+Date.now();
+ const contexts=await Promise.all(Array.from({length:hosted?2:1},()=>browser.newContext()));
+ const [owner,peer]=await Promise.all(contexts.map(context=>context.newPage()));
+ try{
+  await open(owner,server,errors,message=>message.includes('Pay the party toll or fight')?(hosted?'2':'1'):'1');
+  if(peer)await open(peer,server,errors);
+  await owner.waitForFunction(()=>window.ascEncounterEffectsRuntime1070?.ready());
+  const state=await owner.evaluate(hosted=>{
+   init('Q001',hosted?['Aldric','Rowan']:['Aldric']);const road=g.pool.find(tile=>tile.id==='L047');
+   const route=legal(road,heroPos('Aldric')).find(option=>option.dir==='E');
+   if(!route)throw Error('No authored Stonebrook–Merchant Caravan Road connection.');
+   g.tiles['0,0'].enemies=[];
+   g.tiles['1,0']={...road,edges:route.edges,enc:true,visited:false,revealed:true,revealResolved:true,enemies:[]};
+   g.pool=g.pool.filter(tile=>tile.id!==road.id);
+   g.encDeck=[{...structuredClone(ENCS.find(row=>row.id==='EN015')),fixedSeverity:2}];g.encDiscard=[];
+   g.gold=37;g.campaign.activeEvent='WE001';g.campaign.instanceId32537='goblin-toll-native';
+   ascHotfix1067.ledger(g);lobbyClose();render();
+   const checkpoint=serializableGameState();checkpoint.adventureStarted32723=checkpoint.game.adventureStarted32723=true;
+   return checkpoint;
+  },hosted);
+  if(hosted){
+   fs.writeFileSync(path.join(server.dir,room+'.json'),JSON.stringify({room,state}));
+   await join(owner,room,'Aldric');await join(peer,room,'Rowan');
+   await owner.evaluate(()=>ascRoomTurn33618.claim());
+   await owner.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Aldric');
+  }else await owner.evaluate(()=>{lobbySetMultiplayerControls('local','TOLL-LOCAL','Aldric');lobbyClose()});
+  const observe=(game=g)=>({gold:game.gold,actions:game.actions,pos:game.hero,terrain:game.tiles['1,0'].terrain,
+   roster:game.tiles['1,0'].enemies.filter(enemy=>enemy.hp>0).map(enemy=>enemy.workbookId),discard:game.encDiscard.map(card=>card.id),
+   change:game.goldLedger1067?.entries.at(-1)?.delta??null});
+  const read=()=>owner.evaluate(observe);
+  await owner.locator('.tile[data-key="1,0"] .tname').click();
+  await owner.waitForFunction(()=>pEnc?.card?.id==='EN015'&&pEnc.severity===2);
+  const drawn=await read();
+  expect(drawn).toMatchObject({gold:37,actions:2,pos:{x:1,y:0},terrain:'Road',roster:[],discard:[]});
+  await owner.locator('#resolveEnc').click();
+  await owner.waitForFunction(()=>!pEnc);
+  if(hosted){
+   await expect.poll(read).toMatchObject({gold:37,actions:2,roster:['E001'],discard:[]});
+   const raiderHealth=()=>owner.evaluate(()=>g.tiles['1,0'].enemies.find(enemy=>enemy.workbookId==='E001')?.hp||0);
+   for(let hp=await raiderHealth(),strikes=0;hp>0&&strikes<2;strikes++){
+    await expect(owner.locator('#attack')).toBeEnabled();await owner.locator('#attack').click();
+    await expect.poll(raiderHealth).toBeLessThan(hp);hp=await raiderHealth();
+   }
+   if(await raiderHealth()>0){
+    await peer.evaluate(()=>ascRoomTurn33618.claim());
+    await peer.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Rowan');
+    for(let hp=await raiderHealth(),strikes=0;hp>0&&strikes<2;strikes++){
+     await expect(peer.locator('#attack')).toBeEnabled();await peer.locator('#attack').click();
+     await expect.poll(raiderHealth).toBeLessThan(hp);hp=await raiderHealth();
+    }
+   }
+   await expect.poll(read).toMatchObject({gold:42,roster:[],discard:['EN015'],change:5});
+   expect(await peer.evaluate(observe,await canonical(peer))).toEqual(await read());
+  }else await expect.poll(read).toMatchObject({gold:32,actions:2,roster:[],discard:['EN015'],change:-5});
+  expect(errors).toEqual([]);
+  await info.attach('goblin-toll-native-transaction',{body:JSON.stringify({drawn,resolved:await read()}),contentType:'application/json'});
+ }finally{await Promise.allSettled(contexts.map(context=>context.close()));await server.close();}
+});

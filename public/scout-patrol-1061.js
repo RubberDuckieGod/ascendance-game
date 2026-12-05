@@ -9,6 +9,7 @@
 const field='scoutPatrol1061';
 const encounterRules={
  EN003:{name:'Scout Patrol',gold:10,bands:[['E004'],['E004','E004'],['E004','E004','E001'],['E011','E004','E004']]},
+ EN015:{name:'Goblin Toll Collectors',bands:[['E001'],['E001','E001'],['E006','E001'],['E006','E003','E003']],tolls:[5,10,15,0]},
  EN022:{name:'Watchtower Patrol',gold:25,bands:[['E004'],['E002','E004'],['E006','E002'],['E006','E002','E002','E004']]},
  EN026:{name:"Chieftain's Scouts",gold:20,bands:[['E004'],['E004','E004'],['E011','E004'],['E018','E004','E004']]},
 };
@@ -21,9 +22,16 @@ const closed=g=>g.phase==='Defeat'||g.campaign?.downtime||g.campaign?.campaignEn
 const state=g=>stored(g)||(g[field]={scope:scope(g),entries:{},rollBonus:0});
 const serial=p=>String(p.encounterSerial33621);
 const matchesEnemy=(enemy,id)=>enemy.roomEnemyId3301===id||enemy.enemyUid1074===id;
+const demandedToll=band=>encounterRules.EN015.tolls[band];
 
 function roster(band,partySize,id='EN003'){
  const enemies=encounterRules[id].bands[band].slice();
+ if(id==='EN015'){
+  const ordinary=band===3?'E003':'E001';
+  if(partySize===1&&enemies.length>1)enemies.splice(enemies.lastIndexOf(ordinary),1);
+  else if(partySize>2)enemies.push(...Array(Math.min(2,partySize-2)).fill(ordinary));
+  return enemies;
+ }
  if(id==='EN022'){
   const ordinary=[...new Set(enemies.filter(enemy=>enemy==='E002'||enemy==='E004'))];
   if(ordinary.length!==1)return enemies;
@@ -36,14 +44,15 @@ function roster(band,partySize,id='EN003'){
  return enemies;
 }
 
-function start(g,p,receipt,spawned){
+function start(g,p,receipt,spawned,options={}){
  const active=state(g),id=serial(p);
  if(Object.hasOwn(active.entries,id))return;
  const map=world().all(g,true);
  const ids=spawned.map(row=>row.roomEnemyId);
  active.entries[id]={id,cardId:p.card.id,token:'ENC1070-'+receipt,hero:p.hero||p.origin?.hero,enemyIds:ids,
-  scoutIds:p.card.id==='EN022'?[]:ids.filter(id=>map.some(({en})=>matchesEnemy(en,id)&&world().enemyId(en)==='E004')),
-  defeatedIds:[],escapedIds:[],card:structuredClone(p.card),stage:'combat'};
+  scoutIds:['EN015','EN022'].includes(p.card.id)?[]:ids.filter(id=>map.some(({en})=>matchesEnemy(en,id)&&world().enemyId(en)==='E004')),
+  defeatedIds:[],escapedIds:[],card:structuredClone(p.card),stage:'combat',
+  ...(p.card.id==='EN015'?{gold:options.toll}: {})};
 }
 
 function recordDefeats(g,hits=[]){
@@ -87,10 +96,10 @@ function settle(g){
   if(g.activeEncounter320?.token===row.token)g.activeEncounter320=null;
   if(row.enemyIds.every(id=>row.defeatedIds.includes(id))){
    row.stage=['EN003','EN022'].includes(id)&&g.encDeck?.length?'choice':'resolved';
-   g.gold=Number(g.gold||0)+rule.gold;
-   note(g,rule.name,'The party gains '+rule.gold+' Gold.');
+   const gold=id==='EN015'?row.gold:rule.gold;
+   if(gold){g.gold=Number(g.gold||0)+gold;note(g,rule.name,'The party gains '+gold+' Gold.');}
    if(id==='EN026'&&cancelPendingIncreases(g))note(g,rule.name,'The pending +1 Travel Encounter modifiers are cancelled.');
-   results.push({cardId:id,name:rule.name,hero:row.hero,gold:rule.gold});
+   results.push({cardId:id,name:rule.name,hero:row.hero,gold});
   }else row.stage='failed';
   if(row.stage!=='choice')discard(g,row);
  }
@@ -155,5 +164,5 @@ function preserve(before,next,fresh=false){
  if(!fresh&&prior&&scope(before)===scope(next))next[field]=structuredClone(prior);
  else delete next[field];
 }
-return {field,handles,roster,start,recordDefeats,settle,owns,active,blocksSearchReward,offer,choose,watchtowerPending,rollBonus,takeRollBonus,addQuietRoadIncrease,forgetQuietRoadIncreases,cancelPendingIncreases,preserve};
+return {field,handles,roster,demandedToll,start,recordDefeats,settle,owns,active,blocksSearchReward,offer,choose,watchtowerPending,rollBonus,takeRollBonus,addQuietRoadIncrease,forgetQuietRoadIncreases,cancelPendingIncreases,preserve};
 });

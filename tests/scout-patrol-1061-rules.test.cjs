@@ -169,3 +169,41 @@ test('EN026 preserves a pending relief modifier and stamps exactly one +1 for it
  assert.equal(patrol.settle(won)[0].gold,20);
  assert.equal(won.searchNextEncounterMod,-1);
 });
+
+test('Goblin Toll Collectors uses printed pay or fight branches and never earns an unquoted toll',()=>{
+ const card={id:'EN015',name:'Goblin Toll Collectors',type:'Choice / Combat'};
+ const initial={round:1,gold:37,phase:'Hero Phase',campaign:{instanceId32537:'toll-test',currentQuest:'Q002'},
+  activeHero:'Aldric',partyHeroes:['Aldric','Lyra'],hero:{x:0,y:0},hp:12,actions:3,lyra:{x:0,y:0,hp:8,actions:3},
+  encDeck:structuredClone(deck),tiles:{'0,0':{name:"King's Road",terrain:'Road',enemies:[]}}};
+ const run=(severity,choice,game=initial)=>Encounter.resolve(game,{kind:'encounter',hero:'Aldric',encounterSerial33621:1,severity,source:'Travel',card,
+  origin:{x:0,y:0,hero:'Aldric'}},choice?{'pay-toll':choice}:{},{makeEnemy:id=>({...W.C.get(id),type:id,enemyId:id})});
+ for(const [severity,price,roster] of [[1,5,['E001']],[3,10,['E001','E001']],[5,15,['E006','E001']],[7,0,['E006','E003','E003']]]){
+  if(price){
+   const offered=run(severity);
+   assert.deepEqual(offered.choice.options.map(option=>option.value),['pay','fight']);
+   const paid=run(severity,'pay');
+   assert.equal(paid.result.tollPaid,price);assert.equal(paid.game.gold,37-price);
+   assert.deepEqual(paid.game.tiles['0,0'].enemies,[]);assert.deepEqual(paid.game.encDiscard.map(row=>row.id),['EN015']);
+   assert.deepEqual(patrol.settle(paid.game),[]);
+  }else assert.match(run(severity,'pay').error,/accept no payment/);
+  const {game}=run(severity,'fight'),enemies=game.tiles['0,0'].enemies.slice();
+  assert.deepEqual(enemies.map(W.enemyId),roster);assert.equal(game.gold,37);
+  assert.deepEqual(game.encDiscard||[],[]);
+  for(const enemy of enemies.slice(1)){defeat(game,enemy);assert.deepEqual(patrol.settle(game),[]);assert.equal(game.gold,37);}
+  defeat(game,enemies[0]);assert.equal(patrol.settle(game)[0].gold,price);
+  assert.equal(game.gold,37+price);assert.deepEqual(game.encDiscard.map(row=>row.id),['EN015']);
+  assert.equal(patrol.rollBonus(game),0);assert.deepEqual(patrol.settle(game),[]);
+ }
+ const poor={...initial,gold:4};
+ assert.match(run(2,'pay',poor).error,/cannot afford/);
+ assert.deepEqual(run(2,null,poor).game.tiles['0,0'].enemies.map(W.enemyId),['E001']);
+ assert.equal(initial.gold,37);assert.deepEqual(initial.tiles['0,0'].enemies,[]);
+});
+
+test('Goblin Toll Collectors scales its single ordinary identity without changing the Elite Captain',()=>{
+ assert.deepEqual(patrol.roster(1,1,'EN015'),['E001']);
+ assert.deepEqual(patrol.roster(2,1,'EN015'),['E006']);
+ assert.deepEqual(patrol.roster(2,3,'EN015'),['E006','E001','E001']);
+ assert.deepEqual(patrol.roster(3,1,'EN015'),['E006','E003']);
+ assert.deepEqual(patrol.roster(3,4,'EN015'),['E006','E003','E003','E003','E003']);
+});
