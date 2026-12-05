@@ -169,6 +169,22 @@ function killEffects(unit,options={}){
  const blood=conditions(unit).find(c=>name(c)==='Bloodthirsty'),token=String(options.token||'round:'+Number(options.round||0));
  if(blood&&(typeof blood!=='object'||blood.usedToken!==token)){stampCondition(unit,'Bloodthirsty',{usedToken:token});return {heal:1}}return {heal:0};
 }
+function trailwiseReady(g,hero,{encounter,unavoidable=false}={}){
+ const unit=body(g,hero);
+ return !unavoidable&&!!encounter&&g.partyHeroes?.includes(hero)&&unit?.hp>0&&
+  g.equipped?.[hero]?.Armor==='EQ085'&&unit.equipmentLoot33612?.eq085Enc!==encounter&&
+  unit.equipmentLoot33612?.eq085CombatEnc!==encounter;
+}
+function trailwiseDamage(g,hero,amount,{encounter,unavoidable,log}={}){
+ if(!(amount>0)||!trailwiseReady(g,hero,{encounter,unavoidable}))return amount;
+ const spent=body(g,hero).equipmentLoot33612??={},combat=g.activeEncounter320?.token;
+ // A separately resolved Hazard can arrive while a combat encounter stays open.
+ if(combat&&spent.eq085Enc===combat)spent.eq085CombatEnc=combat;
+ else if(!combat||spent.eq085CombatEnc!==combat)delete spent.eq085CombatEnc;
+ spent.eq085Enc=encounter;
+ log?.("Warden's Hide — Trailwise: first Hazard damage ignored.");
+ return 0;
+}
 let damageInterceptor1074=null,heroDamageContext=null;
 function setDamageInterceptor1074(fn){damageInterceptor1074=typeof fn==='function'?fn:null}
 function heroDamage(g,hero,amount,options={},apply){
@@ -185,6 +201,30 @@ function heroDamage(g,hero,amount,options={},apply){
  heroDamageContext={unit,options,used:false};
  try{return apply(pending)}finally{heroDamageContext=previous}
 }
+// A simultaneous effect records the affected Heroes before any of their fates are decided.
+function deferredHeroFate(unit){
+ return heroDamageContext?.unit===unit&&heroDamageContext.options.deferHeroFate===true;
+}
+function afterHeroDamage(unit,callback){
+ if(heroDamageContext?.unit===unit&&heroDamageContext.deferred){
+  heroDamageContext.deferred.push(callback);
+ }else callback();
+}
+function deferLethalDamage(context,offer,loss){
+ const callbacks=[];
+ let settled=false;
+ const settle=(decide)=>{
+  if(settled)return undefined;
+  if(Number(loss.unit.hp)!==loss.before)throw Error('Cannot settle damage after the pending Hero’s Health changed.');
+  settled=true;
+  loss.unit.hp=decide?.(loss)===true?1:0;
+  for(const after of callbacks)after();
+  return loss.before-Number(loss.unit.hp);
+ };
+ if(offer(loss,settle)!==true)return false;
+ context.deferred=callbacks;
+ return true;
+}
 function damage(unit,amount,options={}){
  if(heroDamageContext?.unit===unit&&!heroDamageContext.used){
   heroDamageContext.used=true;
@@ -193,6 +233,8 @@ function damage(unit,amount,options={}){
  if(!options.enemyRules1074&&damageInterceptor1074){const handled=damageInterceptor1074(unit,amount,options);if(handled!=null)return handled}
  if(!unit||Number(unit.hp)<=0)return 0;let value=Math.max(0,Number(amount)||0);if(!value)return 0;
  const type=String(options.damageType||'').toLowerCase();
+ const witness=options.deferDefeat?{amount:value,type,conditions:conditions(unit).map(condition=>
+  typeof condition==='object'&&condition!==null?{...condition}:condition)}:null;
  if(type==='lightning'&&has(unit,'Electrified')){value++;remove(unit,'Electrified')}
  if(type==='fire'&&has(unit,'Fireproof'))value=Math.max(0,value-1);
  if(value&&['arcane','fire','cold','lightning'].includes(type)&&has(unit,'Arcane Shield')){value=Math.max(0,value-2);remove(unit,'Arcane Shield')}
@@ -203,11 +245,19 @@ function damage(unit,amount,options={}){
  }
  const before=Number(unit.hp);let after=Math.max(0,before-value);
  if(after===0&&has(unit,'Resolute')){after=1;remove(unit,'Resolute')}
+ const beforeDefeat=options.beforeDefeat??options.fallbackBeforeDefeat;
+ if(after===0&&options.unavoidable!==true){
+  const loss={unit,before,damage:value};
+  if(beforeDefeat?.(loss)===true)after=1;
+  else if(heroDamageContext?.unit===unit&&options.deferDefeat&&deferLethalDamage(heroDamageContext,options.deferDefeat,{...loss,witness}))return 0;
+ }
  unit.hp=after;return before-after;
 }
 function tickDamage(unit,status,options,events){
  if(!has(unit,status)||Number(unit.hp)<=0)return;
- const amount=damage(unit,1,{damageType:status==='Burning'?'Fire':status==='Poisoned'?'Poison':'Physical'});events.push({status,kind:'damage',amount});
+ const amount=damage(unit,1,{damageType:status==='Burning'?'Fire':status==='Poisoned'?'Poison':'Physical',
+  beforeDefeat:options.beforeStatusDefeat?(loss)=>options.beforeStatusDefeat(status,loss,result(unit,options,[]).actions):undefined});
+ events.push({status,kind:'damage',amount});
  if(unit.hp===0)options.onDefeat?.(unit,status);
 }
 function start(unit,options={}){
@@ -243,10 +293,10 @@ function end(unit,options={}){
  if(unit?.encounterFirstAttack1070)delete unit.encounterFirstAttack1070;
  return result(unit,options,events);
 }
-function markHeroDefeated(g,h){
+function markHeroDefeated(g,h,{hasLivingAlly}={}){
  const b=body(g,h);if(!b||Number(b.hp)>0||!(g.partyHeroes||[]).includes(h))return null;
  g.campaign??={};g.campaign.heroFates??={};const old=g.campaign.heroFates[h];if(['Downed','Lost'].includes(old?.status))return old;
- const p=position(g,h),companion=(g.partyHeroes||[]).some(w=>{const q=position(g,w);return w!==h&&Number(body(g,w)?.hp)>0&&p&&q&&p.x===q.x&&p.y===q.y});
+ const p=position(g,h),companion=hasLivingAlly??(g.partyHeroes||[]).some(w=>{const q=position(g,w);return w!==h&&Number(body(g,w)?.hp)>0&&p&&q&&p.x===q.x&&p.y===q.y});
  return g.campaign.heroFates[h]={status:companion?'Downed':'Lost',quest:g.campaign.currentQuest,day:g.campaign.day};
 }
 function heroOptions(g,h,options){const b=body(g,h);return {round:g.round,token:options.token??activationToken(g,h),maxHp:options.maxHp??maxHp(g,h),...options,noHeal:!!(options.noHeal||b?.noHealUntilTurnEnd||b?.noHealUntilRound===g.round||b?.noHealEnemyTurn33611&&g.phase==='World Phase'),onDefeat:()=>{markHeroDefeated(g,h);options.onDefeat?.(h)}}}
@@ -290,6 +340,27 @@ function preservePerfectForm(current,incoming){
  delete to.perfectFormRound33611;
  if(from?.perfectFormRound33611===current.round&&before?.start&&before.start===after?.start&&after.start!==after.end&&
     current.round===incoming.round)to.perfectFormRound33611=from.perfectFormRound33611;
+}
+function moveActionsUsed(g,h,turnHero=h){
+ const activation=activeHeroActivation(g,turnHero);
+ if(!activation)return 0;
+ if(turnHero!==h)return Number(activation.grantedMoveActions1061?.[h]||0);
+ if(Number.isSafeInteger(activation.moveActions1061))return Math.max(0,activation.moveActions1061);
+ const legacy=body(g,h)?.equipmentLoot33612;
+ const oldCount=legacy?.heavyMoveRound===g.round&&!g.extraTurns33621?.active?.[h]?Number(legacy.heavyMoveActions||0):0;
+ return Math.max(Number(activation.voluntaryMove1061===true),oldCount);
+}
+function recordMoveActions(g,h,count=1,turnHero=h){
+ const activation=activeHeroActivation(g,turnHero);
+ if(!activation||!g.partyHeroes?.includes(h)||!Number.isSafeInteger(count)||count<1)return false;
+ const used=moveActionsUsed(g,h,turnHero)+count;
+ if(turnHero===h)activation.moveActions1061=used;
+ else (activation.grantedMoveActions1061??={})[h]=used;
+ return true;
+}
+function heavyMoveError(g,h,count=1,turnHero=h){
+ const armor=g.equipped?.[h]?.Armor;
+ return (armor==='EQ091'||armor==='EQ092')&&moveActionsUsed(g,h,turnHero)+count>2?'Heavy Armor allows at most two Move Actions each turn.':null;
 }
 function recordEquipmentMove(g,h){
  const activation=activeHeroActivation(g,h);
@@ -360,8 +431,12 @@ function heroStart(g,h,options={}){
  if(!out.duplicate&&b){
   if(h==='Kael'){delete b.statusActivation33627.perfectForm1061;delete b.perfectFormRound33611}
   b.statusActivation33627.voluntaryMove1061=false;
+  b.statusActivation33627.moveActions1061=0;
+  delete b.statusActivation33627.grantedMoveActions1061;
   b.statusActivation33627.firstAttack1061=true;
   b.statusActivation33627.rootedStanceReady1061=true;
+  const bow=typeof module==='object'&&module.exports?require('./world-tree-bow-1061.js'):globalThis.ascWorldTreeBow1061;
+  bow?.begin(g,h,opts.token);
   delete b.statusActivation33627.cleavingEdge1061;
   if(beganHidden)b.statusActivation33627.openingCutReady1061=true;
   else delete b.statusActivation33627.openingCutReady1061;
@@ -393,7 +468,8 @@ function eclipseCheck(g,h,n,random=Math.random){
  return true;
 }
 function equipmentImmunity(g,hero,status){
- const accessories=g?.equipped?.[hero]?.Accessory;
+ const equipped=g?.equipped?.[hero],accessories=equipped?.Accessory;
+ if(name(status)==='Knocked Down'&&equipped?.Shield==='EQ079')return 'Tower Shield — Fortress';
  return name(status)==='Weakened'&&Array.isArray(accessories)&&accessories.includes('EQ109')?'Crown of Resolve — Unbroken':null;
 }
 function application(unit,status,options={}){
@@ -409,5 +485,5 @@ function attackModifier(unit){return (has(unit,'Berserk')?2:0)+Number(has(unit,'
 function armorValue(unit,base,options={}){let value=Number(base||0)-Number(has(unit,'Vulnerable'))-Number(has(unit,'Cracked Armor'))-Number(has(unit,'Berserk'));if(has(unit,'Corroded'))value=Math.min(value-1,Number(options.printedArmor??unit?.armor??base));return Math.max(0,value)}
 function movementError(unit){if(has(unit,'Frozen')||has(unit,'Restrained'))return 'Frozen or Restrained figures cannot Move.';if(has(unit,'Stunned'))return 'Stunned figures cannot Move.';if(has(unit,'Rooted')||has(unit,'Knocked Down'))return 'Rooted or Knocked Down figures cannot voluntarily Move.';return null}
 function actionError(unit,options={}){if(has(unit,'Stunned'))return 'Stunned figures cannot perform Actions or Reactions.';if(options.duringTurn!==false&&has(unit,'Knocked Down'))return 'Your first Action must be Stand while Knocked Down.';return null}
-return {TEXT,definitions,woundActive,woundPending,woundSetup,woundReconcile,woundPreserve,pendingEclipseTile,eclipseCheck,name,conditions,has,remove,body,position,isConcealed,ignoresEngagement,canEnemyTarget,breakConcealment,maxHp,activationToken,smokeTurn,smokeAllowsMove,placeSmoke,expireSmoke,preserveSmoke,isHarmful,equipmentImmunity,application,recordApplication,recordTemporaryApplication,expire,expireRound,withRecovery,recoveryAmount,setRecoveryInterceptor1074,additionalActions,attackModifier,armorValue,attackEffects,killEffects,damage,heroDamage,setDamageInterceptor1074,start,end,heroStart,heroEnd,nightglassEquipped,takeOpeningCut,recordEquipmentMove,deadlyAim,takeFirstAttackWeaponBonus,wearWeapon,deadeye,meleeAttackSource,takeRootedStance,takeWornEdge,armCleavingEdge,takeCleavingEdge,markHeroDefeated,movementError,actionError,canArmPerfectForm,armPerfectForm,perfectForm,preservePerfectForm};
+return {TEXT,definitions,woundActive,woundPending,woundSetup,woundReconcile,woundPreserve,pendingEclipseTile,eclipseCheck,name,conditions,has,remove,body,position,isConcealed,ignoresEngagement,canEnemyTarget,breakConcealment,maxHp,activationToken,smokeTurn,smokeAllowsMove,placeSmoke,expireSmoke,preserveSmoke,isHarmful,equipmentImmunity,application,recordApplication,recordTemporaryApplication,expire,expireRound,withRecovery,recoveryAmount,setRecoveryInterceptor1074,additionalActions,attackModifier,armorValue,attackEffects,killEffects,damage,heroDamage,deferredHeroFate,afterHeroDamage,trailwiseReady,trailwiseDamage,setDamageInterceptor1074,start,end,heroStart,heroEnd,nightglassEquipped,takeOpeningCut,moveActionsUsed,recordMoveActions,heavyMoveError,recordEquipmentMove,deadlyAim,takeFirstAttackWeaponBonus,wearWeapon,deadeye,meleeAttackSource,takeRootedStance,takeWornEdge,armCleavingEdge,takeCleavingEdge,markHeroDefeated,movementError,actionError,canArmPerfectForm,armPerfectForm,perfectForm,preservePerfectForm};
 });

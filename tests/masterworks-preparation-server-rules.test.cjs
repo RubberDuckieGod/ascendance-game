@@ -1492,6 +1492,69 @@ for (const trustedHistory of [false, true]) {
  });
 }
 
+test('Ironhaven Master Workbench keeps the trusted Q025 gate and paid Quiver durable through restart', {timeout: 20000}, async () => {
+ const dir=await fs.mkdtemp(path.join(os.tmpdir(),'asc-ironhaven-workbench-'));
+ const players=[];
+ let host;
+ try{
+  const port=await reservePort(),game=fixture(),file=path.join(dir,`${room}.json`);
+  const rescue={quest:'Q025',event:'WE009',day:1,outcome:'Completed'};
+  const survey={quest:'Q026',event:'WE009',day:2,outcome:'Completed'};
+  Object.assign(game.campaign,{questStatus:{Q025:'Available',Q026:'Completed'},history:[survey],day:3,currentQuest:'Q026',lastQuestOutcome:survey});
+  game.inventory.Aldric=[item('LT051',2),item('LT089',3),item('LT054',1)];
+  game.equipmentDecks.Rare=['EQ104'];game.gold=70;
+  assert.equal(legacy.act(game,'Aldric','Craft').error,undefined);
+  const snapshot={state:{game,adventureStarted32723:true}};
+  await fs.writeFile(file,JSON.stringify(snapshot));
+  host=await startHost(dir,port);
+  const owner=await connect(port,'Aldric');players.push(owner);
+  const initial=await owner.state();
+  const command={id:'ironhaven-paid-quiver',op:'CRAFT_RECIPE',type:'CraftRecipe',recipeId:'CR060',token:legacy.token(initial.data.game)};
+  const update=structuredClone(initial.data);
+  const campaign=update.game.campaign;
+  campaign.questStatus.Q025='Completed';campaign.history.unshift(rescue);campaign.legacyArcaneForge1061=true;
+  const proof='prep-ironspine|WE009|Q025|1|Completed';
+  campaign.questRewardReceipts33622={[proof]:{key:proof,quest:'Q025',event:'WE009',instance:'prep-ironspine',day:1}};
+  const at=owner.send('GAME_PATCH_3322',{baseRevision:initial.revision,questEpoch33626:epoch,state:update});
+  await owner.wait(at,packet=>['STATE','GAME_PATCH_REJECTED_3322'].includes(packet.type));
+  assert.match((await owner.command(command)).data.reason,/Master Workbench/);
+  assert.deepEqual((await owner.state()).data.game.inventory,initial.data.game.inventory);
+  assert.equal((await owner.state()).data.game.campaign.questRewardReceipts33622?.[proof],undefined);
+
+  owner.socket.terminate();await stopHost(host);host=null;
+  // Supply the trusted prior Q025 record through room persistence.
+  Object.assign(game.campaign,{questStatus:{Q025:'Completed',Q026:'Completed'},history:[rescue,survey]});
+  await fs.writeFile(file,JSON.stringify(snapshot));
+  host=await startHost(dir,port);
+  const restored=await connect(port,'Aldric');players.push(restored);
+  assert.equal((await restored.state()).data.game.campaign.legacyArcaneForge1061,true);
+  assert.equal((await restored.command({...command,craftSite:'L089'})).type,'DOWNTIME_COMMAND_REJECTED');
+  await fs.mkdir(file+'.tmp');
+  const rejected=await restored.command(command);
+  assert.match(rejected.data.reason,/could not be saved/);
+  await fs.rmdir(file+'.tmp');
+  assert.equal((await restored.state()).data.game.gold,70);
+  const paid=await restored.command(command);
+  assert.equal(paid.type,'DOWNTIME_COMMAND_ACK',paid.data.reason);
+  assert.equal(paid.data.result.goldSpent,70);
+  assert.equal((await restored.command(command)).data.duplicate,true);
+  const crafted=(await restored.state()).data.game;
+  assert.equal(crafted.gold,0);
+  assert.deepEqual(crafted.inventory.Aldric.map(row=>row.id),['EQ104']);
+  assert.deepEqual(crafted.equipmentDecks.Rare,[]);
+  restored.socket.terminate();await stopHost(host);host=null;
+  host=await startHost(dir,port);
+  const rejoined=await connect(port,'Aldric',restored.token);players.push(rejoined);
+  const saved=(await rejoined.state()).data.game;
+  assert.deepEqual(saved.inventory,crafted.inventory);
+  assert.deepEqual(saved.lootDiscard,crafted.lootDiscard);
+  assert.equal((await rejoined.command(command)).data.duplicate,true);
+ }finally{
+  for(const owner of players)owner.socket.terminate();
+  await stopHost(host);await fs.rm(dir,{recursive:true,force:true});
+ }
+});
+
 async function reservePort() {
  const listener = net.createServer();
  listener.listen(0, '127.0.0.1');

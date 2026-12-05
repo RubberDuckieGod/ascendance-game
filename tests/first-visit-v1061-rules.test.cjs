@@ -6,6 +6,33 @@ const R=require('../public/party-resources-v1058.js');
 const M=require('../public/mechanics-rules-33621.js');
 const fresh=(id='L001')=>({round:1,phase:'Hero Phase',campaign:{currentQuest:'Q001',instanceId32537:'test',questStatus:{Q001:'Active'}},partyResourceEpoch1058:1,partyHeroes:['Aldric','Lyra'],hero:{x:0,y:0},hp:8,maxHp:12,actions:3,conditions:[],heroDeck:[{name:'Deck 1'},{name:'Deck 2'}],heroHand:[{name:'Hand 1'}],heroDiscard:[],lyra:{x:0,y:0,hp:6,maxHp:8,conditions:[],actions:3},lyraDeck:[{name:'Lyra card'}],lyraHand:[],lyraDiscard:[],tiles:{'0,0':{id,visited:false,enemies:[]}},gold:25,adventureLog:[]});
 const run=(g,action,args={},actor='Aldric')=>F.execute(g,actor,{feature:g.tiles['0,0'].id,action,...args},{turnHero:actor,random:()=>0.5,requireActive:true});
+
+test('Forgotten Runes charges one general Action atomically and keeps all three printed Portal choices',()=>{
+ const g=fresh('L049'),tile=g.tiles['0,0'];
+ g.campaign.currentQuest='Q003';
+ Object.assign(tile,{name:'Ancient Portal',terrain:'Ruins',traits:['Outdoor','Ancient Structure']});
+ g.lootDeck=['LT156'];g.inventory={Aldric:[],Lyra:[]};g.equipmentDecks={Common:['EQ001']};
+ const firstVisit=F.afterEncounterReward('L049');
+ assert.deepEqual(F.gateOptions(g,'Aldric'),[],'the older plain gate button cannot bypass the reward');
+ assert.deepEqual(firstVisit.options(g,tile,'Aldric').map(option=>[option.id,option.available]),[['equipment',true],['loot',true],['gold',true]]);
+ const outside=structuredClone(g);outside.lyra.x=1;
+ assert.ok(firstVisit.award(outside,outside.tiles['0,0'],'Aldric','loot',{recipient:'Lyra'}).error);
+ assert.deepEqual(outside.lootDeck,['LT156']);assert.equal(outside.actions,g.actions);
+ for(const choice of ['loot','equipment','gold']){
+  const trial=structuredClone(g),t=trial.tiles['0,0'];
+  const result=firstVisit.award(trial,t,'Aldric',choice,{random:()=>0,recipient:'Aldric'});
+  assert.equal(result.error,undefined);
+  assert.equal(result.cost,1);assert.equal(trial.actions,g.actions-1);assert.equal(t.gatewayActivated1063,true);
+  assert.ok(firstVisit.award(trial,t,'Aldric','gold').error);
+  if(choice==='loot'){
+   assert.deepEqual(result.itemIds,['LT156']);assert.deepEqual(trial.lootDeck,[]);
+   assert.equal(trial.hp,g.hp+2);assert.equal(trial.gold,g.gold);
+  }else if(choice==='equipment'){assert.deepEqual(trial.equipmentDecks.Common,[]);assert.deepEqual(result.itemIds,['EQ001']);}
+  else{assert.equal(trial.gold,g.gold+75);assert.deepEqual(trial.lootDeck,['LT156']);}
+ }
+ g.attackOnlyActions=g.actions;
+ const before=structuredClone(g);assert.ok(firstVisit.award(g,tile,'Aldric','gold').error);assert.deepEqual(g,before);
+});
 test('exact registry includes all 235 printed named features and labels unsupported entries',()=>{
  const a=F.audit();assert.equal(a.catalog,236);assert.equal(a.named,235);assert.equal(a.automated,235);assert.equal(a.referenceOnly.length,0);
  assert.equal(Object.values(F.catalog).filter(f=>f.timing==='arrival').length,142);

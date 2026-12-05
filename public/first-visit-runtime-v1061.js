@@ -152,8 +152,8 @@ function encounterRewardPanel(gg,h,tile,tileKey,priorRecipient){
  box.append(make('strong',choice.name));
  const record=rewardAt(gg,tileKey,tile.id);
  if(record?.stage==='ready'&&record.hero===h){
-  box.append(make('div','Choose one reward.'));
-  const available=connected()&&!busy&&!pending()&&gg.phase==='Hero Phase'&&!gg.campaign?.downtime&&!gg.campaign?.campaignEnded&&R.clear(tile)&&Number(globalThis.ascStatusRules33627?.body(gg,h)?.hp)>0;
+  box.append(make('div',choice.cost?'Activate Dormant Gateway for 1 Action and choose one reward.':'Choose one reward.'));
+  const available=connected()&&!busy&&!pending()&&(!choice.cost||currentTurn()===h)&&gg.phase==='Hero Phase'&&!gg.campaign?.downtime&&!gg.campaign?.campaignEnded&&R.clear(tile)&&Number(globalThis.ascStatusRules33627?.body(gg,h)?.hp)>0;
   const list=make('div');list.style.cssText='display:grid;gap:6px;margin-top:6px';
   const options=choice.options(gg,tile,h);
   const recipients=choice.recipients?.(gg,tile,h)||[];
@@ -326,6 +326,7 @@ function install(){
  const beforeEntry=window.triggerFirstVisitIfEligible;
  window.triggerFirstVisitIfEligible=function(t,x,y,h){
   const gg=game(),k=x+','+y,qualifies=!online()&&(!t?.visited||R.catalog[t?.id]?.campaign)&&R.clear(t);
+  if(!online()&&t?.id==='L092')window.ascMasterworksDowntime1061?.rememberRuneChapelVisit(gg,h,k);
   if(qualifies)R.entry(gg,k,h,{waiting:!t.visited});
   const out=beforeEntry.apply(this,arguments);
   if(!online()&&gg===game())trackCacheDraw(gg);
@@ -389,7 +390,11 @@ function loadRules(){
 function localLedger(){
  if(!g||online())return;
  const R=globalThis.ascHotfix1067;
- if(ledgerGame!==g){ledgerGame=g;opening=g.goldLedger1067||null;}
+ const recorded=g.goldLedger1067;
+ // A named transaction may have committed its receipt directly before the next render.
+ if(ledgerGame!==g||recorded?.scope===R.scope(g)&&Number(recorded.sequence)>Number(opening?.sequence||0)){
+  ledgerGame=g;opening=recorded||null;
+ }
  const last=Array.isArray(g.adventureLog)?g.adventureLog[0]:'';
  opening=R.ledger(g,opening,{hero:typeof controlledHero==='function'?controlledHero():'',source:'Local gold adjustment',detail:last||'',...(ledgerContext1069||{})});
 }

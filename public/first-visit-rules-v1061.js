@@ -8,6 +8,7 @@ const healRules=()=>dep('./healing-summons-rules-33627.js','ascHealingSummonsRul
 const resource=()=>dep('./party-resources-v1058.js','ascPartyResources1058');
 const mechanics=()=>dep('./mechanics-rules-33621.js','ascMechanicsRules33621');
 const lighting=()=>dep('./lighting-loot-rules-1061.js','ascLightingLoot1061');
+const towerShield=()=>dep('./tower-shield-1061.js','ascTowerShield1061');
 const whetstone=()=>dep('./whetstone-rules-1061.js','ascWhetstone1061');
 const rawPlans={"100":"s:M2,x1","101":"s:y2","102":"s:rWeakened/Vulnerable|s:gRegrouped@l","103":"s:gBraced@r|s:gShielded@l","104":"h:h2|h:x1,d2","105":"h:gEntrenched@l","106":"s:gFocused@l|s:gProtected@l","107":"s:gWard@l|s:x1,RMana Burn/Hexed","108":"s:cShaken@n,d1|s:x1,rShaken","109":"s:gCountering@l","110":"s:rScorched/Burning|s:x1,h1","111":"s:gElevated@l|s:gShielded@l","112":"h:x1,rCracked Armor|h:d1,x1","113":"s:b1,V1","114":"h:h2|h:rBurning","115":"s:N3","116":"h:gShielded@l","117":"h:u?1,x1,ZU","118":"s:rDazed|s:gFocused@l","119":"s:x1,gInspired@l|s:x1,gGuarded@l","120":"s:rBleeding/Crippled","121":"s:a1,d1|s:gFocused@l","122":"s:gShielded@l|s:gProtected@l","123":"s:q2","124":"s:x1,d1,gFocused@l","125":"h:kL125","126":"h:kL126","127":"h:kL127","128":"h:kL128","129":"h:kL129","130":"h:kL130","131":"h:kL131","132":"s:gFocused@l|s:gProtected@l","133":"h:h1|h:rBleeding","134":"h:u1,d2,x1","135":"f:d1|z:d1,x1","136":"h:X1,rSlowed/Crippled","137":"h:a1,P3","138":"h:rPoisoned/Weakened","139":"s:b1,d2,x1","140":"h:a1,G10|h:x1,G5","141":"s:rBleeding|s:gProtected@l","142":"s:T2","143":"s:gEvasive@l|s:gElevated@l","144":"h:u1,V1","145":"o:X1,d1|l:d1,x1","146":"s:gShielded@l|s:gShielded@l,t1,gGuarded@l","147":"s:rShaken/Frightened","148":"s:x2,h3","149":"h:O3","150":"h:rBlinded|h:gCamouflaged@l","151":"h:B1,h1","152":"h:x1,rVulnerable/Cracked Armor","153":"s:h2|s:b1,d1","154":"s:rSilenced/Weakened","155":"s:gFocused@l|s:gShielded@l","156":"s:gFortified@l","157":"s:u?1,ZH","158":"s:h1|o:U1,h2","159":"s:rDazed/Staggered","160":"s:d2,t1,x1","161":"s:a1,d1,oShaken|s:gProtected@l","162":"h:kL162","163":"h:kL163","164":"h:kL164","165":"h:kL165","166":"h:kL166","167":"h:kL167","168":"s:rChilled|s:gEvasive@l","169":"s:gBraced@rl|s:gFocused@l","170":"h:a1,G5|h:u1,G10","171":"h:h2|h:rChilled","172":"h:gHidden@l","173":"h:a1,YD:LT004|h:p5,rBleeding","174":"s:x1,rChilled|s:h1,gWet@r","175":"s:x1,gSteadfast@l","176":"s:n3","177":"s:p5,gWard@l|h:rWet","178":"h:a1,E2","179":"j:d1,x1|s:h1","180":"h:rBurning,gWet@r|h:x1,rCorroded","181":"s:b1,Vrand","182":"h:x1,G10|h:p5,rCracked Armor","183":"s:cSilenced@l,d1","184":"h:F1|h:G5","185":"s:cRooted@r,gProtected@l","186":"s:u1,d2,x1","187":"h:p5,rBlinded/Exposed,J1","188":"h:m2,d1,x1","189":"s:p5,rDisarmed/Cracked Armor/Corroded","190":"s:h2|s:d1,x1","191":"s:x1,gUnstoppable@l","192":"h:h2|h:h1,H1","193":"h:gElevated@l","194":"s:t1,h2","195":"h:rChilled/Wet,h1","196":"h:p5,rFrightened/Panicked|h:p5,rFrightened/Panicked,b1,d1","197":"h:X1,rKnocked Down/Grappled/Restrained","198":"s:w3","199":"h:kL199","200":"h:kL200","201":"h:kL201","202":"h:kL202","203":"h:kL203","204":"h:kL204","205":"h:kL205","206":"h:kL206","207":"h:i207","208":"s:oScorched,h2","209":"s:W1","210":"h:x1,Q2","211":"h:p5,rPoisoned/Burning,gWet@r","212":"h:a1,G10","213":"s:x1,rBleeding|s:x1,gGuarded@l","214":"s:!Blinded,cBlinded@l,eConfused/Frightened","215":"h:rShaken|s:gProtected@l","216":"s:u2,Vtop","217":"s:x1,rBlinded|s:x1,gTrue Sight@l","218":"h:F1|h:F1,p5,d1","219":"h:a1,d1|h:a1,i219","220":"h:gRegrouped@l","221":"s:a1,gElevated@l,gTrue Sight@l","222":"s:t1,gProtected@l","223":"s:rInspired,gBarrier@l","224":"s:x1,gCamouflaged@l","225":"h:rBurning/Scorched,gWet@r","226":"s:i226","227":"h:U1,rCursed/Hexed","228":"s:x1,rSlowed/Crippled,gExhausted@n","229":"s:x2,V1","230":"s:!Scorched,rBurning,gScorched@d|s:rWet","231":"s:gEvasive@l|s:rDazed","232":"h:X1,gShielded@l","233":"o:X1,d1|l:d1,x1","234":"s:u1,rSilenced|s:x1,rWeakened","235":"h:d1,x1|h:CInspired,h2|h:CInspired,d1","001":"s:d1,x1","002":"s:gFocused@l","003":"h:h1|h:d1,x1","004":"s:rBurning/Corroded,gWet@r","005":"h:I2","006":"s:K1","007":"h:x1,h2|h:x1,rBleeding","008":"s:gVenomproof@l","009":"s:gUnstoppable@l","011":"s:rFrightened|s:x1,gWard@l","012":"s:gTrue Sight@l|s:I2","014":"s:gSteadfast@l","015":"s:rBleeding|s:gProtected@l","016":"h:rBurning/Corroded,h1","017":"s:gEvasive@l","018":"h:x1,rCracked Armor/Corroded","019":"s:gBraced@r|s:x1,rMarked","020":"s:gShielded@l","021":"s:x1,gInspired@l","022":"h:rPoisoned|h:h1","023":"h:d1,x1","024":"s:x1,rHexed|s:x1,gWard@l","025":"h:d2,x2","026":"s:x1,gEmpowered@l","027":"s:gColdproof@l","028":"h:x1,rPoisoned/Weakened","030":"s:x1,rPoisoned/Bleeding","031":"h:rCorroded|h:gProtected@n","032":"s:gConsecrated@l","033":"s:gFireproof@l","034":"s:I2","036":"h:F1","037":"s:gProtected@l","039":"h:rShaken|h:gInspired@n","040":"s:gFocused@l|s:gWard@l","041":"h:K2","042":"s:x1,gGuarded@l","043":"s:b1,d1","044":"s:gEntrenched@l","045":"h:gRegrouped@n","046":"s:b1,d2,x1","048":"h:x1,RBleeding/Burning","050":"s:x1,gSteadfast@l,gProtected@l","053":"s:K1|s:rShaken","054":"h:p5,RCracked Armor/Corroded|h:p5,gShielded@n","056":"s:u1,d2,x1","057":"s:rBurning/Corroded,gWet@r","058":"h:p5,h3|h:x1,h1","059":"s:p5,gSteadfast@l|s:p5,gConsecrated@l","060":"h:a1,G10|h:x1,h2","061":"s:gElevated@l|s:gEvasive@l","062":"h:p10,h2,d1","063":"s:rSilenced|s:gBlessed@l","064":"s:x1,RMarked/Exposed|s:gBraced@r","066":"s:b1,d1|s:rShaken","076":"s:p5,rPoisoned|s:gVenomproof@l","077":"s:gWet@rl,gEvasive@rl","078":"h:p5,Z0/0/5/5/5/15","080":"s:gSteadfast@l|s:gTrue Sight@l","081":"s:gUnstoppable@l","085":"s:rFrightened/Shaken|s:gInspired@l","092":"s:rSilenced/Mana Burn|s:gConsecrated@l","094":"s:x1,rSlowed|s:gProtected@l","096":"s:gCountering@l|s:gEvasive@l","098":"s:K2","099":"s:rChilled/Frozen|s:gRegenerating@l","079":"h:a1,h2,jFrightened","082":"o:X1,d1|l:d1,x1","083":"s:gShielded@l|s:gShielded@l,x1,h1","084":"h:v2","086":"s:x1,gTrue Sight@l|s:cExposed@d,d1","087":"s:q2|s:rFrightened/Shaken","097":"h:D3","069":"s:x1,gHidden@l|s:p5,d1","013":"s:A0|s:d1,x1","070":"h:A1|h:h1","072":"s:S2","074":"j:rFrightened/Shaken|j:!Frightened,!Shaken,d1,x1","095":"h:a1,YL:LT031","047":"h:kL047","051":"h:kL051","065":"h:kL065","067":"h:kL067","068":"h:kL068","073":"h:kL073","075":"h:kL075","088":"h:kL088","089":"h:kL089","091":"h:kL091","093":"h:kL093","010":"h:i010","029":"h:gProtected@n","035":"h:i035","038":"s:gSurefooted@n","049":"h:I3","052":"s:i052","055":"h:i055","071":"h:i071","090":"h:b1,h2|h:gShielded@n"};
 const plans=Object.fromEntries(Object.entries(rawPlans).map(([id,raw])=>['L'+id,raw.split('|').map(s=>({target:s[0],steps:s.slice(2).split(',')}))]));
@@ -27,21 +28,37 @@ const siteHere=(g,rec)=>(g.partyHeroes||[]).filter(h=>live(g,h)&&siteKey(g,h,rec
 const facilityOK=(g,rec)=>{const t=g.tiles?.[rec.key],c=g.campaign||{};return !!t&&!t.damaged&&!t.destroyed&&!t.locked&&!t.sealed&&t.functional!==false&&!t.servicesSuspended&&c.facilityChanges?.[rec.id]?.disabledAll!==true&&c.c3SavedFacilities?.[rec.id]!==false&&!c.damagedSites?.includes?.(rec.id)&&!c.disabledServices?.includes?.(rec.id)};
 function gateNeeded(t){return t?.id==='L029'&&!t.passageCleared1063&&!t.passageCleared||t?.id==='L049'&&!t.gatewayActivated1063&&!t.gatewayActivated}
 function gateOptions(g,h,env={}){const k=keyOf(g,h),t=g.tiles?.[k],b=status().body(g,h);if(!t||!gateNeeded(t)||terminal(g)||!live(g,h)||!clear(t)||status().actionError(b)||Number(b.actions||0)-Number(b.attackOnlyActions||0)<1||env.requireActive&&env.turnHero!==h)return [];
+ if(t.id==='L049'&&g.campaign?.currentQuest==='Q003')return [];
  return [{id:t.id,label:t.id==='L029'?'Clear Blocked Passage — 1 Action':'Activate Dormant Gateway — 1 Action'}]}
 function gateInteract(g,h,id,env){if(!gateOptions(g,h,env).some(x=>x.id===id))return {error:'The gate interaction is not currently legal.'};const t=g.tiles[keyOf(g,h)],b=status().body(g,h);b.actions--;if(id==='L029'){t.passageCleared1063=true;t.passageCleared=true}else{t.gatewayActivated1063=true;t.gatewayActivated=true}log(g,'FIRST VISIT: '+(id==='L029'?'Blocked Passage cleared.':'Dormant Gateway activated.'));return {resolved:true,gate:true}}
 function availableMove(g,h,key,mode,env={}){
- if(['052','207','219'].includes(mode)&&mechanics()?.freeMoveAllowed(g,h)===false)return null;
+ const ordinary=['052','207','219'].includes(mode);
+ if(ordinary&&mechanics()?.freeMoveAllowed(g,h)===false)return null;
  const b=status().body(g,h),from=g.tiles?.[keyOf(g,h)],to=g.tiles?.[key];if(!live(g,h)||!from||!to||!legalNeighbor(g,h,key)||!clear(from)||status().movementError(b)||status().has(b,'Suppressed')||b.movementEndedRound===g.round||b.locationMovementEndedRound===g.round||b.partyMoveBlocked1058?.round===g.round||from.id==='L029'&&gateNeeded(from)||from.id==='L008'||from.c34Choked||from.c56Crushed||to.c56Crushed||from.movementBlocked||to.movementBlocked)return null;
  if(mode==='052'&&!/\bRoad\b/i.test([to.terrain,to.type,...(to.traits||[])].join(' ')))return null;
  if(mode==='207'&&!to.visited)return null;
  const difficult=from.id==='L038'||(from.traits||[]).includes('Difficult Terrain')||from.difficultTerrain||from.rubble1058;
- let cost=mode==='rope'?0:Number(!!difficult&&!b.difficultPrepared),ignore=null;
- if(mode!=='rope'){cost+=Math.max(0,Number(b.nextMoveExtraAction||b.nextMoveExtraActions||0));if(cost>0&&merchant()?.terrainFree?.(g,h,from,false)){cost--;ignore='terrain'}else if(cost>0&&from.id==='L052'&&from.royalHighwayRound1063!==g.round){cost--;ignore='road'}}
+ let terrain=mode==='rope'?0:Number(!!difficult&&!b.difficultPrepared),cost=terrain,ignore=null;
+ const highway=from.id==='L052'&&from.royalHighwayRound1063!==g.round;
+ const turnHero=env.turnHero??g.roomAuthority3300?.turnHero??g.activeHero??h;
+ if(mode!=='rope'){
+  cost+=Math.max(0,Number(b.nextMoveExtraAction||b.nextMoveExtraActions||0));
+  if(cost>0&&merchant()?.terrainFree?.(g,h,from,false))ignore='terrain';
+  else if(cost>0&&highway)ignore='road';
+  if(ignore){cost--;terrain=Math.max(0,terrain-1)}
+ }
+ const moveActions=ordinary?1+terrain:0;
+ if(ordinary){
+  const bulky=towerShield()?.cost(g,h,turnHero)||0;
+  if(bulky&&highway&&!ignore)ignore='road';
+  else cost+=bulky;
+  if(status().heavyMoveError?.(g,h,moveActions,turnHero))return null;
+ }
  if(Number(b.actions||0)-Number(b.attackOnlyActions||0)<cost)return null;
- return {hero:h,to:key,from:keyOf(g,h),cost,ignore,mode}
+ return {hero:h,to:key,from:keyOf(g,h),cost,ignore,mode,moveActions,turnHero};
 }
-function moveChoices(g,h,rec,mode,env){const choices=[];if(mode==='219'){for(const who of adjacentHeroes(g,h,rec)){const m=availableMove(g,who,rec.key,mode,env);if(m)choices.push({...m,label:who+' moves here'+(m.cost?' (pays '+m.cost+' extra Action)':'')})}}else for(const dest of healRules().neighbors(g,h)){const m=availableMove(g,h,dest.key,mode,env);if(m)choices.push({...m,label:'Move to '+(dest.t.name||dest.key)+(m.cost?' — '+m.cost+' additional Action':'')})}return choices}
-function performMove(g,rec,m,env){const next=availableMove(g,m.hero,m.to,m.mode,env);if(!next)return {error:'The Move is no longer legal.'};const b=status().body(g,m.hero),p=status().position(g,m.hero),from=g.tiles[next.from];b.actions-=next.cost;if(next.ignore==='terrain')merchant().terrainFree(g,m.hero,from,true);if(next.ignore==='road')from.royalHighwayRound1063=g.round;if(next.mode!=='rope'){delete b.nextMoveExtraAction;delete b.nextMoveExtraActions}b.difficultPrepared=false;const [x,y]=next.to.split(',').map(Number);p.x=x;p.y=y;rec.outcome={...(rec.outcome||{}),fvMove:{hero:m.hero,from:next.from,to:next.to}};return {resolved:true}}
+function moveChoices(g,h,rec,mode,env){const choices=[];if(mode==='219'){for(const who of adjacentHeroes(g,h,rec)){const m=availableMove(g,who,rec.key,mode,env);if(m)choices.push({...m,label:who+' moves here'+(m.cost?' (pays '+m.cost+' extra '+(m.cost===1?'Action':'Actions')+')':'')})}}else for(const dest of healRules().neighbors(g,h)){const m=availableMove(g,h,dest.key,mode,env);if(m)choices.push({...m,label:'Move to '+(dest.t.name||dest.key)+(m.cost?' — '+m.cost+' additional '+(m.cost===1?'Action':'Actions'):'')})}return choices}
+function performMove(g,rec,m,env){const next=availableMove(g,m.hero,m.to,m.mode,env);if(!next)return {error:'The Move is no longer legal.'};const b=status().body(g,m.hero),p=status().position(g,m.hero),from=g.tiles[next.from];b.actions-=next.cost;if(next.ignore==='terrain')merchant().terrainFree(g,m.hero,from,true);if(next.ignore==='road')from.royalHighwayRound1063=g.round;if(next.mode!=='rope'){delete b.nextMoveExtraAction;delete b.nextMoveExtraActions}b.difficultPrepared=false;if(next.moveActions){towerShield()?.record(g,m.hero,next.turnHero);status().recordMoveActions?.(g,m.hero,next.moveActions,next.turnHero)}const [x,y]=next.to.split(',').map(Number);p.x=x;p.y=y;rec.outcome={...(rec.outcome||{}),fvMove:{hero:m.hero,from:next.from,to:next.to}};return {resolved:true}}
 const stableCard=(c,i)=>String(c?.uid||c?.id||cardLabel(c))+':'+i;
 function eligibleStatus(g,h,n){const b=status().body(g,h),m=b?.statusDurations33628?.[n];if(status().definitions.byName[n]?.Type!=='Beneficial'||!flag(b,n))return false;
  const sources=m?.sources||[m||{}];if(sources.some(s=>/equipment|^EQ\d/i.test(String(s?.source||s?.sourceToken||'')))||b.equipmentGrantedStatuses?.includes?.(n)||b.equipmentStatuses?.includes?.(n))return false;
@@ -433,6 +450,46 @@ function rootsRewardLog(reward){
  return reward.recovery?`${loot} ${reward.recovery.hero} recovered ${reward.recovery.healed} Health.`:loot;
 }
 
+const portalRunes='Forgotten Runes';
+function canActivatePortal(g,tile,hero){
+ const b=status().body(g,hero);
+ return tile?.id==='L049'&&siteRewardAt(g,tile,hero)&&gateNeeded(tile)&&!status().actionError(b)&&
+  Number(b.actions||0)-Number(b.attackOnlyActions||0)>=1;
+}
+function portalRecipients(g,tile,hero){
+ return canActivatePortal(g,tile,hero)?here(g,keyOf(g,hero)):[];
+}
+function portalOptions(g,tile,hero){
+ if(tile?.id!=='L049'||!siteRewardAt(g,tile,hero)||!gateNeeded(tile))return [];
+ const ready=canActivatePortal(g,tile,hero),equipment=equipmentOption(g),loot=siteRewardLoot(g,tile,hero).length>0;
+ const actionRequired='Activating the Gateway requires 1 general Action.';
+ return optionRows([
+  [equipment[0],equipment[1],ready&&equipment[2],ready?equipment[3]:actionRequired],
+  ['loot','Draw 1 source-matched Loot card and recover 2 Health',ready&&loot,ready?'No source-matched Loot card remains.':actionRequired],
+  ['gold','Gain 75 Gold',ready,actionRequired],
+ ]);
+}
+function portalReward(g,tile,hero,choice,{random=Math.random,recipient}={}){
+ if(!canActivatePortal(g,tile,hero))return {error:'Activate the cleared Ancient Portal here during your turn for 1 general Action.'};
+ let result;
+ if(choice==='loot'){
+  if(!portalRecipients(g,tile,hero).includes(recipient))return {error:'Choose a living Hero at the Ancient Portal to recover Health.'};
+  result=drawRewardLoot(g,tile,hero,1,null,random,'No source-matched Loot card remains.');
+  if(result.error)return result;
+  result.recovery={hero:recipient,healed:healRules().heal(g,recipient,2,{random,actor:hero},hero)};
+ }else if(choice==='equipment')result=drawRewardEquipment(g,hero,random);
+ else if(choice==='gold'){
+  g.gold=Number(g.gold||0)+75;
+  result={itemIds:[],gold:75};
+ }else return {error:'Choose a printed Forgotten Runes reward.'};
+ if(result.error)return result;
+ status().body(g,hero).actions--;
+ tile.gatewayActivated1063=true;
+ tile.gatewayActivated=true;
+ return {name:portalRunes,choice,...result,cost:1};
+}
+const portalRewardLog=reward=>reward.gold?depositRewardLog(reward):rootsRewardLog(reward);
+
 const dragonHoardName='Ancient Dragon Hoard';
 const dragonScaleId='LT191';
 const dragonScaleUnavailable='Two available Dragon Scale Fragments are required for this reward.';
@@ -470,6 +527,8 @@ const afterEncounterRewards={
   options:workshopOptions,award:workshopReward,log:workshopRewardLog},
  L045:{action:'roots',name:'Roots of Ages',label:'Roots of Ages',panel:'ancientOakRootsOfAges1061',button:'ancientOakReward',
   options:rootsOptions,award:rootsReward,log:rootsRewardLog,recipients:rootsRecipients},
+ L049:{action:'forgotten-runes',name:portalRunes,label:portalRunes,panel:'ancientPortalForgottenRunes1061',button:'ancientPortalReward',cost:1,
+  options:portalOptions,award:portalReward,log:portalRewardLog,recipients:portalRecipients},
  L050:{action:'dragon-hoard',name:dragonHoardName,label:'Hoard',panel:'ancientDragonHoard1061',button:'ancientDragonHoardReward',
   options:dragonHoardOptions,award:dragonHoardReward,log:depositRewardLog},
 };

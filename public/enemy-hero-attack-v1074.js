@@ -38,11 +38,69 @@
  const enc=g=>g.activeEncounter320?.token||String(g.campaign?.currentQuest||'QUEST')+':'+String(g.campaign?.day??0)+':'+String(g.campaign?.questAttempt??g.campaign?.attempt??0);
  const equippedIds=(g,h)=>{const slots=g.equipped?.[h]||{},ids=[slots.Weapon,slots.Offhand,slots.Shield,slots.Armor,...(slots.Accessory||[])].filter(Boolean);return ids.filter(id=>equipment[id]&&!(equipment[id].weapon&&S.has(body(g,h),'Disarmed')))};
  function runtime(g){const r=g.heroAbilityRuntime3362??={};for(const k of ['round','quest','turn','buffs','counters','flags'])r[k]??={};return r}
+ const deepQuiverField='deepQuiver1061';
+ const quiverRange=()=>typeof module==='object'&&module.exports?require('./owlbear-fletching-1061.js'):globalThis.ascOwlbearFletching1061;
+ function quiverScope(g){
+  return JSON.stringify([g.campaign?.currentQuest||g.scenario||'',g.questTransitionAuthority33626?.epoch??0,Number(g.round)]);
+ }
+ function deepQuiverUsed(g,h){
+  const prior=g[deepQuiverField]?.[h];
+  return prior?.scope===quiverScope(g)||body(g,h)?.equipmentLoot33612?.['eq104:round']===Number(g.round);
+ }
+ function overwatchCard(g,h,uid,zone='discard'){
+  if(h!=='Rowan'||typeof uid!=='string'||!uid)return null;
+  const cards=body(g,h)?.[zone];
+  return Array.isArray(cards)?cards.find(card=>card?.id==='H005-017'&&card.uid===uid&&card.speed==='Reaction')??null:null;
+ }
+ function deepQuiverPlan(g,h,source){
+  if(!g.equipped?.[h]?.Accessory?.includes('EQ104')||deepQuiverUsed(g,h)||!live(g,h))return null;
+  const quiver=quiverRange();
+  if(source?.overwatchUid!==undefined){
+   const card=overwatchCard(g,h,source.overwatchUid);
+   return card?quiver?.rangedAttack(g,h,{tileKey:source.tileKey,card,allowOverwatch:true})||null:null;
+  }
+  return quiver?.rangedAttack(g,h,{...source,allowLocalBow:true})||null;
+ }
+ function deepQuiverDamage(baseDamage,minimum,withoutBonus){
+  if(!Number.isSafeInteger(withoutBonus)||(minimum!==0&&minimum!==1)||Math.max(minimum,withoutBonus)!==baseDamage)return null;
+  return Math.max(minimum,withoutBonus+1);
+ }
+ function recordDeepQuiverAttack(g,h,{eventId=null,weaponId=null,overwatchUid}={}){
+  if(!h||!live(g,h)||deepQuiverUsed(g,h))return false;
+  const ledger=g[deepQuiverField]??={};
+  ledger[h]={scope:quiverScope(g),eventId,weaponId};
+  if(overwatchCard(g,h,overwatchUid))ledger[h].overwatchUid=overwatchUid;
+  return true;
+ }
+ function preserveDeepQuiver(before,after,{freshAttempt=false,phaseResult=false}={}){
+  const scope=quiverScope(after),saved={};
+  for(const h of after.partyHeroes||[]){
+   const old=before?.[deepQuiverField]?.[h];
+   if(!freshAttempt&&old?.scope===scope)saved[h]={...old};
+   else if(!freshAttempt&&before&&quiverScope(before)===scope){
+    if(deepQuiverUsed(before,h))saved[h]={scope,eventId:null,weaponId:null};
+    else if(phaseResult){
+     // A same-Round Enemy job may pay a held Overwatch before the Hero Phase resumes.
+     const reaction=after[deepQuiverField]?.[h],uid=reaction?.overwatchUid;
+     if(reaction?.scope===scope&&typeof reaction.eventId==='string'&&reaction.eventId&&overwatchCard(before,h,uid,'hand')&&
+        overwatchCard(after,h,uid)&&!overwatchCard(after,h,uid,'hand')){
+      saved[h]={scope,eventId:reaction.eventId,weaponId:reaction.weaponId===before.equipped?.[h]?.Weapon?reaction.weaponId:null,overwatchUid:uid};
+     }
+    }
+   }
+   const legacy=body(after,h)?.equipmentLoot33612;
+   if(legacy)delete legacy['eq104:round'];
+  }
+  if(Object.keys(saved).length)after[deepQuiverField]=saved;
+  else delete after[deepQuiverField];
+ }
  function breakdown(g,h,piece){
   const b=body(g,h),printed=H.get(h,level(g,h));if(!b||!printed)return {attackValue:NaN,breakdown:{},error:'Unknown Hero state.'};
   const R=num(g.round),L=level(g,h),ids=equippedIds(g,h),eq=id=>ids.includes(id),p=pos(g,h),here=g.tiles?.[key(p)]||{},to=g.tiles?.[piece?.key]||here;
   const ranged=ids.some(id=>id===g.equipped?.[h]?.Weapon&&/ranged|long range/i.test(equipment[id].range||''));
   const values={base:num(printed.attack),equipment:ids.reduce((sum,id)=>sum+num(equipment[id].attack),0),conditions:0,pending:0,progression:0,weapon:0,location:0,enemyEffects:0,relic:0};
+  const bow=typeof module==='object'&&module.exports?require('./world-tree-bow-1061.js'):globalThis.ascWorldTreeBow1061;
+  values.equipment+=bow?.wisdom(g,h)||0;
   // Snapshot passive status values before attackEffects consumes conditions.
   values.conditions=Number(inspired(g,h))-Number(S.has(b,'Weakened'))+num(S.attackModifier(b));
   const wasStaggered=S.has(b,'Staggered');
@@ -69,7 +127,9 @@
   values.weapon+=S.deadlyAim(g,h);
   values.weapon+=S.deadeye(g,h);
   if(eq('EQ064')&&es.chargedFocusRound===R){values.weapon++;delete es.chargedFocusRound}
-  if(eq('EQ104')&&ranged&&mark('eq104'))values.weapon++;
+  const quiver=deepQuiverPlan(g,h,{tileKey:piece?.key,basic:true});
+  if(quiver)values.weapon++;
+  recordDeepQuiverAttack(g,h,{weaponId:quiver?.weaponId??null});
   if(eq('EQ107')&&es.vanguardRound===R){values.weapon+=2;delete es.vanguardRound}
   values.weapon+=S.takeOpeningCut(g,h);
   values.weapon+=S.takeRootedStance(g,h,!ranged);
@@ -112,5 +172,5 @@
  function resolve(g,h,piece){return breakdown(g,h,piece)}
  function preview(g,h,piece){return breakdown(copy(g),h,piece?copy(piece):piece)}
  function attackValue(g,h,piece){return preview(g,h,piece).attackValue}
- return Object.freeze({version:'10.74',equipment:Object.freeze(equipment),attackValue,preview,resolve});
+ return Object.freeze({version:'10.74',equipment:Object.freeze(equipment),attackValue,preview,resolve,deepQuiverField,deepQuiverUsed,deepQuiverPlan,deepQuiverDamage,recordDeepQuiverAttack,preserveDeepQuiver});
 });

@@ -1,6 +1,66 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict');
 const R=require('../public/location-quest-rules-33627.js');
+const relics=R.explorationRelics1061;
+
+test('Cartographer’s Journal pays the party ten Gold on the first actual reveal of each Scenario',()=>{
+ const g=game();
+ g.gold=0;g.inventory.Aldric=[{kind:'loot',id:'LT138',qty:1}];
+ assert.equal(relics.record(g,'Rowan','1,0').gold,10,'the relic can be carried by a different Hero');
+ g.tiles['2,0']={id:'L005'};
+ assert.equal(relics.record(g,'Rowan','2,0').gold,0);
+ const old=structuredClone(g),stale=structuredClone(g);delete stale[relics.field];stale.campaign.day=2;
+ relics.preserve(old,stale);
+ assert.equal(relics.record(stale,'Rowan','2,0').gold,0,'Day advance and compatibility snapshots do not reset the award');
+ assert.equal(stale.gold,10);
+ stale.campaign.questAttempt=2;stale.tiles={'0,0':{id:'L000'},'1,0':{id:'L017'}};
+ assert.equal(relics.record(stale,'Rowan','1,0').gold,10);
+ assert.equal(stale.gold,20);
+ const acquiredLate=game();acquiredLate.gold=0;
+ assert.equal(relics.record(acquiredLate,'Rowan','1,0').gold,0);
+ acquiredLate.inventory.Rowan.push({kind:'loot',id:'LT138',qty:1});acquiredLate.tiles['2,0']={id:'L005'};
+ assert.equal(relics.record(acquiredLate,'Rowan','2,0').gold,0,'acquiring it after the first reveal waits for next Scenario');
+});
+
+test('Tome of Forgotten Lore holds the actual top card for the holder’s own Explore, once per placement',()=>{
+ const g=game();g.inventory.Rowan.push({kind:'loot',id:'LT145',qty:1});
+ g.pool=[{id:'L001',name:'Forest Path'},{id:'L005',name:'Ancient Ruins'},{id:'L009',name:'Rocky Pass'}];
+ assert.equal(relics.record(g,'Rowan','1,0').tome,false,'free Reveal is not Explore');
+ assert.equal(relics.record(g,'Aldric','1,0',{ordinaryExplore:true}).tome,false,'party ownership is not enough for the Tome');
+ assert.equal(relics.record(g,'Rowan','1,0',{ordinaryExplore:true}).tome,true);
+ const offer=relics.offer(g,'Rowan');
+ assert.deepEqual(offer.top,{id:'L001',name:'Forest Path'});
+ assert.equal(relics.offer(g,'Aldric'),null);
+ const saved=structuredClone(g),changed=structuredClone(g);changed.pool.reverse();
+ assert.ok(relics.choose(changed,'Rowan',{id:offer.id,choice:'bottom'}).error);
+ for(const choice of ['skip','top','bottom']){
+  const next=structuredClone(saved);
+  assert.ok(relics.choose(next,'Aldric',{id:offer.id,choice}).error);
+  assert.equal(relics.choose(next,'Rowan',{id:offer.id,choice}).changed,true);
+  assert.deepEqual(next.pool.map(tile=>tile.id),choice==='bottom'?['L005','L009','L001']:['L001','L005','L009']);
+  assert.ok(relics.choose(next,'Rowan',{id:offer.id,choice}).error);
+ }
+});
+
+test('Q003 restores one optional Ancient Portal and only connects it through an actual Ancient Ruins origin',()=>{
+ const g=game();g.startingEquipmentInitialized=true;
+ const ruins={id:'L005',name:'Ancient Ruins',terrain:'Ruins',edges:{E:1},revealed:true};
+ g.tiles['1,0']=ruins;g.pool=[{id:'L017'}];
+ assert.deepEqual(R.repairLocationPool(g),{changed:true,removed:[]});
+ const portal=g.pool.at(-1),edges={N:1,E:1,S:1,W:1};
+ assert.equal(portal.id,'L049');assert.equal(portal.encounterLevel,3);assert.deepEqual(portal.edges,edges);
+ assert.equal(R.repairLocationPool(g).changed,false);
+ assert.equal(R.q003PortalRequiredConnection(g,portal,2,0,edges,{x:1,y:0}),true);
+ assert.equal(R.q003PortalRequiredConnection(g,portal,2,0,{...edges,W:0},{x:1,y:0}),false);
+ assert.equal(R.q003PortalRequiredConnection(g,portal,2,0,edges,{x:0,y:0}),false);
+ ruins.edges.E={open:true,blocked:true};
+ assert.equal(R.q003PortalRequiredConnection(g,portal,2,0,edges,{x:1,y:0}),false);
+ g.pool.pop();
+ assert.equal(R.repairLocationPool(g,{legacyPending:{explorationPlacement1061:{tile:portal}}}).changed,false);
+ assert.equal(R.repairLocationPool(g,{pendingByHero:{Aldric:{kind:'explore',tile:portal}}}).changed,false);
+ g.explorationDiscard3304=[portal];assert.equal(R.repairLocationPool(g).changed,false);
+ g.explorationDiscard3304=[];g.fixedExplorationDeck=true;assert.equal(R.repairLocationPool(g).changed,false);
+});
 
 test('Cave Entrance requires a reciprocal open underground edge when no future exit is vacant',()=>{
  const entrance={id:'L012',required:'One open connection must lead to a Cave, Mine, or Underground Location.'};

@@ -4,6 +4,8 @@
 'use strict';
 const same=require('node:util').isDeepStrictEqual;
 const PartyResources=require('../public/party-resources-v1058.js');
+const Status=require('../public/status-rules-33627.js');
+const TooAngry=require('../public/too-angry-to-fall-1061.js');
 const clone=v=>JSON.parse(JSON.stringify(v)),own=(x,k)=>Object.prototype.hasOwnProperty.call(x||{},k);
 const body=(g,h)=>h==='Aldric'?g:h==='Lyra'?g.lyra:h==='Seraphine'?g.seraphine:g.heroRuntimeStates?.[h]||g.extraHeroes?.[h];
 const pos=(g,h)=>h==='Aldric'?g.hero:body(g,h);
@@ -26,7 +28,6 @@ function normalizeViewDefaults(expected,out){
  // empty. An older room may omit that field. Only the empty representation
  // is equivalent; additions, removals and reordering still fail validation.
  equivalentDefault(expected,out,'explorationDiscard3304',[]);
-
  // The relic UI's st() and the exploration projection lazily materialize
  // these six empty maps. They are not authored Blight outcomes. Reconcile
  // only missing/empty representations, retaining every actual use receipt.
@@ -69,7 +70,53 @@ const cardSet=z=>['deck','hand','discard'].flatMap(k=>z[k]||[]).map(c=>JSON.stri
 function newDiscard(b,a){const held=new Set((b.hand||[]).map(cardKey));return (a.discard||[]).filter(c=>held.has(cardKey(c))&&!(b.discard||[]).some(x=>cardKey(x)===cardKey(c)))}
 const equip=(g,h,id)=>Object.values(g.equipped?.[h]||{}).flat().includes(id);
 const hasItem=(g,id)=>(g.partyHeroes||[]).some(h=>(g.inventory?.[h]||[]).some(r=>r.id===id&&r.qty>0));
-function validate(g,p,choice,outcome){
+function canonicalTooAngry(g,plan){
+ const hero='Garruk',field=TooAngry.field,prior=body(g,hero),option=TooAngry.option(g);
+ if(!plan?.targets?.includes(hero)||plan.unavoidable||plan.damage!==1||Number(prior?.hp)!==1||!option)
+  return {error:'Too Angry to Fall requires an available physical Reaction for a preventable lethal Blight hit.'};
+ const round=Number(g.round||0),progress=g.heroAbilityRuntime3362||{},equipment=prior.equipmentLoot33612||{};
+ const levelRuntime=g.campaign?.levelRuntime3360;
+ // Campaign V/VI adds Level 15 at 11,900 XP to the native progression table.
+ const rageBeyondDeath=Number(g.xp?.[hero]||0)>=11900&&(
+  levelRuntime?.quest!==(g.campaign?.currentQuest||'NONE')||!levelRuntime?.hero?.[hero]?.used?.rageBeyondDeath
+ );
+ const encounter=g.activeEncounter320?.token||`${g.campaign?.currentQuest||'QUEST'}:${g.campaign?.day??0}:${g.campaign?.questAttempt??g.campaign?.attempt??0}`;
+ const immediateProtection=equip(g,hero,'EQ083')&&equipment['eq083:round']!==round||
+  Status.trailwiseReady(g,hero,{encounter:plan.token,unavoidable:plan.unavoidable})||
+  equip(g,hero,'EQ137')&&equipment['eq137:round']!==round||
+  ['EQ012','EQ050','EQ094'].some(id=>equip(g,hero,id)&&equipment[`${id}death:enc`]!==encounter)||
+  equipment.steadfastPrayerRound===round||Number(prior.avatarCardUntilRound33611||0)>=round&&round>0||
+  Number(g.levels?.Garruk||1)>=7&&progress.round?.['Garruk::Fury Sustained']!==round||
+  ["Titan's Rage",'Unbreakable Rage'].some(name=>progress.buffs?.[`${hero}::${name}`]===round)||
+  (g.partyHeroes||[]).some(ally=>{
+   const p=pos(g,ally),origin=pos(g,hero);
+   return ally!==hero&&p&&origin&&p.x===origin.x&&p.y===origin.y&&equip(g,ally,'EQ092')&&
+    body(g,ally)?.equipmentLoot33612?.['eq092:round']!==round;
+  });
+ if(immediateProtection||rageBeyondDeath)return {error:'Too Angry to Fall cannot resolve an automatically prevented Blight hit.'};
+ const trial=clone(g),choose=()=>option.uid;
+ const beforeDefeat=TooAngry.decideAtLethalDamage(trial,{sourceId:'EN061',lossId:plan.token,choose});
+ Status.heroDamage(trial,hero,plan.damage,{beforeDefeat});
+ if(trial[field]?.scope!==TooAngry.scope(g)||trial[field]?.lossId!==plan.token)
+  return {error:'Too Angry to Fall does not match this lethal Blight receipt.'};
+ return {receipt:trial[field]};
+}
+function settleTooAngry(g,out,accepted,plan,spent,authorizedBystander){
+ const hero='Garruk',cardId='H012-014',field=TooAngry.field;
+ const owners=[...spent].filter(([,entry])=>entry.cards.some(card=>card.id===cardId));
+ if(!owners.length)return same(g[field],out[field])?null:'Blight cannot add, remove or change a Too Angry to Fall receipt without its exact Reaction.';
+ const check=canonicalTooAngry(g,plan);
+ if(check.error)return check.error;
+ if(owners.length!==1||owners[0][0]!==hero||owners[0][1].cards.length!==1||
+    owners[0][1].cards[0].uid!==check.receipt.cardUid||Number(body(out,hero)?.hp)!==1)
+  return 'Too Angry to Fall requires Garruk’s one available physical Reaction.';
+ if(plan.actor!==hero&&!same(check.receipt,authorizedBystander))
+  return 'Only Garruk’s owner may approve Too Angry to Fall for a bystander Blight hit.';
+ if(!same(check.receipt,out[field]))return 'Too Angry to Fall does not match this lethal Blight receipt.';
+ accepted[field]=clone(check.receipt);
+ return null;
+}
+function validate(g,p,choice,outcome,{authorizedBystander}={}){
  try{
   const R=require('../public/blight-encounter-rules-33624.js');let out=outcome?.game;
   if(!g||p?.card?.id!=='EN061'||!out||typeof out!=='object'||Array.isArray(out))return {error:'Missing Blight encounter outcome.'};
@@ -80,6 +127,10 @@ function validate(g,p,choice,outcome){
   // Optimistic STATUS messages can make these cached client envelopes newer or
   // older than the room. They are never worker-authored game effects.
   out=clone(out);for(const key of ['roomAuthority3300','resourceAuthority3310','heroAuthority3303','explorationAuthority3305','campaignAuthority3321','combatAuthority3301','phaseAuthority3311','adventureLog'])copyField(out,expected,key);
+  // The reconnecting client may include its pre-join roster projection. An
+  // Encounter neither changes party membership nor owns these roster mirrors.
+  copyField(out,expected,'campaignRoster32534');
+  if(out.campaign)copyField(out.campaign,expected.campaign,'roster');
   // Rendering the profession panel lazily inserts its four zero counters. Their
   // absence on the room means the same zero progress, not a gameplay mutation.
   const mastery=out.campaign?.professionMastery3280,canonicalMastery=expected.campaign?.professionMastery3280;
@@ -107,6 +158,12 @@ function validate(g,p,choice,outcome){
    const cards=newDiscard(b,a);if(cards.length>4||cards.some(c=>!reactionIds.has(c.id)))return {error:'Only damage-window Reaction cards may be spent by Blight.'};
    spent.set(h,{cards,cost:cards.reduce((n,c)=>n+Math.max(0,Number(c.cost)||0),0)});
   }
+  if(result.plan.cureIgnored&&(
+   !same(expected.equipped,out.equipped)||
+   party.some(h=>spent.get(h).cards.length||!same(body(expected,h)?.equipmentLoot33612,body(out,h)?.equipmentLoot33612))
+  ))return {error:'An ignored Bloomward Hazard cannot spend damage Reactions or Equipment.'};
+  const tooAngryError=settleTooAngry(g,out,accepted,result.plan,spent,authorizedBystander);
+  if(tooAngryError)return {error:tooAngryError};
   const used=id=>party.some(h=>spent.get(h).cards.some(c=>c.id===id));
   const anyReaction=party.some(h=>spent.get(h).cards.length>0);
   for(const h of party){
@@ -132,8 +189,22 @@ function validate(g,p,choice,outcome){
     const move=Number.isInteger(ap.x)&&Number.isInteger(ap.y)&&!!g.tiles?.[`${ap.x},${ap.y}`]&&(used('H003-020')||spent.get(h).cards.some(c=>c.id==='H015-018'));
     if(!stasis&&!move)return {error:'Blight cannot move this Hero without a legal Reaction.'};dp.x=ap.x;dp.y=ap.y;
    }
-   const cond=a.conditions||[],priorCond=b.conditions||[];
-   if(!Array.isArray(cond)||cond.length>32||!bounded(cond)||cond.some(c=>!priorCond.some(x=>same(x,c))&&(typeof c==='string'?c:c?.name)!=='Inspired'))return {error:'Blight cannot add an unrelated Status.'};
+   const cond=a.conditions||[],priorCond=b.conditions||[],hit=affected.find(row=>row.hero===h);
+   const mitigation=hit&&!hit.unavoidable?clone(b):null;
+   if(mitigation)Status.damage(mitigation,hit.n);
+   const reducedBarrier=mitigation?.conditions?.find(condition=>Status.name(condition)==='Barrier');
+   if(!Array.isArray(cond)||cond.length>32||!bounded(cond)||cond.some(condition=>
+    !priorCond.some(prior=>same(prior,condition))&&Status.name(condition)!=='Inspired'&&
+    !(Status.name(condition)==='Barrier'&&same(condition,reducedBarrier))))return {error:'Blight cannot add an unrelated Status.'};
+   const beforeDurations=b.statusDurations33628||{},afterDurations=a.statusDurations33628||{};
+   if(!same(beforeDurations,afterDurations)){
+    const legal=clone(beforeDurations);
+    for(const status of ['Protected','Barrier','Resolute']){
+     if(mitigation&&Status.has(b,status)&&!Status.has(mitigation,status)&&!Status.has(a,status)&&!own(afterDurations,status))delete legal[status];
+    }
+    if(!same(legal,afterDurations))return {error:'Blight cannot change unrelated Status duration tracking.'};
+    copyField(d,a,'statusDurations33628');
+   }else if(!own(b,'statusDurations33628')&&same(afterDurations,{}))delete a.statusDurations33628;
    const z=zones(out,h);
    if(h==='Aldric'){accepted.heroDeck=clone(z.deck||[]);accepted.heroHand=clone(z.hand||[]);accepted.heroDiscard=clone(z.discard||[])}
    else if(h==='Lyra'){accepted.lyraDeck=clone(z.deck||[]);accepted.lyraHand=clone(z.hand||[]);accepted.lyraDiscard=clone(z.discard||[])}
@@ -147,6 +218,8 @@ function validate(g,p,choice,outcome){
    const oath=h==='Seraphine'&&Number(g.levels?.Seraphine||1)>=12&&out.heroAbilityRuntime3362?.quest?.['Seraphine::Immortal Oath'];
    if(after<floor&&!(oath&&after>=Math.max(0,before-3)))return {error:'Blight dealt damage to an unrelated Hero or exceeded its authored damage.'};
    if(hit?.unavoidable&&after!==Math.max(0,before-1))return {error:'Unavoidable Blight damage cannot be reduced or prevented.'};
+   for(const field of ['eq085Enc','eq085CombatEnc'])
+    if(!same(body(expected,h)?.equipmentLoot33612?.[field],body(out,h)?.equipmentLoot33612?.[field]))return {error:'Trailwise does not match the current Blight damage and Equipment.'};
    if(after>before){
     const fatal=targets.has(h)&&before===1,max=Math.max(1,Number(b?.maxHp||({Aldric:14,Lyra:8,Seraphine:11}[h])||before));
     const phoenix=fatal&&hasItem(g,'LT157')&&!g.campaign?.phoenixHeartSpent33612&&out.campaign?.phoenixHeartSpent33612===true&&after<=max;
@@ -224,4 +297,4 @@ function validate(g,p,choice,outcome){
   return {trial:accepted,result:{...result,damage:affected.map(row=>({...row,dealt:Math.max(0,Number(body(g,row.hero)?.hp||0)-Number(body(accepted,row.hero)?.hp||0))}))}};
  }catch(error){return {error:`Invalid Blight outcome: ${String(error?.message||error)}`}}
 }
-module.exports={validate};
+module.exports={validate,canonicalTooAngry};

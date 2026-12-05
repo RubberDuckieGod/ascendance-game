@@ -56,15 +56,27 @@ function heroStart(h,{extra=false}={}){
  const token=`${scope()}:${h}:${state.serial[h]=Number(state.serial[h]||0)+1}`;state.tokens[h]=token;state.started[h]=true;delete state.ended[h];
  if(h==='Aldric')globalThis.ascBattlefieldSupport1071?.expireStand(gg);
  window.ascHealingSummonsRules33627?.expireOnHeroStart?.(gg,h,{token});
- const out=R.heroStart(gg,h,{token,maxHp:heroMaxHp(h),baseActions:Number(b.actions||3),onDefeat:()=>handleHeroZero(h)});logEvents(heroDisplayName(h),out);
- b.actions=out.actions;
+ let spent=0;
+ const beforeStatusDefeat=h==='Garruk'?(status,loss,remaining)=>{
+  if(remaining-spent-Number(b.attackOnlyActions||0)<1)return false;
+  const saved=b.actions;
+  b.actions=remaining-spent;
+  const protectedFromDefeat=window.ascTooAngryToFall1061?.soloChoice(gg,status,token+':start:'+status)?.(loss)===true;
+  if(protectedFromDefeat)spent++;
+  b.actions=saved;
+  return protectedFromDefeat;
+ }:undefined;
+ const out=R.heroStart(gg,h,{token,maxHp:heroMaxHp(h),baseActions:Number(b.actions||3),beforeStatusDefeat,onDefeat:()=>handleHeroZero(h)});
+ out.actions=Math.max(0,out.actions-spent);b.actions=out.actions;logEvents(heroDisplayName(h),out);
  if(!out.alive||out.stunned){b.actions=0;(gg.passedHeroes32521??={})[h]=true;heroEnd(h)}
  return out;
 }
 function heroEnd(h){
  const gg=G(),state=ledger(),b=R.body(gg,h);if(!state?.started?.[h]||state.ended[h]||!b||online())return null;
  state.ended[h]=true;
- const out=R.heroEnd(gg,h,{token:state.tokens[h],onDefeat:()=>handleHeroZero(h)});
+ const token=state.tokens[h];
+ const beforeStatusDefeat=h==='Garruk'?(status,loss)=>window.ascTooAngryToFall1061?.soloChoice(gg,status,token+':end:'+status)?.(loss):undefined;
+ const out=R.heroEnd(gg,h,{token,beforeStatusDefeat,onDefeat:()=>handleHeroZero(h)});
  window.ascWhetstone1061?.expire(gg,h);
  logEvents(heroDisplayName(h),out);if(!out.alive)b.actions=0;return out;
 }
@@ -74,7 +86,7 @@ function syncSolo(){
   const state=ledger();if(state.selected&&state.selected!==h)R.expireSmoke?.(gg,state.selected);state.selected=h;
   heroStart(h);const b=R.body(gg,h);
   if(R.has(b,'Stunned')&&!state.ended[h]){b.actions=0;(gg.passedHeroes32521??={})[h]=true;heroEnd(h)}
-  else if(Number(b?.actions)<=0&&!state.ended[h]&&!window.ascHealingSummonsRules33627?.hasPending(gg,h))heroEnd(h);
+  else if(Number(b?.actions)<=0&&!state.ended[h]&&!window.ascHealingSummonsRules33627?.hasPending(gg,h)&&!window.ascQuickStrike1061?.moves(gg,h).length&&!window.ascWorldTreeBow1061?.pending(gg,h))heroEnd(h);
  }}finally{syncing=false}
 }
 function beforeRoundEnd(){
@@ -104,7 +116,25 @@ function install(){
  if(installed)return;if(!R||!window.ascMechanics33621||!window.ascPhaseSync33625?.ready()){setTimeout(install,20);return}installed=true;
  if(typeof STATUS_RULES!=='undefined')Object.assign(STATUS_RULES,R.TEXT);
  if(typeof WORKBOOK_DATABASE!=='undefined'){const row=WORKBOOK_DATABASE['Status Effects']?.find(row=>row.Name==='Bleeding');if(row)row.Effect='Suffer 1 damage at the start of your activation.'}
- const receive=window.mpHandleMessage;window.mpHandleMessage=function(message){if(applyRoomMetadata(message))return;return receive.apply(this,arguments)};
+ const receive=window.mpHandleMessage,answeredOffers=new Map();
+ window.mpHandleMessage=function(message){
+  if(message?.type==='GARRUK_STATUS_OFFER1061'&&message.from==='SERVER'&&message.room===mpRoom&&controlledHero()==='Garruk'){
+   const {requestId,source,command,extraTurnSource}=message.data||{};
+   if(!requestId||!command?.id)return;
+   if(extraTurnSource==='LT150')window.ascMechanics33621?.extraTurnAwaitingReaction1061(command.id);
+   queueMicrotask(()=>{
+    if(!answeredOffers.has(requestId)){
+     const accept=confirm(source+' would reduce Garruk to 0 Health. Play Too Angry to Fall for 1 Action and remain at 1 Health?');
+     answeredOffers.set(requestId,accept);
+     while(answeredOffers.size>16)answeredOffers.delete(answeredOffers.keys().next().value);
+    }
+    mpSend(extraTurnSource?'MECHANICS_COMMAND':'TURN_COMMAND',{...command,garrukStatusChoice1061:{requestId,accept:answeredOffers.get(requestId)}});
+   });
+   return;
+  }
+  if(applyRoomMetadata(message))return;
+  return receive.apply(this,arguments);
+ };
  const init0=window.init;window.init=function(){const out=init0.apply(this,arguments);if(!online()){delete G().statusHeroes33627;syncSolo()}return out};
  const max0=window.heroMaxHp;if(typeof max0==='function')window.heroMaxHp=function(h){const base=Number(max0.apply(this,arguments));return R.woundActive(G(),h)?Math.max(1,base-1):base};
  const render0=window.render;window.render=function(){if(!online())R.woundReconcile(G());syncSolo();return render0.apply(this,arguments)};

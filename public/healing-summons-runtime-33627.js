@@ -116,8 +116,8 @@ async function resolvePassives(h){
    const hand=q.hero==='Aldric'?g.heroHand:q.hero==='Lyra'?g.lyraHand:q.hero==='Seraphine'?g.seraphineHand:R.body(g,q.hero).hand;
    const card=choose(hand||[],`${q.label}: choose a card in ${heroDisplayName(q.hero)}’s hand to discard`,c=>c.name||c.id,true);if(!card)return false;args.discardUid=String(card.uid||card.id||'');
   }else{
-   const targets=g.partyHeroes.filter(w=>R.alive(g,w)&&`${R.position(g,w).x},${R.position(g,w).y}`===q.tileKey&&(q.type!=='guardedHero'||w!==q.owner));
-   args.targetHero=choose(targets,`${q.label}: choose the Hero to benefit`,heroDisplayName,true);if(!args.targetHero){args.accept=false}else if(q.type==='totemAid'){args.mode=choose(['heal','draw'],`${q.label}: choose the benefit`,x=>x==='heal'?'Recover 1 Health':'Draw 1 card',true);if(!args.mode)args.accept=false}
+   const targets=g.partyHeroes.filter(w=>R.alive(g,w)&&`${R.position(g,w).x},${R.position(g,w).y}`===q.tileKey&&(!['guardedHero','livingArrowBloom'].includes(q.type)||w!==q.owner));
+   args.targetHero=choose(targets,`${q.label}: choose the Hero to benefit`,heroDisplayName,true);if(!args.targetHero){if(q.type==='livingArrowBloom')return false;args.accept=false}else if(q.type==='totemAid'){args.mode=choose(['heal','draw'],`${q.label}: choose the benefit`,x=>x==='heal'?'Recover 1 Health':'Draw 1 card',true);if(!args.mode)args.accept=false}
   }
   const out=await globalThis.ascMechanics33621.command('RESOLVE_HEAL_PASSIVE',args,h);if(out?.error)return false;
  }

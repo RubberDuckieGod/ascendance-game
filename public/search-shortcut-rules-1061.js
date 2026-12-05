@@ -27,11 +27,12 @@ function freeMovePlan(g,h,to){
  if(g.phase!=='Hero Phase'||!body||body.hp<=0||g.passedHeroes32521?.[h]||
     !tile||!destination||destination.revealed===false||destination.unrevealed||destination.faceDown||body.partyMoveBlocked1058?.round===g.round||
     H.moveError(g,h)||E?.tax(g,from,to).cost||!W.edges(g,from).some(edge=>edge.key===to&&!edge.blocked&&!edge.fractured))return null;
- const movement=W.moveCost(g,h,to,{free:true});
+ const movement=W.moveCost(g,h,to,{free:true,moveAction:true});
  if(!movement.allowed)return null;
  const difficult=(tile.id==='L038'||(tile.traits||[]).includes('Difficult Terrain'))&&!body.difficultPrepared;
  const sureFooting=difficult&&M.terrainFree(g,h,tile,false);
  const terrainCost=Number(difficult&&!sureFooting);
+ if(S.heavyMoveError(g,h,1+terrainCost))return null;
  return {base:0,surcharge:movement.cost,terrainCost,sureFooting,total:movement.cost+terrainCost,from};
 }
 function plan(g,h,to){return canUse(g,h)?freeMovePlan(g,h,to):null}

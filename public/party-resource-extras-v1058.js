@@ -85,10 +85,35 @@ function pursuitEntry(g,actor,k,roll){
  return ecount(g,tile)?null:enqueue(g,actor,id+'_PURSUIT',k,k,roll);
 }
 function entry(g,actor,from,to,roll,opts={}){const k=at(to),t=g.tiles?.[k];if(!active(g)||at(from)===k||!t||!S.connected(g,at(from)).includes(t))return [];const out=[];const add=(source,stamp,extra)=>{const p=enqueue(g,actor,source,k,stamp,roll,extra);if(p)out.push(p);};if(t.id==='L025')add('L025_TRAP',t.id);if(t.id==='L028')add('L028_SPORES',t.id);if(t.id==='L029'&&opts.forced===true)add('L029_DEBRIS',opts.commandId||g.round,{victim:actor});const pursuit=pursuitEntry(g,actor,k,roll);if(pursuit)out.push(pursuit);return out;}
-function attack(g,actor,commandId,roll,heavy){const k=at(pos(g,actor)),t=g.tiles?.[k];if(!active(g)||!t)return null;let source,stamp;if(t.id==='L017'&&heavy){source='L017_STRUCTURE';stamp=g.round;}if(t.id==='L018'&&heavy){source='L018_RUBBLE';stamp=g.round;}if(t.id==='L031'&&heavy){source='L031_CHARGES';stamp=g.activeEncounter320?.token||g.mechanics33621?.encounterSerial||'scripted';}if(t.id==='L033'){source='L033_BURST';stamp=commandId;}return source?enqueue(g,actor,source,k,t.id+':'+stamp,roll):null;}
+function volcanicVent(g,actor){
+ const tileKey=at(pos(g,actor)),tile=g.tiles?.[tileKey];
+ return tile?.id==='L033'&&tile.revealed!==false&&!tile.unrevealed&&!tile.faceDown?tileKey:null;
+}
+function volcanicAttack(g,actor,attackId,roll){
+ const tileKey=volcanicVent(g,actor);
+ return tileKey&&attackId?enqueue(g,actor,'L033_BURST',tileKey,actor+':'+attackId,roll):null;
+}
+function attack(g,actor,commandId,roll,heavy){const k=at(pos(g,actor)),t=g.tiles?.[k];if(!active(g)||!t)return null;let source,stamp;if(t.id==='L017'&&heavy){source='L017_STRUCTURE';stamp=g.round;}if(t.id==='L018'&&heavy){source='L018_RUBBLE';stamp=g.round;}if(t.id==='L031'&&heavy){source='L031_CHARGES';stamp=g.activeEncounter320?.token||g.mechanics33621?.encounterSerial||'scripted';}if(t.id==='L033')return volcanicAttack(g,actor,commandId,roll);return source?enqueue(g,actor,source,k,t.id+':'+stamp,roll):null;}
 function attune(g,actor,roll){const t=S.tileAt(g,actor),s=g.campaign?.c34Quest;const targets=Object.entries(s?.objectives||{}).filter(([,o])=>o.loc==='L113'&&Number(o.hp)>0);if(quest(g)!=='Q032'||t?.id!=='L113'||ecount(g,t)||!targets.length||pending(g))return fail('Attune requires an unresolved Tone and a clear Resonance Chamber.');return enqueue(g,actor,'Q032_TONE',at(pos(g,actor)),targets[0][0],roll,{tone:targets[0][0]})||fail('This Tone has already been rolled.');}
 function finishRoll(g,actor,env={}){const p=pending(g);if(!p||p.actor!==actor||p.round!==Number(g.round)||p.scope!==R.scope(g))return fail('No pending authored roll for this Hero.');const t=g.tiles?.[p.tileKey];if(!t)return fail('The hazard Location changed.');const n=p.result,st=body(g,p.victim||actor);let spawned=0,heroChanged=false,combatChanged=false,exploration=false;
- const damage=(h,n,source)=>{if(env.damage)env.damage(g,h,n,source);else{const b=body(g,h);if(b)b.hp=Math.max(0,Number(b.hp||0)-n);}heroChanged=true;};
+ const damage=(h,n,source)=>{
+  const node=typeof module==='object'&&module.exports;
+  const statuses=node?require('./status-rules-33627.js'):globalThis.ascStatusRules33627;
+  const world=node?require('./enemy-world-v1074.js'):globalThis.ascEnemyWorld1074;
+  if(source==='L033_BURST'){
+   const target=body(g,h);
+   const amount=statuses.has(target,'Fireproof')?0:statuses.trailwiseDamage(g,h,n,{encounter:world.encounter(g),log:env.log});
+   if(amount&&env.damage)env.damage(g,h,amount,source,{damageType:'Fire'});
+   else if(amount)statuses.heroDamage(g,h,amount,{damageType:'Fire',log:env.log});
+   if(amount&&Number(target?.hp)<=0)statuses.markHeroDefeated(g,h);
+   heroChanged=true;
+   return;
+  }
+  const amount=p.kind==='hazard'?statuses?.trailwiseDamage(g,h,n,{encounter:world?.encounter(g),log:env.log})??n:n;
+  if(amount&&env.damage)env.damage(g,h,amount,source);
+  else if(amount){const b=body(g,h);if(b)b.hp=Math.max(0,Number(b.hp||0)-amount)}
+  heroChanged=true;
+ };
  const heal=(h,n)=>{if(env.heal)env.heal(g,h,n);else{const b=body(g,h);if(b&&b.hp>0)b.hp=Math.min(Number(b.maxHp||b.hp),b.hp+n);}heroChanged=true;};
  const spawn=(tile,id,count=1)=>{if(typeof env.spawn!=='function')throw Error('Missing authorized Enemy factory');const x=env.spawn(tile,id,count);spawned+=x;combatChanged||=x>0;};
  const allDamage=()=>{for(const h of living(g))if(at(pos(g,h))===p.tileKey)damage(h,1,p.source);for(const e of t.enemies||[])if(Number(e.hp)>0){e.hp=Math.max(0,e.hp-1);combatChanged=true;}};
@@ -102,5 +127,5 @@ function finishRoll(g,actor,env={}){const p=pending(g);if(!p||p.actor!==actor||p
  if(/_PURSUIT$/.test(p.source)){const defs={Q023:['E040','E041','E045'],Q035:['E058','E061','E064'],Q047:['E078','E079','E085']},ids=defs[quest(g)],id=n<=2?ids[0]:n===5?ids[1]:n===6?ids[2]:null;if(id){const s=ext(g),count=Number(s.pursuitSpawns||0);s.pursuitSpawns=count+1;const ignore=quest(g)==='Q035'&&holdsPartyQuestItem(g,'LT169')||quest(g)==='Q047'&&(g.campaign.c4HollowPathMapped||g.campaign.hollowPathMapped);if(!(ignore&&count===0)){const size=(g.partyHeroes||[]).length,bonus=defs[quest(g)][0];if(quest(g)==='Q023'&&size===3&&count===0)spawn(t,bonus,1);else{spawn(t,id,1);if(size>=3&&count<(size>=4?2:1))spawn(t,bonus,1);}}}}
  p.resolved=true;return {changed:true,roll:n,source:p.source,spawned,combatChanged,heroChanged,exploration};}
 function moveBlocked(g,h){const b=body(g,h)?.partyMoveBlocked1058;return b?.round===Number(g.round)&&(b.activation==null||b.activation===g.roomAuthority3300?.activationSeq);}
-return {ext,setup,special,resolveSpecial,preserveLostChild,setupLostChild,lostChildOffers,lostChildSearch,pacify,queueSearch,directSearch,settleDirect,usesEvidence,evidenceObjective,revealExtra,eligible,drawTwo,chooseSearch,settleSearch,suspicion,evidenceGain,ledgerGain,reinforcement,ensureBattle,battleBefore,afterCombat,choiceNeeded,validateChoice,applyChoice,attachEscortEnemies,escortArrival,abandonEscorts,pending,enqueue,entry,pursuitEntry,attack,attune,finishRoll,moveBlocked};
+return {ext,setup,special,resolveSpecial,preserveLostChild,setupLostChild,lostChildOffers,lostChildSearch,pacify,queueSearch,directSearch,settleDirect,usesEvidence,evidenceObjective,revealExtra,eligible,drawTwo,chooseSearch,settleSearch,suspicion,evidenceGain,ledgerGain,reinforcement,ensureBattle,battleBefore,afterCombat,choiceNeeded,validateChoice,applyChoice,attachEscortEnemies,escortArrival,abandonEscorts,pending,enqueue,entry,pursuitEntry,attack,volcanicVent,volcanicAttack,attune,finishRoll,moveBlocked};
 });

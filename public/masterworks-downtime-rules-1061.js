@@ -12,6 +12,7 @@
 'use strict';
 
 const preparationKey='masterworksPreparation1061';
+const runeChapelAccessKey='runeChapelGathering1061';
 const activities=new Set(['DT01','DT04','DT05','DT09']);
 const sources=[
  ['GS01','L001','Forest Path','Stonebrook Valley',['LT055','LT056']],
@@ -29,7 +30,7 @@ const sources=[
 // have named facility or objective restrictions and use their own access.
 const onSiteSources=new Set(['L001','L002','L015','L018','L056','L094','L211']);
 const chainworksQuests=new Set(['Q055','Q057']);
-const runeChapelReason='Rune Chapel Gathering requires authorized access to Edda Runevoice’s Stone-Singer service.';
+const runeChapelReason='A party with Friendly Stone-Singer standing can unlock Gathering by visiting Rune Chapel in Q034.';
 const chainworksReason='Clear Leviathan Chainworks in Q055 or Q057 before gathering here.';
 const copy=value=>JSON.parse(JSON.stringify(value));
 const completedAttempt=row=>/^Q\d{3}$/.test(String(row?.quest))&&Number.isSafeInteger(Number(row?.day))&&Number(row.day)>0&&['Completed','Failed','Retreated'].includes(row.outcome);
@@ -129,6 +130,23 @@ function chainworksCleared(c){
   c.questStatus?.[quest]==='Completed'&&chainworksOpen(c);
 }
 
+function runeChapelAccess(g){
+ const campaign=g?.campaign,visit=campaign?.[runeChapelAccessKey];
+ return !!visit&&visit.quest==='Q034'&&visit.campaign===campaign.instanceId32537;
+}
+
+function rememberRuneChapelVisit(g,hero,tileKey){
+ const c=g?.campaign,tile=g?.tiles?.[tileKey],position=merchant()?.position(g,hero),body=merchant()?.body(g,hero);
+ if(c?.currentQuest!=='Q034'||tile?.id!=='L092'||!position||`${position.x},${position.y}`!==tileKey||
+    !g.partyHeroes?.includes(hero)||!(Number(body?.hp)>0)||['Downed','Lost','Dead'].includes(c.heroFates?.[hero]?.status)||
+    !(Number(c.factionReputation3342?.stoneSinger)>=1)||
+    tile.revealed===false||tile.unrevealed||tile.faceDown||runeChapelAccess(g)||
+    firstVisit()?.serviceAvailable(g,{id:'L092',key:tileKey,hero})!==true)return false;
+ c[runeChapelAccessKey]={campaign:c.instanceId32537,quest:'Q034',hero,day:c.day};
+ (g.adventureLog??=[]).unshift('Edda Runevoice opens Rune Chapel Gathering.');
+ return true;
+}
+
 function gatheringSource(g,hero,source,canGatherAt){
  const c=g.campaign,id=source.locationId,hasResolver=typeof canGatherAt==='function',services=firstVisit();
  const entry=Object.entries(g.tiles||{}).find(([,tile])=>tile?.id===id);
@@ -147,7 +165,8 @@ function gatheringSource(g,hero,source,canGatherAt){
  // The campaign's Apothecary Introduction receipt records actual access to the
  // authored Downtime service, including when a Hero declines to buy medicine.
  const apothecaryVisited=id==='L127'&&services?.campaignUsed?.(g,id)===true;
- const authorized=hasResolver?canGatherAt(g,hero,copy(source))===true:c.serviceAccess?.[id]===true||apothecaryVisited||onSite;
+ const authorized=hasResolver?canGatherAt(g,hero,copy(source))===true:c.serviceAccess?.[id]===true||
+  id==='L092'&&runeChapelAccess(g)||apothecaryVisited||onSite;
  if(!authorized)return unavailable(id==='L092'?runeChapelReason:id==='L189'?chainworksReason:
   id==='L127'?'Complete the Lantern Apothecary First Visit to use this Gathering source.':`Visit ${source.name} to use this Gathering source.`);
  if(entry){
@@ -265,5 +284,5 @@ function gather(g,hero,choice,{canGatherAt}={}){
  return {...result,sourceId,materialId,quantity};
 }
 
-return {preparationKey,token,state,validatePreparation,recordPreparation,gatheringAvailability,gatherOptions,mappedGatherSources,gather,planMaterial,villageServiceState,useVillageService,lootStock:stock,lootCopyCount:countLoot,takeLootCopies:takeCopies};
+return {preparationKey,runeChapelAccessKey,rememberRuneChapelVisit,token,state,validatePreparation,recordPreparation,gatheringAvailability,gatherOptions,mappedGatherSources,gather,planMaterial,villageServiceState,useVillageService,lootStock:stock,lootCopyCount:countLoot,takeLootCopies:takeCopies};
 });

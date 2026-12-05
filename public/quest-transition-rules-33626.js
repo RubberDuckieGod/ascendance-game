@@ -2,7 +2,7 @@
 (function(root,factory){const api=factory();if(typeof module==='object'&&module.exports)module.exports=api;else root.ascQuestTransitionRules33626=api})(globalThis,()=>{
 'use strict';
 const HEROES={"Elara":{"maxHp":10,"equipment":{"Weapon":"EQ021","Armor":"EQ086","Shield":null,"Offhand":null,"Accessory":["EQ105"]}},"Vaelis":{"maxHp":7,"equipment":{"Weapon":"EQ061","Armor":"EQ095","Shield":null,"Offhand":null,"Accessory":["EQ106"]}},"Rowan":{"maxHp":9,"equipment":{"Weapon":"EQ045","Armor":"EQ082","Shield":null,"Offhand":null,"Accessory":["EQ100"]}},"Thorne":{"maxHp":9,"equipment":{"Weapon":"EQ061","Armor":"EQ095","Shield":null,"Offhand":null,"Accessory":["EQ098"]}},"Cassian":{"maxHp":9,"equipment":{"Weapon":"EQ037","Armor":"EQ081","Shield":null,"Offhand":null,"Accessory":["EQ098"]}},"Kael":{"maxHp":9,"equipment":{"Weapon":null,"Armor":null,"Shield":null,"Offhand":null,"Accessory":["EQ098"]}},"Mira":{"maxHp":9,"equipment":{"Weapon":"EQ053","Armor":"EQ083","Shield":null,"Offhand":null,"Accessory":["EQ100"]}},"Malachar":{"maxHp":7,"equipment":{"Weapon":"EQ121","Armor":"EQ136","Shield":null,"Offhand":null,"Accessory":["EQ139","EQ140"]}},"Garruk":{"maxHp":12,"equipment":{"Weapon":"EQ130","Armor":"EQ137","Shield":null,"Offhand":null,"Accessory":["EQ140"]}},"Veyra":{"maxHp":8,"equipment":{"Weapon":"EQ123","Armor":"EQ135","Shield":null,"Offhand":null,"Accessory":["EQ141"]}},"Mordren":{"maxHp":8,"equipment":{"Weapon":"EQ123","Armor":"EQ135","Shield":null,"Offhand":null,"Accessory":["EQ139"]}},"Lucien":{"maxHp":9,"equipment":{"Weapon":"EQ133","Armor":"EQ138","Shield":null,"Offhand":null,"Accessory":["EQ143"]}},"Asha":{"maxHp":9,"equipment":{"Weapon":"EQ124","Armor":"EQ137","Shield":null,"Offhand":null,"Accessory":["EQ141"]}},"Aldric":{"maxHp":14,"equipment":{"Weapon":"EQ003","Armor":"EQ086","Shield":"EQ078","Offhand":null,"Accessory":[]}},"Lyra":{"maxHp":8,"equipment":{"Weapon":"EQ037","Armor":"EQ082","Shield":null,"Offhand":"EQ037","Accessory":["EQ098"]}},"Seraphine":{"maxHp":11,"equipment":{"Weapon":"EQ003","Armor":"EQ086","Shield":"EQ078","Offhand":null,"Accessory":["EQ105"]}}};
-const EVENTS={"WE001":{"dayLimit":5,"next":"WE002","firstQuest":"Q001"},"WE002":{"dayLimit":6,"next":"WE003","firstQuest":"Q004"},"WE003":{"dayLimit":6,"next":"WE004","firstQuest":"Q007"},"WE004":{"dayLimit":null,"next":null,"firstQuest":"Q010"},"WE005":{"dayLimit":5,"next":"WE006","firstQuest":"Q013"},"WE006":{"dayLimit":6,"next":"WE007","firstQuest":"Q016"},"WE007":{"dayLimit":6,"next":"WE008","firstQuest":"Q019"},"WE008":{"dayLimit":null,"next":null,"firstQuest":"Q022"},"WE009":{"dayLimit":5,"next":"WE010","firstQuest":"Q025"},"WE010":{"dayLimit":6,"next":"WE011","firstQuest":"Q028"},"WE011":{"dayLimit":6,"next":"WE012","firstQuest":"Q031"},"WE012":{"dayLimit":null,"next":"WE013","firstQuest":"Q034"},"WE013":{"dayLimit":5,"next":"WE014","firstQuest":"Q037"},"WE014":{"dayLimit":6,"next":"WE015","firstQuest":"Q040"},"WE015":{"dayLimit":6,"next":"WE016","firstQuest":"Q043"},"WE016":{"dayLimit":null,"next":null,"firstQuest":"Q046"},"WE017":{"dayLimit":5,"next":"WE018","firstQuest":"Q049"},"WE018":{"dayLimit":6,"next":"WE019","firstQuest":"Q052"},"WE019":{"dayLimit":6,"next":"WE020","firstQuest":"Q055"},"WE020":{"dayLimit":null,"next":null,"firstQuest":"Q058"},"WE021":{"dayLimit":5,"next":"WE022","firstQuest":"Q061"},"WE022":{"dayLimit":6,"next":"WE023","firstQuest":"Q064"},"WE023":{"dayLimit":6,"next":"WE024","firstQuest":"Q067"},"WE024":{"dayLimit":null,"next":null,"firstQuest":"Q070"}};
+const EVENTS={"WE001":{"dayLimit":5,"next":"WE002","firstQuest":"Q001"},"WE002":{"dayLimit":6,"next":"WE003","firstQuest":"Q004"},"WE003":{"dayLimit":6,"next":"WE004","firstQuest":"Q007"},"WE004":{"dayLimit":null,"next":null,"firstQuest":"Q010"},"WE005":{"dayLimit":5,"next":"WE006","firstQuest":"Q013"},"WE006":{"dayLimit":6,"next":"WE007","firstQuest":"Q016"},"WE007":{"dayLimit":6,"next":"WE008","firstQuest":"Q019"},"WE008":{"dayLimit":null,"next":null,"firstQuest":"Q022"},"WE009":{"dayLimit":5,"next":"WE010","firstQuest":"Q025"},"WE010":{"dayLimit":6,"next":"WE011","firstQuest":"Q028"},"WE011":{"dayLimit":6,"next":"WE012","firstQuest":"Q031"},"WE012":{"dayLimit":null,"next":null,"firstQuest":"Q034"},"WE013":{"dayLimit":5,"next":"WE014","firstQuest":"Q037"},"WE014":{"dayLimit":6,"next":"WE015","firstQuest":"Q040"},"WE015":{"dayLimit":6,"next":"WE016","firstQuest":"Q043"},"WE016":{"dayLimit":null,"next":null,"firstQuest":"Q046"},"WE017":{"dayLimit":5,"next":"WE018","firstQuest":"Q049"},"WE018":{"dayLimit":6,"next":"WE019","firstQuest":"Q052"},"WE019":{"dayLimit":6,"next":"WE020","firstQuest":"Q055"},"WE020":{"dayLimit":null,"next":null,"firstQuest":"Q058"},"WE021":{"dayLimit":5,"next":"WE022","firstQuest":"Q061"},"WE022":{"dayLimit":6,"next":"WE023","firstQuest":"Q064"},"WE023":{"dayLimit":6,"next":"WE024","firstQuest":"Q067"},"WE024":{"dayLimit":null,"next":null,"firstQuest":"Q070"}};
 // Authored regional scenario starts from the existing campaign data modules.
 const START_LOCATIONS={"Q013":"L051","Q014":"L051","Q015":"L069","Q016":"L066","Q017":"L075","Q018":"L072","Q019":"L076","Q020":"L083","Q021":"L082","Q022":"L051","Q023":"L072","Q024":"L087","Q025":"L088","Q026":"L091","Q027":"L090","Q028":"L101","Q029":"L104","Q030":"L105","Q031":"L109","Q032":"L107","Q033":"L110","Q034":"L088","Q035":"L116","Q036":"L124","Q037":"L125","Q038":"L127","Q039":"L133","Q040":"L132","Q041":"L142","Q042":"L143","Q043":"L147","Q044":"L151","Q045":"L153","Q046":"L125","Q047":"L156","Q048":"L161","Q049":"L162","Q050":"L168","Q051":"L174","Q052":"L169","Q053":"L178","Q054":"L183","Q055":"L179","Q056":"L187","Q057":"L189","Q058":"L162","Q059":"L194","Q060":"L198","Q061":"L199","Q062":"L206","Q063":"L214","Q064":"L213","Q065":"L218","Q066":"L219","Q067":"L225","Q068":"L204","Q069":"L227","Q070":"L199","Q071":"L228","Q072":"L235"};
 const copy=v=>v==null?v:JSON.parse(JSON.stringify(v));
@@ -20,7 +20,43 @@ function deadlineSpent(g){
  if(Number(c.day)<limit)return false;
  return (Array.isArray(c.history)?c.history:[]).some(row=>row?.event===c.activeEvent&&Number(row.day)>=limit&&['Completed','Failed','Retreated'].includes(row.outcome));
 }
+function ironhavenChapterExit(g){
+ const c=g?.campaign;
+ return c?.currentQuest==='Q036'&&c.activeEvent==='WE012'&&
+  (c.campaignEnded===true||c.downtime===true&&['Completed','Failed'].includes(c.questStatus?.Q036));
+}
+function chapterContinuation(g,quest='Q037'){
+ const c=g?.campaign;
+ if(quest!=='Q037'||!ironhavenChapterExit(g)||c.downtime!==true||c.afterQuestExplore32920?.active||
+    (c.questStatus?.Q037||'Available')!=='Available')return null;
+ const rewards=typeof module==='object'&&module.exports?require('./quest-rewards-rules-33622.js'):globalThis.ascQuestRewardRules33622;
+ return rewards?.verifiedMountainHeartVictory(g)?{quest:'Q037',event:'WE013',day:1,blight:2}:null;
+}
+function continuationStatuses(before){
+ const statuses={...before.campaign.questStatus};
+ for(const quest of ['Q037','Q038','Q039'])if(!own(statuses,quest))statuses[quest]='Available';
+ return statuses;
+}
+function applyChapterContinuation(before,next,quest){
+ const opening=chapterContinuation(before,quest);
+ if(!opening)return;
+ Object.assign(next.campaign,{activeEvent:opening.event,day:opening.day,campaignEnded:false,c4Blight:opening.blight,
+  questStatus:continuationStatuses(before)});
+ if(own(before,'worldEventAuthority33627'))next.worldEventAuthority33627=copy(before.worldEventAuthority33627);
+}
+const eldergroveLocations=['L126','L127','L129','L132','L133','L134','L135','L136'];
+function validateEldergroveOpening(next){
+ const story=next.campaign.c34Quest;
+ if(!equal(next.pool.map(tile=>tile.id).sort(),eldergroveLocations)||story?.id!=='Q037'||story.resolved!==false)
+  return 'Continuation must open the authored Sickened Grove Quest at Eldergrove.';
+ const objectives=story.objectives,expected=party(next).length===1?[2,3]:[3];
+ if(!isObject(objectives)||!expected.includes(Object.keys(objectives).length)||
+    Object.keys(objectives).some((_,i)=>{const node=objectives['L134#'+i];return node?.loc!=='L134'||node.hp!==2||node.max!==2}))
+  return 'Continuation must begin with the full Sickened Grove Blight Nodes.';
+ return '';
+}
 function available(g,quest){
+ if(ironhavenChapterExit(g))return !!chapterContinuation(g,quest);
  const c=g?.campaign,n=Number(String(quest).slice(1)),event='WE'+String(Math.floor((n-1)/3)+1).padStart(3,'0');
  if(quest==='Q060'&&c?.questStatus?.Q059!=='Completed')return false;
  return /^Q\d{3}$/.test(String(quest))&&n>=1&&n<=72&&String(c?.activeEvent)===event&&String(c?.questStatus?.[quest]||'Available')==='Available'&&!c?.campaignEnded&&!deadlineSpent(g);
@@ -740,12 +776,16 @@ function validate(before,proposed,command={}){
  if(from!==String(c.currentQuest||''))return {error:'Quest transition no longer matches the current Quest.'};
  if(deadlineSpent(before))return {error:'The final Campaign Day has been spent. Advance the World Event before starting another Quest.'};
  if(!available(before,quest))return {error:'The next Quest is not available in the active World Event.'};
- if(!isObject(nc)||nc.currentQuest!==quest||String(nc.activeEvent)!==String(c.activeEvent)||Number(nc.day)!==Number(c.day)||String(nc.instanceId32537||'')!==String(c.instanceId32537||''))return {error:'Quest transition changed campaign identity, World Event or Day.'};
+ const continuation=chapterContinuation(before,quest),targetEvent=continuation?.event||c.activeEvent,targetDay=continuation?.day??c.day;
+ if(!isObject(nc)||nc.currentQuest!==quest||String(nc.activeEvent)!==String(targetEvent)||Number(nc.day)!==Number(targetDay)||
+    String(nc.instanceId32537||'')!==String(c.instanceId32537||'')||continuation&&(nc.campaignEnded!==false||nc.c4Blight!==continuation.blight))
+  return {error:'Quest transition changed campaign identity, World Event, Day or opening state.'};
  if(!equal(party(before),party(next))||!party(next).length||party(next).some(h=>!HEROES[h]))return {error:'Quest transition cannot change the party roster.'};
  if(next.round!==1||next.phase!=='Hero Phase'||nc.downtime!==false)return {error:'A new Quest must begin at Round 1 in Hero Phase.'};
  const cathedralPlan=quest==='Q054'?cathedralSetup(before):null;
  if(!isObject(next.tiles)||Object.keys(next.tiles).length!==(cathedralPlan?.saltCrypt?2:1)||next.tiles['0,0']?.id!==startingLocation(quest))return {error:'The next Quest must rebuild its authored starting Locations.'};
  if(!Array.isArray(next.pool)||!next.pool.length||next.pool.length>100||next.pool.some(t=>!/^L\d{3}$/.test(String(t?.id||''))||Number(String(t.id).slice(1))<1||Number(String(t.id).slice(1))>235)||new Set(next.pool.map(t=>t.id)).size!==next.pool.length||next.pool.some(t=>t.id===next.tiles['0,0'].id))return {error:'The next Quest Location Pool is invalid.'};
+ if(continuation){const error=validateEldergroveOpening(next);if(error)return {error}}
  const royalTomb=quest==='Q020'?openingRoyalTomb(before,next):null;
  if(royalTomb?.error)return royalTomb;
  const veiledSanctum=quest==='Q024'?openingVeiledSanctum(before,next):null;
@@ -778,7 +818,9 @@ function validate(before,proposed,command={}){
  if(!royalTomb&&!veiledSanctum&&!mountainHeart&&!hollowBloom&&!breakwater&&!cathedral&&!maelstrom&&!beacon&&!deep&&!drownedTide&&quest!=='Q001'&&(next.tiles['0,0'].enemies||[]).length)return {error:'Opening enemies require an authored setup specification for this Quest.'};
  const expected=canonicalResources(before,quest);if(expected.error)return expected;
  for(const key of resourceGuard){if(own(before,key)||own(next,key)){if(!equal(next[key],expected.values[key]))return {error:'Quest setup cannot change campaign '+key+' except the authored Lost Hero replacement.'}}}
- for(const key of ['history','questStatus','lastQuestOutcome','questRewardReceipts33622','questRewardEquipmentOwed33622','factionReputation3342'])if(!equal(key==='factionReputation3342'?(c[key]||{}):c[key],key==='factionReputation3342'?(nc[key]||{}):nc[key]))return {error:'Quest setup cannot grant completion rewards or alter campaign '+key+'.'};
+ const status=continuation?continuationStatuses(before):c.questStatus;
+ if(!equal(status,nc.questStatus))return {error:'Quest setup cannot alter campaign questStatus.'};
+ for(const key of ['history','lastQuestOutcome','questRewardReceipts33622','questRewardEquipmentOwed33622','factionReputation3342'])if(!equal(key==='factionReputation3342'?(c[key]||{}):c[key],key==='factionReputation3342'?(nc[key]||{}):nc[key]))return {error:'Quest setup cannot grant completion rewards or alter campaign '+key+'.'};
  for(const hero of party(before)){
   const st=body(next,hero);if(!isObject(st))return {error:'The next Quest is missing a party Hero.'};
   const pos=hero==='Aldric'?next.hero:st;if(Number(pos?.x)!==0||Number(pos?.y)!==0)return {error:'Every Hero must begin the next Quest in Stonebrook.'};
@@ -844,6 +886,7 @@ function validate(before,proposed,command={}){
  // Battle Ready is a fresh, authored setup benefit, never an old Status carry.
  if(party(before).includes('Aldric')&&Number(g.levels?.Aldric||1)>=2)g.conditions=['Guarded'];
  g.campaign=preserved;
+ if(continuation)applyChapterContinuation(before,g,quest);
  applySetupFates(before,g,quest,expected);
  const setup=applySetupBenefits(before,g,quest,next.questSetupChoices33626);if(setup.error)return setup;
  const propagation=applySetupPropagation(before,g,quest,next.questSetupChoices33626);if(propagation.error)return propagation;
@@ -854,5 +897,5 @@ function validate(before,proposed,command={}){
  delete state.pending;state.pending={pLoc:null,pSearch:null,pEnc:null,selected:null};
  return {state,replacements:expected.replacements,quest,fromQuest:from};
 }
-return {version:'3.36.26',available,deadlineSpent,worldEventAdvance,starting,startingLocation,veiledSanctumSetup,mountainHeartSetup,hollowBloomSetup,breakwaterSetup,cathedralSetup,maelstromSetup,beaconSetup,chainsSetup,highTideSetup,shatteredDeepSetup,drownedTideSetup,finishDrownedTideDefeat,validateDrownedTideOutcome,applyOpeningStatuses,maxHealth,setupMaxHealth:specMaxForSetup,canonicalResources,settlePermanentDeaths,stageFailedAttemptReset,applySetupFates,applyShardSetup,sealStartingItems,startingItemsSettled,applySetupBenefits,applySetupPropagation,validate,persistent:[...persistent]};
+return {version:'3.36.26',available,ironhavenChapterExit,chapterContinuation,applyChapterContinuation,deadlineSpent,worldEventAdvance,starting,startingLocation,veiledSanctumSetup,mountainHeartSetup,hollowBloomSetup,breakwaterSetup,cathedralSetup,maelstromSetup,beaconSetup,chainsSetup,highTideSetup,shatteredDeepSetup,drownedTideSetup,finishDrownedTideDefeat,validateDrownedTideOutcome,applyOpeningStatuses,maxHealth,setupMaxHealth:specMaxForSetup,canonicalResources,settlePermanentDeaths,stageFailedAttemptReset,applySetupFates,applyShardSetup,sealStartingItems,startingItemsSettled,applySetupBenefits,applySetupPropagation,validate,persistent:[...persistent]};
 });

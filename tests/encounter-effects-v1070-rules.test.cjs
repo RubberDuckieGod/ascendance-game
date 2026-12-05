@@ -10,6 +10,35 @@ test('Every enemy ID E001–E125 has a canonical server definition',()=>{for(let
 function play(g,p,preferences={}){const choices={...preferences};for(let i=0;i<80;i++){const r=E.resolve(g,p,choices,env);if(!r.choice)return r;choices[r.choice.key]=r.choice.options[0].value}throw Error('too many choices')}
 for(const card of catalog)for(const severity of [1,3,5,7]){const p=pending(card,severity);if(!E.supports(p))continue;test(card.id+' S'+severity+': shared resolver conserves pending draw and rejects duplicate serial',()=>{const g=fixture(card),old=JSON.stringify(g),out=play(g,p);assert.ok(!out.error,out.error);assert.ok(out.game);assert.equal(JSON.stringify(g),old,'planning must not mutate current game');assert.equal(out.game.encDiscard.filter(c=>c.id===card.id).length,1);assert.equal(new Set(out.result.spawned.map(e=>e.roomEnemyId)).size,out.result.spawned.length);assert.ok(E.resolve(out.game,p,{},env).error,'duplicate serial rejected');})}
 const card=id=>catalog.find(c=>c.id===id);
+test('The printed Ash Druid Rite marks its own surviving fight after two phases and the Sample identifies the source once',()=>{
+ const Blight=require('../public/blight-encounter-rules-33624.js');
+ const W=require('../public/enemy-world-v1074.js');
+ const rite=card('EN068'),g=fixture(rite);
+ Object.assign(g.campaign,{currentQuest:'Q041',activeEvent:'WE014',c34Quest:{id:'Q041',flags:{}}});
+ g.phase='Hero Phase';g.activeHero='Aldric';g.partyQuestItems=['LT174'];
+ g.tiles['0,0'].blightPatches33624=1;
+ const prepared=play(g,pending(rite,5)).game;
+ assert.deepEqual(prepared.tiles['0,0'].enemies.map(enemy=>W.enemyId(enemy)),['E076','E075']);
+ assert.deepEqual(Blight.sampleInspect(prepared,'Aldric'),{identified:false,message:'The origin of this Blight Patch is undetermined.'});
+ const cleared=structuredClone(prepared);cleared.tiles['0,0'].enemies=[];
+ const anchored=structuredClone(prepared);anchored.campaign.c4SpiritAnchorsRestored=true;
+ for(const state of [prepared,cleared,anchored]){
+  W.phaseEnd(state);
+  assert.equal(state.tiles['0,0'].blightPatches33624,1);
+  state.round++;
+  W.phaseEnd(state);
+ }
+ assert.equal(cleared.tiles['0,0'].blightPatches33624,1);
+ assert.equal(anchored.tiles['0,0'].blightPatches33624,1);
+ assert.equal(prepared.tiles['0,0'].blightPatches33624,2);
+ Blight.removePatch(prepared.tiles['0,0']);
+ const saved=JSON.parse(JSON.stringify(prepared)),actions=saved.actions;
+ assert.equal(Blight.sampleInspect(saved,'Aldric').origin,'thorned-circle');
+ assert.equal(saved.actions,actions);
+ assert.deepEqual(saved.partyQuestItems,['LT174']);
+ assert.match(Blight.sampleInspect(saved,'Aldric').error,/already used/);
+ assert.equal(saved.tiles['0,0'].blightPatches33624,1);
+});
 test('Ironspine Ore rewards draw the available Mythril card once and respect the Common restriction',()=>{
  for(const id of ['EN046','EN049']){
   const encounter=card(id),g=fixture(encounter),draw=pending(encounter,3);
@@ -165,4 +194,83 @@ test('legacy beast stock migration adds only one new copy of each approved mater
  assert.equal(g.campaign.thickBeastHideStock1061,2);
  assert.equal(g.campaign.venomSacStock1061,2);
  assert.equal(g.campaign.wargFangStock1061,2);
+});
+
+test('Wolf Pack awards one available source-matched Wolf Pelt or Fang only after the actual pack is defeated',()=>{
+ const encounter=card('EN004');
+ const lineups=[[1,['E020']],[3,['E020','E020']],[5,['E021','E020','E020']],[7,['E021','E021','E020','E020']]];
+ for(const [severity,printed] of lineups){
+  const source=fixture(encounter);
+  Object.assign(source.tiles['0,0'],{name:'Open Meadow',terrain:'Meadow',traits:['Outdoor']});
+  source.lootDeck=['LT084','LT079','LT080','LT086'];
+  const played=play(source,pending(encounter,severity));
+  assert.equal(played.error,undefined);
+  const g=played.game,tile=g.tiles['0,0'];
+  assert.deepEqual(tile.enemies.map(enemy=>enemy.workbookId),printed);
+  assert.equal(g.activeEncounter320.failure,encounter.failure);
+  const [receipt]=Object.values(g[E.beastRewardKey]);
+  assert.deepEqual(receipt.tags,['Wolf','Beast',...(severity>=5?['Dire Wolf']:[])]);
+  assert.equal(receipt.draws,1);
+  assert.deepEqual(E.beastRewardOffers(g,'Aldric'),[]);
+  assert.ok(E.claimBeastReward(g,'Aldric',{receipt:receipt.id,choice:'loot'}).error);
+  for(const enemy of tile.enemies.slice(1))enemy.hp=0;
+  assert.deepEqual(E.settleBeastRewards(g),[]);
+  assert.deepEqual(g.lootDeck,source.lootDeck);
+  const unrelated=env.makeEnemy('E020');unrelated.roomEnemyId3301='unrelated-wolf';
+  tile.enemies.push(unrelated);
+  tile.enemies[0].hp=0;
+  for(const [roll,id] of [[0,'LT079'],[0.9,'LT080']]){
+   const state=structuredClone(g),reward=E.settleBeastRewards(state,{random:()=>roll});
+   assert.deepEqual(reward[0].lootIds,[id]);
+   assert.deepEqual(state.lootDeck,source.lootDeck.filter(card=>card!==id));
+   assert.deepEqual(state.inventory.Aldric.filter(row=>row.id===id),[{id,key:'loot:'+id,kind:'loot',qty:1}]);
+   assert.deepEqual(E.settleBeastRewards(state),[]);
+   assert.equal(state.tiles['0,0'].enemies.at(-1).hp,unrelated.hp);
+  }
+ }
+});
+
+test('Beastmaster Hunt grants 35 Gold and one matched physical trophy after its printed roster, with scoped Beast Movement',()=>{
+ const encounter=card('EN025'),W=require('../public/enemy-world-v1074.js');
+ const lineups=[
+  [1,['E020','E001'],'LT075','LT074'],
+  [3,['E007','E020'],'LT074','LT075'],
+  [5,['E007','E021','E001'],'LT075','LT086'],
+  [7,['E007','E029','E001','E001'],'LT071','LT080'],
+ ];
+ for(const [severity,printed,item,excluded] of lineups){
+  const source=fixture(encounter);source.round=4;
+  source.lootDeck=[excluded,item,'LT084'];
+  const played=play(source,pending(encounter,severity));
+  assert.equal(played.error,undefined);
+  const g=played.game,tile=g.tiles['0,0'];
+  assert.deepEqual(tile.enemies.map(enemy=>enemy.workbookId),printed);
+  const [receipt]=Object.values(g[E.beastRewardKey]);
+  for(const en of tile.enemies){
+   const printedEnemy=W.C.get(en.workbookId),bonus=Number(printedEnemy.type==='Beast');
+   assert.equal(W.context(g,en).enemy.move,Number(en.move)+bonus);
+   g.round++;
+   assert.equal(W.context(g,en).enemy.move,Number(en.move));
+   g.round--;
+  }
+  const unrelated=env.makeEnemy('E020');unrelated.roomEnemyId3301='unrelated-hunt-wolf';
+  tile.enemies.push(unrelated);
+  assert.equal(W.context(g,unrelated).enemy.move,Number(unrelated.move));
+  for(const enemy of tile.enemies.slice(1,-1))enemy.hp=0;
+  assert.deepEqual(E.settleBeastRewards(g),[]);
+  assert.equal(g.gold,source.gold);assert.deepEqual(g.lootDeck,source.lootDeck);
+  tile.enemies[0].hp=0;
+  const reward=E.settleBeastRewards(g,{random:()=>0});
+  assert.deepEqual(reward,[{id:receipt.id,hero:'Aldric',cardId:'EN025',choice:'loot',gold:35,lootIds:[item]}]);
+  assert.equal(g.gold,source.gold+35);
+  assert.deepEqual(g.lootDeck,[excluded,'LT084']);
+  assert.equal(g.inventory.Aldric.find(row=>row.id===item)?.qty,1);
+  assert.deepEqual(E.settleBeastRewards(g),[]);
+ }
+ const empty=fixture(encounter);empty.lootDeck=['LT084'];
+ const {game}=play(empty,pending(encounter,1));
+ game.tiles['0,0'].enemies.forEach(enemy=>{enemy.hp=0});
+ assert.deepEqual(E.settleBeastRewards(game)[0].lootIds,[]);
+ assert.equal(game.gold,empty.gold+35);
+ assert.deepEqual(game.lootDeck,empty.lootDeck);
 });

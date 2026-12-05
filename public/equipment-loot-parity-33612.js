@@ -73,7 +73,7 @@ function enemiesInRange(h,maxRange=Number(globalThis.equipmentRange?.(h)||0)){
  }
  return out;
 }
-function directEnemy(h,q,n,label,damageType='',finaleEquipment1061){if(!q?.en||q.en.hp<=0)return 0;let before=q.en.hp;if(globalThis.ascStatusRules33627)globalThis.ascStatusRules33627.damage(q.en,n,{damageType,...(finaleEquipment1061?{isAttack:false,finaleEquipment1061}:{})});else q.en.hp=Math.max(0,q.en.hp-Number(n||0));let d=before-q.en.hp;if(d>0)logx(`${label}: ${q.en.name} suffers ${d} damage.`);if(q.en.hp<=0){try{globalThis.recordKill32521?.(h,q.en,label)}catch(_){};try{q.t.enemies=q.t.enemies.filter(x=>x!==q.en)}catch(_){};logx(`${q.en.name} is Defeated by ${globalThis.heroDisplayName?.(h)||h}.`);try{globalThis.q001AfterEnemyDefeat?.()}catch(_){}}return d}
+function directEnemy(h,q,n,label,damageType='',finaleEquipment1061){if(!q?.en||q.en.hp<=0)return 0;let before=q.en.hp;if(globalThis.ascStatusRules33627)globalThis.ascStatusRules33627.damage(q.en,n,{damageType,...(label==='Equipment bonus damage'?{equipmentRider1061:true}:{}),...(finaleEquipment1061?{isAttack:false,finaleEquipment1061}:{})});else q.en.hp=Math.max(0,q.en.hp-Number(n||0));let d=before-q.en.hp;if(d>0)logx(`${label}: ${q.en.name} suffers ${d} damage.`);if(q.en.hp<=0){try{globalThis.recordKill32521?.(h,q.en,label)}catch(_){};try{q.t.enemies=q.t.enemies.filter(x=>x!==q.en)}catch(_){};logx(`${q.en.name} is Defeated by ${globalThis.heroDisplayName?.(h)||h}.`);try{globalThis.q001AfterEnemyDefeat?.()}catch(_){}}return d}
 function freeBasic33612(h,q,label='Equipment free Attack',finalDamageMod=0){
  if(!q?.en||q.en.hp<=0)return false;
  let fake={id:'BASIC-EQ',name:label,category:'Attack',rules:'Make a basic Attack.',keywords:'',traits:'',range:'Your Location'};
@@ -116,6 +116,8 @@ function installConsumables(){
   if(id==='LT026'){logx('ITEM: Lockpick Set requires a Locked/simple-Trap Interact or Search hook. No current Quest/Location exposes that interaction, so the card and Action are preserved.');return}
   if(['LT023','LT024'].includes(id))return globalThis.ascMechanics33621?.useLightingLoot(h,key);
   if(['LT021','LT022'].includes(id))return globalThis.ascMechanics33621?.placeEntryLoot(h,key,id);
+  if(id==='LT193')return globalThis.ascMechanics33621?.useGoblinbaneOil(h,key);
+  if(id==='LT192')return globalThis.ascMechanics33621?.useOwlbearFletching(h,key);
   if(id==='LT028')return globalThis.ascMechanics33621?.useWhetstone(h,key);
   if(id==='LT027')return globalThis.useScoutKit1061?.(h,key);
   const spend=()=>globalThis.itemSpendAction?.(h);
@@ -168,8 +170,8 @@ function installConsumables(){
 
 // ---- Movement / range / static auras ----
 function installMovementAndStats(){
- if(typeof globalThis.equipmentRange==='function'){const old=globalThis.equipmentRange;globalThis.equipmentRange=function(h){let n=Number(old.apply(this,arguments)||0);if(eq(h,'EQ029'))n=Math.max(n,1);if(eq(h,'EQ052'))n+=1;return n}}
- if(typeof globalThis.equipmentAttack==='function'){const old=globalThis.equipmentAttack;globalThis.equipmentAttack=function(h){let n=Number(old.apply(this,arguments)||0);if(eq(h,'EQ052'))n+=1;for(const ally of (globalThis.partyHeroes?.()||[])){if(ally!==h&&!globalThis.heroDefeated?.(ally)&&sameLoc(h,ally)&&eq(ally,'EQ036')&&!es(ally).exhausted)n+=1}return n}}
+ if(typeof globalThis.equipmentRange==='function'){const old=globalThis.equipmentRange;globalThis.equipmentRange=function(h){let n=Number(old.apply(this,arguments)||0);if(eq(h,'EQ029'))n=Math.max(n,1);n+=globalThis.ascWorldTreeBow1061?.wisdom(G(),h)||0;return n}}
+ if(typeof globalThis.equipmentAttack==='function'){const old=globalThis.equipmentAttack;globalThis.equipmentAttack=function(h){let n=Number(old.apply(this,arguments)||0);n+=globalThis.ascWorldTreeBow1061?.wisdom(G(),h)||0;for(const ally of (globalThis.partyHeroes?.()||[])){if(ally!==h&&!globalThis.heroDefeated?.(ally)&&sameLoc(h,ally)&&eq(ally,'EQ036')&&!es(ally).exhausted)n+=1}return n}}
  if(typeof globalThis.equipmentArmor==='function'){
   const old=globalThis.equipmentArmor;
   globalThis.equipmentArmor=function(h){
@@ -186,7 +188,7 @@ function installMovementAndStats(){
    return armor;
   };
  }
- if(typeof globalThis.enterHeroLocation==='function'){const old=globalThis.enterHeroLocation;globalThis.enterHeroLocation=function(h,x,y,label='Move'){let forced=/push|pull|forced|knock/i.test(String(label));if(forced&&(eq(h,'EQ027')||eq(h,'EQ079')||eq(h,'EQ093'))){logx(`${globalThis.equipmentById?.(G()?.equipped?.[h]?.Weapon)?.name||globalThis.equipmentById?.(G()?.equipped?.[h]?.Armor)?.name||'Equipment'}: ${globalThis.heroDisplayName?.(h)||h} cannot be Pushed/Pulled/Knocked Down.`);return false}let before=pos(h),r=old.apply(this,arguments),after=pos(h);if(before.x!==after.x||before.y!==after.y){let s=es(h);if(s.moveRound!==G().round){s.moveRound=G().round;s.moveCount=0}s.moveCount=(s.moveCount||0)+1;if(eq(h,'EQ143'))s.tempoRound=G().round;if(eq(h,'EQ107')&&(globalThis.livingEnemies?.(curTile(h))||[]).length)s.vanguardRound=G().round;if(eq(h,'EQ105')&&isConsecratedTile(h)&&markOnce(h,'eq105','round'))heal(h,1,'Consecrated Rosary')}return r}}
+ if(typeof globalThis.enterHeroLocation==='function'){const old=globalThis.enterHeroLocation;globalThis.enterHeroLocation=function(h,x,y,label='Move'){let forced=/push|pull|forced|knock/i.test(String(label));if(forced&&(eq(h,'EQ027')||eq(h,'EQ093'))){logx(`${globalThis.equipmentById?.(G()?.equipped?.[h]?.Weapon)?.name||globalThis.equipmentById?.(G()?.equipped?.[h]?.Armor)?.name||'Equipment'}: ${globalThis.heroDisplayName?.(h)||h} cannot be Pushed/Pulled/Knocked Down.`);return false}let before=pos(h),r=old.apply(this,arguments),after=pos(h);if(before.x!==after.x||before.y!==after.y){let s=es(h);if(s.moveRound!==G().round){s.moveRound=G().round;s.moveCount=0}s.moveCount=(s.moveCount||0)+1;if(eq(h,'EQ143'))s.tempoRound=G().round;if(eq(h,'EQ107')&&(globalThis.livingEnemies?.(curTile(h))||[]).length)s.vanguardRound=G().round;if(eq(h,'EQ105')&&isConsecratedTile(h)&&markOnce(h,'eq105','round'))heal(h,1,'Consecrated Rosary')}return r}}
 }
 
 function baseExtraAttackMods(h,c,q,forBasic=false){
@@ -219,8 +221,6 @@ function baseExtraAttackMods(h,c,q,forBasic=false){
  if(eq(h,'EQ062')&&forBasic)post+=1
  if(eq(h,'EQ064')&&s.chargedFocusRound===G().round){bonus+=1;delete s.chargedFocusRound}
  if(eq(h,'EQ069')&&!forBasic&&/spell|arcane/i.test(tags(c))&&markOnce(h,'eq069','round'))bonus+=1
- if(eq(h,'EQ085')&&enemyIs(en,/beast/))post+=1
- if(eq(h,'EQ104')&&ranged&&markOnce(h,'eq104','round'))bonus+=1
  if(eq(h,'EQ107')&&s.vanguardRound===G().round){bonus+=2;delete s.vanguardRound}
  if(eq(h,'EQ111')&&s.braceEnemy===en&&s.braceRound===G().round){bonus+=1;delete s.braceEnemy;delete s.braceRound}
  const openingCut=globalThis.ascStatusRules33627?.takeOpeningCut(G(),h)||0;
@@ -292,7 +292,6 @@ function afterExtraAttack(h,c,q,damage,dead,ctx,forBasic=false){let en=q?.en,s=e
  if(damage>0&&eq(h,'EQ125')&&markOnce(h,'eq125','round')&&en.hp>0)en.eq125Guide33612={owner:h,round:G().round}
  if(damage>0&&eq(h,'EQ132')&&en.hp>0&&en.enteredLocRound33612===G().round&&en.enteredLocKey33612===kxy(pos(h).x,pos(h).y)&&markOnce(h,'eq132','round')&&confirm(`Fighting Spear — Keep Back: Push ${en.name}?`)){let ref=enemyRef(en);if(ref)moveEnemy(h,ref,'Keep Back')}
  if(damage>0&&eq(h,'EQ115')&&markOnce(h,'eq115','round')&&globalThis.hasCond?.(en,'Guarded')){try{let a=en.conditions||[],i=a.findIndex(x=>cname(x)==='Guarded');if(i>=0)a.splice(i,1)}catch(_){};logx('Sunhammer — Radiant Impact removes Guarded.')}
- if(dead&&eq(h,'EQ002')&&confirm('Iron Shortsword — Quick Strike: move to a connected revealed Location for free?'))freeMove(h,'Quick Strike',1);
  if(dead&&eq(h,'EQ011')){let other=(globalThis.livingEnemies?.(q.t)||[])[0];if(other&&confirm(`Greatsword of the Vanguard — Cleave: make a free Attack against ${other.name}?`))freeBasic33612(h,{en:other,t:q.t,dist:0},'Cleave');}
  if(eq(h,'EQ047')&&sameLocEnemyCount(h)===0&&confirm('Elven Longbow — Graceful Shot: move to a connected revealed Location?'))freeMove(h,'Graceful Shot',1);
  if(dead&&eq(h,'EQ084')){globalThis.addHeroCondition?.(h,'Hidden');logx(`Shadowleather Coat — Fade Away: ${globalThis.heroDisplayName?.(h)||h} gains Hidden.`)}
@@ -330,7 +329,6 @@ function installDefenseHealing(){
  if(typeof globalThis.damageHeroBy==='function'){const old=globalThis.damageHeroBy;globalThis.damageHeroBy=function(h,n,label='Effect'){n=Number(n||0);let s=es(h),txt=String(label||''),round=Number(G()?.round||0),hp=heroHp(h);for(const a of (globalThis.partyHeroes?.()||[])){if(a!==h&&sameLoc(a,h)&&eq(a,'EQ092')&&markOnce(a,'eq092','round')&&n>0){n=Math.max(0,n-1);logx(`Knight's Plate — Protector: damage to ${globalThis.heroDisplayName?.(h)||h} reduced by 1.`);break}}
    if(n>0&&eq(h,'EQ077')&&/attack/i.test(txt)&&markOnce(h,'eq077','round')){n=Math.max(0,n-1);logx('Wooden Buckler — Quick Block: damage reduced by 1.')}
    if(n===1&&eq(h,'EQ083')&&markOnce(h,'eq083','round')){n=0;logx('Studded Leather — Reinforced: 1 damage reduced to 0.')}
-   if(n>0&&eq(h,'EQ085')&&/hazard/i.test(txt)&&s.eq085Enc!==encKey()){s.eq085Enc=encKey();n=0;logx("Warden's Hide — Trailwise: first Hazard damage ignored.")}
    if(n>0&&eq(h,'EQ094')&&/fire|burn|flame|ember/i.test(txt)){n=Math.max(0,n-2);logx('Dragonhide Cuirass — Fire damage reduced by 2.')}
    if(n>0&&eq(h,'EQ096')&&/magic|magical|arcane|fire|cold|frost|lightning|radiant|shadow|element/i.test(txt)&&markOnce(h,'eq096','round')){n=Math.max(0,n-2);logx('Runed Battlerobes — Runic Ward: damage reduced by 2.')}
    if(n>0&&eq(h,'EQ135')&&/magic|magical|arcane|fire|cold|frost|lightning|radiant|shadow|element/i.test(txt)&&markOnce(h,'eq135','round')){n=Math.max(0,n-1);logx("Initiate's Robes — Spellguard: damage reduced by 1.")}
@@ -407,9 +405,6 @@ function installCompatibilityHooks(){
   const old=globalThis.aldricArmor;
   globalThis.aldricArmor=function(){let v=Number(old.apply(this,arguments)||0);try{if(globalThis.heroHasCondition?.('Aldric','Guarded')&&!globalThis.heroHasCondition?.('Aldric','Guard'))v+=1}catch(_){}return v};
  }
- // Iron Plate: no more than 2 paid Move Actions during a Hero turn.
- function heavyMoveWrap(name,heroGetter){let fn=globalThis[name];if(typeof fn!=='function')return;globalThis[name]=function(){let h=heroGetter(),s=es(h),r=Number(G()?.round||0);if(eq(h,'EQ091')&&s.heavyMoveRound===r&&Number(s.heavyMoveActions||0)>=2){logx(`Iron Plate — Heavy: ${globalThis.heroDisplayName?.(h)||h} cannot spend more than 2 Move Actions this turn.`);return false}let a0=Number(globalThis.heroActionCount?.(h)||0),out=fn.apply(this,arguments),a1=Number(globalThis.heroActionCount?.(h)||0);if(eq(h,'EQ091')&&a1<a0){if(s.heavyMoveRound!==r){s.heavyMoveRound=r;s.heavyMoveActions=0}s.heavyMoveActions+=Math.max(1,a0-a1)}return out}}
- heavyMoveWrap('move',()=> 'Aldric');heavyMoveWrap('moveLyra',()=> 'Lyra');heavyMoveWrap('moveSeraphine',()=> 'Seraphine');heavyMoveWrap('runtimeHeroMove',()=>globalThis.controlledHero?.());
 
 }
 

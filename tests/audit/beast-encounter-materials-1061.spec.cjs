@@ -34,6 +34,10 @@ async function openEncounter(page,id,severity,loot,carried){
   if(!forest||!printed)throw Error('Expected the printed Forest Path and Encounter.');
   if(g.lootDeck.filter(id=>id==='LT082').length!==2||g.lootDeck.filter(id=>id==='LT084').length!==2||
      g.lootDeck.filter(id=>id==='LT087').length!==2||g.lootDeck.filter(id=>id==='LT086').length!==1)throw Error('Wrong fresh beast material stock.');
+  if(id==='EN004'&&['LT079','LT080'].some(item=>g.lootDeck.filter(card=>card===item).length!==1))
+   throw Error('Expected one printed Wolf Pelt and Wolf Fang.');
+  if(id==='EN025'&&['LT075','LT056','LT065'].some(item=>!g.lootDeck.includes(item)))
+   throw Error('Expected physical Raider War Paint, Kingsroot, and Arcane Resin.');
   const placement=legal(forest,heroPos('Aldric')).find(option=>option.dir==='E');
   if(!placement)throw Error('Forest Path must have a printed route from Stonebrook.');
   g.tiles['1,0']={...forest,edges:placement.edges,enc:true,revealed:true,revealResolved:true,visited:false,enemies:[]};
@@ -60,7 +64,7 @@ async function openEncounter(page,id,severity,loot,carried){
  await page.waitForFunction(()=>!pEnc);
 }
 
-async function defeats(page,count){
+async function defeats(page,count,onStep){
  for(let left=count;left>0;left--){
   // Keep the printed Enemy and its receipt identity, using a prepared late-combat Health value.
   await page.evaluate(()=>{for(const enemy of g.tiles['1,0'].enemies)enemy.hp=1;render()});
@@ -69,6 +73,7 @@ async function defeats(page,count){
   await expect(page.locator('#attack')).toBeEnabled();
   await page.locator('#attack').click();
   await page.waitForFunction(left=>g.tiles['1,0'].enemies.filter(enemy=>enemy.hp>0).length===left,left-1);
+  if(onStep)await onStep(left-1);
  }
 }
 
@@ -133,4 +138,107 @@ test('Spider Webs draws both stocked Venom Sacs after its high-Severity battle a
  expect(await page.evaluate(()=>({gold:g.gold,actions:g.actions,stock:g.equipmentDecks.Epic.filter(id=>id==='EQ040').length,discard:g.lootDiscard.sort()}))).toEqual({
   gold:195,actions:3,stock:0,discard:['LT064','LT084','LT084'],
  });
+});
+
+test('LT082 Warg Hunt transfers one physical Thick Beast Hide and Fortress Plate spends it with one Thick Hide',async({page})=>{
+ await openEncounter(page,'EN005',3,['LT084','LT082'],[['LT039',6],['LT100',2],['LT050',1]]);
+ expect(await page.evaluate(()=>g.tiles['1,0'].enemies.map(enemy=>enemy.workbookId))).toEqual(['E029']);
+ await expect(page.locator('#beastEncounterReward1061')).toBeHidden();
+ await defeats(page,1);
+ const dialog=page.locator('#firstVisitDialog1061');
+ if(await dialog.isVisible())await dialog.getByRole('button',{name:'Decline this feature'}).click();
+ const draw=page.locator('#beastEncounterReward1061').getByRole('button',{name:'Draw one source-matched Loot card'});
+ await draw.click();
+ await expect.poll(()=>held(page,'LT082')).toBe(1);
+ expect(await page.evaluate(()=>({gold:g.gold,stock:g.lootDeck}))).toEqual({gold:400,stock:['LT084']});
+ await forge(page,'Blacksmithing','CR093','Master Forge',175);
+ await expect.poll(()=>held(page,'EQ093')).toBe(1);
+ expect(await page.evaluate(()=>({
+  gold:g.gold,actions:g.actions,stock:g.equipmentDecks.Epic.filter(id=>id==='EQ093').length,discard:g.lootDiscard
+ }))).toEqual({gold:225,actions:3,stock:0,discard:[...Array(6).fill('LT039'),'LT100','LT100','LT050','LT082']});
+});
+
+test('LT050 Warg Hunt gives a stocked Thick Hide and Fortress Plate uses both ordinary Hides',async({page})=>{
+ await openEncounter(page,'EN005',3,['LT084','LT050'],[['LT039',6],['LT100',2],['LT050',1]]);
+ expect(await page.evaluate(()=>g.tiles['1,0'].enemies.map(enemy=>enemy.workbookId))).toEqual(['E029']);
+ expect(await held(page,'LT050')).toBe(1);
+ await expect(page.locator('#beastEncounterReward1061')).toBeHidden();
+ await defeats(page,1);
+ const dialog=page.locator('#firstVisitDialog1061');
+ if(await dialog.isVisible())await dialog.getByRole('button',{name:'Decline this feature'}).click();
+ await page.locator('#beastEncounterReward1061').getByRole('button',{name:'Draw one source-matched Loot card'}).click();
+ await expect.poll(()=>held(page,'LT050')).toBe(2);
+ expect(await page.evaluate(()=>g.lootDeck)).toEqual(['LT084']);
+
+ await forge(page,'Blacksmithing','CR093','Master Forge',175);
+ await expect.poll(()=>held(page,'EQ093')).toBe(1);
+ expect(await held(page,'LT050')).toBe(0);
+ expect(await held(page,'LT082')).toBe(0);
+ expect(await page.evaluate(()=>g.lootDiscard.filter(id=>id==='LT050'))).toEqual(['LT050','LT050']);
+});
+
+test('Wolf Pack naturally awards one stocked Wolf Fang after the second actual Wolf across a saved combat',async({page})=>{
+ await openEncounter(page,'EN004',3,['LT080','LT084'],[]);
+ expect(await page.evaluate(()=>g.tiles['1,0'].enemies.map(enemy=>enemy.workbookId))).toEqual(['E020','E020']);
+ expect(await held(page,'LT080')).toBe(0);
+ await defeats(page,2,async left=>{
+  if(left!==1)return;
+  expect(await held(page,'LT080')).toBe(0);
+  const before=await page.evaluate(()=>buildSaveFile('One Wolf remains'));
+  expect(before.state.game.lootDeck).toEqual(['LT080','LT084']);
+  await page.evaluate(state=>{lobbyClose();applyLoadedSave(state)},before);
+  expect(await held(page,'LT080')).toBe(0);
+ });
+ await expect.poll(()=>held(page,'LT080')).toBe(1);
+ const finish=await page.evaluate(()=>({stock:g.lootDeck,gold:g.gold,
+  reward:Object.values(g.beastEncounterRewards1061).find(row=>row.cardId==='EN004').reward,
+  active:g.activeEncounter320?.id??null}));
+ expect(finish).toEqual({stock:['LT084'],gold:400,reward:{choice:'loot',gold:0,lootIds:['LT080']},active:null});
+ const saved=await page.evaluate(()=>buildSaveFile('Earned Wolf Fang'));
+ await page.evaluate(state=>{lobbyClose();applyLoadedSave(state)},saved);
+ expect(await held(page,'LT080')).toBe(1);
+ expect(await page.evaluate(()=>g.lootDeck)).toEqual(['LT084']);
+});
+
+test('Beastmaster Hunt pays 35 Gold and earns Raider War Paint for a native Goblinbane Oil craft',async({page})=>{
+ await openEncounter(page,'EN025',1,['LT075','LT074'],[['LT056',1],['LT065',1]]);
+ expect(await page.evaluate(()=>g.tiles['1,0'].enemies.map(enemy=>enemy.workbookId))).toEqual(['E020','E001']);
+ expect(await page.evaluate(()=>g.gold)).toBe(400);
+ await defeats(page,2,async left=>{
+  if(left===1){expect(await held(page,'LT075')).toBe(0);expect(await page.evaluate(()=>g.gold)).toBe(400);}
+ });
+ await expect.poll(()=>held(page,'LT075')).toBe(1);
+ const earned=await page.evaluate(()=>({gold:g.gold,stock:g.lootDeck,
+  receipt:g.goldLedger1067.entries.at(-1),
+  reward:Object.values(g.beastEncounterRewards1061).find(row=>row.cardId==='EN025').reward}));
+ expect(earned).toMatchObject({gold:435,stock:['LT074'],receipt:{delta:35,source:'Encounter reward',cardId:'EN025'},
+  reward:{choice:'loot',gold:35,lootIds:['LT075']}});
+ await page.evaluate(()=>{
+  const save=buildSaveFile('Earned Raider War Paint'),game=save.state.game,c=game.campaign;
+  const town=game.tiles['0,0'];
+  if(town?.id!=='L000'||!town.edges)throw Error('The original Stonebrook Location must still be present.');
+  game.tiles={'0,0':{...town,revealed:true,visited:true,revealResolved:true,enemies:[]}};
+  game.hero={x:0,y:0};game.actions=3;
+  const prior={event:'WE001',quest:'Q001',day:1,outcome:'Completed'},end={event:'WE001',quest:'Q003',day:2,outcome:'Completed'};
+  Object.assign(c,{currentQuest:'Q003',activeEvent:'WE001',day:3,downtime:true,lastQuestOutcome:end,history:[prior,end],
+   afterQuestExplore32920:{active:false},afterQuestExploreDismissed32920:{Q003:true},
+   professionMastery3280:{Alchemy:7},factionReputation3342:{},defeatedEnemyNames:['Goblin Captain']});
+  Object.assign(c.questStatus,{Q001:'Completed',Q003:'Completed'});
+  closeInventory();lobbyClose();applyLoadedSave(save);
+ });
+ await page.getByRole('button',{name:'Downtime: Shop / Sell / Trade / Craft / Equipment',exact:true}).evaluate(button=>button.click());
+ await page.locator('#invTabDowntime').evaluate(button=>button.click());
+ await page.locator('[data-downtime-hero33622="Aldric"]').getByRole('button',{name:'Craft',exact:true}).evaluate(button=>button.click());
+ await page.waitForFunction(()=>ascDowntimeRules33622.state(g).activities.Aldric?.type==='Craft');
+ await page.locator('#invTabCrafting').evaluate(button=>button.click());await page.locator('#craftSearch').fill('CR176');
+ const recipe=page.locator('#craftingList .craftRecipe').filter({hasText:'CR176 —'});
+ await expect(recipe).toContainText('Tool: Alchemy Kit');
+ expect(await page.evaluate(()=>ascDowntimeRules33622.craftState(g,'Aldric','CR176'))).toMatchObject({goldSpent:30});
+ await recipe.getByRole('button',{name:'Craft',exact:true}).evaluate(button=>button.click());
+ await expect.poll(()=>page.evaluate(()=>({
+  gold:g.gold,actions:g.actions,stock:g.lootDeck,spent:g.lootDiscard,
+  oil:g.inventory.Aldric.find(item=>item.id==='LT193')
+ }))).toMatchObject({gold:405,actions:3,stock:['LT074'],spent:['LT075','LT056','LT065'],
+  oil:{id:'LT193',kind:'loot',qty:1}});
+ for(const id of ['LT075','LT056','LT065'])expect(await held(page,id)).toBe(0);
 });
