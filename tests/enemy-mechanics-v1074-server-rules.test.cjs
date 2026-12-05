@@ -282,6 +282,62 @@ test('Q033 Regulator prevents one Forge Surge, keeps the Quest item and persists
  assert.deepEqual(persisted.campaign.c34Quest,state.campaign.c34Quest);
  assert.deepEqual(persisted.partyQuestItems,state.partyQuestItems);
 });
+test('Q035 authenticates the Worldforge Master Key gate and paid paired Core Lift across save, stale sync and rejoin',{timeout:20000},async()=>{
+ const locations=require('../public/location-quest-rules-33627.js');
+ const quest=key=>({setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q035',activeEvent:'WE012',questStatus:{Q035:'Available'},c34Quest:{id:'Q035',resolved:false,flags:{},objectives:{}}});
+  g.partyQuestItems=key?['LT171']:[];
+  Object.assign(g.hero,{x:0,y:2});Object.assign(g.lyra,{x:0,y:2});
+  const card=(id,name,terrain,edges,required=null)=>({id,name,terrain,edges,required,can:['Ancient','Forge','Cavern'],enemies:[],enc:false,visited:true,searchLimit:1});
+  g.tiles={
+   '0,0':card('L116','Heartshaft','Ancient',{N:1,E:0,S:1,W:1}),
+   '0,1':card('L117','Broken Foundry','Forge',{N:1,E:1,S:1,W:0}),
+   '0,2':card('L118','Ancient Lift','Ancient',{N:1,E:0,S:1,W:1})
+  };
+  g.pool=[{...card('L122','Worldforge Core','Forge',{N:1,E:1,S:1,W:0},'Heartshaft route'),visited:false}];
+ }});
+ const draw=hero=>hero.rpc('EXPLORATION_COMMAND','EXPLORE_DRAW',{origin:{x:0,y:2},validTileIds:['L122']});
+ const unkeyed=await room('E001',quest(false));
+ assert.equal((await draw(unkeyed.a)).type,'EXPLORATION_COMMAND_REJECTED');
+ assert.equal((await unkeyed.a.canonical()).data.game.lyra.actions,3);
+
+ const {a,b,name}=await room('E001',quest(true));
+ const offered=await draw(a);
+ assert.equal(offered.type,'EXPLORATION_COMMAND_ACK',offered.data.reason);
+ assert.equal(offered.data.result.pending.tile.id,'L122');
+ const placement=await a.rpc('EXPLORATION_COMMAND','EXPLORE_PLACE',{tileId:'L122',x:0,y:3,edges:{N:1,E:1,S:1,W:0}});
+ assert.equal(placement.type,'EXPLORATION_COMMAND_ACK',placement.data.reason);
+ assert.equal((await a.rpc('EXPLORATION_COMMAND','FIRST_VISIT',{tileKey:'0,3'})).type,'EXPLORATION_COMMAND_REJECTED');
+ const before=(await a.canonical()).data;
+ assert.equal(locations.q035LocationAvailable(before.game,'L123'),false);
+ const args={ally:'Aldric',toKey:'0,3',id:'paid-core-lift'};
+ const lift=(socket,values=args)=>socket.rpc('MECHANICS_COMMAND','Q035_CORE_LIFT_1074',values);
+ assert.equal((await lift(b,{...args,ally:'Lyra'})).type,'MECHANICS_COMMAND_REJECTED');
+ assert.equal((await lift(a,{...args,toKey:'9,9'})).type,'MECHANICS_COMMAND_REJECTED');
+ const file=path.join(dir,name+'.json');
+ fs.mkdirSync(file+'.tmp');
+ const refused=await lift(a);
+ assert.equal(refused.type,'MECHANICS_COMMAND_REJECTED');
+ assert.match(refused.data.reason,/could not be saved/);
+ fs.rmdirSync(file+'.tmp');
+ const untouched=(await a.canonical()).data.game;
+ assert.deepEqual([untouched.lyra.actions,untouched.hero.y,untouched.lyra.y],[2,2,2]);
+ const paid=await lift(a);
+ assert.equal(paid.type,'MECHANICS_COMMAND_ACK',paid.data.reason);
+ assert.equal(paid.data.result.cost,1);
+ assert.equal((await lift(a)).data.duplicate,true);
+ assert.equal((await patch(a,before)).type,'STATE');
+ const ended=once(b.ws,'close');b.ws.terminate();await ended;
+ const again=await connect(a.room,'Aldric'),joined=again.send('JOIN',{});await again.wait(joined,m=>m.type==='ROOM_STATE');
+ const g=(await again.canonical()).data.game;
+ assert.deepEqual([g.lyra.actions,g.hero.y,g.lyra.y,g.actions],[1,3,3,0]);
+ assert.deepEqual(g.partyQuestItems,['LT171']);
+ assert.match(g.enemyRules1074.q035CoreLift.toKey,/^0,3$/);
+ assert.equal(locations.q035LocationAvailable(g,'L123'),true);
+ const persisted=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+ assert.deepEqual(persisted.enemyRules1074.q035CoreLift,g.enemyRules1074.q035CoreLift);
+ assert.deepEqual(persisted.partyQuestItems,g.partyQuestItems);
+});
 test('Q030 remaining owner choices finish after the relay actor dies without restoring that Hero’s Action authority',{timeout:20000},async()=>{
  const setup=q030Setup(),{a,b}=await room('E060',{setup(g,en){setup(g,en);g.lyra.hp=1;W.apply(g,{type:'piece',kind:'BurningTrail',key:'1,0',entryDamage:1,consumeOnEntry:true,sourceId:'E061',sourceUid:'trail',ability:'E061.BurningTrail'})}});await a.rpc('MECHANICS_COMMAND','Q030_CHAIN_LOCK_1074');let g=(await a.canonical()).data.game;await answerQ030(a,b,W.q030Pending(g).find(e=>e.targetId==='Lyra'),'1,0');g=(await a.canonical()).data.game;assert.equal(g.lyra.hp,0);assert.notEqual(g.roomAuthority3300.turnHero,'Lyra');assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_REJECTED');
  await answerQ030(a,b,W.q030Pending(g).find(e=>e.targetId==='Aldric'),'1,0');g=(await b.canonical()).data.game;assert.equal(g.hero.x,1);assert.equal(W.q030Pending(g).length,0);assert.equal((await a.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_REJECTED');assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');

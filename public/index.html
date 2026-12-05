@@ -2485,7 +2485,7 @@ function accepts(a,b){let bt=envTerms(b);return (a.can||[]).some(x=>bt.includes(
 function originCompatible(origin,newTile){const rules=window.ascLocationQuestRules33627;return accepts(origin,newTile)||rules?.q009RouteLink(g,origin,newTile)||rules?.q055RouteLink(g,origin,newTile)||rules?.q060RouteLink(g,origin,newTile)}
 function displayedRequiredConnection(t){return window.ascLocationQuestRules33627?.q060RouteLink(g,'L198',t)?'Leviathan Heart':t.required||'—'}
 function requiredSatisfied(t,x,y,e,origin){
- const rules=window.ascLocationQuestRules33627,route=rules?.caveEntranceRequiredConnection(g,t,x,y,e,origin)??rules?.q009RouteRequiredConnection(g,t,x,y,e,origin)??rules?.q055RequiredConnection(g,t,x,y,e)??rules?.q059RequiredConnection(g,t,x,y,e)??rules?.q060RequiredConnection(g,t,x,y,e);
+ const rules=window.ascLocationQuestRules33627,route=rules?.caveEntranceRequiredConnection(g,t,x,y,e,origin)??rules?.q009RouteRequiredConnection(g,t,x,y,e,origin)??rules?.q055RequiredConnection(g,t,x,y,e)??rules?.q059RequiredConnection(g,t,x,y,e)??rules?.q060RequiredConnection(g,t,x,y,e)??rules?.q035RequiredConnection(g,t,x,y,e);
  if(route!=null)return route;
  if(!t.required)return true;
  for(let d of DIR){if(!e[d])continue;let [dx,dy]=V[d],n=g.tiles[key(x+dx,y+dy)];if(n&&(n.name===t.required||envTerms(n).includes(t.required)))return true}
@@ -2504,7 +2504,7 @@ function touchingLegal(t,x,y,e,exploreDir){
  }
  return true
 }
-function legal(t,origin=activePos()){if(t?.id&&Object.values(g.tiles||{}).some(placed=>placed?.id===t.id))return [];let a=[],originTile=g.tiles[key(origin.x,origin.y)];if(!originTile)return a;DIR.forEach(d=>{
+function legal(t,origin=activePos()){if(window.ascLocationQuestRules33627?.q035LocationAvailable(g,t)===false)return [];if(t?.id&&Object.values(g.tiles||{}).some(placed=>placed?.id===t.id))return [];let a=[],originTile=g.tiles[key(origin.x,origin.y)];if(!originTile)return a;DIR.forEach(d=>{
  if(!originTile.edges[d])return;
  let [dx,dy]=V[d],x=origin.x+dx,y=origin.y+dy;
  if(g.tiles[key(x,y)])return;

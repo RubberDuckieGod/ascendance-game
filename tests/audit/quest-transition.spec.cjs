@@ -425,6 +425,64 @@ test('Ironspine Loot: Q032 paid final Tone awards one Regulator and lowers Insta
  expect(await page.evaluate(()=>g.partyQuestItems)).toEqual(['LT170']);
 });
 
+test('Worldforge Master Key: earn LT171 in Q033, reveal Q035 Core at three sites, and take the paired Lift',async({page})=>{
+ await open(page);
+ await page.evaluate(prepareIronspineQuest,{quest:'Q033',event:'WE011',site:'L115',enemy:'E066'});
+ const item={quest:'Q033',id:'LT171'};
+ expect(await page.evaluate(inspectIronspineAward,item)).toMatchObject({item:[],stored:[],status:'Available'});
+ await page.locator('#questObjectivePanel').getByRole('button',{name:/Quest Interaction/}).click();
+ expect(await page.evaluate(()=>[g.actions,g.campaign.c34Quest.objectives['L115#3'].hp])).toEqual([2,0]);
+ expect(await page.evaluate(inspectIronspineAward,item)).toMatchObject({item:[],status:'Available'});
+ await page.locator('#attack').click();
+ await expect.poll(()=>page.evaluate(inspectIronspineAward,item)).toMatchObject({item:['LT171'],stored:[],status:'Completed'});
+ const reward=await page.evaluate(()=>buildSaveFile('Earned Worldforge Master Key'));
+ await page.reload({waitUntil:'domcontentloaded'});
+ await page.waitForFunction(()=>window.ascQuestTransition33626?.ready());
+ await page.evaluate(payload=>{lobbyClose();applyLoadedSave(payload)},reward);
+ expect(await page.evaluate(inspectIronspineAward,item)).toMatchObject({item:['LT171'],stored:[],status:'Completed'});
+ const gate=await page.evaluate(()=>{
+  // Carry the earned item into a Q035 checkpoint at a revealed Ancient Lift.
+  const earned=structuredClone(g.partyQuestItems);
+  init('Q035',['Aldric','Lyra']);
+  for(const [index,id] of ['L117','L118'].entries()){
+   const [location]=g.pool.splice(g.pool.findIndex(tile=>tile.id===id),1);
+   g.tiles['0,'+(index+1)]={...location,enemies:[],visited:true,revealed:true,revealResolved:true};
+  }
+  g.tiles['0,0'].enemies=[];
+  g.hero.y=g.lyra.y=2;g.actions=3;g.activeHero='Aldric';g.round=4;g.phase='Hero Phase';
+  g.pool=g.pool.filter(tile=>['L122','L123'].includes(tile.id));
+  const core=g.pool.find(tile=>tile.id==='L122');
+  const without=legal(core,heroPos('Aldric')).length;
+  g.partyQuestItems=earned;
+  const withKey=legal(core,heroPos('Aldric')).length;
+  lobbyClose();render();
+  return {without,withKey,count:ascLocationQuestRules33627.q035RevealedRoute(g).length};
+ });
+ expect(gate).toMatchObject({without:0,count:3});
+ expect(gate.withKey).toBeGreaterThan(0);
+ await page.locator('#explore').click();
+ await expect(page.locator('#locName')).toContainText('L122');
+ await page.locator('#placements').getByRole('button',{name:/Place S · rotate/}).first().click();
+ expect(await page.evaluate(()=>ascLocationQuestRules33627.q035LocationAvailable(g,'L123'))).toBe(false);
+ const coreLift=page.locator('#questObjectivePanel');
+ await coreLift.getByLabel('Core Lift ally').selectOption('Lyra');
+ await coreLift.getByLabel('Core Lift destination').selectOption('0,3');
+ const before=await page.evaluate(()=>[g.actions,g.lyra.actions]);
+ await page.evaluate(()=>{window.priorIronspineRandom=Math.random;Math.random=()=>0.45;});
+ await coreLift.getByRole('button',{name:'Use Core Lift · 1 Action',exact:true}).click();
+ await page.evaluate(()=>{Math.random=window.priorIronspineRandom;});
+ await page.getByRole('button',{name:'Keep Q035 PURSUIT roll: 3',exact:true}).click();
+ const completed=await page.evaluate(()=>({positions:[g.hero.y,g.lyra.y],actions:[g.actions,g.lyra.actions],items:g.partyQuestItems,
+  reached:ascLocationQuestRules33627.q035LocationAvailable(g,'L123'),used:g.enemyRules1074.q035CoreLift}));
+ expect(completed).toMatchObject({positions:[3,3],actions:[before[0]-1,before[1]],items:['LT171'],reached:true,used:{hero:'Aldric',ally:'Lyra',toKey:'0,3'}});
+ const save=await page.evaluate(()=>buildSaveFile('Used Worldforge Core Lift'));
+ await page.reload({waitUntil:'domcontentloaded'});
+ await page.waitForFunction(()=>window.ascQuestTransition33626?.ready());
+ await page.evaluate(payload=>{lobbyClose();applyLoadedSave(payload)},save);
+ expect(await page.evaluate(()=>[g.hero.y,g.lyra.y,g.partyQuestItems,g.enemyRules1074.q035CoreLift,ascLocationQuestRules33627.q035LocationAvailable(g,'L123')]))
+  .toEqual([3,3,['LT171'],completed.used,true]);
+});
+
 test('Quest transition: Q036 solo opens with its Regulator-damaged Ward and preserves it through save and reload',async({page})=>{
  await open(page);
  await page.evaluate(source=>{init('Q001',['Rowan']);(0,eval)('('+source+')')();lobbyClose();render()},prepareMountainHeart.toString());
