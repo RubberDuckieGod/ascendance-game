@@ -70,35 +70,42 @@ function goldIngotFixture() {
  return game;
 }
 
-test('Refined Iron stock migrates a serialized legacy room once and survives compatibility sync and restart', {timeout: 20000}, async () => {
- const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'asc-refined-iron-room-'));
+for (const [material, itemId, stockField, amount, otherId, otherField, otherAmount] of [
+ ['Refined Iron', 'LT038', 'refinedIronStock1061', 4, 'LT039', 'steelIngotStock1061', 6],
+ ['Steel Ingot', 'LT039', 'steelIngotStock1061', 6, 'LT038', 'refinedIronStock1061', 4],
+]) test(`${material} stock migrates a serialized legacy room once and survives compatibility sync and restart`, {timeout: 20000}, async () => {
+ const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'asc-refining-stock-room-'));
  const players = [];
  let host;
  try {
   const port = await reservePort(), game = fixture(), file = path.join(dir, `${room}.json`);
-  // This old save still tracks one of its two original physical copies.
-  // A second migration would incorrectly add a third new card.
-  game.inventory.Aldric = [item('LT038', 1)];
-  const oldDeck = [...game.lootDeck], migratedDeck = [...oldDeck, 'LT038', 'LT038'];
+  // This older save still tracks one of the two original copies of each item.
+  // The other stock was already upgraded, and replay would add an extra copy.
+  game.inventory.Aldric = [item(itemId, 1), item(otherId, 1)];
+  game.campaign[otherField] = otherAmount;
+  const oldDeck = [...game.lootDeck], migratedDeck = [...oldDeck, ...Array(amount - 2).fill(itemId)];
+  const assertStock = snapshot => {
+   assert.equal(snapshot.campaign[stockField], amount);
+   assert.equal(snapshot.campaign[otherField], otherAmount);
+   assert.deepEqual(snapshot.lootDeck, migratedDeck);
+   assert.deepEqual(snapshot.inventory, game.inventory);
+   assert.deepEqual(snapshot.lootDiscard, game.lootDiscard);
+  };
   await fs.writeFile(file, JSON.stringify({state: {version: '3.14.3', game, adventureStarted32723: true}}));
   host = await startHost(dir, port);
   const aldric = await connect(port, 'Aldric'), lyra = await connect(port, 'Lyra');
   players.push(aldric, lyra);
   const initial = await aldric.state();
-  assert.equal(initial.data.game.campaign.refinedIronStock1061, 4);
-  assert.deepEqual(initial.data.game.lootDeck, migratedDeck);
-  assert.deepEqual(initial.data.game.inventory, game.inventory);
-  assert.deepEqual(initial.data.game.lootDiscard, game.lootDiscard);
+  assertStock(initial.data.game);
 
   const stale = structuredClone(initial.data);
   stale.game.lootDeck = oldDeck;
-  delete stale.game.campaign.refinedIronStock1061;
+  delete stale.game.campaign[stockField];
+  stale.game.campaign[otherField] = 2;
   const sync = await aldric.wait(aldric.send('GAME_PATCH_3322', {baseRevision: initial.revision, questEpoch33626: epoch, state: stale}),
    packet => ['STATE', 'GAME_PATCH_REJECTED_3322'].includes(packet.type));
   assert.equal(sync.type, 'STATE', sync.data.reason);
-  const peer = await lyra.state();
-  assert.equal(peer.data.game.campaign.refinedIronStock1061, 4);
-  assert.deepEqual(peer.data.game.lootDeck, migratedDeck);
+  assertStock((await lyra.state()).data.game);
 
   for (const player of players) player.socket.terminate();
   await stopHost(host);
@@ -106,12 +113,7 @@ test('Refined Iron stock migrates a serialized legacy room once and survives com
   const restored = await connect(port, 'Aldric', aldric.token);
   players.push(restored);
   const persisted = JSON.parse(await fs.readFile(file, 'utf8')).state.game;
-  for (const snapshot of [persisted, (await restored.state()).data.game]) {
-   assert.equal(snapshot.campaign.refinedIronStock1061, 4);
-   assert.deepEqual(snapshot.lootDeck, migratedDeck);
-   assert.deepEqual(snapshot.inventory, game.inventory);
-   assert.deepEqual(snapshot.lootDiscard, game.lootDiscard);
-  }
+  for (const snapshot of [persisted, (await restored.state()).data.game]) assertStock(snapshot);
  } finally {
   for (const player of players) player.socket.terminate();
   await stopHost(host);
