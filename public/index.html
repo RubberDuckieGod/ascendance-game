@@ -10955,8 +10955,21 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
    }
    // Commit the Search exactly once in the room BEFORE local reward resolution. This makes
    // Search count permanent and frees the room prompt before a Search card starts an Encounter.
-   const ack=await sendCommand('SEARCH_RESOLVE',{},true);if(!ack||ack.rejected)return false;
+   const searchingHero=pSearch.hero;
+   const roomSearchStats=['SD044','SD047','SD049','SD051'].includes(searchId)&&heroActionCount(searchingHero)===0;
+   const ack=await sendCommand('SEARCH_RESOLVE',roomSearchStats?{canonicalSearchStats1061:true}:{},true);if(!ack||ack.rejected)return false;
    if(applyManifestSearch1061(ack))return true;
+   if(ack.result?.searchStats1061){
+    const {name,damage,actions}=ack.result.searchStats1061;
+    if(ack.state)mpHandleMessage({type:'STATE',room:mpRoom,from:'SERVER',data:ack.state});
+    if(ack.heroState)mpHandleMessage({type:'HERO_STATE',room:mpRoom,from:'SERVER',data:ack.heroState});
+    if(ack.exploration)apply(ack.exploration,'search-stats');
+    for(const row of damage){
+     log(`${name}: ${heroDisplayName(row.hero)} suffers ${row.amount} damage ignoring Armor.`);
+    }
+    if(actions)log(`${name}: ${heroDisplayName(searchingHero)} ${actions>0?'gains':'loses'} ${Math.abs(actions)} Action.`);
+    return true;
+   }
    let queuedEncounter=null,deferredState=false;const startNow=window.startEncounter,scheduleNow=window.mpScheduleState;
    window.startEncounter=function(source,origin=null){queuedEncounter={source,origin:clone(origin||{})};return true};
    window.mpScheduleState=function(){deferredState=true};

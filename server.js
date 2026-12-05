@@ -5430,6 +5430,7 @@ function awardSearchEvidence1058(g,p,cancel){
 function isOldSupplyCrateManifest3305(g,tile){return locationQuest33627.q002ManifestAvailable(g,tile)}
 const directTravelSearchModifier={SD060:1,SD061:0,SD063:1,SD066:-1,SD067:0};
 const oneDamageSearch1061=new Set(['SD047','SD049','SD050','SD051','SD059']);
+const roomSearchStats1061=new Set(['SD044','SD047','SD049','SD051']);
 function goblinSignalSearchTile1061(g,hero,tileKey){
  const actor=locationQuest33627.pos(g,hero);
  return !!actor&&`${actor.x},${actor.y}`===tileKey&&goblinSignal1061.eligible(g.tiles?.[tileKey]);
@@ -5558,6 +5559,9 @@ function finishSearch3305(r,hero,cancel=false,cmd={}){
   }
  }
  const searchId=exploreCardKey3305(p.card),paysSearchGold=!cancel&&!manifest&&searchGoldRewards1061.handles(searchId);
+ const settlesStats=!cancel&&!manifest&&cmd.canonicalSearchStats1061===true&&roomSearchStats1061.has(searchId)&&getHeroActions3300(g,hero)===0;
+ if(settlesStats&&(p.hero!==hero||p.round!==Number(g.round)||!tile||!p.free&&
+    p.tileKey!==enemyWorld1074.key(statusRules33627.position(g,hero))))return {error:'Resolve the current Search at its Location.'};
  if(paysSearchGold){
   const position=statusRules33627.position(g,hero);
   if(p.hero!==hero||p.round!==Number(g.round||1)||!position||p.tileKey!==enemyWorld1074.key(position)||
@@ -5622,12 +5626,21 @@ function finishSearch3305(r,hero,cancel=false,cmd={}){
  if(!signalEncounter&&!searchEncounter)delete r.explorePending3305[hero];
  const beacon=!cancel&&tile?.id==='L187'&&locationQuest33627.releaseQ056BeaconVault(g,{pendingByHero:r.explorePending3305});
  const moveCard=!cancel&&!manifest&&exploreCardKey3305(p.card);
- const protectsSearch=oneDamageSearch1061.has(moveCard)&&p.hero===hero&&p.round===Number(g.round)&&
+ const protectsSearch=!settlesStats&&oneDamageSearch1061.has(moveCard)&&p.hero===hero&&p.round===Number(g.round)&&
   p.tileKey===enemyWorld1074.key(statusRules33627.position(g,hero));
  const protectedByReinforced=[];
  if(protectsSearch){
   const targets=moveCard==='SD051'?party3300(g).filter(h=>p.tileKey===enemyWorld1074.key(statusRules33627.position(g,h))):[hero];
   for(const h of targets)if(statusRules33627.damageArmor1061(g,h,1)===0)protectedByReinforced.push(h);
+ }
+ let searchStats;
+ if(settlesStats){
+  const targets=searchId==='SD044'?[]:searchId==='SD051'?
+   party3300(g).filter(h=>!heroDefeated3300(g,h)&&p.tileKey===enemyWorld1074.key(statusRules33627.position(g,h))):[hero];
+  const damage=targets.map(h=>({hero:h,amount:statusRules33627.heroDamage(g,h,1)}));
+  for(const h of targets)if(heroDefeated3300(g,h))statusRules33627.markHeroDefeated(g,h);
+  const actions=searchId==='SD044'?statusRules33627.additionalActions(statusRules33627.body(g,hero),1):searchId==='SD049'?-1:0;
+  searchStats={name:p.card.name,damage,actions};
  }
  let poisonousSpores;
  if(bloomwardSearch){
@@ -5642,6 +5655,7 @@ function finishSearch3305(r,hero,cancel=false,cmd={}){
   {[warPartySearch?'goblinWarPartySearch1061':'ambushSearch1061']:true})}:{};
  return {
   changed:true,cancelled:cancel,...travelSearch,
+  ...(searchStats?{searchStats1061:searchStats,fullStateChanged:true,heroChanged:true}:{}),
   ...(poisonousSpores?{poisonousSpores,fullStateChanged:true,heroChanged:true}:{}),
   ...(protectedByReinforced.length?{reinforcedSearch1061:protectedByReinforced}:{}),
   ...(signalEncounter?{[goblinSignal1061.pendingKey]:true,pending:signalEncounter.pending}:{}),
@@ -8310,6 +8324,7 @@ wss.on('connection',ws=>{
    const searchRewardTransaction=op==='SEARCH_RESOLVE'&&pending?.kind==='search'&&(
     exploreCardKey3305(pending.card)==='SD004'||cmd.canonicalHiddenCache1061===true&&exploreCardKey3305(pending.card)==='SD001'||
     searchGoldRewards1061.handles(exploreCardKey3305(pending.card))||Object.hasOwn(directTravelSearchModifier,exploreCardKey3305(pending.card))||
+    cmd.canonicalSearchStats1061===true&&roomSearchStats1061.has(exploreCardKey3305(pending.card))&&getHeroActions3300(g,hero)===0||
     oneDamageSearch1061.has(exploreCardKey3305(pending.card))&&party3300(g).some(h=>statusRules33627.armorDefenseReady1061(g,h,'EQ083'))||
     locationQuest33627.q002ManifestAvailable(g,g.tiles?.[pending.tileKey]));
    const hoardTransaction=op==='ENCOUNTER_RESOLVE'&&encounterEffects1070.dragonHoardEncounterReady(g,pending);
@@ -8445,6 +8460,11 @@ wss.on('connection',ws=>{
    if(costsAction33010&&result?.pending){t.actions[hero]=Math.max(0,Number(t.actions[hero]||0)-1);setHeroActions3300(g,hero,t.actions[hero]);turnChanged33010=true}
    // Cancelling a paid Search returns the Action exactly once.
    if(op==='SEARCH_CANCEL'&&pendingBefore33010?.kind==='search'&&!pendingBefore33010.free){t.actions[hero]=Math.min(6,Number(t.actions[hero]||0)+1);setHeroActions3300(g,hero,t.actions[hero]);turnChanged33010=true}
+   if(result?.searchStats1061){
+    const before=Number(t.actions[hero]||0),after=Math.max(0,Math.min(6,before+result.searchStats1061.actions));
+    result.searchStats1061.actions=after-before;
+    if(after!==before){t.actions[hero]=after;setHeroActions3300(g,hero,after);turnChanged33010=true}
+   }
    rememberExploreCommand3305(r,id);
    if(scoutTransaction){r.exploreScoutReceipts1061.push({id,hero,op,[scoutKit1061.claimKey]:claim});r.exploreScoutReceipts1061=r.exploreScoutReceipts1061.slice(-96);}
    if(result?.resourceChanged){ensureResourceStore3310(r);r.resourceSeq3310++;r.latestState.resourceAuthority3310={version:ROOM_RESOURCE_VERSION_3310,seq:r.resourceSeq3310};r.latestState.game.resourceAuthority3310={...r.latestState.resourceAuthority3310}}

@@ -51,6 +51,11 @@ function fixture(options={}){
  g.tiles={};
  for(let x=-2;x<=3;x++)g.tiles[x+',0']={...structuredClone(base),name:'Enemy rules road '+x,edges:{W:x>-2,E:x<3}};
  for(const [key,patch]of Object.entries(options.tiles||{}))Object.assign(g.tiles[key],patch);
+ if(options.searchLocation){
+  const tile=LOCS.find(location=>location.id===options.searchLocation);
+  if(!tile)throw new Error('Expected authored Search Location '+options.searchLocation);
+  g.tiles['0,0']={...structuredClone(tile),visited:true,revealed:true,revealResolved:true,enemies:[],searchCount:0,searchLimit:1};
+ }
  g.round=3;g.phase='Hero Phase';g.activeHero=actor;g.actions=3;g.hero={x:0,y:0};g.conditions=[];
  g.asc329={bone:{},totem:{},used:{},turn:{},round:{}};g.heroCreatedPieces3294=[];g.heroCreatedPiecesMigrated3294=true;
  g.campaign.q003={watchtowerRevealed:false,spawned:false,beaconLit:false,emptyRounds:0,resolved:false};
@@ -1262,6 +1267,49 @@ for(const scenario of [
   expect(disk.tooAngryToFall1061).toEqual(game.tooAngryToFall1061);
   expect(disk.heroRuntimeStates.Garruk.discard.filter(card=>card.uid===uid)).toHaveLength(scenario.accept?1:0);
  }finally{await room.close()}
+});
+
+const searchReferences=[
+ {card:'SD044',site:'L005',name:'Lucky Break on the final Action',start:1,remaining:1,hp:9,peerHp:7},
+ {card:'SD047',site:'L009',name:'Loose Stones on the final Action',start:1,remaining:0,hp:8,peerHp:7},
+ {card:'SD049',site:'L005',name:'Rotten Floorboards',start:3,remaining:1,hp:8,peerHp:7},
+ {card:'SD049',site:'L005',name:'Rotten Floorboards on the final Action',start:1,remaining:0,hp:8,peerHp:7},
+ {card:'SD051',site:'L005',name:'Falling Debris on the final Action',start:1,remaining:0,hp:8,peerHp:6},
+];
+function inspectSearchReference(game=g){
+ return {location:game.tiles['0,0'].id,searches:game.tiles['0,0'].searchCount,
+  actions:game.roomAuthority3300?.actions?.Garruk??game.heroRuntimeStates.Garruk.actions,armor:game.equipped.Garruk.Armor,
+  hp:game.heroRuntimeStates.Garruk.hp,peerHp:game.lyra.hp,outsideHp:game.heroRuntimeStates.Rowan.hp};
+}
+for(const multi of [false,true])test(`Printed Search references: ${multi?'two clients':'solo'} verify SD044, SD047, SD049 and SD051 through paid Search`,async({browser},info)=>{
+ test.setTimeout(160000);
+ const receipts=[];
+ for(const card of searchReferences)await test.step(card.name,async()=>{
+  const room=await setup(browser,{party:['Garruk','Lyra','Rowan'],actor:'Garruk',searchCard:card.card,searchLocation:card.site,
+   turnActions:{Garruk:card.start},equipped:{Garruk:{Armor:'EQ086'}},
+   heroes:{Garruk:{hp:9},Lyra:{hp:7},Rowan:{hp:8,key:'1,0'}}},multi);
+  const [owner,peer]=room.pages;
+  const read=page=>page.evaluate(inspectSearchReference);
+  try{
+   const before={location:card.site,searches:0,actions:card.start,armor:'EQ086',hp:9,peerHp:7,outsideHp:8};
+   expect(await read(owner)).toEqual(before);
+   await owner.locator('#search').click();
+   await owner.waitForFunction(id=>pSearch?.card?.id===id,card.card);
+   await expect.poll(()=>read(owner)).toEqual({...before,actions:card.start-1});
+   await owner.locator('#resolveSearch').click();
+   const after={...before,searches:1,actions:card.remaining,hp:card.hp,peerHp:card.peerHp};
+   await expect.poll(()=>read(owner)).toEqual(after);
+   if(multi){
+    await expect.poll(()=>read(peer)).toEqual(after);
+    const saved=await canonical(owner);
+    expect(inspectSearchReference(saved)).toEqual(after);
+    const onDisk=JSON.parse(fs.readFileSync(path.join(server.dir,room.code+'.json'),'utf8')).state.game;
+    expect(inspectSearchReference(onDisk)).toEqual(after);
+   }
+   receipts.push({card,before,after});
+  }finally{await room.close()}
+ });
+ await info.attach('printed-search-references',{body:JSON.stringify(receipts),contentType:'application/json'});
 });
 
 test('H012-014 room status keeps its exact pending Burning choice when Garruk reconnects',async({browser})=>{

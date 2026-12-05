@@ -217,6 +217,46 @@ test('actual room: Hidden Cache at Q003 Ancient Ruins transfers either printed E
  }finally{for(const socket of sockets)socket.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
 });
 
+for(const scenario of [{card:'SD044',name:'Lucky Break',actions:1,hp:14},{card:'SD049',name:'Rotten Floorboards',actions:0,hp:13}])test(
+ `actual room: ${scenario.card} resolves Health and Actions on the final paid Search`,{timeout:16000},async()=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-last-search-room-')),p=await port(),sockets=[];
+  const room=scenario.card+'-FINAL-SEARCH',file=path.join(dir,room+'.json'),g=game(false);
+  g.activeHero='Aldric';g.actions=1;
+  g.tiles['1,0']={id:'L005',name:'Ancient Ruins',terrain:'Ruins',enemies:[],revealed:true,visited:true,revealResolved:true,searchCount:0,searchLimit:1};
+  g.searchDeck=[{id:scenario.card,name:scenario.name,elig:['Any']}];
+  g.roomAuthority3300={round:1,phase:'Hero Phase',turnHero:'Aldric',started:{Aldric:true,Rowan:false},
+   actions:{Aldric:1,Rowan:0},passed:{Aldric:false,Rowan:false},startSeqByHero:{Aldric:1,Rowan:0},activationSeq:1,seq:4};
+  let child;
+  try{
+   fs.writeFileSync(file,JSON.stringify({state:{game:g,adventureStarted32723:true}}));
+   child=await start(dir,p);
+   for(const hero of ['Aldric','Rowan'])sockets.push(await client(p,room,hero));
+   for(const socket of sockets)await socket.wait(socket.send('JOIN',{}),packet=>packet.type==='ROOM_STATE');
+   const [actor,peer]=sockets;
+   const draw=await actor.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:'1,0',eligibleCardIds:[scenario.card]});
+   assert.equal(draw.type,'EXPLORATION_COMMAND_ACK',draw.data.reason);
+   assert.equal(draw.data.turn.actions.Aldric,0);
+   const args={id:'resolve-'+scenario.card,canonicalSearchStats1061:true};
+   fs.mkdirSync(file+'.tmp');
+   const failure=await actor.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',args);
+   assert.match(failure.data.reason,/Search reward could not be saved/);
+   const unchanged=(await peer.canonical()).data.game;
+   assert.equal(unchanged.hp,14);assert.equal(unchanged.tiles['1,0'].searchCount,0);
+   fs.rmdirSync(file+'.tmp');
+   const resolved=await actor.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',args);
+   assert.equal(resolved.type,'EXPLORATION_COMMAND_ACK',resolved.data.reason);
+   assert.equal(resolved.data.turn.actions.Aldric,scenario.actions);
+   assert.deepEqual(resolved.data.result.searchStats1061,{name:scenario.name,actions:scenario.actions,
+    damage:scenario.hp===14?[]:[{hero:'Aldric',amount:1}]});
+   assert.equal((await actor.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',args)).data.duplicate,true);
+   const saved=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+   for(const current of [saved,(await peer.canonical()).data.game]){
+    assert.equal(current.actions,scenario.actions);assert.equal(current.hp,scenario.hp);
+    assert.equal(current.tiles['1,0'].searchCount,1);
+   }
+  }finally{for(const socket of sockets)socket.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
+ });
+
 test('actual room: each stocked gem and LT113 Royal Seal come from one paid source-matched Hidden Cache', { timeout: 28000 }, async () => {
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-gem-source-room-')),p=await port(),sockets=[];
  const gems=['LT101','LT102','LT103','LT104'];
