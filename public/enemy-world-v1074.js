@@ -625,24 +625,31 @@ function flamingLongswordBurning(g,en,options){
  S.recordApplication(en,'Burning',{round:g.round});
  return true;
 }
-function flamingLongswordFollowThrough(g,q,hero,primary,attack,options){
- if(primary<=0||attack.flamingLongswordRider1061||attack.attackerKind==='enemy'||attack.attackerKind==='environment'||
-    !party(g).includes(hero)||num(body(g,hero)?.hp)<=0||g.campaign?.downtime||g.campaign?.campaignEnded)return {};
- const sword=flamingLongswordCopy(g,hero);
- if(!sword)return {};
- const result={},ledger=flamingLongswordReceipt(g);
- const turn=options.flamingLongswordTurn??flamingLongswordTurn(g),en=q.en;
- if(turn&&ledger.turn!==turn){ledger.turn=turn;ledger.blazing=[]}
+function useFlamingLongswordBlazing(g,hero,sword,options){
+ const turn=options.flamingLongswordTurn??flamingLongswordTurn(g);
+ if(!turn)return null;
+ const ledger=flamingLongswordReceipt(g);
+ if(ledger.turn!==turn){ledger.turn=turn;ledger.blazing=[]}
  const oldUses=g.equipmentAutoHit33613?.roundUsed,oldTurn=hero+':EQ006:Blazing';
- if(turn&&oldUses?.[oldTurn]===Number(g.round)){
+ if(oldUses?.[oldTurn]===Number(g.round)){
   const legacy=ledger.legacyBlazing??={};
   if(legacy[hero]!==Number(g.round)&&!ledger.blazing.includes(sword))ledger.blazing.push(sword);
   legacy[hero]=Number(g.round);
   delete oldUses[oldTurn];
  }
- if(turn&&!ledger.blazing.includes(sword)){
-  result.blazingReceipt={turn,sword};
-  rememberFlamingLongsword(g,result);
+ if(ledger.blazing.includes(sword))return null;
+ const blazingReceipt={turn,sword};
+ rememberFlamingLongsword(g,{blazingReceipt});
+ return blazingReceipt;
+}
+function flamingLongswordFollowThrough(g,q,hero,primary,attack,options){
+ if(primary<=0||attack.flamingLongswordRider1061||attack.attackerKind==='enemy'||attack.attackerKind==='environment'||
+    !party(g).includes(hero)||num(body(g,hero)?.hp)<=0||g.campaign?.downtime||g.campaign?.campaignEnded)return {};
+ const sword=flamingLongswordCopy(g,hero);
+ if(!sword)return {};
+ const result={},en=q.en,blazingReceipt=useFlamingLongswordBlazing(g,hero,sword,options);
+ if(blazingReceipt){
+  result.blazingReceipt=blazingReceipt;
   if(num(en.hp)>0&&find(g,en,false)){
    const fire=damageEnemy(g,en,1,{attackerId:hero,attackerKind:'hero',isAttack:false,weaponAttack:false,
     damageType:'Fire',equipmentRider1061:true,flamingLongswordRider1061:true},options);
@@ -651,7 +658,7 @@ function flamingLongswordFollowThrough(g,q,hero,primary,attack,options){
   }
  }
  if(primary>=4&&attack.isAttack===true&&attack.weaponAttack===true&&!attack.equipmentRider1061&&num(en.hp)>0&&find(g,en,false)){
-  const encounter=flamingLongswordEncounter(g,en),spent=ledger.ignite[sword]??=[];
+  const encounter=flamingLongswordEncounter(g,en),spent=flamingLongswordReceipt(g).ignite[sword]??=[];
   const oldEncounter=body(g,hero)?.equipmentLoot33612?.eq006IgniteEnc,quest=g.campaign||{};
   const legacy=en.encounterToken||`${quest.currentQuest||'QUEST'}:${quest.day??0}:${quest.questAttempt??quest.attempt??0}`;
   if(encounter&&oldEncounter===legacy&&!spent.includes(encounter))spent.push(encounter);
@@ -2514,8 +2521,14 @@ function interact(g,h,args={},options={}){
   const p=state(g).pieces.find(p=>p.id===args.id),value=options.attackValue?.(h,p);
   if(!Number.isFinite(value))return {error:'The current Hero Attack value is unavailable.'};
   const arrow=bow?.attack(g,h,{tileKey:p.key,basic:true});
-  const base=Math.max(0,value-num(p.armor));let damage=arrow?bow.damage(base,arrow):base;
-  b.actions-=cost;S.breakConcealment(b);p.hp=Math.max(0,num(p.hp)-damage);
+  const base=Math.max(0,value-num(p.armor)),before=num(p.hp);let damage=arrow?bow.damage(base,arrow):base;
+  b.actions-=cost;S.breakConcealment(b);p.hp=Math.max(0,before-damage);
+  const sword=before>p.hp&&flamingLongswordCopy(g,h);
+  if(sword&&useFlamingLongswordBlazing(g,h,sword,options)&&p.hp>0){
+   const fire=Math.min(1,p.hp);
+   p.hp-=fire;damage+=fire;
+   log(options,`Flaming Longsword — Blazing Strike: ${p.name||p.kind} suffers ${fire} Fire Damage.`);
+  }
   if(damage>0&&p.hp>0&&spendDragonfire(g,h,p.id,options.commandId)){
    p.hp--;damage++;
    log(options,`Dragonfire Ember: ${h} deals 1 additional damage to ${p.name||p.kind}.`);

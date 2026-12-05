@@ -169,3 +169,22 @@ test('Flaming Longsword and Dragonfire Ember get separate receipts without incre
  assert.equal(World.damageEnemy(g,b,4,sword).damage,4);
  assert.equal(burning(b),true);
 });
+
+test('Blazing applies when a paid Attack damages a hostile Totem without offering Ignite for the Object',()=>{
+ const a=enemy(),g=game(a);
+ const totem=()=>({id:'shaman-totem',name:'Tribal Totem',kind:'TribalTotem',key:'0,0',hp:5,armor:0,hostile:true,destructible:true});
+ const t=totem(),log=[];
+ World.state(g).pieces=[t];
+ const args={kind:'attackPiece',id:t.id};
+ assert.equal(World.interact(g,hero,args,{attackValue:()=>0}).damage,0);
+ assert.equal(t.hp,5);
+ assert.equal(g.enemyRules1074.receipts.flamingLongsword1061,undefined);
+ const hit=World.interact(g,hero,args,{attackValue:()=>4,log:line=>log.push(line)});
+ assert.deepEqual(hit,{cost:1,damage:5,defeated:true,pieceId:t.id});
+ assert.equal(g.actions,1);
+ assert.equal(World.interactionOptions(g,hero).length,0);
+ assert.deepEqual(ledger(g).ignite,{});
+ assert.deepEqual(log,['Flaming Longsword — Blazing Strike: Tribal Totem suffers 1 Fire Damage.']);
+ assert.equal(World.damageEnemy(g,a,4,sword).damage,4);
+ assert.equal(burning(a),true);
+});
