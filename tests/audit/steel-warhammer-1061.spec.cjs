@@ -79,6 +79,7 @@ async function seed(page,{room=false,travel=false}={}){
    g.tiles['1,0']={...clearing,edges:{W:1},enc:true,revealResolved:true,revealed:true,visited:false,enemies:[]};
    const roadblock=ENCS.find(card=>card.id==='EN001');
    g.encDeck=[{...structuredClone(roadblock),fixedSeverity:1}];g.encDiscard=[];
+   g.forceNextEncounterSeverity320=1;
   }
   render();
   if(!room)return;
@@ -112,7 +113,7 @@ async function pass(page){
  await control.click();
 }
 
-test('Steel Warhammer in solo spends its lethal first use and refreshes after a real Travel Encounter',async({page})=>{
+test('Steel Warhammer in solo spends its lethal first use and refreshes after a real Travel Encounter',async({page},info)=>{
  const choices=await open(page);await seed(page,{travel:true});
  const before=await page.evaluate(view);
  await basic(page,choices);
@@ -128,7 +129,13 @@ test('Steel Warhammer in solo spends its lethal first use and refreshes after a 
  expect(next.encounter).toBeTruthy();
  expect(next.encounter).not.toBe(before.encounter);
  await basic(page,choices);
- await expect.poll(()=>page.evaluate(view)).toMatchObject({actions:0,enemies:{'Goblin Raider':{staggered:true,attack:1}}});
+ try{
+  await expect.poll(()=>page.evaluate(view)).toMatchObject({actions:0,enemies:{'Goblin Raider':{staggered:true,attack:1}}});
+ }catch(error){
+  const sequence=await page.evaluate(()=>({active:g.activeEncounter320,log:g.adventureLog.slice(0,24),location:g.hero,phase:g.phase}));
+  await info.attach('after-second-encounter',{body:JSON.stringify({next,after:await page.evaluate(view),sequence}),contentType:'application/json'});
+  throw error;
+ }
  const applied=await page.evaluate(view);
  expect(Object.values(applied.uses)).toHaveLength(2);
  expect(Object.values(applied.uses).filter(row=>row.applied)).toHaveLength(1);
