@@ -73,7 +73,7 @@ function offer(game,{hero,enemyId,cardUid,hitId,hit,immediate=false}={}){
   ...(immediate?{immediate:true}:{}),hit:{heroHpBefore,heroHpAfter,heroKey,enemyKey,attackResolved:true,...(route?{enemyRoute:route}:{})}};
 }
 
-function settle(game,approved,strike,{withRules=(_,apply)=>apply(),allowDragonfire=true}={}){
+function settle(game,approved,strike,{withRules=(_,apply)=>apply(),allowDragonfire=true,flamingLongswordUses=[]}={}){
  if(!approved||approved.scope!==World.phaseToken(game))return {error:'This Reaction offer has expired.'};
  const current=offer(game,approved);
  if(current.error)return current;
@@ -108,16 +108,28 @@ function settle(game,approved,strike,{withRules=(_,apply)=>apply(),allowDragonfi
   (destination.enemies??=[]).push(enemy);
  }
 
+ const flamingSword=World.flamingLongswordCopy(trial,hero);
+ if(flamingSword){
+  if(!Array.isArray(strike.enemyConditions)||attack.weaponAttack!==true)return {error:'The Flaming Longsword counterattack needs its exact Weapon and current Conditions.'};
+  enemy.conditions=structuredClone(strike.enemyConditions);
+  for(const use of flamingLongswordUses)World.rememberFlamingLongsword(trial,use);
+ }
  const frame={attackerId:hero,attackerKind:'hero',isAttack:true,weaponAttack:attack.weaponAttack===true,
   ranged:false,melee:true,damageType:'Physical',eventId:attack.eventId};
- const base=withRules(trial,()=>World.damageEnemy(trial,enemy,incoming,frame,{dragonfireAttack:false}));
- if(base.damage!==afterDamage||enemy.hp!==enemyHpAfter){
+ let missingRoll=false;
+ const rolls=flamingSword?strike.flamingLongswordRolls1061:null;
+ const base=withRules(trial,()=>World.damageEnemy(trial,enemy,incoming,frame,{dragonfireAttack:false,
+  flamingLongswordTurn:current.immediate?World.flamingLongswordTurn(game):null,
+  flamingLongswordRolls:rolls,recordFlamingLongswordRolls:(kind,roll)=>{if(rolls?.[kind]!==roll)missingRoll=true},
+ }));
+ if(missingRoll||base.damage!==afterDamage||enemy.hp!==enemyHpAfter){
   return {error:'The Basic Attack damage no longer matches the Enemy’s defenses.'};
  }
- const ember=allowDragonfire&&withRules(trial,()=>World.resolveDragonfire(trial,enemy,hero,base.damage,attack.eventId));
+ const ember=allowDragonfire&&withRules(trial,()=>World.resolveDragonfire(trial,enemy,hero,base.primaryDamage??base.damage,attack.eventId));
  const dragonfire=ember?{hero,targetId:enemyId,receipt:trial[World.dragonfireField][hero],
   baseHp:enemyHpAfter,afterHp:Number(enemy.hp),damage:ember.damage}:null;
- return {hero,enemyId,baseHp:enemyHpAfter,afterHp:Number(enemy.hp),damage:base.damage,...(dragonfire?{dragonfire}:{})};
+ return {hero,enemyId,baseHp:enemyHpAfter,afterHp:Number(enemy.hp),damage:base.damage,...(dragonfire?{dragonfire}:{}),
+  ...(flamingSword&&base.flamingLongsword?{flamingLongsword:base.flamingLongsword}:{})};
 }
 
 module.exports={offer,settle};

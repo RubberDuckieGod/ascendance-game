@@ -824,18 +824,23 @@ function settleAldricDefeat1061(g,resolutionId,fact){
 function recordEnemyActionSpend1074(g,h,amount,command={}){
  if(amount<=0)return;const store=enemyStore1074(g),activation=enemyGrantActivation1074(g,h),entries=store.heroActionSpends??={},prior=entries[h];
  const row=prior?.activation===activation?prior:(entries[h]={activation,spent:0,claimed:0});row.spent+=amount;
+ const resolutionId=h==='Aldric'&&/^aldric-defeat-payment:([a-f0-9-]{36})$/.exec(String(command.reason||''))?.[1];
  const spell=/^shadow-step-spell:([a-zA-Z0-9:_-]{1,140})$/.exec(String(command.reason||''))?.[1];
  if(spell&&statusRules33627.wearWeapon(g,h,'EQ072')){
   const paid=row.wandSpellPaid1061??={};
   paid[spell]=Number(paid[spell]||0)+amount;
  }
  if(command.combatPending33621===true||command.reason==='skullcrusher-attack-payment')row.heavySwingAttackPaid1061=Number(row.heavySwingAttackPaid1061||0)+amount;
- if(enemyWorld1074.carriesDragonfire(g,h)&&(command.combatPending33621===true||[
+ if(enemyWorld1074.carriesDragonfire(g,h)&&(command.combatPending33621===true||resolutionId||[
     'dragonfire-attack-payment','skullcrusher-attack-payment','whetstone-attack-payment','equipment-basic-attack-payment',
     'quick-strike-combat-payment','living-arrow-attack-payment','deep-quiver-attack-payment','rowan-quarry-attack-payment',
     'volcanic-burst-attack-payment','goblinbane-oil-attack-payment','nights-whisper-basic-attack','explosive-crossbow-attack-payment',
+    'flaming-longsword-combat-payment',
    ].includes(command.reason)||String(command.reason||'').startsWith('owlbear-fletching-payment:')))
   row.dragonfirePaid1061=Number(row.dragonfirePaid1061||0)+amount;
+ if(statusRules33627.wearWeapon(g,h,'EQ006')&&(command.combatPending33621===true||resolutionId||
+    ['flaming-longsword-combat-payment','whetstone-attack-payment','goblinbane-oil-attack-payment'].includes(command.reason)))
+  row.flamingLongswordPaid1061=Number(row.flamingLongswordPaid1061||0)+amount;
  if(command.combatPending33621===true||['deep-quiver-attack-payment','living-arrow-attack-payment'].includes(command.reason))row.deepQuiverPaid1061=Number(row.deepQuiverPaid1061||0)+amount;
  const bow=worldTreeBow1061.current(g,h);
  if(bow?.mode&&(command.combatPending33621===true||command.reason==='living-arrow-attack-payment'||command.reason==='deep-quiver-attack-payment'||
@@ -855,7 +860,6 @@ function recordEnemyActionSpend1074(g,h,amount,command={}){
   row.owlbearFletchingPaid1061={id:selectedFletching.id,amount};
  const oil=goblinbaneOil1061.selection(g,h);
  if(oil&&command.goblinbaneOil1061===oil.id)row.goblinbaneOilPaid1061={id:oil.id,amount};
- const resolutionId=h==='Aldric'&&/^aldric-defeat-payment:([a-f0-9-]{36})$/.exec(String(command.reason||''))?.[1];
  return resolutionId?settleAldricDefeat1061(g,resolutionId,{paid:true}):false;
 }
 function verifiedAttackTurn1061(g,h){
@@ -1010,6 +1014,24 @@ function preserveDivineResolveEnemyScopes1061(current,next,freshAttempt){
   }
  }
 }
+function verifyFlamingLongswordAttack1074(g,attack,hero,target,payment){
+ const wearer=attack.attackerId;
+ if(!statusRules33627.wearWeapon(g,wearer,'EQ006')||attack.isAttack!==true||attack.weaponAttack!==true||attack.equipmentRider1061)return false;
+ if(attack.grant)return true; // The granted Attack owner, paid card, distance and replay guard are already verified.
+ if(wearer!==hero||g.phase!=='Hero Phase'||g.roomAuthority3300?.turnHero!==hero||
+    payment?.activation!==enemyGrantActivation1074(g,hero)||!(payment.flamingLongswordPaid1061>=1))return false;
+ if(attack.ranged||enemyWorld1074.key(statusRules33627.position(g,hero))!==target.tileKey)return false;
+ const id=attack.equipmentCard1061,basic=!id||id==='BASIC'||id==='BASIC-EQ';
+ if(!basic){
+  const zones=heroCardZones3310(g,hero);
+  const card=[...zones.hand,...zones.discard].find(row=>row.id===id&&row.uid&&row.uid===attack.equipmentCardUid1061);
+  const tags=String(card?.traits||'').split(';').map(trait=>trait.trim().toLowerCase());
+  if(!card||tags.some(trait=>['spell','shield','bow','monk'].includes(trait))||
+    !tags.includes('martial')&&!/\bmake (?:a |one |1 )?(?:basic|weapon) attacks?\b/i.test(card.rules||''))return false;
+ }
+ payment.flamingLongswordPaid1061--;
+ return true;
+}
 function prepareEnemyCombat1074(g,cmd,hero){
  const events=cmd.enemyEvents1074||[],changes=Array.isArray(cmd.changes)?cmd.changes:[];
  if(!Array.isArray(events)||events.length>80)return {error:'Invalid Enemy damage receipts.'};
@@ -1041,7 +1063,22 @@ function prepareEnemyCombat1074(g,cmd,hero){
   if(!damaged.has(String(c.enemyId))&&(enemyNeedsProof1074(en)||owlbearHunt1061.target(g,en)||enemyWorld1074.q055IsGuard(g,en)||enemyWorld1074.q057IsBoss(g,en)||enemyWorld1074.q059IsGuard(g,en)||enemyWorld1074.q060IsBoss(g,en)||statusRules33627.isConcealed(en)))return {error:'This Enemy damage needs its current rules receipt.'};
  }
  for(const c of changes){const q=map.get(String(c?.enemyId||''));if(q&&c.toTileKey&&c.toTileKey!==q.tileKey&&!covered.has(String(c.enemyId)))return {error:'Enemy movement needs its current forced-movement receipt.'}}
- for(const c of changes){const id=String(c?.enemyId||''),q=map.get(id);if(!q||enemyWorld1074.enemyId(q.enemy)!=='E109')continue;for(const status of Array.isArray(c.addConditions)?c.addConditions:[]){const name=statusRules33627.name(status);if(!statusRules33627.isHarmful(name)||name==='Rooted'&&trapMoves.has(id)||statusEvents.some(e=>e.enemyId===c.enemyId&&statusRules33627.name(e.status)===name))continue;const ctx=enemyWorld1074.context(g,q.enemy,{statusHarmful:true});if(enemyWorld1074.A.statusApplication(ctx,ctx.enemy,name).needsRoll)return {error:'Zeal needs its current harmful-Condition application receipt.'}}}
+ const igniteZeal=new Set();
+ for(const c of changes){
+  const id=String(c?.enemyId||''),q=map.get(id);
+  if(!q||enemyWorld1074.enemyId(q.enemy)!=='E109')continue;
+  for(const status of Array.isArray(c.addConditions)?c.addConditions:[]){
+   const name=statusRules33627.name(status);
+   if(!statusRules33627.isHarmful(name)||name==='Rooted'&&trapMoves.has(id)||
+      statusEvents.some(e=>e.enemyId===c.enemyId&&statusRules33627.name(e.status)===name))continue;
+   const ctx=enemyWorld1074.context(g,q.enemy,{statusHarmful:true});
+   if(!enemyWorld1074.A.statusApplication(ctx,ctx.enemy,name).needsRoll)continue;
+   if(name==='Burning'&&events.some(event=>event.enemyId===id&&event.attack?.flamingLongswordRolls1061?.zeal)){
+    igniteZeal.add(id);continue;
+   }
+   return {error:'Zeal needs its current harmful-Condition application receipt.'};
+  }
+ }
  const mastersHuntClaim=cmd.weaponAttack33621?.mastersHunt1061;
  if(!events.length&&!whetstoneClaim&&!mastersHuntClaim)return {changed:false,changes};
  const sourceError=enemyProofSource1074(cmd);if(sourceError)return {error:sourceError};
@@ -1251,7 +1288,30 @@ function prepareEnemyCombat1074(g,cmd,hero){
   const curseClaim=attack.wandCurseHex1061;
   const curseActor=attack.attackerKind==='hero'&&!attack.equipmentRider1061&&(attack.attackerId===hero||attack.grant);
   const chooseWandCurseHex=curseActor?()=>curseClaim?.stat:undefined;
-  const hp=Number(q.enemy.hp),result=withEnemyRules1074(trial,()=>enemyWorld1074.damageEnemy(trial,q.enemy,damage,{attackerId:attack.attackerId||null,attackerKind:attack.attackerKind,isAttack:!!attack.isAttack,weaponAttack:attack.weaponAttack===true,ranged:!!attack.ranged,melee:!!attack.melee,damageType:String(attack.damageType||''),equipmentRider1061:equipmentRider,eventId},{afterHeroDamage,equipmentAttackId,chooseWandCurseHex,dragonfireAttack:dragonfire}));
+  let weaponAttack=attack.weaponAttack===true;
+  if(weaponAttack&&statusRules33627.wearWeapon(trial,attack.attackerId,'EQ006')){
+   weaponAttack=verifyFlamingLongswordAttack1074(trial,attack,hero,q,store.heroActionSpends?.[attack.attackerId]);
+   if(!weaponAttack)return {error:'Ignite needs the equipped Flaming Longsword and its current paid Weapon Attack.'};
+  }
+  const flamingLongswordRolls=attack.flamingLongswordRolls1061;
+  if(flamingLongswordRolls!==undefined&&(!flamingLongswordRolls||typeof flamingLongswordRolls!=='object'||
+     Array.isArray(flamingLongswordRolls)||Object.entries(flamingLongswordRolls).some(([kind,value])=>
+      !['zeal','sanctified'].includes(kind)||!Number.isInteger(value)||value<1||value>6)))
+   return {error:'Ignite needs its current harmful-Condition roll.'};
+  let missingIgniteRoll=false;
+  const hp=Number(q.enemy.hp),result=withEnemyRules1074(trial,()=>enemyWorld1074.damageEnemy(trial,q.enemy,damage,
+   {attackerId:attack.attackerId||null,attackerKind:attack.attackerKind,isAttack:!!attack.isAttack,weaponAttack,ranged:!!attack.ranged,melee:!!attack.melee,
+    damageType:String(attack.damageType||''),equipmentRider1061:equipmentRider,eventId},
+   {afterHeroDamage,equipmentAttackId,dragonfireAttack:dragonfire,chooseWandCurseHex,flamingLongswordRolls,log,
+    recordFlamingLongswordRolls:kind=>{if(flamingLongswordRolls?.[kind]===undefined)missingIgniteRoll=true}}));
+  if(missingIgniteRoll)return {error:'Ignite needs its current harmful-Condition roll.'};
+  if(Object.hasOwn(result.flamingLongsword||{},'ignite')){
+   if(result.flamingLongsword.ignite)igniteZeal.delete(id);
+   if(!handledStatuses.has(id))handledStatuses.set(id,new Set());
+   handledStatuses.get(id).add('Burning');
+   if(!result.flamingLongsword.ignite&&changes.some(c=>String(c.enemyId)===id&&(c.addConditions||[]).some(n=>statusRules33627.name(n)==='Burning')))
+    return {error:'Ignite was resisted and cannot add Burning.'};
+  }
   if(dragonfire&&!result.dragonfire)return {error:'Dragonfire Ember requires at least 1 actual Attack damage and a surviving target.'};
   if(result.dragonfire&&!attack.grant)emberPayment.dragonfirePaid1061--;
   if(result.curseHex?.error||!isDeepStrictEqual(result.curseHex,curseClaim)){
@@ -1314,6 +1374,7 @@ function prepareEnemyCombat1074(g,cmd,hero){
   }
   applied.push({enemyId:id,hpBefore:hp,hpAfter:Number(q.enemy.hp),tileBefore:q.tileKey,tileAfter:enemyMap3301(trial).get(id)?.tileKey||q.tileKey,removed:Number(q.enemy.hp)<=0});
  }
+ if(igniteZeal.size)return {error:'Zeal needs an Ignite that actually applied Burning.'};
  const predicted=enemyMap3301(trial);
  for(const id of damaged){const expected=Number(predicted.get(id)?.enemy.hp||0)-Number(beforeHp.get(id)||0),rows=changes.filter(c=>String(c?.enemyId||'')===id),delta=rows.reduce((n,c)=>n+Number(c.hpDelta||0),0);
   const verifiedRemoval=Number(predicted.get(id)?.enemy.hp||0)===0&&rows.some(c=>c.remove===true)&&rows.every(c=>!Object.prototype.hasOwnProperty.call(c,'hpDelta'));
@@ -1467,6 +1528,9 @@ function enemyPhaseSource1074(before,next,failedReset=false){
  }
  // The worker can advance Enemy effects, but cannot erase server replay guards.
  const prior=enemyStore1074(before),store=next.enemyRules1074;for(const key of ['combatCommands','heroCommands','damageEventIds'])store[key]=[...new Set([...(prior[key]||[]),...(store[key]||[])])].slice(-2000);
+ const flamingLongsword=prior.receipts?.flamingLongsword1061;
+ if(prior.scope===store.scope&&flamingLongsword)(store.receipts??={}).flamingLongsword1061=clone3301(flamingLongsword);
+ else if(store.receipts)delete store.receipts.flamingLongsword1061;
  for(const key of ['damageCredits','choiceReceipts','heroActionSpends','grantPlayCycles','grantAttackUses','aldricDefeatCredits1061'])store[key]=clone3301(prior[key]||{});recordEnemyCardRecovery1074(next,heroCardZones3310(before,'Aldric'),heroCardZones3310(next,'Aldric'));return null;
 }
 function pendingEnemyActivation1074(g){return (enemyStore1074(g)?.pending||[]).find(e=>e.type==='immediateActivation'&&enemyWorld1074.find(g,e.targetUid||e.sourceUid)?.en?.hp>0)||null}
@@ -1520,6 +1584,10 @@ function phaseDivineResolveUses1061(job){
   ...[...(job?.bracePlays?.values()||[])].filter(play=>play.settled?.used).map(play=>play.settled.encounter),
   ...phaseEquipmentReactions1061(job).filter(play=>play.reward.used).map(play=>play.reward.encounter),
  ];
+}
+function phaseFlamingLongswordUses1061(job){
+ return [job.bracePlays,job.lyraPlays1061,job.postDamageCounterPlays1061].flatMap(plays=>[...(plays?.values()||[])])
+  .map(play=>play.settled?.flamingLongsword).filter(Boolean);
 }
 function equipmentReactionJob1061(r,ws,cmd,g){
  const immediate=r.enemyActivation1074,job=immediate||r.phaseTxn3320,turn=r.turnAuthority3300;
@@ -1678,8 +1746,10 @@ function postDamageCounterChoice1061(r,rn,ws,id,cmd,g,reject){
   if(play.settled){answer(play.settled);return}
   const result=request.strike==null?{}:dragonfireCounter1061.settle(g,play,request.strike,{
    withRules:withEnemyRules1074,allowDragonfire:phaseDragonfireReceipts1061(job).length===0,
+   flamingLongswordUses:phaseFlamingLongswordUses1061(job),
   });
   if(result?.error){answer({reason:result.error});return}
+  if(result?.flamingLongsword)job.flamingLongswordScope1061=enemyWorld1074.scope(g);
   play.settled=result||{};
   answer(play.settled);
   return;
@@ -1708,6 +1778,8 @@ function commitPhaseReactions1061(game,job){
  if(uses.length)(game.divineResolve1061??=[]).push(...uses);
  for(const play of job.stormwovenReprisals1061?.values()||[])enemyWorld1074.markStormwoven(game,play.hero,play.round);
  for(const use of phaseDragonfireReceipts1061(job))(game[enemyWorld1074.dragonfireField]??={})[use.hero]=clone3301(use.receipt);
+ if(job.flamingLongswordScope1061===enemyWorld1074.scope(game))
+  for(const proof of phaseFlamingLongswordUses1061(job))enemyWorld1074.rememberFlamingLongsword(game,proof);
 }
 function offerPhaseWandCurse1061(r,rn,job,id,g,result,answer,reject){
  const proof=result.wandCurseProof1061;
@@ -1794,12 +1866,14 @@ function braceChoice1074(r,rn,ws,id,cmd,g,reject){
  }
  const priorUses=phaseDivineResolveUses1061(job);
  const allowDragonfire=phaseDragonfireReceipts1061(job).length===0;
- const result=roomBrace1061.settle(g,play.counter,cmd.strike,priorUses,{withRules:withEnemyRules1074,encounter:divineResolveCombatEncounter1061,allowDragonfire});
+ const result=roomBrace1061.settle(g,play.counter,cmd.strike,priorUses,{withRules:withEnemyRules1074,encounter:divineResolveCombatEncounter1061,allowDragonfire,
+  flamingLongswordUses:phaseFlamingLongswordUses1061(job)});
  if(result.error){
-  if(statusRules33627.wearWeapon(g,'Aldric','EQ073'))reject(result.error);
+  if(statusRules33627.wearWeapon(g,'Aldric','EQ073')||enemyWorld1074.flamingLongswordCopy(g,'Aldric'))reject(result.error);
   else answer({used:false});
   return;
  }
+ if(result.flamingLongsword)job.flamingLongswordScope1061=enemyWorld1074.scope(g);
  play.strike=clone3301(cmd.strike);play.settled=result;
  offerPhaseWandCurse1061(r,rn,job,id,g,result,answer,reject);
 }
@@ -1823,8 +1897,10 @@ function lyraTimingChoice1061(r,rn,ws,id,cmd,g,reject){
    return;
   }
   const allowDragonfire=phaseDragonfireReceipts1061(job).length===0;
-  const result=uncannyReflexes1061.settle(g,play,cmd.strike,{withRules:withEnemyRules1074,immediate,allowDragonfire});
+  const result=uncannyReflexes1061.settle(g,play,cmd.strike,{withRules:withEnemyRules1074,immediate,allowDragonfire,
+   flamingLongswordUses:phaseFlamingLongswordUses1061(job)});
   if(result.error){reject(result.error);return}
+  if(result.flamingLongsword)job.flamingLongswordScope1061=enemyWorld1074.scope(g);
   play.strike=clone3301(cmd.strike);play.settled=result;
   offerPhaseWandCurse1061(r,rn,job,id,g,result,answer,reject);return;
  }
@@ -5072,7 +5148,7 @@ wss.on('connection',ws=>{
      }
      const fletching=owlbearFletching1061.selection(g,hero);
      const fletchingPayment=fletching&&cmd.reason===`owlbear-fletching-payment:${fletching.id}`;
-     if(delta<0&&(fletchingPayment||cmd.combatPending33621===true||['skullcrusher-attack-payment','whetstone-attack-payment','equipment-basic-attack-payment','living-arrow-attack-payment','explosive-crossbow-attack-payment','dragonfire-attack-payment'].includes(cmd.reason))){mechanics33621.hero(g,hero).combatPending=true;t.pendingByHero[hero]=true}
+     if(delta<0&&(fletchingPayment||cmd.combatPending33621===true||['skullcrusher-attack-payment','whetstone-attack-payment','equipment-basic-attack-payment','living-arrow-attack-payment','explosive-crossbow-attack-payment','dragonfire-attack-payment','flaming-longsword-combat-payment'].includes(cmd.reason))){mechanics33621.hero(g,hero).combatPending=true;t.pendingByHero[hero]=true}
      if(delta<0&&cmd.reason==='skullcrusher-move-payment'&&mechanics33621.equipped(g,hero,'EQ025'))t.pendingByHero[hero]=true;
      if(delta<0&&cmd.reason==='tower-shield-move-payment'&&towerShield1061.equipped(g,hero))t.pendingByHero[hero]=true;
      t.actions[hero]=after;setHeroActions3300(g,hero,after);

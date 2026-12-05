@@ -57,6 +57,7 @@ function incoming(en,amount,opts={}){
  const gg=G();if(!gg||!handles(en)||damageDepth||!W.find(gg,en))return null;const event={...currentHeroAttack(en,opts),equipmentAttackId:heroAttack?.eventId,eventId:globalThis.crypto?.randomUUID?.()||'ED1074-'+Date.now().toString(36)+'-'+(++sequence)+'-'+Math.random().toString(36).slice(2)},before=copy(en.enemyState1074||{}),heroHpBefore=Object.fromEntries(W.party(gg).map(h=>[h,num(S.body(gg,h)?.hp)]));let result;
  if(heroAttack&&opts.weaponAttack===undefined&&event.weaponAttack){
   event.weaponAttack=event.isAttack&&(!heroAttack.targetUid||heroAttack.targetUid===W.uid(gg,en))&&!weaponHitFrames.has(heroAttack);
+  if(event.ranged&&gg.equipped?.[event.attackerId]?.Weapon==='EQ006')event.weaponAttack=false;
   if(event.weaponAttack)weaponHitFrames.add(heroAttack);
  }
  const whetstone=heroAttack&&whetstoneFrames.get(heroAttack);
@@ -138,6 +139,7 @@ function incoming(en,amount,opts={}){
  const phaseStrike=braceHit?braceStrike:overwatchHit?overwatchStrike:counterHit?postDamageStrike:null;
  const enemyHpBefore=phaseStrike?num(en.hp):0,heroConditions=phaseStrike?copy(S.body(gg,event.attackerId)?.conditions||[]):null;
  const enemyStatusSerial=num(en.statusEnemySerial33627);
+ const phaseEnemyConditions=phaseStrike?copy(en.conditions||[]):null;
  const counter=uncannyStrike&&!uncannyStrike.receipt&&event.attackerId==='Lyra'&&event.isAttack&&!event.equipmentRider1061?uncannyStrike:null;
  const counterBefore=counter&&{enemyId:en.roomEnemyId3301,enemyKey:W.find(gg,en).key,enemyHpBefore:num(en.hp),
   enemyConditions:copy(en.conditions||[]),heroKey:W.key(S.position(gg,'Lyra')),heroHp:num(S.body(gg,'Lyra').hp),
@@ -154,7 +156,10 @@ function incoming(en,amount,opts={}){
   const pick=prompt('Wand of Curses — Hex: 1 = −2 Attack, 2 = −2 Armor, 3 = −2 Movement','1');
   return W.wandCurseStats[Number(pick)-1]||'attack';
  }:undefined;
- damageDepth++;try{result=W.damageEnemy(gg,en,amount,event,options({deferNightglassEclipse,equipmentAttackId:event.equipmentAttackId,recordQuickStrike:!online(),dragonfireAttack,chooseWandCurseHex}))}finally{damageDepth--}
+ const flamingLongswordRolls={};
+ damageDepth++;try{result=W.damageEnemy(gg,en,amount,event,options({deferNightglassEclipse,equipmentAttackId:event.equipmentAttackId,recordQuickStrike:!online(),dragonfireAttack,chooseWandCurseHex,
+  recordFlamingLongswordRolls:(kind,roll)=>{flamingLongswordRolls[kind]=roll}}))}finally{damageDepth--}
+ if(Object.keys(flamingLongswordRolls).length)event.flamingLongswordRolls1061=flamingLongswordRolls;
  if(result.dragonfire)event.dragonfireEmber1061=true;
  if(result.curseHex)event.wandCurseHex1061=result.curseHex;
  if(event.explosiveBolt1061){
@@ -183,11 +188,12 @@ function incoming(en,amount,opts={}){
   event.aldricDefeat1061=defeat;
   aldricDefeatPayment1061={game:gg,enemy:en,resolutionId:defeat.resolutionId};
  }
- if(phaseStrike)phaseStrike.receipt={enemyId:en.roomEnemyId3301,enemyHpBefore,enemyHpAfter:num(en.hp),incoming:num(amount),afterDamage:result.damage,beforeState:before,heroConditions,...(braceHit&&braceStrike.wandCurse?{enemyStatusSerial}:{}),
+ if(phaseStrike)phaseStrike.receipt={enemyId:en.roomEnemyId3301,enemyHpBefore,enemyHpAfter:num(en.hp),incoming:num(amount),afterDamage:result.damage,beforeState:before,heroConditions,enemyConditions:phaseEnemyConditions,
+  flamingLongswordRolls1061:event.flamingLongswordRolls1061,...(braceHit&&braceStrike.wandCurse?{enemyStatusSerial}:{}),
   attack:{attackerId:event.attackerId,isAttack:event.isAttack,weaponAttack:event.weaponAttack,ranged:event.ranged,damageType:event.damageType,eventId:event.eventId}};
  if(counter)counter.receipt={...counterBefore,enemyStatusSerial,sourceEnemyId:counter.sourceEnemyId,sourceKey:counter.sourceKey,
   sourceConditions:counter.sourceConditions,payment:counter.payment,enemyHpAfter:num(en.hp),incoming:num(amount),
-  afterDamage:result.damage,beforeState:before,attack:{attackerId:event.attackerId,eventId:event.eventId,isAttack:event.isAttack,
+  afterDamage:result.damage,beforeState:before,flamingLongswordRolls1061:event.flamingLongswordRolls1061,attack:{attackerId:event.attackerId,eventId:event.eventId,isAttack:event.isAttack,
    weaponAttack:event.weaponAttack===true,ranged:event.ranged,damageType:event.damageType}};
  if(event.isAttack&&event.attackerId)globalThis.ascMechanicsRules33621?.markAttack(gg,event.attackerId);
  const extras=globalThis.ascPartyResourceExtras1058;
@@ -201,7 +207,7 @@ function incoming(en,amount,opts={}){
   }
   if(online()&&gg.phase==='Hero Phase'&&!immediateWorker)event.lavaAttack1061=attackId;
  }
- if(online()&&gg.phase==='Hero Phase'&&en.roomEnemyId3301&&!counter){(gg.pendingEnemyEvents1074??=[]).push({enemyId:en.roomEnemyId3301,incoming:num(baseAmount),attack:event,beforeState:before,afterDamage:result.damage,sourceHash1074:C.source.sha256});for(const [h,hp]of Object.entries(heroHpBefore)){const delta=num(S.body(gg,h)?.hp)-hp;if(delta)(gg.pendingEnemyHeroEffects1074??=[]).push({eventId:event.eventId,hero:h,hpDelta:delta})}}
+ if(online()&&gg.phase==='Hero Phase'&&en.roomEnemyId3301&&!counter&&!phaseStrike){(gg.pendingEnemyEvents1074??=[]).push({enemyId:en.roomEnemyId3301,incoming:num(baseAmount),attack:event,beforeState:before,afterDamage:result.damage,sourceHash1074:C.source.sha256});for(const [h,hp]of Object.entries(heroHpBefore)){const delta=num(S.body(gg,h)?.hp)-hp;if(delta)(gg.pendingEnemyHeroEffects1074??=[]).push({eventId:event.eventId,hero:h,hpDelta:delta})}}
  if(result.defeated&&W.q039IsMatron(gg,en)&&!boundObjectiveRoom())queueMicrotask(()=>{
   if(G()===gg&&W.q039Victory(gg))window.checkGenericQuestObjective?.();
  });
@@ -767,7 +773,7 @@ async function braceCounter(en,reaction,heroHpBefore,heroHpAfter){
  braceStrike=exchange;
  try{aldricCardAttack(en,'Brace counterattack')}finally{braceStrike=null}
  log('Brace: Aldric immediately makes a basic Attack against the attacker.');
- if(!exchange.receipt||G()!==game||en.hp>0&&!exchange.wandCurse&&!W.dragonfireAvailable(game,'Aldric'))return;
+ if(!exchange.receipt||G()!==game||en.hp>0&&!exchange.wandCurse&&!W.dragonfireAvailable(game,'Aldric')&&!W.flamingLongswordCopy(game,'Aldric'))return;
  const result=await roomBraceChoice(en,'settle',{cardUid,strike:exchange.receipt});
  if(result.wandCurseHex1061&&G()===game)W.settleWandCurseHex(game,result.wandCurseHex1061,options());
  applyPhaseDragonfire(game,en,result.dragonfire,exchange.receipt);
@@ -899,12 +905,18 @@ function wrapAttack(name,identify){
    log(gear.crossbowError);return false;
   }
   const prior=heroAttack,printed=printedHeroAttackCard(info.hero,info.card,info.label);
+  const sword=G()?.equipped?.[info.hero]?.Weapon==='EQ006';
+  const printedId=printed?.['Card ID']??info.card?.id;
+  const held=sword&&printedId?cardHand(info.hero).filter(card=>card.id===printedId):[];
+  const cardUid=info.card?.uid||(held.length===1?held[0].uid:null)||
+   (printedId===prior?.equipmentCard1061?prior?.equipmentCardUid1061:null);
   const frame={...(prior||{}),attackerId:info.hero,isAttack:true,
    equipmentBasic1061:info.equipmentBasic,owlbearBasic1061:info.owlbearBasic1061===true,
    explosiveBoltIntent1061:name==='attack'&&explosiveBoltAttempt?.game===G()&&explosiveBoltAttempt.hero===info.hero,
-   equipmentCard1061:printed?.['Card ID']??info.card?.id,
+   equipmentCard1061:printedId,
+   ...(sword?{equipmentCardUid1061:cardUid}:{}),
    beganHidden:prior?.attackerId===info.hero?prior.beganHidden:S.has(S.body(G(),info.hero),'Hidden'),
-   weaponAttack:(G()?.equipped?.[info.hero]?.Weapon==='EQ024'||W.steelDaggerEquipped(G(),info.hero))&&
+   weaponAttack:(['EQ006','EQ024'].includes(G()?.equipped?.[info.hero]?.Weapon)||W.steelDaggerEquipped(G(),info.hero))&&
     (info.weaponAttack??weaponCard(info.hero,info.card,info.label)??(prior?.attackerId===info.hero&&prior?.weaponAttack===true)),
    eventId:'HA1074-'+(++sequence),damageType:/\bFire\b/i.test(String(info.card?.traits||info.card?.keywords||''))?'Fire':prior?.damageType||'Physical',
    ...(activeGrant?{grant:copy(activeGrant)}:{})};

@@ -29,12 +29,12 @@ async function roomServer(){
  return {url,dir,restart:async()=>{await stop();await start()},close:async()=>{await stop();fs.rmSync(dir,{recursive:true,force:true})}};
 }
 
-function seedBraceEncounter(wand){
+function seedBraceEncounter({wand,flamingSword}){
  const road=g.pool.find(tile=>tile.id==='L052');
  if(!road)throw Error('Expected the Campaign II fixture Location.');
  const first=encounterEnemy320('E040'),remaining=encounterEnemy320('E041');
  // A prepared high-damage attacker keeps Brace above its 2-Health threshold on every d6.
- Object.assign(first,{attack:8,hp:wand?24:1,...(wand?{max:24,armor:0}:{}),encounterToken:'brace-crypt-ambush',enemyUid1074:'brace-soldier'});
+ Object.assign(first,{attack:8,hp:wand?24:flamingSword?9:1,...(wand?{max:24,armor:0}:flamingSword?{armor:1}:{}),encounterToken:'brace-crypt-ambush',enemyUid1074:'brace-soldier'});
  Object.assign(remaining,{hp:1,encounterToken:'brace-crypt-ambush',enemyUid1074:'brace-archer',conditions:['Stunned']});
  g.tiles={'0,0':{...road,revealed:true,visited:true,revealResolved:true,edges:{},enemies:[first,remaining]},
   '2,0':{...road,id:'L053',name:'Auditor’s isolated road',revealed:true,visited:true,revealResolved:true,edges:{},enemies:[]}};
@@ -50,7 +50,7 @@ function seedBraceEncounter(wand){
  g.heroHand=[brace];
  g.heroDeck=[];
  g.heroDiscard=[];
- g.equipped.Aldric={Weapon:wand?'EQ073':'EQ024',Armor:null,Shield:null,Offhand:null,Accessory:[]};
+ g.equipped.Aldric={Weapon:wand?'EQ073':flamingSword?'EQ006':'EQ024',Armor:null,Shield:null,Offhand:null,Accessory:[]};
  if(wand){
   const stock=g.equipmentDecks.Epic,index=stock.indexOf('EQ073');
   if(index>=0)stock.splice(index,1);
@@ -96,7 +96,10 @@ async function attack(page,enemyId){
 
 const enemies=game=>Object.values(game.tiles).flatMap(tile=>tile.enemies||[]);
 
-for(const wand of [false,true])test(wand?
+for(const kit of ['EQ024','EQ073','EQ006']){
+const wand=kit==='EQ073',flamingSword=kit==='EQ006';
+test(flamingSword?
+ 'EQ006 room Brace applies Ignite from the real surviving counterattack and keeps the Encounter use across restart':wand?
  'room Brace owner chooses EQ073 Hex after actual positive damage and keeps it across restart':
  'room Brace credits its real Undead counterattack to the Blessed Morningstar wearer once across restart',async({browser},info)=>{
  test.setTimeout(75000);
@@ -113,17 +116,17 @@ for(const wand of [false,true])test(wand?
      let message;
      try{message=JSON.parse(String(payload))}catch{return}
      if(!/^(?:ROUND_RESOLVE|ENEMY_CHOICE|TURN_COMMAND_(?:ACK|REJECTED))/.test(message.type))return;
-     const {ability,braceStage,id,op,optionId,reason,turn}=message.data||{};
-     phasePackets.push({role,direction,type:message.type,ability,braceStage,id,op,optionId,reason,turn});
+     const {ability,braceStage,id,op,optionId,reason,strike,turn}=message.data||{};
+     phasePackets.push({role,direction,type:message.type,ability,braceStage,id,op,optionId,reason,strike,turn});
     });
    });
   }
   await Promise.all([open(wearer,server.url),open(peer,server.url)]);
-  await wearer.evaluate(({seed,wand})=>{
+  await wearer.evaluate(({seed,wand,flamingSword})=>{
    window.braceFixtureInit=init;
-   init=function(){const out=braceFixtureInit.apply(this,arguments);(0,eval)('('+seed+')')(wand);return out};
+   init=function(){const out=braceFixtureInit.apply(this,arguments);(0,eval)('('+seed+')')({wand,flamingSword});return out};
    init('Q013',['Aldric']);mpFreshNewGame32529=true;
-  },{seed:seedBraceEncounter.toString(),wand});
+  },{seed:seedBraceEncounter.toString(),wand,flamingSword});
   await connect(wearer,code,'Aldric');
   await connect(peer,code,'Lyra');
   for(const page of [wearer,peer])await page.evaluate(()=>mpSend('LOBBY_READY',{ready:true}));
@@ -136,7 +139,7 @@ for(const wand of [false,true])test(wand?
   const guard=enemies(initial).find(enemy=>enemy.enemyUid1074==='brace-archer');
   const brace=initial.heroHand.find(card=>card.id==='H001-010');
   expect(initial.hp).toBe(wand?18:11);
-  expect(initial.equipped.Aldric.Weapon).toBe(wand?'EQ073':'EQ024');
+  expect(initial.equipped.Aldric.Weapon).toBe(kit);
   expect(brace?.uid).toBeTruthy();
   expect(soldier?.roomEnemyId3301).toBeTruthy();
   expect(guard?.roomEnemyId3301).toBeTruthy();
@@ -172,6 +175,22 @@ for(const wand of [false,true])test(wand?
   }
   await wearer.waitForFunction(()=>bracePackets.some(message=>message.type==='ROUND_RESOLVE_ACK'));
   const after=await canonical(wearer);
+  if(flamingSword){
+   const countered=enemies(after).find(enemy=>enemy.roomEnemyId3301===soldier.roomEnemyId3301);
+   expect(countered?.conditions).toContain('Burning');
+   const settle=phasePackets.find(packet=>packet.braceStage==='settle'&&packet.direction==='framesent');
+   expect(settle?.strike).toMatchObject({enemyHpBefore:9,enemyHpAfter:5,incoming:4,afterDamage:4});
+   // The round-ending Burning tick is separate from the four-point counterattack.
+   expect(countered?.hp).toBe(4);
+   expect(after.hp).toBe(initial.hp-incoming);
+   const receipt=after.enemyRules1074?.receipts?.flamingLongsword1061;
+   expect(receipt).toMatchObject({turn:null,blazing:[],ignite:{EQ006:[expect.any(String)]}});
+   await server.restart();
+   await Promise.all([open(wearer,server.url),open(peer,server.url)]);
+   await connect(wearer,code,'Aldric');await connect(peer,code,'Lyra');
+   expect((await canonical(wearer)).enemyRules1074.receipts.flamingLongsword1061).toEqual(receipt);
+   return;
+  }
   expect(after.hp).toBe(initial.hp-incoming+(wand?0:2));
   if(!wand)expect(after.divineResolve1061).toHaveLength(1);
   expect(after.heroHand.some(card=>card.uid===brace.uid)).toBe(false);
@@ -218,3 +237,4 @@ for(const wand of [false,true])test(wand?
   throw error;
  }finally{await Promise.allSettled([wearerContext.close(),peerContext.close()]);await server.close()}
 });
+}

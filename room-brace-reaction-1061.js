@@ -58,12 +58,13 @@ function settle(g,approved,strike,uses=[],options={}){
  if(current.error)return current;
  const allowsEmber=current.heroKey===current.enemyKey&&options.allowDragonfire!==false&&World.dragonfireAvailable(g,hero);
  const wand=Status.wearWeapon(g,hero,'EQ073');
- if(!current.qualifies&&!wand&&!allowsEmber)return unchanged();
+ const flamingSword=current.heroKey===current.enemyKey&&!!World.flamingLongswordCopy(g,hero);
+ if(!current.qualifies&&!wand&&!allowsEmber&&!flamingSword)return unchanged();
  const target=indexedEnemy(g,current.enemyId);
  const {enemyHpBefore,enemyHpAfter,incoming,afterDamage,beforeState,heroConditions}=strike||{};
  const frame=strike?.attack||strike;
  const ranged=current.heroKey!==current.enemyKey;
- const invalidWeapon=wand?frame?.weaponAttack===true:frame?.weaponAttack!==true&&(!allowsEmber||current.qualifies);
+ const invalidWeapon=wand?frame?.weaponAttack===true:frame?.weaponAttack!==true&&(!allowsEmber||current.qualifies||flamingSword);
  if(strike?.enemyId!==current.enemyId||frame?.attackerId!==hero||frame.isAttack!==true||
     invalidWeapon||(frame.ranged===true)!==ranged||ranged&&!wand||
     typeof frame.damageType!=='undefined'&&String(frame.damageType).toLowerCase()!=='physical'){
@@ -98,16 +99,26 @@ function settle(g,approved,strike,uses=[],options={}){
   if(Status.isConcealed(enemy)||distance>range)return {error:'Brace still requires the original attacker in Aldric’s Weapon range.'};
  }
 
+ if(flamingSword){
+  if(!Array.isArray(strike.enemyConditions))return {error:'The Flaming Longsword counterattack needs the Enemy’s current Conditions.'};
+  enemy.conditions=structuredClone(strike.enemyConditions);
+  for(const use of options.flamingLongswordUses||[])World.rememberFlamingLongsword(trial,use);
+ }
+
  const withRules=options.withRules||((_,apply)=>apply());
  const attack={attackerId:hero,attackerKind:'hero',isAttack:true,weaponAttack:frame.weaponAttack===true,ranged,melee:!ranged,damageType:'Physical'};
- const damage=withRules(trial,()=>World.damageEnemy(trial,enemy,incoming,attack,{dragonfireAttack:false}));
- if(damage.damage!==afterDamage||enemy.hp!==enemyHpAfter)return {error:'The counterattack damage no longer matches the Enemy’s defenses.'};
-
+ let missingRoll=false;
+ const flamingLongswordRolls=flamingSword?strike.flamingLongswordRolls1061:null;
+ const damage=withRules(trial,()=>World.damageEnemy(trial,enemy,incoming,attack,{
+  dragonfireAttack:false,flamingLongswordRolls,recordFlamingLongswordRolls:(kind,roll)=>{if(flamingLongswordRolls?.[kind]!==roll)missingRoll=true},
+ }));
+ if(missingRoll||damage.damage!==afterDamage||enemy.hp!==enemyHpAfter)return {error:'The counterattack damage no longer matches the Enemy’s defenses.'};
  const wandCurseProof1061=wand?World.wandCurseCounterProof(g,trial,enemy,hero,{eventId:frame.eventId,
   damage:damage.damage,enemyStatusSerial:strike.enemyStatusSerial}):null;
  if(wandCurseProof1061?.error)return wandCurseProof1061;
- const ember=allowsEmber&&identifier(frame.eventId)&&withRules(trial,()=>World.resolveDragonfire(trial,enemy,hero,damage.damage,frame.eventId));
- const result={...unchanged(),...(wandCurseProof1061?{wandCurseProof1061}:{}),...(ember?{dragonfire:{hero,receipt:trial[World.dragonfireField][hero],targetId:current.enemyId,
+ const ember=allowsEmber&&identifier(frame.eventId)&&withRules(trial,()=>World.resolveDragonfire(trial,enemy,hero,damage.primaryDamage??damage.damage,frame.eventId));
+ const result={...unchanged(),...(wandCurseProof1061?{wandCurseProof1061}:{}),...(damage.flamingLongsword?{flamingLongsword:damage.flamingLongsword}:{}),
+  ...(ember?{dragonfire:{hero,receipt:trial[World.dragonfireField][hero],targetId:current.enemyId,
   baseHp:enemyHpAfter,afterHp:Number(enemy.hp),damage:ember.damage}}:{})};
  if(!current.qualifies||enemy.hp!==0)return result;
 
