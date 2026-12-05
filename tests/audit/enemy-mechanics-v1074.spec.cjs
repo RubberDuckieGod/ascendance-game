@@ -706,6 +706,60 @@ for(const scenario of [
  }finally{await room.close()}
 });
 
+test('Solo: EQ122 buys the Storm Wand and spends two distinct Lightning Hero cards for one Static Focus',async({browser},info)=>{
+ const hero='Mira',weapon='EQ122',room=await setup(browser,{party:[hero],turnActions:{Mira:5},
+  gold:100,searchCard:'SD080',activeEncounterToken:'solo-storm-wand-stock',
+  cards:{Mira:['H010-003','H010-003']},
+  tiles:{'0,0':{id:'L001',name:'Forest Path',terrain:'Forest',traits:['Forest'],searchCount:0,searchLimit:1,revealed:true},
+   '1,0':{id:'L007',name:'Abandoned Campsite',terrain:'Forest'}},
+  enemies:[{id:'E001',key:'1,0',patch:{name:'Solo Focus Primary',hp:35,max:35}},
+   {id:'E001',key:'1,0',patch:{name:'Solo Focus Secondary',hp:35,max:35}},
+   {id:'E001',key:'2,0',patch:{name:'Solo Focus Distant',hp:35,max:35}}]});
+ const [page]=room.pages;
+ const read=()=>page.evaluate(()=>{
+  const unit=runtimeHeroState('Mira');
+  return {round:g.round,actions:heroActionCount('Mira'),stock:g.equipmentDecks.Common.filter(id=>id==='EQ122').length,
+   gold:g.gold,held:g.inventory.Mira.filter(row=>row.id==='EQ122').length,equipped:g.equipped.Mira.Weapon,
+   cards:unit.hand.filter(card=>card.id==='H010-003').map(card=>card.uid),
+   discarded:unit.discard.filter(card=>card.id==='H010-003').map(card=>card.uid),
+   used:ascEnemyWorld1074.staticFocusUsed(g,'Mira'),hp:Object.values(g.tiles).flatMap(tile=>tile.enemies).map(enemy=>enemy.hp)};
+ });
+ try{
+  const initial=await read();
+  expect(initial).toMatchObject({stock:1,gold:100,held:0,hp:[35,35,35]});
+  expect(new Set(initial.cards).size).toBe(2);
+  await page.locator('#search').click();await page.waitForFunction(()=>pSearch?.card?.id==='SD080');
+  await page.locator('#resolveSearch').click();await page.waitForFunction(()=>!pSearch&&g.activeMerchant?.sourceCard==='SD080');
+  await page.locator('#merchantSearch3351').fill(weapon);
+  await page.locator('#merchantList .invCard').filter({hasText:weapon}).getByRole('button',{name:'Buy 40',exact:true}).click();
+  await expect.poll(read).toMatchObject({stock:0,gold:60,held:1});
+  await page.evaluate(()=>openInventoryScreen('inventory'));
+  const inventory=page.locator('#inventoryOverlay');
+  await inventory.locator('#inventoryList .invCard').filter({hasText:'Storm Wand'}).getByRole('button',{name:'Equip',exact:true}).click();
+  await expect.poll(read).toMatchObject({equipped:weapon});
+  await inventory.getByRole('button',{name:'Close',exact:true}).click();
+  const ready=await read();
+  const shock=page.locator('#runtimeHeroHand').getByRole('button',{name:/Shock Cartridge/}).first();
+  await expect(shock).toBeEnabled();
+  await shock.evaluate(button=>button.click());
+  await expect.poll(read).toMatchObject({round:ready.round,actions:ready.actions-1,cards:[initial.cards[1]],
+   discarded:[initial.cards[0]],used:true});
+  const first=await read();
+  expect(first.hp[0]).toBeLessThan(35);
+  expect(first.hp.slice(1)).toEqual([34,35]);
+  await reload(room);
+  expect(await read()).toEqual(first);
+  await expect(shock).toBeEnabled();
+  await shock.evaluate(button=>button.click());
+  await expect.poll(read).toMatchObject({round:ready.round,actions:ready.actions-2,cards:[],
+   discarded:initial.cards,used:true});
+  const after=await read();
+  expect(after.hp[0]).toBeLessThan(first.hp[0]);
+  expect(after.hp.slice(1)).toEqual([34,35]);
+  await info.attach('solo-storm-wand-native',{body:JSON.stringify({initial,ready,first,after},null,2),contentType:'application/json'});
+ }finally{await room.close()}
+});
+
 test('Room: EQ122 buys the physical Storm Wand and saves Static Focus until the next Round',async({browser},info)=>{
  test.setTimeout(70000);
  const weapon='EQ122',hero='Mira',room=await setup(browser,{party:[hero,'Aldric'],turnActions:{Mira:5},
