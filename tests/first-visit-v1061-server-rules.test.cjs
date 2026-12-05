@@ -19,6 +19,7 @@ async function cacheRoom(t,id,encounters,stock,carried=[],equipmentDecks,configu
  g.hero={x:0,y:0};Object.assign(g.heroRuntimeStates.Rowan,{x:0,y:0});
  const tiles={L005:{name:'Ancient Ruins',terrain:'Ruins',encounterLevel:1},
   L010:{name:'Goblin Encampment',terrain:'Forest',type:'Camp',traits:['Outdoor','Goblin Camp'],encounterLevel:3},
+  L011:{name:'Forgotten Shrine',terrain:'Ruins',type:'Sacred Ruins',traits:['Outdoor','Sacred Site'],encounterLevel:1},
   L014:{name:'Overgrown Cemetery',terrain:'Graveyard',type:'Cemetery',traits:['Outdoor','Cemetery'],encounterLevel:2,searchCount:1,searchLimit:1},
   L018:{name:'Abandoned Mine',terrain:'Mine',encounterLevel:3},
   L024:{name:'Ritual Circle',terrain:'Ruins',type:'Ritual Site',traits:['Outdoor','Arcane','Corrupted'],encounterLevel:4},
@@ -359,6 +360,55 @@ test('Lava Vent can still draw an ordinary Rare Equipment Card when no Obsidian 
  assert.deepEqual(g.inventory[hero],[{key:'equipment:EQ024',kind:'equipment',id:'EQ024',qty:1}]);
  assert.deepEqual(g.lootDeck,[{id:'LT040',qty:1,sealed:true}]);
  assert.equal(g.gold,0);
+});
+
+for(const branch of ['loot','hero-card','blessed'])test(`Ancient Offering ${branch} is reserved through actual Forgotten Shrine combat and saves once`,{timeout:20000},async t=>{
+ const stock=['LT129','LT105'],supportCard={id:'H001-001',uid:'ancient-offering-draw',name:'Aldric card'};
+ const r=await cacheRoom(t,'L011',[cacheCombat],stock,[],null,g=>{
+  g.hero={x:1,y:0};g.heroDeck=[supportCard];g.heroRuntimeStates.Rowan.conditions=['Frightened'];
+ });
+ const draw=await r.enter(),serial=draw.encounterSerial33621;
+ assert.equal(draw.severity,1);
+ const choose={id:'ANCIENT-OFFERING-'+branch,feature:'L011',action:'ancient-offering',option:branch,encounterSerial33621:serial,
+  ...(branch==='loot'?{}:{target:'Aldric'})};
+ const earned=()=>r.read().game.firstVisitCaches1061?.entries?.L011;
+ const claim=(player,args=choose)=>player.rpc('MECHANICS_COMMAND','FIRST_VISIT_FEATURE_1061',args);
+ assert.equal((await claim(r.rowan)).type,'MECHANICS_COMMAND_REJECTED');
+ const started=await r.rowan.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{encounterSerial33621:serial,spawnedEnemies:[cacheSpawn('shrine-raider')]});
+ assert.equal(started.type,'EXPLORATION_COMMAND_ACK',started.data.reason);
+ assert.equal(earned().stage,'waiting');
+ assert.equal((await claim(r.rowan)).type,'MECHANICS_COMMAND_REJECTED');
+ const quietVow=await claim(r.rowan,{feature:'L011',action:'choose',option:0,target:'Rowan'});
+ assert.equal(quietVow.type,'MECHANICS_COMMAND_ACK',quietVow.data.reason);
+ assert.equal(r.read().game.heroRuntimeStates.Rowan.conditions.includes('Frightened'),false);
+ assert.equal((await r.rowan.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,combatPending33621:true})).type,'TURN_COMMAND_ACK');
+ const lethal=await r.rowan.rpc('COMBAT_COMMAND',null,{changes:[{enemyId:earned().enemyIds[0],hpDelta:-2,remove:true}]});
+ assert.equal(lethal.type,'COMBAT_COMMAND_ACK',lethal.data.reason);
+ assert.equal(earned().stage,'ready');
+ assert.equal((await claim(r.aldric)).type,'MECHANICS_COMMAND_REJECTED');
+ if(branch!=='loot')assert.match((await claim(r.rowan,{...choose,target:'Lyra'})).data.reason,/living Hero at Forgotten Shrine/);
+ const before=r.read().game;
+ fs.mkdirSync(r.file+'.tmp');
+ try{assert.match((await claim(r.rowan)).data.reason,/Ancient Offering reward could not be saved/)}finally{fs.rmdirSync(r.file+'.tmp')}
+ assert.equal(earned().stage,'ready');assert.deepEqual(r.read().game,before);
+ const accepted=await claim(r.rowan);
+ assert.equal(accepted.type,'MECHANICS_COMMAND_ACK',accepted.data.reason);
+ const expected={name:'Ancient Offering',choice:branch,itemIds:branch==='loot'?['LT105']:[],
+  ...(branch==='hero-card'?{heroCard:{hero:'Aldric',count:1}}:branch==='blessed'?{blessed:{hero:'Aldric'}}:{})};
+ assert.deepEqual(accepted.data.result.reward,expected);
+ const saved=r.read().game;
+ assert.deepEqual(saved.lootDeck,branch==='loot'?['LT129']:stock);
+ assert.deepEqual(saved.inventory.Rowan,branch==='loot'?[loot('LT105',1)]:[]);
+ assert.deepEqual(saved.heroHand,branch==='hero-card'?[supportCard]:before.heroHand);
+ assert.equal(saved.conditions.includes('Blessed'),branch==='blessed');
+ if(branch==='blessed')assert.match(saved.statusDurations33628.Blessed.sources.at(-1).duration,/end of your next turn/);
+ assert.equal(saved.heroRuntimeStates.Rowan.actions,before.heroRuntimeStates.Rowan.actions);
+ assert.equal(earned().stage,'resolved');
+ await r.restart();
+ const rejoined=await r.join('Rowan');
+ assert.equal((await claim(rejoined)).data.duplicate,true);
+ assert.equal((await claim(rejoined,{...choose,id:'other-offering'})).type,'MECHANICS_COMMAND_REJECTED');
+ assert.deepEqual(r.read().game.firstVisitCaches1061.entries.L011.reward,expected);
 });
 
 test('Roots of Ages remains pending through combat and transfers source Loot and safe recovery to different Heroes',{timeout:20000},async t=>{
