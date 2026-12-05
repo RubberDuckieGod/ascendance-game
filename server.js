@@ -4731,6 +4731,7 @@ function mergeCanonicalDowntime33622(r,incoming,{phaseResult=false,freshAttempt=
  preservePartyResources1058(current,next);
  firstVisit1061.preserve(current,next);
  C1058.preserveLostChild(current,next);
+ encounterEffects1070.preserveForestShrine(current,next);
  statusRules33627.woundPreserve(current,next);
  statusRules33627.preserveHollowPressure(current,next,{phaseResult,freshAttempt});
  statusRules33627.preservePerfectForm(current,next);
@@ -5219,6 +5220,7 @@ function commitQuestTransition33626(r,rn,ws,cmd){
  next.campaign.repPerks3360=setupPerks;
  if(setupWounds)next.campaign.wound1062=setupWounds;else delete next.campaign.wound1062;
  statusRules33627.woundReconcile(next);
+ encounterEffects1070.setupForestShrine(g,next,prepared.replacements);
  if(setupShard)next.relicShardQuest33612=setupShard;else delete next.relicShardQuest33612;
  for(const field of ['campaignOwner32729','campaignOwnerName32729']){if(Object.prototype.hasOwnProperty.call(old.latestState,field))state[field]=clone3301(old.latestState[field]);else delete state[field];if(Object.prototype.hasOwnProperty.call(g,field))next[field]=clone3301(g[field]);else delete next[field]}
  next.heroOwners32724={...(r.heroOwners32724||{})};state.heroOwners32724={...(r.heroOwners32724||{})};state.adventureStarted32723=true;next.adventureStarted32723=true;
@@ -8629,8 +8631,10 @@ wss.on('connection',ws=>{
    const lavaPlacement=['EXPLORE_PLACE','EXPLORE_DIRECT_PLACE'].includes(op)&&cmd.tileId==='L033';
    const oakTransaction=op==='ANCIENT_WISDOM_1061'||(['EXPLORE_PLACE','EXPLORE_DIRECT_PLACE'].includes(op)&&cmd.tileId==='L045');
    const arrowsResolve=op==='ENCOUNTER_RESOLVE'&&encounterEffects1070.arrowsOfDead(pending?.card?.id);
-   const explicitEncounterResolve=arrowsResolve||op==='ENCOUNTER_RESOLVE'&&encounterEffects1070.protectedHazard(pending?.card?.id);
-   const tracksEncounter=card=>encounterEffects1070.regionalHazardCard(card?.id)||encounterEffects1070.protectedHazard(card?.id)||encounterEffects1070.arrowsOfDead(card?.id);
+   const explicitEncounterResolve=arrowsResolve||op==='ENCOUNTER_RESOLVE'&&
+    (pending?.card?.id==='EN020'||encounterEffects1070.protectedHazard(pending?.card?.id));
+   const tracksEncounter=card=>card?.id==='EN020'||encounterEffects1070.regionalHazardCard(card?.id)||
+    encounterEffects1070.protectedHazard(card?.id)||encounterEffects1070.arrowsOfDead(card?.id);
    const explicitEncounterDraw=op==='ENCOUNTER_DRAW'&&(g.encDeck?.length?tracksEncounter(g.encDeck[0]):g.encDiscard?.some(tracksEncounter));
    if(explicitEncounterResolve&&cmd.encounterSerial33621!==pending.encounterSerial33621){reject('Resolve the current '+pending.card.name+' Encounter.');return;}
    if(arrowsResolve&&cmd.spawnedEnemies?.length){reject('Reload the latest rules to resolve the printed Arrows of the Dead Enemies.');return;}

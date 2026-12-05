@@ -289,3 +289,114 @@ test('Q036 continuation is host-owned, rolls back on save failure, and replays a
   assert.deepEqual((await read(rejoined)).data.game.inventory,old.inventory);
  }finally{for(const socket of clients)socket.close();await stop(proc);fs.rmSync(dir,{recursive:true,force:true})}
 });
+
+for(const severity of [2,4,6,7])test(`Forest Shrine Severity ${severity} resolves its own room branch once`,{timeout:25000},async()=>{
+ const E=require('../public/encounter-effects-v1070.js'),S=require('../public/status-rules-33627.js');
+ const card=require('../public/encounter-deck-rules-33624.js').catalog({}).find(row=>row.id==='EN020');
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-forest-shrine-')),p=await port(),room='FOREST-SHRINE',clients=[];
+ const g=game(),c=g.campaign;
+ let proc;
+ Object.assign(c,{currentQuest:'Q003',downtime:false,questStatus:{Q001:'Completed',Q002:'Available',Q003:'Available'},lastQuestOutcome:null,
+  heroFates:{Rowan:{status:'Active'},Garruk:{status:'Active'}},masterworksDowntime1061:true,masterworksDowntimeAuthority1061:c.instanceId32537});
+ Object.assign(g.heroRuntimeStates.Rowan,{hp:4,actions:3,x:0,conditions:['Weakened']});
+ Object.assign(g.heroRuntimeStates.Garruk,{hp:5,actions:3,x:1,conditions:['Guarded','Burning']});
+ g.tiles['0,0']={id:'L001',name:'Forest Path',terrain:'Forest',edges:{E:true},enemies:[],revealed:true};
+ g.tiles['1,0']={id:'L003',name:'Woodland Clearing',terrain:'Forest',edges:{W:true},enemies:[],revealed:true};
+ g.encDeck=[{...card,fixedSeverity:severity}];g.lootDeck=['LT092'];
+ fs.writeFileSync(path.join(dir,room+'.json'),JSON.stringify({state:{game:g,adventureStarted32723:true}}));
+ const join=async hero=>{
+  const socket=await client(p,room,hero);clients.push(socket);
+  await socket.wait(socket.send('JOIN',{}),m=>m.type==='ROOM_STATE');
+  return socket;
+ };
+ const read=socket=>socket.wait(socket.send('REQUEST_STATE',{}),m=>m.type==='ROOM_STATE');
+ const rpc=(socket,type,data)=>socket.wait(socket.send(type,data),m=>m.data?.id===data.id&&/_(?:ACK|REJECTED)(?:_33626)?$/.test(m.type));
+ const common={hero:'Rowan',round:1};
+ try{
+  proc=await start(dir,p);
+  const owner=await join('Rowan'),peer=await join('Garruk');
+  assert.equal((await rpc(owner,'TURN_COMMAND',{...common,id:'SHRINE-TURN',op:'CLAIM_TURN'})).type,'TURN_COMMAND_ACK');
+  const drawn=await rpc(owner,'EXPLORATION_COMMAND',{...common,id:'SHRINE-DRAW',op:'ENCOUNTER_DRAW',source:'Travel',origin:{x:0,y:0,hero:'Rowan'}});
+  assert.equal(drawn.type,'EXPLORATION_COMMAND_ACK',drawn.data.reason);
+  const pending=drawn.data.result.pending,encounterSerial33621=pending.encounterSerial33621;
+  assert.equal(pending.card.id,'EN020');assert.equal(pending.severity,severity);assert.equal(pending.severityMode,'fixed');
+  const resolve={...common,op:'ENCOUNTER_RESOLVE',id:'SHRINE-RESOLVE',encounterSerial33621};
+  assert.equal((await rpc(peer,'EXPLORATION_COMMAND',{...resolve,hero:'Garruk'})).type,'EXPLORATION_COMMAND_REJECTED');
+  if(severity===4){
+   const unchosen=await rpc(owner,'EXPLORATION_COMMAND',{...resolve,id:'SHRINE-NO-CHOICE'});
+   assert.match(unchosen.data.reason,/Choose one Hero/);
+   const missing=await rpc(owner,'EXPLORATION_COMMAND',{...resolve,id:'SHRINE-WRONG-CONDITION',
+    encounterChoices1070:{'cleanse-hero':'Garruk',cleanse:'Poisoned'}});
+   assert.match(missing.data.reason,/Invalid or stale choice/);
+   resolve.encounterChoices1070={'cleanse-hero':'Garruk',cleanse:'Guarded'};
+  }
+  if(severity===7){
+   const blocker=path.join(dir,room+'.json.tmp');fs.mkdirSync(blocker);
+   try{
+    const failed=await rpc(owner,'EXPLORATION_COMMAND',resolve);
+    assert.match(failed.data.reason,/Forest Shrine could not be saved/);
+    const unchanged=(await read(peer)).data.game;
+    assert.equal(unchanged.campaign.forestShrineInspired1070,undefined);
+    assert.deepEqual(unchanged.encDiscard,[]);
+    assert.equal(unchanged.heroRuntimeStates.Rowan.hp,4);
+   }finally{fs.rmdirSync(blocker)}
+  }
+  const accepted=await rpc(owner,'EXPLORATION_COMMAND',resolve);
+  assert.equal(accepted.type,'EXPLORATION_COMMAND_ACK',accepted.data.reason);
+  const earned=(await read(peer)).data.game;
+  const rowan=earned.heroRuntimeStates.Rowan,garruk=earned.heroRuntimeStates.Garruk;
+  const recovery=severity===2?1:severity===4?0:2;
+  assert.deepEqual([rowan.hp,garruk.hp],[4+recovery,5+recovery]);
+  assert.deepEqual([...rowan.conditions].sort(),severity===7?['Inspired','Weakened']:['Weakened']);
+  assert.deepEqual([...garruk.conditions].sort(),severity===4?['Burning']:severity===7?['Burning','Guarded','Inspired']:['Burning','Guarded']);
+  assert.equal(rowan.actions,3);
+  assert.equal(earned.gold,g.gold);assert.deepEqual(earned.lootDeck,g.lootDeck);
+  assert.deepEqual(earned.encDiscard.map(row=>row.id),['EN020']);
+  assert.equal((await rpc(owner,'EXPLORATION_COMMAND',resolve)).data.duplicate,true);
+  if(severity!==7){assert.equal(earned.campaign.forestShrineInspired1070,undefined);return}
+
+  const saved=await read(owner),stale=clone(saved.data);
+  delete stale.game.campaign.forestShrineInspired1070;
+  const update=await peer.wait(peer.send('GAME_PATCH_3322',{baseRevision:saved.revision,state:stale}),m=>m.type==='STATE'||m.type==='GAME_PATCH_REJECTED_3322');
+  assert.equal(update.type,'STATE',update.data.reason);
+  assert.deepEqual(update.data.game.campaign.forestShrineInspired1070,earned.campaign.forestShrineInspired1070);
+  const retreat=await rpc(owner,'QUEST_RETREAT_1061',{id:'SHRINE-RETREAT',baseRevision:update.revision,campaignId:c.instanceId32537,
+   event:'WE001',quest:'Q003',day:c.day,questEpoch33626:0});
+  assert.equal(retreat.type,'QUEST_RETREAT_1061_ACK',retreat.data.reason);
+
+  for(const socket of clients)socket.close();
+  await stop(proc);proc=await start(dir,p);
+  const resumed=await join('Rowan'),observer=await join('Garruk');
+  const between=await read(resumed);
+  assert.deepEqual(between.data.game.campaign.forestShrineInspired1070,earned.campaign.forestShrineInspired1070);
+  const begin={id:'SHRINE-NEXT-QUEST',quest:'Q002',fromQuest:'Q003',baseRevision:between.revision,state:candidate(between.data)};
+  const acceptedQuest=await rpc(resumed,'QUEST_TRANSITION_33626',begin);
+  assert.equal(acceptedQuest.type,'QUEST_TRANSITION_ACK_33626',acceptedQuest.data.reason);
+  const startGame=acceptedQuest.data.state.game;
+  assert.equal(startGame.campaign.currentQuest,'Q002');
+  assert.equal(startGame.campaign.forestShrineInspired1070,undefined);
+  for(const hero of ['Rowan','Garruk']){
+   const unit=S.body(startGame,hero);
+   assert.deepEqual(unit.conditions,['Inspired']);
+   assert.equal(unit.statusDurations33628.Inspired.sources[0].round,1);
+  }
+  assert.equal((await rpc(resumed,'QUEST_TRANSITION_33626',begin)).data.duplicate,true);
+  const forTurn={round:1,questEpoch33626:1};
+  const turn=(socket,id,hero,op)=>rpc(socket,'TURN_COMMAND',{...forTurn,id,hero,op});
+  assert.equal((await turn(resumed,'SHRINE-NEW-ROWAN','Rowan','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+  assert.equal((await turn(resumed,'SHRINE-PASS-ROWAN','Rowan','PASS')).type,'TURN_COMMAND_ACK');
+  assert.equal(S.has(S.body((await read(observer)).data.game,'Rowan'),'Inspired'),true);
+  assert.equal((await turn(observer,'SHRINE-NEW-GARRUK','Garruk','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+  const beforePass=resumed.messages.length;
+  assert.equal((await turn(observer,'SHRINE-PASS-GARRUK','Garruk','PASS')).type,'TURN_COMMAND_ACK');
+  const job=(await resumed.wait(beforePass,m=>m.type==='ROUND_RESOLVE')).data;
+  const state=clone((await read(resumed)).data);
+  Object.assign(state.game,{round:2,phase:'Hero Phase',passedHeroes32521:{}});
+  const finish=resumed.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,fromRound:1,questEpoch33626:1,state});
+  const finished=await resumed.wait(finish,m=>/^ROUND_RESOLVE_(?:ACK|REJECTED)$/.test(m.type));
+  assert.equal(finished.type,'ROUND_RESOLVE_ACK',finished.data.reason);
+  const expired=(await read(observer)).data.game;
+  assert.equal(expired.round,2);
+  for(const hero of expired.partyHeroes)assert.equal(S.has(S.body(expired,hero),'Inspired'),false);
+ }finally{for(const socket of clients)socket.close();await stop(proc);fs.rmSync(dir,{recursive:true,force:true})}
+});

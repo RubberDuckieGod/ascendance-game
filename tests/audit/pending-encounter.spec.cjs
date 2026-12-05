@@ -307,3 +307,64 @@ test('EN028 Hidden Trail room saves one owned skip and spends it only on a legal
   await info.attach('hidden-trail-room',{body:JSON.stringify({earned,rejected,restored}),contentType:'application/json'});
  }finally{await Promise.allSettled([ownerContext.close(),peerContext.close()]);await server.close()}
 });
+
+test('Forest Shrine inspires the Hero now and through the real next Quest’s first Round',async({browser},info)=>{
+ const server=await isolatedServer(),context=await browser.newContext(),page=await context.newPage(),errors=[];
+ try{
+  await open(page,server,errors);
+  page.removeAllListeners('dialog');
+  page.on('dialog',dialog=>dialog.type()==='prompt'?dialog.accept('1'):dialog.accept());
+  await page.waitForFunction(()=>window.ascQuestTransition33626?.ready()&&window.ascEncounterEffectsRuntime1070?.ready());
+  await page.evaluate(()=>{
+   init('Q003',['Garruk']);
+   const location=g.pool.find(tile=>tile.id==='L001'),entrance=legal(location,heroPos('Garruk')).find(option=>option.dir==='E');
+   g.tiles['0,0'].enemies=[];
+   g.tiles['1,0']={...location,edges:entrance.edges,enc:true,visited:false,revealed:true,revealResolved:true,enemies:[]};
+   g.pool=g.pool.filter(tile=>tile.id!==location.id);
+   const forest=structuredClone(ENCS.find(card=>card.id==='EN020'));
+   g.encDeck=[{...forest,fixedSeverity:7}];g.encDiscard=[];
+   g.round=4;
+   const c=g.campaign;
+   Object.assign(c,{activeEvent:'WE001',instanceId32537:'forest-shrine-quest-receipt',masterworksDowntime1061:true,
+    masterworksDowntimeAuthority1061:'forest-shrine-quest-receipt',day:2,downtime:false,
+    questStatus:{Q001:'Completed',Q002:'Available',Q003:'Available'}});
+   const state=runtimeHeroState('Garruk');
+   state.hp=heroMaxHp('Garruk')-4;state.actions=3;state.conditions=[];
+   lobbySetMultiplayerControls('local','FOREST-SHRINE-SOLO','Garruk');lobbyClose();render();
+  });
+  const read=()=>page.evaluate(()=>({
+   quest:g.campaign.currentQuest,event:g.campaign.activeEvent,round:g.round,actions:heroActionCount('Garruk'),
+   hp:runtimeHeroState('Garruk').hp,inspired:heroHasCondition('Garruk','Inspired'),
+   attack:activeAttackValue(),pending:g.campaign.forestShrineInspired1070||null,
+   shrineInDiscard:g.encDiscard.some(card=>card.id==='EN020'),
+   duration:runtimeHeroState('Garruk').statusDurations33628?.Inspired?.sources?.[0]?.duration||null,
+  }));
+  const before=await read();
+  await page.locator('.tile[data-key="1,0"] .tname').click({timeout:10000});
+  await page.waitForFunction(()=>pEnc?.card?.id==='EN020'&&pEnc.severity===7);
+  await expect(page.locator('#severity')).toContainText('7 (Fixed');
+  await page.locator('#resolveEnc').click();
+  await expect.poll(read).toMatchObject({quest:'Q003',round:4,hp:before.hp+2,actions:before.actions-1,
+   inspired:true,attack:before.attack+1,shrineInDiscard:true});
+  const earned=await read();
+  expect(earned.pending?.Garruk).toBeTruthy();
+  const arrival=page.locator('#firstVisitDialog1061');
+  if(await arrival.isVisible())await arrival.getByRole('button',{name:'Decline this feature',exact:true}).click();
+  await page.locator('#pass32521').click({timeout:10000});
+  await expect.poll(read).toMatchObject({quest:'Q003',round:5,inspired:true,pending:earned.pending});
+  await page.getByRole('button',{name:'Retreat Quest',exact:true}).click({timeout:10000});
+  await page.waitForFunction(()=>g.campaign.downtime&&g.campaign.lastQuestOutcome?.outcome==='Retreated');
+  const save=await page.evaluate(()=>buildSaveFile('Forest Shrine after Retreat'));
+  await page.evaluate(save=>{applyLoadedSave(save);lobbyClose()},save);
+  await expect.poll(read).toMatchObject({quest:'Q003',round:5,inspired:true,pending:earned.pending});
+  await page.getByRole('button',{name:/^Begin Q002/}).click({timeout:10000});
+  await page.locator('#questNarrativeBegin3341').click({timeout:10000});
+  await expect.poll(read).toMatchObject({quest:'Q002',event:'WE001',round:1,inspired:true,pending:null,duration:'Until the end of the round.'});
+  const opening=await read();
+  await page.locator('#pass32521').click({timeout:10000});
+  await expect.poll(read).toMatchObject({quest:'Q002',round:2,inspired:false,pending:null,duration:null,attack:opening.attack-1});
+  const expired=await read();
+  expect(errors).toEqual([]);
+  await info.attach('forest-shrine-native-quest-progression',{body:JSON.stringify({before,earned,opening,expired}),contentType:'application/json'});
+ }finally{await context.close();await server.close()}
+});

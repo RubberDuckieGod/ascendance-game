@@ -1145,3 +1145,89 @@ test('Shamanic Totem uses the printed four bands, one party Attack penalty, and 
   assert.deepEqual(E.shamanicTotemAttack(saved),[]);
  }
 });
+
+test('Forest Shrine heals the entire living party, cleanses the selected Condition, and defers only its own expiry',()=>{
+ const shrine=card('EN020'),before=fixture(shrine);
+ before.heroRuntimeStates.Rowan.conditions=['Guarded','Burning'];
+ before.heroRuntimeStates.Rowan.x=1;
+ const low=play(before,pending(shrine,2)).game;
+ assert.deepEqual([low.hp,low.heroRuntimeStates.Rowan.hp],[9,6]);
+ assert.deepEqual(low.heroRuntimeStates.Rowan.conditions,['Guarded','Burning']);
+ const cleanse=pending(shrine,4);
+ const chooseHero=E.resolve(before,cleanse,{},env);
+ assert.deepEqual(chooseHero.choice.options.map(row=>row.value),['Aldric','Rowan']);
+ const chooseCondition=E.resolve(before,cleanse,{'cleanse-hero':'Rowan'},env);
+ assert.deepEqual(chooseCondition.choice.options.map(row=>row.value),['Guarded','Burning']);
+ assert.match(E.resolve(before,cleanse,{'cleanse-hero':'Elara','cleanse':'Guarded'},env).error,/stale choice/);
+ const cleansed=play(before,cleanse,{'cleanse-hero':'Rowan',cleanse:'Guarded'}).game;
+ assert.deepEqual(cleansed.heroRuntimeStates.Rowan.conditions,['Burning']);
+ assert.deepEqual(cleansed.conditions,['Weakened']);
+ assert.equal(cleansed.heroRuntimeStates.Rowan.hp,before.heroRuntimeStates.Rowan.hp);
+ const medium=play(before,pending(shrine,6)).game;
+ assert.deepEqual([medium.hp,medium.heroRuntimeStates.Rowan.hp],[10,7]);
+ assert.equal(medium.campaign.forestShrineInspired1070,undefined);
+ const earned=play(before,pending(shrine,7)).game;
+ assert.deepEqual([earned.hp,earned.heroRuntimeStates.Rowan.hp],[10,7]);
+ for(const h of earned.partyHeroes)assert.ok(S.has(S.body(earned,h),'Inspired'));
+ assert.deepEqual(Object.keys(earned.campaign.forestShrineInspired1070).sort(),['Aldric','Rowan']);
+ for(const result of [low,cleansed,medium,earned]){
+  assert.deepEqual(result.encDiscard.map(row=>row.id),['EN020']);
+  assert.deepEqual(result.lootDeck,before.lootDeck);
+  assert.equal(result.gold,before.gold);
+  assert.equal(result.actions,before.actions);
+ }
+ S.expireRound(earned,1);
+ assert.equal(S.has(earned,'Inspired'),true);
+ const saved=JSON.parse(JSON.stringify(earned)),next=fixture(shrine);
+ next.conditions=['Inspired'];
+ S.recordApplication(next,'Inspired',{round:1});
+ next.heroRuntimeStates.Rowan.conditions=[];
+ E.preserveForestShrine(saved,next);
+ assert.deepEqual(next.campaign.forestShrineInspired1070,saved.campaign.forestShrineInspired1070);
+ assert.deepEqual(E.setupForestShrine(saved,next),['Aldric','Rowan']);
+ assert.equal(next.campaign.forestShrineInspired1070,undefined);
+ assert.equal(S.has(next.heroRuntimeStates.Rowan,'Inspired'),true);
+ S.expireRound(next,1);
+ assert.equal(S.has(next.heroRuntimeStates.Rowan,'Inspired'),false);
+ assert.equal(S.has(next,'Inspired'),true,'the Shrine does not remove an independent Inspired grant');
+ assert.deepEqual(E.setupForestShrine(next,fixture(shrine)),[]);
+ const replaced=fixture(shrine);
+ replaced.conditions=[];replaced.heroRuntimeStates.Rowan.conditions=[];
+ assert.deepEqual(E.setupForestShrine(saved,replaced,['Rowan']),['Aldric']);
+ S.remove(saved,'Inspired');
+ assert.deepEqual(E.setupForestShrine(saved,fixture(shrine)),['Rowan'],'an earlier removal ends that Hero’s Shrine source');
+});
+
+test('Forest Shrine remains queued across a finished World Event until the next Quest actually begins',()=>{
+ const events=require('../public/world-event-chain-rules-33627.js'),shrine=card('EN020');
+ const before=fixture(shrine);
+ Object.assign(before.campaign,{currentQuest:'Q001',activeEvent:'WE001'});
+ const earned=play(before,pending(shrine,7)).game;
+ const finished={event:'WE001',quest:'Q001',outcome:'Completed',day:3};
+ Object.assign(earned.campaign,{downtime:true,day:4,history:[finished],lastQuestOutcome:finished,
+  questStatus:{Q001:'Completed',Q002:'Completed',Q003:'Available'}});
+ const advanced=events.advance(earned,{id:'SHRINE-NEW-WORLD-EVENT',baseRevision:8,fromEvent:'WE001',fromQuest:'Q001',questEpoch33626:0},
+  {actor:'Aldric',isHost:true,revision:8});
+ assert.equal(advanced.error,undefined);
+ assert.equal(advanced.game.campaign.activeEvent,'WE002');
+ assert.equal(advanced.game.campaign.downtime,true);
+ assert.deepEqual(advanced.game.campaign.forestShrineInspired1070,earned.campaign.forestShrineInspired1070);
+ const q004=fixture(shrine);
+ Object.assign(q004.campaign,{...advanced.game.campaign,downtime:false});
+ assert.deepEqual(E.setupForestShrine(advanced.game,q004),['Aldric','Rowan']);
+ S.expireRound(q004,1);
+ assert.equal(S.has(q004,'Inspired'),false);
+ assert.equal(q004.campaign.forestShrineInspired1070,undefined);
+});
+
+test('Forest Shrine recovery belongs to the Location and retains the Heroes’ ordinary recovery restrictions',()=>{
+ const shrine=card('EN020'),g=fixture(shrine);
+ g.partyHeroes=['Elara','Rowan'];
+ g.activeHero='Elara';
+ g.heroRuntimeStates.Elara={hp:5,maxHp:10,actions:3,x:0,y:0,conditions:['Diseased'],deck:[],hand:[],discard:[]};
+ g.heroRuntimeStates.Rowan.hp=3;
+ g.equipped.Elara={Weapon:'EQ065'};
+ const result=play(g,{...pending(shrine,5),hero:'Elara'}).game;
+ assert.equal(result.heroRuntimeStates.Elara.hp,6,'Diseased still reduces recovery');
+ assert.equal(result.heroRuntimeStates.Rowan.hp,5,'Elara’s Staff augments her own healing, not the Shrine');
+});
