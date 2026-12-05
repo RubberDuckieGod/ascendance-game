@@ -7,6 +7,7 @@
  const id='LT121',questId='Q004',campId='L019',trailNeed=3;
  const recordField='q004ScoutJournal1061',sourceField='q004OpeningScout1061',campField='q004HeldWarCamp1061';
  const campRecoveredField='q004RecoveredWarCamp1061';
+ const chiefField='q004WarChief1061';
  const copy=value=>JSON.parse(JSON.stringify(value));
  const itemId=value=>typeof value==='string'?value:value?.id;
  const active=g=>g?.campaign?.currentQuest===questId&&!g.campaign.downtime&&!g.campaign.campaignEnded&&
@@ -19,6 +20,55 @@
   (tile.terrain==='Forest'||tile.traits?.includes('Forest'));
  const forests=g=>[...new Set(Object.values(g?.tiles||{}).filter(forest).map(tile=>tile.id).filter(Boolean))];
  const available=(g,tile,{legacyAccepted=false}={})=>!active(g)||itemId(tile)!==campId||legacyAccepted||forests(g).length>=trailNeed;
+ const chiefId=enemy=>String(enemy?.enemyUid1074||enemy?.roomEnemyId3301||'');
+ const isWarChief=enemy=>[enemy?.workbookId,enemy?.enemyId,enemy?.type].includes('E010')&&
+  !enemy.encounterToken&&!enemy.summoned1074&&!enemy.noLoot1074;
+ const chiefState=g=>g?.[chiefField]?.attempt===attempt(g)?g[chiefField]:null;
+ const campAt=(g,tileKey)=>g?.tiles?.[tileKey]?.id===campId&&revealed(g.tiles[tileKey]);
+ function boundChief(g,enemy){
+  const chief=chiefState(g);
+  return active(g)&&!!chief?.uid&&chief.uid===chiefId(enemy)&&isWarChief(enemy)&&campAt(g,chief.tileKey);
+ }
+ function chiefAlive(g,chief){
+  return Object.values(g?.tiles||{}).some(tile=>(tile.enemies||[]).some(enemy=>
+   isWarChief(enemy)&&chiefId(enemy)===chief.uid&&Number(enemy.hp)>0));
+ }
+ function recoverChief(g,identifyEnemy){
+  if(!active(g)||chiefState(g)||!g.campaign.genericQuest?.flags?.campSpawned)return false;
+  const camp=Object.keys(g.tiles||{}).filter(tileKey=>campAt(g,tileKey));
+  if(camp.length!==1)return false;
+  const chiefs=Object.values(g.tiles).flatMap(tile=>(tile.enemies||[]).filter(enemy=>isWarChief(enemy)&&Number(enemy.hp)>0));
+  if(chiefs.length!==1)return false;
+  const uid=chiefId(chiefs[0])||identifyEnemy?.(chiefs[0]);
+  if(!uid)return false;
+  g[chiefField]={attempt:attempt(g),tileKey:camp[0],uid};
+  return true;
+ }
+ function recordChiefDefeat(g,enemy,{hpBefore}={}){
+  if(!boundChief(g,enemy)||!(Number(hpBefore)>0)||Number(enemy.hp)!==0)return false;
+  const chief=chiefState(g);
+  if(chief.defeat)return false;
+  chief.defeat={round:Number(g.round||1),hpBefore:Number(hpBefore),hpAfter:0};
+  return true;
+ }
+ function chiefVictory(g){
+  const chief=chiefState(g);
+  return active(g)&&!!chief?.defeat&&campAt(g,chief.tileKey)&&!chiefAlive(g,chief);
+ }
+ function chiefPhaseProof(before,after,confirmed){
+  const prior=chiefState(before);
+  if(!active(before)||!prior?.uid||!campAt(before,prior.tileKey)||!campAt(after,prior.tileKey)||
+     attempt(before)!==attempt(after)||chiefAlive(after,prior))return null;
+  if(prior.defeat)return chiefAlive(before,prior)?null:prior;
+  if(confirmed?.uid!==prior.uid||!chiefAlive(before,prior)||
+     !Number.isFinite(confirmed.hpBefore)||confirmed.hpBefore<=0)return null;
+  return {...prior,defeat:{round:Number(before.round||1),hpBefore:confirmed.hpBefore,hpAfter:0}};
+ }
+ function chiefPhaseError(before,after,confirmed){
+  const chief=chiefState(before);
+  if(!active(before)||!chief||!chiefAlive(before,chief)||chiefAlive(after,chief)||chiefPhaseProof(before,after,confirmed))return null;
+  return 'The Q004 War Chief must remain in play until his confirmed defeat.';
+ }
  function state(g){
   const c=g.campaign;
   if(c.genericQuest?.id!==questId)c.genericQuest={id:questId,resolved:false,revealed:{},counters:{},flags:{}};
@@ -76,7 +126,7 @@
   const effects=g.campaign.effects||[];
   return effects.some(line=>typeof line==='string'&&/remove one Goblin Scout from Q004/i.test(line))?1:2;
  }
- function reveal(g,tileKey,{makeEnemy,random=Math.random,pendingByHero,deferRelease=false,log=()=>{}}={}){
+ function reveal(g,tileKey,{makeEnemy,identifyEnemy,random=Math.random,pendingByHero,deferRelease=false,log=()=>{}}={}){
   const tile=g.tiles?.[tileKey];
   if(!active(g)||!revealed(tile)||tile.id==='L000'||typeof makeEnemy!=='function')return {changed:false};
   const q=state(g),already=q.flags.q004CanonicalReveals1061??={};
@@ -106,7 +156,13 @@
   }
   if(tile.id===campId&&!q.flags.campSpawned){
    q.flags.campSpawned=true;
-   spawn('E010',1);spawn('E013',1);spawn('E001',size===1?1:size>=3?3:2);spawn('E002',size>=4?2:1);
+   const chief=makeEnemy('E010');
+   if(chief){
+    chief.enemyId='E010';made.push(chief);
+    const uid=chiefId(chief)||identifyEnemy?.(chief);
+    if(uid)g[chiefField]={attempt:attempt(g),tileKey,uid};
+   }
+   spawn('E013',1);spawn('E001',size===1?1:size>=3?3:2);spawn('E002',size>=4?2:1);
   }
   already[tile.id]=true;q.revealed[tile.id]=true;
   if(made.length)(tile.enemies??=[]).push(...made);
@@ -154,10 +210,11 @@
  function clearSeed(g){
   if(!g?.campaign)return;
   delete g.campaign[recordField];
+  delete g[chiefField];
   constrain(null,g);
   for(const tile of Object.values(g.tiles||{}))for(const enemy of tile.enemies||[])delete enemy[sourceField];
  }
- function preserve(before,next,{phaseResult=false}={}){
+ function preserve(before,next,{phaseResult=false,freshAttempt=false,chiefDefeat}={}){
   if(!next.campaign)return;
   const same=campaignId(before)===campaignId(next),old=same?before.campaign?.[recordField]:null,proposed=next.campaign[recordField];
   const matching=phaseResult&&!old&&same&&proposed?.attempt===attempt(before)&&attempt(before)===attempt(next)&&active(before)&&
@@ -170,6 +227,8 @@
   constrain(before,next);
   if(matching)receive(next);
   const sameAttempt=before.campaign?.currentQuest===questId&&next.campaign.currentQuest===questId&&attempt(before)===attempt(next);
+  const chief=!freshAttempt&&((phaseResult?chiefPhaseProof(before,next,chiefDefeat):null)||(sameAttempt?chiefState(before):null));
+  if(chief)next[chiefField]=copy(chief);else delete next[chiefField];
   const original=sameAttempt?before.campaign.genericQuest:null;
   if(sameAttempt&&next.campaign.genericQuest?.id===questId){
    const q=next.campaign.genericQuest;
@@ -188,5 +247,6 @@
    if(source)enemy[sourceField]=copy(source);else delete enemy[sourceField];
   }
  }
- return {id,recordField,sourceField,campField,trailNeed,active,forest,forests,available,prepare,reveal,isOpeningScout,award,constrain,clearSeed,preserve};
+ return {id,recordField,sourceField,campField,chiefField,trailNeed,active,forest,forests,available,prepare,reveal,
+  isOpeningScout,award,constrain,clearSeed,preserve,recoverChief,boundChief,recordChiefDefeat,chiefVictory,chiefPhaseProof,chiefPhaseError};
 });

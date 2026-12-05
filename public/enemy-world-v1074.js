@@ -911,7 +911,10 @@ function damageEnemy(g,en,amount,attack={},options={}){
  if(goblinKing&&before>0&&en.hp===0&&!g.q012GoblinKingDefeat1061){
   g.q012GoblinKingDefeat1061={uid:String(en.roomEnemyId3301||q.uid),tileKey:goblinKing.tileKey,round:Number(g.round||1)};
  }
- if(before>0&&en.hp===0&&enemyId(en)==='E010')q005Rules()?.recordWarChiefDefeat(g,en,en.roomEnemyId3301||q.uid);
+ if(before>0&&en.hp===0&&enemyId(en)==='E010'){
+  q004Journal()?.recordChiefDefeat(g,en,{hpBefore:before});
+  q005Rules()?.recordWarChiefDefeat(g,en,en.roomEnemyId3301||q.uid);
+ }
  if(before>0&&en.hp===0&&options.suppressQ004Journal!==true)q004Journal()?.award(g,en,en.roomEnemyId3301||q.uid,hero,
   {beforeHp:before,log:message=>log(options,message)});
  if(before>0&&en.hp===0&&enemyId(en)==='E100'&&!en.summoned1074)q054RecordBossDefeat(g,q);

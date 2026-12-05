@@ -8,6 +8,7 @@ const HeroAttack=require('./public/enemy-hero-attack-v1074.js');
 const Maul=require('./public/maul-of-the-mountain-1061.js');
 const {hitFromActivation}=require('./server/dragonfire-counter-1061.js');
 const {enemyEntryRoute}=require('./server/dragonfire-overwatch-1061.js');
+const Q004=require('./public/q004-scout-journal-1061.js');
 
 const hero='Aldric';
 const cardId='H001-010';
@@ -87,8 +88,8 @@ function settle(g,approved,strike,uses=[],options={}){
   return {error:'Brace requires the actual equipped Maul for this Basic Attack.'};
  if(current.maulWeapon&&!maulWeapon&&strike?.attack?.weaponAttack===true)
   return {error:'Disarmed Aldric must make the counterattack without his Maul.'};
- if(!current.qualifies&&!wand&&!allowsEmber&&!flamingSword&&!maulWeapon)return unchanged();
- const target=indexedEnemy(g,current.enemyId);
+ const target=indexedEnemy(g,current.enemyId),warChief=Q004.boundChief(g,target?.enemy);
+ if(!current.qualifies&&!wand&&!allowsEmber&&!flamingSword&&!maulWeapon&&!warChief)return unchanged();
  const {enemyHpBefore,enemyHpAfter,incoming,afterDamage,beforeState,heroConditions}=strike||{};
  const frame=strike?.attack||strike;
  const ranged=current.heroKey!==current.enemyKey;
@@ -157,7 +158,8 @@ function settle(g,approved,strike,uses=[],options={}){
  if(wandCurseProof1061?.error)return wandCurseProof1061;
  const ember=allowsEmber&&identifier(frame.eventId)&&withRules(trial,()=>World.resolveDragonfire(trial,enemy,hero,damage.primaryDamage??damage.damage,frame.eventId));
  const maulOffer=maulWeapon&&enemy.hp>0?Maul.pending(trial,hero)[0]:null;
- const result={...unchanged(),...(wandCurseProof1061?{wandCurseProof1061}:{}),...(damage.flamingLongsword?{flamingLongsword:damage.flamingLongsword}:{}),
+ const result={...unchanged(),...(warChief&&enemy.hp===0?{q004ChiefDefeat:{enemyId:current.enemyId,hpBefore:enemyHpBefore}}:{}),
+  ...(wandCurseProof1061?{wandCurseProof1061}:{}),...(damage.flamingLongsword?{flamingLongsword:damage.flamingLongsword}:{}),
   ...(maulWeapon&&current.immediate?{maulAfterHp:Number(enemy.hp)}:{}),
   ...(maulOffer?{maulOffer,maulBefore:{enemyId:current.enemyId,activation:Number(enemy.enemyState1074?.activationSerial||0),
    moves:Number(enemy.enemyState1074?.movedThisActivation||0)}}:{}),
