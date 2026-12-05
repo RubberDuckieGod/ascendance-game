@@ -1003,6 +1003,11 @@ function recordEnemyActionSpend1074(g,h,amount,command={}){
    ].includes(command.reason)))
   row.dragonsteelPaid1061=Number(row.dragonsteelPaid1061||0)+amount;
  if(command.combatPending33621===true||['deep-quiver-attack-payment','living-arrow-attack-payment'].includes(command.reason))row.deepQuiverPaid1061=Number(row.deepQuiverPaid1061||0)+amount;
+ if(statusRules33627.wearWeapon(g,h,'EQ126')&&(command.combatPending33621===true||resolutionId||
+    ['deep-quiver-attack-payment','whetstone-attack-payment','rowan-quarry-attack-payment','goblinbane-oil-attack-payment',
+     'dragonfire-attack-payment','quick-strike-combat-payment','runic-weapon-attack-payment'].includes(command.reason)||
+    String(command.reason||'').startsWith('owlbear-fletching-payment:')))
+  row.skirmishShotPaid1061=Number(row.skirmishShotPaid1061||0)+amount;
  const bow=worldTreeBow1061.current(g,h);
  if(bow?.mode&&(command.combatPending33621===true||command.reason==='living-arrow-attack-payment'||command.reason==='deep-quiver-attack-payment'||
     command.reason==='whetstone-attack-payment'||String(command.reason||'').startsWith('owlbear-fletching-payment:')))
@@ -2134,6 +2139,21 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice}={}){
    damage=boosted;
    (trial.adventureLog??=[]).unshift('Deep Quiver: +1 Weapon Bonus on this ranged Attack.');
   }
+  const skirmish=attack.skirmishShot1061;
+  if(skirmish!==undefined){
+   const h=attack.attackerId,round=enemyWorld1074.skirmishShotRound(trial,h,attack);
+   const bonus=skirmish&&enemyWorld1074.skirmishShotDamage(incoming,skirmish,Number(!!quiver)+Number(!!precise));
+   const payment=store.heroActionSpends?.[h];
+   const paid=payment?.activation===enemyGrantActivation1074(trial,h)&&payment.skirmishShotPaid1061>0;
+   const freeSpell=timeStopCard||realityCard;
+   const alternate=paidFinaleStrike||mastersHuntPlan&&attack.mastersHunt1061||freeSpell&&freeSpell.id===attack.equipmentCard1061;
+   if(round===null||!skirmish||bonus===null||!isDeepStrictEqual(skirmish,{round,minimum:skirmish.minimum,withoutBonus:skirmish.withoutBonus})||
+      !attack.grant&&(h!==hero||trial.roomAuthority3300?.turnHero!==h||!paid&&!alternate))
+    return {error:'Skirmish Shot needs this Hero’s Move and first qualifying Attack in the current Round.'};
+   if(paid&&!attack.grant&&!alternate)payment.skirmishShotPaid1061--;
+   enemyWorld1074.takeSkirmishShot(trial,h,attack);
+   damage+=bonus;log(enemyWorld1074.skirmishShotMessage);
+  }
   const claimedBow=attack.livingArrow1061;
   let bow=null;
   if(claimedBow!==undefined){
@@ -2171,7 +2191,7 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice}={}){
   const ignored=piercing?.ignored||0;
   const rowan=prepareRowanQuarryAttack1061(trial,q,attack,hero,incoming,!!(mastersHuntPlan&&attack.mastersHunt1061),ignored);
   if(rowan?.error)return rowan;
-  const attackBonus=Number(quiver!==undefined)+Number(precise!==undefined);
+  const attackBonus=Number(quiver!==undefined)+Number(precise!==undefined)+Number(skirmish!==undefined);
   if(rowan){
    damage+=Math.max(rowan.minimum,rowan.withoutBonus+rowan.adjustment+attackBonus+ignored)-Math.max(rowan.minimum,rowan.withoutBonus+attackBonus);
   }else if(ignored){
@@ -9434,6 +9454,7 @@ wss.on('connection',ws=>{
    const bloodletterCombat=Array.isArray(cmd.enemyEvents1074)&&cmd.enemyEvents1074.some(event=>enemyWorld1074.bloodletterAxe(g,event?.attack?.attackerId));
    const dragonStrike=Array.isArray(cmd.enemyEvents1074)&&cmd.enemyEvents1074.some(event=>event?.attack?.dragonStrike1061!==undefined);
    const preciseStrike=Array.isArray(cmd.enemyEvents1074)&&cmd.enemyEvents1074.some(event=>event?.attack?.preciseStrike1061!==undefined);
+   const skirmishShot=Array.isArray(cmd.enemyEvents1074)&&cmd.enemyEvents1074.some(event=>event?.attack?.skirmishShot1061!==undefined);
    const firstDamageEquipment=!!cmd.enemyEvents1074?.length&&party3300(g).some(h=>
     enemyWorld1074.steelWarhammer(g,h)||enemyWorld1074.steelBattleAxe(g,h)||enemyWorld1074.defenderSwordGrip(g,h)==='two-handed');
    const journalAttack=Array.isArray(cmd.enemyEvents1074)&&cmd.enemyEvents1074.some(event=>q004Journal1061.isOpeningScout(g,enemyMap3301(g).get(event.enemyId)?.enemy));
@@ -9450,7 +9471,7 @@ wss.on('connection',ws=>{
     statusRules33627.wearWeapon(g,event.attack.attackerId,'EQ114'));
    const rotCloudCombat=Array.isArray(cmd.enemyEvents1074)&&cmd.enemyEvents1074.some(event=>event?.attack?.isAttack===true&&
     event.attack.attackerId===hero&&event.attack.attackerKind==='hero'&&enemyWorld1074.enemyId(enemyMap3301(g).get(event.enemyId)?.enemy)==='E069');
-   const perfectFormBaseline=wargHunterCombat||arcLightningCombat||rotCloudCombat||militiaSpearCombat||encounterPiercingCombat||searchEncounterCombat||drivingAttack||localStrike||journalAttack||chiefAttack||captainsOrders1061.record(g)?.stage==='alive'||firstDamageEquipment||preciseStrike||dragonStrike||recklessCombat||vampiricCombat||bloodletterCombat||furyCombat||maulCombat||tidalCombat||titanClaim||explosiveBoltClaim||heavyCrossbowCombat||dragonfireClaim||consecratingAttack||volatileReinforcedActive1061(g,hero)||cmd.weaponAttack33621?.runicRealityEcho1061!==undefined||cmd.weaponAttack33621?.runicTimeStop1061!==undefined||etchingClaim||mastersHuntClaim||rowanAttackClaim||lavaCombat||mayPauseNightstalker||livingArrowClaim||deepQuiverClaim||perfectFormPlan||activeHunt||activeBeastEncounter||encounterEffects1070.hazardCombatActive(g)||cmd.weaponAttack33621?.owlbearFletching1061||cmd.weaponAttack33621?.goblinbaneOil1061?{...scoutRoomBaseline1061(r),processedCombat3301:new Map(r.processedCombat3301),
+   const perfectFormBaseline=skirmishShot||wargHunterCombat||arcLightningCombat||rotCloudCombat||militiaSpearCombat||encounterPiercingCombat||searchEncounterCombat||drivingAttack||localStrike||journalAttack||chiefAttack||captainsOrders1061.record(g)?.stage==='alive'||firstDamageEquipment||preciseStrike||dragonStrike||recklessCombat||vampiricCombat||bloodletterCombat||furyCombat||maulCombat||tidalCombat||titanClaim||explosiveBoltClaim||heavyCrossbowCombat||dragonfireClaim||consecratingAttack||volatileReinforcedActive1061(g,hero)||cmd.weaponAttack33621?.runicRealityEcho1061!==undefined||cmd.weaponAttack33621?.runicTimeStop1061!==undefined||etchingClaim||mastersHuntClaim||rowanAttackClaim||lavaCombat||mayPauseNightstalker||livingArrowClaim||deepQuiverClaim||perfectFormPlan||activeHunt||activeBeastEncounter||encounterEffects1070.hazardCombatActive(g)||cmd.weaponAttack33621?.owlbearFletching1061||cmd.weaponAttack33621?.goblinbaneOil1061?{...scoutRoomBaseline1061(r),processedCombat3301:new Map(r.processedCombat3301),
     enemyTombstones3301:new Set(r.enemyTombstones3301),combatResourceRebase1075:r.combatResourceRebase1075}:null;
    ensureResourceStore3310(r);const combatResourceBefore1075={baseSeq:Number(r.resourceSeq3310||0),hero,scope:enemyWorld1074.scope(g),round:Number(g.round||1),resources:resourceSnapshot3310(g)};r.combatResourceRebase1075=null;
    const battleBefore1058=C1058.battleBefore(g),beforeEvidence1058=partyResources1058.balances(g).evidence;
@@ -9688,6 +9709,7 @@ wss.on('connection',ws=>{
      if(drivingAttack){rejectPerfectForm('Driving Assault could not be saved. Try it again.');return}
      if(consecratingAttack){rejectPerfectForm('The Consecrating Attack could not be saved. Try it again.');return}
      if(dragonStrike){rejectPerfectForm('The Dragon Strike could not be saved. Try it again.');return}
+     if(skirmishShot){rejectPerfectForm('Skirmish Shot could not be saved. Try the same Attack.');return}
      if(enemyProof1074.sunderingChanged){rejectPerfectForm('The Steel Battle Axe damage could not be saved. Try it again.');return}
      if(enemyProof1074.wargHunterChanged){rejectPerfectForm('The Warg-Hunter Crossbow Attack could not be saved. Try it again.');return}
      if(enemyProof1074.arcaneMissile1061){rejectPerfectForm('Arcane Missile could not be saved. Try it again.');return}

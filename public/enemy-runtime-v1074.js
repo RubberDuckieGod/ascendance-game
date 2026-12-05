@@ -238,6 +238,16 @@ function incoming(en,amount,opts={},phaseBloodletterRolls){
     log('Deep Quiver: +1 Weapon Bonus on this ranged Attack.');
    }
   }
+  const skirmishRound=weaponBasis?W.skirmishShotRound(gg,event.attackerId,event):null;
+  if(skirmishRound!==null){
+   const {minimum,withoutBonus}=weaponBasis,priorBonus=Number(!!event.deepQuiver1061)+Number(preciseStrike);
+   const bonus=W.skirmishShotDamage(baseAmount,weaponBasis,priorBonus);
+   if(bonus!==null&&W.takeSkirmishShot(gg,event.attackerId,event)){
+    amount+=bonus;
+    event.skirmishShot1061={round:skirmishRound,minimum,withoutBonus};
+    log(W.skirmishShotMessage);
+   }
+  }
   const shared=globalThis.ascHealingSummonsRules33627;
   const rowanBasic=source?.basic&&(!heroAttack?.equipmentCard1061||heroAttack.equipmentCard1061==='BASIC');
   const rowanCard=source?.card?.id?.startsWith('H005-')&&(source.card.category==='Attack'||source.card.id==='H005-019')&&source.card.speed==='Action';
@@ -247,7 +257,8 @@ function incoming(en,amount,opts={},phaseBloodletterRolls){
    if(rowanAttack){
     const {enemyId,minimum,withoutBonus}=rowanAttack,armor=quiverDamage.armor;
     event.rowanQuarry1061={enemyId,withoutBonus,minimum,armor,basic:rowanBasic===true,...(rowanCard?{cardUid:source.card.uid}:{})};
-    amount=Math.max(minimum,withoutBonus+rowanAttack.adjustment+Number(!!event.deepQuiver1061)+Number(preciseStrike)+(piercing?.ignored||0));
+    const attackBonus=Number(!!event.deepQuiver1061)+Number(preciseStrike)+Number(!!event.skirmishShot1061);
+    amount=Math.max(minimum,withoutBonus+rowanAttack.adjustment+attackBonus+(piercing?.ignored||0));
    }
   }
   quiver?.recordDeepQuiverAttack(gg,event.attackerId,{eventId:event.eventId,weaponId:event.deepQuiver1061?.weaponId??null,overwatchUid:source?.overwatchUid});

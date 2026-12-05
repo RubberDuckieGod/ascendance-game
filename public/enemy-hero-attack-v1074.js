@@ -44,7 +44,6 @@
  const party=g=>(g.partyHeroes||[]).filter(h=>body(g,h));
  const same=(g,a,b)=>key(pos(g,a))===key(pos(g,b));
  const inspired=(g,h)=>S.has(body(g,h),'Inspired')||!!body(g,h)?.inspired;
- const enc=g=>g.activeEncounter320?.token||String(g.campaign?.currentQuest||'QUEST')+':'+String(g.campaign?.day??0)+':'+String(g.campaign?.questAttempt??g.campaign?.attempt??0);
  const equippedIds=(g,h)=>{const slots=g.equipped?.[h]||{},ids=[slots.Weapon,slots.Offhand,slots.Shield,slots.Armor,...(slots.Accessory||[])].filter(Boolean);return ids.filter(id=>equipment[id]&&!(equipment[id].weapon&&S.has(body(g,h),'Disarmed')))};
  function runtime(g){const r=g.heroAbilityRuntime3362??={};for(const k of ['round','quest','turn','buffs','counters','flags'])r[k]??={};return r}
  const explosiveCrossbowField='explosiveCrossbow1061',explosiveCrossbowId='EQ057';
@@ -265,8 +264,7 @@
   if(h==='Lyra'){values.pending+=num(g.divineBlessing_Lyra);g.divineBlessing_Lyra=0}
   if(h==='Seraphine'){values.pending+=num(b.blessedAttack);b.blessedAttack=0}
   if(h==='Mira')values.pending+=num(Healing?.takeRocketBootsBonus(g,h));
-  const es=b.equipmentLoot33612??={},moved=es.moveRound===R;
-  const mark=(name,scope='round')=>{const field=name+':'+scope,value=scope==='round'?R:enc(g);if(es[field]===value)return false;es[field]=value;return true};
+  const es=b.equipmentLoot33612??={};
   const weaponId=g.equipped?.[h]?.Weapon;
   values.pending+=num(b.whetstoneBonus);b.whetstoneBonus=0;
   if(ids.includes(weaponId))values.weapon+=Whetstone.bonus(g,h,{weaponId,consume:true});
@@ -283,7 +281,6 @@
   if(eq('EQ107')&&es.vanguardRound===R){values.weapon+=2;delete es.vanguardRound}
   values.weapon+=S.takeOpeningCut(g,h);
   values.weapon+=S.takeRootedStance(g,h,!ranged);
-  if(eq('EQ126')&&moved&&mark('eq126'))values.weapon++;
   values.weapon+=S.takeFirstAttackWeaponBonus(g,h);
   if(eq('EQ143')&&es.tempoRound===R&&!ranged){values.weapon++;delete es.tempoRound}
   if(eq('EQ119')){const ember=g.equipmentAutoHit33613?.lastEmber?.[h];if(ember&&R<=num(ember.expiresRound)){values.weapon+=3;delete g.equipmentAutoHit33613.lastEmber[h]}}
@@ -319,6 +316,7 @@
   const named=new Map();for(const e of g.enemyRules1074?.effects||[]){if(e.type!=='buff'||e.targetId!==h||e.stat!=='attack'||e.versusHeroId)continue;if(['round','phase'].includes(e.duration)&&num(e.round)!==R)continue;named.set(e.stackingKey||e.ability,num(e.amount))}values.enemyEffects=[...named.values()].reduce((sum,x)=>sum+x,0);
   if(ranged){values.location+=Lighting.denseWoodsPenalty(g,h,here,to);if(here.id==='L003'||to.id==='L003')values.location++}
   const world=typeof module==='object'&&module.exports?require('./enemy-world-v1074.js'):globalThis.ascEnemyWorld1074;
+  values.weapon+=world.takeSkirmishShot(g,h,{isAttack:true});
   // Typed Hero Attacks pass an actual Enemy. Destructible terrain does not receive Blood Frenzy.
   values.weapon+=world.bloodFrenzy(g,h,enemy);
   values.weapon+=world.takeMilitiaSpearBrace(g,h,enemy);

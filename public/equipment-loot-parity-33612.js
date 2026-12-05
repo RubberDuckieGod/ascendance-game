@@ -260,8 +260,10 @@ function baseExtraAttackMods(h,c,q,forBasic=false){
  if(eq(h,'EQ123')&&harmfulEnemy(en)&&markOnce(h,'eq123','round'))bonus+=1
  if(statusRules?.takeRootedStance(G(),h,equipmentSource?.equipmentMelee1061??statusRules.meleeAttackSource(c,Number(q.d??q.dist??0)>0))){bonus+=1;notes.push('Rooted Stance +1')}
  if(en.eq125Guide33612&&en.eq125Guide33612.round===G().round&&en.eq125Guide33612.owner!==h){bonus+=1;delete en.eq125Guide33612;notes.push('Guiding Light +1')}
- if(eq(h,'EQ126')&&moved&&markOnce(h,'eq126','round'))bonus+=1
  const typedEnemy=globalThis.ascEnemyRuntime1074?.handles(en);
+ if(!typedEnemy&&globalThis.ascEnemyWorld1074?.takeSkirmishShot(G(),h,{isAttack:true})){
+  bonus++;notes.push('Skirmish Shot +1');
+ }
  if(!typedEnemy&&eq(h,'EQ128')&&s.eq128Enc!==enc){ignore=Math.max(ignore,1);s.eq128Enc=enc}
  const firstAttackBonus=globalThis.ascStatusRules33627?.takeFirstAttackWeaponBonus(G(),h)||0;
  if(firstAttackBonus){bonus+=firstAttackBonus;notes.push(wdef(h)?.id==='EQ127'?'Steady Aim +1':'Desperate Swing +1')}

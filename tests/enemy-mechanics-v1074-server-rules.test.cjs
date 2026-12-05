@@ -34,6 +34,92 @@ async function room(id,extra={}){
 }
 function one(g){return Object.values(g.tiles).flatMap(t=>t.enemies||[])[0]}
 
+test('EQ126 finite stock supports its first paid Skirmish Shot after this Hero moves and remembers it on rejoin',async()=>{
+ const hero='Lyra',weapon='EQ126',price=35;
+ const name='EQ126-SKIRMISH-SHORTBOW',file=path.join(dir,name+'.json');
+ const seed=fixture('E025',{enemy:{hp:35,max:35},setup(g,enemy){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.gold=100;
+  Object.assign(g.tiles['0,0'],{terrain:'Forest',searchCount:0,searchLimit:1,enemies:[]});
+  Object.assign(g.tiles['1,0'],{id:'L007',name:'Campsite',enemies:[]});
+  g.tiles['2,0'].enemies=[enemy];
+  g.equipmentDecks={Common:[weapon]};g.searchDeck=[{id:'SD080',name:'Lost Merchant',elig:['Forest']}];
+  g.inventory[hero].push({id:'LT150',kind:'loot',key:'loot:LT150',qty:1});
+  g.lyra.actions=6;
+  g.roomAuthority3300={version:'3.36.21',round:1,phase:'Hero Phase',turnHero:hero,
+   actions:{Lyra:6,Aldric:0},passed:{},started:{Lyra:true,Aldric:false},startSeqByHero:{Lyra:1,Aldric:0},activationSeq:1,seq:1};
+ }});
+ fs.writeFileSync(file,JSON.stringify({room:name,state:{adventureStarted32723:true,game:seed}}));
+ const a=await connect(name,hero),b=await connect(name,'Aldric');
+ for(const client of [a,b])await client.wait(client.send('JOIN',{}),m=>m.type==='ROOM_STATE');
+ const canonical=async client=>(await client.canonical()).data.game;
+ const use=game=>game.enemyRules1074?.receipts?.skirmishShot1061?.[hero];
+ const draw=await a.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:'0,0',eligibleCardIds:['SD080'],free:false,source:'Search'});
+ assert.equal(draw.type,'EXPLORATION_COMMAND_ACK',draw.data.reason);
+ assert.equal((await a.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE')).data.result.lostMerchant1061.opened,true);
+ const found=await canonical(b);
+ const purchased=await a.rpc('MECHANICS_COMMAND','MERCHANT_BUY',{itemId:weapon,kind:'equipment',
+  baseResourceSeq:found.resourceAuthority3310.seq,quotedPrice:price});
+ assert.equal(purchased.type,'MECHANICS_COMMAND_ACK',purchased.data.reason);
+ const stock=(await a.wait(a.send('REQUEST_RESOURCE_STATE',{}),m=>m.type==='RESOURCE_STATE')).data;
+ assert.equal(stock.resources.gold,65);assert.deepEqual(stock.resources.equipmentDecks.Common,[]);
+ const sold=stock.resources.inventory[hero].filter(item=>item.id===weapon);
+ assert.equal(sold.length,1);assert.equal(sold[0].qty,1);
+ stock.resources.inventory[hero]=stock.resources.inventory[hero].filter(item=>item.id!==weapon);
+ stock.resources.equipped[hero].Weapon=weapon;
+ assert.equal((await a.rpc('RESOURCE_COMMAND','',{baseSeq:stock.seq,resources:stock.resources})).type,'RESOURCE_COMMAND_ACK');
+ const aim=async(client,withBonus=false)=>{
+  const state=await canonical(client),target=one(state),enemyId=target.roomEnemyId3301,withoutBonus=4,minimum=1;
+  const attack={attackerId:hero,attackerKind:'hero',isAttack:true,weaponAttack:true,ranged:true,melee:false,damageType:'Physical',
+   eventId:`native-skirmish-${++eventSerial}`};
+  if(withBonus)attack.skirmishShot1061={round:state.round,minimum,withoutBonus};
+  const afterDamage=withoutBonus+Number(withBonus);
+  return {id:attack.eventId,changes:[{enemyId,hpDelta:-afterDamage}],enemyEvents1074:[{
+   enemyId,incoming:withoutBonus,afterDamage,beforeState:target.enemyState1074,attack}]};
+ };
+ const pay=async client=>assert.equal((await client.rpc('TURN_COMMAND','ADJUST_ACTIONS',{
+  delta:-1,reason:'basic-attack-payment',combatPending33621:true})).type,'TURN_COMMAND_ACK');
+ const fire=(client,packet)=>client.rpc('COMBAT_COMMAND','',packet);
+ await pay(a);
+ assert.match((await fire(a,await aim(a,true))).data.reason,/Skirmish Shot/);
+ assert.equal((await fire(a,await aim(a))).type,'COMBAT_COMMAND_ACK');
+ assert.equal(one(await canonical(b)).hp,31);
+ assert.equal(use(await canonical(b)),undefined);
+ assert.equal((await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:'move'})).type,'TURN_COMMAND_ACK');
+ const moved=await a.rpc('HERO_COMMAND','',{changes:[{hero,to:{x:1,y:0}}],enemyMoves1074:[{
+  hero,fromKey:'0,0',toKey:'1,0',forced:false,ordinaryPaid1061:true,surcharge:0,entryHpDelta:0}]});
+ assert.equal(moved.type,'HERO_COMMAND_ACK',moved.data.reason);
+ const beforeExtra=await canonical(b);
+ assert.equal(beforeExtra.lyra.x,1);
+ const extra=await a.rpc('MECHANICS_COMMAND','EXTRA_TURN');
+ assert.equal(extra.type,'MECHANICS_COMMAND_ACK',extra.data.reason);
+ const afterExtra=await canonical(b);
+ assert.equal(afterExtra.round,beforeExtra.round);
+ assert.equal(afterExtra.roomAuthority3300.startSeqByHero.Lyra,beforeExtra.roomAuthority3300.startSeqByHero.Lyra+1);
+ assert.equal(afterExtra.lyra.statusActivation33627.voluntaryMove1061,false);
+ await pay(a);
+ const boosted=await aim(a,true);
+ fs.mkdirSync(file+'.tmp');
+ try{assert.match((await fire(a,boosted)).data.reason,/Skirmish Shot could not be saved/);}
+ finally{fs.rmdirSync(file+'.tmp');}
+ assert.equal(one(await canonical(b)).hp,31);assert.equal(use(await canonical(b)),undefined);
+ const settled=await fire(a,boosted);
+ assert.equal(settled.type,'COMBAT_COMMAND_ACK',settled.data.reason);
+ const used={round:1,eventId:boosted.id},paid=await canonical(b);
+ assert.equal(one(paid).hp,26);assert.deepEqual(use(paid),used);
+ await pay(a);
+ assert.match((await fire(a,await aim(a,true))).data.reason,/Skirmish Shot/);
+ assert.equal(one(await canonical(b)).hp,26);
+ assert.equal((await fire(a,await aim(a))).type,'COMBAT_COMMAND_ACK');
+ const credential=(await a.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token,closed=once(a.ws,'close');a.ws.terminate();await closed;
+ const returning=await connect(name,hero);
+ await returning.wait(returning.send('JOIN',{rejoinToken3321:credential}),m=>m.type==='ROOM_STATE');
+ for(const saved of [await canonical(returning),JSON.parse(fs.readFileSync(file,'utf8')).state.game]){
+  assert.equal(saved.equipped[hero].Weapon,weapon);assert.equal(saved.gold,65);
+  assert.equal(one(saved).hp,22);assert.deepEqual(use(saved),used);
+ }
+});
+
 test('LT188 Q068 authenticates ordinary Explore on each authored Dawn Prism route link and repairs a saved pool',async()=>{
  const file=path.resolve(__dirname,'../public/campaign56-3350.js');
  const line=fs.readFileSync(file,'utf8').split('\n').find(row=>row.startsWith('const C56_LOCATIONS='));

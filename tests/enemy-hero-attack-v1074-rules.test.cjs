@@ -91,6 +91,34 @@ test('weapon, offhand and Disarmed use the same equipment-stat inclusion rules',
  assert.equal(A.attackValue(g,'Lyra',piece),6);
  g.lyra.conditions=['Disarmed'];assert.equal(A.attackValue(g,'Lyra',piece),4);
 });
+test('EQ126 only uses this Hero’s voluntary Move, across another activation in the same Round',()=>{
+ const g=fixture('Lyra');g.partyHeroes.push('Aldric');g.equipped.Lyra.Weapon='EQ126';
+ g.tiles['1,0']={id:'L007',name:'Campsite',edges:{W:1},revealed:true,enemies:[]};
+ g.tiles['0,0'].edges={E:1};
+ assert.equal(A.resolve(g,'Lyra',piece).breakdown.weapon,0);
+ assert.ok(W.moveUnit(g,{type:'moveHero',targetId:'Aldric',toKey:'1,0'}));
+ assert.ok(W.moveUnit(g,{type:'moveHero',targetId:'Lyra',toKey:'1,0',forced:true}));
+ assert.equal(A.resolve(g,'Lyra',piece).breakdown.weapon,0);
+ assert.ok(W.moveUnit(g,{type:'moveHero',targetId:'Lyra',toKey:'0,0'}));
+ S.heroStart(g,'Lyra',{token:'same-round-extra-activation'});
+ assert.equal(g.lyra.statusActivation33627.voluntaryMove1061,false);
+ assert.equal(A.preview(g,'Lyra',piece).breakdown.weapon,1);
+ assert.equal(A.preview(g,'Lyra',piece).breakdown.weapon,1);
+ g.lyra.conditions=['Disarmed'];
+ assert.equal(A.resolve(g,'Lyra',piece).breakdown.weapon,0);
+ g.lyra.conditions=[];
+ assert.equal(A.resolve(g,'Lyra',piece).breakdown.weapon,1);
+ const saved=JSON.parse(JSON.stringify(g));
+ assert.equal(A.resolve(saved,'Lyra',piece).breakdown.weapon,0);
+ saved.round++;
+ assert.equal(A.resolve(saved,'Lyra',piece).breakdown.weapon,0);
+ assert.ok(W.moveUnit(saved,{type:'moveHero',targetId:'Lyra',toKey:'1,0'}));
+ assert.equal(A.resolve(saved,'Lyra',piece).breakdown.weapon,1);
+ assert.equal(A.resolve(saved,'Lyra',piece).breakdown.weapon,0);
+ assert.equal(W.skirmishShotDamage(1,{minimum:1,withoutBonus:0}),0);
+ assert.equal(W.skirmishShotDamage(1,{minimum:1,withoutBonus:0},1),1);
+ assert.equal(W.skirmishShotDamage(1,{minimum:1,withoutBonus:5}),null);
+});
 test('EQ111 Brace follows the activating Enemy across a saved Round into the next Attack',()=>{
  const g=fixture('Aldric'),tile=g.tiles['0,0'];
  g.equipped.Aldric.Weapon='EQ111';
