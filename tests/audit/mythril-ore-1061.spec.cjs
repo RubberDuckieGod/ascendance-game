@@ -56,8 +56,8 @@ function arrange(hero){
  }
  // Keep the actual pending stock of the two cards being followed and one unrelated card.
  g.lootDeck=g.lootDeck.filter(id=>['LT037','LT049','LT100'].includes(id));
- if(g.lootDeck.filter(id=>id==='LT037').length!==1||g.lootDeck.filter(id=>id==='LT100').length!==1){
-  throw Error('Expected the one printed Mythril Ore and Dwarven Steel Bar in stock.');
+ if(g.lootDeck.filter(id=>id==='LT037').length!==1||g.lootDeck.filter(id=>id==='LT100').length!==2){
+  throw Error('Expected one Mythril Ore and two Dwarven Steel Bars in stock.');
  }
  const swordIndex=g.equipmentDecks.Legendary.indexOf('EQ008');
  if(swordIndex>=0)g.equipmentDecks.Legendary.splice(swordIndex,1);
@@ -126,7 +126,9 @@ function expectedSalvage(start,hero){
 }
 
 function expectedCraft(salvaged){
- return {...salvaged,gold:35,inventory:{EQ008:0,LT037:0,LT039:0,LT064:0,LT100:1},deck:salvaged.deck.filter(id=>id!=='LT100'),
+ const deck=[...salvaged.deck];
+ deck.splice(deck.indexOf('LT100'),1);
+ return {...salvaged,gold:35,inventory:{EQ008:0,LT037:0,LT039:0,LT064:0,LT100:1},deck,
   discard:['LT039','LT039','LT037','LT064']};
 }
 
