@@ -736,6 +736,9 @@ async function moveEnemy(en,to,opts={}){
  const gg=G(),q=W.find(gg,en);if(!q||!gg.tiles[to]||q.key===to)return false;
  const ctx=context(en),edge=ctx.tiles[q.key].edges.find(e=>e.key===to);
  if(!edge||edge.blocked&&!opts.passBlocked||edge.fractured&&!opts.passBlocked)return false;
+ if(!W.holdLineAllowsEnemyMove(gg,en,ctx,opts)){
+  log('Hold the Line prevents '+en.name+' from voluntarily leaving Aldric’s Location.');return false;
+ }
  if(opts.forced){const permit=A.forcedMoveAllowed(ctx);W.applyPlan(gg,en,permit,options());if(!permit.allowed){log(permit.reason||en.name+' cannot be moved.');return false}}
  else if(!opts.ignoreEngagement){
   const breakwater=opts.breakwaterSection&&ctx.quest.id==='Q052';
@@ -743,6 +746,9 @@ async function moveEnemy(en,to,opts={}){
   if(engaged)return false;
  }
  if(S.movementError(en)&&!opts.forced)return false;
+ if(W.deferHoldLineDeparture(gg,en,{type:'moveEnemy',targetUid:q.uid,fromKey:q.key,toKey:to,
+  forced:!!opts.forced,ignoreEngagement:!!opts.ignoreEngagement,noReactions:!!opts.noReactions,
+  ...(opts.ability?{ability:opts.ability}:{}),...(opts.specialStep?{specialStep:true}:{})}))return false;
  const token=equipmentPhaseId()||W.phaseToken(gg),previous=enemyEntryRoutes1074.get(en);
  const route=previous?.token===token&&previous.keys.at(-1)===q.key?[...previous.keys,to]:[q.key,to];
  if(!opts.noReactions)enemyEntryRoutes1074.set(en,{token,keys:route});
@@ -772,7 +778,7 @@ function legacyHoldTheLineEntry1061(en,from,to){
 async function travel(en,target){
  const gg=G();let ctx=context(en),mods=A.movement(ctx);W.applyPlan(gg,en,mods,options());const budget=Math.max(0,num(en.move)+num(mods.movementBonus)+W.buffs(gg,W.uid(gg,en),'movement')-num(window.q003EnemyMovePenalty?.(en))-(en.locationMovePenaltyRound===gg.round?num(en.locationMovePenalty):0)-(S.has(en,'Slowed')?1:0));
  ctx=context(en,{movement:{...mods,budget,ignoreFirstTerrain:mods.ignoreFirstDifficult,ignoreDifficult:mods.ignoreTerrain}});const plan=B.movePlan(ctx,target);
- for(const step of plan.path||[]){const to=typeof step==='string'?step:step.key;if(!to||to===W.find(gg,en)?.key)continue;if(en.hp<=0||en.enemyMovementEnded1074)break;const from=W.find(gg,en)?.key,stepUse=(plan.stepUses||[]).find(s=>s.fromKey===from&&s.toKey===to)||{};if(!await moveEnemy(en,to,{ignoreEngagement:!!(mods.ignoreEngagement||plan.ignoreEngagement),passBlocked:!!stepUse.crossedBlockedConnection,moveInfo:stepUse,breakwaterSection:target?.kind==='Breakwater Section'}))break;
+ for(const step of plan.path||[]){const to=typeof step==='string'?step:step.key;if(!to||to===W.find(gg,en)?.key)continue;if(en.hp<=0||en.enemyMovementEnded1074)break;const from=W.find(gg,en)?.key,stepUse=(plan.stepUses||[]).find(s=>s.fromKey===from&&s.toKey===to)||{};if(!await moveEnemy(en,to,{ignoreEngagement:!!(mods.ignoreEngagement||plan.ignoreEngagement),passBlocked:!!stepUse.crossedBlockedConnection,moveInfo:stepUse,specialStep:!!stepUse.specialStep,breakwaterSection:target?.kind==='Breakwater Section'}))break;
   if(en.hp<=0||window.ascBattlefieldSupport1071.target(gg,...to.split(',').map(Number)))break;
   if(await lyraEnemyEntryReactionWindow(en))break;
  }
@@ -927,7 +933,7 @@ async function resolveAttack(en,target,meta={}){
         const redirected=armorFor('Aldric',baseArmor+num(raise?.bonus));
         reportArmorSupport('Aldric',redirected);
         let d2=Math.max(1,die+currentAtk-redirected.armor);
-        d2=(await resolvedHeroDamage(en,p,heroTarget('Aldric'),d2,{mark:false})).dealt;
+        d2=(await resolvedHeroDamage(en,p,heroTarget('Aldric'),d2,{mark:false,actualTarget:protect.kind!=='Last Bastion'})).dealt;
         finishAldricDefense1061(raise);
         log(`${en.name}: redirected to Aldric by ${protect.kind}. ${die} + Attack ${currentAtk} − Aldric Armor ${redirected.armor} = ${d2} damage.`);
         if(protect.kind==='Last Bastion'){drawHeroCards(1);log('Last Bastion: Aldric prevented damage to Lyra and draws 1 card.')}
@@ -1342,8 +1348,9 @@ async function settleAbilityStasis1061({current,loss,settle,effect}){
  if(after<loss.before)queueStormwoven(game,en,target,loss.before,after);
  if(after<=0&&!effect.deferHeroFate)for(const row of W.all(game))sourceEffects(row.en,'heroDefeat',[W.normalHero(game,target,options())]);
 }
-async function resolvedHeroDamage(en,p,target,damage,{mark=true}={}){
+async function resolvedHeroDamage(en,p,target,damage,{mark=true,actualTarget=true}={}){
  const game=G(),before=heroCurrentHp(target.id),damageType=enemyAttack?.meta.damageType;
+ if(actualTarget)window.ascBattlefieldSupport1071.noteHoldLineAttack(game,en,target.id);
  const salve=window.ascWargHunterSalve1061;
  const wargSalve=salve&&enemyAttack?.en===en&&enemyAttack.targetId===target.id&&W.enemyId(en)==='E029'
   ?amount=>salve.reduce(game,target.id,en,amount,{log,record:online()&&equipmentPhaseId()?receipt=>{
@@ -2818,17 +2825,47 @@ function wrapAttack(name,identify){
 function forceEnemy(en,toKey,h=controlledHero(),coordinationId){
  const gg=G(),q=W.find(gg,en);if(!q||en.hp<=0||!W.edges(gg,q.key).some(e=>e.key===toKey&&!e.blocked&&!e.fractured))return false;
  const beforeState=copy(en.enemyState1074||{}),fromKey=q.key;
- let allowed,entry;
+ let allowed,entry,pending;
  damageDepth++;
- try{allowed=W.moveUnit(gg,{type:'moveEnemy',targetUid:q.uid,fromKey,toKey,forced:true},options({forcedMove:{byHero:true},entryLoot:resolved=>{entry=resolved}}));}
+ try{allowed=W.moveUnit(gg,{type:'moveEnemy',targetUid:q.uid,fromKey,toKey,forced:true},options({forcedMove:{byHero:true},
+  entryLoot:resolved=>{entry=resolved},onHoldLineDeparture:offer=>{pending=offer}}));}
  finally{damageDepth--}
  if(allowed&&en.hp>0&&window.ascArcaneWard1061&&!boundObjectiveRoom()){
   const ward=resolveArcaneWard1061(gg,en,fromKey,toKey);
   if(ward?.credited)window.ascHealingSummonsRules33627.divineResolve(gg,'Vaelis',en,{log});
  }
  if(allowed&&en.hp<=0)gg.tiles[toKey].enemies=gg.tiles[toKey].enemies.filter(enemy=>enemy!==en);
- if(online()&&gg.phase==='Hero Phase'&&en.roomEnemyId3301)(gg.pendingEnemyEvents1074??=[]).push({kind:'forcedMove',enemyId:en.roomEnemyId3301,eventId:crypto.randomUUID(),fromKey,toKey,attackerId:h,beforeState,allowed,...(coordinationId?{coordinatedStrike1061:coordinationId}:{}),...(entry?.trap?.rolls?{trapRolls:entry.trap.rolls}:{})});
- if(!allowed)log(en.name+' prevents the forced movement.');scheduleDrain();return allowed;
+ if(online()&&gg.phase==='Hero Phase'&&en.roomEnemyId3301)(gg.pendingEnemyEvents1074??=[]).push({kind:'forcedMove',enemyId:en.roomEnemyId3301,eventId:crypto.randomUUID(),fromKey,toKey,attackerId:h,beforeState,allowed:!!(allowed||pending),...(coordinationId?{coordinatedStrike1061:coordinationId}:{}),...(entry?.trap?.rolls?{trapRolls:entry.trap.rolls}:{})});
+ if(!allowed&&!pending)log(en.name+' prevents the forced movement.');
+ if(pending)render();
+ scheduleDrain();return allowed;
+}
+
+let answeringHoldLineDeparture=false;
+function renderHoldLineDeparture(){
+ document.getElementById('holdLineDeparture1061')?.remove();
+ const game=G(),hero=controlledHero(),anchor=document.getElementById('questObjectiveStatus');
+ window.ascBattlefieldSupport1071.clearExpiredHoldLine(game);
+ const pending=W.pendingHoldLineDeparture(game,hero);
+ if(!pending||!anchor||boundObjectiveRoom()&&!online())return;
+ const source=W.find(game,pending.enemyId,false);
+ const panel=document.createElement('div');panel.id='holdLineDeparture1061';panel.className='panel';
+ panel.setAttribute('role','group');panel.setAttribute('aria-label','Hold the Line departure');
+ const title=document.createElement('b');title.textContent=`Hold the Line — ${source?.en.name||'the Enemy'} is about to leave.`;
+ panel.append(title);
+ for(const accept of [true,false]){
+  const button=document.createElement('button');button.type='button';
+  button.textContent=accept?'Strike (1 Action)':'Decline';
+  button.disabled=answeringHoldLineDeparture||accept&&(Number(game.actions)-Number(game.attackOnlyActions||0)<1||!source);
+  button.onclick=async()=>{
+   if(answeringHoldLineDeparture)return;
+   answeringHoldLineDeparture=true;renderHoldLineDeparture();
+   try{await ascMechanics33621.command(W.holdLineChoiceOp,{offerId:pending.id,accept},hero)}
+   finally{answeringHoldLineDeparture=false;render()}
+  };
+  panel.append(button);
+ }
+ anchor.append(panel);
 }
 
 let settlingArcLightningChoice=false;
@@ -3881,7 +3918,7 @@ function install(){
  };
  const questAction=window.genericQuestAction;window.genericQuestAction=function(kind){if(G()?.campaign?.currentQuest==='Q030'&&kind==='primary')return chainLock();return questAction.apply(this,arguments)};
  const credit=window.creditKill3259;if(credit)window.creditKill3259=function(h,en){if(en?.noXp1074||en?.noLoot1074){log((en.name||'Summon')+' is Summoned: no XP or loot.');return}return credit.apply(this,arguments)};
- const render0=window.render;window.render=function(){if(rendering)return render0.apply(this,arguments);rendering=true;try{patchCatalog();ensure();const r=render0.apply(this,arguments);controls();renderLastCitadelDamage1061();renderDrivingAssault1061();renderMaulChoice();renderArcLightningChoice();renderTidalPull();renderForcedCountermeasure();renderTimeStop1061();renderRelentlessFury1061();renderTitanFollowUp1061();renderRampage1061();if(!boundObjectiveRoom()){if(G()?.campaign?.currentQuest==='Q054')syncQuestChoices();syncCoordinatedStrike1061();syncHeroicCharge1061()}const release=document.querySelector('.frontVersion32714');if(release)release.textContent='v10.78';return r}finally{rendering=false}};
+ const render0=window.render;window.render=function(){if(rendering)return render0.apply(this,arguments);rendering=true;try{patchCatalog();ensure();const r=render0.apply(this,arguments);controls();renderLastCitadelDamage1061();renderDrivingAssault1061();renderHoldLineDeparture();renderMaulChoice();renderArcLightningChoice();renderTidalPull();renderForcedCountermeasure();renderTimeStop1061();renderRelentlessFury1061();renderTitanFollowUp1061();renderRampage1061();if(!boundObjectiveRoom()){if(G()?.campaign?.currentQuest==='Q054')syncQuestChoices();syncCoordinatedStrike1061();syncHeroicCharge1061()}const release=document.querySelector('.frontVersion32714');if(release)release.textContent='v10.78';return r}finally{rendering=false}};
  const init0=window.init;window.init=function(){const out=init0.apply(this,arguments);ensure();return out};
  const complete=window.encounterCompletion320;if(complete)window.encounterCompletion320=function(){const token=G()?.activeEncounter320?.token,out=complete.apply(this,arguments);if(token&&!G()?.activeEncounter320?.token){W.encounterEnd(G(),options());scheduleDrain()}return out};
  const command=ascMechanics33621.command;ascMechanics33621.command=async function(op,args,h){if(op==='ENEMY_INTERACT_1074'&&!online())return interact(args.interaction?.kind||args.kind,args.interaction?.id||args.id);if(op==='Q030_CHAIN_LOCK_1074'&&!online())return chainLock(args.lockId);return command.apply(this,arguments)};

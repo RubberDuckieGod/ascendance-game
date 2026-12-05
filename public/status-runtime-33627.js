@@ -68,7 +68,10 @@ function heroStart(h,{extra=false}={}){
  if(R.offBoard(b)&&h!==stasis?.hero)return null;
  const token=`${scope()}:${h}:${state.serial[h]=Number(state.serial[h]||0)+1}`;state.tokens[h]=token;state.started[h]=true;delete state.ended[h];
  stasis?.returnAtStart(gg,h,token,{draw:target=>window.drawCardsForHero?.(target,1),log});
- if(h==='Aldric')globalThis.ascBattlefieldSupport1071?.expireStand(gg);
+ if(h==='Aldric'){
+  globalThis.ascBattlefieldSupport1071?.expireStand(gg);
+  globalThis.ascBattlefieldSupport1071?.expireHoldLine(gg);
+ }
  window.ascHealingSummonsRules33627?.expireOnHeroStart?.(gg,h,{token});
  let spent=0;
  const beforeStatusDefeat=h==='Garruk'?(status,loss,remaining)=>{

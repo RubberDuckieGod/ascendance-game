@@ -603,6 +603,11 @@ function action(g,h,op,args={}){
  }
  if(op==='DAMAGE_CONSUMABLE_1089')return useDamageConsumable1089(g,h,args);
  if(op==='PLAY_UNYIELDING_STAND_1071')return battlefield1071().playStand(g,h,{...args,turnHero:h});
+ if(op==='PLAY_ALDRIC_HOLD_LINE_1061')return battlefield1071().playHoldLine(g,h,{...args,turnHero:h});
+ if(op==='ANSWER_ALDRIC_HOLD_LINE_1061'){
+  const enemies=typeof module==='object'&&module.exports?require('./enemy-world-v1074.js'):globalThis.ascEnemyWorld1074;
+  return enemies.answerHoldLineDeparture(g,h,args,{log:message=>(g.adventureLog??=[]).unshift(message)});
+ }
  if(op==='PLAY_TOTEM_1071')return battlefield1071().playTotem(g,h,{...args,turnHero:h},{actor:h});
  if(op==='COMMAND_BONE_SERVANT')return commandBoneServant(g,h,args);
  const b=body(g,h),t=tile(g,h);if(!b||b.hp<=0)return {error:'A living Hero is required.'};if(g.phase!=='Hero Phase')return {error:'Use this action during Hero Phase.'};

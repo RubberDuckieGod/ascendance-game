@@ -137,6 +137,56 @@ function playStand(g,h,args={}){
  return {cardId:'H001-011',cost,armor:2,allyArmor:1};
 }
 
+const holdLineOp='PLAY_ALDRIC_HOLD_LINE_1061';
+function holdLineReceipt(g){
+ const receipt=g?.aldricHoldLine1061,start=g?.statusActivation33627?.start;
+ const startedLater=Number(g?.round)>receipt?.round&&g.roomAuthority3300?.round===g.round&&g.roomAuthority3300?.started?.Aldric===true;
+ return receipt?.scope===scope(g)&&!startedLater&&(!receipt.start||!start||receipt.start===start)?receipt:null;
+}
+function holdLineToken(g){
+ if(!active(g)||!alive(g,'Aldric'))return null;
+ const receipt=holdLineReceipt(g);
+ if(g.aldricHoldLine1061)return receipt?JSON.stringify([receipt.scope,receipt.round,receipt.cardUid]):null;
+ return g.holdLine===true?JSON.stringify([scope(g),'legacy']):null;
+}
+function holdLineArmor(g,h){return h==='Aldric'&&holdLineToken(g)?1:0}
+function expireHoldLine(g){if(g){g.holdLine=false;delete g.aldricHoldLine1061}}
+function preserveHoldLine(from,to,{freshAttempt=false}={}){
+ if(freshAttempt||!active(to)||scope(from)!==scope(to)){expireHoldLine(to);return}
+ for(const field of ['holdLine','aldricHoldLine1061']){
+  if(own(from,field))to[field]=clone(from[field]);else delete to[field];
+ }
+}
+function clearExpiredHoldLine(g){if(g?.aldricHoldLine1061&&!holdLineReceipt(g))expireHoldLine(g)}
+function noteHoldLineAttack(g,enemy,target){
+ const token=target==='Aldric'&&holdLineToken(g);
+ if(token&&enemy)(enemy.enemyState1074??={}).holdLineAttacked1061=token;
+}
+function holdLineAllowsDeparture(g,enemy,from,{forced=false,cardAllowsDeparture=false}={}){
+ if(forced||cardAllowsDeparture||key(pos(g,'Aldric'))!==from)return true;
+ const token=holdLineToken(g);
+ return !token||enemy.enemyState1074?.holdLineAttacked1061===token;
+}
+function playHoldLine(g,h,{cardUid,turnHero=g.activeHero,pending=false}={}){
+ if(h!=='Aldric'||!alive(g,h)||!active(g)||g.phase!=='Hero Phase'||turnHero!==h||g.passedHeroes32521?.[h])
+  return {error:'Only Aldric may play Hold the Line on his active Hero turn.'};
+ const S=typeof module==='object'&&module.exports?require('./status-rules-33627.js'):globalThis.ascStatusRules33627;
+ const blocked=S?.actionError(g);if(blocked)return {error:blocked};
+ if(pending)return {error:'Resolve the current prompt first.'};
+ const index=(g.heroHand||[]).findIndex(card=>card.uid===cardUid&&card.id==='H001-008'&&card.speed!=='Reaction');
+ if(index<0||!cardUid)return {error:'Hold the Line is not in Aldric’s hand.'};
+ if(Number(g.actions||0)-Number(g.attackOnlyActions||0)<1)return {error:'Hold the Line needs 1 general Action.'};
+ const [card]=g.heroHand.splice(index,1);
+ g.actions--;g.difficultPrepared=false;
+ if(g.leylineDiscount32517||g.nextCardDiscount){g.leylineDiscount32517=false;g.nextCardDiscount=0}
+ (g.heroDiscard??=[]).push(card);
+ const prior=holdLineReceipt(g),start=g.statusActivation33627?.start;
+ g.holdLine=true;g.aldricHoldLine1061={scope:scope(g),round:Number(g.round||1),cardUid,
+  ...(start?{start}:{}),departures:prior?.departures||{},pending:prior?.pending||[],answers:prior?.answers||[]};
+ (g.adventureLog??=[]).unshift('Hold the Line: Aldric gains +1 Armor until his next turn. An Enemy sharing his Location must attack him before voluntarily leaving unless another card permits that departure.');
+ return {cardId:'H001-008',cost:1,armor:1};
+}
+
 const isTotem=p=>p?.type==='totem'&&p.owner==='Asha';
 const totems=g=>(Array.isArray(g?.heroCreatedPieces3294)?g.heroCreatedPieces3294:[]).filter(isTotem);
 const totemMax=g=>Number(g?.levels?.Asha||1)>=7?3:Number(g?.levels?.Asha||1)>=4?2:1;
@@ -196,5 +246,6 @@ function playTotem(g,h,args={},context={}){
 }
 function adoptPhaseBones(before,next){if(!before||!next||scope(before)!==scope(next))return;const gone=new Set([...retired(before),...retired(next)]);for(const p of pieces(before))if(!pieces(next).some(q=>q.id===p.id))gone.add(p.id);if(gone.size)next.boneRetired1071=[...gone].slice(-500);if(Number.isSafeInteger(before.boneServantSequence1071))next.boneServantSequence1071=Math.max(before.boneServantSequence1071,Number(next.boneServantSequence1071||0))}
 
-return {totems,totemMax,totemCount,reconcileTotems,recallOptions,preserveTotems,playTotem,adoptPhaseBones,HP,ARMOR,maxBones,isBone,pieces,total,reconcile,place,move,remove,target,engaged,damage,spiritWolfTarget,damageSpiritWolf,preserveBones,validatePhaseBones,standActive,standBonus,canRedirect,expireStand,copyStand,preserveStand,playStand};
+return {totems,totemMax,totemCount,reconcileTotems,recallOptions,preserveTotems,playTotem,adoptPhaseBones,HP,ARMOR,maxBones,isBone,pieces,total,reconcile,place,move,remove,target,engaged,damage,spiritWolfTarget,damageSpiritWolf,preserveBones,validatePhaseBones,standActive,standBonus,canRedirect,expireStand,copyStand,preserveStand,playStand,
+ holdLineOp,holdLineReceipt,holdLineArmor,expireHoldLine,clearExpiredHoldLine,preserveHoldLine,noteHoldLineAttack,holdLineAllowsDeparture,playHoldLine};
 });
