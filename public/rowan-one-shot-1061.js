@@ -70,7 +70,9 @@
   const hpBefore=Number(target.en.hp);
   const etching=attack.weaponAttack&&A.etchedWeaponAttack?.(g,hero,{tileKey:target.key,basic:true});
   if(etching)attack.etchedWeapon1061=etching;
-  const result=W.damageEnemy(g,target.en,amount,attack,{log,ignoreDamageReduction:true});
+  const maulAttack=attack.weaponId==='EQ023';
+  if(maulAttack)attack.eventId=context.commandId||`One Shot, One Legend:${scope(g)}`;
+  const result=W.damageEnemy(g,target.en,amount,attack,{log,ignoreDamageReduction:true,maulAttack});
   if(quote)H.settleRowanAttack(g,quote,{eventId:context.commandId,defeated:result.defeated},{random:context.random,log});
   const hpAfter=Number(target.en.hp);
   const saved=g[field]={scope:scope(g),round:g.round,commandId:context.commandId??null,quarryId:pick.enemyId,
