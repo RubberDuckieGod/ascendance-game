@@ -203,6 +203,9 @@ async function command(op,args={},h=controlledHero()){
   if(!remote()||!mpCanControl(h)||!rules?.pending(G(),h).some(offer=>offer.id===args.offerId))
    return fail(`That ${tidalPull?'Tidal Pull':'Earthbreaker'} choice has expired.`);
  }else if(op==='MERCHANT_BUY'||op==='CLAIM_BEAST_ENCOUNTER_1061'){const t=remote()?ascRoomTurn33618.state():null;if(!G()||G().phase!=='Hero Phase'||h!==controlledHero()||!partyHeroes().includes(h)||heroDefeated(h)||!mpCanControl(h)||t?.resolving)return fail(`A living controlled Hero must be available during Hero Phase to ${op==='MERCHANT_BUY'?'shop':'claim the Warg Hunt reward'}.`);}
+ else if(op==='DECLINE_LOST_MERCHANT'){
+  if(!remote()||h!==controlledHero()||!mpCanControl(h)||window.ascMerchantTerrainRules33627?.offer(G(),h)?.sourceCard!=='SD080')return fail('The Lost Merchant offer has expired.');
+ }
  else if(op==='Q048_HEARTSEED_RECOVER_1074'){
   const t=remote()?ascRoomTurn33618.state():null;
   if(!G()||G().phase!=='Hero Phase'||h!==controlledHero()||!partyHeroes().includes(h)||heroDefeated(h)||!mpCanControl(h)||t?.resolving)return fail('A living controlled Hero must be available during Hero Phase to use the Heartseed Core.');

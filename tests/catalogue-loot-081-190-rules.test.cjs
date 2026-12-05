@@ -173,6 +173,7 @@ test('LT139 grants at most one General Reputation for eligible Main Quest awards
 test('LT166 requires actual Q024 Sovereign defeat after the Crown Wards, and records one ordinary-stock-free marker',()=>{
  const W=require('../public/enemy-world-v1074.js'),{g,proposed}=attempt('Q024','WE008');
  g.activeHero='Aldric';g.actions=3;g.roomAuthority3300={turnHero:'Aldric'};g.lootDeck.push('LT166');
+ g.equipped={...g.equipped,Aldric:{Weapon:'EQ019'}};
  const ward={wardHp:1,wards:1,wardHealth:[0,1]};
  const sovereign={...W.C.get('E050'),enemyId:'E050',enemyUid1074:'authored-sovereign',hp:15};
  const veilspawn={...W.C.get('E045'),enemyId:'E045',enemyUid1074:'real-veilspawn',hp:5};
@@ -188,6 +189,7 @@ test('LT166 requires actual Q024 Sovereign defeat after the Crown Wards, and rec
  assert.equal(g.actions,2);
  assert.deepEqual(ward,{wardHp:0,wards:0,wardHealth:[0,0]});
  assert.equal(veilspawn.hp,2);
+ assert.equal(W.S.has(veilspawn,'Bleeding'),false);
  assert.match(W.q024DamageWard(g,'Aldric',{tileKey:'0,0'}).error,/no remaining/);
  assert.equal(rewards.recognizedWardens(g),false);
  const forged=structuredClone(g);forged.tiles['0,0'].enemies=[];

@@ -88,7 +88,7 @@ function resolveFreeBasic(h,q,label,finalDamageMod,etched){
  let fake={id:'BASIC-EQ',name:label,category:'Attack',rules:'Make a basic Attack.',keywords:'',traits:'',range:'Your Location'};
  try{if(globalThis.isRuntimeHero?.(h))return !!globalThis.runtimeHeroAttackEnemy?.(h,fake,q,Number(finalDamageMod||0),0)}catch(_){}
  let before=Number(q.en.hp||0),base=Number(globalThis.heroAttackValueFor?.(h)||0),ctx=baseExtraAttackMods(h,fake,q,true),av=base+Number(ctx.bonus||0),arm=Math.max(0,Number(globalThis.effArmor?.(q.en)??q.en.armor??0)-Number(ctx.ignore||0)),dmg=Math.max(0,av-arm+Number(finalDamageMod||0));
- const weaponAttack=['EQ006','EQ009','EQ015','EQ024'].includes(wdef(h)?.id)||globalThis.ascEnemyWorld1074?.steelDaggerEquipped(G(),h)===true;
+ const weaponAttack=['EQ006','EQ009','EQ015','EQ024','EQ112'].includes(wdef(h)?.id)||globalThis.ascEnemyWorld1074?.steelDaggerEquipped(G(),h)===true;
  const sundering=globalThis.ascEnemyWorld1074?.steelBattleAxe?.(G(),h);
  const bloodletter=globalThis.ascEnemyWorld1074?.bloodletterAxe(G(),h);
  if((ctx.whetstoneWeaponId||weaponAttack||etched||sundering||bloodletter)&&globalThis.ascStatusRules33627)globalThis.ascStatusRules33627.damage(q.en,dmg,{isAttack:true,attackerId:h,weaponAttack,whetstoneWeaponId:ctx.whetstoneWeaponId});

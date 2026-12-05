@@ -3,7 +3,7 @@
  'use strict';
  const node=typeof module==='object'&&module.exports;
  const world=()=>node?require('./enemy-world-v1074.js'):root.ascEnemyWorld1074;
- const id='EQ034',field='tidalPull1061',op='TIDAL_PULL_1061',decline='decline';
+ const id='EQ034',field='tidalPull1061',op='TIDAL_PULL_1061',decline='decline',phaseProofField='tidalPullPhaseProof1061';
  const scope=g=>JSON.stringify([world().scope(g),g?.round,g?.phase]);
  const stored=g=>g?.[field]?.scope===scope(g)?g[field]:null;
  function weapon(g,hero){
@@ -73,6 +73,6 @@
   if(current&&current.scope===scope(next))next[field]=JSON.parse(JSON.stringify(current));
   else if(next)delete next[field];
  }
- const api={id,field,op,decline,weapon,turn,destinations,record,pending,decide,preserve};
+ const api={id,field,op,decline,phaseProofField,weapon,turn,destinations,record,pending,decide,preserve};
  if(node)module.exports=api;else root.ascTridentOfTheTides1061=api;
 })(globalThis);

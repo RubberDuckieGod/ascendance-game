@@ -1205,11 +1205,15 @@ function damageEnemy(g,en,amount,attack={},options={}){
  const ceiling=Math.max(0,before-num(r.minimumHp)),ordinary=Math.min(adjusted,ceiling),damageOptions={...attack,enemyRules1074:true};
  const Maul=options.maulAttack&&attack.isAttack===true&&attack.weaponAttack===true&&
   (typeof module==='object'&&module.exports?require('./maul-of-the-mountain-1061.js'):globalThis.ascMaulOfTheMountain1061);
- const preview=Maul&&ordinary>0?clone(en):null;
+ const cleaver=attack.isAttack===true&&attack.attackerKind==='hero'&&!attack.equipmentRider1061&&
+  target?.type==='Goblin'&&party(g).includes(hero)&&num(body(g,hero)?.hp)>0&&S.wearWeapon(g,hero,'EQ112');
+ const preview=(Maul||cleaver)&&ordinary>0?clone(en):null;
  const baseDamage=preview?originalDamage(preview,ordinary,{enemyRules1074:true,damageType:attack.damageType}):0;
- const maul=preview?.hp>0?Maul.assess(g,hero,en,{weaponId:Maul.id,damage:baseDamage,attackId:attack.eventId,rider:attack.equipmentRider1061}):null;
- const actual=originalDamage(en,Math.min(ceiling,ordinary+(maul?.bonus||0)),damageOptions);
+ const maul=Maul&&preview?.hp>0?Maul.assess(g,hero,en,{weaponId:Maul.id,damage:baseDamage,attackId:attack.eventId,rider:attack.equipmentRider1061}):null;
+ const cleaverBonus=cleaver&&baseDamage>0?1:0;
+ const actual=originalDamage(en,Math.min(ceiling,ordinary+(maul?.bonus||0)+cleaverBonus),damageOptions);
  if(maul?.bonus&&actual>baseDamage)log(options,`Maul of the Mountain — Heavy Impact: ${en.name} suffers 1 additional damage.`);
+ if(cleaverBonus&&actual>baseDamage)log(options,`Goblin Cleaver: ${en.name} suffers 1 additional damage.`);
  const damage=Math.max(0,before-num(en.hp));
  const concussive=concussiveStrike(g,q,damage,attack,options),sundering=sunderingBlow(g,q,damage,attack,options);
  const bleeding=deepWounds(g,en,damage,attack,options);
@@ -2623,7 +2627,7 @@ function q024DamageWard(g,hero,{tileKey,turnHero=g?.activeHero,pending=false,com
   for(const row of all(g).filter(row=>enemyId(row.en)==='E045')){
    const enemy=row.en,before=enemy.hp;
    const hit=damageEnemy(g,enemy,3,{attackerId:hero,attackerKind:'hero',eventId:commandId?commandId+':'+row.uid:null,
-    isAttack:false,damageType:'True',equipmentRider1061:true},options);
+    isAttack:false,damageType:'True',equipmentRider1061:true},{...options,deepWounds:false});
    applied.push({enemyId:enemy.roomEnemyId3301||row.uid,hpBefore:before,hpAfter:enemy.hp,damage:hit.damage,removed:hit.defeated});
    if(hit.defeated&&g.roomAuthority3300)row.t.enemies=row.t.enemies.filter(figure=>figure!==enemy);
   }

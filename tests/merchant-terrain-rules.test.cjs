@@ -26,8 +26,35 @@ test('guarded merchant benefits wait for every canonical guard enemy and activat
 test('invalid or missing guarded enemy group never opens merchant benefits',()=>{
  const g=fixture();assert.ok(R.encounterOffer(g,encounter('EN011',5),[{encounterToken:'guard',hp:1}]).error);assert.equal(g.pendingMerchant320,undefined);assert.equal(R.completeGuardedOffer(g),false);
 });
-test('SD080 offers a Common Consumable or Equipment at its printed 10 Gold discount',()=>{
- const g=fixture();R.searchOffer(g,{card:{id:'SD080'},tileKey:'0,0'});assert.equal(R.quote(g,'Aldric','EQ097').price,55);assert.equal(R.quote(g,'Aldric','LT001','loot').price,10);assert.equal(R.purchase(g,'Aldric','LT001','loot').price,10);assert.equal(g.gold,90);assert.equal(g.inventory.Aldric[0].id,'LT001');assert.equal(g.activeMerchant.closed,true);assert.ok(R.quote(g,'Aldric','EQ097').error);assert.ok(R.quote(g,'Aldric','LT003','loot').error);
+const lostMerchant={hero:'Aldric',card:{id:'SD080'},tileKey:'0,0'};
+for(const row of [{id:'EQ097',kind:'equipment',price:55},{id:'LT001',kind:'loot',price:10},{id:'LT096',kind:'loot',price:8}])test(
+ `SD080 transfers the actual stocked ${row.id} at its one discounted purchase`,()=>{
+  const g=fixture();g.lootDeck=['LT001','LT096','LT113'];g.equipmentDecks={Common:['EQ097']};
+  assert.equal(R.searchOffer(g,lostMerchant).opened,true);
+  assert.equal(R.quote(g,'Aldric',row.id,row.kind).price,row.price);
+  assert.ok(R.quote(g,'Aldric','LT002','loot').error);
+  assert.ok(R.quote(g,'Aldric','LT113','loot').error);
+  assert.ok(R.quote(g,'Lyra',row.id,row.kind).error);
+  assert.equal(R.purchase(g,'Aldric',row.id,row.kind).price,row.price);
+  assert.equal(g.gold,100-row.price);
+  assert.deepEqual(g.inventory.Aldric,[{key:`${row.kind}:${row.id}`,kind:row.kind,id:row.id,qty:1}]);
+  assert.equal(g.lootDeck.includes(row.id),false);
+  assert.equal(g.equipmentDecks.Common.includes(row.id),false);
+  assert.equal(g.activeMerchant.closed,true);
+  assert.ok(R.purchase(g,'Aldric',row.id,row.kind).error);
+ });
+test('SD080 expires without an affordable physical copy and the owner can decline',()=>{
+ const empty=fixture();empty.equipmentDecks={Common:[]};empty.lootDeck=[{id:'LT096',sealed:true},'LT113'];
+ assert.equal(R.searchOffer(empty,lostMerchant).opened,false);assert.equal(empty.activeMerchant.expired,true);
+ assert.ok(R.purchase(empty,'Aldric','LT001','loot').error);
+ const full=fixture();full.lootDeck=['LT096'];full.inventory.Aldric=[{kind:'loot',id:'LT096',qty:R.definition('LT096','loot').stack}];
+ assert.equal(R.searchOffer(full,lostMerchant).opened,false);
+ const poor=fixture();poor.gold=7;poor.lootDeck=['LT096'];
+ assert.equal(R.searchOffer(poor,lostMerchant).opened,false);
+ poor.gold=8;assert.equal(R.searchOffer(poor,lostMerchant).opened,true);
+ assert.equal(R.declineLostMerchant(poor,'Aldric').declined,true);assert.equal(poor.gold,8);assert.deepEqual(poor.lootDeck,['LT096']);
+ assert.equal(R.searchOffer(poor,lostMerchant).opened,true);poor.round++;
+ assert.ok(R.purchase(poor,'Aldric','LT096','loot').error);
 });
 test('Traveling Merchant Severity 7+ includes purchasable Legendary non-Unique stock',()=>{
  const g=fixture();R.encounterOffer(g,encounter('EN029',7));assert.ok(R.access(g,'Aldric').rarities.includes('Legendary'));assert.equal(g.activeMerchant.discount,25);

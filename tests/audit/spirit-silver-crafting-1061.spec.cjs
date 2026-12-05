@@ -141,3 +141,106 @@ isolated('Four stocked Shrine Search awards pay for the Ashen Wardblade after th
  await page.evaluate(payload=>{lobbyClose();applyLoadedSave(payload)},saved);
  expect(await page.evaluate(inspect)).toEqual(expected);
 });
+
+function prepareRitualCircle(){
+ init('Q006',['Aldric']);
+ const path=g.pool.find(tile=>tile.id==='L006'),altar=g.pool.find(tile=>tile.id==='L024');
+ const east=legal(path,heroPos('Aldric')).find(row=>row.dir==='E');
+ if(!east||!altar)throw Error('Expected the Q006 Goblin Lookout and Ritual Circle route.');
+ g.tiles['1,0']={...path,edges:east.edges,revealed:true,revealResolved:true,visited:true,enemies:[]};
+ g.hero={x:1,y:0};
+ const atAltar=legal(altar,g.hero)[0];
+ if(!atAltar)throw Error('Expected a printed connection from the Goblin Lookout to the Ritual Circle.');
+ const altarKey=`${atAltar.x},${atAltar.y}`;
+ g.tiles[altarKey]={...altar,edges:atAltar.edges,revealed:true,revealResolved:true,visited:false,enc:true,enemies:[]};
+ g.pool=g.pool.filter(tile=>!['L006','L024'].includes(tile.id));
+ g.campaign.instanceId32537='desecrated-altar-cr188';
+ g.gold=200;g.phase='Hero Phase';g.round=3;g.actions=3;g.lootDiscard=[];
+ const core=g.lootDeck.indexOf('LT095');
+ if(core<0||g.lootDeck.filter(id=>id==='LT095').length!==1)throw Error('Expected the one physical Core in the Loot Deck.');
+ g.lootDeck.unshift(...g.lootDeck.splice(core,1));
+ g.encDeck=[{...structuredClone(ENCS.find(card=>card.id==='EN030')),fixedSeverity:4}];g.encDiscard=[];
+ lobbySetMultiplayerControls('local','DESECRATED-ALTAR','Aldric');lobbyClose();render();
+ return {altarKey,position:{x:atAltar.x,y:atAltar.y}};
+}
+
+function prepareVesselForge(){
+ const old=g,instance=old.campaign.instanceId32537;
+ if(old.inventory.Aldric.find(item=>item.id==='LT095')?.qty!==1||old.lootDeck.includes('LT095'))throw Error('Expected the earned Core.');
+ const carry=Object.fromEntries(['gold','inventory','equipped','lootDeck','lootDiscard','equipmentDecks','partyQuestItems']
+  .map(field=>[field,structuredClone(old[field])]));
+ init('Q032',['Aldric']);
+ Object.assign(g,carry);
+ const ending={quest:'Q032',event:'WE011',outcome:'Completed',day:1};
+ Object.assign(g.campaign,{instanceId32537:instance,masterworksDowntime1061:true,masterworksDowntimeAuthority1061:instance,
+  currentQuest:'Q032',activeEvent:'WE011',day:2,history:[ending],lastQuestOutcome:ending,downtime:true,
+  questStatus:{Q032:'Completed'},afterQuestExplore32920:{active:false,quest:'Q032'},afterQuestExploreDismissed32920:{Q032:true},
+  professionMastery3280:{Enchanting:7},factionReputation3342:{}});
+ if(g.tiles['0,0'].id!=='L107')throw Error('Q032 must discover the actual Forge-Shrine.');
+ Object.assign(g.tiles['0,0'],{revealed:true,revealResolved:true,visited:true,enemies:[]});
+ ascFirstVisit1061.rememberSacredForge(g,'0,0');
+ const forge=g.tiles['0,0'];
+ const beforeForge=structuredClone(LOCS.find(tile=>tile.id==='L110'));
+ g.tiles={'0,0':{...beforeForge,revealed:true,revealResolved:true,visited:true,enemies:[]},'1,0':forge};
+ for(const id of ['LT068','LT070','LT070']){
+  const stock=g.lootDeck.indexOf(id);
+  if(stock<0)throw Error(`Expected physical supporting stock for ${id}.`);
+  g.lootDeck.splice(stock,1);addInventoryItem('Aldric',id,'loot',1);
+ }
+ lobbyClose();render();
+}
+
+function inspectVessel(game=g){
+ const held=Object.fromEntries(['LT095','LT068','LT070'].map(id=>[id,(game.inventory.Aldric||[])
+  .filter(item=>item.id===id).reduce((count,item)=>count+Number(item.qty),0)]));
+ return {held,deck:game.lootDeck,discard:game.lootDiscard,gold:game.gold,actions:game.actions,items:game.partyQuestItems,
+  coreStock:game.lootDeck.filter(id=>id==='LT095').length,position:game.hero,locations:Object.values(game.tiles).map(tile=>tile.id),
+  sacredForge:game.firstVisitCampaign1063?.sacredForge===true};
+}
+
+isolated('CR188 Sacred Forge uses the naturally earned Ritual Circle Core for the party’s Sealed Corruption Vessel',async({page,serverURL},info)=>{
+ test.setTimeout(80000);
+ page.on('dialog',dialog=>dialog.type()==='prompt'
+  ?dialog.accept(dialog.message().split('\n').find(line=>line.endsWith('. Continue without Rest'))?.split('.')[0]||'1'):dialog.dismiss());
+ await open(page,serverURL);
+ const {altarKey,position}=await page.evaluate(prepareRitualCircle);
+ await page.locator(`#board .tile[data-key="${altarKey}"] .tname`).click();
+ await page.waitForFunction(({x,y})=>g.hero.x===x&&g.hero.y===y&&pEnc?.source==='First Visit'&&pEnc.card?.id==='EN030',position);
+ await expect(page.locator('#severity')).toContainText('4 (Fixed');
+ const altar=page.locator('#desecratedAltar1061');
+ await expect(altar.getByRole('button',{name:'Draw 1 source-matched Loot card',exact:true})).toHaveCount(0);
+ await activate(page.locator('#resolveEnc'));
+ await page.waitForFunction(()=>!pEnc);
+ const chalk=page.locator('#firstVisitDialog1061');
+ if(await chalk.isVisible())await chalk.getByRole('button',{name:'Decline this feature'}).click();
+ await expect(altar.getByRole('button',{name:'Draw 1 Equipment Card',exact:true})).toBeEnabled();
+ await page.evaluate(()=>{window.altarRandom=Math.random;Math.random=()=>0});
+ try{await activate(altar.getByRole('button',{name:'Draw 1 source-matched Loot card',exact:true}))}
+ finally{await page.evaluate(()=>{Math.random=window.altarRandom;delete window.altarRandom})}
+ const earned=await page.evaluate(inspectVessel);
+ expect(earned).toMatchObject({held:{LT095:1},coreStock:0,actions:2,position});
+ await expect(altar).toContainText('Reward claimed.');
+ await page.evaluate(prepareVesselForge);
+ const before=await page.evaluate(inspectVessel);
+ expect(before).toMatchObject({held:{LT095:1,LT068:1,LT070:2},coreStock:0,sacredForge:true});
+ await activate(page.getByRole('button',{name:'Downtime: Shop / Sell / Trade / Craft / Equipment',exact:true}));
+ await activate(page.locator('#invTabDowntime'));
+ await activate(page.locator('[data-downtime-hero33622="Aldric"]').getByRole('button',{name:'Craft',exact:true}));
+ await activate(page.locator('#invTabCrafting'));
+ await page.locator('#craftSearch').fill('CR188');
+ const recipe=page.locator('#craftingList .craftRecipe').filter({hasText:'CR188 — Corruption-Sealed Vessel'});
+ const craft=recipe.getByRole('button',{name:'Craft',exact:true});
+ for(const label of ['Corrupted Totem Core x1','Spirit Essence x1','Blessed Silver x2','80 Gold','Tool: Sacred Forge'])await expect(recipe).toContainText(label);
+ await expect(craft).toBeDisabled();
+ await activate(page.getByRole('button',{name:'Visit Sacred Forge',exact:true}));
+ await expect(page.locator('#craftLocation')).toHaveText('Aldric · Forge-Shrine · Sacred Forge');
+ await activate(craft);
+ const paid={...before,gold:before.gold-80,held:{LT095:0,LT068:0,LT070:0},
+  discard:[...before.discard,'LT095','LT068','LT070','LT070'],items:[...before.items,'CRAFT:CR188:Sealed Corruption Vessel']};
+ await expect.poll(()=>page.evaluate(inspectVessel)).toEqual(paid);
+ await expect(craft).toBeDisabled();
+ const save=await page.evaluate(()=>buildSaveFile('Sealed Corruption Vessel from the earned Ritual Circle Core'));
+ await page.evaluate(save=>{closeInventory();applyLoadedSave(save);lobbyClose()},save);
+ expect(await page.evaluate(inspectVessel)).toEqual(paid);
+ await info.attach('cr188-earned-core',{body:JSON.stringify({earned,before,paid}),contentType:'application/json'});
+});
