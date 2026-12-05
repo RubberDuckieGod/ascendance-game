@@ -8,7 +8,7 @@ const encounter=require('../public/encounter-effects-v1070.js');
 const encounterDeck=require('../public/encounter-deck-rules-33624.js');
 const firstVisitCaches=require('../server/first-visit-cache-1061.js');
 const downtimeResources=require('../public/downtime-resource-rules-33622.js');
-const directlySourcedLoot=['LT031','LT037','LT038','LT039','LT040','LT041','LT042','LT043','LT044','LT045','LT047','LT048','LT049','LT051','LT052','LT053','LT054','LT055','LT056','LT057','LT058','LT059','LT060','LT061','LT062','LT063','LT064','LT065','LT067','LT068','LT069','LT070','LT072','LT073','LT082','LT084','LT086','LT087','LT089','LT093','LT094','LT097','LT098','LT100','LT101','LT102','LT103','LT104','LT105','LT106','LT107','LT135','LT155','LT160','LT191'];
+const directlySourcedLoot=['LT031','LT037','LT038','LT039','LT040','LT041','LT042','LT043','LT044','LT045','LT047','LT048','LT049','LT051','LT052','LT053','LT054','LT055','LT056','LT057','LT058','LT059','LT060','LT061','LT062','LT063','LT064','LT065','LT066','LT067','LT068','LT069','LT070','LT072','LT073','LT082','LT084','LT086','LT087','LT089','LT093','LT094','LT097','LT098','LT100','LT101','LT102','LT103','LT104','LT105','LT106','LT107','LT135','LT155','LT160','LT191'];
 
 function game(){
  return {gold:10,phase:'End Phase',partyHeroes:['Rowan','Lyra'],inventory:{Rowan:[]},campaign:{downtime:true,currentQuest:'Q003',day:4,lastQuestOutcome:{quest:'Q003',day:4,outcome:'Failed'}}};
@@ -194,6 +194,36 @@ test('legacy Gather cannot create the named campaign rewards or finite refinemen
   const result=rules.act(g,'Rowan','Gather',profession,{random:()=>0.999});
   assert.equal(result.materialIds.length,2);assert.equal(result.materialIds.some(id=>directlySourcedLoot.includes(id)),false);
   assert.deepEqual(g.lootDeck,directlySourcedLoot);assert.equal(g.inventory.Rowan.some(row=>directlySourcedLoot.includes(row.id)),false);
+ }
+});
+
+test('Gather cannot mint Gold Ingots or Void Crystals and preserves existing physical records',()=>{
+ const ids=['LT066','LT098'];
+ const holdings=ids.map(id=>({key:'loot:'+id,kind:'loot',id,qty:1}));
+ for(const profession of rules.professions){
+  const g=game();
+  g.campaign.professionMastery3280={[profession]:10};
+  g.inventory.Rowan=structuredClone(holdings);
+  g.lootDeck=[...ids];
+  g.lootDiscard=[...ids];
+  assert.ok(rules.gatherPool(g,profession).every(id=>!ids.includes(id)));
+  const result=rules.act(g,'Rowan','Gather',profession,{random:()=>0.999});
+  assert.equal(result.materialIds.length,2);
+  assert.ok(result.materialIds.every(id=>!ids.includes(id)));
+  assert.deepEqual(g.inventory.Rowan.filter(row=>ids.includes(row.id)),holdings);
+  assert.deepEqual(g.lootDeck,ids);
+  assert.deepEqual(g.lootDiscard,ids);
+ }
+});
+
+test('Every ordinary Void Crystal recipe takes one crystal for Epic or Legendary Equipment',()=>{
+ const html=fs.readFileSync(path.join(__dirname,'../public/index.html'),'utf8');
+ const equipment=JSON.parse(html.match(/const EQ3280=(\[[^\n]+\]);/)[1]);
+ const recipes=rules.listRecipes().filter(recipe=>recipe.materials.some(material=>material.id==='LT066'));
+ assert.deepEqual(recipes.map(recipe=>recipe.id),['CR090','CR097','CR112','CR116','CR118','CR130']);
+ for(const recipe of recipes){
+  assert.deepEqual(recipe.materials.filter(material=>material.id==='LT066').map(({id,qty})=>({id,qty})),[{id:'LT066',qty:1}]);
+  assert.match(equipment.find(card=>card.id===recipe.resultId)?.rarity||'',/^(Epic|Legendary)(?: Artifact)?$/,recipe.id);
  }
 });
 
