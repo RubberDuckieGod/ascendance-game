@@ -26,6 +26,20 @@ function normalizeViewDefaults(expected,out){
  // empty. An older room may omit that field. Only the empty representation
  // is equivalent; additions, removals and reordering still fail validation.
  equivalentDefault(expected,out,'explorationDiscard3304',[]);
+
+ // The relic UI's st() and the exploration projection lazily materialize
+ // these six empty maps. They are not authored Blight outcomes. Reconcile
+ // only missing/empty representations, retaining every actual use receipt.
+ const relicKey='relicQuest3304',er=expected[relicKey],or=out[relicKey];
+ const plainMap=v=>!!v&&typeof v==='object'&&!Array.isArray(v);
+ if((er===undefined||plainMap(er))&&(or===undefined||plainMap(or))){
+  const a=er||{},b=or||{};
+  for(const key of ['ringUsed','bannerUsed','crownAwarded','cartographerAwarded','saintUsed','compassUsed'])equivalentDefault(a,b,key,{});
+  if(or!==undefined||Object.keys(b).length)out[relicKey]=b;
+  if(er===undefined&&Object.keys(b).length===0)delete out[relicKey];
+  else if(er!==undefined&&or===undefined&&Object.keys(b).length===0)out[relicKey]={};
+ }
+
  // The browser's RESOURCE_STATE projection also initializes these values.
  // A nonempty spent receipt, nonzero setup expenditure, or different Quest
  // epoch is not a representation difference and must still be rejected.
