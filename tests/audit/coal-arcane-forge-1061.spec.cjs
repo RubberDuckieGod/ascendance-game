@@ -150,8 +150,10 @@ craftTest('CR035 spends the printed materials for a stocked Flaming Longsword', 
   const payment = await inspectSword();
   expect(payment).toMatchObject({ gold: 300, actions: 3, stock: 1, discard: [] });
   await card.getByRole('button', { name: 'Craft', exact: true }).click();
+  const ingredients = new Set(['LT039', 'LT103', 'LT065', 'LT034']);
   const crafted = { gold: 165, actions: 3, stock: 0,
-    inventory: [{ key: 'equipment:EQ006', kind: 'equipment', id: 'EQ006', qty: 1 }],
+    inventory: [...payment.inventory.filter(row => !ingredients.has(row.id)),
+      { key: 'equipment:EQ006', kind: 'equipment', id: 'EQ006', qty: 1 }],
     discard: ['LT039', 'LT039', 'LT039', 'LT103', 'LT065', 'LT034', 'LT034'] };
   await expect.poll(inspectSword).toEqual(crafted);
   await page.evaluate(() => { const save = buildSaveFile('Flaming Longsword'); applyLoadedSave(save); lobbyClose(); });
@@ -159,9 +161,11 @@ craftTest('CR035 spends the printed materials for a stocked Flaming Longsword', 
 
   await seed(page, server, { flamingSword: true, stock: false });
   const depleted = await openRecipe(page, 'CR035', 'Flaming Longsword');
+  const unavailable = await inspectSword();
+  expect(unavailable).toMatchObject({ gold: 300, stock: 0 });
   await expect(depleted).toContainText('requires its one available card in the Epic Equipment Deck');
   await expect(depleted.getByRole('button', { name: 'Craft', exact: true })).toBeDisabled();
-  expect(await inspectSword()).toEqual({ ...payment, stock: 0 });
+  expect(await inspectSword()).toEqual(unavailable);
 });
 
 craftTest('CR123 spends both stocked Arcane Resin copies earned at Crystal Fault', async ({page,server})=>{

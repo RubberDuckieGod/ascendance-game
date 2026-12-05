@@ -1504,6 +1504,9 @@ test('CR035 room transfers one stocked Flaming Longsword at an authorized High F
   assert.equal(accepted.data.result.goldSpent, 135);
   assert.equal((await aldric.command(command)).data.duplicate, true);
   const peer = await lyra.state(), saved = JSON.parse(await fs.readFile(file, 'utf8')).state;
+  for (const player of players) player.socket.terminate();
+  await stopHost(host);
+  host = await startHost(dir, port);
   const restored = await connect(port, 'Aldric', aldric.token);
   players.push(restored);
   for (const {game: state} of [peer.data, saved, (await restored.state()).data]) {
