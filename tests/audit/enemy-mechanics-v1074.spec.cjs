@@ -821,6 +821,73 @@ for(const multi of [true,false])test(`${multi?'Room':'Solo'}: EQ116 Channel adds
  }finally{await room.close()}
 });
 
+for(const [hero,id,title,multi,grouped] of [
+ ['Malachar','H011-007','Arc Lightning',true,true],
+ ['Lucien','H015-004','Flashing Blades',false,true],
+ ['Malachar','H011-003','Scorching Ray',false,false],
+])test(`${multi?'Room':'Solo'}: EQ116 Channel counts ${title} by its printed number of Attacks`,async({browser},info)=>{
+ const room=await setup(browser,{party:multi?[hero,'Aldric']:[hero],
+  equipped:{[hero]:{Weapon:'EQ116'}},turnActions:{[hero]:5},cards:{[hero]:[id]},
+  enemies:['Channel First Raider','Channel Second Raider'].map(name=>({
+   id:'E001',key:hero==='Lucien'?'0,0':'1,0',patch:{name,hp:45,max:45},
+  })),
+ },multi);
+ const [owner,peer]=room.pages;
+ const read=page=>page.evaluate(hero=>{
+  const body=runtimeHeroState(hero);
+  return {actions:body.actions,round:g.round,weapon:g.equipped[hero].Weapon,
+   hand:body.hand.map(card=>card.uid),discard:body.discard.map(card=>card.uid),
+   hp:ascEnemyWorld1074.all(g).filter(({en})=>en.name.startsWith('Channel ')).map(({en})=>en.hp),
+   receipt:g.enemyRules1074?.receipts?.channelAttack1061?.[hero]??null,
+  };
+ },hero);
+ const clicks=[];
+ owner.removeAllListeners('dialog');
+ owner.on('dialog',dialog=>{
+  const message=dialog.message();
+  if(dialog.type()==='confirm')return /Attack a second different Enemy/.test(message)?dialog.accept():dialog.dismiss();
+  if(dialog.type()!=='prompt')return dialog.dismiss();
+  const name=clicks.length?'Channel Second Raider':'Channel First Raider';
+  const line=message.split(/\n|\\n/).find(option=>option.includes(name));
+  if(line)clicks.push(name);
+  return dialog.accept(line?.split('.')[0]||'1');
+ });
+ try{
+  const initial=await read(owner);
+  expect(initial).toMatchObject({actions:5,weapon:'EQ116',hp:[45,45],receipt:null});
+  await owner.evaluate(()=>{
+   const world=ascEnemyWorld1074,damage=world.damageEnemy;
+   enemyAudit1074.channelHits=[];
+   world.damageEnemy=function(game,enemy,amount,attack){
+    const result=damage.apply(this,arguments);
+    if(attack.isAttack&&enemy.name.startsWith('Channel '))enemyAudit1074.channelHits.push({
+     name:enemy.name,cardId:attack.equipmentCard1061,claim:attack.channelAttack1061,amount,damage:result.damage,
+    });
+    return result;
+   };
+  });
+  const button=owner.locator('#runtimeHeroHand').getByRole('button',{name:new RegExp(title)});
+  await expect(button).toBeEnabled();
+  await button.evaluate(element=>element.click());
+  const captured=()=>owner.evaluate(()=>enemyAudit1074.channelHits);
+  await expect.poll(captured).toHaveLength(2);
+  const hits=await captured();
+  expect(hits.map(hit=>hit.cardId)).toEqual([id,id]);
+  expect(hits[0].claim).toMatchObject({cardUid:initial.hand[0],round:initial.round});
+  const base=hits[0].claim.withoutBonus;
+  expect(hits.map(hit=>hit.damage)).toEqual([base+1,base+Number(grouped)]);
+  if(grouped)expect(hits[1].claim).toMatchObject({cardUid:initial.hand[0],round:initial.round});
+  else expect(hits[1].claim).toBeUndefined();
+  const result={actions:3,round:initial.round,discard:[initial.hand[0]],hp:hits.map(hit=>45-hit.damage),
+   receipt:{round:initial.round,cardUid:initial.hand[0]}};
+  await expect.poll(()=>read(owner)).toMatchObject(result);
+  if(peer)await expect.poll(()=>read(peer)).toMatchObject(result);
+  await reload(room);
+  await expect.poll(()=>read(owner)).toMatchObject(result);
+  await info.attach('channel-card-attack-native',{body:JSON.stringify({initial,result,hits,clicks},null,2),contentType:'application/json'});
+ }finally{await room.close()}
+});
+
 for(const multi of [true,false])test(`${multi?'Room':'Solo'}: EQ121 Kindled Focus follows Malachar’s first damaging Fire Hero card`,async({browser},info)=>{
  const hero='Malachar',cards=multi?['H011-001','H011-001']:['H011-003','H011-001'];
  const room=await setup(browser,{party:multi?[hero,'Aldric']:[hero],startingWeapon:hero,turnActions:{Malachar:5},

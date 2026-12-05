@@ -96,8 +96,15 @@
   if(!target)return {error:'Rampage’s redirect must target a different visible Enemy at the destination.'};
   const etching=physical&&A.etchedWeaponAttack?.(g,h,{tileKey:target.key,basic:true});
   if(etching)hit.etchedWeapon1061=etching;
+  const paidCard=!basic&&weaponId==='EQ116'&&body.discard?.find(card=>card.id===cardId&&card.uid===progress.cardUid);
+  const channel=paidCard&&W.channelAttack(g,h,{...paidCard,speed:'Action',category:'Attack'},hit);
+  if(channel){
+   W.takeChannelAttack(g,h,channel,hit.eventId);
+   context.log?.(`Arcane Channeling Staff — Channel: +${channel.bonus} Attack.`);
+  }
   const exposed=S.has(target.en,'Exposed'),marked=S.has(target.en,'Marked')&&Number(target.en.markedUntilRound||0)>=g.round;
-  const value=A.resolve(g,h,{key:target.key},{enemy:target.en}).attackValue+(basic?0:2)+Number(exposed)+Number(exposed&&!!g.shadowSignal)+Number(marked);
+  const value=A.resolve(g,h,{key:target.key},{enemy:target.en}).attackValue+(basic?0:2)+(channel?.bonus||0)+
+   Number(exposed)+Number(exposed&&!!g.shadowSignal)+Number(marked);
   const armor=W.encounterPiercingArmor(g,target.en,hit,Math.max(0,Number(target.en.armor||0)+Number(S.has(target.en,'Guarded'))+W.enemyArmor(g,target.en,hit)));
   const hpBefore=Number(target.en.hp);
   const result=W.damageEnemy(g,target.en,Math.max(1,value-armor-W.enemyAttackPenalty(g,target.en,hit)),hit,

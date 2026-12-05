@@ -8412,7 +8412,16 @@ if(typeof addHeroCondition==='function'){
      if(['H011-020','H012-020','H013-020','H014-020','H015-020'].includes(id)&&usedOnce(c))return false;
      if(id==='H011-003'){for(let i=0;i<2;i++){q=chooseEnemy(h,3,`${c.name}: Attack ${i+1}`);if(q)atk(h,c,q,1)}return true}
      if(id==='H011-004'){q=chooseEnemy(h,3,c.name);if(!q)return false;atk(h,c,q,2);let q2=chooseEnemy(h,3,`${c.name}: second target`,q.t,q.en);if(q2)atk(h,c,q2,1);return true}
-     if(id==='H012-004'){q=chooseEnemy(h,0,`${c.name}: first Enemy`);if(!q)return false;atk(h,c,q,1);let more=livingEnemies(tileAtHero(h)).filter(en=>en!==q.en);if(more.length&&confirm(`${c.name}: Attack a second different Enemy with +1 Attack?`)){let q2=chooseEnemy(h,0,`${c.name}: second Enemy`,null,q.en);if(q2)atk(h,c,q2,1)}return true}
+     if(['H012-004','H015-004'].includes(id)){
+       q=chooseEnemy(h,0,`${c.name}: first Enemy`);if(!q)return false;
+       const first=q.en;
+       atk(h,c,q,1);
+       if(livingEnemies(tileAtHero(h)).some(en=>en!==first)&&confirm(`${c.name}: Attack a second different Enemy with +1 Attack?`)){
+         const next=chooseEnemy(h,0,`${c.name}: second Enemy`,null,first);
+         if(next)atk(h,c,next,1);
+       }
+       return true;
+     }
      if(['H011-005','H011-007','H011-017','H013-008','H014-004','H016-008'].includes(id)){let rr=id.startsWith('H011')?3:2;t=chooseLocation(h,rr,c.name,true);if(!t)return false;qs=livingEnemies(t.t).map(en=>({en,t:t.t,dist:t.d}));let bb={'H011-005':3,'H011-007':1,'H011-017':5,'H013-008':1,'H014-004':1,'H016-008':1}[id]||0;if(id==='H011-007')qs=qs.slice(0,3);area(h,c,qs,bb);if(id==='H011-017')damageHeroBy(h,2,'Meteor');return true}
      if(id==='H011-006'){qs=[];for(const z of locationsWithin(h,1,true))for(const en of livingEnemies(z.t))qs.push({en,t:z.t,dist:z.d});area(h,c,qs,2);return true}
      if(['H011-008','H012-008','H012-019','H016-006'].includes(id)){

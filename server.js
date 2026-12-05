@@ -1950,6 +1950,8 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice}={}){
   if(mastersHuntPlan.error)return mastersHuntPlan;
  }
  const log=message=>{const history=trial.adventureLog??=[];history.unshift(message);history.length=Math.min(history.length,250)};
+ const channelTargets=new Set();
+ let channelTile;
  const afterHeroDamage=(game,enemy,wearer,hpBefore,hpAfter)=>{
   if(game.phase!=='Hero Phase'||game.campaign?.downtime||game.campaign?.campaignEnded||
      game.equipped?.[wearer]?.Armor!=='EQ090'||hpBefore<=hpAfter||!enemy.roomEnemyId3301||
@@ -2224,25 +2226,52 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice}={}){
   const channel=attack.channelAttack1061;
   if(channel!==undefined){
    const {hand,discard}=heroCardZones3310(trial,hero);
-   const card=[...hand,...discard].find(row=>row.id===attack.equipmentCard1061&&row.uid===channel?.cardUid);
-   const plan=enemyWorld1074.channelAttack(trial,hero,card,attack);
+   const ownCharge=enemyWorld1074.recklessAssaultOwnGrant(hero,attack.grant)&&attack.grant.cardUid===channel?.cardUid;
+   const source=ownCharge?heroicCharge1061.cardId:attack.equipmentCard1061;
+   const card=paidFinaleStrike&&finaleCard.uid===channel?.cardUid?finaleCard:
+    [...hand,...discard].find(row=>row.id===source&&row.uid===channel?.cardUid);
+   const paidFinale=paidFinaleStrike&&card?.uid===finaleCard.uid;
+   const group=enemyWorld1074.channelSingleAttack(card?.id);
+   const plan=enemyWorld1074.channelAttack(trial,hero,card,attack,{
+    ownCharge,finaleId:paidFinale?finale.id:undefined,groupId:group?cmd.id:undefined,
+   });
    const payment=store.heroActionSpends?.[hero],freeCard=timeStopCard||realityCard;
    const parallel=!freeCard&&plan&&hand.includes(card)&&runicVaelisParallel1061(trial,hero,card);
    const freeParallel=parallel&&runicVaelisPrice1061(trial,hero,card,{parallel:true})===0;
-   const free=freeParallel||!!card&&freeCard?.uid===card.uid;
+   const paidHunt=mastersHuntPlan&&card?.uid&&attack.mastersHunt1061===card.uid&&
+    (eventIndex===mastersHuntPlan.primary||mastersHuntPlan.followIndices.includes(eventIndex));
+   const driving=attack.drivingAssault1061&&drivingAssault1061.current(trial,hero);
+   const paidDriving=driving?.stage==='attack'&&driving.id===attack.drivingAssault1061.moveId&&driving.cardUid===card?.uid;
+   const approvedPayment=plan?.continuation||ownCharge||paidHunt||paidFinale||paidDriving||freeParallel||!!card&&freeCard?.uid===card.uid;
    const bonus=plan&&channel&&enemyWorld1074.roundAttackBonusDamage(incoming,channel,Number(!!quiver),plan.bonus);
+   const {selectedEnemyId}=channel??{};
    if(!plan||!channel||bonus===null||trial.roomAuthority3300?.turnHero!==hero||
-      !isDeepStrictEqual(channel,{cardUid:plan.cardUid,round:plan.round,minimum:channel.minimum,withoutBonus:channel.withoutBonus})||
-      !free&&(payment?.activation!==enemyGrantActivation1074(trial,hero)||!(payment.channelAttackPaid1061>0)))
+      !isDeepStrictEqual(channel,{cardUid:plan.cardUid,round:plan.round,minimum:channel.minimum,
+       withoutBonus:channel.withoutBonus,...(group&&selectedEnemyId?{selectedEnemyId}:{})})||
+      !approvedPayment&&(payment?.activation!==enemyGrantActivation1074(trial,hero)||!(payment.channelAttackPaid1061>0)))
     return {error:'Channel needs the equipped Staff and this Hero’s paid Attack card using its Weapon Bonus.'};
-   if(!free)payment.channelAttackPaid1061--;
+   if(group){
+    const selectedId=selectedEnemyId??id,selected=enemyMap3301(trial).get(selectedId);
+    if(!selected||Number(selected.enemy.hp)<=0||statusRules33627.isConcealed(selected.enemy)||
+       channelTargets.size>=group.targets||channelTargets.has(selectedId)||channelTile&&channelTile!==selected.tileKey)
+     return {error:'This Channel Attack needs distinct selected Enemies in the same printed Location.'};
+    const ctx=enemyWorld1074.context(trial,selected.enemy);
+    const origin=enemyWorld1074.key(statusRules33627.position(trial,hero));
+    const guard=enemyWorld1074.A.redirectTarget(ctx,{isAttack:true}).redirectUid;
+    if(enemyWorld1074.B.distance(ctx,origin,selected.tileKey)>group.range||
+       (guard?enemyWorld1074.find(trial,guard,false)?.en:selected.enemy)!==q.enemy)
+     return {error:'This Channel Attack needs a target in its printed range or that target’s Bodyguard.'};
+    channelTargets.add(selectedId);
+    channelTile=selected.tileKey;
+   }
+   if(!approvedPayment)payment.channelAttackPaid1061--;
    if(freeParallel){
     etchedPaidCards.add(card.uid);
     vaelisParallelCasts.set(card.uid,parallel);
    }
    channelBonus=plan.bonus;damage+=bonus;
    enemyWorld1074.takeChannelAttack(trial,hero,plan,eventId);
-   log(`Arcane Channeling Staff — Channel: +${channelBonus} Attack.`);
+   if(!plan.continuation)log(`Arcane Channeling Staff — Channel: +${channelBonus} Attack.`);
   }
   const claimedBow=attack.livingArrow1061;
   let bow=null;

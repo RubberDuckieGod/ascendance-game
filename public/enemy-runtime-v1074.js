@@ -25,6 +25,7 @@ const pending=[],openActivations=new WeakSet(),hpGuards=new WeakMap(),objectiveG
 const enemyTurns=[],enemyTurnHistory1061=new WeakMap();
 function heroStats(h){const gg=G(),b=S.body(gg,h),row=globalThis.ascHeroStats33628?.get(h,num(gg.levels?.[h],1))||{};return {attack:baseAttack[h]?num(baseAttack[h](),row.attack):num(row.attack)+num(window.equipmentAttack?.(h)),armor:baseArmor[h]?num(baseArmor[h](),row.armor):num(row.armor)+num(window.equipmentArmor?.(h)),maxHp:window.heroMaxHp?.(h)||S.maxHp(gg,h),range:num(window.heroWeaponRange?.(h),h==='Rowan'?2:0),role:typeof HERO_RUNTIME_DATA!=='undefined'?HERO_RUNTIME_DATA[h]?.class||h:h}}
 let kindledCast1061=null;
+let channelCast1061=null;
 function options(extra={}){return {heroStats,filterEffects,move:true,defer:deferEnemyEffect1061,log:message=>window.log?.(message),
  concussiveStrike:!boundObjectiveRoom()||online()&&G()?.phase==='Hero Phase'&&!immediateWorker,
  sunderingBlow:!boundObjectiveRoom()||online()&&G()?.phase==='Hero Phase'&&!immediateWorker,
@@ -131,6 +132,7 @@ function withEtchedCardContinuation(h,card,en,previous,resolve){
  try{return resolve()}finally{heroAttack=old}
 }
 const fletchingFrames=new WeakMap(),deepQuiverFrames=new WeakMap(),livingArrowFrames=new WeakMap(),channelAttackFrames=new WeakMap();
+const channelSelectedEnemies=new WeakMap();
 const pendingFletching=new Set(),pendingGoblinbaneOil=new Set(),goblinbaneSources=new WeakMap();
 const recklessAssaultOffered=new WeakSet();
 function chooseRecklessAssault(game,en,event){
@@ -263,17 +265,26 @@ function incoming(en,amount,opts={},phaseBloodletterRolls){
   const channelReaction=overwatchCard||(postDamageStrike?.enemy===en&&!postDamageStrike.receipt?postDamageStrike.card:null)||
    (braceStrike?.enemy===en&&!braceStrike.receipt?braceStrike.card:null)||
    (!event.equipmentRider1061&&!uncannyStrike?.receipt?uncannyStrike?.card:null);
+  const ownCharge=heroicChargeBasicActor==='Aldric'&&event.attackerId==='Aldric'?Charge.current(gg):null;
+  const chargeCard=ownCharge?.stage==='attack'&&gg.heroDiscard?.find(card=>card.id===Charge.cardId&&card.uid===ownCharge.cardUid);
+  const channelCard=chargeCard||channelAttackFrames.get(heroAttack);
+  const finaleId=channelCard?.id==='H015-020'&&globalThis.ascHealingSummons33627?.playingPerfectFinaleAttack()?
+   globalThis.ascHealingSummonsRules33627?.perfectFinaleReceipt(gg,event.attackerId)?.id:undefined;
+  const groupId=channelCast1061?.game===gg&&channelCast1061.hero===event.attackerId&&
+   channelCast1061.cardUid===channelCard?.uid?channelCast1061.id:undefined;
   const channel=weaponBasis&&(channelReaction?W.channelReactionAttack(gg,event.attackerId,channelReaction,event):
-   W.channelAttack(gg,event.attackerId,channelAttackFrames.get(heroAttack),event));
+   W.channelAttack(gg,event.attackerId,channelCard,event,{ownCharge:!!chargeCard,finaleId,groupId}));
   if(channel&&(!roomBound||online()&&mpJoinReady&&en.roomEnemyId3301)){
    const {minimum,withoutBonus}=weaponBasis;
    const quiverBonus=Number(!!event.deepQuiver1061);
    const damage=W.roundAttackBonusDamage(baseAmount,weaponBasis,quiverBonus,channel.bonus);
    if(damage!==null){
     channelDamageApplied=damage;amount+=damage;channelBonus=channel.bonus;
-    event.channelAttack1061={round:channel.round,cardUid:channel.cardUid,minimum,withoutBonus:withoutBonus+(channelReaction?quiverBonus:0)};
+    const selectedEnemyId=groupId&&channelSelectedEnemies.get(heroAttack);
+    event.channelAttack1061={round:channel.round,cardUid:channel.cardUid,minimum,
+     withoutBonus:withoutBonus+(channelReaction?quiverBonus:0),...(selectedEnemyId?{selectedEnemyId}:{})};
     W.takeChannelAttack(gg,event.attackerId,channel,event.eventId);
-    log(`Arcane Channeling Staff — Channel: +${channelBonus} Attack.`);
+    if(!channel.continuation)log(`Arcane Channeling Staff — Channel: +${channelBonus} Attack.`);
    }
   }
   const shared=globalThis.ascHealingSummonsRules33627;
@@ -2510,7 +2521,7 @@ function timeStopUtilityClaim1061(hero,zones){
 }
 function runicCardCombatPending(){
  return realityPlay1061?.game===G()||timeStopPlay1061?.game===G()||
-  arcaneMissilePlay1061?.game===G()||
+  arcaneMissilePlay1061?.game===G()||channelCast1061?.game===G()||
   activeRunicCardPlays.size>0&&G()?.pendingEnemyEvents1074?.some(event=>event.attack?.etchedWeapon1061)===true;
 }
 function arcaneMissileDamage1061(hero,card,original,target){
@@ -2746,7 +2757,10 @@ function wrapAttack(name,identify){
   if(name==='playCard'&&aldricLocalStrikeClaims1061[info.card?.id]&&info.card.uid)frame.aldricLocalCard1061=info.card;
   if(name==='playCard'&&info.card?.id==='H001-005')frame.drivingAssaultCard1061=globalThis.ascAldricDrivingAssault1061?.current(G());
   if(info.enemy){
+   const selectedEnemy=info.enemy;
    const en=redirect(info.enemy,frame);if(!en)return false;
+   if(en!==selectedEnemy&&selectedEnemy.roomEnemyId3301&&W.channelSingleAttack(printedId))
+    channelSelectedEnemies.set(frame,selectedEnemy.roomEnemyId3301);
    info.replace?.(en);frame.targetUid=W.uid(G(),en);
    frame.ranged=W.key(S.position(G(),info.hero))!==W.find(G(),en)?.key;frame.melee=!frame.ranged;
    frame.equipmentMelee1061=!!frame.equipmentBasic1061||S.meleeAttackSource(printed??info.card,frame.ranged);
@@ -2768,7 +2782,12 @@ function wrapAttack(name,identify){
   if(oilSource)goblinbaneSources.set(frame,oilSource);
   const playedCard=legacyEtchedCards.get(info.hero);
   const equippedCard=info.card||(playedCard?.id===printed?.['Card ID']&&playedCard?.uid?playedCard:null);
-  if(primaryWeapon==='EQ116'&&equippedCard?.uid)channelAttackFrames.set(frame,equippedCard);
+  if(primaryWeapon==='EQ116'&&equippedCard?.uid){
+   const driving=frame.drivingAssaultCard1061;
+   const paidDriving=driving?.cardUid===equippedCard.uid&&G().heroDiscard?.find(card=>
+    card.id===equippedCard.id&&card.uid===driving.cardUid);
+   channelAttackFrames.set(frame,paidDriving||equippedCard);
+  }
   const namedBasic=['Basic Attack','Heroic Charge — Aldric basic Attack','Brace counterattack','Uncanny Reflexes counterattack'].includes(info.label);
   const priorEtching=prior?.attackerId===info.hero?etchedWeaponFrames.get(prior):null;
   const equippedWeapon=G()?.equipped?.[info.hero]?.Weapon;
@@ -3699,8 +3718,13 @@ function install(){
   kindledCast1061=W.kindledFocusReady(game,hero)&&W.fireHeroCard(card)&&card.speed==='Action'&&
    cardHand(hero).some(held=>held.id===card.id&&held.uid===card.uid)?
     {game,hero,cardId:card.id,proof:{cardUid:card.uid,castId:crypto.randomUUID()}}:null;
+  const priorChannel=channelCast1061;
+  channelCast1061=W.channelSingleAttack(card.id)&&S.wearWeapon(game,hero,'EQ116')&&card.speed==='Action'&&
+   cardHand(hero).some(held=>held.id===card.id&&held.uid===card.uid)?
+    {game,hero,cardUid:card.uid,id:crypto.randomUUID()}:null;
   const finish=()=>{
    kindledCast1061=priorKindled;
+   channelCast1061=priorChannel;
    const roomMissile=arcaneMissile&&game.pendingWeaponAttack33621?.arcaneMissile1061?.cardUid===card.uid;
    unverifiedEtchingCardCosts.delete(key);
    activeRunicCasts.delete(key);
