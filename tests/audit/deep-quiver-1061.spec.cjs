@@ -187,12 +187,14 @@ test('Room Hunter’s Shot proves its held card and adds Deep Quiver before cano
   const state=await owner.evaluate(arena,{...opts,online:true});fs.writeFileSync(file,JSON.stringify({room:code,state}));
   await join(owner,code,'Rowan');await join(peer,code,'Lyra');
   const before=await read(peer,opts);
-  const shot=owner.locator('#runtimeHeroHand').getByRole('button',{name:/Hunter.s Shot/});
+  const held=await owner.evaluate(()=>runtimeHeroState('Rowan').hand.filter(card=>card.id==='H005-001').map(card=>card.uid));
+  const shot=owner.locator('#runtimeHeroHand').getByRole('button',{name:/Hunter.s Shot/}).first();
   await expect(shot).toBeEnabled();await shot.evaluate(button=>button.click());
   await expect.poll(()=>commands.find(cmd=>cmd.enemyEvents1074.some(event=>event.attack?.deepQuiver1061?.cardId==='H005-001'))).toBeTruthy();
   const command=commands.find(cmd=>cmd.enemyEvents1074.some(event=>event.attack?.deepQuiver1061?.cardId==='H005-001'));
   await expect.poll(()=>replies.find(reply=>reply.data.id===command.id)?.type).toBe('COMBAT_COMMAND_ACK');
   const strike=command.enemyEvents1074.find(event=>event.attack?.deepQuiver1061);
+  expect(held).toContain(strike.attack.deepQuiver1061.cardUid);
   await expect.poll(()=>read(peer,opts)).toMatchObject({hp:before.hp-strike.incoming-1,actions:2,receipt:{weaponId:'EQ045'}});
   const saved=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
   expect(saved.deepQuiver1061.Rowan.eventId).toEqual(strike.attack.eventId);

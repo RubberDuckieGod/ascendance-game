@@ -340,8 +340,11 @@ test('Bloomward Formula: Q038 pays for the solo Ingredient and the Formula ignor
  if(await proceed.isVisible())await proceed.click({timeout:8000});
  const firstVisit=page.locator('#firstVisitDialog1061[open]');
  const decline=firstVisit.getByRole('button',{name:/^(Decline this feature|No eligible option — continue)$/});
- if(await decline.isVisible())await decline.click({timeout:8000});
- await page.locator('#questTransition').getByRole('button',{name:/^Begin Q039/}).click({timeout:8000});
+ const begin=page.locator('#questTransition').getByRole('button',{name:/^Begin Q039/});
+ await expect(async()=>{
+  if(await decline.isVisible())await decline.click({timeout:1500});
+  await begin.click({timeout:1200});
+ }).toPass({timeout:15000});
  await page.locator('#questNarrativeBegin3341').click({timeout:8000});
  await expect.poll(()=>page.evaluate(()=>({quest:g.campaign.currentQuest,phase:g.phase,ended:g.campaign.campaignEnded})),{timeout:9000})
   .toMatchObject({quest:'Q039',phase:'Hero Phase'});
