@@ -5762,7 +5762,7 @@ function preserveCraftingDefeats1061(current,next){
   else delete campaign[field];
  }
 }
-function mergeCanonicalDowntime33622(r,incoming,{phaseResult=false,freshAttempt=false,startingQ005=false,roundEnd=false,q004ChiefDefeat,spiritWolf}={}){
+function mergeCanonicalDowntime33622(r,incoming,{phaseResult=false,freshAttempt=false,startingQ005=false,questOpening=false,roundEnd=false,q004ChiefDefeat,spiritWolf}={}){
  const current=gameFromRoom3300(r),next=incoming?.game;if(!current||!next)return incoming;
  delete next[arcaneBarrier1061.proofField];
  delete next[spellReflection1061.proofField];
@@ -5912,7 +5912,10 @@ function mergeCanonicalDowntime33622(r,incoming,{phaseResult=false,freshAttempt=
  lightingLoot1061.preserve(freshAttempt?null:current,next);
  whetstone1061.preserve(freshAttempt?null:current,next);
  if(current.worldEventAuthority33627)next.worldEventAuthority33627=clone3301(current.worldEventAuthority33627);else delete next.worldEventAuthority33627;
- if(current.relicShardQuest33612)next.relicShardQuest33612=clone3301(current.relicShardQuest33612);else delete next.relicShardQuest33612;
+ if(!questOpening){
+  questTransition33626.preserveAscendanceTokens(current,next);
+  if(current.relicShardQuest33612)next.relicShardQuest33612=clone3301(current.relicShardQuest33612);else delete next.relicShardQuest33612;
+ }
  for(const field of ['downtimeActivityToken3252','downtimeActivities3252','researchPrep3252']){
   if(Object.prototype.hasOwnProperty.call(current.campaign||{},field))next.campaign[field]=clone3301(current.campaign[field]);else delete next.campaign[field];
  }
@@ -6302,9 +6305,9 @@ function commitQuestTransition33626(r,rn,ws,cmd){
  const prepared=questTransition33626.validate(g,cmd.state,cmd);if(prepared.error)return prepared;
  ensureCombatStore3301(r);ensureHeroStore3303(r);ensureResourceStore3310(r);ensureExploreStore3305(r);ensurePhaseStore3311(r);
  const old={latestState:r.latestState,turnAuthority3300:r.turnAuthority3300,phaseTxn3320:r.phaseTxn3320,explorePending3305:r.explorePending3305,explorePendingHydrated3307:r.explorePendingHydrated3307,snareLocations33622:r.snareLocations33622,heroSeq3303:r.heroSeq3303,combatSeq3301:r.combatSeq3301,resourceSeq3310:r.resourceSeq3310,exploreSeq3305:r.exploreSeq3305,phaseSeq3311:r.phaseSeq3311,legacyPatchSeq3322:r.legacyPatchSeq3322,revision:r.revision};
- const setupPerks=clone3301(prepared.state.game.campaign.repPerks3360),setupShard=clone3301(prepared.state.game.relicShardQuest33612),setupWounds=clone3301(prepared.state.game.campaign.wound1062);
+ const setupPerks=clone3301(prepared.state.game.campaign.repPerks3360),setupWounds=clone3301(prepared.state.game.campaign.wound1062);
  const setupStash=clone3301(prepared.state.game.campaign.partyStash1061);
- const state=mergeCanonicalDowntime33622(r,prepared.state,{startingQ005:prepared.quest==='Q005'}),next=state.game;
+ const state=mergeCanonicalDowntime33622(r,prepared.state,{startingQ005:prepared.quest==='Q005',questOpening:true}),next=state.game;
  healingSummons33627.preserveRallyingPresence(null,next,{freshAttempt:true});
  healingSummons33627.preserveDivineResolve(null,next,{freshAttempt:true});
  mechanics33621.preserveSaintIcon(null,next,{freshAttempt:true});
@@ -6342,7 +6345,6 @@ function commitQuestTransition33626(r,rn,ws,cmd){
  if(setupWounds)next.campaign.wound1062=setupWounds;else delete next.campaign.wound1062;
  statusRules33627.woundReconcile(next);
  encounterEffects1070.setupForestShrine(g,next,prepared.replacements);
- if(setupShard)next.relicShardQuest33612=setupShard;else delete next.relicShardQuest33612;
  for(const field of ['campaignOwner32729','campaignOwnerName32729']){if(Object.prototype.hasOwnProperty.call(old.latestState,field))state[field]=clone3301(old.latestState[field]);else delete state[field];if(Object.prototype.hasOwnProperty.call(g,field))next[field]=clone3301(g[field]);else delete next[field]}
  next.heroOwners32724={...(r.heroOwners32724||{})};state.heroOwners32724={...(r.heroOwners32724||{})};state.adventureStarted32723=true;next.adventureStarted32723=true;
  next.mechanicsProcessed33621=clone3301(g.mechanicsProcessed33621||[]);next.extraTurns33621={used:mechanics33621.carryExtraTurnUses(g),active:{}};

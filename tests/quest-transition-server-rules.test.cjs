@@ -36,7 +36,11 @@ test('actual server commits/rebases/persists next Quest atomically and refuses f
   at=a.send('QUEST_TRANSITION_33626',cmd);const duplicate=await a.wait(at,m=>m.type==='QUEST_TRANSITION_ACK_33626');assert.equal(duplicate.data.duplicate,true);assert.equal(duplicate.data.turn.turnHero,'Rowan');assert.equal(duplicate.data.state.game.heroRuntimeStates.Rowan.hp,9);assert.equal(duplicate.data.state.game.gold,75);
   const oldPatch=clone(duplicate.data.state);oldPatch.game.campaign.currentQuest='Q003';at=a.send('GAME_PATCH_3322',{baseRevision:duplicate.revision,state:oldPatch,questEpoch33626:1});assert.match((await a.wait(at,m=>m.type==='GAME_PATCH_REJECTED_3322')).data.reason,/atomic Quest transition/);
   const stripped=clone(duplicate.data.state);delete stripped.game.questTransitionAuthority33626;delete stripped.game.startingHealingPotionsInitialized;delete stripped.game.startingPotionRosterFix3233;delete stripped.game.relicShardQuest33612;delete stripped.game.campaign.repPerks3360;delete stripped.game.craftedSpecials;
+  delete stripped.game.campaign.usesAscendanceTokens;
+  delete stripped.game.campaign.ascendanceTokens;
   at=a.send('GAME_PATCH_3322',{baseRevision:duplicate.revision,state:stripped,questEpoch33626:1});const kept=await a.wait(at,m=>m.type==='STATE');assert.equal(kept.data.game.startingHealingPotionsInitialized,true);assert.equal(kept.data.game.startingPotionRosterFix3233,true);assert.deepEqual(kept.data.game.inventory.Garruk,before.game.inventory.Garruk);assert.equal(kept.data.game.questTransitionAuthority33626.epoch,1);assert.equal(kept.data.game.relicShardQuest33612['Q002:2:0'],true);assert.equal(kept.data.game.campaign.repPerks3360.quest.Q002.startPerks3360,true);
+  assert.equal(kept.data.game.campaign.usesAscendanceTokens,true);
+  assert.equal(kept.data.game.campaign.ascendanceTokens,8);
   assert.deepEqual(kept.data.game.craftedSpecials,craftedArtifacts);
   at=a.send('RESOURCE_COMMAND',{id:'OLD-AFTER-PATCH',hero:'Rowan',round:1,questEpoch33626:0,resources:{gold:999}});assert.match((await a.wait(at,m=>m.type==='RESOURCE_COMMAND_REJECTED')).data.reason,/Quest changed/);
   for(const type of ['LEAVE_PARTY','SET_AWAY']){at=a.send(type,{hero:'Garruk',state:before,questEpoch33626:0});assert.match((await a.wait(at,m=>m.type===type+'_REJECTED')).data.reason,/Quest changed/)}
