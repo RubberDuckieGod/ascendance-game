@@ -242,14 +242,19 @@ function incoming(en,amount,opts={},phaseBloodletterRolls){
     log('Deep Quiver: +1 Weapon Bonus on this ranged Attack.');
    }
   }
-  const skirmishRound=weaponBasis?W.skirmishShotRound(gg,event.attackerId,event):null;
-  if(skirmishRound!==null){
+  const hexRound=weaponBasis?W.hexFocusRound(gg,event.attackerId,en,event):null;
+  const roundBonus=hexRound??(weaponBasis?W.skirmishShotRound(gg,event.attackerId,event):null);
+  if(roundBonus!==null){
    const {minimum,withoutBonus}=weaponBasis,priorBonus=Number(!!event.deepQuiver1061)+Number(preciseStrike);
-   const bonus=W.skirmishShotDamage(baseAmount,weaponBasis,priorBonus);
-   if(bonus!==null&&W.takeSkirmishShot(gg,event.attackerId,event)){
+   const bonus=W.roundAttackBonusDamage(baseAmount,weaponBasis,priorBonus);
+   if(bonus!==null){
     amount+=bonus;
-    event.skirmishShot1061={round:skirmishRound,minimum,withoutBonus};
-    log(W.skirmishShotMessage);
+    const quote={round:roundBonus,minimum,withoutBonus};
+    if(hexRound!==null){
+     W.takeHexFocus(gg,event.attackerId,en,event);event.hexFocus1061=quote;log(W.hexFocusMessage);
+    }else{
+     W.takeSkirmishShot(gg,event.attackerId,event);event.skirmishShot1061=quote;log(W.skirmishShotMessage);
+    }
    }
   }
   const shared=globalThis.ascHealingSummonsRules33627;
@@ -261,7 +266,7 @@ function incoming(en,amount,opts={},phaseBloodletterRolls){
    if(rowanAttack){
     const {enemyId,minimum,withoutBonus}=rowanAttack,armor=quiverDamage.armor;
     event.rowanQuarry1061={enemyId,withoutBonus,minimum,armor,basic:rowanBasic===true,...(rowanCard?{cardUid:source.card.uid}:{})};
-    const attackBonus=Number(!!event.deepQuiver1061)+Number(preciseStrike)+Number(!!event.skirmishShot1061);
+    const attackBonus=Number(!!event.deepQuiver1061)+Number(preciseStrike)+Number(!!(event.skirmishShot1061??event.hexFocus1061));
     amount=Math.max(minimum,withoutBonus+rowanAttack.adjustment+attackBonus+(piercing?.ignored||0));
    }
   }
@@ -2658,17 +2663,20 @@ function wrapAttack(name,identify){
   const cardUid=info.card?.uid||(held.length===1?held[0].uid:null)||
    (printedId===prior?.equipmentCard1061?prior?.equipmentCardUid1061:null);
   const primaryWeapon=G()?.equipped?.[info.hero]?.Weapon;
+  const basicAttack=name==='attack'||info.owlbearBasic1061===true||info.card?.id==='BASIC'||info.label==='Basic Attack';
   const wandBasic=['EQ070','EQ122'].includes(primaryWeapon)&&S.wearWeapon(G(),info.hero,primaryWeapon)&&
-   (name==='attack'||info.owlbearBasic1061===true||info.card?.id==='BASIC'||info.label==='Basic Attack');
+   basicAttack;
+  const hexwoodBasic=(basicAttack||!printedId&&prior?.attackerId===info.hero&&prior.weaponId==='EQ123')&&
+   gear?.basicDamageType(G(),info.hero)==='Shadow';
   const lightningCard=W.lightningHeroCard(info.card)||W.lightningHeroCard(printed);
   const piercingWeapon=primaryWeapon==='EQ053'||primaryWeapon==='EQ054'&&
    (info.weaponAttack===true||gear.crossbowCard(G(),info.hero,info.card)||['BASIC','BASIC-EQ'].includes(info.card?.id)||
     prior?.attackerId===info.hero&&prior.weaponId==='EQ054'||weaponCard(info.hero,info.card,info.label)===true&&!info.card);
   const frame={...(prior||{}),attackerId:info.hero,isAttack:true,
-   ...((wandBasic||piercingWeapon&&S.wearWeapon(G(),info.hero,primaryWeapon))?{weaponId:primaryWeapon}:{}),
+   ...((wandBasic||hexwoodBasic||piercingWeapon&&S.wearWeapon(G(),info.hero,primaryWeapon))?{weaponId:primaryWeapon}:{}),
    equipmentBasic1061:info.equipmentBasic,owlbearBasic1061:info.owlbearBasic1061===true,
    explosiveBoltIntent1061:name==='attack'&&explosiveBoltAttempt?.game===G()&&explosiveBoltAttempt.hero===info.hero,
-   equipmentCard1061:printedId??(wandBasic?'BASIC':undefined),
+   equipmentCard1061:printedId??(wandBasic||hexwoodBasic?'BASIC':undefined),
    kindledFocus1061:kindledCast1061?.game===G()&&kindledCast1061.hero===info.hero&&kindledCast1061.cardId===printedId&&
     (!cardUid||cardUid===kindledCast1061.proof.cardUid)?kindledCast1061.proof:undefined,
    ...(['EQ070','EQ122'].includes(primaryWeapon)&&lightningCard&&cardUid?{arcLightningCardUid1061:cardUid}:{}),
@@ -2676,11 +2684,11 @@ function wrapAttack(name,identify){
    consecrationClaim33627:info.hero==='Elara'&&globalThis.ascHealingSummonsRules33627?.isConsecratingAttack(printedId)&&info.card?.uid?{id:printedId,uid:info.card.uid}:undefined,
    ...(info.hero==='Garruk'&&printedId?.startsWith('H012-')&&cardUid?{relentlessFuryCard1061:cardUid}:{}),
    beganHidden:prior?.attackerId===info.hero?prior.beganHidden:S.has(S.body(G(),info.hero),'Hidden'),
-   weaponAttack:wandBasic||(['EQ006','EQ008','EQ009','EQ010','EQ024'].includes(G()?.equipped?.[info.hero]?.Weapon)||W.steelDaggerEquipped(G(),info.hero)||
+   weaponAttack:wandBasic||hexwoodBasic||(['EQ006','EQ008','EQ009','EQ010','EQ024'].includes(G()?.equipped?.[info.hero]?.Weapon)||W.steelDaggerEquipped(G(),info.hero)||
     W.vampiricLongsword(G(),info.hero)||globalThis.ascMaulOfTheMountain1061?.weapon(G(),info.hero))&&
     (info.weaponAttack??weaponCard(info.hero,info.card,info.label)??(prior?.attackerId===info.hero&&prior?.weaponAttack===true)),
    eventId:'HA1074-'+(++sequence),damageType:lightningCard||wandBasic?'Lightning':
-    /\bFire\b/i.test(String(info.card?.traits||info.card?.keywords||''))?'Fire':prior?.damageType||'Physical',
+    /\bFire\b/i.test(String(info.card?.traits||info.card?.keywords||''))?'Fire':hexwoodBasic?'Shadow':prior?.damageType||'Physical',
    ...(activeGrant?{grant:copy(activeGrant)}:{})};
   const mastersHunt=globalThis.ascHeroCardParity33611?.mastersHuntProof?.(info.hero);
   if(mastersHunt)frame.mastersHunt1061=mastersHunt;

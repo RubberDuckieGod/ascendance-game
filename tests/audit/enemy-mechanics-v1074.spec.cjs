@@ -70,7 +70,10 @@ function fixture(options={}){
   if(hero==='Aldric')g.hero={x:point[0],y:point[1]};else Object.assign(body,{x:point[0],y:point[1]});
   g.levels[hero]=options.heroLevels?.[hero]??1;g.xp[hero]=options.heroXp?.[hero]??0;
   const startingWeapon=g.equipped[hero]?.Weapon;
-  g.equipped[hero]={Weapon:options.startingWeapon===hero?startingWeapon:null,Offhand:null,Armor:null,Accessory:[],...options.equipped?.[hero]};g.inventory[hero]=[];
+  if(options.keepStartingEquipment!==hero){
+   g.equipped[hero]={Weapon:options.startingWeapon===hero?startingWeapon:null,Offhand:null,Armor:null,Accessory:[],...options.equipped?.[hero]};
+   g.inventory[hero]=[];
+  }
   for(const item of [g.equipped[hero].Weapon,g.equipped[hero].Armor]){
    if(!['EQ073','EQ019','EQ034','EQ090','EQ093'].includes(item))continue;
    const stock=g.equipmentDecks.Epic,index=stock.indexOf(item);
@@ -1595,6 +1598,55 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ126 native stock
   await attack.click();
   await expect.poll(read).toEqual({...first,hp:first.hp-expectedDamage,actions:first.actions-1});
   await info.attach('skirmish-shot-purchase-move-save',{body:JSON.stringify({ready,beforeMove,first,last:await read()},null,2),contentType:'application/json'});
+ }finally{await room.close()}
+});
+
+for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ123 native starter Wand, Grasping Dead and reload`,async({browser},info)=>{
+ test.setTimeout(60000);
+ const hero='Mordren',weapon='EQ123',room=await setup(browser,{quest:'Q003',party:multi?[hero,'Aldric']:[hero],actor:hero,
+  keepStartingEquipment:hero,turnActions:{[hero]:5},cards:{[hero]:['H014-017']},heroes:{Aldric:{key:'3,0'}},
+  tiles:{'0,0':{id:'L001',name:'Forest Path',terrain:'Forest'},'1,0':{id:'L007',name:'Campsite',terrain:'Forest'}},
+  enemies:[{id:'E025',key:'1,0',patch:{hp:35,max:35,move:0}}]},multi);
+ const [owner,peer]=room.pages;
+ const read=async()=>{
+  const game=multi?await canonical(peer):await owner.evaluate(()=>serializableGameState().game);
+  const body=game.heroRuntimeStates[hero],target=game.tiles['1,0'].enemies[0];
+  return {equip:game.equipped[hero].Weapon,stock:game.equipmentDecks.Common.filter(id=>id===weapon).length,
+   actions:body.actions,hp:target.hp,rooted:target.conditions.includes('Rooted'),round:game.round,
+   spent:game.enemyRules1074?.receipts?.hexFocus1061?.[hero]??null};
+ };
+ try{
+  const first=await read(),attack=owner.locator('#attack');
+  expect(first).toMatchObject({equip:weapon,actions:5,hp:35,rooted:false,spent:null});
+  expect(await owner.evaluate(()=>startingEquipmentFor('Veyra').Weapon)).toBe(weapon);
+  await expect(attack).toBeEnabled();await attack.click();
+  await expect.poll(read).toEqual({...first,hp:33,actions:4});
+  const grasp=owner.locator('#runtimeHeroHand').getByRole('button',{name:/Grasping Dead/});
+  await grasp.click();
+  await expect.poll(read).toEqual({...first,hp:33,actions:3,rooted:true});
+  await attack.click();
+  await expect.poll(read).toMatchObject({hp:30,actions:2,rooted:true,spent:{round:first.round,eventId:expect.any(String)}});
+  const used=await read();
+  if(multi){
+   const events=await owner.evaluate(()=>enemyAudit1074.commands.filter(row=>row.message.type==='COMBAT_COMMAND')
+    .flatMap(row=>row.message.data.enemyEvents1074||[]).filter(event=>event.attack?.isAttack));
+   expect(events).toHaveLength(2);
+   expect(events[0]).toMatchObject({incoming:2,afterDamage:2,attack:{weaponId:weapon,damageType:'Shadow'}});
+   expect(events[0].attack.hexFocus1061).toBeUndefined();
+   expect(events[1]).toMatchObject({incoming:2,afterDamage:3,attack:{weaponId:weapon,damageType:'Shadow',
+    eventId:used.spent.eventId,hexFocus1061:{round:first.round,minimum:1,withoutBonus:2}}});
+   await reload(room,0);
+  }else{
+   const file=await owner.evaluate(()=>buildSaveFile('Hex Focus spent'));
+   await owner.reload({waitUntil:'domcontentloaded'});
+   await owner.waitForFunction(()=>window.ascEnemyRuntime1074?.ready()&&window.ascStatus33627?.ready()&&window.ascPhaseSync33625?.ready());
+   await observe(owner);
+   await owner.evaluate(saved=>{lobbyClose();applyLoadedSave(saved)},file);
+  }
+  expect(await read()).toEqual(used);
+  await attack.click();
+  await expect.poll(read).toEqual({...used,actions:1,hp:28});
+  await info.attach('hexwood-starter-and-live-rooted-target',{body:JSON.stringify({first,used,last:await read()},null,2),contentType:'application/json'});
  }finally{await room.close()}
 });
 

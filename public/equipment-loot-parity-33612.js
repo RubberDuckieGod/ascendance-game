@@ -257,10 +257,12 @@ function baseExtraAttackMods(h,c,q,forBasic=false){
  const openingCut=globalThis.ascStatusRules33627?.takeOpeningCut(G(),h)||0;
  if(openingCut){bonus+=openingCut;notes.push('Opening Cut +3')}
  if(eq(h,'EQ121')&&!forBasic&&fireCard(c)&&damagingCard(c)&&!globalThis.ascEnemyRuntime1074?.handles(en)&&markCardOnce1085(h,c,'eq121'))post+=1
- if(eq(h,'EQ123')&&harmfulEnemy(en)&&markOnce(h,'eq123','round'))bonus+=1
  if(statusRules?.takeRootedStance(G(),h,equipmentSource?.equipmentMelee1061??statusRules.meleeAttackSource(c,Number(q.d??q.dist??0)>0))){bonus+=1;notes.push('Rooted Stance +1')}
  if(en.eq125Guide33612&&en.eq125Guide33612.round===G().round&&en.eq125Guide33612.owner!==h){bonus+=1;delete en.eq125Guide33612;notes.push('Guiding Light +1')}
  const typedEnemy=globalThis.ascEnemyRuntime1074?.handles(en);
+ if(!typedEnemy&&globalThis.ascEnemyWorld1074?.takeHexFocus(G(),h,en,{isAttack:true})){
+  bonus++;notes.push('Hex Focus +1');
+ }
  if(!typedEnemy&&globalThis.ascEnemyWorld1074?.takeSkirmishShot(G(),h,{isAttack:true})){
   bonus++;notes.push('Skirmish Shot +1');
  }

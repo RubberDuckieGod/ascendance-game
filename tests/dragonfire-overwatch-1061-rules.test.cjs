@@ -72,6 +72,14 @@ test('Confirmed Overwatch damage creates the canonical Ember receipt once and re
  assert.match(Overwatch.settle(game,approved,hit).error,/available Dragonfire Ember/);
 });
 
+test('The approved Overwatch uses Shadow damage when Rowan wields the Hexwood Wand',()=>{
+ const game=state();game.equipped.Rowan.Weapon='EQ123';
+ const approved=Overwatch.offer(game,request);
+ assert.equal(approved.weaponId,'EQ123');
+ assert.match(Overwatch.settle(game,approved,hit).error,/Overwatch Attack/);
+ assert.equal(Overwatch.settle(game,approved,{...hit,attack:{...hit.attack,weaponAttack:true,damageType:'Shadow'}}).baseHp,3);
+});
+
 test('Zero damage and a lethal base Overwatch leave Dragonfire unused',()=>{
  const game=state(),approved=Overwatch.offer(game,request);
  assert.equal(Overwatch.settle(game,approved,{...hit,enemyHpAfter:6,incoming:0,afterDamage:0}),null);

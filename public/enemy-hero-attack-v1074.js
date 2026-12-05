@@ -41,6 +41,7 @@
  }
  const level=(g,h)=>Math.max(1,Math.min(16,num(g.levels?.[h],1)));
  const live=(g,h)=>num(body(g,h)?.hp)>0;
+ const basicDamageType=(g,h)=>S.wearWeapon(g,h,'EQ123')?'Shadow':'Physical';
  const party=g=>(g.partyHeroes||[]).filter(h=>body(g,h));
  const same=(g,a,b)=>key(pos(g,a))===key(pos(g,b));
  const inspired=(g,h)=>S.has(body(g,h),'Inspired')||!!body(g,h)?.inspired;
@@ -317,6 +318,7 @@
   if(ranged){values.location+=Lighting.denseWoodsPenalty(g,h,here,to);if(here.id==='L003'||to.id==='L003')values.location++}
   const world=typeof module==='object'&&module.exports?require('./enemy-world-v1074.js'):globalThis.ascEnemyWorld1074;
   values.weapon+=world.takeSkirmishShot(g,h,{isAttack:true});
+  values.weapon+=world.takeHexFocus(g,h,enemy,{isAttack:true});
   // Typed Hero Attacks pass an actual Enemy. Destructible terrain does not receive Blood Frenzy.
   values.weapon+=world.bloodFrenzy(g,h,enemy);
   values.weapon+=world.takeMilitiaSpearBrace(g,h,enemy);
@@ -327,5 +329,5 @@
  function resolve(g,h,piece,options){return breakdown(g,h,piece,options)}
  function preview(g,h,piece){return breakdown(copy(g),h,piece?copy(piece):piece)}
  function attackValue(g,h,piece){return preview(g,h,piece).attackValue}
- return Object.freeze({version:'10.74',equipment:Object.freeze(equipment),etchedWeaponAttack,etchedEquipmentAttack,etchedCardContinuation,watchtowerLongbowBonus,attackValue,preview,resolve,deepQuiverField,deepQuiverUsed,deepQuiverPlan,deepQuiverDamage,recordDeepQuiverAttack,preserveDeepQuiver,explosiveCrossbowField,crossbowError,crossbowCopy,crossbowUnloaded,reloadError,reloadCrossbow,reloadableCrossbow,usesHeavyCrossbow,fireHeavyCrossbow,explosiveBoltPlan,crossbowCard,resolveExplosiveBolt,preserveExplosiveCrossbow});
+ return Object.freeze({version:'10.74',basicDamageType,equipment:Object.freeze(equipment),etchedWeaponAttack,etchedEquipmentAttack,etchedCardContinuation,watchtowerLongbowBonus,attackValue,preview,resolve,deepQuiverField,deepQuiverUsed,deepQuiverPlan,deepQuiverDamage,recordDeepQuiverAttack,preserveDeepQuiver,explosiveCrossbowField,crossbowError,crossbowCopy,crossbowUnloaded,reloadError,reloadCrossbow,reloadableCrossbow,usesHeavyCrossbow,fireHeavyCrossbow,explosiveBoltPlan,crossbowCard,resolveExplosiveBolt,preserveExplosiveCrossbow});
 });

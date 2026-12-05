@@ -120,6 +120,83 @@ test('EQ126 finite stock supports its first paid Skirmish Shot after this Hero m
  }
 });
 
+test('EQ123 verifies its first harmful-target Attack and retains the receipt after rollback and rejoin',async()=>{
+ const hero='Mordren',name='EQ123-HEX-FOCUS',file=path.join(dir,name+'.json');
+ const seed=fixture('E025',{enemy:{hp:35,max:35,conditions:['Ward']},setup(g,enemy){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.partyHeroes=[hero,'Aldric'];g.activeHero=hero;
+  g.heroRuntimeStates={[hero]:{hp:8,maxHp:8,x:0,y:0,actions:6,conditions:[],hand:[],deck:[],discard:[]}};
+  g.equipped[hero]={Weapon:'EQ123',Armor:'EQ135',Accessory:['EQ139']};g.inventory[hero]=[];
+  g.roomAuthority3300={version:'3.36.21',round:1,phase:'Hero Phase',turnHero:hero,
+   actions:{[hero]:6,Aldric:0},passed:{},started:{[hero]:true,Aldric:false},startSeqByHero:{[hero]:1,Aldric:0},activationSeq:1,seq:1};
+  g.tiles['0,0'].enemies.push({...copy(enemy),enemyUid1074:'eq123-rooted-bear',conditions:['Rooted']});
+ }});
+ fs.writeFileSync(file,JSON.stringify({room:name,state:{adventureStarted32723:true,game:seed}}));
+ const a=await connect(name,hero),b=await connect(name,'Aldric');
+ for(const client of [a,b])await client.wait(client.send('JOIN',{}),m=>m.type==='ROOM_STATE');
+ const canonical=async client=>(await client.canonical()).data.game;
+ const use=game=>game.enemyRules1074?.receipts?.hexFocus1061?.[hero];
+ const hp=game=>game.tiles['0,0'].enemies.map(enemy=>enemy.hp);
+ const aim=async(index,boost=false)=>{
+  const game=await canonical(a),target=game.tiles['0,0'].enemies[index],enemyId=target.roomEnemyId3301;
+  const attack={attackerId:hero,attackerKind:'hero',isAttack:true,weaponAttack:true,weaponId:'EQ123',equipmentCard1061:'BASIC',
+   ranged:false,melee:true,damageType:'Shadow',eventId:`hex-focus-${++eventSerial}`};
+  const minimum=1,withoutBonus=2,afterDamage=withoutBonus+Number(boost);
+  if(boost)attack.hexFocus1061={round:game.round,minimum,withoutBonus};
+  return {id:attack.eventId,changes:[{enemyId,hpDelta:-afterDamage}],enemyEvents1074:[{
+   enemyId,incoming:withoutBonus,afterDamage,beforeState:target.enemyState1074,attack}]};
+ };
+ const pay=async reason=>assert.equal((await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason})).type,'TURN_COMMAND_ACK');
+ const fire=packet=>a.rpc('COMBAT_COMMAND','',packet);
+ await pay('basic-attack-payment');
+ const clean=await fire(await aim(0));
+ assert.equal(clean.type,'COMBAT_COMMAND_ACK',clean.data.reason);
+ assert.deepEqual(hp(await canonical(b)),[33,35]);assert.equal(use(await canonical(b)),undefined);
+ await pay('hex-focus-attack-payment');
+ assert.match((await fire(await aim(0,true))).data.reason,/Hex Focus/);
+ const boosted=await aim(1,true);
+ const wrongType=copy(boosted);wrongType.id+='-wrong-type';wrongType.enemyEvents1074[0].attack.damageType='Physical';
+ assert.match((await fire(wrongType)).data.reason,/needs the equipped Wand and Shadow damage/);
+ fs.mkdirSync(file+'.tmp');
+ try{assert.match((await fire(boosted)).data.reason,/Hex Focus could not be saved/);}
+ finally{fs.rmdirSync(file+'.tmp');}
+ assert.deepEqual(hp(await canonical(b)),[33,35]);assert.equal(use(await canonical(b)),undefined);
+ const result=await fire(boosted);
+ assert.equal(result.type,'COMBAT_COMMAND_ACK',result.data.reason);
+ const used={round:1,eventId:boosted.id};
+ assert.deepEqual(hp(await canonical(b)),[33,32]);assert.deepEqual(use(await canonical(b)),used);
+ await pay('hex-focus-attack-payment');
+ assert.match((await fire(await aim(1,true))).data.reason,/Hex Focus/);
+ assert.equal((await fire(await aim(1))).type,'COMBAT_COMMAND_ACK');
+ const credential=(await a.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token,closed=once(a.ws,'close');a.ws.terminate();await closed;
+ const restored=await connect(name,hero);
+ await restored.wait(restored.send('JOIN',{rejoinToken3321:credential}),m=>m.type==='ROOM_STATE');
+ for(const saved of [await canonical(restored),JSON.parse(fs.readFileSync(file,'utf8')).state.game]){
+  assert.deepEqual(hp(saved),[33,30]);assert.deepEqual(use(saved),used);
+  assert.equal(saved.equipped[hero].Weapon,'EQ123');
+ }
+});
+
+test('EQ123 Lost Merchant sells the physical Common copy for 40 Gold at neutral Reputation',async()=>{
+ const {a,b}=await room('E025',{setup(g,enemy){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.gold=100;
+  Object.assign(g.tiles['0,0'],{terrain:'Forest',searchCount:0,searchLimit:1,enemies:[]});
+  g.tiles['1,0'].enemies=[enemy];
+  g.equipmentDecks={Common:['EQ123']};g.searchDeck=[{id:'SD080',name:'Lost Merchant',elig:['Forest']}];
+ }});
+ const draw=await a.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:'0,0',eligibleCardIds:['SD080']});
+ assert.equal(draw.type,'EXPLORATION_COMMAND_ACK',draw.data.reason);
+ assert.equal((await a.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE')).data.result.lostMerchant1061.opened,true);
+ const before=(await b.canonical()).data.game;
+ const bought=await a.rpc('MECHANICS_COMMAND','MERCHANT_BUY',{itemId:'EQ123',kind:'equipment',
+  baseResourceSeq:before.resourceAuthority3310.seq,quotedPrice:40});
+ assert.equal(bought.type,'MECHANICS_COMMAND_ACK',bought.data.reason);
+ const saved=(await b.canonical()).data.game;
+ assert.equal(saved.gold,60);assert.deepEqual(saved.equipmentDecks.Common,[]);
+ assert.equal(saved.inventory.Lyra.find(item=>item.id==='EQ123').qty,1);
+});
+
 test('LT188 Q068 authenticates ordinary Explore on each authored Dawn Prism route link and repairs a saved pool',async()=>{
  const file=path.resolve(__dirname,'../public/campaign56-3350.js');
  const line=fs.readFileSync(file,'utf8').split('\n').find(row=>row.startsWith('const C56_LOCATIONS='));
