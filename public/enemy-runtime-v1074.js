@@ -2535,6 +2535,35 @@ function forceEnemy(en,toKey,h=controlledHero()){
  if(!allowed)log(en.name+' prevents the forced movement.');scheduleDrain();return allowed;
 }
 
+let settlingArcLightningChoice=false;
+function renderArcLightningChoice(){
+ document.getElementById('arcLightningChoice1061')?.remove();
+ const game=G(),hero=controlledHero(),offer=online()?W.pendingArcLightning(game,hero)[0]:null;
+ const anchor=document.getElementById('questObjectiveStatus');
+ if(!offer||!anchor)return;
+ const panel=document.createElement('div');
+ panel.id='arcLightningChoice1061';panel.className='panel';
+ panel.setAttribute('role','group');panel.setAttribute('aria-label','Arc Lightning target');
+ const title=document.createElement('b');
+ title.textContent='Wand of Sparks — choose an Enemy for 1 Lightning Damage';panel.append(title);
+ for(const enemy of game.tiles[offer.tileKey]?.enemies||[]){
+  if(Number(enemy.hp)<=0)continue;
+  const targetId=W.arcLightningTargetId(game,enemy);
+  if(!offer.candidates.includes(targetId))continue;
+  const button=document.createElement('button');button.type='button';button.textContent=enemy.name;
+  button.disabled=settlingArcLightningChoice;button.dataset.arcLightningTarget1061=targetId;
+  button.onclick=async()=>{
+   if(settlingArcLightningChoice)return;
+   settlingArcLightningChoice=true;renderArcLightningChoice();
+   try{
+    const result=await ascMechanics33621.command(W.arcLightningChoiceOp,{offerId:offer.id,targetId},hero);
+    if(result?.error)log(result.error);
+   }finally{settlingArcLightningChoice=false;render()}
+  };
+  panel.append(button);
+ }
+ anchor.append(panel);
+}
 let settlingMaulChoice=false;
 function maulChoice(){return globalThis.ascMaulOfTheMountain1061?.pending(G(),online()?controlledHero():undefined)[0]}
 function renderMaulChoice(){
@@ -3160,7 +3189,7 @@ function installRoom(){
  }
  return out;
  };
- const busy0=window.busy;if(busy0)window.busy=function(){return !!window.ascTridentOfTheTides1061?.pending(G()).length||arcaneMissileSettlement1061?.game===G()||!!globalThis.ascAldricDrivingAssault1061?.current(G(),controlledHero())||aldricLocalStrikePending1061?.game===G()&&!!aldricLocalStrikePending1061||!!window.ascGarrukRelentlessFury1061?.pending(G(),controlledHero())||!!maulChoice()||!!window.ascAutomaticCountermeasure1061?.pendingForced(G())||choiceWaiters.size>0||immediatePending&&!immediateWorker||!immediateWorker&&window.ascEncounterEffects1070?.pendingWolfRiderSweep?.(G())||G()?.enemyRules1074?.pending?.some(e=>questEnemyChoice(e.sourceId))||busy0.apply(this,arguments)};
+ const busy0=window.busy;if(busy0)window.busy=function(){return !!W.pendingArcLightning(G()).length||!!window.ascTridentOfTheTides1061?.pending(G()).length||arcaneMissileSettlement1061?.game===G()||!!globalThis.ascAldricDrivingAssault1061?.current(G(),controlledHero())||aldricLocalStrikePending1061?.game===G()&&!!aldricLocalStrikePending1061||!!window.ascGarrukRelentlessFury1061?.pending(G(),controlledHero())||!!maulChoice()||!!window.ascAutomaticCountermeasure1061?.pendingForced(G())||choiceWaiters.size>0||immediatePending&&!immediateWorker||!immediateWorker&&window.ascEncounterEffects1070?.pendingWolfRiderSweep?.(G())||G()?.enemyRules1074?.pending?.some(e=>questEnemyChoice(e.sourceId))||busy0.apply(this,arguments)};
 }
 
 function install(){
@@ -3386,7 +3415,7 @@ function install(){
  };
  const questAction=window.genericQuestAction;window.genericQuestAction=function(kind){if(G()?.campaign?.currentQuest==='Q030'&&kind==='primary')return chainLock();return questAction.apply(this,arguments)};
  const credit=window.creditKill3259;if(credit)window.creditKill3259=function(h,en){if(en?.noXp1074||en?.noLoot1074){log((en.name||'Summon')+' is Summoned: no XP or loot.');return}return credit.apply(this,arguments)};
- const render0=window.render;window.render=function(){if(rendering)return render0.apply(this,arguments);rendering=true;try{patchCatalog();ensure();const r=render0.apply(this,arguments);controls();renderLastCitadelDamage1061();renderDrivingAssault1061();renderMaulChoice();renderTidalPull();renderForcedCountermeasure();renderTimeStop1061();renderRelentlessFury1061();renderTitanFollowUp1061();renderRampage1061();if(!boundObjectiveRoom()&&G()?.campaign?.currentQuest==='Q054')syncQuestChoices();const release=document.querySelector('.frontVersion32714');if(release)release.textContent='v10.78';return r}finally{rendering=false}};
+ const render0=window.render;window.render=function(){if(rendering)return render0.apply(this,arguments);rendering=true;try{patchCatalog();ensure();const r=render0.apply(this,arguments);controls();renderLastCitadelDamage1061();renderDrivingAssault1061();renderMaulChoice();renderArcLightningChoice();renderTidalPull();renderForcedCountermeasure();renderTimeStop1061();renderRelentlessFury1061();renderTitanFollowUp1061();renderRampage1061();if(!boundObjectiveRoom()&&G()?.campaign?.currentQuest==='Q054')syncQuestChoices();const release=document.querySelector('.frontVersion32714');if(release)release.textContent='v10.78';return r}finally{rendering=false}};
  const init0=window.init;window.init=function(){const out=init0.apply(this,arguments);ensure();return out};
  const complete=window.encounterCompletion320;if(complete)window.encounterCompletion320=function(){const token=G()?.activeEncounter320?.token,out=complete.apply(this,arguments);if(token&&!G()?.activeEncounter320?.token){W.encounterEnd(G(),options());scheduleDrain()}return out};
  const command=ascMechanics33621.command;ascMechanics33621.command=async function(op,args,h){if(op==='ENEMY_INTERACT_1074'&&!online())return interact(args.interaction?.kind||args.kind,args.interaction?.id||args.id);if(op==='Q030_CHAIN_LOCK_1074'&&!online())return chainLock(args.lockId);return command.apply(this,arguments)};

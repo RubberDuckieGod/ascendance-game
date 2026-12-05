@@ -3416,6 +3416,90 @@ test('Glass Body retaliation commits in COMBAT and its Hero ledger credit preven
  const retry=await a.rpc('HERO_COMMAND','',data);assert.equal(retry.type,'HERO_COMMAND_REJECTED');assert.equal((await a.canonical()).data.game.lyra.hp,7);
 });
 
+async function stormwovenWandRoom(count){
+ const blade={id:'H002-002',uid:'stormwoven-wand-backstab',name:'Backstab',category:'Attack',cost:1,speed:'Action'};
+ const run=await room('E116',{enemy:{hp:6},setup(g,enemy){
+  g.equipped.Lyra={Weapon:'EQ070',Armor:'EQ090',Accessory:[]};
+  g.lyraHand=[blade];
+  const ref=C.get('E001');
+  const raider=id=>({...copy(ref),enemyId:'E001',enemyUid1074:id,hp:10,max:10,conditions:[],enemyState1074:{}});
+  for(let i=0;i<count;i++)g.tiles['0,0'].enemies.push(raider(`stormwoven-wand-near-${i}`));
+  g.tiles['1,0'].enemies=[raider('stormwoven-wand-distant')];
+ }});
+ const {a}=run;
+ const paid=await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:'card-action-payment'});
+ assert.equal(paid.type,'TURN_COMMAND_ACK',paid.data.reason);
+ const game=(await a.canonical()).data.game;
+ const attack=damagePacket(game,5,{melee:true,ranged:false,weaponAttack:false,damageType:'Physical',equipmentCard1061:blade.id});
+ const fire=()=>a.rpc('COMBAT_COMMAND','',{id:'STORMWOVEN-WAND-ACTUAL-RETALIATION',changes:attack.changes,enemyEvents1074:[attack.event]});
+ return {...run,fire};
+}
+test('EQ070 Stormwoven Mail’s Lightning retaliation hits the only same-Location secondary',async()=>{
+ const {a,b,fire}=await stormwovenWandRoom(1);
+ const first=await fire();
+ assert.equal(first.type,'COMBAT_COMMAND_ACK',first.data.reason);
+ const game=(await b.canonical()).data.game;
+ assert.equal(W.stormwovenUsed(game,'Lyra'),true);
+ assert.equal(game.lyra.hp,7);
+ assert.equal(game.tiles['0,0'].enemies[0].enemyUid1074,'stormwoven-wand-near-0');
+ assert.equal(game.tiles['0,0'].enemies[0].hp,9);
+ assert.equal(game.tiles['1,0'].enemies[0].hp,10);
+ assert.equal((await fire()).data.duplicate,true);
+});
+
+test('EQ070 Stormwoven Mail saves a mandatory target choice for the authenticated wearer through rejoin',async()=>{
+ const {a,b,name,fire}=await stormwovenWandRoom(2);
+ const file=path.join(dir,name+'.json');
+ fs.mkdirSync(file+'.tmp');
+ try{
+  const unsaved=await fire();
+  assert.match(unsaved.data.reason,/Arc Lightning could not be saved/);
+  const unchanged=(await b.canonical()).data.game;
+  assert.equal(unchanged.lyra.hp,8);
+  assert.equal(unchanged.tiles['0,0'].enemies[0].hp,6);
+  assert.deepEqual(W.pendingArcLightning(unchanged),[]);
+ }finally{fs.rmdirSync(file+'.tmp')}
+ const dealt=await fire();
+ assert.equal(dealt.type,'COMBAT_COMMAND_ACK',dealt.data.reason);
+ const state=(await b.canonical()).data,game=state.game;
+ const [first,second]=game.tiles['0,0'].enemies,distant=game.tiles['1,0'].enemies[0];
+ const [offer]=W.pendingArcLightning(game,'Lyra');
+ assert.deepEqual(offer.candidates,[first.roomEnemyId3301,second.roomEnemyId3301]);
+ assert.deepEqual([first.hp,second.hp,distant.hp],[10,10,10]);
+ assert.equal(game.lyra.hp,7);
+ assert.deepEqual(W.pendingArcLightning(JSON.parse(fs.readFileSync(file,'utf8')).state.game),[offer]);
+ assert.equal((await fire()).data.duplicate,true);
+ const blocked=await a.rpc('TURN_COMMAND','PASS');
+ assert.match(blocked.data.reason,/Arc Lightning first/);
+ const choose=(client,targetId,id)=>client.rpc('MECHANICS_COMMAND',W.arcLightningChoiceOp,{id,offerId:offer.id,targetId});
+ assert.equal((await choose(b,second.roomEnemyId3301,'STORMWOVEN-ARC-PEER')).type,'MECHANICS_COMMAND_REJECTED');
+ assert.equal((await choose(a,distant.roomEnemyId3301,'STORMWOVEN-ARC-WRONG-LOCATION')).type,'MECHANICS_COMMAND_REJECTED');
+ const token=(await a.wait(0,message=>message.type==='REJOIN_CREDENTIAL')).data.token;
+ const ended=once(a.ws,'close');a.ws.close();await ended;
+ const owner=await connect(name,'Lyra');
+ await owner.wait(owner.send('JOIN',{rejoinToken3321:token}),message=>message.type==='ROOM_STATE');
+ assert.deepEqual(W.pendingArcLightning((await owner.canonical()).data.game,'Lyra'),[offer]);
+ const pick=()=>choose(owner,second.roomEnemyId3301,'STORMWOVEN-ARC-CORRECT');
+ fs.mkdirSync(file+'.tmp');
+ try{
+  const failed=await pick();
+  assert.match(failed.data.reason,/Arc Lightning choice could not be saved/);
+  const still=(await b.canonical()).data.game;
+  assert.deepEqual(W.pendingArcLightning(still,'Lyra'),[offer]);
+  assert.deepEqual(still.tiles['0,0'].enemies.map(enemy=>enemy.hp),[10,10]);
+ }finally{fs.rmdirSync(file+'.tmp')}
+ const selected=await pick();
+ assert.equal(selected.type,'MECHANICS_COMMAND_ACK',selected.data.reason);
+ assert.equal(selected.data.result.arcLightning.damage,1);
+ assert.equal((await pick()).data.duplicate,true);
+ const committed=(await b.canonical()).data.game;
+ assert.deepEqual(W.pendingArcLightning(committed),[]);
+ assert.deepEqual(committed.tiles['0,0'].enemies.map(enemy=>enemy.hp),[10,9]);
+ assert.equal(committed.tiles['1,0'].enemies[0].hp,10);
+ assert.ok(await patch(b,state));
+ assert.deepEqual(W.pendingArcLightning((await owner.canonical()).data.game),[]);
+});
+
 test('Stormwoven Mail answers Glass Body once during the Hero Phase and preserves the room defeat credit',{timeout:20000},async()=>{
  const {a,b}=await room('E116',{enemy:{hp:6},setup(g,enemy){
   g.equipped.Lyra.Armor='EQ090';

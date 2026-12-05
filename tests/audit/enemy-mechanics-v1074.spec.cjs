@@ -569,6 +569,38 @@ for(const scenario of [
  }finally{await room.close()}
 });
 
+test('Room: EQ070 chooses a second Enemy after actual Stormwoven Mail retaliation and rejoin',async({browser},info)=>{
+ test.setTimeout(65000);
+ const room=await setup(browser,{party:['Lyra','Aldric'],turnActions:{Lyra:3},cards:{Lyra:['H002-002']},
+  tiles:{'0,0':{id:'L001'},'1,0':{id:'L007'}},equipped:{Lyra:{Weapon:'EQ070',Armor:'EQ090'}},
+  enemies:[{id:'E116',key:'0,0',patch:{hp:16,max:16}},
+   {id:'E001',key:'0,0',patch:{name:'First Nearby Raider',hp:10,max:10}},
+   {id:'E001',key:'0,0',patch:{name:'Second Nearby Raider',hp:10,max:10}},
+   {id:'E001',key:'1,0',patch:{name:'Distant Raider',hp:10,max:10}}]},true);
+ const [owner,peer]=room.pages;
+ const panel=page=>page.getByRole('group',{name:'Arc Lightning target'});
+ try{
+  const attack=owner.locator('#lyraHand').getByRole('button',{name:/Backstab/}).first();
+  await expect(attack).toBeEnabled();
+  await attack.evaluate(element=>element.click());
+  await expect(panel(owner)).toBeVisible();
+  await expect(panel(owner).getByRole('button')).toHaveCount(2);
+  await expect(panel(peer)).toHaveCount(0);
+  const pending=(await canonical(peer)).stormwovenArcLightning1061[0];
+  expect(pending.hero).toBe('Lyra');
+  await reload(room);
+  await expect(panel(owner)).toBeVisible();
+  await panel(owner).getByRole('button',{name:'Second Nearby Raider',exact:true}).click();
+  await expect(panel(owner)).toHaveCount(0);
+  const final=await canonical(peer);
+  expect(final.stormwovenArcLightning1061).toBeUndefined();
+  expect(final.tiles['0,0'].enemies.find(enemy=>enemy.enemyUid1074==='fixture-E001-1').hp).toBe(10);
+  expect(final.tiles['0,0'].enemies.find(enemy=>enemy.enemyUid1074==='fixture-E001-2').hp).toBe(9);
+  expect(final.tiles['1,0'].enemies.find(enemy=>enemy.enemyUid1074==='fixture-E001-3').hp).toBe(10);
+  await info.attach('stormwoven-wand-native',{body:JSON.stringify({pending,selected:'fixture-E001-2',damage:1}),contentType:'application/json'});
+ }finally{await room.close()}
+});
+
 for(const site of [
  {id:'L037',name:'Cliffside Trail',bonus:1,multi:false},
  {id:'L176',name:'Sunken Bell Tower',bonus:1,multi:true},
