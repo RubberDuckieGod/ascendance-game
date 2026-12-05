@@ -5592,7 +5592,6 @@ function equipmentAttackContext321(hero,e){let ids=eqIds321(hero),tags=enemyTags
  b+=globalThis.ascEnemyHeroAttack1074?.watchtowerLongbowBonus(g,hero)||0;
  if(ids.includes('EQ021'))ignore=Math.max(ignore,1);
  if(ids.includes('EQ058'))ignore=99;
- if(ids.includes('EQ114')&&/beast/.test(tags))ignore=Math.max(ignore,1);
  if(ids.includes('EQ119'))ignore=Math.max(ignore,1);
  if(ids.includes('EQ040')&&hasCond(e,'Poisoned'))ignore=Math.max(ignore,1);
  if(ids.includes('EQ017')&&Number(e?.hp||0)<=Math.ceil(Number(e?.max||e?.maxHp||e?.hp||0)*.25))post+=3;

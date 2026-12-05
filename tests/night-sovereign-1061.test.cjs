@@ -174,3 +174,29 @@ test('Night Sovereign applies the Rune on each Basic with its one etched physica
   Array.from({length:3},()=>[true,rune.attachment.targetId,1]));
  assert.equal(g.lyra.actions,2);
 });
+
+test('EQ114 Night Sovereign rejects an over-limit selection atomically and retains the legal Stealth-only choice',()=>{
+ const g=game();
+ g.equipped.Lyra.Weapon='EQ114';
+ g.equippedInstances1061.Lyra.Weapon.id='EQ114';
+ const primary=g.tiles['0,0'].enemies[0];
+ assert.equal(rules.options(g,'Lyra',room).maxTargets,2);
+ W.damageEnemy(g,primary,0,{attackerId:'Lyra',isAttack:true,eventId:'first'});
+ assert.equal(rules.options(g,'Lyra',room).maxTargets,1);
+ const before=structuredClone(g);
+ assert.match(play(g,['same-a','same-b']).error,/Slow Reload/);
+ assert.deepEqual(g,before);
+ const allowed=structuredClone(g);
+ assert.equal(play(allowed,['same-b']).attacks.length,1);
+ assert.equal(W.wargHunterAttackBlocked(allowed,'Lyra'),true);
+ W.damageEnemy(g,primary,0,{attackerId:'Lyra',isAttack:true,eventId:'second'});
+ const cap=structuredClone(g);
+ const offer=rules.options(g,'Lyra',room);
+ assert.equal(offer.maxTargets,0);
+ assert.deepEqual(offer.targets,[]);
+ assert.match(play(g,['same-b']).error,/Slow Reload/);
+ assert.deepEqual(g,cap);
+ assert.deepEqual(play(g,[]).attacks,[]);
+ assert.equal(S.has(g.lyra,'Stealth'),true);
+ assert.equal(W.wargHunterAttackBlocked(g,'Lyra'),true);
+});

@@ -158,6 +158,10 @@ function noteOwlbearFletching(h,en,card){
 }
 function incoming(en,amount,opts={},phaseBloodletterRolls){
  const gg=G();if(!gg||!handles(en)||damageDepth||!W.find(gg,en))return null;const event={...currentHeroAttack(en,opts),equipmentAttackId:heroAttack?.eventId,eventId:globalThis.crypto?.randomUUID?.()||'ED1074-'+Date.now().toString(36)+'-'+(++sequence)+'-'+Math.random().toString(36).slice(2)},before=copy(en.enemyState1074||{}),heroHpBefore=Object.fromEntries(W.party(gg).map(h=>[h,num(S.body(gg,h)?.hp)]));let result;
+ const wargHunterAttackId=wargHunterFrames.get(heroAttack);
+ if(event.isAttack&&!event.equipmentRider1061&&W.wargHunterAttackBlocked(gg,event.attackerId,wargHunterAttackId)){
+  log(W.wargHunterSlowReload);return 0;
+ }
  if(heroAttack&&opts.weaponAttack===undefined&&event.weaponAttack){
   event.weaponAttack=event.isAttack&&(!heroAttack.targetUid||heroAttack.targetUid===W.uid(gg,en))&&!weaponHitFrames.has(heroAttack);
   if(event.ranged&&gg.equipped?.[event.attackerId]?.Weapon==='EQ006')event.weaponAttack=false;
@@ -327,7 +331,7 @@ function incoming(en,amount,opts={},phaseBloodletterRolls){
  if(event.isAttack&&!event.equipmentRider1061&&heroAttack?.attackerId===event.attackerId&&
     bannerAttackValues.get(heroAttack)&&W.bannerAttackBonus(gg,event.attackerId))
   log(`BANNER OF UNITY: ${heroDisplayName(event.attackerId)}'s first Attack this round gains +1 Attack.`);
- damageDepth++;try{result=W.damageEnemy(gg,en,amount,event,options({deferNightglassEclipse,equipmentAttackId:event.equipmentAttackId,recordQuickStrike:!online(),maulAttack,recordMaul:!online(),dragonfireAttack,chooseWandCurseHex,consecrationCard33627,
+ damageDepth++;try{result=W.damageEnemy(gg,en,amount,event,options({deferNightglassEclipse,equipmentAttackId:event.equipmentAttackId,wargHunterAttackId,recordQuickStrike:!online(),maulAttack,recordMaul:!online(),dragonfireAttack,chooseWandCurseHex,consecrationCard33627,
   ...(roomRotCloud?{holdTheLineDamage:(effect,context)=>effect.ability==='E069.RotCloud'&&context.rotCloudDefeat?{pending:true}:null}:{}),
   vampiricLongsword:!(roomBound&&vampiricStrike?.vampiric),
   ...(vampiricStrike?.vampiric?{vampiricTurn:vampiricStrike.vampiricTurn??before.activationToken}:{}),
@@ -2392,7 +2396,7 @@ function attackBannerBonus(hero){
  if(!bannerAttackValues.has(heroAttack))bannerAttackValues.set(heroAttack,W.bannerAttackBonus(G(),hero));
  return bannerAttackValues.get(heroAttack);
 }
-const shamanicTotemAttackValues=new WeakMap();
+const shamanicTotemAttackValues=new WeakMap(),wargHunterFrames=new WeakMap();
 function shamanicTotemPenalty(hero){
  if(heroAttack?.attackerId!==hero||!heroAttack.isAttack)return 0;
  if(!shamanicTotemAttackValues.has(heroAttack))
@@ -2405,6 +2409,7 @@ function wrapAttack(name,identify){
   ensure();
   if(activeGrant&&online()&&!attackDepth){ascRoomTurn33618.commitSpent(activeGrant.byHero,'granted-attack-card-payment');mpScheduleState()}
   const info=identify(args);if(!info)return before.apply(this,args);
+  if(W.wargHunterAttackBlocked(G(),info.hero)){log(W.wargHunterSlowReload);return false}
   const gear=globalThis.ascEnemyHeroAttack1074;
   if(gear?.crossbowUnloaded(G(),info.hero)&&(name==='attack'||gear.crossbowCard(G(),info.hero,info.card)||
     info.weaponAttack===true||['BASIC','BASIC-EQ'].includes(info.card?.id)||weaponCard(info.hero,info.card,info.label)===true&&!info.card)){
@@ -2452,6 +2457,7 @@ function wrapAttack(name,identify){
   }
   const source={basic:info.owlbearBasic1061===true||['BASIC','BASIC-EQ'].includes(info.card?.id),card:info.card,overwatchUid:info.card?.overwatchUid1061};
   deepQuiverFrames.set(frame,source);
+  if(S.wearWeapon(G(),info.hero,'EQ114'))wargHunterFrames.set(frame,crypto.randomUUID());
   const inherited=prior?.attackerId===info.hero?livingArrowFrames.get(prior):null;
   livingArrowFrames.set(frame,info.card||source.basic||!inherited?source:inherited);
   const inheritedOil=prior?.attackerId===info.hero?goblinbaneSources.get(prior):null;
@@ -3258,6 +3264,7 @@ function install(){
   const play=window[name];if(typeof play!=='function')continue;
   window[name]=function(card){
    const gear=globalThis.ascEnemyHeroAttack1074,h=controlledHero();
+   if(W.wargHunterAttackBlocked(G(),h)&&card?.category==='Attack'){log(W.wargHunterSlowReload);return false}
    if(gear?.crossbowUnloaded(G(),h)&&gear.crossbowCard(G(),h,card)){log(gear.reloadError(G(),h));return false}
    return play.apply(this,arguments);
   };
@@ -3498,6 +3505,7 @@ function renderRampage1061(){
  let resume=document.querySelector('#rampageResume1061');
  if(!id||rampageManual1061!==id)resume?.remove();
  if(!id||rampagePrompted1061===id)return;
+ if(rampageManual1061===id&&W.wargHunterAttackBlocked(game,hero)){rampageManual1061=null;resume?.remove()}
  if(rampageManual1061===id){
   if(!resume){
    resume=document.createElement('button');resume.id='rampageResume1061';resume.type='button';resume.textContent='Choose Rampage target';

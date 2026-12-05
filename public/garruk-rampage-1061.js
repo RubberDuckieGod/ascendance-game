@@ -33,7 +33,7 @@
   return {card,cost:2};
  }
  function moves(g,h,uid,context={}){
-  if(eligible(g,h,context)||current(g,h)||attacks().crossbowUnloaded(g,h))return [];
+  if(eligible(g,h,context)||current(g,h)||world().wargHunterAttackBlocked(g,h)||attacks().crossbowUnloaded(g,h))return [];
   const plan=cardPlan(g,uid);
   if(!plan)return [];
   return healing().perfectFinaleMoves(g,h,plan.cost).filter(move=>move.t.revealed!==false&&!move.t.unrevealed&&nearby(g,move.key).length);
@@ -41,6 +41,7 @@
  function move(g,h,request={},context={}){
   const error=eligible(g,h,context);
   if(error)return {error};
+  if(world().wargHunterAttackBlocked(g,h))return {error:world().wargHunterSlowReload};
   const plan=cardPlan(g,request.cardUid),selected=moves(g,h,request.cardUid,context).find(row=>row.key===request.tileKey);
   if(!plan)return {error:'You must hold the submitted Rampage card.'};
   if(!selected||!context.commandId)return {error:'Rampage requires 2 Actions and a connected revealed Location with a visible Enemy.'};
@@ -68,7 +69,7 @@
  }
  function targets(g,h){
   const progress=current(g,h);
-  if(!progress||progress.tileKey!==position(g)||attacks().crossbowUnloaded(g,h))return [];
+  if(!progress||progress.tileKey!==position(g)||world().wargHunterAttackBlocked(g,h)||attacks().crossbowUnloaded(g,h))return [];
   return nearby(g,progress.tileKey).filter(row=>!progress.attacks.some(hit=>hit.enemyId===enemyId(row)));
  }
  function strike(g,h,request={},context={}){
@@ -80,6 +81,7 @@
   if(request.enemyId===null&&!options.length){
    progress.stage='finished';return {declined:true,rampage:progress};
   }
+  if(world().wargHunterAttackBlocked(g,h))return {error:world().wargHunterSlowReload};
   const selected=options.find(row=>enemyId(row)===request.enemyId);
   if(!selected)return {error:'Choose a different visible Enemy in Rampage’s destination.'};
   const W=world(),A=attacks(),S=status(),body=unit(g),basic=progress.stage==='bonus';

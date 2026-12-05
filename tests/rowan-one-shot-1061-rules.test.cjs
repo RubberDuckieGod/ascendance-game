@@ -149,3 +149,21 @@ test('One Shot, One Legend retains Hunting Bow’s damage against a Beast Quarry
  assert.equal(shot.damage,shot.attackValue+1);
  assert.equal(enemy.hp,50-shot.damage);
 });
+
+test('EQ114 One Shot, One Legend leaves the Quarry and once-per-Quest use intact at the cap',()=>{
+ const {game,enemy}=setup();
+ game.equipped.Rowan.Weapon='EQ114';
+ W.damageEnemy(game,enemy,0,{attackerId:'Rowan',isAttack:true,eventId:'first'});
+ const open=Q.options(game,'Rowan');
+ assert.equal(open.enemyId,'quarry');
+ const allowed=structuredClone(game);
+ const shot=Q.resolve(allowed,'Rowan',open,{commandId:'last-allowed'});
+ assert.ok(shot.shot.damage>0);
+ assert.equal(W.wargHunterAttackBlocked(allowed,'Rowan'),true);
+ W.damageEnemy(game,enemy,0,{attackerId:'Rowan',isAttack:true,eventId:'second'});
+ const before=structuredClone(game);
+ assert.match(Q.options(game,'Rowan').error,/Slow Reload/);
+ assert.match(Q.resolve(game,'Rowan',open).error,/Slow Reload/);
+ assert.deepEqual(game,before);
+ assert.equal(Q.used(game),false);
+});

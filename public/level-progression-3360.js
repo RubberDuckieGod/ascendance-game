@@ -181,7 +181,7 @@ async function nightSovereign(){
  const targets=[...offer.targets],targetIds=[];
  while(targets.length&&targetIds.length<offer.maxTargets){
   const lines=targets.map((target,index)=>`${index+1}. ${target.name} — ${target.location} (${target.hp} Health)`);
-  const selected=prompt(`Night Sovereign — choose target ${targetIds.length+1} of up to ${offer.maxTargets===1?'one':'three'}.
+  const selected=prompt(`Night Sovereign — choose target ${targetIds.length+1} of up to ${['','one','two','three'][offer.maxTargets]}.
 0. Finish and activate
 `+lines.join('\n'));
   if(selected===null)return;
@@ -212,7 +212,7 @@ async function stormBlades1061(){
  if(offer.error)return logL(offer.error);
  if(!offer.targets.length&&!offer.continuing)return logL('Storm of Blades: no legal Enemy is available.');
  const choices=offer.targets.map((target,index)=>`${index+1}. ${target.name} — ${target.location} (${target.hp} Health)`);
- const raw=prompt('Storm of Blades — choose an Enemy\n'+choices.join('\n')+
+ const raw=!choices.length&&window.ascEnemyWorld1074?.wargHunterAttackBlocked(g,h)?'0':prompt('Storm of Blades — choose an Enemy\n'+choices.join('\n')+
   (offer.continuing?'\n0. Finish Storm of Blades':''));
  if(raw===null)return;
  const choice=raw.trim()==='0'&&offer.continuing?'finish':'strike';
@@ -264,10 +264,12 @@ function useAbility(h,L){
    const roomActions=worldAuthority3360()?window.ascRoomTurn33618?.state()?.kaelSequenceActions1061:[];
    const types=[...new Set([...(roomActions||[]),...(x.round.actionTypes||[])])];
    if(types.length<3)return logL('Perfect Sequence requires three different Actions this turn.');
-   const choice=prompt('Perfect Sequence — repeat which Action for free?\n'+types.map((a,i)=>`${i+1}. ${a}`).join('\n'));
-   const type=types[Number(choice)-1];
+   const canAttack=!window.ascEnemyWorld1074?.wargHunterAttackBlocked(g,h);
+   const repeatable=types.filter(type=>type!=='Attack'||canAttack);
+   const choice=prompt('Perfect Sequence — repeat which Action for free?\n'+repeatable.map((a,i)=>`${i+1}. ${a}`).join('\n'));
+   const type=repeatable[Number(choice)-1];
    if(!type)return;
-   if(type==='Attack'&&g.equipped?.[h]?.Weapon==='EQ054')return perfectSequenceAttack1061(h);
+   if(type==='Attack'&&['EQ054','EQ114'].includes(g.equipped?.[h]?.Weapon))return perfectSequenceAttack1061(h);
    use(h,L);
    if(type==='Attack'){q=chooseEnemy(h,'Perfect Sequence — free Basic Attack',equipmentRange?.(h)||1);if(q)directAttack(h,q,'Perfect Sequence')}
    else if(type==='Move')freeMove(h,1,'Perfect Sequence');

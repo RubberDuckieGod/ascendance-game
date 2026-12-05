@@ -166,3 +166,21 @@ test('The final free Maul strike can still Push or apply exactly one Heavy Impac
  assert.equal(blocked.last.damage,legal.last.damage+1);
  assert.equal(blocked.last.hpAfter,legal.last.hpAfter-1);
 });
+
+test('EQ114 Beyond Motion keeps legal Moves and offers no third Attack at the entered Location',()=>{
+ const {game}=state('EQ114');
+ for(const eventId of ['first-paid','second-paid']){
+  World.damageEnemy(game,World.find(game,'first').en,0,{attackerId:hero,isAttack:true,eventId});
+ }
+ const entered=move(game,'1,0');
+ assert.equal(entered.cost,0);
+ assert.equal(entered.beyondPending,true);
+ assert.equal(quote(game).entry,null);
+ assert.deepEqual(quote(game).targets,[]);
+ const before=structuredClone(game);
+ assert.match(hit(game,'first').error,/Slow Reload/);
+ assert.deepEqual(game,before);
+ assert.equal(Rules.receipt(game).attacks.length,0);
+ assert.equal(game.heroRuntimeStates.Kael.actions,3);
+ assert.equal(choose(game,'finish',{}).beyondPending,false);
+});
