@@ -17,6 +17,7 @@
  const attachmentIds = {
   XR013: ['Weapon'], XR014: ['Accessory', 'Staff'], XR015: ['Armor', 'Accessory'],
   XR016: ['Weapon'], XR017: ['Armor', 'Shield'], XR018: ['Accessory'], XR019: ['Weapon'],
+  CR184: ['Armor'],
  };
  const copyFields = new Set(['key', 'kind', 'id', 'qty', 'instanceId', 'attachment']);
  const instanceFields = ['instanceId', 'attached', 'enhanced', 'enhancement', 'enhancementId', 'attachment', 'attachments', 'enhancements', 'sockets'];
@@ -145,6 +146,19 @@
   return source ? mount : null;
  }
 
+ function hasCraftedAttachment(game, hero, slot, recipeId) {
+  if (!array(game?.partyHeroes).includes(hero)) return false;
+  const campaign = game.campaign, forge = campaign?.masterworksForge1061;
+  if (!campaign?.instanceId32537 || forge?.campaignId !== campaign.instanceId32537) return false;
+  const item = equippedAt(game, hero, slot);
+  if (item?.attachment?.id !== recipeId || !validSlot(game, hero, slot, item)) return false;
+  const copy = collect(game)?.get(item.instanceId);
+  return copy?.hero === hero && copy.placement === slot && !!activeMountReceipt(forge, item);
+ }
+ function protectiveRuneArmor(game, hero) {
+  return Number(hasCraftedAttachment(game, hero, 'Armor', 'CR184'));
+ }
+
  function eternalSteelArmor(game, hero) {
   const campaign = game?.campaign, forge = campaign?.masterworksForge1061;
   if (!capability()?.enabled(game) || !array(game.partyHeroes).includes(hero) || forge?.campaignId !== campaign.instanceId32537) return 0;
@@ -188,5 +202,5 @@
   return row;
  }
 
- return {field, isMarked, isProtected:protectedItem, validCopy, collect, validateTransition, snapshot, apply, equippedAt, activeMountReceipt, eternalSteelArmor, storeEquipped, removeEquipped, clearHero};
+ return {field, isMarked, isProtected:protectedItem, validCopy, collect, validateTransition, snapshot, apply, equippedAt, activeMountReceipt, eternalSteelArmor, protectiveRuneArmor, storeEquipped, removeEquipped, clearHero};
 });

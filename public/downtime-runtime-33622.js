@@ -6,7 +6,7 @@ const selections=new Map();
 let sequence=0,roomKey='',lastSequence=-1,installed=false,receiveBefore=null,forgeVisit=null;
 const G=()=>typeof g==='undefined'?null:g;
 const R=()=>window.ascDowntimeRules33622;
-const downtimeRecipe=recipe=>R()?.ironwoodOption?.(recipe?.id)||R()?.isStockRefinement?.(recipe?.id)||['CR015','CR052','CR101','CR168','CR169','CR175','CR176','CR179','CR199','CR201'].includes(recipe?.id)||['Arcane Forge','Legendary Forge','Sacred Forge','Master Workbench',"Enchanter's Loom"].includes(recipe?.tool);
+const downtimeRecipe=recipe=>R()?.isRunicEquipmentUpgrade?.(recipe?.id)||R()?.ironwoodOption?.(recipe?.id)||R()?.isStockRefinement?.(recipe?.id)||['CR015','CR052','CR101','CR168','CR169','CR175','CR176','CR179','CR199','CR201'].includes(recipe?.id)||['Arcane Forge','Legendary Forge','Sacred Forge','Master Workbench',"Enchanter's Loom"].includes(recipe?.tool);
 const preparation=()=>window.ascMasterworksDowntime1061;
 const research=()=>window.ascMasterworksResearch1061;
 const salvage=()=>window.ascMasterworksSalvage1061;
@@ -153,11 +153,11 @@ function reconcileTimedOut(state,confirmed=false,receipts={}){
  if(!state)return;
  for(const entry of [...requests.values()]){
   if(!entry.timedOut)continue;
-  if(entry.op==='CRAFT_RECIPE'||(entry.op!=='PREPARATION'&&scopedOperations.includes(entry.op))){
+  if(['CRAFT_RECIPE','STRIP_CRAFTED_UPGRADE'].includes(entry.op)||(entry.op!=='PREPARATION'&&scopedOperations.includes(entry.op))){
    const result=receipts[entry.id]?.result;
    if(result)finish(entry,result);
    else if(confirmed){
-    const messages={CRAFT_RECIPE:'No craft was committed. Try crafting again.',EPITAPH:'No epitaph edit was committed. Try again.',STASH_ALLOCATE:'No Stash transfer was committed. Try again.',VILLAGE_SERVICES:'The room did not confirm Village Services. Try again.',MASTERWORKS_INSTALL:'No enhancement was installed. Confirm the recipe again.',MASTERWORKS_STRIP:'The enhancement was not removed. Confirm the item again.'};
+    const messages={CRAFT_RECIPE:'No craft was committed. Try crafting again.',STRIP_CRAFTED_UPGRADE:'The rune was not removed. Confirm the item again.',EPITAPH:'No epitaph edit was committed. Try again.',STASH_ALLOCATE:'No Stash transfer was committed. Try again.',VILLAGE_SERVICES:'The room did not confirm Village Services. Try again.',MASTERWORKS_INSTALL:'No enhancement was installed. Confirm the recipe again.',MASTERWORKS_STRIP:'The enhancement was not removed. Confirm the item again.'};
     finish(entry,{error:messages[entry.op]});
    }
    continue;
@@ -261,7 +261,7 @@ function useVillageService(hero,service){
  if(typeof mpScheduleState==='function')mpScheduleState();
  return result;
 }
-async function craft(recipeId,{useIronwood=false}={}){
+async function craft(recipeId,{useIronwood=false,targetReference}={}){
  resetRoom();
  const hero=typeof inventoryHero==='function'?inventoryHero():controlledHero();
  if(!R()?.craft||!G())return fail('Crafting is still loading. Try again.');
@@ -272,10 +272,24 @@ async function craft(recipeId,{useIronwood=false}={}){
  const visit=tool?craftSite(hero,tool):null;
  const preview=R().craftState?.(G(),hero,recipeId,null,visit,{useIronwood});
  if(preview?.error)return fail(preview.error);
- if(remoteMode())return request(hero,'CraftRecipe','',{op:'CRAFT_RECIPE',recipeId,...(visit?{craftSite:visit}:{}),...(useIronwood?{useIronwood}:{})});
- const result=R().craft(G(),hero,recipeId,{craftSite:visit,useIronwood});
+ if(preview.targets&&!preview.targets.some(target=>target.reference===targetReference))return fail('Choose which Equipment to enhance.');
+ if(remoteMode())return request(hero,'CraftRecipe','',{op:'CRAFT_RECIPE',recipeId,...(visit?{craftSite:visit}:{}),
+  ...(useIronwood?{useIronwood}:{}),...(targetReference?{targetReference}:{})});
+ const result=R().craft(G(),hero,recipeId,{craftSite:visit,useIronwood,targetReference});
  if(result?.error)return fail(result.error);
  announce(hero,'CraftRecipe',result.profession||'',result);redraw();
+ if(typeof mpScheduleState==='function')mpScheduleState();
+ return result;
+}
+function stripCrafted(hero,targetId){
+ resetRoom();
+ if(!forge()||!G()||!mpCanControl(hero))return fail('Choose Equipment owned by your Hero.');
+ if(!forge().craftedStripChoices(G(),hero).some(target=>target.targetId===targetId))return fail('The selected rune is not available to strip.');
+ if([...requests.values()].some(entry=>entry.hero===hero))return {pending:true};
+ if(remoteMode())return connected()?request(hero,'MasterworksStrip','',{op:'STRIP_CRAFTED_UPGRADE',targetId}):fail('Reconnect before stripping the rune.');
+ const result=forge().stripCrafted(G(),hero,{targetId,commandId:`strip-${Date.now().toString(36)}-${(++sequence).toString(36)}`});
+ if(result.error)return fail(result.error);
+ announce(hero,'MasterworksStrip','',result);redraw();
  if(typeof mpScheduleState==='function')mpScheduleState();
  return result;
 }
@@ -583,7 +597,7 @@ function install(){
     else if(entry.op==='EPITAPH')finish(entry,{error:'Reconnect to confirm the epitaph edit.'});
     else if(entry.op==='STASH_ALLOCATE')finish(entry,{error:'Reconnect to confirm the Stash transfer.'});
     else if(entry.op==='VILLAGE_SERVICES')finish(entry,{error:'Reconnect to confirm Village Services.'});
-    else if(entry.op==='CRAFT_RECIPE')finish(entry,{error:'Reconnect to confirm the crafting result.'});
+    else if(['CRAFT_RECIPE','STRIP_CRAFTED_UPGRADE'].includes(entry.op))finish(entry,{error:'Reconnect to confirm the Equipment upgrade.'});
     else if(['MASTERWORKS_INSTALL','MASTERWORKS_STRIP'].includes(entry.op))finish(entry,{error:'Reconnect to confirm the enhancement.'});
     else finish(entry,{activity:packet.downtime?.activities?.[entry.hero]});
    }
@@ -632,7 +646,7 @@ function install(){
   const error=state.error||(pending?'Wait for your current Downtime activity to finish.':remoteMode()&&!connected()?'Reconnect to the party before crafting.':typeof mpCanControl==='function'&&!mpCanControl(hero)?'Craft with your own Hero.':null);
   return {ok:!error,reasons:error?[error]:[],researchDiscount3252:state.researchDiscount||0,downtimeCraft33622:state};
  };
- window.ascDowntime33622={choose,craft,craftSite,craftVisitTool,toggleForgeVisit,prepare,preparationEnabled,requestEpitaph,requestStashAllocation,pending:()=>[...requests.values()].map(({id,hero,type,profession,token,timedOut,op,recipeId})=>({id,hero,type,profession,token,timedOut,op,recipeId})),version:'3.36.22'};
+ window.ascDowntime33622={choose,craft,stripCrafted,craftSite,craftVisitTool,toggleForgeVisit,prepare,preparationEnabled,requestEpitaph,requestStashAllocation,pending:()=>[...requests.values()].map(({id,hero,type,profession,token,timedOut,op,recipeId})=>({id,hero,type,profession,token,timedOut,op,recipeId})),version:'3.36.22'};
  renderPending();
 }
 install();

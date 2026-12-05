@@ -2265,7 +2265,7 @@ function renderCrafting(professions,professionOf=recipe=>recipe.profession){
   const resultKey=window.ascCraftingTreeRules1061?.resultKey(r)||r.resultId;
   const discipline=professions?`<b>${profession}</b> · ${r.profession} discipline`:r.profession;
   const availability=eligibility.ok?'<span class="craftOk">Ready to craft</span>':`<span class="craftNo">${eligibility.reasons.join(' · ')}</span>`;
-  const timing=ironwood||window.ascDowntimeRules33622?.isStockRefinement(r.id)||['CR015','CR052','CR101','CR168','CR169','CR173','CR175','CR176','CR179','CR199','CR201'].includes(r.id)||['Arcane Forge','Legendary Forge','Sacred Forge','Master Workbench',spiritLoom].includes(r.tool)?'Downtime':`${r.actions} Action${r.actions===1?'':'s'}`;
+  const timing=ironwood||window.ascDowntimeRules33622?.isRunicEquipmentUpgrade(r.id)||window.ascDowntimeRules33622?.isStockRefinement(r.id)||['CR015','CR052','CR101','CR168','CR169','CR173','CR175','CR176','CR179','CR199','CR201'].includes(r.id)||['Arcane Forge','Legendary Forge','Sacred Forge','Master Workbench',spiritLoom].includes(r.tool)?'Downtime':`${r.actions} Action${r.actions===1?'':'s'}`;
   const unlockQuest=forgeUnlockQuest[r.tool];
   const tool=unlockQuest?`${r.tool} (complete ${unlockQuest} to unlock at High Forge)`:r.tool;
   card.innerHTML=`<b class="craftingRecipeName1061"></b><div class="craftMeta">${discipline} · ${type} · Tier ${r.tier} · ${timing} · ${r.gold} Gold · Tool: ${tool}</div><div class="craftReq craftingIngredients1061">Materials: </div><div class="craftReq craftingResult1061">Result: <b></b></div><div class="craftReq">${availability}</div>`;
@@ -2294,6 +2294,22 @@ function renderCrafting(professions,professionOf=recipe=>recipe.profession){
   if(r.id==='CR173')result.append(' · Draw 1 eligible Loot card');
   const actions=document.createElement('div'),button=document.createElement('button');
   actions.className='invActions';button.textContent='Craft';button.disabled=!eligibility.ok;button.onclick=()=>craftRecipe(r.id);
+  const upgrade=eligibility.downtimeCraft33622?.upgrade;
+  if(upgrade){
+   const label=document.createElement('label'),select=document.createElement('select');
+   label.textContent='Equipment to etch ';
+   label.append(select);
+   select.add(new Option('Choose Equipment',''));
+   for(const entry of eligibility.downtimeCraft33622.targets){
+    const item=equipmentById(entry.itemId)?.name||entry.itemId;
+    select.add(new Option(`${item} · ${entry.source==='equipped'?entry.slot:'Carried'}`,entry.reference));
+   }
+   button.textContent='Craft and install';button.disabled=true;
+   select.onchange=()=>{button.disabled=!select.value};
+   button.onclick=()=>craftRecipe(r.id,{targetReference:select.value});
+   result.append(' · '+upgrade.effect);
+   actions.append(label);
+  }
   actions.append(button);
   if(ironwood){
    const plank=r.materials.find(material=>material.id===ironwood.replaces);
@@ -2420,10 +2436,21 @@ function useConsumable(hero,key){
 }
 function showAttachment1061(card,copy){
  if(!window.ascEquipmentInstances1061?.isMarked(copy))return;
- const id=copy.attachment?.id,name=window.ascMasterworksCatalog1061?.recipes.find(row=>row.id===id)?.name;
+ const id=copy.attachment?.id,forge=window.ascMasterworksForge1061;
+ const rune=forge?.craftedAttachment(id);
+ const name=rune?.name||window.ascMasterworksCatalog1061?.recipes.find(row=>row.id===id)?.name;
  const detail=document.createElement('div');detail.className='muted';
  detail.textContent=name?`Attached enhancement · ${name}`:'Equipment instance';
  card.appendChild(detail);
+ if(rune&&g.campaign?.downtime){
+  const owner=inventoryHero(),target=forge.craftedStripChoices(g,owner).find(row=>row.targetId===copy.instanceId);
+  if(!mpCanControl(owner)||!target)return;
+  const button=document.createElement('button');
+  button.type='button';button.textContent='Strip Runic Enhancement';
+  button.onclick=()=>{if(confirm(`Destroy ${rune.name} and keep this Equipment? There is no material refund.`))
+   window.ascDowntime33622?.stripCrafted(owner,copy.instanceId)};
+  card.appendChild(button);
+ }
 }
 function renderCampaignTrophies1061(){
  const panel=$('#campaignTrophies1061'),list=$('#campaignTrophyList1061');
@@ -4299,14 +4326,14 @@ function resolveHeroAttack(e){
  }
  render()
 }
-async function reactionWindow(enemy,die,rawDamage){
+async function reactionWindow(enemy,die,rawDamage,calculation){
  return new Promise(resolve=>{
   let ov=$('#reactionOverlay'),use=$('#useReaction'),decline=$('#declineReaction');
   let rs=findHandCard('Raise Shield'),br=findHandCard('Brace');
   let choices=[];
   if(rs&&g.actions>=1)choices.push({card:rs,name:'Raise Shield',cost:1,bonus:2});
   if(br&&g.actions>=2)choices.push({card:br,name:'Brace',cost:2,bonus:3});
-  $('#reactionText').innerHTML=`<b>${enemy.name}</b> is attacking Aldric.<br><br>Roll ${die} + Attack ${effAttack(enemy)} − Armor ${aldricArmor()} = <b>${rawDamage} damage</b>.<br><br>${choices.length?'Available: '+choices.map(x=>`<b>${x.name}</b> (${x.cost} Action${x.cost>1?'s':''}, +${x.bonus} Armor)`).join('<br>'):'No playable defensive Reaction is in hand.'}<br><br>Aldric has <b>${g.actions} Action(s)</b> remaining.`;
+  $('#reactionText').innerHTML=`<b>${enemy.name}</b> is attacking Aldric.<br><br>Roll ${die} + Attack ${calculation?.attack??effAttack(enemy)} − Armor ${calculation?.armor??aldricArmor()} = <b>${rawDamage} damage</b>.<br><br>${choices.length?'Available: '+choices.map(x=>`<b>${x.name}</b> (${x.cost} Action${x.cost>1?'s':''}, +${x.bonus} Armor)`).join('<br>'):'No playable defensive Reaction is in hand.'}<br><br>Aldric has <b>${g.actions} Action(s)</b> remaining.`;
   use.textContent=choices.length===1?`Use ${choices[0].name} — ${choices[0].cost} Action${choices[0].cost>1?'s':''}`:choices.length>1?'Choose Defensive Reaction':'No Reaction Available';
   use.disabled=!choices.length;ov.classList.remove('hidden');
   const finish=v=>{ov.classList.add('hidden');use.onclick=null;decline.onclick=null;resolve(v)};
