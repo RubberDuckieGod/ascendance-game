@@ -12,6 +12,7 @@
   'E096.ResonantToll':{name:'Resonant Toll',sourceId:'E096'},
   'E097.DrowningToll':{name:'Drowning Toll',sourceId:'E097'},
   'E087.FeedingPulse':{name:'Feeding Pulse',sourceId:'E087',location:'L161'},
+  'E069.RotCloud':{name:'Rot Cloud',sourceId:'E069',defeat:true},
   'E106.Heartshock':{name:'Heartshock',sourceId:'E106',location:'L198'},
   'E125.BurningHalo':{name:'Burning Halo',sourceId:'E125',location:'L235'},
  };
@@ -46,11 +47,11 @@
   return {unit,tile};
  }
  function used(g,encounter,hitId){return uses(g).some(row=>row.encounter===encounter||row.hitId===hitId)}
- function reaction(g,hero,hit){
+ function reaction(g,hero,hit,defeat){
   const W=world(),victim=hit?.victim,wearer=eligibleHero(g,hero,victim);
   if(!wearer||!Number.isSafeInteger(hit.damage)||hit.damage<1||typeof hit.hitId!=='string'||!hit.hitId)return null;
-  const {unit,tile}=wearer,source=W.find(g,hit.sourceId,false);
-  if(!source||!(Number(source.en.hp)>0))return null;
+  const {unit,tile}=wearer,source=defeat||W.find(g,hit.sourceId,false);
+  if(!source||!defeat&&!(Number(source.en.hp)>0))return null;
   const token=Object.hasOwn(source.en,'roomDivineResolveEncounter1061')?
    source.en.roomDivineResolveEncounter1061:source.en.encounterToken;
   const encounter=healing().divineResolveEncounter(g,{encounterToken:token});
@@ -100,8 +101,12 @@
   const rule=directRule(effect),W=world(),S=status();
   if(!rule)return null;
   const victim=effect.targetId,sourceId=effect.sourceUid;
-  const hitId=directHitId(effect);
-  const plan=reaction(g,hero,{victim,sourceId,hitId,damage:effect.amount});
+  const defeat=rule.defeat?damageOptions.rotCloudDefeat:null;
+  const defeatedRow=defeat&&W.find(g,sourceId);
+  if(rule.defeat&&(!defeatedRow||defeatedRow.en!==defeat.en||defeatedRow.key!==defeat.key||Number(defeat.en.hp)!==0||
+     !defeat.en.enemyState1074?.defeatProcessed||!W.party(g).includes(defeat.attacker)||!defeat.eventId||S.has(S.body(g,victim),'Guarded')))return null;
+  const hitId=defeat?JSON.stringify([directHitId(effect),defeat.eventId]):directHitId(effect);
+  const plan=reaction(g,hero,{victim,sourceId,hitId,damage:effect.amount},defeat);
   if(!plan)return null;
   const {source,receipt}=plan,tile=g.tiles[receipt.tile];
   if(W.enemyId(source.en)!==rule.sourceId||Number(effect.round)!==Number(g.round)||
@@ -110,22 +115,24 @@
   if(rule.sourceId==='E097'&&S.has(S.body(g,victim),'Inspired'))return null;
   const damage={damageType:effect.damageType,minimumHealth:damageOptions.minimumHealth,enemyRules1074:true};
   if(!S.heroDamage(clone(g),victim,effect.amount,damage))return null;
-  return {...receipt,directAbility:effect.ability};
+  return {...receipt,directAbility:effect.ability,...(defeat?{defeatAttacker:defeat.attacker,defeatEventId:defeat.eventId}:{})};
+ }
+ function replacementDamage(g,hero,effect){
+  const S=status(),unit=S.body(g,hero),replacement={...effect,targetId:hero};
+  if(effect.ability==='E097.DrowningToll'&&S.has(unit,'Inspired'))return {...replacement,type:'removeStatus',statuses:['Inspired']};
+  if(effect.ability==='E069.RotCloud'&&S.has(unit,'Guarded'))return {...replacement,amount:0};
+  return replacement;
  }
  function directAccept(g,hero,effect,damageOptions){
   const receipt=directOffer(g,hero,effect,damageOptions);
   if(!receipt)return null;
-  pay(g,receipt);
-  let replacement={...effect,targetId:hero};
-  if(effect.ability==='E097.DrowningToll'&&status().has(status().body(g,hero),'Inspired'))
-   replacement={...replacement,type:'removeStatus',statuses:['Inspired']};
-  return {receipt,effect:replacement};
+  return {receipt:pay(g,receipt),effect:replacementDamage(g,hero,effect)};
  }
  const isDamageChoice=effect=>effect?.type==='choice'&&effect.sourceId===weapon&&effect.ability===ability&&!!directRule(effect.holdTheLineDamage1061);
- function queueDamage(g,effect,available){
+ function queueDamage(g,effect,available,damageOptions){
   const W=world(),rule=directRule(effect);
-  if(!rule?.location)return false;
-  const receipt=W.party(g).filter(available).map(hero=>directOffer(g,hero,effect)).find(Boolean);
+  if(!rule?.location&&!rule?.defeat)return false;
+  const receipt=W.party(g).filter(available).map(hero=>directOffer(g,hero,effect,damageOptions)).find(Boolean);
   if(!receipt)return false;
   const {hero}=receipt;
   const id=JSON.stringify([ability,effect.sourceUid,effect.ability,effect.round,effect.targetId]);
@@ -143,8 +150,10 @@
   const wearer=eligibleHero(g,hero,effect.targetId);
   if(!receipt||!wearer||receipt.hero!==hero||receipt.scope!==scope(g)||receipt.tile!==wearer.tile||
      receipt.beforeActions!==Number(wearer.unit.actions)||used(g,receipt.encounter,receipt.hitId))return null;
+  if(directRule(effect).defeat&&(!receipt.defeatEventId||!world().party(g).includes(receipt.defeatAttacker)||
+     !status().canEnemyTarget(g,hero)||!status().canEnemyTarget(g,effect.targetId)))return null;
   // A last objective can defeat the source after its pulse was already emitted.
-  return {receipt:pay(g,receipt),effect:{...effect,targetId:hero}};
+  return {receipt:pay(g,receipt),effect:replacementDamage(g,hero,effect)};
  }
  return {field,ability,cost,armor,offer,accept,uses,append,preserve,legacyEnemy,legacyHitId,legacyRoute,
   directRule,directHitId,directOffer,directAccept,isDamageChoice,queueDamage,acceptQueuedDamage};

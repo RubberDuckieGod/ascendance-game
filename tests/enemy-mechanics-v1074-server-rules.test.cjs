@@ -6919,3 +6919,101 @@ test('Q066 rejects a Vizier Attack when LT187 removed one of the three Mirror Wa
  const requested=a.send('ENEMY_ACTIVATION_REQUEST1074',{enemyId:one(after).roomEnemyId3301,sourceHash1074:C.source.sha256});
  assert.match((await a.wait(requested,m=>m.type==='ENEMY_ACTIVATION_REJECTED1074')).data.reason,/No immediate Enemy activation/);
 });
+
+test('EQ005 Rot Cloud saves the actual defeat and gives only the wearer one choice in its Encounter',async()=>{
+ const Sword=require('../public/knights-longsword-1061.js');
+ const name='EQ005-ROT-CLOUD-EXACT',file=path.join(dir,name+'.json');
+ const seed=fixture('E069',{enemy:{hp:1,encounterToken:'rot-cloud-combat'},setup(g,enemy){
+  Object.assign(g.campaign,{currentQuest:'Q034',activeEvent:'WE012',questStatus:{Q034:'Available'}});
+  g.partyHeroes=['Lyra','Rowan'];g.lyra.actions=2;
+  g.heroRuntimeStates={Rowan:{x:0,y:0,hp:12,maxHp:12,actions:2,conditions:[],hand:[],deck:[],discard:[]}};
+  g.equipped.Rowan={Weapon:'EQ005',Accessory:[]};
+  g.roomAuthority3300={version:'3.36.21',round:1,turnHero:'Lyra',started:{Lyra:true,Rowan:true},actions:{Lyra:2,Rowan:2}};
+  g.tiles['0,0'].enemies.push({...copy(enemy),enemyUid1074:'second-real-blightling'});
+ }});
+ fs.writeFileSync(file,JSON.stringify({state:{game:seed,adventureStarted32723:true}}));
+ const attacker=await connect(name,'Lyra'),wearer=await connect(name,'Rowan');
+ for(const player of [attacker,wearer])await player.wait(player.send('JOIN',{}),m=>m.type==='ROOM_STATE');
+ const check=game=>({lyra:game.lyra.hp,rowan:S.body(game,'Rowan').hp,actions:S.body(game,'Rowan').actions,
+  enemies:W.all(game).map(row=>row.en.roomEnemyId3301),pending:W.state(game).pending.filter(Sword.isDamageChoice),uses:Sword.uses(game)});
+ const before=(await attacker.canonical()).data.game,initial=check(before),source=one(before);
+ const packet=damagePacket(before,1,{attackerKind:'hero'});
+ const attack=(p,id,proof=packet)=>p.rpc('COMBAT_COMMAND','',{id,changes:proof.changes,enemyEvents1074:[proof.event]});
+ assert.equal((await attack(wearer,'ROT-CLOUD-FAKE-ATTACKER')).type,'COMBAT_COMMAND_REJECTED');
+ const id='ROT-CLOUD-FIRST-ACTUAL-DEFEAT';
+ fs.mkdirSync(file+'.tmp');
+ try{assert.match((await attack(attacker,id)).data.reason,/Blightling’s defeat could not be saved/);}
+ finally{fs.rmdirSync(file+'.tmp');}
+ assert.deepEqual(check((await wearer.canonical()).data.game),initial);
+ const committed=await attack(attacker,id);
+ assert.equal(committed.type,'COMBAT_COMMAND_ACK',committed.data.reason);
+ const staged=(await wearer.canonical()).data.game,queued=check(staged),choice=queued.pending[0];
+ assert.deepEqual([queued.lyra,queued.rowan,queued.actions,queued.enemies.length],[8,12,2,1]);
+ assert.equal(W.find(staged,source.roomEnemyId3301),null);
+ assert.equal(queued.pending.length,1);assert.equal(choice.targetId,'Rowan');
+ assert.deepEqual([choice.holdTheLineDamage1061.targetId,choice.holdTheLineReceipt1061.defeatAttacker,choice.holdTheLineReceipt1061.defeatEventId],
+  ['Lyra','Lyra',packet.eventId]);
+ const request=(p,id)=>p.send('ENEMY_CHOICE_REQUEST1074',{id,sourceUid:choice.sourceUid,targetId:'Rowan',sourceHash1074:C.source.sha256,ability:Sword.ability});
+ const denied='ROT-CLOUD-INVALID-REVIEWER';
+ assert.equal((await attacker.wait(request(attacker,denied),m=>m.data?.id===denied)).type,'ENEMY_CHOICE_REJECTED1074');
+ const original='ROT-CLOUD-OWNER-OFFER';
+ assert.equal((await wearer.wait(request(wearer,original),m=>m.data?.id===original)).type,'ENEMY_CHOICE_OFFER1074');
+ const rejoin=(await wearer.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+ const closed=once(wearer.ws,'close');wearer.ws.terminate();await closed;
+ const owner=await connect(name,'Rowan');
+ await owner.wait(owner.send('JOIN',{rejoinToken3321:rejoin}),m=>m.type==='ROOM_STATE');
+ assert.deepEqual(check((await owner.canonical()).data.game),queued);
+ const resumed='ROT-CLOUD-RESUMED-OWNER';
+ assert.equal((await owner.wait(request(owner,resumed),m=>m.data?.id===resumed)).type,'ENEMY_CHOICE_OFFER1074');
+ const answer=type=>owner.wait(owner.send('ENEMY_CHOICE_RESPONSE1074',{id:resumed,optionId:'redirect'}),m=>m.data?.id===resumed&&m.type===type);
+ fs.mkdirSync(file+'.tmp');
+ try{assert.match((await answer('ENEMY_CHOICE_REJECTED1074')).data.reason,/Hold the Line could not be saved/);}
+ finally{fs.rmdirSync(file+'.tmp');}
+ assert.deepEqual(check((await attacker.canonical()).data.game),queued);
+ await answer('ENEMY_CHOICE_RESPONSE_ACK1074');
+ assert.equal((await answer('ENEMY_CHOICE_RESPONSE_ACK1074')).data.duplicate,true);
+ const settled=(await owner.canonical()).data.game,after=check(settled);
+ assert.deepEqual(after,{...queued,rowan:11,actions:1,pending:[],uses:[choice.holdTheLineReceipt1061]});
+ assert.deepEqual(check(JSON.parse(fs.readFileSync(file,'utf8')).state.game),after);
+ const second=damagePacket(settled,1,{attackerKind:'hero'});
+ assert.equal((await attack(attacker,'ROT-CLOUD-SECOND-SAME-ENCOUNTER',second)).type,'COMBAT_COMMAND_ACK');
+ const final=(await owner.canonical()).data.game;
+ assert.deepEqual(check(final),{...after,lyra:7,enemies:[]});
+ assert.equal(final.enemyRules1074.damageCredits[second.eventId],undefined);
+});
+
+test('EQ005 Rot Cloud completes the other damage when one combat command defeats two Blightlings',async()=>{
+ const Sword=require('../public/knights-longsword-1061.js'),name='EQ005-TWO-ROT-CLOUDS';
+ const seed=fixture('E069',{enemy:{hp:1,encounterToken:'two-clouds'},setup(g,enemy){
+  Object.assign(g.campaign,{currentQuest:'Q034',activeEvent:'WE012',questStatus:{Q034:'Available'}});
+  g.partyHeroes=['Lyra','Rowan'];g.lyra.actions=2;
+  g.heroRuntimeStates={Rowan:{x:0,y:0,hp:12,maxHp:12,actions:2,conditions:[],hand:[],deck:[],discard:[]}};
+  g.equipped.Rowan={Weapon:'EQ005',Accessory:[]};
+  g.roomAuthority3300={version:'3.36.21',round:1,turnHero:'Lyra',started:{Lyra:true,Rowan:true},actions:{Lyra:2,Rowan:2}};
+  g.tiles['0,0'].enemies.push({...copy(enemy),enemyUid1074:'next-rot-target'});
+ }});
+ fs.writeFileSync(path.join(dir,name+'.json'),JSON.stringify({state:{game:seed,adventureStarted32723:true}}));
+ const attacker=await connect(name,'Lyra'),wearer=await connect(name,'Rowan');
+ for(const player of [attacker,wearer])await player.wait(player.send('JOIN',{}),m=>m.type==='ROOM_STATE');
+ const before=(await attacker.canonical()).data.game,first=damagePacket(before,1,{attackerKind:'hero'}),other=copy(before);
+ other.tiles['0,0'].enemies.reverse();
+ const second=damagePacket(other,1,{attackerKind:'hero'});
+ const attack=await attacker.rpc('COMBAT_COMMAND','',{changes:[...first.changes,...second.changes],enemyEvents1074:[first.event,second.event]});
+ assert.equal(attack.type,'COMBAT_COMMAND_ACK',attack.data.reason);
+ const staged=(await wearer.canonical()).data.game,choices=W.state(staged).pending.filter(Sword.isDamageChoice);
+ assert.equal(choices.length,2);
+ const [one,two]=choices;
+ assert.equal(one.holdTheLineReceipt1061.encounter,two.holdTheLineReceipt1061.encounter);
+ const request=(choice,id)=>wearer.send('ENEMY_CHOICE_REQUEST1074',{id,sourceUid:choice.sourceUid,targetId:'Rowan',
+  sourceHash1074:C.source.sha256,ability:Sword.ability});
+ for(const [choice,id] of [[one,'FIRST-CLOUD'],[two,'SECOND-CLOUD']])
+  assert.equal((await wearer.wait(request(choice,id),m=>m.data?.id===id)).type,'ENEMY_CHOICE_OFFER1074');
+ const approve=id=>wearer.wait(wearer.send('ENEMY_CHOICE_RESPONSE1074',{id,optionId:'redirect'}),m=>m.data?.id===id&&
+  ['ENEMY_CHOICE_RESPONSE_ACK1074','ENEMY_CHOICE_REJECTED1074'].includes(m.type));
+ assert.equal((await approve('FIRST-CLOUD')).type,'ENEMY_CHOICE_RESPONSE_ACK1074');
+ assert.equal((await approve('SECOND-CLOUD')).type,'ENEMY_CHOICE_REJECTED1074');
+ const after=(await wearer.canonical()).data.game;
+ assert.deepEqual([after.lyra.hp,S.body(after,'Rowan').hp,S.body(after,'Rowan').actions],[7,11,1]);
+ assert.deepEqual(Sword.uses(after),[one.holdTheLineReceipt1061]);
+ assert.equal(W.state(after).pending.some(Sword.isDamageChoice),false);
+});

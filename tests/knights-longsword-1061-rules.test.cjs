@@ -265,3 +265,29 @@ test('Q066 distinguishes the paid Hall Ward from the Vizier’s site and exclude
  assert.equal(g.tiles['0,0'].enemies.length,2);
  assert.equal(g.campaign.c56Quest.objectives['L224#0'].hp,0);
 });
+
+test('EQ005 Rot Cloud keeps the actual victim and checks Guarded again on the new target',()=>{
+ for(const guarded of [false,true]){
+  const {g,source}=namedFixture('E069','Q034','L121');
+  source.hp=1;if(guarded)g.conditions=['Guarded'];
+  let paid;
+  const hit=W.damageEnemy(g,source,1,{attackerId:'Lyra',attackerKind:'hero',isAttack:true,eventId:'blightling-defeat'},{
+   choices:{'E069.RotCloud':'Lyra'},holdTheLineDamage(effect,context){
+    assert.equal(effect.targetId,'Lyra');assert.equal(context.rotCloudDefeat.en,source);
+    assert.equal(Sword.directOffer(g,'Aldric',effect),null);
+    assert.equal(Sword.directOffer(g,'Aldric',effect,{rotCloudDefeat:{...context.rotCloudDefeat,key:'1,0'}}),null);
+    g.hero.x=1;assert.equal(Sword.directOffer(g,'Aldric',effect,context),null);g.hero.x=0;
+    g.conditions.push('Hidden');assert.equal(Sword.directOffer(g,'Aldric',effect,context),null);g.conditions.pop();
+    paid=Sword.directAccept(g,'Aldric',effect,context);return paid;
+   }});
+  assert.equal(hit.defeated,true);
+  assert.deepEqual([g.lyra.hp,g.hp,g.actions],[8,guarded?12:11,1]);
+  assert.deepEqual([paid.receipt.defeatAttacker,paid.receipt.defeatEventId,paid.receipt.cost],['Lyra','blightling-defeat',1]);
+  assert.equal(S.has(g,'Guarded'),guarded);
+ }
+ const {g,source}=namedFixture('E069','Q034','L121');
+ source.hp=1;g.lyra.conditions=['Guarded'];
+ W.damageEnemy(g,source,1,{attackerId:'Lyra',attackerKind:'hero',isAttack:true,eventId:'guarded-defeat'},
+  {choices:{'E069.RotCloud':'Lyra'},holdTheLineDamage(){assert.fail('A Guarded original target emits no damage.');}});
+ assert.deepEqual([g.lyra.hp,g.hp,g.actions,Sword.uses(g).length],[8,12,2,0]);
+});

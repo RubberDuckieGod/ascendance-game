@@ -1775,7 +1775,7 @@ function planArcaneMissile1061(g,cmd,hero,events){
     runicVaelisParallel1061(g,hero,card))return fail;
  return {card,primary,secondary,claim};
 }
-function prepareEnemyCombat1074(g,cmd,hero,{finale}={}){
+function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice}={}){
  const events=cmd.enemyEvents1074||[],changes=Array.isArray(cmd.changes)?cmd.changes:[];
  if(!Array.isArray(events)||events.length>80)return {error:'Invalid Enemy damage receipts.'};
  const missile=planArcaneMissile1061(g,cmd,hero,events);
@@ -2191,11 +2191,21 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale}={}){
    consecratingCard=verifyConsecratingAttack33627(trial,attack,hero,q,store.heroActionSpends?.[hero]);
    if(!consecratingCard)return {error:'Consecrating the Location requires Elara’s current paid Attack card and its legal target.'};
   }
+  const rotCloudEvent=rotCloudChoice&&attack.isAttack===true&&attack.attackerKind==='hero'&&
+   attack.attackerId===hero&&enemyWorld1074.enemyId(q.enemy)==='E069';
+  const rotCloudDeltas={};
+  const recordHeroDamage=rotCloudEvent?(game,source,target,before,after,effect)=>{
+   if(source===q.enemy&&effect?.ability==='E069.RotCloud')rotCloudDeltas[target]=after-before;
+   afterHeroDamage(game,source,target,before,after);
+  }:afterHeroDamage;
   const hp=Number(q.enemy.hp),result=withEnemyRules1074(trial,()=>enemyWorld1074.damageEnemy(trial,q.enemy,damage,
    {attackerId:attack.attackerId||null,attackerKind:attack.attackerKind,isAttack:!!attack.isAttack,weaponAttack,ranged:!!attack.ranged,melee:!!attack.melee,
     ...(heavyCrossbowAttack?{weaponId:'EQ054'}:{}),
     damageType:String(attack.damageType||''),equipmentRider1061:equipmentRider,etchedWeapon1061:etching,recklessAssault1061:reckless,eventId},
-   {afterHeroDamage,equipmentAttackId,dragonfireAttack:dragonfire,maulAttack:maulClaim!==undefined,chooseWandCurseHex,flamingLongswordRolls,log,consecrationCard33627:consecratingCard?.card.id,
+   {afterHeroDamage:recordHeroDamage,equipmentAttackId,dragonfireAttack:dragonfire,maulAttack:maulClaim!==undefined,chooseWandCurseHex,flamingLongswordRolls,log,consecrationCard33627:consecratingCard?.card.id,
+    ...(rotCloudEvent?
+     {holdTheLineDamage:(effect,context)=>context.rotCloudDefeat?.attacker===hero&&context.rotCloudDefeat.eventId===eventId?
+      rotCloudChoice(trial,effect,context):null}:{}),
     concussiveStrike:attack.attackerId===hero||!!attack.grant,sunderingBlow:attack.attackerId===hero||!!attack.grant,concussiveRolls1061:concussiveRolls,
     deepWounds:bloodletterDamage,deepWoundsRolls1061:deepWoundsRolls,
     recordConcussiveRoll1061:(kind,value)=>{usedConcussiveRolls[kind]=value},
@@ -2316,7 +2326,7 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale}={}){
    }
   }
   store.damageEventIds.push(eventId);store.damageEventIds=store.damageEventIds.slice(-2000);
-  const heroDeltas=Object.fromEntries(party3300(trial).map(h=>[h,heroHpRead3303(trial,h)-heroHp[h]]).filter(([,v])=>v!==0));if(Object.keys(heroDeltas).length)store.damageCredits[eventId]={commandId:cmd.id,actor:hero,round:g.round,deltas:heroDeltas,consumed:{}};
+  const heroDeltas=Object.fromEntries(party3300(trial).map(h=>[h,heroHpRead3303(trial,h)-heroHp[h]-(rotCloudDeltas[h]||0)]).filter(([,v])=>v!==0));if(Object.keys(heroDeltas).length)store.damageCredits[eventId]={commandId:cmd.id,actor:hero,round:g.round,deltas:heroDeltas,consumed:{}};
   if(bow)withEnemyRules1074(trial,()=>worldTreeBow1061.settle(trial,hero,bow,{tileKey:q.tileKey,enemy:q.enemy,eventId,log,random:()=>crypto.randomInt(0,6)/6}));
   if(divineEncounter&&hp>0&&Number(q.enemy.hp)===0){
    const amount=withEnemyRules1074(trial,()=>healingSummons33627.divineResolve(trial,divineHero,q.enemy,{encounter:divineEncounter,actor:hero,commandId:cmd.id,random:Math.random}));
@@ -2746,7 +2756,7 @@ function holdTheLineChoice1061(r,rn,ws,id,cmd,g,reject){
  const printed=source&&W.C.byId[W.enemyId(source.en)],immediate=job===r.enemyActivation1074,direct=proof?.directEffect;
  const finalObjective=W.isFinalObjectiveAttack(job?.effect);
  const namedRule=direct&&R.directRule(direct);
- const namedSource=namedRule&&!namedRule.location&&W.find(g,proof.sourceId,false)?.en===source?.en;
+ const namedSource=namedRule&&!namedRule.location&&!namedRule.defeat&&W.find(g,proof.sourceId,false)?.en===source?.en;
  const legacy=proof?.legacy===true&&R.legacyEnemy(source?.en)&&job===r.phaseTxn3320;
  const decline=()=>send(ws,{type:'ENEMY_CHOICE_RESULT1074',room:rn,from:'SERVER',data:{id,hero,optionId:'decline'}});
  const attackMatches=legacy?proof.hitId===R.legacyHitId(g,source.en):printed&&typeof proof?.hitId==='string'&&
@@ -2813,7 +2823,7 @@ function replayFinalObjectivePayment1074(r,rn,ws,cmd){
 }
 function roomHoldTheLineDamage1061(r,g){
  const connected=hero=>[...r.clients].some(peer=>peer.role===hero&&peer.joinReady&&peer.readyState===1);
- return effect=>knightsLongsword1061.queueDamage(g,effect,connected)?{pending:true}:null;
+ return (effect,damageOptions)=>knightsLongsword1061.queueDamage(g,effect,connected,damageOptions)?{pending:true}:null;
 }
 function validateHoldTheLine1061(job,before,next,{immediate=false}={}){
  const R=knightsLongsword1061,expected={...next};
@@ -4799,13 +4809,22 @@ function enemyChoiceCommand1074(r,rn,ws,type,cmd){
   const trial=clone3301(g),store=enemyStore1074(trial),effect=store.pending.find(e=>e.type==='choice'&&enemyChoiceKey1074(e)===c.sourceKey),selection=effect?.options?.find(o=>o.id===option.id),hand=heroCardZones3310(trial,c.hero).hand,discardIndex=cardUid?hand.findIndex(x=>x.uid===cardUid):0;
   if(!selection||cardUid&&discardIndex<0||(selection.effects||[]).some(e=>e.type==='actionLoss'&&Number(statusRules33627.body(trial,c.hero)?.actions||0)<Number(e.amount||1))){reject('The canonical Enemy choice changed before it was answered.');return}
   const sword=knightsLongsword1061,holdDamage=sword.isDamageChoice(effect),baseline=holdDamage?scoutRoomBaseline1061(r):null;
+  const resolvedRotClouds=[];
   if(holdDamage){
    const original=effect.holdTheLineDamage1061,log=message=>{const history=trial.adventureLog??=[];history.unshift(String(message));history.length=Math.min(history.length,250)};
    const redirect=option.id==='redirect'?sword.acceptQueuedDamage(trial,c.hero,effect):null;
    if(option.id==='redirect'&&!redirect){reject('Hold the Line is no longer available.');return}
    if(redirect){result.holdTheLine=redirect.receipt;log(`${c.hero} spent 1 saved Action on Hold the Line to take ${sword.directRule(original).name} instead of ${original.targetId}.`);}
    withEnemyRules1074(trial,()=>enemyWorld1074.apply(trial,redirect?.effect||original,{log}));
-   store.pending=store.pending.filter(e=>e!==effect);
+   if(redirect?.receipt.directAbility==='E069.RotCloud'){
+    for(const pending of store.pending){
+     const prior=pending.holdTheLineReceipt1061;
+     if(pending===effect||!sword.isDamageChoice(pending)||prior?.directAbility!=='E069.RotCloud'||prior.encounter!==redirect.receipt.encounter)continue;
+     withEnemyRules1074(trial,()=>enemyWorld1074.apply(trial,pending.holdTheLineDamage1061,{log}));
+     resolvedRotClouds.push(pending);
+    }
+   }
+   store.pending=store.pending.filter(e=>e!==effect&&!resolvedRotClouds.includes(e));
   }else if(effect.sourceId==='Q030'){
    const resolved=withEnemyRules1074(trial,()=>enemyWorld1074.q030ResolveChoice(trial,effect,option.id,{discardIndex}));if(resolved.error){reject(resolved.error);return}
    for(const move of resolved.enemyEntries1074||[]){const [fx,fy]=move.fromKey.split(',').map(Number),[x,y]=move.toKey.split(',').map(Number);partyResourceSources1058.migrate(trial);partyResourceSources1058.witnessStart(trial,move.hero,{x:fx,y:fy},{x,y},resourceDie1058);C1058.entry(trial,move.hero,{x:fx,y:fy},{x,y},resourceDie1058,{forced:true,commandId:id});C1058.escortArrival(trial,move.hero)}
@@ -4819,6 +4838,9 @@ function enemyChoiceCommand1074(r,rn,ws,type,cmd){
   r.latestState.game=trial;ensureEnemyIds3301(trial,r);const t=ensureTurnAuthority3300(r);for(const h of party3300(trial)){t.actions[h]=heroHpRead3303(trial,h)<=0?0:Math.min(Number(t.actions[h]||0),getHeroActions3300(trial,h));if(heroHpRead3303(trial,h)<=0)statusRules33627.markHeroDefeated(trial,h)}t.seq++;normalizeTurnHero3300(r);applyTurnAuthorityToGame3300(r);r.heroSeq3303++;r.resourceSeq3310++;r.combatSeq3301++;r.revision++;
   if(!saveRoomState(rn,r.latestState)&&baseline){Object.assign(r,baseline);reject('Hold the Line could not be saved. Retry the same choice.');return}
   c.result=result;
+  for(const pending of resolvedRotClouds)for(const choice of r.enemyChoices1074.values()){
+   if(choice.canonical&&!choice.result&&choice.sourceKey===enemyChoiceKey1074(pending))choice.cancelled=true;
+  }
   for(const peer of r.clients)send(peer,{type:'STATE',room:rn,from:'SERVER',revision:r.revision,data:r.latestState});broadcastHero3303(r,rn,{reason:'enemy-choice'});broadcastResources3310(r,rn,{reason:'enemy-choice'});broadcastCombat3301(r,rn,{reason:'enemy-choice'});broadcastTurn3300(r,rn,{reason:'enemy-choice'});
  }
  c.result=result;send(ws,{type:'ENEMY_CHOICE_RESPONSE_ACK1074',room:rn,from:'SERVER',data:{id}});
@@ -9028,7 +9050,9 @@ wss.on('connection',ws=>{
     q004Journal1061.boundChief(g,enemyMap3301(g).get(event.enemyId)?.enemy));
    const ambushRetreatLocked=preparedAmbush1061.blocked(g);
    const searchEncounterCombat=ambushRetreatLocked||scoutPatrol1061.active(g)||searchTravelGold1061.active(g)||!!merchantTerrain33627.guardedMerchant(g)&&!g.pendingMerchant320.failed;
-   const perfectFormBaseline=searchEncounterCombat||drivingAttack||localStrike||journalAttack||chiefAttack||captainsOrders1061.record(g)?.stage==='alive'||firstDamageEquipment||preciseStrike||dragonStrike||recklessCombat||vampiricCombat||bloodletterCombat||furyCombat||maulCombat||tidalCombat||titanClaim||explosiveBoltClaim||heavyCrossbowCombat||dragonfireClaim||consecratingAttack||volatileReinforcedActive1061(g,hero)||cmd.weaponAttack33621?.runicRealityEcho1061!==undefined||cmd.weaponAttack33621?.runicTimeStop1061!==undefined||etchingClaim||mastersHuntClaim||rowanAttackClaim||lavaCombat||mayPauseNightstalker||livingArrowClaim||deepQuiverClaim||perfectFormPlan||activeHunt||activeBeastEncounter||encounterEffects1070.hazardCombatActive(g)||cmd.weaponAttack33621?.owlbearFletching1061||cmd.weaponAttack33621?.goblinbaneOil1061?{...scoutRoomBaseline1061(r),processedCombat3301:new Map(r.processedCombat3301),
+   const rotCloudCombat=Array.isArray(cmd.enemyEvents1074)&&cmd.enemyEvents1074.some(event=>event?.attack?.isAttack===true&&
+    event.attack.attackerId===hero&&event.attack.attackerKind==='hero'&&enemyWorld1074.enemyId(enemyMap3301(g).get(event.enemyId)?.enemy)==='E069');
+   const perfectFormBaseline=rotCloudCombat||searchEncounterCombat||drivingAttack||localStrike||journalAttack||chiefAttack||captainsOrders1061.record(g)?.stage==='alive'||firstDamageEquipment||preciseStrike||dragonStrike||recklessCombat||vampiricCombat||bloodletterCombat||furyCombat||maulCombat||tidalCombat||titanClaim||explosiveBoltClaim||heavyCrossbowCombat||dragonfireClaim||consecratingAttack||volatileReinforcedActive1061(g,hero)||cmd.weaponAttack33621?.runicRealityEcho1061!==undefined||cmd.weaponAttack33621?.runicTimeStop1061!==undefined||etchingClaim||mastersHuntClaim||rowanAttackClaim||lavaCombat||mayPauseNightstalker||livingArrowClaim||deepQuiverClaim||perfectFormPlan||activeHunt||activeBeastEncounter||encounterEffects1070.hazardCombatActive(g)||cmd.weaponAttack33621?.owlbearFletching1061||cmd.weaponAttack33621?.goblinbaneOil1061?{...scoutRoomBaseline1061(r),processedCombat3301:new Map(r.processedCombat3301),
     enemyTombstones3301:new Set(r.enemyTombstones3301),combatResourceRebase1075:r.combatResourceRebase1075}:null;
    ensureResourceStore3310(r);const combatResourceBefore1075={baseSeq:Number(r.resourceSeq3310||0),hero,scope:enemyWorld1074.scope(g),round:Number(g.round||1),resources:resourceSnapshot3310(g)};r.combatResourceRebase1075=null;
    const battleBefore1058=C1058.battleBefore(g),beforeEvidence1058=partyResources1058.balances(g).evidence;
@@ -9044,7 +9068,8 @@ wss.on('connection',ws=>{
     combatInput.divineBlessing_Aldric=0;
    }
    const enemyProof1074=prepareEnemyCombat1074(combatInput,cmd,hero,{
-    finale:finaleTarget?{id:finale.id,enemyId:finaleTarget.actual.id}:null});
+    finale:finaleTarget?{id:finale.id,enemyId:finaleTarget.actual.id}:null,
+    rotCloudChoice:rotCloudCombat?(trial,effect,damage)=>roomHoldTheLineDamage1061(r,trial)(effect,damage):null});
    if(enemyProof1074.error){
     if(mechanics33621.hero(g,hero).quickStrikeCombatPending){
      delete mechanics33621.hero(g,hero).quickStrikeCombatPending;
@@ -9270,6 +9295,7 @@ wss.on('connection',ws=>{
      if(tidalCombat){rejectPerfectForm('The Trident damage could not be saved. Try it again.');return}
      if(journalAttack){rejectPerfectForm('The Goblin Scout’s defeat could not be saved. Try it again.');return}
      if(chiefAttack){rejectPerfectForm('The War Chief’s Attack result could not be saved. Try it again.');return}
+     if(rotCloudCombat){rejectPerfectForm('The Blightling’s defeat could not be saved. Try it again.');return;}
      rejectPerfectForm(explosiveBoltClaim?'The Explosive Bolt could not be saved. Try it again.':dragonfireClaim?'The Dragonfire Ember Attack could not be saved. Try it again.':mastersHuntClaim?'Master’s Hunt could not be saved. Try it again.':etchingClaim?'The etched Weapon Attack could not be saved. Try it again.':nightstalkerOffer?'The Nightstalker Attack could not be saved. Try it again.':livingArrowClaim?'The Living Arrow Attack could not be saved. Try it again.':rowanAttackClaim?'Rowan’s Quarry Attack could not be saved. Try it again.':deepQuiverClaim?'The Deep Quiver Attack could not be saved. Try it again.':enemyProof1074.goblinbaneOilSpent1061?'The Goblinbane Oil Attack could not be saved. Try it again.':enemyProof1074.fletchingSpent1061?'The Owlbear Fletching Attack could not be saved. Try it again.':activeHunt?'The Owlbear Hunt combat could not be saved. Try it again.':activeBeastEncounter||searchEncounterCombat?'The Encounter combat could not be saved. Try it again.':'The paid Perfect Form Attack could not be saved. Try it again.');return;
     }
    }

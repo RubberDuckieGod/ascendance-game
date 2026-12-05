@@ -320,12 +320,15 @@ function incoming(en,amount,opts={},phaseBloodletterRolls){
  }:undefined;
  const consecrationCard33627=event.isAttack&&!event.equipmentRider1061?event.consecrationClaim33627?.id:null;
  const beforeHitHp=num(en.hp);
+ const roomRotCloud=roomBound&&online()&&gg.phase==='Hero Phase'&&!immediateWorker&&event.isAttack===true&&
+  event.attackerKind==='hero'&&event.attackerId===controlledHero()&&W.enemyId(en)==='E069'&&!!en.roomEnemyId3301;
  const flamingLongswordRolls={},concussiveRolls={},deepWoundsRolls=phaseBloodletterRolls??{};
  const vampiricStrike=counter?.vampiric?counter:phaseStrike;
  if(event.isAttack&&!event.equipmentRider1061&&heroAttack?.attackerId===event.attackerId&&
     bannerAttackValues.get(heroAttack)&&W.bannerAttackBonus(gg,event.attackerId))
   log(`BANNER OF UNITY: ${heroDisplayName(event.attackerId)}'s first Attack this round gains +1 Attack.`);
  damageDepth++;try{result=W.damageEnemy(gg,en,amount,event,options({deferNightglassEclipse,equipmentAttackId:event.equipmentAttackId,recordQuickStrike:!online(),maulAttack,recordMaul:!online(),dragonfireAttack,chooseWandCurseHex,consecrationCard33627,
+  ...(roomRotCloud?{holdTheLineDamage:(effect,context)=>effect.ability==='E069.RotCloud'&&context.rotCloudDefeat?{pending:true}:null}:{}),
   vampiricLongsword:!(roomBound&&vampiricStrike?.vampiric),
   ...(vampiricStrike?.vampiric?{vampiricTurn:vampiricStrike.vampiricTurn??before.activationToken}:{}),
   vampiricRecovery:!roomBound||immediateWorker||window.ascRoomPhaseWorker33625?.executing?.(),
@@ -962,7 +965,8 @@ function logHoldTheLineNamed1061(hero,effect){
 }
 function localHoldTheLineDamage1061(effect,damageOptions){
  const rules=window.ascKnightsLongsword1061,game=G();
- if(boundObjectiveRoom()||!rules?.directRule(effect)?.location)return null;
+ const rule=rules?.directRule(effect);
+ if(boundObjectiveRoom()||!rule?.location&&!rule?.defeat)return null;
  for(const hero of W.party(game)){
   if(!rules.directOffer(game,hero,effect,damageOptions)||!confirm(holdTheLineNamedPrompt1061(rules,hero,effect)))continue;
   const result=rules.directAccept(game,hero,effect,damageOptions);

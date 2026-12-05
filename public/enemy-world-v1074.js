@@ -228,7 +228,7 @@ function queue(g,e,options){if(options.defer)options.defer(e);else state(g).pend
 function apply(g,e,options={}){
  if(!e)return false;
  if(e.type==='damage'&&options.holdTheLineDamage){
-  const interrupt=options.holdTheLineDamage(e,{minimumHealth:options.healthFloor?.(e)});
+  const interrupt=options.holdTheLineDamage(e,{minimumHealth:options.healthFloor?.(e),rotCloudDefeat:options.rotCloudDefeat});
   if(interrupt?.pending)return true;
   if(interrupt?.effect)e=interrupt.effect;
  }
@@ -274,7 +274,7 @@ function apply(g,e,options={}){
     else S.heroDamage(g,e.targetId,pending,{...damageOptions,log:options.log});
    }
    const after=num(unit.hp);
-   if(source&&after<before)options.afterHeroDamage?.(g,source,e.targetId,before,after);
+   if(source&&after<before)options.afterHeroDamage?.(g,source,e.targetId,before,after,e);
    if(after<=0&&!e.deferHeroFate)for(const en of all(g))run(g,en.en,'heroDefeat',[normalHero(g,e.targetId,options)],options);
   }else originalDamage(unit,amount,damageOptions);
   return before>num(unit.hp);
@@ -1360,7 +1360,9 @@ function damageEnemy(g,en,amount,attack={},options={}){
   (en.enemyState1074??={}).defeatProcessed=true;
   if(attack.attackerKind!=='enemy')S.armCleavingEdge(g,hero,options.equipmentAttackId);
   if(attack.attackerKind!=='enemy'&&nightglassFade(g,hero,q.t,en,{...options,isAttack:attack.isAttack===true}))log(options,"Nightglass Daggers — Fade: gains Hidden.");
-  run(g,en,'enemyDefeat',[hero?normalHero(g,hero,options):null],options);
+  const rotCloudDefeat=before>0&&enemyId(en)==='E069'&&attack.isAttack===true&&attack.attackerKind==='hero'&&party(g).includes(hero)&&attack.eventId?
+   {en,key:q.key,attacker:hero,eventId:attack.eventId}:null;
+  run(g,en,'enemyDefeat',[hero?normalHero(g,hero,options):null],rotCloudDefeat?{...options,rotCloudDefeat}:options);
   reconcileTethers(g);
   if(before>0&&options.recordQuickStrike!==false&&attack.attackerKind!=='enemy')quickStrikeRules()?.arm(g,hero,en.roomEnemyId3301||q.uid);
  }

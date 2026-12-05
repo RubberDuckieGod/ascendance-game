@@ -3670,3 +3670,43 @@ test('Room: Q066’s paid Hall Ward triggers one Vizier Attack from the Palace w
   await info.attach('q066-vizier-paid-room-attack',{contentType:'application/json',body:JSON.stringify({paid,after},null,2)});
  }finally{await room.close()}
 });
+
+for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ005 redirects the real Blightling Rot Cloud after a basic Attack`,async({browser},info)=>{
+ const room=await setup(browser,{quest:'Q037',party:['Lyra','Rowan'],turnActions:{Lyra:2,Rowan:1},
+  heroes:{Lyra:{hp:8,maxHp:8},Rowan:{hp:12,maxHp:12}},equipped:{Rowan:{Weapon:'EQ005'}},
+  tiles:{'0,0':{id:'L134',revealed:true}},enemies:[{id:'E069',patch:{hp:1}}]},multi);
+ const [attacker,owner=attacker]=room.pages,prompts=[];
+ const read=page=>page.evaluate(()=>({lyra:g.lyra.hp,rowan:runtimeHeroState('Rowan').hp,rowanActions:runtimeHeroState('Rowan').actions,
+  alive:g.tiles['0,0'].enemies.filter(enemy=>enemy.hp>0).length,uses:ascKnightsLongsword1061.uses(g),
+  pending:ascEnemyWorld1074.state(g).pending.filter(ascKnightsLongsword1061.isDamageChoice)}));
+ try{
+  if(!multi){
+   attacker.removeAllListeners('dialog');
+   attacker.on('dialog',dialog=>{
+    if(!dialog.message().includes('Rot Cloud'))return dialog.dismiss();
+    prompts.push(dialog.message());return dialog.accept();
+   });
+  }
+  const before=await read(owner);
+  expect(before).toEqual({lyra:8,rowan:12,rowanActions:1,alive:1,uses:[],pending:[]});
+  await attacker.locator('#attack').click();
+  if(multi){
+   const use=owner.locator('#reactionOverlay').getByRole('button',{name:'Redirect effect · 1 Action',exact:true});
+   await expect(use).toBeVisible();
+   await expect(owner.locator('#reactionText')).toContainText('Rot Cloud instead of Lyra');
+   await expect(attacker.getByRole('button',{name:'Redirect effect · 1 Action',exact:true})).toHaveCount(0);
+   expect(await read(owner)).toMatchObject({lyra:8,rowan:12,rowanActions:1,alive:0,
+    pending:[expect.objectContaining({targetId:'Rowan',holdTheLineDamage1061:expect.objectContaining({targetId:'Lyra'})})]});
+   await reload(room,1);
+   await expect(use).toBeVisible();
+   await use.click();
+  }else expect(prompts).toEqual([expect.stringContaining('Rot Cloud instead of Lyra')]);
+  await expect.poll(()=>read(owner)).toEqual({lyra:8,rowan:11,rowanActions:0,alive:0,pending:[],uses:[expect.objectContaining({
+   hero:'Rowan',victim:'Lyra',directAbility:'E069.RotCloud',defeatAttacker:'Lyra',cost:1,
+  })]});
+  const after=await read(owner);
+  await reload(room,multi?1:0);
+  expect(await read(owner)).toEqual(after);
+  await info.attach('eq005-rot-cloud',{contentType:'application/json',body:JSON.stringify({before,after},null,2)});
+ }finally{await room.close()}
+});
