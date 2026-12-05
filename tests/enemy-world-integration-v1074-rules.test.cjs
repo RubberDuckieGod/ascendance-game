@@ -76,8 +76,9 @@ test('Holy Strike uses the printed type or trait and requires a living armed att
 });
 test('Steel Dagger adds damage once on the Weapon hit only with a living allied Hero at the target',()=>{
  const attack={attackerId:'Lyra',isAttack:true,weaponAttack:true};
- for(const {label,hands={Weapon:'EQ038'},allyX=0,allyHp=12,health=8,conditions=[],hit=attack,bonus=0} of [
+ for(const {label,hands={Weapon:'EQ038'},allyX=0,allyHp=12,health=8,conditions=[],hit=attack,amount=3,bonus=0} of [
   {label:'main Weapon, living ally',bonus:2},
+  {label:'Armor absorbed the base Weapon damage',amount:0,bonus:2},
   {label:'Offhand, living ally',hands:{Weapon:'EQ037',Offhand:'EQ038'},bonus:2},
   {label:'ally at a different Location',allyX:1},
   {label:'Downed Hero at the target',allyHp:0},
@@ -93,10 +94,11 @@ test('Steel Dagger adds damage once on the Weapon hit only with a living allied 
   Object.assign(g.hero,{x:allyX});g.hp=allyHp;
   Object.assign(g.lyra,{x:0,hp:health,conditions});
   Object.assign(enemy,{hp:40,max:40,conditions:[{name:'Barrier',remaining:1}]});
-  const resolved=W.damageEnemy(g,enemy,3,hit);
-  assert.equal(resolved.incoming,3+bonus,label);
-  assert.equal(resolved.damage,2+bonus,label);
-  assert.equal(enemy.hp,40-(2+bonus),label);
+  const resolved=W.damageEnemy(g,enemy,amount,hit);
+  const damage=Math.max(0,amount+bonus-1);
+  assert.equal(resolved.incoming,amount+bonus,label);
+  assert.equal(resolved.damage,damage,label);
+  assert.equal(enemy.hp,40-damage,label);
  }
 });
 test('Ancient Ward reduces only Undead and Demonic Enemy attacks made from Forgotten Shrine',()=>{

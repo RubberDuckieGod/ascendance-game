@@ -485,7 +485,7 @@ function damageEnemy(g,en,amount,attack={},options={}){
  const beast=target?.type==='Beast'||String(target?.traits||'').split(';').some(trait=>trait.trim()==='Beast');
  const beastTouched=hit>0&&beast&&!attack.equipmentRider1061&&attack.attackerKind!=='enemy'&&attack.attackerKind!=='environment'&&
   party(g).includes(hero)&&num(body(g,hero).hp)>0&&g.equipped?.[hero]?.Armor==='EQ085';
- const backstab=hit>0&&attack.isAttack===true&&attack.weaponAttack===true&&!attack.equipmentRider1061&&
+ const backstab=attack.isAttack===true&&attack.weaponAttack===true&&!attack.equipmentRider1061&&
   party(g).includes(hero)&&num(body(g,hero).hp)>0&&steelDaggerEquipped(g,hero)&&
   party(g).some(ally=>ally!==hero&&num(body(g,ally).hp)>0&&key(pos(g,ally))===q.key);
  if(backstab)log(options,`Steel Dagger — Backstab: +2 damage against ${en.name}.`);

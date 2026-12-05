@@ -138,3 +138,83 @@ for (const online of [false, true]) for (const [mode, effect] of Object.entries(
     }
   });
 }
+
+function prepareArmoredTarget() {
+  const stock = g.equipmentDecks.Uncommon;
+  const index = stock.indexOf('EQ038');
+  if (index < 0) throw Error('Steel Dagger missing from the actual Uncommon Deck.');
+  stock.splice(index, 1);
+  g.equipped.Elara = { Weapon: 'EQ038', Armor: null, Shield: null, Offhand: null, Accessory: [] };
+  const elara = runtimeHeroState('Elara');
+  const card = [...elara.hand, ...elara.deck].find(card => card.id === 'H003-001');
+  if (!card?.uid) throw Error('Radiant Strike missing from Elara’s Hero Deck.');
+  if (!elara.hand.includes(card)) {
+    elara.deck = elara.deck.filter(entry => entry !== card);
+    elara.deck.unshift(elara.hand.pop());
+    elara.hand.unshift(card);
+  }
+  Object.assign(g.hero, { x: 0, y: 0 });
+  Object.assign(elara, { x: 0, y: 0 });
+  Object.assign(g.tiles['0,0'], { traits: [], visited: true, enc: false, special: 'None.', ongoing: 'None.',
+    enemies: [Object.assign(encounterEnemy320('E001'), { name: 'Armored Backstab target', hp: 40, max: 40, armor: 9 })] });
+  g.activeHero = 'Elara';
+  render();
+}
+
+for (const online of [false, true]) test(`EQ038 Steel Dagger supplies two Damage when Armor absorbs Radiant Strike’s base damage in ${online ? 'two clients' : 'solo'}`, async ({ browser }, info) => {
+  test.setTimeout(75000);
+  const contexts = await Promise.all(Array.from({ length: online ? 2 : 1 }, () => browser.newContext()));
+  const [actor, peer] = await Promise.all(contexts.map(context => context.newPage()));
+  const pages = [actor, peer].filter(Boolean), hits = [];
+  try {
+    actor.on('dialog', dialog => dialog.type() === 'prompt' ? dialog.accept('1') : dialog.dismiss());
+    actor.on('websocket', socket => socket.on('framesent', ({ payload }) => {
+      const message = JSON.parse(String(payload));
+      if (message.type === 'COMBAT_COMMAND') hits.push(...(message.data.enemyEvents1074 || []));
+    }));
+    for (const page of pages) {
+      await page.goto('/', { waitUntil: 'domcontentloaded' });
+      await page.waitForFunction(() => window.ascEnemyRuntime1074?.ready() && window.ascRoomTurn33618);
+    }
+    if (peer) {
+      const code = `DAGGERARMOR${randomUUID()}`;
+      await actor.evaluate(({ code, source }) => {
+        const before = init;
+        init = function () { const result = before.apply(this, arguments); (0, eval)(`(${source})`)(); return result; };
+        init('Q003', ['Elara', 'Aldric']);
+        lobbySetMultiplayerControls('remote', code, 'Elara');
+        mpFreshNewGame32529 = true;
+        mpConnect();
+      }, { code, source: prepareArmoredTarget.toString() });
+      await actor.waitForFunction(() => mpJoinReady && mpConnected());
+      await join(peer, code, 'Aldric');
+      for (const page of pages) await page.evaluate(() => mpSend('LOBBY_READY', { ready: true }));
+      await expect.poll(() => actor.evaluate(() => ascendancePartyLobby32759().players.filter(player => player.ready).length)).toBe(2);
+      await actor.evaluate(() => partyStart32716());
+      for (const page of pages) await page.waitForFunction(() => document.body.dataset.ascAdventureActive === '1' && ascRoomTurn33618.state()?.phase === 'Hero Phase');
+      await actor.evaluate(() => ascRoomTurn33618.claim());
+      await actor.waitForFunction(() => ascRoomTurn33618.state()?.turnHero === 'Elara');
+    } else {
+      await actor.evaluate(source => {
+        init('Q003', ['Elara', 'Aldric']);
+        lobbySetMultiplayerControls('local', 'DAGGERARMOR', 'Elara');
+        lobbyClose();
+        (0, eval)(`(${source})`)();
+      }, prepareArmoredTarget.toString());
+    }
+    await expect.poll(() => actor.evaluate(() => effArmor(g.tiles['0,0'].enemies[0]) - heroAttackValueFor('Elara'))).toBeGreaterThan(0);
+    const card = await actor.evaluate(() => runtimeHeroState('Elara').hand.find(card => card.id === 'H003-001').uid);
+    await actor.locator('#runtimeHeroHand').getByRole('button', { name: /^Radiant Strike/ }).first().click();
+    for (const page of pages) await expect.poll(() => page.evaluate(() => ({
+      hp: g.tiles['0,0'].enemies[0]?.hp,
+      actions: runtimeHeroState('Elara').actions,
+      played: runtimeHeroState('Elara').discard.map(card => card.uid),
+    }))).toEqual({ hp: 38, actions: 2, played: [card] });
+    if (peer) expect(hits.filter(event => event.attack?.equipmentCard1061 === 'H003-001')).toEqual([
+      expect.objectContaining({ incoming: 0, afterDamage: 2 }),
+    ]);
+  } finally {
+    await info.attach('steel-dagger-zero-base-evidence', { body: JSON.stringify(hits), contentType: 'application/json' });
+    await Promise.all(contexts.map(context => context.close()));
+  }
+});
