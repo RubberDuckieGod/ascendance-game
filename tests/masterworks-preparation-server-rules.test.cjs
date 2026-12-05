@@ -15,6 +15,7 @@ const legacy = require('../public/downtime-rules-33622.js');
 const encounterDeck = require('../public/encounter-deck-rules-33624.js');
 const questRewards = require('../public/quest-rewards-rules-33622.js');
 const firstVisit = require('../public/first-visit-rules-v1061.js');
+const earlyMasterForge = require('./master-forge-equipment-proof-data.cjs');
 
 const room = 'MASTERWORKS-PREPARATION';
 const epoch = 4;
@@ -69,6 +70,84 @@ function goldIngotFixture() {
  for (const hero of game.partyHeroes) assert.equal(legacy.act(game, hero, 'Craft').error, undefined);
  return game;
 }
+
+for(const spec of earlyMasterForge)test(`${spec.id} room settles the printed Tier III Master Forge craft and persists on restart`,{timeout:20000},async()=>{
+ const dir=await fs.mkdtemp(path.join(os.tmpdir(),'asc-early-master-forge-')),players=[];
+ let host;
+ try{
+  const game=fixture(),port=await reservePort(),file=path.join(dir,room+'.json');
+  const completion={quest:'Q027',event:'WE009',day:3,outcome:'Completed'};
+  Object.assign(game.campaign,{currentQuest:'Q027',day:4,lastQuestOutcome:completion,history:[completion],
+   questStatus:{Q027:'Completed'},serviceAccess:{L089:true},professionMastery3280:{Blacksmithing:spec.mastery}});
+  game.tiles={'0,0':{id:'L089',name:'High Forge',revealed:true,visited:true,enemies:[]}};
+  game.lyra.x=0;
+  game.gold=spec.baseGold+13;
+  const materials=spec.materials.map(([id,,qty])=>[id,qty]);
+  game.inventory.Aldric=materials.map(([id,qty])=>item(id,qty));
+  game.equipmentDecks.Rare=['EQ009','EQ023',spec.result];
+  await fs.writeFile(file,JSON.stringify({state:{game,adventureStarted32723:true}}));
+  host=await startHost(dir,port);
+  const aldric=await connect(port,'Aldric'),lyra=await connect(port,'Lyra');players.push(aldric,lyra);
+  const initial=(await aldric.state()).data.game,recipe=legacy.recipe(spec.id);
+  assert.deepEqual([recipe.tool,recipe.actions,recipe.gold,recipe.tier,recipe.resultId],
+   ['Master Forge',spec.time,spec.baseGold,'III',spec.result]);
+  assert.deepEqual(recipe.materials.map(({id,name,qty})=>[id,name,qty]),spec.materials);
+  const token=legacy.token(initial),craft={id:`forge-${spec.id}`,token,op:'CRAFT_RECIPE',type:'CraftRecipe',recipeId:spec.id};
+  assert.match((await aldric.command({...craft,id:'before-activity'})).data.reason,/Choose Craft/);
+  assert.equal((await aldric.command({id:'choose-craft',token,op:'ACTIVITY',type:'Craft'})).type,'DOWNTIME_COMMAND_ACK');
+  const before=(await aldric.state()).data.game;
+  for(const [mutate,error] of [
+   [trial=>{trial.campaign.facilityChanges={L089:{disabled:['Master Forge']}}},/Requires Master Forge/],
+   [trial=>{trial.campaign.professionMastery3280.Blacksmithing--},/Blacksmithing Tier III/],
+   [trial=>{trial.gold=spec.gold-1},/Gold/],
+   [trial=>{
+    const deck=trial.equipmentDecks.Rare,id=deck.splice(deck.indexOf(spec.result),1)[0];
+    trial.inventory.Lyra.push({key:`equipment:${id}`,kind:'equipment',id,qty:1});
+   },/party already has the only printed|available card in the Rare Equipment Deck/],
+  ]){
+   const trial=structuredClone(before);
+   mutate(trial);
+   const prior=structuredClone(trial);
+   assert.match(legacy.craft(trial,'Aldric',spec.id).error,error);
+   assert.deepEqual(trial,prior);
+  }
+  await fs.mkdir(file+'.tmp');
+  try{
+   assert.match((await aldric.command(craft)).data.reason,/could not be saved/);
+   assert.deepEqual((await lyra.state()).data.game,before);
+  }finally{await fs.rmdir(file+'.tmp');}
+  const accepted=await aldric.command(craft);
+  assert.equal(accepted.type,'DOWNTIME_COMMAND_ACK',accepted.data.reason);
+  assert.equal(accepted.data.result.goldSpent,spec.gold);
+  assert.equal(accepted.data.result.forgeDiscount,5);
+  assert.deepEqual(accepted.data.result.materials.map(({id,qty})=>[id,qty]),materials);
+  const visible=await lyra.wait(0,packet=>packet.type==='STATE'&&packet.revision===accepted.revision);
+  for(const player of players)player.socket.terminate();
+  await stopHost(host);
+  host=await startHost(dir,port);
+  const rejoined=await connect(port,'Aldric',aldric.token);players.push(rejoined);
+  const duplicate=await rejoined.command(craft);
+  assert.equal(duplicate.data.duplicate,true);
+  assert.deepEqual(duplicate.data.result,accepted.data.result);
+  const saved=JSON.parse(await fs.readFile(file,'utf8')).state.game;
+  for(const settled of [visible.data.game,(await rejoined.state()).data.game,saved]){
+   assert.equal(settled.gold,18);
+   assert.equal(settled.actions,before.actions);
+   assert.equal(settled.lyra.actions,before.lyra.actions);
+   assert.deepEqual(settled.tiles,before.tiles);
+   assert.deepEqual(settled.equipped,before.equipped);
+   assert.deepEqual(settled.inventory.Aldric,[{key:`equipment:${spec.result}`,kind:'equipment',id:spec.result,qty:1}]);
+   assert.deepEqual(settled.inventory.Lyra,before.inventory.Lyra);
+   assert.deepEqual(settled.equipmentDecks.Rare,before.equipmentDecks.Rare.filter(id=>id!==spec.result));
+   assert.deepEqual(settled.lootDeck,before.lootDeck);
+   assert.deepEqual(settled.lootDiscard,materials.flatMap(([id,qty])=>Array(qty).fill(id)));
+  }
+ }finally{
+  for(const player of players)player.socket.terminate();
+  await stopHost(host);
+  await fs.rm(dir,{recursive:true,force:true});
+ }
+});
 
 for (const spec of [
  {id:'CR050',result:'EQ097',rarity:'Common',gold:35,materials:[['LT101',1],['LT097',1],['LT055',1]]},
